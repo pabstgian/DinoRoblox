@@ -9,7 +9,7 @@
 	- id                   Schlüssel (Common, Uncommon, Rare, Epic, Legendary, Mythic, Secret)
 	- displayName          Anzeigename auf Deutsch
 	- order                1 = häufigste, 7 = seltenste
-	- oneIn                Basis-Chance "1 zu N" (OFFEN, Standard laut Prompt).
+	- oneIn                Basis-Chance "1 zu N" (vom Designer festgelegt: bis 3 Milliarden).
 	                       Ausnahme Common: Common ist der Rest (Fallback), dort ist oneIn
 	                       nur der Richtwert aus dem Prompt. Siehe Rarities.getBaseProbabilities().
 	- color                Farbe für Rahmen, Texte, Strahlen
@@ -67,7 +67,7 @@ local list: { RarityDef } = {
 		id = "Uncommon",
 		displayName = "Ungewöhnlich",
 		order = 2,
-		oneIn = 8,
+		oneIn = 10,
 		color = Color3.fromRGB(80, 200, 100),
 		rarityScore = 3,
 		sizeLabel = nil,
@@ -84,7 +84,7 @@ local list: { RarityDef } = {
 		id = "Rare",
 		displayName = "Selten",
 		order = 3,
-		oneIn = 40,
+		oneIn = 100,
 		color = Color3.fromRGB(60, 140, 255),
 		rarityScore = 10,
 		sizeLabel = "GROSS",
@@ -101,7 +101,7 @@ local list: { RarityDef } = {
 		id = "Epic",
 		displayName = "Episch",
 		order = 4,
-		oneIn = 250,
+		oneIn = 5000,
 		color = Color3.fromRGB(165, 85, 235),
 		rarityScore = 35,
 		sizeLabel = "RIESIG",
@@ -118,7 +118,7 @@ local list: { RarityDef } = {
 		id = "Legendary",
 		displayName = "Legendär",
 		order = 5,
-		oneIn = 2000,
+		oneIn = 300000, -- 300 Tausend
 		color = Color3.fromRGB(255, 196, 40),
 		rarityScore = 120,
 		sizeLabel = "GIGANTISCH",
@@ -135,7 +135,7 @@ local list: { RarityDef } = {
 		id = "Mythic",
 		displayName = "Mythisch",
 		order = 6,
-		oneIn = 25000,
+		oneIn = 300000000, -- 300 Millionen
 		color = Color3.fromRGB(235, 55, 55),
 		rarityScore = 500,
 		sizeLabel = "TITANISCH",
@@ -152,7 +152,7 @@ local list: { RarityDef } = {
 		id = "Secret",
 		displayName = "Secret",
 		order = 7,
-		oneIn = 500000,
+		oneIn = 3000000000, -- 3 Milliarden
 		color = Color3.fromRGB(255, 90, 210), -- Anzeige zusätzlich als Regenbogen-Verlauf
 		rarityScore = 2500,
 		sizeLabel = "KOLOSSAL",

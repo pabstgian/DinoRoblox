@@ -7,7 +7,7 @@ oder von Agent 1 als Standard gesetzt wurde.
 
 | Wert | Standard | Datei |
 |---|---|---|
-| Seltenheits-Chancen | 1 zu 2 / 8 / 40 / 250 / 2'000 / 25'000 / 500'000 | `Rarities.luau` (`oneIn`) |
+| Seltenheits-Chancen | 1 zu 2 / 10 / 100 / 5'000 / 300'000 / 300 Mio. / 3 Mrd. (vom Designer am 06.12.2026 festgelegt) | `Rarities.luau` (`oneIn`) |
 | Varianten-Chancen | Gold 25, Diamond 100, Shadow 400, Neon 1'500, Galaxy 6'000, Rainbow 25'000 | `Variants.luau` (`oneIn`) |
 | Fusionskosten | 250 Fossilien | `Economy.luau` (`fusionCost`) |
 | Name der Zweitwährung | "Fossilien" | `Economy.luau` (`currency`) |
