@@ -1,0 +1,139 @@
+--!strict
+--[[
+	Variants.luau – 6 Varianten + "None".
+
+	WICHTIG: Die Varianten-Chancen sind FEST. Glück, Glück-Upgrades, Gamepasses,
+	Tränke und Event-Multiplikatoren verändern sie NICHT. Glück wirkt nur auf die
+	Seltenheit (siehe Luck.luau). Varianten gibt es nur durch Ziehen (kein Fuser).
+
+	Varianten ändern nur Farbe und Material, nie die Form.
+
+	Felder:
+	- id            None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow
+	- displayName   Anzeigename auf Deutsch/Englisch wie im Spiel
+	- order         0 = keine, 1 = häufigste, 6 = seltenste
+	- oneIn         Chance "1 zu N" (OFFEN, Standard laut Prompt); nil bei None
+	- color         Hauptfarbe für UI/Effekte
+	- description   Aussehen / Material-Effekt (für Modell- und Effekt-Agenten)
+	- unaffectedByLuck  immer true (Hinweis für Server/UI)
+]]
+
+export type VariantId = "None" | "Gold" | "Diamond" | "Shadow" | "Neon" | "Galaxy" | "Rainbow"
+
+export type VariantDef = {
+	id: VariantId,
+	displayName: string,
+	order: number,
+	oneIn: number?,
+	color: Color3,
+	description: string,
+	unaffectedByLuck: boolean,
+}
+
+local list: { VariantDef } = {
+	{
+		id = "None",
+		displayName = "Normal",
+		order = 0,
+		oneIn = nil,
+		color = Color3.fromRGB(255, 255, 255),
+		description = "Normale Farben des Dinos.",
+		unaffectedByLuck = true,
+	},
+	{
+		id = "Gold",
+		displayName = "Gold",
+		order = 1,
+		oneIn = 25,
+		color = Color3.fromRGB(255, 200, 50),
+		description = "Gold-Material, glitzert.",
+		unaffectedByLuck = true,
+	},
+	{
+		id = "Diamond",
+		displayName = "Diamond",
+		order = 2,
+		oneIn = 100,
+		color = Color3.fromRGB(150, 230, 255),
+		description = "Funkelnd, leicht durchsichtig.",
+		unaffectedByLuck = true,
+	},
+	{
+		id = "Shadow",
+		displayName = "Shadow",
+		order = 3,
+		oneIn = 400,
+		color = Color3.fromRGB(45, 35, 60),
+		description = "Schwarz mit Rauch.",
+		unaffectedByLuck = true,
+	},
+	{
+		id = "Neon",
+		displayName = "Neon",
+		order = 4,
+		oneIn = 1500,
+		color = Color3.fromRGB(0, 255, 170),
+		description = "Pulsierende Leuchtlinien.",
+		unaffectedByLuck = true,
+	},
+	{
+		id = "Galaxy",
+		displayName = "Galaxy",
+		order = 5,
+		oneIn = 6000,
+		color = Color3.fromRGB(110, 75, 230),
+		description = "Sterne im Körper.",
+		unaffectedByLuck = true,
+	},
+	{
+		id = "Rainbow",
+		displayName = "Rainbow",
+		order = 6,
+		oneIn = 25000,
+		color = Color3.fromRGB(255, 255, 255), -- Anzeige als ständiger Farbwechsel
+		description = "Ständiger Farbwechsel.",
+		unaffectedByLuck = true,
+	},
+}
+
+local byId: { [string]: VariantDef } = {}
+for _, variant in list do
+	byId[variant.id] = variant
+end
+
+local Variants = {}
+
+Variants.list = list
+Variants.byId = byId
+
+--- Gilt für das ganze Modul: Glück verändert Varianten-Chancen nie.
+Variants.affectedByLuck = false
+
+--- Reihenfolge, in der der Server die Varianten würfelt: von selten nach häufig.
+--- Jede Variante bekommt einen eigenen Wurf mit 1/oneIn; die erste, die trifft,
+--- gewinnt. So gewinnt bei mehreren Treffern immer die seltenere Variante.
+Variants.rollOrder = { "Rainbow", "Galaxy", "Neon", "Shadow", "Diamond", "Gold" }
+
+function Variants.get(id: string): VariantDef?
+	return byId[id]
+end
+
+function Variants.isValidId(id: string): boolean
+	return byId[id] ~= nil
+end
+
+--- Würfelt eine Variante. `rand` liefert Zufallszahlen in [0, 1)
+--- (zum Beispiel function() return rng:NextNumber() end).
+--- Es wird bewusst KEIN Glück-Parameter angenommen.
+function Variants.pick(rand: () -> number): string
+	for _, id in Variants.rollOrder do
+		local def = byId[id]
+		local oneIn = def and def.oneIn
+		if oneIn and rand() < 1 / oneIn then
+			return id
+		end
+	end
+	return "None"
+end
+
+return Variants

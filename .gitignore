@@ -1,0 +1,21 @@
+# Roblox-Platzdateien (werden aus dem Code per Rojo gebaut / liegen lokal)
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+
+# Rojo
+sourcemap.json
+
+# Python
+__pycache__/
+*.pyc
+
+# Editor / Betriebssystem
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Lokale Claude-Einstellungen
+.claude/settings.local.json

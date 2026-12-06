@@ -1,0 +1,56 @@
+# Offene Werte (Standardwerte, vom Designer änderbar)
+
+Alle Werte stehen zentral in `src/shared/Config/`. Hier die Liste dessen, was im Prompt offen war
+oder von Agent 1 als Standard gesetzt wurde.
+
+## Laut Prompt "offen" (Standardwert gesetzt)
+
+| Wert | Standard | Datei |
+|---|---|---|
+| Seltenheits-Chancen | 1 zu 2 / 8 / 40 / 250 / 2'000 / 25'000 / 500'000 | `Rarities.luau` (`oneIn`) |
+| Varianten-Chancen | Gold 25, Diamond 100, Shadow 400, Neon 1'500, Galaxy 6'000, Rainbow 25'000 | `Variants.luau` (`oneIn`) |
+| Fusionskosten | 250 Fossilien | `Economy.luau` (`fusionCost`) |
+| Name der Zweitwährung | "Fossilien" | `Economy.luau` (`currency`) |
+| XP pro Kampf | 120 pro Sieg, 40 pro Niederlage (je Team-Dino) | `Economy.luau` (`xpPerWin`, `xpPerLoss`) |
+| XP-Kurve bis Level 999 | `floor(25 + 0.2 × n^1.45)` pro Level, gesamt ca. 1,85 Mio. XP | `Leveling.luau` (`xpCurve`) |
+| Boss-Raid Spielerzahl | 2 bis 4 | `Battle.luau` (`bossRaid`) |
+| Boss-Raid Belohnung | 10 Fossilien, 150 XP je Dino, 100 Pass-XP, zählt für Glück, nicht für Serie | `Battle.luau` (`bossRaid.rewards`) |
+| Hybrid-Namen | wie im Prompt (vorläufig, `displayName` pro Hybrid änderbar) | `Hybrids.luau` |
+
+## Von Agent 1 gesetzt (im Prompt nicht festgelegt)
+
+| Wert | Standard | Datei |
+|---|---|---|
+| Basisglück | 1.0 | `Luck.luau` (`baseLuck`) |
+| Glück pro Sieg | +0.01 (Deckel +20) | `Luck.luau` (`luckPerWin`, `maxEarnedLuck`) |
+| Glückstrank-Faktor | ×2 (30 Min. laut Prompt) | `Luck.luau` (`potion`) |
+| Begleiter-Glück pro Seltenheit | Common 0.005 bis Secret 0.30 (additiv) | `Luck.luau` (`companionLuck`) |
+| Glück-Formel (Exponent je Seltenheit, Deckel der Nicht-Common-Summe) | Exponent 1, Deckel 0.9 | `Luck.luau` |
+| Inventar-Startgrösse | 50 Plätze | `Draw.luau` (`inventory.startSlots`) |
+| Inventar-Erweiterung (Gamepass) | +100 Plätze | `Draw.luau` (`inventory.gamepassExtraSlots`) |
+| Server-Toleranz Zieh-Cooldown | 0.15 s | `Draw.luau` |
+| Raritätswerte (Bestenliste) | 1 / 3 / 10 / 35 / 120 / 500 / 2'500 | `Rarities.luau` (`rarityScore`) |
+| Grössenschilder | Rare GROSS, Epic RIESIG, Legendary GIGANTISCH, Mythic TITANISCH, Secret KOLOSSAL | `Rarities.luau` (`sizeLabel`) |
+| Modell-Skalierung je Seltenheit | 1.0 / 1.15 / 1.35 / 1.6 / 2.0 / 2.6 / 3.3 | `Rarities.luau` (`modelScale`) |
+| Spezial-Ladezeit je Seltenheit | 5 / 5 / 5.5 / 6 / 6.5 / 7 / 8 s | `Rarities.luau` |
+| Kombo-Kreise je Seltenheit | 3 / 3 / 4 / 4 / 5 / 6 / 7 (Lebensdauer 1.4 bis 0.8 s, Fenster-Faktor 1.0 bis 0.7) | `Rarities.luau` |
+| Server-Ansage ab | Legendär, Mythisch, Secret | `Rarities.luau` (`serverAnnouncement`) |
+| Zweitwährung pro Sieg | 2 (Niederlage 0) | `Economy.luau` |
+| Verkaufspreise | Common 1 bis Secret 8'000; Varianten-Faktor 2 bis 60; Hybrid ×2 | `Economy.luau` |
+| Pack-Preise (Zweitwährung) | Klein 600 (3 Karten, Glück ×1.5), Gross 2'500 (5, ×2.5), Mega 10'000 (10, ×4) | `Economy.luau` (`packs`) |
+| Modellwachstum | bis +60 % bei Level 999, Kurve ^0.5, Deckel ×1.6 | `Leveling.luau` (`modelGrowth`) |
+| Fossilisieren-Bonus | +10 % Kampfwerte, +5 % Modellgrösse, Level wird nicht zurückgesetzt | `Leveling.luau` (`fossilize`) |
+| Robux-Preise Gamepasses | Luck2x 499, Inventar 199, VIP 299, Triple 399, Auto 299, Fast 249, Begleiter 5/10/20: 99/249/499 | `Monetization.luau` |
+| Robux-Preise Dev-Products | Glückstrank 49; Fossilien 1'500 für 49, 8'000 für 249, 20'000 für 499; Saison-Pass Premium 499 | `Monetization.luau` |
+| Alle Gamepass-/Product-IDs | `0` (Platzhalter, echte IDs eintragen) | `Monetization.luau` |
+| Saison-Pass | 50 Stufen, 56 Tage, XP pro Stufe 100 + 10 × (n-1), 50 XP/Sieg, 15 XP/Niederlage | `SeasonPass.luau` |
+| Saison-Pass Belohnungen | Gratis: kleine Fossilien-Beträge alle 5 Stufen, 1 Trank, 1 Trophäe; Premium: 75 Fossilien je Stufe plus Tränke, Packs, Mega-Pack | `SeasonPass.luau` |
+| Kampf: Normalangriff-Abstand | 1.8 s | `Battle.luau` |
+| Kampf: Block-Zeitfenster | 0.35 s vor bis 0.10 s nach Einschlag, Toleranz 0.15 s | `Battle.luau` (`block`) |
+| Kombo-Bewertung | Perfekt ±0.12 s (100 % Schaden), Gut ±0.30 s (65 %), Verpasst (25 %) | `Battle.luau` (`ratings`) |
+| Super-Leiste | 100 Punkte; Perfekt +10, Gut +5; Super = 2.5× Spezial; bleibt nach K.O. erhalten | `Battle.luau` (`super`) |
+| Freundeskampf-Belohnungen | keine (Schutz gegen Win-Trading) | `Battle.luau` (`modes`) |
+| Matchmaking-Gewichte | Level ×1.0; Seltenheit 10 bis 1'500; Variante 0 bis 600; Hybrid +100 | `Matchmaking.luau` (`weights`) |
+| Suchfenster | ±10 %, alle 5 s +10 %, max. ±60 % | `Matchmaking.luau` (`search`) |
+| Bot | nach 20 s Wartezeit, Stärke ±5 %, 15 % Fehler pro Kreis, 35 % verpasster Block | `Matchmaking.luau` (`bot`) |
+| Zeitspannen der Portale (Anzeigetext) | Trias 252-201, Jura 201-145, Kreide 145-66 Mio. Jahre | `Portals.luau` (`eraText`) |

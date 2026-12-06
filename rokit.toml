@@ -1,0 +1,4 @@
+# Rokit-Werkzeugliste. Nur eingetragen, NICHT installiert.
+# Installieren später mit:  rokit install
+[tools]
+rojo = "rojo-rbx/rojo@7.4.4"

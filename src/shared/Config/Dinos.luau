@@ -1,0 +1,166 @@
+--!strict
+--[[
+	Dinos.luau – Stammliste aller 100 Dinos (Welle 1, Agent 1).
+
+	Enthält NUR Identität: ID, Anzeigename, Portal/Zeitalter, isDinosaur.
+	Stats, Seltenheit, Fähigkeiten und Fakten stehen in src/shared/Data/ (Agent 2).
+
+	- id          Wissenschaftlicher Name in PascalCase ohne Leer-/Sonderzeichen
+	              (Tyrannosaurus rex -> TyrannosaurusRex). Wird überall als Schlüssel verwendet.
+	- displayName Anzeigename (hier zentral änderbar, z. B. für deutsche Namen).
+	- portal      Zeitportal / Zeitalter: "Trias", "Jura" oder "Kreide".
+	- isDinosaur  false = im Prompt mit * markiert: kein echter Dinosaurier
+	              (Flugsaurier, Meeresreptil usw.), passt aber zum Thema.
+
+	Reihenfolge = Portal-Reihenfolge Trias, Jura, Kreide, dann wie im Prompt.
+	Die Listen in Portals.luau müssen exakt dieselben IDs enthalten.
+]]
+
+export type PortalId = "Trias" | "Jura" | "Kreide"
+
+export type DinoDef = {
+	id: string,
+	displayName: string,
+	portal: PortalId,
+	isDinosaur: boolean,
+}
+
+local list: { DinoDef } = {
+	-- Trias (15)
+	{ id = "Coelophysis", displayName = "Coelophysis", portal = "Trias", isDinosaur = true },
+	{ id = "Herrerasaurus", displayName = "Herrerasaurus", portal = "Trias", isDinosaur = true },
+	{ id = "Plateosaurus", displayName = "Plateosaurus", portal = "Trias", isDinosaur = true },
+	{ id = "Eoraptor", displayName = "Eoraptor", portal = "Trias", isDinosaur = true },
+	{ id = "Liliensternus", displayName = "Liliensternus", portal = "Trias", isDinosaur = true },
+	{ id = "Mussaurus", displayName = "Mussaurus", portal = "Trias", isDinosaur = true },
+	{ id = "Staurikosaurus", displayName = "Staurikosaurus", portal = "Trias", isDinosaur = true },
+	{ id = "Melanorosaurus", displayName = "Melanorosaurus", portal = "Trias", isDinosaur = true },
+	{ id = "Postosuchus", displayName = "Postosuchus", portal = "Trias", isDinosaur = false },
+	{ id = "Nothosaurus", displayName = "Nothosaurus", portal = "Trias", isDinosaur = false },
+	{ id = "Shonisaurus", displayName = "Shonisaurus", portal = "Trias", isDinosaur = false },
+	{ id = "Eudimorphodon", displayName = "Eudimorphodon", portal = "Trias", isDinosaur = false },
+	{ id = "Desmatosuchus", displayName = "Desmatosuchus", portal = "Trias", isDinosaur = false },
+	{ id = "Tanystropheus", displayName = "Tanystropheus", portal = "Trias", isDinosaur = false },
+	{ id = "Dimetrodon", displayName = "Dimetrodon", portal = "Trias", isDinosaur = false },
+	-- Jura (31)
+	{ id = "Brachiosaurus", displayName = "Brachiosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Stegosaurus", displayName = "Stegosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Allosaurus", displayName = "Allosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Diplodocus", displayName = "Diplodocus", portal = "Jura", isDinosaur = true },
+	{ id = "Apatosaurus", displayName = "Apatosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Brontosaurus", displayName = "Brontosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Dilophosaurus", displayName = "Dilophosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Ceratosaurus", displayName = "Ceratosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Compsognathus", displayName = "Compsognathus", portal = "Jura", isDinosaur = true },
+	{ id = "Archaeopteryx", displayName = "Archaeopteryx", portal = "Jura", isDinosaur = true },
+	{ id = "Megalosaurus", displayName = "Megalosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Torvosaurus", displayName = "Torvosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Kentrosaurus", displayName = "Kentrosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Camarasaurus", displayName = "Camarasaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Mamenchisaurus", displayName = "Mamenchisaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Monolophosaurus", displayName = "Monolophosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Guanlong", displayName = "Guanlong", portal = "Jura", isDinosaur = true },
+	{ id = "Gigantspinosaurus", displayName = "Gigantspinosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Scelidosaurus", displayName = "Scelidosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Cryolophosaurus", displayName = "Cryolophosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Supersaurus", displayName = "Supersaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Barosaurus", displayName = "Barosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Yangchuanosaurus", displayName = "Yangchuanosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Sinraptor", displayName = "Sinraptor", portal = "Jura", isDinosaur = true },
+	{ id = "Huayangosaurus", displayName = "Huayangosaurus", portal = "Jura", isDinosaur = true },
+	{ id = "Dimorphodon", displayName = "Dimorphodon", portal = "Jura", isDinosaur = false },
+	{ id = "Rhamphorhynchus", displayName = "Rhamphorhynchus", portal = "Jura", isDinosaur = false },
+	{ id = "Pterodactylus", displayName = "Pterodactylus", portal = "Jura", isDinosaur = false },
+	{ id = "Plesiosaurus", displayName = "Plesiosaurus", portal = "Jura", isDinosaur = false },
+	{ id = "Liopleurodon", displayName = "Liopleurodon", portal = "Jura", isDinosaur = false },
+	{ id = "Ichthyosaurus", displayName = "Ichthyosaurus", portal = "Jura", isDinosaur = false },
+	-- Kreide (54)
+	{ id = "TyrannosaurusRex", displayName = "Tyrannosaurus rex", portal = "Kreide", isDinosaur = true },
+	{ id = "Triceratops", displayName = "Triceratops", portal = "Kreide", isDinosaur = true },
+	{ id = "Velociraptor", displayName = "Velociraptor", portal = "Kreide", isDinosaur = true },
+	{ id = "Spinosaurus", displayName = "Spinosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Ankylosaurus", displayName = "Ankylosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Parasaurolophus", displayName = "Parasaurolophus", portal = "Kreide", isDinosaur = true },
+	{ id = "Pachycephalosaurus", displayName = "Pachycephalosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Giganotosaurus", displayName = "Giganotosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Carnotaurus", displayName = "Carnotaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Iguanodon", displayName = "Iguanodon", portal = "Kreide", isDinosaur = true },
+	{ id = "Deinonychus", displayName = "Deinonychus", portal = "Kreide", isDinosaur = true },
+	{ id = "Utahraptor", displayName = "Utahraptor", portal = "Kreide", isDinosaur = true },
+	{ id = "Therizinosaurus", displayName = "Therizinosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Argentinosaurus", displayName = "Argentinosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Gallimimus", displayName = "Gallimimus", portal = "Kreide", isDinosaur = true },
+	{ id = "Oviraptor", displayName = "Oviraptor", portal = "Kreide", isDinosaur = true },
+	{ id = "Troodon", displayName = "Troodon", portal = "Kreide", isDinosaur = true },
+	{ id = "Baryonyx", displayName = "Baryonyx", portal = "Kreide", isDinosaur = true },
+	{ id = "Suchomimus", displayName = "Suchomimus", portal = "Kreide", isDinosaur = true },
+	{ id = "Albertosaurus", displayName = "Albertosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Tarbosaurus", displayName = "Tarbosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Acrocanthosaurus", displayName = "Acrocanthosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Carcharodontosaurus", displayName = "Carcharodontosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Edmontosaurus", displayName = "Edmontosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Maiasaura", displayName = "Maiasaura", portal = "Kreide", isDinosaur = true },
+	{ id = "Corythosaurus", displayName = "Corythosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Styracosaurus", displayName = "Styracosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Pachyrhinosaurus", displayName = "Pachyrhinosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Protoceratops", displayName = "Protoceratops", portal = "Kreide", isDinosaur = true },
+	{ id = "Psittacosaurus", displayName = "Psittacosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Euoplocephalus", displayName = "Euoplocephalus", portal = "Kreide", isDinosaur = true },
+	{ id = "Microraptor", displayName = "Microraptor", portal = "Kreide", isDinosaur = true },
+	{ id = "Dreadnoughtus", displayName = "Dreadnoughtus", portal = "Kreide", isDinosaur = true },
+	{ id = "Saltasaurus", displayName = "Saltasaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Majungasaurus", displayName = "Majungasaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Ouranosaurus", displayName = "Ouranosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Amargasaurus", displayName = "Amargasaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Stygimoloch", displayName = "Stygimoloch", portal = "Kreide", isDinosaur = true },
+	{ id = "Deinocheirus", displayName = "Deinocheirus", portal = "Kreide", isDinosaur = true },
+	{ id = "Yutyrannus", displayName = "Yutyrannus", portal = "Kreide", isDinosaur = true },
+	{ id = "Nodosaurus", displayName = "Nodosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Torosaurus", displayName = "Torosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Daspletosaurus", displayName = "Daspletosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Gorgosaurus", displayName = "Gorgosaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Mapusaurus", displayName = "Mapusaurus", portal = "Kreide", isDinosaur = true },
+	{ id = "Kosmoceratops", displayName = "Kosmoceratops", portal = "Kreide", isDinosaur = true },
+	{ id = "Pteranodon", displayName = "Pteranodon", portal = "Kreide", isDinosaur = false },
+	{ id = "Quetzalcoatlus", displayName = "Quetzalcoatlus", portal = "Kreide", isDinosaur = false },
+	{ id = "Tapejara", displayName = "Tapejara", portal = "Kreide", isDinosaur = false },
+	{ id = "Mosasaurus", displayName = "Mosasaurus", portal = "Kreide", isDinosaur = false },
+	{ id = "Elasmosaurus", displayName = "Elasmosaurus", portal = "Kreide", isDinosaur = false },
+	{ id = "Kronosaurus", displayName = "Kronosaurus", portal = "Kreide", isDinosaur = false },
+	{ id = "Sarcosuchus", displayName = "Sarcosuchus", portal = "Kreide", isDinosaur = false },
+	{ id = "Deinosuchus", displayName = "Deinosuchus", portal = "Kreide", isDinosaur = false },
+}
+
+local byId: { [string]: DinoDef } = {}
+for _, dino in list do
+	byId[dino.id] = dino
+end
+
+local Dinos = {}
+
+Dinos.list = list
+Dinos.byId = byId
+Dinos.count = #list
+
+--- Gibt die Definition zurück oder nil, wenn die ID unbekannt ist.
+function Dinos.get(id: string): DinoDef?
+	return byId[id]
+end
+
+--- Ist das eine gültige Dino-ID?
+function Dinos.isValidId(id: string): boolean
+	return byId[id] ~= nil
+end
+
+--- Alle Dinos eines Portals (neue Tabelle, Reihenfolge wie in der Liste).
+function Dinos.getByPortal(portal: PortalId): { DinoDef }
+	local result: { DinoDef } = {}
+	for _, dino in list do
+		if dino.portal == portal then
+			table.insert(result, dino)
+		end
+	end
+	return result
+end
+
+return Dinos
