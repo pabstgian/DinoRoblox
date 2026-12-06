@@ -14,4 +14,10 @@
 | Handel über `Data.executeTrade`; Spieler im Kampf nicht handeln lassen. | Agent 4 | 17 |
 | Der Data-Dienst startet erst beim ersten `require`; ein Service muss ihn früh laden. | Agent 4 | 15/16 bzw. wer zuerst startet |
 | `getProfile` liefert die echte Tabelle – im Sicherheits-Review prüfen, ob irgendwo direkt geschrieben wird. | Agent 4 | 35 |
-| Die Fantasy-Dinos brauchen Modelle (Basis-Dino + Zusatzblöcke) – im Paket des jeweiligen Basis-Dinos. | Agent 2 | 5–14 |
+| Die Fantasy-Dinos brauchen Modelle (Basis-Dino + Zusatzblöcke) – im Paket des jeweiligen Basis-Dinos. | Agent 2 | 5–14 ✅ erledigt |
+| Modell-Bibliothek: Merkmalsfunktionen (`spike`, `sail`, `back_plates`, `beam` …) haben keinen `material`-Parameter; Pakete setzen `part.material = "Neon"` nachträglich. | Pakete 5–14 | Hybride 29–33 |
+| `wings()` ist eine flache Platte (kein Knick); `armor_plates`/`scutes` liegen auf Kasten-Segmenten teils im Körper; `feathers(region="legs")` schwebt; `leg()` kann keine Spreizbeine. Pakete haben das mit `extras` gelöst – Hybride müssen diese Extras aus den Eltern-Dateien mitnehmen. | Pakete 5–14 | 29–33, 34 |
+| `from lib import *` exportiert `mmul`, `math` nicht; `--view front` zeigt die Seite, `--view right` die Front. | Pakete 5–14 | Bibliothek-Pflege |
+| Mehrere Modelle liegen nahe 250 Teilen (Mosasaurus 245, Shonisaurus 248, Acrocanthosaurus 248, Guanlong 249 …). Hybride daraus müssen Details weglassen. | Pakete 5–14 | 29–33 |
+| Psittacosaurus hat Bauplan `Ceratopsian`, läuft aber zweibeinig (Vorderbeine als kleine Ärmchen mit Front-Gelenken). | Agent 8 | 34 |
+| Neon, Glass, Metal und die CornerWedge-Zahnspitzen sind nur in Forma-Vorschau gesehen, nicht in Studio. | Agent 3 | Studio-Test |
