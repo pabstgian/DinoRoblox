@@ -29,7 +29,7 @@ Neun Agenten bauen gleichzeitig die Server-Systeme. Damit sie zusammenpassen, ge
 | `LabService` (18) | – | – |
 | `LevelingService` (19) | `LevelingService.addXp(player, uid, amount): (newLevel, leveledUp)` | Kampf (16) nach jedem Kampf für die 3 Team-Dinos |
 | | `LevelingService.getStats(dinoInstance): {hp, attack, defense, speed}` | Kampf (16), UI: Werte inkl. Level, Fossil, Variante, Hybrid |
-| `MonetizationService` (20) | `MonetizationService.ownsPass(player, key): boolean` | key = Schlüssel aus `Config/Monetization.luau` (z.B. `"LuckX2"`, `"TripleOpen"`, `"AutoOpen"`, `"FastOpen"`, `"VIP"`, `"Companions5"` …) |
+| `MonetizationService` (20) | `MonetizationService.ownsPass(player, key): boolean` | key = Schlüssel aus `Config/Monetization.luau` (`"Luck2x"`, `"InventorySlots"`, `"VipLounge"`, `"TripleOpen"`, `"AutoOpen"`, `"FastOpen"`, `"CompanionSlots5/10/20"`, `"SeasonPassPremium"`) |
 | | `MonetizationService.PassChanged` (Signal) | `(player, key)` nach Kauf im Spiel |
 | | `MonetizationService.addSeasonXp(player, amount)` | Kampf (16) nach Sieg |
 | `CompanionService` (21) | `CompanionService.getLuckBonus(player): number` | Ziehen (15) |

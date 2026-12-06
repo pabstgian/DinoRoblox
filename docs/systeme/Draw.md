@@ -1,0 +1,289 @@
+# Ziehen (DrawService, Agent 15)
+
+Dateien:
+
+| Datei | Inhalt |
+|---|---|
+| `src/server/Services/DrawService/init.luau` | Ziehen, Glück, Auto Open, Packs, Chancen-Anzeige |
+| `src/server/Services/DrawService/Announcer.luau` | Warteschlange der Server-Ansagen |
+| `src/shared/Config/Luck.luau` | Glück-Formel, Werte, Zahlen-Formatierung (Client und Server) |
+| `src/shared/Config/Draw.luau` | Cooldowns, Triple/Auto/Fast Open, Ansagen, Texte, Inventar-Werte |
+| `src/shared/Config/Packs.luau` | Packs (Preise kommen aus `Economy.packs`) |
+| `src/shared/Config/Variants.luau` | Varianten-Chancen (fest, ein einziger Wurf) |
+| `src/shared/Config/Portals.luau` | Kartenpools + `fantasyDinoIds` (Mythisch/Secret) |
+
+Der Server entscheidet alles. Der Client schickt nur Wünsche und zeigt an.
+
+---
+
+## 1. Ablauf eines Zugs
+
+1. Client: `Draw.RequestDraw:FireServer("Kreide")`.
+2. Server: Anfragen-Limit (`Draw.requestsPerSecond` = 5/s), Portal gültig, Profil geladen.
+3. Gamepässe (`MonetizationService.ownsPass`, in `pcall`, Standard `false`, 30 s zwischengespeichert)
+   und Begleiter-Glück (`CompanionService.getLuckBonus`, Standard 0) holen. Hier darf gewartet werden.
+4. **Ab hier ohne Warten (unteilbar):**
+   - Cooldown: erlaubt, wenn `jetzt >= nextDrawAt - 0.15 s`. Danach
+     `nextDrawAt = max(jetzt, nextDrawAt) + Cooldown` (3 s, mit Fast Open 1 s). Weil der Plan immer
+     um einen vollen Cooldown weiterrückt, kann die Toleranz nicht wiederholt ausgenutzt werden.
+   - Freie Plätze: 0 frei → kein Zug, Hinweis `inventoryFull`. Triple Open mit weniger als 3 freien
+     Plätzen → so viele Karten wie Platz haben, Hinweis `partialDraw` (`Draw.allowPartialDraw`).
+   - Gesamtglück berechnen → für jede Karte: Seltenheit würfeln (mit Glück) → Dino gleichverteilt aus
+     dem Pool dieser Seltenheit im Portal → Variante unabhängig würfeln (feste Chancen, kein Glück).
+     Zufall: ein `Random.new()` des Servers.
+   - `Data.addDinos` (alles oder nichts), `stats.totalDraws` erhöhen.
+5. Ergebnis `Draw.Result` an den Spieler, Ansage bei Legendär und seltener, bei Episch und seltener
+   sofort `task.spawn(Data.saveNow)` (Verbindungsabbruch/Absturz → Karte bleibt).
+
+Pools: echte Dinos aus `Portals.dinoIds` mit Seltenheit aus `Data/DinoStats`, Mythisch/Secret aus
+`Portals.fantasyDinoIds` + `Data.getFantasyPool` (beim Start abgeglichen, Abweichungen im Log).
+Ist der Pool einer Seltenheit leer, fällt der Zug auf die nächsthäufigere Seltenheit zurück; die
+Chancen-Anzeige rechnet das ehrlich mit ein. Aktuell sind alle Pools gefüllt
+(Trias 5/4/3/2/1/2/1, Jura 10/8/6/4/3/3/1, Kreide 16/13/11/8/6/3/1 für Common…Secret).
+
+### Auto Open
+
+- `Draw.SetAutoOpen:FireServer(true, "Jura")` startet, `(false)` stoppt. Braucht Gamepass `AutoOpen`.
+- Der Server zieht in einer eigenen Schleife weiter (gleicher Cooldown-Plan wie manuelle Züge, beide
+  teilen sich `nextDrawAt` – zusammen nie schneller als erlaubt).
+- Stopp mit Hinweis (`Draw.AutoOpenState.reason`): Inventar voll (`autoStoppedFull`), Gamepass weg
+  (`autoStoppedPass`), Fehler (`autoStoppedError`). Stopp ohne Hinweis: Spieler stoppt, verlässt das
+  Spiel (`PlayerRemoving`), Profil wird freigegeben (`ProfileReleasing`).
+- Jeder Start/Stopp erhöht einen Token; alte Schleifen beenden sich. Ein Zug prüft den Token im
+  unteilbaren Teil, darum zieht eine gestoppte Schleife nie noch eine Karte.
+
+### Packs (Zweitwährung)
+
+- `Draw.BuyPack:FireServer("BigPack", "Kreide")`. Preis, Kartenzahl, Glücksfaktor aus
+  `Economy.packs` (über `Config/Packs.luau`).
+- Glücksfaktor multipliziert das eigene Gesamtglück, wirkt NUR auf die Seltenheit.
+- Kauf unteilbar über `Data.exchange({ spend = Preis, add = Karten })`. Nicht genug Platz für ALLE
+  Karten (`packFull`) oder zu wenig Währung (`insufficientFunds`) → nichts passiert.
+- Höchstens ein Kauf pro `Packs.purchaseCooldownSeconds` (1,5 s). Nach jedem Kauf wird gespeichert.
+- `DrawService.grantPack(player, packId, portalId?)`: Gratis-Pack (z. B. Belohnungen), gleiche Regeln
+  ohne Kosten.
+
+### Server-Ansagen
+
+- Ab Seltenheiten mit `Rarities.serverAnnouncement` (Legendär, Mythisch, Secret).
+- Text: `Rarities.announceTemplate` → «Anna hat einen MYTHISCHEN Meteor-Rex gezogen!»
+  (mit Variante: «… LEGENDÄREN Gold-Spinosaurus …»).
+- **Secret** geht sofort an alle, mit `secret = true`, `stopMusic = true`, `rainbowBeam = true`
+  (ganzer Server: Regenbogenstrahl, Musik stoppt). `userId` sagt, bei wem der Strahl steht.
+- Alle anderen: Warteschlange, höchstens eine Ansage alle 2,5 s, seltenere zuerst.
+  Ab 4 wartenden (oder über 12) werden alle wartenden Legendären zu einer Ansage gebündelt:
+  «5 LEGENDÄRE Züge: Anna (Tyrannosaurus rex), Ben (Spinosaurus), … und 1 weitere!».
+  Mythische werden nie gebündelt.
+- Die UI soll Ansagen gestapelt am Rand zeigen (`displaySeconds` = 6), nie über dem Kampf.
+
+---
+
+## 2. Remotes (System `Draw`)
+
+| Name | Art | Richtung | Parameter / Inhalt |
+|---|---|---|---|
+| `RequestDraw` | Event | Client → Server | `portalId: string` (`"Trias"`, `"Jura"`, `"Kreide"`) |
+| `SetAutoOpen` | Event | Client → Server | `enabled: boolean`, `portalId: string?` (nötig bei `true`; bei laufendem Auto Open wechselt es das Portal) |
+| `BuyPack` | Event | Client → Server | `packId: string`, `portalId: string` |
+| `Result` | Event | Server → Client | siehe unten |
+| `Notice` | Event | Server → Client | `{ code, message, values? }` – Hinweistext auf Deutsch |
+| `AutoOpenState` | Event | Server → Client | `{ enabled, portal?, reason?, message? }` |
+| `State` | Event | Server → Client | `{ hasTripleOpen, hasFastOpen, hasAutoOpen, hasLuck2x, cardsPerDraw, cooldownSeconds, nextDrawIn, autoOpen, autoPortal?, freeSlots }` (beim Laden, nach Gamepass-Kauf) |
+| `LuckUpdate` | Event | Server → Client | Glück-Aufschlüsselung (siehe unten), wenn sich etwas ändert (Prüfung alle 2 s und nach Kampf/Trank/Begleiter) |
+| `Announcement` | Event | Server → alle | siehe unten |
+| `GetOdds` | Function | Client → Server | `portalId` → Chancen-Tabelle (siehe unten) oder `nil` |
+| `GetLuck` | Function | Client → Server | → Glück-Aufschlüsselung |
+| `GetState` | Function | Client → Server | → wie `State` |
+
+Alle Anfragen sind pro Spieler begrenzt (`Net.rateLimit`): Ziehen 5/s, Auto Open 2/s, Pack 2/s,
+Abfragen 4/s. Jeder Parameter wird geprüft (Typ, gültige ID).
+
+### `Result`
+
+```lua
+{
+  source = "Draw" | "Auto" | "Pack" | "PackReward",
+  portal = "Kreide", packId = "BigPack"?,
+  cards = { {
+    uid, dinoId, name, isFantasy,
+    rarity, rarityName, rarityOrder, color, sizeLabel,   -- Seltenheit -> Animation
+    variant, variantName,                                -- Varianten-Effekt obendrauf
+    isNewEntry,    -- Kombination Dino+Variante neu im Lexikon
+    isNewSpecies,  -- Art überhaupt neu im Lexikon
+    announced,     -- es gibt eine Server-Ansage
+  }, ... },
+  luck, luckText, luckMultiplier,   -- Glück beim Zug (Pack-Faktor separat)
+  cooldownSeconds, nextDrawIn,      -- für die Lade-Anzeige des Portals
+  freeSlots, wanted,                -- wanted > #cards = Inventar war fast voll
+}
+```
+
+### `Notice`-Codes
+
+`cooldown` (`values.retryIn`), `inventoryFull` / `partialDraw` (`values.actions = "sell,buySlots"`:
+Buttons «Verkaufen» und «Plätze kaufen» anbieten), `invalidPortal`, `notLoaded`, `noAutoPass`,
+`invalidPack`, `insufficientFunds`, `packFull`, `tooFast`, `failed`. Texte in `Draw.messages`.
+
+### `Announcement`
+
+```lua
+{
+  kind = "single" | "bundle", text,
+  rarity, rarityName, rarityAnnounceName, rarityOrder, color,
+  secret, stopMusic, rainbowBeam, displaySeconds,
+  -- single:
+  userId, playerName, displayName, dinoId, dinoName, variant, variantName,
+  -- bundle:
+  count, entries = { { userId, displayName, dinoId, dinoName, variant }, ... (höchstens 10) },
+}
+```
+
+### Glück-Aufschlüsselung (`LuckUpdate`, `GetLuck`, `DrawService.getLuckBreakdown`)
+
+```lua
+{
+  loaded,
+  base,             -- Basisglück (1)
+  wins, luckWins, luckPerWin, earnedCap,   -- Glück aus Siegen (= luckWins × luckPerWin, Deckel)
+  companions,       -- Begleiter-Glück (CompanionService, additiv)
+  additive,         -- base + wins + companions
+  streak, streakCount, nextStreakWins?, nextStreakMultiplier?,  -- Serien-Multiplikator
+  gamepass, hasLuckPass,                   -- ×2 mit Gamepass
+  potion, potionActive, potionExpiresAt,   -- ×2 mit Trank (Server-Unixzeit)
+  event, activeEvents,                     -- Event-Multiplikator (Haken)
+  total, totalText,                        -- Gesamtglück, z. B. "2'022"
+}
+```
+
+### Chancen (`GetOdds`, Roblox-Regel: Chancen vor dem Kauf sichtbar)
+
+```lua
+{
+  portal, portalName, luck, luckText, currency, note,
+  rarities = { { id, name, order, color,
+                 base = Odds, current = Odds,                -- ohne / mit eigenem Glück
+                 perDinoBase = Odds, perDinoCurrent = Odds,  -- ein bestimmter Dino
+                 dinos = { { id, name }, ... } }, ... },     -- Common..Secret
+  variants = { { id, name, order, probability, oneIn, text, percent }, ... },  -- fest
+  packs = { { id, name, description, price, priceText, cardCount, luckMultiplier,
+              luckMultiplierText, portalChoice,
+              rarities = { { id, name, probability, oneIn, text, percent }, ... } }, ... },
+}
+-- Odds = { probability, oneIn, text = "1 zu 3 Mrd.", percent = "0,00000003 %" }
+```
+
+Die Texte erzeugt `Config/Luck.luau` (`formatOneIn`, `formatPercent`, `formatLuck`,
+`formatInteger`, `formatLarge`, `formatMultiplier`). Die UI soll dieselben Funktionen benutzen,
+damit Zahlen überall gleich aussehen: Apostroph als Tausendertrennung, Dezimalkomma, ab einer
+Million «Mio.», ab einer Milliarde «Mrd.» («1 zu 300'000», «1 zu 1,25 Mio.», «1 zu 3 Mrd.»).
+
+### Funktionen für andere Dienste
+
+| Funktion | Zweck |
+|---|---|
+| `DrawService.getTotalLuck(player): number` | Gesamtglück (kann kurz warten: Gamepass-Abfrage) |
+| `DrawService.getLuckBreakdown(player)` | Aufschlüsselung wie oben |
+| `DrawService.getOdds(player, portalId)` | Chancen-Tabelle wie `GetOdds` |
+| `DrawService.grantPack(player, packId, portalId?)` | Gratis-Pack, `(ok, code)` |
+| `DrawService.setEventActive(eventId, active)` | Event-Glück an/aus (`Luck.eventMultipliers[eventId]`) |
+| `DrawService.stopAutoOpen(player)`, `isAutoOpenRunning(player)` | Auto Open von aussen stoppen |
+| `DrawService.getDinoName(dinoId)` | Anzeigename (Dino, Fantasy, Hybrid) |
+
+---
+
+## 3. Glück-Formel
+
+```
+Gesamtglück G = (1 + Glücks-Siege × 1 [max. 5'000] + Begleiter-Glück)
+                × Serie (3 Siege ×1,2 · 5 ×1,5 · 10 ×2 · 20 ×3)
+                × 2 (Gamepass 2× Glück) × 2 (Glückstrank, 30 Min.) × Event
+                (höchstens 1'000'000)
+
+Für jede Seltenheit ausser Common:
+    p = min( G ^ e / N ,  Deckel )
+Common = 1 − Summe
+```
+
+| Seltenheit | Basis 1 zu N | Exponent e | Deckel |
+|---|---|---|---|
+| Gewöhnlich | Rest (88,98 %) | – | – (immer ≥ 32,9 %) |
+| Ungewöhnlich | 10 | 0,5 | 30 % |
+| Selten | 100 | 0,6 | 25 % |
+| Episch | 5'000 | 0,7 | 10 % |
+| Legendär | 300'000 | 0,72 | 2 % |
+| Mythisch | 300 Mio. | 0,8 | 0,1 % |
+| Secret | 3 Mrd. | 0,7 | 0,01 % |
+
+Warum so:
+- Glückszahlen wachsen über lange Zeit in die Tausende (1 Glück pro Sieg). Ein Exponent unter 1
+  hält die Chancen trotzdem im Rahmen: doppeltes Glück = Legendär ×1,65, Mythisch ×1,74.
+- Mythisch hat den grössten Exponenten: Glück lohnt sich vor allem für das Langzeit-Ziel.
+- Secret hat bewusst einen kleineren Exponenten: bleibt auch für Wale extrem selten.
+- Die Deckel summieren sich auf 0,6711 < 1: **die Summe ist nie > 1**, Common bleibt mindestens
+  32,9 %, nichts wird umskaliert. Zusätzliche Sicherung `maxNonCommonShare = 0,9`.
+- Alle Eingaben werden gegen NaN/±∞/negativ abgesichert (`Luck.finite`, `math.clamp`).
+- Glück wirkt **nur** auf die Seltenheit. `Variants.pick` nimmt keinen Glück-Parameter.
+
+### Erwartete Züge bis zum ersten Treffer
+
+Erwartung bei Wahrscheinlichkeit p pro Karte: 1/p Karten. Zeit = reine Zieh-Zeit bei Dauerziehen
+(ohne Verkaufs-Pausen).
+
+Spielertypen:
+- **Neu**: 0 Siege, keine Serie, keine Begleiter, keine Pässe. G = 1. 1 Karte / 3 s = 1'200 Karten/Std.
+- **Aktiv mit Serie**: 1'000 Glücks-Siege (ca. 50–70 Std. Kampf), Serie 10 (×2), Begleiter am
+  Deckel (+10). G = (1 + 1'000 + 10) × 2 = **2'022**. 1'200 Karten/Std.
+- **Wal**: 2'000 Glücks-Siege, Serie 20 (×3), Begleiter +10, 2× Glück, Trank, Triple + Fast Open.
+  G = (1 + 2'000 + 10) × 3 × 2 × 2 = **24'132**. 3 Karten/s = 10'800 Karten/Std.
+
+| Seltenheit | Neu: Chance | Neu: Zeit | Aktiv: Chance | Aktiv: Zeit | Wal: Chance | Wal: Zeit |
+|---|---|---|---|---|---|---|
+| Ungewöhnlich | 1 zu 10 | sofort | 1 zu 3,33 | sofort | 1 zu 3,33 | sofort |
+| Selten | 1 zu 100 | 5 Min. | 1 zu 4 | sofort | 1 zu 4 | sofort |
+| Episch | 1 zu 5'000 | 4 Std. | 1 zu 24,3 | 1 Min. | 1 zu 10 | sofort |
+| Legendär | 1 zu 300'000 | 250 Std. | 1 zu 1'250 | ~1 Std. | 1 zu 210 | ~1 Min. |
+| Mythisch | 1 zu 300 Mio. | 250'000 Std. | 1 zu 680'000 | ~567 Std. | 1 zu 93'551 | ~9 Std. |
+| Secret | 1 zu 3 Mrd. | 2,5 Mio. Std. | 1 zu 14,6 Mio. | ~12'100 Std. | 1 zu 2,57 Mio. | ~238 Std. |
+
+Lesart: Legendär ist für aktive Spieler regelmässig (etwa stündlich beim Dauerziehen), Mythisch ist
+ein seltenes Langzeit-Ereignis (Hunderte Zieh-Stunden), Secret bleibt extrem selten – selbst ein
+Wal mit allem braucht rechnerisch über 200 Stunden Dauerziehen.
+
+Geprüft mit einem Python-Skript (Nachrechnung der Formel, Sweep über G = 1 … 10⁹ inklusive NaN,
+±∞ und negativ, Monte-Carlo mit je 10 Mio. Würfen bei G = 24'132, 965'280 und 10⁹, Varianten mit
+10 Mio. Würfen): Summe immer genau 1, alle Chancen in [0, 1], Chance auf «mindestens Seltenheit X»
+steigt mit dem Glück für jede Stufe, alle Häufigkeiten innerhalb 2,1 Standardabweichungen.
+
+---
+
+## 4. Gesetzte Standardwerte (alle OFFEN, zentral änderbar)
+
+| Wert | Standard | Datei |
+|---|---|---|
+| Glück pro Sieg / Deckel | 1 / 5'000 | `Luck.luau` |
+| Begleiter-Glück je Begleiter | Common 1, Uncommon 2, Rare 5, Epic 15, Legendary 40, Mythic 150, Secret 500 (CompanionService deckelt die Summe auf `Companions.maxLuckBonus` = 10) | `Luck.luau` |
+| Exponenten / Deckel je Seltenheit | siehe Tabelle oben | `Luck.luau` |
+| Gesamtglück höchstens | 1'000'000 (Packs dürfen ×100 darüber) | `Luck.luau` |
+| Glückstrank | ×2, 30 Min., Trank-ID `LuckPotion` | `Luck.luau` (`potion`) |
+| Cooldown-Toleranz | 0,15 s (einmalig, nicht stapelbar) | `Draw.luau` |
+| Triple Open bei wenig Platz | zieht so viele Karten wie Platz haben | `Draw.allowPartialDraw` |
+| Sofort speichern ab | Episch | `Draw.saveNowFromRarity` |
+| Gamepass-Zwischenspeicher | 30 s (Kauf im Spiel leert ihn) | `Draw.passCacheSeconds` |
+| Ziehen-Anfragen | höchstens 5/s | `Draw.requestsPerSecond` |
+| Ansagen | alle 2,5 s, ab 4 wartenden Legendären bündeln, max. 12 wartend, 6 s Anzeige | `Draw.announcements` |
+| Pack-Kauf-Abstand | 1,5 s | `Packs.purchaseCooldownSeconds` |
+| Varianten | ein einziger Wurf, jede Variante exakt 1/N (vorher nacheinander gewürfelt, dadurch leicht ungenau) | `Variants.pick` |
+
+## 5. Offene Punkte / Hinweise an andere
+
+- **Begleiter-Deckel 10** (Agent 21, `Companions.maxLuckBonus`) passt nicht mehr zur neuen
+  Glücks-Skala (Tausende): Begleiter sind für Neulinge stark (G 1 → 11), für Veteranen fast
+  wirkungslos. Vorschlag: Deckel auf ca. 1'000 anheben.
+- «2× Glück» verdoppelt die Glückszahl, nicht die Chance (Legendär ×1,65). Die Gamepass-Beschreibung
+  ist damit korrekt; die Chancen-Anzeige zeigt die echte Wirkung.
+- Packs sind mit `Economy.packs` sehr teuer im Verhältnis zu 2 Fossilien pro Sieg (Agent 1/Designer).
+- Auto Open läuft nur bis das Inventar voll ist; mit 50/150 Plätzen braucht Dauerziehen das
+  Filter-Verkaufen des InventoryService (`Inventory.SellFiltered`).
+- Nicht in Studio gelaufen (kein Luau-Compiler). Testliste: Zug alle 3 s, Spam-Klick (nur jeder 3. s
+  zählt), Triple mit 1–2 freien Plätzen, Auto Open bis voll, Auto Open + Verlassen, Pack ohne Geld,
+  Pack ohne Platz, Secret-Ansage mit Konsolen-Befehl (`Luck.rarityMaxProbability` kurz hochsetzen).

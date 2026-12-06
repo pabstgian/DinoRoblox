@@ -19,3 +19,6 @@ Thumbs.db
 
 # Lokale Claude-Einstellungen
 .claude/settings.local.json
+
+# Build-Ausgaben (Vorschaubilder, Forma, GLB): werden lokal erzeugt, nicht versioniert
+build/

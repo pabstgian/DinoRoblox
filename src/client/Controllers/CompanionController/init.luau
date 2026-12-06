@@ -1,0 +1,956 @@
+--!strict
+--[[
+	CompanionController – Begleiter-Dinos laufen dem Spieler nach (nur Anzeige, Agent 21).
+
+	Jeder Client baut die Begleiter ALLER Spieler selbst aus dem Player-Attribut "Companions"
+	("DinoId,Variante,Level;..."), das CompanionService setzt. Es gibt keinen Server-Verkehr pro
+	Frame und keine Physik: die Modelle sind verankert und werden per PivotTo bewegt.
+
+	Hört auf das Spieler-Attribut "InBattle" (boolean, setzt BattleService): ist es true, sind die
+	Begleiter dieses Spielers ausgeblendet.
+
+	Leistung (Werte: Config.Companions.visual):
+	  - Obergrenze sichtbarer Begleiter (gesamt, eigene, je fremder Spieler), Handy strenger
+	  - Distanz-LOD: nah = jede Frame, mittel = ~15 Hz, fern = ausgeblendet (Modell zurück in den Pool)
+	  - Modelle erst bauen, wenn sie sichtbar sein sollen, höchstens N pro Frame; Pool zum Wiederverwenden
+	  - detail = "low", keine Schatten, Boden-Raycasts nur bei Bewegung und mit Budget pro Frame
+	  - Automatische Qualität: bei wenig FPS werden weniger Begleiter gezeigt
+
+	Austauschbare Animation: CompanionController.playAnim(model, "Walk" | "Idle") und
+	CompanionController.setAnimProvider(provider) (siehe ProceduralAnim.luau).
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local ProceduralAnim = require(script:WaitForChild("ProceduralAnim") :: ModuleScript)
+
+--- Schnittstelle der Animation (Details: ProceduralAnim.luau).
+type AnimProvider = {
+	attach: (model: Model, info: { length: number, height: number, scale: number, bodyPlan: string }) -> (),
+	detach: (model: Model) -> (),
+	play: (model: Model, name: string) -> (),
+	step: ((model: Model, dt: number, speed: number) -> ())?,
+}
+
+local function loadShared(...: string): any
+	local node: Instance = ReplicatedStorage:WaitForChild("Shared")
+	for _, name in { ... } do
+		node = node:WaitForChild(name)
+	end
+	return require(node :: ModuleScript)
+end
+
+local DinoBuilder = loadShared("Modules", "DinoBuilder")
+local ModelData = loadShared("ModelData")
+local Config = loadShared("Config")
+local DinoData: any = nil
+do
+	local ok, result = pcall(loadShared, "Data")
+	if ok then
+		DinoData = result
+	end
+end
+
+---------------------------------------------------------------------------
+-- Konfiguration
+---------------------------------------------------------------------------
+
+local ATTR_LIST = "Companions"
+local ATTR_BATTLE = "InBattle"
+local LOD_NEAR = 1
+local LOD_MID = 2
+local HARD_MAX_ENTRIES = 20
+local DEFAULT_UNIT = Vector3.new(2.5, 5.5, 12.5) -- Rex bei Massstab 1, wenn keine Modell-Daten da sind
+
+local V: any = Config.Companions.visual
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local PERF: any = if isMobile then V.mobile else V.desktop
+
+local LocalPlayer = Players.LocalPlayer
+
+---------------------------------------------------------------------------
+-- Typen
+---------------------------------------------------------------------------
+
+type Entity = {
+	id: string,
+	variant: string,
+	level: number,
+	rarity: string,
+	unit: Vector3, -- Grösse bei Massstab 1 (X Breite, Y Höhe, Z Länge)
+	scale: number,
+	width: number,
+	length: number,
+	offset: Vector3, -- Platz in der Formation (lokal zum Spieler, +Z = hinten)
+	model: Model?,
+	-- Bewegung
+	pos: Vector3,
+	yaw: number,
+	moveYaw: number,
+	speed: number,
+	groundY: number,
+	groundTarget: number,
+	snapGround: boolean,
+	needsSnap: boolean,
+	lastRayPos: Vector3,
+	nextRay: number,
+	refreshAt: number,
+	hover: number,
+	bobPhase: number,
+	-- Anzeige
+	anim: string,
+	acc: number,
+	rainbowAcc: number,
+	appliedPos: Vector3,
+	appliedYaw: number,
+}
+
+type Owner = {
+	player: Player,
+	entities: { Entity },
+	listText: string,
+	hrp: BasePart?,
+	humanoid: Humanoid?,
+	yaw: number,
+	feetY: number,
+	dist: number,
+	showCount: number,
+	lod: number,
+	removed: boolean,
+	connections: { RBXScriptConnection },
+}
+
+---------------------------------------------------------------------------
+-- Zustand
+---------------------------------------------------------------------------
+
+local CompanionController = {}
+
+local provider: AnimProvider = ProceduralAnim
+local owners: { [Player]: Owner } = {}
+local activeOwners: { Owner } = {}
+local candidates: { Owner } = {}
+local buildQueue: { Entity } = {}
+local buildQueueOwner: { [Entity]: Owner } = {}
+
+local modelFolder: Folder? = nil
+local pool: { { key: string, model: Model } } = {}
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.IgnoreWater = true
+rayParams.RespectCanCollide = true
+local filterDirty = true
+local raysLeft = 0
+
+local enabled = true
+local showOthers = true
+local visDirty = true
+local nextVisibility = 0
+local visibleCount = 0
+
+local quality = 1
+local fpsTime = 0
+local fpsFrames = 0
+
+---------------------------------------------------------------------------
+-- Hilfsfunktionen
+---------------------------------------------------------------------------
+
+local TWO_PI = math.pi * 2
+
+local function lerpAngle(a: number, b: number, t: number): number
+	local diff = (b - a + math.pi) % TWO_PI - math.pi
+	return a + diff * t
+end
+
+local function rarityOf(dinoId: string): string
+	if DinoData ~= nil and type(DinoData.getRarity) == "function" then
+		local ok, rarity = pcall(DinoData.getRarity, dinoId)
+		if ok and type(rarity) == "string" then
+			return rarity
+		end
+	end
+	return "Common"
+end
+
+local function unitOf(modelId: string): Vector3
+	local def = ModelData.get(modelId)
+	if def ~= nil then
+		return Vector3.new(def.size[1], def.size[2], def.size[3])
+	end
+	return DEFAULT_UNIT
+end
+
+--- Massstab eines Begleiters: Seltenheit/Level wie überall, mal sizeFactor, begrenzt auf Länge/Höhe.
+local function computeScale(unit: Vector3, level: number, rarity: string): number
+	local s = DinoBuilder.scaleFor(level, rarity) * V.sizeFactor
+	s = math.clamp(s, V.minScale, V.maxScale)
+	if unit.Z * s > V.maxLength then
+		s = V.maxLength / unit.Z
+	end
+	if unit.Y * s > V.maxHeight then
+		s = V.maxHeight / unit.Y
+	end
+	return s
+end
+
+local function setEntityScale(e: Entity, scale: number)
+	e.scale = scale
+	e.width = e.unit.X * scale
+	e.length = e.unit.Z * scale
+end
+
+local function parseList(text: string): { { id: string, variant: string, level: number } }
+	local out: { { id: string, variant: string, level: number } } = {}
+	if text == "" then
+		return out
+	end
+	for _, chunk in string.split(text, ";") do
+		if #out >= HARD_MAX_ENTRIES then
+			break
+		end
+		local fields = string.split(chunk, ",")
+		local id = fields[1]
+		if type(id) == "string" and id ~= "" then
+			local variant = fields[2]
+			if type(variant) ~= "string" or not Config.Variants.isValidId(variant) then
+				variant = "None"
+			end
+			local level = math.clamp(math.floor(tonumber(fields[3]) or 1), 1, Config.Leveling.maxLevel)
+			table.insert(out, { id = id, variant = variant, level = level })
+		end
+	end
+	return out
+end
+
+local function poolKey(e: Entity): string
+	local key = e.id .. "|" .. e.variant
+	if not DinoBuilder.Settings.useScaleTo then
+		key ..= "|" .. string.format("%.3f", e.scale)
+	end
+	return key
+end
+
+---------------------------------------------------------------------------
+-- Modelle: bauen, Pool, freigeben
+---------------------------------------------------------------------------
+
+local function poolPut(key: string, model: Model)
+	model.Parent = nil
+	table.insert(pool, { key = key, model = model })
+	while #pool > PERF.poolSize do
+		local oldest = table.remove(pool, 1)
+		if oldest ~= nil then
+			oldest.model:Destroy()
+		end
+	end
+end
+
+local function poolTake(key: string): Model?
+	for i = #pool, 1, -1 do
+		if pool[i].key == key then
+			local entry = table.remove(pool, i)
+			if entry ~= nil then
+				return entry.model
+			end
+		end
+	end
+	return nil
+end
+
+local function attachAnim(e: Entity, model: Model)
+	local plan = model:GetAttribute("BodyPlan")
+	provider.attach(model, {
+		length = e.length,
+		height = e.unit.Y * e.scale,
+		scale = e.scale,
+		bodyPlan = if type(plan) == "string" then plan else "Other",
+	})
+	provider.play(model, e.anim)
+end
+
+--- Modell einer Figur zurück in den Pool (oder zerstören). Die Figur selbst bleibt bestehen.
+local function releaseModel(e: Entity)
+	local model = e.model
+	if model == nil then
+		return
+	end
+	e.model = nil
+	e.needsSnap = true
+	e.anim = "Idle"
+	provider.detach(model)
+	poolPut(poolKey(e), model)
+end
+
+local failedIds: { [string]: boolean } = {}
+
+--- Holt ein Modell aus dem Pool oder baut es. Gibt zurück, ob sich die Grösse (Formation) geändert hat.
+local function createModel(e: Entity): boolean
+	if failedIds[e.id] then
+		return false
+	end
+	local key = poolKey(e)
+	local pooled = poolTake(key)
+	local model: Model
+	if pooled ~= nil then
+		model = pooled
+		local current = model:GetAttribute("Scale")
+		if type(current) ~= "number" or math.abs(current - e.scale) > 1e-3 then
+			DinoBuilder.setScale(model, e.scale)
+		end
+	else
+		local ok, built = pcall(DinoBuilder.build, e.id, {
+			variant = e.variant,
+			scale = e.scale,
+			detail = "low",
+			animated = true,
+			anchored = true,
+			castShadow = false,
+		})
+		if not ok then
+			failedIds[e.id] = true
+			warn("[CompanionController] Modell für " .. e.id .. " nicht baubar: " .. tostring(built))
+			return false
+		end
+		model = built :: Model
+	end
+
+	local layoutChanged = false
+	if model:GetAttribute("MissingModel") == true then
+		-- Ersatzmodell: Grösse vom echten Ersatz übernehmen
+		local modelId = model:GetAttribute("ModelId")
+		if type(modelId) == "string" then
+			local unit = unitOf(modelId)
+			if unit ~= e.unit then
+				e.unit = unit
+				setEntityScale(e, computeScale(unit, e.level, e.rarity))
+				DinoBuilder.setScale(model, e.scale)
+				layoutChanged = true
+			end
+		end
+	end
+
+	local plan = model:GetAttribute("BodyPlan")
+	e.hover = if type(plan) == "string" then (V.hoverByPlan[plan] or 0) else 0
+	e.model = model
+	e.anim = "Idle"
+	e.needsSnap = true
+	e.appliedPos = Vector3.new(1e9, 1e9, 1e9) -- erzwingt das erste PivotTo
+	attachAnim(e, model)
+	-- Erst in die Welt hängen, wenn es zum ersten Mal positioniert ist (siehe updateEntity).
+	return layoutChanged
+end
+
+---------------------------------------------------------------------------
+-- Figuren und Besitzer
+---------------------------------------------------------------------------
+
+local function newEntity(info: { id: string, variant: string, level: number }): Entity
+	local rarity = rarityOf(info.id)
+	local unit = unitOf(info.id)
+	local scale = computeScale(unit, info.level, rarity)
+	return {
+		id = info.id,
+		variant = info.variant,
+		level = info.level,
+		rarity = rarity,
+		unit = unit,
+		scale = scale,
+		width = unit.X * scale,
+		length = unit.Z * scale,
+		offset = Vector3.zero,
+		model = nil,
+		pos = Vector3.zero,
+		yaw = 0,
+		moveYaw = 0,
+		speed = 0,
+		groundY = 0,
+		groundTarget = 0,
+		snapGround = true,
+		needsSnap = true,
+		lastRayPos = Vector3.zero,
+		nextRay = 0,
+		refreshAt = 0,
+		hover = 0,
+		bobPhase = math.random() * TWO_PI,
+		anim = "Idle",
+		acc = 0,
+		rainbowAcc = 0,
+		appliedPos = Vector3.zero,
+		appliedYaw = 0,
+	}
+end
+
+--- Plätze in der Formation: Reihen hinter dem Spieler, jede Reihe zentriert.
+local function layoutOwner(owner: Owner)
+	local list = owner.entities
+	local n = #list
+	local columns = V.columns
+	local maxWidth = 0
+	for _, e in list do
+		maxWidth = math.max(maxWidth, e.width)
+	end
+	local cellX = maxWidth + V.sideGap
+	local z: number = V.followDistance
+	local first = 1
+	while first <= n do
+		local last = math.min(n, first + columns - 1)
+		local depth = 0
+		for i = first, last do
+			depth = math.max(depth, list[i].length)
+		end
+		local count = last - first + 1
+		for i = first, last do
+			local col = i - first
+			list[i].offset = Vector3.new((col - (count - 1) / 2) * cellX, 0, z + depth / 2)
+		end
+		z += depth + V.rowGap
+		first = last + 1
+	end
+end
+
+--- Passt die Figuren eines Besitzers an sein Attribut an. Gleiche (Dino, Variante) bleiben erhalten.
+local function syncOwner(owner: Owner)
+	local text = owner.player:GetAttribute(ATTR_LIST)
+	if type(text) ~= "string" then
+		text = ""
+	end
+	if text == owner.listText then
+		return
+	end
+	owner.listText = text
+
+	local infos = parseList(text)
+	local old = owner.entities
+	local used: { [Entity]: boolean } = {}
+	local new: { Entity } = {}
+	for _, info in infos do
+		local match: Entity? = nil
+		for _, e in old do
+			if not used[e] and e.id == info.id and e.variant == info.variant then
+				match = e
+				break
+			end
+		end
+		if match ~= nil then
+			used[match] = true
+			if match.level ~= info.level then
+				match.level = info.level
+				local scale = computeScale(match.unit, info.level, match.rarity)
+				if math.abs(scale - match.scale) > 1e-3 then
+					setEntityScale(match, scale)
+					if match.model ~= nil then
+						if DinoBuilder.Settings.useScaleTo then
+							DinoBuilder.setScale(match.model, scale)
+							provider.detach(match.model)
+							attachAnim(match, match.model)
+						else
+							releaseModel(match)
+						end
+					end
+				end
+			end
+			table.insert(new, match)
+		else
+			table.insert(new, newEntity(info))
+		end
+	end
+	for _, e in old do
+		if not used[e] then
+			releaseModel(e)
+		end
+	end
+	owner.entities = new
+	layoutOwner(owner)
+	visDirty = true
+end
+
+local function removeOwner(player: Player)
+	local owner = owners[player]
+	if owner == nil then
+		return
+	end
+	owner.removed = true
+	owners[player] = nil
+	for _, connection in owner.connections do
+		connection:Disconnect()
+	end
+	table.clear(owner.connections)
+	for _, e in owner.entities do
+		releaseModel(e)
+	end
+	table.clear(owner.entities)
+	filterDirty = true
+	visDirty = true
+end
+
+local function addOwner(player: Player)
+	if owners[player] ~= nil then
+		return
+	end
+	local owner: Owner = {
+		player = player,
+		entities = {},
+		listText = "",
+		hrp = nil,
+		humanoid = nil,
+		yaw = 0,
+		feetY = 0,
+		dist = 0,
+		showCount = 0,
+		lod = LOD_NEAR,
+		removed = false,
+		connections = {},
+	}
+	owners[player] = owner
+	table.insert(
+		owner.connections,
+		player:GetAttributeChangedSignal(ATTR_LIST):Connect(function()
+			syncOwner(owner)
+		end)
+	)
+	table.insert(
+		owner.connections,
+		player:GetAttributeChangedSignal(ATTR_BATTLE):Connect(function()
+			visDirty = true
+		end)
+	)
+	-- Neuer oder entfernter Charakter (Respawn): Bezugspunkt neu suchen, Begleiter springen neben ihn.
+	local function onCharacterChanged()
+		owner.hrp = nil
+		owner.humanoid = nil
+		filterDirty = true
+		visDirty = true
+	end
+	table.insert(owner.connections, player.CharacterAdded:Connect(onCharacterChanged))
+	table.insert(owner.connections, player.CharacterRemoving:Connect(onCharacterChanged))
+	syncOwner(owner)
+end
+
+--- Sucht HumanoidRootPart und Humanoid des Spielers (nur wenn nötig).
+local function refreshRig(owner: Owner)
+	local hrp = owner.hrp
+	if hrp ~= nil and hrp.Parent ~= nil then
+		return
+	end
+	owner.hrp = nil
+	owner.humanoid = nil
+	local character = owner.player.Character
+	if character == nil then
+		return
+	end
+	local newHrp = character:FindFirstChild("HumanoidRootPart")
+	if newHrp == nil or not newHrp:IsA("BasePart") then
+		return
+	end
+	owner.hrp = newHrp
+	owner.humanoid = character:FindFirstChildOfClass("Humanoid")
+	local look = newHrp.CFrame.LookVector
+	owner.yaw = math.atan2(-look.X, -look.Z)
+	for _, e in owner.entities do
+		e.needsSnap = true
+	end
+end
+
+local function rebuildFilter()
+	filterDirty = false
+	local list: { Instance } = {}
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		if character ~= nil then
+			table.insert(list, character)
+		end
+	end
+	rayParams.FilterDescendantsInstances = list
+end
+
+---------------------------------------------------------------------------
+-- Sichtbarkeit: wer wird gezeigt (Budget, Distanz, Kampf), alle ~0.25 s
+---------------------------------------------------------------------------
+
+local function visibilityPass(now: number)
+	nextVisibility = now + V.visibilityInterval
+	visDirty = false
+	if filterDirty then
+		rebuildFilter()
+	end
+
+	local camera = Workspace.CurrentCamera
+	local camPos = if camera ~= nil then camera.CFrame.Position else Vector3.zero
+
+	table.clear(candidates)
+	for player, owner in owners do
+		owner.showCount = 0
+		local active = enabled and #owner.entities > 0
+		if active and player ~= LocalPlayer and not showOthers then
+			active = false
+		end
+		if active and player:GetAttribute(ATTR_BATTLE) == true then
+			active = false
+		end
+		if active then
+			refreshRig(owner)
+			local hrp = owner.hrp
+			if hrp == nil then
+				active = false
+			else
+				owner.dist = (hrp.Position - camPos).Magnitude
+				if owner.dist > V.farDistance then
+					active = false
+				end
+			end
+		end
+		if active then
+			table.insert(candidates, owner)
+		end
+	end
+
+	table.sort(candidates, function(a: Owner, b: Owner): boolean
+		local aOwn = a.player == LocalPlayer
+		local bOwn = b.player == LocalPlayer
+		if aOwn ~= bOwn then
+			return aOwn
+		end
+		return a.dist < b.dist
+	end)
+
+	local remaining = math.max(1, math.floor(PERF.maxVisibleTotal * quality + 0.5))
+	table.clear(activeOwners)
+	visibleCount = 0
+	for _, owner in candidates do
+		local own = owner.player == LocalPlayer
+		local cap: number
+		if own then
+			cap = math.max(V.minOwnVisible, math.floor(PERF.maxOwnVisible * quality + 0.5))
+		else
+			cap = PERF.maxPerOtherPlayer
+		end
+		local n = math.min(#owner.entities, cap, remaining)
+		owner.showCount = n
+		owner.lod = if owner.dist > V.nearDistance then LOD_MID else LOD_NEAR
+		remaining -= n
+		visibleCount += n
+		if n > 0 then
+			table.insert(activeOwners, owner)
+		end
+	end
+
+	-- Modelle freigeben (nicht mehr gewünscht) und fehlende zum Bauen vormerken.
+	table.clear(buildQueue)
+	table.clear(buildQueueOwner)
+	for _, owner in owners do
+		for i, e in owner.entities do
+			if i > owner.showCount then
+				if e.model ~= nil then
+					releaseModel(e)
+				end
+			elseif e.model == nil then
+				table.insert(buildQueue, e)
+				buildQueueOwner[e] = owner
+			end
+		end
+	end
+end
+
+local function processBuilds()
+	local budget: number = PERF.buildsPerFrame
+	while budget > 0 and #buildQueue > 0 do
+		local e = table.remove(buildQueue, 1)
+		if e ~= nil then
+			local owner = buildQueueOwner[e]
+			buildQueueOwner[e] = nil
+			if owner ~= nil and not owner.removed and e.model == nil then
+				if createModel(e) then
+					layoutOwner(owner)
+				end
+				budget -= 1
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Bewegung pro Frame
+---------------------------------------------------------------------------
+
+local function sampleGround(x: number, z: number, fromY: number): number?
+	local origin = Vector3.new(x, fromY + V.rayUp, z)
+	local result = Workspace:Raycast(origin, Vector3.new(0, -(V.rayUp + V.rayDepth), 0), rayParams)
+	if result ~= nil then
+		return result.Position.Y
+	end
+	return nil
+end
+
+local function setAnim(e: Entity, model: Model, name: string)
+	e.anim = name
+	provider.play(model, name)
+end
+
+local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vector3, dt: number, now: number)
+	local model = e.model
+	if model == nil then
+		return
+	end
+
+	-- LOD: mittlere Distanz und stehende Begleiter nur teilweise aktualisieren
+	e.acc += dt
+	local interval = 0
+	if owner.lod == LOD_MID then
+		interval = V.midInterval
+	elseif e.anim == "Idle" then
+		interval = V.idleInterval
+	end
+	if e.acc < interval and not e.needsSnap then
+		return
+	end
+	local step = math.max(e.acc, 1e-3)
+	e.acc = 0
+
+	-- Zielplatz in der Formation
+	local worldOffset = rot:VectorToWorldSpace(e.offset)
+	local dx = ownerPos.X + worldOffset.X - e.pos.X
+	local dz = ownerPos.Z + worldOffset.Z - e.pos.Z
+	local px = e.pos.X
+	local pz = e.pos.Z
+	local rawSpeed = 0
+	local moved = false
+
+	if e.needsSnap or dx * dx + dz * dz > V.teleportDistance * V.teleportDistance then
+		px += dx
+		pz += dz
+		e.yaw = owner.yaw
+		e.speed = 0
+		e.needsSnap = false
+		e.snapGround = true
+		e.nextRay = 0
+		e.lastRayPos = Vector3.new(math.huge, 0, math.huge) -- erzwingt Raycast
+		e.groundY = owner.feetY
+		e.groundTarget = owner.feetY
+		if e.anim ~= "Idle" then
+			setAnim(e, model, "Idle")
+		end
+	else
+		local k = 1 - math.exp(-V.followSharpness * step)
+		local mx = dx * k
+		local mz = dz * k
+		local len = math.sqrt(mx * mx + mz * mz)
+		local maxMove = V.maxFollowSpeed * step
+		if len > maxMove then
+			local f = maxMove / len
+			mx *= f
+			mz *= f
+			len = maxMove
+		end
+		px += mx
+		pz += mz
+		rawSpeed = len / step
+		if len > 1e-4 then
+			moved = true
+			e.moveYaw = math.atan2(-mx, -mz)
+		end
+	end
+
+	-- Geschwindigkeit glätten, Walk/Idle mit Hysterese
+	e.speed += (rawSpeed - e.speed) * (1 - math.exp(-10 * step))
+	if e.anim == "Idle" then
+		if e.speed > V.walkSpeedOn then
+			setAnim(e, model, "Walk")
+		end
+	elseif e.speed < V.walkSpeedOff then
+		setAnim(e, model, "Idle")
+	end
+
+	-- Blickrichtung: beim Laufen in Bewegungsrichtung, im Stand wie der Spieler
+	local targetYaw = if e.anim == "Walk" and moved then e.moveYaw else owner.yaw
+	e.yaw = lerpAngle(e.yaw, targetYaw, 1 - math.exp(-V.turnSharpness * step))
+
+	-- Boden: Raycast nur nach Bewegung (oder selten zur Sicherheit), mit Budget pro Frame
+	local rx = px - e.lastRayPos.X
+	local rz = pz - e.lastRayPos.Z
+	if
+		raysLeft > 0
+		and now >= e.nextRay
+		and (rx * rx + rz * rz > V.rayMoveThreshold * V.rayMoveThreshold or now >= e.refreshAt)
+	then
+		raysLeft -= 1
+		e.nextRay = now + V.rayMinInterval
+		e.refreshAt = now + V.rayRefreshSeconds
+		e.lastRayPos = Vector3.new(px, 0, pz)
+		e.groundTarget = sampleGround(px, pz, owner.feetY) or owner.feetY
+		if e.snapGround then
+			e.groundY = e.groundTarget
+			e.snapGround = false
+		end
+	end
+	e.groundY += (e.groundTarget - e.groundY) * (1 - math.exp(-V.groundSharpness * step))
+
+	-- Anwenden (nur wenn sich etwas sichtbar ändert)
+	local y = e.groundY
+	if e.hover > 0 then
+		y += e.hover + 0.25 * math.sin(now * 2 + e.bobPhase)
+	end
+	local newPos = Vector3.new(px, y, pz)
+	e.pos = newPos
+	local delta = newPos - e.appliedPos
+	if delta:Dot(delta) > 1e-5 or math.abs(e.yaw - e.appliedYaw) > 1e-3 then
+		e.appliedPos = newPos
+		e.appliedYaw = e.yaw
+		model:PivotTo(CFrame.new(newPos) * CFrame.Angles(0, e.yaw, 0))
+	end
+	if model.Parent == nil then
+		model.Parent = modelFolder
+	end
+
+	local animStep = provider.step
+	if animStep ~= nil then
+		animStep(model, step, e.speed)
+	end
+
+	-- Regenbogen-Variante: Farbwechsel selten und nur nah
+	if e.variant == "Rainbow" and owner.lod == LOD_NEAR then
+		e.rainbowAcc += step
+		if e.rainbowAcc >= V.rainbowInterval then
+			e.rainbowAcc = 0
+			DinoBuilder.setHueShift(model, (now * 0.1) % 1)
+		end
+	end
+end
+
+local function stepOwner(owner: Owner, dt: number, now: number)
+	local hrp = owner.hrp
+	if owner.removed or hrp == nil or hrp.Parent == nil then
+		return
+	end
+	local cf = hrp.CFrame
+	local pos = cf.Position
+	local look = cf.LookVector
+	if look.X * look.X + look.Z * look.Z > 0.01 then
+		owner.yaw = lerpAngle(owner.yaw, math.atan2(-look.X, -look.Z), 1 - math.exp(-V.headingSharpness * dt))
+	end
+	local humanoid = owner.humanoid
+	local hip = if humanoid ~= nil then humanoid.HipHeight else 2
+	owner.feetY = pos.Y - (hrp.Size.Y * 0.5 + hip)
+
+	local rot = CFrame.Angles(0, owner.yaw, 0)
+	local list = owner.entities
+	for i = 1, owner.showCount do
+		local e = list[i]
+		if e ~= nil and e.model ~= nil then
+			updateEntity(owner, e, rot, pos, dt, now)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Automatische Qualität
+---------------------------------------------------------------------------
+
+local function adaptQuality(dt: number)
+	local a: any = V.adaptive
+	if not a.enabled then
+		return
+	end
+	fpsTime += dt
+	fpsFrames += 1
+	if fpsTime < a.sampleSeconds then
+		return
+	end
+	local fps = fpsFrames / fpsTime
+	fpsTime = 0
+	fpsFrames = 0
+	if fps < a.lowFps and visibleCount >= 3 then
+		quality = math.max(a.minQuality, quality - a.step)
+		visDirty = true
+	elseif fps > a.highFps and quality < 1 then
+		quality = math.min(1, quality + a.recover)
+		visDirty = true
+	end
+end
+
+local function onFrame(rawDt: number)
+	local dt = math.min(rawDt, 0.1)
+	local now = os.clock()
+	adaptQuality(dt)
+	if visDirty or now >= nextVisibility then
+		visibilityPass(now)
+	end
+	processBuilds()
+	raysLeft = V.rayBudgetPerFrame
+	for _, owner in activeOwners do
+		stepOwner(owner, dt, now)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Öffentliche Schnittstelle
+---------------------------------------------------------------------------
+
+--- Spielt "Walk" oder "Idle" auf einem Begleiter-Modell (über den aktuellen AnimProvider).
+function CompanionController.playAnim(model: Model, name: string)
+	provider.play(model, name)
+end
+
+--- Tauscht die Animation aus (z.B. echte Animator-Animationen von Agent 34).
+function CompanionController.setAnimProvider(newProvider: AnimProvider)
+	if newProvider == provider then
+		return
+	end
+	local old = provider
+	provider = newProvider
+	for _, owner in owners do
+		for _, e in owner.entities do
+			local model = e.model
+			if model ~= nil then
+				old.detach(model)
+				attachAnim(e, model)
+			end
+		end
+	end
+end
+
+--- Alle Begleiter ein-/ausblenden (z.B. Einstellung "Begleiter verstecken").
+function CompanionController.setEnabled(value: boolean)
+	enabled = value
+	visDirty = true
+end
+
+--- Begleiter anderer Spieler ein-/ausblenden (eigene bleiben).
+function CompanionController.setShowOthers(value: boolean)
+	showOthers = value
+	visDirty = true
+end
+
+--- Anzahl gerade sichtbarer Begleiter (Debug/Anzeige).
+function CompanionController.getVisibleCount(): number
+	return visibleCount
+end
+
+--- Aktueller Qualitätsfaktor 0.35..1 (1 = volle Obergrenzen).
+function CompanionController.getQuality(): number
+	return quality
+end
+
+function CompanionController:Init() end
+
+function CompanionController:Start()
+	local folder = Instance.new("Folder")
+	folder.Name = "CompanionModels"
+	folder.Parent = Workspace
+	modelFolder = folder
+
+	Players.PlayerAdded:Connect(addOwner)
+	Players.PlayerRemoving:Connect(removeOwner)
+	for _, player in Players:GetPlayers() do
+		addOwner(player)
+	end
+
+	RunService.RenderStepped:Connect(onFrame)
+end
+
+return CompanionController

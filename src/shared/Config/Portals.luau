@@ -9,7 +9,11 @@
 	- displayName  Name des Portals im Spiel
 	- eraName      Name des Zeitalters (für Karten: "Zeitalter")
 	- eraText      Zeitspanne als Text (nur Anzeige, leicht änderbar)
-	- dinoIds      Kartenpool dieses Portals
+	- dinoIds      Kartenpool dieses Portals (die 100 echten Dinos, Seltenheit aus Data/DinoStats)
+	- fantasyDinoIds  Mythisch-/Secret-Fantasy-Dinos dieses Portals (Data/FantasyDinos).
+	               Seltenheit steht im Daten-Modul. Der Ziehdienst prüft beim Start, dass
+	               Portal und Seltenheit dort übereinstimmen, und ergänzt fehlende Einträge
+	               aus Data.getFantasyPool (Warnung im Log).
 ]]
 
 export type PortalDef = {
@@ -18,6 +22,7 @@ export type PortalDef = {
 	eraName: string,
 	eraText: string,
 	dinoIds: { string },
+	fantasyDinoIds: { string },
 }
 
 local list: { PortalDef } = {
@@ -42,6 +47,11 @@ local list: { PortalDef } = {
 			"Desmatosuchus",  -- *
 			"Tanystropheus",  -- *
 			"Dimetrodon",  -- *
+		},
+		fantasyDinoIds = {
+			"LavaDimetrodon", -- Mythisch
+			"GeisterHerrerasaurus", -- Mythisch
+			"MorgenrotEoraptor", -- Secret
 		},
 	},
 	{
@@ -81,6 +91,12 @@ local list: { PortalDef } = {
 			"Plesiosaurus",  -- *
 			"Liopleurodon",  -- *
 			"Ichthyosaurus",  -- *
+		},
+		fantasyDinoIds = {
+			"KristallStegosaurus", -- Mythisch
+			"FrostCryolophosaurus", -- Mythisch
+			"GewitterBrachiosaurus", -- Mythisch
+			"ZeitrissAllosaurus", -- Secret
 		},
 	},
 	{
@@ -144,6 +160,12 @@ local list: { PortalDef } = {
 			"Sarcosuchus",  -- *
 			"Deinosuchus",  -- *
 		},
+		fantasyDinoIds = {
+			"MeteorRex", -- Mythisch
+			"SturmQuetzalcoatlus", -- Mythisch
+			"TiefseeMosasaurus", -- Mythisch
+			"PolarlichtSpinosaurus", -- Secret
+		},
 	},
 }
 
@@ -161,6 +183,15 @@ Portals.order = { "Trias", "Jura", "Kreide" }
 
 function Portals.get(id: string): PortalDef?
 	return byId[id]
+end
+
+--- Fantasy-Dinos (Mythisch/Secret) eines Portals; leere Liste bei unbekannter ID.
+function Portals.getFantasyDinoIds(id: string): { string }
+	local portal = byId[id]
+	if portal then
+		return portal.fantasyDinoIds
+	end
+	return {}
 end
 
 --- Kartenpool (Dino-IDs) eines Portals; leere Liste bei unbekannter ID.

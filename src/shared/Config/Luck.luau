@@ -11,20 +11,29 @@
 	                  × Gamepass 2×          (falls gekauft)
 	                  × Glückstrank          (falls aktiv)
 	                  × Event-Multiplikatoren (Produkt aller aktiven, Standard: keine)
+	    höchstens maxTotalLuck
 
-	  - erspieltes Glück = min(Siege × luckPerWin, maxEarnedLuck)
+	  - erspieltes Glück = min(Glücks-Siege × luckPerWin, maxEarnedLuck)
 	  - Begleiter-Glück  = Summe von companionLuck[Seltenheit] aller ausgerüsteten Begleiter
+	                       (liefert CompanionService.getLuckBonus), höchstens maxCompanionLuck
 
 	Wirkung auf die Seltenheit (Luck.rarityProbabilities):
 
 	    Für jede Seltenheit ausser Common:
-	        p = (1 / oneIn) × Gesamtglück ^ rarityExponent[Seltenheit]
-	    Ist die Summe aller p grösser als maxNonCommonShare, werden alle p gleichmässig
-	    herunterskaliert, so dass die Summe genau maxNonCommonShare ist.
+	        p = min( (1 / oneIn) × G ^ rarityExponent[Seltenheit],  rarityMaxProbability[Seltenheit] )
+	    G = Gesamtglück × Pack-Faktor (mindestens 1).
 	    Common bekommt den Rest (1 - Summe).
 
-	  Bei Gesamtglück = 1 ergeben sich genau die Basis-Chancen aus Rarities.luau.
-	  Mit Exponent 1 verdoppelt Gesamtglück 2 alle seltenen Chancen.
+	  - Bei Gesamtglück 1 ergeben sich genau die Basis-Chancen aus Rarities.luau.
+	  - Die Exponenten sind kleiner als 1: Glückszahlen dürfen in die Tausende wachsen, ohne dass
+	    die Chancen explodieren. Doppeltes Glück verdoppelt also NICHT die Chance, sondern
+	    multipliziert sie mit 2 ^ Exponent (z. B. Legendär: 2 ^ 0.72 = ×1,65).
+	  - Die Deckel (rarityMaxProbability) summieren sich auf 0,6711 < 1. Darum ist die Summe aller
+	    Chancen nie grösser als 1 und Common behält immer mindestens ~33 %.
+	  - maxNonCommonShare ist eine zusätzliche Sicherung (greift nur, wenn jemand die Deckel so
+	    ändert, dass ihre Summe über 0,9 liegt).
+
+	Erwartete Züge bis zum ersten Treffer und die Herleitung: docs/systeme/Draw.md.
 ]]
 
 local Rarities = require(script.Parent.Rarities)
@@ -32,17 +41,23 @@ local Rarities = require(script.Parent.Rarities)
 local Luck = {}
 
 ---------------------------------------------------------------------------
--- Grundwerte (OFFEN, Standardwerte)
+-- Grundwerte (OFFEN, Standardwerte von Agent 15)
 ---------------------------------------------------------------------------
 
 --- Glück ohne alles (Startwert).
-Luck.baseLuck = 1.0
+Luck.baseLuck = 1
 
---- Glück pro gewonnenem Kampf (additiv zum Basisglück). OFFEN, Standard.
-Luck.luckPerWin = 0.01
+--- Glück pro gewonnenem Kampf (additiv). Zählt profile.battle.luckWins. OFFEN, Standard.
+Luck.luckPerWin = 1
 
---- Obergrenze für das erspielte Glück (Siege × luckPerWin). OFFEN, Standard.
-Luck.maxEarnedLuck = 20
+--- Obergrenze für das erspielte Glück (= 5'000 Glücks-Siege). OFFEN, Standard.
+Luck.maxEarnedLuck = 5000
+
+--- Obergrenze für das Begleiter-Glück (Schutz gegen Fehler in anderen Diensten).
+Luck.maxCompanionLuck = 20000
+
+--- Obergrenze für das Gesamtglück (Schutz; Pack-Faktoren wirken zusätzlich).
+Luck.maxTotalLuck = 1000000
 
 ---------------------------------------------------------------------------
 -- Serien-Glück: Siege in Folge. Eine Niederlage setzt die Serie zurück.
@@ -61,13 +76,20 @@ Luck.streakTiers = {
 -- Robux-Boni
 ---------------------------------------------------------------------------
 
---- Gamepass "2× Glück".
+--- Gamepass "2× Glück" (verdoppelt die Glückszahl).
 Luck.gamepassMultiplier = 2
 
 --- Glückstrank (Einzelkauf). Faktor wirkt solange der Trank aktiv ist.
+--- potionIds: Trank-IDs im Spielstand (profile.potions), die als Glückstrank zählen.
+--- Mehrere aktive Glückstränke stapeln sich NICHT (Faktor wirkt einmal); Kauf verlängert die Zeit.
 Luck.potion = {
 	multiplier = 2, -- OFFEN, Standard
 	durationSeconds = 30 * 60, -- 30 Minuten laut Prompt
+	--- Trank-ID im Spielstand, unter der MonetizationService den Kauf gutschreibt.
+	id = "LuckPotion",
+	--- Alle IDs, die als Glückstrank zählen (id + Ersatz-Schreibweisen, falls ein Dienst eine
+	--- andere benutzt). Die erste aktive zählt.
+	potionIds = { "LuckPotion", "Luck", "LuckPotion30" },
 }
 
 ---------------------------------------------------------------------------
@@ -75,13 +97,13 @@ Luck.potion = {
 -- Nach Seltenheit des Begleiter-Dinos. OFFEN, Standardwerte.
 ---------------------------------------------------------------------------
 Luck.companionLuck = {
-	Common = 0.005,
-	Uncommon = 0.01,
-	Rare = 0.02,
-	Epic = 0.04,
-	Legendary = 0.08,
-	Mythic = 0.15,
-	Secret = 0.30,
+	Common = 1,
+	Uncommon = 2,
+	Rare = 5,
+	Epic = 15,
+	Legendary = 40,
+	Mythic = 150,
+	Secret = 500,
 } :: { [string]: number }
 
 ---------------------------------------------------------------------------
@@ -89,48 +111,88 @@ Luck.companionLuck = {
 ---------------------------------------------------------------------------
 
 --- Exponent pro Seltenheit (Common wird nicht verwendet, ist der Rest).
---- 1 = Chance wächst linear mit dem Glück. Grösser = seltenere Stufen profitieren stärker.
+--- Chance = Basis × Glück ^ Exponent. Kleiner Exponent = Glück wirkt schwächer.
 Luck.rarityExponent = {
-	Uncommon = 1,
-	Rare = 1,
-	Epic = 1,
-	Legendary = 1,
-	Mythic = 1,
-	Secret = 1,
+	Uncommon = 0.5,
+	Rare = 0.6,
+	Epic = 0.7,
+	Legendary = 0.72,
+	Mythic = 0.8,
+	Secret = 0.7, -- bewusst kleiner als Mythisch: Secret bleibt auch mit viel Glück extrem selten
 } :: { [string]: number }
 
---- Höchster Gesamtanteil aller Seltenheiten ausser Common (Common behält mindestens den Rest).
+--- Höchste Chance pro Seltenheit (Deckel). Summe muss unter maxNonCommonShare bleiben.
+Luck.rarityMaxProbability = {
+	Uncommon = 0.30,
+	Rare = 0.25,
+	Epic = 0.10,
+	Legendary = 0.02, -- höchstens 1 zu 50
+	Mythic = 0.001, -- höchstens 1 zu 1'000
+	Secret = 0.0001, -- höchstens 1 zu 10'000
+} :: { [string]: number }
+
+--- Sicherung: höchster Gesamtanteil aller Seltenheiten ausser Common.
 Luck.maxNonCommonShare = 0.9
 
 ---------------------------------------------------------------------------
 -- Hook für spätere Events (Events selbst werden NICHT gebaut).
 -- Eintrag: [eventId] = Multiplikator, z. B. Luck.eventMultipliers.MeteorEvent = 2
+-- Aktiv geschaltet wird ein Event auf dem Server: DrawService.setEventActive(eventId, true).
 ---------------------------------------------------------------------------
 Luck.eventMultipliers = {} :: { [string]: number }
+
+---------------------------------------------------------------------------
+-- Hilfen
+---------------------------------------------------------------------------
+
+--- Endliche Zahl oder `default` (fängt nil, NaN, ±inf und Nicht-Zahlen ab).
+local function finite(value: any, default: number): number
+	if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+		return default
+	end
+	return value
+end
+Luck.finite = finite
 
 ---------------------------------------------------------------------------
 -- Funktionen
 ---------------------------------------------------------------------------
 
---- Erspieltes Glück aus der Gesamtzahl gewonnener Kämpfe.
+--- Erspieltes Glück aus der Zahl der Glücks-Siege.
 function Luck.getEarnedLuck(totalWins: number): number
-	return math.min(math.max(totalWins, 0) * Luck.luckPerWin, Luck.maxEarnedLuck)
+	local wins = math.max(finite(totalWins, 0), 0)
+	return math.min(wins * Luck.luckPerWin, Luck.maxEarnedLuck)
 end
 
 --- Serien-Multiplikator für eine Siegesserie (1 = kein Bonus).
 function Luck.getStreakMultiplier(streak: number): number
+	local value = finite(streak, 0)
 	local result = 1
 	for _, tier in Luck.streakTiers do
-		if streak >= tier.wins then
+		if value >= tier.wins then
 			result = tier.multiplier
 		end
 	end
 	return result
 end
 
+--- Nächste Serien-Stufe (für die Anzeige "noch X Siege bis ×Y") oder nil.
+function Luck.getNextStreakTier(streak: number): StreakTier?
+	local value = finite(streak, 0)
+	for _, tier in Luck.streakTiers do
+		if value < tier.wins then
+			return tier
+		end
+	end
+	return nil
+end
+
 export type LuckInputs = {
 	totalWins: number,
 	streak: number,
+	--- Begleiter-Glück als fertige Zahl (CompanionService.getLuckBonus). Hat Vorrang.
+	companionLuck: number?,
+	--- Alternativ: Seltenheiten der ausgerüsteten Begleiter (wird mit companionLuck[] summiert).
 	companionRarityIds: { string }?,
 	hasLuckGamepass: boolean?,
 	potionActive: boolean?,
@@ -138,6 +200,7 @@ export type LuckInputs = {
 }
 
 export type LuckBreakdown = {
+	base: number, -- baseLuck
 	additive: number, -- baseLuck + erspielt + Begleiter
 	earned: number,
 	companions: number,
@@ -154,11 +217,14 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 	local earned = Luck.getEarnedLuck(inputs.totalWins)
 
 	local companions = 0
-	if inputs.companionRarityIds then
+	if inputs.companionLuck ~= nil then
+		companions = math.max(finite(inputs.companionLuck, 0), 0)
+	elseif inputs.companionRarityIds then
 		for _, rarityId in inputs.companionRarityIds do
 			companions += Luck.companionLuck[rarityId] or 0
 		end
 	end
+	companions = math.min(companions, Luck.maxCompanionLuck)
 
 	local additive = Luck.baseLuck + earned + companions
 	local streak = Luck.getStreakMultiplier(inputs.streak)
@@ -168,11 +234,18 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 	local event = 1
 	if inputs.activeEventIds then
 		for _, eventId in inputs.activeEventIds do
-			event *= Luck.eventMultipliers[eventId] or 1
+			local multiplier = finite(Luck.eventMultipliers[eventId], 1)
+			if multiplier > 0 then
+				event *= multiplier
+			end
 		end
 	end
 
+	local total = finite(additive * streak * gamepass * potion * event, Luck.baseLuck)
+	total = math.clamp(total, 1, Luck.maxTotalLuck)
+
 	return {
+		base = Luck.baseLuck,
 		additive = additive,
 		earned = earned,
 		companions = companions,
@@ -180,21 +253,26 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		gamepass = gamepass,
 		potion = potion,
 		event = event,
-		total = additive * streak * gamepass * potion * event,
+		total = total,
 	}
 end
 
 --- Wahrscheinlichkeit jeder Seltenheit (Summe = 1) für ein Gesamtglück.
---- `extraMultiplier` ist optional (z. B. Pack-Bonus aus Economy.packs), wirkt wie mehr Glück.
+--- `extraMultiplier` ist optional (Pack-Faktor aus Packs.luau), wirkt wie mehr Glück.
 function Luck.rarityProbabilities(totalLuck: number, extraMultiplier: number?): { [string]: number }
-	local luck = math.max(totalLuck * (extraMultiplier or 1), 1)
+	local extra = math.max(finite(extraMultiplier, 1), 0)
+	local luck = finite(finite(totalLuck, 1) * extra, 1)
+	-- Pack-Faktoren dürfen über maxTotalLuck hinaus wirken, aber nie ins Unendliche.
+	luck = math.clamp(luck, 1, Luck.maxTotalLuck * 100)
 
 	local result: { [string]: number } = {}
 	local sum = 0
 	for _, rarity in Rarities.list do
 		if rarity.id ~= "Common" then
-			local exponent = Luck.rarityExponent[rarity.id] or 1
-			local p = (1 / rarity.oneIn) * luck ^ exponent
+			local exponent = finite(Luck.rarityExponent[rarity.id], 1)
+			local cap = math.clamp(finite(Luck.rarityMaxProbability[rarity.id], 1), 0, 1)
+			local p = math.min((1 / rarity.oneIn) * luck ^ exponent, cap)
+			p = math.max(finite(p, 0), 0)
 			result[rarity.id] = p
 			sum += p
 		end
@@ -208,7 +286,7 @@ function Luck.rarityProbabilities(totalLuck: number, extraMultiplier: number?): 
 		sum = Luck.maxNonCommonShare
 	end
 
-	result.Common = 1 - sum
+	result.Common = math.max(1 - sum, 0)
 	return result
 end
 
@@ -224,6 +302,121 @@ function Luck.pickRarity(probabilities: { [string]: number }, roll: number): str
 		end
 	end
 	return "Common"
+end
+
+---------------------------------------------------------------------------
+-- Anzeige (Client und Server gleich, damit Zahlen überall gleich aussehen)
+-- Deutsch, Tausendertrennung mit Apostroph, Dezimalkomma.
+---------------------------------------------------------------------------
+
+--- Ganze Zahl mit Apostroph-Trennung: 3000000 -> "3'000'000".
+function Luck.formatInteger(value: number): string
+	local n = finite(value, 0)
+	local text = string.format("%.0f", n)
+	local sign = ""
+	if string.sub(text, 1, 1) == "-" then
+		sign = "-"
+		text = string.sub(text, 2)
+	end
+	local out = ""
+	local len = #text
+	for i = 1, len do
+		out ..= string.sub(text, i, i)
+		local remaining = len - i
+		if remaining > 0 and remaining % 3 == 0 then
+			out ..= "'"
+		end
+	end
+	return sign .. out
+end
+
+--- Zahl mit höchstens `decimals` Nachkommastellen, Komma, ohne Nullen am Ende: 1.50 -> "1,5".
+local function formatDecimal(value: number, decimals: number): string
+	local text = string.format("%." .. tostring(decimals) .. "f", value)
+	if string.find(text, ".", 1, true) then
+		text = (string.gsub(text, "0+$", ""))
+		text = (string.gsub(text, "%.$", ""))
+	end
+	local intPart, fracPart = string.match(text, "^(-?%d+)%.?(%d*)$")
+	if intPart == nil then
+		return text
+	end
+	local result = Luck.formatInteger(tonumber(intPart) or 0)
+	if fracPart ~= nil and fracPart ~= "" then
+		result ..= "," .. fracPart
+	end
+	return result
+end
+
+--- Etwa 3 gültige Stellen: 1.234 -> "1,23", 12.34 -> "12,3", 661716 -> "661'716".
+local function formatSignificant(value: number): string
+	if value >= 100 then
+		return Luck.formatInteger(math.floor(value + 0.5))
+	elseif value >= 10 then
+		return formatDecimal(value, 1)
+	end
+	return formatDecimal(value, 2)
+end
+
+local LARGE_UNITS = {
+	{ size = 1e12, name = "Bio." },
+	{ size = 1e9, name = "Mrd." },
+	{ size = 1e6, name = "Mio." },
+}
+
+--- Grosse Zahl lesbar: 3e9 -> "3 Mrd.", 1.5e6 -> "1,5 Mio.", 300000 -> "300'000".
+function Luck.formatLarge(value: number): string
+	local n = finite(value, 0)
+	for _, unit in LARGE_UNITS do
+		-- 999'960 soll "1 Mio." werden, nicht "1'000'000" bzw. "1'000 Mio."
+		if n >= unit.size * 0.9995 then
+			return formatSignificant(n / unit.size) .. " " .. unit.name
+		end
+	end
+	if n >= 1000 then
+		return Luck.formatInteger(math.floor(n + 0.5))
+	end
+	return formatSignificant(n)
+end
+
+--- Chance als "1 zu N": 1/3e9 -> "1 zu 3 Mrd.", 0.5 -> "1 zu 2", 0 -> "nie".
+function Luck.formatOneIn(probability: number): string
+	local p = finite(probability, 0)
+	if p <= 0 then
+		return "nie"
+	end
+	if p >= 1 then
+		return "immer"
+	end
+	return "1 zu " .. Luck.formatLarge(1 / p)
+end
+
+--- Chance in Prozent: 0.889 -> "88,9 %", 0.000003 -> "0,0003 %".
+function Luck.formatPercent(probability: number): string
+	local p = math.clamp(finite(probability, 0), 0, 1) * 100
+	if p == 0 then
+		return "0 %"
+	end
+	if p >= 1 then
+		return formatDecimal(p, 1) .. " %"
+	end
+	-- kleine Werte: 2 gültige Stellen
+	local decimals = math.clamp(math.ceil(-math.log10(p)) + 1, 2, 12)
+	return formatDecimal(p, decimals) .. " %"
+end
+
+--- Glückszahl für die Anzeige: 1 -> "1", 1.2 -> "1,2", 33612 -> "33'612", 1.34e6 -> "1,34 Mio.".
+function Luck.formatLuck(value: number): string
+	local n = finite(value, 1)
+	if n < 10 then
+		return formatDecimal(n, 2)
+	end
+	return Luck.formatLarge(n)
+end
+
+--- Multiplikator für die Anzeige: 1.5 -> "×1,5".
+function Luck.formatMultiplier(value: number): string
+	return "×" .. formatDecimal(finite(value, 1), 2)
 end
 
 return Luck

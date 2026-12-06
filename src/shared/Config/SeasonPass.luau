@@ -16,13 +16,21 @@
 	Belohnungs-Typen (Reward.type):
 	  Currency   -> amount Zweitwährung
 	  LuckPotion -> count Glückstränke (je Luck.potion)
-	  Pack       -> packId (Economy.packs), count
-	  Trophy     -> trophyId, permanente Trophäe (Park/Lexikon)
+	  Pack       -> packId (Economy.packs), count. Wird als Fossilien-Gutschrift in Höhe des
+	                Pack-Preises vergeben (packRewardMode), bis das Ziehen Packs direkt vergeben kann.
+	  Trophy     -> trophyId, permanente Trophäe (Park/Lexikon). Mit trophyPerSeason bekommt die
+	                ID die Saison angehängt ("SeasonFree_S1"), damit jede Saison eine eigene hat.
+	  InventorySlots -> slots, dauerhaft zusätzliche Inventarplätze
 
-	Saison-Wechsel: neue Saison = Pass-Fortschritt zurücksetzen (Logik: Agent "Robux/Saison-Pass").
+	Saison-Wechsel: neue Saison = Pass-Fortschritt zurücksetzen (Logik: SeasonPassService).
+	Saisons laufen automatisch nacheinander: Saison n beginnt bei
+	    schedule.firstSeasonStartUnix + (n - 1) × seasonLengthDays Tage
+	und hat die ID schedule.idPrefix .. n ("S1", "S2", ...). Die IDs stehen im Spielstand:
+	firstSeasonStartUnix, seasonLengthDays und idPrefix nach dem Start NICHT mehr ändern
+	(sonst springen alle Spieler in eine andere Saison).
 ]]
 
-export type RewardType = "Currency" | "LuckPotion" | "Pack" | "Trophy"
+export type RewardType = "Currency" | "LuckPotion" | "Pack" | "Trophy" | "InventorySlots"
 
 export type Reward = {
 	type: RewardType,
@@ -30,6 +38,15 @@ export type Reward = {
 	count: number?,
 	packId: string?,
 	trophyId: string?,
+	slots: number?,
+}
+
+export type SeasonInfo = {
+	index: number,
+	id: string,
+	displayName: string,
+	startsAt: number, -- Server-Unixzeit (UTC)
+	endsAt: number, -- Server-Unixzeit (UTC), exklusiv
 }
 
 export type Track = {
@@ -48,7 +65,27 @@ SeasonPass.rewardTypes = {
 	LuckPotion = "LuckPotion",
 	Pack = "Pack",
 	Trophy = "Trophy",
+	InventorySlots = "InventorySlots",
 }
+
+--- Saison-Kalender (OFFEN, Standard). Saison 1 beginnt am 01.12.2026 00:00 UTC.
+SeasonPass.schedule = {
+	firstSeasonStartUnix = 1796083200, -- 2026-12-01T00:00:00Z
+	idPrefix = "S",
+}
+
+--- Optionale Anzeigenamen je Saison-Nummer. Ohne Eintrag: "Saison <n>".
+SeasonPass.seasonDisplayNames = {} :: { [number]: string }
+
+--- Pack-Belohnungen: "Currency" = Gutschrift des Pack-Preises (Economy.packs[].priceCurrency × count).
+SeasonPass.packRewardMode = "Currency"
+
+--- Trophäen-IDs je Saison eindeutig machen ("<trophyId>_<seasonId>").
+SeasonPass.trophyPerSeason = true
+
+--- Beim Saisonwechsel erreichte, aber nicht abgeholte Belohnungen der alten Saison automatisch
+--- gutschreiben (Spieler verlieren nichts, was sie schon verdient haben).
+SeasonPass.autoClaimOnSeasonEnd = true
 
 SeasonPass.tierCount = 50
 
@@ -87,11 +124,14 @@ SeasonPass.premium = {
 	overrides = {
 		[5] = { type = "LuckPotion", count = 1 },
 		[10] = { type = "Pack", packId = "SmallPack", count = 1 },
+		[12] = { type = "InventorySlots", slots = 10 },
 		[15] = { type = "LuckPotion", count = 2 },
 		[20] = { type = "Pack", packId = "SmallPack", count = 2 },
+		[24] = { type = "InventorySlots", slots = 10 },
 		[25] = { type = "Pack", packId = "BigPack", count = 1 },
 		[30] = { type = "LuckPotion", count = 3 },
 		[35] = { type = "Pack", packId = "BigPack", count = 1 },
+		[36] = { type = "InventorySlots", slots = 10 },
 		[40] = { type = "Pack", packId = "BigPack", count = 2 },
 		[45] = { type = "LuckPotion", count = 5 },
 		[50] = { type = "Pack", packId = "MegaPack", count = 1 },
@@ -111,6 +151,64 @@ function SeasonPass.totalXpForTier(tier: number): number
 		total += SeasonPass.xpForTier(t)
 	end
 	return total
+end
+
+--- Höchste abgeschlossene Stufe für `xp` Pass-XP (0 = noch keine, höchstens tierCount).
+function SeasonPass.tierForXp(xp: number): number
+	local total = 0
+	for t = 1, SeasonPass.tierCount do
+		total += SeasonPass.xpForTier(t)
+		if xp < total then
+			return t - 1
+		end
+	end
+	return SeasonPass.tierCount
+end
+
+--- Saison-Nummer (1-basiert) zur Server-Unixzeit `now`. Vor dem Start von Saison 1 gilt Saison 1.
+function SeasonPass.getSeasonIndex(now: number): number
+	local length = SeasonPass.seasonLengthDays * 86400
+	local elapsed = now - SeasonPass.schedule.firstSeasonStartUnix
+	if elapsed < 0 then
+		return 1
+	end
+	return math.floor(elapsed / length) + 1
+end
+
+--- Saison-ID zu einer Saison-Nummer ("S1", "S2", ...).
+function SeasonPass.getSeasonId(index: number): string
+	return SeasonPass.schedule.idPrefix .. tostring(index)
+end
+
+--- Saison-Nummer aus einer Saison-ID, oder nil (falsches Format).
+function SeasonPass.parseSeasonIndex(seasonId: string): number?
+	local prefix = SeasonPass.schedule.idPrefix
+	if string.sub(seasonId, 1, #prefix) ~= prefix then
+		return nil
+	end
+	local n = tonumber(string.sub(seasonId, #prefix + 1))
+	if n == nil or n < 1 or n % 1 ~= 0 then
+		return nil
+	end
+	return n
+end
+
+--- Saison zu einer Saison-Nummer (Start, Ende, Name).
+function SeasonPass.getSeasonByIndex(index: number): SeasonInfo
+	local length = SeasonPass.seasonLengthDays * 86400
+	local startsAt = SeasonPass.schedule.firstSeasonStartUnix + (index - 1) * length
+	return {
+		index = index,
+		id = SeasonPass.getSeasonId(index),
+		displayName = SeasonPass.seasonDisplayNames[index] or `Saison {index}`,
+		startsAt = startsAt,
+		endsAt = startsAt + length,
+	}
+end
+
+--- Aktuelle Saison zur Server-Unixzeit `now`.
+function SeasonPass.getSeason(now: number): SeasonInfo
+	return SeasonPass.getSeasonByIndex(SeasonPass.getSeasonIndex(now))
 end
 
 --- Belohnung einer Stufe. `trackId` = "free" oder "premium". nil = keine Belohnung.

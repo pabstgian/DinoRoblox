@@ -109,9 +109,7 @@ Variants.byId = byId
 --- Gilt für das ganze Modul: Glück verändert Varianten-Chancen nie.
 Variants.affectedByLuck = false
 
---- Reihenfolge, in der der Server die Varianten würfelt: von selten nach häufig.
---- Jede Variante bekommt einen eigenen Wurf mit 1/oneIn; die erste, die trifft,
---- gewinnt. So gewinnt bei mehreren Treffern immer die seltenere Variante.
+--- Reihenfolge der Varianten von selten nach häufig (für den Wurf und die Anzeige).
 Variants.rollOrder = { "Rainbow", "Galaxy", "Neon", "Shadow", "Diamond", "Gold" }
 
 function Variants.get(id: string): VariantDef?
@@ -122,15 +120,39 @@ function Variants.isValidId(id: string): boolean
 	return byId[id] ~= nil
 end
 
---- Würfelt eine Variante. `rand` liefert Zufallszahlen in [0, 1)
---- (zum Beispiel function() return rng:NextNumber() end).
---- Es wird bewusst KEIN Glück-Parameter angenommen.
-function Variants.pick(rand: () -> number): string
+--- Feste Chance jeder Variante (Summe = 1). Jede Variante hat GENAU 1/oneIn,
+--- "None" ist der Rest. Kein Glück-Parameter: Glück wirkt nie auf Varianten.
+function Variants.getProbabilities(): { [string]: number }
+	local result: { [string]: number } = {}
+	local sum = 0
 	for _, id in Variants.rollOrder do
 		local def = byId[id]
 		local oneIn = def and def.oneIn
-		if oneIn and rand() < 1 / oneIn then
-			return id
+		if oneIn and oneIn > 0 then
+			local p = 1 / oneIn
+			result[id] = p
+			sum += p
+		end
+	end
+	result.None = math.max(1 - sum, 0)
+	return result
+end
+
+--- Würfelt eine Variante mit EINEM Zufallswurf. `rand` liefert Zufallszahlen in [0, 1)
+--- (zum Beispiel function() return rng:NextNumber() end).
+--- Die Intervalle liegen von selten nach häufig hintereinander, darum ist jede
+--- angezeigte "1 zu N"-Chance exakt. Es wird bewusst KEIN Glück-Parameter angenommen.
+function Variants.pick(rand: () -> number): string
+	local roll = rand()
+	local acc = 0
+	for _, id in Variants.rollOrder do
+		local def = byId[id]
+		local oneIn = def and def.oneIn
+		if oneIn and oneIn > 0 then
+			acc += 1 / oneIn
+			if roll < acc then
+				return id
+			end
 		end
 	end
 	return "None"

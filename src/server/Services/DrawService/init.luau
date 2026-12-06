@@ -1,0 +1,1288 @@
+--!strict
+--[[
+	DrawService (Agent 15) – Karten ziehen, Glück, Auto Open, Packs, Server-Ansagen.
+
+	Der SERVER entscheidet alles: Cooldown, Seltenheit, Dino, Variante, Glück, Preis.
+	Der Client schickt nur Wünsche ("ziehe im Kreide-Portal") und zeigt Ergebnisse an.
+
+	Ablauf eines Zugs (performDraw):
+	  1. Eingaben prüfen (Portal, Profil geladen).
+	  2. Gamepässe und Begleiter-Glück holen (darf warten).
+	  3. AB HIER OHNE WARTEN (unteilbar): Cooldown, freie Plätze, Glück, Würfeln,
+	     Data.addDinos, Cooldown weiterschalten. Zwei Anfragen können sich nicht überholen.
+	  4. Ergebnis an den Client, Ansage, bei Episch und seltener sofort speichern.
+
+	Würfeln: Seltenheit (mit Glück) -> Dino aus dem Portal-Pool dieser Seltenheit ->
+	Variante (unabhängig, feste Chancen, KEIN Glück). Zufall: Random.new() auf dem Server.
+
+	Öffentliche Funktionen (Vertrag docs/SCHNITTSTELLEN.md):
+	  DrawService.getTotalLuck(player): number
+	  DrawService.getLuckBreakdown(player): { ... }
+	Zusätzlich:
+	  DrawService.getOdds(player, portalId)        Chancen-Tabelle (wie Remote GetOdds)
+	  DrawService.grantPack(player, packId, portalId?) Gratis-Pack (z. B. Saison-Pass), wartet
+	  DrawService.setEventActive(eventId, active)  Event-Glück an/aus (Luck.eventMultipliers)
+	  DrawService.stopAutoOpen(player), DrawService.isAutoOpenRunning(player)
+	  DrawService.getDinoName(dinoId)
+
+	Remotes und Felder: docs/systeme/Draw.md.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ConfigModule = Shared:WaitForChild("Config")
+local Config: any = require(ConfigModule :: ModuleScript)
+local Packs: any = require(ConfigModule:WaitForChild("Packs") :: ModuleScript)
+local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
+local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
+-- Spielstand-Dienst. Startet sich beim ersten require selbst (BOSS_NOTIZEN: früh laden).
+local PlayerData: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
+
+local Announcer = require(script:WaitForChild("Announcer") :: ModuleScript)
+
+local Luck = Config.Luck
+local Rarities = Config.Rarities
+local Variants = Config.Variants
+local Portals = Config.Portals
+local Draw = Config.Draw
+local Dinos = Config.Dinos
+local Hybrids = Config.Hybrids
+local Economy = Config.Economy
+
+local SYSTEM = "Draw"
+
+local DrawService = {}
+
+---------------------------------------------------------------------------
+-- Zustand (nur im Arbeitsspeicher des Servers)
+---------------------------------------------------------------------------
+
+type PlayerState = {
+	--- os.clock()-Zeit, ab der der nächste Zug erlaubt ist (minus Toleranz).
+	nextDrawAt: number,
+	--- os.clock()-Zeit, ab der der nächste Pack-Kauf erlaubt ist.
+	nextPackAt: number,
+	autoEnabled: boolean,
+	autoPortal: string?,
+	--- Wird bei jedem Start/Stopp von Auto Open erhöht; alte Schleifen beenden sich daran.
+	autoToken: number,
+	lastLuckSignature: string?,
+	luckSending: boolean,
+}
+
+local states: { [Player]: PlayerState } = {}
+local passCache: { [Player]: { [string]: { value: boolean, at: number } } } = {}
+local activeEvents: { [string]: boolean } = {}
+--- pools[portalId][rarityId] = { dinoId, ... }
+local pools: { [string]: { [string]: { string } } } = {}
+local remotes: { [string]: any } = {}
+
+local rng = Random.new()
+
+local function nextNumber(): number
+	return rng:NextNumber()
+end
+
+---------------------------------------------------------------------------
+-- Hilfen
+---------------------------------------------------------------------------
+
+local finite: (any, number) -> number = Luck.finite
+
+local function fill(template: string, values: { [string]: any }?): string
+	local map = values or {}
+	return (string.gsub(template, "{(%w+)}", function(key: string): string
+		local value = map[key]
+		if value == nil then
+			return "{" .. key .. "}"
+		end
+		return tostring(value)
+	end))
+end
+
+--- Anderen Dienst verzögert laden (Vertrag: nie oben in der Datei). nil, wenn er fehlt oder kaputt ist.
+local function getService(name: string): any
+	local parent = script.Parent
+	if parent == nil then
+		return nil
+	end
+	local instance = parent:FindFirstChild(name)
+	if instance == nil or not instance:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, result = pcall(require, instance)
+	if ok and type(result) == "table" then
+		return result
+	end
+	return nil
+end
+
+local function isPresent(player: Player): boolean
+	return states[player] ~= nil and player.Parent == Players
+end
+
+--- Anzeigename eines Dinos, Fantasy-Dinos oder Hybriden.
+function DrawService.getDinoName(dinoId: string): string
+	local def = Dinos.get(dinoId)
+	if def then
+		return def.displayName
+	end
+	local fantasy = GameData.FantasyDinos[dinoId]
+	if fantasy then
+		return fantasy.name
+	end
+	local hybrid = Hybrids.get(dinoId)
+	if hybrid then
+		return hybrid.displayName
+	end
+	return dinoId
+end
+
+local function notify(player: Player, code: string, values: { [string]: any }?)
+	if remotes.Notice == nil or player.Parent ~= Players then
+		return
+	end
+	local template = Draw.messages[code] or Draw.messages.failed
+	remotes.Notice:FireClient(player, {
+		code = code,
+		message = fill(template, values),
+		values = values,
+	})
+end
+
+---------------------------------------------------------------------------
+-- Kartenpools pro Portal und Seltenheit
+---------------------------------------------------------------------------
+
+local function buildPools()
+	for _, portal in Portals.list do
+		local byRarity: { [string]: { string } } = {}
+		for _, rarityId in Rarities.ids do
+			byRarity[rarityId] = {}
+		end
+		local seen: { [string]: boolean } = {}
+
+		local function add(id: string)
+			if seen[id] then
+				return
+			end
+			local rarity = GameData.getRarity(id)
+			if rarity == nil or byRarity[rarity] == nil then
+				warn(`[DrawService] Dino '{id}' (Portal {portal.id}) hat keine gültige Seltenheit – nicht im Pool.`)
+				return
+			end
+			seen[id] = true
+			table.insert(byRarity[rarity], id)
+		end
+
+		for _, id in portal.dinoIds do
+			add(id)
+		end
+		for _, id in Portals.getFantasyDinoIds(portal.id) do
+			local fantasy = GameData.FantasyDinos[id]
+			if fantasy == nil then
+				warn(`[DrawService] Fantasy-Dino '{id}' aus Portals.luau ist unbekannt.`)
+			elseif fantasy.portal ~= portal.id then
+				warn(`[DrawService] Fantasy-Dino '{id}' gehört laut Daten zu {fantasy.portal}, nicht zu {portal.id}.`)
+			else
+				add(id)
+			end
+		end
+		-- Fehlende Fantasy-Dinos aus den Daten ergänzen (Daten sind die Quelle der Wahrheit)
+		for _, rarityId in { "Mythic", "Secret" } do
+			for _, id in GameData.getFantasyPool(portal.id, rarityId) do
+				if not seen[id] then
+					warn(`[DrawService] Fantasy-Dino '{id}' fehlt in Portals.fantasyDinoIds ({portal.id}) – ergänzt.`)
+					add(id)
+				end
+			end
+		end
+
+		for rarityId, list in byRarity do
+			table.sort(list)
+			if #list == 0 then
+				warn(`[DrawService] Portal {portal.id} hat keine Dinos der Seltenheit {rarityId} – Zug fällt auf die nächsthäufigere Seltenheit zurück.`)
+			end
+		end
+		pools[portal.id] = byRarity
+	end
+end
+
+--- Dino aus dem Pool. Ist der Pool einer Seltenheit leer, die nächsthäufigere Seltenheit.
+--- Rückgabe: (dinoId, tatsächliche Seltenheit) oder (nil, Seltenheit).
+local function pickDino(portalId: string, rarityId: string): (string?, string)
+	local byRarity = pools[portalId]
+	local def = Rarities.get(rarityId)
+	if byRarity == nil or def == nil then
+		return nil, rarityId
+	end
+	for order = def.order, 1, -1 do
+		local id = Rarities.list[order].id
+		local list = byRarity[id]
+		if list and #list > 0 then
+			return list[rng:NextInteger(1, #list)], id
+		end
+	end
+	return nil, rarityId
+end
+
+--- Chancen so, wie sie im Portal wirklich wirken (leere Pools fallen auf die nächsthäufigere
+--- Seltenheit zurück). Für ehrliche Anzeige.
+local function effectiveProbabilities(portalId: string, probabilities: { [string]: number }): { [string]: number }
+	local byRarity = pools[portalId]
+	local result: { [string]: number } = {}
+	for _, rarity in Rarities.list do
+		result[rarity.id] = 0
+	end
+	for index = #Rarities.list, 1, -1 do
+		local id = Rarities.list[index].id
+		local p = probabilities[id] or 0
+		local target = id
+		if byRarity then
+			for order = index, 1, -1 do
+				local candidate = Rarities.list[order].id
+				local list = byRarity[candidate]
+				if list and #list > 0 then
+					target = candidate
+					break
+				end
+			end
+		end
+		result[target] += p
+	end
+	return result
+end
+
+---------------------------------------------------------------------------
+-- Gamepässe, Begleiter, Trank
+---------------------------------------------------------------------------
+
+--- Besitzt der Spieler den Gamepass? Fragt MonetizationService (Agent 20), Standard false.
+--- Kann warten (Roblox-Abfrage). Ergebnis wird Draw.passCacheSeconds zwischengespeichert.
+local function ownsPass(player: Player, key: string): boolean
+	local byPlayer = passCache[player]
+	local entry = byPlayer and byPlayer[key]
+	if entry and os.clock() - entry.at < Draw.passCacheSeconds then
+		return entry.value
+	end
+
+	local value = false
+	local cacheable = true
+	local service = getService("MonetizationService")
+	if service and type(service.ownsPass) == "function" then
+		local ok, result = pcall(service.ownsPass, player, key)
+		value = ok and result == true
+		-- Vor dem Ende der Besitz-Abfrage beim Beitritt meldet MonetizationService false:
+		-- dieses false nicht zwischenspeichern, sonst fehlt der Gamepass bis zu 30 s.
+		if not value and type(service.isOwnershipLoaded) == "function" then
+			local okLoaded, loaded = pcall(service.isOwnershipLoaded, player)
+			cacheable = okLoaded and loaded == true
+		end
+	end
+
+	-- nur speichern, solange der Spieler da ist (sonst Speicherleck nach PlayerRemoving)
+	if cacheable and states[player] ~= nil and player.Parent == Players then
+		byPlayer = passCache[player]
+		if byPlayer == nil then
+			byPlayer = {}
+			passCache[player] = byPlayer
+		end
+		byPlayer[key] = { value = value, at = os.clock() }
+	end
+	return value
+end
+
+--- Begleiter-Glück (CompanionService, Agent 21). Standard 0. Kann warten.
+local function getCompanionLuck(player: Player): number
+	local service = getService("CompanionService")
+	if service and type(service.getLuckBonus) == "function" then
+		local ok, result = pcall(service.getLuckBonus, player)
+		if ok then
+			return math.clamp(finite(result, 0), 0, Luck.maxCompanionLuck)
+		end
+	end
+	return 0
+end
+
+--- (aktiv, Ablaufzeit) des Glückstranks. Mehrere Trank-IDs zählen (Luck.potion.potionIds),
+--- der Faktor wirkt aber nur einmal.
+local function getPotionState(player: Player): (boolean, number)
+	local expiresAt = 0
+	for _, potionId in Luck.potion.potionIds do
+		local ok, value = pcall(PlayerData.getPotionExpiry, player, potionId)
+		if ok then
+			local expiry = finite(value, 0)
+			if expiry > expiresAt then
+				expiresAt = expiry
+			end
+		end
+	end
+	return expiresAt > os.time(), expiresAt
+end
+
+local function getActiveEventIds(): { string }
+	local list: { string } = {}
+	for eventId, active in activeEvents do
+		if active then
+			table.insert(list, eventId)
+		end
+	end
+	table.sort(list)
+	return list
+end
+
+---------------------------------------------------------------------------
+-- Glück
+---------------------------------------------------------------------------
+
+local function defaultBreakdown(): { [string]: any }
+	local total = math.max(finite(Luck.baseLuck, 1), 1)
+	return {
+		loaded = false,
+		base = Luck.baseLuck,
+		wins = 0,
+		luckWins = 0,
+		earnedCap = Luck.maxEarnedLuck,
+		luckPerWin = Luck.luckPerWin,
+		companions = 0,
+		additive = Luck.baseLuck,
+		streak = 1,
+		streakCount = 0,
+		gamepass = 1,
+		hasLuckPass = false,
+		potion = 1,
+		potionActive = false,
+		potionExpiresAt = 0,
+		event = 1,
+		activeEvents = {},
+		total = total,
+		totalText = Luck.formatLuck(total),
+	}
+end
+
+--- Glück aus dem Profil und den schon geholten Werten. Wartet NIE.
+local function buildBreakdown(player: Player, hasLuckPass: boolean, companionLuck: number): { [string]: any }?
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return nil
+	end
+	local battle = profile.battle or {}
+	local luckWins = math.max(math.floor(finite(battle.luckWins, 0)), 0)
+	local streakCount = math.max(math.floor(finite(battle.winStreak, 0)), 0)
+	local potionActive, potionExpiresAt = getPotionState(player)
+	local eventIds = getActiveEventIds()
+
+	local result = Luck.compute({
+		totalWins = luckWins,
+		streak = streakCount,
+		companionLuck = companionLuck,
+		hasLuckGamepass = hasLuckPass,
+		potionActive = potionActive,
+		activeEventIds = eventIds,
+	})
+	local nextTier = Luck.getNextStreakTier(streakCount)
+
+	return {
+		loaded = true,
+		base = result.base, -- Basisglück
+		wins = result.earned, -- Glück aus Siegen
+		luckWins = luckWins, -- gezählte Glücks-Siege
+		earnedCap = Luck.maxEarnedLuck,
+		luckPerWin = Luck.luckPerWin,
+		companions = result.companions, -- Begleiter-Glück
+		additive = result.additive, -- Basis + Siege + Begleiter
+		streak = result.streak, -- Serien-Multiplikator
+		streakCount = streakCount, -- Siege in Folge
+		nextStreakWins = if nextTier then nextTier.wins else nil,
+		nextStreakMultiplier = if nextTier then nextTier.multiplier else nil,
+		gamepass = result.gamepass, -- Multiplikator 2× Glück
+		hasLuckPass = hasLuckPass,
+		potion = result.potion, -- Multiplikator Trank
+		potionActive = potionActive,
+		potionExpiresAt = potionExpiresAt, -- Server-Unixzeit
+		event = result.event, -- Event-Multiplikator (Produkt)
+		activeEvents = eventIds,
+		total = result.total,
+		totalText = Luck.formatLuck(result.total),
+	}
+end
+
+--- Alle Glücks-Boni einzeln (Vertrag). Kann warten (Gamepass-Abfrage).
+function DrawService.getLuckBreakdown(player: Player): { [string]: any }
+	if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		return defaultBreakdown()
+	end
+	local hasLuckPass = ownsPass(player, "Luck2x")
+	local companionLuck = getCompanionLuck(player)
+	return buildBreakdown(player, hasLuckPass, companionLuck) or defaultBreakdown()
+end
+
+--- Gesamtglück für die Anzeige (Vertrag). Kann warten.
+function DrawService.getTotalLuck(player: Player): number
+	return DrawService.getLuckBreakdown(player).total
+end
+
+local function luckSignature(b: { [string]: any }): string
+	return table.concat({
+		string.format("%.6f", b.total),
+		tostring(b.luckWins),
+		tostring(b.streakCount),
+		tostring(b.companions),
+		tostring(b.hasLuckPass),
+		tostring(b.potionActive),
+		tostring(b.potionExpiresAt),
+		tostring(b.event),
+	}, "|")
+end
+
+--- Schickt dem Spieler sein Glück, wenn es sich geändert hat (oder immer mit force).
+local function sendLuck(player: Player, force: boolean?)
+	local state = states[player]
+	if state == nil or state.luckSending or remotes.LuckUpdate == nil then
+		return
+	end
+	state.luckSending = true
+	local ok, breakdown = pcall(DrawService.getLuckBreakdown, player)
+	local current = states[player]
+	if current then
+		current.luckSending = false
+	end
+	if not ok then
+		warn(`[DrawService] Glück für {player.Name}: {breakdown}`)
+		return
+	end
+	if current == nil or player.Parent ~= Players or not breakdown.loaded then
+		return
+	end
+	local signature = luckSignature(breakdown)
+	if force or signature ~= current.lastLuckSignature then
+		current.lastLuckSignature = signature
+		remotes.LuckUpdate:FireClient(player, breakdown)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Chancen-Anzeige (Roblox-Regel: Chancen vor dem Kauf sichtbar)
+---------------------------------------------------------------------------
+
+local function oddsEntry(p: number): { [string]: any }
+	local probability = math.clamp(finite(p, 0), 0, 1)
+	return {
+		probability = probability,
+		oneIn = if probability > 0 then 1 / probability else 0,
+		text = Luck.formatOneIn(probability),
+		percent = Luck.formatPercent(probability),
+	}
+end
+
+local function buildOdds(portalId: string, totalLuck: number): { [string]: any }?
+	local portal = Portals.get(portalId)
+	local byRarity = pools[portalId]
+	if portal == nil or byRarity == nil then
+		return nil
+	end
+	local base = effectiveProbabilities(portalId, Luck.rarityProbabilities(1))
+	local current = effectiveProbabilities(portalId, Luck.rarityProbabilities(totalLuck))
+
+	local rarities = {}
+	for _, rarity in Rarities.list do
+		local list = byRarity[rarity.id] or {}
+		local dinos = {}
+		for _, dinoId in list do
+			table.insert(dinos, { id = dinoId, name = DrawService.getDinoName(dinoId) })
+		end
+		local count = math.max(#list, 1)
+		table.insert(rarities, {
+			id = rarity.id,
+			name = rarity.displayName,
+			order = rarity.order,
+			color = rarity.color,
+			base = oddsEntry(base[rarity.id]),
+			current = oddsEntry(current[rarity.id]),
+			-- Chance auf einen bestimmten Dino dieser Seltenheit (gleich verteilt im Pool)
+			perDinoBase = oddsEntry(base[rarity.id] / count),
+			perDinoCurrent = oddsEntry(current[rarity.id] / count),
+			dinos = dinos,
+		})
+	end
+
+	local variantProbabilities = Variants.getProbabilities()
+	local variants = {}
+	for _, variant in Variants.list do
+		local entry = oddsEntry(variantProbabilities[variant.id] or 0)
+		entry.id = variant.id
+		entry.name = variant.displayName
+		entry.order = variant.order
+		table.insert(variants, entry)
+	end
+
+	local packs = {}
+	for _, pack in Packs.list() do
+		if Packs.isValid(pack) then
+			local packOdds = effectiveProbabilities(portalId, Luck.rarityProbabilities(totalLuck, pack.luckMultiplier))
+			local packRarities = {}
+			for _, rarity in Rarities.list do
+				local entry = oddsEntry(packOdds[rarity.id])
+				entry.id = rarity.id
+				entry.name = rarity.displayName
+				table.insert(packRarities, entry)
+			end
+			table.insert(packs, {
+				id = pack.id,
+				name = pack.displayName,
+				description = pack.description,
+				price = pack.price,
+				priceText = Luck.formatInteger(pack.price),
+				cardCount = pack.cardCount,
+				luckMultiplier = pack.luckMultiplier,
+				luckMultiplierText = Luck.formatMultiplier(pack.luckMultiplier),
+				portalChoice = pack.portalChoice,
+				rarities = packRarities,
+			})
+		end
+	end
+
+	return {
+		portal = portal.id,
+		portalName = portal.displayName,
+		luck = totalLuck,
+		luckText = Luck.formatLuck(totalLuck),
+		rarities = rarities,
+		variants = variants,
+		packs = packs,
+		currency = Economy.currency.displayName,
+		note = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest.",
+	}
+end
+
+--- Chancen eines Portals mit dem Glück des Spielers und Basis-Chancen. Kann warten.
+function DrawService.getOdds(player: Player, portalId: string): { [string]: any }?
+	if type(portalId) ~= "string" or pools[portalId] == nil then
+		return nil
+	end
+	local total = DrawService.getTotalLuck(player)
+	return buildOdds(portalId, total)
+end
+
+---------------------------------------------------------------------------
+-- Würfeln und Ausliefern
+---------------------------------------------------------------------------
+
+type Card = { dinoId: string, rarity: string, variant: string, isNewSpecies: boolean }
+
+--- Würfelt `count` Karten. Wartet nie. nil nur bei kaputter Konfiguration.
+local function rollCards(portalId: string, count: number, totalLuck: number, extraMultiplier: number?): { Card }?
+	local probabilities = Luck.rarityProbabilities(totalLuck, extraMultiplier)
+	local cards: { Card } = {}
+	for index = 1, count do
+		local rolled = Luck.pickRarity(probabilities, rng:NextNumber())
+		local dinoId, rarity = pickDino(portalId, rolled)
+		if dinoId == nil then
+			warn(`[DrawService] Kein Dino für {portalId}/{rolled} – Konfiguration prüfen.`)
+			return nil
+		end
+		-- Variante: eigener Wurf, feste Chancen, Glück spielt KEINE Rolle
+		local variant = Variants.pick(nextNumber)
+		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false }
+	end
+	return cards
+end
+
+--- Markiert Karten, deren Art noch gar nicht im Lexikon steht (vor dem Hinzufügen aufrufen).
+local function markNewSpecies(player: Player, cards: { Card })
+	local profile = PlayerData.getProfile(player)
+	local book = if profile and profile.lexicon then profile.lexicon.dinos else nil
+	local seen: { [string]: boolean } = {}
+	for _, card in cards do
+		local known = book ~= nil and book[card.dinoId] ~= nil
+		card.isNewSpecies = not known and not seen[card.dinoId]
+		seen[card.dinoId] = true
+	end
+end
+
+local function toSpecs(cards: { Card }): { { [string]: any } }
+	local specs = {}
+	for index, card in cards do
+		specs[index] = { dinoId = card.dinoId, variant = card.variant }
+	end
+	return specs
+end
+
+local function saveSoon(player: Player)
+	task.spawn(function()
+		local ok, err = pcall(PlayerData.saveNow, player)
+		if not ok then
+			warn(`[DrawService] saveNow für {player.Name} fehlgeschlagen: {err}`)
+		end
+	end)
+end
+
+type DeliverInfo = {
+	source: string,
+	portal: string,
+	packId: string?,
+	cards: { Card },
+	uids: { string },
+	isNew: { boolean }?,
+	luck: number,
+	luckMultiplier: number,
+	cooldown: number?,
+	wanted: number,
+	alwaysSave: boolean,
+}
+
+--- Ergebnis an den Client, Ansagen, Speichern. Wird erst NACH dem erfolgreichen Speichern im
+--- Profil aufgerufen (Karte gehört dem Spieler schon).
+local function deliver(player: Player, info: DeliverInfo)
+	local saveFrom = Rarities.get(Draw.saveNowFromRarity)
+	local saveOrder = if saveFrom then saveFrom.order else 4
+	local needSave = info.alwaysSave
+	local payloadCards = {}
+
+	for index, card in info.cards do
+		local rarityDef = Rarities.get(card.rarity)
+		local variantDef = Variants.get(card.variant)
+		local entry = {
+			uid = info.uids[index],
+			dinoId = card.dinoId,
+			name = DrawService.getDinoName(card.dinoId),
+			isFantasy = GameData.FantasyDinos[card.dinoId] ~= nil,
+			rarity = card.rarity,
+			rarityName = if rarityDef then rarityDef.displayName else card.rarity,
+			rarityOrder = if rarityDef then rarityDef.order else 1,
+			color = if rarityDef then rarityDef.color else nil,
+			sizeLabel = if rarityDef then rarityDef.sizeLabel else nil,
+			variant = card.variant,
+			variantName = if variantDef then variantDef.displayName else card.variant,
+			-- neu im Lexikon: diese Kombination Dino + Variante zum ersten Mal
+			isNewEntry = info.isNew ~= nil and info.isNew[index] == true,
+			-- neu im Lexikon: diese Art überhaupt zum ersten Mal
+			isNewSpecies = card.isNewSpecies,
+			announced = rarityDef ~= nil and rarityDef.serverAnnouncement == true,
+		}
+		payloadCards[index] = entry
+		if rarityDef and rarityDef.order >= saveOrder then
+			needSave = true
+		end
+		if entry.announced then
+			Announcer.announce(player, entry)
+		end
+	end
+
+	if needSave then
+		-- Verbindungsabbruch / Absturz: die Karte ist trotzdem gespeichert
+		saveSoon(player)
+	end
+
+	local state = states[player]
+	if remotes.Result and player.Parent == Players then
+		remotes.Result:FireClient(player, {
+			source = info.source, -- "Draw" | "Auto" | "Pack" | "PackReward"
+			portal = info.portal,
+			packId = info.packId,
+			cards = payloadCards,
+			luck = info.luck,
+			luckText = Luck.formatLuck(info.luck),
+			luckMultiplier = info.luckMultiplier,
+			cooldownSeconds = info.cooldown,
+			nextDrawIn = if state then math.max(state.nextDrawAt - os.clock(), 0) else 0,
+			freeSlots = PlayerData.getFreeSlots(player),
+			wanted = info.wanted,
+		})
+	end
+end
+
+--[[
+	Ein Zug (Gratis-Zug, manuell oder Auto Open).
+	Rückgabe: (true) oder (false, Code). Codes: invalidPortal, notLoaded, left, stopped,
+	cooldown (+ Restzeit), inventoryFull, failed.
+]]
+local function performDraw(player: Player, portalId: any, source: string, autoToken: number?): (boolean, string?, number?)
+	if type(portalId) ~= "string" or pools[portalId] == nil then
+		return false, "invalidPortal", nil
+	end
+	if not isPresent(player) then
+		return false, "left", nil
+	end
+	if not PlayerData.isLoaded(player) then
+		return false, "notLoaded", nil
+	end
+
+	-- Darf warten:
+	local hasTriple = ownsPass(player, "TripleOpen")
+	local hasFast = ownsPass(player, "FastOpen")
+	local hasLuckPass = ownsPass(player, "Luck2x")
+	local companionLuck = getCompanionLuck(player)
+
+	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
+	local state = states[player]
+	if state == nil or player.Parent ~= Players then
+		return false, "left", nil
+	end
+	if autoToken ~= nil and (not state.autoEnabled or state.autoToken ~= autoToken) then
+		return false, "stopped", nil
+	end
+	if not PlayerData.isLoaded(player) then
+		return false, "notLoaded", nil
+	end
+
+	local now = os.clock()
+	if now < state.nextDrawAt - Draw.cooldownToleranceSeconds then
+		return false, "cooldown", state.nextDrawAt - now
+	end
+
+	local free = PlayerData.getFreeSlots(player)
+	if free <= 0 then
+		return false, "inventoryFull", nil
+	end
+	local wanted = Draw.getCardsPerDraw(hasTriple)
+	local count = wanted
+	if count > free then
+		if not Draw.allowPartialDraw then
+			return false, "inventoryFull", nil
+		end
+		count = free
+	end
+
+	local breakdown = buildBreakdown(player, hasLuckPass, companionLuck)
+	if breakdown == nil then
+		return false, "notLoaded", nil
+	end
+	local cards = rollCards(portalId, count, breakdown.total, nil)
+	if cards == nil then
+		return false, "failed", nil
+	end
+	markNewSpecies(player, cards)
+
+	local uids, err, isNew = PlayerData.addDinos(player, toSpecs(cards))
+	if uids == nil then
+		if err ~= "inventoryFull" and err ~= "notLoaded" then
+			warn(`[DrawService] addDinos für {player.Name} abgelehnt: {err}`)
+		end
+		return false, if err == "inventoryFull" or err == "notLoaded" then err else "failed", nil
+	end
+
+	-- Cooldown weiterschalten. Der Plan rückt immer um einen vollen Cooldown weiter, darum kann
+	-- die Toleranz nicht wiederholt ausgenutzt werden (höchstens einmal 0.15 s früher).
+	local cooldown = Draw.getCooldownSeconds(hasFast)
+	state.nextDrawAt = math.max(now, state.nextDrawAt) + cooldown
+	PlayerData.incrementStat(player, "totalDraws", #uids)
+	-- ===== Ende unteilbar =====
+
+	deliver(player, {
+		source = source,
+		portal = portalId,
+		packId = nil,
+		cards = cards,
+		uids = uids,
+		isNew = isNew,
+		luck = breakdown.total,
+		luckMultiplier = 1,
+		cooldown = cooldown,
+		wanted = wanted,
+		alwaysSave = false,
+	})
+
+	if count < wanted then
+		notify(player, "partialDraw", { drawn = count, wanted = wanted, actions = "sell,buySlots" })
+	end
+	return true, nil, nil
+end
+
+--[[
+	Pack öffnen. free = true: ohne Kosten und ohne Kauf-Cooldown (Belohnungen, z. B. Saison-Pass).
+	Rückgabe: (true) oder (false, Code, Werte für den Hinweis).
+]]
+local function performPackOpen(
+	player: Player,
+	packId: any,
+	portalId: any,
+	free: boolean
+): (boolean, string?, { [string]: any }?)
+	local pack = Packs.get(packId)
+	if pack == nil or not Packs.isValid(pack) then
+		return false, "invalidPack", nil
+	end
+	local portal: string
+	if pack.portalChoice then
+		if type(portalId) ~= "string" or pools[portalId] == nil then
+			return false, "invalidPortal", nil
+		end
+		portal = portalId
+	else
+		local candidates = Packs.defaultPortals
+		portal = candidates[rng:NextInteger(1, #candidates)]
+		if pools[portal] == nil then
+			return false, "invalidPortal", nil
+		end
+	end
+	if not isPresent(player) then
+		return false, "left", nil
+	end
+	if not PlayerData.isLoaded(player) then
+		return false, "notLoaded", nil
+	end
+
+	-- Darf warten:
+	local hasLuckPass = ownsPass(player, "Luck2x")
+	local companionLuck = getCompanionLuck(player)
+
+	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
+	local state = states[player]
+	if state == nil or player.Parent ~= Players then
+		return false, "left", nil
+	end
+	local now = os.clock()
+	if not free and now < state.nextPackAt then
+		return false, "tooFast", nil
+	end
+	if PlayerData.getFreeSlots(player) < pack.cardCount then
+		return false, "packFull", { count = pack.cardCount }
+	end
+	local price = if free then 0 else pack.price
+	if PlayerData.getCurrency(player) < price then
+		return false,
+			"insufficientFunds",
+			{ currency = Economy.currency.displayName, price = Luck.formatInteger(price) }
+	end
+
+	local breakdown = buildBreakdown(player, hasLuckPass, companionLuck)
+	if breakdown == nil then
+		return false, "notLoaded", nil
+	end
+	local cards = rollCards(portal, pack.cardCount, breakdown.total, pack.luckMultiplier)
+	if cards == nil then
+		return false, "failed", nil
+	end
+	markNewSpecies(player, cards)
+
+	-- Währung weg + Karten dazu in EINEM Schritt (alles oder nichts)
+	local ok, err, uids, isNew = PlayerData.exchange(player, { spend = price, add = toSpecs(cards) })
+	if not ok or uids == nil then
+		if err == "insufficientFunds" then
+			return false, err, { currency = Economy.currency.displayName, price = Luck.formatInteger(price) }
+		elseif err == "inventoryFull" then
+			return false, "packFull", { count = pack.cardCount }
+		elseif err ~= "notLoaded" then
+			warn(`[DrawService] Pack-Kauf für {player.Name} abgelehnt: {err}`)
+		end
+		return false, if err == "notLoaded" then err else "failed", nil
+	end
+	if not free then
+		state.nextPackAt = now + Packs.purchaseCooldownSeconds
+	end
+	PlayerData.incrementStat(player, "totalDraws", #uids)
+	PlayerData.incrementStat(player, "packsOpened", 1)
+	-- ===== Ende unteilbar =====
+
+	deliver(player, {
+		source = if free then "PackReward" else "Pack",
+		portal = portal,
+		packId = pack.id,
+		cards = cards,
+		uids = uids,
+		isNew = isNew,
+		luck = breakdown.total,
+		luckMultiplier = pack.luckMultiplier,
+		cooldown = nil,
+		wanted = pack.cardCount,
+		-- Währung wurde ausgegeben: immer gleich speichern
+		alwaysSave = price > 0,
+	})
+	return true, nil, nil
+end
+
+--- Gratis-Pack vergeben (z. B. Saison-Pass-Belohnung, Agent 20). Wartet evtl. kurz.
+--- portalId nil = zufälliges Portal. Rückgabe (true) oder (false, Code) – z. B. "packFull".
+function DrawService.grantPack(player: Player, packId: string, portalId: string?): (boolean, string?)
+	local portal = portalId
+	if portal == nil then
+		portal = Packs.defaultPortals[rng:NextInteger(1, #Packs.defaultPortals)]
+	end
+	local ok, code = performPackOpen(player, packId, portal, true)
+	return ok, code
+end
+
+---------------------------------------------------------------------------
+-- Auto Open
+---------------------------------------------------------------------------
+
+local function buildState(player: Player): { [string]: any }?
+	local hasTriple = ownsPass(player, "TripleOpen")
+	local hasFast = ownsPass(player, "FastOpen")
+	local hasAuto = ownsPass(player, "AutoOpen")
+	local hasLuck = ownsPass(player, "Luck2x")
+	local state = states[player]
+	if state == nil then
+		return nil
+	end
+	return {
+		hasTripleOpen = hasTriple,
+		hasFastOpen = hasFast,
+		hasAutoOpen = hasAuto,
+		hasLuck2x = hasLuck,
+		cardsPerDraw = Draw.getCardsPerDraw(hasTriple),
+		cooldownSeconds = Draw.getCooldownSeconds(hasFast),
+		nextDrawIn = math.max(state.nextDrawAt - os.clock(), 0),
+		autoOpen = state.autoEnabled,
+		autoPortal = state.autoPortal,
+		freeSlots = PlayerData.getFreeSlots(player),
+	}
+end
+
+local function sendState(player: Player)
+	if remotes.State == nil then
+		return
+	end
+	local ok, payload = pcall(buildState, player)
+	if ok and payload and player.Parent == Players then
+		remotes.State:FireClient(player, payload)
+	end
+end
+
+local function sendAutoState(player: Player, reason: string?)
+	local state = states[player]
+	if state == nil or remotes.AutoOpenState == nil or player.Parent ~= Players then
+		return
+	end
+	remotes.AutoOpenState:FireClient(player, {
+		enabled = state.autoEnabled,
+		portal = state.autoPortal,
+		reason = reason,
+		message = if reason then Draw.messages[reason] else nil,
+	})
+end
+
+--- Stoppt Auto Open (mit Grund für den Hinweis, oder nil = vom Spieler gestoppt). Wartet nie.
+local function stopAuto(player: Player, reason: string?)
+	local state = states[player]
+	if state == nil or not state.autoEnabled then
+		return
+	end
+	state.autoEnabled = false
+	state.autoToken += 1
+	sendAutoState(player, reason)
+end
+
+local function autoLoop(player: Player, token: number)
+	while true do
+		local state = states[player]
+		if state == nil or state.autoToken ~= token or not state.autoEnabled or player.Parent ~= Players then
+			return
+		end
+		if not ownsPass(player, "AutoOpen") then
+			local current = states[player]
+			if current and current.autoToken == token then
+				stopAuto(player, "autoStoppedPass")
+			end
+			return
+		end
+
+		local callOk, ok, code = pcall(performDraw, player, state.autoPortal, "Auto", token)
+
+		state = states[player]
+		if state == nil or state.autoToken ~= token or player.Parent ~= Players then
+			return
+		end
+		if not callOk then
+			warn(`[DrawService] Auto Open für {player.Name}: {ok}`)
+			stopAuto(player, "autoStoppedError")
+			return
+		end
+		if not ok then
+			if code == "inventoryFull" then
+				stopAuto(player, "autoStoppedFull")
+				notify(player, "inventoryFull", { actions = "sell,buySlots" })
+				return
+			elseif code ~= "cooldown" then
+				stopAuto(player, "autoStoppedError")
+				return
+			end
+		elseif Draw.autoOpen.stopWhenInventoryFull and PlayerData.getFreeSlots(player) <= 0 then
+			stopAuto(player, "autoStoppedFull")
+			notify(player, "inventoryFull", { actions = "sell,buySlots" })
+			return
+		end
+
+		task.wait(math.max(state.nextDrawAt - os.clock(), Draw.autoOpen.minWaitSeconds))
+	end
+end
+
+local function startAuto(player: Player, portalId: any)
+	if type(portalId) ~= "string" or pools[portalId] == nil then
+		notify(player, "invalidPortal")
+		return
+	end
+	if not PlayerData.isLoaded(player) then
+		notify(player, "notLoaded")
+		return
+	end
+	local owns = ownsPass(player, "AutoOpen") -- darf warten
+	local state = states[player]
+	if state == nil or player.Parent ~= Players then
+		return
+	end
+	if not owns then
+		notify(player, "noAutoPass")
+		sendAutoState(player, nil)
+		return
+	end
+	if PlayerData.getFreeSlots(player) <= 0 then
+		notify(player, "inventoryFull", { actions = "sell,buySlots" })
+		sendAutoState(player, nil)
+		return
+	end
+	state.autoPortal = portalId
+	if state.autoEnabled then
+		-- läuft schon: nur das Portal wechseln
+		sendAutoState(player, nil)
+		return
+	end
+	state.autoEnabled = true
+	state.autoToken += 1
+	local token = state.autoToken
+	sendAutoState(player, nil)
+	task.spawn(autoLoop, player, token)
+end
+
+function DrawService.stopAutoOpen(player: Player)
+	stopAuto(player, nil)
+end
+
+function DrawService.isAutoOpenRunning(player: Player): boolean
+	local state = states[player]
+	return state ~= nil and state.autoEnabled
+end
+
+---------------------------------------------------------------------------
+-- Events (Haken für später)
+---------------------------------------------------------------------------
+
+--- Schaltet ein Event-Glück an/aus. Der Faktor steht in Config.Luck.eventMultipliers[eventId].
+function DrawService.setEventActive(eventId: string, active: boolean)
+	if type(eventId) ~= "string" then
+		return
+	end
+	activeEvents[eventId] = if active then true else nil
+	for player in states do
+		task.spawn(sendLuck, player, false)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Spieler
+---------------------------------------------------------------------------
+
+local function onPlayerAdded(player: Player)
+	if states[player] then
+		return
+	end
+	states[player] = {
+		nextDrawAt = 0,
+		nextPackAt = 0,
+		autoEnabled = false,
+		autoPortal = nil,
+		autoToken = 0,
+		lastLuckSignature = nil,
+		luckSending = false,
+	}
+end
+
+local function onPlayerRemoving(player: Player)
+	local state = states[player]
+	if state then
+		-- Auto Open endet sofort: die Schleife sieht den fehlenden Zustand / neuen Token
+		state.autoEnabled = false
+		state.autoToken += 1
+	end
+	states[player] = nil
+	passCache[player] = nil
+end
+
+---------------------------------------------------------------------------
+-- Remote-Handler
+---------------------------------------------------------------------------
+
+local function handleDrawRequest(player: Player, portalId: any)
+	if not Net.rateLimit(player, "Draw.RequestDraw", Draw.requestsPerSecond) then
+		return
+	end
+	if states[player] == nil then
+		return
+	end
+	local callOk, ok, code, retryIn = pcall(performDraw, player, portalId, "Draw", nil)
+	if not callOk then
+		warn(`[DrawService] Zug für {player.Name} fehlgeschlagen: {ok}`)
+		notify(player, "failed")
+		return
+	end
+	if ok or code == nil or code == "left" or code == "stopped" then
+		return
+	end
+	if code == "cooldown" then
+		notify(player, "cooldown", { retryIn = math.max(finite(retryIn, 0), 0) })
+	elseif code == "inventoryFull" then
+		notify(player, "inventoryFull", { actions = "sell,buySlots" })
+	else
+		notify(player, code)
+	end
+end
+
+local function handleSetAutoOpen(player: Player, enabled: any, portalId: any)
+	if not Net.rateLimit(player, "Draw.SetAutoOpen", 2) then
+		return
+	end
+	if type(enabled) ~= "boolean" or states[player] == nil then
+		return
+	end
+	if enabled then
+		startAuto(player, portalId)
+	else
+		stopAuto(player, nil)
+	end
+end
+
+local function handleBuyPack(player: Player, packId: any, portalId: any)
+	if not Net.rateLimit(player, "Draw.BuyPack", 2) then
+		notify(player, "tooFast")
+		return
+	end
+	if type(packId) ~= "string" or states[player] == nil then
+		return
+	end
+	local callOk, ok, code, values = pcall(performPackOpen, player, packId, portalId, false)
+	if not callOk then
+		warn(`[DrawService] Pack für {player.Name} fehlgeschlagen: {ok}`)
+		notify(player, "failed")
+		return
+	end
+	if ok or code == nil or code == "left" then
+		return
+	end
+	notify(player, code, values)
+end
+
+local function handleGetOdds(player: Player, portalId: any): any
+	if not Net.rateLimit(player, "Draw.GetOdds", 4) then
+		return nil
+	end
+	if type(portalId) ~= "string" then
+		return nil
+	end
+	return DrawService.getOdds(player, portalId)
+end
+
+local function handleGetLuck(player: Player): any
+	if not Net.rateLimit(player, "Draw.GetLuck", 4) then
+		return nil
+	end
+	return DrawService.getLuckBreakdown(player)
+end
+
+local function handleGetState(player: Player): any
+	if not Net.rateLimit(player, "Draw.GetState", 4) then
+		return nil
+	end
+	return buildState(player)
+end
+
+---------------------------------------------------------------------------
+-- Lebenszyklus
+---------------------------------------------------------------------------
+
+function DrawService:Init()
+	buildPools()
+
+	remotes.RequestDraw = Net.event(SYSTEM, "RequestDraw")
+	remotes.SetAutoOpen = Net.event(SYSTEM, "SetAutoOpen")
+	remotes.BuyPack = Net.event(SYSTEM, "BuyPack")
+	remotes.Result = Net.event(SYSTEM, "Result")
+	remotes.Notice = Net.event(SYSTEM, "Notice")
+	remotes.AutoOpenState = Net.event(SYSTEM, "AutoOpenState")
+	remotes.State = Net.event(SYSTEM, "State")
+	remotes.LuckUpdate = Net.event(SYSTEM, "LuckUpdate")
+	remotes.Announcement = Net.event(SYSTEM, "Announcement")
+	remotes.GetOdds = Net.func(SYSTEM, "GetOdds")
+	remotes.GetLuck = Net.func(SYSTEM, "GetLuck")
+	remotes.GetState = Net.func(SYSTEM, "GetState")
+end
+
+function DrawService:Start()
+	remotes.RequestDraw.OnServerEvent:Connect(handleDrawRequest)
+	remotes.SetAutoOpen.OnServerEvent:Connect(handleSetAutoOpen)
+	remotes.BuyPack.OnServerEvent:Connect(handleBuyPack)
+	remotes.GetOdds.OnServerInvoke = handleGetOdds
+	remotes.GetLuck.OnServerInvoke = handleGetLuck
+	remotes.GetState.OnServerInvoke = handleGetState
+
+	Announcer.start(remotes.Announcement, Rarities, Draw)
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		onPlayerAdded(player)
+	end
+
+	PlayerData.ProfileLoaded:Connect(function(player: Player)
+		if player.Parent ~= Players then
+			return
+		end
+		onPlayerAdded(player)
+		task.spawn(sendLuck, player, true)
+		task.spawn(sendState, player)
+	end)
+	-- Letzte Gelegenheit vor dem Speichern beim Verlassen: Auto Open sofort beenden (wartet nicht)
+	PlayerData.ProfileReleasing:Connect(function(player: Player)
+		local state = states[player]
+		if state then
+			state.autoEnabled = false
+			state.autoToken += 1
+		end
+	end)
+	PlayerData.ProfileChanged:Connect(function(player: Player, what: string)
+		if what == "battle" or what == "potions" or what == "companions" then
+			task.spawn(sendLuck, player, false)
+		end
+	end)
+	for _, player in Players:GetPlayers() do
+		if PlayerData.isLoaded(player) then
+			task.spawn(sendLuck, player, true)
+			task.spawn(sendState, player)
+		end
+	end
+
+	-- Gamepass im Spiel gekauft: Zwischenspeicher leeren, Anzeige aktualisieren
+	local monetization = getService("MonetizationService")
+	if monetization and monetization.PassChanged ~= nil then
+		local ok, err = pcall(function()
+			monetization.PassChanged:Connect(function(player: Player, key: string)
+				local byPlayer = passCache[player]
+				if byPlayer and type(key) == "string" then
+					byPlayer[key] = nil
+				end
+				task.spawn(sendLuck, player, false)
+				task.spawn(sendState, player)
+			end)
+		end)
+		if not ok then
+			warn(`[DrawService] MonetizationService.PassChanged nicht verbunden: {err}`)
+		end
+	end
+
+	-- Glück regelmässig prüfen (Trank läuft ab, Begleiter gewechselt, Event an/aus)
+	task.spawn(function()
+		while true do
+			task.wait(Draw.luckUpdateIntervalSeconds)
+			for player in states do
+				if PlayerData.isLoaded(player) then
+					task.spawn(sendLuck, player, false)
+				end
+			end
+		end
+	end)
+end
+
+return DrawService

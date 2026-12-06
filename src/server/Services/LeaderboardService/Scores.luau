@@ -1,0 +1,111 @@
+--!strict
+--[[
+	LeaderboardService/Scores.luau – berechnet die drei Bestenlisten-Werte aus einem Profil.
+
+	Reine Rechnung, ändert nichts. Alle Werte sind ganze Zahlen zwischen 0 und Leaderboards.maxValue.
+
+	  Wins        profile.battle.wins
+	  Collection  Summe der Kartenwerte aller VERSCHIEDENEN Karten im Besitz (siehe unten)
+	  Level       profile.stats.highestLevel
+
+	Kartenwert = Rarities.rarityScore(Seltenheit des Dinos) × Leaderboards.collection.variantFactor(Variante)
+
+	Fairness:
+	- Jede Kombination (Dino-ID + Variante) zählt einmal. 50 Kopien desselben Gewöhnlichen bringen nichts.
+	- Es gibt nur 100 + 11 + 100 Dinos × 7 Varianten, die Summe ist also nach oben begrenzt, und alle
+	  Gewöhnlich- und Ungewöhnlich-Dinos zusammen (alle Varianten) machen weniger als 1 % der Maximalsumme aus.
+	- Es zählt der aktuelle Besitz (Inventar), nicht das Lexikon: Verkaufte oder fusionierte Karten zählen nicht mehr.
+	- Optional (collection.topN > 0): nur die N wertvollsten verschiedenen Karten zählen.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local function loadShared(...: string): any
+	local node: Instance = ReplicatedStorage
+	for _, name in { ... } do
+		node = node:WaitForChild(name)
+	end
+	return (require :: any)(node)
+end
+
+local Rarities = loadShared("Shared", "Config", "Rarities")
+local Settings = loadShared("Shared", "Config", "Leaderboards")
+local GameData = loadShared("Shared", "Data")
+
+local Scores = {}
+
+local maxValue: number = Settings.maxValue
+local variantFactor: { [string]: number } = Settings.collection.variantFactor
+local defaultVariantFactor: number = Settings.collection.defaultVariantFactor
+local topN: number = Settings.collection.topN
+
+--- Macht aus irgendeiner Zahl einen gültigen Bestenlisten-Wert (ganz, nicht negativ, endlich, begrenzt).
+function Scores.sanitize(value: any): number
+	if type(value) ~= "number" or value ~= value then
+		return 0
+	end
+	if value <= 0 then
+		return 0
+	end
+	return math.floor(math.min(value, maxValue) + 0.5)
+end
+
+--- Wert einer einzelnen Karte (0 bei unbekannter ID).
+function Scores.cardValue(dinoId: string, variant: string): number
+	local rarityId = GameData.getRarity(dinoId)
+	local rarity = if rarityId then Rarities.byId[rarityId] else nil
+	if not rarity then
+		return 0
+	end
+	local factor = variantFactor[variant] or defaultVariantFactor
+	return rarity.rarityScore * factor
+end
+
+--- Sammlungswert aus dem Inventar (profile.dinos).
+function Scores.collectionValue(profile: any): number
+	local dinos = profile.dinos
+	if type(dinos) ~= "table" then
+		return 0
+	end
+	local seen: { [string]: boolean } = {}
+	local values: { number } = {}
+	local sum = 0
+	for _, dino in dinos do
+		local dinoId = dino.dinoId
+		local variant = dino.variant
+		if type(dinoId) == "string" and type(variant) == "string" then
+			local key = dinoId .. "|" .. variant
+			if not seen[key] then
+				seen[key] = true
+				local value = Scores.cardValue(dinoId, variant)
+				if topN > 0 then
+					table.insert(values, value)
+				else
+					sum += value
+				end
+			end
+		end
+	end
+	if topN > 0 then
+		table.sort(values, function(a, b)
+			return a > b
+		end)
+		for index = 1, math.min(topN, #values) do
+			sum += values[index]
+		end
+	end
+	return Scores.sanitize(sum)
+end
+
+--- Alle drei Werte. Schlüssel = Bestenlisten-ID ("Wins", "Collection", "Level").
+function Scores.compute(profile: any): { [string]: number }
+	local battle = profile.battle
+	local stats = profile.stats
+	return {
+		Wins = Scores.sanitize(if type(battle) == "table" then battle.wins else 0),
+		Collection = Scores.collectionValue(profile),
+		Level = Scores.sanitize(if type(stats) == "table" then stats.highestLevel else 0),
+	}
+end
+
+return Scores

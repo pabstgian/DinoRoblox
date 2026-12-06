@@ -37,6 +37,11 @@ Battle.block = {
 	windowAfterSeconds = 0.10,
 	--- Server-Toleranz für Netzwerk-Verzögerung (Sekunden).
 	latencyToleranceSeconds = 0.15,
+	--- (Agent 16) Mindestabstand zwischen zwei Block-Eingaben.
+	cooldownSeconds = 0.6,
+	--- (Agent 16) Wer ohne Vorwarnung drückt, ist so lange gesperrt (gegen Dauerdrücken).
+	--- Pro Vorwarnung zählt nur der erste Versuch.
+	whiffLockSeconds = 2.0,
 }
 
 ---------------------------------------------------------------------------
@@ -68,6 +73,12 @@ Battle.super = {
 	damageMultiplier = 2.5,
 	--- Die Leiste bleibt nach einem K.O. des Dinos erhalten (gehört dem Spieler, nicht dem Dino).
 	persistsBetweenDinos = true,
+	--- (Agent 16) Der Spieler löst die Super-Fähigkeit selbst aus, sobald die Leiste voll ist
+	--- (Remote "Super"). windupSeconds = Zeit vom Auslösen bis zum Einschlag (Animation; muss
+	--- mindestens so lang sein wie die längste Block-Vorwarnung).
+	windupSeconds = 1.8,
+	--- (Agent 16) 0 = nie automatisch. > 0: so viele Sekunden nach "Leiste voll" löst der Server selbst aus.
+	autoFireSeconds = 0,
 }
 
 ---------------------------------------------------------------------------
@@ -100,7 +111,28 @@ Battle.modes = {
 --- Ein Gegner verlässt den Kampf: der Verbleibende gewinnt mit voller Belohnung.
 Battle.forfeitGivesFullReward = true
 
+export type BossDef = {
+	id: string,
+	displayName: string,
+	--- Modell-Vorlage (Dino-ID) und Vergrösserung für die Anzeige.
+	modelDinoId: string,
+	modelScale: number,
+	--- HP = Durchschnitts-HP der Spieler-Dinos × hpFactor × (1 + (Spieler - 1) × hpPerExtraPlayer).
+	hpFactor: number,
+	attackFactor: number,
+	defenseFactor: number,
+	speed: number,
+	tags: { string },
+	--- Spezialfähigkeit des Bosses: trifft ALLE Spieler (jeder kann selbst blocken).
+	special: { id: string, name: string, description: string, power: number, type: string, params: { [string]: any } },
+	chargeSeconds: number,
+	--- Können des Bosses bei seinen Kombos (0..1).
+	skill: number,
+}
+
 --- Boss-Raid (Belohnungen und Spielerzahl OFFEN, Standard).
+--- (Agent 16) Die Boss-Werte richten sich nach dem Durchschnitt aller teilnehmenden Dinos (so ist
+--- der Raid auf jedem Level gleich schwer): Wert = Durchschnitt × Faktor.
 Battle.bossRaid = {
 	minPlayers = 2,
 	maxPlayers = 4,
@@ -116,8 +148,239 @@ Battle.bossRaid = {
 		countsForLuck = true,
 		--- Zählt ein Boss-Sieg für die Siegesserie?
 		countsForStreak = false,
+		--- (Agent 16) Zählt ein Boss-Sieg für die Bestenliste "Meiste Siege"?
+		countsForRecord = false,
 	},
+	--- (Agent 16) Trost-XP je Dino bei einer Niederlage (0 = nichts).
+	xpPerDinoOnLoss = 30,
+	--- (Agent 16) Warteraum: so viele Sekunden nach dem Erreichen von minPlayers startet der Raid
+	--- (bei maxPlayers sofort).
+	lobbyCountdownSeconds = 10,
+	bosses = {
+		{
+			id = "TitanRex",
+			displayName = "Titan-Rex",
+			modelDinoId = "TyrannosaurusRex",
+			modelScale = 4,
+			hpFactor = 5.0,
+			attackFactor = 1.1,
+			defenseFactor = 1.0,
+			speed = 82,
+			tags = { "Land", "Kreide", "Fleischfresser", "Riese" },
+			special = {
+				id = "TitanBruellen",
+				name = "Titanen-Brüllen",
+				description = "Ein Brüllen, das alle Gegner gleichzeitig trifft.",
+				power = 2.6,
+				type = "Strike",
+				params = {},
+			},
+			chargeSeconds = 8,
+			skill = 0.6,
+		},
+		{
+			id = "KolossSpino",
+			displayName = "Koloss-Spino",
+			modelDinoId = "Spinosaurus",
+			modelScale = 4,
+			hpFactor = 4.6,
+			attackFactor = 1.1,
+			defenseFactor = 1.05,
+			speed = 86,
+			tags = { "Land", "Wasser", "Kreide", "Fleischfresser", "Riese" },
+			special = {
+				id = "Flutwelle",
+				name = "Flutwelle",
+				description = "Eine Welle trifft alle Gegner und bremst sie.",
+				power = 2.3,
+				type = "Slow",
+				params = { pct = 0.25, duration = 4 },
+			},
+			chargeSeconds = 8,
+			skill = 0.6,
+		},
+		{
+			id = "UrzeitMosa",
+			displayName = "Urzeit-Mosa",
+			modelDinoId = "Mosasaurus",
+			modelScale = 4,
+			hpFactor = 4.8,
+			attackFactor = 1.15,
+			defenseFactor = 0.95,
+			speed = 80,
+			tags = { "Wasser", "Kreide", "Fleischfresser", "Riese" },
+			special = {
+				id = "Tiefenbiss",
+				name = "Tiefenbiss",
+				description = "Ein Biss aus der Tiefe, nach dem alle Gegner weiter bluten.",
+				power = 2.3,
+				type = "Bleed",
+				params = { kind = "Bleed", pctOfAttackPerSec = 0.05, duration = 4 },
+			},
+			chargeSeconds = 8,
+			skill = 0.6,
+		},
+	} :: { BossDef },
 }
+
+function Battle.getBoss(id: string): BossDef?
+	for _, boss in Battle.bossRaid.bosses do
+		if boss.id == id then
+			return boss
+		end
+	end
+	return nil
+end
+
+---------------------------------------------------------------------------
+-- Ergänzungen des Kampfsystems (Agent 16). Alle Zahlen sind OFFENE Standardwerte.
+-- Ablauf, Formeln und Begründungen: docs/systeme/Battle.md.
+---------------------------------------------------------------------------
+
+--- Server-Takt der Kampf-Simulation (Sekunden pro Schritt).
+Battle.tickSeconds = 0.1
+
+--- Vorlauf zwischen "Kampf gefunden" und dem ersten Angriff (Clients laden die Kampf-Anzeige).
+Battle.startCountdownSeconds = 3
+
+--- Pause nach einem K.O., bis der nächste Dino auf dem Feld steht (Zeit für die Animation).
+Battle.koSwapSeconds = 1.5
+
+--- Globaler Faktor auf jeden direkten Schaden (Feinjustierung der Kampfdauer).
+Battle.damageScale = 1.0
+
+--- Zufällige Streuung jedes direkten Treffers (0.05 = ±5 %).
+Battle.damageVariance = 0.05
+
+--- Raserei: ab startSeconds wächst aller direkter Schaden pro Sekunde um damagePerSecond
+--- (0.02 = +2 % pro Sekunde). Verhindert endlose Kämpfe (Tank gegen Tank, Heilung).
+Battle.enrage = {
+	startSeconds = 150,
+	damagePerSecond = 0.02,
+}
+
+--- Hartes Zeitlimit. Danach gewinnt die Seite mit dem grösseren Anteil verbleibender HP.
+Battle.maxDurationSeconds = 300
+
+--- Abstand der Ladebalken-Abgleiche an die Clients (Sekunden).
+Battle.syncIntervalSeconds = 2
+
+--- Kombo-Muster (Kreise). Anzahl, Lebensdauer und Fenster-Faktor kommen aus Rarities.
+Battle.combo = {
+	--- Zeit vom Erzeugen des Musters bis der erste Kreis erscheint.
+	leadInSeconds = 0.4,
+	--- Zufälliger Abstand zwischen den idealen Zeitpunkten zweier Kreise.
+	gapMinSeconds = 0.45,
+	gapMaxSeconds = 0.7,
+	--- Zeit vom idealen Zeitpunkt des letzten Kreises bis zum Einschlag der Spezialfähigkeit.
+	--- Muss grösser sein als Gut-Fenster + netcode.maxBackdateSeconds.
+	impactDelaySeconds = 0.8,
+	--- true: die Ladung beginnt neu, sobald das Muster erscheint (Spezial-Takt = Ladezeit).
+	--- false: die Ladung pausiert, bis die Spezialfähigkeit eingeschlagen ist.
+	chargeDuringCombo = true,
+	--- Kreis-Layout in Bildschirm-Anteilen (0..1). Radius relativ zur kürzeren Bildschirmseite.
+	areaMin = { x = 0.18, y = 0.24 },
+	areaMax = { x = 0.82, y = 0.78 },
+	circleRadius = 0.085,
+	--- Abstand zwischen zwei aufeinanderfolgenden Kreisen (Bildschirm-Anteile).
+	minDistance = 0.18,
+	maxDistance = 0.5,
+}
+
+--- Netzwerk: wie weit der Server einen gemeldeten Tipp-/Block-Zeitpunkt höchstens vor die
+--- Ankunftszeit der Nachricht zurückdatiert (Ping + block.latencyToleranceSeconds, gedeckelt).
+Battle.netcode = {
+	maxBackdateSeconds = 0.4,
+	--- Gemeldete Zeit darf höchstens so weit in der Zukunft liegen (Uhren-Abweichung).
+	futureToleranceSeconds = 0.05,
+}
+
+--- Anfragen pro Sekunde und Spieler (Net.rateLimit, Burst = 2×).
+Battle.rateLimits = {
+	tap = 12,
+	block = 4,
+	super = 2,
+	lobby = 2,
+	query = 3,
+}
+
+--- Makro-Schutz: unmenschlich gleichmässige Tipp-Serien.
+Battle.antiCheat = {
+	--- So viele letzte Tipps werden betrachtet.
+	sampleSize = 12,
+	--- Mindestens so viele Tipps, bevor geprüft wird.
+	minSamples = 10,
+	--- Streuung (Standardabweichung) der Abstände zum idealen Zeitpunkt, die ein Mensch nicht unterschreitet.
+	minStdDevSeconds = 0.006,
+	--- Dasselbe für Block-Zeitpunkte.
+	blockMinSamples = 6,
+	--- Auffällig: so lange zählt jeder Kreis höchstens als diese Bewertung.
+	flagSeconds = 300,
+	capRatingId = "Good",
+	--- So viele unmögliche Meldungen (Tipp vor dem Erscheinen, Zeit in der Zukunft) pro Kampf, dann auffällig.
+	maxAnomaliesPerBattle = 5,
+}
+
+--- Aufgeben / Verlassen.
+Battle.forfeit = {
+	--- Wer aufgibt oder geht, bekommt keine XP/Währung/Pass-XP (nur die Niederlage).
+	loserGetsRewards = false,
+	--- Nach dem Aufgeben so lange keine neue Suche.
+	requeueCooldownSeconds = 20,
+}
+
+--- Freundeskampf-Einladung.
+Battle.friendInvite = {
+	timeoutSeconds = 30,
+}
+
+--- PLATZHALTER bis Agent 24 (Matchmaking): einfache Test-Warteschlange "erster freier Gegner".
+Battle.testQueue = {
+	enabled = true,
+	--- Nach so vielen Sekunden ohne Gegner tritt ein Test-Bot an (0 = nie).
+	botAfterSeconds = 20,
+	botSkillMin = 0.35,
+	botSkillMax = 0.7,
+}
+
+--- Namen für Bot-Gegner.
+Battle.botNames = { "DinoMax", "Rexi2014", "SaurierFan", "Tricera_Tom", "RaptorLea", "Steinzeit99", "FossilFinn", "MiaMosa" }
+
+--- Bot-Steuerung (Fehlerquoten bei skill 0.5 stehen in Matchmaking.bot).
+Battle.bot = {
+	--- Anteil "Perfekt" unter den getroffenen Kreisen: perfectBase + perfectPerSkill × skill.
+	perfectBase = 0.2,
+	perfectPerSkill = 0.6,
+	--- Sekunden zwischen "Super bereit" und Auslösen.
+	superDelayMin = 0.5,
+	superDelayMax = 2.5,
+}
+
+--- Hook für spätere Events (Events selbst werden NICHT gebaut): Faktoren auf Kampf-Belohnungen.
+--- Eintrag: [eventId] = { currency = 2, xp = 2, seasonXp = 1 }. Es gilt das Produkt aller Einträge.
+Battle.eventRewardMultipliers = {} :: { [string]: { currency: number?, xp: number?, seasonXp: number? } }
+
+--- Produkt aller Event-Faktoren für eine Belohnungsart ("currency" | "xp" | "seasonXp").
+function Battle.getRewardMultiplier(kind: string): number
+	local result = 1
+	for _, entry in Battle.eventRewardMultipliers do
+		local factor = (entry :: any)[kind]
+		if type(factor) == "number" and factor >= 0 then
+			result *= factor
+		end
+	end
+	return result
+end
+
+--- Index (1 = beste) einer Bewertung in Battle.ratings, z. B. "Good" -> 2.
+function Battle.getRatingIndex(id: string): number
+	for index, rating in Battle.ratings do
+		if rating.id == id then
+			return index
+		end
+	end
+	return #Battle.ratings
+end
 
 --- Findet das Rating zu einem Abstand `offsetSeconds` (Betrag) und einem Seltenheits-Fenster-Faktor.
 function Battle.rate(offsetSeconds: number, comboWindowScale: number): RatingDef

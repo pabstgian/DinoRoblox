@@ -1,0 +1,752 @@
+--!strict
+--[[
+	InventoryService (Agent 15) – Inventar-Infos, Dinos verkaufen, Sperren, Favoriten.
+
+	Verkaufen:
+	- gegen Zweitwährung (Preis: Economy.getSellPrice(Seltenheit, Variante, Hybrid))
+	- einzeln oder mehrere (Liste von uids) oder per Filter (z. B. "alle Gewöhnlichen ohne Variante")
+	- NICHT verkaufbar: im Kampf-Team, Begleiter, im Park, gesperrt (locked), Favorit,
+	  im Handel (tradeId oder im Angebot eines offenen Handelsfensters). Während Data.executeTrade
+	  läuft, wird gar nichts verkauft.
+	- Unteilbar: erst ALLES prüfen, dann Data.exchange (Dinos weg + Währung dazu in einem Schritt;
+	  je 50 Dinos ein Aufruf, alle Aufrufe direkt hintereinander ohne Warten).
+	- Liste: alles oder nichts (ein gesperrter Dino in der Liste -> nichts verkauft, Hinweis).
+	  Filter: überspringt geschützte Dinos von selbst.
+
+	Sperren = Data.setDinoLocked (profile.dinos[uid].locked).
+	Favorit  = eigener Merker in profile.extra.Inventory.favorites[uid] (über Data.update),
+	           schützt ebenfalls vor dem Verkauf und dient der Sortierung in der UI.
+
+	Öffentliche Funktionen:
+	  InventoryService.getInventory(player)        Inventar-Schnappschuss (wie Remote GetInventory)
+	  InventoryService.canSell(player, uid)        (true) oder (false, Grund)
+	  InventoryService.isFavorite(player, uid)
+	  InventoryService.getSellPrice(dino)          Preis eines DinoInstance
+
+	Remotes und Felder: docs/systeme/Inventory.md.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config: any = require(Shared:WaitForChild("Config") :: ModuleScript)
+local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
+local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
+local PlayerData: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
+
+local Draw = Config.Draw
+local Economy = Config.Economy
+local Rarities = Config.Rarities
+local Variants = Config.Variants
+local Dinos = Config.Dinos
+local Hybrids = Config.Hybrids
+local Luck = Config.Luck
+
+local SYSTEM = "Inventory"
+--- Höchstens so viele Dinos nimmt Data.exchange pro Aufruf (DataConfig.MaxDinosPerCall).
+local EXCHANGE_CHUNK = 50
+local MAX_UID_LENGTH = 64
+
+local InventoryService = {}
+
+local remotes: { [string]: any } = {}
+local pendingUpdate: { [Player]: boolean } = {}
+
+---------------------------------------------------------------------------
+-- Hilfen
+---------------------------------------------------------------------------
+
+local function fill(template: string, values: { [string]: any }?): string
+	local map = values or {}
+	return (string.gsub(template, "{(%w+)}", function(key: string): string
+		local value = map[key]
+		if value == nil then
+			return "{" .. key .. "}"
+		end
+		return tostring(value)
+	end))
+end
+
+local function getService(name: string): any
+	local parent = script.Parent
+	if parent == nil then
+		return nil
+	end
+	local instance = parent:FindFirstChild(name)
+	if instance == nil or not instance:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, result = pcall(require, instance)
+	if ok and type(result) == "table" then
+		return result
+	end
+	return nil
+end
+
+local function notify(player: Player, code: string, values: { [string]: any }?)
+	if remotes.Notice == nil or player.Parent ~= Players then
+		return
+	end
+	local merged: { [string]: any } = { currency = Economy.currency.displayName, max = Draw.inventory.maxSellPerRequest }
+	if values then
+		for key, value in values do
+			merged[key] = value
+		end
+	end
+	local template = Draw.inventoryMessages[code] or Draw.inventoryMessages.failed
+	remotes.Notice:FireClient(player, {
+		code = code,
+		message = fill(template, merged),
+		values = values,
+	})
+end
+
+local function getDinoName(dinoId: string): string
+	local def = Dinos.get(dinoId)
+	if def then
+		return def.displayName
+	end
+	local fantasy = GameData.FantasyDinos[dinoId]
+	if fantasy then
+		return fantasy.name
+	end
+	local hybrid = Hybrids.get(dinoId)
+	if hybrid then
+		return hybrid.displayName
+	end
+	return dinoId
+end
+
+local function getRarityId(dinoId: string): string
+	local rarity = GameData.getRarity(dinoId)
+	if type(rarity) == "string" and Rarities.get(rarity) then
+		return rarity
+	end
+	return "Common"
+end
+
+--- Verkaufspreis eines Dinos (ganze Zahl >= 1).
+function InventoryService.getSellPrice(dino: { [string]: any }): number
+	local price = Economy.getSellPrice(getRarityId(dino.dinoId), dino.variant or "None", dino.isHybrid == true)
+	price = Luck.finite(price, 1)
+	return math.max(math.floor(price), 1)
+end
+
+local function getFavorites(profile: any): { [string]: boolean }
+	local extra = profile.extra and profile.extra.Inventory
+	if type(extra) == "table" and type(extra.favorites) == "table" then
+		return extra.favorites
+	end
+	return {}
+end
+
+type Usage = {
+	team: { [string]: boolean },
+	companions: { [string]: boolean },
+	park: { [string]: boolean },
+	favorites: { [string]: boolean },
+	tradeService: any,
+}
+
+local function getUsage(player: Player, profile: any): Usage
+	local team: { [string]: boolean } = {}
+	for _, uid in profile.team or {} do
+		team[uid] = true
+	end
+	local companions: { [string]: boolean } = {}
+	for _, uid in profile.companions or {} do
+		companions[uid] = true
+	end
+	local park: { [string]: boolean } = {}
+	local placements = profile.park and profile.park.placements
+	if type(placements) == "table" then
+		for _, placement in placements do
+			if type(placement) == "table" and type(placement.uid) == "string" then
+				park[placement.uid] = true
+			end
+		end
+	end
+	return {
+		team = team,
+		companions = companions,
+		park = park,
+		favorites = getFavorites(profile),
+		tradeService = getService("TradeService"),
+	}
+end
+
+--- Dino in einem offenen Handelsfenster angeboten? (TradeService, Agent 17; Standard false)
+local function isOfferedInTrade(player: Player, usage: Usage, uid: string): boolean
+	local service = usage.tradeService
+	if service and type(service.isDinoInTrade) == "function" then
+		local ok, result = pcall(service.isDinoInTrade, player, uid)
+		return ok and result == true
+	end
+	return false
+end
+
+--- Grund, warum ein Dino nicht verkauft werden darf, oder nil.
+local function getBlockReason(player: Player, dino: any, usage: Usage): string?
+	local uid = dino.uid
+	if dino.tradeId ~= nil or isOfferedInTrade(player, usage, uid) then
+		return "inTrade"
+	end
+	if dino.locked == true then
+		return "locked"
+	end
+	if usage.favorites[uid] == true then
+		return "favorite"
+	end
+	if usage.team[uid] then
+		return "inTeam"
+	end
+	if usage.companions[uid] then
+		return "companion"
+	end
+	if usage.park[uid] then
+		return "inPark"
+	end
+	return nil
+end
+
+--- Liest eine uid-Liste vom Client: Liste aus Texten, ohne Doppelte, höchstens maxSellPerRequest.
+local function readUidList(value: any): ({ string }?, string?)
+	if type(value) ~= "table" then
+		return nil, "failed"
+	end
+	local count = #value
+	if count == 0 then
+		return nil, "nothingToSell"
+	end
+	if count > Draw.inventory.maxSellPerRequest then
+		return nil, "tooMany"
+	end
+	local result: { string } = {}
+	local seen: { [string]: boolean } = {}
+	for index = 1, count do
+		local uid = value[index]
+		if type(uid) ~= "string" or #uid == 0 or #uid > MAX_UID_LENGTH then
+			return nil, "failed"
+		end
+		if not seen[uid] then
+			seen[uid] = true
+			table.insert(result, uid)
+		end
+	end
+	return result, nil
+end
+
+local function readStringSet(value: any, valid: (string) -> boolean): { [string]: boolean }?
+	if type(value) ~= "table" then
+		return nil
+	end
+	local set: { [string]: boolean } = {}
+	for index = 1, math.min(#value, 16) do
+		local id = value[index]
+		if type(id) == "string" and valid(id) then
+			set[id] = true
+		end
+	end
+	return set
+end
+
+type Filter = {
+	rarities: { [string]: boolean },
+	variants: { [string]: boolean },
+	includeHybrids: boolean,
+	keepLeveled: boolean,
+}
+
+--- Liest einen Verkaufs-Filter vom Client. Ohne gültige Seltenheit: nil.
+local function readFilter(value: any): Filter?
+	if type(value) ~= "table" then
+		return nil
+	end
+	local rarities = readStringSet(value.rarities, function(id: string): boolean
+		return Rarities.get(id) ~= nil
+	end)
+	if rarities == nil or next(rarities) == nil then
+		return nil
+	end
+	local variants = readStringSet(value.variants, function(id: string): boolean
+		return Variants.get(id) ~= nil
+	end)
+	if variants == nil or next(variants) == nil then
+		variants = { None = true } -- Standard: Varianten nie per Filter verkaufen
+	end
+	local keepLeveled = Draw.inventory.sellFilterKeepLeveled
+	if type(value.keepLeveled) == "boolean" then
+		keepLeveled = value.keepLeveled
+	end
+	return {
+		rarities = rarities,
+		variants = variants :: { [string]: boolean },
+		includeHybrids = value.includeHybrids == true,
+		keepLeveled = keepLeveled,
+	}
+end
+
+--- uids, die zum Filter passen UND verkaufbar sind (sortiert, höchstens maxSellPerRequest).
+local function collectFiltered(player: Player, profile: any, filter: Filter): { string }
+	local usage = getUsage(player, profile)
+	local result: { string } = {}
+	for uid, dino in profile.dinos do
+		local matches = filter.rarities[getRarityId(dino.dinoId)] == true
+			and filter.variants[dino.variant or "None"] == true
+			and (filter.includeHybrids or dino.isHybrid ~= true)
+			and (not filter.keepLeveled or ((dino.level or 1) <= 1 and dino.fossilized ~= true))
+		if matches and getBlockReason(player, dino, usage) == nil then
+			table.insert(result, uid)
+		end
+	end
+	table.sort(result)
+	while #result > Draw.inventory.maxSellPerRequest do
+		table.remove(result)
+	end
+	return result
+end
+
+---------------------------------------------------------------------------
+-- Verkaufen (Kern)
+---------------------------------------------------------------------------
+
+--[[
+	Verkauft die Dinos `uids` (schon gelesen, ohne Doppelte). Wartet NIE.
+	Rückgabe: (true, nil, { count, earned }) oder (false, Grund, { uid, name }?).
+]]
+local function sellUids(player: Player, uids: { string }): (boolean, string?, { [string]: any }?)
+	if #uids == 0 then
+		return false, "nothingToSell", nil
+	end
+	if not PlayerData.isLoaded(player) then
+		return false, "notLoaded", nil
+	end
+	if PlayerData.isTradeBusy(player) then
+		return false, "trading", nil
+	end
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return false, "notLoaded", nil
+	end
+
+	-- 1. Alles prüfen
+	local usage = getUsage(player, profile)
+	local prices: { number } = {}
+	for index, uid in uids do
+		local dino = profile.dinos[uid]
+		if dino == nil then
+			return false, "notOwned", nil
+		end
+		local reason = getBlockReason(player, dino, usage)
+		if reason then
+			return false, reason, { uid = uid, name = getDinoName(dino.dinoId) }
+		end
+		prices[index] = InventoryService.getSellPrice(dino)
+	end
+
+	-- 2. Ändern: je Paket ein Data.exchange, alle direkt hintereinander (zusammen unteilbar)
+	local sold = 0
+	local earned = 0
+	for first = 1, #uids, EXCHANGE_CHUNK do
+		local last = math.min(first + EXCHANGE_CHUNK - 1, #uids)
+		local chunk: { string } = {}
+		local chunkEarn = 0
+		for index = first, last do
+			table.insert(chunk, uids[index])
+			chunkEarn += prices[index]
+		end
+		local ok, err = PlayerData.exchange(player, { remove = chunk, earn = chunkEarn })
+		if not ok then
+			-- Kann nach der Prüfung praktisch nicht passieren. Bisher Verkauftes bleibt verkauft
+			-- (Währung wurde im selben Schritt gutgeschrieben, nichts geht verloren).
+			warn(`[InventoryService] Verkauf für {player.Name} abgelehnt: {err}`)
+			if sold == 0 then
+				return false, if err == "notLoaded" then err else "failed", nil
+			end
+			break
+		end
+		sold += #chunk
+		earned += chunkEarn
+	end
+	return true, nil, { count = sold, earned = earned }
+end
+
+---------------------------------------------------------------------------
+-- Inventar-Schnappschuss
+---------------------------------------------------------------------------
+
+--- Inventar für die Anzeige (Liste aller Dinos samt Verkaufs-Infos). nil ohne Profil.
+function InventoryService.getInventory(player: Player): { [string]: any }?
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return nil
+	end
+	local usage = getUsage(player, profile)
+	local list = {}
+	for uid, dino in profile.dinos do
+		local rarityId = getRarityId(dino.dinoId)
+		local rarityDef = Rarities.get(rarityId)
+		local reason = getBlockReason(player, dino, usage)
+		table.insert(list, {
+			uid = uid,
+			dinoId = dino.dinoId,
+			name = getDinoName(dino.dinoId),
+			rarity = rarityId,
+			rarityOrder = if rarityDef then rarityDef.order else 1,
+			variant = dino.variant,
+			level = dino.level,
+			xp = dino.xp,
+			isHybrid = dino.isHybrid == true,
+			isFantasy = GameData.FantasyDinos[dino.dinoId] ~= nil,
+			fossilized = dino.fossilized == true,
+			obtainedAt = dino.obtainedAt,
+			locked = dino.locked == true,
+			favorite = usage.favorites[uid] == true,
+			inTrade = reason == "inTrade",
+			inTeam = usage.team[uid] == true,
+			companion = usage.companions[uid] == true,
+			inPark = usage.park[uid] == true,
+			sellPrice = InventoryService.getSellPrice(dino),
+			sellable = reason == nil,
+			blockReason = reason,
+		})
+	end
+	-- seltene zuerst, dann höheres Level, dann neuere
+	table.sort(list, function(a: any, b: any): boolean
+		if a.rarityOrder ~= b.rarityOrder then
+			return a.rarityOrder > b.rarityOrder
+		end
+		if a.level ~= b.level then
+			return a.level > b.level
+		end
+		if a.obtainedAt ~= b.obtainedAt then
+			return a.obtainedAt > b.obtainedAt
+		end
+		return a.uid < b.uid
+	end)
+	local free = PlayerData.getFreeSlots(player)
+	return {
+		dinos = list,
+		slots = profile.inventorySlots,
+		used = #list,
+		free = free,
+		full = free <= 0,
+		currency = profile.currency,
+		currencyName = Economy.currency.displayName,
+		maxSellPerRequest = Draw.inventory.maxSellPerRequest,
+	}
+end
+
+--- (true) oder (false, Grund), ob ein Dino gerade verkauft werden darf.
+function InventoryService.canSell(player: Player, uid: string): (boolean, string?)
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return false, "notLoaded"
+	end
+	if type(uid) ~= "string" then
+		return false, "notOwned"
+	end
+	local dino = profile.dinos[uid]
+	if dino == nil then
+		return false, "notOwned"
+	end
+	if PlayerData.isTradeBusy(player) then
+		return false, "trading"
+	end
+	local reason = getBlockReason(player, dino, getUsage(player, profile))
+	return reason == nil, reason
+end
+
+function InventoryService.isFavorite(player: Player, uid: string): boolean
+	local profile = PlayerData.getProfile(player)
+	return profile ~= nil and getFavorites(profile)[uid] == true
+end
+
+--- Schickt den Schnappschuss gesammelt (Auto Open ändert das Inventar sehr oft).
+local function scheduleUpdate(player: Player)
+	if pendingUpdate[player] or remotes.Update == nil then
+		return
+	end
+	pendingUpdate[player] = true
+	task.delay(Draw.inventory.updateDebounceSeconds, function()
+		pendingUpdate[player] = nil
+		if player.Parent ~= Players then
+			return
+		end
+		local ok, snapshot = pcall(InventoryService.getInventory, player)
+		if not ok then
+			warn(`[InventoryService] Inventar für {player.Name}: {snapshot}`)
+		elseif snapshot then
+			remotes.Update:FireClient(player, snapshot)
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Favoriten (profile.extra.Inventory.favorites, über Data.update)
+---------------------------------------------------------------------------
+
+local function setFavorite(player: Player, uid: string, favorite: boolean): (boolean, string?)
+	local ok, result, code = PlayerData.update(player, function(profile: any)
+		if profile.dinos[uid] == nil then
+			return false, "notOwned"
+		end
+		if type(profile.extra) ~= "table" then
+			return false, "failed"
+		end
+		local section = profile.extra.Inventory
+		if type(section) ~= "table" then
+			section = {}
+			profile.extra.Inventory = section
+		end
+		if type(section.favorites) ~= "table" then
+			section.favorites = {}
+		end
+		section.favorites[uid] = if favorite then true else nil
+		return true, nil
+	end)
+	if not ok then
+		return false, result
+	end
+	if not result then
+		return false, code
+	end
+	return true, nil
+end
+
+--- Entfernt Favoriten von Dinos, die es nicht mehr gibt (Handel, Fusion). Beim Laden.
+local function pruneFavorites(player: Player)
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return
+	end
+	local favorites = getFavorites(profile)
+	local stale = false
+	for uid in favorites do
+		if profile.dinos[uid] == nil then
+			stale = true
+			break
+		end
+	end
+	if not stale then
+		return
+	end
+	PlayerData.update(player, function(p: any)
+		local section = p.extra and p.extra.Inventory
+		if type(section) ~= "table" or type(section.favorites) ~= "table" then
+			return true
+		end
+		local remove = {}
+		for uid in section.favorites do
+			if p.dinos[uid] == nil then
+				table.insert(remove, uid)
+			end
+		end
+		for _, uid in remove do
+			section.favorites[uid] = nil
+		end
+		return true
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Remote-Handler
+---------------------------------------------------------------------------
+
+local function allow(player: Player, key: string): boolean
+	if Net.rateLimit(player, "Inventory." .. key, Draw.inventory.requestsPerSecond) then
+		return true
+	end
+	notify(player, "tooFast")
+	return false
+end
+
+local function reportSale(player: Player, ok: boolean, code: string?, values: { [string]: any }?)
+	if ok and values then
+		notify(player, "sold", {
+			count = values.count,
+			earned = Luck.formatInteger(values.earned),
+			earnedAmount = values.earned,
+			currencyTotal = PlayerData.getCurrency(player),
+		})
+	else
+		notify(player, code or "failed", values)
+	end
+end
+
+local function handleSell(player: Player, uidList: any)
+	if not allow(player, "Sell") then
+		return
+	end
+	local uids, err = readUidList(uidList)
+	if uids == nil then
+		notify(player, err or "failed")
+		return
+	end
+	local callOk, ok, code, values = pcall(sellUids, player, uids)
+	if not callOk then
+		warn(`[InventoryService] Verkauf fehlgeschlagen: {ok}`)
+		notify(player, "failed")
+		return
+	end
+	reportSale(player, ok, code, values)
+end
+
+local function handleSellFiltered(player: Player, filterValue: any)
+	if not allow(player, "SellFiltered") then
+		return
+	end
+	local filter = readFilter(filterValue)
+	local profile = PlayerData.getProfile(player)
+	if filter == nil or profile == nil then
+		notify(player, if profile == nil then "notLoaded" else "nothingToSell")
+		return
+	end
+	local callOk, ok, code, values = pcall(function()
+		return sellUids(player, collectFiltered(player, profile, filter))
+	end)
+	if not callOk then
+		warn(`[InventoryService] Filter-Verkauf fehlgeschlagen: {ok}`)
+		notify(player, "failed")
+		return
+	end
+	reportSale(player, ok, code, values)
+end
+
+--- Vorschau für den Bestätigungsdialog: wie viele Dinos, wie viel Währung, wie viele gesperrt.
+local function handlePreviewSell(player: Player, mode: any, argument: any): any
+	if not Net.rateLimit(player, "Inventory.PreviewSell", Draw.inventory.requestsPerSecond) then
+		return nil
+	end
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return nil
+	end
+	local uids: { string }
+	local blocked = 0
+	if mode == "filter" then
+		local filter = readFilter(argument)
+		if filter == nil then
+			return { count = 0, total = 0, totalText = "0", blocked = 0 }
+		end
+		uids = collectFiltered(player, profile, filter)
+	elseif mode == "uids" then
+		local list = readUidList(argument)
+		if list == nil then
+			return { count = 0, total = 0, totalText = "0", blocked = 0 }
+		end
+		local usage = getUsage(player, profile)
+		uids = {}
+		for _, uid in list do
+			local dino = profile.dinos[uid]
+			if dino == nil or getBlockReason(player, dino, usage) ~= nil then
+				blocked += 1
+			else
+				table.insert(uids, uid)
+			end
+		end
+	else
+		return nil
+	end
+	local total = 0
+	for _, uid in uids do
+		total += InventoryService.getSellPrice(profile.dinos[uid])
+	end
+	return {
+		count = #uids,
+		total = total,
+		totalText = Luck.formatInteger(total),
+		blocked = blocked,
+		currencyName = Economy.currency.displayName,
+	}
+end
+
+local function handleSetLocked(player: Player, uid: any, locked: any)
+	if not allow(player, "SetLocked") then
+		return
+	end
+	if type(uid) ~= "string" or #uid > MAX_UID_LENGTH or type(locked) ~= "boolean" then
+		return
+	end
+	local ok, err = PlayerData.setDinoLocked(player, uid, locked)
+	if not ok then
+		notify(player, err or "failed")
+	end
+end
+
+local function handleSetFavorite(player: Player, uid: any, favorite: any)
+	if not allow(player, "SetFavorite") then
+		return
+	end
+	if type(uid) ~= "string" or #uid > MAX_UID_LENGTH or type(favorite) ~= "boolean" then
+		return
+	end
+	local ok, err = setFavorite(player, uid, favorite)
+	if not ok then
+		notify(player, err or "failed")
+	end
+end
+
+local function handleGetInventory(player: Player): any
+	if not Net.rateLimit(player, "Inventory.GetInventory", 2) then
+		return nil
+	end
+	return InventoryService.getInventory(player)
+end
+
+---------------------------------------------------------------------------
+-- Lebenszyklus
+---------------------------------------------------------------------------
+
+local UPDATE_ON: { [string]: boolean } = {
+	dinos = true,
+	team = true,
+	companions = true,
+	park = true,
+	inventory = true,
+	currency = true,
+	trade = true,
+	update = true,
+}
+
+function InventoryService:Init()
+	remotes.Sell = Net.event(SYSTEM, "Sell")
+	remotes.SellFiltered = Net.event(SYSTEM, "SellFiltered")
+	remotes.SetLocked = Net.event(SYSTEM, "SetLocked")
+	remotes.SetFavorite = Net.event(SYSTEM, "SetFavorite")
+	remotes.Update = Net.event(SYSTEM, "Update")
+	remotes.Notice = Net.event(SYSTEM, "Notice")
+	remotes.PreviewSell = Net.func(SYSTEM, "PreviewSell")
+	remotes.GetInventory = Net.func(SYSTEM, "GetInventory")
+end
+
+function InventoryService:Start()
+	remotes.Sell.OnServerEvent:Connect(handleSell)
+	remotes.SellFiltered.OnServerEvent:Connect(handleSellFiltered)
+	remotes.SetLocked.OnServerEvent:Connect(handleSetLocked)
+	remotes.SetFavorite.OnServerEvent:Connect(handleSetFavorite)
+	remotes.PreviewSell.OnServerInvoke = handlePreviewSell
+	remotes.GetInventory.OnServerInvoke = handleGetInventory
+
+	PlayerData.ProfileLoaded:Connect(function(player: Player)
+		pruneFavorites(player)
+		scheduleUpdate(player)
+	end)
+	PlayerData.ProfileChanged:Connect(function(player: Player, what: string)
+		if UPDATE_ON[what] then
+			scheduleUpdate(player)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		pendingUpdate[player] = nil
+	end)
+	for _, player in Players:GetPlayers() do
+		if PlayerData.isLoaded(player) then
+			scheduleUpdate(player)
+		end
+	end
+end
+
+return InventoryService

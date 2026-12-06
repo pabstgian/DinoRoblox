@@ -1,16 +1,28 @@
 --!strict
 --[[
-	Leveling.luau – Level bis 999, XP-Kurve, Modellwachstum, Fossilisieren.
+	Leveling.luau – Level bis 999, XP-Kurve, Kampfwerte, Modellwachstum, Fossilisieren.
 
 	XP-Kurve: Die ersten Level gehen schnell, höhere Level brauchen deutlich mehr XP.
 
-	    xpForLevel(n) = floor(baseXp + growth × n ^ exponent)
+	    xpForLevel(n) = max(1, floor(baseXp + growth × n ^ exponent))
 
 	  xpForLevel(n) ist die XP-Menge, um von Level n auf Level n+1 aufzusteigen.
-	  Mit den Standardwerten (base 25, growth 0.2, exponent 1.45) und 120 XP pro Sieg
-	  (Economy.xpPerWin) ergibt das grob: Level 10 nach ca. 2 Siegen, Level 100 nach
-	  ca. 75 Siegen, Level 999 nach ca. 15'000 Siegen pro Dino. OFFEN, nur Standard.
-	  Alle Werte sind hier zentral einstellbar.
+	  Mit den Standardwerten (base 25, growth 0.15, exponent 1.3) braucht Level 1 -> 2
+	  25 XP, Level 100 -> 101 84 XP, Level 500 -> 501 508 XP und Level 998 -> 999 1'213 XP.
+	  Gesamt bis Level 999: 540'702 XP.
+
+	  Mit Economy.xpPerWin = 120 und xpPerLoss = 40 (je Team-Dino) und etwa 50 % Siegen
+	  (faires Matchmaking, Ø 80 XP pro Kampf) sind das rund 6'800 Kämpfe pro Dino
+	  (bei 2.5 Minuten pro Kampf samt Suche etwa 280 Stunden). OFFEN, nur Standard.
+	  Tabelle und Begründung: docs/systeme/Leveling.md. Alle Werte sind hier zentral einstellbar.
+
+	Kampfwerte: Leveling.computeStats(baseStats, level, fossilized, variant)
+	  Wert = Basiswert × Level-Faktor (Balance.levelMultiplier, +2 % pro Level)
+	                   × Varianten-Faktor (Balance.VariantStatBonus)
+	                   × Fossil-Faktor (fossilize.statMultiplier)
+	  Tempo skaliert nicht mit Level und Variante (nur mit dem Fossil-Faktor, wenn
+	  fossilize.affectsSpeed = true). Reine Funktion: Server (Kampf) und Client (UI) zeigen
+	  dieselben Zahlen.
 
 	Modellwachstum: Das Modell wächst beim Level-Up sichtbar, aber gedeckelt.
 
@@ -19,19 +31,33 @@
 
 	  curve < 1 heisst: früh sichtbar viel Wachstum, später flacher.
 	  Der Wert wird zusätzlich mit der Seltenheits-Skalierung (Rarities.modelScale)
-	  multipliziert (macht der Modell-/Anzeige-Code).
+	  multipliziert (macht der Modell-/Anzeige-Code, z. B. DinoBuilder.scaleFor).
 ]]
+
+export type Stats = { hp: number, attack: number, defense: number, speed: number }
+
+--- Minimale Form eines Dinos für Leveling.getStats (passt zu Types/Profile DinoInstance).
+export type DinoLike = {
+	dinoId: string,
+	level: number,
+	variant: string?,
+	fossilized: boolean?,
+}
 
 local Leveling = {}
 
 Leveling.maxLevel = 999
 Leveling.startLevel = 1
 
+--- Obergrenze für XP in einem einzelnen addXp-Aufruf (Schutz vor Rechenfehlern anderer Dienste).
+--- Der grösste Standardwert ist der Boss-Raid mit 150 XP.
+Leveling.maxXpPerCall = 5000
+
 --- XP-Kurve (OFFEN, Standardwerte).
 Leveling.xpCurve = {
 	baseXp = 25,
-	growth = 0.2,
-	exponent = 1.45,
+	growth = 0.15,
+	exponent = 1.3,
 }
 
 --- Modellwachstum (OFFEN, Standardwerte).
@@ -47,31 +73,50 @@ Leveling.modelGrowth = {
 --- Fossilisieren (Prestige): Dino auf Max-Level -> permanente Trophäe + dauerhafter Bonus.
 Leveling.fossilize = {
 	requiredLevel = 999,
-	--- Dauerhafter Bonus auf alle Kampfwerte des fossilisierten Dinos (1.10 = +10 %). OFFEN.
+	--- Dauerhafter Bonus auf die Kampfwerte des fossilisierten Dinos (1.10 = +10 %). OFFEN.
 	statMultiplier = 1.10,
+	--- Gilt der Bonus auch fürs Tempo? (Tempo skaliert sonst nie.) OFFEN.
+	affectsSpeed = true,
 	--- Zusätzlich sichtbares Modellwachstum (0.05 = +5 %). OFFEN.
 	modelScaleBonus = 0.05,
 	--- Der Dino behält sein Level und bleibt spielbar (kein Zurücksetzen). OFFEN.
 	resetsLevel = false,
 	--- Der Dino bekommt eine permanente Trophäe (Park / Lexikon).
 	grantsTrophy = true,
+	--- Trophäen-ID = Präfix + Dino-ID (z. B. "Fossil_TyrannosaurusRex"). Nur Buchstaben, Ziffern, Unterstrich.
+	trophyPrefix = "Fossil_",
+	--- So lange gilt die Bestätigung (zweiter Schritt) nach der Vorschau, in Sekunden.
+	confirmSeconds = 30,
 }
+
+---------------------------------------------------------------------------
+-- Kurve
+---------------------------------------------------------------------------
+
+--- Level als ganze Zahl >= 1 (NaN und Kommazahlen werden bereinigt).
+local function sanitizeLevel(level: number): number
+	if level ~= level then
+		return Leveling.startLevel
+	end
+	return math.max(math.floor(level), Leveling.startLevel)
+end
 
 --- XP, um von Level `level` auf `level + 1` aufzusteigen.
 --- Bei Max-Level (oder höher) gibt es nichts mehr zu gewinnen: 0.
+--- Sonst immer >= 1 (damit Schleifen über Level nie hängen bleiben).
 function Leveling.xpForLevel(level: number): number
-	if level >= Leveling.maxLevel then
+	local n = sanitizeLevel(level)
+	if n >= Leveling.maxLevel then
 		return 0
 	end
-	local n = math.max(level, 1)
 	local curve = Leveling.xpCurve
-	return math.floor(curve.baseXp + curve.growth * n ^ curve.exponent)
+	return math.max(1, math.floor(curve.baseXp + curve.growth * n ^ curve.exponent))
 end
 
 --- Gesamt-XP, die nötig sind, um Level `level` zu erreichen (Level 1 = 0 XP).
 function Leveling.totalXpToReach(level: number): number
 	local total = 0
-	for n = 1, math.min(level, Leveling.maxLevel) - 1 do
+	for n = 1, math.min(sanitizeLevel(level), Leveling.maxLevel) - 1 do
 		total += Leveling.xpForLevel(n)
 	end
 	return total
@@ -80,7 +125,7 @@ end
 --- Level und Rest-XP aus einer Gesamt-XP-Zahl. Gibt (level, xpIntoLevel) zurück.
 function Leveling.levelFromTotalXp(totalXp: number): (number, number)
 	local level = Leveling.startLevel
-	local remaining = math.max(totalXp, 0)
+	local remaining = if totalXp ~= totalXp then 0 else math.max(totalXp, 0)
 	while level < Leveling.maxLevel do
 		local need = Leveling.xpForLevel(level)
 		if remaining < need then
@@ -95,13 +140,100 @@ function Leveling.levelFromTotalXp(totalXp: number): (number, number)
 	return level, remaining
 end
 
+--- Wendet XP auf (level, xp) an. `xp` = XP innerhalb des aktuellen Levels (wie im Profil).
+--- Mehrere Level-Ups auf einmal sind möglich, Deckel bei maxLevel (dort ist xp = 0).
+--- Gibt (newLevel, newXp) zurück. Rechnet nur, ändert nichts.
+function Leveling.applyXp(level: number, xp: number, amount: number): (number, number)
+	local newLevel = math.clamp(sanitizeLevel(level), Leveling.startLevel, Leveling.maxLevel)
+	local newXp = if xp ~= xp then 0 else math.max(xp, 0)
+	if amount == amount and amount > 0 then
+		newXp += amount
+	end
+	while newLevel < Leveling.maxLevel do
+		local need = Leveling.xpForLevel(newLevel)
+		if newXp < need then
+			break
+		end
+		newXp -= need
+		newLevel += 1
+	end
+	if newLevel >= Leveling.maxLevel then
+		newXp = 0
+	end
+	return newLevel, math.floor(newXp)
+end
+
+---------------------------------------------------------------------------
+-- Kampfwerte (rein, Server und Client)
+---------------------------------------------------------------------------
+
+local balanceModule: any = nil
+local function getBalance(): any
+	if balanceModule == nil then
+		local shared = (script.Parent :: Instance).Parent :: Instance
+		local dataFolder = shared:FindFirstChild("Data")
+		local module = if dataFolder then dataFolder:FindFirstChild("Balance") else nil
+		assert(module and module:IsA("ModuleScript"), "[Leveling] Shared.Data.Balance nicht gefunden")
+		balanceModule = (require :: any)(module)
+	end
+	return balanceModule
+end
+
+local dataModule: any = nil
+local function getData(): any
+	if dataModule == nil then
+		local shared = (script.Parent :: Instance).Parent :: Instance
+		local module = shared:FindFirstChild("Data")
+		assert(module and module:IsA("ModuleScript"), "[Leveling] Shared.Data nicht gefunden")
+		dataModule = (require :: any)(module)
+	end
+	return dataModule
+end
+
+--- Kampfwerte aus Basiswerten (Level 1). Reine Funktion.
+--- fossilized und variant dürfen nil sein (= nicht fossilisiert, keine Variante).
+function Leveling.computeStats(baseStats: Stats, level: number, fossilized: boolean?, variant: string?): Stats
+	local balance = getBalance()
+	local levelFactor: number = balance.levelMultiplier(sanitizeLevel(level))
+	local variantFactor: number = 1 + (balance.VariantStatBonus[variant or "None"] or 0)
+	local fossilFactor = if fossilized == true then Leveling.fossilize.statMultiplier else 1
+	local mainFactor = levelFactor * variantFactor * fossilFactor
+	local speedFactor = if Leveling.fossilize.affectsSpeed then fossilFactor else 1
+	return {
+		hp = math.floor(baseStats.hp * mainFactor + 0.5),
+		attack = math.floor(baseStats.attack * mainFactor + 0.5),
+		defense = math.floor(baseStats.defense * mainFactor + 0.5),
+		speed = math.floor(baseStats.speed * speedFactor + 0.5),
+	}
+end
+
+--- Kampfwerte eines Dinos (Dino, Hybrid oder Fantasy) inkl. Level, Variante und Fossil-Bonus.
+--- Passiv-Effekte der Hybride sind NICHT eingerechnet (die wertet das Kampfsystem aus).
+--- Unbekannte ID: nil.
+function Leveling.getStats(dino: DinoLike): Stats?
+	local base = getData().getBaseStats(dino.dinoId)
+	if base == nil then
+		return nil
+	end
+	return Leveling.computeStats(base, dino.level, dino.fossilized, dino.variant)
+end
+
+---------------------------------------------------------------------------
+-- Modellwachstum
+---------------------------------------------------------------------------
+
 --- Skalierungsfaktor des Modells durch das Level (>= 1, gedeckelt).
-function Leveling.getLevelScale(level: number): number
+--- Optional `fossilized = true`: zusätzlich der Fossil-Bonus (fossilize.modelScaleBonus).
+--- DinoBuilder ruft nur getLevelScale(level) auf (ohne Fossil-Bonus).
+function Leveling.getLevelScale(level: number, fossilized: boolean?): number
 	local growth = Leveling.modelGrowth
 	local span = math.max(Leveling.maxLevel - 1, 1)
-	local t = math.clamp((level - 1) / span, 0, 1)
-	local scale = 1 + growth.maxGrowth * t ^ growth.curve
-	return math.min(scale, growth.maxScale)
+	local t = math.clamp((sanitizeLevel(level) - 1) / span, 0, 1)
+	local scale = math.max(1, math.min(1 + growth.maxGrowth * t ^ growth.curve, growth.maxScale))
+	if fossilized == true then
+		scale *= 1 + Leveling.fossilize.modelScaleBonus
+	end
+	return scale
 end
 
 return Leveling

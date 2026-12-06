@@ -1,0 +1,142 @@
+# Dino-Lexikon (LexiconService)
+
+Agent 23. Code: `src/server/Services/LexiconService/` (`init.luau`, `Catalog.luau`). Kein Config-File (die wenigen Werte stehen oben in `init.luau` unter `SETTINGS`).
+
+Das Lexikon ist das Sammelbuch: alle Dinos, Fantasy-Dinos und Hybride, je mit allen 7 Varianten. Der Dienst **liest nur**. Eingetragen wird vom Spielstand-Dienst selbst (`Data.addDino`, auch bei Handel und Labor; `Data.markLexicon`). Das Lexikon schrumpft nie, auch nicht, wenn der Dino verkauft, verbraucht oder getauscht wird.
+
+## Umfang (aus den Config-Dateien gezählt, nicht von Hand)
+
+| Kategorie (`category`) | Quelle | Einträge | Plätze (× 7 Varianten) |
+|---|---|---|---|
+| `Trias` | `Config.Portals` (Trias) | 15 | 105 |
+| `Jura` | `Config.Portals` (Jura) | 31 | 217 |
+| `Kreide` | `Config.Portals` (Kreide) | 54 | 378 |
+| `Fantasy` | `Data.FantasyDinos` (Mythisch 8, Secret 3) | 11 | 77 |
+| `Hybrids` | `Config.Hybrids` | 100 | 700 |
+| **Gesamt** | | **211** | **1477** |
+
+1477 = (100 Dinos + 11 Fantasy + 100 Hybride) × 7 Varianten (`None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`, Reihenfolge wie `Config.Variants.list`). Ein "Platz" ist eine Kombination aus Eintrag und Variante. Ein Eintrag gilt als **entdeckt**, sobald irgendeine seiner Varianten gefunden ist.
+
+Annahme: Fantasy-Dinos werden vom Ziehen mit `isHybrid = false` eingetragen, liegen also in `profile.lexicon.dinos`. Hybride liegen in `profile.lexicon.hybrids`. Der Katalog entsteht beim Laden aus den Config-Listen; bei neuen Dinos oder Hybriden wächst er von selbst mit. Die Reihenfolge der Einträge ist fest (siehe unten); wer sie ändert (z. B. Dino in anderes Portal), verschiebt die Indizes. Das ist unkritisch, weil Client und Server den Katalog nur über `GetCatalog` austauschen und nichts Indexbasiertes gespeichert wird.
+
+## Was sieht der Spieler? (Entscheidung)
+
+| | nicht gefunden (Maske 0) | entdeckt |
+|---|---|---|
+| Modell | **Silhouette** (nur Umriss, einfarbig dunkel) | volles Modell |
+| Name | `???` | Name |
+| Nummer | `#001` (= `index`) | ja |
+| Zeitalter / Kategorie | ja (Trias, Jura, Kreide, Fantasy, Hybrid) | ja |
+| Seltenheit, Werte, Spezial, Fakt, Eltern (Hybrid) | **verborgen** | sichtbar |
+| Varianten-Leiste | 7 leere Plätze | gefundene Varianten in Farbe, übrige als Silhouette-Plätze |
+
+Begründung: Zeitalter und Nummer genügen als Anreiz ("da fehlt noch was in der Kreide"), ohne die Seltenheit zu verraten (das würde das Ziehen entwerten) und ohne bei Hybriden die Eltern zu nennen (das würde das Labor vorwegnehmen). Die Variante eines gefundenen Eintrags wird in ihrer Optik nur gezeigt, wenn genau diese Variante gefunden ist.
+
+**Was der Server wirklich liefert:** Der Katalog enthält je Eintrag nur `id`, `kind`, `category` und `portal`. Keine Namen, keine Seltenheit, keine Werte. Die `id` braucht der Client, um die Silhouette aus den Modelldaten zu bauen; sie darf in der UI **nicht** angezeigt werden. Für gefundene Einträge liest die UI Name, Seltenheit, Werte und Fakt aus den ohnehin geteilten Modulen (`Shared.Config`, `Shared.Data`).
+
+**Ehrlicher Hinweis:** `Shared.Config` und `Shared.Data` liegen in `ReplicatedStorage`. Ein Exploit-Client kann sie lesen, also ist die Geheimhaltung der Details eine Regel der Darstellung, kein Schutz. Echter Schutz hiesse, Stats und Fakten aus dem geteilten Ordner auf den Server zu verlegen. Das ist hier nicht nötig (die Details haben keinen Geldwert).
+
+## Katalog und Masken
+
+Reihenfolge der Einträge (`index` 1..211): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, dann Fantasy (sortiert nach Portal, dann ID), dann Hybride (Reihenfolge wie `Hybrids.luau`).
+
+Jeder Eintrag hat eine **Maske** (0..127). Bit `k-1` gehört zur k-ten Variante in `catalog.variants` (`None` = Bit 0 = Wert 1, `Gold` = 2, `Diamond` = 4, `Shadow` = 8, `Neon` = 16, `Galaxy` = 32, `Rainbow` = 64).
+
+Übertragung der Sammlung: **ein Byte pro Eintrag** in einem `buffer` (211 Byte statt 1477 Wahrheitswerte). Der Katalog (ca. 211 kleine Tabellen) wird nur einmal pro Client geholt.
+
+## Remotes (System `Lexicon`, `ReplicatedStorage.Remotes.Lexicon`)
+
+| Name | Art | Richtung | Parameter | Antwort / Inhalt |
+|---|---|---|---|---|
+| `GetCatalog` | RemoteFunction | Client fragt | keine | Katalog (siehe unten), `nil` bei zu vielen Anfragen |
+| `GetCollection` | RemoteFunction | Client fragt | keine | `{ masks: buffer, progress: Progress }`, `nil` bei zu vielen Anfragen oder wenn das Profil nicht lädt |
+| `NewEntry` | RemoteEvent | Server → Client | `payload` | siehe unten |
+
+Der Client kann **nichts** schreiben oder auswählen: Es gibt keinen Parameter, den er manipulieren könnte, und kein `OnServerEvent`. Anfragen sind begrenzt (`GetCatalog` 0,5/s, `GetCollection` 1/s je Spieler, Burst das Doppelte; bei Überschreitung kommt `nil`).
+
+### Katalog (`GetCatalog`)
+
+```lua
+{
+	version = 1,
+	variants = { "None", "Gold", "Diamond", "Shadow", "Neon", "Galaxy", "Rainbow" },
+	categories = { { id = "Trias", displayName = "Trias", first = 1, last = 15, entries = 15, slots = 105 }, ... },
+	entries = { { id = "Coelophysis", kind = "Dino", category = "Trias", portal = "Trias" }, ... }, -- Index = Position
+	entryCount = 211,
+	slotCount = 1477,
+}
+```
+
+`kind`: `"Dino"`, `"Fantasy"`, `"Hybrid"`. `portal` nur bei Dino und Fantasy.
+
+### Sammlung (`GetCollection`) und Dekodieren
+
+```lua
+local catalog = Net.func("Lexicon", "GetCatalog"):InvokeServer()
+local snapshot = Net.func("Lexicon", "GetCollection"):InvokeServer()
+
+for index, entry in catalog.entries do
+	local mask = buffer.readu8(snapshot.masks, index - 1)
+	if mask ~= 0 then
+		-- entdeckt; Variante k (1-basiert) gefunden: bit32.btest(mask, bit32.lshift(1, k - 1))
+	else
+		-- Silhouette
+	end
+end
+```
+
+`progress` (Typ `Progress`):
+
+```lua
+{
+	total = { found = 12, total = 1477, percent = 0.8, entriesFound = 9, entries = 211 },
+	categories = { Trias = Count, Jura = Count, Kreide = Count, Fantasy = Count, Hybrids = Count },
+	variants = { None = { found = 9, total = 211, percent = 4.2 }, Gold = {...}, ... },
+}
+```
+
+`found/total` zählt Plätze (Eintrag × Variante), `entriesFound/entries` zählt entdeckte Einträge. `percent` hat eine Nachkommastelle und wird **abgerundet**: 100 steht nur bei vollständiger Sammlung.
+
+### Ereignis `NewEntry` ("Neu im Lexikon!")
+
+```lua
+{
+	message = "Neu im Lexikon!",
+	entries = {                       -- meist 1 Element, bei Dreifach-Ziehen/Handel mehrere
+		{ index = 5, id = "Eoraptor", kind = "Dino", category = "Trias", variant = "Gold", isNewEntry = true },
+	},
+	progress = Progress,              -- Stand nach dem Neu-Eintrag
+}
+```
+
+`isNewEntry = true`: der Eintrag war vorher ganz unbekannt (grosse Meldung, Silhouette wird aufgedeckt). `false`: nur eine neue Variante eines bekannten Eintrags (kleine Meldung). Bei mehreren Varianten desselben neuen Eintrags im selben Schritt trägt nur die erste `isNewEntry = true`.
+
+Das Ereignis kommt beim ersten Fund von: Ziehen, Labor (Enthüllung), Handel, und sonst jeder Änderung an `dinos`/`trade`/`lexicon`. Beim Beitritt gibt es **kein** Ereignis (der Ausgangsstand wird still festgehalten). Der Client hält seine Masken aktuell, indem er die Bits der `entries` setzt (idempotent). Bei Zweifel `GetCollection` erneut holen (höchstens 1/s).
+
+Änderungen werden 0,25 s gesammelt und dann einmal verglichen (`SETTINGS.checkDelaySeconds`). Dreifach-Ziehen, Auto-Open und Handel erzeugen so ein einziges Ereignis. Kosten eines Vergleichs: ca. 211 Einträge × 7 Schlüssel, im Mikrosekunden-Bereich.
+
+## Server-API (für andere Dienste)
+
+| Funktion | Zweck |
+|---|---|
+| `LexiconService.getEntries(player): { EntryState }?` | alle 211 Einträge mit `found`, `mask`, `variants` (Vertrag aus `SCHNITTSTELLEN.md`), liest direkt aus dem Profil. `nil`, wenn das Profil nicht geladen ist. |
+| `LexiconService.getProgress(player): Progress?` | Fortschritt gesamt, je Kategorie, je Variante |
+| `LexiconService.isFound(player, id, variant?): boolean` | ist der Eintrag (oder genau diese Variante) gefunden |
+| `LexiconService.getCatalog()` | der öffentliche Katalog |
+| `LexiconService.NewEntry:Connect(fn(player, added))` | Signal bei Neu-Einträgen (z. B. für spätere Erfolge) |
+
+## Gesetzte Werte
+
+| Wert | Standard | Wo |
+|---|---|---|
+| Sammelzeit für Änderungen | 0,25 s | `init.luau` `SETTINGS.checkDelaySeconds` |
+| Meldungstext | "Neu im Lexikon!" | `SETTINGS.message` |
+| Rate-Limit `GetCatalog` / `GetCollection` | 0,5 / 1 pro Sekunde | `SETTINGS.rateGetCatalog`, `rateGetCollection` |
+| Wartezeit auf das Profil in `GetCollection` | 10 s | `SETTINGS.profileWaitSeconds` |
+| Sichtbarkeit nicht gefundener Einträge | Silhouette, `???`, Nummer, Zeitalter | UI-Regel (oben) |
+
+## Unsicherheiten
+
+- Fantasy-Dinos müssen mit `isHybrid = false` eingetragen werden (`lexicon.dinos`). `DrawService` tut das (die Specs enthalten kein `isHybrid`). Würde ein Dienst sie als Hybrid eintragen, fehlten sie im Lexikon.
+- `buffer` über RemoteFunction ist laut Roblox unterstützt, wurde hier aber nicht in Studio getestet.
+- Das Schema `lexicon.{dinos,hybrids}[id][variant] = true` kommt aus `Types/Profile.luau`; der Dienst ignoriert unbekannte IDs und Varianten.

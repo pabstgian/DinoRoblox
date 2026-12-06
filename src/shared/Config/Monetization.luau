@@ -170,6 +170,67 @@ end
 
 local Monetization = {}
 
+---------------------------------------------------------------------------
+-- Einstellungen für MonetizationService / SeasonPassService (Agent 20)
+---------------------------------------------------------------------------
+
+--- ID des Glückstranks im Spielstand (Data.addPotionTime / Data.isPotionActive).
+--- Das Ziehen (DrawService) muss dieselbe ID abfragen. Wirkzeit und Faktor: Luck.potion.
+Monetization.luckPotionId = "LuckPotion"
+
+--- Saison-Pass Premium wird als Dev-Product verkauft (Eintrag "SeasonPassPremium" in products,
+--- pro Saison neu kaufbar). Steht der Schlüssel stattdessen in gamepasses, gilt Premium
+--- einmal gekauft für alle Saisons.
+--- Kauft jemand Premium, obwohl er es in dieser Saison schon hat (zwei offene Kauf-Fenster),
+--- bekommt er stattdessen so viele Fossilien gutgeschrieben (Robux sind schon bezahlt).
+Monetization.duplicatePremiumCompensation = 20000
+
+--- Gamepass-Besitz bei Roblox abfragen (UserOwnsGamePassAsync).
+Monetization.ownershipCheck = {
+	attempts = 4, -- Versuche pro Abfrage
+	retryDelaySeconds = 1, -- Wartezeit vor dem 2. Versuch, danach verdoppelt
+	recheckSeconds = 60, -- gescheiterte Abfragen später erneut versuchen
+	maxRechecks = 5,
+}
+
+--- Chancen-Anzeige (Roblox-Regel): Vor dem Kauf-Fenster eines Angebots, das Zufall beeinflusst,
+--- müssen dem Spieler die Chancen geschickt worden sein. So lange gilt eine Anzeige (Sekunden).
+Monetization.oddsConfirmWindowSeconds = 600
+
+--- Welche Angebote Zufall beeinflussen und welche Chancen vor dem Kauf gezeigt werden:
+---   luckGamepass  Chancen jetzt und mit 2× Glück
+---   luckPotion    Chancen jetzt und mit aktivem Glückstrank
+---   moreDraws     gleiche Chancen, nur mehr bzw. schnellere Züge
+---   companions    gleiche Chancen; mehr Begleiter geben erst nach dem Ausrüsten Glück
+---   packs         Chancen aller Packs (Zweitwährung kauft Packs mit Zufallsinhalt)
+---   seasonPass    Pack-Chancen und Chancen mit Glückstrank (Premium-Belohnungen)
+Monetization.oddsEffects = {
+	Luck2x = "luckGamepass",
+	LuckPotion30 = "luckPotion",
+	TripleOpen = "moreDraws",
+	AutoOpen = "moreDraws",
+	FastOpen = "moreDraws",
+	CompanionSlots5 = "companions",
+	CompanionSlots10 = "companions",
+	CompanionSlots20 = "companions",
+	FossilsSmall = "packs",
+	FossilsMedium = "packs",
+	FossilsLarge = "packs",
+	SeasonPassPremium = "seasonPass",
+} :: { [string]: string }
+
+--- Studio-Testmodus. Wirkt NUR in Roblox Studio (RunService:IsStudio()), nie im Live-Spiel.
+---   enabled           Hauptschalter
+---   ownedPasses       Gamepasses, die in Studio als gekauft gelten, z. B. { Luck2x = true }
+---   simulatePurchases Kauf-Anfragen für Einträge OHNE echte ID (id = 0) werden simuliert:
+---                     Gamepass gilt bis zum Verlassen als gekauft, Dev-Product wird über den
+---                     normalen Beleg-Weg gutgeschrieben (wird gespeichert!).
+Monetization.studioTest = {
+	enabled = false,
+	ownedPasses = {} :: { [string]: boolean },
+	simulatePurchases = true,
+}
+
 Monetization.gamepasses = gamepasses
 Monetization.products = products
 Monetization.gamepassByKey = gamepassByKey

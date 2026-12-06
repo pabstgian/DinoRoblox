@@ -1,0 +1,227 @@
+--!strict
+--[[
+	BattleService/Fighters.luau – macht aus Dinos (Profil-Einträge, Bot-Vorgaben, Boss-Vorlage)
+	die Kämpfer-Vorgaben für die Kampf-Engine.
+
+	Eine Kämpfer-Vorgabe ist eine MOMENTAUFNAHME beim Kampfstart. Was danach mit dem Dino im
+	Profil passiert (Level-Up, Verkauf …), ändert den laufenden Kampf nicht.
+
+	Werte: LevelingService.getStats(dino) (Agent 19). Fehlt der Dienst, rechnet dieses Modul selbst
+	mit Shared.Data.Balance (Level, Variante) und Config.Leveling.fossilize.
+	Passiv-Effekte der Hybride sind in den Werten NICHT enthalten; die wertet die Engine aus.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local function requireChild(parent: Instance, name: string): any
+	return (require :: any)(parent:WaitForChild(name))
+end
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = requireChild(Shared, "Config")
+local GameData = requireChild(Shared, "Data")
+local BattleShared = requireChild(Shared, "Battle")
+
+local Rules = BattleShared.Rules
+local Balance = GameData.Balance
+
+local Fighters = {}
+
+export type Stats = { hp: number, attack: number, defense: number, speed: number }
+
+export type FighterSpec = {
+	--- uid im Profil des Spielers (nil bei Bots und beim Boss).
+	uid: string?,
+	dinoId: string,
+	variant: string,
+	level: number,
+	isHybrid: boolean,
+	fossilized: boolean,
+	rarity: string,
+	stats: Stats,
+	special: { id: string, name: string, power: number, type: string, params: { [string]: any } },
+	passive: { id: string, params: { [string]: any } }?,
+	tags: { string },
+	combo: { chargeSeconds: number, circles: number, lifetime: number, windowScale: number },
+	--- Nur beim Boss: Angaben für die Anzeige.
+	boss: { id: string, displayName: string, modelDinoId: string, modelScale: number }?,
+}
+
+local function levelingService(): any
+	local ok, service = pcall(function()
+		return (require :: any)(script.Parent.Parent:FindFirstChild("LevelingService"))
+	end)
+	if ok and type(service) == "table" then
+		return service
+	end
+	return nil
+end
+
+local function isFiniteNumber(value: any): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function validStats(stats: any): boolean
+	return type(stats) == "table"
+		and isFiniteNumber(stats.hp)
+		and stats.hp >= 1
+		and isFiniteNumber(stats.attack)
+		and stats.attack >= 1
+		and isFiniteNumber(stats.defense)
+		and stats.defense >= 0
+		and isFiniteNumber(stats.speed)
+		and stats.speed >= 1
+end
+
+--- Eigene Berechnung (Ersatz, falls LevelingService fehlt).
+local function fallbackStats(dinoId: string, level: number, variant: string, fossilized: boolean): Stats?
+	local stats = GameData.getStatsAtLevel(dinoId, level)
+	if stats == nil then
+		return nil
+	end
+	local factor = 1 + (Balance.VariantStatBonus[variant] or 0)
+	if fossilized then
+		local fossil = Config.Leveling.fossilize
+		factor *= if fossil and type(fossil.statMultiplier) == "number" then fossil.statMultiplier else 1
+	end
+	return {
+		hp = math.max(1, math.floor(stats.hp * factor + 0.5)),
+		attack = math.max(1, math.floor(stats.attack * factor + 0.5)),
+		defense = math.max(1, math.floor(stats.defense * factor + 0.5)),
+		speed = stats.speed,
+	}
+end
+
+--- Kampfwerte eines Dinos ohne Passiv.
+function Fighters.getStats(dino: any): Stats?
+	local dinoId: string = dino.dinoId
+	local level: number = if isFiniteNumber(dino.level) then math.clamp(math.floor(dino.level), 1, Balance.Level.max) else 1
+	local variant: string = if type(dino.variant) == "string" then dino.variant else "None"
+	local fossilized = dino.fossilized == true
+
+	if GameData.getKind(dinoId) == nil then
+		return nil
+	end
+
+	local service = levelingService()
+	if service and type(service.getStats) == "function" then
+		local ok, stats = pcall(service.getStats, {
+			dinoId = dinoId,
+			level = level,
+			variant = variant,
+			fossilized = fossilized,
+			isHybrid = dino.isHybrid == true,
+		})
+		if ok and validStats(stats) then
+			return { hp = stats.hp, attack = stats.attack, defense = stats.defense, speed = stats.speed }
+		end
+	end
+	return fallbackStats(dinoId, level, variant, fossilized)
+end
+
+--[[
+	Kämpfer-Vorgabe aus einem Dino (Profil-Eintrag oder Bot-Vorgabe { dinoId, level, variant? … }).
+	Rückgabe nil, wenn die Dino-ID unbekannt ist.
+]]
+function Fighters.fromDino(dino: any): FighterSpec?
+	if type(dino) ~= "table" or type(dino.dinoId) ~= "string" then
+		return nil
+	end
+	local dinoId: string = dino.dinoId
+	local kind = GameData.getKind(dinoId)
+	if kind == nil then
+		return nil
+	end
+	local stats = Fighters.getStats(dino)
+	local special = GameData.getSpecial(dinoId)
+	local rarity = GameData.getRarity(dinoId)
+	if stats == nil or special == nil or rarity == nil then
+		return nil
+	end
+	local passive = GameData.getPassive(dinoId)
+
+	return {
+		uid = if type(dino.uid) == "string" then dino.uid else nil,
+		dinoId = dinoId,
+		variant = if type(dino.variant) == "string" then dino.variant else "None",
+		level = if isFiniteNumber(dino.level) then math.clamp(math.floor(dino.level), 1, Balance.Level.max) else 1,
+		isHybrid = kind == "Hybrid",
+		fossilized = dino.fossilized == true,
+		rarity = rarity,
+		stats = stats,
+		special = {
+			id = special.id,
+			name = special.name,
+			power = special.power,
+			type = special.type,
+			params = special.params or {},
+		},
+		passive = if passive then { id = passive.id, params = passive.params or {} } else nil,
+		tags = GameData.getTags(dinoId) or {},
+		combo = Rules.getComboSpec(rarity),
+		boss = nil,
+	}
+end
+
+--[[
+	Boss-Vorgabe. Die Werte richten sich nach dem Durchschnitt aller Spieler-Kämpfer:
+	    HP          = Ø HP × hpFactor × (1 + (Spieler - 1) × hpPerExtraPlayer)
+	    Angriff     = Ø Angriff × attackFactor
+	    Verteidigung = Ø Verteidigung × defenseFactor
+]]
+function Fighters.boss(bossDef: any, playerFighters: { FighterSpec }, playerCount: number): FighterSpec
+	local sumHp, sumAttack, sumDefense, sumLevel = 0, 0, 0, 0
+	local count = math.max(#playerFighters, 1)
+	for _, fighter in playerFighters do
+		sumHp += fighter.stats.hp
+		sumAttack += fighter.stats.attack
+		sumDefense += fighter.stats.defense
+		sumLevel += fighter.level
+	end
+	if #playerFighters == 0 then
+		sumHp, sumAttack, sumDefense, sumLevel = Balance.ReferenceHp, 100, 100, 1
+	end
+
+	local raid = Config.Battle.bossRaid
+	local hpScale = 1 + math.max(playerCount - 1, 0) * raid.hpPerExtraPlayer
+	local comboBase = Rules.getComboSpec("Legendary")
+
+	return {
+		uid = nil,
+		dinoId = bossDef.modelDinoId,
+		variant = "None",
+		level = math.max(1, math.floor(sumLevel / count + 0.5)),
+		isHybrid = false,
+		fossilized = false,
+		rarity = "Legendary",
+		stats = {
+			hp = math.max(1, math.floor(sumHp / count * bossDef.hpFactor * hpScale + 0.5)),
+			attack = math.max(1, math.floor(sumAttack / count * bossDef.attackFactor + 0.5)),
+			defense = math.max(1, math.floor(sumDefense / count * bossDef.defenseFactor + 0.5)),
+			speed = bossDef.speed,
+		},
+		special = {
+			id = bossDef.special.id,
+			name = bossDef.special.name,
+			power = bossDef.special.power,
+			type = bossDef.special.type,
+			params = bossDef.special.params or {},
+		},
+		passive = nil,
+		tags = bossDef.tags or {},
+		combo = {
+			chargeSeconds = bossDef.chargeSeconds,
+			circles = comboBase.circles,
+			lifetime = comboBase.lifetime,
+			windowScale = comboBase.windowScale,
+		},
+		boss = {
+			id = bossDef.id,
+			displayName = bossDef.displayName,
+			modelDinoId = bossDef.modelDinoId,
+			modelScale = bossDef.modelScale,
+		},
+	}
+end
+
+return Fighters
