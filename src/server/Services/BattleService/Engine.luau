@@ -954,6 +954,24 @@ local function processPending(battle: Battle, unit: Unit)
 		return
 	end
 
+	-- Ein Ziel ist erst kurz vor dem Einschlag aufs Feld gekommen (Einwechseln nach K.O.) und hätte
+	-- nicht mehr die volle Vorwarnzeit: Einschlag verschieben und alle neu warnen (im nächsten Schritt).
+	for _, targetUnit in targets do
+		if not action.warned[targetUnit.ref] then
+			local target = fieldFighter(targetUnit)
+			if target ~= nil then
+				local warn = warningSeconds(target)
+				if action.impactAt - now < warn - BattleConfig.block.lateWarningToleranceSeconds then
+					action.impactAt = now + warn
+					action.warned = {}
+					action.blocks = {}
+					emit(battle, { T.ComboStart, unit.ref, isSuper, action.impactAt })
+					return
+				end
+			end
+		end
+	end
+
 	-- Block-Vorwarnung: das Ziel sieht die Spezial kurz vor dem Einschlag rot aufblitzen.
 	for _, targetUnit in targets do
 		if not action.warned[targetUnit.ref] then

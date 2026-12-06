@@ -42,6 +42,10 @@ Battle.block = {
 	--- (Agent 16) Wer ohne Vorwarnung drückt, ist so lange gesperrt (gegen Dauerdrücken).
 	--- Pro Vorwarnung zählt nur der erste Versuch.
 	whiffLockSeconds = 2.0,
+	--- (Agent 16) Kommt ein Dino erst kurz vor einem Einschlag aufs Feld (Einwechseln nach K.O.) und
+	--- fehlt ihm mehr als so viel an der vollen Vorwarnzeit, wird der Einschlag verschoben, bis die
+	--- volle Vorwarnzeit wieder gilt. Muss grösser sein als ein Simulationsschritt (tickSeconds).
+	lateWarningToleranceSeconds = 0.25,
 }
 
 ---------------------------------------------------------------------------
@@ -108,7 +112,17 @@ Battle.modes = {
 	BossRaid = { displayName = "Boss-Raid", rewards = true },
 }
 
+--- (Agent 16) Namen aus docs/SCHNITTSTELLEN.md (BattleService.startBattle: mode = "Ranked"/"Friend"/"Raid")
+--- -> Schlüssel in Battle.modes. startBattle nimmt beide Schreibweisen an.
+Battle.modeAliases = {
+	Ranked = "Ranked1v1",
+	Friend = "Friendly",
+	Raid = "BossRaid",
+} :: { [string]: string }
+
 --- Ein Gegner verlässt den Kampf: der Verbleibende gewinnt mit voller Belohnung.
+--- (Agent 16) false: der Sieg wird trotzdem gezählt (Siege, Serie, Glück), aber es gibt dafür
+--- weder Zweitwährung noch XP noch Pass-XP.
 Battle.forfeitGivesFullReward = true
 
 export type BossDef = {
@@ -265,6 +279,13 @@ Battle.maxDurationSeconds = 300
 --- Abstand der Ladebalken-Abgleiche an die Clients (Sekunden).
 Battle.syncIntervalSeconds = 2
 
+--- Längster Simulationsschritt in Sekunden. Hängt der Server kurz, rechnet der Kampf höchstens
+--- so viel Zeit pro Schritt nach (kein Schadens-Sprung nach einem Ruckler).
+Battle.maxStepSeconds = 0.3
+
+--- Nach jedem Kampf mit Belohnung den Spielstand sofort sichern (Data.saveNow, im Hintergrund).
+Battle.saveAfterBattle = true
+
 --- Kombo-Muster (Kreise). Anzahl, Lebensdauer und Fenster-Faktor kommen aus Rarities.
 Battle.combo = {
 	--- Zeit vom Erzeugen des Musters bis der erste Kreis erscheint.
@@ -370,6 +391,100 @@ function Battle.getRewardMultiplier(kind: string): number
 		end
 	end
 	return result
+end
+
+---------------------------------------------------------------------------
+-- Texte für Spieler (Deutsch). Die Schlüssel sind zugleich die Fehlercodes, die der Server an
+-- den Client schickt ({ ok = false, code = "...", message = "..." }).
+-- %s / %d ersetzt der Server (Spielername bzw. Zahl).
+---------------------------------------------------------------------------
+Battle.messages = {
+	-- Allgemein
+	unknown = "Das hat nicht geklappt. Bitte versuche es erneut.",
+	rateLimited = "Nicht so schnell! Bitte warte einen Moment.",
+	invalidArgument = "Ungültige Anfrage.",
+	internalError = "Es ist ein Fehler aufgetreten. Bitte versuche es erneut.",
+	notLoaded = "Dein Spielstand ist noch nicht geladen. Bitte warte einen Moment.",
+	playerLeft = "Der Spieler ist nicht mehr auf dem Server.",
+	invalidMode = "Diesen Kampfmodus gibt es nicht.",
+
+	-- Team-Prüfung beim Kampfstart
+	notEnoughDinos = "Du brauchst mindestens %d Dinos, um zu kämpfen. Ziehe zuerst Karten an einem Portal.",
+	teamIncomplete = "Dein Team braucht genau %d Dinos. Stelle es in der Team-Auswahl zusammen.",
+	teamDinoMissing = "Ein Dino aus deinem Team gehört dir nicht mehr. Stelle dein Team neu zusammen.",
+	teamDinoInTrade = "Ein Dino aus deinem Team steckt gerade in einem Handel. Warte, bis der Handel abgeschlossen ist.",
+	teamDinoInvalid = "Ein Dino aus deinem Team kann nicht kämpfen. Stelle dein Team neu zusammen.",
+	teamDuplicate = "Ein Dino darf nur einmal im Team stehen.",
+	tradeBusy = "Dein Handel wird gerade abgeschlossen. Versuche es gleich noch einmal.",
+
+	-- Team-Auswahl
+	teamTooMany = "Ein Team hat höchstens %d Dinos.",
+	teamNotOwned = "Diesen Dino besitzt du nicht.",
+	teamLockedInBattle = "Im Kampf kannst du dein Team nicht ändern.",
+	teamLockedInTrade = "Während eines Handels kannst du dein Team nicht ändern.",
+	teamSaved = "Team gespeichert.",
+
+	-- Kampfstart / Suche
+	alreadyInBattle = "Du bist schon in einem Kampf.",
+	alreadyQueued = "Du suchst schon nach einem Gegner.",
+	notQueued = "Du suchst gerade keinen Gegner.",
+	queueDisabled = "Die Gegnersuche ist gerade nicht verfügbar.",
+	queueJoined = "Gegner wird gesucht …",
+	queueLeft = "Suche abgebrochen.",
+	queueCooldown = "Du hast gerade aufgegeben. Warte noch %d Sekunden.",
+	startFailed = "Der Kampf konnte nicht gestartet werden.",
+
+	-- Freundeskampf
+	inviteSelf = "Du kannst dich nicht selbst herausfordern.",
+	inviteTargetNotFound = "Dieser Spieler ist nicht mehr auf dem Server.",
+	inviteTargetBusy = "%s ist gerade im Kampf.",
+	inviteAlreadySent = "Du hast schon eine offene Herausforderung.",
+	inviteSent = "Herausforderung an %s geschickt.",
+	inviteNotFound = "Diese Herausforderung gibt es nicht mehr.",
+	inviteDeclined = "%s hat deine Herausforderung abgelehnt.",
+	inviteExpired = "Die Herausforderung ist abgelaufen.",
+	inviteCancelled = "Die Herausforderung wurde zurückgezogen.",
+
+	-- Boss-Raid
+	raidJoined = "Du bist im Raid-Warteraum.",
+	raidLeft = "Du hast den Raid-Warteraum verlassen.",
+	raidFull = "Der Raid-Warteraum ist voll.",
+	raidAlreadyJoined = "Du bist schon im Raid-Warteraum.",
+	raidNotJoined = "Du bist nicht im Raid-Warteraum.",
+	raidPlayerCount = "Ein Boss-Raid braucht %d bis %d Spieler.",
+	raidNoBoss = "Diesen Boss gibt es nicht.",
+
+	-- Kampfende
+	opponentLeft = "Dein Gegner hat den Kampf verlassen. Du gewinnst!",
+	aborted = "Der Kampf wurde abgebrochen. Es wurde nichts gewertet.",
+
+	-- Siegesanimation
+	animationUnknown = "Diese Siegesanimation gibt es nicht.",
+	animationSaved = "Siegesanimation gespeichert.",
+} :: { [string]: string }
+
+--- Text zu einem Fehlercode (unbekannter Code: allgemeiner Text). Zusätzliche Werte füllen %s / %d.
+function Battle.getMessage(code: string, ...: any): string
+	local template = Battle.messages[code] or Battle.messages.unknown
+	if select("#", ...) > 0 then
+		local ok, formatted = pcall(string.format, template, ...)
+		if ok then
+			return formatted
+		end
+	end
+	return template
+end
+
+--- Schlüssel in Battle.modes zu einem Modus-Namen ("Ranked" -> "Ranked1v1"). nil = unbekannt.
+function Battle.resolveMode(mode: any): string?
+	if type(mode) ~= "string" then
+		return nil
+	end
+	local key = Battle.modeAliases[mode] or mode
+	if (Battle.modes :: any)[key] ~= nil then
+		return key
+	end
+	return nil
 end
 
 --- Index (1 = beste) einer Bewertung in Battle.ratings, z. B. "Good" -> 2.

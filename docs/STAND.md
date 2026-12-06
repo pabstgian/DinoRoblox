@@ -1,18 +1,18 @@
 # Übergabe: Stand des Dino-Kartenspiels
 
-Stand: 06.12.2026, Projekt `C:\Users\G1an\DinoKartenspiel`. Diese Datei ist für eine neue Session gedacht. Lies zuerst `docs/AGENTEN_KONTEXT.md`, `docs/SCHNITTSTELLEN.md` und `docs/BOSS_NOTIZEN.md`.
+Stand: 06.12.2026, Projekt `C:\Users\Gamin\DinoKartenspiel` (Repo `github.com/pabstgian/DinoRoblox`, öffentlich). Diese Datei ist für eine neue Session gedacht. Lies zuerst `docs/AGENTEN_KONTEXT.md`, `docs/SCHNITTSTELLEN.md` und `docs/BOSS_NOTIZEN.md`.
 
 ## Vorgaben (vom Designer)
 
 - Spielauftrag: `docs/KI-Prompt_Dino-Spiel.md`. Aufteilung: `docs/Agenten-Aufteilung_Dino-Spiel.md` (37 Agenten, 4 Wellen).
 - Chancen bis in die Milliarden: Gewöhnlich Rest, Ungewöhnlich 1/10, Selten 1/100, Episch 1/5'000, Legendär 1/300'000, Mythisch 1/300 Mio., Secret 1/3 Mrd.
 - Keine Tests in Studio vorerst. Welle 2 ist gestartet.
-- Matchmaking (Agent 24) wird später gemacht.
+- Matchmaking-Formel (Agent 24) wird später gemacht.
 - Keine Events, Dino-Rennen, Drachen, Mythen. Kein Pity, kein Kartenfuser.
 
 ## Git
 
-Letzter Commit `ccb5603`. Seit dem Commit liegt viel unversioniert im Projekt. Vorschlag für die neue Session: erst committen (siehe unten), damit nichts verloren geht.
+Repo `pabstgian/DinoRoblox`, Branch `main`. Letzter Push: `786c030` (Welle 2, Dienste 15, 17–23 und Kampf-Teilstand).
 
 Commits bisher:
 - `99b11c1` Grundlage (Prompt, Aufteilung, Rex-Generator)
@@ -20,30 +20,19 @@ Commits bisher:
 - `c84a2e2` Agent 2: Stats, Spezialfähigkeiten, Fakten
 - `ee95343` Agent 4: Spielstand und Handels-Journal
 - `fdb7e64` Agent 3: Bauteil-Bibliothek, DinoBuilder
-- `4b2dc53` Agenten 5–14: 111 Modelle
+- `4b2dc53` Agenten 5–14: Modelle
 - `ccb5603` Chancen bis 3 Mrd., Net-Modul, Schnittstellen Welle 2
+- `786c030` Welle 2: Dienste 15, 17–23 und Kampf-Teilstand
 
-Nicht committet (Welle 2):
-- `src/server/Services/` (alle 12 Ordner, siehe unten)
-- `src/client/Controllers/CompanionController/`, `ParkController/`
-- `src/shared/Battle/`, `Config/Lab.luau`, `Leaderboards.luau`, `Packs.luau`, `Park.luau`, `Trade.luau`
-- `docs/systeme/` (10 Dokus)
-- Änderungen an `Config/Luck.luau`, `Draw.luau`, `Variants.luau`, `Portals.luau`, `Leveling.luau`, `Monetization.luau`, `SeasonPass.luau`, `Companions.luau`, `OPEN_VALUES.md`
-
-Commit-Befehl (PowerShell, im Projektordner):
-
-```powershell
-git add -A
-git commit -m "Welle 2: Dienste 15, 17-23 und Kampf-Teilstand" -m "Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
-```
+Nach `786c030` liegt lokal (nicht gepusht): Kampf-Dienst fertig (Agent 16), siehe unten.
 
 ## Welle 1: fertig (Agenten 1–14)
 
-- **Agent 1** Rojo-Gerüst, `default.project.json`, Konfig-Tabellen (Rarities, Luck, Draw, Portals, Dinos, Hybrids, Economy, Leveling, Monetization, Companions, SeasonPass, Battle, Matchmaking). Offene Werte in `Config/OPEN_VALUES.md`.
-- **Agent 2** Stats, Seltenheit, Spezialfähigkeit, Fakt für 100 Dinos und 100 Hybride, 11 Fantasy-Dinos (Mythisch/Secret). `src/shared/Data/`, `docs/balancing.md`.
-- **Agent 3** Bauteil-Bibliothek `tools/modelgen/` (Python), `build.py`, `DinoBuilder.luau`, Doku `docs/modelle.md`. Vorschauen in `build/preview/`.
+- **Agent 1** Rojo-Gerüst, `default.project.json`, Konfig-Tabellen in `src/shared/Config/`. Offene Werte in `Config/OPEN_VALUES.md`.
+- **Agent 2** Stats, Seltenheit, Spezialfähigkeit, Fakt für 100 Dinos und 100 Hybride, 11 Fantasy-Dinos. `src/shared/Data/`, `docs/balancing.md`.
+- **Agent 3** Bauteil-Bibliothek `tools/modelgen/` (Python), `DinoBuilder.luau`, Doku `docs/modelle.md`. Vorschauen in `build/preview/` (git-ignoriert, lokal erzeugen).
 - **Agent 4** Spielstand-Dienst `src/server/Data/`: Sitzungssperre, Autosave, Handels-Journal, `processReceipt`. Doku `docs/speichern.md`.
-- **Agenten 5–14** Alle 100 Dino-Modelle und 11 Fantasy-Modelle in `tools/modelgen/dinos|fantasy/`, generiert nach `src/shared/ModelData/`. Build: 111 Modelle, alle OK, 156–249 Teile.
+- **Agenten 5–14** Alle Dino- und Fantasy-Modelle, generiert nach `src/shared/ModelData/`.
 
 Offene Punkte aus Welle 1: Fossil-Grössenbonus nicht im DinoBuilder. Psittacosaurus läuft zweibeinig mit Plan `Ceratopsian`. Mosasaurus, Shonisaurus, Acrocanthosaurus, Guanlong liegen nahe 250 Teilen.
 
@@ -51,29 +40,37 @@ Offene Punkte aus Welle 1: Fossil-Grössenbonus nicht im DinoBuilder. Psittacosa
 
 | # | System | Stand | Hinweis |
 |---|---|---|---|
-| 15 | Ziehen, Glück, Verkaufen, Packs | fertig, ungetestet | `DrawService`, `InventoryService`. Varianten jetzt mit **einem** Wurf (vorher nacheinander). Begleiter-Glück-Deckel 10, Vorschlag 1'000. |
-| 16 | Kampf | **unvollständig** (Agent gestoppt) | Siehe unten |
+| 15 | Ziehen, Glück, Verkaufen, Packs | fertig, ungetestet | `DrawService`, `InventoryService`. Varianten mit **einem** Wurf. Begleiter-Glück-Deckel 10, Vorschlag 1'000. |
+| 16 | Kampf | fertig, ungetestet (Fable-Agent, lokal, nicht gepusht) | `BattleService/init.luau` (neu), siehe unten |
 | 17 | Handel | fertig, ungetestet | `TradeService`. Ruft `BattleService.isInBattle` und `cancelTrade` auf. |
-| 18 | DNA-Labor | fertig, ungetestet | `LabService`. Prüfskript: alle 100 Eltern-Paare gefunden. |
-| 19 | Leveln, Fossilisieren | fertig, ungetestet | `LevelingService`. XP-Kurve geändert auf 25/0.15/1.3 (999 ≈ 282 Std.). |
+| 18 | DNA-Labor | fertig, ungetestet | `LabService`. |
+| 19 | Leveln, Fossilisieren | fertig, ungetestet | `LevelingService`. XP-Kurve 25/0.15/1.3. |
 | 20 | Robux, Saison-Pass, Chancen-Anzeige | fertig, ungetestet | `MonetizationService`, `SeasonPassService`. Trank-ID `"LuckPotion"`. |
 | 21 | Begleiter | fertig, ungetestet | `CompanionService`, `CompanionController`. Liest Attribut `InBattle`. |
-| 22 | Dino-Park | fertig, ungetestet | `ParkService`, `ParkController`. Client baut die Dinos. |
-| 23 | Lexikon, Bestenlisten | fertig, ungetestet | `LexiconService`, `LeaderboardService` |
+| 22 | Dino-Park | fertig, ungetestet | `ParkService`, `ParkController`. |
+| 23 | Lexikon, Bestenlisten | fertig, ungetestet | `LexiconService`, `LeaderboardService`. |
 
-### Kampf (Agent 16): was fehlt
+### Kampf (Agent 16): Stand
 
-Vorhanden in `src/server/Services/BattleService/`: `Engine.luau` (54 KB), `Fighters.luau`, `Combo.luau`, `Bot.luau`, `Signal.luau`. Dazu `src/shared/Battle/` (`Events`, `Rules`, `init`).
+Neu: `src/server/Services/BattleService/init.luau` (Einstieg, Remotes, Warteschlange, Team-Prüfung, Vertrag).
+Geändert: `Engine.luau` (Fix Block-Vorwarnung bei spätem Einschlag), `src/shared/Battle/Events.luau` (Remote-Namen und Doku), `src/shared/Config/Battle.luau`, `OPEN_VALUES.md` (Abschnitt „Von Agent 16 gesetzt“).
 
-Fehlt:
-1. **`init.luau`** des Dienstes (Einstiegspunkt, Remotes, Warteschlange). Ohne diese Datei ist der Dienst für `Main.server.luau` nicht ladbar.
-2. **Vertragsfunktionen** mit Punkt: `BattleService.isInBattle(player)` und `BattleService.startBattle(spec)`. Mehrere Dienste rufen sie schon auf (Labor, Leveln, Park, Handel).
-3. **Attribut `InBattle`** am Spieler setzen und zurücksetzen. Der Begleiter-Controller liest es.
-4. Aufruf `TradeService.cancelTrade(player)` beim Kampfstart.
-5. Team-Prüfung beim Kampfstart (3 eigene Dinos, nicht im Handel).
-6. Abgleich der Remote-Namen mit dem Client (Welle 3, Kampf-UI).
+Erledigt:
+- `BattleService:Init()` legt alle Remotes an, `:Start()` verbindet Handler und startet den Takt.
+- Vertrag: `BattleService.isInBattle(player)`, `BattleService.startBattle(spec)`, `BattleService.checkTeam(player)`. Signale `BattleEnded` und `BattleStarted`.
+- Attribut `InBattle`: `true` beim Start, `false` beim Ende (auch bei Abbruch oder Verlassen).
+- `TradeService.cancelTrade(player)` beim Kampfstart, in `pcall`.
+- Team-Prüfung: genau 3 Dinos, keine Doppelten, gehört dem Spieler, nicht im Handel.
+- Remote-Namen fest in `Events.System`, `Events.Remote`, `Events.RemoteFunction`.
 
-Zusätzlich offen: Matchmaking-Platzhalter (erster freier Gegner), Boss-Raid und Freundeskampf sind nach Auftrag vorgesehen, aber ob sie fertig sind, ist nicht geprüft.
+Offen:
+- **Client-Seite** der Kampf-UI (Welle 3, Agent 26) muss diese Remote-Konstanten nutzen. Nicht geprüft.
+- `docs/systeme/Battle.md` fehlt, obwohl Kommentare und `SCHNITTSTELLEN.md` darauf verweisen.
+- Herunterfahren: Abbruch ohne Wertung setzt voraus, dass BindToClose-Callbacks in Bindungsreihenfolge laufen. Ungeprüft.
+- Win-Trading über Aufgeben oder Verlassen ist möglich (volle Belohnung laut Prompt). Für das Sicherheits-Review (Agent 35).
+- Engine, beobachtet, nicht geändert: betäubter Dino feuert eine schon angesetzte Spezial noch ab. TeamBuff wirkt nur auf Angriff und Verteidigung. `windowScale` wird auf 2 Stellen gerundet.
+- Bot-Team ist Platzhalter bis Agent 24.
+- Matchmaking-Formel fehlt (Entscheidung 11).
 
 ## Verträge (Auszug, mehr in `docs/SCHNITTSTELLEN.md`)
 
@@ -88,29 +85,33 @@ Zusätzlich offen: Matchmaking-Platzhalter (erster freier Gegner), Boss-Raid und
 3. **Fusionskosten** 250 Fossilien gegenüber 2 Fossilien pro Sieg: ca. 125 Siege pro Hybrid. Passt das?
 4. **Pack-Preise** (Economy) im Verhältnis zu den Erträgen sehr hoch.
 5. **Hybrid-Level und Variante:** Level 1, Variante None (Vorschlag).
-6. **Freundeskampf** ohne Belohnung (Schutz gegen Win-Trading).
+6. **Freundeskampf** ohne Belohnung (Schutz gegen Win-Trading). Umgesetzt laut Agent 16.
 7. **Bestenlisten-Faktoren** für Varianten (1 / 1,5 / 2 / 3 / 4 / 6 / 10) als Vorschlag.
 8. **Chancen-Anzeige** und Kauffenster (10 Minuten).
 9. **Gamepass- und Produkt-IDs** sind Platzhalter `0`. Echte IDs braucht es aus Roblox.
 10. **Saison 1** startet am 01.12.2026 um 00:00 UTC. Das Datum ist bereits vergangen, bitte prüfen.
 11. **Matchmaking-Formel** (`Config/Matchmaking.luau`) passt nicht zur Level-Skalierung. Wird mit Agent 24 neu gemacht.
+12. **Aufgeben** (Agent 16): Sieger bekommt volle Belohnung (`forfeitGivesFullReward = true`). Bestätigen oder ändern.
 
 ## Noch nicht begonnen
 
-- **Welle 2 Rest:** Kampf fertigstellen (siehe oben).
-- **Welle 3** (Agenten 24–34): Matchmaking (24, Opus), Zieh-UI (25, Opus), Kampf-UI (26, Opus), Lobby-Hub (27, Sonnet), Menüs (28, Sonnet), 100 Hybrid-Modelle in 5 Paketen (29–33, Sonnet), Animationen aller Körperbauten (34, Opus). Zusätzlich fehlt die Lobby, auf die der Park (Lobby-Spawn `LobbySpawn`) und die Bestenlisten-Tafeln warten.
-- **Welle 4** (35–37): Sicherheits-Review (Fable), Balancing-Review (Opus), Abgleich mit Prompt und Designdokument (Sonnet).
-- **Ergebnisprüfung** der Welle 2 (Vertragsnamen, Doppelpunkt/Punkt, Remote-Namen, Doppelbelegung von Gutschriften bei Begleiter- und Robux-Dienst, die beide Begleiter-Slots setzen).
+- **Welle 3** (Agenten 24–34): Matchmaking (24, Opus), Zieh-UI (25, Opus), Kampf-UI (26, Opus), Lobby-Hub (27, Sonnet), Menüs (28, Sonnet), 100 Hybrid-Modelle (29–33, Sonnet), Animationen (34, Opus). Lobby fehlt noch; Park und Bestenlisten warten auf `LobbySpawn`.
+- **Welle 4** (35–37): Sicherheits-Review (Fable), Balancing-Review (Opus), Abgleich mit Prompt (Sonnet).
+- **Ergebnisprüfung** der Welle 2 (Vertragsnamen, Doppelbelegung von Gutschriften bei Begleiter- und Robux-Dienst, die beide Begleiter-Slots setzen).
 
 ## Technik und Test
 
-- Nichts ist in Roblox Studio gelaufen. Rojo ist nicht installiert (`rokit.toml` nennt rojo 7.4.4, ungeprüft). Ein Luau-Compiler ist hier nicht vorhanden. Die Prüfungen waren Struktur-Checks und Python-Nachrechnungen.
-- Test-Checklisten stehen in den Dokus unter `docs/systeme/*.md` (Abschnitt Studio-Test) und in `docs/speichern.md`.
-- Auslastung: Das Wochenlimit war bei ca. 98 % (Stand 06.12.2026), Reset am 07.12.2026 um 09:00 UTC. Extra-Nutzung war aus. Deshalb wurde Agent 16 gestoppt.
+- Nichts ist in Roblox Studio getestet. Rojo 7.4.4 ist über Rokit installiert (`C:\Users\Gamin\.rokit\bin\rojo.exe`, noch nicht im PATH). Das Rojo-Studio-Plugin ist installiert. Verbindung mit Studio ist möglich (`rojo serve`, dann Plugin „Connect“).
+- `rojo build default.project.json -o <Datei>` läuft fehlerfrei (letzter Stand nach Agent 16).
+- Ein Luau-Compiler ist nicht vorhanden. Prüfungen waren Struktur-Checks, grep und Lesen.
+- Test-Checklisten: `docs/systeme/*.md` (Abschnitt Studio-Test) und `docs/speichern.md`.
+- Wochenlimit: Reset am 07.12.2026 um 09:00 UTC.
+- **Regel:** Scripts nur in den Dateien ändern. Studio-Änderungen werden von Rojo nicht zurückgeschrieben und beim nächsten Sync überschrieben.
 
 ## Wie weitermachen
 
-1. Diese Datei lesen, dann committen (siehe oben).
-2. Kampf-Dienst fertigstellen: `init.luau`, Vertragsfunktionen mit Punkt, `InBattle`, `cancelTrade`.
-3. Designer-Entscheidungen 1–11 klären (siehe oben).
-4. Welle 3 starten (Agenten 24–34), dann Welle 4.
+1. Diese Datei lesen. Prüfen: `git status`, `git log -1`.
+2. Lokale Änderungen des Kampf-Dienstes committen (Agent 16), dann pushen, falls gewünscht.
+3. Designer-Entscheidungen 1–12 klären (siehe oben).
+4. Kampf-Client (Welle 3, Agent 26) mit den Remote-Konstanten aus `Events.luau` bauen.
+5. Welle 3 (Agenten 24–34), dann Welle 4.

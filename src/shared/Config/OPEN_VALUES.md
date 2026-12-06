@@ -54,3 +54,31 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Suchfenster | ±10 %, alle 5 s +10 %, max. ±60 % | `Matchmaking.luau` (`search`) |
 | Bot | nach 20 s Wartezeit, Stärke ±5 %, 15 % Fehler pro Kreis, 35 % verpasster Block | `Matchmaking.luau` (`bot`) |
 | Zeitspannen der Portale (Anzeigetext) | Trias 252-201, Jura 201-145, Kreide 145-66 Mio. Jahre | `Portals.luau` (`eraText`) |
+
+## Von Agent 16 gesetzt (Kampfsystem, im Prompt nicht festgelegt)
+
+Alle in `Battle.luau`, ausser wo anders vermerkt.
+
+| Wert | Standard | Schlüssel |
+|---|---|---|
+| Server-Takt, Vorlauf, Pause nach K.O. | 0.1 s, 3 s, 1.5 s | `tickSeconds`, `startCountdownSeconds`, `koSwapSeconds` |
+| Längster Simulationsschritt nach einem Server-Ruckler | 0.3 s | `maxStepSeconds` |
+| Schadens-Streuung, globaler Schadensfaktor | ±5 %, ×1.0 | `damageVariance`, `damageScale` |
+| Raserei und hartes Zeitlimit | ab 150 s +2 % Schaden pro Sekunde, Ende nach 300 s (mehr Rest-HP gewinnt) | `enrage`, `maxDurationSeconds` |
+| Kombo-Muster | Vorlauf 0.4 s, Abstand 0.45–0.7 s, Einschlag 0.8 s nach dem letzten Kreis | `combo` |
+| Block: Abstand zwischen Eingaben, Sperre nach Drücken ohne Vorwarnung | 0.6 s, 2 s | `block.cooldownSeconds`, `block.whiffLockSeconds` |
+| Super: Vorlauf, automatisches Auslösen | 1.8 s, aus (Spieler löst selbst aus) | `super.windupSeconds`, `super.autoFireSeconds` |
+| Netzwerk: Rückdatierung einer Eingabe, Zukunfts-Toleranz | höchstens 0.4 s, 0.05 s | `netcode` |
+| Anfragen pro Sekunde | Tipp 12, Block 4, Super 2, Lobby 2, Abfrage 3 | `rateLimits` |
+| Makro-Schutz | 12 Tipps, Streuung unter 6 ms = auffällig, dann 300 s lang höchstens "Gut"; 5 unmögliche Meldungen pro Kampf | `antiCheat` |
+| Aufgeben / Verlassen | Verlierer bekommt nur die Niederlage, 20 s Sperre für die Suche | `forfeit` |
+| Sieg durch Verlassen des Gegners | volle Belohnung (laut Prompt). Bei `false`: Sieg zählt, aber ohne Währung/XP/Pass-XP | `forfeitGivesFullReward` |
+| Abbruch beim Herunterfahren des Servers | keine Wertung (kein Sieg, keine Niederlage, keine Belohnung) | im Code (`BattleService`) |
+| Speichern nach einem Kampf mit Belohnung | ja (im Hintergrund) | `saveAfterBattle` |
+| Test-Warteschlange (Platzhalter bis Agent 24) | erster freier Gegner, Bot nach 20 s, Bot-Können 0.35–0.7 | `testQueue` |
+| Bot-Team (Platzhalter bis Agent 24) | je Spieler-Dino ein zufälliger Dino derselben Seltenheit, gleiche Variante, Level ±5 % | im Code, Streuung aus `Matchmaking.luau` (`bot.strengthVariance`) |
+| Bot-Kampf | zählt wie ein 1v1 (volle Belohnung) | `modes.Ranked1v1` |
+| Freundeskampf | Einladung an jeden Spieler auf demselben Server (keine Prüfung der Roblox-Freundschaft), 30 s gültig | `friendInvite` |
+| Boss-Raid | ein Warteraum pro Server, 10 s Countdown ab 2 Spielern, zufälliger Boss, Trost-XP 30 je Dino bei Niederlage | `bossRaid` |
+| Team-Auswahl | gesperrt im Kampf und während eines Handels; die Reihenfolge im Team ist die Reihenfolge im Kampf | im Code (`BattleService`, Remote `SetTeam`) |
+| Texte für Spieler (Fehlermeldungen) | Deutsch, Schlüssel = Fehlercode | `messages` |

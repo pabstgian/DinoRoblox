@@ -25,7 +25,7 @@
 	  Enter        ref, dinoIndex, hp                      Dino betritt das Feld
 	  Hit          attackerRef, targetRef, amount, hpAfter, kind, flags
 	                                                        Schadenszahl. kind = Events.HitKind, flags = Summe aus Events.HitFlag
-	  Heal         ref, amount, hpAfter
+	  Heal         ref, dinoIndex, amount, hpAfter         dinoIndex: auch Dinos auf der Bank können heilen (OnKOHeal)
 	  Status       ref, statusId, seconds, value            seconds > 0: läuft so lange; -1: dauerhaft; 0: entfernt
 	  KO           ref, dinoIndex, nextDinoIndex, enterAt   nextDinoIndex 0 = kein Dino mehr
 	  Charge       ref, charge (0..1), ratePerSecond        Spezial-Ladung; zwischen zwei Meldungen: charge + rate × Zeit
@@ -42,9 +42,91 @@
 	  Rating       patternId, circleIndex, ratingIndex      1 = Perfekt, 2 = Gut, 3 = Verpasst
 	  BlockWarning attackerRef, impactAt, isSuper           gegnerische Spezial blitzt rot auf
 	  BlockResult  success, code                            code = Events.BlockCode
+
+	REMOTES (System "Battle", alle über Shared.Net; Namen stehen in Events.Remote / Events.RemoteFunction)
+
+	    local Net = require(ReplicatedStorage.Shared.Net)
+	    local tap = Net.event(Events.System, Events.Remote.Tap)
+	    local joinQueue = Net.func(Events.System, Events.RemoteFunction.JoinQueue)
+
+	Antwort jeder RemoteFunction: { ok = boolean, code = string?, message = string? (Deutsch), … }.
+	Zeiten, die der Client meldet, sind Server-Zeit (Rules.now() im Moment der Eingabe).
+
+	RemoteEvents, Server -> Client:
+	  Started         (info)            Kampf gefunden. info = { battleId, mode, arena, startAt, you (ref),
+	                                    yourSide, units = { { ref, side, slot, name, userId?, isYou, active,
+	                                    onField, enterAt, defeated, super, dinos = { … } }, … } }
+	                                    dinos[i] = { id, variant, level, rarity, hybrid, fossil, special, maxHp, hp,
+	                                    alive, charge, boss? }. Der erste Angriff fällt frühestens bei startAt.
+	  Events          (battleId, list)  höchstens eine Nachricht pro Takt, list = Ereignisse (siehe oben)
+	  Ended           (result)          result = { battleId, mode, reason (Events.EndReason), winnerSide (0 = keiner),
+	                                    yourSide, won, forfeited, duration, message?, victoryAnimation?,
+	                                    rewards = { granted, currency, xpPerDino, seasonXp, countsForLuck,
+	                                    winStreak }, stats = { perfect, good, missed, blocks, blockFails,
+	                                    specialsTaken, damage } }
+	  QueueState      (state)           state = { searching = boolean, since = Server-Zeit?, code?, message? }
+	  Notice          (info)            info = { code, message }  Hinweis ausserhalb einer Antwort
+	  InviteReceived  (info)            info = { fromUserId, fromName, expiresAt }  Freundeskampf-Einladung
+	  InviteClosed    (info)            info = { fromUserId, toUserId, code, message }  abgelehnt/abgelaufen/zurückgezogen
+	  RaidLobby       (state)           state = { joined, players = { { userId, name }, … }, minPlayers,
+	                                    maxPlayers, startsAt = Server-Zeit? }
+
+	RemoteEvents, Client -> Server (keine Antwort; das Ergebnis kommt als Ereignis in "Events"):
+	  Tap             (battleId, patternId, circleIndex, tapTime)   Kreis angetippt
+	  Block           (battleId, pressTime)                         Block gedrückt
+	  Super           (battleId)                                    Super-Fähigkeit auslösen (Leiste voll)
+	  Forfeit         (battleId)                                    aufgeben
+
+	RemoteFunctions, Client -> Server:
+	  GetState            ()                 -> { ok, inBattle, battle = info wie bei Started?, searching,
+	                                              inRaidLobby, team = { uid, … }, teamOk, teamCode?, teamMessage? }
+	  SetTeam             (uids)             -> { ok, team }      0 bis 3 eigene uids (Reihenfolge = Kampf-Reihenfolge)
+	  JoinQueue           ()                 -> { ok }            1v1-Suche (Platzhalter bis Agent 24)
+	  LeaveQueue          ()                 -> { ok }
+	  InviteFriend        (targetUserId)     -> { ok }            Freundeskampf anbieten
+	  RespondInvite       (fromUserId, accept) -> { ok, battleId? }
+	  CancelInvite        ()                 -> { ok }
+	  JoinRaid            ()                 -> { ok }            Raid-Warteraum
+	  LeaveRaid           ()                 -> { ok }
+	  SetVictoryAnimation (animationId)      -> { ok }            id aus Config.Battle.victoryAnimations
 ]]
 
 local Events = {}
+
+--- System-Name für Shared.Net (Ordner ReplicatedStorage.Remotes.Battle).
+Events.System = "Battle"
+
+--- Namen der RemoteEvents (Net.event(Events.System, name)).
+Events.Remote = {
+	-- Server -> Client
+	Started = "Started",
+	Events = "Events",
+	Ended = "Ended",
+	QueueState = "QueueState",
+	Notice = "Notice",
+	InviteReceived = "InviteReceived",
+	InviteClosed = "InviteClosed",
+	RaidLobby = "RaidLobby",
+	-- Client -> Server
+	Tap = "Tap",
+	Block = "Block",
+	Super = "Super",
+	Forfeit = "Forfeit",
+}
+
+--- Namen der RemoteFunctions (Net.func(Events.System, name)).
+Events.RemoteFunction = {
+	GetState = "GetState",
+	SetTeam = "SetTeam",
+	JoinQueue = "JoinQueue",
+	LeaveQueue = "LeaveQueue",
+	InviteFriend = "InviteFriend",
+	RespondInvite = "RespondInvite",
+	CancelInvite = "CancelInvite",
+	JoinRaid = "JoinRaid",
+	LeaveRaid = "LeaveRaid",
+	SetVictoryAnimation = "SetVictoryAnimation",
+}
 
 Events.Type = {
 	Enter = 1,
