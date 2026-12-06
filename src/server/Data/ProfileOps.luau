@@ -1,0 +1,1143 @@
+--!strict
+--[[
+	Data/ProfileOps.luau – alle Änderungen an einem Profil als reine, geprüfte Operationen.
+
+	Regeln für JEDE Funktion hier:
+	- Sie arbeitet nur auf der übergebenen Profil-Tabelle und wartet nie (kein Yield).
+	  Dadurch ist jede Operation unteilbar: erst alles prüfen, dann alles ändern.
+	- Schlägt die Prüfung fehl, wird NICHTS geändert und ein Fehlercode (Text) zurückgegeben.
+	- Sie weiss nichts von Spielern, Sitzungen oder DataStores (das macht Sessions/init).
+
+	Andere Systeme rufen diese Funktionen nicht direkt auf, sondern über die API in init.luau.
+
+	Fehlercodes: "invalidArgument", "invalidDinoId", "unknownDinoId", "invalidVariant",
+	"invalidLevel", "invalidXp", "invalidAmount", "inventoryFull", "notOwned", "inTrade",
+	"locked", "duplicate", "insufficientFunds", "tooMany", "alreadyClaimed", "notPremium",
+	"alreadyFossilized", "levelTooLow", "limitReached", "noStock", "pendingLimit".
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(script.Parent.DataConfig)
+local Util = require(script.Parent.Util)
+
+local ProfileTypes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Types"):WaitForChild("Profile"))
+
+type Profile = ProfileTypes.Profile
+type DinoInstance = ProfileTypes.DinoInstance
+
+--- Beschreibung eines neuen Dinos. Die uid vergibt immer der Daten-Dienst.
+export type DinoSpec = {
+	dinoId: string,
+	variant: string?, -- Standard "None"
+	level: number?, -- Standard 1
+	xp: number?, -- Standard 0
+	isHybrid: boolean?, -- Standard false
+	fossilized: boolean?, -- Standard false
+}
+
+--- Auftrag für ProfileOps.exchange (alles oder nichts).
+export type ExchangeRequest = {
+	remove: { string }?, -- uids, die verbraucht werden
+	spend: number?, -- Zweitwährung, die abgezogen wird
+	earn: number?, -- Zweitwährung, die gutgeschrieben wird
+	add: { DinoSpec }?, -- neue Dinos
+	allowLocked: boolean?, -- true: auch vom Spieler geschützte Dinos entfernen
+}
+
+export type BattleOptions = {
+	countsForRecord: boolean?, -- Standard true: zählt für wins/losses
+	countsForStreak: boolean?, -- Standard true: zählt für die Siegesserie
+	countsForLuck: boolean?, -- Standard true: Sieg zählt für luckWins
+}
+
+local ProfileOps = {}
+
+---------------------------------------------------------------------------
+-- Prüfer für Dino-IDs (optional, von aussen gesetzt)
+---------------------------------------------------------------------------
+
+local dinoIdValidator: ((dinoId: string, isHybrid: boolean) -> boolean)? = nil
+
+--- Setzt eine Zusatzprüfung für Dino-IDs (z. B. gegen die Listen in Shared.Config/Shared.Data).
+--- Ohne Prüfer wird nur das Format geprüft (Buchstaben, Ziffern, Unterstrich).
+function ProfileOps.setDinoIdValidator(validator: ((dinoId: string, isHybrid: boolean) -> boolean)?)
+	dinoIdValidator = validator
+end
+
+---------------------------------------------------------------------------
+-- Zählen und Plätze
+---------------------------------------------------------------------------
+
+-- Anzahl Dinos pro Profil-Tabelle (wird nicht gespeichert; schwache Schlüssel).
+local dinoCounts: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+--- Zählt die Dinos neu durch (nach direkten Änderungen an profile.dinos nötig).
+function ProfileOps.recount(profile: Profile): number
+	local count = 0
+	for _ in profile.dinos do
+		count += 1
+	end
+	dinoCounts[profile] = count
+	return count
+end
+
+function ProfileOps.getDinoCount(profile: Profile): number
+	local count = dinoCounts[profile]
+	if count == nil then
+		return ProfileOps.recount(profile)
+	end
+	return count
+end
+
+--- Plätze, die für eingehende Dinos offener Handel reserviert sind.
+function ProfileOps.getReservedSlots(profile: Profile): number
+	local reserved = 0
+	for _, pending in profile.pendingTrades do
+		local net = pending.receiveCount - #pending.give
+		if net > 0 then
+			reserved += net
+		end
+	end
+	return reserved
+end
+
+--- Freie Inventarplätze (nie negativ).
+function ProfileOps.getFreeSlots(profile: Profile): number
+	local free = profile.inventorySlots - ProfileOps.getDinoCount(profile) - ProfileOps.getReservedSlots(profile)
+	return math.max(0, free)
+end
+
+---------------------------------------------------------------------------
+-- Interne Bausteine
+---------------------------------------------------------------------------
+
+local function removeFromList(list: { string }, uid: string)
+	local index = table.find(list, uid)
+	while index do
+		table.remove(list, index)
+		index = table.find(list, uid)
+	end
+end
+
+--- Prüft eine uid-Liste: echte Liste aus Texten, ohne Doppelte, höchstens maxLength.
+local function checkUidList(uids: any, maxLength: number): (boolean, string?)
+	if type(uids) ~= "table" or not Util.isArray(uids) then
+		return false, "invalidArgument"
+	end
+	if #uids > maxLength then
+		return false, "tooMany"
+	end
+	local seen: { [string]: boolean } = {}
+	for _, uid in uids do
+		if type(uid) ~= "string" then
+			return false, "invalidArgument"
+		end
+		if seen[uid] then
+			return false, "duplicate"
+		end
+		seen[uid] = true
+	end
+	return true, nil
+end
+
+local function markLexiconRaw(profile: Profile, dinoId: string, variant: string, isHybrid: boolean): boolean
+	local book = if isHybrid then profile.lexicon.hybrids else profile.lexicon.dinos
+	local entry = book[dinoId]
+	if entry == nil then
+		entry = {}
+		book[dinoId] = entry
+	end
+	if entry[variant] then
+		return false
+	end
+	entry[variant] = true
+	return true
+end
+
+--- Baut aus einer Beschreibung einen fertigen Dino (mit neuer uid) oder liefert einen Fehlercode.
+local function buildDino(profile: Profile, spec: any, now: number): (DinoInstance?, string?)
+	if type(spec) ~= "table" then
+		return nil, "invalidArgument"
+	end
+
+	local dinoId = spec.dinoId
+	if not Util.isIdString(dinoId, Config.MaxIdLength) then
+		return nil, "invalidDinoId"
+	end
+	if spec.isHybrid ~= nil and type(spec.isHybrid) ~= "boolean" then
+		return nil, "invalidArgument"
+	end
+	if spec.fossilized ~= nil and type(spec.fossilized) ~= "boolean" then
+		return nil, "invalidArgument"
+	end
+	local isHybrid = spec.isHybrid == true
+	if dinoIdValidator and not dinoIdValidator(dinoId, isHybrid) then
+		return nil, "unknownDinoId"
+	end
+
+	local variant = if spec.variant == nil then "None" else spec.variant
+	if type(variant) ~= "string" or not Config.Variants[variant] then
+		return nil, "invalidVariant"
+	end
+
+	local level = if spec.level == nil then 1 else spec.level
+	if not Util.isInteger(level) or level < 1 or level > Config.MaxDinoLevel then
+		return nil, "invalidLevel"
+	end
+
+	local xp = if spec.xp == nil then 0 else spec.xp
+	if not Util.isFiniteNumber(xp) or xp < 0 or xp > Config.MaxDinoXp then
+		return nil, "invalidXp"
+	end
+
+	local uid = Util.newId()
+	while profile.dinos[uid] ~= nil do
+		uid = Util.newId()
+	end
+
+	local dino: DinoInstance = {
+		uid = uid,
+		dinoId = dinoId,
+		variant = variant,
+		level = level,
+		xp = math.floor(xp),
+		fossilized = spec.fossilized == true,
+		isHybrid = isHybrid,
+		obtainedAt = now,
+	}
+	return dino, nil
+end
+
+--- Trägt einen fertigen Dino ein. Rückgabe: true, wenn das Lexikon dadurch einen neuen Eintrag bekam.
+local function insertDino(profile: Profile, dino: DinoInstance): boolean
+	local count = ProfileOps.getDinoCount(profile)
+	profile.dinos[dino.uid] = dino
+	dinoCounts[profile] = count + 1
+	local highest = profile.stats.highestLevel or 0
+	if dino.level > highest then
+		profile.stats.highestLevel = dino.level
+	end
+	return markLexiconRaw(profile, dino.dinoId, dino.variant, dino.isHybrid)
+end
+
+--- Löscht einen Dino samt aller Verweise (Team, Begleiter, Park). Ohne Prüfung.
+local function deleteDino(profile: Profile, uid: string)
+	if profile.dinos[uid] == nil then
+		return
+	end
+	local count = ProfileOps.getDinoCount(profile)
+	removeFromList(profile.team, uid)
+	removeFromList(profile.companions, uid)
+	for slotKey, placement in profile.park.placements do
+		if placement.uid == uid then
+			profile.park.placements[slotKey] = nil
+		end
+	end
+	profile.dinos[uid] = nil
+	dinoCounts[profile] = count - 1
+end
+
+local function checkRemovable(profile: Profile, uid: any, allowLocked: boolean): (boolean, string?)
+	if type(uid) ~= "string" then
+		return false, "invalidArgument"
+	end
+	local dino = profile.dinos[uid]
+	if dino == nil then
+		return false, "notOwned"
+	end
+	if dino.tradeId ~= nil then
+		return false, "inTrade"
+	end
+	if dino.locked == true and not allowLocked then
+		return false, "locked"
+	end
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Dinos
+---------------------------------------------------------------------------
+
+--[[
+	Fügt mehrere Dinos hinzu (alle oder keinen).
+	Rückgabe bei Erfolg: (uids, nil, isNew) – isNew[i] == true, wenn Dino i einen neuen
+	Lexikon-Eintrag ergab. Bei Fehler: (nil, Fehlercode).
+]]
+function ProfileOps.addDinos(
+	profile: Profile,
+	specs: any,
+	now: number,
+	ignoreCapacity: boolean?
+): ({ string }?, string?, { boolean }?)
+	if type(specs) ~= "table" or not Util.isArray(specs) or #specs == 0 then
+		return nil, "invalidArgument", nil
+	end
+	if #specs > Config.MaxDinosPerCall then
+		return nil, "tooMany", nil
+	end
+
+	local built: { DinoInstance } = {}
+	for index = 1, #specs do
+		local dino, err = buildDino(profile, specs[index], now)
+		if dino == nil then
+			return nil, err, nil
+		end
+		built[index] = dino
+	end
+
+	if not ignoreCapacity and ProfileOps.getFreeSlots(profile) < #built then
+		return nil, "inventoryFull", nil
+	end
+
+	local uids: { string } = {}
+	local isNew: { boolean } = {}
+	for index, dino in built do
+		uids[index] = dino.uid
+		isNew[index] = insertDino(profile, dino)
+	end
+	return uids, nil, isNew
+end
+
+--[[
+	Entfernt mehrere Dinos (alle oder keinen). Dinos im Handel können nie entfernt werden,
+	vom Spieler geschützte nur mit allowLocked.
+	Rückgabe: (true, nil, entfernteDinos) oder (false, Fehlercode).
+]]
+function ProfileOps.removeDinos(
+	profile: Profile,
+	uids: any,
+	allowLocked: boolean?
+): (boolean, string?, { DinoInstance }?)
+	local okList, listErr = checkUidList(uids, Config.MaxDinosPerCall)
+	if not okList then
+		return false, listErr, nil
+	end
+	if #uids == 0 then
+		return false, "invalidArgument", nil
+	end
+	for _, uid in uids do
+		local ok, err = checkRemovable(profile, uid, allowLocked == true)
+		if not ok then
+			return false, err, nil
+		end
+	end
+
+	local removed: { DinoInstance } = {}
+	for _, uid in uids do
+		table.insert(removed, profile.dinos[uid])
+		deleteDino(profile, uid)
+	end
+	return true, nil, removed
+end
+
+--[[
+	Tausch in einem Schritt (alles oder nichts): Dinos verbrauchen, Währung abziehen und
+	gutschreiben, neue Dinos hinzufügen. Für Fusion, Verkauf und Pack-Kauf.
+	Rückgabe: (true, nil, neueUids, isNew) oder (false, Fehlercode).
+]]
+function ProfileOps.exchange(
+	profile: Profile,
+	request: any,
+	now: number
+): (boolean, string?, { string }?, { boolean }?)
+	if type(request) ~= "table" then
+		return false, "invalidArgument", nil, nil
+	end
+
+	local removeUids: { string } = request.remove or {}
+	local addSpecs: { any } = request.add or {}
+	local spend: number = if request.spend == nil then 0 else request.spend
+	local earn: number = if request.earn == nil then 0 else request.earn
+	local allowLocked = request.allowLocked == true
+
+	-- 1. Prüfen
+	local okList, listErr = checkUidList(removeUids, Config.MaxDinosPerCall)
+	if not okList then
+		return false, listErr, nil, nil
+	end
+	for _, uid in removeUids do
+		local ok, err = checkRemovable(profile, uid, allowLocked)
+		if not ok then
+			return false, err, nil, nil
+		end
+	end
+
+	if not Util.isInteger(spend) or spend < 0 or not Util.isInteger(earn) or earn < 0 then
+		return false, "invalidAmount", nil, nil
+	end
+	if profile.currency < spend then
+		return false, "insufficientFunds", nil, nil
+	end
+
+	if type(addSpecs) ~= "table" or not Util.isArray(addSpecs) then
+		return false, "invalidArgument", nil, nil
+	end
+	if #addSpecs > Config.MaxDinosPerCall then
+		return false, "tooMany", nil, nil
+	end
+	local built: { DinoInstance } = {}
+	for index = 1, #addSpecs do
+		local dino, err = buildDino(profile, addSpecs[index], now)
+		if dino == nil then
+			return false, err, nil, nil
+		end
+		built[index] = dino
+	end
+	if ProfileOps.getFreeSlots(profile) + #removeUids < #built then
+		return false, "inventoryFull", nil, nil
+	end
+
+	-- 2. Ändern (ab hier kann nichts mehr fehlschlagen)
+	for _, uid in removeUids do
+		deleteDino(profile, uid)
+	end
+	profile.currency = math.min(profile.currency - spend + earn, Config.MaxCurrency)
+
+	local uids: { string } = {}
+	local isNew: { boolean } = {}
+	for index, dino in built do
+		uids[index] = dino.uid
+		isNew[index] = insertDino(profile, dino)
+	end
+	return true, nil, uids, isNew
+end
+
+--- Setzt Level und XP eines Dinos. Nicht möglich, solange der Dino im Handel steckt.
+function ProfileOps.setDinoProgress(profile: Profile, uid: any, level: any, xp: any): (boolean, string?)
+	if type(uid) ~= "string" then
+		return false, "invalidArgument"
+	end
+	local dino = profile.dinos[uid]
+	if dino == nil then
+		return false, "notOwned"
+	end
+	if dino.tradeId ~= nil then
+		return false, "inTrade"
+	end
+	if not Util.isInteger(level) or level < 1 or level > Config.MaxDinoLevel then
+		return false, "invalidLevel"
+	end
+	if not Util.isFiniteNumber(xp) or xp < 0 or xp > Config.MaxDinoXp then
+		return false, "invalidXp"
+	end
+	dino.level = level
+	dino.xp = math.floor(xp)
+	local highest = profile.stats.highestLevel or 0
+	if level > highest then
+		profile.stats.highestLevel = level
+	end
+	return true, nil
+end
+
+--- Setzt oder löst den Spieler-Schutz eines Dinos.
+function ProfileOps.setDinoLocked(profile: Profile, uid: any, locked: any): (boolean, string?)
+	if type(uid) ~= "string" or type(locked) ~= "boolean" then
+		return false, "invalidArgument"
+	end
+	local dino = profile.dinos[uid]
+	if dino == nil then
+		return false, "notOwned"
+	end
+	if dino.tradeId ~= nil then
+		return false, "inTrade"
+	end
+	dino.locked = if locked then true else nil
+	return true, nil
+end
+
+--- Fossilisiert einen Dino auf Max-Level: setzt das Kennzeichen und legt eine Trophäe an.
+function ProfileOps.fossilizeDino(profile: Profile, uid: any, now: number): (boolean, string?)
+	if type(uid) ~= "string" then
+		return false, "invalidArgument"
+	end
+	local dino = profile.dinos[uid]
+	if dino == nil then
+		return false, "notOwned"
+	end
+	if dino.tradeId ~= nil then
+		return false, "inTrade"
+	end
+	if dino.fossilized then
+		return false, "alreadyFossilized"
+	end
+	if dino.level < Config.FossilizeRequiredLevel then
+		return false, "levelTooLow"
+	end
+	if #profile.fossilTrophies >= Config.MaxFossilTrophies then
+		return false, "limitReached"
+	end
+
+	dino.fossilized = true
+	table.insert(profile.fossilTrophies, {
+		dinoId = dino.dinoId,
+		variant = dino.variant,
+		isHybrid = dino.isHybrid,
+		fossilizedAt = now,
+	})
+	profile.stats.fossilized = (profile.stats.fossilized or 0) + 1
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Inventarplätze
+---------------------------------------------------------------------------
+
+--- Setzt die Zahl der Inventarplätze. Schrumpft nie, höchstens MaxInventorySlots.
+function ProfileOps.setInventorySlots(profile: Profile, slots: any): (boolean, string?)
+	if not Util.isInteger(slots) or slots < 1 then
+		return false, "invalidAmount"
+	end
+	local target = math.min(slots, Config.MaxInventorySlots)
+	if target > profile.inventorySlots then
+		profile.inventorySlots = target
+	end
+	return true, nil
+end
+
+--- Erhöht die Zahl der Inventarplätze um `amount` (höchstens bis MaxInventorySlots).
+function ProfileOps.addInventorySlots(profile: Profile, amount: any): (boolean, string?)
+	if not Util.isInteger(amount) or amount < 1 then
+		return false, "invalidAmount"
+	end
+	profile.inventorySlots = math.min(profile.inventorySlots + amount, Config.MaxInventorySlots)
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Zweitwährung
+---------------------------------------------------------------------------
+
+function ProfileOps.addCurrency(profile: Profile, amount: any): (boolean, string?)
+	if not Util.isInteger(amount) or amount < 0 then
+		return false, "invalidAmount"
+	end
+	profile.currency = math.min(profile.currency + amount, Config.MaxCurrency)
+	return true, nil
+end
+
+--- Zieht Währung ab. Schlägt fehl (ohne Änderung), wenn nicht genug da ist. Wird nie negativ.
+function ProfileOps.spendCurrency(profile: Profile, amount: any): (boolean, string?)
+	if not Util.isInteger(amount) or amount < 0 then
+		return false, "invalidAmount"
+	end
+	if profile.currency < amount then
+		return false, "insufficientFunds"
+	end
+	profile.currency -= amount
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Team, Begleiter, Park
+---------------------------------------------------------------------------
+
+local function checkOwnedList(profile: Profile, uids: any, maxLength: number): (boolean, string?)
+	local okList, listErr = checkUidList(uids, maxLength)
+	if not okList then
+		return false, listErr
+	end
+	for _, uid in uids do
+		local dino = profile.dinos[uid]
+		if dino == nil then
+			return false, "notOwned"
+		end
+		if dino.tradeId ~= nil then
+			return false, "inTrade"
+		end
+	end
+	return true, nil
+end
+
+--- Setzt das Kampf-Team: 0 bis TeamSize eigene Dinos, ohne Doppelte.
+function ProfileOps.setTeam(profile: Profile, uids: any): (boolean, string?)
+	local ok, err = checkOwnedList(profile, uids, Config.TeamSize)
+	if not ok then
+		return false, err
+	end
+	profile.team = table.clone(uids)
+	return true, nil
+end
+
+--- Setzt die Begleiter: höchstens companionSlots eigene Dinos, ohne Doppelte.
+function ProfileOps.setCompanions(profile: Profile, uids: any): (boolean, string?)
+	local ok, err = checkOwnedList(profile, uids, profile.companionSlots)
+	if not ok then
+		return false, err
+	end
+	profile.companions = table.clone(uids)
+	return true, nil
+end
+
+--- Setzt die Zahl der Begleiter-Slots (0..MaxCompanionSlots). Überzählige Begleiter werden abgelegt.
+function ProfileOps.setCompanionSlots(profile: Profile, slots: any): (boolean, string?)
+	if not Util.isInteger(slots) or slots < 0 or slots > Config.MaxCompanionSlots then
+		return false, "invalidAmount"
+	end
+	profile.companionSlots = slots
+	while #profile.companions > slots do
+		table.remove(profile.companions)
+	end
+	return true, nil
+end
+
+--[[
+	Stellt einen Dino auf einen Park-Platz oder räumt den Platz (placement = nil).
+	Ein Dino steht höchstens auf einem Platz: wird er neu gesetzt, wird sein alter Platz frei.
+]]
+function ProfileOps.setParkPlacement(profile: Profile, slotKey: any, placement: any): (boolean, string?)
+	if not Util.isIdString(slotKey, Config.MaxIdLength) then
+		return false, "invalidArgument"
+	end
+	local placements = profile.park.placements
+
+	if placement == nil then
+		placements[slotKey] = nil
+		return true, nil
+	end
+
+	if type(placement) ~= "table" or type(placement.uid) ~= "string" then
+		return false, "invalidArgument"
+	end
+	local dino = profile.dinos[placement.uid]
+	if dino == nil then
+		return false, "notOwned"
+	end
+	if dino.tradeId ~= nil then
+		return false, "inTrade"
+	end
+	for _, field in { "x", "z", "rotation" } do
+		local value = placement[field]
+		if value ~= nil and not Util.isFiniteNumber(value) then
+			return false, "invalidArgument"
+		end
+	end
+
+	local isNewSlot = placements[slotKey] == nil
+	local movesFromOtherSlot = false
+	for otherKey, other in placements do
+		if other.uid == placement.uid and otherKey ~= slotKey then
+			movesFromOtherSlot = true
+		end
+	end
+	if isNewSlot and not movesFromOtherSlot and Util.countKeys(placements) >= Config.MaxParkPlacements then
+		return false, "limitReached"
+	end
+
+	for otherKey, other in placements do
+		if other.uid == placement.uid and otherKey ~= slotKey then
+			placements[otherKey] = nil
+		end
+	end
+	placements[slotKey] = {
+		uid = placement.uid,
+		x = placement.x,
+		z = placement.z,
+		rotation = placement.rotation,
+	}
+	return true, nil
+end
+
+--- Räumt den ganzen Park.
+function ProfileOps.clearPark(profile: Profile): (boolean, string?)
+	profile.park.placements = {}
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Lexikon
+---------------------------------------------------------------------------
+
+--- Trägt eine Kombination ins Lexikon ein. Rückgabe: (istNeu, Fehlercode).
+function ProfileOps.markLexicon(profile: Profile, dinoId: any, variant: any, isHybrid: any): (boolean, string?)
+	if not Util.isIdString(dinoId, Config.MaxIdLength) then
+		return false, "invalidDinoId"
+	end
+	if type(variant) ~= "string" or not Config.Variants[variant] then
+		return false, "invalidVariant"
+	end
+	if type(isHybrid) ~= "boolean" then
+		return false, "invalidArgument"
+	end
+	if dinoIdValidator and not dinoIdValidator(dinoId, isHybrid) then
+		return false, "unknownDinoId"
+	end
+	return markLexiconRaw(profile, dinoId, variant, isHybrid), nil
+end
+
+---------------------------------------------------------------------------
+-- Kampf und Glück
+---------------------------------------------------------------------------
+
+--- Verbucht ein Kampfergebnis (Siege, Niederlagen, Serie, Glücks-Siege) in einem Schritt.
+function ProfileOps.recordBattleResult(profile: Profile, won: any, options: any): (boolean, string?)
+	if type(won) ~= "boolean" or (options ~= nil and type(options) ~= "table") then
+		return false, "invalidArgument"
+	end
+	local countsForRecord = options == nil or options.countsForRecord ~= false
+	local countsForStreak = options == nil or options.countsForStreak ~= false
+	local countsForLuck = options == nil or options.countsForLuck ~= false
+
+	local battle = profile.battle
+	if won then
+		if countsForRecord then
+			battle.wins += 1
+		end
+		if countsForLuck then
+			battle.luckWins += 1
+		end
+		if countsForStreak then
+			battle.winStreak += 1
+			if battle.winStreak > battle.bestWinStreak then
+				battle.bestWinStreak = battle.winStreak
+			end
+		end
+	else
+		if countsForRecord then
+			battle.losses += 1
+		end
+		if countsForStreak then
+			battle.winStreak = 0
+		end
+	end
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Saison-Pass
+---------------------------------------------------------------------------
+
+--- Stellt sicher, dass der Pass zur Saison `seasonId` gehört. Bei einer anderen Saison wird
+--- der Fortschritt zurückgesetzt. Rückgabe: (true, nil) wenn zurückgesetzt wurde,
+--- (false, nil) wenn die Saison schon stimmte, (false, Fehlercode) bei Fehler.
+function ProfileOps.startSeason(profile: Profile, seasonId: any): (boolean, string?)
+	if not Util.isIdString(seasonId, Config.MaxIdLength) then
+		return false, "invalidArgument"
+	end
+	if profile.seasonPass.seasonId == seasonId then
+		return false, nil
+	end
+	profile.seasonPass = {
+		seasonId = seasonId,
+		xp = 0,
+		premium = false,
+		claimedFree = {},
+		claimedPremium = {},
+	}
+	return true, nil
+end
+
+function ProfileOps.addSeasonXp(profile: Profile, amount: any): (boolean, string?)
+	if not Util.isInteger(amount) or amount < 0 then
+		return false, "invalidAmount"
+	end
+	profile.seasonPass.xp = math.min(profile.seasonPass.xp + amount, Config.MaxSeasonXp)
+	return true, nil
+end
+
+function ProfileOps.setSeasonPremium(profile: Profile, premium: any): (boolean, string?)
+	if type(premium) ~= "boolean" then
+		return false, "invalidArgument"
+	end
+	profile.seasonPass.premium = premium
+	return true, nil
+end
+
+--- Markiert eine Stufe als eingelöst. Schlägt fehl, wenn sie schon eingelöst ist
+--- ("alreadyClaimed") oder die Premium-Spur nicht freigeschaltet ist ("notPremium").
+--- Ob genug Pass-XP da sind, prüft der Aufrufer (er kennt die XP-Tabelle).
+function ProfileOps.claimSeasonTier(profile: Profile, track: any, tier: any): (boolean, string?)
+	if track ~= "free" and track ~= "premium" then
+		return false, "invalidArgument"
+	end
+	if not Util.isInteger(tier) or tier < 1 or tier > Config.MaxSeasonTier then
+		return false, "invalidArgument"
+	end
+	local seasonPass = profile.seasonPass
+	if track == "premium" and not seasonPass.premium then
+		return false, "notPremium"
+	end
+	local claimed = if track == "premium" then seasonPass.claimedPremium else seasonPass.claimedFree
+	if table.find(claimed, tier) then
+		return false, "alreadyClaimed"
+	end
+	table.insert(claimed, tier)
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Tränke
+---------------------------------------------------------------------------
+
+local function getOrCreatePotion(profile: Profile, potionId: any): (ProfileTypes.Potion?, string?)
+	if not Util.isIdString(potionId, Config.MaxIdLength) then
+		return nil, "invalidArgument"
+	end
+	local potion = profile.potions[potionId]
+	if potion == nil then
+		if Util.countKeys(profile.potions) >= Config.MaxPotionTypes then
+			return nil, "limitReached"
+		end
+		potion = { expiresAt = 0, stock = 0 }
+		profile.potions[potionId] = potion
+	end
+	return potion, nil
+end
+
+local function extendPotion(potion: ProfileTypes.Potion, seconds: number, now: number)
+	local base = math.max(potion.expiresAt, now)
+	potion.expiresAt = math.min(base + seconds, now + Config.MaxPotionSeconds)
+end
+
+--- Verlängert die Wirkzeit eines Tranks um `seconds` (hängt an eine laufende Wirkung an).
+--- Rückgabe: (neue Ablaufzeit als Server-Unixzeit, nil) oder (nil, Fehlercode).
+function ProfileOps.addPotionTime(profile: Profile, potionId: any, seconds: any, now: number): (number?, string?)
+	if not Util.isInteger(seconds) or seconds < 1 or seconds > Config.MaxPotionSeconds then
+		return nil, "invalidAmount"
+	end
+	local potion, err = getOrCreatePotion(profile, potionId)
+	if potion == nil then
+		return nil, err
+	end
+	extendPotion(potion, seconds, now)
+	return potion.expiresAt, nil
+end
+
+--- Legt `count` Tränke in den Vorrat (noch nicht aktiv).
+function ProfileOps.addPotionStock(profile: Profile, potionId: any, count: any): (boolean, string?)
+	if not Util.isInteger(count) or count < 1 then
+		return false, "invalidAmount"
+	end
+	local potion, err = getOrCreatePotion(profile, potionId)
+	if potion == nil then
+		return false, err
+	end
+	potion.stock = math.min(potion.stock + count, Config.MaxPotionStock)
+	return true, nil
+end
+
+--- Benutzt einen Trank aus dem Vorrat und verlängert die Wirkzeit um `seconds`.
+--- Rückgabe: (neue Ablaufzeit, nil) oder (nil, Fehlercode; "noStock" wenn keiner da ist).
+function ProfileOps.usePotionFromStock(
+	profile: Profile,
+	potionId: any,
+	seconds: any,
+	now: number
+): (number?, string?)
+	if not Util.isInteger(seconds) or seconds < 1 or seconds > Config.MaxPotionSeconds then
+		return nil, "invalidAmount"
+	end
+	if type(potionId) ~= "string" then
+		return nil, "invalidArgument"
+	end
+	local potion = profile.potions[potionId]
+	if potion == nil or potion.stock < 1 then
+		return nil, "noStock"
+	end
+	potion.stock -= 1
+	extendPotion(potion, seconds, now)
+	return potion.expiresAt, nil
+end
+
+---------------------------------------------------------------------------
+-- Kauf-Belege (ProcessReceipt)
+---------------------------------------------------------------------------
+
+function ProfileOps.hasReceipt(profile: Profile, purchaseId: any): boolean
+	return type(purchaseId) == "string" and table.find(profile.receipts, purchaseId) ~= nil
+end
+
+--- Merkt sich einen verarbeiteten Kauf. Rückgabe: (istNeu, Fehlercode).
+function ProfileOps.recordReceipt(profile: Profile, purchaseId: any): (boolean, string?)
+	if type(purchaseId) ~= "string" or #purchaseId == 0 or #purchaseId > 128 then
+		return false, "invalidArgument"
+	end
+	if table.find(profile.receipts, purchaseId) then
+		return false, nil
+	end
+	table.insert(profile.receipts, purchaseId)
+	while #profile.receipts > Config.ReceiptHistoryMax do
+		table.remove(profile.receipts, 1)
+	end
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Einstellungen, Tutorial, Statistik, Trophäen
+---------------------------------------------------------------------------
+
+--- Setzt eine Einstellung (Text bis 64 Zeichen, Zahl oder Wahrheitswert). value = nil löscht sie.
+function ProfileOps.setSetting(profile: Profile, key: any, value: any): (boolean, string?)
+	if not Util.isIdString(key, Config.MaxIdLength) then
+		return false, "invalidArgument"
+	end
+	local valueType = type(value)
+	if value == nil then
+		profile.settings[key] = nil
+		return true, nil
+	elseif valueType == "string" then
+		if #value > Config.MaxSettingStringLength or utf8.len(value) == nil then
+			return false, "invalidArgument"
+		end
+	elseif valueType == "number" then
+		if not Util.isFiniteNumber(value) then
+			return false, "invalidArgument"
+		end
+	elseif valueType ~= "boolean" then
+		return false, "invalidArgument"
+	end
+	if profile.settings[key] == nil and Util.countKeys(profile.settings) >= Config.MaxSettings then
+		return false, "limitReached"
+	end
+	profile.settings[key] = value
+	return true, nil
+end
+
+function ProfileOps.setTutorialStep(profile: Profile, step: any): (boolean, string?)
+	if not Util.isInteger(step) or step < 0 or step > 100000 then
+		return false, "invalidArgument"
+	end
+	profile.tutorial.step = step
+	return true, nil
+end
+
+function ProfileOps.setTutorialCompleted(profile: Profile, completed: any): (boolean, string?)
+	if type(completed) ~= "boolean" then
+		return false, "invalidArgument"
+	end
+	profile.tutorial.completed = completed
+	return true, nil
+end
+
+function ProfileOps.setTutorialFlag(profile: Profile, flag: any, value: any): (boolean, string?)
+	if not Util.isIdString(flag, Config.MaxIdLength) or type(value) ~= "boolean" then
+		return false, "invalidArgument"
+	end
+	local flags = profile.tutorial.flags
+	if not value then
+		flags[flag] = nil
+		return true, nil
+	end
+	if flags[flag] == nil and Util.countKeys(flags) >= Config.MaxTutorialFlags then
+		return false, "limitReached"
+	end
+	flags[flag] = true
+	return true, nil
+end
+
+local function checkStat(profile: Profile, key: any, value: any): (boolean, string?)
+	if not Util.isIdString(key, Config.MaxIdLength) or not Util.isFiniteNumber(value) then
+		return false, "invalidArgument"
+	end
+	if profile.stats[key] == nil and Util.countKeys(profile.stats) >= Config.MaxStats then
+		return false, "limitReached"
+	end
+	return true, nil
+end
+
+function ProfileOps.setStat(profile: Profile, key: any, value: any): (boolean, string?)
+	local ok, err = checkStat(profile, key, value)
+	if not ok then
+		return false, err
+	end
+	profile.stats[key] = value
+	return true, nil
+end
+
+--- Erhöht eine Statistik um `delta` (auch negativ). Rückgabe: (true, nil) oder (false, Fehlercode).
+function ProfileOps.incrementStat(profile: Profile, key: any, delta: any): (boolean, string?)
+	local ok, err = checkStat(profile, key, delta)
+	if not ok then
+		return false, err
+	end
+	local newValue = (profile.stats[key] or 0) + delta
+	if not Util.isFiniteNumber(newValue) then
+		return false, "invalidArgument"
+	end
+	profile.stats[key] = newValue
+	return true, nil
+end
+
+--- Setzt eine Statistik nur, wenn der neue Wert grösser ist (Rekorde).
+function ProfileOps.setStatMax(profile: Profile, key: any, value: any): (boolean, string?)
+	local ok, err = checkStat(profile, key, value)
+	if not ok then
+		return false, err
+	end
+	local current = profile.stats[key]
+	if current == nil or value > current then
+		profile.stats[key] = value
+	end
+	return true, nil
+end
+
+--- Vergibt eine permanente Trophäe. Rückgabe: (istNeu, Fehlercode).
+function ProfileOps.grantTrophy(profile: Profile, trophyId: any, now: number): (boolean, string?)
+	if not Util.isIdString(trophyId, Config.MaxIdLength) then
+		return false, "invalidArgument"
+	end
+	if profile.trophies[trophyId] ~= nil then
+		return false, nil
+	end
+	if Util.countKeys(profile.trophies) >= Config.MaxTrophies then
+		return false, "limitReached"
+	end
+	profile.trophies[trophyId] = now
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Handel (nur von Trade.luau benutzt)
+---------------------------------------------------------------------------
+
+--- Prüft, ob dieses Profil die genannten Dinos in einen Handel geben darf.
+function ProfileOps.checkTradeOffer(profile: Profile, uids: any): (boolean, string?)
+	local okList, listErr = checkUidList(uids, Config.TradeMaxDinosPerSide)
+	if not okList then
+		return false, listErr
+	end
+	for _, uid in uids do
+		local dino = profile.dinos[uid]
+		if dino == nil then
+			return false, "notOwned"
+		end
+		if dino.tradeId ~= nil then
+			return false, "inTrade"
+		end
+		if dino.locked == true then
+			return false, "locked"
+		end
+	end
+	if Util.countKeys(profile.pendingTrades) >= Config.MaxPendingTrades then
+		return false, "pendingLimit"
+	end
+	return true, nil
+end
+
+--- Bereitet einen Handel vor: sperrt die abzugebenden Dinos und trägt den offenen Handel ein.
+--- Vorher mit checkTradeOffer prüfen.
+function ProfileOps.prepareTrade(
+	profile: Profile,
+	tradeId: string,
+	partnerUserId: number,
+	give: { string },
+	receiveCount: number,
+	now: number
+)
+	for _, uid in give do
+		local dino = profile.dinos[uid]
+		if dino then
+			dino.tradeId = tradeId
+		end
+	end
+	profile.pendingTrades[tradeId] = {
+		partnerUserId = partnerUserId,
+		give = table.clone(give),
+		receiveCount = receiveCount,
+		createdAt = now,
+	}
+end
+
+--- true, wenn der vorbereitete Handel noch vollständig ist (Eintrag da, alle Dinos da und gesperrt).
+function ProfileOps.isTradePrepared(profile: Profile, tradeId: string): boolean
+	local pending = profile.pendingTrades[tradeId]
+	if pending == nil then
+		return false
+	end
+	for _, uid in pending.give do
+		local dino = profile.dinos[uid]
+		if dino == nil or dino.tradeId ~= tradeId then
+			return false
+		end
+	end
+	return true
+end
+
+--- Kopien der abzugebenden Dinos für das Handels-Journal (ohne Sperren).
+function ProfileOps.exportTradeDinos(profile: Profile, tradeId: string): { any }
+	local result: { any } = {}
+	local pending = profile.pendingTrades[tradeId]
+	if pending == nil then
+		return result
+	end
+	for _, uid in pending.give do
+		local dino = profile.dinos[uid]
+		if dino then
+			table.insert(result, {
+				uid = dino.uid,
+				dinoId = dino.dinoId,
+				variant = dino.variant,
+				level = dino.level,
+				xp = dino.xp,
+				fossilized = dino.fossilized,
+				isHybrid = dino.isHybrid,
+				obtainedAt = dino.obtainedAt,
+			})
+		end
+	end
+	return result
+end
+
+--- Bricht einen vorbereiteten Handel ab: Sperren lösen, Eintrag entfernen. Nichts wird übertragen.
+--- Rückgabe: true, wenn es den Eintrag gab.
+function ProfileOps.abortTrade(profile: Profile, tradeId: string): boolean
+	local pending = profile.pendingTrades[tradeId]
+	if pending == nil then
+		return false
+	end
+	for _, uid in pending.give do
+		local dino = profile.dinos[uid]
+		if dino and dino.tradeId == tradeId then
+			dino.tradeId = nil
+		end
+	end
+	profile.pendingTrades[tradeId] = nil
+	return true
+end
+
+--[[
+	Führt einen beschlossenen Handel in diesem Profil aus: eigene Dinos weg, fremde dazu.
+	Wirkt nur, solange der offene Handel noch eingetragen ist. Dadurch ist die Funktion
+	beliebig oft aufrufbar, ohne dass etwas doppelt passiert.
+	`incoming` = Dinos aus dem Journal (behalten ihre uid).
+	Rückgabe: true, wenn ausgeführt wurde.
+]]
+function ProfileOps.applyTrade(profile: Profile, tradeId: string, incoming: { any }, now: number): boolean
+	local pending = profile.pendingTrades[tradeId]
+	if pending == nil then
+		return false
+	end
+
+	for _, uid in pending.give do
+		deleteDino(profile, uid)
+	end
+
+	for _, source in incoming do
+		local valid = type(source) == "table" and type(source.uid) == "string" and type(source.dinoId) == "string"
+		if valid and profile.dinos[source.uid] == nil then
+			local level = if Util.isFiniteNumber(source.level)
+				then math.clamp(math.floor(source.level), 1, Config.MaxDinoLevel)
+				else 1
+			local xp = if Util.isFiniteNumber(source.xp)
+				then math.clamp(math.floor(source.xp), 0, Config.MaxDinoXp)
+				else 0
+			local dino: DinoInstance = {
+				uid = source.uid,
+				dinoId = source.dinoId,
+				variant = if type(source.variant) == "string" then source.variant else "None",
+				level = level,
+				xp = xp,
+				fossilized = source.fossilized == true,
+				isHybrid = source.isHybrid == true,
+				obtainedAt = now,
+			}
+			insertDino(profile, dino)
+		end
+	end
+
+	profile.pendingTrades[tradeId] = nil
+	profile.stats.tradesCompleted = (profile.stats.tradesCompleted or 0) + 1
+	return true
+end
+
+return ProfileOps

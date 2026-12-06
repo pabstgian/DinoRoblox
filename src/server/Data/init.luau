@@ -1,0 +1,787 @@
+--!strict
+--[[
+	Data/init.luau – der Spielstand-Dienst. EINZIGER Weg, Spielerdaten zu lesen und zu ändern.
+
+	    local Data = require(game:GetService("ServerScriptService").Server.Data)
+
+	Der Dienst startet sich beim ersten require() selbst (Laden beim Beitritt, Autosave,
+	Speichern beim Verlassen und bei BindToClose). Es reicht also, ihn irgendwo zu laden.
+
+	GRUNDREGELN FÜR ANDERE SYSTEME
+	- Lesen:  Data.getProfile(player) liefert das Profil (oder nil, solange nicht geladen).
+	          Die Tabelle NIE direkt ändern.
+	- Ändern: nur über die Funktionen hier. Jede prüft ihre Eingaben und ändert entweder
+	          alles oder nichts. Keine wartet (ausser saveNow, processReceipt, executeTrade,
+	          waitForProfile, readProfileAsync), deshalb sind mehrere Aufrufe direkt
+	          hintereinander zusammen unteilbar.
+	- Der Client schickt nur Wünsche. Der Server prüft und ruft dann diese Funktionen auf.
+	- Rückgaben: zuerst der Erfolg (true/false oder ein Wert), danach ein Fehlercode (Text)
+	  wie "notLoaded", "inventoryFull", "notOwned", "inTrade", "locked", "insufficientFunds".
+
+	Vollständige Beschreibung mit Beispielen: docs/speichern.md.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(script.DataConfig)
+local Migrations = require(script.Migrations)
+local ProfileOps = require(script.ProfileOps)
+local Sessions = require(script.Sessions)
+local Store = require(script.Store)
+local Trade = require(script.Trade)
+
+local ProfileTypes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Types"):WaitForChild("Profile"))
+
+type Profile = ProfileTypes.Profile
+type DinoInstance = ProfileTypes.DinoInstance
+type Session = Sessions.Session
+
+export type DinoSpec = ProfileOps.DinoSpec
+export type ExchangeRequest = ProfileOps.ExchangeRequest
+export type BattleOptions = ProfileOps.BattleOptions
+
+local Data = {}
+
+Data.Config = Config
+
+---------------------------------------------------------------------------
+-- Signale
+---------------------------------------------------------------------------
+
+--- Fire(player, profile): Profil ist geladen. Ab jetzt funktionieren alle Funktionen für den Spieler.
+Data.ProfileLoaded = Sessions.ProfileLoaded
+--- Fire(player, profile): direkt vor dem letzten Speichern. Empfänger dürfen noch ändern,
+--- müssen das aber sofort tun (ohne zu warten). Danach nimmt die API nichts mehr an.
+Data.ProfileReleasing = Sessions.ProfileReleasing
+--- Fire(player, what): das Profil wurde geändert. `what` nennt den Bereich: "dinos", "currency",
+--- "team", "companions", "park", "lexicon", "battle", "seasonPass", "potions", "receipt",
+--- "settings", "tutorial", "stats", "trophies", "inventory", "trade", "update".
+Data.ProfileChanged = Sessions.ProfileChanged
+
+---------------------------------------------------------------------------
+-- Interne Helfer
+---------------------------------------------------------------------------
+
+local function getActive(player: Player): Session?
+	if typeof(player) ~= "Instance" then
+		return nil
+	end
+	return Sessions.getActive(player)
+end
+
+--[[
+	Führt eine ProfileOps-Funktion auf dem Profil des Spielers aus und merkt die Änderung vor,
+	wenn der erste Rückgabewert "wahr" ist. Ohne geladenes Profil: (false, "notLoaded").
+]]
+local function mutate(player: Player, what: string, operation: (...any) -> ...any, ...: any): ...any
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded"
+	end
+	local results = table.pack(operation(session.profile, ...))
+	if results[1] then
+		Sessions.touch(session, what)
+	end
+	return table.unpack(results, 1, results.n)
+end
+
+--[[
+	Ruft `callback` auf und stellt fest, ob er gewartet hat.
+	Rückgabe: (status, Ergebnisse) mit status "ok" | "error" | "yielded".
+]]
+local function runWithoutYield(callback: (...any) -> ...any, ...: any): (string, { [any]: any })
+	local thread = coroutine.create(callback)
+	local results = table.pack(coroutine.resume(thread, ...))
+	if coroutine.status(thread) ~= "dead" then
+		return "yielded", results
+	end
+	if not results[1] then
+		return "error", results
+	end
+	return "ok", results
+end
+
+---------------------------------------------------------------------------
+-- Zustand und Lesen
+---------------------------------------------------------------------------
+
+--- true, wenn das Profil des Spielers geladen ist und benutzt werden darf.
+function Data.isLoaded(player: Player): boolean
+	return getActive(player) ~= nil
+end
+
+--[[
+	Liefert das Profil des Spielers zum LESEN, oder nil (noch nicht geladen, Laden
+	fehlgeschlagen oder Spieler geht gerade). Die Tabelle nicht ändern und nicht über
+	ein Warten hinweg festhalten (nach jedem Warten neu holen).
+]]
+function Data.getProfile(player: Player): Profile?
+	local session = getActive(player)
+	if session == nil then
+		return nil
+	end
+	return session.profile
+end
+
+--[[
+	Wartet, bis das Profil geladen ist, und liefert es. Liefert nil, wenn der Spieler vorher
+	geht, das Laden scheitert (der Spieler wird dann gekickt) oder `timeout` Sekunden um sind
+	(Standard 120).
+]]
+function Data.waitForProfile(player: Player, timeout: number?): Profile?
+	local deadline = os.clock() + (timeout or 120)
+	while true do
+		local session = getActive(player)
+		if session ~= nil then
+			return session.profile
+		end
+		if typeof(player) ~= "Instance" or not player:IsDescendantOf(game) then
+			return nil
+		end
+		local existing = Sessions.get(player)
+		if existing ~= nil and existing.state ~= "loading" then
+			return nil
+		end
+		if os.clock() >= deadline then
+			return nil
+		end
+		task.wait(0.1)
+	end
+end
+
+--- Setzt eine Zusatzprüfung für Dino-IDs: validator(dinoId, isHybrid) -> boolean.
+--- Ohne Prüfer wird nur das Format geprüft. nil entfernt den Prüfer.
+function Data.setDinoIdValidator(validator: ((dinoId: string, isHybrid: boolean) -> boolean)?)
+	ProfileOps.setDinoIdValidator(validator)
+end
+
+--- true, wenn in Studio der Mock-Speicher benutzt wird (nichts bleibt dauerhaft gespeichert).
+function Data.isUsingMockStore(): boolean
+	return Store.isMock()
+end
+
+---------------------------------------------------------------------------
+-- Dinos
+---------------------------------------------------------------------------
+
+function Data.hasDino(player: Player, uid: string): boolean
+	local session = getActive(player)
+	return session ~= nil and type(uid) == "string" and session.profile.dinos[uid] ~= nil
+end
+
+--- Liefert den Dino zum Lesen, oder nil.
+function Data.getDino(player: Player, uid: string): DinoInstance?
+	local session = getActive(player)
+	if session == nil or type(uid) ~= "string" then
+		return nil
+	end
+	return session.profile.dinos[uid]
+end
+
+function Data.getDinoCount(player: Player): number
+	local session = getActive(player)
+	if session == nil then
+		return 0
+	end
+	return ProfileOps.getDinoCount(session.profile)
+end
+
+--- Freie Inventarplätze (Plätze für eingehende Dinos laufender Handel sind schon abgezogen).
+function Data.getFreeSlots(player: Player): number
+	local session = getActive(player)
+	if session == nil then
+		return 0
+	end
+	return ProfileOps.getFreeSlots(session.profile)
+end
+
+--[[
+	Fügt einen Dino hinzu. Die uid erzeugt der Dienst. Der Dino wird automatisch ins Lexikon
+	eingetragen.
+	Rückgabe: (uid, nil, isNewLexiconEntry) oder (nil, Fehlercode).
+	Fehlercodes: "notLoaded", "inventoryFull", "invalidDinoId", "unknownDinoId",
+	"invalidVariant", "invalidLevel", "invalidXp", "invalidArgument".
+]]
+function Data.addDino(player: Player, spec: DinoSpec): (string?, string?, boolean?)
+	local session = getActive(player)
+	if session == nil then
+		return nil, "notLoaded", nil
+	end
+	local uids, err, isNew = ProfileOps.addDinos(session.profile, { spec }, os.time(), false)
+	if uids == nil or isNew == nil then
+		return nil, err, nil
+	end
+	Sessions.touch(session, "dinos")
+	return uids[1], nil, isNew[1]
+end
+
+--[[
+	Fügt mehrere Dinos hinzu: ALLE oder KEINEN (z. B. Triple Open, Packs).
+	Rückgabe: (uids, nil, isNew) oder (nil, Fehlercode). isNew[i] = neuer Lexikon-Eintrag.
+]]
+function Data.addDinos(player: Player, specs: { DinoSpec }): ({ string }?, string?, { boolean }?)
+	local session = getActive(player)
+	if session == nil then
+		return nil, "notLoaded", nil
+	end
+	local uids, err, isNew = ProfileOps.addDinos(session.profile, specs, os.time(), false)
+	if uids == nil then
+		return nil, err, nil
+	end
+	Sessions.touch(session, "dinos")
+	return uids, nil, isNew
+end
+
+--[[
+	Entfernt einen Dino (samt Verweisen in Team, Begleitern und Park).
+	Dinos im Handel ("inTrade") können nie entfernt werden. Vom Spieler geschützte Dinos
+	("locked") nur mit allowLocked = true.
+	Rückgabe: (true, nil, entfernterDino) oder (false, Fehlercode).
+]]
+function Data.removeDino(player: Player, uid: string, allowLocked: boolean?): (boolean, string?, DinoInstance?)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded", nil
+	end
+	local ok, err, removed = ProfileOps.removeDinos(session.profile, { uid }, allowLocked)
+	if not ok or removed == nil then
+		return false, err, nil
+	end
+	Sessions.touch(session, "dinos")
+	return true, nil, removed[1]
+end
+
+--- Entfernt mehrere Dinos: ALLE oder KEINEN. Rückgabe: (true, nil, entfernteDinos) oder (false, Fehlercode).
+function Data.removeDinos(
+	player: Player,
+	uids: { string },
+	allowLocked: boolean?
+): (boolean, string?, { DinoInstance }?)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded", nil
+	end
+	local ok, err, removed = ProfileOps.removeDinos(session.profile, uids, allowLocked)
+	if not ok then
+		return false, err, nil
+	end
+	Sessions.touch(session, "dinos")
+	return true, nil, removed
+end
+
+--[[
+	Tausch in EINEM unteilbaren Schritt: Dinos verbrauchen, Währung abziehen/gutschreiben,
+	neue Dinos hinzufügen. Entweder passiert alles oder nichts.
+
+	    request = {
+	        remove = { uid, ... },       -- optional
+	        spend = 250,                 -- optional, Zweitwährung
+	        earn = 0,                    -- optional
+	        add = { { dinoId = ..., variant = ..., isHybrid = ... }, ... },   -- optional
+	        allowLocked = false,         -- optional
+	    }
+
+	Rückgabe: (true, nil, neueUids, isNew) oder (false, Fehlercode).
+	Für Fusion (2 Eltern + Kosten -> Hybrid), Verkauf (Dinos -> Währung), Pack-Kauf (Währung -> Dinos).
+]]
+function Data.exchange(player: Player, request: ExchangeRequest): (boolean, string?, { string }?, { boolean }?)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded", nil, nil
+	end
+	local ok, err, uids, isNew = ProfileOps.exchange(session.profile, request, os.time())
+	if not ok then
+		return false, err, nil, nil
+	end
+	Sessions.touch(session, "dinos")
+	Sessions.touch(session, "currency")
+	return true, nil, uids, isNew
+end
+
+--- Setzt Level und XP eines Dinos (1..Max-Level, XP >= 0). Aktualisiert stats.highestLevel.
+function Data.setDinoProgress(player: Player, uid: string, level: number, xp: number): (boolean, string?)
+	return mutate(player, "dinos", ProfileOps.setDinoProgress, uid, level, xp)
+end
+
+--- Setzt oder löst den Spieler-Schutz eines Dinos (geschützt = nicht verkaufbar, nicht handelbar).
+function Data.setDinoLocked(player: Player, uid: string, locked: boolean): (boolean, string?)
+	return mutate(player, "dinos", ProfileOps.setDinoLocked, uid, locked)
+end
+
+--- Fossilisiert einen Dino auf Max-Level (Kennzeichen + Fossil-Trophäe). Einmal pro Dino.
+--- Fehlercodes: "notOwned", "inTrade", "alreadyFossilized", "levelTooLow", "limitReached".
+function Data.fossilizeDino(player: Player, uid: string): (boolean, string?)
+	return mutate(player, "dinos", ProfileOps.fossilizeDino, uid, os.time())
+end
+
+--- Setzt die Zahl der Inventarplätze (schrumpft nie, höchstens Config.MaxInventorySlots).
+function Data.setInventorySlots(player: Player, slots: number): (boolean, string?)
+	return mutate(player, "inventory", ProfileOps.setInventorySlots, slots)
+end
+
+--- Erhöht die Zahl der Inventarplätze um `amount`.
+function Data.addInventorySlots(player: Player, amount: number): (boolean, string?)
+	return mutate(player, "inventory", ProfileOps.addInventorySlots, amount)
+end
+
+---------------------------------------------------------------------------
+-- Zweitwährung
+---------------------------------------------------------------------------
+
+function Data.getCurrency(player: Player): number
+	local session = getActive(player)
+	if session == nil then
+		return 0
+	end
+	return session.profile.currency
+end
+
+--- Schreibt Währung gut (ganze Zahl >= 0).
+function Data.addCurrency(player: Player, amount: number): (boolean, string?)
+	return mutate(player, "currency", ProfileOps.addCurrency, amount)
+end
+
+--- Zieht Währung ab. Bei zu wenig Guthaben: (false, "insufficientFunds"), nichts wird geändert.
+function Data.spendCurrency(player: Player, amount: number): (boolean, string?)
+	return mutate(player, "currency", ProfileOps.spendCurrency, amount)
+end
+
+---------------------------------------------------------------------------
+-- Team, Begleiter, Park
+---------------------------------------------------------------------------
+
+--- Setzt das Kampf-Team: Liste von 0 bis 3 eigenen uids, ohne Doppelte.
+function Data.setTeam(player: Player, uids: { string }): (boolean, string?)
+	return mutate(player, "team", ProfileOps.setTeam, uids)
+end
+
+--- Setzt die Begleiter: Liste eigener uids, höchstens profile.companionSlots.
+function Data.setCompanions(player: Player, uids: { string }): (boolean, string?)
+	return mutate(player, "companions", ProfileOps.setCompanions, uids)
+end
+
+--- Setzt die Zahl der Begleiter-Slots (0..Config.MaxCompanionSlots).
+function Data.setCompanionSlots(player: Player, slots: number): (boolean, string?)
+	return mutate(player, "companions", ProfileOps.setCompanionSlots, slots)
+end
+
+--- Stellt einen Dino auf einen Park-Platz: placement = { uid = ..., x = ..., z = ..., rotation = ... }.
+--- placement = nil räumt den Platz. slotKey ist ein Text wie "p1".
+function Data.setParkPlacement(
+	player: Player,
+	slotKey: string,
+	placement: ProfileTypes.ParkPlacement?
+): (boolean, string?)
+	return mutate(player, "park", ProfileOps.setParkPlacement, slotKey, placement)
+end
+
+function Data.clearPark(player: Player): (boolean, string?)
+	return mutate(player, "park", ProfileOps.clearPark)
+end
+
+---------------------------------------------------------------------------
+-- Lexikon
+---------------------------------------------------------------------------
+
+--- Trägt eine Kombination ins Lexikon ein (addDino macht das schon selbst).
+--- Rückgabe: (istNeu, Fehlercode). (false, nil) heisst: stand schon drin.
+function Data.markLexicon(player: Player, dinoId: string, variant: string, isHybrid: boolean): (boolean, string?)
+	return mutate(player, "lexicon", ProfileOps.markLexicon, dinoId, variant, isHybrid)
+end
+
+---------------------------------------------------------------------------
+-- Kampf und Glück
+---------------------------------------------------------------------------
+
+--[[
+	Verbucht ein Kampfergebnis in einem Schritt: Siege/Niederlagen, Siegesserie, Glücks-Siege.
+	options (alle Standard true): countsForRecord, countsForStreak, countsForLuck.
+	Beispiel Boss-Raid: { countsForRecord = false, countsForStreak = false }.
+]]
+function Data.recordBattleResult(player: Player, won: boolean, options: BattleOptions?): (boolean, string?)
+	return mutate(player, "battle", ProfileOps.recordBattleResult, won, options)
+end
+
+---------------------------------------------------------------------------
+-- Saison-Pass
+---------------------------------------------------------------------------
+
+--- Stellt den Pass auf die Saison `seasonId`. Bei einer anderen Saison wird der Fortschritt
+--- zurückgesetzt. Rückgabe: (true) wenn zurückgesetzt, (false, nil) wenn schon aktuell.
+function Data.startSeason(player: Player, seasonId: string): (boolean, string?)
+	return mutate(player, "seasonPass", ProfileOps.startSeason, seasonId)
+end
+
+function Data.addSeasonXp(player: Player, amount: number): (boolean, string?)
+	return mutate(player, "seasonPass", ProfileOps.addSeasonXp, amount)
+end
+
+function Data.setSeasonPremium(player: Player, premium: boolean): (boolean, string?)
+	return mutate(player, "seasonPass", ProfileOps.setSeasonPremium, premium)
+end
+
+--- Markiert eine Stufe als eingelöst (track = "free" | "premium"). Erst bei true die Belohnung
+--- vergeben (im selben Schritt, ohne dazwischen zu warten).
+--- Fehlercodes: "alreadyClaimed", "notPremium", "invalidArgument".
+function Data.claimSeasonTier(player: Player, track: string, tier: number): (boolean, string?)
+	return mutate(player, "seasonPass", ProfileOps.claimSeasonTier, track, tier)
+end
+
+---------------------------------------------------------------------------
+-- Tränke
+---------------------------------------------------------------------------
+
+--- Verlängert die Wirkzeit eines Tranks. Rückgabe: (Ablaufzeit als Server-Unixzeit) oder (nil, Fehlercode).
+function Data.addPotionTime(player: Player, potionId: string, seconds: number): (number?, string?)
+	local session = getActive(player)
+	if session == nil then
+		return nil, "notLoaded"
+	end
+	local expiresAt, err = ProfileOps.addPotionTime(session.profile, potionId, seconds, os.time())
+	if expiresAt == nil then
+		return nil, err
+	end
+	Sessions.touch(session, "potions")
+	return expiresAt, nil
+end
+
+--- Legt Tränke in den Vorrat (noch nicht aktiv).
+function Data.addPotionStock(player: Player, potionId: string, count: number): (boolean, string?)
+	return mutate(player, "potions", ProfileOps.addPotionStock, potionId, count)
+end
+
+--- Benutzt einen Trank aus dem Vorrat. Rückgabe: (Ablaufzeit) oder (nil, Fehlercode; "noStock").
+function Data.usePotionFromStock(player: Player, potionId: string, seconds: number): (number?, string?)
+	local session = getActive(player)
+	if session == nil then
+		return nil, "notLoaded"
+	end
+	local expiresAt, err = ProfileOps.usePotionFromStock(session.profile, potionId, seconds, os.time())
+	if expiresAt == nil then
+		return nil, err
+	end
+	Sessions.touch(session, "potions")
+	return expiresAt, nil
+end
+
+--- Ablaufzeit eines Tranks als Server-Unixzeit (0 = nie aktiv).
+function Data.getPotionExpiry(player: Player, potionId: string): number
+	local session = getActive(player)
+	if session == nil or type(potionId) ~= "string" then
+		return 0
+	end
+	local potion = session.profile.potions[potionId]
+	return if potion then potion.expiresAt else 0
+end
+
+--- true, wenn der Trank jetzt (Server-Zeit) wirkt.
+function Data.isPotionActive(player: Player, potionId: string): boolean
+	return Data.getPotionExpiry(player, potionId) > os.time()
+end
+
+---------------------------------------------------------------------------
+-- Robux-Käufe (Developer Products)
+---------------------------------------------------------------------------
+
+function Data.hasReceipt(player: Player, purchaseId: string): boolean
+	local session = getActive(player)
+	return session ~= nil and ProfileOps.hasReceipt(session.profile, purchaseId)
+end
+
+--- Merkt sich eine PurchaseId (ohne zu speichern). Rückgabe: (istNeu, Fehlercode).
+--- Normalerweise Data.processReceipt benutzen, das macht alles Nötige.
+function Data.recordReceipt(player: Player, purchaseId: string): (boolean, string?)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded"
+	end
+	local isNew, err = ProfileOps.recordReceipt(session.profile, purchaseId)
+	if isNew then
+		Sessions.touch(session, "receipt")
+		session.receiptVersions[purchaseId] = session.version
+	end
+	return isNew, err
+end
+
+--[[
+	Verarbeitet einen Developer-Product-Kauf genau EINMAL. Für MarketplaceService.ProcessReceipt:
+
+	    MarketplaceService.ProcessReceipt = function(receiptInfo)
+	        local player = Players:GetPlayerByUserId(receiptInfo.PlayerId)
+	        if not player then
+	            return Enum.ProductPurchaseDecision.NotProcessedYet
+	        end
+	        local granted = Data.processReceipt(player, receiptInfo.PurchaseId, function()
+	            return Data.addCurrency(player, 1500)
+	        end)
+	        return if granted
+	            then Enum.ProductPurchaseDecision.PurchaseGranted
+	            else Enum.ProductPurchaseDecision.NotProcessedYet
+	    end
+
+	Ablauf:
+	  1. Ist die PurchaseId schon verbucht, wird `grant` NICHT nochmals aufgerufen.
+	  2. Sonst: grant() aufrufen und die PurchaseId merken, beides im selben unteilbaren Schritt.
+	     grant darf NICHT warten und soll nur Data-Funktionen aufrufen. Gibt grant false zurück
+	     oder wirft einen Fehler, gilt der Kauf als nicht verarbeitet (Roblox ruft später erneut).
+	  3. Sofort speichern. true gibt es erst, wenn Belohnung UND Beleg sicher im DataStore liegen.
+
+	Rückgabe: true = PurchaseGranted melden. false = NotProcessedYet melden.
+	Wartet auf das Speichern.
+]]
+function Data.processReceipt(player: Player, purchaseId: string, grant: () -> any): boolean
+	local session = getActive(player)
+	if session == nil then
+		return false
+	end
+	if type(purchaseId) ~= "string" or #purchaseId == 0 or #purchaseId > 128 or type(grant) ~= "function" then
+		warn(`[Data] processReceipt: ungültige Argumente (Spieler {player.Name})`)
+		return false
+	end
+	local profile = session.profile
+
+	if not ProfileOps.hasReceipt(profile, purchaseId) then
+		local status, results = runWithoutYield(grant)
+		if status == "error" then
+			warn(`[Data] processReceipt {purchaseId}: grant hat einen Fehler geworfen: {tostring(results[2])}`)
+			-- grant kann vor dem Fehler schon etwas geändert haben.
+			ProfileOps.recount(profile)
+			Sessions.touch(session, "update")
+			return false
+		end
+		if status == "ok" and results[2] == false then
+			return false
+		end
+		if status == "yielded" then
+			-- Programmierfehler im Aufrufer. Der Beleg wird trotzdem gemerkt, damit die
+			-- Belohnung auf keinen Fall doppelt vergeben wird.
+			warn(
+				`[Data] !!! processReceipt {purchaseId}: grant hat gewartet. Das ist nicht erlaubt (Belohnung und Beleg sind dann nicht unteilbar).`
+			)
+		end
+		ProfileOps.recordReceipt(profile, purchaseId)
+		ProfileOps.recount(profile)
+		Sessions.touch(session, "receipt")
+		session.receiptVersions[purchaseId] = session.version
+	end
+
+	-- Belege aus früheren Sitzungen stehen nicht in receiptVersions: sie sind schon gespeichert.
+	local neededVersion = session.receiptVersions[purchaseId]
+	if neededVersion == nil or session.savedVersion >= neededVersion then
+		return true
+	end
+	Sessions.save(session, true)
+	return session.savedVersion >= neededVersion
+end
+
+---------------------------------------------------------------------------
+-- Einstellungen, Tutorial, Statistik, Trophäen
+---------------------------------------------------------------------------
+
+--- Setzt eine Einstellung (Text bis 64 Zeichen, Zahl oder Wahrheitswert; nil löscht).
+--- Gewählte Siegesanimation: Data.setSetting(player, "victoryAnimation", "StompDust").
+function Data.setSetting(player: Player, key: string, value: ProfileTypes.SettingValue?): (boolean, string?)
+	return mutate(player, "settings", ProfileOps.setSetting, key, value)
+end
+
+function Data.getSetting(player: Player, key: string): ProfileTypes.SettingValue?
+	local session = getActive(player)
+	if session == nil or type(key) ~= "string" then
+		return nil
+	end
+	return session.profile.settings[key]
+end
+
+function Data.setTutorialStep(player: Player, step: number): (boolean, string?)
+	return mutate(player, "tutorial", ProfileOps.setTutorialStep, step)
+end
+
+function Data.setTutorialCompleted(player: Player, completed: boolean): (boolean, string?)
+	return mutate(player, "tutorial", ProfileOps.setTutorialCompleted, completed)
+end
+
+function Data.setTutorialFlag(player: Player, flag: string, value: boolean): (boolean, string?)
+	return mutate(player, "tutorial", ProfileOps.setTutorialFlag, flag, value)
+end
+
+--- Setzt eine Statistik (z. B. "rarityScore").
+function Data.setStat(player: Player, key: string, value: number): (boolean, string?)
+	return mutate(player, "stats", ProfileOps.setStat, key, value)
+end
+
+--- Erhöht eine Statistik um delta (z. B. "totalDraws").
+function Data.incrementStat(player: Player, key: string, delta: number): (boolean, string?)
+	return mutate(player, "stats", ProfileOps.incrementStat, key, delta)
+end
+
+--- Setzt eine Statistik nur, wenn der neue Wert grösser ist.
+function Data.setStatMax(player: Player, key: string, value: number): (boolean, string?)
+	return mutate(player, "stats", ProfileOps.setStatMax, key, value)
+end
+
+function Data.getStat(player: Player, key: string): number
+	local session = getActive(player)
+	if session == nil or type(key) ~= "string" then
+		return 0
+	end
+	return session.profile.stats[key] or 0
+end
+
+--- Vergibt eine permanente Trophäe. Rückgabe: (istNeu, Fehlercode).
+function Data.grantTrophy(player: Player, trophyId: string): (boolean, string?)
+	return mutate(player, "trophies", ProfileOps.grantTrophy, trophyId, os.time())
+end
+
+---------------------------------------------------------------------------
+-- Freie Änderung
+---------------------------------------------------------------------------
+
+--[[
+	Ändert das Profil mit einer eigenen Funktion. NUR benutzen, wenn keine der gezielten
+	Funktionen passt (z. B. für eigene Daten unter profile.extra.<System>).
+
+	    local ok, result = Data.update(player, function(profile)
+	        profile.extra.Raid = profile.extra.Raid or { clears = 0 }
+	        profile.extra.Raid.clears += 1
+	        return profile.extra.Raid.clears
+	    end)
+
+	Pflichten des Aufrufers:
+	- callback darf NICHT warten (kein task.wait, keine Remote-/DataStore-Aufrufe).
+	- callback prüft selbst alles ZUERST und ändert erst danach (bei einem Fehler mittendrin
+	  bleibt sonst ein halber Zustand stehen).
+	- Nur JSON-taugliche Werte ablegen (siehe Types/Profile.luau).
+	- Dinos nie von Hand anlegen, löschen oder kopieren, und dino.tradeId / pendingTrades nie anfassen.
+
+	Rückgabe: (true, ...Rückgaben des callbacks) oder (false, Fehlercode/-text).
+]]
+function Data.update(player: Player, callback: (profile: Profile) -> ...any): (boolean, ...any)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded"
+	end
+	if type(callback) ~= "function" then
+		return false, "invalidArgument"
+	end
+
+	local status, results = runWithoutYield(callback, session.profile)
+	-- Auch im Fehlerfall kann das Profil schon geändert sein: neu zählen und vormerken.
+	ProfileOps.recount(session.profile)
+	Sessions.touch(session, "update")
+
+	if status == "yielded" then
+		warn(`[Data] !!! Data.update: der callback hat gewartet. Das ist nicht erlaubt.\n{debug.traceback()}`)
+		return false, "callbackYielded"
+	end
+	if status == "error" then
+		warn(`[Data] Data.update: Fehler im callback: {tostring(results[2])}`)
+		return false, tostring(results[2])
+	end
+	return true, table.unpack(results, 2, results.n)
+end
+
+---------------------------------------------------------------------------
+-- Speichern
+---------------------------------------------------------------------------
+
+--[[
+	Speichert das Profil jetzt (zusätzlich zum Autosave) und wartet, bis es geschrieben ist.
+	Für kritische Momente, z. B. direkt nach dem Ziehen einer sehr seltenen Karte.
+
+	Pro Spieler wird höchstens alle Config.SaveNowMinInterval Sekunden wirklich geschrieben
+	(Anfrage-Budget). Kommt der Aufruf früher, wartet er bis dahin. Deshalb:
+	- nicht bei jedem normalen Zug aufrufen, nur bei wertvollen Ereignissen,
+	- wenn der Aufrufer nicht warten soll: task.spawn(Data.saveNow, player).
+
+	Rückgabe: (true) wenn der Stand vom Zeitpunkt des Aufrufs sicher gespeichert ist,
+	sonst (false, Fehlercode). Auch bei false geht nichts verloren, solange der Server läuft:
+	Autosave und das Speichern beim Verlassen versuchen es weiter.
+]]
+function Data.saveNow(player: Player): (boolean, string?)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded"
+	end
+	if Sessions.save(session, false) then
+		return true, nil
+	end
+	return false, "saveFailed"
+end
+
+---------------------------------------------------------------------------
+-- Handel
+---------------------------------------------------------------------------
+
+--[[
+	Tauscht Dinos zwischen zwei Spielern im selben Server (unteilbar über beide Profile).
+	Beschreibung, Rückgaben und Fehlercodes: Trade.luau / docs/speichern.md.
+
+	    local ok, code, side = Data.executeTrade(playerA, uidsVonA, playerB, uidsVonB)
+
+	Wartet, bis der Handel entschieden und gespeichert ist (meist unter 2 Sekunden).
+]]
+function Data.executeTrade(
+	playerA: Player,
+	uidsA: { string },
+	playerB: Player,
+	uidsB: { string }
+): (boolean, string, string?)
+	if typeof(playerA) ~= "Instance" or typeof(playerB) ~= "Instance" then
+		return false, "invalidArgument", nil
+	end
+	return Trade.execute(playerA, uidsA, playerB, uidsB)
+end
+
+--- true, wenn der Spieler gerade an einem laufenden Handel beteiligt ist oder ungeklärte Handel hat.
+function Data.isTradeBusy(player: Player): boolean
+	local session = getActive(player)
+	if session == nil then
+		return false
+	end
+	return session.tradeBusy > 0 or next(session.profile.pendingTrades) ~= nil
+end
+
+---------------------------------------------------------------------------
+-- Profil eines abwesenden Spielers lesen
+---------------------------------------------------------------------------
+
+--[[
+	Liest das gespeicherte Profil eines Spielers, der NICHT auf diesem Server ist (nur lesen,
+	z. B. für einen Park-Besuch oder Bestenlisten-Details). Setzt keine Sperre und schreibt nichts.
+	Der Stand kann bis zu einem Autosave-Intervall alt sein, wenn der Spieler gerade woanders spielt.
+	Kostet eine DataStore-Leseanfrage, also sparsam benutzen und Ergebnisse zwischenspeichern.
+	Rückgabe: (profil, nil) | (nil, "notFound") | (nil, Fehlertext).
+]]
+function Data.readProfileAsync(userId: number): (Profile?, string?)
+	if type(userId) ~= "number" then
+		return nil, "invalidArgument"
+	end
+	local ok, record = Store.get(Config.ProfileStoreName, Config.ProfileKeyPrefix .. tostring(userId))
+	if not ok then
+		return nil, tostring(record)
+	end
+	if type(record) ~= "table" or type(record.data) ~= "table" then
+		return nil, "notFound"
+	end
+	local prepared, prepareOk, prepareErr = pcall(Migrations.prepare, record.data, userId)
+	if not prepared then
+		return nil, tostring(prepareOk)
+	end
+	if not prepareOk then
+		return nil, prepareErr
+	end
+	return record.data, nil
+end
+
+---------------------------------------------------------------------------
+-- Start
+---------------------------------------------------------------------------
+
+Sessions.setHooks({
+	beforeActivate = Trade.resolveAllPending,
+	afterSave = Trade.onSessionSaved,
+})
+Sessions.start()
+Trade.start()
+
+return Data

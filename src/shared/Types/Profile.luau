@@ -1,0 +1,302 @@
+--!strict
+--[[
+	Types/Profile.luau – Typdefinition und Standardprofil des Spielstands.
+
+	Benutzung (Client und Server):
+
+	    local ProfileTypes = require(game:GetService("ReplicatedStorage").Shared.Types.Profile)
+	    type Profile = ProfileTypes.Profile
+	    type DinoInstance = ProfileTypes.DinoInstance
+
+	WICHTIG
+	- Geändert wird ein Profil NUR über den Daten-Dienst (ServerScriptService.Server.Data).
+	  Dieses Modul beschreibt nur die Form der Daten.
+	- Alles hier muss als JSON speicherbar sein (DataStore):
+	    * Tabellen sind ENTWEDER Listen (1..n ohne Lücken) ODER Wörterbücher mit Text-Schlüsseln.
+	    * Keine Zahlen als Schlüssel in Wörterbüchern, keine Instanzen, keine Color3/Vector3, kein NaN.
+	- Wer das Schema ändert (Feld umbenennen, Bedeutung ändern), erhöht SCHEMA_VERSION und
+	  schreibt einen Migrationsschritt in src/server/Data/Migrations.luau.
+	  Nur neue Felder mit Standardwert brauchen KEINE neue Version (werden beim Laden ergänzt).
+]]
+
+local Profile = {}
+
+--- Version des Schemas. Siehe src/server/Data/Migrations.luau.
+Profile.SCHEMA_VERSION = 1
+
+--- Team-Grösse im Kampf.
+Profile.TEAM_SIZE = 3
+
+--- Standardwerte für neue Profile. Der Server überschreibt sie beim Anlegen mit den
+--- Werten aus Shared.Config (siehe src/server/Data/DataConfig.luau), falls vorhanden.
+Profile.DEFAULT_INVENTORY_SLOTS = 50 -- = Config.Draw.inventory.startSlots
+Profile.DEFAULT_COMPANION_SLOTS = 3 -- = Config.Companions.freeSlots
+Profile.DEFAULT_VICTORY_ANIMATION = "RoarShockwave" -- = Config.Battle.defaultVictoryAnimationId
+
+---------------------------------------------------------------------------
+-- Typen
+---------------------------------------------------------------------------
+
+--- Ein Dino im Besitz eines Spielers. Jeder Dino ist eine eigene Instanz.
+export type DinoInstance = {
+	--- Eindeutige, vom Server erzeugte ID (32 Hex-Zeichen). Zugleich der Schlüssel in `dinos`.
+	--- Bleibt beim Handel gleich: derselbe Dino hat bei jedem Besitzer dieselbe uid.
+	uid: string,
+	--- Dino-ID ("TyrannosaurusRex") oder Hybrid-ID ("Rexatops").
+	dinoId: string,
+	--- Varianten-ID: None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow.
+	variant: string,
+	level: number,
+	--- XP innerhalb des aktuellen Levels (ganze Zahl >= 0). Die Kurve gehört dem Level-System.
+	xp: number,
+	--- true = fossilisiert (Prestige).
+	fossilized: boolean,
+	isHybrid: boolean,
+	--- Server-Unixzeit, zu der DIESER Spieler den Dino bekommen hat.
+	obtainedAt: number,
+	--- Vom Spieler gesetzter Schutz (Favorit): kann nicht verkauft, fusioniert oder gehandelt werden.
+	--- nil = nicht geschützt.
+	locked: boolean?,
+	--- Vom Daten-Dienst gesetzt, solange der Dino in einem laufenden Handel steckt (Trade-ID).
+	--- Solange gesetzt: nicht entfernbar, nicht veränderbar, nicht in Team/Begleiter/Park setzbar.
+	tradeId: string?,
+}
+
+--- Ein vorbereiteter, noch nicht abgeschlossener Handel (siehe docs/speichern.md).
+export type PendingTrade = {
+	partnerUserId: number,
+	--- uids, die dieser Spieler abgibt.
+	give: { string },
+	--- Anzahl Dinos, die dieser Spieler bekommt (reserviert Inventarplätze).
+	receiveCount: number,
+	createdAt: number,
+}
+
+--- Ein Dino im Park. Der Platz-Schlüssel ist ein Text (z. B. "p1"). x/z/rotation sind frei
+--- für das Park-System (Anordnung).
+export type ParkPlacement = {
+	uid: string,
+	x: number?,
+	z: number?,
+	rotation: number?,
+}
+
+export type Park = {
+	placements: { [string]: ParkPlacement },
+}
+
+--- Lexikon: gefundene Kombinationen aus Dino-/Hybrid-ID und Variante.
+--- lexicon.dinos["TyrannosaurusRex"]["Gold"] == true
+export type Lexicon = {
+	dinos: { [string]: { [string]: boolean } },
+	hybrids: { [string]: { [string]: boolean } },
+}
+
+--- Kampf- und Glückswerte.
+export type BattleRecord = {
+	--- Gesamtsiege (Bestenliste "Meiste Siege").
+	wins: number,
+	losses: number,
+	--- Aktuelle Siegesserie (Serien-Glück). Eine Niederlage setzt sie auf 0.
+	winStreak: number,
+	bestWinStreak: number,
+	--- Siege, die für das erspielte Glück zählen (Luck.luckPerWin). Kann von `wins` abweichen,
+	--- z. B. zählen Boss-Raids fürs Glück, aber nicht für die Serie.
+	luckWins: number,
+}
+
+export type SeasonPass = {
+	--- ID der Saison, zu der dieser Fortschritt gehört ("" = noch keine).
+	seasonId: string,
+	xp: number,
+	premium: boolean,
+	--- Eingelöste Stufen (Liste von Stufen-Nummern) je Spur.
+	claimedFree: { number },
+	claimedPremium: { number },
+}
+
+export type Potion = {
+	--- Server-Unixzeit, bis zu der der Trank wirkt (0 = nie aktiv gewesen).
+	expiresAt: number,
+	--- Noch nicht benutzte Tränke im Vorrat.
+	stock: number,
+}
+
+export type Tutorial = {
+	step: number,
+	completed: boolean,
+	flags: { [string]: boolean },
+}
+
+export type FossilTrophy = {
+	dinoId: string,
+	variant: string,
+	isHybrid: boolean,
+	fossilizedAt: number,
+}
+
+export type SettingValue = string | number | boolean
+
+export type Profile = {
+	schemaVersion: number,
+	createdAt: number,
+	lastJoinAt: number,
+
+	--- Sammlung / Inventar: uid -> Dino.
+	dinos: { [string]: DinoInstance },
+	--- Anzahl Inventarplätze (schrumpft nie).
+	inventorySlots: number,
+
+	--- Kampf-Team: bis zu TEAM_SIZE uids, ohne Lücken, ohne Doppelte.
+	team: { string },
+	--- Begleiter: uids, höchstens companionSlots.
+	companions: { string },
+	companionSlots: number,
+
+	park: Park,
+	lexicon: Lexicon,
+	battle: BattleRecord,
+
+	--- Zweitwährung (ganze Zahl, nie negativ).
+	currency: number,
+
+	seasonPass: SeasonPass,
+	--- Tränke: Trank-ID (z. B. "Luck") -> Zustand.
+	potions: { [string]: Potion },
+
+	--- Verarbeitete Dev-Product-Käufe (PurchaseId), älteste zuerst, begrenzte Länge.
+	receipts: { string },
+
+	--- Einstellungen des Spielers. settings.victoryAnimation = gewählte Siegesanimation.
+	settings: { [string]: SettingValue },
+	tutorial: Tutorial,
+
+	--- Zahlen für Bestenlisten und Statistik (highestLevel, rarityScore, totalDraws, ...).
+	stats: { [string]: number },
+
+	--- Fossil-Trophäen (eine pro fossilisiertem Dino).
+	fossilTrophies: { FossilTrophy },
+	--- Sonstige permanente Trophäen: Trophäen-ID -> Unixzeit des Erhalts.
+	trophies: { [string]: number },
+
+	--- Vom Daten-Dienst verwaltet: vorbereitete Handel, Trade-ID -> Eintrag.
+	pendingTrades: { [string]: PendingTrade },
+
+	--- Reserve für spätere Systeme (ein Unterschlüssel pro System, nur JSON-taugliche Werte).
+	extra: { [string]: any },
+}
+
+export type DefaultOverrides = {
+	inventorySlots: number?,
+	companionSlots: number?,
+	victoryAnimation: string?,
+}
+
+---------------------------------------------------------------------------
+-- Standardprofil
+---------------------------------------------------------------------------
+
+--- Erzeugt ein neues, leeres Profil. Jeder Aufruf liefert eine eigene Tabelle.
+function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Profile
+	local timestamp: number = now or os.time()
+	local custom: DefaultOverrides = overrides or {}
+
+	local profile: Profile = {
+		schemaVersion = Profile.SCHEMA_VERSION,
+		createdAt = timestamp,
+		lastJoinAt = timestamp,
+
+		dinos = {},
+		inventorySlots = custom.inventorySlots or Profile.DEFAULT_INVENTORY_SLOTS,
+
+		team = {},
+		companions = {},
+		companionSlots = custom.companionSlots or Profile.DEFAULT_COMPANION_SLOTS,
+
+		park = {
+			placements = {},
+		},
+		lexicon = {
+			dinos = {},
+			hybrids = {},
+		},
+		battle = {
+			wins = 0,
+			losses = 0,
+			winStreak = 0,
+			bestWinStreak = 0,
+			luckWins = 0,
+		},
+
+		currency = 0,
+
+		seasonPass = {
+			seasonId = "",
+			xp = 0,
+			premium = false,
+			claimedFree = {},
+			claimedPremium = {},
+		},
+		potions = {},
+
+		receipts = {},
+
+		settings = {
+			victoryAnimation = custom.victoryAnimation or Profile.DEFAULT_VICTORY_ANIMATION,
+		},
+		tutorial = {
+			step = 0,
+			completed = false,
+			flags = {},
+		},
+
+		stats = {
+			highestLevel = 0,
+			rarityScore = 0,
+			totalDraws = 0,
+			fusions = 0,
+			tradesCompleted = 0,
+			fossilized = 0,
+		},
+
+		fossilTrophies = {},
+		trophies = {},
+
+		pendingTrades = {},
+
+		extra = {},
+	}
+	return profile
+end
+
+---------------------------------------------------------------------------
+-- Kleine Lese-Helfer (ändern nichts; auch für den Client)
+---------------------------------------------------------------------------
+
+--- true, wenn der Dino gerade in einem Handel steckt.
+function Profile.isInTrade(dino: DinoInstance): boolean
+	return dino.tradeId ~= nil
+end
+
+--- true, wenn der Dino frei verfügbar ist (kein Handel, kein Spieler-Schutz).
+function Profile.isFree(dino: DinoInstance): boolean
+	return dino.tradeId == nil and dino.locked ~= true
+end
+
+--- true, wenn die Kombination im Lexikon steht.
+function Profile.lexiconHas(profile: Profile, dinoId: string, variant: string, isHybrid: boolean): boolean
+	local book = if isHybrid then profile.lexicon.hybrids else profile.lexicon.dinos
+	local entry = book[dinoId]
+	return entry ~= nil and entry[variant] == true
+end
+
+--- Anzahl Dinos im Inventar (zählt durch; auf dem Server besser Data.getDinoCount nehmen).
+function Profile.countDinos(profile: Profile): number
+	local count = 0
+	for _ in profile.dinos do
+		count += 1
+	end
+	return count
+end
+
+return Profile

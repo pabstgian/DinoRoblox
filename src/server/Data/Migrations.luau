@@ -1,0 +1,243 @@
+--!strict
+--[[
+	Data/Migrations.luau – bringt ein geladenes Profil auf den aktuellen Stand.
+
+	Ablauf von Migrations.prepare (läuft im Arbeitsspeicher, NACH dem Laden, schreibt nichts):
+	  1. Migration: für jede alte Schema-Version ein Schritt, bis SCHEMA_VERSION erreicht ist.
+	  2. Reconcile: fehlende Felder werden mit den Standardwerten ergänzt.
+	  3. Aufräumen: Verweise auf nicht mehr vorhandene Dinos entfernen, Werte in gültige
+	     Bereiche bringen, Handels-Sperren mit den offenen Handeln abgleichen.
+
+	Schlägt etwas fehl, liefert prepare (false, Grund). Der Aufrufer lädt das Profil dann
+	NICHT (Spieler wird gekickt) und überschreibt nichts im DataStore.
+
+	NEUE SCHEMA-VERSION ANLEGEN
+	  1. In src/shared/Types/Profile.luau SCHEMA_VERSION um 1 erhöhen.
+	  2. Unten in `steps` einen Schritt [alteVersion] = function(data) ... end ergänzen,
+	     der die Daten von alteVersion auf alteVersion + 1 umbaut.
+	  Schritte dürfen nicht warten und müssen auch mit unvollständigen Daten zurechtkommen.
+	  Alte Schritte nie löschen (Spieler können nach Monaten zurückkommen).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(script.Parent.DataConfig)
+local Util = require(script.Parent.Util)
+
+local ProfileTypes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Types"):WaitForChild("Profile"))
+
+local Migrations = {}
+
+--- steps[n] baut Daten von Version n auf Version n + 1 um.
+local steps: { [number]: (data: any) -> () } = {
+	-- Beispiel für später:
+	-- [1] = function(data)
+	-- 	data.neuesFeld = data.altesFeld
+	-- 	data.altesFeld = nil
+	-- end,
+}
+
+--- Standardprofil mit den Werten aus der Konfig.
+function Migrations.createDefault(now: number): ProfileTypes.Profile
+	return ProfileTypes.createDefault(now, {
+		inventorySlots = Config.DefaultInventorySlots,
+		companionSlots = Config.DefaultCompanionSlots,
+		victoryAnimation = Config.DefaultVictoryAnimation,
+	})
+end
+
+local function clampInteger(value: any, minimum: number, maximum: number, fallback: number): number
+	if not Util.isFiniteNumber(value) then
+		return fallback
+	end
+	return math.clamp(math.floor(value), minimum, maximum)
+end
+
+--- Entfernt aus einer uid-Liste alles, was kein vorhandener Dino ist, sowie Doppelte.
+local function cleanUidList(list: any, dinos: { [string]: any }, maxLength: number): { string }
+	local result: { string } = {}
+	if type(list) ~= "table" then
+		return result
+	end
+	local seen: { [string]: boolean } = {}
+	for _, uid in list do
+		if #result >= maxLength then
+			break
+		end
+		if type(uid) == "string" and dinos[uid] ~= nil and not seen[uid] then
+			seen[uid] = true
+			table.insert(result, uid)
+		end
+	end
+	return result
+end
+
+local function cleanNumberList(list: any, maximum: number): { number }
+	local result: { number } = {}
+	if type(list) ~= "table" then
+		return result
+	end
+	local seen: { [number]: boolean } = {}
+	for _, value in list do
+		if Util.isInteger(value) and value >= 1 and value <= maximum and not seen[value] then
+			seen[value] = true
+			table.insert(result, value)
+		end
+	end
+	return result
+end
+
+local function sanitize(data: any, notes: { string })
+	local now = os.time()
+
+	-- Offene Handel: nur wohlgeformte Einträge behalten.
+	for tradeId, pending in data.pendingTrades do
+		local valid = type(tradeId) == "string"
+			and type(pending) == "table"
+			and type(pending.give) == "table"
+			and Util.isArray(pending.give)
+			and Util.isFiniteNumber(pending.partnerUserId)
+		if valid then
+			pending.receiveCount = clampInteger(pending.receiveCount, 0, Config.TradeMaxDinosPerSide, 0)
+			pending.createdAt = clampInteger(pending.createdAt, 0, Config.MaxSafeInteger, now)
+		else
+			table.insert(notes, `pendingTrades.{tostring(tradeId)}: unlesbarer Eintrag entfernt`)
+			data.pendingTrades[tradeId] = nil
+		end
+	end
+
+	-- Dinos
+	for uid, dino in data.dinos do
+		if type(uid) ~= "string" or type(dino) ~= "table" or type(dino.dinoId) ~= "string" then
+			table.insert(notes, `dinos.{tostring(uid)}: unlesbarer Eintrag entfernt`)
+			data.dinos[uid] = nil
+			continue
+		end
+		dino.uid = uid
+		if type(dino.variant) ~= "string" then
+			dino.variant = "None"
+		end
+		dino.level = clampInteger(dino.level, 1, Config.MaxDinoLevel, 1)
+		dino.xp = clampInteger(dino.xp, 0, Config.MaxDinoXp, 0)
+		dino.fossilized = dino.fossilized == true
+		dino.isHybrid = dino.isHybrid == true
+		dino.obtainedAt = clampInteger(dino.obtainedAt, 0, Config.MaxSafeInteger, now)
+		if dino.locked ~= true then
+			dino.locked = nil
+		end
+		-- Handels-Sperre nur behalten, wenn es den offenen Handel noch gibt.
+		if dino.tradeId ~= nil and (type(dino.tradeId) ~= "string" or data.pendingTrades[dino.tradeId] == nil) then
+			dino.tradeId = nil
+		end
+	end
+
+	-- Jeder Dino eines offenen Handels ist gesperrt.
+	for tradeId, pending in data.pendingTrades do
+		for _, uid in pending.give do
+			local dino = if type(uid) == "string" then data.dinos[uid] else nil
+			if dino then
+				dino.tradeId = tradeId
+			end
+		end
+	end
+
+	-- Zahlen in gültige Bereiche
+	data.inventorySlots = clampInteger(data.inventorySlots, 1, Config.MaxInventorySlots, Config.DefaultInventorySlots)
+	data.companionSlots =
+		clampInteger(data.companionSlots, 0, Config.MaxCompanionSlots, Config.DefaultCompanionSlots)
+	data.currency = clampInteger(data.currency, 0, Config.MaxCurrency, 0)
+
+	local battle = data.battle
+	battle.wins = clampInteger(battle.wins, 0, Config.MaxSafeInteger, 0)
+	battle.losses = clampInteger(battle.losses, 0, Config.MaxSafeInteger, 0)
+	battle.winStreak = clampInteger(battle.winStreak, 0, Config.MaxSafeInteger, 0)
+	battle.bestWinStreak = clampInteger(battle.bestWinStreak, 0, Config.MaxSafeInteger, 0)
+	battle.luckWins = clampInteger(battle.luckWins, 0, Config.MaxSafeInteger, 0)
+
+	local seasonPass = data.seasonPass
+	seasonPass.xp = clampInteger(seasonPass.xp, 0, Config.MaxSeasonXp, 0)
+	seasonPass.claimedFree = cleanNumberList(seasonPass.claimedFree, Config.MaxSeasonTier)
+	seasonPass.claimedPremium = cleanNumberList(seasonPass.claimedPremium, Config.MaxSeasonTier)
+
+	for potionId, potion in data.potions do
+		if type(potionId) ~= "string" or type(potion) ~= "table" then
+			data.potions[potionId] = nil
+		else
+			potion.expiresAt = clampInteger(potion.expiresAt, 0, Config.MaxSafeInteger, 0)
+			potion.stock = clampInteger(potion.stock, 0, Config.MaxPotionStock, 0)
+		end
+	end
+
+	-- Verweise auf Dinos
+	data.team = cleanUidList(data.team, data.dinos, Config.TeamSize)
+	data.companions = cleanUidList(data.companions, data.dinos, Config.MaxCompanionSlots)
+	if type(data.park.placements) ~= "table" then
+		data.park.placements = {}
+	end
+	for slotKey, placement in data.park.placements do
+		local valid = type(slotKey) == "string"
+			and type(placement) == "table"
+			and type(placement.uid) == "string"
+			and data.dinos[placement.uid] ~= nil
+		if not valid then
+			data.park.placements[slotKey] = nil
+		end
+	end
+
+	-- Belege: nur Texte, ohne Lücken
+	local receipts: { string } = {}
+	for _, purchaseId in data.receipts do
+		if type(purchaseId) == "string" then
+			table.insert(receipts, purchaseId)
+		end
+	end
+	data.receipts = receipts
+end
+
+--[[
+	Bringt ein geladenes Profil auf den aktuellen Stand (Migration, Reconcile, Aufräumen).
+	Ändert `data` direkt. Rückgabe: (true, nil) oder (false, Grund).
+	Bei false darf das Profil nicht benutzt und nicht gespeichert werden.
+]]
+function Migrations.prepare(data: any, userId: number): (boolean, string?)
+	if type(data) ~= "table" then
+		return false, "Profil ist keine Tabelle"
+	end
+
+	local version = data.schemaVersion
+	if not Util.isInteger(version) or version < 1 then
+		return false, `ungültige schemaVersion ({tostring(version)})`
+	end
+	if version > ProfileTypes.SCHEMA_VERSION then
+		return false, `Profil hat neuere Schema-Version {version} (Server kennt {ProfileTypes.SCHEMA_VERSION})`
+	end
+
+	-- 1. Migration
+	while version < ProfileTypes.SCHEMA_VERSION do
+		local step = steps[version]
+		if step == nil then
+			return false, `Migrationsschritt für Version {version} fehlt`
+		end
+		step(data)
+		version += 1
+		data.schemaVersion = version
+	end
+
+	-- 2. Reconcile
+	local errors: { string } = {}
+	Util.reconcile(data, Migrations.createDefault(os.time()), "profile", errors)
+	if #errors > 0 then
+		return false, `falsche Datentypen: {table.concat(errors, "; ")}`
+	end
+
+	-- 3. Aufräumen
+	local notes: { string } = {}
+	sanitize(data, notes)
+	for _, note in notes do
+		warn(`[Data] Profil {userId}: {note}`)
+	end
+
+	return true, nil
+end
+
+return Migrations
