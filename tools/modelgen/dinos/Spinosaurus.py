@@ -1,6 +1,7 @@
 """Spinosaurus – der Riese unter den Raubsauriern: langes Krokodil-Maul mit Rosetten-Spitze, riesiges Rückensegel,
 massiger, tiefer Rumpf (Fassbauch), kurze kräftige Hinterbeine, hoher Ruderschwanz mit Flossensaum,
-kräftige Arme mit grossen Krallen. Bauplan BigTheropod."""
+lange, kräftige Arme (deutlich länger als bei Baryonyx/Suchomimus), nach vorne-unten hängend, mit grossen
+sichelförmig gebogenen Daumenkrallen. Bauplan BigTheropod."""
 from lib import *
 
 PAL = palette(
@@ -39,6 +40,15 @@ def belly_bulk(d):
               q["joint"], frame=fr)
 
 
+def thumb_claws(d):
+    """Grosse, sichelförmig nach unten gebogene Daumenkrallen an der Hand-Innenseite (Fischhaken)."""
+    for side, s in SIDES:
+        W = d.anchors[f"hand_{side}"]
+        start = vadd(W, (0.04, -s * 0.12, 0.02))
+        curved_horn(d, f"thumb{side}", start, (1.0, -s * 0.22, -0.05), 1.0, 0.17, segs=2, curve=-42, role="w",
+                    tip_role="w", j=f"ArmLower{side}", taper=0.55, collar=False)
+
+
 RECIPE = dict(
     id="Spinosaurus",
     plan="BigTheropod",
@@ -55,8 +65,9 @@ RECIPE = dict(
     head=C(marine_head, scale=1.06, snout=1.32, width=0.72, height=0.9, jaw_open=16, tilt=-4, eyes_top=False,
            teeth=True, tooth_len=0.95, bumps=0),
     limbs=[
-        C(arms, style="long", length=1.1, thick=1.3, claws=3, claw_len=1.9, upper_a=-55, lower_a=25, hand_a=-45),
-        C(biped_legs, stride=(18, -10), foot="claw", toes=3, dew=True, thick=1.3, scale=0.95),
+        # lange, kräftige Arme, nach vorne-unten hängend; 2 Finger + extra Daumenkralle (thumb_claws)
+        C(arms, style="long", length=1.75, thick=1.95, claws=2, claw_len=1.6, upper_a=-62, lower_a=-18, hand_a=-35),
+        C(biped_legs, stride=(18, -10), foot="claw", toes=3, dew=False, thick=1.3, scale=0.95),
     ],
     features=[
         C(sail, kinds=("tail", "body"), u_from=0.42, u_to=1.0, height=2.7, n=9, profile="arc", role="gd",
@@ -64,7 +75,7 @@ RECIPE = dict(
         C(sail, kinds=("tail",), u_from=0.08, u_to=0.62, height=0.5, n=3, profile="fin", role="gd",
           role2="gd", spine_role="gdd", edge_role="gdd", stripes=False),
     ],
-    extras=[snout_crest, belly_bulk],
+    extras=[snout_crest, belly_bulk, thumb_claws],
 )
 
 

@@ -1,9 +1,12 @@
-"""Dreadnoughtus – "Fürchtenichts": der Riese des Pakets (grösstes base_scale).
-Unterscheidet sich von den Verwandten durch: riesiger, sehr dicker Hals, fast waagrecht nach vorne gestreckt
-(Kran-Silhouette), extrem dicker, langer Keulen-Schwanz mit breitem Ansatz, riesige Elefantenfüsse, massiger,
-breiter Rumpf mit Panzerplatten und Hals-Wülsten (Querfalten unter dem Hals).
-(Argentinosaurus: Säge-Rücken, schräger kürzerer Hals; Diplodocus/Supersaurus: dünner Peitschenschwanz.)
-Bauplan Sauropod."""
+"""Dreadnoughtus – "Fürchtenichts": der gewaltigste Pflanzenfresser im Spiel (grösstes Modell).
+Unterscheidet sich von den Verwandten durch: sehr langer, extrem dicker Hals, schräg nach oben (55° am Ansatz,
+leicht nach vorne gebogen, ~46° am Kopf), Kopf hoch über allem; Rücken waagrecht; riesiger, breiter, tiefer Rumpf
+mit Osteoderm-Panzer (Platten + Knubbel) und Osteoderm-Kamm auf dem Halsansatz; Hautwülste unter und
+Hautfalten an den Seiten des Halses; extrem dicker, langer, hängender Schwanz mit Hautgrat; hohe Säulenbeine
+mit riesigen Elefantenfüssen.
+(Brachiosaurus: Hals fast senkrecht 82°, Rücken fällt zur Hüfte ab, Vorderbeine länger, dünner Hals;
+Argentinosaurus: Säge-Stachel-Rücken, flacherer Hals; Supersaurus: flacher, dünnerer Hals, Peitschenschwanz;
+Mamenchisaurus: fast waagrechter Riesenhals, kleiner Körper.) Bauplan Sauropod."""
 from lib import *
 
 
@@ -50,6 +53,24 @@ def neck_folds(d):
               frame=fr)
 
 
+def neck_armor(d):
+    """Osteoderm-Kamm auf dem Halsansatz (zum Kopf hin kleiner) + senkrechte Hautfalten an den Halsseiten."""
+    for i, u in enumerate((0.08, 0.3, 0.52)):
+        q = along(d, ("neck",), u)
+        fr = Frame(q["pos"], pitch(q["a"]))
+        k = 1.0 - 0.3 * i
+        top = q["h"] * 0.6 + 0.04
+        d.box(f"nplate{i}", (0.6 * k, q["w"] * 0.45, 0.16), (0, 0, top), "gd", q["joint"], frame=fr)
+        d.pyramid(f"nknob{i}", (0.5 * k, 0.42 * k, 0.4 * k), (0, 0, top + 0.08 + 0.2 * k), "gdd", q["joint"],
+                  frame=fr, lod=LOD_DETAIL)
+    for i, u in enumerate((0.12, 0.34)):
+        q = along(d, ("neck",), u)
+        fr = Frame(q["pos"], pitch(q["a"]))
+        for side, s in SIDES:
+            d.box(f"nwrinkle{i}{side}", (0.1, 0.06, q["h"] * 0.75), (0, s * (q["w"] * 0.55 + 0.02), -q["h"] * 0.08), "gdd",
+                  q["joint"], frame=fr, lod=LOD_DETAIL)
+
+
 def tail_ridge(d):
     """Breiter, flacher Hautgrat auf dem Schwanzansatz: macht den Schwanz noch dicker."""
     for i, u in enumerate((0.92, 0.8, 0.68)):
@@ -61,31 +82,31 @@ def tail_ridge(d):
 RECIPE = dict(
     id="Dreadnoughtus",
     plan="Sauropod",
-    # Grösse: der Riese des Pakets (Länge > 14 Einheiten gewollt). Nur hier ändern.
+    # Grösse: gewaltigster Pflanzenfresser (L ~16, H ~9.7 Einheiten gewollt, build-Warnungen dazu ok). Nur hier ändern.
     base_scale=1.5,
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=7, n_body=3, n_neck=4, tail_len=5.8, body_len=3.3, neck_len=5.0, hip_x=-1.4,
-                        back_z=2.9, body_rise=0.35, body_curve=1.0, body_arch=0.25, body_w=2.6, body_h=2.3,
-                        tail_base=1.65, tail_end=0.24, tail_lift=-0.6, tail_bend=1.5, neck_angle=24, neck_bend=-1,
-                        neck_w=1.75, neck_end=0.78),
+        path=spine_path(n_tail=7, n_body=3, n_neck=4, tail_len=6.4, body_len=3.9, neck_len=7.2, hip_x=-1.7,
+                        back_z=3.45, body_rise=0.3, body_curve=1.0, body_arch=0.3, body_w=3.0, body_h=2.7,
+                        tail_base=1.85, tail_end=0.28, tail_lift=-1.0, tail_bend=1.5, neck_angle=55, neck_bend=-3,
+                        neck_w=1.95, neck_end=0.85),
         tail_joints=4, neck_joints=3, belly_from=2, hip_u=0.2, shoulder_u=0.85,
         stripes_on=("tail", "body", "neck"), scales_on=("body",),
     ),
-    head=C(sauropod_head, scale=0.85, arch=0.1, snout=0.95, width=1.15, tilt=-12),
+    head=C(sauropod_head, scale=1.0, arch=0.1, snout=0.95, width=1.15, tilt=-12),
     limbs=[
         C(quad_legs, stride=5,
-          hind=dict(scale=1.12, thick=1.7, thigh=1.0, shin=0.95, meta=0.4, knee=-8, ankle=8, foot="pillar", toes=3),
-          front=dict(scale=1.12, thick=1.6, thigh=1.1, shin=1.0, meta=0.42, knee=5, ankle=-5, foot="pillar", toes=3)),
+          hind=dict(scale=1.32, thick=1.75, thigh=1.15, shin=1.1, meta=0.4, knee=-8, ankle=8, foot="pillar", toes=3),
+          front=dict(scale=1.32, thick=1.65, thigh=1.22, shin=1.12, meta=0.42, knee=5, ankle=-5, foot="pillar", toes=3)),
     ],
     features=[
-        C(armor_plates, kinds=("body",), n=3, rows=(0.0, 50.0), size=0.55, knobs=False, side_spikes=False,
-          role="gd", u_from=0.15, u_to=0.85),
+        C(armor_plates, kinds=("body",), n=4, rows=(0.0, 52.0), size=0.75, knobs=True, side_spikes=False,
+          role="gd", knob_role="gdd", u_from=0.1, u_to=0.9),
     ],
     # Säulen-Oberschenkel (Runde 1), riesige Elefantenfüsse (foot = Faktor auf Fuss, Sohle, Nägel), Halswülste
     extras=[leg_shape(hind=dict(thighU=(0.56, 0.82, 1.3), thighD=(0.7, 0.88, 1.0), foot=1.55),
                       front=dict(thighU=(0.58, 0.85, 1.25), thighD=(0.72, 0.88, 1.0), foot=1.55)),
-            neck_folds, tail_ridge],
+            neck_folds, neck_armor, tail_ridge],
 )
 
 

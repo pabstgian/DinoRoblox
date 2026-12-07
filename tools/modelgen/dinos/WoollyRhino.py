@@ -1,4 +1,4 @@
-"""Coelodonta antiquitatis – Wollnashorn (Pleistozän, Eiszeit, ca. 3,7 Mio. bis 14 000 Jahre).
+"""WoollyRhino antiquitatis – Wollnashorn (Pleistozän, Eiszeit, ca. 3,7 Mio. bis 14 000 Jahre).
 
 Formmerkmale (Silhouette sofort lesbar):
 - tief gebauter, langer Rumpf auf kurzen, stämmigen Beinen; mächtiger Fett-/Muskelbuckel über der Schulter
@@ -128,7 +128,7 @@ def tail_tuft(d):
 
 
 RECIPE = dict(
-    id="Coelodonta",
+    id="WoollyRhino",
     plan="Ceratopsian",
     base_scale=0.9,              # etwas kleiner als der Rex (ca. 2 m Schulterhöhe, 3,5 m lang)
     palette=PAL,

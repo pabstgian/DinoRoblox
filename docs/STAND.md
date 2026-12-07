@@ -111,7 +111,7 @@ Offen:
 Nachgeschärft (Designer: "noch mehr differenzierbar"): Kronosaurus, Liopleurodon; alle 15 Sauropoden/Prosauropoden; Suchomimus, Baryonyx; Yangchuanosaurus, Sinraptor, Allosaurus, Mapusaurus, Megalosaurus, Torvosaurus; Daspletosaurus, Albertosaurus, Gorgosaurus, Tarbosaurus, Staurikosaurus, Majungasaurus. 24 neue Modelle für die Eiszeit-Tiere (Säuger mit Plan `Ceratopsian`/`Sauropod`/`Armored`, Affe/Känguru/Faultier/Chalicotherium `Ornithopod`, Vögel `Avian`, Hai/Wal `MarineReptile`, Titanoboa `Other`). Alle 124 Modelle bauen, Vorlagen ok, `rojo build` ok.
 
 Offen aus Runde 2:
-- Keine eigene Säugetier-Animation: Säuger laufen mit Dino-Plänen. Knöchelgang (Gigantopithecus), Hüpfen (Procoptodon), Aufrichten (Arctodus, Megatherium) brauchen eigene Animationen (Agent 34). Vorschlag: Plan `Mammal`.
+- Keine eigene Säugetier-Animation: Säuger laufen mit Dino-Plänen. Knöchelgang (Gigantopithecus), Hüpfen (Procoptodon), Aufrichten (DireBear, Megatherium) brauchen eigene Animationen (Agent 34). Vorschlag: Plan `Mammal`.
 - Animations-Hinweise: Barosaurus/Brachiosaurus Hals fast senkrecht (wenig nicken), Mamenchisaurus langer Hebel, Majungasaurus/Baryonyx kurze geknickte Beine, Torvosaurus/Staurikosaurus/Plateosaurus geänderte Arme, Titanoboa Gelenke prüfen.
 - An der 250-Teile-Grenze: Gorgosaurus 250, Allosaurus/Torvosaurus 249, Suchomimus 246. Knapp über 150: Procoptodon 151, Dodo/Gigantopithecus 152.
 - Bibliotheks-Wünsche: `leg_shape` in lib, Säuger-/Nagerkopf mit Ohren, Augen nach vorn, `paw`-Fuss, Gelenk `Hand`, runder Buckel-Baustein, schlanker Hautkamm, nach unten gebogene Theropoden-Schnauze.

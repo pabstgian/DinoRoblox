@@ -12,8 +12,8 @@
 	- isDinosaur  false = im Prompt mit * markiert: kein echter Dinosaurier
 	              (Flugsaurier, Meeresreptil usw.), passt aber zum Thema.
 	              Alle Eiszeit-Tiere und Beelzebufo sind false, werden aber wie Dinos behandelt.
-	              Ihr displayName ist der deutsche Name, wo der Designer einen vorgegeben hat
-	              (z. B. Mammuthus -> "Wollmammut"), sonst der wissenschaftliche Name (offener Wert).
+	              Ihr displayName ist der englische Name wie in ARK (Direwolf, Woolly Rhino, Dire Bear …),
+	              sonst der wissenschaftliche Name (Designer-Wunsch 07.12.2026).
 
 	Reihenfolge = Portal-Reihenfolge Trias, Jura, Kreide, Eiszeit, dann wie im Prompt.
 	Die Listen in Portals.luau müssen exakt dieselben IDs enthalten.
@@ -132,31 +132,31 @@ local list: { DinoDef } = {
 	{ id = "Kronosaurus", displayName = "Kronosaurus", portal = "Kreide", isDinosaur = false },
 	{ id = "Sarcosuchus", displayName = "Sarcosuchus", portal = "Kreide", isDinosaur = false },
 	{ id = "Deinosuchus", displayName = "Deinosuchus", portal = "Kreide", isDinosaur = false },
-	{ id = "Beelzebufo", displayName = "Riesenfrosch", portal = "Kreide", isDinosaur = false },
+	{ id = "Beelzebufo", displayName = "Beelzebufo", portal = "Kreide", isDinosaur = false },
 	-- Eiszeit (23), Känozoikum, keine Dinosaurier
 	{ id = "Megalodon", displayName = "Megalodon", portal = "Eiszeit", isDinosaur = false },
 	{ id = "Titanoboa", displayName = "Titanoboa", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Mammuthus", displayName = "Wollmammut", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Mammoth", displayName = "Mammoth", portal = "Eiszeit", isDinosaur = false },
 	{ id = "Paraceratherium", displayName = "Paraceratherium", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Smilodon", displayName = "Smilodon", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Sabertooth", displayName = "Sabertooth", portal = "Eiszeit", isDinosaur = false },
 	{ id = "Basilosaurus", displayName = "Basilosaurus", portal = "Eiszeit", isDinosaur = false },
 	{ id = "Argentavis", displayName = "Argentavis", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Arctodus", displayName = "Kurznasenbär", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Megatherium", displayName = "Riesenfaultier", portal = "Eiszeit", isDinosaur = false },
+	{ id = "DireBear", displayName = "Dire Bear", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Megatherium", displayName = "Megatherium", portal = "Eiszeit", isDinosaur = false },
 	{ id = "Gigantopithecus", displayName = "Gigantopithecus", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Coelodonta", displayName = "Wollnashorn", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Megaloceros", displayName = "Riesenhirsch", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Aenocyon", displayName = "Schreckenswolf", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Thylacoleo", displayName = "Beutellöwe", portal = "Eiszeit", isDinosaur = false },
+	{ id = "WoollyRhino", displayName = "Woolly Rhino", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Megaloceros", displayName = "Megaloceros", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Direwolf", displayName = "Direwolf", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Thylacoleo", displayName = "Thylacoleo", portal = "Eiszeit", isDinosaur = false },
 	{ id = "Andrewsarchus", displayName = "Andrewsarchus", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Doedicurus", displayName = "Riesengürteltier", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Daeodon", displayName = "Höllenschwein", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Doedicurus", displayName = "Doedicurus", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Daeodon", displayName = "Daeodon", portal = "Eiszeit", isDinosaur = false },
 	{ id = "Megalania", displayName = "Megalania", portal = "Eiszeit", isDinosaur = false },
 	{ id = "Chalicotherium", displayName = "Chalicotherium", portal = "Eiszeit", isDinosaur = false },
 	{ id = "Dodo", displayName = "Dodo", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Castoroides", displayName = "Riesenbiber", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Procoptodon", displayName = "Riesenkänguru", portal = "Eiszeit", isDinosaur = false },
-	{ id = "Kairuku", displayName = "Riesenpinguin", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Castoroides", displayName = "Castoroides", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Procoptodon", displayName = "Procoptodon", portal = "Eiszeit", isDinosaur = false },
+	{ id = "Kairuku", displayName = "Kairuku", portal = "Eiszeit", isDinosaur = false },
 }
 
 local byId: { [string]: DinoDef } = {}

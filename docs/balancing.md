@@ -85,7 +85,7 @@ Die Rollen wurden bewusst nicht extrem gestreut. Bei stärkeren Unterschieden w�
 | Gesamt | 35 | 29 | 25 | 13 | 10 | 8 | 4 | 124 |
 
 - **Secret:** Shonisaurus (Trias), Brachiosaurus (Jura), Tyrannosaurus rex (Kreide), Megalodon (Eiszeit).
-- **Mythisch:** Dimetrodon (Trias), Stegosaurus, Allosaurus (Jura), Spinosaurus, Giganotosaurus, Mosasaurus (Kreide), Titanoboa, Mammuthus (Eiszeit).
+- **Mythisch:** Dimetrodon (Trias), Stegosaurus, Allosaurus (Jura), Spinosaurus, Giganotosaurus, Mosasaurus (Kreide), Titanoboa, Mammoth (Eiszeit).
 - **Legendär:** Postosuchus (Trias), Torvosaurus, Liopleurodon (Jura), Argentinosaurus, Carcharodontosaurus, Dreadnoughtus, Quetzalcoatlus (Kreide).
 - **Episch:** Herrerasaurus (Trias), Diplodocus, Dilophosaurus (Jura), Triceratops, Velociraptor, Ankylosaurus, Therizinosaurus, Pteranodon, Deinosuchus (Kreide).
 - **Gewöhnlich:** kleine oder wenig bekannte Arten wie Eoraptor, Compsognathus, Mussaurus, Psittacosaurus, Microraptor, Dimorphodon und die meisten Hadrosaurier.
@@ -102,17 +102,17 @@ Neues 4. Portal `Eiszeit` (Anzeige „Eiszeit-Portal“, Zeitalter „Känozoiku
 |---|---|---|---|---|---|---|---|---|---|
 | Megalodon | Megalodon | Secret | Damage | 2760 | 215 | 159 | 107 | Riesenzahn-Biss (Bleed 7 s, 3,9) | MarineReptile |
 | Titanoboa | Titanoboa | Mythisch | Balanced | 2790 | 167 | 158 | 113 | Würgegriff (Stun 1,5 s, 3,3) | Other |
-| Mammuthus | Wollmammut | Mythisch | Tank (Koloss) | 3410 | 151 | 168 | 99 | Stosszahn-Ramme (ArmorPierce 0,6, 3,5) | Mammal |
+| Mammoth | Wollmammut | Mythisch | Tank (Koloss) | 3410 | 151 | 168 | 99 | Stosszahn-Ramme (ArmorPierce 0,6, 3,5) | Mammal |
 | Paraceratherium | Paraceratherium | Legendär | Tank (Koloss) | 3080 | 135 | 141 | 95 | Erdbebenschritt (Slow 35 %, 3,0) | Mammal |
-| Smilodon | Smilodon | Legendär | Damage | 2090 | 171 | 140 | 102 | Säbelbiss (Bleed 6 s, 3,1) | Mammal |
+| Sabertooth | Sabertooth | Legendär | Damage | 2090 | 171 | 140 | 102 | Säbelbiss (Bleed 6 s, 3,1) | Mammal |
 | Basilosaurus | Basilosaurus | Legendär | Speed | 2410 | 143 | 123 | 136 | Königswelle (MultiHit 3, 3,4) | MarineReptile |
 | Argentavis | Argentavis | Episch | Speed | 1980 | 134 | 107 | 138 | Kondorsturz (Strike, 3,1) | Bird |
-| Arctodus | Kurznasenbär | Episch | Damage | 1900 | 150 | 127 | 99 | Prankenschlag (Stun 1,3 s, 2,6) | Mammal |
+| DireBear | Kurznasenbär | Episch | Damage | 1900 | 150 | 127 | 99 | Prankenschlag (Stun 1,3 s, 2,6) | Mammal |
 | Megatherium | Riesenfaultier | Episch | Tank (Koloss) | 2870 | 119 | 130 | 86 | Faultierkralle (ArmorPierce 0,5, 2,8) | Mammal |
 | Gigantopithecus | Gigantopithecus | Episch | Balanced | 1980 | 136 | 135 | 112 | Riesenkraft (Buff Angriff 29 %, 2,6) | Mammal |
-| Coelodonta | Wollnashorn | Selten | Tank (Panzer) | 1960 | 116 | 145 | 92 | Hornstoss (Stun 1,2 s, 2,3) | Mammal |
+| WoollyRhino | Wollnashorn | Selten | Tank (Panzer) | 1960 | 116 | 145 | 92 | Hornstoss (Stun 1,2 s, 2,3) | Mammal |
 | Megaloceros | Riesenhirsch | Selten | Balanced | 1860 | 125 | 116 | 102 | Geweihstoss (ArmorPierce 0,45, 2,5) | Mammal |
-| Aenocyon | Schreckenswolf | Selten | Speed | 1820 | 117 | 106 | 133 | Rudelangriff (MultiHit 3, 2,8) | Mammal |
+| Direwolf | Schreckenswolf | Selten | Speed | 1820 | 117 | 106 | 133 | Rudelangriff (MultiHit 3, 2,8) | Mammal |
 | Thylacoleo | Beutellöwe | Selten | Damage | 1580 | 144 | 113 | 96 | Knochenbrecher (Strike, 2,8) | Mammal |
 | Andrewsarchus | Andrewsarchus | Selten | Balanced | 1780 | 126 | 117 | 107 | Kieferknacker (Weaken Verteidigung 25 %, 2,4) | Mammal |
 | Beelzebufo (Kreide) | Riesenfrosch | Selten | Damage | 1730 | 137 | 110 | 95 | Teufelssprung (Strike, 2,8) | Other |
@@ -132,7 +132,7 @@ Wie gerechnet (Skript, gleiche Regeln wie für die 100 Dinos):
 - Rollen nach dem Tier: Pflanzenfresser-Kolosse (Mammut, Paraceratherium, Riesenfaultier, Chalicotherium) sind Koloss-Tanks, gepanzerte bzw. gedrungene Tiere (Wollnashorn, Riesengürteltier, Riesenbiber) Panzer-Tanks, Raubtiere mit starkem Biss Damage, Jäger im Rudel, Schwimmer und Flieger Speed.
 - Megalodon liegt mit Angriff 215 einen Punkt über dem alten Secret-Bereich (Streuung +5 %); im Kampfwert ist er gleich stark wie T. rex.
 
-Fakten: auf Deutsch, vorsichtig formuliert, Zahlen nur wo gut belegt (z. B. Titanoboa ca. 13 m, Wollmammut bis vor ca. 4000 Jahren auf der Wrangelinsel, Riesenhirsch-Geweih bis 3,6 m, Kairuku ca. 1,3 m, Andrewsarchus-Schädel über 80 cm, La-Brea-Funde: über 2000 Smilodon, über 3600 Schreckenswölfe). Wo Forscher uneins sind, steht „wohl“ oder „vielleicht“ (Argentavis-Spannweite 5–7 m, Beelzebufo frass vielleicht junge Dinos, Titanoboa frass wohl Fische).
+Fakten: auf Deutsch, vorsichtig formuliert, Zahlen nur wo gut belegt (z. B. Titanoboa ca. 13 m, Wollmammut bis vor ca. 4000 Jahren auf der Wrangelinsel, Riesenhirsch-Geweih bis 3,6 m, Kairuku ca. 1,3 m, Andrewsarchus-Schädel über 80 cm, La-Brea-Funde: über 2000 Sabertooth, über 3600 Schreckenswölfe). Wo Forscher uneins sind, steht „wohl“ oder „vielleicht“ (Argentavis-Spannweite 5–7 m, Beelzebufo frass vielleicht junge Dinos, Titanoboa frass wohl Fische).
 
 Begründung der Seltenheiten: Die bekanntesten Tiere (Megalodon, Wollmammut, Säbelzahnkatze) sind am seltensten, kleine oder exotische (Dodo, Riesenbiber, Riesenkänguru, Riesenpinguin) gewöhnlich. Das Portal ist kleiner als Kreide und hat oben mehr Plätze (4 Episch, 3 Legendär, 2 Mythisch); jede Stufe ist besetzt, also fällt kein Zug auf eine andere Stufe zurück.
 
@@ -152,7 +152,7 @@ Zeitliche Einordnung: Das Portal heisst Eiszeit, das Zeitalter im Lexikon ist �
 | MarineReptile | 10 | Nothosaurus, Shonisaurus, Plesiosaurus, Liopleurodon, Ichthyosaurus, Mosasaurus, Elasmosaurus, Kronosaurus, Megalodon, Basilosaurus |
 | Triassic | 9 | Coelophysis, Herrerasaurus, Eoraptor, Liliensternus, Staurikosaurus, Postosuchus, Desmatosuchus, Tanystropheus, Dimetrodon |
 | Other | 11 | Archaeopteryx, Therizinosaurus, Gallimimus, Oviraptor, Microraptor, Deinocheirus, Sarcosuchus, Deinosuchus, Titanoboa, Megalania, Beelzebufo |
-| Mammal (neu) | 16 | Mammuthus, Paraceratherium, Smilodon, Arctodus, Megatherium, Gigantopithecus, Coelodonta, Megaloceros, Aenocyon, Thylacoleo, Andrewsarchus, Doedicurus, Daeodon, Chalicotherium, Castoroides, Procoptodon |
+| Mammal (neu) | 16 | Mammoth, Paraceratherium, Sabertooth, DireBear, Megatherium, Gigantopithecus, WoollyRhino, Megaloceros, Direwolf, Thylacoleo, Andrewsarchus, Doedicurus, Daeodon, Chalicotherium, Castoroides, Procoptodon |
 | Bird (neu) | 3 | Argentavis, Dodo, Kairuku |
 
 Grenzfälle, auch im Kopf von `DinoStats.luau` erklärt:

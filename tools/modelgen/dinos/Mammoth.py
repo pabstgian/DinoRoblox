@@ -1,4 +1,4 @@
-"""Mammuthus primigenius – Wollmammut (Pleistozän, Eiszeit, ca. 400 000 bis 4 000 Jahre). Seltenheit Mythisch.
+"""Mammoth primigenius – Wollmammut (Pleistozän, Eiszeit, ca. 400 000 bis 4 000 Jahre). Seltenheit Mythisch.
 
 Formmerkmale (Silhouette sofort lesbar):
 - hoher, spitz gewölbter Schädel-Dom mit Haarschopf, darunter steile Stirn und kleine, fellige Ohren
@@ -8,7 +8,7 @@ Formmerkmale (Silhouette sofort lesbar):
 - hoher Schulterbuckel, Rücken fällt steil zur tiefen Hüfte ab, kurzer Stummelschwanz mit Haarquaste
 - langes Zottelfell: Fellschürze an Flanken, Hals und Beinen mit unregelmässig ausgefransten Enden
 - dicke Säulenbeine mit runden Elefantenfüssen und hellen Zehennägeln
-Unterscheidung: Coelodonta (Wollnashorn) ist tief und lang mit Nasenhörnern und ohne Rüssel/Zähne;
+Unterscheidung: WoollyRhino (Wollnashorn) ist tief und lang mit Nasenhörnern und ohne Rüssel/Zähne;
 Paraceratherium ist hochbeinig-schlank mit langem Hals und kleinem Kopf; Chalicotherium hat Pferdekopf,
 lange Vorderbeine und Krallen.
 Bauplan Sauropod (schwerer Vierbeiner mit Säulenbeinen; Rüssel und Zähne hängen am Head-Gelenk).
@@ -158,7 +158,7 @@ def tail_tuft(d):
 
 
 RECIPE = dict(
-    id="Mammuthus",
+    id="Mammoth",
     plan="Sauropod",
     base_scale=1.25,             # Riese: grösser als der Rex (Mythisch)
     palette=PAL,

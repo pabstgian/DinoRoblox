@@ -1,7 +1,7 @@
--- AUTO-GENERIERT von tools/modelgen/build.py aus tools/modelgen/dinos/Coelodonta.py
+-- AUTO-GENERIERT von tools/modelgen/build.py aus tools/modelgen/dinos/WoollyRhino.py
 -- Nicht von Hand ändern: Python-Skript anpassen und neu bauen. Format: docs/modelle.md
 return {
-	id = "Coelodonta",
+	id = "WoollyRhino",
 	bodyPlan = "Ceratopsian",
 	format = 1,
 	partCount = 181,

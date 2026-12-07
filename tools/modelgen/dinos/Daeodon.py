@@ -5,7 +5,7 @@ Schneidezähne; mächtiger hoher Schulterbuckel mit Borstenkamm, Rücken fällt 
 lange, sehr schlanke Beine mit Zwei-Zehen-Hufen; kurzer dünner Schwanz mit Quaste. Fell: dunkles Schiefergrau
 mit rötlichen Warzen.
 Unterschied zu den anderen Eiszeit-Säugern: einzige mit Warzenlappen am Kopf + dünnen Stelzenbeinen mit
-Spalthufen; Kopf hängt tiefer als der Buckel (Arctodus: kleiner runder Kopf, dicke Beine; Andrewsarchus:
+Spalthufen; Kopf hängt tiefer als der Buckel (DireBear: kleiner runder Kopf, dicke Beine; Andrewsarchus:
 gerader Rücken). Bauplan Ceratopsian (Vierbeiner mit schwerem, gesenktem Kopf)."""
 from lib import *
 

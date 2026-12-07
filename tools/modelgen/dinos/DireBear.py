@@ -1,4 +1,4 @@
-"""Arctodus simus – Kurznasenbär (Pleistozän, Eiszeit-Portal, Episch).
+"""DireBear simus – Kurznasenbär (Pleistozän, Eiszeit-Portal, Episch).
 Formmerkmale: sehr hohe, lange und dicke Beine (steht wie auf Stelzen), kurzer, hoher Rumpf mit mächtigem
 Schulterbuckel, Rücken fällt zur Hüfte ab; runder, breiter Bärenkopf mit sehr kurzer, hoher Schnauze (hell),
 heller "Brillen"-Zeichnung um die Augen, kleinen runden Ohren; fast kein Schwanz (Stummel); breite Sohlengänger-
@@ -111,7 +111,7 @@ def bear_paws(d):
 
 
 RECIPE = dict(
-    id="Arctodus",
+    id="DireBear",
     plan="Ceratopsian",
     # ca. 3 m lang, 1.6 m Schulterhöhe (aufgerichtet 3.4 m): einer der grössten Eiszeit-Räuber
     base_scale=0.95,

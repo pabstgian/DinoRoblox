@@ -1,10 +1,10 @@
-"""Aenocyon dirus – Schreckenswolf (Pleistozän, Eiszeit-Portal).
+"""Direwolf dirus – Schreckenswolf (Pleistozän, Eiszeit-Portal).
 Formmerkmale: langer, schmaler Wolfsschädel mit langer Schnauze, hohe spitze Stehohren, helle Lefzen und
 zackige Raubtierzähne mit Fangzähnen; dicke Halskrause (Nackenfell) aus Fellblöcken; langer waagrechter Rücken
 mit tiefer Brust und dunkler Sattel-Zeichnung, lange schlanke Läuferbeine mit Pfoten, langer buschiger Schwanz,
 der hängt und zur Spitze hin dicker wird (dunkle Spitze). Fell: grau-braun mit cremeweissem Bauch.
-Unterschied zu den anderen Eiszeit-Säugern: einziger mit Stehohren + Buschschwanz; Rücken waagrecht (Smilodon fällt
-nach hinten ab, Arctodus/Daeodon haben Buckel). Bauplan Ceratopsian (kurzhalsiger Vierbeiner, Läufer)."""
+Unterschied zu den anderen Eiszeit-Säugern: einziger mit Stehohren + Buschschwanz; Rücken waagrecht (Sabertooth fällt
+nach hinten ab, DireBear/Daeodon haben Buckel). Bauplan Ceratopsian (kurzhalsiger Vierbeiner, Läufer)."""
 from lib import *
 
 
@@ -107,7 +107,7 @@ def bushy_tail(d):
 
 
 RECIPE = dict(
-    id="Aenocyon",
+    id="Direwolf",
     plan="Ceratopsian",
     # ca. 1.7 m lang, 0.8 m Schulterhöhe: klein gegenüber dem Rex
     base_scale=0.7,

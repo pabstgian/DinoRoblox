@@ -1,7 +1,7 @@
--- AUTO-GENERIERT von tools/modelgen/build.py aus tools/modelgen/dinos/Mammuthus.py
+-- AUTO-GENERIERT von tools/modelgen/build.py aus tools/modelgen/dinos/Mammoth.py
 -- Nicht von Hand ändern: Python-Skript anpassen und neu bauen. Format: docs/modelle.md
 return {
-	id = "Mammuthus",
+	id = "Mammoth",
 	bodyPlan = "Sauropod",
 	format = 1,
 	partCount = 191,

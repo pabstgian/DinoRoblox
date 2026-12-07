@@ -1,7 +1,7 @@
--- AUTO-GENERIERT von tools/modelgen/build.py aus tools/modelgen/dinos/Aenocyon.py
+-- AUTO-GENERIERT von tools/modelgen/build.py aus tools/modelgen/dinos/Direwolf.py
 -- Nicht von Hand ändern: Python-Skript anpassen und neu bauen. Format: docs/modelle.md
 return {
-	id = "Aenocyon",
+	id = "Direwolf",
 	bodyPlan = "Ceratopsian",
 	format = 1,
 	partCount = 190,

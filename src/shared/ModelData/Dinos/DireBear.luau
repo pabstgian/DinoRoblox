@@ -1,7 +1,7 @@
--- AUTO-GENERIERT von tools/modelgen/build.py aus tools/modelgen/dinos/Arctodus.py
+-- AUTO-GENERIERT von tools/modelgen/build.py aus tools/modelgen/dinos/DireBear.py
 -- Nicht von Hand ändern: Python-Skript anpassen und neu bauen. Format: docs/modelle.md
 return {
-	id = "Arctodus",
+	id = "DireBear",
 	bodyPlan = "Ceratopsian",
 	format = 1,
 	partCount = 167,

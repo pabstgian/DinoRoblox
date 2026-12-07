@@ -22,7 +22,7 @@
 --   Other: Therizinosaurus, Deinocheirus, Gallimimus, Oviraptor, Archaeopteryx, Microraptor (gefiedert/Sonderform)
 --     und die Krokodile Sarcosuchus, Deinosuchus; dazu die Reptilien/Amphibien Titanoboa, Megalania, Beelzebufo.
 --   MarineReptile enthält auch Megalodon (Hai) und Basilosaurus (Wal): gleicher Flossen-Bauplan, kein Reptil.
---   Mammal (neu, Eiszeit): alle Land-Säugetiere (Mammuthus, Smilodon, Megatherium usw.).
+--   Mammal (neu, Eiszeit): alle Land-Säugetiere (Mammoth, Sabertooth, Megatherium usw.).
 --   Bird (neu, Eiszeit): Argentavis, Dodo, Kairuku.
 
 local Types = require(script.Parent.Types)
@@ -2092,7 +2092,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 		diet = "Fisch",
 		tags = { "Land", "Wasser", "Eiszeit", "Fleischfresser", "Riese" },
 	},
-	Mammuthus = {
+	Mammoth = {
 		rarity = "Mythic",
 		role = "Tank",
 		hp = 3410,
@@ -2132,7 +2132,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 		diet = "Pflanzen",
 		tags = { "Land", "Eiszeit", "Riese" },
 	},
-	Smilodon = {
+	Sabertooth = {
 		rarity = "Legendary",
 		role = "Damage",
 		hp = 2090,
@@ -2147,7 +2147,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			type = "Bleed",
 			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 6 },
 		},
-		fact = "Smilodon wird oft Säbelzahntiger genannt, war aber kein naher Verwandter des Tigers. Er hatte sehr lange obere Eckzähne. In den Teergruben von La Brea in Los Angeles fand man Knochen von über 2000 dieser Raubkatzen.",
+		fact = "Smilodon, der Sabertooth, wird oft Säbelzahntiger genannt, war aber kein naher Verwandter des Tigers. Er hatte sehr lange obere Eckzähne. In den Teergruben von La Brea in Los Angeles fand man Knochen von über 2000 dieser Raubkatzen.",
 		bodyPlan = "Mammal",
 		diet = "Fleisch",
 		tags = { "Land", "Eiszeit", "Fleischfresser" },
@@ -2192,7 +2192,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 		diet = "Fleisch",
 		tags = { "Luft", "Eiszeit", "Fleischfresser", "Riese" },
 	},
-	Arctodus = {
+	DireBear = {
 		rarity = "Epic",
 		role = "Damage",
 		hp = 1900,
@@ -2252,7 +2252,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 		diet = "Pflanzen",
 		tags = { "Land", "Eiszeit" },
 	},
-	Coelodonta = {
+	WoollyRhino = {
 		rarity = "Rare",
 		role = "Tank",
 		hp = 1960,
@@ -2292,7 +2292,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 		diet = "Pflanzen",
 		tags = { "Land", "Eiszeit" },
 	},
-	Aenocyon = {
+	Direwolf = {
 		rarity = "Rare",
 		role = "Speed",
 		hp = 1820,

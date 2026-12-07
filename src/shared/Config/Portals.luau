@@ -169,17 +169,17 @@ local list: { PortalDef } = {
 		dinoIds = {
 			"Megalodon",  -- *
 			"Titanoboa",  -- *
-			"Mammuthus",  -- *
+			"Mammoth",  -- *
 			"Paraceratherium",  -- *
-			"Smilodon",  -- *
+			"Sabertooth",  -- *
 			"Basilosaurus",  -- *
 			"Argentavis",  -- *
-			"Arctodus",  -- *
+			"DireBear",  -- *
 			"Megatherium",  -- *
 			"Gigantopithecus",  -- *
-			"Coelodonta",  -- *
+			"WoollyRhino",  -- *
 			"Megaloceros",  -- *
-			"Aenocyon",  -- *
+			"Direwolf",  -- *
 			"Thylacoleo",  -- *
 			"Andrewsarchus",  -- *
 			"Doedicurus",  -- *
