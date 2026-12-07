@@ -1,6 +1,6 @@
 --!strict
 -- Daten-Modul von Agent 2: Basiswerte, Spezialfähigkeiten und echte Fakten für 124 Dinos
--- (100 aus dem Prompt + 24 Eiszeit-/Känozoikum-Tiere inkl. Beelzebufo), 100 Hybride, Fantasy-Dinos (derzeit leer),
+-- (100 aus dem Prompt + 24 Eiszeit-/Känozoikum-Tiere inkl. Beelzebufo), 50 Hybride, Fantasy-Dinos (derzeit leer),
 -- Katalog der Effekt-Typen und Balancing-Regeln.
 -- Namen, Portale, Eltern und Seltenheits-Chancen stehen in der Config von Agent 1 (gleiche IDs).
 

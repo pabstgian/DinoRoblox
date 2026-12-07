@@ -5,7 +5,7 @@ Agent 2 (Stats & Fakten). Daten in `src/shared/Data/`:
 | Datei | Inhalt |
 |---|---|
 | `DinoStats.luau` | 124 Dinos (100 aus dem Prompt + 24 Eiszeit-/Känozoikum-Tiere, Abschnitt 4a): Seltenheit, Rolle, HP/Angriff/Verteidigung/Tempo (Level 1), Spezialfähigkeit, echter Fakt, bodyPlan, Ernährung, Tags |
-| `HybridStats.luau` | 100 Hybride: Seltenheit, Werte, Spezialfähigkeit, Passiv (maschinenlesbar), Fantasie-Text, Ernährung, Tags |
+| `HybridStats.luau` | 50 Hybride (Auswahl aus den 100 des Prompts): Seltenheit, Werte, Spezialfähigkeit, Passiv (maschinenlesbar), Fantasie-Text, Ernährung, Tags |
 | `FantasyDinos.luau` | leer (Fantasy-Dinos entfernt 07.12.2026), bleibt für spätere Event-Dinos |
 | `SpecialTypes.luau` | Katalog aller 31 Effekt-Typen (Spezial und Passiv) mit Parametern |
 | `Balance.luau` | Regeln und Zahlen, nach denen die Werte erzeugt wurden, plus Level-Skalierung, Stärkewert-Vorschlag und Kampf-Empfehlungen |

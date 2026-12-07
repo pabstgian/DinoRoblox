@@ -175,7 +175,7 @@ Fehlerantwort immer `{ ok = false, error = <Code>, message = <deutscher Text> }`
 
 Sicherheit: Der Token ist eine GUID, gilt für genau diese uid, genau einmal und höchstens 30 Sekunden (`fossilize.confirmSeconds`). Bei der Bestätigung wird **alles noch einmal geprüft** (Level, Besitz, Kampf, Handel). Danach `Data.fossilizeDino` (Kennzeichen + Eintrag in `fossilTrophies`, einmal pro Dino, braucht Level 999), dann `Data.grantTrophy`, dann `saveNow`.
 
-Trophäe: `Fossil_<dinoId>` (z. B. `Fossil_TyrannosaurusRex`), pro Art einmal (höchstens 211 von 500 möglichen Trophäen-Plätzen). Jedes Fossilisieren (auch jede Variante) steht zusätzlich in `profile.fossilTrophies` (Dino, Variante, Zeit). `stats.fossilized` zählt der Spielstand-Dienst.
+Trophäe: `Fossil_<dinoId>` (z. B. `Fossil_TyrannosaurusRex`), pro Art einmal (höchstens 174 von 500 möglichen Trophäen-Plätzen). Jedes Fossilisieren (auch jede Variante) steht zusätzlich in `profile.fossilTrophies` (Dino, Variante, Zeit). `stats.fossilized` zählt der Spielstand-Dienst.
 
 ## 5. Gesetzte Werte (alle in `src/shared/Config/Leveling.luau`)
 

@@ -1,0 +1,745 @@
+--!strict
+--[[
+	DrawUIController/PortalWindow.luau – Portal-Fenster (Agent 25).
+
+	Ein Fenster für alle 4 Portale (Trias, Jura, Kreide, Eiszeit). Inhalt:
+	  - Kopf: Portal-Name, Zeitalter, Knopf "Chancen" (Roblox-Regel: immer gut erreichbar), Schliessen
+	  - Glück: Gesamtglück gross + jede Quelle einzeln (Basis, Siege, Begleiter, Serie, 2× Glück, Trank,
+	    Event) und "noch X Siege bis ×Y" (Prompt: alles jederzeit sichtbar)
+	  - Chancen pro Karte mit dem eigenen Glück (Kurzfassung)
+	  - Ziehen-Knopf mit Cooldown-Balken und Restzeit (Server-Zeit, nur Anzeige)
+	  - Triple / Fast / Auto Open: Status, Schalter (Auto Open, Schnell-Show) oder "Freischalten"
+	  - Inventar-Warnung (voll / fast voll) mit «Verkaufen» und «Plätze kaufen»
+	  - "Letzte Züge" (auch Auto Open)
+
+	Das Fenster liest den Zustand nur über ctrl (init.luau) und schickt nichts selbst.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
+local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
+local OddsPanel = require(script.Parent:WaitForChild("OddsPanel") :: ModuleScript)
+
+local Config: any = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config") :: ModuleScript)
+local Luck = Config.Luck
+local Monetization = Config.Monetization
+
+local C = Settings.colors
+local SIZE = Settings.windowSize
+
+local PortalWindow = {}
+
+local ctrl: any = nil
+local ui: { [string]: any } = {}
+local portalId: string? = nil
+local feed: { any } = {}
+
+---------------------------------------------------------------------------
+-- Aufbau
+---------------------------------------------------------------------------
+
+local function panel(props: { [string]: any }): Frame
+	local base: { [string]: any } = {
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+	}
+	for key, value in props do
+		base[key] = value
+	end
+	local frame: Frame = Gui.new("Frame", base)
+	Gui.corner(frame, 12)
+	return frame
+end
+
+local function luckRow(parent: Instance, order: number): (TextLabel, TextLabel)
+	local frame: Frame = Gui.new("Frame", {
+		LayoutOrder = order,
+		Size = UDim2.new(1, 0, 0, 30),
+		BackgroundTransparency = 1,
+		Parent = parent,
+	})
+	local name = Gui.label({
+		Size = UDim2.new(0.62, 0, 1, 0),
+		TextSize = 16,
+		Font = Settings.fontRegular,
+		TextColor3 = C.muted,
+		Parent = frame,
+	})
+	local value = Gui.label({
+		Position = UDim2.fromScale(0.62, 0),
+		Size = UDim2.new(0.38, 0, 1, 0),
+		TextSize = 17,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = frame,
+	})
+	return name, value
+end
+
+local function passChip(parent: Instance, order: number, key: string): any
+	local button = Gui.button({
+		Name = key,
+		LayoutOrder = order,
+		Size = UDim2.new(0.32, 0, 1, 0),
+		BackgroundColor3 = C.panelLight,
+		TextColor3 = C.text,
+		Text = "",
+		Parent = parent,
+	}, function()
+		PortalWindow.onPassClicked(key)
+	end)
+	local stroke = Gui.stroke(button, C.stroke, 2, 0)
+	local title = Gui.label({
+		Position = UDim2.fromOffset(6, 4),
+		Size = UDim2.new(1, -12, 0, 20),
+		TextSize = 15,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Text = (Monetization.gamepassByKey[key] and Monetization.gamepassByKey[key].displayName) or key,
+		Parent = button,
+	})
+	local state = Gui.label({
+		Position = UDim2.fromOffset(6, 25),
+		Size = UDim2.new(1, -12, 1, -29),
+		TextSize = 14,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Font = Settings.fontRegular,
+		TextColor3 = C.muted,
+		Parent = button,
+	})
+	Gui.textSize(state, 14, 9)
+	state.TextScaled = true
+	return { button = button, stroke = stroke, title = title, state = state }
+end
+
+local function build(screenParent: Instance)
+	local screen: ScreenGui = Gui.new("ScreenGui", {
+		Name = "DrawPortal",
+		DisplayOrder = Settings.displayOrder.window,
+		IgnoreGuiInset = false,
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Enabled = false,
+		Parent = screenParent,
+	})
+	ui.screen = screen
+
+	local main = panel({
+		Name = "Window",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(SIZE.X, SIZE.Y),
+		BackgroundColor3 = C.background,
+		Parent = screen,
+	})
+	ui.mainStroke = Gui.stroke(main, C.stroke, 2, 0)
+	ui.main = main
+	ui.scale = Gui.new("UIScale", { Parent = main })
+	local function rescale()
+		local abs = screen.AbsoluteSize
+		local margin = Settings.windowMargin
+		ui.scale.Scale = math.clamp(
+			math.min((abs.X - margin * 2) / SIZE.X, (abs.Y - margin * 2) / SIZE.Y),
+			Settings.minScale,
+			Settings.maxScale
+		)
+	end
+	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
+	rescale()
+
+	-- Kopf
+	local head = panel({
+		Name = "Head",
+		Size = UDim2.new(1, 0, 0, 64),
+		BackgroundColor3 = C.panelLight,
+		Parent = main,
+	})
+	ui.headGradient = Gui.gradient(head, ColorSequence.new(C.panelLight, C.panel), 0)
+	ui.title = Gui.label({
+		Position = UDim2.fromOffset(18, 4),
+		Size = UDim2.new(1, -260, 0, 34),
+		Text = "Portal",
+		TextSize = 28,
+		Font = Enum.Font.FredokaOne,
+		Parent = head,
+	})
+	ui.era = Gui.label({
+		Position = UDim2.fromOffset(18, 36),
+		Size = UDim2.new(1, -260, 0, 22),
+		Text = "",
+		TextSize = 15,
+		TextColor3 = C.muted,
+		Font = Settings.fontRegular,
+		Parent = head,
+	})
+	ui.oddsButton = Gui.button({
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -72, 0.5, 0),
+		Size = UDim2.fromOffset(150, 46),
+		Text = "Chancen",
+		BackgroundColor3 = C.accent,
+		Parent = head,
+	}, function()
+		if portalId then
+			ctrl.openOdds(portalId)
+		end
+	end)
+	ui.closeButton = Gui.button({
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.fromOffset(48, 48),
+		Text = "X",
+		BackgroundColor3 = C.panel,
+		TextColor3 = C.text,
+		Parent = head,
+	}, function()
+		ctrl.close()
+	end)
+
+	-- Glück (links)
+	local luck = panel({
+		Name = "Luck",
+		Position = UDim2.fromOffset(16, 76),
+		Size = UDim2.fromOffset(300, SIZE.Y - 92),
+		Parent = main,
+	})
+	Gui.label({
+		Position = UDim2.fromOffset(16, 10),
+		Size = UDim2.new(1, -32, 0, 20),
+		Text = "DEIN GLÜCK",
+		TextSize = 15,
+		TextColor3 = C.muted,
+		Parent = luck,
+	})
+	ui.luckTotal = Gui.label({
+		Position = UDim2.fromOffset(16, 30),
+		Size = UDim2.new(1, -32, 0, 52),
+		Text = "1",
+		TextSize = 46,
+		TextColor3 = C.accent,
+		Font = Enum.Font.FredokaOne,
+		Parent = luck,
+	})
+	local rows: Frame = Gui.new("Frame", {
+		Position = UDim2.fromOffset(16, 88),
+		Size = UDim2.new(1, -32, 1, -150),
+		BackgroundTransparency = 1,
+		Parent = luck,
+	})
+	Gui.list(rows, Enum.FillDirection.Vertical, 2)
+	ui.luckRows = {}
+	for index, key in { "base", "wins", "companions", "additive", "streak", "gamepass", "potion", "event" } do
+		local name, value = luckRow(rows, index)
+		ui.luckRows[key] = { name = name, value = value, frame = name.Parent }
+	end
+	ui.streakHint = Gui.label({
+		LayoutOrder = 20,
+		Size = UDim2.new(1, 0, 0, 40),
+		Text = "",
+		TextSize = 14,
+		TextColor3 = C.good,
+		Font = Settings.fontRegular,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Parent = rows,
+	})
+	Gui.label({
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 16, 1, -10),
+		Size = UDim2.new(1, -32, 0, 48),
+		Text = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest.",
+		TextSize = 13,
+		TextColor3 = C.muted,
+		Font = Settings.fontRegular,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		Parent = luck,
+	})
+
+	-- Rechte Spalte
+	local right: Frame = Gui.new("Frame", {
+		Name = "Right",
+		Position = UDim2.fromOffset(332, 76),
+		Size = UDim2.fromOffset(SIZE.X - 348, SIZE.Y - 92),
+		BackgroundTransparency = 1,
+		Parent = main,
+	})
+	Gui.list(right, Enum.FillDirection.Vertical, 8)
+
+	-- Chancen kurz
+	-- Höhen der rechten Spalte (468 px): 170 + 80 + 64 + 36 + 72 + 4 × 8 Abstand = 454
+	local odds = panel({ Name = "Odds", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 170), Parent = right })
+	Gui.label({
+		Position = UDim2.fromOffset(14, 5),
+		Size = UDim2.new(1, -28, 0, 20),
+		Text = "Chancen pro Karte (mit deinem Glück)",
+		TextSize = 14,
+		TextColor3 = C.muted,
+		Parent = odds,
+	})
+	local oddsList: Frame = Gui.new("Frame", {
+		Position = UDim2.fromOffset(14, 27),
+		Size = UDim2.new(1, -28, 1, -31),
+		BackgroundTransparency = 1,
+		Parent = odds,
+	})
+	Gui.list(oddsList, Enum.FillDirection.Vertical, 0)
+	ui.oddsRows = {}
+	for index, rarity in Config.Rarities.list do
+		local frame: Frame = Gui.new("Frame", {
+			LayoutOrder = index,
+			Size = UDim2.new(1, 0, 0, 19),
+			BackgroundTransparency = 1,
+			Parent = oddsList,
+		})
+		Gui.label({
+			Size = UDim2.new(0.42, 0, 1, 0),
+			Text = rarity.displayName,
+			TextColor3 = rarity.color,
+			TextSize = 14,
+			Parent = frame,
+		})
+		local value = Gui.label({
+			Position = UDim2.fromScale(0.42, 0),
+			Size = UDim2.new(0.58, 0, 1, 0),
+			Text = "…",
+			TextSize = 14,
+			Font = Settings.fontRegular,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Parent = frame,
+		})
+		ui.oddsRows[rarity.id] = value
+	end
+
+	-- Ziehen
+	local draw = Gui.button({
+		Name = "Draw",
+		LayoutOrder = 2,
+		Size = UDim2.new(1, 0, 0, 80),
+		Text = "",
+		ClipsDescendants = true,
+		Parent = right,
+	}, function()
+		if portalId then
+			ctrl.requestDraw(portalId)
+		end
+	end)
+	ui.drawButton = draw
+	ui.drawFill = Gui.new("Frame", {
+		Name = "Cooldown",
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.65,
+		BorderSizePixel = 0,
+		Parent = draw,
+	})
+	Gui.corner(ui.drawFill, 10)
+	ui.drawLabel = Gui.label({
+		Position = UDim2.fromOffset(0, 6),
+		Size = UDim2.new(1, 0, 0, 42),
+		Text = "ZIEHEN",
+		TextSize = 34,
+		TextColor3 = C.buttonText,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Font = Enum.Font.FredokaOne,
+		Parent = draw,
+	})
+	ui.drawSub = Gui.label({
+		Position = UDim2.fromOffset(0, 48),
+		Size = UDim2.new(1, 0, 0, 24),
+		Text = "",
+		TextSize = 15,
+		TextColor3 = C.buttonText,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Font = Settings.fontRegular,
+		Parent = draw,
+	})
+
+	-- Gamepässe
+	local passes: Frame = Gui.new("Frame", {
+		Name = "Passes",
+		LayoutOrder = 3,
+		Size = UDim2.new(1, 0, 0, 64),
+		BackgroundTransparency = 1,
+		Parent = right,
+	})
+	Gui.list(passes, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center)
+	ui.chips = {
+		TripleOpen = passChip(passes, 1, "TripleOpen"),
+		FastOpen = passChip(passes, 2, "FastOpen"),
+		AutoOpen = passChip(passes, 3, "AutoOpen"),
+	}
+
+	-- Inventar
+	local inventory = panel({ Name = "Inventory", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 36), Parent = right })
+	ui.inventoryLabel = Gui.label({
+		Position = UDim2.fromOffset(12, 0),
+		Size = UDim2.new(1, -230, 1, 0),
+		Text = "",
+		TextSize = 15,
+		Parent = inventory,
+	})
+	ui.sellButton = Gui.button({
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -116, 0.5, 0),
+		Size = UDim2.fromOffset(104, 28),
+		Text = "Verkaufen",
+		TextSize = 15,
+		BackgroundColor3 = C.panelLight,
+		TextColor3 = C.text,
+		Parent = inventory,
+	}, function()
+		ctrl.openInventory()
+	end)
+	ui.slotsButton = Gui.button({
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -6, 0.5, 0),
+		Size = UDim2.fromOffset(104, 28),
+		Text = "Plätze kaufen",
+		TextSize = 15,
+		BackgroundColor3 = C.panelLight,
+		TextColor3 = C.text,
+		Parent = inventory,
+	}, function()
+		ctrl.buySlots()
+	end)
+	ui.inventoryPanel = inventory
+
+	-- Letzte Züge
+	local feedPanel = panel({ Name = "Feed", LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 72), Parent = right })
+	Gui.label({
+		Position = UDim2.fromOffset(12, 3),
+		Size = UDim2.new(1, -24, 0, 18),
+		Text = "Letzte Züge",
+		TextSize = 13,
+		TextColor3 = C.muted,
+		Parent = feedPanel,
+	})
+	local feedRow: Frame = Gui.new("Frame", {
+		Position = UDim2.fromOffset(10, 23),
+		Size = UDim2.new(1, -20, 1, -29),
+		BackgroundTransparency = 1,
+		Parent = feedPanel,
+	})
+	Gui.list(feedRow, Enum.FillDirection.Horizontal, 5)
+	ui.feedRow = feedRow
+end
+
+---------------------------------------------------------------------------
+-- Anzeige
+---------------------------------------------------------------------------
+
+local function setRow(key: string, name: string?, value: string?, color: Color3?)
+	local row = ui.luckRows[key]
+	if row == nil then
+		return
+	end
+	if name == nil then
+		row.frame.Visible = false
+		return
+	end
+	row.frame.Visible = true
+	row.name.Text = name
+	row.value.Text = value or ""
+	row.value.TextColor3 = color or C.text
+end
+
+--- Glück-Aufschlüsselung anzeigen (Felder siehe docs/systeme/Draw.md).
+function PortalWindow.setLuck(b: any)
+	if ui.luckTotal == nil then
+		return
+	end
+	if type(b) ~= "table" then
+		ui.luckTotal.Text = "…"
+		return
+	end
+	ui.luckTotal.Text = tostring(b.totalText or Luck.formatLuck(b.total or 1))
+	setRow("base", "Basis", Luck.formatLuck(b.base or 1))
+	local winsName = `Siege ({Luck.formatInteger(b.luckWins or 0)})`
+	if (b.wins or 0) >= (b.earnedCap or math.huge) then
+		winsName ..= " – Maximum"
+	end
+	setRow("wins", winsName, "+" .. Luck.formatLuck(b.wins or 0), if (b.wins or 0) > 0 then C.good else C.muted)
+	setRow("companions", "Begleiter", "+" .. Luck.formatLuck(b.companions or 0), if (b.companions or 0) > 0 then C.good else C.muted)
+	setRow("additive", "Zusammen", Luck.formatLuck(b.additive or 1))
+	local streakCount = b.streakCount or 0
+	setRow(
+		"streak",
+		`Serie: {streakCount} {if streakCount == 1 then "Sieg" else "Siege"} in Folge`,
+		Luck.formatMultiplier(b.streak or 1),
+		if (b.streak or 1) > 1 then C.good else C.muted
+	)
+	setRow(
+		"gamepass",
+		"2× Glück (Gamepass)",
+		if b.hasLuckPass then Luck.formatMultiplier(b.gamepass or 2) else "–",
+		if b.hasLuckPass then C.good else C.muted
+	)
+	if b.potionActive then
+		local remaining = (b.potionExpiresAt or 0) - Workspace:GetServerTimeNow()
+		setRow("potion", `Glückstrank ({Gui.formatSeconds(math.max(remaining, 0))})`, Luck.formatMultiplier(b.potion or 2), C.good)
+	else
+		setRow("potion", "Glückstrank", "–", C.muted)
+	end
+	if (b.event or 1) ~= 1 then
+		setRow("event", "Event", Luck.formatMultiplier(b.event), C.good)
+	else
+		setRow("event", nil)
+	end
+	if b.nextStreakWins and b.nextStreakMultiplier then
+		local missing = math.max(b.nextStreakWins - streakCount, 0)
+		ui.streakHint.Text = `Noch {missing} {if missing == 1 then "Sieg" else "Siege"} in Folge bis {Luck.formatMultiplier(b.nextStreakMultiplier)}. Eine Niederlage setzt die Serie zurück.`
+	else
+		ui.streakHint.Text = "Höchste Serien-Stufe erreicht!"
+	end
+end
+
+--- Kurzfassung der Chancen (Draw.GetOdds).
+function PortalWindow.setOdds(odds: any)
+	if ui.oddsRows == nil then
+		return
+	end
+	local byId: { [string]: any } = {}
+	if type(odds) == "table" and type(odds.rarities) == "table" then
+		for _, rarity in odds.rarities do
+			byId[rarity.id] = rarity
+		end
+	end
+	for id, label in ui.oddsRows do
+		local rarity = byId[id]
+		if rarity and type(rarity.current) == "table" then
+			label.Text = `{rarity.current.text}  ·  {rarity.current.percent}`
+		else
+			label.Text = "…"
+		end
+	end
+end
+
+function PortalWindow.setPortal(id: string)
+	portalId = id
+	local portal = Config.Portals.get(id)
+	local color = Settings.portalColors[id] or C.panelLight
+	ui.title.Text = if portal then portal.displayName else id
+	ui.era.Text = if portal then `{portal.eraName} · {portal.eraText}` else ""
+	ui.headGradient.Color = ColorSequence.new(Gui.darken(color, 0.2), Gui.darken(color, 0.75))
+	ui.mainStroke.Color = color
+	PortalWindow.setOdds(nil)
+end
+
+--- Gamepass-Anzeige aus dem Zustand des Controllers.
+function PortalWindow.setPasses(state: any)
+	if ui.chips == nil then
+		return
+	end
+	local function price(key: string): string
+		local def = Monetization.gamepassByKey[key]
+		return if def then `{Luck.formatInteger(def.priceRobux)} Robux` else ""
+	end
+	local function locked(chip: any, key: string)
+		chip.state.Text = `Freischalten · {price(key)}`
+		chip.state.TextColor3 = C.muted
+		chip.stroke.Color = C.stroke
+		chip.button.BackgroundColor3 = C.panelLight
+	end
+	local function active(chip: any, text: string, on: boolean)
+		chip.state.Text = text
+		chip.state.TextColor3 = if on then C.good else C.text
+		chip.stroke.Color = if on then C.good else C.stroke
+		chip.button.BackgroundColor3 = if on then Gui.darken(C.good, 0.7) else C.panelLight
+	end
+
+	local triple = ui.chips.TripleOpen
+	if state.hasTripleOpen then
+		active(triple, `Aktiv: {state.cardsPerDraw or 3} Karten pro Zug`, true)
+	else
+		locked(triple, "TripleOpen")
+	end
+
+	local fast = ui.chips.FastOpen
+	if state.hasFastOpen then
+		active(fast, `1 Zug pro {Gui.formatSeconds(state.cooldownSeconds or 1)} · Schnell-Show: {if ctrl.isFastMode() then "AN" else "AUS"}`, ctrl.isFastMode())
+	else
+		locked(fast, "FastOpen")
+	end
+
+	local auto = ui.chips.AutoOpen
+	if state.hasAutoOpen then
+		local text: string
+		local on = state.autoOpen == true
+		if state.autoPending then
+			text = "…"
+		elseif on and state.autoPortal == portalId then
+			text = "AN – tippen zum Stoppen"
+		elseif on then
+			local other = Config.Portals.get(state.autoPortal or "")
+			text = `Läuft im {if other then other.displayName else "anderen Portal"} – hierher wechseln`
+		else
+			text = "AUS – tippen zum Starten"
+		end
+		active(auto, text, on)
+	else
+		locked(auto, "AutoOpen")
+	end
+end
+
+function PortalWindow.setInventory(free: number?, slots: number?, cardsPerDraw: number?)
+	if ui.inventoryLabel == nil then
+		return
+	end
+	if free == nil then
+		ui.inventoryLabel.Text = "Inventar: …"
+		ui.inventoryLabel.TextColor3 = C.muted
+		ui.sellButton.Visible = false
+		ui.slotsButton.Visible = false
+		return
+	end
+	local per = cardsPerDraw or 1
+	local slotsText = if slots then ` von {Luck.formatInteger(slots)}` else ""
+	if free <= 0 then
+		ui.inventoryLabel.Text = "Inventar voll! Verkaufe Dinos oder hol dir Plätze."
+		ui.inventoryLabel.TextColor3 = C.bad
+	elseif free < per then
+		ui.inventoryLabel.Text = `Fast voll: nur noch {free} {if free == 1 then "Platz" else "Plätze"} frei.`
+		ui.inventoryLabel.TextColor3 = C.accent
+	else
+		ui.inventoryLabel.Text = `Inventar: {Luck.formatInteger(free)} frei{slotsText}`
+		ui.inventoryLabel.TextColor3 = C.text
+	end
+	local warn = free < math.max(per, 5)
+	ui.sellButton.Visible = warn
+	ui.slotsButton.Visible = warn
+end
+
+--- Karten in die Liste "Letzte Züge" (neueste links).
+function PortalWindow.addFeed(cards: { any })
+	for _, card in cards do
+		table.insert(feed, 1, card)
+	end
+	while #feed > Settings.feedSize do
+		table.remove(feed)
+	end
+	if ui.feedRow == nil then
+		return
+	end
+	for _, child in ui.feedRow:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	for index, card in feed do
+		local color = if typeof(card.color) == "Color3" then card.color else C.muted
+		local tile: Frame = Gui.new("Frame", {
+			LayoutOrder = index,
+			Size = UDim2.new(1 / Settings.feedSize, -5, 1, 0),
+			BackgroundColor3 = Gui.darken(color, 0.55),
+			BorderSizePixel = 0,
+			Parent = ui.feedRow,
+		})
+		Gui.corner(tile, 8)
+		Gui.stroke(tile, color, 2, 0)
+		local label = Gui.label({
+			Position = UDim2.fromOffset(3, 2),
+			Size = UDim2.new(1, -6, 1, -4),
+			Text = tostring(card.name or card.dinoId or "?"),
+			TextScaled = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Font = Settings.fontRegular,
+			Parent = tile,
+		})
+		Gui.textSize(label, 13, 6)
+		local variant = card.variant
+		if type(variant) == "string" and variant ~= "None" then
+			local def = Config.Variants.get(variant)
+			local stripe: Frame = Gui.new("Frame", {
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.fromScale(0, 1),
+				Size = UDim2.new(1, 0, 0, 5),
+				BackgroundColor3 = if def then def.color else Color3.new(1, 1, 1),
+				BorderSizePixel = 0,
+				Parent = tile,
+			})
+			if variant == "Rainbow" then
+				Gui.gradient(stripe, Gui.rainbowSequence(), 0)
+			end
+		end
+	end
+end
+
+--- Jede Frame (solange offen): Ziehen-Knopf und Trank-Restzeit.
+local potionTimer = 0
+function PortalWindow.update(dt: number)
+	if portalId == nil or ui.drawButton == nil then
+		return
+	end
+	local state = ctrl.getDrawButtonState(portalId)
+	if type(state) == "table" then
+		ui.drawLabel.Text = state.label or "ZIEHEN"
+		ui.drawSub.Text = state.sub or ""
+		ui.drawButton.BackgroundColor3 = if state.enabled then C.button else C.locked
+		ui.drawButton.AutoButtonColor = state.enabled == true
+		ui.drawLabel.TextColor3 = if state.enabled then C.buttonText else C.text
+		ui.drawSub.TextColor3 = if state.enabled then C.buttonText else C.muted
+		ui.drawFill.Size = UDim2.fromScale(math.clamp(1 - (state.progress or 1), 0, 1), 1)
+	end
+	potionTimer += dt
+	if potionTimer >= 1 then
+		potionTimer = 0
+		local luck = ctrl.getLuck()
+		if type(luck) == "table" and luck.potionActive then
+			PortalWindow.setLuck(luck)
+		end
+	end
+end
+
+--- Klick auf einen Gamepass-Chip.
+function PortalWindow.onPassClicked(key: string)
+	local state = ctrl.getState()
+	if key == "TripleOpen" then
+		if not state.hasTripleOpen then
+			ctrl.purchase(key)
+		end
+	elseif key == "FastOpen" then
+		if state.hasFastOpen then
+			ctrl.setFastMode(not ctrl.isFastMode())
+		else
+			ctrl.purchase(key)
+		end
+	elseif key == "AutoOpen" then
+		if state.hasAutoOpen then
+			local running = state.autoOpen == true and state.autoPortal == portalId
+			ctrl.setAutoOpen(not running, portalId)
+		else
+			ctrl.purchase(key)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Öffentlich
+---------------------------------------------------------------------------
+
+function PortalWindow.init(screenParent: Instance, controller: any)
+	ctrl = controller
+	build(screenParent)
+end
+
+function PortalWindow.show(on: boolean)
+	if ui.screen then
+		ui.screen.Enabled = on
+	end
+	if not on then
+		OddsPanel.hide()
+	end
+end
+
+function PortalWindow.getDrawButton(): TextButton?
+	return ui.drawButton
+end
+
+function PortalWindow.getPortal(): string?
+	return portalId
+end
+
+function PortalWindow.getScreen(): ScreenGui?
+	return ui.screen
+end
+
+return PortalWindow

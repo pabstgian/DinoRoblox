@@ -1,6 +1,7 @@
 --!strict
 --[[
 	Battle/Events.luau – Ereignistypen des Kampfes (Agent 16).
+	Doku: docs/systeme/Battle.md. Client-Seite: src/client/Controllers/BattleUIController (Agent 26).
 
 	Der Server schickt während eines Kampfes höchstens EINE Nachricht pro Takt und Spieler über
 	das Remote "Battle.Events": eine Liste von Ereignissen. Jedes Ereignis ist eine kleine Liste

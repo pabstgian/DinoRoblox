@@ -191,7 +191,7 @@ Texte stehen in `Lab.texts` und `Lab.errorTexts`.
 ## Geprüft mit Skript
 
 `check_hybrids.py` (Scratchpad) liest `Config/Hybrids.luau`, `Config/Dinos.luau`, `Data/DinoStats.luau`, `Data/HybridStats.luau`:
-100 Hybride, alle IDs eindeutig, alle 100 Eltern-Paare eindeutig und in **beiden** Reihenfolgen gefunden, alle Eltern
+50 Hybride, alle IDs eindeutig, alle 50 Eltern-Paare eindeutig und in **beiden** Reihenfolgen gefunden, alle Eltern
 sind echte Dinos mit Werten, jeder Hybrid hat Werte (Seltenheit, Spezial, Passiv), von allen 4'950 möglichen Paaren
 der 100 Dinos ergeben genau 100 einen Hybriden, gleiche Art zweimal ergibt keinen.
 

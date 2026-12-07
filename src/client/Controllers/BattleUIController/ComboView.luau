@@ -1,0 +1,394 @@
+--!strict
+--[[
+	BattleUIController/ComboView.luau – die tippbaren Kombo-Kreise (Agent 26).
+
+	Genau nach dem Server-Modell (Shared.Battle.Rules / Events, BattleService/Combo.luau):
+	- Das Ereignis Pattern(patternId, impactAt, windowScale, lifetime, circles) kommt nur an den
+	  Spieler, dessen Dino die Spezial ansetzt. circles = { x1, y1, hitAt1, … } (flach).
+	- Events.unpackCircles(flat, lifetime, Rules.hitWindow(windowScale)) liefert je Kreis
+	  appearAt, hitAt, expireAt – dieselben Zeiten, die der Server benutzt:
+	      appearAt = hitAt - Rules.approachSeconds(lifetime, windowScale)
+	      expireAt = hitAt + Rules.hitWindow(windowScale)
+	- x, y sind Bildschirm-Anteile (0..1), der Radius ist Config.Battle.combo.circleRadius × kürzere
+	  Bildschirmseite (Rules.getLayout()).
+	- Ein Ring schliesst sich und ist im idealen Moment (hitAt) genau so gross wie der Kreis. Er
+	  färbt sich im Perfekt-Fenster gold, im Gut-Fenster grün.
+	- Tipp: Battle.Tap(battleId, patternId, circleIndex, Rules.now()) im Moment des Drückens
+	  (InputBegan, nicht beim Loslassen). Der Server bewertet; die UI zeigt seine Bewertung
+	  (Rating-Ereignis: 1 Perfekt, 2 Gut, 3 Verpasst) an der Stelle des Kreises.
+	- Kreise der Reihe nach: wer einen späteren antippt, hat die früheren verpasst (wie der Server).
+	- Vor appearAt ist ein Kreis unsichtbar und nimmt keinen Tipp an (ein Tipp vor dem Erscheinen
+	  zählt beim Server als unmöglich).
+	- PC/Konsole: tapNext() tippt den nächsten sichtbaren Kreis an (Leertaste/F/A-Knopf).
+]]
+
+local Workspace = game:GetService("Workspace")
+
+local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
+local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
+
+local BattleShared = Util.loadShared("Battle")
+local Rules = BattleShared.Rules
+local Events = BattleShared.Events
+local BattleConfig = Util.Config.Battle
+
+local C = Settings.colors
+local S = Settings.combo
+local T = Settings.texts
+
+type Circle = {
+	index: number,
+	x: number,
+	y: number,
+	appearAt: number,
+	hitAt: number,
+	expireAt: number,
+	holder: Frame,
+	button: TextButton,
+	ring: Frame,
+	ringStroke: UIStroke,
+	scale: UIScale,
+	state: string, -- "waiting" | "active" | "tapped" | "gone"
+	rating: number?,
+}
+
+type Pattern = {
+	id: number,
+	impactAt: number,
+	windowScale: number,
+	hitWindow: number,
+	perfectWindow: number,
+	approach: number,
+	circles: { Circle },
+	endAt: number,
+}
+
+local ComboView = {}
+ComboView.__index = ComboView
+
+--[[
+	parent = Ebene in der Kampf-ScreenGui. onTap(patternId, circleIndex, tapTime) schickt den Tipp
+	an den Server.
+]]
+function ComboView.new(parent: Instance, onTap: (number, number, number) -> ()): any
+	local self: any = setmetatable({}, ComboView)
+	self.onTap = onTap
+	self.pattern = nil :: Pattern?
+	self.patternCount = 0
+
+	local root: Frame = Util.create("Frame", {
+		Name = "Combo",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 20,
+		Parent = parent,
+	})
+	self.root = root
+
+	local layout = Rules.getLayout()
+	self.title = Util.label("", {
+		Name = "Title",
+		Font = Settings.fonts.title,
+		TextColor3 = C.accent,
+		TextStrokeTransparency = 0.3,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromScale(0.5, math.max(layout.areaMin.y - 0.09, 0.08)),
+		Size = UDim2.fromScale(0.6, 0.06),
+		Visible = false,
+		ZIndex = 21,
+		Parent = root,
+	}, Settings.textSize.heading)
+	self.hint = Util.label(T.comboHint, {
+		Name = "Hint",
+		TextColor3 = C.text,
+		TextStrokeTransparency = 0.3,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + 0.1, 0.9)),
+		Size = UDim2.fromScale(0.7, 0.045),
+		Visible = false,
+		ZIndex = 21,
+		Parent = root,
+	}, Settings.textSize.normal)
+	return self
+end
+
+function ComboView:isActive(): boolean
+	return self.pattern ~= nil
+end
+
+local function ratingColor(ratingIndex: number): Color3
+	if ratingIndex == Rules.RATING_PERFECT then
+		return C.ratingPerfect
+	elseif ratingIndex == Rules.RATING_GOOD then
+		return C.ratingGood
+	end
+	return C.ratingMissed
+end
+
+--[[
+	Neues Muster (Ereignis Pattern). color = Farbe der Kreise (Seltenheit des eigenen Dinos),
+	specialName = Name der Spezialfähigkeit für die Überschrift.
+]]
+function ComboView:start(
+	patternId: number,
+	impactAt: number,
+	windowScale: number,
+	lifetime: number,
+	flat: { number },
+	color: Color3,
+	specialName: string
+)
+	self:clear()
+	if type(flat) ~= "table" or #flat < 3 then
+		return
+	end
+	local hitWindow = Rules.hitWindow(windowScale)
+	local perfectWindow = Rules.ratingWindow(Rules.RATING_PERFECT, windowScale)
+	local approach = Rules.approachSeconds(lifetime, windowScale)
+	local list = Events.unpackCircles(flat, lifetime, hitWindow)
+
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
+	local layout = Rules.getLayout()
+	local radius = math.max(math.floor(layout.circleRadius * math.min(viewport.X, viewport.Y)), 22)
+
+	local circles: { Circle } = {}
+	local count = #list
+	for index, data in list do
+		local holder: Frame = Util.create("Frame", {
+			Name = "Circle" .. index,
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(data.x, data.y),
+			Size = UDim2.fromOffset(radius * 2, radius * 2),
+			Visible = false,
+			ZIndex = 30 + (count - index) * 3,
+			Parent = self.root,
+		})
+		local scale: UIScale = Util.create("UIScale", { Scale = 1, Parent = holder })
+		local button: TextButton = Util.create("TextButton", {
+			Name = "Button",
+			AutoButtonColor = false,
+			BackgroundColor3 = color,
+			BackgroundTransparency = 0.1,
+			Size = UDim2.fromScale(1, 1),
+			Font = Settings.fonts.number,
+			Text = tostring(index),
+			TextColor3 = C.text,
+			TextScaled = true,
+			TextStrokeTransparency = 0.2,
+			ZIndex = holder.ZIndex + 1,
+			Parent = holder,
+		})
+		Util.round(button)
+		Util.stroke(button, C.text, 3)
+		Util.create("UITextSizeConstraint", { MaxTextSize = 60, MinTextSize = 10, Parent = button })
+		Util.create("UIPadding", {
+			PaddingTop = UDim.new(0.22, 0),
+			PaddingBottom = UDim.new(0.22, 0),
+			Parent = button,
+		})
+		local ring: Frame = Util.create("Frame", {
+			Name = "Ring",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(S.approachRingScale, S.approachRingScale),
+			ZIndex = holder.ZIndex + 2,
+			Parent = holder,
+		})
+		Util.round(ring)
+		local ringStroke = Util.stroke(ring, C.text, S.ringThickness)
+
+		local circle: Circle = {
+			index = index,
+			x = data.x,
+			y = data.y,
+			appearAt = data.appearAt,
+			hitAt = data.hitAt,
+			expireAt = data.expireAt,
+			holder = holder,
+			button = button,
+			ring = ring,
+			ringStroke = ringStroke,
+			scale = scale,
+			state = "waiting",
+			rating = nil,
+		}
+		button.InputBegan:Connect(function(input: InputObject)
+			local kind = input.UserInputType
+			if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+				self:_tap(circle)
+			end
+		end)
+		circles[index] = circle
+	end
+
+	self.pattern = {
+		id = patternId,
+		impactAt = impactAt,
+		windowScale = windowScale,
+		hitWindow = hitWindow,
+		perfectWindow = perfectWindow,
+		approach = approach,
+		circles = circles,
+		endAt = math.max(impactAt, list[count].expireAt) + S.lingerAfterImpactSeconds
+			+ BattleConfig.netcode.maxBackdateSeconds,
+	}
+	self.patternCount += 1
+	self.title.Text = specialName
+	self.title.Visible = true
+	self.hint.Visible = self.patternCount <= S.hintPatterns
+end
+
+--- Tipp auf einen Kreis (Maus, Finger oder tapNext).
+function ComboView:_tap(circle: Circle)
+	local pattern: Pattern? = self.pattern
+	if pattern == nil or circle.state ~= "active" then
+		return
+	end
+	local now = Rules.now()
+	if now < circle.appearAt + S.minTapAfterAppearSeconds then
+		return
+	end
+	-- Frühere, noch offene Kreise gelten als verpasst (der Server bewertet sie so).
+	for _, other in pattern.circles do
+		if other.index < circle.index and (other.state == "active" or other.state == "waiting") then
+			other.state = "gone"
+			other.holder.Visible = false
+		end
+	end
+	circle.state = "tapped"
+	Util.tween(circle.scale, S.popSeconds, { Scale = 1.35 })
+	Util.tween(circle.button, S.popSeconds, { BackgroundTransparency = 1, TextTransparency = 1 })
+	Util.tween(circle.ringStroke, S.popSeconds, { Transparency = 1 })
+	local holder = circle.holder
+	task.delay(S.popSeconds, function()
+		holder.Visible = false
+	end)
+	self.onTap(pattern.id, circle.index, now)
+end
+
+--- Tippt den nächsten sichtbaren Kreis an (Tastatur/Konsole). true, wenn ein Kreis getroffen wurde.
+function ComboView:tapNext(): boolean
+	local pattern: Pattern? = self.pattern
+	if pattern == nil then
+		return false
+	end
+	local now = Rules.now()
+	for _, circle in pattern.circles do
+		if circle.state == "active" and now >= circle.appearAt + S.minTapAfterAppearSeconds then
+			self:_tap(circle)
+			return true
+		end
+	end
+	return false
+end
+
+--- Bewertung des Servers (Ereignis Rating) an der Stelle des Kreises anzeigen.
+function ComboView:rating(patternId: number, circleIndex: number, ratingIndex: number)
+	local pattern: Pattern? = self.pattern
+	if pattern == nil or pattern.id ~= patternId then
+		return
+	end
+	local circle = pattern.circles[circleIndex]
+	if circle == nil then
+		return
+	end
+	circle.rating = ratingIndex
+	if circle.state == "active" or circle.state == "waiting" then
+		circle.state = "gone"
+		circle.holder.Visible = false
+	end
+	local def = BattleConfig.ratings[ratingIndex]
+	local text = if def ~= nil then def.displayName else "?"
+	if ratingIndex == Rules.RATING_PERFECT then
+		text ..= "!"
+	end
+	local label = Util.label(text, {
+		Name = "Rating",
+		Font = Settings.fonts.title,
+		TextColor3 = ratingColor(ratingIndex),
+		TextStrokeTransparency = 0.15,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(circle.x, circle.y),
+		Size = UDim2.fromScale(0.22, 0.08),
+		ZIndex = 60,
+		Parent = self.root,
+	}, Settings.textSize.rating)
+	local scale: UIScale = Util.create("UIScale", { Scale = 0.6, Parent = label })
+	Util.tween(scale, 0.15, { Scale = 1.1 }, Enum.EasingStyle.Back)
+	Util.tween(label, S.ratingShowSeconds, {
+		Position = UDim2.fromScale(circle.x, circle.y - 0.06),
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	}, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0.25)
+	task.delay(S.ratingShowSeconds + 0.3, function()
+		label:Destroy()
+	end)
+end
+
+--- Jede Frame: Kreise einblenden, Ringe schliessen, Kreise ablaufen lassen.
+function ComboView:update(now: number)
+	local pattern: Pattern? = self.pattern
+	if pattern == nil then
+		return
+	end
+	local open = 0
+	for _, circle in pattern.circles do
+		if circle.state == "waiting" and now >= circle.appearAt then
+			circle.state = "active"
+			circle.holder.Visible = true
+			circle.scale.Scale = 0.6
+			Util.tween(circle.scale, 0.12, { Scale = 1 }, Enum.EasingStyle.Back)
+		end
+		if circle.state == "active" then
+			local remaining = circle.hitAt - now
+			local k = math.clamp(remaining / math.max(pattern.approach, 0.05), 0, 1)
+			local size = 1 + (S.approachRingScale - 1) * k
+			circle.ring.Size = UDim2.fromScale(size, size)
+			local off = math.abs(remaining)
+			if off <= pattern.perfectWindow then
+				circle.ringStroke.Color = C.ratingPerfect
+			elseif off <= pattern.hitWindow then
+				circle.ringStroke.Color = C.ratingGood
+			else
+				circle.ringStroke.Color = C.text
+			end
+			if remaining < 0 then
+				local fade = math.clamp(-remaining / math.max(pattern.hitWindow, 0.05), 0, 1)
+				circle.button.BackgroundTransparency = 0.1 + 0.6 * fade
+			end
+			if now > circle.expireAt then
+				circle.state = "gone"
+				circle.holder.Visible = false
+			end
+		end
+		if circle.state == "waiting" or circle.state == "active" then
+			open += 1
+		end
+	end
+	if open == 0 and now > pattern.endAt then
+		self:clear()
+	end
+end
+
+--- Muster abbrechen (ComboCancel, Kampfende).
+function ComboView:clear()
+	local pattern: Pattern? = self.pattern
+	self.pattern = nil
+	self.title.Visible = false
+	self.hint.Visible = false
+	if pattern ~= nil then
+		for _, circle in pattern.circles do
+			circle.holder:Destroy()
+		end
+	end
+end
+
+function ComboView:destroy()
+	self:clear()
+	self.root:Destroy()
+end
+
+return ComboView

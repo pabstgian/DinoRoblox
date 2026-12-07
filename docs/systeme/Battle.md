@@ -1,0 +1,232 @@
+# Kampf: Server (BattleService, Agent 16) und Kampf-UI (BattleUIController, Agent 26)
+
+| Teil | Dateien |
+|---|---|
+| Gemeinsame Regeln (Client + Server) | `src/shared/Battle/Rules.luau` (Zeit, Kreis-Fenster, Bewertungen, Block-Fenster), `src/shared/Battle/Events.luau` (Remote-Namen, Ereignistypen, Kopfkommentar = Feld-Referenz) |
+| Server | `src/server/Services/BattleService/` mit `init.luau` (Remotes, Kampfstart, Belohnungen, Warteraum), `Engine.luau` (Simulation), `Combo.luau` (Muster, Netcode, Makro-Schutz), `Fighters.luau`, `Bot.luau`, `Signal.luau` |
+| Werte und Texte | `src/shared/Config/Battle.luau` (Server und Regeln), Kombo-Werte je Seltenheit in `src/shared/Config/Rarities.luau` |
+| Client | `src/client/Controllers/BattleUIController/` (siehe Abschnitt 7) |
+| Gegnersuche 1v1 | `MatchmakingService` (Agent 24), siehe `docs/systeme/Matchmaking.md` |
+
+**Stand:** von Hand gegengelesen, `rojo build` läuft, **nicht in Roblox Studio gelaufen** (kein Luau-Compiler). Stellen, die nur Studio klären kann, tragen im Code den Kommentar `-- STUDIO-TEST:`.
+
+Grundsatz: **Der Server entscheidet alles mit Wert** (Bewertung jedes Kreises, Schaden, Block, Ergebnis, Belohnung). Der Client schickt nur Eingaben mit Zeitstempel und zeigt an, was der Server meldet.
+
+## 1. Aufrufe für andere Dienste (Server)
+
+Mit Punkt aufrufen. Keine Funktion wartet.
+
+| Funktion | Zweck |
+|---|---|
+| `BattleService.isInBattle(player): boolean` | true vom Anlegen des Kampfes (auch im Countdown) bis zum Ende/Aufgeben/Verlassen. Zusätzlich Spieler-Attribut `InBattle`. |
+| `BattleService.startBattle(spec): (battleId?, code?, message?, culprit?)` | `spec = { mode = "Ranked" \| "Friend" \| "Raid" (oder Schlüssel aus Config.Battle.modes), sides = { { Player \| Bot, … }, { … } }, bossId? }`. Bot = `{ bot = true, name?, skill = 0..1?, team = { { dinoId, level, variant?, fossilized? }, … }? }`. Raid: nur eine Seite mit Spielern, den Boss stellt der Dienst. |
+| `BattleService.checkTeam(player): (ok, code?, message?)` | Team-Prüfung wie beim Kampfstart, ohne etwas zu ändern. |
+| `BattleService.BattleStarted` (Signal) | `(battleId, { battleId, mode, players })` |
+| `BattleService.BattleEnded` (Signal) | `(battleId, { battleId, mode, reason, winnerSide, duration, rewards, winners, losers, participants })` |
+
+Kampfstart: Spieler da, nicht im Kampf, Spielstand geladen, kein Handel in Ausführung → Team genau `teamSize` (3) eigene, verschiedene Dinos, keiner in einem Handel → `TradeService.cancelTrade` → nochmals prüfen → Kampf anlegen, `InBattle = true`, Remote `Started`.
+
+## 2. Remotes (System `Battle`, über `Shared.Net`)
+
+Namen stehen in `Events.Remote` und `Events.RemoteFunction`:
+
+```lua
+local Net = require(ReplicatedStorage.Shared.Net)
+local Events = require(ReplicatedStorage.Shared.Battle).Events
+local tap = Net.event(Events.System, Events.Remote.Tap)
+local getState = Net.func(Events.System, Events.RemoteFunction.GetState)
+```
+
+Jede RemoteFunction antwortet `{ ok = boolean, code = string?, message = string? (Deutsch), … }`. Alle Zeiten sind **Server-Zeit** (`workspace:GetServerTimeNow()`, im Code `Rules.now()`).
+
+### 2.1 RemoteEvents Server → Client
+
+| Name | Parameter | Inhalt |
+|---|---|---|
+| `Started` | `(info)` | `{ battleId, mode, arena, startAt, you (ref), yourSide, units = { { ref, side, slot, name, userId?, isYou, active, onField, enterAt, defeated, super, dinos } } }`. `dinos[i] = { id, variant, level, rarity, hybrid, fossil, special, maxHp, hp, alive, charge, boss? }` (`boss = { id, displayName, modelDinoId, modelScale }`). Erster Angriff frühestens bei `startAt`. |
+| `Events` | `(battleId, list)` | höchstens eine Nachricht pro Takt (0,1 s) und Spieler; `list` = Ereignisse (Abschnitt 3) |
+| `Ended` | `(result)` | `{ battleId, mode, reason (KO/Forfeit/Timeout/Aborted), winnerSide (0 = keiner), yourSide, won, forfeited, duration, message?, victoryAnimation?, rewards = { granted, currency, xpPerDino, seasonXp, countsForLuck, winStreak }, stats = { perfect, good, missed, blocks, blockFails, specialsTaken, damage } }` |
+| `QueueState` | `(state)` | `{ searching, since?, code?, message? }` – 1v1-Suche. Mit Matchmaking schickt Agent 24 denselben Zustand zusätzlich über `Matchmaking.Status`. |
+| `Notice` | `(info)` | `{ code, message }` Hinweis ausserhalb einer Antwort |
+| `InviteReceived` | `(info)` | `{ fromUserId, fromName, expiresAt }` Herausforderung zum Freundeskampf |
+| `InviteClosed` | `(info)` | `{ fromUserId, toUserId, code, message }` abgelehnt, abgelaufen, zurückgezogen, Start fehlgeschlagen |
+| `RaidLobby` | `(state)` | `{ joined, players = { { userId, name } }, minPlayers, maxPlayers, startsAt? }` |
+
+### 2.2 RemoteEvents Client → Server (ohne Antwort; Ergebnis kommt in `Events`)
+
+| Name | Parameter | Rate-Limit (pro s, Burst 2×) |
+|---|---|---|
+| `Tap` | `(battleId, patternId, circleIndex, tapTime)` | 12 |
+| `Block` | `(battleId, pressTime)` | 4 |
+| `Super` | `(battleId)` | 2 |
+| `Forfeit` | `(battleId)` | 2 |
+
+### 2.3 RemoteFunctions
+
+| Name | Parameter | Antwort |
+|---|---|---|
+| `GetState` | – | `{ ok, inBattle, battle? (wie Started), searching (Battle-Warteschlange oder Matchmaking), inRaidLobby, team = { uid, … }, teamOk, teamCode?, teamMessage? }` |
+| `SetTeam` | `(uids)` 0 bis 3 eigene uids, Reihenfolge = Kampf-Reihenfolge | `{ ok, team, message, teamOk, teamCode?, teamMessage? }` |
+| `JoinQueue` / `LeaveQueue` | – | `{ ok, message?, since? }` – leitet auf MatchmakingService um (Test-Warteschlange nur ohne Matchmaking) |
+| `InviteFriend` | `(targetUserId)` | `{ ok, message, expiresAt? }` |
+| `RespondInvite` | `(fromUserId, accept)` | `{ ok, battleId? }` |
+| `CancelInvite` | – | `{ ok }` |
+| `JoinRaid` / `LeaveRaid` | – | `{ ok, message? }` |
+| `SetVictoryAnimation` | `(animationId)` Id aus `Config.Battle.victoryAnimations` | `{ ok, message, victoryAnimation }` |
+
+Fehler-Codes und Texte: `Config.Battle.messages` (`Config.Battle.getMessage(code, …)`).
+
+## 3. Ereignisse in `Battle.Events`
+
+Jedes Ereignis ist ein Array, `e[1]` = Typ (`Events.Type`). **ref** = Seite × 10 + Platz (11 = Seite 1, erster Spieler; 21 = Seite 2 oder Boss), `Events.sideOf(ref)`, `Events.slotOf(ref)`.
+
+| Typ | Nr. | Felder ab `e[2]` | Bedeutung |
+|---|---|---|---|
+| `Enter` | 1 | ref, dinoIndex, hp | Dino betritt das Feld |
+| `Hit` | 2 | attackerRef, targetRef, amount, hpAfter, kind, flags | `kind` = `HitKind` (Normal 1, Special 2, Super 3, Dot 4, Reflect 5); `flags` = Summe aus `HitFlag` (Crit 1, Blocked 2, Dodged 4, Multi 8, Bonus 16, Shielded 32) |
+| `Heal` | 3 | ref, dinoIndex, amount, hpAfter | auch Dinos auf der Bank |
+| `Status` | 4 | ref, statusId, seconds, value | `seconds > 0` Dauer, `-1` dauerhaft, `0` entfernt; `Events.Status` (Stun 1 … TeamBuff 12) |
+| `KO` | 5 | ref, dinoIndex, nextDinoIndex, enterAt | `nextDinoIndex = 0`: kein Dino mehr |
+| `Charge` | 6 | ref, charge (0..1), ratePerSecond | zwischen zwei Meldungen: `charge + rate × Zeit` |
+| `Super` | 7 | ref, value (0..100) | Super-Leiste |
+| `ComboStart` | 8 | ref, isSuper, impactAt | setzt zur Spezial/Super an (`impactAt` nur bei Super, sonst 0) |
+| `ComboCancel` | 9 | ref | angesetzte Spezial/Super verfällt |
+| `Special` | 10 | attackerRef, comboPercent, isSuper | Einschlag; danach folgen die `Hit`-Ereignisse |
+| `Left` | 11 | ref | Spieler hat verlassen/aufgegeben |
+| `Enrage` | 12 | startsAt | Raserei beginnt |
+| `Pattern` | 20 | patternId, impactAt, windowScale, lifetime, circles | **nur an den Spieler**; `circles = { x1, y1, hitAt1, … }` flach, x/y in Bildschirm-Anteilen |
+| `Rating` | 21 | patternId, circleIndex, ratingIndex | **nur an den Spieler**; 1 Perfekt, 2 Gut, 3 Verpasst |
+| `BlockWarning` | 22 | attackerRef, impactAt, isSuper | **nur an den angegriffenen Spieler** |
+| `BlockResult` | 23 | success, code | `BlockCode`: Ok 1, TooEarly 2, TooLate 3, Whiff 4, Locked 5 |
+
+## 4. Zeit, Kreise, Block, Super (Server-Modell)
+
+**Kreise** (`Rules`, `Events.unpackCircles`):
+
+- `hitWindow = 0,30 × windowScale` (Gut-Fenster). `windowScale` je Seltenheit (`Config.Rarities`, seltene Dinos = engere Fenster).
+- Kreis erscheint bei `appearAt = hitAt − approach`, `approach = max(lifetime − hitWindow, 0,3)`; er verfällt bei `expireAt = hitAt + hitWindow`.
+- Bewertung nach `|tapTime − hitAt|`: bis `0,12 × windowScale` **Perfekt** (Schaden 100 %, Super +10), bis `0,30 × windowScale` **Gut** (65 %, +5), sonst **Verpasst** (25 %, +0).
+- Kreise werden der Reihe nach getippt. Wer Kreis 3 tippt, bevor Kreis 2 getippt ist, verpasst Kreis 2. Ein Tipp vor `appearAt` zählt als Verpasst und als Auffälligkeit (mehr als 5 pro Kampf: der Spieler gilt als auffällig).
+- Nicht getippte Kreise markiert der Server nach `expireAt + netcode.maxBackdateSeconds` als Verpasst.
+- Einschlag der Spezial `impactDelaySeconds` (0,8 s) nach dem idealen Zeitpunkt des letzten Kreises. `comboPercent` = Schaden nach Kombo-Faktor.
+
+**Netcode** (`Combo.effectiveTime`): Der Client meldet die Server-Zeit des Drückens (`GetServerTimeNow()` beim Input). Der Server lässt sie gelten, wenn sie nicht nach der Ankunft liegt und höchstens `clamp(Ping + 0,15, 0,15, 0,4)` Sekunden davor. Spätere Zeiten werden auf die Ankunft gesetzt, ältere auf die früheste erlaubte Zeit. Mehr als 0,05 s in der Zukunft oder viel zu alt = auffällig. Makro-Schutz: unmenschlich gleichmässige Serien (Streuung < 6 ms über 10+ Tipps) → 5 Minuten höchstens "Gut".
+
+**Block** (`Config.Battle.block`): Vorwarnung 1,0 s vor dem Einschlag (`BlockWarning`). Fenster `impactAt − 0,35` bis `impactAt + 0,10` (`Rules.blockWindow`). Erfolg = **50 %** weniger Schaden. Pro Vorwarnung zählt nur der erste Versuch; danach 0,6 s Pause. Drücken ohne Vorwarnung (`Whiff`) sperrt 2 s.
+
+**Super**: Leiste 0..100, gehört dem Spieler (bleibt nach K.O.). Voll → der Spieler löst mit `Super` aus, Einschlag nach `windupSeconds` (1,8 s), Schaden × 2,5. Der Gegner bekommt eine Vorwarnung wie bei einer Spezial.
+
+**Sonstiges**: Takt 0,1 s; Countdown 3 s; Wechsel nach K.O. 1,5 s; Raserei ab 150 s (+2 % Schaden pro Sekunde); Zeitlimit 300 s (Sieg nach verbleibendem HP-Anteil); Ladebalken-Abgleich alle 2 s.
+
+## 5. Modi
+
+| Modus | Schlüssel (`Config.Battle.modes`) | Start | Belohnung |
+|---|---|---|---|
+| 1v1 gegen Spieler | `Ranked1v1` (Alias `Ranked`) | `Matchmaking.Join("Ranked")` (Agent 24); Ersatz `Battle.JoinQueue` | ja |
+| Freundeskampf | `Friendly` (Alias `Friend`) | `Battle.InviteFriend` → `RespondInvite` | **keine** (Designer-Entscheid 6) |
+| Boss-Raid | `BossRaid` (Alias `Raid`) | `Battle.JoinRaid` (Warteraum 2–4 Spieler, Countdown 10 s ab 2 Spielern, bei 4 sofort) | ja (`bossRaid.rewards`) |
+
+Im Raid stehen die Spieler auf Seite 1 (refs 11–14), der Boss auf Seite 2 (ref 21). Die Boss-Spezial trifft alle Spieler; jeder blockt selbst.
+
+## 6. Siegesanimationen
+
+`Config.Battle.victoryAnimations`: RoarShockwave (Standard), StompDust, BoneFireworks, Meteor, CrownDrop, VictoryDance. Gespeichert pro Spieler mit `SetVictoryAnimation`; `Ended.victoryAnimation` sagt, welche die Siegerseite zeigt.
+
+## 7. Client: BattleUIController (Agent 26)
+
+### 7.1 Vertrag
+
+```lua
+BattleUIController.open(mode?)      -- Fenster "Kampf" (Kampf-Lobby). mode = "Ranked"/"Friend"/"Raid" oder Config-Schlüssel
+BattleUIController.close()          -- schliesst die Kampf-Lobby (die Kampf-Ansicht bleibt bis Kampfende)
+BattleUIController.isOpen()         -- true, solange Lobby oder Kampf-Ansicht sichtbar sind
+BattleUIController.isInBattleView() -- true, solange die Kampf-Ansicht offen ist
+```
+
+Öffnen in der Welt: `LobbyController.onZone("Battle", fn)` (Agent 27), angemeldet in `:Start()`. Vor dem Öffnen eines Fensters: `MenuController.closeAll()` (Agent 28, verzögert mit pcall). Während der Kampf-Ansicht: `MenuController.setHudVisible(false)` (falls vorhanden).
+
+Ein laufender Kampf öffnet die Kampf-Ansicht immer selbst (`Battle.Started`, beim Start des Skripts zusätzlich `GetState().battle`), auch wenn das Fenster zu war.
+
+### 7.2 Dateien
+
+| Datei | Inhalt |
+|---|---|
+| `init.luau` | Vertrag, Remotes, Zustand, Ereignis-Verteilung, Eingaben (ContextActionService), Einladungs-Popup, Hinweise |
+| `Lobby.luau` | Fenster "Kampf": Reiter 1v1 / Freundeskampf / Boss-Raid, Team (3 Plätze, kampfbereit oder Grund), Warte-Status (Suchzeit, Herausforderung mit Restzeit, Raid-Warteraum mit Countdown), Siegesanimation |
+| `Arena.luau` | 3D-Arena im `workspace` (lokaler Ordner `BattleArena`, weit weg von der Lobby), Dino-Modelle über `DinoBuilder`, Kamera (Scriptable, passt sich der Teamgrösse an), Effekte (Treffer, Schockwelle, Staub, Feuerwerk, Meteor, Krone) |
+| `Hud.luau` | HP-Leisten (mit Nachlauf), Spezial-Ladeleisten, Super-Leiste, Team-Punkte mit K.O.-Reihenfolge, Zustände, Schadenszahlen, Banner, Countdown, Zeit, Verlauf, Knöpfe Block / Super / Aufgeben |
+| `ComboView.luau` | tippbare Kreise mit Annäherungsring, Bewertung vom Server (Perfekt/Gut/Verpasst) |
+| `Results.luau` | Ergebnisbildschirm: Sieg/Niederlage/Abgebrochen, Belohnungen, Kampfwerte, Nochmal / Kampf-Lobby / Schliessen |
+| `Anim.luau` | `Shared.Animations` (Agent 34), verzögert mit pcall, sonst Ersatz-Bewegungen |
+| `Settings.luau` | alle offenen Anzeige-Werte, Tasten, Farben, Texte |
+| `Util.luau` | kleine UI-Helfer (bis `UI/Kit.luau` von Agent 28 übernommen wird) |
+
+### 7.3 Ablauf
+
+1. **Lobby:** `GetState` + `Inventory.GetInventory` (Namen der Team-Dinos). "Team ändern" öffnet die Team-Auswahl von Agent 28 (`MenuController.open("Team", { tab = "team" })`, sonst Hinweis). "Beste 3 wählen" schickt die ersten drei Dinos des Inventars an `SetTeam`; der Server prüft.
+2. **Suche 1v1:** `Matchmaking.Join("Ranked")`; fehlt das Remote oder antwortet es mit einem Ausweich-Code (`Settings.matchmaking.fallbackCodes`), dann `Battle.JoinQueue`. Zustand über `Matchmaking.Status` (sonst `Battle.QueueState`). Raid über `JoinRaid`/`RaidLobby`, Freundeskampf über `InviteFriend` (Liste der Spieler im Server) und das Einladungs-Popup (`InviteReceived`).
+3. **Started:** Lobby zu, Arena + HUD auf, Figuren-Steuerung aus, Tasten gebunden.
+4. **Events:** jedes Ereignis aktualisiert den Zustand (`units`), die Arena (Animation, Aufleuchten) und das HUD. `Charge` wird zwischen Meldungen mit `charge + rate × dt` weitergezählt (nur Anzeige).
+5. **Ended:** Eingaben aus, Siegesanimation der Siegerseite, nach 3,4 s (Sieg) bzw. 2,4 s (sonst) der Ergebnisbildschirm. "Nochmal" startet dieselbe Suche (nicht beim Freundeskampf).
+
+### 7.4 Eingaben und Netcode auf dem Client
+
+- **Kreis:** Tippen/Klicken auf den Kreis (`InputBegan`, Maus oder Touch). Gesendet wird `Tap(battleId, patternId, circleIndex, Rules.now())` – die Server-Zeit **im Moment des Drückens**. Ein Tipp früher als `appearAt + 0,03 s` wird nicht gesendet (Schutz vor Auffälligkeiten durch Uhren-Abweichung). Tippt der Spieler einen späteren Kreis, verschwinden die früheren sofort (der Server wertet sie als Verpasst).
+- **Tastatur/Gamepad:** Leertaste, F, Gamepad A = nächster offener Kreis; Q, R1/L1 = Block; R, Gamepad Y = Super (`Settings.keys`).
+- **Block:** grosser runder Knopf unten rechts (Daumen) oder Taste. Bei `BlockWarning` leuchtet der Knopf, ein Ring läuft auf das Fenster zu (Farbe zeigt "jetzt"), der Rand des Bildschirms blinkt rot, der Angreifer leuchtet rot. Gesendet wird `Block(battleId, Rules.now())`. Ergebnis aus `BlockResult` (Geblockt −50 % / zu früh / zu spät / ohne Angriff / gesperrt).
+- **Super:** runder Knopf unten links, füllt sich mit der Leiste und pulsiert, wenn sie voll ist. Gesendet wird `Super(battleId)`.
+- **Aufgeben:** Knopf oben, mit Rückfrage.
+- Der Client wertet nichts selbst. Gold/Grün am Kreis zeigt nur, wann das Fenster offen ist; die Bewertung kommt mit `Rating`.
+
+### 7.5 Animationen
+
+`Shared.Animations.play(model, name, opts)` (Agent 34) für Idle, Attack, Special, Super (Ansatz), Hit, KO, Roar, Victory. Die Siegesanimation läuft als `play(model, "Victory", { style = id, onMarker })`; die Marker `Shockwave`, `Stomp`, `Firework`, `Meteor`, `Crown` lösen die Effekte der Arena aus. Fehlt das Modul oder gibt `play` nil zurück, bewegt die Arena das Wurzelteil (einfache Tweens: Ausfallschritt, Sprung, Zurückweichen, Umkippen, Versinken).
+
+## 8. Offene Werte
+
+Server: alle in `src/shared/Config/Battle.luau` (Abschnitte oben). Client: alle in `src/client/Controllers/BattleUIController/Settings.luau`:
+
+| Wert | Standard | Bedeutung |
+|---|---|---|
+| `displayOrder` | Lobby 20, Kampf 30, Popups 45 | Ebenen der ScreenGuis |
+| `keys` | Tippen Space/F/ButtonA, Block Q/ButtonR1/ButtonL1, Super R/ButtonY | Tastatur und Gamepad |
+| `disableCharacterControls` | true | Figur steht während des Kampfes still |
+| `arena.origin` | (0, 900, 9000) | Ort der Kampf-Arena im workspace (weit weg von der Lobby) |
+| `arena.scaleMin/Max`, `bossScaleMax` | 0,9 / 2,1 / 3,6 | Grenzen der Modellgrösse |
+| `arena.detail` / `detailMobile` | "full" / "low" | Detailstufe für DinoBuilder |
+| `arena.cameraFov`, `cameraPitchDeg`, `cameraMargin` | 42 / 14 / 1,3 | Kamera |
+| `arena.shakeSpecial/Super` | 0,35 / 0,9 | Kamerawackeln |
+| `combo.approachRingScale` | 2,7 | Startgrösse des Annäherungsrings |
+| `combo.minTapAfterAppearSeconds` | 0,03 | Tipps davor werden nicht gesendet |
+| `combo.hintPatterns` | 3 | so viele Muster lang steht der Hinweis "Tippe die Kreise …" |
+| `hud.damageNumberSeconds`, `feedLines` | 0,95 / 4 | Schadenszahlen, Verlauf |
+| `result.victorySequenceSeconds` / `defeatSequenceSeconds` | 3,4 / 2,4 | Zeit bis zum Ergebnisbildschirm |
+| `matchmaking.*` | Join/Leave/GetStatus/Status, nur 1v1 | Anbindung an Agent 24 mit Ausweichen auf Battle-Remotes |
+| `colors`, `texts` | – | Farben und alle deutschen Texte |
+
+## 9. Offene Punkte und Risiken
+
+- **Team-Auswahl:** `MenuController` (Agent 28) hatte beim Bau keine `init.luau`. Die UI versucht `MenuController.open("Team", { tab = "team" })`, danach `openTeam`/`openTeamSelection`; sonst steht ein Hinweis im Fenster.
+- **Arena im workspace:** lokal erzeugt (nicht repliziert). Licht/Nebel der Lobby gelten auch dort; Streaming (`StreamingEnabled`) betrifft lokale Teile nicht. Position `arena.origin` muss frei sein.
+- **Kamera:** `Scriptable` während des Kampfes; beim Schliessen zurück auf `Custom` mit dem Humanoid als Ziel. Andere Skripte, die die Kamera setzen, können stören.
+- **Figuren-Steuerung:** abgeschaltet über `PlayerModule:GetControls():Disable()`; ohne Standard-PlayerModule passiert nichts.
+- **Viele Kreise auf kleinen Bildschirmen:** Radius = `circleRadius × kürzere Bildschirmseite` (Server-Layout). Auf sehr kleinen Handys prüfen.
+- **Ladeleiste** ist zwischen zwei `Charge`-Meldungen eine Schätzung (Stun/Slow können sie kurz falsch zeigen, bis die nächste Meldung kommt).
+
+## 10. Studio-Test-Checkliste
+
+1. Lobby: Station "Battle" auslösen → Fenster "Kampf" öffnet sich; X schliesst es; Reiter wechseln.
+2. Team leer / zu klein → Grund vom Server steht da, Start-Knöpfe gesperrt; "Beste 3 wählen" setzt ein gültiges Team.
+3. 1v1 suchen → Suchzeit läuft; "Abbrechen" beendet die Suche; nach Bot-Wartezeit startet ein Kampf.
+4. Kampf-Ansicht: beide Dinos stehen sich gegenüber, Kamera zeigt beide, Countdown 3-2-1-Los.
+5. HP-Leisten, Ladeleisten und Schadenszahlen passen zu den Treffern; Krit/Ausgewichen/Geblockt-Markierungen.
+6. Kreise: erscheinen dort, wo der Server sie hinlegt; Tipp genau im Ring → "Perfekt"; zu spät → "Verpasst". Tastatur Leertaste und Gamepad A tippen den nächsten Kreis.
+7. Block: gegnerische Spezial → Warnung (Knopf, Ring, roter Rand); richtig getimt → "Geblockt! −50 %"; zu früh/spät → passende Meldung; Drücken ohne Warnung → "gesperrt".
+8. Super: Leiste voll → Knopf pulsiert, R/Y/Tippen löst aus, Banner "SUPER!", Einschlag nach 1,8 s.
+9. K.O.: Dino fällt um und versinkt, nächster Dino kommt, Team-Punkte zeigen K.O.-Reihenfolge, Verlauf meldet K.O.
+10. Ende: Siegesanimation (alle sechs Varianten in der Lobby wählen und testen), danach Ergebnisbildschirm mit Belohnungen; Freundeskampf zeigt "keine Belohnung" und keinen "Nochmal"-Knopf.
+11. Aufgeben mit Rückfrage → Niederlage; Gegner sieht "hat den Kampf verlassen".
+12. Freundeskampf mit zwei Testspielern: Herausforderung, Popup beim Ziel mit Restzeit, Annehmen/Ablehnen/Ablaufen.
+13. Boss-Raid mit 2–4 Testspielern: Warteraum, Countdown, Boss gross auf der Gegenseite, Boss-Spezial trifft alle.
+14. Handy (Touch, Hochformat und Querformat): alle Knöpfe erreichbar, Kreise gross genug, keine Überlappung mit der Roblox-Leiste.
+15. Skripte neu laden während eines Kampfes (Spieler-Reset) → Kampf-Ansicht kommt über `GetState` zurück.

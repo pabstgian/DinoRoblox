@@ -1,0 +1,950 @@
+--!strict
+--[[
+	DrawUIController/Reveal.luau – Bühne für das Aufdecken gezogener Karten (Agent 25).
+
+	Jedes Draw.Result (Gratis-Zug, Auto Open, Pack) kommt hier in eine Warteschlange. Die Bühne zeigt:
+	  - 1 Karte: Karte in der Mitte, Show ihrer Seltenheit (RarityShow), dann Varianten-Effekt (VariantFx).
+	  - mehrere Karten (Triple Open, Packs): Karten verdeckt im Raster; gewöhnliche drehen sich am Platz,
+	    ab Settings.spotlightFromOrder (Selten) kommt die Karte für ihre Show in die Mitte und danach zurück.
+	    Reihenfolge: von häufig nach selten (das Beste zuletzt).
+
+	Überspringen: Tippen/Klicken irgendwo, Knopf "Überspringen", Leertaste/Enter, Controller A/B.
+	  Die laufende Show bricht ab (Thread wird beendet), alles Vorübergehende wird zurückgesetzt und die
+	  Karte sofort offen gezeigt. Bei mehreren Karten deckt Überspringen alle restlichen auf.
+	Schnell-Modus: kürzere Shows (Settings.speed.fast) – mit Gamepass Fast Open (abschaltbar), bei Auto Open
+	  und wenn sich Ergebnisse stauen. Legendär und seltener laufen nie kürzer als Settings.speed.fastMinForEvent.
+
+	Der Server ist die Quelle: Die Karten sind schon gespeichert, bevor das Ergebnis hier ankommt. Die Bühne
+	zeigt nur an und schickt nie selbst etwas (ausser "Nochmal ziehen" über ctrl.requestDraw).
+
+	Reveal.init(screenParent, ctrl)   einmal
+	Reveal.push(result)               Ergebnis anzeigen (Auto Open unter Settings.autoBigRevealFromOrder:
+	                                  nur Liste, Rückgabe false)
+	Reveal.skip(), primaryAction(), secondaryAction(), isVisible(), setPaused(bool), closeAll()
+]]
+
+local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
+local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
+local Fx = require(script.Parent:WaitForChild("Fx") :: ModuleScript)
+local CardView = require(script.Parent:WaitForChild("CardView") :: ModuleScript)
+local RarityShow = require(script.Parent:WaitForChild("RarityShow") :: ModuleScript)
+local VariantFx = require(script.Parent:WaitForChild("VariantFx") :: ModuleScript)
+
+local C = Settings.colors
+local BASE_DIM = RarityShow.BASE_DIM
+
+local Reveal = {}
+
+---------------------------------------------------------------------------
+-- Zustand
+---------------------------------------------------------------------------
+
+type Job = {
+	result: any,
+	cards: { any },
+	source: string,
+	portal: string?,
+	maxOrder: number,
+}
+
+type Slot = {
+	view: any,
+	holder: Frame,
+	holderBack: Frame,
+	holderFront: Frame,
+	holderScale: UIScale,
+	cell: Frame?,
+	ctx: any,
+}
+
+local ctrl: any = nil
+local ui: { [string]: any } = {}
+local queue: { Job } = {}
+local runner: thread? = nil
+local paused = false
+local visible = false
+local closeRequested = false
+
+local current: {
+	job: Job?,
+	slots: { Slot },
+	phase: string, -- "idle" | "show" | "done"
+	activeCtx: any,
+	skipAll: boolean,
+	holdSkip: boolean,
+	advance: boolean,
+} = {
+	job = nil,
+	slots = {},
+	phase = "idle",
+	activeCtx = nil,
+	skipAll = false,
+	holdSkip = false,
+	advance = false,
+}
+
+local stepConnection: RBXScriptConnection? = nil
+
+---------------------------------------------------------------------------
+-- Hilfen
+---------------------------------------------------------------------------
+
+local function usingGamepad(): boolean
+	local last = UserInputService:GetLastInputType()
+	return last.Name:sub(1, 7) == "Gamepad"
+end
+
+local function orderOf(card: any): number
+	return tonumber(card.rarityOrder) or 1
+end
+
+local function call(name: string, ...: any): any
+	if ctrl and type(ctrl[name]) == "function" then
+		local ok, result = pcall(ctrl[name], ...)
+		if ok then
+			return result
+		end
+		warn(`[DrawUI] ctrl.{name}: {result}`)
+	end
+	return nil
+end
+
+--- Wartet bis zu `seconds`, endet früher, wenn check() true liefert.
+local function waitUntil(seconds: number, check: () -> boolean)
+	local elapsed = 0
+	while elapsed < seconds do
+		if check() then
+			return
+		end
+		elapsed += task.wait()
+	end
+end
+
+local function clearChildren(frame: Instance)
+	for _, child in frame:GetChildren() do
+		child:Destroy()
+	end
+end
+
+---------------------------------------------------------------------------
+-- Aufbau der Bühne
+---------------------------------------------------------------------------
+
+local function layoutGrid()
+	local grid: Frame = ui.grid
+	local layout: UIGridLayout = ui.gridLayout
+	local count = 0
+	for _, child in grid:GetChildren() do
+		if child:IsA("GuiObject") then
+			count += 1
+		end
+	end
+	if count == 0 then
+		return
+	end
+	local abs = grid.AbsoluteSize
+	local cols = math.min(count, Settings.gridMaxPerRow)
+	local rows = math.ceil(count / cols)
+	local gap = math.clamp(abs.Y * 0.03, 6, 18)
+	local cellH = (abs.Y - gap * (rows - 1)) / rows
+	local cellW = cellH * Settings.cardAspect
+	if cellW * cols + gap * (cols - 1) > abs.X then
+		cellW = (abs.X - gap * (cols - 1)) / cols
+		cellH = cellW / Settings.cardAspect
+	end
+	layout.CellSize = UDim2.fromOffset(math.max(cellW, 10), math.max(cellH, 10))
+	layout.CellPadding = UDim2.fromOffset(gap, gap)
+end
+
+local function build(parent: Instance)
+	local screen: ScreenGui = Gui.new("ScreenGui", {
+		Name = "DrawReveal",
+		DisplayOrder = Settings.displayOrder.reveal,
+		IgnoreGuiInset = true,
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Enabled = false,
+		Parent = parent,
+	})
+	ui.screen = screen
+	local root: Frame = Gui.new("Frame", { Name = "Root", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = screen })
+	ui.root = root
+	ui.bg = Gui.new("Frame", {
+		Name = "Dim",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1.2, 1.2), -- grösser, damit Wackeln keine Ränder zeigt
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 1,
+		Parent = root,
+	})
+	ui.sky = Gui.new("Frame", {
+		Name = "Sky",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1.2, 1.2),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+		Parent = root,
+	})
+	ui.fxBack = Gui.new("Frame", { Name = "FxBack", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3, Parent = root })
+	ui.grid = Gui.new("Frame", {
+		Name = "Grid",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.46),
+		Size = UDim2.fromScale(0.92, 0.66),
+		BackgroundTransparency = 1,
+		ZIndex = 4,
+		Parent = root,
+	})
+	ui.gridLayout = Gui.new("UIGridLayout", {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Parent = ui.grid,
+	})
+	ui.grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutGrid)
+	ui.spotDim = Gui.new("Frame", {
+		Name = "SpotDim",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 5,
+		Parent = root,
+	})
+	ui.spot = Gui.new("Frame", {
+		Name = "Spotlight",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.47),
+		Size = UDim2.fromScale(1, 0.66),
+		BackgroundTransparency = 1,
+		ZIndex = 6,
+		Parent = root,
+	})
+	Gui.new("UIAspectRatioConstraint", {
+		AspectRatio = Settings.cardAspect,
+		DominantAxis = Enum.DominantAxis.Height,
+		Parent = ui.spot,
+	})
+	ui.fxFront = Gui.new("Frame", { Name = "FxFront", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 7, Parent = root })
+	ui.titleLayer = Gui.new("Frame", { Name = "Titles", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 8, Parent = root })
+
+	-- Tippen irgendwo = überspringen
+	local tap: TextButton = Gui.new("TextButton", {
+		Name = "TapCatcher",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Selectable = false,
+		ZIndex = 9,
+		Parent = root,
+	})
+	tap.Activated:Connect(function()
+		Reveal.tap()
+	end)
+
+	-- Leiste unten
+	local bar: Frame = Gui.new("Frame", {
+		Name = "Bar",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -16),
+		Size = UDim2.new(0.96, 0, 0, 64),
+		BackgroundTransparency = 1,
+		ZIndex = 10,
+		Parent = root,
+	})
+	ui.bar = bar
+	Gui.new("UISizeConstraint", { MaxSize = Vector2.new(900, 64), Parent = bar })
+	Gui.list(bar, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+
+	ui.info = Gui.label({
+		Name = "Info",
+		LayoutOrder = 1,
+		Size = UDim2.new(0, 220, 1, 0),
+		Text = "",
+		TextColor3 = C.text,
+		TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Font = Settings.fontRegular,
+		ZIndex = 10,
+		Parent = bar,
+	})
+	ui.fastButton = Gui.button({
+		Name = "Fast",
+		LayoutOrder = 2,
+		Size = UDim2.new(0, 150, 0, 52),
+		BackgroundColor3 = C.panelLight,
+		TextColor3 = C.text,
+		TextSize = 16,
+		ZIndex = 10,
+		Parent = bar,
+	}, function()
+		call("setFastMode", not call("isFastMode"))
+		Reveal.refreshBar()
+	end)
+	ui.skipButton = Gui.button({
+		Name = "Skip",
+		LayoutOrder = 3,
+		Size = UDim2.new(0, 180, 0, 52),
+		BackgroundColor3 = C.panelLight,
+		TextColor3 = C.text,
+		Text = "Überspringen",
+		ZIndex = 10,
+		Parent = bar,
+	}, function()
+		Reveal.skip()
+	end)
+	ui.continueButton = Gui.button({
+		Name = "Continue",
+		LayoutOrder = 4,
+		Size = UDim2.new(0, 160, 0, 52),
+		BackgroundColor3 = C.panelLight,
+		TextColor3 = C.text,
+		Text = "Weiter",
+		ZIndex = 10,
+		Parent = bar,
+	}, function()
+		Reveal.continue()
+	end)
+	local again = Gui.button({
+		Name = "Again",
+		LayoutOrder = 5,
+		Size = UDim2.new(0, 220, 0, 52),
+		Text = "Nochmal ziehen",
+		ZIndex = 10,
+		ClipsDescendants = true,
+		Parent = bar,
+	}, function()
+		Reveal.again()
+	end)
+	ui.againButton = again
+	ui.againFill = Gui.new("Frame", {
+		Name = "Cooldown",
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.7,
+		BorderSizePixel = 0,
+		ZIndex = 11,
+		Parent = again,
+	})
+	Gui.corner(ui.againFill, 10)
+
+	ui.uiScale = Gui.new("UIScale", { Parent = bar })
+	local function rescale()
+		local abs = screen.AbsoluteSize
+		ui.uiScale.Scale = math.clamp(math.min(abs.X / 900, abs.Y / 520), 0.6, 1.2)
+	end
+	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
+	rescale()
+end
+
+---------------------------------------------------------------------------
+-- Leiste
+---------------------------------------------------------------------------
+
+function Reveal.refreshBar()
+	if ui.bar == nil then
+		return
+	end
+	local phase = current.phase
+	local job = current.job
+	local hasFast = call("hasFastOpen") == true
+	ui.fastButton.Visible = hasFast
+	ui.fastButton.Text = if call("isFastMode") == true then "Schnell: AN" else "Schnell: AUS"
+	ui.skipButton.Visible = phase == "show"
+	ui.continueButton.Visible = phase == "done"
+	ui.againButton.Visible = phase == "done" and job ~= nil and job.source == "Draw" and job.portal ~= nil
+	local info = ""
+	if job then
+		local count = #job.cards
+		local parts = {}
+		table.insert(parts, if count == 1 then "1 Karte" else `{count} Karten`)
+		if type(job.result.luckText) == "string" then
+			table.insert(parts, `Glück {job.result.luckText}`)
+		end
+		if type(job.result.wanted) == "number" and job.result.wanted > count and job.source ~= "Pack" and job.source ~= "PackReward" then
+			table.insert(parts, "Inventar fast voll!")
+		end
+		info = table.concat(parts, " · ")
+	end
+	ui.info.Text = info
+end
+
+local function updateAgainButton()
+	local button: TextButton = ui.againButton
+	if not button.Visible then
+		return
+	end
+	local job = current.job
+	local state = if job then call("getDrawButtonState", job.portal) else nil
+	if type(state) ~= "table" then
+		return
+	end
+	button.Text = state.againLabel or "Nochmal ziehen"
+	button.AutoButtonColor = state.enabled == true
+	button.BackgroundColor3 = if state.enabled then C.button else C.locked
+	ui.againFill.Size = UDim2.fromScale(math.clamp(1 - (state.progress or 1), 0, 1), 1)
+end
+
+local function selectDefaultButton()
+	if not usingGamepad() then
+		return
+	end
+	if ui.againButton.Visible then
+		GuiService.SelectedObject = ui.againButton
+	elseif ui.continueButton.Visible then
+		GuiService.SelectedObject = ui.continueButton
+	elseif ui.skipButton.Visible then
+		GuiService.SelectedObject = ui.skipButton
+	end
+end
+
+---------------------------------------------------------------------------
+-- Sichtbarkeit
+---------------------------------------------------------------------------
+
+local function setVisible(on: boolean)
+	if visible == on then
+		return
+	end
+	visible = on
+	ui.screen.Enabled = on
+	if on then
+		ui.bg.BackgroundTransparency = 1
+		Gui.tween(ui.bg, 0.25, { BackgroundTransparency = BASE_DIM })
+		if stepConnection == nil then
+			stepConnection = RunService.RenderStepped:Connect(function(dt: number)
+				for _, slot in current.slots do
+					slot.view:step(dt)
+				end
+				updateAgainButton()
+			end)
+		end
+	else
+		if stepConnection then
+			stepConnection:Disconnect()
+			stepConnection = nil
+		end
+		if GuiService.SelectedObject and GuiService.SelectedObject:IsDescendantOf(ui.screen) then
+			GuiService.SelectedObject = nil
+		end
+	end
+	call("onRevealVisibleChanged", on)
+end
+
+---------------------------------------------------------------------------
+-- Karten
+---------------------------------------------------------------------------
+
+local function makeSlot(card: any, portal: string?): Slot
+	local view = CardView.new(card, { portal = portal })
+	local holder: Frame = Gui.new("Frame", {
+		Name = "Holder",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+	})
+	local holderBack: Frame = Gui.new("Frame", { Name = "Back", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1, Parent = holder })
+	view.frame.ZIndex = 2
+	view.frame.Parent = holder
+	local holderFront: Frame = Gui.new("Frame", { Name = "Front", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3, Parent = holder })
+	local holderScale: UIScale = Gui.new("UIScale", { Scale = 0, Parent = holder })
+	return {
+		view = view,
+		holder = holder,
+		holderBack = holderBack,
+		holderFront = holderFront,
+		holderScale = holderScale,
+		cell = nil,
+		ctx = nil,
+	}
+end
+
+local function speedFor(job: Job, card: any): number
+	local fast = call("isFastMode") == true or job.source == "Auto" or #queue >= Settings.queueFastThreshold
+	if not fast then
+		return Settings.speed.normal
+	end
+	local speed = Settings.speed.fast
+	if orderOf(card) >= 5 then
+		speed = math.max(speed, Settings.speed.fastMinForEvent)
+	end
+	return speed
+end
+
+local function makeCtx(slot: Slot, job: Job, spotlight: boolean): any
+	local maid = Gui.maid()
+	local speed = speedFor(job, slot.view.card)
+	local ctx: { [string]: any } = {
+		root = ui.root,
+		bg = ui.bg,
+		sky = ui.sky,
+		fxBack = ui.fxBack,
+		fxFront = ui.fxFront,
+		titleLayer = ui.titleLayer,
+		holder = slot.holder,
+		holderBack = slot.holderBack,
+		holderFront = slot.holderFront,
+		holderScale = slot.holderScale,
+		view = slot.view,
+		card = slot.view.card,
+		speed = speed,
+		spotlight = spotlight,
+		maid = maid,
+		skipped = false,
+		finalized = false,
+		titleShown = false,
+		variantApplied = false,
+	}
+	ctx.wait = function(seconds: number)
+		task.wait(seconds * speed)
+	end
+	ctx.tween = function(inst: Instance, seconds: number, props: { [string]: any }, style: Enum.EasingStyle?, direction: Enum.EasingDirection?): Tween
+		local tween = Gui.tween(inst, seconds * speed, props, style, direction)
+		maid:give(tween)
+		return tween
+	end
+	ctx.animate = function(seconds: number, fn: (number) -> ())
+		RarityShow.animate(speed, seconds, fn)
+	end
+	ctx.setTimeScale = function(value: number)
+		Fx.timeScale = value
+	end
+	maid:give(function()
+		Fx.timeScale = 1
+	end)
+	ctx.stopMusic = function()
+		call("stopMusic")
+	end
+	slot.ctx = ctx
+	return ctx
+end
+
+--- Endzustand einer Karte (nach der Show oder beim Überspringen). Einmal pro Karte.
+local function finalize(ctx: any)
+	if ctx.finalized then
+		return
+	end
+	ctx.finalized = true
+	ctx.maid:clean()
+	Fx.timeScale = 1
+	ctx.view:finish()
+	ctx.holder.Visible = true
+	ctx.holderScale.Scale = 1
+	ctx.view:setSpin(ctx.spotlight)
+	if ctx.skipped then
+		local target = if orderOf(ctx.card) >= 4 then BASE_DIM - 0.1 else BASE_DIM
+		Gui.tween(ui.bg, 0.25, { BackgroundTransparency = target })
+	end
+	RarityShow.title(ctx)
+	RarityShow.aura(ctx)
+	VariantFx.apply(ctx)
+	call("onCardRevealed", ctx.card)
+end
+
+--- Spielt eine Show (voll oder nur Aufdecken) und wartet, bis sie fertig ist oder übersprungen wird.
+local function runShow(ctx: any, kind: string)
+	current.activeCtx = ctx
+	local done = false
+	local fn = if kind == "full" then RarityShow.play else RarityShow.quick
+	local thread = task.spawn(function()
+		local ok, err = pcall(fn, ctx)
+		if not ok then
+			warn(`[DrawUI] Show {ctx.card.rarity}: {err}`)
+		end
+		done = true
+	end)
+	while not done and not ctx.skipped and not current.skipAll do
+		task.wait()
+	end
+	if not done then
+		ctx.skipped = true
+		pcall(task.cancel, thread)
+	end
+	finalize(ctx)
+	current.activeCtx = nil
+end
+
+local function popIn(slot: Slot, seconds: number)
+	slot.holderScale.Scale = 0
+	Gui.tween(slot.holderScale, seconds, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+
+---------------------------------------------------------------------------
+-- Ablauf eines Ergebnisses
+---------------------------------------------------------------------------
+
+local function holdSecondsFor(job: Job): number?
+	if job.source == "Auto" then
+		return Settings.hold.auto
+	end
+	if job.source == "Pack" or job.source == "PackReward" then
+		return Settings.hold.pack
+	end
+	if call("isFastMode") == true and job.maxOrder <= 3 then
+		return Settings.hold.fastLow
+	end
+	return Settings.hold.manual
+end
+
+local function dismiss()
+	for _, slot in current.slots do
+		Gui.tween(slot.holderScale, 0.15, { Scale = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	end
+	if #current.slots > 0 then
+		task.wait(0.15)
+	end
+	for _, slot in current.slots do
+		if slot.ctx then
+			slot.ctx.maid:clean()
+		end
+		slot.view:destroy()
+		slot.holder:Destroy()
+		if slot.cell then
+			slot.cell:Destroy()
+		end
+	end
+	table.clear(current.slots)
+	clearChildren(ui.fxBack)
+	clearChildren(ui.fxFront)
+	clearChildren(ui.titleLayer)
+	for _, child in ui.grid:GetChildren() do
+		if not child:IsA("UIGridLayout") then
+			child:Destroy()
+		end
+	end
+	for _, child in ui.spot:GetChildren() do
+		if not child:IsA("UIAspectRatioConstraint") then
+			child:Destroy()
+		end
+	end
+	clearChildren(ui.sky)
+	ui.sky.BackgroundTransparency = 1
+	ui.sky.BackgroundColor3 = Color3.new(1, 1, 1)
+	ui.spotDim.BackgroundTransparency = 1
+	ui.bg.BackgroundTransparency = BASE_DIM
+	Fx.timeScale = 1
+	current.job = nil
+	current.phase = "idle"
+end
+
+local function playSingle(job: Job)
+	local slot = makeSlot(job.cards[1], job.portal)
+	table.insert(current.slots, slot)
+	slot.holder.Parent = ui.spot
+	popIn(slot, 0.3)
+	task.wait(0.15)
+	local ctx = makeCtx(slot, job, true)
+	runShow(ctx, "full")
+end
+
+local function moveToSpot(slot: Slot)
+	slot.holder.Parent = ui.spot
+	Gui.tween(ui.spotDim, 0.2, { BackgroundTransparency = 0.45 })
+	slot.holderScale.Scale = 0.6
+	Gui.tween(slot.holderScale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+
+local function moveToCell(slot: Slot)
+	if slot.cell then
+		slot.holder.Parent = slot.cell
+	end
+	Gui.tween(ui.spotDim, 0.2, { BackgroundTransparency = 1 })
+	-- Schein neu in Raster-Grösse
+	clearChildren(slot.holderBack)
+	if slot.ctx then
+		slot.ctx.spotlight = false
+		slot.view:setSpin(false)
+		RarityShow.aura(slot.ctx)
+	end
+end
+
+local function playMulti(job: Job)
+	for index, card in job.cards do
+		local slot = makeSlot(card, job.portal)
+		local cell: Frame = Gui.new("Frame", {
+			Name = "Cell" .. index,
+			LayoutOrder = index,
+			BackgroundTransparency = 1,
+			Parent = ui.grid,
+		})
+		slot.cell = cell
+		slot.holder.Parent = cell
+		table.insert(current.slots, slot)
+	end
+	layoutGrid()
+	for index, slot in current.slots do
+		task.delay((index - 1) * 0.05, popIn, slot, 0.25)
+	end
+	task.wait(0.3 + #current.slots * 0.05)
+
+	-- Reihenfolge: häufig zuerst, das Seltenste zuletzt
+	local order: { number } = {}
+	for index in current.slots do
+		table.insert(order, index)
+	end
+	table.sort(order, function(a: number, b: number): boolean
+		local oa, ob = orderOf(current.slots[a].view.card), orderOf(current.slots[b].view.card)
+		if oa ~= ob then
+			return oa < ob
+		end
+		return a < b
+	end)
+
+	for _, index in order do
+		local slot = current.slots[index]
+		if current.skipAll then
+			break
+		end
+		local card = slot.view.card
+		local big = orderOf(card) >= Settings.spotlightFromOrder
+		if big then
+			moveToSpot(slot)
+			local ctx = makeCtx(slot, job, true)
+			runShow(ctx, "full")
+			current.holdSkip = false
+			waitUntil(Settings.spotlightHoldSeconds * (if ctx.speed < 1 then 0.6 else 1), function()
+				return current.holdSkip or current.skipAll
+			end)
+			clearChildren(ui.titleLayer)
+			moveToCell(slot)
+		else
+			local ctx = makeCtx(slot, job, false)
+			runShow(ctx, "quick")
+			task.wait(Settings.multiFlipGap * ctx.speed)
+		end
+	end
+
+	-- Übersprungen: alle restlichen sofort aufdecken
+	for _, slot in current.slots do
+		if slot.ctx == nil then
+			local ctx = makeCtx(slot, job, false)
+			ctx.skipped = true
+			finalize(ctx)
+		elseif slot.holder.Parent == ui.spot then
+			moveToCell(slot)
+		end
+	end
+	clearChildren(ui.titleLayer)
+	ui.spotDim.BackgroundTransparency = 1
+end
+
+local function playJob(job: Job)
+	current.job = job
+	current.phase = "show"
+	current.skipAll = false
+	current.holdSkip = false
+	current.advance = false
+	closeRequested = false
+	setVisible(true)
+	Reveal.refreshBar()
+	selectDefaultButton()
+
+	if #job.cards == 1 then
+		playSingle(job)
+	else
+		playMulti(job)
+	end
+
+	current.phase = "done"
+	current.advance = false
+	Reveal.refreshBar()
+	selectDefaultButton()
+
+	-- Stehen lassen: bis "Weiter"/"Nochmal", ein neues Ergebnis oder Zeit abgelaufen
+	local hold = holdSecondsFor(job)
+	local started = os.clock()
+	while true do
+		if current.advance or paused or closeRequested then
+			break
+		end
+		if #queue > 0 and os.clock() - started > 0.6 then
+			break
+		end
+		if hold ~= nil and os.clock() - started >= hold then
+			break
+		end
+		task.wait()
+	end
+	dismiss()
+end
+
+local function runLoop()
+	while #queue > 0 do
+		if paused then
+			setVisible(false)
+			while paused do
+				task.wait(0.5)
+			end
+		end
+		local job = table.remove(queue, 1)
+		if job then
+			local ok, err = pcall(playJob, job)
+			if not ok then
+				warn(`[DrawUI] Anzeige des Zugs fehlgeschlagen: {err}`)
+				pcall(dismiss)
+			end
+		end
+	end
+	setVisible(false)
+	Reveal.refreshBar()
+	runner = nil
+end
+
+local function ensureRunner()
+	if runner == nil then
+		runner = task.spawn(runLoop)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Öffentlich
+---------------------------------------------------------------------------
+
+function Reveal.init(screenParent: Instance, controller: any)
+	ctrl = controller
+	build(screenParent)
+end
+
+--- Ergebnis anzeigen. Gibt true zurück, wenn es eine Show bekommt (sonst nur Liste/Hinweis).
+function Reveal.push(result: any): boolean
+	if type(result) ~= "table" or type(result.cards) ~= "table" or #result.cards == 0 then
+		return false
+	end
+	local maxOrder = 1
+	for _, card in result.cards do
+		maxOrder = math.max(maxOrder, orderOf(card))
+	end
+	local source = tostring(result.source or "Draw")
+	-- Auto Open: kleine Züge nur in der Liste, grosse bekommen die Show
+	if source == "Auto" and maxOrder < Settings.autoBigRevealFromOrder then
+		return false
+	end
+	local job: Job = {
+		result = result,
+		cards = result.cards,
+		source = source,
+		portal = if type(result.portal) == "string" then result.portal else nil,
+		maxOrder = maxOrder,
+	}
+	if #queue >= Settings.maxQueuedReveals then
+		-- Stau: den häufigsten wartenden Zug aus der Show nehmen (bleibt in der Liste)
+		local lowest: number? = nil
+		local lowestOrder = math.huge
+		for index, waiting in queue do
+			if waiting.maxOrder < lowestOrder then
+				lowest, lowestOrder = index, waiting.maxOrder
+			end
+		end
+		if lowest and lowestOrder <= maxOrder then
+			table.remove(queue, lowest)
+		else
+			return false
+		end
+	end
+	table.insert(queue, job)
+	ensureRunner()
+	return true
+end
+
+--- Tippen auf die Bühne: Show überspringen, im Raster die Mitte-Pause überspringen.
+function Reveal.tap()
+	if current.phase == "show" then
+		Reveal.skip()
+	elseif current.phase == "done" and #queue > 0 then
+		current.advance = true
+	end
+end
+
+--- Laufende Show überspringen (bei mehreren Karten: alle restlichen aufdecken).
+function Reveal.skip()
+	if current.phase ~= "show" then
+		return
+	end
+	local ctx = current.activeCtx
+	if ctx then
+		ctx.skipped = true
+	end
+	-- Auch vor dem Start der Show (Aufspringen der Karte) und bei mehreren Karten: alles aufdecken
+	current.skipAll = true
+	current.holdSkip = true
+end
+
+--- "Weiter": fertiges Ergebnis schliessen.
+function Reveal.continue()
+	if current.phase == "done" then
+		current.advance = true
+	elseif current.phase == "show" then
+		Reveal.skip()
+	end
+end
+
+--- "Nochmal ziehen" (nur nach einem Gratis-Zug). Das neue Ergebnis ersetzt das alte, sobald es da ist.
+function Reveal.again()
+	local job = current.job
+	if current.phase ~= "done" or job == nil or job.portal == nil then
+		return
+	end
+	call("requestDraw", job.portal)
+end
+
+--- Hauptaktion (Leertaste, Enter, Controller A): überspringen bzw. nochmal ziehen.
+function Reveal.primaryAction()
+	if current.phase == "show" then
+		Reveal.skip()
+	elseif current.phase == "done" then
+		if ui.againButton.Visible then
+			Reveal.again()
+		else
+			current.advance = true
+		end
+	end
+end
+
+--- Zweitaktion (Controller B, Rücktaste): überspringen bzw. schliessen.
+function Reveal.secondaryAction()
+	Reveal.continue()
+end
+
+function Reveal.isVisible(): boolean
+	return visible
+end
+
+--- Pausiert die Bühne (z. B. im Kampf): laufende Show wird übersprungen und geschlossen, wartende
+--- Ergebnisse kommen nach der Pause.
+function Reveal.setPaused(on: boolean)
+	paused = on
+	if on then
+		Reveal.skip()
+		current.advance = true
+	end
+end
+
+--- Wartende Shows verwerfen (die Karten sind trotzdem gespeichert).
+function Reveal.clearQueue()
+	table.clear(queue)
+end
+
+--- Alles schliessen (z. B. bevor das Inventar aufgeht): wartende Shows verwerfen, laufende Show
+--- überspringen, Bühne ausblenden. Die Karten sind trotzdem gespeichert.
+function Reveal.closeAll()
+	table.clear(queue)
+	if current.phase == "idle" then
+		return
+	end
+	closeRequested = true
+	Reveal.skip()
+end
+
+return Reveal

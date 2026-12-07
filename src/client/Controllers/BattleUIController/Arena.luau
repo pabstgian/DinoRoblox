@@ -1,0 +1,1110 @@
+--!strict
+--[[
+	BattleUIController/Arena.luau – die 3D-Arena der Kampf-Ansicht (nur Client, nur Anzeige, Agent 26).
+
+	Jeder Client baut seine Arena selbst (lokale Teile in workspace, Ordner "BattleArena"), weit weg
+	von der Lobby (Settings.arena.origin). Die Kamera wird für die Dauer des Kampfes "Scriptable".
+
+	- Plattform und Deko je Arena-Typ ("Land", "Wasser", "Luft").
+	- Je Einheit (Spieler/Bot/Boss) steht ihr aktiver Dino als DinoBuilder-Modell auf dem Feld.
+	  Eigene Seite links, Gegner rechts. Boss-Raid: die Spieler stehen in Reihen hintereinander.
+	- Animationen: Shared.Animations (Agent 34) über Anim.luau. Zusätzlich bewegt die Arena das
+	  Wurzelteil (Ausfallschritt, Rückstoss, Umfallen …). Fehlt Shared.Animations, sind diese
+	  Bewegungen der Ersatz (einfache Tweens am Wurzelteil, kein Motor6D nötig).
+	- Effekte aus Klötzen (Treffer-Splitter, Schockwelle, Staub, Knochen-Feuerwerk, Meteor, Krone).
+	- screenPoint(ref) rechnet die Kopfposition eines Dinos in Bildschirm-Koordinaten um
+	  (für Schadenszahlen; die ScreenGui hat IgnoreGuiInset = true).
+
+	STUDIO-TEST: Kamera-Abstand/Blickwinkel, Grössen der Modelle, Effekt-Grössen.
+]]
+
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
+local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
+local Anim = require(script.Parent:WaitForChild("Anim") :: ModuleScript)
+
+local DinoBuilder = Util.loadShared("Modules", "DinoBuilder")
+local Config = Util.Config
+
+local A: any = Settings.arena
+local C = Settings.colors
+
+type MotionFn = (number) -> CFrame
+
+type Actor = {
+	ref: number,
+	side: number,
+	dinoIndex: number,
+	model: Model,
+	root: BasePart,
+	basePivot: CFrame,
+	size: Vector3,
+	motion: { fn: MotionFn, start: number, duration: number, hold: boolean }?,
+	holdOffset: CFrame,
+	highlight: Highlight,
+	flashUntil: number,
+	flashSeconds: number,
+	flashColor: Color3,
+	glowColor: Color3?,
+	warnUntil: number,
+	phase: number,
+	providerIdle: boolean,
+	rainbow: boolean,
+	rainbowAcc: number,
+	dying: boolean,
+	dirty: boolean,
+}
+
+local Arena = {}
+Arena.__index = Arena
+
+---------------------------------------------------------------------------
+-- Teile
+---------------------------------------------------------------------------
+
+local function newPart(props: { [string]: any }): BasePart
+	local merged: { [string]: any } = {
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Material = Enum.Material.SmoothPlastic,
+		TopSurface = Enum.SurfaceType.Smooth,
+		BottomSurface = Enum.SurfaceType.Smooth,
+	}
+	for key, value in props do
+		merged[key] = value
+	end
+	local className: string = merged.ClassName or "Part"
+	merged.ClassName = nil
+	return Util.create(className, merged)
+end
+
+local function sine(t: number): number
+	return math.sin(math.pi * t)
+end
+
+local function easeOut(t: number): number
+	return 1 - (1 - t) * (1 - t)
+end
+
+---------------------------------------------------------------------------
+-- Deko
+---------------------------------------------------------------------------
+
+local function buildRock(folder: Instance, rng: Random, position: Vector3, color: Color3)
+	local size = Vector3.new(rng:NextNumber(3, 8), rng:NextNumber(2, 6), rng:NextNumber(3, 7))
+	newPart({
+		Name = "Rock",
+		Size = size,
+		CFrame = CFrame.new(position + Vector3.new(0, size.Y * 0.45, 0)) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+		Color = color,
+		Material = Enum.Material.Slate,
+		Parent = folder,
+	})
+end
+
+local function buildPlant(folder: Instance, rng: Random, position: Vector3, style: any, arenaType: string)
+	local height = rng:NextNumber(7, 14)
+	if arenaType == "Luft" then
+		-- Kristall-Säulen statt Bäumen
+		local width = rng:NextNumber(1.5, 3)
+		newPart({
+			Name = "Crystal",
+			Size = Vector3.new(width, height, width),
+			CFrame = CFrame.new(position + Vector3.new(0, height * 0.5, 0)) * CFrame.Angles(0, rng:NextNumber(0, math.pi), rng:NextNumber(-0.15, 0.15)),
+			Color = style.plant,
+			Material = Enum.Material.Glass,
+			Transparency = 0.2,
+			Parent = folder,
+		})
+		return
+	end
+	newPart({
+		Name = "Trunk",
+		Size = Vector3.new(1.6, height, 1.6),
+		CFrame = CFrame.new(position + Vector3.new(0, height * 0.5, 0)),
+		Color = style.plantTrunk,
+		Material = Enum.Material.Wood,
+		Parent = folder,
+	})
+	local crown = rng:NextNumber(5, 9)
+	local crownHeight = if arenaType == "Wasser" then 1.2 else crown * 0.8
+	newPart({
+		Name = "Crown",
+		Size = Vector3.new(crown, crownHeight, crown),
+		CFrame = CFrame.new(position + Vector3.new(0, height + crownHeight * 0.4, 0)) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+		Color = style.plant,
+		Material = Enum.Material.Grass,
+		Parent = folder,
+	})
+end
+
+local function buildScenery(folder: Instance, origin: Vector3, arenaType: string)
+	local style = A.styles[arenaType] or A.styles.Land
+	local size: Vector3 = A.platformSize
+	local rng = Random.new(20261207)
+
+	newPart({
+		Name = "Ground",
+		Size = size,
+		CFrame = CFrame.new(origin - Vector3.new(0, size.Y * 0.5, 0)),
+		Color = style.ground,
+		Material = style.groundMaterial,
+		Parent = folder,
+	})
+	newPart({
+		Name = "Base",
+		Size = Vector3.new(size.X - 8, 16, size.Z - 8),
+		CFrame = CFrame.new(origin - Vector3.new(0, size.Y + 8, 0)),
+		Color = style.side,
+		Material = Enum.Material.Slate,
+		Parent = folder,
+	})
+
+	if arenaType == "Wasser" then
+		newPart({
+			Name = "Water",
+			Size = Vector3.new(size.X * 5, 1, size.Z * 6),
+			CFrame = CFrame.new(origin - Vector3.new(0, 2.2, 0)),
+			Color = style.water,
+			Transparency = 0.2,
+			Reflectance = 0.15,
+			Parent = folder,
+		})
+	elseif arenaType == "Luft" then
+		for _ = 1, 16 do
+			local angle = rng:NextNumber(0, math.pi * 2)
+			local radius = rng:NextNumber(size.X * 0.55, size.X * 1.3)
+			local center = origin + Vector3.new(math.cos(angle) * radius, rng:NextNumber(-40, 6), math.sin(angle) * radius * 0.7)
+			for _ = 1, rng:NextInteger(2, 4) do
+				newPart({
+					Name = "Cloud",
+					Size = Vector3.new(rng:NextNumber(8, 20), rng:NextNumber(3, 7), rng:NextNumber(8, 16)),
+					CFrame = CFrame.new(center + Vector3.new(rng:NextNumber(-6, 6), rng:NextNumber(-2, 2), rng:NextNumber(-5, 5))),
+					Color = style.cloud,
+					Transparency = 0.08,
+					Parent = folder,
+				})
+			end
+		end
+	end
+
+	-- Hinterer Rand (vor der Kamera bleibt alles frei).
+	local halfX = size.X * 0.5
+	local halfZ = size.Z * 0.5
+	for _ = 1, 16 do
+		local position = origin + Vector3.new(rng:NextNumber(-halfX + 6, halfX - 6), 0, rng:NextNumber(-halfZ + 3, -halfZ + 24))
+		if rng:NextNumber() < 0.45 then
+			buildRock(folder, rng, position, style.rock)
+		else
+			buildPlant(folder, rng, position, style, arenaType)
+		end
+	end
+	-- Seitenränder
+	for _, sign in { -1, 1 } do
+		for _ = 1, 4 do
+			local position = origin + Vector3.new(sign * rng:NextNumber(halfX - 16, halfX - 4), 0, rng:NextNumber(-halfZ + 10, halfZ * 0.2))
+			if rng:NextNumber() < 0.5 then
+				buildRock(folder, rng, position, style.rock)
+			else
+				buildPlant(folder, rng, position, style, arenaType)
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Bewegungen (am Wurzelteil, relativ zur Grundstellung; vorne = -Z)
+---------------------------------------------------------------------------
+
+--- Rückgabe: (Dauer, Funktion t -> Versatz, halten?) oder nil.
+local function makeMotion(name: string, actor: Actor, providerPlayed: boolean): (number?, MotionFn?, boolean)
+	local size = actor.size
+	local length = size.Z
+	local height = size.Y
+	local width = size.X
+	local reach = math.min(length * 0.22, A.gap * 0.45)
+	if name == "Attack" then
+		return 0.32, function(t: number): CFrame
+			return CFrame.new(0, 0, -sine(t) * reach)
+		end, false
+	elseif name == "Special" then
+		return 0.6, function(t: number): CFrame
+			return CFrame.new(0, sine(t) * height * 0.22, -sine(t) * reach * 1.5)
+		end, false
+	elseif name == "SuperWindup" then
+		local duration: number = Config.Battle.super.windupSeconds
+		return duration, function(t: number): CFrame
+			local rise = easeOut(math.min(t * 1.4, 1)) * height * 0.12
+			local shake = math.sin(t * 90) * 0.12 * t
+			return CFrame.new(shake, rise, length * 0.06 * t) * CFrame.Angles(0.12 * t, 0, 0)
+		end, false
+	elseif name == "SuperHit" then
+		return 0.55, function(t: number): CFrame
+			return CFrame.new(0, sine(t) * height * 0.15, -sine(t) * math.min(length * 0.4, A.gap * 0.8))
+		end, false
+	elseif name == "Hit" then
+		return 0.28, function(t: number): CFrame
+			local k = sine(t)
+			if providerPlayed then
+				return CFrame.new(0, 0, k * 0.7)
+			end
+			return CFrame.new(0, 0, k * 0.9) * CFrame.Angles(-k * 0.1, 0, k * 0.05)
+		end, false
+	elseif name == "KO" then
+		if providerPlayed then
+			return 0.7, function(t: number): CFrame
+				return CFrame.new(0, -t * height * 0.06, 0)
+			end, true
+		end
+		return 0.75, function(t: number): CFrame
+			local angle = easeOut(t) * math.pi * 0.5
+			return CFrame.new(0, math.sin(angle) * width * 0.5, 0) * CFrame.Angles(0, 0, angle)
+		end, true
+	elseif name == "Enter" then
+		return 0.4, function(t: number): CFrame
+			return CFrame.new(0, (1 - easeOut(t)) * 5, 0)
+		end, false
+	elseif name == "Roar" then
+		if providerPlayed then
+			return nil, nil, false
+		end
+		return 0.9, function(t: number): CFrame
+			return CFrame.Angles(sine(t) * 0.22, 0, 0)
+		end, false
+	elseif name == "Victory" then
+		local hop = if providerPlayed then height * 0.08 else height * 0.25
+		return 2.4, function(t: number): CFrame
+			return CFrame.new(0, math.abs(math.sin(3 * math.pi * t)) * hop, 0)
+		end, false
+	elseif name == "Dance" then
+		return 2.6, function(t: number): CFrame
+			return CFrame.new(0, math.abs(math.sin(4 * math.pi * t)) * height * 0.15, 0)
+				* CFrame.Angles(0, math.sin(4 * math.pi * t) * 0.7, 0)
+		end, false
+	elseif name == "Sink" then
+		local base = actor.holdOffset
+		return 0.7, function(t: number): CFrame
+			return CFrame.new(0, -t * height * 1.15, 0) * base
+		end, true
+	end
+	return nil, nil, false
+end
+
+--- Name der Animation in Shared.Animations (nil = nur Bewegung am Wurzelteil).
+local PROVIDER_NAMES: { [string]: string } = {
+	Attack = "Attack",
+	Special = "Special",
+	SuperWindup = "Super",
+	Hit = "Hit",
+	KO = "KO",
+	Roar = "Roar",
+	Victory = "Victory",
+	Dance = "Victory",
+}
+
+---------------------------------------------------------------------------
+-- Aufbau
+---------------------------------------------------------------------------
+
+--[[
+	params = { arenaType: string, yourSide: number, lowQuality: boolean }
+]]
+function Arena.new(params: { [string]: any }): any
+	local self: any = setmetatable({}, Arena)
+	self.origin = A.origin :: Vector3
+	self.yourSide = params.yourSide or 1
+	self.lowQuality = params.lowQuality == true
+	self.detail = if self.lowQuality then A.detailMobile else A.detail
+	self.actors = {} :: { [number]: Actor }
+	self.dyingActors = {} :: { Actor }
+	self.lanes = {} :: { [number]: { index: number, count: number } }
+	self.bin = Util.newBin()
+	self.destroyed = false
+	self.shakeUntil = 0
+	self.shakeMag = 0
+	self.lastViewport = Vector2.zero
+
+	local folder = Instance.new("Folder")
+	folder.Name = "BattleArena"
+	folder.Parent = Workspace
+	self.folder = folder
+	buildScenery(folder, self.origin, params.arenaType or "Land")
+
+	local camera = Workspace.CurrentCamera
+	self.camera = camera
+	self.savedCameraType = camera.CameraType
+	self.savedFov = camera.FieldOfView
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.FieldOfView = A.cameraFov
+	self:_fitCamera()
+	self.cameraCurrent = self.cameraTarget
+	camera.CFrame = self.cameraTarget
+
+	self.bin.add(RunService.RenderStepped:Connect(function(dt: number)
+		self:_update(dt)
+	end))
+	return self
+end
+
+--[[
+	Reihen (nur Boss-Raid wichtig): eigene Einheit vorne, die anderen nach Platz dahinter.
+	units = Liste von { ref, side, slot, isYou }.
+]]
+function Arena:setUnits(units: { any })
+	local bySide: { [number]: { any } } = { [1] = {}, [2] = {} }
+	for _, unit in units do
+		local list = bySide[unit.side]
+		if list ~= nil then
+			table.insert(list, unit)
+		end
+	end
+	for _, list in bySide do
+		table.sort(list, function(a: any, b: any): boolean
+			if a.isYou ~= b.isYou then
+				return a.isYou == true
+			end
+			return a.slot < b.slot
+		end)
+		for index, unit in list do
+			self.lanes[unit.ref] = { index = index, count = #list }
+		end
+	end
+end
+
+function Arena:_slotCFrame(ref: number, side: number, size: Vector3): CFrame
+	local own = side == self.yourSide
+	local dir = if own then -1 else 1
+	local lane = self.lanes[ref] or { index = 1, count = 1 }
+	local x = dir * (A.gap * 0.5 + size.Z * 0.5)
+	local z = ((lane.count - 1) * 0.5 - (lane.index - 1)) * A.laneSpacing
+	local position = self.origin + Vector3.new(x, 0, z)
+	return CFrame.lookAt(position, position + Vector3.new(-dir, 0, 0))
+end
+
+--[[
+	Stellt einen Dino aufs Feld (ersetzt den bisherigen dieser Einheit sofort).
+	dino = Eintrag aus der Start-Nachricht { id, variant, level, rarity, boss? }.
+]]
+function Arena:spawn(ref: number, side: number, dino: any, dinoIndex: number)
+	if self.destroyed or type(dino) ~= "table" or type(dino.id) ~= "string" then
+		return
+	end
+	self:remove(ref)
+
+	local isBoss = type(dino.boss) == "table"
+	local scale = 1
+	if isBoss then
+		scale = math.min(tonumber(dino.boss.modelScale) or A.bossScaleMax, A.bossScaleMax)
+	else
+		local ok, value = pcall(DinoBuilder.scaleFor, dino.level, dino.rarity, dino.id)
+		scale = math.clamp(if ok and type(value) == "number" then value else 1, A.scaleMin, A.scaleMax)
+	end
+	local ok, built = pcall(DinoBuilder.build, dino.id, {
+		variant = if type(dino.variant) == "string" then dino.variant else "None",
+		scale = scale,
+		detail = self.detail,
+		animated = true,
+		anchored = true,
+		castShadow = not self.lowQuality,
+	})
+	if not ok or typeof(built) ~= "Instance" then
+		warn(`[BattleUI] Modell für {tostring(dino.id)} konnte nicht gebaut werden: {tostring(built)}`)
+		return
+	end
+	local model: Model = built
+	local root = model.PrimaryPart
+	if root == nil then
+		model:Destroy()
+		return
+	end
+	local size = model:GetExtentsSize()
+	model:PivotTo(self:_slotCFrame(ref, side, size))
+	model.Parent = self.folder
+
+	local highlight: Highlight = Util.create("Highlight", {
+		Adornee = model,
+		Enabled = false,
+		DepthMode = Enum.HighlightDepthMode.Occluded,
+		FillTransparency = 1,
+		OutlineTransparency = 1,
+		Parent = model,
+	})
+
+	local actor: Actor = {
+		ref = ref,
+		side = side,
+		dinoIndex = dinoIndex,
+		model = model,
+		root = root,
+		basePivot = root.CFrame,
+		size = size,
+		motion = nil,
+		holdOffset = CFrame.identity,
+		highlight = highlight,
+		flashUntil = 0,
+		flashSeconds = 0.2,
+		flashColor = C.text,
+		glowColor = nil,
+		warnUntil = 0,
+		phase = math.random() * math.pi * 2,
+		providerIdle = false,
+		rainbow = dino.variant == "Rainbow",
+		rainbowAcc = 0,
+		dying = false,
+		dirty = true,
+	}
+	self.actors[ref] = actor
+	actor.providerIdle = Anim.play(model, "Idle")
+	self:play(ref, "Enter")
+	self:_fitCamera()
+end
+
+--- Hat diese Einheit gerade genau diesen Dino auf dem Feld?
+function Arena:hasActor(ref: number, dinoIndex: number?): boolean
+	local actor = self.actors[ref]
+	return actor ~= nil and (dinoIndex == nil or actor.dinoIndex == dinoIndex)
+end
+
+--- Entfernt das Modell einer Einheit sofort.
+function Arena:remove(ref: number)
+	local actor = self.actors[ref]
+	if actor == nil then
+		return
+	end
+	self.actors[ref] = nil
+	pcall(Anim.stop, actor.model, nil)
+	actor.model:Destroy()
+end
+
+--- K.O.: Umfallen, kurz liegen bleiben, versinken. Ein neuer Dino derselben Einheit kann sofort kommen.
+function Arena:knockOut(ref: number)
+	local actor = self.actors[ref]
+	if actor == nil then
+		return
+	end
+	self.actors[ref] = nil
+	actor.dying = true
+	actor.glowColor = nil
+	actor.warnUntil = 0
+	table.insert(self.dyingActors, actor)
+	self:_playOn(actor, "KO")
+	task.delay(A.koLingerSeconds, function()
+		if self.destroyed then
+			return
+		end
+		self:_playOn(actor, "Sink")
+		task.delay(0.75, function()
+			local index = table.find(self.dyingActors, actor)
+			if index ~= nil then
+				table.remove(self.dyingActors, index)
+			end
+			pcall(Anim.stop, actor.model, nil)
+			actor.model:Destroy()
+		end)
+	end)
+	self:_fitCamera()
+end
+
+---------------------------------------------------------------------------
+-- Animationen und Hervorhebung
+---------------------------------------------------------------------------
+
+function Arena:_playOn(actor: Actor, name: string)
+	local providerName = PROVIDER_NAMES[name]
+	local providerPlayed = false
+	if providerName ~= nil then
+		providerPlayed = Anim.play(actor.model, providerName)
+	end
+	local duration, fn, hold = makeMotion(name, actor, providerPlayed)
+	if duration ~= nil and fn ~= nil then
+		actor.motion = { fn = fn, start = os.clock(), duration = duration, hold = hold }
+		actor.dirty = true
+	end
+end
+
+--- Spielt eine Animation auf dem Feld-Dino einer Einheit ("Attack", "Special", "SuperWindup",
+--- "SuperHit", "Hit", "Roar", "Victory", "Dance", "Enter").
+function Arena:play(ref: number, name: string)
+	local actor = self.actors[ref]
+	if actor == nil or actor.dying then
+		return
+	end
+	self:_playOn(actor, name)
+end
+
+--- Kurzes Aufleuchten (Treffer).
+function Arena:flash(ref: number, color: Color3, seconds: number?)
+	local actor = self.actors[ref]
+	if actor == nil then
+		return
+	end
+	actor.flashColor = color
+	actor.flashSeconds = seconds or 0.22
+	actor.flashUntil = os.clock() + actor.flashSeconds
+end
+
+--- Dauerhaftes Leuchten (Spezial wird angesetzt). nil = aus.
+function Arena:setGlow(ref: number, color: Color3?)
+	local actor = self.actors[ref]
+	if actor ~= nil then
+		actor.glowColor = color
+	end
+end
+
+--- Rotes Blinken (Block-Vorwarnung) für `seconds`. 0 = aus.
+function Arena:setWarning(ref: number, seconds: number)
+	local actor = self.actors[ref]
+	if actor ~= nil then
+		actor.warnUntil = if seconds > 0 then os.clock() + seconds else 0
+	end
+end
+
+function Arena:shake(magnitude: number, seconds: number?)
+	local duration = seconds or A.shakeSeconds
+	self.shakeMag = math.max(magnitude, if os.clock() < self.shakeUntil then self.shakeMag else 0)
+	self.shakeUntil = os.clock() + duration
+	self.shakeDuration = duration
+end
+
+---------------------------------------------------------------------------
+-- Effekte
+---------------------------------------------------------------------------
+
+function Arena:_center(ref: number): Vector3?
+	local actor = self.actors[ref]
+	if actor == nil then
+		return nil
+	end
+	return actor.root.Position + Vector3.new(0, actor.size.Y * 0.5, 0)
+end
+
+function Arena:_burstAt(position: Vector3, color: Color3, count: number, power: number)
+	if self.destroyed then
+		return
+	end
+	local n = if self.lowQuality then math.ceil(count * 0.5) else count
+	for _ = 1, n do
+		local s = 0.35 + math.random() * 0.8
+		local part = newPart({
+			Name = "Spark",
+			Size = Vector3.new(s, s, s),
+			CFrame = CFrame.new(position) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
+			Color = color,
+			Material = Enum.Material.Neon,
+			Parent = self.folder,
+		})
+		local dir = Vector3.new(math.random() * 2 - 1, math.random() * 1.3 - 0.2, math.random() * 2 - 1)
+		if dir.Magnitude < 0.01 then
+			dir = Vector3.yAxis
+		end
+		local goal = position + dir.Unit * power * (0.6 + math.random() * 0.7)
+		TweenService:Create(part, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = goal,
+			Size = Vector3.new(0.1, 0.1, 0.1),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(part, 0.7)
+	end
+end
+
+--- Treffer-Splitter am Dino einer Einheit.
+function Arena:impact(ref: number, color: Color3, strength: number)
+	local center = self:_center(ref)
+	if center ~= nil then
+		self:_burstAt(center, color, math.floor(6 + 10 * strength), 3 + 6 * strength)
+	end
+end
+
+function Arena:_shockwave(position: Vector3, color: Color3, radius: number, seconds: number)
+	if self.destroyed then
+		return
+	end
+	local ring = newPart({
+		Name = "Shockwave",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.3, 2, 2),
+		CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.pi * 0.5),
+		Color = color,
+		Material = Enum.Material.Neon,
+		Transparency = 0.15,
+		Parent = self.folder,
+	})
+	TweenService:Create(ring, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.3, radius * 2, radius * 2),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(ring, seconds + 0.1)
+end
+
+--- Staub am Boden rund um einen Dino.
+function Arena:_dust(ref: number)
+	local actor = self.actors[ref]
+	if actor == nil or self.destroyed then
+		return
+	end
+	local base = actor.root.Position
+	local radius = math.max(actor.size.X, actor.size.Z) * 0.5
+	local count = if self.lowQuality then 8 else 16
+	for index = 1, count do
+		local angle = (index / count) * math.pi * 2
+		local start = base + Vector3.new(math.cos(angle) * radius * 0.6, 0.6, math.sin(angle) * radius * 0.6)
+		local goal = base + Vector3.new(math.cos(angle) * (radius + 6), 2 + math.random() * 2, math.sin(angle) * (radius + 6))
+		local s = 1 + math.random() * 1.5
+		local part = newPart({
+			Name = "Dust",
+			Size = Vector3.new(s, s, s),
+			CFrame = CFrame.new(start),
+			Color = Color3.fromRGB(170, 150, 120),
+			Transparency = 0.2,
+			Parent = self.folder,
+		})
+		TweenService:Create(part, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = goal,
+			Size = Vector3.new(s * 2.2, s * 2.2, s * 2.2),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(part, 0.9)
+	end
+	self:shake(0.4, 0.25)
+end
+
+--- Knochen fliegen hoch und zerplatzen bunt.
+function Arena:_fireworks(ref: number)
+	local actor = self.actors[ref]
+	if actor == nil then
+		return
+	end
+	local base = actor.root.Position
+	for index = 1, 4 do
+		task.delay((index - 1) * 0.45, function()
+			if self.destroyed then
+				return
+			end
+			local start = base + Vector3.new(math.random(-6, 6), 1, math.random(-8, 2))
+			local peak = start + Vector3.new(math.random(-4, 4), 18 + math.random() * 10 + actor.size.Y, 0)
+			local bone = newPart({
+				Name = "Bone",
+				Size = Vector3.new(0.6, 2.4, 0.6),
+				CFrame = CFrame.new(start),
+				Color = Color3.fromRGB(245, 240, 225),
+				Parent = self.folder,
+			})
+			for _, offset in { 1.2, -1.2 } do
+				local knob = newPart({
+					Name = "BoneEnd",
+					Size = Vector3.new(1.1, 0.7, 1.1),
+					CFrame = bone.CFrame * CFrame.new(0, offset, 0),
+					Color = Color3.fromRGB(245, 240, 225),
+					Anchored = false,
+					Parent = bone,
+				})
+				Util.create("WeldConstraint", { Part0 = bone, Part1 = knob, Parent = knob })
+			end
+			local tween = TweenService:Create(bone, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				CFrame = CFrame.new(peak) * CFrame.Angles(0, 0, math.pi * 2),
+			})
+			tween:Play()
+			tween.Completed:Once(function()
+				if self.destroyed then
+					return
+				end
+				local color = Color3.fromHSV(math.random(), 0.8, 1)
+				self:_burstAt(peak, color, 22, 11)
+				self:_burstAt(peak, Color3.fromRGB(245, 240, 225), 6, 7)
+				bone:Destroy()
+			end)
+			Debris:AddItem(bone, 2)
+		end)
+	end
+end
+
+--- Ein Meteor schlägt hinter der Arena ein.
+function Arena:_meteor()
+	if self.destroyed then
+		return
+	end
+	local origin = self.origin
+	local halfZ = A.platformSize.Z * 0.5
+	local target = origin + Vector3.new(math.random(-30, 30), 0, -halfZ - 30)
+	local start = target + Vector3.new(70, 120, -40)
+	local meteor = newPart({
+		Name = "Meteor",
+		Size = Vector3.new(7, 7, 7),
+		CFrame = CFrame.new(start),
+		Color = Color3.fromRGB(255, 140, 40),
+		Material = Enum.Material.Neon,
+		Parent = self.folder,
+	})
+	local a0 = Util.create("Attachment", { Position = Vector3.new(0, 3, 0), Parent = meteor })
+	local a1 = Util.create("Attachment", { Position = Vector3.new(0, -3, 0), Parent = meteor })
+	Util.create("Trail", {
+		Attachment0 = a0,
+		Attachment1 = a1,
+		Lifetime = 0.6,
+		LightEmission = 1,
+		Color = ColorSequence.new(Color3.fromRGB(255, 220, 100), Color3.fromRGB(255, 60, 20)),
+		Transparency = NumberSequence.new(0, 1),
+		Parent = meteor,
+	})
+	local tween = TweenService:Create(meteor, TweenInfo.new(1.1, Enum.EasingStyle.Linear), {
+		CFrame = CFrame.new(target) * CFrame.Angles(2, 1, 0.5),
+	})
+	tween:Play()
+	tween.Completed:Once(function()
+		if self.destroyed then
+			return
+		end
+		self:_shockwave(target + Vector3.new(0, 1, 0), Color3.fromRGB(255, 150, 60), 45, 0.9)
+		self:_burstAt(target + Vector3.new(0, 3, 0), Color3.fromRGB(255, 120, 40), 30, 22)
+		self:shake(1.4, 0.6)
+		meteor:Destroy()
+	end)
+	Debris:AddItem(meteor, 3)
+end
+
+--- Eine goldene Krone fällt auf den Kopf und bleibt dort.
+function Arena:_crown(ref: number)
+	local actor = self.actors[ref]
+	if actor == nil or self.destroyed then
+		return
+	end
+	local head = actor.model:FindFirstChild("Head")
+	local headPart: BasePart? = if head ~= nil and head:IsA("BasePart") then head else nil
+	local top: Vector3
+	local scale: number
+	if headPart ~= nil then
+		scale = math.clamp(headPart.Size.X / 2.2, 0.6, 3)
+		top = headPart.Position + Vector3.new(0, headPart.Size.Y * 0.5 + 0.45 * scale, 0)
+	else
+		scale = 1
+		top = actor.root.Position + Vector3.new(0, actor.size.Y + 0.5, 0)
+	end
+	local gold = Color3.fromRGB(255, 200, 50)
+	local band = newPart({
+		Name = "Crown",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.9 * scale, 2.6 * scale, 2.6 * scale),
+		CFrame = CFrame.new(top + Vector3.new(0, 25, 0)) * CFrame.Angles(0, 0, math.pi * 0.5),
+		Color = gold,
+		Material = Enum.Material.Metal,
+		Reflectance = 0.2,
+		Parent = self.folder,
+	})
+	for index = 1, 5 do
+		local angle = (index / 5) * math.pi * 2
+		local spike = newPart({
+			Name = "Spike",
+			Size = Vector3.new(0.45 * scale, 1.1 * scale, 0.45 * scale),
+			CFrame = CFrame.new(band.Position + Vector3.new(math.cos(angle) * 1.1 * scale, 0.9 * scale, math.sin(angle) * 1.1 * scale)),
+			Color = gold,
+			Material = Enum.Material.Metal,
+			Anchored = false,
+			Parent = band,
+		})
+		Util.create("WeldConstraint", { Part0 = band, Part1 = spike, Parent = spike })
+	end
+	local tween = TweenService:Create(band, TweenInfo.new(0.9, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out), {
+		CFrame = CFrame.new(top) * CFrame.Angles(0, 0, math.pi * 0.5),
+	})
+	tween:Play()
+	tween.Completed:Once(function()
+		if self.destroyed or headPart == nil or band.Parent == nil then
+			return
+		end
+		-- An den Kopf schweissen, damit die Krone die Animation mitmacht. STUDIO-TEST
+		band.Anchored = false
+		Util.create("WeldConstraint", { Part0 = headPart, Part1 = band, Parent = band })
+	end)
+end
+
+--[[
+	Siegesanimation über Shared.Animations: play(model, "Victory", { style = id, onMarker }).
+	Die Marker (Shockwave, Stomp, Firework, Meteor, Crown; Actions.luau von Agent 34) lösen die
+	Effekte der Arena aus. Wiederholte Marker (Schleife) höchstens 3-mal. Rückgabe false = kein
+	Animations-Modul, dann übernimmt die Ersatz-Variante in Arena:victory.
+]]
+function Arena:_providerVictory(ref: number, actor: Actor, id: string, claimMeteor: () -> boolean): boolean
+	local counts: { [string]: number } = {}
+	local function onMarker(marker: string)
+		if self.destroyed or actor.model.Parent == nil then
+			return
+		end
+		local count = (counts[marker] or 0) + 1
+		counts[marker] = count
+		if count > 3 then
+			return
+		end
+		if marker == "Shockwave" then
+			local center = self:_center(ref)
+			if center ~= nil then
+				self:_shockwave(center - Vector3.new(0, actor.size.Y * 0.4, 0), Color3.fromRGB(255, 230, 150), 30, 0.8)
+				self:shake(0.8, 0.5)
+			end
+		elseif marker == "Stomp" then
+			self:_dust(ref)
+		elseif marker == "Firework" then
+			self:_fireworks(ref)
+		elseif marker == "Meteor" then
+			if count == 1 and claimMeteor() then
+				self:_meteor()
+			end
+		elseif marker == "Crown" then
+			if count == 1 then
+				self:_crown(ref)
+			end
+		end
+	end
+	return Anim.play(actor.model, "Victory", {
+		style = id,
+		onMarker = function(marker: string)
+			-- Fehler in den Effekten dürfen den Takt von Shared.Animations nicht stören.
+			pcall(onMarker, marker)
+		end,
+	})
+end
+
+--[[
+	Siegesanimation (Config.Battle.victoryAnimations) auf den Feld-Dinos der Sieger.
+	refs = Einheiten der Siegerseite, animationId = Auswahl des Siegers (nil = Standard).
+]]
+function Arena:victory(refs: { number }, animationId: string?)
+	local id = animationId or Config.Battle.defaultVictoryAnimationId
+	local meteorDone = false
+	local function claimMeteor(): boolean
+		local first = not meteorDone
+		meteorDone = true
+		return first
+	end
+	for _, ref in refs do
+		local actor = self.actors[ref]
+		if actor ~= nil then
+			actor.glowColor = nil
+			actor.warnUntil = 0
+			if self:_providerVictory(ref, actor, id, claimMeteor) then
+				-- Shared.Animations spielt die Siegesanimation; die Effekte folgen ihren Markern.
+				continue
+			end
+			if id == "RoarShockwave" then
+				self:play(ref, "Roar")
+				task.delay(0.3, function()
+					local center = self:_center(ref)
+					if center ~= nil then
+						self:_shockwave(center - Vector3.new(0, actor.size.Y * 0.4, 0), Color3.fromRGB(255, 230, 150), 30, 0.8)
+						self:shake(0.8, 0.5)
+					end
+				end)
+			elseif id == "StompDust" then
+				self:play(ref, "Victory")
+				for index = 0, 2 do
+					task.delay(0.4 + index * 0.8, function()
+						self:_dust(ref)
+					end)
+				end
+			elseif id == "BoneFireworks" then
+				self:play(ref, "Victory")
+				self:_fireworks(ref)
+			elseif id == "Meteor" then
+				self:play(ref, "Roar")
+				if not meteorDone then
+					meteorDone = true
+					task.delay(0.3, function()
+						self:_meteor()
+					end)
+				end
+			elseif id == "CrownDrop" then
+				self:play(ref, "Victory")
+				self:_crown(ref)
+			elseif id == "VictoryDance" then
+				self:play(ref, "Dance")
+			else
+				self:play(ref, "Victory")
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Kamera und Takt
+---------------------------------------------------------------------------
+
+function Arena:_fitCamera()
+	local maxX, maxH, maxZ = 10, 6, 0
+	for _, actor in self.actors do
+		local p = actor.basePivot.Position - self.origin
+		maxX = math.max(maxX, math.abs(p.X) + actor.size.Z * 0.5)
+		maxH = math.max(maxH, actor.size.Y)
+		maxZ = math.max(maxZ, math.abs(p.Z) + actor.size.X * 0.5)
+	end
+	local camera = self.camera
+	local viewport = camera.ViewportSize
+	local aspect = math.max(viewport.X, 1) / math.max(viewport.Y, 1)
+	local tanV = math.tan(math.rad(A.cameraFov) * 0.5)
+	local halfW = maxX * A.cameraMargin
+	local halfH = maxH * 0.8 * A.cameraMargin
+	local distance = math.max(halfW / (tanV * aspect), halfH / tanV) + maxZ
+	distance = math.clamp(distance, A.cameraMinDistance, A.cameraMaxDistance)
+	local focus = self.origin + Vector3.new(0, maxH * A.cameraFocusHeight, 0)
+	local pitch = math.rad(A.cameraPitchDeg)
+	local position = focus + Vector3.new(0, math.sin(pitch) * distance, math.cos(pitch) * distance)
+	self.cameraTarget = CFrame.lookAt(position, focus)
+	self.lastViewport = viewport
+end
+
+function Arena:_updateActor(actor: Actor, clock: number, dt: number)
+	local offset = actor.holdOffset
+	local motion = actor.motion
+	if motion ~= nil then
+		local t = (clock - motion.start) / motion.duration
+		if t >= 1 then
+			actor.motion = nil
+			if motion.hold then
+				actor.holdOffset = motion.fn(1)
+			end
+			offset = actor.holdOffset
+			actor.dirty = true
+		else
+			offset = motion.fn(math.max(t, 0))
+			actor.dirty = true
+		end
+	elseif not actor.providerIdle and not actor.dying then
+		-- Ersatz-Atmen, solange Shared.Animations fehlt.
+		offset = offset * CFrame.new(0, math.sin(clock * 2.2 + actor.phase) * actor.size.Y * 0.012, 0)
+		actor.dirty = true
+	end
+	if actor.dirty then
+		actor.dirty = motion ~= nil
+		actor.root.CFrame = actor.basePivot * offset
+	end
+
+	local highlight = actor.highlight
+	if clock < actor.warnUntil then
+		local pulse = 0.5 + 0.5 * math.sin(clock * 24)
+		highlight.Enabled = true
+		highlight.FillColor = C.block
+		highlight.OutlineColor = C.block
+		highlight.FillTransparency = 0.2 + 0.45 * pulse
+		highlight.OutlineTransparency = 0
+	elseif clock < actor.flashUntil then
+		local k = 1 - (actor.flashUntil - clock) / actor.flashSeconds
+		highlight.Enabled = true
+		highlight.FillColor = actor.flashColor
+		highlight.OutlineColor = actor.flashColor
+		highlight.FillTransparency = 0.25 + 0.75 * k
+		highlight.OutlineTransparency = 0.3 + 0.7 * k
+	elseif actor.glowColor ~= nil then
+		highlight.Enabled = true
+		highlight.FillColor = actor.glowColor
+		highlight.OutlineColor = actor.glowColor
+		highlight.FillTransparency = 0.8 + 0.1 * math.sin(clock * 7)
+		highlight.OutlineTransparency = 0.1
+	elseif highlight.Enabled then
+		highlight.Enabled = false
+	end
+
+	if actor.rainbow then
+		actor.rainbowAcc += dt
+		if actor.rainbowAcc >= 1 / A.rainbowHz then
+			actor.rainbowAcc = 0
+			pcall(DinoBuilder.setHueShift, actor.model, (clock * A.rainbowSpeed) % 1)
+		end
+	end
+end
+
+function Arena:_update(dt: number)
+	if self.destroyed then
+		return
+	end
+	local clock = os.clock()
+	for _, actor in self.actors do
+		self:_updateActor(actor, clock, dt)
+	end
+	for _, actor in self.dyingActors do
+		self:_updateActor(actor, clock, dt)
+	end
+
+	local camera = Workspace.CurrentCamera
+	if camera ~= self.camera then
+		self.camera = camera
+		camera.FieldOfView = A.cameraFov
+	end
+	if camera.CameraType ~= Enum.CameraType.Scriptable then
+		camera.CameraType = Enum.CameraType.Scriptable
+	end
+	if camera.ViewportSize ~= self.lastViewport then
+		self:_fitCamera()
+	end
+	local alpha = 1 - math.exp(-dt * A.cameraSmoothing)
+	self.cameraCurrent = self.cameraCurrent:Lerp(self.cameraTarget, alpha)
+	local shake = CFrame.identity
+	if clock < self.shakeUntil then
+		local k = (self.shakeUntil - clock) / math.max(self.shakeDuration or A.shakeSeconds, 0.01)
+		local m = self.shakeMag * k
+		shake = CFrame.new((math.random() * 2 - 1) * m, (math.random() * 2 - 1) * m, 0)
+	end
+	camera.CFrame = self.cameraCurrent * shake
+end
+
+--- Bildschirmpunkt über dem Dino einer Einheit (für Schadenszahlen). heightFactor 1 = Oberkante.
+function Arena:screenPoint(ref: number, heightFactor: number?): Vector2?
+	local actor = self.actors[ref]
+	if actor == nil then
+		return nil
+	end
+	local position = actor.root.Position + Vector3.new(0, actor.size.Y * (heightFactor or 0.9), 0)
+	local point, onScreen = self.camera:WorldToViewportPoint(position)
+	if not onScreen or point.Z <= 0 then
+		return nil
+	end
+	return Vector2.new(point.X, point.Y)
+end
+
+--- Feld-Dinos (refs) einer Seite, die noch stehen.
+function Arena:refsOfSide(side: number): { number }
+	local list = {}
+	for ref, actor in self.actors do
+		if actor.side == side and not actor.dying then
+			table.insert(list, ref)
+		end
+	end
+	return list
+end
+
+function Arena:destroy()
+	if self.destroyed then
+		return
+	end
+	self.destroyed = true
+	self.bin.clean()
+	for _, actor in self.actors do
+		pcall(Anim.stop, actor.model, nil)
+	end
+	for _, actor in self.dyingActors do
+		pcall(Anim.stop, actor.model, nil)
+	end
+	self.actors = {}
+	self.dyingActors = {}
+	self.folder:Destroy()
+
+	local camera = Workspace.CurrentCamera
+	local restoreType = self.savedCameraType
+	if restoreType == nil or restoreType == Enum.CameraType.Scriptable then
+		restoreType = Enum.CameraType.Custom
+	end
+	camera.CameraType = restoreType
+	camera.FieldOfView = self.savedFov or 70
+	local character = Players.LocalPlayer.Character
+	local humanoid = if character ~= nil then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid ~= nil then
+		camera.CameraSubject = humanoid
+	end
+end
+
+return Arena

@@ -1,0 +1,1054 @@
+--!strict
+--[[
+	DrawUIController (Agent 25, Welle 3) – Zieh-UI der 4 Portale (Trias, Jura, Kreide, Eiszeit).
+
+	Öffentlich:
+	    DrawUIController.open(portalId)      Portal-Fenster öffnen (oder auf ein anderes Portal wechseln)
+	    DrawUIController.close()             Fenster schliessen
+	    DrawUIController.isOpen(): boolean
+	    DrawUIController.showOdds(portalId)  Chancen-Anzeige eines Portals (auch ohne offenes Fenster)
+	    DrawUIController.getLuck(): any?     letzte Glück-Aufschlüsselung vom Server (oder nil)
+	    DrawUIController.LuckChanged         Signal (:Connect(fn(breakdown))) – z. B. für eine Glücksanzeige im HUD
+
+	Öffnen in der Welt: LobbyController.onZone("Portal_<id>", …) (Agent 27, verzögert geladen, pcall).
+	Vor dem Öffnen: MenuController.closeAll() (Agent 28, verzögert, pcall).
+
+	Der Server entscheidet alles mit Wert (Cooldown, Karten, Glück, Gamepässe). Der Client sendet nur
+	Anfragen (Draw.RequestDraw, Draw.SetAutoOpen, Monetization.RequestPurchase) und zeigt an, was der
+	Server schickt. Ein Klick-Schutz (pending) verhindert Doppel-Anfragen; Spam beantwortet der Server
+	ohnehin nicht.
+
+	TEILE
+	    Settings.luau     alle offenen Werte (Zeiten, Farben, Sounds, Grenzen)
+	    Gui.luau          kleine UI-Hilfen (Instanzen, Knöpfe, Tweens, Maid, Signal, Sounds)
+	    Fx.luau           2D-Effekte (Partikel, Strahlen, Blitze, Schockwellen, Kamera-Wackeln, Meteor)
+	    CardView.luau     Karte mit 3D-Dino (ViewportFrame, DinoBuilder), Werten und Umdrehen
+	    RarityShow.luau   die 7 Seltenheits-Animationen
+	    VariantFx.luau    Varianten-Effekt obendrauf (Gold, Diamant, Schatten, Neon, Galaxie, Regenbogen)
+	    Reveal.luau       Bühne: Warteschlange, Überspringen, Schnell-Modus, mehrere Karten
+	    Banners.luau      Server-Ansagen für alle, Secret-Strahl und Musik-Stopp
+	    Hud.luau          Hinweise (Toasts) und Auto-Open-Anzeige
+	    OddsPanel.luau    Chancen-Tabellen (Portal und vor Käufen)
+	    PortalWindow.luau das Portal-Fenster
+
+	Doku: docs/systeme/DrawUI.md
+]]
+
+local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared:WaitForChild("Net") :: ModuleScript) :: any
+local Config: any = require(Shared:WaitForChild("Config") :: ModuleScript)
+
+local Settings = require(script:WaitForChild("Settings") :: ModuleScript)
+local Gui = require(script:WaitForChild("Gui") :: ModuleScript)
+local Hud = require(script:WaitForChild("Hud") :: ModuleScript)
+local Banners = require(script:WaitForChild("Banners") :: ModuleScript)
+local Reveal = require(script:WaitForChild("Reveal") :: ModuleScript)
+local OddsPanel = require(script:WaitForChild("OddsPanel") :: ModuleScript)
+local PortalWindow = require(script:WaitForChild("PortalWindow") :: ModuleScript)
+
+local C = Settings.colors
+local DrawConfig = Config.Draw
+
+local localPlayer = Players.LocalPlayer
+
+local DrawUIController = {}
+
+--- Signal: neue Glück-Aufschlüsselung vom Server (Draw.LuckUpdate / GetLuck).
+DrawUIController.LuckChanged = Gui.signal()
+
+---------------------------------------------------------------------------
+-- Zustand (nur Anzeige; die Wahrheit liegt beim Server)
+---------------------------------------------------------------------------
+
+local remotes: { [string]: any } = {}
+local built = false
+local windowOpen = false
+local currentPortal: string? = nil
+
+local state = {
+	loaded = false,
+	hasTripleOpen = false,
+	hasFastOpen = false,
+	hasAutoOpen = false,
+	hasLuck2x = false,
+	cardsPerDraw = DrawConfig.cardsPerDraw :: number,
+	cooldownSeconds = DrawConfig.cooldownSeconds :: number,
+	autoOpen = false,
+	autoPortal = nil :: string?,
+	freeSlots = nil :: number?,
+	slots = nil :: number?,
+}
+
+local nextDrawAt = 0 -- os.clock(), ab wann der Server den nächsten Zug annimmt (Schätzung)
+local pendingUntil = 0 -- Klick-Schutz: bis dahin keine neue Anfrage (Antwort steht aus)
+local lastRequestPortal: string? = nil
+local queuedDraw: thread? = nil
+local cooldownRetries = 0 -- nachgeholte Klicks nach "cooldown" in Folge (höchstens 2)
+local autoPendingUntil = 0
+local fastMode = Settings.fastModeDefault == true
+local luck: any = nil
+local lastAutoText: string? = nil
+local purchaseBusy = false
+
+type OddsEntry = { data: any, at: number, luckTotal: number? }
+local oddsCache: { [string]: OddsEntry } = {}
+local oddsFetching: { [string]: boolean } = {}
+local oddsScheduled: { [string]: boolean } = {}
+local oddsWanted: string? = nil -- Chancen-Anzeige öffnen, sobald diese Chancen da sind
+
+local windowStep: RBXScriptConnection? = nil
+
+local ACTION_DRAW = "DrawUI_Draw"
+local ACTION_CLOSE = "DrawUI_Close"
+local ACTION_ODDS = "DrawUI_Odds"
+local ACTION_PRIMARY = "DrawUI_RevealPrimary"
+local ACTION_SECONDARY = "DrawUI_RevealSecondary"
+
+---------------------------------------------------------------------------
+-- Hilfen
+---------------------------------------------------------------------------
+
+local function inBattle(): boolean
+	return localPlayer:GetAttribute("InBattle") == true
+end
+
+local function usingGamepad(): boolean
+	return UserInputService:GetLastInputType().Name:sub(1, 7) == "Gamepad"
+end
+
+local function luckTotal(): number?
+	if type(luck) == "table" and type(luck.total) == "number" then
+		return luck.total
+	end
+	return nil
+end
+
+local function portalName(portalId: string?): string
+	local portal = if portalId then Config.Portals.get(portalId) else nil
+	return if portal then portal.displayName else (portalId or "Portal")
+end
+
+--- Anderen Controller verzögert laden und eine Funktion aufrufen (pcall). Gibt true zurück, wenn es
+--- die Funktion gab.
+local function callController(controllerName: string, fnNames: { string }, ...: any): boolean
+	local folder = script.Parent
+	local module = if folder then folder:FindFirstChild(controllerName) else nil
+	if module == nil or not module:IsA("ModuleScript") then
+		return false
+	end
+	local ok, controller = pcall(require, module :: ModuleScript)
+	if not ok or type(controller) ~= "table" then
+		return false
+	end
+	for _, fnName in fnNames do
+		local fn = (controller :: any)[fnName]
+		if type(fn) == "function" then
+			local callOk, err = pcall(fn, ...)
+			if not callOk then
+				warn(`[DrawUI] {controllerName}.{fnName} fehlgeschlagen: {err}`)
+			end
+			return true
+		end
+	end
+	return false
+end
+
+local function getRemote(kind: string, system: string, name: string): any
+	local getter = if kind == "func" then Net.func else Net.event
+	local ok, remote = pcall(getter, system, name)
+	if ok then
+		return remote
+	end
+	warn(`[DrawUI] Remote {system}.{name} fehlt: {remote}`)
+	return nil
+end
+
+---------------------------------------------------------------------------
+-- Controller-Schnittstelle für die Teile (ctrl)
+---------------------------------------------------------------------------
+
+local ctrl = {}
+
+local function refreshWindow()
+	if not built then
+		return
+	end
+	PortalWindow.setPasses(ctrl.getState())
+	PortalWindow.setInventory(state.freeSlots, state.slots, state.cardsPerDraw)
+	Reveal.refreshBar()
+end
+
+local function updateAutoChip()
+	if not built then
+		return
+	end
+	if state.autoOpen and not windowOpen and not inBattle() then
+		Hud.setAuto({
+			portalName = portalName(state.autoPortal),
+			lastText = lastAutoText,
+			onStop = function()
+				ctrl.setAutoOpen(false, nil)
+			end,
+		})
+	else
+		Hud.setAuto(nil)
+	end
+end
+
+function ctrl.getState(): any
+	return {
+		loaded = state.loaded,
+		hasTripleOpen = state.hasTripleOpen,
+		hasFastOpen = state.hasFastOpen,
+		hasAutoOpen = state.hasAutoOpen,
+		hasLuck2x = state.hasLuck2x,
+		cardsPerDraw = state.cardsPerDraw,
+		cooldownSeconds = state.cooldownSeconds,
+		autoOpen = state.autoOpen,
+		autoPortal = state.autoPortal,
+		autoPending = os.clock() < autoPendingUntil,
+		freeSlots = state.freeSlots,
+		slots = state.slots,
+	}
+end
+
+function ctrl.getLuck(): any
+	return luck
+end
+
+function ctrl.hasFastOpen(): boolean
+	return state.hasFastOpen
+end
+
+function ctrl.isFastMode(): boolean
+	return state.hasFastOpen and fastMode
+end
+
+function ctrl.setFastMode(on: boolean)
+	fastMode = on == true
+	refreshWindow()
+end
+
+function ctrl.close()
+	DrawUIController.close()
+end
+
+local function sendDraw(portalId: string)
+	local remote = remotes.RequestDraw
+	if remote == nil then
+		Hud.toast("Verbindung zum Portal fehlt noch. Einen Moment bitte.")
+		return
+	end
+	pendingUntil = os.clock() + Settings.pendingTimeoutSeconds
+	lastRequestPortal = portalId
+	remote:FireServer(portalId)
+end
+
+--- Zug genau einmal senden, sobald der (geschätzte) Cooldown vorbei ist.
+local function queueDraw(portalId: string)
+	if queuedDraw ~= nil then
+		return
+	end
+	queuedDraw = task.delay(math.max(nextDrawAt - os.clock(), 0) + 0.03, function()
+		queuedDraw = nil
+		if os.clock() >= pendingUntil and not state.autoOpen then
+			sendDraw(portalId)
+		end
+	end)
+end
+
+--- Gratis-Zug anfragen. Der Server prüft Cooldown, Inventar und Portal; hier nur Klick-Schutz.
+function ctrl.requestDraw(portalId: string?)
+	local id = portalId or currentPortal
+	if id == nil or Config.Portals.get(id) == nil then
+		return
+	end
+	if state.autoOpen then
+		Hud.toast("Auto Open läuft. Stoppe es, um selbst zu ziehen.")
+		return
+	end
+	local now = os.clock()
+	if now < pendingUntil or queuedDraw ~= nil then
+		return
+	end
+	local remaining = nextDrawAt - now
+	if remaining > 0 then
+		if remaining <= Settings.cooldownRetryMaxSeconds then
+			queueDraw(id)
+		end
+		return
+	end
+	sendDraw(id)
+end
+
+--- Zustand des Ziehen-Knopfs (Fenster und "Nochmal ziehen" in der Show).
+function ctrl.getDrawButtonState(_portalId: string?): any
+	local now = os.clock()
+	local cooldown = math.max(state.cooldownSeconds or 1, 0.05)
+	local remaining = math.max(nextDrawAt - now, 0)
+	local progress = math.clamp(1 - remaining / cooldown, 0, 1)
+	local per = state.cardsPerDraw or 1
+	local sub = `{per} {if per == 1 then "Karte" else "Karten"} · gratis · alle {Gui.formatSeconds(cooldown)}`
+	if remotes.RequestDraw == nil then
+		return { enabled = false, label = "LÄDT …", againLabel = "Lädt …", sub = "Verbindung zum Portal", progress = 0 }
+	end
+	if state.autoOpen then
+		return {
+			enabled = false,
+			label = "AUTO OPEN LÄUFT",
+			againLabel = "Auto Open läuft",
+			sub = "Stoppe Auto Open, um selbst zu ziehen.",
+			progress = 1,
+		}
+	end
+	if now < pendingUntil or queuedDraw ~= nil then
+		return { enabled = false, label = "…", againLabel = "…", sub = sub, progress = progress }
+	end
+	if remaining > 0 then
+		return {
+			enabled = false,
+			label = "ZIEHEN",
+			againLabel = `Nochmal ({Gui.formatSeconds(remaining)})`,
+			sub = `Bereit in {Gui.formatSeconds(remaining)}`,
+			progress = progress,
+			remaining = remaining,
+		}
+	end
+	return { enabled = true, label = "ZIEHEN", againLabel = "Nochmal ziehen", sub = sub, progress = 1 }
+end
+
+function ctrl.setAutoOpen(on: boolean, portalId: string?)
+	if os.clock() < autoPendingUntil then
+		return
+	end
+	if on and not state.hasAutoOpen then
+		ctrl.purchase("AutoOpen")
+		return
+	end
+	local remote = remotes.SetAutoOpen
+	if remote == nil then
+		return
+	end
+	if on and portalId == nil then
+		return
+	end
+	autoPendingUntil = os.clock() + Settings.autoPendingSeconds
+	if on then
+		remote:FireServer(true, portalId)
+	else
+		remote:FireServer(false)
+	end
+	refreshWindow()
+	task.delay(Settings.autoPendingSeconds + 0.05, refreshWindow)
+end
+
+---------------------------------------------------------------------------
+-- Chancen
+---------------------------------------------------------------------------
+
+local function applyOdds(portalId: string, odds: any)
+	if currentPortal == portalId then
+		PortalWindow.setOdds(odds)
+	end
+	if oddsWanted == portalId then
+		oddsWanted = nil
+		OddsPanel.showPortal(odds)
+	elseif OddsPanel.currentPortal() == portalId then
+		OddsPanel.updatePortal(odds)
+	end
+end
+
+local fetchOdds: (portalId: string, force: boolean?) -> ()
+
+fetchOdds = function(portalId: string, force: boolean?)
+	local cached = oddsCache[portalId]
+	if cached then
+		applyOdds(portalId, cached.data)
+		local fresh = cached.luckTotal == luckTotal()
+		if fresh and not force then
+			return
+		end
+		local age = os.clock() - cached.at
+		if age < Settings.oddsRefreshSeconds then
+			if not oddsScheduled[portalId] then
+				oddsScheduled[portalId] = true
+				task.delay(Settings.oddsRefreshSeconds - age + 0.05, function()
+					oddsScheduled[portalId] = nil
+					fetchOdds(portalId, true)
+				end)
+			end
+			return
+		end
+	end
+	local remote = remotes.GetOdds
+	if remote == nil or oddsFetching[portalId] then
+		return
+	end
+	oddsFetching[portalId] = true
+	task.spawn(function()
+		local ok, odds = pcall(function()
+			return remote:InvokeServer(portalId)
+		end)
+		oddsFetching[portalId] = nil
+		if ok and type(odds) == "table" then
+			oddsCache[portalId] = { data = odds, at = os.clock(), luckTotal = luckTotal() }
+			applyOdds(portalId, odds)
+		elseif oddsWanted == portalId then
+			oddsWanted = nil
+			Hud.toast("Die Chancen konnten nicht geladen werden. Versuch es nochmal.")
+		end
+	end)
+end
+
+function ctrl.openOdds(portalId: string?)
+	local id = portalId or currentPortal
+	if id == nil then
+		return
+	end
+	local cached = oddsCache[id]
+	if cached then
+		OddsPanel.showPortal(cached.data)
+		fetchOdds(id, false)
+	else
+		oddsWanted = id
+		fetchOdds(id, true)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Käufe (nur Kauf-Fenster anfragen; der Server öffnet es und schreibt gut)
+---------------------------------------------------------------------------
+
+local PURCHASE_TEXT: { [string]: string } = {
+	alreadyOwned = "Das hast du schon!",
+	notConfigured = "Dieser Kauf ist noch nicht verfügbar.",
+	unknownKey = "Diesen Kauf gibt es nicht.",
+	notLoaded = "Dein Spielstand lädt noch. Einen Moment bitte.",
+	notReady = "Einen Moment bitte, dann nochmal versuchen.",
+	promptFailed = "Das Kauf-Fenster konnte nicht geöffnet werden.",
+	rateLimited = "Nicht so schnell!",
+}
+
+local function invokePurchase(key: string, confirmedOdds: boolean)
+	local remote = remotes.RequestPurchase
+	if remote == nil then
+		Hud.toast("Käufe sind gerade nicht verfügbar.")
+		return
+	end
+	if purchaseBusy then
+		return
+	end
+	purchaseBusy = true
+	task.spawn(function()
+		local ok, response = pcall(function()
+			return remote:InvokeServer(key)
+		end)
+		purchaseBusy = false
+		if not ok or type(response) ~= "table" then
+			Hud.toast("Das hat nicht geklappt. Versuch es nochmal.")
+			return
+		end
+		local code = response.code
+		if code == "prompted" then
+			return -- Roblox-Kauffenster ist offen; neuer Besitz kommt über Draw.State
+		end
+		if code == "simulated" then
+			Hud.toast(if type(response.message) == "string" then response.message else "Kauf (Studio-Test) ausgeführt.", { color = C.good })
+			return
+		end
+		if code == "oddsRequired" and type(response.odds) == "table" and not confirmedOdds then
+			-- Chancen zeigen; erst nach "Kaufen" erneut fragen
+			OddsPanel.showPurchase(response.odds, function()
+				OddsPanel.hide()
+				invokePurchase(key, true)
+			end)
+			return
+		end
+		local text = if type(response.message) == "string" and response.message ~= ""
+			then response.message
+			else PURCHASE_TEXT[tostring(code)] or "Das hat nicht geklappt. Versuch es nochmal."
+		Hud.toast(text)
+	end)
+end
+
+function ctrl.purchase(key: string)
+	invokePurchase(key, false)
+end
+
+function ctrl.buySlots()
+	ctrl.purchase("InventorySlots")
+end
+
+function ctrl.openInventory()
+	DrawUIController.close()
+	Reveal.closeAll()
+	if not callController("MenuController", { "open", "openWindow" }, "Inventory") then
+		if not callController("MenuController", { "openInventory" }) then
+			Hud.toast("Das Inventar ist noch nicht verfügbar.")
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Show-Rückmeldungen
+---------------------------------------------------------------------------
+
+function ctrl.stopMusic()
+	Banners.stopMusic()
+end
+
+function ctrl.onCardRevealed(card: any)
+	Banners.onCardRevealed(card)
+end
+
+local function overlayAction(actionName: string, inputState: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+	if OddsPanel.isOpen() then
+		return Enum.ContextActionResult.Pass
+	end
+	if inputState ~= Enum.UserInputState.Begin then
+		return Enum.ContextActionResult.Sink
+	end
+	-- Controller: ist ein Knopf der Show ausgewählt, drückt A diesen Knopf (kein doppeltes Auslösen)
+	-- STUDIO-TEST: Reihenfolge GuiService-Auswahl vs. ContextActionService mit Controller prüfen
+	if input.KeyCode == Enum.KeyCode.ButtonA and GuiService.SelectedObject ~= nil then
+		return Enum.ContextActionResult.Pass
+	end
+	if actionName == ACTION_PRIMARY then
+		Reveal.primaryAction()
+	else
+		Reveal.secondaryAction()
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+function ctrl.onRevealVisibleChanged(on: boolean)
+	if on then
+		ContextActionService:BindActionAtPriority(
+			ACTION_PRIMARY,
+			overlayAction,
+			false,
+			Enum.ContextActionPriority.High.Value + 10,
+			Enum.KeyCode.Space,
+			Enum.KeyCode.Return,
+			Enum.KeyCode.ButtonA
+		)
+		ContextActionService:BindActionAtPriority(
+			ACTION_SECONDARY,
+			overlayAction,
+			false,
+			Enum.ContextActionPriority.High.Value + 10,
+			Enum.KeyCode.Backspace,
+			Enum.KeyCode.ButtonB
+		)
+	else
+		ContextActionService:UnbindAction(ACTION_PRIMARY)
+		ContextActionService:UnbindAction(ACTION_SECONDARY)
+		if windowOpen and usingGamepad() then
+			GuiService.SelectedObject = PortalWindow.getDrawButton()
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Server-Nachrichten
+---------------------------------------------------------------------------
+
+local function applyState(s: any)
+	if type(s) ~= "table" then
+		return
+	end
+	state.loaded = true
+	state.hasTripleOpen = s.hasTripleOpen == true
+	state.hasFastOpen = s.hasFastOpen == true
+	state.hasAutoOpen = s.hasAutoOpen == true
+	state.hasLuck2x = s.hasLuck2x == true
+	if type(s.cardsPerDraw) == "number" then
+		state.cardsPerDraw = s.cardsPerDraw
+	end
+	if type(s.cooldownSeconds) == "number" then
+		state.cooldownSeconds = s.cooldownSeconds
+	end
+	if type(s.nextDrawIn) == "number" then
+		nextDrawAt = os.clock() + s.nextDrawIn
+	end
+	state.autoOpen = s.autoOpen == true
+	state.autoPortal = if state.autoOpen and type(s.autoPortal) == "string" then s.autoPortal else nil
+	if type(s.freeSlots) == "number" then
+		state.freeSlots = s.freeSlots
+	end
+	refreshWindow()
+	updateAutoChip()
+end
+
+local function applyLuck(breakdown: any)
+	if type(breakdown) ~= "table" then
+		return
+	end
+	local before = luckTotal()
+	luck = breakdown
+	if built then
+		PortalWindow.setLuck(breakdown)
+	end
+	DrawUIController.LuckChanged:Fire(breakdown)
+	if before ~= luckTotal() then
+		-- Chancen hängen vom Glück ab: offene Anzeigen neu laden (gedrosselt)
+		if windowOpen and currentPortal then
+			fetchOdds(currentPortal, false)
+		end
+		local shown = OddsPanel.currentPortal()
+		if shown and shown ~= currentPortal then
+			fetchOdds(shown, false)
+		end
+	end
+end
+
+local function summary(cards: { any }): string?
+	local best: any = nil
+	for _, card in cards do
+		if best == nil or (tonumber(card.rarityOrder) or 0) > (tonumber(best.rarityOrder) or 0) then
+			best = card
+		end
+	end
+	if best == nil then
+		return nil
+	end
+	local variant = if type(best.variantName) == "string" and best.variant ~= "None" then `{best.variantName} ` else ""
+	local text = `{variant}{best.name or best.dinoId} ({best.rarityName or best.rarity})`
+	if #cards > 1 then
+		return `Zuletzt {#cards} Karten, beste: {text}`
+	end
+	return `Zuletzt: {text}`
+end
+
+local function onResult(result: any)
+	if type(result) ~= "table" then
+		return
+	end
+	local source = result.source
+	if source == "Draw" or source == "Auto" then
+		pendingUntil = 0
+		cooldownRetries = 0
+		if type(result.nextDrawIn) == "number" then
+			nextDrawAt = os.clock() + result.nextDrawIn
+		end
+	end
+	if type(result.cooldownSeconds) == "number" then
+		state.cooldownSeconds = result.cooldownSeconds
+	end
+	if type(result.freeSlots) == "number" then
+		state.freeSlots = result.freeSlots
+	end
+	local cards = if type(result.cards) == "table" then result.cards else {}
+	if #cards > 0 then
+		PortalWindow.addFeed(cards)
+	end
+	if source == "Auto" then
+		lastAutoText = summary(cards)
+		updateAutoChip()
+	end
+	if not Reveal.push(result) then
+		-- keine Show (kleiner Auto-Zug, Stau): eigene Ansagen dieser Karten sofort freigeben
+		for _, card in cards do
+			Banners.onCardRevealed(card)
+		end
+	end
+	refreshWindow()
+end
+
+local function onNotice(notice: any)
+	if type(notice) ~= "table" then
+		return
+	end
+	local code = tostring(notice.code or "failed")
+	local values = if type(notice.values) == "table" then notice.values else {}
+	local message = if type(notice.message) == "string" and notice.message ~= ""
+		then notice.message
+		else (DrawConfig.messages[code] or DrawConfig.messages.failed)
+	pendingUntil = 0
+	if code == "cooldown" then
+		-- kein Fehler: Zeit nachstellen und den Klick (wenn knapp) nachholen
+		local retryIn = tonumber(values.retryIn)
+		if retryIn then
+			nextDrawAt = os.clock() + retryIn
+			if
+				lastRequestPortal
+				and retryIn <= Settings.cooldownRetryMaxSeconds
+				and not state.autoOpen
+				and cooldownRetries < 2
+			then
+				cooldownRetries += 1
+				queueDraw(lastRequestPortal)
+				return
+			end
+		end
+		Hud.toast(message)
+		return
+	end
+	if code == "inventoryFull" or code == "partialDraw" then
+		if code == "inventoryFull" then
+			state.freeSlots = 0
+			refreshWindow()
+		end
+		Hud.toast(message, {
+			color = C.bad,
+			actions = {
+				{ text = "Verkaufen", fn = ctrl.openInventory },
+				{ text = "Plätze kaufen", fn = ctrl.buySlots },
+			},
+		})
+		return
+	end
+	if code == "noAutoPass" then
+		Hud.toast(message, { actions = { {
+			text = "Auto Open holen",
+			fn = function()
+				ctrl.purchase("AutoOpen")
+			end,
+		} } })
+		return
+	end
+	Hud.toast(message)
+end
+
+local function onAutoState(s: any)
+	if type(s) ~= "table" then
+		return
+	end
+	autoPendingUntil = 0
+	state.autoOpen = s.enabled == true
+	state.autoPortal = if state.autoOpen and type(s.portal) == "string" then s.portal else nil
+	if not state.autoOpen then
+		lastAutoText = nil
+		if queuedDraw then
+			pcall(task.cancel, queuedDraw)
+			queuedDraw = nil
+		end
+	end
+	if type(s.message) == "string" and s.message ~= "" then
+		if s.reason == "autoStoppedFull" then
+			Hud.toast(s.message, {
+				color = C.bad,
+				actions = {
+					{ text = "Verkaufen", fn = ctrl.openInventory },
+					{ text = "Plätze kaufen", fn = ctrl.buySlots },
+				},
+			})
+		else
+			Hud.toast(s.message, { color = if s.reason then C.bad else nil })
+		end
+	end
+	refreshWindow()
+	updateAutoChip()
+end
+
+local function onInventory(snapshot: any)
+	if type(snapshot) ~= "table" then
+		return
+	end
+	if type(snapshot.free) == "number" then
+		state.freeSlots = snapshot.free
+	end
+	if type(snapshot.slots) == "number" then
+		state.slots = snapshot.slots
+	end
+	refreshWindow()
+end
+
+---------------------------------------------------------------------------
+-- Verbindung zum Server
+---------------------------------------------------------------------------
+
+local function connectDraw()
+	local first = getRemote("event", "Draw", "Result")
+	if first == nil then
+		return -- Ordner "Draw" fehlt: keine weiteren 30-s-Wartezeiten
+	end
+	first.OnClientEvent:Connect(onResult)
+	local notice = getRemote("event", "Draw", "Notice")
+	if notice then
+		notice.OnClientEvent:Connect(onNotice)
+	end
+	local autoState = getRemote("event", "Draw", "AutoOpenState")
+	if autoState then
+		autoState.OnClientEvent:Connect(onAutoState)
+	end
+	local stateEvent = getRemote("event", "Draw", "State")
+	if stateEvent then
+		stateEvent.OnClientEvent:Connect(applyState)
+	end
+	local luckEvent = getRemote("event", "Draw", "LuckUpdate")
+	if luckEvent then
+		luckEvent.OnClientEvent:Connect(applyLuck)
+	end
+	local announcement = getRemote("event", "Draw", "Announcement")
+	if announcement then
+		announcement.OnClientEvent:Connect(function(entry: any)
+			Banners.handle(entry)
+		end)
+	end
+	remotes.SetAutoOpen = getRemote("event", "Draw", "SetAutoOpen")
+	remotes.GetOdds = getRemote("func", "Draw", "GetOdds")
+	remotes.GetLuck = getRemote("func", "Draw", "GetLuck")
+	remotes.GetState = getRemote("func", "Draw", "GetState")
+	remotes.RequestDraw = getRemote("event", "Draw", "RequestDraw")
+	refreshWindow()
+
+	-- Anfangszustand (State kommt beim Laden des Profils auch von selbst)
+	for _ = 1, 5 do
+		local okState, s = pcall(function()
+			return remotes.GetState and remotes.GetState:InvokeServer()
+		end)
+		if okState and type(s) == "table" then
+			applyState(s)
+			break
+		end
+		task.wait(3)
+	end
+	local okLuck, breakdown = pcall(function()
+		return remotes.GetLuck and remotes.GetLuck:InvokeServer()
+	end)
+	if okLuck then
+		applyLuck(breakdown)
+	end
+	if windowOpen and currentPortal then
+		fetchOdds(currentPortal, true)
+	end
+end
+
+local function connectOthers()
+	task.spawn(function()
+		remotes.RequestPurchase = getRemote("func", "Monetization", "RequestPurchase")
+	end)
+	task.spawn(function()
+		local update = getRemote("event", "Inventory", "Update")
+		if update then
+			update.OnClientEvent:Connect(onInventory)
+		end
+	end)
+end
+
+local function registerZones()
+	local folder = script.Parent
+	local module = if folder then folder:WaitForChild("LobbyController", Settings.lobbyControllerWaitSeconds) else nil
+	if module == nil or not module:IsA("ModuleScript") then
+		warn("[DrawUI] LobbyController nicht gefunden – Portale öffnen nur über DrawUIController.open().")
+		return
+	end
+	local ok, lobby = pcall(require, module :: ModuleScript)
+	if not ok or type(lobby) ~= "table" or type((lobby :: any).onZone) ~= "function" then
+		warn("[DrawUI] LobbyController.onZone fehlt – Portale öffnen nur über DrawUIController.open().")
+		return
+	end
+	for _, id in Config.Portals.order do
+		local portalId: string = id
+		local okZone, err = pcall((lobby :: any).onZone, Settings.zonePrefix .. portalId, function(_zoneName: string, zone: Model?, _info: any?)
+			local attribute = if zone then zone:GetAttribute("PortalId") else nil
+			DrawUIController.open(if type(attribute) == "string" then attribute else portalId)
+		end)
+		if not okZone then
+			warn(`[DrawUI] Anmeldung Zone {Settings.zonePrefix}{portalId} fehlgeschlagen: {err}`)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Eingabe (Tastatur / Controller) im Fenster
+---------------------------------------------------------------------------
+
+local function windowAction(actionName: string, inputState: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
+	if inputState ~= Enum.UserInputState.Begin or not windowOpen or Reveal.isVisible() then
+		return Enum.ContextActionResult.Pass
+	end
+	if actionName == ACTION_DRAW then
+		if OddsPanel.isOpen() then
+			return Enum.ContextActionResult.Pass
+		end
+		ctrl.requestDraw(currentPortal)
+	elseif actionName == ACTION_CLOSE then
+		if OddsPanel.isOpen() then
+			OddsPanel.hide()
+		else
+			DrawUIController.close()
+		end
+	elseif actionName == ACTION_ODDS then
+		if OddsPanel.isOpen() then
+			OddsPanel.hide()
+		else
+			ctrl.openOdds(currentPortal)
+		end
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function bindWindow(on: boolean)
+	if on then
+		local priority = Enum.ContextActionPriority.High.Value
+		ContextActionService:BindActionAtPriority(ACTION_DRAW, windowAction, false, priority, Enum.KeyCode.ButtonX, Enum.KeyCode.Return)
+		ContextActionService:BindActionAtPriority(ACTION_CLOSE, windowAction, false, priority, Enum.KeyCode.ButtonB, Enum.KeyCode.Backspace)
+		ContextActionService:BindActionAtPriority(ACTION_ODDS, windowAction, false, priority, Enum.KeyCode.ButtonY)
+	else
+		ContextActionService:UnbindAction(ACTION_DRAW)
+		ContextActionService:UnbindAction(ACTION_CLOSE)
+		ContextActionService:UnbindAction(ACTION_ODDS)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Aufbau
+---------------------------------------------------------------------------
+
+local function ensureBuilt(): boolean
+	if built then
+		return true
+	end
+	local playerGui = localPlayer:WaitForChild("PlayerGui", 30)
+	if playerGui == nil then
+		return false
+	end
+	if built then
+		return true
+	end
+	built = true
+	Hud.init(playerGui)
+	Banners.init(playerGui, ctrl)
+	Reveal.init(playerGui, ctrl)
+	PortalWindow.init(playerGui, ctrl)
+	local oddsScreen: ScreenGui = Gui.new("ScreenGui", {
+		Name = "DrawOdds",
+		DisplayOrder = Settings.displayOrder.odds,
+		IgnoreGuiInset = false,
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Parent = playerGui,
+	})
+	OddsPanel.init(oddsScreen)
+	PortalWindow.setLuck(luck)
+	refreshWindow()
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Öffentlich
+---------------------------------------------------------------------------
+
+function DrawUIController.open(portalId: string)
+	if type(portalId) ~= "string" or Config.Portals.get(portalId) == nil then
+		warn(`[DrawUI] Unbekanntes Portal: {portalId}`)
+		return
+	end
+	if inBattle() then
+		if built then
+			Hud.toast("Während eines Kampfes kannst du nicht ziehen.")
+		end
+		return
+	end
+	if not ensureBuilt() then
+		return
+	end
+	callController("MenuController", { "closeAll" })
+	local switched = currentPortal ~= portalId
+	currentPortal = portalId
+	PortalWindow.setPortal(portalId)
+	PortalWindow.setLuck(luck)
+	if oddsCache[portalId] then
+		PortalWindow.setOdds(oddsCache[portalId].data)
+	end
+	refreshWindow()
+	if not windowOpen then
+		windowOpen = true
+		PortalWindow.show(true)
+		bindWindow(true)
+		if windowStep == nil then
+			windowStep = RunService.RenderStepped:Connect(function(dt: number)
+				PortalWindow.update(dt)
+			end)
+		end
+	end
+	if switched and OddsPanel.currentPortal() ~= nil and OddsPanel.currentPortal() ~= portalId then
+		OddsPanel.hide()
+	end
+	fetchOdds(portalId, false)
+	updateAutoChip()
+	if usingGamepad() and not Reveal.isVisible() then
+		GuiService.SelectedObject = PortalWindow.getDrawButton()
+	end
+end
+
+function DrawUIController.close()
+	if not windowOpen then
+		return
+	end
+	windowOpen = false
+	PortalWindow.show(false)
+	bindWindow(false)
+	if windowStep then
+		windowStep:Disconnect()
+		windowStep = nil
+	end
+	local screen = PortalWindow.getScreen()
+	local selected = GuiService.SelectedObject
+	if screen and selected and selected:IsDescendantOf(screen) then
+		GuiService.SelectedObject = nil
+	end
+	updateAutoChip()
+end
+
+function DrawUIController.isOpen(): boolean
+	return windowOpen
+end
+
+--- Chancen-Anzeige eines Portals (z. B. aus einem Shop- oder Lexikon-Fenster).
+function DrawUIController.showOdds(portalId: string)
+	if type(portalId) ~= "string" or Config.Portals.get(portalId) == nil then
+		return
+	end
+	if not ensureBuilt() then
+		return
+	end
+	ctrl.openOdds(portalId)
+end
+
+function DrawUIController.getLuck(): any
+	return luck
+end
+
+---------------------------------------------------------------------------
+-- Lebenszyklus (Main.client.luau)
+---------------------------------------------------------------------------
+
+function DrawUIController:Init()
+	-- nichts, das wartet: alles in Start
+end
+
+function DrawUIController:Start()
+	if not ensureBuilt() then
+		warn("[DrawUI] PlayerGui fehlt – Zieh-UI nicht aufgebaut.")
+		return
+	end
+	task.spawn(connectDraw)
+	connectOthers()
+	task.spawn(registerZones)
+
+	local function onBattleChanged()
+		local on = inBattle()
+		if on then
+			DrawUIController.close()
+			OddsPanel.hide()
+		end
+		Reveal.setPaused(on)
+		updateAutoChip()
+	end
+	localPlayer:GetAttributeChangedSignal("InBattle"):Connect(onBattleChanged)
+	if inBattle() then
+		onBattleChanged()
+	end
+end
+
+return DrawUIController

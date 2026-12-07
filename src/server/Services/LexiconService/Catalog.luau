@@ -206,7 +206,7 @@ Catalog.byId = byId
 Catalog.categories = categories
 Catalog.categoryById = categoryById
 Catalog.entryCount = #entries
---- Alle Plätze: Einträge × Varianten (z. B. (124 Dinos + 100 Hybride) × 7 = 1568).
+--- Alle Plätze: Einträge × Varianten (z. B. (124 Dinos + 50 Hybride) × 7 = 1218).
 Catalog.slotCount = #entries * variantCount
 
 ---------------------------------------------------------------------------

@@ -1,0 +1,220 @@
+# Menüs und gemeinsame UI-Bausteine (Agent 28, Welle 3)
+
+Alles ist per Code gebaut (keine Studio-Assets), Spielertexte Deutsch, Namen im Code Englisch. Der Client zeigt nur an;
+alles mit Wert (Preise, Besitz, Kosten, Rezepte, Team-Prüfung, Käufe) entscheidet der Server. Netzwerk läuft nur über
+`Shared/Net.luau` (hier gekapselt in `MenuController/Remotes.luau`, jeder Zugriff in `pcall`).
+
+**Noch nicht in Studio gelaufen** (es gibt keinen Luau-Compiler in dieser Umgebung). Unsichere Stellen sind im Code mit
+`-- STUDIO-TEST:` markiert, die Testliste steht unten. Rojo-Build wurde geprüft.
+
+## 1. Dateien
+
+| Datei | Inhalt |
+|---|---|
+| `src/client/UI/Theme.luau` | Farben (Seltenheit aus `Config.Rarities`, Variante aus `Config.Variants`), Schrift, Abstände, Ecken, Grössen, Ebenen |
+| `src/client/UI/Kit.luau` | Bausteine: Fenster, Knopf, Listen, Raster, Dino-Karte mit 3D-Vorschau, Tooltip, Toast, Dialog |
+| `src/client/Controllers/MenuController/init.luau` | Controller: Fenster-Verwaltung, `closeAll`, Lobby-Zonen, Meldungen |
+| `.../Hud.luau` | HUD-Leiste (oben Währung/Glück/Plätze/Trank, unten Knöpfe), Tastenkürzel |
+| `.../State.luau`, `Remotes.luau`, `Util.luau` | Gemeinsamer Zustand (Inventar, Team, Begleiter, Glück, Käufe, Saison, Einstellungen), sicherer Remote-Zugriff, Hilfen |
+| `.../CardGrid.luau`, `DinoInfo.luau`, `DinoPanel.luau`, `Actions.luau`, `Purchase.luau` | Karten-Raster mit Wiederverwendung, Anzeige-Daten, Dino-Detail, Aktionen (Verkaufen u. a.), Kauf mit Chancen-Anzeige |
+| `.../Windows/*.luau` | Inventory, Team (mit Begleitern), Shop, SeasonPass, Trade, Lab, Lexicon, Leaderboards, Settings, Park |
+
+Nicht Teil davon: Zieh-Oberfläche (DrawUIController, Agent 25) und Kampf-Oberfläche (BattleUIController, Agent 26).
+
+## 2. Theme und Kit (für alle UI-Agenten)
+
+```lua
+local UI = script.Parent.Parent.UI            -- Pfad je nach Ort: StarterPlayerScripts.Client.UI
+local Kit = require(UI.Kit)
+local Theme = require(UI.Theme)
+```
+
+**Wichtigste Regel: alle Kit-Handles (Fenster, Raster, Tabs, Chips, Regler ...) sind Tabellen mit Funktionen ohne `self`.
+Aufruf mit PUNKT: `win.open()`, nicht `win:open()`.** Instanzen von Roblox (`frame:Destroy()`) bleiben wie gewohnt mit Doppelpunkt.
+
+### Theme (`UI/Theme.luau`)
+
+| Teil | Inhalt |
+|---|---|
+| `Theme.colors` | `window, header, panel, panelDark, panelLight, stroke, text, textDim, textDark, accent, success, danger, warning, info, disabled, silhouette, silhouetteBg, slotEmpty, currency, luck, stat*` |
+| `Theme.rarityColor(id)`, `rarityName(id)`, `rarityOrder(id)`, `rarityDark(id, amount?)`, `rarityStroke(id)`, `isRainbowRarity(id)` | Seltenheit (aus `Config.Rarities`; Secret läuft im Regenbogen) |
+| `Theme.variantColor(id)`, `variantName(id)`, `variantTextColor(id)`, `isRainbowVariant(id)`, `rainbowColor(t, offset?)` | Varianten (Gold, Diamond, Shadow, Neon, Galaxy, Rainbow) |
+| `Theme.statColor(stat)`, `Theme.statNames` | HP, Angriff, Verteidigung, Tempo, Spezial (deutsche Namen) |
+| `Theme.kindColor(kind)` | Toast-Farbe: `"info"`, `"success"`, `"warning"`, `"error"` |
+| `Theme.font`, `textSize`, `spacing`, `corner`, `sizes`, `anim` | Schrift, Grössen, Abstände, Ecken, Animationszeiten |
+| `Theme.layers`, `Theme.displayOrder` | Ebenen im Menü-ScreenGui (`hud 1, windows 5, overlay 10, toasts 15, tooltip 20`), DisplayOrder **10** |
+
+### Kit (`UI/Kit.luau`)
+
+| Funktion | Zweck |
+|---|---|
+| `Kit.new(className, props, parent)` | Instanz bauen. Zusatz-Schlüssel: `corner`, `stroke`, `pad`, `list = {dir, gap, ha, va, wrap}`, `grid = {cell, gap, ha}`, `onClick`. Ohne `BackgroundColor3` ist der Hintergrund durchsichtig |
+| `Kit.getGui()`, `Kit.getLayer(name)` | ScreenGui `DinoMenus` und seine Ebenen |
+| `Kit.window({title, width, height, onOpen, onClose, closeOnDim, layer, name})` | Fenster mit Titel und X. Handle: `open, close, isOpen, setTitle, destroy, content, headerRight, frame` |
+| `Kit.button({parent, text, onClick, style, width, height, size, textSize, layoutOrder, position, anchor, enabled, zIndex})` | Knopf (`primary, secondary, success, danger, info, ghost`); `Kit.setButton(btn, {text, enabled, style})` |
+| `Kit.label`, `Kit.pill`, `Kit.header`, `Kit.statRow` | Text, kleine Marke, Überschrift, Zeile "Name ... Wert" |
+| `Kit.scrollList`, `Kit.scrollGrid`, `Kit.pagedGrid` | Scroll-Liste, Scroll-Gitter, Gitter mit Seiten |
+| `Kit.dinoCard({dino, onClick, small, silhouette, hiddenName, subtitle, showFlags, ...})` | Dino-Karte mit 3D-Vorschau (ViewportFrame über `DinoBuilder`), Seltenheits-Rahmen, Varianten-Marke. Handle: `update, setSelected, setDimmed, destroy` |
+| `Kit.dinoViewport({parent, dinoId, variant, silhouette, spin, detail, fit, priority})` | Nur die 3D-Vorschau; Handle `setDino(dinoId, variant?, silhouette?)`, `setSpin`, `destroy` |
+| `Kit.tabs`, `Kit.chip`, `Kit.toggle`, `Kit.slider`, `Kit.textBox`, `Kit.progress` | Reiter (`select, setBadge`), Filter-Marke, Schalter, Regler, Eingabefeld, Balken |
+| `Kit.tooltip(guiObject, text \| function)` | Maus darüber (PC) oder langes Drücken (Handy) |
+| `Kit.toast(text, kind?, seconds?)` | Benachrichtigung oben Mitte (höchstens `Kit.Settings.maxToasts` gleichzeitig) |
+| `Kit.confirm({title, message \| lines, confirmText, cancelText, kind, onConfirm, onCancel, build, confirmEnabled})`, `Kit.alert` | Modaler Dialog; Handle `close, setConfirmEnabled, setMessage` |
+| `Kit.rainbow(obj, prop)` | Regenbogen-Farbwechsel; gibt eine Funktion zurück, die ihn beendet |
+| `Kit.fmt` | `int, large, luck, percent, oneIn, mult, duration, longDuration` (Zahlen nach `Config.Luck`) |
+| `Kit.isMobile()`, `isCompact()`, `getViewport()`, `getScale()`, `onViewportChanged(fn)`, `refreshLayout()` | Geräte und Grösse |
+| `Kit.closeAllWindows(except?)` | schliesst alle offenen Kit-Fenster |
+| `Kit.Settings` | alle offenen Werte des Kits (siehe Abschnitt 8) |
+
+**Virtuelle Pixel:** Das ganze Menü hängt an einem `UIScale` (Handy grösser als PC). Alle Masse sind virtuelle Pixel, bei der Bildschirmhöhe
+`Kit.Settings.targetHeightPc` (760) bzw. `targetHeightTouch` (520) ist der Faktor 1. `Kit.isCompact()` ist true bei wenig Platz (Handy quer);
+Fenster layouten dann kompakter.
+
+**DisplayOrder:** Das Menü-ScreenGui `DinoMenus` hat DisplayOrder **10**. Zieh-UI sollte **20**, Kampf-UI **30** haben (Vorschlag in `Theme.displayOrder`),
+sonst verdecken die Menüs sie. `IgnoreGuiInset` bleibt false (die Roblox-Leiste oben wird nie überdeckt).
+
+**Beispiel:**
+
+```lua
+local win = Kit.window({ title = "Test", width = 600, height = 400 })
+Kit.button({ parent = win.content, text = "Los", style = "primary", onClick = function() Kit.toast("Hallo", "success") end })
+win.open()
+```
+
+## 3. MenuController (öffentliche Funktionen, alle mit Punkt)
+
+| Funktion | Zweck |
+|---|---|
+| `MenuController.closeAll()` | schliesst alle Menü-Fenster. Das Zieh-UI soll das vor dem eigenen Öffnen rufen (verzögert, in `pcall`) |
+| `MenuController.open(id, args?)` | öffnet ein Fenster, schliesst vorher die anderen sowie Zieh-Fenster und Kampf-Lobby. Im Kampf (`InBattle`) tut es nichts. Rückgabe `false`, wenn es nicht ging |
+| `MenuController.close(id)`, `toggle(id)`, `isOpen(id?)` | schliessen, umschalten, Zustand (ohne `id`: irgendein Fenster) |
+| `MenuController.setBadge(id, text?)` | roter Punkt am HUD-Knopf (`nil` entfernt) |
+| `MenuController.setHudVisible(visible)` | HUD ein-/ausblenden (vom BattleUIController genutzt, falls vorhanden) |
+
+Fenster-IDs und `args`:
+
+| ID | `args` |
+|---|---|
+| `Inventory` | `{ select = uid? }` |
+| `Team` | `{ tab = "team" \| "companions", pick = uid? }` (`"Companions"` ist ein Kürzel für den Begleiter-Reiter) |
+| `Shop` | `{ tab = "passes" \| "slots" \| "luck" \| "currency" \| "packs" }` |
+| `SeasonPass`, `Trade`, `Lab`, `Settings` | – |
+| `Leaderboards` | `{ board = id? }` |
+| `Lexicon` | `{ category = id? }` |
+| `Park` | `{}` (Liste) oder `{ slot = slotKey, uid = uid? }` (Platz-Auswahl) |
+
+Fenster werden erst beim ersten Öffnen gebaut (Ausnahme: `Trade` kurz nach dem Start, damit Handelsanfragen sofort erscheinen).
+Scheitert der Bau eines Fensters, kommt eine Meldung "Dieses Fenster ist gerade nicht verfügbar", der Rest läuft weiter.
+
+Andere Controller werden verzögert und in `pcall` aufgerufen (`DrawUIController.open/isOpen/close`, `BattleUIController.open/isOpen/close`,
+`LobbyController.onZone`, `ParkController`, `CompanionController`). Fehlt einer, passiert nichts Schlimmes.
+
+### Lobby-Zonen (`LobbyController.onZone`, mit Wiederholung angemeldet)
+
+| Zone | Wirkung |
+|---|---|
+| `Lab` | DNA-Labor |
+| `Park` | Park-Liste (statt des Ersatzes "eigenen Park besuchen") |
+| `Trade` | Handel |
+| `Shop` | Shop |
+| `Leaderboards` | Bestenlisten |
+| `Lexicon` | Lexikon |
+| `VipLounge` | nur bei `info.denied` (kein Pass): Shop, Reiter Pässe. Besitzer werden vom Server hineingeschickt |
+
+Portale und Kampf-Arena meldet der Zieh- bzw. Kampf-Controller selbst an (ohne Handler gilt der Ersatz des LobbyControllers).
+Am eigenen Park-Sockel löst `ParkController.SlotSelected(slotKey, uid?)` die Platz-Auswahl aus.
+
+## 4. HUD
+
+Oben Mitte: Zweitwährung (Tippen: Shop, Reiter Fossilien), Glück (`Draw.GetLuck.totalText`), Inventar-Plätze (rot, wenn voll), Trank-Restzeit (nur wenn aktiv).
+Unten Mitte: **Ziehen** (Auswahlfeld mit den Portalen, dann `DrawUIController.open(portalId)`), **Kampf** (`BattleUIController.open()`),
+**Inventar**, **Team**, **Shop**, **Menü** (Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Parks, Einstellungen).
+Rote Punkte (Badges): Handel (Anfragen oder laufender Handel), Saison-Pass (abholbare Belohnungen), Inventar (voll).
+Im Kampf (Spieler-Attribut `InBattle`, setzt der BattleService) verschwindet das HUD und alle Menüs schliessen.
+Tastenkürzel am PC: `I` Inventar, `T` Team, `B` Shop, `L` Lexikon, `P` Saison-Pass, `M` Menü (nicht, solange ein Textfeld Fokus hat).
+
+## 5. Fenster und benutzte Remotes
+
+Alle Remotes sind in `docs/systeme/*.md` beschrieben. Der Client sendet nur Anfragen; Ergebnisse kommen vom Server.
+
+| Fenster | Inhalt | Remotes |
+|---|---|---|
+| Inventar | Raster, Suche, Filter (Seltenheit, Varianten, Hybride, Favoriten), Sortierung, Dino-Details (HP, Angriff, Verteidigung, Tempo, Spezial, Level, Seltenheit, Variante), Verkaufen (mit Vorschau), "Mehrfach verkaufen", Fossilisieren, Begleiter, Team, Favorit, Sperren | `Inventory.GetInventory/Update/Notice/PreviewSell/Sell/SellFiltered/SetLocked/SetFavorite`, `Leveling.PrepareFossilize/ConfirmFossilize`, `Companion.Equip/Unequip`, `Battle.SetTeam` |
+| Team | 3 Plätze (Reihenfolge = Kampf-Reihenfolge), Pfeile, X; Reiter Begleiter mit freien Plätzen und Glück-Bonus | `Battle.GetState/SetTeam`, `Companion.GetState/Equip/Unequip/State` |
+| Shop | Reiter Pässe, Begleiter-Plätze, Glück (Glückstrank, Glück x2), Fossilien (Zweitwährung), Packs. Chancen vor jedem Kauf | `Monetization.GetStatus/StatusChanged/RequestPurchase/GetOddsForPurchase/UsePotion/PurchaseResult`, `Draw.GetOdds/BuyPack/Notice` |
+| Saison-Pass | Stufen mit Gratis- und Premium-Spur, XP-Balken, Abholen, Alle abholen, Premium kaufen | `SeasonPass.GetState/ClaimTier/ClaimAll/State/XpGained`, `Monetization.RequestPurchase` |
+| Handel | Lobby (Spielerliste, Anfragen), Angebot, beide bestätigen, Countdown, Verlauf | `Trade.*` (siehe `Trade.md`; `revision` begleitet `SetReady` und `Confirm`) |
+| DNA-Labor | 2 Eltern wählen, Vorschau (entsteht ein Hybrid? Kosten, Warnungen), Fusion, Enthüllungs-Animation beim ersten Mal | `Lab.GetInfo/Preview/Fuse/Fused` |
+| Lexikon | Silhouetten für nicht Gefundene, Fortschritt, Kategorien, Filter, Detail mit 7 Varianten | `Lexicon.GetCatalog/GetCollection/NewEntry` |
+| Bestenlisten | Siege, Sammlung, Level; eigener Wert und Rang | `Leaderboard.GetBoards/Updated` |
+| Einstellungen | Menü-Grösse, 3D-Vorschau, Tooltips, Benachrichtigungen, Begleiter anzeigen, Siegesanimation | `Battle.SetVictoryAnimation` (Rest nur lokal) |
+| Park | Park-Liste mit Besuchen und Rückkehr; Platz-Auswahl zum Ausstellen | `ParkController` (`getParkList`, `visit`, `returnToLobby`, `place`, `remove`, Signale `SlotSelected`, `Results`, `LocationChanged`) |
+
+Globale Meldungen (auch ohne offenes Fenster): `Inventory.Notice` und `Monetization.PurchaseResult` immer; Level-Aufstieg (`Leveling.LevelUp`),
+Lexikon (`Lexicon.NewEntry`) und Saison-Stufe (`SeasonPass.XpGained`) nur, wenn "Benachrichtigungen" an ist.
+
+Eigenheiten:
+
+- **Chancen vor dem Kauf (Roblox-Regel):** Angebote mit `showsOdds` zeigen zuerst die Chancen (`GetOddsForPurchase`). Der Server verlangt das ausserdem (`oddsRequired`); der Client fängt die Antwort ab. Der Client meldet nie "gekauft".
+- **Fossilisieren** ist zweistufig: `PrepareFossilize` (Token) -> Dialog -> `ConfirmFossilize`.
+- **Packs** werden mit der Zweitwährung über `Draw.BuyPack(packId, portalId)` gekauft; die Enthüllung gehört zum Zieh-UI.
+- **Lexikon:** Nicht gefundene Einträge zeigen nur Silhouette, `???`, Nummer und Zeitalter (keine ID, Seltenheit, Werte oder Eltern). Die Masken kommen als `buffer` (Ersatz: Tabelle).
+- **Einstellungen** gelten nur für die Sitzung (es gibt keinen Server-Speicher für Anzeige-Einstellungen). "Handelsanfragen annehmen" steht im Handelsfenster.
+
+## 6. Antworten auf Fehler
+
+Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fenster einen Hinweis und versucht es bei Bedarf erneut (Lexikon, Bestenlisten, Packs per Knopf).
+`Remotes.luau` merkt sich fehlende Remotes für 45 s (der Client-`Net` würde sonst bis zu 30 s warten und mit einem Fehler abbrechen).
+
+## 7. Offene Werte (Standard, am Anfang jeder Datei änderbar)
+
+| Wert | Standard | Wo |
+|---|---|---|
+| Zielhöhe für den UIScale (PC / Handy) | 760 / 520 | `Kit.Settings.targetHeightPc/Touch` |
+| Skalierungsgrenzen | 0,75–1,4 (PC), 0,8–1,4 (Handy) | `Kit.Settings.minScale*`, `maxScale` |
+| Kompakt-Schwelle (Breite / Höhe) | 780 / 470 | `Kit.Settings.compactWidth/compactHeight` |
+| 3D-Vorschau in Karten | an | `Kit.Settings.use3D` |
+| Karten pro Seite (PC / Handy) | 24 / 12 | `Kit.Settings.pageSizePc/Touch` |
+| 3D-Modelle pro Frame (PC / Handy), Zeitbudget | 2 / 1, 7 ms | `Kit.Settings.buildsPerFrame*`, `buildBudgetSeconds` |
+| Kamera (Richtung, Blickwinkel, Abstand) | `(-0.75, 0.38, -1)`, 32, 0,85 | `Kit.Settings.cameraDirection/cameraFov/cameraFit` |
+| Drehgeschwindigkeit der grossen Vorschau | 0,55 rad/s | `Kit.Settings.spinSpeed` |
+| Meldungen: gleichzeitig / Dauer / Abstand oben | 4 / 3,5 s / 58 | `Kit.Settings.maxToasts/toastSeconds/toastTop` |
+| Tooltip: Wartezeit PC / langes Drücken Handy | 0,35 s / 0,4 s | `Kit.Settings.tooltipDelay/tooltipTouchHold` |
+| Wartezeit der Startabfragen | 6 Versuche, 4 s x Versuch | `State.luau` `SETTINGS` |
+| Fenster vorab bauen | `Trade`, nach 2 s | `init.luau` `SETTINGS.preload` |
+| Lobby-Zonen anmelden | 20 Versuche alle 3 s | `init.luau` `SETTINGS.zoneAttempts/zoneRetrySeconds` |
+| Tastenkürzel | I, T, B, L, P, M | `Hud.luau` `SETTINGS.keys` |
+| HUD-Grössen | Knöpfe 92x50 (Handy 78x44) | `Hud.luau` `SETTINGS` |
+| Enthüllung im Labor | 0,35 s Einblenden, 1,7 s Schütteln, 0,45 s Blitz, Tippen-Überspringen nach 0,9 s | `Windows/Lab.luau` `SETTINGS.reveal` |
+| Verkaufs-Warnung ab Seltenheit | Stufe 4 (Epic) | `Actions.luau` `SELL_WARN_RARITY_ORDER` |
+| Chancen-Dialog (Breite, Listenhöhe) | 540, 300 (Handy 200) | `Purchase.luau` `SETTINGS` |
+| Menü-Grösse (Einstellung) | 80 % bis 130 %, Schritt 5 % | `Windows/Settings.luau` `SETTINGS` |
+| Bestenlisten: Abfragen | frühestens alle 4 s, Wiederholung 3/6/12 s | `Windows/Leaderboards.luau` `SETTINGS` |
+| Park-Liste: Abfragen | frühestens alle 2 s | `Windows/Park.luau` `SETTINGS` |
+
+## 8. Offene Punkte und Risiken
+
+- **Kein Studio-Test.** Alle Layouts (Pixelmasse, besonders Handy quer) sind nach Rechnung gebaut, nicht gesehen.
+- Es gibt keinen Server-Speicher für Anzeige-Einstellungen; sie gelten nur pro Sitzung.
+- Die aktuelle Siegesanimation liefert der Server nicht (`Battle.GetState` enthält sie nicht): die Einstellung zeigt erst nach dem Speichern einen Haken.
+- `Lexicon.NewEntry`: Das Zieh-UI zeigt neue Einträge in seiner Enthüllung selbst; die Meldung des Menüs kann dann doppelt erscheinen (abschaltbar über "Benachrichtigungen"). Menü-Meldungen liegen unter dem Zieh-UI (DisplayOrder 10 gegen 20) und sind während der Enthüllung verdeckt.
+- Das Format von `blocked` in `Inventory.PreviewSell` ist nicht dokumentiert; der Client nutzt nur `count`, `total`, `currencyName`.
+- Die Form der abgeholten Listen im Saison-Zustand ist nicht festgelegt; `Util.hasClaimed` akzeptiert Listen und Tabellen.
+- Der Dialog (`Kit.confirm`) wächst mit seinem Inhalt (kein Scrollen). Lange Listen müssen im `build` in einen ScrollingFrame (so im Handelsfenster).
+- Trade, Lab, Lexikon, Park laden ihre Daten beim Öffnen; bei Tempolimit des Servers (`nil`) kann das Fenster kurz leer sein.
+
+## 9. Testliste für Studio
+
+1. Start: Output zeigt keine Fehler von `[Menü]` oder `[Kit]`; oben erscheinen Währung, Glück, Plätze, unten die sechs Knöpfe.
+2. Handy (Emulator 844x390) und PC (1920x1080): HUD, Fenster und Dialoge ohne Überlappung; Daumen-Knöpfe gross genug; Tooltip an Mausposition (PC) und bei langem Drücken (Handy).
+3. Inventar: Suche, Filter, Sortierung; Dino antippen -> Details mit 3D-Vorschau (dreht sich); Verkaufen mit Dialog, Fossilisieren (Level 999), Favorit, Sperren, als Begleiter, ins Team. "Mehrfach verkaufen" zeigt Vorschau.
+4. Team: 3 Plätze füllen, Pfeile und X, Reihenfolge nach Neuladen gleich; Handy-Layout (links Plätze, rechts Liste). Begleiter-Reiter: Ausrüsten/Ablegen, "Mehr Plätze" öffnet den Shop.
+5. Shop: jeder Reiter; Kauf eines Zufalls-Angebots zeigt zuerst die Chancen; Glückstrank trinken; Packs mit Fossilien.
+6. Saison-Pass: Stufen scrollen, Belohnung abholen, "Alle abholen", Premium-Kauf, Badge am Menü-Knopf.
+7. Handel mit zwei Spielern (Studio "Start Server mit 2 Spielern"): Anfrage, Angebot, beide bestätigen, Countdown, Abschluss mit Zusammenfassung, Verlauf.
+8. Labor: Eltern wählen, Vorschau (Hybrid ja/nein, Kosten), Fusion; Enthüllung beim ersten Mal (Handy-Quer: nichts überlappt), "Neu im Lexikon".
+9. Lexikon: Silhouetten, Fortschritt, Kategorien, Suche nur in Entdeckten, Detail; Masken-`buffer` kommt an (sonst Hinweis im Output).
+10. Bestenlisten, Park (Liste, Besuchen, Zurück, Platz-Auswahl am Sockel), Einstellungen (Menü-Grösse, 3D aus, Begleiter ausblenden, Siegesanimation).
+11. Lobby: jede Zone (Lab, Park, Trade, Shop, Leaderboards, Lexicon, VipLounge ohne Pass) öffnet das richtige Fenster.
+12. Zieh-UI öffnen schliesst die Menüs (`MenuController.closeAll()`); Kampf starten: HUD weg, Menüs zu (`InBattle`-Attribut vorhanden?).
+13. Leistung auf einem schwachen Handy: Inventar mit vielen Dinos blättern (Seiten, 3D-Aufbau ohne Ruckeln); sonst `Kit.Settings.use3D = false` oder kleinere `pageSizeTouch`.

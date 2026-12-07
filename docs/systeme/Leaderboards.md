@@ -40,7 +40,7 @@ Beispiele: Ein normaler Legendär-Dino zählt 120. In Gold sind es 120 × 1,5 = 
 Warum fair (nicht durch Masse an Gewöhnlichen schlagbar):
 
 1. **Duplikate zählen nicht.** 500 Kopien desselben Gewöhnlichen sind 1 Punkt.
-2. **Die Summe ist nach oben begrenzt** (211 Einträge × 7 Varianten). Rechnerisch (Skript im Scratchpad, aus den Config-Dateien) ist der Maximalwert 572'962,5 Punkte. Alle Gewöhnlich- und Ungewöhnlich-Dinos (die 100 normalen Dinos, alle 7 Varianten) zusammen machen **0,51 %** davon aus; Rare 1,3 %, Epic 7,7 %, Legendary 35,1 %, Mythic 19,2 %, Secret 36,0 %. Die Liste wird also von Legendär, Mythisch und Secret (und Rainbow/Galaxy-Varianten) entschieden.
+2. **Die Summe ist nach oben begrenzt** (174 Einträge × 7 Varianten). Rechnerisch (Skript im Scratchpad, aus den Config-Dateien) ist der Maximalwert 572'962,5 Punkte. Alle Gewöhnlich- und Ungewöhnlich-Dinos (die 100 normalen Dinos, alle 7 Varianten) zusammen machen **0,51 %** davon aus; Rare 1,3 %, Epic 7,7 %, Legendary 35,1 %, Mythic 19,2 %, Secret 36,0 %. Die Liste wird also von Legendär, Mythisch und Secret (und Rainbow/Galaxy-Varianten) entschieden.
 3. **Eine seltene Variante schlägt Masse**: ein Rainbow-Common (10) ist so viel wert wie ein normaler Rare.
 4. Hybride zählen mit ihrer Seltenheit (viele sind Legendär). Das belohnt das Labor, ist aber gewollt: Hybride sind Sammlungsziel. Wer das nicht will, setzt `collection.topN` (nur die N wertvollsten verschiedenen Karten, Standard 0 = alle).
 

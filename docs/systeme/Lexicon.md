@@ -10,12 +10,13 @@ Das Lexikon ist das Sammelbuch: alle Dinos, Fantasy-Dinos und Hybride, je mit al
 |---|---|---|---|
 | `Trias` | `Config.Portals` (Trias) | 15 | 105 |
 | `Jura` | `Config.Portals` (Jura) | 31 | 217 |
-| `Kreide` | `Config.Portals` (Kreide) | 54 | 378 |
-| `Fantasy` | `Data.FantasyDinos` (Mythisch 8, Secret 3) | 11 | 77 |
-| `Hybrids` | `Config.Hybrids` | 100 | 700 |
-| **Gesamt** | | **211** | **1477** |
+| `Kreide` | `Config.Portals` (Kreide) | 55 | 385 |
+| `Eiszeit` | `Config.Portals` (Eiszeit) | 23 | 161 |
+| `Fantasy` | `Data.FantasyDinos` (derzeit leer) | 0 | 0 |
+| `Hybrids` | `Config.Hybrids` | 50 | 350 |
+| **Gesamt** | | **174** | **1218** |
 
-1477 = (100 Dinos + 11 Fantasy + 100 Hybride) × 7 Varianten (`None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`, Reihenfolge wie `Config.Variants.list`). Ein "Platz" ist eine Kombination aus Eintrag und Variante. Ein Eintrag gilt als **entdeckt**, sobald irgendeine seiner Varianten gefunden ist.
+1218 = (124 Dinos + 50 Hybride) × 7 Varianten (`None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`, Reihenfolge wie `Config.Variants.list`). Ein "Platz" ist eine Kombination aus Eintrag und Variante. Ein Eintrag gilt als **entdeckt**, sobald irgendeine seiner Varianten gefunden ist.
 
 Annahme: Fantasy-Dinos werden vom Ziehen mit `isHybrid = false` eingetragen, liegen also in `profile.lexicon.dinos`. Hybride liegen in `profile.lexicon.hybrids`. Der Katalog entsteht beim Laden aus den Config-Listen; bei neuen Dinos oder Hybriden wächst er von selbst mit. Die Reihenfolge der Einträge ist fest (siehe unten); wer sie ändert (z. B. Dino in anderes Portal), verschiebt die Indizes. Das ist unkritisch, weil Client und Server den Katalog nur über `GetCatalog` austauschen und nichts Indexbasiertes gespeichert wird.
 
@@ -38,11 +39,11 @@ Begründung: Zeitalter und Nummer genügen als Anreiz ("da fehlt noch was in der
 
 ## Katalog und Masken
 
-Reihenfolge der Einträge (`index` 1..211): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, dann Fantasy (sortiert nach Portal, dann ID), dann Hybride (Reihenfolge wie `Hybrids.luau`).
+Reihenfolge der Einträge (`index` 1..174): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, Eiszeit, dann Fantasy (sortiert nach Portal, dann ID), dann Hybride (Reihenfolge wie `Hybrids.luau`).
 
 Jeder Eintrag hat eine **Maske** (0..127). Bit `k-1` gehört zur k-ten Variante in `catalog.variants` (`None` = Bit 0 = Wert 1, `Gold` = 2, `Diamond` = 4, `Shadow` = 8, `Neon` = 16, `Galaxy` = 32, `Rainbow` = 64).
 
-Übertragung der Sammlung: **ein Byte pro Eintrag** in einem `buffer` (211 Byte statt 1477 Wahrheitswerte). Der Katalog (ca. 211 kleine Tabellen) wird nur einmal pro Client geholt.
+Übertragung der Sammlung: **ein Byte pro Eintrag** in einem `buffer` (174 Byte statt 1218 Wahrheitswerte). Der Katalog (ca. 174 kleine Tabellen) wird nur einmal pro Client geholt.
 
 ## Remotes (System `Lexicon`, `ReplicatedStorage.Remotes.Lexicon`)
 
@@ -62,8 +63,8 @@ Der Client kann **nichts** schreiben oder auswählen: Es gibt keinen Parameter, 
 	variants = { "None", "Gold", "Diamond", "Shadow", "Neon", "Galaxy", "Rainbow" },
 	categories = { { id = "Trias", displayName = "Trias", first = 1, last = 15, entries = 15, slots = 105 }, ... },
 	entries = { { id = "Coelophysis", kind = "Dino", category = "Trias", portal = "Trias" }, ... }, -- Index = Position
-	entryCount = 211,
-	slotCount = 1477,
+	entryCount = 174,
+	slotCount = 1218,
 }
 ```
 
@@ -89,9 +90,9 @@ end
 
 ```lua
 {
-	total = { found = 12, total = 1477, percent = 0.8, entriesFound = 9, entries = 211 },
+	total = { found = 12, total = 1218, percent = 0.8, entriesFound = 9, entries = 174 },
 	categories = { Trias = Count, Jura = Count, Kreide = Count, Fantasy = Count, Hybrids = Count },
-	variants = { None = { found = 9, total = 211, percent = 4.2 }, Gold = {...}, ... },
+	variants = { None = { found = 9, total = 174, percent = 5.2 }, Gold = {...}, ... },
 }
 ```
 
@@ -113,13 +114,13 @@ end
 
 Das Ereignis kommt beim ersten Fund von: Ziehen, Labor (Enthüllung), Handel, und sonst jeder Änderung an `dinos`/`trade`/`lexicon`. Beim Beitritt gibt es **kein** Ereignis (der Ausgangsstand wird still festgehalten). Der Client hält seine Masken aktuell, indem er die Bits der `entries` setzt (idempotent). Bei Zweifel `GetCollection` erneut holen (höchstens 1/s).
 
-Änderungen werden 0,25 s gesammelt und dann einmal verglichen (`SETTINGS.checkDelaySeconds`). Dreifach-Ziehen, Auto-Open und Handel erzeugen so ein einziges Ereignis. Kosten eines Vergleichs: ca. 211 Einträge × 7 Schlüssel, im Mikrosekunden-Bereich.
+Änderungen werden 0,25 s gesammelt und dann einmal verglichen (`SETTINGS.checkDelaySeconds`). Dreifach-Ziehen, Auto-Open und Handel erzeugen so ein einziges Ereignis. Kosten eines Vergleichs: ca. 174 Einträge × 7 Schlüssel, im Mikrosekunden-Bereich.
 
 ## Server-API (für andere Dienste)
 
 | Funktion | Zweck |
 |---|---|
-| `LexiconService.getEntries(player): { EntryState }?` | alle 211 Einträge mit `found`, `mask`, `variants` (Vertrag aus `SCHNITTSTELLEN.md`), liest direkt aus dem Profil. `nil`, wenn das Profil nicht geladen ist. |
+| `LexiconService.getEntries(player): { EntryState }?` | alle 174 Einträge mit `found`, `mask`, `variants` (Vertrag aus `SCHNITTSTELLEN.md`), liest direkt aus dem Profil. `nil`, wenn das Profil nicht geladen ist. |
 | `LexiconService.getProgress(player): Progress?` | Fortschritt gesamt, je Kategorie, je Variante |
 | `LexiconService.isFound(player, id, variant?): boolean` | ist der Eintrag (oder genau diese Variante) gefunden |
 | `LexiconService.getCatalog()` | der öffentliche Katalog |

@@ -1,0 +1,372 @@
+--!strict
+--[[
+	MenuController/State.luau – gemeinsamer Client-Zustand der Menüs (Agent 28).
+
+	Der Client zeigt nur an: alle Werte kommen vom Server (Remotes aus docs/systeme/*.md). Dieses Modul holt sie beim
+	Start (mit Wiederholung, falls ein Dienst noch nicht bereit ist), hört auf die Update-Ereignisse und meldet
+	Änderungen an die Fenster.
+
+	Schlüssel (State.get / State.on):
+	    inventory     Schnappschuss von Inventory.GetInventory / Inventory.Update (dinos, slots, used, free, full, currency ...)
+	    team          { uid, ... } in Kampf-Reihenfolge (Battle.GetState / Battle.SetTeam)
+	    teamStatus    { ok = boolean, code = string?, message = string? }
+	    companions    { slots, maxSlots, uids, luckBonus } (Companion.State)
+	    luck          Glück-Aufschlüsselung (Draw.GetLuck / Draw.LuckUpdate)
+	    monetization  status von Monetization.GetStatus / StatusChanged
+	    season        state von SeasonPass.GetState / State
+	    settings      Einstellungen dieser Sitzung (siehe DEFAULT_SETTINGS), nicht gespeichert
+
+	    State.get("inventory")                       -- aktueller Wert oder nil
+	    local off = State.on("inventory", function(value) ... end)   -- Rückgabe: Abmelden
+	    State.getDino(uid)                           -- Dino aus dem Inventar-Schnappschuss
+]]
+
+local Remotes = require(script.Parent.Remotes)
+local Util = require(script.Parent.Util)
+
+local State = {}
+
+---------------------------------------------------------------------------
+-- Offene Werte
+---------------------------------------------------------------------------
+local SETTINGS = {
+	--- Wie oft und in welchem Abstand (s) die Startabfragen wiederholt werden, falls ein Dienst noch nicht antwortet.
+	initialAttempts = 6,
+	initialRetrySeconds = 4,
+	--- Wartezeit (s) nach einem Inventar-Update, bevor die Team-Liste bei Abweichung neu geholt wird.
+	teamRefreshDelay = 0.6,
+	--- Mindestabstand (s) zwischen zwei Anfragen derselben Art (Server begrenzt die Anfragen).
+	minRefreshGap = 1.2,
+}
+
+--- Einstellungen dieser Sitzung (es gibt keinen Server-Speicher dafür, siehe docs/systeme/Menus.md).
+local DEFAULT_SETTINGS = {
+	notifications = true,
+	preview3D = true,
+	showOwnCompanions = true,
+	showOtherCompanions = true,
+	menuScale = 1,
+	victoryAnimation = "", -- "" = unbekannt (Server-Standard)
+	tooltips = true,
+}
+
+local values: { [string]: any } = {}
+local signals: { [string]: Util.Signal } = {}
+local dinoIndex: { [string]: any } = {}
+local lastRefresh: { [string]: number } = {}
+
+local function signalFor(key: string): Util.Signal
+	local existing = signals[key]
+	if existing then
+		return existing
+	end
+	local created = Util.signal()
+	signals[key] = created
+	return created
+end
+
+--- Aktueller Wert (oder nil).
+function State.get(key: string): any
+	return values[key]
+end
+
+--- Wert setzen und alle Hörer benachrichtigen.
+function State.set(key: string, value: any)
+	values[key] = value
+	signalFor(key).fire(value)
+end
+
+--- Meldet sich für Änderungen an. Rückgabe: Funktion zum Abmelden.
+function State.on(key: string, handler: (value: any) -> ()): () -> ()
+	return signalFor(key).connect(handler)
+end
+
+---------------------------------------------------------------------------
+-- Inventar
+---------------------------------------------------------------------------
+
+--- Dino aus dem letzten Inventar-Schnappschuss.
+function State.getDino(uid: string): any?
+	return dinoIndex[uid]
+end
+
+--- Alle Dinos des letzten Schnappschusses (Liste; leer, solange nichts da ist).
+function State.getDinos(): { any }
+	local inventory = values.inventory
+	if type(inventory) == "table" and type(inventory.dinos) == "table" then
+		return inventory.dinos
+	end
+	return {}
+end
+
+--- Zweitwährung: (Menge, Name).
+function State.getCurrency(): (number, string)
+	local inventory = values.inventory
+	if type(inventory) == "table" then
+		return tonumber(inventory.currency) or 0, tostring(inventory.currencyName or "Fossilien")
+	end
+	return 0, "Fossilien"
+end
+
+local teamRefreshQueued = false
+
+local function setInventory(snapshot: any)
+	if type(snapshot) ~= "table" or type(snapshot.dinos) ~= "table" then
+		return
+	end
+	table.clear(dinoIndex)
+	for _, dino in snapshot.dinos do
+		if type(dino) == "table" and type(dino.uid) == "string" then
+			dinoIndex[dino.uid] = dino
+		end
+	end
+	State.set("inventory", snapshot)
+
+	-- Team-Liste nur neu holen, wenn der Schnappschuss etwas anderes sagt als unsere Liste.
+	local team: { string } = values.team or {}
+	local stale = false
+	local flagged = 0
+	for uid, dino in dinoIndex do
+		if dino.inTeam then
+			flagged += 1
+			if not table.find(team, uid) then
+				stale = true
+			end
+		end
+	end
+	if flagged ~= #team then
+		stale = true
+	end
+	if stale and not teamRefreshQueued then
+		teamRefreshQueued = true
+		task.delay(SETTINGS.teamRefreshDelay, function()
+			teamRefreshQueued = false
+			State.refreshTeam()
+		end)
+	end
+end
+
+local function gapOk(key: string): boolean
+	local now = os.clock()
+	local last = lastRefresh[key]
+	if last ~= nil and now - last < SETTINGS.minRefreshGap then
+		return false
+	end
+	lastRefresh[key] = now
+	return true
+end
+
+--- Inventar neu holen (Antwort kommt über State.on("inventory")). Blockiert, darum in task.spawn aufrufen.
+function State.refreshInventory(): boolean
+	if not gapOk("inventory") then
+		return false
+	end
+	local ok, snapshot = Remotes.invoke("Inventory", "GetInventory")
+	if ok and type(snapshot) == "table" and snapshot.dinos ~= nil then
+		setInventory(snapshot)
+		return true
+	end
+	return false
+end
+
+---------------------------------------------------------------------------
+-- Team, Begleiter, Glück, Käufe, Saison
+---------------------------------------------------------------------------
+
+local function applyTeam(response: any)
+	if type(response) ~= "table" then
+		return
+	end
+	local team = response.team
+	if type(team) == "table" then
+		local list: { string } = {}
+		for _, uid in team do
+			if type(uid) == "string" then
+				table.insert(list, uid)
+			end
+		end
+		State.set("team", list)
+	end
+	if response.teamOk ~= nil then
+		State.set("teamStatus", { ok = response.teamOk == true, code = response.teamCode, message = response.teamMessage })
+	end
+end
+State.applyTeam = applyTeam
+
+--- Team neu holen (Battle.GetState).
+function State.refreshTeam(): boolean
+	if not gapOk("team") then
+		return false
+	end
+	local ok, response = Remotes.invoke("Battle", "GetState")
+	if ok and type(response) == "table" and response.ok ~= false then
+		applyTeam(response)
+		return true
+	end
+	return false
+end
+
+function State.refreshCompanions(): boolean
+	if not gapOk("companions") then
+		return false
+	end
+	local ok, response = Remotes.invoke("Companion", "GetState")
+	if ok and type(response) == "table" then
+		State.set("companions", response)
+		return true
+	end
+	return false
+end
+
+function State.refreshLuck(): boolean
+	if not gapOk("luck") then
+		return false
+	end
+	local ok, response = Remotes.invoke("Draw", "GetLuck")
+	if ok and type(response) == "table" and response.total ~= nil then
+		State.set("luck", response)
+		return true
+	end
+	return false
+end
+
+local function applyMonetization(response: any)
+	if type(response) ~= "table" then
+		return
+	end
+	local status = response.status
+	if type(status) ~= "table" then
+		status = response
+	end
+	if type(status.gamepasses) == "table" or type(status.products) == "table" then
+		State.set("monetization", status)
+	end
+end
+
+function State.refreshMonetization(): boolean
+	if not gapOk("monetization") then
+		return false
+	end
+	local ok, response = Remotes.invoke("Monetization", "GetStatus")
+	if ok and type(response) == "table" then
+		applyMonetization(response)
+		return values.monetization ~= nil
+	end
+	return false
+end
+
+local function applySeason(response: any)
+	if type(response) ~= "table" then
+		return
+	end
+	local state = response.state
+	if type(state) ~= "table" then
+		state = response
+	end
+	if type(state.tiers) == "table" then
+		State.set("season", state)
+	end
+end
+
+function State.refreshSeason(): boolean
+	if not gapOk("season") then
+		return false
+	end
+	local ok, response = Remotes.invoke("SeasonPass", "GetState")
+	if ok and type(response) == "table" then
+		applySeason(response)
+		return values.season ~= nil
+	end
+	return false
+end
+
+---------------------------------------------------------------------------
+-- Einstellungen dieser Sitzung
+---------------------------------------------------------------------------
+
+values.settings = table.clone(DEFAULT_SETTINGS)
+
+--- Einstellung lesen (Standard, falls unbekannt).
+function State.getSetting(key: string): any
+	local settings = values.settings
+	return settings[key]
+end
+
+--- Einstellung setzen und melden.
+function State.setSetting(key: string, value: any)
+	local settings = table.clone(values.settings)
+	settings[key] = value
+	State.set("settings", settings)
+end
+
+---------------------------------------------------------------------------
+-- Start
+---------------------------------------------------------------------------
+
+local started = false
+
+local function retry(label: string, attempt: () -> boolean)
+	task.spawn(function()
+		for index = 1, SETTINGS.initialAttempts do
+			local ok, success = pcall(attempt)
+			if ok and success then
+				return
+			end
+			if not ok then
+				warn(`[Menü] Startabfrage {label} Fehler: {success}`)
+			end
+			task.wait(SETTINGS.initialRetrySeconds * index)
+		end
+	end)
+end
+
+--- Hört auf alle Update-Ereignisse und holt die Startwerte. Mehrfacher Aufruf ist harmlos.
+function State.start()
+	if started then
+		return
+	end
+	started = true
+
+	Remotes.listen("Inventory", "Update", function(snapshot: any)
+		setInventory(snapshot)
+	end)
+	Remotes.listen("Companion", "State", function(state: any)
+		if type(state) == "table" then
+			State.set("companions", state)
+		end
+	end)
+	Remotes.listen("Draw", "LuckUpdate", function(breakdown: any)
+		if type(breakdown) == "table" and breakdown.total ~= nil then
+			State.set("luck", breakdown)
+		end
+	end)
+	Remotes.listen("Monetization", "StatusChanged", applyMonetization)
+	Remotes.listen("SeasonPass", "State", applySeason)
+
+	retry("Inventar", function()
+		lastRefresh.inventory = nil
+		return State.refreshInventory()
+	end)
+	retry("Team", function()
+		lastRefresh.team = nil
+		return State.refreshTeam()
+	end)
+	retry("Begleiter", function()
+		lastRefresh.companions = nil
+		return State.refreshCompanions()
+	end)
+	retry("Glück", function()
+		lastRefresh.luck = nil
+		return State.refreshLuck()
+	end)
+	retry("Käufe", function()
+		lastRefresh.monetization = nil
+		return State.refreshMonetization()
+	end)
+	retry("Saison-Pass", function()
+		lastRefresh.season = nil
+		return State.refreshSeason()
+	end)
+end
+
+return State

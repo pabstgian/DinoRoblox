@@ -1,0 +1,240 @@
+--!strict
+--[[
+	DrawUIController/Settings.luau – Konstanten der Zieh-UI (Agent 25).
+
+	Alle Werte sind Standardwerte (OFFEN) und hier zentral änderbar. Die Spielwerte selbst (Cooldown,
+	Chancen, Glück) kommen NICHT von hier, sondern vom Server bzw. aus Shared.Config.
+	Liste der offenen Werte: docs/systeme/DrawUI.md, Abschnitt "Offene Werte".
+]]
+
+local Settings = {}
+
+--- Zonen-Name der Lobby (Agent 27): "Portal_" .. portalId.
+Settings.zonePrefix = "Portal_"
+
+--- So lange wartet der Controller beim Start auf das Modul LobbyController (Sekunden). Fehlt es, bleibt
+--- das Fenster über DrawUIController.open(portalId) erreichbar (LobbyController ruft das ohne Anmeldung
+--- ohnehin als Ersatz-Aktion auf).
+Settings.lobbyControllerWaitSeconds = 10
+
+--- DisplayOrder der ScreenGuis (höher = weiter vorne).
+Settings.displayOrder = {
+	window = 20,
+	reveal = 40,
+	odds = 50, -- Chancen-Anzeige: auch über der Zieh-Show (Kauf aus einem Hinweis heraus)
+	banners = 60,
+	hud = 65,
+}
+
+--- Logische Grösse des Portal-Fensters (Pixel bei UIScale 1). Wird auf den Bildschirm skaliert.
+Settings.windowSize = Vector2.new(760, 560)
+--- Rand zum Bildschirmrand (Pixel), Grenzen der Skalierung.
+Settings.windowMargin = 24
+Settings.minScale = 0.5
+Settings.maxScale = 1.3
+
+--- So lange bleibt der Ziehen-Knopf nach einem Klick gesperrt, wenn der Server nicht antwortet
+--- (Sekunden). Der Server antwortet bei Spam (Rate-Limit) gar nicht.
+Settings.pendingTimeoutSeconds = 2.5
+--- Auto-Open-Knopf nach einem Klick so lange gesperrt (Sekunden), bis der Server-Zustand kommt.
+Settings.autoPendingSeconds = 1.5
+--- Klick kurz vor Ende des Cooldowns (bzw. Server meldet "cooldown" mit so wenig Restzeit): der Zug
+--- wird gemerkt und genau einmal gesendet, sobald der Cooldown vorbei ist (Sekunden). 0 = aus.
+Settings.cooldownRetryMaxSeconds = 0.5
+
+--- Zieh-Animation: Dauer-Faktor pro Modus (1 = volle Länge).
+Settings.speed = {
+	normal = 1,
+	--- Schnell-Modus (nur mit Gamepass Fast Open, abschaltbar) und Warteschlange.
+	fast = 0.35,
+	--- Legendär und seltener laufen auch im Schnell-Modus mindestens so lang (Ereignis-Gefühl).
+	fastMinForEvent = 0.6,
+}
+
+--- Schnell-Modus bei Fast Open standardmässig an?
+Settings.fastModeDefault = true
+
+--- Ab so vielen wartenden Ergebnissen läuft die Show automatisch schnell.
+Settings.queueFastThreshold = 2
+--- Höchstens so viele grosse Shows warten; weitere kleine Ergebnisse gehen nur in die Liste.
+Settings.maxQueuedReveals = 6
+
+--- Auto Open: Ergebnisse unter dieser Seltenheit (order) erscheinen nur in der Liste
+--- "Letzte Züge" und im Auto-Hinweis, ab dieser Seltenheit kommt die grosse Show. 4 = Episch.
+Settings.autoBigRevealFromOrder = 4
+
+--- So lange bleibt ein fertig gezeigtes Ergebnis stehen, bevor es von selbst weitergeht (Sekunden).
+--- nil = wartet auf den Spieler.
+Settings.hold = {
+	manual = nil :: number?, -- manueller Zug: wartet auf "Weiter" / "Nochmal"
+	fastLow = 1.2, -- Schnell-Modus, Gewöhnlich bis Selten
+	auto = 4, -- grosse Show aus Auto Open
+	pack = nil :: number?,
+}
+
+--- Mehrere Karten (Triple Open, Packs): Ab dieser Seltenheit (order) kommt die Karte für ihre Show
+--- in die Bildmitte; darunter dreht sie sich am Platz. 3 = Selten.
+Settings.spotlightFromOrder = 3
+--- Pause zwischen zwei Karten, die am Platz aufgedeckt werden (Sekunden, vor Tempo-Faktor).
+Settings.multiFlipGap = 0.18
+--- Wie lange eine Karte nach ihrer Show in der Mitte stehen bleibt, bevor sie zurück in die Reihe geht.
+Settings.spotlightHoldSeconds = 1.4
+--- Höchstens so viele Karten pro Reihe im Raster.
+Settings.gridMaxPerRow = 5
+
+--- 3D-Vorschau in der Karte.
+Settings.viewport = {
+	fieldOfView = 35,
+	--- Drehung der Kamera um den Dino (Grad pro Sekunde). Nur die Karte in der Mitte dreht sich.
+	spinDegreesPerSecond = 28,
+	--- Blickrichtung (vorne-links-oben). Der Dino schaut nach -Z.
+	viewDirection = Vector3.new(-0.75, 0.32, -1),
+	--- Abstand-Faktor (> 1 = weiter weg). -- STUDIO-TEST: Rahmen prüfen
+	distanceFactor = 1.05,
+	ambient = Color3.fromRGB(170, 170, 180),
+	lightColor = Color3.fromRGB(255, 250, 240),
+	lightDirection = Vector3.new(-0.6, -1, -0.4),
+	--- Regenbogen-Variante: Farbwechsel so oft pro Sekunde (setHueShift über alle Teile).
+	rainbowHz = 20,
+	rainbowSpeed = 0.2,
+}
+
+--- Karten-Seitenverhältnis (Breite / Höhe).
+Settings.cardAspect = 0.68
+
+--- Sounds der Seltenheiten und Varianten. Leer = stumm. OFFEN: Asset-IDs eintragen
+--- (z. B. "rbxassetid://1234567890").
+Settings.sounds = {
+	flip = "",
+	uncommon = "",
+	rareBeam = "", -- "Blauer Strahl mit Sound"
+	epicThunder = "",
+	legendaryRoar = "", -- "Brüllen"
+	legendaryChoir = "",
+	mythicRumble = "",
+	mythicImpact = "",
+	secretRise = "",
+	variant = "",
+	variantRare = "",
+	announce = "",
+	announceSecret = "",
+}
+Settings.soundVolume = 0.6
+
+--- Server-Ansagen (Banner).
+Settings.banners = {
+	--- sichtbar gleichzeitig (Lobby / im Kampf)
+	maxVisible = 3,
+	maxVisibleInBattle = 2,
+	--- höchstens so viele warten, ältere fallen weg (der Server bündelt ohnehin)
+	maxQueued = 10,
+	--- Anzeigedauer, falls der Server keine schickt (Sekunden)
+	defaultSeconds = 6,
+	--- Eigene Ansage erst nach der eigenen Show zeigen, höchstens so lange zurückhalten (Sekunden)
+	ownHoldMaxSeconds = 30,
+	width = 560,
+	height = 64,
+	battleWidth = 300,
+	battleHeight = 44,
+}
+
+--- Secret: Regenbogenstrahl in der Welt und Musik-Stopp (für alle Spieler auf dem Server).
+Settings.secret = {
+	beamSeconds = 14,
+	beamHeight = 600,
+	beamWidth = 10,
+	--- So lange bleibt die Musik still (Sekunden), danach läuft sie weiter.
+	musicPauseSeconds = 12,
+	--- Im Kampf die Musik nicht anhalten (Kampf-Musik gehört Agent 26).
+	stopMusicInBattle = false,
+	--- Name des Tags (CollectionService) bzw. Attributs, an dem Musik erkannt wird, zusätzlich zu
+	--- allen laufenden Loop-Sounds in SoundService.
+	musicTag = "Music",
+}
+
+--- Kleine Hinweise (Toasts).
+Settings.toast = {
+	seconds = 3.5,
+	actionSeconds = 7,
+	maxVisible = 3,
+	--- Gleicher Text innerhalb dieser Zeit wird nicht doppelt gezeigt.
+	dedupeSeconds = 1.5,
+}
+
+--- Liste "Letzte Züge" im Fenster.
+Settings.feedSize = 8
+
+--- Chancen: neu laden, wenn sich das Glück geändert hat, frühestens nach so vielen Sekunden.
+Settings.oddsRefreshSeconds = 2
+
+--- Farben der Portale (Kopfzeile, Kartenrücken).
+Settings.portalColors = {
+	Trias = Color3.fromRGB(214, 120, 60),
+	Jura = Color3.fromRGB(70, 170, 95),
+	Kreide = Color3.fromRGB(80, 130, 220),
+	Eiszeit = Color3.fromRGB(140, 210, 240),
+} :: { [string]: Color3 }
+
+--- Allgemeine Farben der Oberfläche.
+Settings.colors = {
+	background = Color3.fromRGB(18, 20, 28),
+	panel = Color3.fromRGB(30, 33, 45),
+	panelLight = Color3.fromRGB(44, 48, 64),
+	stroke = Color3.fromRGB(70, 76, 98),
+	text = Color3.fromRGB(240, 242, 248),
+	muted = Color3.fromRGB(160, 166, 185),
+	accent = Color3.fromRGB(255, 196, 40),
+	good = Color3.fromRGB(80, 200, 100),
+	bad = Color3.fromRGB(235, 70, 70),
+	button = Color3.fromRGB(255, 170, 30),
+	buttonText = Color3.fromRGB(30, 20, 5),
+	locked = Color3.fromRGB(90, 95, 115),
+}
+
+Settings.font = Enum.Font.GothamBold
+Settings.fontRegular = Enum.Font.GothamMedium
+
+--- Farben an das gemeinsame Aussehen der Menüs angleichen (src/client/UI/Theme.luau, Agent 28), falls
+--- vorhanden. Fehlt Theme, gelten die Farben oben.
+Settings.useThemeColors = true
+
+local THEME_MAP: { [string]: string } = {
+	background = "window",
+	panel = "panel",
+	panelLight = "panelLight",
+	stroke = "stroke",
+	text = "text",
+	muted = "textDim",
+	button = "accent",
+	buttonText = "textDark",
+	good = "success",
+	bad = "danger",
+	locked = "disabled",
+}
+
+local function adoptTheme()
+	local controllers = script.Parent and script.Parent.Parent
+	local client = controllers and controllers.Parent
+	local uiFolder = client and client:FindFirstChild("UI")
+	local themeModule = uiFolder and uiFolder:FindFirstChild("Theme")
+	if themeModule == nil or not themeModule:IsA("ModuleScript") then
+		return
+	end
+	local ok, theme = pcall(require, themeModule :: ModuleScript)
+	if not ok or type(theme) ~= "table" or type((theme :: any).colors) ~= "table" then
+		return
+	end
+	local colors = (theme :: any).colors
+	for own, theirs in THEME_MAP do
+		local value = colors[theirs]
+		if typeof(value) == "Color3" then
+			(Settings.colors :: any)[own] = value
+		end
+	end
+end
+
+if Settings.useThemeColors then
+	adoptTheme()
+end
+
+return Settings

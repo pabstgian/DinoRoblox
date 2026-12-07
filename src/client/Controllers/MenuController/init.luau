@@ -1,0 +1,523 @@
+--!nonstrict
+--[[
+	MenuController (Agent 28, Welle 3) – Menüs und gemeinsame UI-Bausteine.
+
+	Baut das HUD (Währung, Glück, Plätze, Knöpfe) und alle Menü-Fenster: Inventar, Team (mit Begleitern), Shop,
+	Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Einstellungen und Park. Das Zieh-Fenster (DrawUIController)
+	und die Kampf-Oberfläche (BattleUIController) gehören anderen Controllern; die HUD-Knöpfe rufen sie
+	verzögert und in pcall auf.
+
+	Öffentlich (alles mit PUNKT aufrufen, nicht mit Doppelpunkt):
+	    MenuController.closeAll()               alle Menü-Fenster schliessen (Zieh-UI ruft das vor dem Öffnen)
+	    MenuController.open(id, args?)          Fenster öffnen (schliesst vorher die anderen). id siehe unten
+	    MenuController.close(id)                ein Fenster schliessen
+	    MenuController.toggle(id)               öffnen oder schliessen
+	    MenuController.isOpen(id?)              ist ein Fenster (oder irgendeines) offen
+	    MenuController.setBadge(id, text?)      roter Punkt am HUD-Knopf (nil entfernt ihn)
+
+	Fenster-IDs und args:
+	    "Inventory"     { select = uid? }
+	    "Team"          { tab = "team" | "companions", pick = uid? }   ("Companions" ist ein Kürzel für den Begleiter-Reiter)
+	    "Shop"          { tab = "passes" | "slots" | "luck" | "currency" | "packs" }
+	    "SeasonPass", "Trade", "Lab", "Leaderboards" { board = id? }, "Settings"
+	    "Lexicon"       { category = id? }
+	    "Park"          {} (Liste) oder { slot = slotKey, uid = uid? } (Platz-Auswahl)
+
+	Lobby: Die Zonen Lab, Park, Trade, Shop, Leaderboards, Lexicon und VipLounge werden (verzögert, mit Wiederholung,
+	pcall) bei LobbyController.onZone angemeldet. Docs: docs/systeme/Menus.md.
+
+	Der Server entscheidet alles mit Wert. Der Client zeigt nur an und schickt Anfragen (Remotes aus docs/systeme/*.md).
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local controllersFolder = script.Parent
+local UIFolder = controllersFolder.Parent:WaitForChild("UI")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+
+local Kit = require(UIFolder:WaitForChild("Kit") :: ModuleScript)
+local Theme = require(UIFolder:WaitForChild("Theme") :: ModuleScript)
+local ConfigModule = require(Shared:WaitForChild("Config") :: ModuleScript)
+local Data = require(Shared:WaitForChild("Data") :: ModuleScript)
+
+local Util = require(script:WaitForChild("Util") :: ModuleScript)
+local Remotes = require(script:WaitForChild("Remotes") :: ModuleScript)
+local State = require(script:WaitForChild("State") :: ModuleScript)
+local CardGrid = require(script:WaitForChild("CardGrid") :: ModuleScript)
+local DinoInfo = require(script:WaitForChild("DinoInfo") :: ModuleScript)
+local DinoPanel = require(script:WaitForChild("DinoPanel") :: ModuleScript)
+local Actions = require(script:WaitForChild("Actions") :: ModuleScript)
+local Purchase = require(script:WaitForChild("Purchase") :: ModuleScript)
+local Hud = require(script:WaitForChild("Hud") :: ModuleScript)
+local windowsFolder = script:WaitForChild("Windows")
+
+local MenuController = {}
+
+---------------------------------------------------------------------------
+-- Offene Werte (Standard, leicht änderbar)
+---------------------------------------------------------------------------
+local SETTINGS = {
+	--- Fenster, die kurz nach dem Start schon gebaut werden (damit eingehende Handelsanfragen sofort erscheinen).
+	preload = { "Trade" },
+	preloadDelaySeconds = 2,
+	--- Anmeldung bei LobbyController.onZone: so oft und in diesem Abstand (Sekunden) versuchen.
+	zoneAttempts = 20,
+	zoneRetrySeconds = 3,
+	--- Dauer der Meldungen (Sekunden).
+	levelUpToastSeconds = 4,
+	tierToastSeconds = 5,
+}
+
+--- Gültige Fenster-IDs (Dateiname in Windows/).
+local WINDOW_IDS = {
+	"Inventory",
+	"Team",
+	"Shop",
+	"SeasonPass",
+	"Trade",
+	"Lab",
+	"Lexicon",
+	"Leaderboards",
+	"Settings",
+	"Park",
+}
+
+---------------------------------------------------------------------------
+-- Zustand
+---------------------------------------------------------------------------
+local ctx: any = nil
+local hud: any = nil
+local windows: { [string]: any } = {}
+local failed: { [string]: boolean } = {}
+local started = false
+local localPlayer = Players.LocalPlayer
+local controllerCache: { [string]: any } = {}
+
+---------------------------------------------------------------------------
+-- Andere Controller (verzögert und in pcall)
+---------------------------------------------------------------------------
+local function getController(name: string): any?
+	local cached = controllerCache[name]
+	if cached ~= nil then
+		return cached
+	end
+	local module = controllersFolder:FindFirstChild(name)
+	if module == nil or not module:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, result = pcall(require, module)
+	if ok and type(result) == "table" then
+		controllerCache[name] = result
+		return result
+	end
+	return nil
+end
+
+--- Ruft `Controller.fnName(...)` auf (ohne self). Rückgabe: (aufgerufen, Ergebnis).
+local function controllerCall(name: string, fnName: string, ...: any): (boolean, any)
+	local controller = getController(name)
+	if controller == nil then
+		return false, nil
+	end
+	local fn = controller[fnName]
+	if type(fn) ~= "function" then
+		return false, nil
+	end
+	local ok, result = pcall(fn, ...)
+	if not ok then
+		warn(`[Menü] {name}.{fnName} fehlgeschlagen: {result}`)
+		return false, nil
+	end
+	return true, result
+end
+
+local function inBattle(): boolean
+	return localPlayer:GetAttribute("InBattle") == true
+end
+
+---------------------------------------------------------------------------
+-- Fenster (lazy gebaut)
+---------------------------------------------------------------------------
+local function getWindow(id: string): any?
+	local existing = windows[id]
+	if existing ~= nil then
+		return existing
+	end
+	if failed[id] or table.find(WINDOW_IDS, id) == nil then
+		return nil
+	end
+	local module = windowsFolder:FindFirstChild(id)
+	if module == nil or not module:IsA("ModuleScript") then
+		failed[id] = true
+		warn(`[Menü] Fenster {id} fehlt.`)
+		return nil
+	end
+	local okRequire, factory = pcall(require, module)
+	if not okRequire or type(factory) ~= "function" then
+		failed[id] = true
+		warn(`[Menü] Fenster {id} konnte nicht geladen werden: {factory}`)
+		return nil
+	end
+	local okBuild, handle = pcall(factory, ctx)
+	if not okBuild or type(handle) ~= "table" then
+		failed[id] = true
+		warn(`[Menü] Fenster {id} konnte nicht gebaut werden: {handle}`)
+		return nil
+	end
+	windows[id] = handle
+	return handle
+end
+
+local function isHandleOpen(handle: any): boolean
+	local ok, result = pcall(handle.isOpen)
+	return ok and result == true
+end
+
+--- Schliesst das Zieh-Fenster und die Kampf-Lobby, damit sie nicht über den Menüs liegen.
+local function closeForeign()
+	local _, drawOpen = controllerCall("DrawUIController", "isOpen")
+	if drawOpen == true then
+		controllerCall("DrawUIController", "close")
+	end
+	local _, battleOpen = controllerCall("BattleUIController", "isOpen")
+	if battleOpen == true then
+		controllerCall("BattleUIController", "close")
+	end
+end
+
+--- Schliesst alle Menü-Fenster (und deren Unterfenster). Das Zieh-UI ruft das vor dem Öffnen.
+function MenuController.closeAll()
+	if not started then
+		return
+	end
+	pcall(Kit.closeAllWindows)
+	for _, handle in windows do
+		pcall(handle.close)
+	end
+	Kit.hideTooltip()
+	if hud then
+		hud.closePopup()
+	end
+end
+
+--- Öffnet ein Fenster (schliesst vorher die anderen). Rückgabe: false, wenn es nicht ging.
+function MenuController.open(id: string, args: any?): boolean
+	if not started then
+		return false
+	end
+	if id == "Companions" then
+		id = "Team"
+		args = { tab = "companions" }
+	end
+	if inBattle() then
+		return false
+	end
+	local handle = getWindow(id)
+	if handle == nil then
+		Kit.toast("Dieses Fenster ist gerade nicht verfügbar.", "warning")
+		return false
+	end
+	if not isHandleOpen(handle) then
+		closeForeign()
+		MenuController.closeAll()
+	elseif hud then
+		hud.closePopup()
+	end
+	local ok, err = pcall(handle.open, args)
+	if not ok then
+		warn(`[Menü] Fenster {id} öffnen fehlgeschlagen: {err}`)
+		Kit.toast("Das Fenster konnte nicht geöffnet werden.", "warning")
+		return false
+	end
+	return true
+end
+
+function MenuController.close(id: string)
+	local handle = windows[id]
+	if handle then
+		pcall(handle.close)
+	end
+end
+
+function MenuController.toggle(id: string)
+	local handle = windows[id]
+	if handle ~= nil and isHandleOpen(handle) then
+		pcall(handle.close)
+	else
+		MenuController.open(id)
+	end
+end
+
+--- Ist das Fenster `id` offen? Ohne id: irgendein Menü-Fenster.
+function MenuController.isOpen(id: string?): boolean
+	if id ~= nil then
+		local handle = windows[id]
+		return handle ~= nil and isHandleOpen(handle)
+	end
+	for _, handle in windows do
+		if isHandleOpen(handle) then
+			return true
+		end
+	end
+	return false
+end
+
+--- HUD ein-/ausblenden (BattleUIController ruft das auf, falls vorhanden).
+function MenuController.setHudVisible(visible: boolean)
+	if hud then
+		hud.setVisible(visible ~= false and not inBattle())
+		if visible == false then
+			MenuController.closeAll()
+		end
+	end
+end
+
+--- Roter Punkt am HUD-Knopf (id = Fenster-ID). text = nil entfernt ihn.
+function MenuController.setBadge(id: string, text: string?)
+	if hud then
+		hud.setBadge(id, text)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Kontext für die Fenster
+---------------------------------------------------------------------------
+local function buildContext()
+	local context: any = {
+		Kit = Kit,
+		Theme = Theme,
+		State = State,
+		Remotes = Remotes,
+		Util = Util,
+		CardGrid = CardGrid,
+		DinoInfo = DinoInfo,
+		DinoPanel = DinoPanel,
+		Config = {
+			Rarities = ConfigModule.Rarities,
+			Variants = ConfigModule.Variants,
+			Portals = ConfigModule.Portals,
+			Hybrids = ConfigModule.Hybrids,
+			Dinos = ConfigModule.Dinos,
+			Battle = ConfigModule.Battle,
+			Leveling = ConfigModule.Leveling,
+			Data = Data,
+		},
+		open = function(id: string, args: any?)
+			return MenuController.open(id, args)
+		end,
+		close = function(id: string)
+			MenuController.close(id)
+		end,
+		toggle = function(id: string)
+			MenuController.toggle(id)
+		end,
+		closeAll = function()
+			MenuController.closeAll()
+		end,
+		setBadge = function(id: string, text: string?)
+			MenuController.setBadge(id, text)
+		end,
+		getController = getController,
+		callController = function(name: string, fnName: string, ...: any): boolean
+			local called = controllerCall(name, fnName, ...)
+			return called
+		end,
+	}
+	context.actions = Actions.new(context)
+	context.purchase = Purchase.new(context)
+	return context
+end
+
+---------------------------------------------------------------------------
+-- Meldungen vom Server (global, auch wenn das Fenster nie geöffnet wurde)
+---------------------------------------------------------------------------
+--- Optionale Meldungen (Level, Lexikon, Pass) lassen sich in den Einstellungen abschalten.
+local function optionalToast(text: string, kind: string?, seconds: number?)
+	if State.getSetting("notifications") == false then
+		return
+	end
+	Kit.toast(text, kind, seconds)
+end
+
+local function listenGlobal()
+	-- Antworten auf eigene Aktionen (Verkaufen u. a.): immer zeigen
+	Remotes.listen("Inventory", "Notice", function(info)
+		if type(info) ~= "table" or type(info.message) ~= "string" then
+			return
+		end
+		Kit.toast(info.message, if info.code == "sold" then "success" else "warning")
+	end)
+	Remotes.listen("Monetization", "PurchaseResult", function(info)
+		if type(info) ~= "table" or type(info.message) ~= "string" or info.message == "" then
+			return
+		end
+		Kit.toast(info.message, if info.success then "success" else "warning", 5)
+	end)
+
+	-- Level-Aufstieg
+	Remotes.listen("Leveling", "LevelUp", function(info)
+		if type(info) ~= "table" or type(info.dinoId) ~= "string" then
+			return
+		end
+		local name = Kit.dinoName(info.dinoId)
+		if info.maxed then
+			optionalToast(`{name} hat das Höchstlevel erreicht!`, "success", SETTINGS.levelUpToastSeconds)
+		else
+			optionalToast(`{name} ist jetzt Level {info.newLevel or "?"}!`, "success", SETTINGS.levelUpToastSeconds)
+		end
+	end)
+
+	-- Lexikon
+	-- STUDIO-TEST: Das Zieh-Fenster zeigt neue Einträge schon in seiner Enthüllung; dann erscheint diese Meldung doppelt
+	-- (Einstellung "Benachrichtigungen" schaltet sie ab).
+	Remotes.listen("Lexicon", "NewEntry", function(payload)
+		if type(payload) ~= "table" or type(payload.entries) ~= "table" then
+			return
+		end
+		local entries = payload.entries
+		if #entries == 0 then
+			return
+		end
+		if #entries > 1 then
+			optionalToast(`{payload.message or "Neu im Lexikon!"} ({#entries} Einträge)`, "success")
+			return
+		end
+		local entry = entries[1]
+		local name = if type(entry.id) == "string" then Kit.dinoName(entry.id) else "?"
+		if entry.isNewEntry then
+			optionalToast(`Neu im Lexikon: {name}!`, "success")
+		else
+			optionalToast(`Neue Variante im Lexikon: {name} ({Theme.variantName(entry.variant)})`, "info")
+		end
+	end)
+
+	-- Saison-Pass: Stufe erreicht
+	Remotes.listen("SeasonPass", "XpGained", function(info)
+		if type(info) ~= "table" then
+			return
+		end
+		if type(info.tier) == "number" and type(info.previousTier) == "number" and info.tier > info.previousTier then
+			optionalToast(`Saison-Pass: Stufe {info.tier} erreicht! Hol dir deine Belohnung ab.`, "success", SETTINGS.tierToastSeconds)
+		end
+	end)
+	State.on("season", function(season)
+		if type(season) ~= "table" then
+			return
+		end
+		local claimable = season.claimable or {}
+		local count = (claimable.free or 0) + (if season.premium then claimable.premium or 0 else 0)
+		MenuController.setBadge("SeasonPass", if count > 0 then tostring(count) else nil)
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Lobby-Zonen
+---------------------------------------------------------------------------
+local ZONE_HANDLERS: { [string]: (zoneName: string, zone: any, info: any) -> () } = {
+	Lab = function()
+		MenuController.open("Lab")
+	end,
+	Park = function()
+		MenuController.open("Park")
+	end,
+	Trade = function()
+		MenuController.open("Trade")
+	end,
+	Shop = function()
+		MenuController.open("Shop")
+	end,
+	Leaderboards = function()
+		MenuController.open("Leaderboards")
+	end,
+	Lexicon = function()
+		MenuController.open("Lexicon")
+	end,
+	-- Ohne Pass: Pass-Angebot zeigen. Besitzer werden vom Server hineingeschickt (kein Aufruf).
+	VipLounge = function(_zoneName, _zone, info)
+		if type(info) == "table" and info.denied then
+			MenuController.open("Shop", { tab = "passes" })
+		end
+	end,
+}
+
+local function registerZones()
+	task.spawn(function()
+		for _ = 1, SETTINGS.zoneAttempts do
+			local lobby = getController("LobbyController")
+			if lobby ~= nil and type(lobby.onZone) == "function" then
+				for zoneName, handler in ZONE_HANDLERS do
+					local ok, err = pcall(lobby.onZone, zoneName, handler)
+					if not ok then
+						warn(`[Menü] onZone({zoneName}) fehlgeschlagen: {err}`)
+					end
+				end
+				return
+			end
+			task.wait(SETTINGS.zoneRetrySeconds)
+		end
+		warn("[Menü] LobbyController nicht gefunden: Zonen öffnen keine Menü-Fenster.")
+	end)
+end
+
+--- Park: Platz-Auswahl, wenn der Spieler am eigenen Sockel E drückt oder tippt.
+local function connectPark()
+	task.spawn(function()
+		for _ = 1, SETTINGS.zoneAttempts do
+			local park = getController("ParkController")
+			if park ~= nil and park.SlotSelected ~= nil then
+				local ok, err = pcall(function()
+					park.SlotSelected:Connect(function(slotKey, uid)
+						MenuController.open("Park", { slot = slotKey, uid = uid })
+					end)
+				end)
+				if not ok then
+					warn(`[Menü] ParkController.SlotSelected: {err}`)
+				end
+				return
+			end
+			task.wait(SETTINGS.zoneRetrySeconds)
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Lebenszyklus
+---------------------------------------------------------------------------
+function MenuController:Init()
+	-- Kontext und Fenster werden erst in Start gebaut (das ScreenGui braucht das PlayerGui).
+end
+
+function MenuController:Start()
+	if started then
+		return
+	end
+	local okContext, contextOrError = pcall(buildContext)
+	if not okContext then
+		warn(`[Menü] Start fehlgeschlagen: {contextOrError}`)
+		return
+	end
+	ctx = contextOrError
+	started = true
+
+	State.start()
+	local okHud, hudOrError = pcall(Hud.new, ctx)
+	if okHud then
+		hud = hudOrError
+	else
+		warn(`[Menü] HUD konnte nicht gebaut werden: {hudOrError}`)
+	end
+
+	listenGlobal()
+	registerZones()
+	connectPark()
+
+	-- Vorab bauen (nur kleine Fenster, die auf Server-Ereignisse hören müssen)
+	task.delay(SETTINGS.preloadDelaySeconds, function()
+		for _, id in SETTINGS.preload do
+			getWindow(id)
+		end
+	end)
+end
+
+return MenuController

@@ -65,7 +65,7 @@ Nichts installieren, nichts committen.
 Elf Agenten bauen gleichzeitig: Matchmaking, die Client-Oberflächen, die Lobby, die Hybrid-Modelle und die Animationen.
 Grundlage: alle Dienste der Welle 2 sind fertig (ungetestet). Ihre Remotes stehen in `docs/systeme/<System>.md`,
 die Kampf-Remotes in `src/shared/Battle/Events.luau`. Es gibt 124 Tiere in 4 Portalen (Trias, Jura, Kreide, Eiszeit)
-und 100 Hybride (`Config/Hybrids.luau`). Fantasy-Dinos gibt es nicht mehr.
+und 50 Hybride (`Config/Hybrids.luau`, Auswahl der 50 auffälligsten). Fantasy-Dinos gibt es nicht mehr.
 
 ## Allgemein (Client)
 
