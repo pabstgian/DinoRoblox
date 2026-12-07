@@ -99,13 +99,20 @@ local buckets: { [Player]: { [string]: { tokens: number, last: number } } } = {}
 
 --- true, wenn die Anfrage erlaubt ist. perSecond = erlaubte Anfragen pro Sekunde (Burst = 2× perSecond).
 function Net.rateLimit(player: Player, key: string, perSecond: number): boolean
+	-- Agent 35: Spieler, die schon weg sind, bekommen keinen neuen Eimer. Sonst legt eine späte
+	-- Anfrage nach PlayerRemoving den Eintrag wieder an und er wird nie mehr aufgeräumt.
+	if player.Parent == nil then
+		return false
+	end
 	local now = os.clock()
 	local byPlayer = buckets[player]
 	if not byPlayer then
 		byPlayer = {}
 		buckets[player] = byPlayer
 	end
-	local burst = perSecond * 2
+	-- Agent 35: Burst ist mindestens 1. Bei perSecond < 0.5 lag der Burst sonst unter 1 und die
+	-- Anfrage war für immer gesperrt (der Eimer konnte nie ein ganzes Token erreichen).
+	local burst = math.max(1, perSecond * 2)
 	local bucket = byPlayer[key]
 	if not bucket then
 		bucket = { tokens = burst, last = now }

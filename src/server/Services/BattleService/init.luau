@@ -131,6 +131,12 @@ local requeueBlockedUntil: { [Player]: number } = {}
 
 --- Offene Freundeskampf-Einladungen: Einladender -> Einladung.
 local invites: { [Player]: any } = {}
+-- Agent 35: Schutz gegen Einladungs-Spam. Einladender -> UserId des Ziels -> os.clock()-Wert, bis zu
+-- dem derselbe Spieler dasselbe Ziel nicht erneut einladen darf. Gesetzt, wenn eine Einladung ohne
+-- Kampf endet (abgelehnt, zurückgezogen, abgelaufen). Vorher liess sich mit Einladen und Zurückziehen
+-- im Wechsel ein Fenster pro halbe Sekunde beim Ziel öffnen.
+local inviteBlockedUntil: { [Player]: { [number]: number } } = {}
+local INVITE_REPEAT_BLOCK_SECONDS = 30
 
 --- Raid-Warteraum (einer pro Server).
 local raidLobby: { players: { Player }, startsClock: number?, startsAt: number? } = {
@@ -483,6 +489,13 @@ local function closeInvite(invite: any, code: string)
 	if invites[invite.from] == invite then
 		invites[invite.from] = nil
 	end
+	-- Agent 35: dieselbe Einladung nicht sofort wiederholen (siehe inviteBlockedUntil).
+	local blocked = inviteBlockedUntil[invite.from]
+	if blocked == nil then
+		blocked = {}
+		inviteBlockedUntil[invite.from] = blocked
+	end
+	blocked[invite.to.UserId] = os.clock() + INVITE_REPEAT_BLOCK_SECONDS
 	local info = {
 		fromUserId = invite.from.UserId,
 		toUserId = invite.to.UserId,
@@ -1538,6 +1551,17 @@ local function onInviteFriend(player: Player, targetUserId: any): { [string]: an
 	if sessionByPlayer[target] ~= nil then
 		return failure("inviteTargetBusy", target.DisplayName)
 	end
+	-- Agent 35: Spam-Schutz, siehe inviteBlockedUntil.
+	local blocked = inviteBlockedUntil[player]
+	if blocked ~= nil then
+		local blockedUntil = blocked[target.UserId]
+		if blockedUntil ~= nil then
+			if os.clock() < blockedUntil then
+				return failure("rateLimited")
+			end
+			blocked[target.UserId] = nil
+		end
+	end
 	local uids, _, code, message = checkTeam(player)
 	if uids == nil then
 		return { ok = false, code = code, message = message }
@@ -1676,6 +1700,8 @@ local function handlePlayerGone(player: Player)
 	for _, invite in affected do
 		closeInvite(invite, if invite.from == player then "inviteCancelled" else "inviteTargetNotFound")
 	end
+	-- Agent 35: erst nach closeInvite leeren (closeInvite trägt den Gehenden noch einmal ein).
+	inviteBlockedUntil[player] = nil
 
 	local session = sessionByPlayer[player]
 	if session ~= nil then

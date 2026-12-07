@@ -12,7 +12,7 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Fusionskosten | 250 Fossilien | `Economy.luau` (`fusionCost`) |
 | Name der Zweitwährung | "Fossilien" | `Economy.luau` (`currency`) |
 | XP pro Kampf | 120 pro Sieg, 40 pro Niederlage (je Team-Dino) | `Economy.luau` (`xpPerWin`, `xpPerLoss`) |
-| XP-Kurve bis Level 999 | `floor(25 + 0.2 × n^1.45)` pro Level, gesamt ca. 1,85 Mio. XP | `Leveling.luau` (`xpCurve`) |
+| XP-Kurve bis Level 999 | `floor(25 + 0.15 × n^1.3)` pro Level, gesamt 540'702 XP (Stand Welle 4, nachgerechnet von `tools/sim/progression.py`) | `Leveling.luau` (`xpCurve`) |
 | Boss-Raid Spielerzahl | 2 bis 4 | `Battle.luau` (`bossRaid`) |
 | Boss-Raid Belohnung | 10 Fossilien, 150 XP je Dino, 100 Pass-XP, zählt für Glück, nicht für Serie | `Battle.luau` (`bossRaid.rewards`) |
 | Hybrid-Namen | wie im Prompt (vorläufig, `displayName` pro Hybrid änderbar) | `Hybrids.luau` |
@@ -22,10 +22,10 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Wert | Standard | Datei |
 |---|---|---|
 | Basisglück | 1.0 | `Luck.luau` (`baseLuck`) |
-| Glück pro Sieg | +0.01 (Deckel +20) | `Luck.luau` (`luckPerWin`, `maxEarnedLuck`) |
+| Glück pro Sieg | +1 (Deckel +5'000) | `Luck.luau` (`luckPerWin`, `maxEarnedLuck`) |
 | Glückstrank-Faktor | ×2 (30 Min. laut Prompt) | `Luck.luau` (`potion`) |
-| Begleiter-Glück pro Seltenheit | Common 0.005 bis Secret 0.30 (additiv) | `Luck.luau` (`companionLuck`) |
-| Glück-Formel (Exponent je Seltenheit, Deckel der Nicht-Common-Summe) | Exponent 1, Deckel 0.9 | `Luck.luau` |
+| Begleiter-Glück pro Seltenheit | Common 1, Uncommon 2, Rare 5, Epic 15, Legendary 40, Mythic 150, Secret 500 (additiv, × Varianten-Faktor); Summe gedeckelt durch `Companions.maxLuckBonus` = 10 (Designer-Entscheid 2 offen: 10 oder 1'000) | `Luck.luau` (`companionLuck`), `Companions.luau` |
+| Glück-Formel | Chance = Basis × Glück^Exponent, Exponent Uncommon 0.5 / Rare 0.6 / Epic 0.7 / Legendary 0.72 / Mythic 0.8 / Secret 0.7; Deckel je Seltenheit 0.30 / 0.25 / 0.10 / 0.02 / 0.001 / 0.0001; Sicherung Nicht-Common-Summe 0.9 | `Luck.luau` (`rarityExponent`, `rarityMaxProbability`, `maxNonCommonShare`) |
 | Inventar-Startgrösse | 50 Plätze | `Draw.luau` (`inventory.startSlots`) |
 | Inventar-Erweiterung (Gamepass) | +100 Plätze | `Draw.luau` (`inventory.gamepassExtraSlots`) |
 | Server-Toleranz Zieh-Cooldown | 0.15 s | `Draw.luau` |
@@ -94,8 +94,8 @@ Alle in `Battle.luau`, ausser wo anders vermerkt.
 | Neu Legendär / Episch | Postosuchus, Torvosaurus, Liopleurodon, Carcharodontosaurus, Dreadnoughtus / Herrerasaurus | `Data/DinoStats.luau` |
 
 Offen dazu:
-- Spezial-Effektwerte (Dauer, Prozent) der 15 hochgestuften Dinos sind **nicht** auf die neue Stufe umgerechnet (nur `power` und Grundwerte).
-- Shonisaurus hat als Secret 4110 HP (über dem alten Secret-Bereich 2580–3450), weil die Tank-Vorlage hochgerechnet wurde. Prüfen im Kampftest.
+- ~~Spezial-Effektwerte (Dauer, Prozent) der 15 hochgestuften Dinos sind **nicht** auf die neue Stufe umgerechnet (nur `power` und Grundwerte).~~ Erledigt von Agent 36 (Welle 4): 10 Parameter nachskaliert, `tools/sim/audit.py` meldet keine Abweichung mehr. Siehe unten.
+- Shonisaurus hat als Secret 4110 HP (über dem alten Secret-Bereich 2580–3450), weil die Tank-Vorlage hochgerechnet wurde. Agent 36: Kampfwert im Modell innerhalb der Secret-Streuung (wenig Angriff, viel HP), kein Ausreisser. Trotzdem im Kampftest prüfen.
 - Hybride mit T. rex bleiben Legendär (Hybride nie Mythisch/Secret).
 - Modell-Grössen: Dreadnoughtus (base 1.5), Spinosaurus (1.25), Quetzalcoatlus (1.6) sind im Rezept grösser gebaut. Feinabstimmung im Spiel über `ModelSizes.perDino`.
 
@@ -117,4 +117,31 @@ Offen dazu:
 Offen dazu:
 - Bis die Modelle der 24 Tiere in `ModelData` liegen, baut `DinoBuilder` den Platzhalter (`fallbackId`, T. rex).
 - Lexikon: Die Eiszeit-Kategorie steht nach Kreide, dadurch verschieben sich die Katalog-Indizes der Hybride. Der Spielstand speichert IDs, nicht Indizes; nur ein Client-Zwischenspeicher des Katalogs (`Catalog.FORMAT_VERSION`) müsste neu geholt werden.
-- Megalodon hat Angriff 215, einen Punkt über dem bisherigen Secret-Bereich (Streuung), Kampfwert wie T. rex.
+- Megalodon hat Angriff 215, einen Punkt über dem bisherigen Secret-Bereich (Streuung), Kampfwert wie T. rex. Agent 36: geprüft, kein Ausreisser, bleibt.
+
+## Balancing-Review und Simulation (Agent 36, Welle 4)
+
+Begründungen und Zahlen: `docs/balancing.md` Abschnitt 13 (Review) und 14 (Fortschritts-Simulation).
+Simulation neu erzeugen: `python -I tools/sim/progression.py --write-doc`. Kampfwerte prüfen: `python -I tools/sim/audit.py`.
+
+Geändert:
+
+| Wert | vorher | jetzt | Datei |
+|---|---|---|---|
+| Spezial-Parameter der hochgestuften Dinos (Formel je Seltenheitsstufe) | Shonisaurus/Brachiosaurus Stun 1.4 s, T. rex ArmorPierce 0.55, Dimetrodon Buff 0.29, Stegosaurus Bleed 6 s, Allosaurus ArmorPierce 0.55, Liopleurodon ArmorPierce 0.5, Carcharodontosaurus Bleed 5.5 s, Dreadnoughtus Buff 0.29, Herrerasaurus Bleed 5 s | 1.6 / 1.6 / 0.65 / 0.35 / 6.5 / 0.6 / 0.55 / 6 / 0.32 / 5.5 | `Data/DinoStats.luau` |
+| Dreadnokylus (Hybrid aus Dreadnoughtus + Ankylosaurus) | Episch, HP 2400 / A 111 / V 142 / T 93, power 2.7, Shield 0.44 | Legendär, 2790 / 122 / 156 / 96, power 3.0, Shield 0.47 | `Data/HybridStats.luau` |
+
+Offen (Designer-Entscheid, nur empfohlen, nicht geändert):
+
+| Wert | jetzt | Empfehlung | Grund (Kurzform) |
+|---|---|---|---|
+| Begleiter-Glück-Deckel | 10 | 1'000 | Deckel ist am Tag 1 voll, Begleiter-Gamepässe bringen kein Glück |
+| Verkaufspreise (`Economy.sellPrice`, `getSellPrice`) | Gewöhnlich 1 / Ungewöhnlich 3 / Selten 10, Mindestpreis 1 | Gewöhnlich bis Selten 0 Fossilien (Mindestpreis 0), Episch und seltener klein | Verkauf bringt 99 % der Fossilien; Normalspieler hat am Tag 30 ca. 115'000 |
+| Pack-Glück (`Economy.packs`) | ×1.5 / ×2.5 / ×4 bei 600 / 2'500 / 10'000 | auf Mythisch/Secret ausrichten (Faktor ×100 bis ×1'000), Preise erst nach dem Verkaufs-Entscheid | Mega-Pack ist 2 Min. Gratis-Ziehen wert, kostet 4,5 Std. Spielzeit |
+| Kampfwert pro Level (`Balance.Level.perLevel`) | 0.02 | etwa 0.005 | neuer Legendär braucht beim Normalspieler Level 193, bis er mit dem Team mithält |
+| Saison-Pass (`SeasonPass.xpPerTier.growth`) | 10 | 4 | Gelegenheitsspieler erreicht nur Stufe 38 von 50 |
+| Boss-Raid (`Battle.bossRaid.rewards`) | 10 Fossilien, 150 XP, 100 Pass-XP | nach dem ersten Studio-Test: Pass-XP 60, XP 120 | Raid schlägt 1v1 bei allen Belohnungen ausser der Serie |
+| Inventar (`Draw.inventory`) | 50 Plätze, Gamepass +100 | 100 Plätze, Gamepass +150 | beim Dauerziehen alle 1,8 Min. voll, Sammlung passt nie hinein |
+| Hybride mit Mythisch-/Secret-Elternteil | 28 von 50, Hybrid höchstens Legendär | Hybrid-Seltenheit = seltenerer Elternteil, oder Elternteil durch häufigeren verwandten Dino ersetzen | praktisch unerreichbar und schwächer als der verbrauchte Elternteil |
+
+Befunde im Logik-Code (nicht geändert, gemeldet): Lexikon zählt Varianten-Plätze für Hybride, das Labor erzeugt aber nur `None` (300 von 1218 Plätzen bleiben leer); `Economy.getSellPrice` hat Mindestpreis 1.

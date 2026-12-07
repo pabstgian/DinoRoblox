@@ -18,6 +18,9 @@
 	Grundsätze:
 	- Gamepass-Besitz kommt NUR von Roblox (UserOwnsGamePassAsync beim Beitritt,
 	  PromptGamePassPurchaseFinished auf dem Server). Der Client kann nie "gekauft" melden.
+	  Agent 35: Das Ereignis PromptGamePassPurchaseFinished gilt als fälschbar. Es zählt nur nach
+	  einem Kauf-Fenster, das der Server selbst geöffnet hat (siehe onGamePassPurchaseFinished und
+	  docs/systeme/Sicherheit.md, Befund S1).
 	- Dev-Products werden NUR in ProcessReceipt gutgeschrieben (genau EIN Handler im Spiel: hier),
 	  über Data.processReceipt (genau einmal pro PurchaseId, sofort gespeichert).
 	- Wirkungen werden idempotent aus Basis + Besitz berechnet und gesetzt, nie aufaddiert.
@@ -67,7 +70,14 @@ type PlayerState = {
 	ownershipLoaded: boolean,
 	rechecks: number,
 	oddsShownAt: { [string]: number }, -- Schlüssel -> os.clock(), wann die Chancen geschickt wurden
+	-- Agent 35: Schlüssel -> os.clock(), wann der SERVER das Kauf-Fenster für diesen Gamepass
+	-- geöffnet hat. Ohne diesen Eintrag wird ein "gekauft"-Ereignis nicht blind geglaubt.
+	promptedAt: { [string]: number },
 }
+
+-- Agent 35: So lange nach dem Öffnen des Kauf-Fensters gilt ein "gekauft"-Ereignis als erwartet.
+-- Grosszügig, weil der Spieler im Fenster erst noch Robux nachkaufen kann.
+local GAMEPASS_PROMPT_WINDOW_SECONDS = 900
 
 local states: { [Player]: PlayerState } = {}
 local warnedOnce: { [string]: boolean } = {}
@@ -463,6 +473,7 @@ local function onPlayerAdded(player: Player)
 		ownershipLoaded = false,
 		rechecks = 0,
 		oddsShownAt = {},
+		promptedAt = {},
 	}
 	states[player] = state
 	task.spawn(checkAllPasses, player)
@@ -473,25 +484,90 @@ local function onPlayerRemoving(player: Player)
 	pushScheduled[player] = nil
 end
 
---- Kauf eines Gamepasses im Spiel. Dieses Ereignis feuert Roblox auf dem SERVER; der Client
---- kann es nicht auslösen. wasPurchased = true heisst: Roblox hat den Kauf abgeschlossen.
-local function onGamePassPurchaseFinished(player: Player, gamePassId: number, wasPurchased: boolean)
-	local pass = Monetization.getGamepassById(gamePassId)
-	if pass == nil then
-		warn(`[Monetization] Kauf eines unbekannten Gamepasses {gamePassId} durch {player.Name} (nicht in Config).`)
+--- Kauf eines Gamepasses im Spiel (MarketplaceService.PromptGamePassPurchaseFinished).
+-- Agent 35: Die frühere Annahme "der Client kann das Ereignis nicht auslösen" ist NICHT gesichert.
+-- Laut mehreren DevForum-Berichten können Exploiter das Ereignis mit wasPurchased = true fälschen
+-- (umstritten, eine offizielle Aussage von Roblox dazu fehlt). Darum vorsichtshalber:
+--   1. Typen prüfen (die Argumente können vom Client stammen).
+--   2. "gekauft" nur glauben, wenn der SERVER kurz vorher genau dieses Kauf-Fenster geöffnet hat
+--      (onRequestPurchase). Ein Fenster gilt für genau eine Gutschrift.
+--   3. Ohne passendes Fenster: Roblox fragen (UserOwnsGamePassAsync) und nur bei "besessen" gutschreiben.
+-- STUDIO-TEST: Das schliesst die Lücke NICHT ganz. Wer zuerst RequestPurchase schickt und dann das
+-- Ereignis fälscht, kommt weiterhin durch (falls das Fälschen funktioniert). Restrisiko und
+-- Auswege: docs/systeme/Sicherheit.md, Befund S1.
+local function onGamePassPurchaseFinished(player: any, gamePassId: any, wasPurchased: any)
+	if not isPlayer(player) or type(gamePassId) ~= "number" or type(wasPurchased) ~= "boolean" then
 		return
 	end
+	local pass = Monetization.getGamepassById(gamePassId)
+	if pass == nil then
+		-- Agent 35: Meldung gedrosselt (ein gefälschtes Ereignis soll das Log nicht fluten).
+		if Net.rateLimit(player, "Monetization.PassFinishedUnknown", 0.1) then
+			warn(`[Monetization] Kauf eines unbekannten Gamepasses {gamePassId} durch {player.Name} (nicht in Config).`)
+		end
+		return
+	end
+	local state = states[player]
+	if state == nil or pass.id == 0 then
+		return
+	end
+
 	if not wasPurchased then
+		-- Der Merker bleibt stehen: Öffnet der Client das Fenster doppelt, meldet Roblox unter
+		-- Umständen erst "abgebrochen" und danach den echten Kauf. Der darf nicht verloren gehen.
 		sendPurchaseResult(player, { key = pass.key, kind = "gamepass", success = false, message = "Kauf abgebrochen." })
 		return
 	end
-	markOwned(player, pass.key)
-	sendPurchaseResult(player, {
-		key = pass.key,
-		kind = "gamepass",
-		success = true,
-		message = `Danke! {pass.displayName} ist jetzt aktiv.`,
-	})
+
+	-- Ein Server-Fenster gilt für genau eine Gutschrift.
+	local promptedAt = state.promptedAt[pass.key]
+	state.promptedAt[pass.key] = nil
+	local expected = promptedAt ~= nil and os.clock() - promptedAt <= GAMEPASS_PROMPT_WINDOW_SECONDS
+
+	if expected then
+		print(`[Monetization] Gamepass "{pass.key}" im Spiel gekauft: {player.Name} ({player.UserId}).`)
+		markOwned(player, pass.key)
+		sendPurchaseResult(player, {
+			key = pass.key,
+			kind = "gamepass",
+			success = true,
+			message = `Danke! {pass.displayName} ist jetzt aktiv.`,
+		})
+		return
+	end
+
+	-- Kein Server-Fenster offen: nicht glauben, sondern Roblox fragen (wartet, darum eigener Thread).
+	-- Höchstens eine Prüfung alle 10 Sekunden pro Spieler (Schutz gegen Ereignis-Spam).
+	if not Net.rateLimit(player, "Monetization.PassFinishedUnprompted", 0.1) then
+		return
+	end
+	warn(
+		`[Monetization] "Gekauft"-Ereignis für "{pass.key}" von {player.Name} ({player.UserId}) ohne Kauf-Fenster des Servers. Besitz wird bei Roblox geprüft.`
+	)
+	task.spawn(function()
+		local definitive, owned = queryOwnership(player, pass.id)
+		if states[player] ~= state or player.Parent == nil then
+			return
+		end
+		if definitive and owned then
+			markOwned(player, pass.key)
+			sendPurchaseResult(player, {
+				key = pass.key,
+				kind = "gamepass",
+				success = true,
+				message = `Danke! {pass.displayName} ist jetzt aktiv.`,
+			})
+		else
+			-- STUDIO-TEST: UserOwnsGamePassAsync merkt sich Antworten. Nach einem echten Kauf im Spiel
+			-- kann hier noch "nicht besessen" kommen; beim nächsten Beitritt stimmt die Antwort.
+			sendPurchaseResult(player, {
+				key = pass.key,
+				kind = "gamepass",
+				success = false,
+				message = "Der Kauf konnte nicht bestätigt werden. Falls du gekauft hast, tritt dem Spiel bitte neu bei.",
+			})
+		end
+	end)
 end
 
 --- Nur für die Meldung "abgebrochen". Gutgeschrieben wird ausschliesslich in ProcessReceipt.
@@ -783,6 +859,10 @@ local function onRequestPurchase(player: Player, key: any): { [string]: any }
 	if not ok then
 		warn(`[Monetization] Kauf-Fenster für {key} ({player.Name}) fehlgeschlagen: {tostring(err)}`)
 		return reply(false, "promptFailed", "Das Kauf-Fenster konnte nicht geöffnet werden.")
+	end
+	if pass then
+		-- Agent 35: merken, dass der Server dieses Fenster geöffnet hat (siehe onGamePassPurchaseFinished).
+		state.promptedAt[key] = os.clock()
 	end
 	return reply(true, "prompted", "")
 end

@@ -43,8 +43,10 @@ Companions.variantLuckMultiplier = {
 	Rainbow = 2.00,
 } :: { [string]: number }
 
---- Sicherheitsdeckel für die Summe des Begleiter-Glücks (OFFEN, Standard).
---- 20 Secret-Begleiter ohne Variante ergäben 6.0, mit Regenbogen 12.0.
+--- Deckel für die Summe des Begleiter-Glücks (OFFEN, Designer-Entscheid 2: 10 oder 1'000).
+--- Glück-Skala seit Welle 2: Luck.companionLuck Common 1 … Secret 500, erspieltes Glück bis 5'000.
+--- Mit Deckel 10 reichen 2 seltene Begleiter (je 5) – die Gamepässe für 5/10/20 Slots bringen dann
+--- kein Glück mehr. Simulation und Empfehlung (1'000): docs/balancing.md, Abschnitt 13 und 14 (Agent 36).
 Companions.maxLuckBonus = 10
 
 --- Anfragen pro Sekunde je Spieler für Ausrüsten/Ablegen (Net.rateLimit).

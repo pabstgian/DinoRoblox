@@ -62,7 +62,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Ein tiefer Biss mit nach hinten gebogenen Zähnen, der den Gegner bluten lässt.",
 			power = 2.8,
 			type = "Bleed",
-			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 5 },
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 5.5 }, -- Agent 36: auf Episch nachskaliert (4 + 0,5 × 3), vorher 5
 		},
 		fact = "Herrerasaurus gehört zu den ältesten bekannten Dinosauriern und lebte vor etwa 230 Millionen Jahren im heutigen Argentinien. Er war ein Fleischfresser mit scharfen, nach hinten gebogenen Zähnen.",
 		bodyPlan = "Triassic",
@@ -242,7 +242,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Eine riesige Flutwelle wirft den Gegner kurz um.",
 			power = 3.7,
 			type = "Stun",
-			params = { duration = 1.4 },
+			params = { duration = 1.6 }, -- Agent 36: auf Secret nachskaliert (1,0 + 0,1 × 6), vorher 1.4
 		},
 		fact = "Shonisaurus war ein riesiger Fischsaurier und wurde etwa 15 Meter lang. Er ist das Staatsfossil des US-Bundesstaats Nevada.",
 		bodyPlan = "MarineReptile",
@@ -322,7 +322,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Wärmt sein Rückensegel auf und greift danach stärker an.",
 			power = 3.3,
 			type = "Buff",
-			params = { stat = "attack", pct = 0.29, duration = 6 },
+			params = { stat = "attack", pct = 0.35, duration = 6 }, -- Agent 36: auf Mythisch nachskaliert (0,20 + 0,03 × 5), vorher 0.29
 		},
 		fact = "Dimetrodon war kein Dinosaurier: Er lebte schon vor rund 280 Millionen Jahren, lange vor den ersten Dinos. Er ist sogar näher mit den Säugetieren verwandt als mit den Dinosauriern.",
 		bodyPlan = "Triassic",
@@ -343,7 +343,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Stellt sich auf und stampft mit voller Wucht auf den Boden.",
 			power = 3.7,
 			type = "Stun",
-			params = { duration = 1.4 },
+			params = { duration = 1.6 }, -- Agent 36: auf Secret nachskaliert (1,0 + 0,1 × 6), vorher 1.4
 		},
 		fact = "Brachiosaurus hatte längere Vorderbeine als Hinterbeine, deshalb war sein Rücken schräg wie bei einer Giraffe. So erreichte er Blätter hoch oben in den Bäumen.",
 		bodyPlan = "Sauropod",
@@ -363,7 +363,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Schlägt mit den vier Schwanzstacheln zu und verursacht eine Blutung.",
 			power = 3.5,
 			type = "Bleed",
-			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 6 },
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 6.5 }, -- Agent 36: auf Mythisch nachskaliert (4 + 0,5 × 5), vorher 6
 		},
 		fact = "Stegosaurus hatte grosse Knochenplatten auf dem Rücken und vier Stacheln am Schwanz. Sein Gehirn war im Vergleich zum riesigen Körper sehr klein.",
 		bodyPlan = "Armored",
@@ -383,7 +383,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Reisst das Maul weit auf und schlägt die Zähne wie ein Beil in die Abwehr des Gegners.",
 			power = 3.5,
 			type = "ArmorPierce",
-			params = { pct = 0.55 },
+			params = { pct = 0.6 }, -- Agent 36: auf Mythisch nachskaliert (0,35 + 0,05 × 5), vorher 0.55
 		},
 		fact = "Allosaurus war einer der grössten Raubsaurier der Jurazeit in Nordamerika. Von ihm wurden sehr viele Skelette gefunden, deshalb kennen Forscher ihn besonders gut.",
 		bodyPlan = "BigTheropod",
@@ -923,7 +923,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Schiesst aus der Tiefe hoch und beisst mit riesigen Kiefern durch die Abwehr.",
 			power = 3.1,
 			type = "ArmorPierce",
-			params = { pct = 0.5 },
+			params = { pct = 0.55 }, -- Agent 36: auf Legendär nachskaliert (0,35 + 0,05 × 4), vorher 0.5
 		},
 		fact = "Liopleurodon war ein Meeresräuber mit kurzem Hals, riesigem Kopf und kräftigen Kiefern. Er lebte in den Meeren über dem heutigen Europa.",
 		bodyPlan = "MarineReptile",
@@ -964,7 +964,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Ein gewaltiger Biss, der sogar Knochen und Panzer durchbricht.",
 			power = 3.9,
 			type = "ArmorPierce",
-			params = { pct = 0.55 },
+			params = { pct = 0.65 }, -- Agent 36: auf Secret nachskaliert (0,35 + 0,05 × 6), vorher 0.55
 		},
 		fact = "Tyrannosaurus rex hatte einen der stärksten Bisse aller Landtiere, die je gelebt haben. Seine grössten Zähne waren etwa so lang wie eine Banane.",
 		bodyPlan = "BigTheropod",
@@ -1404,7 +1404,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Gezackte Zähne wie bei einem Hai lassen den Gegner bluten.",
 			power = 3.1,
 			type = "Bleed",
-			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 5.5 },
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 6 }, -- Agent 36: auf Legendär nachskaliert (4 + 0,5 × 4), vorher 5.5
 		},
 		fact = "Carcharodontosaurus bedeutet ‚Hai-Zahn-Echse‘, denn seine Zähne waren flach und gezackt wie die eines Weissen Hais. Er lebte in Nordafrika.",
 		bodyPlan = "BigTheropod",
@@ -1604,7 +1604,7 @@ local DinoStats: { [string]: Types.DinoStat } = {
 			description = "Wird furchtlos und für kurze Zeit viel widerstandsfähiger.",
 			power = 2.9,
 			type = "Buff",
-			params = { stat = "defense", pct = 0.29, duration = 6 },
+			params = { stat = "defense", pct = 0.32, duration = 6 }, -- Agent 36: auf Legendär nachskaliert (0,20 + 0,03 × 4), vorher 0.29
 		},
 		fact = "Dreadnoughtus war ein riesiger Langhals-Dinosaurier aus Argentinien. Sein Name bedeutet ‚fürchtet nichts‘, weil ihn wegen seiner Grösse kaum ein Feind angreifen konnte.",
 		bodyPlan = "Sauropod",

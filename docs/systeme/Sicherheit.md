@@ -1,0 +1,428 @@
+# Sicherheit
+
+Sicherheits-Review des ganzen Codes (Agent 35, Welle 4). Stand: alle Server-Dienste unter
+`src/server/**`, `src/shared/Net.luau` und die Client-Skripte unter `src/client/**` gelesen.
+
+Geprüft wurde nur am Quelltext. Es gab kein Studio und keinen Luau-Compiler. Alles, was erst im
+laufenden Spiel sicher ist, steht in der Checkliste am Ende und ist im Code mit `-- STUDIO-TEST:`
+markiert.
+
+Kurzfassung:
+
+- Die Grundarchitektur ist sauber. Der Server entscheidet alles, der Client schickt nur Wünsche.
+  Im Handel, beim Verkaufen, im Labor, beim Fossilisieren, beim Ziehen und bei der Kauf-Abwicklung
+  wurde kein Weg gefunden, Dinos oder Währung zu verdoppeln.
+- Ein hoher Befund betrifft echtes Geld: Das Gamepass-Kauf-Ereignis wurde blind geglaubt (S1). Er ist
+  nur teilweise behebbar, der Rest braucht einen Entscheid.
+- Die grösste offene Baustelle ist das Erspielen von Glück durch abgesprochene Siege und
+  Auto-Tipper (S2, S3, S4). Das sind Design- und Config-Fragen, keine Programmierfehler.
+
+## 1. Bedrohungsliste
+
+| Nr. | Bedrohung | Wo sie ansetzt | Schutz heute |
+|---|---|---|---|
+| B1 | Client schickt gefälschte Werte (Preis, Seltenheit, Glück, Level) | alle Remotes | Der Server rechnet alles selbst aus dem Spielstand. Kein Remote nimmt einen Wert vom Client an. |
+| B2 | Falsche Typen, riesige Texte, NaN, Tabellen statt Zahlen | alle Remotes | Jeder Handler prüft Typ und Länge. Fehler laufen in `pcall` und beenden den Dienst nicht. |
+| B3 | Remote-Spam | alle Remotes | `Net.rateLimit` in jedem Handler (Token-Eimer pro Spieler und Schlüssel). |
+| B4 | Dinos oder Währung verdoppeln | Handel, Verkauf, Labor, Fossil, Packs | Atomare Operationen in `Data/ProfileOps.luau` (prüfen und ändern ohne Warten), Handel als Zwei-Phasen-Abschluss mit Journal. |
+| B5 | Doppelte Gutschrift eines Robux-Kaufs | `ProcessReceipt` | Ein einziger Handler, `Data.processReceipt` schreibt jede `PurchaseId` genau einmal gut und speichert vor `PurchaseGranted`. |
+| B6 | Gamepass ohne Kauf freischalten | `PromptGamePassPurchaseFinished` | Teilweise, siehe S1. |
+| B7 | Zwei Server laden denselben Spielstand | Beitritt, Serverwechsel | Session-Lock über `UpdateAsync` mit Session-ID. Wer den Lock verliert, wird ohne Speichern gekickt. |
+| B8 | Datenverlust beim Herunterfahren | `BindToClose` | Alle Profile werden parallel gespeichert und freigegeben (Zeitlimit 25 s). |
+| B9 | Zwei Anfragen gleichzeitig (Race) | Handel + Verkauf, Handel + Labor, Kampf + Handel | Handler warten nicht zwischen Prüfen und Ändern. `dino.tradeId`, `Data.isTradeBusy`, `isTrading` und `isInBattle` sperren gegenseitig. |
+| B10 | Glück oder Währung erschleichen | Kampf-Belohnungen | Schwach, siehe S2 bis S4. |
+| B11 | Abgesprochene Siege mit Zweitkonto | Gegnersuche, Aufgeben | Schwach, siehe S2. |
+| B12 | Auto-Tipper und Makros | Kampf-Eingaben | Schwach, siehe S3. |
+| B13 | Teleport und Position fälschen | VIP-Lounge, Park, Portale | Der Server versetzt selbst und prüft den Besitz. Die Position des eigenen Charakters gehört aber immer dem Client, siehe S7 und S8. |
+| B14 | Andere Spieler belästigen | Einladungen, Handelsanfragen | Handel hat eine Abschalt-Einstellung. Einladungen hatten nichts, siehe S6. |
+| B15 | Versteckte Daten auslesen | Stärkewert, Gegner-Inventar | Der Stärkewert verlässt den Server nie. Clients bekommen nur Anzeige-Daten. |
+| B16 | Bestenlisten fälschen | `OrderedDataStore` | Werte kommen nur aus dem Profil. Freundeskämpfe zählen nicht. Abhängig von S2 bis S4. |
+
+## 2. Was geprüft wurde und in Ordnung ist
+
+- **Net** (`src/shared/Net.luau`): Remotes legt nur der Server an. Der Client wartet darauf.
+- **Spielstand** (`src/server/Data/**`): Session-Lock, Autosave, `BindToClose`, Migrationen und die
+  Reparatur beim Laden sind solide. `Data.update` verlangt, dass der Aufrufer in der Funktion nicht
+  wartet. Alle heutigen Aufrufer halten das ein.
+- **Handel** (`TradeService`): Zustandsmaschine mit Revisionsnummern, Sperrfrist, letzter Prüfung
+  direkt vor `Data.executeTrade`, erneuter Prüfung bei jeder Profil-Änderung und Abbruch beim
+  Kampfbeginn. Der Abschluss ist über das Journal wiederholbar und zählt nie doppelt.
+- **Verkaufen** (`InventoryService`): Besitz, Sperre, Favorit, Team, Begleiter, Park und Handel
+  werden geprüft. Der Preis kommt vom Server. Entfernen und Gutschrift laufen in einem Schritt.
+- **DNA-Labor** (`LabService`): Die Vorschau wird beim Fusionieren neu berechnet. Beide Dinos
+  entfernen, Kosten abziehen und Hybrid hinzufügen ist ein Schritt.
+- **Fossilisieren** (`LevelingService`): Vorbereiten und Bestätigen mit Einmal-Token, gesperrt im
+  Kampf und im Handel. XP vergibt nur der Server (kein Remote).
+- **Ziehen und Packs** (`DrawService`): Abklingzeit, Glück, Seltenheit und Variante bestimmt der
+  Server. Pack-Kauf zieht die Währung und legt die Dinos in einem Schritt an.
+- **Dev-Products** (`MonetizationService`, `ProcessReceipt`): korrekt und idempotent. Ist der
+  Spieler weg oder das Profil nicht geladen, bleibt der Kauf offen und Roblox liefert ihn erneut.
+- **Saison-Pass** (`SeasonPassService`): Stufe erreicht, Premium, schon abgeholt und Platz im
+  Inventar werden vor der Vergabe geprüft.
+- **Begleiter** (`CompanionService`): Der Spielstand ist die letzte Instanz. Slots werden als
+  Zielwert gesetzt, nie aufaddiert.
+- **Park** (`ParkService`): Platz-Schlüssel nur in der genauen Schreibweise `p1` bis `p60`. Das Ziel
+  einer Reise bestimmt der Server. Besuche sind im Kampf und im Handel gesperrt.
+- **Lobby** (`LobbyService`): VIP-Zutritt nur nach Besitz-Prüfung und Abstands-Prüfung auf dem
+  Server.
+- **Bestenlisten und Lexikon**: reine Lese-Remotes ohne Parameter.
+- **Gegnersuche** (`MatchmakingService`): Der Stärkewert wird in jedem Takt neu berechnet. Ein
+  Teamwechsel nach dem Beitritt zur Suche bringt nichts.
+- **Client** (`src/client/**`): kein eigener Kauf-Dialog, keine eigenen Remotes, keine Entscheidung
+  über Werte. Der Client bewegt nur eigene Anzeige-Modelle und die Kamera.
+
+## 3. Befunde
+
+Schwere: HOCH = echter Schaden (Geld, Fortschritt, Wirtschaft). MITTEL = spürbarer Vorteil.
+NIEDRIG = Ärgernis oder kleine Lücke. INFO = Hinweis ohne Handlungsdruck.
+
+### S1 (HOCH) Gamepass-Kauf-Ereignis wurde blind geglaubt
+
+Ort: `src/server/Services/MonetizationService/init.luau`, `onGamePassPurchaseFinished`.
+
+Der Code schaltete einen Gamepass frei, sobald `MarketplaceService.PromptGamePassPurchaseFinished`
+mit `wasPurchased = true` ankam. Der Kommentar dazu behauptete, der Client könne das Ereignis nicht
+auslösen. Das ist nicht gesichert: Im DevForum gibt es mehrere Berichte, dass Exploiter das Ereignis
+fälschen können. Die Frage ist dort umstritten und Roblox hat sie nicht offiziell beantwortet.
+
+Folgen einer Fälschung:
+
+- Für die Sitzung: 2× Glück, Dreifach-Öffnen, Auto-Öffnen, Schnell-Öffnen, VIP-Lounge.
+- Dauerhaft: zusätzliche Inventarplätze. `Data.setInventorySlots` verkleinert nie
+  (`src/server/Data/ProfileOps.luau:487`). Begleiter-Slots werden beim nächsten Beitritt wieder
+  verkleinert, sobald Roblox sicher "nicht besessen" meldet.
+
+Status: teilweise behoben, Rest offen. Details in Abschnitt 4 und 5.
+
+Heute sind alle Gamepass-IDs noch Platzhalter (0). Die Lücke wird erst scharf, wenn echte IDs
+eingetragen sind.
+
+### S2 (HOCH, Design) Abgesprochene Siege geben Glück, Währung und Bestenlisten-Punkte
+
+Orte: `src/shared/Config/Battle.luau:126` (`forfeitGivesFullReward = true`),
+`src/shared/Config/Matchmaking.luau:62` (`rematchCooldownSeconds = 120`),
+`src/server/Services/BattleService/init.luau:629` (`grantRewards`),
+`src/server/Services/MatchmakingService/init.luau:680` (`onBattleEnded`).
+
+Zwei Wege, beide mit Hauptkonto und Zweitkonto auf demselben Server:
+
+1. **Aufgeben.** Das Zweitkonto gibt sofort auf. Der Sieger bekommt die volle Belohnung: einen
+   Glücks-Sieg (+1 Glück, bis 5'000), die Siegesserie (bis ×3), Währung, XP, Pass-XP und einen Sieg
+   in der Bestenliste. Die Bremse ist die Paar-Sperre von 120 Sekunden und die Sperre von 20
+   Sekunden für den Aufgebenden. Das ergibt rund 25 Siege pro Stunde ohne jeden Aufwand.
+2. **Verlieren lassen.** Das Zweitkonto tippt einfach nicht. Ausgespielte Kämpfe sperren laut Config
+   nichts. Es gibt keine Grenze pro Paar. Dieser Weg ist schneller als Weg 1.
+
+Die Gegnersuche hilft dabei sogar: Die Team-Stärke zählt nur die drei Team-Dinos. Das Hauptkonto
+stellt drei schwache Dinos ins Team und trifft so zuverlässig das schwache Zweitkonto.
+
+Status: offen. Es ist Designer-Entscheid 12 und liegt in der Config. Vorschläge in Abschnitt 5.
+
+### S3 (MITTEL) Die Tipp-Zeit kommt vom Client, Auto-Tipper sind möglich
+
+Orte: `src/server/Services/BattleService/init.luau:1309` (`onTap`), `Combo.luau`
+(`effectiveTime`), `src/shared/Config/Battle.luau:314` (`maxBackdateSeconds = 0.4`) und `:335`
+(`minStdDevSeconds = 0.006`).
+
+Der Client meldet, wann er getippt hat. Der Server erlaubt das Zurückdatieren bis zu 0,4 Sekunden,
+damit hoher Ping fair bleibt. Das ist für ehrliche Spieler richtig. Ein Skript kann damit aber jeden
+Kreis im perfekten Fenster melden. Der Makro-Schutz erkennt nur Serien, die unmenschlich gleichmässig
+sind (Standardabweichung unter 6 Millisekunden über 12 Tipps). Ein Skript mit etwas Zufall fällt
+nicht auf.
+
+Ganz verhindern lässt sich das auf dem Server nicht, weil ein Rhythmusspiel den Zeitpunkt vom
+Client braucht. Man kann es nur teurer machen.
+
+Status: offen. Vorschläge in Abschnitt 5.
+
+### S4 (MITTEL, Design) Bot-Kämpfe und Raids geben volle Belohnung ohne Tagesgrenze
+
+Orte: `src/shared/Config/Battle.luau:109` (`modes`), `:162` (`countsForLuck = true`),
+`src/shared/Config/Matchmaking.luau:69` (`bot.waitSeconds = 25`).
+
+Wer allein auf einem leeren Server spielt, bekommt nach 25 Sekunden einen Bot mit gleicher
+Team-Stärke und dafür die volle Belohnung. Zusammen mit S3 lässt sich Glück ohne Zutun erspielen.
+Das ist gewollt (Bots sind der Ersatz für fehlende Gegner), aber es gibt keine Grenze pro Tag.
+
+Status: offen, Designer-Entscheid.
+
+### S5 (NIEDRIG) `Net.rateLimit` sperrte bei kleinen Raten für immer
+
+Ort: `src/shared/Net.luau`, `Net.rateLimit`.
+
+Der Burst war `2 × perSecond`. Bei einer Rate unter 0,5 pro Sekunde lag er unter 1. Der Eimer konnte
+dann nie ein ganzes Token halten und jede Anfrage wurde abgelehnt. Heute liegt keine Config darunter
+(die kleinsten Werte sind genau 0,5). Der Fehler wäre beim ersten kleineren Wert aufgetreten.
+
+Zusätzlich konnte eine späte Anfrage nach `PlayerRemoving` den Eimer eines gegangenen Spielers neu
+anlegen. Er wurde dann nie aufgeräumt.
+
+Status: behoben.
+
+### S6 (NIEDRIG) Einladungs-Spam beim Freundeskampf
+
+Ort: `src/server/Services/BattleService/init.luau`, `onInviteFriend` und `onCancelInvite`.
+
+Einladen und Zurückziehen im Wechsel öffnete beim Ziel etwa zwei Einladungs-Fenster pro Sekunde.
+Es gab nur das allgemeine Limit von 2 Anfragen pro Sekunde und keine Möglichkeit, Einladungen
+abzuschalten.
+
+Status: Spam behoben (Sperre pro Paar). Die Abschalt-Einstellung fehlt weiter, siehe Abschnitt 5.
+
+### S7 (NIEDRIG) Ziehen ohne Nähe zum Portal
+
+Ort: `src/server/Services/DrawService/init.luau:1109` (`handleDrawRequest`).
+
+Der Server prüft nicht, ob der Spieler am Portal steht. Ein Skript kann von überall ziehen, auch aus
+dem Park oder der VIP-Lounge. Die Abklingzeit gilt trotzdem und Ziehen ist gratis. Der Vorteil ist
+nur der gesparte Weg.
+
+Status: offen, bewusst nicht geändert. Eine Abstands-Prüfung würde Auto-Öffnen und ehrliche Spieler
+mit Lag treffen. Das ist ein Design-Entscheid.
+
+### S8 (NIEDRIG) VIP-Lounge ist nur eine Wand
+
+Ort: `src/server/Services/LobbyService/init.luau`, `VipBuilder.luau`.
+
+Der Zutritt läuft über einen Server-Teleport mit Besitz-Prüfung. Die Position des eigenen Charakters
+gehört in Roblox aber immer dem Client. Ein Exploiter kann sich also hineinsetzen. In der Lounge gibt
+es heute nichts von Wert (nur Dekoration und den Ausgang).
+
+Status: akzeptiert. Regel für später: Was in der Lounge einen Vorteil gibt, muss
+`MonetizationService.ownsPass(player, "VipLounge")` selbst prüfen und darf sich nie auf die Position
+verlassen.
+
+### S9 (INFO) Reihenfolge von `BindToClose` ist nicht garantiert
+
+Ort: `src/server/Services/BattleService/init.luau:70`.
+
+Der Kampf-Dienst nimmt an, dass sein `BindToClose` vor dem des Spielstands läuft, damit laufende
+Kämpfe ohne Wertung enden. Roblox garantiert die Reihenfolge nicht. Im schlechtesten Fall wird beim
+Herunterfahren ein Kampf als "verlassen" gewertet oder eine Belohnung geht verloren. Nach der
+Freigabe nimmt der Spielstand keine Änderungen mehr an. Ein Duplikat ist nicht möglich.
+
+### S10 (INFO) Fortschritt kann bei einem DataStore-Ausfall verloren gehen
+
+Ort: `src/server/Data/DataConfig.luau:108` (`LockStaleSeconds = 180`), `Sessions.luau`.
+
+Verliert ein Server den Session-Lock, wird der Spieler ohne Speichern gekickt. Das ist richtig
+(sonst überschreibt ein alter Stand einen neuen). Der Verlust ist höchstens die Zeit seit dem
+letzten erfolgreichen Speichern. Nach einem Server-Absturz muss der Spieler bis zu 3 Minuten
+warten, bis der alte Lock als abgelaufen gilt.
+
+### S11 (INFO) Park-Reise wartet auf Streaming
+
+Ort: `src/server/Services/ParkService/Teleport.luau:78`, `LobbyService/init.luau:280`.
+
+Die Prüfung "im Kampf oder im Handel" läuft vor dem Warten auf `RequestStreamAroundAsync`. Beginnt
+in dieser Zeit ein Kampf, wird der Charakter trotzdem versetzt. Der Kampf läuft in der Oberfläche,
+ein Schaden entsteht nicht.
+
+### S12 (INFO) Kauf-IDs sind Platzhalter
+
+Alle Gamepass- und Produkt-IDs in `src/shared/Config/Monetization.luau` sind 0. Der ganze
+Kauf-Weg ist deshalb noch nie gegen Roblox gelaufen. Vor dem Start gehört er einmal vollständig
+getestet (Checkliste, Block D).
+
+## 4. Was behoben wurde
+
+Alle Änderungen sind im Code mit `-- Agent 35:` kommentiert.
+
+| Befund | Datei:Zeile | Änderung |
+|---|---|---|
+| S5 | `src/shared/Net.luau:102` | Spieler ohne `Parent` bekommen keinen neuen Eimer mehr (Rückgabe `false`). |
+| S5 | `src/shared/Net.luau:113` | Burst ist `math.max(1, perSecond * 2)`. Für alle heutigen Config-Werte ändert sich nichts. |
+| S1 | `src/server/Services/MonetizationService/init.luau:21` | Kopf-Kommentar berichtigt. |
+| S1 | `src/server/Services/MonetizationService/init.luau:73` | Neues Feld `promptedAt` im Zustand, Konstante `GAMEPASS_PROMPT_WINDOW_SECONDS = 900`. |
+| S1 | `src/server/Services/MonetizationService/init.luau:487` | `onGamePassPurchaseFinished` neu: Typen prüfen, Platzhalter-ID ignorieren, "gekauft" nur nach einem Kauf-Fenster des Servers glauben (ein Fenster = eine Gutschrift). Ohne Fenster fragt der Server Roblox (`UserOwnsGamePassAsync`) und schreibt nur bei "besessen" gut. Warnungen und die Nachfrage sind gedrosselt. |
+| S1 | `src/server/Services/MonetizationService/init.luau:863` | `onRequestPurchase` merkt sich, dass der Server das Fenster geöffnet hat. |
+| S6 | `src/server/Services/BattleService/init.luau:134` | Neue Tabelle `inviteBlockedUntil`, Konstante `INVITE_REPEAT_BLOCK_SECONDS = 30`. |
+| S6 | `src/server/Services/BattleService/init.luau:492` | `closeInvite` sperrt das Paar Einladender und Ziel für 30 Sekunden. |
+| S6 | `src/server/Services/BattleService/init.luau:1554` | `onInviteFriend` lehnt während der Sperre mit `rateLimited` ab. |
+| S6 | `src/server/Services/BattleService/init.luau:1703` | Aufräumen, wenn der Spieler geht. |
+
+Was sich für ehrliche Spieler ändert:
+
+- Gamepass-Kauf über den Shop: nichts. Der Server öffnet das Fenster und erwartet das Ereignis.
+- Freundeskampf: Wer abgelehnt wurde oder seine Einladung zurückzieht, kann denselben Spieler erst
+  nach 30 Sekunden wieder einladen. Die Meldung ist der vorhandene Text `rateLimited`
+  ("Nicht so schnell! Bitte warte einen Moment."). Nach einem angenommenen Kampf gibt es keine Sperre.
+
+## 5. Was offen bleibt
+
+### Zu S1: Restrisiko beim Gamepass-Kauf (HOCH, braucht Entscheid)
+
+Die Änderung stoppt nur die einfache Fälschung ohne vorheriges Kauf-Fenster. Wer zuerst
+`Monetization.RequestPurchase` schickt und danach das Ereignis fälscht, kommt weiter durch, falls
+das Fälschen überhaupt funktioniert. Eine sichere Prüfung direkt nach dem Kauf gibt es nicht, weil
+`UserOwnsGamePassAsync` Antworten zwischenspeichert und nach einem echten Kauf im Spiel noch "nicht
+besessen" liefern kann.
+
+Auswege, nach Aufwand sortiert:
+
+1. **Im Studio und im Live-Test klären, ob die Fälschung funktioniert** (Checkliste D5). Wenn nicht,
+   ist der Befund erledigt.
+2. **Dauerhafte Wirkung zurücknehmen.** Inventarplätze beim Beitritt wieder verkleinern, wenn Roblox
+   sicher "nicht besessen" meldet (wie heute schon bei Begleiter-Slots). Dann hält eine Fälschung
+   nur eine Sitzung. Nötig: `Data.setInventorySlots` darf verkleinern. Zu klären: Was passiert mit
+   Dinos über der Grenze (Vorschlag: sie bleiben, nur neues Ziehen ist gesperrt).
+3. **Wertvolle Vorteile als Dev-Product verkaufen.** `ProcessReceipt` läuft nur auf dem Server und
+   ist nicht fälschbar. Der Saison-Pass macht das schon so.
+4. **Besitz über Open Cloud prüfen** (Inventar-API mit API-Schlüssel und `HttpService`). Sicher,
+   aber aufwendig.
+
+Nebenwirkung der Änderung, im Studio zu prüfen: Kommt ein echtes "gekauft" ohne Kauf-Fenster des
+Servers (zum Beispiel später durch einen Kauf-Dialog im Client), wird der Pass erst nach der
+Nachfrage bei Roblox aktiv, im schlechtesten Fall erst beim nächsten Beitritt. Kauf-Dialoge müssen
+deshalb weiter über `Monetization.RequestPurchase` laufen.
+
+### Zu S2: abgesprochene Siege (HOCH, Config und Design)
+
+Zu ändern in `src/shared/Config/Battle.luau` und `src/shared/Config/Matchmaking.luau` (nicht mein
+Bereich), dazu wenig Code in `BattleService` und `MatchmakingService`:
+
+- `forfeitGivesFullReward = false` setzen. Der Sieg zählt dann noch, bringt aber keine Währung, keine
+  XP und keine Pass-XP.
+- Ein Sieg durch Aufgeben soll nur für Glück und Serie zählen, wenn der Kampf eine Mindestdauer
+  hatte oder der Verlierer einen Mindestschaden gemacht hat.
+- Die Paar-Sperre auch nach ausgespielten Kämpfen setzen, oder besser: pro Paar und Tag nur die
+  ersten N Kämpfe belohnen.
+- Einen Kampf, in dem der Verlierer nie getippt hat, wie Aufgeben behandeln.
+
+### Zu S3 und S4: Auto-Tipper und Bot-Farmen (MITTEL, Config und Design)
+
+- Den Makro-Schutz erweitern: neben der Streuung auch den Anteil perfekter Treffer über viele Kämpfe
+  und die Streuung der gemeldeten Verzögerung (gemeldete Zeit gegen Ankunftszeit) auswerten.
+- Verdächtige Konten nicht sperren, sondern nur die Belohnung kürzen (das macht `flaggedUntil` schon
+  so).
+- Belohnungen aus Bot-Kämpfen pro Tag begrenzen oder nach den ersten N Siegen abflachen lassen.
+- `netcode.maxBackdateSeconds` im Betrieb beobachten und so klein wie möglich halten.
+
+### Zu S6: Einladungen abschalten (NIEDRIG, UI und Config)
+
+Der Handel hat `Trade.SetRequestsEnabled`. Für Freundeskampf-Einladungen fehlt das Gegenstück. Nötig
+sind ein Schalter im Einstellungs-Fenster (`src/client/**`), ein Einstellungs-Schlüssel und eine
+Prüfung in `onInviteFriend`. Die Sperrzeit von 30 Sekunden steht als Konstante im Dienst und sollte
+in `Config/Battle.luau` (`friendInvite`) wandern.
+
+### Weitere offene Punkte
+
+- S7: Abstands-Prüfung beim Ziehen, falls der Weg zum Portal Teil des Spiels sein soll.
+- S9: Die Annahme zur Reihenfolge von `BindToClose` im Studio prüfen (Checkliste C4).
+- S12: Kauf-Weg mit echten IDs testen.
+
+## 6. Studio-Test-Checkliste für Missbrauchsfälle
+
+Aufbau: Studio, "Test" mit lokalem Server und 2 Spielern. Gefälschte Anfragen schickt man im
+Client-Fenster über die Befehlsleiste. Die Remotes liegen unter `ReplicatedStorage.Remotes.<System>`.
+Beispiel:
+
+```lua
+local R = game.ReplicatedStorage.Remotes
+print(R.Lab.Fuse:InvokeServer("gibtsnicht", {}, 123))
+```
+
+Erwartet wird überall: saubere Ablehnung, kein Fehler im Server-Log, keine Änderung am Spielstand.
+
+### A. Eingaben und Spam
+
+- [ ] A1: Jedes Remote mit `nil`, einer Tabelle, `0/0` (NaN), `math.huge`, einem Text mit 100'000
+      Zeichen und einer fremden `uid` aufrufen. Kein Server-Fehler, keine Wirkung.
+- [ ] A2: Jedes Remote in einer Schleife 1'000-mal feuern. Der Server bleibt flüssig, die Antworten
+      sind `rateLimited` oder bleiben aus.
+- [ ] A3: `Park.GetState` 20-mal schnell aufrufen. Die erste Antwort kommt, danach `nil`, nach 2
+      Sekunden wieder eine (Prüfung der Änderung an `Net.rateLimit`).
+- [ ] A4: `Park.Place` mit `"p0"`, `"p61"`, `"p01"`, `"P1"` und einer Zahl. Alles wird abgelehnt.
+
+### B. Duplikate und Race Conditions
+
+- [ ] B1: Denselben Dino in den Handel legen und gleichzeitig `Inventory.Sell` schicken. Der Verkauf
+      wird abgelehnt.
+- [ ] B2: Im Handel beide bestätigen und im selben Moment `Lab.Fuse` mit einem angebotenen Dino
+      schicken. Entweder Handel oder Fusion, nie beides. Die Dino-Zahl beider Spieler stimmt danach.
+- [ ] B3: `Inventory.Sell` mit derselben `uid` zweimal in einer Liste und zweimal direkt
+      hintereinander. Es gibt nur eine Gutschrift.
+- [ ] B4: `Lab.Fuse` mit `uidA == uidB`. Ablehnung.
+- [ ] B5: `Leveling.ConfirmFossilize` zweimal mit demselben Token. Nur das erste Mal wirkt.
+- [ ] B6: `SeasonPass.ClaimTier` für dieselbe Stufe zweimal schnell hintereinander. Eine Belohnung.
+- [ ] B7: `Draw.BuyPack` mit zu wenig Währung und mit vollem Inventar. Keine Währung weg, kein Dino.
+- [ ] B8: Während des Handels verlässt ein Spieler das Spiel genau in der Ausführung. Nach dem
+      erneuten Beitritt hat jeder Dino genau einen Besitzer.
+- [ ] B9: Handel offen, dann Gegnersuche starten, und umgekehrt. Nie beides gleichzeitig.
+- [ ] B10: Im Kampf `Battle.SetTeam`, `Lab.Fuse`, `Inventory.Sell` und `Leveling.PrepareFossilize`
+      mit einem Team-Dino. Alles wird abgelehnt.
+
+### C. Spielstand
+
+- [ ] C1: Mit demselben Konto in zwei Studio-Servern beitreten (oder schnell den Server wechseln).
+      Der zweite Server wartet auf den Lock. Kein Fortschritt geht verloren.
+- [ ] C2: Dino ziehen, sofort den Server stoppen. Nach dem Neustart ist der Dino da.
+- [ ] C3: DataStore-Fehler beim Laden erzwingen (zum Beispiel in `Data/MockDataStore.luau`). Der
+      Spieler kommt nicht mit einem leeren Stand ins Spiel und nichts wird überschrieben.
+- [ ] C4: Server stoppen, während ein Kampf läuft. Kein Spieler bekommt eine Niederlage oder einen
+      Sieg (Befund S9). Das Server-Log prüfen.
+- [ ] C5: Einen alten Spielstand (frühere Schema-Version) laden. Die Migration läuft, nichts fehlt.
+
+### D. Käufe (erst mit echten IDs möglich)
+
+- [ ] D1: Dev-Product kaufen. Genau eine Gutschrift. Danach neu beitreten: keine zweite Gutschrift.
+- [ ] D2: Dev-Product kaufen und im Moment der Bestätigung das Spiel verlassen. Die Gutschrift kommt
+      beim nächsten Beitritt, genau einmal.
+- [ ] D3: Gamepass über den Shop kaufen. Er ist sofort aktiv. Im Server-Log steht
+      `[Monetization] Gamepass "<Schlüssel>" im Spiel gekauft`.
+- [ ] D4: Kauf-Fenster öffnen und abbrechen. Meldung "Kauf abgebrochen.", kein Pass.
+- [ ] D5: Die Fälschung nachstellen. Im Client-Fenster mit erhöhten Rechten (Studio-Befehlsleiste)
+      `game:GetService("MarketplaceService"):SignalPromptGamePassPurchaseFinished(game.Players.LocalPlayer, <ID>, true)`
+      aufrufen, einmal ohne vorheriges Kauf-Fenster und einmal direkt nach `RequestPurchase`.
+      Erwartet ohne Fenster: Warnung im Server-Log, kein Pass. Mit Fenster: Das Ergebnis zeigt, ob das
+      Restrisiko aus S1 echt ist. Hinweis: Das Studio sagt nicht sicher, was ein Exploit im
+      Live-Spiel kann.
+- [ ] D6: Gamepass ausserhalb des Spiels kaufen (Webseite), dann beitreten. Der Pass ist nach der
+      Abfrage beim Beitritt aktiv.
+- [ ] D7: `Monetization.RequestPurchase` mit unbekanntem Schlüssel, mit schon besessenem Pass und
+      ohne vorherige Chancen-Anzeige bei einem Glücks-Angebot. Antworten `unknownKey`,
+      `alreadyOwned`, `oddsRequired`.
+
+### E. Kampf, Gegnersuche, Glück
+
+- [ ] E1: `Battle.Tap` mit einer Zeit weit in der Zukunft und weit in der Vergangenheit. Der Treffer
+      wird mit der gedeckelten Zeit bewertet, nie besser.
+- [ ] E2: `Battle.Tap` für einen Kreis, der noch nicht dran ist, und zweimal für denselben Kreis.
+      Keine doppelte Wertung.
+- [ ] E3: `Battle.Tap` mit einer fremden oder alten `battleId`. Keine Wirkung.
+- [ ] E4: Ein Skript, das jeden Kreis mit genau gleichem Abstand tippt. Der Makro-Schutz greift
+      (Befund S3: mit etwas Zufall greift er nicht).
+- [ ] E5: Zwei Konten, eines gibt sofort auf. Notieren, was der Sieger bekommt, und wie oft das pro
+      Stunde geht (Befund S2).
+- [ ] E6: Zwei Konten, eines tippt nie. Prüfen, ob sie sofort wieder gegeneinander gelost werden
+      (Befund S2).
+- [ ] E7: Freundeskampf gewinnen. Kein Glück, keine Währung, kein Sieg in der Bestenliste.
+- [ ] E8: Einen Spieler einladen, zurückziehen, sofort wieder einladen. Die zweite Einladung wird 30
+      Sekunden lang abgelehnt. Nach einem angenommenen Kampf geht die nächste Einladung sofort.
+- [ ] E9: In der Suche das Team gegen drei schwache Dinos tauschen. Der Gegner passt zum neuen Team.
+- [ ] E10: Im Client nach dem Stärkewert suchen (Attribute, Remote-Daten). Er taucht nirgends auf.
+
+### F. Position und Teleport
+
+- [ ] F1: Ohne VIP-Pass den VIP-Prompt auslösen, auch aus grosser Entfernung (in der Befehlsleiste
+      `prompt:InputHoldBegin()` auf dem `ZonePrompt` der Zone `VipLounge`). Kein Teleport.
+- [ ] F2: `Park.Visit` mit der eigenen UserId, einer fremden, einer nicht vorhandenen und einer
+      Kommazahl. Nur offene Parks sind erreichbar.
+- [ ] F3: `Park.Visit` im Kampf und im Handel. Ablehnung.
+- [ ] F4: `Park.Visit` 10-mal schnell auf verschiedene Ziele. Der Charakter landet im letzten Ziel
+      und fällt nicht durch den Boden.
+- [ ] F5: `Draw.RequestDraw` weit weg vom Portal (Befund S7). Heute klappt das. Entscheiden, ob das
+      so bleiben soll.
+- [ ] F6: Der Park-Besitzer verlässt das Spiel, während ein Besucher da ist. Der Besucher steht
+      danach in der Lobby.
+
+## 7. Regeln für neuen Code
+
+1. Ein Remote nimmt nie einen Wert an, den der Server selbst ausrechnen kann.
+2. Jeder Handler prüft Typ, Länge und Bereich und ruft `Net.rateLimit` auf.
+3. Zwischen "prüfen" und "ändern" wird nie gewartet. Alles, was beides braucht, läuft über eine
+   Operation in `Data/ProfileOps.luau`.
+4. Robux-Wirkungen kommen nur aus `ProcessReceipt` oder aus einer Besitz-Abfrage bei Roblox. Ein
+   Ereignis, das der Client beeinflussen kann, ist kein Beweis.
+5. Die Position eines Spielers ist kein Beweis. Was Wert hat, prüft Besitz oder Zustand.
+6. Kauf-Dialoge öffnet nur der Server (`Monetization.RequestPurchase`).

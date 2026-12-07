@@ -809,19 +809,22 @@ local HybridStats: { [string]: Types.HybridStat } = {
 		tags = { "Land", "Kreide", "Riese" },
 	},
 	-- 65. Dreadnoughtus + Ankylosaurus: gepanzerter Riese
+	-- Agent 36: auf Legendär gehoben, weil Dreadnoughtus seit 07.12.2026 Legendär ist (Regel: Seltenheit des
+	-- selteneren Elternteils). Umrechnung wie bei den hochgestuften Dinos: A/V × 1,46/1,33, HP × (1,46 × 1,238)/(1,33 × 1,167),
+	-- Tempo +3, power 3,4 − 0,5 + 0,1, Shield 0,35 + 0,03 × 4. Vorher Episch: HP 2400, A 111, V 142, T 93, power 2,7, Shield 0,44.
 	Dreadnokylus = {
-		rarity = "Epic",
-		hp = 2400,
-		attack = 111,
-		defense = 142,
-		speed = 93,
+		rarity = "Legendary",
+		hp = 2790,
+		attack = 122,
+		defense = 156,
+		speed = 96,
 		special = {
 			id = "Panzerberg",
 			name = "Panzerberg",
 			description = "Wird zum gepanzerten Berg und nimmt kurz viel weniger Schaden.",
-			power = 2.7,
+			power = 3.0,
 			type = "Shield",
-			params = { pct = 0.44, duration = 3 },
+			params = { pct = 0.47, duration = 3 },
 		},
 		passive = {
 			id = "StatBonus",
