@@ -6,11 +6,20 @@ Agent 23. Code: `src/server/Services/LeaderboardService/` (`init.luau`, `Scores.
 
 | ID | Anzeige | Wert | Quelle im Profil | OrderedDataStore |
 |---|---|---|---|---|
-| `Wins` | Meiste Siege | Gesamtsiege | `battle.wins` | `DinoLB_Wins_v1` |
+| `Wins` | Meiste Siege | belohnte Siege (Fehler-Runde C) | `stats.rewardedWins` (Ersatz: `battle.wins`) | `DinoLB_Wins_v1` |
 | `Collection` | Seltenste Sammlung | Sammlungswert (Formel unten) | berechnet aus `dinos`, auch als `stats.rarityScore` gespeichert | `DinoLB_Collection_v1` |
 | `Level` | Höchstes Dino-Level | höchstes je erreichtes Level | `stats.highestLevel` (pflegt der Daten-Dienst) | `DinoLB_Level_v1` |
 
 Schlüssel im Store = `tostring(UserId)`. Der Store-Name darf nach dem Start nicht geändert werden. Wer die Listen zurücksetzen will, erhöht bewusst das Suffix (`_v2`); der Dienst schreibt dann alle Werte von selbst neu (siehe "Was schon geschrieben ist").
+
+**Meiste Siege (Fehler-Runde C):** Es zählen nur Siege, die eine Belohnung bekommen. `BattleService.grantRewards`
+erhöht nach `Data.recordBattleResult` den Zähler `profile.stats[Leaderboards.wins.statKey]` (`rewardedWins`, über
+`Data.incrementStat`), wenn der Sieg nicht `rewards.noReward` ist. Nicht gezählt: Tagesgrenzen (pro Gegner, Bot, Raid),
+Aufgeben/Verlassen ohne Mindestdauer oder Schaden, Gegner hat nicht getippt (AFK), Freundeskämpfe (zählen gar nicht
+in die Bilanz). `battle.wins` zählt weiter jeden Sieg (eigene Bilanz, Tutorial, Abzeichen).
+Alter Spielstand ohne Zähler: Die Liste zeigt bis zum nächsten Sieg `battle.wins` (`Scores.winsValue`). Beim nächsten
+Sieg setzt BattleService den Zähler einmal auf die bisherigen Siege (`battle.wins - 1`, ohne den gerade gezählten)
+und zählt ab da nur belohnte. Alte unbelohnte Siege bleiben also drin (kein Rückrechnen möglich).
 
 Gleichstand: Ein OrderedDataStore kann Gleichstände nicht auflösen; bei gleichem Wert ist die Reihenfolge Zufall. Das trifft vor allem Level 999 (Max-Level). Bei Bedarf später den Wert um einen zweiten Teil erweitern (z. B. `level * 1000 + Fossilien-Anzahl`).
 
@@ -23,7 +32,7 @@ Sammlungswert = Summe der Kartenwerte aller VERSCHIEDENEN Karten im Inventar
 
 - Eine Karte ist die Kombination **Dino-ID + Variante**. Jede Kombination zählt **einmal**, egal wie viele Kopien (Level und Fossil zählen nicht).
 - Es zählt der **aktuelle Besitz** (Inventar), nicht das Lexikon. Verkaufte, fusionierte oder getauschte Karten zählen nicht mehr (der Wert kann also auch sinken).
-- Seltenheit eines Hybriden = `HybridStats.rarity`, eines Fantasy-Dinos = `FantasyDinos.rarity`.
+- Seltenheit eines Hybriden = `HybridStats.rarity`. (Fantasy-Dinos gibt es seit Fehler-Runde C nicht mehr, `docs/ABGLEICH.md` V4.)
 
 Werte (aus `Rarities.luau` und `Leaderboards.luau`, beide änderbar):
 
@@ -35,7 +44,7 @@ Werte (aus `Rarities.luau` und `Leaderboards.luau`, beide änderbar):
 |---|---|---|---|---|---|---|---|
 | `variantFactor` | 1 | 1,5 | 2 | 3 | 4 | 6 | 10 |
 
-Beispiele: Ein normaler Legendär-Dino zählt 120. In Gold sind es 120 × 1,5 = 180. Ein Secret-Fantasy-Dino als Rainbow zählt 2500 × 10 = 25'000.
+Beispiele: Ein normaler Legendär-Dino zählt 120. In Gold sind es 120 × 1,5 = 180. Ein Secret-Dino als Rainbow zählt 2500 × 10 = 25'000.
 
 Warum fair (nicht durch Masse an Gewöhnlichen schlagbar):
 
@@ -192,6 +201,7 @@ Auch dann gilt: nur lesen, die zurückgegebene Tabelle nicht ändern.
 | Studio-Modus | `auto` |
 | Varianten-Faktoren | 1 / 1,5 / 2 / 3 / 4 / 6 / 10 |
 | `collection.topN` | 0 (alle verschiedenen Karten) |
+| `wins.statKey` (Zähler "Meiste Siege") | `rewardedWins` |
 | Obergrenze Wert | 1e15 |
 
 ## Unsicherheiten

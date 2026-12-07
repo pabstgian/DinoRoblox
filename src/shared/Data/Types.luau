@@ -48,19 +48,7 @@ export type HybridStat = {
 
 export type Stats = { hp: number, attack: number, defense: number, speed: number }
 
-export type FantasyDino = {
-	id: string,
-	name: string,
-	portal: string,
-	rarity: string,
-	baseDinoId: string,
-	fantasyTheme: string,
-	stats: Stats,
-	special: Special,
-	fact: string,
-	diet: string,
-	tags: { string },
-}
+-- Fehler-Runde C: Typ FantasyDino entfernt (Fantasy-Dinos gibt es nicht mehr, docs/ABGLEICH.md V4).
 
 export type SpecialTypeInfo = {
 	usage: { string },

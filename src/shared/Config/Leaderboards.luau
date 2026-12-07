@@ -29,7 +29,7 @@ local list: { BoardDef } = {
 	{
 		id = "Wins",
 		displayName = "Meiste Siege",
-		description = "Gesamtzahl der gewonnenen Kämpfe.",
+		description = "Gewonnene Kämpfe mit Belohnung. Freundeskämpfe, Siege nach zu früher Aufgabe oder Untätigkeit des Gegners und Siege über dem Tageslimit zählen nicht.",
 		unitLabel = "Siege",
 		storeName = "DinoLB_Wins_v1",
 	},
@@ -68,6 +68,19 @@ Leaderboards.topCount = 100
 
 --- Obergrenze für gespeicherte Werte (OrderedDataStore verträgt bis 2^63, wir bleiben weit darunter).
 Leaderboards.maxValue = 1e15
+
+--[[
+	"Meiste Siege" (Fehler-Runde C): zählt nur Siege MIT Belohnung. BattleService erhöht dafür den Zähler
+	profile.stats[statKey] (Data.incrementStat), wenn ein Sieg belohnt wird. Nicht gezählt werden Siege mit
+	rewards.noReward (Tagesgrenzen pro Gegner/Bot/Raid, Aufgabe/Verlassen ohne Mindestdauer oder Schaden,
+	Gegner hat nicht getippt) und Freundeskämpfe (ohne Belohnung, ohne Bilanz). profile.battle.wins zählt
+	weiterhin jeden Sieg (eigene Bilanz).
+	Alter Spielstand ohne Zähler: die Liste zeigt bis zum nächsten Kampf profile.battle.wins; beim nächsten
+	Sieg setzt BattleService den Zähler auf die bisherigen Siege und zählt ab da nur belohnte.
+]]
+Leaderboards.wins = {
+	statKey = "rewardedWins",
+}
 
 --- Verhalten in Roblox Studio.
 ---   "auto" = Zugriff prüfen; ohne API-Zugriff werden die Bestenlisten sauber deaktiviert (Log).

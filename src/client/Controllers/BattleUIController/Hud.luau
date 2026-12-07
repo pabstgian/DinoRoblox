@@ -463,6 +463,8 @@ function Hud:_buildButtons()
 		Parent = root,
 	})
 	Util.round(block)
+	-- Fehler-Runde C: kein allgemeiner Klick-Sound (SoundController-Haken), Block hat eigene Sounds.
+	block:SetAttribute("AutoClickSound", false)
 	self.blockStroke = Util.stroke(block, C.text, 3, 0.2)
 	Util.create("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 10, Parent = block })
 	Util.create("UIPadding", {
@@ -537,6 +539,8 @@ function Hud:_buildButtons()
 		Parent = root,
 	})
 	Util.round(super)
+	-- Fehler-Runde C: kein allgemeiner Klick-Sound (SoundController-Haken), Super hat eigene Sounds.
+	super:SetAttribute("AutoClickSound", false)
 	self.superStroke = Util.stroke(super, C.super, 3, 0.2)
 	Util.create("UITextSizeConstraint", { MaxTextSize = 28, MinTextSize = 10, Parent = super })
 	Util.create("UIPadding", {
@@ -578,6 +582,7 @@ function Hud:_buildConfirm()
 		ZIndex = 80,
 		Parent = self.root,
 	})
+	overlay:SetAttribute("AutoClickSound", false) -- Hintergrund-Fänger: kein Klick-Sound (Fehler-Runde C)
 	local box: Frame = Util.create("Frame", {
 		BackgroundColor3 = C.window,
 		AnchorPoint = Vector2.new(0.5, 0.5),

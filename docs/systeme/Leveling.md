@@ -13,7 +13,7 @@ local Leveling = function() return require(script.Parent.LevelingService) end
 | Funktion | Zweck |
 |---|---|
 | `addXp(player, uid, amount): (newLevel, leveledUp, errorCode?)` | XP vergeben (Kampf nach jedem Kampf für die 3 Team-Dinos). Mehrere Level-Ups auf einmal möglich, Deckel 999. Kein Remote dafür. |
-| `getStats(dinoInstance): {hp, attack, defense, speed}` | Kampfwerte inkl. Basiswerte (Dino/Hybrid/Fantasy), Level, Variante, Fossil-Bonus. `dinoInstance` = Profil-Eintrag (`dinoId`, `level`, `variant`, `fossilized`). |
+| `getStats(dinoInstance): {hp, attack, defense, speed}` | Kampfwerte inkl. Basiswerte (Dino/Hybrid), Level, Variante, Fossil-Bonus. `dinoInstance` = Profil-Eintrag (`dinoId`, `level`, `variant`, `fossilized`). |
 | `LevelUp:Connect(function(player, info))` | Signal bei jedem Level-Up (Inhalt wie Remote `LevelUp`). |
 | `Fossilized:Connect(function(player, info))` | Signal nach erfolgreichem Fossilisieren. |
 

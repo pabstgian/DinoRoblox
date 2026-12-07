@@ -10,7 +10,7 @@
 	    info.special  { name, description, power, type }?
 	    info.passive  { description }?   (nur Hybride)
 	    info.fact     string?
-	    info.kind     "Dino" | "Hybrid" | "Fantasy" | nil
+	    info.kind     "Dino" | "Hybrid" | nil
 	    info.xpNeeded XP bis zum nächsten Level (0 bei Maximum)
 ]]
 

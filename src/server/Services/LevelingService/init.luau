@@ -133,10 +133,6 @@ local function getDisplayName(dinoId: string): string
 	if hybridDef then
 		return hybridDef.displayName
 	end
-	local fantasy = SharedData.FantasyDinos[dinoId]
-	if fantasy then
-		return fantasy.name
-	end
 	return dinoId
 end
 
@@ -179,7 +175,7 @@ local function placeholderStats(level: number, fossilized: boolean, variant: str
 	return Leveling.computeStats(base, level, fossilized, variant)
 end
 
---- Kampfwerte eines Dinos inkl. Basiswerte (Dino/Hybrid/Fantasy), Level, Fossil-Bonus und Variante.
+--- Kampfwerte eines Dinos inkl. Basiswerte (Dino/Hybrid), Level, Fossil-Bonus und Variante.
 --- `dinoInstance` ist ein Eintrag aus dem Profil (dinoId, level, variant, fossilized).
 --- Passiv-Effekte der Hybride sind nicht eingerechnet (Sache des Kampfsystems).
 --- Unbekannte oder kaputte Eingabe: Platzhalterwerte und eine Warnung (einmal pro ID).

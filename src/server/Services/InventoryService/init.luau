@@ -108,10 +108,7 @@ local function getDinoName(dinoId: string): string
 	if def then
 		return def.displayName
 	end
-	local fantasy = GameData.FantasyDinos[dinoId]
-	if fantasy then
-		return fantasy.name
-	end
+	-- Fehler-Runde C (docs/ABGLEICH.md V4): Fantasy-Dinos entfernt.
 	local hybrid = Hybrids.get(dinoId)
 	if hybrid then
 		return hybrid.displayName
@@ -400,7 +397,6 @@ function InventoryService.getInventory(player: Player): { [string]: any }?
 			level = dino.level,
 			xp = dino.xp,
 			isHybrid = dino.isHybrid == true,
-			isFantasy = GameData.FantasyDinos[dino.dinoId] ~= nil,
 			fossilized = dino.fossilized == true,
 			obtainedAt = dino.obtainedAt,
 			locked = dino.locked == true,

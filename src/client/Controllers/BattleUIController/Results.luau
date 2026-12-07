@@ -86,6 +86,7 @@ function Results:show(result: any)
 		ZIndex = 90,
 		Parent = self.parent,
 	})
+	overlay:SetAttribute("AutoClickSound", false) -- Hintergrund-Fänger: kein Klick-Sound (Fehler-Runde C)
 	self.overlay = overlay
 	local window: Frame = Util.create("Frame", {
 		BackgroundColor3 = C.window,

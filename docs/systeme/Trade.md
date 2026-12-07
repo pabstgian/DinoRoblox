@@ -166,7 +166,7 @@ Dino (vollständig, die UI muss nichts nachschlagen):
 ```lua
 {
     uid, dinoId, name,                      -- name = Anzeigename der Art
-    kind = "Dino" | "Hybrid" | "Fantasy",
+    kind = "Dino" | "Hybrid",
     rarity = "Legendary", rarityName = "Legendär", rarityOrder = 5,
     variant = "Gold", variantName = "Gold",
     level = 37, fossilized = false, isHybrid = false,

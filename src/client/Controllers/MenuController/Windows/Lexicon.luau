@@ -2,7 +2,7 @@
 --[[
 	Windows/Lexicon.luau – Dino-Lexikon (Agent 28).
 
-	Sammelbuch aller Dinos, Fantasy-Dinos und Hybride mit je 7 Varianten. Nicht gefundene Einträge zeigen nur die
+	Sammelbuch aller Dinos und Hybride mit je 7 Varianten. Nicht gefundene Einträge zeigen nur die
 	Silhouette, "???", die Nummer und das Zeitalter (keine Seltenheit, keine Werte, keine Eltern; docs/systeme/Lexicon.md).
 	Gefundene Einträge zeigen Modell, Name, Seltenheit, Werte, Fakt, Hybrid-Eltern und die gefundenen Varianten.
 

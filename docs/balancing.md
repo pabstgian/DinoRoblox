@@ -6,11 +6,10 @@ Agent 2 (Stats & Fakten). Daten in `src/shared/Data/`:
 |---|---|
 | `DinoStats.luau` | 124 Dinos (100 aus dem Prompt + 24 Eiszeit-/Känozoikum-Tiere, Abschnitt 4a): Seltenheit, Rolle, HP/Angriff/Verteidigung/Tempo (Level 1), Spezialfähigkeit, echter Fakt, bodyPlan, Ernährung, Tags |
 | `HybridStats.luau` | 50 Hybride (Auswahl aus den 100 des Prompts): Seltenheit, Werte, Spezialfähigkeit, Passiv (maschinenlesbar), Fantasie-Text, Ernährung, Tags |
-| `FantasyDinos.luau` | leer (Fantasy-Dinos entfernt 07.12.2026), bleibt für spätere Event-Dinos |
 | `SpecialTypes.luau` | Katalog aller 31 Effekt-Typen (Spezial und Passiv) mit Parametern |
 | `Balance.luau` | Regeln und Zahlen, nach denen die Werte erzeugt wurden, plus Level-Skalierung, Stärkewert-Vorschlag und Kampf-Empfehlungen |
 | `Types.luau` | gemeinsame Luau-Typen |
-| `init.luau` | bündelt alles: `Data.DinoStats`, `Data.getBaseStats(id)`, `Data.getStatsAtLevel(id, level)`, `Data.getSpecial(id)`, `Data.getPassive(id)`, `Data.getFact(id)`, `Data.getTags(id)`, `Data.getFantasyPool(portal, rarity)` |
+| `init.luau` | bündelt alles: `Data.DinoStats`, `Data.getBaseStats(id)`, `Data.getStatsAtLevel(id, level)`, `Data.getSpecial(id)`, `Data.getPassive(id)`, `Data.getFact(id)`, `Data.getTags(id)` |
 
 Die IDs folgen der Namensregel aus `AGENTEN_KONTEXT.md` (z. B. `TyrannosaurusRex`, `Rexatops`). Namen, Portale, Hybrid-Eltern und Zieh-Chancen stehen bei Agent 1 in `src/shared/Config/` und werden hier nicht doppelt gepflegt. Fantasy-Dinos gibt es derzeit keine (Abschnitt 7).
 
@@ -194,7 +193,7 @@ Regeln:
 
 ## 7. Fantasy-Dinos (entfernt)
 
-Die 11 Fantasy-Dinos mit Namenszusatz (Lava-Dimetrodon, Geister-Herrerasaurus, Morgenrot-Eoraptor, Kristall-Stegosaurus, Frost-Cryolophosaurus, Gewitter-Brachiosaurus, Zeitriss-Allosaurus, Meteor-Rex, Sturm-Quetzalcoatlus, Tiefsee-Mosasaurus, Polarlicht-Spinosaurus) sind am 07.12.2026 auf Wunsch des Designers entfernt worden. `Data/FantasyDinos.luau` ist eine leere Tabelle und bleibt für spätere Event-Dinos (Format `Types.FantasyDino`). Mythisch und Secret siehe Abschnitt 4.
+Die 11 Fantasy-Dinos mit Namenszusatz (Lava-Dimetrodon, Geister-Herrerasaurus, Morgenrot-Eoraptor, Kristall-Stegosaurus, Frost-Cryolophosaurus, Gewitter-Brachiosaurus, Zeitriss-Allosaurus, Meteor-Rex, Sturm-Quetzalcoatlus, Tiefsee-Mosasaurus, Polarlicht-Spinosaurus) sind am 07.12.2026 auf Wunsch des Designers entfernt worden. Seit der Fehler-Runde C sind auch die Reste im Code entfernt (`Data/FantasyDinos.luau`, Typ `FantasyDino`, `Data.getFantasyPool`, `Portals.fantasyDinoIds`; `docs/ABGLEICH.md` V4). Spätere Event-Dinos sind normale Einträge in `DinoStats` mit Zeitraum in `Config/Limited.luau`. Mythisch und Secret siehe Abschnitt 4.
 
 ## 8. Level-Skalierung bis 999
 
@@ -272,8 +271,8 @@ Grund: Spezial und Super machen rund die Hälfte des Schadens aus, und Kombo und
 
 ## 11. Hinweise für andere Agenten
 
-- **Agent 1 (Config):** `fantasyDinoIds` in den Portalen sind leer; Mythisch/Secret kommen aus `dinoIds` über die Seltenheit in `DinoStats`. Hybrid-Seltenheiten stehen hier und nicht in der Config.
-- **Agent 15 (Ziehen):** Alle Stufen kommen aus `DinoStats` (Mythisch/Secret sind echte Dinos); `FantasyDinos` ist leer.
+- **Agent 1 (Config):** Mythisch/Secret kommen aus `dinoIds` über die Seltenheit in `DinoStats` (`fantasyDinoIds` seit Fehler-Runde C entfernt). Hybrid-Seltenheiten stehen hier und nicht in der Config.
+- **Agent 15 (Ziehen):** Alle Stufen kommen aus `DinoStats` (Mythisch/Secret sind echte Dinos).
 - **Agent 16 (Kampf):** Der Katalog `SpecialTypes.luau` ist die vollständige Liste der Effekte. Jeder `special.type` und jeder `passive.id` ist dort enthalten, auch ihre Parameter. `ArenaBonus` und `Regen` mit `arenas` brauchen einen Arena-Typ pro Kampf (offener Wert: Land, Wasser oder Luft, zufällig).
 - **Agent 24 (Matchmaking):** Vorschlag `Balance.strengthValue`. Die additive Config-Formel passt nicht zu den Kampfwerten (siehe Abschnitt 8).
 - **Modell-Pakete:** Die Gruppen stehen in Abschnitt 5. Fantasy-Modelle gibt es derzeit keine; Grösse pro Dino über `Config/ModelSizes.luau`.

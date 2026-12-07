@@ -89,7 +89,7 @@ und 50 Hybride (`Config/Hybrids.luau`, Auswahl der 50 auffälligsten). Fantasy-D
 
 | Wer (Agent) | Funktion / Datei | Zweck |
 |---|---|---|
-| `MatchmakingService` (24) | `MatchmakingService.join(player, mode)`, `.leave(player)`, Remotes in `docs/systeme/Matchmaking.md` | ersetzt die Test-Warteschlange in `BattleService` (dort `testQueue`); startet Kämpfe über `BattleService.startBattle(spec)` |
+| `MatchmakingService` (24) | `MatchmakingService.join(player, mode)`, `.leave(player)`, Remotes in `docs/systeme/Matchmaking.md` | ersetzt die Test-Warteschlange in `BattleService` (seit Fehler-Runde C entfernt); startet Kämpfe über `BattleService.startBattle(spec)` |
 | | `MatchmakingService.getStrength(player): number` | versteckter Stärkewert (nie an den Client senden) |
 | `LobbyService` (27) | baut die Lobby-Welt per Code beim Serverstart; legt `workspace.Lobby` an mit Teilen `LobbySpawn` (SpawnLocation) und Interaktions-Zonen als `Model` mit Attribut `Zone` = `"Portal_Trias"`, `"Portal_Jura"`, `"Portal_Kreide"`, `"Portal_Eiszeit"`, `"Battle"`, `"Lab"`, `"Park"`, `"Trade"`, `"Shop"`, `"VipLounge"`, `"Leaderboards"`, `"Lexicon"` | Client: `ProximityPrompt` in jeder Zone mit Attribut `Zone`; die UI-Controller hören auf `ProximityPrompt.Triggered` mit ihrem Zonen-Namen (über `LobbyController.onZone(name, fn)`) |
 | `LobbyController` (27) | `LobbyController.onZone(zoneName, fn)` | UI-Agenten melden sich an; Fallback: HUD-Knöpfe von Agent 28 |
@@ -145,3 +145,31 @@ Lose Enden aus `docs/ABGLEICH.md` (V1, V3, V5, Grössenschild, limitierte Dinos,
 Menüs 10–19 (`DinoMenus` 10, Lobby-Meldung 12, Tutorial 15), Zieh-UI 20–29, Kampf-UI 30–39 (Lobby 30, Kampf 32,
 Kampf-Tipp des Tutorials 34, Popup 35), Meldungen (`DinoToasts`) 100.
 Werte: `UI/Theme.luau`, `DrawUIController/Settings.luau`, `BattleUIController/Settings.luau`, `Config/Tutorial.luau`.
+
+---
+
+# Ergänzungen der Fehler-Runde C (07.12.2026)
+
+Regler, Team-Vorschlag, fairer erster Kampf, Bestenliste, Klick-Sound, toter Code (`docs/ABGLEICH.md` V2, V4).
+Alles ungetestet in Studio.
+
+## Verträge
+
+| Wer | Funktion / Datei | Zweck |
+|---|---|---|
+| `UI/TeamSuggest` (Client, neu) | `pick(dinos, teamSize?) -> { uid }`, `isCandidate(dino)`, `stronger(a, b)`, `isSame(current, suggestion)`, `defaultTeamSize` | "stärkstes Team": Seltenheit (`rarityOrder`) absteigend, dann Level, dann uid; Dinos mit `inTrade` nicht. Gemeinsam für Team-Fenster (Knopf "Vorschlag", über `ctx.TeamSuggest`) und TutorialController |
+| `Config/Sounds` | `Sounds.autoClick = { enabled, attribute = "AutoClickSound" }` | SoundController spielt `click` bei jedem `GuiButton.Activated` unter `PlayerGui`. Attribut `AutoClickSound = false` am Knopf schaltet das ab (Kit setzt es selbst, wo es den Klick schon spielt). Doku `docs/systeme/Sound.md` |
+| `MenuController/Windows/Settings` | Abschnitt "Ton": `masterVolume`, `musicVolume`, `sfxVolume` über `State.setSetting` | Regler wirken sofort (SoundController hört auf `State.on("settings")`). Nur pro Sitzung; der Server hat keine Settings-Whitelist und kein Settings-Remote |
+| `MatchmakingService` | fragt `TutorialService.getFirstBattleSettings(player)` beim `join` und in jedem Takt | erster Kampf im Tutorial: nur Bot (`preferBot`), nach 5 s, Stärke × 0,85, Können 0,3 (`Config/Tutorial.firstBattle`) |
+| `TutorialService` | `getFirstBattleSettings(player)` | nil, sobald der Spieler einen Kampf beendet hat (Sitzung oder `battle.wins + battle.losses > 0`) |
+| `Config/Leaderboards` | `Leaderboards.wins = { statKey = "rewardedWins" }` | "Meiste Siege" zählt nur belohnte Siege: `BattleService` erhöht `profile.stats.rewardedWins` (`Data.incrementStat`), `LeaderboardService/Scores.winsValue(profile)` liest ihn (Ersatz `battle.wins`) |
+| `server/Main.server.luau` | `Data.setDinoIdValidator(fn)` vor dem Laden der Services | Spielstand lehnt unbekannte Dino-/Hybrid-IDs ab (`unknownDinoId`). Gültig: `Shared.Data.DinoStats`, `HybridStats` |
+
+## Entfernt (toter Code, `docs/ABGLEICH.md` V4)
+
+- `BattleService`: Test-Warteschlange (`queue`, `processQueue`, `sendQueueState`, `removeFromQueue`, `dropFromQueue`);
+  `Battle.JoinQueue`/`LeaveQueue` leiten nur noch an MatchmakingService weiter. `Config.Battle.testQueue` entfernt.
+- `CompanionService`: `setAll` und Remote `Companion.SetAll`.
+- Fantasy-Dinos: `Shared/Data/FantasyDinos.luau` (gelöscht), `Data.FantasyDinos`, `Data.getFantasyPool`, Typ
+  `FantasyDino`, `Portals.fantasyDinoIds`/`getFantasyDinoIds`, Lexikon-Kategorie `Fantasy`, Feld `isFantasy` in
+  `Draw.Result`-Karten und `Inventory`-Einträgen, Art `"Fantasy"` in `TradeService/DinoView` und `DinoInfo`.

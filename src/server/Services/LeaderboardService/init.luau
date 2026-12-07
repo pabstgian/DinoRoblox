@@ -2,7 +2,8 @@
 --[[
 	LeaderboardService – drei globale Bestenlisten (OrderedDataStore), Server-Seite.
 
-	  Wins        Meiste Siege              profile.battle.wins
+	  Wins        Meiste Siege              profile.stats.rewardedWins (nur belohnte Siege, setzt BattleService;
+	                                        Fehler-Runde C. Alter Spielstand ohne Zähler: profile.battle.wins)
 	  Collection  Seltenste Sammlung        Summe der Kartenwerte aller verschiedenen Karten (Scores.luau)
 	  Level       Höchstes Dino-Level       profile.stats.highestLevel
 

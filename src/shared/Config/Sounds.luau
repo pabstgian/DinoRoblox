@@ -106,6 +106,20 @@ Sounds.sfx = {
 --- Beim Start alle Plätze mit ID vorladen (ContentProvider:PreloadAsync), damit der erste Klang nicht hängt.
 Sounds.preload = true
 
+--[[
+	Klick-Sound für ALLE Knöpfe (Fehler-Runde C), auch ausserhalb von UI/Kit (Kampf-UI, Zieh-UI, Tutorial):
+	Der SoundController hängt sich an jeden GuiButton im PlayerGui (Activated) und spielt den Platz "click".
+	Ausgelassen werden Knöpfe mit
+	  - Attribut `attribute` = false (UI/Kit setzt es dort, wo Kit den Klick selbst spielt; Kombo-Kreise,
+	    Block, Super und Vollbild-Fänger der Kampf-/Zieh-UI setzen es, weil sie eigene Sounds haben),
+	  - Attribut "Disabled" = true (gesperrter Kit-Knopf).
+	enabled = false: nur noch die Kit-Knöpfe klicken (wie vor der Fehler-Runde C).
+]]
+Sounds.autoClick = {
+	enabled = true,
+	attribute = "AutoClickSound",
+}
+
 ---------------------------------------------------------------------------
 -- Plätze (Schlüssel = Name im Code). Alle IDs leer = stumm, bis der Designer sie einträgt.
 ---------------------------------------------------------------------------
@@ -116,7 +130,7 @@ Sounds.list = {
 	battleMusic = { id = "", group = "music", volume = 0.5, looped = true }, -- solange InBattle = true
 
 	-- Menü --------------------------------------------------------------
-	click = { id = "", volume = 0.4, cooldown = 0.05 }, -- jeder Knopf aus UI/Kit (Kit.button, Kit.new onClick)
+	click = { id = "", volume = 0.4, cooldown = 0.05 }, -- jeder Knopf (UI/Kit selbst, alle anderen über Sounds.autoClick)
 	purchase = { id = "", volume = 0.7 }, -- Kauf erfolgreich (Monetization.PurchaseResult)
 	error = { id = "", volume = 0.5, cooldown = 0.3 }, -- Fehler / Kauf fehlgeschlagen / Hinweis "geht nicht"
 	levelUp = { id = "", volume = 0.7, cooldown = 0.5 }, -- Level-Aufstieg eines Dinos (Leveling.LevelUp)

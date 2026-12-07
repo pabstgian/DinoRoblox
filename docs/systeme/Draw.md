@@ -10,7 +10,7 @@ Dateien:
 | `src/shared/Config/Draw.luau` | Cooldowns, Triple/Auto/Fast Open, Ansagen, Texte, Inventar-Werte |
 | `src/shared/Config/Packs.luau` | Packs (Preise kommen aus `Economy.packs`) |
 | `src/shared/Config/Variants.luau` | Varianten-Chancen (fest, ein einziger Wurf) |
-| `src/shared/Config/Portals.luau` | Kartenpools + `fantasyDinoIds` (Mythisch/Secret) |
+| `src/shared/Config/Portals.luau` | Kartenpools (`dinoIds`, alle Seltenheiten inkl. Mythisch/Secret) |
 
 Der Server entscheidet alles. Der Client schickt nur Wünsche und zeigt an.
 
@@ -35,8 +35,8 @@ Der Server entscheidet alles. Der Client schickt nur Wünsche und zeigt an.
 5. Ergebnis `Draw.Result` an den Spieler, Ansage bei Legendär und seltener, bei Episch und seltener
    sofort `task.spawn(Data.saveNow)` (Verbindungsabbruch/Absturz → Karte bleibt).
 
-Pools: echte Dinos aus `Portals.dinoIds` mit Seltenheit aus `Data/DinoStats`, Mythisch/Secret aus
-`Portals.fantasyDinoIds` + `Data.getFantasyPool` (beim Start abgeglichen, Abweichungen im Log).
+Pools: echte Dinos aus `Portals.dinoIds` mit Seltenheit aus `Data/DinoStats`, auch Mythisch/Secret
+(Fantasy-Dinos, `fantasyDinoIds` und `Data.getFantasyPool` sind seit Fehler-Runde C entfernt, `docs/ABGLEICH.md` V4).
 Ist der Pool einer Seltenheit leer, fällt der Zug auf die nächsthäufigere Seltenheit zurück; die
 Chancen-Anzeige rechnet das ehrlich mit ein. Aktuell sind alle Pools gefüllt
 (Trias 5/4/3/2/1/2/1, Jura 10/8/6/4/3/3/1, Kreide 16/13/11/8/6/3/1 für Common…Secret).
@@ -105,7 +105,7 @@ Abfragen 4/s. Jeder Parameter wird geprüft (Typ, gültige ID).
   source = "Draw" | "Auto" | "Pack" | "PackReward",
   portal = "Kreide", packId = "BigPack"?,
   cards = { {
-    uid, dinoId, name, isFantasy,
+    uid, dinoId, name,
     rarity, rarityName, rarityOrder, color, sizeLabel,   -- Seltenheit -> Animation
     variant, variantName,                                -- Varianten-Effekt obendrauf
     isNewEntry,    -- Kombination Dino+Variante neu im Lexikon
@@ -187,7 +187,7 @@ Million «Mio.», ab einer Milliarde «Mrd.» («1 zu 300'000», «1 zu 1,25 Mio
 | `DrawService.grantPack(player, packId, portalId?)` | Gratis-Pack, `(ok, code)` |
 | `DrawService.setEventActive(eventId, active)` | Event-Glück an/aus (`Luck.eventMultipliers[eventId]`) |
 | `DrawService.stopAutoOpen(player)`, `isAutoOpenRunning(player)` | Auto Open von aussen stoppen |
-| `DrawService.getDinoName(dinoId)` | Anzeigename (Dino, Fantasy, Hybrid) |
+| `DrawService.getDinoName(dinoId)` | Anzeigename (Dino, Hybrid) |
 
 ---
 

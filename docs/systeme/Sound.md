@@ -41,7 +41,7 @@ Keine IDs erfinden: Platzhalter bleiben leer, bis echte, geprüfte Assets da sin
 |---|---|---|
 | `lobbyMusic` | Musik | ausserhalb des Kampfes (SoundController, Attribut `InBattle` false) |
 | `battleMusic` | Musik | solange `InBattle` true ist (SoundController) |
-| `click` | Effekt | jeder Knopf aus `UI/Kit` mit onClick (`Kit.button`, `Kit.new(..., { onClick })`) |
+| `click` | Effekt | jeder Knopf aus `UI/Kit` mit onClick (`Kit.button`, `Kit.new(..., { onClick })`) und seit Fehler-Runde C jeder andere `GuiButton` unter `PlayerGui` (zentraler Haken, siehe Abschnitt 3 "Klick automatisch") |
 | `purchase` | Effekt | Kauf erfolgreich (`Monetization.PurchaseResult`, MenuController/init.luau) |
 | `error` | Effekt | Kauf fehlgeschlagen, Inventar-Hinweis, Kauf-Anfrage abgelehnt (MenuController/init.luau, Purchase.luau) |
 | `levelUp` | Effekt | Level-Aufstieg (`Leveling.LevelUp`), nur wenn Meldungen an sind (MenuController/init.luau) |
@@ -93,7 +93,21 @@ SoundController.getMusic()              -- Schlüssel der laufenden Musik oder n
   Die Zieh-UI-Sounds (Ordner `SoundService.DrawUISounds`) werden an die Effekt-Gruppe gehängt.
 - **Effekte:** je Aufruf ein neuer Sound in `SoundService.GameSounds.Sfx`, nach `Ended` gelöscht (spätestens nach
   `sfx.cleanupSeconds`). Höchstens `sfx.maxActive` gleichzeitig. Beim Start werden alle Plätze mit ID vorgeladen.
-- Einstellungen sind wie alle Menü-Einstellungen nur für die Sitzung (kein Server-Speicher).
+- **Regler (Fehler-Runde C):** Das Einstellungsfenster (`MenuController/Windows/Settings.luau`, Abschnitt "Ton") hat
+  drei `Kit.slider` 0..1: "Gesamt" (`masterVolume`), "Musik" (`musicVolume`), "Effekte" (`sfxVolume`). Schlüssel und
+  Standardwerte kommen aus `Sounds.settingsKeys` / `Sounds.defaultVolume`. Jede Änderung geht über
+  `State.setSetting(key, v)` und wirkt damit sofort (siehe "Lautstärke"). Beim Öffnen ziehen die Regler den
+  aktuellen Wert nach.
+- **Klick automatisch (Fehler-Runde C):** `Sounds.autoClick = { enabled = true, attribute = "AutoClickSound" }`.
+  Der SoundController hängt sich an `PlayerGui.DescendantAdded` und an alle schon vorhandenen Knöpfe und spielt bei
+  `GuiButton.Activated` den Platz `click`. Ausgenommen sind Knöpfe mit Attribut `AutoClickSound = false` oder
+  `Disabled = true`. `UI/Kit` setzt `AutoClickSound = false` selbst, wo es den Klick schon spielt (`Kit.button`,
+  `Kit.new` mit onClick). Ebenfalls ausgenommen (Spielknöpfe und Vollbild-Fänger mit eigenem Sound oder ohne
+  Klick-Gefühl): Kombo-Kreis (`ComboView.luau`), Block, Super, Overlay ForfeitConfirm (`Hud.luau`), Overlay
+  BattleLobby (`Lobby.luau`), Overlay Results (`Results.luau`), Hintergrund der Odds-Tafel (`OddsPanel.luau`),
+  TapCatcher (`Reveal.luau`). Neuer Knopf ohne Klick: `button:SetAttribute("AutoClickSound", false)`.
+- Einstellungen sind wie alle Menü-Einstellungen nur für die Sitzung (kein Server-Speicher, kein Settings-Remote;
+  `ProfileOps.setSetting` prüft nur Format und Typ, eine Schlüssel-Whitelist gibt es nicht).
 
 ---
 
@@ -102,8 +116,9 @@ SoundController.getMusic()              -- Schlüssel der laufenden Musik oder n
 | Punkt | Wer |
 |---|---|
 | Asset-IDs für alle 35 Plätze (2 Musik, 6 Menü, 14 Kampf, 13 Zieh-UI) | Designer (`Config/Sounds.luau`) |
-| Regler "Musik" und "Effekte" im Einstellungsfenster (`MenuController/Windows/Settings.luau`): `Kit.slider` 0..1, `value = State.getSetting("musicVolume") or Sounds.defaultVolume.music`, `onChanged = State.setSetting("musicVolume", v)`; dasselbe mit `sfxVolume` | Besitzer des Einstellungsfensters |
-| Klick-Sound für Knöpfe ausserhalb von `UI/Kit` (Kampf-UI `Util.button`, Zieh-UI `Gui`, Kit-Karten `dinoCard`, Knöpfe mit direktem `Activated:Connect`) | später, bei Bedarf `SoundController.click()` aufrufen |
+| ~~Regler "Musik" und "Effekte"~~ erledigt (Fehler-Runde C, mit "Gesamt") | – |
+| ~~Klick-Sound ausserhalb von `UI/Kit`~~ erledigt (Fehler-Runde C, `Sounds.autoClick`) | – |
+| Lautstärke dauerhaft speichern (heute nur Sitzung) | später, braucht ein Settings-Remote |
 | eigene Musik für Boss-Raid oder VIP-Lounge | bei Bedarf neuer Platz + `SoundController.playMusic(key)` |
 
 ### STUDIO-TEST
@@ -114,3 +129,7 @@ SoundController.getMusic()              -- Schlüssel der laufenden Musik oder n
 - Secret-Ansage mit laufender Lobby-Musik: Musik stoppt, setzt nach 12 s wieder ein; Kampf in der Stille startet die
   Kampf-Musik sofort.
 - Lautstärken in Studio abhören (Standardwerte sind geschätzt).
+- Fehler-Runde C: Regler im Fenster Einstellungen ziehen, Musik/Effekte ändern sich sofort; auf dem Handy bedienbar.
+- Fehler-Runde C, Klick automatisch: Kampf-UI und Zieh-UI geben einen Klick, Kit-Knöpfe nicht doppelt, Block/Super/
+  Kombo-Kreis und Vollbild-Fänger bleiben ohne Klick. Knöpfe, die per `Activated` nichts tun (nur `MouseButton1Click`),
+  klicken trotzdem.

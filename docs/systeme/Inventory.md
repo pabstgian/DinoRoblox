@@ -63,7 +63,7 @@ Anfragen-Limit: 6/s je Art (`Draw.inventory.requestsPerSecond`), `GetInventory` 
 {
   dinos = { {
     uid, dinoId, name, rarity, rarityOrder, variant, level, xp,
-    isHybrid, isFantasy, fossilized, obtainedAt,
+    isHybrid, fossilized, obtainedAt,
     locked, favorite, inTrade, inTeam, companion, inPark,
     sellPrice, sellable, blockReason,   -- blockReason = Code aus der Tabelle oben oder nil
   }, ... },                             -- sortiert: seltene zuerst, dann Level, dann neueste

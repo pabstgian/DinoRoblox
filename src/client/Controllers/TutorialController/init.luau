@@ -7,7 +7,8 @@
 	  1. Draw    erste Karte am Trias-Portal ziehen (Pfeil zum Portal, Knopf "Portal öffnen")
 	  2. Team    Team aus 3 Dinos setzen. Zu wenige Dinos: weiter ziehen (Fortschrittsbalken, Pfeil zum Portal).
 	             Sonst Knöpfe "Team öffnen" (MenuController) und "Vorschlag übernehmen" (die 3 stärksten Dinos
-	             über Battle.SetTeam; der Server prüft das Team wie immer)
+	             über Battle.SetTeam; der Server prüft das Team wie immer). Auswahl: UI/TeamSuggest.luau
+	             (dieselbe Logik wie der Knopf "Vorschlag" im Team-Fenster)
 	  3. Battle  erster Kampf (Pfeil zur Kampf-Arena, Knopf "Kampf öffnen", kurzer Hinweis beim Kampfbeginn)
 	  Danach "Geschafft!" und nie wieder: der Server speichert `completed`. "Überspringen" geht jederzeit.
 
@@ -40,6 +41,7 @@ local Net = require(Shared:WaitForChild("Net") :: ModuleScript) :: any
 local Config = require(Shared:WaitForChild("Config"):WaitForChild("Tutorial") :: ModuleScript) :: any
 local Kit = require(UIFolder:WaitForChild("Kit") :: ModuleScript) :: any
 local Theme = require(UIFolder:WaitForChild("Theme") :: ModuleScript) :: any
+local TeamSuggest = require(UIFolder:WaitForChild("TeamSuggest") :: ModuleScript) :: any
 
 local localPlayer = Players.LocalPlayer
 
@@ -770,32 +772,12 @@ end
 ---------------------------------------------------------------------------
 
 --- Die stärksten Dinos aus dem Schnappschuss: Seltenheit, dann Level. Dinos im Handel nicht.
+--- Fehler-Runde C: gemeinsame Logik in UI/TeamSuggest.luau (auch der Knopf "Vorschlag" im Team-Fenster).
 local function pickTeam(snapshot: any): { string }
-	local picked: { string } = {}
 	if type(snapshot) ~= "table" or type(snapshot.dinos) ~= "table" then
-		return picked
+		return {}
 	end
-	local candidates: { any } = {}
-	for _, dino in snapshot.dinos do
-		if type(dino) == "table" and type(dino.uid) == "string" and dino.inTrade ~= true then
-			table.insert(candidates, dino)
-		end
-	end
-	table.sort(candidates, function(a: any, b: any): boolean
-		local rarityA, rarityB = tonumber(a.rarityOrder) or 0, tonumber(b.rarityOrder) or 0
-		if rarityA ~= rarityB then
-			return rarityA > rarityB
-		end
-		local levelA, levelB = tonumber(a.level) or 0, tonumber(b.level) or 0
-		if levelA ~= levelB then
-			return levelA > levelB
-		end
-		return a.uid < b.uid
-	end)
-	for index = 1, math.min(teamSize, #candidates) do
-		table.insert(picked, candidates[index].uid)
-	end
-	return picked
+	return TeamSuggest.pick(snapshot.dinos, teamSize)
 end
 
 local function onInventory(snapshot: any)

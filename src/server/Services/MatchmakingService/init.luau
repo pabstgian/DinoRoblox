@@ -8,6 +8,10 @@
 	- Die Suche nimmt einen Gegner mit ähnlicher Stärke. Das erlaubte Fenster wächst mit der Wartezeit.
 	- Ein Bot tritt NUR an, wenn nach Config.Matchmaking.bot.waitSeconds kein Gegner gefunden wurde.
 	  Sein Team hat dieselbe Stärke (± Streuung) wie das des Spielers (BotTeam.luau).
+	- Fairer erster Kampf (Fehler-Runde C): Liefert TutorialService.getFirstBattleSettings(player) Werte
+	  (Config.Tutorial.firstBattle, nur beim Tutorial-Schritt "Battle" vor dem ersten beendeten Kampf), dann:
+	  Bot schon nach botWaitSeconds (5 s), Bot-Team-Stärke x strengthFactor (0.85, ohne Streuung), Bot-Können
+	  skill (0.3), und bei preferBot kein echter Gegner. Wird jede Runde neu abgefragt.
 	- Kämpfe starten über BattleService.startBattle(spec). Belohnungen, Team-Sperren, Handel-Abbruch
 	  und das Attribut "InBattle" macht BattleService.
 
@@ -84,6 +88,9 @@ type Entry = {
 	strength: number,
 	--- true, während startBattle für diesen Eintrag läuft.
 	starting: boolean,
+	--- Fehler-Runde C: fairer erster Kampf (TutorialService.getFirstBattleSettings), sonst nil.
+	--- { botWaitSeconds, strengthFactor, skill, preferBot }. Jede Runde neu (Überspringen wirkt sofort).
+	firstBattle: { [string]: any }?,
 }
 
 --- Suchende in Beitrittsreihenfolge und Spieler -> Eintrag.
@@ -209,6 +216,35 @@ local function startBattle(spec: any): (number?, string?, string?, Player?)
 		return nil, "internalError", text("internalError"), nil
 	end
 	return battleId, code, message, culprit
+end
+
+--[[
+	Fehler-Runde C: Werte für einen fairen ersten Kampf (Config.Tutorial.firstBattle) oder nil.
+	Nur für den ersten Kampf eines Spielers im Tutorial: TutorialService liefert sie nur beim Schritt "Battle"
+	und solange der Spieler noch keinen Kampf beendet hat. Fehlt der Dienst: nil (normale Suche).
+]]
+local function firstBattleSettings(player: Player): { [string]: any }?
+	local settings = callService("TutorialService", "getFirstBattleSettings", nil, player)
+	if type(settings) ~= "table" or settings.enabled == false then
+		return nil
+	end
+	return settings
+end
+
+--- Erster Kampf im Tutorial mit "preferBot": kein echter Gegner, nur der Bot (falls Bots an sind).
+local function wantsBotOnly(entry: Entry): boolean
+	local settings = entry.firstBattle
+	return settings ~= nil and settings.preferBot == true and MatchConfig.bot.enabled == true
+end
+
+--- Wartezeit bis zum Bot: im ersten Kampf Config.Tutorial.firstBattle.botWaitSeconds, sonst bot.waitSeconds.
+local function botWaitSecondsFor(entry: Entry): number
+	local settings = entry.firstBattle
+	local custom = if settings ~= nil then tonumber(settings.botWaitSeconds) else nil
+	if custom ~= nil and custom >= 0 then
+		return custom
+	end
+	return MatchConfig.bot.waitSeconds
 end
 
 local function pairKey(a: Player, b: Player): string
@@ -433,6 +469,7 @@ function MatchmakingService.join(player: Player, mode: any?): { [string]: any }
 		since = serverNow(),
 		strength = strengthOf(player),
 		starting = false,
+		firstBattle = firstBattleSettings(player),
 	}
 	entryByPlayer[player] = entry
 	table.insert(queue, entry)
@@ -490,6 +527,8 @@ local function refreshEntries()
 			continue
 		end
 		entry.strength = strengthOf(player)
+		-- Fehler-Runde C: Tutorial übersprungen oder Kampf schon erlebt: ab jetzt normale Suche.
+		entry.firstBattle = firstBattleSettings(player)
 	end
 end
 
@@ -536,14 +575,15 @@ local function matchPlayers(nowClock: number)
 		return x.sinceClock < y.sinceClock
 	end)
 	for _, a in snapshot do
-		if entryByPlayer[a.player] ~= a then
+		-- Fehler-Runde C: erster Kampf im Tutorial (preferBot) bekommt keinen echten Gegner.
+		if entryByPlayer[a.player] ~= a or wantsBotOnly(a) then
 			continue
 		end
 		local windowA = MatchConfig.getSearchWindow(nowClock - a.sinceClock)
 		local best: Entry? = nil
 		local bestDifference = math.huge
 		for _, b in snapshot do
-			if b == a or entryByPlayer[b.player] ~= b or b.mode ~= a.mode then
+			if b == a or entryByPlayer[b.player] ~= b or b.mode ~= a.mode or wantsBotOnly(b) then
 				continue
 			end
 			if isPairBlocked(a.player, b.player, nowClock) then
@@ -585,24 +625,38 @@ local function pickBotName(rng: Random): string?
 	return free[rng:NextInteger(1, #free)]
 end
 
---- Bot als Ersatz: Team mit (± Streuung) derselben Stärke wie das des Spielers.
+--[[
+	Bot als Ersatz: Team mit (± Streuung) derselben Stärke wie das des Spielers.
+	Fehler-Runde C, erster Kampf im Tutorial (entry.firstBattle): Stärke x strengthFactor (ohne Streuung) und
+	festes Können `skill` aus Config.Tutorial.firstBattle.
+]]
 local function startBotMatch(entry: Entry)
 	local botConfig = MatchConfig.bot
 	local player = entry.player
 	local rng = Random.new()
 	local reference = teamDinosOf(player)
-	local factor = 1 + (rng:NextNumber() * 2 - 1) * botConfig.strengthVariance
-	-- STUDIO-TEST: Bot-Team-Stärke im Log mit getStrength(player) vergleichen (Ziel ±strengthVariance).
+	local skillMin: number = botConfig.skillMin
+	local skillMax: number = math.max(botConfig.skillMax, skillMin)
+	local firstBattle = entry.firstBattle
+	local factor: number
+	local skill: number
+	if firstBattle ~= nil then
+		factor = math.max(tonumber(firstBattle.strengthFactor) or 1, 0)
+		skill = math.clamp(tonumber(firstBattle.skill) or skillMin, 0, 1)
+	else
+		factor = 1 + (rng:NextNumber() * 2 - 1) * botConfig.strengthVariance
+		skill = skillMin + rng:NextNumber() * (skillMax - skillMin)
+	end
+	-- STUDIO-TEST: Bot-Team-Stärke im Log mit getStrength(player) vergleichen (Ziel ±strengthVariance,
+	-- im ersten Kampf x0.85). Ein Team aus Level-1-Dinos lässt sich evtl. nicht schwächer bauen (BotTeam).
 	local team = BotTeam.build(reference, Strength.ofTeam(reference) * factor, rng)
 	if team == nil then
 		warn(`[Matchmaking] Bot-Team für {player.Name} nicht möglich; BattleService baut ein Ersatz-Team.`)
 	end
-	local skillMin: number = botConfig.skillMin
-	local skillMax: number = math.max(botConfig.skillMax, skillMin)
 	local description: { [string]: any } = {
 		bot = true,
 		name = pickBotName(rng),
-		skill = skillMin + rng:NextNumber() * (skillMax - skillMin),
+		skill = skill,
 		team = team, -- nil: BattleService baut das Team nach dem Gegner (Ersatz)
 	}
 
@@ -619,14 +673,15 @@ local function startBotMatch(entry: Entry)
 	end
 end
 
---- Wer bot.waitSeconds lang keinen Gegner gefunden hat, bekommt einen Bot.
+--- Wer bot.waitSeconds lang keinen Gegner gefunden hat, bekommt einen Bot (erster Kampf im Tutorial:
+--- schon nach Config.Tutorial.firstBattle.botWaitSeconds, Fehler-Runde C).
 local function matchBots(nowClock: number)
 	local botConfig = MatchConfig.bot
 	if not botConfig.enabled then
 		return
 	end
 	for _, entry in table.clone(queue) do
-		if entryByPlayer[entry.player] == entry and nowClock - entry.sinceClock >= botConfig.waitSeconds then
+		if entryByPlayer[entry.player] == entry and nowClock - entry.sinceClock >= botWaitSecondsFor(entry) then
 			startBotMatch(entry)
 		end
 	end

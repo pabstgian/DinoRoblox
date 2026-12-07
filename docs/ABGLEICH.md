@@ -80,7 +80,7 @@ Abkürzungen in der Spalte Fundstelle (alle Pfade unter `src/`, Zeilennummern vo
 | --- | --- | --- | --- | --- |
 | 33 | 100 Dinos in drei Portalen | Designer | `Cfg/Portals.luau:3-9`, `GData/DinoStats.luau` | 124 Einträge in 4 Portalen. IDs in Config, Daten und ModelData stimmen überein (per Skript verglichen). |
 | 34 | Seltenheiten sinnvoll verteilt, ikonische Dinos eher selten | Designer | `GData/DinoStats.luau`, `docs/balancing.md:79` | Mythisch und Secret sind echte Dinos. Jedes Portal hat jede Stufe. |
-| 35 | Fantasy-Versionen für Mythisch und Secret (Meteor-Rex) | Designer | `GData/FantasyDinos.luau` (leer), `Cfg/Portals.luau` (`fantasyDinoIds` leer) | Der Designer hat entschieden, keine Fantasy-Dinos zu bauen. Reste im Code: V4. |
+| 35 | Fantasy-Versionen für Mythisch und Secret (Meteor-Rex) | Designer | `GData/FantasyDinos.luau` (leer), `Cfg/Portals.luau` (`fantasyDinoIds` leer) | Der Designer hat entschieden, keine Fantasy-Dinos zu bauen. Reste im Code: V4 (entfernt in Fehler-Runde C). |
 | 36 | Stats sichtbar: HP, Angriff, Verteidigung, Tempo, Spezial, Level, Seltenheit, Variante | umgesetzt | `Menü/DinoPanel.luau:6,394`, `Ctl/DrawUIController/CardView.luau:7` | Auch in Inventar und Handel (`Menü/Windows/Trade.luau:105`). |
 | 37 | Stärkewert für das Matchmaking bleibt versteckt | umgesetzt | `Svc/MatchmakingService/Strength.luau:63-99`, `Svc/MatchmakingService/init.luau:260-285` | Das Status-Remote enthält keinen Stärkewert. Im Client kommt "strength" nur als Hybrid-Beschreibung (`Menü/Windows/Lab.luau:282`) und Effektstärke vor. |
 | 38 | Karte: 3D-Vorschau, Name, Zeitalter, Seltenheit, Variante, Level, Stats, Spezial, echter Fakt | umgesetzt | `Ctl/DrawUIController/CardView.luau:5-7,122-127,233-279`, `GData/DinoStats.luau` (124 Fakten) | 3D-Vorschau im ViewportFrame. Jeder der 124 Einträge hat einen Fakt. |
@@ -203,8 +203,8 @@ Abkürzungen in der Spalte Fundstelle (alle Pfade unter `src/`, Zeilennummern vo
 
 | Nr | Was | Status | Fundstelle | Hinweis |
 | --- | --- | --- | --- | --- |
-| 103 | Test-Warteschlange mit Bot in BattleService | zu viel | `Svc/BattleService/init.luau:1180-1210,1479-1500`, `Cfg/Battle.luau:359-366` | Läuft nur, falls `MatchmakingService` fehlt. Toter Code im Normalfall. Siehe V4. |
-| 104 | Fantasy-Dino-Pipeline | zu viel | `GData/FantasyDinos.luau`, `Cfg/Portals.luau` (`fantasyDinoIds`), `Svc/DrawService/init.luau:655`, `docs/systeme/Lexicon.md:15` | Leer seit dem Designer-Entscheid. Siehe V4. |
+| 103 | Test-Warteschlange mit Bot in BattleService | zu viel | `Svc/BattleService/init.luau:1180-1210,1479-1500`, `Cfg/Battle.luau:359-366` | Läuft nur, falls `MatchmakingService` fehlt. Toter Code im Normalfall. Siehe V4 (entfernt in Fehler-Runde C). |
+| 104 | Fantasy-Dino-Pipeline | zu viel | `GData/FantasyDinos.luau`, `Cfg/Portals.luau` (`fantasyDinoIds`), `Svc/DrawService/init.luau:655`, `docs/systeme/Lexicon.md:15` | Leer seit dem Designer-Entscheid. Siehe V4 (entfernt in Fehler-Runde C). |
 | 105 | Win-Trading-Schutz (Wiederholungssperre, Freundeskampf ohne Belohnung) | zu viel | `Cfg/Matchmaking.luau:62`, `Cfg/Battle.luau:111` | Begründet. Der Designer kennt es (Entscheid 6, 12). |
 | 106 | Tutorial-Profilfeld mit Schritt und Flags | zu viel | `shared/Types/Profile.luau:125-128,172`, `SData/init.luau:595-606` | Kein Leser und kein Schreiber ausserhalb von Data. Siehe Nr. 88. |
 
@@ -232,7 +232,7 @@ Es gibt keinen harten Fehler (kein falscher Remote-Name, keine falsche Signatur)
 - Client-Seite: `shared/Modules/DinoBuilder.luau:181-205` ruft nur `getLevelScale(level)` ohne Fossil-Flag. Die Aufrufer `Ctl/CompanionController/init.luau:191`, `Ctl/ParkController/init.luau:172` und `Ctl/BattleUIController/Arena.luau:407` kennen das Fossil-Flag gar nicht.
 - Folge: Ein fossilisierter Dino ist nie grösser. Das Fossilisieren-Fenster verspricht "ein um 5 Prozent grösseres Modell" (`Svc/LevelingService/init.luau:445`). Der Mangel ist in `Cfg/Leveling.luau:224-225` und `docs/STAND.md` vermerkt.
 
-**V2. Dino-ID-Prüfer nie angeschlossen (niedrig).**
+**V2. Dino-ID-Prüfer nie angeschlossen (niedrig).** **Erledigt in Fehler-Runde C:** `src/server/Main.server.luau` setzt `Data.setDinoIdValidator` vor dem Laden der Services (gültig: `DinoStats`, `HybridStats`).
 
 - Anbieter: `SData/init.luau:154` (`Data.setDinoIdValidator`) und `SData/ProfileOps.luau:64`.
 - Aufrufer: keiner in `src/`.
@@ -244,7 +244,7 @@ Es gibt keinen harten Fehler (kein falscher Remote-Name, keine falsche Signatur)
 - Client: `Menü/init.luau:359` hört nur auf `Leveling.LevelUp`. `Menü/init.luau:396` hört auf `SeasonPass.XpGained` (anderes System).
 - Folge: Es gibt keine Live-Wachstums-Animation beim Level-Up und keine Fossil-Zeremonie, obwohl der Server die Daten (`modelScaleFrom`, `modelScaleTo`, Trophäe) sendet. Das Ergebnis von `ConfirmFossilize` kommt weiter über die Antwort des Aufrufs an.
 
-**V4. Toter Code aus gestrichenen Entscheiden (niedrig).**
+**V4. Toter Code aus gestrichenen Entscheiden (niedrig).** **Erledigt in Fehler-Runde C:** Test-Warteschlange, `Companion.SetAll` und alle Fantasy-Reste (Code und `docs/systeme`) entfernt; Details in `docs/SCHNITTSTELLEN.md` (Fehler-Runde C).
 
 - `Svc/BattleService/init.luau:1479-1500,1180-1210` mit `Cfg/Battle.luau:359-366` (Test-Warteschlange) läuft nur, wenn `MatchmakingService` fehlt.
 - Fantasy-Dinos: `GData/FantasyDinos.luau` (leer), `Cfg/Portals.luau` (`fantasyDinoIds` leer), `Svc/DrawService/init.luau:655` (`isFantasy`), `Svc/LexiconService/Catalog.luau`.

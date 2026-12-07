@@ -7,6 +7,11 @@
 	State.luau (DEFAULT_SETTINGS) und sind zugleich die Werte beim Spielstart.
 
 	Wirkung:
+	  Lautstärke (Gesamt, Musik, Effekte)
+	                          State-Einstellungen "masterVolume", "musicVolume", "sfxVolume" (0..1, Schlüssel aus
+	                          Config/Sounds.settingsKeys). Der SoundController hört auf State.on("settings") und
+	                          setzt die SoundGroups sofort (live, auch während des Ziehens am Regler).
+	                          Standard: Config/Sounds.defaultVolume (Gesamt 1.0, Musik 0.5, Effekte 0.9).
 	  Menü-Grösse             Kit.Settings.targetHeight* (Zielhöhe = Standard / Faktor) + Kit.refreshLayout()
 	  3D-Vorschau in Karten   Kit.Settings.use3D (gilt für neu gebaute Karten; Liste neu öffnen)
 	  Tooltips                Kit.Settings.tooltips
@@ -26,7 +31,32 @@ local SETTINGS = {
 	scaleStep = 0.05,
 	--- Wartezeit, bis eine Änderung der Menü-Grösse angewendet wird (der Regler soll nicht bei jedem Pixel neu layouten).
 	scaleApplyDelay = 0.15,
+	--- Schritt der Lautstärke-Regler (0.05 = 5 %).
+	volumeStep = 0.05,
+	--- Ersatz, falls Config/Sounds fehlt (gleiche Werte wie Config/Sounds.defaultVolume und settingsKeys).
+	fallbackVolume = { master = 1, music = 0.5, sfx = 0.9 },
+	fallbackVolumeKeys = { master = "masterVolume", music = "musicVolume", sfx = "sfxVolume" },
 }
+
+--- Lautstärke-Regler in dieser Reihenfolge (kind wie SoundController.setVolume / Config/Sounds.settingsKeys).
+local VOLUME_ROWS = {
+	{ kind = "master", label = "Gesamt" },
+	{ kind = "music", label = "Musik" },
+	{ kind = "sfx", label = "Effekte" },
+}
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+--- Config/Sounds (Standard-Lautstärken, Einstellungs-Schlüssel). Fehlt es: SETTINGS.fallback*.
+local function loadSoundConfig(): any
+	local ok, result = pcall(function()
+		return require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Sounds") :: ModuleScript)
+	end)
+	if ok and type(result) == "table" then
+		return result
+	end
+	return nil
+end
 
 return function(ctx)
 	local Kit = ctx.Kit
@@ -53,6 +83,40 @@ return function(ctx)
 	local scaleToken = 0
 	local invitesToggle = nil
 	local invitesBusy = false
+	--- kind -> Regler (Kit.slider-Handle), zum Nachziehen beim Öffnen.
+	local volumeSliders = {}
+
+	local soundConfig = loadSoundConfig()
+	local volumeKeys = (soundConfig and type(soundConfig.settingsKeys) == "table" and soundConfig.settingsKeys)
+		or SETTINGS.fallbackVolumeKeys
+	local volumeDefaults = (soundConfig and type(soundConfig.defaultVolume) == "table" and soundConfig.defaultVolume)
+		or SETTINGS.fallbackVolume
+
+	--- Aktuelle Lautstärke: Menü-Einstellung, sonst SoundController, sonst Standard aus Config/Sounds.
+	local function currentVolume(kind: string): number
+		local key = volumeKeys[kind]
+		local stored = if type(key) == "string" then State.getSetting(key) else nil
+		if type(stored) == "number" then
+			return math.clamp(stored, 0, 1)
+		end
+		local controller = ctx.getController("SoundController")
+		if controller ~= nil and type(controller.getVolume) == "function" then
+			local ok, value = pcall(controller.getVolume, kind)
+			if ok and type(value) == "number" then
+				return math.clamp(value, 0, 1)
+			end
+		end
+		return tonumber(volumeDefaults[kind]) or SETTINGS.fallbackVolume[kind] or 1
+	end
+
+	--- Speichert die Lautstärke über State.setSetting; der SoundController wendet sie sofort an.
+	local function setVolume(kind: string, value: number)
+		local key = volumeKeys[kind]
+		if type(key) ~= "string" then
+			return
+		end
+		State.setSetting(key, math.clamp(value, 0, 1))
+	end
 
 	local function applyScale(scale: number)
 		Kit.Settings.targetHeightPc = basePc / scale
@@ -164,6 +228,29 @@ return function(ctx)
 		color = Theme.colors.textDim,
 		layoutOrder = nextOrder(),
 	})
+
+	-- Fehler-Runde C: Lautstärke. Wirkt live über den SoundController (State.on("settings")).
+	-- STUDIO-TEST: Regler ziehen, während Musik läuft (Musik leiser/lauter ohne Verzögerung); Effekte 0 = stumm,
+	-- auch die Zieh-UI-Sounds (SoundService.DrawUISounds hängen an der Effekt-Gruppe).
+	Kit.header(list, "Ton", nextOrder())
+	for _, row in VOLUME_ROWS do
+		local kind = row.kind
+		volumeSliders[kind] = Kit.slider({
+			parent = list,
+			label = row.label,
+			min = 0,
+			max = 1,
+			step = SETTINGS.volumeStep,
+			value = currentVolume(kind),
+			layoutOrder = nextOrder(),
+			format = function(value)
+				return tostring(math.floor(value * 100 + 0.5)) .. " %"
+			end,
+			onChanged = function(value)
+				setVolume(kind, value)
+			end,
+		})
+	end
 
 	Kit.header(list, "Anzeige", nextOrder())
 	Kit.slider({
@@ -308,6 +395,10 @@ return function(ctx)
 		applyCompanions()
 		paintVictory(State.getSetting("victoryAnimation"))
 		refreshInvites()
+		-- Lautstärke kann sich ausserhalb geändert haben (SoundController.setVolume).
+		for kind, slider in volumeSliders do
+			slider.set(currentVolume(kind))
+		end
 	end
 	handle.close = function()
 		win.close()

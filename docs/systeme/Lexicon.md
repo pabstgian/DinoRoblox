@@ -2,7 +2,7 @@
 
 Agent 23. Code: `src/server/Services/LexiconService/` (`init.luau`, `Catalog.luau`). Kein Config-File (die wenigen Werte stehen oben in `init.luau` unter `SETTINGS`).
 
-Das Lexikon ist das Sammelbuch: alle Dinos und Fantasy-Dinos je mit allen 7 Varianten, Hybride mit genau einem Platz (Variante `None`). Der Dienst **liest nur**. Eingetragen wird vom Spielstand-Dienst selbst (`Data.addDino`, auch bei Handel und Labor; `Data.markLexicon`). Das Lexikon schrumpft nie, auch nicht, wenn der Dino verkauft, verbraucht oder getauscht wird.
+Das Lexikon ist das Sammelbuch: alle Dinos je mit allen 7 Varianten, Hybride mit genau einem Platz (Variante `None`). Der Dienst **liest nur**. Eingetragen wird vom Spielstand-Dienst selbst (`Data.addDino`, auch bei Handel und Labor; `Data.markLexicon`). Das Lexikon schrumpft nie, auch nicht, wenn der Dino verkauft, verbraucht oder getauscht wird.
 
 ## Umfang (aus den Config-Dateien gezählt, nicht von Hand)
 
@@ -12,13 +12,12 @@ Das Lexikon ist das Sammelbuch: alle Dinos und Fantasy-Dinos je mit allen 7 Vari
 | `Jura` | `Config.Portals` (Jura) | 31 | 217 |
 | `Kreide` | `Config.Portals` (Kreide) | 55 | 385 |
 | `Eiszeit` | `Config.Portals` (Eiszeit) | 23 | 161 |
-| `Fantasy` | `Data.FantasyDinos` (derzeit leer) | 0 | 0 |
 | `Hybrids` | `Config.Hybrids` | 50 | 50 |
 | **Gesamt** | | **174** | **918** |
 
 918 = 124 Dinos × 7 Varianten (`None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`, Reihenfolge wie `Config.Variants.list`) + 50 Hybride × 1. Ein "Platz" ist eine Kombination aus Eintrag und Variante. Hybride haben nur den Platz `None`, weil das Labor sie immer ohne Variante erzeugt (Designregel). Bis zur Fehler-Runde vom 07.12.2026 zählten sie 7 Plätze (1218 gesamt); 300 Plätze blieben so für immer leer und 100 % waren unmöglich (`docs/balancing.md` 13.2, Befund 3). Steht in einem alten Profil eine andere Variante eines Hybrids, zählt sie als dieser eine Platz (`Catalog.computeMasks`). Ein Eintrag gilt als **entdeckt**, sobald irgendeine seiner Varianten gefunden ist.
 
-Annahme: Fantasy-Dinos werden vom Ziehen mit `isHybrid = false` eingetragen, liegen also in `profile.lexicon.dinos`. Hybride liegen in `profile.lexicon.hybrids`. Der Katalog entsteht beim Laden aus den Config-Listen; bei neuen Dinos oder Hybriden wächst er von selbst mit. Die Reihenfolge der Einträge ist fest (siehe unten); wer sie ändert (z. B. Dino in anderes Portal), verschiebt die Indizes. Das ist unkritisch, weil Client und Server den Katalog nur über `GetCatalog` austauschen und nichts Indexbasiertes gespeichert wird.
+Dinos liegen in `profile.lexicon.dinos`, Hybride in `profile.lexicon.hybrids`. Die Kategorie `Fantasy` ist seit Fehler-Runde C entfernt (`docs/ABGLEICH.md` V4). Der Katalog entsteht beim Laden aus den Config-Listen; bei neuen Dinos oder Hybriden wächst er von selbst mit. Die Reihenfolge der Einträge ist fest (siehe unten); wer sie ändert (z. B. Dino in anderes Portal), verschiebt die Indizes. Das ist unkritisch, weil Client und Server den Katalog nur über `GetCatalog` austauschen und nichts Indexbasiertes gespeichert wird.
 
 ## Was sieht der Spieler? (Entscheidung)
 
@@ -27,7 +26,7 @@ Annahme: Fantasy-Dinos werden vom Ziehen mit `isHybrid = false` eingetragen, lie
 | Modell | **Silhouette** (nur Umriss, einfarbig dunkel) | volles Modell |
 | Name | `???` | Name |
 | Nummer | `#001` (= `index`) | ja |
-| Zeitalter / Kategorie | ja (Trias, Jura, Kreide, Fantasy, Hybrid) | ja |
+| Zeitalter / Kategorie | ja (Trias, Jura, Kreide, Eiszeit, Hybrid) | ja |
 | Seltenheit, Werte, Spezial, Fakt, Eltern (Hybrid) | **verborgen** | sichtbar |
 | Varianten-Leiste | 7 leere Plätze (Hybrid: 1) | gefundene Varianten in Farbe, übrige als Silhouette-Plätze; Hybrid nur `None` |
 
@@ -39,7 +38,7 @@ Begründung: Zeitalter und Nummer genügen als Anreiz ("da fehlt noch was in der
 
 ## Katalog und Masken
 
-Reihenfolge der Einträge (`index` 1..174): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, Eiszeit, dann Fantasy (sortiert nach Portal, dann ID), dann Hybride (Reihenfolge wie `Hybrids.luau`).
+Reihenfolge der Einträge (`index` 1..174): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, Eiszeit, dann Hybride (Reihenfolge wie `Hybrids.luau`).
 
 Jeder Eintrag hat eine **Maske** (0..127, bei Hybriden nur 0 oder 1). Bit `k-1` gehört zur k-ten Variante in `catalog.variants` (`None` = Bit 0 = Wert 1, `Gold` = 2, `Diamond` = 4, `Shadow` = 8, `Neon` = 16, `Galaxy` = 32, `Rainbow` = 64).
 
@@ -68,7 +67,7 @@ Der Client kann **nichts** schreiben oder auswählen: Es gibt keinen Parameter, 
 }
 ```
 
-`kind`: `"Dino"`, `"Fantasy"`, `"Hybrid"`. `portal` nur bei Dino und Fantasy.
+`kind`: `"Dino"`, `"Hybrid"`. `portal` nur bei Dino.
 
 ### Sammlung (`GetCollection`) und Dekodieren
 
@@ -91,7 +90,7 @@ end
 ```lua
 {
 	total = { found = 12, total = 918, percent = 1.3, entriesFound = 9, entries = 174 },
-	categories = { Trias = Count, Jura = Count, Kreide = Count, Fantasy = Count, Hybrids = Count },
+	categories = { Trias = Count, Jura = Count, Kreide = Count, Eiszeit = Count, Hybrids = Count },
 	variants = { None = { found = 9, total = 174, percent = 5.2 }, Gold = { found = 2, total = 124, ... }, ... }, -- total ohne Hybride ausser bei None
 }
 ```
@@ -138,6 +137,5 @@ Das Ereignis kommt beim ersten Fund von: Ziehen, Labor (Enthüllung), Handel, un
 
 ## Unsicherheiten
 
-- Fantasy-Dinos müssen mit `isHybrid = false` eingetragen werden (`lexicon.dinos`). `DrawService` tut das (die Specs enthalten kein `isHybrid`). Würde ein Dienst sie als Hybrid eintragen, fehlten sie im Lexikon.
 - `buffer` über RemoteFunction ist laut Roblox unterstützt, wurde hier aber nicht in Studio getestet.
 - Das Schema `lexicon.{dinos,hybrids}[id][variant] = true` kommt aus `Types/Profile.luau`; der Dienst ignoriert unbekannte IDs und Varianten.

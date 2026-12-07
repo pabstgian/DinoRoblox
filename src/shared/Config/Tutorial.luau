@@ -112,11 +112,12 @@ Tutorial.server = {
 }
 
 --[[
-	Fairer erster Kampf (VORBEREITET, wirkt erst, wenn MatchmakingService es abfragt):
+	Fairer erster Kampf (seit Fehler-Runde C in MatchmakingService angeschlossen):
 	TutorialService.getFirstBattleSettings(player) liefert diese Werte, solange der Spieler beim Schritt
-	"Battle" ist. Vorschlag für MatchmakingService: Bot schon nach `botWaitSeconds` statt nach
-	Config.Matchmaking.bot.waitSeconds, Bot-Team-Stärke x `strengthFactor`, Bot-Können `skill`,
-	bei `preferBot` keinen echten Gegner suchen. Siehe docs/systeme/Tutorial.md.
+	"Battle" ist und noch keinen Kampf beendet hat (nur der ERSTE Kampf). MatchmakingService: Bot schon nach
+	`botWaitSeconds` statt nach Config.Matchmaking.bot.waitSeconds, Bot-Team-Stärke x `strengthFactor`
+	(ohne Zufalls-Streuung), Bot-Können `skill` (0..1), bei `preferBot` kein echter Gegner.
+	`enabled = false` schaltet alles ab (normale Suche). Siehe docs/systeme/Tutorial.md, Matchmaking.md.
 ]]
 Tutorial.firstBattle = {
 	enabled = true,

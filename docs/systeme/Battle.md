@@ -65,9 +65,9 @@ Jede RemoteFunction antwortet `{ ok = boolean, code = string?, message = string?
 
 | Name | Parameter | Antwort |
 |---|---|---|
-| `GetState` | – | `{ ok, inBattle, battle? (wie Started), searching (Battle-Warteschlange oder Matchmaking), inRaidLobby, team = { uid, … }, teamOk, teamCode?, teamMessage?, invitesEnabled }` |
+| `GetState` | – | `{ ok, inBattle, battle? (wie Started), searching (Matchmaking), inRaidLobby, team = { uid, … }, teamOk, teamCode?, teamMessage?, invitesEnabled }` |
 | `SetTeam` | `(uids)` 0 bis 3 eigene uids, Reihenfolge = Kampf-Reihenfolge | `{ ok, team, message, teamOk, teamCode?, teamMessage? }` |
-| `JoinQueue` / `LeaveQueue` | – | `{ ok, message?, since? }` – leitet auf MatchmakingService um (Test-Warteschlange nur ohne Matchmaking) |
+| `JoinQueue` / `LeaveQueue` | – | `{ ok, message?, since? }` – leitet auf MatchmakingService um. Ohne den Dienst: `queueDisabled` / `notQueued` (die Test-Warteschlange ist seit Fehler-Runde C entfernt, `docs/ABGLEICH.md` V4) |
 | `InviteFriend` | `(targetUserId)` | `{ ok, message, expiresAt? }`. Fehler u. a. `invitesDisabled` (Ziel nimmt keine Herausforderungen an), `inviteBlocked` (dasselbe Ziel innerhalb von `friendInvite.repeatBlockSeconds` nach Ablehnen/Ablauf/Zurückziehen) |
 | `RespondInvite` | `(fromUserId, accept)` | `{ ok, battleId? }` |
 | `CancelInvite` | – | `{ ok }` |
@@ -145,6 +145,11 @@ Werte in `Config.Battle`, Code in `BattleService.grantRewards` und `finishSessio
   (`perOpponent` 5), gegen Bots (`botBattles` 80) und Boss-Raids (`raidBattles` 30). Gezählt wird jeder
   belohnte Kampf (Sieg oder Niederlage). Danach zählt das Ergebnis, bringt aber nichts. Zähler im
   Profil: `profile.battle.daily = { day, pairs = { [userId als Text] = n }, bot, raid }`.
+- **Bestenliste "Meiste Siege" (Fehler-Runde C):** `grantRewards` ruft nach `Data.recordBattleResult` bei
+  jedem Sieg mit Bilanz `countLeaderboardWin(player, eligible)`. Nur belohnte Siege (kein `rewards.noReward`)
+  erhöhen `profile.stats.rewardedWins` (Schlüssel aus `Config.Leaderboards.wins.statKey`). Fehlt der Zähler (alter
+  Spielstand), wird er zuerst auf `battle.wins - 1` gesetzt. `battle.wins` zählt weiter alle Siege. Siehe
+  `docs/systeme/Leaderboards.md`.
 
 ## 6. Siegesanimationen
 

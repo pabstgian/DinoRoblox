@@ -4,8 +4,8 @@
 
 	Der Katalog entsteht beim Laden aus den Config-Dateien (keine Doppelpflege):
 	  1. Trias, Jura, Kreide, Eiszeit: die Dinos der Portale (Config.Portals.order, Reihenfolge wie dort)
-	  2. Fantasy: die Mythisch-/Secret-Fantasy-Dinos (Data.FantasyDinos, sortiert nach Portal, dann ID)
-	  3. Hybrids: alle Hybride (Config.Hybrids, Reihenfolge wie dort)
+	  2. Hybrids: alle Hybride (Config.Hybrids, Reihenfolge wie dort)
+	(Fehler-Runde C, docs/ABGLEICH.md V4: die Fantasy-Kategorie ist entfernt, Mythisch/Secret sind echte Dinos.)
 
 	Jeder Eintrag hat einen festen Index (1..N, in genau dieser Reihenfolge) und bis zu 7 Varianten-Plätze.
 	Der Zustand eines Eintrags ist eine Maske (0..127): Bit k-1 gehört zur k-ten Variante in
@@ -30,16 +30,15 @@ local function loadShared(...: string): any
 end
 
 local Config = loadShared("Shared", "Config")
-local GameData = loadShared("Shared", "Data")
 
 export type Entry = {
 	index: number,
 	id: string,
-	--- "Dino", "Fantasy" oder "Hybrid".
+	--- "Dino" oder "Hybrid".
 	kind: string,
-	--- "Trias", "Jura", "Kreide", "Eiszeit", "Fantasy" oder "Hybrids".
+	--- "Trias", "Jura", "Kreide", "Eiszeit" oder "Hybrids".
 	category: string,
-	--- Zeitportal (nur Dino und Fantasy), sonst nil.
+	--- Zeitportal (nur Dino), sonst nil.
 	portal: string?,
 	isHybrid: boolean,
 	--- Anzahl Plätze dieses Eintrags (Dino: alle Varianten, Hybrid: 1).
@@ -184,35 +183,9 @@ for _, portalId in Config.Portals.order do
 	end
 end
 
--- 2. Fantasy-Dinos (stabile Reihenfolge: Portal, dann ID)
-do
-	local portalRank: { [string]: number } = {}
-	for index, portalId in Config.Portals.order do
-		portalRank[portalId] = index
-	end
-	local fantasy: { { id: string, portal: string } } = {}
-	for id, def in GameData.FantasyDinos do
-		table.insert(fantasy, { id = id, portal = def.portal })
-	end
-	table.sort(fantasy, function(a, b)
-		local ra = portalRank[a.portal] or 99
-		local rb = portalRank[b.portal] or 99
-		if ra ~= rb then
-			return ra < rb
-		end
-		return a.id < b.id
-	end)
-	-- Fantasy-Dinos sind derzeit entfernt (Data/FantasyDinos.luau leer): dann keine leere Kategorie anzeigen.
-	if #fantasy > 0 then
-		local category = openCategory("Fantasy", "Fantasy-Dinos")
-		for _, item in fantasy do
-			addEntry(item.id, "Fantasy", "Fantasy", item.portal, false)
-		end
-		closeCategory(category)
-	end
-end
+-- Fehler-Runde C (docs/ABGLEICH.md V4): Die Kategorie "Fantasy" (Data.FantasyDinos) ist entfernt.
 
--- 3. Hybride
+-- 2. Hybride
 do
 	local category = openCategory("Hybrids", "Hybride")
 	for _, hybrid in Config.Hybrids.list do

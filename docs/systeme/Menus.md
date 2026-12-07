@@ -13,6 +13,7 @@ alles mit Wert (Preise, Besitz, Kosten, Rezepte, Team-Prüfung, Käufe) entschei
 |---|---|
 | `src/client/UI/Theme.luau` | Farben (Seltenheit aus `Config.Rarities`, Variante aus `Config.Variants`), Schrift, Abstände, Ecken, Grössen, Ebenen |
 | `src/client/UI/Kit.luau` | Bausteine: Fenster, Knopf, Listen, Raster, Dino-Karte mit 3D-Vorschau, Tooltip, Toast, Dialog |
+| `src/client/UI/TeamSuggest.luau` | Fehler-Runde C: "stärkstes Team" (gemeinsam für Team-Fenster und Tutorial), siehe Abschnitt 5 |
 | `src/client/Controllers/MenuController/init.luau` | Controller: Fenster-Verwaltung, `closeAll`, Lobby-Zonen, Meldungen |
 | `.../Hud.luau` | HUD-Leiste (oben Währung/Glück/Plätze/Trank, unten Knöpfe), Tastenkürzel |
 | `.../State.luau`, `Remotes.luau`, `Util.luau` | Gemeinsamer Zustand (Inventar, Team, Begleiter, Glück, Käufe, Saison, Einstellungen), sicherer Remote-Zugriff, Hilfen |
@@ -144,14 +145,14 @@ Alle Remotes sind in `docs/systeme/*.md` beschrieben. Der Client sendet nur Anfr
 | Fenster | Inhalt | Remotes |
 |---|---|---|
 | Inventar | Raster, Suche, Filter (Seltenheit, Varianten, Hybride, Favoriten), Sortierung, Dino-Details (HP, Angriff, Verteidigung, Tempo, Spezial, Level, Seltenheit, Variante), Verkaufen (mit Vorschau), "Mehrfach verkaufen", Fossilisieren, Begleiter, Team, Favorit, Sperren | `Inventory.GetInventory/Update/Notice/PreviewSell/Sell/SellFiltered/SetLocked/SetFavorite`, `Leveling.PrepareFossilize/ConfirmFossilize`, `Companion.Equip/Unequip`, `Battle.SetTeam` |
-| Team | 3 Plätze (Reihenfolge = Kampf-Reihenfolge), Pfeile, X; Reiter Begleiter mit freien Plätzen und Glück-Bonus | `Battle.GetState/SetTeam`, `Companion.GetState/Equip/Unequip/State` |
+| Team | 3 Plätze (Reihenfolge = Kampf-Reihenfolge), Pfeile, X, Knopf "Vorschlag" (stärkstes Team); Reiter Begleiter mit freien Plätzen und Glück-Bonus | `Battle.GetState/SetTeam`, `Companion.GetState/Equip/Unequip/State` |
 | Shop | Reiter Pässe, Begleiter-Plätze, Glück (Glückstrank, Glück x2), Fossilien (Zweitwährung), Packs. Chancen vor jedem Kauf | `Monetization.GetStatus/StatusChanged/RequestPurchase/GetOddsForPurchase/UsePotion/PurchaseResult`, `Draw.GetOdds/BuyPack/Notice` |
 | Saison-Pass | Stufen mit Gratis- und Premium-Spur, XP-Balken, Abholen, Alle abholen, Premium kaufen | `SeasonPass.GetState/ClaimTier/ClaimAll/State/XpGained`, `Monetization.RequestPurchase` |
 | Handel | Lobby (Spielerliste, Anfragen), Angebot, beide bestätigen, Countdown, Verlauf | `Trade.*` (siehe `Trade.md`; `revision` begleitet `SetReady` und `Confirm`) |
 | DNA-Labor | 2 Eltern wählen, Vorschau (entsteht ein Hybrid? Kosten, Warnungen), Fusion, Enthüllungs-Animation beim ersten Mal | `Lab.GetInfo/Preview/Fuse/Fused` |
 | Lexikon | Silhouetten für nicht Gefundene, Fortschritt, Kategorien, Filter, Detail mit 7 Varianten | `Lexicon.GetCatalog/GetCollection/NewEntry` |
 | Bestenlisten | Siege, Sammlung, Level; eigener Wert und Rang | `Leaderboard.GetBoards/Updated` |
-| Einstellungen | Menü-Grösse, 3D-Vorschau, Tooltips, Benachrichtigungen, Begleiter anzeigen, Siegesanimation, Kampf-Einladungen annehmen | `Battle.SetVictoryAnimation`, `Battle.SetInvitesEnabled` (Stand aus `Battle.GetState().invitesEnabled`; Rest nur lokal) |
+| Einstellungen | Ton (Regler Gesamt, Musik, Effekte), Menü-Grösse, 3D-Vorschau, Tooltips, Benachrichtigungen, Begleiter anzeigen, Siegesanimation, Kampf-Einladungen annehmen | `Battle.SetVictoryAnimation`, `Battle.SetInvitesEnabled` (Stand aus `Battle.GetState().invitesEnabled`; Rest nur lokal) |
 | Park | Park-Liste mit Besuchen und Rückkehr; Platz-Auswahl zum Ausstellen | `ParkController` (`getParkList`, `visit`, `returnToLobby`, `place`, `remove`, Signale `SlotSelected`, `Results`, `LocationChanged`) |
 
 Globale Meldungen (auch ohne offenes Fenster): `Inventory.Notice` und `Monetization.PurchaseResult` immer; Level-Aufstieg (`Leveling.LevelUp`),
@@ -164,6 +165,8 @@ Eigenheiten:
 - **Packs** werden mit der Zweitwährung über `Draw.BuyPack(packId, portalId)` gekauft; die Enthüllung gehört zum Zieh-UI.
 - **Lexikon:** Nicht gefundene Einträge zeigen nur Silhouette, `???`, Nummer und Zeitalter (keine ID, Seltenheit, Werte oder Eltern). Die Masken kommen als `buffer` (Ersatz: Tabelle).
 - **Einstellungen** gelten nur für die Sitzung (es gibt keinen Server-Speicher für Anzeige-Einstellungen). "Handelsanfragen annehmen" steht im Handelsfenster.
+- **Ton (Fehler-Runde C):** Abschnitt "Ton" mit drei `Kit.slider` (0..1, Schritt 5 %): "Gesamt" `masterVolume`, "Musik" `musicVolume`, "Effekte" `sfxVolume`. Speichern über `State.setSetting`; der SoundController hört auf `State.on("settings")`, die Änderung wirkt sofort. Standardwerte aus `Config/Sounds.defaultVolume` (1 / 0,5 / 0,9), nicht aus `State.DEFAULT_SETTINGS`. Siehe `docs/systeme/Sound.md`.
+- **Team-Vorschlag (Fehler-Runde C):** Knopf "Vorschlag" in der Team-Leiste setzt die stärksten Dinos, die nicht im Handel sind (`UI/TeamSuggest.luau`: Seltenheit absteigend, dann Level, dann uid). Gespeichert wird wie sonst über `Battle.SetTeam`; nach Erfolg kommt "Team gesetzt: deine stärksten Dinos.". Zu wenige Dinos: Hinweis statt Speichern; Team schon so: Info-Meldung. Der Tutorial-Schritt "Team" nutzt dasselbe Modul (`TeamSuggest.pick`). Das Modul liegt im ctx als `ctx.TeamSuggest`.
 
 ## 6. Antworten auf Fehler
 
@@ -193,6 +196,9 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 | Verkaufs-Warnung ab Seltenheit | Stufe 4 (Epic) | `Actions.luau` `SELL_WARN_RARITY_ORDER` |
 | Chancen-Dialog (Breite, Listenhöhe) | 540, 300 (Handy 200) | `Purchase.luau` `SETTINGS` |
 | Menü-Grösse (Einstellung) | 80 % bis 130 %, Schritt 5 % | `Windows/Settings.luau` `SETTINGS` |
+| Lautstärke-Regler: Schritt, Ersatz-Standard | 5 %, 1 / 0,5 / 0,9 | `Windows/Settings.luau` `SETTINGS.volumeStep/fallbackVolume` |
+| Breite Knopf "Vorschlag" (Handy / PC) | 104 / 130 | `Windows/Team.luau` `SETTINGS.suggestWidthCompact/suggestWidth` |
+| Teamgrösse für den Vorschlag (Ersatz) | 3 | `UI/TeamSuggest.luau` `defaultTeamSize` |
 | Bestenlisten: Abfragen | frühestens alle 4 s, Wiederholung 3/6/12 s | `Windows/Leaderboards.luau` `SETTINGS` |
 | Park-Liste: Abfragen | frühestens alle 2 s | `Windows/Park.luau` `SETTINGS` |
 
@@ -212,13 +218,13 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 1. Start: Output zeigt keine Fehler von `[Menü]` oder `[Kit]`; oben erscheinen Währung, Glück, Plätze, unten die sechs Knöpfe.
 2. Handy (Emulator 844x390) und PC (1920x1080): HUD, Fenster und Dialoge ohne Überlappung; Daumen-Knöpfe gross genug; Tooltip an Mausposition (PC) und bei langem Drücken (Handy).
 3. Inventar: Suche, Filter, Sortierung; Dino antippen -> Details mit 3D-Vorschau (dreht sich); Verkaufen mit Dialog, Fossilisieren (Level 999), Favorit, Sperren, als Begleiter, ins Team. "Mehrfach verkaufen" zeigt Vorschau.
-4. Team: 3 Plätze füllen, Pfeile und X, Reihenfolge nach Neuladen gleich; Handy-Layout (links Plätze, rechts Liste). Begleiter-Reiter: Ausrüsten/Ablegen, "Mehr Plätze" öffnet den Shop.
+4. Team: 3 Plätze füllen, Pfeile und X, Reihenfolge nach Neuladen gleich; Handy-Layout (links Plätze, rechts Liste). Begleiter-Reiter: Ausrüsten/Ablegen, "Mehr Plätze" öffnet den Shop. Fehler-Runde C: "Vorschlag" setzt die drei stärksten Dinos; passt die Leiste mit dem neuen Knopf auf dem Handy?
 5. Shop: jeder Reiter; Kauf eines Zufalls-Angebots zeigt zuerst die Chancen; Glückstrank trinken; Packs mit Fossilien.
 6. Saison-Pass: Stufen scrollen, Belohnung abholen, "Alle abholen", Premium-Kauf, Badge am Menü-Knopf.
 7. Handel mit zwei Spielern (Studio "Start Server mit 2 Spielern"): Anfrage, Angebot, beide bestätigen, Countdown, Abschluss mit Zusammenfassung, Verlauf.
 8. Labor: Eltern wählen, Vorschau (Hybrid ja/nein, Kosten), Fusion; Enthüllung beim ersten Mal (Handy-Quer: nichts überlappt), "Neu im Lexikon".
 9. Lexikon: Silhouetten, Fortschritt, Kategorien, Suche nur in Entdeckten, Detail; Masken-`buffer` kommt an (sonst Hinweis im Output).
-10. Bestenlisten, Park (Liste, Besuchen, Zurück, Platz-Auswahl am Sockel), Einstellungen (Menü-Grösse, 3D aus, Begleiter ausblenden, Siegesanimation).
+10. Bestenlisten, Park (Liste, Besuchen, Zurück, Platz-Auswahl am Sockel), Einstellungen (Menü-Grösse, 3D aus, Begleiter ausblenden, Siegesanimation, Ton-Regler wirken sofort).
 11. Lobby: jede Zone (Lab, Park, Trade, Shop, Leaderboards, Lexicon, VipLounge ohne Pass) öffnet das richtige Fenster.
 12. Zieh-UI öffnen schliesst die Menüs (`MenuController.closeAll()`); Kampf starten: HUD weg, Menüs zu (`InBattle`-Attribut vorhanden?).
 13. Leistung auf einem schwachen Handy: Inventar mit vielen Dinos blättern (Seiten, 3D-Aufbau ohne Ruckeln); sonst `Kit.Settings.use3D = false` oder kleinere `pageSizeTouch`.

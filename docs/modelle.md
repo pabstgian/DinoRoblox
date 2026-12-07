@@ -407,16 +407,18 @@ Palette mischen, damit beide Eltern erkennbar sind. Parameter anpassen: `head_kw
 
 **Stand 07.12.2026:** Alle Fantasy-Dinos mit Namenszusatz (Meteor-Rex, Zeitriss-Allosaurus, Gewitter-Brachiosaurus …)
 sind auf Wunsch des Designers entfernt: Rezepte, `ModelData/Fantasy/*.luau` und `templates/TplMeteorRex.py` gelöscht,
-`Data/FantasyDinos.luau` ist eine leere Tabelle, `Config/Portals.luau` hat leere `fantasyDinoIds`.
+Seit der Fehler-Runde C sind auch `Data/FantasyDinos.luau` und `fantasyDinoIds` gelöscht (`docs/ABGLEICH.md` V4).
 Mythisch und Secret sind jetzt echte Dinos (Seltenheit in `Data/DinoStats.luau`, siehe `docs/balancing.md` 7).
-Der Ordner `fantasy/` und der Rückfall im DinoBuilder bleiben, damit spätere Event-Dinos so gebaut werden können:
+Der Ordner `fantasy/` im Generator bleibt für spätere Event-Modelle. Der Rückfall "Fantasy-Dino nutzt das Modell seines
+Basis-Dinos" im DinoBuilder ist seit Fehler-Runde C entfernt; ein Event-Dino braucht ein eigenes Modell (sonst
+Elternteil bei Hybriden bzw. Platzhalter):
 
 **Grösse später ändern:** `src/shared/Config/ModelSizes.luau`, `perDino = { Dreadnoughtus = 1.2 }` (Faktor auf das
 gebaute Modell, Grenzen 0.25–4). Gilt beim Ziehen, als Begleiter, im Park und im Kampf, weil alle Stellen
 `DinoBuilder.scaleFor(level, rarity, dinoId)` nutzen. Kein Neubau der Modelle nötig. Die Grundgrösse im Rezept
 (`base_scale`) bleibt die Form-Grösse; `ModelSizes` ist der Regler für das Spiel.
 
-Muster für ein späteres Event-Modell (Datei `tools/modelgen/fantasy/<Id>.py`, ID aus `Data/FantasyDinos.luau`):
+Muster für ein späteres Event-Modell (Datei `tools/modelgen/fantasy/<Id>.py`, ID als normaler Eintrag in `Data/DinoStats.luau`):
 
 ```python
 from lib import *

@@ -14,10 +14,8 @@
 	- eraName      Name des Zeitalters (für Karten: "Zeitalter")
 	- eraText      Zeitspanne als Text (nur Anzeige, leicht änderbar)
 	- dinoIds      Kartenpool dieses Portals (Seltenheit aus Data/DinoStats)
-	- fantasyDinoIds  Fantasy-/Sonder-Dinos dieses Portals (Data/FantasyDinos), derzeit leer.
-	               Seltenheit steht im Daten-Modul. Der Ziehdienst prüft beim Start, dass
-	               Portal und Seltenheit dort übereinstimmen, und ergänzt fehlende Einträge
-	               aus Data.getFantasyPool (Warnung im Log).
+	Fehler-Runde C (docs/ABGLEICH.md V4): Feld fantasyDinoIds und getFantasyDinoIds entfernt (Fantasy-Dinos
+	gibt es nicht mehr). Zeitlich limitierte Dinos: Config/Limited.luau.
 ]]
 
 export type PortalDef = {
@@ -26,7 +24,6 @@ export type PortalDef = {
 	eraName: string,
 	eraText: string,
 	dinoIds: { string },
-	fantasyDinoIds: { string },
 }
 
 local list: { PortalDef } = {
@@ -52,7 +49,6 @@ local list: { PortalDef } = {
 			"Tanystropheus",  -- *
 			"Dimetrodon",  -- *
 		},
-		fantasyDinoIds = {}, -- Fantasy-Dinos entfernt (07.12.2026); Mythisch/Secret = echte Dinos aus dinoIds
 	},
 	{
 		id = "Jura",
@@ -92,7 +88,6 @@ local list: { PortalDef } = {
 			"Liopleurodon",  -- *
 			"Ichthyosaurus",  -- *
 		},
-		fantasyDinoIds = {}, -- Fantasy-Dinos entfernt (07.12.2026); Mythisch/Secret = echte Dinos aus dinoIds
 	},
 	{
 		id = "Kreide",
@@ -156,7 +151,6 @@ local list: { PortalDef } = {
 			"Deinosuchus",  -- *
 			"Beelzebufo",  -- * (Riesenfrosch, 07.12.2026)
 		},
-		fantasyDinoIds = {}, -- Fantasy-Dinos entfernt (07.12.2026); Mythisch/Secret = echte Dinos aus dinoIds
 	},
 	{
 		-- Eiszeit-Portal (07.12.2026): Tiere aus dem Känozoikum, keine Dinosaurier (alle *).
@@ -191,7 +185,6 @@ local list: { PortalDef } = {
 			"Procoptodon",  -- *
 			"Kairuku",  -- *
 		},
-		fantasyDinoIds = {},
 	},
 }
 
@@ -209,15 +202,6 @@ Portals.order = { "Trias", "Jura", "Kreide", "Eiszeit" }
 
 function Portals.get(id: string): PortalDef?
 	return byId[id]
-end
-
---- Fantasy-Dinos (Mythisch/Secret) eines Portals; leere Liste bei unbekannter ID.
-function Portals.getFantasyDinoIds(id: string): { string }
-	local portal = byId[id]
-	if portal then
-		return portal.fantasyDinoIds
-	end
-	return {}
 end
 
 --- Kartenpool (Dino-IDs) eines Portals; leere Liste bei unbekannter ID.

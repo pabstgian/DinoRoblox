@@ -110,10 +110,6 @@ local function nameOf(dinoId: string): string
 	if dino then
 		return dino.displayName
 	end
-	local fantasy = StatsData.FantasyDinos[dinoId]
-	if fantasy then
-		return fantasy.name
-	end
 	local hybrid = Config.Hybrids.get(dinoId)
 	if hybrid then
 		return hybrid.displayName

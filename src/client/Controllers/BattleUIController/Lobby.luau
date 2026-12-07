@@ -70,6 +70,7 @@ function Lobby.new(parent: Instance, ctx: any): any
 		Visible = false,
 		Parent = parent,
 	})
+	overlay:SetAttribute("AutoClickSound", false) -- Hintergrund-Fänger: kein Klick-Sound (Fehler-Runde C)
 	self.overlay = overlay
 
 	local window: Frame = Util.create("Frame", {

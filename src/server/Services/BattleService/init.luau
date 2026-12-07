@@ -8,8 +8,9 @@
 	- nimmt Eingaben an (Kreis-Tipp, Block, Super, Aufgeben) und lässt die Engine entscheiden,
 	- verteilt die Ereignisse an die Clients (höchstens eine Nachricht pro Takt und Spieler),
 	- vergibt am Ende die Belohnungen über die vorhandenen Dienste,
-	- führt die Test-Warteschlange (PLATZHALTER bis Agent 24: erster freier Gegner, Bot nur als
-	  Ersatz), die Freundeskampf-Einladung und den Raid-Warteraum.
+	- führt die Freundeskampf-Einladung und den Raid-Warteraum. Die 1v1-Suche führt MatchmakingService;
+	  die Remotes JoinQueue/LeaveQueue leiten dorthin um (die frühere Test-Warteschlange ist seit der
+	  Fehler-Runde C entfernt, docs/ABGLEICH.md V4).
 
 	Der SERVER entscheidet alles (Treffer-Bewertung, Schaden, Ergebnis, Belohnung). Der Client schickt
 	nur Eingaben mit Zeitstempel; jede Eingabe wird geprüft (Combo.effectiveTime, Engine.tap/block).
@@ -77,6 +78,8 @@ end)
 
 local Net = requireChild(Shared, "Net")
 local Config = requireChild(Shared, "Config")
+-- Fehler-Runde C: Zähler der belohnten Siege für die Bestenliste (nicht in Config/init.luau, direkt laden).
+local LeaderboardsConfig = require(Shared:WaitForChild("Config"):WaitForChild("Leaderboards") :: ModuleScript) :: any
 local GameData = requireChild(Shared, "Data")
 local BattleShared = requireChild(Shared, "Battle")
 local Data = requireChild(ServerRoot, "Data")
@@ -123,11 +126,8 @@ local sessions: { [number]: any } = {}
 local sessionByPlayer: { [Player]: any } = {}
 local nextBattleId = 0
 
---- Test-Warteschlange (älteste Suche zuerst) und Spieler -> Eintrag.
-local queue: { any } = {}
-local queuedByPlayer: { [Player]: any } = {}
---- Nach dem Aufgeben: bis zu diesem os.clock()-Wert keine neue Suche.
-local requeueBlockedUntil: { [Player]: number } = {}
+-- Fehler-Runde C (V4): Test-Warteschlange (queue, queuedByPlayer, requeueBlockedUntil) entfernt. Suche und
+-- Sperre nach dem Aufgeben führt MatchmakingService (Config.Battle.forfeit.requeueCooldownSeconds).
 
 --- Offene Freundeskampf-Einladungen: Einladender -> Einladung.
 local invites: { [Player]: any } = {}
@@ -355,20 +355,18 @@ end
 
 local poolByRarity: { [string]: { string } }? = nil
 
---- Alle normalen Dinos und Fantasy-Dinos einer Seltenheit (sortiert).
+--- Alle normalen Dinos einer Seltenheit (sortiert). Fantasy-Dinos sind entfernt (Fehler-Runde C, ABGLEICH V4).
 local function getDinoPool(rarityId: string): { string }
 	local pools = poolByRarity
 	if pools == nil then
 		local built: { [string]: { string } } = {}
-		for _, source in { GameData.DinoStats, GameData.FantasyDinos } do
-			for dinoId, entry in source do
-				local list = built[entry.rarity]
-				if list == nil then
-					list = {}
-					built[entry.rarity] = list
-				end
-				table.insert(list, dinoId)
+		for dinoId, entry in GameData.DinoStats do
+			local list = built[entry.rarity]
+			if list == nil then
+				list = {}
+				built[entry.rarity] = list
 			end
+			table.insert(list, dinoId)
 		end
 		for _, list in built do
 			table.sort(list)
@@ -444,8 +442,11 @@ local function botSkill(description: any, rng: Random): number
 	if isFiniteNumber(description.skill) then
 		return description.skill
 	end
-	local testQueue = BattleConfig.testQueue
-	return testQueue.botSkillMin + rng:NextNumber() * (testQueue.botSkillMax - testQueue.botSkillMin)
+	-- Ohne Angabe: Können-Bereich der Matchmaking-Bots (vorher Config.Battle.testQueue, Fehler-Runde C).
+	local botConfig = Config.Matchmaking.bot
+	local skillMin: number = tonumber(botConfig.skillMin) or 0.35
+	local skillMax: number = math.max(tonumber(botConfig.skillMax) or 0.7, skillMin)
+	return skillMin + rng:NextNumber() * (skillMax - skillMin)
 end
 
 local function botName(description: any, rng: Random): string
@@ -459,30 +460,6 @@ end
 ---------------------------------------------------------------------------
 -- Warten: Suche, Einladungen, Raid-Warteraum
 ---------------------------------------------------------------------------
-
-local function sendQueueState(player: Player, code: string?, message: string?)
-	local entry = queuedByPlayer[player]
-	send(R.QueueState, player, {
-		searching = entry ~= nil,
-		since = if entry ~= nil then entry.since else nil,
-		code = code,
-		message = message,
-	})
-end
-
---- Nimmt den Spieler aus der Suche. Rückgabe: true, wenn er gesucht hat.
-local function removeFromQueue(player: Player): boolean
-	local entry = queuedByPlayer[player]
-	if entry == nil then
-		return false
-	end
-	queuedByPlayer[player] = nil
-	local index = table.find(queue, entry)
-	if index ~= nil then
-		table.remove(queue, index)
-	end
-	return true
-end
 
 --- Fehler-Runde 07.12.2026: nimmt der Spieler Kampf-Einladungen an? (Einstellung im Profil, fehlt = an)
 local function invitesEnabled(player: Player): boolean
@@ -563,11 +540,9 @@ local function removeFromRaidLobby(player: Player): boolean
 	return true
 end
 
---- Der Spieler beginnt einen Kampf (oder geht): Suche, Warteraum und eigene Einladung enden.
+--- Der Spieler beginnt einen Kampf (oder geht): Warteraum und eigene Einladung enden.
+--- (Die 1v1-Suche nimmt MatchmakingService selbst heraus, über das Signal BattleStarted.)
 local function leaveWaiting(player: Player)
-	if removeFromQueue(player) then
-		sendQueueState(player, nil, nil)
-	end
 	removeFromRaidLobby(player)
 	local invite = invites[player]
 	if invite ~= nil then
@@ -703,6 +678,39 @@ local function forfeitWinRewarded(session: any, participant: any): boolean
 end
 
 --[[
+	Fehler-Runde C: Bestenliste "Meiste Siege" zählt nur belohnte Siege (profile.stats[wins.statKey],
+	Config/Leaderboards.luau). Unbelohnte Siege (rewards.noReward: Tagesgrenzen, Aufgabe/AFK ohne
+	Mindestdauer oder Schaden) zählen nur in profile.battle.wins. Gibt es den Zähler noch nicht (Spielstand von
+	vor dieser Änderung), startet er bei den bisherigen Siegen ohne den gerade verbuchten.
+	Aufruf nur nach einem verbuchten Sieg (Data.recordBattleResult mit countsForRecord). Wartet nicht.
+]]
+local function countLeaderboardWin(player: Player, rewarded: boolean)
+	local winsConfig = LeaderboardsConfig.wins
+	local key: string = if type(winsConfig) == "table" and type(winsConfig.statKey) == "string"
+		then winsConfig.statKey
+		else "rewardedWins"
+	local profile = Data.getProfile(player)
+	if profile == nil or type(profile.stats) ~= "table" then
+		return
+	end
+	if type(profile.stats[key]) ~= "number" then
+		local battleStats = if type(profile.battle) == "table" then profile.battle else {}
+		local previous = math.max((tonumber(battleStats.wins) or 0) - 1, 0)
+		local okSeed, seedErr = Data.setStat(player, key, previous)
+		if not okSeed then
+			warn(`[Battle] Siegzähler {key} für {player.Name} nicht angelegt: {tostring(seedErr)}`)
+			return
+		end
+	end
+	if rewarded then
+		local okAdd, addErr = Data.incrementStat(player, key, 1)
+		if not okAdd then
+			warn(`[Battle] Siegzähler {key} für {player.Name} nicht erhöht: {tostring(addErr)}`)
+		end
+	end
+end
+
+--[[
 	Verbucht Ergebnis und Belohnung eines Teilnehmers. Rechnet nichts selbst aus:
 	- Siege, Serie, Glücks-Siege: Data.recordBattleResult (das Glück liest DrawService daraus)
 	- Zweitwährung: Data.addCurrency mit dem Betrag aus Config.Economy / Config.Battle.bossRaid
@@ -771,6 +779,10 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	local recorded = Data.recordBattleResult(player, won, options)
 	if not recorded then
 		return
+	end
+	-- Fehler-Runde C: Bestenliste "Meiste Siege" nur mit belohnten Siegen.
+	if won and options.countsForRecord ~= false then
+		countLeaderboardWin(player, eligible)
 	end
 
 	-- 3. Belohnung
@@ -1334,58 +1346,6 @@ local function tryStart(spec: any): (number?, string?, string?, Player?)
 	return battleId, code, message, culprit
 end
 
---- Spieler fliegt aus der Suche und erfährt den Grund.
-local function dropFromQueue(player: Player, code: string?, message: string?)
-	if removeFromQueue(player) then
-		sendQueueState(player, code or "startFailed", message or text("startFailed"))
-	end
-end
-
---[[
-	PLATZHALTER bis Agent 24 (Matchmaking): erster freier Gegner. Die beiden Spieler, die am längsten
-	suchen, kämpfen gegeneinander, ohne Blick auf den Stärkewert. Ein Bot tritt nur an, wenn ein
-	Spieler Config.Battle.testQueue.botAfterSeconds lang allein gewartet hat.
-	Agent 24: JoinQueue leitet auf MatchmakingService um; diese Warteschlange bleibt leer, solange
-	der Dienst geladen ist (nur Ersatz).
-]]
-local function processQueue()
-	while #queue >= 2 do
-		local first: Player = queue[1].player
-		local second: Player = queue[2].player
-		local battleId, code, message, culprit = tryStart({
-			mode = MODE_RANKED,
-			sides = { { first }, { second } },
-		})
-		if battleId ~= nil then
-			removeFromQueue(first)
-			removeFromQueue(second)
-		elseif culprit == second then
-			dropFromQueue(second, code, message)
-		else
-			dropFromQueue(first, code, message)
-		end
-	end
-
-	local testQueue = BattleConfig.testQueue
-	local entry = queue[1]
-	if entry == nil or testQueue.botAfterSeconds <= 0 then
-		return
-	end
-	if os.clock() - entry.sinceClock < testQueue.botAfterSeconds then
-		return
-	end
-	local player: Player = entry.player
-	local battleId, code, message = tryStart({
-		mode = MODE_RANKED,
-		sides = { { player }, { { bot = true } } },
-	})
-	if battleId ~= nil then
-		removeFromQueue(player)
-	else
-		dropFromQueue(player, code, message)
-	end
-end
-
 local function processInvites()
 	local now = os.clock()
 	local expired: { any } = {}
@@ -1450,7 +1410,6 @@ local function tick(dt: number)
 	if closing then
 		return
 	end
-	processQueue()
 	processInvites()
 	processRaidLobby()
 end
@@ -1548,7 +1507,8 @@ local function onSuper(player: Player, battleId: any)
 	end
 end
 
---- Aufgeben: der Gegner gewinnt. Danach eine kurze Sperre für die Suche.
+--- Aufgeben: der Gegner gewinnt. Die kurze Sperre für die Suche setzt MatchmakingService (BattleEnded,
+--- participant.forfeited, Config.Battle.forfeit.requeueCooldownSeconds).
 local function onForfeit(player: Player, battleId: any)
 	if not Net.rateLimit(player, "Battle.Forfeit", BattleConfig.rateLimits.lobby) then
 		return
@@ -1557,7 +1517,6 @@ local function onForfeit(player: Player, battleId: any)
 	if session == nil then
 		return
 	end
-	requeueBlockedUntil[player] = os.clock() + BattleConfig.forfeit.requeueCooldownSeconds
 	removeParticipant(session, participant)
 end
 
@@ -1569,9 +1528,8 @@ local function onGetState(player: Player): { [string]: any }
 	local result: { [string]: any } = {
 		ok = true,
 		inBattle = false,
-		-- Agent 24: die 1v1-Suche führt MatchmakingService (Test-Warteschlange nur als Ersatz).
-		searching = queuedByPlayer[player] ~= nil
-			or callService("MatchmakingService", "isSearching", false, player) == true,
+		-- Agent 24: die 1v1-Suche führt MatchmakingService.
+		searching = callService("MatchmakingService", "isSearching", false, player) == true,
 		inRaidLobby = table.find(raidLobby.players, player) ~= nil,
 		team = {},
 	}
@@ -1652,57 +1610,23 @@ local function onSetTeam(player: Player, uids: any): { [string]: any }
 	})
 end
 
+--- Remote JoinQueue: Die 1v1-Suche (versteckter Stärkewert, Bot nur als Ersatz) führt MatchmakingService.
+--- Fehler-Runde C (V4): die Test-Warteschlange als Ersatz ist entfernt; fehlt der Dienst: "queueDisabled".
 local function onJoinQueue(player: Player): { [string]: any }
-	-- Agent 24: Die 1v1-Suche (versteckter Stärkewert, Bot nur als Ersatz) führt MatchmakingService.
-	-- Die Test-Warteschlange darunter läuft nur noch, falls der Dienst fehlt.
 	local matchmaking = getService("MatchmakingService")
 	if matchmaking ~= nil and type(matchmaking.join) == "function" then
 		return matchmaking.join(player, "Ranked")
 	end
-	if not BattleConfig.testQueue.enabled then
-		return failure("queueDisabled")
-	end
-	if sessionByPlayer[player] ~= nil then
-		return failure("alreadyInBattle")
-	end
-	if queuedByPlayer[player] ~= nil then
-		return failure("alreadyQueued")
-	end
-	local blockedUntil = requeueBlockedUntil[player]
-	if blockedUntil ~= nil then
-		local remaining = blockedUntil - os.clock()
-		if remaining > 0 then
-			return failure("queueCooldown", math.ceil(remaining))
-		end
-		requeueBlockedUntil[player] = nil
-	end
-	local uids, _, code, message = checkTeam(player)
-	if uids == nil then
-		return { ok = false, code = code, message = message }
-	end
-	if isTradeBusy(player) then
-		return failure("tradeBusy")
-	end
-
-	leaveWaiting(player) -- nicht gleichzeitig im Raid-Warteraum oder mit offener Einladung
-	local entry = { player = player, sinceClock = os.clock(), since = Rules.now() }
-	queuedByPlayer[player] = entry
-	table.insert(queue, entry)
-	sendQueueState(player, nil, nil)
-	return success({ message = text("queueJoined"), since = entry.since })
+	return failure("queueDisabled")
 end
 
+--- Remote LeaveQueue: umgeleitet auf MatchmakingService (siehe onJoinQueue).
 local function onLeaveQueue(player: Player): { [string]: any }
-	-- Agent 24: umgeleitet auf MatchmakingService (siehe onJoinQueue).
 	local matchmaking = getService("MatchmakingService")
-	if queuedByPlayer[player] == nil and matchmaking ~= nil and type(matchmaking.leave) == "function" then
+	if matchmaking ~= nil and type(matchmaking.leave) == "function" then
 		return matchmaking.leave(player)
 	end
-	if not removeFromQueue(player) then
-		return failure("notQueued")
-	end
-	sendQueueState(player, nil, nil)
-	return success({ message = text("queueLeft") })
+	return failure("notQueued")
 end
 
 --- Freundeskampf anbieten (ohne Belohnung, Config.Battle.modes.Friendly). Ziel: ein Spieler auf
@@ -1892,9 +1816,7 @@ end
 	noch verbucht, und der Gegner gewinnt (Belohnung nur nach Config.Battle.forfeitReward).
 ]]
 local function handlePlayerGone(player: Player)
-	removeFromQueue(player)
 	removeFromRaidLobby(player)
-	requeueBlockedUntil[player] = nil
 
 	local affected: { any } = {}
 	for _, invite in invites do

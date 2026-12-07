@@ -109,6 +109,12 @@ Takt: jede Sekunde (`search.tickSeconds`). In jedem Takt:
    `|A − B| / max(A, B) <= Fenster`, Fenster = das **grössere** der beiden Suchfenster (wer länger wartet, nimmt mehr in Kauf). Vom Passenden der mit dem kleinsten Unterschied.
 3. **Bot:** Wer `bot.waitSeconds` lang keinen Gegner hatte, bekommt einen Bot.
 
+**Erster Kampf im Tutorial (Fehler-Runde C):** `join` fragt verzögert `TutorialService.getFirstBattleSettings(player)`
+ab (in jedem Takt aufgefrischt, Feld `entry.firstBattle`). Ist es gesetzt (nur Schritt `Battle`, noch kein Kampf beendet):
+mit `preferBot` keine Paarung mit echten Spielern (beide Seiten werden übersprungen), Bot schon nach `botWaitSeconds`
+(5 s), Bot-Stärke × `strengthFactor` (0,85) ohne Streuung, Können fest `skill` (0,3). Werte in
+`Config/Tutorial.luau` `firstBattle`, siehe `docs/systeme/Tutorial.md` Abschnitt 7.
+
 Suchfenster `Fenster(t) = min(initialWindow + floor(t / expandIntervalSeconds) × expandPerStep, maxWindow)`:
 
 | Wartezeit | 0–4 s | 5–9 s | 10–14 s | 15–19 s | ab 20 s | ab 25 s |
@@ -143,11 +149,12 @@ Nur wenn nach `bot.waitSeconds` (25 s) kein Gegner gefunden wurde (Prompt: "Bots
 
 ## 8. Änderungen an BattleService (klein, kommentiert mit "Agent 24")
 
-- `onJoinQueue`: ruft `MatchmakingService.join(player, "Ranked")`. Die alte Test-Warteschlange läuft nur noch, wenn der Dienst fehlt.
-- `onLeaveQueue`: ruft `MatchmakingService.leave(player)` (ausser der Spieler steht noch in der alten Warteschlange).
-- `onGetState`: `searching` fragt zusätzlich `MatchmakingService.isSearching`.
-- Kommentare an `processQueue` und am Bot-Abschnitt.
-- `Config.Battle.testQueue` ist nicht geändert (fremde Datei); `enabled = true` wirkt nur noch für den Ersatzfall.
+- `onJoinQueue`: ruft `MatchmakingService.join(player, "Ranked")`. Fehlt der Dienst: `queueDisabled`.
+- `onLeaveQueue`: ruft `MatchmakingService.leave(player)`. Fehlt der Dienst: `notQueued`.
+- `onGetState`: `searching` kommt nur aus `MatchmakingService.isSearching`.
+- Fehler-Runde C (`docs/ABGLEICH.md` V4): Die alte Test-Warteschlange (`queue`, `processQueue`, `sendQueueState`,
+  `Config.Battle.testQueue`) ist entfernt. Die Sperre nach Aufgeben setzt nur noch MatchmakingService. Das Bot-Können
+  ohne Angabe fällt in BattleService auf `Config.Matchmaking.bot.skillMin/skillMax` zurück.
 
 ## 9. Offene Werte (alle in `Config/Matchmaking.luau`)
 

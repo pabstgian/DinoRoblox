@@ -5,6 +5,8 @@
 	Reiter "Kampf-Team": 3 Plätze, Reihenfolge = Kampf-Reihenfolge (Platz 1 kämpft zuerst). Tippen auf einen Platz wählt
 	ihn, Tippen auf einen Dino aus der Liste setzt ihn dorthin (oder hängt ihn hinten an). Pfeile verschieben, X entfernt.
 	Jede Änderung wird sofort mit Battle.SetTeam gespeichert; der Server prüft (Kampf, Handel, Besitz).
+	Knopf "Vorschlag" (Fehler-Runde C): setzt die stärksten Dinos aus dem Inventar (UI/TeamSuggest.luau, dieselbe
+	Logik wie "Vorschlag übernehmen" im Tutorial): Seltenheit, dann Level; Dinos im Handel nicht.
 
 	Reiter "Begleiter": Dinos, die dir in der Lobby folgen und Glück geben. Tippen auf einen Dino rüstet ihn aus oder legt
 	ihn ab (Companion.Equip / Unequip). Plätze kommen vom Server (3 gratis, mehr über den Shop).
@@ -16,6 +18,9 @@ local SETTINGS = {
 	teamSize = 3, -- Config.Battle.teamSize (nur Anzeige; der Server prüft)
 	searchWidth = 200,
 	companionRowHeight = 150,
+	--- Breite des Knopfs "Vorschlag" (Handy / sonst).
+	suggestWidthCompact = 104,
+	suggestWidth = 130,
 }
 
 return function(ctx)
@@ -36,6 +41,8 @@ return function(ctx)
 	local sortByLevelTab = { team = false, companions = false }
 	local saving = false
 	local queuedList = nil
+	local queuedSuccessText = nil
+	local TeamSuggest = ctx.TeamSuggest
 
 	local win = Kit.window({
 		title = "Team und Begleiter",
@@ -99,28 +106,53 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	-- Team speichern (nacheinander, damit sich Anfragen nicht überholen)
 	---------------------------------------------------------------------------
-	local function saveTeam(list: { string })
+	--- successText (optional): Meldung, sobald genau diese Liste gespeichert ist (Knopf "Vorschlag").
+	local function saveTeam(list: { string }, successText: string?)
 		State.set("team", list) -- sofort anzeigen; der Server-Antwort gilt am Ende
 		if saving then
 			queuedList = list
+			queuedSuccessText = successText
 			return
 		end
 		saving = true
 		task.spawn(function()
 			local toSend = list
+			local doneText = successText
 			while toSend do
 				queuedList = nil
+				queuedSuccessText = nil
 				local ok, text = ctx.actions.setTeam(toSend)
 				if not ok then
 					Kit.toast(text or "Das Team konnte nicht gespeichert werden.", "warning")
 					queuedList = nil
+					queuedSuccessText = nil
 					State.refreshTeam()
 					break
 				end
+				if doneText ~= nil and queuedList == nil then
+					Kit.toast(doneText, "success")
+				end
 				toSend = queuedList
+				doneText = queuedSuccessText
 			end
 			saving = false
 		end)
+	end
+
+	--- Knopf "Vorschlag": die stärksten Dinos (UI/TeamSuggest), Platz 1 = stärkster.
+	local function suggestTeam()
+		local picks = if TeamSuggest then TeamSuggest.pick(State.getDinos(), TEAM_SIZE) else {}
+		if #picks < TEAM_SIZE then
+			Kit.toast(`Für einen Vorschlag brauchst du {TEAM_SIZE} Dinos, die nicht im Handel sind.`, "warning")
+			return
+		end
+		if TeamSuggest.isSame(teamList(), picks) then
+			Kit.toast("Dein Team besteht schon aus deinen stärksten Dinos.", "info")
+			return
+		end
+		pickUid = nil
+		activeSlot = nil
+		saveTeam(picks, "Team gesetzt: deine stärksten Dinos.")
 	end
 
 	---------------------------------------------------------------------------
@@ -494,6 +526,18 @@ return function(ctx)
 	if compact then
 		teamToolbar.Size = UDim2.new(1, -gridLeft, 0, 36)
 	end
+	-- Fehler-Runde C: Team-Vorschlag (nur im Team-Reiter).
+	-- STUDIO-TEST: Handy (kompakt): Suchfeld + Sortierung + Vorschlag müssen in die Leiste rechts passen.
+	Kit.button({
+		parent = teamToolbar,
+		text = "Vorschlag",
+		style = "success",
+		width = if compact then SETTINGS.suggestWidthCompact else SETTINGS.suggestWidth,
+		height = 36,
+		layoutOrder = 3,
+		textSize = Theme.textSize.small + 1,
+		onClick = suggestTeam,
+	})
 	teamGrid = CardGrid.new(ctx, {
 		parent = teamFrame,
 		position = UDim2.fromOffset(gridLeft, gridTop + 42),

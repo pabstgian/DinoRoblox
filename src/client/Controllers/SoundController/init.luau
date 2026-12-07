@@ -22,7 +22,10 @@
 	      DrawSecretSilence) startet keine neue Lobby-Musik.
 	    - Lautstärke: MenuController/State settings.masterVolume / musicVolume / sfxVolume (0..1), sonst Standard
 	      aus Config/Sounds.defaultVolume. Die Zieh-UI-Sounds (SoundService.DrawUISounds) hängen an der
-	      Effekt-Gruppe.
+	      Effekt-Gruppe. Regler im Einstellungsfenster (MenuController/Windows/Settings.luau), wirkt live.
+	    - Klick-Sound für alle Knöpfe (Config/Sounds.autoClick, Fehler-Runde C): jeder GuiButton im PlayerGui
+	      spielt bei Activated "click". Ausnahme: Attribut AutoClickSound = false (Kit spielt selbst; Kombo-Kreise,
+	      Block, Super, Vollbild-Fänger) oder Attribut Disabled = true.
 
 	Instanzen (nur lokal): SoundService.GameMusicGroup / GameSfxGroup (SoundGroup), SoundService.GameSounds
 	(Ordner mit Music und Sfx).
@@ -63,6 +66,8 @@ local Config: any = loadConfig()
 
 local MUSIC: any = (Config and Config.music) or {}
 local SFX: any = (Config and Config.sfx) or {}
+local AUTO_CLICK: any = (Config and Config.autoClick) or {}
+local AUTO_CLICK_ATTRIBUTE: string = AUTO_CLICK.attribute or "AutoClickSound"
 
 local MUSIC_TAG: string = MUSIC.tag or "Music"
 local BATTLE_ATTRIBUTE: string = MUSIC.battleAttribute or "InBattle"
@@ -257,6 +262,45 @@ end
 --- Knopf-Klick (UI/Kit.button und Kit.new mit onClick).
 function SoundController.click(): Sound?
 	return SoundController.play("click")
+end
+
+--[[
+	Klick-Haken (Fehler-Runde C): jeder GuiButton im PlayerGui klickt bei Activated, ohne dass die Kampf-UI,
+	die Zieh-UI oder das Tutorial jeden Knopf einzeln anfassen. Das Attribut wird erst beim Klick gelesen
+	(Knöpfe dürfen es auch nach dem Einhängen setzen). Schwache Tabelle: zerstörte Knöpfe fallen heraus.
+]]
+local hookedButtons: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+local function hookButton(inst: Instance)
+	if hookedButtons[inst] or not inst:IsA("GuiButton") then
+		return
+	end
+	hookedButtons[inst] = true
+	local button = inst :: GuiButton
+	button.Activated:Connect(function()
+		if button:GetAttribute(AUTO_CLICK_ATTRIBUTE) == false or button:GetAttribute("Disabled") == true then
+			return
+		end
+		SoundController.click()
+	end)
+end
+
+local function connectAutoClick()
+	if AUTO_CLICK.enabled == false or localPlayer == nil then
+		return
+	end
+	task.spawn(function()
+		local playerGui = localPlayer:WaitForChild("PlayerGui", 30)
+		if playerGui == nil then
+			warn("[Sound] PlayerGui fehlt: kein Klick-Sound für Knöpfe ausserhalb von UI/Kit.")
+			return
+		end
+		-- Erst verbinden, dann den Bestand durchgehen (hookedButtons verhindert doppelte Haken).
+		playerGui.DescendantAdded:Connect(hookButton)
+		for _, inst in playerGui:GetDescendants() do
+			hookButton(inst)
+		end
+	end)
 end
 
 --- true, wenn der Platz eine ID hat (sonst ist er stumm).
@@ -516,6 +560,9 @@ function SoundController:Start()
 	started = true
 	ensureInstances()
 	connectMenuState()
+	-- STUDIO-TEST: Klick in Kampf-Lobby, Ergebnis-Fenster und Zieh-UI hörbar; Kombo-Kreise, Block und Super ohne
+	-- Klick; Kit-Knöpfe klicken genau einmal (nicht doppelt).
+	connectAutoClick()
 
 	local drawFolder = SoundService:FindFirstChild(DRAW_FOLDER_NAME)
 	if drawFolder ~= nil then

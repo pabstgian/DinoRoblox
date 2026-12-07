@@ -4,7 +4,7 @@
 
 	Reine Rechnung, ändert nichts. Alle Werte sind ganze Zahlen zwischen 0 und Leaderboards.maxValue.
 
-	  Wins        profile.battle.wins
+	  Wins        profile.stats.rewardedWins (nur belohnte Siege, Fehler-Runde C; alter Spielstand: battle.wins)
 	  Collection  Summe der Kartenwerte aller VERSCHIEDENEN Karten im Besitz (siehe unten)
 	  Level       profile.stats.highestLevel
 
@@ -39,6 +39,8 @@ local maxValue: number = Settings.maxValue
 local variantFactor: { [string]: number } = Settings.collection.variantFactor
 local defaultVariantFactor: number = Settings.collection.defaultVariantFactor
 local topN: number = Settings.collection.topN
+--- Fehler-Runde C: Zähler der belohnten Siege (Config/Leaderboards.wins.statKey).
+local winsStatKey: string = (type(Settings.wins) == "table" and Settings.wins.statKey) or "rewardedWins"
 
 --- Macht aus irgendeiner Zahl einen gültigen Bestenlisten-Wert (ganz, nicht negativ, endlich, begrenzt).
 function Scores.sanitize(value: any): number
@@ -98,12 +100,25 @@ function Scores.collectionValue(profile: any): number
 	return Scores.sanitize(sum)
 end
 
+--[[
+	"Meiste Siege" (Fehler-Runde C): nur belohnte Siege, Zähler profile.stats[Leaderboards.wins.statKey]
+	(BattleService). Alter Spielstand ohne Zähler: profile.battle.wins, bis BattleService den Zähler anlegt.
+]]
+function Scores.winsValue(profile: any): number
+	local stats = profile.stats
+	local counted = if type(stats) == "table" then stats[winsStatKey] else nil
+	if type(counted) == "number" then
+		return Scores.sanitize(counted)
+	end
+	local battle = profile.battle
+	return Scores.sanitize(if type(battle) == "table" then battle.wins else 0)
+end
+
 --- Alle drei Werte. Schlüssel = Bestenlisten-ID ("Wins", "Collection", "Level").
 function Scores.compute(profile: any): { [string]: number }
-	local battle = profile.battle
 	local stats = profile.stats
 	return {
-		Wins = Scores.sanitize(if type(battle) == "table" then battle.wins else 0),
+		Wins = Scores.winsValue(profile),
 		Collection = Scores.collectionValue(profile),
 		Level = Scores.sanitize(if type(stats) == "table" then stats.highestLevel else 0),
 	}

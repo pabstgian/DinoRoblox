@@ -54,6 +54,7 @@ function OddsPanel.init(screen: ScreenGui)
 		ZIndex = 50,
 		Parent = screen,
 	})
+	backdrop:SetAttribute("AutoClickSound", false) -- Hintergrund-Fänger: kein Klick-Sound (Fehler-Runde C)
 	ui.backdrop = backdrop
 	local panel: Frame = Gui.new("Frame", {
 		Name = "OddsPanel",

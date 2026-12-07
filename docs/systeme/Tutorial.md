@@ -14,6 +14,8 @@ Unsichere Stellen sind im Code mit `-- STUDIO-TEST:` markiert, Testliste in Absc
 | `src/server/Services/TutorialService/init.luau` | Server: Fortschritt prüfen und speichern (Data-API), Remotes, Nachholen |
 | `src/client/Controllers/TutorialController/init.luau` | Client: Tafel mit Hinweisen und Knöpfen, Wegweiser-Pfeil, Kampf-Hinweis, Erkennung des Fortschritts |
 | `src/client/Controllers/LobbyController/init.luau` | kleine Einfügung: `LobbyController.setGuide(zoneName?, label?)` (Abschnitt 6) |
+| `src/client/UI/TeamSuggest.luau` | Fehler-Runde C: gemeinsame Regel "stärkstes Team" (auch Knopf "Vorschlag" im Team-Fenster) |
+| `src/server/Services/MatchmakingService/init.luau` | Fehler-Runde C: fragt `getFirstBattleSettings` ab (Abschnitt 7) |
 
 Vorher (Befund): Der Wegweiser zeigte nur zum Trias-Portal, solange der Spieler keinen Dino hatte (Attribut
 `LobbyGuide`, LobbyService). Team und erster Kampf hatten keine Führung. Das Tutorial-Feld im Spielstand
@@ -105,7 +107,7 @@ Ratenbegrenzung (`Net.rateLimit`, Burst = 2x): `GetState` 1/s, `Advance` 2/s, `S
 | Quelle | Wofür |
 |---|---|
 | `Draw.Result` | erste Karte gezogen: `Advance(1)` |
-| `Inventory.Update` | Anzahl Dinos und `inTeam`: Balken, Knöpfe, `Advance(2)`; Grundlage für den Team-Vorschlag |
+| `Inventory.Update` | Anzahl Dinos und `inTeam`: Balken, Knöpfe, `Advance(2)`; Grundlage für den Team-Vorschlag (`TeamSuggest.pick`) |
 | `Battle.Ended` | Kampf vorbei (nicht `Aborted`): `Advance(3)` |
 | Attribut `InBattle` | Tafel ausblenden, Kampf-Hinweis zeigen |
 | `Matchmaking.Status`, `Battle.QueueState`, `Battle.Started` | Text «Gegner wird gesucht» |
@@ -128,22 +130,29 @@ eigenen Hinweis-Toast nicht.
 
 Öffentlich: `TutorialController.isActive()`, `TutorialController.getStep()` (`"Draw"`, `"Team"`, `"Battle"` oder nil).
 
-## 7. Fairer erster Kampf (vorbereitet, noch nicht angeschlossen)
+## 7. Fairer erster Kampf (seit Fehler-Runde C angeschlossen)
 
-Heute bekommt ein neuer Spieler den normalen 1v1-Ablauf: Suche, nach 25 s ein Bot mit ±5 % seiner Team-Stärke und
-Können 0,35 bis 0,7 (`docs/systeme/Matchmaking.md`). Das ist schon recht fair. Für einen sanfteren ersten Kampf liefert
-`TutorialService.getFirstBattleSettings(player)` (nur beim Schritt `Battle`) die Werte aus `Config.Tutorial.firstBattle`:
+Ohne Tutorial gilt der normale 1v1-Ablauf: Suche, nach 25 s ein Bot mit ±5 % der Team-Stärke und Können 0,35 bis 0,7
+(`docs/systeme/Matchmaking.md`). Für den **ersten Kampf im Tutorial** liefert `TutorialService.getFirstBattleSettings(player)`
+die Werte aus `Config.Tutorial.firstBattle`, aber nur, solange der Spieler beim Schritt `Battle` ist **und** noch keinen
+Kampf beendet hat (`battleSeen` in der Sitzung, `battle.wins + battle.losses` im Spielstand). Sonst nil.
 
-| Wert | Standard | Vorschlag für MatchmakingService |
+| Wert | Standard | Wirkung in MatchmakingService |
 |---|---|---|
 | `botWaitSeconds` | 5 | Bot schon nach 5 s statt `Config.Matchmaking.bot.waitSeconds` (25) |
 | `strengthFactor` | 0,85 | Bot-Team-Stärke × 0,85 (statt ±5 % Streuung) |
 | `skill` | 0,3 | Bot-Können fest 0,3 (statt 0,35 bis 0,7) |
 | `preferBot` | true | keinen echten Gegner suchen, gleich den Bot |
 
-Nötige Änderung (nicht in dieser Runde, fremde Datei): in `MatchmakingService/init.luau` `matchBots` (Wartezeit je
-Eintrag), `startBotMatch` (Faktor, Können) und der Gegnersuche (Spieler mit `preferBot` überspringen) verzögert und in
-`pcall` `TutorialService.getFirstBattleSettings(player)` abfragen. BattleService braucht nichts.
+Umsetzung (`MatchmakingService/init.luau`, Fehler-Runde C): `join` speichert die Werte im Eintrag (`entry.firstBattle`,
+verzögert über `callService`), `refreshEntries` frischt sie in jedem Takt auf. `matchPlayers` überspringt Einträge mit
+`preferBot` (nur wenn `Config.Matchmaking.bot.enabled`), `matchBots` nimmt `botWaitSeconds` je Eintrag, `startBotMatch`
+rechnet die Ziel-Stärke × `strengthFactor` ohne Streuung und setzt das Können fest auf `skill`. BattleService braucht
+nichts. Fehlt TutorialService oder ist `enabled = false`: normale Suche.
+
+STUDIO-TEST: Ein Team aus Level-1-Dinos lässt sich evtl. nicht schwächer bauen (Level-Untergrenze in `BotTeam`); dann
+ist der Bot gleich stark, aber mit Können 0,3. Geht das Bot-Team gar nicht, baut BattleService das alte Ersatz-Team
+(ohne Abschwächung).
 
 ## 8. Offene Werte (alle in `src/shared/Config/Tutorial.luau`)
 
@@ -171,7 +180,8 @@ Eintrag), `startBotMatch` (Faktor, Können) und der Gegnersuche (Spieler mit `pr
    Enthüllung Schritt 2, Rahmen leuchtet grün.
 3. Schritt 2 mit 1 bis 2 Dinos: Balken «1 / 3 Dinos», Pfeil zum Portal. Mit 3 Dinos: «Team öffnen» öffnet das
    Team-Fenster, «Vorschlag übernehmen» setzt die 3 stärksten (Team-Fenster zeigt sie nach dem Update).
-4. Schritt 3: Pfeil zur Kampf-Arena, «Kampf öffnen», «Gegner suchen». Nach 25 s (bzw. 5 s mit Abschnitt 7) Bot-Kampf.
+4. Schritt 3: Pfeil zur Kampf-Arena, «Kampf öffnen», «Gegner suchen». Nach 5 s Bot-Kampf (Abschnitt 7), kein echter
+   Gegner, auch wenn ein zweiter Spieler sucht. Zweiter Kampf: wieder normal (25 s, echte Gegner).
    Beim Kampfbeginn Hinweis oben Mitte, Kreise darunter lassen sich tippen.
 5. Kampfende: «Geschafft!» erscheint, sobald das Ergebnis-/Kampf-Fenster zu ist. Rejoin: kein Tutorial mehr.
 6. Überspringen: Rückfrage in der Tafel, «Ja, überspringen» blendet alles aus. Rejoin: kein Tutorial.
@@ -181,8 +191,8 @@ Eintrag), `startBotMatch` (Faktor, Können) und der Gegnersuche (Spieler mit `pr
 
 ## 10. Bekannte Grenzen
 
-- Kein Team-Vorschlag im Team-Fenster selbst (`MenuController/Windows/Team.luau` ist gesperrt); der Vorschlag liegt in
-  der Tutorial-Tafel.
-- Der faire erste Kampf ist nur vorbereitet (Abschnitt 7).
+- Seit Fehler-Runde C hat auch das Team-Fenster einen Knopf "Vorschlag"; beide nutzen `UI/TeamSuggest.luau`
+  (Seltenheit, dann Level, dann uid; Dinos im Handel nicht).
+- Der faire erste Kampf gilt nur für den allerersten Kampf; wer das Tutorial überspringt, bekommt ihn nicht.
 - Ohne `LobbyController.setGuide` (ältere Fassung) fehlt nur der Pfeil zu Kampf-Arena; die Tafel geht trotzdem.
 - `docs/systeme/Lobby.md` nennt `setGuide` noch nicht (Abschnitt 3 dort, gehört dem Lobby-Bereich).

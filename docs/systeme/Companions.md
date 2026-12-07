@@ -42,7 +42,6 @@ Der Server prüft jeden Parameter (Typ, Länge, Besitz). Tempolimit: `Config.Com
 |---|---|---|---|---|
 | `Equip` | RemoteFunction | Client -> Server | `uid: string` | `(ok: boolean, code: string?, text: string?)`. Bereits ausgerüstet = `true`. |
 | `Unequip` | RemoteFunction | Client -> Server | `uid: string` | `(ok, code, text)`. Nicht ausgerüstet = `true`. |
-| `SetAll` | RemoteFunction | Client -> Server | `uids: {string}` (Reihenfolge = Formation, höchstens 20) | `(ok, code, text)`. Alles oder nichts. |
 | `GetState` | RemoteFunction | Client -> Server | – | `State` (siehe unten) oder `nil` |
 | `State` | RemoteEvent | Server -> Besitzer | `State` | wird bei jeder Änderung (und beim Laden) an den Besitzer geschickt |
 
@@ -88,7 +87,7 @@ CompanionService.getLuckBonus(player) = min( Summe über alle ausgerüsteten Beg
   Event-Multiplikatoren multipliziert `DrawService` danach darüber. Der Event-Haken (`Luck.eventMultipliers`) liegt
   dort; hier wird nichts multipliziert.
 - Gezählt werden höchstens `companionSlots` Begleiter (Absicherung, falls die Liste länger wäre).
-- Die Seltenheit kommt aus `Shared.Data.getRarity(dinoId)` (Dino, Hybrid und Fantasy). Unbekannt = 0 (Warnung einmal).
+- Die Seltenheit kommt aus `Shared.Data.getRarity(dinoId)` (Dino und Hybrid). Unbekannt = 0 (Warnung einmal).
 - Ohne Profil: `0`.
 
 **Entscheidung Varianten:** Die Varianten-CHANCEN beim Ziehen bleiben fest und unberührt (Prompt, `Variants.luau`).
@@ -220,4 +219,5 @@ Gesetzt in `src/shared/Config/Companions.luau`:
 7. Level-Ups ändern die Modellgrösse (`ScaleTo`); in Studio prüfen, dass die Gelenk-Offsets mitskalieren
    (sonst `DinoBuilder.Settings.useScaleTo = false`: der Controller baut dann neu, statt zu skalieren).
 8. Fossilisierte Dinos bekommen das Zusatz-Wachstum (`modelScaleBonus`) bei Begleitern nicht (nicht im Attribut).
-9. Ein Menü zum Ausrüsten gibt es noch nicht (Welle 3). Die UI nutzt `Equip`/`Unequip`/`SetAll`/`GetState`/`State`.
+9. Das Team-Fenster (Reiter Begleiter) nutzt `Equip`/`Unequip`/`GetState`/`State`. `SetAll` (alle auf einmal) ist seit
+   Fehler-Runde C entfernt (kein Aufrufer, `docs/ABGLEICH.md` V4).

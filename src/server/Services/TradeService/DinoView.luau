@@ -38,7 +38,7 @@ export type View = {
 	dinoId: string,
 	--- Anzeigename der Art ("Tyrannosaurus rex", "Rexatops", "Lava-Dimetrodon").
 	name: string,
-	--- "Dino" | "Hybrid" | "Fantasy"
+	--- "Dino" | "Hybrid"
 	kind: string,
 	--- Seltenheits-ID (Common … Secret) oder nil, wenn unbekannt.
 	rarity: string?,
@@ -83,7 +83,7 @@ local function dinoName(dinoId: string): string?
 	return nil
 end
 
---- Anzeigename, Art ("Dino"/"Hybrid"/"Fantasy"), Eltern-IDs (nur Hybrid).
+--- Anzeigename, Art ("Dino"/"Hybrid"), Eltern-IDs (nur Hybrid).
 local function lookupIdentity(dinoId: string, isHybrid: boolean): (string, string, { string }?)
 	local hybrid = tableField(Config, "Hybrids", "byId", dinoId)
 	if type(hybrid) == "table" then
@@ -106,12 +106,7 @@ local function lookupIdentity(dinoId: string, isHybrid: boolean): (string, strin
 		return name, "Dino", nil
 	end
 
-	local fantasy = tableField(SharedData, "FantasyDinos", dinoId)
-	if type(fantasy) == "table" then
-		local fantasyName = if type(fantasy.name) == "string" then fantasy.name else dinoId
-		return fantasyName, "Fantasy", nil
-	end
-
+	-- Fehler-Runde C (docs/ABGLEICH.md V4): Art "Fantasy" entfernt.
 	return dinoId, if isHybrid then "Hybrid" else "Dino", nil
 end
 

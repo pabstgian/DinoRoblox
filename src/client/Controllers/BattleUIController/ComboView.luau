@@ -193,6 +193,8 @@ function ComboView:start(
 			Parent = holder,
 		})
 		Util.round(button)
+		-- Fehler-Runde C: kein allgemeiner Klick-Sound (SoundController-Haken), Kreise haben eigene Sounds.
+		button:SetAttribute("AutoClickSound", false)
 		Util.stroke(button, C.text, 3)
 		Util.create("UITextSizeConstraint", { MaxTextSize = 60, MinTextSize = 10, Parent = button })
 		Util.create("UIPadding", {

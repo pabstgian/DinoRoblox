@@ -207,7 +207,7 @@ function Leveling.computeStats(baseStats: Stats, level: number, fossilized: bool
 	}
 end
 
---- Kampfwerte eines Dinos (Dino, Hybrid oder Fantasy) inkl. Level, Variante und Fossil-Bonus.
+--- Kampfwerte eines Dinos (Dino oder Hybrid) inkl. Level, Variante und Fossil-Bonus.
 --- Passiv-Effekte der Hybride sind NICHT eingerechnet (die wertet das Kampfsystem aus).
 --- Unbekannte ID: nil.
 function Leveling.getStats(dino: DinoLike): Stats?

@@ -78,7 +78,7 @@ Alle in `Battle.luau`, ausser wo anders vermerkt.
 | Tagesgrenzen für belohnte Kämpfe (UTC-Tag) | 5 gegen denselben Spieler, 80 gegen Bots, 30 Boss-Raids; danach zählt das Ergebnis ohne Belohnung (neu 07.12.2026, Zähler `profile.battle.daily`) | `dailyLimits` |
 | Abbruch beim Herunterfahren des Servers | keine Wertung (kein Sieg, keine Niederlage, keine Belohnung) | im Code (`BattleService`) |
 | Speichern nach einem Kampf mit Belohnung | ja (im Hintergrund) | `saveAfterBattle` |
-| Test-Warteschlange (Platzhalter bis Agent 24) | erster freier Gegner, Bot nach 20 s, Bot-Können 0.35–0.7 | `testQueue` |
+| ~~Test-Warteschlange (Platzhalter bis Agent 24)~~ | entfernt in der Fehler-Runde C (V4); Suche und Bots: `Matchmaking.luau` (`bot.waitSeconds`, `bot.skillMin`, `bot.skillMax`) | – |
 | Bot-Team (Platzhalter bis Agent 24) | je Spieler-Dino ein zufälliger Dino derselben Seltenheit, gleiche Variante, Level ±5 % | im Code, Streuung aus `Matchmaking.luau` (`bot.strengthVariance`) |
 | Bot-Kampf | zählt wie ein 1v1 (volle Belohnung, höchstens `dailyLimits.botBattles` pro Tag) | `modes.Ranked1v1` |
 | Freundeskampf | Einladung an jeden Spieler auf demselben Server (keine Prüfung der Roblox-Freundschaft), 30 s gültig; nach Ablehnen/Ablauf/Zurückziehen 30 s Sperre für dasselbe Ziel (bis 07.12.2026 Konstante im `BattleService`); Einstellung "Kampf-Einladungen annehmen" im Profil unter `battleInvites` (fehlt = an) | `friendInvite.timeoutSeconds`, `friendInvite.repeatBlockSeconds`, `friendInvite.settingKey` |
@@ -91,7 +91,7 @@ Alle in `Battle.luau`, ausser wo anders vermerkt.
 | Wert | Standard | Schlüssel |
 |---|---|---|
 | Grösse pro Dino (später änderbar, ohne Modell-Neubau) | alle 1.0, Grenzen 0.25–4 | `ModelSizes.luau` (`perDino`, `default`, `min`, `max`) |
-| Fantasy-Dinos (Namenszusatz, z.B. Meteor-Rex) | entfernt; Tabelle leer für spätere Event-Dinos | `Data/FantasyDinos.luau`, `Portals.luau` (`fantasyDinoIds = {}`) |
+| ~~Fantasy-Dinos (Namenszusatz, z.B. Meteor-Rex)~~ | entfernt; seit Fehler-Runde C auch `Data/FantasyDinos.luau` und `fantasyDinoIds` (Event-Dinos über `Config/Limited.luau`) | – |
 | Secret (echte Dinos) | Shonisaurus, Brachiosaurus, TyrannosaurusRex | `Data/DinoStats.luau` (`rarity`) |
 | Mythisch (echte Dinos) | Dimetrodon, Stegosaurus, Allosaurus, Spinosaurus, Giganotosaurus, Mosasaurus | `Data/DinoStats.luau` |
 | Neu Legendär / Episch | Postosuchus, Torvosaurus, Liopleurodon, Carcharodontosaurus, Dreadnoughtus / Herrerasaurus | `Data/DinoStats.luau` |

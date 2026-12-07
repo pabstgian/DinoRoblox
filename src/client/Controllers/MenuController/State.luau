@@ -40,6 +40,8 @@ local SETTINGS = {
 }
 
 --- Einstellungen dieser Sitzung (es gibt keinen Server-Speicher dafür, siehe docs/systeme/Menus.md).
+--- Lautstärke (Fehler-Runde C): "masterVolume", "musicVolume", "sfxVolume" (0..1) fehlen hier absichtlich.
+--- Solange der Spieler nichts einstellt, gilt Config/Sounds.defaultVolume (SoundController liest beides).
 local DEFAULT_SETTINGS = {
 	notifications = true,
 	preview3D = true,

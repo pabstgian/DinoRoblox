@@ -330,39 +330,8 @@ local function unequip(player: Player, uid: any): (boolean, string?)
 	return applyList(player, list)
 end
 
-local function setAll(player: Player, uids: any): (boolean, string?)
-	if type(uids) ~= "table" or #uids > HARD_MAX_SLOTS then
-		return false, "invalidArgument"
-	end
-	local list: { string } = {}
-	for i = 1, #uids do
-		local uid = uids[i]
-		if type(uid) ~= "string" or #uid == 0 or #uid > MAX_UID_LENGTH then
-			return false, "invalidArgument"
-		end
-		list[i] = uid
-	end
-	-- Schlüssel ausserhalb 1..n (z.B. Wörterbuch-Teile) sind nicht erlaubt.
-	local keyCount = 0
-	for _ in uids do
-		keyCount += 1
-	end
-	if keyCount ~= #list then
-		return false, "invalidArgument"
-	end
-	local profile = ProfileData.getProfile(player)
-	if profile == nil then
-		return false, "notLoaded"
-	end
-	if #list > profile.companionSlots then
-		refreshSlots(player)
-		if ProfileData.getProfile(player) == nil then
-			return false, "notLoaded"
-		end
-	end
-	-- Data prüft Besitz, Handel, Doppelte und die Slot-Obergrenze in einem Schritt.
-	return applyList(player, list)
-end
+-- Fehler-Runde C (docs/ABGLEICH.md V4): setAll und das Remote Companion.SetAll entfernt (kein Client-Aufrufer;
+-- das Team-Fenster nutzt Equip/Unequip).
 
 --- Gemeinsamer Rahmen für alle Anfragen vom Client: Tempolimit, Fehlerschutz, Antworttext.
 local function handle(player: Player, key: string, action: () -> (boolean, string?)): (boolean, string?, string?)
@@ -400,13 +369,6 @@ function CompanionService:Init()
 	unequipFn.OnServerInvoke = function(player: Player, uid: any)
 		return handle(player, "Unequip", function()
 			return unequip(player, uid)
-		end)
-	end
-
-	local setAllFn = Net.func(SYSTEM, "SetAll")
-	setAllFn.OnServerInvoke = function(player: Player, uids: any)
-		return handle(player, "SetAll", function()
-			return setAll(player, uids)
 		end)
 	end
 

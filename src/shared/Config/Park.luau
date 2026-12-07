@@ -339,7 +339,7 @@ local function rarities(): any
 	end)
 end
 
---- Seltenheits-ID eines Dinos/Hybriden/Fantasy-Dinos ("Common" ... "Secret"), Ersatz "Common".
+--- Seltenheits-ID eines Dinos/Hybriden ("Common" ... "Secret"), Ersatz "Common".
 function Park.getRarityId(dinoId: string): string
 	local gd = gameData()
 	if gd then
@@ -363,7 +363,7 @@ function Park.getRarityScore(dinoId: string): number
 	return 1
 end
 
---- Anzeigename (Dino, Hybrid oder Fantasy), Ersatz: die ID.
+--- Anzeigename (Dino oder Hybrid), Ersatz: die ID.
 function Park.getDisplayName(dinoId: string): string
 	local ok, name = pcall(function(): string?
 		local dinos = require((script.Parent :: any).Dinos)
@@ -376,11 +376,6 @@ function Park.getDisplayName(dinoId: string): string
 		if h then
 			return h.displayName
 		end
-		local gd = gameData()
-		local f = if gd then gd.FantasyDinos[dinoId] else nil
-		if f then
-			return f.name
-		end
 		return nil
 	end)
 	if ok and type(name) == "string" then
@@ -390,7 +385,7 @@ function Park.getDisplayName(dinoId: string): string
 end
 
 --- Modellgrösse {x, y, z} bei Massstab 1. Folgt derselben Ersatz-Reihenfolge wie DinoBuilder:
---- eigenes Modell, Basis-Dino eines Fantasy-Dinos, Elternteil eines Hybriden, sonst Platzhalter.
+--- eigenes Modell, Elternteil eines Hybriden, sonst Platzhalter.
 function Park.getModelSize(dinoId: string): { number }?
 	local modelData = lazy("ModelData", function()
 		return require((script :: any).Parent.Parent.ModelData)
@@ -405,14 +400,6 @@ function Park.getModelSize(dinoId: string): { number }?
 	local size = sizeOf(dinoId)
 	if size then
 		return size
-	end
-	local gd = gameData()
-	local fantasy = if gd then gd.FantasyDinos[dinoId] else nil
-	if fantasy and type(fantasy.baseDinoId) == "string" then
-		size = sizeOf(fantasy.baseDinoId)
-		if size then
-			return size
-		end
 	end
 	local ok, hybridDef = pcall(function()
 		return require((script.Parent :: any).Hybrids).get(dinoId)

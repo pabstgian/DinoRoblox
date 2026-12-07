@@ -16,7 +16,36 @@
 	    return MyService
 
 	Fehler in einem Service stoppen die anderen nicht (werden als Warnung ausgegeben).
+
+	Vor den Services (Fehler-Runde C, docs/ABGLEICH.md V2): Dino-ID-Prüfer des Spielstands setzen
+	(Data.setDinoIdValidator). Neue Dinos (Data.addDino(s), Data.exchange) und Lexikon-Einträge
+	(Data.markLexicon) mit einer ID, die es im Spiel nicht gibt, lehnt der Spielstand dann mit
+	"unknownDinoId" ab. Gültig: Hybrid-IDs aus Shared.Data.HybridStats (isHybrid = true); ohne isHybrid
+	jede ID aus Shared.Data.DinoStats oder HybridStats (Event-Hybride aus dem Portal, siehe unten).
 ]]
+
+-- Fehler-Runde C (V2): Dino-ID-Prüfer, bevor ein Service einen Dino anlegen kann.
+do
+	local ok, err = pcall(function()
+		local ReplicatedStorage = game:GetService("ReplicatedStorage")
+		local GameData = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Data") :: ModuleScript) :: any
+		local Data = require(script.Parent:WaitForChild("Data") :: ModuleScript) :: any
+		local dinoStats = GameData.DinoStats
+		local hybridStats = GameData.HybridStats
+		Data.setDinoIdValidator(function(dinoId: string, isHybrid: boolean): boolean
+			if isHybrid then
+				return hybridStats[dinoId] ~= nil
+			end
+			-- Auch Hybrid-IDs mit isHybrid = false zulassen: DrawService setzt kein isHybrid, und
+			-- Config/Limited.luau erlaubt Hybride als Event-Dinos im Portal (Beispiel Rexatops).
+			-- Unbekannte IDs bleiben gesperrt (Ziel von V2).
+			return dinoStats[dinoId] ~= nil or hybridStats[dinoId] ~= nil
+		end)
+	end)
+	if not ok then
+		warn(`[Server] Dino-ID-Prüfer nicht gesetzt (nur Format-Prüfung): {err}`)
+	end
+end
 
 local servicesFolder = script.Parent:WaitForChild("Services", 10)
 if not servicesFolder then

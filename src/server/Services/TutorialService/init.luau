@@ -30,8 +30,9 @@
 	    TutorialService.getState(player): State?
 	    TutorialService.isActive(player): boolean
 	    TutorialService.getFirstBattleSettings(player): { enabled, botWaitSeconds, strengthFactor, skill, preferBot }?
-	        Nur gesetzt, solange der Spieler beim Schritt "Battle" ist. Für MatchmakingService (dort noch nicht
-	        angeschlossen, siehe docs/systeme/Tutorial.md, Abschnitt "Fairer erster Kampf").
+	        Nur gesetzt, solange der Spieler beim Schritt "Battle" ist und noch keinen Kampf beendet hat.
+	        MatchmakingService fragt es bei jeder Suche ab (seit Fehler-Runde C angeschlossen, siehe
+	        docs/systeme/Tutorial.md, Abschnitt "Fairer erster Kampf").
 ]]
 
 local Players = game:GetService("Players")
@@ -345,8 +346,10 @@ end
 
 --[[
 	Werte für einen fairen ersten Kampf (Config.Tutorial.firstBattle) oder nil.
-	Nur gesetzt, solange der Spieler beim Schritt "Battle" ist (alle Schritte davor erledigt).
-	Für MatchmakingService gedacht (Bot früher, schwächer, ohne echten Gegner). Wartet nie.
+	Nur gesetzt, solange der Spieler beim Schritt "Battle" ist (alle Schritte davor erledigt) und noch keinen
+	Kampf beendet hat (Fehler-Runde C: Kampfbilanz 0 und kein BattleEnded in dieser Sitzung; so gilt es nur für
+	den ERSTEN Kampf, auch wenn das Weiterschalten des Schritts einmal ausbleibt).
+	MatchmakingService ruft es bei jeder Suche ab (Bot früher, schwächer, ohne echten Gegner). Wartet nie.
 ]]
 function TutorialService.getFirstBattleSettings(player: Player): { [string]: any }?
 	local settings = TutorialConfig.firstBattle
@@ -354,11 +357,15 @@ function TutorialService.getFirstBattleSettings(player: Player): { [string]: any
 		return nil
 	end
 	local battleIndex = stepIndexOf("Battle")
-	local tutorial = tutorialOf(Data.getProfile(player))
+	local profile = Data.getProfile(player)
+	local tutorial = tutorialOf(profile)
 	if battleIndex == nil or tutorial == nil then
 		return nil
 	end
 	if currentStepOf(tutorial) ~= battleIndex - 1 then
+		return nil
+	end
+	if battleSeen[player] == true or battlesOf(profile) > 0 then
 		return nil
 	end
 	return table.clone(settings)

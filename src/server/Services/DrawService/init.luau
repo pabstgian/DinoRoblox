@@ -126,15 +126,11 @@ local function isPresent(player: Player): boolean
 	return states[player] ~= nil and player.Parent == Players
 end
 
---- Anzeigename eines Dinos, Fantasy-Dinos oder Hybriden.
+--- Anzeigename eines Dinos oder Hybriden.
 function DrawService.getDinoName(dinoId: string): string
 	local def = Dinos.get(dinoId)
 	if def then
 		return def.displayName
-	end
-	local fantasy = GameData.FantasyDinos[dinoId]
-	if fantasy then
-		return fantasy.name
 	end
 	local hybrid = Hybrids.get(dinoId)
 	if hybrid then
@@ -199,25 +195,8 @@ local function buildPools()
 				end
 			end
 		end
-		for _, id in Portals.getFantasyDinoIds(portal.id) do
-			local fantasy = GameData.FantasyDinos[id]
-			if fantasy == nil then
-				warn(`[DrawService] Fantasy-Dino '{id}' aus Portals.luau ist unbekannt.`)
-			elseif fantasy.portal ~= portal.id then
-				warn(`[DrawService] Fantasy-Dino '{id}' gehört laut Daten zu {fantasy.portal}, nicht zu {portal.id}.`)
-			else
-				add(id)
-			end
-		end
-		-- Fehlende Fantasy-Dinos aus den Daten ergänzen (Daten sind die Quelle der Wahrheit)
-		for _, rarityId in { "Mythic", "Secret" } do
-			for _, id in GameData.getFantasyPool(portal.id, rarityId) do
-				if not seen[id] then
-					warn(`[DrawService] Fantasy-Dino '{id}' fehlt in Portals.fantasyDinoIds ({portal.id}) – ergänzt.`)
-					add(id)
-				end
-			end
-		end
+		-- Fehler-Runde C (docs/ABGLEICH.md V4): Fantasy-Dinos (Portals.fantasyDinoIds, Data.getFantasyPool)
+		-- entfernt. Mythisch und Secret sind echte Dinos aus dinoIds.
 
 		for rarityId, list in byRarity do
 			table.sort(list)
@@ -667,7 +646,6 @@ local function deliver(player: Player, info: DeliverInfo)
 			uid = info.uids[index],
 			dinoId = card.dinoId,
 			name = DrawService.getDinoName(card.dinoId),
-			isFantasy = GameData.FantasyDinos[card.dinoId] ~= nil,
 			rarity = card.rarity,
 			rarityName = if rarityDef then rarityDef.displayName else card.rarity,
 			rarityOrder = if rarityDef then rarityDef.order else 1,

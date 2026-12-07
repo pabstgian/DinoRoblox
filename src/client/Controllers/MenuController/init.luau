@@ -38,6 +38,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local Kit = require(UIFolder:WaitForChild("Kit") :: ModuleScript)
 local Theme = require(UIFolder:WaitForChild("Theme") :: ModuleScript)
+local TeamSuggest = require(UIFolder:WaitForChild("TeamSuggest") :: ModuleScript) -- Fehler-Runde C (Team-Vorschlag)
 local ConfigModule = require(Shared:WaitForChild("Config") :: ModuleScript)
 local Data = require(Shared:WaitForChild("Data") :: ModuleScript)
 
@@ -293,6 +294,7 @@ local function buildContext()
 		CardGrid = CardGrid,
 		DinoInfo = DinoInfo,
 		DinoPanel = DinoPanel,
+		TeamSuggest = TeamSuggest,
 		Config = {
 			Rarities = ConfigModule.Rarities,
 			Variants = ConfigModule.Variants,

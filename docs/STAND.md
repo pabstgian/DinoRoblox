@@ -85,7 +85,7 @@ Erledigt (8 Opus-Agenten, 52 Modelle neu, alle 100 bauen fehlerfrei, Vorlagen ok
 - Ankylosaurus, Scelidosaurus neu, Styracosaurus, Pachycephalosaurus, Desmatosuchus.
 - Wasser: Deinosuchus (länger), Sarcosuchus (breite Schnauze), Mosasaurus, Liopleurodon, Kronosaurus, Plesiosaurus, Elasmosaurus, Ichthyosaurus, Shonisaurus, Nothosaurus.
 - Flugsaurier: Pteranodon, Pterodactylus, Quetzalcoatlus (gross, base 1.6, vierbeinig), Tapejara.
-- **Fantasy-Dinos entfernt** (Rezepte, Modelle, `TplMeteorRex`); `Data/FantasyDinos.luau` leer, `fantasyDinoIds` leer, Lexikon zeigt keine leere Fantasy-Kategorie.
+- **Fantasy-Dinos entfernt** (Rezepte, Modelle, `TplMeteorRex`). Seit Fehler-Runde C auch im Code: `Data/FantasyDinos.luau` gelöscht, `fantasyDinoIds` und die Lexikon-Kategorie entfernt.
 - **Mythisch/Secret = echte Dinos:** Secret T. rex, Brachiosaurus, Shonisaurus; Mythisch Dimetrodon, Stegosaurus, Allosaurus, Spinosaurus, Giganotosaurus, Mosasaurus (Details `docs/balancing.md` 4).
 - **Grösse pro Dino:** `src/shared/Config/ModelSizes.luau` (`perDino`), wirkt über `DinoBuilder.scaleFor(level, rarity, dinoId)` in Ziehen, Begleiter, Park, Leveln.
 
@@ -179,17 +179,25 @@ Alle Änderungen sind im Code mit "Fehler-Runde" kommentiert. Nichts davon ist i
 - **Neuer-Spieler-Weg:** `TutorialService` + `TutorialController` + `Config/Tutorial.luau` (ziehen, Team, erster Kampf), Fortschritt im Profilfeld `tutorial`. Doku `docs/systeme/Tutorial.md`.
 - **Sound-Grundgerüst:** `SoundController` + `Config/Sounds.luau` (35 benannte Plätze, alle leer, die 13 der Zieh-UI zusammengeführt). Doku `docs/systeme/Sound.md`. Asset-IDs liefert der Designer.
 
+**Teil C** (Rückmeldungen aus Teil B, toter Code):
+- **Ton-Regler** "Gesamt", "Musik", "Effekte" im Einstellungsfenster (`State.setSetting`, wirkt sofort). Nur pro Sitzung.
+- **Team-Vorschlag** im Team-Fenster (Knopf "Vorschlag"), gleiche Regel wie das Tutorial über `src/client/UI/TeamSuggest.luau`.
+- **Fairer erster Kampf:** MatchmakingService nutzt `TutorialService.getFirstBattleSettings` (nur Bot, nach 5 s, Stärke × 0,85, Können 0,3), nur beim allerersten Kampf im Tutorial.
+- **Bestenliste "Meiste Siege"** zählt nur belohnte Siege (`profile.stats.rewardedWins`); Siege mit `rewards.noReward` zählen nicht.
+- **Klick-Sound zentral:** SoundController hängt sich an alle `GuiButton` unter `PlayerGui` (`Config/Sounds.autoClick`, Ausnahme per Attribut `AutoClickSound = false`).
+- **V2:** Dino-ID-Prüfer in `src/server/Main.server.luau`. **V4:** Test-Warteschlange, `Companion.SetAll`, Fantasy-Reste entfernt (`Data/FantasyDinos.luau` gelöscht).
+
 ## Noch offen (Auswahl, Details in `docs/ABGLEICH.md` Teil C)
 
 - **Studio-Test** von allem (erste Priorität). Danach Handy-Leistung messen.
 - Roblox-IDs für Gamepässe, Produkte und Sounds (alle 0 bzw. leer).
-- Lautstärke-Regler im Einstellungsfenster, Team-Vorschlag im Team-Fenster, fairer erster Kampf im Matchmaking (siehe Rückmeldung Fehler-Runde B).
+- Lautstärke dauerhaft speichern (heute nur Sitzung, kein Settings-Remote).
 - Designer-Entscheide oben (3, 4 Wirtschaft; 9 IDs; 10 Saisonstart).
 
 ## Technik und Test
 
 - Nichts ist in Roblox Studio getestet. Rojo 7.4.4 ist über Rokit installiert (`C:\Users\Gamin\.rokit\bin\rojo.exe`, noch nicht im PATH). Das Rojo-Studio-Plugin ist installiert. Verbindung mit Studio ist möglich (`rojo serve`, dann Plugin „Connect“).
-- `rojo build default.project.json -o <Datei>` läuft fehlerfrei (letzter Stand nach der Fehler-Runde B, 07.12.2026).
+- `rojo build default.project.json -o <Datei>` und `python -I tools/sim/check_requires.py` laufen fehlerfrei (letzter Stand nach der Fehler-Runde C, 07.12.2026).
 - Ein Luau-Compiler ist nicht vorhanden. Prüfungen waren Struktur-Checks, grep und Lesen.
 - Test-Checklisten: `docs/systeme/*.md` (Abschnitt Studio-Test) und `docs/speichern.md`.
 - Wochenlimit: Reset am 07.12.2026 um 09:00 UTC.
@@ -198,6 +206,6 @@ Alle Änderungen sind im Code mit "Fehler-Runde" kommentiert. Nichts davon ist i
 ## Wie weitermachen
 
 1. Diese Datei lesen. Prüfen: `git status`, `git log -1`.
-2. Änderungen der Fehler-Runden A und B committen, falls der Designer zustimmt.
+2. Änderungen der Fehler-Runden A, B und C committen, falls der Designer zustimmt.
 3. Erster Studio-Test: `rojo serve`, Plugin "Connect", Spiel starten, Ausgabe auf Fehler prüfen (alle Dienste laden in `pcall`, Fehler erscheinen nur als Warnung). Dann die STUDIO-TEST-Stellen und `docs/ABGLEICH.md` abarbeiten.
 4. Designer-Entscheidungen klären (siehe oben), IDs eintragen (Gamepässe, Produkte, Sounds).

@@ -3,7 +3,7 @@
 | Punkt | Quelle | Für Agent |
 |---|---|---|
 | Seltenheits-Chancen: Prompt-Werte (1/2, 1/8, …) ergeben nur ~65 %. Umgesetzt: alle Stufen ausser Common exakt 1/N, Common = Rest (~84,5 %). Alternative wäre Normalisierung. | Agent 1, `Config/Luck.luau` | 15, 36 |
-| Fantasy-Dinos (Mythisch/Secret, 11 Stück) sind noch nicht in den Portal-Pools. Pool über `Data.getFantasyPool(portal, rarity)`. | Agent 2, `Data/FantasyDinos.luau` | 15 |
+| ~~Fantasy-Dinos (Mythisch/Secret, 11 Stück) sind noch nicht in den Portal-Pools.~~ Erledigt: Fantasy-Dinos entfernt (07.12.2026), Code-Reste in Fehler-Runde C gelöscht (`docs/ABGLEICH.md` V4). | Agent 2 | 15 |
 | Matchmaking-Formel in `Config/Matchmaking.luau` (additiv) passt nicht zur Level-Skalierung; besser `Data/Balance.luau` → `strengthValue`. | Agent 2 | 24, 36 |
 | Empfohlene Schadensformel A²/(A+D); Kampfdauer-Modell beruht darauf. | Agent 2, `docs/balancing.md` | 16 |
 | Freundeskampf gibt standardmässig keine Belohnung (Schutz gegen Win-Trading). | Agent 1 | 16, 24 |

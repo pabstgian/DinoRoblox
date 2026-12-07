@@ -398,14 +398,8 @@ Battle.friendInvite = {
 	settingKey = "battleInvites",
 }
 
---- PLATZHALTER bis Agent 24 (Matchmaking): einfache Test-Warteschlange "erster freier Gegner".
-Battle.testQueue = {
-	enabled = true,
-	--- Nach so vielen Sekunden ohne Gegner tritt ein Test-Bot an (0 = nie).
-	botAfterSeconds = 20,
-	botSkillMin = 0.35,
-	botSkillMax = 0.7,
-}
+-- Fehler-Runde C (docs/ABGLEICH.md V4): Battle.testQueue (Test-Warteschlange bis Agent 24) entfernt.
+-- Gegnersuche, Bot-Wartezeit und Bot-Können: Config/Matchmaking.luau (bot.waitSeconds, skillMin, skillMax).
 
 --- Namen für Bot-Gegner.
 Battle.botNames = { "DinoMax", "Rexi2014", "SaurierFan", "Tricera_Tom", "RaptorLea", "Steinzeit99", "FossilFinn", "MiaMosa" }

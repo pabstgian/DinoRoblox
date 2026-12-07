@@ -249,6 +249,8 @@ local function build(parent: Instance)
 		ZIndex = 9,
 		Parent = root,
 	})
+	-- Fehler-Runde C: kein allgemeiner Klick-Sound beim Überspringen (die Enthüllung hat eigene Sounds).
+	tap:SetAttribute("AutoClickSound", false)
 	tap.Activated:Connect(function()
 		Reveal.tap()
 	end)

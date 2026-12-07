@@ -330,6 +330,8 @@ function Kit.new(className: string, props: { [string]: any }?, parent: Instance?
 	end
 	if p.onClick and inst:IsA("GuiButton") then
 		local onClick = p.onClick
+		-- Kit spielt den Klick hier selbst: der allgemeine Haken im SoundController lässt diesen Knopf aus.
+		inst:SetAttribute("AutoClickSound", false)
 		inst.Activated:Connect(function(...)
 			-- Klick-Sound: SoundController (Config/Sounds "click"), verzögert und in pcall; fehlt er: still.
 			local client = script.Parent and script.Parent.Parent
@@ -790,6 +792,8 @@ function Kit.button(opts: { [string]: any }): TextButton
 
 	local onClick = opts.onClick
 	if onClick then
+		-- Kit spielt den Klick hier selbst: der allgemeine Haken im SoundController lässt diesen Knopf aus.
+		btn:SetAttribute("AutoClickSound", false)
 		btn.Activated:Connect(function()
 			if btn:GetAttribute("Disabled") == true then
 				return
@@ -1941,18 +1945,7 @@ end
 -- Dino: Name, 3D-Vorschau, Karte
 ---------------------------------------------------------------------------
 
-local fantasyData: any = nil
-do
-	local dataFolder = Shared:FindFirstChild("Data")
-	if dataFolder then
-		local ok, result = pcall(require, dataFolder :: ModuleScript)
-		if ok then
-			fantasyData = result
-		end
-	end
-end
-
---- Anzeigename einer Dino-/Hybrid-/Fantasy-ID.
+--- Anzeigename einer Dino- oder Hybrid-ID. (Fehler-Runde C, docs/ABGLEICH.md V4: Fantasy-Zweig entfernt.)
 function Kit.dinoName(dinoId: string): string
 	local dino = DinosConfig.byId[dinoId]
 	if dino then
@@ -1961,9 +1954,6 @@ function Kit.dinoName(dinoId: string): string
 	local hybrid = HybridsConfig.byId[dinoId]
 	if hybrid then
 		return hybrid.displayName
-	end
-	if fantasyData and fantasyData.FantasyDinos and fantasyData.FantasyDinos[dinoId] then
-		return fantasyData.FantasyDinos[dinoId].name
 	end
 	return dinoId
 end

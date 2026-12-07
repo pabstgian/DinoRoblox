@@ -207,23 +207,6 @@ local function getConfig(): any
 	return configCache
 end
 
-local fantasyCache: any = nil
-local fantasyLoaded = false
-local function getFantasy(): any
-	if not fantasyLoaded then
-		fantasyLoaded = true
-		local data = Shared:FindFirstChild("Data")
-		local m = data and data:FindFirstChild("FantasyDinos")
-		if m then
-			local ok, result = pcall(require, m :: ModuleScript)
-			if ok then
-				fantasyCache = result
-			end
-		end
-	end
-	return fantasyCache
-end
-
 --- Faktor des Fossil-Bonus (1.05 = +5 %) aus Config.Leveling.fossilize.modelScaleBonus.
 function DinoBuilder.fossilFactor(): number
 	local cfg = getConfig()
@@ -281,19 +264,14 @@ local function resolveId(id: string): (string, boolean)
 		return id, false
 	end
 	local replacement: string? = nil
-	local fantasy = getFantasy()
-	if fantasy and fantasy[id] and fantasy[id].baseDinoId and ModelData.has(fantasy[id].baseDinoId) then
-		replacement = fantasy[id].baseDinoId
-	end
-	if not replacement then
-		local cfg = getConfig()
-		local hybrid = cfg and cfg.Hybrids and cfg.Hybrids.get and cfg.Hybrids.get(id)
-		if hybrid and hybrid.parents then
-			for _, parentId in hybrid.parents do
-				if ModelData.has(parentId) then
-					replacement = parentId
-					break
-				end
+	-- Fehler-Runde C (docs/ABGLEICH.md V4): Ersatz über den Basis-Dino eines Fantasy-Dinos entfernt.
+	local cfg = getConfig()
+	local hybrid = cfg and cfg.Hybrids and cfg.Hybrids.get and cfg.Hybrids.get(id)
+	if hybrid and hybrid.parents then
+		for _, parentId in hybrid.parents do
+			if ModelData.has(parentId) then
+				replacement = parentId
+				break
 			end
 		end
 	end

@@ -1,13 +1,14 @@
 --!strict
 -- Daten-Modul von Agent 2: Basiswerte, Spezialfähigkeiten und echte Fakten für 124 Dinos
--- (100 aus dem Prompt + 24 Eiszeit-/Känozoikum-Tiere inkl. Beelzebufo), 50 Hybride, Fantasy-Dinos (derzeit leer),
+-- (100 aus dem Prompt + 24 Eiszeit-/Känozoikum-Tiere inkl. Beelzebufo), 50 Hybride,
 -- Katalog der Effekt-Typen und Balancing-Regeln.
+-- Fehler-Runde C (docs/ABGLEICH.md V4): Fantasy-Dinos (FantasyDinos.luau, getFantasyPool, Art "Fantasy") entfernt.
+-- Der Designer baut keine; zeitlich limitierte Dinos laufen über Config/Limited.luau.
 -- Namen, Portale, Eltern und Seltenheits-Chancen stehen in der Config von Agent 1 (gleiche IDs).
 
 local Types = require(script.Types)
 local DinoStats = require(script.DinoStats)
 local HybridStats = require(script.HybridStats)
-local FantasyDinos = require(script.FantasyDinos)
 local SpecialTypes = require(script.SpecialTypes)
 local Balance = require(script.Balance)
 
@@ -15,25 +16,21 @@ export type Special = Types.Special
 export type Passive = Types.Passive
 export type DinoStat = Types.DinoStat
 export type HybridStat = Types.HybridStat
-export type FantasyDino = Types.FantasyDino
 export type Stats = Types.Stats
 
 local Data = {
 	DinoStats = DinoStats,
 	HybridStats = HybridStats,
-	FantasyDinos = FantasyDinos,
 	SpecialTypes = SpecialTypes,
 	Balance = Balance,
 }
 
--- "Dino", "Hybrid", "Fantasy" oder nil, wenn die ID unbekannt ist.
+-- "Dino", "Hybrid" oder nil, wenn die ID unbekannt ist.
 function Data.getKind(id: string): string?
 	if DinoStats[id] then
 		return "Dino"
 	elseif HybridStats[id] then
 		return "Hybrid"
-	elseif FantasyDinos[id] then
-		return "Fantasy"
 	end
 	return nil
 end
@@ -47,10 +44,6 @@ function Data.getBaseStats(id: string): Types.Stats?
 	local h = HybridStats[id]
 	if h then
 		return { hp = h.hp, attack = h.attack, defense = h.defense, speed = h.speed }
-	end
-	local f = FantasyDinos[id]
-	if f then
-		return { hp = f.stats.hp, attack = f.stats.attack, defense = f.stats.defense, speed = f.stats.speed }
 	end
 	return nil
 end
@@ -69,8 +62,7 @@ function Data.getRarity(id: string): string?
 	if e then
 		return e.rarity
 	end
-	local f = FantasyDinos[id]
-	return if f then f.rarity else nil
+	return nil
 end
 
 function Data.getSpecial(id: string): Types.Special?
@@ -78,8 +70,7 @@ function Data.getSpecial(id: string): Types.Special?
 	if e then
 		return e.special
 	end
-	local f = FantasyDinos[id]
-	return if f then f.special else nil
+	return nil
 end
 
 -- Nur Hybride haben ein Passiv.
@@ -93,8 +84,7 @@ function Data.getFact(id: string): string?
 	if e then
 		return e.fact
 	end
-	local f = FantasyDinos[id]
-	return if f then f.fact else nil
+	return nil
 end
 
 function Data.getTags(id: string): { string }?
@@ -102,20 +92,7 @@ function Data.getTags(id: string): { string }?
 	if e then
 		return e.tags
 	end
-	local f = FantasyDinos[id]
-	return if f then f.tags else nil
-end
-
--- Alle Fantasy-Dinos eines Portals mit einer Seltenheit ("Mythic" oder "Secret").
-function Data.getFantasyPool(portal: string, rarity: string): { string }
-	local ids = {}
-	for id, f in FantasyDinos do
-		if f.portal == portal and f.rarity == rarity then
-			table.insert(ids, id)
-		end
-	end
-	table.sort(ids)
-	return ids
+	return nil
 end
 
 return Data
