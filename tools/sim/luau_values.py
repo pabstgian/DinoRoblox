@@ -358,6 +358,8 @@ def load_config(root: str | Path) -> dict:
     mon = LuauModule(cfg_dir / "Monetization.luau")
     lab = LuauModule(cfg_dir / "Lab.luau")
     mm = LuauModule(cfg_dir / "Matchmaking.luau")
+    pt_path = cfg_dir / "PlaytimeRewards.luau"
+    pt = LuauModule(pt_path) if pt_path.exists() else None
     dino_stats = LuauModule(data_dir / "DinoStats.luau")
     hybrid_stats = LuauModule(data_dir / "HybridStats.luau")
     balance = LuauModule(data_dir / "Balance.luau")
@@ -396,7 +398,12 @@ def load_config(root: str | Path) -> dict:
             "currencyPerLoss": eco.field("Economy", "currencyPerLoss"),
             "xpPerWin": eco.field("Economy", "xpPerWin"),
             "xpPerLoss": eco.field("Economy", "xpPerLoss"),
-            "fusionCost": eco.field("Economy", "fusionCost"),
+            # fast-paced 07.12.2026: Fusionskosten nach Seltenheit des selteneren Elternteils (vorher fest fusionCost).
+            "fusionCostByRarity": (
+                eco.field("Economy", "fusionCostByRarity")
+                if eco.has_field("Economy", "fusionCostByRarity")
+                else None
+            ),
             "sellPrice": eco.field("Economy", "sellPrice"),
             "variantSellMultiplier": eco.field("Economy", "variantSellMultiplier"),
             "hybridSellMultiplier": eco.field("Economy", "hybridSellMultiplier"),
@@ -444,6 +451,15 @@ def load_config(root: str | Path) -> dict:
             "products": mon.local("products"),
         },
         "lab": {"result": lab.field("Lab", "result"), "costMultiplier": lab.field("Lab", "costMultiplier")},
+        # fast-paced 07.12.2026: Spielzeit-Belohnungen (Config/PlaytimeRewards.luau), fehlt die Datei: keine.
+        "playtime": (
+            {
+                "enabled": pt.field("PlaytimeRewards", "enabled"),
+                "rewards": pt.field("PlaytimeRewards", "rewards"),
+            }
+            if pt is not None
+            else {"enabled": False, "rewards": []}
+        ),
         "dinoStats": dino_stats.local("DinoStats"),
         "hybridStats": hybrid_stats.local("HybridStats"),
         "balance": {

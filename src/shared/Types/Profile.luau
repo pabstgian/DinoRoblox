@@ -150,6 +150,33 @@ export type FossilTrophy = {
 
 export type SettingValue = string | number | boolean
 
+--- Spielzeit-Belohnungen des laufenden UTC-Tages (PlaytimeService, fast-paced 07.12.2026). Neu seit 07.12.2026.
+--- Reset nur beim Wechsel des UTC-Tages (day = os.time() // Config.PlaytimeRewards.dayLengthSeconds).
+export type Playtime = {
+	--- UTC-Tag, zu dem seconds und claimed gehören (0 = noch nie gezählt).
+	day: number,
+	--- Aktive Spielsekunden an diesem Tag.
+	seconds: number,
+	--- Abgeholte Belohnungen des Tages (Liste der `minutes`-Werte aus Config.PlaytimeRewards.rewards).
+	claimed: { number },
+}
+
+--- Eintrag im Abhol-Fach (Belohnungen, die noch nicht ausgeliefert sind). Gleichartige Einträge werden
+--- zusammengelegt (gleiche Art + Seltenheit / Trank-ID / Gamepass). Neu seit 07.12.2026.
+export type MailboxEntry = {
+	--- "Dino" | "Potion" | "Boost" | "Currency" (wie Config.PlaytimeRewards).
+	kind: string,
+	--- Dino: Seltenheit und Anzahl.
+	rarity: string?,
+	count: number?,
+	--- Potion: Trank-ID. Boost: Gamepass-Schlüssel. Beide: Wirkzeit in Sekunden (summiert).
+	potionId: string?,
+	passKey: string?,
+	seconds: number?,
+	--- Currency: Menge.
+	amount: number?,
+}
+
 export type Profile = {
 	schemaVersion: number,
 	createdAt: number,
@@ -194,6 +221,11 @@ export type Profile = {
 
 	--- Vom Daten-Dienst verwaltet: vorbereitete Handel, Trade-ID -> Eintrag.
 	pendingTrades: { [string]: PendingTrade },
+
+	--- Spielzeit-Belohnungen (PlaytimeService, fast-paced 07.12.2026). Neu seit 07.12.2026.
+	playtime: Playtime,
+	--- Abhol-Fach: verdiente, noch nicht ausgelieferte Belohnungen (PlaytimeService). Neu seit 07.12.2026.
+	mailbox: { MailboxEntry },
 
 	--- Reserve für spätere Systeme (ein Unterschlüssel pro System, nur JSON-taugliche Werte).
 	extra: { [string]: any },
@@ -282,6 +314,14 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 		trophies = {},
 
 		pendingTrades = {},
+
+		-- fast-paced 07.12.2026: neue Felder mit Standardwert (reconcile ergänzt sie, keine neue Version).
+		playtime = {
+			day = 0,
+			seconds = 0,
+			claimed = {},
+		},
+		mailbox = {},
 
 		extra = {},
 	}

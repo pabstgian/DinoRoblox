@@ -5,7 +5,7 @@ Stand: 07.12.2026, Projekt `C:\Users\Gamin\DinoKartenspiel` (Repo `github.com/pa
 ## Vorgaben (vom Designer)
 
 - Spielauftrag: `docs/KI-Prompt_Dino-Spiel.md`. Aufteilung: `docs/Agenten-Aufteilung_Dino-Spiel.md` (37 Agenten, 4 Wellen).
-- Chancen bis in die Milliarden: Gewöhnlich Rest, Ungewöhnlich 1/10, Selten 1/100, Episch 1/5'000, Legendär 1/300'000, Mythisch 1/300 Mio., Secret 1/3 Mrd.
+- Chancen (fast-paced 07.12.2026, vorher bis 1/3 Mrd.): Gewöhnlich Rest, Ungewöhnlich 1/5, Selten 1/20, Episch 1/50, Legendär 1/5'000, Mythisch 1/3 Mio., Secret 1/150 Mio.; Glück +50 pro Sieg (Deckel 1'500 über `Luck.capFor`), Spielzeit-Belohnungen, billigere Packs und Fusionen, Hybride ×1,56–1,85 stärker als der stärkere Elternteil. Details `docs/balancing.md` 15.
 - Keine Tests in Studio vorerst. Welle 2 ist gestartet.
 - Matchmaking-Formel (Agent 24) wird später gemacht.
 - Keine Events, Dino-Rennen, Drachen, Mythen. Kein Pity, kein Kartenfuser.

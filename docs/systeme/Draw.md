@@ -169,7 +169,7 @@ Buttons «Verkaufen» und «Plätze kaufen» anbieten), `invalidPortal`, `notLoa
               luckMultiplierText, portalChoice,
               rarities = { { id, name, probability, oneIn, text, percent }, ... } }, ... },
 }
--- Odds = { probability, oneIn, text = "1 zu 3 Mrd.", percent = "0,00000003 %" }
+-- Odds = { probability, oneIn, text = "1 zu 150 Mio.", percent = "0,00000067 %" }
 ```
 
 Die Texte erzeugt `Config/Luck.luau` (`formatOneIn`, `formatPercent`, `formatLuck`,
@@ -193,10 +193,13 @@ Million «Mio.», ab einer Milliarde «Mrd.» («1 zu 300'000», «1 zu 1,25 Mio
 
 ## 3. Glück-Formel
 
+Stand fast-paced 07.12.2026 (Designer-Entscheid, Begründung und Simulation in `docs/balancing.md` 15).
+
 ```
-Gesamtglück G = (1 + Glücks-Siege × 1 [max. 5'000] + Begleiter-Glück)
+Gesamtglück G = (1 + Glücks-Siege × 50 [max. Luck.capFor(Rebirths) = 1'500 bei 0 Rebirths] + Begleiter-Glück)
                 × Serie (3 Siege ×1,2 · 5 ×1,5 · 10 ×2 · 20 ×3)
-                × 2 (Gamepass 2× Glück) × 2 (Glückstrank, 30 Min.) × Event
+                × 2 (Gamepass 2× Glück oder Gratis-Boost aus den Spielzeit-Belohnungen)
+                × 2 (Glückstrank, 30 Min.) × Event
                 (höchstens 1'000'000)
 
 Für jede Seltenheit ausser Common:
@@ -204,25 +207,30 @@ Für jede Seltenheit ausser Common:
 Common = 1 − Summe
 ```
 
-| Seltenheit | Basis 1 zu N | Exponent e | Deckel |
-|---|---|---|---|
-| Gewöhnlich | Rest (88,98 %) | – | – (immer ≥ 32,9 %) |
-| Ungewöhnlich | 10 | 0,5 | 30 % |
-| Selten | 100 | 0,6 | 25 % |
-| Episch | 5'000 | 0,7 | 10 % |
-| Legendär | 300'000 | 0,72 | 2 % |
-| Mythisch | 300 Mio. | 0,8 | 0,1 % |
-| Secret | 3 Mrd. | 0,7 | 0,01 % |
+| Seltenheit | Basis 1 zu N | Exponent e | Deckel | vorher (bis 07.12.2026) |
+|---|---|---|---|---|
+| Gewöhnlich | Rest (72,98 %) | – | – (immer ≥ 38,2 %) | Rest (88,98 %) |
+| Ungewöhnlich | 5 | 0,5 | 30 % | 10 / 0,5 / 30 % |
+| Selten | 20 | 0,6 | 25 % | 100 / 0,6 / 25 % |
+| Episch | 50 | 0,7 | 5 % (1 zu 20) | 5'000 / 0,7 / 10 % |
+| Legendär | 5'000 | 1 | 0,7 % (1 zu 143) | 300'000 / 0,72 / 2 % |
+| Mythisch | 3 Mio. | 1 | 1 % | 300 Mio. / 0,8 / 0,1 % |
+| Secret | 150 Mio. | 1 | 0,1 % | 3 Mrd. / 0,7 / 0,01 % |
 
 Warum so:
-- Glückszahlen wachsen über lange Zeit in die Tausende (1 Glück pro Sieg). Ein Exponent unter 1
-  hält die Chancen trotzdem im Rahmen: doppeltes Glück = Legendär ×1,65, Mythisch ×1,74.
-- Mythisch hat den grössten Exponenten: Glück lohnt sich vor allem für das Langzeit-Ziel.
-- Secret hat bewusst einen kleineren Exponenten: bleibt auch für Wale extrem selten.
-- Die Deckel summieren sich auf 0,6711 < 1: **die Summe ist nie > 1**, Common bleibt mindestens
-  32,9 %, nichts wird umskaliert. Zusätzliche Sicherung `maxNonCommonShare = 0,9`.
+- Legendär, Mythisch und Secret haben Exponent 1: **doppeltes Glück = doppelte Chance** (bis zum Deckel). Das ist
+  für Spieler lesbar, und der 2×-Glück-Gamepass hält genau, was er verspricht.
+- Episch und Legendär erreichen ihre Deckel schon mit dem ersten Sieg (Glück 51). Ab dann bestimmen die Deckel, wie
+  oft sie fallen (Episch etwa jede Minute, Legendär etwa alle 7 Min. Dauerziehen). Vor dem ersten Sieg: 1 zu 50 und
+  1 zu 5'000. Darum lohnt sich der erste Kampf sofort.
+- Mythisch und Secret bleiben glücksabhängig: Mit dem Glück-Deckel (1'500) plus Begleitern steigen sie bis etwa
+  1 zu 1'500 bzw. 1 zu 75'000 pro Karte.
+- Die Deckel summieren sich auf 0,618 < 1: **die Summe ist nie > 1**, Common bleibt mindestens 38,2 %, nichts wird
+  umskaliert. Zusätzliche Sicherung `maxNonCommonShare = 0,9`.
 - Alle Eingaben werden gegen NaN/±∞/negativ abgesichert (`Luck.finite`, `math.clamp`).
 - Glück wirkt **nur** auf die Seltenheit. `Variants.pick` nimmt keinen Glück-Parameter.
+- Der Deckel für erspieltes Glück wird immer über `Luck.capFor(rebirths)` gelesen (Haken für ein späteres
+  Rebirth-System: jeder Rebirth +1'500, `Luck.capPerRebirth`). Die Anzeige (`earnedCap`) zeigt `capFor(0)`.
 
 ### Erwartete Züge bis zum ersten Treffer
 
@@ -231,23 +239,25 @@ Erwartung bei Wahrscheinlichkeit p pro Karte: 1/p Karten. Zeit = reine Zieh-Zeit
 
 Spielertypen:
 - **Neu**: 0 Siege, keine Serie, keine Begleiter, keine Pässe. G = 1. 1 Karte / 3 s = 1'200 Karten/Std.
-- **Aktiv mit Serie**: 1'000 Glücks-Siege (ca. 50–70 Std. Kampf), Serie 10 (×2), Begleiter am
-  Deckel (+10). G = (1 + 1'000 + 10) × 2 = **2'022**. 1'200 Karten/Std.
-- **Wal**: 2'000 Glücks-Siege, Serie 20 (×3), Begleiter +10, 2× Glück, Trank, Triple + Fast Open.
-  G = (1 + 2'000 + 10) × 3 × 2 × 2 = **24'132**. 3 Karten/s = 10'800 Karten/Std.
+- **Nach dem ersten Sieg**: G = 51. 1'200 Karten/Std.
+- **Kurz, Tag 30** (30 Min./Tag, Simulation): Glück-Deckel 1'500 + Begleiter ca. 536, G ≈ 2'037. 1'200 Karten/Std.
+- **Zahlend**: Deckel 1'500 + Begleiter 1'000, 2× Glück, Trank, Triple + Fast Open, ohne Serie.
+  G = 2'501 × 2 × 2 = **10'004**. 3 Karten/s = 10'800 Karten/Std.
 
-| Seltenheit | Neu: Chance | Neu: Zeit | Aktiv: Chance | Aktiv: Zeit | Wal: Chance | Wal: Zeit |
-|---|---|---|---|---|---|---|
-| Ungewöhnlich | 1 zu 10 | sofort | 1 zu 3,33 | sofort | 1 zu 3,33 | sofort |
-| Selten | 1 zu 100 | 5 Min. | 1 zu 4 | sofort | 1 zu 4 | sofort |
-| Episch | 1 zu 5'000 | 4 Std. | 1 zu 24,3 | 1 Min. | 1 zu 10 | sofort |
-| Legendär | 1 zu 300'000 | 250 Std. | 1 zu 1'250 | ~1 Std. | 1 zu 210 | ~1 Min. |
-| Mythisch | 1 zu 300 Mio. | 250'000 Std. | 1 zu 680'000 | ~567 Std. | 1 zu 93'551 | ~9 Std. |
-| Secret | 1 zu 3 Mrd. | 2,5 Mio. Std. | 1 zu 14,6 Mio. | ~12'100 Std. | 1 zu 2,57 Mio. | ~238 Std. |
+| Seltenheit | Neu: Chance | Neu: Zeit | 1 Sieg: Chance | 1 Sieg: Zeit | Kurz Tag 30: Chance | Kurz Tag 30: Zeit | Zahlend: Chance | Zahlend: Zeit |
+|---|---|---|---|---|---|---|---|---|
+| Ungewöhnlich | 1 zu 5 | sofort | 1 zu 3,3 | sofort | 1 zu 3,3 | sofort | 1 zu 3,3 | sofort |
+| Selten | 1 zu 20 | 1 Min. | 1 zu 4 | sofort | 1 zu 4 | sofort | 1 zu 4 | sofort |
+| Episch | 1 zu 50 | 2,5 Min. | 1 zu 20 | 1 Min. | 1 zu 20 | 1 Min. | 1 zu 20 | 7 s |
+| Legendär | 1 zu 5'000 | 4,2 Std. | 1 zu 143 | 7 Min. | 1 zu 143 | 7 Min. | 1 zu 143 | 48 s |
+| Mythisch | 1 zu 3 Mio. | 2'500 Std. | 1 zu 58'824 | 49 Std. | 1 zu 1'473 | 1,2 Std. | 1 zu 300 | 1,7 Min. |
+| Secret | 1 zu 150 Mio. | 125'000 Std. | 1 zu 2,94 Mio. | 2'451 Std. | 1 zu 73'638 | 61 Std. | 1 zu 14'994 | 1,4 Std. |
 
-Lesart: Legendär ist für aktive Spieler regelmässig (etwa stündlich beim Dauerziehen), Mythisch ist
-ein seltenes Langzeit-Ereignis (Hunderte Zieh-Stunden), Secret bleibt extrem selten – selbst ein
-Wal mit allem braucht rechnerisch über 200 Stunden Dauerziehen.
+Lesart: Episch und Legendär gibt es ab dem ersten Sieg regelmässig. Mythisch ist ein Ziel für die ersten Tage
+(Kurz-Spieler im Median nach 2,7 Std. Spielzeit, mit Trank und Gratis-Boost aus den Spielzeit-Belohnungen), Secret
+eines für die ersten Monate (Median 36,8 Std.). Ein zahlender Spieler mit allen Zieh- und Glücks-Pässen kommt etwa
+40-mal schneller an Secret (Designer-Hinweis in `docs/balancing.md` 15.4). Die Tabelle von vor fast-paced steht in der
+Git-Geschichte.
 
 Geprüft mit einem Python-Skript (Nachrechnung der Formel, Sweep über G = 1 … 10⁹ inklusive NaN,
 ±∞ und negativ, Monte-Carlo mit je 10 Mio. Würfen bei G = 24'132, 965'280 und 10⁹, Varianten mit
@@ -260,8 +270,8 @@ steigt mit dem Glück für jede Stufe, alle Häufigkeiten innerhalb 2,1 Standard
 
 | Wert | Standard | Datei |
 |---|---|---|
-| Glück pro Sieg / Deckel | 1 / 5'000 | `Luck.luau` |
-| Begleiter-Glück je Begleiter | Common 1, Uncommon 2, Rare 5, Epic 15, Legendary 40, Mythic 150, Secret 500 (CompanionService deckelt die Summe auf `Companions.maxLuckBonus` = 10) | `Luck.luau` |
+| Glück pro Sieg / Deckel | 50 / 1'500 über `Luck.capFor(rebirths)` (fast-paced 07.12.2026, vorher 1 / 5'000) | `Luck.luau` |
+| Begleiter-Glück je Begleiter | Common 1, Uncommon 2, Rare 5, Epic 15, Legendary 40, Mythic 150, Secret 500 (CompanionService deckelt die Summe auf `Companions.maxLuckBonus` = 1'000) | `Luck.luau` |
 | Exponenten / Deckel je Seltenheit | siehe Tabelle oben | `Luck.luau` |
 | Gesamtglück höchstens | 1'000'000 (Packs dürfen ×100 darüber) | `Luck.luau` |
 | Glückstrank | ×2, 30 Min., Trank-ID `LuckPotion` | `Luck.luau` (`potion`) |
@@ -273,6 +283,8 @@ steigt mit dem Glück für jede Stufe, alle Häufigkeiten innerhalb 2,1 Standard
 | Ansagen | alle 2,5 s, ab 4 wartenden Legendären bündeln, max. 12 wartend, 6 s Anzeige | `Draw.announcements` |
 | Pack-Kauf-Abstand | 1,5 s | `Packs.purchaseCooldownSeconds` |
 | Varianten | ein einziger Wurf, jede Variante exakt 1/N (vorher nacheinander gewürfelt, dadurch leicht ungenau) | `Variants.pick` |
+| Varianten-Chancen | Gold 1 zu 10, Diamant 30, Schatten 100, Neon 400, Galaxie 1'500, Rainbow 6'000 (fast-paced 07.12.2026, vorher 25 / 100 / 400 / 1'500 / 6'000 / 25'000) | `Variants.luau` |
+| Pack-Preise | Klein 250, Gross 1'200, Mega 5'000 (fast-paced 07.12.2026, vorher 600 / 2'500 / 10'000), Glück ×100 / ×400 / ×1'000 | `Economy.packs` |
 
 ## 4a. Zeitlich limitierte Dinos (Haken, Fehler-Runde B 07.12.2026)
 
@@ -293,10 +305,16 @@ die Liste **leer und ohne Wirkung**. Vorbereitet ist:
 
 - **Begleiter-Deckel** (Agent 21, `Companions.maxLuckBonus`): Fehler-Runde 07.12.2026 von 10 auf 1'000
   angehoben (passt zur Glücks-Skala in Tausenden, Slot-Gamepässe bringen wieder Glück).
-- «2× Glück» verdoppelt die Glückszahl, nicht die Chance (Legendär ×1,65). Die Gamepass-Beschreibung
-  ist damit korrekt; die Chancen-Anzeige zeigt die echte Wirkung.
-- Packs sind mit `Economy.packs` sehr teuer im Verhältnis zu 2 Fossilien pro Sieg (Agent 1/Designer).
-  Seit 07.12.2026 Glück ×100 / ×400 / ×1'000 (vorher ×1,5 / ×2,5 / ×4), Preise unverändert.
+- «2× Glück» verdoppelt die Glückszahl. Seit fast-paced (Exponent 1) verdoppelt das auch die Chance auf Legendär,
+  Mythisch und Secret, solange sie unter ihrem Deckel liegt. Episch und Legendär liegen ab dem ersten Sieg am
+  Deckel; dort bringt 2× Glück nichts mehr. Die Chancen-Anzeige zeigt die echte Wirkung.
+- Zeit-Boosts aus den Spielzeit-Belohnungen (`Boost_Luck2x`, `Boost_FastOpen`) wirken wie der Gamepass
+  (`hasPassOrBoost`, siehe `docs/systeme/PlaytimeRewards.md`).
+- Packs: Seit fast-paced 250 / 1'200 / 5'000 Fossilien. Mit den neuen Chancen liegen Pack-Karten ab Glück ca. 300 am
+  Mythisch-Deckel und ab ca. 1'500 am Secret-Deckel; dann ist das Kleine Pack pro Fossil das beste (offen,
+  `docs/balancing.md` 15.4).
+- Legendär fällt am Deckel etwa 8-mal pro Stunde Dauerziehen. Die Server-Ansage für Legendär
+  (`Rarities.serverAnnouncement`) kann auf vollen Servern häufig werden (bündelt ab 4 wartenden). STUDIO-TEST.
 - Auto Open läuft nur bis das Inventar voll ist; mit 100/250 Plätzen (seit 07.12.2026, vorher 50/150) braucht Dauerziehen das
   Filter-Verkaufen des InventoryService (`Inventory.SellFiltered`).
 - Nicht in Studio gelaufen (kein Luau-Compiler). Testliste: Zug alle 3 s, Spam-Klick (nur jeder 3. s

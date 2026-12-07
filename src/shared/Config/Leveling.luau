@@ -7,13 +7,14 @@
 	    xpForLevel(n) = max(1, floor(baseXp + growth × n ^ exponent))
 
 	  xpForLevel(n) ist die XP-Menge, um von Level n auf Level n+1 aufzusteigen.
-	  Mit den Standardwerten (base 25, growth 0.15, exponent 1.3) braucht Level 1 -> 2
-	  25 XP, Level 100 -> 101 84 XP, Level 500 -> 501 508 XP und Level 998 -> 999 1'213 XP.
-	  Gesamt bis Level 999: 540'702 XP.
+	  fast-paced 07.12.2026 (docs/balancing.md 15): base 25 -> 10, growth 0.15 -> 0.12, exponent 1.3 -> 1.34.
+	  Damit braucht Level 1 -> 2 10 XP, Level 100 -> 101 67 XP, Level 500 -> 501 506 XP und
+	  Level 998 -> 999 1'263 XP. Gesamt bis Level 10: 96 XP (ein Sieg à 120 XP = Level 12),
+	  bis Level 100: 3'365 XP (vorher 4'990), bis Level 999: 544'597 XP (vorher 540'702, Grenze bleibt).
 
 	  Mit Economy.xpPerWin = 120 und xpPerLoss = 40 (je Team-Dino) und etwa 50 % Siegen
-	  (faires Matchmaking, Ø 80 XP pro Kampf) sind das rund 6'800 Kämpfe pro Dino
-	  (bei 2.5 Minuten pro Kampf samt Suche etwa 280 Stunden). OFFEN, nur Standard.
+	  (faires Matchmaking, Ø 80 XP pro Kampf) sind das rund 42 Kämpfe bis Level 100 (Spieler mit
+	  30 Min./Tag: ca. Tag 8) und rund 6'800 Kämpfe bis Level 999. OFFEN, nur Standard.
 	  Tabelle und Begründung: docs/systeme/Leveling.md. Alle Werte sind hier zentral einstellbar.
 
 	Kampfwerte: Leveling.computeStats(baseStats, level, fossilized, variant)
@@ -54,10 +55,13 @@ Leveling.startLevel = 1
 Leveling.maxXpPerCall = 5000
 
 --- XP-Kurve (OFFEN, Standardwerte).
+--- fast-paced 07.12.2026 (docs/balancing.md 15): base 25 -> 10, growth 0.15 -> 0.12, exponent 1.3 -> 1.34.
+--- Frühe Level sind billig (ein Sieg mit 120 XP bringt einen neuen Dino von Level 1 auf ca. 12), Level 100
+--- nach ca. 1 Woche bei 30 Min./Tag. Gesamt bis 999 ungefähr wie vorher (Langzeitziel bleibt).
 Leveling.xpCurve = {
-	baseXp = 25,
-	growth = 0.15,
-	exponent = 1.3,
+	baseXp = 10,
+	growth = 0.12,
+	exponent = 1.34,
 }
 
 --- Modellwachstum (OFFEN, Standardwerte).

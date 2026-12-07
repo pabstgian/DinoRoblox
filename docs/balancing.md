@@ -170,9 +170,9 @@ Grenzfälle, auch im Kopf von `DinoStats.luau` erklärt:
 ## 6. Hybride
 
 Regeln:
-- **Seltenheit** = die des selteneren Elternteils, höchstens Legendär (nie Mythisch oder Secret, auch wenn ein Elternteil seit 07.12.2026 Mythisch/Secret ist). Stand der 50 Hybride (Agent 36, 07.12.2026): 17 haben den T. rex als Elternteil; 29 legendär, 17 episch, 2 selten, 2 gewöhnlich. Dreadnokylus ist seit der Hochstufung von Dreadnoughtus legendär (Abschnitt 13). Achtung: 28 der 50 brauchen einen Mythisch- oder Secret-Elternteil und sind dann schwächer als dieser (Abschnitt 13, Befund 2).
+- **Seltenheit** = die des selteneren Elternteils, **seit fast-paced 07.12.2026 auch Mythisch und Secret** (Designer-Entscheid a, Abschnitt 15.5; bis dahin höchstens Legendär). Stand jetzt: 20 Secret, 8 Mythisch, 1 Legendär, 17 Episch, 2 Selten, 2 Gewöhnlich. Der folgende Satz ist der alte Stand: Stand der 50 Hybride (Agent 36, 07.12.2026): 17 haben den T. rex als Elternteil; 29 legendär, 17 episch, 2 selten, 2 gewöhnlich. Dreadnokylus ist seit der Hochstufung von Dreadnoughtus legendär (Abschnitt 13). Achtung: 28 der 50 brauchen einen Mythisch- oder Secret-Elternteil und sind dann schwächer als dieser (Abschnitt 13, Befund 2).
 - **Basiswerte** = Durchschnitt der Eltern-Vorlagen, auf die Hybrid-Seltenheit hochgerechnet. Merkmale aus dem Prompt wie „sehr schnell“, „aber langsam“ oder „wenig HP“ formen die Werte (`shape`).
-- **Kampfwert-Ziel:**
+- **Kampfwert-Ziel (fast-paced 07.12.2026, gilt jetzt):** Vorlage wie unten, dann HP, Angriff und Verteidigung × `Balance.HybridStatFactor` = 1,165 (Tempo bleibt). Ein Hybrid ist auf gleichem Level ×1,56 bis ×1,85 so stark wie sein stärkerer Elternteil (Median ×1,71, `audit.py`, Abschnitt 15.5). Die Punkte darunter sind der alte Stand (Vorlage):
   - Hybride mit `StatBonus`-Passiv haben den Bonus eingerechnet und landen bei 1,10 × eines normalen Dinos gleicher Seltenheit.
   - Hybride mit Mechanik-Passiv landen bei 1,05 × (ohne das Passiv).
   - Die nächste Seltenheitsstufe liegt bei ca. 1,12–1,19 ×. Ein Hybrid ist also besser als seine Eltern, schlägt aber nicht die nächste Stufe. Damit ist er nicht übermächtig.
@@ -223,7 +223,7 @@ Begründung:
   | entspricht Gewöhnlich Level (0,02, bis 07.12.2026) | 9 | 17 | 25 | 35 | 48 | 60 |
 
   Leveln lohnt sich also, und Seltenheit bleibt auf gleichem Level spürbar.
-- **Stärkewert für das Matchmaking (Vorschlag, `Balance.strengthValue`):** 100 × Seltenheits-Gleichwert (1,00 / 1,15 / 1,32 / 1,47 / 1,68 / 1,94 / 2,18) × Level-Faktor × (1 + Variantenbonus) × (1,04 bei Hybriden). Die Team-Stärke ist die Summe der 3 Dinos. Der Wert ist proportional zur echten Kampfstärke, 500 gegen 501 bedeutet also wirklich nur 0,2 % Unterschied.
+- **Stärkewert für das Matchmaking (Vorschlag, `Balance.strengthValue`):** 100 × Seltenheits-Gleichwert (1,00 / 1,15 / 1,32 / 1,47 / 1,68 / 1,94 / 2,18) × Level-Faktor × (1 + Variantenbonus) × Hybrid-Faktor (bis 07.12.2026 fest 1,04; seit fast-paced pro Hybrid `Balance.hybridStrengthFactor(id)` = (Kampfwert / Median der Seltenheit)^(1/3), 1,170 bis 1,226, Ersatz 1,2). Die Team-Stärke ist die Summe der 3 Dinos. Der Wert ist proportional zur echten Kampfstärke, 500 gegen 501 bedeutet also wirklich nur 0,2 % Unterschied.
 - **Hinweis zur Config:** `Config/Matchmaking.luau` rechnet additiv (Level × 1 + Seltenheitspunkte 10 … 1500). Das passt nicht zu den multiplikativen Werten. Beispiele:
   - Ein Gewöhnlich-Dino auf Level 290 bekommt dort denselben Stärkewert wie ein Legendär-Dino auf Level 1. Im Duell ist er aber etwa viermal so stark (Level-Faktor 6,78 gegen Gleichwert 1,68).
   - Auf hohen Leveln spielt die Seltenheit dort kaum noch eine Rolle.
@@ -264,8 +264,8 @@ Grund: Spezial und Super machen rund die Hälfte des Schadens aus, und Kombo und
 | Arena-Typen | Land, Wasser, Luft (ein Typ pro Kampf) | `Balance.Battle.arenaTypes` |
 | Level-Skalierung | +0,5 % pro Level (bis 07.12.2026: +2 %), Tempo fest | `Balance.Level` |
 | Varianten-Bonus auf Werte | Gold 2 % … Rainbow 12 % (oder 0, wenn rein optisch) | `Balance.VariantStatBonus` |
-| Hybrid-Kampfwert | 1,05 (Mechanik) / 1,10 (StatBonus) | `Balance.HybridRatingTarget` |
-| Hybrid-Stärkewert | ×1,04 | `Balance.HybridStrengthFactor` |
+| Hybrid-Kampfwert | Vorlage 1,05 (Mechanik) / 1,10 (StatBonus), darauf HP/A/V × 1,165 (fast-paced 07.12.2026) | `Balance.HybridRatingTarget`, `Balance.HybridStatFactor` |
+| Hybrid-Stärkewert | pro Hybrid (Kampfwert / Median)^(1/3) = 1,170–1,226; Ersatz ×1,2 (bis 07.12.2026 fest ×1,04) | `Balance.hybridStrengthFactor`, `Balance.HybridStrengthFactor` |
 | Seltenheits-Gleichwert (Stärkewert) | 1,00 / 1,15 / 1,32 / 1,47 / 1,68 / 1,94 / 2,18 | `Balance.RarityStrength` |
 | Anzahl Fantasy-Dinos | 0 (entfernt 07.12.2026); Mythisch 6, Secret 3 echte Dinos | `DinoStats.luau` |
 
@@ -282,7 +282,7 @@ Grund: Spezial und Super machen rund die Hälfte des Schadens aus, und Kombo und
 - **Die Kampfmodell-Annahmen** (Schadensformel A²/(A+D), Kombo-Faktor im Mittel 0,7, Super anteilig) sind Empfehlungen. Takt, Ladezeiten, Kreise und Block stammen aus der Config von Agent 1. Weicht Agent 16 stark ab, etwa mit einer anderen Schadensformel, stimmen Kampfdauer und Rollen-Gleichgewicht nicht mehr genau. Die Daten bleiben trotzdem in sich konsistent.
 - **Die Fakten** wurden bewusst allgemein und vorsichtig formuliert, ohne erfundene Zahlen. Zahlen stehen nur dort, wo sie gut belegt sind (z. B. Megalosaurus 1824, Brontosaurus 2015, Kosmoceratops 15 Hörner, Elasmosaurus über 70 Halswirbel). Wo die Forschung uneins ist, steht das im Text (z. B. Pachycephalosaurus-Kopfstösse, Amargasaurus-Segel, Stygimoloch als Jungtier von Pachycephalosaurus). Dimetrodon steht im Trias-Portal, deshalb erklärt sein Fakt ausdrücklich, dass er kein Dinosaurier war und lange vor den ersten Dinos lebte.
 - **Ernährung:** Bei Tapejara, Troodon und Gallimimus ist die Ernährung umstritten. Gewählt wurde die übliche Einordnung (Allesfresser, Fleisch, Allesfresser).
-- **Viele legendäre Hybride:** Das ist eine Folge der Hybrid-Liste im Prompt, weil der T. rex sehr oft Elternteil ist. Das Labor wird dadurch zum Weg zu legendären Karten, sobald man einen T. rex hat. Falls das zu stark wirkt, könnte man die Fusionskosten nach Seltenheit staffeln (offen, Agent 18).
+- **Viele legendäre Hybride:** Das ist eine Folge der Hybrid-Liste im Prompt, weil der T. rex sehr oft Elternteil ist. Das Labor wird dadurch zum Weg zu legendären Karten, sobald man einen T. rex hat. Falls das zu stark wirkt, könnte man die Fusionskosten nach Seltenheit staffeln (offen, Agent 18). **Umgesetzt fast-paced 07.12.2026:** Kosten nach Seltenheit des selteneren Elternteils (Abschnitt 15).
 - **Varianten-Bonus:** Ob Varianten die Werte verändern, ist im Prompt nicht eindeutig. Der Stärkewert nennt die Variante, das Aussehen ändert sich aber „nur Farbe und Material“. Der Vorschlag ist klein und lässt sich auf 0 setzen.
 
 ## 13. Balancing-Review Welle 4 (Agent 36, 07.12.2026)
@@ -319,10 +319,10 @@ Geprüft und **nicht** geändert:
 **Hoch**
 
 1. **Fossilien-Wirtschaft kippt durch Verkaufen.** 99 % der Fossilien kommen aus dem Verkauf, nicht aus Siegen (Normal-Spieler Tag 30: rund 4'400 pro Tag aus Verkauf, 24 aus Siegen). Ab Glück ca. 200 ist Selten am Deckel (25 %) und jede vierte Karte bringt 10 Fossilien. Kontostand ohne Ausgaben: Normal 115'000 nach 30 Tagen, Hardcore 1,2 Mio. nach 90 Tagen. Folgen: „pro Sieg sehr wenig“ (Prompt) ist wirkungslos; Fusion (250) kostet 3–4 Minuten Ziehen; die Robux-Pakete sind fast nichts wert (Fossilien-Päckchen 1'500 für 49 Robux = etwa 20 Minuten Ziehen eines Normal-Spielers). Ursache in `Economy.sellPrice` (Gewöhnlich 1, Ungewöhnlich 3, Selten 10) und in `Economy.getSellPrice` (mindestens 1 Fossil pro Karte, darum lässt sich Verkaufen nicht per Wert auf 0 setzen). **Vorschlag an den Designer (Entscheid 3/4):** Gewöhnlich bis Selten ohne Fossilien „freigeben“ (Mindestpreis 0 statt 1 in `Economy.getSellPrice`), Episch und seltener behalten kleine Preise. Dann kommen die Fossilien wieder vor allem aus Siegen, Saison-Pass und Robux. Erst danach Pack-Preise und Fusionskosten festlegen. **Umgesetzt 07.12.2026 (13.4):** Mindestpreis 0, Gewöhnlich bis Selten 0. Rest siehe 13.4: Episch-Doppelte bringen jetzt 97 % der Fossilien.
-2. **28 von 50 Hybriden sind praktisch unerreichbar und wären ein Verlust.** Sie brauchen einen Mythisch- oder Secret-Elternteil (T. rex allein in 17). Ein Normal-Spieler hat im Median nach 1,1 Jahren den ersten Mythisch und nach 14 Jahren den ersten Secret. Weil Hybride höchstens Legendär sind, ist der Hybrid zudem schwächer als dieser Elternteil (Duell-Kampfwert 0,47–0,53 gegen Secret-Eltern, 0,66–0,70 gegen Mythisch-Eltern, `audit.py`). Niemand fusioniert einen Secret T. rex zu einem schwächeren Rexatops. Erreichbar sind 22 Hybride, ein Normal-Spieler hat alle 22 nach etwa 30 Tagen. **Vorschlag an den Designer:** (a) Hybrid-Seltenheit = seltenerer Elternteil auch bei Mythisch/Secret (Werte hochrechnen wie bei Dreadnokylus); oder (b) bei diesen 28 den Mythisch-/Secret-Elternteil durch einen verwandten, häufigeren Dino ersetzen (z. B. T. rex durch Tarbosaurus oder Daspletosaurus); oder (c) bewusst als Secret-Projekte stehen lassen, dann aber mit Werten über dem Elternteil.
+2. **28 von 50 Hybriden sind praktisch unerreichbar und wären ein Verlust.** Sie brauchen einen Mythisch- oder Secret-Elternteil (T. rex allein in 17). Ein Normal-Spieler hat im Median nach 1,1 Jahren den ersten Mythisch und nach 14 Jahren den ersten Secret. Weil Hybride höchstens Legendär sind, ist der Hybrid zudem schwächer als dieser Elternteil (Duell-Kampfwert 0,47–0,53 gegen Secret-Eltern, 0,66–0,70 gegen Mythisch-Eltern, `audit.py`). Niemand fusioniert einen Secret T. rex zu einem schwächeren Rexatops. Erreichbar sind 22 Hybride, ein Normal-Spieler hat alle 22 nach etwa 30 Tagen. **Vorschlag an den Designer:** (a) Hybrid-Seltenheit = seltenerer Elternteil auch bei Mythisch/Secret (Werte hochrechnen wie bei Dreadnokylus); oder (b) bei diesen 28 den Mythisch-/Secret-Elternteil durch einen verwandten, häufigeren Dino ersetzen (z. B. T. rex durch Tarbosaurus oder Daspletosaurus); oder (c) bewusst als Secret-Projekte stehen lassen, dann aber mit Werten über dem Elternteil. **Gelöst fast-paced 07.12.2026 (Abschnitt 15.5):** Variante (a), dazu ×1,165 auf HP/A/V; jeder Hybrid ist ×1,56–1,85 so stark wie sein stärkerer Elternteil, und Mythisch/Secret fallen jetzt nach Stunden statt Jahren.
 3. **Lexikon-100 % ist unmöglich.** Das Lexikon zählt 174 Einträge × 7 Varianten = 1218 Plätze. Hybride entstehen immer ohne Variante (`Lab.result.variant = "None"`, Designregel). 300 Plätze bleiben für immer leer, erreichbar sind höchstens 918 (75 %). Ursache in der Server-Logik (`LexiconService/Catalog.luau`, `closeCategory` zählt jede Kategorie × Variantenzahl). Nicht geändert (nicht mein Bereich): Hybride sollten nur einen Platz haben. **Umgesetzt 07.12.2026 (13.4):** Hybride 1 Platz, 918 Plätze, 100 % erreichbar.
 4. **Begleiter-Deckel 10 macht die Slot-Gamepässe wertlos.** Der Deckel ist bei allen Spielertypen ab Tag 1 erreicht (2 seltene Begleiter genügen). Ohne Deckel hätten die 3 Gratis-Begleiter am Tag 30 schon 57–131 Glück. Die Gamepässe für 5/10/20 Slots (99–499 Robux) bringen dann kein zusätzliches Glück. Das ist gegenüber zahlenden Spielern nicht fair. **Empfehlung (Designer-Entscheid 2): Deckel 1'000.** Wirkung im Modell: erster Legendär Tag 8 statt Tag 10, Glück Tag 90 +11 % (Abschnitt 14, Sensitivität). Wert nicht geändert, nur der veraltete Kommentar in `Companions.luau`. **Umgesetzt 07.12.2026 (13.4):** Deckel 1'000.
-5. **Packs sind fast wertlos.** Ein Kleines Pack (600) bringt so viele Legendär-Chancen wie 14 Sekunden Gratis-Ziehen, ein Mega-Pack (10'000) wie 2 Minuten. Grund: Der Glücksfaktor (×1,5 / ×2,5 / ×4) wirkt über den Exponenten nur ×1,34 / ×1,94 / ×2,71 pro Karte, und das Pack hat 3–10 Karten gegen 1'050 Gratis-Karten pro Stunde. Wegen der Deckel pro Karte (Legendär 2 %) kann ein Pack gegen viel Gratis-Ziehen auch mit grossen Faktoren nicht gewinnen. **Vorschlag an den Designer (Entscheid 4):** Packs auf Mythisch/Secret ausrichten (Faktor ×100 bis ×1'000; ein Mega-Pack mit ×1'000 entspricht bei Glück 1'000 rund 2,4 Stunden Ziehen für Mythisch) und die Preise erst nach Befund 1 festlegen. **Umgesetzt 07.12.2026 (13.4):** Glück ×100 / ×400 / ×1'000. Preise offen.
+5. **Packs sind fast wertlos.** Ein Kleines Pack (600) bringt so viele Legendär-Chancen wie 14 Sekunden Gratis-Ziehen, ein Mega-Pack (10'000) wie 2 Minuten. Grund: Der Glücksfaktor (×1,5 / ×2,5 / ×4) wirkt über den Exponenten nur ×1,34 / ×1,94 / ×2,71 pro Karte, und das Pack hat 3–10 Karten gegen 1'050 Gratis-Karten pro Stunde. Wegen der Deckel pro Karte (Legendär 2 %) kann ein Pack gegen viel Gratis-Ziehen auch mit grossen Faktoren nicht gewinnen. **Vorschlag an den Designer (Entscheid 4):** Packs auf Mythisch/Secret ausrichten (Faktor ×100 bis ×1'000; ein Mega-Pack mit ×1'000 entspricht bei Glück 1'000 rund 2,4 Stunden Ziehen für Mythisch) und die Preise erst nach Befund 1 festlegen. **Umgesetzt 07.12.2026 (13.4):** Glück ×100 / ×400 / ×1'000. Preise offen. **fast-paced 07.12.2026:** Preise 250 / 1'200 / 5'000; mit den neuen Chancen liegen Pack-Karten meist an den Deckeln (Abschnitt 15.4).
 
 **Mittel**
 
@@ -403,43 +403,74 @@ Erzeugt mit `python -I tools/sim/progression.py --write-doc` (Agent 36). Das Skr
 
 ### Annahmen der Simulation
 
-- Spielzeit pro Tag: Gelegenheit 30 Min., Normal 120 Min., Hardcore 360 Min. Davon 50 % am Portal, der Rest 1v1-Kämpfe.
-- Ziehen ohne Gamepässe: alle 3 s eine Karte, Inventar 100 Plätze, davon 15 dauerhaft belegt. Alle 4,2 Min. ist das Inventar voll, Verkaufen kostet 15 s. Ergibt 1'133 Karten pro Stunde am Portal.
-- Kampf: 150 s pro 1v1 samt Suche, Siegquote 50 % (faires Matchmaking). Glück = Basis + Glücks-Siege × 1 (Deckel 5'000) + Begleiter (beste 3, Deckel 1'000); Serie als Erwartungswert über die Serienlänge.
-- Verkauft wird alles bis Episch (Doppelte; Gewöhnlich, Ungewöhnlich, Selten ohne Erlös, nur Platz frei), seltener wird behalten. Fusion, sobald beide Eltern da sind und 250 Fossilien reichen. Keine Packs gekauft (Bewertung der Packs unten). Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank).
-- Deterministisch, ohne Würfeln: Erwartungswerte (Poisson). „Erste Karte“ = Median, also der Tag, an dem die Hälfte der Spieler dieses Typs mindestens eine hat. Tage über 1 Jahr sind hochgerechnet (Glück wächst weiter bis zum Deckel).
+- Spielertypen: Kurz (30 Min./Tag, Roblox-typisch), Normal (2 Std./Tag), Hardcore (6 Std./Tag). Haupttyp ist Kurz. Eine Sitzung pro Tag; davon 50 % am Portal, der Rest 1v1-Kämpfe (gleichmässig gemischt). Die ersten 3 Tage in 1-Minuten-Schritten, danach 5-Minuten-Schritte.
+- Ziehen ohne Gamepässe: alle 3 s eine Karte (Fast Open 1 s), Inventar 100 Plätze, davon 15 dauerhaft belegt. Alle 4,2 Min. ist das Inventar voll, Verkaufen kostet 15 s. Ergibt 1'133 Karten pro Stunde am Portal.
+- Kampf: 150 s pro 1v1 samt Suche, Siegquote 50 % (faires Matchmaking). Glück = Basis + Glücks-Siege × 50 (Deckel `Luck.capFor(0)` = 1'500) + Begleiter (beste 3, Deckel 1'000); Serie als Erwartungswert über die Serienlänge. Glück wächst im Modell als Erwartungswert schon während des ersten Kampfes (etwas optimistisch für die ersten 2–3 Minuten).
+- Spielzeit-Belohnungen (`Config/PlaytimeRewards.luau`), jeden Tag sofort abgeholt: 3 Min. Seltener Dino, 5 Min. Glückstrank (30 Min.), 10 Min. Epischer Dino, 15 Min. 100 Fossilien, 20 Min. 2× Glück gratis (15 Min.), 25 Min. 300 Fossilien, 30 Min. Legendärer Dino. Trank und Zeit-Boost laufen ab dem Abholen in Echtzeit; was nach dem Sitzungsende übrig ist, verfällt. Geschenkte Dinos zählen für Lexikon, Begleiter und Hybride, nicht für „erste Karte gezogen“.
+- Verkauft werden Doppelte bis Episch (Gewöhnlich, Ungewöhnlich, Selten ohne Erlös, nur Platz frei), seltener wird behalten. Fusion, sobald beide Eltern da sind und die Fossilien reichen (Kosten nach Seltenheit des selteneren Elternteils, Gewöhnlich … Secret: 25 / 50 / 100 / 200 / 400 / 1'000 / 2'500; billigste zuerst). Keine Packs gekauft; „Pack leistbar ab“ = Einnahmen seit Spielbeginn decken den Preis (wer dafür spart). Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank).
+- Deterministisch, ohne Würfeln: Erwartungswerte (Poisson). „Erste Karte“ = Median, also der Zeitpunkt, an dem die Hälfte der Spieler dieses Typs mindestens eine gezogen hat. Zeiten = reine Spielzeit, Kalendertag in Klammern. Tage über 1 Jahr sind hochgerechnet.
 
-### Zeit bis zur ersten Karte jeder Seltenheit (Median)
+### Ziel-Kurve (Designer-Vorgabe fast-paced, ohne Käufe)
 
-Kalendertag und reine Spielzeit in Klammern.
+| Ziel | Vorgabe (Kurz) | Kurz | Normal | Hardcore |
+|---|---|---|---|---|
+| Episch gezogen | 2–3 Min. | 2 Min. (Tag 1) | 2 Min. (Tag 1) | 2 Min. (Tag 1) |
+| Legendär gezogen | 10–15 Min. | 12 Min. (Tag 1) | 12 Min. (Tag 1) | 12 Min. (Tag 1) |
+| Mythisch gezogen | 2–4 Std. | 2,7 Std. (Tag 6) | 3,6 Std. (Tag 2) | 4,3 Std. (Tag 1) |
+| Secret gezogen | 20–40 Std. | 36,8 Std. (Tag 74) | 59,9 Std. (Tag 30) | 76,4 Std. (Tag 13) |
+| Rainbow gezogen | 5–10 Std. | 7,3 Std. (Tag 15) | 7,3 Std. (Tag 4) | 7,3 Std. (Tag 2) |
+| Level 10 | – | 6 Min. (Tag 1) | 6 Min. (Tag 1) | 6 Min. (Tag 1) |
+| Level 100 | ca. 1 Woche | 3,6 Std. (Tag 8) | 3,5 Std. (Tag 2) | 3,5 Std. (Tag 1) |
+| Level 999 | bleibt Langzeitziel | nie | 567 Std. (Tag 284) | 567 Std. (Tag 95) |
+| Glück-Deckel 1'500 | 1–2 Wochen | 5,1 Std. (Tag 11) | 5 Std. (Tag 3) | 5 Std. (Tag 1) |
+| erster Hybrid | 1.–2. Sitzung | 7 Min. (Tag 1) | 7 Min. (Tag 1) | 7 Min. (Tag 1) |
+| Kleines Pack (250) leistbar | nach 1–2 Sitzungen | 21 Min. (Tag 1) | 21 Min. (Tag 1) | 21 Min. (Tag 1) |
+| Grosses Pack (1'200) leistbar | – | 51 Min. (Tag 2) | 56 Min. (Tag 1) | 56 Min. (Tag 1) |
+| Mega-Pack (5'000) leistbar | ca. 1 Woche | 2,4 Std. (Tag 5) | 3,2 Std. (Tag 2) | 3,5 Std. (Tag 1) |
+
+Level-Ups im ersten Kampf: ein Sieg (120 XP) bringt einen neuen Dino von Level 1 auf Level 12, eine Niederlage (40 XP) auf Level 5.
+
+Erster Hybrid je Stufe (Seltenheit des selteneren Elternteils = Seltenheit des Hybrids, mit Fusionskosten):
+
+| Spielertyp | Gewöhnlich (25) | Selten (100) | Episch (200) | Legendär (400) | Mythisch (1'000) | Secret (2'500) |
+|---|---|---|---|---|---|---|
+| Kurz | 7 Min. (Tag 1) | 15 Min. (Tag 1) | 25 Min. (Tag 1) | 3,2 Std. (Tag 7) | 3,5 Std. (Tag 7) | 35,8 Std. (Tag 72) |
+| Normal | 7 Min. (Tag 1) | 15 Min. (Tag 1) | 25 Min. (Tag 1) | 3,4 Std. (Tag 2) | 4,4 Std. (Tag 3) | 46,8 Std. (Tag 24) |
+| Hardcore | 7 Min. (Tag 1) | 15 Min. (Tag 1) | 25 Min. (Tag 1) | 3,5 Std. (Tag 1) | 5,5 Std. (Tag 1) | 63 Std. (Tag 11) |
+
+### Zeit bis zur ersten gezogenen Karte jeder Seltenheit (Median)
+
+Spielzeit, Kalendertag in Klammern.
 
 | Spielertyp | Ungewöhnlich | Selten | Episch | Legendär | Mythisch | Secret |
 |---|---|---|---|---|---|---|
-| Gelegenheit | Tag 1 (< 1 Min.) | Tag 1 (4 Min.) | Tag 3 (1,1 Std.) | Tag 28 (13,7 Std.) | ≈ 4,1 Jahre | ≈ 51,5 Jahre |
-| Gelegenheit + 2× Glück | Tag 1 (< 1 Min.) | Tag 1 (3 Min.) | Tag 2 (49 Min.) | Tag 20 (9,7 Std.) | ≈ 2,9 Jahre | ≈ 32,4 Jahre |
-| Normal | Tag 1 (< 1 Min.) | Tag 1 (2 Min.) | Tag 1 (1,5 Std.) | Tag 8 (14,3 Std.) | ≈ 1 Jahr | ≈ 12,7 Jahre |
-| Normal + 2× Glück | Tag 1 (< 1 Min.) | Tag 1 (1 Min.) | Tag 1 (57 Min.) | Tag 6 (10,4 Std.) | Tag 267 (534 Std.) | ≈ 8 Jahre |
-| Hardcore | Tag 1 (< 1 Min.) | Tag 1 (1 Min.) | Tag 1 (46 Min.) | Tag 3 (15,5 Std.) | Tag 123 (736 Std.) | ≈ 4,1 Jahre |
-| Hardcore + 2× Glück | Tag 1 (< 1 Min.) | Tag 1 (< 1 Min.) | Tag 1 (28 Min.) | Tag 2 (11,9 Std.) | Tag 90 (535 Std.) | ≈ 2,6 Jahre |
+| Kurz | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | 36,8 Std. (Tag 74) |
+| Kurz + 2× Glück | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 11 Min. (Tag 1) | 2,1 Std. (Tag 5) | 25,6 Std. (Tag 52) |
+| Normal | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 3,6 Std. (Tag 2) | 59,9 Std. (Tag 30) |
+| Normal + 2× Glück | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 11 Min. (Tag 1) | 2,5 Std. (Tag 2) | 36,5 Std. (Tag 19) |
+| Hardcore | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 4,3 Std. (Tag 1) | 76,4 Std. (Tag 13) |
+| Hardcore + 2× Glück | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 11 Min. (Tag 1) | 2,9 Std. (Tag 1) | 42,1 Std. (Tag 8) |
 
-Anteil der Spieler mit mindestens einer Karte dieser Seltenheit:
+Zusätzlich geschenkt pro Tag (Spielzeit-Belohnungen, ab 30 Min.): Selten 1, Episch 1, Legendär 1.
 
-| Spielertyp | Legendär nach 30 / 90 / 365 Tagen | Mythisch nach 90 / 365 Tagen | Secret nach 365 Tagen |
-|---|---|---|---|
-| Gelegenheit | 54 % / 98 % / 100 % | 0,64 % / 6,2 % | 0,33 % |
-| Gelegenheit + 2× Glück | 74 % / 100 % / 100 % | 1,2 % / 11 % | 0,54 % |
-| Normal | 100 % / 100 % / 100 % | 5,9 % / 50 % | 3,1 % |
-| Normal + 2× Glück | 100 % / 100 % / 100 % | 10 % / 70 % | 5 % |
-| Hardcore | 100 % / 100 % / 100 % | 33 % / 97 % | 14 % |
-| Hardcore + 2× Glück | 100 % / 100 % / 100 % | 51 % / 100 % | 21 % |
+Anteil der Spieler mit mindestens einer gezogenen Karte dieser Seltenheit:
+
+| Spielertyp | Mythisch nach 7 / 30 / 90 Tagen | Secret nach 30 / 90 / 365 Tagen |
+|---|---|---|
+| Kurz | 70 % / 100 % / 100 % | 22 % / 58 % / 99 % |
+| Kurz + 2× Glück | 83 % / 100 % / 100 % | 31 % / 74 % / 100 % |
+| Normal | 100 % / 100 % / 100 % | 50 % / 91 % / 100 % |
+| Normal + 2× Glück | 100 % / 100 % / 100 % | 70 % / 98 % / 100 % |
+| Hardcore | 100 % / 100 % / 100 % | 84 % / 100 % / 100 % |
+| Hardcore + 2× Glück | 100 % / 100 % / 100 % | 97 % / 100 % / 100 % |
 
 Varianten (feste Chancen, Glück wirkt nicht): erste Karte mit Variante (Median, ohne Käufe; der Glück-Pass ändert nichts).
 
-| Spielertyp | Gold | Diamond | Shadow | Neon | Galaxy | Rainbow |
+| Spielertyp | Gold (1 zu 10) | Diamond (1 zu 30) | Shadow (1 zu 100) | Neon (1 zu 400) | Galaxy (1 zu 1'500) | Rainbow (1 zu 6'000) |
 |---|---|---|---|---|---|---|
-| Gelegenheit | Tag 1 (2 Min.) | Tag 1 (7 Min.) | Tag 1 (29 Min.) | Tag 4 (1,8 Std.) | Tag 15 (7,3 Std.) | Tag 62 (30,6 Std.) |
-| Normal | Tag 1 (2 Min.) | Tag 1 (7 Min.) | Tag 1 (29 Min.) | Tag 1 (1,8 Std.) | Tag 4 (7,3 Std.) | Tag 16 (30,6 Std.) |
-| Hardcore | Tag 1 (2 Min.) | Tag 1 (7 Min.) | Tag 1 (29 Min.) | Tag 1 (1,8 Std.) | Tag 2 (7,3 Std.) | Tag 6 (30,6 Std.) |
+| Kurz | < 1 Min. (Tag 1) | 2 Min. (Tag 1) | 7 Min. (Tag 1) | 29 Min. (Tag 1) | 1,8 Std. (Tag 4) | 7,3 Std. (Tag 15) |
+| Normal | < 1 Min. (Tag 1) | 2 Min. (Tag 1) | 7 Min. (Tag 1) | 29 Min. (Tag 1) | 1,8 Std. (Tag 1) | 7,3 Std. (Tag 4) |
+| Hardcore | < 1 Min. (Tag 1) | 2 Min. (Tag 1) | 7 Min. (Tag 1) | 29 Min. (Tag 1) | 1,8 Std. (Tag 1) | 7,3 Std. (Tag 2) |
 
 ### Sammelfortschritt im Lexikon
 
@@ -447,86 +478,74 @@ Arten = verschiedene Tiere (von 124), Plätze = Tier × Variante (von 868), Hybr
 
 | Spielertyp | Tag | Arten | davon Gew./Ung./Selt./Ep./Leg./Myth./Secret | Plätze | Hybride | Anzeige |
 |---|---|---|---|---|---|---|
-| Gelegenheit | 1 | 62 | 35/23/4,5/0,1/0/0/0 | 76 | 0 | 8,2 % |
-| Gelegenheit | 7 | 93 | 35/29/25/4,1/0,1/0/0 | 163 | 1,3 | 17,9 % |
-| Gelegenheit | 30 | 102 | 35/29/25/13/0,8/0/0 | 262 | 9,2 | 29,5 % |
-| Gelegenheit | 90 | 105 | 35/29/25/13/3,4/0/0 | 347 | 21,3 | 40,1 % |
-| Gelegenheit + 2× Glück | 1 | 67 | 35/26/6,5/0,2/0/0/0 | 81 | 0,1 | 8,8 % |
-| Gelegenheit + 2× Glück | 7 | 95 | 35/29/25/6,3/0,2/0/0 | 167 | 1,9 | 18,4 % |
-| Gelegenheit + 2× Glück | 30 | 103 | 35/29/25/13/1,3/0/0 | 267 | 14,5 | 30,7 % |
-| Gelegenheit + 2× Glück | 90 | 107 | 35/29/25/13/5,1/0/0 | 353 | 21,5 | 40,8 % |
-| Normal | 1 | 84 | 35/29/19/0,9/0/0/0 | 129 | 0,4 | 14 % |
-| Normal | 7 | 102 | 35/29/25/12/0,6/0/0 | 256 | 8 | 28,8 % |
-| Normal | 30 | 107 | 35/29/25/13/4,7/0/0 | 370 | 21,5 | 42,7 % |
-| Normal | 90 | 112 | 35/29/25/13/9,7/0,1/0 | 464 | 22 | 53 % |
-| Normal + 2× Glück | 1 | 87 | 35/29/22/1,4/0/0/0 | 133 | 0,5 | 14,5 % |
-| Normal + 2× Glück | 7 | 103 | 35/29/25/13/1,1/0/0 | 262 | 12,5 | 29,9 % |
-| Normal + 2× Glück | 30 | 109 | 35/29/25/13/6,5/0/0 | 377 | 21,7 | 43,4 % |
-| Normal + 2× Glück | 90 | 112 | 35/29/25/13/10/0,1/0 | 470 | 22,1 | 53,6 % |
-| Hardcore | 1 | 93 | 35/29/25/4,4/0,1/0/0 | 190 | 1,7 | 20,9 % |
-| Hardcore | 7 | 105 | 35/29/25/13/2,9/0/0 | 340 | 21 | 39,4 % |
-| Hardcore | 30 | 112 | 35/29/25/13/9,7/0,1/0 | 464 | 22 | 52,9 % |
-| Hardcore | 90 | 112 | 35/29/25/13/10/0,4/0 | 557 | 22,2 | 63,1 % |
-| Hardcore + 2× Glück | 1 | 95 | 35/29/25/6,3/0,2/0/0 | 195 | 2,3 | 21,5 % |
-| Hardcore + 2× Glück | 7 | 106 | 35/29/25/13/4,5/0/0 | 346 | 21,4 | 40,1 % |
-| Hardcore + 2× Glück | 30 | 112 | 35/29/25/13/10/0,1/0 | 470 | 22,1 | 53,5 % |
-| Hardcore + 2× Glück | 90 | 113 | 35/29/25/13/10/0,7/0 | 564 | 22,4 | 63,9 % |
+| Kurz | 1 | 95 | 33/27/23/8,5/2,5/0/0 | 129 | 6 | 14,8 % |
+| Kurz | 7 | 112 | 35/29/25/13/8,7/1,1/0 | 267 | 19,6 | 31,2 % |
+| Kurz | 30 | 119 | 35/29/25/13/10/6,3/0,2 | 402 | 26,5 | 46,7 % |
+| Kurz | 90 | 121 | 35/29/25/13/10/8/0,8 | 503 | 30,2 | 58,1 % |
+| Normal | 1 | 108 | 35/29/25/13/5,9/0,2/0 | 217 | 15 | 25,2 % |
+| Normal | 7 | 117 | 35/29/25/13/10/4,4/0,1 | 391 | 24,8 | 45,3 % |
+| Normal | 30 | 121 | 35/29/25/13/10/7,9/0,6 | 522 | 29,8 | 60,1 % |
+| Normal | 90 | 122 | 35/29/25/13/10/8/1,8 | 610 | 31,7 | 69,9 % |
+| Hardcore | 1 | 112 | 35/29/25/13/9,2/1,2/0 | 312 | 22 | 36,4 % |
+| Hardcore | 7 | 119 | 35/29/25/13/10/7,1/0,3 | 488 | 27,8 | 56,1 % |
+| Hardcore | 30 | 121 | 35/29/25/13/10/8/1,5 | 608 | 31,5 | 69,7 % |
+| Hardcore | 90 | 123 | 35/29/25/13/10/8/3,1 | 691 | 33,6 | 78,9 % |
 
-Zum Vergleich die Pool-Grössen: Gewöhnlich 35, Ungewöhnlich 29, Selten 25, Episch 13, Legendär 10, Mythisch 8, Secret 4. Hybride mit Mythisch- oder Secret-Elternteil: 28 von 50.
+Zum Vergleich die Pool-Grössen: Gewöhnlich 35, Ungewöhnlich 29, Selten 25, Episch 13, Legendär 10, Mythisch 8, Secret 4.
 
 ### Level-Verlauf der Team-Dinos
 
-Ein Team aus 3 Dinos, das immer kämpft (je Kampf Ø 80 XP pro Dino). Gesamt-XP bis Level 999: 540'702. Der Glück-Pass ändert hier nichts.
+Ein Team aus 3 Dinos, das immer kämpft (je Kampf Ø 80 XP pro Dino). XP-Kurve 10 + 0,12 × n^1,34 pro Level: Level 1→2 10 XP, 10→11 12, 100→101 67, 500→501 506, 998→999 1263. Gesamt-XP bis Level 100: 3'365, bis 999: 544'597. Der Glück-Pass ändert hier nichts.
 
 | Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Tag 180 | Tag 365 | L10 ab | L50 ab | L100 ab | L250 ab | L500 ab | L999 ab |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Gelegenheit | 18 | 78 | 180 | 312 | 434 | 601 | Tag 1 | Tag 4 | Tag 11 | Tag 58 | Tag 245 | ≈ 3,1 Jahre |
-| Normal | 54 | 173 | 358 | 597 | 817 | 999 | Tag 1 | Tag 1 | Tag 3 | Tag 15 | Tag 62 | Tag 282 |
-| Hardcore | 108 | 302 | 597 | 980 | 999 | 999 | Tag 1 | Tag 1 | Tag 1 | Tag 5 | Tag 21 | Tag 94 |
+| Kurz | 33 | 99 | 201 | 330 | 448 | 611 | Tag 1 | Tag 2 | Tag 8 | Tag 49 | Tag 231 | ≈ 3,1 Jahre |
+| Normal | 74 | 194 | 375 | 607 | 820 | 999 | Tag 1 | Tag 1 | Tag 2 | Tag 13 | Tag 58 | Tag 284 |
+| Hardcore | 130 | 320 | 607 | 977 | 999 | 999 | Tag 1 | Tag 1 | Tag 1 | Tag 5 | Tag 20 | Tag 95 |
 
 Kampfwert-Faktor durch das Level: 1 + 0,005 × (Level − 1). Ein neu gezogener Dino startet auf Level 1. So viele Level braucht er, bis er so stark ist wie der alte Gewöhnlich-Dino des Teams:
 
 | Spielertyp (ohne Käufe) | Team-Level Tag 30 | neu Episch braucht | neu Legendär braucht | Kämpfe dafür (Legendär) |
 |---|---|---|---|---|
-| Gelegenheit | 180 | Level 59 | Level 27 | 9 |
-| Normal | 358 | Level 179 | Level 132 | 101 |
-| Hardcore | 597 | Level 342 | Level 274 | 412 |
+| Kurz | 201 | Level 73 | Level 39 | 8 |
+| Normal | 375 | Level 191 | Level 143 | 87 |
+| Hardcore | 607 | Level 348 | Level 280 | 373 |
 
 ### Kontostand (Fossilien)
 
-Stand nach Fusionen (je 250), ohne Pack-Käufe. Einnahmen pro Tag am Tag 30: Siege / Verkauf / Saison-Pass.
+Stand nach Fusionen, ohne Pack-Käufe. Einnahmen pro Tag am Tag 1 und am Tag 30: Siege / Verkauf / Spielzeit-Belohnungen / Saison-Pass.
 
-| Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Einnahmen/Tag (Tag 30) | Anteil Verkauf |
-|---|---|---|---|---|---|---|
-| Gelegenheit | 0 | 0 | 0 | 5'814 | 6 / 87 / 0 | 94 % |
-| Gelegenheit + 2× Glück | 0 | 0 | 0 | 12'525 | 6 / 149 / 0 | 96 % |
-| Normal | 0 | 0 | 10'673 | 81'148 | 24 / 765 / 0 | 97 % |
-| Normal + 2× Glück | 0 | 0 | 20'585 | 134'291 | 24 / 1'248 / 0 | 98 % |
-| Hardcore | 0 | 3'961 | 79'990 | 498'879 | 72 / 4'371 / 0 | 98 % |
-| Hardcore + 2× Glück | 0 | 9'476 | 132'639 | 810'557 | 72 / 7'125 / 0 | 99 % |
+| Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Einnahmen Tag 1 | Einnahmen/Tag (Tag 30) | Anteil Verkauf (Tag 30) |
+|---|---|---|---|---|---|---|---|
+| Kurz | 0 | 3'501 | 25'572 | 91'441 | 6 / 294 / 400 / 0 | 6 / 756 / 400 / 0 | 65 % |
+| Kurz + 2× Glück | 0 | 3'259 | 23'962 | 90'220 | 6 / 294 / 400 / 0 | 6 / 756 / 400 / 0 | 65 % |
+| Normal | 220 | 16'633 | 90'407 | 294'302 | 24 / 2'324 / 400 / 25 | 24 / 3'024 / 400 / 0 | 88 % |
+| Normal + 2× Glück | 152 | 14'968 | 88'691 | 291'759 | 24 / 2'324 / 400 / 25 | 24 / 3'024 / 400 / 0 | 88 % |
+| Hardcore | 4'390 | 56'195 | 270'118 | 838'222 | 72 / 8'362 / 400 / 105 | 72 / 9'072 / 400 / 0 | 95 % |
+| Hardcore + 2× Glück | 3'759 | 53'654 | 268'095 | 833'592 | 72 / 8'362 / 400 / 105 | 72 / 9'072 / 400 / 0 | 95 % |
 
 ### Glück
 
-Gesamtglück ohne Serie (Basis + Siege + Begleiter, × Gamepass) und Tag, an dem der Deckel für erspieltes Glück erreicht ist.
+Gesamtglück ohne Serie, Trank und Zeit-Boost (Basis + Siege + Begleiter, × Gamepass) und Zeitpunkt, an dem der Deckel für erspieltes Glück erreicht ist.
 
 | Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Tag 365 | Begleiter Tag 30 (ungedeckelt) | Glücks-Deckel ab |
 |---|---|---|---|---|---|---|---|
-| Gelegenheit | 20 | 67 | 156 | 384 | 1'225 | 64,5 (64,5) | ≈ 4,6 Jahre |
-| Gelegenheit + 2× Glück | 42 | 142 | 337 | 783 | 2'462 | 77,6 (77,6) | ≈ 4,6 Jahre |
-| Normal | 37 | 147 | 481 | 1'209 | 4'590 | 119,7 (119,7) | ≈ 1,1 Jahre |
-| Normal + 2× Glück | 85 | 316 | 967 | 2'430 | 9'303 | 122,3 (122,3) | ≈ 1,1 Jahre |
-| Hardcore | 83 | 361 | 1'209 | 3'414 | 5'450 | 128,1 (128,1) | Tag 139 |
-| Hardcore + 2× Glück | 172 | 744 | 2'430 | 6'903 | 11'054 | 134 (134) | Tag 139 |
+| Kurz | 258 | 1'309 | 2'037 | 2'253 | 2'501 | 535,8 (535,8) | 5,1 Std. (Tag 11) |
+| Kurz + 2× Glück | 521 | 2'732 | 4'160 | 4'797 | 5'002 | 579 (579) | 5,1 Std. (Tag 11) |
+| Normal | 745 | 1'991 | 2'192 | 2'501 | 2'501 | 690,6 (690,6) | 5 Std. (Tag 3) |
+| Normal + 2× Glück | 1'528 | 4'060 | 4'719 | 5'002 | 5'002 | 858,4 (858,4) | 5 Std. (Tag 3) |
+| Hardcore | 1'766 | 2'076 | 2'501 | 2'501 | 2'501 | 1'000 (1'026) | 5 Std. (Tag 1) |
+| Hardcore + 2× Glück | 3'755 | 4'382 | 5'002 | 5'002 | 5'002 | 1'000 (1'335) | 5 Std. (Tag 1) |
 
 ### Wert der Packs
 
-Wert = so lange müsste man gratis ziehen, um gleich viele Legendär- bzw. Mythisch-Karten zu erwarten wie aus dem Pack. Fossilien verdienen: Spielzeit eines Normal-Spielers am Tag 30 (394 Fossilien pro Stunde, gemischt).
+Wert = so lange müsste man gratis ziehen, um gleich viele Mythisch- bzw. Secret-Karten zu erwarten wie aus dem Pack (die Pack-Karten haben dieselben Deckel je Seltenheit). Fossilien verdienen: Spielzeit des Haupttyps am Tag 30 (2'324 Fossilien pro Stunde, gemischt).
 
-| Pack | Preis | Karten | Glück × | Fossilien verdienen (Normal) | Wert Legendär (neu, Glück 1) | Wert Legendär (Normal Tag 30) | Wert Legendär (Glück-Deckel ×2) | Wert Mythisch (neu, Glück 1) | Wert Mythisch (Normal Tag 30) | Wert Mythisch (Glück-Deckel ×2) |
+| Pack | Preis | Karten | Glück × | Fossilien verdienen (Kurz) | Wert Mythisch (neu, Glück 1) | Wert Mythisch (Kurz Tag 7) | Wert Mythisch (Glück-Deckel) | Wert Secret (neu, Glück 1) | Wert Secret (Kurz Tag 7) | Wert Secret (Glück-Deckel) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Kleines Pack | 600 | 3 | 100 | 1,5 Std. | 4 Min. | 4 Min. | 1 Min. | 6 Min. | 6 Min. | 6 Min. |
-| Grosses Pack | 2'500 | 5 | 400 | 6,3 Std. | 20 Min. | 19 Min. | 2 Min. | 32 Min. | 32 Min. | 32 Min. |
-| Mega-Pack | 10'000 | 10 | 1'000 | 25,4 Std. | 1,3 Std. | 37 Min. | 4 Min. | 2,2 Std. | 2,2 Std. | 1,7 Std. |
+| Kleines Pack | 250 | 3 | 100 | 6 Min. | 16 Min. | 4 Min. | 3 Min. | 16 Min. | 16 Min. | 16 Min. |
+| Grosses Pack | 1'200 | 5 | 400 | 31 Min. | 1,8 Std. | 6 Min. | 5 Min. | 1,8 Std. | 30 Min. | 26 Min. |
+| Mega-Pack | 5'000 | 10 | 1'000 | 2,2 Std. | 8,8 Std. | 12 Min. | 11 Min. | 8,8 Std. | 1 Std. | 53 Min. |
 
 ### Saison-Pass
 
@@ -534,36 +553,163 @@ Wert = so lange müsste man gratis ziehen, um gleich viele Legendär- bzw. Mythi
 
 | Spielertyp | Stufe am Saisonende | Stufe 50 erreicht nach |
 |---|---|---|
-| Gelegenheit | 50 von 50 | Tag 51 |
+| Kurz | 50 von 50 | Tag 51 |
 | Normal | 50 von 50 | Tag 13 |
 | Hardcore | 50 von 50 | Tag 5 |
 
-### Engpässe (automatisch erkannt)
+### Engpässe und Hinweise (automatisch erkannt)
 
 - **Inventar:** 100 Plätze reichen beim Dauerziehen für 4,2 Min.; 124 Arten plus 50 Hybride (174) passen nur mit Gamepass (250 Plätze) gleichzeitig hinein.
-- **Gelegenheit:** Mythisch im Median ≈ 4,1 Jahre, Secret ≈ 51,5 Jahre. Lexikon nach 90 Tagen 105 von 124 Arten, Hybride 21,3 von 50. Begleiter-Deckel 1'000 erreicht nie.
-- **Normal:** Mythisch im Median ≈ 1 Jahr, Secret ≈ 12,7 Jahre. Lexikon nach 90 Tagen 112 von 124 Arten, Hybride 22 von 50. Begleiter-Deckel 1'000 erreicht nie.
-- **Hardcore:** Mythisch im Median Tag 123, Secret ≈ 4,1 Jahre. Lexikon nach 90 Tagen 112 von 124 Arten, Hybride 22,2 von 50. Begleiter-Deckel 1'000 erreicht nie.
-- **Hybride:** 28 von 50 brauchen einen Mythisch- oder Secret-Elternteil und sind praktisch unerreichbar.
+- **Kurz:** Lexikon nach 90 Tagen 121 von 124 Arten, Hybride 30,2 von 50. Begleiter-Deckel 1'000 erreicht Tag 161.
+- **Normal:** Lexikon nach 90 Tagen 122 von 124 Arten, Hybride 31,7 von 50. Begleiter-Deckel 1'000 erreicht Tag 67.
+- **Hardcore:** Lexikon nach 90 Tagen 123 von 124 Arten, Hybride 33,6 von 50. Begleiter-Deckel 1'000 erreicht Tag 29.
 - **Lexikon:** Hybride haben nie eine Variante (Labor setzt `None`) und zählen darum nur einen Platz. 124 × 7 + 50 = 918 Plätze, 100 % ist erreichbar.
 
-Chancen bei typischen Glückswerten (ohne Serie):
+Chancen bei typischen Glückswerten (ohne Serie, Pack-Faktor 1):
 
-- Glück 1: Episch 1 zu 5'000, Legendär 1 zu 300'000, Mythisch 1 zu 300'000'000, Secret 1 zu 3'000'000'000
-- Glück 100: Episch 1 zu 199, Legendär 1 zu 10'892, Mythisch 1 zu 7'535'659, Secret 1 zu 119'432'151
-- Glück 1'000: Episch 1 zu 40, Legendär 1 zu 2'075, Mythisch 1 zu 1'194'322, Secret 1 zu 23'829'847
-- Deckel 5'001: Episch 1 zu 13, Legendär 1 zu 651, Mythisch 1 zu 329'515, Secret 1 zu 7'722'919
-- Deckel × 2 (Pass): Episch 1 zu 10, Legendär 1 zu 395, Mythisch 1 zu 189'257, Secret 1 zu 4'754'014
+- Glück 1: Episch 1 zu 50, Legendär 1 zu 5'000, Mythisch 1 zu 3'000'000, Secret 1 zu 150'000'000
+- Glück 1 + 1 Sieg (51): Episch 1 zu 20, Legendär 1 zu 143, Mythisch 1 zu 58'824, Secret 1 zu 2'941'176
+- Glück 100: Episch 1 zu 20, Legendär 1 zu 143, Mythisch 1 zu 30'000, Secret 1 zu 1'500'000
+- Deckel 1'501: Episch 1 zu 20, Legendär 1 zu 143, Mythisch 1 zu 1'999, Secret 1 zu 99'933
+- Deckel × Trank × 2× Glück: Episch 1 zu 20, Legendär 1 zu 143, Mythisch 1 zu 500, Secret 1 zu 24'983
 
-### Sensitivität (Normal, ohne Käufe)
+### Sensitivität (Kurz, ohne Käufe)
 
-| Variante | Legendär (Median) | Mythisch (Median) | Glück Tag 90 | Arten Tag 90 | Fossilien Tag 30 |
-|---|---|---|---|---|---|
-| Standard (wie oben) | Tag 8 | ≈ 1 Jahr | 1'209 | 112 | 10'673 |
-| Begleiter-Deckel 10 statt 1'000 (alt) | Tag 9 | ≈ 1 Jahr | 1'091 | 112 | 7'580 |
-| 30 % Ziehen, 70 % Kämpfen | Tag 10 | ≈ 1,2 Jahre | 1'639 | 111 | 6'526 |
-| 70 % Ziehen, 30 % Kämpfen | Tag 7 | ≈ 1 Jahr | 777 | 112 | 12'411 |
-| Siegquote 60 % (guter Spieler) | Tag 7 | Tag 335 | 1'426 | 112 | 12'625 |
-| Episch-Doppelte behalten (Annahme vor 07.12.2026) | Tag 8 | ≈ 1 Jahr | 1'209 | 112 | 0 |
+| Variante | Episch | Legendär | Mythisch | Secret | Rainbow | Glück-Deckel | erster Hybrid | Mega-Pack leistbar |
+|---|---|---|---|---|---|---|---|---|
+| Standard (wie oben) | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | 36,8 Std. (Tag 74) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 7 Min. (Tag 1) | 2,4 Std. (Tag 5) |
+| ohne Spielzeit-Belohnungen | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 4,4 Std. (Tag 9) | 87,5 Std. (Tag 175) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 7 Min. (Tag 1) | 3,8 Std. (Tag 8) |
+| 30 % Ziehen, 70 % Kämpfen | 2 Min. (Tag 1) | 19 Min. (Tag 1) | 3 Std. (Tag 6) | 59 Std. (Tag 118) | 12,2 Std. (Tag 25) | 3,6 Std. (Tag 8) | 12 Min. (Tag 1) | 3,4 Std. (Tag 7) |
+| 70 % Ziehen, 30 % Kämpfen | 1 Min. (Tag 1) | 9 Min. (Tag 1) | 2,7 Std. (Tag 6) | 28,2 Std. (Tag 57) | 5,2 Std. (Tag 11) | 8,3 Std. (Tag 17) | 6 Min. (Tag 1) | 2 Std. (Tag 4) |
+| Siegquote 40 % (schwächerer Spieler) | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,9 Std. (Tag 6) | 37,9 Std. (Tag 76) | 7,3 Std. (Tag 15) | 6,3 Std. (Tag 13) | 7 Min. (Tag 1) | 2,4 Std. (Tag 5) |
+| Legendär-Doppelte auch verkaufen | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | 36,8 Std. (Tag 74) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 7 Min. (Tag 1) | 2,2 Std. (Tag 5) |
+| Begleiter-Deckel 0 (keine Begleiter ausgerüstet) | 2 Min. (Tag 1) | 13 Min. (Tag 1) | 3 Std. (Tag 7) | 49,4 Std. (Tag 99) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 7 Min. (Tag 1) | 2,4 Std. (Tag 5) |
 
 <!-- SIM:END -->
+
+## 15. Fast-paced (Designer-Entscheid 07.12.2026)
+
+Auftrag: Das Spiel soll sich für einen typischen Roblox-Spieler mit **30 Min. pro Tag** schnell anfühlen. Der Spielertyp
+„Kurz (30 Min./Tag, Roblox-typisch)" ist jetzt der Haupttyp der Simulation (Abschnitt 14). Alle Zahlen hier stammen aus
+`python -I tools/sim/progression.py` (ohne Käufe, mit Spielzeit-Belohnungen) und `python -I tools/sim/audit.py`.
+Nichts davon ist in Studio getestet.
+
+### 15.1 Ziel-Kurve und Ergebnis
+
+| Ziel | Vorgabe (Kurz) | Kurz | Normal (2 Std.) | Hardcore (6 Std.) |
+|---|---|---|---|---|
+| Episch gezogen | 2–3 Min. | 2 Min. | 2 Min. | 2 Min. |
+| Legendär gezogen | 10–15 Min. | 12 Min. | 12 Min. | 12 Min. |
+| Mythisch gezogen | 2–4 Std. | 2,7 Std. (Tag 6) | 3,6 Std. (Tag 2) | 4,3 Std. (Tag 1) |
+| Secret gezogen | 20–40 Std. | 36,8 Std. (Tag 74) | 59,9 Std. (Tag 30) | 76,4 Std. (Tag 13) |
+| Rainbow gezogen | 5–10 Std. | 7,3 Std. (Tag 15) | 7,3 Std. (Tag 4) | 7,3 Std. (Tag 2) |
+| Level-Ups im ersten Kampf | mehrere | Sieg: Level 1 → 12, Niederlage: → 5 | gleich | gleich |
+| Level 100 | ca. 1 Woche | 3,6 Std. (Tag 8) | Tag 2 | Tag 1 |
+| Level 999 | Grenze bleibt | nie (≈ 3 Jahre) | Tag 284 | Tag 95 |
+| Glück-Deckel 1'500 | 1–2 Wochen | Tag 11 | Tag 3 | Tag 1 |
+| erster Hybrid | 1. Sitzung | 7 Min. | 7 Min. | 7 Min. |
+| Kleines Pack (250) leistbar | 1–2 Sitzungen | 21 Min. (Tag 1) | Tag 1 | Tag 1 |
+| Mega-Pack (5'000) leistbar | ca. 1 Woche | Tag 5 (wer spart), ca. Tag 10 mit Fusionen | Tag 2 | Tag 1 |
+
+Normal und Hardcore brauchen für Mythisch und Secret **mehr Spielstunden** als Kurz, weil die Spielzeit-Belohnungen
+(Trank, Zeit-Boost, Gratis-Dinos) pro Tag kommen und bei 30 Min. einen grösseren Anteil der Spielzeit abdecken.
+In Kalendertagen sind sie trotzdem schneller.
+
+### 15.2 Geänderte Werte
+
+| Datei | Wert | vorher | neu |
+|---|---|---|---|
+| `Config/Rarities.luau` | `oneIn` Ungewöhnlich / Selten / Episch / Legendär / Mythisch / Secret | 10 / 100 / 5'000 / 300'000 / 300 Mio. / 3 Mrd. | 5 / 20 / 50 / 5'000 / 3 Mio. / 150 Mio. |
+| `Config/Luck.luau` | `rarityExponent` Legendär / Mythisch / Secret | 0,72 / 0,8 / 0,7 | 1 / 1 / 1 (Ungewöhnlich 0,5, Selten 0,6, Episch 0,7 unverändert) |
+| `Config/Luck.luau` | `rarityMaxProbability` Episch / Legendär / Mythisch / Secret | 0,10 / 0,02 / 0,001 / 0,0001 | 0,05 / 0,007 / 0,01 / 0,001 (Summe aller Deckel 0,618) |
+| `Config/Luck.luau` | `luckPerWin` | 1 | 50 |
+| `Config/Luck.luau` | `maxEarnedLuck` (= `Luck.capFor(0)`) | 5'000 | 1'500 |
+| `Config/Luck.luau` | `Luck.capFor(rebirths)`, `capPerRebirth` | – | neu: Deckel = maxEarnedLuck × (1 + capPerRebirth × Rebirths), capPerRebirth 1 (Haken, kein Rebirth-System gebaut) |
+| `Config/Variants.luau` | `oneIn` Gold / Diamant / Schatten / Neon / Galaxie / Rainbow | 25 / 100 / 400 / 1'500 / 6'000 / 25'000 | 10 / 30 / 100 / 400 / 1'500 / 6'000 |
+| `Config/Leveling.luau` | `xpCurve` base / growth / exponent | 25 / 0,15 / 1,3 | 10 / 0,12 / 1,34 (bis Level 100: 3'365 statt 4'990 XP; bis 999: 544'597 statt 540'702 XP) |
+| `Config/Economy.luau` | Pack-Preise Klein / Gross / Mega | 600 / 2'500 / 10'000 | 250 / 1'200 / 5'000 (Glück ×100 / ×400 / ×1'000 unverändert) |
+| `Config/Economy.luau` | Fusionskosten | `fusionCost` = 250 für alles | `fusionCostByRarity` nach dem selteneren Elternteil: 25 / 50 / 100 / 200 / 400 / 1'000 / 2'500 |
+| `Config/Lab.luau` | `Lab.getCost` | `getCost()` | `getCost(rarityA, rarityB)` × `costMultiplier` (Event-Haken bleibt), neu `getCostTable()` |
+| `Config/PlaytimeRewards.luau` | Spielzeit-Belohnungen | – | neu: 3 Min. Seltener Dino, 5 Min. Glückstrank 30 Min., 10 Min. Epischer Dino, 15 Min. 100 Fossilien, 20 Min. 2× Glück 15 Min., 25 Min. 300 Fossilien, 30 Min. Legendärer Dino (Doku `docs/systeme/PlaytimeRewards.md`) |
+| `Data/Balance.luau` | `HybridStatFactor` | – | neu 1,165 (HP/A/V aller Hybride) |
+| `Data/Balance.luau` | `HybridStrengthFactor` (Ersatzwert) | 1,04 | 1,2; normal rechnet `Balance.hybridStrengthFactor(id)` pro Hybrid |
+| `Config/Matchmaking.luau` | `bot.maxSlotDeviation` | – | neu 0,03 |
+| `Data/HybridStats.luau` | Seltenheit, Werte, power und Parameter der Hybride | höchstens Legendär | seltenerer Elternteil, hochgerechnet (Abschnitt 15.5) |
+
+Nicht geändert: Verkaufspreise (`Economy.sellPrice`, Vorgabe), Fossilien und XP pro Kampf, Serien-Glück,
+Trank-Faktor, Begleiter-Glück und -Deckel, Pack-Glück.
+
+### 15.3 Begründung der Hebel
+
+- **Exponent 1 für Legendär, Mythisch, Secret.** „Doppeltes Glück = doppelte Chance" ist für Spieler lesbar, und
+  `oneIn` legt die Zeiten direkt fest. Mit Exponent < 1 hätten die Basis-Chancen viel kleiner bleiben müssen, und
+  Glück hätte kaum gewirkt.
+- **Episch und Legendär über die Deckel.** Ab dem ersten Sieg (Glück 51) liegen Episch (1 zu 20) und Legendär
+  (1 zu 143) an ihren Deckeln. Die Deckel bestimmen also die Zeiten (2 bzw. 12 Min.). Vor dem ersten Sieg gelten 1 zu 50
+  und 1 zu 5'000. Darum **lohnt sich der erste Kampf sofort**: ohne Sieg wäre Legendär 35-mal seltener.
+- **Mythisch 1 zu 3 Mio. und Secret 1 zu 150 Mio.** wirken mit dem Glück. Bei Glück 1'300–2'000 (Kurz Tag 7–30) ist
+  Mythisch 1 zu 1'500–2'300 pro Karte, Secret 1 zu 75'000–115'000. Dazu kommen täglich 30 Min. Trank (×2) und 15 Min.
+  2× Glück (×2) aus den Spielzeit-Belohnungen. Ohne diese Belohnungen: Mythisch 4,4 Std., Secret 87,5 Std.
+  (Sensitivität in Abschnitt 14). Sie sind also Teil der Ziel-Kurve.
+- **Glück pro Sieg 50, Deckel 1'500.** Kurz spielt etwa 6 Kämpfe pro Tag, gewinnt 3 und bekommt so 150 Glück pro Tag.
+  Den Deckel erreicht er an Tag 11 (Ziel 1–2 Wochen). Wer mehr kämpft (30 % Ziehen, 70 % Kämpfen), erreicht ihn an
+  Tag 8; wer fast nur zieht (70 / 30), an Tag 17. **Der Deckel bleibt** und wird immer über `Luck.capFor(rebirths)`
+  gelesen (`Luck.getEarnedLuck`, `Luck.compute`, Anzeige in `DrawService`). Ein späteres Rebirth-System übergibt die
+  Anzahl Rebirths; jeder Rebirth hebt den Deckel um 1'500 (`capPerRebirth` = 1).
+- **Varianten** sind vom Glück unabhängig. Rainbow 1 zu 6'000 ergibt bei 1'133 Karten pro Stunde am Portal 7,3 Std.
+  (Ziel 5–10 Std.). Die anderen Varianten sind im gleichen Verhältnis billiger geworden.
+- **XP-Kurve.** Kleinere Grund-XP (10 statt 25) machen die ersten Level sehr schnell: Ein Sieg (120 XP) bringt einen
+  neuen Dino von Level 1 auf Level 12. Level 100 nach 42 Kämpfen (Kurz: Tag 8). Der grössere Exponent hält die
+  Gesamt-XP bis 999 etwa gleich (544'597), Level 999 bleibt ein Langzeitziel.
+- **Packs.** Die Preise sind auf die Ziele gesetzt: Das Kleine Pack ist dank der Spielzeit-Fossilien (100 nach 15 Min.,
+  300 nach 25 Min.) in der ersten Sitzung leistbar. Das Mega-Pack kostet etwa 5 Tage Fossilien eines Kurz-Spielers
+  (Einnahmen Tag 1: 6 aus Siegen, 294 aus Verkauf, 400 aus Spielzeit; Tag 30: 6 / 756 / 400).
+- **Fusion.** „Ein bisschen" Zweitwährung: Die Kosten bremsen nie. Der erste Hybrid je Stufe kommt bei Kurz mit
+  Gewöhnlich nach 7 Min., Selten 15 Min., Episch 25 Min., Legendär Tag 7, Mythisch Tag 7, Secret Tag 72. Ab Legendär
+  begrenzt das Ziehen der passenden Eltern, nicht der Preis (Kurz hat an Tag 7 rund 3'500 Fossilien).
+- **Simulation.** Neu: Spielertyp Kurz, Spielzeit-Belohnungen (Trank, Zeit-Boost, Gratis-Dinos, Fossilien),
+  Fusionskosten nach Seltenheit, Zeiten in Minuten/Stunden, Tabelle „Ziel-Kurve". Verkauft werden jetzt nur Doppelte
+  (vorher jede gezogene Episch-Karte); dadurch sind die Verkaufs-Einnahmen der ersten Tage realistischer.
+
+### 15.4 Offene Punkte (Designer)
+
+1. **Packs an den Deckeln.** Ab Glück ca. 300 (Kurz Tag 1) liegt jede Pack-Karte am Mythisch-Deckel (1 %), ab Glück
+   1'500 (Kurz ca. Tag 8) auch am Secret-Deckel (0,1 %). Dann zählt nur noch der Preis pro Karte: 83 / 240 / 500 Fossilien. Das Kleine Pack ist pro Fossil das beste.
+   Ein Mega-Pack ist am Deckel so viel wert wie 11 Min. (Mythisch) bzw. 53 Min. (Secret) Gratis-Ziehen und kostet
+   2,2 Std. Fossilien-Verdienst. Möglichkeiten: (a) so lassen (kleines Pack = Alltags-Pack); (b) mehr Karten im Mega-Pack;
+   (c) eigener, höherer Deckel für Pack-Karten (z. B. Faktor pro Pack in `Luck.rarityProbabilities`).
+2. **Legendär wird häufig.** Am Deckel (1 zu 143) zieht ein Spieler am Portal etwa 8 Legendäre pro Stunde.
+   `Rarities.serverAnnouncement` ist für Legendär an: Auf einem vollen Server gibt es dann etwa jede Minute eine
+   Ansage. STUDIO-TEST; eventuell Ansage erst ab Mythisch.
+3. **Fossilien-Überschuss später.** Ohne Käufe hat Kurz am Tag 30 rund 25'600 Fossilien, am Tag 90 rund 91'400.
+   Weitere Ausgaben (z. B. Rebirth, Abschnitt 13.3) fehlen noch.
+4. **Hybrid gegen hochgelevelten Elternteil.** Ein neuer Hybrid (Level 1) ist etwa so stark wie sein stärkerer
+   Elternteil auf Level 33–47. Die Labor-Vorschau warnt, wenn ein Elternteil jetzt stärker ist (Abschnitt 15.5).
+5. **Zahlende Spieler.** Mit Glück-Deckel, vollen Begleitern, 2× Glück, Trank sowie Triple und Fast Open (G ≈ 10'000,
+   10'800 Karten/Std.) kommt Secret rechnerisch nach 1,4 Std. Dauerziehen, Mythisch alle 1,7 Min. (`docs/systeme/Draw.md` 3).
+   Das ist etwa 40-mal schneller als ein Kurz-Spieler ohne Käufe. Designer-Entscheid, ob das so gewollt ist.
+6. **Modell-Annahmen.** Erwartungswerte, eine Sitzung pro Tag, Spielzeit-Belohnungen sofort abgeholt, 50 % Siege.
+   Glück wächst im Modell schon während des ersten Kampfes; die ersten 2–3 Minuten sind daher etwas optimistisch.
+
+### 15.5 Hybride viel stärker (Designer-Präzisierung)
+
+Vorgabe: „zahlt ein bisschen von der Zweitwährung und kriegt einen stärkeren – der sollte natürlich viel stärker sein",
+Ziel ×1,5 bis ×2 gegen den stärkeren Elternteil auf gleichem Level.
+
+- **Regel:** Seltenheit = seltenerer Elternteil, auch Mythisch und Secret. Vorlage wie bisher (Durchschnitt der
+  Eltern-Vorlagen mit `shape`, auf die neue Seltenheit hochgerechnet wie Dreadnokylus), dann HP, Angriff und
+  Verteidigung × `Balance.HybridStatFactor` = 1,165. Tempo bleibt (Taktgrenzen). `power` = Grundstärke der neuen
+  Stufe − Effekt-Kosten + 0,1; Spezial-Parameter nach der Stufenformel.
+- **Ergebnis (`audit.py`, Abschnitt „Hybride gegen ihre Eltern"):** Faktor Kampfwert Hybrid / stärkerer Elternteil
+  min ×1,56 (Troodactyl), Median ×1,71, max ×1,85 (Dreadnokylus). Kein Hybrid ist schwächer als ein Elternteil.
+  Kampfdauer Hybrid gegen Hybrid: Episch 29,7 s, Mythisch 23,4 s, Secret 23,8 s pro Duell (normale Dinos 30,4 / 27,1 /
+  30,6 s); 3 gegen 3 bleibt bei 62–80 s.
+- **Matchmaking fair:** Der Stärkewert rechnet pro Hybrid `Balance.hybridStrengthFactor(id)` = (Kampfwert / Median
+  der normalen Dinos gleicher Seltenheit)^(1/3) = 1,170–1,226 (Median 1,195; Ersatzwert 1,2). Bots bauen ihr Team
+  slotweise mit derselben Formel (`MatchmakingService/BotTeam.luau`, Abweichung pro Slot höchstens 3 %,
+  `bot.maxSlotDeviation`). Details `docs/systeme/Matchmaking.md`.
+- **Labor:** In der Lobby steht das DNA-Labor als Zone (`Config/Lobby.luau`, Zone `Lab`, „DNA-Labor"); Betreten öffnet
+  das Fenster (`MenuController`, `ZONE_HANDLERS.Lab`), dazu der HUD-Knopf. Das Fenster zeigt oben die Kosten je
+  Seltenheit. Die Vorschau zeigt vor dem Fusionieren Kosten, Kampfwert beider Eltern (so wie sie sind) und des
+  Hybrids sowie den Faktor („Der Hybrid ist ×1,7 so stark wie …"). Ist ein Elternteil durch sein Level jetzt stärker,
+  steht dort eine Warnung und der Faktor auf gleichem Level. Derselbe Satz steht im Bestätigungs-Dialog.

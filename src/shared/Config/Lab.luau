@@ -6,7 +6,8 @@
 	Laden mit:  require(ReplicatedStorage.Shared.Config.Lab)
 
 	Was NICHT hier steht, kommt aus anderen Modulen:
-	- Fusionskosten:        Economy.fusionCost (hier nur der Faktor `costMultiplier` als Event-Haken)
+	- Fusionskosten:        Economy.fusionCostByRarity nach der Seltenheit des selteneren Elternteils
+	                        (hier nur der Faktor `costMultiplier` als Event-Haken)
 	- Hybride + Eltern:     Hybrids.luau (getHybridFor)
 	- Werte der Hybriden:   Shared/Data/HybridStats.luau
 
@@ -38,12 +39,27 @@ Lab.result = {
 -- Kosten
 ---------------------------------------------------------------------------
 
---- Faktor auf Economy.fusionCost (Haken für spätere Events, z. B. 0.5 = halber Preis).
+--- Faktor auf die Fusionskosten (Haken für spätere Events, z. B. 0.5 = halber Preis).
 Lab.costMultiplier = 1
 
---- Fusionskosten in Zweitwährung (ganze Zahl >= 0).
-function Lab.getCost(): number
-	return math.max(0, math.floor(Economy.fusionCost * Lab.costMultiplier + 0.5))
+--- Fusionskosten in Zweitwährung (ganze Zahl >= 0) für zwei Eltern-Seltenheiten.
+--- fast-paced 07.12.2026: Preis nach der Seltenheit des SELTENEREN Elternteils (Economy.fusionCostByRarity),
+--- vorher ein fester Preis von 250. Fehlt eine Seltenheit, zählt sie wie Common.
+function Lab.getCost(rarityA: string?, rarityB: string?): number
+	local multiplier = Lab.costMultiplier
+	if type(multiplier) ~= "number" or multiplier ~= multiplier or multiplier < 0 then
+		multiplier = 1
+	end
+	return math.max(0, math.floor(Economy.getFusionCost(rarityA, rarityB) * multiplier + 0.5))
+end
+
+--- Kosten je Hybrid-Seltenheit (für die Anzeige im Labor): { Common = 25, ... }.
+function Lab.getCostTable(): { [string]: number }
+	local result: { [string]: number } = {}
+	for rarityId in Economy.fusionCostByRarity do
+		result[rarityId] = Lab.getCost(rarityId, rarityId)
+	end
+	return result
 end
 
 ---------------------------------------------------------------------------
@@ -119,6 +135,12 @@ Lab.texts = {
 	isCompanion = "{name} ist einer deiner Begleiter. Nimm ihn zuerst aus den Begleitern.",
 	inPark = "{name} steht in deinem Dino-Park. Nimm ihn zuerst aus dem Park.",
 	insufficientFunds = "Dir fehlen {missing} {currency}. Die Fusion kostet {cost} {currency}.",
+
+	-- Stärke-Vergleich (fast-paced 07.12.2026): Kampfwert der Eltern (so wie sie jetzt sind) gegen den neuen
+	-- Hybriden (Level {resultLevel}). {factor} = Hybrid geteilt durch den stärkeren Elternteil.
+	strengthStronger = "Der Hybrid ist ×{factor} so stark wie {name}.",
+	strengthWeaker = "Achtung: {name} ist mit Level {level} jetzt stärker (Hybrid ×{factor}). Der Hybrid holt ihn mit Leveln ein.",
+	strengthSameLevel = "Auf gleichem Level ist der Hybrid ×{factor} so stark wie {name}.",
 
 	-- Warnungen
 	variantLost = "{name} hat die Variante {variant}. Sie geht verloren, der Hybrid hat keine Variante.",

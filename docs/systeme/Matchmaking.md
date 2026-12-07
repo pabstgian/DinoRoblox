@@ -4,6 +4,8 @@ Dienst: `src/server/Services/MatchmakingService/` mit `init.luau` (Suche, Remote
 
 **Stand:** von Hand gegengelesen, `rojo build` läuft, **nicht in Roblox Studio gelaufen** (kein Luau-Compiler). Die Bot-Team-Rechnung wurde in Python mit denselben Formeln nachgerechnet (20'000 Zufallsteams: Abweichung vom Ziel höchstens 5 %, nur an den Grenzen Level 1 und 999).
 
+**07.12.2026 (Hybride ×1,5–2):** Hybride sind jetzt viel stärker als ihre Eltern (Designer-Entscheid, `docs/balancing.md` 15). Der Hybrid-Faktor im Stärkewert ist deshalb **pro Hybrid** aus dem Kampfwert gerechnet statt fest 1,04 (Abschnitt 4), und das Bot-Team trifft auch bei Hybrid-Teams das Ziel (Abschnitt 6). Nachgerechnet in Python mit denselben Formeln (je 4'000 Zufallsteams, Level zufällig bzw. alle Level 1, 0 / 50 / 100 % Hybride): Abweichung des Bot-Teams vom Ziel im Median 0,01–0,05 %, höchstens 2,8 % (zufällige Level) bzw. 5,2 % (alle Level 1; tiefer als Gewöhnlich Level 1 geht nicht). Vorher bis 11 % bei zwei gleichen Hybriden nahe Level 999.
+
 Designer-Entscheide: **11** (Matchmaking-Formel neu) ist hiermit umgesetzt. **6** (Freundeskampf ohne Belohnung) ist geprüft: `Config.Battle.modes.Friendly.rewards = false`, BattleService vergibt dann nichts.
 
 ## 1. Aufrufe für andere Dienste
@@ -66,7 +68,7 @@ Geprüft in BattleService (nicht geändert):
 ## 4. Stärkewert (Designer-Entscheid 11)
 
 ```
-Dino-Stärke = Balance.strengthValue(Seltenheit, Level, Hybrid, Variante) × Fossil-Faktor
+Dino-Stärke = Balance.strengthValue(Seltenheit, Level, Hybrid, Variante, Hybrid-Faktor) × Fossil-Faktor
             = 100 × Seltenheits-Gleichwert × Level-Faktor × (1 + Varianten-Bonus) × Hybrid-Faktor × Fossil-Faktor
 Team-Stärke = Summe der 3 Team-Dinos
 ```
@@ -76,27 +78,39 @@ Team-Stärke = Summe der 3 Team-Dinos
 | Seltenheits-Gleichwert | 1,00 / 1,151 / 1,322 / 1,474 / 1,683 / 1,943 / 2,184 | `Balance.RarityStrength` (Agent 2, Duell-Gleichwert aus dem Kampfmodell) |
 | Level-Faktor | 1 + 0,005 × (Level − 1) (bis 07.12.2026: 0,02) | `Balance.levelMultiplier` (`Balance.Level.perLevel`) |
 | Varianten-Bonus | Gold 2 % … Rainbow 12 % | `Balance.VariantStatBonus` (wirkt auch auf die Kampfwerte) |
-| Hybrid-Faktor | 1,04 | `Balance.HybridStrengthFactor` |
+| Hybrid-Faktor | pro Hybrid 1,170–1,226, Median 1,195 (bis 07.12.2026: fest 1,04) | `Strength.hybridFactor` → `Balance.hybridStrengthFactor(id)`; Ersatz `Balance.HybridStrengthFactor` (1,2) |
 | Fossil-Faktor | 1,10 × 1,10^(1/3) ≈ 1,136 | `Leveling.fossilize.statMultiplier`, Tempo-Anteil über `Matchmaking.strength.speedExponent` |
 
-Warum so: Alle Faktoren sind Faktoren auf die Kampfwerte. Damit ist der Wert **proportional zur echten Kampfstärke**. 500 gegen 501 heisst also wirklich 0,2 % Unterschied; der 501er gewinnt öfter, aber Kombos und Blocken entscheiden mit (Prompt). Die alte additive Formel (`Level × 1 + Seltenheitspunkte`) gab einem Gewöhnlich-Dino auf Level 290 denselben Wert wie einem Legendär-Dino auf Level 1, obwohl er im Duell etwa viermal so stark ist.
+**Hybrid-Faktor (seit 07.12.2026):**
+
+```
+Hybrid-Faktor = (Kampfwert des Hybrids / Median-Kampfwert der normalen Dinos seiner Seltenheit)^(1/3)
+```
+
+Kampfwert = `Data.getCombatRating(id)` (Formel in `Data/Balance.luau`, dieselbe Zahl wie `tools/sim/audit.py`). Der Kampfwert wächst mit der 3. Potenz eines Werte-Faktors (HP, Schaden und Haltbarkeit wachsen je mit), darum die dritte Wurzel: So ist der Hybrid-Faktor ein Werte-Faktor wie Seltenheits-Gleichwert und Level-Faktor (`RarityStrength` ist genauso aus den Kampfwert-Medianen entstanden). Ein Hybrid auf Level 1 zählt damit wie ein normaler Dino seiner Seltenheit auf Level ~40. Hybride haben seit 07.12.2026 die Seltenheit des selteneren Elternteils (auch Mythisch/Secret) und HP/Angriff/Verteidigung × 1,165 auf die Vorlage; ihr Kampfwert liegt beim ×1,56–1,85-fachen des stärkeren Elternteils. Der Wert wird pro Hybrid einmal gerechnet und gemerkt. Mechanik-Passive (Ausweichen, Rückschaden …) zählen wie bisher nicht mit, nur `StatBonus`. Alle Faktoren: `python -I tools/sim/audit.py`, Abschnitt 4, Spalte „Stärkewert-Faktor“.
+
+Warum so: Alle Faktoren sind Faktoren auf die Kampfwerte. Damit ist der Wert **proportional zur echten Kampfstärke**. 500 gegen 501 heisst also wirklich 0,2 % Unterschied; der 501er gewinnt öfter, aber Kombos und Blocken entscheiden mit (Prompt). Die alte additive Formel (`Level × 1 + Seltenheitspunkte`) gab einem Gewöhnlich-Dino auf Level 290 denselben Wert wie einem Legendär-Dino auf Level 1, obwohl er im Duell etwa viermal (bei `perLevel` 0,02; heute 1,45-mal) so stark ist.
 
 `LevelingService.getStats` wird bewusst **nicht** benutzt: Die Basiswerte einer Seltenheit sind nach Rollen verteilt (Panzer mit viel HP, Angreifer mit viel Angriff) und im Kampfwert gleich stark. Eine Formel aus den rohen Werten würde Panzer überbewerten. Der Fossil-Bonus fehlt in `Balance.strengthValue` und wird hier ergänzt (Hinweis aus `docs/systeme/Leveling.md`).
 
-Beispiele (ein Dino):
+Beispiele (ein Dino, `perLevel` 0,005; nachgerechnet 07.12.2026, die alte Tabelle galt noch für 0,02):
 
 | Dino | Stärke |
 |---|---|
 | Gewöhnlich, Level 1 | 100,0 |
-| Gewöhnlich, Level 35 | 168,0 |
+| Gewöhnlich, Level 35 | 117,0 |
+| Gewöhnlich-Hybrid Troodactyl, Level 1 | 119,0 |
+| Gewöhnlich, Level 137 | 168,0 |
 | Legendär, Level 1 | 168,3 |
-| Gewöhnlich, Level 290 | 678,0 |
-| Episch Gold, Level 100 | 448,0 |
-| Legendär-Hybrid, Level 250 | 1'046,7 |
-| Secret, Level 999 | 4'577,7 |
-| Secret-Hybrid Rainbow, Level 999, fossilisiert | 6'054,6 |
+| Episch-Hybrid Ichthyoraptor, Level 1 | 180,6 |
+| Episch Gold, Level 100 | 224,8 |
+| Gewöhnlich, Level 290 | 244,5 |
+| Secret-Hybrid Rexatops, Level 1 | 263,6 |
+| Legendär-Hybrid Dreadnokylus, Level 250 | 461,8 |
+| Secret, Level 999 | 1'308,2 |
+| Secret-Hybrid Rexatops Rainbow, Level 999, fossilisiert | 2'008,2 |
 
-Team aus drei Gewöhnlich-Dinos auf Level 1: 300. Grösster möglicher Wert: etwa 18'200.
+Team aus drei Gewöhnlich-Dinos auf Level 1: 300. Grösster möglicher Wert: etwa 6'050 (drei Secret-Hybride Rainbow, Level 999, fossilisiert).
 
 Unbekannte Dino-IDs zählen 0 (ein solches Team besteht `BattleService.checkTeam` ohnehin nicht).
 
@@ -131,6 +145,7 @@ Nur wenn nach `bot.waitSeconds` (25 s) kein Gegner gefunden wurde (Prompt: "Bots
 
 - **Stärke:** Ziel = Team-Stärke des Spielers × (1 ± zufällig bis `bot.strengthVariance` = 5 %).
 - **Team** (`BotTeam.luau`): pro Platz ein zufälliger Dino derselben Seltenheit wie der Spieler-Dino an diesem Platz. Mit 30 % Chance (`rarityShiftChance`) eine Stufe höher oder tiefer, wenn das Level dafür zwischen 1 und 999 liegt. Hybrid an denselben Plätzen (`copyHybrids`), gleiche Variante (`copyVariants`), fossilisiert nur, wenn der Spieler-Dino es ist und das Level 999 erreicht. Das Level wird so gerechnet, dass die Stärke des Platzes passt; Rundungs- und Grenzfehler gleichen die nächsten Plätze aus. Keine Art doppelt.
+- **Hybride (seit 07.12.2026):** Jeder Hybrid hat seinen eigenen Hybrid-Faktor (Abschnitt 4), das Level des Bot-Hybrids rechnet `Strength.levelFor` damit. Der Bot nimmt bevorzugt einen Hybriden, dessen nötiges Level zwischen 1 und 999 liegt (sonst landet er bei Level 1 über bzw. bei 999 unter dem Ziel). Bleibt ein Platz trotzdem mehr als `bot.maxSlotDeviation` (3 %) neben seinem Ziel, nimmt der Bot dort eine Stufe höher bzw. tiefer, wenn das genauer passt. Beispiel: zwei Dreadnokylus auf Level 990 (es gibt nur einen Legendär-Hybriden, ein normaler Legendär-Dino ist ~20 % schwächer und erreicht das Ziel auch auf 999 nicht) → der Bot bekommt dort einen Mythisch-Hybriden (sonst Mythisch-Dino) auf passendem Level. Das hilft auch Teams aus lauter Level-1-Dinos mit Streuung nach unten.
 - **Können:** zufällig zwischen `skillMin` 0,35 und `skillMax` 0,7. Die Steuerung (`BattleService/Bot.luau`) macht daraus Fehler pro Kreis und verpasste Blocks (`mistakeChance`, `blockMissChance`, Werte bei Können 0,5). So spielt der Bot glaubwürdig mit gelegentlichen Fehlern.
 - **Name:** aus `Config.Battle.botNames`, nie gleich wie ein Spieler auf dem Server.
 - Modus `Ranked1v1` mit Belohnung (sonst kämen Spieler auf leeren Servern nicht weiter).
@@ -174,6 +189,8 @@ Nur wenn nach `bot.waitSeconds` (25 s) kein Gegner gefunden wurde (Prompt: "Bots
 | Bot-Können | 0,35–0,7 | `bot.skillMin`, `bot.skillMax` |
 | Seltenheit verschieben | 30 % | `bot.rarityShiftChance` |
 | Variante / Hybrid übernehmen | ja / ja | `bot.copyVariants`, `bot.copyHybrids` |
+| Bot-Platz: Seltenheit wechseln ab Abweichung | 3 % | `bot.maxSlotDeviation` (neu 07.12.2026) |
+| Hybrid-Faktor Ersatz | 1,2 | `Balance.HybridStrengthFactor` (Shared.Data; normal pro Hybrid gerechnet) |
 | Modi mit Suche | nur `Ranked` | `queue.modes` |
 | Rate-Limits | Join 1/s, Leave 2/s, Status 2/s | `queue.rateLimits` |
 | Handel beendet die Suche | ja | `queue.dropWhenTrading` |
@@ -189,6 +206,8 @@ Entfernt aus der Config: die additive Formel (`weights`, `getDinoStrength`). Sie
 - **Kleine Server:** Mit wenigen Spielern findet die Suche oft niemanden im Fenster; dann kommt nach 25 s ein Bot. Das ist gewollt (fair statt schnell).
 - **Win-Trading ohne Aufgeben** (ein Spieler lässt sich absichtlich besiegen) ist nicht zu verhindern; die Paar-Sperre trifft nur Aufgeben/Verlassen. Für das Sicherheits-Review (Agent 35).
 - **Hybrid-Modelle** (Agenten 29–33) entstehen parallel; ein Bot kann einen Hybriden bekommen, dessen Modell noch fehlt (wie beim Spieler).
+- **Ersatz-Team in BattleService** (`botFighterLike`, nur wenn `BotTeam.build` nil liefert): ersetzt einen Spieler-Hybriden durch einen normalen Dino gleicher Seltenheit auf gleichem Level. Seit 07.12.2026 ist dieser Platz damit ~17–23 % (Stärkewert) schwächer. Sollte nie vorkommen; nicht geändert (BattleService ist nicht Teil dieses Auftrags).
+- **Hybrid-Faktor und Mechanik-Passive:** Der Faktor zählt nur `StatBonus`. Hybride mit Mechanik-Passiv (Ausweichen, Rückschaden, Erstschlag …) sind im Kampf etwas stärker, als der Stärkewert sagt (Vorlage von Agent 2: Mechanik-Passiv ≈ +5 % Kampfwert). Erst nach Kampftests in Studio nachstellen.
 
 ## 11. Studio-Test-Checkliste
 
@@ -201,6 +220,7 @@ Entfernt aus der Config: die additive Formel (`weights`, `getDinoStrength`). Sie
 7. Zwei Testspieler (Studio "Local Server", 2 Spieler) mit gleich starken Teams: innerhalb 1–2 s Kampf, beide bekommen `Status { code = "matchFound", battleId }` und `Battle.Started`.
 8. Zwei Spieler mit sehr verschiedenen Teams (z. B. Level 1 gegen Level 100): kein Kampf gegeneinander, nach 25 s bekommt jeder einen Bot.
 9. Bot-Kampf: Bot-Team in `Battle.Started` hat 3 verschiedene Dinos, ähnliche Seltenheit und passende Level; im Server-Log mit `MatchmakingService.getStrength(player)` und `getTeamStrength` des Bot-Teams vergleichen (±5 %).
+9a. Hybride (07.12.2026): In der Server-Konsole `require(game.ReplicatedStorage.Shared.Data).getCombatRating("Rexatops")` muss 20992,4967 ergeben (weitere Referenzwerte: `python -I tools/sim/audit.py`, Abschnitt 5), `getHybridStrengthFactor("Rexatops")` ≈ 1,2070. Team mit einem Hybriden (z. B. Rexatops Level 1): Stärke = Summe wie in Abschnitt 4 (Rexatops Level 1 = 263,6); der Bot bekommt dort einen Hybriden oder einen Dino auf passendem Level; Abweichung ±5 %. Keine Warnung `[Matchmaking] Hybrid-Faktor … nicht berechenbar` im Log.
 10. Im Kampf aufgeben, sofort `Join()`: `queueCooldown` mit Restsekunden.
 11. Zwei Spieler: einer gibt auf. Beide sofort (nach 20 s Sperre) wieder suchen: sie bekommen sich 120 s lang nicht als Gegner (nach 25 s je ein Bot).
 12. Während der Suche einen Handel annehmen: `Status { code = "tradeStarted" }`. Mit offenem Handel `Join()`: `inTrade`.

@@ -2,8 +2,10 @@
 --[[
 	MatchmakingService/Strength.luau – versteckter Stärkewert (Agent 24). NUR SERVER.
 
-	    Dino-Stärke = Balance.strengthValue(Seltenheit, Level, Hybrid, Variante) × Fossil-Faktor
+	    Dino-Stärke = Balance.strengthValue(Seltenheit, Level, Hybrid, Variante, Hybrid-Faktor) × Fossil-Faktor
 	    Team-Stärke = Summe der Dino-Stärken
+
+	Hybrid-Faktor seit 07.12.2026 pro Hybrid aus dem Kampfwert (Strength.hybridFactor), vorher fest 1.04.
 
 	Formel und Begründung: Shared.Config.Matchmaking (Kopfkommentar), docs/systeme/Matchmaking.md.
 	Kein Wert aus diesem Modul darf an einen Client gehen (kein Remote, kein Attribut).
@@ -59,6 +61,27 @@ function Strength.fossilFactor(fossilized: boolean?): number
 	return factor
 end
 
+--[[
+	Hybrid-Faktor eines einzelnen Hybrids (seit 07.12.2026, Hybride sind ×1,5–2 stärker als ihre Eltern):
+	    (Kampfwert des Hybrids / Median-Kampfwert der normalen Dinos seiner Seltenheit)^(1/3)
+	aus Shared.Data (Balance.hybridStrengthFactor, gemerkt). Geht das nicht (Fehler, nil), gilt der Ersatz
+	Balance.HybridStrengthFactor. Vorher fest 1.04 für alle Hybride.
+]]
+local warnedHybrid: { [string]: boolean } = {}
+
+function Strength.hybridFactor(dinoId: string): number
+	local ok, factor = pcall(Balance.hybridStrengthFactor, dinoId)
+	if ok and isFiniteNumber(factor) and factor > 0 then
+		return factor
+	end
+	-- STUDIO-TEST: Diese Warnung darf nie kommen (sonst findet Shared.Data.Balance die Config Rarities/Leveling nicht).
+	if not ok and not warnedHybrid[tostring(dinoId)] then
+		warnedHybrid[tostring(dinoId)] = true
+		warn("[Matchmaking] Hybrid-Faktor für " .. tostring(dinoId) .. " nicht berechenbar: " .. tostring(factor))
+	end
+	return Balance.HybridStrengthFactor
+end
+
 --- Stärke eines Dinos auf Level 1 (alles ausser dem Level-Faktor). nil = unbekannte Dino-ID.
 function Strength.baseOf(dinoId: string, variant: string?, fossilized: boolean?): number?
 	if type(dinoId) ~= "string" then
@@ -70,7 +93,9 @@ function Strength.baseOf(dinoId: string, variant: string?, fossilized: boolean?)
 		return nil
 	end
 	local variantId = if type(variant) == "string" then variant else "None"
-	return Balance.strengthValue(rarity, 1, kind == "Hybrid", variantId) * Strength.fossilFactor(fossilized)
+	local isHybrid = kind == "Hybrid"
+	return Balance.strengthValue(rarity, 1, isHybrid, variantId, if isHybrid then Strength.hybridFactor(dinoId) else nil)
+		* Strength.fossilFactor(fossilized)
 end
 
 --- Stärke eines Dinos. Unbekannte Dino-ID: 0 (zählt nicht; ein solches Team besteht die

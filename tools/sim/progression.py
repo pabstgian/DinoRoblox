@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-progression.py - deterministische Fortschritts-Simulation (Agent 36, Balancing-Review).
+progression.py - deterministische Fortschritts-Simulation (Agent 36, Balancing-Review;
+umgebaut für den Designer-Entscheid "fast-paced" am 07.12.2026).
 
 Liest alle Werte direkt aus den Luau-Dateien (src/shared/Config/*.luau, src/shared/Data/*.luau)
 über luau_values.py. Keine Zahlen von Hand kopiert: Wer einen Wert in der Config ändert und das
@@ -8,12 +9,17 @@ Skript neu laufen lässt, bekommt neue Tabellen.
 
 Deterministisch: Es wird nicht gewürfelt. Gerechnet wird mit Erwartungswerten (Poisson-Modell):
 - "Zeit bis zur ersten Karte einer Seltenheit" = Median: der Zeitpunkt, an dem die Hälfte der
-  Spieler dieses Typs mindestens eine solche Karte hat (kumulierte Rate = ln 2).
+  Spieler dieses Typs mindestens eine solche Karte GEZOGEN hat (kumulierte Rate = ln 2). Geschenke
+  der Spielzeit-Belohnungen zählen hier nicht (sie zählen für Lexikon, Begleiter und Hybride).
 - Lexikon: erwartete Zahl gefundener Arten / Plätze (1 - e^-λ je Art bzw. Art × Variante).
 - Hybride: erwartete Zahl, für die beide Eltern (in genügend Exemplaren) da sind und die
-  Fossilien reichen.
+  Fossilien reichen (Kosten je Seltenheit des selteneren Elternteils).
 
-Spielertypen: Gelegenheit 30 Min./Tag, Normal 2 Std./Tag, Hardcore 6 Std./Tag,
+Zeitmodell (fast-paced): eine Sitzung pro Tag. Die ersten Tage in 1-Minuten-Schritten, danach in
+5-Minuten-Schritten. In jedem Schritt: Kämpfe und Ziehen anteilig (draw_share), Glück aus den bisherigen
+Siegen, Trank und Zeit-Boost aus den Spielzeit-Belohnungen (Config/PlaytimeRewards.luau) nach Sitzungsminute.
+
+Spielertypen: Kurz 30 Min./Tag (Roblox-typisch, Haupttyp), Normal 2 Std./Tag, Hardcore 6 Std./Tag,
 jeweils ohne Käufe und mit Gamepass "2× Glück". Annahmen stehen in ASSUMPTIONS (unten) und
 werden in der Ausgabe mitgedruckt.
 
@@ -23,6 +29,7 @@ Aufruf (aus dem Projektordner):
                                                        # zwischen <!-- SIM:START --> und <!-- SIM:END -->
     python -I tools/sim/progression.py --companion-cap 1000   # Sensitivität Begleiter-Deckel
     python -I tools/sim/progression.py --draw-share 0.7       # mehr Ziehen, weniger Kämpfen
+    python -I tools/sim/progression.py --no-playtime          # ohne Spielzeit-Belohnungen
 """
 
 from __future__ import annotations
@@ -53,20 +60,24 @@ ASSUMPTIONS = {
     "sell_overhead_seconds": 15.0,
     # Plätze, die dauerhaft belegt sind (Team, Begleiter, Eltern für Hybride, Lieblinge).
     "kept_slots": 15,
-    # Verkauft wird alles bis einschliesslich dieser Seltenheit. Seit der Fehler-Runde 07.12.2026 bringen
-    # Gewöhnlich bis Selten 0 Fossilien; Episch-Doppelte (40) werden verkauft, Legendär und seltener behalten.
+    # Verkauft wird alles bis einschliesslich dieser Seltenheit. Gewöhnlich bis Selten bringen 0 Fossilien;
+    # Episch-Doppelte werden verkauft, Legendär und seltener behalten.
     "sell_up_to": "Epic",
-    # Simulierte Tage mit vollem Modell; danach nur noch Glück und Zieh-Raten (für Mythisch/Secret).
+    # Simulierte Tage mit vollem Modell; danach nur noch Zieh-Raten mit dem Glück des letzten Tages.
     "horizon_days": 365,
     "extrapolate_days": 365 * 2000,
-    # Zieh-Blöcke pro Tag (jeder Block geht an das Portal mit den meisten neuen Arten pro Zug).
-    "chunks_per_day": 8,
+    # Die ersten Tage in 1-Minuten-Schritten (Minuten-Ziele), danach Schritte dieser Länge.
+    "fine_days": 3,
+    "coarse_step_minutes": 5,
+    # Spielzeit-Belohnungen einrechnen (Config/PlaytimeRewards.luau).
+    "playtime_rewards": True,
 }
 
+# (Kürzel, Anzeige, Minuten pro Tag). Der erste Typ ist der Haupttyp (Sensitivität, Ziel-Kurve).
 PLAYERS = [
-    ("Gelegenheit", 30),
-    ("Normal", 120),
-    ("Hardcore", 360),
+    ("Kurz", "Kurz (30 Min./Tag, Roblox-typisch)", 30),
+    ("Normal", "Normal (2 Std./Tag)", 120),
+    ("Hardcore", "Hardcore (6 Std./Tag)", 360),
 ]
 
 REPORT_DAYS = (1, 7, 30, 90)
@@ -126,6 +137,15 @@ def fmt_days(days: float) -> str:
     return f"≈ {fmt_int(years)} Jahre"
 
 
+def fmt_when(day: float, hours: float) -> str:
+    """Spielzeit zuerst (Ziel-Kurve in Minuten/Stunden), Kalendertag in Klammern."""
+    if day is None or math.isinf(day):
+        return "nie (> 2'000 Jahre)"
+    if day >= 365:
+        return f"{fmt_duration_play(hours)} ({fmt_days(day)})"
+    return f"{fmt_duration_play(hours)} ({fmt_days(day)})"
+
+
 # ---------------------------------------------------------------------------
 # Spielregeln aus der Config
 # ---------------------------------------------------------------------------
@@ -138,6 +158,7 @@ class Game:
         L = cfg["luck"]
         self.base_luck = L["baseLuck"]
         self.luck_per_win = L["luckPerWin"]
+        # Luck.capFor(0) = Luck.maxEarnedLuck (Rebirth hebt den Deckel später an).
         self.max_earned = L["maxEarnedLuck"]
         self.max_companion_luck = L["maxCompanionLuck"]
         self.max_total = L["maxTotalLuck"]
@@ -157,11 +178,14 @@ class Game:
 
         D = cfg["draw"]
         self.cooldown = D["cooldownSeconds"]
+        self.fast_cooldown = D["fastOpenCooldownSeconds"]
         self.inventory_slots = D["inventory"]["startSlots"]
 
         E = cfg["economy"]
         self.eco = E
-        self.fusion_cost = E["fusionCost"] * cfg["lab"]["costMultiplier"]
+        mult = cfg["lab"]["costMultiplier"]
+        by_rarity = E.get("fusionCostByRarity") or {}
+        self.fusion_cost_by_rarity = {r: max(0, math.floor(by_rarity.get(r, 0) * mult + 0.5)) for r in self.rarities}
 
         # Varianten (feste Chancen, ein Wurf)
         self.variant_q = {}
@@ -172,6 +196,7 @@ class Game:
                 rest -= 1 / v["oneIn"]
         self.variant_q["None"] = rest
         self.variant_ids = [v["id"] for v in cfg["variants"]]
+        self.variant_sell_mult = sum(self.variant_q[v] * E["variantSellMultiplier"][v] for v in self.variant_q)
 
         # Dinos, Pools
         ds = cfg["dinoStats"]
@@ -186,19 +211,26 @@ class Game:
                 by[ds[did]["rarity"]].append(did)
             self.pool[pid] = by
         self.dino_ids = [d for p in self.portals for r in self.rarities for d in self.pool[p][r]]
-        self.dino_portal = {d: p for p in self.portals for r in self.rarities for d in self.pool[p][r]}
+        self.pool_all = {r: [d for d in self.dino_ids if self.dino_rarity[d] == r] for r in self.rarities}
 
-        # Hybride
+        # Hybride (Kosten = Seltenheit des selteneren Elternteils)
+        order = self.rarities
         self.hybrids = [(h["id"], h["parents"][0], h["parents"][1]) for h in cfg["hybrids"]]
         self.hybrid_rarity = {k: v["rarity"] for k, v in cfg["hybridStats"].items()}
+        self.hybrid_cost = {}
+        for hid, pa, pb in self.hybrids:
+            rarer = max(self.dino_rarity[pa], self.dino_rarity[pb], key=order.index)
+            self.hybrid_cost[hid] = self.fusion_cost_by_rarity[rarer]
 
         # Leveln
         lv = cfg["leveling"]
         self.max_level = lv["maxLevel"]
         c = lv["xpCurve"]
+        self.xp_need = [0]  # xp_need[n] = XP von Level n auf n+1
         self.cum_xp = [0.0, 0.0]  # cum_xp[level] = Gesamt-XP bis Level
         for n in range(1, self.max_level):
             need = max(1, math.floor(c["baseXp"] + c["growth"] * n ** c["exponent"]))
+            self.xp_need.append(need)
             self.cum_xp.append(self.cum_xp[-1] + need)
 
         # Saison-Pass
@@ -208,6 +240,10 @@ class Game:
         self.tier_cum = [0]
         for t in range(1, sp["tierCount"] + 1):
             self.tier_cum.append(self.tier_cum[-1] + sp["xpPerTier"]["baseXp"] + sp["xpPerTier"]["growth"] * (t - 1))
+
+        # Spielzeit-Belohnungen
+        pt = cfg.get("playtime") or {}
+        self.playtime = sorted(pt.get("rewards") or [], key=lambda r: r["minutes"]) if pt.get("enabled") else []
 
         self.balance = cfg["balance"]
 
@@ -284,10 +320,13 @@ class Game:
         return t
 
     # --- Wirtschaft ---------------------------------------------------------
-    def sell_value_per_card(self, probs: dict, sell_up_to: str) -> float:
+    def sell_value_per_card(self, probs: dict, sell_up_to: str, dup_share: dict | None = None) -> float:
+        """Erlös pro gezogener Karte. Verkauft werden nur Doppelte (dup_share = Anteil der Züge einer Seltenheit,
+        deren Art man schon hat); ohne dup_share alle Karten."""
         limit = self.rarities.index(sell_up_to)
-        vmult = sum(self.variant_q[v] * self.eco["variantSellMultiplier"][v] for v in self.variant_q)
-        return sum(probs[r] * self.eco["sellPrice"][r] for r in self.rarities[: limit + 1]) * vmult
+        return sum(
+            probs[r] * self.eco["sellPrice"][r] * (dup_share[r] if dup_share else 1.0) for r in self.rarities[: limit + 1]
+        ) * self.variant_sell_mult
 
 
 def poisson_tail(lam: float, k: int) -> float:
@@ -306,41 +345,57 @@ def poisson_tail(lam: float, k: int) -> float:
     return max(0.0, 1.0 - cdf)
 
 
+def overlap(a: float, b: float, intervals: list[tuple[float, float]]) -> float:
+    """Anteil von [a, b), der von der Vereinigung der Intervalle bedeckt ist."""
+    if b <= a or not intervals:
+        return 0.0
+    covered = 0.0
+    cur_end = a
+    for s, e in sorted(intervals):
+        s2, e2 = max(s, cur_end), min(e, b)
+        if e2 > s2:
+            covered += e2 - s2
+            cur_end = e2
+    return covered / (b - a)
+
+
 # ---------------------------------------------------------------------------
 # Simulation eines Spielertyps
 # ---------------------------------------------------------------------------
 class Result:
     def __init__(self):
-        self.first_median_day = {}  # Seltenheit -> Kalendertag (Median), inf wenn nie
-        self.first_median_hours = {}  # Spielstunden
+        self.first_day = {}  # Seltenheit -> Kalendertag (Median, gezogen), inf wenn nie
+        self.first_hours = {}  # Spielstunden
         self.first_variant_day = {}
         self.first_variant_hours = {}
         self.share_after = {}  # (Seltenheit, Tag) -> Anteil der Spieler mit >= 1
         self.lexicon = {}  # Tag -> dict
         self.level = {}  # Tag -> Level
-        self.level_day = {}  # Ziel-Level -> Tag
+        self.level_when = {}  # Ziel-Level -> (Tag, Spielstunden)
+        self.first_battle_levels = (0, 0)  # (Level nach erstem Sieg, nach erster Niederlage), Start Level 1
         self.balance = {}  # Tag -> Fossilien
         self.income = {}  # Tag -> dict pro Tag
-        self.luck = {}  # Tag -> Gesamtglück (ohne Serie)
-        self.luck_cap_day = math.inf
+        self.gross_when = {}  # Pack-ID -> (Tag, Spielstunden), ab dem die Einnahmen den Preis decken
+        self.luck = {}  # Tag -> Gesamtglück (ohne Serie, ohne Trank)
+        self.luck_cap_when = (math.inf, math.inf)
         self.companion_cap_day = math.inf
         self.companion = {}
-        self.season_tier = []  # erreichte Stufe am Ende jeder Saison
+        self.season_tier = []
         self.cards_per_hour = 0.0
         self.inventory_full_minutes = 0.0
-        self.hybrid_blocked = 0
+        self.hybrid_first_when = (math.inf, math.inf)
+        self.hybrid_by_rarity_when = {}  # Seltenheit (seltenerer Elternteil) -> (Tag, Stunden) erster Hybrid dieser Stufe
+        self.gifts_per_day = {}
         self.fusions = {}
 
 
 def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Result:
     res = Result()
     w = a["win_rate"]
-    draw_min = minutes_per_day * a["draw_share"]
-    battle_min = minutes_per_day - draw_min
-    battles_per_day = battle_min * 60 / a["battle_cycle_seconds"]
+    s_draw = a["draw_share"]
     free_slots = max(game.inventory_slots - a["kept_slots"], 1)
     sec_per_card = game.cooldown + a["sell_overhead_seconds"] / free_slots
-    cards_per_day = draw_min * 60 / sec_per_card
+    sec_per_card_fast = game.fast_cooldown + a["sell_overhead_seconds"] / free_slots
     res.cards_per_hour = 3600 / sec_per_card
     res.inventory_full_minutes = free_slots * game.cooldown / 60
 
@@ -348,39 +403,56 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
     fossils_per_battle = w * game.eco["currencyPerWin"] + (1 - w) * game.eco["currencyPerLoss"]
     sp = game.sp
     pass_xp_per_battle = w * sp["xpPerWin"] + (1 - w) * sp["xpPerLoss"]
-    multiplier = game.pass_mult if luck_pass else 1.0
+    base_mult = game.pass_mult if luck_pass else 1.0
+    res.first_battle_levels = (
+        game.level_for_xp(game.eco["xpPerWin"]),
+        game.level_for_xp(game.eco["xpPerLoss"]),
+    )
 
-    lam = {d: 0.0 for d in game.dino_ids}  # erwartete gezogene Exemplare je Art
+    rewards = [r for r in game.playtime if r["minutes"] <= minutes_per_day] if a["playtime_rewards"] else []
+    potion_iv = []
+    boost_iv = {"Luck2x": [], "FastOpen": []}
+    for r in rewards:
+        if r["kind"] == "Potion":
+            potion_iv.append((r["minutes"], r["minutes"] + (r.get("seconds") or 0) / 60))
+        elif r["kind"] == "Boost" and r.get("passKey") in boost_iv:
+            boost_iv[r["passKey"]].append((r["minutes"], r["minutes"] + (r.get("seconds") or 0) / 60))
+    res.gifts_per_day = {r: sum(1 for x in rewards if x["kind"] == "Dino" and x.get("rarity") == r) for r in game.rarities}
+
+    lam = {d: 0.0 for d in game.dino_ids}  # erwartete Exemplare je Art (gezogen + geschenkt)
+    dup_share = {r: 0.0 for r in game.rarities}  # Anteil der Züge je Seltenheit, deren Art schon da ist
     hazard = {r: 0.0 for r in game.rarities}
     vhazard = {v: 0.0 for v in game.variant_q if v != "None"}
     luck_wins = 0.0
     total_xp = 0.0
     fossils = 0.0
-    fused = 0.0
-    potion_bank = 0.0  # Trank-Minuten
+    gross = 0.0
+    fused = {hid: 0.0 for hid, _, _ in game.hybrids}
+    potion_bank = 0.0  # Trank-Minuten aus dem Saison-Pass (Vorrat)
     season_xp = 0.0
     season_tier_claimed = 0
     play_hours = 0.0
     companion_luck = 0.0
-    companion_raw = 0.0
     LN2 = math.log(2)
+    packs = list(game.eco["packs"])
+    hyb_by_cost = sorted(game.hybrids, key=lambda h: game.hybrid_cost[h[0]])
+    hyb_rarer = {
+        hid: max(game.dino_rarity[pa], game.dino_rarity[pb], key=game.rarities.index) for hid, pa, pb in game.hybrids
+    }
 
-    # Hybride, die einen Mythisch- oder Secret-Elternteil brauchen
-    top = {"Mythic", "Secret"}
-    res.hybrid_blocked = sum(1 for _, pa, pb in game.hybrids if game.dino_rarity[pa] in top or game.dino_rarity[pb] in top)
+    uses = {}
+    for hid, pa, pb in game.hybrids:
+        uses.setdefault(pa, []).append((hid, pb))
+        uses.setdefault(pb, []).append((hid, pa))
 
-    def hybrids_possible() -> float:
+    def hybrids_possible() -> dict:
         # Pro Elternteil die Hybride nach Leichtigkeit (anderer Elternteil häufiger zuerst) ordnen
-        uses = {}
-        for hid, pa, pb in game.hybrids:
-            uses.setdefault(pa, []).append((hid, pb))
-            uses.setdefault(pb, []).append((hid, pa))
         rank = {}
         for parent, lst in uses.items():
-            lst.sort(key=lambda t: -lam[t[1]])
-            for i, (hid, _) in enumerate(lst, start=1):
+            ordered = sorted(lst, key=lambda t: -lam[t[1]])
+            for i, (hid, _) in enumerate(ordered, start=1):
                 rank[(hid, parent)] = i
-        return sum(poisson_tail(lam[pa], rank[(hid, pa)]) * poisson_tail(lam[pb], rank[(hid, pb)]) for hid, pa, pb in game.hybrids)
+        return {hid: poisson_tail(lam[pa], rank[(hid, pa)]) * poisson_tail(lam[pb], rank[(hid, pb)]) for hid, pa, pb in game.hybrids}
 
     def owned_by_rarity() -> dict:
         out = {r: 0.0 for r in game.rarities}
@@ -394,153 +466,261 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
         by_rarity = {r: 0.0 for r in game.rarities}
         for d, l in lam.items():
             by_rarity[game.dino_rarity[d]] += 1 - math.exp(-l)
-        res.lexicon[day] = {
-            "species": species,
-            "slots": slots,
-            "hybrids": fused,
-            "by_rarity": by_rarity,
-        }
+        res.lexicon[day] = {"species": species, "slots": slots, "hybrids": sum(fused.values()), "by_rarity": by_rarity}
+
+    def allocate(cards_by_rarity: dict):
+        """Gezogene Karten eines Blocks gehen an das Portal mit den meisten neuen Arten pro Zug."""
+        total = sum(cards_by_rarity.values())
+        if total <= 0:
+            return
+        best, best_val = None, -1.0
+        for pid in game.portals:
+            val = 0.0
+            for r in game.rarities:
+                ids = game.pool[pid][r]
+                if ids and cards_by_rarity[r] > 0:
+                    val += sum(math.exp(-lam[d]) for d in ids) * cards_by_rarity[r] / len(ids)
+            if val > best_val:
+                best, best_val = pid, val
+        for r in game.rarities:
+            ids = game.pool[best][r]
+            if not ids:
+                # Stufe im Portal leer: DrawService nimmt die nächst häufigere Stufe
+                for r2 in reversed(game.rarities[: game.rarities.index(r)]):
+                    if game.pool[best][r2]:
+                        ids = game.pool[best][r2]
+                        break
+            if ids:
+                add = cards_by_rarity[r] / len(ids)
+                for d in ids:
+                    lam[d] += add
+
+    def update_dup_share():
+        for r in game.rarities:
+            ids = game.pool_all[r]
+            dup_share[r] = 1 - sum(math.exp(-lam[d]) for d in ids) / len(ids) if ids else 1.0
+
+    def gift(rarity: str):
+        ids = game.pool_all.get(rarity) or []
+        if ids:
+            for d in ids:
+                lam[d] += 1 / len(ids)
+
+    def try_fusion(day: int, hours: float):
+        nonlocal fossils
+        possible = hybrids_possible()
+        spent = 0.0
+        for hid, _, _ in hyb_by_cost:
+            room = possible[hid] - fused[hid]
+            if room <= 1e-9:
+                continue
+            cost = game.hybrid_cost[hid]
+            can = room if cost <= 0 else min(room, fossils / cost)
+            if can > 0:
+                fused[hid] += can
+                spent += can * cost
+                fossils -= can * cost
+        total = sum(fused.values())
+        if total >= 0.5 and math.isinf(res.hybrid_first_when[0]):
+            res.hybrid_first_when = (day, hours)
+        for hid, rr in hyb_rarer.items():
+            if rr not in res.hybrid_by_rarity_when:
+                tot_r = sum(fused[h] for h, r2 in hyb_rarer.items() if r2 == rr)
+                if tot_r >= 0.5:
+                    res.hybrid_by_rarity_when[rr] = (day, hours)
+        return spent
 
     horizon = a["horizon_days"]
     last_day = a["extrapolate_days"]
-    chunks = a["chunks_per_day"]
     day = 0
+    day_hazard = {r: 0.0 for r in game.rarities}
+    day_vhazard = {v: 0.0 for v in vhazard}
     while day < last_day:
         day += 1
-        full = day <= horizon
-        # --- Kämpfe (Glück für die Züge des Tages: Mitte des Tages) ---
-        wins_today = battles_per_day * w
-        luck_wins_mid = luck_wins + wins_today / 2
-        earned = min(luck_wins_mid * game.luck_per_win, game.max_earned)
-        additive = game.base_luck + earned + companion_luck
-        probs = game.expected_probabilities(additive, multiplier, w)
-        if potion_bank > 0 and draw_min > 0:
-            share = min(potion_bank, draw_min) / draw_min
-            probs_p = game.expected_probabilities(additive, multiplier * game.potion_mult, w)
-            probs = {r: (1 - share) * probs[r] + share * probs_p[r] for r in probs}
-            potion_bank -= min(potion_bank, draw_min)
+        if day > horizon:
+            # Hochrechnung: Glück wie am letzten vollen Tag (gedeckelt), nur noch erste Treffer.
+            for r in game.rarities:
+                before = hazard[r]
+                hazard[r] += day_hazard[r]
+                if r not in res.first_day and hazard[r] >= LN2 and day_hazard[r] > 0:
+                    frac = (LN2 - before) / (hazard[r] - before)
+                    res.first_day[r] = day - 1 + frac
+                    res.first_hours[r] = play_hours + frac * minutes_per_day / 60
+            for v in vhazard:
+                before = vhazard[v]
+                vhazard[v] += day_vhazard[v]
+                if v not in res.first_variant_day and vhazard[v] >= LN2:
+                    frac = (LN2 - before) / (vhazard[v] - before)
+                    res.first_variant_day[v] = day - 1 + frac
+                    res.first_variant_hours[v] = play_hours + frac * minutes_per_day / 60
+            play_hours += minutes_per_day / 60
+            if len(res.first_day) == len(game.rarities) and len(res.first_variant_day) == len(vhazard):
+                break
+            continue
 
-        # --- Erste Treffer (Median) ---
-        for r in game.rarities:
-            before = hazard[r]
-            hazard[r] += cards_per_day * probs[r]
-            if r not in res.first_median_day and hazard[r] >= LN2:
-                frac = (LN2 - before) / (hazard[r] - before)
-                res.first_median_day[r] = day - 1 + frac
-                res.first_median_hours[r] = play_hours + frac * minutes_per_day / 60
-        for v in vhazard:
-            before = vhazard[v]
-            vhazard[v] += cards_per_day * game.variant_q[v]
-            if v not in res.first_variant_day and vhazard[v] >= LN2:
-                frac = (LN2 - before) / (vhazard[v] - before)
-                res.first_variant_day[v] = day - 1 + frac
-                res.first_variant_hours[v] = play_hours + frac * minutes_per_day / 60
+        step = 1.0 if day <= a["fine_days"] else float(a["coarse_step_minutes"])
+        n_steps = max(1, math.ceil(minutes_per_day / step))
+        # Blöcke für die Portalwahl/Begleiter/Fusion: an den ersten Tagen jeder Schritt, sonst etwa 8 pro Tag.
+        chunk_every = 1 if day <= a["fine_days"] else max(1, n_steps // 8)
+        chunk_cards = {r: 0.0 for r in game.rarities}
+        day_hazard = {r: 0.0 for r in game.rarities}
+        day_vhazard = {v: 0.0 for v in vhazard}
+        inc = {"battle": 0.0, "sell": 0.0, "pass": 0.0, "playtime": 0.0, "fusion": 0.0}
+        battles_today = 0.0
+
+        for k in range(n_steps):
+            t0 = k * step
+            t1 = min((k + 1) * step, minutes_per_day)
+            dt = t1 - t0
+            if dt <= 0:
+                break
+            # Trank: Spielzeit-Belohnung, dazu Vorrat aus dem Saison-Pass für unbedeckte Zeit
+            pc = overlap(t0, t1, potion_iv)
+            if pc < 1 and potion_bank > 0:
+                use = min(potion_bank, (1 - pc) * dt)
+                potion_bank -= use
+                pc += use / dt
+            lc = 0.0 if luck_pass else overlap(t0, t1, boost_iv["Luck2x"])
+            fc = overlap(t0, t1, boost_iv["FastOpen"])
+
+            battles = dt * (1 - s_draw) * 60 / a["battle_cycle_seconds"]
+            wins = battles * w
+            cards = dt * s_draw * 60 * ((1 - fc) / sec_per_card + fc / sec_per_card_fast)
+
+            earned = min((luck_wins + wins / 2) * game.luck_per_win, game.max_earned)
+            additive = game.base_luck + earned + companion_luck
+            probs = {r: 0.0 for r in game.rarities}
+            for potion_on, wp in ((False, 1 - pc), (True, pc)):
+                for boost_on, wb in ((False, 1 - lc), (True, lc)):
+                    weight = wp * wb
+                    if weight <= 0:
+                        continue
+                    mult = base_mult * (game.pass_mult if boost_on else 1.0) * (game.potion_mult if potion_on else 1.0)
+                    pr = game.expected_probabilities(additive, mult, w)
+                    for r in probs:
+                        probs[r] += weight * pr[r]
+
+            now_hours = play_hours + t0 / 60
+            for r in game.rarities:
+                before = hazard[r]
+                add = cards * probs[r]
+                hazard[r] += add
+                day_hazard[r] += add
+                if r not in res.first_day and hazard[r] >= LN2:
+                    frac = (LN2 - before) / (hazard[r] - before)
+                    res.first_day[r] = day - 1 + (t0 + frac * dt) / minutes_per_day
+                    res.first_hours[r] = now_hours + frac * dt / 60
+            for v in vhazard:
+                before = vhazard[v]
+                add = cards * game.variant_q[v]
+                vhazard[v] += add
+                day_vhazard[v] += add
+                if v not in res.first_variant_day and vhazard[v] >= LN2:
+                    frac = (LN2 - before) / (vhazard[v] - before)
+                    res.first_variant_day[v] = day - 1 + (t0 + frac * dt) / minutes_per_day
+                    res.first_variant_hours[v] = now_hours + frac * dt / 60
+
+            for r in game.rarities:
+                chunk_cards[r] += cards * probs[r]
+            luck_wins += wins
+            battles_today += battles
+            end_hours = play_hours + t1 / 60
+            end_day = day - 1 + t1 / minutes_per_day
+            if luck_wins * game.luck_per_win >= game.max_earned and math.isinf(res.luck_cap_when[0]):
+                res.luck_cap_when = (end_day, end_hours)
+
+            # Fossilien
+            e_b = battles * fossils_per_battle
+            e_s = cards * game.sell_value_per_card(probs, a["sell_up_to"], dup_share)
+            e_p = 0.0
+            # Spielzeit-Belohnungen, die in diesem Schritt fällig werden (sofort abgeholt)
+            for r in rewards:
+                if t0 < r["minutes"] <= t1 or (k == 0 and r["minutes"] <= 0):
+                    if r["kind"] == "Dino":
+                        gift(r.get("rarity", "Common"))
+                    elif r["kind"] == "Currency":
+                        e_p += r.get("amount") or 0
+            fossils += e_b + e_s + e_p
+            gross += e_b + e_s + e_p
+            inc["battle"] += e_b
+            inc["sell"] += e_s
+            inc["playtime"] += e_p
+            for pack in packs:
+                if pack["id"] not in res.gross_when and gross >= pack["priceCurrency"]:
+                    res.gross_when[pack["id"]] = (end_day, end_hours)
+
+            # XP
+            total_xp += battles * xp_per_battle
+            lvl = game.level_for_xp(total_xp)
+            for target in LEVEL_TARGETS:
+                if lvl >= target and target not in res.level_when:
+                    res.level_when[target] = (end_day, end_hours)
+
+            if (k + 1) % chunk_every == 0 or k == n_steps - 1:
+                allocate(chunk_cards)
+                update_dup_share()
+                chunk_cards = {r: 0.0 for r in game.rarities}
+                companion_luck, raw = game.companion_bonus(owned_by_rarity())
+                if raw >= game.companion_cap and math.isinf(res.companion_cap_day):
+                    res.companion_cap_day = end_day
+                inc["fusion"] -= try_fusion(end_day, end_hours)
+
+        play_hours += minutes_per_day / 60
+
+        # Saison-Pass (Gratis-Spur), einmal pro Tag
+        if (day - 1) % game.season_days == 0 and day > 1:
+            res.season_tier.append(game.tier_for_xp(season_xp))
+            season_xp = 0.0
+            season_tier_claimed = 0
+        season_xp += battles_today * pass_xp_per_battle
+        tier_now = game.tier_for_xp(season_xp)
+        while season_tier_claimed < tier_now:
+            season_tier_claimed += 1
+            reward = sp["free"]["overrides"].get(season_tier_claimed) or sp["free"].get("default")
+            if reward:
+                if reward["type"] == "Currency":
+                    inc["pass"] += reward["amount"]
+                elif reward["type"] == "LuckPotion":
+                    potion_bank += reward.get("count", 1) * game.potion_minutes
+                elif reward["type"] == "Pack":
+                    pack = next(p for p in game.eco["packs"] if p["id"] == reward["packId"])
+                    inc["pass"] += pack["priceCurrency"] * reward.get("count", 1)
+        fossils += inc["pass"]
+        gross += inc["pass"]
+        res.income[day] = inc
+
+        companion_luck, raw = game.companion_bonus(owned_by_rarity())
+        res.companion[day] = (companion_luck, raw)
+        if day in LEVEL_DAYS:
+            res.level[day] = game.level_for_xp(total_xp)
+        if day in REPORT_DAYS:
+            record_lexicon(day)
+            res.balance[day] = fossils
+        if day in REPORT_DAYS + (365,):
+            res.luck[day] = (game.base_luck + min(luck_wins * game.luck_per_win, game.max_earned) + companion_luck) * base_mult
         for rd in REPORT_DAYS + (365,):
             if day == rd:
                 for r in game.rarities:
                     res.share_after[(r, rd)] = 1 - math.exp(-hazard[r])
 
-        luck_wins += wins_today
-        play_hours += minutes_per_day / 60
-        if luck_wins * game.luck_per_win >= game.max_earned and day < res.luck_cap_day:
-            res.luck_cap_day = day
-
-        if full:
-            # --- Arten ziehen: Blöcke an das Portal mit den meisten neuen Arten pro Zug ---
-            per_chunk = cards_per_day / chunks
-            for _ in range(chunks):
-                best, best_val = None, -1.0
-                for pid in game.portals:
-                    val = 0.0
-                    for r in game.rarities:
-                        ids = game.pool[pid][r]
-                        if ids:
-                            rate = probs[r] / len(ids)
-                            val += sum(math.exp(-lam[d]) for d in ids) * rate
-                    if val > best_val:
-                        best, best_val = pid, val
-                for r in game.rarities:
-                    ids = game.pool[best][r]
-                    if ids:
-                        add = per_chunk * probs[r] / len(ids)
-                        for d in ids:
-                            lam[d] += add
-
-            # --- Begleiter: beste 3 eigenen Dinos ---
-            companion_luck, companion_raw = game.companion_bonus(owned_by_rarity())
-            if companion_raw >= game.companion_cap and day < res.companion_cap_day:
-                res.companion_cap_day = day
-            res.companion[day] = (companion_luck, companion_raw)
-
-            # --- Fossilien ---
-            inc_battle = battles_per_day * fossils_per_battle
-            inc_sell = cards_per_day * game.sell_value_per_card(probs, a["sell_up_to"])
-            inc_pass = 0.0
-            # Saison-Pass (Gratis-Spur)
-            season_index = (day - 1) // game.season_days
-            if (day - 1) % game.season_days == 0 and day > 1:
-                res.season_tier.append(game.tier_for_xp(season_xp))
-                season_xp = 0.0
-                season_tier_claimed = 0
-            season_xp += battles_per_day * pass_xp_per_battle
-            tier_now = game.tier_for_xp(season_xp)
-            while season_tier_claimed < tier_now:
-                season_tier_claimed += 1
-                reward = sp["free"]["overrides"].get(season_tier_claimed) or sp["free"].get("default")
-                if reward:
-                    if reward["type"] == "Currency":
-                        inc_pass += reward["amount"]
-                    elif reward["type"] == "LuckPotion":
-                        potion_bank += reward.get("count", 1) * game.potion_minutes
-                    elif reward["type"] == "Pack":
-                        pack = next(p for p in game.eco["packs"] if p["id"] == reward["packId"])
-                        inc_pass += pack["priceCurrency"] * reward.get("count", 1)
-            fossils += inc_battle + inc_sell + inc_pass
-
-            # --- Hybride (Fusion, wenn Eltern da und Fossilien reichen) ---
-            spent = 0.0
-            possible = hybrids_possible()
-            if possible > fused and game.fusion_cost > 0:
-                can = min(possible - fused, fossils / game.fusion_cost)
-                fused += can
-                spent = can * game.fusion_cost
-                fossils -= spent
-            elif possible > fused:
-                fused = possible
-            res.income[day] = {"battle": inc_battle, "sell": inc_sell, "pass": inc_pass, "fusion": -spent}
-
-            # --- XP ---
-            total_xp += battles_per_day * xp_per_battle
-            lvl = game.level_for_xp(total_xp)
-            for target in LEVEL_TARGETS:
-                if lvl >= target and target not in res.level_day:
-                    res.level_day[target] = day
-
-            if day in LEVEL_DAYS:
-                res.level[day] = lvl
-            if day in REPORT_DAYS:
-                record_lexicon(day)
-                res.balance[day] = fossils
-            if day in REPORT_DAYS + (365,):
-                res.luck[day] = (game.base_luck + min(luck_wins * game.luck_per_win, game.max_earned) + companion_luck) * multiplier
-        else:
-            if len(res.first_median_day) == len(game.rarities) and len(res.first_variant_day) == len(vhazard) and res.luck_cap_day < math.inf:
-                break
     for r in game.rarities:
-        res.first_median_day.setdefault(r, math.inf)
-        res.first_median_hours.setdefault(r, math.inf)
+        res.first_day.setdefault(r, math.inf)
+        res.first_hours.setdefault(r, math.inf)
+    for v in vhazard:
+        res.first_variant_day.setdefault(v, math.inf)
+        res.first_variant_hours.setdefault(v, math.inf)
     return res
 
 
 # ---------------------------------------------------------------------------
 # Zusatz-Auswertungen
 # ---------------------------------------------------------------------------
-def pack_value_table(game: Game, luck_levels: list[tuple[str, float]], cards_per_hour: float, fossils_per_hour: float) -> list[str]:
-    """Pack-Wert als 'so viele Sekunden Gratis-Ziehen' (gleiche erwartete Zahl Legendär bzw. Mythisch)."""
-    tiers = ("Legendary", "Mythic")
-    tier_name = {"Legendary": "Legendär", "Mythic": "Mythisch"}
+def pack_value_table(game: Game, luck_levels: list[tuple[str, float]], cards_per_hour: float, fossils_per_hour: float, who: str) -> list[str]:
+    """Pack-Wert als 'so lange Gratis-Ziehen' (gleiche erwartete Zahl Mythisch bzw. Secret)."""
+    tiers = ("Mythic", "Secret")
+    tier_name = {"Mythic": "Mythisch", "Secret": "Secret"}
     lines = [
-        "| Pack | Preis | Karten | Glück × | Fossilien verdienen (Normal) | "
+        f"| Pack | Preis | Karten | Glück × | Fossilien verdienen ({who}) | "
         + " | ".join(f"Wert {tier_name[t]} ({name})" for t in tiers for name, _ in luck_levels)
         + " |",
         "|---|---|---|---|---|" + "---|" * (len(luck_levels) * len(tiers)),
@@ -576,11 +756,14 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     game = Game(cfg, companion_cap)
     rname = {r: game.rarity_def[r]["displayName"] for r in game.rarities}
     vname = {v["id"]: v["displayName"] for v in cfg["variants"]}
+    pname = {p["id"]: p["displayName"] for p in game.eco["packs"]}
     runs = []
-    for name, minutes in PLAYERS:
+    for short, _, minutes in PLAYERS:
         for luck_pass in (False, True):
-            label = f"{name}{' + 2× Glück' if luck_pass else ''}"
-            runs.append((label, name, minutes, luck_pass, simulate(game, minutes, luck_pass, a)))
+            label = f"{short}{' + 2× Glück' if luck_pass else ''}"
+            runs.append((label, short, minutes, luck_pass, simulate(game, minutes, luck_pass, a)))
+    base_runs = [r for r in runs if not r[3]]
+    main = base_runs[0]
 
     out: list[str] = []
     w = out.append
@@ -588,74 +771,125 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w("")
     w("### Annahmen der Simulation")
     w("")
-    r0 = runs[0][4]
+    r0 = main[4]
     w(
-        f"- Spielzeit pro Tag: Gelegenheit {PLAYERS[0][1]} Min., Normal {PLAYERS[1][1]} Min., Hardcore {PLAYERS[2][1]} Min. "
-        f"Davon {fmt_num(a['draw_share'] * 100, 0)} % am Portal, der Rest 1v1-Kämpfe."
+        "- Spielertypen: " + ", ".join(f"{full}" for _, full, _ in PLAYERS)
+        + f". Haupttyp ist {PLAYERS[0][0]}. Eine Sitzung pro Tag; davon {fmt_num(a['draw_share'] * 100, 0)} % am Portal, der Rest 1v1-Kämpfe "
+        f"(gleichmässig gemischt). Die ersten {a['fine_days']} Tage in 1-Minuten-Schritten, danach {a['coarse_step_minutes']}-Minuten-Schritte."
     )
     w(
-        f"- Ziehen ohne Gamepässe: alle {fmt_num(game.cooldown)} s eine Karte, Inventar {game.inventory_slots} Plätze, "
+        f"- Ziehen ohne Gamepässe: alle {fmt_num(game.cooldown)} s eine Karte (Fast Open {fmt_num(game.fast_cooldown)} s), Inventar {game.inventory_slots} Plätze, "
         f"davon {a['kept_slots']} dauerhaft belegt. Alle {fmt_num(r0.inventory_full_minutes, 1)} Min. ist das Inventar voll, "
         f"Verkaufen kostet {fmt_num(a['sell_overhead_seconds'], 0)} s. Ergibt {fmt_int(r0.cards_per_hour)} Karten pro Stunde am Portal."
     )
     w(
         f"- Kampf: {fmt_num(a['battle_cycle_seconds'], 0)} s pro 1v1 samt Suche, Siegquote {fmt_num(a['win_rate'] * 100, 0)} % "
-        f"(faires Matchmaking). Glück = Basis + Glücks-Siege × {game.luck_per_win} (Deckel {fmt_int(game.max_earned)}) + Begleiter "
-        f"(beste {game.companion_slots}, Deckel {fmt_int(game.companion_cap)}); Serie als Erwartungswert über die Serienlänge."
+        f"(faires Matchmaking). Glück = Basis + Glücks-Siege × {fmt_num(game.luck_per_win)} (Deckel `Luck.capFor(0)` = {fmt_int(game.max_earned)}) + Begleiter "
+        f"(beste {game.companion_slots}, Deckel {fmt_int(game.companion_cap)}); Serie als Erwartungswert über die Serienlänge. "
+        "Glück wächst im Modell als Erwartungswert schon während des ersten Kampfes (etwas optimistisch für die ersten 2–3 Minuten)."
     )
+    if a["playtime_rewards"] and game.playtime:
+        items = ", ".join(f"{int(r['minutes'])} Min. {r['label']}" for r in game.playtime)
+        w(
+            f"- Spielzeit-Belohnungen (`Config/PlaytimeRewards.luau`), jeden Tag sofort abgeholt: {items}. "
+            "Trank und Zeit-Boost laufen ab dem Abholen in Echtzeit; was nach dem Sitzungsende übrig ist, verfällt. "
+            "Geschenkte Dinos zählen für Lexikon, Begleiter und Hybride, nicht für „erste Karte gezogen“."
+        )
+    else:
+        w("- Ohne Spielzeit-Belohnungen.")
     sold_free = [rname[r] for r in game.rarities[: game.rarities.index(a["sell_up_to"]) + 1] if game.eco["sellPrice"][r] <= 0]
+    costs = " / ".join(fmt_int(game.fusion_cost_by_rarity[r]) for r in game.rarities)
     w(
-        f"- Verkauft wird alles bis {rname[a['sell_up_to']]} (Doppelte; {', '.join(sold_free) or 'keine'} ohne Erlös, nur Platz frei), "
-        f"seltener wird behalten. Fusion, sobald beide Eltern da "
-        f"sind und {fmt_int(game.fusion_cost)} Fossilien reichen. Keine Packs gekauft (Bewertung der Packs unten). "
-        f"Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank)."
+        f"- Verkauft werden Doppelte bis {rname[a['sell_up_to']]} ({', '.join(sold_free) or 'keine'} ohne Erlös, nur Platz frei), "
+        f"seltener wird behalten. Fusion, sobald beide Eltern da sind und die Fossilien reichen (Kosten nach Seltenheit des selteneren "
+        f"Elternteils, Gewöhnlich … Secret: {costs}; billigste zuerst). Keine Packs gekauft; „Pack leistbar ab“ = Einnahmen seit Spielbeginn "
+        "decken den Preis (wer dafür spart). Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank)."
     )
     w(
-        "- Deterministisch, ohne Würfeln: Erwartungswerte (Poisson). „Erste Karte“ = Median, also der Tag, an dem die Hälfte "
-        "der Spieler dieses Typs mindestens eine hat. Tage über 1 Jahr sind hochgerechnet (Glück wächst weiter bis zum Deckel)."
+        "- Deterministisch, ohne Würfeln: Erwartungswerte (Poisson). „Erste Karte“ = Median, also der Zeitpunkt, an dem die Hälfte "
+        "der Spieler dieses Typs mindestens eine gezogen hat. Zeiten = reine Spielzeit, Kalendertag in Klammern. Tage über 1 Jahr sind hochgerechnet."
     )
     w("")
 
-    # 1. Erste Karte je Seltenheit
-    w("### Zeit bis zur ersten Karte jeder Seltenheit (Median)")
+    # 0. Ziel-Kurve
+    w("### Ziel-Kurve (Designer-Vorgabe fast-paced, ohne Käufe)")
     w("")
-    w("Kalendertag und reine Spielzeit in Klammern.")
+    w("| Ziel | Vorgabe (Kurz) | " + " | ".join(short for short, _, _ in PLAYERS) + " |")
+    w("|---|---|" + "---|" * len(PLAYERS))
+
+    def when_rarity(res, r):
+        return fmt_when(res.first_day[r], res.first_hours[r])
+
+    def when_tuple(t):
+        d, h = t
+        return fmt_when(d, h) if not math.isinf(d) else "nie"
+
+    rows = [
+        ("Episch gezogen", "2–3 Min.", lambda res: when_rarity(res, "Epic")),
+        ("Legendär gezogen", "10–15 Min.", lambda res: when_rarity(res, "Legendary")),
+        ("Mythisch gezogen", "2–4 Std.", lambda res: when_rarity(res, "Mythic")),
+        ("Secret gezogen", "20–40 Std.", lambda res: when_rarity(res, "Secret")),
+        ("Rainbow gezogen", "5–10 Std.", lambda res: fmt_when(res.first_variant_day.get("Rainbow", math.inf), res.first_variant_hours.get("Rainbow", math.inf))),
+        ("Level 10", "–", lambda res: when_tuple(res.level_when.get(10, (math.inf, math.inf)))),
+        ("Level 100", "ca. 1 Woche", lambda res: when_tuple(res.level_when.get(100, (math.inf, math.inf)))),
+        ("Level 999", "bleibt Langzeitziel", lambda res: when_tuple(res.level_when.get(999, (math.inf, math.inf)))),
+        (f"Glück-Deckel {fmt_int(game.max_earned)}", "1–2 Wochen", lambda res: when_tuple(res.luck_cap_when)),
+        ("erster Hybrid", "1.–2. Sitzung", lambda res: when_tuple(res.hybrid_first_when)),
+    ]
+    for pack in game.eco["packs"]:
+        target = {"SmallPack": "nach 1–2 Sitzungen", "MegaPack": "ca. 1 Woche"}.get(pack["id"], "–")
+        rows.append((f"{pack['displayName']} ({fmt_int(pack['priceCurrency'])}) leistbar", target, (lambda pid: lambda res: when_tuple(res.gross_when.get(pid, (math.inf, math.inf))))(pack["id"])))
+    for name, target, fn in rows:
+        w(f"| {name} | {target} | " + " | ".join(fn(res) for _, _, _, _, res in base_runs) + " |")
+    first_win, first_loss = r0.first_battle_levels
+    w("")
+    w(
+        f"Level-Ups im ersten Kampf: ein Sieg ({fmt_int(game.eco['xpPerWin'])} XP) bringt einen neuen Dino von Level 1 auf Level {first_win}, "
+        f"eine Niederlage ({fmt_int(game.eco['xpPerLoss'])} XP) auf Level {first_loss}."
+    )
+    w("")
+    w("Erster Hybrid je Stufe (Seltenheit des selteneren Elternteils = Seltenheit des Hybrids, mit Fusionskosten):")
+    w("")
+    hyb_rarities = [r for r in game.rarities if any(max(game.dino_rarity[pa], game.dino_rarity[pb], key=game.rarities.index) == r for _, pa, pb in game.hybrids)]
+    w("| Spielertyp | " + " | ".join(f"{rname[r]} ({fmt_int(game.fusion_cost_by_rarity[r])})" for r in hyb_rarities) + " |")
+    w("|---|" + "---|" * len(hyb_rarities))
+    for label, _, _, _, res in base_runs:
+        w(f"| {label} | " + " | ".join(when_tuple(res.hybrid_by_rarity_when.get(r, (math.inf, math.inf))) for r in hyb_rarities) + " |")
+    w("")
+
+    # 1. Erste Karte je Seltenheit
+    w("### Zeit bis zur ersten gezogenen Karte jeder Seltenheit (Median)")
+    w("")
+    w("Spielzeit, Kalendertag in Klammern.")
     w("")
     w("| Spielertyp | " + " | ".join(rname[r] for r in game.non_common) + " |")
     w("|---|" + "---|" * len(game.non_common))
     for label, _, minutes, _, res in runs:
-        cells = []
-        for r in game.non_common:
-            d = res.first_median_day[r]
-            h = res.first_median_hours[r]
-            if math.isinf(d):
-                cells.append("nie (> 2'000 Jahre)")
-            elif d < 365:
-                cells.append(f"{fmt_days(d)} ({fmt_duration_play(h)})")
-            else:
-                cells.append(f"{fmt_days(d)}")
-        w(f"| {label} | " + " | ".join(cells) + " |")
+        w(f"| {label} | " + " | ".join(when_rarity(res, r) for r in game.non_common) + " |")
     w("")
-    w("Anteil der Spieler mit mindestens einer Karte dieser Seltenheit:")
+    gifts = ", ".join(f"{rname[r]} {n}" for r, n in r0.gifts_per_day.items() if n)
+    if gifts:
+        w(f"Zusätzlich geschenkt pro Tag (Spielzeit-Belohnungen, ab 30 Min.): {gifts}.")
+        w("")
+    w("Anteil der Spieler mit mindestens einer gezogenen Karte dieser Seltenheit:")
     w("")
-    w("| Spielertyp | Legendär nach 30 / 90 / 365 Tagen | Mythisch nach 90 / 365 Tagen | Secret nach 365 Tagen |")
-    w("|---|---|---|---|")
+    w("| Spielertyp | Mythisch nach 7 / 30 / 90 Tagen | Secret nach 30 / 90 / 365 Tagen |")
+    w("|---|---|---|")
     for label, _, _, _, res in runs:
-        w(
-            f"| {label} | {fmt_pct(res.share_after[('Legendary', 30)])} / {fmt_pct(res.share_after[('Legendary', 90)])} / "
-            f"{fmt_pct(res.share_after[('Legendary', 365)])} | {fmt_pct(res.share_after[('Mythic', 90)])} / "
-            f"{fmt_pct(res.share_after[('Mythic', 365)])} | {fmt_pct(res.share_after[('Secret', 365)])} |"
-        )
+        sa = res.share_after
+
+        def g(r, d):
+            return fmt_pct(sa.get((r, d), 1 - math.exp(0)))
+
+        w(f"| {label} | {g('Mythic', 7)} / {g('Mythic', 30)} / {g('Mythic', 90)} | {g('Secret', 30)} / {g('Secret', 90)} / {g('Secret', 365)} |")
     w("")
     w("Varianten (feste Chancen, Glück wirkt nicht): erste Karte mit Variante (Median, ohne Käufe; der Glück-Pass ändert nichts).")
     w("")
     vids = [v for v in game.variant_ids if v != "None"]
-    w("| Spielertyp | " + " | ".join(vname[v] for v in vids) + " |")
+    w("| Spielertyp | " + " | ".join(f"{vname[v]} (1 zu {fmt_int(1 / game.variant_q[v])})" for v in vids) + " |")
     w("|---|" + "---|" * len(vids))
-    for label, _, _, luck_pass, res in runs:
-        if luck_pass:
-            continue
-        w(f"| {label} | " + " | ".join(fmt_days(res.first_variant_day[v]) + f" ({fmt_duration_play(res.first_variant_hours[v])})" for v in vids) + " |")
+    for label, _, _, _, res in base_runs:
+        w(f"| {label} | " + " | ".join(fmt_when(res.first_variant_day[v], res.first_variant_hours[v]) for v in vids) + " |")
     w("")
 
     # 2. Lexikon
@@ -672,7 +906,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w("| Spielertyp | Tag | Arten | davon Gew./Ung./Selt./Ep./Leg./Myth./Secret | Plätze | Hybride | Anzeige |")
     w("|---|---|---|---|---|---|---|")
     counts = {r: sum(1 for d in game.dino_ids if game.dino_rarity[d] == r) for r in game.rarities}
-    for label, _, _, _, res in runs:
+    for label, _, _, _, res in base_runs:
         for d in REPORT_DAYS:
             lx = res.lexicon[d]
             br = "/".join(fmt_num(lx["by_rarity"][r], 1 if lx["by_rarity"][r] < 10 else 0) for r in game.rarities)
@@ -682,33 +916,30 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
                 f"{fmt_num(shown * 100, 1)} % |"
             )
     w("")
-    w(
-        "Zum Vergleich die Pool-Grössen: "
-        + ", ".join(f"{rname[r]} {counts[r]}" for r in game.rarities)
-        + f". Hybride mit Mythisch- oder Secret-Elternteil: {r0.hybrid_blocked} von {n_hyb}."
-    )
+    w("Zum Vergleich die Pool-Grössen: " + ", ".join(f"{rname[r]} {counts[r]}" for r in game.rarities) + ".")
     w("")
 
     # 3. Level
     w("### Level-Verlauf der Team-Dinos")
     w("")
     xp_battle = a["win_rate"] * game.eco["xpPerWin"] + (1 - a["win_rate"]) * game.eco["xpPerLoss"]
+    c = cfg["leveling"]["xpCurve"]
     w(
-        f"Ein Team aus 3 Dinos, das immer kämpft (je Kampf Ø {fmt_num(xp_battle, 0)} XP pro Dino). "
-        f"Gesamt-XP bis Level {game.max_level}: {fmt_int(game.cum_xp[game.max_level])}. Der Glück-Pass ändert hier nichts."
+        f"Ein Team aus 3 Dinos, das immer kämpft (je Kampf Ø {fmt_num(xp_battle, 0)} XP pro Dino). XP-Kurve "
+        f"{fmt_num(c['baseXp'], 2)} + {fmt_num(c['growth'], 3)} × n^{fmt_num(c['exponent'], 2)} pro Level: Level 1→2 {game.xp_need[1]} XP, "
+        f"10→11 {game.xp_need[10]}, 100→101 {game.xp_need[100]}, 500→501 {game.xp_need[500]}, 998→999 {game.xp_need[998]}. "
+        f"Gesamt-XP bis Level 100: {fmt_int(game.cum_xp[100])}, bis {game.max_level}: {fmt_int(game.cum_xp[game.max_level])}. Der Glück-Pass ändert hier nichts."
     )
     w("")
     w("| Spielertyp | " + " | ".join(f"Tag {d}" for d in LEVEL_DAYS) + " | " + " | ".join(f"L{t} ab" for t in LEVEL_TARGETS) + " |")
     w("|---|" + "---|" * (len(LEVEL_DAYS) + len(LEVEL_TARGETS)))
-    for label, name, _, luck_pass, res in runs:
-        if luck_pass:
-            continue
+    for label, short, minutes, _, res in base_runs:
         cells = [str(res.level[d]) for d in LEVEL_DAYS]
         for t in LEVEL_TARGETS:
-            if t in res.level_day:
-                cells.append(fmt_days(res.level_day[t]))
+            if t in res.level_when:
+                cells.append(fmt_days(res.level_when[t][0]))
             else:
-                xp_day = (PLAYERS[[p[0] for p in PLAYERS].index(name)][1] * (1 - a["draw_share"]) * 60 / a["battle_cycle_seconds"]) * xp_battle
+                xp_day = minutes * (1 - a["draw_share"]) * 60 / a["battle_cycle_seconds"] * xp_battle
                 cells.append(fmt_days(game.cum_xp[t] / xp_day))
         w(f"| {label} | " + " | ".join(cells) + " |")
     w("")
@@ -721,9 +952,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w("")
     w("| Spielertyp (ohne Käufe) | Team-Level Tag 30 | neu Episch braucht | neu Legendär braucht | Kämpfe dafür (Legendär) |")
     w("|---|---|---|---|---|")
-    for label, name, minutes, luck_pass, res in runs:
-        if luck_pass:
-            continue
+    for label, short, minutes, _, res in base_runs:
         L = res.level[30]
         team = 1 + lm * (L - 1)
         out_row = [label, str(L)]
@@ -739,23 +968,26 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     cur = cfg["economy"]["currency"]["displayName"]
     w(f"### Kontostand ({cur})")
     w("")
-    w(f"Stand nach Fusionen (je {fmt_int(game.fusion_cost)}), ohne Pack-Käufe. Einnahmen pro Tag am Tag 30: Siege / Verkauf / Saison-Pass.")
+    w("Stand nach Fusionen, ohne Pack-Käufe. Einnahmen pro Tag am Tag 1 und am Tag 30: Siege / Verkauf / Spielzeit-Belohnungen / Saison-Pass.")
     w("")
-    w("| Spielertyp | " + " | ".join(f"Tag {d}" for d in REPORT_DAYS) + " | Einnahmen/Tag (Tag 30) | Anteil Verkauf |")
-    w("|---|" + "---|" * len(REPORT_DAYS) + "---|---|")
+    w("| Spielertyp | " + " | ".join(f"Tag {d}" for d in REPORT_DAYS) + " | Einnahmen Tag 1 | Einnahmen/Tag (Tag 30) | Anteil Verkauf (Tag 30) |")
+    w("|---|" + "---|" * len(REPORT_DAYS) + "---|---|---|")
     for label, _, _, _, res in runs:
+        def fmt_inc(inc):
+            return f"{fmt_int(inc['battle'])} / {fmt_int(inc['sell'])} / {fmt_int(inc['playtime'])} / {fmt_int(inc['pass'])}"
+
         inc = res.income[30]
-        total = inc["battle"] + inc["sell"] + inc["pass"]
+        total = inc["battle"] + inc["sell"] + inc["pass"] + inc["playtime"]
         w(
             f"| {label} | " + " | ".join(fmt_int(res.balance[d]) for d in REPORT_DAYS)
-            + f" | {fmt_int(inc['battle'])} / {fmt_int(inc['sell'])} / {fmt_int(inc['pass'])} | {fmt_num(inc['sell'] / total * 100 if total else 0, 0)} % |"
+            + f" | {fmt_inc(res.income[1])} | {fmt_inc(inc)} | {fmt_num(inc['sell'] / total * 100 if total else 0, 0)} % |"
         )
     w("")
 
     # 5. Glück
     w("### Glück")
     w("")
-    w("Gesamtglück ohne Serie (Basis + Siege + Begleiter, × Gamepass) und Tag, an dem der Deckel für erspieltes Glück erreicht ist.")
+    w("Gesamtglück ohne Serie, Trank und Zeit-Boost (Basis + Siege + Begleiter, × Gamepass) und Zeitpunkt, an dem der Deckel für erspieltes Glück erreicht ist.")
     w("")
     w("| Spielertyp | " + " | ".join(f"Tag {d}" for d in REPORT_DAYS + (365,)) + " | Begleiter Tag 30 (ungedeckelt) | Glücks-Deckel ab |")
     w("|---|" + "---|" * (len(REPORT_DAYS) + 1) + "---|---|")
@@ -763,23 +995,27 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
         comp, raw = res.companion[30]
         w(
             f"| {label} | " + " | ".join(fmt_num(res.luck[d], 0) for d in REPORT_DAYS + (365,))
-            + f" | {fmt_num(comp, 1)} ({fmt_num(raw, 1)}) | {fmt_days(res.luck_cap_day)} |"
+            + f" | {fmt_num(comp, 1)} ({fmt_num(raw, 1)}) | {when_tuple(res.luck_cap_when)} |"
         )
     w("")
 
     # 6. Packs
-    normal = next(rr for rr in runs if rr[0] == "Normal")[4]
-    inc30 = normal.income[30]
-    fossils_per_hour = (inc30["battle"] + inc30["sell"] + inc30["pass"]) / (PLAYERS[1][1] / 60)
-    luck_levels = [("neu, Glück 1", 1.0), ("Normal Tag 30", normal.luck[30]), ("Glück-Deckel ×2", (1 + game.max_earned) * game.pass_mult)]
+    inc30 = r0.income[30]
+    fossils_per_hour = (inc30["battle"] + inc30["sell"] + inc30["pass"] + inc30["playtime"]) / (PLAYERS[0][2] / 60)
+    luck_levels = [
+        ("neu, Glück 1", 1.0),
+        (f"{PLAYERS[0][0]} Tag 7", r0.luck[7]),
+        ("Glück-Deckel", 1.0 + game.max_earned),
+    ]
     w("### Wert der Packs")
     w("")
     w(
-        "Wert = so lange müsste man gratis ziehen, um gleich viele Legendär- bzw. Mythisch-Karten zu erwarten wie aus dem Pack. "
-        f"Fossilien verdienen: Spielzeit eines Normal-Spielers am Tag 30 ({fmt_int(fossils_per_hour)} Fossilien pro Stunde, gemischt)."
+        "Wert = so lange müsste man gratis ziehen, um gleich viele Mythisch- bzw. Secret-Karten zu erwarten wie aus dem Pack "
+        "(die Pack-Karten haben dieselben Deckel je Seltenheit). "
+        f"Fossilien verdienen: Spielzeit des Haupttyps am Tag 30 ({fmt_int(fossils_per_hour)} Fossilien pro Stunde, gemischt)."
     )
     w("")
-    for line in pack_value_table(game, luck_levels, normal.cards_per_hour, fossils_per_hour):
+    for line in pack_value_table(game, luck_levels, r0.cards_per_hour, fossils_per_hour, PLAYERS[0][0]):
         w(line)
     w("")
 
@@ -795,9 +1031,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w("")
     w("| Spielertyp | Stufe am Saisonende | Stufe 50 erreicht nach |")
     w("|---|---|---|")
-    for label, name, minutes, luck_pass, res in runs:
-        if luck_pass:
-            continue
+    for label, short, minutes, _, res in base_runs:
         bpd = minutes * (1 - a["draw_share"]) * 60 / a["battle_cycle_seconds"]
         tier_end = res.season_tier[0] if res.season_tier else game.tier_for_xp(bpd * pxb * game.season_days)
         days_full = total_pass / (bpd * pxb)
@@ -805,7 +1039,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w("")
 
     # 8. Engpässe (automatisch)
-    w("### Engpässe (automatisch erkannt)")
+    w("### Engpässe und Hinweise (automatisch erkannt)")
     w("")
     with_pass = game.inventory_slots + cfg["draw"]["inventory"]["gamepassExtraSlots"]
     collection = n_dino + n_hyb
@@ -816,51 +1050,50 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     else:
         fit = f"{n_dino} Arten plus {n_hyb} Hybride ({collection}) passen schon ohne Gamepass hinein."
     w(f"- **Inventar:** {game.inventory_slots} Plätze reichen beim Dauerziehen für {fmt_num(r0.inventory_full_minutes, 1)} Min.; {fit}")
-    for label, name, minutes, luck_pass, res in runs:
-        if luck_pass:
-            continue
-        mythic = res.first_median_day["Mythic"]
-        secret = res.first_median_day["Secret"]
+    for label, short, minutes, _, res in base_runs:
         w(
-            f"- **{label}:** Mythisch im Median {fmt_days(mythic)}, Secret {fmt_days(secret)}. "
-            f"Lexikon nach 90 Tagen {fmt_num(res.lexicon[90]['species'], 0)} von {n_dino} Arten, Hybride {fmt_num(res.lexicon[90]['hybrids'], 1)} von {n_hyb}. "
+            f"- **{label}:** Lexikon nach 90 Tagen {fmt_num(res.lexicon[90]['species'], 0)} von {n_dino} Arten, Hybride {fmt_num(res.lexicon[90]['hybrids'], 1)} von {n_hyb}. "
             f"Begleiter-Deckel {fmt_int(game.companion_cap)} erreicht {fmt_days(res.companion_cap_day) if res.companion_cap_day < math.inf else 'nie'}."
         )
-    w(f"- **Hybride:** {r0.hybrid_blocked} von {n_hyb} brauchen einen Mythisch- oder Secret-Elternteil und sind praktisch unerreichbar.")
     w(
         f"- **Lexikon:** Hybride haben nie eine Variante (Labor setzt `None`) und zählen darum nur einen Platz. "
         f"{n_dino} × {n_var} + {n_hyb} = {n_dino * n_var + n_hyb} Plätze, 100 % ist erreichbar."
     )
     w("")
-    w("Chancen bei typischen Glückswerten (ohne Serie):")
+    w("Chancen bei typischen Glückswerten (ohne Serie, Pack-Faktor 1):")
     w("")
-    for nm, luck in [("Glück 1", 1.0), ("Glück 100", 100.0), ("Glück 1'000", 1000.0), ("Deckel 5'001", 1.0 + game.max_earned), ("Deckel × 2 (Pass)", (1.0 + game.max_earned) * game.pass_mult)]:
+    for nm, luck in [
+        ("Glück 1", 1.0),
+        (f"Glück 1 + 1 Sieg ({fmt_num(1 + game.luck_per_win, 0)})", 1.0 + game.luck_per_win),
+        ("Glück 100", 100.0),
+        (f"Deckel {fmt_int(1 + game.max_earned)}", 1.0 + game.max_earned),
+        ("Deckel × Trank × 2× Glück", (1.0 + game.max_earned) * game.potion_mult * game.pass_mult),
+    ]:
         w(f"- {nm}: {tier_luck_at(game, luck)}")
     w("")
 
-    # 9. Sensitivität (Normal-Spieler, ohne Käufe)
-    w("### Sensitivität (Normal, ohne Käufe)")
+    # 9. Sensitivität (Haupttyp, ohne Käufe)
+    main_short, _, main_minutes = PLAYERS[0]
+    w(f"### Sensitivität ({main_short}, ohne Käufe)")
     w("")
-    w("| Variante | Legendär (Median) | Mythisch (Median) | Glück Tag 90 | Arten Tag 90 | Fossilien Tag 30 |")
-    w("|---|---|---|---|---|---|")
+    w("| Variante | Episch | Legendär | Mythisch | Secret | Rainbow | Glück-Deckel | erster Hybrid | Mega-Pack leistbar |")
+    w("|---|---|---|---|---|---|---|---|---|")
     variants = [
         ("Standard (wie oben)", a, companion_cap),
-        (
-            (f"Begleiter-Deckel 10 statt {fmt_int(game.companion_cap)} (alt)", a, 10.0)
-            if game.companion_cap != 10
-            else (f"Begleiter-Deckel 1'000 statt {fmt_int(game.companion_cap)}", a, 1000.0)
-        ),
+        ("ohne Spielzeit-Belohnungen", dict(a, playtime_rewards=False), companion_cap),
         ("30 % Ziehen, 70 % Kämpfen", dict(a, draw_share=0.3), companion_cap),
         ("70 % Ziehen, 30 % Kämpfen", dict(a, draw_share=0.7), companion_cap),
-        ("Siegquote 60 % (guter Spieler)", dict(a, win_rate=0.6), companion_cap),
-        ("Episch-Doppelte behalten (Annahme vor 07.12.2026)", dict(a, sell_up_to="Rare"), companion_cap),
+        ("Siegquote 40 % (schwächerer Spieler)", dict(a, win_rate=0.4), companion_cap),
+        ("Legendär-Doppelte auch verkaufen", dict(a, sell_up_to="Legendary"), companion_cap),
+        ("Begleiter-Deckel 0 (keine Begleiter ausgerüstet)", a, 0.0),
     ]
     for nm, aa, cap in variants:
         g2 = Game(cfg, cap)
-        rr = simulate(g2, PLAYERS[1][1], False, aa)
+        rr = simulate(g2, main_minutes, False, aa)
         w(
-            f"| {nm} | {fmt_days(rr.first_median_day['Legendary'])} | {fmt_days(rr.first_median_day['Mythic'])} | "
-            f"{fmt_num(rr.luck[90], 0)} | {fmt_num(rr.lexicon[90]['species'], 0)} | {fmt_int(rr.balance[30])} |"
+            f"| {nm} | {when_rarity(rr, 'Epic')} | {when_rarity(rr, 'Legendary')} | {when_rarity(rr, 'Mythic')} | {when_rarity(rr, 'Secret')} | "
+            f"{fmt_when(rr.first_variant_day['Rainbow'], rr.first_variant_hours['Rainbow'])} | {when_tuple(rr.luck_cap_when)} | {when_tuple(rr.hybrid_first_when)} | "
+            f"{when_tuple(rr.gross_when.get('MegaPack', (math.inf, math.inf)))} |"
         )
     w("")
     w("<!-- SIM:END -->")
@@ -887,6 +1120,7 @@ def main() -> None:
     ap.add_argument("--companion-cap", type=float, default=None, help="Begleiter-Deckel überschreiben (Sensitivität)")
     ap.add_argument("--draw-share", type=float, default=None, help="Anteil der Spielzeit am Portal (0..1)")
     ap.add_argument("--win-rate", type=float, default=None, help="Siegquote (0..1)")
+    ap.add_argument("--no-playtime", action="store_true", help="ohne Spielzeit-Belohnungen rechnen")
     args = ap.parse_args()
 
     a = dict(ASSUMPTIONS)
@@ -894,6 +1128,8 @@ def main() -> None:
         a["draw_share"] = args.draw_share
     if args.win_rate is not None:
         a["win_rate"] = args.win_rate
+    if args.no_playtime:
+        a["playtime_rewards"] = False
     cfg = load_config(args.root)
     report = build_report(cfg, a, args.companion_cap)
     if args.write_doc:

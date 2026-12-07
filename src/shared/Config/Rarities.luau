@@ -9,7 +9,8 @@
 	- id                   Schlüssel (Common, Uncommon, Rare, Epic, Legendary, Mythic, Secret)
 	- displayName          Anzeigename auf Deutsch
 	- order                1 = häufigste, 7 = seltenste
-	- oneIn                Basis-Chance "1 zu N" (vom Designer festgelegt: bis 3 Milliarden).
+	- oneIn                Basis-Chance "1 zu N" (fast-paced 07.12.2026: bis 150 Mio., vorher bis 3 Milliarden;
+	                       Herleitung docs/balancing.md 15).
 	                       Ausnahme Common: Common ist der Rest (Fallback), dort ist oneIn
 	                       nur der Richtwert aus dem Prompt. Siehe Rarities.getBaseProbabilities().
 	- color                Farbe für Rahmen, Texte, Strahlen
@@ -67,7 +68,7 @@ local list: { RarityDef } = {
 		id = "Uncommon",
 		displayName = "Ungewöhnlich",
 		order = 2,
-		oneIn = 10,
+		oneIn = 5, -- fast-paced 07.12.2026: vorher 10
 		color = Color3.fromRGB(80, 200, 100),
 		rarityScore = 3,
 		sizeLabel = nil,
@@ -84,7 +85,7 @@ local list: { RarityDef } = {
 		id = "Rare",
 		displayName = "Selten",
 		order = 3,
-		oneIn = 100,
+		oneIn = 20, -- fast-paced 07.12.2026: vorher 100
 		color = Color3.fromRGB(60, 140, 255),
 		rarityScore = 10,
 		sizeLabel = "GROSS",
@@ -101,7 +102,7 @@ local list: { RarityDef } = {
 		id = "Epic",
 		displayName = "Episch",
 		order = 4,
-		oneIn = 5000,
+		oneIn = 50, -- fast-paced 07.12.2026: vorher 5'000
 		color = Color3.fromRGB(165, 85, 235),
 		rarityScore = 35,
 		sizeLabel = "RIESIG",
@@ -118,7 +119,7 @@ local list: { RarityDef } = {
 		id = "Legendary",
 		displayName = "Legendär",
 		order = 5,
-		oneIn = 300000, -- 300 Tausend
+		oneIn = 5000, -- fast-paced 07.12.2026: vorher 300'000
 		color = Color3.fromRGB(255, 196, 40),
 		rarityScore = 120,
 		sizeLabel = "GIGANTISCH",
@@ -135,7 +136,7 @@ local list: { RarityDef } = {
 		id = "Mythic",
 		displayName = "Mythisch",
 		order = 6,
-		oneIn = 300000000, -- 300 Millionen
+		oneIn = 3000000, -- fast-paced 07.12.2026: vorher 300 Mio.
 		color = Color3.fromRGB(235, 55, 55),
 		rarityScore = 500,
 		sizeLabel = "TITANISCH",
@@ -152,7 +153,7 @@ local list: { RarityDef } = {
 		id = "Secret",
 		displayName = "Secret",
 		order = 7,
-		oneIn = 3000000000, -- 3 Milliarden
+		oneIn = 150000000, -- fast-paced 07.12.2026: vorher 3 Mrd.
 		color = Color3.fromRGB(255, 90, 210), -- Anzeige zusätzlich als Regenbogen-Verlauf
 		rarityScore = 2500,
 		sizeLabel = "KOLOSSAL",

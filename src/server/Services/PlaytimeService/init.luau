@@ -1,0 +1,1287 @@
+--!strict
+--[[
+	PlaytimeService – Spielzeit-Belohnungen (Designer-Entscheid "fast-paced", 07.12.2026).
+
+	Der SERVER zählt und entscheidet alles. Der Client meldet nur "ich bin aktiv" (gedrosselt) und zeigt an.
+
+	Regeln (Konfig: src/shared/Config/PlaytimeRewards.luau, Doku: docs/systeme/PlaytimeRewards.md):
+	- Pro UTC-Tag (os.time() // dayLengthSeconds) gibt es nach `minutes` Minuten AKTIVER Spielzeit je eine
+	  Belohnung (PlaytimeRewards.rewards). Aktiv = Eingabe (Remote Playtime.Activity) oder Bewegung des
+	  HumanoidRootPart (Server prüft selbst) in den letzten `afkSeconds`.
+	- Der Zähler setzt sich nur beim Wechsel des UTC-Tages zurück, nicht beim Neubeitritt. Wer über
+	  Mitternacht UTC spielt, wechselt live in den neuen Tag.
+	- Verdiente, nicht abgeholte Belohnungen des alten Tages kommen beim Tageswechsel ins Abhol-Fach
+	  (profile.mailbox). Dinos, die wegen vollem Inventar nicht passen, ebenso. Gleichartige Einträge werden
+	  zusammengelegt (Dino je Seltenheit, Trank je ID, Boost je Gamepass, Währung). Das Abhol-Fach wird beim
+	  Beitritt und bei jedem Abholen ausgeliefert, soweit Platz ist.
+	- Belohnungsarten: "Dino" (zufällige Art der Seltenheit aus allen Portalen, Variante None, Level 1, über
+	  Data.addDino: Lexikon trägt der Spielstand selbst ein, Bestenlisten/Lexikon reagieren auf "dinos"),
+	  "Potion" (Data.addPotionTime, sofort aktiv), "Currency" (Data.addCurrency), "Boost" (Gamepass AUF ZEIT:
+	  Trank-Eintrag boostPotionPrefix .. passKey; DrawService wertet ihn wie den Gamepass).
+	- Doppel-Abholung: Server prüft Tag + claimed, Remote gedrosselt, Prüfen und Vergeben ohne Warten (unteilbar).
+	- Speichern: Sekunden im Speicher zählen, alle saveIntervalSeconds, beim Abholen, beim Tageswechsel und beim
+	  Verlassen (ProfileReleasing / PlayerRemoving) per Data.update ins Profil schreiben.
+
+	Öffentliche Funktionen (Vertrag docs/SCHNITTSTELLEN.md, "Ergänzungen fast-paced (07.12.2026)"):
+	  PlaytimeService.getState(player): { ... }?          Stand wie Remote Playtime.State
+	  PlaytimeService.claim(player, what): { ... }         what = minutes (Zahl) | "mailbox" | "all"; Antwort wie Playtime.Claim
+	  PlaytimeService.markActive(player)                   Aktivität melden (z. B. aus anderen Diensten)
+	  PlaytimeService.isBoostActive(player, passKey): boolean
+	  PlaytimeService.getBoostExpiry(player, passKey): number   Server-Unixzeit, 0 = kein Boost
+	  PlaytimeService.flush(player)                        gezählte Sekunden jetzt ins Profil schreiben
+
+	Remotes (System "Playtime", über Shared.Net): State (Server -> Client), GetState (Func), Claim (Func),
+	Activity (Client -> Server). Felder: docs/systeme/PlaytimeRewards.md.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ConfigFolder = Shared:WaitForChild("Config")
+local Config: any = require(ConfigFolder :: ModuleScript)
+-- Nicht in Config/init.luau eingetragen (Ordnerregel): direkt laden.
+local PlaytimeRewards: any = require(ConfigFolder:WaitForChild("PlaytimeRewards") :: ModuleScript)
+local Limited: any = require(ConfigFolder:WaitForChild("Limited") :: ModuleScript)
+local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
+local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
+-- Spielstand-Dienst. Startet sich beim ersten require selbst.
+local Data: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
+
+local Rarities = Config.Rarities
+local Portals = Config.Portals
+local Luck = Config.Luck
+local Economy = Config.Economy
+local Monetization = Config.Monetization
+
+local SYSTEM = "Playtime"
+
+local PlaytimeService = {}
+
+---------------------------------------------------------------------------
+-- Konfiguration (mit Ersatzwerten, falls ein Feld fehlt)
+---------------------------------------------------------------------------
+
+local function num(value: any, default: number): number
+	if type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge then
+		return value
+	end
+	return default
+end
+
+local function isInteger(value: any): boolean
+	return type(value) == "number" and value == value and value % 1 == 0 and math.abs(value) <= 9007199254740991
+end
+
+local function isIdString(value: any): boolean
+	return type(value) == "string" and #value >= 1 and #value <= 64 and string.match(value, "^[%w_]+$") ~= nil
+end
+
+local ENABLED = PlaytimeRewards.enabled ~= false
+local DAY_LENGTH = math.max(math.floor(num(PlaytimeRewards.dayLengthSeconds, 86400)), 60)
+local AFK_SECONDS = math.max(num(PlaytimeRewards.afkSeconds, 300), 10)
+local BOOST_PREFIX: string = if type(PlaytimeRewards.boostPotionPrefix) == "string"
+	then PlaytimeRewards.boostPotionPrefix
+	else "Boost_"
+local MAILBOX_MAX = math.max(math.floor(num(PlaytimeRewards.mailboxMax, 50)), 1)
+local ENTRY_MAX_COUNT = math.max(math.floor(num(PlaytimeRewards.mailboxEntryMaxCount, 1000)), 1)
+local TICK_SECONDS = math.max(num(PlaytimeRewards.tickSeconds, 1), 0.25)
+local MAX_TICK_SECONDS = math.max(num(PlaytimeRewards.maxTickSeconds, 5), TICK_SECONDS)
+local SAVE_INTERVAL = math.max(num(PlaytimeRewards.saveIntervalSeconds, 30), 5)
+local SYNC_INTERVAL = math.max(num(PlaytimeRewards.stateSyncSeconds, 30), 5)
+local MOVE_CHECK_SECONDS = math.max(num(PlaytimeRewards.movementCheckSeconds, 5), 1)
+local MOVE_MIN_STUDS = math.max(num(PlaytimeRewards.movementMinStuds, 2), 0.1)
+local ACTIVITY_RATE = math.max(num(PlaytimeRewards.activityRatePerSecond, 0.1), 0.01)
+local CLAIM_RATE = math.max(num(PlaytimeRewards.claimRatePerSecond, 2), 0.1)
+local GETSTATE_RATE = math.max(num(PlaytimeRewards.getStateRatePerSecond, 2), 0.1)
+-- Grenzen wie im Spielstand (DataConfig: MaxPotionSeconds 365 Tage, Währung).
+local MAX_POTION_SECONDS = 365 * 24 * 60 * 60
+local MAX_ENTRY_AMOUNT = 1e12
+local MAX_PENDING_MESSAGES = 20
+
+local texts: { [string]: any } = if type(PlaytimeRewards.texts) == "table" then PlaytimeRewards.texts else {}
+
+local function fill(template: string, values: { [string]: any }?): string
+	local map = values or {}
+	return (string.gsub(template, "{(%w+)}", function(key: string): string
+		local value = map[key]
+		if value == nil then
+			return "{" .. key .. "}"
+		end
+		return tostring(value)
+	end))
+end
+
+local function text(key: string, values: { [string]: any }?): string
+	local template = texts[key]
+	if type(template) ~= "string" then
+		return key
+	end
+	return fill(template, values)
+end
+
+---------------------------------------------------------------------------
+-- Belohnungen (geprüft beim Start)
+---------------------------------------------------------------------------
+
+type Reward = {
+	minutes: number,
+	kind: string,
+	label: string,
+	rarity: string?,
+	potionId: string?,
+	passKey: string?,
+	seconds: number?,
+	amount: number?,
+}
+
+local rewards: { Reward } = {}
+local rewardByMinutes: { [number]: Reward } = {}
+
+local function isAllowedBoost(passKey: any): boolean
+	local allowed = PlaytimeRewards.allowedBoostPasses
+	return type(passKey) == "string" and type(allowed) == "table" and table.find(allowed, passKey) ~= nil
+end
+
+local function checkReward(raw: any): (Reward?, string?)
+	if type(raw) ~= "table" then
+		return nil, "keine Tabelle"
+	end
+	local minutes = raw.minutes
+	if not isInteger(minutes) or minutes < 1 or minutes > 1440 then
+		return nil, "minutes muss eine ganze Zahl von 1 bis 1440 sein"
+	end
+	local kind = raw.kind
+	local label: string = if type(raw.label) == "string" and raw.label ~= "" then raw.label else tostring(kind)
+	local reward: Reward = { minutes = minutes, kind = tostring(kind), label = label }
+	if kind == "Dino" then
+		if type(raw.rarity) ~= "string" or Rarities.get(raw.rarity) == nil then
+			return nil, `unbekannte Seltenheit {tostring(raw.rarity)}`
+		end
+		reward.rarity = raw.rarity
+	elseif kind == "Potion" then
+		local potionId = raw.potionId or PlaytimeRewards.defaultPotionId or Luck.potion.id
+		if not isIdString(potionId) then
+			return nil, `ungültige potionId {tostring(potionId)}`
+		end
+		if not isInteger(raw.seconds) or raw.seconds < 1 or raw.seconds > MAX_POTION_SECONDS then
+			return nil, "seconds fehlt oder ungültig"
+		end
+		reward.potionId = potionId
+		reward.seconds = raw.seconds
+	elseif kind == "Boost" then
+		if not isAllowedBoost(raw.passKey) then
+			return nil, `passKey {tostring(raw.passKey)} steht nicht in allowedBoostPasses`
+		end
+		if not isIdString(BOOST_PREFIX .. raw.passKey) then
+			return nil, "boostPotionPrefix .. passKey ist keine gültige Trank-ID"
+		end
+		if not isInteger(raw.seconds) or raw.seconds < 1 or raw.seconds > MAX_POTION_SECONDS then
+			return nil, "seconds fehlt oder ungültig"
+		end
+		reward.passKey = raw.passKey
+		reward.seconds = raw.seconds
+	elseif kind == "Currency" then
+		if not isInteger(raw.amount) or raw.amount < 1 or raw.amount > MAX_ENTRY_AMOUNT then
+			return nil, "amount fehlt oder ungültig"
+		end
+		reward.amount = raw.amount
+	else
+		return nil, `unbekannte Art {tostring(kind)}`
+	end
+	return reward, nil
+end
+
+local function validateRewards()
+	table.clear(rewards)
+	table.clear(rewardByMinutes)
+	local list = PlaytimeRewards.rewards
+	if type(list) ~= "table" then
+		warn("[PlaytimeService] PlaytimeRewards.rewards fehlt – keine Belohnungen.")
+		return
+	end
+	for index, raw in list do
+		local reward, why = checkReward(raw)
+		if reward == nil then
+			warn(`[PlaytimeService] rewards[{index}] wird ignoriert: {why}`)
+		elseif rewardByMinutes[reward.minutes] ~= nil then
+			warn(`[PlaytimeService] rewards[{index}]: minutes = {reward.minutes} doppelt – wird ignoriert.`)
+		else
+			rewardByMinutes[reward.minutes] = reward
+			table.insert(rewards, reward)
+		end
+	end
+	table.sort(rewards, function(a: Reward, b: Reward): boolean
+		return a.minutes < b.minutes
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Andere Dienste (verzögert, pcall)
+---------------------------------------------------------------------------
+
+local function getService(name: string): any
+	local parent = script.Parent
+	if parent == nil then
+		return nil
+	end
+	local instance = parent:FindFirstChild(name)
+	if instance == nil or not instance:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, result = pcall(require, instance :: ModuleScript)
+	if ok and type(result) == "table" then
+		return result
+	end
+	return nil
+end
+
+--- DrawService soll Glück und Zieh-Zustand neu schicken (Boost/Trank begonnen). Wartet nie.
+local function refreshDraw(player: Player)
+	local draw = getService("DrawService")
+	if draw and type(draw.refreshPlayer) == "function" then
+		local ok, err = pcall(draw.refreshPlayer, player)
+		if not ok then
+			warn(`[PlaytimeService] DrawService.refreshPlayer: {err}`)
+		end
+	end
+end
+
+--- Besitzt der Spieler den Gamepass schon? Nur für den Meldungstext. Standard false.
+local function ownsPass(player: Player, key: string): boolean
+	local service = getService("MonetizationService")
+	if service and type(service.ownsPass) == "function" then
+		local ok, result = pcall(service.ownsPass, player, key)
+		return ok and result == true
+	end
+	return false
+end
+
+local function saveSoon(player: Player)
+	task.spawn(function()
+		local ok, err = pcall(Data.saveNow, player)
+		if not ok then
+			warn(`[PlaytimeService] saveNow für {player.Name}: {err}`)
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Dino-Arten nach Seltenheit (alle Portale, gefiltert nach Config/Limited – wie DrawService)
+---------------------------------------------------------------------------
+
+local rng = Random.new()
+local speciesPool: { [string]: { string } } = {}
+local speciesSignature: string? = nil
+
+local function getSpeciesPool(): { [string]: { string } }
+	local now = os.time()
+	local signature = Limited.signature(now)
+	if signature == speciesSignature then
+		return speciesPool
+	end
+	local byRarity: { [string]: { string } } = {}
+	local seen: { [string]: boolean } = {}
+	local function add(id: string)
+		if seen[id] then
+			return
+		end
+		local rarity = GameData.getRarity(id)
+		if type(rarity) ~= "string" or Rarities.get(rarity) == nil then
+			return
+		end
+		seen[id] = true
+		local list = byRarity[rarity]
+		if list == nil then
+			list = {}
+			byRarity[rarity] = list
+		end
+		table.insert(list, id)
+	end
+	for _, portal in Portals.list do
+		for _, id in portal.dinoIds do
+			if Limited.isAvailable(id, now) then
+				add(id)
+			end
+		end
+	end
+	-- Limitierte Dinos, die in ihrem Zeitraum zusätzlich in einem Portal liegen (wie DrawService.buildPools)
+	for id in Limited.dinos do
+		if #Limited.extraPortals(id, now) > 0 then
+			add(id)
+		end
+	end
+	for _, list in byRarity do
+		table.sort(list)
+	end
+	speciesPool = byRarity
+	speciesSignature = signature
+	return byRarity
+end
+
+--- Zufällige Art der Seltenheit. Hat die Seltenheit keine Art: nächst häufigere Stufe.
+--- Rückgabe: (dinoId, tatsächliche Seltenheit) oder (nil, Seltenheit).
+local function pickSpecies(rarityId: string): (string?, string)
+	local def = Rarities.get(rarityId)
+	if def == nil then
+		return nil, rarityId
+	end
+	local pool = getSpeciesPool()
+	for order = def.order, 1, -1 do
+		local id = Rarities.list[order].id
+		local list = pool[id]
+		if list and #list > 0 then
+			return list[rng:NextInteger(1, #list)], id
+		end
+	end
+	return nil, rarityId
+end
+
+local function dinoName(dinoId: string): string
+	local def = Config.Dinos.get(dinoId)
+	if def then
+		return def.displayName
+	end
+	local hybrid = Config.Hybrids.get(dinoId)
+	if hybrid then
+		return hybrid.displayName
+	end
+	return dinoId
+end
+
+local function rarityName(rarityId: string): string
+	local def = Rarities.get(rarityId)
+	return if def then def.displayName else rarityId
+end
+
+---------------------------------------------------------------------------
+-- Abhol-Fach (reine Listen-Helfer)
+---------------------------------------------------------------------------
+
+local function entryKey(entry: any): string
+	return `{tostring(entry.kind)}|{tostring(entry.rarity or entry.potionId or entry.passKey or "")}`
+end
+
+local function rewardToEntry(reward: Reward): { [string]: any }
+	if reward.kind == "Dino" then
+		return { kind = "Dino", rarity = reward.rarity, count = 1 }
+	elseif reward.kind == "Potion" then
+		return { kind = "Potion", potionId = reward.potionId, seconds = reward.seconds }
+	elseif reward.kind == "Boost" then
+		return { kind = "Boost", passKey = reward.passKey, seconds = reward.seconds }
+	end
+	return { kind = "Currency", amount = reward.amount }
+end
+
+--- Legt `entry` ins Abhol-Fach `list` (gleichartiger Eintrag wird zusammengelegt). Ändert `list`.
+--- false = Fach voll (mailboxMax Einträge und kein gleichartiger).
+local function mergeEntry(list: { any }, entry: { [string]: any }): boolean
+	local key = entryKey(entry)
+	for _, existing in list do
+		if type(existing) == "table" and entryKey(existing) == key then
+			if entry.kind == "Dino" then
+				existing.count = math.min(math.floor(num(existing.count, 0)) + math.floor(num(entry.count, 1)), ENTRY_MAX_COUNT)
+			elseif entry.kind == "Currency" then
+				existing.amount = math.min(math.floor(num(existing.amount, 0)) + math.floor(num(entry.amount, 0)), MAX_ENTRY_AMOUNT)
+			else
+				existing.seconds =
+					math.min(math.floor(num(existing.seconds, 0)) + math.floor(num(entry.seconds, 0)), MAX_POTION_SECONDS)
+			end
+			return true
+		end
+	end
+	if #list >= MAILBOX_MAX then
+		return false
+	end
+	table.insert(list, table.clone(entry))
+	return true
+end
+
+--- Anzahl Dinge im Abhol-Fach (Dinos zählen einzeln).
+local function countMailbox(profile: any): number
+	local count = 0
+	if type(profile.mailbox) ~= "table" then
+		return 0
+	end
+	for _, entry in profile.mailbox do
+		if type(entry) == "table" then
+			if entry.kind == "Dino" then
+				count += math.max(math.floor(num(entry.count, 1)), 0)
+			else
+				count += 1
+			end
+		end
+	end
+	return count
+end
+
+---------------------------------------------------------------------------
+-- Vergeben (wartet nie)
+---------------------------------------------------------------------------
+
+type Flags = { refreshDraw: boolean }
+
+local function minutesText(seconds: number): number
+	return math.max(math.floor(seconds / 60 + 0.5), 1)
+end
+
+--[[
+	Liefert einen Eintrag aus (Belohnung oder Abhol-Fach). Wartet nie.
+	Rückgabe: (ausgeliefert, Fehlercode?). Dino: Anzahl ausgelieferter Dinos (höchstens freie Plätze),
+	sonst 1 (ausgeliefert) oder 0. Fehlercodes: "inventoryFull", "failed".
+]]
+local function grantEntry(player: Player, entry: any, label: string?, messages: { string }, flags: Flags): (number, string?)
+	local kind = entry.kind
+	if kind == "Dino" then
+		local wanted = math.max(math.floor(num(entry.count, 1)), 0)
+		if wanted == 0 then
+			return 0, nil
+		end
+		local free = Data.getFreeSlots(player)
+		local count = math.min(wanted, free)
+		if count <= 0 then
+			return 0, "inventoryFull"
+		end
+		local delivered = 0
+		for _ = 1, count do
+			local dinoId, rarity = pickSpecies(if type(entry.rarity) == "string" then entry.rarity else "Common")
+			if dinoId == nil then
+				warn(`[PlaytimeService] Keine Dino-Art für Seltenheit {tostring(entry.rarity)} – Konfiguration prüfen.`)
+				return delivered, "failed"
+			end
+			-- Wie DrawService: Data.addDino trägt den Dino selbst ins Lexikon ein; Lexikon- und
+			-- Bestenlisten-Dienst reagieren auf ProfileChanged "dinos". Kein Zug: totalDraws bleibt.
+			local ok, uid, err, isNew = pcall(Data.addDino, player, { dinoId = dinoId, variant = "None", level = 1 })
+			if not ok or uid == nil then
+				local code = if ok then tostring(err) else "error"
+				if code ~= "inventoryFull" then
+					warn(`[PlaytimeService] addDino({dinoId}) für {player.Name} abgelehnt: {if ok then code else tostring(uid)}`)
+				end
+				return delivered, if code == "inventoryFull" then "inventoryFull" else "failed"
+			end
+			delivered += 1
+			table.insert(
+				messages,
+				text(if isNew == true then "gotDinoNew" else "gotDino", {
+					label = label or text("mailboxLabel"),
+					name = `{dinoName(dinoId)} ({rarityName(rarity)})`,
+				})
+			)
+		end
+		return delivered, nil
+	elseif kind == "Potion" or kind == "Boost" then
+		local seconds = math.floor(num(entry.seconds, 0))
+		if seconds < 1 then
+			return 0, "failed"
+		end
+		seconds = math.min(seconds, MAX_POTION_SECONDS)
+		local potionId: string
+		local name: string
+		local owned = false
+		if kind == "Boost" then
+			if not isAllowedBoost(entry.passKey) then
+				warn(`[PlaytimeService] Boost {tostring(entry.passKey)} ist nicht (mehr) erlaubt – bleibt liegen.`)
+				return 0, "failed"
+			end
+			potionId = BOOST_PREFIX .. entry.passKey
+			local pass = Monetization.gamepassByKey and Monetization.gamepassByKey[entry.passKey]
+			name = if pass then pass.displayName else entry.passKey
+			owned = ownsPass(player, entry.passKey)
+		else
+			potionId = if type(entry.potionId) == "string"
+				then entry.potionId
+				else (PlaytimeRewards.defaultPotionId or Luck.potion.id)
+			local isLuckPotion = type(Luck.potion.potionIds) == "table" and table.find(Luck.potion.potionIds, potionId) ~= nil
+			name = if isLuckPotion then text("potionName") else potionId
+		end
+		local ok, expiresAt, err = pcall(Data.addPotionTime, player, potionId, seconds)
+		if not ok or expiresAt == nil then
+			warn(`[PlaytimeService] addPotionTime({potionId}) für {player.Name}: {if ok then tostring(err) else tostring(expiresAt)}`)
+			return 0, "failed"
+		end
+		flags.refreshDraw = true
+		local key = if kind == "Potion" then "gotPotion" elseif owned then "gotBoostOwned" else "gotBoost"
+		table.insert(messages, text(key, { name = name, minutes = minutesText(seconds) }))
+		return 1, nil
+	elseif kind == "Currency" then
+		local amount = math.floor(num(entry.amount, 0))
+		if amount < 1 then
+			return 0, "failed"
+		end
+		local ok, success, err = pcall(Data.addCurrency, player, amount)
+		if not ok or success ~= true then
+			warn(`[PlaytimeService] addCurrency({amount}) für {player.Name}: {if ok then tostring(err) else tostring(success)}`)
+			return 0, "failed"
+		end
+		table.insert(
+			messages,
+			text("gotCurrency", { amount = Luck.formatInteger(amount), currency = Economy.currency.displayName })
+		)
+		return 1, nil
+	end
+	warn(`[PlaytimeService] Unbekannte Art im Abhol-Fach: {tostring(kind)}`)
+	return 0, "failed"
+end
+
+---------------------------------------------------------------------------
+-- Zustand pro Spieler (nur Arbeitsspeicher)
+---------------------------------------------------------------------------
+
+type PlayerState = {
+	--- Profil geladen und Tag geprüft: ab jetzt wird gezählt.
+	ready: boolean,
+	--- Gezählte, noch nicht ins Profil geschriebene Sekunden (mit Bruchteil).
+	pending: number,
+	--- os.clock()-Zeiten
+	lastTick: number,
+	lastActivity: number,
+	lastMoveCheck: number,
+	lastFlush: number,
+	lastSync: number,
+	lastPosition: Vector3?,
+	afk: boolean,
+	--- "bereit"-Meldung schon geschickt (minutes), gilt für `notifiedDay`.
+	notifiedDay: number,
+	notified: { [number]: boolean },
+	--- Client hat GetState gefragt, hört also zu. Vorher werden Meldungen gesammelt.
+	clientReady: boolean,
+	pendingMessages: { string },
+}
+
+local states: { [Player]: PlayerState } = {}
+local remotes: { [string]: any } = {}
+
+local function newState(player: Player): PlayerState
+	local existing = states[player]
+	if existing then
+		return existing
+	end
+	local now = os.clock()
+	local st: PlayerState = {
+		ready = false,
+		pending = 0,
+		lastTick = now,
+		lastActivity = now,
+		lastMoveCheck = now,
+		lastFlush = now,
+		lastSync = now,
+		lastPosition = nil,
+		afk = false,
+		notifiedDay = -1,
+		notified = {},
+		clientReady = false,
+		pendingMessages = {},
+	}
+	states[player] = st
+	return st
+end
+
+local function getProfile(player: Player): any
+	local ok, profile = pcall(Data.getProfile, player)
+	if ok and type(profile) == "table" and type(profile.playtime) == "table" then
+		return profile
+	end
+	return nil
+end
+
+local function currentDay(): number
+	return os.time() // DAY_LENGTH
+end
+
+local function isClaimed(profile: any, minutes: number): boolean
+	return type(profile.playtime.claimed) == "table" and table.find(profile.playtime.claimed, minutes) ~= nil
+end
+
+--- Aktive Sekunden des Tages: Profil + noch nicht geschriebene.
+local function totalSeconds(profile: any, st: PlayerState): number
+	return math.floor(num(profile.playtime.seconds, 0) + st.pending)
+end
+
+--- Schreibt die gezählten ganzen Sekunden ins Profil (Data.update, wartet nie).
+local function flush(player: Player, st: PlayerState)
+	st.lastFlush = os.clock()
+	local whole = math.floor(st.pending)
+	if whole <= 0 then
+		return
+	end
+	local ok, applied = Data.update(player, function(p: any)
+		local playtime = p.playtime
+		playtime.seconds = math.clamp(math.floor(num(playtime.seconds, 0)) + whole, 0, DAY_LENGTH)
+		return true
+	end)
+	if ok and applied == true then
+		st.pending -= whole
+	end
+end
+
+--[[
+	Tageswechsel (UTC): verdiente, nicht abgeholte Belohnungen des alten Tages ins Abhol-Fach, dann
+	Zähler zurücksetzen. Unteilbar (ein Data.update). Rückgabe: true, wenn gewechselt wurde.
+	Ein Profil-Tag in der Zukunft (Server-Uhren) wird nie zurückgesetzt.
+]]
+local function ensureDay(player: Player, st: PlayerState, messages: { string }?): boolean
+	local profile = getProfile(player)
+	if profile == nil then
+		return false
+	end
+	local today = currentDay()
+	if num(profile.playtime.day, 0) >= today then
+		return false
+	end
+	-- Bisher gezählte Sekunden gehören zum alten Tag.
+	flush(player, st)
+	local moved = 0
+	local lost = 0
+	local ok, applied = Data.update(player, function(p: any)
+		local playtime = p.playtime
+		if num(playtime.day, 0) >= today then
+			return false
+		end
+		if num(playtime.day, 0) > 0 then
+			local seconds = num(playtime.seconds, 0)
+			for _, reward in rewards do
+				if seconds >= reward.minutes * 60 and table.find(playtime.claimed, reward.minutes) == nil then
+					if mergeEntry(p.mailbox, rewardToEntry(reward)) then
+						moved += 1
+					else
+						lost += 1
+					end
+				end
+			end
+		end
+		playtime.day = today
+		playtime.seconds = 0
+		playtime.claimed = {}
+		return true
+	end)
+	st.pending = 0
+	if lost > 0 then
+		warn(`[PlaytimeService] {player.Name}: Abhol-Fach voll ({MAILBOX_MAX}) – {lost} Belohnung(en) vom alten Tag verfallen.`)
+	end
+	if moved > 0 then
+		-- nach dem laufenden (unteilbaren) Abschnitt speichern
+		task.defer(function()
+			pcall(Data.saveNow, player)
+		end)
+		if messages then
+			table.insert(messages, text("movedToMailbox"))
+		end
+	end
+	return ok and applied == true
+end
+
+--- Meldet einmal pro Tag und Belohnung, dass sie bereit ist. Rückgabe: Texte der neu bereiten.
+local function collectNewlyReady(player: Player, st: PlayerState): { string }
+	local labels: { string } = {}
+	if not ENABLED then
+		return labels
+	end
+	local profile = getProfile(player)
+	if profile == nil then
+		return labels
+	end
+	local day = num(profile.playtime.day, 0)
+	if st.notifiedDay ~= day then
+		st.notifiedDay = day
+		st.notified = {}
+	end
+	local total = totalSeconds(profile, st)
+	for _, reward in rewards do
+		if not st.notified[reward.minutes] and total >= reward.minutes * 60 and not isClaimed(profile, reward.minutes) then
+			st.notified[reward.minutes] = true
+			table.insert(labels, reward.label)
+		end
+	end
+	return labels
+end
+
+---------------------------------------------------------------------------
+-- Stand für den Client
+---------------------------------------------------------------------------
+
+local function buildState(player: Player, st: PlayerState?): { [string]: any }
+	local profile = getProfile(player)
+	if profile == nil or st == nil or not st.ready then
+		return { enabled = ENABLED, loaded = false, serverTime = os.time() }
+	end
+	local playtime = profile.playtime
+	local total = totalSeconds(profile, st)
+	local list = {}
+	local readyCount = 0
+	local claimedCount = 0
+	local nextReward: Reward? = nil
+	for _, reward in rewards do
+		local status: string
+		if isClaimed(profile, reward.minutes) then
+			status = "claimed"
+			claimedCount += 1
+		elseif total >= reward.minutes * 60 then
+			status = "ready"
+			readyCount += 1
+		else
+			status = "locked"
+			if nextReward == nil then
+				nextReward = reward
+			end
+		end
+		table.insert(list, { minutes = reward.minutes, label = reward.label, kind = reward.kind, status = status })
+	end
+	local day = num(playtime.day, 0)
+	return {
+		enabled = ENABLED,
+		loaded = true,
+		day = day,
+		seconds = total,
+		afk = st.afk,
+		afkSeconds = AFK_SECONDS,
+		counting = ENABLED and not st.afk,
+		rewards = list,
+		total = #rewards,
+		readyCount = if ENABLED then readyCount else 0,
+		claimedCount = claimedCount,
+		nextMinutes = if nextReward then nextReward.minutes else nil,
+		nextLabel = if nextReward then nextReward.label else nil,
+		nextIn = if nextReward then math.max(nextReward.minutes * 60 - total, 0) else nil,
+		mailboxCount = countMailbox(profile),
+		dayEndsIn = math.max((day + 1) * DAY_LENGTH - os.time(), 0),
+		serverTime = os.time(),
+	}
+end
+
+local function bufferMessages(st: PlayerState, list: { string })
+	for _, message in list do
+		if #st.pendingMessages >= MAX_PENDING_MESSAGES then
+			table.remove(st.pendingMessages, 1)
+		end
+		table.insert(st.pendingMessages, message)
+	end
+end
+
+--- Schickt den Stand (mit neu bereiten Belohnungen und Meldungen). Hört der Client noch nicht zu,
+--- werden Meldungen gesammelt und mit der Antwort auf GetState geschickt.
+local function pushState(player: Player, st: PlayerState, newlyReady: { string }?, messages: { string }?)
+	st.lastSync = os.clock()
+	if not st.clientReady then
+		if newlyReady then
+			local readyTexts = {}
+			for _, label in newlyReady do
+				table.insert(readyTexts, text("ready", { label = label }))
+			end
+			bufferMessages(st, readyTexts)
+		end
+		if messages then
+			bufferMessages(st, messages)
+		end
+		return
+	end
+	if remotes.State == nil or player.Parent ~= Players then
+		return
+	end
+	local payload = buildState(player, st)
+	if newlyReady and #newlyReady > 0 then
+		payload.newlyReady = newlyReady
+	end
+	if messages and #messages > 0 then
+		payload.messages = messages
+	end
+	remotes.State:FireClient(player, payload)
+end
+
+---------------------------------------------------------------------------
+-- Abholen
+---------------------------------------------------------------------------
+
+--- Liefert das Abhol-Fach aus, soweit Platz ist (wartet nie).
+--- Rückgabe: (etwas ausgeliefert, Dinos blieben wegen vollem Inventar liegen).
+local function deliverMailbox(player: Player, messages: { string }, flags: Flags): (boolean, boolean)
+	local profile = getProfile(player)
+	if profile == nil or type(profile.mailbox) ~= "table" or #profile.mailbox == 0 then
+		return false, false
+	end
+	local remaining: { any } = {}
+	local anyDelivered = false
+	local blocked = false
+	for _, raw in profile.mailbox do
+		if type(raw) ~= "table" then
+			continue
+		end
+		-- Kopie: die Profil-Tabelle selbst wird nur im Data.update unten ersetzt.
+		local entry = table.clone(raw)
+		local delivered, code = grantEntry(player, entry, nil, messages, flags)
+		if delivered > 0 then
+			anyDelivered = true
+		end
+		if entry.kind == "Dino" then
+			local left = math.max(math.floor(num(entry.count, 1)) - delivered, 0)
+			if left > 0 then
+				entry.count = left
+				table.insert(remaining, entry)
+				if code == "inventoryFull" then
+					blocked = true
+				end
+			end
+		elseif delivered == 0 then
+			-- nicht ausgeliefert (z. B. Fehler): liegen lassen, nichts verlieren
+			table.insert(remaining, entry)
+		end
+	end
+	if anyDelivered then
+		-- Direkt nach dem Vergeben, ohne Warten dazwischen: unteilbar.
+		Data.update(player, function(p: any)
+			p.mailbox = remaining
+		end)
+	end
+	return anyDelivered, blocked
+end
+
+--- Eine Belohnung des laufenden Tages abholen (wartet nie). Rückgabe: nil = Erfolg, sonst Fehlercode.
+local function claimReward(player: Player, st: PlayerState, reward: Reward, messages: { string }, flags: Flags): string?
+	local profile = getProfile(player)
+	if profile == nil then
+		return "notLoaded"
+	end
+	local day = num(profile.playtime.day, 0)
+	if isClaimed(profile, reward.minutes) then
+		return "alreadyClaimed"
+	end
+	if totalSeconds(profile, st) < reward.minutes * 60 then
+		return "notReady"
+	end
+	local entry = rewardToEntry(reward)
+
+	if entry.kind == "Dino" and Data.getFreeSlots(player) < 1 then
+		-- Inventar voll: ins Abhol-Fach und abhaken in EINEM Schritt.
+		local ok, applied = Data.update(player, function(p: any)
+			local playtime = p.playtime
+			if num(playtime.day, 0) ~= day or table.find(playtime.claimed, reward.minutes) ~= nil then
+				return false
+			end
+			if not mergeEntry(p.mailbox, entry) then
+				return false
+			end
+			table.insert(playtime.claimed, reward.minutes)
+			return true
+		end)
+		if not ok or applied ~= true then
+			return "mailboxFull"
+		end
+		table.insert(messages, text("toMailbox", { label = reward.label }))
+		return nil
+	end
+
+	local delivered, code = grantEntry(player, entry, reward.label, messages, flags)
+	if delivered <= 0 then
+		return code or "failed"
+	end
+	-- Direkt nach dem Vergeben abhaken (kein Warten dazwischen: unteilbar).
+	Data.update(player, function(p: any)
+		if table.find(p.playtime.claimed, reward.minutes) == nil then
+			table.insert(p.playtime.claimed, reward.minutes)
+		end
+	end)
+	return nil
+end
+
+local function makeResult(ok: boolean, code: string, granted: { string }, state: { [string]: any }?): { [string]: any }
+	return {
+		ok = ok,
+		code = code,
+		message = if code == "ok" then nil else text(code),
+		granted = granted,
+		state = state,
+	}
+end
+
+--[[
+	Abholen. what = minutes (Zahl): diese Belohnung; "mailbox": nur das Abhol-Fach; "all": Abhol-Fach und alle
+	bereiten Belohnungen. Wartet nie. Rückgabe wie Remote Playtime.Claim:
+	{ ok, code, message?, granted = { Text, ... }, state }
+	code: "ok" | "notLoaded" | "disabled" | "invalid" | "notReady" | "alreadyClaimed" | "nothing" |
+	      "mailboxFull" | "inventoryFull" | "failed"  (ok = true mit anderem code: teilweise abgeholt)
+]]
+function PlaytimeService.claim(player: Player, what: any): { [string]: any }
+	local granted: { string } = {}
+	if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		return makeResult(false, "invalid", granted, nil)
+	end
+	local st = states[player]
+	if st == nil or not st.ready or not Data.isLoaded(player) then
+		return makeResult(false, "notLoaded", granted, nil)
+	end
+	local isNumber = type(what) == "number"
+	if not (isNumber and isInteger(what)) and what ~= "mailbox" and what ~= "all" then
+		return makeResult(false, "invalid", granted, buildState(player, st))
+	end
+
+	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
+	local dayMessages: { string } = {}
+	if ensureDay(player, st, dayMessages) then
+		table.insert(dayMessages, 1, text("newDay"))
+	end
+	flush(player, st)
+
+	local flags: Flags = { refreshDraw = false }
+	local anyOk = false
+	local problem: string? = nil
+
+	if what == "mailbox" or what == "all" then
+		local delivered, blocked = deliverMailbox(player, granted, flags)
+		if delivered then
+			anyOk = true
+		end
+		if blocked then
+			problem = "inventoryFull"
+		end
+	end
+
+	if what == "all" then
+		if ENABLED then
+			for _, reward in rewards do
+				local profile = getProfile(player)
+				if profile == nil then
+					problem = "notLoaded"
+					break
+				end
+				if not isClaimed(profile, reward.minutes) and totalSeconds(profile, st) >= reward.minutes * 60 then
+					local err = claimReward(player, st, reward, granted, flags)
+					if err == nil then
+						anyOk = true
+					else
+						problem = err
+					end
+				end
+			end
+		end
+	elseif isNumber then
+		if not ENABLED then
+			problem = "disabled"
+		else
+			local reward = rewardByMinutes[what]
+			if reward == nil then
+				problem = "invalid"
+			else
+				local err = claimReward(player, st, reward, granted, flags)
+				if err == nil then
+					anyOk = true
+				else
+					problem = err
+				end
+			end
+		end
+	end
+	-- ===== Ende unteilbar =====
+
+	if flags.refreshDraw then
+		refreshDraw(player)
+	end
+	if anyOk then
+		saveSoon(player)
+	end
+	for index, message in dayMessages do
+		table.insert(granted, index, message)
+	end
+	local code = problem or (if anyOk then "ok" else "nothing")
+	return makeResult(anyOk, code, granted, buildState(player, st))
+end
+
+---------------------------------------------------------------------------
+-- Öffentlich
+---------------------------------------------------------------------------
+
+--- Stand wie Remote Playtime.State (nil, wenn der Spieler unbekannt ist).
+function PlaytimeService.getState(player: Player): { [string]: any }?
+	local st = states[player]
+	if st == nil then
+		return nil
+	end
+	return buildState(player, st)
+end
+
+--- Aktivität melden (Eingabe, Bewegung, oder aus einem anderen Dienst). Wartet nie.
+function PlaytimeService.markActive(player: Player)
+	local st = states[player]
+	if st == nil then
+		return
+	end
+	st.lastActivity = os.clock()
+	if st.afk then
+		st.afk = false
+		if st.ready then
+			pushState(player, st, nil, nil)
+		end
+	end
+end
+
+--- Ablaufzeit des Zeit-Boosts für den Gamepass `passKey` (Server-Unixzeit, 0 = keiner).
+function PlaytimeService.getBoostExpiry(player: Player, passKey: string): number
+	if not isAllowedBoost(passKey) then
+		return 0
+	end
+	local ok, value = pcall(Data.getPotionExpiry, player, BOOST_PREFIX .. passKey)
+	return if ok then num(value, 0) else 0
+end
+
+--- true, solange der Zeit-Boost für den Gamepass `passKey` wirkt (kein echter Besitz).
+function PlaytimeService.isBoostActive(player: Player, passKey: string): boolean
+	return PlaytimeService.getBoostExpiry(player, passKey) > os.time()
+end
+
+--- Gezählte Sekunden jetzt ins Profil schreiben (wartet nie).
+function PlaytimeService.flush(player: Player)
+	local st = states[player]
+	if st and st.ready then
+		flush(player, st)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Takt: zählen, AFK, Tageswechsel, Speichern, Abgleich
+---------------------------------------------------------------------------
+
+local function getRootPosition(player: Player): Vector3?
+	local character = player.Character
+	if character == nil then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root.Position
+	end
+	return nil
+end
+
+local function tickPlayer(player: Player, st: PlayerState, now: number)
+	if not st.ready or not Data.isLoaded(player) then
+		st.lastTick = now
+		return
+	end
+	local dt = math.clamp(now - st.lastTick, 0, MAX_TICK_SECONDS)
+	st.lastTick = now
+	local dirty = false
+
+	-- Bewegung (grob): HumanoidRootPart weiter als MOVE_MIN_STUDS bewegt
+	-- STUDIO-TEST: Teleport (Portal, Kampf-Arena, Respawn) zählt auch als Bewegung; Stehen in der Zieh-UI ohne
+	-- Eingabe wird nach afkSeconds "Pausiert". Mit afkSeconds = 30 prüfen.
+	if now - st.lastMoveCheck >= MOVE_CHECK_SECONDS then
+		st.lastMoveCheck = now
+		local position = getRootPosition(player)
+		local last = st.lastPosition
+		if position and last and (position - last).Magnitude >= MOVE_MIN_STUDS then
+			st.lastActivity = now
+		end
+		if position then
+			st.lastPosition = position
+		end
+	end
+
+	local afk = now - st.lastActivity > AFK_SECONDS
+	if afk ~= st.afk then
+		st.afk = afk
+		dirty = true
+	end
+
+	-- Tageswechsel live (Mitternacht UTC)
+	-- STUDIO-TEST: mit dayLengthSeconds = 300 prüfen: Leiste springt live um, nicht abgeholte Stufen liegen
+	-- danach im Abhol-Fach (genau einmal), Countdown "Neue in" stimmt.
+	local messages: { string } = {}
+	if ensureDay(player, st, messages) then
+		table.insert(messages, 1, text("newDay"))
+		dirty = true
+	end
+
+	if ENABLED and not afk then
+		st.pending += dt
+	end
+
+	local newlyReady = collectNewlyReady(player, st)
+	if #newlyReady > 0 then
+		dirty = true
+	end
+
+	if now - st.lastFlush >= SAVE_INTERVAL then
+		flush(player, st)
+	end
+
+	if dirty or #messages > 0 or now - st.lastSync >= SYNC_INTERVAL then
+		pushState(
+			player,
+			st,
+			if #newlyReady > 0 then newlyReady else nil,
+			if #messages > 0 then messages else nil
+		)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Spieler
+---------------------------------------------------------------------------
+
+local function onProfileLoaded(player: Player)
+	if player.Parent ~= Players then
+		return
+	end
+	local st = newState(player)
+	if st.ready then
+		return
+	end
+	local now = os.clock()
+	st.ready = true
+	st.pending = 0
+	st.lastTick = now
+	st.lastActivity = now
+	st.lastFlush = now
+	st.lastMoveCheck = now
+	st.lastPosition = getRootPosition(player)
+	st.afk = false
+
+	local messages: { string } = {}
+	ensureDay(player, st, messages)
+	-- Abhol-Fach beim Beitritt ausliefern, soweit Platz ist.
+	local flags: Flags = { refreshDraw = false }
+	local delivered = deliverMailbox(player, messages, flags)
+	if flags.refreshDraw then
+		refreshDraw(player)
+	end
+	if delivered then
+		saveSoon(player)
+	end
+	local newlyReady = collectNewlyReady(player, st)
+	pushState(player, st, if #newlyReady > 0 then newlyReady else nil, if #messages > 0 then messages else nil)
+end
+
+--- Letzte Gelegenheit vor dem Speichern beim Verlassen: gezählte Sekunden schreiben (wartet nie).
+local function onProfileReleasing(player: Player)
+	local st = states[player]
+	if st and st.ready then
+		flush(player, st)
+	end
+end
+
+local function onPlayerAdded(player: Player)
+	newState(player)
+end
+
+local function onPlayerRemoving(player: Player)
+	local st = states[player]
+	if st and st.ready and Data.isLoaded(player) then
+		flush(player, st)
+	end
+	states[player] = nil
+end
+
+---------------------------------------------------------------------------
+-- Remote-Handler (Client schickt nur Wünsche; alles wird geprüft)
+---------------------------------------------------------------------------
+
+local function onActivity(player: Player)
+	if not Net.rateLimit(player, "Playtime.Activity", ACTIVITY_RATE) then
+		return
+	end
+	PlaytimeService.markActive(player)
+end
+
+local function onGetState(player: Player): any
+	if not Net.rateLimit(player, "Playtime.GetState", GETSTATE_RATE) then
+		return nil
+	end
+	if player.Parent ~= Players then
+		return nil
+	end
+	-- Zustand auch anlegen, wenn der Client vor dem Laden des Profils fragt: dann kommen alle späteren
+	-- Stände als Playtime.State.
+	-- STUDIO-TEST: Beitritt mit gefülltem Abhol-Fach: Meldungen kommen genau einmal (Puffer pendingMessages).
+	local st = newState(player)
+	st.clientReady = true
+	local payload = buildState(player, st)
+	if #st.pendingMessages > 0 then
+		payload.messages = st.pendingMessages
+		st.pendingMessages = {}
+	end
+	return payload
+end
+
+local function onClaim(player: Player, what: any): any
+	if not Net.rateLimit(player, "Playtime.Claim", CLAIM_RATE) then
+		return makeResult(false, "tooFast", {}, nil)
+	end
+	local st = states[player]
+	if st then
+		st.clientReady = true
+	end
+	PlaytimeService.markActive(player)
+	return PlaytimeService.claim(player, what)
+end
+
+---------------------------------------------------------------------------
+-- Lebenszyklus
+---------------------------------------------------------------------------
+
+function PlaytimeService:Init()
+	validateRewards()
+	remotes.State = Net.event(SYSTEM, "State")
+	remotes.GetState = Net.func(SYSTEM, "GetState")
+	remotes.Claim = Net.func(SYSTEM, "Claim")
+	remotes.Activity = Net.event(SYSTEM, "Activity")
+end
+
+function PlaytimeService:Start()
+	remotes.Activity.OnServerEvent:Connect(onActivity)
+	remotes.GetState.OnServerInvoke = function(player: Player): any
+		local ok, payload = pcall(onGetState, player)
+		if not ok then
+			warn(`[PlaytimeService] GetState für {player.Name}: {payload}`)
+			return nil
+		end
+		return payload
+	end
+	remotes.Claim.OnServerInvoke = function(player: Player, what: any): any
+		local ok, payload = pcall(onClaim, player, what)
+		if not ok then
+			warn(`[PlaytimeService] Claim für {player.Name}: {payload}`)
+			return makeResult(false, "failed", {}, nil)
+		end
+		return payload
+	end
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		onPlayerAdded(player)
+	end
+
+	Data.ProfileLoaded:Connect(function(player: Player)
+		local ok, err = pcall(onProfileLoaded, player)
+		if not ok then
+			warn(`[PlaytimeService] Beitritt {player.Name}: {err}`)
+		end
+	end)
+	Data.ProfileReleasing:Connect(function(player: Player)
+		local ok, err = pcall(onProfileReleasing, player)
+		if not ok then
+			warn(`[PlaytimeService] Verlassen {player.Name}: {err}`)
+		end
+	end)
+	for _, player in Players:GetPlayers() do
+		if Data.isLoaded(player) then
+			task.spawn(onProfileLoaded, player)
+		end
+	end
+
+	task.spawn(function()
+		while true do
+			task.wait(TICK_SECONDS)
+			local now = os.clock()
+			for player, st in states do
+				if player.Parent == Players then
+					local ok, err = pcall(tickPlayer, player, st, now)
+					if not ok then
+						warn(`[PlaytimeService] Takt {player.Name}: {err}`)
+					end
+				end
+			end
+		end
+	end)
+end
+
+return PlaytimeService

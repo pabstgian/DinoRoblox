@@ -7,13 +7,17 @@
 	Der Wert wird NIE an einen Client geschickt, nie als Attribut gesetzt und nie angezeigt.
 	UI-Code darf ihn weder anzeigen noch selbst ausrechnen.
 
-	    Dino-Stärke = Balance.strengthValue(Seltenheit, Level, Hybrid, Variante) × Fossil-Faktor
+	    Dino-Stärke = Balance.strengthValue(Seltenheit, Level, Hybrid, Variante, Hybrid-Faktor) × Fossil-Faktor
 	                = 100 × Seltenheits-Gleichwert × Level-Faktor × (1 + Varianten-Bonus)
 	                  × Hybrid-Faktor × Fossil-Faktor
 	    Team-Stärke = Summe der 3 Team-Dinos
 
 	  - Seltenheits-Gleichwert, Varianten-Bonus und Hybrid-Faktor: Shared.Data.Balance (Agent 2,
 	    aus dem Kampfmodell). Level-Faktor: Balance.levelMultiplier (+0,5 % pro Level, Balance.Level.perLevel).
+	  - Hybrid-Faktor seit 07.12.2026 PRO HYBRID (Hybride sind ×1,5–2 stärker als ihre Eltern):
+	        (Kampfwert des Hybrids / Median-Kampfwert der normalen Dinos seiner Seltenheit)^(1/3)
+	    = Balance.hybridStrengthFactor (Data.getCombatRating), ×1,17–1,23, Median 1,195 (≈ +39 Level).
+	    Vorher fest 1,04. Ersatz, falls die Rechnung scheitert: Balance.HybridStrengthFactor (1,2).
 	  - Alle Faktoren sind Faktoren auf die Kampfwerte. Der Wert ist deshalb PROPORTIONAL zur echten
 	    Kampfstärke: 500 gegen 501 heisst wirklich nur 0,2 % Unterschied (Prompt: der 501er gewinnt
 	    öfter, aber nicht immer). Die alte additive Formel passte nicht zur Level-Skalierung.
@@ -86,6 +90,10 @@ Matchmaking.bot = {
 	copyVariants = true,
 	--- Hat der Spieler an einem Platz einen Hybriden, bekommt der Bot dort einen Hybriden.
 	copyHybrids = true,
+	--- Weicht ein Bot-Platz mehr als so viel von seiner Ziel-Stärke ab, obwohl schon Level 1 bzw. das
+	--- Max-Level erreicht ist, nimmt der Bot dort eine Seltenheitsstufe tiefer bzw. höher (07.12.2026, vor allem
+	--- für Hybrid-Teams: es gibt z. B. nur einen Legendär-Hybriden, normale Dinos sind ~20 % schwächer).
+	maxSlotDeviation = 0.03,
 }
 
 --- Warteschlangen und Missbrauchsschutz.

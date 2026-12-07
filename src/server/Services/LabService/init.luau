@@ -3,7 +3,9 @@
 	LabService – das DNA-Labor (Agent 18).
 
 	Zwei Dinos zu einem Hybriden fusionieren. Beide Eltern werden verbraucht, die Fusion kostet
-	Zweitwährung (Economy.fusionCost). Alles entscheidet der Server, der Client zeigt nur an.
+	Zweitwährung nach der Seltenheit des selteneren Elternteils (Economy.fusionCostByRarity × Lab.costMultiplier,
+	fast-paced 07.12.2026). Die Vorschau zeigt Kosten und den Stärke-Vergleich Eltern gegen Hybrid.
+	Alles entscheidet der Server, der Client zeigt nur an.
 
 	Remotes (System "Lab", Details in docs/systeme/Lab.md):
 	  Lab.GetInfo  (RemoteFunction)  Client -> Server: ()                          -> Infos
@@ -86,9 +88,28 @@ local function handleGetInfo(player: Player): Payload
 		return failResult("rateLimited", LabConfig.texts.rateLimited, nil)
 	end
 	local currency = Config.Economy.currency
+	-- Kosten je Hybrid-Seltenheit, häufig -> selten (fast-paced 07.12.2026).
+	local costRows: { Payload } = {}
+	local costMin, costMax = math.huge, 0
+	for _, rarity in Config.Rarities.list do
+		if Config.Economy.fusionCostByRarity[rarity.id] ~= nil then
+			local cost = LabConfig.getCost(rarity.id, rarity.id)
+			table.insert(costRows, { rarity = rarity.id, rarityName = rarity.displayName, cost = cost })
+			costMin = math.min(costMin, cost)
+			costMax = math.max(costMax, cost)
+		end
+	end
+	if costMin == math.huge then
+		costMin = 0
+	end
 	return {
 		ok = true,
-		cost = LabConfig.getCost(),
+		--- Günstigste Fusion (älteres Feld, bleibt für alte Clients). Neu: costRows / costMin / costMax.
+		cost = costMin,
+		costMin = costMin,
+		costMax = costMax,
+		costRows = costRows,
+		costByRarity = LabConfig.getCostTable(),
 		currencyId = currency.id,
 		currencyName = currency.displayName,
 		currencyBalance = Data.getCurrency(player),

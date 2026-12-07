@@ -60,10 +60,10 @@ Abkürzungen in der Spalte Fundstelle (alle Pfade unter `src/`, Zeilennummern vo
 | 17 | Pech gibt schlechte Karten, Glück nur durch Kämpfe, kein Pity | umgesetzt | `Cfg/Luck.luau:230-262`, `SData/ProfileOps.luau:673` | Glück stammt aus `battle.luckWins`. Kein Pity-Code gefunden. |
 | 18 | Drei Zeitportale mit eigenem Pool | Designer | `Cfg/Portals.luau:3-9` | Vier Portale: 15 Trias, 31 Jura, 55 Kreide (mit Beelzebufo), 23 Eiszeit = 124 Tiere. |
 | 19 | Sieben Seltenheiten, je eine Zieh-Animation | umgesetzt | `Ctl/DrawUIController/RarityShow.luau:94,106,134,165,194,268,374,465-471` | Gewöhnlich bis Secret je eine Funktion. Lila Blitze, Goldstrahl, Meteor, Regenbogenstrahl sind gebaut. |
-| 20 | Chancen 1:2, 1:8, 1:40, 1:250, 1:2000, 1:25000, 1:500000 | Designer | `Cfg/Rarities.luau:53,70,87,104,121,138,155` | Jetzt Rest, 1:10, 1:100, 1:5000, 1:300000, 1:300 Mio., 1:3 Mrd. (`docs/STAND.md`, Vorgaben). |
+| 20 | Chancen 1:2, 1:8, 1:40, 1:250, 1:2000, 1:25000, 1:500000 | Designer | `Cfg/Rarities.luau:53,70,87,104,121,138,155` | Jetzt (fast-paced 07.12.2026) Rest, 1:5, 1:20, 1:50, 1:5000, 1:3 Mio., 1:150 Mio. (vorher bis 1:3 Mrd.; `docs/balancing.md` 15). |
 | 21 | Server-Ansage bei seltenen Zügen | umgesetzt | `Cfg/Rarities.luau:130,147,164`, `Svc/DrawService/Announcer.luau:171-207`, `Cfg/Draw.luau:57` | Ab Legendär. Secret geht sofort und ohne Warteschlange an alle. |
 | 22 | Secret: Musik stoppt, ganzer Server sieht Regenbogenstrahl | teilweise | `Ctl/DrawUIController/RarityShow.luau:374`, `Ctl/DrawUIController/Banners.luau:88`, `Ctl/DrawUIController/Settings.luau:142-152` | Der Strahl ist gebaut. Das Projekt hat keine Musik, also gibt es nichts zu stoppen (Nr. 96). |
-| 23 | Varianten mit festen Chancen 1:25 bis 1:25000 | umgesetzt | `Cfg/Variants.luau:47,56,65,74,83,92,123` | Ein Wurf pro Karte. |
+| 23 | Varianten mit festen Chancen 1:25 bis 1:25000 (fast-paced 07.12.2026: 1:10 bis 1:6000) | umgesetzt | `Cfg/Variants.luau:47,56,65,74,83,92,123` | Ein Wurf pro Karte. |
 | 24 | Glück wirkt nie auf Varianten, Varianten nur durch Ziehen, kein Fuser | umgesetzt | `Cfg/Luck.luau:262`, `Cfg/Lab.luau:34,124` | Die Fusion setzt die Variante auf None. |
 | 25 | Variante als Zusatzeffekt auf der Zieh-Animation | umgesetzt | `Ctl/DrawUIController/VariantFx.luau:294-316` | Gold, Diamond, Shadow, Neon, Galaxy, Rainbow. |
 | 26 | Serien-Glück 3/5/10/20 Siege gleich x1,2 / x1,5 / x2 / x3, Niederlage setzt zurück | umgesetzt | `Cfg/Luck.luau:68-73`, `SData/ProfileOps.luau:673` | Boss-Raid-Siege zählen nicht für die Serie (`Cfg/Battle.luau:164`). |

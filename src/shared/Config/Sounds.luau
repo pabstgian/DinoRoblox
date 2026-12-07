@@ -136,6 +136,9 @@ Sounds.list = {
 	levelUp = { id = "", volume = 0.7, cooldown = 0.5 }, -- Level-Aufstieg eines Dinos (Leveling.LevelUp)
 	fossilize = { id = "", volume = 0.7 }, -- Dino fossilisiert
 	sell = { id = "", volume = 0.6, cooldown = 0.2 }, -- Dino verkauft (Inventory.Notice "sold")
+	-- Spielzeit-Belohnungen (PlaytimeController, fast-paced 07.12.2026)
+	playtimeReady = { id = "", group = "sfx", volume = 0.6, cooldown = 1 }, -- Belohnung ist bereit
+	playtimeClaim = { id = "", group = "sfx", volume = 0.7, cooldown = 0.3 }, -- Belohnung abgeholt
 
 	-- Kampf -------------------------------------------------------------
 	hit = { id = "", volume = 0.45, cooldown = 0.07, pitchVariation = 0.08 }, -- normaler Treffer

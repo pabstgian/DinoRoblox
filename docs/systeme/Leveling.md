@@ -49,7 +49,7 @@ xpForLevel(n) = max(1, floor(baseXp + growth × n ^ exponent))      n = 1 … 99
 
 `xpForLevel(n)` = XP von Level n auf n+1. Level 999 braucht nichts mehr (0). Gespeichert wird pro Dino `level` und `xp` (XP **innerhalb** des Levels, bei 999 immer 0).
 
-Gesetzte Werte: `baseXp = 25`, `growth = 0.15`, `exponent = 1.3`. Gesamt bis Level 999: **540'702 XP**.
+Gesetzte Werte (fast-paced 07.12.2026): `baseXp = 10`, `growth = 0.12`, `exponent = 1.34`. Gesamt bis Level 100: **3'365 XP**, bis Level 999: **544'597 XP** (vorher `25 / 0.15 / 1.3`: 4'990 / 540'702 XP).
 
 ### Kampfwerte
 
@@ -101,22 +101,31 @@ Annahmen: Economy `xpPerWin = 120`, `xpPerLoss = 40` (je Team-Dino), 2.5 Minuten
 
 | Level | XP gesamt | XP bis zum nächsten Level | Nur Siege | 70 % Siege | 50 % Siege | Nur Niederlagen | Dauer bei 50 % |
 |---|---|---|---|---|---|---|---|
-| 2 | 25 | 25 | 0.2 | 0.3 | 0.3 | 0.6 | – |
-| 5 | 100 | 26 | 0.8 | 1.0 | 1.2 | 2.5 | – |
-| **10** | 232 | 27 | **1.9** | 2.4 | **2.9** | 5.8 | 7 Min. |
-| 25 | 689 | 34 | 5.7 | 7.2 | 8.6 | 17 | 22 Min. |
-| **50** | 1'713 | 49 | **14** | 18 | **21** | 43 | 54 Min. |
-| **100** | 4'990 | 84 | **42** | 52 | **62** | 125 | 2.6 Std. |
-| **250** | 27'363 | 221 | **228** | 285 | **342** | 684 | 14 Std. |
-| **500** | 117'176 | 508 | **977** | 1'221 | **1'465** | 2'929 | 61 Std. |
-| 750 | 285'239 | 844 | 2'377 | 2'971 | 3'566 | 7'131 | 149 Std. |
-| **999** | 540'702 | – | **4'506** | 5'632 | **6'759** | 13'518 | 282 Std. |
+| 2 | 10 | 10 | 0.1 | 0.1 | 0.1 | 0.2 | – |
+| 5 | 40 | 11 | 0.3 | 0.4 | 0.5 | 1.0 | – |
+| **10** | 96 | 12 | **0.8** | 1.0 | **1.2** | 2.4 | 3 Min. |
+| 12 | 120 | 13 | 1.0 | 1.2 | 1.5 | 3.0 | 4 Min. |
+| 25 | 320 | 18 | 2.7 | 3.3 | 4.0 | 8.0 | 10 Min. |
+| **50** | 939 | 32 | **7.8** | 9.8 | **11.7** | 23.5 | 29 Min. |
+| **100** | 3'365 | 67 | **28** | 35 | **42** | 84 | 1.8 Std. |
+| **250** | 23'220 | 206 | **194** | 242 | **290** | 580 | 12 Std. |
+| **500** | 110'558 | 506 | **921** | 1'152 | **1'382** | 2'764 | 58 Std. |
+| 750 | 280'608 | 864 | 2'338 | 2'923 | 3'508 | 7'015 | 146 Std. |
+| **999** | 544'597 | – | **4'538** | 5'673 | **6'807** | 13'615 | 284 Std. |
 
-Zahlen sind Kämpfe pro Dino (alle 3 Team-Dinos bekommen pro Kampf dieselben XP). Der erste Sieg (120 XP) bringt einen neuen Dino auf Level 5, die erste Niederlage (40 XP) auf Level 2.
+Stand fast-paced 07.12.2026 (`baseXp 10`, `growth 0.12`, `exponent 1.34`). Zahlen sind Kämpfe pro Dino (alle 3 Team-Dinos bekommen pro Kampf dieselben XP). Der erste Sieg (120 XP) bringt einen neuen Dino von Level 1 auf **Level 12**, die erste Niederlage (40 XP) auf Level 5: mehrere Level-Ups schon im ersten Kampf.
 
-Einschätzung: Level 10 in ca. 3 Kämpfen, Level 50 in der ersten Stunde, Level 100 am ersten Abend, Level 250 nach ein paar Wochen Gelegenheitsspiel, Level 999 nach rund 280 Stunden (bei 2 Stunden pro Tag etwa 4.5 Monate): ein Langzeitziel für sehr aktive Spieler. Der letzte Aufstieg kostet 1'213 XP (ca. 15 Kämpfe), das ist das 48-fache des ersten (25 XP).
+Einschätzung: Level 10 im ersten Kampf, Level 50 in der ersten halben Stunde Kampf, Level 100 nach 42 Kämpfen. Ein Spieler mit 30 Min./Tag (davon die Hälfte Kampf, 6 Kämpfe) erreicht Level 100 an Tag 8 (Simulation, `docs/balancing.md` 14/15). Level 999 bleibt bei rund 6'800 Kämpfen ein Langzeitziel (Normal-Spieler Tag 284, Hardcore Tag 95). Der letzte Aufstieg kostet 1'263 XP, das 126-fache des ersten (10 XP).
+
+Vorher (bis 07.12.2026, `25 / 0.15 / 1.3`): Level 10 nach 232 XP, Level 100 nach 4'990 XP (62 Kämpfe), Level 999 nach 540'702 XP; der erste Sieg brachte Level 5.
 
 ### Warum die Kurve angepasst wurde
+
+**fast-paced 07.12.2026:** Designer-Vorgabe „mehrere Level-Ups pro Kampf in der ersten Sitzung, Level 100 nach ca.
+1 Woche (30 Min./Tag), Grenze 999 bleibt". Kleinere Grund-XP (10 statt 25) machen die ersten Level sehr schnell; der
+grössere Exponent (1.34 statt 1.3) hält die Gesamt-XP bis 999 etwa gleich (544'597).
+
+Frühere Anpassung (Agent 19):
 
 Die Standardkurve von Agent 1 (`growth 0.2`, `exponent 1.45`) brauchte 1'845'268 XP: Level 999 nach rund 23'000 Kämpfen pro Dino bei 50 % Siegen, das sind knapp 1'000 Stunden. Das ist praktisch unerreichbar, auch für sehr aktive Spieler. Neu `growth 0.15`, `exponent 1.3` (Gesamt 540'702 XP): erste Level praktisch unverändert schnell (Level 10 nach ca. 3 Kämpfen, wie vorher), spätere Level deutlich günstiger. Level 999 bleibt trotzdem ein klares Langzeitziel (rund 6'800 Kämpfe).
 
@@ -188,7 +197,7 @@ Trophäe: `Fossil_<dinoId>` (z. B. `Fossil_TyrannosaurusRex`), pro Art einmal (h
 | Wert | Standard | Bemerkung |
 |---|---|---|
 | `maxLevel` | 999 | |
-| `xpCurve.baseXp / growth / exponent` | 25 / 0.15 / 1.3 | **geändert** (vorher 25 / 0.2 / 1.45), Begründung in Abschnitt 3 |
+| `xpCurve.baseXp / growth / exponent` | 10 / 0.12 / 1.34 | **geändert** fast-paced 07.12.2026 (vorher 25 / 0.15 / 1.3, davor 25 / 0.2 / 1.45), Begründung in Abschnitt 3 und `docs/balancing.md` 15 |
 | `maxXpPerCall` | 5'000 | neu: Obergrenze pro `addXp`-Aufruf (Schutz). Höchster Standardwert: Boss-Raid 150 XP |
 | `modelGrowth.maxGrowth / curve / maxScale` | 0.6 / 0.5 / 1.6 | unverändert, geprüft |
 | `fossilize.requiredLevel` | 999 | |

@@ -411,6 +411,10 @@ return function(ctx)
 			end
 		end
 		table.insert(lines, `Kosten: {Kit.fmt.int(preview.cost or 0)} {preview.currencyName or currencyName()}.`)
+		local comparison = preview.hybrid and preview.hybrid.comparison
+		if type(comparison) == "table" and type(comparison.text) == "string" then
+			table.insert(lines, comparison.text)
+		end
 		table.insert(lines, "Das kann nicht rückgängig gemacht werden.")
 		Kit.confirm({
 			title = `{(preview.hybrid and preview.hybrid.name) or "Hybrid"} erschaffen?`,
@@ -510,7 +514,14 @@ return function(ctx)
 		end
 
 		local costText
-		if info and info.cost then
+		if info and type(info.costRows) == "table" and #info.costRows > 0 then
+			-- fast-paced 07.12.2026: Preis nach der Seltenheit des selteneren Elternteils (= Seltenheit des Hybrids).
+			local parts = {}
+			for _, row in info.costRows do
+				table.insert(parts, `{row.rarityName or row.rarity} {Kit.fmt.int(row.cost or 0)}`)
+			end
+			costText = `Fusion kostet {currencyName()} je nach Seltenheit des Hybrids: {table.concat(parts, " · ")}. Du hast {Kit.fmt.int(info.currencyBalance or (State.getCurrency()))}.`
+		elseif info and info.cost then
 			costText = `Eine Fusion kostet {Kit.fmt.int(info.cost)} {currencyName()}. Du hast {Kit.fmt.int(info.currencyBalance or (State.getCurrency()))}.`
 		else
 			costText = "Wähle zwei Dinos. Nur bestimmte Kombinationen ergeben einen Hybriden."
@@ -629,6 +640,43 @@ return function(ctx)
 						color = Theme.colors.luck,
 						layoutOrder = 4,
 					})
+				end
+				-- Stärke-Vergleich Eltern gegen Hybrid (fast-paced 07.12.2026, Werte vom Server).
+				-- STUDIO-TEST: Platz im kompakten Layout (Handy) prüfen.
+				local comparison = hybrid.comparison
+				if type(comparison) == "table" then
+					if type(comparison.text) == "string" then
+						Kit.label({
+							parent = box,
+							text = comparison.text,
+							textSize = Theme.textSize.small + 1,
+							color = if comparison.hybridWeakerNow then Theme.colors.warning else Theme.colors.success,
+							bold = true,
+							layoutOrder = 5,
+						})
+					end
+					if type(comparison.sameLevelText) == "string" and comparison.hybridWeakerNow then
+						Kit.label({
+							parent = box,
+							text = comparison.sameLevelText,
+							textSize = Theme.textSize.small,
+							color = Theme.colors.textDim,
+							layoutOrder = 6,
+						})
+					end
+					if type(comparison.parents) == "table" and type(comparison.hybridRating) == "number" then
+						local parts = {}
+						for _, row in comparison.parents do
+							table.insert(parts, `{row.name} (Lv. {row.level}) {Kit.fmt.int(row.rating or 0)}`)
+						end
+						Kit.label({
+							parent = box,
+							text = `Kampfwert: {table.concat(parts, " · ")}  ->  {hybrid.name} (Lv. {hybrid.level or 1}) {Kit.fmt.int(comparison.hybridRating)}`,
+							textSize = Theme.textSize.small,
+							color = Theme.colors.textDim,
+							layoutOrder = 7,
+						})
+					end
 				end
 			else
 				Kit.label({

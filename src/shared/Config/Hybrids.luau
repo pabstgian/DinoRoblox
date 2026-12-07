@@ -2,7 +2,13 @@
 --[[
 	Hybrids.luau – die 50 Hybride des DNA-Labors (Auswahl der 50 auffälligsten aus den 100 des Prompts).
 
-	Keine Stats (die schreibt Agent 2 nach src/shared/Data/).
+	Keine Stats (die schreibt Agent 2 nach src/shared/Data/HybridStats.luau).
+
+	Regeln (Designer-Entscheid 07.12.2026, "fast-paced"):
+	- Seltenheit eines Hybrids = Seltenheit des SELTENEREN Elternteils, auch Mythisch und Secret.
+	- Ein Hybrid ist VIEL stärker als sein stärkerer Elternteil: Kampfwert ×1,5 bis ×2,0 auf gleichem Level
+	  (Data.getCombatRating, StatBonus-Passiv eingerechnet; Stand ×1,56–1,85, Median ×1,71).
+	  Regel und Rechnung: Kopf von Shared/Data/HybridStats.luau, Prüfung: python -I tools/sim/audit.py.
 
 	- id           Hybrid-ID (= ursprünglicher Hybridname, Schlüssel für Spielstand/Daten).
 	                NICHT ändern, wenn der Spielstand schon existiert.
@@ -55,7 +61,7 @@ local list: { HybridDef } = {
 	{ id = "Baryosaurus", displayName = "Baryosaurus", parents = { "Baryonyx", "Mosasaurus" }, strength = "Spezial trifft doppelt" }, -- 29
 	{ id = "Plesiorex", displayName = "Plesiorex", parents = { "Plesiosaurus", "TyrannosaurusRex" }, strength = "Fernbiss" }, -- 30
 	{ id = "Stegotops", displayName = "Stegotops", parents = { "Stegosaurus", "Triceratops" }, strength = "Rückschaden" }, -- 31
-	{ id = "Ankylotops", displayName = "Ankylotops", parents = { "Ankylosaurus", "Triceratops" }, strength = "höchste Verteidigung" }, -- 32
+	{ id = "Ankylotops", displayName = "Ankylotops", parents = { "Ankylosaurus", "Triceratops" }, strength = "sehr hohe Verteidigung" }, -- 32 (07.12.2026: Ankyrex als Secret jetzt höher)
 	{ id = "Dreadnokylus", displayName = "Dreadnokylus", parents = { "Dreadnoughtus", "Ankylosaurus" }, strength = "gepanzerter Riese" }, -- 33
 	{ id = "Pachytops", displayName = "Pachytops", parents = { "Pachycephalosaurus", "Triceratops" }, strength = "betäubt oft" }, -- 34
 	{ id = "Styracokylus", displayName = "Styracokylus", parents = { "Styracosaurus", "Ankylosaurus" }, strength = "Stachelkragen und Keulenschwanz" }, -- 35

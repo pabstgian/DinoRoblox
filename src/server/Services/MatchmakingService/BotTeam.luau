@@ -6,7 +6,8 @@
 	schon mit der Zufalls-Streuung Config.Matchmaking.bot.strengthVariance):
 	  - pro Platz ein zufälliger Dino derselben Seltenheit wie der Spieler-Dino an diesem Platz,
 	    mit Chance bot.rarityShiftChance eine Stufe höher oder tiefer (glaubwürdiger, keine Kopie),
-	  - Hybrid an denselben Plätzen wie beim Spieler (bot.copyHybrids), gleiche Variante
+	  - Hybrid an denselben Plätzen wie beim Spieler (bot.copyHybrids; seit 07.12.2026 mit eigenem Stärke-Faktor
+	    pro Hybrid, der Bot bevorzugt einen Hybriden, dessen nötiges Level passt), gleiche Variante
 	    (bot.copyVariants), fossilisiert nur, wenn der Spieler-Dino es ist und das Level reicht,
 	  - das Level wird so gewählt, dass die Stärke des Platzes passt. Rundungs- und Grenzfehler
 	    gleichen die folgenden Plätze aus.
@@ -61,18 +62,28 @@ local function getPool(isHybrid: boolean, rarity: string): { string }
 	return list
 end
 
---- Zufällige noch nicht benutzte ID aus einer Liste. nil, wenn keine frei ist.
-local function pickUnused(pool: { string }, used: { [string]: boolean }, rng: Random): string?
+--[[
+	Zufällige noch nicht benutzte ID aus einer Liste. nil, wenn keine frei ist.
+	fits (optional): IDs, für die fits(id) true ist, werden bevorzugt (nur wenn es keine gibt, alle freien).
+	Seit 07.12.2026 hat jeder Hybrid seinen eigenen Stärke-Faktor (×1,17–1,23); so nimmt der Bot einen Hybriden,
+	dessen nötiges Level zwischen 1 und Max liegt, statt bei Level 1 über dem Ziel zu landen.
+]]
+local function pickUnused(pool: { string }, used: { [string]: boolean }, rng: Random, fits: ((string) -> boolean)?): string?
 	local free: { string } = {}
+	local fitting: { string } = {}
 	for _, dinoId in pool do
 		if not used[dinoId] then
 			table.insert(free, dinoId)
+			if fits ~= nil and fits(dinoId) then
+				table.insert(fitting, dinoId)
+			end
 		end
 	end
-	if #free == 0 then
+	local list = if #fitting > 0 then fitting else free
+	if #list == 0 then
 		return nil
 	end
-	return free[rng:NextInteger(1, #free)]
+	return list[rng:NextInteger(1, #list)]
 end
 
 --- Seltenheiten, die für einen Platz probiert werden (erste zuerst). Die eigene Seltenheit steht
@@ -150,26 +161,62 @@ local function planSlot(reference: any, target: number, used: { [string]: boolea
 
 	local kinds: { boolean } = if refHybrid and botConfig.copyHybrids then { true, false } else { false }
 	local rarities = rarityOrderFor(refRarity, rng)
+	-- Passt das nötige Level (ohne Fossil) zwischen 1 und Max? Bei normalen Dinos einer Seltenheit für alle gleich,
+	-- bei Hybriden je nach Hybrid-Faktor verschieden.
+	local function fits(dinoId: string): boolean
+		local _, _, inRange = Strength.levelFor(dinoId, variant, false, target)
+		return inRange
+	end
+	local chosen: BotDino? = nil
+	local chosenStrength = 0
 	for rarityIndex, rarity in rarities do
 		local isOwnRarity = rarityIndex == #rarities
 		for _, isHybrid in kinds do
-			local dinoId = pickUnused(getPool(isHybrid, rarity), used, rng)
+			local dinoId = pickUnused(getPool(isHybrid, rarity), used, rng, if isHybrid then fits else nil)
 			if dinoId ~= nil then
 				local dino, strength = tryCandidate(dinoId, variant, fossilized, target, not isOwnRarity)
 				if dino ~= nil then
-					used[dinoId] = true
-					return dino, strength
+					chosen, chosenStrength = dino, strength
+					break
+				end
+			end
+		end
+		if chosen ~= nil then
+			break
+		end
+	end
+
+	-- Letzter Ausweg (alle Arten der Seltenheit schon im Team): dieselbe Art wie der Spieler.
+	if chosen == nil then
+		chosen, chosenStrength = tryCandidate(reference.dinoId, variant, fossilized, target, false)
+	end
+
+	-- Seit 07.12.2026: Bleibt der Platz trotz Level 1 bzw. Max deutlich neben dem Ziel (z. B. zweiter
+	-- Legendär-Hybrid auf Level 990, es gibt nur einen Legendär-Hybriden, ein normaler Legendär-Dino ist ~20 %
+	-- schwächer), nimmt der Bot eine Stufe höher bzw. tiefer, wenn das genauer passt.
+	local maxDeviation: number = tonumber(botConfig.maxSlotDeviation) or 0.03
+	if chosen ~= nil and target > 0 and math.abs(chosenStrength - target) / target > maxDeviation then
+		local order: { string } = Balance.RarityOrder
+		local index = table.find(order, refRarity)
+		local neighbor = if index == nil then nil elseif chosenStrength < target then order[index + 1] else order[index - 1]
+		if neighbor ~= nil then
+			for _, isHybrid in kinds do
+				local dinoId = pickUnused(getPool(isHybrid, neighbor), used, rng, if isHybrid then fits else nil)
+				if dinoId ~= nil then
+					local dino, strength = tryCandidate(dinoId, variant, fossilized, target, true)
+					if dino ~= nil and math.abs(strength - target) < math.abs(chosenStrength - target) then
+						chosen, chosenStrength = dino, strength
+						break
+					end
 				end
 			end
 		end
 	end
 
-	-- Letzter Ausweg (alle Arten der Seltenheit schon im Team): dieselbe Art wie der Spieler.
-	local dino, strength = tryCandidate(reference.dinoId, variant, fossilized, target, false)
-	if dino ~= nil then
-		used[dino.dinoId] = true
+	if chosen ~= nil then
+		used[chosen.dinoId] = true
 	end
-	return dino, strength
+	return chosen, chosenStrength
 end
 
 --[[

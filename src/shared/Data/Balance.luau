@@ -4,6 +4,8 @@
 -- wenn die Config von Agent 1 eigene Werte hat, gelten diese. Begründungen: docs/balancing.md.
 
 local Types = require(script.Parent.Types)
+local DinoStats = require(script.Parent.DinoStats)
+local HybridStats = require(script.Parent.HybridStats)
 
 local Balance = {}
 
@@ -21,8 +23,18 @@ Balance.SpeedPerRarityStep = 3
 -- HP eines ausgewogenen Gewöhnlich-Dinos auf Level 1 (Bezugswert: Angriff 100, Verteidigung 100, Tempo 100).
 Balance.ReferenceHp = 1350
 
--- Kampfwert-Ziel der Hybride relativ zu einem normalen Dino gleicher Seltenheit (die nächste Seltenheitsstufe liegt bei ca. 1.12–1.19).
+-- Kampfwert-Ziel der Hybrid-VORLAGE relativ zu einem normalen Dino gleicher Seltenheit (Stand vor 07.12.2026,
+-- Duell-Gleichwert-Einheiten von Agent 2). Darauf kommt seit 07.12.2026 der Hybrid-Faktor (HybridStatFactor).
 Balance.HybridRatingTarget = { statBonus = 1.1, mechanic = 1.05 }
+
+-- Designer-Entscheid 07.12.2026 ("fast-paced": zwei Dinos + etwas Zweitwährung = ein VIEL stärkerer Hybrid):
+-- HP, Angriff und Verteidigung jedes Hybrids = Vorlage seiner Seltenheit × HybridStatFactor (Tempo nicht).
+-- Die Vorlage ist der Hybrid von Agent 2 (Durchschnitt der Eltern-Vorlagen mit shape, Ziel HybridRatingTarget),
+-- umgerechnet auf die Seltenheit des selteneren Elternteils wie bei den hochgestuften Dinos. 1.165 entspricht
+-- etwa 33 Level (Level-Faktor 1.165) und ergibt im Kampfwert (Balance.getCombatRating) ×1,56–1,85 des stärkeren
+-- Elternteils, Median ×1,71 (tools/sim/audit.py, Abschnitt 4). Im Duellmodell bleibt Hybrid gegen Hybrid gleich
+-- lang (skalenfrei), nur gegen normale Dinos endet der Kampf schneller.
+Balance.HybridStatFactor = 1.165
 
 -- Spezial-Stärke. Ladezeiten und Kreis-Anzahl stehen in der Config (Rarities.specialChargeSeconds / comboCircles);
 -- die Werte hier wurden auf diese Config abgestimmt (5/5/5.5/6/6.5/7/8 s, 3/3/4/4/5/6/7 Kreise,
@@ -90,19 +102,209 @@ end
 -- HP/Angriff/Verteidigung. Wenn Varianten rein optisch bleiben sollen, alle Werte auf 0 setzen.
 Balance.VariantStatBonus = { None = 0, Gold = 0.02, Diamond = 0.04, Shadow = 0.06, Neon = 0.08, Galaxy = 0.10, Rainbow = 0.12 } :: { [string]: number }
 
--- Hybride liegen im Kampfwert ca. 5–10 % über normalen Dinos gleicher Seltenheit (≈ +4 % im Stärkewert).
-Balance.HybridStrengthFactor = 1.04
+-- Hybrid-Faktor im Stärkewert, nur noch ERSATZ: Seit 07.12.2026 bekommt jeder Hybrid seinen eigenen Faktor aus dem
+-- Kampfwert (Balance.hybridStrengthFactor, ×1,17–1,23). 1.2 = Median dieser Faktoren (vorher fest 1.04, als
+-- Hybride nur 5–10 % über normalen Dinos gleicher Seltenheit lagen).
+Balance.HybridStrengthFactor = 1.2
 
 -- Stärke-Gleichwert je Seltenheit (aus dem Kampfmodell berechnet): ein Dino dieser Seltenheit auf Level 1 ist
 -- im Duell so stark wie ein Gewöhnlich-Dino mit diesem Level-Faktor (Legendär 1.68 ≈ Gewöhnlich Level 137 bei perLevel 0.005).
 Balance.RarityStrength = { Common = 1, Uncommon = 1.151, Rare = 1.322, Epic = 1.474, Legendary = 1.683, Mythic = 1.943, Secret = 2.184 } :: { [string]: number }
 
+--[[
+	KAMPFWERT (gemeinsam für Server, Client und tools/sim/audit.py; alle drei liefern dieselbe Zahl)
+
+	Modell wie docs/balancing.md 1: relativer Kampfwert gegen einen festen Referenzgegner (Angriff 100,
+	Verteidigung 100) = HP × ausgeteilter Schaden pro Sekunde / erlittener Schaden pro Sekunde.
+
+	    HP, A, V, T  = Basiswerte (Level 1) × (1 + StatBonus-Passiv des Hybrids); T zusätzlich × Fossil-Tempo-Faktor
+	    Takt         = clamp(baseInterval × 100 / T, Battle.minAttackInterval, Battle.maxAttackInterval)
+	    Krit         = 1 + Battle.baseCritChance × (Battle.critMultiplier − 1)                    (= 1,025)
+	    Spezial      = power × comboFactor × (1 + superMultiplier × Kreise × superPointsPerCircle / superBarPoints)
+	                   × blockFactor / Ladezeit                  (Kreise, Ladezeit: Config.Rarities der Seltenheit)
+	    Schaden      = A × A / (A + refDefense) × (Krit / Takt + Spezial)
+	    Kampfwert(1) = HP × Schaden × (refAttack + V) / (refAttack × refAttack)
+	    Kampfwert    = Kampfwert(1) × m³,   m = Level-Faktor × (1 + Varianten-Bonus) × Fossil-Faktor
+
+	m ist derselbe Faktor wie in Leveling.computeStats (HP, Angriff, Verteidigung). Im Duellmodell A²/(A+V) wächst
+	damit HP, Treffer-Schaden und Haltbarkeit je um m, also der Kampfwert um m³ (zwei gleiche Dinos, einer mit ×m:
+	genau m³). Deshalb ist RarityStrength ≈ (Kampfwert-Median / Gewöhnlich-Median)^(1/3).
+	Mechanik-Passive (Ausweichen, Rückschaden, Erstschlag …) sind nicht eingerechnet, nur StatBonus.
+	Gemeint als Vergleichszahl (z. B. Eltern gegen Hybrid im Labor), nicht als Anzeige-Wert.
+]]
+Balance.CombatRating = {
+	referenceAttack = 100,
+	referenceDefense = 100,
+	baseInterval = 1.8, -- Config.Battle.autoAttackIntervalSeconds (Stand 07.12.2026)
+	comboFactor = 0.7, -- mittlerer Kombo-Faktor eines Durchschnitts-Spielers
+	superMultiplier = 2.5, -- Super = 2,5 × Spezial
+	superPointsPerCircle = 6, -- mittlere Super-Punkte pro Kreis (Perfekt 10, Gut 5)
+	superBarPoints = 100,
+	blockFactor = 0.75, -- die Hälfte der Blocks gelingt (−50 % Schaden)
+}
+
+-- Kampfwert aus Zahlen (reine Rechnung, Level 1). bonus = StatBonus-Passiv { hp?, attack?, defense?, speed? } oder nil.
+function Balance.combatRating(
+	stats: Types.Stats,
+	chargeSeconds: number,
+	comboCircles: number,
+	power: number,
+	bonus: { [string]: number }?
+): number
+	local model = Balance.CombatRating
+	local battle = Balance.Battle
+	local b: { [string]: number } = bonus or {}
+	local hp = stats.hp * (1 + (b.hp or 0))
+	local attack = stats.attack * (1 + (b.attack or 0))
+	local defense = stats.defense * (1 + (b.defense or 0))
+	local speed = stats.speed * (1 + (b.speed or 0))
+	local interval = math.clamp(model.baseInterval * 100 / speed, battle.minAttackInterval, battle.maxAttackInterval)
+	local crit = 1 + battle.baseCritChance * (battle.critMultiplier - 1)
+	local special = power
+		* model.comboFactor
+		* (1 + model.superMultiplier * comboCircles * model.superPointsPerCircle / model.superBarPoints)
+		* model.blockFactor
+		/ chargeSeconds
+	local out = attack * attack / (attack + model.referenceDefense) * (crit / interval + special)
+	return hp * out * (model.referenceAttack + defense) / (model.referenceAttack * model.referenceAttack)
+end
+
+-- Config-Module (Rarities, Leveling) erst beim ersten Aufruf laden: Config.Leveling lädt seinerseits Balance verzögert.
+local configModules: any = nil
+local function getConfigModules(): any
+	if configModules == nil then
+		local shared = (script.Parent :: Instance).Parent :: Instance
+		local configFolder = shared:FindFirstChild("Config")
+		assert(configFolder ~= nil, "[Balance] Shared.Config nicht gefunden")
+		local rarities = configFolder:FindFirstChild("Rarities")
+		local leveling = configFolder:FindFirstChild("Leveling")
+		assert(rarities ~= nil and leveling ~= nil, "[Balance] Config.Rarities/Config.Leveling nicht gefunden")
+		configModules = {
+			Rarities = (require :: any)(rarities),
+			Leveling = (require :: any)(leveling),
+		}
+	end
+	return configModules
+end
+
+local function finiteNumber(value: any): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+--[[
+	Kampfwert eines Dinos oder Hybrids (Formel oben). level = nil → 1, variant = nil → "None",
+	fossilized = nil → false. nil bei unbekannter ID (oder Seltenheit ohne Eintrag in Config.Rarities).
+	Data.getCombatRating leitet hierher weiter.
+]]
+-- STUDIO-TEST: getCombatRating("Rexatops") = 20992.4967, ("TyrannosaurusRex", 999, "Rainbow", true) = 5049553.5905
+-- (weitere Werte: python -I tools/sim/audit.py, Abschnitt 5), auf Server UND Client gleich.
+function Balance.getCombatRating(id: string, level: number?, variant: string?, fossilized: boolean?): number?
+	if type(id) ~= "string" then
+		return nil
+	end
+	local entry: any = DinoStats[id] or HybridStats[id]
+	if entry == nil then
+		return nil
+	end
+	local config = getConfigModules()
+	local rarityDef = config.Rarities.byId[entry.rarity]
+	if rarityDef == nil then
+		return nil
+	end
+	local bonus: { [string]: number }? = nil
+	local passive = if HybridStats[id] ~= nil then entry.passive else nil
+	if passive ~= nil and passive.type == "StatBonus" and type(passive.params) == "table" then
+		bonus = passive.params.stats
+	end
+
+	local levelFactor = Balance.levelMultiplier(if finiteNumber(level) then (level :: number) else 1)
+	local variantFactor = 1 + (Balance.VariantStatBonus[if type(variant) == "string" then variant else "None"] or 0)
+	local fossilFactor = 1
+	local speedFactor = 1
+	if fossilized == true then
+		local fossil = config.Leveling.fossilize
+		fossilFactor = fossil.statMultiplier
+		if fossil.affectsSpeed == true then
+			speedFactor = fossilFactor
+		end
+	end
+	local m = levelFactor * variantFactor * fossilFactor
+
+	local stats: Types.Stats = {
+		hp = entry.hp,
+		attack = entry.attack,
+		defense = entry.defense,
+		speed = entry.speed * speedFactor,
+	}
+	local base = Balance.combatRating(stats, rarityDef.specialChargeSeconds, rarityDef.comboCircles, entry.special.power, bonus)
+	return base * m * m * m
+end
+
+-- Median des Kampfwerts (Level 1) aller normalen Dinos einer Seltenheit (Mittel der beiden mittleren bei gerader Anzahl).
+local medianCache: { [string]: number } = {}
+local function medianDinoRating(rarity: string): number?
+	local cached = medianCache[rarity]
+	if cached ~= nil then
+		return cached
+	end
+	local values: { number } = {}
+	for dinoId, entry in DinoStats do
+		if entry.rarity == rarity then
+			local value = Balance.getCombatRating(dinoId)
+			if value ~= nil then
+				table.insert(values, value)
+			end
+		end
+	end
+	local n = #values
+	if n == 0 then
+		return nil
+	end
+	table.sort(values)
+	local half = math.floor(n / 2)
+	local median = if n % 2 == 1 then values[half + 1] else (values[half] + values[half + 1]) / 2
+	medianCache[rarity] = median
+	return median
+end
+
+--[[
+	Hybrid-Faktor im Stärkewert (Matchmaking), pro Hybrid aus dem Kampfwert:
+	    (Kampfwert des Hybrids / Median-Kampfwert der normalen Dinos seiner Seltenheit)^(1/3)
+	Die dritte Wurzel macht aus dem Kampfwert (∝ m³) wieder einen Werte-Faktor wie RarityStrength und Level-Faktor.
+	nil bei unbekannter ID oder normalem Dino. Ergebnis wird gemerkt.
+]]
+local hybridFactorCache: { [string]: number } = {}
+function Balance.hybridStrengthFactor(id: string): number?
+	if type(id) ~= "string" or HybridStats[id] == nil then
+		return nil
+	end
+	local cached = hybridFactorCache[id]
+	if cached ~= nil then
+		return cached
+	end
+	local rating = Balance.getCombatRating(id)
+	local median = medianDinoRating(HybridStats[id].rarity)
+	local factor = Balance.HybridStrengthFactor
+	if rating ~= nil and median ~= nil and median > 0 then
+		factor = (rating / median) ^ (1 / 3)
+	end
+	hybridFactorCache[id] = factor
+	return factor
+end
+
 -- Vorschlag für den versteckten Stärkewert eines Dinos (Matchmaking, Agent 24). Proportional zur echten
 -- Kampfstärke, daher bedeutet 500 gegen 501 wirklich nur 0,2 % Unterschied. Team-Stärke = Summe der 3 Dinos.
-function Balance.strengthValue(rarity: string, level: number, isHybrid: boolean, variant: string?): number
+-- hybridFactor (optional, seit 07.12.2026): Faktor des einzelnen Hybrids (Balance.hybridStrengthFactor);
+-- fehlt er, gilt bei Hybriden der Ersatz Balance.HybridStrengthFactor.
+function Balance.strengthValue(rarity: string, level: number, isHybrid: boolean, variant: string?, hybridFactor: number?): number
 	local r = Balance.RarityStrength[rarity] or 1
 	local v = Balance.VariantStatBonus[variant or "None"] or 0
-	local h = if isHybrid then Balance.HybridStrengthFactor else 1
+	local h = 1
+	if isHybrid then
+		h = if hybridFactor ~= nil and finiteNumber(hybridFactor) and hybridFactor > 0
+			then hybridFactor
+			else Balance.HybridStrengthFactor
+	end
 	return 100 * r * Balance.levelMultiplier(level) * (1 + v) * h
 end
 

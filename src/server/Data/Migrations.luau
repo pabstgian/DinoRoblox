@@ -205,6 +205,57 @@ local function sanitize(data: any, notes: { string })
 		end
 	end
 	data.receipts = receipts
+
+	-- Spielzeit-Belohnungen (fast-paced 07.12.2026, PlaytimeService; ältere Profile bekommen playtime und
+	-- mailbox per reconcile). Zahlen klemmen, Listen säubern, Abhol-Fach auf PlaytimeRewards.mailboxMax kürzen.
+	do
+		local playtime = data.playtime
+		playtime.day = clampInteger(playtime.day, 0, Config.MaxSafeInteger, 0)
+		playtime.seconds = clampInteger(playtime.seconds, 0, Config.MaxSafeInteger, 0)
+		playtime.claimed = cleanNumberList(playtime.claimed, 1440) -- minutes-Werte, höchstens ein Tag
+
+		local mailboxMax = 50 -- Ersatz, falls Config/PlaytimeRewards fehlt
+		local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+		local configFolder = if sharedFolder then sharedFolder:FindFirstChild("Config") else nil
+		local playtimeModule = if configFolder then configFolder:FindFirstChild("PlaytimeRewards") else nil
+		if playtimeModule ~= nil and playtimeModule:IsA("ModuleScript") then
+			local ok, playtimeConfig = pcall(require, playtimeModule :: ModuleScript)
+			if ok and type(playtimeConfig) == "table" and Util.isInteger((playtimeConfig :: any).mailboxMax) then
+				mailboxMax = math.max((playtimeConfig :: any).mailboxMax, 0)
+			end
+		end
+
+		local mailbox: { any } = {}
+		local dropped = 0
+		if type(data.mailbox) == "table" then
+			for _, entry in data.mailbox do
+				if type(entry) ~= "table" or type(entry.kind) ~= "string" then
+					dropped += 1
+					continue
+				end
+				if #mailbox >= mailboxMax then
+					dropped += 1
+					continue
+				end
+				local clean: { [string]: any } = { kind = entry.kind }
+				for _, key in { "rarity", "potionId", "passKey" } do
+					if type(entry[key]) == "string" then
+						clean[key] = entry[key]
+					end
+				end
+				for _, key in { "count", "seconds", "amount" } do
+					if entry[key] ~= nil then
+						clean[key] = clampInteger(entry[key], 0, Config.MaxSafeInteger, 0)
+					end
+				end
+				table.insert(mailbox, clean)
+			end
+		end
+		if dropped > 0 then
+			table.insert(notes, `mailbox: {dropped} unlesbare oder überzählige Einträge entfernt`)
+		end
+		data.mailbox = mailbox
+	end
 end
 
 --[[

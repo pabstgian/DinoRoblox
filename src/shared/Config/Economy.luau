@@ -31,8 +31,43 @@ Economy.xpPerLoss = 40
 -- Fusion (DNA-Labor)
 ---------------------------------------------------------------------------
 
---- Kosten einer Fusion in Zweitwährung. Beide Eltern-Dinos werden verbraucht.
-Economy.fusionCost = 250
+--- Kosten einer Fusion in Zweitwährung, nach der Seltenheit des SELTENEREN Elternteils (= Seltenheit des
+--- Hybrids, Designer-Entscheid a). Beide Eltern-Dinos werden verbraucht.
+--- fast-paced 07.12.2026 (docs/balancing.md 15): ersetzt den festen Preis Economy.fusionCost = 250.
+--- "ein bisschen" Zweitwährung: Gewöhnlich/Ungewöhnlich in der ersten Sitzung, Legendär nach wenigen Sitzungen.
+--- Event-Haken bleibt Lab.costMultiplier (Lab.luau). OFFEN, Standardwerte.
+Economy.fusionCostByRarity = {
+	Common = 25,
+	Uncommon = 50,
+	Rare = 100,
+	Epic = 200,
+	Legendary = 400,
+	Mythic = 1000,
+	Secret = 2500,
+} :: { [string]: number }
+
+--- Seltenheits-Reihenfolge für getFusionCost (häufig -> selten).
+local RARITY_ORDER = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Secret" }
+
+--- Die seltenere von zwei Seltenheiten (unbekannte zählen wie Common).
+function Economy.rarerRarity(rarityA: string?, rarityB: string?): string
+	local best, bestIndex = "Common", 1
+	for index, id in RARITY_ORDER do
+		if (id == rarityA or id == rarityB) and index > bestIndex then
+			best, bestIndex = id, index
+		end
+	end
+	return best
+end
+
+--- Fusionskosten (ohne Lab.costMultiplier) für zwei Eltern-Seltenheiten: Preis der selteneren.
+function Economy.getFusionCost(rarityA: string?, rarityB: string?): number
+	local price = Economy.fusionCostByRarity[Economy.rarerRarity(rarityA, rarityB)] or 0
+	if type(price) ~= "number" or price ~= price or price < 0 then
+		return 0
+	end
+	return price
+end
 
 ---------------------------------------------------------------------------
 -- Verkauf von Dinos (bei vollem Inventar). In Zweitwährung.
@@ -87,8 +122,12 @@ end
 -- Fehler-Runde 07.12.2026 (docs/balancing.md 13.2, Befund 5 und 14): Glück ×1.5 / ×2.5 / ×4 -> ×100 / ×400 / ×1'000.
 -- Vorher war ein Mega-Pack 2 Min. Gratis-Ziehen wert. Jetzt zielen die Packs auf Mythisch/Secret (Mega-Pack
 -- bei Glück 481 = 2,2 Std. Gratis-Ziehen für Mythisch). Die Staffelung macht jedes grössere Pack pro Fossil
--- etwas besser als das kleinere. Legendär ist pro Karte bei 2 % gedeckelt (Luck.rarityMaxProbability).
--- Preise unverändert (offen, Designer-Entscheid 4): gemessen an den neuen Fossilien-Einnahmen sind sie hoch.
+-- etwas besser als das kleinere (gilt nur unter den Deckeln, siehe unten). Deckel pro Karte: Luck.rarityMaxProbability.
+-- fast-paced 07.12.2026 (docs/balancing.md 15): Preise 600 / 2'500 / 10'000 -> 250 / 1'200 / 5'000. Ein Spieler mit
+-- 30 Min./Tag kann das Kleine Pack in der ersten Sitzung kaufen (Spielzeit-Belohnungen), das Mega-Pack nach
+-- ca. 5 Tagen (wer spart) bzw. ca. 10 Tagen (wer auch fusioniert). Verkaufspreise unverändert.
+-- OFFEN (Designer): Ab Glück ca. 300 liegen alle Pack-Karten am Mythisch-Deckel, ab ca. 1'500 auch am Secret-Deckel.
+-- Dann zählt nur der Preis pro Karte (83 / 240 / 500), und das Kleine Pack ist pro Fossil am besten. Siehe balancing.md 15.4.
 ---------------------------------------------------------------------------
 export type PackDef = {
 	id: string,
@@ -103,7 +142,7 @@ Economy.packs = {
 	{
 		id = "SmallPack",
 		displayName = "Kleines Pack",
-		priceCurrency = 600,
+		priceCurrency = 250,
 		cardCount = 3,
 		luckMultiplier = 100,
 		portalChoice = true,
@@ -111,7 +150,7 @@ Economy.packs = {
 	{
 		id = "BigPack",
 		displayName = "Grosses Pack",
-		priceCurrency = 2500,
+		priceCurrency = 1200,
 		cardCount = 5,
 		luckMultiplier = 400,
 		portalChoice = true,
@@ -119,7 +158,7 @@ Economy.packs = {
 	{
 		id = "MegaPack",
 		displayName = "Mega-Pack",
-		priceCurrency = 10000,
+		priceCurrency = 5000,
 		cardCount = 10,
 		luckMultiplier = 1000,
 		portalChoice = true,

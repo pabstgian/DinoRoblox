@@ -13,7 +13,7 @@
 	                  × Event-Multiplikatoren (Produkt aller aktiven, Standard: keine)
 	    höchstens maxTotalLuck
 
-	  - erspieltes Glück = min(Glücks-Siege × luckPerWin, maxEarnedLuck)
+	  - erspieltes Glück = min(Glücks-Siege × luckPerWin, Luck.capFor(rebirths))   (capFor(0) = maxEarnedLuck)
 	  - Begleiter-Glück  = Summe von companionLuck[Seltenheit] aller ausgerüsteten Begleiter
 	                       (liefert CompanionService.getLuckBonus), höchstens maxCompanionLuck
 
@@ -25,11 +25,11 @@
 	    Common bekommt den Rest (1 - Summe).
 
 	  - Bei Gesamtglück 1 ergeben sich genau die Basis-Chancen aus Rarities.luau.
-	  - Die Exponenten sind kleiner als 1: Glückszahlen dürfen in die Tausende wachsen, ohne dass
-	    die Chancen explodieren. Doppeltes Glück verdoppelt also NICHT die Chance, sondern
-	    multipliziert sie mit 2 ^ Exponent (z. B. Legendär: 2 ^ 0.72 = ×1,65).
-	  - Die Deckel (rarityMaxProbability) summieren sich auf 0,6711 < 1. Darum ist die Summe aller
-	    Chancen nie grösser als 1 und Common behält immer mindestens ~33 %.
+	  - fast-paced 07.12.2026: Legendär, Mythisch und Secret haben Exponent 1 (doppeltes Glück =
+	    doppelte Chance, bis zum Deckel). Ungewöhnlich bis Episch haben Exponenten kleiner als 1
+	    (2 ^ 0.7 = ×1,62 bei Episch) und erreichen ihre Deckel schnell.
+	  - Die Deckel (rarityMaxProbability) summieren sich auf 0,618 < 1. Darum ist die Summe aller
+	    Chancen nie grösser als 1 und Common behält immer mindestens ~38 %.
 	  - maxNonCommonShare ist eine zusätzliche Sicherung (greift nur, wenn jemand die Deckel so
 	    ändert, dass ihre Summe über 0,9 liegt).
 
@@ -48,10 +48,20 @@ local Luck = {}
 Luck.baseLuck = 1
 
 --- Glück pro gewonnenem Kampf (additiv). Zählt profile.battle.luckWins. OFFEN, Standard.
-Luck.luckPerWin = 1
+--- fast-paced 07.12.2026 (docs/balancing.md 15): 1 -> 50. Jeder Sieg ist ein spürbarer Schub
+--- (der erste Sieg macht aus Glück 1 Glück 51: Legendär von 1 zu 5'000 auf den Deckel 1 zu 143),
+--- Kämpfen lohnt sich für die Zieh-Chancen.
+Luck.luckPerWin = 50
 
---- Obergrenze für das erspielte Glück (= 5'000 Glücks-Siege). OFFEN, Standard.
-Luck.maxEarnedLuck = 5000
+--- Deckel für das erspielte Glück bei 0 Rebirths (in Glück, nicht in Siegen). NICHT entfernen.
+--- Gelesen wird der Deckel immer über Luck.capFor(rebirths); dieser Wert ist capFor(0).
+--- fast-paced 07.12.2026: 5'000 (= 5'000 Siege à 1) -> 1'500 (= 30 Siege à 50). Ein Spieler mit
+--- 30 Min./Tag erreicht ihn laut Simulation an Tag 11 (Ziel 1–2 Wochen, docs/balancing.md 15). OFFEN, Standard.
+Luck.maxEarnedLuck = 1500
+
+--- Rebirth-Haken: so viel Deckel kommt pro Rebirth dazu, als Anteil von maxEarnedLuck
+--- (1 = jeder Rebirth hebt den Deckel um 1'500). Das Rebirth-System legt den Wert fest. OFFEN.
+Luck.capPerRebirth = 1
 
 --- Obergrenze für das Begleiter-Glück (Schutz gegen Fehler in anderen Diensten).
 Luck.maxCompanionLuck = 20000
@@ -112,23 +122,28 @@ Luck.companionLuck = {
 
 --- Exponent pro Seltenheit (Common wird nicht verwendet, ist der Rest).
 --- Chance = Basis × Glück ^ Exponent. Kleiner Exponent = Glück wirkt schwächer.
+--- fast-paced 07.12.2026 (docs/balancing.md 15): Legendär, Mythisch und Secret haben Exponent 1, also
+--- "doppeltes Glück = doppelte Chance" (gut lesbar). Vorher Legendary 0.72, Mythic 0.8, Secret 0.7.
 Luck.rarityExponent = {
 	Uncommon = 0.5,
 	Rare = 0.6,
 	Epic = 0.7,
-	Legendary = 0.72,
-	Mythic = 0.8,
-	Secret = 0.7, -- bewusst kleiner als Mythisch: Secret bleibt auch mit viel Glück extrem selten
+	Legendary = 1,
+	Mythic = 1,
+	Secret = 1,
 } :: { [string]: number }
 
 --- Höchste Chance pro Seltenheit (Deckel). Summe muss unter maxNonCommonShare bleiben.
+--- fast-paced 07.12.2026: Epic 0.10 -> 0.05, Legendary 0.02 -> 0.007, Mythic 0.001 -> 0.01, Secret 0.0001 -> 0.001.
+--- Episch und Legendär sind ab dem ersten Sieg am Deckel: die Deckel bestimmen, wann sie fallen (Ziel 2–3 bzw.
+--- 10–15 Min.). Gratis-Züge bleiben unter den Mythisch/Secret-Deckeln; diese begrenzen vor allem Packs.
 Luck.rarityMaxProbability = {
 	Uncommon = 0.30,
 	Rare = 0.25,
-	Epic = 0.10,
-	Legendary = 0.02, -- höchstens 1 zu 50
-	Mythic = 0.001, -- höchstens 1 zu 1'000
-	Secret = 0.0001, -- höchstens 1 zu 10'000
+	Epic = 0.05, -- höchstens 1 zu 20
+	Legendary = 0.007, -- höchstens 1 zu 143
+	Mythic = 0.01, -- höchstens 1 zu 100
+	Secret = 0.001, -- höchstens 1 zu 1'000
 } :: { [string]: number }
 
 --- Sicherung: höchster Gesamtanteil aller Seltenheiten ausser Common.
@@ -158,10 +173,18 @@ Luck.finite = finite
 -- Funktionen
 ---------------------------------------------------------------------------
 
---- Erspieltes Glück aus der Zahl der Glücks-Siege.
-function Luck.getEarnedLuck(totalWins: number): number
+--- Deckel für das erspielte Glück bei `rebirths` Rebirths (fast-paced 07.12.2026, Haken für das Rebirth-System).
+--- capFor(0) = Luck.maxEarnedLuck. Jeder Rebirth hebt den Deckel um capPerRebirth × maxEarnedLuck.
+function Luck.capFor(rebirths: number?): number
+	local count = math.max(math.floor(finite(rebirths, 0)), 0)
+	local perRebirth = math.max(finite(Luck.capPerRebirth, 0), 0)
+	return Luck.maxEarnedLuck * (1 + perRebirth * count)
+end
+
+--- Erspieltes Glück aus der Zahl der Glücks-Siege (gedeckelt mit Luck.capFor(rebirths), Standard 0 Rebirths).
+function Luck.getEarnedLuck(totalWins: number, rebirths: number?): number
 	local wins = math.max(finite(totalWins, 0), 0)
-	return math.min(wins * Luck.luckPerWin, Luck.maxEarnedLuck)
+	return math.min(wins * Luck.luckPerWin, Luck.capFor(rebirths))
 end
 
 --- Serien-Multiplikator für eine Siegesserie (1 = kein Bonus).
@@ -189,6 +212,8 @@ end
 
 export type LuckInputs = {
 	totalWins: number,
+	--- Anzahl Rebirths (für Luck.capFor). nil = 0. Haken für das Rebirth-System.
+	rebirths: number?,
 	streak: number,
 	--- Begleiter-Glück als fertige Zahl (CompanionService.getLuckBonus). Hat Vorrang.
 	companionLuck: number?,
@@ -214,7 +239,7 @@ export type LuckBreakdown = {
 --- Berechnet Gesamtglück samt Aufschlüsselung (für die Anzeige "alle aktiven Boni").
 --- Der SERVER ruft das auf; der Client zeigt nur das Ergebnis an.
 function Luck.compute(inputs: LuckInputs): LuckBreakdown
-	local earned = Luck.getEarnedLuck(inputs.totalWins)
+	local earned = Luck.getEarnedLuck(inputs.totalWins, inputs.rebirths)
 
 	local companions = 0
 	if inputs.companionLuck ~= nil then

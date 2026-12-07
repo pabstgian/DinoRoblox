@@ -142,9 +142,10 @@ Lose Enden aus `docs/ABGLEICH.md` (V1, V3, V5, Grössenschild, limitierte Dinos,
 
 ## DisplayOrder-Regel (alle ScreenGuis in `src/client`)
 
-Menüs 10–19 (`DinoMenus` 10, Lobby-Meldung 12, Tutorial 15), Zieh-UI 20–29, Kampf-UI 30–39 (Lobby 30, Kampf 32,
-Kampf-Tipp des Tutorials 34, Popup 35), Meldungen (`DinoToasts`) 100.
-Werte: `UI/Theme.luau`, `DrawUIController/Settings.luau`, `BattleUIController/Settings.luau`, `Config/Tutorial.luau`.
+Menüs 10–19 (`DinoMenus` 10, Lobby-Meldung 12, Spielzeit-Leiste `PlaytimeRewards` 13, Tutorial 15), Zieh-UI 20–29,
+Kampf-UI 30–39 (Lobby 30, Kampf 32, Kampf-Tipp des Tutorials 34, Popup 35), Meldungen (`DinoToasts`) 100.
+Werte: `UI/Theme.luau`, `DrawUIController/Settings.luau`, `BattleUIController/Settings.luau`, `Config/Tutorial.luau`,
+`Config/PlaytimeRewards.luau` (`ui.displayOrder`).
 
 ---
 
@@ -173,3 +174,31 @@ Alles ungetestet in Studio.
 - Fantasy-Dinos: `Shared/Data/FantasyDinos.luau` (gelöscht), `Data.FantasyDinos`, `Data.getFantasyPool`, Typ
   `FantasyDino`, `Portals.fantasyDinoIds`/`getFantasyDinoIds`, Lexikon-Kategorie `Fantasy`, Feld `isFantasy` in
   `Draw.Result`-Karten und `Inventory`-Einträgen, Art `"Fantasy"` in `TradeService/DinoView` und `DinoInfo`.
+
+---
+
+# Ergänzungen fast-paced (07.12.2026)
+
+Spielzeit-Belohnungen (Designer-Entscheid "fast-paced"). Doku `docs/systeme/PlaytimeRewards.md`. Ungetestet in Studio.
+
+## Verträge
+
+| Wer | Funktion / Datei | Zweck |
+|---|---|---|
+| `PlaytimeService` (Server, neu) | `getState(player) -> State?`, `claim(player, what) -> Result`, `markActive(player)`, `getBoostExpiry(player, passKey) -> number`, `isBoostActive(player, passKey) -> boolean`, `flush(player)` | zählt aktive Spielzeit pro UTC-Tag, vergibt die Stufen aus `Config/PlaytimeRewards.rewards`, verwaltet das Abhol-Fach. Keine Funktion wartet. `what` = Minuten (Zahl), `"mailbox"` oder `"all"`. `markActive` dürfen andere Dienste rufen (z. B. bei Kampf-Aktionen) |
+| | Remotes (System `Playtime`): `State` (Server → Client), `GetState` (Func), `Claim(what)` (Func), `Activity` (Client → Server) | Inhalt siehe `docs/systeme/PlaytimeRewards.md`. Der Client entscheidet keine Werte |
+| `DrawService` | `refreshPlayer(player)` | schickt Glück (`Draw.LuckUpdate`) und Zieh-Zustand (`Draw.State`) sofort neu. PlaytimeService lädt DrawService verzögert und ruft es in pcall, wenn ein Boost oder Trank beginnt. Wartet nie |
+| | Boost-Regel: `hasPassOrBoost(player, "Luck2x" \| "FastOpen")` | überall, wo der Gamepass das Ziehen, das Glück oder `Draw.State` beeinflusst. Ein aktiver Zeit-Boost wirkt wie der Gamepass. Er stapelt nicht mit ihm (beides = einmal 2×). Der Boost wird direkt aus dem Profil gelesen (`Data.getPotionExpiry`), nie aus dem 30-s-Gamepass-Cache. Beginn/Ablauf erkennt die Glück-Prüfschleife (`Draw.luckUpdateIntervalSeconds`) und schickt `Draw.State` neu |
+| | `Draw.State`: neu `fastOpenBoostExpiresAt`, `luck2xBoostExpiresAt`; Glück-Aufschlüsselung: neu `luckBoostActive`, `luckBoostExpiresAt` | Server-Unixzeit, 0 = kein Boost. `hasFastOpen`/`hasLuck2x`/`hasLuckPass` sind true bei Gamepass ODER Boost |
+| `MonetizationService` | Chancen-Anzeige (`buildOdds`, `getCurrentLuck`-Ersatz) | Boost "2× Glück" zählt als `hasLuckGamepass`. Neu `luckBoostOnly` (Boost ohne Besitz) für einen eigenen Hinweis in `Odds.luau` |
+| Zeit-Boost im Profil | Trank-Eintrag `potions[boostPotionPrefix .. passKey]`, z. B. `potions.Boost_Luck2x` | nur Pässe aus `PlaytimeRewards.allowedBoostPasses` (`Luck2x`, `FastOpen`). Verlängern über `Data.addPotionTime` |
+| Profil | `playtime = { day, seconds, claimed }`, `mailbox = { MailboxEntry }` | neue Felder mit Standardwert, ohne neue Schema-Version (`reconcile` ergänzt, `Migrations.sanitize` räumt auf). Änderungen nur über `Data.update`. Siehe `docs/speichern.md` |
+| `PlaytimeController` (Client, neu) | `getState()`, `claim()` | Leiste am linken Rand, eigenes ScreenGui `PlaytimeRewards`, DisplayOrder 13 (`PlaytimeRewards.ui.displayOrder`) |
+| `Config/Sounds` | `playtimeReady`, `playtimeClaim` | leer = stumm |
+| `Config/Luck` | `Luck.capFor(rebirths?) -> number`, `Luck.getEarnedLuck(wins, rebirths?)`, `LuckInputs.rebirths?`, `Luck.capPerRebirth` | Deckel für erspieltes Glück immer über `capFor` lesen (`capFor(0)` = `maxEarnedLuck` = 1'500). Ein späteres Rebirth-System übergibt die Anzahl Rebirths |
+| `Config/Economy` | `fusionCostByRarity`, `rarerRarity(a, b) -> string`, `getFusionCost(a, b) -> number` | ersetzt `Economy.fusionCost` (entfernt). Preis nach der Seltenheit des selteneren Elternteils |
+| `Config/Lab` | `Lab.getCost(rarityA?, rarityB?) -> number`, `Lab.getCostTable()`, neue Texte `strengthStronger`, `strengthWeaker`, `strengthSameLevel` | `getCost()` ohne Argumente zählt wie Gewöhnlich |
+| `LabService` | `Lab.GetInfo`: neu `costMin`, `costMax`, `costRows`, `costByRarity` (`cost` = günstigste); `Lab.Preview`: `cost` nach Seltenheit, neu `hybrid.comparison` | Stärke-Vergleich Eltern gegen Hybrid über `Data.getCombatRating` (Shared). Details `docs/systeme/Lab.md` |
+| `Shared/Data` | `Data.getCombatRating(id, level?, variant?, fossilized?)`, `Data.getHybridStrengthFactor(id)` | Kampfwert wie `tools/sim/audit.py`; Hybrid-Faktor im Matchmaking-Stärkewert |
+
+Werte und Begründungen (Chancen, Glück, XP, Packs, Fusion, Hybride): `docs/balancing.md` 15, `src/shared/Config/OPEN_VALUES.md`.

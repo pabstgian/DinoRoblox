@@ -7,12 +7,12 @@ oder von Agent 1 als Standard gesetzt wurde.
 
 | Wert | Standard | Datei |
 |---|---|---|
-| Seltenheits-Chancen | 1 zu 2 / 10 / 100 / 5'000 / 300'000 / 300 Mio. / 3 Mrd. (vom Designer am 06.12.2026 festgelegt) | `Rarities.luau` (`oneIn`) |
-| Varianten-Chancen | Gold 25, Diamond 100, Shadow 400, Neon 1'500, Galaxy 6'000, Rainbow 25'000 | `Variants.luau` (`oneIn`) |
-| Fusionskosten | 250 Fossilien | `Economy.luau` (`fusionCost`) |
+| Seltenheits-Chancen | Rest / 1 zu 5 / 20 / 50 / 5'000 / 3 Mio. / 150 Mio. (fast-paced 07.12.2026, vorher 2 / 10 / 100 / 5'000 / 300'000 / 300 Mio. / 3 Mrd. vom 06.12.2026; docs/balancing.md 15) | `Rarities.luau` (`oneIn`) |
+| Varianten-Chancen | Gold 10, Diamond 30, Shadow 100, Neon 400, Galaxy 1'500, Rainbow 6'000 (fast-paced 07.12.2026, vorher 25 / 100 / 400 / 1'500 / 6'000 / 25'000) | `Variants.luau` (`oneIn`) |
+| Fusionskosten | nach Seltenheit des selteneren Elternteils: Gewöhnlich 25, Ungewöhnlich 50, Selten 100, Episch 200, Legendär 400, Mythisch 1'000, Secret 2'500 (fast-paced 07.12.2026, vorher fest 250); Event-Faktor `Lab.costMultiplier` 1 | `Economy.luau` (`fusionCostByRarity`, `getFusionCost`), `Lab.luau` (`getCost`) |
 | Name der Zweitwährung | "Fossilien" | `Economy.luau` (`currency`) |
 | XP pro Kampf | 120 pro Sieg, 40 pro Niederlage (je Team-Dino) | `Economy.luau` (`xpPerWin`, `xpPerLoss`) |
-| XP-Kurve bis Level 999 | `floor(25 + 0.15 × n^1.3)` pro Level, gesamt 540'702 XP (Stand Welle 4, nachgerechnet von `tools/sim/progression.py`) | `Leveling.luau` (`xpCurve`) |
+| XP-Kurve bis Level 999 | `floor(10 + 0.12 × n^1.34)` pro Level, bis Level 100 3'365 XP, gesamt 544'597 XP (fast-paced 07.12.2026, vorher `floor(25 + 0.15 × n^1.3)`, 4'990 / 540'702 XP) | `Leveling.luau` (`xpCurve`) |
 | Boss-Raid Spielerzahl | 2 bis 4 | `Battle.luau` (`bossRaid`) |
 | Boss-Raid Belohnung | 10 Fossilien, 120 XP je Dino, 60 Pass-XP, zählt für Glück, nicht für Serie (Fehler-Runde 07.12.2026, vorher 150 XP / 100 Pass-XP; Raid schlug 1v1, docs/balancing.md 13.4) | `Battle.luau` (`bossRaid.rewards`) |
 | Hybrid-Namen | wie im Prompt (vorläufig, `displayName` pro Hybrid änderbar) | `Hybrids.luau` |
@@ -22,10 +22,10 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Wert | Standard | Datei |
 |---|---|---|
 | Basisglück | 1.0 | `Luck.luau` (`baseLuck`) |
-| Glück pro Sieg | +1 (Deckel +5'000) | `Luck.luau` (`luckPerWin`, `maxEarnedLuck`) |
+| Glück pro Sieg | +50, Deckel 1'500 = `Luck.capFor(0)`; pro Rebirth +1'500 (`capPerRebirth` 1, Haken) (fast-paced 07.12.2026, vorher +1 / Deckel 5'000) | `Luck.luau` (`luckPerWin`, `maxEarnedLuck`, `capPerRebirth`, `capFor`) |
 | Glückstrank-Faktor | ×2 (30 Min. laut Prompt) | `Luck.luau` (`potion`) |
 | Begleiter-Glück pro Seltenheit | Common 1, Uncommon 2, Rare 5, Epic 15, Legendary 40, Mythic 150, Secret 500 (additiv, × Varianten-Faktor); Summe gedeckelt durch `Companions.maxLuckBonus` = 1'000 (Fehler-Runde 07.12.2026, vorher 10; Slot-Gamepässe brachten kein Glück) | `Luck.luau` (`companionLuck`), `Companions.luau` |
-| Glück-Formel | Chance = Basis × Glück^Exponent, Exponent Uncommon 0.5 / Rare 0.6 / Epic 0.7 / Legendary 0.72 / Mythic 0.8 / Secret 0.7; Deckel je Seltenheit 0.30 / 0.25 / 0.10 / 0.02 / 0.001 / 0.0001; Sicherung Nicht-Common-Summe 0.9 | `Luck.luau` (`rarityExponent`, `rarityMaxProbability`, `maxNonCommonShare`) |
+| Glück-Formel | Chance = Basis × Glück^Exponent, Exponent Uncommon 0.5 / Rare 0.6 / Epic 0.7 / Legendary 1 / Mythic 1 / Secret 1; Deckel je Seltenheit 0.30 / 0.25 / 0.05 / 0.007 / 0.01 / 0.001; Sicherung Nicht-Common-Summe 0.9 (fast-paced 07.12.2026, vorher Exponent 0.72 / 0.8 / 0.7, Deckel Epic 0.10 / Legendary 0.02 / Mythic 0.001 / Secret 0.0001) | `Luck.luau` (`rarityExponent`, `rarityMaxProbability`, `maxNonCommonShare`) |
 | Inventar-Startgrösse | 100 Plätze (Fehler-Runde 07.12.2026, vorher 50; beim Dauerziehen alle 1,8 Min. voll). Bestehende Profile wachsen beim nächsten Beitritt | `Draw.luau` (`inventory.startSlots`), Ersatzwert `Data/DataConfig.luau`, `Types/Profile.luau` |
 | Inventar-Erweiterung (Gamepass) | +150 Plätze (Fehler-Runde 07.12.2026, vorher +100; Sammlung von 174 passt erst mit 250). Nur bei von Roblox bestätigtem Besitz | `Draw.luau` (`inventory.gamepassExtraSlots`) |
 | Server-Toleranz Zieh-Cooldown | 0.15 s | `Draw.luau` |
@@ -37,7 +37,7 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Server-Ansage ab | Legendär, Mythisch, Secret | `Rarities.luau` (`serverAnnouncement`) |
 | Zweitwährung pro Sieg | 2 (Niederlage 0) | `Economy.luau` |
 | Verkaufspreise | Common 0, Uncommon 0, Rare 0 ("freigeben": Platz frei, keine Fossilien), Epic 40, Legendary 200, Mythic 1'200, Secret 8'000; Varianten-Faktor 2 bis 60; Hybrid ×2; Mindestpreis 0 (Fehler-Runde 07.12.2026, vorher 1 / 3 / 10 und Mindestpreis 1; Verkauf brachte 99 % der Fossilien) | `Economy.luau` (`sellPrice`, `getSellPrice`) |
-| Pack-Preise (Zweitwährung) | Klein 600 (3 Karten, Glück ×100), Gross 2'500 (5, ×400), Mega 10'000 (10, ×1'000) (Fehler-Runde 07.12.2026, vorher ×1.5 / ×2.5 / ×4; Mega-Pack war 2 Min. Gratis-Ziehen wert). Preise unverändert, offen | `Economy.luau` (`packs`), Texte `Packs.luau` |
+| Pack-Preise (Zweitwährung) | Klein 250 (3 Karten, Glück ×100), Gross 1'200 (5, ×400), Mega 5'000 (10, ×1'000) (fast-paced 07.12.2026, vorher 600 / 2'500 / 10'000; Glück-Faktoren seit Fehler-Runde 07.12.2026, vorher ×1.5 / ×2.5 / ×4). Offen: Pack-Karten liegen meist an den Deckeln (docs/balancing.md 15.4) | `Economy.luau` (`packs`), Texte `Packs.luau` |
 | Modellwachstum | bis +60 % bei Level 999, Kurve ^0.5, Deckel ×1.6 | `Leveling.luau` (`modelGrowth`) |
 | Fossilisieren-Bonus | +10 % Kampfwerte, +5 % Modellgrösse, Level wird nicht zurückgesetzt | `Leveling.luau` (`fossilize`) |
 | Robux-Preise Gamepasses | Luck2x 499, Inventar 199, VIP 299, Triple 399, Auto 299, Fast 249, Begleiter 5/10/20: 99/249/499 | `Monetization.luau` |
@@ -51,6 +51,8 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Super-Leiste | 100 Punkte; Perfekt +10, Gut +5; Super = 2.5× Spezial; bleibt nach K.O. erhalten | `Battle.luau` (`super`) |
 | Freundeskampf-Belohnungen | keine (Schutz gegen Win-Trading) | `Battle.luau` (`modes`) |
 | Matchmaking-Gewichte | Level ×1.0; Seltenheit 10 bis 1'500; Variante 0 bis 600; Hybrid +100 | `Matchmaking.luau` (`weights`) |
+| Hybrid-Faktor im Stärkewert | pro Hybrid (Kampfwert / Median der Seltenheit)^(1/3) = 1,170–1,226; Ersatz 1,2 (fast-paced 07.12.2026, vorher fest 1,04) | `Data/Balance.luau` (`hybridStrengthFactor`, `HybridStrengthFactor`) |
+| Bot-Team: Abweichung pro Slot | höchstens 3 % (neu fast-paced 07.12.2026) | `Matchmaking.luau` (`bot.maxSlotDeviation`) |
 | Suchfenster | ±10 %, alle 5 s +10 %, max. ±60 % | `Matchmaking.luau` (`search`) |
 | Bot | nach 20 s Wartezeit, Stärke ±5 %, 15 % Fehler pro Kreis, 35 % verpasster Block | `Matchmaking.luau` (`bot`) |
 | Zeitspannen der Portale (Anzeigetext) | Trias 252-201, Jura 201-145, Kreide 145-66 Mio. Jahre, Eiszeit „vor ca. 66 Mio. Jahren bis vor wenigen Jahrhunderten“ | `Portals.luau` (`eraText`) |
@@ -99,7 +101,7 @@ Alle in `Battle.luau`, ausser wo anders vermerkt.
 Offen dazu:
 - ~~Spezial-Effektwerte (Dauer, Prozent) der 15 hochgestuften Dinos sind **nicht** auf die neue Stufe umgerechnet (nur `power` und Grundwerte).~~ Erledigt von Agent 36 (Welle 4): 10 Parameter nachskaliert, `tools/sim/audit.py` meldet keine Abweichung mehr. Siehe unten.
 - Shonisaurus hat als Secret 4110 HP (über dem alten Secret-Bereich 2580–3450), weil die Tank-Vorlage hochgerechnet wurde. Agent 36: Kampfwert im Modell innerhalb der Secret-Streuung (wenig Angriff, viel HP), kein Ausreisser. Trotzdem im Kampftest prüfen.
-- Hybride mit T. rex bleiben Legendär (Hybride nie Mythisch/Secret).
+- ~~Hybride mit T. rex bleiben Legendär (Hybride nie Mythisch/Secret).~~ Seit fast-paced 07.12.2026: Hybrid-Seltenheit = seltenerer Elternteil, auch Mythisch/Secret (Abschnitt unten).
 - Modell-Grössen: Dreadnoughtus (base 1.5), Spinosaurus (1.25), Quetzalcoatlus (1.6) sind im Rezept grösser gebaut. Feinabstimmung im Spiel über `ModelSizes.perDino`.
 
 ## Eiszeit-Portal (07.12.2026, Designer-Auftrag)
@@ -138,9 +140,9 @@ Offen (Designer-Entscheid, nur empfohlen, nicht geändert):
 
 | Wert | jetzt | Empfehlung | Grund (Kurzform) |
 |---|---|---|---|
-| Hybride mit Mythisch-/Secret-Elternteil | 28 von 50, Hybrid höchstens Legendär | Hybrid-Seltenheit = seltenerer Elternteil, oder Elternteil durch häufigeren verwandten Dino ersetzen | praktisch unerreichbar und schwächer als der verbrauchte Elternteil |
+| ~~Hybride mit Mythisch-/Secret-Elternteil~~ | erledigt fast-paced 07.12.2026 | Hybrid-Seltenheit = seltenerer Elternteil, ×1,165 auf HP/A/V | – |
 | Verkaufspreis Episch (`Economy.sellPrice.Epic`) | 40 | etwa 10, oder bewusst so lassen | Episch-Doppelte bringen seit 07.12.2026 97 % der Fossilien (docs/balancing.md 13.4) |
-| Pack-Preise (`Economy.packs`) | 600 / 2'500 / 10'000 | etwa durch 5 bis 10 teilen, nach dem Episch-Entscheid | Mega-Pack kostet einen Normalspieler 25 Std. Fossilien-Verdienst |
+| ~~Pack-Preise (`Economy.packs`)~~ | erledigt fast-paced 07.12.2026: 250 / 1'200 / 5'000 | – | – |
 
 Umgesetzt in der Fehler-Runde Teil A (07.12.2026, Details und Gründe in `docs/balancing.md` 13.4):
 
@@ -162,3 +164,36 @@ Umgesetzt in der Fehler-Runde Teil A (07.12.2026, Details und Gründe in `docs/b
 | Tutorial-Hinweis im Kampf (DisplayOrder) | 35 | 34 (Kampf-Ebenen jetzt 30 / 32 / 35) | `Tutorial.luau` (`ui.battleTipDisplayOrder`) |
 
 Befunde im Logik-Code aus Welle 4 (Lexikon-Plätze der Hybride, Mindestpreis 1 in `Economy.getSellPrice`): behoben am 07.12.2026.
+
+## Fast-paced (Designer-Entscheid 07.12.2026)
+
+Begründungen, Ziel-Kurve und Simulation: `docs/balancing.md` Abschnitt 15 (Simulation in Abschnitt 14, Haupttyp
+„Kurz, 30 Min./Tag"). Nichts in Studio getestet.
+
+| Wert | vorher | jetzt | Datei |
+|---|---|---|---|
+| Seltenheits-Chancen Ungewöhnlich / Selten / Episch / Legendär / Mythisch / Secret | 10 / 100 / 5'000 / 300'000 / 300 Mio. / 3 Mrd. | 5 / 20 / 50 / 5'000 / 3 Mio. / 150 Mio. | `Rarities.luau` (`oneIn`) |
+| Glück-Exponent Legendär / Mythisch / Secret | 0.72 / 0.8 / 0.7 | 1 / 1 / 1 | `Luck.luau` (`rarityExponent`) |
+| Chancen-Deckel Episch / Legendär / Mythisch / Secret | 0.10 / 0.02 / 0.001 / 0.0001 | 0.05 / 0.007 / 0.01 / 0.001 | `Luck.luau` (`rarityMaxProbability`) |
+| Glück pro Sieg | 1 | 50 | `Luck.luau` (`luckPerWin`) |
+| Deckel erspieltes Glück (0 Rebirths) | 5'000 | 1'500, gelesen über `Luck.capFor(rebirths)` | `Luck.luau` (`maxEarnedLuck`, `capFor`) |
+| Deckel-Zuwachs pro Rebirth | – | 1 × maxEarnedLuck (Haken, Rebirth-System nicht gebaut) | `Luck.luau` (`capPerRebirth`) |
+| Varianten-Chancen | 25 / 100 / 400 / 1'500 / 6'000 / 25'000 | 10 / 30 / 100 / 400 / 1'500 / 6'000 | `Variants.luau` (`oneIn`) |
+| XP-Kurve | base 25, growth 0.15, exponent 1.3 | base 10, growth 0.12, exponent 1.34 | `Leveling.luau` (`xpCurve`) |
+| Pack-Preise Klein / Gross / Mega | 600 / 2'500 / 10'000 | 250 / 1'200 / 5'000 | `Economy.luau` (`packs`) |
+| Fusionskosten | 250 (fest, `fusionCost`) | 25 / 50 / 100 / 200 / 400 / 1'000 / 2'500 nach dem selteneren Elternteil (`fusionCostByRarity`) | `Economy.luau`, `Lab.luau` (`getCost(rarityA, rarityB)`) |
+| Spielzeit-Belohnungen (neu) | – | 3 Min. Seltener Dino, 5 Min. Glückstrank 30 Min., 10 Min. Epischer Dino, 15 Min. 100 Fossilien, 20 Min. 2× Glück 15 Min., 25 Min. 300 Fossilien, 30 Min. Legendärer Dino; AFK ab 300 s; Reset pro UTC-Tag; Briefkasten höchstens 50 | `PlaytimeRewards.luau` |
+| Hybrid-Seltenheit | seltenerer Elternteil, höchstens Legendär | seltenerer Elternteil (auch Mythisch/Secret) | `Data/HybridStats.luau` |
+| Hybrid-Werte | Vorlage | Vorlage × 1.165 auf HP/A/V (Faktor gegen stärkeren Elternteil ×1,56–1,85) | `Data/Balance.luau` (`HybridStatFactor`) |
+| Hybrid-Faktor im Stärkewert | fest 1.04 | pro Hybrid 1,170–1,226, Ersatz 1.2 | `Data/Balance.luau` (`hybridStrengthFactor`, `HybridStrengthFactor`) |
+| Bot-Team Abweichung pro Slot | – | 0.03 | `Matchmaking.luau` (`bot.maxSlotDeviation`) |
+
+Unverändert: Verkaufspreise, Fossilien/XP pro Kampf, Serien-Glück, Trank, Begleiter, Pack-Glück-Faktoren.
+
+Offen (Designer-Entscheid, Details `docs/balancing.md` 15.4):
+
+| Wert | jetzt | Frage |
+|---|---|---|
+| Pack-Karten an den Deckeln | Klein ist pro Fossil am besten (83 / 240 / 500 pro Karte) | so lassen, mehr Karten im Mega-Pack oder eigener Pack-Deckel? |
+| Server-Ansage Legendär (`Rarities.serverAnnouncement`) | an | bei ca. 8 Legendären pro Stunde und Spieler eventuell erst ab Mythisch |
+| Fossilien-Überschuss | Kurz Tag 90 rund 91'000 ohne Käufe | weitere Ausgaben (Rebirth) |

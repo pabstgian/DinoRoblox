@@ -230,6 +230,92 @@ local function buildPreviewKey(hybridId: string, cost: number, a: DinoInstance, 
 	return `{hybridId}|{cost}|{partA}|{partB}`
 end
 
+--- Faktor für die Anzeige: 1.712 -> "1,7".
+local function formatFactor(value: number): string
+	return (string.gsub(string.format("%.1f", value), "%.", ","))
+end
+
+local function ratingOf(dinoId: string, level: number, variant: string?, fossilized: boolean?): number?
+	local okCall, rating = pcall(StatsData.getCombatRating, dinoId, level, variant, fossilized)
+	if okCall and type(rating) == "number" and rating == rating and rating > 0 then
+		return rating
+	end
+	return nil
+end
+
+--- Stärke-Vergleich Eltern gegen Hybrid (fast-paced 07.12.2026). Kampfwert = Data.getCombatRating
+--- (wie tools/sim/audit.py). "jetzt" = Eltern mit ihrem Level, ihrer Variante und Fossil, Hybrid wie er entsteht.
+--- "gleiches Level" = beide auf dem Hybrid-Level ohne Variante (die Designer-Vorgabe ×1,5 bis ×2).
+--- nil, wenn ein Kampfwert fehlt. STUDIO-TEST: Texte und Zahlen im Labor-Fenster ansehen.
+local function buildComparison(
+	hybridId: string,
+	level: number,
+	variantId: string,
+	parentDinos: { DinoInstance }
+): Payload?
+	local T = LabConfig.texts
+	local hybridNow = ratingOf(hybridId, level, variantId, false)
+	if hybridNow == nil then
+		return nil
+	end
+	local parentRows: { Payload } = {}
+	local strongerId: string? = nil
+	local strongerSame = 0
+	local strongestNowId: string? = nil
+	local strongestNowLevel = 0
+	local strongestNowRating = 0
+	for _, dino in parentDinos do
+		local now = ratingOf(dino.dinoId, dino.level, dino.variant, dino.fossilized)
+		local same = ratingOf(dino.dinoId, level, "None", false)
+		if now == nil or same == nil then
+			return nil
+		end
+		table.insert(parentRows, {
+			uid = dino.uid,
+			name = nameOf(dino.dinoId),
+			level = dino.level,
+			rating = math.floor(now + 0.5),
+			ratingSameLevel = math.floor(same + 0.5),
+		})
+		if same > strongerSame then
+			strongerId, strongerSame = dino.dinoId, same
+		end
+		if now > strongestNowRating then
+			strongestNowId, strongestNowLevel, strongestNowRating = dino.dinoId, dino.level, now
+		end
+	end
+	if strongerId == nil or strongestNowId == nil then
+		return nil
+	end
+	local factorSame = hybridNow / strongerSame
+	local factorNow = hybridNow / strongestNowRating
+	local text: string
+	if factorNow < 1 then
+		text = LabConfig.format(T.strengthWeaker, {
+			name = nameOf(strongestNowId),
+			level = strongestNowLevel,
+			factor = formatFactor(factorNow),
+		})
+	else
+		text = LabConfig.format(T.strengthStronger, { name = nameOf(strongestNowId), factor = formatFactor(factorNow) })
+	end
+	return {
+		hybridRating = math.floor(hybridNow + 0.5),
+		parents = parentRows,
+		--- Hybrid / stärkerer Elternteil, beide auf dem Hybrid-Level ohne Variante.
+		factorSameLevel = factorSame,
+		factorSameLevelText = formatFactor(factorSame),
+		sameLevelText = LabConfig.format(T.strengthSameLevel, {
+			name = nameOf(strongerId),
+			factor = formatFactor(factorSame),
+		}),
+		--- Hybrid / stärkster Elternteil so wie er jetzt ist (Level, Variante, Fossil).
+		factorNow = factorNow,
+		hybridWeakerNow = factorNow < 1,
+		text = text,
+	}
+end
+
 local function fail(code: string, text: string): Evaluation
 	return {
 		ok = false,
@@ -329,8 +415,11 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 		block(noHybridCode, noHybridText, nil)
 	end
 
-	-- 4. Kosten
-	local cost = LabConfig.getCost()
+	-- 4. Kosten (fast-paced 07.12.2026): nach der Seltenheit des selteneren Elternteils (= Hybrid-Seltenheit)
+	local rarityA = StatsData.getRarity(dinoA.dinoId)
+	local rarityB = StatsData.getRarity(dinoB.dinoId)
+	local costRarity = if hybridStat ~= nil then hybridStat.rarity else Config.Economy.rarerRarity(rarityA, rarityB)
+	local cost = LabConfig.getCost(costRarity, costRarity)
 	local balance = profile.currency
 	local missing = math.max(0, cost - balance)
 	if missing > 0 then
@@ -378,6 +467,8 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 			passive = { description = hybridStat.passive.description },
 			--- true = noch nie selbst erschaffen -> Enthüllungs-Animation.
 			firstTime = not Evaluate.hasCreated(profile, hybridDef.id),
+			--- Stärke-Vergleich Eltern gegen Hybrid (nil, wenn ein Kampfwert fehlt).
+			comparison = buildComparison(hybridDef.id, level, variantId, parentDinos),
 		}
 		spec = {
 			dinoId = hybridDef.id,

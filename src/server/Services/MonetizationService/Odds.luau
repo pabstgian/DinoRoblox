@@ -34,7 +34,10 @@ export type RarityOdds = { id: string, displayName: string, probability: number,
 export type OddsInfo = {
 	displayName: string,
 	currentLuck: number,
+	--- Gamepass "2× Glück" ODER Zeit-Boost aus den Spielzeit-Belohnungen (fast-paced 07.12.2026).
 	hasLuckGamepass: boolean,
+	--- fast-paced 07.12.2026: nur der Zeit-Boost wirkt, der Gamepass gehört dem Spieler nicht.
+	luckBoostOnly: boolean?,
 	potionActive: boolean,
 }
 
@@ -129,7 +132,12 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 
 	if effect == "luckGamepass" then
 		if info.hasLuckGamepass then
-			result.note = "Du besitzt 2× Glück bereits. Deine Chancen ändern sich durch einen weiteren Kauf nicht."
+			if info.luckBoostOnly then
+				-- fast-paced 07.12.2026: Gratis-Zeit-Boost aktiv (kein Besitz). Glück enthält ihn schon.
+				result.note = "Dein Gratis-Boost 2× Glück läuft gerade. Solange er wirkt, ändert ein Kauf deine Chancen nicht. Danach behältst du 2× Glück dauerhaft."
+			else
+				result.note = "Du besitzt 2× Glück bereits. Deine Chancen ändern sich durch einen weiteren Kauf nicht."
+			end
 			result.withPurchase = { luck = currentLuck, rarities = result.current }
 		else
 			local luck = currentLuck * Luck.gamepassMultiplier

@@ -24,6 +24,9 @@
 	  DrawService.setEventActive(eventId, active)  Event-Glück an/aus (Luck.eventMultipliers)
 	  DrawService.stopAutoOpen(player), DrawService.isAutoOpenRunning(player)
 	  DrawService.getDinoName(dinoId)
+	  DrawService.refreshPlayer(player)            Glück + Zieh-Zustand neu schicken (fast-paced 07.12.2026)
+	fast-paced 07.12.2026: Gratis-Zeit-Boosts (PlaytimeService) wirken wie die Gamepässe "Luck2x"/"FastOpen"
+	(hasPassOrBoost), ohne zu stapeln. Doku: docs/systeme/PlaytimeRewards.md.
 
 	Remotes und Felder: docs/systeme/Draw.md.
 ]]
@@ -38,6 +41,18 @@ local Config: any = require(ConfigModule :: ModuleScript)
 local Packs: any = require(ConfigModule:WaitForChild("Packs") :: ModuleScript)
 -- Zeitlich limitierte Dinos (Haken, Fehler-Runde B 07.12.2026). Liste ist leer = keine Wirkung.
 local Limited: any = require(ConfigModule:WaitForChild("Limited") :: ModuleScript)
+-- fast-paced 07.12.2026: Zeit-Boosts aus den Spielzeit-Belohnungen (Config/PlaytimeRewards.luau, Trank-Eintrag
+-- boostPotionPrefix .. Gamepass-Schlüssel). Fehlt die Datei, gibt es keine Boosts.
+local PlaytimeRewards: any = nil
+do
+	local playtimeModule = ConfigModule:FindFirstChild("PlaytimeRewards")
+	if playtimeModule ~= nil and playtimeModule:IsA("ModuleScript") then
+		local ok, loaded = pcall(require, playtimeModule :: ModuleScript)
+		if ok and type(loaded) == "table" then
+			PlaytimeRewards = loaded
+		end
+	end
+end
 local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 -- Spielstand-Dienst. Startet sich beim ersten require selbst (BOSS_NOTIZEN: früh laden).
@@ -73,6 +88,8 @@ type PlayerState = {
 	autoToken: number,
 	lastLuckSignature: string?,
 	luckSending: boolean,
+	--- fast-paced 07.12.2026: zuletzt geschickter Boost-Zustand (State-Nachricht), Ablauf erkennen.
+	lastBoostSignature: string?,
 }
 
 local states: { [Player]: PlayerState } = {}
@@ -292,6 +309,43 @@ local function ownsPass(player: Player, key: string): boolean
 	return value
 end
 
+--- fast-paced 07.12.2026: Ablaufzeit des Gratis-Zeit-Boosts für den Gamepass `key` (Spielzeit-Belohnung,
+--- Trank-Eintrag PlaytimeRewards.boostPotionPrefix .. key, nur PlaytimeRewards.allowedBoostPasses).
+--- Server-Unixzeit, 0 = keiner. Liest den Spielstand direkt, NICHT über den 30-s-Pass-Cache. Wartet nie.
+local function getBoostExpiry(player: Player, key: string): number
+	local config = PlaytimeRewards
+	if config == nil or type(config.boostPotionPrefix) ~= "string" or type(config.allowedBoostPasses) ~= "table" then
+		return 0
+	end
+	if table.find(config.allowedBoostPasses, key) == nil then
+		return 0
+	end
+	local ok, value = pcall(PlayerData.getPotionExpiry, player, config.boostPotionPrefix .. key)
+	if not ok then
+		return 0
+	end
+	return finite(value, 0)
+end
+
+--- fast-paced 07.12.2026: true, solange der Zeit-Boost für den Gamepass `key` wirkt (kein echter Besitz).
+local function isBoostActive(player: Player, key: string): boolean
+	return getBoostExpiry(player, key) > os.time()
+end
+
+--- fast-paced 07.12.2026: Gamepass ODER aktiver Zeit-Boost. Der Boost wirkt wie der Gamepass und stapelt
+--- nicht mit ihm (wer den Pass hat, bekommt nichts extra). Kann warten (Gamepass-Abfrage).
+local function hasPassOrBoost(player: Player, key: string): boolean
+	if isBoostActive(player, key) then
+		return true
+	end
+	return ownsPass(player, key)
+end
+
+--- fast-paced 07.12.2026: Kennung des Boost-Zustands für die State-Nachricht (Beginn/Ablauf erkennen).
+local function boostSignature(player: Player): string
+	return `{getBoostExpiry(player, "FastOpen")}|{getBoostExpiry(player, "Luck2x")}|{isBoostActive(player, "FastOpen")}|{isBoostActive(player, "Luck2x")}`
+end
+
 --- Begleiter-Glück (CompanionService, Agent 21). Standard 0. Kann warten.
 local function getCompanionLuck(player: Player): number
 	local service = getService("CompanionService")
@@ -342,7 +396,7 @@ local function defaultBreakdown(): { [string]: any }
 		base = Luck.baseLuck,
 		wins = 0,
 		luckWins = 0,
-		earnedCap = Luck.maxEarnedLuck,
+		earnedCap = Luck.capFor(0), -- fast-paced 07.12.2026: Deckel über capFor (Rebirth-System: Anzahl übergeben)
 		luckPerWin = Luck.luckPerWin,
 		companions = 0,
 		additive = Luck.baseLuck,
@@ -350,6 +404,8 @@ local function defaultBreakdown(): { [string]: any }
 		streakCount = 0,
 		gamepass = 1,
 		hasLuckPass = false,
+		luckBoostActive = false, -- fast-paced 07.12.2026
+		luckBoostExpiresAt = 0, -- fast-paced 07.12.2026
 		potion = 1,
 		potionActive = false,
 		potionExpiresAt = 0,
@@ -381,13 +437,15 @@ local function buildBreakdown(player: Player, hasLuckPass: boolean, companionLuc
 		activeEventIds = eventIds,
 	})
 	local nextTier = Luck.getNextStreakTier(streakCount)
+	-- fast-paced 07.12.2026: Zeit-Boost "2× Glück" (steckt schon in hasLuckPass, hier nur für die Anzeige)
+	local luckBoostExpiresAt = getBoostExpiry(player, "Luck2x")
 
 	return {
 		loaded = true,
 		base = result.base, -- Basisglück
 		wins = result.earned, -- Glück aus Siegen
 		luckWins = luckWins, -- gezählte Glücks-Siege
-		earnedCap = Luck.maxEarnedLuck,
+		earnedCap = Luck.capFor(0), -- fast-paced 07.12.2026: Deckel über capFor (Rebirth-System: Anzahl übergeben)
 		luckPerWin = Luck.luckPerWin,
 		companions = result.companions, -- Begleiter-Glück
 		additive = result.additive, -- Basis + Siege + Begleiter
@@ -396,7 +454,9 @@ local function buildBreakdown(player: Player, hasLuckPass: boolean, companionLuc
 		nextStreakWins = if nextTier then nextTier.wins else nil,
 		nextStreakMultiplier = if nextTier then nextTier.multiplier else nil,
 		gamepass = result.gamepass, -- Multiplikator 2× Glück
-		hasLuckPass = hasLuckPass,
+		hasLuckPass = hasLuckPass, -- Gamepass ODER Zeit-Boost (fast-paced 07.12.2026)
+		luckBoostActive = luckBoostExpiresAt > os.time(), -- fast-paced 07.12.2026: Gratis-Boost aktiv
+		luckBoostExpiresAt = luckBoostExpiresAt, -- fast-paced 07.12.2026: Server-Unixzeit, 0 = keiner
 		potion = result.potion, -- Multiplikator Trank
 		potionActive = potionActive,
 		potionExpiresAt = potionExpiresAt, -- Server-Unixzeit
@@ -412,7 +472,7 @@ function DrawService.getLuckBreakdown(player: Player): { [string]: any }
 	if typeof(player) ~= "Instance" or not player:IsA("Player") then
 		return defaultBreakdown()
 	end
-	local hasLuckPass = ownsPass(player, "Luck2x")
+	local hasLuckPass = hasPassOrBoost(player, "Luck2x") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
 	local companionLuck = getCompanionLuck(player)
 	return buildBreakdown(player, hasLuckPass, companionLuck) or defaultBreakdown()
 end
@@ -429,6 +489,7 @@ local function luckSignature(b: { [string]: any }): string
 		tostring(b.streakCount),
 		tostring(b.companions),
 		tostring(b.hasLuckPass),
+		tostring(b.luckBoostExpiresAt), -- fast-paced 07.12.2026: verlängerter Boost = neue Anzeige
 		tostring(b.potionActive),
 		tostring(b.potionExpiresAt),
 		tostring(b.event),
@@ -709,8 +770,8 @@ local function performDraw(player: Player, portalId: any, source: string, autoTo
 
 	-- Darf warten:
 	local hasTriple = ownsPass(player, "TripleOpen")
-	local hasFast = ownsPass(player, "FastOpen")
-	local hasLuckPass = ownsPass(player, "Luck2x")
+	local hasFast = hasPassOrBoost(player, "FastOpen") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
+	local hasLuckPass = hasPassOrBoost(player, "Luck2x") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
 	local companionLuck = getCompanionLuck(player)
 
 	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
@@ -823,7 +884,7 @@ local function performPackOpen(
 	end
 
 	-- Darf warten:
-	local hasLuckPass = ownsPass(player, "Luck2x")
+	local hasLuckPass = hasPassOrBoost(player, "Luck2x") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
 	local companionLuck = getCompanionLuck(player)
 
 	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
@@ -908,18 +969,23 @@ end
 
 local function buildState(player: Player): { [string]: any }?
 	local hasTriple = ownsPass(player, "TripleOpen")
-	local hasFast = ownsPass(player, "FastOpen")
+	local hasFast = hasPassOrBoost(player, "FastOpen") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
 	local hasAuto = ownsPass(player, "AutoOpen")
-	local hasLuck = ownsPass(player, "Luck2x")
+	local hasLuck = hasPassOrBoost(player, "Luck2x") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
 	local state = states[player]
 	if state == nil then
 		return nil
 	end
+	-- fast-paced 07.12.2026: Boost-Zustand merken (die Glück-Prüfschleife erkennt daran Beginn/Ablauf)
+	state.lastBoostSignature = boostSignature(player)
 	return {
 		hasTripleOpen = hasTriple,
 		hasFastOpen = hasFast,
 		hasAutoOpen = hasAuto,
 		hasLuck2x = hasLuck,
+		-- fast-paced 07.12.2026: Ablaufzeit der Gratis-Zeit-Boosts (Server-Unixzeit, 0 = keiner)
+		fastOpenBoostExpiresAt = getBoostExpiry(player, "FastOpen"),
+		luck2xBoostExpiresAt = getBoostExpiry(player, "Luck2x"),
 		cardsPerDraw = Draw.getCardsPerDraw(hasTriple),
 		cooldownSeconds = Draw.getCooldownSeconds(hasFast),
 		nextDrawIn = math.max(state.nextDrawAt - os.clock(), 0),
@@ -1053,6 +1119,17 @@ function DrawService.isAutoOpenRunning(player: Player): boolean
 	return state ~= nil and state.autoEnabled
 end
 
+--- fast-paced 07.12.2026: Glück (Draw.LuckUpdate) und Zieh-Zustand (Draw.State, hasFastOpen/hasLuck2x) sofort
+--- neu an den Client schicken, z. B. nachdem PlaytimeService einen Zeit-Boost oder Trank gewährt hat.
+--- Wartet nie (eigene Threads). Den Ablauf eines Boosts erkennt die Glück-Prüfschleife in Start selbst.
+function DrawService.refreshPlayer(player: Player)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") or states[player] == nil then
+		return
+	end
+	task.spawn(sendLuck, player, false)
+	task.spawn(sendState, player)
+end
+
 ---------------------------------------------------------------------------
 -- Events (Haken für später)
 ---------------------------------------------------------------------------
@@ -1084,6 +1161,7 @@ local function onPlayerAdded(player: Player)
 		autoToken = 0,
 		lastLuckSignature = nil,
 		luckSending = false,
+		lastBoostSignature = nil, -- fast-paced 07.12.2026
 	}
 end
 
@@ -1291,9 +1369,16 @@ function DrawService:Start()
 	task.spawn(function()
 		while true do
 			task.wait(Draw.luckUpdateIntervalSeconds)
-			for player in states do
+			for player, state in states do
 				if PlayerData.isLoaded(player) then
 					task.spawn(sendLuck, player, false)
+					-- fast-paced 07.12.2026: Zeit-Boost begonnen/verlängert/abgelaufen -> Draw.State neu
+					-- (hasFastOpen, hasLuck2x). Das Glück selbst erkennt sendLuck an seiner Kennung.
+					-- STUDIO-TEST: Boost "2× Glück" 1 Min. (Studio): Glück-Anzeige und Zieh-UI wechseln beim Start
+					-- sofort und beim Ablauf nach höchstens luckUpdateIntervalSeconds zurück.
+					if state.lastBoostSignature ~= nil and boostSignature(player) ~= state.lastBoostSignature then
+						task.spawn(sendState, player)
+					end
 				end
 			end
 		end

@@ -206,21 +206,26 @@ bringen keine Pass-XP.
 |---|---|---|---|---|
 | 1–4, 6–9, … (sonst) | | | – | 75 Fossilien |
 | 5 | 540 | 11 | 25 Fossilien | 1× Glückstrank |
-| 10 | 1'180 | 24 | 40 Fossilien | Kleines Pack (als 600 Fossilien) |
+| 10 | 1'180 | 24 | 40 Fossilien | Kleines Pack (als 250 Fossilien) |
 | 12 | 1'464 | 30 | – | +10 Inventarplätze |
 | 15 | 1'920 | 39 | 40 Fossilien | 2× Glückstrank |
-| 20 | 2'760 | 56 | 60 Fossilien | 2× Kleines Pack (als 1'200 Fossilien) |
+| 20 | 2'760 | 56 | 60 Fossilien | 2× Kleines Pack (als 500 Fossilien) |
 | 24 | 3'504 | 71 | – | +10 Inventarplätze |
-| 25 | 3'700 | 74 | 1× Glückstrank | Grosses Pack (als 2'500 Fossilien) |
+| 25 | 3'700 | 74 | 1× Glückstrank | Grosses Pack (als 1'200 Fossilien) |
 | 30 | 4'740 | 95 | 60 Fossilien | 3× Glückstrank |
-| 35 | 5'880 | 118 | 80 Fossilien | Grosses Pack (als 2'500 Fossilien) |
+| 35 | 5'880 | 118 | 80 Fossilien | Grosses Pack (als 1'200 Fossilien) |
 | 36 | 6'120 | 123 | – | +10 Inventarplätze |
-| 40 | 7'120 | 143 | 80 Fossilien | 2× Grosses Pack (als 5'000 Fossilien) |
+| 40 | 7'120 | 143 | 80 Fossilien | 2× Grosses Pack (als 2'400 Fossilien) |
 | 45 | 8'460 | 170 | 100 Fossilien | 5× Glückstrank |
-| 50 | 9'900 | 198 | Trophäe `SeasonFree_<Saison>` | Mega-Pack (als 10'000 Fossilien) |
+| 50 | 9'900 | 198 | Trophäe `SeasonFree_<Saison>` | Mega-Pack (als 5'000 Fossilien) |
 
-Summe Gratis: 485 Fossilien, 1 Trank, 1 Trophäe. Summe Premium (zusätzlich): 2'775 + 21'800 = 24'575
+Summe Gratis: 485 Fossilien, 1 Trank, 1 Trophäe. Summe Premium (zusätzlich): 2'775 + 10'550 = 13'325
 Fossilien, 11 Tränke, +30 Inventarplätze. Premium-Spieler holen beide Spuren ab.
+
+fast-paced 07.12.2026: Die Pack-Preise sind gesunken (250 / 1'200 / 5'000 statt 600 / 2'500 / 10'000). Die
+Gutschrift folgt automatisch dem Preis (`SeasonPassService`, `packCurrency`). In Packs gerechnet bleibt die
+Premium-Spur gleich viel wert, in Fossilien sinkt sie von 24'575 auf 13'325 (vorher 2'775 + 21'800). Offen
+(Designer): Pack-Belohnungen höher ansetzen oder echte Packs vergeben (`DrawService.grantPack`).
 
 Belohnungs-Typen:
 

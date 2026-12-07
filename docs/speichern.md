@@ -53,7 +53,7 @@ Das Profil (`Types/Profile.luau`):
 
 | Feld | Inhalt |
 |---|---|
-| `schemaVersion` | Version des Schemas (aktuell 1) |
+| `schemaVersion` | Version des Schemas (aktuell 1). Neue Felder mit Standardwert (`battle.daily`, `playtime`, `mailbox`) ergänzt `reconcile` beim Laden, ohne neue Version; `sanitize` räumt sie auf |
 | `dinos` | Sammlung: `uid -> DinoInstance` (`uid`, `dinoId`, `variant`, `level`, `xp`, `fossilized`, `isHybrid`, `obtainedAt`, `locked?`, `tradeId?`) |
 | `inventorySlots` | Anzahl Inventarplätze (schrumpft nie) |
 | `team` | bis zu 3 uids |
@@ -70,6 +70,8 @@ Das Profil (`Types/Profile.luau`):
 | `stats` | `highestLevel`, `rarityScore`, `totalDraws`, `fusions`, `tradesCompleted`, `fossilized`, eigene |
 | `fossilTrophies`, `trophies` | Fossil-Trophäen und sonstige Trophäen |
 | `pendingTrades` | vom Dienst verwaltet: vorbereitete, noch nicht abgeschlossene Handel |
+| `playtime` | `{ day, seconds, claimed }`: Spielzeit-Belohnungen (neu 07.12.2026, fast-paced). `day` = UTC-Tag (`os.time() // 86400`, 0 = noch nie), `seconds` = aktive Sekunden an diesem Tag, `claimed` = abgeholte Stufen in Minuten. PlaytimeService setzt das Feld bei neuem UTC-Tag zurück. Doku `docs/systeme/PlaytimeRewards.md` |
+| `mailbox` | Abhol-Fach: Liste `{ kind, rarity?, count?, potionId?, passKey?, seconds?, amount? }`, höchstens `PlaytimeRewards.mailboxMax` (50) Einträge. Hält Belohnungen, die nicht sofort ausgeliefert werden konnten (Inventar voll, Tageswechsel). Gleiche Einträge werden zusammengelegt |
 | `extra` | Reserve für spätere Systeme (ein Unterschlüssel pro System) |
 
 Zwei Sperren pro Dino, die nichts miteinander zu tun haben:
@@ -345,7 +347,7 @@ end
 -- Fusion (Agent 18): beide Eltern weg, Kosten weg, Hybrid dazu. Alles oder nichts.
 local ok, err, newUids, isNew = Data.exchange(player, {
 	remove = { parentUidA, parentUidB },
-	spend = Config.Economy.fusionCost,
+	spend = LabConfig.getCost(rarityA, rarityB), -- fast-paced 07.12.2026: nach Seltenheit (vorher Economy.fusionCost)
 	add = { { dinoId = hybridId, isHybrid = true } },
 })
 if ok then

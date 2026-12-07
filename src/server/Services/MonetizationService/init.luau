@@ -773,6 +773,27 @@ end
 -- Chancen-Anzeige
 ---------------------------------------------------------------------------
 
+--- fast-paced 07.12.2026: Gratis-Zeit-Boost "2× Glück" aus den Spielzeit-Belohnungen (Trank-Eintrag
+--- Config/PlaytimeRewards.boostPotionPrefix .. "Luck2x"). Wirkt wie der Gamepass, stapelt nicht mit ihm.
+--- pcall-sicher: fehlt Config/PlaytimeRewards oder ist "Luck2x" nicht erlaubt, gibt es keinen Boost.
+local function hasLuckBoost(player: Player): boolean
+	local ok, active = pcall(function(): boolean
+		local module = ConfigFolder:FindFirstChild("PlaytimeRewards")
+		if module == nil or not module:IsA("ModuleScript") then
+			return false
+		end
+		local config = require(module :: ModuleScript) :: any
+		if type(config.boostPotionPrefix) ~= "string" or type(config.allowedBoostPasses) ~= "table" then
+			return false
+		end
+		if table.find(config.allowedBoostPasses, "Luck2x") == nil then
+			return false
+		end
+		return Data.isPotionActive(player, config.boostPotionPrefix .. "Luck2x") == true
+	end)
+	return ok and active == true
+end
+
 --- Gesamtglück jetzt: vom Ziehen (Agent 15), sonst Ersatzrechnung mit Luck.compute.
 local function getCurrentLuck(player: Player): number
 	local drawService = getService("DrawService")
@@ -787,7 +808,8 @@ local function getCurrentLuck(player: Player): number
 		local ok, breakdown = pcall(Luck.compute, {
 			totalWins = profile.battle.luckWins,
 			streak = profile.battle.winStreak,
-			hasLuckGamepass = MonetizationService.ownsPass(player, "Luck2x"),
+			-- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
+			hasLuckGamepass = MonetizationService.ownsPass(player, "Luck2x") or hasLuckBoost(player),
 			potionActive = MonetizationService.isLuckPotionActive(player),
 		})
 		if ok and type(breakdown) == "table" and type(breakdown.total) == "number" then
@@ -803,10 +825,15 @@ local function buildOdds(player: Player, key: string): { [string]: any }?
 		return nil
 	end
 	local entry = Monetization.gamepassByKey[key] or Monetization.productByKey[key]
+	-- fast-paced 07.12.2026: der Zeit-Boost "2× Glück" zählt wie der Gamepass (er steckt schon im
+	-- Gesamtglück von DrawService); luckBoostOnly = Boost ohne echten Besitz (eigener Hinweistext).
+	local ownsLuck = MonetizationService.ownsPass(player, "Luck2x")
+	local luckBoost = hasLuckBoost(player)
 	return Odds.build(key, effect, {
 		displayName = if entry then entry.displayName else key,
 		currentLuck = getCurrentLuck(player),
-		hasLuckGamepass = MonetizationService.ownsPass(player, "Luck2x"),
+		hasLuckGamepass = ownsLuck or luckBoost,
+		luckBoostOnly = luckBoost and not ownsLuck,
 		potionActive = MonetizationService.isLuckPotionActive(player),
 	})
 end

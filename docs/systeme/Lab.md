@@ -3,6 +3,24 @@
 Zwei Dinos zu einem Hybriden fusionieren. Beide Eltern werden verbraucht, die Fusion kostet
 Zweitwährung. Der Server entscheidet alles, der Client zeigt nur an.
 
+**fast-paced 07.12.2026 (Designer):** „Man geht zur Maschine (DNA-Labor in der Lobby), zahlt ein bisschen von der
+Zweitwährung und kriegt einen viel stärkeren." Umgesetzt:
+- **Kosten nach Seltenheit** des selteneren Elternteils (= Seltenheit des Hybrids): Gewöhnlich 25, Ungewöhnlich 50,
+  Selten 100, Episch 200, Legendär 400, Mythisch 1'000, Secret 2'500 Fossilien (`Economy.fusionCostByRarity`),
+  × `Lab.costMultiplier` (Event-Haken). Vorher fest 250. Ein Spieler mit 30 Min./Tag fusioniert Gewöhnlich nach
+  7 Min., Episch nach 25 Min., Legendär und Mythisch um Tag 7; dort begrenzen die Eltern, nicht der Preis
+  (`docs/balancing.md` 15).
+- **Hybrid viel stärker:** Seltenheit = seltenerer Elternteil, auch Mythisch/Secret; HP, Angriff und Verteidigung ×1,165
+  (`Balance.HybridStatFactor`). Auf gleichem Level ×1,56 bis ×1,85 so stark wie der stärkere Elternteil (Median ×1,71,
+  Tabelle pro Hybrid: `python -I tools/sim/audit.py`). Ein neuer Hybrid (Level 1) entspricht dem stärkeren Elternteil
+  auf etwa Level 33–47.
+- **Erreichbar:** Zone `Lab` in der Lobby („DNA-Labor", `Config/Lobby.luau`), Betreten öffnet das Fenster
+  (`MenuController`, `ZONE_HANDLERS.Lab`); dazu der HUD-Knopf „DNA-Labor".
+- **Anzeige vor dem Fusionieren:** Kopfzeile mit den Kosten je Seltenheit (`GetInfo.costRows`). In der Vorschau Kosten,
+  Kampfwert beider Eltern (so wie sie jetzt sind), Kampfwert des Hybrids und der Satz „Der Hybrid ist ×1,7 so stark wie
+  …" (`hybrid.comparison`). Ist ein Elternteil durch sein Level jetzt stärker, steht dort eine Warnung (gelb) und der
+  Faktor auf gleichem Level. Derselbe Satz steht im Bestätigungs-Dialog.
+
 **Stand:** Code geschrieben und von Hand gegengelesen, aber noch nicht in Roblox Studio gelaufen
 (kein Luau-Compiler vorhanden). Die Hybrid-Tabelle wurde mit einem Python-Skript geprüft (siehe unten).
 
@@ -15,7 +33,7 @@ Zweitwährung. Der Server entscheidet alles, der Client zeigt nur an.
 | `src/shared/Config/Lab.luau` | Einstellungen und alle Texte (NICHT in `Config/init.luau` eingetragen, Laden mit `require(ReplicatedStorage.Shared.Config.Lab)`) |
 
 Gelesen (nicht geändert): `Config/Hybrids.luau` (`getHybridFor`, reihenfolgeunabhängig), `Config/Economy.luau`
-(`fusionCost`, `currency`), `Shared/Data` (Werte der Hybriden), `Server/Data` (Spielstand).
+(`fusionCostByRarity`, `rarerRarity`, `currency`), `Shared/Data` (Werte der Hybriden, `getCombatRating`), `Server/Data` (Spielstand).
 
 ## Ablauf
 
@@ -50,7 +68,11 @@ nur einmal läuft, falls UI Rückgabewert und Event beide auswertet.
 
 ### GetInfo -> Antwort
 
-`{ ok, cost, currencyId, currencyName, currencyBalance, hybridCount, resultLevelMode, resultLevel, resultVariant, requirePreviewKey }`
+`{ ok, cost, costMin, costMax, costRows, costByRarity, currencyId, currencyName, currencyBalance, hybridCount, resultLevelMode, resultLevel, resultVariant, requirePreviewKey }`
+
+- `costRows` (neu fast-paced): `{ { rarity, rarityName, cost }, ... }` von Gewöhnlich bis Secret, Kosten inklusive
+  `costMultiplier`. `costByRarity` = dieselben Kosten als Tabelle `{ Common = 25, ... }`.
+- `cost` = günstigste Fusion (`costMin`), bleibt für ältere Clients.
 
 ### Preview -> Antwort (ok = true)
 
@@ -69,9 +91,19 @@ nur einmal läuft, falls UI Rückgabewert und Event beide auswertet.
     level, variant, variantName,
     stats: {hp, attack, defense, speed}?,            -- Werte-Vorschau auf dem Start-Level
     special: {name, description}, passive: {description},
-    firstTime: boolean       -- true = erster selbst erschaffener Hybrid dieser Art
+    firstTime: boolean,      -- true = erster selbst erschaffener Hybrid dieser Art
+    comparison: {            -- neu fast-paced 07.12.2026; nil, wenn ein Kampfwert fehlt
+      hybridRating,          -- Kampfwert des Hybrids auf dem Start-Level (Data.getCombatRating, gerundet)
+      parents: { { uid, name, level, rating, ratingSameLevel } },  -- rating = so wie er jetzt ist
+      factorSameLevel, factorSameLevelText,  -- Hybrid / stärkerer Elternteil auf dem Hybrid-Level ohne Variante
+      sameLevelText,         -- "Auf gleichem Level ist der Hybrid ×1,7 so stark wie T. rex."
+      factorNow,             -- Hybrid / stärkster Elternteil, so wie er jetzt ist
+      hybridWeakerNow: boolean,
+      text                   -- Hauptsatz: "Der Hybrid ist ×1,7 so stark wie …" oder Warnung (Lab.texts.strength*)
+    }?
   }?,
-  cost, currencyId, currencyName, currencyBalance, canAfford, missing,
+  cost,                      -- nach Seltenheit des Hybrids (= selteneres Elternteil) × costMultiplier
+  currencyId, currencyName, currencyBalance, canAfford, missing,
   consumes: {uidA, uidB},    -- werden verbraucht
   consumesText: string,      -- "Verbraucht werden X und Y sowie 250 Fossilien."
   warnings: { { code, severity = "high"|"info", text, uid } },
@@ -169,7 +201,7 @@ Nichts anderes wird geändert. Der Hybrid-Rarity-/Rarity-Score (`stats.raritySco
 |---|---|---|
 | Level des Hybriden | `levelMode = "Fixed"`, Level 1 | `"ParentAverage"` (Durchschnitt, abgerundet), `"ParentMax"` (höheres Elternteil) |
 | Variante des Hybriden | `"None"` | Vererbung der besseren Variante würde die Regel "Varianten nur durch Ziehen" aufweichen: nur auf Wunsch des Designers |
-| Fusionskosten | `Economy.fusionCost` (250 Fossilien) x `costMultiplier` (1) | Faktor `costMultiplier` ist der Event-Haken, z. B. 0.5 |
+| Fusionskosten | `Economy.fusionCostByRarity` nach Seltenheit des selteneren Elternteils (25 / 50 / 100 / 200 / 400 / 1'000 / 2'500, fast-paced 07.12.2026, vorher fest 250) x `costMultiplier` (1); `Lab.getCost(rarityA, rarityB)` | Faktor `costMultiplier` ist der Event-Haken, z. B. 0.5 |
 | Team/Begleiter/Park-Eltern | blockiert | `blockIfInTeam/Companion/InPark = false` -> Dino wird still aus Team/Begleitern/Park entfernt |
 | Warnung "Level geht verloren" ab | Level 10 | `warnings.levelFrom` |
 | Hinweis "seltener Dino" ab | Episch | `warnings.rarityFrom` |
@@ -203,3 +235,6 @@ der 100 Dinos ergeben genau 100 einen Hybriden, gleiche Art zweimal ergibt keine
 4. Eltern im Team, Begleiter, Park, geschützt, im Handel, im Kampf: Fusion wird abgelehnt.
 5. Handel starten, dann fusionieren (und umgekehrt): kein Duplikat.
 6. Zu wenig Währung: abgelehnt, nichts verbraucht.
+7. fast-paced: Kosten je Seltenheit in der Kopfzeile; Vorschau eines Mythisch- und eines Secret-Hybrids zeigt die
+   richtigen Kosten (1'000 / 2'500) und den Stärke-Vergleich; Elternteil auf hohem Level zeigt die gelbe Warnung;
+   Platz im kompakten Layout (Handy).
