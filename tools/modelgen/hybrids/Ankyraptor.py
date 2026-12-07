@@ -1,54 +1,81 @@
-"""Ankyraptor – Hybrid aus Ankylosaurus und Velociraptor (Stärke: schneller Panzer mit Keulenschwanz).
-Flinker Velociraptor-Körper (Raptor-Plan, Sichelkralle, Federarme) in Panzerrüstung: Reihe hoher Rücken-
-platten mit Kegeln, seitliche Stacheln, Hörnchen an Schädel und Wangen und eine Keule am Schwanzende.
-Steingrau-Sand mit orangebraunen Platten.
-"""
-from lib import *
-from lib.core import mmul, mvec
+"""Ankyraptor = Ankylosaurus + Velociraptor (Stärke: schneller Panzer mit Keulenschwanz). Bauplan Raptor.
 
-A = load_recipe("Ankylosaurus")
-B = load_recipe("Velociraptor")
+Konzept: Panzer-Sprinter. Ein tief geduckter Raptor rennt auf stark eingeknickten Sichelkrallen-Beinen; über dem
+Rücken trägt er einen flachen, breiten Ankylo-Panzer, der wie ein Schildkrötenpanzer seitlich weit über den Körper
+hinausragt und rundum Randstacheln trägt. Der lange steife Raptor-Schwanz endet in einer schweren Knochenkeule.
+- Ankylosaurus: Osteoderm-Panzer mit Kegeln (Mittelreihe) und Seitenstacheln, Keulenschwanz mit Ringen,
+  Hörnchen hinten am Schädel und an den Wangen.
+- Velociraptor: raptor_skull, Beine style="raptor" mit Sichelkralle, Federflügel-Arme (wingarm), steifer
+  gerader Stabschwanz, Federkleid an Hals und Oberschenkel.
+- Hybrid-Eigenheit: zweibeiniger Panzerläufer in Duck-Haltung; der Panzer steht seitlich weit über (Dach-Form).
+Palette: Basalt-Grüngrau mit rostrotem Panzer, Knochen-Stacheln und gelben Augen.
+"""
+import re
+
+from lib import *
 
 PAL = palette(
-    (0.64, 0.56, 0.44),            # g  Stein-Sand
-    light=(0.82, 0.72, 0.54),
-    dark=(0.68, 0.44, 0.24),       # gd Ankylo-Orange: Platten, Keule
-    darker=(0.22, 0.16, 0.12),     # gdd Panzerbasis
-    belly=(0.92, 0.85, 0.68),
-    eye=(1.0, 0.82, 0.12),
+    (0.38, 0.45, 0.40),            # g  Basalt-Grüngrau
+    light=(0.62, 0.70, 0.60),      # gl Federn, Muskelflächen
+    dark=(0.74, 0.36, 0.17),       # gd Rost: Panzerplatten, Keule, Streifen
+    darker=(0.16, 0.12, 0.10),     # gdd Panzerrand, Plattenfugen
+    belly=(0.90, 0.86, 0.72),
+    belly_dark=(0.90, 0.82, 0.62), # bd Knochen: Kegel, Randstacheln
+    mouth=(0.84, 0.38, 0.42),
+    eye=(1.0, 0.86, 0.14),
 )
 
 
-def shell(d, n=5):
-    """Rückenpanzer: dicke Platte + Kegel in der Mittelreihe und lange, leicht aufgestellte Seitenstacheln."""
+def carapace(d, n=5, width=2.1, u_from=0.56, u_to=0.97, spike_len=0.6):
+    """Breiter Rückenpanzer über Schwanzansatz und Rumpf: Mittelplatte + 2 schräg abfallende Randplatten +
+    Knochenkegel + Randstacheln je Scheibe (Dach-Form, ragt seitlich weit über den Körper)."""
     for i in range(n):
-        u = 0.12 + 0.82 * i / (n - 1)
-        q = along(d, ("body", "tail"), u)
-        sz = 0.5 * (0.55 + 0.45 * min(1.0, q["w"] / 0.9))
-        j, rr = q["joint"], pitch(q["a"])
-        pos = vadd(q["pos"], R(q["a"], (0, 0, q["h"] / 2 + 0.04)))
-        d.add(f"osd{i}", "box", (sz * 1.15, sz * 0.95, 0.12), pos, rr, "gd" if i % 2 == 0 else "gl", j)
-        kh = sz * 0.95
-        d.add(f"osk{i}", "pyramid", (sz * 0.6, sz * 0.6, kh), vadd(pos, mvec(rr, (0, 0, 0.06 + kh / 2))), rr, "bd",
-              j)
+        t = i / (n - 1)
+        u = u_from + (u_to - u_from) * t
+        q = along(d, ("tail", "body"), u)
+        j, a = q["joint"], q["a"]
+        f = 0.7 + 0.3 * (1 - abs(t - 0.55) / 0.55)
+        L = 0.62
+        W = width * f
+        top = q["h"] / 2 + 0.06
+        fr = Frame(q["pos"], pitch(a))
+        d.box(f"shell{i}", (L, W * 0.5, 0.26), (0, 0, top + 0.09), "gd" if i % 2 == 0 else "gdd", j, frame=fr)
+        d.add(f"shellk{i}", "pyramid", (0.32, 0.32, 0.46 * f), fr.p((0, 0, top + 0.21 + 0.23 * f)), fr.r, "bd", j)
         for sd, s in SIDES:
-            p = vadd(q["pos"], R(q["a"], (0, s * q["w"] * 0.5, q["h"] * 0.35)))
-            d.spike(f"osp{i}{sd}", sz * 0.5, 0.55 * (0.7 + 0.3 * min(1.0, q["w"])), p,
-                    R(q["a"], (-0.3, s * 1.0, 0.3)), "bd", j)
+            d.box(f"shellr{sd}{i}", (L * 0.96, W * 0.3, 0.12), (0, s * W * 0.36, top - 0.04), "gd", j, frame=fr,
+                  rot=roll(-s * 28))
+            d.spike(f"shells{sd}{i}", 0.16, spike_len * f, fr.p((0, s * W * 0.5, top - 0.12)),
+                    fr.dir((-0.35, s * 1.0, -0.25)), "bd", j)
 
 
-RECIPE = hybrid(
-    A, B, id="Ankyraptor", plan="Raptor", head="b", spine="b", limbs="b",
-    features=[
-        C(club_tail, size=0.62, role="gd", knob_role="bd"),
-        C(horns, where="skull", length=0.32, base=0.13, segs=1, up=-10, out=65, curve=0, role="gdd", tip_role="bd"),
-        C(horns, where="cheek", length=0.22, base=0.1, segs=1, up=-35, out=70, curve=0, role="gdd", tip_role="bd"),
-    ],
+def trim_low(d):
+    """Zweiter Querstreifen je Schwanzsegment nur bei detail=full (spart Teile bei detail=low)."""
+    for p in d.parts:
+        if re.fullmatch(r"s\d+st1", p.name):
+            p.lod = LOD_DETAIL
+
+
+RECIPE = dict(
+    id="Ankyraptor", plan="Raptor", base_scale=1.0,
     palette=PAL,
-    spine_kw=dict(scales_on=(), muscles_on=()),
-    extras=[shell],
+    spine=spine_preset("raptor", n_tail=5, tail_len=3.4, back_z=1.5, body_rise=0.0, body_len=1.7, body_w=0.98,
+                       body_h=0.78, tail_base=0.5, tail_end=0.16, tail_lift=0.12, neck_angle=30, neck_bend=-12,
+                       neck_w=0.5, neck_end=0.42, neck_len=0.7, stripes_on=("tail",), roles=dict(top="gdd")),
+    head=C(raptor_skull, scale=0.7, snout=1.0, width=1.15, tilt=-4, jaw_open=18),
+    limbs=[
+        C(arms, style="wingarm", length=0.85, thick=0.85, feathers=4),
+        C(biped_legs, style="raptor", stride=(44, 10), scale=0.82, thick=1.1, knee=-82, ankle=86, foot="claw",
+          toes=3),
+    ],
+    features=[
+        C(club_tail, size=0.78, role="gd", knob_role="bd"),
+        C(horns, where="skull", length=0.58, base=0.16, segs=1, up=-5, out=60, curve=0, role="gdd", tip_role="bd"),
+        C(horns, where="cheek", length=0.28, base=0.12, segs=1, up=-35, out=70, curve=0, role="gdd", tip_role="bd"),
+        C(feather_coat, regions=("neck", "thigh"), n_neck=2, n_thigh=2, rows=(62.0,), length=0.34, width=0.4,
+          role="gl", role2="g", detail_every=1),
+    ],
+    extras=[carapace, trim_low],
 )
-RECIPE["base_scale"] = 0.9
 
 
 def build():
