@@ -1,13 +1,23 @@
-"""Ceratosaurus – "Horn-Echse", der furchteinfloessende Jaeger: grosser, tiefer Kopf mit hoher Nasenhorn-Klinge,
-zwei spitzen Brauenhoeckern ueber den Augen, riesigen Saebelzaehnen im weit offenen Maul, durchgehende Reihe
-spitzer Knochenschuppen von Nacken bis Schwanz, hoher Krokodil-Ruderschwanz, kurze Arme, geduckte Angriffshaltung.
-Dunkles Oliv-Schiefer mit blutroten Streifen. Bauplan Raptor."""
+"""Ceratosaurus – "Horn-Echse", Archetyp "abeli" (wie Carnotaurus). Bauplan Raptor.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf abeli_skull(horns="nose"): hohe Nasenhorn-Klinge + kleine Tränenbein-Hörner, länger als bei
+  Carnotaurus (snout 1.3), riesige Säbelzähne im weit offenen Maul.
+- Körper spine_preset("abeli"), schlanker, mit hohem Krokodil-Ruderschwanz (tail_flat 1.6) und einer
+  durchgehenden Reihe kleiner spitzer Knochenschuppen (back_plates) von Nacken bis Schwanz.
+- Arme style="grasp3" (kurze Greifhand, deutlich länger als die Abelisaurier-Stummel), Beine style="runner".
+Form-Unterschiede zu den Verwandten (Silhouette):
+- Carnotaurus: Stierhörner seitlich, glatter Rücken mit Flankenhöckern, Stummelarme.
+- Ceratosaurus: ein Horn vorne auf der Nase, gezackte Rückenlinie, hoher Ruderschwanz, Greifarme.
+  Majungasaurus hat eine Kuppel und kurze Säulenbeine.
+Dunkles Oliv-Schiefer mit blutroten Streifen.
+"""
 from lib import *
 
 PAL = palette(
     (0.30, 0.33, 0.24),
     light=(0.46, 0.50, 0.36),
-    dark=(0.80, 0.16, 0.12),          # gd: rote Streifen, Hornspitzen der Rueckenreihe
+    dark=(0.80, 0.16, 0.12),          # gd: rote Streifen, Spitzen der Rückenreihe
     darker=(0.11, 0.12, 0.09),
     belly=(0.86, 0.82, 0.66),
     mouth=(0.78, 0.26, 0.30),
@@ -16,51 +26,43 @@ PAL = palette(
 )
 
 
-def nose_blade(d):
-    """Hohe, seitlich flache Nasenhorn-Klinge (wie ein Messer auf der Schnauze) mit dunklem Sockel."""
+def blade_edge(d):
+    """Rote Vorderkante und dunkle Spitze auf der Nasenhorn-Klinge, rote Brauen-Akzente."""
     hk = d.head
-    x0 = 1.42
-    hk.box("nhbase", (0.56, 0.22, 0.1), (x0, 0, 0.47), "gdd", stretch=False)
-    for k, (L, h) in enumerate(((0.52, 0.18), (0.4, 0.18), (0.28, 0.16))):
-        z = 0.52 + sum((0.18, 0.18, 0.16)[:k]) + h / 2
-        hk.box(f"nblade{k}", (L, 0.12, h), (x0 - 0.07 * k, 0, z), "b", stretch=False)
-    hk.pyramid("nbladet", (0.22, 0.1, 0.3), (x0 - 0.22, 0, 1.15), "w", stretch=False, rot_=pitch(-22))
-    hk.box("nbladeln", (0.06, 0.13, 0.4), (x0 + 0.1, 0, 0.72), "gd", stretch=False, lod=LOD_DETAIL)
-
-
-def brow_spikes(d):
-    """Spitze, dreieckige Brauenhoecker ueber den Augen (dunkle Basis, rote Spitze)."""
-    hk = d.head
+    hl = 1.35
+    hk.box("nhedge", (0.05, 0.1, 0.24 * hl), (1.11, 0, 0.67 + 0.12 * hl), "gd")
     for side, s in SIDES:
-        hk.box(f"bboss{side}", (0.36, 0.2, 0.14), (0.58, 0.3 * s, 0.74), "gdd", stretch=False)
-        hk.pyramid(f"bspike{side}", (0.3, 0.2, 0.42), (0.6, 0.3 * s, 0.99), "gd", stretch=False,
-                   rot_=rot(pitch(-14), roll(-12 * s)))
+        hk.box(f"browr{side}", (0.3, 0.05, 0.06), (0.45, 0.42 * s, 0.68), "gd", stretch=False, lod=LOD_DETAIL)
+
+
+def red_stripes(d):
+    """Blutrote Querstreifen über Rumpf und Ruderschwanz."""
+    for k, (kind, u) in enumerate((("body", 0.7), ("body", 0.38), ("body", 0.06), ("tail", 0.8), ("tail", 0.6),
+                                   ("tail", 0.4))):
+        q = along(d, kind, u)
+        fr = Frame(q["pos"], pitch(q["a"]))
+        d.box(f"rstripe{k}", (0.1, q["w"] + 0.03, q["h"] * 0.4), (0, 0, q["h"] * 0.12), "gd", q["joint"], frame=fr)
 
 
 RECIPE = dict(
     id="Ceratosaurus", plan="Raptor",
-    # Grösse: 1.05 = etwa Rex-Massstab. Nur hier ändern.
-    base_scale=1.05,
+    base_scale=1.05,           # Grösse: etwa Rex-Massstab
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=5, n_body=3, n_neck=2, tail_len=3.6, body_len=2.0, neck_len=0.8, hip_x=-0.9,
-                        back_z=1.95, body_rise=0.15, body_curve=1.5, body_w=0.95, body_h=1.05, tail_base=0.68,
-                        tail_end=0.14, tail_lift=0.35, tail_bend=1.2, tail_flat=1.55, neck_angle=30, neck_bend=-12,
-                        neck_w=0.7, neck_end=0.62),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.88, scale_shape="pyramid", scales_on=(),
-    ),
-    head=C(theropod_head, scale=0.92, snout=1.0, height=1.2, width=0.88, jaw_open=27, tilt=-6, brow_horns=False,
-           bumps=0, tooth_len=1.65, nose_ridge=False),
+    spine=spine_preset("abeli", back_z=2.05, body_len=2.25, body_w=0.94, body_h=1.12, body_rise=0.14,
+                       neck_len=0.85, neck_angle=30, neck_bend=-10, neck_w=0.72, neck_end=0.62,
+                       tail_len=4.0, tail_base=0.8, tail_end=0.16, tail_lift=0.3, tail_flat=1.6, stripes_on=()),
+    head=C(abeli_skull, scale=1.0, snout=1.3, height=1.0, width=0.86, tilt=-4, jaw_open=26, tooth_len=1.6,
+           horns="nose", horn_len=1.35, horn_role="b"),
     limbs=[
-        C(arms, style="short", length=0.7, thick=0.95, claws=3, claw_len=1.1),
-        C(biped_legs, stride=(26, -16), scale=0.9, thick=0.95, meta=1.05, foot="claw", toes=3, dew=True),
+        C(arms, style="grasp3", length=0.62, thick=1.0, claw_len=0.9),
+        C(biped_legs, style="runner", stride=(24, -14), foot="claw", toes=3, dew=True, thick=1.15, scale=0.98),
     ],
     features=[
-        # durchgehende Reihe spitzer Knochenschuppen (Osteoderme) von Nacken bis Schwanz
-        C(back_plates, n=15, kinds=("tail", "body", "neck"), u_from=0.1, u_to=0.97, height=0.5, alternate=False,
-          shape="spike", role="gdd", tip_role="gd", peak=0.62, min_h=0.45),
+        # durchgehende Reihe kleiner spitzer Knochenschuppen (Osteoderme) von Nacken bis Schwanz
+        C(back_plates, n=13, kinds=("tail", "body", "neck"), u_from=0.12, u_to=0.97, height=0.34, alternate=False,
+          shape="spike", role="gdd", tip_role="gd", peak=0.62, min_h=0.5),
     ],
-    extras=[nose_blade, brow_spikes],
+    extras=[blade_edge, red_stripes],
 )
 
 

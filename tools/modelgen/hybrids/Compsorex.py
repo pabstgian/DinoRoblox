@@ -1,47 +1,54 @@
-"""Compsorex = Compsognathus + Tyrannosaurus rex. Hühnergrosser Compsognathus-Körper (lange Beine, langer dünner
-Schwanz, Flecken) mit einem viel zu grossen T.-rex-Schädel (Augenbrauen-Höcker, Wangenhöcker, Fangzähne) und den
-winzigen Rex-Ärmchen. Goldbraun mit dunklen Tupfen. Plan Raptor (Körperbau Compsognathus)."""
-from lib import *
+"""Compsorex = Compsognathus + Tyrannosaurus rex. Bauplan Raptor.
 
-A = load_recipe("Compsognathus")
-B = load_recipe("TyrannosaurusRex")
+Konzept: Chibi-Mini-Körper (rundes Rümpfchen, kurze Vogelbeine, aufgerollter Schwanz) mit einem gigantischen
+Rex-Kopf, der etwa 40 % der Körperlänge ausmacht.
+Eltern-Merkmale:
+- Compsognathus: winzig (base_scale klein), dünne Vogelbeine mit Hallux, langer dünner Schwanz, Flecken.
+- Rex: tyrant_skull mit Bananenzähnen und Augenhöckern, Winzig-Ärmchen mit 2 Fingern.
+Hybrid-Eigenheit: Kopf grösser als der ganze Rumpf, Riesenaugen, Schwanz zur Sichel nach oben gebogen.
+Stärke "klein, schnell, weicht aus": winzig, flinke Vogelbeine.
+Palette: Zitronengelb mit schwarzen Wespen-Bändern.
+"""
+from lib import *
+from hybrids._p1_tools import diet
 
 PAL = palette(
-    (0.80, 0.62, 0.30),                 # g  Goldbraun
-    light=(0.92, 0.78, 0.48),
-    dark=(0.46, 0.28, 0.14),            # gd Compsognathus-Braun
-    darker=(0.26, 0.16, 0.10),
-    belly=(0.98, 0.92, 0.74),
-    mouth=(0.84, 0.38, 0.44),
-    eye=(0.98, 0.52, 0.12),
+    (0.94, 0.80, 0.20),            # g  Zitronengelb
+    light=(0.99, 0.93, 0.52),
+    dark=(0.14, 0.12, 0.10),       # gd Wespen-Bänder schwarz
+    darker=(0.30, 0.18, 0.08),
+    belly=(0.99, 0.96, 0.84),
+    mouth=(0.88, 0.40, 0.44),
+    eye=(0.95, 0.22, 0.14),
 )
 
 
-def rex_skull(d):
-    """Rex-Schädel-Details: Postorbital-/Wangenhöcker, Kiefer-Kiel, Nasenhöcker (kopf-lokal)."""
-    hk = d.head
-    for side, s in SIDES:
-        hk.box(f"bumpPO{side}", (0.3, 0.2, 0.16), (0.42, 0.36 * s, 0.7), "gdd", stretch=False)
-        hk.pyramid(f"bumpPOt{side}", (0.16, 0.14, 0.12), (0.42, 0.36 * s, 0.82), "gdd", stretch=False, lod=LOD_DETAIL)
-        hk.box(f"bumpJ{side}", (0.36, 0.1, 0.2), (0.16, 0.49 * s, 0.06), "gd", stretch=False)
-        hk.pyramid(f"bumpJt{side}", (0.14, 0.12, 0.12), (0.12, 0.5 * s, -0.08), "gdd", stretch=False,
-                   rot_=flip_down(), lod=LOD_DETAIL)
-        hk.box(f"nridL{side}", (0.55, 0.08, 0.07), (0.98, 0.31 * s, 0.47), "gdd", lod=LOD_DETAIL)
-    hk.box("jscaleKeel", (1.2, 0.44, 0.1), (0.62, 0, -0.31), "g", jaw=True)
-    hk.box("jscaleKb", (1.0, 0.36, 0.04), (0.6, 0, -0.37), "b", jaw=True, lod=LOD_DETAIL)
-    for k, x in enumerate((1.18, 1.5)):
-        hk.box(f"bumpN{k}", (0.16, 0.18, 0.08), (x, 0, 0.5), "gdd", lod=LOD_DETAIL, uniform=True)
+def bands(d):
+    """Schwarze Ringe um Schwanz und Hals (Wespen-Muster)."""
+    for k, (kind, u) in enumerate((("tail", 0.15), ("tail", 0.4), ("tail", 0.65), ("neck", 0.5))):
+        q = along(d, kind, u)
+        d.box(f"ring{k}", (0.12, q["w"] + 0.03, q["h"] + 0.03), (0, 0, 0), "gd", q["joint"],
+              frame=Frame(q["pos"], pitch(q["a"])))
 
 
-RECIPE = hybrid(
-    A, B, id="Compsorex", plan="Raptor",
-    head="b", spine="a", limbs="a",
-    features=["a:spots"],
-    extras=[rex_skull],
+RECIPE = dict(
+    id="Compsorex", plan="Raptor", base_scale=0.62,
     palette=PAL,
-    base_scale=0.62,
-    head_kw=dict(scale=0.95, width=1.05, height=1.05, jaw_open=20, bumps=3, tooth_len=1.1, tilt=-6),
-    limbs_kw=dict(arms=dict(style="short", length=0.9, thick=0.8, claws=2)),
+    spine=dict(
+        path=spine_path(n_tail=5, n_body=3, n_neck=1, tail_len=2.1, body_len=1.15, neck_len=0.4, hip_x=-0.35,
+                        back_z=1.6, body_rise=0.3, body_curve=1.0, body_w=0.8, body_h=0.85, tail_base=0.42,
+                        tail_end=0.08, tail_lift=1.1, tail_bend=2.2, neck_angle=40, neck_w=0.55, neck_end=0.55),
+        tail_joints=3, belly_from=3, hip_u=0.3, shoulder_u=0.85, profile="round", belly_drop=0.3, scales_on=(),
+    ),
+    head=C(tyrant_skull, scale=1.05, jaw_open=24, tilt=2, eye_size=1.35),
+    limbs=[
+        C(arms, style="short", claws=2, thick=0.9, length=0.7),
+        C(biped_legs, style="bird", stride=(24, -16), scale=0.62, thick=0.9, foot="claw", toes=3),
+    ],
+    features=[
+        C(spots, kinds=("body",), n=6, size=0.16, role="gdd", seed=5, lod=LOD_CORE),
+    ],
+    extras=[bands, diet(246)],
 )
 
 

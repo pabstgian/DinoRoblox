@@ -1,27 +1,51 @@
-"""Spinorex = Spinosaurus + Tyrannosaurus rex. Rex-Körper, Rex-Beine und Winzig-Ärmchen (Bauplan BigTheropod), der
-Rex-Schädel mit langgezogener Krokodil-Schnauze samt Rosette, dazu das riesige Rückensegel und die Schwanzflosse
-des Spinosaurus. Türkis-grüne Haut, orange Segel und Streifen (Wasser-Arena)."""
+"""Spinorex = Spinosaurus + Tyrannosaurus rex. Bauplan BigTheropod.
+
+Konzept: tief geduckter Spino-Körper mit langem Hals und hohem Paddelschwanz, vorne ein Rex-Schädel mit
+verlängerter Schnauze; auf dem Rücken ein Doppel-Gipfel-Segel (zwei Bögen mit tiefer Kerbe).
+Eltern-Merkmale:
+- Spinosaurus: Rumpf "spino" (tief, langer Hals, Fassbauch), hoher Paddelschwanz mit Flossensaum, Segel,
+  Daumenkrallen-Arme.
+- Rex: tyrant_skull mit Bananenzähnen und Augenhöckern, dicke Säulen-Oberschenkel mit Keil-Muskel.
+Hybrid-Eigenheit: Doppel-Gipfel-Segel (über Hüfte und Schulter), Schwimmhaut-Füsse an Rex-Säulenbeinen.
+Stärke "Bonus in Wasser-Arenen": Paddelschwanz + Schwimmfüsse, Meeres-Palette.
+Palette: Tiefseeblau, Segel hell-aqua mit cremefarbenen Bahnen.
+"""
 from lib import *
-from hybrids._p1_tools import *
+from hybrids._p1_tools import diet
 
-A = load_recipe("TyrannosaurusRex")
-B = load_recipe("Spinosaurus")
-SP = mod("Spinosaurus")
-
-PAL = mix_palettes(A["palette"], B["palette"], 0.6, take_from_b=("gl", "gd", "gdd", "b", "bd"))
-
-RECIPE = hybrid(
-    A, B, id="Spinorex", plan="BigTheropod",
-    head="a", spine="a", limbs="a",
-    features=["b:sail"],
-    palette=PAL,
-    head_kw=dict(snout=1.34, width=0.9, height=0.96, tilt=-3, jaw_open=18, bumps=0),
-    extras=[SP.snout_crest, rex_head_details(A, keep=("head",)), diet(246)],
+PAL = palette(
+    (0.18, 0.32, 0.58),            # g  Tiefseeblau
+    light=(0.48, 0.86, 0.92),      # gl Aqua (Segel)
+    dark=(0.08, 0.15, 0.34),       # gd Streifen, Segelkante
+    darker=(0.05, 0.08, 0.18),
+    belly=(0.96, 0.90, 0.66),
+    mouth=(0.84, 0.36, 0.42),
+    eye=(1.0, 0.55, 0.12),
 )
-# Segel an den Rex-Rücken anpassen (Spinosaurus-Segel ist für einen grösseren Rumpf gebaut)
-sails = [i for i, (f, kw) in enumerate(RECIPE["features"]) if f is sail]
-RECIPE["features"][sails[0]][1].update(height=2.35, n=8, u_from=0.4, u_to=1.0)
-RECIPE["features"][sails[1]][1].update(height=0.55, n=3)
+
+RECIPE = dict(
+    id="Spinorex",
+    plan="BigTheropod",
+    base_scale=1.15,
+    palette=PAL,
+    spine=spine_preset("spino", stripes_on=("body",)),
+    head=C(tyrant_skull, scale=0.92, snout=1.3, width=0.9, jaw_open=20, tilt=-6),
+    limbs=[
+        C(arms, style="thumbclaw", length=1.45, thick=1.4, claw_len=1.2),
+        C(biped_legs, style="pillar", stride=(18, -10), foot="webbed", toes=3, thick=1.0, scale=0.95,
+          foot_len=1.5, toe_spread=1.4),
+    ],
+    features=[
+        # Segel 1 über der Hüfte (Schwanzwurzel bis Rumpfmitte), Segel 2 über der Schulter
+        C(sail, kinds=("tail", "body"), u_from=0.5, u_to=0.8, height=2.7, n=7, profile="peak", role="gl",
+          role2="b", spine_role="gdd", edge_role="gd", stripes=False),
+        C(sail, kinds=("body", "neck"), u_from=0.42, u_to=0.84, height=2.2, n=7, profile="peak", role="gl",
+          role2="b", spine_role="gdd", edge_role="gd", stripes=False),
+        C(sail, kinds=("tail",), u_from=0.05, u_to=0.6, height=0.6, n=4, profile="fin", role="gd",
+          role2="gd", spine_role="gdd", edge_role="gdd", stripes=False),
+    ],
+    extras=[diet(246)],
+)
 
 
 def build():

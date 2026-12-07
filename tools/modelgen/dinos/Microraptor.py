@@ -1,5 +1,17 @@
-"""Microraptor – kleiner Gleiter mit vier Flügeln (Arme UND Beine tragen lange Schwungfedern), schillernd
-blauschwarzes Gefieder, Zahnschnauze, langer Schwanz mit zwei Schmuckfedern. Bauplan Avian."""
+"""Microraptor – Archetyp "raptor" (wie Velociraptor), als kleiner Vierflügel-Gleiter. Bauplan Avian.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf raptor_skull(cheek_feathers=True): flach, lang, aufgebogene Schnauze, grosses Auge, Wangenfedern.
+- Körper spine_preset("raptor") klein und schmal, langer dünner Stabschwanz mit zwei langen Schmuckfedern
+  und Rautenfächer an der Spitze.
+- Vorderflügel wings(style="feather") weit gespreizt, Hinterflügel als eigene Federreihen an Unterschenkel
+  und Mittelfuss (extras hind_wings), Beine style="bird" (dünn, lange Zehen, Hallux).
+Form-Unterschiede zu den Verwandten (Silhouette):
+- Velociraptor/Deinonychus/Utahraptor: vier Flügel statt Federarme, Vogelbeine ohne Sichelkralle-Stand,
+  winzig (base_scale 0.7), Schwanz mit zwei Schmuckfedern.
+- Troodon: kein Steilhals, flacher Kopf, Flügel; Archaeopteryx (bird): Raptor-Kopf statt Rundkopf, Beinflügel.
+Blauschwarz schillernd (türkis/violett). Hybride (Microspinus) bauen auf HYBRID_RECIPE (alte Fassung) auf.
+"""
 import math
 from lib import *
 
@@ -15,8 +27,9 @@ PAL = palette(
 )
 
 
+# ---------------------------------------------------------------- alte Fassung (eingefroren, für Hybride)
 def leg_wings(d):
-    """Zweites Flügelpaar: Federreihen an Oberschenkel und Unterschenkel, flach nach hinten-aussen gespreizt."""
+    """(alt) Zweites Flügelpaar: Federreihen an Oberschenkel und Unterschenkel, flach nach hinten-aussen gespreizt."""
     n = 6
     for sd, s in SIDES:
         H, K, A = d.anchors[f"hip_{sd}"], d.anchors[f"knee_{sd}"], d.anchors[f"ankle_{sd}"]
@@ -37,7 +50,7 @@ def leg_wings(d):
 
 
 def tail_streamers(d):
-    """Zwei lange Schmuckfedern an der Schwanzspitze (Rautenfächer) + Federsaum."""
+    """(alt) Zwei lange Schmuckfedern an der Schwanzspitze (Rautenfächer) + Federsaum."""
     q = along(d, "tail", 0.0)
     j = d.spine.last_tail_joint
     tip = d.anchors["tail_tip"]
@@ -50,7 +63,7 @@ def tail_streamers(d):
               rot(pitch(q["a"]), rot_to_dir((-1, 0, 0))), "gdd", j)
 
 
-RECIPE = dict(
+HYBRID_RECIPE = dict(
     id="Microraptor", plan="Avian", base_scale=0.7,
     palette=PAL,
     spine=dict(
@@ -76,6 +89,69 @@ RECIPE = dict(
           role2="gl"),
     ],
     extras=[leg_wings, tail_streamers],
+)
+
+
+# ---------------------------------------------------------------- neue Fassung
+def hind_wings(d):
+    """Hinterflügel: lange Schwungfedern an Unterschenkel und Mittelfuss, nach hinten gestreckt und leicht
+    abwärts (in der Seitenansicht ein zweiter Flügel unter dem Körper), Deckfedern am Oberschenkel."""
+    for sd, s in SIDES:
+        K, A, F = d.anchors[f"knee_{sd}"], d.anchors[f"ankle_{sd}"], d.anchors[f"footpt_{sd}"]
+        pts = [(vlerp(K, A, 0.3), f"LegLower{sd}"), (vlerp(K, A, 0.75), f"LegLower{sd}"),
+               (vlerp(A, F, 0.15), f"Foot{sd}"), (vlerp(A, F, 0.55), f"Foot{sd}"), (vlerp(A, F, 0.9), f"Foot{sd}")]
+        for i, (p, j) in enumerate(pts):
+            L = (0.85, 1.0, 1.05, 0.95, 0.75)[i]
+            base = vadd(p, (0.0, s * 0.08, 0.0))
+            ang = 12 - 7 * i              # unten am Mittelfuss leicht aufwärts: Federn bleiben über dem Boden
+            end = vadd(base, (-L * math.cos(math.radians(ang)), s * (0.3 + 0.06 * i), -L * math.sin(math.radians(ang))))
+            d.beam(f"hw{sd}{i}", base, end, 0.2, 0.035, "gl" if i % 2 == 0 else "gd", j)
+            if i % 2 == 0:
+                d.beam(f"hwt{sd}{i}", end, vadd(end, (-0.12, s * 0.02, -0.02)), 0.2, 0.04, "gdd", j, lod=LOD_DETAIL)
+        H = d.anchors[f"hip_{sd}"]
+        d.beam(f"hwc{sd}", vadd(vlerp(H, K, 0.35), (0, s * 0.12, 0)), vadd(vlerp(H, K, 0.95), (-0.25, s * 0.18, -0.05)),
+               0.32, 0.04, "g", f"LegUpper{sd}")
+
+
+def tail_ribbons(d):
+    """Zwei lange Schmuckfedern an der Schwanzspitze, die in einer Raute (gdd) enden + kleiner Federsaum."""
+    q = along(d, "tail", 0.0)
+    j = d.spine.last_tail_joint
+    tip = d.anchors["tail_tip"]
+    for sd, s in SIDES:
+        end = vadd(tip, R(q["a"] - 6, (-1.3, s * 0.18, 0.0)))
+        d.beam(f"ribbon{sd}", tip, end, 0.12, 0.035, "gd", j)
+        d.beam(f"ribbonv{sd}", vadd(end, R(q["a"], (0.12, 0, 0))), vadd(end, R(q["a"], (-0.28, s * 0.02, 0))),
+               0.26, 0.04, "gdd", j)
+    for k, u in enumerate((0.2, 0.45)):
+        q2 = along(d, "tail", u)
+        for sd, s in SIDES:
+            base = vadd(q2["pos"], R(q2["a"], (0, s * q2["w"] * 0.4, 0)))
+            d.beam(f"tfr{sd}{k}", base, vadd(base, R(q2["a"], (-0.42, s * 0.3, 0.02))), 0.14, 0.03,
+                   "gl" if k == 0 else "gd", q2["joint"], lod=LOD_CORE if k == 0 else LOD_DETAIL)
+
+
+RECIPE = dict(
+    id="Microraptor", plan="Avian", base_scale=0.7,
+    palette=PAL,
+    spine=spine_preset("raptor", n_tail=5, n_body=2, tail_len=3.3, body_len=1.25, hip_x=-0.5, back_z=1.75,
+                       body_rise=0.12, body_w=0.6, body_h=0.62, tail_base=0.3, tail_end=0.07, tail_lift=0.18,
+                       neck_len=0.72, neck_w=0.34, neck_end=0.28, neck_angle=55, neck_bend=-38, belly_from=2,
+                       shoulder_u=0.75, stripes_on=("body",)),
+    head=C(raptor_skull, scale=0.5, snout=1.05, jaw_open=12, tilt=-4, tooth_len=0.8, cheek_feathers=True,
+           feather_roles=("gl", "gd")),
+    limbs=[
+        C(wings, style="feather", span=2.1, chord=1.05, sweep=10, dihedral=22, wrist=0.38, claws=3, bone=0.09,
+          feather_count=6,
+          roles=dict(bone="g", feather="gl", feather2="gd", tip="gdd", covert="g", nail="w")),
+        C(biped_legs, style="bird", stride=(14, -8), scale=0.62, thick=1.05, foot="claw", toes=3),
+    ],
+    features=[
+        C(feather_coat, regions=("body", "neck"), n=2, n_neck=2, rows=(62.0,), length=0.36, width=0.42,
+          role="gd", role2="gl"),
+        C(feather_crest, n=3, length=0.5, width=0.09, role="gl", role2="gd", lift=40),
+    ],
+    extras=[hind_wings, tail_ribbons],
 )
 
 

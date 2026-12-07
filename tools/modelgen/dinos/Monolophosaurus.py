@@ -1,7 +1,17 @@
-"""Monolophosaurus – "Ein-Kamm-Echse": kleiner, flinker tuerkis-goldener Jaeger mit grossem, langem Kopf und einem
-einzigen massiven, breiten Knochenkamm, der als flacher Helm von der Nase bis ueber die Augen laeuft (mit dunklen
-Kammfenstern an den Seiten, hinten abrupt endend). Kurzer dicker Hals, Kopf weit vorne und waagrecht, langer
-Balancierschwanz, lange Beine. Bauplan Raptor."""
+"""Monolophosaurus – Archetyp "basal" (wie Coelophysis), "Ein-Kamm-Echse". Bauplan Raptor.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf basal_skull(crest="ridge"): gross und lang, darauf ein einziger massiver, breiter Knochenkamm, der als
+  flaches Dach von der Nase bis über die Augen läuft (vorne als Rampe verlängert, dunkle Kammfenster, hinten
+  steiler Abbruch; extras).
+- Körper spine_preset("basal"), aber waagrechte Haltung: kurzer dicker Hals fast waagrecht nach vorne
+  (Kopf auf Rückenhöhe), kräftiger Rumpf mit Rückenfirst (profile="keel"), langer gerader Balancierschwanz.
+- Arme style="grasp3", Beine style="runner" (lange Beine).
+Form-Unterschiede zu den Verwandten: waagrechte Linie Kopf-Hals-Rücken-Schwanz (alle anderen basal-Tiere tragen
+den Hals als S-Kurve hoch), grosser Kopf mit flachem, breitem Kammdach (kein dünnes Blech wie Dilophosaurus/
+Guanlong, keine Tolle wie Cryolophosaurus), Rückenfirst.
+Türkis, Kamm und Streifen goldgelb.
+"""
 from lib import *
 
 PAL = palette(
@@ -14,47 +24,42 @@ PAL = palette(
     eye=(1.0, 0.45, 0.10),
 )
 
-# Kamm-Saeulen (x kopf-lokal, Hoehe): steigt von der Nase an, flaches Dach ueber Schnauze/Augen, hinten steiler Abbruch
-CREST = ((1.86, 0.22), (1.64, 0.44), (1.42, 0.62), (1.2, 0.74), (0.98, 0.8), (0.78, 0.8), (0.6, 0.7))
+
+CS = 1.5                       # crest_size des Kamms
+TOP = 0.36 + 0.24 * CS         # Oberkante des Kamm-Mittelteils (kopf-lokal)
 
 
-def helmet_crest(d):
-    """Ein massiver, breiter Laengskamm (kein duennes Blech wie bei Dilophosaurus/Guanlong)."""
+def ridge_extend(d):
+    """Aus dem Längskamm ein massives, breites Kammdach machen: flache breite Deckplatte, steiler hinterer
+    Abbruch über den Augen, lange Rampe nach vorne bis zur Nase, dunkle Kammfenster an den Seiten."""
     hk = d.head
-    z0 = 0.42
-    for k, (x, h) in enumerate(CREST):
-        hk.box(f"mcr{k}", (0.24, 0.3, h), (x, 0, z0 + h / 2), "gd")
-        hk.box(f"mcap{k}", (0.24, 0.2, 0.05), (x, 0, z0 + h + 0.02), "gl", lod=LOD_DETAIL if k % 2 else LOD_CORE)
-    # dunkle Kammfenster (der Kamm ist hohl) – 2 je Seite
+    hk.box("mroof", (0.82, 0.2, 0.06), (0.88, 0, TOP + 0.01), "gl")
+    hk.box("mrear", (0.2, 0.16, TOP - 0.4), (0.4, 0, (TOP + 0.4) / 2), "gd", stretch=False)
+    hk.box("mramp", (0.5, 0.12, 0.36), (1.52, 0, 0.42), "gd", shape="wedge")
     for side, s in SIDES:
-        for k, (x, zc, h) in enumerate(((1.3, 0.8, 0.24), (0.88, 0.88, 0.32))):
-            hk.box(f"mwin{side}{k}", (0.26, 0.04, h), (x, s * 0.155, zc), "gdd")
-    # hinterer Abbruch als dunkle Kante ueber den Augen
-    hk.box("mback", (0.06, 0.32, 0.66), (0.47, 0, z0 + 0.33), "gdd", stretch=False)
+        hk.box(f"msideb{side}", (0.7, 0.04, 0.1), (0.9, s * 0.06, 0.42), "gdd", lod=LOD_DETAIL)
+        for k, (x, zc, h) in enumerate(((1.12, 0.55, 0.16), (0.7, 0.58, 0.2))):
+            hk.box(f"mwin{side}{k}", (0.22, 0.03, h), (x, s * 0.045, zc), "gdd",
+                   lod=LOD_CORE if k == 0 else LOD_DETAIL)
 
 
 RECIPE = dict(
-    id="Monolophosaurus", plan="Raptor",
-    # Grösse: 0.85 = kleiner, flinker Jaeger (kleiner als Rex-Massstab). Nur hier ändern.
-    base_scale=0.85,
+    id="Monolophosaurus", plan="Raptor", base_scale=1.0,
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=6, n_body=3, n_neck=1, tail_len=4.3, body_len=1.9, neck_len=0.62, hip_x=-0.85,
-                        back_z=2.15, body_rise=0.08, body_curve=1.3, body_w=0.86, body_h=0.92, tail_base=0.58,
-                        tail_end=0.1, tail_lift=0.45, tail_bend=1.5, neck_angle=20, neck_w=0.68, neck_end=0.6),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.88, scale_shape="box",
-    ),
-    head=C(theropod_head, scale=0.98, snout=1.28, height=0.86, width=0.8, jaw_open=16, tilt=-4, brow_horns=False,
-           bumps=0, nose_ridge=False),
+    spine=spine_preset("basal", n_tail=6, n_neck=2, tail_len=4.6, body_len=1.9, body_w=0.74, body_h=0.84,
+                       back_z=2.1, body_rise=0.05, body_curve=1.2, tail_base=0.48, tail_end=0.07, tail_lift=0.2,
+                       tail_bend=1.0, neck_len=0.8, neck_w=0.56, neck_end=0.44, neck_angle=16, neck_bend=-4,
+                       profile="keel", keel_h=0.2, scales_on=(), stripes_on=("tail", "body")),
+    head=C(basal_skull, scale=0.86, snout=1.18, height=0.92, width=0.9, jaw_open=14, tilt=-6, crest="ridge",
+           crest_size=CS, crest_role="gd", crest_edge="gl"),
     limbs=[
-        C(arms, style="long", length=0.85, thick=0.85, claws=3, claw_len=1.0, upper_a=-40, lower_a=-30, hand_a=-25),
-        C(biped_legs, stride=(26, -16), scale=0.98, thick=0.8, thigh=1.0, shin=1.15, meta=1.3, foot="claw", toes=3,
-          dew=False),
+        C(arms, style="grasp3", length=0.9, thick=0.85, claw_len=1.0),
+        C(biped_legs, style="runner", stride=(26, -16), scale=0.96, thick=0.82, foot="claw", toes=3, dew=False),
     ],
     features=[
         C(spots, kinds=("body", "tail"), n=6, size=0.15, role="gd", seed=4, lod=LOD_DETAIL),
     ],
-    extras=[helmet_crest],
+    extras=[ridge_extend],
 )
 
 

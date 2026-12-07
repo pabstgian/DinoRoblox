@@ -1,17 +1,25 @@
-"""Megalosaurus – der erste benannte Dinosaurier, hier als wuchtiger, altmodischer Nacht-Lauerjaeger. Bauplan Raptor.
-Form-Merkmale gegenueber den Verwandten:
-- kompakt und gedrungen: kurzer Rumpf mit stark gewoelbter Buckel-Rueckenlinie, kurze dicke Beine, kurzer dicker
-  haengender Schwanz (kuerzester der Gruppe)
-- stark gebogener S-Hals, der den grossen, hohen, kurzschnauzigen Kopf tief vor die Brust bringt
-- uebergrosse Nachtaugen mit dunklen Augenringen und Brauenwulst
-- Maehne aus nach hinten gelegten Stachelborsten von Nacken bis Schulter (Yangchuanosaurus: geschlossener Buckel)
-- lange kraeftige Arme mit 3 Krallen. Dunkles Nachtgrau mit hellen Querbaendern."""
+"""Megalosaurus – Archetyp "megalo" (Referenz Torvosaurus). Der erste benannte Dinosaurier, hier als
+Nacht-Lauerjäger. Bauplan Raptor (Animations-Set bleibt).
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf megalo_skull mit schwächerer Überhang-Spitze (overhang 0.6), länger und flacher als beim Torvosaurus,
+  grosse Nachtaugen mit dunklen Augenringen und Brauenwulst.
+- Körper spine_preset("megalo"), aber ohne Buckel: durchgehender Rückenfirst (profile="keel") vom Hals bis zur
+  Schwanzspitze, waagrechte Rückenlinie, längerer zweigliedriger Hals, langer leicht erhobener Schwanz,
+  schlankerer Rumpf; kurze Reihe dunkler Nackenborsten.
+- Arme style="thumbclaw", länger als beim Torvosaurus. Beine style="runner" (leichter, länger).
+Form-Unterschiede zu Torvosaurus (schwarze Seitensilhouette):
+- Torvosaurus: Buckel über der Hüfte, Rumpf fällt nach vorne ab, kurzer dicker Hals, hoher Hammerkopf,
+  Doppelreihe Schuppenplatten, Säulenbeine – Megalosaurus: gerade Firstlinie ohne Buckel, Hals und Kopf
+  gestreckt nach vorne, niedrigerer Kopf, längere dünnere Beine, keine Platten.
+Dunkles Nachtgrau mit hellen Querbändern, gelbgrüne Augen.
+"""
 from lib import *
 
 PAL = palette(
     (0.36, 0.38, 0.42),            # g  Nachtgrau
     light=(0.62, 0.64, 0.66),      # gl helle Querbänder
-    dark=(0.20, 0.21, 0.25),
+    dark=(0.20, 0.21, 0.25),       # gd Rückenfirst
     darker=(0.10, 0.10, 0.13),     # gdd Borsten, Augenringe
     belly=(0.84, 0.82, 0.74),
     mouth=(0.78, 0.36, 0.40),
@@ -19,54 +27,49 @@ PAL = palette(
 )
 
 
-def quill_mane(d):
-    """Lange, nach hinten gelegte Stachelborsten von Nacken bis Schulter (abwechselnd links/rechts versetzt)."""
-    pts = [("neck", 0.9, 0.4), ("neck", 0.62, 0.52), ("neck", 0.34, 0.62), ("neck", 0.08, 0.66), ("body", 0.92, 0.6),
-           ("body", 0.78, 0.48)]
-    for i, (kind, u, L) in enumerate(pts):
-        q = along(d, kind, u)
-        for side, s in SIDES:
-            at = vadd(q["pos"], R(q["a"], (0, s * q["w"] * 0.16, q["h"] / 2 - 0.03)))
-            d.spike(f"quill{i}{side}", 0.12, L * 1.1, at, R(q["a"], (-1.0, s * 0.22, 0.62)), "gl" if i % 2 else "gdd",
-                    q["joint"])
-
-
 def night_eyes(d):
     """Dunkle Augenringe + Brauenwulst über den grossen Augen."""
     hk = d.head
     for side, s in SIDES:
-        hk.box(f"ering{side}", (0.64, 0.03, 0.5), (0.52, 0.42 * s, 0.4), "gdd", stretch=False)
-        hk.box(f"ebrow{side}", (0.5, 0.18, 0.1), (0.52, 0.34 * s, 0.68), "gd", stretch=False)
+        hk.box(f"ering{side}", (0.52, 0.03, 0.4), (0.52, 0.385 * s, 0.38), "gdd", stretch=False)
+        hk.box(f"ebrow{side}", (0.48, 0.16, 0.1), (0.5, 0.34 * s, 0.66), "gd", stretch=False)
+
+
+def nape_quills(d):
+    """Kurze Reihe dunkler, nach hinten gelegter Borsten über Nacken und Schultern (ragen über den First)."""
+    for i, (u, L) in enumerate(((0.9, 0.5), (0.8, 0.64), (0.7, 0.6), (0.6, 0.46))):
+        q = along(d, ("body", "neck"), u)
+        at = vadd(q["pos"], R(q["a"], (0, 0, q["h"] * 0.62)))
+        d.spike(f"quill{i}", (0.26, 0.12), L, at, R(q["a"], (-1.0, 0, 0.8)), "gdd", q["joint"])
 
 
 def light_bands(d):
     """Helle Querbänder auf Rumpf und Schwanz (Nachtmuster)."""
-    for k, (kind, u) in enumerate((("body", 0.35), ("tail", 0.85), ("tail", 0.6), ("tail", 0.38), ("tail", 0.18))):
+    for k, (kind, u) in enumerate((("body", 0.3), ("body", 0.7), ("tail", 0.85), ("tail", 0.62), ("tail", 0.4),
+                                   ("tail", 0.2))):
         q = along(d, kind, u)
         fr = Frame(q["pos"], pitch(q["a"]))
-        d.box(f"lband{k}", (0.12, q["w"] + 0.035, q["h"] * 0.6), (0, 0, q["h"] * 0.18), "gl", q["joint"], frame=fr)
+        d.box(f"lband{k}", (0.12, q["w"] + 0.035, q["h"] * 0.6), (0, 0, q["h"] * 0.18), "gl", q["joint"], frame=fr,
+              lod=LOD_CORE if k < 4 else LOD_DETAIL)
 
 
 RECIPE = dict(
     id="Megalosaurus", plan="Raptor",
-    base_scale=0.95,           # Grösse: nur hier ändern (mittelgross, etwas kleiner als der Rex)
+    base_scale=1.0,            # Grösse: nur hier ändern (schlanker als Torvosaurus, ähnlich lang)
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=5, n_body=3, n_neck=2, tail_len=3.1, body_len=1.95, neck_len=1.0, hip_x=-0.8,
-                        back_z=1.8, body_rise=-0.05, body_arch=0.5, body_w=1.14, body_h=1.22, tail_base=0.82,
-                        tail_end=0.2, tail_lift=-0.45, tail_bend=1.4, neck_angle=34, neck_bend=-46, neck_w=0.8,
-                        neck_end=0.7),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.86, scales_on=("tail",), stripes_on=("tail",),
-    ),
-    head=C(theropod_head, scale=1.08, snout=1.0, height=1.05, width=0.95, tilt=-14, jaw_open=20, brow_horns=None,
-           bumps=3, eye_size=1.55, tooth_len=1.15),
+    spine=spine_preset("megalo", profile="keel", keel_h=0.3, n_neck=2, neck_len=1.05, neck_angle=14,
+                       neck_bend=-10, neck_w=0.86, neck_end=0.72, back_z=2.4, body_rise=0.04, body_arch=0.0,
+                       body_len=2.45, body_w=1.08, body_h=1.2, tail_len=4.7, tail_base=0.8, tail_end=0.1,
+                       tail_lift=0.5, tail_bend=1.3, stripes_on=("tail", "body"), stripe_pos=(-0.25,)),
+    head=C(megalo_skull, scale=0.98, snout=1.22, height=0.76, tilt=-10, jaw_open=18, overhang=0.6, eye_size=1.3,
+           tooth_len=1.05),
     limbs=[
-        C(arms, style="long", length=1.0, thick=1.3, claws=3, claw_len=1.4, upper_a=-55, lower_a=10, hand_a=-40),
-        C(biped_legs, stride=(20, -12), scale=0.86, thick=1.3, shin=0.95, meta=0.85, foot="claw", toes=3, dew=True,
-          foot_len=1.1),
+        C(arms, style="thumbclaw", length=1.0, thick=1.3, claw_len=0.9),
+        C(biped_legs, style="runner", stride=(22, -12), foot="claw", toes=3, dew=True, thick=1.2, scale=1.08,
+          foot_len=1.05),
     ],
     features=[],
-    extras=[quill_mane, night_eyes, light_bands],
+    extras=[night_eyes, nape_quills, light_bands],
 )
 
 

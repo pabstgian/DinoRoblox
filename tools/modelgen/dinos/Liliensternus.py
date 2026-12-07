@@ -1,5 +1,17 @@
-"""Liliensternus – grosser, schlanker Jaeger mit kleinem Doppelkamm auf der Schnauze: violettgrauer Koerper, orange
-Kamm, langer Hals und Schwanz, kraeftige Beine, kurze Arme. Bauplan Raptor."""
+"""Liliensternus – Archetyp "basal" (wie Coelophysis), grösster Jäger der Trias in Europa. Bauplan Raptor.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf basal_skull ohne Kamm: sehr lange, niedrige Schnauze (snout 1.3) mit deutlichem Knick im Oberkiefer.
+- Körper spine_preset("basal"), aber gross: hohe Hüfte, tieferer Rumpf mit Rückenfirst (profile="keel") über
+  Hals, Rumpf und Schwanz, langer S-Hals, Schwanz lang, kräftiger als die Coelophysis-Peitsche und nach hinten
+  ansteigend.
+- Arme style="grasp3", lang und nach vorne gestreckt (grosse Krallen), Beine style="runner" (sehr lang).
+- Dunkle Querbänder über Rücken und Schwanz (extras).
+Form-Unterschiede zu den Verwandten: grösstes basal-Tier mit den längsten Beinen, längste Schnauze, lange nach
+vorne greifende Arme, scharfer Rückenfirst (Coelophysis: runder schmaler Rücken, kleiner Kopf, kurze Arme),
+kein Kamm (Dilophosaurus/Cryolophosaurus/Monolophosaurus/Guanlong haben Kämme).
+Violettgrau mit dunklen Streifen, orange Augen.
+"""
 from lib import *
 
 PAL = palette(
@@ -12,24 +24,29 @@ PAL = palette(
     eye=(0.96, 0.52, 0.10),
 )
 
+
+def back_bands(d):
+    """Dunkle Querbänder über Rumpf und Schwanz (Rückenstreifen-Muster)."""
+    for k, (kind, u) in enumerate((("body", 0.3), ("body", 0.7), ("tail", 0.55), ("tail", 0.72), ("tail", 0.88))):
+        q = along(d, kind, u)
+        d.box(f"band{k}", (0.12, q["w"] + 0.03, q["h"] * 0.6), (0, 0, q["h"] * 0.22), "gdd", q["joint"],
+              frame=Frame(q["pos"], pitch(q["a"])), lod=LOD_CORE if k % 2 == 0 else LOD_DETAIL)
+
+
 RECIPE = dict(
     id="Liliensternus", plan="Raptor", base_scale=1.1,
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=6, n_body=3, n_neck=2, tail_len=4.0, body_len=2.0, neck_len=1.2, hip_x=-0.7,
-                        back_z=2.1, body_rise=0.2, body_curve=1.0, body_w=0.72, body_h=0.82, tail_base=0.5,
-                        tail_end=0.09, tail_lift=0.3, tail_bend=1.0, neck_angle=52, neck_bend=-28, neck_w=0.42,
-                        neck_end=0.38),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.9, scale_size=0.7,
-    ),
-    head=C(theropod_head, scale=0.6, snout=1.45, height=0.85, width=0.8, jaw_open=16, brow_horns=False, bumps=0),
+    spine=spine_preset("basal", n_tail=6, tail_len=4.7, body_len=1.9, body_w=0.7, body_h=0.8, back_z=2.35,
+                       body_rise=0.18, tail_base=0.48, tail_end=0.06, tail_lift=0.55, tail_bend=1.4, neck_len=1.45,
+                       neck_w=0.42, neck_end=0.32, neck_angle=54, neck_bend=-30, profile="keel", keel_h=0.26,
+                       scales_on=(), stripes_on=("body",)),
+    head=C(basal_skull, scale=0.66, snout=1.32, height=0.9, width=0.85, jaw_open=16, tilt=-4),
     limbs=[
-        C(arms, style="short", length=1.0, thick=0.7, claws=3, upper_a=-45, lower_a=-30),
-        C(biped_legs, stride=(20, -10), scale=0.88, thick=0.78, shin=1.1, meta=1.2, foot="claw", toes=3, dew=True),
+        C(arms, style="grasp3", length=1.3, thick=0.8, claw_len=1.5, upper_a=-25, lower_a=-30),
+        C(biped_legs, style="runner", stride=(22, -12), scale=1.02, thick=0.78, foot="claw", toes=3, dew=True),
     ],
-    features=[
-        C(head_crest, style="double", size=2.0, role="am", edge_role="gdd"),
-    ],
+    features=[],
+    extras=[back_bands],
 )
 
 

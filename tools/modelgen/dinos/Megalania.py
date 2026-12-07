@@ -1,15 +1,18 @@
-"""Megalania (Varanus priscus) – Riesenwaran, Pleistozän Australiens (ca. 1,5 Mio.–40 000 Jahre), 5–7 m lang.
+"""Megalania (Varanus priscus) – Archetyp "monitor". Riesenwaran, Pleistozän Australiens (ca. 1,5 Mio.–40 000
+Jahre), 5–7 m lang. Bauplan Sprawler (Animations-Set bleibt).
 
-Formmerkmale:
-- echter Spreizbeiner: Oberschenkel/Oberarme stehen waagrecht zur Seite, Unterschenkel senkrecht, breite
-  Krallenfüsse – von vorne ein breites "M", Bauch knapp über dem Boden
-- langer, schlanker Waranhals (2 Segmente), schmaler flacher Kopf mit kleinem Nasenkamm
-- lange, gespaltene Zunge ragt weit aus dem leicht geöffneten Maul
-- sehr langer, seitlich abgeflachter Schwanz, der auf dem Boden schleift
-- Perlschuppen-Haut: dunkles Graubraun mit hellgelben Tupfen und dunklen Querbändern am Schwanz
-Unterscheidung: Krokodile (Sarcosuchus, Deinosuchus) haben Rückenschilde und lange flache Schnauze, Postosuchus
-steht aufrecht mit Rex-Kopf, Dimetrodon hat ein Segel – Megalania: langer Hals + Zunge + gespreizte Beine.
-Bauplan Sprawler.
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf monitor_skull: flach und lang, Oberseite als flacher Keil, kleine Augen unter Knochenplatten,
+  Ohröffnung, niedriger Nasenkamm, gebogene Sägezähne, lange gespaltene Zunge (tongue_out) aus dem Maul.
+- Körper: eigener flacher Spreizer-Rumpf mit hängendem Fassbauch (profile="round"), langer schlanker
+  Waranhals (2 Segmente) mit Kehlfalte, sehr langer, seitlich abgeflachter Schwanz, der am Boden schleift.
+- Beine: echter Spreizbeiner (Oberschenkel/Oberarme waagrecht zur Seite, Unterschenkel senkrecht, breite
+  Krallenfüsse; Pose über sprawl() nach dem Bau).
+Form-Unterschiede (schwarze Seitensilhouette):
+- Postosuchus: hoch auf geraden Säulenbeinen mit hohem Kastenkopf – Megalania: Bauch knapp über dem Boden,
+  flacher Kopf auf langem Hals, Zunge, Schwanz am Boden.
+- Krokodile: Rückenschilde, flache Riesenschnauze. Dimetrodon: Segel.
+Perlschuppen-Haut: dunkles Graubraun mit hellgelben Tupfen und dunklen Ringen am Schwanz.
 """
 from lib import *
 from lib.core import mmul, mvec
@@ -47,17 +50,22 @@ def sprawl(d, out=58.0):
             rotate_subtree(d, f"{low}{side}", roll(-s * out))
 
 
-def monitor_head(d):
-    """Waran-Kopf-Zusätze: kleiner Nasenkamm, Schläfenschuppen, lange gespaltene Zunge (am Kiefer)."""
+def monitor_details(d):
+    """Schläfenschuppen, Kehlfalte unter dem Hals, Schulterfalte."""
     hk = d.head
-    for k, (x, h) in enumerate(((1.05, 0.1), (1.3, 0.14), (1.55, 0.1))):
-        hk.box(f"ncrest{k}", (0.24, 0.07, h), (x, 0, 0.46 + h / 2), "gd")
+    hk.box("tongueb", (0.34, 0.06, 0.035), (2.0, 0, 0.04), "p", jaw=True)   # schliesst die Lücke Zunge -> Gabel
     for side, s in SIDES:
-        hk.box(f"temple{side}", (0.36, 0.05, 0.18), (0.1, s * 0.47, 0.36), "gl", stretch=False, lod=LOD_DETAIL)
-    hk.box("tstem", (1.4, 0.09, 0.06), (1.75, 0, 0.07), "p", jaw=True)
+        hk.box(f"temple{side}", (0.34, 0.05, 0.16), (0.02, s * 0.33, 0.2), "gl", stretch=False, lod=LOD_DETAIL)
+    q = along(d, "neck", 0.35)
+    fr = Frame(q["pos"], pitch(q["a"]))
+    d.box("gular", (0.7, q["w"] * 0.8, 0.2), (0.05, 0, -q["h"] / 2 - 0.06), "b", q["joint"], frame=fr)
+    d.wedge("gularw", (0.36, q["w"] * 0.7, 0.18), (0.48, 0, -q["h"] / 2 - 0.05), "b", q["joint"],
+            rot=WEDGE_UNDER_FWD, frame=fr)
+    q = along(d, "body", 0.92)
+    fr = Frame(q["pos"], pitch(q["a"]))
     for side, s in SIDES:
-        hk.box(f"tfork{side}", (0.42, 0.07, 0.05), (2.6, s * 0.08, 0.07), "p", jaw=True, rot_=yaw(s * 20))
-        hk.box(f"tforkt{side}", (0.16, 0.05, 0.045), (2.84, s * 0.165, 0.07), "pd", jaw=True, rot_=yaw(s * 20))
+        d.box(f"sfold{side}", (0.16, 0.04, q["h"] * 0.6), (0, s * (q["w"] / 2 + 0.015), -q["h"] * 0.05), "gd",
+              "Body", frame=fr)
 
 
 def tail_bands(d):
@@ -84,26 +92,26 @@ RECIPE = dict(
     base_scale=0.95,               # 5–7 m, schwer, aber flach: etwas kleiner als Rex-Norm
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=6, n_body=3, n_neck=2, tail_len=4.0, body_len=2.4, neck_len=1.15, hip_x=-1.0,
-                        back_z=1.05, body_rise=0.08, body_curve=1.0, body_arch=0.08, body_w=1.12, body_h=0.78,
-                        tail_base=0.66, tail_end=0.1, tail_lift=-0.62, tail_bend=0.8, tail_flat=1.2, neck_angle=30,
-                        neck_bend=-16, neck_w=0.62, neck_end=0.5),
-        tail_joints=3, belly_from=3, hip_u=0.15, shoulder_u=0.88, stripes_on=("body",), scales_on=("tail", "body"),
-        scale_shape="box", scale_size=0.7,
+        path=spine_path(n_tail=6, n_body=3, n_neck=2, tail_len=4.3, body_len=2.4, neck_len=1.2, hip_x=-1.0,
+                        back_z=1.05, body_rise=0.06, body_curve=1.0, body_arch=0.1, body_w=1.16, body_h=0.74,
+                        tail_base=0.64, tail_end=0.08, tail_lift=-0.66, tail_bend=0.8, tail_flat=1.3, neck_angle=26,
+                        neck_bend=-12, neck_w=0.6, neck_end=0.48),
+        tail_joints=3, belly_from=3, hip_u=0.15, shoulder_u=0.88, stripes_on=(), scales_on=("tail", "body"),
+        scale_shape="box", scale_size=0.7, profile="round", belly_drop=0.32,
     ),
-    head=C(theropod_head, scale=0.62, snout=1.22, height=0.72, width=0.85, tilt=-6, jaw_open=12, brow_horns=False,
-           bumps=0, nose_ridge=False, tooth_len=0.55),
+    head=C(monitor_skull, scale=0.74, snout=1.12, width=0.95, tilt=-6, jaw_open=14, tongue_out=1.0,
+           tooth_len=0.9),
     limbs=[
         C(quad_legs, stride=12,
-          hind=dict(scale=0.62, thick=1.12, hip_a=8, knee=-20, ankle=12, shin=0.62, meta=0.7, foot="claw", toes=3, dew=False,
-                    foot_len=1.2),
-          front=dict(scale=0.54, thick=1.08, hip_a=-6, knee=10, ankle=-4, shin=0.62, meta=0.7, foot="claw", toes=3, dew=False,
-                     foot_len=1.1)),
+          hind=dict(scale=0.62, thick=1.12, hip_a=8, knee=-20, ankle=12, shin=0.62, meta=0.7, foot="claw", toes=3,
+                    dew=False, foot_len=1.2),
+          front=dict(scale=0.54, thick=1.08, hip_a=-6, knee=10, ankle=-4, shin=0.62, meta=0.7, foot="claw", toes=3,
+                     dew=False, foot_len=1.1)),
     ],
     features=[
         C(spots, kinds=("body", "neck"), n=14, size=0.17, role="gl", seed=7, u_from=0.0, u_to=1.0),
     ],
-    extras=[monitor_head, tail_bands],
+    extras=[monitor_details, tail_bands],
 )
 
 

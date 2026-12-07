@@ -1,12 +1,19 @@
-"""Albertosaurus – der leichte Langstrecken-Läufer unter den Tyrannosauriden. Form-Merkmale gegen Rex,
-Daspletosaurus, Gorgosaurus und Tarbosaurus:
-- Silhouette: gestreckte, fast waagrechte Läuferhaltung (Hals schräg nach vorne, kein S-Hals), schmaler,
-  leichter Rumpf, sehr langer, dünner, gerade nach hinten gestreckter Peitschenschwanz.
-- Beine: lang und schlank (länger als Rex/Tarbosaurus, aber nicht so stelzig wie Gorgosaurus).
-- Kopf: langer, niedriger, schmaler Schädel (längste Schnauze der Gruppe), nur kleine flache Augenkämme,
-  dunkle Längsleiste von Auge zu Nase.
-- Arme klein, 2 Finger.
-Flieder. Bauplan BigTheropod."""
+"""Albertosaurus – Archetyp "tyrant" (Referenz TyrannosaurusRex). Der leichte Langstrecken-Läufer unter den
+Tyrannosauriden. Bauplan BigTheropod.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf tyrant_skull, lang und schmal (snout 1.2, width 0.84, height 0.9), nur flache Tränenbein-Wülste.
+- Körper spine_preset("tyrant"), aber schlank (body_h 1.15, body_w 1.08), waagrechte Läuferhaltung: Hals schräg
+  nach vorne, langer dünner, gerade nach hinten gestreckter Schwanz, glatte Rückenlinie ohne First.
+- Beine style="runner" (lange dünne Schiene, langer Mittelfuss), kleine Ärmchen style="short".
+Form-Unterschiede zur Familie (schwarze Seitensilhouette):
+- Rex: schwerer Fass-Rumpf auf Säulenbeinen, hoher S-Hals – Albertosaurus: schmaler waagrechter Körper hoch
+  auf langen Läuferbeinen, Kopf vorne auf Rückenhöhe.
+- Gorgosaurus: ebenfalls Läuferbeine, aber Rückenfirst, hoch erhobener Peitschenschwanz, aufrechter S-Hals
+  und hohe Dreieckshörner – Albertosaurus bleibt flach und glatt.
+- Tarbosaurus: kurze Säulenbeine, tief. Daspletosaurus: Buckel + Hörner. Yutyrannus: Federkleid.
+Flieder mit dunklen Beinstreifen.
+"""
 from lib import *
 
 PAL = palette(
@@ -21,21 +28,19 @@ PAL = palette(
 
 
 def long_skull(d):
-    """Kleine flache Augenkämme + Längsleisten entlang der langen Schnauze."""
+    """Flache Tränenbein-Wülste + dunkle Längsleiste von Auge zu Nase."""
     hk = d.head
     for side, s in SIDES:
-        hk.box(f"acrest{side}", (0.34, 0.12, 0.1), (0.58, 0.32 * s, 0.68), "gdd", stretch=False)
-        hk.pyramid(f"acrestt{side}", (0.14, 0.1, 0.12), (0.62, 0.32 * s, 0.78), "gdd", stretch=False,
-                   rot_=pitch(-20), lod=LOD_DETAIL)
-        hk.box(f"aridge{side}", (0.95, 0.06, 0.06), (1.25, 0.26 * s, 0.46), "gdd", lod=LOD_DETAIL)
+        hk.box(f"acrest{side}", (0.36, 0.14, 0.1), (0.66, 0.36 * s, 0.88), "gdd", stretch=False)
+        hk.box(f"aridge{side}", (0.9, 0.05, 0.06), (1.2, 0.31 * s, 0.5), "gdd", rot_=pitch(-18), lod=LOD_DETAIL)
 
 
 def leg_stripes(d):
     """Dunkle Längsstreifen am schlanken Oberschenkel (betont die langen Beine)."""
     for side, s in SIDES:
         H, K = d.anchors[f"hip_{side}"], d.anchors[f"knee_{side}"]
-        a = vadd(vlerp(H, K, 0.15), (0.0, s * 0.24, 0.0))
-        b = vadd(vlerp(H, K, 0.8), (0.0, s * 0.22, 0.0))
+        a = vadd(vlerp(H, K, 0.15), (0.0, s * 0.22, 0.0))
+        b = vadd(vlerp(H, K, 0.8), (0.0, s * 0.2, 0.0))
         d.beam(f"lstr{side}", a, b, 0.04, 0.1, "gd", f"LegUpper{side}")
 
 
@@ -44,18 +49,15 @@ RECIPE = dict(
     plan="BigTheropod",
     base_scale=0.95,           # schlanker Läufer, etwas kleiner als der Rex
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=6, n_body=3, n_neck=2, tail_len=5.0, body_len=2.0, neck_len=0.95, hip_x=-0.9,
-                        back_z=2.3, body_rise=0.2, body_w=0.86, body_h=0.94, tail_base=0.58, tail_end=0.07,
-                        tail_lift=0.18, tail_bend=1.0, neck_angle=34, neck_bend=-10, neck_w=0.6, neck_end=0.52),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.85, scale_size=0.8,
-    ),
-    head=C(theropod_head, scale=0.86, snout=1.42, width=0.68, height=0.7, tilt=-2, jaw_open=16, teeth=True,
-           brow_horns=None, bumps=0, nose_ridge=False, tooth_len=0.9),
+    spine=spine_preset("tyrant", tail_len=4.9, hip_x=-0.8, back_z=2.35, body_rise=0.12, body_len=2.2,
+                       body_w=1.08, body_h=1.15, tail_base=0.76, tail_end=0.1, tail_lift=0.2, tail_bend=1.0,
+                       neck_len=0.95, neck_angle=34, neck_bend=-14, neck_w=0.8, neck_end=0.66, belly_drop=0.24),
+    head=C(tyrant_skull, scale=0.9, snout=1.2, width=0.84, height=0.9, tilt=-4, jaw_open=18, look=22,
+           bosses=False),
     limbs=[
-        C(arms, style="short", length=0.7, thick=0.8, claws=2),
-        C(biped_legs, stride=(30, -18), foot="claw", toes=3, dew=True, thick=0.8, scale=1.06, thigh=1.0,
-          shin=1.2, meta=1.25, foot_len=1.05),
+        C(arms, style="short", length=0.7, thick=0.85, claws=2),
+        C(biped_legs, style="runner", stride=(22, -12), foot="claw", toes=3, dew=True, scale=1.1, thick=1.05,
+          foot_len=1.05),
     ],
     features=[],
     extras=[long_skull, leg_stripes],

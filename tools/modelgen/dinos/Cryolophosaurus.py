@@ -1,67 +1,63 @@
-"""Cryolophosaurus – Jaeger der Antarktis ("Elvisaurus"): tiefblauer Koerper, hellblaue Bauchseite und ein breiter,
-quer stehender, gewellter Faecherkamm ueber den Augen (leuchtend orange mit eisweissen Zacken, leicht nach vorne
-gewoelbt, gefurchte Vorderseite, Hoernchen an beiden Enden). Schlanke Beine, kraeftiger Hals. Bauplan Raptor."""
+"""Cryolophosaurus – Archetyp "basal" (wie Coelophysis), Jäger der Antarktis ("Elvisaurus"). Bauplan Raptor.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf basal_skull(crest="fan"): spitzer Schädel mit Knick im Oberkiefer, darauf ein hoher, quer stehender,
+  gewellter Fächerkamm über den Augen (orange, eisweisse Zacken), leicht nach vorne geneigt; dazu Sockel-Wulst,
+  niedrigere gefurchte Stufe dahinter und Hörnchen an beiden Enden (extras).
+- Körper spine_preset("basal"), aber kräftig: kurzer, dicker, steil aufgerichteter Hals (2 Segmente), tiefer
+  Brustkorb, Rücken steigt zur Schulter an, spitze Rückenschuppen, Schwanz hoch getragen und kürzer als bei
+  Coelophysis.
+- Arme style="grasp3", Beine style="runner" (kräftiger als bei Coelophysis).
+Form-Unterschiede zu den Verwandten: senkrechter Querkamm über den Augen (in der Seitenansicht eine hohe
+"Tolle" hinten am Kopf, nicht ein Bogen über der Schnauze wie bei Dilophosaurus) + steiler dicker Hals mit
+hoch erhobenem Kopf + hoch getragener Schwanz.
+Tiefblau, hellblauer Bauch, Kamm orange.
+"""
 from lib import *
 
 PAL = palette(
     (0.22, 0.34, 0.58),
     light=(0.40, 0.56, 0.80),
-    dark=(0.98, 0.52, 0.12),          # gd: Faecherkamm + Streifen orange
+    dark=(0.98, 0.52, 0.12),          # gd: Fächerkamm + Streifen orange
     darker=(0.09, 0.14, 0.28),
     belly=(0.88, 0.94, 0.98),
     mouth=(0.86, 0.42, 0.48),
     eye=(0.60, 0.92, 1.0),
 )
 
-# Faecherkamm: 9 Saeulen quer ueber den Kopf. (y, Hoehe, x-Versatz) – gewellte Oberkante (abwechselnd hoch/tiefer),
-# Mitte am hoechsten, Enden nach hinten gebogen (Faecher von oben gesehen leicht gewoelbt).
-FAN = ((-0.6, 0.46, -0.12), (-0.45, 0.72, -0.06), (-0.3, 0.62, -0.02), (-0.15, 0.98, 0.0), (0.0, 0.86, 0.01),
-       (0.15, 0.98, 0.0), (0.3, 0.62, -0.02), (0.45, 0.72, -0.06), (0.6, 0.46, -0.12))
+
+CS = 2.1   # crest_size des Fächerkamms
 
 
-def fan_crest(d):
+def fan_horns(d):
+    """Kamm-Sockel (Wulst über den Augen), gefurchte Rückseite (niedrigere Stufe hinter dem Fächer) und
+    Hörnchen an beiden Enden des Querkamms (ragen schräg nach aussen-oben)."""
     hk = d.head
-    xc, z0 = 0.6, 0.64
-    hk.box("fanbase", (0.34, 1.38, 0.12), (xc - 0.03, 0, z0 + 0.02), "gdd", stretch=False)
-    lean = pitch(-10)                       # Oberkante leicht nach vorne
-    for k, (y, h, dx) in enumerate(FAN):
-        x = xc + dx
-        hk.box(f"fan{k}", (0.26, 0.15, h), (x, y, z0 + h / 2), "gd", stretch=False, rot_=lean)
-        # eisweisse Zacke auf jeder Saeule -> gezackter, gewellter Rand
-        hk.pyramid(f"fant{k}", (0.22, 0.14, 0.18 + 0.1 * (h > 0.8)), (x + 0.06 + h * 0.08, y, z0 + h + 0.07), "b",
-                   stretch=False, rot_=lean)
-    # Furchen auf der Vorderseite (dunkle senkrechte Rillen)
-    for k in (1, 3, 5, 7):
-        y, h, dx = FAN[k]
-        hk.box(f"fanf{k}", (0.03, 0.06, h * 0.7), (xc + dx + 0.13 + h * 0.03, y, z0 + h * 0.45), "gdd",
-               stretch=False, rot_=lean, lod=LOD_DETAIL)
-    # kleine Hoernchen an beiden Enden des Kamms
+    hk.box("fanbase", (0.34, 0.62, 0.1), (0.38, 0, 0.45), "gdd", stretch=False)
+    for k, (y, h) in enumerate(((-0.14, 0.42), (0.0, 0.5), (0.14, 0.42))):
+        hk.box(f"fanback{k}", (0.12, 0.12, h * CS * 0.6), (0.27, y, 0.42 + h * CS * 0.3), "gd", rot_=pitch(-12),
+               stretch=False, lod=LOD_CORE if k == 1 else LOD_DETAIL)
     for side, s in SIDES:
-        start = hk.p((xc - 0.08, s * 0.7, z0 + 0.04), stretch=False)
-        d.spike(f"fanhorn{side}", 0.11 * hk.scale, 0.3 * hk.scale, start, hk.dir((0.1, s * 0.6, 0.8)), "gl",
+        start = hk.p((0.4, s * 0.3, 0.48), stretch=False)
+        d.spike(f"fanhorn{side}", 0.08 * hk.scale, 0.26 * hk.scale, start, hk.dir((0.15, s * 0.55, 0.8)), "gl",
                 hk.joint)
 
 
 RECIPE = dict(
-    id="Cryolophosaurus", plan="Raptor",
-    # Grösse: 1.0 = Rex-Massstab. Nur hier ändern.
-    base_scale=1.0,
+    id="Cryolophosaurus", plan="Raptor", base_scale=1.0,
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=5, n_body=3, n_neck=2, tail_len=3.7, body_len=2.0, neck_len=0.95, hip_x=-0.9,
-                        back_z=1.9, body_rise=0.3, body_curve=1.5, body_w=0.9, body_h=0.95, tail_base=0.6,
-                        tail_end=0.11, tail_lift=0.3, tail_bend=1.1, neck_angle=50, neck_bend=-14, neck_w=0.58,
-                        neck_end=0.5),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.88, scale_shape="pyramid",
-    ),
-    head=C(theropod_head, scale=0.8, snout=1.1, height=0.95, width=0.9, jaw_open=18, tilt=4, brow_horns=False,
-           bumps=0),
+    spine=spine_preset("basal", n_tail=6, n_neck=2, tail_len=4.0, body_len=1.9, body_w=0.8, body_h=0.92,
+                       back_z=2.0, body_rise=0.42, body_curve=1.0, tail_base=0.54, tail_end=0.08, tail_lift=0.65,
+                       tail_bend=1.2, neck_len=0.95, neck_w=0.56, neck_end=0.46, neck_angle=72, neck_bend=-30,
+                       scales_on=("tail", "body"), scale_shape="pyramid", scale_size=0.8),
+    head=C(basal_skull, scale=0.74, snout=0.98, height=1.05, width=1.05, jaw_open=18, tilt=0, crest="fan",
+           crest_size=CS, crest_role="gd", crest_edge="b"),
     limbs=[
-        C(arms, style="short", length=0.85, thick=0.9, claws=3, claw_len=1.0),
-        C(biped_legs, stride=(20, -12), scale=0.9, thick=0.85, meta=1.2, foot="claw", toes=3, dew=False),
+        C(arms, style="grasp3", length=0.85, thick=0.95, claw_len=1.0),
+        C(biped_legs, style="runner", stride=(22, -12), scale=0.92, thick=0.95, foot="claw", toes=3, dew=True),
     ],
     features=[],
-    extras=[fan_crest],
+    extras=[fan_horns],
 )
 
 

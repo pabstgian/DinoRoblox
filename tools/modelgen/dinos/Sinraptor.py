@@ -1,11 +1,16 @@
-"""Sinraptor – "chinesischer Raeuber": violetter, schlanker Hetzjaeger. Bauplan Raptor.
-Form-Merkmale gegenueber den Verwandten:
-- schlankster grosser Fleischfresser: hochbeinig (lange duenne Schienbeine und Mittelfuesse), schmaler Rumpf,
-  duenner, hoch getragener Schwanz
-- S-foermiger Hals, Kopf hoch getragen; lange, gerade, niedrige Schnauze mit zwei flachen Laengskaemmen
-  (Dilophosaurus/Cryolophosaurus: hohe Kaemme; Allosaurus: Augenhoerner)
-- Federstreifen (Mähne) oben auf Nacken und Ruecken statt Stacheln (Giga/Cerato: Stachelreihe)
-- lange Arme mit Federn am Unterarm und 3 Krallen (raptor-artig)."""
+"""Sinraptor – "chinesischer Räuber", Archetyp "carcharo" (wie Giganotosaurus), schlanker Hetzjäger. Bauplan Raptor.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf carcharo_skull flach und lang (snout 1.28, height 0.8) mit Doppelleiste: zwei niedrige Längskämme
+  auf der Keil-Oberseite (eigene Funktion twin_crest, folgt der Schräge des Schädels).
+- Körper spine_preset("carcharo") schlank: schmaler Rumpf, dünner langer Schwanz, S-Hals.
+- Beine style="runner" lang und dünn, Arme style="grasp3".
+Form-Unterschiede zu den Verwandten (Silhouette):
+- Giganotosaurus: gross und schwer, Nackenzacken-Krone, Kopf ohne Kamm.
+- Sinraptor: flacher langer Kopf mit Doppelkamm (gezackte Oberkante), dünner Körper, kleiner Kopf
+  auf S-Hals. Allosaurus hat Augenhörner, Mapusaurus ist grösser und ohne Kopfkamm.
+Violett mit dunklen Streifen.
+"""
 from lib import *
 
 PAL = palette(
@@ -19,41 +24,43 @@ PAL = palette(
 )
 
 
-def tail_tuft(d):
-    """Kleiner Federfächer oben an der Schwanzspitze."""
-    for k, u in enumerate((0.04, 0.12, 0.2)):
-        q = along(d, "tail", u)
-        base = vadd(q["pos"], R(q["a"], (0, 0, q["h"] / 2)))
-        tip = vadd(base, R(q["a"], (-0.32, 0, 0.22 - 0.05 * k)))
-        d.beam(f"ttuft{k}", base, tip, 0.04, 0.12, "gl" if k % 2 == 0 else "gd", q["joint"])
+def twin_crest(d):
+    """Doppelleiste: zwei parallele niedrige Längskämme von der Nase bis über die Augen, Oberkante gezackt."""
+    hk = d.head
+    x0, x1 = hk.X(-0.15), hk.X(2.15)
+    hs = (0.18, 0.3, 0.38, 0.32, 0.2)
+    for side, s in SIDES:
+        for k, (x, h) in enumerate(zip((1.55, 1.27, 0.99, 0.71, 0.43), hs)):
+            z = 0.81 - 0.58 * (hk.X(x) - x0) / (x1 - x0)
+            hk.box(f"tcrest{side}{k}", (0.3, 0.05, h), (x, 0.13 * s, z + h / 2 - 0.02), "gd", rot_=pitch(-10))
+            hk.pyramid(f"tcrestt{side}{k}", (0.16, 0.05, 0.09), (x - 0.04, 0.13 * s, z + h + 0.02), "gdd",
+                       rot_=pitch(-25), lod=LOD_DETAIL if k % 2 else LOD_CORE)
+
+
+def body_stripes(d):
+    """Schmale dunkle Längsstreifen an den Flanken (Hetzjäger-Muster)."""
+    for side, s in SIDES:
+        for k, (kind, u, ln) in enumerate((("body", 0.5, 1.6), ("tail", 0.82, 1.1))):
+            q = along(d, kind, u)
+            d.box(f"lstripe{side}{k}", (ln, 0.03, 0.08), (0, s * (q["w"] / 2 + 0.015), q["h"] * 0.12), "gd",
+                  q["joint"], frame=Frame(q["pos"], pitch(q["a"])))
 
 
 RECIPE = dict(
-    id="Sinraptor", plan="Raptor", base_scale=1.0,
+    id="Sinraptor", plan="Raptor",
+    base_scale=1.0,
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=5, n_body=3, n_neck=2, tail_len=3.6, body_len=1.95, neck_len=1.0, hip_x=-0.85,
-                        back_z=2.45, body_rise=0.22, body_curve=1.3, body_w=0.74, body_h=0.8, tail_base=0.5,
-                        tail_end=0.08, tail_lift=0.55, tail_bend=1.1, neck_angle=50, neck_bend=-26, neck_w=0.48,
-                        neck_end=0.44),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.88, scale_shape="pyramid", scales_on=(),
-    ),
-    head=C(theropod_head, scale=0.78, snout=1.5, height=0.72, width=0.76, jaw_open=16, tilt=-4, brow_horns=False,
-           bumps=0, tooth_len=0.95, nose_ridge=False),
+    spine=spine_preset("carcharo", back_z=2.45, body_len=2.2, body_w=0.76, body_h=0.86, body_rise=0.2,
+                       neck_len=1.05, neck_angle=30, neck_bend=-8, neck_w=0.5, neck_end=0.44,
+                       tail_len=4.4, tail_base=0.56, tail_end=0.07, tail_lift=0.7, tail_bend=1.4,
+                       stripes_on=()),
+    head=C(carcharo_skull, scale=0.86, snout=1.28, height=0.8, width=0.85, tilt=-3, jaw_open=16, tooth_len=0.95),
     limbs=[
-        C(arms, style="long", length=1.15, thick=0.85, claws=3, claw_len=1.4, upper_a=-40, lower_a=-30, hand_a=-30,
-          feathers=3),
-        C(biped_legs, stride=(24, -16), scale=1.12, thick=0.72, thigh=1.0, shin=1.25, meta=1.35, foot="claw",
-          toes=3, dew=False),
+        C(arms, style="grasp3", length=0.95, thick=0.85, claw_len=1.2),
+        C(biped_legs, style="runner", stride=(26, -16), foot="claw", toes=3, dew=False, thick=0.95, scale=1.1),
     ],
-    features=[
-        C(head_crest, style="double", size=0.55, role="gd", edge_role="gdd"),
-        C(feathers, region="neck", u_from=0.1, u_to=0.95, n=4, length=0.42, width=0.14, role="gl", role2="gd",
-          lift=25, sides=False, top=True),
-        C(feathers, region="body", u_from=0.15, u_to=0.95, n=5, length=0.4, width=0.14, role="gl", role2="gd",
-          lift=20, sides=False, top=True),
-    ],
-    extras=[tail_tuft],
+    features=[],
+    extras=[twin_crest, body_stripes],
 )
 
 

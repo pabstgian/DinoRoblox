@@ -1,10 +1,17 @@
-"""Yangchuanosaurus – chinesischer "Tiger" der Jurazeit: goldgelb mit schwarzen Querstreifen. Bauplan Raptor.
-Form-Merkmale gegenueber den Verwandten:
-- extrem langer, schwerer, fast waagrechter Schwanz (knapp die halbe Koerperlaenge, dickster Schwanzansatz der Gruppe)
-- geschlossener Haut-Hoecker (Buckel) ueber Nacken und Schultern statt einzelner Stacheln (Giga/Cerato: Stachelreihe)
-- hoher, kastiger Kopf mit aufrechtem Nasenhorn-Knubbel und hoeckeriger Kammleiste ueber die ganze Schnauze,
-  stumpfe Brauen ohne Hoerner (Allosaurus: grosse Augenhoerner)
-- kurzer dicker Nacken, tief gehaltener Kopf, kraeftige kurze Arme mit 3 Krallen, dicke Oberschenkel."""
+"""Yangchuanosaurus – chinesischer "Tiger" der Jurazeit, Archetyp "carcharo" (wie Giganotosaurus). Bauplan Raptor.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf carcharo_skull, kurz und hoch (snout 0.92, height 1.12), mit Nasenknubbel (horns where="nose") und
+  höckeriger Leiste über die Schnauze.
+- Körper spine_preset("carcharo", profile=("keel", "hump")): Schulterbuckel (hump_at="shoulder") über dem
+  Rückenfirst, kurzer dicker Nacken, sehr langer schwerer, fast waagrecht getragener Schwanz.
+- Arme style="grasp3" kräftig, Beine style="runner" mit dicken Oberschenkeln.
+Form-Unterschiede zu den Verwandten (Silhouette):
+- Giganotosaurus: flacher Rücken mit Nackenzacken, Schwanz schräg nach oben.
+- Yangchuanosaurus: hoher Buckel über den Schultern, Nasenhöcker vorne auf dem Kopf, längster tief
+  getragener Schwanz. Acrocanthosaurus hat einen durchgehenden Kamm statt eines Buckels.
+Goldgelb mit schwarzen Tigerstreifen.
+"""
 from lib import *
 
 PAL = palette(
@@ -18,58 +25,52 @@ PAL = palette(
 )
 
 
-def nasal_ridge(d):
-    """Hoeckerige Kammleiste ueber die Schnauze (Grat + Knubbelreihe) + aufrechtes Nasenhorn."""
+def nasal_knobs(d):
+    """Höckerige Leiste über die Schnauze (Knubbelreihe auf der Keil-Oberseite)."""
     hk = d.head
-    hk.box("nridge", (1.25, 0.18, 0.12), (1.15, 0, 0.49), "gd")
-    for k, x in enumerate((0.72, 0.98, 1.24, 1.5)):
-        hk.pyramid(f"nknob{k}", (0.15, 0.13, 0.16 + 0.04 * (k % 2)), (x, 0, 0.62), "gdd")
-    hk.box("nboss", (0.24, 0.26, 0.16), (1.74, 0, 0.5), "gd")
-    hk.pyramid("nhorn", (0.2, 0.18, 0.34), (1.76, 0, 0.74), "gdd")
-    hk.pyramid("nhornt", (0.1, 0.1, 0.12), (1.77, 0, 0.94), "w", lod=LOD_DETAIL)
+    x0, x1 = hk.X(-0.15), hk.X(2.15)
+    for k, x in enumerate((0.7, 1.0, 1.3)):
+        z = 0.81 - 0.58 * (hk.X(x) - x0) / (x1 - x0)
+        hk.pyramid(f"nknob{k}", (0.15, 0.13, 0.14), (x, 0, z + 0.04), "gdd", lod=LOD_CORE if k == 1 else LOD_DETAIL)
 
 
 def tiger_bands(d):
-    """Breite schwarze Querbaender ueber Rumpf und Schwanz (Tiger-Muster als aufgesetzte Bloecke)."""
-    for k, (kind, u) in enumerate((("body", 0.2), ("body", 0.5), ("tail", 0.9), ("tail", 0.74), ("tail", 0.56),
-                                   ("tail", 0.38))):
+    """Breite schwarze Querbänder über Rumpf und Schwanz."""
+    for k, (kind, u) in enumerate((("body", 0.5), ("body", 0.18), ("tail", 0.9), ("tail", 0.76), ("tail", 0.62),
+                                   ("tail", 0.48), ("tail", 0.34))):
         q = along(d, kind, u)
         fr = Frame(q["pos"], pitch(q["a"]))
-        d.box(f"band{k}", (0.14, q["w"] + 0.04, q["h"] * 0.42), (0, 0, q["h"] * 0.32), "gd", q["joint"], frame=fr)
+        d.box(f"band{k}", (0.14, q["w"] + 0.04, q["h"] * 0.5), (0, 0, q["h"] * 0.28), "gd", q["joint"], frame=fr)
 
 
 def hump_knobs(d):
-    """Raue Knubbel oben auf dem Schulterbuckel."""
-    for k, u in enumerate((0.62, 0.74, 0.86)):
-        q = along(d, ("body", "neck"), u)
-        top = vadd(q["pos"], R(q["a"], (0, 0, q["h"] / 2 + 0.7 - 0.2 * abs(k - 1))))
-        d.add(f"hknob{k}", "pyramid", (0.16, 0.14, 0.16), top, pitch(q["a"]), "gdd", q["joint"], lod=LOD_DETAIL)
+    """Raue Knubbel und schwarze Streifen auf dem Schulterbuckel."""
+    top = d.anchors["hump"]
+    for k, dx in enumerate((-0.32, 0.0, 0.32)):
+        d.pyramid(f"hknob{k}", (0.16, 0.14, 0.16 - 0.04 * abs(k - 1)), vadd(top, (dx, 0, 0.1 - 0.03 * abs(k - 1))),
+                  "gdd", "Body", lod=LOD_DETAIL if k != 1 else LOD_CORE)
 
 
 RECIPE = dict(
     id="Yangchuanosaurus", plan="Raptor",
-    # Grösse: 1.15 = grösser als der Rex-Massstab (schwerer Jaeger). Nur hier ändern.
-    base_scale=1.15,
+    base_scale=1.12,           # Grösse: schwerer Jäger, etwas grösser als der Rex-Massstab
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=6, n_body=3, n_neck=1, tail_len=5.6, body_len=2.2, neck_len=0.62, hip_x=-0.95,
-                        back_z=2.05, body_rise=0.05, body_curve=1.2, body_w=1.16, body_h=1.22, tail_base=0.98,
-                        tail_end=0.2, tail_lift=-0.15, tail_bend=0.8, tail_flat=1.3, neck_angle=14, neck_w=0.9,
-                        neck_end=0.8),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.88, scale_shape="box", scales_on=(),
-    ),
-    head=C(theropod_head, scale=0.95, snout=0.95, height=1.2, width=0.98, jaw_open=20, tilt=-10, brow_horns=False,
-           bumps=0, tooth_len=1.15, nose_ridge=False),
+    # n_neck=1 hält die Gelenke wie bisher (nur "Neck")
+    spine=spine_preset("carcharo", n_neck=1, neck_len=0.7, neck_angle=16, neck_w=0.9, neck_end=0.8,
+                       back_z=2.15, body_len=2.4, body_w=1.14, body_h=1.24, body_rise=0.05,
+                       tail_len=5.7, tail_base=0.98, tail_end=0.16, tail_lift=-0.1, tail_bend=0.9, tail_flat=1.25,
+                       profile=("keel", "hump"), hump_at="shoulder", hump_h=0.9, hump_len=0.55,
+                       stripes_on=()),
+    head=C(carcharo_skull, scale=1.0, snout=0.92, height=1.12, width=1.0, tilt=-8, jaw_open=20, tooth_len=1.15),
     limbs=[
-        C(arms, style="short", length=1.05, thick=1.45, claws=3, claw_len=1.3),
-        C(biped_legs, stride=(22, -14), scale=0.98, thick=1.2, meta=1.0, foot="claw", toes=3, dew=True),
+        C(arms, style="grasp3", length=0.85, thick=1.35, claw_len=1.25),
+        C(biped_legs, style="runner", stride=(22, -14), foot="claw", toes=3, dew=True, thick=1.45, scale=1.0),
     ],
     features=[
-        # geschlossener Haut-Buckel ueber Nacken und Schultern
-        C(sail, kinds=("body", "neck"), u_from=0.44, u_to=1.0, height=0.78, n=5, profile="hump", thickness=0.22,
-          role="gd", role2="g", spine_role="gdd", edge_role="gdd", stripes=True),
+        C(horns, where="nose", length=0.2, base=0.15, segs=1, up=80, out=0, curve=0, role="gd", tip_role="w",
+          collar_role="gdd"),
     ],
-    extras=[nasal_ridge, tiger_bands, hump_knobs],
+    extras=[nasal_knobs, tiger_bands, hump_knobs],
 )
 
 

@@ -1,57 +1,72 @@
-"""Pachyrex – Hybrid aus Pachycephalosaurus und Tyrannosaurus rex (Stärke: Kopfstoss plus Biss).
-Rex-Körper, -Beine und gezahnter Rex-Schädel (BigTheropod), gekrönt von der hohen, hellen Knochenkuppel des
-Pachycephalosaurus mit dunklem Kranz, Knubbelrand und Stachelschelf hinten. Grüner Körper, cremefarbene Kuppel.
-"""
-import re
-from lib import *
+"""Pachyrex = Pachycephalosaurus + Tyrannosaurus rex. Bauplan BigTheropod.
 
-A = load_recipe("TyrannosaurusRex")
-B = load_recipe("Pachycephalosaurus")
+Konzept: gedrungener Ramm-Zweibeiner, kurz und hoch, mit Schulterbuckel und Stummelschwanz; der Kopf ist
+gesenkt wie ein Rammbock: Dickschädel-Kuppel direkt auf dem Rex-Kiefer.
+Eltern-Merkmale:
+- Pachycephalosaurus: hohe, runde, helle Knochenkuppel in Stufen, Knubbelkranz und Stachel-Schelf hinten,
+  Flecken.
+- Rex: tyrant_skull-Kiefer mit Bananenzähnen, Winzig-Ärmchen, dicke Säulenbeine, Fassbauch.
+Hybrid-Eigenheit: Kurz-Rumpf mit Stummelschwanz und Schulterbuckel, gesenkter Ramm-Kopf (Kuppel zeigt nach vorn).
+Stärke "Kopfstoss plus Biss": Kuppel vorn + offener Rex-Kiefer.
+Palette: Schokobraun mit knochenheller Kuppel und orangen Querbändern.
+"""
+from lib import *
+from hybrids._p1_tools import diet
 
 PAL = palette(
-    (0.42, 0.56, 0.40),            # g  Rex-Grün, leicht erdig
-    light=(0.93, 0.84, 0.66),      # gl Pachy-Creme: Kuppel + Muskelflächen
-    dark=(0.40, 0.30, 0.20),       # gd Braun: Kuppelkranz, Streifen
-    darker=(0.22, 0.17, 0.12),     # gdd Knubbel
-    belly=(0.95, 0.88, 0.72),
-    eye=(0.92, 0.30, 0.15),        # am Pachy-Rot
+    (0.48, 0.32, 0.24),            # g  Schokobraun
+    light=(0.96, 0.88, 0.68),      # gl Kuppel (Knochen)
+    dark=(0.88, 0.42, 0.14),       # gd Querbänder orange
+    darker=(0.20, 0.11, 0.08),
+    belly=(0.94, 0.86, 0.70),
+    mouth=(0.84, 0.36, 0.42),
+    eye=(0.95, 0.30, 0.12),
 )
 
 
 def dome(d):
-    """Hohe Knochenkuppel über dem Rex-Schädel: 4 Schichten, dunkler Kranz, Knubbelrand, Schelf mit Stacheln."""
+    """Dickschädel-Kuppel auf dem Rex-Schädel: 3 Stufen + Kappe, Fusskranz, Knubbel, Stachel-Schelf hinten."""
     hk = d.head
-    sc, j = hk.scale, hk.joint
-    hk.box("pdome0", (1.0, 0.86, 0.2), (0.38, 0, 0.75), "gl", stretch=False)
-    hk.box("pdome1", (0.8, 0.7, 0.18), (0.38, 0, 0.93), "gl", stretch=False)
-    hk.box("pdome2", (0.58, 0.5, 0.14), (0.38, 0, 1.09), "gl", stretch=False)
-    hk.box("pdome3", (0.32, 0.28, 0.08), (0.38, 0, 1.2), "gl", stretch=False)
-    hk.box("pring", (1.06, 0.92, 0.06), (0.38, 0, 0.64), "gd", stretch=False)
-    hk.box("pstripe", (0.06, 0.74, 0.05), (0.38, 0, 1.0), "gd", stretch=False, lod=LOD_DETAIL)
-    # Knochenschelf hinten mit kurzen Stacheln
-    hk.box("pshelf", (0.24, 0.94, 0.16), (-0.18, 0, 0.62), "gd", stretch=False)
-    for k, y in enumerate((-0.4, -0.13, 0.13, 0.4)):
-        d.spike(f"pshspk{k}", 0.1 * sc, (0.3 - 0.06 * abs(y)) * sc, hk.p((-0.3, y, 0.68), stretch=False),
-                hk.dir((-0.8, y * 1.2, 0.45)), "gdd", j)
-    # Knubbelrand der Kuppel (nach aussen)
+    sc = hk.scale
+    j = hk.joint
+    hk.box("dome0", (1.26, 1.12, 0.34), (0.32, 0, 1.0), "gl", stretch=False)
+    hk.box("dome1", (1.02, 0.92, 0.28), (0.32, 0, 1.3), "gl", stretch=False)
+    hk.box("dome2", (0.7, 0.64, 0.2), (0.32, 0, 1.53), "gl", stretch=False)
+    hk.box("domecap", (0.38, 0.34, 0.08), (0.32, 0, 1.66), "gl", stretch=False)
+    hk.box("domering", (1.32, 1.16, 0.06), (0.32, 0, 0.86), "gdd", stretch=False)
     for sd, s in SIDES:
-        for k, x in enumerate((0.0, 0.38, 0.72)):
-            hk.pyramid(f"prim{sd}{k}", (0.11, 0.11, 0.13), (x, 0.52 * s, 0.76), "gdd", stretch=False,
-                       rot_=roll(-70 * s))
+        for k, x in enumerate((-0.08, 0.32, 0.72)):
+            d.spike(f"rimk{sd}{k}", 0.11 * sc, 0.16 * sc, hk.p((x, s * 0.58, 0.97), stretch=False),
+                    hk.dir((0, s, 0.3)), "gdd", j)
+    for k, y in enumerate((-0.36, -0.12, 0.12, 0.36)):
+        d.spike(f"shspk{k}", 0.11 * sc, (0.3 - 0.08 * abs(y)) * sc, hk.p((-0.25, y, 0.92), stretch=False),
+                hk.dir((-0.85, y * 1.1, 0.35)), "gdd", j)
+    for k, x in enumerate((1.05, 1.3)):
+        d.spike(f"snk{k}", 0.08 * sc, 0.12 * sc, hk.p((x, 0, 0.62)), hk.dir((0.3, 0, 1)), "gdd", j)
 
 
-def lite(d):
-    """Rex-Details: nur Körper und Wangenhöcker behalten (Platz für die Kuppel)."""
-    d.remove(lambda p: re.match(r"(bumpPO|bumpN|nrid|jscaleK[LR]|sscaleF|mscaleS|bumpJt)", p.name))
-
-
-RECIPE = hybrid(
-    A, B, id="Pachyrex", plan="BigTheropod", head="a", spine="a", limbs="a",
-    features=[],
+RECIPE = dict(
+    id="Pachyrex",
+    plan="BigTheropod",
+    base_scale=1.0,
     palette=PAL,
-    head_kw=dict(brow_horns=None, bumps=0, tilt=-8),
-    spine_kw=dict(scales_on=()),
-    extras=A["extras"] + [lite, dome],
+    spine=dict(
+        path=spine_path(n_tail=4, n_body=3, n_neck=1, tail_len=1.8, body_len=2.0, neck_len=0.45, hip_x=-0.55,
+                        back_z=2.1, body_rise=0.05, body_curve=1.0, body_arch=0.2, body_w=1.6, body_h=1.65,
+                        tail_base=0.9, tail_end=0.28, tail_lift=0.15, tail_bend=1.0, neck_angle=-5, neck_w=1.1,
+                        neck_end=1.0),
+        tail_joints=2, hip_u=0.25, shoulder_u=0.8, profile=("round", "hump"), belly_drop=0.3, hump_at="shoulder",
+        hump_h=0.3, hump_len=0.45, scales_on=(),
+    ),
+    head=C(tyrant_skull, scale=0.92, snout=0.85, height=1.05, tilt=-24, jaw_open=18),
+    limbs=[
+        C(arms, style="short", claws=2, thick=1.2, length=0.9),
+        C(biped_legs, style="pillar", stride=(20, -14), foot="claw", toes=3, dew=True, scale=1.0, thick=1.15),
+    ],
+    features=[
+        C(spots, kinds=("body", "tail"), n=8, size=0.24, role="gdd", seed=4, lod=LOD_CORE),
+    ],
+    extras=[dome, diet(246)],
 )
 
 

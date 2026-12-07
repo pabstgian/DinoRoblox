@@ -1,5 +1,17 @@
-"""Guanlong – "Kronen-Drache": kleiner gefiederter Tyrannosaurier-Vorfahre. Korallenroter Koerper, langer duenner Kopf
-mit hohem, hauchduennem Kamm wie eine Krone, lange dreifingrige Arme mit Federn, Federkragen am Hals. Bauplan Raptor."""
+"""Guanlong – Archetyp "basal" (wie Coelophysis), "Kronen-Drache", gefiederter Tyrannosaurier-Vorfahre.
+Bauplan Raptor.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf basal_skull(crest="helmet"): langer, niedriger Schädel mit hohem, hauchdünnem Helmkamm von der Nase bis
+  hinter den Schädel (mit Kammfenstern), über den Augen zur Krone erhöht, hinten ein Dorn (extras).
+- Körper spine_preset("basal"), kleiner und kompakter: mittellanger S-Hals, Schwanz kürzer als bei Coelophysis.
+- Federkleid feather_coat (Rumpf und Hals, eine Reihe), Federn an den Unterarmen, Federfahne am Schwanz.
+- Arme style="grasp3" (lang, 3 Finger), Beine style="runner".
+Form-Unterschiede zu den Verwandten: hoher dünner Helm über dem ganzen Schädel (Dilophosaurus: Doppelbogen
+vorne, Monolophosaurus: flaches Dach) + Federflaum am Rücken (gezackte Rückenlinie) + Federfahne am Schwanz +
+lange Arme.
+Korallenrot, Kamm dunkelrot.
+"""
 from lib import *
 
 PAL = palette(
@@ -13,38 +25,51 @@ PAL = palette(
 )
 
 
-def crown_crest(d):
-    """Hohe, duenne Krone: waechst von der Nase bis hinter den Schaedel, in der Mitte am hoechsten, mit Zacken."""
+CS = 1.3   # crest_size des Helms
+
+
+def helmet_crown(d):
+    """Krone: Helm hinten über den Augen am höchsten (Aufsatz) und mit einem Dorn nach hinten."""
     hk = d.head
-    cols = ((0.30, 0.34), (0.50, 0.56), (0.70, 0.76), (0.90, 0.88), (1.10, 0.84), (1.30, 0.64), (1.50, 0.40))
-    for k, (x, h) in enumerate(cols):
-        hk.box(f"gcr{k}", (0.19, 0.07, h), (x, 0, 0.44 + h / 2), "gd", stretch=False)
-        hk.box(f"gcrt{k}", (0.12, 0.085, 0.1), (x - 0.03, 0, 0.44 + h + 0.04), "gl", stretch=False)
-    hk.box("gcrbase", (1.4, 0.12, 0.06), (0.9, 0, 0.44), "gdd", stretch=False, lod=LOD_DETAIL)
+    top = 0.36 + 0.46 * CS                       # Oberkante des Helm-Mittelteils
+    hk.box("crown", (0.36, 0.05, 0.24), (0.38, 0, top + 0.1), "gd", stretch=False)
+    hk.box("crownc", (0.36, 0.06, 0.05), (0.38, 0, top + 0.23), "gl", stretch=False, lod=LOD_DETAIL)
+    start = hk.p((0.22, 0, top + 0.16), stretch=False)
+    d.spike("helmspur", (0.12 * hk.scale, 0.05 * hk.scale), 0.42 * hk.scale, start, hk.dir((-0.9, 0, 0.42)), "gd",
+            hk.joint)
+
+
+def tail_tuft(d):
+    """Federfahne an der Schwanzhälfte: Paare schmaler Federn seitlich-oben, zur Spitze länger."""
+    for k, u in enumerate((0.1, 0.28, 0.46)):
+        q = along(d, "tail", u)
+        for side, s in SIDES:
+            base = vadd(q["pos"], R(q["a"], (0, s * q["w"] * 0.4, q["h"] * 0.2)))
+            ln = 0.55 - 0.08 * k
+            d.beam(f"ttuft{side}{k}", base, vadd(base, R(q["a"], (-ln * 0.8, s * ln * 0.45, ln * 0.25))), 0.13,
+                   0.03, "gl" if k % 2 == 0 else "gd", q["joint"])
+    q = along(d, "tail", 0.0)
+    tip = d.anchors["tail_tip"]
+    d.beam("ttuftend", tip, vadd(tip, R(q["a"], (-0.5, 0, 0.06))), 0.16, 0.03, "gd", d.spine.last_tail_joint)
 
 
 RECIPE = dict(
-    id="Guanlong", plan="Raptor", base_scale=0.8,
+    id="Guanlong", plan="Raptor", base_scale=0.85,
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=5, n_body=3, n_neck=2, tail_len=3.4, body_len=1.7, neck_len=0.8, hip_x=-0.7,
-                        back_z=1.9, body_rise=0.25, body_curve=1.2, body_w=0.72, body_h=0.78, tail_base=0.5,
-                        tail_end=0.1, tail_lift=0.2, tail_bend=0.8, neck_angle=50, neck_bend=-22, neck_w=0.44,
-                        neck_end=0.38),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.9, scale_shape="pyramid",
-    ),
-    head=C(theropod_head, scale=0.68, snout=1.35, height=0.8, width=0.7, jaw_open=14, brow_horns=False, bumps=0,
-           tooth_len=0.85),
+    spine=spine_preset("basal", n_tail=6, n_neck=2, tail_len=3.9, body_len=1.7, body_w=0.66, body_h=0.74,
+                       back_z=1.9, body_rise=0.2, tail_base=0.42, tail_end=0.07, tail_lift=0.25, neck_len=1.05,
+                       neck_w=0.4, neck_end=0.32, neck_angle=58, neck_bend=-28, scales_on=()),
+    head=C(basal_skull, scale=0.66, snout=1.2, height=0.92, width=0.86, jaw_open=14, tilt=-3, crest="helmet",
+           crest_size=CS, crest_role="gd", crest_edge="gdd"),
     limbs=[
-        C(arms, style="long", length=1.15, thick=0.75, claws=3, claw_len=1.0, upper_a=-35, lower_a=-50, hand_a=-30),
-        C(biped_legs, stride=(18, -10), scale=0.8, thick=0.7, meta=1.3, foot="claw", toes=3, dew=False),
+        C(arms, style="grasp3", length=1.15, thick=0.75, claw_len=1.2),
+        C(biped_legs, style="runner", stride=(18, -10), scale=0.84, thick=0.8, foot="claw", toes=3, dew=False),
     ],
     features=[
-        C(feathers, region="arms", n=3, length=0.5, width=0.18, role="gl", role2="gd"),
-        C(feathers, region="tail", u_from=0.0, u_to=0.45, n=3, length=0.45, width=0.15, spread=28),
-        C(feathers, region="neck", u_from=0.0, u_to=1.0, n=2, length=0.3, width=0.12, sides=False, top=True),
+        C(feather_coat, regions=("body", "neck"), n=3, n_neck=2, rows=(60.0,), length=0.36, width=0.42, lift=24.0),
+        C(feathers, region="arms", n=3, length=0.42, width=0.16, role="gl", role2="gd"),
     ],
-    extras=[crown_crest],
+    extras=[helmet_crown, tail_tuft],
 )
 
 

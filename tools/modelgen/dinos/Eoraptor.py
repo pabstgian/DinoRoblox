@@ -1,15 +1,18 @@
-"""Eoraptor – kleiner, flinker Urdino: gelbgruen mit dunkelgruenen Streifen und gepunktetem Ruecken, kurze rundliche
-Schnauze mit kleinen Zaehnen (Allesfresser), grosse Augen, kurzer Hals, langer duenner Schwanz. Bauplan Raptor."""
+"""Eoraptor – Archetyp "basal" (wie Coelophysis), kleiner flinker Urdino der Trias. Bauplan Raptor.
+
+Aufbau (docs/modelle.md, Abschnitt 14):
+- Kopf basal_skull: kurze rundliche Schnauze (snout 0.75), hoher Schädel, grosse Augen, kleine Zähne
+  (Allesfresser), im Verhältnis grosser Kopf.
+- Körper spine_preset("basal"), aber gedrungen: kurzer Hals (2 Segmente, steil), kurzer kompakter Rumpf,
+  Schwanz deutlich kürzer und dicker als die Coelophysis-Peitsche, leicht gesenkt.
+- Arme style="grasp3" (lang, Greifhand), Beine style="bird" (dünn, lange Zehen, Hallux).
+- Helle Punktreihe auf dem Rücken (extras).
+Form-Unterschiede zu den Verwandten: kleines kompaktes Tier mit grossem kurzschnäuzigem Kopf auf kurzem
+Hals und kurzem Schwanz (Coelophysis: langer S-Hals, Peitschenschwanz), keine Federn (Compsognathus: Flaum
+und langer Schwanz), kein Kamm.
+Gelbgrün mit dunkelgrünen Streifen, hellblaue Augen.
+"""
 from lib import *
-
-
-def back_dots(d):
-    """Helle Punktreihe entlang des Rueckens (Morgenroete-Tupfen)."""
-    for i, u in enumerate((0.15, 0.3, 0.45, 0.6, 0.75)):
-        q = along(d, ("tail", "body"), u)
-        d.box(f"dot{i}", (0.2, 0.2, 0.03), vadd(q["pos"], R(q["a"], (0.05, 0.0, q["h"] / 2 + 0.05))), "b",
-              q["joint"], rot=pitch(q["a"]), lod=LOD_DETAIL)
-
 
 PAL = palette(
     (0.66, 0.74, 0.30),
@@ -21,26 +24,29 @@ PAL = palette(
     eye=(0.35, 0.80, 0.95),
 )
 
+
+def back_dots(d):
+    """Helle Punktreihe entlang des Rückens (Morgenröte-Tupfen)."""
+    for i, u in enumerate((0.2, 0.36, 0.52, 0.68, 0.84)):
+        q = along(d, ("tail", "body"), u)
+        d.box(f"dot{i}", (0.16, 0.16, 0.03), vadd(q["pos"], R(q["a"], (0.0, 0.0, q["h"] / 2 + 0.085))), "b",
+              q["joint"], rot=pitch(q["a"]), lod=LOD_DETAIL if i % 2 else LOD_CORE)
+
+
 RECIPE = dict(
-    id="Eoraptor", plan="Raptor", base_scale=0.7,
+    id="Eoraptor", plan="Raptor", base_scale=0.72,
     palette=PAL,
-    spine=dict(
-        path=spine_path(n_tail=5, n_body=3, n_neck=2, tail_len=3.2, body_len=1.6, neck_len=0.9, hip_x=-0.55,
-                        back_z=1.9, body_rise=0.18, body_curve=1.0, body_w=0.6, body_h=0.66, tail_base=0.46,
-                        tail_end=0.08, tail_lift=0.3, tail_bend=0.9, neck_angle=55, neck_bend=-28, neck_w=0.4,
-                        neck_end=0.36),
-        tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.9, scale_size=0.55,
-    ),
-    head=C(theropod_head, scale=0.5, snout=0.85, height=0.95, width=0.9, jaw_open=14, brow_horns=False, bumps=0,
-           eye_size=1.35, tooth_len=0.6),
+    spine=spine_preset("basal", n_tail=6, n_neck=2, tail_len=3.0, body_len=1.4, body_w=0.62, body_h=0.72,
+                       back_z=1.9, body_rise=0.24, body_curve=1.2, tail_base=0.44, tail_end=0.09, tail_lift=-0.15,
+                       tail_bend=1.3, neck_len=0.7, neck_w=0.4, neck_end=0.34, neck_angle=66, neck_bend=-34,
+                       scales_on=("tail", "body"), scale_size=0.6),
+    head=C(basal_skull, scale=0.7, snout=0.75, height=1.08, width=0.95, jaw_open=12, tilt=-2, eye_size=1.4,
+           tooth_len=0.65),
     limbs=[
-        C(arms, style="short", length=0.95, thick=0.65, claws=3, upper_a=-45, lower_a=-35),
-        C(biped_legs, stride=(20, -10), scale=0.78, thick=0.65, meta=1.25, foot="claw", toes=3, dew=False),
+        C(arms, style="grasp3", length=1.0, thick=0.7, claw_len=1.0),
+        C(biped_legs, style="bird", stride=(20, -10), scale=0.86, thick=0.95, foot="claw", toes=3),
     ],
-    features=[
-        C(feathers, region="tail", u_from=0.0, u_to=0.4, n=3, length=0.45, width=0.14, spread=28),
-        C(feathers, region="neck", u_from=0.1, u_to=1.0, n=3, length=0.28, width=0.11, sides=False, top=True),
-    ],
+    features=[],
     extras=[back_dots],
 )
 
