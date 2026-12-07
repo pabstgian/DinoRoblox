@@ -303,6 +303,19 @@ class Dino:
         """Entfernt Teile, für die predicate(part) True ist (z.B. für Hybride)."""
         self.parts = [p for p in self.parts if not predicate(p)]
 
+    def gable(self, name, size, at=(0, 0, 0), role="g", j="Body", rot=IDENT, frame=None, lod=LOD_CORE, down=False):
+        """Satteldach aus 2 Keilen (Teile name+"L"/name+"R"): First entlang lokal X.
+        size=(Länge X, Gesamtbreite Y, Höhe Z), at = Mitte der Grundfläche + Höhe/2.
+        down=True: umgekehrt (tiefste Kante unten in der Mitte, z.B. gerundeter Bauch)."""
+        L, W, H = size
+        out = []
+        for side, s in SIDES:
+            wr = (GABLE_DOWN_L if s > 0 else GABLE_DOWN_R) if down else (GABLE_L if s > 0 else GABLE_R)
+            off = mvec(rot, (0.0, s * W / 4, 0.0))
+            out.append(self.box(name + side, (W / 2, L, H), vadd(at, off), role, j, mmul(rot, wr), frame, lod,
+                                shape="wedge"))
+        return out
+
     def mirror_copy(self, parts, from_side="L", to_side="R"):
         """Spiegelt die gegebenen Teile (Y -> -Y) und ersetzt L->R in Namen und Gelenken."""
         out = []
@@ -346,6 +359,15 @@ def rot_x_to_dir(direction, up=(0, 0, 1)):
 def cycle(seq, i):
     return seq[i % len(seq)]
 
+
+# Keil-Ausrichtungen (rot= für d.wedge / hk.box(shape="wedge")). Grundform ohne Drehung: Boden voll, hohe
+# senkrechte Seite hinten (-X), Schräge fällt nach vorne (+X) ab.
+WEDGE_FWD = IDENT                       # oben: hoch hinten, fällt nach vorne ab (Stirn -> Nase)
+WEDGE_BACK = _rz(180)                   # oben: hoch vorne, fällt nach hinten ab (aufgebogene Schnauze)
+WEDGE_UNDER_BACK = _rx(180)             # unten: tief hinten, steigt nach vorne (Kinn, Kiefer-Ende)
+WEDGE_UNDER_FWD = _ry(180)              # unten: tief vorne, steigt nach hinten (überhängende Schnauze)
+GABLE_L, GABLE_R = _rz(90), _rz(-90)    # Dach-Hälften (First in der Mitte, Länge entlang X)
+GABLE_DOWN_L, GABLE_DOWN_R = mmul(_rx(180), _rz(-90)), mmul(_rx(180), _rz(90))   # umgekehrtes Dach (Bauch)
 
 # Zacken-Muster aus dem Rex (Neigung der Zähne in Grad, Längen)
 TOOTH_TILT = (6, -5, 3, -7, 4, -3, 7, -4, 5, -6, 3)

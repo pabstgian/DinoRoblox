@@ -505,6 +505,48 @@ def scutes(d, kinds=("neck", "body", "tail"), u_from=0.0, u_to=1.0, n=12, rows=2
                         q["joint"])
 
 
+# ---------------------------------------------------------------- Federkleid
+def feather_coat(d, regions=("body", "neck", "thigh"), n=4, n_neck=3, n_thigh=3, rows=(38.0, 82.0), ridge=True,
+                 length=0.42, width=0.3, lift=14.0, u_from=0.12, u_to=0.92, role="gl", role2="gd", thigh_role=None,
+                 detail_every=2):
+    """Federkleid aus überlappenden Platten (wie Dachziegel): je Position eine Mittelreihe (ridge) und Reihen
+    links/rechts (rows = Winkel vom Rückenscheitel in Grad), die hintere Kante ist um lift Grad abgehoben.
+    regions: "body", "neck", "tail" (an der Wirbelsäule, n bzw. n_neck Positionen) und "thigh" (n_thigh
+    Platten aussen am Oberschenkel, braucht Beine). length/width relativ zur Segmentgrösse (× Breite).
+    detail_every: jede k-te Platte wird LOD_DETAIL (0 = alle Kern-Teile)."""
+    for region in regions:
+        if region in ("body", "neck", "tail"):
+            cnt = n_neck if region == "neck" else n
+            for i in range(cnt):
+                u = u_from + (u_to - u_from) * (i / max(1, cnt - 1))
+                q = along(d, region, u)
+                j = q["joint"]
+                w, h = q["w"], q["h"]
+                pl, pw = length * (0.6 + 0.5 * w), width * w
+                angles = ([(0.0, 0, 0)] if ridge else []) + [(th, s, ri + 1) for ri, th in enumerate(rows)
+                                                              for _, s in SIDES]
+                for th, s, ri in angles:
+                    th_r = math.radians(th)
+                    surf = (0.0, (s or 1) * (w / 2) * math.sin(th_r), (h / 2) * math.cos(th_r))
+                    rr = rot(pitch(q["a"]), roll(-(s or 1) * th), pitch(-lift))
+                    pos = vadd(vadd(q["pos"], R(q["a"], surf)), mvec(rr, (-pl * 0.3, 0, 0.02)))
+                    sd = "" if s == 0 else ("L" if s > 0 else "R")
+                    lod = LOD_DETAIL if (detail_every and (i + ri) % detail_every == detail_every - 1) else LOD_CORE
+                    d.add(f"fcoat{region[0]}{i}{ri}{sd}", "box", (pl, pw * (0.8 if s == 0 else 1.0), 0.035), pos, rr,
+                          role if (i + ri) % 2 == 0 else role2, j, lod)
+        elif region == "thigh":
+            for sd, s in SIDES:
+                H, K = d.anchors[f"hip_{sd}"], d.anchors[f"knee_{sd}"]
+                for i in range(n_thigh):
+                    t = (i + 0.4) / n_thigh
+                    p = vadd(vlerp(H, K, t * 0.8), (0.05, s * 0.3, 0.06))
+                    end = vadd(p, (-length * 0.75, s * 0.12, -length * 0.55))
+                    d.beam(f"fcoatl{sd}{i}", p, end, 0.04, width * 0.55, thigh_role or (role2 if i % 2 else role),
+                           f"LegUpper{sd}", lod=LOD_DETAIL if (detail_every and i % detail_every == 1) else LOD_CORE)
+        else:
+            raise ValueError(region)
+
+
 # ---------------------------------------------------------------- Flecken / Fantasy-Overlay
 def spots(d, kinds=("body", "tail"), n=10, size=0.18, role="gd", seed=1, sides=True, top=True, material=None,
           u_from=0.05, u_to=0.95, lod=LOD_DETAIL):

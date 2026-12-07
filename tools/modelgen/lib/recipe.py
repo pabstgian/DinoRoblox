@@ -120,6 +120,17 @@ def load_module(dino_id, folder=None):
     raise FileNotFoundError(f"Kein Dino-Skript für {dino_id}")
 
 
-def load_recipe(dino_id):
-    """RECIPE eines anderen Dinos laden (für Hybride): A = load_recipe("TyrannosaurusRex")."""
-    return load_module(dino_id).RECIPE
+def load_recipe(dino_id, frozen=True):
+    """RECIPE eines anderen Dinos laden (für Hybride): A = load_recipe("TyrannosaurusRex").
+    Hat das Dino-Skript ein HYBRID_RECIPE (eingefrorene Fassung vor einem Umbau, siehe load_frozen), liefert
+    load_recipe diese, damit bestehende Hybride gleich bleiben. frozen=False liefert immer das aktuelle RECIPE."""
+    mod = load_module(dino_id)
+    if frozen and hasattr(mod, "HYBRID_RECIPE"):
+        return mod.HYBRID_RECIPE
+    return mod.RECIPE
+
+
+def load_frozen(dino_id, version="_v1"):
+    """Eingefrorene alte Fassung eines umgebauten Dinos laden: tools/modelgen/dinos/<version>/<id>.py (Modul).
+    Im neuen Rezept: HYBRID_RECIPE = load_frozen("TyrannosaurusRex").RECIPE."""
+    return load_module(dino_id, os.path.join("dinos", version))

@@ -12,9 +12,19 @@ from .core import (Frame, IDENT, pitch, yaw, roll, rot, mmul, mvec, vadd, vsub, 
 
 
 # ---------------------------------------------------------------- ein Bein (Rex-Prinzip)
+# Bein-Stile (Archetypen): Faktoren für thick, thigh, shin, meta und Zusatzwinkel für knee/ankle
+LEG_STYLES = {
+    "pillar": (1.3, 1.02, 0.98, 0.7, 10.0, -12.0),    # dick, kurzer Mittelfuss, fast gerade (Tyrannen, Megalosaurier)
+    "runner": (0.8, 0.96, 1.3, 1.42, -6.0, 8.0),      # lange dünne Schiene, langer Mittelfuss (Abelisaurier, Coelophysis)
+    "raptor": (0.86, 1.0, 1.08, 0.9, 0.0, 4.0),       # 2 Bodenzehen + angehobene Sichelkralle
+    "stubby": (1.12, 0.92, 0.62, 0.7, 12.0, -10.0),   # kurze Schiene, breiter Paddelfuss (Spinosaurier)
+    "bird": (0.58, 0.92, 1.32, 1.38, -4.0, 6.0),      # dünn, lange Zehen + Hallux nach hinten
+}
+
+
 def leg(d, side, s, hip, names=("LegUpper", "LegLower", "Foot"), parent="Body", scale=1.0, thick=1.0,
         thigh=1.0, shin=1.0, meta=1.0, hip_a=0.0, knee=-45.0, ankle=62.0, foot="claw", toes=3, claws=True,
-        dew=True, foot_len=1.0, toe_spread=1.0, muscle=True, roles=None, prefix=None, sickle=False):
+        dew=True, foot_len=1.0, toe_spread=1.0, muscle=True, roles=None, prefix=None, sickle=False, style=None):
     """Ein Bein wie beim Rex: Oberschenkel aus 2 Teilen (Hüftmuskel + unten schmaler), Kniescheibe,
     Unterschenkel, Mittelfuss mit Schuppenplatte, Fuss, Zehen, Krallen, Afterkralle.
 
@@ -24,10 +34,29 @@ def leg(d, side, s, hip, names=("LegUpper", "LegLower", "Foot"), parent="Body", 
     foot     "claw" (Theropode), "hoof" (stumpfe Hufe), "pillar" (Säulenfuss Sauropode/Stegosaurus),
              "webbed" (Schwimmhäute/Flugsaurier)
     sickle   True: grosse Sichelkralle an der Innenzehe (Raptoren, nur foot="claw")
+    style    Bein-Archetyp (Standard None = Rex-Bein), wirkt als Faktor auf thick/thigh/shin/meta und als
+             Zusatzwinkel auf knee/ankle (LEG_STYLES), plus eigene Teile:
+             "pillar" Säulenbein: dick, kurzer Mittelfuss, Keil-Muskel hinten am Oberschenkel
+             "runner" Läuferbein: lange dünne Schiene + Schienbein-Kamm (Keil), langer Mittelfuss
+             "raptor" 2 Bodenzehen + angehobene, gebogene Sichelkralle an der Innenzehe
+             "stubby" kurze Schiene, breiter Paddelfuss mit Schwimmhaut
+             "bird"   dünn, lange Zehen, Hallux (Zehe nach hinten), keine Afterkralle
     """
     ro = dict(dict(main="g", dark="gd", nail="w", hoof="bd"), **(roles or {}))
     up_j, low_j, foot_j = (f"{n}{side}" for n in names)
     pre = prefix if prefix is not None else ""
+    if style is not None:
+        if style not in LEG_STYLES:
+            raise ValueError(f"Unbekannter Bein-Stil '{style}' – erlaubt: {tuple(LEG_STYLES)}")
+        f_th, f_tl, f_sl, f_ml, dk, da = LEG_STYLES[style]
+        thick, thigh, shin, meta = thick * f_th, thigh * f_tl, shin * f_sl, meta * f_ml
+        knee, ankle = knee + dk, ankle + da
+        if style == "raptor":
+            toes, dew, sickle = (2 if toes == 3 else toes), False, False
+        elif style == "bird":
+            dew, foot_len = False, foot_len * 1.25
+        elif style == "stubby":
+            foot_len, toe_spread = foot_len * 1.12, toe_spread * 1.4
     sc, th = scale, scale * thick
     Hp = tuple(hip)
     d.joint(up_j, parent, Hp)
@@ -111,9 +140,43 @@ def leg(d, side, s, hip, names=("LegUpper", "LegLower", "Foot"), parent="Body", 
         bottom = F[2] - 0.07 * th
     else:
         raise ValueError(f"Unbekannter Fusstyp {foot}")
+    if style is not None:
+        _leg_style_parts(d, style, side, s, pre, ro, th, fl, tl, sl, fr, fk, F, foot_j, up_j, low_j, toe_spread)
     for key, val in (("hip", Hp), ("knee", K), ("ankle", A), ("footpt", F)):
         d.anchors[f"{pre}{key}_{side}"] = val
     return dict(hip=Hp, knee=K, ankle=A, foot=F, bottom=bottom)
+
+
+def _leg_style_parts(d, style, side, s, pre, ro, th, fl, tl, sl, fr, fk, F, foot_j, up_j, low_j, toe_spread):
+    """Zusatzteile der Bein-Stile (nur mit style=...)."""
+    from .core import WEDGE_UNDER_FWD, WEDGE_UNDER_BACK
+    if style == "pillar":
+        # Keil-Muskel (Caudofemoralis) hinten am Oberschenkel: oben breit, läuft zum Knie spitz aus
+        top = -0.2 * tl / 0.9 + 0.27 * th
+        d.box(f"{pre}ham{side}", (0.34 * th, 0.48 * th, 0.75 * tl), (-0.475 * th - 0.15 * th, 0, top - 0.375 * tl),
+              ro["main"], up_j, rot=WEDGE_UNDER_FWD, frame=fr, shape="wedge")
+    elif style == "runner":
+        # Schienbein-Kamm vorne unter dem Knie (oben breit, läuft nach unten aus)
+        d.box(f"{pre}cnem{side}", (0.2 * th, 0.3 * th, 0.42 * sl), (0.225 * th + 0.09 * th, 0, -0.24 * sl),
+              ro["dark"], low_j, rot=WEDGE_UNDER_BACK, frame=fk, shape="wedge")
+    elif style == "raptor":
+        # angehobene Innenzehe (II) mit grosser gebogener Sichelkralle, Spitze nach vorne-unten
+        from .features import curved_horn
+        base = vadd(F, (0.16 * th * fl, -0.17 * s * th, 0.02 * th))
+        tip = vadd(base, (0.2 * th, 0, 0.13 * th))
+        d.beam(f"{pre}stoe{side}", base, tip, 0.1 * th, 0.1 * th, ro["dark"], foot_j, extend=0.04)
+        curved_horn(d, f"{pre}sickl{side}", tip, (0.35, 0, 1.0), 0.42 * th, 0.085 * th, segs=2, curve=-62,
+                    bend_axis=(0, -1, 0), role=ro["nail"], tip_role=ro["nail"], j=foot_j, taper=0.6, collar=False)
+    elif style == "stubby":
+        # Schwimmhaut zwischen den Zehen (breiter Paddelfuss)
+        d.box(f"{pre}pweb{side}", (0.34 * th * fl, 0.34 * th * toe_spread, 0.03 * th),
+              vadd(F, (0.36 * th * fl, 0, -0.06 * th)), ro["dark"], foot_j)
+    elif style == "bird":
+        # Hallux: kleine Zehe nach hinten mit Kralle
+        d.box(f"{pre}hallux{side}", (0.2 * th, 0.09 * th, 0.08 * th), vadd(F, (-0.2 * th, 0.06 * s * th, -0.05 * th)),
+              ro["dark"], foot_j)
+        d.box(f"{pre}halluxc{side}", (0.1 * th, 0.07 * th, 0.07 * th), vadd(F, (-0.34 * th, 0.06 * s * th, -0.07 * th)),
+              ro["nail"], foot_j, rot=pitch(25))
 
 
 def _default_hip(d, x=None, drop=0.28, spread=0.54, front=False):
@@ -172,8 +235,21 @@ def arms(d, shoulder=None, spread=None, style="short", length=1.0, thick=1.0, cl
     style="short": Rex-Ärmchen (exakte Rex-Anordnung, mit length skaliert).
     style="long": Kette aus Oberarm/Unterarm/Hand mit Winkeln upper_a/lower_a (Raptoren, Spinosaurus,
                   Therizinosaurus mit claw_len 3, Deinocheirus).
-    feathers: Anzahl Federn am Unterarm (Raptoren)."""
+    feathers: Anzahl Federn am Unterarm (Raptoren).
+    Archetypen (eigene Standardwinkel, solange upper_a/lower_a/hand_a auf dem Standard stehen):
+    style="nub":       Abelisaurier-Stummel: winziger Ober-/Unterarm, claws = Anzahl Fingerstummel (z.B. 4)
+    style="grasp3":    lange Greifhand mit 3 langen zweigliedrigen Fingern + gebogenen Krallen (Raptoren,
+                       Allosaurier, Coelophysis)
+    style="thumbclaw": kräftiger Arm, riesige gebogene Daumenkralle + 2 kleine Finger (Spinosaurier,
+                       Megalosaurier); claw_len skaliert den Daumen
+    style="wingarm":   Federflügel-Arm: Schwungfedern-Fächer hinten am Unterarm/Hand + Deckfedern-Band,
+                       3 Fingerkrallen vorne; feathers = Anzahl Schwungfedern (Standard 6)"""
     ro = dict(dict(main="g", dark="gd", nail="w", feather="gl", feather2="gd"), **(roles or {}))
+    if style in ARM_STYLES:
+        da = ARM_STYLES[style]
+        upper_a = da[0] if upper_a == -50.0 else upper_a
+        lower_a = da[1] if lower_a == 10.0 else lower_a
+        hand_a = da[2] if hand_a == -35.0 else hand_a
     if shoulder is None:
         q = d.spine.at_x(d.anchors["shoulder"][0])
         shoulder = (q["pos"][0] - 0.05, 0.48 * q["w"], q["pos"][2] - 0.1 * q["h"])
@@ -199,6 +275,10 @@ def arms(d, shoulder=None, spread=None, style="short", length=1.0, thick=1.0, cl
                 d.box(f"fin{side}{f}", (0.14 * L * claw_len, 0.04 * T, 0.05 * T),
                       (S[0] + 0.609 * L, S[1] + dy, S[2] - 0.373 * L), ro["nail"], low_j, rot=pitch(-35))
             d.anchors[f"hand_{side}"] = P((0.5, -0.33))
+        elif style in ARM_STYLES:
+            E, W = _arm_style(d, style, side, s, S, up_j, low_j, L, T, claws, claw_len, upper_a, lower_a, hand_a,
+                              feathers, ro)
+            d.anchors[f"hand_{side}"] = W
         else:
             lu, lf = 0.55 * L, 0.5 * L
             E = vadd(S, R(upper_a, (lu, 0, 0)))
@@ -226,6 +306,83 @@ def arms(d, shoulder=None, spread=None, style="short", length=1.0, thick=1.0, cl
                       ro["feather"] if k % 2 == 0 else ro["feather2"], low_j, rot=pitch(lower_a + 20))
             d.anchors[f"hand_{side}"] = W
         d.anchors[f"elbow_{side}"] = E
+
+
+ARM_STYLES = {           # Standardwinkel upper_a, lower_a, hand_a
+    "nub": (-75.0, -55.0, -20.0),
+    "grasp3": (-40.0, -45.0, -25.0),
+    "thumbclaw": (-60.0, -15.0, -35.0),
+    "wingarm": (-30.0, -60.0, -20.0),
+}
+
+
+def _arm_style(d, style, side, s, S, up_j, low_j, L, T, claws, claw_len, upper_a, lower_a, hand_a, feathers, ro):
+    """Arm-Archetypen. Legt ArmLower an, gibt (Ellbogen, Handgelenk) zurück."""
+    from .features import curved_horn
+    lu, lf, tu, tf = {"nub": (0.24, 0.12, 0.18, 0.15), "grasp3": (0.6, 0.55, 0.19, 0.15),
+                      "thumbclaw": (0.52, 0.46, 0.26, 0.22), "wingarm": (0.55, 0.52, 0.18, 0.14)}[style]
+    lu, lf = lu * L, lf * L
+    E = vadd(S, R(upper_a, (lu, 0, 0)))
+    d.box(f"uarm{side}", (lu + 0.06, tu * T, (tu + 0.02) * T), vlerp(S, E, 0.5), ro["main"], up_j, rot=pitch(upper_a))
+    d.joint(low_j, up_j, E)
+    W = vadd(E, R(lower_a, (lf, 0, 0)))
+    d.box(f"farm{side}", (lf + 0.05, tf * T, (tf + 0.01) * T), vlerp(E, W, 0.5), ro["main"], low_j, rot=pitch(lower_a))
+    hf = Frame(W, pitch(lower_a + hand_a))
+    if style == "nub":
+        # winzige Hand mit Fingerstummeln (keine echten Krallen)
+        d.box(f"hand{side}", (0.08 * L, 0.15 * T, 0.1 * T), (0.03 * L, 0, 0), ro["dark"], low_j, frame=hf)
+        n = max(1, claws)
+        for f in range(n):
+            dy = (-0.05 + 0.1 * f / (n - 1)) * T if n > 1 else 0.0
+            d.box(f"nub{side}{f}", (0.06 * L * claw_len, 0.035 * T, 0.04 * T), (0.09 * L, dy, -0.01), ro["nail"],
+                  low_j, frame=hf, lod=LOD_CORE if f in (0, n - 1) else LOD_DETAIL)
+    elif style == "grasp3":
+        # Mittelhand + 3 lange Finger, in der Seitenansicht gefächert (I kurz, II lang, III mittel)
+        d.box(f"hand{side}", (0.16 * L, 0.12 * T, 0.11 * T), (0.07 * L, 0, 0), ro["dark"], low_j, frame=hf)
+        d.box(f"elbow{side}", (0.12 * T, 0.18 * T, 0.12 * T), E, ro["dark"], low_j, lod=LOD_DETAIL)
+        for f, (fl, fan) in enumerate(((0.16, 22.0), (0.27, 0.0), (0.22, -20.0))):
+            ff = Frame(hf.p((0.14 * L, 0, 0)), mmul(hf.r, pitch(fan)))
+            fl = fl * L
+            d.box(f"fing{side}{f}", (fl, 0.045 * T, 0.05 * T), (fl / 2, 0, 0), ro["dark"], low_j, frame=ff)
+            cl = 0.11 * L * claw_len
+            d.add(f"fin{side}{f}", "pyramid", (0.05 * T, 0.04 * T, cl), ff.p((fl + cl * 0.4, 0, -0.02)),
+                  mmul(ff.r, mmul(pitch(-40), rot_to_dir((1, 0, 0)))), ro["nail"], low_j)
+    elif style == "thumbclaw":
+        # kräftige Hand, 2 kleine Finger, riesige Daumenkralle (Haken nach unten)
+        d.box(f"hand{side}", (0.16 * L, 0.2 * T, 0.15 * T), (0.06 * L, 0, 0), ro["dark"], low_j, frame=hf)
+        d.box(f"elbow{side}", (0.18 * T, 0.26 * T, 0.18 * T), E, ro["dark"], low_j, lod=LOD_DETAIL)
+        for f in range(2):
+            dz = -0.03 * T * f
+            lod = LOD_CORE if f == 0 else LOD_DETAIL
+            d.box(f"fing{side}{f}", (0.1 * L, 0.05 * T, 0.06 * T), (0.17 * L, s * 0.04 * T * f, dz), ro["dark"],
+                  low_j, frame=hf, lod=lod)
+            d.add(f"fin{side}{f}", "pyramid", (0.06 * T, 0.05 * T, 0.12 * L), hf.p((0.27 * L, s * 0.04 * T * f, dz)),
+                  mmul(hf.r, mmul(pitch(-30), rot_to_dir((1, 0, 0)))), ro["nail"], low_j, lod=lod)
+        start = hf.p((0.12 * L, -s * 0.1 * T, 0.02))
+        curved_horn(d, f"thumbc{side}", start, hf.dir((1.0, -s * 0.25, 0.25)), 0.5 * L * claw_len, 0.12 * T, segs=2,
+                    curve=-45, bend_axis=hf.dir((0, 1, 0)), role=ro["nail"], tip_role=ro["nail"], j=low_j,
+                    taper=0.55, collar=False)
+    elif style == "wingarm":
+        # Hand mit 3 Krallen vorne, Schwungfedern-Fächer nach hinten-unten, Deckfedern-Band
+        d.box(f"hand{side}", (0.24 * L, 0.1 * T, 0.1 * T), (0.11 * L, 0, 0), ro["dark"], low_j, frame=hf)
+        for f in range(3):
+            dz = (0.03 - 0.03 * f) * T
+            d.add(f"fin{side}{f}", "pyramid", (0.04 * T, 0.035 * T, 0.12 * L), hf.p((0.27 * L, 0, dz)),
+                  mmul(hf.r, mmul(pitch(-45), rot_to_dir((1, 0, 0)))), ro["nail"], low_j,
+                  lod=LOD_CORE if f == 1 else LOD_DETAIL)
+        n = feathers or 6
+        tip = hf.p((0.24 * L, 0, 0))
+        for k in range(n):
+            t = k / max(1, n - 1)
+            p = vlerp(vlerp(E, W, 0.25), tip, t)
+            fl = (0.34 + 0.32 * t) * L
+            dv = (-0.62 + 0.22 * t, s * 0.1, -0.78)
+            end = vadd(p, vmul(dv, fl))
+            d.beam(f"wfa{side}{k}", vadd(p, (0, s * 0.02, 0)), end, 0.05, 0.13 * L,
+                   ro["feather"] if k % 2 == 0 else ro["feather2"], low_j)
+        d.beam(f"wcov{side}", vadd(E, (0, s * 0.05, -0.05)), vadd(tip, (0, s * 0.05, -0.05)), 0.06, 0.16 * L,
+               ro["feather2"], low_j)
+    return E, W
 
 
 # ---------------------------------------------------------------- Flügel

@@ -17,7 +17,7 @@ Roblox: DinoBuilder.build("<DinoId>", {...}) baut daraus zur Laufzeit ein Model 
 | Ordner (Python) | Ausgabe (Luau) | Inhalt |
 |---|---|---|
 | `tools/modelgen/dinos/` | `src/shared/ModelData/Dinos/` | die 100 Dinos (ID = wissenschaftlicher Name, PascalCase) |
-| `tools/modelgen/hybrids/` | `src/shared/ModelData/Hybrids/` | die 100 Hybride (ID = Hybridname, z.B. `Rexatops`) |
+| `tools/modelgen/hybrids/` | `src/shared/ModelData/Hybrids/` | die 50 Hybride (ID = Hybridname, z.B. `Rexatops`) |
 | `tools/modelgen/fantasy/` | `src/shared/ModelData/Fantasy/` | derzeit leer: Fantasy-Dinos entfernt (07.12.2026), siehe Abschnitt 11 |
 | `tools/modelgen/templates/` | – (nur Prüfung/Vorschau) | Bauplan-Vorlagen `Tpl*` zum Kopieren |
 | `tools/modelgen/lib/` | – | die Bibliothek (**nicht ändern**, siehe Abschnitt 12) |
@@ -169,8 +169,11 @@ das Tier steht), `body_rise` (Rumpf steigt nach vorne; Vierbeiner ~0 oder negati
 spine(d, pts, wh, n_tail, n_body, n_neck, tail_joints=3, neck_joints=None, belly_from=3,
       stripes_on=('tail','body'), scales_on=None, muscles_on=('body',), belly_on=('tail','body','neck'),
       scale_size=1.0, stripe_pos=(-0.22, 0.2), top_stripe=True, hip_x=None, hip_u=0.33, shoulder_u=0.85,
-      overlap=0.12, roles=None, scale_shape='box')
+      overlap=0.12, roles=None, scale_shape='box', profile=None, profile_on=None, keel_h=0.22,
+      belly_drop=0.3, hump_at='shoulder', hump_h=0.45, hump_len=0.45)
 ```
+`profile` (Rückenfirst `"keel"`, Fassbauch `"round"`, Buckel `"hump"`) und fertige Fleischfresser-Rümpfe
+`spine_preset(kind)`: siehe Abschnitt 14.2. Ohne `profile` baut `spine` genau wie bisher.
 Im Rezept: `spine=dict(path=spine_path(...), tail_joints=3, hip_u=0.25, ...)`. Pro Segment wie beim Rex:
 Kern, Rückenstreifen, 2 Seitenstreifen, 2 Rückenschuppen (`scale_shape="pyramid"` = spitz), Bauchstreifen +
 Schuppenlinien (ab `belly_from`), Muskelflächen am Rumpf. `hip_u`/`hip_x` = Hüfte (Body-Drehpunkt, Anker der
@@ -199,6 +202,10 @@ Zähne: Fleischfresser bekommen zackige Pyramiden-Zähne (unregelmässige Länge
 Schnauzenlänge an). Pflanzenfresser bekommen Schnabel + stumpfe Blockzähne. Bausteine für eigene Köpfe:
 `HeadKit`, `eye`, `tooth`, `teeth_row`, `blunt_teeth` (siehe `lib/heads.py`).
 
+**Fleischfresser:** nicht mehr `theropod_head` für alle, sondern je Familie ein eigener Schädel
+(`tyrant_skull`, `carcharo_skull`, `abeli_skull`, `spino_skull`, `raptor_skull`, `basal_skull`, `megalo_skull`,
+`synapsid_skull`, `rauisuchian_skull`, `monitor_skull`, `bird_skull`), siehe Abschnitt 14.1.
+
 ### 5.4 Gliedmassen
 
 ```
@@ -206,8 +213,10 @@ biped_legs(d, hip=None, spread=None, stride=(22, -12), **leg_parameter)
 quad_legs(d, hind=None, front=None, hip=None, shoulder=None, stride=10)   # hind/front = dict(leg_parameter)
 leg(d, side, s, hip, names=('LegUpper','LegLower','Foot'), parent='Body', scale=1.0, thick=1.0, thigh=1.0,
     shin=1.0, meta=1.0, hip_a=0, knee=-45, ankle=62, foot='claw', toes=3, claws=True, dew=True,
-    foot_len=1.0, toe_spread=1.0, sickle=False, roles=None)
+    foot_len=1.0, toe_spread=1.0, sickle=False, roles=None, style=None)
 ```
+`style` = Bein-Archetyp `"pillar"`, `"runner"`, `"raptor"`, `"stubby"`, `"bird"` (Abschnitt 14.3); geht auch über
+`biped_legs(..., style=...)`. Ohne `style` = Rex-Bein wie bisher.
 Jedes Bein wie beim Rex: Oberschenkel aus 2 Teilen, Kniescheibe, Unterschenkel, Mittelfuss + Schuppenplatte, Fuss,
 Zehen, Krallen. `foot`: `"claw"` (Theropode, +`dew` Afterkralle, +`sickle` Sichelkralle), `"hoof"` (stumpf),
 `"pillar"` (Säulenfuss), `"webbed"` (Schwimm-/Flugsaurierfuss). `knee`/`ankle` sind relativ (Rex −45/+62;
@@ -220,7 +229,7 @@ arms(d, shoulder=None, spread=None, style='short', length=1.0, thick=1.0, claws=
      upper_a=-50, lower_a=10, hand_a=-35, feathers=0, roles=None)
 ```
 `style="short"`: Rex-Ärmchen. `style="long"`: Raptoren, Spinosaurus, Therizinosaurus (`claw_len=3`), Deinocheirus;
-`feathers` = Federn am Unterarm.
+`feathers` = Federn am Unterarm. Arm-Archetypen `style="nub"`, `"grasp3"`, `"thumbclaw"`, `"wingarm"`: Abschnitt 14.4.
 
 ```
 wings(d, shoulder=None, style='membrane', span=3.2, chord=1.1, sweep=8, dihedral=6, wrist=0.42,
@@ -245,6 +254,7 @@ flippers(d, front=None, back=None, roles=None)   # front/back = dict(at, length,
 | `armor_plates` | Osteoderm-Raster | `n`, `rows` (Winkel vom Scheitel), `size`, `knobs`, `side_spikes`, `spike_len` |
 | `feathers` | Federbüschel | `region="tail"/"body"/"neck"/"arms"/"legs"`, `n`, `length`, `width`, `sides`, `top`, `spread` |
 | `feather_crest` | Federschopf am Kopf | `n`, `length`, `spread`, `lift` |
+| `feather_coat` | Federkleid aus Schindel-Platten (Rumpf, Hals, Oberschenkel) | `regions`, `n`, `n_neck`, `n_thigh`, `rows`, `ridge`, `length`, `width`, `lift` (Abschnitt 14.5) |
 | `head_crest` | Kopfkamm | `style="tube"/"helmet"/"spike"/"ridge"/"double"/"fan"`, `size` |
 | `shoulder_spikes` | Schulterstacheln | `n`, `u`, `length`, `out`, `back` |
 | `scutes` | Krokodil-Rückenschilde | `kinds`, `n`, `rows` (2/4), `size`, `side_spikes` (Desmatosuchus) |
@@ -255,7 +265,8 @@ Weltkoordinaten), `along(d, kinds, u)` (Punkt auf der Wirbelsäule → `pos, a, 
 
 ### 5.6 Rezepte, Hybride, Ableitungen
 
-`C(fn, **kw)`, `assemble(recipe)`, `load_recipe("Triceratops")`,
+`C(fn, **kw)`, `assemble(recipe)`, `load_recipe("Triceratops", frozen=True)` (liefert `HYBRID_RECIPE`, falls das
+Skript eines hat, sonst `RECIPE`; Abschnitt 14.6), `load_frozen("TyrannosaurusRex")` (Modul `dinos/_v1/<Id>.py`),
 `hybrid(a, b, id, head='a', spine='b', limbs='b', features=('a:*','b:*'), palette=None, plan=None, base_scale=None, head_kw=None, spine_kw=None, limbs_kw=None, extras=())`,
 `derive(base, id, palette=None, add_features=(), remove_features=(), extras=(), **changes)`,
 `pick_features(recipe, ["horns", "frill"])`.
@@ -269,6 +280,7 @@ in `extras` ein. Werkzeuge auf `d`:
 d.box(name, size, at, role, j="Body", rot=IDENT, frame=None, lod=1, material=None)  # Quader
 d.pyramid(name, size, at, role="w", j=..., rot=..., frame=...)   # Spitze lokal +Z; rot=flip_down() -> unten
 d.wedge(name, size, at, role, j=...)                             # Keil: hohe Seite hinten (-X), Schräge vorne
+d.gable(name, size, at, role, j=..., rot=..., frame=..., down=False)  # Satteldach aus 2 Keilen (Abschnitt 14.7)
 d.spike(name, base, length, at, direction, role, j)              # Pyramide in Richtung direction
 d.beam(name, a, b, w, h, role, j, up=(0,0,1))                    # Quader von Punkt a nach b
 Frame(origin, rot)  .p(local) .sub(...)   pitch(a) yaw(a) roll(a) rot(A, B)   SIDES   LOD_CORE / LOD_DETAIL
@@ -350,7 +362,7 @@ Kiefer öffnen / Kopf nicken / Beine schwingen = Drehung um X; Schwanz wedeln = 
 
 | Paket | Vorlage | Hinweise |
 |---|---|---|
-| Grosse Theropoden | `dinos/TyrannosaurusRex.py` | `theropod_head(snout, height, brow_horns)`; Giganotosaurus/Carcharodontosaurus: `snout≈1.15`, schmaler; Allosaurus: `horns(where="brow", length=0.2)`; Carnotaurus: `horns(where="brow", out=80, up=10)` + `arms(length=0.6)`; Spinosaurus/Baryonyx/Suchomimus: `marine_head(snout=1.4, eyes_top=False)` oder `theropod_head(snout=1.5, height=0.8)` + `sail(profile="arc")` + `arms(style="long", claw_len=1.5)`; Cryolophosaurus `head_crest("fan")`, Dilophosaurus `head_crest("double")`, Monolophosaurus/Guanlong `head_crest("ridge")`, Yutyrannus `feathers` |
+| Grosse Theropoden | `dinos/TyrannosaurusRex.py` | **Neu: Archetypen aus Abschnitt 14 verwenden** (Kopf, `spine_preset`, Bein-/Arm-Stil; Zuordnung in 14.9). Alte Hinweise: `theropod_head(snout, height, brow_horns)`; Giganotosaurus/Carcharodontosaurus: `snout≈1.15`, schmaler; Allosaurus: `horns(where="brow", length=0.2)`; Carnotaurus: `horns(where="brow", out=80, up=10)` + `arms(length=0.6)`; Spinosaurus/Baryonyx/Suchomimus: `marine_head(snout=1.4, eyes_top=False)` oder `theropod_head(snout=1.5, height=0.8)` + `sail(profile="arc")` + `arms(style="long", claw_len=1.5)`; Cryolophosaurus `head_crest("fan")`, Dilophosaurus `head_crest("double")`, Monolophosaurus/Guanlong `head_crest("ridge")`, Yutyrannus `feathers` |
 | Raptoren | `templates/TplRaptor.py` | `theropod_head(scale≈0.55, snout≈1.3, brow_horns=False)`, `arms(style="long", feathers=3)`, `sickle=True`, `feathers`, `feather_crest`; Compsognathus/Coelophysis klein (`base_scale` 0.6–0.8), Gallimimus/Oviraptor `beak_head`, Therizinosaurus `beak_head` + `arms(claw_len=3)` + Federn |
 | Sauropoden | `templates/TplSauropod.py` | Brachiosaurus `arch=1`, Vorderbeine länger; Diplodocus/Apatosaurus/Brontosaurus `neck_angle≈25`, langer Schwanz, `arch=0`; Amargasaurus `back_plates(shape="spike")` am Hals; Mamenchisaurus `n_neck=5`; Saltasaurus `armor_plates(knobs=True, side_spikes=False)` |
 | Ceratopsier | `dinos/Triceratops.py` | Styracosaurus `frill(long_spikes=6)` + langes Nasenhorn; Kosmoceratops `frill(hooks=8)`; Pachyrhinosaurus Nasenknubbel statt Horn; Protoceratops/Psittacosaurus klein, kurzer `frill` bzw. keiner, Psittacosaurus zweibeinig (`plan="Ornithopod"`) |
@@ -427,6 +439,8 @@ Geist = blass + `material="Glass"`. Gibt es noch kein Fantasy-Modell, baut der D
 - **`tools/modelgen/lib/` nicht ändern** (alle Pakete hängen daran). Fehlt etwas, baue es als `extras`-Funktion in
   deinem Skript. Echte Bibliotheksfehler in der Rückmeldung melden.
 - Baue mit `build.py <deine Ids>` statt ohne Argumente, damit du keine fremden Dateien neu schreibst.
+- Baust du einen Dino um, von dem Hybride abhängen: erst die alte Fassung nach `dinos/_v1/<Id>.py` kopieren und im
+  neuen Skript `HYBRID_RECIPE` setzen (Abschnitt 14.6), sonst ändern sich die Hybride mit.
 
 ## 13. Roblox-Seite (DinoBuilder)
 
@@ -465,3 +479,206 @@ DinoBuilder.scaleFor(level, rarity, dinoId) -- Rarities.modelScale × Leveling.g
 2. `Model:ScaleTo` skaliert Motor6D/Weld-Offsets korrekt (sonst `Settings.useScaleTo = false`).
 3. Varianten-Looks (Gold-Metal, Diamond-Glass-Transparenz auf Handys, Neon-Farben).
 4. Performance mit vielen Begleitern: `detail="low"`, ggf. `animated=false` für ferne/stehende Modelle.
+
+## 14. Archetypen für Fleischfresser
+
+Früher waren alle Fleischfresser gleich aufgebaut: `theropod_head`, dieselben `biped_legs`, `arms` und ein
+Kasten-Rücken. Jetzt gibt es pro Familie eigene Bausteine. Sie nutzen Keile (`wedge` → `WedgePart`) und
+Pyramiden (`pyramid` → `CornerWedgePart`), damit die Tiere schon als **schwarze Seiten-Silhouette** verschieden
+sind, besonders am Kopf. Alle alten Funktionen bauen mit ihren Standardwerten genau wie vorher.
+
+Referenzen (eine pro Archetyp, zum Abschauen): `TyrannosaurusRex` (tyrant), `Giganotosaurus` (carcharo),
+`Carnotaurus` (abeli), `Spinosaurus` (spino), `Velociraptor` (raptor), `Coelophysis` (basal),
+`Torvosaurus` (megalo), `Dimetrodon` (synapsid).
+
+### 14.1 Köpfe – `lib/heads_carn.py`
+
+Gemeinsame Parameter (wie bei `theropod_head`):
+`(d, at=None, scale=1.0, snout=1.0, width=1.0, height=1.0, tilt=0.0, jaw_open=…, teeth=True, eye_size=1.0,
+tooth_len=1.0, throat=True, …)`. Jeder Schädel legt die Gelenke `Head` und `Jaw` an und setzt dieselben Anker
+(`brow_L/R, cheek_L/R, eye_L/R, nose, skull_top, skull_back, snout_top, jaw_tip`), also passen `horns`,
+`head_crest`, `feather_crest` weiter. Die alten Parameter `brow_horns`, `bumps`, `nose_ridge`, `eyes_top` werden
+angenommen und ignoriert (damit `head_kw` aus Hybriden nicht bricht). Andere unbekannte Parameter → Fehler.
+
+| Funktion | Form in der Seitenansicht | Eigene Parameter (Standard) | Für |
+|---|---|---|---|
+| `tyrant_skull` | tiefer Kasten-Hinterkopf, Stirn fällt steil zur hohen stumpfen Schnauze, Wangenflügel, Augen nach vorn, dicke Bananenzähne, Kehle | `jaw_open=20`, `look=30` (Blick nach vorn, Grad), `bosses=True` (Augen-/Wangenhöcker) | Tyrannosaurier |
+| `carcharo_skull` | lang, niedrig, schmal; Oberseite ein einziger langer Keil, Augenwulst, Klingenzähne, Kinn | `jaw_open=20`, `brow_ridge=True`, `chin=True` | Carcharodontosaurier, Allosaurier |
+| `abeli_skull` | kurz, hoch, stumpf, fast senkrechte Schnauze, Knubbelhaut | `jaw_open=18`, `horns=None/"bull"/"dome"/"nose"`, `horn_len=1.0`, `horn_role="b"`, `knobs=True` | Abelisaurier, Ceratosaurus |
+| `spino_skull` | niedriger Hinterkopf, lange Röhrenschnauze in 2 Stufen, Rosette vorne, Nasenlöcher weit hinten, Kegelzähne | `jaw_open=16`, `crest=True` (Stirnkamm), `rosette=1.0` | Spinosaurier |
+| `raptor_skull` | flach und lang, Schnauze leicht nach oben gebogen, grosse Augen | `jaw_open=14`, `troodont=False` (kurze Schnauze, Riesenaugen), `cheek_feathers=False`, `feather_roles=("gl","gd")` | Dromaeosaurier, Troodon |
+| `basal_skull` | leicht, spitz, Knick mit zahnloser Lücke im Oberkiefer, hängende Pyramiden-Spitze | `jaw_open=14`, `crest=None/"double"/"fan"/"ridge"/"helmet"`, `crest_size=1.0`, `crest_role="gd"`, `crest_edge="gdd"` | frühe Theropoden, Kammträger |
+| `megalo_skull` | vorne höher als hinten (Oberseite steigt als Keil), überhängende Zwischenkiefer-Spitze mit Hakenzähnen | `jaw_open=18`, `overhang=1.0` | Megalosaurier |
+| `synapsid_skull` | hoch und kurz, Stirn fällt als Keil, Kiefer-Stufe mit Säbel-Eckzähnen, Schläfenfenster | `jaw_open=14`, `saber=1.0` | Dimetrodon |
+| `rauisuchian_skull` | hoher schmaler Krokodil-Hochkopf, gewölbte Nase (Keil auf/Keil ab), Knochen-Lid | `jaw_open=18` | Postosuchus |
+| `monitor_skull` | flach und lang, Oberseite flacher Keil, kleine Augen, Züngel-Zunge | `jaw_open=16`, `tongue_out=1.0`, `nasal_crest=True` | Megalania |
+| `bird_skull` | runder Hirnschädel mit Kuppel, kurze spitze Schnauze, kleine Zähne | `jaw_open=10` | Archaeopteryx |
+
+`CARN_SKULLS` = Wörterbuch Name → Funktion (`"tyrant"`, `"carcharo"` …). Bausteine für eigene Köpfe:
+`fang(hk, name, x, y, z, length, rx=0.06, ry=None, down=True, back=0.0, jaw=False, role="w", lod=LOD_DETAIL)`,
+`fang_row(hk, prefix, x0, x1, n, y, z, lens, rx=0.06, ry=None, down=True, jaw=False, back=0.0, jitter=1.0, zfn=None,
+len_scale=1.0, lod=LOD_DETAIL)`, `carn_eye(hk, side, s, x, z, y, size=1.0, look=0.0, round_pupil=False,
+socket="gdd")`, `lower_jaw(hk, L, W, H, x_from=0.0, tongue=0.6, lip=True, scale_row=True, bot=True)`,
+`hgable(hk, name, size, at, role="g", down=False, jaw=False, lod=LOD_CORE, stretch=True)`.
+
+### 14.2 Rumpf – `spine(profile=...)` und `spine_preset(kind, **kw)`
+
+| `profile` | Wirkung | Zusatz-Parameter |
+|---|---|---|
+| `None` (Standard) | Kasten wie bisher (Rückenstreifen, Bauchstreifen + Schuppenlinien) | – |
+| `"keel"` | Rückenstreifen wird ein Satteldach (First oben), schmaler hoher Rücken | `keel_h=0.22` (Anteil der Segmenthöhe) |
+| `"round"` | Bauchstreifen + Schuppenlinien werden ein umgekehrtes Dach (Fassbauch) | `belly_drop=0.3` |
+| `"hump"` | Buckel aus Kasten + 2 Keilen an Schulter oder Hüfte, Anker `hump` | `hump_at="shoulder"/"hip"`, `hump_h=0.45`, `hump_len=0.45` |
+
+Mehrere gehen als Tupel (`profile=("keel", "hump")`). `profile_on` = Abschnitte für keel/round
+(Standard keel: Schwanz, Rumpf, Hals; round: Rumpf, Hals).
+
+`spine_preset(kind, **kw)` liefert das fertige `RECIPE["spine"]`-dict. `kw` überschreibt Werte; Pfad-Parameter
+(`tail_len`, `back_z`, `neck_angle` …) gehen an `spine_path`, alle anderen (`profile`, `hip_u`, `stripes_on` …) an
+`spine`. Werte stehen in `SPINE_PRESETS`.
+
+| `kind` | Rumpf |
+|---|---|
+| `"tyrant"` | schwerer Rumpf, dicker kurzer S-Hals, Fassbauch (`round`) |
+| `"carcharo"` | langer waagrechter Rumpf, langer hoch getragener Schwanz, Rückenfirst (`keel`) |
+| `"abeli"` | langer tiefer Rumpf, sehr dicke Schwanzwurzel, kurzer dicker Hals |
+| `"spino"` | langer Hals, tief liegender Rumpf mit Fassbauch, hoher Paddelschwanz (`tail_flat=2.1`) |
+| `"raptor"` | schlank, steifer dünner Stabschwanz, S-Hals |
+| `"basal"` | sehr schlank, langer S-Hals (`n_neck=3`), peitschenlanger Schwanz (`n_tail=7`) |
+| `"megalo"` | hohe Hüfte mit Buckel (`hump`, `hump_at="hip"`), Rumpf fällt nach vorne ab, kurzer dicker Hals |
+
+### 14.3 Beine – `leg(..., style=...)` / `biped_legs(..., style=...)`
+
+`LEG_STYLES[style] = (thick, thigh, shin, meta, knee, ankle)`: die ersten vier sind Faktoren auf die
+eigenen Werte, `knee`/`ankle` werden addiert. Dazu kommen eigene Teile.
+
+| `style` | Form | Faktoren | Eigene Teile | Für |
+|---|---|---|---|---|
+| `"pillar"` | dick, kurzer Mittelfuss, steiler | 1.3 / 1.02 / 0.98 / 0.7, +10 / −12 | Keil-Muskel hinten am Oberschenkel | tyrant, megalo |
+| `"runner"` | lang und dünn, langer Mittelfuss | 0.8 / 0.96 / 1.3 / 1.42, −6 / +8 | Schienbein-Kamm (Keil) | carcharo, abeli, basal |
+| `"raptor"` | 2 Bodenzehen, keine Afterkralle | 0.86 / 1.0 / 1.08 / 0.9, 0 / +4 | angehobene gebogene Sichelkralle | raptor |
+| `"stubby"` | kurz, breiter Fuss (`foot_len`×1.12, `toe_spread`×1.4) | 1.12 / 0.92 / 0.62 / 0.7, +12 / −10 | Schwimmhaut-Platte | spino |
+| `"bird"` | sehr dünn, lange Zehen (`foot_len`×1.25), keine Afterkralle | 0.58 / 0.92 / 1.32 / 1.38, −4 / +6 | Hallux (Zehe nach hinten) | bird, kleine Coelurosaurier |
+
+### 14.4 Arme – `arms(..., style=...)`
+
+Jeder Stil hat eigene Standardwinkel (`ARM_STYLES`), solange `upper_a`/`lower_a`/`hand_a` auf dem Standard
+(−50/10/−35) stehen. Anker `hand_L/R` wie bisher.
+
+| `style` | Form | Für |
+|---|---|---|
+| `"nub"` | winziger Ober-/Unterarm, Hand mit Fingerstummeln (`claws` = Anzahl, z.B. 4) | Abelisaurier |
+| `"grasp3"` | lange Greifhand, 3 gefächerte Finger mit Krallen | Allosaurier, Carcharodontosaurier, frühe Theropoden |
+| `"thumbclaw"` | kräftiger Arm, riesige gebogene Daumenkralle (`claw_len`) + 2 kleine Finger | Spinosaurier, Megalosaurier |
+| `"wingarm"` | Schwungfedern-Fächer am Unterarm (`feathers`, Standard 6) + Deckfedern, 3 Krallen | Dromaeosaurier |
+
+### 14.5 Federkleid – `feather_coat`
+
+```
+feather_coat(d, regions=("body","neck","thigh"), n=4, n_neck=3, n_thigh=3, rows=(38.0, 82.0), ridge=True,
+             length=0.42, width=0.3, lift=14.0, u_from=0.12, u_to=0.92, role="gl", role2="gd",
+             thigh_role=None, detail_every=2)
+```
+Schindel-Platten links/rechts am Rumpf (`n` Positionen × `rows` = Winkel vom Rückenscheitel), am Hals (`n_neck`)
+und an den Oberschenkeln (`n_thigh`, braucht die Beine davor). Die hintere Kante ist um `lift` Grad abgehoben,
+`ridge=True` setzt eine Firstreihe. Jede `detail_every`-te Platte ist `LOD_DETAIL`. Für Raptoren, Yutyrannus,
+Guanlong, Compsognathus. Teuer: `n`×`len(rows)`×2 Teile, lieber eine Reihe (`rows=(62.0,)`).
+
+### 14.6 Umbau ohne die Hybride zu ändern
+
+Hybride lesen ihre Eltern über `load_recipe(...)`. Damit ein Umbau die Hybride nicht verändert:
+1. Altes Skript unverändert nach `tools/modelgen/dinos/_v1/<Id>.py` kopieren (wird nicht gebaut: Ordner mit `_`).
+2. Im neuen Skript: `V1 = load_frozen("<Id>")` und `HYBRID_RECIPE = V1.RECIPE`. Von Hybriden benutzte
+   Helfer weiterreichen (z.B. `snout_crest = V1.snout_crest` beim Spinosaurus).
+3. `load_recipe("<Id>")` liefert dann `HYBRID_RECIPE`; `load_recipe("<Id>", frozen=False)` das neue `RECIPE`.
+
+Sollen die Hybride später auf die neue Fassung umsteigen: im Hybrid-Skript `load_recipe(..., frozen=False)`
+nutzen (oder `HYBRID_RECIPE` im Eltern-Skript löschen) und die Hybride neu bauen und prüfen.
+Die acht Referenzen oben sind so eingefroren.
+
+### 14.7 Keile – `d.gable` und Drehungen
+
+`d.gable(name, size, at, role, j="Body", rot=IDENT, frame=None, lod=LOD_CORE, down=False)`: Satteldach aus zwei
+Keilen `name+"L"`/`name+"R"`; `size=(Länge, Gesamtbreite, Höhe)`, First oben in der Mitte; `down=True` dreht es
+um (Kiel unten, z.B. Bauch). Fertige Drehungen für `shape="wedge"` (Grundform: Boden voll, hohe Seite hinten):
+
+| Konstante | Keil |
+|---|---|
+| `WEDGE_FWD` | hoch hinten, fällt nach vorne ab (Grundform) |
+| `WEDGE_BACK` | hoch vorne, fällt nach hinten ab |
+| `WEDGE_UNDER_BACK` | oben voll, tief hinten (Unterseite steigt nach vorne) |
+| `WEDGE_UNDER_FWD` | oben voll, tief vorne |
+| `GABLE_L` / `GABLE_R` | Dachhälfte, First links / rechts |
+| `GABLE_DOWN_L` / `GABLE_DOWN_R` | umgekehrte Dachhälfte |
+
+Pyramiden: Spitze lokal +Z; `pitch(-90)` richtet sie nach vorne (+X).
+
+### 14.8 Beispiel
+
+```python
+from lib import *
+
+RECIPE = dict(
+    id="Albertosaurus", plan="BigTheropod", base_scale=0.95,
+    palette=palette((0.55, 0.42, 0.30)),
+    spine=spine_preset("tyrant", body_h=1.15, tail_len=4.6),          # schlanker als der Rex
+    head=C(tyrant_skull, scale=0.9, snout=1.2, width=0.85, jaw_open=18),
+    limbs=[
+        C(arms, style="nub", claws=2, length=0.8),
+        C(biped_legs, style="runner", stride=(22, -12), foot="claw", toes=3, dew=True),
+    ],
+    features=[C(horns, where="brow", length=0.18)],
+)
+def build():
+    return assemble(RECIPE)
+```
+
+### 14.9 Referenzen und Zuordnung der übrigen Fleischfresser
+
+| Referenz | Kopf | Rumpf | Arme / Beine | Merkmal | Teile (low) |
+|---|---|---|---|---|---|
+| TyrannosaurusRex | `tyrant_skull` | `tyrant` (round) | `short` / `pillar` | Muskelflächen | 219 (132) |
+| Giganotosaurus | `carcharo_skull` | `carcharo` (keel) | `grasp3` / `runner` | Stirn-Zacken, Querbänder | 237 (143) |
+| Carnotaurus | `abeli_skull(horns="bull")` | `abeli` | `nub` / `runner` | Flanken-Knubbel, Flecken | 207 (135) |
+| Spinosaurus | `spino_skull` | `spino` (round) | `thumbclaw` / `stubby` | Segel `arc` + Schwanzflosse | 229 (157) |
+| Velociraptor | `raptor_skull(cheek_feathers=True)` | `raptor` | `wingarm` / `raptor` | `feather_coat`, Schwanzfächer | 229 (152) |
+| Coelophysis | `basal_skull` | `basal` | `grasp3` / `runner` | Peitschen-Ringe | 230 (136) |
+| Torvosaurus | `megalo_skull` | `megalo` (hump) | `thumbclaw` / `pillar` | Doppelreihe Schuppenplatten | 236 (150) |
+| Dimetrodon | `synapsid_skull` | eigener Spreizer-Rumpf (round) | `quad_legs` | Segel `peak` | 194 (147) |
+
+Empfehlung für die übrigen Fleischfresser (Archetyp + Zweit-Unterschied innerhalb der Familie):
+
+| Archetyp | Dino | Zweit-Unterschied |
+|---|---|---|
+| tyrant | Tarbosaurus | schmaler langer Kopf (`snout≈1.2`, `width≈0.85`), Arme `nub` (winzig) |
+| tyrant | Daspletosaurus | kurzer tiefer Kopf (`snout≈0.85`, `height≈1.15`) + Augenhörner (`horns(where="brow")`) |
+| tyrant | Albertosaurus | leicht: Beine `runner`, schlanker Rumpf (`body_h` kleiner), langer Kopf |
+| tyrant | Gorgosaurus | Beine `runner` + Rückenfirst (`profile="keel"`) + Augenhörnchen |
+| tyrant | Yutyrannus | `feather_coat` (ganzer Körper) + Nasenkamm `head_crest("ridge")`, Arme `grasp3` |
+| carcharo | Carcharodontosaurus | höherer Kopf (`height≈1.15`), Beine `pillar` (schwerer als Giga) |
+| carcharo | Mapusaurus | schlanker Kopf (`width≈0.8`), kleiner, dunkle Querbänder |
+| carcharo | Acrocanthosaurus | niedriger Rückenkamm `sail(profile="hump", height≈0.6)` |
+| carcharo | Allosaurus | Augenhörnchen `horns(where="brow", length≈0.2)`, kleiner, `chin=False` |
+| carcharo | Sinraptor | flacher langer Kopf (`snout≈1.25`) + Doppelleiste `head_crest("double", size≈0.5)` |
+| carcharo | Yangchuanosaurus | Nasenknubbel `horns(where="nose", length≈0.15)` + Hump an der Schulter |
+| abeli | Majungasaurus | `horns="dome"`, Beine `pillar` (kurz, stämmig) |
+| abeli | Ceratosaurus | `horns="nose"` + Osteodermreihe `back_plates` klein, Arme `grasp3` statt `nub` |
+| spino | Baryonyx | kein Segel, Daumenkralle gross (`claw_len≈1.6`), Beine `runner` |
+| spino | Suchomimus | niedriger Hüftkamm `sail(profile="hump", height≈0.6)`, längste Schnauze (`snout≈1.2`) |
+| raptor | Deinonychus | grösser und schwerer, Federn nur an Armen/Schwanz (kein `feather_coat`), Streifen |
+| raptor | Utahraptor | massig (`body_w` grösser, Beine `thick≈1.2`), Kopf `height≈1.15` |
+| raptor | Microraptor | `wings(style="feather")` an Armen + Beinfedern, Beine `bird` |
+| raptor | Troodon | `troodont=True` (Riesenaugen, kurze Schnauze), Beine `runner` |
+| basal | Dilophosaurus | `crest="double"` |
+| basal | Cryolophosaurus | `crest="fan"` (Querkamm) |
+| basal | Monolophosaurus | `crest="ridge"`, grösser |
+| basal | Guanlong | `crest="helmet"` + leichter `feather_coat` |
+| basal | Liliensternus | grösser, lange Schnauze (`snout≈1.25`), Rückenstreifen |
+| basal | Herrerasaurus | robuster Kopf (`height≈1.1`), `grasp3` mit grossen Krallen (`claw_len≈1.4`) |
+| basal | Eoraptor | kurze Schnauze (`snout≈0.85`), klein, Beine `bird` |
+| basal | Staurikosaurus | kurzer Hals (`n_neck=2`), Flecken (`spots`) |
+| basal | Compsognathus | winzig, Beine `bird`, Federflaum (`feather_coat`, 1 Reihe) |
+| megalo | Megalosaurus | ohne Schuppenplatten, `overhang≈0.6`, Rückenfirst statt Buckel |
+| rauisuchian | Postosuchus | Sprawler + `scutes` |
+| monitor | Megalania | Sprawler, `tongue_out` |
+| bird | Archaeopteryx | `wings(style="feather")` + Beine `bird` |
