@@ -11,8 +11,22 @@
 	        detail = "full",         -- "full" (Karte/Kampf) oder "low" (Begleiter/Park: ohne Zähne, Schuppenlinien ...)
 	        animated = true,         -- true: Motor6D-Rig + AnimationController; false: alles verankert, ohne Gelenke
 	        anchored = true,         -- Root verankert (Begleiter bewegt man per PivotTo)
+	        fossil = false,          -- fossilisiert: Modell um Config.Leveling.fossilize.modelScaleBonus grösser (+5 %)
+	        nameplate = false,       -- true: Grössenschild über dem Kopf (Name, Seltenheit, Variante, Level), siehe unten
+	        ownerUserId = 123,       -- optional, nur Attribut (für Live-Wachstum / Effekte auf dem Client)
+	        uid = "abc",             -- optional, nur Attribut (Dino-Instanz im Spielstand)
 	        cframe = CFrame.new(0, 0, 0), parent = workspace,
 	    })
+
+	Grössenschild (Prompt: "Grössenschild über dem Kopf"): BillboardGui "Nameplate" am Root, Text wie Karte und
+	Park-Sockel (Grössen-Label der Seltenheit, Name, Seltenheit · Variante · Lv). Global abschaltbar über
+	DinoBuilder.Settings.nameplate.enabled, pro Aufruf über opts.nameplate. Nachträglich:
+	DinoBuilder.setNameplate(model, true/false), DinoBuilder.updateNameplate(model) (nach Level-/Fossil-Änderung).
+
+	Live-Wachstum: DinoBuilder.tweenScale(model, scale, seconds?) wächst sanft auf eine neue Grösse
+	(Level-Up, Fossilisieren). DinoBuilder.setScale bricht ein laufendes Wachsen ab.
+	Jedes gebaute Modell trägt den CollectionService-Tag "DinoModel" und die Attribute DinoId, ModelId, Scale,
+	Variant, Level (falls übergeben), Fossil, Rarity (falls übergeben), OwnerUserId/Uid (falls übergeben).
 
 	Modell-Aufbau:
 	- PrimaryPart "Root" (unsichtbar) liegt am Boden unter der Modellmitte. model:PivotTo(cf) stellt den Dino
@@ -28,6 +42,10 @@
 	Effekte (Glitzern, Rauch, Sterne) baut die Zieh-UI auf das fertige Modell.
 ]]
 
+local CollectionService = game:GetService("CollectionService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
 local Shared = script.Parent.Parent
 local ModelData = require(script.Parent.Parent.ModelData)
 
@@ -40,6 +58,10 @@ export type BuildOptions = {
 	animated: boolean?,
 	anchored: boolean?,
 	castShadow: boolean?,
+	fossil: boolean?,
+	nameplate: boolean?,
+	ownerUserId: number?,
+	uid: string?,
 	cframe: CFrame?,
 	parent: Instance?,
 }
@@ -65,6 +87,32 @@ DinoBuilder.Settings = {
 	levelMaxGrowth = 0.6,
 	levelCurve = 0.5,
 	maxLevel = 999,
+	fossilScaleBonus = 0.05,
+	--- CollectionService-Tag an jedem gebauten Modell (Live-Wachstum, Fossil-Effekt).
+	tag = "DinoModel",
+	--- Live-Wachstum (tweenScale): Dauer in Sekunden und Kurve (Back = kurz über das Ziel hinaus).
+	growSeconds = 0.9,
+	growEasing = Enum.EasingStyle.Back,
+	--- Grössenschild über dem Kopf. enabled = false schaltet es überall ab (auch wenn opts.nameplate = true).
+	-- STUDIO-TEST: Grösse, Abstand über dem Kopf und Lesbarkeit auf dem Handy.
+	nameplate = {
+		enabled = true,
+		--- Ab dieser Distanz (Studs) ausgeblendet.
+		maxDistance = 70,
+		--- Abstand über der Modell-Oberkante in Studs.
+		margin = 1.2,
+		width = 200,
+		lineHeight = 18,
+		textSize = 14,
+		font = Enum.Font.GothamMedium,
+		textColor = Color3.fromRGB(240, 240, 245),
+		background = Color3.fromRGB(18, 22, 30),
+		backgroundTransparency = 0.25,
+		--- Grössen-Label der Seltenheit (Config.Rarities.sizeLabel, z.B. "RIESIG") als erste Zeile.
+		showSizeLabel = true,
+		--- Text hinter dem Namen eines fossilisierten Dinos (leer = nichts).
+		fossilSuffix = " · Fossil",
+	},
 }
 
 --- Verbindliche Gelenk-Namen (je nach Bauplan ist nur ein Teil davon vorhanden).
@@ -176,9 +224,20 @@ local function getFantasy(): any
 	return fantasyCache
 end
 
+--- Faktor des Fossil-Bonus (1.05 = +5 %) aus Config.Leveling.fossilize.modelScaleBonus.
+function DinoBuilder.fossilFactor(): number
+	local cfg = getConfig()
+	local fossilize = cfg and cfg.Leveling and cfg.Leveling.fossilize
+	local bonus = if fossilize and type(fossilize.modelScaleBonus) == "number"
+		then fossilize.modelScaleBonus
+		else DinoBuilder.Settings.fossilScaleBonus
+	return 1 + bonus
+end
+
 --- Grössenfaktor aus Level, Seltenheit und Dino (1 = Gewöhnlich Level 1, Modell wie gebaut).
 --- dinoId (optional): zusätzlicher Faktor aus Config.ModelSizes (zentral änderbar).
-function DinoBuilder.scaleFor(level: number?, rarity: string?, dinoId: string?): number
+--- fossil (optional): fossilisierte Dinos sind um Config.Leveling.fossilize.modelScaleBonus grösser.
+function DinoBuilder.scaleFor(level: number?, rarity: string?, dinoId: string?, fossil: boolean?): number
 	local s = 1
 	local cfg = getConfig()
 	if dinoId and cfg and cfg.ModelSizes and cfg.ModelSizes.get then
@@ -197,12 +256,18 @@ function DinoBuilder.scaleFor(level: number?, rarity: string?, dinoId: string?):
 	end
 	if level then
 		if cfg and cfg.Leveling and cfg.Leveling.getLevelScale then
-			s *= cfg.Leveling.getLevelScale(level)
+			-- getLevelScale(level, true) rechnet den Fossil-Bonus selbst ein (gleich wie LevelingService)
+			s *= cfg.Leveling.getLevelScale(level, fossil == true)
 		else
 			local st = DinoBuilder.Settings
 			local t = math.clamp((level - 1) / math.max(st.maxLevel - 1, 1), 0, 1)
 			s *= 1 + st.levelMaxGrowth * t ^ st.levelCurve
+			if fossil == true then
+				s *= DinoBuilder.fossilFactor()
+			end
 		end
+	elseif fossil == true then
+		s *= DinoBuilder.fossilFactor()
 	end
 	return s
 end
@@ -435,7 +500,7 @@ function DinoBuilder.build(dinoId: string, opts: BuildOptions?): Model
 	if not def then
 		error("[DinoBuilder] Keine Modell-Daten für " .. dinoId)
 	end
-	local scale = o.scale or DinoBuilder.scaleFor(o.level, o.rarity, dinoId)
+	local scale = o.scale or DinoBuilder.scaleFor(o.level, o.rarity, dinoId, o.fossil)
 	local model: Model
 	if DinoBuilder.Settings.useScaleTo then
 		local key = ("%s|%s|%s|%s"):format(modelId, detail, tostring(animated), tostring(castShadow))
@@ -459,11 +524,30 @@ function DinoBuilder.build(dinoId: string, opts: BuildOptions?): Model
 	if isReplacement then
 		model:SetAttribute("MissingModel", true)
 	end
+	if o.level then
+		model:SetAttribute("Level", o.level)
+	end
+	if o.rarity then
+		model:SetAttribute("Rarity", o.rarity)
+	end
+	model:SetAttribute("Fossil", o.fossil == true)
+	if o.ownerUserId then
+		model:SetAttribute("OwnerUserId", o.ownerUserId)
+	end
+	if o.uid then
+		model:SetAttribute("Uid", o.uid)
+	end
 	local root = model.PrimaryPart
 	if root then
 		root.Anchored = if o.anchored == nil then true else o.anchored
 	end
 	DinoBuilder.applyVariant(model, o.variant or "None")
+	if o.nameplate == true then
+		DinoBuilder.setNameplate(model, true)
+	end
+	pcall(function()
+		CollectionService:AddTag(model, DinoBuilder.Settings.tag)
+	end)
 	if o.cframe then
 		model:PivotTo(o.cframe)
 	end
@@ -473,12 +557,209 @@ function DinoBuilder.build(dinoId: string, opts: BuildOptions?): Model
 	return model
 end
 
---- Ändert die Grösse eines fertigen Modells (z.B. beim Level-Up). scale wie in build().
-function DinoBuilder.setScale(model: Model, scale: number)
+-------------------------------------------------------------------------------- Grösse und Wachstum
+local growTokens: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+local function applyScale(model: Model, scale: number)
 	if DinoBuilder.Settings.useScaleTo then
 		model:ScaleTo(scale)
 	end
 	model:SetAttribute("Scale", scale)
+	-- STUDIO-TEST: ob Model:ScaleTo den Abstand des BillboardGui mitskaliert; hier wird er immer neu gesetzt.
+	DinoBuilder.updateNameplateOffset(model)
+end
+
+--- Ändert die Grösse eines fertigen Modells sofort (bricht ein laufendes tweenScale ab). scale wie in build().
+function DinoBuilder.setScale(model: Model, scale: number)
+	growTokens[model] = nil
+	applyScale(model, scale)
+end
+
+--- Lässt ein fertiges Modell sanft auf eine neue Grösse wachsen (Level-Up, Fossilisieren).
+--- Ohne useScaleTo (Modelle im Zielmassstab gebaut) wird nur das Attribut gesetzt: dann neu bauen.
+--- onDone (optional) läuft am Ende (nicht, wenn setScale oder ein neues tweenScale dazwischenkommt).
+function DinoBuilder.tweenScale(model: Model, scale: number, seconds: number?, onDone: (() -> ())?)
+	local settings = DinoBuilder.Settings
+	local fromAttr = model:GetAttribute("Scale")
+	local from = if type(fromAttr) == "number" then fromAttr else 1
+	local duration = seconds or settings.growSeconds
+	if not settings.useScaleTo or duration <= 0 or math.abs(scale - from) < 1e-4 then
+		DinoBuilder.setScale(model, scale)
+		if onDone then
+			task.spawn(onDone)
+		end
+		return
+	end
+	local token = (growTokens[model] or 0) + 1
+	growTokens[model] = token
+	local start = os.clock()
+	local connection: RBXScriptConnection? = nil
+	connection = RunService.Heartbeat:Connect(function()
+		if growTokens[model] ~= token then
+			if connection then
+				connection:Disconnect()
+			end
+			return
+		end
+		local alpha = math.clamp((os.clock() - start) / duration, 0, 1)
+		local eased = TweenService:GetValue(alpha, settings.growEasing, Enum.EasingDirection.Out)
+		local current = from + (scale - from) * eased
+		if current > 0.05 then
+			pcall(applyScale, model, current)
+		end
+		if alpha >= 1 then
+			if connection then
+				connection:Disconnect()
+			end
+			growTokens[model] = nil
+			pcall(applyScale, model, scale)
+			if onDone then
+				task.spawn(onDone)
+			end
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------- Grössenschild
+local function displayNameOf(dinoId: string): string
+	local cfg = getConfig()
+	if cfg then
+		local dino = cfg.Dinos and cfg.Dinos.get and cfg.Dinos.get(dinoId)
+		if dino and dino.displayName then
+			return dino.displayName
+		end
+		local hybrid = cfg.Hybrids and cfg.Hybrids.get and cfg.Hybrids.get(dinoId)
+		if hybrid and hybrid.displayName then
+			return hybrid.displayName
+		end
+	end
+	return dinoId
+end
+
+local function hexOf(c: Color3): string
+	return string.format("#%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+end
+
+--- Text des Grössenschilds (RichText) wie Karte und Park-Sockel: Grössen-Label, Name, Seltenheit · Variante · Lv.
+--- Gibt (text, Zeilenzahl) zurück. Auch für andere Schilder nutzbar (z.B. Park-Sockel).
+function DinoBuilder.nameplateText(dinoId: string, info: { rarity: string?, variant: string?, level: number?, fossil: boolean? }): (string, number)
+	local cfg = getConfig()
+	local np = DinoBuilder.Settings.nameplate
+	local rarityDef: any = nil
+	if info.rarity and cfg and cfg.Rarities and cfg.Rarities.get then
+		rarityDef = cfg.Rarities.get(info.rarity)
+	end
+	local color = if rarityDef and rarityDef.color then rarityDef.color else Color3.new(1, 1, 1)
+	local colorHex = hexOf(color)
+	local lines: { string } = {}
+	if np.showSizeLabel and rarityDef and type(rarityDef.sizeLabel) == "string" and rarityDef.sizeLabel ~= "" then
+		table.insert(lines, `<b><font color="{colorHex}">{rarityDef.sizeLabel}</font></b>`)
+	end
+	local name = displayNameOf(dinoId)
+	if info.fossil == true and np.fossilSuffix ~= "" then
+		name ..= np.fossilSuffix
+	end
+	table.insert(lines, `<b>{name}</b>`)
+	local parts: { string } = {}
+	if rarityDef then
+		table.insert(parts, `<font color="{colorHex}">{rarityDef.displayName or info.rarity}</font>`)
+	elseif info.rarity then
+		table.insert(parts, info.rarity)
+	end
+	local variant = info.variant
+	if variant and variant ~= "None" then
+		local vdef = cfg and cfg.Variants and cfg.Variants.get and cfg.Variants.get(variant)
+		table.insert(parts, if vdef and vdef.displayName then vdef.displayName else variant)
+	end
+	if info.level then
+		table.insert(parts, `Lv {info.level}`)
+	end
+	if #parts > 0 then
+		table.insert(lines, table.concat(parts, " · "))
+	end
+	return table.concat(lines, "\n"), #lines
+end
+
+--- Höhe des Modells (Oberkante über dem Root) bei der aktuellen Grösse.
+local function modelHeight(model: Model): number
+	local id = model:GetAttribute("ModelId")
+	local def = ModelData.get(if type(id) == "string" then id else model.Name)
+	local sc = model:GetAttribute("Scale")
+	local s = if type(sc) == "number" then sc else 1
+	return (if def then def.size[2] else 6) * s
+end
+
+--- Setzt den Abstand des Grössenschilds nach einer Grössenänderung neu (macht setScale/tweenScale selbst).
+function DinoBuilder.updateNameplateOffset(model: Model)
+	local gui = model:FindFirstChild("Nameplate")
+	if gui and gui:IsA("BillboardGui") then
+		gui.StudsOffsetWorldSpace = Vector3.new(0, modelHeight(model) + DinoBuilder.Settings.nameplate.margin, 0)
+	end
+end
+
+--- Schreibt den Text des Grössenschilds neu aus den Attributen (Level, Fossil, Variant, Rarity).
+function DinoBuilder.updateNameplate(model: Model)
+	local gui = model:FindFirstChild("Nameplate")
+	if not gui or not gui:IsA("BillboardGui") then
+		return
+	end
+	local np = DinoBuilder.Settings.nameplate
+	local dinoId = model:GetAttribute("DinoId")
+	local level = model:GetAttribute("Level")
+	local rarity = model:GetAttribute("Rarity")
+	local variant = model:GetAttribute("Variant")
+	local text, lines = DinoBuilder.nameplateText(if type(dinoId) == "string" then dinoId else model.Name, {
+		rarity = if type(rarity) == "string" then rarity else nil,
+		variant = if type(variant) == "string" then variant else nil,
+		level = if type(level) == "number" then level else nil,
+		fossil = model:GetAttribute("Fossil") == true,
+	})
+	gui.Size = UDim2.fromOffset(np.width, np.lineHeight * lines + 10)
+	local label = gui:FindFirstChild("Text")
+	if label and label:IsA("TextLabel") then
+		label.Text = text
+	end
+	DinoBuilder.updateNameplateOffset(model)
+end
+
+--- Grössenschild an- oder abschalten. Schaltet DinoBuilder.Settings.nameplate.enabled es ab, passiert nichts.
+function DinoBuilder.setNameplate(model: Model, enabled: boolean)
+	local existing = model:FindFirstChild("Nameplate")
+	local np = DinoBuilder.Settings.nameplate
+	if not enabled or not np.enabled then
+		if existing then
+			existing:Destroy()
+		end
+		return
+	end
+	if existing then
+		DinoBuilder.updateNameplate(model)
+		return
+	end
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Nameplate"
+	gui.AlwaysOnTop = false
+	gui.LightInfluence = 0
+	gui.MaxDistance = np.maxDistance
+	gui.Active = false
+	gui.Adornee = model.PrimaryPart
+	local label = Instance.new("TextLabel")
+	label.Name = "Text"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundColor3 = np.background
+	label.BackgroundTransparency = np.backgroundTransparency
+	label.BorderSizePixel = 0
+	label.RichText = true
+	label.Font = np.font
+	label.TextSize = np.textSize
+	label.TextColor3 = np.textColor
+	label.TextWrapped = true
+	label.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = label
+	gui.Parent = model
+	DinoBuilder.updateNameplate(model)
 end
 
 --- Motor6D eines Gelenks (z.B. "Jaw") oder nil.

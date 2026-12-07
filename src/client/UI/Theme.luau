@@ -115,8 +115,14 @@ Theme.layers = {
 	tooltip = 20,
 }
 
---- DisplayOrder des Menü-ScreenGui. Zieh-UI und Kampf-UI liegen darüber (Vorschlag: 20 und 30).
+--- DisplayOrder des Menü-ScreenGui. Regel für alle ScreenGuis in src/client: Menüs 10–19, Zieh-UI 20–29,
+--- Kampf-UI 30–39 (DrawUIController/Settings, BattleUIController/Settings, LobbyController 12),
+--- Meldungen (Toasts) 100 über allem (Theme.toastDisplayOrder).
 Theme.displayOrder = 10
+
+--- DisplayOrder des eigenen Toast-ScreenGui "DinoToasts" (Kit.toast). Liegt über allen anderen UIs, damit
+--- Level-Up, Kauf-Ergebnis und Fossil-Meldung auch im Zieh-Fenster und im Kampf sichtbar sind (ABGLEICH V5).
+Theme.toastDisplayOrder = 100
 
 --- Animationszeiten (Sekunden).
 Theme.anim = {

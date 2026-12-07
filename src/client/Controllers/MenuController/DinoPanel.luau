@@ -246,8 +246,11 @@ function DinoPanel.new(ctx, opts)
 
 		local sellable = dino.sellable ~= false
 		local sellText = "Verkaufen"
-		if dino.sellPrice then
+		if type(dino.sellPrice) == "number" and dino.sellPrice > 0 then
 			sellText = `Verkaufen ({Kit.fmt.int(dino.sellPrice)})`
+		elseif dino.sellPrice == 0 then
+			-- Gewöhnlich bis Selten bringen keine Fossilien mehr (statt "Verkaufen (0)").
+			sellText = "Freigeben"
 		end
 		actionButton({
 			text = sellText,

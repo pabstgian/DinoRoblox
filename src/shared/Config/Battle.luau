@@ -120,10 +120,46 @@ Battle.modeAliases = {
 	Raid = "BossRaid",
 } :: { [string]: string }
 
---- Ein Gegner verlässt den Kampf: der Verbleibende gewinnt mit voller Belohnung.
---- (Agent 16) false: der Sieg wird trotzdem gezählt (Siege, Serie, Glück), aber es gibt dafür
---- weder Zweitwährung noch XP noch Pass-XP.
-Battle.forfeitGivesFullReward = true
+--- Ein Gegner gibt auf, verlässt den Kampf oder tippt nicht (AFK, siehe Battle.afk).
+--- true: der Verbleibende gewinnt immer mit voller Belohnung.
+--- false: Belohnung nur, wenn Battle.forfeitReward erfüllt ist (Kampfdauer UND eigener Schaden).
+--- Sonst zählt der Sieg (Siege), bringt aber weder Zweitwährung noch XP noch Pass-XP noch Glück.
+--- Fehler-Runde 07.12.2026 (docs/systeme/Sicherheit.md, Win-Trading): true -> false.
+Battle.forfeitGivesFullReward = false
+
+--- Bedingungen für die Belohnung eines Siegs durch Aufgabe/AFK des Gegners (forfeitGivesFullReward = false).
+--- Beide müssen erfüllt sein. Neu seit 07.12.2026, OFFEN.
+Battle.forfeitReward = {
+	--- So viele Sekunden muss der Kampf gelaufen sein (ohne Countdown).
+	minSeconds = 20,
+	--- So viel Schaden muss der Sieger gemacht haben (Engine: unit.stats.damage).
+	minDamage = 1,
+}
+
+--- "Kein Tippen" zählt wie Aufgabe (neu seit 07.12.2026, OFFEN).
+--- Wer im ganzen Kampf weniger als minInputs Eingaben hatte (angenommene Tipps, Blocks, Super),
+--- gilt am Ende als aufgegeben: Niederlage, keine Belohnung. Gilt erst, wenn der Kampf mindestens
+--- minBattleSeconds lief (sonst hatte der Spieler keine Zeit zu tippen, z.B. Gegner sofort weg).
+--- Im Boss-Raid verhindert das, dass jemand untätig mitgezogen wird.
+-- STUDIO-TEST: prüfen, ob in 20 s sicher Kreise zum Tippen erscheinen (sonst minBattleSeconds erhöhen).
+Battle.afk = {
+	minInputs = 1,
+	minBattleSeconds = 20,
+}
+
+--- Tägliche Obergrenzen für Kampf-Belohnungen (neu seit 07.12.2026, OFFEN). Tag = UTC-Tag.
+--- Gezählt werden belohnte Kämpfe (Sieg oder Niederlage). Ist die Grenze erreicht, zählt das Ergebnis
+--- weiter für Siege/Niederlagen (countsForRecord), aber es gibt keine Zweitwährung, keine XP, keine
+--- Pass-XP und keinen Glücks-Sieg; die Siegesserie bleibt stehen.
+--- Zähler im Profil: profile.battle.daily (Types/Profile.luau).
+Battle.dailyLimits = {
+	--- 1v1 gegen denselben echten Spieler (Schutz gegen Win-Trading mit Zweitkonten).
+	perOpponent = 5,
+	--- 1v1 gegen Bots. Simulation: Hardcore (6 Std./Tag, halb Kämpfe) = 72 Kämpfe/Tag, liegt darunter.
+	botBattles = 80,
+	--- Boss-Raids.
+	raidBattles = 30,
+}
 
 export type BossDef = {
 	id: string,
@@ -154,10 +190,12 @@ Battle.bossRaid = {
 	hpPerExtraPlayer = 0.75,
 	targetDurationSeconds = { min = 90, max = 180 },
 	--- Belohnung pro Teilnehmer bei Sieg.
+	--- Fehler-Runde 07.12.2026 (docs/balancing.md 13.2, Befund 8): xpPerDino 150 -> 120, seasonPassXp 100 -> 60.
+	--- Vorher schlug der Raid das 1v1 bei allen Belohnungen ausser der Serie (1v1: 120 XP, 50 Pass-XP).
 	rewards = {
 		currency = 10, -- Zweitwährung
-		xpPerDino = 150,
-		seasonPassXp = 100,
+		xpPerDino = 120,
+		seasonPassXp = 60,
 		--- Zählt ein Boss-Sieg als Sieg für Glück (luckPerWin)?
 		countsForLuck = true,
 		--- Zählt ein Boss-Sieg für die Siegesserie?
@@ -353,6 +391,11 @@ Battle.forfeit = {
 --- Freundeskampf-Einladung.
 Battle.friendInvite = {
 	timeoutSeconds = 30,
+	--- Nach Ablehnen/Ablauf/Zurückziehen: so lange keine neue Einladung an denselben Spieler.
+	--- (Bis 07.12.2026 als Konstante INVITE_REPEAT_BLOCK_SECONDS im BattleService.)
+	repeatBlockSeconds = 30,
+	--- Profil-Einstellung (profile.settings) "Kampf-Einladungen annehmen". Fehlt sie: an (true).
+	settingKey = "battleInvites",
 }
 
 --- PLATZHALTER bis Agent 24 (Matchmaking): einfache Test-Warteschlange "erster freier Gegner".
@@ -444,6 +487,10 @@ Battle.messages = {
 	inviteDeclined = "%s hat deine Herausforderung abgelehnt.",
 	inviteExpired = "Die Herausforderung ist abgelaufen.",
 	inviteCancelled = "Die Herausforderung wurde zurückgezogen.",
+	inviteBlocked = "Warte kurz, bevor du %s wieder herausforderst.",
+	invitesDisabled = "%s nimmt gerade keine Herausforderungen an.",
+	invitesOn = "Du nimmst wieder Herausforderungen an.",
+	invitesOff = "Du nimmst keine Herausforderungen mehr an.",
 
 	-- Boss-Raid
 	raidJoined = "Du bist im Raid-Warteraum.",
@@ -457,6 +504,13 @@ Battle.messages = {
 	-- Kampfende
 	opponentLeft = "Dein Gegner hat den Kampf verlassen. Du gewinnst!",
 	aborted = "Der Kampf wurde abgebrochen. Es wurde nichts gewertet.",
+	-- Keine Belohnung (Sieg zählt trotzdem), siehe Battle.forfeitReward / Battle.afk / Battle.dailyLimits
+	opponentLeftNoReward = "Dein Gegner hat aufgegeben. Der Sieg zählt, aber für eine Belohnung war der Kampf zu kurz oder du hast keinen Schaden gemacht.",
+	afkLoss = "Du hast im Kampf nicht getippt. Das zählt wie Aufgeben.",
+	opponentAfk = "Dein Gegner hat nicht getippt. Du gewinnst!",
+	limitOpponent = "Heute hast du gegen diesen Gegner schon genug Belohnungen bekommen. Das Ergebnis zählt, bringt aber nichts mehr.",
+	limitBot = "Tageslimit für Belohnungen aus Bot-Kämpfen erreicht. Das Ergebnis zählt, bringt aber nichts mehr.",
+	limitRaid = "Tageslimit für Belohnungen aus Boss-Raids erreicht. Das Ergebnis zählt, bringt aber nichts mehr.",
 
 	-- Siegesanimation
 	animationUnknown = "Diese Siegesanimation gibt es nicht.",

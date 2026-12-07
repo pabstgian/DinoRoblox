@@ -70,8 +70,12 @@ Aufruf mit PUNKT: `win.open()`, nicht `win:open()`.** Instanzen von Roblox (`fra
 `Kit.Settings.targetHeightPc` (760) bzw. `targetHeightTouch` (520) ist der Faktor 1. `Kit.isCompact()` ist true bei wenig Platz (Handy quer);
 Fenster layouten dann kompakter.
 
-**DisplayOrder:** Das Menü-ScreenGui `DinoMenus` hat DisplayOrder **10**. Zieh-UI sollte **20**, Kampf-UI **30** haben (Vorschlag in `Theme.displayOrder`),
-sonst verdecken die Menüs sie. `IgnoreGuiInset` bleibt false (die Roblox-Leiste oben wird nie überdeckt).
+**DisplayOrder:** Das Menü-ScreenGui `DinoMenus` hat DisplayOrder **10**. Regel für alle ScreenGuis in `src/client`
+(geprüft 07.12.2026): Menüs 10–19 (`DinoMenus` 10, `LobbyNotice` 12), Zieh-UI 20–29 (`DrawPortal` 20 … `DrawHud` 28),
+Kampf-UI 30–39 (`BattleLobbyUI` 30, `BattleViewUI` 32, `BattlePopupUI` 35). Sonst verdecken die Menüs sie. `IgnoreGuiInset` bleibt false (die Roblox-Leiste oben wird nie überdeckt).
+Ausnahme Meldungen (Fehler-Runde B, 07.12.2026): `Kit.toast` liegt im eigenen ScreenGui `DinoToasts` mit DisplayOrder
+**100** (`Theme.toastDisplayOrder`), also über Zieh- und Kampf-UI. Die Ebene `Kit.getLayer("toasts")` gehört zu diesem
+ScreenGui; es skaliert mit demselben UIScale wie das Menü.
 
 **Beispiel:**
 
@@ -147,7 +151,7 @@ Alle Remotes sind in `docs/systeme/*.md` beschrieben. Der Client sendet nur Anfr
 | DNA-Labor | 2 Eltern wählen, Vorschau (entsteht ein Hybrid? Kosten, Warnungen), Fusion, Enthüllungs-Animation beim ersten Mal | `Lab.GetInfo/Preview/Fuse/Fused` |
 | Lexikon | Silhouetten für nicht Gefundene, Fortschritt, Kategorien, Filter, Detail mit 7 Varianten | `Lexicon.GetCatalog/GetCollection/NewEntry` |
 | Bestenlisten | Siege, Sammlung, Level; eigener Wert und Rang | `Leaderboard.GetBoards/Updated` |
-| Einstellungen | Menü-Grösse, 3D-Vorschau, Tooltips, Benachrichtigungen, Begleiter anzeigen, Siegesanimation | `Battle.SetVictoryAnimation` (Rest nur lokal) |
+| Einstellungen | Menü-Grösse, 3D-Vorschau, Tooltips, Benachrichtigungen, Begleiter anzeigen, Siegesanimation, Kampf-Einladungen annehmen | `Battle.SetVictoryAnimation`, `Battle.SetInvitesEnabled` (Stand aus `Battle.GetState().invitesEnabled`; Rest nur lokal) |
 | Park | Park-Liste mit Besuchen und Rückkehr; Platz-Auswahl zum Ausstellen | `ParkController` (`getParkList`, `visit`, `returnToLobby`, `place`, `remove`, Signale `SlotSelected`, `Results`, `LocationChanged`) |
 
 Globale Meldungen (auch ohne offenes Fenster): `Inventory.Notice` und `Monetization.PurchaseResult` immer; Level-Aufstieg (`Leveling.LevelUp`),
@@ -197,7 +201,7 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 - **Kein Studio-Test.** Alle Layouts (Pixelmasse, besonders Handy quer) sind nach Rechnung gebaut, nicht gesehen.
 - Es gibt keinen Server-Speicher für Anzeige-Einstellungen; sie gelten nur pro Sitzung.
 - Die aktuelle Siegesanimation liefert der Server nicht (`Battle.GetState` enthält sie nicht): die Einstellung zeigt erst nach dem Speichern einen Haken.
-- `Lexicon.NewEntry`: Das Zieh-UI zeigt neue Einträge in seiner Enthüllung selbst; die Meldung des Menüs kann dann doppelt erscheinen (abschaltbar über "Benachrichtigungen"). Menü-Meldungen liegen unter dem Zieh-UI (DisplayOrder 10 gegen 20) und sind während der Enthüllung verdeckt.
+- `Lexicon.NewEntry`: Das Zieh-UI zeigt neue Einträge in seiner Enthüllung selbst; die Meldung des Menüs kann dann doppelt erscheinen (abschaltbar über "Benachrichtigungen"). Menü-Meldungen liegen seit der Fehler-Runde B über allen UIs (DisplayOrder 100) und sind auch während der Enthüllung sichtbar. STUDIO-TEST: verdecken sie dort wichtige Teile der Enthüllung?
 - Das Format von `blocked` in `Inventory.PreviewSell` ist nicht dokumentiert; der Client nutzt nur `count`, `total`, `currencyName`.
 - Die Form der abgeholten Listen im Saison-Zustand ist nicht festgelegt; `Util.hasClaimed` akzeptiert Listen und Tabellen.
 - Der Dialog (`Kit.confirm`) wächst mit seinem Inhalt (kein Scrollen). Lange Listen müssen im `build` in einen ScrollingFrame (so im Handelsfenster).

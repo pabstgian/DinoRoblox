@@ -12,6 +12,8 @@ Dienste:
 | `src/shared/Config/SeasonPass.luau` | Stufen, XP, Belohnungen, Saison-Kalender |
 
 **Stand:** Von Hand geschrieben und gegengelesen, **nicht in Studio gelaufen** (kein Luau-Compiler vorhanden).
+Abgeglichen mit dem Code am 07.12.2026 (Fehler-Runde Teil A): Kauf-Fenster `promptedAt` (Agent 35),
+Gegenprüfung nach dem Kauf und bestätigter Besitz für Plätze, neue Inventar- und Saison-Pass-Werte.
 
 ---
 
@@ -20,7 +22,10 @@ Dienste:
 - Der Client kann **nie** "gekauft" melden. Es gibt kein Remote, das etwas gutschreibt. Der Client darf nur
   um ein Kauf-Fenster bitten (`RequestPurchase`); geöffnet wird es vom Server.
 - **Gamepass-Besitz** kommt nur von Roblox: `UserOwnsGamePassAsync` beim Beitritt und das Server-Ereignis
-  `PromptGamePassPurchaseFinished`.
+  `PromptGamePassPurchaseFinished`. Das Ereignis gilt als fälschbar (docs/systeme/Sicherheit.md, S1): Es
+  zählt nur nach einem Kauf-Fenster, das der Server selbst geöffnet hat, und nur für die Sitzung.
+  **Dauerhafte Wirkungen** (Inventar- und Begleiter-Plätze im Spielstand) gibt es nur, wenn
+  `UserOwnsGamePassAsync` den Besitz bestätigt hat (`state.confirmed`).
 - **Dev-Products** werden nur in `MarketplaceService.ProcessReceipt` gutgeschrieben. Es gibt im ganzen Spiel
   genau **einen** Handler (in `MonetizationService:Init()`). Kein anderer Dienst darf `ProcessReceipt` setzen.
 - Gutschrift über `Data.processReceipt(player, purchaseId, grant)`: pro `PurchaseId` genau einmal, Belohnung
@@ -35,12 +40,12 @@ Dienste:
 | Schlüssel | Name | Wirkung | Wer wendet an | Preis (Anzeige) |
 |---|---|---|---|---|
 | `Luck2x` | 2× Glück | Glück × `Luck.gamepassMultiplier` (2) | DrawService (`ownsPass`) | 499 |
-| `InventorySlots` | Mehr Inventarplätze | +`Draw.inventory.gamepassExtraSlots` (100) | **MonetizationService** (`setInventorySlots`) | 199 |
+| `InventorySlots` | Mehr Inventarplätze | +`Draw.inventory.gamepassExtraSlots` (150; Basis `startSlots` 100, also 250) | **MonetizationService** (`setInventorySlots`, nur bei bestätigtem Besitz) | 199 |
 | `VipLounge` | VIP-Lounge | Zugang zur Lounge | Lobby über `MonetizationService.hasVip(player)` | 299 |
 | `TripleOpen` | Triple Open | 3 Karten pro Zug | DrawService (`ownsPass`) | 399 |
 | `AutoOpen` | Auto Open | zieht automatisch weiter | DrawService (`ownsPass`) | 299 |
 | `FastOpen` | Fast Open | 1 s statt 3 s pro Zug | DrawService (`ownsPass`) | 249 |
-| `CompanionSlots5` | 5 Begleiter-Slots | insgesamt 5 Slots | **MonetizationService** (`setCompanionSlots`) | 99 |
+| `CompanionSlots5` | 5 Begleiter-Slots | insgesamt 5 Slots | **MonetizationService** (`setCompanionSlots`) und CompanionService (`ownsPassConfirmed`), nur bei bestätigtem Besitz | 99 |
 | `CompanionSlots10` | 10 Begleiter-Slots | insgesamt 10 Slots | **MonetizationService** | 249 |
 | `CompanionSlots20` | 20 Begleiter-Slots | insgesamt 20 Slots | **MonetizationService** | 499 |
 
@@ -48,15 +53,32 @@ Begleiter-Slots: die **höchste** besessene Stufe zählt (nicht addiert), ohne P
 
 ### Besitz-Abfrage
 
+Zustand pro Spieler (nur im Arbeitsspeicher): `owned` (besessen), `checked` (sichere Antwort von
+`UserOwnsGamePassAsync`), `confirmed` (`UserOwnsGamePassAsync` meldete "besessen"), `promptedAt`
+(Schlüssel → `os.clock()`, wann der Server das Kauf-Fenster geöffnet hat), `simulated` (Studio-Test).
+
 1. Beim Beitritt: für jeden Gamepass mit echter ID gleichzeitig `UserOwnsGamePassAsync`, je bis 4 Versuche
-   (Wartezeit 1, 2, 4 s). Ergebnis im Arbeitsspeicher (Cache).
+   (Wartezeit 1, 2, 4 s). "Besessen" setzt `owned`, `checked` und `confirmed`.
 2. Scheitert eine Abfrage endgültig, gilt der Pass vorerst als nicht besessen; erneuter Versuch nach 60 s
    (höchstens 5-mal), sonst beim nächsten Beitritt.
 3. Sind alle Antworten da: `OwnershipLoaded(player)` feuert, Wirkungen werden angewendet.
-4. Kauf im Spiel: `PromptGamePassPurchaseFinished(player, id, true)` → Cache auf besessen, Wirkungen,
-   `PassChanged(player, key)`, Meldung an den Client.
+4. Kauf im Spiel (`onGamePassPurchaseFinished`):
+   - Argumente werden auf Typen geprüft (sie könnten vom Client stammen), unbekannte IDs und ID 0 ignoriert.
+   - `wasPurchased = false`: Meldung "Kauf abgebrochen.", der Merker `promptedAt` bleibt stehen.
+   - `wasPurchased = true` **und** der Server hat dieses Kauf-Fenster in den letzten 900 s geöffnet
+     (`promptedAt`, Konstante `GAMEPASS_PROMPT_WINDOW_SECONDS`; ein Fenster = eine Gutschrift): `owned` für die
+     Sitzung, `PassChanged`, Meldung an den Client. Danach fragt `verifyPurchase` Roblox nach 3, 15, 60 und
+     180 s (`ownershipCheck.purchaseVerifyDelays`). Erst bei "besessen" kommen Inventar- und Begleiter-Plätze.
+   - `wasPurchased = true` **ohne** Server-Fenster: Warnung im Log, Nachfrage bei `UserOwnsGamePassAsync`
+     (höchstens alle 10 s pro Spieler), nur bei "besessen" Gutschrift, sonst Meldung "Der Kauf konnte nicht
+     bestätigt werden …".
 5. `PassChanged` feuert auch, wenn die Abfrage beim Beitritt einen Pass findet (vorher lieferte `ownsPass`
    false). Wer Werte zwischenspeichert, sollte darauf hören.
+6. `ownsPass` = `owned` (Sitzungs-Wirkungen: 2× Glück, Öffnen-Pässe, VIP). `ownsPassConfirmed` = `owned`
+   und `confirmed` (Plätze im Spielstand, die nie schrumpfen).
+
+STUDIO-TEST: `UserOwnsGamePassAsync` merkt sich Antworten. Ob es nach einem Kauf im selben Server schon
+"besessen" meldet, ist ungeprüft. Wenn nicht, kommen die Plätze erst beim nächsten Beitritt.
 
 ### Platzhalter-ID 0
 
@@ -72,7 +94,8 @@ Wirkt nur, wenn `RunService:IsStudio()` **und** `enabled = true`:
   Verlassen als gekauft, Dev-Product wird über den normalen Beleg-Weg mit `PurchaseId = "STUDIO_<GUID>"`
   gutgeschrieben (wird gespeichert!).
 
-Begleiter-Slots werden im Studio-Testmodus nie verkleinert.
+Begleiter-Slots werden im Studio-Testmodus nie verkleinert. Im Studio-Testmodus gilt simulierter oder in
+`ownedPasses` eingetragener Besitz auch als bestätigt.
 
 ---
 
@@ -171,27 +194,30 @@ Die Seltenheits-Chancen gelten in allen drei Portalen gleich (Portale unterschei
 
 ### Stufen und XP
 
-50 Stufen. Stufe n braucht `100 + 10 × (n-1)` XP, gesamt 17'250 XP. 50 Pass-XP pro Sieg (Kampf ruft
-`MonetizationService.addSeasonXp(player, Config.SeasonPass.xpPerWin)`), also 345 Siege für Stufe 50.
+50 Stufen. Stufe n braucht `100 + 4 × (n-1)` XP (`xpPerTier`, growth bis 07.12.2026: 10), gesamt 9'900 XP
+(vorher 17'250). 50 Pass-XP pro Sieg, 15 pro Niederlage, 60 pro gewonnenem Boss-Raid
+(`Battle.bossRaid.rewards.seasonPassXp`); der Kampf ruft `MonetizationService.addSeasonXp`. Also 198 Siege
+für Stufe 50 (vorher 345). Unbelohnte Kämpfe (Aufgabe, AFK, Tagesgrenzen, siehe docs/systeme/Battle.md 5.1)
+bringen keine Pass-XP.
 
 ### Belohnungen
 
 | Stufe | XP gesamt | Siege (à 50) | Gratis (bewusst schwach) | Premium |
 |---|---|---|---|---|
 | 1–4, 6–9, … (sonst) | | | – | 75 Fossilien |
-| 5 | 600 | 12 | 25 Fossilien | 1× Glückstrank |
-| 10 | 1'450 | 29 | 40 Fossilien | Kleines Pack (als 600 Fossilien) |
-| 12 | 1'860 | 38 | – | +10 Inventarplätze |
-| 15 | 2'550 | 51 | 40 Fossilien | 2× Glückstrank |
-| 20 | 3'900 | 78 | 60 Fossilien | 2× Kleines Pack (als 1'200 Fossilien) |
-| 24 | 5'160 | 104 | – | +10 Inventarplätze |
-| 25 | 5'500 | 110 | 1× Glückstrank | Grosses Pack (als 2'500 Fossilien) |
-| 30 | 7'350 | 147 | 60 Fossilien | 3× Glückstrank |
-| 35 | 9'450 | 189 | 80 Fossilien | Grosses Pack (als 2'500 Fossilien) |
-| 36 | 9'900 | 198 | – | +10 Inventarplätze |
-| 40 | 11'800 | 236 | 80 Fossilien | 2× Grosses Pack (als 5'000 Fossilien) |
-| 45 | 14'400 | 288 | 100 Fossilien | 5× Glückstrank |
-| 50 | 17'250 | 345 | Trophäe `SeasonFree_<Saison>` | Mega-Pack (als 10'000 Fossilien) |
+| 5 | 540 | 11 | 25 Fossilien | 1× Glückstrank |
+| 10 | 1'180 | 24 | 40 Fossilien | Kleines Pack (als 600 Fossilien) |
+| 12 | 1'464 | 30 | – | +10 Inventarplätze |
+| 15 | 1'920 | 39 | 40 Fossilien | 2× Glückstrank |
+| 20 | 2'760 | 56 | 60 Fossilien | 2× Kleines Pack (als 1'200 Fossilien) |
+| 24 | 3'504 | 71 | – | +10 Inventarplätze |
+| 25 | 3'700 | 74 | 1× Glückstrank | Grosses Pack (als 2'500 Fossilien) |
+| 30 | 4'740 | 95 | 60 Fossilien | 3× Glückstrank |
+| 35 | 5'880 | 118 | 80 Fossilien | Grosses Pack (als 2'500 Fossilien) |
+| 36 | 6'120 | 123 | – | +10 Inventarplätze |
+| 40 | 7'120 | 143 | 80 Fossilien | 2× Grosses Pack (als 5'000 Fossilien) |
+| 45 | 8'460 | 170 | 100 Fossilien | 5× Glückstrank |
+| 50 | 9'900 | 198 | Trophäe `SeasonFree_<Saison>` | Mega-Pack (als 10'000 Fossilien) |
 
 Summe Gratis: 485 Fossilien, 1 Trank, 1 Trophäe. Summe Premium (zusätzlich): 2'775 + 21'800 = 24'575
 Fossilien, 11 Tränke, +30 Inventarplätze. Premium-Spieler holen beide Spuren ab.
@@ -260,6 +286,7 @@ Premium kaufen: `Monetization.RequestPurchase("SeasonPassPremium")`.
 | `MonetizationService.PassChanged` | Vertrag. `(player, key)` nach Kauf im Spiel und wenn die Beitritts-Abfrage einen Pass findet |
 | `MonetizationService.addSeasonXp(player, amount)` | Vertrag. Leitet an `SeasonPassService.addXp` weiter. Rückgabe `(ok, code)` |
 | `MonetizationService.hasVip(player)` | VIP-Lounge (Lobby, Agent 27) |
+| `MonetizationService.ownsPassConfirmed(player, key)` | Besitz von Roblox bestätigt (`UserOwnsGamePassAsync`). Für dauerhafte Wirkungen; CompanionService nutzt es für die Begleiter-Plätze |
 | `MonetizationService.OwnershipLoaded`, `isOwnershipLoaded(player)` | Beitritts-Abfrage fertig |
 | `MonetizationService.getLuckPotionId()`, `isLuckPotionActive(player)` | Glückstrank (für DrawService) |
 | `MonetizationService.refreshEffects(player)` | Inventar-/Begleiter-Plätze neu anwenden (idempotent) |
@@ -271,7 +298,8 @@ Premium kaufen: `Monetization.RequestPurchase("SeasonPassPremium")`.
 dieser Dienst automatisch diese ID.
 
 **Für Begleiter (Agent 21):** Die Slot-Zahl im Spielstand (`profile.companionSlots`) setzt dieser Dienst.
-`CompanionService.getSlots` kann sie einfach lesen.
+`CompanionService.getSlots` kann sie einfach lesen. `CompanionService.computeMaxSlots` hebt sie selbst nur
+über `ownsPassConfirmed` an (Fallback `ownsPass`, falls die Funktion fehlt).
 
 ---
 
@@ -295,6 +323,8 @@ dieser Dienst automatisch diese ID.
 | Glückstrank-ID im Spielstand | `"LuckPotion"` | `Monetization.luckPotionId` |
 | Ersatz bei doppeltem Premium-Kauf | 20'000 Fossilien | `Monetization.duplicatePremiumCompensation` |
 | Gamepass-Abfrage | 4 Versuche (1/2/4 s), Neuversuch nach 60 s, höchstens 5-mal | `Monetization.ownershipCheck` |
+| Gegenprüfung nach einem Kauf im Spiel | nach 3, 15, 60, 180 s | `Monetization.ownershipCheck.purchaseVerifyDelays` |
+| Kauf-Fenster gilt als erwartet | 900 s nach `RequestPurchase` | `MonetizationService` (`GAMEPASS_PROMPT_WINDOW_SECONDS`) |
 | Gültigkeit der Chancen-Anzeige vor dem Kauf | 600 s | `Monetization.oddsConfirmWindowSeconds` |
 | Welche Käufe Chancen zeigen | siehe Abschnitt 4 | `Monetization.oddsEffects` |
 | Studio-Testmodus | aus | `Monetization.studioTest` |
@@ -307,7 +337,9 @@ dieser Dienst automatisch diese ID.
 | Verlauf abgeschlossener Saisons | letzte 20 | `SeasonPassService` (`HISTORY_MAX`) |
 | Prüfintervall Saisonwechsel | 15 s | `SeasonPassService` (`ROLLOVER_CHECK_SECONDS`) |
 | Höchste Pass-XP pro Aufruf | 100'000 | `SeasonPassService` (`MAX_XP_PER_CALL`) |
-| Rate-Limits | Kauf 1/s, Chancen 4/s, Status 2/s, Trank 1/s, Abholen 5/s, Alle abholen 1/s | Dienste |
+| Rate-Limits | Kauf 1/s, Chancen 4/s, Status 2/s, Trank 1/s, Abholen 5/s, Alle abholen 1/s, Saison-Status 2/s; Kauf-Ereignis ohne Fenster bzw. mit unbekannter ID: Nachfrage/Log höchstens 0,1/s | Dienste |
+| Pass-XP pro Stufe | `100 + 4 × (Stufe - 1)`, gesamt 9'900 | `SeasonPass.xpPerTier` |
+| Pass-XP pro Kampf | Sieg 50, Niederlage 15, Boss-Raid-Sieg 60 | `SeasonPass.xpPerWin/xpPerLoss`, `Battle.bossRaid.rewards.seasonPassXp` |
 
 ---
 
@@ -316,7 +348,7 @@ dieser Dienst automatisch diese ID.
 | # | Test | Erwartet |
 |---|---|---|
 | 1 | Start mit allen IDs 0 | je eine Warnung pro Pass/Produkt, nichts kaufbar, `ownsPass` immer false |
-| 2 | `studioTest.enabled = true`, `ownedPasses = { InventorySlots = true, CompanionSlots10 = true }` | Inventar 150, Begleiter-Slots 10; erneut beitreten: weiterhin 150/10 (nicht 250) |
+| 2 | `studioTest.enabled = true`, `ownedPasses = { InventorySlots = true, CompanionSlots10 = true }` | Inventar 250 (100 + 150), Begleiter-Slots 10; erneut beitreten: weiterhin 250/10 (nicht 400) |
 | 3 | Studio-Test: `RequestPurchase("LuckPotion30")` zweimal | 1. Antwort `oddsRequired` mit Chancen, 2. `simulated`; Trank 30 Min.; nochmals kaufen: 60 Min. |
 | 4 | Studio-Test: `RequestPurchase("FossilsSmall")` | +1'500 Fossilien genau einmal, gespeichert |
 | 5 | Echte Test-IDs, Dev-Product kaufen, Server während des Speicherns stoppen | Gutschrift genau einmal (beim nächsten Beitritt) |
@@ -324,3 +356,5 @@ dieser Dienst automatisch diese ID.
 | 7 | `SeasonPass.schedule.firstSeasonStartUnix` um 56 Tage zurück, Server neu | alte Saison abgeschlossen, offene Belohnungen gutgeschrieben, XP 0, Premium aus, Verlauf in `extra.SeasonPass.history` |
 | 8 | Client feuert `ClaimTier` mit Stufe 50 ohne XP | `notReached` |
 | 9 | `MonetizationService.addSeasonXp(player, 50)` | `XpGained` und `State` beim Client |
+| 10 | Echte Test-ID, Inventar-Pass im Spiel kaufen | Sitzungs-Wirkung sofort; Plätze nach der Gegenprüfung (≤ 180 s) oder erst beim nächsten Beitritt (Log-Warnung "nicht bestätigt") |
+| 11 | Echte Test-ID, `SignalPromptGamePassPurchaseFinished(player, id, true)` ohne `RequestPurchase` | Warnung im Log, kein Pass (Sicherheit.md D5) |

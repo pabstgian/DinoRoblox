@@ -136,7 +136,7 @@ local invites: { [Player]: any } = {}
 -- Kampf endet (abgelehnt, zurückgezogen, abgelaufen). Vorher liess sich mit Einladen und Zurückziehen
 -- im Wechsel ein Fenster pro halbe Sekunde beim Ziel öffnen.
 local inviteBlockedUntil: { [Player]: { [number]: number } } = {}
-local INVITE_REPEAT_BLOCK_SECONDS = 30
+-- Sperrzeit: Config.Battle.friendInvite.repeatBlockSeconds (bis 07.12.2026 Konstante hier, 30 s).
 
 --- Raid-Warteraum (einer pro Server).
 local raidLobby: { players: { Player }, startsClock: number?, startsAt: number? } = {
@@ -484,6 +484,11 @@ local function removeFromQueue(player: Player): boolean
 	return true
 end
 
+--- Fehler-Runde 07.12.2026: nimmt der Spieler Kampf-Einladungen an? (Einstellung im Profil, fehlt = an)
+local function invitesEnabled(player: Player): boolean
+	return Data.getSetting(player, BattleConfig.friendInvite.settingKey) ~= false
+end
+
 --- Schliesst eine Einladung und sagt beiden Seiten, warum.
 local function closeInvite(invite: any, code: string)
 	if invites[invite.from] == invite then
@@ -495,7 +500,7 @@ local function closeInvite(invite: any, code: string)
 		blocked = {}
 		inviteBlockedUntil[invite.from] = blocked
 	end
-	blocked[invite.to.UserId] = os.clock() + INVITE_REPEAT_BLOCK_SECONDS
+	blocked[invite.to.UserId] = os.clock() + (tonumber(BattleConfig.friendInvite.repeatBlockSeconds) or 30)
 	local info = {
 		fromUserId = invite.from.UserId,
 		toUserId = invite.to.UserId,
@@ -618,12 +623,94 @@ end
 -- Kampf-Sitzung: Ende und Belohnungen
 ---------------------------------------------------------------------------
 
+--- UTC-Tag für die Tageszähler (Config.Battle.dailyLimits).
+local function currentDay(): number
+	return math.floor(os.time() / 86400)
+end
+
+--[[
+	Fehler-Runde 07.12.2026 (docs/systeme/Sicherheit.md): Tageszähler für belohnte Kämpfe.
+	bucket = "pairs" (key = UserId des Gegners als Text), "bot" oder "raid"; limit aus Config.Battle.dailyLimits.
+	Rückgabe true: Belohnung erlaubt, der Zähler ist schon erhöht. false: Grenze erreicht (oder Fehler).
+	Neuer UTC-Tag: alle Zähler auf 0. Wartet nicht (Data.update).
+]]
+local function claimDailyReward(player: Player, bucket: string, key: string?, limit: any): boolean
+	if type(limit) ~= "number" or limit ~= limit or limit < 0 then
+		return true -- keine gültige Grenze: nicht begrenzen
+	end
+	local day = currentDay()
+	local ok, allowed = Data.update(player, function(profile: any): boolean
+		local daily = profile.battle.daily
+		if type(daily) ~= "table" or type(daily.pairs) ~= "table" then
+			daily = { day = day, pairs = {}, bot = 0, raid = 0 }
+			profile.battle.daily = daily
+		end
+		if daily.day ~= day then
+			daily.day = day
+			daily.pairs = {}
+			daily.bot = 0
+			daily.raid = 0
+		end
+		if bucket == "pairs" then
+			if type(key) ~= "string" then
+				return false
+			end
+			local count = tonumber(daily.pairs[key]) or 0
+			if count >= limit then
+				return false
+			end
+			daily.pairs[key] = count + 1
+		else
+			local count = tonumber(daily[bucket]) or 0
+			if count >= limit then
+				return false
+			end
+			daily[bucket] = count + 1
+		end
+		return true
+	end)
+	return ok == true and allowed == true
+end
+
+--- Der echte Gegner im 1v1 (Teilnehmer der anderen Seite), nil bei Bot-Gegner oder im Raid.
+local function opponentOf(session: any, participant: any): any
+	if session.mode == MODE_RAID then
+		return nil
+	end
+	for _, other in session.participants do
+		if other ~= participant and other.side ~= participant.side then
+			return other
+		end
+	end
+	return nil
+end
+
+--[[
+	Fehler-Runde 07.12.2026: Sieg, weil der Gegner aufgab, ging oder nicht tippte (Config.Battle.afk).
+	forfeitGivesFullReward = false: Belohnung nur, wenn der Kampf lange genug lief UND der Sieger Schaden
+	gemacht hat (Config.Battle.forfeitReward). Sonst lässt sich mit einem Zweitkonto, das sofort aufgibt,
+	beliebig oft Belohnung abholen.
+]]
+local function forfeitWinRewarded(session: any, participant: any): boolean
+	if BattleConfig.forfeitGivesFullReward then
+		return true
+	end
+	local rule: any = BattleConfig.forfeitReward or {}
+	local elapsed = tonumber(session.battle.elapsed) or 0
+	local stats = participant.unit.stats or {}
+	local damage = tonumber(stats.damage) or 0
+	return elapsed >= (tonumber(rule.minSeconds) or 0) and damage >= (tonumber(rule.minDamage) or 0)
+end
+
 --[[
 	Verbucht Ergebnis und Belohnung eines Teilnehmers. Rechnet nichts selbst aus:
 	- Siege, Serie, Glücks-Siege: Data.recordBattleResult (das Glück liest DrawService daraus)
 	- Zweitwährung: Data.addCurrency mit dem Betrag aus Config.Economy / Config.Battle.bossRaid
 	- Dino-XP: LevelingService.addXp, genau einmal pro Team-Dino und Kampf
 	- Pass-XP: MonetizationService.addSeasonXp
+	Fehler-Runde 07.12.2026: vorher wird geprüft, ob der Kampf belohnt werden darf (Sieg durch Aufgabe/AFK,
+	Tagesgrenzen pro Gegner, für Bots und für Raids). Wenn nicht, zählt das Ergebnis für Siege/Niederlagen,
+	bringt aber nichts (auch keinen Glücks-Sieg, die Siegesserie bleibt stehen). rewards.noReward = Textcode.
 	Wartet nicht. `rewards` wird für die Ergebnis-Nachricht gefüllt.
 ]]
 local function grantRewards(session: any, participant: any, won: boolean, reason: string, rewards: { [string]: any })
@@ -633,8 +720,43 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	end
 	local isRaid = session.mode == MODE_RAID
 	local raid = BattleConfig.bossRaid
+	local limits = BattleConfig.dailyLimits
+	local opponent = opponentOf(session, participant)
 
-	local options: { [string]: boolean }? = nil
+	-- 1. Darf dieser Kampf belohnt werden?
+	local eligible: boolean
+	local noReward: string? = nil
+	if won then
+		local byForfeit = reason == EndReason.Forfeit or (opponent ~= nil and opponent.afk == true)
+		eligible = not byForfeit or forfeitWinRewarded(session, participant)
+		if not eligible then
+			noReward = "opponentLeftNoReward"
+		end
+	else
+		-- Wer aufgibt, geht oder nicht tippt, bekommt nur die Niederlage (Config.Battle.forfeit).
+		eligible = not participant.forfeited or BattleConfig.forfeit.loserGetsRewards
+	end
+	if eligible and type(limits) == "table" then
+		local allowed: boolean
+		local code: string
+		if isRaid then
+			allowed = claimDailyReward(player, "raid", nil, limits.raidBattles)
+			code = "limitRaid"
+		elseif opponent ~= nil then
+			allowed = claimDailyReward(player, "pairs", tostring(opponent.userId), limits.perOpponent)
+			code = "limitOpponent"
+		else
+			allowed = claimDailyReward(player, "bot", nil, limits.botBattles)
+			code = "limitBot"
+		end
+		if not allowed then
+			eligible = false
+			noReward = code
+		end
+	end
+
+	-- 2. Ergebnis verbuchen. Ein unbelohnter Sieg zählt nur als Sieg (kein Glück, Serie bleibt stehen).
+	local options: { [string]: boolean } = { countsForRecord = true, countsForStreak = true, countsForLuck = true }
 	if isRaid then
 		options = {
 			countsForRecord = raid.rewards.countsForRecord,
@@ -642,15 +764,19 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 			countsForLuck = raid.rewards.countsForLuck,
 		}
 	end
+	if won and not eligible then
+		options.countsForLuck = false
+		options.countsForStreak = false
+	end
 	local recorded = Data.recordBattleResult(player, won, options)
 	if not recorded then
 		return
 	end
 
+	-- 3. Belohnung
 	local currency, xp, seasonXp = 0, 0, 0
-	if won then
-		-- Der Gegner hat aufgegeben oder ist gegangen: volle Belohnung (Config.Battle.forfeitGivesFullReward).
-		if reason ~= EndReason.Forfeit or BattleConfig.forfeitGivesFullReward then
+	if eligible then
+		if won then
 			if isRaid then
 				currency = raid.rewards.currency
 				xp = raid.rewards.xpPerDino
@@ -660,9 +786,7 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 				xp = Config.Economy.xpPerWin
 				seasonXp = Config.SeasonPass.xpPerWin
 			end
-		end
-	elseif not participant.forfeited or BattleConfig.forfeit.loserGetsRewards then
-		if isRaid then
+		elseif isRaid then
 			xp = raid.xpPerDinoOnLoss
 		else
 			currency = Config.Economy.currencyPerLoss
@@ -697,7 +821,8 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	rewards.currency = currency
 	rewards.xpPerDino = xp
 	rewards.seasonXp = seasonXp
-	rewards.countsForLuck = won and (not isRaid or raid.rewards.countsForLuck == true)
+	rewards.countsForLuck = won and options.countsForLuck == true
+	rewards.noReward = noReward
 	local profile = Data.getProfile(player)
 	if profile ~= nil then
 		rewards.winStreak = profile.battle.winStreak
@@ -748,8 +873,15 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 	end
 
 	local message: string? = nil
+	local opponent = opponentOf(session, participant)
 	if reason == EndReason.Aborted then
 		message = text("aborted")
+	elseif participant.afk == true then
+		message = text("afkLoss")
+	elseif type(rewards.noReward) == "string" then
+		message = text(rewards.noReward)
+	elseif won == true and opponent ~= nil and opponent.afk == true then
+		message = text("opponentAfk")
 	elseif reason == EndReason.Forfeit and won == true then
 		message = text("opponentLeft")
 	end
@@ -763,6 +895,7 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 		yourSide = participant.side,
 		won = won == true,
 		forfeited = participant.forfeited,
+		afk = participant.afk == true,
 		duration = math.floor(battle.elapsed + 0.5),
 		message = message,
 		victoryAnimation = session.victoryAnimation,
@@ -784,6 +917,36 @@ local function finishSession(session: any)
 	local winnerSide: number = battle.winnerSide or 0
 	local reason: string = battle.endReason or EndReason.Aborted
 
+	-- Fehler-Runde 07.12.2026: "Kein Tippen" zählt wie Aufgabe (Config.Battle.afk). Normalangriffe laufen
+	-- von selbst, darum kann auch ein untätiger Spieler gewinnen. Er bekommt die Niederlage ohne Belohnung.
+	-- Im 1v1 gewinnt dann der Gegner, falls der getippt hat (wie bei Aufgabe: Config.Battle.forfeitReward).
+	local afkRule = BattleConfig.afk
+	if type(afkRule) == "table" and winnerSide ~= 0 and (tonumber(battle.elapsed) or 0) >= (tonumber(afkRule.minBattleSeconds) or 0) then
+		local minInputs = tonumber(afkRule.minInputs) or 1
+		for _, participant in session.participants do
+			if not participant.settled and not participant.forfeited and (participant.inputs or 0) < minInputs then
+				participant.afk = true
+				participant.forfeited = true
+			end
+		end
+		if session.mode ~= MODE_RAID then
+			local winnerActive, otherActive = false, false
+			for _, participant in session.participants do
+				if not participant.forfeited then
+					if participant.side == winnerSide then
+						winnerActive = true
+					else
+						otherActive = true
+					end
+				end
+			end
+			if not winnerActive and otherActive then
+				winnerSide = 3 - winnerSide
+				battle.winnerSide = winnerSide
+			end
+		end
+	end
+
 	local winners: { Player } = {}
 	local losers: { Player } = {}
 	local summary: { any } = {}
@@ -800,6 +963,7 @@ local function finishSession(session: any)
 			side = participant.side,
 			won = outcomes[participant] == true,
 			forfeited = participant.forfeited,
+			afk = participant.afk == true,
 		})
 	end
 	session.victoryAnimation = victoryAnimationOf(winners[1])
@@ -823,7 +987,7 @@ end
 
 --[[
 	Ein Spieler gibt auf oder verlässt das Spiel. Seine Dinos gelten als K.O.
-	1v1: der Gegner gewinnt sofort (volle Belohnung). Raid: der Kampf läuft für die anderen weiter,
+	1v1: der Gegner gewinnt sofort (Belohnung nur nach Config.Battle.forfeitReward). Raid: der Kampf läuft für die anderen weiter,
 	dieser Spieler ist sofort draussen und bekommt die Niederlage.
 ]]
 local function removeParticipant(session: any, participant: any)
@@ -1103,6 +1267,9 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 				gone = false,
 				settled = false,
 				forfeited = false,
+				-- Fehler-Runde 07.12.2026: angenommene Eingaben (Tipp, Block, Super) für Config.Battle.afk.
+				inputs = 0,
+				afk = false,
 				anomalies = 0,
 				tapTracker = Combo.newTracker(antiCheat.sampleSize),
 				blockTracker = Combo.newTracker(antiCheat.sampleSize),
@@ -1321,6 +1488,9 @@ local function onTap(player: Player, battleId: any, patternId: any, circleIndex:
 	local now = Rules.now()
 	local effective, impossible = Combo.effectiveTime(tapTime, now, getPing(player))
 	local rating, offset, tooEarly = Engine.tap(battle, participant.unit, patternId, circleIndex, effective, now)
+	if rating ~= nil and not impossible and not tooEarly then
+		participant.inputs += 1
+	end
 	if impossible or tooEarly then
 		addAnomaly(participant)
 	end
@@ -1349,6 +1519,9 @@ local function onBlock(player: Player, battleId: any, pressTime: any)
 	local now = Rules.now()
 	local effective, impossible = Combo.effectiveTime(pressTime, now, getPing(player))
 	local code, offset = Engine.block(battle, participant.unit, effective, now)
+	if code ~= nil and code ~= Events.BlockCode.Locked and not impossible then
+		participant.inputs += 1
+	end
 	if impossible then
 		addAnomaly(participant)
 	end
@@ -1370,7 +1543,9 @@ local function onSuper(player: Player, battleId: any)
 	if session == nil then
 		return
 	end
-	Engine.useSuper(session.battle, participant.unit, Rules.now())
+	if Engine.useSuper(session.battle, participant.unit, Rules.now()) then
+		participant.inputs += 1
+	end
 end
 
 --- Aufgeben: der Gegner gewinnt. Danach eine kurze Sperre für die Suche.
@@ -1416,6 +1591,7 @@ local function onGetState(player: Player): { [string]: any }
 	result.teamOk = uids ~= nil
 	result.teamCode = code
 	result.teamMessage = message
+	result.invitesEnabled = invitesEnabled(player)
 	return result
 end
 
@@ -1551,13 +1727,17 @@ local function onInviteFriend(player: Player, targetUserId: any): { [string]: an
 	if sessionByPlayer[target] ~= nil then
 		return failure("inviteTargetBusy", target.DisplayName)
 	end
+	-- Fehler-Runde 07.12.2026: Einstellung "Kampf-Einladungen annehmen" des Ziels.
+	if not invitesEnabled(target) then
+		return failure("invitesDisabled", target.DisplayName)
+	end
 	-- Agent 35: Spam-Schutz, siehe inviteBlockedUntil.
 	local blocked = inviteBlockedUntil[player]
 	if blocked ~= nil then
 		local blockedUntil = blocked[target.UserId]
 		if blockedUntil ~= nil then
 			if os.clock() < blockedUntil then
-				return failure("rateLimited")
+				return failure("inviteBlocked", target.DisplayName)
 			end
 			blocked[target.UserId] = nil
 		end
@@ -1677,6 +1857,31 @@ local function onSetVictoryAnimation(player: Player, animationId: any): { [strin
 	return success({ message = text("animationSaved"), victoryAnimation = animationId })
 end
 
+--- Fehler-Runde 07.12.2026: Einstellung "Kampf-Einladungen annehmen" (Einstellungen-Fenster).
+--- Aus: offene Einladungen an diesen Spieler werden abgelehnt.
+local function onSetInvitesEnabled(player: Player, enabled: any): { [string]: any }
+	if type(enabled) ~= "boolean" then
+		return failure("invalidArgument")
+	end
+	-- Standard (an) nicht speichern: spart einen Eintrag in profile.settings.
+	local ok, err = Data.setSetting(player, BattleConfig.friendInvite.settingKey, if enabled then nil else false)
+	if not ok then
+		return failure(if err == "notLoaded" then "notLoaded" else "unknown")
+	end
+	if not enabled then
+		local affected: { any } = {}
+		for _, invite in invites do
+			if invite.to == player then
+				table.insert(affected, invite)
+			end
+		end
+		for _, invite in affected do
+			closeInvite(invite, "inviteDeclined")
+		end
+	end
+	return success({ message = text(if enabled then "invitesOn" else "invitesOff"), invitesEnabled = enabled })
+end
+
 ---------------------------------------------------------------------------
 -- Spieler geht, Server fährt herunter
 ---------------------------------------------------------------------------
@@ -1684,7 +1889,7 @@ end
 --[[
 	Spieler verlässt das Spiel (PlayerRemoving) oder sein Spielstand wird freigegeben
 	(Data.ProfileReleasing, letzte Gelegenheit für Änderungen). Wartet nicht: so wird die Niederlage
-	noch verbucht, und der Gegner gewinnt mit voller Belohnung.
+	noch verbucht, und der Gegner gewinnt (Belohnung nur nach Config.Battle.forfeitReward).
 ]]
 local function handlePlayerGone(player: Player)
 	removeFromQueue(player)
@@ -1809,6 +2014,7 @@ function BattleService:Start()
 	bindFunction(RF.JoinRaid, "lobby", onJoinRaid)
 	bindFunction(RF.LeaveRaid, "lobby", onLeaveRaid)
 	bindFunction(RF.SetVictoryAnimation, "lobby", onSetVictoryAnimation)
+	bindFunction(RF.SetInvitesEnabled, "lobby", onSetInvitesEnabled)
 
 	-- Attribut "InBattle" hat von Anfang an einen Wert (false), nicht erst nach dem ersten Kampf.
 	for _, player in Players:GetPlayers() do

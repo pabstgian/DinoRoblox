@@ -144,7 +144,7 @@ local DataConfig = {
 	-- Grenzen der Daten
 	-----------------------------------------------------------------------
 	--- Inventarplätze eines neuen Profils. Shared.Config: Draw.inventory.startSlots
-	DefaultInventorySlots = fromShared(50, "Draw", "inventory", "startSlots") :: number,
+	DefaultInventorySlots = fromShared(100, "Draw", "inventory", "startSlots") :: number,
 	--- Technische Obergrenze der Inventarplätze (DataStore-Grösse, siehe docs/speichern.md).
 	MaxInventorySlots = 5000,
 	--- Höchstzahl Dinos pro addDinos/exchange-Aufruf.

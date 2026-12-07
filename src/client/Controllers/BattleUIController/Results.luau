@@ -24,6 +24,18 @@ local TS = Settings.textSize
 local Results = {}
 Results.__index = Results
 
+--- Sound über den SoundController (verzögert, pcall). Fehlt er oder ist der Platz leer: still.
+local function playSound(key: string)
+	local controllers = script.Parent and script.Parent.Parent
+	local module = controllers and controllers:FindFirstChild("SoundController")
+	if module ~= nil and module:IsA("ModuleScript") then
+		local ok, sound = pcall(require, module :: ModuleScript)
+		if ok and type(sound) == "table" and type(sound.play) == "function" then
+			pcall(sound.play, key)
+		end
+	end
+end
+
 local REASON_TEXT: { [string]: string } = {
 	[Events.EndReason.KO] = T.reasonKO,
 	[Events.EndReason.Forfeit] = T.reasonForfeit,
@@ -157,6 +169,8 @@ function Results:show(result: any)
 		local modeDef = (Config.Battle.modes :: any)[modeKey]
 		local noReward = if modeDef ~= nil and modeDef.rewards == false then T.rewardNoneFriendly else T.rewardNone
 		line(rewardsBox, noReward, C.textDim, order)
+	else
+		playSound("reward")
 	end
 
 	-- Kampfwerte

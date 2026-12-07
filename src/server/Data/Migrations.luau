@@ -153,6 +153,19 @@ local function sanitize(data: any, notes: { string })
 	battle.winStreak = clampInteger(battle.winStreak, 0, Config.MaxSafeInteger, 0)
 	battle.bestWinStreak = clampInteger(battle.bestWinStreak, 0, Config.MaxSafeInteger, 0)
 	battle.luckWins = clampInteger(battle.luckWins, 0, Config.MaxSafeInteger, 0)
+	-- Tageszähler (neu seit 07.12.2026; ältere Profile bekommen ihn per reconcile mit day = 0).
+	-- Nur Text-Schlüssel mit Zahl >= 0 behalten. Ein alter Tag wird erst beim nächsten Kampf zurückgesetzt.
+	local daily = battle.daily
+	daily.day = clampInteger(daily.day, 0, Config.MaxSafeInteger, 0)
+	daily.bot = clampInteger(daily.bot, 0, Config.MaxSafeInteger, 0)
+	daily.raid = clampInteger(daily.raid, 0, Config.MaxSafeInteger, 0)
+	for key, count in daily.pairs do
+		if type(key) ~= "string" or type(count) ~= "number" then
+			daily.pairs[key] = nil
+		else
+			daily.pairs[key] = clampInteger(count, 0, Config.MaxSafeInteger, 0)
+		end
+	end
 
 	local seasonPass = data.seasonPass
 	seasonPass.xp = clampInteger(seasonPass.xp, 0, Config.MaxSeasonXp, 0)

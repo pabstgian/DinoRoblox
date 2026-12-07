@@ -16,6 +16,7 @@
 	                                      grid = {cell = Vector2, gap, ha}, onClick = function
 	  Kit.getGui()                        ScreenGui "DinoMenus" (wird beim ersten Aufruf angelegt)
 	  Kit.getLayer("hud"|"windows"|"overlay"|"toasts"|"tooltip")   Ebene (Frame) im ScreenGui
+	                                      ("toasts" liegt im eigenen ScreenGui "DinoToasts", DisplayOrder 100)
 	  Kit.window(opts)                    Fenster mit Titel und Schliessen-Knopf  -> Window
 	  Kit.button(opts)                    Knopf (primary/secondary/success/danger/ghost)  -> TextButton
 	  Kit.setButton(btn, {text, enabled, style})
@@ -107,6 +108,10 @@ end
 local guiRoot: ScreenGui? = nil
 local rootFrame: Frame? = nil
 local uiScale: UIScale? = nil
+-- Eigenes ScreenGui für Meldungen (Toasts), damit sie über Zieh- und Kampf-UI liegen (Fehler-Runde B, V5).
+local toastGui: ScreenGui? = nil
+local toastRoot: Frame? = nil
+local toastScale: UIScale? = nil
 local layerFrames: { [string]: Frame } = {}
 local currentScale = 1
 local viewportSize = Vector2.new(1280, 720)
@@ -138,6 +143,12 @@ local function updateScale()
 	currentScale = scale
 	scaleObj.Scale = scale
 	root.Size = UDim2.fromScale(1 / scale, 1 / scale)
+	local tRoot = toastRoot
+	local tScale = toastScale
+	if tRoot and tScale then
+		tScale.Scale = scale
+		tRoot.Size = UDim2.fromScale(1 / scale, 1 / scale)
+	end
 	viewportSize = Vector2.new(screen.X / scale, screen.Y / scale)
 	for _, callback in viewportCallbacks do
 		task.spawn(callback, viewportSize)
@@ -318,7 +329,20 @@ function Kit.new(className: string, props: { [string]: any }?, parent: Instance?
 		addGrid(inst, p.grid)
 	end
 	if p.onClick and inst:IsA("GuiButton") then
-		inst.Activated:Connect(p.onClick)
+		local onClick = p.onClick
+		inst.Activated:Connect(function(...)
+			-- Klick-Sound: SoundController (Config/Sounds "click"), verzögert und in pcall; fehlt er: still.
+			local client = script.Parent and script.Parent.Parent
+			local controllers = client and client:FindFirstChild("Controllers")
+			local soundModule = controllers and controllers:FindFirstChild("SoundController")
+			if soundModule ~= nil and soundModule:IsA("ModuleScript") then
+				local ok, sound = pcall(require, soundModule :: ModuleScript)
+				if ok and type(sound) == "table" and type(sound.click) == "function" then
+					pcall(sound.click)
+				end
+			end
+			onClick(...)
+		end)
 	end
 	if parent then
 		inst.Parent = parent
@@ -614,6 +638,30 @@ local function ensureGui(): ScreenGui
 	uiScale = scaleObj
 	table.clear(layerFrames)
 
+	-- Meldungen (Toasts) in einem eigenen ScreenGui ganz oben (Theme.toastDisplayOrder = 100), damit Level-Up,
+	-- Kauf-Ergebnis usw. auch über dem Zieh-Fenster und dem Kampf sichtbar sind (ABGLEICH V5).
+	local oldToastGui = toastGui
+	if oldToastGui then
+		oldToastGui:Destroy()
+	end
+	local tGui = Instance.new("ScreenGui")
+	tGui.Name = "DinoToasts"
+	tGui.ResetOnSpawn = false
+	tGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	tGui.DisplayOrder = Theme.toastDisplayOrder
+	tGui.Parent = playerGui
+	local tRoot = Instance.new("Frame")
+	tRoot.Name = "Root"
+	tRoot.BackgroundTransparency = 1
+	tRoot.BorderSizePixel = 0
+	tRoot.Size = UDim2.fromScale(1, 1)
+	tRoot.Parent = tGui
+	local tScale = Instance.new("UIScale")
+	tScale.Parent = tRoot
+	toastGui = tGui
+	toastRoot = tRoot
+	toastScale = tScale
+
 	for name, order in Theme.layers do
 		local layer = Instance.new("Frame")
 		layer.Name = name
@@ -621,7 +669,7 @@ local function ensureGui(): ScreenGui
 		layer.BorderSizePixel = 0
 		layer.Size = FULL
 		layer.ZIndex = order
-		layer.Parent = root
+		layer.Parent = if name == "toasts" then tRoot else root
 		layerFrames[name] = layer
 	end
 
@@ -745,6 +793,16 @@ function Kit.button(opts: { [string]: any }): TextButton
 		btn.Activated:Connect(function()
 			if btn:GetAttribute("Disabled") == true then
 				return
+			end
+			-- Klick-Sound: SoundController (Config/Sounds "click"), verzögert und in pcall; fehlt er: still.
+			local client = script.Parent and script.Parent.Parent
+			local controllers = client and client:FindFirstChild("Controllers")
+			local soundModule = controllers and controllers:FindFirstChild("SoundController")
+			if soundModule ~= nil and soundModule:IsA("ModuleScript") then
+				local ok, sound = pcall(require, soundModule :: ModuleScript)
+				if ok and type(sound) == "table" and type(sound.click) == "function" then
+					pcall(sound.click)
+				end
 			end
 			onClick()
 		end)

@@ -94,6 +94,11 @@ Folgen einer Fälschung:
 
 Status: teilweise behoben, Rest offen. Details in Abschnitt 4 und 5.
 
+Fehler-Runde 07.12.2026: Die dauerhafte Wirkung (Inventar- und Begleiter-Plätze im Spielstand) gibt es
+jetzt nur noch nach einer Bestätigung durch `UserOwnsGamePassAsync` (Beitritts-Abfrage oder
+Gegenprüfung nach dem Kauf). Ein gefälschtes Ereignis nach einem echten Kauf-Fenster bringt damit
+höchstens die Sitzungs-Wirkungen (2× Glück, Öffnen-Pässe, VIP-Lounge) bis zum Verlassen.
+
 Heute sind alle Gamepass-IDs noch Platzhalter (0). Die Lücke wird erst scharf, wenn echte IDs
 eingetragen sind.
 
@@ -116,7 +121,10 @@ Zwei Wege, beide mit Hauptkonto und Zweitkonto auf demselben Server:
 Die Gegnersuche hilft dabei sogar: Die Team-Stärke zählt nur die drei Team-Dinos. Das Hauptkonto
 stellt drei schwache Dinos ins Team und trifft so zuverlässig das schwache Zweitkonto.
 
-Status: offen. Es ist Designer-Entscheid 12 und liegt in der Config. Vorschläge in Abschnitt 5.
+Status: behoben in der Fehler-Runde 07.12.2026 (Werte offen, Designer-Entscheid 12):
+`forfeitGivesFullReward = false` mit `forfeitReward` (20 s Kampf UND eigener Schaden), "Kein Tippen"
+zählt wie Aufgeben (`afk`), höchstens 5 belohnte Kämpfe pro Tag gegen denselben Spieler
+(`dailyLimits.perOpponent`). Nach AFK setzt die Gegnersuche auch die Paar-Sperre. Abschnitt 4b.
 
 ### S3 (MITTEL) Die Tipp-Zeit kommt vom Client, Auto-Tipper sind möglich
 
@@ -144,7 +152,9 @@ Wer allein auf einem leeren Server spielt, bekommt nach 25 Sekunden einen Bot mi
 Team-Stärke und dafür die volle Belohnung. Zusammen mit S3 lässt sich Glück ohne Zutun erspielen.
 Das ist gewollt (Bots sind der Ersatz für fehlende Gegner), aber es gibt keine Grenze pro Tag.
 
-Status: offen, Designer-Entscheid.
+Status: behoben in der Fehler-Runde 07.12.2026 (Werte offen): höchstens 80 belohnte Bot-Kämpfe und 30
+belohnte Boss-Raids pro UTC-Tag (`Config.Battle.dailyLimits`). Der Zähler liegt im Profil
+(`battle.daily`). Untätige Raid-Teilnehmer bekommen nichts (`afk`). Abschnitt 4b.
 
 ### S5 (NIEDRIG) `Net.rateLimit` sperrte bei kleinen Raten für immer
 
@@ -167,7 +177,9 @@ Einladen und Zurückziehen im Wechsel öffnete beim Ziel etwa zwei Einladungs-Fe
 Es gab nur das allgemeine Limit von 2 Anfragen pro Sekunde und keine Möglichkeit, Einladungen
 abzuschalten.
 
-Status: Spam behoben (Sperre pro Paar). Die Abschalt-Einstellung fehlt weiter, siehe Abschnitt 5.
+Status: behoben. Spam-Sperre pro Paar (Agent 35), seit der Fehler-Runde 07.12.2026 als
+`Config.Battle.friendInvite.repeatBlockSeconds` mit eigenem Text `inviteBlocked`, und die Einstellung
+"Kampf-Einladungen annehmen" (`friendInvite.settingKey`, Schalter im Einstellungen-Fenster).
 
 ### S7 (NIEDRIG) Ziehen ohne Nähe zum Portal
 
@@ -241,7 +253,31 @@ Alle Änderungen sind im Code mit `-- Agent 35:` kommentiert.
 | S6 | `src/server/Services/BattleService/init.luau:1554` | `onInviteFriend` lehnt während der Sperre mit `rateLimited` ab. |
 | S6 | `src/server/Services/BattleService/init.luau:1703` | Aufräumen, wenn der Spieler geht. |
 
+## 4b. Fehler-Runde 07.12.2026 (Teil A)
+
+| Befund | Datei | Änderung |
+|---|---|---|
+| S1 | `src/server/Services/MonetizationService/init.luau` (`ownsConfirmed`, `markOwned`, `verifyPurchase`) | Neues Feld `confirmed` im Zustand. `markOwned(player, key, confirmed)`: Ein Kauf-Ereignis mit Server-Fenster schaltet nur vorläufig frei (Sitzung). `verifyPurchase` fragt Roblox danach nach 3, 15, 60 und 180 s (`Config.Monetization.ownershipCheck.purchaseVerifyDelays`). Inventar- und Begleiter-Plätze (`refreshEffects`, `CompanionService.computeMaxSlots` über `ownsPassConfirmed`) nur bei bestätigtem Besitz. Ein Ereignis setzt `checked` nicht mehr, die Beitritts-Abfrage wird also nicht übersprungen. |
+| S2 | `src/shared/Config/Battle.luau` | `forfeitGivesFullReward` true → false. Neu: `forfeitReward = { minSeconds = 20, minDamage = 1 }`, `afk = { minInputs = 1, minBattleSeconds = 20 }`, `dailyLimits = { perOpponent = 5, botBattles = 80, raidBattles = 30 }`. Neue Texte `opponentLeftNoReward`, `afkLoss`, `opponentAfk`, `limitOpponent`, `limitBot`, `limitRaid`. |
+| S2/S4 | `src/server/Services/BattleService/init.luau` (`grantRewards`, `claimDailyReward`, `forfeitWinRewarded`, `opponentOf`) | Vor der Vergabe: Sieg durch Aufgabe/AFK nur mit 20 s und Schaden; Tageszähler pro Gegner, Bot, Raid. Gesperrt: Ergebnis zählt (Siege/Niederlagen), aber keine Währung, XP, Pass-XP, kein Glücks-Sieg, Serie bleibt stehen. `Ended.rewards.noReward` und `message` sagen warum. |
+| S2 | `BattleService` (`finishSession`, `onTap`/`onBlock`/`onSuper`) | Eingaben pro Teilnehmer zählen. Kein Tippen = aufgegeben (`afk`). Im 1v1 gewinnt dann der aktive Gegner. |
+| S2 | `src/server/Services/MatchmakingService/init.luau` (`onBattleEnded`) | Paar-Sperre auch nach einem AFK-Kampf. |
+| S4 | `src/shared/Types/Profile.luau`, `src/server/Data/Migrations.luau` | Neues Feld `battle.daily = { day, pairs, bot, raid }`. Keine neue Schema-Version: ein neues Feld mit Standardwert wird beim Laden ergänzt (Regel in `Types/Profile.luau`); `sanitize` räumt es auf. |
+| S6 | `BattleService` (`invitesEnabled`, `onInviteFriend`, `onSetInvitesEnabled`, `onGetState`), `src/shared/Battle/Events.luau` | Sperrzeit aus `friendInvite.repeatBlockSeconds`, Text `inviteBlocked`. Neue RemoteFunction `Battle.SetInvitesEnabled(enabled)`, Einstellung `battleInvites` im Profil, `GetState().invitesEnabled`. Ziel mit "aus": `invitesDisabled`. |
+| S6 | `src/client/Controllers/MenuController/Windows/Settings.luau` | Schalter "Kampf-Einladungen annehmen" (Abschnitt Kampf). |
+
 Was sich für ehrliche Spieler ändert:
+
+- Gamepass-Kauf über den Shop: Sitzungs-Wirkungen sofort. Inventar- und Begleiter-Plätze erst, wenn
+  Roblox den Besitz bestätigt (STUDIO-TEST: ob das im selben Server klappt oder erst beim nächsten
+  Beitritt, Checkliste D3).
+- Gegner gibt nach wenigen Sekunden auf: Der Sieg zählt, bringt aber nichts. Nach 20 s und eigenem
+  Schaden gibt es die volle Belohnung.
+- Wer einen ganzen Kampf nicht tippt (mindestens 20 s), verliert ihn.
+- Viel-Spieler: Ab dem 81. Bot-Kampf, dem 31. Raid oder dem 6. Kampf gegen denselben Spieler am selben
+  UTC-Tag gibt es nichts mehr. Die Simulation (Hardcore 72 Kämpfe pro Tag) liegt darunter.
+
+Was sich mit der ersten Runde (Agent 35) für ehrliche Spieler geändert hatte:
 
 - Gamepass-Kauf über den Shop: nichts. Der Server öffnet das Fenster und erwartet das Ereignis.
 - Freundeskampf: Wer abgelehnt wurde oder seine Einladung zurückzieht, kann denselben Spieler erst
@@ -252,7 +288,11 @@ Was sich für ehrliche Spieler ändert:
 
 ### Zu S1: Restrisiko beim Gamepass-Kauf (HOCH, braucht Entscheid)
 
-Die Änderung stoppt nur die einfache Fälschung ohne vorheriges Kauf-Fenster. Wer zuerst
+Stand 07.12.2026: Ausweg 2 ist umgesetzt, aber anders als unten beschrieben: Die Plätze werden nicht
+zurückgenommen, sondern erst nach einer Bestätigung durch Roblox vergeben. Offen bleiben die
+Sitzungs-Wirkungen nach einer Fälschung mit Kauf-Fenster (bis zum Verlassen) und Ausweg 1 (D5).
+
+Die Änderung von Agent 35 stoppt nur die einfache Fälschung ohne vorheriges Kauf-Fenster. Wer zuerst
 `Monetization.RequestPurchase` schickt und danach das Ereignis fälscht, kommt weiter durch, falls
 das Fälschen überhaupt funktioniert. Eine sichere Prüfung direkt nach dem Kauf gibt es nicht, weil
 `UserOwnsGamePassAsync` Antworten zwischenspeichert und nach einem echten Kauf im Spiel noch "nicht
@@ -278,6 +318,10 @@ deshalb weiter über `Monetization.RequestPurchase` laufen.
 
 ### Zu S2: abgesprochene Siege (HOCH, Config und Design)
 
+Stand 07.12.2026: Punkte 1, 2 (als "20 s UND Schaden des Siegers"), 3 (als Tagesgrenze pro Paar) und 4
+sind umgesetzt, siehe Abschnitt 4b. Offen: Werte im Spiel prüfen; Siege ohne Belohnung zählen weiter
+für die Bestenliste "Meiste Siege".
+
 Zu ändern in `src/shared/Config/Battle.luau` und `src/shared/Config/Matchmaking.luau` (nicht mein
 Bereich), dazu wenig Code in `BattleService` und `MatchmakingService`:
 
@@ -299,6 +343,8 @@ Bereich), dazu wenig Code in `BattleService` und `MatchmakingService`:
 - `netcode.maxBackdateSeconds` im Betrieb beobachten und so klein wie möglich halten.
 
 ### Zu S6: Einladungen abschalten (NIEDRIG, UI und Config)
+
+Stand 07.12.2026: umgesetzt, siehe Abschnitt 4b.
 
 Der Handel hat `Trade.SetRequestsEnabled`. Für Freundeskampf-Einladungen fehlt das Gegenstück. Nötig
 sind ein Schalter im Einstellungs-Fenster (`src/client/**`), ein Einstellungs-Schlüssel und eine
@@ -369,7 +415,8 @@ Erwartet wird überall: saubere Ablehnung, kein Fehler im Server-Log, keine Änd
 - [ ] D2: Dev-Product kaufen und im Moment der Bestätigung das Spiel verlassen. Die Gutschrift kommt
       beim nächsten Beitritt, genau einmal.
 - [ ] D3: Gamepass über den Shop kaufen. Er ist sofort aktiv. Im Server-Log steht
-      `[Monetization] Gamepass "<Schlüssel>" im Spiel gekauft`.
+      `[Monetization] Gamepass "<Schlüssel>" im Spiel gekauft`. Beim Inventar-Pass: Kommen die
+      Plätze nach spätestens 180 s (Gegenprüfung) oder erst beim nächsten Beitritt?
 - [ ] D4: Kauf-Fenster öffnen und abbrechen. Meldung "Kauf abgebrochen.", kein Pass.
 - [ ] D5: Die Fälschung nachstellen. Im Client-Fenster mit erhöhten Rechten (Studio-Befehlsleiste)
       `game:GetService("MarketplaceService"):SignalPromptGamePassPurchaseFinished(game.Players.LocalPlayer, <ID>, true)`
@@ -398,7 +445,17 @@ Erwartet wird überall: saubere Ablehnung, kein Fehler im Server-Log, keine Änd
       (Befund S2).
 - [ ] E7: Freundeskampf gewinnen. Kein Glück, keine Währung, kein Sieg in der Bestenliste.
 - [ ] E8: Einen Spieler einladen, zurückziehen, sofort wieder einladen. Die zweite Einladung wird 30
-      Sekunden lang abgelehnt. Nach einem angenommenen Kampf geht die nächste Einladung sofort.
+      Sekunden lang abgelehnt (Text `inviteBlocked`). Nach einem angenommenen Kampf geht die nächste
+      Einladung sofort.
+- [ ] E11: Beim Ziel "Kampf-Einladungen annehmen" ausschalten. Einladen wird mit `invitesDisabled`
+      abgelehnt. Offene Einladung an das Ziel wird beim Ausschalten abgelehnt. Nach neuem Beitritt
+      steht der Schalter weiter auf aus.
+- [ ] E12: 1v1, ein Konto gibt nach 5 s auf: Sieger bekommt nichts, Meldung `opponentLeftNoReward`.
+      Nach 25 s und Schaden: volle Belohnung.
+- [ ] E13: 1v1, ein Konto tippt nie (mindestens 20 s). Es verliert auch dann, wenn seine Dinos
+      gewinnen würden; der Gegner gewinnt. Im Raid bekommt ein untätiger Spieler nichts.
+- [ ] E14: 6 Kämpfe gegen denselben Spieler am selben Tag: der 6. bringt nichts (`limitOpponent`).
+      Nach Mitternacht UTC wieder Belohnung.
 - [ ] E9: In der Suche das Team gegen drei schwache Dinos tauschen. Der Gegner passt zum neuen Team.
 - [ ] E10: Im Client nach dem Stärkewert suchen (Attribute, Remote-Daten). Er taucht nirgends auf.
 

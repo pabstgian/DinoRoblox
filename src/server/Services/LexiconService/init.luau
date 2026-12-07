@@ -3,8 +3,8 @@
 	LexiconService – Dino-Lexikon (Sammelbuch), Server-Seite.
 
 	Was der Dienst tut:
-	- Er liefert dem Client die Sammlung: einen festen Katalog (alle 174 Einträge × 7 Varianten = 1218 Plätze)
-	  und je Spieler eine kompakte Fund-Karte (1 Byte pro Eintrag, ein Bit pro Variante) samt Fortschritt in %.
+	- Er liefert dem Client die Sammlung: einen festen Katalog (174 Einträge: 124 Dinos × 7 Varianten
+	  + 50 Hybride × 1 Platz, nur Variante None = 918 Plätze; Hybride haben nie eine Variante) und je Spieler eine kompakte Fund-Karte (1 Byte pro Eintrag, ein Bit pro Variante) samt Fortschritt in %.
 	- Er merkt, wenn ein Spieler etwas Neues ins Lexikon bekommt (Ziehen, Labor, Handel ...), und schickt
 	  das Ereignis "Neu im Lexikon!" an genau diesen Client.
 

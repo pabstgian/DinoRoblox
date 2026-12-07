@@ -53,8 +53,9 @@ ASSUMPTIONS = {
     "sell_overhead_seconds": 15.0,
     # Plätze, die dauerhaft belegt sind (Team, Begleiter, Eltern für Hybride, Lieblinge).
     "kept_slots": 15,
-    # Verkauft wird alles bis einschliesslich dieser Seltenheit (Episch und seltener wird behalten).
-    "sell_up_to": "Rare",
+    # Verkauft wird alles bis einschliesslich dieser Seltenheit. Seit der Fehler-Runde 07.12.2026 bringen
+    # Gewöhnlich bis Selten 0 Fossilien; Episch-Doppelte (40) werden verkauft, Legendär und seltener behalten.
+    "sell_up_to": "Epic",
     # Simulierte Tage mit vollem Modell; danach nur noch Glück und Zieh-Raten (für Mythisch/Secret).
     "horizon_days": 365,
     "extrapolate_days": 365 * 2000,
@@ -120,7 +121,8 @@ def fmt_days(days: float) -> str:
         return f"Tag {fmt_int(math.ceil(days))}"
     years = days / 365
     if years < 100:
-        return f"≈ {fmt_num(years, 1)} Jahre"
+        text = fmt_num(years, 1)
+        return f"≈ {text} Jahr" if text == "1" else f"≈ {text} Jahre"
     return f"≈ {fmt_int(years)} Jahre"
 
 
@@ -535,11 +537,13 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
 # ---------------------------------------------------------------------------
 def pack_value_table(game: Game, luck_levels: list[tuple[str, float]], cards_per_hour: float, fossils_per_hour: float) -> list[str]:
     """Pack-Wert als 'so viele Sekunden Gratis-Ziehen' (gleiche erwartete Zahl Legendär bzw. Mythisch)."""
+    tiers = ("Legendary", "Mythic")
+    tier_name = {"Legendary": "Legendär", "Mythic": "Mythisch"}
     lines = [
         "| Pack | Preis | Karten | Glück × | Fossilien verdienen (Normal) | "
-        + " | ".join(f"Wert Legendär ({name})" for name, _ in luck_levels)
+        + " | ".join(f"Wert {tier_name[t]} ({name})" for t in tiers for name, _ in luck_levels)
         + " |",
-        "|---|---|---|---|---|" + "---|" * len(luck_levels),
+        "|---|---|---|---|---|" + "---|" * (len(luck_levels) * len(tiers)),
     ]
     for pack in game.eco["packs"]:
         row = [
@@ -549,12 +553,13 @@ def pack_value_table(game: Game, luck_levels: list[tuple[str, float]], cards_per
             fmt_num(pack["luckMultiplier"], 1),
             fmt_duration_play(pack["priceCurrency"] / fossils_per_hour) if fossils_per_hour > 0 else "–",
         ]
-        for _, luck in luck_levels:
-            p_pack = game.probabilities(luck * pack["luckMultiplier"])["Legendary"]
-            p_free = game.probabilities(luck)["Legendary"]
-            draws = pack["cardCount"] * p_pack / p_free
-            seconds = draws / cards_per_hour * 3600
-            row.append(fmt_duration_play(seconds / 3600) if seconds >= 60 else f"{fmt_num(seconds, 0)} s")
+        for tier in tiers:
+            for _, luck in luck_levels:
+                p_pack = game.probabilities(luck * pack["luckMultiplier"])[tier]
+                p_free = game.probabilities(luck)[tier]
+                draws = pack["cardCount"] * p_pack / p_free
+                seconds = draws / cards_per_hour * 3600
+                row.append(fmt_duration_play(seconds / 3600) if seconds >= 60 else f"{fmt_num(seconds, 0)} s")
         lines.append("| " + " | ".join(row) + " |")
     return lines
 
@@ -598,8 +603,10 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
         f"(faires Matchmaking). Glück = Basis + Glücks-Siege × {game.luck_per_win} (Deckel {fmt_int(game.max_earned)}) + Begleiter "
         f"(beste {game.companion_slots}, Deckel {fmt_int(game.companion_cap)}); Serie als Erwartungswert über die Serienlänge."
     )
+    sold_free = [rname[r] for r in game.rarities[: game.rarities.index(a["sell_up_to"]) + 1] if game.eco["sellPrice"][r] <= 0]
     w(
-        f"- Verkauft wird alles bis {rname[a['sell_up_to']]}; Episch und seltener wird behalten. Fusion, sobald beide Eltern da "
+        f"- Verkauft wird alles bis {rname[a['sell_up_to']]} (Doppelte; {', '.join(sold_free) or 'keine'} ohne Erlös, nur Platz frei), "
+        f"seltener wird behalten. Fusion, sobald beide Eltern da "
         f"sind und {fmt_int(game.fusion_cost)} Fossilien reichen. Keine Packs gekauft (Bewertung der Packs unten). "
         f"Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank)."
     )
@@ -659,7 +666,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w("")
     w(
         f"Arten = verschiedene Tiere (von {n_dino}), Plätze = Tier × Variante (von {n_dino * n_var}), Hybride (von {n_hyb}). "
-        f"„Anzeige“ = Prozent, die das Lexikon zeigt (von {(n_dino + n_hyb) * n_var} Plätzen inkl. Hybrid-Varianten)."
+        f"„Anzeige“ = Prozent, die das Lexikon zeigt (von {n_dino * n_var + n_hyb} Plätzen; Hybride haben nur den Platz None)."
     )
     w("")
     w("| Spielertyp | Tag | Arten | davon Gew./Ung./Selt./Ep./Leg./Myth./Secret | Plätze | Hybride | Anzeige |")
@@ -669,7 +676,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
         for d in REPORT_DAYS:
             lx = res.lexicon[d]
             br = "/".join(fmt_num(lx["by_rarity"][r], 1 if lx["by_rarity"][r] < 10 else 0) for r in game.rarities)
-            shown = (lx["slots"] + lx["hybrids"]) / ((n_dino + n_hyb) * n_var)
+            shown = (lx["slots"] + lx["hybrids"]) / (n_dino * n_var + n_hyb)
             w(
                 f"| {label} | {d} | {fmt_num(lx['species'], 0)} | {br} | {fmt_int(lx['slots'])} | {fmt_num(lx['hybrids'], 1)} | "
                 f"{fmt_num(shown * 100, 1)} % |"
@@ -768,7 +775,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w("### Wert der Packs")
     w("")
     w(
-        "Wert = so lange müsste man gratis ziehen, um gleich viele Legendär-Karten zu erwarten wie aus dem Pack. "
+        "Wert = so lange müsste man gratis ziehen, um gleich viele Legendär- bzw. Mythisch-Karten zu erwarten wie aus dem Pack. "
         f"Fossilien verdienen: Spielzeit eines Normal-Spielers am Tag 30 ({fmt_int(fossils_per_hour)} Fossilien pro Stunde, gemischt)."
     )
     w("")
@@ -800,9 +807,15 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     # 8. Engpässe (automatisch)
     w("### Engpässe (automatisch erkannt)")
     w("")
-    w(f"- **Inventar:** {game.inventory_slots} Plätze reichen beim Dauerziehen für {fmt_num(r0.inventory_full_minutes, 1)} Min.; "
-      f"{n_dino} Arten plus {n_hyb} Hybride passen nie gleichzeitig hinein (auch mit Gamepass nicht: "
-      f"{game.inventory_slots + cfg['draw']['inventory']['gamepassExtraSlots']}).")
+    with_pass = game.inventory_slots + cfg["draw"]["inventory"]["gamepassExtraSlots"]
+    collection = n_dino + n_hyb
+    if with_pass < collection:
+        fit = f"{n_dino} Arten plus {n_hyb} Hybride passen nie gleichzeitig hinein (auch mit Gamepass nicht: {with_pass})."
+    elif game.inventory_slots < collection:
+        fit = f"{n_dino} Arten plus {n_hyb} Hybride ({collection}) passen nur mit Gamepass ({with_pass} Plätze) gleichzeitig hinein."
+    else:
+        fit = f"{n_dino} Arten plus {n_hyb} Hybride ({collection}) passen schon ohne Gamepass hinein."
+    w(f"- **Inventar:** {game.inventory_slots} Plätze reichen beim Dauerziehen für {fmt_num(r0.inventory_full_minutes, 1)} Min.; {fit}")
     for label, name, minutes, luck_pass, res in runs:
         if luck_pass:
             continue
@@ -815,8 +828,8 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
         )
     w(f"- **Hybride:** {r0.hybrid_blocked} von {n_hyb} brauchen einen Mythisch- oder Secret-Elternteil und sind praktisch unerreichbar.")
     w(
-        f"- **Lexikon:** Hybride haben nie eine Variante (Labor setzt `None`). {n_hyb * (n_var - 1)} der "
-        f"{(n_dino + n_hyb) * n_var} Plätze bleiben für immer leer, 100 % ist unmöglich."
+        f"- **Lexikon:** Hybride haben nie eine Variante (Labor setzt `None`) und zählen darum nur einen Platz. "
+        f"{n_dino} × {n_var} + {n_hyb} = {n_dino * n_var + n_hyb} Plätze, 100 % ist erreichbar."
     )
     w("")
     w("Chancen bei typischen Glückswerten (ohne Serie):")
@@ -832,10 +845,15 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w("|---|---|---|---|---|---|")
     variants = [
         ("Standard (wie oben)", a, companion_cap),
-        (f"Begleiter-Deckel 1'000 statt {fmt_int(game.companion_cap)}", a, 1000.0),
+        (
+            (f"Begleiter-Deckel 10 statt {fmt_int(game.companion_cap)} (alt)", a, 10.0)
+            if game.companion_cap != 10
+            else (f"Begleiter-Deckel 1'000 statt {fmt_int(game.companion_cap)}", a, 1000.0)
+        ),
         ("30 % Ziehen, 70 % Kämpfen", dict(a, draw_share=0.3), companion_cap),
         ("70 % Ziehen, 30 % Kämpfen", dict(a, draw_share=0.7), companion_cap),
         ("Siegquote 60 % (guter Spieler)", dict(a, win_rate=0.6), companion_cap),
+        ("Episch-Doppelte behalten (Annahme vor 07.12.2026)", dict(a, sell_up_to="Rare"), companion_cap),
     ]
     for nm, aa, cap in variants:
         g2 = Game(cfg, cap)
@@ -857,7 +875,9 @@ def write_doc(report: str) -> None:
     if start < 0 or end < 0:
         raise SystemExit("Marker <!-- SIM:START ... --> / <!-- SIM:END --> fehlen in docs/balancing.md")
     end += len("<!-- SIM:END -->")
-    doc.write_text(text[:start] + report + text[end:], encoding="utf-8")
+    # newline="\n": auf Windows sonst CRLF (die Datei ist mit LF eingecheckt).
+    with doc.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text[:start] + report + text[end:])
 
 
 def main() -> None:

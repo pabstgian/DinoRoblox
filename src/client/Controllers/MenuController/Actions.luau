@@ -63,7 +63,10 @@ function Actions.new(ctx)
 					currencyName = preview.currencyName
 				end
 			end
-			local lines = { `{dinoLabel(dino)} verkaufen?`, `Du bekommst dafür {Kit.fmt.int(total)} {currencyName}.` }
+			-- Preis 0 (Gewöhnlich bis Selten): Verkauf bleibt erlaubt, macht nur Platz frei.
+			local lines = if total > 0
+				then { `{dinoLabel(dino)} verkaufen?`, `Du bekommst dafür {Kit.fmt.int(total)} {currencyName}.` }
+				else { `{dinoLabel(dino)} freigeben?`, `Dafür gibt es keine {currencyName}, aber du machst einen Platz frei.` }
 			if dino.variant and dino.variant ~= "None" then
 				table.insert(lines, `Achtung: Die Variante {Theme.variantName(dino.variant)} bekommst du nur durch Ziehen.`)
 			elseif (dino.rarityOrder or Theme.rarityOrder(dino.rarity)) >= SELL_WARN_RARITY_ORDER then
@@ -77,9 +80,9 @@ function Actions.new(ctx)
 			end
 			table.insert(lines, "Das kann nicht rückgängig gemacht werden.")
 			Kit.confirm({
-				title = "Dino verkaufen",
+				title = if total > 0 then "Dino verkaufen" else "Dino freigeben",
 				lines = lines,
-				confirmText = "Verkaufen",
+				confirmText = if total > 0 then "Verkaufen" else "Freigeben",
 				kind = "danger",
 				onConfirm = function()
 					Remotes.fire("Inventory", "Sell", { dino.uid })
@@ -120,6 +123,10 @@ function Actions.new(ctx)
 						local ok2, result = Remotes.invoke("Leveling", "ConfirmFossilize", dino.uid, token)
 						if ok2 and type(result) == "table" and result.ok == true then
 							Kit.toast(Util.messageOf(result, "Dino fossilisiert!"), "success", 5)
+							-- Sound (SoundController, Config/Sounds "fossilize")
+							if type(ctx.callController) == "function" then
+								ctx.callController("SoundController", "play", "fossilize")
+							end
 						else
 							Kit.alert({
 								title = "Fossilisieren",

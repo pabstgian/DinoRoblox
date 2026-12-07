@@ -152,6 +152,11 @@ local function callController(name: string, fnName: string, ...: any): (boolean,
 	return true, result
 end
 
+--- Sound über den SoundController (src/shared/Config/Sounds.luau). Fehlt er oder ist der Platz leer: still.
+local function playSound(key: string, opts: any?)
+	callController("SoundController", "play", key, opts)
+end
+
 ---------------------------------------------------------------------------
 -- Remotes
 ---------------------------------------------------------------------------
@@ -1008,8 +1013,10 @@ handlers[ET.Hit] = function(v, e)
 			end
 			v.arena:play(targetRef, "Hit")
 			v.arena:flash(targetRef, C.text, 0.15)
+			playSound("hit")
 		elseif kind == HK.Special or kind == HK.Super then
 			v.arena:play(targetRef, "Hit")
+			playSound("hitSpecial")
 			v.arena:flash(targetRef, if kind == HK.Super then C.damageSuper else C.damageSpecial, 0.35)
 			if Events.hasFlag(flags, HF.Blocked) then
 				v.arena:flash(targetRef, C.blockWindow, 0.4)
@@ -1080,6 +1087,7 @@ handlers[ET.KO] = function(v, e)
 	v.arena:knockOut(ref)
 	v.hud:addFeed(string.format(T.koFeed, Util.fighterName(dino), ownerText(unit)), if unit.side == v.state.yourSide then C.ally else C.enemy)
 	v.hud:showBanner(T.ko .. "!", C.bad, 1.0)
+	playSound("ko")
 	if type(nextIndex) == "number" and nextIndex > 0 then
 		unit.active = nextIndex
 		unit.onField = false
@@ -1113,6 +1121,7 @@ handlers[ET.Super] = function(v, e)
 	unit.super = tonumber(value) or 0
 	if unit.isYou and before < maxCharge and unit.super >= maxCharge then
 		v.hud:showSubBanner(T.superReady, C.superFull, 1.2)
+		playSound("superReady")
 	end
 	v.hud:refreshUnit(ref)
 end
@@ -1132,6 +1141,7 @@ handlers[ET.ComboStart] = function(v, e)
 			v.arena:setGlow(ref, C.super)
 			v.hud:showBanner(T.superBanner, C.superFull, 1.2)
 			v.hud:specialPopup(ref, Util.specialName(dino) .. "!", C.superFull)
+			playSound("super")
 		end
 	else
 		v.arena:setGlow(ref, C.chargeFull)
@@ -1394,12 +1404,16 @@ local function onEnded(result: any)
 	end
 	v.arena:victory(refs, result.victoryAnimation)
 	local aborted = winnerSide == 0 or result.reason == Events.EndReason.Aborted
+	-- Kampf-Musik ausblenden; die Lobby-Musik setzt der SoundController nach dem Kampf wieder ein.
+	callController("SoundController", "stopMusic", { fade = 0.6 })
 	if aborted then
 		v.hud:showBanner(T.aborted, C.textDim, 2)
 	elseif result.won == true then
 		v.hud:showBanner(T.victory, C.accent, Settings.result.victorySequenceSeconds - 0.4)
+		playSound("victory")
 	else
 		v.hud:showBanner(T.defeat, C.bad, Settings.result.defeatSequenceSeconds - 0.4)
+		playSound("defeat")
 	end
 	local delaySeconds = if result.won == true then Settings.result.victorySequenceSeconds else Settings.result.defeatSequenceSeconds
 	task.delay(delaySeconds, function()
@@ -1449,7 +1463,12 @@ onStarted = function(info: any)
 	})
 	v.bin.add(root)
 
-	v.arena = Arena.new({ arenaType = state.arena, yourSide = state.yourSide, lowQuality = Util.isTouch() })
+	v.arena = Arena.new({
+		arenaType = state.arena,
+		yourSide = state.yourSide,
+		yourRef = state.you,
+		lowQuality = Util.isTouch(),
+	})
 	v.arena:setUnits(state.order)
 	for _, unit in state.order do
 		if not unit.defeated then

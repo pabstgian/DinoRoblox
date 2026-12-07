@@ -10,6 +10,7 @@
 	Zusätzlich:
 	    MonetizationService.hasVip(player): boolean               -- VIP-Lounge (Lobby)
 	    MonetizationService.isOwnershipLoaded(player): boolean    -- Gamepass-Abfrage beim Beitritt fertig
+	    MonetizationService.ownsPassConfirmed(player, key): boolean -- von Roblox bestätigt (für Plätze im Spielstand)
 	    MonetizationService.OwnershipLoaded                        Signal (player)
 	    MonetizationService.getLuckPotionId(): string              -- ID des Glückstranks im Spielstand
 	    MonetizationService.isLuckPotionActive(player): boolean
@@ -21,6 +22,9 @@
 	  Agent 35: Das Ereignis PromptGamePassPurchaseFinished gilt als fälschbar. Es zählt nur nach
 	  einem Kauf-Fenster, das der Server selbst geöffnet hat (siehe onGamePassPurchaseFinished und
 	  docs/systeme/Sicherheit.md, Befund S1).
+	  Fehler-Runde 07.12.2026: Dauerhafte Wirkungen (Inventar- und Begleiter-Plätze im Spielstand) gibt es
+	  nur nach einer Bestätigung durch UserOwnsGamePassAsync (state.confirmed). Ein Kauf-Ereignis allein
+	  schaltet nur die Sitzungs-Wirkungen frei; danach prüft der Server bei Roblox nach (verifyPurchase).
 	- Dev-Products werden NUR in ProcessReceipt gutgeschrieben (genau EIN Handler im Spiel: hier),
 	  über Data.processReceipt (genau einmal pro PurchaseId, sofort gespeichert).
 	- Wirkungen werden idempotent aus Basis + Besitz berechnet und gesetzt, nie aufaddiert.
@@ -64,8 +68,11 @@ MonetizationService.OwnershipLoaded = Signal.new()
 ---------------------------------------------------------------------------
 
 type PlayerState = {
-	owned: { [string]: boolean }, -- Gamepass-Schlüssel -> laut Roblox besessen
-	checked: { [string]: boolean }, -- Schlüssel -> sichere Antwort von Roblox erhalten
+	owned: { [string]: boolean }, -- Gamepass-Schlüssel -> besessen (Roblox oder Kauf-Ereignis nach Server-Fenster)
+	checked: { [string]: boolean }, -- Schlüssel -> sichere Antwort von UserOwnsGamePassAsync erhalten
+	-- Fehler-Runde 07.12.2026: Schlüssel -> UserOwnsGamePassAsync hat "besessen" gemeldet. Nur das zählt
+	-- für dauerhafte Wirkungen (Plätze im Spielstand). owned ohne confirmed = vorläufig (nur Sitzung).
+	confirmed: { [string]: boolean },
 	simulated: { [string]: boolean }, -- Studio-Test: simuliert gekauft
 	ownershipLoaded: boolean,
 	rechecks: number,
@@ -186,6 +193,32 @@ function MonetizationService.isOwnershipLoaded(player: Player): boolean
 	return state ~= nil and state.ownershipLoaded
 end
 
+--[[
+	Fehler-Runde 07.12.2026 (Sicherheit S1): Besitz, den Roblox per UserOwnsGamePassAsync bestätigt hat.
+	Grundlage für dauerhafte Wirkungen (Inventar- und Begleiter-Plätze), weil ein gefälschtes
+	Kauf-Ereignis sonst Plätze für immer freischalten würde (setInventorySlots verkleinert nie).
+	Studio-Testmodus: wie ownsPass.
+]]
+local function ownsConfirmed(player: Player, key: string): boolean
+	local pass = Monetization.gamepassByKey[key]
+	local state = states[player]
+	if pass == nil or state == nil then
+		return false
+	end
+	if isStudioTest() and (Monetization.studioTest.ownedPasses[key] == true or state.simulated[key] == true) then
+		return true
+	end
+	return pass.id ~= 0 and state.confirmed[key] == true and state.owned[key] == true
+end
+
+--- Öffentlich für CompanionService (Begleiter-Plätze sind dauerhaft im Spielstand).
+function MonetizationService.ownsPassConfirmed(player: Player, key: string): boolean
+	if not isPlayer(player) or type(key) ~= "string" then
+		return false
+	end
+	return ownsConfirmed(player, key)
+end
+
 ---------------------------------------------------------------------------
 -- Wirkungen anwenden (idempotent: Zielwert berechnen und setzen, nie aufaddieren)
 ---------------------------------------------------------------------------
@@ -230,7 +263,8 @@ function MonetizationService.refreshEffects(player: Player)
 
 	-- Inventar: Basis (+ Gamepass) + Saison-Pass-Bonus. setInventorySlots schrumpft nie, also
 	-- ist mehrfaches Anwenden (jeder Beitritt) harmlos.
-	local hasInventoryPass = MonetizationService.ownsPass(player, "InventorySlots")
+	-- Fehler-Runde 07.12.2026: nur bestätigter Besitz (ownsConfirmed), siehe Sicherheit S1.
+	local hasInventoryPass = ownsConfirmed(player, "InventorySlots")
 	local inventoryTarget = Draw.getInventorySlots(hasInventoryPass) + getBonusInventorySlots(profile)
 	if inventoryTarget > profile.inventorySlots then
 		local ok, err = Data.setInventorySlots(player, inventoryTarget)
@@ -242,7 +276,7 @@ function MonetizationService.refreshEffects(player: Player)
 	-- Begleiter: Gesamtzahl der höchsten besessenen Stufe (5/10/20), sonst gratis.
 	local ownedKeys: { [string]: boolean } = {}
 	for _, tier in Companions.tiers do
-		if MonetizationService.ownsPass(player, tier.gamepassKey) then
+		if ownsConfirmed(player, tier.gamepassKey) then
 			ownedKeys[tier.gamepassKey] = true
 		end
 	end
@@ -378,14 +412,19 @@ local function queryOwnership(player: Player, passId: number): (boolean, boolean
 end
 
 --- Markiert einen Gamepass als besessen. Feuert PassChanged nur, wenn sich etwas geändert hat.
-local function markOwned(player: Player, key: string)
+--- confirmed = true nur nach "besessen" von UserOwnsGamePassAsync (Fehler-Runde 07.12.2026, Sicherheit S1).
+--- Ein Kauf-Ereignis allein (confirmed = false) setzt weder checked noch confirmed.
+local function markOwned(player: Player, key: string, confirmed: boolean)
 	local state = states[player]
 	if state == nil then
 		return
 	end
 	local before = MonetizationService.ownsPass(player, key)
 	state.owned[key] = true
-	state.checked[key] = true
+	if confirmed then
+		state.checked[key] = true
+		state.confirmed[key] = true
+	end
 	MonetizationService.refreshEffects(player)
 	if not before and MonetizationService.ownsPass(player, key) then
 		MonetizationService.PassChanged:Fire(player, key)
@@ -414,8 +453,8 @@ local function checkAllPasses(player: Player)
 			local definitive, owned = queryOwnership(player, pass.id)
 			if states[player] == state and definitive then
 				state.checked[pass.key] = true
-				if owned and not state.owned[pass.key] then
-					markOwned(player, pass.key)
+				if owned and not state.confirmed[pass.key] then
+					markOwned(player, pass.key, true)
 				end
 			end
 			remaining -= 1
@@ -474,6 +513,7 @@ local function onPlayerAdded(player: Player)
 		rechecks = 0,
 		oddsShownAt = {},
 		promptedAt = {},
+		confirmed = {},
 	}
 	states[player] = state
 	task.spawn(checkAllPasses, player)
@@ -482,6 +522,36 @@ end
 local function onPlayerRemoving(player: Player)
 	states[player] = nil
 	pushScheduled[player] = nil
+end
+
+--[[
+	Fehler-Runde 07.12.2026 (Sicherheit S1): Server-Gegenprüfung nach einem Kauf-Ereignis mit Server-Fenster.
+	Fragt Roblox mehrmals (Config.Monetization.ownershipCheck.purchaseVerifyDelays). Bei "besessen" werden
+	die dauerhaften Wirkungen (Plätze) gutgeschrieben. Kommt nie eine Bestätigung, bleibt es bei den
+	Sitzungs-Wirkungen; beim nächsten Beitritt entscheidet die normale Abfrage.
+	STUDIO-TEST: UserOwnsGamePassAsync merkt sich Antworten. Prüfen, ob die Antwort nach einem echten Kauf
+	im selben Server schon "besessen" liefert (sonst gibt es die Plätze erst beim nächsten Beitritt).
+]]
+local function verifyPurchase(player: Player, state: PlayerState, pass: any)
+	local delays = Monetization.ownershipCheck.purchaseVerifyDelays or { 3, 15, 60, 180 }
+	for _, delaySeconds in delays do
+		task.wait(delaySeconds)
+		if states[player] ~= state or player.Parent == nil then
+			return
+		end
+		if state.confirmed[pass.key] then
+			return
+		end
+		local definitive, owned = queryOwnership(player, pass.id)
+		if states[player] ~= state or player.Parent == nil then
+			return
+		end
+		if definitive and owned then
+			markOwned(player, pass.key, true)
+			return
+		end
+	end
+	warn(`[Monetization] Kauf von "{pass.key}" durch {player.Name} ({player.UserId}) wurde von Roblox nicht bestätigt. Plätze erst nach Bestätigung (spätestens beim nächsten Beitritt).`)
 end
 
 --- Kauf eines Gamepasses im Spiel (MarketplaceService.PromptGamePassPurchaseFinished).
@@ -526,7 +596,9 @@ local function onGamePassPurchaseFinished(player: any, gamePassId: any, wasPurch
 
 	if expected then
 		print(`[Monetization] Gamepass "{pass.key}" im Spiel gekauft: {player.Name} ({player.UserId}).`)
-		markOwned(player, pass.key)
+		-- Fehler-Runde 07.12.2026: nur vorläufig (Sitzung), dauerhafte Wirkungen erst nach verifyPurchase.
+		markOwned(player, pass.key, false)
+		task.spawn(verifyPurchase, player, state, pass)
 		sendPurchaseResult(player, {
 			key = pass.key,
 			kind = "gamepass",
@@ -550,7 +622,7 @@ local function onGamePassPurchaseFinished(player: any, gamePassId: any, wasPurch
 			return
 		end
 		if definitive and owned then
-			markOwned(player, pass.key)
+			markOwned(player, pass.key, true)
 			sendPurchaseResult(player, {
 				key = pass.key,
 				kind = "gamepass",

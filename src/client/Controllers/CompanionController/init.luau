@@ -3,8 +3,13 @@
 	CompanionController – Begleiter-Dinos laufen dem Spieler nach (nur Anzeige, Agent 21).
 
 	Jeder Client baut die Begleiter ALLER Spieler selbst aus dem Player-Attribut "Companions"
-	("DinoId,Variante,Level;..."), das CompanionService setzt. Es gibt keinen Server-Verkehr pro
+	("DinoId,Variante,Level[,F];..."), das CompanionService setzt. Es gibt keinen Server-Verkehr pro
 	Frame und keine Physik: die Modelle sind verankert und werden per PivotTo bewegt.
+
+	Fehler-Runde B (07.12.2026):
+	  - ",F" = fossilisiert: Modell 5 % grösser (DinoBuilder.scaleFor mit fossil).
+	  - Ändert sich Level oder Fossil eines Begleiters, wächst das Modell sanft (DinoBuilder.tweenScale).
+	  - Grössenschild über dem Kopf (DinoBuilder-Option nameplate), abschaltbar über NAMEPLATE unten.
 
 	Hört auf das Spieler-Attribut "InBattle" (boolean, setzt BattleService): ist es true, sind die
 	Begleiter dieses Spielers ausgeblendet.
@@ -65,6 +70,9 @@ local LOD_NEAR = 1
 local LOD_MID = 2
 local HARD_MAX_ENTRIES = 20
 local DEFAULT_UNIT = Vector3.new(2.5, 5.5, 12.5) -- Rex bei Massstab 1, wenn keine Modell-Daten da sind
+--- Grössenschild über den Begleitern (Name, Seltenheit, Variante, Level). false = aus.
+--- (Config/Companions.luau ist in dieser Runde gesperrt, darum hier.) STUDIO-TEST: bei vielen Begleitern zu voll?
+local NAMEPLATE = true
 
 local V: any = Config.Companions.visual
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -80,6 +88,8 @@ type Entity = {
 	id: string,
 	variant: string,
 	level: number,
+	fossil: boolean,
+	ownerUserId: number,
 	rarity: string,
 	unit: Vector3, -- Grösse bei Massstab 1 (X Breite, Y Höhe, Z Länge)
 	scale: number,
@@ -187,8 +197,8 @@ local function unitOf(modelId: string): Vector3
 end
 
 --- Massstab eines Begleiters: Seltenheit/Level wie überall, mal sizeFactor, begrenzt auf Länge/Höhe.
-local function computeScale(unit: Vector3, level: number, rarity: string, dinoId: string?): number
-	local s = DinoBuilder.scaleFor(level, rarity, dinoId) * V.sizeFactor
+local function computeScale(unit: Vector3, level: number, rarity: string, dinoId: string?, fossil: boolean?): number
+	local s = DinoBuilder.scaleFor(level, rarity, dinoId, fossil) * V.sizeFactor
 	s = math.clamp(s, V.minScale, V.maxScale)
 	if unit.Z * s > V.maxLength then
 		s = V.maxLength / unit.Z
@@ -205,8 +215,10 @@ local function setEntityScale(e: Entity, scale: number)
 	e.length = e.unit.Z * scale
 end
 
-local function parseList(text: string): { { id: string, variant: string, level: number } }
-	local out: { { id: string, variant: string, level: number } } = {}
+type ListInfo = { id: string, variant: string, level: number, fossil: boolean }
+
+local function parseList(text: string): { ListInfo }
+	local out: { ListInfo } = {}
 	if text == "" then
 		return out
 	end
@@ -222,7 +234,7 @@ local function parseList(text: string): { { id: string, variant: string, level: 
 				variant = "None"
 			end
 			local level = math.clamp(math.floor(tonumber(fields[3]) or 1), 1, Config.Leveling.maxLevel)
-			table.insert(out, { id = id, variant = variant, level = level })
+			table.insert(out, { id = id, variant = variant, level = level, fossil = fields[4] == "F" })
 		end
 	end
 	return out
@@ -303,10 +315,20 @@ local function createModel(e: Entity): boolean
 		if type(current) ~= "number" or math.abs(current - e.scale) > 1e-3 then
 			DinoBuilder.setScale(model, e.scale)
 		end
+		-- Pool-Modell kann von einem anderen Begleiter (anderes Level/Fossil/Besitzer) stammen
+		model:SetAttribute("Level", e.level)
+		model:SetAttribute("Fossil", e.fossil)
+		model:SetAttribute("OwnerUserId", e.ownerUserId)
+		DinoBuilder.setNameplate(model, NAMEPLATE)
 	else
 		local ok, built = pcall(DinoBuilder.build, e.id, {
 			variant = e.variant,
 			scale = e.scale,
+			level = e.level,
+			rarity = e.rarity,
+			fossil = e.fossil,
+			ownerUserId = e.ownerUserId,
+			nameplate = NAMEPLATE,
 			detail = "low",
 			animated = true,
 			anchored = true,
@@ -328,7 +350,7 @@ local function createModel(e: Entity): boolean
 			local unit = unitOf(modelId)
 			if unit ~= e.unit then
 				e.unit = unit
-				setEntityScale(e, computeScale(unit, e.level, e.rarity, e.id))
+				setEntityScale(e, computeScale(unit, e.level, e.rarity, e.id, e.fossil))
 				DinoBuilder.setScale(model, e.scale)
 				layoutChanged = true
 			end
@@ -350,14 +372,16 @@ end
 -- Figuren und Besitzer
 ---------------------------------------------------------------------------
 
-local function newEntity(info: { id: string, variant: string, level: number }): Entity
+local function newEntity(info: ListInfo, ownerUserId: number): Entity
 	local rarity = rarityOf(info.id)
 	local unit = unitOf(info.id)
-	local scale = computeScale(unit, info.level, rarity, info.id)
+	local scale = computeScale(unit, info.level, rarity, info.id, info.fossil)
 	return {
 		id = info.id,
 		variant = info.variant,
 		level = info.level,
+		fossil = info.fossil,
+		ownerUserId = ownerUserId,
 		rarity = rarity,
 		unit = unit,
 		scale = scale,
@@ -439,16 +463,29 @@ local function syncOwner(owner: Owner)
 		end
 		if match ~= nil then
 			used[match] = true
-			if match.level ~= info.level then
+			if match.level ~= info.level or match.fossil ~= info.fossil then
 				match.level = info.level
-				local scale = computeScale(match.unit, info.level, match.rarity, match.id)
+				match.fossil = info.fossil
+				local model = match.model
+				if model ~= nil then
+					model:SetAttribute("Level", info.level)
+					model:SetAttribute("Fossil", info.fossil)
+					DinoBuilder.updateNameplate(model)
+				end
+				local scale = computeScale(match.unit, info.level, match.rarity, match.id, info.fossil)
 				if math.abs(scale - match.scale) > 1e-3 then
 					setEntityScale(match, scale)
-					if match.model ~= nil then
+					if model ~= nil then
 						if DinoBuilder.Settings.useScaleTo then
-							DinoBuilder.setScale(match.model, scale)
-							provider.detach(match.model)
-							attachAnim(match, match.model)
+							-- Live-Wachstum (V3): sanft wachsen, danach die Animation mit den neuen Massen neu anhängen.
+							-- STUDIO-TEST: Animation während des Wachsens (alte Masse) sieht ok aus?
+							local entity = match
+							DinoBuilder.tweenScale(model, scale, nil, function()
+								if entity.model == model then
+									provider.detach(model)
+									attachAnim(entity, model)
+								end
+							end)
 						else
 							releaseModel(match)
 						end
@@ -457,7 +494,7 @@ local function syncOwner(owner: Owner)
 			end
 			table.insert(new, match)
 		else
-			table.insert(new, newEntity(info))
+			table.insert(new, newEntity(info, owner.player.UserId))
 		end
 	end
 	for _, e in old do

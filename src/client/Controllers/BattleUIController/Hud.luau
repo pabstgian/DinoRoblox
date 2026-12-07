@@ -41,6 +41,18 @@ Hud.__index = Hud
 -- Helfer
 ---------------------------------------------------------------------------
 
+--- Sound über den SoundController (verzögert, pcall). Fehlt er oder ist der Platz leer: still.
+local function playSound(key: string)
+	local controllers = script.Parent and script.Parent.Parent
+	local module = controllers and controllers:FindFirstChild("SoundController")
+	if module ~= nil and module:IsA("ModuleScript") then
+		local ok, sound = pcall(require, module :: ModuleScript)
+		if ok and type(sound) == "table" and type(sound.play) == "function" then
+			pcall(sound.play, key)
+		end
+	end
+end
+
 local function chargeNow(unit: any, now: number): number
 	local base = unit.charge or 0
 	local rate = unit.chargeRate or 0
@@ -823,6 +835,7 @@ function Hud:setBlockWarning(warning: any)
 	self.edge.Visible = true
 	self.blockRing.Visible = true
 	self:showSubBanner(T.blockWarning, C.block, 0.8)
+	playSound("blockWarning")
 end
 
 function Hud:blockResult(success: boolean, code: number)
@@ -831,10 +844,13 @@ function Hud:blockResult(success: boolean, code: number)
 	if success then
 		text = string.format(T.blockOk, math.floor(BattleConfig.block.damageReduction * 100 + 0.5))
 		color = C.good
+		playSound("block")
 	elseif code == BC.TooEarly then
 		text, color = T.blockTooEarly, C.warn
+		playSound("blockFail")
 	elseif code == BC.TooLate then
 		text, color = T.blockTooLate, C.warn
+		playSound("blockFail")
 	elseif code == BC.Whiff then
 		text, color = T.blockWhiff, C.textDim
 	else

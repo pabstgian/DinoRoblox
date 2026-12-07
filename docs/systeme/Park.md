@@ -72,14 +72,14 @@ String-Schlüssel und Arrays (keine Zahlen-Schlüssel mit Lücken).
 
 | Name | Parameter | Bedeutung |
 |---|---|---|
-| `PlotOpened` | `plotIndex, userId, name, rev, slots` | Park ist offen. `slots[slotKey] = { d = dinoId, v = variant, l = level }` |
+| `PlotOpened` | `plotIndex, userId, name, rev, slots` | Park ist offen. `slots[slotKey] = { d = dinoId, v = variant, l = level, f = true? }` (`f` nur bei fossilisierten Dinos, Fehler-Runde B: Modell 5 % grösser). Ändern sich nur `l` oder `f`, wächst das Modell auf dem Client sanft, statt neu gebaut zu werden. |
 | `PlotClosed` | `plotIndex` | Park weg (Besitzer ging) |
 | `SlotChanged` | `plotIndex, rev, slotKey, entry \| false` | ein Platz hat sich geändert (`false` = leer). `rev` steigt; Clients ignorieren Älteres |
 | `MyState` | `plotIndex, placements, slotCount` | nur an den Besitzer: `placements[slotKey] = uid` (für die UI) |
 | `Location` | `"Lobby"` oder `"Park", ownerUserId, ownerName, plotIndex` | wo der Spieler gerade ist |
 | `Result` | `action, ok, message, slotKey?` | Antwort auf eine Anfrage. `action` = `Place`, `Remove`, `Visit`, `Return`. `message` ist deutscher Text |
 
-Die uid verlässt den Server nur zum Besitzer (`MyState`). Alle anderen sehen nur `{ d, v, l }`.
+Die uid verlässt den Server nur zum Besitzer (`MyState`). Alle anderen sehen nur `{ d, v, l, f? }`.
 
 ### Öffentliche Funktionen (Dienste)
 

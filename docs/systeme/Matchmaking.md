@@ -74,7 +74,7 @@ Team-Stärke = Summe der 3 Team-Dinos
 | Teil | Wert | Quelle |
 |---|---|---|
 | Seltenheits-Gleichwert | 1,00 / 1,151 / 1,322 / 1,474 / 1,683 / 1,943 / 2,184 | `Balance.RarityStrength` (Agent 2, Duell-Gleichwert aus dem Kampfmodell) |
-| Level-Faktor | 1 + 0,02 × (Level − 1) | `Balance.levelMultiplier` |
+| Level-Faktor | 1 + 0,005 × (Level − 1) (bis 07.12.2026: 0,02) | `Balance.levelMultiplier` (`Balance.Level.perLevel`) |
 | Varianten-Bonus | Gold 2 % … Rainbow 12 % | `Balance.VariantStatBonus` (wirkt auch auf die Kampfwerte) |
 | Hybrid-Faktor | 1,04 | `Balance.HybridStrengthFactor` |
 | Fossil-Faktor | 1,10 × 1,10^(1/3) ≈ 1,136 | `Leveling.fossilize.statMultiplier`, Tempo-Anteil über `Matchmaking.strength.speedExponent` |

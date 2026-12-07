@@ -59,8 +59,13 @@ Es gibt kein Remote pro Frame. Positionen berechnet jeder Client selbst aus der 
 Der Server setzt am **Player** das Attribut `Companions` (String):
 
 ```
-DinoId,Variante,Level;DinoId,Variante,Level;...        z.B.  TyrannosaurusRex,Gold,12;Velociraptor,None,3
+DinoId,Variante,Level[,F];DinoId,Variante,Level[,F];...   z.B.  TyrannosaurusRex,Gold,12;Velociraptor,None,999,F
 ```
+
+`,F` (seit der Fehler-Runde B, 07.12.2026) = fossilisiert: Der Client baut das Modell 5 % grösser
+(`DinoBuilder.scaleFor(..., fossil)`). Ändert sich Level oder Fossil, wächst das Modell sanft (`DinoBuilder.tweenScale`).
+Über jedem Begleiter steht ein Grössenschild (Name, Seltenheit, Variante, Level), abschaltbar über `NAMEPLATE` oben in
+`CompanionController/init.luau`.
 
 Nur ausgerüstete Begleiter (höchstens `companionSlots`), in der Formations-Reihenfolge, **ohne uids**. Leer = keine.
 Jeder Client hört mit `GetAttributeChangedSignal("Companions")` und baut die Modelle lokal. Neue Spieler bekommen das
@@ -94,7 +99,8 @@ Begleiter-Glück nach Variante ist erlaubt und hier gesetzt als kleiner Bonus (S
 | ×1 | ×1.10 | ×1.20 | ×1.35 | ×1.50 | ×1.75 | ×2.00 |
 
 Beispiele: Epic ohne Variante 0.04, Epic Gold 0.044, Secret Rainbow 0.60. 20 Slots voller Secret = 6.0, voller
-Secret-Rainbow = 12.0, gedeckelt auf `maxLuckBonus = 10`. Zum Vergleich: erspieltes Glück bis 20, Basis 1.
+Secret-Rainbow = 12.0, gedeckelt auf `maxLuckBonus` (seit der Fehler-Runde 07.12.2026: 1'000, vorher 10; mit
+Deckel 10 waren die Slot-Gamepässe wertlos, docs/balancing.md 13.2 Befund 4). Zum Vergleich: erspieltes Glück bis 5'000, Basis 1.
 
 **Hinweis für DrawService (Agent 15):** `Luck.compute` rechnet Begleiter-Glück nur aus Seltenheiten
 (`companionRarityIds`) und kennt den Varianten-Faktor nicht. Für das Ziehen soll `CompanionService.getLuckBonus(player)`

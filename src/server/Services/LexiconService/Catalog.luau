@@ -11,6 +11,11 @@
 	Der Zustand eines Eintrags ist eine Maske (0..127): Bit k-1 gehört zur k-ten Variante in
 	Config.Variants.list (None = Bit 0, Gold = Bit 1, ... Rainbow = Bit 6).
 
+	Hybride haben nur EINEN Platz (Variante None): Das Labor erzeugt sie immer ohne Variante
+	(Config.Lab result.variant = "None", Designregel). Würden sie 7 Plätze zählen, blieben 300 Plätze für
+	immer leer und 100 % wären unmöglich (docs/balancing.md 13.2, Befund 3). Findet sich in einem Profil
+	trotzdem eine andere Variante eines Hybrids (alter Stand), zählt sie als dieser eine Platz.
+
 	Dieses Modul ist reine Rechnung und kennt keine Spieler.
 ]]
 
@@ -37,6 +42,10 @@ export type Entry = {
 	--- Zeitportal (nur Dino und Fantasy), sonst nil.
 	portal: string?,
 	isHybrid: boolean,
+	--- Anzahl Plätze dieses Eintrags (Dino: alle Varianten, Hybrid: 1).
+	slots: number,
+	--- Bits der Varianten, die dieser Eintrag haben kann (Hybrid: nur None).
+	allowedMask: number,
 }
 
 export type Category = {
@@ -71,7 +80,8 @@ export type Progress = {
 local Catalog = {}
 
 --- Version des Katalog-Formats (der Client kann damit einen Zwischenspeicher prüfen).
-Catalog.FORMAT_VERSION = 1
+--- 2: Hybride haben nur 1 Platz (Feld `slots` je Eintrag).
+Catalog.FORMAT_VERSION = 2
 
 ---------------------------------------------------------------------------
 -- Varianten und Bits
@@ -89,6 +99,10 @@ Catalog.variantIds = variantIds
 Catalog.variantBit = variantBit
 
 local variantCount = #variantIds
+--- Maske mit allen Varianten (Dinos).
+local fullMask = bit32.lshift(1, variantCount) - 1
+--- Maske nur mit der Variante None (Hybride). Fehlt None in der Config, gilt die erste Variante.
+local hybridMask = variantBit["None"] or 1
 
 --- Anzahl gesetzter Bits je Maske 0..255.
 local popcount: { [number]: number } = {}
@@ -123,6 +137,8 @@ local function addEntry(id: string, kind: string, category: string, portal: stri
 		category = category,
 		portal = portal,
 		isHybrid = isHybrid,
+		slots = if isHybrid then 1 else variantCount,
+		allowedMask = if isHybrid then hybridMask else fullMask,
 	}
 	table.insert(entries, entry)
 	byId[id] = entry
@@ -145,7 +161,11 @@ end
 local function closeCategory(category: Category)
 	category.last = #entries
 	category.entries = category.last - category.first + 1
-	category.slots = category.entries * variantCount
+	local slots = 0
+	for index = category.first, category.last do
+		slots += entries[index].slots
+	end
+	category.slots = slots
 end
 
 -- 1. Die Portale (Reihenfolge Config.Portals.order)
@@ -206,8 +226,12 @@ Catalog.byId = byId
 Catalog.categories = categories
 Catalog.categoryById = categoryById
 Catalog.entryCount = #entries
---- Alle Plätze: Einträge × Varianten (z. B. (124 Dinos + 50 Hybride) × 7 = 1218).
-Catalog.slotCount = #entries * variantCount
+--- Alle Plätze: Dinos × Varianten + Hybride × 1 (z. B. 124 × 7 + 50 × 1 = 918).
+local totalSlots = 0
+for _, entry in entries do
+	totalSlots += entry.slots
+end
+Catalog.slotCount = totalSlots
 
 ---------------------------------------------------------------------------
 -- Masken aus dem Profil
@@ -234,6 +258,12 @@ function Catalog.computeMasks(lexicon: any): { number }
 						mask = bit32.bor(mask, bit)
 					end
 				end
+			end
+			if entry.slots == 1 then
+				-- Ein-Platz-Eintrag (Hybrid): irgendeine gefundene Variante füllt den einen Platz.
+				mask = if mask ~= 0 then entry.allowedMask else 0
+			else
+				mask = bit32.band(mask, entry.allowedMask)
 			end
 			masks[index] = mask
 		end
@@ -283,16 +313,21 @@ function Catalog.computeProgress(masks: { number }): Progress
 	for index, variantId in variantIds do
 		local bit = bit32.lshift(1, index - 1)
 		local found = 0
-		for entryIndex = 1, #entries do
-			local mask = masks[entryIndex] or 0
-			if mask ~= 0 and bit32.btest(mask, bit) then
-				found += 1
+		local total = 0
+		for entryIndex, entry in entries do
+			-- Nur Einträge, die diese Variante haben können (Hybride nur bei None).
+			if bit32.btest(entry.allowedMask, bit) then
+				total += 1
+				local mask = masks[entryIndex] or 0
+				if mask ~= 0 and bit32.btest(mask, bit) then
+					found += 1
+				end
 			end
 		end
 		variantCounts[variantId] = {
 			found = found,
-			total = #entries,
-			percent = percentOf(found, #entries),
+			total = total,
+			percent = percentOf(found, total),
 		}
 	end
 
@@ -338,6 +373,8 @@ function Catalog.getPublic(): any
 			kind = entry.kind,
 			category = entry.category,
 			portal = entry.portal,
+			--- Plätze des Eintrags: 1 = nur Variante None (Hybrid), sonst alle Varianten.
+			slots = entry.slots,
 		}
 	end
 	local publicCategories = {}

@@ -346,13 +346,16 @@ local function listenGlobal()
 		if type(info) ~= "table" or type(info.message) ~= "string" then
 			return
 		end
-		Kit.toast(info.message, if info.code == "sold" then "success" else "warning")
+		Kit.toast(info.message, if info.code == "sold" or info.code == "soldFree" then "success" else "warning")
+		-- Sound (SoundController, Config/Sounds): verkauft / Fehler
+		controllerCall("SoundController", "play", if info.code == "sold" or info.code == "soldFree" then "sell" else "error")
 	end)
 	Remotes.listen("Monetization", "PurchaseResult", function(info)
 		if type(info) ~= "table" or type(info.message) ~= "string" or info.message == "" then
 			return
 		end
 		Kit.toast(info.message, if info.success then "success" else "warning", 5)
+		controllerCall("SoundController", "play", if info.success then "purchase" else "error")
 	end)
 
 	-- Level-Aufstieg
@@ -361,6 +364,9 @@ local function listenGlobal()
 			return
 		end
 		local name = Kit.dinoName(info.dinoId)
+		if State.getSetting("notifications") ~= false then
+			controllerCall("SoundController", "play", "levelUp") -- Sound nur mit der Meldung
+		end
 		if info.maxed then
 			optionalToast(`{name} hat das Höchstlevel erreicht!`, "success", SETTINGS.levelUpToastSeconds)
 		else

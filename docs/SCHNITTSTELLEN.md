@@ -31,6 +31,7 @@ Neun Agenten bauen gleichzeitig die Server-Systeme. Damit sie zusammenpassen, ge
 | | `LevelingService.getStats(dinoInstance): {hp, attack, defense, speed}` | Kampf (16), UI: Werte inkl. Level, Fossil, Variante, Hybrid |
 | `MonetizationService` (20) | `MonetizationService.ownsPass(player, key): boolean` | key = Schlüssel aus `Config/Monetization.luau` (`"Luck2x"`, `"InventorySlots"`, `"VipLounge"`, `"TripleOpen"`, `"AutoOpen"`, `"FastOpen"`, `"CompanionSlots5/10/20"`, `"SeasonPassPremium"`) |
 | | `MonetizationService.PassChanged` (Signal) | `(player, key)` nach Kauf im Spiel |
+| | `MonetizationService.ownsPassConfirmed(player, key): boolean` | wie `ownsPass`, aber nur von Roblox bestätigter Besitz (`UserOwnsGamePassAsync`); für dauerhafte Plätze, z. B. Begleiter (21). Seit 07.12.2026 |
 | | `MonetizationService.addSeasonXp(player, amount)` | Kampf (16) nach Sieg |
 | `CompanionService` (21) | `CompanionService.getLuckBonus(player): number` | Ziehen (15) |
 | | `CompanionService.getSlots(player): number` | UI |
@@ -113,3 +114,34 @@ Wer eine Funktion eines anderen Agenten aufruft, muss damit rechnen, dass sie zu
 | 34 Animationen | `src/shared/Animations/**`, `docs/systeme/Animations.md` | `CompanionController/ProceduralAnim.luau` (auf `Shared.Animations` umstellen) |
 
 Alles andere nur lesen. Nichts installieren, nichts committen. `tools/modelgen/lib/` nicht ändern.
+
+---
+
+# Ergänzungen der Fehler-Runde B (07.12.2026)
+
+Lose Enden aus `docs/ABGLEICH.md` (V1, V3, V5, Grössenschild, limitierte Dinos, Tutorial, Sound). Alles ungetestet in Studio.
+
+## Verträge
+
+| Wer | Funktion / Datei | Zweck |
+|---|---|---|
+| `Shared.Modules.DinoBuilder` | `build(id, { ..., fossil?, nameplate?, ownerUserId?, uid? })` | `fossil = true`: Modell um `Config.Leveling.fossilize.modelScaleBonus` (+5 %) grösser. `nameplate = true`: Grössenschild über dem Kopf. Jedes Modell trägt den CollectionService-Tag `"DinoModel"` und die Attribute `DinoId`, `ModelId`, `Scale`, `Variant`, `Fossil`, dazu `Level`, `Rarity`, `OwnerUserId`, `Uid`, falls übergeben |
+| | `scaleFor(level, rarity, dinoId, fossil?)` | Grössenfaktor inkl. Fossil-Bonus (über `Config.Leveling.getLevelScale(level, fossil)`) |
+| | `tweenScale(model, scale, seconds?, onDone?)`, `setScale(model, scale)` | sanftes Wachsen (Level-Up, Fossil); `setScale` bricht ein laufendes Wachsen ab |
+| | `setNameplate(model, on)`, `updateNameplate(model)`, `nameplateText(id, { rarity, variant, level, fossil })` | Grössenschild an/aus, Text neu aus den Attributen, gleicher Text für andere Schilder. Global aus: `DinoBuilder.Settings.nameplate.enabled = false` |
+| `GrowthController` (Client) | hört auf `Leveling.XpGained` und `Leveling.Fossilized`; `playFossilFx(model)`, `playLevelFx(model)`, `growModel(model, level, fossil?)` | Live-Wachstum der eigenen Kampf-Modelle (Attribut `LiveGrowth`, Grenzen `ScaleMin`/`ScaleMax`), Fossil-Effekt und Meldung |
+| `CompanionService` | Attribut `Companions` = `"DinoId,Variante,Level[,F];..."` | `,F` = fossilisiert (alte Leser nehmen nur 3 Felder) |
+| `ParkService` | Eintrag in `PlotOpened`/`SlotChanged`/`GetState`: `{ d, v, l, f? }` | `f = true` = fossilisiert |
+| `BattleUIController/Arena` | `Arena.new({ ..., yourRef })` | eigener Dino bekommt `OwnerUserId` und `LiveGrowth` |
+| `UI/Kit` | `Kit.toast` im eigenen ScreenGui `DinoToasts`, `Theme.toastDisplayOrder = 100` | Meldungen liegen über allen UIs |
+| `Config/Limited.luau` | `Limited.dinos[dinoId] = { availableFrom?, availableUntil?, portals? }`, `isAvailable(id, now)` | zeitlich limitierte Dinos; leer = ohne Wirkung. `DrawService` filtert den Pool nach `os.time()` |
+| `SoundController` (Client) | `play(key, opts?)`, `click()`, `playMusic(key?, opts?)`, `stopMusic(opts?)`, `setVolume(kind, v)`, `getVolume(kind)`, `hasSound(key)` | IDs in `Config/Sounds.luau`; leere ID = stumm, ohne Fehler. Musik mit Tag `"Music"`. Doku `docs/systeme/Sound.md` |
+| `TutorialService` | Remotes `Tutorial.GetState` (Func), `Tutorial.Advance(step)`, `Tutorial.Skip()`, `Tutorial.State` (Server → Client); `getState(player)`, `isActive(player)`, `getFirstBattleSettings(player)` | Neuer-Spieler-Weg, speichert über `Data.setTutorialStep/Completed/Flag`. Doku `docs/systeme/Tutorial.md` |
+| `TutorialController` (Client) | `isActive()`, `getStep()` | geführter Ablauf ziehen, Team, erster Kampf |
+| `LobbyController` | `setGuide(zoneName?, label?)` | Wegweiser-Pfeil von aussen setzen (nil = zurück zum Attribut `LobbyGuide`) |
+
+## DisplayOrder-Regel (alle ScreenGuis in `src/client`)
+
+Menüs 10–19 (`DinoMenus` 10, Lobby-Meldung 12, Tutorial 15), Zieh-UI 20–29, Kampf-UI 30–39 (Lobby 30, Kampf 32,
+Kampf-Tipp des Tutorials 34, Popup 35), Meldungen (`DinoToasts`) 100.
+Werte: `UI/Theme.luau`, `DrawUIController/Settings.luau`, `BattleUIController/Settings.luau`, `Config/Tutorial.luau`.

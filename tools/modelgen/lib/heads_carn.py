@@ -21,6 +21,8 @@ Parameter aller Köpfe: at, scale, snout, width, height, tilt, jaw_open, teeth, 
 Reine theropod_head-Parameter (brow_horns, bumps, nose_ridge, eyes_top) werden angenommen und ignoriert, damit
 Hybride mit head_kw weiter bauen.
 """
+import math
+
 from .core import (IDENT, pitch, yaw, roll, rot, flip_down, mmul, mvec, vadd, vmul, cycle, rot_to_dir,
                    TOOTH_TILT, LOD_CORE, LOD_DETAIL, SIDES, WEDGE_BACK, WEDGE_UNDER_BACK, WEDGE_UNDER_FWD,
                    GABLE_L, GABLE_R, GABLE_DOWN_L, GABLE_DOWN_R)
@@ -640,10 +642,13 @@ def monitor_skull(d, at=None, scale=1.0, snout=1.0, width=1.0, height=1.0, tilt=
     hk.box("tongue", (0.9, 0.14, 0.04), (1.0, 0, 0.03), "p", jaw=True)
     if tongue_out:
         to = tongue_out
-        hk.box("tonguex", (0.45 * to, 0.07, 0.035), (1.45 + 0.22 * to, 0, 0.04), "p", jaw=True)
+        fx, fa = 1.7 + 0.55 * to, 12                  # Gabel: Zinken-Mitte (x) und Spreizwinkel (Grad)
+        x0 = 1.45 - 0.005 * to                        # Stiel-Anfang im Maul
+        x1 = fx - 0.16 * to * math.cos(math.radians(fa)) + 0.06 * to   # Stiel reicht bis in den Gabel-Ansatz
+        hk.box("tonguex", (x1 - x0, 0.07, 0.035), ((x0 + x1) / 2, 0, 0.04), "p", jaw=True)
         for side, s in SIDES:
-            hk.box(f"tfork{side}", (0.32 * to, 0.035, 0.03), (1.7 + 0.55 * to, 0.05 * s, 0.04), "p", jaw=True,
-                   rot_=yaw(12 * s))
+            hk.box(f"tfork{side}", (0.32 * to, 0.035, 0.03), (fx, 0.05 * s, 0.04), "p", jaw=True,
+                   rot_=yaw(fa * s))
     if throat:
         _throat(hk, (0.56, 0.6, 0.22), (-0.12, 0, -0.16))
     _std_anchors(hk, brow=(0.3, 0.26, 0.38), nose=(1.6, 0, 0.22), skull_top=(0.18, 0, 0.36),

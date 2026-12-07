@@ -685,7 +685,16 @@ local function onBattleEnded(battleId: number, result: any)
 	end
 	local forfeitReason: string = BattleEvents.EndReason.Forfeit
 	local rematchSeconds: number = MatchConfig.search.rematchCooldownSeconds
-	if key ~= nil and result.reason == forfeitReason and rematchSeconds > 0 then
+	-- Fehler-Runde 07.12.2026: "Kein Tippen" zählt wie Aufgabe (Config.Battle.afk), auch für die Paar-Sperre.
+	local anyAfk = false
+	if type(result.participants) == "table" then
+		for _, participant in result.participants do
+			if type(participant) == "table" and participant.afk == true then
+				anyAfk = true
+			end
+		end
+	end
+	if key ~= nil and (result.reason == forfeitReason or anyAfk) and rematchSeconds > 0 then
 		blockedPairs[key] = os.clock() + rematchSeconds
 	end
 	if type(result.participants) == "table" then

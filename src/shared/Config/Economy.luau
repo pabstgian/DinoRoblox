@@ -38,10 +38,13 @@ Economy.fusionCost = 250
 -- Verkauf von Dinos (bei vollem Inventar). In Zweitwährung.
 ---------------------------------------------------------------------------
 
+--- Fehler-Runde 07.12.2026 (docs/balancing.md 13.2, Befund 1): Common 1 -> 0, Uncommon 3 -> 0, Rare 10 -> 0.
+--- Vorher kamen 99 % der Fossilien aus dem Verkauf (Normalspieler Tag 30: ca. 115'000). Gewöhnlich bis
+--- Selten werden jetzt nur "freigegeben" (Platz frei machen), Episch und seltener behalten kleine Preise.
 Economy.sellPrice = {
-	Common = 1,
-	Uncommon = 3,
-	Rare = 10,
+	Common = 0,
+	Uncommon = 0,
+	Rare = 0,
 	Epic = 40,
 	Legendary = 200,
 	Mythic = 1200,
@@ -62,12 +65,17 @@ Economy.variantSellMultiplier = {
 --- Faktor auf den Verkaufspreis für Hybride.
 Economy.hybridSellMultiplier = 2
 
---- Verkaufspreis eines Dinos (mindestens 1).
+--- Verkaufspreis eines Dinos (mindestens 0). 0 = "freigeben": Der Verkauf bleibt erlaubt und macht Platz,
+--- bringt aber keine Fossilien. (Bis 07.12.2026 mindestens 1; damit liess sich Verkaufen nicht abschalten.)
 function Economy.getSellPrice(rarityId: string, variantId: string, isHybrid: boolean): number
 	local base = Economy.sellPrice[rarityId] or 0
 	local variant = Economy.variantSellMultiplier[variantId] or 1
 	local hybrid = if isHybrid then Economy.hybridSellMultiplier else 1
-	return math.max(1, math.floor(base * variant * hybrid))
+	local price = math.floor(base * variant * hybrid)
+	if price ~= price or price < 0 then
+		return 0
+	end
+	return price
 end
 
 ---------------------------------------------------------------------------
@@ -76,6 +84,11 @@ end
 -- Parameter extraMultiplier). Varianten bleiben unverändert.
 -- Der Spieler wählt beim Kauf das Portal (portalChoice).
 -- Die Chancen jedes Packs müssen vor dem Kauf sichtbar sein.
+-- Fehler-Runde 07.12.2026 (docs/balancing.md 13.2, Befund 5 und 14): Glück ×1.5 / ×2.5 / ×4 -> ×100 / ×400 / ×1'000.
+-- Vorher war ein Mega-Pack 2 Min. Gratis-Ziehen wert. Jetzt zielen die Packs auf Mythisch/Secret (Mega-Pack
+-- bei Glück 481 = 2,2 Std. Gratis-Ziehen für Mythisch). Die Staffelung macht jedes grössere Pack pro Fossil
+-- etwas besser als das kleinere. Legendär ist pro Karte bei 2 % gedeckelt (Luck.rarityMaxProbability).
+-- Preise unverändert (offen, Designer-Entscheid 4): gemessen an den neuen Fossilien-Einnahmen sind sie hoch.
 ---------------------------------------------------------------------------
 export type PackDef = {
 	id: string,
@@ -92,7 +105,7 @@ Economy.packs = {
 		displayName = "Kleines Pack",
 		priceCurrency = 600,
 		cardCount = 3,
-		luckMultiplier = 1.5,
+		luckMultiplier = 100,
 		portalChoice = true,
 	},
 	{
@@ -100,7 +113,7 @@ Economy.packs = {
 		displayName = "Grosses Pack",
 		priceCurrency = 2500,
 		cardCount = 5,
-		luckMultiplier = 2.5,
+		luckMultiplier = 400,
 		portalChoice = true,
 	},
 	{
@@ -108,7 +121,7 @@ Economy.packs = {
 		displayName = "Mega-Pack",
 		priceCurrency = 10000,
 		cardCount = 10,
-		luckMultiplier = 4,
+		luckMultiplier = 1000,
 		portalChoice = true,
 	},
 } :: { PackDef }

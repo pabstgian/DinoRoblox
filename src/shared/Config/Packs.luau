@@ -37,9 +37,9 @@ local Packs = {}
 --- Beschreibung und Reihenfolge je Pack-ID (OFFEN, Standardwerte). Packs ohne Eintrag
 --- erscheinen trotzdem (Reihenfolge wie in Economy.packs).
 Packs.extra = {
-	SmallPack = { order = 1, description = "3 Karten aus einem Portal deiner Wahl, Glück ×1,5." },
-	BigPack = { order = 2, description = "5 Karten aus einem Portal deiner Wahl, Glück ×2,5." },
-	MegaPack = { order = 3, description = "10 Karten aus einem Portal deiner Wahl, Glück ×4." },
+	SmallPack = { order = 1, description = "3 Karten aus einem Portal deiner Wahl, Glück ×100." },
+	BigPack = { order = 2, description = "5 Karten aus einem Portal deiner Wahl, Glück ×400." },
+	MegaPack = { order = 3, description = "10 Karten aus einem Portal deiner Wahl, Glück ×1000." },
 } :: { [string]: { order: number, description: string } }
 
 --- Mindestabstand zwischen zwei Pack-Käufen eines Spielers (Sekunden).

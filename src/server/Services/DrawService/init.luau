@@ -36,6 +36,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ConfigModule = Shared:WaitForChild("Config")
 local Config: any = require(ConfigModule :: ModuleScript)
 local Packs: any = require(ConfigModule:WaitForChild("Packs") :: ModuleScript)
+-- Zeitlich limitierte Dinos (Haken, Fehler-Runde B 07.12.2026). Liste ist leer = keine Wirkung.
+local Limited: any = require(ConfigModule:WaitForChild("Limited") :: ModuleScript)
 local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 -- Spielstand-Dienst. Startet sich beim ersten require selbst (BOSS_NOTIZEN: früh laden).
@@ -157,7 +159,13 @@ end
 -- Kartenpools pro Portal und Seltenheit
 ---------------------------------------------------------------------------
 
+local limitedSignature = ""
+
+--- Baut die Pools aller Portale. Zeitlich limitierte Dinos (Config/Limited.luau) nur, solange ihr
+--- Zeitraum läuft (Serverzeit os.time(), UTC).
 local function buildPools()
+	local now = os.time()
+	limitedSignature = Limited.signature(now)
 	for _, portal in Portals.list do
 		local byRarity: { [string]: { string } } = {}
 		for _, rarityId in Rarities.ids do
@@ -179,7 +187,17 @@ local function buildPools()
 		end
 
 		for _, id in portal.dinoIds do
-			add(id)
+			if Limited.isAvailable(id, now) then
+				add(id)
+			end
+		end
+		-- Limitierte Dinos, die in ihrem Zeitraum zusätzlich in diesem Portal liegen
+		for id in Limited.dinos do
+			for _, extraPortal in Limited.extraPortals(id, now) do
+				if extraPortal == portal.id then
+					add(id)
+				end
+			end
 		end
 		for _, id in Portals.getFantasyDinoIds(portal.id) do
 			local fantasy = GameData.FantasyDinos[id]
@@ -1211,6 +1229,25 @@ function DrawService:Init()
 end
 
 function DrawService:Start()
+	-- Zeitlich limitierte Dinos: Pools neu bauen, sobald ein Zeitraum beginnt oder endet (nur wenn die
+	-- Liste in Config/Limited.luau Einträge hat; leer = keine Schleife).
+	if Limited.hasEntries() then
+		task.spawn(function()
+			while true do
+				task.wait(math.max(5, tonumber(Limited.checkSeconds) or 30))
+				local ok, err = pcall(function()
+					if Limited.signature(os.time()) ~= limitedSignature then
+						buildPools()
+						print("[DrawService] Pools neu gebaut (zeitlich limitierte Dinos):", limitedSignature)
+					end
+				end)
+				if not ok then
+					warn(`[DrawService] Prüfung limitierte Dinos fehlgeschlagen: {err}`)
+				end
+			end
+		end)
+	end
+
 	remotes.RequestDraw.OnServerEvent:Connect(handleDrawRequest)
 	remotes.SetAutoOpen.OnServerEvent:Connect(handleSetAutoOpen)
 	remotes.BuyPack.OnServerEvent:Connect(handleBuyPack)

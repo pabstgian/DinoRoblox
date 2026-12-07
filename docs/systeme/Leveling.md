@@ -54,7 +54,7 @@ Gesetzte Werte: `baseXp = 25`, `growth = 0.15`, `exponent = 1.3`. Gesamt bis Lev
 ### Kampfwerte
 
 ```
-Wert = Basiswert × (1 + 0.02 × (Level − 1))        Level-Faktor (Balance.levelMultiplier)
+Wert = Basiswert × (1 + 0.005 × (Level − 1))       Level-Faktor (Balance.levelMultiplier; bis 07.12.2026 0.02)
                × (1 + Varianten-Bonus)              Gold 2 % … Rainbow 12 % (Balance.VariantStatBonus)
                × Fossil-Faktor                      1.10 wenn fossilisiert
 ```
@@ -63,20 +63,20 @@ Wert = Basiswert × (1 + 0.02 × (Level − 1))        Level-Faktor (Balance.lev
 - **Tempo** skaliert nicht mit Level und Variante (sonst fiele der Angriffstakt unter die Grenze von 0.8 s). Nur der Fossil-Faktor wirkt auch aufs Tempo (`fossilize.affectsSpeed = true`). Höchster Fall: Ichthyoraptor 177 × 1.10 = 195, unter der Grenze (Tempo 225 = 0.8 s).
 - Passive der Hybride sind **nicht** eingerechnet (Kampfsystem). `Balance.strengthValue` (Matchmaking) kennt den Fossil-Bonus nicht.
 
-Beispiel Tyrannosaurus rex (Basis HP 2060, Angriff 168, Verteidigung 143, Tempo 104):
+Beispiel Tyrannosaurus rex (Basis HP 2060, Angriff 168, Verteidigung 143, Tempo 104; Werte von vor der Hochstufung zu Secret, Level-Faktor 0.005 seit 07.12.2026):
 
 | Zustand | HP | Angriff | Verteidigung | Tempo |
 |---|---|---|---|---|
 | Level 1 | 2'060 | 168 | 143 | 104 |
-| Level 10 | 2'431 | 198 | 169 | 104 |
-| Level 50 | 4'079 | 333 | 283 | 104 |
-| Level 100 | 6'139 | 501 | 426 | 104 |
-| Level 100, Gold | 6'262 | 511 | 435 | 104 |
-| Level 250 | 12'319 | 1'005 | 855 | 104 |
-| Level 500 | 22'619 | 1'845 | 1'570 | 104 |
-| Level 999 | 43'178 | 3'521 | 2'997 | 104 |
-| Level 999, fossilisiert | 47'495 | 3'873 | 3'297 | 114 |
-| Level 999, Rainbow, fossilisiert | 53'195 | 4'338 | 3'693 | 114 |
+| Level 10 | 2'153 | 176 | 149 | 104 |
+| Level 50 | 2'565 | 209 | 178 | 104 |
+| Level 100 | 3'080 | 251 | 214 | 104 |
+| Level 100, Gold | 3'141 | 256 | 218 | 104 |
+| Level 250 | 4'625 | 377 | 321 | 104 |
+| Level 500 | 7'200 | 587 | 500 | 104 |
+| Level 999 | 12'339 | 1'006 | 857 | 104 |
+| Level 999, fossilisiert | 13'573 | 1'107 | 942 | 114 |
+| Level 999, Rainbow, fossilisiert | 15'202 | 1'240 | 1'055 | 114 |
 
 ### Modellwachstum
 
@@ -133,6 +133,12 @@ Alle unter `ReplicatedStorage.Remotes.Leveling.<Name>` (über `Net.event` / `Net
 | `PrepareFossilize` | RemoteFunction | Client → Server | `(uid: string)`. Schritt 1: prüft alles und liefert die Vorschau. |
 | `ConfirmFossilize` | RemoteFunction | Client → Server | `(uid: string, token: string)`. Schritt 2: führt aus. |
 | `Fossilized` | RemoteEvent | Server → Client | Nach Erfolg: `{ uid, dinoId, variant, rarity, level, trophyId, trophyIsNew, modelScaleFrom, modelScaleTo, statsBefore, stats }` (für die Prestige-Animation). |
+
+**Client-Hörer (Fehler-Runde B, 07.12.2026):** `GrowthController` hört auf `XpGained` (bei `leveledUp`: der eigene
+Kampf-Dino wächst sanft, `DinoBuilder.tweenScale`) und auf `Fossilized` (Partikel, Farbblitz und Meldung an allen
+sichtbaren eigenen Modellen dieses Dinos). Begleiter und Park wachsen über ihre eigenen Server-Daten (Attribut
+`Companions` mit `,F`, Park-Eintrag `f`). Der Fossil-Grössenbonus (+5 %, `fossilize.modelScaleBonus`) wirkt jetzt
+überall über `DinoBuilder.scaleFor(level, rarity, dinoId, fossil)`. `MenuController` hört weiter auf `LevelUp` (Meldung).
 
 Es gibt **kein** Remote, um XP zu vergeben. Der Client kann nur Fossilisieren anfragen.
 

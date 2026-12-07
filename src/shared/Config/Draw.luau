@@ -97,10 +97,13 @@ Draw.messages = {
 
 
 --- Inventar (Anzahl Karten, die ein Spieler halten kann). OFFEN, Standard.
+--- Fehler-Runde 07.12.2026 (docs/balancing.md 13.2, Befund 9): startSlots 50 -> 100, gamepassExtraSlots 100 -> 150.
+--- Bei 50 war das Inventar beim Dauerziehen alle 1,8 Min. voll. Bestehende Profile wachsen beim nächsten
+--- Beitritt auf den neuen Wert (MonetizationService setzt das Ziel, Data.setInventorySlots schrumpft nie).
 Draw.inventory = {
-	startSlots = 50,
+	startSlots = 100,
 	--- Zusätzliche Plätze durch den Gamepass "Mehr Inventarplätze".
-	gamepassExtraSlots = 100,
+	gamepassExtraSlots = 150,
 	--- Höchstens so viele Dinos pro Verkaufs-Anfrage (InventoryService).
 	maxSellPerRequest = 500,
 	--- Verkauf nach Filter: Dinos mit Level > 1 oder fossilisierte standardmässig behalten.
@@ -115,6 +118,8 @@ Draw.inventory = {
 --- Texte des InventoryService (Inventory.Notice). {…} wird ersetzt.
 Draw.inventoryMessages = {
 	sold = "{count} Dino(s) verkauft für {earned} {currency}.",
+	--- Verkauf ohne Erlös (Gewöhnlich bis Selten bringen seit 07.12.2026 keine Fossilien).
+	soldFree = "{count} Dino(s) freigegeben. Platz frei, keine {currency}.",
 	nothingToSell = "Nichts zu verkaufen.",
 	notOwned = "Diesen Dino hast du nicht.",
 	inTrade = "Dieser Dino steckt gerade in einem Handel.",

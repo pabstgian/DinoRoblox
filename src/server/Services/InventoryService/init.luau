@@ -127,11 +127,12 @@ local function getRarityId(dinoId: string): string
 	return "Common"
 end
 
---- Verkaufspreis eines Dinos (ganze Zahl >= 1).
+--- Verkaufspreis eines Dinos (ganze Zahl >= 0). 0 = Verkauf ohne Fossilien (nur Platz frei machen,
+--- Gewöhnlich bis Selten seit 07.12.2026, Economy.sellPrice).
 function InventoryService.getSellPrice(dino: { [string]: any }): number
 	local price = Economy.getSellPrice(getRarityId(dino.dinoId), dino.variant or "None", dino.isHybrid == true)
-	price = Luck.finite(price, 1)
-	return math.max(math.floor(price), 1)
+	price = Luck.finite(price, 0)
+	return math.max(math.floor(price), 0)
 end
 
 local function getFavorites(profile: any): { [string]: boolean }
@@ -565,7 +566,9 @@ end
 
 local function reportSale(player: Player, ok: boolean, code: string?, values: { [string]: any }?)
 	if ok and values then
-		notify(player, "sold", {
+		-- Erlös 0 (Gewöhnlich bis Selten): eigener Text statt "verkauft für 0".
+		local key = if (values.earned or 0) > 0 then "sold" else "soldFree"
+		notify(player, key, {
 			count = values.count,
 			earned = Luck.formatInteger(values.earned),
 			earnedAmount = values.earned,

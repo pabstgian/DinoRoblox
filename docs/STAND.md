@@ -35,13 +35,13 @@ Danach lokal committet (nicht gepusht): Modell-Überarbeitung nach Designer-Feed
 - **Agent 4** Spielstand-Dienst `src/server/Data/`: Sitzungssperre, Autosave, Handels-Journal, `processReceipt`. Doku `docs/speichern.md`.
 - **Agenten 5–14** Alle Dino- und Fantasy-Modelle, generiert nach `src/shared/ModelData/`.
 
-Offene Punkte aus Welle 1: Fossil-Grössenbonus nicht im DinoBuilder. Psittacosaurus läuft zweibeinig mit Plan `Ceratopsian`. Mosasaurus, Shonisaurus, Acrocanthosaurus, Guanlong liegen nahe 250 Teilen.
+Offene Punkte aus Welle 1: ~~Fossil-Grössenbonus nicht im DinoBuilder~~ (erledigt in der Fehler-Runde B, siehe unten). Psittacosaurus läuft zweibeinig mit Plan `Ceratopsian`. Mosasaurus, Shonisaurus, Acrocanthosaurus, Guanlong liegen nahe 250 Teilen.
 
 ## Welle 2: Stand pro Agent
 
 | # | System | Stand | Hinweis |
 |---|---|---|---|
-| 15 | Ziehen, Glück, Verkaufen, Packs | fertig, ungetestet | `DrawService`, `InventoryService`. Varianten mit **einem** Wurf. Begleiter-Glück-Deckel 10, Vorschlag 1'000. |
+| 15 | Ziehen, Glück, Verkaufen, Packs | fertig, ungetestet | `DrawService`, `InventoryService`. Varianten mit **einem** Wurf. Begleiter-Glück-Deckel 1'000 (seit 07.12.2026, vorher 10). |
 | 16 | Kampf | fertig, ungetestet (gepusht `519332a`) | `BattleService/init.luau` (neu), siehe unten |
 | 17 | Handel | fertig, ungetestet | `TradeService`. Ruft `BattleService.isInBattle` und `cancelTrade` auf. |
 | 18 | DNA-Labor | fertig, ungetestet | `LabService`. |
@@ -65,8 +65,8 @@ Erledigt:
 - Remote-Namen fest in `Events.System`, `Events.Remote`, `Events.RemoteFunction`.
 
 Offen:
-- **Client-Seite** der Kampf-UI (Welle 3, Agent 26) muss diese Remote-Konstanten nutzen. Nicht geprüft.
-- `docs/systeme/Battle.md` fehlt, obwohl Kommentare und `SCHNITTSTELLEN.md` darauf verweisen.
+- ~~Client-Seite der Kampf-UI~~: gebaut (Welle 3, Agent 26), nutzt die Remote-Konstanten. Laut Abgleich (Agent 37) stimmen alle Remote-Namen.
+- ~~`docs/systeme/Battle.md` fehlt~~: existiert seit Welle 3.
 - Herunterfahren: Abbruch ohne Wertung setzt voraus, dass BindToClose-Callbacks in Bindungsreihenfolge laufen. Ungeprüft.
 - Win-Trading über Aufgeben oder Verlassen ist möglich (volle Belohnung laut Prompt). Für das Sicherheits-Review (Agent 35).
 - Engine, beobachtet, nicht geändert: betäubter Dino feuert eine schon angesetzte Spezial noch ab. TeamBuff wirkt nur auf Angriff und Verteidigung. `windowScale` wird auf 2 Stellen gerundet.
@@ -136,18 +136,60 @@ Offen aus Runde 2:
 9. **Gamepass- und Produkt-IDs** sind Platzhalter `0`. Echte IDs braucht es aus Roblox.
 10. **Saison 1** startet am 01.12.2026 um 00:00 UTC. Das Datum ist bereits vergangen, bitte prüfen.
 11. **Matchmaking-Formel** (`Config/Matchmaking.luau`) passt nicht zur Level-Skalierung. Wird mit Agent 24 neu gemacht.
-12. **Aufgeben** (Agent 16): Sieger bekommt volle Belohnung (`forfeitGivesFullReward = true`). Bestätigen oder ändern.
+12. **Aufgeben** (Agent 16): Seit der Fehler-Runde 07.12.2026 `forfeitGivesFullReward = false`: Belohnung nur nach 20 s Kampf und eigenem Schaden, "Kein Tippen" zählt wie Aufgeben, Tagesgrenzen pro Gegner/Bot/Raid (`Config.Battle.forfeitReward`, `afk`, `dailyLimits`). Werte bestätigen oder ändern.
 
-## Noch nicht begonnen
+## Welle 3: fertig, ungetestet (Agenten 24–34)
 
-- **Welle 3** (Agenten 24–34): Matchmaking (24, Opus), Zieh-UI (25, Opus), Kampf-UI (26, Opus), Lobby-Hub (27, Sonnet), Menüs (28, Sonnet), 100 Hybrid-Modelle (29–33, Sonnet), Animationen (34, Opus). Lobby fehlt noch; Park und Bestenlisten warten auf `LobbySpawn`.
-- **Welle 4** (35–37): Sicherheits-Review (Fable), Balancing-Review (Opus), Abgleich mit Prompt (Sonnet).
-- **Ergebnisprüfung** der Welle 2 (Vertragsnamen, Doppelbelegung von Gutschriften bei Begleiter- und Robux-Dienst, die beide Begleiter-Slots setzen).
+| # | System | Dateien | Doku |
+|---|---|---|---|
+| 24 | Matchmaking, Bots, versteckter Stärkewert | `MatchmakingService` | `docs/systeme/Matchmaking.md` |
+| 25 | Zieh-UI (7 Seltenheits-Shows, Varianten-Effekte, Ansagen, Chancen) | `DrawUIController` | `docs/systeme/DrawUI.md` |
+| 26 | Kampf-UI (Kampf-Lobby, Arena, Kombo-Kreise, Block, Super, Ergebnis) | `BattleUIController` | `docs/systeme/Battle.md` |
+| 27 | Lobby-Welt per Code, 12 Zonen, Wegweiser, Bestenlisten-Tafeln | `LobbyService`, `LobbyController`, `Config/Lobby.luau` | `docs/systeme/Lobby.md` |
+| 28 | Menüs, HUD, UI-Bausteine | `MenuController`, `src/client/UI/Kit.luau`, `Theme.luau` | `docs/systeme/Menus.md` |
+| 29–33 | Hybrid-Modelle | `tools/modelgen/hybrids/`, `ModelData/Hybrids/` | `docs/modelle.md` |
+| 34 | Prozedurale Animationen | `src/shared/Animations/` | `docs/systeme/Animations.md` |
+
+- Hybride: zuerst 100 gebaut, dann auf die **50 auffälligsten** gekürzt (`Config/Hybrids.luau`, `Data/HybridStats.luau`, Commit `091afac`). Damit 174 Lexikon-Einträge (124 + 50).
+
+## Fleischfresser-Archetypen und Hybride radikal neu (07.12.2026)
+
+- Modell-Bibliothek: neue Archetypen für Fleischfresser (`docs/modelle.md` Abschnitt 14). Köpfe `tyrant`, `carcharo`, `abeli`, `spino`, `raptor`, `basal`, `megalo`, `synapsid`, `rauisuchian`, `monitor`, `bird` (`lib/heads_carn.py`), Rumpf-Profile (`spine_preset`), Bein- und Arm-Stile, `feather_coat`. Alte Rezepte eingefroren in `dinos/_v1` (Commit `c18be9b`).
+- 30 Fleischfresser auf die Archetypen umgebaut, jeder mit eigenem Form-Unterschied (Commit `b79b083`).
+- **Alle 50 Hybride radikal neu** in 5 Paketen: h1 Rex-Hybride, h2 Exoten-Rex, h3 Raptor- und Flieger-Hybride, h4 Wasser und Giganten, h5 Pflanzenfresser (Commits `b79b083`, `8e1b09c`, `58da8ac`, `11ddbca`). Die 50 nicht mehr genutzten Modelle und Rezepte sind entfernt (`0b7729f`).
+
+## Welle 4: fertig (Agenten 35–37)
+
+- **35 Sicherheits-Review:** `docs/systeme/Sicherheit.md`.
+- **36 Balancing-Review mit Simulation:** `docs/balancing.md` Abschnitte 13 und 14, Simulation in `tools/sim/`.
+- **37 Prompt-Abgleich:** `docs/ABGLEICH.md` (106 Zeilen, Verkabelung V1–V5, Top 15 Lücken).
+
+## Fehler-Runden (07.12.2026, nach dem Abgleich)
+
+Alle Änderungen sind im Code mit "Fehler-Runde" kommentiert. Nichts davon ist in Studio gelaufen.
+
+**Teil A** (Balancing, Sicherheit, Logik, Animationen; anderer Agent): u. a. Begleiter-Glück-Deckel 1'000, Aufgeben ohne volle Belohnung (Entscheid 12), Begleiter-Plätze nur mit bestätigtem Gamepass, DisplayOrder-Regel (Menüs 10–19, Zieh-UI 20–29, Kampf-UI 30–39), Daten- und Animationskorrekturen. Details in der Rückmeldung von Teil A und in `docs/balancing.md`, `docs/systeme/Sicherheit.md`.
+
+**Teil B** (lose Enden aus dem Abgleich):
+- **V1 Fossil-Grösse:** `DinoBuilder.scaleFor(level, rarity, dinoId, fossil)` und Option `fossil` (+5 % aus `Config.Leveling.fossilize.modelScaleBonus`). Durchgereicht in Begleiter (Attribut `Companions` mit `,F`), Park (`SlotChanged`-Eintrag `f`) und Arena (`fossil` aus der Kampf-Nachricht).
+- **V3 Live-Wachstum:** neuer `GrowthController` hört auf `Leveling.XpGained` und `Leveling.Fossilized`. Begleiter und Park wachsen sanft (`DinoBuilder.tweenScale`), sobald der Server neue Level/Fossil-Daten schickt; der eigene Kampf-Dino wächst nach dem Kampf. Fossil: Partikel, Farbblitz, Meldung.
+- **V5 Meldungen:** `Kit.toast` liegt im eigenen ScreenGui `DinoToasts` mit DisplayOrder 100 über allen UIs.
+- **Grössenschild über dem Kopf:** DinoBuilder-Option `nameplate` (Name, Grössen-Label, Seltenheit, Variante, Level). An bei Begleitern und in der Arena, im Park am Sockel (gleicher Text). Abschaltbar.
+- **Limitierte Dinos (Haken):** `Config/Limited.luau` (leer, ohne Wirkung). `DrawService` filtert den Pool nach Serverzeit.
+- **Neuer-Spieler-Weg:** `TutorialService` + `TutorialController` + `Config/Tutorial.luau` (ziehen, Team, erster Kampf), Fortschritt im Profilfeld `tutorial`. Doku `docs/systeme/Tutorial.md`.
+- **Sound-Grundgerüst:** `SoundController` + `Config/Sounds.luau` (35 benannte Plätze, alle leer, die 13 der Zieh-UI zusammengeführt). Doku `docs/systeme/Sound.md`. Asset-IDs liefert der Designer.
+
+## Noch offen (Auswahl, Details in `docs/ABGLEICH.md` Teil C)
+
+- **Studio-Test** von allem (erste Priorität). Danach Handy-Leistung messen.
+- Roblox-IDs für Gamepässe, Produkte und Sounds (alle 0 bzw. leer).
+- Lautstärke-Regler im Einstellungsfenster, Team-Vorschlag im Team-Fenster, fairer erster Kampf im Matchmaking (siehe Rückmeldung Fehler-Runde B).
+- Designer-Entscheide oben (3, 4 Wirtschaft; 9 IDs; 10 Saisonstart).
 
 ## Technik und Test
 
 - Nichts ist in Roblox Studio getestet. Rojo 7.4.4 ist über Rokit installiert (`C:\Users\Gamin\.rokit\bin\rojo.exe`, noch nicht im PATH). Das Rojo-Studio-Plugin ist installiert. Verbindung mit Studio ist möglich (`rojo serve`, dann Plugin „Connect“).
-- `rojo build default.project.json -o <Datei>` läuft fehlerfrei (letzter Stand nach Agent 16).
+- `rojo build default.project.json -o <Datei>` läuft fehlerfrei (letzter Stand nach der Fehler-Runde B, 07.12.2026).
 - Ein Luau-Compiler ist nicht vorhanden. Prüfungen waren Struktur-Checks, grep und Lesen.
 - Test-Checklisten: `docs/systeme/*.md` (Abschnitt Studio-Test) und `docs/speichern.md`.
 - Wochenlimit: Reset am 07.12.2026 um 09:00 UTC.
@@ -156,7 +198,6 @@ Offen aus Runde 2:
 ## Wie weitermachen
 
 1. Diese Datei lesen. Prüfen: `git status`, `git log -1`.
-2. Lokalen Commit der Modell-Überarbeitung pushen, falls der Designer zustimmt. Vorschau-Bögen ansehen (`build/sheets_neu/`, lokal erzeugt).
-3. Designer-Entscheidungen 1–12 klären (siehe oben).
-4. Kampf-Client (Welle 3, Agent 26) mit den Remote-Konstanten aus `Events.luau` bauen.
-5. Welle 3 (Agenten 24–34), dann Welle 4.
+2. Änderungen der Fehler-Runden A und B committen, falls der Designer zustimmt.
+3. Erster Studio-Test: `rojo serve`, Plugin "Connect", Spiel starten, Ausgabe auf Fehler prüfen (alle Dienste laden in `pcall`, Fehler erscheinen nur als Warnung). Dann die STUDIO-TEST-Stellen und `docs/ABGLEICH.md` abarbeiten.
+4. Designer-Entscheidungen klären (siehe oben), IDs eintragen (Gamepässe, Produkte, Sounds).

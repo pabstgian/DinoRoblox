@@ -15,6 +15,7 @@
 	        Pass-Angebot (Shop) öffnen.
 	    LobbyController.getNearZone(): string?   nächste Zone in Hinweis-Reichweite (oder nil)
 	    LobbyController.notify(text)             kurzer Hinweis oben am Bildschirm (Toast)
+	    LobbyController.setGuide(zoneName?, label?)  Wegweiser zu einer Zone (Tutorial); nil = zurück zum Attribut
 
 	Ohne angemeldete Funktion gibt es einfache Ersatz-Aktionen (nur wenn der Controller existiert):
 	    Portal_* -> DrawUIController.open(portalId)    Battle -> BattleUIController.open()
@@ -110,7 +111,9 @@ local function ensureToast(): (Frame, TextLabel)
 	gui.Name = "LobbyNotice"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
-	gui.DisplayOrder = 60
+	-- Regel: Menüs 10–19, Zieh-UI 20–29, Kampf-UI 30–39. Lobby-Hinweise gehören zu den Menüs
+	-- (über DinoMenus = 10). Fehler-Runde 07.12.2026: vorher 60 (lag über Zieh- und Kampf-UI).
+	gui.DisplayOrder = 12
 	gui.Parent = playerGui
 
 	local frame = Instance.new("Frame")
@@ -386,11 +389,14 @@ end
 type Guide = {
 	root: BasePart,
 	anchor: BasePart,
+	label: string,
 	parts: { Instance },
 }
 
 local guide: Guide? = nil
 local guideNoticeShown = false
+-- Tutorial (TutorialController): Wegweiser von aussen, hat Vorrang vor dem Attribut. Siehe LobbyController.setGuide.
+local guideOverride: { zone: string, label: string? }? = nil
 
 local function removeGuide()
 	if guide then
@@ -403,6 +409,12 @@ end
 
 local function updateGuide()
 	local target = player:GetAttribute(Config.guide.attribute)
+	local labelText: string = Config.text.guideLabel
+	local override = guideOverride
+	if override then
+		target = override.zone
+		labelText = override.label or labelText
+	end
 	if type(target) ~= "string" then
 		removeGuide()
 		return
@@ -419,7 +431,7 @@ local function updateGuide()
 		removeGuide()
 		return
 	end
-	if guide and guide.root == root and guide.anchor == anchor and root.Parent ~= nil then
+	if guide and guide.root == root and guide.anchor == anchor and guide.label == labelText and root.Parent ~= nil then
 		return
 	end
 	removeGuide()
@@ -458,7 +470,7 @@ local function updateGuide()
 	text.BackgroundTransparency = 1
 	text.Size = UDim2.fromScale(1, 1)
 	text.Font = Enum.Font.GothamBlack
-	text.Text = Config.text.guideLabel
+	text.Text = labelText
 	text.TextColor3 = color
 	text.TextStrokeColor3 = Color3.fromRGB(20, 20, 28)
 	text.TextStrokeTransparency = 0.1
@@ -467,12 +479,27 @@ local function updateGuide()
 	text.Parent = board
 	board.Parent = anchor
 
-	guide = { root = root, anchor = anchor, parts = { att0, att1, board } }
+	guide = { root = root, anchor = anchor, label = labelText, parts = { att0, att1, board } }
 
-	if not guideNoticeShown then
+	-- Mit Tutorial-Wegweiser zeigt das Tutorial seinen eigenen Hinweis.
+	if not guideNoticeShown and override == nil then
 		guideNoticeShown = true
 		showToast(Config.text.guideNotice)
 	end
+end
+
+--[[
+	Tutorial (TutorialController): Wegweiser (Pfeil + Text) zur Zone `zoneName` zeigen, z. B. "Battle".
+	Hat Vorrang vor dem Spieler-Attribut `LobbyGuide`. `label` = Text über der Zone (Standard: Config.text.guideLabel).
+	setGuide(nil) gibt den Wegweiser wieder an das Attribut zurück.
+]]
+function LobbyController.setGuide(zoneName: string?, label: string?)
+	if type(zoneName) == "string" and zoneName ~= "" then
+		guideOverride = { zone = zoneName, label = if type(label) == "string" then label else nil }
+	else
+		guideOverride = nil
+	end
+	updateGuide()
 end
 
 ---------------------------------------------------------------------------

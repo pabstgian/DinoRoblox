@@ -37,8 +37,10 @@ Ablauf (ohne Warten, dadurch unteilbar): alle uids prüfen → Preise summieren 
   Level > 1 oder fossilisiert werden behalten (`keepLeveled`).
 - Höchstens 500 Dinos pro Anfrage (`Draw.inventory.maxSellPerRequest`).
 
-Preis: `Economy.getSellPrice(Seltenheit, Variante, istHybrid)` (Common 1 … Secret 8'000,
-Varianten ×2 … ×60, Hybrid ×2, mindestens 1).
+Preis: `Economy.getSellPrice(Seltenheit, Variante, istHybrid)` (Gewöhnlich, Ungewöhnlich, Selten 0; Episch 40,
+Legendär 200, Mythisch 1'200, Secret 8'000; Varianten ×2 … ×60, Hybrid ×2, mindestens 0). Seit 07.12.2026
+geben Gewöhnlich bis Selten keine Fossilien mehr (vorher 1 / 3 / 10, mindestens 1; `docs/balancing.md` 13.2,
+Befund 1). Der Verkauf für 0 bleibt erlaubt und macht Platz frei; die Meldung ist dann `soldFree`.
 
 ## Remotes (System `Inventory`)
 
@@ -72,7 +74,7 @@ Anfragen-Limit: 6/s je Art (`Draw.inventory.requestsPerSecond`), `GetInventory` 
 
 ### `Notice`-Codes
 
-`sold` (`values = { count, earned, earnedAmount, currencyTotal }`), `nothingToSell`, `notOwned`,
+`sold` (`values = { count, earned, earnedAmount, currencyTotal }`), `soldFree` (gleiche Werte, Erlös 0), `nothingToSell`, `notOwned`,
 `inTrade`, `trading`, `locked`, `favorite`, `inTeam`, `companion`, `inPark` (`values = { uid, name }`),
 `tooMany`, `notLoaded`, `tooFast`, `failed`. Texte in `Draw.inventoryMessages`.
 

@@ -213,6 +213,67 @@ Hybriden nehmen so die Sonderfälle des Eltern-Modells).
 
 Neuen Sonderfall anlegen: Eintrag in `Profiles.SPECIALS` mit den Feldern aus `Profiles.BASE`.
 
+### Hybride (`Profiles.SPECIALS`, Abschnitt "Hybride")
+
+Grundlage: Docstrings in `tools/modelgen/hybrids/<Id>.py`. 39 der 50 Hybride haben einen Eintrag; die anderen 11
+(Compsorex, Deinospinus, Dimetrorex, Ichthyoraptor, Mosarex, Protoraptor, Shonichthys, Spinokylus, Spinorex,
+Styracokylus, Yutyraptor) passen zu ihrem Bauplan. Deinospinus braucht keinen Eintrag: Hinterbeine sind gespreizt,
+Arm-Beine senkrecht, das erkennt `Rig` je Beinpaar aus den Gelenk-Positionen.
+
+| Hybrid | Werte | Grund |
+|---|---|---|
+| Pachytops | `attack="headbutt"`, `special="headbuttCharge"` | Kuppel als Rammbock (Bison-Haltung) |
+| Pachyrex | `attack="headbutt"` | "Kopfstoss plus Biss" (Spezial bleibt `roarBite`) |
+| Carnoraptor, Ankylotops, Dreadnokylus | `attack="charge"` | Stierhörner / Horn-Lanzen / Hals als Rammbalken |
+| Triceraptor | `attack="charge"`, `special="chargeRam"` | Sturmlauf mit gesenkten Hörnern |
+| Rexatops, Raptorex | `attack="bite"` (Rexatops auch `jawClose=0.2`) | Rex-Kiefer, "starker Biss" |
+| Pterorex | `attack="bite"`, `special="leapSlash"` | Sturzflug-Spezial mit Greif-Fängen |
+| Brachirex | Brachiosaurus-Hals (`neckNod 0.008`, `neckIdle 0.012`, `look 0.07`, `neckAction 0.3`), `attack="bite"`, Rex-Kiefer (0.45/0.6/0.2) | senkrechter Kranhals mit Rex-Kopf |
+| Ankyrex, Saltakylus | Skorpion-Schwanz: `tailWag` 0.12 / 0.1, `tailWagIdle 0.05`; Ankyrex `attack="bite"`, Saltakylus `attack="tailSwing"`, `special="spinTail"` | Keule hoch über dem Rücken |
+| Dilophoraptor | `attack="strike"`, `roarStyle="hiss"`, `tailWag 0.08`, `tailWagIdle 0.05` | Kobra-Schirm, Skorpion-Schwanz zittert |
+| Ankyraptor, Stegorex, Desmatokylus | `special="spinTail"` | Keule / Thagomizer |
+| Amargadocus | `attack="tailSwing"` | Diplodocus-Peitschenschwanz |
+| Mamenchibrachio | `neckNod 0.012`, `neckIdle 0.015`, `look 0.09`, `neckAction 0.4`, `attack="strike"` | Kranhals wie Mamenchisaurus, "Fernangriff" |
+| Plateobrachio | Brachiosaurus-Hals, `attack="armSwipe"` | zweibeinige Giraffe, Daumenkrallen |
+| Gallovi | `attack="peck"`, `neckNod 0.02`, `neckIdle 0.02` | Periskop-Hals, Hakenschnabel |
+| Stegotops | `roarStyle="rear"`, `special="rearSwipe"`, `rearUp 0.35` | aufgebäumt, Huf-Vorderbeine; Angriff bleibt `tailSwing` |
+| Therizorex / Therizitops | `attack="armSwipe"`, `special="rearSwipe"`, `rearUp` 0.5 / 0.4 | Sensenklauen |
+| Baryosaurus | `hindSwing 0.36`, `hindKnee 0.55`, `attack="armSwipe"` | geduckt wie Baryonyx, Daumen-Enterhaken |
+| Iguanorex | `attack="frontSwipe"` | Daumen-Lanzen an den Vorderbeinen |
+| Deinotheri | `frontLag=π`, `frontKnee 0.2`, `stepHz 1.0`, `attack="frontSwipe"`, `special="rearSwipe"`, `roarStyle="rear"` | Knöchelgänger, siehe unten |
+| Sarcorex, Postorex | `gait="quad"` | Rex-Säulenbeine senkrecht; `sprawl` würde schlängeln und bei K.O. in der Luft liegen |
+| Quetzarex | wie Quetzalcoatlus (`gait="wingWalk"` …), `attack="bite"`, `special="strike"` | steht auf den gefalteten Flügeln |
+| Microspinus | `wingFlapIdle 0.06`, `wingFlapWalk 0.45`, `attack="strike"` | Sturzflug, Speer-Schnauze |
+| Troodactyl | `wingFlapIdle 0.35`, `wingIdleHz 2.2`, `wingHz 2.6` | Rüttelflug (Kolibri) |
+| Quetzamosa | `tailWag 0.3`, `tailWagIdle 0.15`, `tailLag 0.9` | Schlangenleib schlängelt im Flug |
+| Tapejaraptor, Raptoryx, Archaeonychus | `attack="pounce"` | Greif-/Sprungangriff |
+| Kronospinus, Liogiga | `swimStyle="flipper"`, `flipperAmp 0.55`, `attack="shakeBite"` | Pliosaurier-Paddel |
+| Plesiorex, Tanyplesio | `swimStyle="flipper"`, `flipperAmp 0.5`, `neckAction 0.7`, `attack="strike"` | senkrechter Hals, Fernbiss |
+
+**Deinotheri (Knöchelgang):** Die Arme sind im Modell `Front*`-Gelenke, nicht `ArmUpper*`. `gait="knuckle"` braucht
+`ArmUpper*` und fiele zurück. Darum Vierbeiner mit `frontLag=π`: Arm gegengleich zum Bein derselben Seite, also
+derselbe Takt wie `knuckle`. Unterschied: der "Ellbogen" (`FrontLower`) beugt wie ein Knie nach hinten (Studio-Test).
+
+### Bauplan-Abdeckung der 50 Hybride
+
+Alle 50 Modelle (`src/shared/ModelData/Hybrids/<Id>.luau`) nutzen 10 Baupläne, alle stehen in `Profiles.PLANS`:
+
+| Bauplan | Anzahl | Gangart (nach Profil) |
+|---|---|---|
+| Raptor | 10 | biped |
+| MarineReptile | 7 | swim: `tail` (Ichthyoraptor, Mosarex, Shonichthys), `flipper` (Kronospinus, Liogiga, Plesiorex, Tanyplesio) |
+| Sauropod | 6 | quad |
+| Sprawler | 5 | sprawl (Sarcorex, Postorex: quad) |
+| BigTheropod, Armored, Pterosaur, Avian | je 4 | biped / quad / fly (Quetzarex: wingWalk) / fly |
+| Ornithopod, Ceratopsian | je 3 | Ornithopod: Iguanorex quad, Plateobrachio + Stegotops biped; Ceratopsian quad |
+
+Gelenke, die ein Bauplan nicht bewegt, bleiben in Ruhe oder werden mitbewegt, ohne Fehler: alle Posen-Helfer
+(`Rig.rot/move/limb/chain/wave`) überspringen fehlende Gelenke, Ketten mit 0 Gliedern kehren sofort zurück.
+Geprüfte Sonderfälle: Mosarex (`ArmUpper` bei MarineReptile: Arme atmen im Stand mit), Rexatops (`ArmUpper` bei
+Ceratopsian: schwingen beim Laufen mit), Quetzamosa (Pterosaur ohne Beine, mit `FlipperBack`: Beine werden
+übersprungen, Flossen bleiben im Flug ruhig), Schwimmer ohne Beine, Deinotheri ohne `ArmUpper`. Alle Gelenk-Namen der
+Hybride sind Dino-Gelenke (`Neck..Neck4`, `Tail1..Tail4`); keine `HandL/R`.
+
 ## 7. Offene Werte (alle Standard, in `Animations/Config.luau` bzw. `Profiles.luau`)
 
 | Wert | Standard |
@@ -236,7 +297,11 @@ Neuen Sonderfall anlegen: Eintrag in `Profiles.SPECIALS` mit den Feldern aus `Pr
 - **Bauplan `Mammal`** (Vorschlag aus STAND.md) ist nicht nötig: Säuger laufen mit Dino-Plänen plus Sonderfällen.
   Kommt der Plan später, genügt ein Eintrag in `Profiles.PLANS.Mammal`.
 - **Hybride:** bekommen die Bewegung ihres Bauplans (`BodyPlan` des Hybrid-Modells). Sonderfälle gelten nur, wenn
-  die Hybrid-Id selbst in `SPECIALS` steht oder das Platzhalter-Modell eines Elternteils gebaut wurde.
+  die Hybrid-Id selbst in `SPECIALS` steht oder das Platzhalter-Modell eines Elternteils gebaut wurde. 39 Hybride
+  haben einen eigenen Eintrag (Abschnitt 6). Begleiter-Schweben gilt auch für Quetzarex (läuft auf den Flügeln)
+  und Archaeonychus (steht in Mantel-Haltung; im Stand kein Flügelschlag, weil die Flügel nach unten zeigen).
+- **Baryosaurus** ("Spezial trifft doppelt"): Es gibt kein Spezial mit Kralle + Biss und zweitem Schlag
+  (`double` haben nur `rearStomp`, `doubleKick`, `tailSlap`). Bleibt `roarBite` (ein Treffer-Marker).
 - **Effekte** (Schockwelle, Staub, Feuerwerk, Meteor, Krone, Kamera-Wackeln) sind nicht Teil dieses Moduls; die UI
   hängt sie an die Marker.
 - **Server:** `play` auf dem Server warnt einmal; `Transform` wird nicht repliziert.
@@ -281,3 +346,8 @@ A.play(m, "Victory", { style = "VictoryDance" })
 13. **Leistung:** 30 Begleiter + Kampf im MicroProfiler: der Takt-Treiber (PreSimulation) sollte unter ~1 ms bleiben
     (Desktop). Sonst LOD-Abstände in `Config.lod` senken.
 14. **Aufräumen:** `model:Destroy()` während einer Animation: keine Fehler, `getActiveCount()` sinkt.
+15. **Hybride** (`-- STUDIO-TEST:` in `Profiles.luau`): Stegotops brüllt aufgerichtet (Schwanz nicht im Boden, sonst
+    `rearUp` senken), Deinotheri läuft im Kreuzgang auf den Fäusten (Ellbogen-Beuge), Sarcorex/Postorex liegen bei
+    K.O. am Boden, Quetzarex läuft auf den Flügeln wie Quetzalcoatlus, Microspinus gleitet (wenig Flügelschlag),
+    Troodactyl rüttelt (schneller Schlag im Stand), Pachytops Kopfstoss, Dilophoraptor zischt. Alle 50 Hybride
+    einmal `Idle`, `Walk`, `Attack`, `Special`, `KO`: keine Warnung `[Animations] Fehler bei ...`.

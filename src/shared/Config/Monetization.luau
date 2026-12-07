@@ -191,6 +191,9 @@ Monetization.ownershipCheck = {
 	retryDelaySeconds = 1, -- Wartezeit vor dem 2. Versuch, danach verdoppelt
 	recheckSeconds = 60, -- gescheiterte Abfragen später erneut versuchen
 	maxRechecks = 5,
+	--- Fehler-Runde 07.12.2026 (Sicherheit S1): Nach einem Gamepass-Kauf im Spiel fragt der Server Roblox
+	--- nach so vielen Sekunden (nacheinander) erneut, bevor Inventar-/Begleiter-Plätze gutgeschrieben werden.
+	purchaseVerifyDelays = { 3, 15, 60, 180 },
 }
 
 --- Chancen-Anzeige (Roblox-Regel): Vor dem Kauf-Fenster eines Angebots, das Zufall beeinflusst,

@@ -94,9 +94,11 @@ SeasonPass.xpPerWin = 50
 SeasonPass.xpPerLoss = 15
 
 --- XP pro Stufe: baseXp + growth × (Stufe - 1).
+--- Fehler-Runde 07.12.2026: growth 10 -> 4 (docs/balancing.md 13.2, Befund 7). Gesamt 17'250 -> 9'900 Pass-XP;
+--- bei 10 erreichte ein Gelegenheitsspieler (30 Min./Tag) nur Stufe 38 von 50 und verpasste die Premium-Höhepunkte.
 SeasonPass.xpPerTier = {
 	baseXp = 100,
-	growth = 10,
+	growth = 4,
 }
 
 --- Gratis-Spur: bewusst schwach (kleine Fossilien-Beträge alle 5 Stufen, ein Trank, eine Trophäe).

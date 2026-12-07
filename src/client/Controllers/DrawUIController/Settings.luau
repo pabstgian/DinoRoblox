@@ -18,12 +18,14 @@ Settings.zonePrefix = "Portal_"
 Settings.lobbyControllerWaitSeconds = 10
 
 --- DisplayOrder der ScreenGuis (höher = weiter vorne).
+--- Regel für alle ScreenGuis in src/client: Menüs 10–19, Zieh-UI 20–29, Kampf-UI 30–39 (Kampf liegt vorne).
+--- Fehler-Runde 07.12.2026: vorher 20/40/50/60/65, damit lagen Zieh-Show, Ansagen und Hinweise über dem Kampf.
 Settings.displayOrder = {
 	window = 20,
-	reveal = 40,
-	odds = 50, -- Chancen-Anzeige: auch über der Zieh-Show (Kauf aus einem Hinweis heraus)
-	banners = 60,
-	hud = 65,
+	reveal = 22,
+	odds = 24, -- Chancen-Anzeige: auch über der Zieh-Show (Kauf aus einem Hinweis heraus)
+	banners = 26,
+	hud = 28,
 }
 
 --- Logische Grösse des Portal-Fensters (Pixel bei UIScale 1). Wird auf den Bildschirm skaliert.
@@ -102,24 +104,38 @@ Settings.viewport = {
 --- Karten-Seitenverhältnis (Breite / Höhe).
 Settings.cardAspect = 0.68
 
---- Sounds der Seltenheiten und Varianten. Leer = stumm. OFFEN: Asset-IDs eintragen
---- (z. B. "rbxassetid://1234567890").
-Settings.sounds = {
-	flip = "",
-	uncommon = "",
-	rareBeam = "", -- "Blauer Strahl mit Sound"
-	epicThunder = "",
-	legendaryRoar = "", -- "Brüllen"
-	legendaryChoir = "",
-	mythicRumble = "",
-	mythicImpact = "",
-	secretRise = "",
-	variant = "",
-	variantRare = "",
-	announce = "",
-	announceSecret = "",
-}
-Settings.soundVolume = 0.6
+--- Sounds der Seltenheiten und Varianten. Die IDs stehen NICHT mehr hier, sondern zentral in
+--- src/shared/Config/Sounds.luau (Abschnitt "Zieh-UI", gleiche Schlüssel: flip, uncommon, rareBeam,
+--- epicThunder, legendaryRoar, legendaryChoir, mythicRumble, mythicImpact, secretRise, variant, variantRare,
+--- announce, announceSecret). Gui.playSound(key) liest Settings.sounds[key]; leer = stumm.
+local function loadSoundConfig(): any
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local shared = ReplicatedStorage:WaitForChild("Shared", 10)
+	local configFolder = shared and shared:WaitForChild("Config", 10)
+	local module = configFolder and configFolder:WaitForChild("Sounds", 10)
+	if module == nil or not module:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, result = pcall(require, module :: ModuleScript)
+	if ok and type(result) == "table" then
+		return result
+	end
+	return nil
+end
+
+local SoundConfig: any = loadSoundConfig()
+
+Settings.sounds = {} :: { [string]: string }
+if SoundConfig ~= nil and type(SoundConfig.list) == "table" and type(SoundConfig.assetId) == "function" then
+	for key in SoundConfig.list do
+		Settings.sounds[key] = SoundConfig.assetId(key)
+	end
+end
+--- Lautstärke aller Zieh-Sounds (aus Config/Sounds.drawUIVolume, Standard 0,6). Die Effekt-Lautstärke des
+--- Spielers wirkt zusätzlich über die SoundGroup des SoundControllers.
+Settings.soundVolume = if SoundConfig ~= nil and type(SoundConfig.drawUIVolume) == "number"
+	then SoundConfig.drawUIVolume :: number
+	else 0.6
 
 --- Server-Ansagen (Banner).
 Settings.banners = {

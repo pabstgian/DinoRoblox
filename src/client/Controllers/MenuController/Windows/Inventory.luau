@@ -232,7 +232,13 @@ return function(ctx)
 					local _, currencyName = State.getCurrency()
 					currencyName = preview.currencyName or currencyName
 					if count > 0 then
-						infoLabel.Text = `{Kit.fmt.int(count)} Dinos werden verkauft, du bekommst {Kit.fmt.int(preview.total or 0)} {currencyName}.`
+						local total = tonumber(preview.total) or 0
+						if total > 0 then
+							infoLabel.Text = `{Kit.fmt.int(count)} Dinos werden verkauft, du bekommst {Kit.fmt.int(total)} {currencyName}.`
+						else
+							-- Gewöhnlich bis Selten bringen keine Fossilien: Verkauf macht nur Platz frei.
+							infoLabel.Text = `{Kit.fmt.int(count)} Dinos werden freigegeben. Das macht Platz, bringt aber keine {currencyName}.`
+						end
 						dialog.setConfirmEnabled(true)
 					else
 						infoLabel.Text = "Keine passenden Dinos zum Verkaufen."

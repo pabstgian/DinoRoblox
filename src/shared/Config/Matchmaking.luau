@@ -13,7 +13,7 @@
 	    Team-Stärke = Summe der 3 Team-Dinos
 
 	  - Seltenheits-Gleichwert, Varianten-Bonus und Hybrid-Faktor: Shared.Data.Balance (Agent 2,
-	    aus dem Kampfmodell). Level-Faktor: Balance.levelMultiplier (+2 % pro Level).
+	    aus dem Kampfmodell). Level-Faktor: Balance.levelMultiplier (+0,5 % pro Level, Balance.Level.perLevel).
 	  - Alle Faktoren sind Faktoren auf die Kampfwerte. Der Wert ist deshalb PROPORTIONAL zur echten
 	    Kampfstärke: 500 gegen 501 heisst wirklich nur 0,2 % Unterschied (Prompt: der 501er gewinnt
 	    öfter, aber nicht immer). Die alte additive Formel passte nicht zur Level-Skalierung.

@@ -29,7 +29,7 @@ Profile.TEAM_SIZE = 3
 
 --- Standardwerte für neue Profile. Der Server überschreibt sie beim Anlegen mit den
 --- Werten aus Shared.Config (siehe src/server/Data/DataConfig.luau), falls vorhanden.
-Profile.DEFAULT_INVENTORY_SLOTS = 50 -- = Config.Draw.inventory.startSlots
+Profile.DEFAULT_INVENTORY_SLOTS = 100 -- = Config.Draw.inventory.startSlots (bis 07.12.2026: 50)
 Profile.DEFAULT_COMPANION_SLOTS = 3 -- = Config.Companions.freeSlots
 Profile.DEFAULT_VICTORY_ANIMATION = "RoarShockwave" -- = Config.Battle.defaultVictoryAnimationId
 
@@ -103,6 +103,19 @@ export type BattleRecord = {
 	--- Siege, die für das erspielte Glück zählen (Luck.luckPerWin). Kann von `wins` abweichen,
 	--- z. B. zählen Boss-Raids fürs Glück, aber nicht für die Serie.
 	luckWins: number,
+	--- Tageszähler für belohnte Kämpfe (Config.Battle.dailyLimits). Neu seit 07.12.2026.
+	daily: BattleDaily,
+}
+
+--- Tageszähler. Bei einem neuen UTC-Tag (day = os.time() // 86400) setzt BattleService alles auf 0.
+export type BattleDaily = {
+	day: number,
+	--- Belohnte 1v1 gegen echte Spieler: [tostring(userId)] = Anzahl.
+	pairs: { [string]: number },
+	--- Belohnte 1v1 gegen Bots.
+	bot: number,
+	--- Belohnte Boss-Raids.
+	raid: number,
 }
 
 export type SeasonPass = {
@@ -226,6 +239,12 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 			winStreak = 0,
 			bestWinStreak = 0,
 			luckWins = 0,
+			daily = {
+				day = 0,
+				pairs = {},
+				bot = 0,
+				raid = 0,
+			},
 		},
 
 		currency = 0,

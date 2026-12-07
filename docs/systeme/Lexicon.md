@@ -2,21 +2,21 @@
 
 Agent 23. Code: `src/server/Services/LexiconService/` (`init.luau`, `Catalog.luau`). Kein Config-File (die wenigen Werte stehen oben in `init.luau` unter `SETTINGS`).
 
-Das Lexikon ist das Sammelbuch: alle Dinos, Fantasy-Dinos und Hybride, je mit allen 7 Varianten. Der Dienst **liest nur**. Eingetragen wird vom Spielstand-Dienst selbst (`Data.addDino`, auch bei Handel und Labor; `Data.markLexicon`). Das Lexikon schrumpft nie, auch nicht, wenn der Dino verkauft, verbraucht oder getauscht wird.
+Das Lexikon ist das Sammelbuch: alle Dinos und Fantasy-Dinos je mit allen 7 Varianten, Hybride mit genau einem Platz (Variante `None`). Der Dienst **liest nur**. Eingetragen wird vom Spielstand-Dienst selbst (`Data.addDino`, auch bei Handel und Labor; `Data.markLexicon`). Das Lexikon schrumpft nie, auch nicht, wenn der Dino verkauft, verbraucht oder getauscht wird.
 
 ## Umfang (aus den Config-Dateien gezählt, nicht von Hand)
 
-| Kategorie (`category`) | Quelle | Einträge | Plätze (× 7 Varianten) |
+| Kategorie (`category`) | Quelle | Einträge | Plätze (Dinos × 7, Hybride × 1) |
 |---|---|---|---|
 | `Trias` | `Config.Portals` (Trias) | 15 | 105 |
 | `Jura` | `Config.Portals` (Jura) | 31 | 217 |
 | `Kreide` | `Config.Portals` (Kreide) | 55 | 385 |
 | `Eiszeit` | `Config.Portals` (Eiszeit) | 23 | 161 |
 | `Fantasy` | `Data.FantasyDinos` (derzeit leer) | 0 | 0 |
-| `Hybrids` | `Config.Hybrids` | 50 | 350 |
-| **Gesamt** | | **174** | **1218** |
+| `Hybrids` | `Config.Hybrids` | 50 | 50 |
+| **Gesamt** | | **174** | **918** |
 
-1218 = (124 Dinos + 50 Hybride) × 7 Varianten (`None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`, Reihenfolge wie `Config.Variants.list`). Ein "Platz" ist eine Kombination aus Eintrag und Variante. Ein Eintrag gilt als **entdeckt**, sobald irgendeine seiner Varianten gefunden ist.
+918 = 124 Dinos × 7 Varianten (`None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`, Reihenfolge wie `Config.Variants.list`) + 50 Hybride × 1. Ein "Platz" ist eine Kombination aus Eintrag und Variante. Hybride haben nur den Platz `None`, weil das Labor sie immer ohne Variante erzeugt (Designregel). Bis zur Fehler-Runde vom 07.12.2026 zählten sie 7 Plätze (1218 gesamt); 300 Plätze blieben so für immer leer und 100 % waren unmöglich (`docs/balancing.md` 13.2, Befund 3). Steht in einem alten Profil eine andere Variante eines Hybrids, zählt sie als dieser eine Platz (`Catalog.computeMasks`). Ein Eintrag gilt als **entdeckt**, sobald irgendeine seiner Varianten gefunden ist.
 
 Annahme: Fantasy-Dinos werden vom Ziehen mit `isHybrid = false` eingetragen, liegen also in `profile.lexicon.dinos`. Hybride liegen in `profile.lexicon.hybrids`. Der Katalog entsteht beim Laden aus den Config-Listen; bei neuen Dinos oder Hybriden wächst er von selbst mit. Die Reihenfolge der Einträge ist fest (siehe unten); wer sie ändert (z. B. Dino in anderes Portal), verschiebt die Indizes. Das ist unkritisch, weil Client und Server den Katalog nur über `GetCatalog` austauschen und nichts Indexbasiertes gespeichert wird.
 
@@ -29,11 +29,11 @@ Annahme: Fantasy-Dinos werden vom Ziehen mit `isHybrid = false` eingetragen, lie
 | Nummer | `#001` (= `index`) | ja |
 | Zeitalter / Kategorie | ja (Trias, Jura, Kreide, Fantasy, Hybrid) | ja |
 | Seltenheit, Werte, Spezial, Fakt, Eltern (Hybrid) | **verborgen** | sichtbar |
-| Varianten-Leiste | 7 leere Plätze | gefundene Varianten in Farbe, übrige als Silhouette-Plätze |
+| Varianten-Leiste | 7 leere Plätze (Hybrid: 1) | gefundene Varianten in Farbe, übrige als Silhouette-Plätze; Hybrid nur `None` |
 
 Begründung: Zeitalter und Nummer genügen als Anreiz ("da fehlt noch was in der Kreide"), ohne die Seltenheit zu verraten (das würde das Ziehen entwerten) und ohne bei Hybriden die Eltern zu nennen (das würde das Labor vorwegnehmen). Die Variante eines gefundenen Eintrags wird in ihrer Optik nur gezeigt, wenn genau diese Variante gefunden ist.
 
-**Was der Server wirklich liefert:** Der Katalog enthält je Eintrag nur `id`, `kind`, `category` und `portal`. Keine Namen, keine Seltenheit, keine Werte. Die `id` braucht der Client, um die Silhouette aus den Modelldaten zu bauen; sie darf in der UI **nicht** angezeigt werden. Für gefundene Einträge liest die UI Name, Seltenheit, Werte und Fakt aus den ohnehin geteilten Modulen (`Shared.Config`, `Shared.Data`).
+**Was der Server wirklich liefert:** Der Katalog enthält je Eintrag nur `id`, `kind`, `category`, `portal` und `slots` (Anzahl Plätze: 7 oder 1). Keine Namen, keine Seltenheit, keine Werte. Die `id` braucht der Client, um die Silhouette aus den Modelldaten zu bauen; sie darf in der UI **nicht** angezeigt werden. Für gefundene Einträge liest die UI Name, Seltenheit, Werte und Fakt aus den ohnehin geteilten Modulen (`Shared.Config`, `Shared.Data`).
 
 **Ehrlicher Hinweis:** `Shared.Config` und `Shared.Data` liegen in `ReplicatedStorage`. Ein Exploit-Client kann sie lesen, also ist die Geheimhaltung der Details eine Regel der Darstellung, kein Schutz. Echter Schutz hiesse, Stats und Fakten aus dem geteilten Ordner auf den Server zu verlegen. Das ist hier nicht nötig (die Details haben keinen Geldwert).
 
@@ -41,9 +41,9 @@ Begründung: Zeitalter und Nummer genügen als Anreiz ("da fehlt noch was in der
 
 Reihenfolge der Einträge (`index` 1..174): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, Eiszeit, dann Fantasy (sortiert nach Portal, dann ID), dann Hybride (Reihenfolge wie `Hybrids.luau`).
 
-Jeder Eintrag hat eine **Maske** (0..127). Bit `k-1` gehört zur k-ten Variante in `catalog.variants` (`None` = Bit 0 = Wert 1, `Gold` = 2, `Diamond` = 4, `Shadow` = 8, `Neon` = 16, `Galaxy` = 32, `Rainbow` = 64).
+Jeder Eintrag hat eine **Maske** (0..127, bei Hybriden nur 0 oder 1). Bit `k-1` gehört zur k-ten Variante in `catalog.variants` (`None` = Bit 0 = Wert 1, `Gold` = 2, `Diamond` = 4, `Shadow` = 8, `Neon` = 16, `Galaxy` = 32, `Rainbow` = 64).
 
-Übertragung der Sammlung: **ein Byte pro Eintrag** in einem `buffer` (174 Byte statt 1218 Wahrheitswerte). Der Katalog (ca. 174 kleine Tabellen) wird nur einmal pro Client geholt.
+Übertragung der Sammlung: **ein Byte pro Eintrag** in einem `buffer` (174 Byte statt 918 Wahrheitswerte). Der Katalog (ca. 174 kleine Tabellen) wird nur einmal pro Client geholt.
 
 ## Remotes (System `Lexicon`, `ReplicatedStorage.Remotes.Lexicon`)
 
@@ -59,12 +59,12 @@ Der Client kann **nichts** schreiben oder auswählen: Es gibt keinen Parameter, 
 
 ```lua
 {
-	version = 1,
+	version = 2,
 	variants = { "None", "Gold", "Diamond", "Shadow", "Neon", "Galaxy", "Rainbow" },
 	categories = { { id = "Trias", displayName = "Trias", first = 1, last = 15, entries = 15, slots = 105 }, ... },
-	entries = { { id = "Coelophysis", kind = "Dino", category = "Trias", portal = "Trias" }, ... }, -- Index = Position
+	entries = { { id = "Coelophysis", kind = "Dino", category = "Trias", portal = "Trias", slots = 7 }, ... }, -- Index = Position; Hybride: slots = 1
 	entryCount = 174,
-	slotCount = 1218,
+	slotCount = 918,
 }
 ```
 
@@ -90,9 +90,9 @@ end
 
 ```lua
 {
-	total = { found = 12, total = 1218, percent = 0.8, entriesFound = 9, entries = 174 },
+	total = { found = 12, total = 918, percent = 1.3, entriesFound = 9, entries = 174 },
 	categories = { Trias = Count, Jura = Count, Kreide = Count, Fantasy = Count, Hybrids = Count },
-	variants = { None = { found = 9, total = 174, percent = 5.2 }, Gold = {...}, ... },
+	variants = { None = { found = 9, total = 174, percent = 5.2 }, Gold = { found = 2, total = 124, ... }, ... }, -- total ohne Hybride ausser bei None
 }
 ```
 

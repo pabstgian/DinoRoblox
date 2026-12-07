@@ -38,8 +38,9 @@ local Teleport = require(script.Teleport)
 -- Typen und Zustand
 ---------------------------------------------------------------------------
 
---- Kurzform für die Übertragung: d = Dino-ID, v = Variante, l = Level.
-type Entry = { d: string, v: string, l: number }
+--- Kurzform für die Übertragung: d = Dino-ID, v = Variante, l = Level, f = fossilisiert (nur wenn true,
+--- Fehler-Runde B 07.12.2026: Modell 5 % grösser).
+type Entry = { d: string, v: string, l: number, f: boolean? }
 
 type Plot = {
 	index: number,
@@ -187,7 +188,12 @@ local function buildSnapshot(player: Player): Snapshot?
 			table.insert(snap.broken, slotKey)
 			continue
 		end
-		snap.entries[slotKey] = { d = dino.dinoId, v = dino.variant, l = dino.level }
+		snap.entries[slotKey] = {
+			d = dino.dinoId,
+			v = dino.variant,
+			l = dino.level,
+			f = if dino.fossilized == true then true else nil,
+		}
 		snap.uids[slotKey] = placement.uid
 		snap.count += 1
 		snap.score += ParkConfig.getRarityScore(dino.dinoId)
@@ -214,7 +220,7 @@ local function syncPlot(plot: Plot)
 	local changed: { { key: string, entry: Entry | boolean } } = {}
 	for key, entry in snap.entries do
 		local o = old[key]
-		if o == nil or o.d ~= entry.d or o.v ~= entry.v or o.l ~= entry.l then
+		if o == nil or o.d ~= entry.d or o.v ~= entry.v or o.l ~= entry.l or o.f ~= entry.f then
 			table.insert(changed, { key = key, entry = entry })
 		end
 	end

@@ -232,10 +232,19 @@ function Purchase.new(ctx)
 	---------------------------------------------------------------------------
 	-- Kaufen
 	---------------------------------------------------------------------------
+	--- Fehler-Sound (SoundController, verzögert, pcall). Das Kauf-Ergebnis (Sound "purchase") kommt mit
+	--- Monetization.PurchaseResult in MenuController/init.luau.
+	local function errorSound()
+		if type(ctx.callController) == "function" then
+			ctx.callController("SoundController", "play", "error")
+		end
+	end
+
 	local function request(key, retried)
 		local ok, response = Remotes.invoke("Monetization", "RequestPurchase", key)
 		if not ok or type(response) ~= "table" then
 			Kit.toast("Kaufen ist gerade nicht möglich.", "error")
+			errorSound()
 			return
 		end
 		local code = response.code
@@ -247,6 +256,7 @@ function Purchase.new(ctx)
 				end)
 			else
 				Kit.toast("Die Chancen konnten nicht geladen werden. Bitte versuche es noch einmal.", "warning")
+				errorSound()
 			end
 		elseif code == "prompted" then
 			Kit.toast("Das Kauffenster von Roblox wurde geöffnet.", "info")
@@ -254,6 +264,7 @@ function Purchase.new(ctx)
 			Kit.toast("Kauf simuliert (nur Studio-Test).", "info")
 		else
 			Kit.toast(Util.messageOf(response, "Kaufen ist gerade nicht möglich."), "warning")
+			errorSound()
 		end
 	end
 

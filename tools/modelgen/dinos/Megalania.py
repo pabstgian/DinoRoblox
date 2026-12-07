@@ -53,7 +53,6 @@ def sprawl(d, out=58.0):
 def monitor_details(d):
     """Schläfenschuppen, Kehlfalte unter dem Hals, Schulterfalte."""
     hk = d.head
-    hk.box("tongueb", (0.34, 0.06, 0.035), (2.0, 0, 0.04), "p", jaw=True)   # schliesst die Lücke Zunge -> Gabel
     for side, s in SIDES:
         hk.box(f"temple{side}", (0.34, 0.05, 0.16), (0.02, s * 0.33, 0.2), "gl", stretch=False, lod=LOD_DETAIL)
     q = along(d, "neck", 0.35)

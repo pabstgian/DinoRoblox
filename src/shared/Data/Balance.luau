@@ -44,11 +44,14 @@ Balance.Battle = {
 	arenaTypes = { "Land", "Wasser", "Luft" }, -- für ArenaBonus/Regen; ein Typ pro Kampf
 }
 
--- Level-Skalierung: HP, Angriff und Verteidigung wachsen linear um 2 % des Level-1-Werts pro Level.
--- Level 1 = x1.00, Level 10 = x1.18, Level 100 = x2.98, Level 500 = x10.98, Level 999 = x20.96. Tempo bleibt gleich.
+-- Level-Skalierung: HP, Angriff und Verteidigung wachsen linear um 0,5 % des Level-1-Werts pro Level.
+-- Level 1 = x1.00, Level 10 = x1.045, Level 100 = x1.495, Level 500 = x3.495, Level 999 = x5.99. Tempo bleibt gleich.
+-- Fehler-Runde 07.12.2026: 0.02 -> 0.005 (docs/balancing.md 13.2, Befund 6). Bei 0.02 wirkte das Level bis x20.96
+-- und die Seltenheit nur bis x2.18: Ein neuer Legendär brauchte beim Normalspieler Level 193, bis er mithielt.
+-- Jetzt ist Legendär Level 1 so stark wie Gewöhnlich Level 137.
 Balance.Level = {
 	max = 999,
-	perLevel = 0.02,
+	perLevel = 0.005,
 	speedScales = false,
 }
 
@@ -91,7 +94,7 @@ Balance.VariantStatBonus = { None = 0, Gold = 0.02, Diamond = 0.04, Shadow = 0.0
 Balance.HybridStrengthFactor = 1.04
 
 -- Stärke-Gleichwert je Seltenheit (aus dem Kampfmodell berechnet): ein Dino dieser Seltenheit auf Level 1 ist
--- im Duell so stark wie ein Gewöhnlich-Dino mit diesem Level-Faktor (Legendär 1.68 ≈ Gewöhnlich Level 35).
+-- im Duell so stark wie ein Gewöhnlich-Dino mit diesem Level-Faktor (Legendär 1.68 ≈ Gewöhnlich Level 137 bei perLevel 0.005).
 Balance.RarityStrength = { Common = 1, Uncommon = 1.151, Rare = 1.322, Epic = 1.474, Legendary = 1.683, Mythic = 1.943, Secret = 2.184 } :: { [string]: number }
 
 -- Vorschlag für den versteckten Stärkewert eines Dinos (Matchmaking, Agent 24). Proportional zur echten

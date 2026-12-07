@@ -30,10 +30,13 @@ ScreenGuis in `PlayerGui` (alle `ResetOnSpawn = false`):
 | Name | DisplayOrder | Inhalt |
 |---|---|---|
 | `DrawPortal` | 20 | Portal-Fenster |
-| `DrawReveal` | 40 | Zieh-Show |
-| `DrawOdds` | 50 | Chancen-Anzeige |
-| `DrawAnnouncements` | 60 | Server-Ansagen |
-| `DrawHud` | 65 | Hinweise, Auto-Open-Anzeige |
+| `DrawReveal` | 22 | Zieh-Show |
+| `DrawOdds` | 24 | Chancen-Anzeige |
+| `DrawAnnouncements` | 26 | Server-Ansagen |
+| `DrawHud` | 28 | Hinweise, Auto-Open-Anzeige |
+
+Regel für alle ScreenGuis (Fehler-Runde 07.12.2026, vorher 20/40/50/60/65): Menüs 10–19, Zieh-UI 20–29,
+Kampf-UI 30–39.
 
 ---
 
@@ -173,8 +176,8 @@ Level, Variante), Spezialfähigkeit, Fakt.
 
 | Wert | Standard | Bedeutung |
 |---|---|---|
-| `sounds.*` | `""` (stumm) | **Asset-IDs fehlen**: flip, uncommon, rareBeam, epicThunder, legendaryRoar, legendaryChoir, mythicRumble, mythicImpact, secretRise, variant, variantRare, announce, announceSecret |
-| `soundVolume` | 0,6 | Lautstärke aller Zieh-Sounds |
+| `sounds.*` | `""` (stumm) | **Asset-IDs fehlen**: flip, uncommon, rareBeam, epicThunder, legendaryRoar, legendaryChoir, mythicRumble, mythicImpact, secretRise, variant, variantRare, announce, announceSecret. Seit Fix 2 werden sie in `src/shared/Config/Sounds.luau` eingetragen (siehe docs/systeme/Sound.md), nicht mehr hier |
+| `soundVolume` | 0,6 | Lautstärke aller Zieh-Sounds, aus `Config/Sounds.drawUIVolume` |
 | `speed.normal / fast / fastMinForEvent` | 1 / 0,35 / 0,6 | Tempo-Faktoren der Shows |
 | `fastModeDefault` | true | Schnell-Show bei Fast Open standardmässig an (nicht gespeichert) |
 | `queueFastThreshold` | 2 | ab so vielen wartenden Ergebnissen schnell |
@@ -195,7 +198,7 @@ Level, Variante), Spezialfähigkeit, Fakt.
 | `oddsRefreshSeconds` | 2 | Chancen frühestens so oft neu laden |
 | `windowSize`, `minScale`, `maxScale` | 760×560, 0,5, 1,3 | Fenstergrösse |
 | `portalColors`, `colors`, Schriften | | Aussehen; `useThemeColors = true` übernimmt die Farben aus `src/client/UI/Theme.luau` (Agent 28) |
-| `displayOrder.*` | 20 / 40 / 50 / 60 / 65 | Ebenen |
+| `displayOrder.*` | 20 / 22 / 24 / 26 / 28 (bis 07.12.2026: 20 / 40 / 50 / 60 / 65) | Ebenen |
 | `lobbyControllerWaitSeconds` | 10 | Warten auf LobbyController beim Start |
 
 Spielwerte (Cooldown 3 s / 1 s, Karten pro Zug, Chancen, Glück, Preise) kommen vom Server bzw. aus

@@ -315,12 +315,13 @@ local PROVIDER_NAMES: { [string]: string } = {
 ---------------------------------------------------------------------------
 
 --[[
-	params = { arenaType: string, yourSide: number, lowQuality: boolean }
+	params = { arenaType: string, yourSide: number, yourRef: number?, lowQuality: boolean }
 ]]
 function Arena.new(params: { [string]: any }): any
 	local self: any = setmetatable({}, Arena)
 	self.origin = A.origin :: Vector3
 	self.yourSide = params.yourSide or 1
+	self.yourRef = params.yourRef
 	self.lowQuality = params.lowQuality == true
 	self.detail = if self.lowQuality then A.detailMobile else A.detail
 	self.actors = {} :: { [number]: Actor }
@@ -391,7 +392,10 @@ end
 
 --[[
 	Stellt einen Dino aufs Feld (ersetzt den bisherigen dieser Einheit sofort).
-	dino = Eintrag aus der Start-Nachricht { id, variant, level, rarity, boss? }.
+	dino = Eintrag aus der Start-Nachricht { id, variant, level, rarity, fossil?, boss? }.
+	Fehler-Runde B (07.12.2026): fossil = 5 % grösser, Grössenschild über dem Kopf (A.nameplate), und der
+	eigene Dino trägt die Attribute OwnerUserId/LiveGrowth/ScaleMin/ScaleMax: GrowthController lässt ihn
+	nach dem Kampf beim Level-Up sanft wachsen.
 ]]
 function Arena:spawn(ref: number, side: number, dino: any, dinoIndex: number)
 	if self.destroyed or type(dino) ~= "table" or type(dino.id) ~= "string" then
@@ -400,16 +404,23 @@ function Arena:spawn(ref: number, side: number, dino: any, dinoIndex: number)
 	self:remove(ref)
 
 	local isBoss = type(dino.boss) == "table"
+	local fossil = dino.fossil == true
 	local scale = 1
 	if isBoss then
 		scale = math.min(tonumber(dino.boss.modelScale) or A.bossScaleMax, A.bossScaleMax)
 	else
-		local ok, value = pcall(DinoBuilder.scaleFor, dino.level, dino.rarity, dino.id)
+		local ok, value = pcall(DinoBuilder.scaleFor, dino.level, dino.rarity, dino.id, fossil)
 		scale = math.clamp(if ok and type(value) == "number" then value else 1, A.scaleMin, A.scaleMax)
 	end
+	local isYours = self.yourRef ~= nil and ref == self.yourRef and not isBoss
 	local ok, built = pcall(DinoBuilder.build, dino.id, {
 		variant = if type(dino.variant) == "string" then dino.variant else "None",
 		scale = scale,
+		level = if type(dino.level) == "number" then dino.level else nil,
+		rarity = if type(dino.rarity) == "string" then dino.rarity else nil,
+		fossil = fossil,
+		ownerUserId = if isYours then Players.LocalPlayer.UserId else nil,
+		nameplate = A.nameplate ~= false,
 		detail = self.detail,
 		animated = true,
 		anchored = true,
@@ -420,6 +431,12 @@ function Arena:spawn(ref: number, side: number, dino: any, dinoIndex: number)
 		return
 	end
 	local model: Model = built
+	if isYours then
+		-- Live-Wachstum nach dem Kampf (GrowthController, Leveling.XpGained/LevelUp)
+		model:SetAttribute("LiveGrowth", true)
+		model:SetAttribute("ScaleMin", A.scaleMin)
+		model:SetAttribute("ScaleMax", A.scaleMax)
+	end
 	local root = model.PrimaryPart
 	if root == nil then
 		model:Destroy()
@@ -492,6 +509,7 @@ function Arena:knockOut(ref: number)
 	end
 	self.actors[ref] = nil
 	actor.dying = true
+	pcall(DinoBuilder.setNameplate, actor.model, false)
 	actor.glowColor = nil
 	actor.warnUntil = 0
 	table.insert(self.dyingActors, actor)

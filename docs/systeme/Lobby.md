@@ -107,6 +107,7 @@ end)
 | `LobbyController.onZone(zoneName, fn): () -> ()` | Meldet `fn(zoneName, zoneModel, info?)` für die Zone an. Rückgabe: Funktion zum Abmelden. Mehrere Handler pro Zone sind erlaubt. Fehler in einem Handler werden mit `warn` gemeldet und stören die anderen nicht. |
 | `LobbyController.getNearZone(): string?` | Nächste Zone in Hinweis-Reichweite oder `nil` |
 | `LobbyController.notify(text)` | Kurzer Hinweis oben am Bildschirm (Toast, 4.5 s) |
+| `LobbyController.setGuide(zoneName?, label?)` | Wegweiser-Pfeil auf eine Zone setzen (Vorrang vor dem Attribut `LobbyGuide`); `nil` = zurück zum Attribut. Nutzt das Tutorial (Fehler-Runde B, `docs/systeme/Tutorial.md`). |
 
 `onZone` wird aufgerufen, wenn der Spieler die `ZonePrompt` auslöst. Der Aufruf kommt nur für den eigenen Spieler.
 

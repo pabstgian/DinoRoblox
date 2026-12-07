@@ -92,10 +92,19 @@ return function(ctx)
 		return (masks[index] or 0) ~= 0
 	end
 
+	--- Varianten-Plätze eines Eintrags: Hybride haben nur einen (None), siehe Katalog-Feld `slots`.
+	local function entryVariantCount(index: number): number
+		local entry = catalog and catalog.entries and catalog.entries[index]
+		if entry and entry.slots == 1 then
+			return 1
+		end
+		return variantCount()
+	end
+
 	local function foundVariants(index: number): number
 		local mask = masks[index] or 0
 		local count = 0
-		for k = 1, variantCount() do
+		for k = 1, entryVariantCount(index) do
 			if bit32.btest(mask, bit32.lshift(1, k - 1)) then
 				count += 1
 			end
@@ -271,6 +280,10 @@ return function(ctx)
 		local name = Kit.dinoName(entry.id)
 		local mask = masks[index] or 0
 		local variants = if catalog.variants then catalog.variants else { "None" }
+		if entry.slots == 1 then
+			-- Hybrid: nur der eine Platz (Variante None).
+			variants = { variants[1] or "None" }
+		end
 		local shownVariant = "None"
 		if not bit32.btest(mask, 1) then
 			for k, variantId in variants do

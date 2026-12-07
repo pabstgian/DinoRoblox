@@ -43,7 +43,8 @@ local DinoBuilder = require(Shared:WaitForChild("Modules"):WaitForChild("DinoBui
 -- Typen
 ---------------------------------------------------------------------------
 
-type Entry = { d: string, v: string, l: number }
+--- d = Dino-ID, v = Variante, l = Level, f = fossilisiert (Modell 5 % grösser, Fehler-Runde B 07.12.2026)
+type Entry = { d: string, v: string, l: number, f: boolean? }
 
 type Info = {
 	scale: number,
@@ -143,7 +144,15 @@ local function hex(c: Color3): string
 end
 
 local function entrySig(entry: Entry): string
-	return entry.d .. "|" .. entry.v .. "|" .. tostring(entry.l)
+	return entry.d .. "|" .. entry.v .. "|" .. tostring(entry.l) .. (if entry.f then "|F" else "")
+end
+
+--- Eintrag aus dem Netz prüfen und kopieren (nil = ungültig).
+local function readEntry(e: any): Entry?
+	if type(e) == "table" and type(e.d) == "string" and type(e.v) == "string" and type(e.l) == "number" then
+		return { d = e.d, v = e.v, l = e.l, f = if e.f == true then true else nil }
+	end
+	return nil
 end
 
 local function getFocus(): Vector3?
@@ -169,32 +178,44 @@ local function computeInfo(entry: Entry): Info
 	local rarityId = ParkConfig.getRarityId(entry.d)
 	local rarity = Rarities.get(rarityId)
 	local size = ParkConfig.getModelSize(entry.d)
-	local natural = DinoBuilder.scaleFor(entry.l, rarityId, entry.d)
+	local natural = DinoBuilder.scaleFor(entry.l, rarityId, entry.d, entry.f)
 	local scale = ParkConfig.getDisplayScale(natural, size)
 	local height = (if size then size[2] else 8) * scale
 	local color = if rarity then rarity.color else Color3.new(1, 1, 1)
-	local colorHex = hex(color)
 
-	local lines: { string } = {}
-	if rarity and rarity.sizeLabel then
-		table.insert(lines, `<b><font color="{colorHex}">{rarity.sizeLabel}</font></b>`)
+	-- Schild-Text gleich wie das Grössenschild der Begleiter und der Arena (DinoBuilder.nameplateText).
+	local ok, text, lineCount = pcall(DinoBuilder.nameplateText, entry.d, {
+		rarity = rarityId,
+		variant = entry.v,
+		level = entry.l,
+		fossil = entry.f,
+	})
+	if not ok then
+		-- Ersatz (alter Aufbau), falls DinoBuilder.nameplateText fehlt
+		local colorHex = hex(color)
+		local lines: { string } = {}
+		if rarity and rarity.sizeLabel then
+			table.insert(lines, `<b><font color="{colorHex}">{rarity.sizeLabel}</font></b>`)
+		end
+		table.insert(lines, `<b>{ParkConfig.getDisplayName(entry.d)}</b>`)
+		local detail = `<font color="{colorHex}">{if rarity then rarity.displayName else rarityId}</font>`
+		local variant = Variants.get(entry.v)
+		if entry.v ~= "None" and variant then
+			detail ..= ` · {variant.displayName}`
+		end
+		detail ..= ` · Lv {entry.l}`
+		table.insert(lines, detail)
+		text = table.concat(lines, "\n")
+		lineCount = #lines
 	end
-	table.insert(lines, `<b>{ParkConfig.getDisplayName(entry.d)}</b>`)
-	local detail = `<font color="{colorHex}">{if rarity then rarity.displayName else rarityId}</font>`
-	local variant = Variants.get(entry.v)
-	if entry.v ~= "None" and variant then
-		detail ..= ` · {variant.displayName}`
-	end
-	detail ..= ` · Lv {entry.l}`
-	table.insert(lines, detail)
 
 	return {
 		scale = scale,
 		height = height,
 		color = color,
 		order = if rarity then rarity.order else 1,
-		text = table.concat(lines, "\n"),
-		lines = #lines,
+		text = text,
+		lines = lineCount,
 	}
 end
 
@@ -370,6 +391,12 @@ local function buildModel(view: View)
 		return DinoBuilder.build(entry.d, {
 			variant = entry.v,
 			scale = info.scale,
+			level = entry.l,
+			rarity = ParkConfig.getRarityId(entry.d),
+			fossil = entry.f == true,
+			ownerUserId = view.plot.userId,
+			-- Das Grössenschild steht schon am Sockel (makeSign, gleicher Text), darum kein zweites am Modell.
+			nameplate = false,
 			detail = "low",
 			animated = false,
 			anchored = true,
@@ -392,9 +419,52 @@ end
 -- Auswahl der sichtbaren Plätze
 ---------------------------------------------------------------------------
 
+--- Gleicher Dino, nur Level oder Fossil anders: Schild neu schreiben und das Modell sanft wachsen lassen
+--- (Live-Wachstum, Fehler-Runde B 07.12.2026). Gibt false zurück, wenn neu gebaut werden muss.
+local function growView(view: View, entry: Entry): boolean
+	local old = view.entry
+	if not old or old.d ~= entry.d or old.v ~= entry.v or view.info == nil then
+		return false
+	end
+	local info = computeInfo(entry)
+	view.entry = entry
+	view.sig = entrySig(entry)
+	view.info = info
+	local sign = view.pad:FindFirstChild("Sign")
+	if sign and sign:IsA("BillboardGui") then
+		sign.Size = UDim2.fromOffset(200, 18 * info.lines + 10)
+		sign.StudsOffsetWorldSpace = Vector3.new(
+			0,
+			view.padHeight / 2 + ParkConfig.pad.trimHeight + info.height + ParkConfig.display.signMargin,
+			0
+		)
+		local label = sign:FindFirstChildOfClass("TextLabel")
+		if label then
+			label.Text = info.text
+		end
+	end
+	local model = view.model
+	if model then
+		model:SetAttribute("Level", entry.l)
+		model:SetAttribute("Fossil", entry.f == true)
+		if DinoBuilder.Settings.useScaleTo then
+			DinoBuilder.tweenScale(model, info.scale)
+		else
+			model:Destroy()
+			view.model = nil
+			view.needsModel = true
+			table.insert(pendingBuilds, view)
+		end
+	end
+	return true
+end
+
 local function ensureView(plot: PlotState, slotIndex: number, key: string, entry: Entry?): View
 	local view = plot.views[key]
 	local sig = if entry then entrySig(entry) else nil
+	if view and entry and view.sig ~= sig and growView(view, entry) then
+		return view
+	end
 	if view and view.sig ~= sig then
 		destroyView(view)
 		view = nil
@@ -545,15 +615,9 @@ local function sanitizeSlots(raw: any): { [string]: Entry }
 	local out: { [string]: Entry } = {}
 	if type(raw) == "table" then
 		for key, e in raw do
-			if
-				type(key) == "string"
-				and ParkConfig.slotIndex(key) ~= nil
-				and type(e) == "table"
-				and type(e.d) == "string"
-				and type(e.v) == "string"
-				and type(e.l) == "number"
-			then
-				out[key] = { d = e.d, v = e.v, l = e.l }
+			local entry = readEntry(e)
+			if type(key) == "string" and ParkConfig.slotIndex(key) ~= nil and entry then
+				out[key] = entry
 			end
 		end
 	end
@@ -630,8 +694,9 @@ local function onSlotChanged(plotIndex: any, rev: any, key: any, entry: any)
 		return
 	end
 	plot.rev = rev
-	if type(entry) == "table" and type(entry.d) == "string" and type(entry.v) == "string" and type(entry.l) == "number" then
-		plot.slots[key] = { d = entry.d, v = entry.v, l = entry.l }
+	local parsed = readEntry(entry)
+	if parsed then
+		plot.slots[key] = parsed
 	else
 		plot.slots[key] = nil
 	end

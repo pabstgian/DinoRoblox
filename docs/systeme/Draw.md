@@ -274,15 +274,30 @@ steigt mit dem Glück für jede Stufe, alle Häufigkeiten innerhalb 2,1 Standard
 | Pack-Kauf-Abstand | 1,5 s | `Packs.purchaseCooldownSeconds` |
 | Varianten | ein einziger Wurf, jede Variante exakt 1/N (vorher nacheinander gewürfelt, dadurch leicht ungenau) | `Variants.pick` |
 
+## 4a. Zeitlich limitierte Dinos (Haken, Fehler-Runde B 07.12.2026)
+
+Der Prompt verlangt, dass Events mit limitierten Dinos später leicht ergänzbar sind. Es gibt keine Events, darum ist
+die Liste **leer und ohne Wirkung**. Vorbereitet ist:
+
+- `src/shared/Config/Limited.luau`: `Limited.dinos[dinoId] = { availableFrom?, availableUntil?, portals? }`.
+  Zeiten als ISO-UTC (`"2026-12-24T00:00:00Z"`) oder Unix-Sekunden. Fehlt eine Seite, ist sie offen.
+  `portals` legt den Dino nur im Zeitraum zusätzlich in diese Portale (Event-Dino, der in keinem Portal steht).
+- `DrawService.buildPools()` lässt gelistete Dinos ausserhalb ihres Zeitraums weg (Serverzeit `os.time()`). Das gilt
+  für Gratis-Züge, Triple, Auto Open und Packs, weil alle denselben Pool nutzen.
+- Hat die Liste Einträge, prüft `DrawService` alle `Limited.checkSeconds` (30 s), ob ein Zeitraum begonnen oder geendet
+  hat, und baut die Pools dann neu. `Draw.GetOdds` zeigt immer den aktuellen Pool (ehrliche Chancen).
+- Nicht betroffen: Besitz, Lexikon (listet weiter alle Dinos), Handel, Park, Bot-Teams im Matchmaking.
+- Ist ein Seltenheits-Pool im Zeitraum leer, greift die bestehende Regel (nächsthäufigere Seltenheit).
+
 ## 5. Offene Punkte / Hinweise an andere
 
-- **Begleiter-Deckel 10** (Agent 21, `Companions.maxLuckBonus`) passt nicht mehr zur neuen
-  Glücks-Skala (Tausende): Begleiter sind für Neulinge stark (G 1 → 11), für Veteranen fast
-  wirkungslos. Vorschlag: Deckel auf ca. 1'000 anheben.
+- **Begleiter-Deckel** (Agent 21, `Companions.maxLuckBonus`): Fehler-Runde 07.12.2026 von 10 auf 1'000
+  angehoben (passt zur Glücks-Skala in Tausenden, Slot-Gamepässe bringen wieder Glück).
 - «2× Glück» verdoppelt die Glückszahl, nicht die Chance (Legendär ×1,65). Die Gamepass-Beschreibung
   ist damit korrekt; die Chancen-Anzeige zeigt die echte Wirkung.
 - Packs sind mit `Economy.packs` sehr teuer im Verhältnis zu 2 Fossilien pro Sieg (Agent 1/Designer).
-- Auto Open läuft nur bis das Inventar voll ist; mit 50/150 Plätzen braucht Dauerziehen das
+  Seit 07.12.2026 Glück ×100 / ×400 / ×1'000 (vorher ×1,5 / ×2,5 / ×4), Preise unverändert.
+- Auto Open läuft nur bis das Inventar voll ist; mit 100/250 Plätzen (seit 07.12.2026, vorher 50/150) braucht Dauerziehen das
   Filter-Verkaufen des InventoryService (`Inventory.SellFiltered`).
 - Nicht in Studio gelaufen (kein Luau-Compiler). Testliste: Zug alle 3 s, Spam-Klick (nur jeder 3. s
   zählt), Triple mit 1–2 freien Plätzen, Auto Open bis voll, Auto Open + Verlassen, Pack ohne Geld,

@@ -402,6 +402,155 @@ Profiles.SPECIALS = {
 	Deinocheirus = { attack = "armSwipe", special = "rearSwipe", rearUp = 0.4 },
 	-- Langhals-Spreizbeiner
 	Tanystropheus = { attack = "strike", special = "strike", neckAction = 0.7 },
+
+	------------------------------------------------------------------------ Hybride
+	-- Quelle: Docstrings in tools/modelgen/hybrids/<Id>.py. Hybrid-Modelle haben eigene Modell-Daten
+	-- (DinoId = ModelId = Hybrid-Id), Sonderfälle der Eltern gelten also NICHT automatisch. Hier stehen nur
+	-- Hybride mit besonderer Haltung oder klar benannter Waffe; alle anderen laufen mit ihrem Bauplan.
+	-- Nur Werte, die Locomotion/Actions lesen (attack = Actions.STYLES, special = SPECIAL_DEFS oder STYLES).
+
+	-- Kopfstösser, Hörner, Rammböcke
+	Pachytops = { attack = "headbutt", special = "headbuttCharge" }, -- Bison-Haltung, Kuppel als Rammbock
+	Pachyrex = { attack = "headbutt" }, -- "Kopfstoss plus Biss": Spezial bleibt roarBite (BigTheropod)
+	Carnoraptor = { attack = "charge" }, -- Rammbock-Haltung, Stierhörner nach vorn
+	Triceraptor = { attack = "charge", special = "chargeRam" }, -- Sturmlauf mit gesenkten Horn-Lanzen
+	Ankylotops = { attack = "charge" }, -- Horn-Lanzen vor dem Schild; Spezial bleibt spinTail (Keule)
+	Dreadnokylus = { attack = "charge" }, -- kurzer waagrechter Hals als Rammbalken
+
+	-- Rex-Kiefer auf Bauplänen mit Schnabel-Werten (jawClose 0.08): zuschnappen wie der T. rex (BASE 0.2)
+	Rexatops = { attack = "bite", jawClose = 0.2 }, -- "starker Biss"; Spezial bleibt chargeRam (Stier-Haltung)
+	Raptorex = { attack = "bite" }, -- "hoher Biss-Schaden" mit Rex-Schädel
+	Pterorex = { attack = "bite", special = "leapSlash" }, -- Sturzflug-Spezial: Greif-Fänge schlagen nach vorn
+	Brachirex = {
+		-- Brachiosaurus-Hals (fast senkrecht, Kranhaken): kaum nicken; Rex-Kopf beisst
+		neckNod = 0.008,
+		neckIdle = 0.012,
+		look = 0.07,
+		neckAction = 0.3,
+		attack = "bite",
+		jawBite = 0.45,
+		jawRoar = 0.6,
+		jawClose = 0.2,
+	},
+
+	-- Skorpion-Schwänze (über den Rücken gebogen): wenig seitliches Pendeln
+	Ankyrex = { attack = "bite", jawClose = 0.2, tailWag = 0.12, tailWagIdle = 0.05 }, -- Keule hoch, Rex-Kiefer
+	Saltakylus = { attack = "tailSwing", special = "spinTail", tailWag = 0.1, tailWagIdle = 0.05 }, -- Keule über dem Rücken
+	-- Schirm-Giftjäger: Drohhaltung wie eine Kobra (Halsstoss, Zischen mit zitternder Schwanzspitze)
+	Dilophoraptor = { attack = "strike", roarStyle = "hiss", tailWag = 0.08, tailWagIdle = 0.05 },
+
+	-- Keulen-/Stachelschwänze
+	Ankyraptor = { special = "spinTail" }, -- Raptor mit Keulenschwanz
+	Stegorex = { special = "spinTail" }, -- Thagomizer am hoch getragenen Schwanz
+	Desmatokylus = { special = "spinTail" }, -- Untertassen-Panzer mit Keule: Keulenhieb statt Todesrolle
+	Amargadocus = { attack = "tailSwing" }, -- Diplodocus-Peitschenschwanz
+
+	-- Langhälse
+	Mamenchibrachio = {
+		-- Kranhals wie Mamenchisaurus: langer Hebel, kleine Hals-Ausschläge; "Fernangriff" = Halsstoss
+		neckNod = 0.012,
+		neckIdle = 0.015,
+		look = 0.09,
+		neckAction = 0.4,
+		attack = "strike",
+	},
+	Plateobrachio = {
+		-- zweibeinige Giraffe: senkrechter Hals wie Brachiosaurus; Plateosaurus-Daumenkrallen
+		neckNod = 0.008,
+		neckIdle = 0.012,
+		look = 0.07,
+		neckAction = 0.3,
+		attack = "armSwipe",
+	},
+	Gallovi = { attack = "peck", neckNod = 0.02, neckIdle = 0.02 }, -- Periskop-Hals, Hakenschnabel
+
+	-- Aufgerichtete Haltung
+	Stegotops = {
+		-- aufgebäumter Halb-Zweibeiner (Rumpf ~40° schräg, Huf-Vorderbeine in der Luft): richtet sich zum
+		-- Brüllen weiter auf, Spezial = aufrichten und mit den Hufen schlagen; Angriff bleibt tailSwing (Thagomizer).
+		-- STUDIO-TEST: rearUp kleiner als beim Ornithopod (0.55), weil der Rumpf schon schräg steht und der Schwanz
+		-- als Stütze am Boden liegt (beim Aufrichten senkt er sich mit). Schwanz im Boden: rearUp weiter senken.
+		roarStyle = "rear",
+		special = "rearSwipe",
+		rearUp = 0.35,
+	},
+	Therizorex = { attack = "armSwipe", special = "rearSwipe", rearUp = 0.5 }, -- Sensenklauen wie Therizinosaurus
+	Therizitops = { attack = "armSwipe", special = "rearSwipe", rearUp = 0.4 }, -- steht schon ~45° aufrecht
+	Baryosaurus = { hindSwing = 0.36, hindKnee = 0.55, attack = "armSwipe" }, -- geduckt wie Baryonyx, Daumen-Enterhaken
+	Iguanorex = { attack = "frontSwipe" }, -- Hyänen-Vierbeiner, Daumen-Lanzen an den Vorderbeinen
+
+	-- Knöchelgang
+	Deinotheri = {
+		-- Läuft auf den Knöcheln der Arme, die hier Front*-Gelenke sind. gait "knuckle" braucht ArmUpper*-Gelenke
+		-- und fiele zurück; darum Vierbeiner im Kreuzgang: frontLag π = Arm gegengleich zum Bein derselben Seite
+		-- (gleicher Takt wie "knuckle"). Kleine Ellbogen-Beuge, damit die Faust am Boden bleibt.
+		-- STUDIO-TEST: FrontLower beugt wie ein Knie nach hinten (beim Knöchelgang des Gigantopithecus nach vorn).
+		stepHz = 1.0,
+		frontLag = PI,
+		frontKnee = 0.2,
+		attack = "frontSwipe",
+		special = "rearSwipe",
+		roarStyle = "rear",
+	},
+
+	-- Aufrechte Vierbeiner mit Bauplan Sprawler: die Hinterbeine hängen senkrecht (Rex-Säulenbeine). "sprawl"
+	-- würde den Rumpf schlängeln und bei K.O. nur ¼ der hohen Hüfte absenken (Rumpf bliebe in der Luft).
+	-- STUDIO-TEST: K.O.-Lage (liegt am Boden?).
+	Sarcorex = { gait = "quad" }, -- Schubkarren-Haltung: hohe Rex-Beine, Rex-Ärmchen als Vorderbeine
+	Postorex = { gait = "quad" }, -- Hyänen-Haltung, aufrechter Vierbeiner
+
+	-- Flieger
+	Quetzarex = {
+		-- wie Quetzalcoatlus: steht auf den gefalteten Flügeln (Handknöchel am Boden), Flügel = Vorderbeine;
+		-- Rex-Schädel beisst, Spezial = Halsstoss aus der Höhe
+		gait = "wingWalk",
+		airborne = false,
+		wingFlapIdle = 0,
+		stepHz = 1.0,
+		strideK = 3.5,
+		frontSwing = 0.32,
+		frontLag = PI / 2,
+		hindSwing = 0.35,
+		hindKnee = 0.5,
+		wingSpread = false,
+		neckAction = 0.8,
+		attack = "bite",
+		special = "strike",
+	},
+	-- Sturzflug (Körper ~20° nach vorn-unten, Flügel nach hinten gezogen): gleitet mit wenig Flügelschlag,
+	-- stösst mit der Speer-Schnauze zu. STUDIO-TEST: Flügelschlag-Stärke im Stand/Flug.
+	Microspinus = { wingFlapIdle = 0.06, wingFlapWalk = 0.45, attack = "strike" },
+	-- Rüttelflug wie ein Kolibri: schneller, kräftiger Flügelschlag auch im Stand. STUDIO-TEST: Frequenz.
+	Troodactyl = { wingFlapIdle = 0.35, wingIdleHz = 2.2, wingHz = 2.6 },
+	Quetzamosa = { tailWag = 0.3, tailWagIdle = 0.15, tailLag = 0.9 }, -- Schlangenleib schlängelt im Flug
+	Tapejaraptor = { attack = "pounce" }, -- Greifvogel-Pose: Sichelkrallen nach vorn
+	Raptoryx = { attack = "pounce" }, -- Sprung-Jäger (Velociraptor)
+	Archaeonychus = { attack = "pounce" }, -- "Sprung- und Flugangriff": Sprung = Angriff, wingGust = Spezial
+
+	-- Meeresreptilien: Flossen-Flug wie die Plesiosaurier-/Pliosaurier-Eltern
+	Kronospinus = { swimStyle = "flipper", flipperAmp = 0.55, tailWag = 0.1, tailWagIdle = 0.05, attack = "shakeBite" },
+	Liogiga = { swimStyle = "flipper", flipperAmp = 0.55, tailWag = 0.14, tailWagIdle = 0.06, attack = "shakeBite" },
+	Plesiorex = {
+		-- Schwanenhals fast senkrecht, Rex-Kopf beisst von oben ("Fernbiss"), Stummelschwanz
+		swimStyle = "flipper",
+		flipperAmp = 0.5,
+		tailWag = 0.08,
+		tailWagIdle = 0.04,
+		neckIdle = 0.02,
+		neckAction = 0.7,
+		attack = "strike",
+	},
+	Tanyplesio = {
+		-- Periskop-Hals senkrecht: kleine Hals-Ausschläge im Stand, Halsstoss ("Fernangriff")
+		swimStyle = "flipper",
+		flipperAmp = 0.5,
+		tailWag = 0.14,
+		tailWagIdle = 0.06,
+		neckIdle = 0.015,
+		look = 0.09,
+		neckAction = 0.7,
+		attack = "strike",
+	},
 }
 
 local function copyInto(dst: Profile, src: { [string]: any }?)

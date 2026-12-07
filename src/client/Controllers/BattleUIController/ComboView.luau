@@ -116,6 +116,18 @@ function ComboView:isActive(): boolean
 	return self.pattern ~= nil
 end
 
+--- Sound über den SoundController (verzögert, pcall). Fehlt er oder ist der Platz leer: still.
+local function playSound(key: string)
+	local controllers = script.Parent and script.Parent.Parent
+	local module = controllers and controllers:FindFirstChild("SoundController")
+	if module ~= nil and module:IsA("ModuleScript") then
+		local ok, sound = pcall(require, module :: ModuleScript)
+		if ok and type(sound) == "table" and type(sound.play) == "function" then
+			pcall(sound.play, key)
+		end
+	end
+end
+
 local function ratingColor(ratingIndex: number): Color3
 	if ratingIndex == Rules.RATING_PERFECT then
 		return C.ratingPerfect
@@ -304,6 +316,11 @@ function ComboView:rating(patternId: number, circleIndex: number, ratingIndex: n
 	local text = if def ~= nil then def.displayName else "?"
 	if ratingIndex == Rules.RATING_PERFECT then
 		text ..= "!"
+		playSound("comboPerfect")
+	elseif ratingIndex == Rules.RATING_GOOD then
+		playSound("comboGood")
+	else
+		playSound("comboMiss")
 	end
 	local label = Util.label(text, {
 		Name = "Rating",

@@ -45,7 +45,7 @@ Jede RemoteFunction antwortet `{ ok = boolean, code = string?, message = string?
 |---|---|---|
 | `Started` | `(info)` | `{ battleId, mode, arena, startAt, you (ref), yourSide, units = { { ref, side, slot, name, userId?, isYou, active, onField, enterAt, defeated, super, dinos } } }`. `dinos[i] = { id, variant, level, rarity, hybrid, fossil, special, maxHp, hp, alive, charge, boss? }` (`boss = { id, displayName, modelDinoId, modelScale }`). Erster Angriff frühestens bei `startAt`. |
 | `Events` | `(battleId, list)` | höchstens eine Nachricht pro Takt (0,1 s) und Spieler; `list` = Ereignisse (Abschnitt 3) |
-| `Ended` | `(result)` | `{ battleId, mode, reason (KO/Forfeit/Timeout/Aborted), winnerSide (0 = keiner), yourSide, won, forfeited, duration, message?, victoryAnimation?, rewards = { granted, currency, xpPerDino, seasonXp, countsForLuck, winStreak }, stats = { perfect, good, missed, blocks, blockFails, specialsTaken, damage } }` |
+| `Ended` | `(result)` | `{ battleId, mode, reason (KO/Forfeit/Timeout/Aborted), winnerSide (0 = keiner), yourSide, won, forfeited, afk, duration, message?, victoryAnimation?, rewards = { granted, currency, xpPerDino, seasonXp, countsForLuck, winStreak, noReward? }, stats = { perfect, good, missed, blocks, blockFails, specialsTaken, damage } }`. `afk = true`: der Spieler hat nicht getippt, das zählt wie Aufgeben (`forfeited = true`). `rewards.noReward` = Textcode, warum es nichts gab (`opponentLeftNoReward`, `limitOpponent`, `limitBot`, `limitRaid`); der Text steht dann in `message`. |
 | `QueueState` | `(state)` | `{ searching, since?, code?, message? }` – 1v1-Suche. Mit Matchmaking schickt Agent 24 denselben Zustand zusätzlich über `Matchmaking.Status`. |
 | `Notice` | `(info)` | `{ code, message }` Hinweis ausserhalb einer Antwort |
 | `InviteReceived` | `(info)` | `{ fromUserId, fromName, expiresAt }` Herausforderung zum Freundeskampf |
@@ -65,14 +65,15 @@ Jede RemoteFunction antwortet `{ ok = boolean, code = string?, message = string?
 
 | Name | Parameter | Antwort |
 |---|---|---|
-| `GetState` | – | `{ ok, inBattle, battle? (wie Started), searching (Battle-Warteschlange oder Matchmaking), inRaidLobby, team = { uid, … }, teamOk, teamCode?, teamMessage? }` |
+| `GetState` | – | `{ ok, inBattle, battle? (wie Started), searching (Battle-Warteschlange oder Matchmaking), inRaidLobby, team = { uid, … }, teamOk, teamCode?, teamMessage?, invitesEnabled }` |
 | `SetTeam` | `(uids)` 0 bis 3 eigene uids, Reihenfolge = Kampf-Reihenfolge | `{ ok, team, message, teamOk, teamCode?, teamMessage? }` |
 | `JoinQueue` / `LeaveQueue` | – | `{ ok, message?, since? }` – leitet auf MatchmakingService um (Test-Warteschlange nur ohne Matchmaking) |
-| `InviteFriend` | `(targetUserId)` | `{ ok, message, expiresAt? }` |
+| `InviteFriend` | `(targetUserId)` | `{ ok, message, expiresAt? }`. Fehler u. a. `invitesDisabled` (Ziel nimmt keine Herausforderungen an), `inviteBlocked` (dasselbe Ziel innerhalb von `friendInvite.repeatBlockSeconds` nach Ablehnen/Ablauf/Zurückziehen) |
 | `RespondInvite` | `(fromUserId, accept)` | `{ ok, battleId? }` |
 | `CancelInvite` | – | `{ ok }` |
 | `JoinRaid` / `LeaveRaid` | – | `{ ok, message? }` |
 | `SetVictoryAnimation` | `(animationId)` Id aus `Config.Battle.victoryAnimations` | `{ ok, message, victoryAnimation }` |
+| `SetInvitesEnabled` | `(enabled: boolean)` | `{ ok, message, invitesEnabled }`. Speichert die Einstellung `profile.settings.battleInvites` (`Config.Battle.friendInvite.settingKey`, fehlt = an). Aus: offene Einladungen an den Spieler werden abgelehnt. Schalter im Einstellungen-Fenster (Abschnitt Kampf). |
 
 Fehler-Codes und Texte: `Config.Battle.messages` (`Config.Battle.getMessage(code, …)`).
 
@@ -127,6 +128,23 @@ Jedes Ereignis ist ein Array, `e[1]` = Typ (`Events.Type`). **ref** = Seite × 1
 | Boss-Raid | `BossRaid` (Alias `Raid`) | `Battle.JoinRaid` (Warteraum 2–4 Spieler, Countdown 10 s ab 2 Spielern, bei 4 sofort) | ja (`bossRaid.rewards`) |
 
 Im Raid stehen die Spieler auf Seite 1 (refs 11–14), der Boss auf Seite 2 (ref 21). Die Boss-Spezial trifft alle Spieler; jeder blockt selbst.
+
+### 5.1 Wann ein Kampf belohnt wird (Fehler-Runde 07.12.2026, docs/systeme/Sicherheit.md S2/S4)
+
+Werte in `Config.Battle`, Code in `BattleService.grantRewards` und `finishSession`.
+
+- **Aufgabe/Verlassen** (`forfeitGivesFullReward = false`): Der Sieg zählt (Siege), bringt aber nur dann
+  Währung, XP, Pass-XP und einen Glücks-Sieg, wenn der Kampf mindestens `forfeitReward.minSeconds` (20)
+  lief UND der Sieger mindestens `forfeitReward.minDamage` (1) Schaden gemacht hat. Sonst: keine
+  Belohnung, kein Glücks-Sieg, die Siegesserie bleibt stehen.
+- **Kein Tippen** (`afk`): Wer bis Kampfende weniger als `afk.minInputs` (1) angenommene Eingaben hatte
+  (Tipp mit Bewertung, Block, ausgelöste Super), gilt als aufgegeben, sofern der Kampf mindestens
+  `afk.minBattleSeconds` (20) lief. Folge wie Aufgeben: Niederlage ohne Belohnung, Such-Sperre. Im 1v1
+  gewinnt dann der Gegner, falls der getippt hat; für seinen Sieg gilt die Regel "Aufgabe" oben.
+- **Tagesgrenzen** (`dailyLimits`, UTC-Tag): belohnte Kämpfe pro Tag gegen denselben echten Spieler
+  (`perOpponent` 5), gegen Bots (`botBattles` 80) und Boss-Raids (`raidBattles` 30). Gezählt wird jeder
+  belohnte Kampf (Sieg oder Niederlage). Danach zählt das Ergebnis, bringt aber nichts. Zähler im
+  Profil: `profile.battle.daily = { day, pairs = { [userId als Text] = n }, bot, raid }`.
 
 ## 6. Siegesanimationen
 
@@ -188,7 +206,7 @@ Server: alle in `src/shared/Config/Battle.luau` (Abschnitte oben). Client: alle 
 
 | Wert | Standard | Bedeutung |
 |---|---|---|
-| `displayOrder` | Lobby 20, Kampf 30, Popups 45 | Ebenen der ScreenGuis |
+| `displayOrder` | Lobby 30, Kampf 32, Popups 35 (bis 07.12.2026: 20/30/45; Regel: Menüs 10–19, Zieh-UI 20–29, Kampf-UI 30–39) | Ebenen der ScreenGuis |
 | `keys` | Tippen Space/F/ButtonA, Block Q/ButtonR1/ButtonL1, Super R/ButtonY | Tastatur und Gamepad |
 | `disableCharacterControls` | true | Figur steht während des Kampfes still |
 | `arena.origin` | (0, 900, 9000) | Ort der Kampf-Arena im workspace (weit weg von der Lobby) |

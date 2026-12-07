@@ -15,10 +15,12 @@ local Settings = {}
 ---------------------------------------------------------------------------
 -- Bildschirm-Ebenen (ScreenGui.DisplayOrder)
 ---------------------------------------------------------------------------
+--- Regel für alle ScreenGuis in src/client: Menüs 10–19, Zieh-UI 20–29, Kampf-UI 30–39.
+--- Fehler-Runde 07.12.2026: vorher 20/30/45 (die Kampf-Lobby lag auf der Ebene des Portal-Fensters).
 Settings.displayOrder = {
-	lobby = 20,
-	battle = 30,
-	popup = 45,
+	lobby = 30,
+	battle = 32,
+	popup = 35,
 }
 
 ---------------------------------------------------------------------------
@@ -122,6 +124,9 @@ Settings.arena = {
 	scaleMin = 0.9,
 	scaleMax = 2.1,
 	bossScaleMax = 3.6,
+	--- Grössenschild über dem Kopf (Name, Seltenheit, Variante, Level; DinoBuilder-Option nameplate).
+	--- false = aus. STUDIO-TEST: verdeckt es die Kampf-HUD oder die Kombo-Kreise?
+	nameplate = true,
 	--- Detailstufe der Modelle (DinoBuilder: "full" oder "low"). Handy: "low" (schwache Geräte).
 	detail = "full",
 	detailMobile = "low",

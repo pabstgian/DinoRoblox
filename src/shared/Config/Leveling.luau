@@ -17,7 +17,7 @@
 	  Tabelle und Begründung: docs/systeme/Leveling.md. Alle Werte sind hier zentral einstellbar.
 
 	Kampfwerte: Leveling.computeStats(baseStats, level, fossilized, variant)
-	  Wert = Basiswert × Level-Faktor (Balance.levelMultiplier, +2 % pro Level)
+	  Wert = Basiswert × Level-Faktor (Balance.levelMultiplier, +0,5 % pro Level, Balance.Level.perLevel)
 	                   × Varianten-Faktor (Balance.VariantStatBonus)
 	                   × Fossil-Faktor (fossilize.statMultiplier)
 	  Tempo skaliert nicht mit Level und Variante (nur mit dem Fossil-Faktor, wenn
@@ -224,7 +224,8 @@ end
 
 --- Skalierungsfaktor des Modells durch das Level (>= 1, gedeckelt).
 --- Optional `fossilized = true`: zusätzlich der Fossil-Bonus (fossilize.modelScaleBonus).
---- DinoBuilder ruft nur getLevelScale(level) auf (ohne Fossil-Bonus).
+--- DinoBuilder.scaleFor(level, rarity, dinoId, fossil) ruft getLevelScale(level, fossil) auf (Fehler-Runde B,
+--- 07.12.2026): Begleiter, Park und Kampf zeigen fossilisierte Dinos damit 5 % grösser.
 function Leveling.getLevelScale(level: number, fossilized: boolean?): number
 	local growth = Leveling.modelGrowth
 	local span = math.max(Leveling.maxLevel - 1, 1)

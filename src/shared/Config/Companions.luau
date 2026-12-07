@@ -45,9 +45,10 @@ Companions.variantLuckMultiplier = {
 
 --- Deckel für die Summe des Begleiter-Glücks (OFFEN, Designer-Entscheid 2: 10 oder 1'000).
 --- Glück-Skala seit Welle 2: Luck.companionLuck Common 1 … Secret 500, erspieltes Glück bis 5'000.
---- Mit Deckel 10 reichen 2 seltene Begleiter (je 5) – die Gamepässe für 5/10/20 Slots bringen dann
---- kein Glück mehr. Simulation und Empfehlung (1'000): docs/balancing.md, Abschnitt 13 und 14 (Agent 36).
-Companions.maxLuckBonus = 10
+--- Mit Deckel 10 reichten 2 seltene Begleiter (je 5) – die Gamepässe für 5/10/20 Slots brachten dann
+--- kein Glück mehr. Fehler-Runde 07.12.2026: 10 -> 1'000 (Designer-Entscheid 2, Empfehlung aus
+--- docs/balancing.md, Abschnitt 13.2 Befund 4 und 14).
+Companions.maxLuckBonus = 1000
 
 --- Anfragen pro Sekunde je Spieler für Ausrüsten/Ablegen (Net.rateLimit).
 Companions.requestsPerSecond = 4

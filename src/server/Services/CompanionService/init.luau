@@ -17,7 +17,7 @@
 	Begleiter ablegen. Der Client kann Slots nicht beeinflussen; die Obergrenze erzwingt Data.
 
 	Replikation an alle Clients (ohne Modelle):
-	    Player-Attribut "Companions" = "DinoId,Variante,Level;DinoId,Variante,Level;..."
+	    Player-Attribut "Companions" = "DinoId,Variante,Level[,F];DinoId,Variante,Level[,F];..." (F = fossilisiert)
 	    (keine uids). Der Client baut daraus die Modelle selbst.
 
 	Remotes (System "Companion"): siehe docs/systeme/Companions.md.
@@ -138,9 +138,12 @@ end
 local function computeMaxSlots(player: Player): number
 	local owned: { [string]: boolean } = {}
 	local service = getMonetization()
-	if service ~= nil and type(service.ownsPass) == "function" then
+	-- Fehler-Runde 07.12.2026 (Sicherheit S1): Plätze sind dauerhaft, darum nur von Roblox bestätigter
+	-- Besitz (ownsPassConfirmed). Ein Kauf-Ereignis allein hebt die Plätze nicht an.
+	local check = if service ~= nil then (service.ownsPassConfirmed or service.ownsPass) else nil
+	if type(check) == "function" then
 		for _, tier in CompanionsConfig.tiers do
-			local ok, owns = pcall(service.ownsPass, player, tier.gamepassKey)
+			local ok, owns = pcall(check, player, tier.gamepassKey)
 			if ok and owns == true then
 				owned[tier.gamepassKey] = true
 			end
@@ -167,14 +170,16 @@ local function refreshSlots(player: Player): number
 	return profile.companionSlots
 end
 
---- Text für alle Clients: "DinoId,Variante,Level;..." (nur ausgerüstete, höchstens Slots viele).
+--- Text für alle Clients: "DinoId,Variante,Level[,F];..." (nur ausgerüstete, höchstens Slots viele).
+--- ",F" am Ende = fossilisiert (Modell 5 % grösser, Fehler-Runde B 07.12.2026). Alte Clients lesen nur 3 Felder.
 local function buildPublicText(profile: any): string
 	local parts: { string } = {}
 	local count = math.min(#profile.companions, profile.companionSlots)
 	for i = 1, count do
 		local dino = profile.dinos[profile.companions[i]]
 		if dino ~= nil then
-			parts[#parts + 1] = `{dino.dinoId},{dino.variant},{dino.level}`
+			local fossil = if dino.fossilized == true then ",F" else ""
+			parts[#parts + 1] = `{dino.dinoId},{dino.variant},{dino.level}{fossil}`
 		end
 	end
 	return table.concat(parts, ";")

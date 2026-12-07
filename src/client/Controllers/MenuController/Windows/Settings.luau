@@ -13,6 +13,7 @@
 	  Benachrichtigungen      State-Einstellung "notifications" (Meldungen der Menüs; Kampf und Ziehen haben eigene)
 	  Begleiter anzeigen      CompanionController.setEnabled / setShowOthers (falls der Controller da ist)
 	  Siegesanimation         Battle.SetVictoryAnimation (Server speichert pro Spieler)
+	  Kampf-Einladungen       Battle.SetInvitesEnabled (Server speichert pro Spieler, Stand aus Battle.GetState)
 	Handelsanfragen annehmen steht im Handelsfenster (TradeService speichert es).
 
 	Öffnen: ctx.open("Settings")
@@ -50,6 +51,8 @@ return function(ctx)
 	local victoryInfo = nil
 	local victoryBusy = false
 	local scaleToken = 0
+	local invitesToggle = nil
+	local invitesBusy = false
 
 	local function applyScale(scale: number)
 		Kit.Settings.targetHeightPc = basePc / scale
@@ -102,6 +105,39 @@ return function(ctx)
 			if victoryInfo then
 				local current = State.getSetting("victoryAnimation")
 				victoryInfo.Text = if current ~= "" then "Gespeichert." else ""
+			end
+		end)
+	end
+
+	-- Fehler-Runde 07.12.2026: "Kampf-Einladungen annehmen". Der Server speichert es und prüft es bei jeder
+	-- Einladung (BattleService.onInviteFriend). Der Schalter zeigt bis zur Antwort den alten Stand.
+	local function setInvites(enabled: boolean)
+		if invitesBusy then
+			if invitesToggle then
+				invitesToggle.set(not enabled)
+			end
+			return
+		end
+		invitesBusy = true
+		task.spawn(function()
+			local ok, response = Remotes.invoke("Battle", "SetInvitesEnabled", enabled)
+			invitesBusy = false
+			if ok and type(response) == "table" and response.ok == true then
+				Kit.toast(Util.messageOf(response, "Gespeichert."), "success")
+			else
+				if invitesToggle then
+					invitesToggle.set(not enabled)
+				end
+				Kit.toast(Util.messageOf(ok and response or nil, "Das ging gerade nicht."), "warning")
+			end
+		end)
+	end
+
+	local function refreshInvites()
+		task.spawn(function()
+			local ok, response = Remotes.invoke("Battle", "GetState")
+			if ok and type(response) == "table" and type(response.invitesEnabled) == "boolean" and invitesToggle and not invitesBusy then
+				invitesToggle.set(response.invitesEnabled)
 			end
 		end)
 	end
@@ -248,6 +284,16 @@ return function(ctx)
 		color = Theme.colors.textDim,
 		layoutOrder = nextOrder(),
 	})
+	invitesToggle = Kit.toggle({
+		parent = list,
+		label = "Kampf-Einladungen annehmen",
+		description = "Aus: Niemand kann dich zum Freundeskampf herausfordern. Wird gespeichert.",
+		value = true,
+		layoutOrder = nextOrder(),
+		onChanged = function(value)
+			setInvites(value)
+		end,
+	})
 	Kit.label({
 		parent = list,
 		text = "Handelsanfragen kannst du im Handelsfenster ausschalten.",
@@ -261,6 +307,7 @@ return function(ctx)
 		-- STUDIO-TEST: Der Controller kann nach dem ersten Öffnen erst später laden; Wirkung hier erneut setzen.
 		applyCompanions()
 		paintVictory(State.getSetting("victoryAnimation"))
+		refreshInvites()
 	end
 	handle.close = function()
 		win.close()

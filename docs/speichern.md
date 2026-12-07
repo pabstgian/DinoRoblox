@@ -60,7 +60,7 @@ Das Profil (`Types/Profile.luau`):
 | `companions`, `companionSlots` | Begleiter-uids und Anzahl Slots |
 | `park.placements` | `Platz -> { uid, x?, z?, rotation? }` |
 | `lexicon.dinos`, `lexicon.hybrids` | `ID -> { Variante -> true }` |
-| `battle` | `wins`, `losses`, `winStreak`, `bestWinStreak`, `luckWins` |
+| `battle` | `wins`, `losses`, `winStreak`, `bestWinStreak`, `luckWins`, `daily = { day, pairs = { [UserId als Text] = Anzahl }, bot, raid }` (Tageszähler für belohnte Kämpfe, neu 07.12.2026; ohne neue Schema-Version, weil ein neues Feld mit Standardwert beim Laden ergänzt wird; `sanitize` räumt es auf; BattleService setzt ihn bei neuem UTC-Tag zurück) |
 | `currency` | Zweitwährung (ganze Zahl, nie negativ) |
 | `seasonPass` | `seasonId`, `xp`, `premium`, `claimedFree`, `claimedPremium` |
 | `potions` | `Trank-ID -> { expiresAt (Server-Unixzeit), stock }` |
@@ -587,7 +587,7 @@ API-Dienste einschalten. Ohne das läuft der Mock (grosse Warnung im Log).
 |---|---|---|
 | 1 | Start ohne API-Zugriff | Warnblock «MOCK-SPEICHER», Spiel läuft, `Data.isUsingMockStore()` ist `true` |
 | 2 | Start mit API-Zugriff, beitreten, `addDino`, `addCurrency`, verlassen, neu beitreten | Daten sind wieder da, keine Fehler oder Typ-Warnungen im Log |
-| 3 | Neuer Spieler | Standardprofil mit 50 Plätzen, 3 Begleiter-Slots, `victoryAnimation = "RoarShockwave"` |
+| 3 | Neuer Spieler | Standardprofil mit 100 Plätzen (`Draw.inventory.startSlots`, bis 07.12.2026: 50), 3 Begleiter-Slots, `victoryAnimation = "RoarShockwave"`, `battle.daily = { day = 0, pairs = {}, bot = 0, raid = 0 }` |
 | 4 | `MockFailureRate = 0.3` | Laden, Autosave, Verlassen funktionieren trotz Fehlern, oder es wird sauber gekickt. Nie ein leeres Profil über einem vorhandenen. |
 | 5 | 2 Spieler (lokaler Server), `executeTrade` | Dinos gewechselt, aus dem Team entfernt, Lexikon ergänzt, `pendingTrades` leer, Journal-Eintrag gelöscht |
 | 6 | Wie 5, mit `MockFailureRate = 0.3`, viele Male | Nie ein Dino doppelt oder weg. Ergebnis `"pending"` klärt sich innerhalb von 30 bis 60 s. |

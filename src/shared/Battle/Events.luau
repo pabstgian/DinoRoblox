@@ -127,6 +127,8 @@ Events.RemoteFunction = {
 	JoinRaid = "JoinRaid",
 	LeaveRaid = "LeaveRaid",
 	SetVictoryAnimation = "SetVictoryAnimation",
+	--- Fehler-Runde 07.12.2026: Einstellung "Kampf-Einladungen annehmen" (enabled: boolean).
+	SetInvitesEnabled = "SetInvitesEnabled",
 }
 
 Events.Type = {

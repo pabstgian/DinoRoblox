@@ -1,6 +1,6 @@
 # Gemeinsamer Kontext für alle Agenten (Dino-Kartenspiel, Roblox)
 
-Projektordner: `C:\Users\G1an\DinoKartenspiel`
+Projektordner: `C:\Users\Gamin\DinoKartenspiel`
 
 - `docs/KI-Prompt_Dino-Spiel.md` – alle Designentscheidungen. Verbindlich. Keine Systeme dazuerfinden (kein Pity, kein Kartenfuser, keine Mutationen, keine Eier, keine Events).
 - `docs/Agenten-Aufteilung_Dino-Spiel.md` – wer was baut (37 Aufgaben in 4 Wellen).
@@ -8,7 +8,7 @@ Projektordner: `C:\Users\G1an\DinoKartenspiel`
 
 ## Technik
 
-- Roblox Studio, Code in Luau, Sync mit Rojo. Rojo ist (noch) nicht installiert: nichts herunterladen oder installieren, nur Dateien schreiben.
+- Roblox Studio, Code in Luau, Sync mit Rojo. Rojo 7.4.4 ist über Rokit installiert (`C:\Users\Gamin\.rokit\bin\rojo.exe`, Prüfung: `rojo build default.project.json -o <Datei>`). Sonst nichts herunterladen oder installieren, nur Dateien schreiben.
 - Rojo-Zuordnung (`default.project.json`):
   - `src/shared` → `ReplicatedStorage.Shared` (ModuleScripts, Client und Server)
   - `src/server` → `ServerScriptService.Server`
