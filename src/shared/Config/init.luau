@@ -25,4 +25,5 @@ return {
 	SeasonPass = require(script.SeasonPass),
 	Battle = require(script.Battle),
 	Matchmaking = require(script.Matchmaking),
+	ModelSizes = require(script.ModelSizes),
 }

@@ -60,24 +60,39 @@ def osteoderms(d, n=9, size=0.36):
                           vadd(pos, R(a, (0, 0, 0.06 + sz * 0.25))), pitch(a), "gd", j, lod=LOD_DETAIL)
 
 
+def gator_head(d):
+    """Alligator-Schädel: breite Kieferwinkel (Kopf von oben U-förmig, hinten breiter als die Schnauze),
+    runde breite Schnauzenspitze, Knochenhöcker über den Augen und auf der Schnauze."""
+    hk = d.head
+    for sd, s in SIDES:
+        hk.box(f"jowl{sd}", (0.62, 0.16, 0.34), (0.12, s * 0.42, 0.18), "g", stretch=False)
+        hk.box(f"jowlj{sd}", (0.6, 0.14, 0.2), (0.2, s * 0.38, -0.1), "g", jaw=True, stretch=False)
+        hk.box(f"jowls{sd}", (0.4, 0.04, 0.12), (0.12, s * 0.505, 0.22), "gd", stretch=False, lod=LOD_DETAIL)
+        hk.box(f"tipw{sd}", (0.34, 0.1, 0.26), (1.86, s * 0.27, 0.14), "g")
+        hk.box(f"tipwj{sd}", (0.34, 0.1, 0.18), (1.86, s * 0.26, -0.1), "g", jaw=True)
+        hk.pyramid(f"boss{sd}", (0.16, 0.16, 0.14), (0.3, s * 0.2, 0.68), "gdd", stretch=False)
+        hk.box(f"snknob{sd}", (0.22, 0.12, 0.08), (1.55, s * 0.15, 0.34), "gdd", lod=LOD_DETAIL)
+
+
 RECIPE = dict(
-    id="Deinosuchus", plan="Sprawler", base_scale=1.0,
+    id="Deinosuchus", plan="Sprawler",
+    base_scale=1.0,                # Grösse: nur hier ändern (1.0 = Rex-Normgrösse)
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=5, n_body=2, n_neck=1, tail_len=3.8, body_len=2.9, neck_len=0.6, hip_x=-1.25,
+        path=spine_path(n_tail=6, n_body=2, n_neck=1, tail_len=4.6, body_len=3.3, neck_len=0.6, hip_x=-1.35,
                         back_z=0.95, body_rise=0.0, body_curve=1.0, body_arch=0.08, body_w=1.95, body_h=1.05,
                         tail_base=1.25, tail_end=0.2, tail_lift=-0.2, tail_bend=0.8, tail_flat=1.1,
                         neck_angle=6, neck_bend=0, neck_w=1.0, neck_end=0.9),
         tail_joints=3, belly_from=2, hip_u=0.15, shoulder_u=0.85, stripes_on=("tail",), scales_on=(),
         muscles_on=(), top_stripe=False,
     ),
-    head=C(marine_head, scale=1.15, snout=1.05, width=1.3, height=1.15, tilt=0, jaw_open=14, eyes_top=True,
-           eye_size=0.85, bumps=3, tooth_len=1.15),
+    head=C(marine_head, scale=1.35, snout=0.95, width=1.4, height=1.1, tilt=0, jaw_open=14, eyes_top=True,
+           eye_size=0.85, bumps=0, tooth_len=1.2),
     limbs=[],
     features=[
-        C(osteoderms, n=9, size=0.44),
+        C(osteoderms, n=10, size=0.44),
     ],
-    extras=[lambda d: splayed_legs(d, hind_x=-1.05, front_x=1.1, thick=1.3)],
+    extras=[lambda d: splayed_legs(d, hind_x=-1.15, front_x=1.25, thick=1.3), gator_head],
 )
 
 

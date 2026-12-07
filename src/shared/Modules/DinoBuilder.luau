@@ -176,10 +176,14 @@ local function getFantasy(): any
 	return fantasyCache
 end
 
---- Grössenfaktor aus Level und Seltenheit (1 = Gewöhnlich Level 1).
-function DinoBuilder.scaleFor(level: number?, rarity: string?): number
+--- Grössenfaktor aus Level, Seltenheit und Dino (1 = Gewöhnlich Level 1, Modell wie gebaut).
+--- dinoId (optional): zusätzlicher Faktor aus Config.ModelSizes (zentral änderbar).
+function DinoBuilder.scaleFor(level: number?, rarity: string?, dinoId: string?): number
 	local s = 1
 	local cfg = getConfig()
+	if dinoId and cfg and cfg.ModelSizes and cfg.ModelSizes.get then
+		s *= cfg.ModelSizes.get(dinoId)
+	end
 	if rarity then
 		local def: any = nil
 		if cfg and cfg.Rarities and cfg.Rarities.get then
@@ -431,7 +435,7 @@ function DinoBuilder.build(dinoId: string, opts: BuildOptions?): Model
 	if not def then
 		error("[DinoBuilder] Keine Modell-Daten für " .. dinoId)
 	end
-	local scale = o.scale or DinoBuilder.scaleFor(o.level, o.rarity)
+	local scale = o.scale or DinoBuilder.scaleFor(o.level, o.rarity, dinoId)
 	local model: Model
 	if DinoBuilder.Settings.useScaleTo then
 		local key = ("%s|%s|%s|%s"):format(modelId, detail, tostring(animated), tostring(castShadow))

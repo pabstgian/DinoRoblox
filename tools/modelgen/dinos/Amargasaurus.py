@@ -3,6 +3,28 @@ Schwanz. Bauplan Sauropod."""
 from lib import *
 
 
+def leg_shape(hind, front=None):
+    """extras-Fabrik: formt die Bein-Quader aus lib.leg() nach, damit der Oberschenkel kein klobiger Block ist.
+    hind/front = dict(thighU=(fx, fy, fz), thighD=(..), shin=(..), knee=(..), foot=k)
+    Faktoren auf die Teilgrösse: X = vorne/hinten, Y = quer, Z = Beinlänge. foot = Fuss/Sohle/Nägel grösser."""
+    def shape_legs(d):
+        parts = {p.name: p for p in d.parts}
+        for pre, cfg in (("", hind), ("f", front or hind)):
+            for side in "LR":
+                for key in ("thighU", "thighD", "shin", "knee"):
+                    p = parts.get(f"{pre}{key}{side}")
+                    if p is not None and key in cfg:
+                        p.size = tuple(a * b for a, b in zip(p.size, cfg[key]))
+                k = cfg.get("foot", 1.0)
+                if k != 1.0:
+                    F = d.anchors[f"{pre}footpt_{side}"]
+                    for p in d.parts:
+                        if p.name in (f"{pre}foot{side}", f"{pre}pad{side}") or p.name.startswith(f"{pre}nail{side}"):
+                            p.size = (p.size[0] * k, p.size[1] * k, p.size[2])
+                            p.pos = (F[0] + (p.pos[0] - F[0]) * k, F[1] + (p.pos[1] - F[1]) * k, p.pos[2])
+    return shape_legs
+
+
 def neck_spikes(d):
     """Zwei parallele Stachelreihen (links/rechts der Mittellinie) über Hals und vorderen Rücken."""
     n = 6
@@ -31,6 +53,7 @@ PAL = palette(
 RECIPE = dict(
     id="Amargasaurus",
     plan="Sauropod",
+    # Grösse: nur über diese Zahl steuern (Rest der Masse bleibt).
     base_scale=0.9,
     palette=PAL,
     spine=dict(
@@ -44,11 +67,13 @@ RECIPE = dict(
     head=C(sauropod_head, scale=0.62, arch=0.0, snout=1.0, tilt=-20),
     limbs=[
         C(quad_legs, stride=7,
-          hind=dict(scale=0.92, thick=1.15, thigh=0.95, shin=0.9, meta=0.45, knee=-12, ankle=12, foot="pillar", toes=3),
-          front=dict(scale=0.9, thick=1.05, thigh=1.0, shin=0.95, meta=0.5, knee=8, ankle=-8, foot="pillar", toes=3)),
+          hind=dict(scale=0.92, thick=1.02, thigh=0.95, shin=0.9, meta=0.45, knee=-12, ankle=12, foot="pillar", toes=3),
+          front=dict(scale=0.9, thick=0.95, thigh=1.0, shin=0.95, meta=0.5, knee=8, ankle=-8, foot="pillar", toes=3)),
     ],
     features=[],
-    extras=[neck_spikes],
+    # Oberschenkel schlank wie eine Säule statt breiter Block (Feedback Designer)
+    extras=[neck_spikes, leg_shape(hind=dict(thighU=(0.64, 0.82, 1.25), thighD=(0.74, 0.88, 1.0)),
+                                   front=dict(thighU=(0.66, 0.85, 1.2), thighD=(0.76, 0.88, 1.0)))],
 )
 
 

@@ -1,5 +1,6 @@
-"""Liopleurodon – Pliosaurier: riesiger Kopf mit kräftigen Kiefern, kurzer Hals, massiger Tonnenrumpf,
-4 breite Paddel, kurzer Schwanz. Bauplan MarineReptile."""
+"""Liopleurodon – Pliosaurier: riesiger, langer, spitz zulaufender Kopf (ca. ein Viertel der Körperlänge),
+kurzer Hals, hoher Tropfen-Rumpf, vier grosse flügelartige Flossen (hintere am grössten), kurzer spitzer
+Schwanz mit kleiner Flosse. Silhouette: Riesenkopf + Tropfen + 4 lange Flügel. Bauplan MarineReptile."""
 from lib import *
 
 
@@ -11,14 +12,17 @@ def flank_band(d):
                   "b", sg.joint, frame=sg.frame)
 
 
-def head_stripes(d):
-    """Dunkle Querstreifen auf Kopf und Wangen, Kinnwarzen."""
+def pointed_head(d):
+    """Lange spitze Schnauze (von oben Dreieck): Schädel hinten verbreitert, schmale Spitze ragt vor,
+    dunkle Querstreifen auf dem Schädel."""
     hk = d.head
-    for side, sd in SIDES:
-        for k, x in enumerate((0.6, 1.0, 1.4)):
-            hk.box(f"hstripe{side}{k}", (0.12, 0.03, 0.2), (x, sd * 0.30, 0.2), "gdd", stretch=False)
+    hk.box("ptip", (0.34, 0.42, 0.24), (2.2, 0, 0.15), "g")
+    hk.box("ptipj", (0.3, 0.44, 0.18), (2.12, 0, -0.1), "g", jaw=True)
+    for side, s in SIDES:
+        hk.box(f"cheekw{side}", (0.7, 0.14, 0.4), (0.2, s * 0.42, 0.22), "g", stretch=False)
+        hk.box(f"cheekwj{side}", (0.7, 0.12, 0.18), (0.25, s * 0.38, -0.1), "g", jaw=True, stretch=False)
     for k in range(3):
-        hk.box(f"hband{k}", (0.1, 0.5, 0.03), (0.7 + 0.45 * k, 0, 0.345), "gdd", stretch=False)
+        hk.box(f"hband{k}", (0.1, 0.5, 0.03), (0.6 + 0.45 * k, 0, 0.345), "gdd", stretch=False)
 
 
 PAL = palette(
@@ -34,23 +38,24 @@ PAL = palette(
 RECIPE = dict(
     id="Liopleurodon",
     plan="MarineReptile",
-    base_scale=1.0,
+    base_scale=1.0,                # Grösse: nur hier ändern (1.0 = Rex-Normgrösse)
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=4, n_body=3, n_neck=1, tail_len=2.4, body_len=3.2, neck_len=0.5, hip_x=-1.3,
-                        back_z=1.4, body_rise=0.0, body_curve=1.0, body_arch=0.15, body_w=1.9, body_h=1.7,
-                        tail_base=1.0, tail_end=0.22, tail_lift=0.15, tail_bend=1.4, tail_flat=1.1, neck_angle=0,
-                        neck_w=1.5, neck_end=1.35),
-        tail_joints=3, belly_from=1, hip_u=0.1, shoulder_u=0.85, stripes_on=("tail", "body"),
+        path=spine_path(n_tail=3, n_body=3, n_neck=1, tail_len=1.7, body_len=3.0, neck_len=0.55, hip_x=-1.1,
+                        back_z=1.6, body_rise=0.1, body_curve=1.0, body_arch=0.45, body_w=1.55, body_h=2.25,
+                        tail_base=0.95, tail_end=0.18, tail_lift=0.1, tail_bend=1.2, tail_flat=1.0, neck_angle=0,
+                        neck_w=1.25, neck_end=1.15),
+        tail_joints=3, belly_from=1, hip_u=0.15, shoulder_u=0.85, stripes_on=("tail", "body"),
     ),
-    head=C(marine_head, scale=1.85, snout=0.95, width=1.15, height=1.15, jaw_open=24, eye_size=0.8, tooth_len=1.1),
-    limbs=[C(flippers, front=dict(length=1.9, width=0.85, sweep=50, droop=24),
-             back=dict(length=1.7, width=0.8, sweep=55, droop=22))],
+    head=C(marine_head, scale=1.75, snout=1.3, width=0.9, height=0.95, tilt=2, jaw_open=16, eye_size=0.75,
+           tooth_len=1.1),
+    limbs=[C(flippers, front=dict(length=2.1, width=0.7, sweep=40, droop=28),
+             back=dict(length=2.5, width=0.75, sweep=50, droop=26))],
     features=[
-        C(tail_fin, style="paddle", height=0.7, length=0.9),
+        C(tail_fin, style="paddle", height=0.5, length=0.6),
         C(spots, kinds=("body", "tail"), n=9, size=0.2, role="gd", seed=4, top=True, lod=LOD_DETAIL),
     ],
-    extras=[flank_band, head_stripes],
+    extras=[flank_band, pointed_head],
 )
 
 

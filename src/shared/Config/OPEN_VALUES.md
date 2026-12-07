@@ -82,3 +82,19 @@ Alle in `Battle.luau`, ausser wo anders vermerkt.
 | Boss-Raid | ein Warteraum pro Server, 10 s Countdown ab 2 Spielern, zufälliger Boss, Trost-XP 30 je Dino bei Niederlage | `bossRaid` |
 | Team-Auswahl | gesperrt im Kampf und während eines Handels; die Reihenfolge im Team ist die Reihenfolge im Kampf | im Code (`BattleService`, Remote `SetTeam`) |
 | Texte für Spieler (Fehlermeldungen) | Deutsch, Schlüssel = Fehlercode | `messages` |
+
+## Modell-Überarbeitung und Seltenheiten (07.12.2026, Designer-Feedback)
+
+| Wert | Standard | Schlüssel |
+|---|---|---|
+| Grösse pro Dino (später änderbar, ohne Modell-Neubau) | alle 1.0, Grenzen 0.25–4 | `ModelSizes.luau` (`perDino`, `default`, `min`, `max`) |
+| Fantasy-Dinos (Namenszusatz, z.B. Meteor-Rex) | entfernt; Tabelle leer für spätere Event-Dinos | `Data/FantasyDinos.luau`, `Portals.luau` (`fantasyDinoIds = {}`) |
+| Secret (echte Dinos) | Shonisaurus, Brachiosaurus, TyrannosaurusRex | `Data/DinoStats.luau` (`rarity`) |
+| Mythisch (echte Dinos) | Dimetrodon, Stegosaurus, Allosaurus, Spinosaurus, Giganotosaurus, Mosasaurus | `Data/DinoStats.luau` |
+| Neu Legendär / Episch | Postosuchus, Torvosaurus, Liopleurodon, Carcharodontosaurus, Dreadnoughtus / Herrerasaurus | `Data/DinoStats.luau` |
+
+Offen dazu:
+- Spezial-Effektwerte (Dauer, Prozent) der 15 hochgestuften Dinos sind **nicht** auf die neue Stufe umgerechnet (nur `power` und Grundwerte).
+- Shonisaurus hat als Secret 4110 HP (über dem alten Secret-Bereich 2580–3450), weil die Tank-Vorlage hochgerechnet wurde. Prüfen im Kampftest.
+- Hybride mit T. rex bleiben Legendär (Hybride nie Mythisch/Secret).
+- Modell-Grössen: Dreadnoughtus (base 1.5), Spinosaurus (1.25), Quetzalcoatlus (1.6) sind im Rezept grösser gebaut. Feinabstimmung im Spiel über `ModelSizes.perDino`.

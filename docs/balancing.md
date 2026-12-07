@@ -6,13 +6,13 @@ Agent 2 (Stats & Fakten). Daten in `src/shared/Data/`:
 |---|---|
 | `DinoStats.luau` | 100 Dinos: Seltenheit, Rolle, HP/Angriff/Verteidigung/Tempo (Level 1), Spezialfähigkeit, echter Fakt, bodyPlan, Ernährung, Tags |
 | `HybridStats.luau` | 100 Hybride: Seltenheit, Werte, Spezialfähigkeit, Passiv (maschinenlesbar), Fantasie-Text, Ernährung, Tags |
-| `FantasyDinos.luau` | 8 Mythisch- und 3 Secret-Versionen mit Basis-Dino, Thema, Werten, Spezial, Legende |
+| `FantasyDinos.luau` | leer (Fantasy-Dinos entfernt 07.12.2026), bleibt für spätere Event-Dinos |
 | `SpecialTypes.luau` | Katalog aller 31 Effekt-Typen (Spezial und Passiv) mit Parametern |
 | `Balance.luau` | Regeln und Zahlen, nach denen die Werte erzeugt wurden, plus Level-Skalierung, Stärkewert-Vorschlag und Kampf-Empfehlungen |
 | `Types.luau` | gemeinsame Luau-Typen |
 | `init.luau` | bündelt alles: `Data.DinoStats`, `Data.getBaseStats(id)`, `Data.getStatsAtLevel(id, level)`, `Data.getSpecial(id)`, `Data.getPassive(id)`, `Data.getFact(id)`, `Data.getTags(id)`, `Data.getFantasyPool(portal, rarity)` |
 
-Die IDs folgen der Namensregel aus `AGENTEN_KONTEXT.md` (z. B. `TyrannosaurusRex`, `Rexatops`). Namen, Portale, Hybrid-Eltern und Zieh-Chancen stehen bei Agent 1 in `src/shared/Config/` und werden hier nicht doppelt gepflegt. Fantasy-Dinos haben eigene IDs (`MeteorRex` usw.), die Agent 1 noch in seine Listen aufnehmen muss.
+Die IDs folgen der Namensregel aus `AGENTEN_KONTEXT.md` (z. B. `TyrannosaurusRex`, `Rexatops`). Namen, Portale, Hybrid-Eltern und Zieh-Chancen stehen bei Agent 1 in `src/shared/Config/` und werden hier nicht doppelt gepflegt. Fantasy-Dinos gibt es derzeit keine (Abschnitt 7).
 
 ## 1. Kampfmodell, auf dem die Zahlen beruhen
 
@@ -30,7 +30,7 @@ Die Rechnungen nehmen an, dass ein Spieler im Mittel einen Kombo-Faktor von 0,7 
 
 ## 2. Stat-Bereiche pro Seltenheit (Level 1)
 
-Grundlage ist ein ausgewogener Gewöhnlich-Dino mit HP 1350, Angriff 100, Verteidigung 100 und Tempo 100. Pro Seltenheit werden Angriff und Verteidigung mit dem Seltenheitsfaktor multipliziert. HP bekommen zusätzlich den HP-Faktor: Seltene Dinos haben stärkere Spezials und mehr Kreise (also mehr Super), und ohne den Ausgleich wären Kämpfe zwischen seltenen Teams kürzer. Das Tempo steigt nur um 3 Punkte pro Stufe. Mythisch und Secret betreffen nur die Fantasy-Dinos.
+Grundlage ist ein ausgewogener Gewöhnlich-Dino mit HP 1350, Angriff 100, Verteidigung 100 und Tempo 100. Pro Seltenheit werden Angriff und Verteidigung mit dem Seltenheitsfaktor multipliziert. HP bekommen zusätzlich den HP-Faktor: Seltene Dinos haben stärkere Spezials und mehr Kreise (also mehr Super), und ohne den Ausgleich wären Kämpfe zwischen seltenen Teams kürzer. Das Tempo steigt nur um 3 Punkte pro Stufe. Mythisch und Secret sind die hochgestuften echten Dinos (Abschnitt 4).
 
 | Seltenheit | Faktor A/V | HP-Faktor | Kampfwert* | HP | Angriff | Verteidigung | Tempo | Spezial-power (Strike) |
 |---|---|---|---|---|---|---|---|---|
@@ -74,20 +74,24 @@ Die Rollen wurden bewusst nicht extrem gestreut. Bei stärkeren Unterschieden w�
 
 ## 4. Seltenheiten pro Portal
 
-Jedes Portal hat jede Stufe von Gewöhnlich bis Legendär. Mythisch und Secret gibt es nur als Fantasy-Versionen (Abschnitt 7).
+**Stand 07.12.2026:** Fantasy-Dinos sind entfernt. Mythisch und Secret sind jetzt echte Dinos, die aus Legendär/Episch hochgestuft wurden (Designer-Entscheid). Jedes Portal hat jede Stufe von Gewöhnlich bis Secret.
 
-| Portal | Gewöhnlich | Ungewöhnlich | Selten | Episch | Legendär | Summe | Mythisch | Secret |
+| Portal | Gewöhnlich | Ungewöhnlich | Selten | Episch | Legendär | Mythisch | Secret | Summe |
 |---|---|---|---|---|---|---|---|---|
-| Trias | 5 | 4 | 3 | 2 | 1 | 15 | 2 | 1 |
-| Jura | 10 | 8 | 6 | 4 | 3 | 31 | 3 | 1 |
-| Kreide | 16 | 13 | 11 | 8 | 6 | 54 | 3 | 1 |
-| Gesamt | 31 | 25 | 20 | 14 | 10 | 100 | 8 | 3 |
+| Trias | 5 | 4 | 2 | 1 | 1 | 1 | 1 | 15 |
+| Jura | 10 | 8 | 6 | 2 | 2 | 2 | 1 | 31 |
+| Kreide | 16 | 13 | 11 | 6 | 4 | 3 | 1 | 54 |
+| Gesamt | 31 | 25 | 19 | 9 | 7 | 6 | 3 | 100 |
 
-- **Legendär:** Shonisaurus (Trias), Brachiosaurus, Stegosaurus, Allosaurus (Jura), Tyrannosaurus rex, Spinosaurus, Giganotosaurus, Argentinosaurus, Quetzalcoatlus, Mosasaurus (Kreide).
-- **Episch:** Postosuchus, Dimetrodon, Diplodocus, Dilophosaurus, Torvosaurus, Liopleurodon, Triceratops, Velociraptor, Ankylosaurus, Therizinosaurus, Carcharodontosaurus, Dreadnoughtus, Pteranodon, Deinosuchus.
+- **Secret:** Shonisaurus (Trias), Brachiosaurus (Jura), Tyrannosaurus rex (Kreide).
+- **Mythisch:** Dimetrodon (Trias), Stegosaurus, Allosaurus (Jura), Spinosaurus, Giganotosaurus, Mosasaurus (Kreide).
+- **Legendär:** Postosuchus (Trias), Torvosaurus, Liopleurodon (Jura), Argentinosaurus, Carcharodontosaurus, Dreadnoughtus, Quetzalcoatlus (Kreide).
+- **Episch:** Herrerasaurus (Trias), Diplodocus, Dilophosaurus (Jura), Triceratops, Velociraptor, Ankylosaurus, Therizinosaurus, Pteranodon, Deinosuchus (Kreide).
 - **Gewöhnlich:** kleine oder wenig bekannte Arten wie Eoraptor, Compsognathus, Mussaurus, Psittacosaurus, Microraptor, Dimorphodon und die meisten Hadrosaurier.
 
-Begründung: Die vom Prompt genannten Ikonen (T. rex, Spinosaurus, Giganotosaurus, Mosasaurus, Quetzalcoatlus) sind alle legendär. Trias hat als Legendär den grössten Trias-Riesen (Shonisaurus, ca. 15 m). Episch sind bekannte Film- und Buch-Dinos (Velociraptor, Triceratops, Dilophosaurus) und auffällige Spezialisten. Die Anzahl halbiert sich ungefähr mit jeder Stufe, so wie die Zieh-Chancen fallen.
+Hochgestuft wurden 15 Dinos (Skript-Umrechnung mit den Faktoren aus Abschnitt 2: Angriff/Verteidigung × Faktor-Verhältnis, HP × Faktor- und HP-Faktor-Verhältnis, Tempo +3 je Stufe, `power` = neue Grundstärke minus Effektkosten). **Nicht** neu gerechnet sind die Effekt-Parameter der Spezials (Dauer, Prozent); sie gehören noch zur alten Stufe. Shonisaurus liegt mit 4110 HP über dem alten Secret-Bereich (Tank-Vorlage), siehe `OPEN_VALUES.md`.
+
+Begründung: Die Ikonen jedes Zeitalters sind jetzt die seltensten Karten (T. rex, Brachiosaurus, Shonisaurus als Secret). Die Anzahl fällt ungefähr mit jeder Stufe, so wie die Zieh-Chancen. Ist eine Stufe in einem Portal leer, nimmt das Ziehen die nächst häufigere (DrawService).
 
 ## 5. bodyPlan-Gruppen (für die 10 Modell-Pakete)
 
@@ -117,7 +121,7 @@ Grenzfälle, auch im Kopf von `DinoStats.luau` erklärt:
 ## 6. Hybride
 
 Regeln:
-- **Seltenheit** = die des selteneren Elternteils (nie Mythisch oder Secret). Weil 29 Hybride den T. rex als Elternteil haben, sind 51 legendär, 32 episch, 8 selten, 5 ungewöhnlich und 4 gewöhnlich.
+- **Seltenheit** = die des selteneren Elternteils, höchstens Legendär (nie Mythisch oder Secret, auch wenn ein Elternteil seit 07.12.2026 Mythisch/Secret ist). Weil 29 Hybride den T. rex als Elternteil haben, sind 51 legendär, 32 episch, 8 selten, 5 ungewöhnlich und 4 gewöhnlich.
 - **Basiswerte** = Durchschnitt der Eltern-Vorlagen, auf die Hybrid-Seltenheit hochgerechnet. Merkmale aus dem Prompt wie „sehr schnell“, „aber langsam“ oder „wenig HP“ formen die Werte (`shape`).
 - **Kampfwert-Ziel:**
   - Hybride mit `StatBonus`-Passiv haben den Bonus eingerechnet und landen bei 1,10 × eines normalen Dinos gleicher Seltenheit.
@@ -138,26 +142,9 @@ Regeln:
   - `Fleischfresser` bei Ernährung Fleisch oder Fisch. `Riese` bei sehr grossen Arten.
   - Hybride erben die Tags beider Eltern. Mischt ein Hybrid Fleisch- und Pflanzenfresser, ist er `Allesfresser`.
 
-## 7. Fantasy-Dinos (Mythisch / Secret)
+## 7. Fantasy-Dinos (entfernt)
 
-| ID | Name | Portal | Seltenheit | Basis-Modell | Thema | Spezial |
-|---|---|---|---|---|---|---|
-| LavaDimetrodon | Lava-Dimetrodon | Trias | Mythisch | Dimetrodon | Lava | Magmasegel (Bleed/Burn) |
-| GeisterHerrerasaurus | Geister-Herrerasaurus | Trias | Mythisch | Herrerasaurus | Geist | Spukbiss (ArmorPierce) |
-| MorgenrotEoraptor | Morgenrot-Eoraptor | Trias | Secret | Eoraptor | Morgenrot | Erster Sonnenstrahl (MultiHit 5) |
-| KristallStegosaurus | Kristall-Stegosaurus | Jura | Mythisch | Stegosaurus | Kristall | Kristallplatten (Shield) |
-| FrostCryolophosaurus | Frost-Cryolophosaurus | Jura | Mythisch | Cryolophosaurus | Frost | Eissturm (Slow) |
-| GewitterBrachiosaurus | Gewitter-Brachiosaurus | Jura | Mythisch | Brachiosaurus | Gewitter | Donnerschlag (Stun) |
-| ZeitrissAllosaurus | Zeitriss-Allosaurus | Jura | Secret | Allosaurus | Zeitriss | Zeitsprung (EnergySteal) |
-| MeteorRex | Meteor-Rex | Kreide | Mythisch | TyrannosaurusRex | Meteor | Meteoreinschlag (Strike) |
-| SturmQuetzalcoatlus | Sturm-Quetzalcoatlus | Kreide | Mythisch | Quetzalcoatlus | Sturm | Orkanflügel (MultiHit 3) |
-| TiefseeMosasaurus | Tiefsee-Mosasaurus | Kreide | Mythisch | Mosasaurus | Tiefsee | Abgrundsog (Weaken) |
-| PolarlichtSpinosaurus | Polarlicht-Spinosaurus | Kreide | Secret | Spinosaurus | Polarlicht | Polarlicht-Strahl (Strike) |
-
-- Die Werte entstehen aus der Rollen-Vorlage des Basis-Dinos mit dem Seltenheitsfaktor für Mythisch (1,61) bzw. Secret (1,77).
-- Die Themen vermeiden die Varianten-Namen (Gold, Diamond, Shadow, Neon, Galaxy, Rainbow), damit „Meteor-Rex Gold“ eindeutig bleibt.
-- Jeder Fakt ist als „Legende (Fantasie)“ markiert und endet mit einem echten, geprüften Satz zum Basis-Dino („Echt ist: …“).
-- Drachen und andere mythische Kreaturen wurden bewusst vermieden (laut Prompt „noch nicht“).
+Die 11 Fantasy-Dinos mit Namenszusatz (Lava-Dimetrodon, Geister-Herrerasaurus, Morgenrot-Eoraptor, Kristall-Stegosaurus, Frost-Cryolophosaurus, Gewitter-Brachiosaurus, Zeitriss-Allosaurus, Meteor-Rex, Sturm-Quetzalcoatlus, Tiefsee-Mosasaurus, Polarlicht-Spinosaurus) sind am 07.12.2026 auf Wunsch des Designers entfernt worden. `Data/FantasyDinos.luau` ist eine leere Tabelle und bleibt für spätere Event-Dinos (Format `Types.FantasyDino`). Mythisch und Secret siehe Abschnitt 4.
 
 ## 8. Level-Skalierung bis 999
 
@@ -227,15 +214,15 @@ Grund: Spezial und Super machen rund die Hälfte des Schadens aus, und Kombo und
 | Hybrid-Kampfwert | 1,05 (Mechanik) / 1,10 (StatBonus) | `Balance.HybridRatingTarget` |
 | Hybrid-Stärkewert | ×1,04 | `Balance.HybridStrengthFactor` |
 | Seltenheits-Gleichwert (Stärkewert) | 1,00 / 1,15 / 1,32 / 1,47 / 1,68 / 1,94 / 2,18 | `Balance.RarityStrength` |
-| Anzahl Fantasy-Dinos | 8 Mythisch, 3 Secret | `FantasyDinos.luau` |
+| Anzahl Fantasy-Dinos | 0 (entfernt 07.12.2026); Mythisch 6, Secret 3 echte Dinos | `DinoStats.luau` |
 
 ## 11. Hinweise für andere Agenten
 
-- **Agent 1 (Config):** Die Fantasy-IDs müssen in die Portal-Pools für Mythisch und Secret, Helfer dafür ist `Data.getFantasyPool(portal, rarity)`. Hybrid-Seltenheiten stehen hier und nicht in der Config.
-- **Agent 15 (Ziehen):** Dinos werden nur bis Legendär gezogen, Mythisch und Secret kommen aus `FantasyDinos`.
+- **Agent 1 (Config):** `fantasyDinoIds` in den Portalen sind leer; Mythisch/Secret kommen aus `dinoIds` über die Seltenheit in `DinoStats`. Hybrid-Seltenheiten stehen hier und nicht in der Config.
+- **Agent 15 (Ziehen):** Alle Stufen kommen aus `DinoStats` (Mythisch/Secret sind echte Dinos); `FantasyDinos` ist leer.
 - **Agent 16 (Kampf):** Der Katalog `SpecialTypes.luau` ist die vollständige Liste der Effekte. Jeder `special.type` und jeder `passive.id` ist dort enthalten, auch ihre Parameter. `ArenaBonus` und `Regen` mit `arenas` brauchen einen Arena-Typ pro Kampf (offener Wert: Land, Wasser oder Luft, zufällig).
 - **Agent 24 (Matchmaking):** Vorschlag `Balance.strengthValue`. Die additive Config-Formel passt nicht zu den Kampfwerten (siehe Abschnitt 8).
-- **Modell-Pakete:** Die Gruppen stehen in Abschnitt 5. Die Fantasy-Modelle basieren auf `baseDinoId` plus Themenblöcken.
+- **Modell-Pakete:** Die Gruppen stehen in Abschnitt 5. Fantasy-Modelle gibt es derzeit keine; Grösse pro Dino über `Config/ModelSizes.luau`.
 
 ## 12. Unsicherheiten
 

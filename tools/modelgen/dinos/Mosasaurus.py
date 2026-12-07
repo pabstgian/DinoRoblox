@@ -1,5 +1,7 @@
-"""Mosasaurus – riesiger Meeresräuber: massiger Echsenkopf mit Kegelzähnen, kräftiger Rumpf, kurze Paddel,
-langer Schwanz mit Haischwanz-Flosse und Rückenkamm. Bauplan MarineReptile."""
+"""Mosasaurus – riesige Meeresechse: schmaler, spitzer Echsenkopf (Schnauzenspitze ragt vor, Brauenwulst,
+Kehlsack), langer schlanker Schlangenkörper, kleine Paddel, sehr langer Schwanz mit grosser Haischwanz-Flosse
+(unterer Lappen grösser) und niedrigem Zackenkamm. Silhouette: lang und flach wie ein Aal mit Haiflosse.
+Bauplan MarineReptile."""
 from lib import *
 
 PAL = palette(
@@ -12,37 +14,50 @@ PAL = palette(
     eye=(0.95, 0.80, 0.20),
 )
 
+
 def flank_band(d):
     """Gegenschattierung: heller Streifen an den unteren Flanken von Schwanz und Rumpf."""
     for kind in ("tail", "body"):
         for sg in d.spine.of(kind):
-            if kind == "tail" and sg.k < 1:
+            if kind == "tail" and sg.k < 3:
                 continue
             for side, s in SIDES:
                 d.box(f"flk{sg.idx}{side}", (sg.L * 0.92, 0.04, sg.h * 0.34), (0, s * (sg.w / 2 + 0.005), -sg.h * 0.22),
                       "b", sg.joint, frame=sg.frame)
 
 
+def lizard_head(d):
+    """Echsenkopf: Schnauzenspitze ragt über den Unterkiefer vor (Rostrum), flacher Keil-Schädel mit
+    Brauenwulst, Schläfenschuppen, heller Kehlsack unter dem Kiefer."""
+    hk = d.head
+    hk.box("rostrum", (0.32, 0.34, 0.22), (2.2, 0, 0.17), "g")
+    hk.box("gular", (1.0, 0.42, 0.12), (0.55, 0, -0.27), "b", jaw=True)
+    for side, s in SIDES:
+        hk.box(f"brridge{side}", (0.55, 0.12, 0.1), (0.5, s * 0.32, 0.62), "gdd", stretch=False)
+        hk.box(f"temple{side}", (0.3, 0.05, 0.16), (0.02, s * 0.37, 0.32), "gl", stretch=False, lod=LOD_DETAIL)
+
+
 RECIPE = dict(
     id="Mosasaurus",
     plan="MarineReptile",
-    base_scale=1.0,
+    base_scale=1.0,                # Grösse: nur hier ändern (1.0 = Rex-Normgrösse)
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=6, n_body=3, n_neck=1, tail_len=3.6, body_len=2.9, neck_len=0.45, hip_x=-1.0,
-                        back_z=1.6, body_rise=0.0, body_curve=1.0, body_arch=0.12, body_w=1.55, body_h=1.6,
-                        tail_base=1.0, tail_end=0.3, tail_lift=0.45, tail_bend=1.4, tail_flat=1.3, neck_angle=3,
-                        neck_w=1.1, neck_end=1.0),
+        path=spine_path(n_tail=6, n_body=3, n_neck=1, tail_len=4.3, body_len=3.3, neck_len=0.45, hip_x=-1.2,
+                        back_z=1.2, body_rise=0.0, body_curve=1.0, body_arch=0.05, body_w=1.15, body_h=1.15,
+                        tail_base=0.95, tail_end=0.28, tail_lift=0.35, tail_bend=1.4, tail_flat=1.35, neck_angle=3,
+                        neck_w=0.95, neck_end=0.85),
         tail_joints=4, belly_from=2, hip_u=0.1, shoulder_u=0.85,
     ),
-    head=C(marine_head, scale=1.5, snout=1.0, width=1.25, height=1.2, jaw_open=22),
-    limbs=[C(flippers, front=dict(length=1.1, width=0.55, sweep=50, droop=25),
-             back=dict(length=0.95, width=0.5, sweep=55, droop=22))],
+    head=C(marine_head, scale=1.45, snout=1.1, width=0.85, height=0.95, tilt=2, jaw_open=22, eye_size=0.8),
+    limbs=[C(flippers, front=dict(length=0.95, width=0.45, sweep=55, droop=25),
+             back=dict(length=0.75, width=0.4, sweep=60, droop=22))],
     features=[
-        C(tail_fin, style="shark", height=1.9, length=1.5, thickness=0.12),
-        C(back_plates, n=9, kinds=("tail", "body"), u_from=0.1, u_to=0.95, height=0.65, shape="spike", parts=3),
+        C(tail_fin, style="shark", height=2.1, length=1.6, thickness=0.12),
+        C(back_plates, n=7, kinds=("tail", "body"), u_from=0.2, u_to=0.92, height=0.7, alternate=False,
+          shape="spike", peak=0.5, min_h=0.5),
     ],
-    extras=[flank_band],
+    extras=[flank_band, lizard_head],
 )
 
 

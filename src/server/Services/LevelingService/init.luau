@@ -140,17 +140,19 @@ local function getDisplayName(dinoId: string): string
 	return dinoId
 end
 
---- Seltenheits-ID und Modellfaktor der Seltenheit (wie DinoBuilder.scaleFor).
+--- Seltenheits-ID und Modellfaktor (Seltenheit × Config.ModelSizes, wie DinoBuilder.scaleFor).
 local function getRarityInfo(dinoId: string): (string?, number)
+	-- Grössenfaktor pro Dino aus Config.ModelSizes (wie DinoBuilder.scaleFor mit dinoId)
+	local sizeFactor = if Config.ModelSizes and Config.ModelSizes.get then Config.ModelSizes.get(dinoId) else 1
 	local rarityId = SharedData.getRarity(dinoId)
 	if rarityId == nil then
-		return nil, 1
+		return nil, sizeFactor
 	end
 	local def = Config.Rarities.get(rarityId)
 	if def and type(def.modelScale) == "number" then
-		return rarityId, def.modelScale
+		return rarityId, def.modelScale * sizeFactor
 	end
-	return rarityId, 1
+	return rarityId, sizeFactor
 end
 
 local function percentText(factor: number): string

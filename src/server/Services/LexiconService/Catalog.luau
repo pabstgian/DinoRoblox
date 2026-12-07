@@ -182,11 +182,14 @@ do
 		end
 		return a.id < b.id
 	end)
-	local category = openCategory("Fantasy", "Fantasy-Dinos")
-	for _, item in fantasy do
-		addEntry(item.id, "Fantasy", "Fantasy", item.portal, false)
+	-- Fantasy-Dinos sind derzeit entfernt (Data/FantasyDinos.luau leer): dann keine leere Kategorie anzeigen.
+	if #fantasy > 0 then
+		local category = openCategory("Fantasy", "Fantasy-Dinos")
+		for _, item in fantasy do
+			addEntry(item.id, "Fantasy", "Fantasy", item.portal, false)
+		end
+		closeCategory(category)
 	end
-	closeCategory(category)
 end
 
 -- 3. Hybride

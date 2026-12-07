@@ -18,7 +18,7 @@ Roblox: DinoBuilder.build("<DinoId>", {...}) baut daraus zur Laufzeit ein Model 
 |---|---|---|
 | `tools/modelgen/dinos/` | `src/shared/ModelData/Dinos/` | die 100 Dinos (ID = wissenschaftlicher Name, PascalCase) |
 | `tools/modelgen/hybrids/` | `src/shared/ModelData/Hybrids/` | die 100 Hybride (ID = Hybridname, z.B. `Rexatops`) |
-| `tools/modelgen/fantasy/` | `src/shared/ModelData/Fantasy/` | Mythisch/Secret-Versionen (IDs aus `src/shared/Data/FantasyDinos.luau`) |
+| `tools/modelgen/fantasy/` | `src/shared/ModelData/Fantasy/` | derzeit leer: Fantasy-Dinos entfernt (07.12.2026), siehe Abschnitt 11 |
 | `tools/modelgen/templates/` | – (nur Prüfung/Vorschau) | Bauplan-Vorlagen `Tpl*` zum Kopieren |
 | `tools/modelgen/lib/` | – | die Bibliothek (**nicht ändern**, siehe Abschnitt 12) |
 
@@ -339,6 +339,12 @@ Kiefer öffnen / Kopf nicken / Beine schwingen = Drehung um X; Schwanz wedeln = 
   eigenen Varianten-Modelle bauen; das macht der DinoBuilder.
 - Eigene Designs; keine Modelle aus bestehenden Roblox-Spielen nachbauen.
 - Erkennbarkeit vor Genauigkeit: Silhouette (Seitenansicht) und Kopf müssen das Tier sofort verraten.
+- **Unterscheidbar durch Form, nicht nur Farbe** (Designer-Feedback 07.12.2026): ähnliche Dinos (z.B. die grossen
+  Theropoden, die Sauropoden, Krokodile, Meeresreptilien, Flugsaurier) brauchen je ein eigenes Formmerkmal –
+  Kopfform, Kamm/Hörner, Hals-/Schwanzlänge, Beinbau, Rückenlinie. Test: Vorschau in Graustufen nebeneinander.
+- Sauropoden: dicke Oberschenkel, Säulenbeine (Muster `leg_shape`-extra in den Sauropoden-Rezepten).
+- Weitere wiederverwendbare `extras` aus der Überarbeitung: `gator_head` (Deinosuchus), `sarco_face` (Sarcosuchus),
+  `crown_spikes` (Styracosaurus), `sprint_legs` (Gallimimus), `membrane_wings` (Tapejara).
 
 ## 8. Bauplan-Rezepte (Vorlagen in `tools/modelgen/templates/`)
 
@@ -385,11 +391,20 @@ Merkmale beider Eltern mischen (Kopf-Merkmale haften an jedem Kopf, Rücken-Merk
 Palette mischen, damit beide Eltern erkennbar sind. Parameter anpassen: `head_kw=dict(scale=0.9)`,
 `spine_kw=...`, oder Merkmal-Liste nachbearbeiten (siehe Vorlage). Teilezahl ≤ 250 beachten.
 
-## 11. Fantasy-Versionen (Mythisch/Secret)
+## 11. Fantasy-Versionen (entfernt) und Grösse pro Dino
 
-Datei `tools/modelgen/fantasy/<FantasyId>.py`, ID und `baseDinoId`/`fantasyTheme` aus
-`src/shared/Data/FantasyDinos.luau`. Gleiche Form wie das Basismodell + Zusatzblöcke + eigene Palette
-(Muster `templates/TplMeteorRex.py`):
+**Stand 07.12.2026:** Alle Fantasy-Dinos mit Namenszusatz (Meteor-Rex, Zeitriss-Allosaurus, Gewitter-Brachiosaurus …)
+sind auf Wunsch des Designers entfernt: Rezepte, `ModelData/Fantasy/*.luau` und `templates/TplMeteorRex.py` gelöscht,
+`Data/FantasyDinos.luau` ist eine leere Tabelle, `Config/Portals.luau` hat leere `fantasyDinoIds`.
+Mythisch und Secret sind jetzt echte Dinos (Seltenheit in `Data/DinoStats.luau`, siehe `docs/balancing.md` 7).
+Der Ordner `fantasy/` und der Rückfall im DinoBuilder bleiben, damit spätere Event-Dinos so gebaut werden können:
+
+**Grösse später ändern:** `src/shared/Config/ModelSizes.luau`, `perDino = { Dreadnoughtus = 1.2 }` (Faktor auf das
+gebaute Modell, Grenzen 0.25–4). Gilt beim Ziehen, als Begleiter, im Park und im Kampf, weil alle Stellen
+`DinoBuilder.scaleFor(level, rarity, dinoId)` nutzen. Kein Neubau der Modelle nötig. Die Grundgrösse im Rezept
+(`base_scale`) bleibt die Form-Grösse; `ModelSizes` ist der Regler für das Spiel.
+
+Muster für ein späteres Event-Modell (Datei `tools/modelgen/fantasy/<Id>.py`, ID aus `Data/FantasyDinos.luau`):
 
 ```python
 from lib import *
@@ -432,7 +447,7 @@ DinoBuilder.getJoints(model)            -- { [Name] = Motor6D }
 DinoBuilder.applyVariant(model, "Neon") -- nur Farbe/Material
 DinoBuilder.setHueShift(model, t)       -- Regenbogen-Hook (jede Frame von der Zieh-UI)
 DinoBuilder.setScale(model, s)          -- Level-Up
-DinoBuilder.scaleFor(level, rarity)     -- Config.Rarities.modelScale × Config.Leveling.getLevelScale
+DinoBuilder.scaleFor(level, rarity, dinoId) -- Rarities.modelScale × Leveling.getLevelScale × ModelSizes.get(dinoId)
 ```
 - Aufbau: unsichtbares `Root` (PrimaryPart, am Boden), je Gelenk ein Träger-Teil mit Gelenk-Namen und `Motor6D`,
   übrige Teile per `Weld`; `AnimationController` + `Animator`. Teile: `CanCollide/CanTouch/CanQuery = false`,

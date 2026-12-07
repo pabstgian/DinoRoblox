@@ -169,7 +169,7 @@ local function computeInfo(entry: Entry): Info
 	local rarityId = ParkConfig.getRarityId(entry.d)
 	local rarity = Rarities.get(rarityId)
 	local size = ParkConfig.getModelSize(entry.d)
-	local natural = DinoBuilder.scaleFor(entry.l, rarityId)
+	local natural = DinoBuilder.scaleFor(entry.l, rarityId, entry.d)
 	local scale = ParkConfig.getDisplayScale(natural, size)
 	local height = (if size then size[2] else 8) * scale
 	local color = if rarity then rarity.color else Color3.new(1, 1, 1)

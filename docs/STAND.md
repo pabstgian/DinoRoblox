@@ -1,6 +1,6 @@
 # Übergabe: Stand des Dino-Kartenspiels
 
-Stand: 06.12.2026, Projekt `C:\Users\Gamin\DinoKartenspiel` (Repo `github.com/pabstgian/DinoRoblox`, öffentlich). Diese Datei ist für eine neue Session gedacht. Lies zuerst `docs/AGENTEN_KONTEXT.md`, `docs/SCHNITTSTELLEN.md` und `docs/BOSS_NOTIZEN.md`.
+Stand: 07.12.2026, Projekt `C:\Users\Gamin\DinoKartenspiel` (Repo `github.com/pabstgian/DinoRoblox`, öffentlich). Diese Datei ist für eine neue Session gedacht. Lies zuerst `docs/AGENTEN_KONTEXT.md`, `docs/SCHNITTSTELLEN.md` und `docs/BOSS_NOTIZEN.md`.
 
 ## Vorgaben (vom Designer)
 
@@ -12,7 +12,7 @@ Stand: 06.12.2026, Projekt `C:\Users\Gamin\DinoKartenspiel` (Repo `github.com/pa
 
 ## Git
 
-Repo `pabstgian/DinoRoblox`, Branch `main`. Letzter Push: `786c030` (Welle 2, Dienste 15, 17–23 und Kampf-Teilstand).
+Repo `pabstgian/DinoRoblox`, Branch `main`. Letzter Push: `519332a` (Kampf-Dienst, Agent 16).
 
 Commits bisher:
 - `99b11c1` Grundlage (Prompt, Aufteilung, Rex-Generator)
@@ -23,13 +23,14 @@ Commits bisher:
 - `4b2dc53` Agenten 5–14: Modelle
 - `ccb5603` Chancen bis 3 Mrd., Net-Modul, Schnittstellen Welle 2
 - `786c030` Welle 2: Dienste 15, 17–23 und Kampf-Teilstand
+- `519332a` Kampf-Dienst fertig (Agent 16)
 
-Nach `786c030` liegt lokal (nicht gepusht): Kampf-Dienst fertig (Agent 16), siehe unten.
+Danach lokal committet (nicht gepusht): Modell-Überarbeitung nach Designer-Feedback, Fantasy-Dinos entfernt, Mythisch/Secret hochgestuft, `ModelSizes`. Siehe unten.
 
 ## Welle 1: fertig (Agenten 1–14)
 
 - **Agent 1** Rojo-Gerüst, `default.project.json`, Konfig-Tabellen in `src/shared/Config/`. Offene Werte in `Config/OPEN_VALUES.md`.
-- **Agent 2** Stats, Seltenheit, Spezialfähigkeit, Fakt für 100 Dinos und 100 Hybride, 11 Fantasy-Dinos. `src/shared/Data/`, `docs/balancing.md`.
+- **Agent 2** Stats, Seltenheit, Spezialfähigkeit, Fakt für 100 Dinos und 100 Hybride (die 11 Fantasy-Dinos sind seit 07.12.2026 entfernt). `src/shared/Data/`, `docs/balancing.md`.
 - **Agent 3** Bauteil-Bibliothek `tools/modelgen/` (Python), `DinoBuilder.luau`, Doku `docs/modelle.md`. Vorschauen in `build/preview/` (git-ignoriert, lokal erzeugen).
 - **Agent 4** Spielstand-Dienst `src/server/Data/`: Sitzungssperre, Autosave, Handels-Journal, `processReceipt`. Doku `docs/speichern.md`.
 - **Agenten 5–14** Alle Dino- und Fantasy-Modelle, generiert nach `src/shared/ModelData/`.
@@ -41,7 +42,7 @@ Offene Punkte aus Welle 1: Fossil-Grössenbonus nicht im DinoBuilder. Psittacosa
 | # | System | Stand | Hinweis |
 |---|---|---|---|
 | 15 | Ziehen, Glück, Verkaufen, Packs | fertig, ungetestet | `DrawService`, `InventoryService`. Varianten mit **einem** Wurf. Begleiter-Glück-Deckel 10, Vorschlag 1'000. |
-| 16 | Kampf | fertig, ungetestet (Fable-Agent, lokal, nicht gepusht) | `BattleService/init.luau` (neu), siehe unten |
+| 16 | Kampf | fertig, ungetestet (gepusht `519332a`) | `BattleService/init.luau` (neu), siehe unten |
 | 17 | Handel | fertig, ungetestet | `TradeService`. Ruft `BattleService.isInBattle` und `cancelTrade` auf. |
 | 18 | DNA-Labor | fertig, ungetestet | `LabService`. |
 | 19 | Leveln, Fossilisieren | fertig, ungetestet | `LevelingService`. XP-Kurve 25/0.15/1.3. |
@@ -71,6 +72,31 @@ Offen:
 - Engine, beobachtet, nicht geändert: betäubter Dino feuert eine schon angesetzte Spezial noch ab. TeamBuff wirkt nur auf Angriff und Verteidigung. `windowScale` wird auf 2 Stellen gerundet.
 - Bot-Team ist Platzhalter bis Agent 24.
 - Matchmaking-Formel fehlt (Entscheidung 11).
+
+## Modell-Überarbeitung (07.12.2026, Designer-Feedback)
+
+Vorgabe: Jeder Dino muss sich von ähnlichen Dinos durch die **Form** unterscheiden, nicht nur durch die Farbe. Grösse später änderbar. ARK als Inspiration erlaubt.
+
+Erledigt (8 Opus-Agenten, 52 Modelle neu, alle 100 bauen fehlerfrei, Vorlagen ok, `rojo build` ok):
+- Grosse Theropoden: T. rex (prunkvoll, 242 Teile), Giganotosaurus, Carcharodontosaurus, Acrocanthosaurus (kein Spino-Segel mehr), Tarbosaurus, Gorgosaurus, Torvosaurus, Megalosaurus.
+- Spinosaurier und Hornträger: Spinosaurus (grösser, massiger Rumpf, base 1.25), Suchomimus, Carnotaurus, Ceratosaurus, Cryolophosaurus, Monolophosaurus (0.85), Yangchuanosaurus.
+- 12 Sauropoden: dicke Oberschenkel (`leg_shape`), Dreadnoughtus riesig (base 1.5), Saltasaurus und Melanorosaurus neu, Brachiosaurus-Füsse korrigiert.
+- Deinocheirus neu, Therizinosaurus (breiter Hals/Kopf), Gallimimus (flinker), Herrerasaurus, Staurikosaurus, Troodon.
+- Ankylosaurus, Scelidosaurus neu, Styracosaurus, Pachycephalosaurus, Desmatosuchus.
+- Wasser: Deinosuchus (länger), Sarcosuchus (breite Schnauze), Mosasaurus, Liopleurodon, Kronosaurus, Plesiosaurus, Elasmosaurus, Ichthyosaurus, Shonisaurus, Nothosaurus.
+- Flugsaurier: Pteranodon, Pterodactylus, Quetzalcoatlus (gross, base 1.6, vierbeinig), Tapejara.
+- **Fantasy-Dinos entfernt** (Rezepte, Modelle, `TplMeteorRex`); `Data/FantasyDinos.luau` leer, `fantasyDinoIds` leer, Lexikon zeigt keine leere Fantasy-Kategorie.
+- **Mythisch/Secret = echte Dinos:** Secret T. rex, Brachiosaurus, Shonisaurus; Mythisch Dimetrodon, Stegosaurus, Allosaurus, Spinosaurus, Giganotosaurus, Mosasaurus (Details `docs/balancing.md` 4).
+- **Grösse pro Dino:** `src/shared/Config/ModelSizes.luau` (`perDino`), wirkt über `DinoBuilder.scaleFor(level, rarity, dinoId)` in Ziehen, Begleiter, Park, Leveln.
+
+Offen:
+- Nichts in Studio angesehen. Vorschauen nur aus Forma-Render.
+- Spezial-Effektwerte der 15 hochgestuften Dinos nicht umgerechnet; Shonisaurus 4110 HP (über Secret-Bereich).
+- Animationen (Agent 34): Nothosaurus-Beine hängen an Flossen-Gelenken; Quetzalcoatlus hebt beim Flügelschlag im Stand die Hände; Monolophosaurus und Yangchuanosaurus haben nur 1 Hals-Gelenk.
+- Nahe 250 Teilen: Suchomimus 249, Spinosaurus 248, Mosasaurus/Sarcosuchus 247, Vorlage TplRexatops 248.
+- Noch Rex-ähnlich (nicht im Feedback): Daspletosaurus, Kopf von Staurikosaurus.
+- Bibliotheks-Wünsche (lib/ nicht geändert): Oberschenkel-Form-Parameter, Sichelflosse, Richtung der Kragen-Stacheln, `tooth`/`mmul` exportieren.
+- `tools/modelgen/tests/compare_rex.py` weicht jetzt vom neuen Rex ab (gewollt).
 
 ## Verträge (Auszug, mehr in `docs/SCHNITTSTELLEN.md`)
 
@@ -111,7 +137,7 @@ Offen:
 ## Wie weitermachen
 
 1. Diese Datei lesen. Prüfen: `git status`, `git log -1`.
-2. Lokale Änderungen des Kampf-Dienstes committen (Agent 16), dann pushen, falls gewünscht.
+2. Lokalen Commit der Modell-Überarbeitung pushen, falls der Designer zustimmt. Vorschau-Bögen ansehen (`build/sheets_neu/`, lokal erzeugt).
 3. Designer-Entscheidungen 1–12 klären (siehe oben).
 4. Kampf-Client (Welle 3, Agent 26) mit den Remote-Konstanten aus `Events.luau` bauen.
 5. Welle 3 (Agenten 24–34), dann Welle 4.

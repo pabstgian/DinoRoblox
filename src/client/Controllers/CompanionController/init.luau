@@ -187,8 +187,8 @@ local function unitOf(modelId: string): Vector3
 end
 
 --- Massstab eines Begleiters: Seltenheit/Level wie überall, mal sizeFactor, begrenzt auf Länge/Höhe.
-local function computeScale(unit: Vector3, level: number, rarity: string): number
-	local s = DinoBuilder.scaleFor(level, rarity) * V.sizeFactor
+local function computeScale(unit: Vector3, level: number, rarity: string, dinoId: string?): number
+	local s = DinoBuilder.scaleFor(level, rarity, dinoId) * V.sizeFactor
 	s = math.clamp(s, V.minScale, V.maxScale)
 	if unit.Z * s > V.maxLength then
 		s = V.maxLength / unit.Z
@@ -328,7 +328,7 @@ local function createModel(e: Entity): boolean
 			local unit = unitOf(modelId)
 			if unit ~= e.unit then
 				e.unit = unit
-				setEntityScale(e, computeScale(unit, e.level, e.rarity))
+				setEntityScale(e, computeScale(unit, e.level, e.rarity, e.id))
 				DinoBuilder.setScale(model, e.scale)
 				layoutChanged = true
 			end
@@ -353,7 +353,7 @@ end
 local function newEntity(info: { id: string, variant: string, level: number }): Entity
 	local rarity = rarityOf(info.id)
 	local unit = unitOf(info.id)
-	local scale = computeScale(unit, info.level, rarity)
+	local scale = computeScale(unit, info.level, rarity, info.id)
 	return {
 		id = info.id,
 		variant = info.variant,
@@ -441,7 +441,7 @@ local function syncOwner(owner: Owner)
 			used[match] = true
 			if match.level ~= info.level then
 				match.level = info.level
-				local scale = computeScale(match.unit, info.level, match.rarity)
+				local scale = computeScale(match.unit, info.level, match.rarity, match.id)
 				if math.abs(scale - match.scale) > 1e-3 then
 					setEntityScale(match, scale)
 					if match.model ~= nil then

@@ -26,17 +26,18 @@ def scythe_claws(d):
 
 
 RECIPE = dict(
-    id="Therizinosaurus", plan="Raptor", base_scale=1.0,
+    id="Therizinosaurus", plan="Raptor",
+    base_scale=1.0,                 # Grösse: hier zentral ändern (eine Zahl)
     palette=PAL,
     spine=dict(
         path=spine_path(n_tail=4, n_body=3, n_neck=3, tail_len=1.9, body_len=2.3, neck_len=1.6, hip_x=-1.0,
                         back_z=2.6, body_rise=0.8, body_curve=1.2, body_arch=0.15, body_w=1.6, body_h=1.35,
                         tail_base=0.6, tail_end=0.16, tail_lift=-0.35, tail_bend=1.2, neck_angle=62,
-                        neck_bend=-18, neck_w=0.52, neck_end=0.4),
+                        neck_bend=-18, neck_w=0.74, neck_end=0.6),
         tail_joints=2, belly_from=2, hip_u=0.3, shoulder_u=0.85, scale_shape="pyramid", scale_size=0.9,
         stripes_on=("tail", "body", "neck"), scales_on=(),
     ),
-    head=C(beak_head, scale=0.55, snout=1.0, width=0.9, height=0.95, tilt=-12, jaw_open=8, teeth="blunt",
+    head=C(beak_head, scale=0.66, snout=1.0, width=1.3, height=1.0, tilt=-12, jaw_open=8, teeth="blunt",
            hook=True, beak_role="bd"),
     limbs=[
         C(arms, style="long", length=1.9, thick=1.2, claws=1, claw_len=0.5, upper_a=-50, lower_a=-8, hand_a=-25,

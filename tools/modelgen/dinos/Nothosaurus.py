@@ -1,5 +1,10 @@
-"""Nothosaurus – schlanker Küsten-Räuber der Trias: langgestreckter Körper, mittellanger Hals, flacher Kopf mit
-nach aussen ragenden Fangzähnen, 4 kurze Paddelfüsse, langer Schwanz mit Querbändern. Bauplan MarineReptile."""
+"""Nothosaurus – Küsten-Räuber der Trias mit Echsen-Körper: flacher, langer Rumpf, kurzer kräftiger Hals,
+langer flacher Kopf mit Nadelzahn-Schnauze und seitlich herausragenden Fangzähnen, 4 abgespreizte Beine mit
+breiten Schwimmhaut-Paddelfüssen (Krallen an den Zehen), sehr langer, gebänderter Schwanz mit niedrigem Kamm.
+Bauplan MarineReptile (die Beine hängen an den FlipperFront/FlipperBack-Gelenken).
+
+Unterscheidung zu Plesiosauriern: keine Flügel-Paddel, sondern echte Spreizbeine mit Füssen, kurzer Hals,
+langer Schwanz. Zu Krokodilen: keine Rückenschilde, Augen seitlich, Fangzähne nach aussen gespreizt, Schwimmfüsse."""
 from lib import *
 
 
@@ -22,6 +27,50 @@ def fangs(d):
                     hk.dir((0.35, sd * 0.8, 0.5)), "w", hk.jaw_joint)
 
 
+def paddle_legs(d, front=None, back=None):
+    """Echsen-Spreizbeine mit Schwimmhaut-Paddelfüssen. Gelenke FlipperFrontL/R + FlipperBackL/R
+    (Bauplan MarineReptile), je Bein: Oberarm, Ellbogen, Unterarm, Fussplatte, Schwimmhaut, Zehen, Krallen."""
+    specs = (
+        ("Front", "shoulder", dict(dict(out=0.55, down=0.28, fwd=0.12, low=0.42, foot=0.9, fw=0.66, toes=4, yaw=18,
+                                        thick=0.24), **(front or {}))),
+        ("Back", "hip", dict(dict(out=0.62, down=0.3, fwd=-0.1, low=0.46, foot=1.2, fw=0.82, toes=4, yaw=-8,
+                                  thick=0.28), **(back or {}))),
+    )
+    for name, anchor, f in specs:
+        q = d.spine.at_x(d.anchors[anchor][0])
+        for side, s in SIDES:
+            jn = f"Flipper{name}{side}"
+            A = (q["pos"][0], s * 0.42 * q["w"], q["pos"][2] - 0.2 * q["h"])
+            d.joint(jn, "Body", A)
+            E = vadd(A, (f["fwd"], s * f["out"], -f["down"]))
+            W = vadd(E, (f["fwd"] * 0.5 + 0.05, s * 0.08, -f["low"]))
+            t = f["thick"]
+            d.beam(f"up{name[0]}{side}", A, E, t, t * 0.9, "g", jn, extend=0.1)
+            d.box(f"elb{name[0]}{side}", (t * 0.9, t * 0.9, t * 0.9), E, "gd", jn)
+            d.beam(f"low{name[0]}{side}", E, W, t * 0.85, t * 0.8, "g", jn, extend=0.08)
+            fr = Frame(vadd(W, (0, 0, -0.02)), yaw(s * f["yaw"]))
+            L, Wd = f["foot"], f["fw"]
+            d.box(f"foot{name[0]}{side}", (L * 0.55, Wd * 0.75, 0.12), (L * 0.18, 0, 0), "g", jn, frame=fr)
+            d.box(f"web{name[0]}{side}", (L * 0.55, Wd, 0.05), (L * 0.6, 0, -0.03), "gl", jn, frame=fr)
+            n = f["toes"]
+            for k in range(n):
+                y = (-0.5 + k / (n - 1)) * Wd * 0.85
+                d.box(f"toe{name[0]}{side}{k}", (L * 0.75, 0.06, 0.07), (L * 0.5, y, 0.02), "bd", jn, frame=fr,
+                      lod=LOD_DETAIL)
+                d.spike(f"cl{name[0]}{side}{k}", 0.06, 0.13, fr.p((L * 0.88, y, 0.0)), fr.dir((1, 0, -0.25)), "w",
+                        jn, lod=LOD_DETAIL)
+
+
+def tail_crest(d):
+    """Niedriger Hautkamm auf dem Schwanz (Echse, keine Krokodil-Schilde)."""
+    for k in range(6):
+        u = 0.15 + 0.13 * k
+        q = along(d, "tail", u)
+        top = vadd(q["pos"], R(q["a"], (0, 0, q["h"] / 2)))
+        hgt = 0.08 + 0.05 * k / 5
+        d.wedge(f"crest{k}", (0.3, 0.06, hgt), vadd(top, (0, 0, hgt / 2)), "gd", q["joint"], rot=pitch(q["a"]))
+
+
 PAL = palette(
     (0.70, 0.56, 0.32),            # g  sandiges Ocker
     light=(0.84, 0.72, 0.46),
@@ -34,21 +83,20 @@ PAL = palette(
 RECIPE = dict(
     id="Nothosaurus",
     plan="MarineReptile",
-    base_scale=0.95,
+    base_scale=0.95,               # Grösse: mittel (langer flacher Körper)
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=5, n_body=3, n_neck=3, tail_len=4.0, body_len=2.7, neck_len=1.9, hip_x=-1.3,
-                        back_z=1.1, body_rise=0.0, body_curve=1.0, body_arch=0.08, body_w=1.2, body_h=1.2,
-                        tail_base=0.7, tail_end=0.12, tail_lift=-0.1, tail_bend=1.3, tail_flat=0.9, neck_angle=14,
-                        neck_bend=-4, neck_w=0.8, neck_end=0.55),
-        tail_joints=3, belly_from=2, hip_u=0.1, shoulder_u=0.85, stripes_on=("tail", "body"), scale_size=0.7,
+        path=spine_path(n_tail=6, n_body=3, n_neck=2, tail_len=4.6, body_len=2.8, neck_len=1.7, hip_x=-1.3,
+                        back_z=1.0, body_rise=0.05, body_curve=1.0, body_arch=0.06, body_w=1.3, body_h=0.82,
+                        tail_base=0.66, tail_end=0.1, tail_lift=-0.3, tail_bend=1.4, tail_flat=1.05, neck_angle=10,
+                        neck_bend=-2, neck_w=0.64, neck_end=0.5),
+        tail_joints=3, belly_from=3, hip_u=0.12, shoulder_u=0.85, stripes_on=("tail", "body"), scales_on=(),
     ),
-    head=C(marine_head, scale=0.8, snout=1.5, width=1.05, height=0.7, jaw_open=18, eye_size=1.2, bumps=2,
-           tooth_len=1.5),
-    limbs=[C(flippers, front=dict(length=1.6, width=0.62, sweep=65, droop=20),
-             back=dict(length=1.6, width=0.65, sweep=72, droop=18))],
+    head=C(marine_head, scale=0.72, snout=1.7, width=0.95, height=0.62, jaw_open=20, eye_size=1.2, bumps=2,
+           tooth_len=1.4),
+    limbs=[C(paddle_legs)],
     features=[],
-    extras=[flank_band, fangs],
+    extras=[flank_band, fangs, tail_crest],
 )
 
 

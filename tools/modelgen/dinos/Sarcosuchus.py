@@ -3,6 +3,7 @@ vorne, Augen oben auf dem Schädel, Spreizbeine, vier Reihen Rückenschilde, lan
 Sumpfgrün. Bauplan Sprawler."""
 import math
 from lib import *
+from lib.heads import tooth
 
 PAL = palette(
     (0.45, 0.55, 0.31),            # g  Sumpfgrün
@@ -60,33 +61,46 @@ def osteoderms(d, n=9, size=0.36):
                           vadd(pos, R(a, (0, 0, 0.06 + sz * 0.25))), pitch(a), "gd", j, lod=LOD_DETAIL)
 
 
-def snout_bulla(d):
-    """Der runde Knubbel (Bulla) auf der Schnauzenspitze: Sarcosuchus' Markenzeichen."""
+def sarco_face(d):
+    """Breites Dreiecks-Gesicht: Schädel hinten sehr breit (Wangen + Augenhöcker), dann lange schmale Schnauze,
+    vorne der dicke runde Knubbel (Bulla) mit gespreizten Fangzähnen – Sarcosuchus' Markenzeichen."""
     hk = d.head
-    hk.box("bulla", (0.34, 0.36, 0.28), (1.9, 0, 0.42), "gl")
-    hk.box("bullatop", (0.22, 0.26, 0.1), (1.9, 0, 0.6), "gd", lod=LOD_DETAIL)
     for sd, s in SIDES:
-        hk.box(f"bullan{sd}", (0.08, 0.07, 0.1), (2.0, s * 0.1, 0.5), "k", lod=LOD_DETAIL)
+        # breiter Schädel: zwei Stufen, die zur Schnauze hin schmaler werden (Draufsicht = Dreieck)
+        hk.box(f"skullw{sd}", (0.75, 0.32, 0.42), (0.16, s * 0.56, 0.22), "g", stretch=False)
+        hk.box(f"skullw2{sd}", (0.5, 0.2, 0.32), (0.75, s * 0.42, 0.2), "g", stretch=False)
+        hk.box(f"skullwj{sd}", (0.75, 0.28, 0.2), (0.18, s * 0.52, -0.1), "g", jaw=True, stretch=False)
+        hk.box(f"skullst{sd}", (0.6, 0.04, 0.1), (0.16, s * 0.725, 0.26), "gd", stretch=False, lod=LOD_DETAIL)
+        # Bulla seitlich gewölbt (breiter als die Schnauze)
+        hk.box(f"bullas{sd}", (0.34, 0.16, 0.34), (1.95, s * 0.36, 0.3), "gl")
+        hk.box(f"bullaj{sd}", (0.3, 0.12, 0.18), (1.95, s * 0.3, -0.1), "g", jaw=True)
+        hk.box(f"bullan{sd}", (0.08, 0.07, 0.1), (2.03, s * 0.12, 0.58), "k", lod=LOD_DETAIL)
+        # grosse gespreizte Fangzähne an der Bulla
+        tooth(hk, f"fang{sd}", 1.98, s * 0.36, 0.14, 0.34, 0.06, True, 15)
+        tooth(hk, f"fangj{sd}", 1.85, s * 0.33, 0.0, 0.26, 0.055, False, -10, jaw=True)
+    hk.box("bulla", (0.42, 0.56, 0.4), (1.95, 0, 0.42), "gl")
+    hk.box("bullatop", (0.26, 0.34, 0.1), (1.95, 0, 0.62), "gd", lod=LOD_DETAIL)
 
 
 RECIPE = dict(
-    id="Sarcosuchus", plan="Sprawler", base_scale=1.0,
+    id="Sarcosuchus", plan="Sprawler",
+    base_scale=1.0,                # Grösse: nur hier ändern (1.0 = Rex-Normgrösse)
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=5, n_body=2, n_neck=1, tail_len=4.0, body_len=2.8, neck_len=0.6, hip_x=-1.2,
-                        back_z=0.85, body_rise=0.0, body_curve=1.0, body_arch=0.08, body_w=1.5, body_h=0.85,
-                        tail_base=1.05, tail_end=0.2, tail_lift=-0.2, tail_bend=0.8, tail_flat=1.1,
+        path=spine_path(n_tail=5, n_body=2, n_neck=1, tail_len=4.5, body_len=2.7, neck_len=0.6, hip_x=-1.2,
+                        back_z=0.85, body_rise=0.0, body_curve=1.0, body_arch=0.08, body_w=1.3, body_h=0.8,
+                        tail_base=0.95, tail_end=0.2, tail_lift=-0.2, tail_bend=0.8, tail_flat=1.35,
                         neck_angle=6, neck_bend=0, neck_w=1.0, neck_end=0.9),
         tail_joints=3, belly_from=2, hip_u=0.15, shoulder_u=0.85, stripes_on=("tail",), scales_on=(),
         muscles_on=(), top_stripe=False,
     ),
-    head=C(marine_head, scale=1.05, snout=1.55, width=0.62, height=0.95, tilt=0, jaw_open=13, eyes_top=True,
+    head=C(marine_head, scale=1.1, snout=1.75, width=0.85, height=0.95, tilt=0, jaw_open=13, eyes_top=True,
            eye_size=0.8, bumps=0, tooth_len=0.85),
     limbs=[],
     features=[
-        C(osteoderms, n=9, size=0.36),
+        C(osteoderms, n=8, size=0.38),
     ],
-    extras=[lambda d: splayed_legs(d, hind_x=-1.0, front_x=1.1, thick=1.05), snout_bulla],
+    extras=[lambda d: splayed_legs(d, hind_x=-1.0, front_x=1.1, thick=1.05), sarco_face],
 )
 
 

@@ -10,7 +10,7 @@
 	- eraName      Name des Zeitalters (für Karten: "Zeitalter")
 	- eraText      Zeitspanne als Text (nur Anzeige, leicht änderbar)
 	- dinoIds      Kartenpool dieses Portals (die 100 echten Dinos, Seltenheit aus Data/DinoStats)
-	- fantasyDinoIds  Mythisch-/Secret-Fantasy-Dinos dieses Portals (Data/FantasyDinos).
+	- fantasyDinoIds  Fantasy-/Sonder-Dinos dieses Portals (Data/FantasyDinos), derzeit leer.
 	               Seltenheit steht im Daten-Modul. Der Ziehdienst prüft beim Start, dass
 	               Portal und Seltenheit dort übereinstimmen, und ergänzt fehlende Einträge
 	               aus Data.getFantasyPool (Warnung im Log).
@@ -48,11 +48,7 @@ local list: { PortalDef } = {
 			"Tanystropheus",  -- *
 			"Dimetrodon",  -- *
 		},
-		fantasyDinoIds = {
-			"LavaDimetrodon", -- Mythisch
-			"GeisterHerrerasaurus", -- Mythisch
-			"MorgenrotEoraptor", -- Secret
-		},
+		fantasyDinoIds = {}, -- Fantasy-Dinos entfernt (07.12.2026); Mythisch/Secret = echte Dinos aus dinoIds
 	},
 	{
 		id = "Jura",
@@ -92,12 +88,7 @@ local list: { PortalDef } = {
 			"Liopleurodon",  -- *
 			"Ichthyosaurus",  -- *
 		},
-		fantasyDinoIds = {
-			"KristallStegosaurus", -- Mythisch
-			"FrostCryolophosaurus", -- Mythisch
-			"GewitterBrachiosaurus", -- Mythisch
-			"ZeitrissAllosaurus", -- Secret
-		},
+		fantasyDinoIds = {}, -- Fantasy-Dinos entfernt (07.12.2026); Mythisch/Secret = echte Dinos aus dinoIds
 	},
 	{
 		id = "Kreide",
@@ -160,12 +151,7 @@ local list: { PortalDef } = {
 			"Sarcosuchus",  -- *
 			"Deinosuchus",  -- *
 		},
-		fantasyDinoIds = {
-			"MeteorRex", -- Mythisch
-			"SturmQuetzalcoatlus", -- Mythisch
-			"TiefseeMosasaurus", -- Mythisch
-			"PolarlichtSpinosaurus", -- Secret
-		},
+		fantasyDinoIds = {}, -- Fantasy-Dinos entfernt (07.12.2026); Mythisch/Secret = echte Dinos aus dinoIds
 	},
 }
 

@@ -1,46 +1,61 @@
-"""Tarbosaurus – wuchtiger Tyrannosauride aus der Mongolei: tiefer, kantiger Schädel, Winzig-Ärmchen,
-gedrungener kräftiger Rumpf, kurzer dicker Schwanz. Bauplan BigTheropod."""
+"""Tarbosaurus – der Wüsten-Tyrannosauride aus der Mongolei. Bewusst anders als der Rex: flache, gestreckte
+Jagdhaltung (Rücken fast waagrecht, Hals tief nach vorne, langer gerade getragener Schwanz), längerer und
+schmalerer Schädel mit einer Reihe hoher Nasenhöcker, Wangenstacheln (Jugalhörner) nach aussen-hinten,
+kleinen Tränenbein-Zacken, winzigsten Ärmchen. Sandfarben mit dunklen Sattelflecken. Bauplan BigTheropod."""
 from lib import *
 
 PAL = palette(
-    (0.62, 0.55, 0.40),            # g  Khaki
-    light=(0.78, 0.72, 0.56),
-    dark=(0.36, 0.28, 0.18),
-    darker=(0.21, 0.16, 0.10),
-    belly=(0.93, 0.89, 0.76),
-    mouth=(0.78, 0.36, 0.38),
-    eye=(0.90, 0.55, 0.12),
+    (0.76, 0.64, 0.42),            # g  Wüstensand
+    light=(0.90, 0.80, 0.60),
+    dark=(0.42, 0.28, 0.16),       # gd dunkelbraune Sättel
+    darker=(0.24, 0.15, 0.08),
+    belly=(0.96, 0.92, 0.80),
+    mouth=(0.80, 0.36, 0.38),
+    eye=(0.92, 0.40, 0.10),
 )
 
 
-def cheek_knobs(d):
-    """Kantiger, rauer Schädel: Wangenhöcker und Kinnleiste."""
+def tarbo_skull(d):
+    """Nasenhöcker-Reihe, Wangenstacheln, Tränenbein-Zacken."""
     hk = d.head
+    for k in range(5):
+        h = (0.14, 0.2, 0.24, 0.19, 0.13)[k]
+        hk.box(f"tnas{k}", (0.13, 0.16, h), (0.92 + 0.2 * k, 0, 0.44 + h / 2), "gdd" if k % 2 else "gd")
     for side, s in SIDES:
-        for k in range(3):
-            hk.box(f"cknob{side}{k}", (0.1, 0.07, 0.1), (0.3 + 0.28 * k, 0.5 * s, 0.38), "gdd", stretch=False,
-                   lod=LOD_DETAIL)
+        d.spike(f"tjug{side}", 0.15 * hk.scale, 0.34 * hk.scale, hk.p((0.12, 0.46 * s, 0.02), stretch=False),
+                hk.dir((-0.55, s * 0.7, -0.35)), "gdd", hk.joint)
+        hk.pyramid(f"tlac{side}", (0.14, 0.12, 0.16), (0.74, 0.3 * s, 0.74), "gdd", stretch=False, rot_=pitch(-15))
+        hk.box(f"tbrow{side}", (0.36, 0.15, 0.1), (0.5, 0.33 * s, 0.68), "gd", stretch=False)
+
+
+def saddles(d):
+    """Dunkle Sattelflecken quer über den Rücken (Rumpf und Schwanz)."""
+    for k, (kind, u) in enumerate((("body", 0.3), ("body", 0.75), ("tail", 0.85), ("tail", 0.6), ("tail", 0.35))):
+        q = along(d, kind, u)
+        fr = Frame(q["pos"], pitch(q["a"]))
+        d.box(f"saddle{k}", (0.34, q["w"] * 0.9 + 0.04, 0.05), (0, 0, q["h"] / 2 + 0.06), "gd", q["joint"],
+              frame=fr)
 
 
 RECIPE = dict(
     id="Tarbosaurus",
     plan="BigTheropod",
-    base_scale=1.0,
+    base_scale=0.95,           # Grösse: nur hier ändern (etwas kleiner als der Rex)
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=6, n_body=3, n_neck=1, tail_len=3.8, body_len=2.35, neck_len=0.6, hip_x=-0.95,
-                        back_z=2.0, body_rise=0.35, body_w=1.35, body_h=1.25, tail_base=0.88, tail_end=0.15,
-                        tail_lift=0.35, neck_angle=40, neck_w=0.95, neck_end=0.84),
+        path=spine_path(n_tail=6, n_body=3, n_neck=2, tail_len=4.7, body_len=2.4, neck_len=0.9, hip_x=-0.95,
+                        back_z=2.0, body_rise=0.08, body_w=1.16, body_h=1.24, tail_base=0.78, tail_end=0.13,
+                        tail_lift=0.12, tail_bend=1.0, neck_angle=22, neck_bend=-6, neck_w=0.82, neck_end=0.72),
         tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.85,
     ),
-    head=C(theropod_head, scale=1.08, snout=1.05, width=0.98, height=0.98, jaw_open=18, teeth=True,
-           brow_horns=True, bumps=3),
+    head=C(theropod_head, scale=1.02, snout=1.24, width=0.78, height=0.9, tilt=-4, jaw_open=18, teeth=True,
+           brow_horns=None, bumps=0, nose_ridge=False),
     limbs=[
-        C(arms, style="short", length=0.5, thick=0.8, claws=2, claw_len=0.8),
-        C(biped_legs, stride=(22, -12), foot="claw", toes=3, dew=True, thick=1.15, scale=0.98),
+        C(arms, style="short", length=0.42, thick=0.8, claws=2, claw_len=0.8),
+        C(biped_legs, stride=(26, -16), foot="claw", toes=3, dew=True, thick=1.05, scale=1.0),
     ],
     features=[],
-    extras=[cheek_knobs],
+    extras=[tarbo_skull, saddles],
 )
 
 
