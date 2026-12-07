@@ -1,0 +1,217 @@
+--!strict
+--[[
+	Boards – füllt die Bestenlisten-Tafeln der Lobby mit den Daten des LeaderboardService.
+
+	Der Server baut nur das Gerüst (LobbyService/BoardHall.luau): Tafel-Teil mit Tag "LobbyBoard",
+	Attribut BoardId ("Wins", "Collection", "Level") und SurfaceGui "BoardGui" > "Root" mit
+	"Row1".."RowN" (je "Rank", "Name", "Value"), "Footer" und "Status".
+
+	Daten: Net.func("Leaderboard", "GetBoards") einmal beim Start (Wiederholung, bis der Server bereit
+	ist), danach nur noch das Ereignis Net.event("Leaderboard", "Updated") (ca. alle 5 Minuten).
+	Das ist Weg A aus docs/systeme/Leaderboards.md. Der Client löst keinen DataStore-Zugriff aus.
+]]
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+
+local Boards = {}
+
+type RowLabels = { rank: TextLabel, name: TextLabel, value: TextLabel }
+
+type Binding = {
+	part: BasePart,
+	id: string,
+	rows: { RowLabels },
+	footer: TextLabel,
+	status: TextLabel,
+}
+
+local bindings: { [BasePart]: Binding } = {}
+local lastPayload: any = nil
+local config: any = nil
+
+--- 12345 -> "12'345" (Schweizer Schreibweise wie im Prompt).
+local function formatNumber(n: number): string
+	local text = tostring(math.floor(n + 0.5))
+	local reversed = string.reverse(text)
+	local grouped = string.gsub(reversed, "(%d%d%d)", "%1'")
+	grouped = string.reverse(grouped)
+	if string.sub(grouped, 1, 1) == "'" then
+		grouped = string.sub(grouped, 2)
+	end
+	return grouped
+end
+
+local function render(binding: Binding, payload: any)
+	local b = config.boards
+	local text = config.text
+	local rows = binding.rows
+
+	local function clearRows()
+		for _, row in rows do
+			row.rank.Text = ""
+			row.name.Text = ""
+			row.value.Text = ""
+		end
+	end
+
+	if type(payload) ~= "table" then
+		clearRows()
+		binding.status.Text = text.boardsLoading
+		binding.status.Visible = true
+		return
+	end
+	if payload.enabled == false then
+		clearRows()
+		binding.status.Text = text.boardsOff
+		binding.status.Visible = true
+		return
+	end
+	if payload.ready == false then
+		clearRows()
+		binding.status.Text = text.boardsLoading
+		binding.status.Visible = true
+		return
+	end
+
+	local board = if type(payload.boards) == "table" then payload.boards[binding.id] else nil
+	local entries: { any } = if type(board) == "table" and type(board.entries) == "table" then board.entries else {}
+	local unit = if type(board) == "table" and type(board.unitLabel) == "string" then board.unitLabel else ""
+	local myId = Players.LocalPlayer.UserId
+
+	if #entries == 0 then
+		clearRows()
+		binding.status.Text = text.boardsEmpty
+		binding.status.Visible = true
+	else
+		binding.status.Visible = false
+		for i, row in rows do
+			local entry = entries[i]
+			if type(entry) == "table" then
+				row.rank.Text = "#" .. tostring(i)
+				row.rank.TextColor3 = b.rankColors[i] or b.mutedColor
+				row.name.Text = if type(entry.name) == "string" then entry.name else "?"
+				row.name.TextColor3 = if entry.userId == myId then b.selfColor else b.textColor
+				row.value.Text = if type(entry.value) == "number" then formatNumber(entry.value) else ""
+				row.value.TextColor3 = if entry.userId == myId then b.selfColor else b.textColor
+			else
+				row.rank.Text = "-"
+				row.rank.TextColor3 = b.mutedColor
+				row.name.Text = ""
+				row.value.Text = ""
+			end
+		end
+	end
+
+	-- Fusszeile: eigener Wert und Rang
+	local me = if type(payload.me) == "table" then payload.me[binding.id] else nil
+	if type(me) == "table" and type(me.value) == "number" and me.value > 0 then
+		local valueText = formatNumber(me.value)
+		if unit ~= "" then
+			valueText ..= " " .. unit
+		end
+		if type(me.rank) == "number" then
+			binding.footer.Text = string.format(text.boardsYouRank, me.rank, valueText)
+		else
+			binding.footer.Text = string.format(text.boardsYou, valueText)
+		end
+	else
+		binding.footer.Text = text.boardsNote
+	end
+end
+
+local function bind(part: BasePart)
+	if bindings[part] then
+		return
+	end
+	local id = part:GetAttribute("BoardId")
+	if type(id) ~= "string" then
+		return
+	end
+	task.spawn(function()
+		local gui = part:WaitForChild("BoardGui", 15)
+		local root = if gui then gui:WaitForChild("Root", 15) else nil
+		if not root then
+			return
+		end
+		local rows: { RowLabels } = {}
+		for i = 1, config.boards.rows do
+			local row = root:WaitForChild("Row" .. tostring(i), 10)
+			local rank = if row then row:FindFirstChild("Rank") else nil
+			local name = if row then row:FindFirstChild("Name") else nil
+			local value = if row then row:FindFirstChild("Value") else nil
+			if not (rank and name and value and rank:IsA("TextLabel") and name:IsA("TextLabel") and value:IsA("TextLabel")) then
+				return
+			end
+			rows[i] = { rank = rank, name = name, value = value }
+		end
+		local footer = root:FindFirstChild("Footer")
+		local status = root:FindFirstChild("Status")
+		if not (footer and status and footer:IsA("TextLabel") and status:IsA("TextLabel")) then
+			return
+		end
+		if bindings[part] or part.Parent == nil then
+			return
+		end
+		local binding: Binding = { part = part, id = id, rows = rows, footer = footer, status = status }
+		bindings[part] = binding
+		render(binding, lastPayload)
+	end)
+end
+
+local function apply(payload: any)
+	lastPayload = payload
+	for _, binding in bindings do
+		render(binding, payload)
+	end
+end
+
+--- Startet die Anzeige. `Net` = Shared.Net, `lobbyConfig` = Config/Lobby.luau.
+function Boards.start(Net: any, lobbyConfig: any)
+	config = lobbyConfig
+
+	CollectionService:GetInstanceAddedSignal("LobbyBoard"):Connect(function(inst: Instance)
+		if inst:IsA("BasePart") then
+			bind(inst)
+		end
+	end)
+	CollectionService:GetInstanceRemovedSignal("LobbyBoard"):Connect(function(inst: Instance)
+		if inst:IsA("BasePart") then
+			bindings[inst] = nil
+		end
+	end)
+	for _, inst in CollectionService:GetTagged("LobbyBoard") do
+		if inst:IsA("BasePart") then
+			bind(inst)
+		end
+	end
+
+	task.spawn(function()
+		-- Ereignis zuerst verbinden (verpasst nichts), danach Anfrage mit Wiederholung
+		local okEvent, updated = pcall(Net.event, "Leaderboard", "Updated")
+		if okEvent then
+			(updated :: RemoteEvent).OnClientEvent:Connect(apply)
+		else
+			warn("[LobbyController] Bestenlisten-Ereignis nicht gefunden (LeaderboardService fehlt?).")
+		end
+		local okFunc, getBoards = pcall(Net.func, "Leaderboard", "GetBoards")
+		if not okFunc then
+			warn("[LobbyController] Bestenlisten-Abfrage nicht gefunden (LeaderboardService fehlt?).")
+			return
+		end
+		for attempt = 1, config.client.boardsRetries do
+			local ok, payload = pcall(function()
+				return (getBoards :: RemoteFunction):InvokeServer()
+			end)
+			if ok and type(payload) == "table" then
+				apply(payload)
+				if payload.ready ~= false then
+					return
+				end
+			end
+			task.wait(config.client.boardsRetryDelay * attempt)
+		end
+	end)
+end
+
+return Boards

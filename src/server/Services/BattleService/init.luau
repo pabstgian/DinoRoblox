@@ -343,6 +343,8 @@ end
 
 ---------------------------------------------------------------------------
 -- Bots (PLATZHALTER bis Agent 24: Matchmaking baut Bot-Teams nach dem Stärkewert)
+-- Agent 24: MatchmakingService übergibt das Bot-Team (`team`, MatchmakingService/BotTeam.luau).
+-- Der Code hier baut nur noch ein Ersatz-Team, wenn `team` fehlt.
 ---------------------------------------------------------------------------
 
 local poolByRarity: { [string]: { string } }? = nil
@@ -1163,6 +1165,8 @@ end
 	PLATZHALTER bis Agent 24 (Matchmaking): erster freier Gegner. Die beiden Spieler, die am längsten
 	suchen, kämpfen gegeneinander, ohne Blick auf den Stärkewert. Ein Bot tritt nur an, wenn ein
 	Spieler Config.Battle.testQueue.botAfterSeconds lang allein gewartet hat.
+	Agent 24: JoinQueue leitet auf MatchmakingService um; diese Warteschlange bleibt leer, solange
+	der Dienst geladen ist (nur Ersatz).
 ]]
 local function processQueue()
 	while #queue >= 2 do
@@ -1377,7 +1381,9 @@ local function onGetState(player: Player): { [string]: any }
 	local result: { [string]: any } = {
 		ok = true,
 		inBattle = false,
-		searching = queuedByPlayer[player] ~= nil,
+		-- Agent 24: die 1v1-Suche führt MatchmakingService (Test-Warteschlange nur als Ersatz).
+		searching = queuedByPlayer[player] ~= nil
+			or callService("MatchmakingService", "isSearching", false, player) == true,
 		inRaidLobby = table.find(raidLobby.players, player) ~= nil,
 		team = {},
 	}
@@ -1458,6 +1464,12 @@ local function onSetTeam(player: Player, uids: any): { [string]: any }
 end
 
 local function onJoinQueue(player: Player): { [string]: any }
+	-- Agent 24: Die 1v1-Suche (versteckter Stärkewert, Bot nur als Ersatz) führt MatchmakingService.
+	-- Die Test-Warteschlange darunter läuft nur noch, falls der Dienst fehlt.
+	local matchmaking = getService("MatchmakingService")
+	if matchmaking ~= nil and type(matchmaking.join) == "function" then
+		return matchmaking.join(player, "Ranked")
+	end
 	if not BattleConfig.testQueue.enabled then
 		return failure("queueDisabled")
 	end
@@ -1492,6 +1504,11 @@ local function onJoinQueue(player: Player): { [string]: any }
 end
 
 local function onLeaveQueue(player: Player): { [string]: any }
+	-- Agent 24: umgeleitet auf MatchmakingService (siehe onJoinQueue).
+	local matchmaking = getService("MatchmakingService")
+	if queuedByPlayer[player] == nil and matchmaking ~= nil and type(matchmaking.leave) == "function" then
+		return matchmaking.leave(player)
+	end
 	if not removeFromQueue(player) then
 		return failure("notQueued")
 	end

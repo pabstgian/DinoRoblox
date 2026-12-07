@@ -1,0 +1,564 @@
+--!strict
+--[[
+	LobbyController (Agent 27, Welle 3) – Client-Seite der Lobby.
+
+	Für die UI-Controller:
+	    LobbyController.onZone(zoneName, fn) -> () -> ()
+	        fn(zoneName: string, zoneModel: Model?, info: { denied: boolean }?)
+	        Wird aufgerufen, wenn der Spieler die ProximityPrompt der Zone auslöst (E, Tippen, Gamepad X).
+	        Gibt eine Funktion zurück, die die Anmeldung wieder löst.
+	        Zonen-Namen: "Portal_Trias", "Portal_Jura", "Portal_Kreide", "Portal_Eiszeit", "Battle", "Lab",
+	        "Park", "Trade", "Shop", "VipLounge", "Leaderboards", "Lexicon".
+	        Das Zonen-Model hat die Attribute Zone, DisplayName, ActionText, AccentColor und (Portale) PortalId.
+	        Besonderheit "VipLounge": Der Server entscheidet. Besitzer des VIP-Passes werden direkt ins Haus
+	        versetzt (kein Aufruf). Nur wer den Pass NICHT hat, löst `fn` aus (info.denied = true): dort das
+	        Pass-Angebot (Shop) öffnen.
+	    LobbyController.getNearZone(): string?   nächste Zone in Hinweis-Reichweite (oder nil)
+	    LobbyController.notify(text)             kurzer Hinweis oben am Bildschirm (Toast)
+
+	Ohne angemeldete Funktion gibt es einfache Ersatz-Aktionen (nur wenn der Controller existiert):
+	    Portal_* -> DrawUIController.open(portalId)    Battle -> BattleUIController.open()
+	    Park -> ParkController.visit(eigene UserId)    sonst: Hinweis "noch nicht verfügbar"
+
+	Weitere Aufgaben:
+	  - Hervorhebung (Highlight) der Station in Reichweite, bevor die Prompt erscheint
+	  - Bestenlisten-Tafeln füllen (Boards.luau)
+	  - Portal-Kugeln drehen (Tag LobbySwirl)
+	  - Wegweiser (Pfeil + Text) zum ersten Portal, solange das Spieler-Attribut `LobbyGuide` gesetzt ist
+	  - Server-Hinweise (Remote Lobby.Notice) als Toast anzeigen
+
+	Werte: src/shared/Config/Lobby.luau (`client`, `text`, `guide`)
+]]
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Net = require(Shared:WaitForChild("Net") :: ModuleScript) :: any
+local Config = require(Shared:WaitForChild("Config"):WaitForChild("Lobby") :: ModuleScript) :: any
+local Boards = require(script:WaitForChild("Boards") :: ModuleScript) :: any
+
+local player = Players.LocalPlayer
+
+local LobbyController = {}
+
+---------------------------------------------------------------------------
+-- Zonen
+---------------------------------------------------------------------------
+
+local zones: { [string]: Model } = {}
+
+local function registerZone(inst: Instance)
+	if not inst:IsA("Model") then
+		return
+	end
+	local name = inst:GetAttribute("Zone")
+	if type(name) == "string" then
+		zones[name] = inst
+	end
+end
+
+local function unregisterZone(inst: Instance)
+	local name = inst:GetAttribute("Zone")
+	if type(name) == "string" and zones[name] == inst then
+		zones[name] = nil
+	end
+end
+
+local function anchorOf(model: Model): BasePart?
+	local anchor = model:FindFirstChild("PromptAnchor")
+	if anchor and anchor:IsA("BasePart") then
+		return anchor
+	end
+	return model.PrimaryPart
+end
+
+--- Zonen-Model einer Prompt (nur Prompts mit Namen "ZonePrompt" in einem Model mit Attribut Zone).
+local function zoneOfPrompt(prompt: ProximityPrompt): Model?
+	if prompt.Name ~= Config.prompt.name then
+		return nil
+	end
+	local node: Instance? = prompt.Parent
+	while node and node ~= Workspace do
+		if node:IsA("Model") and type(node:GetAttribute("Zone")) == "string" then
+			return node
+		end
+		node = node.Parent
+	end
+	return nil
+end
+
+---------------------------------------------------------------------------
+-- Hinweis (Toast)
+---------------------------------------------------------------------------
+
+local toastFrame: Frame? = nil
+local toastLabel: TextLabel? = nil
+local toastToken = 0
+
+local function ensureToast(): (Frame, TextLabel)
+	if toastFrame and toastLabel and toastFrame.Parent then
+		return toastFrame, toastLabel
+	end
+	local playerGui = player:WaitForChild("PlayerGui")
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "LobbyNotice"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 60
+	gui.Parent = playerGui
+
+	local frame = Instance.new("Frame")
+	frame.Name = "Toast"
+	frame.AnchorPoint = Vector2.new(0.5, 0)
+	frame.Position = UDim2.new(0.5, 0, 0, 84)
+	frame.Size = UDim2.new(0.9, 0, 0, 0)
+	frame.AutomaticSize = Enum.AutomaticSize.Y
+	frame.BackgroundColor3 = Color3.fromRGB(24, 26, 38)
+	frame.BackgroundTransparency = 0.12
+	frame.Visible = false
+	frame.Parent = gui
+
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = Vector2.new(Config.client.toast.width, math.huge)
+	limit.Parent = frame
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = frame
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 214, 120)
+	stroke.Thickness = 2
+	stroke.Parent = frame
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 12)
+	pad.PaddingBottom = UDim.new(0, 12)
+	pad.PaddingLeft = UDim.new(0, 16)
+	pad.PaddingRight = UDim.new(0, 16)
+	pad.Parent = frame
+
+	local label = Instance.new("TextLabel")
+	label.Name = "Text"
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.new(1, 0, 0, 0)
+	label.AutomaticSize = Enum.AutomaticSize.Y
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 22
+	label.TextWrapped = true
+	label.TextColor3 = Color3.fromRGB(245, 245, 250)
+	label.Parent = frame
+
+	toastFrame = frame
+	toastLabel = label
+	return frame, label
+end
+
+local function showToast(text: string)
+	local frame, label = ensureToast()
+	toastToken += 1
+	local token = toastToken
+	label.Text = text
+	frame.Visible = true
+	task.delay(Config.client.toast.seconds, function()
+		if token == toastToken then
+			frame.Visible = false
+		end
+	end)
+end
+
+function LobbyController.notify(text: string)
+	showToast(text)
+end
+
+---------------------------------------------------------------------------
+-- Anmeldung der UI-Controller (onZone) und Ersatz-Aktionen
+---------------------------------------------------------------------------
+
+local handlers: { [string]: { (zoneName: string, zone: Model?, info: any?) -> () } } = {}
+
+function LobbyController.onZone(zoneName: string, fn: (zoneName: string, zone: Model?, info: any?) -> ()): () -> ()
+	assert(type(zoneName) == "string", "LobbyController.onZone: zoneName muss ein Text sein")
+	assert(type(fn) == "function", "LobbyController.onZone: fn muss eine Funktion sein")
+	local list = handlers[zoneName]
+	if not list then
+		list = {}
+		handlers[zoneName] = list
+	end
+	table.insert(list, fn)
+	return function()
+		local l = handlers[zoneName]
+		if l then
+			local index = table.find(l, fn)
+			if index then
+				table.remove(l, index)
+			end
+		end
+	end
+end
+
+--- Ruft `controller.fnName(...)` eines anderen Controllers auf, falls er existiert (verzögert geladen).
+local function callController(controllerName: string, fnName: string, ...: any): boolean
+	local folder = script.Parent
+	local module = if folder then folder:FindFirstChild(controllerName) else nil
+	if not module or not module:IsA("ModuleScript") then
+		return false
+	end
+	local ok, controller = pcall(require, module)
+	if not ok or type(controller) ~= "table" then
+		return false
+	end
+	local fn = (controller :: any)[fnName]
+	if type(fn) ~= "function" then
+		return false
+	end
+	local callOk, err = pcall(fn, ...)
+	if not callOk then
+		warn(`[LobbyController] {controllerName}.{fnName} fehlgeschlagen: {err}`)
+	end
+	return true
+end
+
+local function fallback(zoneName: string, zone: Model?)
+	local portalId = if zone then zone:GetAttribute("PortalId") else nil
+	if type(portalId) == "string" then
+		if not callController("DrawUIController", "open", portalId) then
+			showToast(Config.text.noHandler)
+		end
+	elseif zoneName == "Battle" then
+		if not callController("BattleUIController", "open") then
+			showToast(Config.text.noHandler)
+		end
+	elseif zoneName == "Park" then
+		if not callController("ParkController", "visit", player.UserId) then
+			showToast(Config.text.noHandler)
+		end
+	elseif zoneName == "VipLounge" then
+		-- Hinweis kam schon vom Server (Lobby.Notice)
+		return
+	else
+		showToast(Config.text.noHandler)
+	end
+end
+
+local function dispatch(zoneName: string, zone: Model?, info: any?)
+	local list = handlers[zoneName]
+	if list and #list > 0 then
+		for _, fn in table.clone(list) do
+			task.spawn(function()
+				local ok, err = pcall(fn, zoneName, zone, info)
+				if not ok then
+					warn(`[LobbyController] Zone {zoneName}: Handler fehlgeschlagen: {err}`)
+				end
+			end)
+		end
+		return
+	end
+	fallback(zoneName, zone)
+end
+
+local function onPromptTriggered(prompt: ProximityPrompt, who: Player)
+	if who ~= player then
+		return
+	end
+	-- Prompts mit LobbyAction (VIP-Tor, VIP-Ausgang) entscheidet der Server
+	if prompt:GetAttribute("LobbyAction") ~= nil then
+		return
+	end
+	local zone = zoneOfPrompt(prompt)
+	if not zone then
+		return
+	end
+	local name = zone:GetAttribute("Zone")
+	if type(name) == "string" then
+		dispatch(name, zone, nil)
+	end
+end
+
+local function onNotice(payload: any)
+	if type(payload) ~= "table" then
+		return
+	end
+	if type(payload.message) == "string" then
+		showToast(payload.message)
+	end
+	if payload.denied == true and type(payload.zone) == "string" then
+		dispatch(payload.zone, zones[payload.zone], { denied = true })
+	end
+end
+
+---------------------------------------------------------------------------
+-- Hervorhebung beim Nähern
+---------------------------------------------------------------------------
+
+local nearZone: string? = nil
+local highlight: Highlight? = nil
+local pulse: Tween? = nil
+
+local function clearHighlight()
+	if pulse then
+		pulse:Cancel()
+		pulse = nil
+	end
+	if highlight then
+		highlight:Destroy()
+		highlight = nil
+	end
+end
+
+local function setNearZone(name: string?)
+	if name == nearZone and (name == nil or (highlight ~= nil and highlight.Parent ~= nil)) then
+		return
+	end
+	clearHighlight()
+	nearZone = name
+	if not name then
+		return
+	end
+	local model = zones[name]
+	if not model then
+		return
+	end
+	local accent = model:GetAttribute("AccentColor")
+	local color = if typeof(accent) == "Color3" then accent else Color3.new(1, 1, 1)
+	local cfg = Config.client.highlight
+	local h = Instance.new("Highlight")
+	h.Name = "LobbyHighlight"
+	h.Adornee = model
+	h.FillColor = color
+	h.FillTransparency = cfg.fillTransparency
+	h.OutlineColor = Color3.new(1, 1, 1)
+	h.OutlineTransparency = cfg.outlineTransparency
+	h.DepthMode = Enum.HighlightDepthMode.Occluded
+	h.Parent = model
+	highlight = h
+	pulse = TweenService:Create(
+		h,
+		TweenInfo.new(cfg.pulseSeconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ FillTransparency = cfg.fillPulse }
+	)
+	pulse:Play()
+end
+
+local function getRoot(): BasePart?
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function updateNearest()
+	local root = getRoot()
+	if not root then
+		setNearZone(nil)
+		return
+	end
+	local best: string? = nil
+	local bestDistance: number = Config.client.hintDistance
+	for name, model in zones do
+		if model.Parent then
+			local anchor = anchorOf(model)
+			if anchor then
+				local distance = (anchor.Position - root.Position).Magnitude
+				if distance < bestDistance then
+					best = name
+					bestDistance = distance
+				end
+			end
+		end
+	end
+	setNearZone(best)
+end
+
+function LobbyController.getNearZone(): string?
+	return nearZone
+end
+
+---------------------------------------------------------------------------
+-- Wegweiser zum ersten Portal (neue Spieler)
+---------------------------------------------------------------------------
+
+type Guide = {
+	root: BasePart,
+	anchor: BasePart,
+	parts: { Instance },
+}
+
+local guide: Guide? = nil
+local guideNoticeShown = false
+
+local function removeGuide()
+	if guide then
+		for _, inst in guide.parts do
+			inst:Destroy()
+		end
+		guide = nil
+	end
+end
+
+local function updateGuide()
+	local target = player:GetAttribute(Config.guide.attribute)
+	if type(target) ~= "string" then
+		removeGuide()
+		return
+	end
+	local model = zones[target]
+	local anchor = if model then anchorOf(model) else nil
+	local root = getRoot()
+	if not anchor or not root then
+		removeGuide()
+		return
+	end
+	local distance = (anchor.Position - root.Position).Magnitude
+	if distance < Config.guide.hideDistance or distance > Config.guide.maxDistance then
+		removeGuide()
+		return
+	end
+	if guide and guide.root == root and guide.anchor == anchor and root.Parent ~= nil then
+		return
+	end
+	removeGuide()
+
+	local color: Color3 = Config.guide.color
+	local att0 = Instance.new("Attachment")
+	att0.Name = "LobbyGuideStart"
+	att0.Position = Vector3.new(0, -2.6, 0)
+	att0.Parent = root
+	local att1 = Instance.new("Attachment")
+	att1.Name = "LobbyGuideEnd"
+	att1.Parent = anchor
+
+	local beam = Instance.new("Beam")
+	beam.Name = "LobbyGuideBeam"
+	beam.Attachment0 = att0
+	beam.Attachment1 = att1
+	beam.Color = ColorSequence.new(color)
+	beam.Width0 = 0.8
+	beam.Width1 = 0.8
+	beam.FaceCamera = true
+	beam.LightEmission = 1
+	beam.LightInfluence = 0
+	beam.Transparency = NumberSequence.new(0.35)
+	beam.Segments = 1
+	beam.Parent = att0
+
+	local board = Instance.new("BillboardGui")
+	board.Name = "LobbyGuideLabel"
+	board.Size = UDim2.fromOffset(300, 64)
+	board.StudsOffset = Vector3.new(0, 10, 0)
+	board.AlwaysOnTop = true
+	board.LightInfluence = 0
+	board.Adornee = anchor
+	local text = Instance.new("TextLabel")
+	text.BackgroundTransparency = 1
+	text.Size = UDim2.fromScale(1, 1)
+	text.Font = Enum.Font.GothamBlack
+	text.Text = Config.text.guideLabel
+	text.TextColor3 = color
+	text.TextStrokeColor3 = Color3.fromRGB(20, 20, 28)
+	text.TextStrokeTransparency = 0.1
+	text.TextScaled = true
+	text.TextWrapped = true
+	text.Parent = board
+	board.Parent = anchor
+
+	guide = { root = root, anchor = anchor, parts = { att0, att1, board } }
+
+	if not guideNoticeShown then
+		guideNoticeShown = true
+		showToast(Config.text.guideNotice)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Portal-Kugeln (kreisen in der Portalfläche)
+---------------------------------------------------------------------------
+
+type Swirl = { part: BasePart, base: CFrame, phase: number }
+
+local swirls: { [BasePart]: Swirl } = {}
+
+local function addSwirl(inst: Instance)
+	if not inst:IsA("BasePart") then
+		return
+	end
+	local phase = inst:GetAttribute("SwirlPhase")
+	swirls[inst] = { part = inst, base = inst.CFrame, phase = if type(phase) == "number" then phase else 0 }
+end
+
+local function animateSwirls()
+	local cfg = Config.client.swirl
+	local camera = Workspace.CurrentCamera
+	local cameraPosition = if camera then camera.CFrame.Position else nil
+	local t = os.clock()
+	for part, swirl in swirls do
+		if part.Parent == nil then
+			swirls[part] = nil
+		elseif cameraPosition == nil or (swirl.base.Position - cameraPosition).Magnitude < cfg.distance then
+			local a = t * cfg.speed + swirl.phase
+			part.CFrame = swirl.base
+				* CFrame.new(math.cos(a) * cfg.radiusX, math.sin(a * 1.3) * cfg.radiusY, 0)
+				* CFrame.Angles(t * cfg.spin, t * cfg.spin * 0.7, 0)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Start
+---------------------------------------------------------------------------
+
+function LobbyController:Start()
+	-- Zonen (auch bei Streaming: Tag-Signale)
+	CollectionService:GetInstanceAddedSignal("LobbyZone"):Connect(registerZone)
+	CollectionService:GetInstanceRemovedSignal("LobbyZone"):Connect(unregisterZone)
+	for _, inst in CollectionService:GetTagged("LobbyZone") do
+		registerZone(inst)
+	end
+
+	-- Portal-Kugeln
+	CollectionService:GetInstanceAddedSignal("LobbySwirl"):Connect(addSwirl)
+	CollectionService:GetInstanceRemovedSignal("LobbySwirl"):Connect(function(inst: Instance)
+		if inst:IsA("BasePart") then
+			swirls[inst] = nil
+		end
+	end)
+	for _, inst in CollectionService:GetTagged("LobbySwirl") do
+		addSwirl(inst)
+	end
+
+	ProximityPromptService.PromptTriggered:Connect(onPromptTriggered)
+
+	-- Server-Hinweise
+	task.spawn(function()
+		local ok, remote = pcall(Net.event, "Lobby", "Notice")
+		if ok then
+			(remote :: RemoteEvent).OnClientEvent:Connect(onNotice)
+		else
+			warn("[LobbyController] Remote Lobby.Notice nicht gefunden (LobbyService fehlt?).")
+		end
+	end)
+
+	-- Wegweiser reagiert sofort auf das Attribut
+	player:GetAttributeChangedSignal(Config.guide.attribute):Connect(updateGuide)
+
+	-- Takt: Abstand zu Zonen und Wegweiser; pro Frame: Portal-Kugeln
+	local elapsed = 0
+	RunService.Heartbeat:Connect(function(dt: number)
+		animateSwirls()
+		elapsed += dt
+		if elapsed >= Config.client.hintInterval then
+			elapsed = 0
+			updateNearest()
+			updateGuide()
+		end
+	end)
+
+	Boards.start(Net, Config)
+end
+
+return LobbyController

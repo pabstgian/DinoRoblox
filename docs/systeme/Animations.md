@@ -1,0 +1,283 @@
+# Animationen (`Shared.Animations`, Agent 34)
+
+Prozedurale Animationen für alle Dino-Modelle des DinoBuilders. Es gibt keine Animation-Assets: Jede
+Animation ist eine Formel, die die `Motor6D.Transform` der Gelenke relativ zur Ruhepose dreht. Welche Bewegung
+ein Tier macht, hängt vom Bauplan (Modell-Attribut `BodyPlan`) und von Sonderfällen je Dino-Id ab.
+
+**Stand:** Code geschrieben und von Hand geprüft (Struktur-Check: Blöcke, Klammern, Bezeichner), `rojo build` ok.
+Nicht in Roblox Studio gelaufen (kein Luau-Compiler). Was in Studio zu prüfen ist: Abschnitt 10.
+
+## 1. Dateien
+
+| Datei | Inhalt |
+|---|---|
+| `src/shared/Animations/init.luau` | Öffentliche API, Spuren (Überblenden, Marker), ein Takt-Treiber für alle Modelle, LOD, Aufräumen |
+| `src/shared/Animations/Config.luau` | Einstellungen (Treiber-Ereignis, LOD, Überblenden, Längen, Treffer-Zeitpunkte) |
+| `src/shared/Animations/Profiles.luau` | Bewegungs-Parameter je Bauplan (`PLANS`) und Sonderfälle je Dino-Id (`SPECIALS`) |
+| `src/shared/Animations/Rig.luau` | Gelenke sammeln, Masse aus `Shared.ModelData`, Gangart bestimmen, Posen-Helfer, `Transform` schreiben |
+| `src/shared/Animations/Locomotion.luau` | `Idle` und `Walk` je Gangart |
+| `src/shared/Animations/Actions.luau` | `Attack`, `Special`, `Super`, `Hit`, `KO`, `Roar`, `Victory`, Kampf-Stile |
+| `src/client/Controllers/CompanionController/ProceduralAnim.luau` | geändert: Begleiter laufen jetzt über `Shared.Animations` (gleiche Schnittstelle wie vorher) |
+
+Gelesen, nicht geändert: `Modules/DinoBuilder.luau`, `ModelData`, `Config/Battle.luau` (Super-Zeitpunkt, Siegesstile),
+`CompanionController/init.luau`, `Config/Companions.luau`.
+
+## 2. API
+
+```lua
+local Animations = require(ReplicatedStorage.Shared.Animations)
+
+Animations.play(model, name, opts?) -> Track?   -- startet eine Animation (nil: unbekannter Name / keine Gelenke)
+Animations.stop(model, name?, fade?)           -- name: diese ausblenden; ohne name: alles (ohne fade sofort + abmelden)
+Animations.attach(model, opts?) -> boolean     -- optional: anmelden ohne abzuspielen (bleibt angemeldet)
+Animations.detach(model)                       -- sofort abmelden, Ruhepose (wie stop(model))
+Animations.setMoveSpeed(model, studsPerSecond?)-- Walk: Schrittfrequenz folgt der echten Geschwindigkeit
+Animations.setUpdateInterval(model, seconds)   -- Mindestabstand zwischen Neuberechnungen (eigenes LOD)
+Animations.isPlaying(model, name?) -> boolean
+Animations.getLength(name, opts?, model?) -> (dauer?, trefferZeit?)   -- echte Sekunden
+Animations.describe(model) -> { dinoId, plan, gait, scale, tempo, joints, neck, tail, attack, special, ... }
+Animations.getActiveCount() -> number
+Animations.NAMES, Animations.Config, Animations.Profiles, Animations.Actions   -- zum Tunen/Debuggen
+```
+
+**Namen:** `Idle`, `Walk` (Grund-Schleifen; eine blendet die andere aus) und `Attack`, `Special`, `Super`, `Hit`,
+`KO`, `Victory`, `Roar` (Einmal-Animationen; liegen additiv darüber und dämpfen die Grund-Schleife). `KO` hält die
+Endpose, bis `stop(model, "KO")` oder `stop(model)`. `Victory` läuft als Schleife (Intro + Wiederholung).
+
+**Optionen (`opts`):**
+
+| Feld | Wirkung |
+|---|---|
+| `speed` | Wiedergabe-Tempo (1 = normal) |
+| `intensity` | Stärke der Bewegung (1 = normal) |
+| `duration` | Einmal-Animation auf diese Länge (s) strecken |
+| `impactTime` | `Attack`/`Special`/`Super`: Treffer genau nach so vielen Sekunden (Ausholen wird gestreckt/gestaucht) |
+| `loop`, `hold` | Einmal-Animation wiederholen / Endpose halten |
+| `fadeIn`, `fadeOut` | Überblenden in Sekunden |
+| `moveSpeed` | `Walk`: Laufgeschwindigkeit in Studs/s |
+| `style` | `Victory`: ID aus `Config.Battle.victoryAnimations` (`RoarShockwave`, `StompDust`, `BoneFireworks`, `Meteor`, `CrownDrop`, `VictoryDance`) |
+| `side` | `Hit`/`KO`: -1 links, +1 rechts (Richtung) |
+| `onMarker(marker)` | Rückruf bei Markern (siehe unten), läuft per `task.defer` |
+| `onEnded()` | Rückruf, wenn eine Einmal-Animation zu Ende ist (bei `KO`: liegt am Boden) |
+| `bodyPlan`, `profile` | nur beim ersten `play`/`attach` eines Modells: Bauplan bzw. einzelne Profil-Werte überschreiben |
+
+**Rückgabe `Track`:** lesbar sind `track.name`, `track.duration` (echte Sekunden; Schleifen: eine Runde) und
+`track.impactTime` (echter Treffer-Zeitpunkt oder nil).
+
+**Marker:** `Impact` (Treffer bei Attack/Special/Super), `Impact2` (zweiter Schlag: Super und Doppel-Spezials),
+`RoarPeak` (Roar), `Down` (KO am Boden), Victory: `Shockwave` (RoarShockwave, Meteor), `Stomp` (StompDust, jede
+Wiederholung), `Firework` (BoneFireworks, jede Wiederholung), `Meteor`, `Crown` (CrownDrop). Effekte (Schockwelle,
+Staub, Feuerwerk, Krone) baut die UI an diesen Markern; dieses Modul bewegt nur den Körper.
+
+### Standard-Längen (natürlich, `Config.clips`)
+
+| Animation | Länge | Treffer | dämpft Idle/Walk |
+|---|---|---|---|
+| Attack | 0.9 s | 0.40 s | 45 % |
+| Special | 1.6 s | 0.95 s | 65 % |
+| Super | Treffer + 1.0 s | `Config.Battle.super.windupSeconds` (1.8 s) | 80 % |
+| Hit | 0.5 s | – | 30 % |
+| KO | 1.4 s (am Boden 1.0 s), hält | – | 100 % |
+| Roar | 2.0 s (Höhepunkt 0.45 s) | – | 60 % |
+| Victory | Intro + Schleife je Stil (z.B. RoarShockwave 2.4 + 3.0 s) | – | 65 % |
+
+## 3. Einbau (für die UI-Agenten)
+
+**Modell bauen:** `DinoBuilder.build(id, { animated = true, ... })`. Mit `animated = false` gibt es keine Gelenke;
+`play` warnt einmal und gibt nil zurück. **ViewportFrame:** Das Modell muss in einem `WorldModel` im ViewportFrame
+liegen, sonst bewegen sich die Gelenke nicht (Roblox-Regel).
+
+**Kampf (Agent 26), Vorschlag zur Zuordnung der Ereignisse aus `Shared.Battle.Events`:**
+
+```lua
+-- Dino kommt aufs Feld
+Animations.play(model, "Idle")
+-- Normalangriff (Hit-Ereignis mit kind Normal): kurz ausholen, Treffer fast sofort
+Animations.play(attacker, "Attack", { impactTime = 0.12, onMarker = function(m)
+    if m == "Impact" then Animations.play(target, "Hit", { side = 1 }) end
+end })
+-- ComboStart(ref, isSuper, impactAt): Ausholen bis zum Einschlag strecken
+Animations.play(model, if isSuper then "Super" else "Special", { impactTime = impactAt - jetzt })
+-- KO: liegt danach am Boden; beim Wechsel Modell entfernen (Destroy meldet automatisch ab)
+Animations.play(model, "KO", { onEnded = function() ... end })
+-- Ende: Sieger
+Animations.play(model, "Victory", { style = result.victoryAnimation, onMarker = zeigeEffekt })
+```
+
+**Zieh-UI / Menüs / Lexikon:** im WorldModel `Animations.play(model, "Idle")`; für die Enthüllung z.B.
+`Animations.play(model, "Roar")` (Marker `RoarPeak` für Kamera-Wackeln). Beim Schliessen `model:Destroy()`
+(meldet automatisch ab) oder `Animations.stop(model)`.
+
+**Begleiter (Agent 21):** `CompanionController` ruft wie bisher `ProceduralAnim.attach/detach/play/step`;
+`ProceduralAnim` leitet an `Shared.Animations` weiter (`attach` + `Idle`, `play` = Walk/Idle, `step` =
+`setMoveSpeed`). `CompanionController/init.luau` ist unverändert.
+
+## 4. Wie es funktioniert
+
+- **Ein Treiber:** Eine Verbindung auf `RunService.PreSimulation` (= `Stepped`, `Config.driverEvent`) rechnet alle
+  angemeldeten Modelle. Sie entsteht beim ersten `play` und wird getrennt, wenn kein Modell mehr angemeldet ist.
+  `PreSimulation` läuft nach dem Animator; `DinoBuilder` legt einen `Animator` an, der `Transform` sonst
+  überschreiben könnte.
+- **Spuren:** Jede laufende Animation ist eine Spur mit Gewicht (Überblenden). Alle Spuren addieren ihre Drehungen;
+  Einmal-Animationen dämpfen Idle/Walk (`suppress`). Gleiche Animation neu gestartet: die alte blendet in 0.08 s aus.
+  `KO` blendet alle anderen Einmal-Animationen aus.
+- **Gelenke:** Alle `Motor6D` mit Dino-Gelenk-Namen (docs/modelle.md Abschnitt 6, dazu `Neck2..`, `Tail1..TailN`
+  in beliebiger Zahl, optional `HandL/R`). Fehlende Gelenke werden übersprungen. Hals- und Schwanzwerte sind
+  Gesamt-Winkel und werden auf die vorhandenen Glieder verteilt (1 bis 4 Halsgelenke, 1 bis 6 Schwanzgelenke).
+  Fremde `Motor6D` (z.B. Zubehör) bleiben unberührt.
+- **Achsen (DinoBuilder):** X rechts, Y oben, Z hinten. +X dreht Beine nach vorn, hebt Kopf/Hals, senkt den Schwanz,
+  schliesst den Kiefer. Kiefer öffnen = −X (Ruhepose ist schon ~20° offen; Brüllen öffnet um `jawRoar` weiter).
+  Flügel/Flossen: links hoch = −Z, rechts hoch = +Z.
+- **Gliedmassen-Ausrichtung:** Aus den Gelenk-Positionen (`Shared.ModelData`) wird pro Bein berechnet, ob es senkrecht
+  hängt (Schwung um X) oder seitlich absteht (Spreizbein: Schwung um Y, Heben um Z). Krokodile, Beelzebufo und
+  Megalania laufen so automatisch richtig. Flügel, die nach unten zeigen (gefaltet, Hände am Boden), schlagen nicht.
+- **Skalierung:** Drehungen sind massstabsfrei. Verschiebungen (Rumpf heben, Ausfallschritt) werden in Modell-Einheiten
+  gerechnet und mit dem Attribut `Scale` multipliziert (`DinoBuilder.setScale` wird über `AttributeChanged` erkannt).
+  Grosse Tiere atmen und laufen langsamer: `tempo = clamp((Höhe/5.5)^-0.35, 0.5, 1.5)`.
+- **Walk-Takt:** Mit `moveSpeed` ist die Schrittfrequenz = Geschwindigkeit / (Hüfthöhe × Massstab × `strideK`)
+  (Flieger, Schwimmer, Schlangen: Körperlänge statt Hüfthöhe), begrenzt auf `minStepHz..maxStepHz`; langsames Gehen
+  macht kleinere Schritte. Ohne `moveSpeed`: `stepHz × tempo`.
+- **LOD:** Modelle in `workspace` werden ab 90 Studs Kamera-Abstand mit 15 Hz, ab 220 Studs mit 5 Hz berechnet
+  (dazwischen wird die letzte Pose erneut geschrieben, `reapplyOnSkippedFrames`). Viewport/WorldModel: immer volle Rate.
+- **Aufräumen:** `model.Destroying` meldet ab. Modelle ohne Parent (Pool) werden nicht gerechnet und nach 30 s ohne
+  Parent abgemeldet. Hat ein Modell keine Spur mehr (alles zu Ende), wird es abgemeldet und steht in der Ruhepose
+  (ausser es wurde per `attach` angemeldet). Fehler in einem Modell stoppen nur dieses Modell (Warnung einmal).
+
+## 5. Gangarten und Parameter je Bauplan
+
+Gangart (`gait`) kommt aus dem Profil; fehlen die nötigen Gelenke, wird sie aus den vorhandenen Gelenken bestimmt.
+
+| Bauplan | Gangart | Schritt (Hz) | Angriff / Spezial | Besonderes |
+|---|---|---|---|---|
+| `BigTheropod` | biped | 1.25 | bite / roarBite | kleine Armschwünge, Schwanz pendelt gegengleich |
+| `Raptor` | biped | 1.8 | pounce / leapSlash | grössere Schritte, steifer Schwanz, mehr Umschauen |
+| `Ornithopod` | quad (mit Front-Gelenken) sonst biped | 1.4 | tailSwing / rearStomp | Vorderbein läuft ¼ Takt nach |
+| `Sauropod` | quad | 0.9 | stomp / rearStomp | kleine Hals-Ausschläge (`neckAction` 0.6), Passgang-Folge |
+| `Ceratopsian` | quad | 1.35 | charge / chargeRam | Kopf senken, Hörner stossen |
+| `Armored` | quad | 1.15 | tailSwing / spinTail | Keule/Thagomizer schwingt, Rumpf dreht mit |
+| `Sprawler` | sprawl | 1.25 | lunge / deathRoll | Rumpf schlängelt seitlich, Spreizbeine, Rolle nach dem Biss |
+| `Pterosaur` | fly | Flügel 1.0 (Stand) – 1.8 Hz | peck / wingGust | schwebt im Stand mit leichtem Flügelschlag |
+| `Avian` | fly | Flügel 1.4 – 3.0 Hz | peck / wingGust | Kopfnicken beim Laufen |
+| `MarineReptile` | swim (`tail`) | 0.8 | lunge / breachBite | Schwanz schlägt seitlich, Flossen steuern |
+| `Other` | auto | 1.5 | bite / roarBite | z.B. ohne Beine mit Schwanzkette = slither |
+
+Alle Werte (Schwung, Knie, Rumpf-Wippen, Nicken, Schwanz, Kiefer, Flügel) stehen in `Profiles.luau` (`BASE`, `PLANS`).
+
+**Kampf-Stile** (`Actions.STYLES`): `bite` (Ausfallschritt, Maul auf, zuschnappen), `pounce` (ducken, springen, treten,
+Arme schlagen), `charge` (Kopf runter, vorstossen, Hörner hoch), `tailSwing`, `stomp` (vorne hochsteigen, stampfen;
+Zweibeiner stampfen mit einem Bein), `headbutt`, `armSwipe`, `frontSwipe`, `rearSwipe` (aufrichten, beide Arme/
+Vorderbeine schlagen), `kick` (auf den Schwanz lehnen, beidbeinig treten), `smash` (Arme über den Kopf, auf den Boden),
+`peck`, `lunge`, `strike` (Hals zurückziehen, vorschnellen), `shakeBite`, `tailSlap`, `wingGust`, `breachBite`.
+Spezials (`Actions.SPECIAL_DEFS`) = Stil + Extras (`roar`, `shake`, `paw`, `spin`, `roll`, `double`).
+**Super** = Kraft sammeln (ducken, zittern), Brüllen, Spezial-Stil mit Stärke 1.6 und zweitem Schlag (`Impact2`).
+
+**Brüll-Stile** (`roarStyle`): `roar` (Hals hoch, Maul weit auf, Vibrato, Flügel auf), `rear` (auf die Hinterbeine
+aufrichten), `chestBeat` (Brust trommeln), `hiss` (Schlange).
+
+**Siegesstile:** `RoarShockwave` (Brüllen, dann stolz), `StompDust` (abwechselnd stampfen; Flieger/Schwimmer tanzen),
+`BoneFireworks` (hüpfen, nach oben schauen), `Meteor` (in den Himmel schauen, brüllen), `CrownDrop` (hochschauen,
+Kopf nickt beim Aufsetzen der Krone), `VictoryDance` (wiegen, wippen, Arme/Flügel abwechselnd).
+
+## 6. Sonderfälle je Dino-Id (`Profiles.SPECIALS`)
+
+Aus den Modell-Runden (docs/STAND.md). Gesucht wird erst mit `DinoId`, dann mit `ModelId` (Platzhalter-Modelle von
+Hybriden nehmen so die Sonderfälle des Eltern-Modells).
+
+| Dino | Sonderfall |
+|---|---|
+| Gigantopithecus | Knöchelgang: `ArmUpper` laufen als Vorderbeine **gegengleich** zum Bein derselben Seite, Rumpf leicht vorgeneigt; Angriff `smash`, Brüllen = Brust trommeln |
+| Procoptodon | Hüpfen: beide Beine gleichzeitig, Rumpf hebt ab, Schwanz als Gegengewicht; Angriff Doppeltritt (auf den Schwanz gelehnt) |
+| Megatherium | langsamer Zweibeiner; richtet sich zum Brüllen/Spezial auf (`rear`), Arm-Hieb |
+| Chalicotherium | Vierbeiner (Ornithopod mit Front-Gelenken); Vorderbein-Hieb, richtet sich auf |
+| DireBear | Kreuzgang; Vorderpranken-Hieb, richtet sich zum Brüllen voll auf |
+| Sabertooth, Direwolf, Thylacoleo | Trab, Sprung-Angriff (`pounce`) |
+| Andrewsarchus, Daeodon, WoollyRhino, Megaloceros, Mammoth | Trab bzw. Säuger-Werte; Daeodon/Nashorn/Riesenhirsch/Mammut stossen (`charge`) |
+| Castoroides | Biss, Spezial = Schwanz auf den Boden klatschen |
+| Titanoboa | Schlängeln: Welle über `Body`+`Tail1..Tail6`, Hals gleicht aus, Kobra-Wiegen im Stand; Angriff `strike`, Spezial mit S-Kurve, Brüllen = Zischen |
+| Kronosaurus, Liopleurodon | Flossen-Flug (alle vier Flossen schlagen, hinten versetzt, Anstellwinkel dreht mit), Schwanz ruhig; Biss mit Kopfschütteln |
+| Plesiosaurus, Elasmosaurus | Flossen-Flug, Angriff mit Halsstoss |
+| Basilosaurus | Wal: Schwanz schlägt auf und ab |
+| Megalodon | Schwanz-Schwimmer, Biss mit Kopfschütteln |
+| Brachiosaurus, Barosaurus | Hals fast senkrecht: kaum Nicken (`neckNod` 0.008, `neckAction` 0.3) |
+| Mamenchisaurus, Dreadnoughtus | langer Hebel: kleine Hals-Ausschläge (`neckNod` 0.012, `neckAction` 0.4) |
+| Nothosaurus | Beine hängen an den Flossen-Gelenken: Flossen schwingen wie Spreizbeine im Kreuzgang, Rumpf schlängelt |
+| Quetzalcoatlus | steht auf den gefalteten Flügeln: **kein Flügelschlag im Stand** (Hände bleiben am Boden), beim Laufen schwingen `WingL/R` wie Vorderbeine (`WingTip` = Hand gleicht aus); keine Flügel-Spreizung in Kampf-Animationen |
+| Dodo, Kairuku | Laufvögel (biped), Watscheln (Pinguin stärker), Flügel nur kurz lüften |
+| Beelzebufo | Frosch-Hüpfen (Spreizbeine), Vorderbeine greifen im Sprung nach vorn |
+| Psittacosaurus | läuft zweibeinig, Front-Gelenke als Ärmchen (`frontAsArms`) |
+| Majungasaurus, Baryonyx | kurze geknickte Beine: kleinere Schritte |
+| Pachycephalosaurus, Stygimoloch | Kopfstoss |
+| Iguanodon, Plateosaurus, Therizinosaurus, Deinocheirus | Arm-Hieb (Therizino/Deinocheirus Spezial: aufrichten und mit beiden Armen) |
+| Tanystropheus | Halsstoss |
+| Monolophosaurus, Yangchuanosaurus | nur 1 Halsgelenk: kein Sonderfall nötig (Hals-Werte sind Gesamt-Winkel) |
+
+Neuen Sonderfall anlegen: Eintrag in `Profiles.SPECIALS` mit den Feldern aus `Profiles.BASE`.
+
+## 7. Offene Werte (alle Standard, in `Animations/Config.luau` bzw. `Profiles.luau`)
+
+| Wert | Standard |
+|---|---|
+| `driverEvent` | `"PreSimulation"` |
+| `reapplyOnSkippedFrames` | `true` |
+| `maxDelta`, `orphanTimeout` | 0.1 s, 30 s |
+| LOD | Prüfen alle 0.5 s; ab 90 Studs 15 Hz, ab 220 Studs 5 Hz |
+| Überblenden | Idle↔Walk 0.25 s, Einmal-Animation ein 0.06 s / aus 0.15 s, Neustart 0.08 s |
+| Tempo nach Grösse | Referenz 5.5 Studs, Exponent 0.35, Grenzen 0.5–1.5 |
+| Längen/Treffer | siehe Tabelle in Abschnitt 2; `superRecover` 1.0 s, Super-Treffer aus `Config.Battle.super.windupSeconds` |
+| Stärke | Attack 1.0, Special 1.3, Super 1.6 |
+| Standard-Siegesstil | `RoarShockwave` (wie `Config.Battle.defaultVictoryAnimationId`) |
+| Profil-Werte | alle Amplituden/Frequenzen in `Profiles.luau` (Abschnitt 5/6) |
+
+## 8. Offene Punkte und Hinweise
+
+- **Begleiter schweben** nach Bauplan (`Config.Companions.hoverByPlan`: Pterosaur 2.5, Avian 2.0). Das gilt auch für
+  Quetzalcoatlus (läuft hier auf den Flügeln) und die Laufvögel Dodo/Kairuku. Vorschlag für Agent 21/Config: Ausnahme
+  je Dino-Id (z.B. `hoverByDino = { Quetzalcoatlus = 0, Dodo = 0, Kairuku = 0 }`). Nicht meine Datei.
+- **Bauplan `Mammal`** (Vorschlag aus STAND.md) ist nicht nötig: Säuger laufen mit Dino-Plänen plus Sonderfällen.
+  Kommt der Plan später, genügt ein Eintrag in `Profiles.PLANS.Mammal`.
+- **Hybride:** bekommen die Bewegung ihres Bauplans (`BodyPlan` des Hybrid-Modells). Sonderfälle gelten nur, wenn
+  die Hybrid-Id selbst in `SPECIALS` steht oder das Platzhalter-Modell eines Elternteils gebaut wurde.
+- **Effekte** (Schockwelle, Staub, Feuerwerk, Meteor, Krone, Kamera-Wackeln) sind nicht Teil dieses Moduls; die UI
+  hängt sie an die Marker.
+- **Server:** `play` auf dem Server warnt einmal; `Transform` wird nicht repliziert.
+- K.O.-Lage (wie tief der Rumpf sinkt) ist aus den Modellmassen geschätzt (`bodyR`), siehe Studio-Test.
+
+## 9. Debug in Studio
+
+```lua
+local A = require(game.ReplicatedStorage.Shared.Animations)
+local m = workspace.CompanionModels:GetChildren()[1]   -- oder ein selbst gebautes Modell
+print(A.describe(m))                  -- Bauplan, Gangart, Gelenkzahl, Spreizung, Angriff
+A.play(m, "Roar")  A.play(m, "Special")  A.play(m, "KO")  A.stop(m, "KO")
+A.play(m, "Victory", { style = "VictoryDance" })
+```
+
+## 10. Studio-Test-Checkliste
+
+1. **Pose sichtbar:** Ein mit `animated = true` gebautes Modell in `workspace`, `play(m, "Idle")`: atmet, schaut sich
+   um. Wenn nichts passiert: `Config.driverEvent = "Heartbeat"` probieren; prüfen, ob der Animator `Transform`
+   zurücksetzt (dann muss `reapplyOnSkippedFrames` an bleiben).
+2. **Vorzeichen:** Walk beim T. rex: Fuss schwingt nach vorn, Knie beugt nach hinten, Schwanz pendelt gegengleich.
+   Kiefer: `Roar` öffnet weiter, `Attack` schnappt zu (ohne den Oberkiefer zu durchdringen; sonst `jawClose` senken).
+3. **Vierbeiner:** Triceratops, Brachiosaurus, Ankylosaurus: Vorderbeine im Takt, keine Beine durch den Bauch.
+   Brachiosaurus/Barosaurus nicken kaum, Mamenchisaurus/Dreadnoughtus nur leicht.
+4. **Spreizbeine:** Deinosuchus, Sarcosuchus, Megalania, Beelzebufo: Beine schwingen waagrecht vor/zurück und heben sich
+   beim Vorschwingen (Vorzeichen um Y/Z in `Rig.limb`).
+5. **Sonderfälle:** Gigantopithecus Knöchelgang (Arm gegengleich zum Bein derselben Seite), Procoptodon hüpft
+   beidbeinig, Titanoboa schlängelt (Welle läuft zum Schwanz), Kronosaurus/Liopleurodon schlagen mit allen Flossen,
+   Nothosaurus läuft auf den Flossen-Beinen, Quetzalcoatlus hebt im Stand keine Hände, Psittacosaurus läuft zweibeinig.
+6. **Flieger:** Pteranodon/Archaeopteryx schlagen im Stand leicht, im Walk stark; Flügel-Vorzeichen (beide hoch
+   gleichzeitig).
+7. **Schwimmer:** Mosasaurus/Megalodon Schwanz seitlich, Basilosaurus auf/ab.
+8. **Kampf:** Attack/Special/Super je Bauplan ansehen; Marker `Impact` kommt sichtbar im Treffer-Moment;
+   `impactTime` streckt das Ausholen richtig. Super trifft bei 1.8 s.
+9. **KO:** fällt zur Seite und liegt am Boden (nicht in der Luft, nicht tief im Boden: sonst `bodyR` in `Rig.build`
+   anpassen); Schwimmer drehen den Bauch nach oben; `stop(m, "KO")` steht wieder auf.
+10. **Grösse:** gleiches Modell bei `scale` 0.35 und 3: gleiche Bewegung, Ausfallschritt/Hüpfen proportional,
+    grosse Tiere langsamer. Nach `DinoBuilder.setScale` passt sich die Bewegung an.
+11. **ViewportFrame:** Modell in `WorldModel`: Idle läuft; ohne WorldModel bewegt sich nichts (erwartet).
+12. **Begleiter:** laufen/stehen wie vorher, Schrittfrequenz passt zur Geschwindigkeit, Pool: zurückgelegte Modelle
+    stehen in Ruhepose; `Animations.getActiveCount()` sinkt, wenn Begleiter verschwinden.
+13. **Leistung:** 30 Begleiter + Kampf im MicroProfiler: der Takt-Treiber (PreSimulation) sollte unter ~1 ms bleiben
+    (Desktop). Sonst LOD-Abstände in `Config.lod` senken.
+14. **Aufräumen:** `model:Destroy()` während einer Animation: keine Fehler, `getActiveCount()` sinkt.

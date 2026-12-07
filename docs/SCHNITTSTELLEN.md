@@ -57,3 +57,59 @@ Wer eine Funktion eines anderen Dienstes aufruft, muss damit rechnen, dass sie z
 Alles andere nur lesen. `Config/Economy.luau` lesen alle, ändert keiner – Änderungsvorschläge in die Rückmeldung.
 Keine UI bauen (kommt in Welle 3), ausser Agent 21 (Begleiter laufen client-seitig) und Agent 22 (Park-Aufbau in der Welt).
 Nichts installieren, nichts committen.
+
+---
+
+# Schnittstellen für Welle 3 (Agenten 24–34), Stand 07.12.2026
+
+Elf Agenten bauen gleichzeitig: Matchmaking, die Client-Oberflächen, die Lobby, die Hybrid-Modelle und die Animationen.
+Grundlage: alle Dienste der Welle 2 sind fertig (ungetestet). Ihre Remotes stehen in `docs/systeme/<System>.md`,
+die Kampf-Remotes in `src/shared/Battle/Events.luau`. Es gibt 124 Tiere in 4 Portalen (Trias, Jura, Kreide, Eiszeit)
+und 100 Hybride (`Config/Hybrids.luau`). Fantasy-Dinos gibt es nicht mehr.
+
+## Allgemein (Client)
+
+- Client-Code liegt in `src/client/Controllers/<Name>Controller/init.luau` (Ordner = ModuleScript). `Main.client.luau`
+  lädt alle Controller alphabetisch, ruft `:Init()` und dann `:Start()` auf. Andere Controller nur verzögert laden.
+- Netzwerk nur über `ReplicatedStorage.Shared.Net` (`Net.event`, `Net.func`). Keine neuen Remotes auf dem Client anlegen.
+- Der Client zeigt nur an. Alles, was Wert hat, entscheidet der Server.
+- Gemeinsame UI-Bausteine: `src/client/UI/` (Ordner, kein Controller). `UI/Theme.luau` (Farben pro Seltenheit/Variante,
+  Schrift, Abstände) und `UI/Kit.luau` (Fenster, Knopf, Liste, Karte, Tooltip, Benachrichtigung) gehören **Agent 28**.
+  Andere UI-Agenten dürfen sie lesen und benutzen; solange sie fehlen, eigene private Helfer im eigenen Ordner bauen.
+- **Fenster-Verwaltung:** Jeder UI-Controller hat `Controller.open(...)`, `Controller.close()`, `Controller.isOpen()`.
+  Den Knopf in der Leiste (HUD) baut Agent 28 (`MenuController`) und ruft diese Funktionen verzögert auf. Nur ein
+  Vollbild-Fenster gleichzeitig: wer öffnet, ruft vorher `MenuController.closeAll()` (pcall, falls noch nicht da).
+- Dino-Modelle in der UI: `Shared.Modules.DinoBuilder.build(id, { detail = "low", animated = false, ... })` in einem
+  `ViewportFrame`. Animationen über `Shared.Animations` (Agent 34, siehe unten), solange es fehlt: statisch.
+- Alle Texte für Spieler auf Deutsch, Dino-Namen aus `Config.Dinos` (`displayName`), Hybrid-Namen aus `Config.Hybrids`.
+- Für Studio unsichere Stellen (Grössen, Kamera, Partikel) mit Kommentar `-- STUDIO-TEST:` markieren.
+
+## Verträge
+
+| Wer (Agent) | Funktion / Datei | Zweck |
+|---|---|---|
+| `MatchmakingService` (24) | `MatchmakingService.join(player, mode)`, `.leave(player)`, Remotes in `docs/systeme/Matchmaking.md` | ersetzt die Test-Warteschlange in `BattleService` (dort `testQueue`); startet Kämpfe über `BattleService.startBattle(spec)` |
+| | `MatchmakingService.getStrength(player): number` | versteckter Stärkewert (nie an den Client senden) |
+| `LobbyService` (27) | baut die Lobby-Welt per Code beim Serverstart; legt `workspace.Lobby` an mit Teilen `LobbySpawn` (SpawnLocation) und Interaktions-Zonen als `Model` mit Attribut `Zone` = `"Portal_Trias"`, `"Portal_Jura"`, `"Portal_Kreide"`, `"Portal_Eiszeit"`, `"Battle"`, `"Lab"`, `"Park"`, `"Trade"`, `"Shop"`, `"VipLounge"`, `"Leaderboards"`, `"Lexicon"` | Client: `ProximityPrompt` in jeder Zone mit Attribut `Zone`; die UI-Controller hören auf `ProximityPrompt.Triggered` mit ihrem Zonen-Namen (über `LobbyController.onZone(name, fn)`) |
+| `LobbyController` (27) | `LobbyController.onZone(zoneName, fn)` | UI-Agenten melden sich an; Fallback: HUD-Knöpfe von Agent 28 |
+| `DrawUIController` (25) | `.open(portalId)`, `.close()`, `.isOpen()` | Portal-Fenster + Zieh-Animationen (7 Seltenheiten + Varianten-Effekte + Server-Ansage) |
+| `BattleUIController` (26) | `.open(mode?)`, `.close()`, `.isOpen()` | Kampf-Lobby (Modus, Team) und Kampf-Ansicht |
+| `MenuController` (28) | `.closeAll()`, HUD-Leiste, Fenster: Inventar, Team-Auswahl, Shop/Robux, Saison-Pass, Handel, Labor, Lexikon, Bestenlisten, Einstellungen | Standard-Menüs |
+| `Shared.Animations` (34) | `src/shared/Animations/init.luau`: `Animations.play(model, name, opts?)`, `Animations.stop(model, name?)`, `name` = `"Idle"`, `"Walk"`, `"Attack"`, `"Special"`, `"Super"`, `"Hit"`, `"KO"`, `"Victory"`, `"Roar"` | prozedurale Animationen per Motor6D-`Transform` je Bauplan (`BodyPlan`-Attribut am Modell); läuft auf dem Client |
+
+Wer eine Funktion eines anderen Agenten aufruft, muss damit rechnen, dass sie zur Laufzeit fehlt: `pcall` oder
+`if X.fn then`, mit sinnvollem Standard.
+
+## Ordner und Zuständigkeit (Welle 3)
+
+| Agent | darf schreiben | darf ändern (bestehend) |
+|---|---|---|
+| 24 Matchmaking | `src/server/Services/MatchmakingService/**`, `docs/systeme/Matchmaking.md` | `Config/Matchmaking.luau`, in `BattleService/init.luau` nur die Test-Warteschlange abschalten/umleiten (klein, kommentiert) |
+| 25 Zieh-UI | `src/client/Controllers/DrawUIController/**`, `docs/systeme/DrawUI.md` | – |
+| 26 Kampf-UI | `src/client/Controllers/BattleUIController/**`, `docs/systeme/Battle.md` (neu, fehlt bisher) | `src/shared/Battle/Events.luau` nur Kommentare |
+| 27 Lobby | `src/server/Services/LobbyService/**`, `src/client/Controllers/LobbyController/**`, `src/shared/Config/Lobby.luau` (neu, direkt per require laden), `docs/systeme/Lobby.md` | `ParkService` nur die Stelle, die auf `LobbySpawn` wartet |
+| 28 Menüs | `src/client/Controllers/MenuController/**`, `src/client/UI/**`, `docs/systeme/Menus.md` | – |
+| 29–33 Hybrid-Modelle | `tools/modelgen/hybrids/<eigene Ids>.py`, `src/shared/ModelData/Hybrids/<eigene Ids>.luau` | – |
+| 34 Animationen | `src/shared/Animations/**`, `docs/systeme/Animations.md` | `CompanionController/ProceduralAnim.luau` (auf `Shared.Animations` umstellen) |
+
+Alles andere nur lesen. Nichts installieren, nichts committen. `tools/modelgen/lib/` nicht ändern.
