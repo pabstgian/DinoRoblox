@@ -21,7 +21,7 @@ Projektordner: `C:\Users\G1an\DinoKartenspiel`
 ## Namensregeln (alle Agenten gleich!)
 
 - Dino-ID = wissenschaftlicher Name in PascalCase ohne Leer- und Sonderzeichen: `Tyrannosaurus rex` → `TyrannosaurusRex`, `Velociraptor` → `Velociraptor`. Hybrid-ID = Hybridname: `Rexatops`.
-- Portale: `Trias`, `Jura`, `Kreide`.
+- Portale: `Trias`, `Jura`, `Kreide`, `Eiszeit` (seit 07.12.2026: Känozoikum-Tiere, keine Dinosaurier, im Spiel wie Dinos behandelt).
 - Seltenheits-IDs: `Common, Uncommon, Rare, Epic, Legendary, Mythic, Secret` (Anzeige: Gewöhnlich, Ungewöhnlich, Selten, Episch, Legendär, Mythisch, Secret).
 - Varianten-IDs: `None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`.
 - Farbrollen (11, wie beim Rex): `g` Hauptfarbe, `gl` Hell, `gd` Dunkel, `gdd` Sehr dunkel, `b` Bauch, `bd` Bauch dunkel, `p` Maul rosa, `pd` Maul dunkel, `w` Zähne/Krallen, `k` Pupille, `am` Auge.

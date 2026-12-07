@@ -1,8 +1,11 @@
-"""Megalosaurus – der erste benannte Dinosaurier, hier als nächtlicher Lauerjäger. Form-Merkmale: geduckte
-Pirschhaltung (gewölbter Rücken, Hals und Kopf tief nach vorne, Schwanz leicht hängend), mittelgrosser
-flacher Kopf mit übergrossen Nachtaugen und dunklen Augenringen, Mähne aus langen, nach hinten gelegten
-Stachelborsten von Nacken bis Schulter, lange kräftige Arme mit 3 Krallen. Dunkles Nachtgrau mit hellen
-Querbändern. Bauplan Raptor."""
+"""Megalosaurus – der erste benannte Dinosaurier, hier als wuchtiger, altmodischer Nacht-Lauerjaeger. Bauplan Raptor.
+Form-Merkmale gegenueber den Verwandten:
+- kompakt und gedrungen: kurzer Rumpf mit stark gewoelbter Buckel-Rueckenlinie, kurze dicke Beine, kurzer dicker
+  haengender Schwanz (kuerzester der Gruppe)
+- stark gebogener S-Hals, der den grossen, hohen, kurzschnauzigen Kopf tief vor die Brust bringt
+- uebergrosse Nachtaugen mit dunklen Augenringen und Brauenwulst
+- Maehne aus nach hinten gelegten Stachelborsten von Nacken bis Schulter (Yangchuanosaurus: geschlossener Buckel)
+- lange kraeftige Arme mit 3 Krallen. Dunkles Nachtgrau mit hellen Querbaendern."""
 from lib import *
 
 PAL = palette(
@@ -18,13 +21,13 @@ PAL = palette(
 
 def quill_mane(d):
     """Lange, nach hinten gelegte Stachelborsten von Nacken bis Schulter (abwechselnd links/rechts versetzt)."""
-    pts = [("neck", 0.95, 0.42), ("neck", 0.7, 0.55), ("neck", 0.45, 0.66), ("neck", 0.2, 0.72), ("body", 0.95, 0.7),
-           ("body", 0.82, 0.6), ("body", 0.68, 0.48), ("body", 0.55, 0.36)]
+    pts = [("neck", 0.9, 0.4), ("neck", 0.62, 0.52), ("neck", 0.34, 0.62), ("neck", 0.08, 0.66), ("body", 0.92, 0.6),
+           ("body", 0.78, 0.48)]
     for i, (kind, u, L) in enumerate(pts):
         q = along(d, kind, u)
         for side, s in SIDES:
             at = vadd(q["pos"], R(q["a"], (0, s * q["w"] * 0.16, q["h"] / 2 - 0.03)))
-            d.spike(f"quill{i}{side}", 0.11, L * 1.15, at, R(q["a"], (-1.0, s * 0.22, 0.62)), "gl" if i % 2 else "gdd",
+            d.spike(f"quill{i}{side}", 0.12, L * 1.1, at, R(q["a"], (-1.0, s * 0.22, 0.62)), "gl" if i % 2 else "gdd",
                     q["joint"])
 
 
@@ -49,17 +52,18 @@ RECIPE = dict(
     base_scale=0.95,           # Grösse: nur hier ändern (mittelgross, etwas kleiner als der Rex)
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=5, n_body=3, n_neck=2, tail_len=3.9, body_len=2.2, neck_len=0.95, hip_x=-0.9,
-                        back_z=2.05, body_rise=-0.05, body_arch=0.28, body_w=1.0, body_h=1.06, tail_base=0.68,
-                        tail_end=0.12, tail_lift=-0.25, tail_bend=1.2, neck_angle=8, neck_bend=-12, neck_w=0.74,
-                        neck_end=0.62),
+        path=spine_path(n_tail=5, n_body=3, n_neck=2, tail_len=3.1, body_len=1.95, neck_len=1.0, hip_x=-0.8,
+                        back_z=1.8, body_rise=-0.05, body_arch=0.5, body_w=1.14, body_h=1.22, tail_base=0.82,
+                        tail_end=0.2, tail_lift=-0.45, tail_bend=1.4, neck_angle=34, neck_bend=-46, neck_w=0.8,
+                        neck_end=0.7),
         tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.86, scales_on=("tail",), stripes_on=("tail",),
     ),
-    head=C(theropod_head, scale=0.9, snout=1.18, height=0.86, width=0.9, tilt=-8, jaw_open=20, brow_horns=None,
-           bumps=3, eye_size=1.55, tooth_len=1.1),
+    head=C(theropod_head, scale=1.08, snout=1.0, height=1.05, width=0.95, tilt=-14, jaw_open=20, brow_horns=None,
+           bumps=3, eye_size=1.55, tooth_len=1.15),
     limbs=[
-        C(arms, style="long", length=1.05, thick=1.15, claws=3, claw_len=1.4, upper_a=-55, lower_a=10, hand_a=-40),
-        C(biped_legs, stride=(24, -14), scale=1.0, thick=0.98, shin=1.08, foot="claw", toes=3, dew=True),
+        C(arms, style="long", length=1.0, thick=1.3, claws=3, claw_len=1.4, upper_a=-55, lower_a=10, hand_a=-40),
+        C(biped_legs, stride=(20, -12), scale=0.86, thick=1.3, shin=0.95, meta=0.85, foot="claw", toes=3, dew=True,
+          foot_len=1.1),
     ],
     features=[],
     extras=[quill_mane, night_eyes, light_bands],

@@ -124,7 +124,7 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		base = Odds.rarityList(1),
 		current = Odds.rarityList(currentLuck),
 		variants = Odds.variantList(),
-		portalNote = "Die Seltenheits-Chancen gelten in allen drei Portalen gleich. Varianten-Chancen sind fest und werden von Glück nie verändert.",
+		portalNote = "Die Seltenheits-Chancen gelten in allen Portalen gleich. Varianten-Chancen sind fest und werden von Glück nie verändert.",
 	}
 
 	if effect == "luckGamepass" then

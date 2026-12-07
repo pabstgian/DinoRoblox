@@ -1,6 +1,19 @@
-"""Plateosaurus – früher Langhals-Vorläufer: läuft meist auf zwei Beinen, mittellanger Hals, kleiner Kopf, lange
-Greifhände mit grossem Daumenkrallen, kräftiger Schwanz als Gegengewicht. Bauplan Ornithopod."""
+"""Plateosaurus – früher Langhals-Vorläufer, läuft ZWEIBEINIG: waagrechter Rumpf auf langen, vogelartig geknickten
+Hinterbeinen, langer gerader Schwanz als Gegengewicht, mittellanger Hals schräg nach vorne-oben, kleiner langer
+Kopf. Lange Arme hängen vor der Brust, jede Hand mit riesiger, nach vorne zeigender Daumenkralle.
+Unterschied zu den Sauropoden: steht nur auf zwei Beinen (Silhouette wie ein Theropode, aber mit Langhals und
+Mini-Kopf); zu Melanorosaurus/Mussaurus: deren Vorderbeine stehen am Boden. Bauplan Ornithopod."""
 from lib import *
+
+
+def thumb_claws(d):
+    """Grosse Daumenkralle an jeder Hand (Anker hand_L/R aus arms()), zeigt nach vorne-unten-innen."""
+    for side, s in SIDES:
+        H = d.anchors[f"hand_{side}"]
+        base = vadd(H, (0.02, -s * 0.07, 0.04))
+        d.box(f"thumbb{side}", (0.14, 0.1, 0.12), base, "gdd", f"ArmLower{side}")
+        d.spike(f"thumb{side}", 0.1, 0.48, vadd(base, (0.05, 0, 0.0)), (1.0, -s * 0.3, -0.25), "w", f"ArmLower{side}")
+
 
 PAL = palette(
     (0.64, 0.58, 0.34),          # g  Oliv-Ocker
@@ -17,20 +30,21 @@ RECIPE = dict(
     base_scale=0.95,
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=6, n_body=3, n_neck=4, tail_len=4.0, body_len=2.4, neck_len=2.6, hip_x=-0.9,
-                        back_z=2.55, body_rise=0.55, body_curve=1.2, body_arch=0.05, body_w=1.2, body_h=1.25,
-                        tail_base=0.75, tail_end=0.12, tail_lift=0.2, tail_bend=1.3, neck_angle=58, neck_bend=-6,
-                        neck_w=0.6, neck_end=0.4),
-        tail_joints=3, neck_joints=3, belly_from=2, hip_u=0.25, shoulder_u=0.9,
+        path=spine_path(n_tail=6, n_body=3, n_neck=4, tail_len=4.6, body_len=2.3, neck_len=2.5, hip_x=-0.9,
+                        back_z=2.75, body_rise=0.3, body_curve=1.2, body_arch=0.08, body_w=1.15, body_h=1.25,
+                        tail_base=0.78, tail_end=0.1, tail_lift=0.35, tail_bend=1.0, neck_angle=26, neck_bend=5,
+                        neck_w=0.58, neck_end=0.36),
+        tail_joints=3, neck_joints=3, belly_from=2, hip_u=0.22, shoulder_u=0.9,
         stripes_on=("tail", "body", "neck"), scales_on=("tail", "body"),
     ),
-    head=C(sauropod_head, scale=0.62, arch=0.0, snout=1.0, tilt=-10),
+    head=C(sauropod_head, scale=0.55, arch=0.0, snout=1.4, height=0.95, tilt=-12, jaw_open=8),
     limbs=[
-        C(arms, style="long", length=1.0, claws=3, claw_len=1.4, upper_a=-60, lower_a=20, hand_a=-30),
-        C(biped_legs, stride=(18, -10), scale=1.05, thick=1.0, thigh=1.05, shin=1.1, meta=1.0, knee=-40, ankle=52,
-          foot="claw", toes=3, dew=False),
+        C(arms, style="long", length=1.3, thick=1.15, claws=3, claw_len=1.2, upper_a=-75, lower_a=-35, hand_a=-20),
+        C(biped_legs, stride=(18, -10), scale=1.15, thick=1.05, thigh=1.05, shin=1.25, meta=1.15, knee=-48,
+          ankle=58, foot="claw", toes=3, dew=False),
     ],
     features=[],
+    extras=[thumb_claws],
 )
 
 

@@ -1,5 +1,9 @@
-"""Mamenchisaurus – extrem langer, schräg aufragender Hals aus 6 Segmenten, schlanker Rumpf, kleiner Kopf,
-kurzer Keulenschwanz-Stummel. Bauplan Sauropod."""
+"""Mamenchisaurus – "Kran-Sauropode": absurd langer, dünner Hals (gut die Hälfte der Körperlänge), fast WAAGRECHT
+weit nach vorne gestreckt wie ein Kranausleger, mit dunklen Halsrippen-Leisten darunter; winziger Kopf am Ende.
+Kurzer, kompakter Rumpf mit Schulter höher als Hüfte, kurzer Schwanz mit kleiner Knochenkeule am Ende.
+Unterschied zu den Verwandten: Brachiosaurus/Barosaurus/Supersaurus tragen den Hals steil, Diplodocus/Apato/Bronto
+haben lange Peitschenschwänze und kürzere Hälse – nur Mamenchisaurus hat den waagrechten Riesenhals + Keule.
+Bauplan Sauropod."""
 from lib import *
 
 
@@ -24,6 +28,15 @@ def leg_shape(hind, front=None):
                             p.pos = (F[0] + (p.pos[0] - F[0]) * k, F[1] + (p.pos[1] - F[1]) * k, p.pos[2])
     return shape_legs
 
+
+def neck_ribs(d):
+    """Halsrippen: je Halssegment eine lange dunkle Leiste an der Unterseite (links/rechts), wie ein Kran-Gitter."""
+    for s in d.spine.of("neck"):
+        for sd, sg in SIDES:
+            d.box(f"nrib{s.k}{sd}", (s.L * 0.95, 0.04, max(0.06, s.h * 0.28)),
+                  (0, sg * (s.w / 2 + 0.005), -s.h * 0.28), "gdd", s.joint, frame=s.frame)
+
+
 PAL = palette(
     (0.74, 0.30, 0.26),          # g  Karminrot
     dark=(0.48, 0.17, 0.16),
@@ -40,22 +53,23 @@ RECIPE = dict(
     base_scale=0.62,
     palette=PAL,
     spine=dict(
-        path=spine_path(n_tail=4, n_body=3, n_neck=6, tail_len=2.8, body_len=2.4, neck_len=6.2, hip_x=-1.1,
-                        back_z=2.55, body_rise=0.3, body_curve=1.0, body_arch=0.1, body_w=1.2, body_h=1.3,
-                        tail_base=0.7, tail_end=0.16, tail_lift=-0.4, tail_bend=1.0, neck_angle=40, neck_bend=-1.5,
-                        neck_w=0.6, neck_end=0.3),
+        path=spine_path(n_tail=4, n_body=3, n_neck=6, tail_len=2.3, body_len=2.0, neck_len=6.9, hip_x=-0.95,
+                        back_z=2.4, body_rise=0.45, body_curve=1.0, body_arch=0.12, body_w=1.15, body_h=1.3,
+                        tail_base=0.7, tail_end=0.3, tail_lift=-0.55, tail_bend=1.0, neck_angle=13, neck_bend=1.2,
+                        neck_w=0.62, neck_end=0.22),
         tail_joints=2, neck_joints=4, belly_from=1, hip_u=0.2, shoulder_u=0.85,
         stripes_on=("body", "neck"), scales_on=("body",),
     ),
-    head=C(sauropod_head, scale=0.62, arch=0.3, snout=1.0, tilt=-18),
+    head=C(sauropod_head, scale=0.5, arch=0.15, snout=1.05, tilt=-6),
     limbs=[
         C(quad_legs, stride=7,
-          hind=dict(scale=0.95, thick=1.0, thigh=0.95, shin=0.95, meta=0.45, knee=-12, ankle=12, foot="pillar", toes=3),
-          front=dict(scale=0.95, thick=0.92, thigh=1.1, shin=1.0, meta=0.5, knee=8, ankle=-8, foot="pillar", toes=3)),
+          hind=dict(scale=0.92, thick=1.0, thigh=0.95, shin=0.95, meta=0.45, knee=-12, ankle=12, foot="pillar", toes=3),
+          front=dict(scale=1.0, thick=0.98, thigh=1.12, shin=1.05, meta=0.5, knee=8, ankle=-8, foot="pillar", toes=3)),
     ],
-    features=[],
-    # Oberschenkel schlank wie eine Säule statt breiter Block (Feedback Designer)
-    extras=[leg_shape(hind=dict(thighU=(0.62, 0.85, 1.25), thighD=(0.74, 0.9, 1.0)),
+    features=[C(club_tail, size=0.56, role="gd", knob_role="gdd", handle=False)],
+    # Oberschenkel schlank wie eine Säule statt breiter Block (Feedback Designer); Halsrippen als Kran-Gitter
+    extras=[neck_ribs,
+            leg_shape(hind=dict(thighU=(0.62, 0.85, 1.25), thighD=(0.74, 0.9, 1.0)),
                       front=dict(thighU=(0.64, 0.88, 1.2), thighD=(0.76, 0.9, 1.0)))],
 )
 

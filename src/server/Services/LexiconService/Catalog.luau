@@ -3,7 +3,7 @@
 	LexiconService/Catalog.luau – der feste Katalog des Dino-Lexikons und die Rechenhelfer dazu.
 
 	Der Katalog entsteht beim Laden aus den Config-Dateien (keine Doppelpflege):
-	  1. Trias, Jura, Kreide: die Dinos der drei Portale (Config.Portals, Reihenfolge wie dort)
+	  1. Trias, Jura, Kreide, Eiszeit: die Dinos der Portale (Config.Portals.order, Reihenfolge wie dort)
 	  2. Fantasy: die Mythisch-/Secret-Fantasy-Dinos (Data.FantasyDinos, sortiert nach Portal, dann ID)
 	  3. Hybrids: alle Hybride (Config.Hybrids, Reihenfolge wie dort)
 
@@ -32,7 +32,7 @@ export type Entry = {
 	id: string,
 	--- "Dino", "Fantasy" oder "Hybrid".
 	kind: string,
-	--- "Trias", "Jura", "Kreide", "Fantasy" oder "Hybrids".
+	--- "Trias", "Jura", "Kreide", "Eiszeit", "Fantasy" oder "Hybrids".
 	category: string,
 	--- Zeitportal (nur Dino und Fantasy), sonst nil.
 	portal: string?,
@@ -148,7 +148,7 @@ local function closeCategory(category: Category)
 	category.slots = category.entries * variantCount
 end
 
--- 1. Die drei Portale
+-- 1. Die Portale (Reihenfolge Config.Portals.order)
 for _, portalId in Config.Portals.order do
 	local portal = Config.Portals.byId[portalId]
 	if portal then
@@ -206,7 +206,7 @@ Catalog.byId = byId
 Catalog.categories = categories
 Catalog.categoryById = categoryById
 Catalog.entryCount = #entries
---- Alle Plätze: Einträge × Varianten (z. B. 211 × 7 = 1477).
+--- Alle Plätze: Einträge × Varianten (z. B. (124 Dinos + 100 Hybride) × 7 = 1568).
 Catalog.slotCount = #entries * variantCount
 
 ---------------------------------------------------------------------------

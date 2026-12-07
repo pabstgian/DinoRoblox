@@ -1,7 +1,11 @@
-"""Tarbosaurus – der Wüsten-Tyrannosauride aus der Mongolei. Bewusst anders als der Rex: flache, gestreckte
-Jagdhaltung (Rücken fast waagrecht, Hals tief nach vorne, langer gerade getragener Schwanz), längerer und
-schmalerer Schädel mit einer Reihe hoher Nasenhöcker, Wangenstacheln (Jugalhörner) nach aussen-hinten,
-kleinen Tränenbein-Zacken, winzigsten Ärmchen. Sandfarben mit dunklen Sattelflecken. Bauplan BigTheropod."""
+"""Tarbosaurus – der Wüsten-Tyrannosauride aus der Mongolei. Form-Merkmale gegen Rex, Daspletosaurus,
+Albertosaurus und Gorgosaurus:
+- Silhouette: flache, gestreckte Pirsch-Haltung (Hals tief nach vorne, langer gerade getragener Schwanz) mit
+  gebogener Rückenlinie (Buckel über der Rumpfmitte), kurze, kräftige Beine – das niedrigste Tier der Gruppe.
+- Kopf: lang und von oben sehr schmal, Reihe hoher Nasenhöcker, Wangenstacheln (Jugalhörner) nach
+  aussen-hinten, kleine Tränenbein-Zacken.
+- Die winzigsten Ärmchen aller Tyrannosauriden.
+Sandfarben mit dunklen Sattelflecken. Bauplan BigTheropod."""
 from lib import *
 
 PAL = palette(
@@ -44,15 +48,17 @@ RECIPE = dict(
     palette=PAL,
     spine=dict(
         path=spine_path(n_tail=6, n_body=3, n_neck=2, tail_len=4.7, body_len=2.4, neck_len=0.9, hip_x=-0.95,
-                        back_z=2.0, body_rise=0.08, body_w=1.16, body_h=1.24, tail_base=0.78, tail_end=0.13,
-                        tail_lift=0.12, tail_bend=1.0, neck_angle=22, neck_bend=-6, neck_w=0.82, neck_end=0.72),
+                        back_z=1.85, body_rise=0.05, body_arch=0.42, body_w=1.16, body_h=1.24, tail_base=0.78,
+                        tail_end=0.13,
+                        tail_lift=0.12, tail_bend=1.0, neck_angle=12, neck_bend=-8, neck_w=0.82, neck_end=0.72),
         tail_joints=3, belly_from=3, hip_u=0.25, shoulder_u=0.85,
     ),
-    head=C(theropod_head, scale=1.02, snout=1.24, width=0.78, height=0.9, tilt=-4, jaw_open=18, teeth=True,
+    head=C(theropod_head, scale=1.02, snout=1.24, width=0.64, height=0.86, tilt=-6, jaw_open=18, teeth=True,
            brow_horns=None, bumps=0, nose_ridge=False),
     limbs=[
-        C(arms, style="short", length=0.42, thick=0.8, claws=2, claw_len=0.8),
-        C(biped_legs, stride=(26, -16), foot="claw", toes=3, dew=True, thick=1.05, scale=1.0),
+        C(arms, style="short", length=0.3, thick=0.75, claws=2, claw_len=0.7),
+        C(biped_legs, stride=(26, -16), foot="claw", toes=3, dew=True, thick=1.15, scale=0.9, shin=0.92,
+          meta=0.9),
     ],
     features=[],
     extras=[tarbo_skull, saddles],

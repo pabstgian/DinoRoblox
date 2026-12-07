@@ -4,7 +4,7 @@ Agent 2 (Stats & Fakten). Daten in `src/shared/Data/`:
 
 | Datei | Inhalt |
 |---|---|
-| `DinoStats.luau` | 100 Dinos: Seltenheit, Rolle, HP/Angriff/Verteidigung/Tempo (Level 1), Spezialfähigkeit, echter Fakt, bodyPlan, Ernährung, Tags |
+| `DinoStats.luau` | 124 Dinos (100 aus dem Prompt + 24 Eiszeit-/Känozoikum-Tiere, Abschnitt 4a): Seltenheit, Rolle, HP/Angriff/Verteidigung/Tempo (Level 1), Spezialfähigkeit, echter Fakt, bodyPlan, Ernährung, Tags |
 | `HybridStats.luau` | 100 Hybride: Seltenheit, Werte, Spezialfähigkeit, Passiv (maschinenlesbar), Fantasie-Text, Ernährung, Tags |
 | `FantasyDinos.luau` | leer (Fantasy-Dinos entfernt 07.12.2026), bleibt für spätere Event-Dinos |
 | `SpecialTypes.luau` | Katalog aller 31 Effekt-Typen (Spezial und Passiv) mit Parametern |
@@ -58,7 +58,7 @@ Jeder Dino hat eine Rolle (`role`). Alle Rollen haben innerhalb einer Seltenheit
 | Tank, Variante Panzer | 92 / 116 / 84 | 1556 | Ankylosaurus, Triceratops, Nodosaurus |
 | Tank, Variante Koloss | 92 / 100 / 80 | 1722 | Brachiosaurus, Argentinosaurus, Shonisaurus |
 
-Verteilung: 26 Tank, 25 Balanced, 23 Damage, 26 Speed.
+Verteilung (124 inkl. Eiszeit): 33 Tank, 31 Balanced, 29 Damage, 31 Speed. Ohne Eiszeit: 26 Tank, 25 Balanced, 23 Damage, 26 Speed.
 
 Zeit bis zum K.O. in Sekunden (Zeile greift Spalte an, gleiche Seltenheit, Mittelwerte):
 
@@ -80,11 +80,12 @@ Die Rollen wurden bewusst nicht extrem gestreut. Bei stärkeren Unterschieden w�
 |---|---|---|---|---|---|---|---|---|
 | Trias | 5 | 4 | 2 | 1 | 1 | 1 | 1 | 15 |
 | Jura | 10 | 8 | 6 | 2 | 2 | 2 | 1 | 31 |
-| Kreide | 16 | 13 | 11 | 6 | 4 | 3 | 1 | 54 |
-| Gesamt | 31 | 25 | 19 | 9 | 7 | 6 | 3 | 100 |
+| Kreide | 16 | 13 | 12 | 6 | 4 | 3 | 1 | 55 |
+| Eiszeit | 4 | 4 | 5 | 4 | 3 | 2 | 1 | 23 |
+| Gesamt | 35 | 29 | 25 | 13 | 10 | 8 | 4 | 124 |
 
-- **Secret:** Shonisaurus (Trias), Brachiosaurus (Jura), Tyrannosaurus rex (Kreide).
-- **Mythisch:** Dimetrodon (Trias), Stegosaurus, Allosaurus (Jura), Spinosaurus, Giganotosaurus, Mosasaurus (Kreide).
+- **Secret:** Shonisaurus (Trias), Brachiosaurus (Jura), Tyrannosaurus rex (Kreide), Megalodon (Eiszeit).
+- **Mythisch:** Dimetrodon (Trias), Stegosaurus, Allosaurus (Jura), Spinosaurus, Giganotosaurus, Mosasaurus (Kreide), Titanoboa, Mammuthus (Eiszeit).
 - **Legendär:** Postosuchus (Trias), Torvosaurus, Liopleurodon (Jura), Argentinosaurus, Carcharodontosaurus, Dreadnoughtus, Quetzalcoatlus (Kreide).
 - **Episch:** Herrerasaurus (Trias), Diplodocus, Dilophosaurus (Jura), Triceratops, Velociraptor, Ankylosaurus, Therizinosaurus, Pteranodon, Deinosuchus (Kreide).
 - **Gewöhnlich:** kleine oder wenig bekannte Arten wie Eoraptor, Compsognathus, Mussaurus, Psittacosaurus, Microraptor, Dimorphodon und die meisten Hadrosaurier.
@@ -92,6 +93,50 @@ Die Rollen wurden bewusst nicht extrem gestreut. Bei stärkeren Unterschieden w�
 Hochgestuft wurden 15 Dinos (Skript-Umrechnung mit den Faktoren aus Abschnitt 2: Angriff/Verteidigung × Faktor-Verhältnis, HP × Faktor- und HP-Faktor-Verhältnis, Tempo +3 je Stufe, `power` = neue Grundstärke minus Effektkosten). **Nicht** neu gerechnet sind die Effekt-Parameter der Spezials (Dauer, Prozent); sie gehören noch zur alten Stufe. Shonisaurus liegt mit 4110 HP über dem alten Secret-Bereich (Tank-Vorlage), siehe `OPEN_VALUES.md`.
 
 Begründung: Die Ikonen jedes Zeitalters sind jetzt die seltensten Karten (T. rex, Brachiosaurus, Shonisaurus als Secret). Die Anzahl fällt ungefähr mit jeder Stufe, so wie die Zieh-Chancen. Ist eine Stufe in einem Portal leer, nimmt das Ziehen die nächst häufigere (DrawService).
+
+### 4a. Eiszeit-Portal und Beelzebufo (07.12.2026, Designer-Auftrag)
+
+Neues 4. Portal `Eiszeit` (Anzeige „Eiszeit-Portal“, Zeitalter „Känozoikum“) mit 23 Tieren, dazu Beelzebufo im Kreide-Portal. Es sind keine Dinosaurier (`isDinosaur = false`), sie werden aber wie Dinos behandelt: Karten, Ziehen, Kampf, Lexikon, Begleiter, Park, Leveln. Seltenheiten wie vom Designer vorgeschlagen.
+
+| Id | Anzeige | Seltenheit | Rolle | HP | A | V | T | Spezial (Typ, power) | bodyPlan |
+|---|---|---|---|---|---|---|---|---|---|
+| Megalodon | Megalodon | Secret | Damage | 2760 | 215 | 159 | 107 | Riesenzahn-Biss (Bleed 7 s, 3,9) | MarineReptile |
+| Titanoboa | Titanoboa | Mythisch | Balanced | 2790 | 167 | 158 | 113 | Würgegriff (Stun 1,5 s, 3,3) | Other |
+| Mammuthus | Wollmammut | Mythisch | Tank (Koloss) | 3410 | 151 | 168 | 99 | Stosszahn-Ramme (ArmorPierce 0,6, 3,5) | Mammal |
+| Paraceratherium | Paraceratherium | Legendär | Tank (Koloss) | 3080 | 135 | 141 | 95 | Erdbebenschritt (Slow 35 %, 3,0) | Mammal |
+| Smilodon | Smilodon | Legendär | Damage | 2090 | 171 | 140 | 102 | Säbelbiss (Bleed 6 s, 3,1) | Mammal |
+| Basilosaurus | Basilosaurus | Legendär | Speed | 2410 | 143 | 123 | 136 | Königswelle (MultiHit 3, 3,4) | MarineReptile |
+| Argentavis | Argentavis | Episch | Speed | 1980 | 134 | 107 | 138 | Kondorsturz (Strike, 3,1) | Bird |
+| Arctodus | Kurznasenbär | Episch | Damage | 1900 | 150 | 127 | 99 | Prankenschlag (Stun 1,3 s, 2,6) | Mammal |
+| Megatherium | Riesenfaultier | Episch | Tank (Koloss) | 2870 | 119 | 130 | 86 | Faultierkralle (ArmorPierce 0,5, 2,8) | Mammal |
+| Gigantopithecus | Gigantopithecus | Episch | Balanced | 1980 | 136 | 135 | 112 | Riesenkraft (Buff Angriff 29 %, 2,6) | Mammal |
+| Coelodonta | Wollnashorn | Selten | Tank (Panzer) | 1960 | 116 | 145 | 92 | Hornstoss (Stun 1,2 s, 2,3) | Mammal |
+| Megaloceros | Riesenhirsch | Selten | Balanced | 1860 | 125 | 116 | 102 | Geweihstoss (ArmorPierce 0,45, 2,5) | Mammal |
+| Aenocyon | Schreckenswolf | Selten | Speed | 1820 | 117 | 106 | 133 | Rudelangriff (MultiHit 3, 2,8) | Mammal |
+| Thylacoleo | Beutellöwe | Selten | Damage | 1580 | 144 | 113 | 96 | Knochenbrecher (Strike, 2,8) | Mammal |
+| Andrewsarchus | Andrewsarchus | Selten | Balanced | 1780 | 126 | 117 | 107 | Kieferknacker (Weaken Verteidigung 25 %, 2,4) | Mammal |
+| Beelzebufo (Kreide) | Riesenfrosch | Selten | Damage | 1730 | 137 | 110 | 95 | Teufelssprung (Strike, 2,8) | Other |
+| Doedicurus | Riesengürteltier | Ungewöhnlich | Tank (Panzer) | 1740 | 104 | 124 | 91 | Stachelkeule (Stun 1,1 s, 2,0) | Mammal |
+| Daeodon | Höllenschwein | Ungewöhnlich | Balanced | 1650 | 108 | 111 | 100 | Höllenbiss (ArmorPierce 0,4, 2,2) | Mammal |
+| Megalania | Megalania | Ungewöhnlich | Damage | 1330 | 131 | 103 | 95 | Waranbiss (Bleed/Gift 4,5 s, 2,2) | Other |
+| Chalicotherium | Chalicotherium | Ungewöhnlich | Tank (Koloss) | 2110 | 98 | 109 | 85 | Krallenwehr (Shield 38 %, 2,0) | Mammal |
+| Dodo | Dodo | Gewöhnlich | Balanced | 1430 | 97 | 97 | 101 | Fruchtsnack (Heal 10 %, 1,6) | Bird |
+| Castoroides | Riesenbiber | Gewöhnlich | Tank (Panzer) | 1630 | 89 | 117 | 84 | Biberburg (Shield 35 %, 1,7) | Mammal |
+| Procoptodon | Riesenkänguru | Gewöhnlich | Speed | 1290 | 101 | 82 | 124 | Känguru-Tritt (Strike, 2,2) | Mammal |
+| Kairuku | Riesenpinguin | Gewöhnlich | Speed | 1340 | 99 | 81 | 124 | Tauchjagd (MultiHit 2, 2,2) | Bird |
+
+Wie gerechnet (Skript, gleiche Regeln wie für die 100 Dinos):
+- Rollen-Vorlage (Abschnitt 3) × Seltenheitsfaktor A/V, Tempo +3 je Stufe, HP-Vorlage × Faktor × HP-Faktor (Abschnitt 2).
+- Jedes Tier weicht fest (aus der Id abgeleitet) um bis zu ±5 % bei Angriff/Verteidigung und ±4 Tempo ab. Die HP gleichen den Kampfwert wieder auf die Vorlage aus (Modell: Kampfwert ∝ HP × A²/(A+D_ref) × (A_ref+D) × Tempo-Anteil 0,555). Das Modell trifft die 100 bestehenden Dinos auf ±3 % genau.
+- `power` = Grundstärke der Seltenheit minus Effektkosten. Die Effekt-Parameter sind (anders als bei den 15 hochgestuften Dinos) für die richtige Stufe gerechnet (Abschnitt 2).
+- Rollen nach dem Tier: Pflanzenfresser-Kolosse (Mammut, Paraceratherium, Riesenfaultier, Chalicotherium) sind Koloss-Tanks, gepanzerte bzw. gedrungene Tiere (Wollnashorn, Riesengürteltier, Riesenbiber) Panzer-Tanks, Raubtiere mit starkem Biss Damage, Jäger im Rudel, Schwimmer und Flieger Speed.
+- Megalodon liegt mit Angriff 215 einen Punkt über dem alten Secret-Bereich (Streuung +5 %); im Kampfwert ist er gleich stark wie T. rex.
+
+Fakten: auf Deutsch, vorsichtig formuliert, Zahlen nur wo gut belegt (z. B. Titanoboa ca. 13 m, Wollmammut bis vor ca. 4000 Jahren auf der Wrangelinsel, Riesenhirsch-Geweih bis 3,6 m, Kairuku ca. 1,3 m, Andrewsarchus-Schädel über 80 cm, La-Brea-Funde: über 2000 Smilodon, über 3600 Schreckenswölfe). Wo Forscher uneins sind, steht „wohl“ oder „vielleicht“ (Argentavis-Spannweite 5–7 m, Beelzebufo frass vielleicht junge Dinos, Titanoboa frass wohl Fische).
+
+Begründung der Seltenheiten: Die bekanntesten Tiere (Megalodon, Wollmammut, Säbelzahnkatze) sind am seltensten, kleine oder exotische (Dodo, Riesenbiber, Riesenkänguru, Riesenpinguin) gewöhnlich. Das Portal ist kleiner als Kreide und hat oben mehr Plätze (4 Episch, 3 Legendär, 2 Mythisch); jede Stufe ist besetzt, also fällt kein Zug auf eine andere Stufe zurück.
+
+Zeitliche Einordnung: Das Portal heisst Eiszeit, das Zeitalter im Lexikon ist „Känozoikum“ (Erdneuzeit). Einige Tiere lebten lange vor der Eiszeit (Titanoboa vor ca. 60 Mio. Jahren, Basilosaurus, Andrewsarchus, Paraceratherium, Kairuku, Daeodon, Megalodon bis ca. 3,6 Mio. Jahre). Der Tag heisst trotzdem für alle `Eiszeit`, damit Team- und Arena-Regeln ein Portal = ein Zeitalter-Tag behalten.
 
 ## 5. bodyPlan-Gruppen (für die 10 Modell-Pakete)
 
@@ -104,9 +149,11 @@ Begründung: Die Ikonen jedes Zeitalters sind jetzt die seltensten Karten (T. re
 | Armored | 8 | Stegosaurus, Kentrosaurus, Gigantspinosaurus, Scelidosaurus, Huayangosaurus, Ankylosaurus, Euoplocephalus, Nodosaurus |
 | Ornithopod | 8 | Parasaurolophus, Pachycephalosaurus, Iguanodon, Edmontosaurus, Maiasaura, Corythosaurus, Ouranosaurus, Stygimoloch |
 | Pterosaur | 7 | Eudimorphodon, Dimorphodon, Rhamphorhynchus, Pterodactylus, Pteranodon, Quetzalcoatlus, Tapejara |
-| MarineReptile | 8 | Nothosaurus, Shonisaurus, Plesiosaurus, Liopleurodon, Ichthyosaurus, Mosasaurus, Elasmosaurus, Kronosaurus |
+| MarineReptile | 10 | Nothosaurus, Shonisaurus, Plesiosaurus, Liopleurodon, Ichthyosaurus, Mosasaurus, Elasmosaurus, Kronosaurus, Megalodon, Basilosaurus |
 | Triassic | 9 | Coelophysis, Herrerasaurus, Eoraptor, Liliensternus, Staurikosaurus, Postosuchus, Desmatosuchus, Tanystropheus, Dimetrodon |
-| Other | 8 | Archaeopteryx, Therizinosaurus, Gallimimus, Oviraptor, Microraptor, Deinocheirus, Sarcosuchus, Deinosuchus |
+| Other | 11 | Archaeopteryx, Therizinosaurus, Gallimimus, Oviraptor, Microraptor, Deinocheirus, Sarcosuchus, Deinosuchus, Titanoboa, Megalania, Beelzebufo |
+| Mammal (neu) | 16 | Mammuthus, Paraceratherium, Smilodon, Arctodus, Megatherium, Gigantopithecus, Coelodonta, Megaloceros, Aenocyon, Thylacoleo, Andrewsarchus, Doedicurus, Daeodon, Chalicotherium, Castoroides, Procoptodon |
+| Bird (neu) | 3 | Argentavis, Dodo, Kairuku |
 
 Grenzfälle, auch im Kopf von `DinoStats.luau` erklärt:
 - Die Liste hat rund 40 Theropoden. Damit keine Gruppe über 15 kommt:
@@ -116,6 +163,7 @@ Grenzfälle, auch im Kopf von `DinoStats.luau` erklärt:
 - Die Prosauropoden Plateosaurus, Mussaurus und Melanorosaurus gehören zu Sauropod, weil sie dieselben Bauteile haben: langer Hals und kleiner Kopf.
 - Psittacosaurus ist zweibeinig, wird aber als früher Ceratopsier mit Schnabel und Wangenhörnern geführt. Scelidosaurus gehört als früher Panzer-Dino zu Armored.
 - Nothosaurus und Shonisaurus gehören zu MarineReptile, nicht zu Triassic, weil sie Flossen haben.
+- Eiszeit (07.12.2026): `bodyPlan` ist ein freier Text (`Types.DinoStat`), deshalb gibt es zwei neue Gruppen. Mammal umfasst alle Land-Säugetiere (16, eine mehr als die sonstige Obergrenze 15; bei Bedarf teilbar in Rüssel-/Huftiere und Raubtiere). Bird umfasst Argentavis, Dodo und Kairuku. Megalodon (Hai) und Basilosaurus (Wal) gehören wegen des Flossen-Bauplans zu MarineReptile, obwohl sie keine Reptilien sind. Titanoboa, Megalania und Beelzebufo gehören als Sonderformen zu Other. Die Modelle (`ModelData`) haben eigene Baupläne; die Gruppe hier ist nur die Daten-Gruppe.
 - Krokodile (Sarcosuchus, Deinosuchus) gehören wie vorgegeben zu Other. Postosuchus und Desmatosuchus sind ebenfalls Krokodil-Verwandte und könnten im Notfall Bauteile mit ihnen teilen.
 
 ## 6. Hybride
@@ -138,7 +186,7 @@ Regeln:
   - Ichthyoraptor ist der schnellste Wasser-Dino (Tempo 177 effektiv).
 - **Passive** sind maschinenlesbar: `passive.id` = `passive.type` = Schlüssel in `SpecialTypes.luau`, mit Parametern. Häufigste Typen: StatBonus (21), Reflect (10), MultiHit (6), Stun (5). Insgesamt werden 27 Passiv-Typen genutzt.
 - **Tags** für Team- und Arena-Regeln:
-  - Lebensraum: `Land`, `Wasser`, `Luft`. Zeitalter: `Trias`, `Jura`, `Kreide`.
+  - Lebensraum: `Land`, `Wasser`, `Luft`. Zeitalter: `Trias`, `Jura`, `Kreide`, `Eiszeit` (neu, für alle Tiere des Eiszeit-Portals; Beelzebufo hat `Kreide`).
   - `Fleischfresser` bei Ernährung Fleisch oder Fisch. `Riese` bei sehr grossen Arten.
   - Hybride erben die Tags beider Eltern. Mischt ein Hybrid Fleisch- und Pflanzenfresser, ist er `Allesfresser`.
 

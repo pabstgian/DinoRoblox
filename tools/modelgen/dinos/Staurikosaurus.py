@@ -1,7 +1,23 @@
-"""Staurikosaurus – kleiner, aufrecht-wachsamer Urdino: auffaellig grosser Kastenkopf auf kurzem Hals, kurzer
-steiler Rumpf, sehr lange duenne Beine, langer duenner Haengeschwanz, Kreuz des Suedens als erhabene helle Sterne auf
-dem Ruecken. Bauplan Raptor."""
+"""Staurikosaurus – kleiner, früher Trias-Jäger. Form-Merkmale gegen Herrerasaurus, Coelophysis, Liliensternus und
+die Tyrannosauriden:
+- Kopf: KEIN Rex-Kastenkopf, sondern schmaler, langer, niedriger Schädel mit nach unten gebogener Schnauzenspitze
+  (Hakennase, überragt den Unterkiefer), grosse Augen.
+- Silhouette: langer, schräg aufgestellter Hals (länger als bei Herrerasaurus, kürzer/steiler als Coelophysis),
+  kurzer Rumpf, sehr lange dünne Beine, extrem langer, peitschendünner Schwanz, waagrecht getragen.
+- Lange Arme mit Greifhand (3 Krallen) nach vorne gestreckt.
+- Kreuz des Südens als erhabene helle Sterne mit Zacken auf dem Rücken.
+Orange. Bauplan Raptor."""
 from lib import *
+
+
+def stauri_head(d, **kw):
+    """Schmaler Langkopf mit nach unten gebogener Schnauzenspitze (statt der stumpfen Rex-Spitze)."""
+    hk = theropod_head(d, **kw)
+    d.remove(lambda p: p.name == "tip")
+    hk.box("hooktip", (0.34, 0.56, 0.36), (1.84, 0, 0.12), "g", rot_=pitch(-30))
+    hk.box("premax", (0.22, 0.44, 0.36), (2.0, 0, -0.1), "g", rot_=pitch(-60))
+    hk.box("premaxtip", (0.12, 0.3, 0.14), (2.0, 0, -0.3), "gd", rot_=pitch(-60))
+    return hk
 
 
 def southern_cross(d):
@@ -31,19 +47,21 @@ RECIPE = dict(
     id="Staurikosaurus", plan="Raptor",
     base_scale=0.8,                 # Grösse: hier zentral ändern (eine Zahl); kleiner Urdino
     palette=PAL,
-    # aufrecht-wachsame Haltung: kurzer, steil ansteigender Rumpf, kurzer Hals, dünner Schwanz hängt leicht ab
+    # langer schräger Hals, kurzer Rumpf, extrem langer dünner Schwanz waagrecht
     spine=dict(
-        path=spine_path(n_tail=6, n_body=2, n_neck=2, tail_len=3.7, body_len=1.4, neck_len=0.8, hip_x=-0.5,
-                        back_z=2.4, body_rise=0.6, body_curve=1.0, body_w=0.6, body_h=0.68, tail_base=0.42,
-                        tail_end=0.06, tail_lift=-0.25, tail_bend=0.8, neck_angle=62, neck_bend=-34, neck_w=0.42,
-                        neck_end=0.4),
+        path=spine_path(n_tail=6, n_body=2, n_neck=2, tail_len=5.0, body_len=1.45, neck_len=1.35, hip_x=-0.5,
+                        back_z=2.4, body_rise=0.3, body_curve=1.2, body_w=0.6, body_h=0.66, tail_base=0.4,
+                        tail_end=0.04, tail_lift=0.1, tail_bend=1.0, neck_angle=50, neck_bend=-26, neck_w=0.4,
+                        neck_end=0.3),
         tail_joints=3, belly_from=3, hip_u=0.2, shoulder_u=0.85, scale_size=0.6,
     ),
-    # auffällig grosser, kastiger Kopf (Unterkiefer fast so lang wie der Oberschenkel)
-    head=C(theropod_head, scale=0.66, snout=1.2, height=0.86, width=0.8, tilt=-10, jaw_open=9,
-           brow_horns=False, bumps=0, tooth_len=0.8, eye_size=1.3),
+    # schmaler, langer, niedriger Kopf mit Hakennase
+    head=C(stauri_head, scale=0.6, snout=1.5, height=0.62, width=0.56, tilt=-8, jaw_open=12,
+           brow_horns=None, bumps=0, nose_ridge=False, tooth_len=0.8, eye_size=1.3),
     limbs=[
-        C(arms, style="short", length=1.35, thick=0.6, claws=3, upper_a=-50, lower_a=-25),
+        # lange Greifarme nach vorne
+        C(arms, style="long", length=1.1, thick=0.55, claws=3, claw_len=1.1, upper_a=-40, lower_a=5,
+          hand_a=-30),
         # sehr lange, dünne Laufbeine
         C(biped_legs, stride=(26, -14), scale=1.0, thick=0.52, thigh=1.05, shin=1.3, meta=1.5, foot="claw",
           toes=3, dew=False),

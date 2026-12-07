@@ -1,15 +1,19 @@
 --!strict
 --[[
-	Portals.luau – die drei Zeitportale zum Ziehen (Trias, Jura, Kreide).
+	Portals.luau – die vier Zeitportale zum Ziehen (Trias, Jura, Kreide, Eiszeit).
 
-	Jedes Portal hat seinen eigenen Kartenpool (dinoIds). Die Listen sind exakt
-	die Listen aus dem Prompt: 15 + 31 + 54 = 100 Dinos. Die IDs müssen mit
-	Dinos.luau übereinstimmen (jeder Dino steht in genau einem Portal).
+	Jedes Portal hat seinen eigenen Kartenpool (dinoIds): 15 + 31 + 55 + 23 = 124 Tiere.
+	Trias, Jura und Kreide sind die Listen aus dem Prompt (Kreide plus Beelzebufo).
+	Das Eiszeit-Portal (07.12.2026, Designer) enthält Tiere aus dem Känozoikum. Das sind
+	keine Dinosaurier, sie werden im Spiel aber wie Dinos behandelt.
+	Die IDs müssen mit Dinos.luau übereinstimmen (jeder Dino steht in genau einem Portal).
+	Neue Portale: hier eintragen, in Portals.order ergänzen, Dinos.luau (PortalId) und
+	Packs.defaultPortals anpassen. Alles andere (Ziehen, Lexikon, Chancen) liest diese Liste.
 
 	- displayName  Name des Portals im Spiel
 	- eraName      Name des Zeitalters (für Karten: "Zeitalter")
 	- eraText      Zeitspanne als Text (nur Anzeige, leicht änderbar)
-	- dinoIds      Kartenpool dieses Portals (die 100 echten Dinos, Seltenheit aus Data/DinoStats)
+	- dinoIds      Kartenpool dieses Portals (Seltenheit aus Data/DinoStats)
 	- fantasyDinoIds  Fantasy-/Sonder-Dinos dieses Portals (Data/FantasyDinos), derzeit leer.
 	               Seltenheit steht im Daten-Modul. Der Ziehdienst prüft beim Start, dass
 	               Portal und Seltenheit dort übereinstimmen, und ergänzt fehlende Einträge
@@ -150,8 +154,44 @@ local list: { PortalDef } = {
 			"Kronosaurus",  -- *
 			"Sarcosuchus",  -- *
 			"Deinosuchus",  -- *
+			"Beelzebufo",  -- * (Riesenfrosch, 07.12.2026)
 		},
 		fantasyDinoIds = {}, -- Fantasy-Dinos entfernt (07.12.2026); Mythisch/Secret = echte Dinos aus dinoIds
+	},
+	{
+		-- Eiszeit-Portal (07.12.2026): Tiere aus dem Känozoikum, keine Dinosaurier (alle *).
+		-- Nicht alle lebten in der Eiszeit im engen Sinn (z. B. Titanoboa, Basilosaurus); der Name
+		-- ist der Spielname des Portals, das Zeitalter heisst Känozoikum (Erdneuzeit).
+		id = "Eiszeit",
+		displayName = "Eiszeit-Portal",
+		eraName = "Känozoikum",
+		eraText = "vor ca. 66 Mio. Jahren bis vor wenigen Jahrhunderten",
+		dinoIds = {
+			"Megalodon",  -- *
+			"Titanoboa",  -- *
+			"Mammuthus",  -- *
+			"Paraceratherium",  -- *
+			"Smilodon",  -- *
+			"Basilosaurus",  -- *
+			"Argentavis",  -- *
+			"Arctodus",  -- *
+			"Megatherium",  -- *
+			"Gigantopithecus",  -- *
+			"Coelodonta",  -- *
+			"Megaloceros",  -- *
+			"Aenocyon",  -- *
+			"Thylacoleo",  -- *
+			"Andrewsarchus",  -- *
+			"Doedicurus",  -- *
+			"Daeodon",  -- *
+			"Megalania",  -- *
+			"Chalicotherium",  -- *
+			"Dodo",  -- *
+			"Castoroides",  -- *
+			"Procoptodon",  -- *
+			"Kairuku",  -- *
+		},
+		fantasyDinoIds = {},
 	},
 }
 
@@ -165,7 +205,7 @@ local Portals = {}
 Portals.list = list
 Portals.byId = byId
 --- Portal-IDs in fester Reihenfolge (für Menüs, Lobby-Anordnung).
-Portals.order = { "Trias", "Jura", "Kreide" }
+Portals.order = { "Trias", "Jura", "Kreide", "Eiszeit" }
 
 function Portals.get(id: string): PortalDef?
 	return byId[id]

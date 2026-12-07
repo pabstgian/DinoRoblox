@@ -98,6 +98,25 @@ Offen:
 - Bibliotheks-Wünsche (lib/ nicht geändert): Oberschenkel-Form-Parameter, Sichelflosse, Richtung der Kragen-Stacheln, `tooth`/`mmul` exportieren.
 - `tools/modelgen/tests/compare_rex.py` weicht jetzt vom neuen Rex ab (gewollt).
 
+## Eiszeit-Portal (07.12.2026, Designer-Auftrag)
+
+24 neue Tiere, keine Dinosaurier, im Spiel aber wie Dinos behandelt (Karten, Ziehen, Kampf, Lexikon, Begleiter, Park, Leveln). 23 davon im neuen 4. Portal `Eiszeit` („Eiszeit-Portal“, Zeitalter „Känozoikum“), Beelzebufo (Riesenfrosch, Selten) im Kreide-Portal. Damit 124 Dinos (15 / 31 / 55 / 23).
+- Geändert: `Config/Portals.luau` (Portal, `order`), `Config/Dinos.luau` (`PortalId`, 24 Einträge, deutsche Anzeigenamen), `Config/Packs.luau` (`defaultPortals`), `Data/DinoStats.luau` (24 Einträge nach den Rollen-Vorlagen, Tag `Eiszeit`, neue Daten-Gruppen `Mammal`, `Bird`), Kommentare/Texte in Lexikon-Katalog, Chancen-Anzeige, Bestenliste, `Data/init.luau`.
+- Ziehen, Lexikon, Chancen, Bot-Teams lesen die Portal- und Datenlisten und brauchen keine weitere Änderung. Es gibt keine Preise pro Portal.
+- Werte, Fakten und Begründung: `docs/balancing.md` 4a. Offene Werte: `OPEN_VALUES.md` (Abschnitt Eiszeit-Portal).
+- Offen: Modelle der 24 Tiere (andere Agenten, `tools/modelgen`, `ModelData`); bis dahin Platzhalter-Modell. `docs/systeme/Lexicon.md`, `Leaderboards.md`, `Leveling.md` nennen noch die alten Summen (211 Einträge). `rojo build` ok.
+
+### Runde 2 der Modelle (07.12.2026)
+
+Nachgeschärft (Designer: "noch mehr differenzierbar"): Kronosaurus, Liopleurodon; alle 15 Sauropoden/Prosauropoden; Suchomimus, Baryonyx; Yangchuanosaurus, Sinraptor, Allosaurus, Mapusaurus, Megalosaurus, Torvosaurus; Daspletosaurus, Albertosaurus, Gorgosaurus, Tarbosaurus, Staurikosaurus, Majungasaurus. 24 neue Modelle für die Eiszeit-Tiere (Säuger mit Plan `Ceratopsian`/`Sauropod`/`Armored`, Affe/Känguru/Faultier/Chalicotherium `Ornithopod`, Vögel `Avian`, Hai/Wal `MarineReptile`, Titanoboa `Other`). Alle 124 Modelle bauen, Vorlagen ok, `rojo build` ok.
+
+Offen aus Runde 2:
+- Keine eigene Säugetier-Animation: Säuger laufen mit Dino-Plänen. Knöchelgang (Gigantopithecus), Hüpfen (Procoptodon), Aufrichten (Arctodus, Megatherium) brauchen eigene Animationen (Agent 34). Vorschlag: Plan `Mammal`.
+- Animations-Hinweise: Barosaurus/Brachiosaurus Hals fast senkrecht (wenig nicken), Mamenchisaurus langer Hebel, Majungasaurus/Baryonyx kurze geknickte Beine, Torvosaurus/Staurikosaurus/Plateosaurus geänderte Arme, Titanoboa Gelenke prüfen.
+- An der 250-Teile-Grenze: Gorgosaurus 250, Allosaurus/Torvosaurus 249, Suchomimus 246. Knapp über 150: Procoptodon 151, Dodo/Gigantopithecus 152.
+- Bibliotheks-Wünsche: `leg_shape` in lib, Säuger-/Nagerkopf mit Ohren, Augen nach vorn, `paw`-Fuss, Gelenk `Hand`, runder Buckel-Baustein, schlanker Hautkamm, nach unten gebogene Theropoden-Schnauze.
+- Fantasy-Kreaturen (Reaper King usw.): Designer hat entschieden, keine zu bauen (ARK-Kopien nicht möglich, eigene nicht gewünscht).
+
 ## Verträge (Auszug, mehr in `docs/SCHNITTSTELLEN.md`)
 
 - Dienste rufen sich mit **Punkt** auf: `BattleService.isInBattle(player)`, `TradeService.isTrading(player)`, `MonetizationService.ownsPass(player, key)`, `CompanionService.getLuckBonus(player)`, `LevelingService.addXp(player, uid, amount)`, `LevelingService.getStats(dino)`. `Init` und `Start` mit Doppelpunkt.

@@ -46,7 +46,7 @@ Packs.extra = {
 Packs.purchaseCooldownSeconds = 1.5
 
 --- Portal, wenn ein Pack keine Portalwahl hat (portalChoice = false): zufällig aus dieser Liste.
-Packs.defaultPortals = { "Trias", "Jura", "Kreide" }
+Packs.defaultPortals = { "Trias", "Jura", "Kreide", "Eiszeit" }
 
 local function toInfo(def: Economy.PackDef, index: number): PackInfo
 	local extra = Packs.extra[def.id]

@@ -53,7 +53,7 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Matchmaking-Gewichte | Level ×1.0; Seltenheit 10 bis 1'500; Variante 0 bis 600; Hybrid +100 | `Matchmaking.luau` (`weights`) |
 | Suchfenster | ±10 %, alle 5 s +10 %, max. ±60 % | `Matchmaking.luau` (`search`) |
 | Bot | nach 20 s Wartezeit, Stärke ±5 %, 15 % Fehler pro Kreis, 35 % verpasster Block | `Matchmaking.luau` (`bot`) |
-| Zeitspannen der Portale (Anzeigetext) | Trias 252-201, Jura 201-145, Kreide 145-66 Mio. Jahre | `Portals.luau` (`eraText`) |
+| Zeitspannen der Portale (Anzeigetext) | Trias 252-201, Jura 201-145, Kreide 145-66 Mio. Jahre, Eiszeit „vor ca. 66 Mio. Jahren bis vor wenigen Jahrhunderten“ | `Portals.luau` (`eraText`) |
 
 ## Von Agent 16 gesetzt (Kampfsystem, im Prompt nicht festgelegt)
 
@@ -98,3 +98,23 @@ Offen dazu:
 - Shonisaurus hat als Secret 4110 HP (über dem alten Secret-Bereich 2580–3450), weil die Tank-Vorlage hochgerechnet wurde. Prüfen im Kampftest.
 - Hybride mit T. rex bleiben Legendär (Hybride nie Mythisch/Secret).
 - Modell-Grössen: Dreadnoughtus (base 1.5), Spinosaurus (1.25), Quetzalcoatlus (1.6) sind im Rezept grösser gebaut. Feinabstimmung im Spiel über `ModelSizes.perDino`.
+
+## Eiszeit-Portal (07.12.2026, Designer-Auftrag)
+
+| Wert | Standard | Schlüssel |
+|---|---|---|
+| 4. Portal | `Eiszeit`, Anzeige „Eiszeit-Portal“, Zeitalter „Känozoikum“, 23 Tiere | `Portals.luau`, `Portals.order` |
+| Kosten des Eiszeit-Portals | wie alle Portale: Ziehen gratis mit Cooldown, keine Freischaltung. Es gibt keine Preise pro Portal; Packs (`Economy.packs`) gelten für jedes Portal (Portalwahl) | `Draw.luau`, `Economy.luau` |
+| Packs ohne Portalwahl / Gratis-Packs (Saison-Pass) | zufällig aus allen 4 Portalen, also auch Eiszeit | `Packs.luau` (`defaultPortals`) |
+| Seltenheiten Eiszeit (Vorschlag Designer, so umgesetzt) | Secret Megalodon; Mythisch Titanoboa, Mammuthus; Legendär Paraceratherium, Smilodon, Basilosaurus; Episch Argentavis, Arctodus, Megatherium, Gigantopithecus; Selten Coelodonta, Megaloceros, Aenocyon, Thylacoleo, Andrewsarchus; Ungewöhnlich Doedicurus, Daeodon, Megalania, Chalicotherium; Gewöhnlich Dodo, Castoroides, Procoptodon, Kairuku | `Data/DinoStats.luau` (`rarity`) |
+| Beelzebufo | Kreide-Portal, Selten | `Portals.luau`, `Data/DinoStats.luau` |
+| Rollen und Spezials der 24 Tiere | siehe `docs/balancing.md` 4a | `Data/DinoStats.luau` |
+| Anzeigenamen | deutscher Name, wo der Designer einen genannt hat (Wollmammut, Kurznasenbär, Riesenfaultier, Wollnashorn, Riesenhirsch, Schreckenswolf, Beutellöwe, Riesengürteltier, Höllenschwein, Riesenbiber, Riesenkänguru, Riesenpinguin, Riesenfrosch), sonst wissenschaftlich | `Dinos.luau` (`displayName`) |
+| Zeitalter-Tag | `Eiszeit` für alle 23 (auch Tiere, die vor der Eiszeit lebten); Beelzebufo `Kreide` | `Data/DinoStats.luau` (`tags`) |
+| Daten-Gruppen (bodyPlan) | neu `Mammal` (16) und `Bird` (3); Megalodon/Basilosaurus `MarineReptile`; Titanoboa/Megalania/Beelzebufo `Other` | `Data/DinoStats.luau` (`bodyPlan`) |
+| Modellgrösse | Standard 1.0 (keine Einträge) | `ModelSizes.luau` (`perDino`) |
+
+Offen dazu:
+- Bis die Modelle der 24 Tiere in `ModelData` liegen, baut `DinoBuilder` den Platzhalter (`fallbackId`, T. rex).
+- Lexikon: Die Eiszeit-Kategorie steht nach Kreide, dadurch verschieben sich die Katalog-Indizes der Hybride. Der Spielstand speichert IDs, nicht Indizes; nur ein Client-Zwischenspeicher des Katalogs (`Catalog.FORMAT_VERSION`) müsste neu geholt werden.
+- Megalodon hat Angriff 215, einen Punkt über dem bisherigen Secret-Bereich (Streuung), Kampfwert wie T. rex.
