@@ -15,21 +15,23 @@
 	     Luck.getEarnedLuck(luckWins, r, luckDraws) >= Luck.capFor(r) (Siege UND Züge, mega fast-paced 08.12.2026).
 	  3. Der Preis in Fossilien (Rebirth.getPrice(r)) ist bezahlt.
 
-	Zurückgesetzt: ALLE Dinos (Inventar, Team, Begleiter, Park; ohne Tresor, ohne Ausnahme für gekaufte oder
-	Secret-Dinos), damit alle Level, die Glücks-Siege (battle.luckWins), die Glücks-Züge (rebirth.draws), die
-	Welten (zurück auf Trias I, Worlds.startStage) und die Siegesserie (battle.winStreak).
-	Gratis-Dinos aus den Spielzeit-Belohnungen, die im laufenden Durchgang abgeholt wurden, gehen zurück in den
-	Briefkasten (mega fast-paced 08.12.2026, docs/systeme/Rebirth.md).
-	Bleibt: Lexikon, Fossilien minus Preis, Trophäen, Fossil-Trophäen, Gamepässe, Statistiken, Saison-Pass,
-	Inventar- und Begleiterplätze, Tränke, Briefkasten (mailbox, wird erst nach dem Rebirth abgeholt).
+	Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md, ersetzt "alle Dinos weg"):
+	Zurückgesetzt: die Münzen (auf 0), das LEVEL aller Dinos und Hybride (auf 1, XP 0), die Glücks-Siege
+	(battle.luckWins), die Glücks-Züge (rebirth.draws), die Zonen (zurück auf Trias I, Worlds.startStage) und die
+	Siegesserie (battle.winStreak). Das erspielte Glück beginnt mit dem Start-Glück (Rebirth.luckBonus).
+	Bleibt: ALLE Dinos und Hybride (Inventar, Team, Pets, Park, Favoriten, Sperren), Lexikon, Fossilien minus Preis,
+	Trophäen, Fossil-Trophäen, Traits, Gamepässe und Käufe, Statistiken, Saison-Pass, Inventar- und Pet-Plätze,
+	Tränke, Briefkasten (mailbox). Gratis-Dinos gehen NICHT mehr zurück in den Briefkasten (sie sind ja noch da).
 
 	Belohnung NUR Glück (kein Stärke-Bonus, keine Sterne, kein Level-Maximum):
 	  - Rebirth-Faktor F = (1 + luckFactorPerRebirth) ^ r (mega fast-paced 08.12.2026: prozentual, ×1,25 pro
 	    Rebirth). F wirkt GENAU EINMAL: als Faktor im Produkt von Luck.compute (auf das ganze Grundglück). Das Tempo
 	    bis zum Deckel (Glück pro Sieg/Zug) hat KEIN F mehr (vorher wirkte F vor dem Deckel doppelt).
 	  - Höherer Deckel: Luck.capFor(r) = maxEarnedLuck × min((1 + capPerRebirth) ^ r, capMaxFactor), auch prozentual.
-	  Weil das Tempo gleich bleibt und der Deckel wächst, dauert jeder Durchgang etwas länger (15 / 18 / 22 / 26 ...
-	  Min., höchstens ca. 75 Min.). Werte und Simulation: docs/balancing.md 17.
+	  - Welle E 08.12.2026: Start-Glück = luckBonus.startShare × capFor(r) (Luck.startLuckFor).
+	  Weil das Tempo gleich bleibt und der Deckel wächst, dauert jeder Durchgang etwas länger. Welle E (Simulation
+	  08.12.2026, Kurz): 12 / 14 / 20 / 29 / 35 / 47 Min.; das Tempo bestimmt vor allem der Preis in Fossilien.
+	  Werte und Simulation: docs/balancing.md 17 und 22.
 
 	Ablauf und Netzwerk: docs/systeme/Rebirth.md.
 ]]
@@ -59,6 +61,7 @@ Rebirth.maxCount = 999
 --- Spieler verdient in 15 Min. rund 200–250 Fossilien (Verkauf doppelter Episch, 100 aus der Spielzeit-Belohnung
 --- nach 15 Min., Siege). Danach wächst der Preis moderat und bindet weiter einen Teil des Überschusses.
 --- Vorher 5'000 / 5'500 / 6'000 ... (Durchgänge von Tagen). OFFEN, Standard aus der Simulation.
+--- Welle E 08.12.2026: die Spielzeit-Belohnung nach 15 Min. ist jetzt 50 Fossilien (pro Sitzung), Preise unverändert.
 --- Balancing C2 08.12.2026 (Designer: "die nächsten Rebirths zunehmend länger", docs/balancing.md 20): linear
 --- 0.3 -> 0.4. Preise 150 / 230 / 310 / 420 / 530 ... (vorher 150 / 210 / 280 / 360 / 450). Durchgänge (Kurz)
 --- 12 / 10 / 12 / 21 / 30 / 30 / 32 / 45 / 43 / 60 Min. statt 12 / 10 / 12 / 20 / 16 / 20 / 25 / 31 / 42 / 44.
@@ -68,6 +71,43 @@ Rebirth.price = {
 	growth = 1.08,
 	roundTo = 10,
 	max = 1000000000,
+}
+
+--[[
+	Welle E 08.12.2026 (Designer-Entscheid "Glück wird zurückgesetzt, aber mit Bonus", NEUBAU_ENTSCHEIDE.md):
+	START-GLÜCK. Nach dem Rebirth Nummer r beginnt das erspielte Glück nicht bei 0, sondern bei
+	    Start-Glück(r) = startShare × Luck.capFor(r), gerundet auf roundTo (r = 0: 0).
+	Es zählt wie Glück aus Siegen und Zügen (Luck.getEarnedLuck), also auch für die Zonen (Welten-Glück) und den
+	Deckel. Trias II (ab 6 % des Deckels, Worlds.stages share) ist dann sofort wieder offen, Trias III (12 %)
+	nach wenigen Zügen, der Rest muss neu erspielt werden. Trias I bleibt die Start-Zone (Rebirth zurück auf Trias I,
+	die Freischaltung von Trias II folgt beim ersten Prüfen).
+	Begründung (docs/balancing.md 22): Die Dinos bleiben jetzt (auf Level 1). Ein voller Neustart bei Glück 1 würde
+	die gesammelten Karten im ersten Moment entwerten und jeden Durchgang mit denselben 2–3 Min. "Trias I leer
+	ziehen" beginnen. Ein fester Anteil am Deckel wächst mit dem Deckel mit (das Ziel "jeder Durchgang etwas länger"
+	bleibt, weil 90 % neu zu erspielen sind), ist in der Anzeige gut lesbar ("Glück-Basis 1 -> 226") und lässt
+	sich mit EINER Zahl stellen. Bewusst KEIN zweiter Rebirth-Faktor: der wächst schon (luckFactorPerRebirth).
+	OFFEN, Standard aus der Simulation.
+]]
+Rebirth.luckBonus = {
+	--- false = kein Start-Glück (Glück nach dem Rebirth wieder 0 wie vor Welle E).
+	enabled = true,
+	--- Anteil am Deckel der neuen Stufe (0.1 = 10 %). Höchstens maxShare.
+	startShare = 0.1,
+	maxShare = 0.5,
+	--- Rundung (Anzeige, Glück-Einheiten).
+	roundTo = 10,
+}
+
+--[[
+	Welle E 08.12.2026: "Überspringen" mit Robux (Produkt Monetization "RebirthFill", Platzhalter-ID 0). Erfüllt die
+	Glück-Anforderung sofort: das erspielte Glück des Durchgangs steht danach am Deckel (Luck.capFor(r)); damit
+	öffnen sich auch alle Zonen bis Eiszeit III (Welten-Glück). Der Fossilien-Preis bleibt (dafür gibt es den
+	"Rebirth ohne Fossilien" = Produkt RebirthSkip). Remote Rebirth.Skip prüft und öffnet das Kauf-Fenster.
+]]
+--- Name "luckFill" (nicht "fill": Rebirth.fill ist die Text-Funktion weiter unten).
+Rebirth.luckFill = {
+	enabled = true,
+	productKey = "RebirthFill",
 }
 
 --- Trophäen pro Stufe (Data.grantTrophy). Jede Stufe in `trophyCounts` gibt eine Trophäe "Rebirth_<n>".
@@ -112,7 +152,20 @@ Rebirth.texts = {
 	buttonReadyLabel = "Rebirth jetzt ({factor})",
 	--- Kleiner Knopf im HUD, sobald ein Rebirth möglich ist (leuchtet).
 	hudReadyLabel = "Rebirth bereit!",
-	confirmWarning = "ALLE deine Dinos sind danach weg. Das kann nicht rückgängig gemacht werden.",
+	-- Welle E 08.12.2026: Dinos bleiben (Level 1), Münzen weg
+	confirmWarning = "Deine Münzen sind danach weg und alle Dinos fallen auf Level 1. Das kann nicht rückgängig gemacht werden.",
+	--- Welle E 08.12.2026: Bestätigungsfenster (Client zeigt es vor Rebirth.Request, NEUBAU_ENTSCHEIDE.md).
+	confirmTitle = "BIST DU SICHER?",
+	confirmYes = "Ja, Rebirth",
+	confirmNo = "Abbrechen",
+	confirmLosesTitle = "Du verlierst",
+	confirmKeepsTitle = "Du behältst",
+	--- Knopf "Überspringen" (Robux). {price} = Robux-Preis.
+	skipLabel = "Überspringen",
+	skipPriceLabel = "{price} R$",
+	skipHint = "Füllt dein Glück sofort bis zum Deckel. Der Fossilien-Preis bleibt.",
+	--- Fortschrittsbalken: {current}/{required}.
+	progressLabel = "Glück {current} / {required}",
 	doneTitle = "Rebirth {count}!",
 	doneBody = "Dein Glück zählt jetzt {factor}. Neuer Glück-Deckel: {cap}.",
 	hudLabel = "Rebirth {count} · {factor}",
@@ -121,37 +174,53 @@ Rebirth.texts = {
 	conditionCap = "Glück-Deckel erreicht",
 	conditionPrice = "{price} {currency}",
 	--- Was verloren geht (rot im Fenster).
+	-- Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): Dinos und Hybride bleiben, fallen auf Level 1. Münzen weg,
+	-- Fossilien bleiben, Glück zurück mit Start-Glück, Zonen zurück auf Trias I.
 	loses = {
-		"ALLE Dinos: Inventar, Team, Pets und Park",
-		"Auch gekaufte, Secret- und geschützte Dinos",
-		"Alle Level deiner Dinos",
 		"Alle Münzen (Fossilien bleiben)", -- Münzen-Wirtschaft 08.12.2026
-		"Erspieltes Glück aus Siegen und Zügen",
+		"Die Level deiner Dinos: alle fallen auf Level 1 zurück",
+		"Erspieltes Glück aus Siegen und Zügen (du startest mit Start-Glück)",
 		"Deine Siegesserie",
-		"Die Welten: du startest wieder in Trias I",
+		"Die Zonen: du startest wieder in Trias I",
 	},
 	--- Was bleibt.
 	keeps = {
+		"Alle Dinos und Hybride (auf Level 1), Team, Pets und Park",
 		"Lexikon (alle gefundenen Dinos und Varianten)",
 		"Deine Traits (Rebirth-Boni, für immer)", -- Welle D 08.12.2026
 		"Fossilien (minus Preis)",
 		"Trophäen und Fossil-Trophäen",
-		"Gamepässe, Tränke und Saison-Pass",
-		"Auto-Ziehen aus der Spielzeit (einmal freigeschaltet)", -- Münzen-Wirtschaft 08.12.2026
+		"Gamepässe, Käufe, Tränke und Saison-Pass",
 		"Statistiken und Bestenlisten",
 		"Inventar- und Pet-Plätze (ab Rebirth 10: 1 Pet-Platz mehr)",
-		"Briefkasten: Dinos darin holst du nach dem Rebirth ab",
-		"Gratis-Dinos aus der Spielzeit, die du noch hast: kommen einmal zurück (Briefkasten)",
+		"Briefkasten: was darin liegt, holst du nach dem Rebirth ab",
 	},
-	--- Was man bekommt. {factor}, {cap} werden gefüllt.
+	--- Was man bekommt. {factor}, {cap}, {start} werden gefüllt.
 	gains = {
 		"Rebirth-Faktor {factor} auf dein ganzes Glück, für immer",
 		"Höherer Glück-Deckel: {cap}",
+		"Start-Glück {start}: du beginnst nicht bei null", -- Welle E 08.12.2026 (Rebirth.luckBonus)
 		"Trophäe und Platz in der Bestenliste \"Rebirths\"",
 		"1 Trait aus 3 zur Wahl, bleibt für immer", -- Welle D 08.12.2026 (Config/Traits.luau)
 	},
+	--- Welle E 08.12.2026: Zeilen der Vorschau "Vorher -> Nachher" (Rebirth.State.preview, Reihenfolge = Anzeige).
+	preview = {
+		luckBase = "Glück-Basis",
+		factor = "Glück-Faktor",
+		startLuck = "Start-Glück",
+		cap = "Glück-Deckel",
+		coins = "Münzen",
+		fossils = "Fossilien",
+		zone = "Zone",
+		dinoLevel = "Höchstes Dino-Level",
+		petCoins = "Pet-Münzen/s",
+		petLuck = "Pet-Glück",
+		traits = "Traits",
+	},
 	mailboxHint = "Dinos im Briefkasten bleiben erhalten. Hol sie nach dem Rebirth ab.",
 	--- {count} = Gratis-Dinos aus der Spielzeit, die zurück in den Briefkasten gehen.
+	--- Welle E 08.12.2026: Dinos bleiben beim Rebirth, darum geht nichts mehr zurück (count immer 0, Text bleibt
+	--- für alte Anzeigen).
 	giftHint = "{count} Gratis-Dino(s) aus der Spielzeit gehen zurück in den Briefkasten.",
 }
 
@@ -173,6 +242,11 @@ Rebirth.messages = {
 	-- Welle D 08.12.2026: offenes Trait-Angebot sperrt den nächsten Rebirth
 	traitPending = "Wähle zuerst deinen Trait. Danach geht der nächste Rebirth.",
 	failed = "Rebirth fehlgeschlagen. Es wurde nichts geändert.",
+	-- Welle E 08.12.2026: Pack-Kauf läuft (Sperre wie beim Ziehen), Überspringen
+	buying = "Gerade läuft ein Kauf. Warte kurz, dann geht der Rebirth.",
+	skipNotNeeded = "Dein Glück ist schon am Deckel. Überspringen brauchst du nicht.",
+	skipDisabled = "Überspringen ist gerade nicht verfügbar.",
+	skipDone = "Glück aufgefüllt! Die Zonen öffnen sich.",
 }
 
 ---------------------------------------------------------------------------

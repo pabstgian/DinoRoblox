@@ -4,8 +4,22 @@
 
 	Der SERVER zählt und entscheidet alles. Der Client meldet nur "ich bin aktiv" (gedrosselt) und zeigt an.
 
+	Welle E 08.12.2026 (ersetzt die UTC-Tag-Regeln unten, wo sie sich widersprechen):
+	- Die Zeit zählt PRO SERVER-SITZUNG. profile.playtime.day ist die Sitzungs-ID (os.time() beim Beginn),
+	  playtime.lastSeen wird bei jedem Speichern der Sekunden und beim Verlassen gestempelt.
+	- Beim Laden (ensureSession): lastSeen höchstens session.resumeSeconds alt -> dieselbe Sitzung weiter (kein
+	  Gewinn durch Rejoin). Sonst neue Sitzung; verdiente, nicht abgeholte Belohnungen der alten Sitzung ins
+	  Abhol-Fach (ausser dem Sitzungs-Pass). Profile ohne lastSeen (UTC-Tag-Stufen): neue Sitzung, alte Stufen
+	  werden über gleiche minutes-Werte verrechnet. Kein Wechsel während des Spielens.
+	- Neue Arten: "Coins" (Data.addCoins, Grund "playtime"; amount oder petSeconds × Pet-Münzen/s) und
+	  "SessionPass" (MonetizationService.grantSessionPass, nur Arbeitsspeicher, nie im Abhol-Fach; alle Pässe da:
+	  sessionPass.fallbackAmount Fossilien).
+	- "Alle überspringen" (Robux, Produkt PlaytimeSkipAll): Remote Playtime.SkipAll öffnet das Kauf-Fenster,
+	  die Gutschrift ruft PlaytimeService.skipAll (Sekunden der Sitzung auf die letzte Stufe).
+	- Gratis-Dinos werden nicht mehr für den Rebirth gemerkt (Dinos bleiben beim Rebirth).
+
 	Regeln (Konfig: src/shared/Config/PlaytimeRewards.luau, Doku: docs/systeme/PlaytimeRewards.md):
-	- Pro UTC-Tag (os.time() // dayLengthSeconds) gibt es nach `minutes` Minuten AKTIVER Spielzeit je eine
+	- (bis Welle E) Pro UTC-Tag (os.time() // dayLengthSeconds) gibt es nach `minutes` Minuten AKTIVER Spielzeit je eine
 	  Belohnung (PlaytimeRewards.rewards). Aktiv = Eingabe (Remote Playtime.Activity) oder Bewegung des
 	  HumanoidRootPart (Server prüft selbst) in den letzten `afkSeconds`.
 	- Der Zähler setzt sich nur beim Wechsel des UTC-Tages zurück, nicht beim Neubeitritt. Wer über
@@ -36,9 +50,11 @@
 	  PlaytimeService.addMailboxEntry(profile, entry): boolean   Welle B 08.12.2026: Dino-Eintrag ins Abhol-Fach, NUR
 	                                                       im Data.update-Callback (Wochen-Champion, LeaderboardService)
 	  PlaytimeService.notify(player, messages?)            Welle B 08.12.2026: Stand + Meldungen an den Client
+	  PlaytimeService.canSkipAll(player): (boolean, code)  Welle E 08.12.2026: "Alle überspringen" möglich?
+	  PlaytimeService.skipAll(player): (boolean, code)     Welle E 08.12.2026: Kauf-Gutschrift, wartet nie
 
 	Remotes (System "Playtime", über Shared.Net): State (Server -> Client), GetState (Func), Claim (Func),
-	Activity (Client -> Server). Felder: docs/systeme/PlaytimeRewards.md.
+	Activity (Client -> Server), SkipAll (Func, Welle E). Felder: docs/systeme/PlaytimeRewards.md.
 ]]
 
 local Players = game:GetService("Players")
@@ -90,7 +106,16 @@ local function isIdString(value: any): boolean
 end
 
 local ENABLED = PlaytimeRewards.enabled ~= false
-local DAY_LENGTH = math.max(math.floor(num(PlaytimeRewards.dayLengthSeconds, 86400)), 60)
+-- Welle E 08.12.2026: Sitzung statt UTC-Tag (PlaytimeRewards.session)
+local SESSION_CONFIG: any = if type(PlaytimeRewards.session) == "table" then PlaytimeRewards.session else {}
+local RESUME_SECONDS = math.max(math.floor(num(SESSION_CONFIG.resumeSeconds, 30 * 60)), 0)
+--- Deckel der Sitzungs-Sekunden; validateRewards hebt ihn mindestens auf die letzte Stufe.
+local sessionMaxSeconds = math.max(math.floor(num(SESSION_CONFIG.maxSeconds, 24 * 60 * 60)), 60)
+--- Erlaubte Uhren-Abweichung zwischen Servern beim Weitermachen (lastSeen in der Zukunft).
+local CLOCK_SKEW_SECONDS = 120
+--- AFK (keine neuen Sekunden): lastSeen höchstens so oft stempeln (ein Drittel von resumeSeconds, mindestens das
+--- Speicher-Intervall). So bleibt die Sitzung auch nach einem Absturz erhalten, ohne alle 30 s ein Data.update.
+local STAMP_INTERVAL = math.max(RESUME_SECONDS / 3, num(PlaytimeRewards.saveIntervalSeconds, 30), 5)
 local AFK_SECONDS = math.max(num(PlaytimeRewards.afkSeconds, 300), 10)
 local BOOST_PREFIX: string = if type(PlaytimeRewards.boostPotionPrefix) == "string"
 	then PlaytimeRewards.boostPotionPrefix
@@ -145,6 +170,10 @@ type Reward = {
 	passKey: string?,
 	seconds: number?,
 	amount: number?,
+	--- Welle E 08.12.2026: "Coins": so viele Sekunden Pet-Einkommen, wenn das mehr ist als amount.
+	petSeconds: number?,
+	--- Welle E 08.12.2026: grosses Feld ("OP") in der Leiste.
+	big: boolean?,
 }
 
 local rewards: { Reward } = {}
@@ -198,9 +227,26 @@ local function checkReward(raw: any): (Reward?, string?)
 			return nil, "amount fehlt oder ungültig"
 		end
 		reward.amount = raw.amount
+	elseif kind == "Coins" then
+		-- Welle E 08.12.2026: Münzen, amount oder petSeconds × Pet-Münzen/s (der grössere Wert)
+		if not isInteger(raw.amount) or raw.amount < 1 or raw.amount > MAX_ENTRY_AMOUNT then
+			return nil, "amount fehlt oder ungültig"
+		end
+		if raw.petSeconds ~= nil and (not isInteger(raw.petSeconds) or raw.petSeconds < 0 or raw.petSeconds > 86400) then
+			return nil, "petSeconds muss eine ganze Zahl von 0 bis 86400 sein"
+		end
+		reward.amount = raw.amount
+		reward.petSeconds = raw.petSeconds
+	elseif kind == "SessionPass" then
+		-- Welle E 08.12.2026: zufälliger Gamepass für die Sitzung (MonetizationService.grantSessionPass)
+		local config = PlaytimeRewards.sessionPass
+		if type(config) ~= "table" or type(config.pool) ~= "table" or #config.pool == 0 then
+			return nil, "sessionPass.pool fehlt oder ist leer"
+		end
 	else
 		return nil, `unbekannte Art {tostring(kind)}`
 	end
+	reward.big = raw.big == true
 	return reward, nil
 end
 
@@ -226,6 +272,11 @@ local function validateRewards()
 	table.sort(rewards, function(a: Reward, b: Reward): boolean
 		return a.minutes < b.minutes
 	end)
+	-- Welle E 08.12.2026: der Sitzungs-Deckel reicht immer bis zur letzten Stufe
+	local last = rewards[#rewards]
+	if last ~= nil then
+		sessionMaxSeconds = math.max(sessionMaxSeconds, last.minutes * 60)
+	end
 end
 
 --- Münzen-Wirtschaft 08.12.2026: Meilensteine über ALLE Tage (PlaytimeRewards.milestones). Heute nur Art "Unlock".
@@ -495,11 +546,34 @@ local function entryKey(entry: any): string
 	return `{tostring(entry.kind)}|{tostring(entry.rarity or entry.potionId or entry.passKey or "")}{returned}{champion}`
 end
 
+--- Welle E 08.12.2026: Münzen einer "Coins"-Belohnung: amount oder petSeconds × Pet-Münzen/s (CompanionService,
+--- gedeckelt), der grössere Wert. Ohne Spieler oder CompanionService: amount. Wartet nie.
+local function coinsFor(reward: Reward, player: Player?): number
+	local base = math.floor(num(reward.amount, 0))
+	local petSeconds = num(reward.petSeconds, 0)
+	if player == nil or petSeconds <= 0 then
+		return base
+	end
+	local companions = getService("CompanionService")
+	if companions and type(companions.getCoinsPerSecond) == "function" then
+		local ok, rate = pcall(companions.getCoinsPerSecond, player)
+		if ok and type(rate) == "number" and rate == rate and rate > 0 and rate < math.huge then
+			return math.min(math.max(base, math.floor(rate * petSeconds)), MAX_ENTRY_AMOUNT)
+		end
+	end
+	return base
+end
+
 --- Shop-Ausbau 08.12.2026: `factor` = Gamepass "Spielzeit-Belohnungen ×2" (ganze Zahl >= 1): Dinos zählen
---- mehrfach, Trank/Boost-Zeit und Fossilien werden multipliziert.
-local function rewardToEntry(reward: Reward, factor: number?): { [string]: any }
+--- mehrfach, Trank/Boost-Zeit, Fossilien und (Welle E) Münzen werden multipliziert. Der Sitzungs-Pass nicht.
+--- Welle E 08.12.2026: `player` für "Coins" (Pet-Einkommen zum Zeitpunkt des Abholens bzw. Verschiebens).
+local function rewardToEntry(reward: Reward, factor: number?, player: Player?): { [string]: any }
 	local f = math.clamp(math.floor(num(factor, 1)), 1, 10)
-	if reward.kind == "Dino" then
+	if reward.kind == "SessionPass" then
+		return { kind = "SessionPass" }
+	elseif reward.kind == "Coins" then
+		return { kind = "Coins", amount = math.min(coinsFor(reward, player) * f, MAX_ENTRY_AMOUNT) }
+	elseif reward.kind == "Dino" then
 		return { kind = "Dino", rarity = reward.rarity, count = f }
 	elseif reward.kind == "Potion" then
 		return { kind = "Potion", potionId = reward.potionId, seconds = num(reward.seconds, 0) * f }
@@ -512,12 +586,16 @@ end
 --- Legt `entry` ins Abhol-Fach `list` (gleichartiger Eintrag wird zusammengelegt). Ändert `list`.
 --- false = Fach voll (mailboxMax Einträge und kein gleichartiger).
 local function mergeEntry(list: { any }, entry: { [string]: any }): boolean
+	-- Welle E 08.12.2026: der Sitzungs-Pass kommt nie ins Abhol-Fach (gilt nur auf dem Server, nicht speicherbar)
+	if entry.kind == "SessionPass" then
+		return false
+	end
 	local key = entryKey(entry)
 	for _, existing in list do
 		if type(existing) == "table" and entryKey(existing) == key then
 			if entry.kind == "Dino" then
 				existing.count = math.min(math.floor(num(existing.count, 0)) + math.floor(num(entry.count, 1)), ENTRY_MAX_COUNT)
-			elseif entry.kind == "Currency" then
+			elseif entry.kind == "Currency" or entry.kind == "Coins" then
 				existing.amount = math.min(math.floor(num(existing.amount, 0)) + math.floor(num(entry.amount, 0)), MAX_ENTRY_AMOUNT)
 			else
 				existing.seconds =
@@ -605,14 +683,8 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 				return delivered, if code == "inventoryFull" then "inventoryFull" else "failed"
 			end
 			delivered += 1
-			-- mega fast-paced 08.12.2026: Gratis-Dino merken (kommt beim nächsten Rebirth zurück in den Briefkasten).
-			-- Schon einmal zurückgekommene (returned) nicht wieder: sie überleben genau EINEN Rebirth.
-			if entry.returned ~= true and not isChampion then
-				local okGift, giftErr = pcall(Data.addRebirthGifts, player, { uid })
-				if not okGift then
-					warn(`[PlaytimeService] addRebirthGifts für {player.Name}: {giftErr}`)
-				end
-			end
+			-- Welle E 08.12.2026: Gratis-Dinos werden nicht mehr gemerkt (Data.addRebirthGifts). Alle Dinos bleiben
+			-- beim Rebirth; vorher kamen Gratis-Dinos nach dem Rebirth zurück in den Briefkasten.
 			table.insert(
 				messages,
 				text(if isNew == true then "gotDinoNew" else "gotDino", {
@@ -676,6 +748,65 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 			text("gotCurrency", { amount = Luck.formatInteger(amount), currency = Economy.currency.displayName })
 		)
 		return 1, nil
+	elseif kind == "Coins" then
+		-- Welle E 08.12.2026: Münzen (Hauptwährung), Grund "playtime" (Bestenliste/Statistik)
+		local amount = math.floor(num(entry.amount, 0))
+		if amount < 1 then
+			return 0, "failed"
+		end
+		local _, err = Data.addCoins(player, amount, "playtime")
+		if err ~= nil then
+			warn(`[PlaytimeService] addCoins({amount}) für {player.Name}: {tostring(err)}`)
+			return 0, "failed"
+		end
+		table.insert(messages, text("gotCoins", { amount = Luck.formatInteger(amount) }))
+		return 1, nil
+	elseif kind == "SessionPass" then
+		-- Welle E 08.12.2026: zufälliger Gamepass bis zum Verlassen des Servers (nur Arbeitsspeicher,
+		-- MonetizationService). Doppelt verhindert: claimed der Sitzung (claimReward) und state.sessionPass dort.
+		-- STUDIO-TEST: 60-Min.-Belohnung (minutes im Studio auf 1) holen: Pass wirkt sofort, Shop zeigt "(Sitzung)",
+		-- nach Rejoin ist er weg und die Belohnung bleibt abgeholt (kein zweiter Pass).
+		local config = PlaytimeRewards.sessionPass or {}
+		local fallback = math.max(math.floor(num(config.fallbackAmount, 0)), 0)
+		local service = getService("MonetizationService")
+		local key: string? = nil
+		local code: string? = "notReady"
+		if service and type(service.grantSessionPass) == "function" then
+			local ok, resultKey, resultCode = pcall(service.grantSessionPass, player, config.pool)
+			if ok then
+				key, code = resultKey, resultCode
+			else
+				warn(`[PlaytimeService] grantSessionPass für {player.Name}: {resultKey}`)
+				code = "failed"
+			end
+		end
+		if key ~= nil then
+			local pass = Monetization.gamepassByKey and Monetization.gamepassByKey[key]
+			table.insert(messages, text("gotSessionPass", { name = if pass then pass.displayName else key }))
+			flags.refreshDraw = true
+			return 1, nil
+		end
+		if code == "noneLeft" or code == "alreadyActive" then
+			-- alle Pässe schon da (oder schon ein Sitzungs-Pass aktiv): Ersatz in Fossilien
+			if fallback < 1 then
+				return 1, nil
+			end
+			local ok, success, err = pcall(Data.addCurrency, player, fallback)
+			if not ok or success ~= true then
+				warn(`[PlaytimeService] Ersatz-Fossilien für {player.Name}: {if ok then tostring(err) else tostring(success)}`)
+				return 0, "failed"
+			end
+			table.insert(
+				messages,
+				text(
+					"gotSessionPassFallback",
+					{ amount = Luck.formatInteger(fallback), currency = Economy.currency.displayName }
+				)
+			)
+			return 1, nil
+		end
+		-- "notReady" (Besitz-Abfrage läuft noch) oder Fehler: nicht abhaken, später nochmal
+		return 0, "failed"
 	end
 	warn(`[PlaytimeService] Unbekannte Art im Abhol-Fach: {tostring(kind)}`)
 	return 0, "failed"
@@ -695,6 +826,8 @@ type PlayerState = {
 	lastActivity: number,
 	lastMoveCheck: number,
 	lastFlush: number,
+	--- Welle E 08.12.2026: os.clock() des letzten lastSeen-Stempels im Profil
+	lastStamp: number,
 	lastSync: number,
 	lastPosition: Vector3?,
 	afk: boolean,
@@ -722,6 +855,7 @@ local function newState(player: Player): PlayerState
 		lastActivity = now,
 		lastMoveCheck = now,
 		lastFlush = now,
+		lastStamp = now,
 		lastSync = now,
 		lastPosition = nil,
 		afk = false,
@@ -742,82 +876,113 @@ local function getProfile(player: Player): any
 	return nil
 end
 
-local function currentDay(): number
-	return os.time() // DAY_LENGTH
-end
-
 local function isClaimed(profile: any, minutes: number): boolean
 	return type(profile.playtime.claimed) == "table" and table.find(profile.playtime.claimed, minutes) ~= nil
 end
 
---- Aktive Sekunden des Tages: Profil + noch nicht geschriebene.
+--- Aktive Sekunden der Sitzung: Profil + noch nicht geschriebene.
 local function totalSeconds(profile: any, st: PlayerState): number
 	return math.floor(num(profile.playtime.seconds, 0) + st.pending)
 end
 
---- Schreibt die gezählten ganzen Sekunden ins Profil (Data.update, wartet nie).
-local function flush(player: Player, st: PlayerState)
+--[[
+	Schreibt die gezählten ganzen Sekunden ins Profil (Data.update, wartet nie).
+	Welle E 08.12.2026: setzt dabei playtime.lastSeen = os.time() (Sitzung weiterführen beim Wiederkommen).
+	`stamp` = true schreibt lastSeen auch ohne neue Sekunden (AFK, Verlassen, regelmässiges Speichern).
+]]
+local function flush(player: Player, st: PlayerState, stamp: boolean?)
 	st.lastFlush = os.clock()
-	local whole = math.floor(st.pending)
-	if whole <= 0 then
+	local whole = math.max(math.floor(st.pending), 0)
+	if whole <= 0 and stamp ~= true then
 		return
 	end
+	local now = os.time()
 	local ok, applied = Data.update(player, function(p: any)
 		local playtime = p.playtime
-		playtime.seconds = math.clamp(math.floor(num(playtime.seconds, 0)) + whole, 0, DAY_LENGTH)
-		-- Münzen-Wirtschaft 08.12.2026: Spielzeit über alle Tage (Meilensteine, z. B. Auto-Ziehen nach 60 Min.)
-		playtime.total = math.clamp(math.floor(num(playtime.total, 0)) + whole, 0, 9007199254740991)
+		if whole > 0 then
+			playtime.seconds = math.clamp(math.floor(num(playtime.seconds, 0)) + whole, 0, sessionMaxSeconds)
+			-- Münzen-Wirtschaft 08.12.2026: Spielzeit über alle Tage (Meilensteine)
+			playtime.total = math.clamp(math.floor(num(playtime.total, 0)) + whole, 0, 9007199254740991)
+		end
+		playtime.lastSeen = now
 		return true
 	end)
 	if ok and applied == true then
 		st.pending -= whole
+		st.lastStamp = os.clock()
 	end
 end
 
 --[[
-	Tageswechsel (UTC): verdiente, nicht abgeholte Belohnungen des alten Tages ins Abhol-Fach, dann
-	Zähler zurücksetzen. Unteilbar (ein Data.update). Rückgabe: true, wenn gewechselt wurde.
-	Ein Profil-Tag in der Zukunft (Server-Uhren) wird nie zurückgesetzt.
+	Welle E 08.12.2026: Sitzung prüfen (nur beim Laden des Profils, kein Wechsel während des Spielens).
+	- Weiter in derselben Sitzung, wenn playtime.lastSeen höchstens session.resumeSeconds zurückliegt (kurzer
+	  Rejoin, Serverwechsel, Absturz): Sekunden und Abgeholtes bleiben. So bringt Neu-Beitreten nichts.
+	- Sonst neue Sitzung (playtime.day = os.time()): verdiente, nicht abgeholte Belohnungen der alten Sitzung
+	  kommen ins Abhol-Fach (ausser dem Sitzungs-Pass), dann seconds = 0, claimed = {}.
+	- Fehlt lastSeen (Profil von vor Welle E, UTC-Tag-Stufen): neue Sitzung; die alten Sekunden und Haken werden
+	  mit der neuen Tabelle verrechnet (gleiche minutes-Werte, bereit und nicht abgeholt -> Abhol-Fach).
+	Unteilbar (ein Data.update). Rückgabe: true = neue Sitzung begonnen.
+	STUDIO-TEST: resumeSeconds = 60: 5 Min. spielen, verlassen, nach 30 s wieder beitreten -> Zähler läuft weiter;
+	nach 2 Min. -> neue Sitzung, nicht abgeholte Belohnungen im Abhol-Fach.
 ]]
-local function ensureDay(player: Player, st: PlayerState, messages: { string }?): boolean
+local function ensureSession(player: Player, st: PlayerState, messages: { string }?): boolean
 	local profile = getProfile(player)
 	if profile == nil then
 		return false
 	end
-	local today = currentDay()
-	if num(profile.playtime.day, 0) >= today then
+	local now = os.time()
+	local playtime = profile.playtime
+	local sessionId = num(playtime.day, 0)
+	local lastSeen = playtime.lastSeen
+	if
+		type(lastSeen) == "number"
+		and sessionId > 0
+		and RESUME_SECONDS > 0
+		and now - lastSeen <= RESUME_SECONDS
+		and now - lastSeen >= -CLOCK_SKEW_SECONDS
+	then
 		return false
 	end
-	-- Bisher gezählte Sekunden gehören zum alten Tag.
-	flush(player, st)
+	-- Einträge vorher bauen (Münzen mit dem Pet-Einkommen von jetzt), im Callback nur noch prüfen und eintragen.
 	local factor = rewardFactor(player) -- Shop-Ausbau 08.12.2026
+	local seconds = num(playtime.seconds, 0)
+	local entries: { { minutes: number, entry: { [string]: any } } } = {}
+	if sessionId > 0 then
+		for _, reward in rewards do
+			if reward.kind ~= "SessionPass" and seconds >= reward.minutes * 60 and not isClaimed(profile, reward.minutes) then
+				table.insert(entries, { minutes = reward.minutes, entry = rewardToEntry(reward, factor, player) })
+			end
+		end
+	end
 	local moved = 0
 	local lost = 0
 	local ok, applied = Data.update(player, function(p: any)
-		local playtime = p.playtime
-		if num(playtime.day, 0) >= today then
+		local pt = p.playtime
+		if num(pt.day, 0) ~= sessionId then
 			return false
 		end
-		if num(playtime.day, 0) > 0 then
-			local seconds = num(playtime.seconds, 0)
-			for _, reward in rewards do
-				if seconds >= reward.minutes * 60 and table.find(playtime.claimed, reward.minutes) == nil then
-					if mergeEntry(p.mailbox, rewardToEntry(reward, factor)) then
-						moved += 1
-					else
-						lost += 1
-					end
-				end
+		if type(p.mailbox) ~= "table" then
+			p.mailbox = {}
+		end
+		for _, item in entries do
+			if type(pt.claimed) == "table" and table.find(pt.claimed, item.minutes) ~= nil then
+				continue
+			end
+			if mergeEntry(p.mailbox, item.entry) then
+				moved += 1
+			else
+				lost += 1
 			end
 		end
-		playtime.day = today
-		playtime.seconds = 0
-		playtime.claimed = {}
+		pt.day = now
+		pt.seconds = 0
+		pt.claimed = {}
+		pt.lastSeen = now
 		return true
 	end)
 	st.pending = 0
 	if lost > 0 then
-		warn(`[PlaytimeService] {player.Name}: Abhol-Fach voll ({MAILBOX_MAX}) – {lost} Belohnung(en) vom alten Tag verfallen.`)
+		warn(`[PlaytimeService] {player.Name}: Abhol-Fach voll ({MAILBOX_MAX}) – {lost} Belohnung(en) der alten Sitzung verfallen.`)
 	end
 	if moved > 0 then
 		-- nach dem laufenden (unteilbaren) Abschnitt speichern
@@ -825,13 +990,13 @@ local function ensureDay(player: Player, st: PlayerState, messages: { string }?)
 			pcall(Data.saveNow, player)
 		end)
 		if messages then
-			table.insert(messages, text("movedToMailbox"))
+			table.insert(messages, text("movedToMailboxSession"))
 		end
 	end
 	return ok and applied == true
 end
 
---- Meldet einmal pro Tag und Belohnung, dass sie bereit ist. Rückgabe: Texte der neu bereiten.
+--- Meldet einmal pro Sitzung und Belohnung, dass sie bereit ist (Welle E 08.12.2026: Sitzung statt Tag). Rückgabe: Texte der neu bereiten.
 local function collectNewlyReady(player: Player, st: PlayerState): { string }
 	local labels: { string } = {}
 	if not ENABLED then
@@ -928,6 +1093,67 @@ end
 -- Stand für den Client
 ---------------------------------------------------------------------------
 
+--- Welle E 08.12.2026: Preis eines Dev-Products aus Config/Monetization (nur Anzeige). 0 = unbekannt.
+local function productPrice(key: string): number
+	local byKey = Monetization.productByKey
+	local product = if type(byKey) == "table" then byKey[key] else nil
+	return if product then math.max(math.floor(num(product.priceRobux, 0)), 0) else 0
+end
+
+local function skipAllConfig(): (boolean, string)
+	local config = PlaytimeRewards.skipAll
+	if type(config) ~= "table" or config.enabled == false then
+		return false, "PlaytimeSkipAll"
+	end
+	return true, if type(config.productKey) == "string" then config.productKey else "PlaytimeSkipAll"
+end
+
+--- Welle E 08.12.2026: Sekunden, ab denen alle Belohnungen der Sitzung bereit sind (letzte Stufe).
+local function lastRewardSeconds(): number
+	local last = rewards[#rewards]
+	return if last then last.minutes * 60 else 0
+end
+
+--- Welle E 08.12.2026: true, wenn mindestens eine Belohnung der Sitzung weder abgeholt noch bereit ist.
+local function hasLockedReward(profile: any, st: PlayerState): boolean
+	local total = totalSeconds(profile, st)
+	for _, reward in rewards do
+		if not isClaimed(profile, reward.minutes) and total < reward.minutes * 60 then
+			return true
+		end
+	end
+	return false
+end
+
+--- Welle E 08.12.2026: Knopf "Alle überspringen" (Robux) für Playtime.State.skipAll.
+local function buildSkipAll(_player: Player, st: PlayerState, profile: any): { [string]: any }
+	local enabled, productKey = skipAllConfig()
+	local price = productPrice(productKey)
+	return {
+		enabled = enabled and ENABLED,
+		available = enabled and ENABLED and hasLockedReward(profile, st),
+		productKey = productKey,
+		price = price,
+		label = text("skipAllLabel"),
+		priceText = text("skipAllPrice", { price = Luck.formatInteger(price) }),
+	}
+end
+
+--- Welle E 08.12.2026: Gamepass der Sitzung (MonetizationService.getSessionPass) für Playtime.State.sessionPass.
+local function buildSessionPass(player: Player): { [string]: any }?
+	local service = getService("MonetizationService")
+	if service == nil or type(service.getSessionPass) ~= "function" then
+		return nil
+	end
+	local ok, key = pcall(service.getSessionPass, player)
+	if not ok or type(key) ~= "string" then
+		return nil
+	end
+	local pass = Monetization.gamepassByKey and Monetization.gamepassByKey[key]
+	local name = if pass then pass.displayName else key
+	return { key = key, name = name, text = text("sessionPassActive", { name = name }), hint = text("sessionPassLost") }
+end
+
 local function buildState(player: Player, st: PlayerState?): { [string]: any }
 	local profile = getProfile(player)
 	if profile == nil or st == nil or not st.ready then
@@ -953,7 +1179,19 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 				nextReward = reward
 			end
 		end
-		table.insert(list, { minutes = reward.minutes, label = reward.label, kind = reward.kind, status = status })
+		-- Welle E 08.12.2026: big = grosses Feld ("OP"), statusText fertig für die Leiste
+		table.insert(list, {
+			minutes = reward.minutes,
+			label = reward.label,
+			kind = reward.kind,
+			status = status,
+			big = reward.big == true,
+			statusText = if status == "claimed"
+				then text("statusClaimed")
+				elseif status == "ready" then text("statusReady")
+				else nil,
+			remaining = if status == "locked" then math.max(reward.minutes * 60 - total, 0) else 0,
+		})
 	end
 	local day = num(playtime.day, 0)
 	-- Münzen-Wirtschaft 08.12.2026: Meilensteine über alle Tage (z. B. Auto-Ziehen gratis nach 60 Min.)
@@ -995,7 +1233,13 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 		nextIn = if nextReward then math.max(nextReward.minutes * 60 - total, 0) else nil,
 		mailboxCount = countMailbox(profile),
 		rewardMultiplier = rewardFactor(player), -- Shop-Ausbau 08.12.2026: Gamepass "Spielzeit-Belohnungen ×2"
-		dayEndsIn = math.max((day + 1) * DAY_LENGTH - os.time(), 0),
+		-- Welle E 08.12.2026: Sitzung statt UTC-Tag. dayEndsIn fällt weg (kein Tageswechsel mehr).
+		sessionId = day, -- = day (Server-Unixzeit des Sitzungsbeginns)
+		resumeSeconds = RESUME_SECONDS,
+		title = text("sessionTitle"),
+		allDoneText = text("allDoneSession"),
+		skipAll = buildSkipAll(player, st, profile),
+		sessionPass = buildSessionPass(player),
 		serverTime = os.time(),
 	}
 end
@@ -1086,7 +1330,7 @@ local function deliverMailbox(player: Player, messages: { string }, flags: Flags
 	return anyDelivered, blocked
 end
 
---- Eine Belohnung des laufenden Tages abholen (wartet nie). Rückgabe: nil = Erfolg, sonst Fehlercode.
+--- Eine Belohnung der laufenden Sitzung abholen (wartet nie). Rückgabe: nil = Erfolg, sonst Fehlercode.
 local function claimReward(player: Player, st: PlayerState, reward: Reward, messages: { string }, flags: Flags): string?
 	local profile = getProfile(player)
 	if profile == nil then
@@ -1099,7 +1343,8 @@ local function claimReward(player: Player, st: PlayerState, reward: Reward, mess
 	if totalSeconds(profile, st) < reward.minutes * 60 then
 		return "notReady"
 	end
-	local entry = rewardToEntry(reward, rewardFactor(player)) -- Shop-Ausbau 08.12.2026: ×2-Gamepass
+	-- Shop-Ausbau 08.12.2026: ×2-Gamepass. Welle E 08.12.2026: player für "Coins" (Pet-Einkommen)
+	local entry = rewardToEntry(reward, rewardFactor(player), player)
 
 	if entry.kind == "Dino" and Data.getFreeSlots(player) < 1 then
 		-- Inventar voll: ins Abhol-Fach und abhaken in EINEM Schritt.
@@ -1179,10 +1424,7 @@ function PlaytimeService.claim(player: Player, what: any): { [string]: any }
 	end
 
 	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
-	local dayMessages: { string } = {}
-	if ensureDay(player, st, dayMessages) then
-		table.insert(dayMessages, 1, text("newDay"))
-	end
+	-- Welle E 08.12.2026: kein Tageswechsel mehr (Sitzung wird nur beim Laden geprüft)
 	flush(player, st)
 
 	local flags: Flags = { refreshDraw = false }
@@ -1242,9 +1484,6 @@ function PlaytimeService.claim(player: Player, what: any): { [string]: any }
 	if anyOk then
 		saveSoon(player)
 	end
-	for index, message in dayMessages do
-		table.insert(granted, index, message)
-	end
 	local code = problem or (if anyOk then "ok" else "nothing")
 	return makeResult(anyOk, code, granted, buildState(player, st))
 end
@@ -1271,6 +1510,25 @@ function PlaytimeService.getOddsLines(player: Player): { string }
 					`{reward.label} ({reward.minutes} Min.): Seltenheit {rarityName(rarity)}, eine von {n} Arten (je 1 zu {n}), Variante normal.`
 				)
 			end
+		elseif reward.kind == "SessionPass" then
+			-- Welle E 08.12.2026: gleich wahrscheinlich unter den Pässen des Pools, die der Spieler noch nicht hat
+			local config = PlaytimeRewards.sessionPass or {}
+			local names: { string } = {}
+			for _, key in (if type(config.pool) == "table" then config.pool else {}) do
+				local pass = Monetization.gamepassByKey and Monetization.gamepassByKey[key]
+				table.insert(names, if pass then pass.displayName else tostring(key))
+			end
+			local fallback = math.floor(num(config.fallbackAmount, 0))
+			table.insert(
+				lines,
+				`{reward.label} ({reward.minutes} Min.): ein zufälliger Gamepass, den du noch nicht hast, alle gleich wahrscheinlich ({table.concat(names, ", ")}). Gilt bis du den Server verlässt. Hast du alle: {fallback} {Economy.currency.displayName}.`
+			)
+		elseif reward.kind == "Coins" then
+			-- Welle E 08.12.2026
+			table.insert(
+				lines,
+				`{reward.label} ({reward.minutes} Min.): fest, {Luck.formatInteger(num(reward.amount, 0))} Münzen oder {math.floor(num(reward.petSeconds, 0))} s Pet-Einkommen (der grössere Wert), kein Zufall.`
+			)
 		else
 			table.insert(lines, `{reward.label} ({reward.minutes} Min.): fest, kein Zufall.`)
 		end
@@ -1382,8 +1640,62 @@ function PlaytimeService.notify(player: Player, messages: { string }?)
 	pushState(player, st, nil, if messages and #messages > 0 then messages else nil)
 end
 
+--[[
+	Welle E 08.12.2026: Darf "Alle überspringen" gekauft werden? Wartet nie.
+	Rückgabe: (true, "ok") oder (false, Code): "skipAllDisabled" (aus), "notLoaded", "skipAllNotNeeded" (jede
+	Belohnung der Sitzung ist schon bereit oder abgeholt). MonetizationService prüft das vor dem Kauf-Fenster.
+]]
+function PlaytimeService.canSkipAll(player: Player): (boolean, string)
+	local enabled = skipAllConfig()
+	if not ENABLED or not enabled then
+		return false, "skipAllDisabled"
+	end
+	local st = states[player]
+	if st == nil or not st.ready or not Data.isLoaded(player) then
+		return false, "notLoaded"
+	end
+	local profile = getProfile(player)
+	if profile == nil then
+		return false, "notLoaded"
+	end
+	if not hasLockedReward(profile, st) then
+		return false, "skipAllNotNeeded"
+	end
+	return true, "ok"
+end
+
+--[[
+	Welle E 08.12.2026: "Alle überspringen" ausführen (nach dem Robux-Kauf, MonetizationService-Gutschrift).
+	Setzt die Sekunden der Sitzung auf die letzte Stufe: alle Belohnungen sind sofort abholbar (auch der
+	Sitzungs-Pass). Die Spielzeit über alle Tage (playtime.total) zählt das NICHT mit. WARTET NIE (Kauf-Gutschrift).
+	Rückgabe: (true, "ok") oder (false, Code wie canSkipAll). Bei false erstattet MonetizationService.
+	STUDIO-TEST: Produkt PlaytimeSkipAll im Studio kaufen: alle Felder "Abholen", danach "Alle abholen" gibt alles.
+]]
+function PlaytimeService.skipAll(player: Player): (boolean, string)
+	local can, code = PlaytimeService.canSkipAll(player)
+	if not can then
+		return false, code
+	end
+	local st = states[player] :: PlayerState
+	flush(player, st, true)
+	local target = lastRewardSeconds()
+	local ok, applied = Data.update(player, function(p: any)
+		local playtime = p.playtime
+		playtime.seconds = math.clamp(math.max(math.floor(num(playtime.seconds, 0)), target), 0, sessionMaxSeconds)
+		playtime.lastSeen = os.time()
+		return true
+	end)
+	if not ok or applied ~= true then
+		return false, "notLoaded"
+	end
+	local newlyReady = collectNewlyReady(player, st)
+	pushState(player, st, if #newlyReady > 0 then newlyReady else nil, { text("skipAllDone") })
+	-- kein saveSoon: Data.processReceipt speichert nach der Gutschrift selbst
+	return true, "ok"
+end
+
 ---------------------------------------------------------------------------
--- Takt: zählen, AFK, Tageswechsel, Speichern, Abgleich
+-- Takt: zählen, AFK, Speichern, Abgleich
 ---------------------------------------------------------------------------
 
 local function getRootPosition(player: Player): Vector3?
@@ -1428,14 +1740,9 @@ local function tickPlayer(player: Player, st: PlayerState, now: number)
 		dirty = true
 	end
 
-	-- Tageswechsel live (Mitternacht UTC)
-	-- STUDIO-TEST: mit dayLengthSeconds = 300 prüfen: Leiste springt live um, nicht abgeholte Stufen liegen
-	-- danach im Abhol-Fach (genau einmal), Countdown "Neue in" stimmt.
+	-- Welle E 08.12.2026: kein Tageswechsel mehr. Die Sitzung läuft, bis der Spieler länger als
+	-- session.resumeSeconds weg ist (geprüft beim nächsten Laden, ensureSession).
 	local messages: { string } = {}
-	if ensureDay(player, st, messages) then
-		table.insert(messages, 1, text("newDay"))
-		dirty = true
-	end
 
 	if ENABLED and not afk then
 		st.pending += dt
@@ -1451,7 +1758,9 @@ local function tickPlayer(player: Player, st: PlayerState, now: number)
 	end
 
 	if now - st.lastFlush >= SAVE_INTERVAL then
-		flush(player, st)
+		-- Welle E 08.12.2026: ohne neue Sekunden (AFK) lastSeen nur alle STAMP_INTERVAL stempeln (Absturz: Sitzung
+		-- bleibt erhalten, weil der Stempel höchstens resumeSeconds / 3 alt ist)
+		flush(player, st, now - st.lastStamp >= STAMP_INTERVAL)
 	end
 
 	if dirty or #messages > 0 or now - st.lastSync >= SYNC_INTERVAL then
@@ -1487,7 +1796,11 @@ local function onProfileLoaded(player: Player)
 	st.afk = false
 
 	local messages: { string } = {}
-	ensureDay(player, st, messages)
+	-- Welle E 08.12.2026: Sitzung weiterführen oder neu beginnen (Schutz gegen Rejoin-Farm)
+	if not ensureSession(player, st, messages) then
+		-- weiter in derselben Sitzung: Zeitstempel sofort erneuern
+		flush(player, st, true)
+	end
 	-- Abhol-Fach beim Beitritt ausliefern, soweit Platz ist.
 	local flags: Flags = { refreshDraw = false }
 	local delivered = deliverMailbox(player, messages, flags)
@@ -1506,7 +1819,7 @@ end
 local function onProfileReleasing(player: Player)
 	local st = states[player]
 	if st and st.ready then
-		flush(player, st)
+		flush(player, st, true) -- Welle E 08.12.2026: lastSeen stempeln (Weitermachen beim Wiederkommen)
 	end
 end
 
@@ -1517,7 +1830,7 @@ end
 local function onPlayerRemoving(player: Player)
 	local st = states[player]
 	if st and st.ready and Data.isLoaded(player) then
-		flush(player, st)
+		flush(player, st, true)
 	end
 	states[player] = nil
 end
@@ -1553,6 +1866,33 @@ local function onGetState(player: Player): any
 	return payload
 end
 
+--- Welle E 08.12.2026: Knopf "Alle überspringen". Prüft und öffnet das Robux-Kauf-Fenster
+--- (MonetizationService.requestPurchase). Die Wirkung kommt erst mit der Kauf-Gutschrift (PlaytimeService.skipAll).
+--- Antwort: eigene Ablehnung { ok = false, code, message } oder die Antwort von MonetizationService.requestPurchase
+--- (code "oddsRequired" + odds beim ersten Druck, danach ok = true und das Roblox-Kauf-Fenster).
+local function onSkipAll(player: Player): any
+	if not Net.rateLimit(player, "Playtime.SkipAll", 1) then
+		return { ok = false, code = "tooFast", message = text("tooFast") }
+	end
+	local can, code = PlaytimeService.canSkipAll(player)
+	if not can then
+		return { ok = false, code = code, message = text(code) }
+	end
+	local _, productKey = skipAllConfig()
+	local service = getService("MonetizationService")
+	if service == nil or type(service.requestPurchase) ~= "function" then
+		return { ok = false, code = "skipAllDisabled", message = text("skipAllDisabled") }
+	end
+	local ok, result = pcall(service.requestPurchase, player, productKey)
+	if not ok or type(result) ~= "table" then
+		warn(`[PlaytimeService] SkipAll-Kauf für {player.Name}: {result}`)
+		return { ok = false, code = "failed", message = text("failed") }
+	end
+	-- Antwort von MonetizationService.requestPurchase durchreichen (z. B. "oddsRequired" mit odds: Chancen zeigen,
+	-- dann SkipAll nochmal aufrufen; ok = true: Kauf-Fenster offen)
+	return result
+end
+
 local function onClaim(player: Player, what: any): any
 	if not Net.rateLimit(player, "Playtime.Claim", CLAIM_RATE) then
 		return makeResult(false, "tooFast", {}, nil)
@@ -1576,6 +1916,7 @@ function PlaytimeService:Init()
 	remotes.GetState = Net.func(SYSTEM, "GetState")
 	remotes.Claim = Net.func(SYSTEM, "Claim")
 	remotes.Activity = Net.event(SYSTEM, "Activity")
+	remotes.SkipAll = Net.func(SYSTEM, "SkipAll") -- Welle E 08.12.2026
 end
 
 function PlaytimeService:Start()
@@ -1593,6 +1934,15 @@ function PlaytimeService:Start()
 		if not ok then
 			warn(`[PlaytimeService] Claim für {player.Name}: {payload}`)
 			return makeResult(false, "failed", {}, nil)
+		end
+		return payload
+	end
+	-- Welle E 08.12.2026: "Alle überspringen" (Robux)
+	remotes.SkipAll.OnServerInvoke = function(player: Player): any
+		local ok, payload = pcall(onSkipAll, player)
+		if not ok then
+			warn(`[PlaytimeService] SkipAll für {player.Name}: {payload}`)
+			return { ok = false, code = "failed", message = text("failed") }
 		end
 		return payload
 	end

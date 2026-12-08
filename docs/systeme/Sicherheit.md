@@ -482,6 +482,67 @@ Studio-Checkliste (zusätzlich):
 - [ ] H3: Pets ausrüsten, verlassen, nach 2 Min. beitreten: Meldung mit Rate × 120. Sofort neu beitreten: keine
       zweite Gutschrift.
 - [ ] H4: Pets ausrüsten, Rebirth, sofort verlassen und nach 1 Std. beitreten: 0 Münzen (keine Pets mehr).
+      Welle E: die Pets bleiben, darum jetzt Münzen mit der Rate auf Level 1 (kleinere von gespeicherter und
+      aktueller Rate).
+
+## 4f. Welle E (08.12.2026): Regel-Umbau Rebirth, Pets, Spielzeit
+
+Geprüft am Quelltext (kein Studio).
+
+**Rebirth unteilbar und gesperrt.** `ProfileOps.rebirth` prüft zuerst alles und ändert dann nur mit Zuweisungen,
+die nicht scheitern (Münzen 0, Level aller Dinos 1 / XP 0, Glück, Zonen, Serie, Trait-Angebot) in EINEM Schritt.
+Der RebirthService lehnt vorher ab (und prüft im nicht wartenden Teil nochmal):
+
+- Kampf (`BattleService.isInBattle`), Handel (`TradeService.isTrading`, `Data.isTradeBusy`, auch vorbereitet;
+  zusätzlich `ProfileOps.rebirth`: Dino mit `tradeId`),
+- Ziehung und **Pack-Kauf** (`DrawService.isDrawing`; neu: `markDrawActivity` schon beim Druck auf „Pack kaufen",
+  vor allen Prüfungen),
+- **offenes Robux-Kauf-Fenster** (`MonetizationService.isPurchasing`, Code `buying`, höchstens
+  `Monetization.purchaseBusySeconds` = 20 s nach dem Öffnen; abgebrochen → sofort frei). So landet eine
+  Kauf-Gutschrift nicht mitten im neuen Durchgang.
+
+**Überspringen / Neu würfeln (Robux).** Wirkung nur aus der `ProcessReceipt`-Gutschrift (wartet nie). Vor dem
+Kauf-Fenster prüft der Server (`blockedReason`): Glück schon am Deckel (`rebirthFillNotNeeded`), Guthaben voll
+(`rebirthFillFull`, `traitRerollFull`). Kommt die Gutschrift trotzdem unpassend an, wird sie als Guthaben im Profil
+gespeichert (`extra.Shop.luckFills` / `traitRerolls`), nie verloren. Das Remote schickt keine Werte, nur den Wunsch.
+
+**Sitzungs-Pass (Spielzeit 60 Min.).** Nur Arbeitsspeicher (`MonetizationService` PlayerState `sessionPass`),
+nie im Profil, nie im Abhol-Fach, nicht handelbar. Kein Duplikat: Stufe 60 steht in `playtime.claimed` der Sitzung,
+die über Rejoin hinweg weiterläuft; `grantSessionPass` gibt höchstens einen Pass pro Spieler und Server
+(`alreadyActive` → Ersatz-Fossilien) und erst, wenn der echte Gamepass-Besitz geladen ist (`notReady`, sonst würde
+ein gekaufter Pass gewürfelt). Der Pass schaltet keine dauerhaften Wirkungen frei (keine Inventar-/Pet-Plätze im
+Pool, `refreshEffects` zählt nur bestätigten Besitz über `ownsConfirmed`).
+
+**Spielzeit pro Sitzung – kein Gewinn durch Rejoin.** Die Sitzung läuft weiter, solange `playtime.lastSeen`
+höchstens `session.resumeSeconds` (30 Min.) alt ist; `lastSeen` stempelt der Server (`os.time()`; alle 30 s beim Zählen, AFK alle
+10 Min., beim Verlassen). Wer neu beitritt, behält Sekunden und Haken; eine neue Sitzung gibt es erst nach 30 Min. Pause.
+Uhren-Abweichung: `lastSeen` bis 120 s in der Zukunft gilt noch als dieselbe Sitzung, weiter weg als neue (ohne
+Vorteil, weil die alte dann ins Abhol-Fach geht und die neue bei 0 beginnt). „Alle überspringen" erhöht nur die
+Sekunden der laufenden Sitzung (Robux), nicht `playtime.total`.
+
+**EquipBest.** Der Client schickt nur einen Modus (`nil`/`"balanced"`/`"coins"`/`"luck"`, sonst
+`invalidArgument`). Der Server wählt nur aus `profile.dinos` des Spielers, ohne Dinos mit `tradeId`, und schreibt
+über denselben Weg wie `Equip` (Besitz, Doppelte, Plätze geprüft). Fremde UIDs sind darum unmöglich. Rate-Limit
+wie Equip (4/s).
+
+**Mehr Platz (Fossilien).** `Inventory.BuySlots` ohne Argument; Stufe, Preis und Plätze bestimmt der Server
+(`Draw.getSlotUpgrade`). `ProfileOps.buyInventorySlots` prüft Stufe (`stale` gegen Doppelklick), Deckel
+`MaxInventorySlots` und Guthaben und bucht in einem Schritt. Rate-Limit 1/s.
+
+**Pet-Glück.** Nur aus dem Profil (`CompanionService.getPetLuckPercent`), gedeckelt (100 %, Faktor ×2), zählt nicht
+für die Zonen.
+
+Studio-Checkliste (zusätzlich):
+
+- [ ] W1: Pack kaufen und im selben Moment Rebirth drücken: `drawing`. Robux-Fenster offen + Rebirth: `buying`.
+      Fenster abbrechen: Rebirth sofort möglich.
+- [ ] W2: Handel vorbereiten, Rebirth: `inTrade`. Kampf: `inBattle`.
+- [ ] W3: Spielzeit-Stufe 60 abholen, Remote `Claim(60)` doppelt feuern: ein Pass. Rejoin: Pass weg, Stufe
+      abgeholt, kein neuer Pass.
+- [ ] W4: Rejoin nach 1 Min.: Zähler läuft weiter, keine Stufe doppelt. Server wechseln: dito.
+- [ ] W5: Konsole `Companion.EquipBest:InvokeServer("x")` → `invalidArgument`; `EquipBest()` mit einem Dino im
+      Handel: dieser wird nicht ausgerüstet.
+- [ ] W6: `Inventory.BuySlots` zehnmal schnell: höchstens eine Stufe pro Sekunde, Preis jeweils die nächste Stufe.
 
 ## 5. Was offen bleibt
 

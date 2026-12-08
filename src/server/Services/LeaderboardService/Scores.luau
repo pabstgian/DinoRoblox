@@ -250,8 +250,8 @@ function Scores.snapshot(profile: any): Snapshot
 end
 
 --- Alle Allzeit-Werte. Schlüssel = Bestenlisten-ID (Config/Leaderboards.order).
---- Hinweis Rebirth: "Collection" fällt nach einem Rebirth (alle Dinos weg), "Level", "RarestDino" und die Zähler
---- bleiben.
+--- Hinweis Rebirth: Welle E 08.12.2026: alle Dinos bleiben beim Rebirth, darum bleibt "Collection". "Level" ist
+--- der höchste Level je erreicht (Profil), "RarestDino" und die Zähler bleiben ebenfalls.
 function Scores.compute(profile: any): { [string]: number }
 	return Scores.snapshot(profile).values
 end

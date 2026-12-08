@@ -3,14 +3,19 @@
 	CompanionService – Pets (vorher "Begleiter") ausrüsten/ablegen, Plätze, Münzen-Einkommen (Agent 21, Welle A).
 
 	Pets laufen dem Spieler in der Lobby nach (Darstellung: Client, CompanionController) und geben
-	Münzen pro Sekunde, aber nur bei aktiver Spielzeit. Seit Welle A 08.12.2026 geben sie KEIN Glück mehr.
-	Sie kämpfen nicht mit. Beschreibung: docs/systeme/Companions.md.
+	Münzen pro Sekunde, aber nur bei aktiver Spielzeit. Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): Pets geben
+	Münzen UND Glück. Jede Art hat ein Profil (Config.Companions.petProfiles: Schatzsucher/Jäger/Allrounder/
+	Glücksbringer, nach Kampf-Rolle oder Override), das Münzen und Glück gewichtet. Pet-Glück ist ein Prozentwert
+	(Companions.petLuck, Summe gedeckelt mit maxPercent), DrawService gibt ihn als petLuckPercent an Luck.compute
+	(Faktor, Deckel Luck.stacking.caps.pets). Sie kämpfen nicht mit. Beschreibung: docs/systeme/Companions.md.
 
 	Verträge (docs/SCHNITTSTELLEN.md):
 	    CompanionService.getCoinsPerSecond(player): number  -- Münzen/s aller Pets (gedeckelt), für UI/andere Dienste
 	    CompanionService.isEarning(player): boolean         -- false, solange der Spieler AFK ist
 	    CompanionService.getSlots(player): number           -- für die UI
-	    CompanionService.getLuckBonus(player): number       -- VERALTET, immer 0 (alte Aufrufer bleiben gültig)
+	    CompanionService.getLuckBonus(player): number       -- VERALTET, immer 0 (additives Begleiter-Glück, alte Aufrufer)
+	    CompanionService.getPetLuckPercent(player): number  -- Welle E: Pet-Glück in Prozent (gedeckelt), für DrawService
+	    CompanionService.getRebirthPreview(player): {...}?  -- Welle E: Münzen/s und Glück % jetzt / auf Level 1
 
 	Münzen (Welle A): Alle petIncome.tickSeconds schreibt der Server Münzen gut (Data.addCoins, Grund "pets").
 	Zeit = Server-Uhr (os.clock) seit der letzten Gutschrift, höchstens petIncome.maxElapsedSeconds pro
@@ -25,8 +30,9 @@
 	- Beim Laden nimmt er den Stempel (lesen und löschen in EINEM Schritt, Data.takePetOfflineStamp): jede
 	  Abwesenheit zählt höchstens einmal, auch bei Server-Wechsel und Rejoin (Münzen und Stempel stehen im selben
 	  Spielstand). Zeit <= 0 (Uhr eines anderen Servers, Stempel aus der Zukunft) = nichts.
-	- Rate = min(gemerkte Rate, Rate jetzt aus dem Profil): nach einem Rebirth (keine Pets) gibt es nichts, und
-	  nichts lässt sich über einen Rebirth retten. Gutschrift auf die Münzen des laufenden Durchgangs.
+	- Rate = min(gemerkte Rate, Rate jetzt aus dem Profil): nichts lässt sich über einen Rebirth retten (Welle E:
+	  Pets bleiben beim Rebirth, aber auf Level 1, also mit der kleineren Rate). Rate mit Pet-Profil (Münzen-Faktor).
+	  Gutschrift auf die Münzen des laufenden Durchgangs. Pet-Glück wirkt offline nicht (nur beim Ziehen).
 	- Client: Remote Income mit offline = true und message ("Willkommen zurück! ..."), verzögert.
 
 	Der Spielstand liegt in profile.companions (uids) und profile.companionSlots (Data-Dienst).
@@ -44,7 +50,8 @@
 	Spieler-Attribut "PetCoinsPerSecond" (Zahl, nur Anzeige): Münzen/s aller Pets, 0 solange AFK.
 
 	Remotes (System "Companion"): siehe docs/systeme/Companions.md. Neu (Welle A): "Income" (Server -> Besitzer)
-	nach jeder Gutschrift.
+	nach jeder Gutschrift. Neu (Welle E): "EquipBest" (Func, optional mode "balanced" | "coins" | "luck"): der
+	SERVER wählt aus den eigenen Dinos (ohne Handel) die besten für alle Plätze; der Client schickt keine uids.
 ]]
 
 local Players = game:GetService("Players")
@@ -107,6 +114,7 @@ local ERROR_TEXT: { [string]: string } = {
 	tooMany = "Alle Pet-Plätze sind belegt.",
 	noFreeSlot = "Alle Pet-Plätze sind belegt.",
 	duplicate = "Ein Dino kann nur einmal Pet sein.",
+	nothing = "Du hast keine Dinos, die Pet sein können.", -- Welle E 08.12.2026 (EquipBest)
 	rateLimited = "Bitte warte kurz.",
 	error = "Das hat nicht geklappt. Versuche es nochmal.",
 }
@@ -160,9 +168,28 @@ local function rarityOf(dinoId: string): string?
 	return nil
 end
 
---- Welle A 08.12.2026: Münzen pro Sekunde EINES Pets (Seltenheit, Level, Variante, Hybrid; nur Server-Daten).
-local function incomeOf(dino: any): number
-	return CompanionsConfig.getPetIncome(rarityOf(dino.dinoId), dino.variant, dino.level, dino.isHybrid == true)
+--- Welle E 08.12.2026: Kampf-Rolle einer Art (Shared.Data DinoStats[id].role; Hybride: nil -> Profil per Hash).
+local function roleOf(dinoId: string): string?
+	local stats = if DinoData ~= nil then DinoData.DinoStats else nil
+	local entry = if type(stats) == "table" then stats[dinoId] else nil
+	return if type(entry) == "table" and type(entry.role) == "string" then entry.role else nil
+end
+
+--- Welle E 08.12.2026: Profil-ID eines Pets (Override, sonst Rolle, sonst fester Hash).
+local function profileIdOf(dino: any): string
+	return CompanionsConfig.getPetProfileId(dino.dinoId, roleOf(dino.dinoId))
+end
+
+--- Welle E 08.12.2026: (Münzen/s, Glück %) EINES Pets mit Profil (Seltenheit, Level, Variante, Hybrid; nur
+--- Server-Daten). levelOverride: z. B. 1 für die Rebirth-Vorschau.
+local function valuesOf(dino: any, levelOverride: number?): (number, number)
+	return CompanionsConfig.getPetValues(
+		rarityOf(dino.dinoId),
+		dino.variant,
+		levelOverride or dino.level,
+		dino.isHybrid == true,
+		profileIdOf(dino)
+	)
 end
 
 --- Anzahl Rebirths aus dem Profil (0 ohne Eintrag).
@@ -300,10 +327,14 @@ local function buildPublicText(profile: any): string
 end
 
 --- Welle A 08.12.2026: Münzen/s aller ausgerüsteten Pets (gedeckelt) und je Pet (Reihenfolge wie die uids).
-local function computeIncome(profile: any): (number, { number }, { string })
+--- Welle E 08.12.2026: dazu Pet-Glück in Prozent (gesamt gedeckelt, je Pet ungedeckelt). levelOverride = alle
+--- Pets mit diesem Level rechnen (Rebirth-Vorschau).
+local function computeIncome(profile: any, levelOverride: number?): (number, { number }, { string }, number, { number })
 	local uids: { string } = {}
 	local perPet: { number } = {}
+	local perLuck: { number } = {}
 	local total = 0
+	local luckTotal = 0
 	local count = math.min(#profile.companions, profile.companionSlots)
 	-- Welle D 08.12.2026: Rebirth-Trait "Münzen" (gedeckelt in Traits.getBonuses)
 	local traitFactor = 1 + Traits.forProfile(profile).petCoinsPct
@@ -311,13 +342,16 @@ local function computeIncome(profile: any): (number, { number }, { string })
 		local uid = profile.companions[i]
 		local dino = profile.dinos[uid]
 		if dino ~= nil then
-			local rate = incomeOf(dino) * traitFactor
+			local coins, luck = valuesOf(dino, levelOverride)
+			local rate = coins * traitFactor
 			uids[#uids + 1] = uid
 			perPet[#perPet + 1] = rate
+			perLuck[#perLuck + 1] = luck
 			total += rate
+			luckTotal += luck
 		end
 	end
-	return CompanionsConfig.capPetIncome(total), perPet, uids
+	return CompanionsConfig.capPetIncome(total), perPet, uids, CompanionsConfig.capPetLuck(luckTotal), perLuck
 end
 
 local function isActiveNow(player: Player): boolean
@@ -326,15 +360,31 @@ local function isActiveNow(player: Player): boolean
 end
 
 local function buildState(player: Player, profile: any): { [string]: any }
-	local total, perPet, uids = computeIncome(profile)
+	local total, perPet, uids, luckTotal, perLuck = computeIncome(profile)
 	local rebirths = rebirthsOf(profile)
 	local nextBonus = CompanionsConfig.getNextRebirthBonus(rebirths)
+	-- Welle E 08.12.2026: Profil je Pet (Reihenfolge wie uids)
+	local profiles: { { [string]: any } } = {}
+	for _, uid in uids do
+		local dino = profile.dinos[uid]
+		local id = if dino ~= nil then profileIdOf(dino) else "Balanced"
+		local def = CompanionsConfig.getPetProfile(id)
+		table.insert(profiles, { id = id, name = def.name, coins = def.coins, luck = def.luck })
+	end
+	local texts = CompanionsConfig.texts or {}
 	return {
 		slots = profile.companionSlots,
 		maxSlots = HARD_MAX_SLOTS,
 		uids = uids,
-		-- Welle A 08.12.2026: Pets geben kein Glück mehr (Feld bleibt 0 für alte Anzeigen).
+		-- Welle A 08.12.2026: additives Begleiter-Glück gibt es nicht mehr (Feld bleibt 0 für alte Anzeigen).
 		luckBonus = 0,
+		-- Welle E 08.12.2026: Pet-Glück in Prozent (gesamt gedeckelt) und je Pet, Profile je Pet
+		luckPercent = luckTotal,
+		luckText = CompanionsConfig.formatLuckPercent(luckTotal),
+		luckMaxPercent = CompanionsConfig.petLuck.maxPercent,
+		petLuck = perLuck,
+		petProfiles = profiles,
+		equipBestLabel = texts.equipBestLabel,
 		-- Münzen pro Sekunde (gesamt, gedeckelt) und je Pet in uid-Reihenfolge (ungedeckelt).
 		coinsPerSecond = total,
 		petIncome = perPet,
@@ -373,6 +423,8 @@ local function publish(player: Player)
 		.. tostring(state.earning)
 		.. "|"
 		.. tostring(state.rebirthBonusSlots)
+		.. "|"
+		.. tostring(state.luckPercent)
 	if lastSignature[player] ~= signature then
 		lastSignature[player] = signature
 		if stateRemote ~= nil then
@@ -385,10 +437,40 @@ end
 -- Öffentliche Funktionen (Verträge)
 ---------------------------------------------------------------------------
 
---- VERALTET seit Welle A 08.12.2026 (Designer-Entscheid): Pets geben kein Glück mehr. Immer 0, damit alte
---- Aufrufer (DrawService, RebirthService) ohne Änderung weiterlaufen.
+--- VERALTET seit Welle A 08.12.2026: additives Begleiter-Glück gibt es nicht mehr. Immer 0, damit alte Aufrufer
+--- (RebirthService Welten-Glück) ohne Änderung weiterlaufen. Pet-Glück (Welle E) liefert getPetLuckPercent.
 function CompanionService.getLuckBonus(_player: Player): number
 	return 0
+end
+
+--- Welle E 08.12.2026: Pet-Glück in Prozent (Summe der ausgerüsteten Pets, gedeckelt mit petLuck.maxPercent).
+--- DrawService gibt es als petLuckPercent an Luck.compute. Wirkt auch bei AFK (nur das Ziehen zählt). Wartet nie.
+function CompanionService.getPetLuckPercent(player: Player): number
+	local profile = ProfileData.getProfile(player)
+	if profile == nil then
+		return 0
+	end
+	local _, _, _, luckTotal = computeIncome(profile)
+	return luckTotal
+end
+
+--- Welle E 08.12.2026: für die Rebirth-Vorschau (Rebirth.State.preview): Münzen/s und Pet-Glück jetzt und mit
+--- denselben Pets auf Level 1 (nach dem Rebirth). nil ohne Profil. Wartet nie.
+function CompanionService.getRebirthPreview(player: Player): { [string]: any }?
+	local profile = ProfileData.getProfile(player)
+	if profile == nil then
+		return nil
+	end
+	local coinsNow, _, _, luckNow = computeIncome(profile)
+	local coinsAfter, _, _, luckAfter = computeIncome(profile, 1)
+	return {
+		coinsNow = coinsNow,
+		coinsAfter = coinsAfter,
+		luckNow = luckNow,
+		luckAfter = luckAfter,
+		luckNowText = CompanionsConfig.formatLuckPercent(luckNow),
+		luckAfterText = CompanionsConfig.formatLuckPercent(luckAfter),
+	}
 end
 
 --- Welle A 08.12.2026: Münzen pro Sekunde aller ausgerüsteten Pets (gedeckelt), unabhängig von AFK.
@@ -492,6 +574,111 @@ end
 
 -- Fehler-Runde C (docs/ABGLEICH.md V4): setAll und das Remote Companion.SetAll entfernt (kein Client-Aufrufer;
 -- das Team-Fenster nutzt Equip/Unequip).
+
+--[[
+	Welle E 08.12.2026: "Beste ausrüsten". Der SERVER wählt aus den EIGENEN Dinos (profile.dinos, ohne Handel)
+	die besten für alle Plätze (profile.companionSlots); der Client schickt keine uids (fremde uids gibt es hier
+	gar nicht, Data.setCompanions prüft Besitz/Handel/Doppelte trotzdem).
+	Wert eines Kandidaten = wCoins × Münzen/S_c + wLuck × min(Glück, Rest bis Deckel)/S_l (gierig, Platz für Platz).
+	S_c/S_l = höchster Einzelwert im Bestand (Normierung). mode: "balanced" (Companions.bestWeights), "coins", "luck".
+	Gleichstand: schon ausgerüstete zuerst (keine unnötigen Wechsel), dann uid.
+	Rückgabe: (ok, Code). Code "same" = schon die beste Auswahl (kein Schreiben). Kann warten (refreshSlots).
+]]
+local function equipBest(player: Player, mode: any): (boolean, string?)
+	if mode ~= nil and mode ~= "balanced" and mode ~= "coins" and mode ~= "luck" then
+		return false, "invalidArgument"
+	end
+	-- Plätze zuerst (kann warten), danach nichts mehr bis zum Schreiben.
+	refreshSlots(player)
+	local profile = ProfileData.getProfile(player)
+	if profile == nil then
+		return false, "notLoaded"
+	end
+	local slots = math.max(math.floor(tonumber(profile.companionSlots) or 0), 0)
+	local weights = CompanionsConfig.bestWeights or { coins = 0.5, luck = 0.5 }
+	local wCoins = if mode == "luck" then 0 else math.max(tonumber(weights.coins) or 0.5, 0)
+	local wLuck = if mode == "coins" then 0 else math.max(tonumber(weights.luck) or 0.5, 0)
+	if mode == "coins" then
+		wCoins = 1
+	elseif mode == "luck" then
+		wLuck = 1
+	end
+	local traitFactor = 1 + Traits.forProfile(profile).petCoinsPct
+	local equipped: { [string]: boolean } = {}
+	for _, uid in profile.companions do
+		equipped[uid] = true
+	end
+
+	type Candidate = { uid: string, coins: number, luck: number, equipped: boolean }
+	local candidates: { Candidate } = {}
+	local maxCoins, maxLuck = 0, 0
+	for uid, dino in profile.dinos do
+		if type(uid) == "string" and type(dino) == "table" and dino.tradeId == nil then
+			local coins, luck = valuesOf(dino)
+			coins *= traitFactor
+			if coins > 0 or luck > 0 then
+				table.insert(candidates, { uid = uid, coins = coins, luck = luck, equipped = equipped[uid] == true })
+				maxCoins = math.max(maxCoins, coins)
+				maxLuck = math.max(maxLuck, luck)
+			end
+		end
+	end
+	if #candidates == 0 or slots <= 0 then
+		return false, "nothing"
+	end
+
+	local luckCap = tonumber(CompanionsConfig.petLuck and CompanionsConfig.petLuck.maxPercent) or 0
+	local luckLeft = if luckCap > 0 then luckCap else math.huge
+	local chosen: { string } = {}
+	local taken: { [number]: boolean } = {}
+	for _ = 1, math.min(slots, #candidates) do
+		local bestIndex: number? = nil
+		local bestScore = -math.huge
+		for index, c in candidates do
+			if taken[index] then
+				continue
+			end
+			local score = 0
+			if maxCoins > 0 then
+				score += wCoins * c.coins / maxCoins
+			end
+			if maxLuck > 0 then
+				score += wLuck * math.min(c.luck, luckLeft) / maxLuck
+			end
+			local better = score > bestScore + 1e-9
+			if not better and bestIndex ~= nil and math.abs(score - bestScore) <= 1e-9 then
+				local b = candidates[bestIndex]
+				better = (c.equipped and not b.equipped) or (c.equipped == b.equipped and c.uid < b.uid)
+			end
+			if bestIndex == nil or better then
+				bestIndex = index
+				bestScore = score
+			end
+		end
+		if bestIndex == nil then
+			break
+		end
+		taken[bestIndex] = true
+		local pick = candidates[bestIndex]
+		table.insert(chosen, pick.uid)
+		luckLeft = math.max(luckLeft - pick.luck, 0)
+	end
+
+	-- Schon dieselbe Auswahl? (Reihenfolge egal)
+	if #chosen == #profile.companions then
+		local same = true
+		for _, uid in chosen do
+			if not equipped[uid] then
+				same = false
+				break
+			end
+		end
+		if same then
+			return true, "same"
+		end
+	end
+	return applyList(player, chosen)
+end
 
 --- Gemeinsamer Rahmen für alle Anfragen vom Client: Tempolimit, Fehlerschutz, Antworttext.
 local function handle(player: Player, key: string, action: () -> (boolean, string?)): (boolean, string?, string?)
@@ -761,6 +948,26 @@ function CompanionService:Init()
 		return handle(player, "Unequip", function()
 			return unequip(player, uid)
 		end)
+	end
+
+	-- Welle E 08.12.2026: "Beste ausrüsten" (Server wählt, Antwort (ok, Code, Text)). Erfolg: Code "done"
+	-- (Companions.texts.equipBestDone) oder "same" (equipBestSame, nichts geändert).
+	local equipBestFn = Net.func(SYSTEM, "EquipBest")
+	equipBestFn.OnServerInvoke = function(player: Player, mode: any)
+		local resultCode: string? = nil
+		local ok, code, text = handle(player, "EquipBest", function()
+			local success, result = equipBest(player, mode)
+			resultCode = result
+			return success, result
+		end)
+		if ok then
+			local bestTexts = CompanionsConfig.texts or {}
+			if resultCode == "same" then
+				return true, "same", bestTexts.equipBestSame
+			end
+			return true, "done", bestTexts.equipBestDone
+		end
+		return ok, code, text
 	end
 
 	local getStateFn = Net.func(SYSTEM, "GetState")

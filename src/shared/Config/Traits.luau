@@ -517,6 +517,21 @@ Traits.texts = {
 	pickedToast = "Neuer Trait: {name} ({text})",
 	gainLine = "1 Trait aus 3 zur Wahl (bleibt für immer)",
 	keepLine = "Deine Traits (Rebirth-Boni)",
+	--- Welle E 08.12.2026: Stufe einer Karte (Payload `level` = Stapel nach der Wahl bzw. jetzt).
+	levelText = "Stufe {level}",
+	levelUpText = "Stufe {from} -> {to}",
+	--- Welle E 08.12.2026: Neu würfeln mit Robux (Produkt TraitReroll, Preis aus Monetization).
+	rerollButton = "Neu würfeln",
+	rerollPrice = "{price} R$",
+	rerollStoredHint = "Gespeichert: {count}x Neu würfeln",
+}
+
+--- Welle E 08.12.2026: Neu würfeln. useStored = ein gespeichertes Guthaben (extra.Shop.traitRerolls)
+--- zuerst verbrauchen, bevor der Robux-Kauf startet (Remote Traits.Reroll).
+Traits.reroll = {
+	enabled = true,
+	productKey = "TraitReroll",
+	useStored = true,
 }
 
 Traits.messages = {
@@ -526,6 +541,9 @@ Traits.messages = {
 	notLoaded = "Dein Spielstand ist noch nicht geladen.",
 	tooFast = "Bitte warte kurz.",
 	failed = "Das hat nicht geklappt. Versuche es nochmal.",
+	--- Welle E 08.12.2026
+	rerolled = "Neue Auswahl!",
+	rerollDisabled = "Neu würfeln gibt es gerade nicht.",
 }
 
 ---------------------------------------------------------------------------

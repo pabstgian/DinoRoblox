@@ -6,6 +6,11 @@ Ab Rebirth 10 gibt es einen Pet-Platz mehr. Die Gamepässe für Begleiter-Plätz
 Münzen statt Glück. Code-Namen bleiben (`Companion`, `companions`, `CompanionSlots5/10/20`). Neu: Abschnitt 5
 (Münzen-Formel, aktive Spielzeit, Offline-Einkommen) und 5a (Rebirth-Platz).
 
+**Welle E (Designer-Entscheid 08.12.2026, NEUBAU_ENTSCHEIDE.md):** Pets geben wieder **Münzen UND Glück**, je nach
+**Pet-Profil** der Art (Abschnitt 5b). Das Glück wirkt als Faktor in `Luck.compute` (gedeckelt, nicht für die Zonen).
+Neu: Remote **`EquipBest`** („Beste ausrüsten"). Beim Rebirth bleiben die Pets (Dinos bleiben, auf Level 1).
+Der Satz „nur Münzen, kein Glück" oben gilt damit nicht mehr.
+
 Dinos laufen dem Spieler in der Lobby nach. Sie kämpfen nicht mit. Der Server entscheidet, wer welche Pets hat und
 wie viele Münzen sie bringen. Der Client baut die Modelle nur zur Anzeige.
 
@@ -56,9 +61,13 @@ Der Server prüft jeden Parameter (Typ, Länge, Besitz). Tempolimit: `Config.Com
 | `GetState` | RemoteFunction | Client -> Server | – | `State` (siehe unten) oder `nil` |
 | `State` | RemoteEvent | Server -> Besitzer | `State` | wird bei jeder Änderung (und beim Laden) an den Besitzer geschickt |
 | `Income` | RemoteEvent | Server -> Besitzer | `Income` | Welle A: nach jeder Münz-Gutschrift der Pets (nur Anzeige) |
+| `EquipBest` | RemoteFunction | Client -> Server | `mode: nil \| "balanced" \| "coins" \| "luck"` | Welle E: Server wählt die besten eigenen Dinos für alle Plätze. `(ok, code, text)`: Erfolg `code = "done"` (Text `equipBestDone`) oder `"same"` (`equipBestSame`, nichts geändert); Fehler `nothing`, `invalidArgument`, `notLoaded`, `rateLimited`, `error` … |
 
 `State = { slots, maxSlots (20), uids: {string}, luckBonus (immer 0, Welle A), coinsPerSecond, petIncome: {number},
-earning: boolean, tickSeconds, rebirthBonusSlots, nextBonusRebirths? }`.
+earning: boolean, tickSeconds, rebirthBonusSlots, nextBonusRebirths? }`. Welle E dazu: `luckPercent` (Pet-Glück
+aller Pets in Prozent, gedeckelt), `luckText` („+12 %"), `luckMaxPercent` (100), `petLuck: {number}` (Prozent je
+Pet, gleiche Reihenfolge wie `uids`), `petProfiles: [{ id, name, coins, luck }]` (alle Profile für die Legende),
+`equipBestLabel`.
 - `coinsPerSecond`: Münzen/s aller Pets (gedeckelt mit `petIncome.maxPerSecond`), auch während AFK.
 - `petIncome[i]`: Münzen/s des Pets `uids[i]`.
 - `earning = false`: der Spieler ist AFK, der Server schreibt gerade nichts gut (Anzeige "Pausiert").
@@ -74,7 +83,10 @@ Fehlercodes (`code`, dazu deutscher `text`, jetzt mit "Pet"): `invalidArgument`,
 `noFreeSlot` (oder `tooMany` von Data), `duplicate`, `rateLimited`, `error`.
 
 Server-Funktionen: `CompanionService.getCoinsPerSecond(player)`, `CompanionService.isEarning(player)`,
-`getSlots`, `getEquipped`. `CompanionService.getLuckBonus(player)` ist veraltet und gibt immer 0.
+`getSlots`, `getEquipped`. `CompanionService.getLuckBonus(player)` ist veraltet und gibt immer 0. Welle E:
+`CompanionService.getPetLuckPercent(player)` (Prozent, gedeckelt; DrawService gibt es als `petLuckPercent` an
+`Luck.compute`) und `CompanionService.getRebirthPreview(player)` (`{ coinsNow, coinsAfter, luckNow, luckAfter,
+luckNowText, luckAfterText }`, „after" = dieselben Pets auf Level 1).
 
 Es gibt kein Remote pro Frame. Positionen berechnet jeder Client selbst aus der Spielerposition.
 
@@ -140,7 +152,8 @@ Gold Level 30 = 59/s; Mythisch-Hybrid Level 50 = 990/s. Drei frühe Pets (Selten
   `PlaytimeRewards.afkSeconds` = 5 Min.), gibt es nichts; die Zeit wird verworfen, nicht nachgeholt. Abfrage über
   `PlaytimeService.isAfk(player)`, falls vorhanden, sonst `PlaytimeService.getState(player).afk`. Kampf, Ziehen und
   Laufen zählen als aktiv (Pets sind im Kampf nur ausgeblendet).
-- Rebirth: Münzen gehen auf 0 (A1, `Data.rebirth`), alle Dinos und damit alle Pets sind weg. Die Rate ist danach 0.
+- Rebirth: Münzen gehen auf 0 (A1, `Data.rebirth`). Welle E: die Pets bleiben ausgerüstet, fallen aber auf
+  Level 1 (kleinere Rate). Vorher: alle Dinos und damit alle Pets weg, Rate 0.
 
 **Offline-Einkommen (Designer-Entscheid 08.12.2026, ersetzt "offline nichts" aus Welle A):** Pets verdienen auch
 offline, aber höchstens für 1 Stunde. Keine Aktivitätspflicht; das Online-Einkommen (nur aktive Zeit, S15) bleibt.
@@ -165,6 +178,54 @@ offline, aber höchstens für 1 Stunde. Keine Aktivitätspflicht; das Online-Ein
   Abwesenheit (Server-Wechsel) nur als schwebende Zahl.
 - Zahlen (Simulation, `docs/balancing.md` 21.6): Kurz-Spieler (30 Min./Tag) bekommen am Tag 30 ca. 59 % ihrer
   Münzen offline, Normal 26 %, Hardcore 11 %.
+
+## 5b. Pet-Profile und Pet-Glück (Welle E 08.12.2026)
+
+Jede Art hat ein **Profil** (`Companions.petProfiles`), das Münzen und Glück verteilt. Summe immer 2: kein Profil ist
+insgesamt besser.
+
+| Profil-ID | Name | Münzen × | Glück × | Zuordnung (Rolle aus `Shared/Data/DinoStats`) |
+|---|---|---|---|---|
+| `Hoard` | Schatzsucher | 1,5 | 0,5 | Tank |
+| `Hunter` | Jäger | 1,2 | 0,8 | Damage |
+| `Balanced` | Allrounder | 1 | 1 | Balanced |
+| `Charm` | Glücksbringer | 0,6 | 1,4 | Speed |
+
+Reihenfolge der Zuordnung: `petProfileOverrides[dinoId]`, sonst Rolle (`petProfileByRole`), sonst (Hybride, Arten
+ohne Rolle) stabil per Hash der ID aus `petProfileHashList`.
+
+    Münzen/s je Pet = getPetIncome(...) × Profil.coins                       (Formel Abschnitt 5)
+    Glück % je Pet  = petLuck.baseByRarity × min(1 + perLevel × (Level − 1), maxLevelFactor)
+                      × variantMultiplier × (Hybrid ? hybridMultiplier : 1) × Profil.luck
+    Pet-Glück       = min(Summe aller ausgerüsteten Pets, petLuck.maxPercent = 100)
+    Faktor in Luck.compute = 1 + Pet-Glück / 100, höchstens Luck.stacking.caps.pets = ×2
+
+Basis (`Companions.petLuck.baseByRarity`, Prozent): Gewöhnlich 0,5, Ungewöhnlich 1, Selten 2, Episch 4, Legendär 8,
+Mythisch 15, Secret 30. Level +1 % je Level (höchstens ×3), Varianten Gold ×1,2 … Rainbow ×3, Hybrid ×1,5. Das
+Pet-Glück zählt **nicht** für die Zonen (`Luck.petLuckCountsForWorlds = false`), nur beim Ziehen. Alle Werte OFFEN
+(`docs/balancing.md` 22).
+
+**Beste ausrüsten** (`EquipBest`): Server prüft die Plätze (`refreshSlots`), nimmt nur eigene Dinos ohne
+`tradeId` (der Client schickt keine UIDs, fremde UIDs sind darum unmöglich), bewertet jedes mit
+`bestWeights.coins × Münzen-Anteil + bestWeights.luck × Glück-Anteil` (Anteil am eigenen Bestand; Glück über dem
+Deckel zählt nicht) und füllt die Plätze gierig. Gleichstand: schon ausgerüstete zuerst, dann UID. Modus `"coins"`
+bzw. `"luck"` nimmt nur einen Wert. Nichts anders: Code `"same"`.
+
+**Offline-Einkommen** bleibt wie in Abschnitt 5 (gespeicherte Rate = Münzen/s MIT Profil-Faktor). Pet-Glück wirkt
+offline nicht (es gibt offline nichts zu ziehen).
+
+**UI-Spezifikation (Welle E, für den Client-Neubau).**
+
+- Pet-Fenster, Kopf: „{coinsPerSecond} Münzen/s" (`Companions.texts.coinsLine`) und „Pet-Glück: +12 %"
+  (`luckLine` mit `State.luckText`); bei `luckPercent >= luckMaxPercent` dahinter „(Höchstwert)" (`luckCapped`).
+- Je Pet-Karte: Münzen/s (`State.petIncome[i]`), Glück (`State.petLuck[i]`, als „+x %" mit
+  `Companions.formatLuckPercent`) und Profil-Name. Legende aus `State.petProfiles`: „Schatzsucher: Münzen ×1,5,
+  Glück ×0,5" (`profileLine`).
+- Knopf „Beste ausrüsten" (`State.equipBestLabel`), optional Untermenü „Meiste Münzen" (`equipBestCoins`, mode
+  `"coins"`) und „Meistes Glück" (`equipBestLuck`, mode `"luck"`). Aufruf
+  `Companion.EquipBest:InvokeServer(mode)`; Antwort `(ok, code, text)` → `text` als Toast. Danach kommt `State` von
+  selbst.
+- Glück-Anzeige im HUD: `Draw.LuckUpdate` hat neu `pets` (Faktor), `petsText` („×1,12") und `petLuckPercent`.
 
 ## 5a. Rebirth-Platz (Welle A)
 

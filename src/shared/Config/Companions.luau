@@ -4,7 +4,8 @@
 
 	Welle A 08.12.2026 (Designer-Entscheid): Die ausgerüsteten Dinos heissen im Spiel "Pets" (vorher
 	"Begleiter"; Code-Namen wie Companion/companions bleiben). Pets laufen dem Spieler in der Lobby nach und
-	geben NUR Münzen pro Sekunde, KEIN Glück mehr. Sie kämpfen nicht mit.
+	geben Münzen pro Sekunde. Sie kämpfen nicht mit. Welle E 08.12.2026: Pets geben wieder auch Glück (als
+	Faktor), das Verhältnis Münzen : Glück hängt vom Profil der Art ab (petProfiles, unten).
 
 	Plätze: 3 gratis. Die Gamepass-Stufen sind GESAMTE Platz-Zahlen (nicht zusätzlich): wer die Stufe 10
 	hat, hat 10 Plätze. Die höchste besessene Stufe zählt. gamepassKey verweist auf Monetization.gamepasses.
@@ -15,6 +16,7 @@
 
 	    Münzen/s = baseByRarity[Seltenheit] × Level-Faktor × variantMultiplier[Variante] × (Hybrid ? hybridMultiplier : 1)
 	    Level-Faktor = min(1 + perLevel × (Level - 1), maxLevelFactor)
+	    Welle E 08.12.2026: dazu × Profil.coins (getPetValues).
 
 	Gutschrift nur auf dem Server (CompanionService), nur bei aktiver Spielzeit (nicht AFK), alle
 	petIncome.tickSeconds, mit Zeitstempel und Deckel. Doku: docs/systeme/Companions.md (Pets).
@@ -47,8 +49,96 @@ Companions.rebirthBonusSlots = {
 	{ rebirths = 10, slots = 1 },
 } :: { RebirthSlotBonus }
 
+--[[
+	Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md "Pets geben Münzen UND Glück, das Verhältnis ist je nach Pet
+	verschieden"). Jede Art hat ein PROFIL. Es verteilt die Stärke eines Pets auf Münzen und Glück:
+
+	    Münzen/s = getPetIncome(...)  × Profil.coins        (Economy.coins.petIncome, wie bisher)
+	    Glück %  = getPetLuckBase(...) × Profil.luck        (petLuck unten)
+
+	Profil der Art: petProfileOverrides[dinoId], sonst petProfileByRole[Rolle aus Shared/Data/DinoStats], sonst
+	(Hybride, Arten ohne Rolle) stabil per Hash der ID aus petProfileHashList. Die Summe coins + luck ist bei allen
+	Profilen 2: kein Profil ist insgesamt besser, nur anders verteilt. Rollen sind etwa gleich häufig (31 Balanced,
+	29 Damage, 31 Speed, 33 Tank).
+	Das Glück aller ausgerüsteten Pets wird addiert, höchstens petLuck.maxPercent, und wirkt als FAKTOR
+	× (1 + Prozent / 100) in Luck.compute (Deckel Luck.stacking.caps.pets).
+	"Beste ausrüsten" (Remote Companion.EquipBest): Gesamtwert = Anteil an allen eigenen Pet-Münzen + Anteil am
+	ganzen eigenen Pet-Glück (bestWeights), Glück über dem Deckel zählt nicht. Alle Werte OFFEN.
+]]
+export type PetProfile = { name: string, coins: number, luck: number }
+
+Companions.petProfiles = {
+	Hoard = { name = "Schatzsucher", coins = 1.5, luck = 0.5 },
+	Hunter = { name = "Jäger", coins = 1.2, luck = 0.8 },
+	Balanced = { name = "Allrounder", coins = 1, luck = 1 },
+	Charm = { name = "Glücksbringer", coins = 0.6, luck = 1.4 },
+} :: { [string]: PetProfile }
+
+--- Rolle (DinoStats.role) -> Profil. Tanks sammeln Münzen, flinke Arten bringen Glück.
+Companions.petProfileByRole = {
+	Tank = "Hoard",
+	Damage = "Hunter",
+	Balanced = "Balanced",
+	Speed = "Charm",
+} :: { [string]: string }
+
+--- Einzelne Arten fest zuordnen (dinoId -> Profil-ID). Leer = nur Rolle bzw. Hash.
+Companions.petProfileOverrides = {} :: { [string]: string }
+
+--- Hybride und Arten ohne Rolle: Hash der ID wählt aus dieser Liste (stabil, gleich verteilt).
+Companions.petProfileHashList = { "Hoard", "Hunter", "Balanced", "Charm" }
+
+--- Glück je Pet in PROZENT (vor dem Profil). Formel wie bei den Münzen, aber sanfter:
+---     Glück % = baseByRarity × min(1 + perLevel × (Level − 1), maxLevelFactor) × variantMultiplier × (Hybrid ? hybridMultiplier : 1)
+--- 3 frühe Pets (Selten/Episch) ca. +6–12 %, 3 Legendäre ca. +25 %, 3 Mythische ca. +45 %; der Deckel +100 %
+--- (= ×2, wie der Gamepass 2× Glück) braucht viele Pet-Plätze oder Secret/Varianten.
+Companions.petLuck = {
+	baseByRarity = {
+		Common = 0.5,
+		Uncommon = 1,
+		Rare = 2,
+		Epic = 4,
+		Legendary = 8,
+		Mythic = 15,
+		Secret = 30,
+	} :: { [string]: number },
+	perLevel = 0.01,
+	maxLevelFactor = 3,
+	variantMultiplier = {
+		None = 1,
+		Gold = 1.2,
+		Diamond = 1.4,
+		Shadow = 1.6,
+		Neon = 2,
+		Galaxy = 2.5,
+		Rainbow = 3,
+	} :: { [string]: number },
+	hybridMultiplier = 1.5,
+	--- Deckel für alle Pets zusammen (Prozent). Luck.stacking.caps.pets deckelt den Faktor zusätzlich.
+	maxPercent = 100,
+}
+
+--- "Beste ausrüsten": Gewicht von Münzen und Glück im Gesamtwert (je als Anteil am eigenen Pet-Bestand).
+--- Modus "coins" bzw. "luck" (Remote Companion.EquipBest) nimmt nur den einen Wert.
+Companions.bestWeights = { coins = 0.5, luck = 0.5 }
+
+--- Welle E 08.12.2026: Texte für das Pet-Fenster (Client). {luck} = "+12 %", {coins} = Münzen/s.
+Companions.texts = {
+	equipBestLabel = "Beste ausrüsten",
+	equipBestCoins = "Meiste Münzen",
+	equipBestLuck = "Meistes Glück",
+	equipBestDone = "Beste Pets ausgerüstet!",
+	equipBestNothing = "Du hast keine Dinos, die Pet sein können.",
+	equipBestSame = "Deine besten Pets sind schon ausgerüstet.",
+	luckLine = "Pet-Glück: {luck}",
+	luckCapped = "(Höchstwert)",
+	coinsLine = "{coins} Münzen/s",
+	profileLine = "{name}: Münzen ×{coins}, Glück ×{luck}",
+}
+
 --- VERALTET seit Welle A 08.12.2026: Pets geben kein Glück mehr. Die Felder bleiben nur, damit alte Leser
---- (tools/sim/luau_values.py) nicht brechen. Sie haben keine Wirkung (Deckel 0).
+--- (tools/sim/luau_values.py) nicht brechen. Sie haben keine Wirkung (Deckel 0). Welle E: Pet-Glück steht in
+--- Companions.petLuck (Faktor), nicht hier.
 Companions.variantLuckMultiplier = {
 	None = 1,
 	Gold = 1,
@@ -227,6 +317,110 @@ function Companions.getPetIncome(rarityId: string?, variantId: string?, level: n
 	local hybrid = if isHybrid == true then math.max(finiteNumber(cfg.hybridMultiplier, 1), 0) else 1
 	local value = base * levelFactor * variant * hybrid
 	return math.max(finiteNumber(value, 0), 0)
+end
+
+---------------------------------------------------------------------------
+-- Welle E 08.12.2026: Profile (Münzen : Glück) und Pet-Glück
+---------------------------------------------------------------------------
+
+--- Stabiler Hash einer ID (gleich auf Server, Client und in tools/sim/progression.py).
+local function hashId(id: string): number
+	local h = 0
+	for i = 1, #id do
+		h = (h * 31 + string.byte(id, i)) % 2147483647
+	end
+	return h
+end
+Companions.hashId = hashId
+
+--- Profil-ID einer Art. `role` = DinoStats[dinoId].role (nil bei Hybriden). Nie nil: "Balanced" als Ersatz.
+function Companions.getPetProfileId(dinoId: string?, role: string?): string
+	local profiles = Companions.petProfiles
+	if type(dinoId) == "string" then
+		local override = Companions.petProfileOverrides[dinoId]
+		if type(override) == "string" and profiles[override] ~= nil then
+			return override
+		end
+	end
+	if type(role) == "string" then
+		local byRole = Companions.petProfileByRole[role]
+		if type(byRole) == "string" and profiles[byRole] ~= nil then
+			return byRole
+		end
+	end
+	local list = Companions.petProfileHashList
+	if type(dinoId) == "string" and #list > 0 then
+		local id = list[hashId(dinoId) % #list + 1]
+		if profiles[id] ~= nil then
+			return id
+		end
+	end
+	return "Balanced"
+end
+
+--- Profil-Werte (coins, luck) einer Profil-ID; unbekannt = 1 / 1.
+function Companions.getPetProfile(profileId: string?): PetProfile
+	local profile = if type(profileId) == "string" then Companions.petProfiles[profileId] else nil
+	if profile == nil then
+		return { name = "Allrounder", coins = 1, luck = 1 }
+	end
+	return profile
+end
+
+--- Glück in Prozent EINES Pets vor dem Profil (Formel bei Companions.petLuck). Unbekannt: 0.
+function Companions.getPetLuckBase(rarityId: string?, variantId: string?, level: number?, isHybrid: boolean?): number
+	local cfg = Companions.petLuck
+	if rarityId == nil or type(cfg) ~= "table" or type(cfg.baseByRarity) ~= "table" then
+		return 0
+	end
+	local base = math.max(finiteNumber(cfg.baseByRarity[rarityId], 0), 0)
+	if base <= 0 then
+		return 0
+	end
+	local lvl = math.max(math.floor(finiteNumber(level, 1)), 1)
+	local levelFactor = 1 + math.max(finiteNumber(cfg.perLevel, 0), 0) * (lvl - 1)
+	local maxLevelFactor = finiteNumber(cfg.maxLevelFactor, 0)
+	if maxLevelFactor >= 1 then
+		levelFactor = math.min(levelFactor, maxLevelFactor)
+	end
+	local variants = if type(cfg.variantMultiplier) == "table" then cfg.variantMultiplier else {}
+	local variant = math.max(finiteNumber(if variantId then variants[variantId] else nil, 1), 0)
+	local hybrid = if isHybrid == true then math.max(finiteNumber(cfg.hybridMultiplier, 1), 0) else 1
+	return math.max(finiteNumber(base * levelFactor * variant * hybrid, 0), 0)
+end
+
+--- Münzen/s und Glück % EINES Pets mit Profil. Der Server rechnet damit (CompanionService).
+function Companions.getPetValues(
+	rarityId: string?,
+	variantId: string?,
+	level: number?,
+	isHybrid: boolean?,
+	profileId: string?
+): (number, number)
+	local profile = Companions.getPetProfile(profileId)
+	local coins = Companions.getPetIncome(rarityId, variantId, level, isHybrid) * math.max(finiteNumber(profile.coins, 1), 0)
+	local luck = Companions.getPetLuckBase(rarityId, variantId, level, isHybrid) * math.max(finiteNumber(profile.luck, 1), 0)
+	return math.max(finiteNumber(coins, 0), 0), math.max(finiteNumber(luck, 0), 0)
+end
+
+--- Glück aller Pets zusammen (Prozent), gedeckelt mit petLuck.maxPercent.
+function Companions.capPetLuck(totalPercent: number): number
+	local value = math.max(finiteNumber(totalPercent, 0), 0)
+	local cap = finiteNumber(Companions.petLuck.maxPercent, 0)
+	if cap > 0 then
+		value = math.min(value, cap)
+	end
+	return value
+end
+
+--- Anzeige "+12 %" / "+1,5 %" für Pet-Glück.
+function Companions.formatLuckPercent(percent: number): string
+	local value = math.max(finiteNumber(percent, 0), 0)
+	local rounded = math.floor(value * 10 + 0.5) / 10
+	if rounded == math.floor(rounded) then
+		return `+{math.floor(rounded)} %`
+	end
+	return "+" .. (string.gsub(string.format("%.1f", rounded), "%.", ",")) .. " %"
 end
 
 --- Summe für einen Spieler, gedeckelt mit petIncome.maxPerSecond (Schutz gegen Konfig-Fehler).

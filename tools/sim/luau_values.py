@@ -379,6 +379,12 @@ def load_config(root: str | Path) -> dict:
         "luck": {
             # mega fast-paced 08.12.2026: luckPerDraw, capMaxFactor (fehlen sie: 0 bzw. kein Höchstwert)
             **{key: luck.field("Luck", key) for key in ("luckPerDraw", "capMaxFactor") if luck.has_field("Luck", key)},
+            # Welle E 08.12.2026: Pet-Glück im Produkt (Deckel stacking.caps.pets), Luck3x-Gamepass
+            **{
+                key: luck.field("Luck", key)
+                for key in ("stacking", "gamepassMultipliers", "petLuckCountsForWorlds")
+                if luck.has_field("Luck", key)
+            },
             **{
             key: luck.field("Luck", key)
             for key in (
@@ -456,6 +462,12 @@ def load_config(root: str | Path) -> dict:
             "tiers": comp.field("Companions", "tiers"),
             "variantLuckMultiplier": comp.field("Companions", "variantLuckMultiplier"),
             "maxLuckBonus": comp.field("Companions", "maxLuckBonus"),
+            # Welle E 08.12.2026: Pets geben Münzen UND Glück (Profile je Art, Pet-Glück in Prozent)
+            **{
+                key: comp.field("Companions", key)
+                for key in ("petProfiles", "petProfileByRole", "petProfileOverrides", "petLuck", "bestWeights")
+                if comp.has_field("Companions", key)
+            },
         },
         "battle": {
             "autoAttackIntervalSeconds": bat.field("Battle", "autoAttackIntervalSeconds"),
@@ -484,6 +496,12 @@ def load_config(root: str | Path) -> dict:
             {
                 "enabled": pt.field("PlaytimeRewards", "enabled"),
                 "rewards": pt.field("PlaytimeRewards", "rewards"),
+                # Welle E 08.12.2026: Gamepass der Sitzung (60 Min.)
+                **(
+                    {"sessionPass": pt.field("PlaytimeRewards", "sessionPass")}
+                    if pt.has_field("PlaytimeRewards", "sessionPass")
+                    else {}
+                ),
             }
             if pt is not None
             else {"enabled": False, "rewards": []}
@@ -496,6 +514,8 @@ def load_config(root: str | Path) -> dict:
                 "requiredWorld": rb.field("Rebirth", "requiredWorld"),
                 "maxCount": rb.field("Rebirth", "maxCount"),
                 "price": rb.field("Rebirth", "price"),
+                # Welle E 08.12.2026: Start-Glück nach dem Rebirth (Luck.startLuckFor)
+                **({"luckBonus": rb.field("Rebirth", "luckBonus")} if rb.has_field("Rebirth", "luckBonus") else {}),
             }
             if rb is not None
             else {"enabled": False}

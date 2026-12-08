@@ -488,6 +488,15 @@ local function ownsPass(player: Player, key: string): boolean
 	if key == "AutoOpen" and hasUnlock(player, "AutoOpen") then
 		return true
 	end
+	-- Welle E 08.12.2026: Gratis-Zeit-Boost "Boost_AutoOpen" (Spielzeit 30 Min.) wirkt wie der Pass. Direkt aus dem
+	-- Spielstand gelesen (nicht über den 30-s-Cache), damit der Ablauf sofort greift (autoLoop stoppt dann).
+	-- STUDIO-TEST: Spielzeit-Belohnung 30 Min. holen, Auto Open starten, nach Ablauf stoppt es mit autoStoppedPass.
+	if key == "AutoOpen" and PlaytimeRewards and type(PlaytimeRewards.boostPotionPrefix) == "string" then
+		local okExpiry, expiry = pcall(PlayerData.getPotionExpiry, player, PlaytimeRewards.boostPotionPrefix .. "AutoOpen")
+		if okExpiry and finite(expiry, 0) > os.time() then
+			return true
+		end
+	end
 	local byPlayer = passCache[player]
 	local entry = byPlayer and byPlayer[key]
 	if entry and os.clock() - entry.at < Draw.passCacheSeconds then
@@ -568,7 +577,8 @@ end
 
 --- fast-paced 07.12.2026: Kennung des Boost-Zustands für die State-Nachricht (Beginn/Ablauf erkennen).
 local function boostSignature(player: Player): string
-	return `{getBoostExpiry(player, "FastOpen")}|{getBoostExpiry(player, "Luck2x")}|{isBoostActive(player, "FastOpen")}|{isBoostActive(player, "Luck2x")}`
+	-- Welle E 08.12.2026: AutoOpen-Boost dazu (Spielzeit-Belohnung 30 Min.)
+	return `{getBoostExpiry(player, "FastOpen")}|{getBoostExpiry(player, "Luck2x")}|{getBoostExpiry(player, "AutoOpen")}|{isBoostActive(player, "FastOpen")}|{isBoostActive(player, "Luck2x")}|{isBoostActive(player, "AutoOpen")}`
 end
 
 --- Begleiter-Glück (CompanionService, Agent 21). Standard 0. Kann warten.
@@ -578,6 +588,20 @@ local function getCompanionLuck(player: Player): number
 		local ok, result = pcall(service.getLuckBonus, player)
 		if ok then
 			return math.clamp(finite(result, 0), 0, Luck.maxCompanionLuck)
+		end
+	end
+	return 0
+end
+
+--- Welle E 08.12.2026: Pet-Glück in Prozent (CompanionService.getPetLuckPercent, dort schon mit
+--- Companions.petLuck.maxPercent gedeckelt; Luck.compute deckelt den Faktor zusätzlich mit caps.pets). Standard 0.
+--- Wartet nie (CompanionService liest nur das Profil).
+local function getPetLuckPercent(player: Player): number
+	local service = getService("CompanionService")
+	if service and type(service.getPetLuckPercent) == "function" then
+		local ok, result = pcall(service.getPetLuckPercent, player)
+		if ok then
+			return math.max(finite(result, 0), 0)
 		end
 	end
 	return 0
@@ -634,6 +658,9 @@ local function defaultBreakdown(): { [string]: any }
 		earnedCap = Luck.capFor(0), -- fast-paced 07.12.2026: Deckel über capFor (Rebirth-System: Anzahl übergeben)
 		luckPerWin = Luck.luckPerWin,
 		companions = 0,
+		pets = 1, -- Welle E 08.12.2026
+		petsText = "×1",
+		petLuckPercent = 0,
 		additive = Luck.baseLuck,
 		streak = 1,
 		streakCount = 0,
@@ -712,6 +739,8 @@ local function buildBreakdown(
 	local maxLuckExpiresAt = expiries[Luck.maxLuck.id] or 0
 	local maxLuckActive = maxLuckExpiresAt > now
 	local serverMultiplier, serverSource, serverExpiresAt = getServerLuck(player)
+	-- Welle E 08.12.2026: Pet-Glück (Prozent, Faktor 1 + p/100 in Luck.compute)
+	local petLuckPercent = getPetLuckPercent(player)
 
 	local inputs = {
 		totalWins = luckWins,
@@ -725,6 +754,7 @@ local function buildBreakdown(
 		maxLuckActive = maxLuckActive,
 		serverMultiplier = serverMultiplier,
 		activeEventIds = eventIds,
+		petLuckPercent = petLuckPercent, -- Welle E 08.12.2026
 	}
 	local result = Luck.compute(inputs)
 	local nextTier = Luck.getNextStreakTier(streakCount)
@@ -770,6 +800,10 @@ local function buildBreakdown(
 		luckPerWin = Luck.luckPerWin,
 		luckPerDraw = Luck.luckPerDraw,
 		companions = result.companions, -- Begleiter-Glück (Shop-Ausbau 08.12.2026: ohne Faktor, F wirkt im Produkt)
+		-- Welle E 08.12.2026: Pet-Glück als Faktor (gedeckelt mit Luck.stacking.caps.pets) und in Prozent
+		pets = result.pets,
+		petsText = Luck.formatMultiplier(result.pets),
+		petLuckPercent = result.petLuckPercent,
 		additive = result.additive, -- Grundglück: Basis + Siege + Begleiter
 		streak = result.streak, -- Serien-Multiplikator
 		streakCount = streakCount, -- Siege in Folge
@@ -844,6 +878,7 @@ local function luckSignature(b: { [string]: any }): string
 		tostring(b.luckDraws), -- mega fast-paced 08.12.2026
 		tostring(b.streakCount),
 		tostring(b.companions),
+		string.format("%.4f", tonumber(b.pets) or 1), -- Welle E 08.12.2026: Pet-Glück
 		tostring(b.hasLuckPass),
 		tostring(b.luckBoostExpiresAt), -- fast-paced 07.12.2026: verlängerter Boost = neue Anzeige
 		tostring(b.potionActive),
@@ -1595,6 +1630,8 @@ local function buildState(player: Player): { [string]: any }?
 		-- fast-paced 07.12.2026: Ablaufzeit der Gratis-Zeit-Boosts (Server-Unixzeit, 0 = keiner)
 		fastOpenBoostExpiresAt = getBoostExpiry(player, "FastOpen"),
 		luck2xBoostExpiresAt = getBoostExpiry(player, "Luck2x"),
+		-- Welle E 08.12.2026: Ablaufzeit des Gratis-Auto-Open (Spielzeit 30 Min.), 0 = keiner
+		autoOpenBoostExpiresAt = getBoostExpiry(player, "AutoOpen"),
 		cardsPerDraw = Draw.getCardsPerDraw(hasTriple),
 		cooldownSeconds = Draw.getCooldownSeconds(hasFast),
 		nextDrawIn = math.max(state.nextDrawAt - os.clock(), 0),
@@ -1852,6 +1889,9 @@ local function handleBuyPack(player: Player, packId: any, portalId: any)
 	if type(packId) ~= "string" or states[player] == nil then
 		return
 	end
+	-- Welle E 08.12.2026: Pack-Kauf läuft -> Rebirth gesperrt (DrawService.isDrawing), auch während der Prüfungen
+	-- vor dem eigentlichen Öffnen (Sicherheit: kein Reset mitten im Kauf)
+	markDrawActivity(player)
 	local callOk, ok, code, values = pcall(performPackOpen, player, packId, portalId, false)
 	if not callOk then
 		warn(`[DrawService] Pack für {player.Name} fehlgeschlagen: {ok}`)
@@ -1973,7 +2013,8 @@ function DrawService:Start()
 	end)
 	PlayerData.ProfileChanged:Connect(function(player: Player, what: string)
 		-- mega fast-paced 08.12.2026: "rebirth" = Glücks-Züge (jeder Zug hebt das erspielte Glück)
-		if what == "battle" or what == "potions" or what == "companions" or what == "rebirth" then
+		-- Welle E 08.12.2026: "dinos" (Pet-Level ändert das Pet-Glück). Rebirth auffüllen ruft refreshPlayer selbst.
+		if what == "battle" or what == "potions" or what == "companions" or what == "rebirth" or what == "dinos" then
 			task.spawn(sendLuck, player, false)
 		end
 	end)

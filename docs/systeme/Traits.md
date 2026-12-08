@@ -125,10 +125,41 @@ Profil-Schritte (`ProfileOps`, über `Data.*`): `rebirth` (mit `traitOffer`, `re
   stacks, ownedText), `traitPending`.
 - `Rebirth.Done` neu: `traitPending`.
 
+## 6a. Welle E 08.12.2026: Stufe und Neu würfeln
+
+**Stufe (`level`).** Ein Trait hat eine Stufe = Zahl der Stapel. Nichts an der Wirkung ändert sich, nur die
+Anzeige bekommt die Zahl:
+
+- `State.traitOffer[i]`: `level` (Stufe NACH der Wahl = Stapel + 1), `currentLevel` (jetzt), `levelText`
+  („Stufe 2 -> 3" mit `Traits.texts.levelUpText`, bzw. „Stufe 1" für einen neuen Trait).
+- `State.traits[i]`: `level` (= Stapel), `levelText` („Stufe 3").
+- `ChooseTrait`-Antwort: `level` (= Stapel nach der Wahl).
+
+**Neu würfeln** (Robux, Produkt `TraitReroll`, 40 R$, Platzhalter-ID 0; `Traits.reroll`). Remote
+`Rebirth.RerollTraits` (RemoteFunction, ohne Argument, 1/s):
+
+- Ohne offenes Angebot: `{ ok = false, code = "noOffer" }`. `Traits.reroll.enabled = false`: `rerollDisabled`.
+- Mit gespeichertem Guthaben (`extra.Shop.traitRerolls`, `Traits.reroll.useStored`): sofort neu gewürfelt,
+  `{ ok = true, code = "rerolled", message = "Neue Auswahl!", usedCredit = true }`.
+- Sonst `MonetizationService.requestPurchase(player, "TraitReroll")`: erster Druck `oddsRequired` mit `odds`
+  (Chancen der Trait-Stufen, Roblox-Regel), zweiter Druck öffnet das Kauf-Fenster (`prompted`).
+- Gutschrift (wartet nie): `RebirthService.rerollTraitOffer(player, false)` würfelt bis zu 3-mal, bis das Angebot
+  anders ist, und speichert es im selben `Data.update`. Kein Angebot offen: Guthaben +1 (höchstens
+  `Monetization.traitReroll.maxStock` = 5, darüber lehnt der Kauf vorher ab: `traitRerollFull`).
+- State `traitReroll = { enabled, stored, storedText („Gespeichert: 2x Neu würfeln"), label „Neu würfeln", price,
+  priceText „40 R$" }`.
+
+**UI-Spezifikation (Trait-Wahl, Client-Neubau).** 3 Karten aus `traitOffer` (Seltenheitsfarbe `tier`, Name,
+`text`, darunter `levelText`). Knopf je Karte „Wählen" → `ChooseTrait(index, id)`. Unter den Karten Knopf
+`traitReroll.label` mit `priceText` (oder „gratis" + `storedText`, wenn `stored > 0`) → `RerollTraits`; bei
+`oddsRequired` Chancen-Fenster, dann nochmal. Nach dem Neu-Würfeln kommt ein neuer `Rebirth.State` mit neuen
+Karten. „Später" schliesst nur das Fenster.
+
 ## 7. Sicherheit
 
 - Der Client schickt nur einen Index (1 … 3) und die ID, die er gesehen hat. Fremde IDs, falsche Indizes und
-  veraltete Angebote lehnt der Server ab (`invalidChoice`). Kein Remote würfelt neu.
+  veraltete Angebote lehnt der Server ab (`invalidChoice`). Neu würfeln nur über `RerollTraits` mit Robux-Kauf
+  oder gespeichertem Guthaben (Welle E); das Würfeln selbst macht der Server (`Traits.rollOffer`).
 - Das Angebot wird im selben Profil-Schritt wie der Rebirth gespeichert: Rejoin, Server-Wechsel oder Absturz
   ändern es nicht.
 - Deckel (pro Trait und pro Wirkung) rechnet nur der Server; der Stapel wird nie über `Traits.maxStacks(id)` erhöht.

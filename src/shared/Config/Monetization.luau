@@ -25,6 +25,9 @@
 	  Meteor-Nuke       -> Monetization.meteorNuke
 	  Fossil-Pakete     -> currencyAmount
 	  Rebirth-Skip      -> grant.kind = "rebirthSkip" (RebirthService)
+	  Welle E 08.12.2026: Rebirth "Überspringen" -> grant.kind = "rebirthFill" (Config/Rebirth.luau fill),
+	                      Spielzeit "Alle überspringen" -> "playtimeSkipAll" (Config/PlaytimeRewards.luau skipAll),
+	                      Trait-Reroll -> "traitReroll" (Config/Traits.luau reroll). Nicht im Shop (eigene Fenster).
 	  SeasonPassPremium -> SeasonPass.luau
 
 	Shop-Ausbau 08.12.2026 (Designer-Entscheid 07.12.2026):
@@ -62,6 +65,9 @@ export type GamepassDef = {
 	  { kind = "serverLuck", tier }                Server-Glück (Monetization.serverLuck.tiers[tier])
 	  { kind = "meteorNuke" }                      Meteor-Nuke (Monetization.meteorNuke)
 	  { kind = "rebirthSkip", count }              nächster Rebirth ohne Fossilien-Preis
+	  { kind = "rebirthFill" }                     Welle E: Glück des Durchgangs sofort am Deckel (Rebirth "Überspringen")
+	  { kind = "playtimeSkipAll" }                 Welle E: alle Spielzeit-Belohnungen der Sitzung sofort bereit
+	  { kind = "traitReroll" }                     Welle E: offenes Trait-Angebot neu würfeln (sonst Guthaben)
 	  fehlt grant: currencyAmount = Fossilien, "SeasonPassPremium" = Premium (wie bisher)
 ]]
 export type ProductDef = {
@@ -282,6 +288,39 @@ local products: { ProductDef } = {
 		grant = { kind = "rebirthSkip", count = 1 },
 	},
 	{
+		-- Welle E 08.12.2026: Rebirth-Fenster, Knopf "Überspringen" (violett). Nicht im Shop (Reiter "rebirth").
+		key = "RebirthFill",
+		id = 0,
+		displayName = "Rebirth überspringen",
+		description = "Füllt dein Glück sofort bis zum Deckel. Damit öffnen sich alle Zonen bis Eiszeit III. Der Fossilien-Preis bleibt.",
+		priceRobux = 99,
+		tab = "rebirth",
+		order = 10,
+		grant = { kind = "rebirthFill" },
+	},
+	{
+		-- Welle E 08.12.2026: Spielzeit-Fenster, Knopf "Alle überspringen". Nicht im Shop (Reiter "playtime").
+		key = "PlaytimeSkipAll",
+		id = 0,
+		displayName = "Alle Spielzeit-Belohnungen",
+		description = "Alle Spielzeit-Belohnungen dieser Sitzung sind sofort bereit, auch der Gamepass für die Sitzung.",
+		priceRobux = 149,
+		tab = "playtime",
+		order = 10,
+		grant = { kind = "playtimeSkipAll" },
+	},
+	{
+		-- Welle E 08.12.2026: Trait-Wahl, Knopf "Neu würfeln" (Standard 40 Robux, Auftrag). Nicht im Shop.
+		key = "TraitReroll",
+		id = 0,
+		displayName = "Traits neu würfeln",
+		description = "Würfelt dein offenes Trait-Angebot neu (3 neue Karten).",
+		priceRobux = 40,
+		tab = "traits",
+		order = 10,
+		grant = { kind = "traitReroll" },
+	},
+	{
 		key = "FossilsSmall",
 		id = 0,
 		displayName = "Fossilien-Päckchen",
@@ -465,6 +504,12 @@ Monetization.oddsEffects = {
 	DoubleFossils = "packs",
 	PlaytimeDouble = "playtime",
 	SeasonPassPremium = "seasonPass",
+	-- Welle E 08.12.2026: neues Trait-Angebot ist Zufall (Chancen je Seltenheit der Karte)
+	TraitReroll = "traitReroll",
+	-- Welle E 08.12.2026: Spielzeit-Belohnungen enthalten den zufälligen Sitzungs-Pass
+	PlaytimeSkipAll = "playtimeSkip",
+	-- Welle E 08.12.2026: Glück bis zum Deckel ändert die Chancen (vorher/nachher zeigen)
+	RebirthFill = "rebirthFill",
 } :: { [string]: string }
 
 ---------------------------------------------------------------------------
@@ -483,6 +528,31 @@ Monetization.passEffects = {
 --- Rebirth-Skip (Produkt "RebirthSkip"): Guthaben im Profil (profile.extra.Shop.rebirthSkips), höchstens so viele.
 Monetization.rebirthSkip = {
 	maxStock = 10,
+}
+
+--- Welle E 08.12.2026: Trait-Reroll ohne offenes Angebot (Kauf kam zu spät an) wird als Guthaben gemerkt
+--- (profile.extra.Shop.traitRerolls); beim nächsten Angebot würfelt der Knopf "Neu würfeln" damit gratis
+--- (Rebirth.RerollTraits, Traits.reroll.useStored). Höchstens so viele vor dem Kauf-Fenster.
+Monetization.traitReroll = {
+	maxStock = 5,
+}
+
+--- Welle E 08.12.2026: "Überspringen" (Produkt RebirthFill). Kommt der Kauf an, wenn das Glück schon am Deckel
+--- ist (z. B. inzwischen erspielt), wird er als Guthaben gemerkt (profile.extra.Shop.luckFills) und beim nächsten
+--- Druck auf "Überspringen" gratis benutzt (Rebirth.Skip). Höchstens so viele vor dem Kauf-Fenster.
+Monetization.rebirthFill = {
+	maxStock = 3,
+}
+
+--- Welle E 08.12.2026: So lange (Sekunden) nach dem Öffnen eines Dev-Product-Kauf-Fensters gilt ein Kauf als
+--- "läuft" (MonetizationService.isPurchasing): kein Rebirth in dieser Zeit. Abbrechen oder Ankommen des Belegs
+--- beendet es früher.
+Monetization.purchaseBusySeconds = 20
+
+--- Welle E 08.12.2026: "Alle überspringen" (Produkt PlaytimeSkipAll). Ist beim Ankommen des Kaufs nichts mehr
+--- offen (alle Belohnungen der Sitzung schon bereit), gibt es diese Fossilien als Ausgleich.
+Monetization.playtimeSkipAll = {
+	refundFossils = 200,
 }
 
 ---------------------------------------------------------------------------
@@ -554,6 +624,19 @@ Monetization.texts = {
 	--- Hinweis unter dem Rebirth-Preis (RebirthService, Rebirth.State.priceNote)
 	rebirthSkipNote = "Rebirth-Skip: kein Fossilien-Preis ({count} übrig)",
 	rebirthDiscountNote = "Rebirth −{percent} % aktiv (statt {price})",
+	-- Welle E 08.12.2026
+	rebirthFillDone = "Glück aufgefüllt! Dein Glück steht am Deckel, die Zonen öffnen sich.",
+	rebirthFillNotNeeded = "Dein Glück ist schon am Deckel.",
+	rebirthFillStored = "Dein Glück war schon am Deckel: \"Überspringen\" ist gespeichert ({count}) und wirkt beim nächsten Druck gratis.",
+	rebirthFillFull = "Du hast schon {count} \"Überspringen\" gespeichert.",
+	playtimeSkipAllRefund = "Alle Belohnungen waren schon bereit. Dafür bekommst du {amount} {currency}.",
+	playtimeSkipAllDone = "Alle Spielzeit-Belohnungen dieser Sitzung sind bereit!",
+	playtimeSkipAllNotNeeded = "Alle Belohnungen dieser Sitzung sind schon bereit.",
+	traitRerollDone = "Neue Traits gewürfelt!",
+	traitRerollStored = "Kein Trait-Angebot offen: beim nächsten Angebot würfelst du damit gratis neu ({count} gespeichert).",
+	traitRerollNoOffer = "Du hast gerade kein Trait-Angebot.",
+	traitRerollFull = "Du hast schon {count} Trait-Rerolls gespeichert.",
+	sessionPassOwned = "Gilt bis du den Server verlässt (Spielzeit-Belohnung). Kaufen macht ihn dauerhaft.",
 }
 
 ---------------------------------------------------------------------------

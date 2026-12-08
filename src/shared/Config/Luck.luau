@@ -31,6 +31,12 @@
 	                       "Pets" und geben nur Münzen (Config/Companions.luau, Economy.coins.petIncome). compute
 	                       setzt den Summanden immer auf 0; die Eingaben companionLuck/companionRarityIds werden
 	                       ignoriert, die Felder companions/companionsRaw bleiben (0) für alte Leser.
+	  - Pet-Glück (Welle E 08.12.2026, NEUBAU_ENTSCHEIDE.md "Pets geben Münzen UND Glück"): FAKTOR
+	                       × (1 + petLuckPercent / 100) nach dem Rebirth-Faktor, Deckel Luck.stacking.caps.pets (×2).
+	                       Prozent je Pet: Config/Companions.luau (petLuck, Profile je Art). Zählt nicht für die Zonen
+	                       (Luck.petLuckCountsForWorlds).
+	  - Start-Glück (Welle E 08.12.2026): nach dem Rebirth beginnt das erspielte Glück bei Luck.startLuckFor(r)
+	                       (Config/Rebirth.luau luckBonus), nicht bei 0.
 	  - Max-Glück (Robux, Shop-Ausbau 08.12.2026): erspieltes Glück = Luck.capFor(rebirths), solange es wirkt.
 	    "Echt unendlich" geht nicht; der Deckel der Stufe ist das Höchste, was Siege geben können.
 	  - Welten-Glück (Config/Worlds.luau) = (baseLuck + erspieltes Glück) × F (= `permanent`,
@@ -106,7 +112,14 @@ Luck.capMaxFactor = 5
 
 --- Obergrenze für das Begleiter-Glück. Welle A 08.12.2026: 20'000 -> 0, Pets geben kein Glück mehr. Das Feld
 --- bleibt (0) nur für alte Leser (DrawService/RebirthService deckeln damit, tools/sim liest es).
+--- Welle E 08.12.2026: Pets geben wieder Glück, aber als FAKTOR (Luck.compute Eingabe petLuckPercent, Deckel
+--- Luck.stacking.caps.pets), nicht mehr additiv. Dieses Feld bleibt 0.
 Luck.maxCompanionLuck = 0
+
+--- Welle E 08.12.2026: true = das Pet-Glück zählt auch für das Welten-Glück (Zonen öffnen, `permanent`).
+--- Standard false: Zonen öffnen nur über erspieltes Glück und den Rebirth-Faktor (Pets wechseln ist kein
+--- Abkürzer durch die Zonen, Schwellen bleiben wie simuliert). OFFEN.
+Luck.petLuckCountsForWorlds = false
 
 --- Obergrenze für das Gesamtglück (Schutz; Pack-Faktoren wirken zusätzlich).
 Luck.maxTotalLuck = 1000000
@@ -195,6 +208,7 @@ Luck.stacking = {
 		"earned",
 		"streak",
 		"rebirth",
+		"pets", -- Welle E 08.12.2026: Pet-Glück (Companions.petLuck), Deckel caps.pets
 		"gamepass",
 		"playtimeBoost",
 		"potion",
@@ -203,6 +217,9 @@ Luck.stacking = {
 		"event",
 	},
 	caps = {
+		-- Welle E 08.12.2026: alle Pets zusammen höchstens ×2 (+100 %). Der Wert in Prozent steht in
+		-- Companions.petLuck.maxPercent; der kleinere Deckel gilt.
+		pets = 2,
 		gamepass = 3,
 		playtimeBoost = 2,
 		potion = 10,
@@ -308,23 +325,47 @@ function Luck.getRebirthMultiplier(rebirths: number?): number
 	return math.max(finite(Rebirth.getLuckFactor(rebirths), 1), 1)
 end
 
+--- Welle E 08.12.2026: Start-Glück nach `rebirths` Rebirths (Config/Rebirth.luau luckBonus):
+--- startShare × capFor(r), gerundet auf roundTo, höchstens maxShare × capFor(r). 0 bei 0 Rebirths oder aus.
+--- Es zählt im erspielten Glück mit (getEarnedLuck), also auch für Deckel, Zonen und Rebirth-Bedingung.
+function Luck.startLuckFor(rebirths: number?): number
+	local count = math.max(math.floor(finite(rebirths, 0)), 0)
+	local bonus = (Rebirth :: any).luckBonus
+	if count <= 0 or type(bonus) ~= "table" or bonus.enabled ~= true then
+		return 0
+	end
+	local maxShare = math.clamp(finite(bonus.maxShare, 1), 0, 1)
+	local share = math.clamp(finite(bonus.startShare, 0), 0, maxShare)
+	local cap = Luck.capFor(count)
+	local step = math.max(math.floor(finite(bonus.roundTo, 1)), 1)
+	local value = math.floor(share * cap / step + 0.5) * step
+	return math.clamp(value, 0, cap)
+end
+
 --- Erspieltes Glück aus Glücks-Siegen und Glücks-Zügen (mega fast-paced 08.12.2026):
---- Siege × luckPerWin + Züge × luckPerDraw, gedeckelt mit Luck.capFor(rebirths). OHNE Rebirth-Faktor (F wirkt
---- nur im Produkt von Luck.compute). `draws` nil = 0 (alte Aufrufer).
+--- Start-Glück + Siege × luckPerWin + Züge × luckPerDraw, gedeckelt mit Luck.capFor(rebirths). OHNE
+--- Rebirth-Faktor (F wirkt nur im Produkt von Luck.compute). `draws` nil = 0 (alte Aufrufer).
+--- Welle E 08.12.2026: Start-Glück (Luck.startLuckFor) zählt mit, sobald rebirths >= 1.
 function Luck.getEarnedLuck(totalWins: number, rebirths: number?, draws: number?): number
 	local wins = math.max(finite(totalWins, 0), 0)
 	local pulls = math.max(finite(draws, 0), 0)
-	local raw = wins * Luck.luckPerWin + pulls * math.max(finite(Luck.luckPerDraw, 0), 0)
+	local raw = Luck.startLuckFor(rebirths) + wins * Luck.luckPerWin + pulls * math.max(finite(Luck.luckPerDraw, 0), 0)
 	return math.min(raw, Luck.capFor(rebirths))
 end
 
+--- Glück, das im Durchgang noch fehlt, bis der Deckel erreicht ist (ohne Start-Glück). Für Anzeige und Simulation.
+local function missingForCap(rebirths: number?): number
+	return math.max(Luck.capFor(rebirths) - Luck.startLuckFor(rebirths), 0)
+end
+
 --- Glücks-Siege, die bei `rebirths` Rebirths den Deckel allein (ohne Züge) erreichen. Für Anzeige und Simulation.
+--- Welle E 08.12.2026: ohne den Teil, den das Start-Glück schon abdeckt.
 function Luck.winsForCap(rebirths: number?): number
 	local perWin = Luck.luckPerWin
 	if perWin <= 0 then
 		return math.huge
 	end
-	return math.ceil(Luck.capFor(rebirths) / perWin - 1e-9)
+	return math.ceil(missingForCap(rebirths) / perWin - 1e-9)
 end
 
 --- Züge, die bei `rebirths` Rebirths den Deckel allein (ohne Siege) erreichen (mega fast-paced 08.12.2026).
@@ -333,7 +374,24 @@ function Luck.drawsForCap(rebirths: number?): number
 	if perDraw <= 0 then
 		return math.huge
 	end
-	return math.ceil(Luck.capFor(rebirths) / perDraw - 1e-9)
+	return math.ceil(missingForCap(rebirths) / perDraw - 1e-9)
+end
+
+--- Welle E 08.12.2026 (Überspringen): so viele Glücks-Siege braucht es, damit das erspielte Glück mit den
+--- vorhandenen Zügen den Deckel erreicht (0 = schon erreicht). Für Data (rebirth.fillLuck).
+function Luck.winsToFill(totalWins: number, rebirths: number?, draws: number?): number
+	local perWin = Luck.luckPerWin
+	if perWin <= 0 then
+		return 0
+	end
+	local wins = math.max(finite(totalWins, 0), 0)
+	local pulls = math.max(finite(draws, 0), 0)
+	local have = Luck.startLuckFor(rebirths) + wins * perWin + pulls * math.max(finite(Luck.luckPerDraw, 0), 0)
+	local missing = Luck.capFor(rebirths) - have
+	if missing <= 1e-9 then
+		return 0
+	end
+	return math.ceil(missing / perWin - 1e-9)
 end
 
 --- true, wenn das erspielte Glück den Deckel der aktuellen Stufe erreicht hat (Rebirth-Bedingung).
@@ -389,6 +447,9 @@ export type LuckInputs = {
 	maxLuckActive: boolean?,
 	--- Server-Glück (höchstes aktives Server-Glück oder "Nach dem Einschlag"), 1 = keins.
 	serverMultiplier: number?,
+	--- Welle E 08.12.2026: Pet-Glück in Prozent (CompanionService.getLuckBonus, schon mit
+	--- Companions.petLuck.maxPercent gedeckelt). Faktor = 1 + Prozent / 100, höchstens Luck.stacking.caps.pets.
+	petLuckPercent: number?,
 }
 
 export type LuckBreakdown = {
@@ -418,6 +479,11 @@ export type LuckBreakdown = {
 	boostProduct: number,
 	boostCapped: boolean,
 	earnedReal: number,
+	--- Welle E 08.12.2026: Pet-Faktor (1 = keine Pets), Pet-Glück in Prozent (gedeckelt), Start-Glück im
+	--- erspielten Glück.
+	pets: number,
+	petLuckPercent: number,
+	startLuck: number,
 }
 
 --- Faktor >= 1, höchstens Luck.stacking.caps[name] (fehlt der Deckel: ohne Deckel).
@@ -521,6 +587,10 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 	)
 	local maxLuck = if maxLuckActive then capFactor("maxLuck", Luck.maxLuck.multiplier) else 1
 	local server = capFactor("server", inputs.serverMultiplier)
+	-- Welle E 08.12.2026: Pet-Glück als Faktor (Deckel caps.pets)
+	local petPercent = math.max(finite(inputs.petLuckPercent, 0), 0)
+	local pets = capFactor("pets", 1 + petPercent / 100)
+	petPercent = (pets - 1) * 100
 
 	local event = 1
 	if inputs.activeEventIds then
@@ -542,8 +612,8 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		boosts = maxProduct
 		boostCapped = true
 	end
-	-- Produkt ALLER Faktoren (Serie und Rebirth ohne Deckel, maxTotalLuck schützt).
-	local boostProduct = streak * factor * boosts
+	-- Produkt ALLER Faktoren (Serie und Rebirth ohne Deckel, maxTotalLuck schützt). Welle E: Pets dazu.
+	local boostProduct = streak * factor * pets * boosts
 
 	local total = finite(additive * boostProduct, Luck.baseLuck)
 	total = math.clamp(total, 1, Luck.maxTotalLuck)
@@ -564,7 +634,11 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		companionsRaw = companionsRaw,
 		-- Welten-Glück: dauerhaft (Grundglück ohne Max-Glück) × Rebirth-Faktor. Eine Welt soll nicht durch einen
 		-- Kauf oder Zeit-Boost aufgehen.
-		permanent = finite((Luck.baseLuck + earnedReal) * factor, Luck.baseLuck),
+		-- Welle E 08.12.2026: Pet-Glück nur mit Luck.petLuckCountsForWorlds (Standard aus).
+		permanent = finite(
+			(Luck.baseLuck + earnedReal) * factor * (if Luck.petLuckCountsForWorlds == true then pets else 1),
+			Luck.baseLuck
+		),
 		playtimeBoost = playtimeBoost,
 		maxLuck = maxLuck,
 		maxLuckActive = maxLuckActive,
@@ -572,6 +646,9 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		boostProduct = boostProduct,
 		boostCapped = boostCapped,
 		earnedReal = earnedReal,
+		pets = pets,
+		petLuckPercent = petPercent,
+		startLuck = Luck.startLuckFor(rebirths),
 	}
 end
 

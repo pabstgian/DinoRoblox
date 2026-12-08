@@ -78,6 +78,36 @@ Anfragen-Limit: 6/s je Art (`Draw.inventory.requestsPerSecond`), `GetInventory` 
 `inTrade`, `trading`, `locked`, `favorite`, `inTeam`, `companion`, `inPark` (`values = { uid, name }`),
 `tooMany`, `notLoaded`, `tooFast`, `failed`. Texte in `Draw.inventoryMessages`.
 
+## Mehr Platz (Welle E 08.12.2026)
+
+Weil die Dinos beim Rebirth jetzt bleiben, wächst das Inventar über die Rebirths. „Mehr Platz" kauft Plätze für
+Fossilien, Stufe für Stufe (`Draw.inventory.slotUpgrade`, OFFEN):
+
+| Stufe | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Preis (Fossilien) | 40 | 80 | 150 | 250 | 400 | 600 | 900 | 1'300 | 1'800 | 2'500 |
+| Plätze | +25 | +25 | +25 | +25 | +25 | +25 | +25 | +25 | +25 | +25 |
+
+- Remote `BuySlots` (RemoteFunction, ohne Argument, 1/s). Der Server nimmt die nächste Stufe
+  (`Draw.getSlotUpgrade(extra.Shop.slotUpgrades)`), bucht unteilbar über `Data.buyInventorySlots` (Preis ab,
+  `inventorySlots` + 25, Stufe +1; `stale` schützt gegen Doppelklick) und schickt dazu ein `Notice`.
+- Antwort `{ ok, code, message, slots?, slotUpgrade }`. Codes: `slotsBought` („+25 Plätze! Du hast jetzt 125
+  Plätze."), `slotsMax`, `slotsDisabled`, `slotsNoFunds` („Dafür brauchst du 40 Fossilien."), `slotsLimit`,
+  `tooFast`, `notLoaded`, `failed`.
+- Die Plätze bleiben für immer (auch nach Rebirth). `MonetizationService.refreshEffects` rechnet die gekauften
+  Stufen ins Inventar-Ziel ein, damit ein später gekaufter Gamepass sie nicht überdeckt.
+- Schnappschuss neu `slotUpgrade = { enabled, bought, maxSteps, nextPrice? (nil = alles gekauft), nextSlots,
+  boughtSlots, currency, currencyName, canAfford, maxed, title „Mehr Platz", buttonText „+25 Plätze für 40
+  Fossilien" | „Alle Stufen gekauft" }`.
+
+**UI-Spezifikation:** Im Inventar-Fenster neben „x / y Plätze" ein Knopf mit `slotUpgrade.buttonText`, grau wenn
+`not canAfford` oder `maxed`. Druck → `Inventory.BuySlots:InvokeServer()`, `message` als Toast; der neue
+Schnappschuss kommt von selbst (`Update`). Bei „Inventar voll" (Zieh-Meldung mit `actions = "sell,buySlots"`)
+denselben Knopf anbieten.
+
+**Hinweis Verkaufs-Filter:** `keepLeveled` schützt nach einem Rebirth nichts mehr (alle Dinos sind wieder Level 1).
+Team, Pets, Park, Favoriten und Sperren schützen weiter.
+
 ## Favoriten
 
 Gespeichert in `profile.extra.Inventory.favorites[uid] = true` über `Data.update` (der Spielstand

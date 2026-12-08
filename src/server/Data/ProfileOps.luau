@@ -1093,9 +1093,10 @@ export type RebirthSpec = {
 	trophyId: string?,
 	--- Statistik-Schlüssel für die Anzahl (nil = keiner).
 	statKey: string?,
-	--- mega fast-paced 08.12.2026: noch vorhandene Gratis-Dinos (rebirth.gifts) gehen als Einträge
-	--- { kind = "Dino", rarity, count, returned = true } in den Briefkasten. rarityOf(dinoId) liefert die
-	--- Seltenheit (nil = Art unbekannt, nichts zurücklegen). mailboxMax = höchstens so viele Einträge.
+	--- Welle E 08.12.2026: Start-Glück der AKTUELLEN Stufe (Luck.startLuckFor(count)); zählt zum erspielten Glück
+	--- für die Deckel-Prüfung (minEarnedLuck). nil = 0.
+	startLuck: number?,
+	--- Veraltet seit Welle E 08.12.2026 (Dinos bleiben, keine Rückgabe in den Briefkasten mehr): wird ignoriert.
 	rarityOf: ((dinoId: string) -> string?)?,
 	mailboxMax: number?,
 	--- Welle D 08.12.2026 (Rebirth-Traits): neues Angebot (vom RebirthService vorher gewürfelt, Trait-IDs).
@@ -1110,11 +1111,16 @@ export type RebirthResult = {
 	price: number,
 	--- Münzen-Wirtschaft 08.12.2026: Münzen vor dem Rebirth (danach 0).
 	coinsLost: number,
-	--- Anzahl gelöschter Dinos.
+	--- Anzahl gelöschter Dinos. Welle E 08.12.2026: immer 0 (Dinos bleiben), Feld bleibt für ältere Leser.
 	removed: number,
+	--- Welle E 08.12.2026: Dinos und Hybride, die bleiben (alle).
+	kept: number,
+	--- Welle E 08.12.2026: davon auf Level 1 / XP 0 zurückgesetzt (die vorher höher waren).
+	levelReset: number,
 	--- true, wenn die Trophäe neu vergeben wurde.
 	trophyNew: boolean,
 	--- mega fast-paced 08.12.2026: Gratis-Dinos, die in den Briefkasten zurückgelegt wurden / verfallen sind.
+	--- Welle E 08.12.2026: immer 0 (keine Rückgabe mehr).
 	giftsReturned: number,
 	giftsLost: number,
 	--- Welle D 08.12.2026: Anzahl Karten im neuen Trait-Angebot (0 = keins).
@@ -1123,11 +1129,12 @@ export type RebirthResult = {
 
 --[[
 	Rebirth des ganzen Kontos in EINEM Schritt (erst alles prüfen, dann alles ändern, wartet nie).
-	Löscht ALLE Dinos (auch geschützte, gekaufte und Secret-Dinos) samt Team, Begleitern und Park,
-	setzt Glücks-Siege, Siegesserie und Welten zurück, zieht den Preis ab und erhöht rebirth.count.
+	Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): ALLE Dinos und Hybride BLEIBEN (Inventar, Team, Pets, Park,
+	Favoriten, Sperren, fossilisiert bleibt fossilisiert); nur ihr Level geht auf 1 und ihre XP auf 0.
+	Setzt Glücks-Siege, Glücks-Züge, Siegesserie und Welten zurück, zieht den Preis ab und erhöht rebirth.count.
 	Münzen-Wirtschaft 08.12.2026: setzt die Münzen (coins) auf 0.
-	Unberührt: Lexikon, Trophäen, Fossil-Trophäen, Statistiken, Saison-Pass, Tränke, Plätze, Briefkasten (mailbox),
-	Freischaltungen (unlocks).
+	Unberührt: Dinos (bis auf Level/XP), Lexikon, Trophäen, Fossil-Trophäen, Statistiken, Saison-Pass, Tränke,
+	Plätze, Briefkasten (mailbox), Freischaltungen (unlocks), Traits.
 	Abgelehnt (ohne Änderung), solange ein Handel vorbereitet ist oder ein Dino in einem Handel steckt.
 ]]
 function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean, string?, RebirthResult?)
@@ -1151,7 +1158,9 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	if not Util.isInteger(maxCount) or price < 0 or maxCount < 1 then
 		return false, "invalidArgument", nil
 	end
-	if spec.rarityOf ~= nil and type(spec.rarityOf) ~= "function" then
+	-- Welle E 08.12.2026: Start-Glück (zählt zum erspielten Glück der aktuellen Stufe)
+	local startLuck = if spec.startLuck == nil then 0 else spec.startLuck
+	if type(startLuck) ~= "number" or startLuck ~= startLuck or startLuck < 0 or startLuck == math.huge then
 		return false, "invalidArgument", nil
 	end
 	if not Util.isIdString(spec.startWorld, Config.MaxIdLength) then
@@ -1204,7 +1213,8 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 		end
 	end
 	-- mega fast-paced 08.12.2026: Deckel über Siege UND Züge (Luck.getEarnedLuck ohne Deckel)
-	local earned = profile.battle.luckWins * luckPerWin + (tonumber(record.draws) or 0) * luckPerDraw
+	-- Welle E 08.12.2026: plus Start-Glück der aktuellen Stufe
+	local earned = startLuck + profile.battle.luckWins * luckPerWin + (tonumber(record.draws) or 0) * luckPerDraw
 	if earned + 1e-6 < minEarnedLuck then
 		return false, "capNotReached", nil
 	end
@@ -1227,77 +1237,32 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 		end
 	end
 
-	-- mega fast-paced 08.12.2026: Gratis-Dinos des Durchgangs, die noch da sind, gehen zurück in den
-	-- Briefkasten (vor dem Löschen zählen; geprüft, bevor etwas geändert wird).
-	local returnEntries: { { [string]: any } } = {}
-	local returnedCount = 0
-	if spec.rarityOf ~= nil and type(record.gifts) == "table" then
-		local byRarity: { [string]: number } = {}
-		local order: { string } = {}
-		for _, uid in record.gifts do
-			local dino = if type(uid) == "string" then profile.dinos[uid] else nil
-			if dino ~= nil and not dino.isHybrid then
-				local okRarity, rarity = pcall(spec.rarityOf, dino.dinoId)
-				if okRarity and type(rarity) == "string" and Util.isIdString(rarity, Config.MaxIdLength) then
-					if byRarity[rarity] == nil then
-						byRarity[rarity] = 0
-						table.insert(order, rarity)
-					end
-					byRarity[rarity] += 1
-				end
-			end
-		end
-		for _, rarity in order do
-			table.insert(returnEntries, { kind = "Dino", rarity = rarity, count = byRarity[rarity], returned = true })
-			returnedCount += byRarity[rarity]
-		end
-	end
-	local mailboxMax = if Util.isInteger(spec.mailboxMax) then math.max(spec.mailboxMax, 0) else 50
+	-- Welle E 08.12.2026: keine Rückgabe von Gratis-Dinos mehr (sie bleiben ja im Inventar).
 
 	-- ===== Ab hier nur noch Zuweisungen (nichts kann mehr scheitern) =====
-	local removed = ProfileOps.getDinoCount(profile)
+	local kept = ProfileOps.getDinoCount(profile)
 	local coinsLost = tonumber(profile.coins) or 0
-	-- Tabellen leeren statt ersetzen: andere Dienste behalten gültige Verweise.
-	table.clear(profile.dinos)
-	dinoCounts[profile] = 0
-	table.clear(profile.team)
-	table.clear(profile.companions)
-	table.clear(profile.park.placements)
+	-- Welle E 08.12.2026: Dinos bleiben, nur Level 1 und XP 0. Team, Pets, Park, Favoriten und Sperren
+	-- bleiben unverändert (Verweise auf dieselben uids).
+	local levelReset = 0
+	for _, dino in profile.dinos do
+		if (tonumber(dino.level) or 1) > 1 or (tonumber(dino.xp) or 0) > 0 then
+			levelReset += 1
+		end
+		dino.level = 1
+		dino.xp = 0
+	end
 
 	profile.battle.luckWins = 0
 	profile.battle.winStreak = 0
 	record.draws = 0
 	record.gifts = {}
 
-	-- Zurückgelegte Gratis-Dinos: gleichartige "returned"-Einträge zusammenlegen, sonst neuer Eintrag,
-	-- solange Platz ist (voller Briefkasten: Rest verfällt, sehr selten; Anzahl in returnLost).
-	local returnLost = 0
-	if type(profile.mailbox) ~= "table" then
-		profile.mailbox = {}
-	end
-	for _, entry in returnEntries do
-		local merged = false
-		for _, existing in profile.mailbox do
-			if type(existing) == "table" and existing.kind == "Dino" and existing.returned == true and existing.rarity == entry.rarity then
-				existing.count = math.min((tonumber(existing.count) or 0) + entry.count, Config.MaxSafeInteger)
-				merged = true
-				break
-			end
-		end
-		if not merged then
-			if #profile.mailbox < mailboxMax then
-				table.insert(profile.mailbox, entry)
-			else
-				returnLost += entry.count
-			end
-		end
-	end
-
 	table.clear(profile.worlds.unlocked)
 	table.insert(profile.worlds.unlocked, spec.startWorld) -- Start-Etappe (Worlds.startStage)
 
 	profile.currency -= price
-	-- Münzen-Wirtschaft 08.12.2026 (Designer): Münzen auf 0 wie alle Dinos. Fossilien bleiben (minus Preis).
+	-- Münzen-Wirtschaft 08.12.2026 (Designer): Münzen auf 0. Fossilien bleiben (minus Preis).
 	profile.coins = 0
 	record.count = newCount
 	record.lastAt = now
@@ -1316,20 +1281,18 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 		offerStored = #traitOffer
 	end
 
-	-- Inventar-Favoriten (profile.extra.Inventory.favorites[uid]) zeigen nur noch auf gelöschte Dinos.
-	local inventoryExtra = profile.extra.Inventory
-	if type(inventoryExtra) == "table" and type(inventoryExtra.favorites) == "table" then
-		table.clear(inventoryExtra.favorites)
-	end
+	-- Welle E 08.12.2026: Inventar-Favoriten (profile.extra.Inventory.favorites[uid]) bleiben, die Dinos sind noch da.
 
 	return true, nil, {
 		count = newCount,
 		price = price,
 		coinsLost = coinsLost,
-		removed = removed,
+		removed = 0,
+		kept = kept,
+		levelReset = levelReset,
 		trophyNew = trophyId ~= nil,
-		giftsReturned = returnedCount - returnLost,
-		giftsLost = returnLost,
+		giftsReturned = 0,
+		giftsLost = 0,
 		traitOffer = offerStored,
 	}
 end
@@ -1418,6 +1381,67 @@ function ProfileOps.addLuckDraws(profile: Profile, count: any): (boolean, string
 	local record = profile.rebirth
 	record.draws = math.min((tonumber(record.draws) or 0) + count, Config.MaxSafeInteger)
 	return true, nil
+end
+
+--- Welle E 08.12.2026 (Robux "Glück auffüllen", Produkt RebirthFill): erhöht die Glücks-Siege im laufenden Durchgang
+--- (profile.battle.luckWins) um `wins` (ganze Zahl >= 1). Der Aufrufer rechnet die fehlenden Siege aus
+--- (Luck.winsToFill). Rückgabe: (true) oder (false, Fehlercode).
+function ProfileOps.addLuckWins(profile: Profile, wins: any): (boolean, string?)
+	if not Util.isInteger(wins) or wins < 1 then
+		return false, "invalidArgument"
+	end
+	profile.battle.luckWins = math.min((tonumber(profile.battle.luckWins) or 0) + wins, Config.MaxSafeInteger)
+	return true, nil
+end
+
+export type SlotPurchaseSpec = {
+	--- Gekaufte Stufen, die der Aufrufer gesehen hat (profile.extra.Shop.slotUpgrades; sonst "stale").
+	expectedStep: number,
+	--- Preis in Fossilien (Draw.getSlotUpgrade) und Plätze dieser Stufe.
+	price: number,
+	slots: number,
+}
+
+--[[
+	Welle E 08.12.2026 ("Mehr Platz" für Fossilien, Draw.inventory.slotUpgrade): zieht den Preis ab, erhöht
+	profile.inventorySlots um spec.slots und zählt die Stufe in profile.extra.Shop.slotUpgrades (EIN Schritt).
+	Fehler: invalidArgument, stale, limitReached (über Config.MaxInventorySlots), insufficientFunds.
+	Rückgabe: (true, nil, neue Stufe, neue Plätze) oder (false, Fehlercode). Bei Fehler ist NICHTS geändert.
+]]
+function ProfileOps.buyInventorySlots(profile: Profile, spec: any): (boolean, string?, number?, number?)
+	if type(spec) ~= "table" then
+		return false, "invalidArgument", nil, nil
+	end
+	local expectedStep, price, slots = spec.expectedStep, spec.price, spec.slots
+	if not Util.isInteger(expectedStep) or not Util.isInteger(price) or not Util.isInteger(slots) then
+		return false, "invalidArgument", nil, nil
+	end
+	if expectedStep < 0 or price < 0 or slots < 1 then
+		return false, "invalidArgument", nil, nil
+	end
+	local shop = profile.extra.Shop
+	if shop ~= nil and type(shop) ~= "table" then
+		return false, "invalidArgument", nil, nil
+	end
+	local current = if shop ~= nil and Util.isInteger(shop.slotUpgrades) then math.max(shop.slotUpgrades, 0) else 0
+	if current ~= expectedStep then
+		return false, "stale", nil, nil
+	end
+	if profile.inventorySlots + slots > Config.MaxInventorySlots then
+		return false, "limitReached", nil, nil
+	end
+	if profile.currency < price then
+		return false, "insufficientFunds", nil, nil
+	end
+
+	if shop == nil then
+		shop = {}
+		profile.extra.Shop = shop
+	end
+	profile.currency -= price
+	profile.inventorySlots += slots
+	shop.slotUpgrades = current + 1
+	return true, nil, current + 1, profile.inventorySlots
 end
 
 --- mega fast-paced 08.12.2026: merkt Gratis-Dinos aus der Spielzeit (UIDs) für die Rückgabe beim Rebirth.

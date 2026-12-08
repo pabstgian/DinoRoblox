@@ -235,6 +235,11 @@ local function sanitize(data: any, notes: { string })
 		-- Münzen-Wirtschaft 08.12.2026: Spielzeit über alle Tage. Enthält die Sekunden des laufenden Tages,
 		-- darum nie kleiner als seconds (ältere Profile starten so mit den Sekunden des Tages).
 		playtime.total = math.max(clampInteger(playtime.total, 0, Config.MaxSafeInteger, 0), playtime.seconds)
+		-- Welle E 08.12.2026: Spielzeit pro Server-Sitzung. lastSeen = letzte gezählte Sekunde (os.time).
+		-- Fehlt es (älteres Profil), beginnt PlaytimeService beim Laden eine neue Sitzung.
+		if playtime.lastSeen ~= nil then
+			playtime.lastSeen = clampInteger(playtime.lastSeen, 0, Config.MaxSafeInteger, 0)
+		end
 
 		local mailboxMax = 50 -- Ersatz, falls Config/PlaytimeRewards fehlt
 		local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")

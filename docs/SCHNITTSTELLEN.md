@@ -400,3 +400,31 @@ Designer-Entscheid 08.12.2026. Doku `docs/systeme/Traits.md`, `docs/systeme/Comp
 | `Config/Economy` | `coins.petIncome`: `offlineEnabled` (true), `offlineFactor` (1), `offlineMaxSeconds` (3600), `offlineCap` (0 = kein Deckel), `offlineStampSeconds` (60), `offlineNoticeDelaySeconds` (6), `offlineNoticeMinSeconds` (60), `offlineText` | |
 | Client | `MenuController/TraitPick.luau` (neu, DisplayOrder 16), `MenuController.showTraitPick()`, `Windows/Rebirth.luau` (Hinweis „Trait wählen“, Panel „Deine Traits“), Meldung „Willkommen zurück! …“ (MenuController) | uiview: `tools/uiview/screens/trait_pick.py`, `rebirth.py` |
 | `tools/sim` | `luau_values` liest `Traits`; `progression.py`: Annahmen `traits` (`random`/`best`/`off`), `trait_priority`, CLI `--traits`; Pet-Offline beim Tagesstart; Abschnitt „Rebirth-Traits (Welle D)“ | |
+
+# Ergänzungen Welle E: Regel-Umbau Rebirth, Pets, Spielzeit (08.12.2026, Agent E)
+
+Designer-Entscheide NEUBAU_ENTSCHEIDE.md. Doku `docs/systeme/Rebirth.md` 0 und 5a, `docs/systeme/Companions.md` 5b,
+`docs/systeme/PlaytimeRewards.md` 0, `docs/systeme/Traits.md` 6a, `docs/systeme/Inventory.md` (Mehr Platz),
+Sicherheit `docs/systeme/Sicherheit.md` 4f, Werte und Simulation `docs/balancing.md` 22. Ungetestet in Studio.
+Der Client ist NICHT angepasst (Neubau P1-UI): die UI-Spezifikationen stehen in den System-Dokus.
+
+## Verträge
+
+| Wer | Was | Hinweis |
+|---|---|---|
+| `Data` / `ProfileOps` | `rebirth(spec)`: Dinos bleiben, Level 1 / XP 0, Münzen 0; `spec.startLuck` (Start-Glück der aktuellen Stufe, zählt zum Deckel); `spec.rarityOf`/`mailboxMax` ignoriert; Ergebnis neu `kept`, `levelReset` (`removed`, `giftsReturned`, `giftsLost` = 0). Neu `addLuckWins(player, wins)` (touch "battle"), `buyInventorySlots(player, { expectedStep, price, slots }) -> (ok, err, step, slots)` (touch "currency", "inventory"; Codes `stale`, `limitReached`, `insufficientFunds`) | `Data.rebirth` meldet "mailbox" nicht mehr |
+| Profil | `playtime.day` = Sitzungs-ID (os.time()), neu `playtime.lastSeen`; `extra.Shop.slotUpgrades`, `extra.Shop.luckFills`, `extra.Shop.traitRerolls` (Guthaben); Abhol-Fach-Art `"Coins"` (`amount`) | ohne Schema-Version (Migrations klemmt `lastSeen`) |
+| `Config/Luck` | `startLuckFor(r)`, `petLuckCountsForWorlds` (false), `stacking.caps.pets` (2), Eingabe `petLuckPercent` in `compute`, Ausgabe `pets`, `petLuckPercent`; `getEarnedLuck`/`winsToFill` mit Start-Glück | |
+| `Config/Rebirth` | `luckBonus = { enabled, startShare 0.1, maxShare 0.5, roundTo 10 }`, `luckFill = { enabled, productKey "RebirthFill" }`; Texte `confirm*`, `skip*`, `progressLabel`, `preview`, Meldungen `buying`, `skip*` | `Rebirth.fill` bleibt die Text-Funktion |
+| `Config/Companions` | `petProfiles`, `petProfileByRole`, `petProfileOverrides`, `petProfileHashList`, `petLuck`, `bestWeights`, `texts`; `getPetProfileId`, `getPetValues`, `capPetLuck`, `formatLuckPercent` | |
+| `Config/PlaytimeRewards` | neue `rewards` (pro Sitzung), Arten `Coins` (`amount`, `petSeconds`) und `SessionPass`, `big`; `session = { resumeSeconds, maxSeconds }`, `sessionPass = { pool, fallbackAmount }`, `skipAll = { enabled, productKey }`, `allowedBoostPasses` + `AutoOpen`, `milestones = {}` | `dayLengthSeconds` veraltet |
+| `Config/Monetization` | Produkte `RebirthFill` (99), `PlaytimeSkipAll` (149), `TraitReroll` (40), alle ID 0; `oddsEffects` `rebirthFill`, `playtimeSkip`, `traitReroll`; `rebirthFill.maxStock` 3, `traitReroll.maxStock` 5, `playtimeSkipAll.refundFossils` 200, `purchaseBusySeconds` 20 | |
+| `Config/Draw` | `inventory.slotUpgrade = { enabled, slotsPerStep 25, prices {40 … 2500} }`, `getSlotUpgrade(bought)`, `getBoughtSlots(bought)`, Texte `slots*` | |
+| `Config/Traits` | `reroll = { enabled, productKey "TraitReroll", useStored }`, Texte `levelText`, `levelUpText`, `reroll*`, Meldungen `rerolled`, `rerollDisabled` | |
+| `RebirthService` | `canFill(player) -> (bool, code)`, `fillLuck(player, useCredit?)`, `rerollTraitOffer(player, useCredit?)` (beide warten nie, Kauf-Gutschrift); Remotes `Rebirth.Skip`, `Rebirth.RerollTraits` (Func, 1/s); State neu `startLuck*`, `nextStartLuck*`, `preview`, `progress`, `confirm`, `skip`, `traitReroll`, `coins*`; `Done` neu `keptDinos`, `levelReset`, `startLuck*`; Sperre `buying` | `Rebirth.md` 5a |
+| `MonetizationService` | `grantSessionPass(player, pool) -> (key?, code?)` (`alreadyActive`, `noneLeft`, `notReady`), `getSessionPass(player)`, `isPurchasing(player)`, `requestPurchase(player, key)` (öffentlich, gleiche Antwort wie das Remote); `ownsPass`/`hasPassEffect` kennen den Sitzungs-Pass; Status `sessionActive`, `sessionText`; Grants `rebirthFill`, `playtimeSkipAll`, `traitReroll` | Sitzungs-Pass nur im Arbeitsspeicher |
+| `CompanionService` | `getPetLuckPercent(player)`, `getRebirthPreview(player)`; Remote `Companion.EquipBest(mode?)` → `(ok, code "done"/"same"/Fehler, text)`; State neu `luckPercent`, `luckText`, `luckMaxPercent`, `petLuck`, `petProfiles`, `equipBestLabel` | |
+| `DrawService` | Pet-Glück in `buildBreakdown` (`Luck.compute.petLuckPercent`), Aufschlüsselung neu `pets`, `petsText`, `petLuckPercent` (auch in der Kennung); `ownsPass("AutoOpen")` auch mit aktivem `Boost_AutoOpen`; `Draw.State.autoOpenBoostExpiresAt`; Glück neu bei ProfileChanged "dinos"; Pack-Kauf markiert die Zieh-Aktivität sofort | |
+| `PlaytimeService` | Sitzung statt Tag (`ensureSession` beim Laden), `canSkipAll(player)`, `skipAll(player)` (wartet nie); Remote `Playtime.SkipAll` (Func, 1/s); State neu `sessionId`, `resumeSeconds`, `title`, `allDoneText`, `skipAll`, `sessionPass`, je Stufe `big`, `statusText`, `remaining`; `dayEndsIn` entfällt | keine Gratis-Dinos mehr für den Rebirth |
+| `InventoryService` | Remote `Inventory.BuySlots` (Func, 1/s) → `{ ok, code, message, slots?, slotUpgrade }`; Inventar-Schnappschuss neu `slotUpgrade = { enabled, bought, maxSteps, nextPrice?, nextSlots, boughtSlots, currency, currencyName, canAfford, maxed, title, buttonText }` | |
+| `tools/sim` | `luau_values` liest Pet-Profile/-Glück, Start-Glück, Sitzungs-Pass, Glück-Deckel; `progression.py` Annahmen `keep_dinos`, `return_gifts` false, Tabellen „Welle E" (`--write-doc`) | |

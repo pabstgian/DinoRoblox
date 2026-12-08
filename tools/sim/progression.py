@@ -50,6 +50,12 @@ Welle D 08.12.2026: Rebirth-Traits (Config/Traits.luau). In Rebirth-Läufen wäh
 Pet-Münzen, Fusions- und Pack-Rabatt sowie die Chancen auf Legendär/Mythisch/Secret und Gold/Shadow; Kampf-Traits nicht
 (feste Siegquote). Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026): beim Beitritt Pet-Rate beim Verlassen ×
 min(Offline-Zeit, Economy.coins.petIncome.offlineMaxSeconds).
+
+Welle E 08.12.2026 (Regel-Umbau, NEUBAU_ENTSCHEIDE.md): Rebirth behält ALLE Dinos und Hybride (nur Level 1, XP 0), Münzen
+auf 0, Zonen zurück auf Trias I; das erspielte Glück beginnt mit dem Start-Glück (Rebirth.luckBonus, Luck.startLuckFor).
+Pets geben Münzen UND Glück (Companions.petProfiles/petLuck; Pet-Glück als Faktor im Produkt, Deckel). Spielzeit pro
+Sitzung mit Münzen, Trank, Fossilien, Auto Open und einem Gamepass der Sitzung (Erwartungswert). ASSUMPTIONS["keep_dinos"]
+= False rechnet die alte Regel (Vergleichstabelle im Bericht).
 """
 
 from __future__ import annotations
@@ -99,7 +105,10 @@ ASSUMPTIONS = {
     "rebirth_fine_hours": 12.0,
     # Mega fast-paced 08.12.2026: Gratis-Dinos der Spielzeit, die im Durchgang abgeholt wurden, kommen beim Rebirth
     # zurück in den Briefkasten und werden gleich wieder abgeholt (RebirthService, docs/systeme/Rebirth.md).
-    "return_gifts": True,
+    # Welle E 08.12.2026: Dinos bleiben beim Rebirth, darum keine Rückgabe mehr (die Spielzeit gibt keine Dinos mehr).
+    "return_gifts": False,
+    # Welle E 08.12.2026: Dinos und Hybride bleiben beim Rebirth (nur Level 1, XP 0). False = alte Regel (alles weg).
+    "keep_dinos": True,
     # Welle B 08.12.2026 (Packs, B1): Pack-Käufe mit Münzen (nur im eigenen Rebirth-Lauf "mit Packs", Haupttyp).
     # Kaufregel: Ziel-Stufe = höchste Münzen-Stufe, deren Preis höchstens pack_target_share × Münzen-Einnahmen des
     # vorigen Durchgangs ist (ohne Kauf etwa der Münzstand zur Mitte des Durchgangs); 1. Durchgang: Stufe 1. Sobald
@@ -303,6 +312,35 @@ class Game:
         self.dino_ids = [d for p in self.portals for r in self.rarities for d in self.pool[p][r]]
         self.pool_all = {r: [d for d in self.dino_ids if self.dino_rarity[d] == r] for r in self.rarities}
 
+        # Welle E 08.12.2026: Pets geben Münzen UND Glück. Profil je Art (Companions.getPetProfileId: Override, sonst
+        # Kampf-Rolle). Im Modell: Durchschnitt der Profil-Faktoren je Seltenheit (der Spieler hat viele Arten; "Beste
+        # ausrüsten" mischt Münzen und Glück, darum der Mittelwert statt der Extremwerte).
+        profiles = comp.get("petProfiles") or {}
+        by_role = comp.get("petProfileByRole") or {}
+        overrides = comp.get("petProfileOverrides") or {}
+        self.pet_coin_mult = {}
+        self.pet_luck_mult = {}
+        for r in self.rarities:
+            ids = self.pool_all.get(r) or []
+            cm = lm = 0.0
+            for d in ids:
+                prof_id = overrides.get(d) or by_role.get(ds[d].get("role") or "") or "Balanced"
+                prof = profiles.get(prof_id) or {}
+                cm += float(prof.get("coins", 1) if prof else 1)
+                lm += float(prof.get("luck", 1) if prof else 1)
+            self.pet_coin_mult[r] = cm / len(ids) if ids else 1.0
+            self.pet_luck_mult[r] = lm / len(ids) if ids else 1.0
+        pl = comp.get("petLuck") or {}
+        self.pet_luck_base = pl.get("baseByRarity") or {}
+        self.pet_luck_per_level = float(pl.get("perLevel") or 0)
+        self.pet_luck_max_level_factor = float(pl.get("maxLevelFactor") or 0)
+        pl_var = pl.get("variantMultiplier") or {}
+        self.pet_luck_variant_mult = sum(self.variant_q[v] * float(pl_var.get(v, 1)) for v in self.variant_q)
+        self.pet_luck_max_percent = float(pl.get("maxPercent") or 0)
+        stacking = L.get("stacking") or {}
+        self.pet_luck_factor_cap = float((stacking.get("caps") or {}).get("pets") or math.inf)
+        self.pet_luck_for_worlds = bool(L.get("petLuckCountsForWorlds"))
+
         # Hybride (Kosten = Seltenheit des selteneren Elternteils)
         order = self.rarities
         self.hybrids = [(h["id"], h["parents"][0], h["parents"][1]) for h in cfg["hybrids"]]
@@ -378,6 +416,16 @@ class Game:
             self.required_world = f"{self.required_world}_1"
         self.rebirth_max = int(RB.get("maxCount") or 0)
         self.rebirth_price_cfg = RB.get("price") or {"base": 0, "linear": 0, "growth": 1, "roundTo": 1, "max": 0}
+        # Welle E 08.12.2026: Start-Glück nach dem Rebirth (Rebirth.luckBonus, wie Luck.startLuckFor)
+        lb = RB.get("luckBonus") or {}
+        self.start_luck_enabled = bool(lb.get("enabled"))
+        max_share = min(max(float(lb.get("maxShare") if lb.get("maxShare") is not None else 1), 0.0), 1.0)
+        self.start_luck_share = min(max(float(lb.get("startShare") or 0), 0.0), max_share)
+        self.start_luck_round = max(int(lb.get("roundTo") or 1), 1)
+        # Welle E 08.12.2026: Gamepass der Sitzung (Spielzeit 60 Min.), Luck3x-Faktor, Triple Open, Pass-Wirkungen
+        self.session_pass_pool = list((pt.get("sessionPass") or {}).get("pool") or [])
+        self.gamepass_mults = {k: float(v) for k, v in (L.get("gamepassMultipliers") or {}).items()}
+        self.triple_cards = float(D.get("tripleOpenCardsPerDraw") or 1)
 
         # Welle B 08.12.2026 (Packs, B1): Münzen-Packs (Stufe 1–7, Pool = Etappen bis maxStage) und Spezial-Packs
         # gegen Fossilien. Ältere Stände ohne `currency`: alles Fossilien-Packs.
@@ -600,17 +648,28 @@ class Game:
         return min(max(value, 0), p["max"])
 
     def wins_for_cap(self, rebirths: int) -> int:
-        """Wie Luck.winsForCap (nur Siege, ohne F)."""
+        """Wie Luck.winsForCap (nur Siege, ohne F; Welle E: ohne das Start-Glück)."""
         per_win = self.luck_per_win
-        return math.ceil(self.cap_for(rebirths) / per_win - 1e-9) if per_win > 0 else 10**9
+        missing = max(self.cap_for(rebirths) - self.start_luck(rebirths), 0)
+        return math.ceil(missing / per_win - 1e-9) if per_win > 0 else 10**9
 
     def draws_for_cap(self, rebirths: int) -> int:
-        """Wie Luck.drawsForCap (nur Züge)."""
-        return math.ceil(self.cap_for(rebirths) / self.luck_per_draw - 1e-9) if self.luck_per_draw > 0 else 10**9
+        """Wie Luck.drawsForCap (nur Züge; Welle E: ohne das Start-Glück)."""
+        missing = max(self.cap_for(rebirths) - self.start_luck(rebirths), 0)
+        return math.ceil(missing / self.luck_per_draw - 1e-9) if self.luck_per_draw > 0 else 10**9
+
+    def start_luck(self, rebirths: int) -> float:
+        """Wie Luck.startLuckFor (Welle E 08.12.2026): startShare × capFor(r), gerundet; r = 0: 0."""
+        if rebirths <= 0 or not self.start_luck_enabled:
+            return 0.0
+        cap = self.cap_for(rebirths)
+        step = self.start_luck_round
+        return min(max(math.floor(self.start_luck_share * cap / step + 0.5) * step, 0.0), cap)
 
     def earned(self, wins: float, draws: float, rebirths: int) -> float:
-        """Wie Luck.getEarnedLuck: Siege × luckPerWin + Züge × luckPerDraw, gedeckelt, OHNE F."""
-        return min(wins * self.luck_per_win + draws * self.luck_per_draw, self.cap_for(rebirths))
+        """Wie Luck.getEarnedLuck: Start-Glück + Siege × luckPerWin + Züge × luckPerDraw, gedeckelt, OHNE F."""
+        raw = self.start_luck(rebirths) + wins * self.luck_per_win + draws * self.luck_per_draw
+        return min(raw, self.cap_for(rebirths))
 
     def start_unlocked(self) -> list:
         if not self.worlds_enabled:
@@ -680,23 +739,52 @@ class Game:
         Variante als Erwartungswert, ohne Hybride (vorsichtig). Nur aktive Spielzeit (Offline: nichts)."""
         if not self.pet_base:
             return 0.0
+        # Welle E 08.12.2026: × Münzen-Faktor des Profils (Mittel je Seltenheit)
+        base = self._best_slots_sum(
+            owned_by_rarity, {r: float(self.pet_base.get(r, 0) or 0) * self.pet_coin_mult.get(r, 1.0) for r in self.rarities}
+        )
+        level_factor = 1 + self.pet_per_level * max(level - 1, 0)
+        if self.pet_max_level_factor > 0:
+            level_factor = min(level_factor, self.pet_max_level_factor)
+        return base * level_factor * self.pet_variant_mult
+
+    def _best_slots_sum(self, owned_by_rarity: dict, value: dict) -> float:
+        """Erwartete Summe eines Werts je Seltenheit über die besten `freeSlots` Exemplare (Poisson, selten zuerst)."""
         order = list(reversed(self.rarities))  # selten -> häufig
         cum = []
         total = 0.0
         for r in order:
             total += owned_by_rarity.get(r, 0.0)
             cum.append((r, total))
-        base = 0.0
+        out = 0.0
         for k in range(1, self.companion_slots + 1):
             prev = 0.0
             for r, lam in cum:
                 p_at_least = poisson_tail(lam, k)
-                base += float(self.pet_base.get(r, 0) or 0) * (p_at_least - prev)
+                out += value.get(r, 0.0) * (p_at_least - prev)
                 prev = p_at_least
-        level_factor = 1 + self.pet_per_level * max(level - 1, 0)
-        if self.pet_max_level_factor > 0:
-            level_factor = min(level_factor, self.pet_max_level_factor)
-        return base * level_factor * self.pet_variant_mult
+        return out
+
+    def pet_luck_percent(self, owned_by_rarity: dict, level: int) -> float:
+        """Welle E 08.12.2026: Pet-Glück in Prozent der besten `freeSlots` Pets (Companions.getPetLuckBase × Profil,
+        Summe gedeckelt mit petLuck.maxPercent). Level wie bei den Münzen (Näherung), Variante als Erwartungswert."""
+        if not self.pet_luck_base:
+            return 0.0
+        base = self._best_slots_sum(
+            owned_by_rarity,
+            {r: float(self.pet_luck_base.get(r, 0) or 0) * self.pet_luck_mult.get(r, 1.0) for r in self.rarities},
+        )
+        level_factor = 1 + self.pet_luck_per_level * max(level - 1, 0)
+        if self.pet_luck_max_level_factor >= 1:
+            level_factor = min(level_factor, self.pet_luck_max_level_factor)
+        pct = base * level_factor * self.pet_luck_variant_mult
+        if self.pet_luck_max_percent > 0:
+            pct = min(pct, self.pet_luck_max_percent)
+        return pct
+
+    def pet_luck_factor(self, percent: float) -> float:
+        """Wie Luck.compute: 1 + Prozent / 100, höchstens Luck.stacking.caps.pets."""
+        return min(1 + max(percent, 0.0) / 100, self.pet_luck_factor_cap)
 
     # --- Leveln -------------------------------------------------------------
     def level_for_xp(self, xp: float) -> int:
@@ -853,6 +941,14 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
         elif r["kind"] == "Boost" and r.get("passKey") in boost_iv:
             boost_iv[r["passKey"]].append((r["minutes"], r["minutes"] + (r.get("seconds") or 0) / 60))
     res.gifts_per_day = {r: sum(1 for x in rewards if x["kind"] == "Dino" and x.get("rarity") == r) for r in game.rarities}
+    # Welle E 08.12.2026: Gamepass der Sitzung (Spielzeit, meist 60 Min.): zufällig aus dem Pool ohne eigene Pässe, gilt
+    # bis zum Ende der Sitzung. Im Modell als Erwartungswert (jeder Pass mit gleichem Gewicht). Wirkung im Modell:
+    # Luck2x/Luck3x (Glück), FastOpen (Abklingzeit), TripleOpen (Karten pro Zug), DoubleFossils (Fossilien aus Kämpfen),
+    # DoubleXp (XP). AutoOpen und RebirthDiscount wirken im Modell nicht (vorsichtig).
+    sess_start = next((float(x["minutes"]) for x in rewards if x["kind"] == "SessionPass"), None)
+    sess_pool = [k for k in game.session_pass_pool if not (luck_pass and k == "Luck2x")]
+    sess_w = {k: 1 / len(sess_pool) for k in sess_pool} if sess_start is not None and sess_pool else {}
+    sess_iv = [(sess_start, math.inf)] if sess_w else []
 
     lam = {d: 0.0 for d in game.dino_ids}  # erwartete Exemplare je Art (gezogen + geschenkt)
     dup_share = {r: 0.0 for r in game.rarities}  # Anteil der Züge je Seltenheit, deren Art schon da ist
@@ -871,6 +967,8 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
     # Münzen-Wirtschaft 08.12.2026
     coins = 0.0
     pet_rate = 0.0  # Münzen pro Sekunde der Pets
+    pet_luck_pct = 0.0  # Welle E 08.12.2026: Pet-Glück in Prozent (Faktor im Produkt)
+    keep_dinos = bool(a.get("keep_dinos", True))  # Welle E 08.12.2026: Dinos bleiben beim Rebirth (Level 1)
     # Rebirth/Welten 07.12.2026
     lam_off = {d: 0.0 for d in game.dino_ids}  # Exemplare früherer Durchgänge (zählen nur fürs Lexikon)
     fused_off = {hid: 0.0 for hid, _, _ in game.hybrids}
@@ -1052,7 +1150,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
         day_hazard = {r: 0.0 for r in game.rarities}
         day_vhazard = {v: 0.0 for v in vhazard}
         inc = {"battle": 0.0, "sell": 0.0, "pass": 0.0, "playtime": 0.0, "fusion": 0.0}
-        coin_inc = {"battle": 0.0, "sell": 0.0, "pet": 0.0, "offline": 0.0}
+        coin_inc = {"battle": 0.0, "sell": 0.0, "pet": 0.0, "offline": 0.0, "playtime": 0.0}
         battles_today = 0.0
         # Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026): beim Beitritt Pet-Rate beim Verlassen (Ende der letzten
         # Sitzung) × min(Offline-Zeit, offlineMaxSeconds). Eine Sitzung pro Tag: offline = 24 Std. minus Sitzung.
@@ -1079,12 +1177,19 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                 use = min(potion_bank, (1 - pc) * dt)
                 potion_bank -= use
                 pc += use / dt
-            lc = 0.0 if luck_pass else overlap(t0, t1, boost_iv["Luck2x"])
-            fc = overlap(t0, t1, boost_iv["FastOpen"])
+            # Welle E 08.12.2026: Anteil des Schritts mit Gamepass der Sitzung (Erwartungswert je Pass)
+            spc = overlap(t0, t1, sess_iv)
+            lc = 0.0 if luck_pass else min(overlap(t0, t1, boost_iv["Luck2x"]) + spc * sess_w.get("Luck2x", 0.0), 1.0)
+            l3 = spc * sess_w.get("Luck3x", 0.0)
+            fc = min(overlap(t0, t1, boost_iv["FastOpen"]) + spc * sess_w.get("FastOpen", 0.0), 1.0)
+            tc = spc * sess_w.get("TripleOpen", 0.0)
+            dfc = spc * sess_w.get("DoubleFossils", 0.0)
+            dxc = spc * sess_w.get("DoubleXp", 0.0)
 
             battles = dt * (1 - s_draw) * 60 / a["battle_cycle_seconds"]
             wins = battles * w
-            cards = dt * s_draw * 60 * ((1 - fc) / sec_per_card + fc / sec_per_card_fast)
+            draws_n = dt * s_draw * 60 * ((1 - fc) / sec_per_card + fc / sec_per_card_fast)
+            cards = draws_n * (1 + (game.triple_cards - 1) * tc)  # Triple Open: mehr Karten, gleich viele Züge
 
             # Mega fast-paced 08.12.2026 (Luck.compute): erspieltes Glück = Siege × luckPerWin + Züge × luckPerDraw,
             # gedeckelt mit capFor(r), OHNE F. F wirkt genau einmal, als Faktor im Produkt.
@@ -1093,12 +1198,19 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
             earned = game.earned(luck_wins + wins / 2, luck_draws + cards / 2, rebirths)
             additive = game.base_luck + earned + companion_luck
             probs = {r: 0.0 for r in game.rarities}
+            # Welle E 08.12.2026: Pet-Glück als Faktor nach dem Rebirth-Faktor (Luck.compute, Deckel caps.pets)
+            pet_mult = game.pet_luck_factor(pet_luck_pct)
+            # Gamepass-Faktor: der höchste zählt (Luck.gamepassMultipliers). Luck3x nur aus dem Gamepass der Sitzung.
+            gp3 = game.gamepass_mults.get("Luck3x", game.pass_mult)
+            w3 = min(l3, 1.0)
+            w2 = lc * (1 - w3)
+            gp_states = ((base_mult, 1 - w2 - w3), (base_mult * game.pass_mult, w2), (max(gp3, base_mult), w3))
             for potion_on, wp in ((False, 1 - pc), (True, pc)):
-                for boost_on, wb in ((False, 1 - lc), (True, lc)):
+                for gp, wb in gp_states:
                     weight = wp * wb
                     if weight <= 0:
                         continue
-                    mult = base_mult * factor * (game.pass_mult if boost_on else 1.0) * (game.potion_mult if potion_on else 1.0)
+                    mult = gp * factor * pet_mult * (game.potion_mult if potion_on else 1.0)
                     pr = game.expected_probabilities(additive, mult, w)
                     for r in probs:
                         probs[r] += weight * pr[r]
@@ -1140,7 +1252,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
             for r in game.rarities:
                 chunk_cards[r] += cards * probs[r]
             luck_wins += wins
-            luck_draws += cards  # ein Zug = eine Karte (ohne Triple Open)
+            luck_draws += draws_n  # Glücks-Züge zählen Züge (Triple Open: 3 Karten, 1 Zug)
             battles_today += battles
             end_hours = play_hours + t1 / 60
             end_day = day - 1 + t1 / minutes_per_day
@@ -1151,6 +1263,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
             # Fossilien
             # Welle D 08.12.2026: Trait "Fossilien pro Sieg" (nur Siege, wie BattleService)
             e_b = battles * (fossils_per_battle + w * game.eco["currencyPerWin"] * tb["fossilsPerWin"])
+            e_b *= 1 + dfc  # Welle E: DoubleFossils als Gamepass der Sitzung (Erwartungswert)
             e_s = cards * game.sell_value_per_card(probs, a["sell_up_to"], dup_share)
             # Münzen-Wirtschaft 08.12.2026: Verkauf bringt Münzen (keine Fossilien mehr); Kämpfe und Pets auch Münzen
             if game.coins_enabled:
@@ -1229,6 +1342,12 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                         pass_gifts.append(r.get("rarity", "Common"))
                     elif r["kind"] == "Currency":
                         e_p += r.get("amount") or 0
+                    elif r["kind"] == "Coins" and game.coins_enabled:
+                        # Welle E 08.12.2026: Münzen = max(amount, petSeconds × Pet-Münzen/s) (PlaytimeService)
+                        amt = max(float(r.get("amount") or 0), float(r.get("petSeconds") or 0) * pet_rate)
+                        coins += amt
+                        pass_income += amt
+                        coin_inc["playtime"] += amt
             fossils += e_b + e_s + e_p
             gross += e_b + e_s + e_p
             inc["battle"] += e_b
@@ -1239,7 +1358,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     res.gross_when[pack["id"]] = (end_day, end_hours)
 
             # XP
-            total_xp += battles * xp_per_battle * (1 + tb["xp"])  # Welle D: Trait "XP-Bonus"
+            total_xp += battles * xp_per_battle * (1 + tb["xp"]) * (1 + dxc)  # Welle D: Trait "XP-Bonus"; Welle E: DoubleXp
             lvl = game.level_for_xp(total_xp)
             for target in LEVEL_TARGETS:
                 if lvl >= target and target not in res.level_when:
@@ -1253,12 +1372,15 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                 if game.companion_cap > 0 and raw >= game.companion_cap and math.isinf(res.companion_cap_day):
                     res.companion_cap_day = end_day
                 pet_rate = game.pet_coins_per_second(owned_by_rarity(), lvl) * (1 + tb["petCoins"])  # Welle D: Trait "Pet-Münzen"
+                pet_luck_pct = game.pet_luck_percent(owned_by_rarity(), lvl)  # Welle E 08.12.2026
                 inc["fusion"] -= try_fusion(end_day, end_hours)
 
             # Welten/Etappen (mega fast-paced 08.12.2026): nacheinander über das Welten-Glück (ohne Serie/Trank/Gamepass),
             # Schwellen relativ zu Deckel × F der Stufe (Worlds.getThreshold).
             if game.worlds_enabled and game.stage_order:
                 world_luck = (game.base_luck + earned_end + companion_luck) * factor
+                if game.pet_luck_for_worlds:  # Welle E: Luck.petLuckCountsForWorlds (Standard aus)
+                    world_luck *= game.pet_luck_factor(pet_luck_pct)
                 for sid in game.stage_order:
                     if sid in unlocked:
                         continue
@@ -1294,12 +1416,14 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                         variant_q = game.variant_probs(tb["variant"])
                         res.trait_stacks[rebirths] = dict(trait_stacks)
                         res.trait_bonus[rebirths] = tb
-                    for d in lam:
-                        lam_off[d] += lam[d]
-                        lam[d] = 0.0
-                    for hid in fused:
-                        fused_off[hid] += fused[hid]
-                        fused[hid] = 0.0
+                    # Welle E 08.12.2026: Dinos und Hybride bleiben (nur Level 1). keep_dinos = False rechnet die alte Regel.
+                    if not keep_dinos:
+                        for d in lam:
+                            lam_off[d] += lam[d]
+                            lam[d] = 0.0
+                        for hid in fused:
+                            fused_off[hid] += fused[hid]
+                            fused[hid] = 0.0
                     luck_wins = 0.0
                     luck_draws = 0.0
                     total_xp = 0.0
@@ -1323,6 +1447,9 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     pass_gifts = []
                     update_dup_share()
                     companion_luck, _ = game.companion_bonus(owned_by_rarity())
+                    # Welle E 08.12.2026: Pets bleiben, aber auf Level 1 (Münzen und Glück wieder ab Level 1)
+                    pet_rate = game.pet_coins_per_second(owned_by_rarity(), 1) * (1 + tb["petCoins"])
+                    pet_luck_pct = game.pet_luck_percent(owned_by_rarity(), 1)
 
             # Momentaufnahmen (mega fast-paced 08.12.2026), nur Rebirth-Läufe
             while snap_left and end_hours >= snap_left[0] - 1e-9:
@@ -1352,6 +1479,11 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     "traits": tb,
                     "trait_stacks": dict(trait_stacks),
                     "offline_coins": res.offline_coins,
+                    # Welle E 08.12.2026: Pet-Glück in Prozent, erspieltes Glück inkl. Start-Glück
+                    "pet_luck": pet_luck_pct,
+                    "species_now": sum(1 - math.exp(-l) for l in lam.values()),
+                    "start_luck": game.start_luck(rebirths),
+                    "level": game.level_for_xp(total_xp),
                 }
                 res.packs_opened[hrs] = packs_total
                 # Münzen pro Spielminute (Mix wie draw_share) in diesem Moment, je Quelle
@@ -1397,7 +1529,12 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
             res.balance[day] = fossils
         if day in REPORT_DAYS + (365,):
             f_now = game.rebirth_factor(rebirths)
-            res.luck[day] = (game.base_luck + game.earned(luck_wins, luck_draws, rebirths) + companion_luck) * f_now * base_mult
+            res.luck[day] = (
+                (game.base_luck + game.earned(luck_wins, luck_draws, rebirths) + companion_luck)
+                * f_now
+                * base_mult
+                * game.pet_luck_factor(pet_luck_pct)  # Welle E 08.12.2026: Pet-Glück
+            )
             res.rebirth_count[day] = rebirths
         for rd in REPORT_DAYS + (365,):
             if day == rd:
@@ -1585,7 +1722,13 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
         + (
             f" + Pet-Glück (beste {game.companion_slots}, Deckel {fmt_int(game.companion_cap)})"
             if comp_on
-            else " + Züge × " + fmt_num(game.luck_per_draw) + "; Pets geben kein Glück, nur Münzen"
+            else " + Züge × " + fmt_num(game.luck_per_draw)
+            + (
+                f"; Welle E: Pet-Glück als Faktor (beste {game.companion_slots} Pets, höchstens +{fmt_int(game.pet_luck_max_percent)} %, "
+                f"Faktor höchstens ×{fmt_num(game.pet_luck_factor_cap, 1)}), nicht für die Etappen"
+                if game.pet_luck_base
+                else "; Pets geben kein Glück, nur Münzen"
+            )
         )
         + "; Serie als Erwartungswert über die Serienlänge. "
         "Glück wächst im Modell als Erwartungswert schon während des ersten Kampfes (etwas optimistisch für die ersten 2–3 Minuten)."
@@ -1593,9 +1736,10 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     if a["playtime_rewards"] and game.playtime:
         items = ", ".join(f"{int(r['minutes'])} Min. {r['label']}" for r in game.playtime)
         w(
-            f"- Spielzeit-Belohnungen (`Config/PlaytimeRewards.luau`), jeden Tag sofort abgeholt: {items}. "
+            f"- Spielzeit-Belohnungen (`Config/PlaytimeRewards.luau`, Welle E: pro Sitzung, eine Sitzung pro Tag), sofort abgeholt: {items}. "
             "Trank und Zeit-Boost laufen ab dem Abholen in Echtzeit; was nach dem Sitzungsende übrig ist, verfällt. "
-            "Geschenkte Dinos zählen für Lexikon, Pets und Hybride, nicht für „erste Karte gezogen“."
+            "Münzen = max(Menge, petSeconds × Pet-Münzen/s). Gamepass der Sitzung als Erwartungswert über den Pool ohne eigene Pässe "
+            "(wirkt im Modell: 2×/3× Glück, Fast Open, Triple Open, 2× Fossilien, 2× XP; Auto Open und Rebirth-Rabatt nicht)."
         )
     else:
         w("- Ohne Spielzeit-Belohnungen.")
@@ -1923,18 +2067,19 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
         w("")
         w(
             "Rebirth-Läufe: Der Spieler macht den Rebirth, sobald die Bedingungs-Etappe offen, der Glück-Deckel der Stufe erreicht und der Preis "
-            "bezahlbar ist (ein Druck). Danach sind alle Dinos, Level, erspieltes Glück und Etappen weg; das Lexikon bleibt, Gratis-Dinos der "
-            "Spielzeit kommen einmal zurück. Vor dem Rebirth spart er: Fusionen nur aus Fossilien über dem nächsten Preis. Ohne Käufe. "
-            "Spielzeit insgesamt seit Spielbeginn, Kalendertag in Klammern."
+            "bezahlbar ist (ein Druck). Welle E 08.12.2026: Danach sind Münzen, Level (alle Dinos auf 1), erspieltes Glück und Etappen weg; "
+            "ALLE Dinos und Hybride bleiben (Pets, Lexikon, Verkauf von Doppelten), das erspielte Glück beginnt mit dem Start-Glück "
+            "(Rebirth.luckBonus). Pet-Glück als Faktor im Produkt (beste Pets, Profil-Mittel je Seltenheit). Vor dem Rebirth spart er: "
+            "Fusionen nur aus Fossilien über dem nächsten Preis. Ohne Käufe. Spielzeit insgesamt seit Spielbeginn, Kalendertag in Klammern."
         )
         w("")
         last_sid = game.required_world or (game.stage_order[-1] if game.stage_order else "")
-        w(f"| Rebirths r | Faktor F | Glück-Deckel | Siege bis Deckel (nur Siege) | Züge bis Deckel (nur Züge) | Schwelle {game.stage_name.get(last_sid, last_sid)} | Preis (Fossilien) |")
-        w("|---|---|---|---|---|---|---|")
+        w(f"| Rebirths r | Faktor F | Glück-Deckel | Start-Glück | Siege bis Deckel (nur Siege) | Züge bis Deckel (nur Züge) | Schwelle {game.stage_name.get(last_sid, last_sid)} | Preis (Fossilien) |")
+        w("|---|---|---|---|---|---|---|---|")
         for n in (0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20):
             th = fmt_int(game.stage_threshold(last_sid, n)) if last_sid in game.stage_share else "–"
             w(
-                f"| {n} | ×{fmt_num(game.rebirth_factor(n), 2)} | {fmt_int(game.cap_for(n))} | {game.wins_for_cap(n)} | "
+                f"| {n} | ×{fmt_num(game.rebirth_factor(n), 2)} | {fmt_int(game.cap_for(n))} | {fmt_int(game.start_luck(n))} | {game.wins_for_cap(n)} | "
                 f"{game.draws_for_cap(n)} | {th} | {fmt_int(game.rebirth_price(n))} |"
             )
         w("")
@@ -1960,6 +2105,71 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
             f"{short} " + " / ".join(str(rr.rebirth_count.get(d, 0)) for d in (1, 7, 30, 90)) for short, _, rr in rb_runs
         )
         w(f"Rebirths bis Kalendertag 1 / 7 / 30 / 90: {counts}.")
+        w("")
+
+        # Welle E 08.12.2026 (Regel-Umbau): Ziele aus NEUBAU_ENTSCHEIDE.md prüfen, alte Regel zum Vergleich
+        w("Welle E 08.12.2026, Ziele (NEUBAU_ENTSCHEIDE.md): 1. Rebirth nach höchstens 15 Min.; jeder weitere Durchgang länger; "
+          "nach 1 Std. gute Sachen, aber noch viel offen; Secret etwas erreichbar.")
+        w("")
+        w("| Spielertyp | 1. Rebirth | Durchgänge 1–6 (Min.) | wachsend | nach 1 Std.: Rebirths / Arten / Legendär P(≥1) / Mythisch P(≥1) / Secret P(≥1) | Secret P(≥1) nach 3 / 10 Std. |")
+        w("|---|---|---|---|---|---|")
+        for short, minutes, rr in rb_runs:
+            first = rr.rebirth_when.get(1)
+            durs = []
+            for n in range(1, 7):
+                t = rr.rebirth_when.get(n)
+                if not t:
+                    break
+                prev = rr.rebirth_when[n - 1][1] if n > 1 else 0.0
+                durs.append((t[1] - prev) * 60)
+            growing = all(durs[i + 1] > durs[i] - 1e-6 for i in range(len(durs) - 1)) if len(durs) > 1 else False
+            first_txt = fmt_duration_play(first[1]) + (" ✓" if first[1] * 60 <= 15 + 1e-6 else " ✗") if first else "–"
+
+            def p_at(hrs, r, _rr=rr):
+                snap = _rr.snapshots.get(hrs)
+                if not snap:
+                    return "–"
+                return fmt_pct(1 - math.exp(-(snap["drawn"].get(r, 0.0) + snap["gifted"].get(r, 0.0))))
+
+            s1 = rr.snapshots.get(1.0)
+            one_h = (
+                f"{s1['rebirths']} / {fmt_num(s1['species'], 0)} von {len(game.dino_ids)} / {p_at(1.0, 'Legendary')} / "
+                f"{p_at(1.0, 'Mythic')} / {p_at(1.0, 'Secret')}"
+                if s1
+                else "–"
+            )
+            w(
+                f"| {short} | {first_txt} | " + " / ".join(fmt_num(d, 0) for d in durs) + f" | {'ja ✓' if growing else 'nein ✗'} | "
+                f"{one_h} | {p_at(3.0, 'Secret')} / {p_at(10.0, 'Secret')} |"
+            )
+        w("")
+        a_old = dict(a, keep_dinos=False, return_gifts=True)
+        old_rr = simulate(game, PLAYERS[0][2], False, a_old, rebirth=True)
+        new_rr = rb_runs[0][2]
+        w(
+            f"Vergleich {PLAYERS[0][0]}: neue Regel (Dinos bleiben, Level 1, Start-Glück, Pet-Glück) gegen alte Regel (alle Dinos weg, "
+            "sonst gleich). Spalten: Rebirths / Arten im Inventar (erwartet, ohne frühere Durchgänge) / Pet-Glück / Pet-Münzen pro Min."
+        )
+        w("")
+        w("| Spielzeit | neu | alt |")
+        w("|---|---|---|")
+        for hrs in SNAP_HOURS:
+            cells = []
+            for rr_cmp in (new_rr, old_rr):
+                snap = rr_cmp.snapshots.get(hrs)
+                if not snap:
+                    cells.append("–")
+                    continue
+                cells.append(
+                    f"{snap['rebirths']} / {fmt_num(snap.get('species_now', snap['species']), 0)} / "
+                    f"{fmt_num(snap.get('pet_luck', 0.0), 1)} % / {fmt_int(snap['pet_rate'] * 60)}"
+                )
+            w(f"| {fmt_duration_play(hrs)} | " + " | ".join(cells) + " |")
+        w("")
+        w(
+            "Lesart: Das Tempo der Rebirths bestimmt der Preis in Fossilien (Fossilien nur aus Kämpfen und Spielzeit), nicht das Glück; "
+            "darum sind die Zeiten in beiden Regeln fast gleich. Die neue Regel macht jeden Durchgang reicher (Pets, Verkauf, Lexikon)."
+        )
         w("")
 
         if game.stage_order:
@@ -2013,8 +2223,8 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
             "gezogen (+ geschenkt), „P(≥1)“ = Chance, mindestens eine zu besitzen. Arten = Lexikon-Einträge (alle Durchgänge)."
         )
         w("")
-        w("| Spielertyp | Spielzeit | Rebirths | offene Etappe | Glück | Legendär | Mythisch P(≥1) | Secret P(≥1) | Hybride | Fossilien | Arten |")
-        w("|---|---|---|---|---|---|---|---|---|---|---|")
+        w("| Spielertyp | Spielzeit | Rebirths | offene Etappe | Glück | Pet-Glück | Legendär | Mythisch P(≥1) | Secret P(≥1) | Hybride | Fossilien | Arten |")
+        w("|---|---|---|---|---|---|---|---|---|---|---|---|")
         for short, minutes, rr in rb_runs:
             for hrs in SNAP_HOURS:
                 snap = rr.snapshots.get(hrs)
@@ -2027,7 +2237,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
                 sec = 1 - math.exp(-(dr.get("Secret", 0.0) + gi.get("Secret", 0.0)))
                 w(
                     f"| {short} | {fmt_duration_play(hrs)} ({fmt_days(snap['day'])}) | {snap['rebirths']} | "
-                    f"{game.stage_name.get(snap['stage'], snap['stage'])} | {fmt_int(snap['luck'])} | {leg_txt} | {fmt_pct(myth)} | "
+                    f"{game.stage_name.get(snap['stage'], snap['stage'])} | {fmt_int(snap['luck'])} | {fmt_num(snap.get('pet_luck', 0.0), 1)} % | {leg_txt} | {fmt_pct(myth)} | "
                     f"{fmt_pct(sec)} | {fmt_num(snap['hybrids'], 1)} | {fmt_int(snap['fossils'])} | {fmt_num(snap['species'], 0)} |"
                 )
         w("")

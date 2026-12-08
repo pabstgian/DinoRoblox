@@ -26,6 +26,18 @@
 	    MonetizationService.useRebirthSkip(player): boolean          -- verbraucht 1 (Data.update, wartet nie)
 	    MonetizationService.isLuckPassBoostActive(player): boolean   -- Gratis-Zeit-Boost "2× Glück" läuft
 
+	Welle E 08.12.2026 (Regel-Umbau):
+	    MonetizationService.grantSessionPass(player, pool): (key?, code?) -- Gamepass der Sitzung (Spielzeit 60 Min.),
+	                                                                 höchstens einer pro Sitzung, nie gespeichert
+	    MonetizationService.getSessionPass(player): string?          -- Schlüssel oder nil
+	    MonetizationService.isPurchasing(player): boolean            -- Dev-Product-Kauf-Fenster offen (Rebirth-Sperre)
+	    MonetizationService.requestPurchase(player, key): Antwort    -- wie Remote RequestPurchase (für andere Dienste)
+	  Gamepass der Sitzung: ownsPass und hasPassEffect = true, ownsPassConfirmed = false (keine dauerhaften
+	  Plätze), Status-Feld gamepasses[].sessionActive; kaufen bleibt möglich (owned = echter Besitz).
+	  Neue Grants: rebirthFill (RebirthService.fillLuck, sonst Guthaben extra.Shop.luckFills), playtimeSkipAll
+	  (PlaytimeService.skipAll, sonst Fossilien-Ausgleich), traitReroll (RebirthService.rerollTraitOffer, sonst
+	  Guthaben extra.Shop.traitRerolls). Inventar-Ziel + gekaufte "Mehr Platz"-Stufen (extra.Shop.slotUpgrades).
+
 	Grundsätze:
 	- Gamepass-Besitz kommt NUR von Roblox (UserOwnsGamePassAsync beim Beitritt,
 	  PromptGamePassPurchaseFinished auf dem Server). Der Client kann nie "gekauft" melden.
@@ -94,6 +106,12 @@ type PlayerState = {
 	-- Agent 35: Schlüssel -> os.clock(), wann der SERVER das Kauf-Fenster für diesen Gamepass
 	-- geöffnet hat. Ohne diesen Eintrag wird ein "gekauft"-Ereignis nicht blind geglaubt.
 	promptedAt: { [string]: number },
+	-- Welle E 08.12.2026: Gamepass der Sitzung (Spielzeit-Belohnung 60 Min.). Wirkt wie besessen, bis der Spieler
+	-- den Server verlässt. NIE gespeichert, nie bestätigt (ownsConfirmed bleibt false), nicht handelbar.
+	sessionPass: string?,
+	-- Welle E 08.12.2026: os.clock(), wann der Server ein Kauf-Fenster für ein Dev-Product geöffnet hat
+	-- (RebirthService sperrt den Rebirth solange, siehe isPurchasing). nil = keins offen.
+	productPromptAt: number?,
 }
 
 -- Agent 35: So lange nach dem Öffnen des Kauf-Fensters gilt ein "gekauft"-Ereignis als erwartet.
@@ -164,7 +182,7 @@ end
 	"SeasonPassPremium": Premium-Spur der laufenden Saison (Dev-Product, im Spielstand).
 	Platzhalter-ID 0: immer false (ausser Studio-Testmodus).
 ]]
-function MonetizationService.ownsPass(player: Player, key: string): boolean
+local function ownsPassRaw(player: Player, key: string): boolean
 	if not isPlayer(player) or type(key) ~= "string" then
 		return false
 	end
@@ -195,6 +213,18 @@ function MonetizationService.ownsPass(player: Player, key: string): boolean
 		return false
 	end
 	return state.owned[key] == true
+end
+
+--- Welle E 08.12.2026: Besitz inklusive Gamepass der Sitzung (Spielzeit 60 Min.). Ohne den Sitzungs-Pass:
+--- ownsPassRaw (Kauf-Fenster, Shop-Anzeige "besessen").
+function MonetizationService.ownsPass(player: Player, key: string): boolean
+	if isPlayer(player) and type(key) == "string" then
+		local state = states[player]
+		if state ~= nil and state.sessionPass == key then
+			return true
+		end
+	end
+	return ownsPassRaw(player, key)
 end
 
 --- VIP-Lounge (für die Lobby).
@@ -242,11 +272,104 @@ function MonetizationService.hasPassEffect(player: Player, key: string): boolean
 	if not isPlayer(player) or type(key) ~= "string" then
 		return false
 	end
+	-- Welle E 08.12.2026: Gamepass der Sitzung wirkt sofort (Geschenk, keine Roblox-Bestätigung nötig)
+	local state = states[player]
+	if state ~= nil and state.sessionPass == key then
+		return true
+	end
 	local pass = Monetization.gamepassByKey[key]
 	if pass ~= nil and pass.needsConfirmation == true then
 		return ownsConfirmed(player, key)
 	end
 	return MonetizationService.ownsPass(player, key)
+end
+
+---------------------------------------------------------------------------
+-- Welle E 08.12.2026: Gamepass der Sitzung (PlaytimeRewards.sessionPass) und laufender Kauf
+---------------------------------------------------------------------------
+
+-- Vorwärts-Deklaration: pushStatus steht weiter unten (braucht buildStatus).
+local pushStatus: (player: Player) -> ()
+
+--- Schlüssel des Gamepasses der Sitzung oder nil.
+function MonetizationService.getSessionPass(player: Player): string?
+	local state = if isPlayer(player) then states[player] else nil
+	return if state then state.sessionPass else nil
+end
+
+--[[
+	Vergibt einen zufälligen Gamepass aus `pool` (Schlüssel) für diese Sitzung. Nur Pässe, die der Spieler noch
+	nicht hat (auch kein gleich starker oder stärkerer Glück-Pass, kein freigeschaltetes Auto Open
+	(profile.unlocks); ein laufender Zeit-Boost schliesst nichts aus). Höchstens
+	EINER pro Sitzung (state.sessionPass): ein zweiter Aufruf gibt (nil, "alreadyActive"). WARTET NIE.
+	Rückgabe: (Schlüssel, nil) oder (nil, "alreadyActive" | "noneLeft" | "notReady").
+	Der Aufrufer (PlaytimeService) gibt bei "noneLeft" einen Ersatz (sessionPass.fallbackAmount Fossilien).
+]]
+function MonetizationService.grantSessionPass(player: Player, pool: { string }): (string?, string?)
+	local state = if isPlayer(player) then states[player] else nil
+	if state == nil then
+		return nil, "notReady"
+	end
+	if state.sessionPass ~= nil then
+		return nil, "alreadyActive"
+	end
+	-- Besitz noch nicht von Roblox geladen: sonst könnte ein schon gekaufter Pass gewürfelt werden
+	if not state.ownershipLoaded then
+		return nil, "notReady"
+	end
+	local drawService = getService("DrawService")
+	local luckNow = Luck.getGamepassMultiplier(MonetizationService.getLuckPasses(player))
+	local candidates: { string } = {}
+	for _, key in (if type(pool) == "table" then pool else {}) do
+		if type(key) ~= "string" or Monetization.gamepassByKey[key] == nil or table.find(candidates, key) ~= nil then
+			continue
+		end
+		if MonetizationService.hasPassEffect(player, key) or ownsPassRaw(player, key) then
+			continue
+		end
+		local luckMultiplier = Luck.gamepassMultipliers[key]
+		if luckMultiplier ~= nil and luckNow >= luckMultiplier then
+			continue
+		end
+		-- Dauerhafte Freischaltung ohne Pass (profile.unlocks, z. B. Auto Open aus dem alten 60-Min.-Meilenstein).
+		-- Zeit-Boosts (Boost_AutoOpen 30 Min.) schliessen den Pass NICHT aus: der Sitzungs-Pass hält länger.
+		if type(Data.hasUnlock) == "function" then
+			local ok, has = pcall(Data.hasUnlock, player, key)
+			if ok and has == true then
+				continue
+			end
+		end
+		table.insert(candidates, key)
+	end
+	if #candidates == 0 then
+		return nil, "noneLeft"
+	end
+	local key = candidates[Random.new():NextInteger(1, #candidates)]
+	state.sessionPass = key
+	print(`[Monetization] {player.Name}: Gamepass der Sitzung {key}`)
+	MonetizationService.PassChanged:Fire(player, key)
+	pushStatus(player)
+	if drawService and type(drawService.refreshPlayer) == "function" then
+		task.defer(function()
+			pcall(drawService.refreshPlayer, player)
+		end)
+	end
+	return key, nil
+end
+
+--- true, solange ein vom Server geöffnetes Kauf-Fenster für ein Dev-Product offen ist (höchstens
+--- Monetization.purchaseBusySeconds). RebirthService sperrt dann den Rebirth ("buying"). Wartet nie.
+function MonetizationService.isPurchasing(player: Player): boolean
+	local state = if isPlayer(player) then states[player] else nil
+	if state == nil or state.productPromptAt == nil then
+		return false
+	end
+	local limit = tonumber(Monetization.purchaseBusySeconds) or 20
+	if os.clock() - state.productPromptAt > limit then
+		state.productPromptAt = nil
+		return false
+	end
+	return true
 end
 
 --- Glück-Gamepässe mit Wirkung: { Luck2x = true, Luck3x = true }. Faktor: Luck.getGamepassMultiplier (höchster).
@@ -336,6 +459,32 @@ end
 -- Wirkungen anwenden (idempotent: Zielwert berechnen und setzen, nie aufaddieren)
 ---------------------------------------------------------------------------
 
+--- Welle E 08.12.2026: Guthaben im Shop-Teil des Profils (extra.Shop[field]), nie negativ.
+local function readShopCount(profile: any, field: string): number
+	local extra = if type(profile) == "table" then profile.extra else nil
+	local shop = if type(extra) == "table" then extra.Shop else nil
+	local value = if type(shop) == "table" then shop[field] else nil
+	if type(value) ~= "number" or value ~= value or value < 0 or value == math.huge then
+		return 0
+	end
+	return math.floor(value)
+end
+
+--- Welle E 08.12.2026: Guthaben im Shop-Teil um `delta` erhöhen (im Grant, wartet nie). Rückgabe: (ok, neuer Stand).
+local function addShopCount(player: Player, field: string, delta: number): (boolean, number)
+	local ok, total = Data.update(player, function(profile: any): number
+		local shop = profile.extra.Shop
+		if type(shop) ~= "table" then
+			shop = {}
+			profile.extra.Shop = shop
+		end
+		local current = readShopCount(profile, field)
+		shop[field] = current + delta
+		return shop[field]
+	end)
+	return ok == true, tonumber(total) or 0
+end
+
 --- Zusätzliche Inventarplätze aus dem Saison-Pass (SeasonPassService führt sie in extra.SeasonPass).
 local function getBonusInventorySlots(profile: any): number
 	local extra = profile.extra and profile.extra.SeasonPass
@@ -378,7 +527,10 @@ function MonetizationService.refreshEffects(player: Player)
 	-- ist mehrfaches Anwenden (jeder Beitritt) harmlos.
 	-- Fehler-Runde 07.12.2026: nur bestätigter Besitz (ownsConfirmed), siehe Sicherheit S1.
 	local hasInventoryPass = ownsConfirmed(player, "InventorySlots")
-	local inventoryTarget = Draw.getInventorySlots(hasInventoryPass) + getBonusInventorySlots(profile)
+	-- Welle E 08.12.2026: + gekaufte "Mehr Platz"-Stufen (extra.Shop.slotUpgrades), sonst würde ein später
+	-- gekaufter Gamepass sie überdecken (setInventorySlots hebt nur auf das Ziel an).
+	local boughtSlots = Draw.getBoughtSlots(readShopCount(profile, "slotUpgrades"))
+	local inventoryTarget = Draw.getInventorySlots(hasInventoryPass) + getBonusInventorySlots(profile) + boughtSlots
 	if inventoryTarget > profile.inventorySlots then
 		local ok, err = Data.setInventorySlots(player, inventoryTarget)
 		if not ok then
@@ -456,6 +608,37 @@ local function blockedReason(player: Player, product: any): (string?, string?, n
 		if count + math.max(math.floor(tonumber(grant.count) or 1), 1) > maxStock then
 			return "rebirthSkipFull", Monetization.fill(Monetization.texts.rebirthSkipFull, { count = count }), nil
 		end
+	elseif grant.kind == "rebirthFill" then
+		-- Welle E 08.12.2026: nur, wenn das Glück noch nicht am Deckel ist und kein Guthaben-Stau entsteht
+		local count = readShopCount(Data.getProfile(player), "luckFills")
+		local maxStock = math.max(math.floor(tonumber(Monetization.rebirthFill and Monetization.rebirthFill.maxStock) or 3), 1)
+		if count >= maxStock then
+			return "rebirthFillFull", Monetization.fill(Monetization.texts.rebirthFillFull, { count = count }), nil
+		end
+		local rebirthService = getService("RebirthService")
+		if rebirthService and type(rebirthService.canFill) == "function" then
+			local okCall, can, code = pcall(rebirthService.canFill, player)
+			if okCall and can ~= true then
+				if code == "skipNotNeeded" or code == "maxReached" then
+					return "rebirthFillNotNeeded", Monetization.texts.rebirthFillNotNeeded, nil
+				end
+				return tostring(code or "unavailable"), Monetization.texts.rebirthFillNotNeeded, nil
+			end
+		end
+	elseif grant.kind == "playtimeSkipAll" then
+		local playtime = getService("PlaytimeService")
+		if playtime and type(playtime.canSkipAll) == "function" then
+			local okCall, can = pcall(playtime.canSkipAll, player)
+			if okCall and can ~= true then
+				return "playtimeSkipAllNotNeeded", Monetization.texts.playtimeSkipAllNotNeeded, nil
+			end
+		end
+	elseif grant.kind == "traitReroll" then
+		local count = readShopCount(Data.getProfile(player), "traitRerolls")
+		local maxStock = math.max(math.floor(tonumber(Monetization.traitReroll and Monetization.traitReroll.maxStock) or 5), 1)
+		if count >= maxStock then
+			return "traitRerollFull", Monetization.fill(Monetization.texts.traitRerollFull, { count = count }), nil
+		end
 	end
 	return nil, nil, nil
 end
@@ -464,13 +647,17 @@ local function buildStatus(player: Player): { [string]: any }
 	local state = states[player]
 	local gamepasses = {}
 	for _, pass in Monetization.gamepasses do
-		local owned = MonetizationService.ownsPass(player, pass.key)
+		-- Welle E 08.12.2026: "owned" = echter Besitz (kaufbar, solange nur der Gamepass der Sitzung wirkt)
+		local owned = ownsPassRaw(player, pass.key)
+		local sessionActive = state ~= nil and state.sessionPass == pass.key
 		table.insert(gamepasses, {
 			key = pass.key,
 			displayName = pass.displayName,
 			description = pass.description,
 			priceRobux = pass.priceRobux,
 			owned = owned,
+			sessionActive = sessionActive,
+			sessionText = if sessionActive then Monetization.texts.sessionPassOwned else nil,
 			-- Shop-Ausbau 08.12.2026: Kauf-Ereignis da, Roblox-Bestätigung fehlt (Pass wirkt erst danach)
 			pending = owned and pass.needsConfirmation == true and not ownsConfirmed(player, pass.key),
 			available = isAvailable(pass),
@@ -571,7 +758,7 @@ end
 local pushScheduled: { [Player]: boolean } = {}
 
 --- Schickt dem Client den Status (gebündelt: höchstens alle 0.25 s).
-local function pushStatus(player: Player)
+function pushStatus(player: Player)
 	if pushScheduled[player] then
 		return
 	end
@@ -876,6 +1063,15 @@ end
 
 --- Nur für die Meldung "abgebrochen". Gutgeschrieben wird ausschliesslich in ProcessReceipt.
 local function onProductPurchaseFinished(userId: number, productId: number, isPurchased: boolean)
+	-- Welle E 08.12.2026: abgebrochen -> Kauf-Sperre sofort weg; gekauft -> bis der Beleg verarbeitet ist
+	-- (processPurchase), höchstens Monetization.purchaseBusySeconds.
+	if not isPurchased then
+		local buyer = Players:GetPlayerByUserId(userId)
+		local buyerState = if buyer then states[buyer] else nil
+		if buyerState then
+			buyerState.productPromptAt = nil
+		end
+	end
 	if isPurchased then
 		return
 	end
@@ -945,6 +1141,81 @@ local function makeGrant(player: Player, product: any, info: { message: string }
 			end)
 			info.message = `Rebirth ohne Fossilien gutgeschrieben! Du hast jetzt {tostring(total)}.`
 			return ok == true
+		end
+	end
+
+	-- Welle E 08.12.2026: Überspringen (Glück bis zum Deckel). Bezahlt ist bezahlt: ist das Glück beim Ankommen
+	-- schon am Deckel, wird ein Guthaben gemerkt (extra.Shop.luckFills, gratis beim nächsten Rebirth.Skip).
+	if kind == "rebirthFill" then
+		local rebirthService = getService("RebirthService")
+		if rebirthService == nil or type(rebirthService.fillLuck) ~= "function" then
+			warn("[Monetization] RebirthService fehlt: Überspringen bleibt offen (NotProcessedYet).")
+			return nil
+		end
+		return function(): boolean
+			local filled, code = rebirthService.fillLuck(player, false)
+			if filled then
+				info.message = Monetization.texts.rebirthFillDone
+				return true
+			end
+			if code == "notLoaded" then
+				return false
+			end
+			local ok, total = addShopCount(player, "luckFills", 1)
+			info.message = Monetization.fill(Monetization.texts.rebirthFillStored, { count = total })
+			return ok
+		end
+	end
+
+	-- Welle E 08.12.2026: Spielzeit "Alle überspringen" (Sitzung). Nichts mehr offen: Fossilien als Ausgleich.
+	if kind == "playtimeSkipAll" then
+		local playtime = getService("PlaytimeService")
+		if playtime == nil or type(playtime.skipAll) ~= "function" then
+			warn("[Monetization] PlaytimeService fehlt: Alle überspringen bleibt offen (NotProcessedYet).")
+			return nil
+		end
+		return function(): boolean
+			local skipped, code = playtime.skipAll(player)
+			if skipped then
+				info.message = Monetization.texts.playtimeSkipAllDone
+				return true
+			end
+			if code == "notLoaded" then
+				return false
+			end
+			local amount = math.max(math.floor(tonumber(Monetization.playtimeSkipAll and Monetization.playtimeSkipAll.refundFossils) or 0), 0)
+			if amount <= 0 then
+				info.message = Monetization.texts.playtimeSkipAllNotNeeded
+				return true
+			end
+			local ok = Data.addCurrency(player, amount)
+			info.message = Monetization.fill(
+				Monetization.texts.playtimeSkipAllRefund,
+				{ amount = amount, currency = Economy.currency.displayName }
+			)
+			return ok == true
+		end
+	end
+
+	-- Welle E 08.12.2026: Trait-Angebot neu würfeln. Kein Angebot offen: Guthaben (extra.Shop.traitRerolls).
+	if kind == "traitReroll" then
+		local rebirthService = getService("RebirthService")
+		if rebirthService == nil or type(rebirthService.rerollTraitOffer) ~= "function" then
+			warn("[Monetization] RebirthService fehlt: Trait-Reroll bleibt offen (NotProcessedYet).")
+			return nil
+		end
+		return function(): boolean
+			local rolled, code = rebirthService.rerollTraitOffer(player, false)
+			if rolled then
+				info.message = Monetization.texts.traitRerollDone
+				return true
+			end
+			if code == "notLoaded" then
+				return false
+			end
+			local ok, total = addShopCount(player, "traitRerolls", 1)
+			info.message = Monetization.fill(Monetization.texts.traitRerollStored, { count = total })
+			return ok
 		end
 	end
 
@@ -1054,6 +1325,11 @@ local function processPurchase(player: Player, product: any, purchaseId: string)
 
 	local alreadyDone = Data.hasReceipt(player, purchaseId)
 	local granted = Data.processReceipt(player, purchaseId, grant)
+	-- Welle E 08.12.2026: Kauf ist angekommen, Rebirth-Sperre ("buying") aufheben
+	local promptState = states[player]
+	if promptState then
+		promptState.productPromptAt = nil
+	end
 	if granted and not alreadyDone then
 		sendPurchaseResult(player, { key = product.key, kind = "product", success = true, message = info.message })
 		pushStatus(player)
@@ -1244,7 +1520,7 @@ local function buildOdds(player: Player, key: string): { [string]: any }?
 		info.withLuck = computeLuck(withInputs(inputs, {
 			potionMultiplier = math.max(tonumber(inputs.potionMultiplier) or 1, Luck.potion.multiplier),
 		}))
-	elseif effect == "playtime" then
+	elseif effect == "playtime" or effect == "playtimeSkip" then
 		local playtime = getService("PlaytimeService")
 		if playtime and type(playtime.getOddsLines) == "function" then
 			local ok, lines = pcall(playtime.getOddsLines, player)
@@ -1252,6 +1528,26 @@ local function buildOdds(player: Player, key: string): { [string]: any }?
 				info.lines = lines
 			end
 		end
+	elseif effect == "rebirthFill" then
+		-- Welle E 08.12.2026: Glück mit aufgefülltem Deckel (fehlende Glücks-Siege dazu)
+		local need = Luck.winsToFill(tonumber(inputs.totalWins) or 0, tonumber(inputs.rebirths) or 0, tonumber(inputs.luckDraws) or 0)
+		info.alreadyActive = need <= 0
+		info.withLuck = computeLuck(withInputs(inputs, { totalWins = (tonumber(inputs.totalWins) or 0) + need }))
+	elseif effect == "traitReroll" then
+		-- Welle E 08.12.2026: Chance je Seltenheit einer Trait-Karte (Traits.tierWeights)
+		local weights = if type(Traits.tierWeights) == "table" then Traits.tierWeights else {}
+		local total = 0
+		for _, weight in weights do
+			total += math.max(tonumber(weight) or 0, 0)
+		end
+		local lines: { string } = {}
+		for _, tier in Traits.tierOrder or {} do
+			local weight = math.max(tonumber(weights[tier]) or 0, 0)
+			if total > 0 and weight > 0 then
+				table.insert(lines, `{Traits.tierName(tier)}: {Luck.formatPercent(weight / total)} pro Karte`)
+			end
+		end
+		info.lines = lines
 	end
 	return Odds.build(key, effect, info :: any)
 end
@@ -1313,10 +1609,12 @@ local function simulatePurchase(player: Player, key: string)
 	end
 end
 
-local function onRequestPurchase(player: Player, key: any): { [string]: any }
-	if not Net.rateLimit(player, "Monetization.RequestPurchase", 1) then
-		return reply(false, "rateLimited", "Bitte warte einen Moment.")
-	end
+--[[
+	Kauf-Fenster öffnen (nach allen Prüfungen). Gemeinsam für das Remote RequestPurchase und andere Dienste
+	(Welle E 08.12.2026: Rebirth.Skip, Rebirth.RerollTraits, Playtime.SkipAll über MonetizationService.requestPurchase).
+	Kein eigenes Rate-Limit (der Aufrufer hat eins).
+]]
+local function requestPurchase(player: Player, key: any): { [string]: any }
 	if not validKey(key) then
 		return reply(false, "invalidArgument", "Ungültige Anfrage.")
 	end
@@ -1332,7 +1630,8 @@ local function onRequestPurchase(player: Player, key: any): { [string]: any }
 		return reply(false, "unknownKey", "Dieses Angebot gibt es nicht.")
 	end
 
-	if pass and MonetizationService.ownsPass(player, key) then
+	-- Welle E 08.12.2026: ownsPassRaw, damit ein nur in der Sitzung geschenkter Pass gekauft werden kann
+	if pass and ownsPassRaw(player, key) then
 		if pass.needsConfirmation == true and not ownsConfirmed(player, key) then
 			return reply(false, "alreadyOwned", Monetization.fill(Monetization.texts.pendingConfirmation, { name = pass.displayName }))
 		end
@@ -1340,7 +1639,12 @@ local function onRequestPurchase(player: Player, key: any): { [string]: any }
 	end
 	-- Shop-Ausbau 08.12.2026: schwächerer Glück-Pass bringt nichts, wenn ein stärkerer wirkt (es zählt der höchste).
 	if pass and Luck.gamepassMultipliers[key] ~= nil then
-		local current = Luck.getGamepassMultiplier(MonetizationService.getLuckPasses(player))
+		-- Welle E 08.12.2026: ohne den Gamepass der Sitzung (der endet beim Verlassen)
+		local lasting = MonetizationService.getLuckPasses(player)
+		if state.sessionPass ~= nil and not ownsPassRaw(player, state.sessionPass) then
+			lasting[state.sessionPass] = nil
+		end
+		local current = Luck.getGamepassMultiplier(lasting)
 		if current >= Luck.gamepassMultipliers[key] then
 			return reply(false, "alreadyOwned", "Du hast schon einen gleich starken oder stärkeren Glück-Pass.")
 		end
@@ -1395,8 +1699,33 @@ local function onRequestPurchase(player: Player, key: any): { [string]: any }
 	if pass then
 		-- Agent 35: merken, dass der Server dieses Fenster geöffnet hat (siehe onGamePassPurchaseFinished).
 		state.promptedAt[key] = os.clock()
+	else
+		-- Welle E 08.12.2026: Dev-Product-Fenster offen -> Rebirth gesperrt (isPurchasing)
+		state.productPromptAt = os.clock()
 	end
 	return reply(true, "prompted", "")
+end
+
+local function onRequestPurchase(player: Player, key: any): { [string]: any }
+	if not Net.rateLimit(player, "Monetization.RequestPurchase", 1) then
+		return reply(false, "rateLimited", "Bitte warte einen Moment.")
+	end
+	return requestPurchase(player, key)
+end
+
+--- Welle E 08.12.2026: öffentlich für andere Dienste (Rebirth.Skip, Rebirth.RerollTraits, Playtime.SkipAll).
+--- Gleiche Prüfungen und Antwort wie das Remote RequestPurchase (inkl. "oddsRequired" mit Chancen). Wartet nicht
+--- (das Kauf-Fenster öffnet Roblox selbst).
+function MonetizationService.requestPurchase(player: Player, key: string): { [string]: any }
+	if not isPlayer(player) then
+		return reply(false, "invalidArgument", "Ungültige Anfrage.")
+	end
+	local ok, result = pcall(requestPurchase, player, key)
+	if ok then
+		return result
+	end
+	warn(`[Monetization] requestPurchase({tostring(key)}) für {player.Name}: {tostring(result)}`)
+	return reply(false, "internalError", "Etwas ist schiefgelaufen. Bitte versuche es nochmals.")
 end
 
 local function onGetOdds(player: Player, key: any): { [string]: any }

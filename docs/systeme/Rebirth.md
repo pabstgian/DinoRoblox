@@ -3,7 +3,39 @@
 Designer-Entscheid 07.12.2026, umgebaut auf **mega fast-paced** (08.12.2026). Server:
 `src/server/Services/RebirthService/init.luau`. Konfiguration: `src/shared/Config/Rebirth.luau`,
 `src/shared/Config/Worlds.luau`, `src/shared/Config/Luck.luau`. Zahlen und Simulation: `docs/balancing.md`
-Abschnitt 17 (vorher 16). Nichts davon ist in Studio getestet.
+Abschnitt 17 (vorher 16), Welle E: Abschnitt 22. Nichts davon ist in Studio getestet.
+
+## 0. Welle E (08.12.2026): neue Rebirth-Regeln
+
+Designer-Entscheid (NEUBAU_ENTSCHEIDE.md), ersetzt „alle Dinos weg". Wo die Abschnitte unten etwas anderes sagen,
+gilt dieser Abschnitt.
+
+| Wird zurückgesetzt | Bleibt |
+|---|---|
+| **Münzen** (auf 0) | **Fossilien** (minus Preis) |
+| **Level aller Dinos und Hybride** (auf 1, XP 0; `RebirthResult.levelReset`) | **alle Dinos und Hybride**: Inventar, Team, Pets, Park, Favoriten, Sperren, Varianten, Versteinerung |
+| Glücks-Siege und Glücks-Züge; das erspielte Glück beginnt mit dem **Start-Glück** | **Traits** (für immer) |
+| Zonen (zurück auf Trias I) | Lexikon, Trophäen, Gamepässe, Käufe, Tränke, Saison-Pass, Statistiken, Plätze, Briefkasten |
+| Siegesserie | |
+
+- **Start-Glück** (`Rebirth.luckBonus`, `Luck.startLuckFor(r)`): `startShare × Luck.capFor(r)`, gerundet auf 10.
+  Standard 10 % des neuen Deckels: nach Rebirth 1 = 180, 2 = 220, 3 = 260, 4 = 310, 5 = 370, ab 9 = 750. Es zählt
+  wie Glück aus Siegen und Zügen (Deckel, Welten-Glück), Trias II ist dadurch sofort wieder offen. Begründung und
+  Simulation: `docs/balancing.md` 22.
+- **Keine Gratis-Dino-Rückgabe mehr** (Abschnitt 1a ist veraltet): die Dinos sind ja noch da.
+  `RebirthResult.giftsReturned/giftsLost` sind immer 0, `rebirth.gifts` wird nur noch geleert.
+- **Vorher → Nachher** als Daten im Zustand (`State.preview`, Abschnitt 5a).
+- **Überspringen** (Robux): Produkt `RebirthFill` (99 R$, Platzhalter-ID 0, Remote `Skip`): füllt das erspielte
+  Glück sofort bis zum Deckel (öffnet damit auch alle Zonen). Der Fossilien-Preis bleibt („Rebirth ohne Fossilien"
+  ist weiter das Produkt `RebirthSkip`). Kommt der Kauf an, wenn das Glück schon am Deckel ist, wird er als Guthaben
+  `extra.Shop.luckFills` gespeichert (höchstens `Monetization.rebirthFill.maxStock` = 3) und beim nächsten Druck
+  gratis benutzt.
+- **Trait-Angebot neu würfeln** (Robux, 40 R$, Produkt `TraitReroll`, Remote `RerollTraits`): `docs/systeme/Traits.md`.
+- **Unteilbar und gesperrt** während Kampf, Handel (auch vorbereitet), Ziehung, Pack-Kauf (`DrawService.isDrawing`,
+  seit Welle E ab dem Druck auf „Pack kaufen") und offenem Robux-Kauf-Fenster (`MonetizationService.isPurchasing`,
+  höchstens `Monetization.purchaseBusySeconds` = 20 s, Code `buying`).
+- Pets bleiben ausgerüstet, liefern aber auf Level 1 weniger Münzen und Glück (Vorschau-Zeilen `petCoins`,
+  `petLuck`).
 
 ## 1. Regeln
 
@@ -36,6 +68,8 @@ stark (Kampfwert). Regel, Prüfung und Begründung: `docs/balancing.md` 17.3.
    Deckel `Luck.capFor(r)`).
 3. Der Preis in Fossilien ist bezahlbar (`Rebirth.getPrice(r)`: 150 / 230 / 310 / 420 / 530 / 660 …; Welle C 08.12.2026 `linear` 0,4, vorher 150 / 210 / 280 …).
 
+Vor Welle E (veraltet, siehe Abschnitt 0):
+
 | Wird zurückgesetzt | Bleibt |
 |---|---|
 | ALLE Dinos: Inventar, Team, Begleiter, Park. Kein Tresor, keine Ausnahme für gekaufte, Secret- oder geschützte Dinos | Lexikon (`profile.lexicon`, `extra.Lab.created`) |
@@ -67,7 +101,11 @@ Weil das Glück pro Spielminute (Züge und Siege, ohne F) gleich bleibt, der Dec
 wird jeder Durchgang etwas länger: 15 / 16 / 19 / 22 / 27 / 32 / 38 / 45 / 54 / 63 Min. (Kurz), danach bleibt er
 bei ca. 63 Min. Begründung: `docs/balancing.md` 17.
 
-## 1a. Gratis-Dinos und Briefkasten beim Rebirth
+## 1a. Gratis-Dinos und Briefkasten beim Rebirth (VERALTET seit Welle E)
+
+Seit Welle E bleiben alle Dinos; PlaytimeService merkt keine Gratis-Dinos mehr, `ProfileOps.rebirth` legt nichts
+in den Briefkasten und der RebirthService holt ihn nach dem Rebirth nicht mehr ab. Der Rest dieses Abschnitts
+beschreibt den alten Stand.
 
 - PlaytimeService merkt sich jeden ausgelieferten Gratis-Dino aus der Spielzeit (direkt oder aus dem Briefkasten)
   in `profile.rebirth.gifts` (UIDs, höchstens `DataConfig.MaxRebirthGifts` = 100).
@@ -111,12 +149,16 @@ offen!" für Etappe I, „Neue Etappe offen!" für II/III) und Attribute.
    `Data.rebirth(player, spec)`. `spec` enthält `expectedCount`, Preis, `minEarnedLuck` (= `Luck.capFor(r)`),
    `luckPerWin`, `luckPerDraw`, `requiredWorld` (`Eiszeit_3`), `startWorld` (= `Worlds.startStage`), Trophäe,
    Statistik-Schlüssel, `rarityOf` und `mailboxMax` (Gratis-Dinos zurück); Welle D: `traitOffer` (vom Server
-   gewürfeltes Angebot, `Traits.rollOffer`) und `requireTraitChosen`.
+   gewürfeltes Angebot, `Traits.rollOffer`) und `requireTraitChosen`. Welle E: `startLuck`
+   (Start-Glück der aktuellen Stufe, `Luck.startLuckFor(r)`, zählt bei der Deckel-Prüfung mit; das Start-Glück der
+   neuen Stufe ergibt sich danach aus der neuen Rebirth-Zahl); `rarityOf` und `mailboxMax` fallen weg (werden
+   ignoriert).
 4. `ProfileOps.rebirth` prüft zuerst ALLES (Zahl, Handel offen oder Dino mit `tradeId`, erspieltes Glück, Etappe,
    Fossilien, kein offenes Trait-Angebot) und ändert erst danach, nur mit Zuweisungen, die nicht scheitern können.
    Bei Fehler ist nichts geändert. Das neue Trait-Angebot wird im selben Schritt gespeichert.
 5. Danach: `Data.saveNow` im eigenen Thread, Matchmaking-Suche beenden, Event `Done`, Glück und Zieh-Zustand neu
-   (`DrawService.refreshPlayer`), Zustand neu (`State`), Briefkasten abholen (`PlaytimeService.claim`).
+   (`DrawService.refreshPlayer`), Zustand neu (`State`). Welle E: statt Briefkasten abholen sofort `checkWorlds`
+   (Start-Glück öffnet Trias II) und `State` (verzögert, `task.defer`).
 
 Abgelehnt wird während eines Kampfs (`BattleService.isInBattle`), eines Handels (`TradeService.isTrading`,
 `Data.isTradeBusy`, auch vorbereitete Handel) und einer Ziehung (`DrawService.isDrawing`: Auto Open läuft oder
@@ -175,8 +217,10 @@ System `"Rebirth"` (`Shared.Net`):
 |---|---|---|
 | `State` | Server → Client | RebirthState (unten), wenn sich etwas ändert |
 | `GetState` | Func | RebirthState |
-| `Request` | Func | Rebirth sofort (ein Druck). `{ ok, count?, giftsReturned?, code?, message? }`. Ersetzt `Prepare`/`Confirm` (mega fast-paced 08.12.2026). |
-| `Done` | Server → Client | `{ count, factor, factorText, cap, capText, trophyId?, trophyName?, title, body, traitPending }` |
+| `Request` | Func | Rebirth sofort (ein Druck). `{ ok, count?, giftsReturned?, kept?, levelReset?, code?, message? }`. Ersetzt `Prepare`/`Confirm` (mega fast-paced 08.12.2026). Welle E: der Client zeigt VORHER das Bestätigungsfenster (`State.confirm`). |
+| `Done` | Server → Client | `{ count, factor, factorText, cap, capText, trophyId?, trophyName?, title, body, traitPending }`, Welle E dazu `keptDinos, levelReset, startLuck, startLuckText` |
+| `Skip` | Func | Welle E: „Überspringen" (Robux). Ohne Argument. Antwort `{ ok, code, message?, usedCredit?, odds? }` (Abschnitt 5a). |
+| `RerollTraits` | Func | Welle E: Trait-Angebot neu würfeln. Antwort `{ ok, code, message?, usedCredit?, odds? }` (`docs/systeme/Traits.md` 6a). |
 | `ChooseTrait` | Func | Welle D: `(index, expectedId?)` -> `{ ok, id?, stacks?, name?, tier?, text?, toast?, morePending?, code?, message? }` (`docs/systeme/Traits.md` 6) |
 | `WorldUnlocked` | Server → Client | `{ portalId (Welt), stageId, stage, name (Etappe), worldName, threshold, thresholdText, reason = "luck" \| "migration", title, body, unlocked }` |
 
@@ -189,16 +233,56 @@ nextWorld?, nextWorldText, dinoCount, mailboxDinos, giftCount, giftHint?, loses,
 buttonLabel`; Welle D: `traitsEnabled, traits[{ id, name, tier, tierName, icon, stacks, text, capped }], traitTotal,
 traitOffer[{ index, id, name, tier, tierName, icon, text, stacks, ownedText? }], traitPending`.
 
+Welle E dazu: `startLuck, startLuckText, nextStartLuck, nextStartLuckText, preview, progress, confirm, skip,
+traitReroll, coins, coinsText`; `giftCount` ist immer 0 (Abschnitt 5a).
+
 Fehlercodes (Texte `Rebirth.messages`): disabled, notLoaded, worldLocked, capNotReached, insufficientFunds, inBattle,
-inTrade, drawing, busy, tooFast, maxReached, traitPending (Welle D), failed (tokenInvalid/tokenExpired nur noch als
-Text für alte Clients).
+inTrade, drawing, busy, tooFast, maxReached, traitPending (Welle D), buying, skipNotNeeded, skipDisabled (Welle E),
+failed (tokenInvalid/tokenExpired nur noch als Text für alte Clients).
 Dazu aus `Data.rebirth`: stale.
 
 Spieler-Attribute (für HUD und Lobby ohne Remote): `Rebirths`, `RebirthFactor`, `WorldsUnlocked` (Etappen-IDs
 "Trias_1,Trias_2,Jura_1", `Worlds.decode` versteht auch alte Welt-IDs), `WorldLuck`, `RebirthReady` (Bedingungen
 erfüllt; leuchtender HUD-Knopf „Rebirth bereit!").
 
-Rate-Limits: GetState 4/s, Request 1/s, ChooseTrait 2/s.
+Rate-Limits: GetState 4/s, Request 1/s, ChooseTrait 2/s, Skip 1/s, RerollTraits 1/s.
+
+## 5a. UI-Spezifikation Welle E (für den Client-Neubau, Server fertig)
+
+Der Server liefert alles als Daten und fertige Texte; der Client rechnet nichts nach.
+
+**Rebirth-Fenster (Hauptansicht).**
+
+- Fortschrittsbalken: `State.progress = { current, required, ratio (0..1), text }`, Text z. B. „Glück 1'230 / 1'800"
+  (`Rebirth.texts.progressLabel`). Bedingungen wie bisher `State.conditions`.
+- Vorher → Nachher: `State.preview` = Liste `{ id, label, before, after, beforeText, afterText, change }`,
+  Reihenfolge = Anzeige. `change` = `"up"` (grün), `"down"` (rot), `"same"` (grau). IDs und Beschriftungen
+  (`Rebirth.texts.preview`): `luckBase` „Glück-Basis", `factor` „Glück-Faktor", `startLuck` „Start-Glück", `cap`
+  „Glück-Deckel", `coins` „Münzen", `fossils` „Fossilien", `zone` „Zone" (Text, z. B. „Eiszeit III" → „Trias I"),
+  `dinoLevel` „Höchstes Dino-Level", `petCoins` „Pet-Münzen/s", `petLuck` „Pet-Glück", `traits` „Traits".
+  Die Pet-Zeilen fehlen, wenn der CompanionService fehlt. Münzen und Pet-Werte stehen nicht in der Kennung der
+  State-Nachricht: beim Öffnen des Fensters `GetState` aufrufen.
+- Verlieren / Behalten / Bekommen: `State.loses`, `State.keeps`, `State.gains` (Listen fertiger Texte).
+- Knopf „Rebirth": `State.buttonLabel` („Rebirth jetzt (×1,56)"), aktiv wenn `State.canRebirth`; sonst
+  `State.blockedText`.
+- Knopf „Überspringen" (Robux): sichtbar wenn `State.skip.enabled`, aktiv wenn `State.skip.available`.
+  Beschriftung `skip.label` („Überspringen") und `skip.priceText` („99 R$"), Hinweis `skip.hint`. Hat der Spieler
+  Guthaben (`skip.stored > 0`), statt Preis „gratis" zeigen (der Server benutzt das Guthaben zuerst).
+  Druck → `Rebirth.Skip:InvokeServer()`. Antworten:
+  - `{ ok = true, code = "filled", usedCredit = true, message }`: mit Guthaben aufgefüllt, Toast `message`.
+  - `{ ok = false, code = "oddsRequired", odds, message }`: Chancen-Fenster mit `odds` zeigen (Roblox-Regel), dann
+    nach „Weiter" `Skip` nochmal aufrufen (innerhalb `Monetization.oddsConfirmWindowSeconds`).
+  - `{ ok = true, code = "prompted" | "simulated", message }`: Roblox-Kauf-Fenster ist offen. Die Wirkung kommt mit
+    der Kauf-Gutschrift (neuer `State`, Toast aus `Monetization.texts`).
+  - `{ ok = false, code, message }`: `skipNotNeeded`, `skipDisabled`, `maxReached`, `notLoaded`, `tooFast`,
+    `notConfigured` (ID 0), `rebirthFillFull` … → `message` als Toast.
+
+**Bestätigungsfenster** (vor `Request`, Pflicht): `State.confirm = { title „BIST DU SICHER?", warning, yes „Ja,
+Rebirth", no „Abbrechen", losesTitle „Du verlierst", keepsTitle „Du behältst" }`, darunter `loses` und `keeps`.
+„Ja" → `Rebirth.Request:InvokeServer()`.
+
+**Nach dem Rebirth** (`Done`): Titel `title`, Text `body`, dazu „Start-Glück {startLuckText}" und „{levelReset}
+Dinos auf Level 1". Danach Trait-Wahl (`traitPending`, `docs/systeme/Traits.md` 6a).
 
 ## 6. Client
 
@@ -233,3 +317,12 @@ Panel „Deine Traits“ (`docs/systeme/Traits.md`).
 10. Bestenlisten-Halle mit 4 Tafeln: überdeckt keine Nachbarzone.
 11. Welle D: Nach dem Rebirth erscheint die Trait-Wahl (3 Karten). „Später“: nächster Rebirth gesperrt, Fenster
     zeigt „Trait wählen“. Rejoin: dieselben Karten. Wählen: Trait im Panel „Deine Traits“, Rebirth wieder frei.
+12. Welle E: Nach dem Rebirth sind alle Dinos noch da (Inventar, Team, Pets, Park), alle auf Level 1 mit XP 0;
+    Münzen 0, Fossilien minus Preis; Trias I und sofort Trias II offen (Start-Glück); Glück-Anzeige zeigt das
+    Start-Glück. Tests 6, 8 und 9 oben gelten nicht mehr.
+13. Welle E: Pack kaufen und sofort Rebirth drücken → `drawing`; Robux-Kauf-Fenster offen und Rebirth drücken →
+    `buying`.
+14. Welle E: „Überspringen" im Studio (Produkt-ID 0, `studioTest.simulatePurchases`): Glück steht am Deckel, Zonen
+    öffnen sich. Ein zweiter Kauf bei vollem Glück landet als Guthaben (`skip.stored`).
+15. Welle E: Vorschau-Zeilen stimmen mit dem Stand nach dem Rebirth überein (Start-Glück, Faktor, Deckel, Zone,
+    Münzen 0, Pet-Münzen/s auf Level 1).

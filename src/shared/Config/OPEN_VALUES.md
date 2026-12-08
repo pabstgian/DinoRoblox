@@ -432,3 +432,35 @@ Offen dazu:
 - Matchmaking und Bot-Stärke rechnen die Traits nicht ein.
 - Pet-Offline: Kurz-Spieler bekommen am Tag 30 ca. 59 % ihrer Münzen offline (balancing 21.6). Hebel, falls zu viel:
   `offlineFactor` 0,5.
+
+## Welle E: Regel-Umbau Rebirth, Pets, Spielzeit (Designer-Entscheide 08.12.2026, Agent E)
+
+Alle Werte OFFEN, Standard aus der Simulation (`docs/balancing.md` 22). Doku: `docs/systeme/Rebirth.md` 0,
+`docs/systeme/Companions.md` 5b, `docs/systeme/PlaytimeRewards.md` 0, `docs/systeme/Traits.md` 6a,
+`docs/systeme/Inventory.md` (Mehr Platz).
+
+| Wert | Standard (Vorschlag) | Datei |
+|---|---|---|
+| Start-Glück nach dem Rebirth | 10 % des neuen Deckels (`startShare` 0,1, höchstens 0,5, Rundung 10): 180 / 220 / 260 / 310 / 370 … 750 | `Rebirth.luau` (`luckBonus`) |
+| Rebirth-Reset | Münzen 0, Level 1 / XP 0 für alle Dinos, Glück, Zonen, Serie; bleibt: Dinos, Fossilien, Traits, Rest | `ProfileOps.rebirth` |
+| Überspringen (Glück auffüllen) | 99 R$, Produkt `RebirthFill`, ID 0; Guthaben höchstens 3 | `Monetization.luau` (`products`, `rebirthFill.maxStock`), `Rebirth.luau` (`luckFill`) |
+| Kauf-Sperre für den Rebirth | 20 s nach dem Öffnen eines Produkt-Kauf-Fensters (Abbruch gibt sofort frei) | `Monetization.luau` (`purchaseBusySeconds`) |
+| Pet-Profile | Schatzsucher 1,5/0,5 (Tank), Jäger 1,2/0,8 (Damage), Allrounder 1/1 (Balanced), Glücksbringer 0,6/1,4 (Speed); Hybride per Hash | `Companions.luau` (`petProfiles`, `petProfileByRole`, `petProfileHashList`) |
+| Pet-Glück je Pet (%) | Gewöhnlich 0,5, Ungewöhnlich 1, Selten 2, Episch 4, Legendär 8, Mythisch 15, Secret 30; +1 %/Level (höchstens ×3); Varianten ×1,2 … ×3; Hybrid ×1,5 | `Companions.luau` (`petLuck`) |
+| Deckel Pet-Glück | +100 % (Faktor ×2), zählt nicht für die Zonen | `Companions.luau` (`petLuck.maxPercent`), `Luck.luau` (`stacking.caps.pets`, `petLuckCountsForWorlds`) |
+| „Beste ausrüsten“ | Gewicht Münzen 0,5 / Glück 0,5 (je Anteil am eigenen Bestand) | `Companions.luau` (`bestWeights`) |
+| Spielzeit-Stufen (pro Sitzung) | 5 Münzen (2'500 oder 120 s Pet-Einkommen), 10 Trank 5 Min., 15 50 Fossilien, 20 Münzen (7'500 oder 300 s), 25 Trank 10 Min., 30 Auto Open 30 Min., 60 Sitzungs-Gamepass | `PlaytimeRewards.luau` (`rewards`) |
+| Sitzung fortsetzen | Rejoin innerhalb 30 Min. setzt die Sitzung fort; Deckel 24 Std. | `PlaytimeRewards.luau` (`session`) |
+| Sitzungs-Pass | Pool Luck2x, Luck3x, TripleOpen, AutoOpen, FastOpen, DoubleFossils, DoubleXp, RebirthDiscount; alle besessen: 500 Fossilien | `PlaytimeRewards.luau` (`sessionPass`) |
+| Alle überspringen | 149 R$, Produkt `PlaytimeSkipAll`, ID 0; nichts offen beim Ankommen: 200 Fossilien | `Monetization.luau` (`playtimeSkipAll.refundFossils`) |
+| Alter Meilenstein „Auto-Ziehen für immer nach 60 Min.“ | aus (`milestones = {}`), vergebene bleiben | `PlaytimeRewards.luau` |
+| Mehr Platz | 10 Stufen à +25 Plätze, 40 / 80 / 150 / 250 / 400 / 600 / 900 / 1'300 / 1'800 / 2'500 Fossilien | `Draw.luau` (`inventory.slotUpgrade`) |
+| Trait neu würfeln | 40 R$, Produkt `TraitReroll`, ID 0; Guthaben höchstens 5; Guthaben zuerst benutzen | `Monetization.luau` (`traitReroll.maxStock`), `Traits.luau` (`reroll`) |
+
+Offen dazu:
+- Sitzungs-Pass: Inventar-/Pet-Plätze, „Spielzeit ×2“ und VIP fehlen absichtlich im Pool (dauerhafte Wirkung bzw.
+  wirkungslos nach 60 Min.). Designer prüfen.
+- `resumeSeconds` 30 Min.: kürzer = Rejoin-Farm nach kürzerer Pause möglich; länger = wer nach 20 Min. Pause
+  zurückkommt, setzt die alte Sitzung fort (erwünscht).
+- Alter Meilenstein Auto-Ziehen: entfernt, weil die neue 30-Min.-Belohnung „Auto Open gratis“ ihn entwerten würde.
+  Designer bestätigen.

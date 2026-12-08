@@ -758,11 +758,12 @@ end
 ---------------------------------------------------------------------------
 
 --[[
-	Rebirth des ganzen Kontos (unteilbar, wartet nie). Prüft alles, dann löscht ALLE Dinos (Inventar, Team,
-	Begleiter, Park), setzt Glücks-Siege, Glücks-Züge, Siegesserie und Etappen zurück, zieht den Preis ab,
-	erhöht rebirth.count und vergibt die Trophäe. Lexikon, Trophäen, Statistiken, Saison-Pass, Tränke und der
-	Briefkasten (mailbox) bleiben; noch vorhandene Gratis-Dinos der Spielzeit kommen als Einträge mit
-	returned = true in den Briefkasten (mega fast-paced 08.12.2026). Der Aufrufer speichert danach sofort (task.spawn(Data.saveNow, player)).
+	Rebirth des ganzen Kontos (unteilbar, wartet nie). Prüft alles, dann setzt das Level ALLER Dinos und Hybride
+	auf 1 (XP 0; Welle E 08.12.2026: die Dinos selbst bleiben samt Team, Pets, Park, Favoriten), setzt Glücks-Siege,
+	Glücks-Züge, Siegesserie und Etappen zurück, zieht den Preis ab, erhöht rebirth.count und vergibt die Trophäe.
+	Lexikon, Trophäen, Statistiken, Saison-Pass, Tränke, Traits und der Briefkasten (mailbox) bleiben. Keine
+	Rückgabe von Gratis-Dinos mehr (spec.rarityOf wird ignoriert). Der Aufrufer speichert danach sofort
+	(task.spawn(Data.saveNow, player)).
 
 	    local ok, code, result = Data.rebirth(player, spec)   -- spec: ProfileOps.RebirthSpec
 
@@ -770,7 +771,7 @@ end
 	insufficientFunds, invalidArgument, traitPending (Welle D: offenes Trait-Angebot, spec.requireTraitChosen).
 	Bei Fehler ist NICHTS geändert. Traits (rebirth.traits) bleiben; spec.traitOffer wird als neues Angebot gespeichert.
 	ProfileChanged feuert danach für: dinos, team, companions, park, battle, currency, coins, rebirth, worlds,
-	stats, trophies, mailbox (Begleiter-, Park- und Inventar-Anzeigen bauen sich darüber ab).
+	stats, trophies (Welle E: Level geändert, Pet-Einkommen, Team-Stärke und Inventar rechnen darüber neu).
 	Münzen-Wirtschaft 08.12.2026: setzt die Münzen auf 0 (CoinsChanged mit reason "rebirth"); Fossilien bleiben.
 ]]
 function Data.rebirth(player: Player, spec: RebirthSpec): (boolean, string?, RebirthResult?)
@@ -785,7 +786,7 @@ function Data.rebirth(player: Player, spec: RebirthSpec): (boolean, string?, Reb
 	if not ok then
 		return false, err, nil
 	end
-	for _, what in { "dinos", "team", "companions", "park", "battle", "currency", "coins", "rebirth", "worlds", "stats", "trophies", "mailbox" } do
+	for _, what in { "dinos", "team", "companions", "park", "battle", "currency", "coins", "rebirth", "worlds", "stats", "trophies" } do
 		Sessions.touch(session, what)
 	end
 	-- Münzen-Wirtschaft 08.12.2026: Münzen sind jetzt 0
@@ -799,6 +800,32 @@ end
 --- = Glücks-Siege × Luck.luckPerWin + draws × Luck.luckPerDraw). DrawService ruft das nach jeder Ziehung am Portal.
 function Data.addLuckDraws(player: Player, count: number): (boolean, string?)
 	return mutate(player, "rebirth", ProfileOps.addLuckDraws, count)
+end
+
+--- Welle E 08.12.2026 (Produkt RebirthFill): erhöht die Glücks-Siege im laufenden Durchgang um `wins`
+--- (Luck.winsToFill). ProfileChanged "battle" (DrawService/RebirthService rechnen Glück und Etappen neu).
+function Data.addLuckWins(player: Player, wins: number): (boolean, string?)
+	return mutate(player, "battle", ProfileOps.addLuckWins, wins)
+end
+
+--[[
+	Welle E 08.12.2026 ("Mehr Platz" für Fossilien): Preis abziehen, Plätze erhöhen, Stufe zählen (unteilbar).
+	    local ok, err, step, slots = Data.buyInventorySlots(player, { expectedStep = n, price = p, slots = s })
+	Fehler: notLoaded, invalidArgument, stale, limitReached, insufficientFunds.
+	ProfileChanged: "currency" und "inventory".
+]]
+function Data.buyInventorySlots(player: Player, spec: ProfileOps.SlotPurchaseSpec): (boolean, string?, number?, number?)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded", nil, nil
+	end
+	local ok, err, step, slots = ProfileOps.buyInventorySlots(session.profile, spec)
+	if not ok then
+		return false, err, nil, nil
+	end
+	Sessions.touch(session, "currency")
+	Sessions.touch(session, "inventory")
+	return true, nil, step, slots
 end
 
 --- mega fast-paced 08.12.2026: merkt Gratis-Dinos aus der Spielzeit (UIDs). Beim Rebirth kommen die noch

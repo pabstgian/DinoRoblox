@@ -155,15 +155,22 @@ export type FossilTrophy = {
 
 export type SettingValue = string | number | boolean
 
---- Spielzeit-Belohnungen des laufenden UTC-Tages (PlaytimeService, fast-paced 07.12.2026). Neu seit 07.12.2026.
---- Reset nur beim Wechsel des UTC-Tages (day = os.time() // Config.PlaytimeRewards.dayLengthSeconds).
+--- Spielzeit-Belohnungen (PlaytimeService, fast-paced 07.12.2026). Neu seit 07.12.2026.
+--- Welle E 08.12.2026: pro Server-Sitzung statt pro UTC-Tag. `day` ist jetzt die Sitzungs-ID (os.time() beim
+--- Start der Sitzung). Eine Sitzung läuft weiter, wenn der Spieler binnen
+--- Config.PlaytimeRewards.session.resumeSeconds zurückkommt (Server-Absturz, kurzes Neu-Beitreten), sonst beginnt
+--- eine neue (kein Gewinn durch Neu-Beitreten: Sekunden und Abgeholtes gehören zur Sitzung).
 export type Playtime = {
-	--- UTC-Tag, zu dem seconds und claimed gehören (0 = noch nie gezählt).
+	--- Sitzungs-ID (os.time() beim Start), zu der seconds und claimed gehören (0 = noch nie gezählt).
+	--- Vor Welle E: UTC-Tag (os.time() // 86400); solche Werte gelten beim Laden als alte Sitzung.
 	day: number,
-	--- Aktive Spielsekunden an diesem Tag.
+	--- Aktive Spielsekunden in dieser Sitzung.
 	seconds: number,
-	--- Abgeholte Belohnungen des Tages (Liste der `minutes`-Werte aus Config.PlaytimeRewards.rewards).
+	--- Abgeholte Belohnungen der Sitzung (Liste der `minutes`-Werte aus Config.PlaytimeRewards.rewards).
 	claimed: { number },
+	--- Welle E 08.12.2026: Server-Unixzeit der letzten gezählten Sekunde (bei jedem Speichern der Sekunden).
+	--- nil = älteres Profil (beim Laden neue Sitzung).
+	lastSeen: number?,
 	--- Münzen-Wirtschaft 08.12.2026: aktive Spielsekunden über ALLE Tage zusammen (setzt sich nie zurück, auch
 	--- nicht beim Rebirth). Für einmalige Meilensteine (Config.PlaytimeRewards.milestones, z. B. Auto-Ziehen nach
 	--- 60 Min.). Zählt erst ab diesem Stand; ältere Profile starten mit den Sekunden des laufenden Tages.
@@ -173,7 +180,8 @@ export type Playtime = {
 --- Eintrag im Abhol-Fach (Belohnungen, die noch nicht ausgeliefert sind). Gleichartige Einträge werden
 --- zusammengelegt (gleiche Art + Seltenheit / Trank-ID / Gamepass). Neu seit 07.12.2026.
 export type MailboxEntry = {
-	--- "Dino" | "Potion" | "Boost" | "Currency" (wie Config.PlaytimeRewards).
+	--- "Dino" | "Potion" | "Boost" | "Currency" | "Coins" (wie Config.PlaytimeRewards; Coins seit Welle E,
+	--- Menge in amount; SessionPass kommt nie ins Fach, er gilt nur in der Sitzung).
 	kind: string,
 	--- Dino: Seltenheit und Anzahl.
 	rarity: string?,
@@ -205,10 +213,13 @@ export type RebirthRecord = {
 	--- Summe aller bezahlten Rebirth-Preise (Fossilien, Statistik).
 	spent: number,
 	--- mega fast-paced 08.12.2026: Glücks-Züge im laufenden Durchgang (Karten aus Ziehungen am Portal, ohne Packs).
-	--- Erspieltes Glück = Glücks-Siege × Luck.luckPerWin + draws × Luck.luckPerDraw. Rebirth setzt auf 0.
+	--- Erspieltes Glück = Luck.startLuckFor(count) + Glücks-Siege × Luck.luckPerWin + draws × Luck.luckPerDraw
+	--- (Start-Glück seit Welle E 08.12.2026, aus count berechnet, kein eigenes Feld). Rebirth setzt draws auf 0.
 	draws: number,
 	--- mega fast-paced 08.12.2026: UIDs der Gratis-Dinos aus der Spielzeit in diesem Durchgang (PlaytimeService).
 	--- Beim Rebirth kommen die noch vorhandenen zurück in den Briefkasten (mailbox, returned = true).
+	--- Welle E 08.12.2026: Dinos bleiben beim Rebirth, darum keine Rückgabe mehr; Rebirth leert die Liste nur.
+	--- Seit Welle E gibt die Spielzeit keine Gratis-Dinos mehr, die Liste bleibt meist leer.
 	gifts: { string },
 	--- Welle D 08.12.2026 (Config/Traits.luau): gewählte Traits { [TraitId] = Stapel }. Bleiben für immer
 	--- (Rebirth ändert sie nie). Wirkung nur über Traits.getBonuses (Deckel dort).
@@ -250,7 +261,8 @@ export type Profile = {
 	--- Zweitwährung "Fossilien" (ganze Zahl, nie negativ). Labor, Rebirth, Spezial-Packs. Bleibt beim Rebirth.
 	currency: number,
 	--- Münzen-Wirtschaft 08.12.2026: Hauptwährung "Münzen" (ganze Zahl, nie negativ). Aus Verkauf, Kämpfen und
-	--- Pets. Nur über Data.addCoins/spendCoins ändern. Der Rebirth setzt sie auf 0 (wie alle Dinos).
+	--- Pets. Nur über Data.addCoins/spendCoins ändern. Der Rebirth setzt sie auf 0 (Welle E 08.12.2026: die Dinos
+	--- bleiben, nur ihr Level geht auf 1).
 	coins: number,
 	--- Münzen-Wirtschaft 08.12.2026: dauerhaft freigeschaltete Wirkungen, die KEIN Gamepass-Besitz sind
 	--- (Schlüssel -> true). "AutoOpen" = Auto-Ziehen gratis nach 60 Min. Spielzeit (PlaytimeService).
@@ -291,6 +303,8 @@ export type Profile = {
 	worlds: WorldsRecord,
 
 	--- Reserve für spätere Systeme (ein Unterschlüssel pro System, nur JSON-taugliche Werte).
+	--- Welle E 08.12.2026 in extra.Shop: slotUpgrades (gekaufte "Mehr Platz"-Stufen, Draw.inventory.slotUpgrade),
+	--- traitRerolls (gespeichertes Neu-Würfeln, höchstens Monetization.traitReroll.maxStock), neben rebirthSkips.
 	extra: { [string]: any },
 }
 

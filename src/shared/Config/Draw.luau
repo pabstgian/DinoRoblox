@@ -115,6 +115,19 @@ Draw.inventory = {
 	updateDebounceSeconds = 0.3,
 	--- Anfragen pro Sekunde an den InventoryService (Verkaufen, Sperren, Favorit).
 	requestsPerSecond = 6,
+	--[[
+		Welle E 08.12.2026 (Regel-Umbau): "Mehr Platz" für Fossilien. Weil Dinos beim Rebirth jetzt bleiben,
+		wächst das Inventar über die Rebirths. Jede Stufe gibt slotsPerStep Plätze dauerhaft (auch nach
+		Rebirth), Preis = prices[Stufe]. Nach der letzten Stufe ist Schluss (maxSteps = #prices).
+		Gekaufte Stufen stehen in profile.extra.Shop.slotUpgrades; MonetizationService rechnet sie ins
+		Inventar-Ziel ein, damit ein später gekaufter Gamepass sie nicht überdeckt. OFFEN (OPEN_VALUES).
+		Remote: Inventory.BuySlots (InventoryService), Stand in Inventory.GetInventory -> slotUpgrade.
+	]]
+	slotUpgrade = {
+		enabled = true,
+		slotsPerStep = 25,
+		prices = { 40, 80, 150, 250, 400, 600, 900, 1300, 1800, 2500 },
+	},
 }
 
 --- Texte des InventoryService (Inventory.Notice). {…} wird ersetzt.
@@ -135,6 +148,15 @@ Draw.inventoryMessages = {
 	notLoaded = "Dein Spielstand lädt noch. Einen Moment bitte.",
 	tooFast = "Nicht so schnell!",
 	failed = "Das hat nicht geklappt. Versuch es nochmal.",
+	--- Welle E 08.12.2026: "Mehr Platz" (Inventory.BuySlots)
+	slotsTitle = "Mehr Platz",
+	slotsButton = "+{slots} Plätze für {price} {currency}",
+	slotsMaxButton = "Alle Stufen gekauft",
+	slotsBought = "+{slots} Plätze! Du hast jetzt {total} Plätze.",
+	slotsMax = "Du hast schon alle Platz-Stufen gekauft.",
+	slotsNoFunds = "Dafür brauchst du {price} {currency}.",
+	slotsDisabled = "Mehr Platz gibt es gerade nicht.",
+	slotsLimit = "Mehr Plätze gehen nicht.",
 } :: { [string]: string }
 
 --- Cooldown abhängig vom Besitz von Fast Open.
@@ -159,6 +181,31 @@ function Draw.getInventorySlots(hasInventoryGamepass: boolean): number
 		return Draw.inventory.startSlots + Draw.inventory.gamepassExtraSlots
 	end
 	return Draw.inventory.startSlots
+end
+
+--- Welle E 08.12.2026: nächste "Mehr Platz"-Stufe nach `bought` gekauften Stufen.
+--- Rückgabe: (Preis, Plätze) oder (nil, 0), wenn alles gekauft oder abgeschaltet ist.
+function Draw.getSlotUpgrade(bought: number): (number?, number)
+	local cfg = Draw.inventory.slotUpgrade
+	if cfg == nil or not cfg.enabled then
+		return nil, 0
+	end
+	local step = math.max(math.floor(tonumber(bought) or 0), 0) + 1
+	local price = cfg.prices[step]
+	if price == nil then
+		return nil, 0
+	end
+	return price, cfg.slotsPerStep
+end
+
+--- Welle E 08.12.2026: Summe der Plätze aus `bought` gekauften Stufen (für das Inventar-Ziel).
+function Draw.getBoughtSlots(bought: number): number
+	local cfg = Draw.inventory.slotUpgrade
+	if cfg == nil then
+		return 0
+	end
+	local steps = math.clamp(math.floor(tonumber(bought) or 0), 0, #cfg.prices)
+	return steps * cfg.slotsPerStep
 end
 
 return Draw

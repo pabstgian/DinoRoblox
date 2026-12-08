@@ -7,24 +7,31 @@
 	    local PlaytimeRewards = require(game:GetService("ReplicatedStorage").Shared.Config.PlaytimeRewards)
 
 	Regeln (Server entscheidet alles, Doku: docs/systeme/PlaytimeRewards.md):
-	- Pro Spieltag (UTC-Tag, os.time() // dayLengthSeconds) gibt es nach `minutes` Minuten AKTIVER Spielzeit
-	  je eine Belohnung. Aktiv = Eingabe oder Bewegung in den letzten `afkSeconds` Sekunden.
-	- Der Zähler setzt sich nur beim Wechsel des UTC-Tages zurück, nicht beim Neubeitritt (sonst Rejoin-Farm).
+	- Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md "Spielzeit-Belohnungen", ersetzt die UTC-Tag-Stufen): Die Zeit
+	  zählt PRO SERVER-SITZUNG, gemessen vom Server. Nach `minutes` Minuten AKTIVER Spielzeit in der Sitzung gibt
+	  es je eine Belohnung. Aktiv = Eingabe oder Bewegung in den letzten `afkSeconds` Sekunden.
+	- Schutz gegen Rejoin-Farm (`session.resumeSeconds`): Wer innerhalb dieser Zeit wieder beitritt (auch auf
+	  einem anderen Server), macht in DERSELBEN Sitzung weiter (Sekunden und Abgeholtes bleiben). Erst nach
+	  längerer Pause beginnt eine neue Sitzung bei 0. Verdiente, nicht abgeholte Belohnungen der alten Sitzung
+	  kommen dann ins Abhol-Fach (ausser dem Sitzungs-Pass, der gilt nur auf dem Server, auf dem man ihn holt).
 	- Belohnungen werden abgeholt (Knopf "Abholen"). Nichts geht verloren: Dinos, die wegen vollem
-	  Inventar nicht passen, liegen im Abhol-Fach, bis Platz frei ist. Nicht abgeholte Belohnungen eines
-	  alten Tages kommen beim Tageswechsel ins Abhol-Fach.
+	  Inventar nicht passen, liegen im Abhol-Fach, bis Platz frei ist.
 	- Die Simulation (tools/sim/progression.py) liest `rewards` direkt aus dieser Datei. Nur Zahlen, Texte
 	  und Tabellen-Literale verwenden (keine Funktionsaufrufe in `rewards`).
 
 	Arten (`kind`):
-	- "Dino"      zufällige Art der Seltenheit `rarity` aus allen Portalen (Config.Portals, gefiltert nach
-	              Config.Limited), Variante None, Level 1.
+	- "Coins"     Münzen (Hauptwährung): `amount` oder `petSeconds` × Pet-Münzen/s des Spielers
+	              (CompanionService.getCoinsPerSecond), der grössere Wert. So bleibt die Belohnung später spürbar.
+	- "Dino"      zufällige Art der Seltenheit `rarity` aus den offenen Zonen, Variante None, Level 1.
 	- "Potion"    Glückstrank: `seconds` Wirkzeit auf `potionId` (Standard Luck.potion.id), sofort aktiv
 	              (Data.addPotionTime). Läuft schon einer, verlängert sich die Zeit.
 	- "Currency"  `amount` Zweitwährung (Fossilien).
 	- "Boost"     Gratis-Gamepass AUF ZEIT: wirkt `seconds` lang wie der Gamepass `passKey`
-	              ("Luck2x" oder "FastOpen", Schlüssel aus Monetization.luau). Kein echter Besitz: gespeichert
-	              als Trank-Eintrag `boostPotionPrefix .. passKey` (profile.potions, expiresAt).
+	              ("Luck2x", "FastOpen" oder "AutoOpen", Schlüssel aus Monetization.luau). Kein echter Besitz:
+	              gespeichert als Trank-Eintrag `boostPotionPrefix .. passKey` (profile.potions, expiresAt).
+	- "SessionPass" Welle E: zufälliger Gamepass aus `sessionPass.pool`, den der Spieler NICHT besitzt. Gilt bis
+	              zum Verlassen des Servers (MonetizationService, nur im Arbeitsspeicher, nie gespeichert, nicht
+	              handelbar, kein Abhol-Fach). Besitzt er alle: `sessionPass.fallbackAmount` Fossilien.
 ]]
 
 export type Reward = {
@@ -36,6 +43,10 @@ export type Reward = {
 	passKey: string?,
 	seconds: number?,
 	amount: number?,
+	--- Welle E 08.12.2026: "Coins": so viele Sekunden Pet-Einkommen, wenn das mehr ist als amount.
+	petSeconds: number?,
+	--- Welle E 08.12.2026: grosses Feld ("OP") in der Leiste.
+	big: boolean?,
 	--- Kurzer Text für Leiste und Meldung (Deutsch).
 	label: string,
 }
@@ -45,15 +56,19 @@ local PlaytimeRewards = {}
 --- An/aus (false = keine Zählung, keine Leiste).
 PlaytimeRewards.enabled = true
 
---- Belohnungen, aufsteigend nach `minutes`. OFFEN, Standardwerte (docs/balancing.md 15).
+--- Belohnungen, aufsteigend nach `minutes`. Welle E 08.12.2026: Tabelle aus NEUBAU_ENTSCHEIDE.md (pro Sitzung).
+--- Vorher (UTC-Tag): 3 Selten, 5 Trank 30 Min., 10 Episch, 15 100 Fossilien, 20 2× Glück 15 Min., 25 300 Fossilien,
+--- 30 Legendär. Mengen OFFEN, Standard aus der Simulation (docs/balancing.md 22).
+--- Fossilien bei 15 Min.: 50 statt 100. Der Rebirth-Preis in Fossilien bestimmt das Tempo (Fossilien nur aus
+--- Kämpfen, ca. 13 pro Spielminute); mit 100 wäre der 2. Durchgang kürzer als der 1. (Simulation: 12 -> 10 Min.).
 PlaytimeRewards.rewards = {
-	{ minutes = 3, kind = "Dino", rarity = "Rare", label = "Seltener Dino" },
-	{ minutes = 5, kind = "Potion", potionId = "LuckPotion", seconds = 30 * 60, label = "Glückstrank (30 Min.)" },
-	{ minutes = 10, kind = "Dino", rarity = "Epic", label = "Epischer Dino" },
-	{ minutes = 15, kind = "Currency", amount = 100, label = "100 Fossilien" },
-	{ minutes = 20, kind = "Boost", passKey = "Luck2x", seconds = 15 * 60, label = "2× Glück gratis (15 Min.)" },
-	{ minutes = 25, kind = "Currency", amount = 300, label = "300 Fossilien" },
-	{ minutes = 30, kind = "Dino", rarity = "Legendary", label = "Legendärer Dino" },
+	{ minutes = 5, kind = "Coins", amount = 2500, petSeconds = 120, label = "Münzen" },
+	{ minutes = 10, kind = "Potion", potionId = "LuckPotion", seconds = 5 * 60, label = "Glückstrank (5 Min.)" },
+	{ minutes = 15, kind = "Currency", amount = 50, label = "50 Fossilien" },
+	{ minutes = 20, kind = "Coins", amount = 7500, petSeconds = 300, label = "Mehr Münzen" },
+	{ minutes = 25, kind = "Potion", potionId = "LuckPotion", seconds = 10 * 60, label = "Glückstrank (10 Min.)" },
+	{ minutes = 30, kind = "Boost", passKey = "AutoOpen", seconds = 30 * 60, label = "Auto Open gratis (30 Min.)" },
+	{ minutes = 60, kind = "SessionPass", big = true, label = "Zufälliger Gamepass (bis du den Server verlässt)" },
 } :: { Reward }
 
 --- Münzen-Wirtschaft 08.12.2026 (Designer): einmalige Meilensteine nach AKTIVER Spielzeit über ALLE Tage zusammen
@@ -69,11 +84,42 @@ export type Milestone = {
 	label: string,
 }
 
-PlaytimeRewards.milestones = {
-	{ id = "AutoOpen", minutes = 60, kind = "Unlock", unlock = "AutoOpen", label = "Auto-Ziehen gratis (für immer)" },
-} :: { Milestone }
+--- Welle E 08.12.2026: LEER. Die neue Tabelle gibt "Auto Open 30 Minuten gratis" pro Sitzung (rewards, 30 Min.);
+--- ein "Auto-Ziehen für immer" nach 60 Min. würde diese Belohnung entwerten. Schon vergebene Freischaltungen
+--- (profile.unlocks.AutoOpen) bleiben gültig (DrawService). Vorher:
+---     { id = "AutoOpen", minutes = 60, kind = "Unlock", unlock = "AutoOpen", label = "Auto-Ziehen gratis (für immer)" }
+--- OFFEN (docs/systeme/PlaytimeRewards.md).
+PlaytimeRewards.milestones = {} :: { Milestone }
 
---- Länge eines Spieltags in Sekunden (UTC). Tag = os.time() // dayLengthSeconds.
+--- Welle E 08.12.2026: Sitzung (pro Server-Sitzung, Schutz gegen Rejoin-Farm, docs/systeme/Sicherheit.md).
+---   resumeSeconds  Wer innerhalb so vieler Sekunden nach dem letzten Speichern der Spielzeit wieder beitritt (auch
+---                  auf einem anderen Server), macht in derselben Sitzung weiter. 0 = jeder Beitritt ist eine neue
+---                  Sitzung (Rejoin-Farm möglich, nicht empfohlen). OFFEN, Standard 30 Min.
+---   maxSeconds     Deckel der gezählten Sekunden einer Sitzung (Schutz, mindestens die letzte Stufe).
+PlaytimeRewards.session = {
+	resumeSeconds = 30 * 60,
+	maxSeconds = 24 * 60 * 60,
+}
+
+--- Welle E 08.12.2026: Sitzungs-Pass (Art "SessionPass", 60 Min., grosses Feld "OP").
+---   pool            Gamepass-Schlüssel (Monetization.gamepasses), aus denen gewürfelt wird (gleich wahrscheinlich).
+---                   Nur Pässe, die der Spieler NICHT besitzt und die keine dauerhafte Wirkung im Spielstand haben
+---                   (Inventar-/Pet-Plätze fehlen absichtlich, "Spielzeit ×2" wirkt nach 60 Min. nicht mehr, VIP-Lounge
+---                   gehört zum Lobby-Neubau).
+---   fallbackAmount  Fossilien, wenn der Spieler alle Pässe aus dem Pool besitzt.
+PlaytimeRewards.sessionPass = {
+	pool = { "Luck2x", "Luck3x", "TripleOpen", "AutoOpen", "FastOpen", "DoubleFossils", "DoubleXp", "RebirthDiscount" },
+	fallbackAmount = 500,
+}
+
+--- Welle E 08.12.2026: "Alle überspringen" (Robux, Produkt Monetization "PlaytimeSkipAll", Platzhalter-ID 0). Setzt die
+--- Sitzung auf die letzte Stufe: alle Belohnungen sind sofort abholbar (auch der Sitzungs-Pass).
+PlaytimeRewards.skipAll = {
+	enabled = true,
+	productKey = "PlaytimeSkipAll",
+}
+
+--- VERALTET seit Welle E 08.12.2026 (Sitzung statt UTC-Tag). Bleibt nur, damit alte Leser nicht brechen.
 PlaytimeRewards.dayLengthSeconds = 86400
 
 --- Spielzeit zählt nur, wenn die letzte Eingabe/Bewegung höchstens so lange her ist (AFK-Erkennung, grob).
@@ -83,7 +129,8 @@ PlaytimeRewards.afkSeconds = 5 * 60
 PlaytimeRewards.boostPotionPrefix = "Boost_"
 
 --- Gamepass-Schlüssel, die als Zeit-Boost erlaubt sind.
-PlaytimeRewards.allowedBoostPasses = { "Luck2x", "FastOpen" }
+--- Welle E 08.12.2026: "AutoOpen" dazu (Auto Open 30 Min. gratis, DrawService wertet den Eintrag wie den Pass).
+PlaytimeRewards.allowedBoostPasses = { "Luck2x", "FastOpen", "AutoOpen" }
 
 --- Höchstens so viele Einträge im Abhol-Fach (Schutz; volle Fächer nehmen nichts mehr an, ältere bleiben).
 PlaytimeRewards.mailboxMax = 50
@@ -153,8 +200,10 @@ PlaytimeRewards.texts = {
 	nextIn = "in {time}",
 	nextReady = "gleich bereit …",
 	paused = "Pausiert – beweg dich!",
-	allDone = "Alle Belohnungen für heute!",
-	newDayIn = "Neue in {time}",
+	-- Welle E 08.12.2026: pro Sitzung, kein Tageswechsel mehr. newDayIn leer, damit die alte Leiste keinen
+	-- falschen Countdown zeigt (State.dayEndsIn fällt weg); allDone wie allDoneSession.
+	allDone = "Alle Belohnungen dieser Sitzung abgeholt!",
+	newDayIn = "",
 	--- {done} = verdiente Belohnungen des Tages (abgeholt + bereit), {total} = alle.
 	progress = "{done} / {total}",
 	claim = "Abholen",
@@ -187,6 +236,25 @@ PlaytimeRewards.texts = {
 	milestoneNext = "{label} in {time}",
 	milestoneGot = "Freigeschaltet: {label}!",
 	autoOpenUnlocked = "Auto-Ziehen ist jetzt für immer frei. Schalte es im Portal-Fenster ein.",
+	-- Welle E 08.12.2026: Sitzung, Münzen, Sitzungs-Pass, Alle überspringen
+	sessionTitle = "Spielzeit in dieser Sitzung",
+	allDoneSession = "Alle Belohnungen dieser Sitzung abgeholt!",
+	newSession = "Neue Sitzung: Spielzeit-Belohnungen starten neu.",
+	movedToMailboxSession = "Nicht abgeholte Belohnungen der letzten Sitzung liegen im Abhol-Fach.",
+	gotCoins = "+{amount} Münzen",
+	gotSessionPass = "{name} gratis, bis du den Server verlässt!",
+	gotSessionPassFallback = "Du hast schon alle Pässe! Dafür: +{amount} {currency}",
+	sessionPassActive = "{name} (Sitzung)",
+	sessionPassLost = "Der Sitzungs-Pass gilt nur auf dem Server, auf dem du ihn holst.",
+	skipAllLabel = "Alle überspringen",
+	skipAllPrice = "{price} R$",
+	skipAllDone = "Alle Spielzeit-Belohnungen dieser Sitzung sind bereit!",
+	skipAllNotNeeded = "Alle Belohnungen dieser Sitzung sind schon bereit.",
+	skipAllDisabled = "Alle überspringen ist gerade nicht verfügbar.",
+	--- Status der Felder (Referenz: Abgeholt orange, Abholen grün, Countdown grau, Gesperrt rot)
+	statusClaimed = "Abgeholt",
+	statusReady = "Abholen",
+	statusLocked = "Gesperrt",
 }
 
 return PlaytimeRewards

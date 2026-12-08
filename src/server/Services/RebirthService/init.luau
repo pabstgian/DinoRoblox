@@ -24,11 +24,15 @@
 	  Rebirth.confirm.cooldownSeconds nach einem Rebirth und expectedCount im Profil-Schritt (stale).
 	- Ausführung OHNE Warten: alle Prüfungen und Data.rebirth (ein unteilbarer ProfileOps-Schritt) laufen im selben
 	  Thread-Abschnitt. Scheitert etwas, ist nichts geändert. Danach sofort speichern (Data.saveNow im eigenen Thread).
-	- Begleiter-Modelle, Park und Inventar bauen sich über Data.ProfileChanged ("companions", "park", "dinos") ab.
-	- Briefkasten (profile.mailbox) bleibt: Dinos darin werden nach dem Rebirth abgeholt. Gratis-Dinos aus der
-	  Spielzeit, die man in diesem Durchgang bekommen hat und noch besitzt (profile.rebirth.gifts), kommen zurück in
-	  den Briefkasten (Einträge mit returned = true) und werden gleich nach dem Rebirth wieder ausgeliefert
-	  (PlaytimeService.claim(player, "mailbox"); Art neu aus Trias I, Level 1). Sie überleben genau EINEN Rebirth.
+	- Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): ALLE Dinos und Hybride bleiben (Team, Pets, Park, Favoriten);
+	  nur ihr Level fällt auf 1 (XP 0). Münzen auf 0, Fossilien minus Preis, Zonen zurück auf Trias I. Das
+	  erspielte Glück beginnt mit dem Start-Glück (Luck.startLuckFor, Rebirth.luckBonus). Pet-, Team- und
+	  Inventar-Anzeigen rechnen über Data.ProfileChanged ("dinos", "companions", "team") neu.
+	- Briefkasten (profile.mailbox) bleibt. Keine Rückgabe von Gratis-Dinos mehr (sie sind ja noch da).
+	- Vorschau "Vorher -> Nachher" im Zustand (State.preview), Fortschritt (State.progress), Bestätigungs-Texte
+	  (State.confirm). Überspringen mit Robux (Remote Skip, Produkt RebirthFill): füllt das Glück bis zum Deckel
+	  (RebirthService.fillLuck im Kauf-Grant), der Fossilien-Preis bleibt.
+	- Gesperrt zusätzlich während eines offenen Robux-Kauf-Fensters (MonetizationService.isPurchasing, "buying").
 
 	Öffentliche Funktionen (Vertrag docs/SCHNITTSTELLEN.md, "Ergänzungen Rebirth (07.12.2026)"):
 	  RebirthService.canRebirth(player): (boolean, string?)         Code aus Rebirth.messages
@@ -38,6 +42,8 @@
 	  RebirthService.getUnlockedPortals(player): { string }
 	  RebirthService.getWorldLuck(player): number
 	  RebirthService.checkWorlds(player)                            sofort prüfen (z. B. nach einem Sieg)
+	  RebirthService.fillLuck(player): (boolean, string?)           Welle E: Glück bis zum Deckel (Kauf-Grant)
+	  RebirthService.canFill(player): (boolean, string?)            Welle E: ob Überspringen etwas bringt
 
 	Traits (Welle D 08.12.2026, Config/Traits.luau, docs/systeme/Traits.md):
 	- Beim Rebirth würfelt der Server 3 Traits (Traits.rollOffer) und speichert sie im selben unteilbaren Schritt
@@ -49,7 +55,8 @@
 	- Wirkungen liest jeder Dienst selbst über Traits.forProfile(profile) (ProfileChanged "traits" nach der Wahl).
 
 	Remotes (System "Rebirth", über Shared.Net): State (S->C), GetState (Func), Request (Func, mega fast-paced
-	08.12.2026; ersetzt Prepare/Confirm), Done (S->C), WorldUnlocked (S->C), ChooseTrait (Func, Welle D).
+	08.12.2026; ersetzt Prepare/Confirm), Done (S->C), WorldUnlocked (S->C), ChooseTrait (Func, Welle D),
+	Skip (Func, Welle E: Robux-Kauf "Überspringen" starten), RerollTraits (Func, Welle E: Neu würfeln).
 	Spieler-Attribute: Rebirths, RebirthFactor, WorldsUnlocked (Etappen-IDs), WorldLuck, RebirthReady (Bedingungen
 	erfüllt, für den leuchtenden HUD-Knopf "Rebirth bereit!").
 ]]
@@ -64,7 +71,6 @@ local Config: any = require(ConfigFolder :: ModuleScript)
 -- Nicht in Config/init.luau eingetragen (Ordnerregel): direkt laden.
 local Rebirth: any = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
 local Worlds: any = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
-local PlaytimeRewards: any = require(ConfigFolder:WaitForChild("PlaytimeRewards") :: ModuleScript)
 -- Welle D 08.12.2026: Rebirth-Traits
 local Traits: any = require(ConfigFolder:WaitForChild("Traits") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
@@ -191,27 +197,17 @@ local function stageLabel(id: string): string
 	return portalName(id)
 end
 
---- mega fast-paced 08.12.2026: Gratis-Dinos dieses Durchgangs, die man noch besitzt (kommen beim Rebirth zurück).
-local function giftCountOf(profile: any): number
-	local record = profile.rebirth
-	local gifts = if type(record) == "table" then record.gifts else nil
-	if type(gifts) ~= "table" or type(profile.dinos) ~= "table" then
-		return 0
-	end
-	local count = 0
-	for _, uid in gifts do
-		local dino = if type(uid) == "string" then profile.dinos[uid] else nil
-		if type(dino) == "table" and not dino.isHybrid then
-			count += 1
+--- Welle E 08.12.2026: höchstes Level unter allen Dinos und Hybriden (Vorschau "Höchstes Dino-Level").
+local function highestLevelOf(profile: any): number
+	local best = 1
+	if type(profile.dinos) == "table" then
+		for _, dino in profile.dinos do
+			if type(dino) == "table" then
+				best = math.max(best, math.floor(finite(dino.level, 1)))
+			end
 		end
 	end
-	return count
-end
-
---- Seltenheit einer Art (für die Rückgabe der Gratis-Dinos).
-local function rarityOfDino(dinoId: string): string?
-	local def = Config.Dinos.get(dinoId)
-	return if def then def.rarity else nil
+	return best
 end
 
 ---------------------------------------------------------------------------
@@ -308,6 +304,12 @@ local function traitCard(id: string, owned: { [string]: number }): { [string]: a
 		icon = def.icon,
 		text = Traits.describe(id),
 		stacks = stacks,
+		-- Welle E 08.12.2026: Stufe = Stapel. level = Stufe NACH der Wahl, currentLevel = jetzt.
+		level = stacks + 1,
+		currentLevel = stacks,
+		levelText = if stacks > 0
+			then Rebirth.fill(Traits.texts.levelUpText or "{from} -> {to}", { from = stacks, to = stacks + 1 })
+			else Rebirth.fill(Traits.texts.levelText or "{level}", { level = 1 }),
 		ownedText = if stacks > 0
 			then Rebirth.fill(Traits.texts.ownedNow, { value = Traits.formatValue(def, Traits.valueFor(id, stacks)) })
 			else nil,
@@ -333,6 +335,9 @@ local function ownedTraitList(owned: { [string]: number }): { { [string]: any } 
 				tierName = Traits.tierName(def.tier),
 				icon = def.icon,
 				stacks = n,
+				-- Welle E 08.12.2026: Stufe = Stapel
+				level = n,
+				levelText = Rebirth.fill(Traits.texts.levelText or "{level}", { level = n }),
 				text = Traits.describe(id, Traits.valueFor(id, n)),
 				capped = Traits.isCapped(id, n),
 			})
@@ -431,6 +436,11 @@ local function blockedReason(player: Player, ignoreBusy: boolean?): string?
 	if callService("DrawService", "isDrawing", false, player) == true then
 		return "drawing"
 	end
+	-- Welle E 08.12.2026: offenes Robux-Kauf-Fenster (Pack, Trank, Überspringen ...). Der Grant kommt sonst mitten
+	-- in den neuen Durchgang. STUDIO-TEST: Kauf-Fenster öffnen, Rebirth drücken -> Meldung "buying".
+	if callService("MonetizationService", "isPurchasing", false, player) == true then
+		return "buying"
+	end
 	return nil
 end
 
@@ -454,6 +464,8 @@ type Evaluation = {
 	priceNote: string?,
 	rebirthSkips: number,
 	useSkip: boolean,
+	-- Welle E 08.12.2026: Start-Glück der aktuellen Stufe (zählt in `earned` schon mit)
+	startLuck: number,
 }
 
 --[[
@@ -511,6 +523,7 @@ local function evaluate(profile: any, player: Player?): Evaluation
 		factor = Rebirth.getLuckFactor(count),
 		cap = Luck.capFor(count),
 		earned = Luck.getEarnedLuck(luckWins, count, luckDraws),
+		startLuck = Luck.startLuckFor(count),
 		luckWins = luckWins,
 		luckDraws = luckDraws,
 		winsForCap = Luck.winsForCap(count),
@@ -565,12 +578,119 @@ end
 -- Zustand für den Client (Remote Rebirth.State)
 ---------------------------------------------------------------------------
 
-local function fillGains(factorText: string, capText: string): { string }
+local function fillGains(factorText: string, capText: string, startText: string?): { string }
 	local list: { string } = {}
 	for _, line in Rebirth.texts.gains do
-		table.insert(list, Rebirth.fill(line, { factor = factorText, cap = capText }))
+		-- Welle E 08.12.2026: Zeile mit {start} nur, wenn es Start-Glück gibt
+		if string.find(line, "{start}", 1, true) ~= nil and startText == nil then
+			continue
+		end
+		table.insert(list, Rebirth.fill(line, { factor = factorText, cap = capText, start = startText or "" }))
 	end
 	return list
+end
+
+--- Welle E 08.12.2026: höchste offene Etappe (Anzeige "Zone").
+local function highestStageOf(profile: any): string
+	local unlocked = Worlds.unlockedInProfile(profile)
+	local best = Worlds.startStage
+	for _, id in Worlds.stageOrder do
+		if Worlds.isUnlocked(unlocked, id) then
+			best = id
+		end
+	end
+	return best
+end
+
+--- Welle E 08.12.2026: eine Zeile der Vorschau "Vorher -> Nachher".
+local function previewRow(id: string, before: number, after: number, beforeText: string, afterText: string): { [string]: any }
+	local labels = Rebirth.texts.preview or {}
+	return {
+		id = id,
+		label = labels[id] or id,
+		before = before,
+		after = after,
+		beforeText = beforeText,
+		afterText = afterText,
+		-- "up" = besser nach dem Rebirth, "down" = weniger, "same" = gleich (Farbe im Client)
+		change = if after > before + 1e-9 then "up" elseif after < before - 1e-9 then "down" else "same",
+	}
+end
+
+--[[
+	Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md, "Vorher -> Nachher als Daten"): Was ändert der nächste Rebirth?
+	Reihenfolge = Anzeige. Zahlen wie nach dem Rebirth OHNE weitere Siege/Züge (Start-Glück zählt).
+	Pet-Werte von CompanionService.getRebirthPreview (jetzt / auf Level 1); fehlt der Dienst, fallen die Zeilen weg.
+]]
+local function buildPreview(player: Player, profile: any, e: Evaluation, worldLuck: number, traitTotal: number): { { [string]: any } }
+	local nextCount = e.count + 1
+	local nextFactor = Rebirth.getLuckFactor(nextCount)
+	local nextCap = Luck.capFor(nextCount)
+	local nextStart = Luck.startLuckFor(nextCount)
+	local afterBase = (Luck.baseLuck + nextStart) * nextFactor
+	local rows: { { [string]: any } } = {}
+	table.insert(rows, previewRow("luckBase", worldLuck, afterBase, Luck.formatLuck(worldLuck), Luck.formatLuck(afterBase)))
+	table.insert(rows, previewRow("factor", e.factor, nextFactor, Luck.formatMultiplier(e.factor), Luck.formatMultiplier(nextFactor)))
+	table.insert(rows, previewRow("startLuck", e.startLuck, nextStart, Luck.formatInteger(e.startLuck), Luck.formatInteger(nextStart)))
+	table.insert(rows, previewRow("cap", e.cap, nextCap, Luck.formatInteger(e.cap), Luck.formatInteger(nextCap)))
+	local coins = math.max(math.floor(finite(profile.coins, 0)), 0)
+	table.insert(rows, previewRow("coins", coins, 0, Luck.formatInteger(coins), "0"))
+	local fossilsAfter = math.max(e.currency - e.price, 0)
+	table.insert(rows, previewRow("fossils", e.currency, fossilsAfter, Luck.formatInteger(e.currency), Luck.formatInteger(fossilsAfter)))
+	local stageNow = highestStageOf(profile)
+	local stageIndexNow = table.find(Worlds.stageOrder, stageNow) or 1
+	local stageIndexAfter = table.find(Worlds.stageOrder, Worlds.startStage) or 1
+	table.insert(rows, previewRow("zone", stageIndexNow, stageIndexAfter, Worlds.stageName(stageNow), Worlds.stageName(Worlds.startStage)))
+	local levelNow = highestLevelOf(profile)
+	table.insert(rows, previewRow("dinoLevel", levelNow, 1, tostring(levelNow), "1"))
+	local pets = callService("CompanionService", "getRebirthPreview", nil, player)
+	if type(pets) == "table" then
+		local coinsNow = finite(pets.coinsNow, 0)
+		local coinsAfter = finite(pets.coinsAfter, 0)
+		table.insert(rows, previewRow("petCoins", coinsNow, coinsAfter, Luck.formatLarge(coinsNow), Luck.formatLarge(coinsAfter)))
+		local luckNow = finite(pets.luckNow, 0)
+		local luckAfter = finite(pets.luckAfter, 0)
+		table.insert(rows, previewRow("petLuck", luckNow, luckAfter, tostring(pets.luckNowText or luckNow), tostring(pets.luckAfterText or luckAfter)))
+	end
+	if Traits.enabled then
+		table.insert(rows, previewRow("traits", traitTotal, traitTotal + 1, tostring(traitTotal), tostring(traitTotal + 1)))
+	end
+	return rows
+end
+
+--- Welle E 08.12.2026: Überspringen (Rebirth.luckFill) an/aus und Produkt-Schlüssel.
+local function fillEnabled(): boolean
+	return type(Rebirth.luckFill) == "table" and Rebirth.luckFill.enabled == true
+end
+
+local function fillProductKey(): string
+	local key = if type(Rebirth.luckFill) == "table" then Rebirth.luckFill.productKey else nil
+	return if type(key) == "string" then key else "RebirthFill"
+end
+
+--- Welle E 08.12.2026: Robux-Preis eines Produkts für die Anzeige (Creator Hub bestimmt den echten Preis).
+local function productPrice(key: string): number
+	local product = if type(MonetizationConfig) == "table" and type(MonetizationConfig.productByKey) == "table"
+		then MonetizationConfig.productByKey[key]
+		else nil
+	return if product then math.max(math.floor(finite(product.priceRobux, 0)), 0) else 0
+end
+
+--- Welle E 08.12.2026: Guthaben im Shop-Teil des Profils (profile.extra.Shop[field]), nie negativ.
+local function shopCredit(profile: any, field: string): number
+	local extra = if type(profile) == "table" then profile.extra else nil
+	local shop = if type(extra) == "table" then extra.Shop else nil
+	return if type(shop) == "table" then math.max(math.floor(finite(shop[field], 0)), 0) else 0
+end
+
+--- Gespeichertes Neu-Würfeln (profile.extra.Shop.traitRerolls, aus einem Kauf ohne offenes Angebot).
+local function traitRerollCredit(profile: any): number
+	return shopCredit(profile, "traitRerolls")
+end
+
+--- Gespeichertes "Überspringen" (profile.extra.Shop.luckFills, Kauf kam an, als das Glück schon am Deckel war).
+local function luckFillCredit(profile: any): number
+	return shopCredit(profile, "luckFills")
 end
 
 local function buildState(player: Player): { [string]: any }?
@@ -648,7 +768,10 @@ local function buildState(player: Player): { [string]: any }?
 
 	local nextFactorText = Luck.formatMultiplier(nextFactor)
 	local nextCapText = Luck.formatInteger(nextCap)
-	local giftCount = giftCountOf(profile)
+	-- Welle E 08.12.2026: keine Rückgabe von Gratis-Dinos mehr (Dinos bleiben)
+	local giftCount = 0
+	local nextStart = Luck.startLuckFor(e.count + 1)
+	local nextStartText = if nextStart > 0 then Luck.formatInteger(nextStart) else nil
 	-- Welle D 08.12.2026: Traits (Übersicht) und offenes Angebot (Karten)
 	local ownedTraits, offerIds = traitRecord(profile)
 	local traitList = ownedTraitList(ownedTraits)
@@ -717,7 +840,42 @@ local function buildState(player: Player): { [string]: any }?
 		giftHint = if giftCount > 0 then Rebirth.fill(Rebirth.texts.giftHint, { count = giftCount }) else nil,
 		loses = table.clone(Rebirth.texts.loses),
 		keeps = table.clone(Rebirth.texts.keeps),
-		gains = fillGains(nextFactorText, nextCapText),
+		gains = fillGains(nextFactorText, nextCapText, nextStartText),
+		-- Welle E 08.12.2026: Start-Glück (jetzt / nach dem nächsten Rebirth), Vorschau, Fortschritt, Bestätigung, Überspringen
+		startLuck = e.startLuck,
+		startLuckText = Luck.formatInteger(e.startLuck),
+		nextStartLuck = nextStart,
+		nextStartLuckText = nextStartText or "0",
+		preview = buildPreview(player, profile, e, worldLuck, traitTotal),
+		progress = {
+			current = e.earned,
+			required = e.cap,
+			ratio = if e.cap <= 0 then 1 else math.clamp(e.earned / e.cap, 0, 1),
+			text = Rebirth.fill(Rebirth.texts.progressLabel, {
+				current = Luck.formatInteger(e.earned),
+				required = Luck.formatInteger(e.cap),
+			}),
+		},
+		confirm = {
+			title = Rebirth.texts.confirmTitle,
+			warning = Rebirth.texts.confirmWarning,
+			yes = Rebirth.texts.confirmYes,
+			no = Rebirth.texts.confirmNo,
+			losesTitle = Rebirth.texts.confirmLosesTitle,
+			keepsTitle = Rebirth.texts.confirmKeepsTitle,
+		},
+		skip = {
+			enabled = fillEnabled(),
+			-- nur sinnvoll, solange der Deckel nicht erreicht ist (Server prüft beim Kauf nochmal)
+			available = fillEnabled() and not e.capOk and e.maxOk,
+			productKey = fillProductKey(),
+			-- gespeichertes Überspringen (gratis beim nächsten Druck)
+			stored = luckFillCredit(profile),
+			price = productPrice(fillProductKey()),
+			label = Rebirth.texts.skipLabel,
+			priceText = Rebirth.fill(Rebirth.texts.skipPriceLabel, { price = productPrice(fillProductKey()) }),
+			hint = Rebirth.texts.skipHint,
+		},
 		-- ein Druck: kein Halten mehr (0); der Knopf zeigt buttonLabel
 		holdSeconds = Rebirth.confirm.holdSeconds,
 		buttonLabel = Rebirth.fill(Rebirth.texts.buttonReadyLabel, { factor = nextFactorText }),
@@ -727,6 +885,19 @@ local function buildState(player: Player): { [string]: any }?
 		traitTotal = traitTotal,
 		traitOffer = offerCards,
 		traitPending = #offerCards > 0,
+		-- Welle E 08.12.2026: Neu würfeln (gespeichertes Guthaben, Robux-Preis)
+		traitReroll = {
+			enabled = Traits.enabled == true and type(Traits.reroll) == "table" and Traits.reroll.enabled == true,
+			stored = traitRerollCredit(profile),
+			storedText = if traitRerollCredit(profile) > 0
+				then Rebirth.fill(Traits.texts.rerollStoredHint or "{count}", { count = traitRerollCredit(profile) })
+				else nil,
+			label = Traits.texts.rerollButton,
+			price = productPrice(if type(Traits.reroll) == "table" then Traits.reroll.productKey else ""),
+			priceText = Rebirth.fill(Traits.texts.rerollPrice or "{price} R$", {
+				price = productPrice(if type(Traits.reroll) == "table" then Traits.reroll.productKey else ""),
+			}),
+		},
 	}
 end
 
@@ -752,6 +923,11 @@ local function signatureOf(payload: { [string]: any }): string
 		tostring(payload.luckDraws),
 		tostring(payload.giftCount),
 		tostring(payload.ready),
+		-- Welle E 08.12.2026: gespeichertes Neu-Würfeln, Überspringen möglich. Münzen und Pet-Werte der Vorschau
+		-- sind bewusst NICHT drin (ändern sich jede Sekunde); der Client holt beim Öffnen GetState.
+		tostring(payload.traitReroll and payload.traitReroll.stored),
+		tostring(payload.skip and payload.skip.available),
+		tostring(payload.skip and payload.skip.stored),
 	}
 	-- Welle D 08.12.2026: Traits und Angebot
 	for _, entry in payload.traits or {} do
@@ -986,6 +1162,8 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 			price = e.price,
 			-- mega fast-paced 08.12.2026: Deckel über Siege und Züge
 			minEarnedLuck = Luck.capFor(count),
+			-- Welle E 08.12.2026: Start-Glück der aktuellen Stufe zählt mit
+			startLuck = Luck.startLuckFor(count),
 			luckPerWin = Luck.luckPerWin,
 			luckPerDraw = Luck.luckPerDraw,
 			requiredWorld = requiredStage,
@@ -993,9 +1171,6 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 			maxCount = Rebirth.maxCount,
 			trophyId = trophyId,
 			statKey = Rebirth.statKey,
-			-- Gratis-Dinos des Durchgangs zurück in den Briefkasten
-			rarityOf = rarityOfDino,
-			mailboxMax = math.max(math.floor(finite(PlaytimeRewards.mailboxMax, 50)), 1),
 			-- Welle D 08.12.2026: neues Trait-Angebot (hier gewürfelt, im selben Schritt gespeichert) und Sperre,
 			-- solange ein altes offen ist
 			traitOffer = if Traits.enabled then rollTraitOffer(profile) else nil,
@@ -1024,16 +1199,17 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 	state.lastRebirthAt = os.clock()
 	local newCount = result.count
 	local trophyId, trophyName = Rebirth.trophyFor(newCount)
-	local giftsReturned = math.max(math.floor(finite(result.giftsReturned, 0)), 0)
+	local kept = math.max(math.floor(finite(result.kept, 0)), 0)
+	local levelReset = math.max(math.floor(finite(result.levelReset, 0)), 0)
 	print(
-		`[RebirthService] {player.Name}: Rebirth {newCount} (Preis {result.price}, {result.removed} Dinos entfernt, {giftsReturned} Gratis-Dinos zurück in den Briefkasten)`
+		`[RebirthService] {player.Name}: Rebirth {newCount} (Preis {result.price}, {kept} Dinos bleiben, {levelReset} auf Level 1 zurück, {result.coinsLost} Münzen weg)`
 	)
 
 	-- Sofort speichern (eigener Thread; Data.saveNow wartet). Der Rebirth ist schon im Profil, das nächste
 	-- Speichern schreibt ihn als Ganzes (ein Schlüssel, ein UpdateAsync).
-	-- STUDIO-TEST: Rebirth, dann sofort Spiel verlassen und neu beitreten: Rebirth-Zähler, leeres Inventar,
-	-- Fossilien minus Preis, nur Trias I offen; Briefkasten-Dinos sind noch da und lassen sich abholen;
-	-- Gratis-Dinos aus der Spielzeit kamen zurück (Briefkasten oder schon im Inventar).
+	-- STUDIO-TEST: Rebirth, dann sofort Spiel verlassen und neu beitreten: Rebirth-Zähler, ALLE Dinos noch da
+	-- (Level 1, XP 0, Team/Pets/Park/Favoriten unverändert), Münzen 0, Fossilien minus Preis, Trias I (+ Trias II
+	-- durch das Start-Glück) offen; Briefkasten unverändert.
 	task.spawn(function()
 		local saved, err = Data.saveNow(player)
 		if not saved then
@@ -1041,7 +1217,8 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		end
 	end)
 
-	-- Laufende Suche beenden (Team ist leer). Wartet nicht.
+	-- Laufende Suche beenden. Welle E 08.12.2026: das Team ist nicht mehr leer, aber alle Level sind jetzt 1
+	-- (Stärkewert der Suche passt nicht mehr). Wartet nicht.
 	if callService("MatchmakingService", "isSearching", false, player) == true then
 		callService("MatchmakingService", "leave", nil, player)
 	end
@@ -1062,6 +1239,11 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		body = Rebirth.fill(Rebirth.texts.doneBody, { factor = factorText, cap = capText }),
 		-- Welle D 08.12.2026: Client öffnet nach dem Effekt die Trait-Wahl (Karten kommen mit Rebirth.State)
 		traitPending = finite(result.traitOffer, 0) > 0,
+		-- Welle E 08.12.2026: Dinos bleiben (Level 1), Start-Glück
+		keptDinos = kept,
+		levelReset = levelReset,
+		startLuck = Luck.startLuckFor(newCount),
+		startLuckText = Luck.formatInteger(Luck.startLuckFor(newCount)),
 	}
 	if remotes.Done and player.Parent == Players then
 		remotes.Done:FireClient(player, donePayload)
@@ -1069,22 +1251,98 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 	-- Glück und Zieh-Zustand neu an den Client (DrawService hört auch auf ProfileChanged "battle").
 	callService("DrawService", "refreshPlayer", nil, player)
 	task.spawn(sendState, player, true)
-	-- mega fast-paced 08.12.2026: zurückgelegte Gratis-Dinos (und alles andere im Briefkasten) gleich abholen.
-	-- PlaytimeService.claim wartet nie; eigener Thread, damit ein Fehler den Rebirth nicht stört.
-	-- STUDIO-TEST: Gratis-Dino (z. B. Seltener nach 3 Min.) abholen, Rebirth: Dino ist danach wieder im Inventar
-	-- (andere Art aus Trias I möglich, Level 1); beim nächsten Rebirth ist er weg (überlebt genau einen).
-	task.spawn(function()
-		callService("PlaytimeService", "claim", nil, player, "mailbox")
+	-- Welle E 08.12.2026: kein automatisches Abholen des Briefkastens mehr (es kommen keine Gratis-Dinos zurück).
+	-- Start-Glück öffnet sofort die ersten Etappen (z. B. Trias II): gleich prüfen, nicht erst beim nächsten Sieg.
+	task.defer(function()
+		local okWorlds, errWorlds = pcall(checkWorlds, player, "luck")
+		if not okWorlds then
+			warn(`[RebirthService] Etappen nach Rebirth {player.Name}: {errWorlds}`)
+		end
+		sendState(player, false)
 	end)
 
 	return true, nil, {
 		count = newCount,
 		price = result.price,
-		removed = result.removed,
+		removed = 0,
+		kept = kept,
+		levelReset = levelReset,
 		trophyId = donePayload.trophyId,
 		trophyName = donePayload.trophyName,
-		giftsReturned = giftsReturned,
+		giftsReturned = 0,
 	}
+end
+
+---------------------------------------------------------------------------
+-- Überspringen mit Robux (Welle E 08.12.2026, Produkt RebirthFill)
+---------------------------------------------------------------------------
+
+--- (true) wenn Überspringen jetzt etwas bringt, sonst (false, Code aus Rebirth.messages). Wartet nie.
+function RebirthService.canFill(player: Player): (boolean, string?)
+	if not fillEnabled() or not Rebirth.enabled then
+		return false, "skipDisabled"
+	end
+	local profile = if typeof(player) == "Instance" and player:IsA("Player") then Data.getProfile(player) else nil
+	if profile == nil then
+		return false, "notLoaded"
+	end
+	local count = countOf(profile)
+	if count >= Rebirth.maxCount then
+		return false, "maxReached"
+	end
+	if Luck.winsToFill(luckWinsOf(profile), count, luckDrawsOf(profile)) <= 0 then
+		return false, "skipNotNeeded"
+	end
+	return true, nil
+end
+
+--[[
+	Kauf-Grant "RebirthFill" (MonetizationService, innerhalb von Data.processReceipt): erhöht die Glücks-Siege so,
+	dass das erspielte Glück den Deckel der Stufe erreicht (Luck.winsToFill). WARTET NIE. Etappen und Zustand
+	folgen im nächsten Takt (task.defer). Rückgabe: (true) oder (false, Code). Bei false gibt MonetizationService
+	den Kauf als "nicht nötig" zurück (Grant schlägt fehl, Roblox versucht es später; siehe docs/systeme/Rebirth.md).
+]]
+function RebirthService.fillLuck(player: Player, useCredit: boolean?): (boolean, string?)
+	local can, code = RebirthService.canFill(player)
+	if not can then
+		return false, code
+	end
+	local profile = Data.getProfile(player)
+	local count = countOf(profile)
+	local need = Luck.winsToFill(luckWinsOf(profile), count, luckDrawsOf(profile))
+	if useCredit == true then
+		-- Gespeichertes Überspringen verbrauchen und auffüllen in EINEM Schritt (wartet nie).
+		local ok, result = Data.update(player, function(p: any): string
+			local shop = p.extra.Shop
+			local credit = if type(shop) == "table" and type(shop.luckFills) == "number"
+				then math.max(math.floor(shop.luckFills), 0)
+				else 0
+			if credit < 1 then
+				return "noCredit"
+			end
+			shop.luckFills = credit - 1
+			p.battle.luckWins = math.min((tonumber(p.battle.luckWins) or 0) + need, 1e15)
+			return "ok"
+		end)
+		if not ok or result ~= "ok" then
+			return false, if ok then result else "failed"
+		end
+	else
+		local ok, err = Data.addLuckWins(player, need)
+		if not ok then
+			return false, err or "failed"
+		end
+	end
+	print(`[RebirthService] {player.Name}: Glück aufgefüllt (+{need} Glücks-Siege, Stufe {count})`)
+	task.defer(function()
+		local okWorlds, errWorlds = pcall(checkWorlds, player, "luck")
+		if not okWorlds then
+			warn(`[RebirthService] Etappen nach Auffüllen {player.Name}: {errWorlds}`)
+		end
+		callService("DrawService", "refreshPlayer", nil, player)
+		sendState(player, true)
+	end)
+	return true, nil
 end
 
 ---------------------------------------------------------------------------
@@ -1156,6 +1414,7 @@ function RebirthService.chooseTrait(player: Player, index: any, expectedId: any)
 		ok = true,
 		id = chosen,
 		stacks = stacks,
+		level = stacks, -- Welle E 08.12.2026: Stufe = Stapel nach der Wahl
 		name = if def then def.name else chosen,
 		tier = if def then def.tier else "Common",
 		text = text,
@@ -1165,8 +1424,147 @@ function RebirthService.chooseTrait(player: Player, index: any, expectedId: any)
 end
 
 ---------------------------------------------------------------------------
+-- Trait-Angebot neu würfeln (Welle E 08.12.2026, Produkt TraitReroll)
+---------------------------------------------------------------------------
+
+local function sameOffer(a: { string }, b: { string }): boolean
+	if #a ~= #b then
+		return false
+	end
+	for _, id in a do
+		if table.find(b, id) == nil then
+			return false
+		end
+	end
+	return true
+end
+
+--[[
+	Würfelt das OFFENE Angebot neu (höchstens 3 Versuche, damit nicht genau dieselben Karten kommen).
+	useCredit = true: verbraucht im selben Schritt 1 gespeichertes Neu-Würfeln. WARTET NIE (auch im Kauf-Grant).
+	Rückgabe: (true) oder (false, Code: rerollDisabled, notLoaded, noOffer, noCredit, failed).
+]]
+function RebirthService.rerollTraitOffer(player: Player, useCredit: boolean?): (boolean, string?)
+	if not Traits.enabled or type(Traits.reroll) ~= "table" or Traits.reroll.enabled ~= true then
+		return false, "rerollDisabled"
+	end
+	local profile = if typeof(player) == "Instance" and player:IsA("Player") then Data.getProfile(player) else nil
+	if profile == nil then
+		return false, "notLoaded"
+	end
+	local _, offer = traitRecord(profile)
+	if #offer == 0 then
+		return false, "noOffer"
+	end
+	local fresh = rollTraitOffer(profile)
+	for _ = 1, 2 do
+		if #fresh == 0 or not sameOffer(fresh, offer) then
+			break
+		end
+		fresh = rollTraitOffer(profile)
+	end
+	if #fresh == 0 then
+		return false, "failed"
+	end
+	local ok, result = Data.update(player, function(p: any): string
+		local record = p.rebirth
+		local current = record.pendingTraitOffer
+		if type(current) ~= "table" or #current == 0 then
+			return "noOffer"
+		end
+		if useCredit == true then
+			local shop = p.extra.Shop
+			local credit = if type(shop) == "table" and type(shop.traitRerolls) == "number"
+				then math.max(math.floor(shop.traitRerolls), 0)
+				else 0
+			if credit < 1 then
+				return "noCredit"
+			end
+			shop.traitRerolls = credit - 1
+		end
+		record.pendingTraitOffer = table.clone(fresh)
+		return "ok"
+	end)
+	if not ok or result ~= "ok" then
+		return false, if ok then result else "failed"
+	end
+	print(`[RebirthService] {player.Name}: Trait-Angebot neu gewürfelt ({table.concat(fresh, ", ")})`)
+	-- task.defer: auch aus dem Kauf-Grant aufrufbar (der darf nie warten)
+	task.defer(sendState, player, true)
+	return true, nil
+end
+
+---------------------------------------------------------------------------
 -- Remote-Handler
 ---------------------------------------------------------------------------
+
+--[[
+	Welle E 08.12.2026: Remote Rebirth.Skip (Func). Prüft, ob Überspringen etwas bringt, und öffnet das
+	Kauf-Fenster für das Produkt Rebirth.luckFill.productKey (MonetizationService.requestPurchase: Chancen-Hinweis,
+	Platzhalter-ID 0 = "notConfigured"). Der Grant ruft RebirthService.fillLuck.
+	Antwort: wie Monetization.RequestPurchase ({ ok, code, message, ... }).
+	STUDIO-TEST: mit studioTest.simulatePurchases Überspringen drücken: Glück am Deckel, Etappen offen, Preis bleibt.
+]]
+local function handleSkip(player: Player): any
+	if not Net.rateLimit(player, "Rebirth.Skip", 1) then
+		return { ok = false, code = "tooFast", message = message("tooFast") }
+	end
+	local can, code = RebirthService.canFill(player)
+	if not can then
+		local reason = code or "failed"
+		return { ok = false, code = reason, message = message(reason) }
+	end
+	-- Gespeichertes Überspringen zuerst (gratis)
+	local profile = Data.getProfile(player)
+	if profile ~= nil and luckFillCredit(profile) > 0 then
+		local ok, fillCode = RebirthService.fillLuck(player, true)
+		if not ok then
+			local reason = fillCode or "failed"
+			return { ok = false, code = reason, message = message(reason) }
+		end
+		return { ok = true, code = "filled", message = message("skipDone"), usedCredit = true }
+	end
+	local result = callService("MonetizationService", "requestPurchase", nil, player, fillProductKey())
+	if type(result) ~= "table" then
+		return { ok = false, code = "failed", message = message("failed") }
+	end
+	return result
+end
+
+--[[
+	Welle E 08.12.2026: Remote Rebirth.RerollTraits (Func). Mit gespeichertem Guthaben (Traits.reroll.useStored)
+	sofort neu würfeln, sonst Kauf-Fenster für das Produkt Traits.reroll.productKey (Grant würfelt neu).
+	Antwort: { ok, code, message, usedCredit? } bzw. die Antwort von MonetizationService.requestPurchase.
+]]
+local function handleRerollTraits(player: Player): any
+	if not Net.rateLimit(player, "Rebirth.RerollTraits", 1) then
+		return traitFail("tooFast", "tooFast")
+	end
+	if not Traits.enabled or type(Traits.reroll) ~= "table" or Traits.reroll.enabled ~= true then
+		return traitFail("rerollDisabled", "rerollDisabled")
+	end
+	local profile = Data.getProfile(player)
+	if profile == nil then
+		return traitFail("notLoaded", "notLoaded")
+	end
+	local _, offer = traitRecord(profile)
+	if #offer == 0 then
+		return traitFail("noOffer", "noOffer")
+	end
+	if Traits.reroll.useStored == true and traitRerollCredit(profile) > 0 then
+		local ok, code = RebirthService.rerollTraitOffer(player, true)
+		if not ok then
+			local reason = code or "failed"
+			return traitFail(reason, if Traits.messages[reason] then reason else "failed")
+		end
+		return { ok = true, code = "rerolled", message = Traits.messages.rerolled, usedCredit = true }
+	end
+	local result = callService("MonetizationService", "requestPurchase", nil, player, Traits.reroll.productKey)
+	if type(result) ~= "table" then
+		return traitFail("failed", "failed")
+	end
+	return result
+end
 
 -- STUDIO-TEST: Rebirth, dann "Später": Fenster zu, Rebirth-Fenster zeigt "Trait wählen", nächster Rebirth ist
 -- gesperrt. Spiel verlassen und neu beitreten: dieselben 3 Karten (kein Neu-Würfeln). Wählen: Trait in der
@@ -1255,12 +1653,16 @@ function RebirthService:Init()
 	remotes.Done = Net.event(SYSTEM, "Done")
 	remotes.WorldUnlocked = Net.event(SYSTEM, "WorldUnlocked")
 	remotes.ChooseTrait = Net.func(SYSTEM, "ChooseTrait") -- Welle D 08.12.2026
+	remotes.Skip = Net.func(SYSTEM, "Skip") -- Welle E 08.12.2026: Überspringen mit Robux
+	remotes.RerollTraits = Net.func(SYSTEM, "RerollTraits") -- Welle E 08.12.2026: Trait-Angebot neu würfeln
 end
 
 function RebirthService:Start()
 	remotes.GetState.OnServerInvoke = handleGetState
 	remotes.Request.OnServerInvoke = handleRequest
 	remotes.ChooseTrait.OnServerInvoke = handleChooseTrait
+	remotes.Skip.OnServerInvoke = handleSkip
+	remotes.RerollTraits.OnServerInvoke = handleRerollTraits
 	-- Traits lädt Shared.Data/Config.Dinos beim ersten Gebrauch: jetzt laden, damit der Rebirth-Schritt nie wartet.
 	pcall(Traits.rollOffer, function()
 		return 0

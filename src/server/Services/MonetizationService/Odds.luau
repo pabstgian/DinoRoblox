@@ -255,7 +255,24 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		result.note = `Mit {Economy.currency.displayName} kaufst du Spezial-Packs (Etappe frei wählbar). Das sind die Chancen pro Karte in jedem Spezial-Pack mit deinem Glück jetzt:`
 		result.packs = packList(currentLuck, traitBonuses)
 	elseif effect == "playtime" then
-		result.note = "Spielzeit-Belohnungen ×2: Jede Belohnung zählt doppelt. Die Dino-Belohnungen haben eine feste Seltenheit, die Art ist zufällig (alle Arten dieser Seltenheit gleich wahrscheinlich):"
+		-- Welle E 08.12.2026: keine Dino-Belohnungen mehr; Zufall nur im Gamepass der Sitzung
+		result.note = "Spielzeit-Belohnungen ×2: Münzen, Fossilien und Trank-/Boost-Zeit zählen doppelt. Der Gamepass nach 60 Min. ist zufällig (alle Pässe aus der Liste, die du noch nicht hast, gleich wahrscheinlich):"
+		result.withPurchase = { luck = currentLuck, rarities = result.current }
+	elseif effect == "playtimeSkip" then
+		-- Welle E 08.12.2026: "Alle überspringen" (Spielzeit der Sitzung)
+		result.note = "Alle überspringen: Alle Spielzeit-Belohnungen dieser Sitzung sind sofort bereit. Der Gamepass nach 60 Min. ist zufällig (alle Pässe aus der Liste, die du noch nicht hast, gleich wahrscheinlich) und gilt, bis du den Server verlässt. Deine Dino-Chancen ändern sich dadurch nicht direkt:"
+		result.withPurchase = { luck = currentLuck, rarities = result.current }
+	elseif effect == "rebirthFill" then
+		-- Welle E 08.12.2026: Überspringen (Glück bis zum Deckel)
+		if info.alreadyActive then
+			result.note = "Dein Glück ist schon am Deckel. Überspringen ändert deine Chancen nicht."
+		else
+			result.note = "Überspringen füllt dein erspieltes Glück sofort bis zum Deckel deiner Rebirth-Stufe (die Zonen öffnen sich). Der Fossilien-Preis des Rebirths bleibt. So sähen deine Chancen danach aus:"
+		end
+		withPurchase(info.withLuck)
+	elseif effect == "traitReroll" then
+		-- Welle E 08.12.2026: neues Trait-Angebot
+		result.note = "Neu würfeln: 3 neue Trait-Karten (ohne Traits am Höchstwert). Chance je Seltenheit pro Karte steht unten. Deine Dino-Chancen ändern sich dadurch nicht."
 		result.withPurchase = { luck = currentLuck, rarities = result.current }
 	elseif effect == "seasonPass" then
 		result.note = "Die Premium-Spur enthält Glückstränke und Packs (als Fossilien-Gutschrift). Chancen mit aktivem Glückstrank und pro Pack:"

@@ -390,6 +390,32 @@ Welle D“), `OPEN_VALUES.md` („Welle D“). Ungetestet in Studio.
 - Offen: Matchmaking/Bots kennen die Traits nicht; „+X/s“ einzelner Pets im Client ohne Trait; Studio-Tests
   (STUDIO-TEST-Marken, Sicherheit H1–H4).
 
+## Welle E: Regel-Umbau Rebirth, Pets, Spielzeit (Designer-Entscheide NEUBAU_ENTSCHEIDE.md, 08.12.2026, Agent E)
+
+Doku `docs/systeme/Rebirth.md` 0 und 5a, `docs/systeme/Companions.md` 5b, `docs/systeme/PlaytimeRewards.md` 0,
+`docs/systeme/Traits.md` 6a, `docs/systeme/Inventory.md` (Mehr Platz), Sicherheit `docs/systeme/Sicherheit.md` 4f,
+Balancing `docs/balancing.md` 22, Vertrag `docs/SCHNITTSTELLEN.md` („Ergänzungen Welle E“), `OPEN_VALUES.md`
+(„Welle E“). Nur Server, Config, Sim und Doku; **der Client ist nicht angepasst** (Neubau P1-UI nach den
+UI-Spezifikationen in den System-Dokus). Ungetestet in Studio, kein Commit.
+- **Rebirth:** Münzen weg, Fossilien bleiben (minus Preis). Alle Dinos und Hybride bleiben (Team, Pets, Park,
+  Favoriten), fallen auf Level 1 / XP 0. Glück zurück mit Start-Glück (10 % des neuen Deckels: 180, 220, 260 …).
+  Traits bleiben, Zonen zurück auf Trias I. Vorher→Nachher als Daten (`State.preview`), Bestätigungsfenster-Texte,
+  Fortschrittsbalken. „Überspringen“ (Robux 99, Produkt `RebirthFill`, ID 0) füllt das Glück bis zum Deckel.
+  Gesperrt auch während Pack-Kauf und offenem Robux-Fenster.
+- **Pets:** Münzen UND Glück je Pet-Profil (Schatzsucher/Jäger/Allrounder/Glücksbringer nach Rolle). Pet-Glück als
+  Faktor in `Luck.compute`, höchstens +100 % (×2), nicht für die Zonen. Remote `Companion.EquipBest`.
+- **Spielzeit:** pro Server-Sitzung (Rejoin innerhalb 30 Min. setzt fort, kein Gewinn durch Rejoin). 5 Min. Münzen,
+  10 Trank 5 Min., 15 50 Fossilien, 20 mehr Münzen, 25 Trank 10 Min., 30 Auto Open 30 Min., 60 zufälliger Gamepass
+  bis zum Verlassen (nur Arbeitsspeicher). „Alle überspringen“ (Robux 149, `PlaytimeSkipAll`). Alte UTC-Tag-Stände
+  werden beim ersten Laden ins Abhol-Fach verrechnet.
+- **Mehr Platz** für Fossilien (10 Stufen à +25, 40 … 2'500), **Trait neu würfeln** (Robux 40, `TraitReroll`),
+  Trait-`level` in den Payloads.
+- **Simulation:** 1. Rebirth nach 12 Min., Durchgänge 12 / 14 / 20–24 / 29–30 / 35–37 / 45–47 Min. (wachsend);
+  nach 1 Std. 3 Rebirths, 103–104 von 124 Arten, Mythisch 44–52 %, Secret 1,2–1,4 %; Secret nach 3 Std. 13–17 %,
+  nach 10 Std. 73–85 %.
+- Offen: Client-Neubau, Produkt-IDs, Studio-Tests (Sicherheit W1–W6, Rebirth 12–15, Spielzeit 12–16),
+  Werte in `OPEN_VALUES.md` („Welle E“).
+
 ## Welle C: Client-UI (08.12.2026, Agent C1)
 - Shop-Reiter "Packs" aus `Draw.GetPacks`. Zwei Gruppen (Münzen-Packs Stufe 1–7, Fossil-Packs). Pro Pack Preis in der richtigen Währung, Karten, Glück × und Pool. Nicht leistbare Packs zeigen "Dir fehlen …", gesperrte "Erst ab {Etappe}". Fossil-Packs mit Etappenwahl. Kauf über `Draw.BuyPack` mit Notices. Nach dem Kauf lädt die Liste neu.
 - Bestenlisten-Fenster mit Allzeit/Woche, Countdown bis `weekly.endsAt`, "Gewinner der Vorwoche", eigener Platzierung und `display`-Texten (Rückfall auf `value`). Lobby-Tafeln zeigen `display`; Seltenheits-Liste mit breiter Wert-Spalte.

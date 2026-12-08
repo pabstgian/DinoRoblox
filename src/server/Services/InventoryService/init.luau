@@ -29,6 +29,11 @@
 	{ coins, delta, reason, coinsName } bei jeder Änderung (Data.CoinsChanged: Verkauf, Kampf, Pets, Rebirth),
 	dazu `coins`/`coinsName` im Inventar-Schnappschuss.
 
+	Welle E 08.12.2026 ("Mehr Platz" für Fossilien, Draw.inventory.slotUpgrade): Remote `Inventory.BuySlots` (Func)
+	kauft die nächste Stufe (Data.buyInventorySlots, Preis und Plätze vom Server). Stand im Schnappschuss unter
+	`slotUpgrade`. Weil Dinos beim Rebirth jetzt bleiben, schützt der Verkaufs-Filter keepLeveled nach einem Rebirth
+	nichts mehr (alle Dinos sind wieder Level 1); Team, Pets, Park, Favoriten und Sperren schützen weiter.
+
 	Remotes und Felder: docs/systeme/Inventory.md.
 ]]
 
@@ -394,6 +399,46 @@ end
 ---------------------------------------------------------------------------
 
 --- Inventar für die Anzeige (Liste aller Dinos samt Verkaufs-Infos). nil ohne Profil.
+--- Welle E 08.12.2026: gekaufte "Mehr Platz"-Stufen (profile.extra.Shop.slotUpgrades), 0 ohne Eintrag.
+local function boughtSlotSteps(profile: any): number
+	local extra = if type(profile) == "table" then profile.extra else nil
+	local shop = if type(extra) == "table" then extra.Shop else nil
+	local value = if type(shop) == "table" then tonumber(shop.slotUpgrades) else nil
+	if value == nil or value ~= value then
+		return 0
+	end
+	return math.max(math.floor(value), 0)
+end
+
+--- Welle E 08.12.2026: Stand von "Mehr Platz" für den Inventar-Schnappschuss (Feld slotUpgrade).
+local function buildSlotUpgrade(profile: any): { [string]: any }
+	local cfg = Draw.inventory.slotUpgrade
+	local enabled = type(cfg) == "table" and cfg.enabled == true
+	local bought = boughtSlotSteps(profile)
+	local price, slots = Draw.getSlotUpgrade(bought)
+	local maxSteps = if type(cfg) == "table" and type(cfg.prices) == "table" then #cfg.prices else 0
+	local messages = Draw.inventoryMessages
+	local currencyName = Economy.currency.displayName
+	local currency = tonumber(profile.currency) or 0
+	local buttonText = if price ~= nil
+		then fill(messages.slotsButton, { slots = slots, price = Luck.formatInteger(price), currency = currencyName })
+		else fill(messages.slotsMaxButton, nil)
+	return {
+		enabled = enabled,
+		bought = bought,
+		maxSteps = maxSteps,
+		nextPrice = price, -- nil = alles gekauft oder aus
+		nextSlots = if price ~= nil then slots else 0,
+		boughtSlots = Draw.getBoughtSlots(bought),
+		currency = Economy.currency.id,
+		currencyName = currencyName,
+		canAfford = price ~= nil and currency >= price,
+		maxed = enabled and price == nil,
+		title = messages.slotsTitle,
+		buttonText = buttonText,
+	}
+end
+
 function InventoryService.getInventory(player: Player): { [string]: any }?
 	local profile = PlayerData.getProfile(player)
 	if profile == nil then
@@ -455,6 +500,7 @@ function InventoryService.getInventory(player: Player): { [string]: any }?
 		coinsName = Economy.coins.displayName,
 		sellCurrency = Economy.coins.id,
 		maxSellPerRequest = Draw.inventory.maxSellPerRequest,
+		slotUpgrade = buildSlotUpgrade(profile), -- Welle E 08.12.2026: "Mehr Platz" für Fossilien
 	}
 end
 
@@ -712,6 +758,66 @@ local function handleSetFavorite(player: Player, uid: any, favorite: any)
 	end
 end
 
+--[[
+	Welle E 08.12.2026: "Mehr Platz" kaufen (nächste Stufe, Fossilien). Der Client nennt nichts: Stufe, Preis und
+	Plätze bestimmt der Server (Draw.getSlotUpgrade). Unteilbar in Data.buyInventorySlots (Preis ab, Plätze dazu,
+	Stufe zählen); expectedStep schützt gegen doppelte Klicks. Antwort: { ok, code, message, slots?, slotUpgrade }.
+	Codes: "ok" (slotsBought), "slotsMax", "slotsDisabled", "slotsNoFunds", "slotsLimit", "tooFast", "notLoaded",
+	"failed". Dazu ein Inventory.Notice mit demselben Text.
+	STUDIO-TEST: zweimal schnell klicken -> genau eine Stufe gekauft (zweiter Klick "tooFast" oder "stale" -> failed).
+]]
+local function handleBuySlots(player: Player): any
+	if not Net.rateLimit(player, "Inventory.BuySlots", 1) then
+		notify(player, "tooFast")
+		return { ok = false, code = "tooFast", message = Draw.inventoryMessages.tooFast }
+	end
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		notify(player, "notLoaded")
+		return { ok = false, code = "notLoaded", message = Draw.inventoryMessages.notLoaded }
+	end
+	local cfg = Draw.inventory.slotUpgrade
+	local currencyName = Economy.currency.displayName
+	local function answer(ok: boolean, code: string, values: { [string]: any }?): any
+		local merged: { [string]: any } = { currency = currencyName }
+		if values then
+			for key, value in values do
+				merged[key] = value
+			end
+		end
+		notify(player, code, merged)
+		local template = Draw.inventoryMessages[code] or Draw.inventoryMessages.failed
+		local current = PlayerData.getProfile(player)
+		return {
+			ok = ok,
+			code = code,
+			message = if type(template) == "string" then fill(template, merged) else nil,
+			slots = if current then current.inventorySlots else nil,
+			slotUpgrade = if current then buildSlotUpgrade(current) else nil,
+		}
+	end
+	if type(cfg) ~= "table" or cfg.enabled ~= true then
+		return answer(false, "slotsDisabled", nil)
+	end
+	local bought = boughtSlotSteps(profile)
+	local price, slots = Draw.getSlotUpgrade(bought)
+	if price == nil then
+		return answer(false, "slotsMax", nil)
+	end
+	local ok, err, _, total = PlayerData.buyInventorySlots(player, { expectedStep = bought, price = price, slots = slots })
+	if not ok then
+		if err == "insufficientFunds" then
+			return answer(false, "slotsNoFunds", { price = Luck.formatInteger(price) })
+		elseif err == "limitReached" then
+			return answer(false, "slotsLimit", nil)
+		elseif err == "notLoaded" then
+			return answer(false, "notLoaded", nil)
+		end
+		return answer(false, "failed", nil)
+	end
+	return answer(true, "slotsBought", { slots = slots, total = total })
+end
+
 local function handleGetInventory(player: Player): any
 	if not Net.rateLimit(player, "Inventory.GetInventory", 2) then
 		return nil
@@ -744,6 +850,7 @@ function InventoryService:Init()
 	remotes.PreviewSell = Net.func(SYSTEM, "PreviewSell")
 	remotes.GetInventory = Net.func(SYSTEM, "GetInventory")
 	remotes.Coins = Net.event(SYSTEM, "Coins") -- Münzen-Wirtschaft 08.12.2026: Server -> Client
+	remotes.BuySlots = Net.func(SYSTEM, "BuySlots") -- Welle E 08.12.2026: "Mehr Platz" für Fossilien
 end
 
 --- Münzen-Wirtschaft 08.12.2026: neuer Münzstand an den Client (leichtes Event statt ganzem Inventar, weil die Pets
@@ -768,6 +875,14 @@ function InventoryService:Start()
 	remotes.SetFavorite.OnServerEvent:Connect(handleSetFavorite)
 	remotes.PreviewSell.OnServerInvoke = handlePreviewSell
 	remotes.GetInventory.OnServerInvoke = handleGetInventory
+	remotes.BuySlots.OnServerInvoke = function(player: Player): any
+		local ok, result = pcall(handleBuySlots, player)
+		if not ok then
+			warn(`[InventoryService] BuySlots für {player.Name}: {result}`)
+			return { ok = false, code = "failed", message = Draw.inventoryMessages.failed }
+		end
+		return result
+	end
 
 	PlayerData.ProfileLoaded:Connect(function(player: Player)
 		pruneFavorites(player)
