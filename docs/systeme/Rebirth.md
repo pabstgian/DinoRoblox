@@ -34,7 +34,7 @@ stark (Kampfwert). Regel, Prüfung und Begründung: `docs/balancing.md` 17.3.
 1. Die letzte Etappe (`Rebirth.requiredWorld` = `Eiszeit_3`) ist offen.
 2. Das erspielte Glück (Siege UND Züge) hat den Deckel der Stufe erreicht (`Luck.isCapReached(luckWins, r, draws)`,
    Deckel `Luck.capFor(r)`).
-3. Der Preis in Fossilien ist bezahlbar (`Rebirth.getPrice(r)`: 150 / 210 / 280 / 360 / 450 / 550 …).
+3. Der Preis in Fossilien ist bezahlbar (`Rebirth.getPrice(r)`: 150 / 230 / 310 / 420 / 530 / 660 …; Welle C 08.12.2026 `linear` 0,4, vorher 150 / 210 / 280 …).
 
 | Wird zurückgesetzt | Bleibt |
 |---|---|

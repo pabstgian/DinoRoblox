@@ -711,6 +711,39 @@ local function countLeaderboardWin(player: Player, rewarded: boolean)
 end
 
 --[[
+	Sicherheit C2 08.12.2026: Bestenliste "Meiste Kämpfe" zählt nur belohnte Kämpfe, Sieg oder Niederlage
+	(profile.stats[battles.statKey], Config/Leaderboards.luau). Unbelohnte Kämpfe (Aufgabe/AFK ohne Belohnung,
+	Tagesgrenzen) zählen nur in profile.battle; sonst füllen zwei Konten, die abwechselnd sofort aufgeben, die
+	Wochen-Liste. Gibt es den Zähler noch nicht (alter Spielstand), startet er bei allen bisherigen Kämpfen ohne den
+	gerade verbuchten. Aufruf nur nach einem verbuchten Ergebnis (countsForRecord). Wartet nicht.
+]]
+local function countLeaderboardBattle(player: Player, rewarded: boolean)
+	local battlesConfig = LeaderboardsConfig.battles
+	local key: string = if type(battlesConfig) == "table" and type(battlesConfig.statKey) == "string"
+		then battlesConfig.statKey
+		else "rewardedBattles"
+	local profile = Data.getProfile(player)
+	if profile == nil or type(profile.stats) ~= "table" then
+		return
+	end
+	if type(profile.stats[key]) ~= "number" then
+		local battleStats = if type(profile.battle) == "table" then profile.battle else {}
+		local total = (tonumber(battleStats.wins) or 0) + (tonumber(battleStats.losses) or 0)
+		local okSeed, seedErr = Data.setStat(player, key, math.max(total - 1, 0))
+		if not okSeed then
+			warn(`[Battle] Kampfzähler {key} für {player.Name} nicht angelegt: {tostring(seedErr)}`)
+			return
+		end
+	end
+	if rewarded then
+		local okAdd, addErr = Data.incrementStat(player, key, 1)
+		if not okAdd then
+			warn(`[Battle] Kampfzähler {key} für {player.Name} nicht erhöht: {tostring(addErr)}`)
+		end
+	end
+end
+
+--[[
 	Verbucht Ergebnis und Belohnung eines Teilnehmers. Rechnet nichts selbst aus:
 	- Siege, Serie, Glücks-Siege: Data.recordBattleResult (das Glück liest DrawService daraus)
 	- Zweitwährung: Data.addCurrency mit dem Betrag aus Config.Economy / Config.Battle.bossRaid
@@ -784,6 +817,10 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	-- Fehler-Runde C: Bestenliste "Meiste Siege" nur mit belohnten Siegen.
 	if won and options.countsForRecord ~= false then
 		countLeaderboardWin(player, eligible)
+	end
+	-- Sicherheit C2 08.12.2026: Bestenliste "Meiste Kämpfe" nur mit belohnten Kämpfen.
+	if options.countsForRecord ~= false then
+		countLeaderboardBattle(player, eligible)
 	end
 
 	-- 3. Belohnung

@@ -229,7 +229,7 @@ Käufe). Doku: `docs/systeme/Rebirth.md`, Zahlen `docs/balancing.md` 17, Werte a
   `Shared.Data.getStageStatFactor` in Leveling, Fighters, Matchmaking). Schwellen = Anteil × Deckel × F, skalieren
   mit dem Rebirth. Portal-Fenster mit Etappen-Tabs, Lobby-Schilder „Ab X Glück“ mit Rebirth-Zahl.
 - **Glück:** F = 1,25^r wirkt genau einmal (der doppelte F ist behoben); Deckel 1'500 × min(1,2^r, 5); erspieltes
-  Glück aus Siegen (250) UND Zügen (10 pro Zug, `profile.rebirth.draws`). Secret-Deckel 1 zu 4'000.
+  Glück aus Siegen (250) UND Zügen (10 pro Zug, `profile.rebirth.draws`). Secret-Deckel 1 zu 4'000 (Welle C: 1 zu 3'000).
 - **Rebirth:** ein Druck (Remote `Request`, Prepare/Confirm entfernt), Bedingung Eiszeit III, Preis 150 ×
   (1 + 0,3·r) × 1,08^r. Gesperrt bei Kampf, Handel, Ziehung (klare Meldung). HUD-Knopf „Rebirth bereit!“
   (Attribut `RebirthReady`). Gratis-Dinos aus der Spielzeit kommen beim Rebirth einmal zurück in den Briefkasten.
@@ -305,7 +305,7 @@ Nur Darstellung, Funktionen und Remotes unverändert. Stil-Regeln: `docs/systeme
 
 Erste Münzen-Senke. Werte und Begründung `docs/balancing.md` 19, UI-Spec `docs/systeme/Draw.md` 6, Vertrag
 `docs/SCHNITTSTELLEN.md` („Ergänzungen Welle B: Packs“), `OPEN_VALUES.md` („Welle B: Packs“).
-- **7 Münzen-Packs** `CoinPack1`–`CoinPack7` (7'500 bis 20 Mio. Münzen, 3–12 Karten, Glück ×3–×50, Deckel ×1–×5).
+- **7 Münzen-Packs** `CoinPack1`–`CoinPack7` (7'500 bis 12 Mio. Münzen, Stufe 6/7 seit Welle C 4 / 12 Mio., 3–12 Karten, Glück ×3–×50, Deckel ×1–×5).
   Pool hängt an der Stufe (Trias I bis Trias III … alle 12 Etappen), NICHT an den eigenen Etappen: Packs sind die
   Abkürzung, gebremst durch Preis und Münzen-Reset beim Rebirth. Hebel `Packs.requireStageUnlocked` (aus).
 - **3 Spezial-Packs** gegen Fossilien (IDs wie bisher, 250 / 1'200 / 5'000), Etappe frei wählbar (nur offene),
@@ -338,7 +338,32 @@ Doku `docs/systeme/Leaderboards.md` (Formeln, Wochen-Job, Budget, UI-Spezifikati
   `LobbyService/BoardHall`, `PlaytimeService` (Abhol-Fach-Einträge mit Variante/Champion, `addMailboxEntry`,
   `notify`), `Data/ProfileOps` (`stats.coinsEarned`), `Data/Migrations` (Abhol-Fach-Felder), `Types/Profile`.
 - Offen: Client-Anzeige Allzeit/Woche und `display`-Texte (UI-Agent, Spezifikation in Leaderboards.md); Studio-Test
-  (Wochen-Abschluss mit zwei Servern, Halle neben der Arena); Rest-Risiko Handel beim "Seltensten Dino".
+  (Wochen-Abschluss mit zwei Servern, Halle neben der Arena); ~~Rest-Risiko Handel beim "Seltensten Dino"~~ (behoben
+  Welle C, Sicherheit S13).
+
+## Welle C: Sicherheit und Balancing (08.12.2026, Agent C2)
+
+Sicherheit `docs/systeme/Sicherheit.md` 4d (Befunde S13–S18, Studio-Checks G1–G6), Balancing `docs/balancing.md` 20,
+Vertrag `docs/SCHNITTSTELLEN.md` („Ergänzungen Welle C: Sicherheit“), `OPEN_VALUES.md` („Welle C“). Ungetestet.
+- **Review** von Münzen, Verkauf, Pack-Kauf, Fusion, Pets, Rebirth, Wochen-Champion, Spielzeit, Handel, Remotes:
+  kein Weg zu doppelten Münzen oder Dinos (alles atomar über `Data.exchange`/`ProfileOps`, Rate-Limits da).
+- **Behoben S13 (MITTEL):** getauschte Dinos bekommen `traded = true` (`ProfileOps.applyTrade`) und zählen nicht für
+  „Seltenster Dino“ und das Wochen-Level. Vorher konnte eine Gruppe einen Secret reihum tauschen (Gleichstand = alle
+  Wochen-Champion).
+- **Behoben S14 (MITTEL):** „Meiste Kämpfe“ zählt nur belohnte Kämpfe (`stats.rewardedBattles`, BattleService),
+  Siegquote = belohnte Siege / (belohnte Siege + alle Niederlagen). Vorher füllten zwei Konten mit Sofort-Aufgabe die
+  Wochen-Listen.
+- **Offen S15 (MITTEL, Design):** Tasten-Makro hält Pets aktiv, Pet-Münzen über Nacht. Vorschlag: Pet-Einkommen nur
+  mit Spielhandlung in den letzten 10 Min. S16/S17 niedrig (Auto-Ziehen AFK, Gleichstände), S18 Info.
+- **Balancing:** Secret-Deckel 1 zu 4'000 → 1 zu 3'000 (erstes Secret mit Rebirth Kurz 6,9 → 6,2 Std.), Packs
+  Stufe 6/7 6 / 20 Mio. → 4 / 12 Mio. (erster Kauf Stufe 7: 37,4 → 20,8 Std.), Rebirth-Preis `linear` 0,3 → 0,4
+  (Durchgänge Kurz 12 / 10 / 12 / 21 / 30 / 30 / 32 / 45 / 43 / 60 Min., Delle bei 5 weg). Erster Rebirth 12 Min.,
+  nach 1 Std. 4 Rebirths, Mythisch 65 %, 104 von 124 Arten. Pack-Verkaufswert höchstens 48 % des Preises.
+- Geändert: `Data/ProfileOps`, `Data/Migrations`, `Types/Profile`, `LeaderboardService/Scores`, `BattleService`,
+  `Config/Leaderboards`, `Config/Luck`, `Config/Economy`, `Config/Rebirth`; Docs Sicherheit, Leaderboards,
+  balancing, SCHNITTSTELLEN, speichern, OPEN_VALUES.
+- Offen: S15-Entscheid; Durchgang 2 kürzer als 1 (Spielzeit-Belohnungen 15/25 Min.); Glück pro Sieg 1'000 bleibt
+  Designer-Frage; Studio-Checks G1–G6.
 
 ## Noch offen (Auswahl, Details in `docs/ABGLEICH.md` Teil C)
 

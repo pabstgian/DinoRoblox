@@ -275,6 +275,8 @@ export type PackDef = {
 	  (wirkt in späten Durchgängen, wenn das Glück die Deckel ohnehin erreicht).
 	Spezial-Packs (Fossilien, bleiben beim Rebirth): Etappe frei wählbar (nur offene), sehr hohes Glück, Deckel ×2/×3/×5.
 	IDs SmallPack/BigPack/MegaPack bleiben (Saison-Pass-Belohnungen verweisen darauf). Alle Werte OFFEN.
+	Balancing C2 08.12.2026 (docs/balancing.md 20): Stufe 6/7 6 Mio. / 20 Mio. -> 4 Mio. / 12 Mio. (Vorschlag B1).
+	Erster Kauf Stufe 7 (Kurz, kaufend) 37,4 -> 20,8 Std. Spielzeit; bis 3 Std. Spielzeit ändert sich nichts.
 ]]
 Economy.packs = {
 	-- Münzen-Packs, Stufe 1–7
@@ -348,7 +350,7 @@ Economy.packs = {
 		displayName = "Vulkan-Pack",
 		currency = "Coins",
 		priceCurrency = 0,
-		priceCoins = 6000000,
+		priceCoins = 4000000, -- C2 08.12.2026, vorher 6'000'000
 		cardCount = 10,
 		luckMultiplier = 30,
 		capMultiplier = 4,
@@ -361,7 +363,7 @@ Economy.packs = {
 		displayName = "Meteor-Pack",
 		currency = "Coins",
 		priceCurrency = 0,
-		priceCoins = 20000000,
+		priceCoins = 12000000, -- C2 08.12.2026, vorher 20'000'000
 		cardCount = 12,
 		luckMultiplier = 50,
 		capMultiplier = 5,

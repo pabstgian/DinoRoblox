@@ -61,6 +61,10 @@ export type DinoInstance = {
 	--- Vom Daten-Dienst gesetzt, solange der Dino in einem laufenden Handel steckt (Trade-ID).
 	--- Solange gesetzt: nicht entfernbar, nicht veränderbar, nicht in Team/Begleiter/Park setzbar.
 	tradeId: string?,
+	--- Sicherheit C2 08.12.2026: true = dieser Spieler hat den Dino über den Handel bekommen (ProfileOps.applyTrade).
+	--- Zählt nicht für die Bestenlisten "Seltenster Dino" und "Höchstes Dino-Level". nil = selbst erhalten.
+	--- Neues optionales Feld ohne Schema-Version (fehlt = nil).
+	traded: boolean?,
 }
 
 --- Ein vorbereiteter, noch nicht abgeschlossener Handel (siehe docs/speichern.md).

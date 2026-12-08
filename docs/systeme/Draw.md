@@ -325,7 +325,7 @@ steigt mit dem Glück für jede Stufe, alle Häufigkeiten innerhalb 2,1 Standard
 | Varianten | ein einziger Wurf, jede Variante exakt 1/N (vorher nacheinander gewürfelt, dadurch leicht ungenau) | `Variants.pick` |
 | Varianten-Chancen | Gold 1 zu 10, Diamant 30, Schatten 100, Neon 400, Galaxie 1'500, Rainbow 6'000 (fast-paced 07.12.2026, vorher 25 / 100 / 400 / 1'500 / 6'000 / 25'000) | `Variants.luau` |
 | Pack-Preise Spezial | Klein 250, Gross 1'200, Mega 5'000 Fossilien (fast-paced 07.12.2026, vorher 600 / 2'500 / 10'000), Glück ×100 / ×400 / ×1'000, Deckel ×2 / ×3 / ×5 (Welle B) | `Economy.packs` |
-| Pack-Preise Münzen (Welle B 08.12.2026) | Stufe 1–7: 7'500 / 40'000 / 150'000 / 500'000 / 2 Mio. / 6 Mio. / 20 Mio. Münzen, 3 / 4 / 5 / 6 / 8 / 10 / 12 Karten, Glück ×3 / 5 / 8 / 12 / 20 / 30 / 50, Deckel ×1 / 1 / 1,5 / 2 / 3 / 4 / 5 | `Economy.packs` |
+| Pack-Preise Münzen (Welle B 08.12.2026, Stufe 6/7 Welle C) | Stufe 1–7: 7'500 / 40'000 / 150'000 / 500'000 / 2 Mio. / 4 Mio. / 12 Mio. Münzen (C2: vorher 6 / 20 Mio.), 3 / 4 / 5 / 6 / 8 / 10 / 12 Karten, Glück ×3 / 5 / 8 / 12 / 20 / 30 / 50, Deckel ×1 / 1 / 1,5 / 2 / 3 / 4 / 5 | `Economy.packs` |
 | Pack-Stufe braucht offene Etappe | aus (`false`) | `Packs.requireStageUnlocked` |
 
 ## 4a. Zeitlich limitierte Dinos (Haken, Fehler-Runde B 07.12.2026)

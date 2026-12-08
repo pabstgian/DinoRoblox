@@ -59,9 +59,12 @@ Rebirth.maxCount = 999
 --- Spieler verdient in 15 Min. rund 200–250 Fossilien (Verkauf doppelter Episch, 100 aus der Spielzeit-Belohnung
 --- nach 15 Min., Siege). Danach wächst der Preis moderat und bindet weiter einen Teil des Überschusses.
 --- Vorher 5'000 / 5'500 / 6'000 ... (Durchgänge von Tagen). OFFEN, Standard aus der Simulation.
+--- Balancing C2 08.12.2026 (Designer: "die nächsten Rebirths zunehmend länger", docs/balancing.md 20): linear
+--- 0.3 -> 0.4. Preise 150 / 230 / 310 / 420 / 530 ... (vorher 150 / 210 / 280 / 360 / 450). Durchgänge (Kurz)
+--- 12 / 10 / 12 / 21 / 30 / 30 / 32 / 45 / 43 / 60 Min. statt 12 / 10 / 12 / 20 / 16 / 20 / 25 / 31 / 42 / 44.
 Rebirth.price = {
 	base = 150,
-	linear = 0.3,
+	linear = 0.4, -- C2 08.12.2026, vorher 0.3
 	growth = 1.08,
 	roundTo = 10,
 	max = 1000000000,

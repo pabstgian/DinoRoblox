@@ -540,17 +540,17 @@ Münzen pro Spielminute im Rebirth-Lauf (Mix wie oben, ohne Käufe; Verkauf = Do
 | Spielertyp | nach | Kampf / Min. | Verkauf / Min. | Pets / Min. | Kontostand | durch Rebirths verloren |
 |---|---|---|---|---|---|---|
 | Kurz | 15 Min. | 569 | 251 | 1'516 | 4'061 | 38'017 |
-| Kurz | 1 Std. | 2'233 | 316 | 5'955 | 16'636 | 359'503 |
-| Kurz | 3 Std. | 29'370 | 455 | 78'320 | 1'559'411 | 2'554'978 |
-| Kurz | 10 Std. | 34'657 | 459 | 92'419 | 2'258'007 | 45'652'385 |
+| Kurz | 1 Std. | 1'837 | 281 | 4'898 | 11'552 | 389'631 |
+| Kurz | 3 Std. | 28'319 | 455 | 75'518 | 1'349'780 | 3'019'117 |
+| Kurz | 10 Std. | 73'382 | 531 | 195'684 | 12'421'696 | 42'425'166 |
 | Normal | 15 Min. | 569 | 251 | 1'516 | 4'061 | 38'017 |
 | Normal | 1 Std. | 5'996 | 427 | 15'990 | 277'524 | 141'220 |
-| Normal | 3 Std. | 5'756 | 340 | 15'348 | 146'024 | 2'977'545 |
-| Normal | 10 Std. | 71'382 | 533 | 190'351 | 14'018'187 | 37'653'628 |
+| Normal | 3 Std. | 21'394 | 466 | 57'052 | 1'244'852 | 2'471'306 |
+| Normal | 10 Std. | 68'554 | 529 | 182'810 | 10'557'222 | 42'880'499 |
 | Hardcore | 15 Min. | 569 | 251 | 1'516 | 4'061 | 38'017 |
 | Hardcore | 1 Std. | 5'996 | 427 | 15'990 | 277'524 | 141'220 |
-| Hardcore | 3 Std. | 21'247 | 480 | 56'659 | 1'187'238 | 2'159'115 |
-| Hardcore | 10 Std. | 80'988 | 537 | 215'967 | 18'555'171 | 35'157'687 |
+| Hardcore | 3 Std. | 7'336 | 374 | 19'561 | 207'742 | 3'134'368 |
+| Hardcore | 10 Std. | 10'490 | 506 | 27'974 | 210'504 | 56'018'138 |
 
 Ohne Rebirth (Haupttabellen-Läufe): Münzen am Tagesende und Einnahmen pro Tag (Kampf / Verkauf / Pets). Münzen werden für Münzen-Packs ausgegeben (Welle B); dieser Lauf kauft keine (siehe „Packs (Welle B)“).
 
@@ -580,33 +580,33 @@ Rebirth-Läufe: Der Spieler macht den Rebirth, sobald die Bedingungs-Etappe offe
 | Rebirths r | Faktor F | Glück-Deckel | Siege bis Deckel (nur Siege) | Züge bis Deckel (nur Züge) | Schwelle Eiszeit III | Preis (Fossilien) |
 |---|---|---|---|---|---|---|
 | 0 | ×1 | 1'500 | 2 | 150 | 1'400 | 150 |
-| 1 | ×1,25 | 1'800 | 2 | 180 | 2'100 | 210 |
-| 2 | ×1,56 | 2'160 | 3 | 216 | 3'200 | 280 |
-| 3 | ×1,95 | 2'592 | 3 | 260 | 4'800 | 360 |
-| 4 | ×2,44 | 3'110 | 4 | 311 | 7'200 | 450 |
-| 5 | ×3,05 | 3'732 | 4 | 374 | 11'000 | 550 |
-| 6 | ×3,81 | 4'479 | 5 | 448 | 16'000 | 670 |
-| 8 | ×5,96 | 6'450 | 7 | 645 | 37'000 | 940 |
-| 10 | ×9,31 | 7'500 | 8 | 750 | 66'000 | 1'300 |
-| 15 | ×28,42 | 7'500 | 8 | 750 | 200'000 | 2'620 |
-| 20 | ×86,74 | 7'500 | 8 | 750 | 620'000 | 4'890 |
+| 1 | ×1,25 | 1'800 | 2 | 180 | 2'100 | 230 |
+| 2 | ×1,56 | 2'160 | 3 | 216 | 3'200 | 310 |
+| 3 | ×1,95 | 2'592 | 3 | 260 | 4'800 | 420 |
+| 4 | ×2,44 | 3'110 | 4 | 311 | 7'200 | 530 |
+| 5 | ×3,05 | 3'732 | 4 | 374 | 11'000 | 660 |
+| 6 | ×3,81 | 4'479 | 5 | 448 | 16'000 | 810 |
+| 8 | ×5,96 | 6'450 | 7 | 645 | 37'000 | 1'170 |
+| 10 | ×9,31 | 7'500 | 8 | 750 | 66'000 | 1'620 |
+| 15 | ×28,42 | 7'500 | 8 | 750 | 200'000 | 3'330 |
+| 20 | ×86,74 | 7'500 | 8 | 750 | 620'000 | 6'290 |
 
 Rebirth 1–10 je Spielertyp: Spielzeit insgesamt bis zum Rebirth / Dauer des Durchgangs / Fossilien direkt vor dem Bezahlen.
 
 | Rebirth | Kurz | Normal | Hardcore |
 |---|---|---|---|
 | 1 | 12 Min. / 12 Min. / 150 | 12 Min. / 12 Min. / 150 | 12 Min. / 12 Min. / 150 |
-| 2 | 22 Min. / 10 Min. / 210 | 22 Min. / 10 Min. / 210 | 22 Min. / 10 Min. / 210 |
-| 3 | 34 Min. / 12 Min. / 280 | 34 Min. / 12 Min. / 280 | 34 Min. / 12 Min. / 280 |
-| 4 | 54 Min. / 20 Min. / 360 | 1 Std. / 28 Min. / 360 | 1 Std. / 28 Min. / 360 |
-| 5 | 1,2 Std. / 16 Min. / 450 | 1,6 Std. / 35 Min. / 450 | 1,6 Std. / 35 Min. / 450 |
-| 6 | 1,5 Std. / 20 Min. / 550 | 2,2 Std. / 38 Min. / 550 | 2,3 Std. / 43 Min. / 550 |
-| 7 | 1,9 Std. / 25 Min. / 670 | 2,7 Std. / 29 Min. / 670 | 3,2 Std. / 52 Min. / 670 |
-| 8 | 2,4 Std. / 31 Min. / 800 | 3,8 Std. / 1 Std. / 800 | 4,2 Std. / 1 Std. / 800 |
-| 9 | 3,1 Std. / 42 Min. / 940 | 4,4 Std. / 39 Min. / 940 | 5,5 Std. / 1,2 Std. / 940 |
-| 10 | 3,9 Std. / 44 Min. / 1'110 | 5,8 Std. / 1,4 Std. / 1'110 | 6,4 Std. / 58 Min. / 1'110 |
+| 2 | 22 Min. / 10 Min. / 230 | 22 Min. / 10 Min. / 230 | 22 Min. / 10 Min. / 230 |
+| 3 | 34 Min. / 12 Min. / 310 | 34 Min. / 12 Min. / 310 | 34 Min. / 12 Min. / 310 |
+| 4 | 55 Min. / 21 Min. / 420 | 1,1 Std. / 33 Min. / 420 | 1,1 Std. / 33 Min. / 420 |
+| 5 | 1,4 Std. / 30 Min. / 530 | 1,8 Std. / 41 Min. / 530 | 1,8 Std. / 41 Min. / 530 |
+| 6 | 1,9 Std. / 30 Min. / 660 | 2,4 Std. / 37 Min. / 660 | 2,6 Std. / 51 Min. / 660 |
+| 7 | 2,5 Std. / 32 Min. / 810 | 3,5 Std. / 1,1 Std. / 810 | 3,7 Std. / 1,1 Std. / 810 |
+| 8 | 3,2 Std. / 45 Min. / 980 | 4,4 Std. / 57 Min. / 980 | 5 Std. / 1,3 Std. / 980 |
+| 9 | 3,9 Std. / 43 Min. / 1'170 | 5,9 Std. / 1,5 Std. / 1'170 | 6,2 Std. / 1,3 Std. / 1'170 |
+| 10 | 4,9 Std. / 1 Std. / 1'380 | 7,1 Std. / 1,2 Std. / 1'380 | 7,7 Std. / 1,4 Std. / 1'380 |
 
-Rebirths bis Kalendertag 1 / 7 / 30 / 90: Kurz 2 / 9 / 17 / 25, Normal 5 / 14 / 24 / 33, Hardcore 9 / 20 / 32 / 41.
+Rebirths bis Kalendertag 1 / 7 / 30 / 90: Kurz 2 / 8 / 16 / 23, Normal 5 / 13 / 22 / 31, Hardcore 8 / 19 / 30 / 39.
 
 Etappen-Öffnung je Durchgang (Minuten Spielzeit ab Durchgangsbeginn; „–“ = im Durchgang nicht geöffnet):
 
@@ -635,38 +635,38 @@ Erste gezogene Karte im Durchgang (Median, Spielzeit ab Durchgangsbeginn; „–
 | Kurz | 1 | 10 Min. | – | – | 12 Min. |
 | Kurz | 2 | – | – | – | 10 Min. |
 | Kurz | 3 | 10 Min. | – | – | 12 Min. |
-| Kurz | 5 | 10 Min. | – | – | 16 Min. |
+| Kurz | 5 | 10 Min. | 22 Min. | – | 30 Min. |
 | Normal | 1 | 10 Min. | – | – | 12 Min. |
 | Normal | 2 | – | – | – | 10 Min. |
 | Normal | 3 | 10 Min. | – | – | 12 Min. |
-| Normal | 5 | 10 Min. | – | – | 35 Min. |
+| Normal | 5 | 10 Min. | 36 Min. | – | 41 Min. |
 | Hardcore | 1 | 10 Min. | – | – | 12 Min. |
 | Hardcore | 2 | – | – | – | 10 Min. |
 | Hardcore | 3 | 10 Min. | – | – | 12 Min. |
-| Hardcore | 5 | 10 Min. | – | – | 35 Min. |
+| Hardcore | 5 | 10 Min. | 36 Min. | – | 41 Min. |
 
 | Spielertyp | erstes Legendär | erstes Mythisch | erstes Secret | erster Hybrid | erstes Secret ohne Rebirth |
 |---|---|---|---|---|---|
-| Kurz | 10 Min. (Tag 1) | 51 Min. (Tag 2) | 6,9 Std. (Tag 14) | 22 Min. (Tag 1) | 46,9 Std. (Tag 94) |
-| Normal | 10 Min. (Tag 1) | 55 Min. (Tag 1) | 8 Std. (Tag 5) | 22 Min. (Tag 1) | 78,4 Std. (Tag 40) |
-| Hardcore | 10 Min. (Tag 1) | 55 Min. (Tag 1) | 8,5 Std. (Tag 2) | 22 Min. (Tag 1) | 101 Std. (Tag 17) |
+| Kurz | 10 Min. (Tag 1) | 51 Min. (Tag 2) | 6,2 Std. (Tag 13) | 30 Min. (Tag 1) | 46,9 Std. (Tag 94) |
+| Normal | 10 Min. (Tag 1) | 55 Min. (Tag 1) | 7,7 Std. (Tag 4) | 30 Min. (Tag 1) | 78,4 Std. (Tag 40) |
+| Hardcore | 10 Min. (Tag 1) | 55 Min. (Tag 1) | 8,2 Std. (Tag 2) | 30 Min. (Tag 1) | 101 Std. (Tag 17) |
 
 Was hat man nach 15 Min. / 1 Std. / 3 Std. / 10 Std. Spielzeit (Rebirth-Lauf)? Legendär/Mythisch/Secret = erwartete Anzahl gezogen (+ geschenkt), „P(≥1)“ = Chance, mindestens eine zu besitzen. Arten = Lexikon-Einträge (alle Durchgänge).
 
 | Spielertyp | Spielzeit | Rebirths | offene Etappe | Glück | Legendär | Mythisch P(≥1) | Secret P(≥1) | Hybride | Fossilien | Arten |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Kurz | 15 Min. (Tag 1) | 1 | Jura II | 730 | 1 | 7,6 % | 0,16 % | 0,2 | 139 | 65 |
-| Kurz | 1 Std. (Tag 2) | 4 | Jura III | 2'851 | 4 (+3) | 64 % | 2 % | 2,7 | 378 | 103 |
-| Kurz | 3 Std. (Tag 6) | 8 | Eiszeit III | 38'451 | 11,9 (+10) | 100 % | 17 % | 8,3 | 842 | 115 |
-| Kurz | 10 Std. (Tag 20) | 15 | Eiszeit II | 193'454 | 39,7 (+38) | 100 % | 68 % | 15,3 | 855 | 121 |
+| Kurz | 1 Std. (Tag 2) | 4 | Jura II | 2'376 | 4 (+3) | 65 % | 2,1 % | 5,3 | 65 | 104 |
+| Kurz | 3 Std. (Tag 6) | 7 | Eiszeit III | 25'635 | 11,9 (+10) | 100 % | 18 % | 12,2 | 829 | 114 |
+| Kurz | 10 Std. (Tag 20) | 13 | Eiszeit III | 136'442 | 39,7 (+37) | 100 % | 75 % | 22 | 2'305 | 121 |
 | Normal | 15 Min. (Tag 1) | 1 | Jura II | 730 | 1 | 7,6 % | 0,16 % | 0,2 | 139 | 65 |
-| Normal | 1 Std. (Tag 1) | 3 | Eiszeit III | 5'064 | 4 (+2) | 54 % | 1,6 % | 2,7 | 338 | 104 |
-| Normal | 3 Std. (Tag 2) | 7 | Kreide II | 14'840 | 11,9 (+4) | 99 % | 10 % | 5,5 | 208 | 113 |
-| Normal | 10 Std. (Tag 5) | 12 | Eiszeit III | 109'154 | 39,7 (+9) | 100 % | 62 % | 9,2 | 1'235 | 120 |
+| Normal | 1 Std. (Tag 1) | 3 | Eiszeit III | 5'064 | 4 (+2) | 54 % | 1,6 % | 1,8 | 338 | 104 |
+| Normal | 3 Std. (Tag 2) | 6 | Eiszeit III | 17'090 | 11,9 (+3) | 99 % | 10 % | 6,1 | 455 | 113 |
+| Normal | 10 Std. (Tag 5) | 11 | Eiszeit III | 87'323 | 39,7 (+10) | 100 % | 67 % | 10,8 | 1'066 | 121 |
 | Hardcore | 15 Min. (Tag 1) | 1 | Jura II | 730 | 1 | 7,6 % | 0,16 % | 0,2 | 139 | 65 |
-| Hardcore | 1 Std. (Tag 1) | 3 | Eiszeit III | 5'064 | 4 (+2) | 54 % | 1,6 % | 2,7 | 338 | 104 |
-| Hardcore | 3 Std. (Tag 1) | 6 | Eiszeit III | 17'090 | 11,9 (+2) | 99 % | 8,3 % | 3,4 | 520 | 112 |
-| Hardcore | 10 Std. (Tag 2) | 11 | Eiszeit III | 87'323 | 39,7 (+4) | 100 % | 59 % | 7,2 | 1'495 | 120 |
+| Hardcore | 1 Std. (Tag 1) | 3 | Eiszeit III | 5'064 | 4 (+2) | 54 % | 1,6 % | 1,8 | 338 | 104 |
+| Hardcore | 3 Std. (Tag 1) | 6 | Eiszeit II | 15'580 | 11,9 (+2) | 98 % | 7,3 % | 2,4 | 273 | 112 |
+| Hardcore | 10 Std. (Tag 2) | 11 | Jura III | 36'230 | 39,7 (+4) | 100 % | 63 % | 5,2 | 208 | 120 |
 
 Etappen-Aufteilung (Prüfung gegen den Kampfwert aus `tools/sim/audit.py`, Level 1, ohne Etappen-Bonus; je Seltenheit schwächste Arten in I, stärkste in III; fehlende Seltenheiten geliehen von der nächstliegenden Etappe):
 
@@ -693,9 +693,9 @@ Spezial-Packs gegen Fossilien (Münzen-Packs: Abschnitt „Packs (Welle B)“). 
 
 | Pack | Preis | Karten | Glück × | Fossilien verdienen (Kurz) | Wert Mythisch (neu, Glück 1) | Wert Mythisch (Kurz Tag 7) | Wert Mythisch (Glück-Deckel) | Wert Secret (neu, Glück 1) | Wert Secret (Kurz Tag 7) | Wert Secret (Glück-Deckel) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Kleines Fossil-Pack | 250 | 3 | 100 | 9 Min. | 16 Min. | 6 Min. | 6 Min. | 16 Min. | 8 Min. | 8 Min. |
-| Grosses Fossil-Pack | 1'200 | 5 | 400 | 46 Min. | 1,8 Std. | 16 Min. | 16 Min. | 1,8 Std. | 20 Min. | 20 Min. |
-| Mega-Fossil-Pack | 5'000 | 10 | 1'000 | 3,2 Std. | 8,8 Std. | 53 Min. | 53 Min. | 8,8 Std. | 1,1 Std. | 1,1 Std. |
+| Kleines Fossil-Pack | 250 | 3 | 100 | 9 Min. | 16 Min. | 6 Min. | 6 Min. | 16 Min. | 11 Min. | 11 Min. |
+| Grosses Fossil-Pack | 1'200 | 5 | 400 | 46 Min. | 1,8 Std. | 16 Min. | 16 Min. | 1,8 Std. | 26 Min. | 26 Min. |
+| Mega-Fossil-Pack | 5'000 | 10 | 1'000 | 3,2 Std. | 8,8 Std. | 53 Min. | 53 Min. | 8,8 Std. | 1,5 Std. | 1,5 Std. |
 
 ### Packs (Welle B)
 
@@ -705,11 +705,11 @@ Münzen-Packs (Stufe 1–7): Pool = alle Etappen bis „Pool bis“ (unabhängig
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | Knochen-Pack | 7'500 Münzen | 3 | 3 | 1 | Trias III | 15 | Durchgang 1, Min. 6 | Durchgang 1, Min. 6 (6 Min.) |
 | 2 | Stein-Pack | 40'000 Münzen | 4 | 5 | 1 | Jura II | 39 | Durchgang 3, Min. 10 | Durchgang 4, Min. 19 (53 Min.) |
-| 3 | Bronze-Pack | 150'000 Münzen | 5 | 8 | 1,5 | Kreide I | 67 | Durchgang 4, Min. 17 | Durchgang 8, Min. 15 (2,2 Std.) |
-| 4 | Silber-Pack | 500'000 Münzen | 6 | 12 | 2 | Kreide III | 101 | Durchgang 7, Min. 24 | Durchgang 10, Min. 20 (3,5 Std.) |
-| 5 | Kristall-Pack | 2'000'000 Münzen | 8 | 20 | 3 | Eiszeit I | 112 | Durchgang 9, Min. 38 | Durchgang 14, Min. 35 (7,3 Std.) |
-| 6 | Vulkan-Pack | 6'000'000 Münzen | 10 | 30 | 4 | Eiszeit II | 119 | Durchgang 13, Min. 62 | Durchgang 19, Min. 60 (16,2 Std.) |
-| 7 | Meteor-Pack | 20'000'000 Münzen | 12 | 50 | 5 | Eiszeit III | 124 | Durchgang 18, Min. 120 | Durchgang 25, Min. 120 (37,4 Std.) |
+| 3 | Bronze-Pack | 150'000 Münzen | 5 | 8 | 1,5 | Kreide I | 67 | Durchgang 4, Min. 17 | Durchgang 6, Min. 15 (1,7 Std.) |
+| 4 | Silber-Pack | 500'000 Münzen | 6 | 12 | 2 | Kreide III | 101 | Durchgang 5, Min. 28 | Durchgang 9, Min. 21 (3,5 Std.) |
+| 5 | Kristall-Pack | 2'000'000 Münzen | 8 | 20 | 3 | Eiszeit I | 112 | Durchgang 8, Min. 39 | Durchgang 13, Min. 34 (7,8 Std.) |
+| 6 | Vulkan-Pack | 4'000'000 Münzen | 10 | 30 | 4 | Eiszeit II | 119 | Durchgang 10, Min. 50 | Durchgang 15, Min. 47 (11 Std.) |
+| 7 | Meteor-Pack | 12'000'000 Münzen | 12 | 50 | 5 | Eiszeit III | 124 | Durchgang 14, Min. 84 | Durchgang 19, Min. 85 (20,8 Std.) |
 | Spezial | Kleines Fossil-Pack | 250 Fossilien | 3 | 100 | 2 | wählbar | – | – | – |
 | Spezial | Grosses Fossil-Pack | 1'200 Fossilien | 5 | 400 | 3 | wählbar | – | – | – |
 | Spezial | Mega-Fossil-Pack | 5'000 Fossilien | 10 | 1'000 | 5 | wählbar | – | – | – |
@@ -719,11 +719,11 @@ Mit und ohne Pack-Käufe (Kurz, Rebirth, sonst gleich). Mythisch/Secret = Wahrsc
 | nach | Packs geöffnet | Rebirths ohne / mit | Pet-Münzen/s ohne / mit | Mythisch ohne / mit | Secret ohne / mit |
 |---|---|---|---|---|---|
 | 15 Min. | 5 | 1 / 1 | 25 / 25 | 8 % / 10 % | 0 % / 0 % |
-| 1 Std. | 51 | 4 / 4 | 99 / 99 | 64 % / 80 % | 2 % / 3 % |
-| 3 Std. | 131 | 8 / 8 | 1'305 / 1'542 | 100 % / 100 % | 17 % / 24 % |
-| 10 Std. | 190 | 15 / 15 | 1'540 / 1'601 | 100 % / 100 % | 68 % / 76 % |
+| 1 Std. | 53 | 4 / 4 | 82 / 82 | 65 % / 82 % | 2 % / 3 % |
+| 3 Std. | 99 | 7 / 7 | 1'259 / 1'522 | 100 % / 100 % | 18 % / 25 % |
+| 10 Std. | 176 | 13 / 13 | 3'261 / 3'533 | 100 % / 100 % | 75 % / 84 % |
 
-Münzen für Packs insgesamt im Lauf: 9'247'800'000.
+Münzen für Packs insgesamt im Lauf: 12'223'775'000.
 
 ### Saison-Pass
 
@@ -1240,8 +1240,8 @@ Abschnitt 14, „Packs (Welle B)“.
 | `CoinPack3` | Bronze-Pack | 150'000 Münzen | 5 | 8 | 1,5 | bis Kreide I (67) |
 | `CoinPack4` | Silber-Pack | 500'000 Münzen | 6 | 12 | 2 | bis Kreide III (101) |
 | `CoinPack5` | Kristall-Pack | 2 Mio. Münzen | 8 | 20 | 3 | bis Eiszeit I (112) |
-| `CoinPack6` | Vulkan-Pack | 6 Mio. Münzen | 10 | 30 | 4 | bis Eiszeit II (119) |
-| `CoinPack7` | Meteor-Pack | 20 Mio. Münzen | 12 | 50 | 5 | alle 12 Etappen (124) |
+| `CoinPack6` | Vulkan-Pack | 4 Mio. Münzen (C2, vorher 6 Mio.) | 10 | 30 | 4 | bis Eiszeit II (119) |
+| `CoinPack7` | Meteor-Pack | 12 Mio. Münzen (C2, vorher 20 Mio.) | 12 | 50 | 5 | alle 12 Etappen (124) |
 | `SmallPack` | Kleines Fossil-Pack | 250 Fossilien | 3 | 100 | 2 | 1 offene Etappe nach Wahl |
 | `BigPack` | Grosses Fossil-Pack | 1'200 Fossilien | 5 | 400 | 3 | 1 offene Etappe nach Wahl |
 | `MegaPack` | Mega-Fossil-Pack | 5'000 Fossilien | 10 | 1'000 | 5 | 1 offene Etappe nach Wahl |
@@ -1249,7 +1249,7 @@ Abschnitt 14, „Packs (Welle B)“.
 - **Glück** beim Öffnen = eigenes Gesamtglück × `luckMultiplier` (Obergrenze `Luck.maxTotalLuck` × 100), wirkt nur auf
   die Seltenheit. Packs zählen nicht als Glücks-Zug.
 - **Deckel-Faktor** (`capMultiplier`): hebt im Pack die Deckel von Legendär, Mythisch, Secret (`packCapRarities`).
-  Mythisch 1 % → bis 5 %, Secret 0,025 % → bis 0,125 %, Legendär 0,7 % → bis 3,5 %. Summe aller Deckel
+  Mythisch 1 % → bis 5 %, Secret 0,025 % → bis 0,125 % (C2: 0,033 % → bis 0,167 %), Legendär 0,7 % → bis 3,5 %. Summe aller Deckel
   (Ungewöhnlich bis Secret) bei ×5: 68,6 % (unter `maxNonCommonShare` 0,9). Grund: Mythisch und Secret liegen ab ca. 30'000–40'000 Glück am
   Deckel; späte Durchgänge haben so viel Glück ohnehin. Ohne eigenen Deckel wären die Stufen 4–7 nur „mehr Karten“.
   Löst auch 15.4 Punkt 1 (Kleines Fossil-Pack war pro Fossil das beste).
@@ -1277,6 +1277,8 @@ Gratis-Ziehen; Packs kosten Münzen, die mit jedem Rebirth verfallen. Hebel `Pac
 sperrt eine Stufe, bis ihre `maxStage` im Durchgang offen ist (Notice `portalLocked`, Shop `locked`/`lockedText`).
 
 ### 19.4 Preisregel und Simulation (Kurz, 30 Min./Tag, mit Rebirth)
+
+Stand Welle B (Stufe 6/7 noch 6 / 20 Mio., Rebirth `linear` 0,3, Secret-Deckel 1 zu 4'000). Neue Zahlen: Abschnitt 20.
 
 Regel: die nächste Stufe wird etwa zur Halbzeit eines Durchgangs leistbar; die oberste erst nach vielen Rebirths oder
 mit hochseltenen Pets. Münzen zur Halbzeit eines Durchgangs (ohne Pack-Käufe):
@@ -1316,3 +1318,107 @@ Migration, Produkt-IDs und UI; Designer-Entscheid, welche Packs als Bündel.
 3. Simulation: Siegquote fest, Packs verkürzen die Durchgänge dort nicht. Öffnungszeit der Packs nicht eingerechnet.
 4. Saison-Pass darf keine Münzen-Packs vergeben (würde 0 Fossilien gutschreiben).
 5. Preise sind OFFEN (`Config/OPEN_VALUES.md`). Hebel: Preis-Faktor je Stufe, `capMultiplier`, `luckMultiplier`.
+
+## 20. Welle C: Balancing-Prüfung (Agent C2, 08.12.2026)
+
+Simulation `python -I tools/sim/progression.py --write-doc` (Abschnitt 14) nach den Änderungen unten. Vergleich mit
+dem Lauf vom Vormittag (Welle B). Varianten einzeln gerechnet (Kopie des Projekts, nur Config geändert): Rebirth-Preis
+`linear` 0,4 und 0,5, Secret `oneIn` 100 Mio., Secret-Deckel 1 zu 3'000, Packs 4/12 Mio. und Kombinationen.
+
+### 20.1 Designer-Ziele gegen die Simulation (Kurz = Haupttyp, mit Rebirth)
+
+| Ziel | Ergebnis | Urteil |
+|---|---|---|
+| Erster Rebirth nach höchstens 15 Min. | 12 Min. (alle Typen) | erfüllt |
+| Die nächsten zunehmend länger | Durchgang 1–10 (Kurz): 12 / 10 / 12 / 21 / 30 / 30 / 32 / 45 / 43 / 60 Min. (vorher 12 / 10 / 12 / 20 / 16 / 20 / 25 / 31 / 42 / 44) | weitgehend erfüllt, siehe 20.4 |
+| Nach 1 Std. gute Sachen, aber noch viel zu tun | 4 Rebirths, offene Etappe Jura II, 4 Legendär (+3 geschenkt), Mythisch 65 %, Secret 2 %, 5,3 Hybride, 104 von 124 Arten; mit Packs Mythisch 82 % | erfüllt |
+| Secret „ein wenig mehr accessible“ | erstes Secret mit Rebirth: Kurz 6,9 → 6,2 Std., Normal 8 → 7,7 Std., Hardcore 8,5 → 8,2 Std.; Secret nach 10 Std. (Kurz) 68 % → 75 %, mit Packs 76 % → 84 % | erfüllt (Ziel 5–10 Std.) |
+| Packs: Stufe 7 zu spät | leistbar (wer spart) 15,1 → 10 Std. Spielzeit (Durchgang 18 → 14); erster Kauf (wer laufend Packs kauft) 37,4 → 20,8 Std. | 4 / 12 Mio. übernommen |
+| Pets gegen Pack-Preise, keine Gelddruckmaschine | Verkaufswert aller Karten höchstens 48 % des Pack-Preises; Pets amortisieren teure Packs nicht (20.5) | erfüllt |
+
+### 20.2 Entscheid Packs: Stufe 6/7 = 4 Mio. / 12 Mio. (Vorschlag B1)
+
+Übernommen (`Config/Economy.luau`, `CoinPack6`/`CoinPack7`). Begründung aus der Simulation:
+
+1. Die Leiter war oben zu steil: Stufe 6 → 7 kostete ×3,3, die Münzen pro Durchgang wachsen aber nur um ×1,25 bis
+   ×1,3 pro Rebirth (19.4: Durchgang 13 → 18 → 24). Ein kaufender Kurz-Spieler sah Stufe 7 erst nach 37,4 Std. Spielzeit (Kalendertag 75), also praktisch nie.
+2. Mit 4 / 12 Mio. bleibt der Faktor ×2 / ×3 (Stufe 5 → 6 → 7) im Rahmen der Leiter (×3–×5 unten, oben flacher, weil
+   die Pets dort die Münzen liefern). Stufe 7 kommt nach 20,8 Std. (Durchgang 19), Stufe 6 nach 11 statt 16,2 Std.
+3. Keine Nebenwirkung früh: bis 3 Std. Spielzeit gleiche Käufe; die Stufen 1–5 sind unverändert. Nach 10 Std. 176
+   statt 190 geöffnete Packs (der Spieler steigt früher auf die teuren, grösseren Packs um).
+4. Packs bleiben ein Münzen-Grab: Verkaufswert Stufe 6/7 bei vollem Glück 1,1 % bzw. 0,6 % des Preises.
+
+### 20.3 Secret: Deckel 1 zu 4'000 → 1 zu 3'000
+
+`Luck.rarityMaxProbability.Secret` 0,00025 → `1 / 3000`. Verglichen mit `Rarities` Secret `oneIn` 150 Mio. → 100 Mio.:
+
+| Variante | erstes Secret ohne Rebirth (Kurz) | erstes Secret mit Rebirth (Kurz / Normal / Hardcore) | Secret nach 10 Std. (Kurz) |
+|---|---|---|---|
+| vorher | 46,9 Std. | 6,9 / 8 / 8,5 Std. | 68 % |
+| `oneIn` 100 Mio. | 31,4 Std. | 6,5 / 7,3 / 7,6 Std. | 69 % |
+| Deckel 1 zu 3'000 (gewählt) | 46,9 Std. | 6,0 / 7,3 / 7,8 Std. (mit linear 0,4: 6,2 / 7,7 / 8,2) | 76 % (75 %) |
+
+Gewählt ist der Deckel, weil er auf dem Hauptweg (Rebirth, hohes Glück, Packs) wirkt und Secret dort spürbar, aber
+moderat häufiger macht. `oneIn` würde vor allem Spieler ohne Rebirth beschleunigen (−33 %) und verschiebt alle Chancen
+bei kleinem Glück. Am Deckel gibt Gratis-Ziehen etwa 1 Secret pro 5 statt 7 Std. Spielzeit. Packs heben den Deckel
+mit `capMultiplier` mit an (Meteor-Pack 1 zu 600 statt 1 zu 800 pro Karte). Summe der Deckel bleibt weit unter
+`maxNonCommonShare`.
+
+### 20.4 Rebirth-Preis: linear 0,3 → 0,4
+
+`Config/Rebirth.luau` `price.linear`. Preise 150 / 230 / 310 / 420 / 530 / 660 / 810 / 980 / 1'170 / 1'380 (vorher
+150 / 210 / 280 / 360 / 450 / 550 / 670 / 800 / 940 / 1'110). Durchgänge (Minuten):
+
+| Variante | Kurz 1–10 | Normal 1–10 | Hardcore 1–10 | Rebirths Tag 1 / 7 / 30 / 90 (Kurz) |
+|---|---|---|---|---|
+| linear 0,3 (vorher) | 12 / 10 / 12 / 20 / 16 / 20 / 25 / 31 / 42 / 44 | 12 / 10 / 12 / 28 / 35 / 38 / 29 / 60 / 39 / 84 | 12 / 10 / 12 / 28 / 35 / 43 / 52 / 60 / 72 / 58 | 2 / 9 / 17 / 25 |
+| linear 0,4 (gewählt) | 12 / 10 / 12 / 21 / 30 / 30 / 32 / 45 / 43 / 60 | 12 / 10 / 12 / 33 / 41 / 37 / 66 / 57 / 90 / 72 | 12 / 10 / 12 / 33 / 41 / 51 / 66 / 78 / 78 / 84 | 2 / 8 / 16 / 23 |
+| linear 0,5 | 12 / 11 / 12 / 20 / 30 / 30 / 43 / 47 / 60 / 60 | 12 / 11 / 12 / 37 / 47 / 27 / 72 / 56 / 102 / 102 | 12 / 11 / 12 / 37 / 47 / 60 / 72 / 90 / 72 / 126 | 2 / 8 / 15 / 22 |
+
+0,4 beseitigt die grosse Delle beim Haupttyp (Durchgang 5: 16 Min. nach 20) und glättet Hardcore; 0,5 glättet Kurz
+noch etwas mehr, macht Normal aber unruhiger und kostet mehr Rebirths. Kleine Korrektur (ein Wert, Preise +10 % bis
++25 %), darum direkt gesetzt.
+
+Bleibt (kein Preis-Thema, nicht geändert):
+
+- **Durchgang 2 ist kürzer als Durchgang 1** (10 statt 12 Min.). Grund: die Spielzeit-Belohnungen nach 15 und 25 Min.
+  (100 und 300 Fossilien, Gratis-Dinos) fallen in den 2. Durchgang, und das Lexikon bleibt. Auch linear 0,5 ändert das
+  kaum (11 Min.). Hebel, falls gewünscht: Belohnung 15 Min. später oder kleiner (Designer-Entscheid, Spielzeit-Plan).
+- **Normal und Hardcore springen** (z. B. 66 → 57 → 90 Min.). Vermutlicher Grund: Sitzungsgrenze (2 bzw. 6 Std. pro
+  Tag) und die Spielzeit-Belohnungen am Tagesanfang; im Spiel mit echten Sitzungen verwischt das.
+
+### 20.5 Pets gegen Pack-Preise
+
+Verkaufswert aller Karten eines Münzen-Packs bei vollem Glück (Erwartungswert, Varianten-Faktor im Mittel ×1,33 eingerechnet;
+19.4 nennt die Werte ohne Varianten):
+
+| Stufe | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|
+| Preis | 7'500 | 40'000 | 150'000 | 500'000 | 2 Mio. | 4 Mio. | 12 Mio. |
+| Verkaufswert | 3'577 | 4'770 | 8'800 | 13'965 | 27'700 | 45'975 | 68'791 |
+| Anteil am Preis | 48 % | 12 % | 5,9 % | 2,8 % | 1,4 % | 1,1 % | 0,6 % |
+
+- Kein Kreislauf Münzen → Pack → Münzen: jedes Pack verliert mehr als die Hälfte, ab Stufe 2 fast alles.
+- Pets aus Packs: Meteor-Pack 12 Karten × 1 zu 600 = 2 % Secret pro Pack, also im Mittel 600 Mio. Münzen pro Secret.
+  Ein Secret-Pet (2'500 Münzen/s, Level 1) verdient im Durchgang (ca. 1,5 Std.) gut 13 Mio. und verfällt beim
+  Rebirth mit dem Dino. Mythisch: 0,6 pro Meteor-Pack, also 20 Mio. pro Mythisch-Pet (250/s = 0,9 Mio. pro Std.).
+  Pets zahlen teure Packs nicht zurück; sie beschleunigen nur das Sparen auf die nächste Stufe.
+- Münzen-Fluss (Kurz nach 10 Std.): ca. 270'000 Münzen pro Spielminute, davon 72 % Pets (3'300/s). Ein Meteor-Pack
+  alle 45 Min. Spielzeit, im späten Spiel gewollt. Risiko AFK-Makro: `docs/systeme/Sicherheit.md` S15 (offen).
+
+### 20.6 Geänderte Werte
+
+| Wert | vorher | neu | Datei |
+|---|---|---|---|
+| Secret-Deckel pro Karte | 0,00025 (1 zu 4'000) | 1 / 3000 (1 zu 3'000) | `Config/Luck.luau` (`rarityMaxProbability`) |
+| Vulkan-Pack (Stufe 6) | 6'000'000 Münzen | 4'000'000 Münzen | `Config/Economy.luau` (`CoinPack6`) |
+| Meteor-Pack (Stufe 7) | 20'000'000 Münzen | 12'000'000 Münzen | `Config/Economy.luau` (`CoinPack7`) |
+| Rebirth-Preis `linear` | 0,3 | 0,4 | `Config/Rebirth.luau` (`price`) |
+
+### 20.7 Offene Punkte
+
+1. Durchgang 2 kürzer als Durchgang 1 (20.4): Spielzeit-Plan, Designer-Entscheid.
+2. Glück pro Sieg 1'000 bleibt offene Designer-Frage (nicht geändert).
+3. Pet-Münzen bei AFK-Makro (Sicherheit S15): Entscheid offen; der Vorschlag „Spielhandlung in den letzten 10 Min.“
+   ändert die Simulation nicht (sie rechnet nur aktive Spielzeit).
+4. Simulation: Siegquote fest, Pack-Öffnungszeit nicht eingerechnet (wie 19.6).

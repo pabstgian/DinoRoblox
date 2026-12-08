@@ -125,6 +125,10 @@ local function sanitize(data: any, notes: { string })
 		if dino.locked ~= true then
 			dino.locked = nil
 		end
+		-- Sicherheit C2 08.12.2026: Herkunft "Handel" (nur true oder nil)
+		if dino.traded ~= true then
+			dino.traded = nil
+		end
 		-- Handels-Sperre nur behalten, wenn es den offenen Handel noch gibt.
 		if dino.tradeId ~= nil and (type(dino.tradeId) ~= "string" or data.pendingTrades[dino.tradeId] == nil) then
 			dino.tradeId = nil

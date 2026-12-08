@@ -54,7 +54,7 @@ Das Profil (`Types/Profile.luau`):
 | Feld | Inhalt |
 |---|---|
 | `schemaVersion` | Version des Schemas (aktuell 1). Neue Felder mit Standardwert (`battle.daily`, `playtime`, `mailbox`) ergänzt `reconcile` beim Laden, ohne neue Version; `sanitize` räumt sie auf |
-| `dinos` | Sammlung: `uid -> DinoInstance` (`uid`, `dinoId`, `variant`, `level`, `xp`, `fossilized`, `isHybrid`, `obtainedAt`, `locked?`, `tradeId?`) |
+| `dinos` | Sammlung: `uid -> DinoInstance` (`uid`, `dinoId`, `variant`, `level`, `xp`, `fossilized`, `isHybrid`, `obtainedAt`, `locked?`, `tradeId?`, `traded?`) |
 | `inventorySlots` | Anzahl Inventarplätze (schrumpft nie) |
 | `team` | bis zu 3 uids |
 | `companions`, `companionSlots` | Begleiter-uids und Anzahl Slots |
@@ -80,6 +80,10 @@ Zwei Sperren pro Dino, die nichts miteinander zu tun haben:
 - `locked = true`: vom **Spieler** gesetzter Schutz (Favorit). Nicht verkaufbar, nicht handelbar.
 - `tradeId = "<Trade-ID>"`: vom **Dienst** gesetzt, solange der Dino in einem laufenden Handel steckt.
   Solange gesetzt, lässt sich der Dino nicht entfernen, nicht leveln und nicht neu ins Team setzen.
+
+Herkunft (Sicherheit C2 08.12.2026): `traded = true` setzt `ProfileOps.applyTrade` bei jedem Dino, den ein Spieler über
+den Handel bekommt. Getauschte Dinos zählen nicht für die Bestenlisten "Seltenster Dino" und das Wochen-Level
+(`docs/systeme/Sicherheit.md` S13). Sonst keine Wirkung. Fehlt das Feld, ist der Dino selbst erhalten.
 
 Die **uid** eines Dinos erzeugt immer der Server (32 Hex-Zeichen aus einer GUID). Sie bleibt beim
 Handel gleich. Der Client kann keine uid erfinden.

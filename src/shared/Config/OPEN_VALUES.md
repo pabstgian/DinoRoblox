@@ -347,7 +347,7 @@ Begründung und Sim `docs/balancing.md` 19, UI-Spec `docs/systeme/Draw.md` 6.
 
 | Wert | Standard | Datei |
 |---|---|---|
-| Münzen-Packs Preis | Stufe 1–7: 7'500 / 40'000 / 150'000 / 500'000 / 2 Mio. / 6 Mio. / 20 Mio. Münzen (×3–×5 je Stufe) | `Economy.luau` (`packs`, `priceCoins`) |
+| Münzen-Packs Preis | Stufe 1–7: 7'500 / 40'000 / 150'000 / 500'000 / 2 Mio. / 4 Mio. / 12 Mio. Münzen (Stufe 6/7 Welle C, vorher 6 / 20 Mio.) | `Economy.luau` (`packs`, `priceCoins`) |
 | Münzen-Packs Karten | 3 / 4 / 5 / 6 / 8 / 10 / 12 | `Economy.luau` (`cardCount`) |
 | Münzen-Packs Glück | ×3 / 5 / 8 / 12 / 20 / 30 / 50 | `Economy.luau` (`luckMultiplier`) |
 | Münzen-Packs Deckel | ×1 / 1 / 1,5 / 2 / 3 / 4 / 5 für Legendär, Mythisch, Secret | `Economy.luau` (`capMultiplier`, `packCapRarities`) |
@@ -360,8 +360,8 @@ Begründung und Sim `docs/balancing.md` 19, UI-Spec `docs/systeme/Draw.md` 6.
 
 Offen dazu:
 - Robux-Pack-Bündel nicht gebaut (`ProcessReceipt` darf nicht warten). Entwurf „Pack-Guthaben“ in balancing 19.5.
-- Meteor-Pack (Stufe 7) kommt für Kurz erst ab Durchgang 24 zur Halbzeit (ca. 31 Std. Spielzeit). Früher: Preis
-  Stufe 6/7 senken (z. B. 4 Mio. / 12 Mio.).
+- ~~Meteor-Pack (Stufe 7) kommt für Kurz erst ab Durchgang 24 zur Halbzeit (ca. 31 Std. Spielzeit). Früher: Preis
+  Stufe 6/7 senken (z. B. 4 Mio. / 12 Mio.).~~ Erledigt Welle C (C2): 4 Mio. / 12 Mio., Abschnitt unten.
 - Bestenliste zählt auch geschenkte Packs (eine Zeile in `performPackOpen`, falls nur Käufe zählen sollen).
 
 ## Welle B: Bestenlisten und Wochen-Champion (Designer-Entscheid 08.12.2026, Agent B2)
@@ -381,3 +381,22 @@ Doku `docs/systeme/Leaderboards.md`. Alle Werte in `Config/Leaderboards.luau` (H
 | Schreiben | 300 s pro Slot (vorher 180), 10 pro 5-s-Takt (vorher 6), Merker ins Profil alle 30 s | `write.minIntervalSeconds`, `maxWritesPerTick`, `persistSeconds` |
 | Plätze pro Liste | 50 (vorher 100), Wochen-Anzeige 10 | `topCount`, `weekly.displayCount` |
 | Halle | 9 Tafeln in zwei Reihen (5 + 4), 10 × 12 Studs, Abstand 11, Breite 57; Name der Zone auf 40 Studs | `Lobby.luau` (`boards.perRow`, `compactSize`, `compactSpacing`, `rowGap`, Zone `labelHeight`) |
+
+## Welle C: Balancing und Sicherheit (08.12.2026, Agent C2)
+
+Begründung und Sim `docs/balancing.md` 20, Sicherheit `docs/systeme/Sicherheit.md` 4d.
+
+| Wert | vorher | Standard (neu) | Datei |
+|---|---|---|---|
+| Secret-Deckel pro Karte | 0,00025 (1 zu 4'000) | 1 / 3000 (1 zu 3'000) | `Luck.luau` (`rarityMaxProbability`) |
+| Vulkan-Pack (Stufe 6) | 6'000'000 Münzen | 4'000'000 Münzen | `Economy.luau` (`CoinPack6.priceCoins`) |
+| Meteor-Pack (Stufe 7) | 20'000'000 Münzen | 12'000'000 Münzen | `Economy.luau` (`CoinPack7.priceCoins`) |
+| Rebirth-Preis `linear` | 0,3 (150 / 210 / 280 / 360 / 450 ...) | 0,4 (150 / 230 / 310 / 420 / 530 ...) | `Rebirth.luau` (`price`) |
+| "Meiste Kämpfe" zählt | alle Kämpfe (`battle.wins + battle.losses`) | nur belohnte Kämpfe (`stats.rewardedBattles`) | `Leaderboards.luau` (`battles.statKey`) |
+| Siegquote zählt | alle Siege / alle Kämpfe | belohnte Siege / (belohnte Siege + alle Niederlagen) | `LeaderboardService/Scores.luau` |
+| "Seltenster Dino", Wochen-Level | alle Dinos im Besitz | ohne getauschte Dinos (`dino.traded`) | `LeaderboardService/Scores.luau` (`ownedBest`) |
+
+Offen dazu:
+- AFK-Makro für Pet-Münzen (Sicherheit S15): Entscheid fehlt, Vorschlag „Spielhandlung in den letzten 10 Min.“.
+- Durchgang 2 (10 Min.) kürzer als Durchgang 1 (12 Min.), Grund Spielzeit-Belohnungen 15/25 Min. (balancing 20.4).
+- Glück pro Sieg 1'000 bleibt offene Designer-Frage (nicht angefasst).

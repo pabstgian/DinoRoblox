@@ -63,7 +63,7 @@ local list: { BoardDef } = {
 	{
 		id = "RarestDino",
 		displayName = "Seltenster Dino",
-		description = "Der seltenste Dino, den du je besessen hast: zuerst die Seltenheit, dann die Variante, Hybride bekommen einen kleinen Bonus. Bleibt auch nach dem Rebirth.",
+		description = "Der seltenste Dino, den du je besessen hast: zuerst die Seltenheit, dann die Variante, Hybride bekommen einen kleinen Bonus. Getauschte Dinos zählen nicht. Bleibt auch nach dem Rebirth.",
 		unitLabel = "Punkte",
 		storeName = "DinoLB_RarestDino_v1",
 		weekly = "peak",
@@ -83,7 +83,7 @@ local list: { BoardDef } = {
 	{
 		id = "WinRate",
 		displayName = "Beste Siegquote",
-		description = "Anteil gewonnener Kämpfe in Promille (1000 = alle gewonnen). Zählt erst ab 50 Kämpfen, in der Wochen-Liste ab 50 Kämpfen in dieser Woche.",
+		description = "Anteil gewonnener Kämpfe in Promille (1000 = alle gewonnen). Siege ohne Belohnung zählen nicht, jede Niederlage zählt. Zählt erst ab 50 Kämpfen, in der Wochen-Liste ab 50 Kämpfen in dieser Woche.",
 		unitLabel = "‰",
 		storeName = "DinoLB_WinRate_v1",
 		weekly = "rate",
@@ -93,7 +93,7 @@ local list: { BoardDef } = {
 	{
 		id = "Battles",
 		displayName = "Meiste Kämpfe",
-		description = "Alle Kämpfe mit Wertung (Siege und Niederlagen). Freundeskämpfe zählen nicht.",
+		description = "Kämpfe mit Belohnung (Siege und Niederlagen). Freundeskämpfe, Aufgeben, Untätigkeit und Kämpfe über dem Tageslimit zählen nicht.",
 		unitLabel = "Kämpfe",
 		storeName = "DinoLB_Battles_v1",
 		weekly = "delta",
@@ -121,7 +121,7 @@ local list: { BoardDef } = {
 	{
 		id = "Level",
 		displayName = "Höchstes Dino-Level",
-		description = "Das höchste Level, das ein Dino des Spielers je erreicht hat. Wochen-Liste: höchstes Level eines Dinos im Besitz in dieser Woche.",
+		description = "Das höchste Level, das ein Dino des Spielers je erreicht hat. Wochen-Liste: höchstes Level eines Dinos im Besitz in dieser Woche (getauschte Dinos zählen nicht).",
 		unitLabel = "Level",
 		storeName = "DinoLB_Level_v1",
 		weekly = "peak",
@@ -175,6 +175,17 @@ Leaderboards.wins = {
 }
 
 --[[
+	"Meiste Kämpfe" (Sicherheit C2 08.12.2026): zählt nur Kämpfe MIT Belohnung (Sieg oder Niederlage). BattleService
+	erhöht profile.stats[statKey]. Nicht gezählt: Aufgabe/Verlassen/Untätigkeit ohne Belohnung, Kämpfe über den
+	Tagesgrenzen, Freundeskämpfe. Grund: zwei Konten, die abwechselnd sofort aufgeben, füllten sonst die Wochen-Liste.
+	Alter Spielstand ohne Zähler: battle.wins + battle.losses, bis BattleService den Zähler anlegt.
+	"Beste Siegquote" nutzt die belohnten Siege (wins.statKey) und ALLE Niederlagen.
+]]
+Leaderboards.battles = {
+	statKey = "rewardedBattles",
+}
+
+--[[
 	"Seltenster Dino" (Welle B 08.12.2026). Punktzahl eines Dinos:
 
 	    Seltenheit.order × rarityFactor + Variante.order × variantFactor + (Hybrid ? hybridBonus : 0)
@@ -196,6 +207,7 @@ Leaderboards.rarest = {
 
 --- "Beste Siegquote" (Welle B 08.12.2026): Promille = floor(1000 × Siege / Kämpfe). Unter der Mindestzahl Kämpfe
 --- ist der Wert 0 (der Spieler steht nicht in der Liste). Kämpfe = battle.wins + battle.losses (ohne Freundeskämpfe).
+--- Sicherheit C2 08.12.2026: Siege = nur belohnte Siege (wins.statKey), Kämpfe = belohnte Siege + alle Niederlagen.
 Leaderboards.winRate = {
 	minBattles = 50,
 	--- Wochen-Liste: Mindestzahl Kämpfe IN DIESER WOCHE.

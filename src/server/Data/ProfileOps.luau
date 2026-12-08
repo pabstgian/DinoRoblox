@@ -1507,6 +1507,10 @@ function ProfileOps.applyTrade(profile: Profile, tradeId: string, incoming: { an
 				fossilized = source.fossilized == true,
 				isHybrid = source.isHybrid == true,
 				obtainedAt = now,
+				-- Sicherheit C2 08.12.2026: Herkunft "Handel". Getauschte Dinos zählen nicht für "Seltenster Dino"
+				-- und "Höchstes Dino-Level" (LeaderboardService/Scores.ownedBest): sonst reicht eine Gruppe einen
+				-- Secret-Dino herum und füllt die Wochen-Liste (Gleichstand = alle Wochen-Champion).
+				traded = true,
 			}
 			insertDino(profile, dino)
 		end

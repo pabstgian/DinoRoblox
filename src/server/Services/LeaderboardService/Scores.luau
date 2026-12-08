@@ -8,7 +8,9 @@
 	  RarestDino  Höchstwert "Seltenster Dino" (stats.bestRarityScore oder bester Dino im Besitz), Welle B 08.12.2026
 	  Coins       profile.stats.coinsEarned (alle je verdienten Münzen), Welle B 08.12.2026
 	  WinRate     Promille Siege / Kämpfe, 0 unter winRate.minBattles, Welle B 08.12.2026
-	  Battles     battle.wins + battle.losses, Welle B 08.12.2026
+	              (Sicherheit C2: nur belohnte Siege, alle Niederlagen)
+	  Battles     profile.stats.rewardedBattles (nur belohnte Kämpfe, Sicherheit C2 08.12.2026;
+	              alter Spielstand: battle.wins + battle.losses), Welle B 08.12.2026
 	  Packs       profile.stats.packsOpened, Welle B 08.12.2026
 	  Collection  Summe der Kartenwerte aller VERSCHIEDENEN Karten im Besitz (siehe unten)
 	  Level       profile.stats.highestLevel
@@ -52,6 +54,8 @@ local defaultVariantFactor: number = Settings.collection.defaultVariantFactor
 local topN: number = Settings.collection.topN
 --- Fehler-Runde C: Zähler der belohnten Siege (Config/Leaderboards.wins.statKey).
 local winsStatKey: string = (type(Settings.wins) == "table" and Settings.wins.statKey) or "rewardedWins"
+--- Sicherheit C2 08.12.2026: Zähler der belohnten Kämpfe (Config/Leaderboards.battles.statKey).
+local battlesStatKey: string = (type(Settings.battles) == "table" and Settings.battles.statKey) or "rewardedBattles"
 
 --- Macht aus irgendeiner Zahl einen gültigen Bestenlisten-Wert (ganz, nicht negativ, endlich, begrenzt).
 function Scores.sanitize(value: any): number
@@ -142,15 +146,38 @@ local function statOf(profile: any, key: string): number
 	return if type(value) == "number" and value == value then value else 0
 end
 
---- Siege und Kämpfe mit Wertung (battle.wins + battle.losses, ohne Freundeskämpfe). Welle B 08.12.2026.
+--[[
+	Siege und Kämpfe für die Siegquote. Welle B 08.12.2026, Sicherheit C2 08.12.2026: Siege = nur belohnte Siege
+	(Scores.winsValue), Niederlagen = alle (battle.losses; Aufgeben und Untätigkeit zählen als Niederlage, Aufgeben
+	schützt die Quote also nicht). Kämpfe = Siege + Niederlagen. Vorher zählte jeder Sieg: ein Zweitkonto, das sofort
+	aufgibt, brachte 1000 ‰ und damit den Wochen-Champion. Freundeskämpfe zählen nie.
+]]
 function Scores.battleCounts(profile: any): (number, number)
 	local battle = profile.battle
 	if type(battle) ~= "table" then
 		return 0, 0
 	end
-	local wins = Scores.sanitize(battle.wins)
+	local wins = Scores.winsValue(profile)
 	local losses = Scores.sanitize(battle.losses)
 	return wins, wins + losses
+end
+
+--[[
+	"Meiste Kämpfe" (Sicherheit C2 08.12.2026): nur belohnte Kämpfe, Sieg oder Niederlage (profile.stats[battles.statKey],
+	BattleService). Unbelohnte (Aufgabe/AFK, Tagesgrenzen) zählen nicht, sonst füllen zwei Konten, die abwechselnd
+	sofort aufgeben, die Wochen-Liste. Alter Spielstand ohne Zähler: battle.wins + battle.losses.
+]]
+function Scores.battlesValue(profile: any): number
+	local stats = profile.stats
+	local counted = if type(stats) == "table" then stats[battlesStatKey] else nil
+	if type(counted) == "number" then
+		return Scores.sanitize(counted)
+	end
+	local battle = profile.battle
+	if type(battle) ~= "table" then
+		return 0
+	end
+	return Scores.sanitize(Scores.sanitize(battle.wins) + Scores.sanitize(battle.losses))
 end
 
 --- Siegquote in Promille (floor), 0 unter `minBattles` Kämpfen. Welle B 08.12.2026.
@@ -162,6 +189,9 @@ function Scores.winRate(wins: number, battles: number, minBattles: number): numb
 end
 
 --- Bester Dino im Besitz ("Seltenster Dino") und höchstes Level im Besitz. Welle B 08.12.2026.
+--- Sicherheit C2 08.12.2026: getauschte Dinos (dino.traded, ProfileOps.applyTrade) zählen nicht. Sonst kann eine
+--- Gruppe einen Secret- oder Max-Level-Dino reihum tauschen: jeder hätte den Höchstwert, und bei Gleichstand gewinnen
+--- alle (bis zu 10) den Wochen-Champion. Gezogen, Pack, Fusion, Geschenk und Abhol-Fach zählen weiter.
 function Scores.ownedBest(profile: any): (number, number)
 	local dinos = profile.dinos
 	if type(dinos) ~= "table" then
@@ -170,7 +200,7 @@ function Scores.ownedBest(profile: any): (number, number)
 	local best = 0
 	local level = 0
 	for _, dino in dinos do
-		if type(dino) == "table" and type(dino.dinoId) == "string" then
+		if type(dino) == "table" and type(dino.dinoId) == "string" and dino.traded ~= true then
 			local score = Settings.rarestScore(GameData.getRarity(dino.dinoId), dino.variant, dino.isHybrid == true)
 			if score > best then
 				best = score
@@ -204,7 +234,7 @@ function Scores.snapshot(profile: any): Snapshot
 			RarestDino = rarest,
 			Coins = Scores.sanitize(statOf(profile, Settings.statKeys.coinsEarned)),
 			WinRate = Scores.winRate(wins, battles, Settings.winRate.minBattles),
-			Battles = Scores.sanitize(battles),
+			Battles = Scores.battlesValue(profile), -- Sicherheit C2 08.12.2026: nur belohnte Kämpfe
 			Packs = Scores.sanitize(statOf(profile, Settings.statKeys.packsOpened)),
 			Collection = Scores.collectionValue(profile),
 			Level = Scores.sanitize(statOf(profile, "highestLevel")),

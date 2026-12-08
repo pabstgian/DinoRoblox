@@ -363,3 +363,14 @@ Ungetestet in Studio.
 | Trophäen | `WeeklyChampion_<ID>_<Woche>` (eine pro Gewinn) | Grenze 500 pro Profil |
 | `LobbyService/BoardHall` + `Config/Lobby` | 9 Tafeln in zwei Reihen (`boards.perRow` 5, `compactSize` 10×12, `compactSpacing` 11, `rowGap` 2.2), `accent` für die neuen IDs, Zone `Leaderboards.labelHeight` 40 | Tafel-Attribut `BoardId`, Tag `LobbyBoard` wie bisher |
 | Client (UI-Agent) | Menü: Umschalter Allzeit/Woche, Wochen-Kopf (`label`, Countdown `endsAt`, `rewardText`), Vorwochen-Gewinner; Wert `entry.display or Zahl` (Menü und `LobbyController/Boards.luau`) | `docs/systeme/Leaderboards.md`, Abschnitt "UI-Spezifikation" |
+
+# Ergänzungen Welle C: Sicherheit (08.12.2026, Agent C2)
+
+Befunde und Begründung: `docs/systeme/Sicherheit.md` Abschnitt 4d (S13, S14). Ungetestet in Studio.
+
+| Wer | Was | Hinweis |
+|---|---|---|
+| Profil | `dinos[uid].traded?: boolean` (nur `true` oder fehlt): Dino kam über den Handel (`ProfileOps.applyTrade`); `stats.rewardedBattles` (belohnte Kämpfe, `BattleService`) | ohne Schema-Version (`Migrations.sanitize` räumt `traded` auf) |
+| `Config/Leaderboards` | `Leaderboards.battles = { statKey = "rewardedBattles" }`; Texte von `RarestDino`, `WinRate`, `Battles`, `Level` nennen die neuen Regeln | Client zeigt `description` unverändert an |
+| `LeaderboardService/Scores` | `ownedBest` ohne getauschte Dinos (Woche "Seltenster Dino"/"Level", `stats.bestRarityScore`); `battleCounts` = (belohnte Siege, belohnte Siege + alle Niederlagen); neu `battlesValue(profile)` für "Meiste Kämpfe" | nur innerhalb des Dienstes |
+| `BattleService` | `countLeaderboardBattle(player, rewarded)` nach jedem verbuchten Ergebnis (`countsForRecord`) | lokal, kein neuer Vertrag |

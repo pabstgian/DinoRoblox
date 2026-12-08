@@ -187,7 +187,7 @@ Luck.maxLuck = {
 	  maxBoostProduct 0 = aus. > 0: gamepass × playtimeBoost × potion × maxLuck × server × event höchstens so viel.
 	                  Aus, weil der Deckel pro Karte über rarityMaxProbability läuft (Designer-Vorgabe).
 	Beispiel alles gekauft und aktiv: 3 × 2 × 10 × 2 × 5 = ×600 auf das Grundglück; ab Glück ~150'000 liegt auch
-	Secret am Deckel (1 zu 4'000, ab ~37'500), Mythisch schon ab ~30'000 (1 zu 100). OFFEN, Standardwerte.
+	Secret am Deckel (1 zu 3'000, ab ~50'000), Mythisch schon ab ~30'000 (1 zu 100). OFFEN, Standardwerte.
 ]]
 Luck.stacking = {
 	order = {
@@ -253,13 +253,16 @@ Luck.rarityExponent = {
 --- Deckel auch beim Gratis-Ziehen. Der Secret-Deckel hält Secret dann selten (Anzeige "1 zu N (Höchstwert)",
 --- Luck.formatOneIn mit capped). Secret 0.001 -> 0.00025: erstes Secret nach 5–10 Std. (Kurz, ohne Käufe), danach
 -- auch bei riesigem Glück höchstens 1 zu 4'000 (Gratis-Ziehen: etwa 1 Secret pro 7 Std. Spielzeit). docs/balancing.md 17.
+--- Balancing C2 08.12.2026 (Designer: Secret "ein wenig mehr accessible", docs/balancing.md 20): Deckel 0.00025 ->
+--- 1 / 3000. Wirkt erst bei hohem Glück (Rebirth-Lauf, Packs): erstes Secret mit Rebirth Kurz 6,9 -> 6,2 Std.,
+--- Secret nach 10 Std. 68 % -> 75 %; am Deckel etwa 1 Secret pro 5 Std. Gratis-Ziehen. Ohne Rebirth unverändert.
 Luck.rarityMaxProbability = {
 	Uncommon = 0.30,
 	Rare = 0.25,
 	Epic = 0.05, -- höchstens 1 zu 20
 	Legendary = 0.007, -- höchstens 1 zu 143
 	Mythic = 0.01, -- höchstens 1 zu 100
-	Secret = 0.00025, -- höchstens 1 zu 4'000 (mega fast-paced 08.12.2026, vorher 0.001)
+	Secret = 1 / 3000, -- höchstens 1 zu 3'000 (C2 08.12.2026, vorher 0.00025 = 1 zu 4'000; davor 0.001)
 } :: { [string]: number }
 
 --- Sicherung: höchster Gesamtanteil aller Seltenheiten ausser Common.

@@ -12,13 +12,13 @@ OrderedDataStore pro Woche, Belohnung "Wochen-Champion", Abschnitt "Wochen-Liste
 | ID | Anzeige | Allzeit-Wert | Quelle im Profil | OrderedDataStore | Wochenwert |
 |---|---|---|---|---|---|
 | `Wins` | Meiste Siege | belohnte Siege (Fehler-Runde C) | `stats.rewardedWins` (Ersatz: `battle.wins`) | `DinoLB_Wins_v1` | Zuwachs (`delta`) |
-| `RarestDino` | Seltenster Dino | Punktzahl des seltensten je besessenen Dinos | `stats.bestRarityScore` (neu) | `DinoLB_RarestDino_v1` | bester Dino im Besitz in der Woche (`peak`) |
+| `RarestDino` | Seltenster Dino | Punktzahl des seltensten je besessenen Dinos (ohne getauschte, C2) | `stats.bestRarityScore` (neu) | `DinoLB_RarestDino_v1` | bester Dino im Besitz in der Woche, ohne getauschte (`peak`) |
 | `Coins` | Meiste Münzen | alle je verdienten Münzen | `stats.coinsEarned` (neu) | `DinoLB_Coins_v1` | Zuwachs (`delta`) |
-| `WinRate` | Beste Siegquote | Promille Siege/Kämpfe, ab 50 Kämpfen | `battle.wins`, `battle.losses` | `DinoLB_WinRate_v1` | Quote der Woche, ab 50 Kämpfen in der Woche (`rate`) |
-| `Battles` | Meiste Kämpfe | Kämpfe mit Wertung | `battle.wins + battle.losses` | `DinoLB_Battles_v1` | Zuwachs (`delta`) |
+| `WinRate` | Beste Siegquote | Promille Siege/Kämpfe, ab 50 Kämpfen | `stats.rewardedWins`, `battle.losses` (C2) | `DinoLB_WinRate_v1` | Quote der Woche, ab 50 Kämpfen in der Woche (`rate`) |
+| `Battles` | Meiste Kämpfe | Kämpfe mit Belohnung (C2) | `stats.rewardedBattles` | `DinoLB_Battles_v1` | Zuwachs (`delta`) |
 | `Packs` | Meiste Packs | geöffnete Packs | `stats.packsOpened` (B1, DrawService) | `DinoLB_Packs_v1` | Zuwachs (`delta`) |
 | `Collection` | Seltenste Sammlung | Sammlungswert (Formel unten) | berechnet aus `dinos`, auch als `stats.rarityScore` | `DinoLB_Collection_v1` | aktueller Wert (`current`) |
-| `Level` | Höchstes Dino-Level | höchstes je erreichtes Level | `stats.highestLevel` | `DinoLB_Level_v1` | höchstes Level im Besitz in der Woche (`peak`) |
+| `Level` | Höchstes Dino-Level | höchstes je erreichtes Level | `stats.highestLevel` | `DinoLB_Level_v1` | höchstes Level im Besitz in der Woche, ohne getauschte (`peak`) |
 | `Rebirths` | Meiste Rebirths | Anzahl Rebirths (07.12.2026) | `rebirth.count` (Ersatz: `stats.rebirths`) | `DinoLB_Rebirths_v1` | Zuwachs (`delta`) |
 
 **Bisherige Listen geprüft (Designer-Auftrag):** alle vier bleiben. `Wins` (Siege) und `Battles` (Fleiss) messen
@@ -75,10 +75,14 @@ Beispiele: Legendär normal 500, Legendär-Hybrid 505, Legendär Gold 510, Mythi
 - **Siegquote** = `floor(1000 × Siege / Kämpfe)` in Promille, Kämpfe = `battle.wins + battle.losses` (Kämpfe mit
   Wertung; Freundeskämpfe zählen nicht). Unter **50 Kämpfen** (`winRate.minBattles`) ist der Wert 0: der Spieler steht
   nicht in der Liste. Wochen-Liste: nur Siege und Kämpfe dieser Woche, ebenfalls ab 50 (`minBattlesWeekly`). Die
-  Mindestzahl verhindert "1 Kampf, 1 Sieg = 100 %". Die Quote nutzt `battle.wins` (alle Siege mit Wertung), nicht
-  die belohnten Siege, damit Zähler und Nenner zusammenpassen. Anzeige als Prozent: `Leaderboards.formatPermille(875)`
+  Mindestzahl verhindert "1 Kampf, 1 Sieg = 100 %". Anzeige als Prozent: `Leaderboards.formatPermille(875)`
   = "87,5 %" (`display` im Payload). Wertebereich 0 bis 1000.
-- **Meiste Kämpfe** = `battle.wins + battle.losses`.
+  **Sicherheit C2 08.12.2026:** Siege = nur belohnte Siege (`stats.rewardedWins`), Kämpfe = belohnte Siege + ALLE
+  Niederlagen (`battle.losses`). Vorher zählte jeder Sieg: ein Zweitkonto, das sofort aufgibt, brachte 1000 ‰.
+  Aufgeben schützt die eigene Quote nicht (die Niederlage zählt). `docs/systeme/Sicherheit.md` S14.
+- **Meiste Kämpfe** = belohnte Kämpfe, Sieg oder Niederlage (`stats.rewardedBattles`, zählt `BattleService`; Sicherheit
+  C2 S14). Aufgeben/Untätigkeit ohne Belohnung und Kämpfe über den Tagesgrenzen zählen nicht. Alter Spielstand ohne
+  Zähler: `battle.wins + battle.losses`, beim nächsten Kampf startet der Zähler dort.
 - **Meiste Münzen** = alle je gutgeschriebenen Münzen (`stats.coinsEarned`), nicht der Kontostand. Begründung: Der
   Kontostand fällt bei jedem Rebirth auf 0 und sinkt bei jedem Pack-Kauf. Als Liste würde er Spieler belohnen, die
   nicht kaufen und nicht rebirthen. `ProfileOps.addCoins` (Kämpfe, Pets, Spielzeit) und `ProfileOps.exchange`
@@ -148,7 +152,7 @@ der Listen.
 | Art | Listen | Wert |
 |---|---|---|
 | `delta` | Wins, Coins, Battles, Packs, Rebirths | Allzeit-Wert minus Startwert (Startwert = Wert beim ersten Sehen in dieser Woche) |
-| `peak` | RarestDino, Level | höchster Wert der Woche von "bester Dino im Besitz" bzw. "höchstes Level im Besitz" |
+| `peak` | RarestDino, Level | höchster Wert der Woche von "bester Dino im Besitz" bzw. "höchstes Level im Besitz" (ohne getauschte Dinos, C2) |
 | `rate` | WinRate | Siege und Kämpfe seit Wochenstart, Quote ab 50 Kämpfen in der Woche |
 | `current` | Collection | aktueller Sammlungswert (nur wer in dieser Woche gespielt hat, steht drin) |
 
@@ -244,10 +248,10 @@ Bruchteil (Gewinner-Eintrag, unten), es gibt keinen Konflikt.)
 - Alle Werte stammen aus dem Profil auf dem Server. Dort entscheiden Kampf, Ziehen, Leveln (`Data.recordBattleResult`, `addDino`, `setDinoProgress`). Der Dienst schreibt ausserdem nie einen Wert, der nicht endlich, nicht ganzzahlig oder grösser als `maxValue` ist.
 - Die Wochen-Belohnung entscheidet nur der gespeicherte Gewinner-Eintrag; Lieferung nur über den Merker im Profil.
 - Rest-Risiko ausserhalb dieses Dienstes: Win-Trading unter Freunden. Der Freundeskampf gibt standardmässig keine Siege/Belohnung (Boss-Notizen, Agent 16); Handel verschiebt nur Besitz (Sammlungswert wandert, entsteht nicht neu).
-- **Rest-Risiko "Seltenster Dino" und Handel:** Ein getauschter Dino zählt für den, der ihn bekommt. Wer einen
-  Secret-Dino im Freundeskreis herumreicht, hebt den Höchstwert aller Beteiligten (Allzeit) und kann so mehrere
-  Plätze der Wochen-Liste füllen. Gewinn: je ein Gold-Legendär. Gegenmittel (nicht gebaut): getauschte Dinos nicht
-  zählen (braucht eine Herkunfts-Markierung am Dino, TradeService/Data).
+- **"Seltenster Dino" und Handel (behoben, Sicherheit C2 08.12.2026, S13):** Getauschte Dinos tragen `traded = true`
+  (`ProfileOps.applyTrade`) und zählen weder für "Seltenster Dino" (Allzeit und Woche) noch für das Wochen-Level
+  (`Scores.ownedBest`). Vorher hob ein im Freundeskreis herumgereichter Secret-Dino den Höchstwert aller Beteiligten,
+  und bei Gleichstand gewannen alle (bis 10) den Wochen-Champion.
 
 ## Remotes (System `Leaderboard`, `ReplicatedStorage.Remotes.Leaderboard`)
 

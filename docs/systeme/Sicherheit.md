@@ -16,6 +16,9 @@ Kurzfassung:
   nur teilweise behebbar, der Rest braucht einen Entscheid.
 - Die grösste offene Baustelle ist das Erspielen von Glück durch abgesprochene Siege und
   Auto-Tipper (S2, S3, S4). Das sind Design- und Config-Fragen, keine Programmierfehler.
+- Welle C (08.12.2026, Abschnitt 4d): Münzen, Verkauf, Packs, Fusion, Pets, Rebirth und Wochen-Champion ohne Weg zum
+  Verdoppeln. Behoben: Wochen-Listen liessen sich mit getauschten Dinos (S13) und Aufgeben-Kämpfen (S14) füllen. Offen
+  (Design): AFK-Farmen der Pet-Münzen mit Makro (S15).
 
 ## 1. Bedrohungsliste
 
@@ -315,7 +318,134 @@ Studio-Checkliste (zusätzlich zu D1–D7):
       Server → Client haben keinen Server-Handler) und spammt `GetBoosts` (2/s, danach nil).
 - [ ] D12: `Luck3x` mit gefälschtem Kauf-Ereignis (wie D5): kein ×3 ohne Bestätigung von Roblox.
 
+## 4d. Welle C (Agent C2, 08.12.2026): Münzen, Pets, Packs, Bestenlisten
+
+Geprüft am Quelltext (kein Studio): Münzen (`Data.addCoins`/`spendCoins`/`exchange`, `ProfileOps`), Verkauf
+(`InventoryService`), Pack-Kauf (`DrawService.performPackOpen`), Fusion-Kosten (`LabService`), Pets
+(`CompanionService`: Einkommen, AFK, Plätze), Rebirth (`RebirthService`, `ProfileOps.rebirth`), Handel, Wochen-Listen
+und Wochen-Champion (`LeaderboardService`, `Weekly.luau`), Spielzeit und Auto-Ziehen (`PlaytimeService`, `DrawService`),
+Rate-Limits aller Remotes.
+
+### In Ordnung (kein Fund)
+
+- **Münzen:** Nur ganze, endliche Beträge >= 0 (`readCoinAmount`, `Util.isInteger` mit Prüfung auf NaN und Unendlich).
+  Ausgeben prüft das Guthaben im selben Schritt und wird nie negativ. Höchststand 1e15, `stats.coinsEarned` gedeckelt.
+  Kein Remote nimmt einen Betrag vom Client an.
+- **Verkauf:** uid-Liste ohne Doppelte (Client-Liste und `checkUidList`), Sperren (Handel, Schutz, Favorit, Team, Pet,
+  Park), Preis vom Server, Entfernen und Gutschrift in einem `Data.exchange`. Doppelter Verkauf derselben uid ist nicht
+  möglich (zweiter Aufruf: `notOwned`).
+- **Pack-Kauf:** Rate-Limit 2/s, Kauf-Abstand 1,5 s wird im unteilbaren Abschnitt geprüft und gesetzt (zwei gleichzeitige
+  Käufe laufen nacheinander, der zweite bekommt `tooFast`). Nach dem Warten (Glück) werden Welt-Sperre, Platz und
+  Guthaben neu geprüft. Währung weg und Karten dazu in einem `Data.exchange`. Preis und Pool nur aus der Config.
+  Erwartungswert beim Verkauf aller Karten höchstens 48 % des Preises (Stufe 1 bei vollem Glück, Secret-Deckel 1 zu 3'000), also keine
+  Gelddruckmaschine (Rechnung in `docs/balancing.md` 20).
+- **Fusion-Kosten:** neu berechnet nach dem Warten, Abzug und Hybrid in einem `Data.exchange`, Sperre `busy` pro Spieler.
+- **Pets:** Einkommen nur vom Server (Profil, Server-Uhr), höchstens 15 s pro Gutschrift, Summe höchstens 10 Mio./s,
+  nur wenn nicht AFK. Pets müssen eigene Dinos ohne Handels-Sperre sein, nie mehr als `companionSlots`. Plätze nur aus
+  bestätigtem Gamepass-Besitz und der Rebirth-Zahl. Pets sind nicht handelbar (`Trade.blockCompanionDinos`).
+- **Rebirth:** gesperrt bei Kampf, Handel (`isTrading`, `Data.isTradeBusy`), Ziehen und Auto-Ziehen (`isDrawing`,
+  2 s nach jedem Zug/Pack). Rebirth mitten im Pack-Kauf: Das Pack prüft nach seinem Warten Guthaben und Welten neu; nach
+  dem Rebirth sind die Münzen 0, der Kauf scheitert mit `insufficientFunds`. Nichts wird doppelt gutgeschrieben.
+- **Wochen-Champion:** Zwei Server schliessen dieselbe Woche ab: `UpdateAsync` auf den Wochen-Schlüssel, der erste
+  gewinnt, alle anderen übernehmen seinen Eintrag. Lieferung genau einmal: Merker `extra.WeeklyChampion.got` und
+  Abhol-Fach-Eintrag in EINEM `Data.update`, die Sitzungssperre verhindert eine zweite Lieferung auf einem anderen
+  Server. Merker werden erst gelöscht, wenn die Woche nicht mehr geliefert wird.
+- **Spielzeit:** nur Server-Zeit (`os.time` für den Tag, `os.clock` für die Sekunden), höchstens 5 s pro Takt, Abholen
+  unteilbar. Eine Uhr des Clients wird nirgends benutzt (Ausnahme bleibt die Tipp-Zeit im Kampf, S3).
+- **Rate-Limits:** Alle Remotes mit Client-Eingang rufen `Net.rateLimit` auf (Draw, Inventory, Lab, Companion,
+  Leveling, Lexicon, Leaderboard, Lobby, Matchmaking, Battle, Monetization, Park, Playtime, Rebirth, SeasonPass, Trade,
+  Tutorial), auch die neuen `Draw.GetPacks` (4/s) und `Draw.BuyPack` (2/s).
+- **Fremde IDs:** Jede uid wird im eigenen Profil gesucht (`notOwned`), Pack- und Etappen-IDs nur aus der Config.
+
+### S13 (MITTEL) Seltene Dinos im Kreis tauschen füllt "Seltenster Dino" und "Höchstes Level" (Woche)
+
+Exploit-Weg: Eine Gruppe (oder ein Spieler mit Zweitkonten) reicht einen Secret-Dino (oder einen Dino auf Level 999)
+per Handel reihum. Jeder Empfänger hat ihn kurz im Besitz, der Wochen-Höchstwert ("peak") bleibt. Alle haben denselben
+Wert, und bei Gleichstand gewinnen bis zu 10 Konten den Wochen-Champion (Gold-Legendär + Trophäe). Ehrliche Spieler
+fallen aus den Plätzen. Allzeit-"Seltenster Dino" steigt ebenso dauerhaft.
+
+Fix: Getauschte Dinos tragen `traded = true` (`ProfileOps.applyTrade`). `Scores.ownedBest` zählt sie nicht, also weder
+für den Wochen-Höchstwert noch für `stats.bestRarityScore`. Gezogen, Pack, Fusion, Geschenk, Abhol-Fach zählen weiter.
+Ein Hybrid aus getauschten Eltern zählt (neuer Dino, die Eltern sind verbraucht). Texte der Listen nennen die Regel.
+
+### S14 (MITTEL) "Meiste Kämpfe" und "Beste Siegquote" mit Aufgeben-Kämpfen gefüllt
+
+Exploit-Weg: Zwei Konten treffen sich und eines gibt sofort auf (oder tippt nicht). Der Sieg ist unbelohnt (S2), zählte
+aber in `battle.wins`, und beide Kämpfe zählten für "Meiste Kämpfe". Ohne Aufwand: viele Kämpfe pro Stunde und eine
+Siegquote von 1000 ‰ für das Hauptkonto. Beide Listen haben Wochen-Champions.
+
+Fix: "Meiste Kämpfe" zählt nur belohnte Kämpfe, Sieg oder Niederlage (neuer Zähler `stats.rewardedBattles`,
+`BattleService.countLeaderboardBattle`; alter Spielstand startet bei allen bisherigen Kämpfen). "Beste Siegquote" =
+belohnte Siege / (belohnte Siege + ALLE Niederlagen): Aufgeben schützt die Quote nicht, ein geschenkter Sieg hebt sie
+nicht. Rest: Echt ausgespielte Kämpfe gegen ein Zweitkonto bleiben möglich, aber nur 5 pro Paar und Tag
+(`dailyLimits.perOpponent`) und mit 20 s und Schaden.
+
+### S15 (MITTEL, Design) AFK-Farmen der Pet-Münzen mit Makro
+
+Exploit-Weg: "Aktiv" heisst heute: Eingabe (`Playtime.Activity`, kommt vom Client) oder Bewegung der eigenen Figur (gehört
+dem Client) in den letzten 5 Min. Ein einfaches Tasten-Makro (kein Exploit nötig) hält den Spieler über Nacht aktiv. Die
+Pets verdienen dann ohne Grenze (Beispiel Kurz nach 10 Std.: ca. 3'300 Münzen/s, 8 Std. = ca. 94 Mio. Münzen = knapp 8
+Meteor-Packs zu 12 Mio.), dazu steigt die Wochen-Liste "Meiste Münzen". Die Spielzeit-Belohnungen sind pro Tag begrenzt und nicht
+betroffen.
+
+Nicht behoben (Design-Entscheid). Vorschläge, nach Aufwand:
+1. Pet-Einkommen nur, wenn in den letzten 10 Min. eine Spielhandlung lief (Kampf, Zug von Hand, Pack, Verkauf, Labor),
+   Auto-Ziehen zählt nicht. Eine Zeile in `CompanionService.tickIncome` plus ein Zeitstempel in `PlaytimeService`.
+2. Tagesdeckel: volle Rate für die ersten N Std. aktiver Zeit pro UTC-Tag, danach 25 %.
+3. "Meiste Münzen" nur aus Kampf und Verkauf zählen (Pets ausnehmen).
+
+### S16 (NIEDRIG, Design) Auto-Ziehen läuft auch AFK
+
+Auto-Ziehen (gratis nach 60 Min.) prüft kein AFK, so gedacht ("auch wenn der Spieler nichts tut"). Es stoppt bei vollem
+Inventar (100 Plätze, ohne Gamepass nach ca. 85 Zügen); es gibt kein Auto-Verkaufen. Ein AFK-Spieler bekommt so höchstens
+eine Inventar-Füllung, ca. 850 Glück aus Zügen. Kein Handlungsbedarf, solange es kein Auto-Verkaufen gibt.
+
+### S17 (NIEDRIG, Design) Gleichstand an der Spitze der Wochen-Listen
+
+"Beste Siegquote" (1000 ‰ nach 50 ehrlichen Bot-Siegen) und "Höchstes Level" (Level 999 bei Altspielern, jede Woche
+gleich) enden oft im Gleichstand. Mehr als 10 Gleichstände: Die 10 Gewinner bestimmt die Reihenfolge des
+OrderedDataStores (Zufall). Vorschläge: Wochen-Level als Zuwachs ("delta" auf `stats.highestLevel`) statt Höchstwert;
+`winRate.minBattlesWeekly` höher (z. B. 100) oder Gleichstand nach mehr Kämpfen auflösen (Wert × 10'000 + Kämpfe).
+
+### S18 (INFO) Handel verschiebt Werte, schafft keine
+
+Münzen sind nicht handelbar. Wer Dinos eines Zweitkontos bekommt und verkauft, erhöht "Meiste Münzen" um den
+Verkaufswert; der Dino ist danach weg. Das ist Zusammenlegen, kein Verdoppeln. "Seltenste Sammlung" zählt den aktuellen
+Besitz; wer die Karten weitergibt, verliert den Wert beim nächsten Schreiben (spätestens beim Verlassen und beim
+Wochenwechsel). Kein Fix nötig.
+
+### Änderungen (alle im Code mit "Sicherheit C2" kommentiert)
+
+| Befund | Datei:Zeile | Änderung |
+|---|---|---|
+| S13 | `src/server/Data/ProfileOps.luau:1510–1513` | `applyTrade`: eingehende Dinos mit `traded = true`. |
+| S13 | `src/shared/Types/Profile.luau:64–67` | Feld `traded: boolean?` (ohne neue Schema-Version). |
+| S13 | `src/server/Data/Migrations.luau:128–131` | `sanitize`: `traded` nur `true` oder `nil`. |
+| S13 | `src/server/Services/LeaderboardService/Scores.luau:192–203` | `ownedBest` überspringt getauschte Dinos. |
+| S14 | `src/server/Services/BattleService/init.luau:713–740` | Neu `countLeaderboardBattle` (Zähler `stats.rewardedBattles`), Aufruf in `grantRewards` (Zeile 820–824). |
+| S14 | `src/server/Services/LeaderboardService/Scores.luau:150–176, 237` | `battleCounts`: belohnte Siege, alle Niederlagen; neu `battlesValue`; `snapshot` nutzt beide. |
+| S13/S14 | `src/shared/Config/Leaderboards.luau:66, 86, 96, 124, 177–186, 211` | Texte der Listen, neu `Leaderboards.battles.statKey`. |
+
+Studio-Checkliste (zusätzlich):
+
+- [ ] G1: Secret-Dino an ein Zweitkonto tauschen. "Seltenster Dino" (Allzeit und Woche) des Empfängers ändert sich
+      nicht; Tausch zurück: auch beim ersten Besitzer zählt der Dino nicht mehr (er ist jetzt getauscht).
+- [ ] G2: Spielstand mit `traded = "x"` laden: Feld ist danach `nil`.
+- [ ] G3: Zwei Konten, eines gibt nach 2 s auf: "Meiste Kämpfe" bleibt bei beiden gleich, die Siegquote des Siegers
+      ändert sich nicht, die des Aufgebenden sinkt.
+- [ ] G4: Alter Spielstand ohne `rewardedBattles`: nach dem ersten Kampf steht der Zähler auf den bisherigen Kämpfen
+      (+1, wenn belohnt).
+- [ ] G5: Pack kaufen und im selben Moment `Rebirth.Request`: entweder Pack gekauft (Rebirth meldet `drawing`) oder
+      Rebirth gemacht (Pack meldet `insufficientFunds`), nie beides halb.
+- [ ] G6: Wochen-Abschluss mit zwei Servern (Studio: zwei lokale Server, `closeDelaySeconds` klein): genau ein Eintrag
+      in `DinoLB_WeeklyWinners_v1`, jeder Gewinner bekommt genau einen Abhol-Fach-Eintrag.
+
 ## 5. Was offen bleibt
+
+### Zu S15: AFK-Farmen der Pet-Münzen (MITTEL, braucht Entscheid)
+
+Siehe Abschnitt 4d. Empfehlung: Vorschlag 1 (Spielhandlung in den letzten 10 Min.), weil er ehrliche Spieler nicht
+trifft (wer spielt, zieht, kämpft oder verkauft) und Makros die Wirkung nimmt.
 
 ### Zu S1: Restrisiko beim Gamepass-Kauf (HOCH, braucht Entscheid)
 
@@ -517,3 +647,6 @@ Erwartet wird überall: saubere Ablehnung, kein Fehler im Server-Log, keine Änd
 7. Shop-Ausbau 08.12.2026: Wirkungen für ALLE im Server (Server-Glück, Meteor) entstehen nur in einer
    `ProcessReceipt`-Gutschrift. Grenzen (Abklingzeit, Deckel) prüft der Server vor dem Kauf-Fenster und in der
    Gutschrift. Neue Gamepässe wirken nur mit bestätigtem Besitz (`needsConfirmation`).
+8. Welle C 08.12.2026: Was eine Bestenliste mit Belohnung füllt, zählt nur aus eigener Leistung: belohnte Kämpfe,
+   selbst erhaltene Dinos (nicht `traded`). Ein Wert, den zwei Konten ohne Aufwand hin- und herschieben können, gehört
+   nicht in eine Wochen-Liste.
