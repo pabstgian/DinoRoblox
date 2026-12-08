@@ -199,22 +199,43 @@ end
 
 local pump: () -> ()
 
+--- Icon der Ansage (links im Kreis).
+local function bannerEmoji(entry: any, isSecret: boolean): string
+	if isSecret then
+		return "🌈"
+	elseif entry.rarity == "Mythic" then
+		return "☄️"
+	elseif entry.rarity == "Legendary" then
+		return Gui.emoji("star", "⭐")
+	end
+	return "✨"
+end
+
+--- Banner im Roblox-Stil (UI-Stil-Runde 08.12.2026): dunkle Fläche in Seltenheits-Ton, dicker Rand,
+--- Icon-Kreis in Seltenheits-Farbe, Seltenheit gross (FredokaOne), Text mit dunklem Rand.
+--- Legendär und Mythisch: Rahmen in Seltenheits-Farbe mit Glanz (Kit.shine); Secret: Regenbogen.
 local function makeBanner(entry: any, compact: boolean): Frame
 	local color = entryColor(entry)
 	local isSecret = entry.secret == true or entry.rarity == "Secret"
 	local isMythic = entry.rarity == "Mythic"
+	local shiny = entry.rarity == "Legendary" or isMythic
 	local width = if compact then B.battleWidth else B.width
 	local height = if compact then B.battleHeight else (if isSecret then B.height * 1.5 else B.height)
 	local frame: Frame = Gui.new("Frame", {
 		Name = "Banner",
 		Size = UDim2.fromOffset(width, height),
-		BackgroundColor3 = if isSecret then Color3.new(1, 1, 1) else Gui.darken(color, 0.72),
-		BackgroundTransparency = if compact then 0.25 else 0.08,
+		BackgroundColor3 = if isSecret then Color3.new(1, 1, 1) else C.panelDark:Lerp(color, 0.3),
+		BackgroundTransparency = if compact then 0.2 else 0.04,
 		BorderSizePixel = 0,
 		LayoutOrder = -math.floor(os.clock() * 100),
 	})
-	Gui.corner(frame, 12)
-	local stroke = Gui.stroke(frame, if isSecret then Color3.new(1, 1, 1) else color, if compact then 2 else 3, 0)
+	Gui.corner(frame, Settings.corner.m)
+	local stroke = Gui.stroke(
+		frame,
+		if isSecret then Color3.new(1, 1, 1) elseif shiny then color else C.outline,
+		if compact then Settings.strokeWidth.thin else Settings.strokeWidth.button,
+		0
+	)
 	if isSecret then
 		local gradient = Gui.gradient(frame, Gui.rainbowSequence(), 0)
 		local strokeGradient = Gui.gradient(stroke, Gui.rainbowSequence(0.5), 0)
@@ -231,51 +252,81 @@ local function makeBanner(entry: any, compact: boolean): Frame
 			gradient.Offset = Vector2.new(math.sin(t * 1.5) * 0.3, 0)
 			strokeGradient.Rotation = (t * 120) % 360
 		end)
-	elseif isMythic then
-		local t = 0
-		local conn: RBXScriptConnection? = nil
-		conn = RunService.RenderStepped:Connect(function(dt: number)
-			if frame.Parent == nil then
-				if conn then
-					conn:Disconnect()
-				end
-				return
+	else
+		Gui.gradient(frame, Gui.buttonGradient(), 90)
+		local kit = Gui.Kit
+		if shiny and kit and type(kit.shine) == "function" then
+			-- Glanz läuft um den Rahmen; der Verlauf färbt ihn, darum Grundfarbe weiss
+			if pcall(kit.shine, stroke, color) then
+				stroke.Color = Color3.new(1, 1, 1)
 			end
-			t += dt
-			stroke.Transparency = 0.5 - 0.5 * math.sin(t * 6)
-		end)
+		end
+		if isMythic then
+			local t = 0
+			local conn: RBXScriptConnection? = nil
+			conn = RunService.RenderStepped:Connect(function(dt: number)
+				if frame.Parent == nil then
+					if conn then
+						conn:Disconnect()
+					end
+					return
+				end
+				t += dt
+				stroke.Transparency = 0.5 - 0.5 * math.sin(t * 6)
+			end)
+		end
 	end
-	-- Farbstreifen links
-	local stripe: Frame = Gui.new("Frame", {
-		Size = UDim2.new(0, if compact then 6 else 10, 1, 0),
+	-- Icon-Kreis links in Seltenheits-Farbe
+	local iconSize = height - (if compact then 10 else 14)
+	local inset = if compact then 6 else 10
+	local circle: Frame = Gui.new("Frame", {
+		Name = "Icon",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, inset, 0.5, 0),
+		Size = UDim2.fromOffset(iconSize, iconSize),
 		BackgroundColor3 = if isSecret then Color3.new(1, 1, 1) else color,
 		BorderSizePixel = 0,
 		Parent = frame,
 	})
-	Gui.corner(stripe, 12)
+	Gui.round(circle)
+	Gui.stroke(circle, C.outline, if compact then 1.5 else 2.5, 0)
+	Gui.gradient(circle, if isSecret then Gui.rainbowSequence(0.25) else Gui.buttonGradient(), if isSecret then 45 else 90)
+	local iconLabel = Gui.label({
+		Name = "Emoji",
+		Size = UDim2.fromScale(1, 1),
+		Text = bannerEmoji(entry, isSecret),
+		TextScaled = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Font = Settings.fontTitle,
+		Parent = circle,
+	})
+	Gui.textSize(iconLabel, if compact then 20 else 34, 8)
+	local textLeft = inset + iconSize + (if compact then 6 else 12)
 	local rarityText = tostring(entry.rarityName or entry.rarity or "")
 	local tag = Gui.label({
 		Name = "Rarity",
-		Position = UDim2.new(0, if compact then 12 else 20, 0, 4),
-		Size = UDim2.new(1, if compact then -18 else -30, 0.32, 0),
+		Position = UDim2.new(0, textLeft, 0, if compact then 2 else 4),
+		Size = UDim2.new(1, -(textLeft + 10), 0.4, 0),
 		Text = string.upper(rarityText) .. (if entry.kind == "bundle" then "  ·  " .. tostring(entry.count or "") .. "×" else ""),
 		TextScaled = true,
-		TextColor3 = if isSecret then Color3.fromRGB(40, 20, 60) else color,
-		Font = Enum.Font.FredokaOne,
+		TextColor3 = if isSecret then Color3.new(1, 1, 1) else Gui.lighten(color, 0.2),
+		Font = Settings.fontTitle,
 		Parent = frame,
 	})
-	Gui.textSize(tag, if compact then 12 else 16, 8)
+	Gui.textSize(tag, if compact then 14 else 22, 8)
+	Gui.outline(tag, if compact then 1.5 else 2.5)
 	local text = Gui.label({
 		Name = "Text",
-		Position = UDim2.new(0, if compact then 12 else 20, 0.32, 2),
-		Size = UDim2.new(1, if compact then -18 else -30, 0.68, -6),
+		Position = UDim2.new(0, textLeft, 0.4, if compact then 2 else 4),
+		Size = UDim2.new(1, -(textLeft + 10), 0.6, if compact then -4 else -8),
 		Text = tostring(entry.text or ""),
 		TextScaled = true,
-		TextColor3 = if isSecret then Color3.fromRGB(25, 10, 40) else C.text,
+		TextColor3 = C.text,
 		Font = Settings.font,
 		Parent = frame,
 	})
-	Gui.textSize(text, if compact then 14 else (if isSecret then 30 else 22), 8)
+	Gui.textSize(text, if compact then 14 else (if isSecret then 28 else 20), 8)
+	Gui.outline(text, if compact then 1 else 1.5)
 	return frame
 end
 

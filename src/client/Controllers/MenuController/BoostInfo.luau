@@ -16,6 +16,7 @@
 	    BoostInfo.cappedText()               -- "Boost-Deckel erreicht: zusammen höchstens ×100"
 	    BoostInfo.text("serverEndsNote")     -- Text aus Config/Monetization.texts (mit Ersatz)
 	    BoostInfo.mult(5)                    -- "×5"
+	    BoostInfo.look("potion")             -- "potion", "purple" (Icon-Name, Theme.colors-Schlüssel; UI-Stil 08.12.2026)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -191,6 +192,23 @@ function BoostInfo.cappedText(): string
 		return `Boost-Deckel erreicht: alle Boosts zusammen höchstens {BoostInfo.mult(maxProduct)}.`
 	end
 	return "Boost-Deckel erreicht: mehr Boosts erhöhen dein Glück gerade nicht weiter."
+end
+
+--- UI-Stil-Runde 08.12.2026 (nur Anzeige): Icon-Name (Config/UiIcons) und Farb-Schlüssel (Theme.colors) je Boost-Art.
+local LOOKS: { [string]: { icon: string, color: string } } = {
+	luckBoost = { icon = "luck", color = "luck" },
+	potion = { icon = "potion", color = "purple" },
+	maxLuck = { icon = "star", color = "accent" },
+	server = { icon = "boost", color = "info" },
+}
+
+--- Aussehen eines Boosts: (Icon-Name, Theme.colors-Schlüssel). Unbekannt: Blitz in Blau.
+function BoostInfo.look(id: string): (string, string)
+	local entry = LOOKS[id]
+	if entry then
+		return entry.icon, entry.color
+	end
+	return "boost", "info"
 end
 
 return BoostInfo

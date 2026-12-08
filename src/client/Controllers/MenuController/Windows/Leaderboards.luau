@@ -18,11 +18,16 @@ local SETTINGS = {
 	minFetchGap = 4,
 	--- Wiederholung, wenn der Server nil liefert oder die Listen noch nicht bereit sind (Sekunden).
 	retrySeconds = { 3, 6, 12 },
-	rankColors = {
-		Color3.fromRGB(255, 214, 90), -- Platz 1
-		Color3.fromRGB(205, 214, 228), -- Platz 2
-		Color3.fromRGB(222, 150, 90), -- Platz 3
-	},
+	--- UI-Stil-Runde 08.12.2026: Farben der Plätze 1-3 als Theme-Schlüssel (Gold, Silber, Bronze) und Medaillen.
+	rankColorKeys = { "currency", "textDim", "accentDark" },
+	rankMedals = { "🥇", "🥈", "🥉" },
+}
+
+--- Symbol im Reiter je Liste (unbekannte Listen: ohne Symbol).
+local BOARD_ICONS = {
+	Wins = "trophy",
+	Collection = "lexicon",
+	Level = "star",
 }
 
 --- Anzeigenamen, falls der Server keinen displayName mitschickt.
@@ -56,6 +61,7 @@ return function(ctx)
 
 	local win = Kit.window({
 		title = "Bestenlisten",
+		icon = "leaderboards",
 		name = "Leaderboards",
 	})
 	local handle = {}
@@ -105,7 +111,7 @@ return function(ctx)
 		end
 		local items = {}
 		for _, id in order do
-			table.insert(items, { id = id, text = boardName(id) })
+			table.insert(items, { id = id, text = boardName(id), icon = BOARD_ICONS[id] })
 		end
 		tabs = Kit.tabs({
 			parent = tabsHolder,
@@ -149,12 +155,14 @@ return function(ctx)
 			stroke = if isMe then { color = Theme.colors.accent, thickness = 1.5 } else nil,
 		}, list)
 		local rank = entry.rank or index
-		local rankColor = SETTINGS.rankColors[rank] or Theme.colors.textDim
+		local rankKey = SETTINGS.rankColorKeys[rank]
+		local rankColor = if rankKey then Theme.colors[rankKey] else Theme.colors.textDim
+		local medal = SETTINGS.rankMedals[rank]
 		Kit.new("TextLabel", {
 			Name = "Rank",
 			Position = UDim2.fromOffset(10, 0),
 			Size = UDim2.fromOffset(58, SETTINGS.rowHeight),
-			Text = "#" .. tostring(rank),
+			Text = if medal then `{medal} {rank}` else "#" .. tostring(rank),
 			TextSize = if rank <= 3 then Theme.textSize.large else Theme.textSize.body,
 			Font = if rank <= 3 then Theme.font.black else Theme.font.bold,
 			TextColor3 = rankColor,
@@ -174,8 +182,8 @@ return function(ctx)
 			Position = UDim2.new(1, -12, 0, 0),
 			Size = UDim2.fromOffset(if compact then 120 else 180, SETTINGS.rowHeight),
 			Text = valueText(board, entry.value),
-			TextSize = Theme.textSize.body,
-			Font = Theme.font.bold,
+			TextSize = Theme.textSize.large,
+			Font = Theme.font.number,
 			TextColor3 = Theme.colors.currency,
 			TextXAlignment = Enum.TextXAlignment.Right,
 		}, row)

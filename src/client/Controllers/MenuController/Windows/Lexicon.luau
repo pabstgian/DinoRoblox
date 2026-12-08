@@ -9,6 +9,7 @@
 	Remotes: Lexicon.GetCatalog (einmal), Lexicon.GetCollection (Masken als buffer, 1 Byte je Eintrag), Lexicon.NewEntry.
 	Die Nummer (`#001`) ist `index`; die ID des Eintrags wird NIE angezeigt (nur für die Silhouette gebraucht).
 	Öffnen: ctx.open("Lexicon", { category = "Jura"? })
+	UI-Stil-Runde 08.12.2026: Fenster-Symbol, Prozent-Pille oben rechts, Reiter mit Symbol, Detail mit Wert-Chips.
 ]]
 
 local SETTINGS = {
@@ -49,9 +50,11 @@ return function(ctx)
 	local detail = nil -- { viewport, nameLabel, ... }
 
 	local tabsHolder = nil
+	local percentPill = nil
 
 	local win = Kit.window({
 		title = "Lexikon",
+		icon = "lexicon",
 		name = "Lexicon",
 		onClose = function()
 			if detailWindow then
@@ -177,8 +180,11 @@ return function(ctx)
 		end
 		local total = progress and progress.total
 		if total then
-			progressBar.set(math.clamp((total.found or 0) / math.max(total.total or 1, 1), 0, 1), `{Kit.fmt.int(total.found or 0)} / {Kit.fmt.int(total.total or 0)} Varianten ({tostring(total.percent or 0)} %)`)
-			progressLabel.Text = `Entdeckte Einträge: {total.entriesFound or 0} von {total.entries or 0}`
+			progressBar.set(math.clamp((total.found or 0) / math.max(total.total or 1, 1), 0, 1), `{Kit.fmt.int(total.found or 0)} / {Kit.fmt.int(total.total or 0)} Varianten`)
+			progressLabel.Text = `{Theme.emoji("lexicon")} {total.entriesFound or 0} / {total.entries or 0} Einträge entdeckt`
+			if percentPill then
+				percentPill.setText(`{tostring(total.percent or 0)} %`)
+			end
 		end
 	end
 
@@ -218,6 +224,7 @@ return function(ctx)
 			BackgroundColor3 = Theme.colors.panelDark,
 			BackgroundTransparency = 0,
 			corner = Theme.corner.m,
+			stroke = { color = Theme.colors.stroke, thickness = Theme.strokeWidth.card },
 			ClipsDescendants = true,
 		}, scroll)
 		local viewport = Kit.dinoViewport({
@@ -250,14 +257,19 @@ return function(ctx)
 			return order
 		end
 
+		local previewStroke = detail.previewFrame:FindFirstChildOfClass("UIStroke")
 		if not found then
 			detailWindow.setTitle("Unbekanntes Tier")
 			detail.viewport.setDino(entry.id, "None", true)
+			if previewStroke then
+				previewStroke.Color = Theme.colors.stroke
+			end
 			Kit.label({
 				parent = info,
 				text = "???",
 				textSize = Theme.textSize.title,
-				bold = true,
+				title = true,
+				align = "Center",
 				layoutOrder = nextOrder(),
 			})
 			Kit.label({
@@ -296,18 +308,27 @@ return function(ctx)
 
 		detailWindow.setTitle(name)
 		detail.viewport.setDino(entry.id, shownVariant, false)
-		Kit.label({
+		if previewStroke then
+			previewStroke.Color = Theme.rarityColor(rarity)
+		end
+		local nameLabel = Kit.label({
 			parent = info,
 			text = name,
 			textSize = Theme.textSize.title,
-			bold = true,
+			title = true,
+			align = "Center",
+			color = Theme.rarityColor(rarity),
+			outline = { color = Theme.colors.outline },
 			layoutOrder = nextOrder(),
 		})
+		if Theme.isRainbowRarity(rarity) then
+			Kit.rainbow(nameLabel, "TextColor3")
+		end
 		local pills = Kit.new("Frame", {
 			Size = UDim2.new(1, 0, 0, 22),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			LayoutOrder = nextOrder(),
-			list = { dir = "H", gap = 5, wrap = true },
+			list = { dir = "H", gap = 5, wrap = true, ha = "Center" },
 		}, info)
 		local rarityPill = Kit.pill(pills, Theme.rarityName(rarity), Theme.rarityColor(rarity))
 		if Theme.isRainbowRarity(rarity) then
@@ -316,31 +337,26 @@ return function(ctx)
 		Kit.pill(pills, numberText(index), Theme.colors.panelLight, Theme.colors.text)
 		Kit.pill(pills, categoryName(entry.category), Theme.colors.panelLight, Theme.colors.text)
 		if entry.kind == "Hybrid" then
-			Kit.pill(pills, "Hybrid", Color3.fromRGB(110, 220, 230))
+			Kit.pill(pills, `{Theme.emoji("dna")} Hybrid`, Theme.colors.info)
 		end
 
 		local dinoInfo = DinoInfo.get({ dinoId = entry.id, level = 1, variant = "None", fossilized = false })
 		if dinoInfo.stats then
-			local stats = Kit.new("Frame", {
-				Size = UDim2.new(1, 0, 0, 0),
-				AutomaticSize = Enum.AutomaticSize.Y,
-				LayoutOrder = nextOrder(),
-				BackgroundColor3 = Theme.colors.panel,
-				BackgroundTransparency = 0,
-				corner = Theme.corner.s + 2,
-				pad = 8,
-				list = { dir = "V", gap = 2 },
-			}, info)
-			Kit.label({ parent = stats, text = "Werte auf Level 1", textSize = Theme.textSize.small, color = Theme.colors.textDim, layoutOrder = 0 })
-			Kit.statRow(stats, Theme.statNames.hp, Kit.fmt.int(dinoInfo.stats.hp), Theme.statColor("hp"), 1)
-			Kit.statRow(stats, Theme.statNames.attack, Kit.fmt.int(dinoInfo.stats.attack), Theme.statColor("attack"), 2)
-			Kit.statRow(stats, Theme.statNames.defense, Kit.fmt.int(dinoInfo.stats.defense), Theme.statColor("defense"), 3)
-			Kit.statRow(stats, Theme.statNames.speed, Kit.fmt.int(dinoInfo.stats.speed), Theme.statColor("speed"), 4)
+			-- Werte als Chips (Symbol + Zahl), wie im Dino-Panel
+			Kit.label({
+				parent = info,
+				text = "Werte auf Lv 1",
+				textSize = Theme.textSize.small,
+				color = Theme.colors.textDim,
+				align = "Center",
+				layoutOrder = nextOrder(),
+			})
+			ctx.DinoPanel.statChips(ctx, info, dinoInfo.stats, nextOrder())
 		end
 		if dinoInfo.special and dinoInfo.special.name then
 			Kit.label({
 				parent = info,
-				text = `{dinoInfo.special.name}: {dinoInfo.special.description or ""}`,
+				text = `{DinoInfo.statIcons.special} {dinoInfo.special.name}: {dinoInfo.special.description or ""}`,
 				textSize = Theme.textSize.small + 1,
 				color = Theme.statColor("special"),
 				layoutOrder = nextOrder(),
@@ -349,7 +365,7 @@ return function(ctx)
 		if dinoInfo.passive and dinoInfo.passive.description then
 			Kit.label({
 				parent = info,
-				text = `Passiv: {dinoInfo.passive.description}`,
+				text = `{Theme.emoji("luck")} Passiv: {dinoInfo.passive.description}`,
 				textSize = Theme.textSize.small + 1,
 				color = Theme.colors.luck,
 				layoutOrder = nextOrder(),
@@ -363,7 +379,7 @@ return function(ctx)
 			end
 			Kit.label({
 				parent = info,
-				text = `Entsteht aus: {table.concat(names, " + ")}`,
+				text = `{Theme.emoji("dna")} Entsteht aus: {table.concat(names, " + ")}`,
 				textSize = Theme.textSize.small + 1,
 				color = Theme.colors.text,
 				layoutOrder = nextOrder(),
@@ -382,8 +398,9 @@ return function(ctx)
 		-- Varianten
 		Kit.label({
 			parent = info,
-			text = `Varianten: {foundVariants(index)} von {#variants}`,
-			bold = true,
+			text = `Varianten  {foundVariants(index)} / {#variants}`,
+			title = true,
+			textSize = Theme.textSize.large,
 			layoutOrder = nextOrder(),
 		})
 		local row = Kit.new("Frame", {
@@ -436,15 +453,20 @@ return function(ctx)
 		return true
 	end
 
+	--- Symbol im Reiter: Hybride 🧬, Zeitalter (Portale) 🦕.
+	local function categoryIcon(id: string): string
+		return if id == "Hybrids" then "dna" else "🦕"
+	end
+
 	local function rebuildTabs()
 		if tabs == nil or tabsHolder == nil or catalog == nil then
 			return
 		end
 		-- Reiter ersetzen: alter Frame weg, neuer mit den Kategorien des Katalogs
 		tabs.frame:Destroy()
-		local items = { { id = "all", text = "Alle" } }
+		local items = { { id = "all", text = "Alle", icon = "lexicon" } }
 		for _, category in catalog.categories or {} do
-			table.insert(items, { id = category.id, text = category.displayName or category.id })
+			table.insert(items, { id = category.id, text = category.displayName or category.id, icon = categoryIcon(category.id) })
 		end
 		tabs = Kit.tabs({
 			parent = tabsHolder,
@@ -498,6 +520,14 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	local content = win.content
 
+	percentPill = Kit.statPill({
+		parent = win.headerRight,
+		icon = "trophy",
+		text = "0 %",
+		color = Theme.colors.success,
+		width = if compact then 96 else 120,
+		name = "LexiconPercent",
+	})
 	progressBar = Kit.progress({
 		parent = content,
 		size = UDim2.new(1, 0, 0, 24),
@@ -511,6 +541,7 @@ return function(ctx)
 		Position = UDim2.fromOffset(0, 28),
 		Size = UDim2.new(1, 0, 0, 18),
 		Text = "",
+		Font = Theme.font.bold,
 		TextColor3 = Theme.colors.textDim,
 		TextSize = Theme.textSize.small,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -524,7 +555,7 @@ return function(ctx)
 	}, content)
 	tabs = Kit.tabs({
 		parent = tabsHolder,
-		items = { { id = "all", text = "Alle" } },
+		items = { { id = "all", text = "Alle", icon = "lexicon" } },
 		selected = "all",
 		layoutOrder = 1,
 		onSelect = function(id)
@@ -541,7 +572,7 @@ return function(ctx)
 	}, content)
 	Kit.textBox({
 		parent = filterRow,
-		placeholder = "Entdeckte suchen ...",
+		placeholder = "🔍 Suchen ...",
 		size = UDim2.fromOffset(if compact then 150 else SETTINGS.searchWidth, 34),
 		layoutOrder = 1,
 		maxLength = 30,
@@ -557,7 +588,7 @@ return function(ctx)
 	local foundChip, missingChip
 	foundChip = Kit.chip({
 		parent = filterRow,
-		text = "Entdeckt",
+		text = `{Theme.emoji("check")} Entdeckt`,
 		color = Theme.colors.success,
 		layoutOrder = 2,
 		onToggle = function(on)
@@ -571,7 +602,7 @@ return function(ctx)
 	})
 	missingChip = Kit.chip({
 		parent = filterRow,
-		text = "Fehlt noch",
+		text = "❓ Fehlt",
 		color = Theme.colors.warning,
 		layoutOrder = 3,
 		onToggle = function(on)

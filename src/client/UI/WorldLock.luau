@@ -20,6 +20,7 @@
 	    WorldLock.isLocked("Kreide")           -- true / false (Welt = Etappe I)
 	    WorldLock.isLocked("Kreide_2")         -- Etappe II
 	    WorldLock.lockedShort("Kreide")         -- "Ab 550 Glück"
+	    WorldLock.lockedBadge("Kreide")         -- "🔒 550 🍀" (ganz kurz für Knöpfe, UI-Stil-Runde 08.12.2026)
 	    WorldLock.lockedLong("Kreide")          -- "Gesperrt. Das Kreide-Portal öffnet sich ab 550 Glück. Du hast 320."
 	    WorldLock.lockedNotice("Kreide")        -- "Das Kreide-Portal ist noch gesperrt. Es öffnet sich ab 550 Glück."
 	    WorldLock.bestStage("Kreide")           -- höchste offene Etappe ("Kreide_2") oder nil
@@ -110,6 +111,12 @@ end
 --- "Ab 550 Glück", mit der Rebirth-Zahl des Spielers.
 function WorldLock.lockedShort(portalId: string): string
 	return Worlds.lockedText(portalId, WorldLock.rebirths())
+end
+
+--- Ganz kurz für Knöpfe und kleine Felder (UI-Stil-Runde 08.12.2026): "🔒 550 🍀" (Schwelle mit der Rebirth-Zahl
+--- des Spielers). Den ganzen Satz liefern lockedShort / lockedLong.
+function WorldLock.lockedBadge(portalId: string): string
+	return `🔒 {WorldLock.thresholdText(portalId)} 🍀`
 end
 
 --- Höchste offene Etappe einer Welt ("Kreide_2"), nil = Welt gesperrt oder Attribut fehlt noch.

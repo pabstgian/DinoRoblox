@@ -654,6 +654,7 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	win = Kit.window({
 		title = "Handel",
+		icon = "trade",
 		name = "Trade",
 		width = 980,
 		height = 640,

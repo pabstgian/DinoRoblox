@@ -3,14 +3,19 @@
 	MenuController/DinoPanel.luau – Detail-Ansicht eines Dinos (Agent 28).
 
 	Zeigt: grosse 3D-Vorschau (dreht sich), Name, Seltenheit, Variante, Level mit XP-Balken, Stats (HP, Angriff,
-	Verteidigung, Tempo), Spezial, Passiv (Hybride), Fakt und Aktions-Knöpfe (Verkaufen, Fossilisieren, Begleiter,
+	Verteidigung, Tempo), Spezial, Passiv (Hybride), Fakt und Aktions-Knöpfe (Verkaufen, Fossilisieren, Pet,
 	Team, Favorit, Sperren). Wird im Inventar (rechts) und als Fenster auf kleinen Bildschirmen benutzt.
+
+	UI-Stil-Runde 08.12.2026 (Roblox-Stil): Vorschau mit Seltenheits-Verlauf und -Rand (Glanz ab Legendär), Name gross
+	in der Titelschrift, Marken mit Emoji, Level gross ("Lv 12") neben dem XP-Balken, Stats als Marken mit Emoji und
+	grosser Zahl (DinoPanel.statChips, auch im DNA-Labor), Knöpfe mit Icons in zwei Spalten, "Verkaufen" breit unten.
 
 	    local panel = DinoPanel.new(ctx, { parent = frame, size = UDim2.fromScale(1, 1), actions = true })
 	    panel.show(dino)      -- Inventar-Eintrag oder nil (zeigt "Wähle einen Dino")
 	    panel.refresh()       -- nach einem Inventar-Update (holt den Dino per uid neu)
 	    panel.getUid()
 	    panel.destroy()
+	    DinoPanel.statChips(ctx, parent, stats, layoutOrder)   -- Stat-Marken ❤️ 120  ⚔️ 45 ... (Frame, bricht um)
 ]]
 
 local DinoInfo = require(script.Parent.DinoInfo)
@@ -27,8 +32,62 @@ local SETTINGS = {
 	--- Detailgrad der grossen Vorschau ("full" schöner, "low" schneller). STUDIO-TEST: auf einem schwachen Handy prüfen.
 	previewDetailPc = "full",
 	previewDetailTouch = "low",
-	buttonHeight = 40,
+	buttonHeight = 44,
+	--- Höhe einer Stat-Marke.
+	chipHeight = 30,
 }
+
+--- Stat-Marken: Emoji + grosse Zahl in der Stat-Farbe (Tooltip: Name des Stats). Rückgabe: Frame (bricht um).
+--- stats = { hp, attack, defense, speed } (fehlende Werte werden ausgelassen).
+function DinoPanel.statChips(ctx, parent, stats, layoutOrder: number?)
+	local Kit = ctx.Kit
+	local Theme = ctx.Theme
+	local row = Kit.new("Frame", {
+		Name = "StatChips",
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		LayoutOrder = layoutOrder or 0,
+		list = { dir = "H", gap = 6, wrap = true, ha = "Center" },
+	}, parent)
+	if type(stats) ~= "table" then
+		return row
+	end
+	for index, stat in DinoInfo.statOrder do
+		local value = tonumber(stats[stat])
+		if value ~= nil then
+			local chip = Kit.new("Frame", {
+				Name = "Stat_" .. stat,
+				Size = UDim2.fromOffset(0, SETTINGS.chipHeight),
+				AutomaticSize = Enum.AutomaticSize.X,
+				LayoutOrder = index,
+				BackgroundColor3 = Theme.colors.panelDark,
+				BackgroundTransparency = 0,
+				corner = Theme.corner.round,
+				stroke = { color = Theme.colors.outline, thickness = 1.5 },
+				pad = { l = 6, r = 10 },
+				list = { dir = "H", gap = 4, va = "Center" },
+			}, row)
+			Kit.icon({
+				parent = chip,
+				emoji = DinoInfo.statIcons[stat] or "•",
+				size = SETTINGS.chipHeight - 8,
+				layoutOrder = 1,
+			})
+			Kit.new("TextLabel", {
+				Name = "Value",
+				Size = UDim2.fromOffset(0, SETTINGS.chipHeight),
+				AutomaticSize = Enum.AutomaticSize.X,
+				LayoutOrder = 2,
+				Text = Kit.fmt.int(value),
+				Font = Theme.font.title,
+				TextSize = Theme.textSize.body + 1,
+				TextColor3 = Theme.statColor(stat),
+			}, chip)
+			Kit.tooltip(chip, Theme.statNames[stat] or stat)
+		end
+	end
+	return row
+end
 
 function DinoPanel.new(ctx, opts)
 	local Kit = ctx.Kit
@@ -48,6 +107,7 @@ function DinoPanel.new(ctx, opts)
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		corner = Theme.corner.m,
+		stroke = { color = Theme.colors.stroke },
 		pad = 10,
 		list = { dir = "V", gap = 8 },
 	}, opts.parent)
@@ -57,16 +117,27 @@ function DinoPanel.new(ctx, opts)
 	local currentDino = nil
 
 	-- Platzhalter (kein Dino gewählt)
-	local placeholder = Kit.label({
-		parent = scroll,
-		name = "Placeholder",
-		text = "Wähle einen Dino, um Details zu sehen.",
+	local placeholder = Kit.new("Frame", {
+		Name = "Placeholder",
+		Size = UDim2.new(1, 0, 0, 150),
+	}, scroll)
+	Kit.icon({
+		parent = placeholder,
+		name = "inventory",
+		size = 56,
+		position = UDim2.new(0.5, 0, 0, 20),
+		anchor = Vector2.new(0.5, 0),
+	})
+	Kit.label({
+		parent = placeholder,
+		text = "Tippe auf einen Dino.",
 		color = Theme.colors.textDim,
+		bold = true,
 		align = "Center",
 		textSize = Theme.textSize.body,
+		size = UDim2.new(1, 0, 0, 40),
+		position = UDim2.fromOffset(0, 86),
 	})
-	placeholder.Size = UDim2.new(1, 0, 0, 80)
-	placeholder.AutomaticSize = Enum.AutomaticSize.None
 
 	-- Inhalt
 	local content = Kit.new("Frame", {
@@ -87,9 +158,11 @@ function DinoPanel.new(ctx, opts)
 		corner = Theme.corner.m,
 		ClipsDescendants = true,
 	}, content)
+	local previewGradient = Kit.gradient(previewFrame, Theme.rarityGradient("Common"))
 	local previewStroke = Kit.new("UIStroke", {
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		Thickness = 2,
+		LineJoinMode = Enum.LineJoinMode.Round,
+		Thickness = Theme.strokeWidth.card,
 		Color = Theme.colors.stroke,
 	}, previewFrame)
 	local viewport = nil
@@ -99,8 +172,9 @@ function DinoPanel.new(ctx, opts)
 		parent = content,
 		name = "Name",
 		text = "",
-		textSize = Theme.textSize.header,
-		bold = true,
+		textSize = Theme.textSize.header + 2,
+		title = true,
+		align = "Center",
 		layoutOrder = 2,
 	})
 	local pillRow = Kit.new("Frame", {
@@ -108,28 +182,35 @@ function DinoPanel.new(ctx, opts)
 		Size = UDim2.new(1, 0, 0, 22),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = 3,
-		list = { dir = "H", gap = 5, va = "Center", wrap = true },
+		list = { dir = "H", gap = 5, va = "Center", ha = "Center", wrap = true },
 	}, content)
-	local levelLabel = Kit.label({
-		parent = content,
-		name = "Level",
-		text = "",
-		bold = true,
-		layoutOrder = 4,
-	})
+	-- Level gross links, XP-Balken rechts daneben
+	local levelRow = Kit.new("Frame", {
+		Name = "LevelRow",
+		Size = UDim2.new(1, 0, 0, 32),
+		LayoutOrder = 4,
+	}, content)
+	local levelLabel = Kit.new("TextLabel", {
+		Name = "Level",
+		Size = UDim2.new(0, 78, 1, 0),
+		Text = "",
+		Font = Theme.font.title,
+		TextSize = Theme.textSize.large + 1,
+		TextColor3 = Theme.colors.text,
+	}, levelRow)
 	local xpBar = Kit.progress({
-		parent = content,
-		height = 18,
+		parent = levelRow,
+		size = UDim2.new(1, -84, 0, 22),
+		position = UDim2.new(0, 84, 0.5, -11),
 		value = 0,
 		color = Theme.colors.info,
-		layoutOrder = 5,
 	})
 	local statsFrame = Kit.new("Frame", {
 		Name = "Stats",
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = 6,
-		list = { dir = "V", gap = 2 },
+		list = { dir = "V", gap = 4 },
 	}, content)
 	local textFrame = Kit.new("Frame", {
 		Name = "Texts",
@@ -144,27 +225,29 @@ function DinoPanel.new(ctx, opts)
 		AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = 8,
 		list = { dir = "H", gap = 6, wrap = true },
+		pad = { t = 4, b = 4 },
 	}, content)
 
 	local rainbowPreviewStop = nil
+	local shinePreviewStop = nil
+	local shineRarity = nil
 
-	local function addStat(name: string, value: string, color: Color3, order: number)
-		local row = Kit.statRow(statsFrame, name, value, color, order)
-		return row
-	end
-
+	--- Knopf in der Aktions-Liste: zwei Spalten (halbe Breite), `wide` = ganze Breite.
 	local function actionButton(spec)
 		local btn = Kit.button({
 			parent = buttonFrame,
 			text = spec.text,
+			icon = spec.icon,
 			style = spec.style or "secondary",
-			width = spec.width or (if compact then 118 else 128),
-			height = SETTINGS.buttonHeight,
-			textSize = Theme.textSize.small + 1,
+			size = if spec.wide then UDim2.new(1, 0, 0, SETTINGS.buttonHeight + 2) else UDim2.new(0.5, -3, 0, SETTINGS.buttonHeight),
+			textSize = if spec.wide then Theme.textSize.body + 1 else Theme.textSize.small + 2,
 			enabled = spec.enabled ~= false,
 			layoutOrder = spec.order or 0,
 			onClick = spec.onClick,
 		})
+		if spec.tip then
+			Kit.tooltip(btn, spec.tip)
+		end
 		if spec.enabled == false and spec.reason then
 			Kit.tooltip(btn, spec.reason)
 			btn.Activated:Connect(function()
@@ -190,7 +273,8 @@ function DinoPanel.new(ctx, opts)
 		local inTeamList = table.find(team, dino.uid) ~= nil
 		if dino.inTeam or inTeamList then
 			actionButton({
-				text = "Aus dem Team",
+				text = "Aus Team",
+				icon = "team",
 				order = nextOrder(),
 				onClick = function()
 					actions.removeFromTeam(dino)
@@ -199,6 +283,7 @@ function DinoPanel.new(ctx, opts)
 		else
 			actionButton({
 				text = "Ins Team",
+				icon = "team",
 				style = "primary",
 				order = nextOrder(),
 				onClick = function()
@@ -208,16 +293,19 @@ function DinoPanel.new(ctx, opts)
 		end
 
 		actionButton({
-			text = if dino.companion then "Begleiter ablegen" else "Als Begleiter",
+			text = if dino.companion then "Ablegen" else "Pet",
+			icon = "coins",
 			style = if dino.companion then "secondary" else "success",
 			order = nextOrder(),
+			tip = if dino.companion then "Pet ablegen" else "Als Pet ausrüsten (folgt dir, bringt Münzen)",
 			onClick = function()
 				actions.toggleCompanion(dino)
 			end,
 		})
 
 		actionButton({
-			text = if dino.favorite then "Kein Favorit" else "Favorit",
+			text = if dino.favorite then "Kein Fav" else "Favorit",
+			icon = "star",
 			order = nextOrder(),
 			onClick = function()
 				actions.setFavorite(dino, not dino.favorite)
@@ -225,6 +313,7 @@ function DinoPanel.new(ctx, opts)
 		})
 		actionButton({
 			text = if dino.locked then "Entsperren" else "Sperren",
+			icon = "lock",
 			order = nextOrder(),
 			onClick = function()
 				actions.setLocked(dino, not dino.locked)
@@ -233,10 +322,12 @@ function DinoPanel.new(ctx, opts)
 
 		if not dino.fossilized then
 			actionButton({
-				text = "Fossilisieren",
+				text = "Fossil",
+				icon = "currency",
 				style = "info",
 				order = nextOrder(),
 				enabled = info.canFossilize,
+				tip = if info.canFossilize then "Fossilisieren" else nil,
 				reason = `Fossilisieren geht erst ab Level {DinoInfo.fossilizeLevel()}.`,
 				onClick = function()
 					actions.fossilize(dino)
@@ -245,17 +336,24 @@ function DinoPanel.new(ctx, opts)
 		end
 
 		local sellable = dino.sellable ~= false
+		-- Münzen-Wirtschaft 08.12.2026: Verkaufspreis in Münzen (Inventar-Schnappschuss sellCurrency = "Coins").
+		-- Nennt der Server ausdrücklich eine andere Währung, bleibt das Fossil-Zeichen.
+		local inventory = State.get("inventory")
+		local sellCurrency = if type(inventory) == "table" then inventory.sellCurrency else nil
+		local sellIcon = if sellCurrency == nil or sellCurrency == "Coins" then Theme.emoji("coins") else Theme.emoji("currency")
 		local sellText = "Verkaufen"
 		if type(dino.sellPrice) == "number" and dino.sellPrice > 0 then
-			sellText = `Verkaufen ({Kit.fmt.int(dino.sellPrice)})`
+			sellText = `Verkaufen · {sellIcon} {Kit.fmt.int(dino.sellPrice)}`
 		elseif dino.sellPrice == 0 then
-			-- Gewöhnlich bis Selten bringen keine Fossilien mehr (statt "Verkaufen (0)").
+			-- Preis 0: Verkauf bringt nichts, macht nur Platz frei (statt "Verkaufen (0)").
 			sellText = "Freigeben"
 		end
 		actionButton({
 			text = sellText,
+			icon = "sell",
 			style = "danger",
-			order = nextOrder(),
+			wide = true,
+			order = 100,
 			enabled = sellable,
 			reason = DinoInfo.blockSentence(name, dino.blockReason),
 			onClick = function()
@@ -270,8 +368,9 @@ function DinoPanel.new(ctx, opts)
 		local variant = dino.variant or "None"
 		local name = dino.name or Kit.dinoName(dino.dinoId or "")
 
-		-- Vorschau
-		previewFrame.BackgroundColor3 = Theme.rarityDark(rarity, 0.35)
+		-- Vorschau: Seltenheits-Verlauf und -Rand, Glanz ab Legendär, Regenbogen bei Secret
+		previewFrame.BackgroundColor3 = Color3.new(1, 1, 1)
+		previewGradient.Color = Theme.rarityGradient(rarity)
 		previewStroke.Color = Theme.rarityColor(rarity)
 		previewStroke.Thickness = Theme.rarityStroke(rarity)
 		if Theme.isRainbowRarity(rarity) then
@@ -281,6 +380,22 @@ function DinoPanel.new(ctx, opts)
 		elseif rainbowPreviewStop ~= nil then
 			rainbowPreviewStop()
 			rainbowPreviewStop = nil
+		end
+		local wantShine = Theme.rarityGlow(rarity) and not Theme.isRainbowRarity(rarity)
+		if wantShine then
+			if shinePreviewStop == nil or shineRarity ~= rarity then
+				if shinePreviewStop then
+					shinePreviewStop()
+				end
+				shinePreviewStop = Kit.shine(previewStroke, Theme.rarityColor(rarity))
+				shineRarity = rarity
+			end
+			-- Der Verlauf färbt den Rand (Seltenheitsfarbe mit weissem Lichtstreifen): Grundfarbe weiss.
+			previewStroke.Color = Color3.new(1, 1, 1)
+		elseif shinePreviewStop then
+			shinePreviewStop()
+			shinePreviewStop = nil
+			shineRarity = nil
 		end
 		local key = `{dino.dinoId}|{variant}`
 		if key ~= viewportKey then
@@ -316,70 +431,71 @@ function DinoPanel.new(ctx, opts)
 			end
 		end
 		if dino.fossilized then
-			Kit.pill(pillRow, "Fossil", Color3.fromRGB(205, 190, 150))
+			Kit.pill(pillRow, `{Theme.emoji("currency")} Fossil`, Theme.colors.currency)
 		end
 		if info.kind == "Hybrid" or dino.isHybrid then
-			Kit.pill(pillRow, "Hybrid", Color3.fromRGB(110, 220, 230))
+			Kit.pill(pillRow, `{Theme.emoji("dna")} Hybrid`, Theme.colors.info)
 		end
 		if dino.inTeam then
-			Kit.pill(pillRow, "Team", Color3.fromRGB(240, 120, 70))
+			Kit.pill(pillRow, `{Theme.emoji("team")} Team`, Theme.colors.accent)
 		end
 		if dino.companion then
-			Kit.pill(pillRow, "Begleiter", Color3.fromRGB(110, 210, 140))
+			Kit.pill(pillRow, `{Theme.emoji("coins")} Pet`, Theme.colors.success)
 		end
 		if dino.inPark then
-			Kit.pill(pillRow, "Park", Color3.fromRGB(110, 170, 250))
+			Kit.pill(pillRow, `{Theme.emoji("park")} Park`, Theme.colors.info)
 		end
 		if dino.inTrade then
-			Kit.pill(pillRow, "Handel", Color3.fromRGB(230, 200, 90))
+			Kit.pill(pillRow, `{Theme.emoji("trade")} Handel`, Theme.colors.warning)
 		end
 		if dino.locked then
-			Kit.pill(pillRow, "Schutz", Color3.fromRGB(190, 190, 205))
+			Kit.pill(pillRow, `{Theme.emoji("lock")} Schutz`, Theme.colors.disabledText)
 		end
 		if dino.favorite then
-			Kit.pill(pillRow, "Favorit", Color3.fromRGB(255, 210, 90))
+			Kit.pill(pillRow, `{Theme.emoji("star")} Favorit`, Theme.colors.currency)
 		end
 
 		-- Level und XP
 		local level = dino.level or 1
-		levelLabel.Text = `Level {level}`
+		levelLabel.Text = `Lv {level}`
 		if info.xpNeeded > 0 then
 			local xp = dino.xp or 0
 			xpBar.set(math.clamp(xp / info.xpNeeded, 0, 1), `{Kit.fmt.int(xp)} / {Kit.fmt.int(info.xpNeeded)} XP`)
+			xpBar.setColor(Theme.colors.info)
 		else
-			xpBar.set(1, "Maximales Level")
+			xpBar.set(1, "MAX")
 			xpBar.setColor(Theme.colors.warning)
 		end
-		if info.xpNeeded > 0 then
-			xpBar.setColor(Theme.colors.info)
-		end
 
-		-- Stats
+		-- Stats als Marken, Spezial darunter
 		Kit.clear(statsFrame)
-		local stats = info.stats
-		if stats then
-			addStat(Theme.statNames.hp, Kit.fmt.int(stats.hp), Theme.statColor("hp"), 1)
-			addStat(Theme.statNames.attack, Kit.fmt.int(stats.attack), Theme.statColor("attack"), 2)
-			addStat(Theme.statNames.defense, Kit.fmt.int(stats.defense), Theme.statColor("defense"), 3)
-			addStat(Theme.statNames.speed, Kit.fmt.int(stats.speed), Theme.statColor("speed"), 4)
+		if info.stats then
+			DinoPanel.statChips(ctx, statsFrame, info.stats, 1)
 		end
 		if info.special then
 			local power = info.special.power
-			local value = tostring(info.special.name or "?")
-			addStat(Theme.statNames.special, value, Theme.statColor("special"), 5)
+			local text = `{DinoInfo.statIcons.special} {tostring(info.special.name or "?")}`
 			if power ~= nil then
-				addStat("Spezial-Stärke", tostring(power), Theme.statColor("special"), 6)
+				text ..= ` · {tostring(power)}`
 			end
+			local special = Kit.label({
+				parent = statsFrame,
+				text = text,
+				textSize = Theme.textSize.body,
+				title = true,
+				align = "Center",
+				color = Theme.statColor("special"),
+				layoutOrder = 2,
+			})
+			Kit.tooltip(special, if power ~= nil then `{Theme.statNames.special} (Stärke {tostring(power)})` else Theme.statNames.special)
 		end
-		addStat("Seltenheit", Theme.rarityName(rarity), Theme.rarityColor(rarity), 7)
-		addStat("Variante", Theme.variantName(variant), Theme.variantTextColor(variant), 8)
 
 		-- Texte
 		Kit.clear(textFrame)
 		if info.special and type(info.special.description) == "string" then
 			Kit.label({
 				parent = textFrame,
-				text = `{info.special.name}: {info.special.description}`,
+				text = info.special.description,
 				textSize = Theme.textSize.small,
 				color = Theme.colors.text,
 				layoutOrder = 1,
@@ -399,6 +515,7 @@ function DinoPanel.new(ctx, opts)
 				parent = textFrame,
 				text = info.fact,
 				textSize = Theme.textSize.small,
+				font = Theme.font.light,
 				color = Theme.colors.textDim,
 				layoutOrder = 3,
 			})

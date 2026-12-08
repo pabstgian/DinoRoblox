@@ -17,6 +17,16 @@
 	Fenster mit Sperre (Worlds.texts.lockedLong); Ziehen und Auto Open sind dort gesperrt (Server prüft trotzdem,
 	Draw.Notice "portalLocked"). Sound "portalLocked" (Config/Sounds.luau).
 
+	Etappen (mega fast-paced 08.12.2026): Jede Welt (Trias, Jura, Kreide, Eiszeit = Worlds.order) hat 3 Etappen
+	(I, II, III, Etappen-ID "Jura_2"). Das Fenster zeigt Reiter I / II / III (PortalWindow.setStages); gesperrte
+	Etappen zeigen "Ab X Glück" (Worlds.lockedText mit der Rebirth-Zahl) und lassen sich nicht wählen. Standard ist die
+	höchste offene Etappe (Worlds.bestStage); läuft Auto Open in einer Etappe dieser Welt, ist beim Öffnen diese
+	gewählt. ALLE Anfragen (RequestDraw, SetAutoOpen, GetOdds) gehen mit der gewählten ETAPPEN-ID (requestKey);
+	fehlt das Attribut WorldsUnlocked noch, mit der Welt-ID (der Server nimmt dann die höchste offene Etappe).
+	Portale ausserhalb von Worlds.order (Event-Portale) haben keine Reiter. Draw.State/AutoOpenState melden
+	autoPortal als Etappen-ID; Vergleiche mit dem Fenster laufen über isAutoAt (Welt-IDs eines alten Servers zählen
+	für die ganze Welt). Draw.Result: portal = Welt, stage = Etappe ("Nochmal ziehen" nimmt die Etappe).
+
 	Der Server entscheidet alles mit Wert (Cooldown, Karten, Glück, Gamepässe). Der Client sendet nur
 	Anfragen (Draw.RequestDraw, Draw.SetAutoOpen, Monetization.RequestPurchase) und zeigt an, was der
 	Server schickt. Ein Klick-Schutz (pending) verhindert Doppel-Anfragen; Spam beantwortet der Server
@@ -57,6 +67,7 @@ local Reveal = require(script:WaitForChild("Reveal") :: ModuleScript)
 local OddsPanel = require(script:WaitForChild("OddsPanel") :: ModuleScript)
 local PortalWindow = require(script:WaitForChild("PortalWindow") :: ModuleScript)
 local WorldLock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
+local Worlds = WorldLock.Worlds -- Config/Worlds.luau (Etappen, mega fast-paced 08.12.2026)
 
 local C = Settings.colors
 local DrawConfig = Config.Draw
@@ -82,6 +93,7 @@ local state = {
 	hasTripleOpen = false,
 	hasFastOpen = false,
 	hasAutoOpen = false,
+	autoOpenUnlocked = false,
 	hasLuck2x = false,
 	cardsPerDraw = DrawConfig.cardsPerDraw :: number,
 	cooldownSeconds = DrawConfig.cooldownSeconds :: number,
@@ -101,6 +113,10 @@ local fastMode = Settings.fastModeDefault == true
 local luck: any = nil
 local lastAutoText: string? = nil
 local purchaseBusy = false
+--- Etappen (mega fast-paced 08.12.2026): gewählte Etappe je Welt (nil = höchste offene, folgt neuen Etappen).
+local chosenStage: { [string]: string } = {}
+--- Etappe (bzw. Portal), deren Chancen das Fenster gerade zeigt (Wechsel -> Chancen neu laden).
+local shownOddsKey: string? = nil
 
 type OddsEntry = { data: any, at: number, luckTotal: number? }
 local oddsCache: { [string]: OddsEntry } = {}
@@ -136,6 +152,10 @@ local function luckTotal(): number?
 end
 
 local function portalName(portalId: string?): string
+	-- mega fast-paced 08.12.2026: Etappen-ID -> "Jura II" (z. B. autoPortal)
+	if portalId ~= nil and Worlds.isStage(portalId) then
+		return Worlds.stageName(portalId)
+	end
 	local portal = if portalId then Config.Portals.get(portalId) else nil
 	return if portal then portal.displayName else (portalId or "Portal")
 end
@@ -176,6 +196,16 @@ local function isLocked(portalId: string?): boolean
 end
 
 local function lockedNotice(portalId: string): string
+	-- mega fast-paced 08.12.2026: Etappe II/III -> "Jura II ist noch gesperrt. Es öffnet sich ab X Glück."
+	-- (Worlds.texts.lockedNotice; die Draw-Vorlage "Das {portal} …" passt nur zu Portal-Namen).
+	-- Etappe I = die Welt selbst ("Das Jura-Portal ist noch gesperrt …").
+	if Worlds.isStage(portalId) then
+		local def = Worlds.getStage(portalId)
+		if def ~= nil and def.stage > 1 then
+			return WorldLock.lockedNotice(portalId)
+		end
+		portalId = Worlds.worldOf(portalId)
+	end
 	local template = DrawConfig.messages and DrawConfig.messages.portalLocked
 	if type(template) == "string" and template ~= "" then
 		return WorldLock.Worlds.fill(template, {
@@ -184,6 +214,50 @@ local function lockedNotice(portalId: string): string
 		})
 	end
 	return WorldLock.lockedNotice(portalId)
+end
+
+--- true für ein Welt-Portal mit Etappen (Worlds.order). Event-Portale und Etappen-IDs: false.
+local function isWorldPortal(portalId: string?): boolean
+	return type(portalId) == "string" and table.find(Worlds.order, portalId) ~= nil
+end
+
+--[[
+	Ziel aller Anfragen für ein Portal (mega fast-paced 08.12.2026):
+	  - Welt-Portal: gewählte Etappe (wenn offen), sonst die höchste offene; Welt gesperrt: die Welt-ID (Sperre zeigt
+	    den Portal-Namen). Fehlt das Attribut WorldsUnlocked noch: gewählte Etappe oder die Welt-ID (der Server nimmt
+	    dann die höchste offene Etappe).
+	  - Etappen-IDs und andere Portale bleiben, wie sie sind.
+]]
+local function requestKey(portalId: string?): string?
+	if portalId == nil or not isWorldPortal(portalId) then
+		return portalId
+	end
+	local world: string = portalId
+	local chosen = chosenStage[world]
+	local unlocked = WorldLock.unlocked()
+	if unlocked == nil and Worlds.enabled then
+		return chosen or world
+	end
+	if chosen ~= nil and Worlds.isUnlocked(unlocked, chosen) then
+		return chosen
+	end
+	return Worlds.bestStage(unlocked, world) or world
+end
+
+--- true, wenn Auto Open gerade an `key` (Etappe oder Portal) läuft. Ein alter Server meldet die Welt-ID: dann zählt
+--- jede Etappe dieser Welt.
+local function isAutoAt(key: string?): boolean
+	local auto = state.autoPortal
+	if not state.autoOpen or auto == nil or key == nil then
+		return false
+	end
+	if auto == key then
+		return true
+	end
+	if Worlds.isStage(auto) and Worlds.isStage(key) then
+		return false
+	end
+	return Worlds.worldOf(auto) == Worlds.worldOf(key)
 end
 
 local function getRemote(kind: string, system: string, name: string): any
@@ -202,14 +276,26 @@ end
 
 local ctrl = {}
 
+-- Chancen laden (weiter unten, "Chancen"); hier schon bekannt, weil refreshWindow sie bei einem Etappen-Wechsel braucht.
+local fetchOdds: (portalId: string, force: boolean?) -> ()
+
 local function refreshWindow()
 	if not built then
 		return
 	end
+	PortalWindow.setStages(ctrl.getStageInfo(currentPortal))
 	PortalWindow.setLock(ctrl.getLockInfo(currentPortal))
 	PortalWindow.setPasses(ctrl.getState())
 	PortalWindow.setInventory(state.freeSlots, state.slots, state.cardsPerDraw)
 	Reveal.refreshBar()
+	-- mega fast-paced 08.12.2026: andere Etappe (Wahl, neue Etappe offen, Rebirth) -> Chancen dieser Etappe
+	local key = requestKey(currentPortal)
+	if windowOpen and key ~= nil and key ~= shownOddsKey then
+		shownOddsKey = key
+		local cached = oddsCache[key]
+		PortalWindow.setOdds(if cached then cached.data else nil)
+		fetchOdds(key, false)
+	end
 end
 
 local function updateAutoChip()
@@ -235,15 +321,84 @@ function ctrl.getState(): any
 		hasTripleOpen = state.hasTripleOpen,
 		hasFastOpen = state.hasFastOpen,
 		hasAutoOpen = state.hasAutoOpen,
+		autoOpenUnlocked = state.autoOpenUnlocked,
 		hasLuck2x = state.hasLuck2x,
 		cardsPerDraw = state.cardsPerDraw,
 		cooldownSeconds = state.cooldownSeconds,
 		autoOpen = state.autoOpen,
 		autoPortal = state.autoPortal,
 		autoPending = os.clock() < autoPendingUntil,
+		-- mega fast-paced 08.12.2026: läuft Auto Open an der gewählten Etappe des Fensters? Name des Orts ("Jura II").
+		autoHere = isAutoAt(requestKey(currentPortal)),
+		autoName = if state.autoPortal then portalName(state.autoPortal) else nil,
 		freeSlots = state.freeSlots,
 		slots = state.slots,
 	}
+end
+
+--[[
+	Etappen-Reiter für das Fenster (mega fast-paced 08.12.2026). nil = Portal ohne Etappen (Event-Portal).
+	{ title, world, bonusText?, stages = { { id, name, roman, stage, locked, lockedText?, selected, autoHere } } }
+]]
+function ctrl.getStageInfo(portalId: string?): any
+	if portalId == nil or not isWorldPortal(portalId) then
+		return nil
+	end
+	local world: string = portalId
+	local key = requestKey(world)
+	local list = {}
+	for _, def in Worlds.stagesOf(world) do
+		local locked = isLocked(def.id)
+		table.insert(list, {
+			id = def.id,
+			name = def.name,
+			roman = Worlds.romanNumerals[def.stage] or tostring(def.stage),
+			stage = def.stage,
+			locked = locked,
+			lockedText = if locked then WorldLock.lockedShort(def.id) else nil,
+			selected = def.id == key,
+			autoHere = state.autoOpen and isAutoAt(def.id) and Worlds.isStage(state.autoPortal),
+		})
+	end
+	-- Etappen-Bonus nur für II und III (Etappe I = Grundstärke)
+	local selected = if key then Worlds.getStage(key) else nil
+	local bonusText: string? = nil
+	if selected ~= nil and selected.stage > 1 then
+		bonusText = Worlds.fill(Worlds.texts.stageBonusText, {
+			bonus = Config.Luck.formatMultiplier(Worlds.getStageBonus(selected.stage)),
+		})
+	elseif selected ~= nil then
+		bonusText = "Etappe II und III: stärkere Dinos"
+	end
+	return {
+		title = Worlds.texts.stageChoice,
+		world = world,
+		bonusText = bonusText,
+		stages = list,
+	}
+end
+
+--- Reiter angetippt: Etappe wählen (gesperrt -> Hinweis, keine Wahl).
+function ctrl.selectStage(stageId: string)
+	if not Worlds.isStage(stageId) then
+		return
+	end
+	local world = Worlds.worldOf(stageId)
+	if currentPortal ~= world then
+		return
+	end
+	if isLocked(stageId) then
+		ctrl.onLockedClicked(stageId)
+		return
+	end
+	if requestKey(world) == stageId then
+		return
+	end
+	-- Die höchste offene Etappe nicht fest merken: dann rückt die Wahl mit, wenn die nächste aufgeht.
+	local unlocked = WorldLock.unlocked()
+	local best = if unlocked ~= nil or not Worlds.enabled then Worlds.bestStage(unlocked, world) else nil
+	chosenStage[world] = if best == stageId then nil else stageId
+	refreshWindow()
 end
 
 function ctrl.getLuck(): any
@@ -315,9 +470,10 @@ local function queueDraw(portalId: string)
 end
 
 --- Gratis-Zug anfragen. Der Server prüft Cooldown, Inventar und Portal; hier nur Klick-Schutz.
+--- mega fast-paced 08.12.2026: Welt-Portal -> gewählte Etappe (requestKey); Etappen-IDs gehen unverändert.
 function ctrl.requestDraw(portalId: string?)
-	local id = portalId or currentPortal
-	if id == nil or Config.Portals.get(id) == nil then
+	local id = requestKey(portalId or currentPortal)
+	if id == nil or Config.Portals.get(Worlds.worldOf(id)) == nil then
 		return
 	end
 	if isLocked(id) then
@@ -353,7 +509,7 @@ function ctrl.getDrawButtonState(portalId: string?): any
 	if remotes.RequestDraw == nil then
 		return { enabled = false, label = "LÄDT …", againLabel = "Lädt …", sub = "Verbindung zum Portal", progress = 0 }
 	end
-	local shownPortal = portalId or currentPortal
+	local shownPortal = requestKey(portalId or currentPortal)
 	if shownPortal ~= nil and isLocked(shownPortal) then
 		return {
 			enabled = false,
@@ -388,10 +544,12 @@ function ctrl.getDrawButtonState(portalId: string?): any
 	return { enabled = true, label = "ZIEHEN", againLabel = "Nochmal ziehen", sub = sub, progress = 1 }
 end
 
-function ctrl.setAutoOpen(on: boolean, portalId: string?)
+function ctrl.setAutoOpen(on: boolean, requested: string?)
 	if os.clock() < autoPendingUntil then
 		return
 	end
+	-- mega fast-paced 08.12.2026: Welt-Portal -> gewählte Etappe (der Server meldet sie als autoPortal zurück)
+	local portalId = requestKey(requested)
 	if on and portalId ~= nil and isLocked(portalId) then
 		ctrl.onLockedClicked(portalId)
 		return
@@ -421,20 +579,32 @@ end
 -- Chancen
 ---------------------------------------------------------------------------
 
+--- Schlüssel einer Chancen-Antwort: Etappe (mega fast-paced 08.12.2026), sonst Portal. Wie OddsPanel.currentPortal().
+local function oddsKeyOf(odds: any): string?
+	if type(odds) ~= "table" then
+		return nil
+	end
+	if type(odds.stage) == "string" then
+		return odds.stage
+	end
+	return if type(odds.portal) == "string" then odds.portal else nil
+end
+
+--- portalId = Schlüssel der Anfrage (Etappe, Portal oder Welt-ID ohne Attribut).
 local function applyOdds(portalId: string, odds: any)
-	if currentPortal == portalId then
+	if windowOpen and requestKey(currentPortal) == portalId then
 		PortalWindow.setOdds(odds)
 	end
+	local shown = OddsPanel.currentPortal()
 	if oddsWanted == portalId then
 		oddsWanted = nil
 		OddsPanel.showPortal(odds)
-	elseif OddsPanel.currentPortal() == portalId then
+	elseif shown ~= nil and (shown == portalId or shown == oddsKeyOf(odds)) then
 		OddsPanel.updatePortal(odds)
 	end
 end
 
-local fetchOdds: (portalId: string, force: boolean?) -> ()
-
+-- fetchOdds ist oben (vor refreshWindow) deklariert.
 fetchOdds = function(portalId: string, force: boolean?)
 	local cached = oddsCache[portalId]
 	if cached then
@@ -476,7 +646,8 @@ fetchOdds = function(portalId: string, force: boolean?)
 end
 
 function ctrl.openOdds(portalId: string?)
-	local id = portalId or currentPortal
+	-- mega fast-paced 08.12.2026: Welt-Portal -> Chancen der gewählten Etappe
+	local id = requestKey(portalId or currentPortal)
 	if id == nil then
 		return
 	end
@@ -635,7 +806,10 @@ local function applyState(s: any)
 	state.loaded = true
 	state.hasTripleOpen = s.hasTripleOpen == true
 	state.hasFastOpen = s.hasFastOpen == true
-	state.hasAutoOpen = s.hasAutoOpen == true
+	-- Münzen-Wirtschaft 08.12.2026: Auto-Ziehen aus der Spielzeit freigeschaltet (autoOpenUnlocked) gilt wie der
+	-- Gamepass (kein Kauf-Dialog mehr, Chip zeigt An/Aus). Der Server prüft beim SetAutoOpen selbst.
+	state.autoOpenUnlocked = s.autoOpenUnlocked == true
+	state.hasAutoOpen = s.hasAutoOpen == true or state.autoOpenUnlocked
 	state.hasLuck2x = s.hasLuck2x == true
 	if type(s.cardsPerDraw) == "number" then
 		state.cardsPerDraw = s.cardsPerDraw
@@ -667,11 +841,13 @@ local function applyLuck(breakdown: any)
 	DrawUIController.LuckChanged:Fire(breakdown)
 	if before ~= luckTotal() then
 		-- Chancen hängen vom Glück ab: offene Anzeigen neu laden (gedrosselt)
-		if windowOpen and currentPortal then
-			fetchOdds(currentPortal, false)
+		-- mega fast-paced 08.12.2026: Schlüssel = gewählte Etappe (OddsPanel meldet ebenfalls die Etappe)
+		local key = requestKey(currentPortal)
+		if windowOpen and key then
+			fetchOdds(key, false)
 		end
 		local shown = OddsPanel.currentPortal()
-		if shown and shown ~= currentPortal then
+		if shown and shown ~= key then
 			fetchOdds(shown, false)
 		end
 	end
@@ -892,8 +1068,9 @@ local function connectDraw()
 	if okLuck then
 		applyLuck(breakdown)
 	end
-	if windowOpen and currentPortal then
-		fetchOdds(currentPortal, true)
+	local key = requestKey(currentPortal)
+	if windowOpen and key then
+		fetchOdds(key, true)
 	end
 end
 
@@ -1014,6 +1191,12 @@ end
 ---------------------------------------------------------------------------
 
 function DrawUIController.open(portalId: string)
+	-- mega fast-paced 08.12.2026: auch eine Etappen-ID ("Jura_2") öffnet das Fenster ihrer Welt mit dieser Etappe
+	local requestedStage: string? = nil
+	if type(portalId) == "string" and Worlds.isStage(portalId) then
+		requestedStage = portalId
+		portalId = Worlds.worldOf(portalId)
+	end
 	if type(portalId) ~= "string" or Config.Portals.get(portalId) == nil then
 		warn(`[DrawUI] Unbekanntes Portal: {portalId}`)
 		return
@@ -1029,11 +1212,23 @@ function DrawUIController.open(portalId: string)
 	end
 	callController("MenuController", { "closeAll" })
 	local switched = currentPortal ~= portalId
+	-- Etappe: beim Öffnen (und beim Wechsel der Welt) wieder die höchste offene, ausser eine Etappe wurde verlangt
+	-- oder Auto Open läuft in einer Etappe dieser Welt (dann diese).
+	if requestedStage ~= nil then
+		chosenStage[portalId] = requestedStage
+	elseif switched or not windowOpen then
+		local auto = state.autoPortal
+		chosenStage[portalId] = if state.autoOpen and auto ~= nil and Worlds.isStage(auto) and Worlds.worldOf(auto) == portalId
+			then auto
+			else nil
+	end
 	currentPortal = portalId
 	PortalWindow.setPortal(portalId)
 	PortalWindow.setLuck(luck)
-	if oddsCache[portalId] then
-		PortalWindow.setOdds(oddsCache[portalId].data)
+	local key = requestKey(portalId) or portalId
+	shownOddsKey = key
+	if oddsCache[key] then
+		PortalWindow.setOdds(oddsCache[key].data)
 	end
 	refreshWindow()
 	if isLocked(portalId) then
@@ -1049,10 +1244,11 @@ function DrawUIController.open(portalId: string)
 			end)
 		end
 	end
-	if switched and OddsPanel.currentPortal() ~= nil and OddsPanel.currentPortal() ~= portalId then
+	local shownOdds = OddsPanel.currentPortal()
+	if switched and shownOdds ~= nil and Worlds.worldOf(shownOdds) ~= portalId then
 		OddsPanel.hide()
 	end
-	fetchOdds(portalId, false)
+	fetchOdds(key, false)
 	updateAutoChip()
 	if usingGamepad() and not Reveal.isVisible() then
 		GuiService.SelectedObject = PortalWindow.getDrawButton()
@@ -1084,7 +1280,8 @@ end
 
 --- Chancen-Anzeige eines Portals (z. B. aus einem Shop- oder Lexikon-Fenster).
 function DrawUIController.showOdds(portalId: string)
-	if type(portalId) ~= "string" or Config.Portals.get(portalId) == nil then
+	-- mega fast-paced 08.12.2026: Welt-ID (gewählte bzw. höchste offene Etappe) oder Etappen-ID
+	if type(portalId) ~= "string" or Config.Portals.get(Worlds.worldOf(portalId)) == nil then
 		return
 	end
 	if not ensureBuilt() then

@@ -1,15 +1,17 @@
 --!strict
 --[[
-	BattleUIController/Hud.luau – Anzeige während des Kampfes (Agent 26).
+	BattleUIController/Hud.luau – Anzeige während des Kampfes (Agent 26; UI-Stil-Runde 08.12.2026: Roblox-Stil).
 
-	- Oben links die eigene Einheit, oben rechts der (erste) Gegner, gross: Name, Dino, Level,
-	  HP-Leiste mit Nachlauf, Spezial-Ladeleiste, Super-Leiste, Team-Reihenfolge (aktiv, K.O.,
-	  "Als Nächstes"), Zustände. Weitere Einheiten (Boss-Raid: Mitspieler) klein darunter.
-	- Oben Mitte: Kampfzeit, Modus und Arena, K.O.-Reihenfolge (Liste), Knopf "Aufgeben".
-	- Mitte: Countdown, Banner (K.O., Super, Raserei, Kombo-Ergebnis), Schadenszahlen.
-	- Unten rechts: BLOCK-Knopf mit Zeit-Ring (schliesst sich genau beim Einschlag, grün im
+	- Oben links die eigene Einheit, oben rechts der (erste) Gegner (gespiegelt): Besitzer-Marke (Seitenfarbe),
+	  Seltenheit/Variante, Dino-Name (Seltenheitsfarbe, dunkler Text-Rand), Level-Marke, dicke runde HP-Leiste
+	  mit dunklem Rand, Verlauf, Glanz und Nachlauf, Spezial- und Super-Leiste nebeneinander, Team-Punkte
+	  (aktiv, K.O.) und Zustände. Weitere Einheiten (Boss-Raid: Mitspieler) klein darunter.
+	  Alles beginnt unter der Roblox-Leiste (Util.topInset; die Kampf-ScreenGuis haben IgnoreGuiInset = true).
+	- Oben Mitte: Kampfzeit in einer Pille, Modus und Arena, Knopf "Aufgeben", K.O.-Liste.
+	- Mitte: Countdown, Banner (K.O., Super, Raserei, Kombo-Ergebnis), Schadenszahlen – mit dickem Text-Rand.
+	- Unten rechts: grosser runder BLOCK-Knopf mit Zeit-Ring (schliesst sich genau beim Einschlag, grün im
 	  Block-Fenster aus Rules.blockWindow) und rotem Bildschirmrand bei der Vorwarnung.
-	- Unten links: SUPER-Knopf (füllt sich mit der Super-Leiste, leuchtet wenn voll).
+	- Unten links: grosser runder SUPER-Knopf (füllt sich mit der Super-Leiste, leuchtet und pulsiert, wenn voll).
 
 	Die HUD liest den Kampfzustand (ctx.state, gepflegt von init.luau) und rechnet nichts mit Wert.
 	Ladeleisten werden zwischen zwei Server-Meldungen fortgeschrieben: charge + rate × (jetzt - Meldung).
@@ -29,6 +31,7 @@ local C = Settings.colors
 local T = Settings.texts
 local H = Settings.hud
 local TS = Settings.textSize
+local ST = Settings.style
 
 local HK = Events.HitKind
 local HF = Events.HitFlag
@@ -83,120 +86,213 @@ local function shortName(name: string, maxLength: number): string
 	return name
 end
 
+--- Runde Marke mit Text (Besitzer, Level): Pille mit dunklem Rand, weisse Schrift mit Rand.
+local function pill(props: { [string]: any }, color: Color3, maxText: number): (Frame, TextLabel)
+	local frame = Util.panel(props, { color = color, corner = "round", stroke = ST.stroke.thin })
+	local label = Util.label("", {
+		Font = Settings.fonts.title,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -10, 0.86, 0),
+		outline = 2,
+		Parent = frame,
+	}, maxText)
+	return frame, label
+end
+
+--- Kleine Tasten-Marke an einem Rundknopf (nur mit Tastatur sichtbar).
+local function keyBadge(parent: Instance, text: string, position: UDim2)
+	local badge = Util.panel({
+		Name = "KeyHint",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position,
+		Size = UDim2.fromOffset(34, 24),
+		ZIndex = 55,
+		Parent = parent,
+	}, { color = C.panelDark, corner = "round", stroke = ST.stroke.thin })
+	Util.label(text, {
+		Font = Settings.fonts.title,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 56,
+		outline = 1.5,
+		Parent = badge,
+	}, 15)
+end
+
 ---------------------------------------------------------------------------
 -- Panels
 ---------------------------------------------------------------------------
 
 function Hud:_bigPanel(unit: any, parent: Instance, order: number): any
 	local isAlly = unit.side == self.state.yourSide
-	local frame: Frame = Util.create("Frame", {
+	-- Gegner-Seite gespiegelt (rechts oben): Text rechtsbündig, Leisten füllen von rechts.
+	local mirrored = not isAlly
+	local sideColor = if isAlly then C.ally else C.enemy
+	local near = if mirrored then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
+	local far = if mirrored then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+	local nearAnchor = if mirrored then Vector2.new(1, 0) else Vector2.zero
+	local nearPos = if mirrored then UDim2.fromScale(1, 0) else UDim2.new()
+	local farAnchor = if mirrored then Vector2.zero else Vector2.new(1, 0)
+	local farPos = if mirrored then UDim2.new() else UDim2.fromScale(1, 0)
+
+	local frame = Util.panel({
 		Name = "Unit" .. unit.ref,
-		BackgroundColor3 = C.panelDark,
-		BackgroundTransparency = 0.2,
-		Size = UDim2.fromScale(1, 0.48),
+		BackgroundTransparency = 0.12,
+		Size = UDim2.fromScale(1, 0.5),
 		LayoutOrder = order,
 		Parent = parent,
+	}, { color = C.panelDark, corner = ST.corner.l, stroke = ST.stroke.card })
+	Util.sizeLimit(frame, Vector2.new(220, 104), Vector2.new(420, 168))
+	Util.create("UIPadding", {
+		PaddingTop = UDim.new(0, 6),
+		PaddingBottom = UDim.new(0, 6),
+		PaddingLeft = UDim.new(0, 8),
+		PaddingRight = UDim.new(0, 8),
+		Parent = frame,
 	})
-	Util.corner(frame, 12)
-	Util.stroke(frame, if isAlly then C.ally else C.enemy, 2, 0.2)
-	Util.sizeLimit(frame, Vector2.new(200, 92), Vector2.new(430, 165))
-	Util.padding(frame, 6)
-	Util.list(frame, Enum.FillDirection.Vertical, 0)
+	Util.list(frame, Enum.FillDirection.Vertical, 2)
 
+	-- Kopf: Besitzer-Marke (Seitenfarbe) und Seltenheit/Variante
 	local header = rowFrame(frame, 0.16, 1)
-	local owner = Util.label("", {
-		Size = UDim2.fromScale(0.6, 1),
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = if isAlly then C.ally else C.enemy,
+	local _, owner = pill({
+		Name = "Owner",
+		AnchorPoint = nearAnchor,
+		Position = nearPos,
+		Size = UDim2.fromScale(0.42, 1),
 		Parent = header,
-	}, TS.small)
+	}, sideColor, TS.small)
 	local tag = Util.label("", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromScale(0.4, 1),
-		TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = farAnchor,
+		Position = farPos,
+		Size = UDim2.fromScale(0.56, 1),
+		TextXAlignment = far,
 		TextColor3 = C.textDim,
+		outline = 1.5,
 		Parent = header,
 	}, TS.small)
 
-	local dinoRow = rowFrame(frame, 0.17, 2)
+	-- Dino-Name (Seltenheitsfarbe) und Level-Marke
+	local dinoRow = rowFrame(frame, 0.2, 2)
 	local dinoLabel = Util.label("", {
 		Font = Settings.fonts.title,
-		Size = UDim2.fromScale(0.74, 1),
-		TextXAlignment = Enum.TextXAlignment.Left,
+		AnchorPoint = nearAnchor,
+		Position = nearPos,
+		Size = UDim2.fromScale(0.72, 1),
+		TextXAlignment = near,
+		outline = 2.5,
 		Parent = dinoRow,
-	}, TS.normal)
-	local levelLabel = Util.label("", {
-		Font = Settings.fonts.number,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromScale(0.26, 1),
-		TextXAlignment = Enum.TextXAlignment.Right,
+	}, TS.heading)
+	local _, levelLabel = pill({
+		Name = "Level",
+		AnchorPoint = farAnchor,
+		Position = farPos,
+		Size = UDim2.fromScale(0.25, 0.94),
 		Parent = dinoRow,
-	}, TS.normal)
+	}, C.accent, TS.normal)
 
-	local hpRow = rowFrame(frame, 0.22, 3)
+	-- HP: dick, rund, dunkler Rand, Glanz, Nachlauf
+	local hpRow = rowFrame(frame, 0.28, 3)
 	local hpBar = Util.bar({
 		color = C.hpHigh,
 		trail = C.hpTrail,
 		text = true,
-		size = UDim2.fromScale(1, 0.86),
-		position = UDim2.fromScale(0, 0.07),
+		size = UDim2.fromScale(1, 1),
+		corner = "round",
+		stroke = ST.stroke.bar,
+		gloss = true,
+		reverse = mirrored,
 		maxText = TS.normal,
+		outline = 2,
 		parent = hpRow,
 	})
 
-	local chargeRow = rowFrame(frame, 0.11, 4)
+	-- Spezial (Ladung) und Super nebeneinander
+	local barsRow = rowFrame(frame, 0.13, 4)
 	local chargeBar = Util.bar({
 		color = C.charge,
 		text = true,
-		size = UDim2.fromScale(1, 0.8),
-		position = UDim2.fromScale(0, 0.1),
-		corner = 4,
-		maxText = 11,
-		parent = chargeRow,
+		size = UDim2.new(0.5, -3, 1, 0),
+		anchor = nearAnchor,
+		position = nearPos,
+		corner = "round",
+		stroke = ST.stroke.thin,
+		reverse = mirrored,
+		maxText = 12,
+		outline = 1.5,
+		parent = barsRow,
 	})
 	if chargeBar.label ~= nil then
-		chargeBar.label.Text = T.special
+		chargeBar.label.Text = `{Util.icon("special")} {T.special}`
 	end
-
-	local superRow = rowFrame(frame, 0.11, 5)
 	local superBar = Util.bar({
 		color = C.super,
 		text = true,
-		size = UDim2.fromScale(1, 0.8),
-		position = UDim2.fromScale(0, 0.1),
-		corner = 4,
-		maxText = 11,
-		parent = superRow,
+		size = UDim2.new(0.5, -3, 1, 0),
+		anchor = farAnchor,
+		position = farPos,
+		corner = "round",
+		stroke = ST.stroke.thin,
+		reverse = mirrored,
+		maxText = 12,
+		outline = 1.5,
+		parent = barsRow,
 	})
 
-	local pipRow = rowFrame(frame, 0.13, 6)
-	Util.list(pipRow, Enum.FillDirection.Horizontal, 4)
+	-- Team-Punkte (Reihenfolge, K.O.) und Zustände
+	local bottomRow = rowFrame(frame, 0.13, 5)
+	local pipRow: Frame = Util.create("Frame", {
+		Name = "Pips",
+		BackgroundTransparency = 1,
+		AnchorPoint = nearAnchor,
+		Position = nearPos,
+		Size = UDim2.fromScale(0.36, 1),
+		Parent = bottomRow,
+	})
+	Util.list(
+		pipRow,
+		Enum.FillDirection.Horizontal,
+		4,
+		if mirrored then Enum.HorizontalAlignment.Right else Enum.HorizontalAlignment.Left
+	)
 	local pips = {}
 	for index, dino in unit.dinos do
-		local pip: Frame = Util.create("Frame", {
+		local pipFrame = Util.panel({
 			Name = "Pip" .. index,
-			BackgroundColor3 = C.panelLight,
-			Size = UDim2.new(1 / math.max(#unit.dinos, 3), -4, 1, 0),
-			LayoutOrder = index,
-			Parent = pipRow,
-		})
-		Util.corner(pip, 6)
-		local stroke = Util.stroke(pip, Util.rarityColor(dino.rarity), 1.5, 0.3)
-		local label = Util.label(`{index} {shortName(Util.fighterName(dino), 10)}`, {
 			Size = UDim2.fromScale(1, 1),
-			Parent = pip,
-		}, 12)
-		Util.padding(pip, 2)
-		pips[index] = { frame = pip, stroke = stroke, label = label }
+			SizeConstraint = Enum.SizeConstraint.RelativeYY,
+			LayoutOrder = if mirrored then -index else index,
+			Parent = pipRow,
+		}, { color = C.panel, corner = "round", stroke = 2, strokeColor = Util.rarityColor(dino.rarity) })
+		local stroke = pipFrame:FindFirstChildOfClass("UIStroke") :: UIStroke
+		local label = Util.label(tostring(index), {
+			Font = Settings.fonts.title,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.8, 0.8),
+			outline = 1.5,
+			Parent = pipFrame,
+		}, 14)
+		pips[index] = { frame = pipFrame, stroke = stroke, label = label }
 	end
 
-	local statusRow = rowFrame(frame, 0.1, 7)
-	Util.list(statusRow, Enum.FillDirection.Horizontal, 3)
+	local statusRow: Frame = Util.create("Frame", {
+		Name = "Statuses",
+		BackgroundTransparency = 1,
+		AnchorPoint = farAnchor,
+		Position = farPos,
+		Size = UDim2.fromScale(0.62, 1),
+		Parent = bottomRow,
+	})
+	Util.list(
+		statusRow,
+		Enum.FillDirection.Horizontal,
+		3,
+		if mirrored then Enum.HorizontalAlignment.Right else Enum.HorizontalAlignment.Left
+	)
 
 	return {
 		kind = "big",
+		mirrored = mirrored,
 		frame = frame,
 		owner = owner,
 		tag = tag,
@@ -213,29 +309,47 @@ end
 
 function Hud:_compactPanel(unit: any, parent: Instance, order: number): any
 	local isAlly = unit.side == self.state.yourSide
-	local frame: Frame = Util.create("Frame", {
+	local frame = Util.panel({
 		Name = "Unit" .. unit.ref,
-		BackgroundColor3 = C.panelDark,
-		BackgroundTransparency = 0.25,
-		Size = UDim2.fromScale(0.78, 0.15),
+		BackgroundTransparency = 0.18,
+		Size = UDim2.fromScale(0.8, 0.14),
 		LayoutOrder = order,
 		Parent = parent,
+	}, {
+		color = C.panelDark,
+		corner = ST.corner.m,
+		stroke = ST.stroke.thin,
+		strokeColor = if isAlly then C.ally else C.enemy,
 	})
-	Util.corner(frame, 8)
-	Util.stroke(frame, if isAlly then C.ally else C.enemy, 1.5, 0.35)
-	Util.sizeLimit(frame, Vector2.new(150, 38), Vector2.new(320, 62))
+	Util.sizeLimit(frame, Vector2.new(160, 40), Vector2.new(320, 62))
 	Util.padding(frame, 4)
-	Util.list(frame, Enum.FillDirection.Vertical, 0)
-	local line = rowFrame(frame, 0.48, 1)
+	Util.list(frame, Enum.FillDirection.Vertical, 2)
+	local line = rowFrame(frame, 0.44, 1)
 	local dinoLabel = Util.label("", {
+		Font = Settings.fonts.title,
 		Size = UDim2.fromScale(1, 1),
-		TextXAlignment = Enum.TextXAlignment.Left,
+		TextXAlignment = if isAlly then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right,
+		outline = 1.5,
 		Parent = line,
 	}, TS.small)
-	local hpRow = rowFrame(frame, 0.32, 2)
-	local hpBar = Util.bar({ color = C.hpHigh, trail = C.hpTrail, size = UDim2.fromScale(1, 0.9), corner = 4, parent = hpRow })
-	local chargeRow = rowFrame(frame, 0.2, 3)
-	local chargeBar = Util.bar({ color = C.charge, size = UDim2.fromScale(1, 0.8), position = UDim2.fromScale(0, 0.2), corner = 3, parent = chargeRow })
+	local hpRow = rowFrame(frame, 0.3, 2)
+	local hpBar = Util.bar({
+		color = C.hpHigh,
+		trail = C.hpTrail,
+		size = UDim2.fromScale(1, 1),
+		corner = "round",
+		stroke = ST.stroke.thin,
+		reverse = not isAlly,
+		parent = hpRow,
+	})
+	local chargeRow = rowFrame(frame, 0.14, 3)
+	local chargeBar = Util.bar({
+		color = C.charge,
+		size = UDim2.fromScale(1, 1),
+		corner = "round",
+		reverse = not isAlly,
+		parent = chargeRow,
+	})
 	return {
 		kind = "compact",
 		frame = frame,
@@ -281,24 +395,32 @@ function Hud.new(parent: Instance, ctx: any): any
 	})
 	self.root = root
 
-	-- Bildschirmrand für die Block-Vorwarnung
+	-- Bildschirmrand für die Block-Vorwarnung. Ein UIStroke (Border) liegt ausserhalb des Rahmens: ein
+	-- bildschirmgrosser Rahmen hätte den roten Rand ganz ausserhalb des Bildschirms (unsichtbar). Darum ist der
+	-- Rahmen rundum um die Rand-Dicke kleiner, und der Rand endet genau am Bildschirmrand (uiview, 08.12.2026).
+	-- STUDIO-TEST: roter Rand bei der Block-Vorwarnung an allen vier Seiten sichtbar?
+	local edgeThickness = Settings.block.edgeThickness
 	local edge: Frame = Util.create("Frame", {
 		Name = "WarningEdge",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -2 * edgeThickness, 1, -2 * edgeThickness),
 		Visible = false,
 		ZIndex = 1,
 		Parent = root,
 	})
-	self.edgeStroke = Util.stroke(edge, C.block, Settings.block.edgeThickness, 0.3)
+	self.edgeStroke = Util.stroke(edge, C.block, edgeThickness, 0.3)
+	self.edgeStroke.LineJoinMode = Enum.LineJoinMode.Miter -- eckig wie der Bildschirm
 	self.edge = edge
 
-	-- Spalten
+	-- Spalten (unter der Roblox-Leiste)
+	local top = Util.topInset()
 	local left: Frame = Util.create("Frame", {
 		Name = "Left",
 		BackgroundTransparency = 1,
-		Position = UDim2.new(0, 10, 0, 10),
-		Size = UDim2.fromScale(0.37, 0.62),
+		Position = UDim2.new(0, 10, 0, top),
+		Size = UDim2.fromScale(0.37, 0.6),
 		ZIndex = 2,
 		Parent = root,
 	})
@@ -307,8 +429,8 @@ function Hud.new(parent: Instance, ctx: any): any
 		Name = "Right",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 10),
-		Size = UDim2.fromScale(0.37, 0.62),
+		Position = UDim2.new(1, -10, 0, top),
+		Size = UDim2.fromScale(0.37, 0.6),
 		ZIndex = 2,
 		Parent = root,
 	})
@@ -342,60 +464,80 @@ function Hud.new(parent: Instance, ctx: any): any
 		end
 	end
 
-	-- Mitte oben: Zeit, Modus, K.O.-Liste, Aufgeben
+	-- Mitte oben: Zeit, Modus, Aufgeben, K.O.-Liste. Bleibt ganz oben (die Roblox-Leiste hat in der Mitte
+	-- keine Knöpfe), damit oberhalb der Kombo-Kreise (Rules.getLayout) Platz bleibt. Die Überschrift der
+	-- Kombo-Kreise steht seit dem uiview-Abgleich (08.12.2026) unter den Kreisen (ComboView.luau).
+	-- STUDIO-TEST: mit der neuen Roblox-Leiste prüfen, ob oben Mitte wirklich frei ist.
 	local center: Frame = Util.create("Frame", {
 		Name = "Center",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 8),
-		Size = UDim2.fromScale(0.2, 0.34),
+		Position = UDim2.new(0.5, 0, 0, ST.topMargin + 2),
+		Size = UDim2.fromScale(0.2, 0.36),
 		ZIndex = 2,
 		Parent = root,
 	})
-	Util.list(center, Enum.FillDirection.Vertical, 2, Enum.HorizontalAlignment.Center)
-	self.timer = Util.label("0:00", {
-		Font = Settings.fonts.number,
-		Size = UDim2.fromScale(1, 0.2),
-		TextStrokeTransparency = 0.4,
+	Util.list(center, Enum.FillDirection.Vertical, 4, Enum.HorizontalAlignment.Center)
+	local timerPill = Util.panel({
+		Name = "TimerPill",
+		BackgroundTransparency = 0.1,
+		Size = UDim2.fromScale(0.72, 0.2),
 		LayoutOrder = 1,
 		Parent = center,
-	}, TS.heading + 6)
+	}, { color = C.panelDark, corner = "round", stroke = ST.stroke.button })
+	Util.sizeLimit(timerPill, Vector2.new(104, 40), Vector2.new(176, 58))
+	Util.label(Util.icon("timer"), {
+		Name = "Icon",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromScale(0.06, 0.5),
+		Size = UDim2.fromScale(0.26, 0.7),
+		outline = false,
+		Parent = timerPill,
+	}, 26)
+	self.timer = Util.label("0:00", {
+		Font = Settings.fonts.number,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(0.94, 0.5),
+		Size = UDim2.fromScale(0.64, 0.86),
+		outline = 2.5,
+		Parent = timerPill,
+	}, TS.heading + 8)
 	self.subtitle = Util.label(`{Util.modeName(self.state.mode)} · {Util.arenaName(self.state.arena)}`, {
-		Size = UDim2.fromScale(1, 0.1),
+		Size = UDim2.fromScale(1, 0.09),
 		TextColor3 = C.textDim,
-		TextStrokeTransparency = 0.6,
+		outline = 1.5,
 		LayoutOrder = 2,
 		Parent = center,
 	}, TS.small)
-	self.forfeitButton = Util.button(T.forfeit, {
+	self.forfeitButton = Util.button(`{Util.icon("forfeit")} {T.forfeit}`, {
 		BackgroundColor3 = C.buttonBad,
-		Size = UDim2.fromScale(0.7, 0.12),
+		Size = UDim2.fromScale(0.64, 0.13),
 		LayoutOrder = 3,
 		Parent = center,
 	}, function()
 		self:_confirmForfeit()
-	end, TS.small)
-	Util.sizeLimit(self.forfeitButton, Vector2.new(90, 26), Vector2.new(170, 40))
+	end, TS.small + 2)
+	Util.sizeLimit(self.forfeitButton, Vector2.new(120, 40), Vector2.new(180, 46))
 	local feedFrame: Frame = Util.create("Frame", {
 		Name = "Feed",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1.6, 0.5),
+		Size = UDim2.fromScale(1.6, 0.44),
 		LayoutOrder = 4,
 		Parent = center,
 	})
 	Util.list(feedFrame, Enum.FillDirection.Vertical, 1, Enum.HorizontalAlignment.Center)
 	self.feedFrame = feedFrame
 
-	-- Banner und Countdown
+	-- Banner und Countdown (gross, dicker dunkler Rand)
 	self.banner = Util.label("", {
 		Name = "Banner",
 		Font = Settings.fonts.title,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.4),
-		Size = UDim2.fromScale(0.7, 0.13),
-		TextStrokeTransparency = 0.1,
+		Position = UDim2.fromScale(0.5, 0.38),
+		Size = UDim2.fromScale(0.8, 0.15),
 		Visible = false,
 		ZIndex = 40,
+		outline = ST.bigTextStroke,
 		Parent = root,
 	}, TS.banner)
 	self.bannerScale = Util.create("UIScale", { Parent = self.banner })
@@ -404,21 +546,23 @@ function Hud.new(parent: Instance, ctx: any): any
 		Font = Settings.fonts.title,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.fromScale(0.5, 0.47),
-		Size = UDim2.fromScale(0.6, 0.06),
-		TextStrokeTransparency = 0.2,
+		Size = UDim2.fromScale(0.7, 0.07),
 		Visible = false,
 		ZIndex = 40,
+		outline = 3,
 		Parent = root,
 	}, TS.heading)
+	self.subBannerScale = Util.create("UIScale", { Parent = self.subBanner })
 	self.countdown = Util.label("", {
 		Name = "Countdown",
 		Font = Settings.fonts.number,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.42),
-		Size = UDim2.fromScale(0.3, 0.25),
-		TextStrokeTransparency = 0.1,
+		Size = UDim2.fromScale(0.3, 0.28),
+		TextColor3 = C.accent,
 		Visible = false,
 		ZIndex = 41,
+		outline = ST.bigTextStroke + 1,
 		Parent = root,
 	}, TS.big)
 	self.countdownScale = Util.create("UIScale", { Parent = self.countdown })
@@ -444,60 +588,65 @@ end
 function Hud:_buildButtons()
 	local root = self.root
 	local showKeys = Util.hasKeyboard()
+	local SB = Settings.block
 
-	-- BLOCK
+	-- BLOCK: grosser runder Knopf unten rechts (Daumen)
 	local block: TextButton = Util.create("TextButton", {
 		Name = "Block",
 		AutoButtonColor = false,
 		BackgroundColor3 = C.buttonNeutral,
-		BackgroundTransparency = 0.1,
+		BackgroundTransparency = 0,
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -18, 1, -18),
-		Size = UDim2.fromScale(Settings.block.buttonScale, Settings.block.buttonScale),
+		Size = UDim2.fromScale(SB.buttonScale, SB.buttonScale),
 		SizeConstraint = Enum.SizeConstraint.RelativeYY,
-		Font = Settings.fonts.title,
-		Text = T.block,
-		TextColor3 = C.text,
-		TextScaled = true,
+		Text = "",
 		ZIndex = 50,
 		Parent = root,
 	})
 	Util.round(block)
 	-- Fehler-Runde C: kein allgemeiner Klick-Sound (SoundController-Haken), Block hat eigene Sounds.
 	block:SetAttribute("AutoClickSound", false)
-	self.blockStroke = Util.stroke(block, C.text, 3, 0.2)
-	Util.create("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 10, Parent = block })
-	Util.create("UIPadding", {
-		PaddingTop = UDim.new(0.3, 0),
-		PaddingBottom = UDim.new(0.3, 0),
-		PaddingLeft = UDim.new(0.12, 0),
-		PaddingRight = UDim.new(0.12, 0),
-		Parent = block,
-	})
+	self.blockStroke = Util.stroke(block, C.outline, ST.circleStroke)
+	Util.gradient(block, "button")
+	Util.sizeLimit(block, Vector2.new(SB.buttonMinPx, SB.buttonMinPx), Vector2.new(SB.buttonMaxPx, SB.buttonMaxPx))
 	self.blockScale = Util.create("UIScale", { Parent = block })
+	-- STUDIO-TEST: Ein Tipp auf Icon oder Beschriftung (Kinder, nicht Active) muss den Block auslösen.
+	Util.label(Util.icon("block"), {
+		Name = "Icon",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.4),
+		Size = UDim2.fromScale(0.5, 0.42),
+		ZIndex = 51,
+		outline = false,
+		Parent = block,
+	}, 64)
+	Util.label(T.block, {
+		Name = "Caption",
+		Font = Settings.fonts.title,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.75),
+		Size = UDim2.fromScale(0.8, 0.24),
+		ZIndex = 52,
+		outline = 2.5,
+		Parent = block,
+	}, 30)
+	-- Zeit-Ring: ist beim Einschlag genau so gross wie der Knopf (kein UIPadding am Knopf, sonst stimmt die Grösse nicht).
 	local ring: Frame = Util.create("Frame", {
 		Name = "TimingRing",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(Settings.block.ringScale, Settings.block.ringScale),
+		Size = UDim2.fromScale(SB.ringScale, SB.ringScale),
 		Visible = false,
-		ZIndex = 51,
+		ZIndex = 53,
 		Parent = block,
 	})
 	Util.round(ring)
-	self.blockRingStroke = Util.stroke(ring, C.block, 5)
+	self.blockRingStroke = Util.stroke(ring, C.block, 6)
 	self.blockRing = ring
 	if showKeys then
-		Util.label(`[{Settings.keyHints.block}]`, {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 1, 2),
-			Size = UDim2.new(1, 0, 0, 18),
-			TextColor3 = C.textDim,
-			TextStrokeTransparency = 0.5,
-			ZIndex = 52,
-			Parent = block,
-		}, 14)
+		keyBadge(block, Settings.keyHints.block, UDim2.fromScale(0.86, 0.14))
 	end
 	block.InputBegan:Connect(function(input: InputObject)
 		local kind = input.UserInputType
@@ -507,61 +656,78 @@ function Hud:_buildButtons()
 	end)
 	self.blockButton = block
 
-	self.blockResultLabel = Util.label("", {
+	-- Block-Ergebnis über dem Knopf (in root, damit der Tipp-Bereich des Knopfs gleich bleibt; folgt der
+	-- tatsächlichen Knopf-Grösse, die durch buttonMinPx/buttonMaxPx begrenzt ist)
+	local resultLabel = Util.label("", {
 		Name = "BlockResult",
 		Font = Settings.fonts.title,
 		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -18, 1 - Settings.block.buttonScale, -30),
+		Position = UDim2.new(1, -18, 1 - SB.buttonScale, -30),
 		Size = UDim2.fromScale(0.3, 0.06),
 		TextXAlignment = Enum.TextXAlignment.Right,
-		TextStrokeTransparency = 0.2,
 		Visible = false,
 		ZIndex = 52,
+		outline = 3,
 		Parent = root,
 	}, TS.heading)
+	local blockScale: UIScale = self.blockScale
+	local function placeResult()
+		-- ohne die Drück-Federung (UIScale) gerechnet, damit das Ergebnis beim Drücken nicht springt
+		local height = block.AbsoluteSize.Y / math.max(blockScale.Scale, 0.01)
+		if height > 1 then
+			resultLabel.Position = UDim2.new(1, -18, 1, -18 - height - 10)
+		end
+	end
+	self.bin.add(block:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeResult))
+	placeResult()
+	self.blockResultLabel = resultLabel
 
-	-- SUPER
+	-- SUPER: grosser runder Knopf unten links; die Füllung ist ein Verlauf von unten nach oben
 	local super: TextButton = Util.create("TextButton", {
 		Name = "Super",
 		AutoButtonColor = false,
-		BackgroundColor3 = C.text,
+		BackgroundColor3 = C.text, -- weiss: die Farbe kommt aus dem Füll-Verlauf (superGradient)
 		BackgroundTransparency = 0,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 18, 1, -18),
 		Size = UDim2.fromScale(Settings.superButtonScale, Settings.superButtonScale),
 		SizeConstraint = Enum.SizeConstraint.RelativeYY,
-		Font = Settings.fonts.title,
-		Text = T.super,
-		TextColor3 = C.text,
-		TextScaled = true,
-		TextStrokeTransparency = 0.3,
+		Text = "",
 		ZIndex = 50,
 		Parent = root,
 	})
 	Util.round(super)
 	-- Fehler-Runde C: kein allgemeiner Klick-Sound (SoundController-Haken), Super hat eigene Sounds.
 	super:SetAttribute("AutoClickSound", false)
-	self.superStroke = Util.stroke(super, C.super, 3, 0.2)
-	Util.create("UITextSizeConstraint", { MaxTextSize = 28, MinTextSize = 10, Parent = super })
-	Util.create("UIPadding", {
-		PaddingTop = UDim.new(0.3, 0),
-		PaddingBottom = UDim.new(0.3, 0),
-		PaddingLeft = UDim.new(0.12, 0),
-		PaddingRight = UDim.new(0.12, 0),
-		Parent = super,
-	})
+	self.superStroke = Util.stroke(super, C.outline, ST.circleStroke)
+	Util.sizeLimit(
+		super,
+		Vector2.new(Settings.superButtonMinPx, Settings.superButtonMinPx),
+		Vector2.new(Settings.superButtonMaxPx, Settings.superButtonMaxPx)
+	)
 	self.superGradient = Util.create("UIGradient", { Rotation = 270, Parent = super })
 	self.superScale = Util.create("UIScale", { Parent = super })
+	self.superIcon = Util.label(Util.icon("super"), {
+		Name = "Icon",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.38),
+		Size = UDim2.fromScale(0.48, 0.4),
+		ZIndex = 51,
+		outline = false,
+		Parent = super,
+	}, 56)
+	self.superCaption = Util.label("", {
+		Name = "Caption",
+		Font = Settings.fonts.number,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.74),
+		Size = UDim2.fromScale(0.78, 0.26),
+		ZIndex = 52,
+		outline = 2.5,
+		Parent = super,
+	}, 28)
 	if showKeys then
-		Util.label(`[{Settings.keyHints.super}]`, {
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 1, 2),
-			Size = UDim2.new(1, 0, 0, 18),
-			TextColor3 = C.textDim,
-			TextStrokeTransparency = 0.5,
-			ZIndex = 52,
-			Parent = super,
-		}, 14)
+		keyBadge(super, Settings.keyHints.super, UDim2.fromScale(0.14, 0.14))
 	end
 	super.Activated:Connect(function()
 		self:pressSuper()
@@ -576,27 +742,34 @@ function Hud:_buildConfirm()
 		AutoButtonColor = false,
 		Text = "",
 		BackgroundColor3 = C.overlay,
-		BackgroundTransparency = 0.45,
+		BackgroundTransparency = 0.4,
 		Size = UDim2.fromScale(1, 1),
 		Visible = false,
 		ZIndex = 80,
 		Parent = self.root,
 	})
 	overlay:SetAttribute("AutoClickSound", false) -- Hintergrund-Fänger: kein Klick-Sound (Fehler-Runde C)
-	local box: Frame = Util.create("Frame", {
-		BackgroundColor3 = C.window,
+	local box = Util.panel({
+		Name = "Box",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.5, 0.36),
+		Size = UDim2.fromScale(0.46, 0.42),
 		ZIndex = 81,
 		Parent = overlay,
-	})
-	Util.corner(box, 14)
-	Util.stroke(box, C.buttonBad, 2)
-	Util.sizeLimit(box, Vector2.new(260, 150), Vector2.new(480, 230))
-	Util.padding(box, 12)
+	}, { color = C.window, corner = ST.corner.xl, stroke = ST.stroke.window })
+	Util.sizeLimit(box, Vector2.new(280, 180), Vector2.new(440, 250))
+	Util.padding(box, 14)
+	Util.label(T.forfeitTitle, {
+		Font = Settings.fonts.title,
+		Size = UDim2.fromScale(1, 0.3),
+		ZIndex = 82,
+		outline = 3,
+		Parent = box,
+	}, TS.title)
 	Util.label(T.forfeitQuestion, {
-		Size = UDim2.fromScale(1, 0.58),
+		Position = UDim2.fromScale(0, 0.31),
+		Size = UDim2.fromScale(1, 0.25),
+		TextColor3 = C.textDim,
 		ZIndex = 82,
 		Parent = box,
 	}, TS.normal)
@@ -604,7 +777,7 @@ function Hud:_buildConfirm()
 		BackgroundColor3 = C.buttonBad,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.fromScale(0.47, 0.32),
+		Size = UDim2.fromScale(0.47, 0.34),
 		ZIndex = 82,
 		Parent = box,
 	}, function()
@@ -615,13 +788,14 @@ function Hud:_buildConfirm()
 		BackgroundColor3 = C.buttonNeutral,
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.fromScale(1, 1),
-		Size = UDim2.fromScale(0.47, 0.32),
+		Size = UDim2.fromScale(0.47, 0.34),
 		ZIndex = 82,
 		Parent = box,
 	}, function()
 		overlay.Visible = false
 	end)
 	self.confirm = overlay
+	self.confirmBox = box
 end
 
 function Hud:_confirmForfeit()
@@ -629,6 +803,7 @@ function Hud:_confirmForfeit()
 		return
 	end
 	self.confirm.Visible = true
+	Util.popIn(self.confirmBox)
 end
 
 ---------------------------------------------------------------------------
@@ -658,7 +833,7 @@ function Hud:refreshUnit(ref: number)
 	end
 
 	if panel.kind == "big" then
-		panel.owner.Text = ownerName
+		panel.owner.Text = shortName(ownerName, 16)
 		local variant = Util.variantName(dino.variant)
 		local rarity = Util.rarityName(dino.rarity)
 		panel.tag.Text = if variant ~= "" then `{variant} · {rarity}` else rarity
@@ -675,13 +850,17 @@ function Hud:refreshUnit(ref: number)
 				if not entry.alive then
 					pip.frame.BackgroundColor3 = C.panelDark
 					pip.label.TextColor3 = C.bad
-					pip.label.Text = `{index} {T.ko}`
-					pip.stroke.Transparency = 0.7
+					pip.label.Text = Util.icon("ko")
+					pip.stroke.Color = C.outline
+					pip.stroke.Transparency = 0.3
+					pip.stroke.Thickness = 1.5
 				else
-					pip.frame.BackgroundColor3 = if isActive then C.panelLight else C.panel
+					local entryColor = Util.rarityColor(entry.rarity)
+					pip.frame.BackgroundColor3 = if isActive then entryColor else C.panel
 					pip.label.TextColor3 = if isActive then C.text else C.textDim
-					pip.label.Text = `{index} {shortName(Util.fighterName(entry), 10)}`
-					pip.stroke.Transparency = if isActive then 0 else 0.5
+					pip.label.Text = tostring(index)
+					pip.stroke.Color = if isActive then C.outline else entryColor
+					pip.stroke.Transparency = if isActive or isNext then 0 else 0.3
 					pip.stroke.Thickness = if isActive or isNext then 2.5 else 1.5
 				end
 			end
@@ -700,7 +879,7 @@ function Hud:_refreshSuper(unit: any, panel: any)
 	local maxCharge: number = BattleConfig.super.maxCharge
 	local value = math.clamp(unit.super or 0, 0, maxCharge)
 	local ready = value >= maxCharge
-	panel.superBar.set(value / maxCharge, if ready then T.superReady else T.super)
+	panel.superBar.set(value / maxCharge, if ready then T.superReady else `{Util.icon("super")} {T.super}`)
 	panel.superBar.setColor(if ready then C.superFull else C.super)
 	if unit.isYou then
 		self:_setSuperFill(value / maxCharge, ready and not unit.defeated and unit.pending == nil)
@@ -743,15 +922,18 @@ function Hud:_refreshStatuses(unit: any, panel: any)
 			elseif id == Events.Status.Stack then
 				text = string.format(text, entry.value)
 			end
-			local chip: Frame = Util.create("Frame", {
-				BackgroundColor3 = if def.good then C.statusGood else C.statusBad,
-				Size = UDim2.fromScale(1 / H.maxStatusChips, 1),
-				SizeConstraint = Enum.SizeConstraint.RelativeXY,
-				LayoutOrder = order,
+			local chip = Util.panel({
+				Size = UDim2.new(1 / H.maxStatusChips, -3, 1, 0),
+				LayoutOrder = if panel.mirrored then -order else order,
 				Parent = panel.statusRow,
-			})
-			Util.corner(chip, 4)
-			Util.label(text, { Size = UDim2.fromScale(1, 1), Parent = chip }, 11)
+			}, { color = if def.good then C.statusGood else C.statusBad, corner = "round", stroke = 1.5 })
+			Util.label(text, {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(0.9, 0.86),
+				TextStrokeTransparency = 0.4,
+				Parent = chip,
+			}, 11)
 		end
 	end
 end
@@ -783,12 +965,14 @@ function Hud:_setSuperFill(fraction: number, ready: boolean)
 			ColorSequenceKeypoint.new(1, empty),
 		})
 	end
-	self.superButton.Text = if ready then T.superBanner else `{T.super}\n{math.floor(f * 100 + 0.5)} %`
-	self.superStroke.Color = if ready then C.superFull else C.super
-	self.superStroke.Transparency = if ready then 0 else 0.4
+	self.superCaption.Text = if ready then T.superBanner else `{math.floor(f * 100 + 0.5)}%`
+	self.superStroke.Color = if ready then C.superFull else C.outline
+	self.superStroke.Thickness = if ready then ST.circleStroke + 2 else ST.circleStroke
+	self.superStroke.Transparency = 0
 	self.superReady = ready
 	if not ready then
 		self.superPending = false
+		self.superScale.Scale = 1
 	end
 end
 
@@ -825,7 +1009,7 @@ function Hud:setBlockWarning(warning: any)
 		self.edge.Visible = false
 		self.blockRing.Visible = false
 		self.blockButton.BackgroundColor3 = C.buttonNeutral
-		self.blockStroke.Color = C.text
+		self.blockStroke.Color = C.outline
 		return
 	end
 	local from, to = Rules.blockWindow(warning.impactAt)
@@ -864,7 +1048,7 @@ function Hud:blockResult(success: boolean, code: number)
 	local label = self.blockResultLabel
 	label.Text = text
 	label.TextColor3 = color
-	label.TextTransparency = 0
+	Util.setTextTransparency(label, 0)
 	label.Visible = true
 	local token = os.clock()
 	self.blockResultToken = token
@@ -888,8 +1072,9 @@ function Hud:showBanner(text: string, color: Color3?, seconds: number?)
 	local banner = self.banner
 	banner.Text = text
 	banner.TextColor3 = color or C.text
-	banner.TextTransparency = 0
-	banner.TextStrokeTransparency = 0.1
+	-- Kurzer Tween auf 0 überschreibt ein noch laufendes Ausblenden des vorigen Banners.
+	Util.setTextTransparency(banner, 0)
+	Util.fadeText(banner, 0.05, 0)
 	banner.Visible = true
 	self.bannerScale.Scale = 0.4
 	Util.tween(self.bannerScale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -897,7 +1082,7 @@ function Hud:showBanner(text: string, color: Color3?, seconds: number?)
 		if self.bannerToken ~= token or banner.Parent == nil then
 			return
 		end
-		Util.tween(banner, 0.3, { TextTransparency = 1, TextStrokeTransparency = 1 })
+		Util.fadeText(banner, 0.3, 1)
 		task.delay(0.3, function()
 			if self.bannerToken == token then
 				banner.Visible = false
@@ -910,8 +1095,10 @@ function Hud:showSubBanner(text: string, color: Color3?, seconds: number?)
 	local label = self.subBanner
 	label.Text = text
 	label.TextColor3 = color or C.text
-	label.TextTransparency = 0
+	Util.setTextTransparency(label, 0)
 	label.Visible = true
+	self.subBannerScale.Scale = 0.7
+	Util.tween(self.subBannerScale, 0.18, { Scale = 1 }, Enum.EasingStyle.Back)
 	local token = os.clock()
 	self.subToken = token
 	task.delay(seconds or H.bannerSeconds, function()
@@ -924,11 +1111,12 @@ end
 --- Eintrag in der K.O.-/Ereignis-Liste oben Mitte.
 function Hud:addFeed(text: string, color: Color3?)
 	local label = Util.label(text, {
+		Font = Settings.fonts.title,
 		Size = UDim2.fromScale(1, 1 / H.feedLines),
 		TextColor3 = color or C.text,
-		TextStrokeTransparency = 0.4,
+		outline = 1.5,
 		Parent = self.feedFrame,
-	}, TS.small)
+	}, TS.small + 1)
 	table.insert(self.feed, { label = label, at = os.clock() })
 	for index, entry in self.feed do
 		entry.label.LayoutOrder = index
@@ -974,7 +1162,7 @@ function Hud:damageNumber(targetRef: number, amount: number, kind: number, flags
 			size += 6
 		end
 		if Events.hasFlag(flags, HF.Blocked) then
-			text = `{text}\n{T.blockedTag}`
+			text = `{text}\n{Util.icon("block")} {T.blockedTag}`
 		elseif Events.hasFlag(flags, HF.Shielded) then
 			text = `{text}\n{T.shieldTag}`
 		end
@@ -1003,21 +1191,18 @@ function Hud:_floatText(point: Vector2, text: string, color: Color3, size: numbe
 		Font = Settings.fonts.number,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromOffset(point.X + jitter, point.Y),
-		Size = UDim2.fromOffset(260, size * 2.2),
+		Size = UDim2.fromOffset(280, size * 2.2),
 		TextColor3 = color,
-		TextStrokeTransparency = 0.05,
 		ZIndex = 31,
+		outline = math.clamp(size * 0.09, 2, ST.bigTextStroke),
 		Parent = self.numbers,
 	}, size)
 	local scale: UIScale = Util.create("UIScale", { Scale = 0.5, Parent = label })
-	Util.tween(scale, 0.14, { Scale = 1 }, Enum.EasingStyle.Back)
+	Util.tween(scale, 0.14, { Scale = 1.1 }, Enum.EasingStyle.Back)
 	Util.tween(label, H.damageNumberSeconds, {
 		Position = UDim2.fromOffset(point.X + jitter, point.Y - H.damageNumberRise),
 	})
-	Util.tween(label, H.damageNumberSeconds * 0.5, {
-		TextTransparency = 1,
-		TextStrokeTransparency = 1,
-	}, Enum.EasingStyle.Quad, Enum.EasingDirection.In, H.damageNumberSeconds * 0.5)
+	Util.fadeText(label, H.damageNumberSeconds * 0.5, 1, Enum.EasingStyle.Quad, Enum.EasingDirection.In, H.damageNumberSeconds * 0.5)
 	Debris:AddItem(label, H.damageNumberSeconds + 0.1)
 end
 

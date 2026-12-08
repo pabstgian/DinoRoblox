@@ -165,12 +165,20 @@ Am eigenen Park-Sockel löst `ParkController.SlotSelected(slotKey, uid?)` die Pl
 
 ## 4. HUD
 
-Oben Mitte: Zweitwährung (Tippen: Shop, Reiter Fossilien), Glück (`Draw.GetLuck.totalText`), Inventar-Plätze (rot, wenn voll), Trank-Restzeit (nur wenn aktiv),
-**Rebirth** "Rebirth 2 · ×2" (`Rebirth.texts.hudLabel`, nur ab 1 Rebirth; liest die Spieler-Attribute `Rebirths`/`RebirthFactor`, Tippen: Rebirth-Fenster).
-Unten Mitte: **Ziehen** (Auswahlfeld mit den Portalen, dann `DrawUIController.open(portalId)`; gesperrte Portale stehen dort als
-"Jura-Portal · Ab 150 Glück"), **Kampf** (`BattleUIController.open()`),
-**Inventar**, **Team**, **Shop**, **Menü** (Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Parks, Rebirth, Einstellungen).
-Rote Punkte (Badges): Handel (Anfragen oder laufender Handel), Saison-Pass (abholbare Belohnungen), Inventar (voll), Rebirth (`canRebirth`).
+Aufbau seit der UI-Stil-Runde (08.12.2026, Roblox-Stil, `Hud.luau`; Bild `tools/uiview`, Bildschirm `hud`):
+
+- **Oben Mitte, Pillen** (`Kit.statPill`, runder Icon-Kreis links): 🦴 Fossilien mit "+" (Tippen: Shop, Reiter Fossilien),
+  🪙 **Münzen** (State `coins`, fehlt der Wert: 0) mit Marke "+X/s" (Münzen der Pets pro Sekunde, Spieler-Attribut
+  `PetCoinsPerSecond` bzw. `companions.coinsPerSecond`; grau bei AFK, weg bei 0), 🍀 Glück (`Draw.GetLuck.totalText`),
+  ♻️ Rebirth "N · ×F" (nur ab 1 Rebirth, Tippen: Rebirth-Fenster), 📦 Plätze (rot, wenn voll), 🧪 Trank-Restzeit (nur wenn aktiv).
+- **Links, runde Menü-Knöpfe** (`Kit.iconButton`, 2 Spalten, 64 px, Handy 54): Inventar, Team, Shop, Labor, Lexikon,
+  Rebirth, Optionen und ☰ "Mehr" (Auswahlfeld: Saison-Pass, Handel, Bestenlisten, Parks).
+- **Unten Mitte:** grosse Knöpfe 🎲 **Ziehen** (Auswahlfeld mit den Portalen, dann `DrawUIController.open(portalId)`;
+  gesperrte Portale mit "🔒 X 🍀") und 🥊 **Kampf** (`BattleUIController.open()`). Darüber leuchtet
+  **"♻️ Rebirth bereit!"** (pulsierender Rand, `Kit.pulse`, `Kit.shine`), nur solange das Spieler-Attribut `RebirthReady` gilt;
+  Tippen öffnet das Rebirth-Fenster (Rebirth mit einem Druck).
+- **Rechts:** Spielzeit-Knopf (PlaytimeController, bis 0,42 der Höhe) und Boost-Pillen mit Restzeit (BoostHud, ab 0,45).
+- Rote Punkte (Badges): Handel (Anfragen oder laufender Handel), Saison-Pass (abholbare Belohnungen), Inventar (voll), Rebirth (`canRebirth`).
 Im Kampf (Spieler-Attribut `InBattle`, setzt der BattleService) verschwindet das HUD und alle Menüs schliessen.
 Tastenkürzel am PC: `I` Inventar, `T` Team, `B` Shop, `L` Lexikon, `P` Saison-Pass, `M` Menü (nicht, solange ein Textfeld Fokus hat).
 
@@ -180,7 +188,7 @@ Alle Remotes sind in `docs/systeme/*.md` beschrieben. Der Client sendet nur Anfr
 
 | Fenster | Inhalt | Remotes |
 |---|---|---|
-| Inventar | Raster, Suche, Filter (Seltenheit, Varianten, Hybride, Favoriten), Sortierung, Dino-Details (HP, Angriff, Verteidigung, Tempo, Spezial, Level, Seltenheit, Variante), Verkaufen (mit Vorschau), "Mehrfach verkaufen", Fossilisieren, Begleiter, Team, Favorit, Sperren | `Inventory.GetInventory/Update/Notice/PreviewSell/Sell/SellFiltered/SetLocked/SetFavorite`, `Leveling.PrepareFossilize/ConfirmFossilize`, `Companion.Equip/Unequip`, `Battle.SetTeam` |
+| Inventar | Raster, Suche, Filter (Seltenheit, Varianten, Hybride, Favoriten), Sortierung, Dino-Details (HP, Angriff, Verteidigung, Tempo, Spezial, Level, Seltenheit, Variante), Verkaufen (mit Vorschau), "Mehrfach verkaufen" (Preis in Münzen), Fossilisieren, Pet, Team, Favorit, Sperren | `Inventory.GetInventory/Update/Notice/PreviewSell/Sell/SellFiltered/SetLocked/SetFavorite`, `Leveling.PrepareFossilize/ConfirmFossilize`, `Companion.Equip/Unequip`, `Battle.SetTeam` |
 | Team | 3 Plätze (Reihenfolge = Kampf-Reihenfolge), Pfeile, X, Knopf "Vorschlag" (stärkstes Team); Reiter Begleiter mit freien Plätzen und Glück-Bonus | `Battle.GetState/SetTeam`, `Companion.GetState/Equip/Unequip/State` |
 | Shop | Reiter Pässe, Begleiter-Plätze, Glück (Glückstrank, Glück x2), Fossilien (Zweitwährung), Packs. Chancen vor jedem Kauf | `Monetization.GetStatus/StatusChanged/RequestPurchase/GetOddsForPurchase/UsePotion/PurchaseResult`, `Draw.GetOdds/BuyPack/Notice` |
 | Saison-Pass | Stufen mit Gratis- und Premium-Spur, XP-Balken, Abholen, Alle abholen, Premium kaufen | `SeasonPass.GetState/ClaimTier/ClaimAll/State/XpGained`, `Monetization.RequestPurchase` |
@@ -190,7 +198,7 @@ Alle Remotes sind in `docs/systeme/*.md` beschrieben. Der Client sendet nur Anfr
 | Bestenlisten | Siege, Sammlung, Level; eigener Wert und Rang | `Leaderboard.GetBoards/Updated` |
 | Einstellungen | Ton (Regler Gesamt, Musik, Effekte), Menü-Grösse, 3D-Vorschau, Tooltips, Benachrichtigungen, Begleiter anzeigen, Siegesanimation, Kampf-Einladungen annehmen | `Battle.SetVictoryAnimation`, `Battle.SetInvitesEnabled` (Stand aus `Battle.GetState().invitesEnabled`; Rest nur lokal) |
 | Park | Park-Liste mit Besuchen und Rückkehr; Platz-Auswahl zum Ausstellen | `ParkController` (`getParkList`, `visit`, `returnToLobby`, `place`, `remove`, Signale `SlotSelected`, `Results`, `LocationChanged`) |
-| Rebirth | Stufe, Faktor jetzt/danach, Glück bis zum Deckel, drei Bedingungen, Welten, Verlust (rot), Bleibt, Bekommst, Bestätigung mit Halten | `Rebirth.GetState/State/Prepare/Confirm` (Abschnitt 5a) |
+| Rebirth | Stufe, Faktor jetzt/danach, Glück bis zum Deckel, Bedingungen, Welten/Etappen, Verlust (rot, Dinos und Münzen), Bleibt, Bekommst, ein Druck | `Rebirth.GetState/State/Request` (Abschnitt 5a) |
 
 Globale Meldungen (auch ohne offenes Fenster): `Inventory.Notice` und `Monetization.PurchaseResult` immer; Level-Aufstieg (`Leveling.LevelUp`),
 Lexikon (`Lexicon.NewEntry`) und Saison-Stufe (`SeasonPass.XpGained`) nur, wenn "Benachrichtigungen" an ist.
@@ -209,6 +217,13 @@ Eigenheiten:
 
 Vertrag mit dem RebirthService: `docs/systeme/Rebirth.md`. Der Zustand liegt in `State` unter `"rebirth"` (`Rebirth.GetState`
 beim Start mit Wiederholung, danach `Rebirth.State`), das Fenster zeichnet bei jeder Änderung neu.
+
+**Stand 08.12.2026 (mega fast-paced + UI-Stil-Runde):** Rebirth geht mit **einem Druck** über `Rebirth.Request`
+(Prepare/Confirm, Halten und Token entfallen; der Ablauf unten ist der alte Stand). Oben grosse Zahlen
+(♻️ Rebirths, Faktor jetzt → danach, 🍀 Deckel danach) und Glück-Balken; Bedingungen als Haken-Liste mit Balken;
+Welten als 4×3 Etappen-Felder (✔ / 🔒 Schwelle); roter Block "Das verlierst du" mit "🦖 N Dinos weg" und
+"🪙 X Münzen weg" (`coins`/`coinsText`, nur wenn > 0); ein Knopf "♻️ Rebirth jetzt (×F)". Im HUD leuchtet
+"Rebirth bereit!" (Abschnitt 4).
 
 - Oben: "Rebirths: N · Rebirth-Faktor ×F", Untertitel, "Nach dem Rebirth: Faktor … , Glück-Deckel …", Balken erspieltes Glück
   (`earnedText / capText`, `luckWins / winsForCap` Glücks-Siege).
@@ -254,7 +269,10 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 | Fenster vorab bauen | `Trade`, nach 2 s | `init.luau` `SETTINGS.preload` |
 | Lobby-Zonen anmelden | 20 Versuche alle 3 s | `init.luau` `SETTINGS.zoneAttempts/zoneRetrySeconds` |
 | Tastenkürzel | I, T, B, L, P, M | `Hud.luau` `SETTINGS.keys` |
-| HUD-Grössen | Knöpfe 92x50 (Handy 78x44) | `Hud.luau` `SETTINGS` |
+| HUD-Grössen (UI-Stil-Runde) | Pillen 40 hoch (Handy 32), Menü-Knöpfe 64 (Handy 54) in 2 Spalten, Ziehen/Kampf 180x64 (Handy 150x54), "Rebirth bereit!" 260x52 (Handy 220x44) | `Hud.luau` `SETTINGS` |
+| Stil: Text-Outline, Knopf-Federn, Glanz, Konfetti | an, an, an (0,35 Umdrehungen/s), 60 Teile 2,2 s | `Kit.Settings.textOutline/buttonBounce/shine/shineSpeed/confettiCount/confettiSeconds` |
+| Stil: Pop-in, Hover/Press | 0,28 s ab 0,6; 1,06 / 0,93 | `Theme.anim.pop/popFrom/hoverScale/pressScale` |
+| Icons (Emoji, Platz für Bild-IDs) | siehe Datei | `Config/UiIcons.luau` (`emoji`, `assetIds`) |
 | Enthüllung im Labor | 0,35 s Einblenden, 1,7 s Schütteln, 0,45 s Blitz, Tippen-Überspringen nach 0,9 s | `Windows/Lab.luau` `SETTINGS.reveal` |
 | Verkaufs-Warnung ab Seltenheit | Stufe 4 (Epic) | `Actions.luau` `SELL_WARN_RARITY_ORDER` |
 | Chancen-Dialog (Breite, Listenhöhe) | 540, 300 (Handy 200) | `Purchase.luau` `SETTINGS` |
@@ -280,7 +298,8 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 
 ## 9. Testliste für Studio
 
-1. Start: Output zeigt keine Fehler von `[Menü]` oder `[Kit]`; oben erscheinen Währung, Glück, Plätze, unten die sechs Knöpfe.
+1. Start: Output zeigt keine Fehler von `[Menü]` oder `[Kit]`; oben erscheinen die Pillen (Fossilien, Münzen, Glück, Plätze),
+   links die runden Menü-Knöpfe in 2 Spalten, unten Ziehen und Kampf (Abschnitt 4).
 2. Handy (Emulator 844x390) und PC (1920x1080): HUD, Fenster und Dialoge ohne Überlappung; Daumen-Knöpfe gross genug; Tooltip an Mausposition (PC) und bei langem Drücken (Handy).
 3. Inventar: Suche, Filter, Sortierung; Dino antippen -> Details mit 3D-Vorschau (dreht sich); Verkaufen mit Dialog, Fossilisieren (Level 999), Favorit, Sperren, als Begleiter, ins Team. "Mehrfach verkaufen" zeigt Vorschau.
 4. Team: 3 Plätze füllen, Pfeile und X, Reihenfolge nach Neuladen gleich; Handy-Layout (links Plätze, rechts Liste). Begleiter-Reiter: Ausrüsten/Ablegen, "Mehr Plätze" öffnet den Shop. Fehler-Runde C: "Vorschlag" setzt die drei stärksten Dinos; passt die Leiste mit dem neuen Knopf auf dem Handy?
@@ -297,3 +316,13 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
     Rebirth-Knopf nur bei erfüllten Bedingungen; Halten 2 s (Maus, Finger, Enter, Controller A), Loslassen setzt zurück;
     Doppelklick schickt nur ein Prepare. Token 30 s abwarten, dann halten: neues Prepare, Rebirth klappt. Effekt (18) über dem
     Menü, HUD zeigt "Rebirth 1 · ×1,5". Welt aufschalten: Toast + Banner (17), im Kampf erst danach.
+15. UI-Stil-Runde (08.12.2026), Vergleich mit den uiview-Bildern (`tools/uiview/uiview.py`, Ausgabe `build/uiview`):
+    - Fenster ploppen auf (Pop ab 0,6), Knöpfe federn bei Hover/Druck. Am Handy nur beim Druck, nie doppelt skaliert.
+    - Rote X-Knöpfe sind gut erreichbar, Knöpfe mindestens 44 px.
+    - Text-Outline ist lesbar, auch bei Fades (TextTransparency): kein Rand ohne Text.
+    - Emoji erscheinen in FredokaOne und Gotham, nicht als Kästchen.
+    - Legendär+-Karten haben einen Glanz am Rand und nur einen UIStroke.
+    - Konfetti bei seltenen Zügen läuft flüssig auf einem schwachen Handy.
+    - PC: Die rechte Spalte (Spielzeit, Boosts) und das Kampf-HUD rechts oben kollidieren nicht mit der Roblox-Spielerliste.
+    - Handy quer: 6 Pillen oben passen neben die Roblox-Knöpfe. "Rebirth bereit!" leuchtet nur bei `RebirthReady`.
+    - Münzen-Pille: zeigt `coins` und "+X/s" (Pets), grau bei AFK.

@@ -21,6 +21,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
 local Fx = require(script.Parent:WaitForChild("Fx") :: ModuleScript)
 
@@ -70,27 +71,33 @@ local function ring(layer: Frame, color: Color3, sequence: ColorSequence?, rotat
 	return frame, stroke
 end
 
---- Kurzer Schriftzug über der Karte ("GOLD-VARIANTE!").
+--- Kurzer Schriftzug über der Karte ("GOLD-VARIANTE!"), Roblox-Stil: weiss mit Varianten-Verlauf und dickem
+--- dunklem Rand, leicht schräg.
 local function intro(ctx: any, color: Color3, rainbow: boolean)
 	local text = string.upper(tostring(ctx.card.variantName or ctx.card.variant)) .. "-VARIANTE!"
 	local label = Gui.label({
 		Name = "VariantTitle",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.fromScale(0.5, -0.015),
-		Size = UDim2.fromScale(1.3, 0.09),
+		Size = UDim2.fromScale(1.3, 0.095),
+		Rotation = 3,
 		Text = text,
 		TextScaled = true,
-		TextColor3 = if rainbow then Color3.new(1, 1, 1) else color,
+		TextColor3 = Color3.new(1, 1, 1),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Enum.Font.FredokaOne,
+		Font = Settings.fontTitle,
 		ZIndex = 10,
 		Parent = ctx.holderFront,
 	})
-	Gui.textSize(label, 40, 8)
-	Gui.new("UIStroke", { Color = Color3.fromRGB(20, 15, 25), Thickness = 2, Parent = label })
-	if rainbow then
-		Gui.gradient(label, Gui.rainbowSequence(), 0)
-	end
+	Gui.textSize(label, 44, 8)
+	Gui.outline(label, 3)
+	Gui.gradient(
+		label,
+		if rainbow
+			then Gui.rainbowSequence()
+			else ColorSequence.new(Gui.lighten(color, 0.6), color),
+		if rainbow then 0 else 90
+	)
 	local scale: UIScale = Gui.new("UIScale", { Scale = 0.3, Parent = label })
 	Gui.tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
 end

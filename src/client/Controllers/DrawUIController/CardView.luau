@@ -2,9 +2,11 @@
 --[[
 	DrawUIController/CardView.luau – eine gezogene Karte (Agent 25).
 
-	Vorderseite: 3D-Vorschau (DinoBuilder im ViewportFrame, detail "low", animated = false), Name,
-	Zeitalter, Seltenheit (Farbe + Rahmen), Grössenschild, Variante, NEU-Abzeichen, Stats (HP, Angriff,
-	Verteidigung, Tempo, Level), Spezialfähigkeit und ein kurzer Fakt.
+	Vorderseite (UI-Stil-Runde 08.12.2026, Roblox-Stil, weniger Text): Name oben gross, 3D-Vorschau
+	(DinoBuilder im ViewportFrame, detail "low", animated = false), Variante, NEU-Abzeichen, Grössenschild,
+	4 Werte als Icon + grosse Zahl (HP, Angriff, Verteidigung, Tempo), Spezialfähigkeit und unten ein breites
+	Seltenheits-Band (Name in Seltenheits-Farbe, springt beim Aufdecken auf). Hintergrund im Seltenheits-Verlauf,
+	dicker Rahmen in Seltenheits-Farbe (Glanz ab Legendär setzt RarityShow.aura).
 	Rückseite: Portal-Farbe mit Fragezeichen (für das Aufdecken).
 
 	Die Zahlen kommen aus Shared.Config.Leveling.getStats (gleiche Formel wie der Server) für Level 1.
@@ -47,6 +49,8 @@ export type CardView = {
 	front: Frame,
 	back: Frame,
 	stroke: UIStroke,
+	rarityBand: Frame,
+	bandScale: UIScale,
 	viewport: ViewportFrame,
 	camera: Camera,
 	model: Model?,
@@ -119,29 +123,13 @@ local function specialName(dinoId: string): string?
 	return nil
 end
 
-local function factText(dinoId: string): string?
-	if GameData == nil then
-		return nil
-	end
-	local ok, fact = pcall(GameData.getFact, dinoId)
-	if ok and type(fact) == "string" and fact ~= "" then
-		return fact
-	end
-	return nil
-end
-
-local function eraText(card: any, portalId: string?): string
-	local def = Config.Dinos.get(card.dinoId)
-	local pid = if def then def.portal else portalId
-	local portal = if pid then Config.Portals.get(pid) else nil
-	return if portal then portal.eraName else ""
-end
-
 ---------------------------------------------------------------------------
 -- Aufbau
 ---------------------------------------------------------------------------
 
-local function smallLabel(parent: Instance, props: { [string]: any }, maxSize: number): TextLabel
+--- TextScaled-Label mit Höchstgrösse; outline > 0 = dunkler Text-Rand (UIStroke "TextOutline", skaliert mit
+--- der Kartengrösse, siehe CardView.new).
+local function smallLabel(parent: Instance, props: { [string]: any }, maxSize: number, outline: number?): TextLabel
 	local base: { [string]: any } = {
 		TextScaled = true,
 		Parent = parent,
@@ -151,6 +139,9 @@ local function smallLabel(parent: Instance, props: { [string]: any }, maxSize: n
 	end
 	local label = Gui.label(base)
 	Gui.textSize(label, maxSize, 6)
+	if outline ~= nil and outline > 0 then
+		Gui.outline(label, outline)
+	end
 	return label
 end
 
@@ -164,11 +155,22 @@ local function buildBack(frame: Frame, portalId: string?): Frame
 		ZIndex = 5,
 		Parent = frame,
 	})
-	Gui.corner(back, 14)
+	Gui.corner(back, Settings.corner.l)
 	Gui.gradient(back, ColorSequence.new({
 		ColorSequenceKeypoint.new(0, Gui.lighten(portalColor, 0.25)),
 		ColorSequenceKeypoint.new(1, Gui.darken(portalColor, 0.55)),
 	}), 60)
+	-- Innenrahmen (Karten-Rücken im Roblox-Stil)
+	local inset: Frame = Gui.new("Frame", {
+		Name = "Inset",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.86, 0.91),
+		BackgroundTransparency = 1,
+		Parent = back,
+	})
+	Gui.corner(inset, Settings.corner.m)
+	Gui.stroke(inset, Color3.new(1, 1, 1), 2, 0.45)
 	-- Rauten-Muster aus wenigen Blöcken (Klotz-Stil)
 	for row = 0, 3 do
 		for col = 0, 2 do
@@ -190,97 +192,108 @@ local function buildBack(frame: Frame, portalId: string?): Frame
 		Position = UDim2.fromScale(0.5, 0.47),
 		Size = UDim2.fromScale(0.7, 0.4),
 		Text = "?",
-		Font = Enum.Font.FredokaOne,
+		Font = Settings.fontTitle,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	}, 200)
-	Gui.new("UIStroke", { Color = Gui.darken(portalColor, 0.6), Thickness = 3, Parent = mark })
+	Gui.outline(mark, 4, Gui.darken(portalColor, 0.65))
 	local portal = if portalId then Config.Portals.get(portalId) else nil
 	smallLabel(back, {
+		Name = "Portal",
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromScale(0.5, 0.95),
-		Size = UDim2.fromScale(0.86, 0.08),
+		Position = UDim2.fromScale(0.5, 0.94),
+		Size = UDim2.fromScale(0.8, 0.08),
 		Text = if portal then string.upper(portal.displayName) else "DINO-KARTE",
+		Font = Settings.fontTitle,
 		TextXAlignment = Enum.TextXAlignment.Center,
-	}, 28)
+	}, 28, 2)
 	return back
 end
 
-local function statCell(parent: Instance, order: number, title: string, value: string)
+--- Werte als Icon + grosse Zahl (weniger Text).
+local STAT_ICONS: { [string]: string } = {
+	hp = "❤️",
+	attack = "⚔️",
+	defense = "🛡️",
+	speed = "⚡",
+}
+
+--- Farbe eines Werts (Theme.statColor), sonst weiss.
+local function statColor(stat: string): Color3
+	local theme = Gui.Theme
+	if theme and type(theme.statColor) == "function" then
+		local ok, value = pcall(theme.statColor, stat)
+		if ok and typeof(value) == "Color3" then
+			return value
+		end
+	end
+	return C.text
+end
+
+local function statCell(parent: Instance, order: number, stat: string, value: string)
 	local cell: Frame = Gui.new("Frame", {
+		Name = "Stat_" .. stat,
 		LayoutOrder = order,
-		BackgroundColor3 = C.panelLight,
-		BackgroundTransparency = 0.2,
+		BackgroundColor3 = C.panelDark,
+		BackgroundTransparency = 0.15,
 		BorderSizePixel = 0,
 		Parent = parent,
 	})
-	Gui.corner(cell, 6)
+	Gui.corner(cell, Settings.corner.s)
+	Gui.stroke(cell, C.outline, 1.5, 0.2)
 	smallLabel(cell, {
-		Position = UDim2.fromScale(0.06, 0.04),
-		Size = UDim2.fromScale(0.88, 0.42),
-		Text = title,
-		TextColor3 = C.muted,
-		Font = Settings.fontRegular,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	}, 16)
-	smallLabel(cell, {
-		Position = UDim2.fromScale(0.06, 0.44),
-		Size = UDim2.fromScale(0.88, 0.52),
-		Text = value,
+		Name = "Icon",
+		Position = UDim2.fromScale(0.05, 0.05),
+		Size = UDim2.fromScale(0.9, 0.38),
+		Text = STAT_ICONS[stat] or "•",
+		Font = Settings.fontTitle,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	}, 22)
+	smallLabel(cell, {
+		Name = "Value",
+		Position = UDim2.fromScale(0.04, 0.42),
+		Size = UDim2.fromScale(0.92, 0.54),
+		Text = value,
+		TextColor3 = statColor(stat),
+		Font = Settings.fontTitle,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	}, 30, 1.5)
 end
 
-local function buildFront(frame: Frame, card: any, portalId: string?): (Frame, ViewportFrame)
+--- Vorderseite. Rückgabe: Vorderseite, 3D-Vorschau, Seltenheits-Band und dessen UIScale (Aufspringen).
+local function buildFront(frame: Frame, card: any): (Frame, ViewportFrame, Frame, UIScale)
 	local color = rarityColor(card)
+	local isSecret = card.rarity == "Secret"
 	local Luck = Config.Luck
 	local front: Frame = Gui.new("Frame", {
 		Name = "Front",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
+		-- dunkle Seltenheits-Farbe mit Verlauf (wie Kit.dinoCard / Theme.rarityDark)
+		BackgroundColor3 = C.panelDark:Lerp(color, 0.45),
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
 		Visible = false,
 		ZIndex = 4,
 		Parent = frame,
 	})
+	Gui.corner(front, Settings.corner.l)
+	Gui.gradient(front, ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 165)), 90)
 
-	-- Kopf: Seltenheit + Grössenschild
-	local head: Frame = Gui.new("Frame", {
-		Name = "Head",
-		Position = UDim2.fromScale(0, 0),
-		Size = UDim2.fromScale(1, 0.1),
-		BackgroundColor3 = color,
-		BorderSizePixel = 0,
-		Parent = front,
-	})
-	Gui.corner(head, 14)
-	Gui.gradient(head, ColorSequence.new(Gui.lighten(color, 0.25), Gui.darken(color, 0.25)), 90)
-	smallLabel(head, {
-		Name = "Rarity",
-		Position = UDim2.fromScale(0.05, 0.12),
-		Size = UDim2.fromScale(0.55, 0.76),
-		Text = string.upper(card.rarityName or card.rarity or ""),
-		TextColor3 = Color3.new(1, 1, 1),
-		Font = Enum.Font.FredokaOne,
-	}, 30)
-	if type(card.sizeLabel) == "string" and card.sizeLabel ~= "" then
-		local badge = smallLabel(head, {
-			Name = "SizeLabel",
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.fromScale(0.96, 0.5),
-			Size = UDim2.fromScale(0.36, 0.64),
-			Text = card.sizeLabel,
-			BackgroundTransparency = 0.25,
-			BackgroundColor3 = Color3.new(0, 0, 0),
-			TextXAlignment = Enum.TextXAlignment.Center,
-		}, 18)
-		Gui.corner(badge, 6)
-	end
+	-- Name oben, gross
+	smallLabel(front, {
+		Name = "DinoName",
+		Position = UDim2.fromScale(0.05, 0.015),
+		Size = UDim2.fromScale(0.9, 0.085),
+		Text = card.name or card.dinoId or "?",
+		Font = Settings.fontTitle,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	}, 40, 2)
 
 	-- 3D-Vorschau
 	local viewport: ViewportFrame = Gui.new("ViewportFrame", {
 		Name = "Preview",
-		Position = UDim2.fromScale(0.05, 0.115),
-		Size = UDim2.fromScale(0.9, 0.46),
-		BackgroundColor3 = Gui.darken(color, 0.65),
+		Position = UDim2.fromScale(0.04, 0.11),
+		Size = UDim2.fromScale(0.92, 0.54),
+		BackgroundColor3 = Gui.darken(color, 0.62),
 		BorderSizePixel = 0,
 		Ambient = Settings.viewport.ambient,
 		LightColor = Settings.viewport.lightColor,
@@ -288,7 +301,7 @@ local function buildFront(frame: Frame, card: any, portalId: string?): (Frame, V
 		Parent = front,
 	})
 	-- Kein UIGradient am ViewportFrame: er würde auch den Dino einfärben.
-	Gui.corner(viewport, 10)
+	Gui.corner(viewport, Settings.corner.m)
 
 	local variant = card.variant or "None"
 	if variant ~= "None" then
@@ -296,18 +309,21 @@ local function buildFront(frame: Frame, card: any, portalId: string?): (Frame, V
 		local vBadge = smallLabel(front, {
 			Name = "Variant",
 			Position = UDim2.fromScale(0.07, 0.125),
-			Size = UDim2.fromScale(0.4, 0.055),
+			Size = UDim2.fromScale(0.42, 0.06),
 			Text = string.upper(card.variantName or variant),
-			TextColor3 = if variant == "Shadow" then Color3.fromRGB(220, 200, 255) else Gui.darken(vColor, 0.75),
+			TextColor3 = if variant == "Shadow" then Color3.fromRGB(220, 200, 255) else Color3.new(1, 1, 1),
+			TextStrokeColor3 = C.outline,
+			TextStrokeTransparency = 0.1,
+			Font = Settings.fontTitle,
 			BackgroundColor3 = if variant == "Shadow" then Color3.fromRGB(30, 22, 40) else vColor,
-			BackgroundTransparency = 0.05,
+			BackgroundTransparency = 0,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			ZIndex = 3,
-		}, 18)
-		Gui.corner(vBadge, 6)
+		}, 20)
+		Gui.corner(vBadge, Settings.corner.s)
+		Gui.stroke(vBadge, C.outline, 2, 0)
 		if variant == "Rainbow" then
 			vBadge.BackgroundColor3 = Color3.new(1, 1, 1)
-			vBadge.TextColor3 = Color3.fromRGB(40, 30, 60)
 			Gui.gradient(vBadge, Gui.rainbowSequence(), 0)
 		end
 	end
@@ -316,47 +332,52 @@ local function buildFront(frame: Frame, card: any, portalId: string?): (Frame, V
 		local newBadge = smallLabel(front, {
 			Name = "New",
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.fromScale(0.93, 0.125),
-			Size = UDim2.fromScale(if isVariantEntry then 0.42 else 0.2, 0.055),
+			Position = UDim2.fromScale(0.94, 0.12),
+			Size = UDim2.fromScale(if isVariantEntry then 0.42 else 0.24, 0.065),
+			Rotation = 6,
 			Text = if isVariantEntry then "NEUE VARIANTE" else "NEU!",
+			TextStrokeColor3 = C.outline,
+			TextStrokeTransparency = 0.1,
+			Font = Settings.fontTitle,
 			BackgroundColor3 = C.bad,
 			BackgroundTransparency = 0,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			ZIndex = 3,
+		}, 22)
+		Gui.corner(newBadge, Settings.corner.s)
+		Gui.stroke(newBadge, C.outline, 2, 0)
+	end
+	-- Grössenschild (GROSS, RIESIG ...) unten in der Vorschau
+	if type(card.sizeLabel) == "string" and card.sizeLabel ~= "" then
+		local sizeBadge = smallLabel(front, {
+			Name = "SizeLabel",
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.fromScale(0.5, 0.64),
+			Size = UDim2.fromScale(0.5, 0.055),
+			Text = card.sizeLabel,
+			TextColor3 = Gui.lighten(color, 0.35),
+			TextStrokeColor3 = C.outline,
+			TextStrokeTransparency = 0.1,
+			Font = Settings.fontTitle,
+			BackgroundColor3 = C.outline,
+			BackgroundTransparency = 0.35,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 3,
 		}, 18)
-		Gui.corner(newBadge, 6)
+		Gui.round(sizeBadge)
 	end
 
-	-- Name und Zeitalter
-	smallLabel(front, {
-		Name = "DinoName",
-		Position = UDim2.fromScale(0.05, 0.585),
-		Size = UDim2.fromScale(0.9, 0.075),
-		Text = card.name or card.dinoId or "?",
-		Font = Enum.Font.FredokaOne,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	}, 34)
-	smallLabel(front, {
-		Name = "Era",
-		Position = UDim2.fromScale(0.05, 0.66),
-		Size = UDim2.fromScale(0.9, 0.035),
-		Text = eraText(card, portalId),
-		TextColor3 = C.muted,
-		Font = Settings.fontRegular,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	}, 16)
-
-	-- Stats
+	-- Werte: 4 Felder mit Icon und grosser Zahl
 	local grid: Frame = Gui.new("Frame", {
 		Name = "Stats",
-		Position = UDim2.fromScale(0.05, 0.705),
-		Size = UDim2.fromScale(0.9, 0.165),
+		Position = UDim2.fromScale(0.04, 0.665),
+		Size = UDim2.fromScale(0.92, 0.155),
 		BackgroundTransparency = 1,
 		Parent = front,
 	})
 	Gui.new("UIGridLayout", {
-		CellSize = UDim2.new(0.32, 0, 0.47, 0),
-		CellPadding = UDim2.new(0.02, 0, 0.06, 0),
+		CellSize = UDim2.new(0.235, 0, 1, 0),
+		CellPadding = UDim2.new(0.02, 0, 0, 0),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		Parent = grid,
@@ -368,35 +389,49 @@ local function buildFront(frame: Frame, card: any, portalId: string?): (Frame, V
 		end
 		return Luck.formatInteger(value)
 	end
-	statCell(grid, 1, "HP", num(stats and stats.hp))
-	statCell(grid, 2, "Angriff", num(stats and stats.attack))
-	statCell(grid, 3, "Verteidigung", num(stats and stats.defense))
-	statCell(grid, 4, "Tempo", num(stats and stats.speed))
-	statCell(grid, 5, "Level", tostring(card.level or 1))
-	statCell(grid, 6, "Variante", if variant == "None" then "–" else (card.variantName or variant))
+	statCell(grid, 1, "hp", num(stats and stats.hp))
+	statCell(grid, 2, "attack", num(stats and stats.attack))
+	statCell(grid, 3, "defense", num(stats and stats.defense))
+	statCell(grid, 4, "speed", num(stats and stats.speed))
 
 	local special = specialName(card.dinoId)
-	smallLabel(front, {
-		Name = "Special",
-		Position = UDim2.fromScale(0.05, 0.878),
-		Size = UDim2.fromScale(0.9, 0.04),
-		Text = if special then `Spezial: {special}` else "",
-		TextColor3 = Gui.lighten(color, 0.3),
-		TextXAlignment = Enum.TextXAlignment.Center,
-	}, 18)
-	local fact = factText(card.dinoId)
-	smallLabel(front, {
-		Name = "Fact",
-		Position = UDim2.fromScale(0.06, 0.92),
-		Size = UDim2.fromScale(0.88, 0.07),
-		Text = fact or "",
-		TextColor3 = C.muted,
-		Font = Settings.fontRegular,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextYAlignment = Enum.TextYAlignment.Top,
-	}, 13)
+	if special then
+		smallLabel(front, {
+			Name = "Special",
+			Position = UDim2.fromScale(0.05, 0.828),
+			Size = UDim2.fromScale(0.9, 0.05),
+			Text = `✨ {special}`,
+			TextColor3 = Gui.lighten(color, 0.45),
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}, 20, 1.5)
+	end
 
-	return front, viewport
+	-- Seltenheits-Band unten: gross und kräftig (springt beim Aufdecken auf, CardView.setFaceUp)
+	local band: Frame = Gui.new("Frame", {
+		Name = "RarityBand",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.935),
+		Size = UDim2.fromScale(0.92, 0.095),
+		BackgroundColor3 = if isSecret then Color3.new(1, 1, 1) else color,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+		Parent = front,
+	})
+	Gui.corner(band, Settings.corner.m)
+	Gui.stroke(band, C.outline, 2.5, 0)
+	Gui.gradient(band, if isSecret then Gui.rainbowSequence() else Gui.buttonGradient(), if isSecret then 0 else 90)
+	smallLabel(band, {
+		Name = "Rarity",
+		Position = UDim2.fromScale(0.04, 0.06),
+		Size = UDim2.fromScale(0.92, 0.88),
+		Text = string.upper(card.rarityName or card.rarity or ""),
+		Font = Settings.fontTitle,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	}, 44, 2.5)
+	local bandScale: UIScale = Gui.new("UIScale", { Parent = band })
+
+	return front, viewport, band, bandScale
 end
 
 ---------------------------------------------------------------------------
@@ -469,15 +504,16 @@ function CardView.new(card: any, opts: { portal: string? }?): CardView
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = C.panel,
+		BackgroundColor3 = C.panelDark,
 		BorderSizePixel = 0,
 		ZIndex = 2,
 	})
-	Gui.corner(frame, 14)
+	Gui.corner(frame, Settings.corner.l)
+	-- Rahmen: hell auf der Rückseite, Seltenheits-Farbe auf der Vorderseite (setFaceUp)
 	local stroke = Gui.stroke(frame, Color3.fromRGB(230, 230, 240), 3, 0)
 
 	local back = buildBack(frame, portalId)
-	local front, viewport = buildFront(frame, card, portalId)
+	local front, viewport, band, bandScale = buildFront(frame, card)
 
 	local camera: Camera = Gui.new("Camera", {
 		FieldOfView = Settings.viewport.fieldOfView,
@@ -490,6 +526,8 @@ function CardView.new(card: any, opts: { portal: string? }?): CardView
 		front = front,
 		back = back,
 		stroke = stroke,
+		rarityBand = band,
+		bandScale = bandScale,
 		viewport = viewport,
 		camera = camera,
 		model = nil,
@@ -531,10 +569,26 @@ function CardView.new(card: any, opts: { portal: string? }?): CardView
 		}, 80)
 	end
 
-	-- Rahmen-Dicke passt sich der Kartengrösse an; Kamera neu einpassen
-	table.insert(self.connections, frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		stroke.Thickness = math.clamp(frame.AbsoluteSize.X * 0.018, 2, 7)
-	end))
+	-- Rahmen- und Text-Rand-Dicke passen sich der Kartengrösse an (kleine Karten im Raster: dünner);
+	-- Kamera neu einpassen
+	local textOutlines: { { stroke: UIStroke, base: number } } = {}
+	for _, descendant in frame:GetDescendants() do
+		if descendant:IsA("UIStroke") and descendant.Name == "TextOutline" then
+			table.insert(textOutlines, { stroke = descendant, base = descendant.Thickness })
+		end
+	end
+	local function resizeStrokes()
+		local width = frame.AbsoluteSize.X
+		if width < 1 then
+			return
+		end
+		stroke.Thickness = math.clamp(width * 0.018, 2, 7)
+		local factor = math.clamp(width / 320, 0.45, 1.3)
+		for _, item in textOutlines do
+			item.stroke.Thickness = math.max(item.base * factor, 1)
+		end
+	end
+	table.insert(self.connections, frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeStrokes))
 	table.insert(self.connections, viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		refit(self)
 	end))
@@ -543,11 +597,23 @@ function CardView.new(card: any, opts: { portal: string? }?): CardView
 end
 
 function CardView.setFaceUp(self: CardView, up: boolean)
+	local wasUp = self.faceUp
 	self.faceUp = up
 	self.front.Visible = up
 	self.back.Visible = not up
 	if up then
 		self.stroke.Color = rarityColor(self.card)
+		if not wasUp and not self.destroyed then
+			-- Seltenheits-Band springt auf ("Stempel")
+			self.bandScale.Scale = 0.3
+			local tween = TweenService:Create(
+				self.bandScale,
+				TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ Scale = 1 }
+			)
+			table.insert(self.tweens, tween)
+			tween:Play()
+		end
 	end
 end
 
@@ -579,6 +645,7 @@ function CardView.finish(self: CardView)
 	end
 	self.frame.Size = UDim2.fromScale(1, 1)
 	self.frame.Rotation = 0
+	self.bandScale.Scale = 1
 	self.rise = 1
 	self.zoom = 1
 	self.zoomTarget = 1

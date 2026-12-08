@@ -16,12 +16,13 @@
 	  3D-Vorschau in Karten   Kit.Settings.use3D (gilt für neu gebaute Karten; Liste neu öffnen)
 	  Tooltips                Kit.Settings.tooltips
 	  Benachrichtigungen      State-Einstellung "notifications" (Meldungen der Menüs; Kampf und Ziehen haben eigene)
-	  Begleiter anzeigen      CompanionController.setEnabled / setShowOthers (falls der Controller da ist)
+	  Pets anzeigen           CompanionController.setEnabled / setShowOthers (falls der Controller da ist)
 	  Siegesanimation         Battle.SetVictoryAnimation (Server speichert pro Spieler)
 	  Kampf-Einladungen       Battle.SetInvitesEnabled (Server speichert pro Spieler, Stand aus Battle.GetState)
 	Handelsanfragen annehmen steht im Handelsfenster (TradeService speichert es).
 
 	Öffnen: ctx.open("Settings")
+	UI-Stil-Runde 08.12.2026: Fenster-Symbol, Abschnitte als Panels mit Rand, Überschriften und Regler mit Symbol.
 ]]
 
 -- Offene Werte (Standard, leicht änderbar)
@@ -40,9 +41,9 @@ local SETTINGS = {
 
 --- Lautstärke-Regler in dieser Reihenfolge (kind wie SoundController.setVolume / Config/Sounds.settingsKeys).
 local VOLUME_ROWS = {
-	{ kind = "master", label = "Gesamt" },
-	{ kind = "music", label = "Musik" },
-	{ kind = "sfx", label = "Effekte" },
+	{ kind = "master", label = "🔊 Gesamt" },
+	{ kind = "music", label = "🎵 Musik" },
+	{ kind = "sfx", label = "💥 Effekte" },
 }
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -72,6 +73,7 @@ return function(ctx)
 
 	local win = Kit.window({
 		title = "Einstellungen",
+		icon = "settings",
 		name = "Settings",
 		width = 640,
 	})
@@ -223,20 +225,38 @@ return function(ctx)
 
 	Kit.label({
 		parent = list,
-		text = "Diese Einstellungen gelten für diese Sitzung. Beim nächsten Spielstart gelten wieder die Standardwerte.",
+		text = "Gilt für diese Sitzung. Beim nächsten Start gelten wieder die Standardwerte.",
 		textSize = Theme.textSize.small + 1,
 		color = Theme.colors.textDim,
 		layoutOrder = nextOrder(),
 	})
 
+	--- UI-Stil-Runde 08.12.2026: Abschnitt = Überschrift mit Symbol + Panel mit Rand (Regler und Schalter darin).
+	local function section(icon: string, title: string): Frame
+		Kit.header(list, `{icon} {title}`, nextOrder())
+		return Kit.new("Frame", {
+			Name = "Section",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = nextOrder(),
+			-- dunkler als die Zeilen (Kit.toggle/Kit.slider sind selbst Panels in Theme.colors.panel)
+			BackgroundColor3 = Theme.colors.panelDark,
+			BackgroundTransparency = 0,
+			corner = Theme.corner.m,
+			stroke = { color = Theme.colors.stroke },
+			pad = 10,
+			list = { dir = "V", gap = 8 },
+		}, list)
+	end
+
 	-- Fehler-Runde C: Lautstärke. Wirkt live über den SoundController (State.on("settings")).
 	-- STUDIO-TEST: Regler ziehen, während Musik läuft (Musik leiser/lauter ohne Verzögerung); Effekte 0 = stumm,
 	-- auch die Zieh-UI-Sounds (SoundService.DrawUISounds hängen an der Effekt-Gruppe).
-	Kit.header(list, "Ton", nextOrder())
+	local soundSection = section(Theme.emoji("sound"), "Ton")
 	for _, row in VOLUME_ROWS do
 		local kind = row.kind
 		volumeSliders[kind] = Kit.slider({
-			parent = list,
+			parent = soundSection,
 			label = row.label,
 			min = 0,
 			max = 1,
@@ -252,10 +272,10 @@ return function(ctx)
 		})
 	end
 
-	Kit.header(list, "Anzeige", nextOrder())
+	local displaySection = section("🖥️", "Anzeige")
 	Kit.slider({
-		parent = list,
-		label = "Menü-Grösse",
+		parent = displaySection,
+		label = "🔍 Menü-Grösse",
 		min = SETTINGS.scaleMin,
 		max = SETTINGS.scaleMax,
 		step = SETTINGS.scaleStep,
@@ -276,9 +296,9 @@ return function(ctx)
 		end,
 	})
 	Kit.toggle({
-		parent = list,
-		label = "3D-Vorschau in den Karten",
-		description = "Aus: einfache Karten ohne 3D. Schneller auf schwachen Handys. Gilt für neu geöffnete Listen.",
+		parent = displaySection,
+		label = "🦖 3D-Vorschau in Karten",
+		description = "Aus: Karten ohne 3D, schneller auf schwachen Handys. Gilt für neu geöffnete Listen.",
 		value = State.getSetting("preview3D") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -287,9 +307,9 @@ return function(ctx)
 		end,
 	})
 	Kit.toggle({
-		parent = list,
-		label = "Tooltips",
-		description = "Kurze Erklärungen, wenn du mit der Maus verweilst oder lange drückst.",
+		parent = displaySection,
+		label = "💬 Tooltips",
+		description = "Kurze Erklärung bei Maus darauf oder langem Drücken.",
 		value = State.getSetting("tooltips") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -301,11 +321,11 @@ return function(ctx)
 		end,
 	})
 
-	Kit.header(list, "Meldungen und Begleiter", nextOrder())
+	local notifySection = section("🔔", "Meldungen und Pets")
 	Kit.toggle({
-		parent = list,
-		label = "Benachrichtigungen",
-		description = "Meldungen wie Level-Aufstieg, Lexikon-Eintrag oder Handelsanfrage.",
+		parent = notifySection,
+		label = "🔔 Benachrichtigungen",
+		description = "Level-Aufstieg, Lexikon-Eintrag, Handelsanfrage ...",
 		value = State.getSetting("notifications") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -313,9 +333,9 @@ return function(ctx)
 		end,
 	})
 	Kit.toggle({
-		parent = list,
-		label = "Begleiter anzeigen",
-		description = "Aus: keine Begleiter-Dinos in der Welt (auch nicht deine eigenen).",
+		parent = notifySection,
+		label = "🦕 Pets anzeigen",
+		description = "Aus: keine Pet-Dinos in der Welt (auch nicht deine eigenen).",
 		value = State.getSetting("showOwnCompanions") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -324,9 +344,9 @@ return function(ctx)
 		end,
 	})
 	Kit.toggle({
-		parent = list,
-		label = "Begleiter anderer Spieler",
-		description = "Aus: nur deine eigenen Begleiter. Spart Leistung in vollen Servern.",
+		parent = notifySection,
+		label = "👥 Pets anderer Spieler",
+		description = "Aus: nur deine eigenen. Spart Leistung in vollen Servern.",
 		value = State.getSetting("showOtherCompanions") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -335,10 +355,10 @@ return function(ctx)
 		end,
 	})
 
-	Kit.header(list, "Kampf", nextOrder())
+	local battleSection = section(Theme.emoji("battle"), "Kampf")
 	Kit.label({
-		parent = list,
-		text = "Siegesanimation: Das zeigt der Kampf, wenn du gewinnst.",
+		parent = battleSection,
+		text = `{Theme.emoji("trophy")} Siegesanimation (wenn du gewinnst)`,
 		textSize = Theme.textSize.small + 1,
 		color = Theme.colors.textDim,
 		layoutOrder = nextOrder(),
@@ -349,7 +369,7 @@ return function(ctx)
 		AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = nextOrder(),
 		list = { dir = "H", gap = 6, wrap = true },
-	}, list)
+	}, battleSection)
 	local current = State.getSetting("victoryAnimation")
 	for index, def in BattleConfig.victoryAnimations do
 		local chip = Kit.chip({
@@ -365,15 +385,15 @@ return function(ctx)
 		victoryChips[def.id] = chip
 	end
 	victoryInfo = Kit.label({
-		parent = list,
+		parent = battleSection,
 		text = "",
 		textSize = Theme.textSize.small,
 		color = Theme.colors.textDim,
 		layoutOrder = nextOrder(),
 	})
 	invitesToggle = Kit.toggle({
-		parent = list,
-		label = "Kampf-Einladungen annehmen",
+		parent = battleSection,
+		label = "📨 Kampf-Einladungen annehmen",
 		description = "Aus: Niemand kann dich zum Freundeskampf herausfordern. Wird gespeichert.",
 		value = true,
 		layoutOrder = nextOrder(),
@@ -382,8 +402,8 @@ return function(ctx)
 		end,
 	})
 	Kit.label({
-		parent = list,
-		text = "Handelsanfragen kannst du im Handelsfenster ausschalten.",
+		parent = battleSection,
+		text = `{Theme.emoji("trade")} Handelsanfragen schaltest du im Handelsfenster aus.`,
 		textSize = Theme.textSize.small + 1,
 		color = Theme.colors.textDim,
 		layoutOrder = nextOrder(),

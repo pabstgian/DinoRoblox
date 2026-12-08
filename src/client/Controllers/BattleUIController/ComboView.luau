@@ -20,6 +20,9 @@
 	- Vor appearAt ist ein Kreis unsichtbar und nimmt keinen Tipp an (ein Tipp vor dem Erscheinen
 	  zählt beim Server als unmöglich).
 	- PC/Konsole: tapNext() tippt den nächsten sichtbaren Kreis an (Leertaste/F/A-Knopf).
+	- Aussehen (UI-Stil-Runde 08.12.2026): kräftige Kreise in Seltenheitsfarbe mit Verlauf, dickem dunklem
+	  Rand und weissem Innenring, grosse Zahl mit Text-Rand; Bewertung gross mit dickem Rand.
+	  Nur Darstellung: Zeiten, Fenster und Tipp-Erkennung sind unverändert.
 ]]
 
 local Workspace = game:GetService("Workspace")
@@ -35,6 +38,7 @@ local BattleConfig = Util.Config.Battle
 local C = Settings.colors
 local S = Settings.combo
 local T = Settings.texts
+local ST = Settings.style
 
 type Circle = {
 	index: number,
@@ -47,6 +51,9 @@ type Circle = {
 	button: TextButton,
 	ring: Frame,
 	ringStroke: UIStroke,
+	borderStroke: UIStroke,
+	innerStroke: UIStroke,
+	number: TextLabel,
 	scale: UIScale,
 	state: string, -- "waiting" | "active" | "tapped" | "gone"
 	rating: number?,
@@ -86,29 +93,35 @@ function ComboView.new(parent: Instance, onTap: (number, number, number) -> ()):
 	self.root = root
 
 	local layout = Rules.getLayout()
+	-- Überschrift und Hinweis UNTER dem Kreis-Bereich (uiview, 08.12.2026): oben in der Mitte liegen Kampfzeit,
+	-- Modus, "Aufgeben" und die K.O.-Liste der HUD; dort deckte die Überschrift den Aufgeben-Knopf. Unten Mitte ist
+	-- frei (Super und Block sitzen in den Ecken). Kreise reichen bis areaMax.y + Radius (Radius ≈ 0.085 × Höhe).
+	-- STUDIO-TEST: auf dem Handy (Quer) Überschrift und Hinweis über der Home-Leiste lesbar?
 	self.title = Util.label("", {
 		Name = "Title",
 		Font = Settings.fonts.title,
 		TextColor3 = C.accent,
-		TextStrokeTransparency = 0.3,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromScale(0.5, math.max(layout.areaMin.y - 0.09, 0.08)),
-		Size = UDim2.fromScale(0.6, 0.06),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + 0.09, 0.87)),
+		Size = UDim2.fromScale(0.6, 0.055),
 		Visible = false,
 		ZIndex = 21,
+		outline = 3.5,
 		Parent = root,
-	}, Settings.textSize.heading)
+	}, Settings.textSize.heading + 6)
+	self.titleScale = Util.create("UIScale", { Parent = self.title })
 	self.hint = Util.label(T.comboHint, {
 		Name = "Hint",
+		Font = Settings.fonts.title,
 		TextColor3 = C.text,
-		TextStrokeTransparency = 0.3,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + 0.1, 0.9)),
+		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + 0.145, 0.925)),
 		Size = UDim2.fromScale(0.7, 0.045),
 		Visible = false,
 		ZIndex = 21,
+		outline = 2.5,
 		Parent = root,
-	}, Settings.textSize.normal)
+	}, Settings.textSize.normal + 2)
 	return self
 end
 
@@ -178,30 +191,45 @@ function ComboView:start(
 			Parent = self.root,
 		})
 		local scale: UIScale = Util.create("UIScale", { Scale = 1, Parent = holder })
+		-- Kreis: Seltenheitsfarbe mit Verlauf, dicker dunkler Rand, weisser Innenring, grosse Zahl mit Rand.
+		-- Die Tipp-Fläche ist wie bisher der ganze Kreis (TextButton, InputBegan unten).
+		-- STUDIO-TEST: Ein Tipp auf Zahl oder Innenring (Kinder, nicht Active) muss den Kreis treffen.
 		local button: TextButton = Util.create("TextButton", {
 			Name = "Button",
 			AutoButtonColor = false,
 			BackgroundColor3 = color,
-			BackgroundTransparency = 0.1,
+			BackgroundTransparency = 0,
 			Size = UDim2.fromScale(1, 1),
-			Font = Settings.fonts.number,
-			Text = tostring(index),
-			TextColor3 = C.text,
-			TextScaled = true,
-			TextStrokeTransparency = 0.2,
+			Text = "",
 			ZIndex = holder.ZIndex + 1,
 			Parent = holder,
 		})
 		Util.round(button)
 		-- Fehler-Runde C: kein allgemeiner Klick-Sound (SoundController-Haken), Kreise haben eigene Sounds.
 		button:SetAttribute("AutoClickSound", false)
-		Util.stroke(button, C.text, 3)
-		Util.create("UITextSizeConstraint", { MaxTextSize = 60, MinTextSize = 10, Parent = button })
-		Util.create("UIPadding", {
-			PaddingTop = UDim.new(0.22, 0),
-			PaddingBottom = UDim.new(0.22, 0),
+		local borderStroke = Util.stroke(button, C.outline, ST.circleStroke)
+		Util.gradient(button, "button")
+		local inner: Frame = Util.create("Frame", {
+			Name = "Inner",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.8, 0.8),
+			ZIndex = holder.ZIndex + 2,
 			Parent = button,
 		})
+		Util.round(inner)
+		local innerStroke = Util.stroke(inner, C.text, 3, 0.15)
+		local number = Util.label(tostring(index), {
+			Name = "Number",
+			Font = Settings.fonts.number,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.62, 0.62),
+			ZIndex = holder.ZIndex + 3,
+			outline = 3.5,
+			Parent = button,
+		}, 60)
 		local ring: Frame = Util.create("Frame", {
 			Name = "Ring",
 			BackgroundTransparency = 1,
@@ -225,6 +253,9 @@ function ComboView:start(
 			button = button,
 			ring = ring,
 			ringStroke = ringStroke,
+			borderStroke = borderStroke,
+			innerStroke = innerStroke,
+			number = number,
 			scale = scale,
 			state = "waiting",
 			rating = nil,
@@ -250,8 +281,10 @@ function ComboView:start(
 			+ BattleConfig.netcode.maxBackdateSeconds,
 	}
 	self.patternCount += 1
-	self.title.Text = specialName
+	self.title.Text = `{Util.icon("special")} {specialName}`
 	self.title.Visible = true
+	self.titleScale.Scale = 0.5
+	Util.tween(self.titleScale, 0.22, { Scale = 1 }, Enum.EasingStyle.Back)
 	self.hint.Visible = self.patternCount <= S.hintPatterns
 end
 
@@ -274,7 +307,10 @@ function ComboView:_tap(circle: Circle)
 	end
 	circle.state = "tapped"
 	Util.tween(circle.scale, S.popSeconds, { Scale = 1.35 })
-	Util.tween(circle.button, S.popSeconds, { BackgroundTransparency = 1, TextTransparency = 1 })
+	Util.tween(circle.button, S.popSeconds, { BackgroundTransparency = 1 })
+	Util.tween(circle.borderStroke, S.popSeconds, { Transparency = 1 })
+	Util.tween(circle.innerStroke, S.popSeconds, { Transparency = 1 })
+	Util.fadeText(circle.number, S.popSeconds, 1)
 	Util.tween(circle.ringStroke, S.popSeconds, { Transparency = 1 })
 	local holder = circle.holder
 	task.delay(S.popSeconds, function()
@@ -328,20 +364,19 @@ function ComboView:rating(patternId: number, circleIndex: number, ratingIndex: n
 		Name = "Rating",
 		Font = Settings.fonts.title,
 		TextColor3 = ratingColor(ratingIndex),
-		TextStrokeTransparency = 0.15,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(circle.x, circle.y),
-		Size = UDim2.fromScale(0.22, 0.08),
+		Size = UDim2.fromScale(0.24, 0.09),
 		ZIndex = 60,
+		outline = ST.bigTextStroke - 0.5,
 		Parent = self.root,
 	}, Settings.textSize.rating)
 	local scale: UIScale = Util.create("UIScale", { Scale = 0.6, Parent = label })
-	Util.tween(scale, 0.15, { Scale = 1.1 }, Enum.EasingStyle.Back)
+	Util.tween(scale, 0.15, { Scale = if ratingIndex == Rules.RATING_PERFECT then 1.25 else 1.1 }, Enum.EasingStyle.Back)
 	Util.tween(label, S.ratingShowSeconds, {
 		Position = UDim2.fromScale(circle.x, circle.y - 0.06),
-		TextTransparency = 1,
-		TextStrokeTransparency = 1,
 	}, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0.25)
+	Util.fadeText(label, S.ratingShowSeconds, 1, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0.25)
 	task.delay(S.ratingShowSeconds + 0.3, function()
 		label:Destroy()
 	end)
@@ -376,7 +411,7 @@ function ComboView:update(now: number)
 			end
 			if remaining < 0 then
 				local fade = math.clamp(-remaining / math.max(pattern.hitWindow, 0.05), 0, 1)
-				circle.button.BackgroundTransparency = 0.1 + 0.6 * fade
+				circle.button.BackgroundTransparency = 0.6 * fade
 			end
 			if now > circle.expireAt then
 				circle.state = "gone"

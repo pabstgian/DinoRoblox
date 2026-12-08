@@ -12,6 +12,7 @@
 	    info.fact     string?
 	    info.kind     "Dino" | "Hybrid" | nil
 	    info.xpNeeded XP bis zum nächsten Level (0 bei Maximum)
+	    DinoInfo.statIcons            { hp = "❤️", attack = "⚔️", ... }  (UI-Stil 08.12.2026, Stat-Marken)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -75,6 +76,15 @@ end
 --- Anzeigename der Stat-Art ("hp" -> "HP").
 DinoInfo.statOrder = { "hp", "attack", "defense", "speed" }
 
+--- UI-Stil-Runde 08.12.2026 (nur Anzeige): Emoji je Stat-Art für kompakte Stat-Marken (DinoPanel.statChips).
+DinoInfo.statIcons = {
+	hp = "❤️",
+	attack = "⚔️",
+	defense = "🛡️",
+	speed = "💨",
+	special = "✨",
+} :: { [string]: string }
+
 --- Höchstlevel und Fossilisier-Level für Anzeigen.
 function DinoInfo.maxLevel(): number
 	return Leveling.maxLevel
@@ -90,7 +100,7 @@ DinoInfo.blockTexts = {
 	locked = "ist gesperrt (Schutz)",
 	favorite = "ist ein Favorit",
 	inTeam = "ist im Kampf-Team",
-	companion = "ist als Begleiter ausgerüstet",
+	companion = "ist als Pet ausgerüstet",
 	inPark = "steht im Park",
 	trading = "geht gerade nicht, ein Handel läuft",
 } :: { [string]: string }

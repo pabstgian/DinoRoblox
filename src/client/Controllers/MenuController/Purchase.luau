@@ -93,22 +93,27 @@ function Purchase.new(ctx)
 
 	local function addOddsTable(parent, order, rows, columns)
 		-- rows: { { id, name } ... } ; columns: { { title, map = { [id] = probability } } ... }
+		-- UI-Stil-Runde 08.12.2026: Kopfzeile klein, Zeilen als Streifen (abwechselnd hinterlegt), Seltenheit farbig
+		-- in der Titelschrift, Werte fett rechts.
 		local header = Kit.new("Frame", {
 			Size = UDim2.new(1, 0, 0, 22),
 			LayoutOrder = order,
 		}, parent)
-		local nameWidth = 0.34
+		local nameWidth = 0.36
 		Kit.new("TextLabel", {
-			Size = UDim2.new(nameWidth, 0, 1, 0),
+			Position = UDim2.fromOffset(8, 0),
+			Size = UDim2.new(nameWidth, -8, 1, 0),
 			Text = "Seltenheit",
+			Font = Theme.font.bold,
 			TextColor3 = Theme.colors.textDim,
 			TextSize = Theme.textSize.small,
 		}, header)
 		for index, column in columns do
 			Kit.new("TextLabel", {
 				Position = UDim2.new(nameWidth + (index - 1) * ((1 - nameWidth) / #columns), 0, 0, 0),
-				Size = UDim2.new((1 - nameWidth) / #columns, 0, 1, 0),
+				Size = UDim2.new((1 - nameWidth) / #columns, -8, 1, 0),
 				Text = column.title,
+				Font = Theme.font.bold,
 				TextColor3 = Theme.colors.textDim,
 				TextSize = Theme.textSize.small,
 				TextXAlignment = Enum.TextXAlignment.Right,
@@ -116,23 +121,33 @@ function Purchase.new(ctx)
 		end
 		for rowIndex, row in rows do
 			local line = Kit.new("Frame", {
-				Size = UDim2.new(1, 0, 0, 20),
+				Size = UDim2.new(1, 0, 0, 26),
 				LayoutOrder = order + rowIndex,
+				BackgroundColor3 = Theme.colors.panel,
+				BackgroundTransparency = if rowIndex % 2 == 1 then 0.2 else 0.6,
+				corner = Theme.corner.s,
 			}, parent)
-			Kit.new("TextLabel", {
-				Size = UDim2.new(nameWidth, 0, 1, 0),
+			local nameLabel = Kit.new("TextLabel", {
+				Position = UDim2.fromOffset(8, 0),
+				Size = UDim2.new(nameWidth, -8, 1, 0),
 				Text = row.name,
 				TextColor3 = Theme.rarityColor(row.id),
-				Font = Theme.font.bold,
-				TextSize = Theme.textSize.small + 1,
+				Font = Theme.font.title,
+				TextSize = Theme.textSize.body,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				textStroke = { color = Theme.colors.outline, thickness = 1.5 },
 			}, line)
+			if Theme.isRainbowRarity(row.id) then
+				Kit.rainbow(nameLabel, "TextColor3")
+			end
 			for index, column in columns do
 				local probability = column.map[row.id]
 				Kit.new("TextLabel", {
 					Position = UDim2.new(nameWidth + (index - 1) * ((1 - nameWidth) / #columns), 0, 0, 0),
-					Size = UDim2.new((1 - nameWidth) / #columns, 0, 1, 0),
+					Size = UDim2.new((1 - nameWidth) / #columns, -8, 1, 0),
 					Text = if probability then Kit.fmt.oneIn(probability) else "–",
-					TextSize = Theme.textSize.small,
+					Font = Theme.font.bold,
+					TextSize = Theme.textSize.small + 1,
 					TextXAlignment = Enum.TextXAlignment.Right,
 				}, line)
 			end
@@ -173,8 +188,9 @@ function Purchase.new(ctx)
 			BackgroundTransparency = 0,
 			AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollingDirection = Enum.ScrollingDirection.Y,
-			corner = Theme.corner.s,
-			pad = 8,
+			corner = Theme.corner.m,
+			stroke = { color = Theme.colors.stroke },
+			pad = { l = 8, r = 12, t = 8, b = 8 },
 			list = { dir = "V", gap = 3 },
 		}, container)
 		local order = 1
@@ -184,6 +200,8 @@ function Purchase.new(ctx)
 				text = text,
 				color = color or Theme.colors.text,
 				bold = bold,
+				-- Überschriften (gross, fett) in der Titelschrift
+				title = bold == true and size ~= nil and size >= Theme.textSize.body,
 				textSize = size or Theme.textSize.small + 1,
 				layoutOrder = order,
 			})
@@ -202,14 +220,14 @@ function Purchase.new(ctx)
 			end
 		end
 		if odds.currentLuck then
-			line(`Dein aktuelles Glück: {Kit.fmt.luck(odds.currentLuck)}`, Theme.colors.luck, true)
+			line(`{Theme.emoji("luck")} Dein Glück: {Kit.fmt.luck(odds.currentLuck)}`, Theme.colors.luck, true, Theme.textSize.body)
 		end
 		-- Shop-Ausbau 08.12.2026: Glück mit dem Kauf (optional)
 		local luckWithPurchase = if type(odds.withPurchase) == "table" then tonumber(odds.withPurchase.luck) else nil
 		if luckWithPurchase then
-			line(`Dein Glück mit Kauf: {Kit.fmt.luck(luckWithPurchase)}`, Theme.colors.luck, true)
+			line(`{Theme.emoji("luck")} Mit Kauf: {Kit.fmt.luck(luckWithPurchase)}`, Theme.colors.luck, true, Theme.textSize.body)
 		end
-		line("Chancen pro Karte (1 zu ...)", Theme.colors.accent, true, Theme.textSize.body)
+		line("Chance pro Karte (1 zu ...)", Theme.colors.accent, true, Theme.textSize.large)
 		local columns = {}
 		if odds.base then
 			table.insert(columns, { title = "Basis", map = mapOf(odds.base) })
@@ -260,7 +278,7 @@ function Purchase.new(ctx)
 	--- Zeigt die Chancen. onBuy (optional): Funktion, die nach "Weiter zum Kauf" läuft.
 	local function showOddsDialog(odds, onBuy)
 		local options = {
-			title = `Chancen: {odds.displayName or odds.key or "Angebot"}`,
+			title = `{Theme.emoji("draw")} {odds.displayName or odds.key or "Angebot"}`,
 			width = SETTINGS.oddsDialogWidth,
 			build = function(container)
 				buildOddsContent(container, odds)

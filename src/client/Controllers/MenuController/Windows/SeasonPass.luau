@@ -45,6 +45,7 @@ return function(ctx)
 
 	local win = Kit.window({
 		title = "Saison-Pass",
+		icon = "season",
 		name = "SeasonPass",
 		onOpen = function()
 			task.spawn(function()
@@ -132,7 +133,8 @@ return function(ctx)
 
 		local cell = Kit.new("Frame", {
 			Name = if isPremiumTrack then "Premium" else "Free",
-			BackgroundColor3 = if isPremiumTrack then Color3.fromRGB(46, 38, 24) else Theme.colors.panel,
+			-- UI-Stil-Runde 08.12.2026: Premium-Reihe dunkel mit goldenem Rand (Theme statt eigener Farbe)
+			BackgroundColor3 = if isPremiumTrack then Theme.colors.panelDark else Theme.colors.panel,
 			BackgroundTransparency = 0,
 			corner = Theme.corner.s + 2,
 			stroke = {

@@ -592,33 +592,48 @@ function Fx.crater(parent: GuiObject, center: Vector2, width: number): Frame
 	return crater
 end
 
---- Grosser Schriftzug in der Mitte (z. B. "LEGENDÄR!"), springt auf.
+--- Grosser Schriftzug in der Mitte (z. B. "LEGENDÄR!"), springt auf (Roblox-Stil 08.12.2026: dicker dunkler
+--- Rand, Farbverlauf hell -> Seltenheits-Farbe, leicht schräg, wippt kurz nach).
 function Fx.bigText(parent: GuiObject, text: string, color: Color3, yScale: number?, gradient: ColorSequence?): TextLabel
 	local label = Gui.label({
 		Name = "BigText",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, yScale or 0.12),
-		Size = UDim2.fromScale(0.9, 0.12),
+		Size = UDim2.fromScale(0.9, 0.13),
 		Text = text,
 		TextScaled = true,
-		TextColor3 = if gradient then Color3.new(1, 1, 1) else color,
+		TextColor3 = Color3.new(1, 1, 1),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Font = Enum.Font.FredokaOne,
+		Rotation = -3,
 		ZIndex = 20,
 		Parent = parent,
 	})
-	Gui.textSize(label, 96, 20)
-	Gui.new("UIStroke", {
-		Color = Gui.darken(color, 0.7),
-		Thickness = 3,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
-		Parent = label,
-	})
-	if gradient then
-		Gui.gradient(label, gradient, 0)
-	end
+	Gui.textSize(label, 110, 20)
+	Gui.outline(label, 5, Gui.darken(color, 0.82))
+	-- Text in Farbe: weisser Text × Verlauf (oben fast weiss, unten volle Seltenheits-Farbe)
+	Gui.gradient(label, gradient or ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Gui.lighten(color, 0.7)),
+		ColorSequenceKeypoint.new(0.45, Gui.lighten(color, 0.25)),
+		ColorSequenceKeypoint.new(1, color),
+	}), if gradient then 0 else 90)
 	local scale: UIScale = Gui.new("UIScale", { Scale = 0.2, Parent = label })
-	Gui.tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+	local pop = Gui.tween(scale, 0.35, { Scale = 1.12 }, Enum.EasingStyle.Back)
+	pop.Completed:Connect(function(state: Enum.PlaybackState)
+		if state == Enum.PlaybackState.Completed and scale.Parent ~= nil then
+			Gui.tween(scale, 0.2, { Scale = 1 }, Enum.EasingStyle.Sine)
+		end
+	end)
+	-- kurzes Wippen (Rotation -3 -> 3 -> -3 ...), endet mit dem Label
+	local wobble = 0
+	Fx.addUpdater(function(dt: number): boolean
+		if label.Parent == nil then
+			return false
+		end
+		wobble += dt
+		label.Rotation = -3 + math.sin(wobble * 3) * 3 * math.max(1 - wobble / 4, 0.35)
+		return true
+	end)
 	return label
 end
 

@@ -1,6 +1,6 @@
 --!nonstrict
 --[[
-	Windows/Team.luau – Team-Auswahl und Begleiter (Agent 28).
+	Windows/Team.luau – Team-Auswahl und Pets (Agent 28).
 
 	Reiter "Kampf-Team": 3 Plätze, Reihenfolge = Kampf-Reihenfolge (Platz 1 kämpft zuerst). Tippen auf einen Platz wählt
 	ihn, Tippen auf einen Dino aus der Liste setzt ihn dorthin (oder hängt ihn hinten an). Pfeile verschieben, X entfernt.
@@ -8,19 +8,31 @@
 	Knopf "Vorschlag" (Fehler-Runde C): setzt die stärksten Dinos aus dem Inventar (UI/TeamSuggest.luau, dieselbe
 	Logik wie "Vorschlag übernehmen" im Tutorial): Seltenheit, dann Level; Dinos im Handel nicht.
 
-	Reiter "Begleiter": Dinos, die dir in der Lobby folgen und Glück geben. Tippen auf einen Dino rüstet ihn aus oder legt
+	Reiter "Pets": Dinos, die dir in der Lobby folgen und Münzen bringen (kein Glück mehr, 08.12.2026). Tippen auf einen
+	Dino rüstet ihn aus oder legt
 	ihn ab (Companion.Equip / Unequip). Plätze kommen vom Server (3 gratis, mehr über den Shop).
+
+	UI-Stil-Runde 08.12.2026 (Roblox-Stil): drei grosse Plätze mit runder Nummer (1, 2, 3) oben links, Karte, darunter
+	Knöpfe < X >. Leere Plätze mit grossem "+". Kurze Statuszeile. Leiste mit Suche, Sortier-Knopf und "⭐ Vorschlag".
+	Pets-Reiter: Pillen für Plätze und Münzen pro Sekunde ("+X Münzen/s", "Pausiert" bei AFK), Knopf "Mehr Plätze" (Shop).
 
 	Öffnen: ctx.open("Team", { tab = "team" | "companions", pick = uid? })
 ]]
+
+local Players = game:GetService("Players")
 
 local SETTINGS = {
 	teamSize = 3, -- Config.Battle.teamSize (nur Anzeige; der Server prüft)
 	searchWidth = 200,
 	companionRowHeight = 150,
 	--- Breite des Knopfs "Vorschlag" (Handy / sonst).
-	suggestWidthCompact = 104,
-	suggestWidth = 130,
+	suggestWidthCompact = 120,
+	suggestWidth = 150,
+	--- Höhe der Leisten-Knöpfe und der Knöpfe unter den Team-Plätzen (Handy / sonst).
+	toolbarHeight = 44,
+	toolbarHeightCompact = 40,
+	slotButtonHeight = 40,
+	slotButtonHeightCompact = 36,
 }
 
 return function(ctx)
@@ -44,9 +56,12 @@ return function(ctx)
 	local queuedSuccessText = nil
 	local TeamSuggest = ctx.TeamSuggest
 
+	local barHeight = if compact then SETTINGS.toolbarHeightCompact else SETTINGS.toolbarHeight
+
 	local win = Kit.window({
-		title = "Team und Begleiter",
+		title = "Team",
 		name = "Team",
+		icon = "team",
 		onOpen = function()
 			task.spawn(function()
 				State.refreshTeam()
@@ -61,16 +76,39 @@ return function(ctx)
 	local teamFrame = nil
 	local companionFrame = nil
 	local statusLabel = nil
-	local hintLabel = nil
 	local slotsFrame = nil
 	local teamGrid = nil
 	local companionGrid = nil
 	local companionRow = nil
-	local companionInfo = nil
+	local companionSlotsPill = nil
+	local companionIncomePill = nil
 
 	---------------------------------------------------------------------------
 	-- Hilfen
 	---------------------------------------------------------------------------
+	--- Münzen pro Sekunde der Pets (08.12.2026): zuerst State "companions".coinsPerSecond, sonst das
+	--- Spieler-Attribut "PetCoinsPerSecond", sonst 0. earning == false (AFK) -> "Pausiert", grau.
+	local function updateIncomePill()
+		if companionIncomePill == nil then
+			return
+		end
+		local companions = State.get("companions") or {}
+		local rate = tonumber(companions.coinsPerSecond)
+		if rate == nil then
+			rate = tonumber(Players.LocalPlayer:GetAttribute("PetCoinsPerSecond"))
+		end
+		if rate == nil or rate ~= rate or rate < 0 then
+			rate = 0
+		end
+		if companions.earning == false then
+			companionIncomePill.setText("Pausiert")
+			companionIncomePill.label.TextColor3 = Theme.colors.textDim
+		else
+			companionIncomePill.setText(`+{Kit.fmt.large(rate)} Münzen/s`)
+			companionIncomePill.label.TextColor3 = Theme.colors.text
+		end
+	end
+
 	local function sortedDinos(tabId: string): { any }
 		local list = table.clone(State.getDinos())
 		local sortByLevel = sortByLevelTab[tabId] == true
@@ -230,36 +268,55 @@ return function(ctx)
 		saveTeam(team)
 	end
 
+	local cardW = if compact then Theme.sizes.cardWidthSmall else Theme.sizes.cardWidth
+	local cardH = if compact then Theme.sizes.cardHeightSmall else Theme.sizes.cardHeight
+	local slotButtonHeight = if compact then SETTINGS.slotButtonHeightCompact else SETTINGS.slotButtonHeight
+	local slotW = cardW + 12
+	local slotH = 6 + cardH + 6 + slotButtonHeight + 8
+
+	--- Runde Nummer oben links am Platz (1 = kämpft zuerst).
+	local function numberBadge(parent, index: number, active: boolean)
+		local badge = Kit.new("TextLabel", {
+			Name = "Number",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(8, 8),
+			Size = UDim2.fromOffset(32, 32),
+			BackgroundColor3 = if active then Theme.colors.accent else Theme.colors.info,
+			BackgroundTransparency = 0,
+			Text = tostring(index),
+			TextSize = Theme.textSize.large,
+			Font = Theme.font.title,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 12,
+			corner = Theme.corner.round,
+			stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.button },
+		}, parent)
+		Kit.tooltip(badge, if index == 1 then "Platz 1: kämpft zuerst" else `Platz {index}`)
+		return badge
+	end
+
 	renderSlots = function()
 		if slotsFrame == nil then
 			return
 		end
 		Kit.clear(slotsFrame)
 		local team = teamList()
-		local cardW = if compact then Theme.sizes.cardWidthSmall else Theme.sizes.cardWidth
-		local cardH = if compact then Theme.sizes.cardHeightSmall else Theme.sizes.cardHeight
 		for index = 1, TEAM_SIZE do
 			local uid = team[index]
 			local dino = if uid then State.getDino(uid) else nil
+			local active = activeSlot == index
 			local slot = Kit.new("Frame", {
 				Name = "Slot" .. index,
-				Size = UDim2.fromOffset(cardW + 8, cardH + 62),
+				Size = UDim2.fromOffset(slotW, slotH),
 				LayoutOrder = index,
-				BackgroundColor3 = if activeSlot == index then Theme.colors.panelLight else Theme.colors.panel,
+				BackgroundColor3 = if active then Theme.colors.panelLight else Theme.colors.panel,
 				BackgroundTransparency = 0,
 				corner = Theme.corner.m,
-				stroke = { color = if activeSlot == index then Theme.colors.accent else Theme.colors.stroke, thickness = if activeSlot == index then 3 else 1.5 },
+				stroke = {
+					color = if active then Theme.colors.accent else Theme.colors.stroke,
+					thickness = if active then Theme.strokeWidth.card else Theme.strokeWidth.thin,
+				},
 			}, slotsFrame)
-			Kit.new("TextLabel", {
-				Name = "Title",
-				Position = UDim2.fromOffset(0, 2),
-				Size = UDim2.new(1, 0, 0, 22),
-				Text = if index == 1 then "1. Kämpfer (zuerst)" else `{index}. Kämpfer`,
-				TextSize = Theme.textSize.small,
-				Font = Theme.font.bold,
-				TextXAlignment = Enum.TextXAlignment.Center,
-				TextColor3 = Theme.colors.accent,
-			}, slot)
 			if dino then
 				local card = Kit.dinoCard({
 					parent = slot,
@@ -270,11 +327,11 @@ return function(ctx)
 						onSlotTapped(index)
 					end,
 				})
-				card.frame.Position = UDim2.fromOffset(4, 26)
+				card.frame.Position = UDim2.fromOffset(6, 6)
 				local buttons = Kit.new("Frame", {
 					Name = "Buttons",
-					Position = UDim2.new(0, 4, 0, 26 + cardH + 4),
-					Size = UDim2.new(1, -8, 0, 30),
+					Position = UDim2.new(0, 6, 0, 6 + cardH + 6),
+					Size = UDim2.new(1, -12, 0, slotButtonHeight),
 					list = { dir = "H", gap = 4, ha = "Center" },
 				}, slot)
 				local w = math.floor((cardW - 8) / 3)
@@ -282,7 +339,8 @@ return function(ctx)
 					parent = buttons,
 					text = "<",
 					width = w,
-					height = 30,
+					height = slotButtonHeight,
+					textSize = Theme.textSize.large,
 					layoutOrder = 1,
 					enabled = index > 1,
 					onClick = function()
@@ -294,7 +352,8 @@ return function(ctx)
 					text = "X",
 					style = "danger",
 					width = w,
-					height = 30,
+					height = slotButtonHeight,
+					textSize = Theme.textSize.large,
 					layoutOrder = 2,
 					onClick = function()
 						removeSlot(index)
@@ -304,7 +363,8 @@ return function(ctx)
 					parent = buttons,
 					text = ">",
 					width = w,
-					height = 30,
+					height = slotButtonHeight,
+					textSize = Theme.textSize.large,
 					layoutOrder = 3,
 					enabled = index < #team,
 					onClick = function()
@@ -312,22 +372,48 @@ return function(ctx)
 					end,
 				})
 			else
+				-- Leerer Platz: grosses "+" (Tippen wählt den Platz)
 				local empty = Kit.new("TextButton", {
 					Name = "Empty",
-					Position = UDim2.fromOffset(4, 26),
-					Size = UDim2.fromOffset(cardW, cardH),
+					Position = UDim2.fromOffset(6, 6),
+					Size = UDim2.fromOffset(cardW, cardH + 6 + slotButtonHeight),
 					BackgroundColor3 = Theme.colors.slotEmpty,
 					BackgroundTransparency = 0,
-					Text = "Leer\nDino aus der Liste wählen",
-					TextSize = Theme.textSize.small,
-					TextColor3 = Theme.colors.textDim,
-					TextWrapped = true,
+					Text = "",
+					AutoButtonColor = false,
 					corner = Theme.corner.m,
+					stroke = {
+						color = if active then Theme.colors.accent else Theme.colors.stroke,
+						thickness = Theme.strokeWidth.card,
+					},
 				}, slot)
+				Kit.new("TextLabel", {
+					Name = "Plus",
+					Size = UDim2.new(1, 0, 1, -26),
+					Text = "+",
+					Font = Theme.font.title,
+					TextSize = Theme.textSize.huge + 6,
+					TextColor3 = if active then Theme.colors.accent else Theme.colors.textDim,
+					TextXAlignment = Enum.TextXAlignment.Center,
+				}, empty)
+				Kit.new("TextLabel", {
+					Name = "Caption",
+					AnchorPoint = Vector2.new(0, 1),
+					Position = UDim2.new(0, 4, 1, -8),
+					Size = UDim2.new(1, -8, 0, 18),
+					Text = "Dino wählen",
+					TextSize = Theme.textSize.small,
+					Font = Theme.font.bold,
+					TextColor3 = if active then Theme.colors.accent else Theme.colors.textDim,
+					TextXAlignment = Enum.TextXAlignment.Center,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+				}, empty)
+				Kit.bounce(empty)
 				empty.Activated:Connect(function()
 					onSlotTapped(index)
 				end)
 			end
+			numberBadge(slot, index, active)
 		end
 	end
 
@@ -343,16 +429,16 @@ return function(ctx)
 			if dino then
 				who = dino.name or Kit.dinoName(dino.dinoId or "")
 			end
-			statusLabel.Text = `Tippe auf den Platz, den {who} bekommen soll.`
+			statusLabel.Text = `Tippe auf den Platz für {who}.`
 			statusLabel.TextColor3 = Theme.colors.accent
 		elseif status and status.ok == false and type(status.message) == "string" and status.message ~= "" then
 			statusLabel.Text = status.message
 			statusLabel.TextColor3 = Theme.colors.warning
 		elseif #team >= TEAM_SIZE then
-			statusLabel.Text = "Team komplett. Platz 1 kämpft zuerst."
+			statusLabel.Text = `{Theme.emoji("check")} Team komplett! Platz 1 kämpft zuerst.`
 			statusLabel.TextColor3 = Theme.colors.success
 		else
-			statusLabel.Text = `Wähle {TEAM_SIZE} Dinos ({#team} von {TEAM_SIZE}). Platz 1 kämpft zuerst.`
+			statusLabel.Text = `Wähle {TEAM_SIZE} Dinos ({#team} / {TEAM_SIZE})`
 			statusLabel.TextColor3 = Theme.colors.textDim
 		end
 	end
@@ -366,7 +452,7 @@ return function(ctx)
 	end
 
 	---------------------------------------------------------------------------
-	-- Reiter Begleiter
+	-- Reiter Pets
 	---------------------------------------------------------------------------
 	local function renderCompanions()
 		if companionRow == nil then
@@ -376,10 +462,10 @@ return function(ctx)
 		local companions = State.get("companions") or {}
 		local uids = companions.uids or {}
 		local slots = companions.slots or 0
-		if companionInfo then
-			local bonus = tonumber(companions.luckBonus) or 0
-			companionInfo.Text = `Begleiter: {#uids} von {slots} Plätzen   |   Glück-Bonus: +{Kit.fmt.luck(bonus)}`
+		if companionSlotsPill then
+			companionSlotsPill.setText(`{#uids} / {slots}`)
 		end
+		updateIncomePill()
 		for index, uid in uids do
 			local dino = State.getDino(uid)
 			if dino then
@@ -404,10 +490,23 @@ return function(ctx)
 				BackgroundColor3 = Theme.colors.slotEmpty,
 				BackgroundTransparency = 0,
 				corner = Theme.corner.m,
+				stroke = { color = Theme.colors.stroke, thickness = Theme.strokeWidth.card },
 			}, companionRow)
 			Kit.new("TextLabel", {
-				Size = UDim2.fromScale(1, 1),
+				Size = UDim2.new(1, 0, 1, -22),
+				Text = "+",
+				Font = Theme.font.title,
+				TextSize = Theme.textSize.huge,
+				TextColor3 = Theme.colors.textDim,
+				TextXAlignment = Enum.TextXAlignment.Center,
+			}, empty)
+			Kit.new("TextLabel", {
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.new(0, 0, 1, -6),
+				Size = UDim2.new(1, 0, 0, 16),
 				Text = "Frei",
+				TextSize = Theme.textSize.small,
+				Font = Theme.font.bold,
 				TextColor3 = Theme.colors.textDim,
 				TextXAlignment = Enum.TextXAlignment.Center,
 			}, empty)
@@ -435,7 +534,10 @@ return function(ctx)
 	local content = win.content
 	tabs = Kit.tabs({
 		parent = content,
-		items = { { id = "team", text = "Kampf-Team" }, { id = "companions", text = "Begleiter" } },
+		items = {
+			{ id = "team", text = "Kampf-Team", icon = "battle" },
+			{ id = "companions", text = "Pets", icon = "coins" },
+		},
 		selected = "team",
 		onSelect = function(id)
 			currentTab = id
@@ -445,7 +547,7 @@ return function(ctx)
 		end,
 	})
 
-	local bodyY = Theme.sizes.tabHeight + 6
+	local bodyY = Theme.sizes.tabHeight + 8
 	teamFrame = Kit.new("Frame", {
 		Name = "TeamTab",
 		Position = UDim2.fromOffset(0, bodyY),
@@ -461,13 +563,13 @@ return function(ctx)
 	local function buildToolbar(parent, tabId: string, onChange)
 		local bar = Kit.new("Frame", {
 			Name = "Toolbar",
-			Size = UDim2.new(1, 0, 0, 36),
+			Size = UDim2.new(1, 0, 0, barHeight),
 			list = { dir = "H", gap = 8, va = "Center" },
 		}, parent)
 		Kit.textBox({
 			parent = bar,
-			placeholder = "Suchen ...",
-			size = UDim2.fromOffset(if compact then 140 else SETTINGS.searchWidth, 36),
+			placeholder = "🔍 Suchen ...",
+			size = UDim2.fromOffset(if compact then 140 else SETTINGS.searchWidth, barHeight),
 			layoutOrder = 1,
 			maxLength = 30,
 			onChanged = function(text)
@@ -482,66 +584,71 @@ return function(ctx)
 		local sortButton
 		sortButton = Kit.button({
 			parent = bar,
-			text = "Sortierung: Seltenheit",
-			width = 190,
-			height = 36,
+			text = "🔃 Seltenheit",
+			width = if compact then 130 else 160,
+			height = barHeight,
 			layoutOrder = 2,
-			textSize = Theme.textSize.small + 1,
+			textSize = Theme.textSize.body,
 			onClick = function()
 				sortByLevelTab[tabId] = not sortByLevelTab[tabId]
-				Kit.setButton(sortButton, { text = if sortByLevelTab[tabId] then "Sortierung: Level" else "Sortierung: Seltenheit" })
+				Kit.setButton(sortButton, { text = if sortByLevelTab[tabId] then "🔃 Level" else "🔃 Seltenheit" })
 				onChange()
 			end,
 		})
+		Kit.tooltip(sortButton, "Sortierung wechseln")
 		return bar
 	end
 
 	-- Team-Reiter
 	-- STUDIO-TEST: Handy-Layout (kompakt) prüfen: links Plätze, rechts Liste; die Seitenleiste der Liste muss sichtbar bleiben.
-	-- Handy (kompakt): links Status und Plätze, rechts Suche und Liste. Sonst: oben Plätze, darunter die Liste.
-	local leftWidth = 3 * (Theme.sizes.cardWidthSmall + 8) + 2 * 10
-	local slotHeight = (if compact then Theme.sizes.cardHeightSmall else Theme.sizes.cardHeight) + 62
+	-- Handy (kompakt): links Status und Plätze, rechts Suche und Liste. Sonst: oben Status und Plätze (mittig), darunter die Liste.
+	local slotGap = 10
+	local slotsWidth = TEAM_SIZE * slotW + (TEAM_SIZE - 1) * slotGap
+	local leftWidth = 3 * (Theme.sizes.cardWidthSmall + 12) + 2 * slotGap
 	statusLabel = Kit.label({
 		parent = teamFrame,
 		text = "",
 		textSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
 		bold = true,
 		wrap = true,
-		size = if compact then UDim2.fromOffset(leftWidth, 48) else UDim2.new(1, 0, 0, 22),
+		align = if compact then "Left" else "Center",
+		size = if compact then UDim2.fromOffset(leftWidth, 40) else UDim2.new(1, 0, 0, 24),
 	})
-	statusLabel.TextYAlignment = Enum.TextYAlignment.Top
-	local slotsY = if compact then 52 else 28
+	statusLabel.TextYAlignment = if compact then Enum.TextYAlignment.Top else Enum.TextYAlignment.Center
+	local slotsY = if compact then 46 else 32
 	slotsFrame = Kit.new("Frame", {
 		Name = "Slots",
 		Position = UDim2.fromOffset(0, slotsY),
-		Size = if compact then UDim2.fromOffset(leftWidth, slotHeight) else UDim2.new(1, 0, 0, slotHeight),
-		list = { dir = "H", gap = 10, va = "Top" },
+		Size = if compact then UDim2.fromOffset(math.max(leftWidth, slotsWidth), slotH) else UDim2.new(1, 0, 0, slotH),
+		list = { dir = "H", gap = slotGap, va = "Top", ha = if compact then "Left" else "Center" },
 	}, teamFrame)
-	local gridTop = if compact then 0 else slotsY + slotHeight + 8
+	local gridTop = if compact then 0 else slotsY + slotH + 10
 	local gridLeft = if compact then leftWidth + 12 else 0
 	local teamToolbar = buildToolbar(teamFrame, "team", function()
 		refreshTeamTab()
 	end)
 	teamToolbar.Position = UDim2.fromOffset(gridLeft, gridTop)
 	if compact then
-		teamToolbar.Size = UDim2.new(1, -gridLeft, 0, 36)
+		teamToolbar.Size = UDim2.new(1, -gridLeft, 0, barHeight)
 	end
 	-- Fehler-Runde C: Team-Vorschlag (nur im Team-Reiter).
 	-- STUDIO-TEST: Handy (kompakt): Suchfeld + Sortierung + Vorschlag müssen in die Leiste rechts passen.
-	Kit.button({
+	local suggestButton = Kit.button({
 		parent = teamToolbar,
 		text = "Vorschlag",
+		icon = "star",
 		style = "success",
 		width = if compact then SETTINGS.suggestWidthCompact else SETTINGS.suggestWidth,
-		height = 36,
+		height = barHeight,
 		layoutOrder = 3,
-		textSize = Theme.textSize.small + 1,
+		textSize = Theme.textSize.body,
 		onClick = suggestTeam,
 	})
+	Kit.tooltip(suggestButton, "Setzt deine stärksten Dinos ins Team")
 	teamGrid = CardGrid.new(ctx, {
 		parent = teamFrame,
-		position = UDim2.fromOffset(gridLeft, gridTop + 42),
-		size = UDim2.new(1, -gridLeft, 1, -(gridTop + 42)),
+		position = UDim2.fromOffset(gridLeft, gridTop + barHeight + 6),
+		size = UDim2.new(1, -gridLeft, 1, -(gridTop + barHeight + 6)),
 		small = true,
 		emptyText = "Keine Dinos gefunden.",
 		onClick = onPickDino,
@@ -550,53 +657,81 @@ return function(ctx)
 		end,
 	})
 
-	-- Begleiter-Reiter
-	-- Handy (kompakt): links Info und ausgerüstete Begleiter (umbrechend), rechts Suche und Liste.
-	companionInfo = Kit.new("TextLabel", {
+	-- Pets-Reiter
+	-- Handy (kompakt): links Pillen und ausgerüstete Pets (umbrechend), rechts Suche und Liste.
+	local infoRow = Kit.new("Frame", {
 		Name = "Info",
-		Size = if compact then UDim2.fromOffset(leftWidth, 44) else UDim2.new(1, -150, 0, 28),
-		Text = "",
-		Font = Theme.font.bold,
-		TextColor3 = Theme.colors.luck,
-		TextSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
-		TextWrapped = compact,
-		TextYAlignment = if compact then Enum.TextYAlignment.Top else Enum.TextYAlignment.Center,
+		Size = if compact then UDim2.fromOffset(leftWidth, 0) else UDim2.new(1, -170, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		list = { dir = "H", gap = 14, va = "Center", wrap = true },
+		pad = { l = 6 },
 	}, companionFrame)
+	companionSlotsPill = Kit.statPill({
+		parent = infoRow,
+		name = "CompanionSlots",
+		icon = "slots",
+		color = Theme.colors.info,
+		text = "0 / 0",
+		width = if compact then 110 else 130,
+		height = 38,
+		layoutOrder = 1,
+	})
+	Kit.tooltip(companionSlotsPill.frame, "Pets / Plätze")
+	-- Pets geben nur Münzen (08.12.2026): "+X Münzen/s" statt Glück-Bonus.
+	-- STUDIO-TEST: Breite für "+1,2K Münzen/s" prüfen (Text 0,55 × Höhe).
+	companionIncomePill = Kit.statPill({
+		parent = infoRow,
+		name = "CompanionCoins",
+		icon = "coins",
+		color = Theme.colors.accent,
+		text = "+0 Münzen/s",
+		width = if compact then 170 else 190,
+		height = 38,
+		layoutOrder = 2,
+	})
+	Kit.tooltip(companionIncomePill.frame, "Münzen pro Sekunde von deinen Pets (pausiert, wenn du AFK bist)")
+	Players.LocalPlayer:GetAttributeChangedSignal("PetCoinsPerSecond"):Connect(function()
+		if win.isOpen() and currentTab == "companions" then
+			updateIncomePill()
+		end
+	end)
 	Kit.button({
 		parent = companionFrame,
 		text = "Mehr Plätze",
+		icon = "shop",
 		style = "primary",
-		position = if compact then UDim2.fromOffset(0, 48) else UDim2.new(1, 0, 0, 0),
+		position = if compact then UDim2.fromOffset(0, 44) else UDim2.new(1, 0, 0, 0),
 		anchor = if compact then Vector2.new(0, 0) else Vector2.new(1, 0),
-		width = 140,
-		height = 30,
-		textSize = Theme.textSize.small + 1,
+		width = 160,
+		height = 40,
+		textSize = Theme.textSize.body,
 		onClick = function()
 			ctx.open("Shop", { tab = "slots" })
 		end,
 	})
 	companionRow = Kit.new("ScrollingFrame", {
 		Name = "CompanionRow",
-		Position = UDim2.fromOffset(0, if compact then 84 else 36),
-		Size = if compact then UDim2.new(0, leftWidth, 1, -84) else UDim2.new(1, 0, 0, SETTINGS.companionRowHeight - 20),
+		Position = UDim2.fromOffset(0, if compact then 92 else 46),
+		Size = if compact then UDim2.new(0, leftWidth, 1, -92) else UDim2.new(1, 0, 0, SETTINGS.companionRowHeight - 20),
 		ScrollingDirection = if compact then Enum.ScrollingDirection.Y else Enum.ScrollingDirection.X,
 		AutomaticCanvasSize = if compact then Enum.AutomaticSize.Y else Enum.AutomaticSize.X,
 		ScrollBarThickness = 4,
 		list = if compact then { dir = "H", gap = 8, va = "Top", wrap = true } else { dir = "H", gap = 8, va = "Center" },
+		pad = { l = 2, t = 2 },
 	}, companionFrame)
-	local companionGridTop = if compact then 0 else 36 + SETTINGS.companionRowHeight - 12
+	local companionGridTop = if compact then 0 else 46 + SETTINGS.companionRowHeight - 12
 	local companionGridLeft = if compact then leftWidth + 12 else 0
 	local companionToolbar = buildToolbar(companionFrame, "companions", function()
 		refreshCompanionTab()
 	end)
 	companionToolbar.Position = UDim2.fromOffset(companionGridLeft, companionGridTop)
 	if compact then
-		companionToolbar.Size = UDim2.new(1, -companionGridLeft, 0, 36)
+		companionToolbar.Size = UDim2.new(1, -companionGridLeft, 0, barHeight)
 	end
 	companionGrid = CardGrid.new(ctx, {
 		parent = companionFrame,
-		position = UDim2.fromOffset(companionGridLeft, companionGridTop + 42),
-		size = UDim2.new(1, -companionGridLeft, 1, -(companionGridTop + 42)),
+		position = UDim2.fromOffset(companionGridLeft, companionGridTop + barHeight + 6),
+		size = UDim2.new(1, -companionGridLeft, 1, -(companionGridTop + barHeight + 6)),
 		small = true,
 		emptyText = "Keine Dinos gefunden.",
 		onClick = function(dino)

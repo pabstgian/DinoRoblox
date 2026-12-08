@@ -205,10 +205,31 @@ Settings.colors = {
 	button = Color3.fromRGB(255, 170, 30),
 	buttonText = Color3.fromRGB(30, 20, 5),
 	locked = Color3.fromRGB(90, 95, 115),
+	-- UI-Stil-Runde 08.12.2026 (Roblox-Stil): weitere Farben aus Theme (Ersatzwerte = Theme-Werte, falls Theme fehlt)
+	outline = Color3.fromRGB(12, 16, 38), -- dicker dunkler Rand von Knöpfen, Karten und Schrift
+	panelDark = Color3.fromRGB(22, 46, 112),
+	header = Color3.fromRGB(60, 160, 255),
+	headerDark = Color3.fromRGB(34, 112, 230),
+	windowDark = Color3.fromRGB(30, 62, 150),
+	accentDark = Color3.fromRGB(232, 128, 14),
+	secondary = Color3.fromRGB(92, 110, 186),
+	warning = Color3.fromRGB(255, 208, 40),
+	info = Color3.fromRGB(40, 156, 255),
+	purple = Color3.fromRGB(164, 88, 255),
+	disabledText = Color3.fromRGB(206, 210, 222),
+	textDark = Color3.fromRGB(16, 20, 36),
+	currency = Color3.fromRGB(255, 214, 72),
+	luck = Color3.fromRGB(96, 240, 120),
 }
 
+--- Schriften: Text GothamBold (Theme.font.bold/regular), Titel und grosse Zahlen FredokaOne (Theme.font.title).
 Settings.font = Enum.Font.GothamBold
 Settings.fontRegular = Enum.Font.GothamMedium
+Settings.fontTitle = Enum.Font.FredokaOne
+
+--- Ecken und Rand-Dicken (virtuelle Pixel, aus Theme.corner / Theme.strokeWidth übernommen).
+Settings.corner = { s = 8, m = 12, l = 18, xl = 24 }
+Settings.strokeWidth = { thin = 2, button = 3, window = 4, card = 3 }
 
 --- Farben an das gemeinsame Aussehen der Menüs angleichen (src/client/UI/Theme.luau, Agent 28), falls
 --- vorhanden. Fehlt Theme, gelten die Farben oben.
@@ -221,11 +242,34 @@ local THEME_MAP: { [string]: string } = {
 	stroke = "stroke",
 	text = "text",
 	muted = "textDim",
+	accent = "accent",
 	button = "accent",
 	buttonText = "textDark",
 	good = "success",
 	bad = "danger",
 	locked = "disabled",
+	-- UI-Stil-Runde 08.12.2026
+	outline = "outline",
+	panelDark = "panelDark",
+	header = "header",
+	headerDark = "headerDark",
+	windowDark = "windowDark",
+	accentDark = "accentDark",
+	secondary = "secondary",
+	warning = "warning",
+	info = "info",
+	purple = "purple",
+	disabledText = "disabledText",
+	textDark = "textDark",
+	currency = "currency",
+	luck = "luck",
+}
+
+--- Schrift-Schlüssel (eigener Name -> Theme.font-Name).
+local THEME_FONTS: { [string]: string } = {
+	font = "bold",
+	fontRegular = "regular",
+	fontTitle = "title",
 }
 
 local function adoptTheme()
@@ -245,6 +289,31 @@ local function adoptTheme()
 		local value = colors[theirs]
 		if typeof(value) == "Color3" then
 			(Settings.colors :: any)[own] = value
+		end
+	end
+	local fonts = (theme :: any).font
+	if type(fonts) == "table" then
+		for own, theirs in THEME_FONTS do
+			local value = fonts[theirs]
+			if typeof(value) == "EnumItem" then
+				(Settings :: any)[own] = value
+			end
+		end
+	end
+	local corners = (theme :: any).corner
+	if type(corners) == "table" then
+		for _, key in { "s", "m", "l", "xl" } do
+			if type(corners[key]) == "number" then
+				(Settings.corner :: any)[key] = corners[key]
+			end
+		end
+	end
+	local widths = (theme :: any).strokeWidth
+	if type(widths) == "table" then
+		for _, key in { "thin", "button", "window", "card" } do
+			if type(widths[key]) == "number" then
+				(Settings.strokeWidth :: any)[key] = widths[key]
+			end
 		end
 	end
 end

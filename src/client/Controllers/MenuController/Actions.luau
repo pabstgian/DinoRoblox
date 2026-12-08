@@ -51,7 +51,8 @@ function Actions.new(ctx)
 		end
 		task.spawn(function()
 			local total: number = dino.sellPrice or 0
-			local _, currencyName = State.getCurrency()
+			-- Münzen-Wirtschaft 08.12.2026: Verkauf bringt Münzen (PreviewSell.currencyName = "Münzen").
+			local _, currencyName = State.getCoins()
 			local ok, preview = Remotes.invoke("Inventory", "PreviewSell", "uids", { dino.uid })
 			if ok and type(preview) == "table" then
 				if (preview.count or 0) <= 0 then
@@ -65,7 +66,7 @@ function Actions.new(ctx)
 			end
 			-- Preis 0 (Gewöhnlich bis Selten): Verkauf bleibt erlaubt, macht nur Platz frei.
 			local lines = if total > 0
-				then { `{dinoLabel(dino)} verkaufen?`, `Du bekommst dafür {Kit.fmt.int(total)} {currencyName}.` }
+				then { `{dinoLabel(dino)} verkaufen?`, `Du bekommst dafür {Theme.emoji("coins")} {Kit.fmt.int(total)} {currencyName}.` }
 				else { `{dinoLabel(dino)} freigeben?`, `Dafür gibt es keine {currencyName}, aber du machst einen Platz frei.` }
 			if dino.variant and dino.variant ~= "None" then
 				table.insert(lines, `Achtung: Die Variante {Theme.variantName(dino.variant)} bekommst du nur durch Ziehen.`)
@@ -140,7 +141,7 @@ function Actions.new(ctx)
 	end
 
 	---------------------------------------------------------------------------
-	-- Begleiter
+	-- Pets
 	---------------------------------------------------------------------------
 	function actions.toggleCompanion(dino)
 		if dino == nil then
@@ -151,7 +152,7 @@ function Actions.new(ctx)
 			local ok, success, code, text = Remotes.invoke("Companion", if equip then "Equip" else "Unequip", dino.uid)
 			if ok and success == true then
 				local name = dino.name or Kit.dinoName(dino.dinoId or "")
-				Kit.toast(if equip then `{name} begleitet dich jetzt.` else `{name} wartet jetzt im Inventar.`, "success")
+				Kit.toast(if equip then `{name} ist jetzt dein Pet.` else `{name} wartet jetzt im Inventar.`, "success")
 			else
 				Kit.toast(if type(text) == "string" and text ~= "" then text else "Das geht gerade nicht.", "warning")
 			end

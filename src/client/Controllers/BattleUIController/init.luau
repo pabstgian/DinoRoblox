@@ -261,20 +261,27 @@ local function toast(text: any, color: Color3?)
 	if frame == nil or type(text) ~= "string" or text == "" then
 		return
 	end
+	-- Roblox-Stil (UI-Stil-Runde 08.12.2026): dunkle Pille mit dickem Rand, FredokaOne, springt auf.
 	local label = Util.label(text, {
-		BackgroundColor3 = C.window,
-		BackgroundTransparency = 0.12,
-		Size = UDim2.new(1, 0, 0, 38),
+		Font = Settings.fonts.title,
+		BackgroundColor3 = C.panelDark,
+		BackgroundTransparency = 0.08,
+		Size = UDim2.new(1, 0, 0, 42),
 		TextColor3 = color or C.text,
+		outline = false,
 		Parent = frame,
 	}, Settings.textSize.normal)
-	Util.corner(label, 8)
+	Util.corner(label, Settings.style.corner.m)
+	local border = Util.stroke(label, C.outline, Settings.style.stroke.button)
+	Util.outline(label) -- mit Rahmen: alter TextStroke (kein zweiter UIStroke)
 	Util.padding(label, 6)
+	Util.popIn(label, 0.7, 0.2)
 	task.delay(3.5, function()
 		if label.Parent == nil then
 			return
 		end
-		Util.tween(label, 0.3, { TextTransparency = 1, BackgroundTransparency = 1 })
+		Util.tween(label, 0.3, { TextTransparency = 1, BackgroundTransparency = 1, TextStrokeTransparency = 1 })
+		Util.tween(border, 0.3, { Transparency = 1 })
 		task.delay(0.3, function()
 			label:Destroy()
 		end)
@@ -345,23 +352,22 @@ local function buildPopups(gui: ScreenGui)
 	Util.list(frame, Enum.FillDirection.Vertical, 6, Enum.HorizontalAlignment.Center)
 	toastFrame = frame
 
-	local box: Frame = Util.create("Frame", {
+	-- Einladung: Fenster im Roblox-Stil unter der Roblox-Leiste (UI-Stil-Runde 08.12.2026)
+	local box = Util.panel({
 		Name = "Invite",
-		BackgroundColor3 = C.window,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 12),
-		Size = UDim2.fromScale(0.46, 0.2),
+		Position = UDim2.new(0.5, 0, 0, Util.topInset()),
+		Size = UDim2.fromScale(0.46, 0.24),
 		Visible = false,
 		Parent = gui,
-	})
-	Util.corner(box, 12)
-	Util.stroke(box, C.accent, 2)
-	Util.sizeLimit(box, Vector2.new(260, 110), Vector2.new(520, 150))
+	}, { color = C.window, corner = Settings.style.corner.l, stroke = Settings.style.stroke.window })
+	Util.sizeLimit(box, Vector2.new(280, 140), Vector2.new(520, 172))
 	Util.padding(box, 10)
-	Util.label(T.inviteTitle, {
+	Util.label(`{Util.icon("friend")} {T.inviteTitle}`, {
 		Font = Settings.fonts.title,
 		Size = UDim2.fromScale(1, 0.25),
 		TextColor3 = C.accent,
+		outline = 2.5,
 		Parent = box,
 	}, Settings.textSize.heading)
 	local text = Util.label("", {

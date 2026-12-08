@@ -3,8 +3,12 @@
 	Windows/Inventory.luau – Inventar-Fenster (Agent 28).
 
 	Raster aller Dinos mit Suche, Filter (Seltenheit, Varianten, Hybride, Favoriten) und Sortierung,
-	Detail-Ansicht (Stats, Level, Spezial) mit Aktionen: Verkaufen, Fossilisieren, als Begleiter setzen,
+	Detail-Ansicht (Stats, Level, Spezial) mit Aktionen: Verkaufen, Fossilisieren, als Pet setzen,
 	ins Team, Favorit, Sperren. Dazu "Mehrfach verkaufen" (Filter-Verkauf, Server entscheidet).
+
+	UI-Stil-Runde 08.12.2026 (Roblox-Stil): Plätze als Pille oben rechts ("🎒 45 / 50", rot wenn voll), kompakte
+	Leiste (Suche, Sortier-Knopf "🔃 Seltenheit", "💰 Mehrfach", Anzahl), darunter eine Zeile Filter-Marken
+	(Seltenheiten in ihrer Farbe, ✨ Varianten, 🧬 Hybride, ⭐ Favoriten). Raster links, Detail rechts (DinoPanel).
 
 	Remotes: Inventory.GetInventory/Update/PreviewSell/Sell/SellFiltered/SetLocked/SetFavorite (docs/systeme/Inventory.md)
 	Öffnen: ctx.open("Inventory", { select = uid? })
@@ -14,8 +18,11 @@
 local SETTINGS = {
 	detailWidth = 330,
 	detailWidthMin = 280,
-	searchWidth = 210,
+	searchWidth = 200,
 	searchDebounce = 0.25,
+	--- Höhe der Werkzeug-Leiste und der Filter-Zeile (virtuelle Pixel).
+	toolbarRowHeight = 44,
+	chipRowHeight = 36,
 	--- Standard-Seltenheiten im Dialog "Mehrfach verkaufen" (nur die untersten).
 	bulkDefaultRarities = { "Common", "Uncommon" },
 	--- Wartezeit nach einer Änderung im Verkaufs-Dialog, bevor die Vorschau gefragt wird.
@@ -52,12 +59,13 @@ return function(ctx)
 	local detailPanel = nil
 	local grid = nil
 	local sortButton = nil
-	local slotLabel = nil
+	local slotPill = nil
 	local countLabel = nil
 
 	local win = Kit.window({
 		title = "Inventar",
 		name = "Inventory",
+		icon = "inventory",
 		onOpen = function()
 			task.spawn(State.refreshInventory)
 		end,
@@ -126,9 +134,10 @@ return function(ctx)
 
 	local function updateHeader()
 		local inventory = State.get("inventory")
-		if slotLabel and inventory then
-			slotLabel.Text = `{inventory.used or 0} / {inventory.slots or 0} Plätze`
-			slotLabel.TextColor3 = if inventory.full then Theme.colors.danger else Theme.colors.textDim
+		if slotPill and inventory then
+			slotPill.setText(`{inventory.used or 0} / {inventory.slots or 0}`)
+			slotPill.setColor(if inventory.full then Theme.colors.danger else Theme.colors.info)
+			slotPill.label.TextColor3 = if inventory.full then Theme.colors.danger else Theme.colors.text
 		end
 	end
 
@@ -140,7 +149,7 @@ return function(ctx)
 		grid.setItems(list, keepPage)
 		if countLabel then
 			local total = #State.getDinos()
-			countLabel.Text = if #list == total then `{total} Dinos` else `{#list} von {total} Dinos`
+			countLabel.Text = if #list == total then `{total} Dinos` else `{#list} / {total}`
 		end
 		updateHeader()
 		local selected = if selectedUid then State.getDino(selectedUid) else nil
@@ -168,6 +177,7 @@ return function(ctx)
 				detailWindow = Kit.window({
 					title = "Dino",
 					name = "DinoDetails",
+					icon = "inventory",
 					layer = "overlay",
 					width = 470,
 					height = 620,
@@ -229,19 +239,20 @@ return function(ctx)
 				end
 				if ok and type(preview) == "table" then
 					local count = preview.count or 0
-					local _, currencyName = State.getCurrency()
+					-- Münzen-Wirtschaft 08.12.2026: Erlös in Münzen (preview.currencyName = "Münzen").
+					local _, currencyName = State.getCoins()
 					currencyName = preview.currencyName or currencyName
 					if count > 0 then
 						local total = tonumber(preview.total) or 0
 						if total > 0 then
-							infoLabel.Text = `{Kit.fmt.int(count)} Dinos werden verkauft, du bekommst {Kit.fmt.int(total)} {currencyName}.`
+							infoLabel.Text = `{Kit.fmt.int(count)} Dinos  →  {Theme.emoji("coins")} +{Kit.fmt.int(total)}`
 						else
-							-- Gewöhnlich bis Selten bringen keine Fossilien: Verkauf macht nur Platz frei.
-							infoLabel.Text = `{Kit.fmt.int(count)} Dinos werden freigegeben. Das macht Platz, bringt aber keine {currencyName}.`
+							-- Preis 0: Verkauf macht nur Platz frei.
+							infoLabel.Text = `{Kit.fmt.int(count)} Dinos frei (keine {currencyName}, nur Platz)`
 						end
 						dialog.setConfirmEnabled(true)
 					else
-						infoLabel.Text = "Keine passenden Dinos zum Verkaufen."
+						infoLabel.Text = "Keine passenden Dinos."
 					end
 				else
 					infoLabel.Text = "Die Vorschau ist gerade nicht möglich."
@@ -250,8 +261,8 @@ return function(ctx)
 		end
 
 		dialog = Kit.confirm({
-			title = "Mehrfach verkaufen",
-			message = "Verkauft alle Dinos der gewählten Seltenheiten. Dinos mit Variante, Hybride, Dinos mit Level über 1 und geschützte Dinos (Team, Begleiter, Park, Favorit, gesperrt) bleiben erhalten.",
+			title = `{Theme.emoji("sell")} Mehrfach verkaufen`,
+			message = "Alle Dinos der gewählten Seltenheiten. Sicher bleiben: Varianten, Hybride, Level über 1, Team, Pets, Park, Favoriten, gesperrte.",
 			confirmText = "Verkaufen",
 			kind = "danger",
 			confirmEnabled = false,
@@ -260,7 +271,7 @@ return function(ctx)
 				local row = Kit.new("Frame", {
 					Size = UDim2.new(1, 0, 0, 0),
 					AutomaticSize = Enum.AutomaticSize.Y,
-					list = { dir = "H", gap = 6, wrap = true },
+					list = { dir = "H", gap = 6, wrap = true, ha = "Center" },
 				}, container)
 				for index, def in Rarities.list do
 					Kit.chip({
@@ -268,6 +279,7 @@ return function(ctx)
 						text = def.displayName,
 						color = def.color,
 						selected = chosen[def.id] == true,
+						height = 38,
 						layoutOrder = index,
 						onToggle = function(on)
 							chosen[def.id] = on
@@ -278,8 +290,10 @@ return function(ctx)
 				infoLabel = Kit.label({
 					parent = container,
 					text = "",
-					color = Theme.colors.currency,
-					bold = true,
+					textSize = Theme.textSize.large,
+					title = true,
+					align = "Center",
+					color = Theme.colors.accent, -- Münzen (wie die Münzen-Pille im HUD)
 				})
 			end,
 			onConfirm = function()
@@ -295,7 +309,8 @@ return function(ctx)
 	-- Aufbau
 	---------------------------------------------------------------------------
 	local content = win.content
-	local toolbarHeight = 36 + 6 + 34
+	local rowHeight = SETTINGS.toolbarRowHeight
+	local toolbarHeight = rowHeight + 6 + SETTINGS.chipRowHeight
 	local toolbar = Kit.new("Frame", {
 		Name = "Toolbar",
 		Size = UDim2.new(1, 0, 0, toolbarHeight),
@@ -304,14 +319,14 @@ return function(ctx)
 
 	local row1 = Kit.new("Frame", {
 		Name = "Row1",
-		Size = UDim2.new(1, 0, 0, 36),
+		Size = UDim2.new(1, 0, 0, rowHeight),
 		LayoutOrder = 1,
 		list = { dir = "H", gap = 8, va = "Center" },
 	}, toolbar)
 	Kit.textBox({
 		parent = row1,
-		placeholder = "Suchen ...",
-		size = UDim2.fromOffset(if compact then 150 else SETTINGS.searchWidth, 36),
+		placeholder = "🔍 Suchen ...",
+		size = UDim2.fromOffset(if compact then 150 else SETTINGS.searchWidth, rowHeight),
 		layoutOrder = 1,
 		maxLength = 30,
 		onChanged = function(text)
@@ -325,61 +340,68 @@ return function(ctx)
 	})
 	sortButton = Kit.button({
 		parent = row1,
-		text = "Sortierung: " .. SORTS[1].text,
-		width = if compact then 150 else 190,
-		height = 36,
+		text = "🔃 " .. SORTS[1].text,
+		width = if compact then 136 else 160,
+		height = rowHeight,
 		layoutOrder = 2,
-		textSize = Theme.textSize.small + 1,
+		textSize = Theme.textSize.body,
 		onClick = function()
 			sortIndex = sortIndex % #SORTS + 1
-			Kit.setButton(sortButton, { text = "Sortierung: " .. SORTS[sortIndex].text })
+			Kit.setButton(sortButton, { text = "🔃 " .. SORTS[sortIndex].text })
 			refreshList()
 		end,
 	})
-	Kit.button({
+	Kit.tooltip(sortButton, "Sortierung wechseln")
+	local bulkButton = Kit.button({
 		parent = row1,
-		text = "Mehrfach verkaufen",
+		text = "Mehrfach",
+		icon = "sell",
 		style = "danger",
-		width = if compact then 150 else 170,
-		height = 36,
+		width = if compact then 130 else 150,
+		height = rowHeight,
 		layoutOrder = 3,
-		textSize = Theme.textSize.small + 1,
+		textSize = Theme.textSize.body,
 		onClick = openBulkSell,
 	})
+	Kit.tooltip(bulkButton, "Mehrfach verkaufen")
 	countLabel = Kit.new("TextLabel", {
 		Name = "Count",
-		Size = UDim2.fromOffset(120, 36),
+		Size = UDim2.fromOffset(110, rowHeight),
 		LayoutOrder = 4,
 		Text = "",
-		TextColor3 = Theme.colors.textDim,
-		TextSize = Theme.textSize.small + 1,
-	}, row1)
-
-	-- Platz-Anzeige oben rechts in der Titelleiste
-	slotLabel = Kit.new("TextLabel", {
-		Name = "Slots",
-		Size = UDim2.fromOffset(130, 36),
-		Text = "",
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Font = Theme.font.bold,
+		Font = Theme.font.title,
 		TextColor3 = Theme.colors.textDim,
 		TextSize = Theme.textSize.body,
-	}, win.headerRight)
+	}, row1)
+
+	-- Plätze oben rechts in der Titelleiste (Pille, rot wenn voll)
+	slotPill = Kit.statPill({
+		parent = win.headerRight,
+		name = "Slots",
+		icon = "inventory",
+		color = Theme.colors.info,
+		text = "",
+		width = if compact then 120 else 140,
+		height = 36,
+	})
+	Kit.tooltip(slotPill.frame, "Belegte Plätze / alle Plätze")
 
 	local chipRow = Kit.new("ScrollingFrame", {
 		Name = "Chips",
-		Size = UDim2.new(1, 0, 0, 34),
+		Size = UDim2.new(1, 0, 0, SETTINGS.chipRowHeight),
 		LayoutOrder = 2,
 		ScrollingDirection = Enum.ScrollingDirection.X,
 		AutomaticCanvasSize = Enum.AutomaticSize.X,
 		ScrollBarThickness = 0,
 		list = { dir = "H", gap = 6, va = "Center" },
+		pad = { l = 2, r = 2 },
 	}, toolbar)
 	for index, def in Rarities.list do
 		Kit.chip({
 			parent = chipRow,
 			text = def.displayName,
 			color = def.color,
+			height = SETTINGS.chipRowHeight - 4,
 			layoutOrder = index,
 			onToggle = function(on)
 				rarityFilter[def.id] = on
@@ -389,8 +411,9 @@ return function(ctx)
 	end
 	Kit.chip({
 		parent = chipRow,
-		text = "Varianten",
+		text = "✨ Varianten",
 		color = Theme.colors.warning,
+		height = SETTINGS.chipRowHeight - 4,
 		layoutOrder = 20,
 		onToggle = function(on)
 			onlyVariants = on
@@ -399,8 +422,9 @@ return function(ctx)
 	})
 	Kit.chip({
 		parent = chipRow,
-		text = "Hybride",
-		color = Color3.fromRGB(110, 220, 230),
+		text = `{Theme.emoji("dna")} Hybride`,
+		color = Theme.colors.info,
+		height = SETTINGS.chipRowHeight - 4,
 		layoutOrder = 21,
 		onToggle = function(on)
 			onlyHybrids = on
@@ -409,8 +433,9 @@ return function(ctx)
 	})
 	Kit.chip({
 		parent = chipRow,
-		text = "Favoriten",
-		color = Color3.fromRGB(255, 210, 90),
+		text = `{Theme.emoji("star")} Favoriten`,
+		color = Theme.colors.currency,
+		height = SETTINGS.chipRowHeight - 4,
 		layoutOrder = 22,
 		onToggle = function(on)
 			onlyFavorites = on
@@ -420,8 +445,8 @@ return function(ctx)
 
 	local body = Kit.new("Frame", {
 		Name = "Body",
-		Position = UDim2.fromOffset(0, toolbarHeight + 6),
-		Size = UDim2.new(1, 0, 1, -(toolbarHeight + 6)),
+		Position = UDim2.fromOffset(0, toolbarHeight + 8),
+		Size = UDim2.new(1, 0, 1, -(toolbarHeight + 8)),
 	}, content)
 
 	local detailWidth = math.clamp(math.floor(Kit.getViewport().X * 0.3), SETTINGS.detailWidthMin, SETTINGS.detailWidth)

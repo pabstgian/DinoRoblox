@@ -9,7 +9,8 @@
 	                                        pro Dino, Dino-Liste), feste Varianten-Chancen, Packs
 	  OddsPanel.showPurchase(odds, onBuy)   Monetization-Chancen vor einem Kauf (RequestPurchase antwortet
 	                                        mit "oddsRequired"), Knöpfe "Kaufen" / "Abbrechen"
-	  OddsPanel.hide(), isOpen(), currentPortal()
+	  OddsPanel.hide(), isOpen(), currentPortal()   (currentPortal = Etappen-ID der Chancen, mega fast-paced
+	                                                08.12.2026; Portal-ID bei Portalen ohne Etappen)
 
 	Alle Zahlen kommen vom Server und werden mit Config.Luck formatiert (überall gleich).
 ]]
@@ -264,8 +265,13 @@ end
 
 local function renderPortal(odds: any)
 	clear()
-	ui.title.Text = `Chancen · {odds.portalName or odds.portal or ""}`
+	-- mega fast-paced 08.12.2026: Etappe im Titel ("Chancen · Jura II"), Bonus der Etappe II/III als Hinweis
+	local stageName = if type(odds.stageName) == "string" and odds.stageName ~= "" then odds.stageName else nil
+	ui.title.Text = `Chancen · {stageName or odds.portalName or odds.portal or ""}`
 	note(`Dein Glück: {odds.luckText or "1"}. {odds.note or ""}`)
+	if type(odds.stageBonusText) == "string" and odds.stageBonusText ~= "" and (tonumber(odds.stageNumber) or 1) > 1 then
+		note(odds.stageBonusText)
+	end
 
 	heading("Seltenheit pro Karte")
 	local widths = { 0.28, 0.24, 0.26, 0.22 }
@@ -436,7 +442,8 @@ function OddsPanel.showPortal(odds: any)
 		return
 	end
 	lastPortalOdds = odds
-	openPortal = odds.portal
+	-- mega fast-paced 08.12.2026: Schlüssel = Etappe (odds.stage), sonst Portal; currentPortal() meldet ihn
+	openPortal = odds.stage or odds.portal
 	onBuyFn = nil
 	renderPortal(odds)
 	present("portal")
@@ -444,7 +451,7 @@ end
 
 --- Aktualisiert die offene Portal-Anzeige (z. B. nach Glücksänderung), ohne Scroll-Position zu verlieren.
 function OddsPanel.updatePortal(odds: any)
-	if openKind ~= "portal" or type(odds) ~= "table" or odds.portal ~= openPortal then
+	if openKind ~= "portal" or type(odds) ~= "table" or (odds.stage or odds.portal) ~= openPortal then
 		return
 	end
 	lastPortalOdds = odds

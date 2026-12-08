@@ -36,7 +36,8 @@ export type Grid = {
 	destroy: () -> (),
 }
 
-local NAV_HEIGHT = 40
+-- UI-Stil-Runde 08.12.2026: Seiten-Leiste 44 hoch (Daumen), Seitenzahl gross "1 / 3", Kartenrand nicht abgeschnitten.
+local NAV_HEIGHT = 44
 
 --- Baut ein Karten-Raster. `ctx` enthält Kit und Theme (siehe MenuController/init.luau).
 function CardGrid.new(ctx: any, opts: { [string]: any }): Grid
@@ -66,7 +67,7 @@ function CardGrid.new(ctx: any, opts: { [string]: any }): Grid
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		grid = { cell = Vector2.new(cellWidth, cellHeight), gap = Theme.spacing.s },
-		pad = { l = 2, r = 8, t = 2, b = 4 },
+		pad = { l = 5, r = 8, t = 5, b = 5 },
 	}, frame)
 	local emptyLabel: TextLabel = Kit.new("TextLabel", {
 		Name = "Empty",
@@ -74,6 +75,7 @@ function CardGrid.new(ctx: any, opts: { [string]: any }): Grid
 		Text = opts.emptyText or "Nichts gefunden.",
 		TextColor3 = Theme.colors.textDim,
 		TextSize = Theme.textSize.large,
+		Font = Theme.font.title,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextWrapped = true,
 		Visible = false,
@@ -178,7 +180,7 @@ function CardGrid.new(ctx: any, opts: { [string]: any }): Grid
 		emptyLabel.Visible = #items == 0
 		nav.Visible = count > 1
 		scroll.Size = if count > 1 then UDim2.new(1, 0, 1, -NAV_HEIGHT - 4) else UDim2.fromScale(1, 1)
-		pageLabel.Text = `Seite {page} / {count}`
+		pageLabel.Text = `{page} / {count}`
 		Kit.setButton(prevButton, { enabled = page > 1 })
 		Kit.setButton(nextButton, { enabled = page < count })
 	end
@@ -186,8 +188,9 @@ function CardGrid.new(ctx: any, opts: { [string]: any }): Grid
 	prevButton = Kit.button({
 		parent = nav,
 		text = "<",
-		width = 56,
-		height = 36,
+		width = 64,
+		height = 40,
+		textSize = Theme.textSize.large,
 		layoutOrder = 1,
 		onClick = function()
 			page -= 1
@@ -198,17 +201,19 @@ function CardGrid.new(ctx: any, opts: { [string]: any }): Grid
 	pageLabel = Kit.new("TextLabel", {
 		Name = "PageLabel",
 		LayoutOrder = 2,
-		Size = UDim2.fromOffset(120, 36),
+		Size = UDim2.fromOffset(90, 40),
 		Text = "",
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Theme.font.bold,
-		TextColor3 = Theme.colors.textDim,
+		Font = Theme.font.title,
+		TextSize = Theme.textSize.large,
+		TextColor3 = Theme.colors.text,
 	}, nav)
 	nextButton = Kit.button({
 		parent = nav,
 		text = ">",
-		width = 56,
-		height = 36,
+		width = 64,
+		height = 40,
+		textSize = Theme.textSize.large,
 		layoutOrder = 3,
 		onClick = function()
 			page += 1

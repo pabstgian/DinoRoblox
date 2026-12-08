@@ -2,8 +2,12 @@
 --[[
 	DrawUIController/Gui.luau – private UI-Helfer der Zieh-UI (Agent 25).
 
-	Solange die gemeinsamen Bausteine von Agent 28 (src/client/UI/Kit.luau, Theme.luau) fehlen, baut die
-	Zieh-UI ihre Elemente hiermit. Nur Instanzen erzeugen, keine Spiel-Logik.
+	Baut die Elemente der Zieh-UI. Nur Instanzen erzeugen, keine Spiel-Logik.
+	UI-Stil-Runde 08.12.2026 (Roblox-Stil wie UI/Kit): Gui.button hat runde Ecken, dicken dunklen Rand
+	(Settings.colors.outline, 3), Verlauf, FredokaOne-Schrift mit dunklem Rand und federt (Kit.bounce).
+	Gui.stroke / Gui.gradient / Gui.corner auf einem Gui.button ändern dessen eigenen Rand/Verlauf/Ecken
+	(kein zweites UIStroke/UIGradient/UICorner). Neu: Gui.outline (Text-Rand), Gui.Kit / Gui.Theme (gemeinsame
+	Bausteine, Gui.Kit kann nil sein, wenn UI/Kit nicht lädt).
 ]]
 
 local TweenService = game:GetService("TweenService")
@@ -14,6 +18,59 @@ local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Gui = {}
 
 local C = Settings.colors
+
+-- Gemeinsame Bausteine (src/client/UI). Kit verzögerungsfrei, aber geschützt laden: fehlt es, bleibt die
+-- Zieh-UI mit den eigenen Helfern lauffähig.
+local function loadUiModule(name: string): any
+	local controllers = script.Parent and script.Parent.Parent
+	local client = controllers and controllers.Parent
+	local uiFolder = client and client:FindFirstChild("UI")
+	local module = uiFolder and uiFolder:FindFirstChild(name)
+	if module == nil or not module:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, result = pcall(require, module :: ModuleScript)
+	if ok and type(result) == "table" then
+		return result
+	end
+	warn(`[DrawUI] UI/{name} nicht geladen: {tostring(result)}`)
+	return nil
+end
+
+--- UI/Kit (Kit.shine, Kit.confetti, Kit.bounce, Kit.popIn ...) oder nil.
+Gui.Kit = loadUiModule("Kit") :: any
+--- UI/Theme (Theme.rarityColor, Theme.emoji ...) oder nil.
+Gui.Theme = loadUiModule("Theme") :: any
+
+--- Seltenheits-Farbe über Theme (Config.Rarities); Ersatz, falls Theme fehlt.
+function Gui.rarityColor(rarity: string?, fallback: Color3?): Color3
+	local theme = Gui.Theme
+	if theme and type(theme.rarityColor) == "function" and rarity ~= nil then
+		local ok, color = pcall(theme.rarityColor, rarity)
+		if ok and typeof(color) == "Color3" then
+			return color
+		end
+	end
+	return fallback or C.muted
+end
+
+--- Emoji eines Icon-Namens aus Config/UiIcons (über Theme), sonst `fallback`.
+function Gui.emoji(name: string, fallback: string?): string
+	local theme = Gui.Theme
+	if theme and type(theme.emoji) == "function" then
+		local ok, emoji = pcall(theme.emoji, name)
+		if ok and type(emoji) == "string" and emoji ~= "" then
+			return emoji
+		end
+	end
+	return fallback or ""
+end
+
+--- Helligkeit 0..1 (für die Wahl "heller Text bekommt dunklen Rand").
+local function luminance(color: Color3): number
+	return 0.299 * color.R + 0.587 * color.G + 0.114 * color.B
+end
+Gui.luminance = luminance
 
 --- Erzeugt eine Instanz mit Eigenschaften. props.Parent wird zuletzt gesetzt.
 function Gui.new(className: string, props: { [string]: any }?, children: { Instance }?): any
@@ -39,22 +96,65 @@ function Gui.new(className: string, props: { [string]: any }?, children: { Insta
 	return inst
 end
 
+--- Runde Ecken. Hat das Objekt schon ein UICorner (z. B. ein Gui.button), wird dieses geändert.
 function Gui.corner(parent: Instance, radius: number?): UICorner
+	local existing = parent:FindFirstChildOfClass("UICorner")
+	if existing then
+		existing.CornerRadius = UDim.new(0, radius or 10)
+		return existing
+	end
 	return Gui.new("UICorner", { CornerRadius = UDim.new(0, radius or 10), Parent = parent })
 end
 
 --- Runde Ecken als Anteil (1 = Kreis).
 function Gui.round(parent: Instance): UICorner
+	local existing = parent:FindFirstChildOfClass("UICorner")
+	if existing then
+		existing.CornerRadius = UDim.new(1, 0)
+		return existing
+	end
 	return Gui.new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = parent })
 end
 
+--- Rahmen (UIStroke Border). Hat das Objekt schon einen Rahmen (z. B. ein Gui.button), wird dieser geändert
+--- und zurückgegeben (Roblox zeigt nur einen Rahmen pro Objekt).
 function Gui.stroke(parent: Instance, color: Color3?, thickness: number?, transparency: number?): UIStroke
+	for _, child in parent:GetChildren() do
+		if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+			child.Color = color or C.stroke
+			child.Thickness = thickness or 2
+			child.Transparency = transparency or 0
+			return child
+		end
+	end
 	return Gui.new("UIStroke", {
 		Color = color or C.stroke,
 		Thickness = thickness or 2,
 		Transparency = transparency or 0,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		LineJoinMode = Enum.LineJoinMode.Round,
 		Parent = parent,
+	})
+end
+
+--- Dunkler Text-Rand (UIStroke "Contextual", Name "TextOutline"); vorhandener wird geändert.
+--- thickness Standard 2, color Standard Settings.colors.outline.
+function Gui.outline(textObject: Instance, thickness: number?, color: Color3?, transparency: number?): UIStroke
+	local existing = textObject:FindFirstChild("TextOutline")
+	if existing and existing:IsA("UIStroke") then
+		existing.Thickness = thickness or 2
+		existing.Color = color or C.outline
+		existing.Transparency = transparency or 0
+		return existing
+	end
+	return Gui.new("UIStroke", {
+		Name = "TextOutline",
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+		LineJoinMode = Enum.LineJoinMode.Round,
+		Thickness = thickness or 2,
+		Color = color or C.outline,
+		Transparency = transparency or 0,
+		Parent = textObject,
 	})
 end
 
@@ -81,6 +181,14 @@ function Gui.list(parent: Instance, direction: Enum.FillDirection?, gap: number?
 end
 
 function Gui.gradient(parent: Instance, color: ColorSequence?, rotation: number?, transparency: NumberSequence?): UIGradient
+	-- Ein Gui.button hat schon einen Verlauf: diesen ändern statt einen zweiten anzuhängen.
+	local existing = parent:FindFirstChild("ButtonGradient")
+	if existing and existing:IsA("UIGradient") then
+		existing.Color = color or ColorSequence.new(Color3.new(1, 1, 1))
+		existing.Rotation = rotation or 0
+		existing.Transparency = transparency or NumberSequence.new(0)
+		return existing
+	end
 	return Gui.new("UIGradient", {
 		Color = color or ColorSequence.new(Color3.new(1, 1, 1)),
 		Rotation = rotation or 0,
@@ -117,12 +225,28 @@ function Gui.label(props: { [string]: any }): TextLabel
 	return Gui.new("TextLabel", base)
 end
 
---- Knopf mit Rückmeldung beim Drücken. onClick wird über Activated aufgerufen (Maus, Touch, Controller).
+--- Verlauf der Knöpfe (oben volle Farbe, unten dunkler; wie Theme.gradients.button).
+local function buttonGradient(): ColorSequence
+	local theme = Gui.Theme
+	if theme and type(theme.gradients) == "table" and typeof(theme.gradients.button) == "ColorSequence" then
+		return theme.gradients.button
+	end
+	return ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(240, 240, 240)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 190, 190)),
+	})
+end
+Gui.buttonGradient = buttonGradient
+
+--- Knopf im Roblox-Stil (wie Kit.button): runde Ecken, dicker dunkler Rand "ButtonStroke" (3), Verlauf
+--- "ButtonGradient", weisse FredokaOne-Schrift mit dunklem Rand, federt beim Hover/Drücken.
+--- onClick wird über Activated aufgerufen (Maus, Touch, Controller). props überschreiben die Standards.
 function Gui.button(props: { [string]: any }, onClick: (() -> ())?): TextButton
 	local base: { [string]: any } = {
 		BackgroundColor3 = C.button,
-		TextColor3 = C.buttonText,
-		Font = Settings.font,
+		TextColor3 = C.text,
+		Font = Settings.fontTitle,
 		TextSize = 20,
 		TextWrapped = true,
 		AutoButtonColor = true,
@@ -133,17 +257,39 @@ function Gui.button(props: { [string]: any }, onClick: (() -> ())?): TextButton
 	for key, value in props do
 		base[key] = value
 	end
-	local button: TextButton = Gui.new("TextButton", base)
-	Gui.corner(button, 10)
-	local scale: UIScale = Gui.new("UIScale", { Parent = button })
-	button.MouseButton1Down:Connect(function()
-		TweenService:Create(scale, TweenInfo.new(0.06), { Scale = 0.95 }):Play()
-	end)
-	local function release()
-		TweenService:Create(scale, TweenInfo.new(0.1, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	-- Heller Text bekommt einen dunklen Rand (TextStroke, weil der Knopf schon einen Rahmen-UIStroke hat)
+	if props.TextStrokeTransparency == nil then
+		local textColor: Color3 = base.TextColor3
+		base.TextStrokeColor3 = props.TextStrokeColor3 or C.outline
+		base.TextStrokeTransparency = if luminance(textColor) > 0.55 then 0.05 else 1
 	end
-	button.MouseButton1Up:Connect(release)
-	button.MouseLeave:Connect(release)
+	local button: TextButton = Gui.new("TextButton", base)
+	Gui.new("UICorner", { CornerRadius = UDim.new(0, Settings.corner.m), Parent = button })
+	Gui.new("UIStroke", {
+		Name = "ButtonStroke",
+		Color = C.outline,
+		Thickness = Settings.strokeWidth.button,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		LineJoinMode = Enum.LineJoinMode.Round,
+		Parent = button,
+	})
+	Gui.new("UIGradient", { Name = "ButtonGradient", Color = buttonGradient(), Rotation = 90, Parent = button })
+	local kit = Gui.Kit
+	local bounced = false
+	if kit and type(kit.bounce) == "function" then
+		bounced = pcall(kit.bounce, button)
+	end
+	if not bounced then
+		local scale: UIScale = Gui.new("UIScale", { Name = "PressScale", Parent = button })
+		button.MouseButton1Down:Connect(function()
+			TweenService:Create(scale, TweenInfo.new(0.06), { Scale = 0.93 }):Play()
+		end)
+		local function release()
+			TweenService:Create(scale, TweenInfo.new(0.12, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+		end
+		button.MouseButton1Up:Connect(release)
+		button.MouseLeave:Connect(release)
+	end
 	if onClick then
 		button.Activated:Connect(function()
 			onClick()

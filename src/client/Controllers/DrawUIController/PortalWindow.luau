@@ -4,7 +4,7 @@
 
 	Ein Fenster für alle 4 Portale (Trias, Jura, Kreide, Eiszeit). Inhalt:
 	  - Kopf: Portal-Name, Zeitalter, Knopf "Chancen" (Roblox-Regel: immer gut erreichbar), Schliessen
-	  - Glück: Gesamtglück gross + jede Quelle einzeln (Basis, Siege, Begleiter, Serie, 2× Glück, Trank,
+	  - Glück: Gesamtglück gross + jede Quelle einzeln (Basis, Siege, Serie, 2× Glück, Trank,
 	    Event) und "noch X Siege bis ×Y" (Prompt: alles jederzeit sichtbar)
 	  - Chancen pro Karte mit dem eigenen Glück (Kurzfassung)
 	  - Ziehen-Knopf mit Cooldown-Balken und Restzeit (Server-Zeit, nur Anzeige)
@@ -22,6 +22,10 @@
 	    sich nicht wählen (ctrl.selectStage gibt dann nur den Hinweis). Rechts der Etappen-Bonus (stageBonusText).
 	    Das Fenster wird dafür um die Leiste höher (applyLayout); Event-Portale ohne Etappen behalten die alte Grösse.
 	    Die Glück-Zeile "Siege" heisst jetzt "Siege und Züge" (erspieltes Glück aus beidem).
+	  - UI-Stil-Runde 08.12.2026 (Roblox-Simulator-Stil, nur Darstellung): Titel-Band in Portal-Farbe, dicke dunkle
+	    Ränder (Settings.colors.outline), Etappen als grosse runde Reiter (gesperrt grau mit 🔒 und "Ab X Glück"),
+	    grosser Knopf "🎲 ZIEHEN", Chancen kompakt (Seltenheit farbig, "1 zu N" gross), Knöpfe mindestens 44 px,
+	    Pop-in beim Öffnen.
 
 	Das Fenster liest den Zustand nur über ctrl (init.luau) und schickt nichts selbst.
 ]]
@@ -43,12 +47,24 @@ local SIZE = Settings.windowSize
 --- Etappen-Leiste (mega fast-paced 08.12.2026): Höhe und Abstand darunter (Pixel). Das Fenster wird mit Leiste um
 --- STAGE_BAR_HEIGHT + STAGE_BAR_GAP höher (Skalierung siehe rescale).
 -- STUDIO-TEST: Handy quer: Fenster mit Leiste (Höhe + 52) noch gut lesbar und ganz sichtbar (minScale 0,5)?
-local STAGE_BAR_HEIGHT = 46
-local STAGE_BAR_GAP = 6
+-- UI-Stil-Runde 08.12.2026: Leiste 58 hoch (runde Reiter 48 hoch, Daumen-Regel ≥ 44 px), Fenster also + 66.
+local STAGE_BAR_HEIGHT = 58
+local STAGE_BAR_GAP = 8
 --- Breite der Etappen-Reiter, Abstand, linker Rand (nach "Etappe wählen").
-local STAGE_TAB_WIDTH = 146
-local STAGE_TAB_GAP = 6
-local STAGE_TABS_LEFT = 112
+local STAGE_TAB_WIDTH = 150
+local STAGE_TAB_GAP = 8
+local STAGE_TABS_LEFT = 100
+
+--- Höhen der rechten Spalte (UI-Stil-Runde 08.12.2026): Inventar-Zeile 52 (Knöpfe 44), "Letzte Züge" 56.
+local INVENTORY_HEIGHT = 52
+local FEED_HEIGHT = 56
+
+--- Icon vor dem Gamepass-Namen (UI-Stil-Runde 08.12.2026).
+local PASS_ICONS: { [string]: string } = {
+	TripleOpen = "🃏",
+	FastOpen = "⚡",
+	AutoOpen = "🔁",
+}
 
 local PortalWindow = {}
 
@@ -72,7 +88,14 @@ local function panel(props: { [string]: any }): Frame
 		base[key] = value
 	end
 	local frame: Frame = Gui.new("Frame", base)
-	Gui.corner(frame, 12)
+	Gui.corner(frame, Settings.corner.m)
+	return frame
+end
+
+--- Feld im Roblox-Stil (UI-Stil-Runde 08.12.2026): dunkler Rand und leichter Verlauf (oben hell, unten dunkler).
+local function framed(frame: Frame, thickness: number?): Frame
+	Gui.stroke(frame, C.outline, thickness or 2.5, 0)
+	Gui.gradient(frame, ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(200, 205, 220)), 90)
 	return frame
 end
 
@@ -85,18 +108,20 @@ local function luckRow(parent: Instance, order: number): (TextLabel, TextLabel)
 	})
 	local name = Gui.label({
 		Size = UDim2.new(0.62, 0, 1, 0),
-		TextSize = 16,
-		Font = Settings.fontRegular,
+		TextSize = 15,
+		Font = Settings.font,
 		TextColor3 = C.muted,
 		Parent = frame,
 	})
 	local value = Gui.label({
 		Position = UDim2.fromScale(0.62, 0),
 		Size = UDim2.new(0.38, 0, 1, 0),
-		TextSize = 17,
+		TextSize = 19,
+		Font = Settings.fontTitle,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		Parent = frame,
 	})
+	Gui.outline(value, 1.5)
 	return name, value
 end
 
@@ -117,26 +142,33 @@ local function passChip(parent: Instance, order: number, key: string): any
 	}, function()
 		PortalWindow.onPassClicked(key)
 	end)
-	local stroke = Gui.stroke(button, C.stroke, 2, 0)
+	-- Rand des Knopfs (Gui.button "ButtonStroke") übernehmen: dunkel, Dicke 3; setPasses färbt ihn grün, wenn an.
+	local stroke = Gui.stroke(button, C.outline, Settings.strokeWidth.button, 0)
+	local name = (Monetization.gamepassByKey[key] and Monetization.gamepassByKey[key].displayName) or key
 	local title = Gui.label({
-		Position = UDim2.fromOffset(6, 4),
-		Size = UDim2.new(1, -12, 0, 20),
-		TextSize = 15,
+		Position = UDim2.fromOffset(6, 5),
+		Size = UDim2.new(1, -12, 0, 24),
+		TextSize = 18,
+		TextScaled = true,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Text = (Monetization.gamepassByKey[key] and Monetization.gamepassByKey[key].displayName) or key,
+		Font = Settings.fontTitle,
+		Text = if PASS_ICONS[key] then `{PASS_ICONS[key]} {name}` else name,
 		Parent = button,
 	})
+	Gui.textSize(title, 18, 10)
+	Gui.outline(title, 2)
 	local state = Gui.label({
-		Position = UDim2.fromOffset(6, 25),
-		Size = UDim2.new(1, -12, 1, -29),
+		Position = UDim2.fromOffset(6, 30),
+		Size = UDim2.new(1, -12, 1, -34),
 		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Settings.fontRegular,
+		Font = Settings.font,
 		TextColor3 = C.muted,
 		Parent = button,
 	})
 	Gui.textSize(state, 14, 9)
 	state.TextScaled = true
+	Gui.outline(state, 1.2)
 	return { button = button, stroke = stroke, title = title, state = state }
 end
 
@@ -160,7 +192,10 @@ local function build(screenParent: Instance)
 		BackgroundColor3 = C.background,
 		Parent = screen,
 	})
-	ui.mainStroke = Gui.stroke(main, C.stroke, 2, 0)
+	-- UI-Stil-Runde 08.12.2026: Fenster wie Kit.window (Ecken l, dicker dunkler Rand, Verlauf)
+	Gui.corner(main, Settings.corner.l)
+	ui.mainStroke = Gui.stroke(main, C.outline, Settings.strokeWidth.window, 0)
+	Gui.gradient(main, ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(170, 175, 195)), 90)
 	ui.main = main
 	ui.scale = Gui.new("UIScale", { Parent = main })
 	ui.layoutOffset = 0 -- mega fast-paced 08.12.2026: Höhe der Etappen-Leiste (0 = keine), siehe applyLayout
@@ -178,37 +213,67 @@ local function build(screenParent: Instance)
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
 	rescale()
 
-	-- Kopf
+	-- Kopf: Titel-Band in Portal-Farbe (setPortal färbt die Verläufe). Oben rund, unten gerade, dunkle Linie.
 	local head = panel({
 		Name = "Head",
 		Size = UDim2.new(1, 0, 0, 64),
-		BackgroundColor3 = C.panelLight,
+		BackgroundColor3 = Color3.new(1, 1, 1),
 		Parent = main,
 	})
-	ui.headGradient = Gui.gradient(head, ColorSequence.new(C.panelLight, C.panel), 0)
+	Gui.corner(head, Settings.corner.l)
+	ui.headGradient = Gui.gradient(head, ColorSequence.new(C.header, C.headerDark), 90)
+	local headFill: Frame = Gui.new("Frame", {
+		Name = "HeaderFill",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0.5, 0),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		Parent = head,
+	})
+	ui.headFillGradient = Gui.gradient(headFill, ColorSequence.new(C.header, C.headerDark), 90)
+	Gui.new("Frame", {
+		Name = "HeaderLine",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 3),
+		BackgroundColor3 = C.outline,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+		Parent = head,
+	})
 	ui.title = Gui.label({
-		Position = UDim2.fromOffset(18, 4),
-		Size = UDim2.new(1, -260, 0, 34),
+		Position = UDim2.fromOffset(18, 3),
+		Size = UDim2.new(1, -260, 0, 38),
 		Text = "Portal",
-		TextSize = 28,
-		Font = Enum.Font.FredokaOne,
+		TextSize = 32,
+		Font = Settings.fontTitle,
+		ZIndex = 2,
 		Parent = head,
 	})
+	Gui.outline(ui.title, 3)
 	ui.era = Gui.label({
-		Position = UDim2.fromOffset(18, 36),
-		Size = UDim2.new(1, -260, 0, 22),
+		Position = UDim2.fromOffset(19, 40),
+		Size = UDim2.new(1, -260, 0, 18),
 		Text = "",
-		TextSize = 15,
-		TextColor3 = C.muted,
-		Font = Settings.fontRegular,
+		TextSize = 14,
+		TextScaled = true,
+		TextColor3 = C.text,
+		TextTransparency = 0.1,
+		Font = Settings.font,
+		ZIndex = 2,
 		Parent = head,
 	})
+	Gui.textSize(ui.era, 14, 9)
+	Gui.outline(ui.era, 1.5)
 	ui.oddsButton = Gui.button({
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -72, 0.5, 0),
+		Position = UDim2.new(1, -72, 0.5, -1),
 		Size = UDim2.fromOffset(150, 46),
-		Text = "Chancen",
+		Text = "📊 Chancen",
+		TextSize = 20,
 		BackgroundColor3 = C.accent,
+		ZIndex = 2,
 		Parent = head,
 	}, function()
 		if portalId then
@@ -217,11 +282,13 @@ local function build(screenParent: Instance)
 	end)
 	ui.closeButton = Gui.button({
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -12, 0.5, 0),
+		Position = UDim2.new(1, -12, 0.5, -1),
 		Size = UDim2.fromOffset(48, 48),
 		Text = "X",
-		BackgroundColor3 = C.panel,
+		TextSize = 26,
+		BackgroundColor3 = C.bad,
 		TextColor3 = C.text,
+		ZIndex = 2,
 		Parent = head,
 	}, function()
 		ctrl.close()
@@ -234,26 +301,31 @@ local function build(screenParent: Instance)
 		Name = "Stages",
 		Position = UDim2.fromOffset(16, 76),
 		Size = UDim2.new(1, -32, 0, STAGE_BAR_HEIGHT),
+		BackgroundColor3 = C.panelDark,
 		Visible = false,
 		Parent = main,
 	})
+	framed(stageBar)
 	ui.stageBar = stageBar
 	ui.stageCaption = Gui.label({
 		Position = UDim2.fromOffset(12, 0),
-		Size = UDim2.fromOffset(STAGE_TABS_LEFT - 16, STAGE_BAR_HEIGHT),
+		Size = UDim2.fromOffset(STAGE_TABS_LEFT - 18, STAGE_BAR_HEIGHT),
 		Text = "Etappe wählen",
-		TextSize = 14,
-		TextColor3 = C.muted,
+		TextSize = 16,
+		Font = Settings.fontTitle,
+		TextColor3 = C.text,
 		Parent = stageBar,
 	})
-	Gui.textSize(ui.stageCaption, 14, 9)
+	Gui.textSize(ui.stageCaption, 16, 9)
 	ui.stageCaption.TextScaled = true
+	Gui.outline(ui.stageCaption, 1.5)
 	ui.stageTabs = {}
 	for index = 1, 3 do
+		-- Grosser runder Reiter (Pillenform): oben die Etappe gross ("II"), darunter kurz der Zustand
 		local tab = Gui.button({
 			Name = "Stage" .. index,
-			Position = UDim2.fromOffset(STAGE_TABS_LEFT + (index - 1) * (STAGE_TAB_WIDTH + STAGE_TAB_GAP), 4),
-			Size = UDim2.fromOffset(STAGE_TAB_WIDTH, STAGE_BAR_HEIGHT - 8),
+			Position = UDim2.fromOffset(STAGE_TABS_LEFT + (index - 1) * (STAGE_TAB_WIDTH + STAGE_TAB_GAP), 5),
+			Size = UDim2.fromOffset(STAGE_TAB_WIDTH, STAGE_BAR_HEIGHT - 10),
 			BackgroundColor3 = C.panelLight,
 			TextColor3 = C.text,
 			Text = "",
@@ -261,6 +333,7 @@ local function build(screenParent: Instance)
 		}, function()
 			PortalWindow.onStageClicked(index)
 		end)
+		Gui.round(tab)
 		-- Rand des Knopfs (Gui.button) unverändert übernehmen; für die Wahl nur Farbe und Dicke ändern
 		local stroke: UIStroke? = nil
 		for _, child in tab:GetChildren() do
@@ -274,27 +347,29 @@ local function build(screenParent: Instance)
 		end
 		local name = Gui.label({
 			Name = "StageName",
-			Position = UDim2.fromOffset(4, 1),
-			Size = UDim2.new(1, -8, 0, 19),
+			Position = UDim2.fromOffset(8, 1),
+			Size = UDim2.new(1, -16, 0, 26),
 			Text = "",
-			TextSize = 17,
+			TextSize = 26,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = Enum.Font.FredokaOne,
+			Font = Settings.fontTitle,
 			Parent = tab,
 		})
+		Gui.outline(name, 2.5)
 		local sub = Gui.label({
 			Name = "StageState",
-			Position = UDim2.fromOffset(4, 20),
-			Size = UDim2.new(1, -8, 1, -21),
+			Position = UDim2.fromOffset(10, 26),
+			Size = UDim2.new(1, -20, 1, -29),
 			Text = "",
-			TextSize = 12,
+			TextSize = 13,
 			TextScaled = true,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = Settings.fontRegular,
+			Font = Settings.font,
 			TextColor3 = C.muted,
 			Parent = tab,
 		})
-		Gui.textSize(sub, 12, 8)
+		Gui.textSize(sub, 13, 8)
+		Gui.outline(sub, 1.2)
 		local border = stroke :: UIStroke
 		ui.stageTabs[index] = { button = tab, stroke = border, thickness = border.Thickness, color = border.Color, name = name, sub = sub }
 	end
@@ -303,13 +378,14 @@ local function build(screenParent: Instance)
 		Position = UDim2.fromOffset(bonusLeft, 0),
 		Size = UDim2.new(1, -(bonusLeft + 10), 1, 0),
 		Text = "",
-		TextSize = 13,
+		TextSize = 14,
 		TextScaled = true,
-		TextColor3 = C.good,
-		Font = Settings.fontRegular,
+		TextColor3 = C.luck,
+		Font = Settings.font,
 		Parent = stageBar,
 	})
-	Gui.textSize(ui.stageBonus, 13, 9)
+	Gui.textSize(ui.stageBonus, 14, 9)
+	Gui.outline(ui.stageBonus, 1.2)
 
 	-- Glück (links)
 	local luck = panel({
@@ -318,24 +394,27 @@ local function build(screenParent: Instance)
 		Size = UDim2.fromOffset(300, SIZE.Y - 92),
 		Parent = main,
 	})
+	framed(luck)
 	ui.luckPanel = luck
-	Gui.label({
-		Position = UDim2.fromOffset(16, 10),
-		Size = UDim2.new(1, -32, 0, 20),
-		Text = "DEIN GLÜCK",
-		TextSize = 15,
-		TextColor3 = C.muted,
+	local luckTitle = Gui.label({
+		Position = UDim2.fromOffset(16, 8),
+		Size = UDim2.new(1, -32, 0, 22),
+		Text = "🍀 DEIN GLÜCK",
+		TextSize = 18,
+		Font = Settings.fontTitle,
 		Parent = luck,
 	})
+	Gui.outline(luckTitle, 2)
 	ui.luckTotal = Gui.label({
 		Position = UDim2.fromOffset(16, 30),
-		Size = UDim2.new(1, -32, 0, 52),
+		Size = UDim2.new(1, -32, 0, 54),
 		Text = "1",
-		TextSize = 46,
-		TextColor3 = C.accent,
-		Font = Enum.Font.FredokaOne,
+		TextSize = 50,
+		TextColor3 = C.luck,
+		Font = Settings.fontTitle,
 		Parent = luck,
 	})
+	Gui.outline(ui.luckTotal, 3.5)
 	-- Shop-Ausbau 08.12.2026: ScrollingFrame statt Frame (mehr Zeilen: Max-Glück, Server-Glück, Deckel-Hinweis)
 	-- STUDIO-TEST: Scrollbalken rechts überdeckt die Werte nicht? Ohne Boosts sollte nichts scrollen.
 	local rows: ScrollingFrame = Gui.new("ScrollingFrame", {
@@ -360,7 +439,7 @@ local function build(screenParent: Instance)
 	for _, key in { "playtimeBoost", "maxLuck", "server", "capped" } do
 		ui.luckRows[key].frame.Visible = false
 	end
-	ui.luckRows.capped.name.TextColor3 = C.accent
+	ui.luckRows.capped.name.TextColor3 = C.warning
 	-- Rebirth-Zeile (07.12.2026): zweizeilig "Rebirth-Faktor / multipliziert dein Glück" (Shop-Ausbau 08.12.2026:
 	-- Faktor im Produkt), nur ab 1 Rebirth sichtbar.
 	-- STUDIO-TEST: Passt die Liste mit Rebirth- UND Event-Zeile noch über den Hinweis unten (Höhe 318 px)?
@@ -384,22 +463,24 @@ local function build(screenParent: Instance)
 		Size = UDim2.new(1, 0, 0, 40),
 		Text = "",
 		TextSize = 14,
-		TextColor3 = C.good,
-		Font = Settings.fontRegular,
+		TextColor3 = C.luck,
+		Font = Settings.font,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		Parent = rows,
 	})
-	Gui.label({
+	Gui.outline(ui.streakHint, 1.2)
+	local luckNote = Gui.label({
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 16, 1, -10),
 		Size = UDim2.new(1, -32, 0, 48),
 		Text = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest.",
 		TextSize = 13,
 		TextColor3 = C.muted,
-		Font = Settings.fontRegular,
+		Font = Settings.font,
 		TextYAlignment = Enum.TextYAlignment.Bottom,
 		Parent = luck,
 	})
+	Gui.outline(luckNote, 1)
 
 	-- Rechte Spalte
 	local right: Frame = Gui.new("Frame", {
@@ -413,17 +494,20 @@ local function build(screenParent: Instance)
 	Gui.list(right, Enum.FillDirection.Vertical, 8)
 
 	-- Chancen kurz
-	-- Höhen der rechten Spalte (468 px): 170 + 80 + 64 + 36 + 72 + 4 × 8 Abstand = 454
+	-- Höhen der rechten Spalte (468 px): 170 + 80 + 64 + 52 + 56 + 4 × 8 Abstand = 454
+	-- (UI-Stil-Runde 08.12.2026: Inventar 52 und "Letzte Züge" 56 statt 36 / 72, Summe gleich)
 	local odds = panel({ Name = "Odds", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 170), Parent = right })
+	framed(odds)
 	-- mega fast-paced 08.12.2026: Titel nennt die Etappe (setOdds, odds.stageName)
 	ui.oddsTitle = Gui.label({
-		Position = UDim2.fromOffset(14, 5),
-		Size = UDim2.new(1, -28, 0, 20),
-		Text = "Chancen pro Karte (mit deinem Glück)",
-		TextSize = 14,
-		TextColor3 = C.muted,
+		Position = UDim2.fromOffset(14, 4),
+		Size = UDim2.new(1, -28, 0, 21),
+		Text = "🎲 Chancen pro Karte",
+		TextSize = 16,
+		Font = Settings.fontTitle,
 		Parent = odds,
 	})
+	Gui.outline(ui.oddsTitle, 1.5)
 	local oddsList: Frame = Gui.new("Frame", {
 		Position = UDim2.fromOffset(14, 27),
 		Size = UDim2.new(1, -28, 1, -31),
@@ -439,26 +523,42 @@ local function build(screenParent: Instance)
 			BackgroundTransparency = 1,
 			Parent = oddsList,
 		})
-		Gui.label({
-			Size = UDim2.new(0.42, 0, 1, 0),
+		-- UI-Stil-Runde 08.12.2026: Seltenheit farbig (Theme.rarityColor), "1 zu N" gross, Prozent klein rechts
+		local rarityName = Gui.label({
+			Size = UDim2.new(0.36, 0, 1, 0),
 			Text = rarity.displayName,
-			TextColor3 = rarity.color,
-			TextSize = 14,
+			TextColor3 = Gui.rarityColor(rarity.id, rarity.color),
+			TextSize = 16,
+			Font = Settings.fontTitle,
 			Parent = frame,
 		})
+		Gui.outline(rarityName, 1.5)
 		local value = Gui.label({
-			Position = UDim2.fromScale(0.42, 0),
-			Size = UDim2.new(0.58, 0, 1, 0),
+			Position = UDim2.fromScale(0.36, 0),
+			Size = UDim2.new(0.42, 0, 1, 0),
 			Text = "…",
-			TextSize = 14,
-			Font = Settings.fontRegular,
+			TextSize = 17,
+			Font = Settings.fontTitle,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			Parent = frame,
 		})
 		-- mega fast-paced 08.12.2026: "1 zu N (Höchstwert)" ist länger -> verkleinern statt umbrechen
-		Gui.textSize(value, 14, 9)
+		Gui.textSize(value, 17, 9)
 		value.TextScaled = true
-		ui.oddsRows[rarity.id] = value
+		Gui.outline(value, 1.5)
+		local percent = Gui.label({
+			Position = UDim2.fromScale(0.79, 0),
+			Size = UDim2.new(0.21, 0, 1, 0),
+			Text = "",
+			TextSize = 12,
+			Font = Settings.font,
+			TextColor3 = C.muted,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Parent = frame,
+		})
+		Gui.textSize(percent, 12, 8)
+		percent.TextScaled = true
+		ui.oddsRows[rarity.id] = { value = value, percent = percent }
 	end
 
 	-- Ziehen
@@ -475,35 +575,43 @@ local function build(screenParent: Instance)
 		end
 	end)
 	ui.drawButton = draw
+	Gui.corner(draw, Settings.corner.l)
 	ui.drawFill = Gui.new("Frame", {
 		Name = "Cooldown",
 		Size = UDim2.fromScale(0, 1),
-		BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = 0.65,
+		BackgroundColor3 = C.outline,
+		BackgroundTransparency = 0.5,
 		BorderSizePixel = 0,
 		Parent = draw,
 	})
-	Gui.corner(ui.drawFill, 10)
+	Gui.corner(ui.drawFill, Settings.corner.l)
+	-- UI-Stil-Runde 08.12.2026: weisse Titelschrift mit dickem dunklem Rand, "🎲" davor (update)
 	ui.drawLabel = Gui.label({
-		Position = UDim2.fromOffset(0, 6),
-		Size = UDim2.new(1, 0, 0, 42),
-		Text = "ZIEHEN",
-		TextSize = 34,
-		TextColor3 = C.buttonText,
+		Position = UDim2.fromOffset(8, 5),
+		Size = UDim2.new(1, -16, 0, 44),
+		Text = "🎲 ZIEHEN",
+		TextSize = 38,
+		TextScaled = true,
+		TextColor3 = C.text,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Enum.Font.FredokaOne,
+		Font = Settings.fontTitle,
 		Parent = draw,
 	})
+	Gui.textSize(ui.drawLabel, 38, 16)
+	Gui.outline(ui.drawLabel, 3.5)
 	ui.drawSub = Gui.label({
-		Position = UDim2.fromOffset(0, 48),
-		Size = UDim2.new(1, 0, 0, 24),
+		Position = UDim2.fromOffset(8, 50),
+		Size = UDim2.new(1, -16, 0, 22),
 		Text = "",
 		TextSize = 15,
-		TextColor3 = C.buttonText,
+		TextScaled = true,
+		TextColor3 = C.text,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Settings.fontRegular,
+		Font = Settings.font,
 		Parent = draw,
 	})
+	Gui.textSize(ui.drawSub, 15, 9)
+	Gui.outline(ui.drawSub, 1.5)
 
 	-- Gamepässe
 	local passes: Frame = Gui.new("Frame", {
@@ -521,21 +629,26 @@ local function build(screenParent: Instance)
 	}
 
 	-- Inventar
-	local inventory = panel({ Name = "Inventory", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 36), Parent = right })
+	local inventory = panel({ Name = "Inventory", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, INVENTORY_HEIGHT), Parent = right })
+	framed(inventory)
 	ui.inventoryLabel = Gui.label({
 		Position = UDim2.fromOffset(12, 0),
-		Size = UDim2.new(1, -230, 1, 0),
+		Size = UDim2.new(1, -250, 1, 0),
 		Text = "",
 		TextSize = 15,
+		TextScaled = true,
+		Font = Settings.font,
 		Parent = inventory,
 	})
+	Gui.textSize(ui.inventoryLabel, 16, 9)
+	Gui.outline(ui.inventoryLabel, 1.2)
 	ui.sellButton = Gui.button({
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -116, 0.5, 0),
-		Size = UDim2.fromOffset(104, 28),
-		Text = "Verkaufen",
+		Position = UDim2.new(1, -128, 0.5, 0),
+		Size = UDim2.fromOffset(112, 44),
+		Text = "💰 Verkaufen",
 		TextSize = 15,
-		BackgroundColor3 = C.panelLight,
+		BackgroundColor3 = C.secondary,
 		TextColor3 = C.text,
 		Parent = inventory,
 	}, function()
@@ -544,10 +657,10 @@ local function build(screenParent: Instance)
 	ui.slotsButton = Gui.button({
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -6, 0.5, 0),
-		Size = UDim2.fromOffset(104, 28),
-		Text = "Plätze kaufen",
-		TextSize = 15,
-		BackgroundColor3 = C.panelLight,
+		Size = UDim2.fromOffset(116, 44),
+		Text = "📦 Plätze",
+		TextSize = 16,
+		BackgroundColor3 = C.good,
 		TextColor3 = C.text,
 		Parent = inventory,
 	}, function()
@@ -564,7 +677,7 @@ local function build(screenParent: Instance)
 		Name = "Lock",
 		Position = UDim2.fromOffset(332, lockTop),
 		Size = UDim2.fromOffset(SIZE.X - 348, 80 + 8 + 64),
-		BackgroundColor3 = Gui.darken(C.background, 0.25),
+		BackgroundColor3 = C.panelDark,
 		BackgroundTransparency = 0.04,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
@@ -574,63 +687,61 @@ local function build(screenParent: Instance)
 		Parent = main,
 	})
 	lock:SetAttribute("AutoClickSound", false)
-	Gui.corner(lock, 12)
-	Gui.stroke(lock, C.bad, 2, 0)
+	Gui.corner(lock, Settings.corner.l)
+	Gui.stroke(lock, C.bad, Settings.strokeWidth.button, 0)
 	lock.Activated:Connect(function()
 		if portalId then
 			ctrl.onLockedClicked(portalId)
 		end
 	end)
-	-- Schloss aus Frames
+	-- Schloss: runder dunkler Kreis mit 🔒 (UI-Stil-Runde 08.12.2026)
 	local icon: Frame = Gui.new("Frame", {
 		Name = "Icon",
-		Position = UDim2.fromOffset(16, 16),
-		Size = UDim2.fromOffset(46, 56),
-		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(14, 14),
+		Size = UDim2.fromOffset(64, 64),
+		BackgroundColor3 = C.outline,
+		BorderSizePixel = 0,
 		ZIndex = 6,
 		Parent = lock,
 	})
-	local shackle: Frame = Gui.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromOffset(28, 30),
-		BackgroundTransparency = 1,
-		ZIndex = 6,
-		Parent = icon,
-	})
-	Gui.round(shackle)
-	Gui.stroke(shackle, C.accent, 5, 0)
-	local lockBody: Frame = Gui.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromScale(0.5, 1),
-		Size = UDim2.fromOffset(46, 34),
-		BackgroundColor3 = C.accent,
-		BorderSizePixel = 0,
+	Gui.round(icon)
+	Gui.stroke(icon, C.bad, Settings.strokeWidth.button, 0)
+	Gui.label({
+		Name = "Emoji",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.7, 0.7),
+		Text = "🔒",
+		TextScaled = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Font = Settings.fontTitle,
 		ZIndex = 7,
 		Parent = icon,
 	})
-	Gui.corner(lockBody, 8)
 	ui.lockTitle = Gui.label({
-		Position = UDim2.fromOffset(76, 10),
-		Size = UDim2.new(1, -90, 0, 34),
+		Position = UDim2.fromOffset(92, 10),
+		Size = UDim2.new(1, -106, 0, 36),
 		Text = "GESPERRT",
-		TextSize = 30,
+		TextSize = 32,
 		TextColor3 = C.bad,
-		Font = Enum.Font.FredokaOne,
+		Font = Settings.fontTitle,
 		ZIndex = 6,
 		Parent = lock,
 	})
+	Gui.outline(ui.lockTitle, 3)
 	ui.lockText = Gui.label({
-		Position = UDim2.fromOffset(76, 46),
-		Size = UDim2.new(1, -90, 0, 46),
+		Position = UDim2.fromOffset(92, 48),
+		Size = UDim2.new(1, -106, 0, 44),
 		Text = "",
 		TextSize = 16,
 		TextScaled = true,
+		Font = Settings.font,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		ZIndex = 6,
 		Parent = lock,
 	})
 	Gui.textSize(ui.lockText, 16, 10)
+	Gui.outline(ui.lockText, 1.5)
 	ui.lockHint = Gui.label({
 		Position = UDim2.fromOffset(16, 98),
 		Size = UDim2.new(1, -32, 0, 46),
@@ -638,27 +749,31 @@ local function build(screenParent: Instance)
 		TextSize = 13,
 		TextScaled = true,
 		TextColor3 = C.muted,
-		Font = Settings.fontRegular,
+		Font = Settings.font,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		ZIndex = 6,
 		Parent = lock,
 	})
 	Gui.textSize(ui.lockHint, 13, 9)
+	Gui.outline(ui.lockHint, 1)
 	ui.lock = lock
 
 	-- Letzte Züge
-	local feedPanel = panel({ Name = "Feed", LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 72), Parent = right })
-	Gui.label({
-		Position = UDim2.fromOffset(12, 3),
-		Size = UDim2.new(1, -24, 0, 18),
-		Text = "Letzte Züge",
+	local feedPanel = panel({ Name = "Feed", LayoutOrder = 5, Size = UDim2.new(1, 0, 0, FEED_HEIGHT), Parent = right })
+	framed(feedPanel)
+	local feedTitle = Gui.label({
+		Position = UDim2.fromOffset(12, 2),
+		Size = UDim2.new(1, -24, 0, 16),
+		Text = "🕘 Letzte Züge",
 		TextSize = 13,
+		Font = Settings.fontTitle,
 		TextColor3 = C.muted,
 		Parent = feedPanel,
 	})
+	Gui.outline(feedTitle, 1)
 	local feedRow: Frame = Gui.new("Frame", {
-		Position = UDim2.fromOffset(10, 23),
-		Size = UDim2.new(1, -20, 1, -29),
+		Position = UDim2.fromOffset(10, 19),
+		Size = UDim2.new(1, -20, 1, -24),
 		BackgroundTransparency = 1,
 		Parent = feedPanel,
 	})
@@ -759,7 +874,8 @@ function PortalWindow.setLuck(b: any)
 	end
 	local winsName = `Siege und Züge<br/><font size="12" color="{hex(C.muted)}">{winsDetail}</font>`
 	setRow("wins", winsName, "+" .. Luck.formatLuck(b.wins or 0), if (b.wins or 0) > 0 then C.good else C.muted)
-	setRow("companions", "Begleiter", "+" .. Luck.formatLuck(b.companions or 0), if (b.companions or 0) > 0 then C.good else C.muted)
+	-- Welle A 08.12.2026: Pets geben nur noch Münzen, kein Glück -> Zeile immer ausgeblendet (Schlüssel bleibt für alte Server).
+	setRow("companions", nil)
 	-- Rebirth-Faktor: nur ab 1 Rebirth. Shop-Ausbau 08.12.2026: Faktor im Produkt (multipliziert das Grundglück)
 	if (tonumber(b.rebirths) or 0) > 0 then
 		local factorText = if type(b.rebirthText) == "string" and b.rebirthText ~= ""
@@ -903,25 +1019,24 @@ function PortalWindow.setStages(info: any)
 			stageIds[index] = tostring(stage.id)
 			local locked = stage.locked == true
 			local selected = stage.selected == true and not locked
-			tab.name.Text = tostring(stage.name or stage.roman or stage.id)
+			-- UI-Stil-Runde 08.12.2026: Reiter zeigt die Etappe gross als Zahl ("II"); die Welt steht im Titel
+			tab.name.Text = tostring(stage.roman or stage.name or stage.id)
 			if locked then
-				tab.sub.Text = tostring(stage.lockedText or "Gesperrt")
-				tab.sub.TextColor3 = C.accent
+				tab.sub.Text = "🔒 " .. tostring(stage.lockedText or "Gesperrt")
+				tab.sub.TextColor3 = C.disabledText
 			elseif stage.autoHere == true then
-				tab.sub.Text = "Auto Open läuft"
-				tab.sub.TextColor3 = C.good
+				tab.sub.Text = "🔁 Auto Open"
+				tab.sub.TextColor3 = C.luck
 			else
-				tab.sub.Text = if selected then "Gewählt" else "Offen"
-				tab.sub.TextColor3 = if selected then C.text else C.good
+				tab.sub.Text = if selected then "✔ Gewählt" else "Offen"
+				tab.sub.TextColor3 = if selected then C.text else C.luck
 			end
-			tab.name.TextColor3 = if locked then C.muted else C.text
-			tab.button.BackgroundColor3 = if selected
-				then Gui.darken(color, 0.15)
-				elseif locked then Gui.darken(C.panelLight, 0.45)
-				else C.panelLight
+			tab.name.TextColor3 = if locked then C.disabledText else C.text
+			-- gewählt: Portal-Farbe und gelber Rand; gesperrt: grau; offen: blau
+			tab.button.BackgroundColor3 = if selected then color elseif locked then C.locked else C.panelLight
 			tab.button.AutoButtonColor = not locked and not selected
 			tab.stroke.Color = if selected then C.accent else tab.color
-			tab.stroke.Thickness = if selected then tab.thickness + 1 else tab.thickness
+			tab.stroke.Thickness = if selected then tab.thickness + 1.5 else tab.thickness
 		end
 	end
 	ui.stageBonus.Text = tostring(info.bonusText or "")
@@ -943,9 +1058,8 @@ function PortalWindow.setOdds(odds: any)
 	-- mega fast-paced 08.12.2026: Etappe im Titel ("Chancen pro Karte · Jura II (mit deinem Glück)")
 	if ui.oddsTitle then
 		local stageName = if type(odds) == "table" and type(odds.stageName) == "string" then odds.stageName else nil
-		ui.oddsTitle.Text = if stageName
-			then `Chancen pro Karte · {stageName} (mit deinem Glück)`
-			else "Chancen pro Karte (mit deinem Glück)"
+		-- UI-Stil-Runde 08.12.2026: kurz ("🎲 Chancen · Jura II"); die Werte enthalten dein Glück schon
+		ui.oddsTitle.Text = if stageName then `🎲 Chancen · {stageName}` else "🎲 Chancen pro Karte"
 	end
 	local byId: { [string]: any } = {}
 	if type(odds) == "table" and type(odds.rarities) == "table" then
@@ -953,12 +1067,14 @@ function PortalWindow.setOdds(odds: any)
 			byId[rarity.id] = rarity
 		end
 	end
-	for id, label in ui.oddsRows do
+	for id, row in ui.oddsRows do
 		local rarity = byId[id]
 		if rarity and type(rarity.current) == "table" then
-			label.Text = `{rarity.current.text}  ·  {rarity.current.percent}`
+			row.value.Text = tostring(rarity.current.text or "…")
+			row.percent.Text = tostring(rarity.current.percent or "")
 		else
-			label.Text = "…"
+			row.value.Text = "…"
+			row.percent.Text = ""
 		end
 	end
 end
@@ -969,8 +1085,12 @@ function PortalWindow.setPortal(id: string)
 	local color = Settings.portalColors[id] or C.panelLight
 	ui.title.Text = if portal then portal.displayName else id
 	ui.era.Text = if portal then `{portal.eraName} · {portal.eraText}` else ""
-	ui.headGradient.Color = ColorSequence.new(Gui.darken(color, 0.2), Gui.darken(color, 0.75))
-	ui.mainStroke.Color = color
+	-- UI-Stil-Runde 08.12.2026: Titel-Band in Portal-Farbe (oben heller, unten dunkler); Fensterrand bleibt dunkel
+	local light = Gui.lighten(color, 0.12)
+	local dark = Gui.darken(color, 0.3)
+	ui.headGradient.Color = ColorSequence.new(light, dark)
+	ui.headFillGradient.Color = ColorSequence.new(light:Lerp(dark, 0.5), dark)
+	ui.mainStroke.Color = C.outline
 	PortalWindow.setOdds(nil)
 end
 
@@ -983,22 +1103,23 @@ function PortalWindow.setPasses(state: any)
 		local def = Monetization.gamepassByKey[key]
 		return if def then `{Luck.formatInteger(def.priceRobux)} Robux` else ""
 	end
+	-- UI-Stil-Runde 08.12.2026: nicht gekauft = lila Kauf-Knopf mit Preis; an = grün; aus = blau. Rand immer dunkel.
 	local function locked(chip: any, key: string)
-		chip.state.Text = `Freischalten · {price(key)}`
-		chip.state.TextColor3 = C.muted
-		chip.stroke.Color = C.stroke
-		chip.button.BackgroundColor3 = C.panelLight
+		chip.state.Text = `🛒 {price(key)}`
+		chip.state.TextColor3 = C.currency
+		chip.stroke.Color = C.outline
+		chip.button.BackgroundColor3 = C.purple
 	end
 	local function active(chip: any, text: string, on: boolean)
 		chip.state.Text = text
-		chip.state.TextColor3 = if on then C.good else C.text
-		chip.stroke.Color = if on then C.good else C.stroke
-		chip.button.BackgroundColor3 = if on then Gui.darken(C.good, 0.7) else C.panelLight
+		chip.state.TextColor3 = C.text
+		chip.stroke.Color = C.outline
+		chip.button.BackgroundColor3 = if on then C.good else C.panelLight
 	end
 
 	local triple = ui.chips.TripleOpen
 	if state.hasTripleOpen then
-		active(triple, `Aktiv: {state.cardsPerDraw or 3} Karten pro Zug`, true)
+		active(triple, `✔ {state.cardsPerDraw or 3} Karten pro Zug`, true)
 	else
 		locked(triple, "TripleOpen")
 	end
@@ -1036,7 +1157,7 @@ function PortalWindow.setInventory(free: number?, slots: number?, cardsPerDraw: 
 		return
 	end
 	if free == nil then
-		ui.inventoryLabel.Text = "Inventar: …"
+		ui.inventoryLabel.Text = "🎒 …"
 		ui.inventoryLabel.TextColor3 = C.muted
 		ui.sellButton.Visible = false
 		ui.slotsButton.Visible = false
@@ -1045,13 +1166,13 @@ function PortalWindow.setInventory(free: number?, slots: number?, cardsPerDraw: 
 	local per = cardsPerDraw or 1
 	local slotsText = if slots then ` von {Luck.formatInteger(slots)}` else ""
 	if free <= 0 then
-		ui.inventoryLabel.Text = "Inventar voll! Verkaufe Dinos oder hol dir Plätze."
+		ui.inventoryLabel.Text = "🎒 Inventar voll!"
 		ui.inventoryLabel.TextColor3 = C.bad
 	elseif free < per then
-		ui.inventoryLabel.Text = `Fast voll: nur noch {free} {if free == 1 then "Platz" else "Plätze"} frei.`
-		ui.inventoryLabel.TextColor3 = C.accent
+		ui.inventoryLabel.Text = `🎒 Fast voll: {free} {if free == 1 then "Platz" else "Plätze"} frei`
+		ui.inventoryLabel.TextColor3 = C.warning
 	else
-		ui.inventoryLabel.Text = `Inventar: {Luck.formatInteger(free)} frei{slotsText}`
+		ui.inventoryLabel.Text = `🎒 {Luck.formatInteger(free)} frei{slotsText}`
 		ui.inventoryLabel.TextColor3 = C.text
 	end
 	local warn = free < math.max(per, 5)
@@ -1077,25 +1198,28 @@ function PortalWindow.addFeed(cards: { any })
 	end
 	for index, card in feed do
 		local color = if typeof(card.color) == "Color3" then card.color else C.muted
+		-- UI-Stil-Runde 08.12.2026: Kachel in Seltenheits-Farbe, dunkler Rand, Name weiss mit Rand
 		local tile: Frame = Gui.new("Frame", {
 			LayoutOrder = index,
 			Size = UDim2.new(1 / Settings.feedSize, -5, 1, 0),
-			BackgroundColor3 = Gui.darken(color, 0.55),
+			BackgroundColor3 = Gui.darken(color, 0.25),
 			BorderSizePixel = 0,
 			Parent = ui.feedRow,
 		})
-		Gui.corner(tile, 8)
-		Gui.stroke(tile, color, 2, 0)
+		Gui.corner(tile, Settings.corner.s)
+		Gui.stroke(tile, C.outline, 2, 0)
+		Gui.gradient(tile, Gui.buttonGradient(), 90)
 		local label = Gui.label({
 			Position = UDim2.fromOffset(3, 2),
 			Size = UDim2.new(1, -6, 1, -4),
 			Text = tostring(card.name or card.dinoId or "?"),
 			TextScaled = true,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = Settings.fontRegular,
+			Font = Settings.fontTitle,
 			Parent = tile,
 		})
 		Gui.textSize(label, 13, 6)
+		Gui.outline(label, 1.2)
 		local variant = card.variant
 		if type(variant) == "string" and variant ~= "None" then
 			local def = Config.Variants.get(variant)
@@ -1114,6 +1238,13 @@ function PortalWindow.addFeed(cards: { any })
 	end
 end
 
+--- Icon vor dem Text des Ziehen-Knopfs (UI-Stil-Runde 08.12.2026; Texte kommen aus ctrl.getDrawButtonState).
+local DRAW_ICONS: { [string]: string } = {
+	["ZIEHEN"] = "🎲",
+	["GESPERRT"] = "🔒",
+	["AUTO OPEN LÄUFT"] = "🔁",
+}
+
 --- Jede Frame (solange offen): Ziehen-Knopf und Trank-Restzeit.
 local potionTimer = 0
 function PortalWindow.update(dt: number)
@@ -1122,12 +1253,15 @@ function PortalWindow.update(dt: number)
 	end
 	local state = ctrl.getDrawButtonState(portalId)
 	if type(state) == "table" then
-		ui.drawLabel.Text = state.label or "ZIEHEN"
+		-- UI-Stil-Runde 08.12.2026: Icon vor dem Text ("🎲 ZIEHEN"), weisse Schrift mit Rand auf Gelb bzw. Grau
+		local label = tostring(state.label or "ZIEHEN")
+		local icon = DRAW_ICONS[label]
+		ui.drawLabel.Text = if icon then `{icon} {label}` else label
 		ui.drawSub.Text = state.sub or ""
 		ui.drawButton.BackgroundColor3 = if state.enabled then C.button else C.locked
 		ui.drawButton.AutoButtonColor = state.enabled == true
-		ui.drawLabel.TextColor3 = if state.enabled then C.buttonText else C.text
-		ui.drawSub.TextColor3 = if state.enabled then C.buttonText else C.muted
+		ui.drawLabel.TextColor3 = if state.enabled then C.text else C.disabledText
+		ui.drawSub.TextColor3 = if state.enabled then C.text else C.disabledText
 		ui.drawFill.Size = UDim2.fromScale(math.clamp(1 - (state.progress or 1), 0, 1), 1)
 	end
 	potionTimer += dt
@@ -1179,7 +1313,16 @@ end
 
 function PortalWindow.show(on: boolean)
 	if ui.screen then
+		local wasOpen = ui.screen.Enabled
 		ui.screen.Enabled = on
+		-- UI-Stil-Runde 08.12.2026: Pop-in beim Öffnen über den vorhandenen UIScale (rescale-Wert als Ziel).
+		-- STUDIO-TEST: Pop-in ruckelfrei; danach stimmt die Grösse (rescale bei Bildschirm-Änderung überschreibt).
+		if on and not wasOpen and ui.scale and ui.rescale then
+			ui.rescale()
+			local target = ui.scale.Scale
+			ui.scale.Scale = target * 0.82
+			Gui.tween(ui.scale, 0.28, { Scale = target }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		end
 	end
 	if not on then
 		OddsPanel.hide()

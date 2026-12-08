@@ -11,6 +11,8 @@
 	- Siegesanimation wählen (Config.Battle.victoryAnimations).
 
 	Dieses Modul zeigt nur an. Alle Anfragen gehen über die Rückruf-Funktionen in ctx an init.luau.
+	Aussehen (UI-Stil-Runde 08.12.2026): Fenster und Panels mit dickem dunklem Rand und Verlauf, Titel mit
+	Icon, grosses rotes X, Reiter mit Icons (aktiv gelb), Knöpfe im Kit-Stil (Util.button), springt auf.
 ]]
 
 local Players = game:GetService("Players")
@@ -25,8 +27,17 @@ local BattleConfig = Util.Config.Battle
 local C = Settings.colors
 local T = Settings.texts
 local TS = Settings.textSize
+local ST = Settings.style
 
 local MODE_ORDER = { "Ranked1v1", "Friendly", "BossRaid" }
+--- Icon je Modus (Reiter und Überschrift).
+local MODE_ICON: { [string]: string } = { Ranked1v1 = "battle", Friendly = "friend", BossRaid = "raid" }
+
+local function modeTitle(modeKey: string): string
+	local icon = Util.icon(MODE_ICON[modeKey] or "")
+	local name = Util.modeName(modeKey)
+	return if icon ~= "" then `{icon} {name}` else name
+end
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -65,7 +76,7 @@ function Lobby.new(parent: Instance, ctx: any): any
 		AutoButtonColor = false,
 		Text = "",
 		BackgroundColor3 = C.overlay,
-		BackgroundTransparency = 0.45,
+		BackgroundTransparency = 0.4,
 		Size = UDim2.fromScale(1, 1),
 		Visible = false,
 		Parent = parent,
@@ -73,40 +84,42 @@ function Lobby.new(parent: Instance, ctx: any): any
 	overlay:SetAttribute("AutoClickSound", false) -- Hintergrund-Fänger: kein Klick-Sound (Fehler-Runde C)
 	self.overlay = overlay
 
-	local window: Frame = Util.create("Frame", {
+	local window = Util.panel({
 		Name = "Window",
-		BackgroundColor3 = C.window,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(0.94, 0.92),
 		Parent = overlay,
-	})
-	Util.corner(window, 16)
-	Util.stroke(window, C.accent, 2, 0.2)
+	}, { color = C.window, corner = ST.corner.xl, stroke = ST.stroke.window })
 	Util.sizeLimit(window, Vector2.new(300, 280), Vector2.new(860, 600))
 	Util.padding(window, 12)
 	self.window = window
 
-	-- Titel
-	Util.label(T.lobbyTitle, {
+	-- Titel mit Icon und grosses rotes X
+	Util.label(`{Util.icon("battle")} {T.lobbyTitle}`, {
 		Font = Settings.fonts.title,
 		Size = UDim2.new(1, -60, 0.1, 0),
 		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = C.accent,
+		outline = 3,
 		Parent = window,
 	}, TS.title)
-	local closeButton = Util.button("X", {
+	local closeButton = Util.button("✖", {
 		Name = "Close",
 		BackgroundColor3 = C.buttonBad,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.new(0, 48, 0.1, 0),
+		Position = UDim2.new(1, 6, 0, -6),
+		Size = UDim2.fromOffset(46, 46),
+		ZIndex = 5,
 	}, function()
 		ctx.onClose()
-	end)
+	end, TS.title)
+	local closeCorner = closeButton:FindFirstChildOfClass("UICorner")
+	if closeCorner ~= nil then
+		closeCorner.CornerRadius = UDim.new(0.5, 0)
+	end
 	closeButton.Parent = window
 
-	-- Reiter
+	-- Reiter (mit Icons; aktiv = gelb)
 	local tabs: Frame = Util.create("Frame", {
 		Name = "Tabs",
 		BackgroundTransparency = 1,
@@ -117,7 +130,7 @@ function Lobby.new(parent: Instance, ctx: any): any
 	Util.list(tabs, Enum.FillDirection.Horizontal, 8)
 	self.tabButtons = {} :: { [string]: TextButton }
 	for index, modeKey in MODE_ORDER do
-		local button = Util.button(Util.modeName(modeKey), {
+		local button = Util.button(modeTitle(modeKey), {
 			Name = modeKey,
 			BackgroundColor3 = C.buttonNeutral,
 			Size = UDim2.new(1 / #MODE_ORDER, -6, 1, 0),
@@ -126,6 +139,7 @@ function Lobby.new(parent: Instance, ctx: any): any
 		}, function()
 			self:setMode(modeKey)
 		end)
+		Util.sizeLimit(button, Vector2.new(0, 40), Vector2.new(math.huge, math.huge))
 		self.tabButtons[modeKey] = button
 	end
 
@@ -138,20 +152,16 @@ function Lobby.new(parent: Instance, ctx: any): any
 		Parent = window,
 	})
 	self.body = body
-	local teamPanel: Frame = Util.create("Frame", {
+	local teamPanel = Util.panel({
 		Name = "Team",
-		BackgroundColor3 = C.panel,
 		Parent = body,
-	})
-	Util.corner(teamPanel, 12)
+	}, { color = C.panel, corner = ST.corner.l, stroke = ST.stroke.card })
 	Util.padding(teamPanel, 8)
 	self.teamPanel = teamPanel
-	local modePanel: Frame = Util.create("Frame", {
+	local modePanel = Util.panel({
 		Name = "Mode",
-		BackgroundColor3 = C.panel,
 		Parent = body,
-	})
-	Util.corner(modePanel, 12)
+	}, { color = C.panel, corner = ST.corner.l, stroke = ST.stroke.card })
 	Util.padding(modePanel, 8)
 	self.modePanel = modePanel
 
@@ -163,12 +173,14 @@ function Lobby.new(parent: Instance, ctx: any): any
 		Size = UDim2.fromScale(1, 0.12),
 		Parent = window,
 	})
-	Util.label(T.victoryTitle, {
+	Util.label(`{Util.icon("victory")} {T.victoryTitle}`, {
+		Font = Settings.fonts.title,
 		Size = UDim2.fromScale(0.22, 1),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextColor3 = C.textDim,
+		outline = 1.5,
 		Parent = footer,
-	}, TS.small)
+	}, TS.small + 2)
 	local scroller: ScrollingFrame = Util.create("ScrollingFrame", {
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
@@ -202,8 +214,9 @@ function Lobby.new(parent: Instance, ctx: any): any
 		Position = UDim2.fromScale(0, 1),
 		Size = UDim2.fromScale(1, 0.06),
 		TextColor3 = C.textDim,
+		outline = 1.5,
 		Parent = window,
-	}, TS.small)
+	}, TS.small + 1)
 
 	self.bin.add(window:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		self:_layout()
@@ -243,8 +256,12 @@ function Lobby:_layout()
 end
 
 function Lobby:show()
+	local wasVisible = self.overlay.Visible
 	self.overlay.Visible = true
 	self:render()
+	if not wasVisible then
+		Util.popIn(self.window)
+	end
 end
 
 function Lobby:hide()
@@ -289,7 +306,12 @@ end
 
 local function clearChildren(frame: Instance)
 	for _, child in frame:GetChildren() do
-		if not child:IsA("UIPadding") and not child:IsA("UICorner") and not child:IsA("UIStroke") then
+		if
+			not child:IsA("UIPadding")
+			and not child:IsA("UICorner")
+			and not child:IsA("UIStroke")
+			and not child:IsA("UIGradient")
+		then
 			child:Destroy()
 		end
 	end
@@ -300,39 +322,43 @@ function Lobby:_renderTeam()
 	clearChildren(panel)
 	local state = self.state
 	Util.list(panel, Enum.FillDirection.Vertical, 6)
-	Util.label(T.yourTeam, {
+	Util.label(`{Util.icon("team")} {T.yourTeam}`, {
 		Font = Settings.fonts.title,
 		Size = UDim2.fromScale(1, 0.13),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		LayoutOrder = 1,
+		outline = 2.5,
 		Parent = panel,
 	}, TS.heading)
 	local size: number = BattleConfig.teamSize
 	for slot = 1, size do
 		local entry = state.team[slot]
-		local row: Frame = Util.create("Frame", {
-			BackgroundColor3 = C.panelDark,
+		local row = Util.panel({
 			Size = UDim2.fromScale(1, 0.14),
 			LayoutOrder = 1 + slot,
 			Parent = panel,
+		}, {
+			color = C.panelDark,
+			corner = ST.corner.m,
+			stroke = if entry ~= nil then ST.stroke.card else ST.stroke.thin,
+			strokeColor = if entry ~= nil then Util.rarityColor(entry.rarity) else C.stroke,
 		})
-		Util.corner(row, 8)
 		if entry ~= nil then
-			Util.stroke(row, Util.rarityColor(entry.rarity), 2, 0.1)
 			local variant = Util.variantName(entry.variant)
 			local text = `{slot}. {entry.name}  {string.format(T.level, entry.level or 1)}`
 			if variant ~= "" then
 				text ..= `  ({variant})`
 			end
 			Util.label(text, {
+				Font = Settings.fonts.title,
 				Size = UDim2.new(1, -12, 1, 0),
 				Position = UDim2.fromOffset(8, 0),
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextColor3 = Util.rarityColor(entry.rarity),
+				outline = 2,
 				Parent = row,
 			}, TS.normal)
 		else
-			Util.stroke(row, C.panelLight, 1, 0.3)
 			Util.label(`{slot}. {T.teamEmpty}`, {
 				Size = UDim2.new(1, -12, 1, 0),
 				Position = UDim2.fromOffset(8, 0),
@@ -342,13 +368,18 @@ function Lobby:_renderTeam()
 			}, TS.normal)
 		end
 	end
-	Util.label(if state.teamOk then T.teamReady else (state.teamMessage or ""), {
-		Size = UDim2.fromScale(1, 0.15),
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = if state.teamOk then C.good else C.bad,
-		LayoutOrder = 10,
-		Parent = panel,
-	}, TS.small)
+	Util.label(
+		if state.teamOk then `{Util.icon("check")} {T.teamReady}` else (state.teamMessage or ""),
+		{
+			Size = UDim2.fromScale(1, 0.15),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = if state.teamOk then C.good else C.bad,
+			LayoutOrder = 10,
+			outline = 1.5,
+			Parent = panel,
+		},
+		TS.small + 1
+	)
 	local buttons: Frame = Util.create("Frame", {
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 0.14),
@@ -388,9 +419,9 @@ end
 
 function Lobby:_mainButton(parent: Instance, text: string, color: Color3, enabled: boolean, order: number, onClick: () -> ()): TextButton
 	local button = Util.button(text, {
-		BackgroundColor3 = if enabled then color else C.buttonNeutral,
+		BackgroundColor3 = if enabled then color else C.disabled,
 		AutoButtonColor = enabled,
-		TextTransparency = if enabled then 0 else 0.45,
+		TextColor3 = if enabled then C.text else C.disabledText,
 		Size = UDim2.fromScale(1, 0.2),
 		LayoutOrder = order,
 		Parent = parent,
@@ -398,8 +429,12 @@ function Lobby:_mainButton(parent: Instance, text: string, color: Color3, enable
 		if enabled and not self.state.busy then
 			onClick()
 		end
-	end)
-	Util.sizeLimit(button, Vector2.new(0, 40), Vector2.new(math.huge, 64))
+	end, TS.button + 4)
+	if not enabled then
+		-- gesperrt: Kit.bounce federt dann nicht (nur Anzeige; der Klick prüft weiter `enabled`)
+		button:SetAttribute("Disabled", true)
+	end
+	Util.sizeLimit(button, Vector2.new(0, 48), Vector2.new(math.huge, 68))
 	return button
 end
 
@@ -410,12 +445,13 @@ function Lobby:_renderMode()
 	local state = self.state
 	local mode = state.mode
 	Util.list(panel, Enum.FillDirection.Vertical, 8)
-	Util.label(Util.modeName(mode), {
+	Util.label(modeTitle(mode), {
 		Font = Settings.fonts.title,
 		Size = UDim2.fromScale(1, 0.13),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextColor3 = C.accent,
 		LayoutOrder = 1,
+		outline = 2.5,
 		Parent = panel,
 	}, TS.heading)
 
@@ -428,11 +464,13 @@ function Lobby:_renderMode()
 		infoLabel(panel, T.rankedInfo, 0.3, 2)
 		if searchingThis then
 			self.timerLabels.search = Util.label("", {
+				Font = Settings.fonts.title,
 				Size = UDim2.fromScale(1, 0.14),
 				TextColor3 = C.warn,
 				LayoutOrder = 3,
+				outline = 2,
 				Parent = panel,
-			}, TS.normal)
+			}, TS.normal + 2)
 			self:_mainButton(panel, T.searchCancel, C.buttonBad, true, 4, function()
 				self.ctx.onLeave()
 			end)
@@ -446,11 +484,13 @@ function Lobby:_renderMode()
 		local invite = state.outgoingInvite
 		if invite ~= nil then
 			self.timerLabels.invite = Util.label("", {
+				Font = Settings.fonts.title,
 				Size = UDim2.fromScale(1, 0.14),
 				TextColor3 = C.warn,
 				LayoutOrder = 3,
+				outline = 2,
 				Parent = panel,
-			}, TS.normal)
+			}, TS.normal + 2)
 			self:_mainButton(panel, T.friendCancel, C.buttonBad, true, 4, function()
 				self.ctx.onCancelInvite()
 			end)
@@ -484,24 +524,23 @@ function Lobby:_renderMode()
 			end
 			local canChallenge = state.teamOk and not waitingElsewhere
 			for index, player in others do
-				local row: Frame = Util.create("Frame", {
-					BackgroundColor3 = C.panelDark,
-					Size = UDim2.new(1, -8, 0, 46),
+				local row = Util.panel({
+					Size = UDim2.new(1, -8, 0, 52),
 					LayoutOrder = index,
 					Parent = list,
-				})
-				Util.corner(row, 8)
+				}, { color = C.panelDark, corner = ST.corner.m, stroke = ST.stroke.thin })
 				Util.label(player.DisplayName, {
+					Font = Settings.fonts.title,
 					Position = UDim2.fromOffset(10, 0),
 					Size = UDim2.new(0.6, -10, 1, 0),
 					TextXAlignment = Enum.TextXAlignment.Left,
 					Parent = row,
 				}, TS.normal)
 				local userId = player.UserId
-				Util.button(T.friendChallenge, {
-					BackgroundColor3 = if canChallenge then C.buttonGood else C.buttonNeutral,
+				local challenge = Util.button(`{Util.icon("battle")} {T.friendChallenge}`, {
+					BackgroundColor3 = if canChallenge then C.buttonGood else C.disabled,
 					AutoButtonColor = canChallenge,
-					TextTransparency = if canChallenge then 0 else 0.45,
+					TextColor3 = if canChallenge then C.text else C.disabledText,
 					AnchorPoint = Vector2.new(1, 0.5),
 					Position = UDim2.new(1, -6, 0.5, 0),
 					Size = UDim2.new(0.38, 0, 1, -10),
@@ -510,7 +549,10 @@ function Lobby:_renderMode()
 					if canChallenge and not self.state.busy then
 						self.ctx.onInvite(userId)
 					end
-				end, TS.small)
+				end, TS.small + 2)
+				if not canChallenge then
+					challenge:SetAttribute("Disabled", true)
+				end
 			end
 		end
 	elseif mode == "BossRaid" then
@@ -543,11 +585,13 @@ function Lobby:_renderMode()
 				}, TS.normal)
 			end
 			self.timerLabels.raid = Util.label("", {
+				Font = Settings.fonts.title,
 				Size = UDim2.fromScale(1, 0.12),
 				TextColor3 = C.warn,
 				LayoutOrder = 4,
+				outline = 2,
 				Parent = panel,
-			}, TS.normal)
+			}, TS.normal + 2)
 			self:_mainButton(panel, T.raidLeave, C.buttonBad, true, 5, function()
 				self.ctx.onLeave()
 			end)
@@ -561,15 +605,16 @@ end
 
 function Lobby:render()
 	local state = self.state
+	-- Roblox-Stil: aktiver Reiter / gewählte Animation gelb, Schrift immer weiss mit dunklem Rand
 	for modeKey, button in self.tabButtons do
 		local active = modeKey == state.mode
 		button.BackgroundColor3 = if active then C.tabActive else C.buttonNeutral
-		button.TextColor3 = if active then C.window else C.text
+		button.TextColor3 = C.text
 	end
 	for id, button in self.victoryButtons do
 		local chosen = id == state.victoryAnimation
 		button.BackgroundColor3 = if chosen then C.tabActive else C.buttonNeutral
-		button.TextColor3 = if chosen then C.window else C.text
+		button.TextColor3 = C.text
 	end
 	self:_renderTeam()
 	self:_renderMode()

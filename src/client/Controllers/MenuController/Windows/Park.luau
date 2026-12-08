@@ -59,6 +59,7 @@ return function(ctx)
 
 	local win = Kit.window({
 		title = "Parks",
+		icon = "park",
 		name = "Park",
 	})
 	local handle = {}

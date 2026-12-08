@@ -20,6 +20,10 @@
 	    PortalLocks.start()        -- Attribute beobachten, regelmässig nachprüfen (Streaming)
 
 	Fehlt WorldsUnlocked (alter Server, Laden), bleibt alles offen (WorldLock.isLocked = false).
+
+	UI-Stil-Runde 08.12.2026 (Roblox-Simulator-Stil, nur Darstellung): Schild als dunkles Feld mit dickem Rand,
+	oben ein roter Kreis mit 🔒, "GESPERRT" in Titelschrift, die Schwelle als gelbe Pille ("Ab 550 Glück") und
+	darunter "🍀 Dein Glück: …". Farben und Schrift aus UI/Theme (Ersatzwerte, falls Theme fehlt).
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -27,7 +31,32 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
-local WorldLock = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
+local uiFolder = script.Parent.Parent.Parent:WaitForChild("UI")
+local WorldLock = require(uiFolder:WaitForChild("WorldLock") :: ModuleScript)
+
+-- Theme (nur lesen): Farben und Titelschrift. Fehlt es, gelten die Ersatzwerte (= Theme-Werte vom 08.12.2026).
+local themeColors: { [string]: any } = {}
+local themeTitleFont: Enum.Font = Enum.Font.FredokaOne
+do
+	local themeModule = uiFolder:FindFirstChild("Theme")
+	if themeModule and themeModule:IsA("ModuleScript") then
+		local ok, theme = pcall(require, themeModule :: ModuleScript)
+		if ok and type(theme) == "table" then
+			local t: any = theme
+			if type(t.colors) == "table" then
+				themeColors = t.colors
+			end
+			if type(t.font) == "table" and typeof(t.font.title) == "EnumItem" then
+				themeTitleFont = t.font.title
+			end
+		end
+	end
+end
+
+local function themeColor(key: string, fallback: Color3): Color3
+	local value = themeColors[key]
+	return if typeof(value) == "Color3" then value else fallback
+end
 
 -- Offene Werte (Standard, leicht änderbar)
 local SETTINGS = {
@@ -36,7 +65,7 @@ local SETTINGS = {
 	swirlTag = "LobbySwirl",
 	--- Schleier: Farbe, Durchsicht, Zugabe zur Grösse der Portalfläche (Studs), Tiefe nach hinten.
 	-- STUDIO-TEST: Deckt der Schleier Portalfläche und Rückseite ab (PlaneBack liegt 1,2 Studs dahinter)?
-	veilColor = Color3.fromRGB(16, 18, 28),
+	veilColor = themeColor("overlay", Color3.fromRGB(8, 12, 30)), -- UI-Stil-Runde: dunkles Blau statt Grau
 	veilTransparency = 0.12,
 	veilMargin = 0.4,
 	veilDepth = 2.6,
@@ -48,9 +77,14 @@ local SETTINGS = {
 	billboardSize = UDim2.fromScale(13, 8),
 	billboardOffset = Vector3.new(0, 1, 0),
 	billboardMaxDistance = 240,
-	lockColor = Color3.fromRGB(255, 214, 120),
-	textColor = Color3.fromRGB(245, 245, 250),
-	mutedColor = Color3.fromRGB(190, 196, 214),
+	-- UI-Stil-Runde 08.12.2026: Farben aus Theme (Schild, Rand, Schloss-Kreis, Schwellen-Pille, Text)
+	-- STUDIO-TEST: Ränder (UIStroke in Pixeln) aus 100 Studs Entfernung nicht zu dick für die kleine Schrift?
+	panelColor = themeColor("panelDark", Color3.fromRGB(22, 46, 112)),
+	outlineColor = themeColor("outline", Color3.fromRGB(12, 16, 38)),
+	lockCircleColor = themeColor("danger", Color3.fromRGB(240, 62, 62)),
+	lockColor = themeColor("accent", Color3.fromRGB(255, 188, 30)), -- Schwellen-Pille
+	textColor = themeColor("text", Color3.fromRGB(255, 255, 255)),
+	mutedColor = themeColor("textDim", Color3.fromRGB(196, 214, 248)),
 	--- Freischalten: Ausblenden des Schleiers (Sekunden).
 	unlockFadeSeconds = 1.2,
 	--- So oft (Sekunden) nachprüfen, ob Teile nachgestreamt wurden.
@@ -105,72 +139,88 @@ local function anchorOf(model: Model): BasePart?
 	return model.PrimaryPart
 end
 
---- Schloss aus Frames: Bügel (Ring) und Körper.
+--- Runde Ecken (Anteil der kürzeren Seite, 0.5 = Kreis/Pille).
+local function addCorner(parent: Instance, scale: number)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(scale, 0)
+	corner.Parent = parent
+end
+
+--- Dunkler Rahmen (UIStroke Border).
+local function addStroke(parent: Instance, thickness: number)
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Color = SETTINGS.outlineColor
+	stroke.Thickness = thickness
+	stroke.Parent = parent
+end
+
+--- Verlauf wie Theme.gradients.button (oben volle Farbe, unten dunkler).
+local function addGradient(parent: Instance)
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(240, 240, 240)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 190, 190)),
+	})
+	gradient.Parent = parent
+end
+
+--- Schloss (UI-Stil-Runde 08.12.2026): roter Kreis mit dickem dunklem Rand und 🔒 oben auf dem Schild.
 local function buildLock(parent: Instance)
 	local holder = Instance.new("Frame")
 	holder.Name = "Lock"
-	holder.BackgroundTransparency = 1
 	holder.AnchorPoint = Vector2.new(0.5, 0)
 	holder.Position = UDim2.fromScale(0.5, 0)
-	holder.Size = UDim2.fromScale(0.22, 0.36)
+	holder.Size = UDim2.fromScale(0.36, 0.36)
+	holder.BackgroundColor3 = SETTINGS.lockCircleColor
+	holder.BorderSizePixel = 0
+	holder.ZIndex = 3
 	holder.Parent = parent
 	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = 0.85
+	aspect.AspectRatio = 1
+	aspect.DominantAxis = Enum.DominantAxis.Height
 	aspect.Parent = holder
+	addCorner(holder, 0.5)
+	addStroke(holder, 3)
+	addGradient(holder)
 
-	local shackle = Instance.new("Frame")
-	shackle.Name = "Shackle"
-	shackle.BackgroundTransparency = 1
-	shackle.AnchorPoint = Vector2.new(0.5, 0)
-	shackle.Position = UDim2.fromScale(0.5, 0)
-	shackle.Size = UDim2.fromScale(0.62, 0.62)
-	shackle.Parent = holder
-	local ring = Instance.new("UICorner")
-	ring.CornerRadius = UDim.new(0.5, 0)
-	ring.Parent = shackle
-	local ringStroke = Instance.new("UIStroke")
-	ringStroke.Color = SETTINGS.lockColor
-	ringStroke.Thickness = 5
-	ringStroke.Parent = shackle
-
-	local body = Instance.new("Frame")
-	body.Name = "Body"
-	body.AnchorPoint = Vector2.new(0.5, 1)
-	body.Position = UDim2.fromScale(0.5, 1)
-	body.Size = UDim2.fromScale(1, 0.6)
-	body.BackgroundColor3 = SETTINGS.lockColor
-	body.BorderSizePixel = 0
-	body.Parent = holder
-	local bodyCorner = Instance.new("UICorner")
-	bodyCorner.CornerRadius = UDim.new(0.18, 0)
-	bodyCorner.Parent = body
-	local hole = Instance.new("Frame")
-	hole.Name = "Keyhole"
-	hole.AnchorPoint = Vector2.new(0.5, 0.5)
-	hole.Position = UDim2.fromScale(0.5, 0.48)
-	hole.Size = UDim2.fromScale(0.16, 0.36)
-	hole.BackgroundColor3 = Color3.fromRGB(60, 44, 20)
-	hole.BorderSizePixel = 0
-	hole.Parent = body
-	local holeCorner = Instance.new("UICorner")
-	holeCorner.CornerRadius = UDim.new(0.5, 0)
-	holeCorner.Parent = hole
+	local icon = Instance.new("TextLabel")
+	icon.Name = "Icon"
+	icon.BackgroundTransparency = 1
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.fromScale(0.5, 0.52)
+	icon.Size = UDim2.fromScale(0.62, 0.62)
+	icon.Font = themeTitleFont
+	icon.Text = "🔒"
+	icon.TextScaled = true
+	icon.ZIndex = 4
+	icon.Parent = holder
 end
 
+--- Text mit dunklem Rand (UIStroke "Contextual" wie Kit), Titelschrift oder GothamBold.
 local function textLabel(parent: Instance, name: string, text: string, y: number, height: number, color: Color3, font: Enum.Font): TextLabel
 	local label = Instance.new("TextLabel")
 	label.Name = name
 	label.BackgroundTransparency = 1
 	label.AnchorPoint = Vector2.new(0.5, 0)
 	label.Position = UDim2.fromScale(0.5, y)
-	label.Size = UDim2.fromScale(1, height)
+	label.Size = UDim2.fromScale(0.9, height)
 	label.Font = font
 	label.Text = text
 	label.TextColor3 = color
 	label.TextScaled = true
 	label.TextWrapped = true
-	label.TextStrokeColor3 = Color3.fromRGB(12, 12, 20)
-	label.TextStrokeTransparency = 0.15
+	label.ZIndex = 3
+	local outline = Instance.new("UIStroke")
+	outline.Name = "TextOutline"
+	outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	outline.LineJoinMode = Enum.LineJoinMode.Round
+	outline.Color = SETTINGS.outlineColor
+	outline.Thickness = 2
+	outline.Parent = label
 	label.Parent = parent
 	return label
 end
@@ -185,10 +235,43 @@ local function buildBillboard(entry: Entry, adornee: BasePart): BillboardGui
 	board.LightInfluence = 0
 	board.MaxDistance = SETTINGS.billboardMaxDistance
 	board.ResetOnSpawn = false
+	board.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	-- Schild: dunkles Feld (unten 80 %), das Schloss sitzt halb darüber
+	local sign = Instance.new("Frame")
+	sign.Name = "Sign"
+	sign.AnchorPoint = Vector2.new(0.5, 0)
+	sign.Position = UDim2.fromScale(0.5, 0.2)
+	sign.Size = UDim2.fromScale(0.96, 0.8)
+	sign.BackgroundColor3 = SETTINGS.panelColor
+	sign.BackgroundTransparency = 0.05
+	sign.BorderSizePixel = 0
+	sign.ZIndex = 1
+	sign.Parent = board
+	addCorner(sign, 0.14)
+	addStroke(sign, 3)
+	local signGradient = Instance.new("UIGradient")
+	signGradient.Rotation = 90
+	signGradient.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(170, 175, 195))
+	signGradient.Parent = sign
 	buildLock(board)
-	textLabel(board, "Locked", "GESPERRT", 0.38, 0.17, SETTINGS.textColor, Enum.Font.GothamBlack)
-	entry.shortLabel = textLabel(board, "Short", WorldLock.lockedShort(entry.portalId), 0.56, 0.22, SETTINGS.lockColor, Enum.Font.GothamBlack)
-	entry.haveLabel = textLabel(board, "Have", "", 0.8, 0.14, SETTINGS.mutedColor, Enum.Font.GothamBold)
+	textLabel(board, "Locked", "GESPERRT", 0.37, 0.17, SETTINGS.textColor, themeTitleFont)
+	-- Schwelle als gelbe Pille ("Ab 550 Glück"), weisse Titelschrift mit Rand
+	local pill = Instance.new("Frame")
+	pill.Name = "ShortPill"
+	pill.AnchorPoint = Vector2.new(0.5, 0)
+	pill.Position = UDim2.fromScale(0.5, 0.56)
+	pill.Size = UDim2.fromScale(0.82, 0.22)
+	pill.BackgroundColor3 = SETTINGS.lockColor
+	pill.BorderSizePixel = 0
+	pill.ZIndex = 2
+	pill.Parent = board
+	addCorner(pill, 0.5)
+	addStroke(pill, 3)
+	addGradient(pill)
+	local short = textLabel(pill, "Short", WorldLock.lockedShort(entry.portalId), 0.08, 0.84, SETTINGS.textColor, themeTitleFont)
+	short.Size = UDim2.fromScale(0.88, 0.84)
+	entry.shortLabel = short
+	entry.haveLabel = textLabel(board, "Have", "", 0.81, 0.14, SETTINGS.mutedColor, Enum.Font.GothamBold)
 	local playerGui = player:FindFirstChildOfClass("PlayerGui")
 	board.Parent = if playerGui then playerGui else getFolder()
 	return board
@@ -201,7 +284,7 @@ local function updateTexts(entry: Entry)
 	if entry.haveLabel then
 		local luck = WorldLock.worldLuck()
 		entry.haveLabel.Text = if luck ~= nil
-			then `Dein {WorldLock.Worlds.texts.luckName}: {WorldLock.formatInteger(luck)}`
+			then `🍀 Dein {WorldLock.Worlds.texts.luckName}: {WorldLock.formatInteger(luck)}`
 			else ""
 	end
 end

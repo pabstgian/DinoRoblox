@@ -2,7 +2,7 @@
 --[[
 	MenuController (Agent 28, Welle 3) – Menüs und gemeinsame UI-Bausteine.
 
-	Baut das HUD (Währung, Glück, Plätze, Knöpfe) und alle Menü-Fenster: Inventar, Team (mit Begleitern), Shop,
+	Baut das HUD (Währung, Glück, Plätze, Knöpfe) und alle Menü-Fenster: Inventar, Team (mit Pets), Shop,
 	Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Einstellungen, Park und Rebirth (07.12.2026). Das Zieh-Fenster (DrawUIController)
 	und die Kampf-Oberfläche (BattleUIController) gehören anderen Controllern; die HUD-Knöpfe rufen sie
 	verzögert und in pcall auf.
@@ -17,7 +17,7 @@
 
 	Fenster-IDs und args:
 	    "Inventory"     { select = uid? }
-	    "Team"          { tab = "team" | "companions", pick = uid? }   ("Companions" ist ein Kürzel für den Begleiter-Reiter)
+	    "Team"          { tab = "team" | "companions", pick = uid? }   ("Companions" ist ein Kürzel für den Pets-Reiter)
 	    "Shop"          { tab = "passes" | "slots" | "luck" | "currency" | "packs" }
 	                    Shop-Ausbau 08.12.2026: Reiter aus Config/Monetization ui.tabs ("passes", "boosts", "currency",
 	                    "server", "packs"); "slots" und "luck" gehen über ui.tabAliases weiter.
@@ -447,8 +447,14 @@ local function listenGlobal()
 		end
 		local title = if type(payload.title) == "string" and payload.title ~= "" then payload.title else "Neue Welt offen!"
 		local body = if type(payload.body) == "string" then payload.body else ""
+		-- mega fast-paced 08.12.2026: Etappe II/III (payload.stage > 1) geht im Minutentakt auf. Sie bekommt nur das
+		-- kleinere Banner aus RebirthFx (mit payload.title/body), keine zusätzliche Meldung; im Kampf wartet das Banner,
+		-- darum dort (und ohne RebirthFx) doch die Meldung.
+		local stageOnly = (tonumber(payload.stage) or 1) > 1 and payload.reason ~= "migration"
 		-- Meldung immer (auch im Kampf: Toasts liegen über allem); Effekt und Sound über RebirthFx
-		Kit.toast(if body ~= "" then `{title} {body}` else title, "success", 6)
+		if not stageOnly or rebirthFx == nil or localPlayer:GetAttribute("InBattle") == true then
+			Kit.toast(if body ~= "" then `{title} {body}` else title, "success", if stageOnly then 4 else 6)
+		end
 		if rebirthFx then
 			local ok, err = pcall(rebirthFx.worldUnlocked, payload)
 			if not ok then

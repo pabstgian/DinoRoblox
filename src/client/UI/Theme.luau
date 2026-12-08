@@ -1,7 +1,9 @@
 --!strict
 --[[
-	UI/Theme.luau – gemeinsames Aussehen aller Menüs (Agent 28).
+	UI/Theme.luau – gemeinsames Aussehen aller Menüs (Agent 28, UI-Stil-Runde 08.12.2026: Roblox-Stil).
 
+	Stil: kräftige Farben, dicke dunkle Ränder, leichter Farbverlauf, runde Ecken, fette verspielte Schrift
+	(FredokaOne für Titel und grosse Zahlen, GothamBold für Text), Texte mit dunklem Rand.
 	Farben (Seltenheit aus Config.Rarities, Variante aus Config.Variants), Schrift, Abstände, Ecken, Grössen.
 	Alle Zahlen sind "virtuelle Pixel": Kit skaliert das ganze Menü mit einem UIScale (Handy grösser als PC),
 	damit Knöpfe auf dem Handy gross genug für den Daumen sind.
@@ -11,7 +13,8 @@
 	    stroke.Color = Theme.rarityColor("Epic")
 	    frame.BackgroundColor3 = Theme.variantColor("Gold")
 
-	Nur lesen, nicht ändern (ausser Agent 28). Neue Farben bitte hier ergänzen, nicht in den Fenstern.
+	Nur lesen, nicht ändern (ausser Agent 28 / UI-Stil). Neue Farben bitte hier ergänzen, nicht in den Fenstern.
+	Stil-Regeln: docs/systeme/Menus.md Abschnitt 2a.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,83 +23,118 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ConfigFolder = Shared:WaitForChild("Config")
 local Rarities = require(ConfigFolder:WaitForChild("Rarities") :: ModuleScript)
 local Variants = require(ConfigFolder:WaitForChild("Variants") :: ModuleScript)
+local UiIcons = require(ConfigFolder:WaitForChild("UiIcons") :: ModuleScript)
 
 local Theme = {}
 
 ---------------------------------------------------------------------------
--- Grundfarben (dunkles Blau, orange Akzent)
+-- Grundfarben (kräftiges Blau, gelber Haupt-Knopf, dunkler Rand)
 ---------------------------------------------------------------------------
 Theme.colors = {
 	-- Flächen
-	overlay = Color3.fromRGB(6, 9, 16), -- Abdunkelung hinter Fenstern (mit Transparenz benutzen)
-	window = Color3.fromRGB(22, 28, 41),
-	header = Color3.fromRGB(32, 41, 60),
-	panel = Color3.fromRGB(32, 40, 58),
-	panelDark = Color3.fromRGB(24, 30, 44),
-	panelLight = Color3.fromRGB(46, 58, 82),
-	stroke = Color3.fromRGB(70, 86, 116),
+	overlay = Color3.fromRGB(8, 12, 30), -- Abdunkelung hinter Fenstern (mit Transparenz benutzen)
+	window = Color3.fromRGB(46, 92, 196), -- Fensterfläche (oben, Verlauf nach windowDark)
+	windowDark = Color3.fromRGB(30, 62, 150),
+	header = Color3.fromRGB(60, 160, 255), -- Titel-Band
+	headerDark = Color3.fromRGB(34, 112, 230),
+	panel = Color3.fromRGB(36, 72, 162),
+	panelDark = Color3.fromRGB(22, 46, 112),
+	panelLight = Color3.fromRGB(74, 126, 226),
+	stroke = Color3.fromRGB(18, 30, 72), -- Rand von Feldern und Listen
+	outline = Color3.fromRGB(12, 16, 38), -- dicker Rand von Knöpfen, Fenstern und Schrift
 	-- Schrift
-	text = Color3.fromRGB(240, 244, 250),
-	textDim = Color3.fromRGB(160, 174, 198),
-	textDark = Color3.fromRGB(18, 22, 32),
+	text = Color3.fromRGB(255, 255, 255),
+	textDim = Color3.fromRGB(196, 214, 248),
+	textDark = Color3.fromRGB(16, 20, 36),
 	-- Knöpfe und Zustände
-	accent = Color3.fromRGB(255, 160, 40),
-	accentDark = Color3.fromRGB(214, 120, 16),
-	secondary = Color3.fromRGB(58, 72, 102),
-	success = Color3.fromRGB(64, 184, 108),
-	danger = Color3.fromRGB(214, 68, 68),
-	warning = Color3.fromRGB(240, 192, 60),
-	info = Color3.fromRGB(70, 140, 240),
-	disabled = Color3.fromRGB(64, 70, 84),
-	disabledText = Color3.fromRGB(120, 128, 146),
+	accent = Color3.fromRGB(255, 188, 30), -- Haupt-Knopf (gelb-orange)
+	accentDark = Color3.fromRGB(232, 128, 14),
+	secondary = Color3.fromRGB(92, 110, 186),
+	success = Color3.fromRGB(70, 208, 84),
+	danger = Color3.fromRGB(240, 62, 62),
+	warning = Color3.fromRGB(255, 208, 40),
+	info = Color3.fromRGB(40, 156, 255),
+	purple = Color3.fromRGB(164, 88, 255),
+	pink = Color3.fromRGB(255, 96, 196),
+	disabled = Color3.fromRGB(112, 120, 146),
+	disabledText = Color3.fromRGB(206, 210, 222),
 	-- Dino-Silhouette (nicht gefundene Einträge) und leere Plätze
 	silhouette = Color3.fromRGB(10, 12, 18),
-	silhouetteBg = Color3.fromRGB(58, 68, 92),
-	slotEmpty = Color3.fromRGB(38, 48, 70),
+	silhouetteBg = Color3.fromRGB(64, 80, 128),
+	slotEmpty = Color3.fromRGB(28, 54, 128),
 	-- Währung und Glück
-	currency = Color3.fromRGB(255, 214, 110),
-	luck = Color3.fromRGB(110, 230, 140),
+	currency = Color3.fromRGB(255, 214, 72),
+	luck = Color3.fromRGB(96, 240, 120),
+	rebirth = Color3.fromRGB(190, 120, 255),
+	hybrid = Color3.fromRGB(40, 210, 200),
+	-- Kampf (eigene / gegnerische Seite) und Ranglisten-Plätze
+	ally = Color3.fromRGB(50, 160, 255),
+	enemy = Color3.fromRGB(255, 76, 64),
+	gold = Color3.fromRGB(255, 200, 40),
+	silver = Color3.fromRGB(200, 210, 225),
+	bronze = Color3.fromRGB(215, 130, 70),
 	-- Stats
-	statHp = Color3.fromRGB(96, 214, 120),
-	statAttack = Color3.fromRGB(240, 100, 90),
-	statDefense = Color3.fromRGB(100, 160, 250),
-	statSpeed = Color3.fromRGB(250, 214, 90),
-	statSpecial = Color3.fromRGB(200, 130, 250),
+	statHp = Color3.fromRGB(96, 226, 110),
+	statAttack = Color3.fromRGB(255, 96, 86),
+	statDefense = Color3.fromRGB(90, 170, 255),
+	statSpeed = Color3.fromRGB(255, 220, 70),
+	statSpecial = Color3.fromRGB(206, 130, 255),
 }
 
 ---------------------------------------------------------------------------
--- Schrift
+-- Schrift: ein Font für Titel und grosse Zahlen (FredokaOne), einer für Text (Gotham, fett)
 ---------------------------------------------------------------------------
 Theme.font = {
-	regular = Enum.Font.GothamMedium,
+	regular = Enum.Font.GothamBold, -- normaler Text (fett, Roblox-Stil)
 	bold = Enum.Font.GothamBold,
-	black = Enum.Font.GothamBlack,
-	light = Enum.Font.Gotham,
+	black = Enum.Font.FredokaOne, -- Titel, Zahlen, Knopf-Beschriftung gross
+	title = Enum.Font.FredokaOne,
+	number = Enum.Font.FredokaOne,
+	light = Enum.Font.GothamMedium, -- lange Erklärungen (selten)
 }
 
 Theme.textSize = {
-	tiny = 11,
-	small = 13,
-	body = 16,
-	large = 19,
-	header = 22,
-	title = 26,
-	huge = 38,
+	tiny = 12,
+	small = 14,
+	body = 17,
+	large = 21,
+	header = 24,
+	title = 30,
+	huge = 42,
+}
+
+--- Text-Rand (UIStroke "Contextual" auf Text): ab dieser Schriftgrösse, Dicke je Grösse.
+Theme.textStroke = {
+	minSize = 15, -- kleinere Schrift ohne Rand (wird sonst matschig)
+	color = Color3.fromRGB(12, 16, 38),
+	transparency = 0,
+	--- Dicke = clamp(TextSize * factor, min, max)
+	factor = 0.09,
+	min = 1.5,
+	max = 3.5,
 }
 
 ---------------------------------------------------------------------------
 -- Abstände, Ecken, Grössen (virtuelle Pixel)
 ---------------------------------------------------------------------------
 Theme.spacing = { xs = 4, s = 8, m = 12, l = 16, xl = 24 }
-Theme.corner = { s = 6, m = 10, l = 16, round = 999 }
+Theme.corner = { s = 8, m = 12, l = 18, xl = 24, round = 999 }
+
+--- Rand-Dicken (UIStroke Border).
+Theme.strokeWidth = {
+	thin = 2,
+	button = 3,
+	window = 4,
+	card = 3,
+}
 
 Theme.sizes = {
-	headerHeight = 52,
-	buttonHeight = 44, -- Daumen: mindestens 44
-	buttonHeightSmall = 36,
-	closeButton = 44,
-	rowHeight = 48,
-	tabHeight = 40,
+	headerHeight = 58,
+	buttonHeight = 48, -- Daumen: mindestens 44
+	buttonHeightSmall = 40,
+	closeButton = 50,
+	rowHeight = 50,
+	tabHeight = 44,
 	windowMaxWidth = 1040,
 	windowMaxHeight = 660,
 	-- Dino-Karte (Breite, Höhe)
@@ -104,6 +142,9 @@ Theme.sizes = {
 	cardHeight = 158,
 	cardWidthSmall = 92,
 	cardHeightSmall = 118,
+	-- HUD (Hud.luau, BoostHud.luau): runde Menü-Knöpfe links, Pillen oben
+	hudSideButton = 64,
+	hudPillHeight = 40,
 }
 
 --- ZIndex der Ebenen im Menü-ScreenGui (Kit). Höher = weiter vorn.
@@ -124,12 +165,57 @@ Theme.displayOrder = 10
 --- Level-Up, Kauf-Ergebnis und Fossil-Meldung auch im Zieh-Fenster und im Kampf sichtbar sind (ABGLEICH V5).
 Theme.toastDisplayOrder = 100
 
---- Animationszeiten (Sekunden).
+--- Animationszeiten (Sekunden) und Skalierungen für Hover/Drücken/Pop-in.
 Theme.anim = {
 	fast = 0.12,
 	normal = 0.2,
 	slow = 0.35,
+	pop = 0.28, -- Fenster/Dialog springt auf (Back-Easing)
+	popFrom = 0.6, -- Start-Grösse beim Aufspringen
+	hoverScale = 1.06,
+	pressScale = 0.93,
 }
+
+---------------------------------------------------------------------------
+-- Farbverläufe (UIGradient multipliziert die Hintergrundfarbe: oben hell, unten dunkler)
+---------------------------------------------------------------------------
+
+--- Verlauf für Knöpfe: oben volle Farbe, unten etwas dunkler.
+Theme.gradients = {
+	button = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(240, 240, 240)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 190, 190)),
+	}),
+	panel = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(205, 205, 205)),
+	}),
+}
+
+--- Zwei-Farben-Verlauf (oben -> unten) als ColorSequence.
+function Theme.sequence(top: Color3, bottom: Color3): ColorSequence
+	return ColorSequence.new(top, bottom)
+end
+
+---------------------------------------------------------------------------
+-- Icons (Config/UiIcons: Asset-ID, sonst Emoji)
+---------------------------------------------------------------------------
+
+--- Icon nach Name ("shop", "inventory", ...). Rückgabe: (assetId oder nil, Emoji).
+function Theme.icon(name: string): (string?, string)
+	local asset = UiIcons.assetIds[name]
+	local emoji = UiIcons.emoji[name] or "•"
+	if asset ~= nil and asset ~= "" then
+		return asset, emoji
+	end
+	return nil, emoji
+end
+
+--- Nur das Emoji (für Texte wie "🛒 Shop").
+function Theme.emoji(name: string): string
+	return UiIcons.emoji[name] or ""
+end
 
 ---------------------------------------------------------------------------
 -- Seltenheit und Variante
@@ -165,18 +251,29 @@ end
 --- Dunklere Version der Seltenheits-Farbe (Kartenhintergrund).
 function Theme.rarityDark(id: string?, amount: number?): Color3
 	local base = Theme.rarityColor(id)
-	return Theme.colors.panelDark:Lerp(base, amount or 0.28)
+	return Theme.colors.panelDark:Lerp(base, amount or 0.42)
 end
 
 --- Dicke des Kartenrahmens: seltener = dicker.
 function Theme.rarityStroke(id: string?): number
 	local order = Theme.rarityOrder(id)
 	if order >= 6 then
-		return 3.5
+		return 4.5
 	elseif order >= 4 then
-		return 3
+		return 3.5
 	end
-	return 2
+	return 3
+end
+
+--- true für Seltenheiten mit Glanz/Glow (Legendär und höher).
+function Theme.rarityGlow(id: string?): boolean
+	return Theme.rarityOrder(id) >= 5
+end
+
+--- Verlauf für Kartenflächen einer Seltenheit (oben hell, unten dunkel).
+function Theme.rarityGradient(id: string?): ColorSequence
+	local base = Theme.rarityColor(id)
+	return ColorSequence.new(base:Lerp(Color3.new(1, 1, 1), 0.15), Theme.colors.panelDark:Lerp(base, 0.3))
 end
 
 --- true für Seltenheiten mit Regenbogen-Rahmen (Secret).
@@ -205,9 +302,9 @@ end
 --- Varianten-Farbe ist für die Anzeige zu dunkel (Shadow): hellere Version für Schrift.
 function Theme.variantTextColor(id: string?): Color3
 	if id == "Shadow" then
-		return Color3.fromRGB(170, 140, 220)
+		return Color3.fromRGB(190, 160, 240)
 	elseif id == "Galaxy" then
-		return Color3.fromRGB(160, 130, 255)
+		return Color3.fromRGB(180, 150, 255)
 	end
 	return Theme.variantColor(id)
 end
@@ -255,6 +352,11 @@ function Theme.kindColor(kind: string?): Color3
 		return Theme.colors.warning
 	end
 	return Theme.colors.info
+end
+
+--- Helligkeit einer Farbe 0..1 (für die Wahl Text-Rand ja/nein).
+function Theme.luminance(color: Color3): number
+	return 0.299 * color.R + 0.587 * color.G + 0.114 * color.B
 end
 
 return Theme

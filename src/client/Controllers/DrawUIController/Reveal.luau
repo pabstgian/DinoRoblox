@@ -48,6 +48,8 @@ type Job = {
 	cards: { any },
 	source: string,
 	portal: string?,
+	--- mega fast-paced 08.12.2026: Etappe des Zugs (Draw.Result.stage, z. B. "Jura_2"); "Nochmal ziehen" zieht dort.
+	stage: string?,
 	maxOrder: number,
 }
 
@@ -178,7 +180,7 @@ local function build(parent: Instance)
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(1.2, 1.2), -- grösser, damit Wackeln keine Ränder zeigt
-		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundColor3 = C.outline, -- dunkles Blau statt Schwarz (Theme)
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = 1,
@@ -215,17 +217,19 @@ local function build(parent: Instance)
 	ui.spotDim = Gui.new("Frame", {
 		Name = "SpotDim",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundColor3 = C.outline,
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = 5,
 		Parent = root,
 	})
+	-- Grosse Karte in der Mitte (UI-Stil-Runde 08.12.2026): oben Platz für den Schriftzug (y 0.09),
+	-- unten für die Leiste.
 	ui.spot = Gui.new("Frame", {
 		Name = "Spotlight",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.47),
-		Size = UDim2.fromScale(1, 0.66),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 0.64),
 		BackgroundTransparency = 1,
 		ZIndex = 6,
 		Parent = root,
@@ -255,7 +259,7 @@ local function build(parent: Instance)
 		Reveal.tap()
 	end)
 
-	-- Leiste unten
+	-- Leiste unten (Roblox-Stil: grosse Knöpfe mit Icon, Glück als Pille)
 	local bar: Frame = Gui.new("Frame", {
 		Name = "Bar",
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -266,28 +270,38 @@ local function build(parent: Instance)
 		Parent = root,
 	})
 	ui.bar = bar
-	Gui.new("UISizeConstraint", { MaxSize = Vector2.new(900, 64), Parent = bar })
+	Gui.new("UISizeConstraint", { MaxSize = Vector2.new(960, 64), Parent = bar })
 	Gui.list(bar, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
 
 	ui.info = Gui.label({
 		Name = "Info",
 		LayoutOrder = 1,
-		Size = UDim2.new(0, 220, 1, 0),
+		Size = UDim2.fromOffset(0, 44),
+		AutomaticSize = Enum.AutomaticSize.X,
 		Text = "",
 		TextColor3 = C.text,
-		TextSize = 16,
+		TextSize = 20,
+		TextWrapped = false,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Settings.fontRegular,
+		Font = Settings.fontTitle,
+		BackgroundColor3 = C.panelDark,
+		BackgroundTransparency = 0.15,
+		Visible = false,
 		ZIndex = 10,
 		Parent = bar,
 	})
+	Gui.round(ui.info)
+	Gui.stroke(ui.info, C.outline, Settings.strokeWidth.button, 0)
+	Gui.new("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), Parent = ui.info })
+	ui.info.TextStrokeColor3 = C.outline
+	ui.info.TextStrokeTransparency = 0.1
 	ui.fastButton = Gui.button({
 		Name = "Fast",
 		LayoutOrder = 2,
-		Size = UDim2.new(0, 150, 0, 52),
-		BackgroundColor3 = C.panelLight,
-		TextColor3 = C.text,
-		TextSize = 16,
+		Size = UDim2.new(0, 132, 0, 52),
+		BackgroundColor3 = C.locked,
+		AutoButtonColor = false,
+		TextSize = 20,
 		ZIndex = 10,
 		Parent = bar,
 	}, function()
@@ -297,10 +311,10 @@ local function build(parent: Instance)
 	ui.skipButton = Gui.button({
 		Name = "Skip",
 		LayoutOrder = 3,
-		Size = UDim2.new(0, 180, 0, 52),
-		BackgroundColor3 = C.panelLight,
-		TextColor3 = C.text,
-		Text = "Überspringen",
+		Size = UDim2.new(0, 210, 0, 52),
+		BackgroundColor3 = C.secondary,
+		AutoButtonColor = false,
+		Text = "⏩ Überspringen",
 		ZIndex = 10,
 		Parent = bar,
 	}, function()
@@ -309,10 +323,11 @@ local function build(parent: Instance)
 	ui.continueButton = Gui.button({
 		Name = "Continue",
 		LayoutOrder = 4,
-		Size = UDim2.new(0, 160, 0, 52),
-		BackgroundColor3 = C.panelLight,
-		TextColor3 = C.text,
-		Text = "Weiter",
+		Size = UDim2.new(0, 170, 0, 56),
+		BackgroundColor3 = C.info,
+		AutoButtonColor = false,
+		Text = "✔ Weiter",
+		TextSize = 22,
 		ZIndex = 10,
 		Parent = bar,
 	}, function()
@@ -321,8 +336,10 @@ local function build(parent: Instance)
 	local again = Gui.button({
 		Name = "Again",
 		LayoutOrder = 5,
-		Size = UDim2.new(0, 220, 0, 52),
-		Text = "Nochmal ziehen",
+		Size = UDim2.new(0, 250, 0, 56),
+		AutoButtonColor = false,
+		Text = Gui.emoji("draw", "🎲") .. " Nochmal ziehen",
+		TextSize = 22,
 		ZIndex = 10,
 		ClipsDescendants = true,
 		Parent = bar,
@@ -339,7 +356,7 @@ local function build(parent: Instance)
 		ZIndex = 11,
 		Parent = again,
 	})
-	Gui.corner(ui.againFill, 10)
+	Gui.corner(ui.againFill, Settings.corner.m)
 
 	ui.uiScale = Gui.new("UIScale", { Parent = bar })
 	local function rescale()
@@ -361,25 +378,31 @@ function Reveal.refreshBar()
 	local phase = current.phase
 	local job = current.job
 	local hasFast = call("hasFastOpen") == true
+	local fastOn = call("isFastMode") == true
 	ui.fastButton.Visible = hasFast
-	ui.fastButton.Text = if call("isFastMode") == true then "Schnell: AN" else "Schnell: AUS"
+	ui.fastButton.Text = Gui.emoji("boost", "⚡") .. (if fastOn then " AN" else " AUS")
+	ui.fastButton.BackgroundColor3 = if fastOn then C.good else C.locked
 	ui.skipButton.Visible = phase == "show"
 	ui.continueButton.Visible = phase == "done"
 	ui.againButton.Visible = phase == "done" and job ~= nil and job.source == "Draw" and job.portal ~= nil
+	-- Weniger Text: Glück als Pille, Warnung nur bei fast vollem Inventar
 	local info = ""
+	local nearFull = false
 	if job then
 		local count = #job.cards
 		local parts = {}
-		table.insert(parts, if count == 1 then "1 Karte" else `{count} Karten`)
 		if type(job.result.luckText) == "string" then
-			table.insert(parts, `Glück {job.result.luckText}`)
+			table.insert(parts, Gui.emoji("luck", "🍀") .. " " .. job.result.luckText)
 		end
 		if type(job.result.wanted) == "number" and job.result.wanted > count and job.source ~= "Pack" and job.source ~= "PackReward" then
-			table.insert(parts, "Inventar fast voll!")
+			table.insert(parts, Gui.emoji("inventory", "🎒") .. " Fast voll!")
+			nearFull = true
 		end
-		info = table.concat(parts, " · ")
+		info = table.concat(parts, "   ")
 	end
 	ui.info.Text = info
+	ui.info.Visible = info ~= ""
+	ui.info.TextColor3 = if nearFull then C.warning else C.text
 end
 
 local function updateAgainButton()
@@ -388,12 +411,11 @@ local function updateAgainButton()
 		return
 	end
 	local job = current.job
-	local state = if job then call("getDrawButtonState", job.portal) else nil
+	local state = if job then call("getDrawButtonState", job.stage or job.portal) else nil
 	if type(state) ~= "table" then
 		return
 	end
-	button.Text = state.againLabel or "Nochmal ziehen"
-	button.AutoButtonColor = state.enabled == true
+	button.Text = Gui.emoji("draw", "🎲") .. " " .. (state.againLabel or "Nochmal ziehen")
 	button.BackgroundColor3 = if state.enabled then C.button else C.locked
 	ui.againFill.Size = UDim2.fromScale(math.clamp(1 - (state.progress or 1), 0, 1), 1)
 end
@@ -838,6 +860,7 @@ function Reveal.push(result: any): boolean
 		cards = result.cards,
 		source = source,
 		portal = if type(result.portal) == "string" then result.portal else nil,
+		stage = if type(result.stage) == "string" then result.stage else nil,
 		maxOrder = maxOrder,
 	}
 	if #queue >= Settings.maxQueuedReveals then
@@ -898,7 +921,8 @@ function Reveal.again()
 	if current.phase ~= "done" or job == nil or job.portal == nil then
 		return
 	end
-	call("requestDraw", job.portal)
+	-- mega fast-paced 08.12.2026: in derselben Etappe nochmal ziehen (Welt-ID allein = höchste offene Etappe)
+	call("requestDraw", job.stage or job.portal)
 end
 
 --- Hauptaktion (Leertaste, Enter, Controller A): überspringen bzw. nochmal ziehen.

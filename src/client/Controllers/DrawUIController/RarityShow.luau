@@ -38,6 +38,7 @@ local RarityShow = {}
 
 local rng = Random.new()
 
+-- Ersatzfarben, falls UI/Theme fehlt (sonst Theme.rarityColor = Config.Rarities, UI-Stil-Runde 08.12.2026)
 local COLORS = {
 	Common = Color3.fromRGB(200, 205, 215),
 	Uncommon = Color3.fromRGB(80, 220, 110),
@@ -59,7 +60,60 @@ local TITLES = {
 RarityShow.BASE_DIM = 0.35
 
 local function color(ctx: any): Color3
-	return (COLORS :: any)[ctx.card.rarity] or COLORS.Common
+	local rarity = ctx.card.rarity
+	return Gui.rarityColor(rarity, (COLORS :: any)[rarity] or COLORS.Common)
+end
+
+--- Konfetti und Funkeln ab Legendär (Kit.confetti), Mythisch/Secret mehr. Effekt-Farben je Seltenheit.
+local CONFETTI: { [string]: { count: number, stars: number, seconds: number } } = {
+	Legendary = { count = 50, stars = 10, seconds = 2.4 },
+	Mythic = { count = 80, stars = 16, seconds = 2.8 },
+	Secret = { count = 120, stars = 24, seconds = 3.2 },
+}
+
+-- STUDIO-TEST: Konfetti (bis 120 Teile + 24 Sterne) auf schwachen Handys flüssig? Sonst count senken.
+local function confetti(ctx: any)
+	local rarity = ctx.card.rarity
+	local spec = CONFETTI[rarity]
+	local kit = Gui.Kit
+	if spec == nil or kit == nil or type(kit.confetti) ~= "function" then
+		return
+	end
+	local c = color(ctx)
+	local colors: { Color3 }? = nil
+	if rarity == "Legendary" then
+		colors = { c, Gui.lighten(c, 0.5), Color3.new(1, 1, 1), Gui.darken(c, 0.2) }
+	elseif rarity == "Mythic" then
+		colors = { c, Color3.fromRGB(255, 140, 40), Gui.lighten(c, 0.5), Color3.fromRGB(255, 220, 120) }
+	end
+	-- löscht sich selbst; liegt in der Schriftzug-Ebene über der Karte (wird beim Weitergehen geleert)
+	local ok, err = pcall(kit.confetti, {
+		parent = ctx.titleLayer,
+		count = spec.count,
+		stars = spec.stars,
+		seconds = spec.seconds,
+		colors = colors,
+	})
+	if not ok then
+		warn(`[DrawUI] Konfetti: {err}`)
+	end
+end
+
+--- Glanz ab Legendär: heller Lichtstreifen läuft um den Kartenrahmen (Kit.shine, wie Kit.dinoCard).
+--- Einmal pro Karte; der Verlauf färbt den Rahmen, darum Grundfarbe weiss.
+local function shineStroke(ctx: any, c: Color3)
+	local kit = Gui.Kit
+	local stroke: UIStroke = ctx.view.stroke
+	if kit == nil or type(kit.shine) ~= "function" then
+		return
+	end
+	if stroke:FindFirstChild("Shine") == nil then
+		local ok = pcall(kit.shine, stroke, c)
+		if not ok then
+			return
+		end
+	end
+	stroke.Color = Color3.new(1, 1, 1)
 end
 
 local function rainbowColor(offset: number): Color3
@@ -85,7 +139,8 @@ function RarityShow.title(ctx: any)
 	end
 	ctx.titleShown = true
 	local isSecret = ctx.card.rarity == "Secret"
-	Fx.bigText(ctx.titleLayer, text, color(ctx), 0.1, if isSecret then Gui.rainbowSequence() else nil)
+	Fx.bigText(ctx.titleLayer, text, color(ctx), 0.09, if isSecret then Gui.rainbowSequence() else nil)
+	confetti(ctx)
 end
 
 ---------------------------------------------------------------------------
@@ -504,6 +559,7 @@ function RarityShow.aura(ctx: any)
 		Fx.glow(layer, c, 1.3, 0.9)
 		Fx.rays(layer, c, 6, 12, 0.25).Size = raySize(1.8, 1.4)
 	elseif rarity == "Legendary" then
+		shineStroke(ctx, c)
 		Fx.glow(layer, c, 1.3, 0.8)
 		Fx.rays(layer, c, 9, 18, 0.35).Size = raySize(2, 1.5)
 		Fx.loopEmit(layer, 0.2, {
@@ -518,6 +574,7 @@ function RarityShow.aura(ctx: any)
 			twinkle = 10,
 		})
 	elseif rarity == "Mythic" then
+		shineStroke(ctx, c)
 		Fx.glow(layer, c, 1.35, 0.7)
 		Fx.rays(layer, c, 9, 22, 0.35).Size = raySize(2, 1.5)
 		Fx.loopEmit(layer, 0.1, {
@@ -537,20 +594,23 @@ function RarityShow.aura(ctx: any)
 		Fx.rays(layer, Color3.new(1, 1, 1), 12, 25, 0.4, function(index: number, time: number): Color3
 			return Color3.fromHSV((index / 12 + time * 0.25) % 1, 0.7, 1)
 		end).Size = raySize(2.1, 1.5)
-		-- Regenbogen-Rahmen der Karte
+		-- Regenbogen-Rahmen der Karte (einmal pro Karte; aura läuft nach dem Raster-Rückweg erneut)
 		local view = ctx.view
 		local stroke: UIStroke = view.stroke
 		stroke.Color = Color3.new(1, 1, 1)
-		local gradient = Gui.gradient(stroke, Gui.rainbowSequence(), 0)
-		local spin = 0
-		Fx.addUpdater(function(dt: number): boolean
-			if gradient.Parent == nil or view.destroyed then
-				return false
-			end
-			spin += dt * 90
-			gradient.Rotation = spin % 360
-			return true
-		end)
+		if stroke:FindFirstChild("RainbowRing") == nil then
+			local gradient = Gui.gradient(stroke, Gui.rainbowSequence(), 0)
+			gradient.Name = "RainbowRing"
+			local spin = 0
+			Fx.addUpdater(function(dt: number): boolean
+				if gradient.Parent == nil or view.destroyed then
+					return false
+				end
+				spin += dt * 90
+				gradient.Rotation = spin % 360
+				return true
+			end)
+		end
 	end
 end
 

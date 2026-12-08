@@ -6,7 +6,7 @@
 	  - Stufe, Rebirth-Faktor jetzt und danach, erspieltes Glück bis zum Deckel (Balken)
 	  - die drei Bedingungen (Welt offen, Glück-Deckel, Preis) mit Balken und Haken
 	  - Welten-Liste mit Schwelle und offen/gesperrt, Welten-Glück, nächste Welt
-	  - ROT: was verloren geht (loses) und wie viele Dinos; was bleibt (keeps); was man bekommt (gains);
+	  - ROT: was verloren geht (loses), wie viele Dinos und Münzen; was bleibt (keeps); was man bekommt (gains);
 	    Briefkasten-Hinweis, wenn Dinos im Briefkasten liegen
 	  - (alt, bis 08.12.2026, ersetzt durch Request, siehe unten:) grosser Knopf "Rebirth" -> Rebirth.Prepare ->
 	    rote Bestätigung mit HALTEN (Rebirth.confirm.holdSeconds, 0 = zweiter Klick) -> Rebirth.Confirm(token).
@@ -28,6 +28,10 @@
 	Schlüssel "rebirth"), Request. Rebirth.Done und Rebirth.WorldUnlocked hört der MenuController global
 	(Effekte in MenuController/RebirthFx.luau). Der SERVER prüft alles; das Fenster zeigt nur an.
 	Öffnen: ctx.open("Rebirth") (Menü-Knopf "Rebirth", HUD-Anzeige "Rebirth N · ×F", HUD-Knopf "Rebirth bereit!").
+
+	UI-Stil-Runde 08.12.2026 (Runde 2, nur Darstellung): oben grosse Zahlen (♻️ Rebirths, Faktor jetzt → danach,
+	Deckel danach) und ein Glück-Balken; Bedingungen als Haken-Liste mit Balken; Etappen-Felder mit ✔ / 🔒 Schwelle;
+	Verlust rot und kurz; ein grosser Rebirth-Knopf. Erklärungen stehen in Tooltips. Farben nur aus Theme.
 ]]
 
 local Players = game:GetService("Players")
@@ -45,12 +49,14 @@ local SETTINGS = {
 	width = 1000,
 	height = 640,
 	columnGap = 12,
-	barHeight = 66,
-	barHeightCompact = 58,
+	barHeight = 72,
+	barHeightCompact = 62,
 	--- mega fast-paced 08.12.2026: breiter (230 -> 260, kompakt 170 -> 190), der Knopf zeigt "Rebirth jetzt (×1,56)".
 	-- STUDIO-TEST: Passt "Rebirth jetzt (×1,56)" (bzw. ×86,74 nach 20 Rebirths) in den Knopf, auch kompakt (bricht um)?
-	buttonWidth = 260,
-	buttonWidthCompact = 190,
+	-- UI-Stil-Runde 08.12.2026: grosser Knopf (300 / kompakt 270) mit ♻️ vor dem Text.
+	-- uiview-Prüfung 08.12.2026: kompakt 220 war zu schmal ("♻️ Rebirth jetzt (×1,95)" brach in 2 Zeilen um).
+	buttonWidth = 300,
+	buttonWidthCompact = 270,
 	--- Fehlermeldung im Fenster so lange zeigen (Sekunden).
 	errorSeconds = 8,
 	--- Schutz, falls der Server nie antwortet: danach darf wieder geklickt werden (Sekunden).
@@ -59,19 +65,11 @@ local SETTINGS = {
 	--- Welten-Liste (mega fast-paced 08.12.2026): Höhe einer Welt-Zeile mit 3 Etappen-Feldern, Breite des Welt-Namens.
 	-- STUDIO-TEST: 4 Zeilen × 3 Felder in der linken Spalte (PC) und untereinander (Handy) lesbar? "Ab 12'000 Glück"
 	-- passt in ein Feld (TextScaled bis 8 px)?
-	stageRowHeight = 42,
+	stageRowHeight = 44,
 	worldNameWidth = 84,
 	stageGap = 6,
-	colors = {
-		loseBg = Color3.fromRGB(62, 20, 26),
-		loseText = Color3.fromRGB(255, 150, 150),
-		gainBg = Color3.fromRGB(24, 52, 36),
-		keepBg = Color3.fromRGB(30, 38, 56),
-		mailBg = Color3.fromRGB(28, 44, 70),
-		--- Etappen-Felder: offen (grün, dunkel) und gesperrt.
-		stageOpenBg = Color3.fromRGB(30, 96, 52),
-		stageLockedBg = Color3.fromRGB(26, 30, 46),
-	},
+	--- UI-Stil-Runde 08.12.2026: eigene Farben entfernt, alles aus Theme.colors (Verlust: danger, Etappe offen:
+	--- panelLight mit grünem Rand, gesperrt: slotEmpty).
 }
 
 return function(ctx)
@@ -202,10 +200,44 @@ return function(ctx)
 			parent = parent,
 			text = text,
 			textSize = Theme.textSize.large,
-			bold = true,
+			title = true,
 			color = color or C.text,
 			layoutOrder = order,
 		})
+	end
+
+	--- Grosse Zahl mit kleiner Beschriftung darunter (Übersicht oben).
+	local function bigNumber(parent, order: number, value: string, caption: string, color: Color3)
+		local small = Kit.isCompact()
+		local box = Kit.new("Frame", {
+			Name = "Big" .. tostring(order),
+			Size = UDim2.fromOffset(0, 0),
+			AutomaticSize = Enum.AutomaticSize.XY,
+			LayoutOrder = order,
+			list = { dir = "V", gap = 0, ha = "Center" },
+		}, parent)
+		Kit.new("TextLabel", {
+			Name = "Value",
+			Size = UDim2.fromOffset(0, if small then 40 else 50),
+			AutomaticSize = Enum.AutomaticSize.X,
+			LayoutOrder = 1,
+			Text = value,
+			Font = Theme.font.number,
+			TextSize = if small then Theme.textSize.title + 4 else Theme.textSize.huge,
+			TextColor3 = color,
+			textStroke = { color = C.outline, thickness = 2.5 },
+		}, box)
+		Kit.new("TextLabel", {
+			Name = "Caption",
+			Size = UDim2.fromOffset(0, 18),
+			AutomaticSize = Enum.AutomaticSize.X,
+			LayoutOrder = 2,
+			Text = caption,
+			Font = Theme.font.bold,
+			TextSize = Theme.textSize.small,
+			TextColor3 = C.textDim,
+		}, box)
+		return box
 	end
 
 	local function line(parent, text: string, order: number, color: Color3?, bold: boolean?, size: number?)
@@ -219,37 +251,20 @@ return function(ctx)
 		})
 	end
 
-	--- Runder Haken (erfüllt) oder leerer Kreis (offen), aus Frames gebaut.
+	--- Runder Haken (erfüllt, grün mit ✔) oder leerer Kreis (offen).
 	local function checkIcon(parent, met: boolean)
-		local icon = Kit.new("Frame", {
+		return Kit.new("TextLabel", {
 			Name = "Check",
-			Position = UDim2.fromOffset(0, 1),
-			Size = UDim2.fromOffset(24, 24),
+			Size = UDim2.fromOffset(28, 28),
 			BackgroundColor3 = if met then C.success else C.panelDark,
 			BackgroundTransparency = 0,
+			Text = if met then Theme.emoji("check") else "",
+			Font = Theme.font.title,
+			TextSize = Theme.textSize.body,
+			TextXAlignment = Enum.TextXAlignment.Center,
 			corner = Theme.corner.round,
-			stroke = if met then nil else { color = C.stroke, thickness = 2 },
+			stroke = { color = C.outline, thickness = Theme.strokeWidth.thin },
 		}, parent)
-		if met then
-			-- STUDIO-TEST: Haken aus zwei gedrehten Balken – sitzt er mittig?
-			Kit.new("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromOffset(8, 14),
-				Size = UDim2.fromOffset(8, 3),
-				Rotation = 45,
-				BackgroundColor3 = C.textDark,
-				BackgroundTransparency = 0,
-			}, icon)
-			Kit.new("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromOffset(14, 11.5),
-				Size = UDim2.fromOffset(14, 3),
-				Rotation = -48,
-				BackgroundColor3 = C.textDark,
-				BackgroundTransparency = 0,
-			}, icon)
-		end
-		return icon
 	end
 
 	local function conditionRow(parent, cond, order: number)
@@ -261,14 +276,15 @@ return function(ctx)
 			LayoutOrder = order,
 			list = { dir = "V", gap = 4 },
 		}, parent)
-		local top = Kit.new("Frame", { Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 1 }, row)
+		local top = Kit.new("Frame", { Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 1 }, row)
 		checkIcon(top, met)
 		Kit.new("TextLabel", {
-			Position = UDim2.fromOffset(32, 0),
-			Size = UDim2.new(0.55, -32, 1, 0),
+			Position = UDim2.fromOffset(36, 0),
+			Size = UDim2.new(0.55, -36, 1, 0),
 			Text = textOr(cond.label, tostring(cond.id)),
 			Font = Theme.font.bold,
-			TextSize = Theme.textSize.body - 1,
+			TextSize = Theme.textSize.body,
+			TextColor3 = if met then C.text else C.textDim,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, top)
 		-- mega fast-paced 08.12.2026: Deckel-Text ist länger ("… Glück (aus Siegen und Zügen)"): verkleinert sich statt
@@ -280,13 +296,14 @@ return function(ctx)
 			Text = textOr(cond.text, ""),
 			TextSize = Theme.textSize.small + 1,
 			TextScaled = true,
-			TextColor3 = if met then C.success else C.textDim,
+			Font = Theme.font.title,
+			TextColor3 = if met then C.success else C.text,
 			TextXAlignment = Enum.TextXAlignment.Right,
 		}, top)
 		Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.small + 1, MinTextSize = 9 }, value)
 		Kit.progress({
 			parent = row,
-			height = 12,
+			height = 14,
 			layoutOrder = 2,
 			value = math.clamp(tonumber(cond.progress) or (if met then 1 else 0), 0, 1),
 			color = if met then C.success else C.info,
@@ -338,21 +355,24 @@ return function(ctx)
 			Name = "Stage_" .. tostring(entry.id),
 			Size = UDim2.new(1 / 3, -SETTINGS.stageGap * 2 / 3, 1, 0),
 			LayoutOrder = order,
-			BackgroundColor3 = if unlocked then SETTINGS.colors.stageOpenBg else SETTINGS.colors.stageLockedBg,
+			BackgroundColor3 = if unlocked then C.panelLight else C.slotEmpty,
 			BackgroundTransparency = 0,
 			corner = Theme.corner.s,
 			stroke = if isNext
-				then { color = C.luck, thickness = 2 }
-				elseif unlocked then { color = C.success, thickness = 1.5 }
+				then { color = C.luck, thickness = Theme.strokeWidth.button }
+				elseif unlocked then { color = C.success, thickness = Theme.strokeWidth.thin }
 				else { color = C.stroke, thickness = 1.5 },
 		}, parent)
+		-- UI-Stil-Runde 08.12.2026: gesperrt kurz "🔒 820" (Schwelle), der lange Text steht im Tooltip.
+		local threshold = tonumber(entry.threshold)
+		local lockedShort = if threshold then `{Theme.emoji("lock")} {Luck.formatInteger(math.floor(threshold))}` else locked
 		Kit.new("TextLabel", {
 			Name = "Roman",
 			Position = UDim2.fromOffset(0, 2),
 			Size = UDim2.new(1, 0, 0, 18),
 			Text = roman,
-			Font = Theme.font.bold,
-			TextSize = Theme.textSize.body - 1,
+			Font = Theme.font.title,
+			TextSize = Theme.textSize.body,
 			TextColor3 = if unlocked then C.text else C.textDim,
 			TextXAlignment = Enum.TextXAlignment.Center,
 		}, cell)
@@ -360,8 +380,8 @@ return function(ctx)
 			Name = "Status",
 			Position = UDim2.fromOffset(3, 20),
 			Size = UDim2.new(1, -6, 1, -22),
-			Text = if unlocked then "Offen" else locked,
-			Font = if isNext then Theme.font.bold else Theme.font.regular,
+			Text = if unlocked then `{Theme.emoji("check")} Offen` else lockedShort,
+			Font = Theme.font.bold,
 			TextSize = Theme.textSize.tiny + 1,
 			TextScaled = true,
 			TextColor3 = if unlocked then C.text elseif isNext then C.luck else C.textDim,
@@ -389,8 +409,8 @@ return function(ctx)
 		Kit.new("TextLabel", {
 			Size = UDim2.new(0, SETTINGS.worldNameWidth - 6, 1, 0),
 			Text = worldId,
-			Font = Theme.font.bold,
-			TextSize = Theme.textSize.body - 1,
+			Font = Theme.font.title,
+			TextSize = Theme.textSize.body,
 			TextColor3 = if anyOpen then C.text else C.textDim,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, row)
@@ -416,7 +436,7 @@ return function(ctx)
 		local state = getState()
 		local can = state ~= nil and state.enabled ~= false and state.canRebirth == true
 		Kit.setButton(rebirthButton, {
-			text = if busy then "…" else buttonLabel(state),
+			text = if busy then "…" else `{Theme.emoji("rebirth")} {buttonLabel(state)}`,
 			enabled = can and not busy,
 		})
 		if statusLabel == nil then
@@ -439,10 +459,10 @@ return function(ctx)
 			statusLabel.TextColor3 = C.warning
 		elseif state.canRebirth == true then
 			-- mega fast-paced 08.12.2026: ein Druck, kein zweiter Dialog – die Warnung steht direkt neben dem Knopf.
-			statusLabel.Text = Rebirth.texts.confirmWarning
-			statusLabel.TextColor3 = SETTINGS.colors.loseText
+			statusLabel.Text = `⚠ {Rebirth.texts.confirmWarning}`
+			statusLabel.TextColor3 = C.danger
 		else
-			statusLabel.Text = "Erfülle alle drei Bedingungen für den Rebirth."
+			statusLabel.Text = "Erfülle alle 3 Bedingungen."
 			statusLabel.TextColor3 = C.textDim
 		end
 	end
@@ -543,47 +563,71 @@ return function(ctx)
 		local compact = Kit.isCompact()
 		local count = tonumber(state.count) or 0
 
-		-- 1. Übersicht
-		local summary = panel(scroll, 1, { name = "Summary", color = C.panelDark, stroke = C.accent, gap = 6 })
-		Kit.label({
-			parent = summary,
-			text = `Rebirths: {Kit.fmt.int(count)}   ·   {Rebirth.texts.factorName} {textOr(state.factorText, Luck.formatMultiplier(Rebirth.getLuckFactor(count)))}`,
-			textSize = Theme.textSize.header,
-			bold = true,
-			color = C.accent,
-			layoutOrder = 1,
+		-- 1. Übersicht (UI-Stil-Runde 08.12.2026): grosse Zahlen – Rebirths, Faktor jetzt → danach, Deckel danach.
+		-- Die Sätze (Untertitel, "Nach dem Rebirth: ...", Siege/Züge je Glück) stehen in Tooltips.
+		local summary = panel(scroll, 1, {
+			name = "Summary",
+			color = C.panelDark,
+			stroke = C.rebirth,
+			strokeThickness = Theme.strokeWidth.card,
+			gap = 8,
 		})
-		line(summary, Rebirth.texts.subtitle, 2, C.textDim)
-		-- mega fast-paced 08.12.2026: der Faktor wirkt im Produkt auf das ganze Glück (Rebirth.texts.gains).
-		line(
-			summary,
-			`Nach dem Rebirth: Faktor {textOr(state.nextFactorText, "?")} auf dein ganzes Glück, Glück-Deckel {textOr(state.nextCapText, "?")}.`,
-			3,
-			C.success
+		local bigRow = Kit.new("Frame", {
+			Name = "BigNumbers",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = 1,
+			list = { dir = "H", gap = if compact then 14 else 28, ha = "Center", va = "Center", wrap = true },
+		}, summary)
+		local nextFactor = textOr(state.nextFactorText, "?")
+		local nextCap = textOr(state.nextCapText, "?")
+		bigNumber(bigRow, 1, `{Theme.emoji("rebirth")} {Kit.fmt.int(count)}`, "Rebirths", C.rebirth)
+		bigNumber(bigRow, 2, textOr(state.factorText, Luck.formatMultiplier(Rebirth.getLuckFactor(count))), "Faktor jetzt", C.text)
+		-- STUDIO-TEST: Pfeil "→" in FredokaOne sichtbar (sonst ">" nehmen)?
+		Kit.new("TextLabel", {
+			Name = "Arrow",
+			Size = UDim2.fromOffset(36, if compact then 40 else 50),
+			LayoutOrder = 3,
+			Text = "→",
+			Font = Theme.font.title,
+			TextSize = Theme.textSize.title,
+			TextColor3 = C.accent,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}, bigRow)
+		bigNumber(bigRow, 4, nextFactor, "danach", C.success)
+		bigNumber(bigRow, 5, `{Theme.emoji("luck")} {nextCap}`, "Deckel danach", C.luck)
+		Kit.tooltip(
+			bigRow,
+			`{Rebirth.texts.subtitle}\nNach dem Rebirth: {Rebirth.texts.factorName} {nextFactor} auf dein ganzes Glück, Glück-Deckel {nextCap}.`
 		)
 		local earned = tonumber(state.earned) or 0
 		local cap = tonumber(state.cap) or 0
 		-- mega fast-paced 08.12.2026: erspieltes Glück aus Siegen UND Zügen (vorher nur "Glücks-Siege").
-		Kit.progress({
+		local earnedBar = Kit.progress({
 			parent = summary,
 			layoutOrder = 4,
-			height = 22,
+			height = 26,
 			value = if cap > 0 then earned / cap else 0,
 			color = C.luck,
-			text = `Erspieltes Glück {textOr(state.earnedText, Kit.fmt.int(earned))} / {textOr(state.capText, Kit.fmt.int(cap))} (aus Siegen und Zügen)`,
+			text = `{Theme.emoji("luck")} {textOr(state.earnedText, Kit.fmt.int(earned))} / {textOr(state.capText, Kit.fmt.int(cap))}`,
 		})
 		local wins = tonumber(state.luckWins) or 0
 		local draws = tonumber(state.luckDraws) or 0
 		local perWin = tonumber(state.luckPerWin) or Luck.luckPerWin
 		local perDraw = tonumber(state.luckPerDraw) or Luck.luckPerDraw
-		line(
-			summary,
-			`In diesem Durchgang: {plural(wins, "Sieg", "Siege")} (je +{Kit.fmt.int(perWin)} Glück) und {plural(draws, "Zug", "Züge")} (je +{Kit.fmt.int(perDraw)} Glück).`,
-			5,
-			C.textDim,
-			false,
-			Theme.textSize.small + 1
+		Kit.tooltip(
+			earnedBar.frame,
+			`Erspieltes Glück bis zum Deckel (aus Siegen und Zügen).\nIn diesem Durchgang: {plural(wins, "Sieg", "Siege")} (je +{Kit.fmt.int(perWin)} Glück) und {plural(draws, "Zug", "Züge")} (je +{Kit.fmt.int(perDraw)} Glück).`
 		)
+		Kit.label({
+			parent = summary,
+			text = `{Theme.emoji("battle")} {Kit.fmt.int(wins)}  ·  {Theme.emoji("draw")} {Kit.fmt.int(draws)}`,
+			textSize = Theme.textSize.small + 1,
+			bold = true,
+			color = C.textDim,
+			align = "Center",
+			layoutOrder = 5,
+		})
 
 		-- 2. Zwei Spalten (Handy: untereinander)
 		local columns = Kit.new("Frame", {
@@ -612,7 +656,7 @@ return function(ctx)
 
 		-- Links: Bedingungen
 		local conditions = panel(left, 1, { name = "Conditions", gap = 8 })
-		title(conditions, "Bedingungen", 1)
+		title(conditions, `{Theme.emoji("check")} Bedingungen`, 1)
 		local list = if type(state.conditions) == "table" then state.conditions else {}
 		for index, cond in list do
 			if type(cond) == "table" then
@@ -621,10 +665,10 @@ return function(ctx)
 		end
 		line(
 			conditions,
-			`Du hast {textOr(state.currencyText, "?")} {textOr(state.currencyName, "Fossilien")}. Preis: {textOr(state.priceText, Kit.fmt.int(tonumber(state.price) or 0))}.`,
+			`{Theme.emoji("currency")} Preis {textOr(state.priceText, Kit.fmt.int(tonumber(state.price) or 0))}  ·  Du hast {textOr(state.currencyText, "?")}`,
 			50,
 			C.currency,
-			false,
+			true,
 			Theme.textSize.small + 1
 		)
 		-- Shop-Ausbau 08.12.2026: Hinweis zum Preis (Rebirth −50 % / Rebirth-Skip), klein. Fehlt er: nichts.
@@ -634,10 +678,10 @@ return function(ctx)
 
 		-- Links: Welten (mega fast-paced 08.12.2026: 4 Welten × 3 Etappen)
 		local worlds = panel(left, 2, { name = "Worlds", gap = 4 })
-		title(worlds, "Welten und Etappen", 1)
+		title(worlds, "🌍 Welten", 1)
 		local luckLine = line(
 			worlds,
-			`{Worlds.texts.luckName}: {textOr(state.worldLuckText, Kit.fmt.int(tonumber(state.worldLuck) or 0))}`,
+			`{Theme.emoji("luck")} {Worlds.texts.luckName}: {textOr(state.worldLuckText, Kit.fmt.int(tonumber(state.worldLuck) or 0))}`,
 			2,
 			C.luck,
 			true
@@ -664,54 +708,69 @@ return function(ctx)
 			end
 		end
 		line(worlds, textOr(state.nextWorldText, Worlds.texts.allOpen), 40, C.textDim, false, Theme.textSize.small + 1)
-		line(worlds, Worlds.texts.luckHint, 41, C.textDim, false, Theme.textSize.tiny + 1)
+		-- UI-Stil-Runde 08.12.2026: Worlds.texts.luckHint nur noch als Tooltip an der Welten-Glück-Zeile (oben).
 
-		-- Rechts: Verlust (ROT)
-		local lose = panel(right, 1, { name = "Loses", color = SETTINGS.colors.loseBg, stroke = C.danger, strokeThickness = 2.5, gap = 5 })
-		title(lose, "Das verlierst du", 1, C.danger)
+		-- Rechts: Verlust (ROT, kurz). UI-Stil-Runde 08.12.2026: grosse Dino-Zahl, Liste klein mit ✖.
+		local lose = panel(right, 1, { name = "Loses", color = C.panelDark, stroke = C.danger, strokeThickness = Theme.strokeWidth.card, gap = 5 })
+		title(lose, "⚠ Das verlierst du", 1, C.danger)
 		-- mega fast-paced 08.12.2026: kein zweiter Dialog mehr, darum die Warnung hier gross.
-		line(lose, Rebirth.texts.confirmWarning, 2, SETTINGS.colors.loseText, true)
+		line(lose, Rebirth.texts.confirmWarning, 2, C.danger, true)
 		local dinoCount = tonumber(state.dinoCount)
 		if dinoCount ~= nil then
-			line(
-				lose,
-				`{Kit.fmt.int(dinoCount)} {if dinoCount == 1 then "Dino geht" else "Dinos gehen"} verloren.`,
-				3,
-				SETTINGS.colors.loseText,
-				true,
-				Theme.textSize.large
-			)
+			Kit.label({
+				parent = lose,
+				text = `🦖 {Kit.fmt.int(dinoCount)} {if dinoCount == 1 then "Dino" else "Dinos"} weg`,
+				textSize = Theme.textSize.header,
+				title = true,
+				color = C.danger,
+				outline = { color = C.outline },
+				layoutOrder = 3,
+			})
+		end
+		-- Münzen-Wirtschaft 08.12.2026: Münzen gehen beim Rebirth verloren (state.coins / coinsText). Fehlt das Feld
+		-- oder ist es 0: keine Zeile.
+		local coins = tonumber(state.coins)
+		if coins ~= nil and coins > 0 then
+			Kit.label({
+				parent = lose,
+				text = `{Theme.emoji("coins")} {textOr(state.coinsText, Kit.fmt.int(coins))} {if coins == 1 then "Münze" else "Münzen"} weg`,
+				textSize = Theme.textSize.header,
+				title = true,
+				color = C.danger,
+				outline = { color = C.outline },
+				layoutOrder = 4,
+			})
 		end
 		for index, text in listOf(state.loses, Rebirth.texts.loses) do
-			line(lose, `– {text}`, index + 3, SETTINGS.colors.loseText)
+			line(lose, `{Theme.emoji("close")} {text}`, index + 4, C.text, false, Theme.textSize.small + 1)
 		end
 
 		-- Briefkasten und Gratis-Dinos (giftHint, mega fast-paced 08.12.2026)
 		local mailbox = tonumber(state.mailboxDinos) or 0
 		local giftHint = if type(state.giftHint) == "string" and state.giftHint ~= "" then state.giftHint else nil
 		if mailbox > 0 or giftHint ~= nil then
-			local mail = panel(right, 2, { name = "Mailbox", color = SETTINGS.colors.mailBg, stroke = C.info, gap = 4 })
+			local mail = panel(right, 2, { name = "Mailbox", color = C.panel, stroke = C.info, gap = 4 })
 			if mailbox > 0 then
-				line(mail, `Im Briefkasten: {Kit.fmt.int(mailbox)} {if mailbox == 1 then "Dino" else "Dinos"}`, 1, C.text, true)
+				line(mail, `📬 Briefkasten: {Kit.fmt.int(mailbox)} {if mailbox == 1 then "Dino" else "Dinos"}`, 1, C.text, true)
 				line(mail, Rebirth.texts.mailboxHint, 2, C.textDim, false, Theme.textSize.small + 1)
 			end
 			if giftHint ~= nil then
-				line(mail, giftHint, 3, C.info:Lerp(C.text, 0.4), true, Theme.textSize.small + 1)
+				line(mail, `{Theme.emoji("gift")} {giftHint}`, 3, C.info:Lerp(C.text, 0.4), true, Theme.textSize.small + 1)
 			end
 		end
 
 		-- Was bleibt
-		local keep = panel(right, 3, { name = "Keeps", color = SETTINGS.colors.keepBg, gap = 4 })
-		title(keep, "Das bleibt", 1)
+		local keep = panel(right, 3, { name = "Keeps", color = C.panel, stroke = C.stroke, gap = 4 })
+		title(keep, `{Theme.emoji("check")} Das bleibt`, 1)
 		for index, text in listOf(state.keeps, Rebirth.texts.keeps) do
-			line(keep, `· {text}`, index + 1, C.text, false, Theme.textSize.small + 1)
+			line(keep, `· {text}`, index + 1, C.textDim, false, Theme.textSize.small + 1)
 		end
 
 		-- Was man bekommt
-		local gain = panel(right, 4, { name = "Gains", color = SETTINGS.colors.gainBg, stroke = C.success, gap = 4 })
-		title(gain, "Das bekommst du", 1, C.success)
+		local gain = panel(right, 4, { name = "Gains", color = C.panel, stroke = C.success, strokeThickness = Theme.strokeWidth.thin, gap = 4 })
+		title(gain, `{Theme.emoji("gift")} Das bekommst du`, 1, C.success)
 		for index, text in listOf(state.gains, fallbackGains(state)) do
-			line(gain, `+ {text}`, index + 1, C.text)
+			line(gain, `+ {text}`, index + 1, C.text, true)
 		end
 
 		task.defer(function()
@@ -726,6 +785,8 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	local win = Kit.window({
 		title = Rebirth.texts.title,
+		icon = "rebirth",
+		color = C.rebirth,
 		name = "Rebirth",
 		width = SETTINGS.width,
 		height = SETTINGS.height,
@@ -756,7 +817,7 @@ return function(ctx)
 		BackgroundColor3 = C.panelDark,
 		BackgroundTransparency = 0,
 		corner = Theme.corner.m,
-		stroke = { color = C.danger, thickness = 1.5 },
+		stroke = { color = C.danger, thickness = Theme.strokeWidth.button },
 	}, win.content)
 	local buttonWidth = if compact then SETTINGS.buttonWidthCompact else SETTINGS.buttonWidth
 	statusLabel = Kit.new("TextLabel", {
@@ -787,13 +848,13 @@ return function(ctx)
 	rebirthButton = Kit.button({
 		parent = bar,
 		name = "RebirthButton",
-		text = Rebirth.texts.buttonLabel,
+		text = `{Theme.emoji("rebirth")} {Rebirth.texts.buttonLabel}`,
 		style = "danger",
 		width = buttonWidth,
-		height = barHeight - 14,
+		height = barHeight - 12,
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -8, 0.5, 0),
-		textSize = if compact then Theme.textSize.body else Theme.textSize.large,
+		textSize = if compact then Theme.textSize.large else Theme.textSize.header,
 		enabled = false,
 		onClick = startRebirth,
 	})

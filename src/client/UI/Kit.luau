@@ -13,8 +13,15 @@
 	  Kit.new(className, props, parent)   Instanz bauen. Zusatz-Schlüssel in props:
 	                                      corner = 8, stroke = Color3 | {color, thickness, transparency},
 	                                      pad = 8 | {l, r, t, b}, list = {dir="V"|"H", gap, ha, va, wrap},
-	                                      grid = {cell = Vector2, gap, ha}, onClick = function
-	  Kit.getGui()                        ScreenGui "DinoMenus" (wird beim ersten Aufruf angelegt)
+	                                      grid = {cell = Vector2, gap, ha}, onClick = function,
+	                                      gradient = true | ColorSequence | {Color3, Color3} | {color, rotation, transparency},
+	                                      textStroke = true | false | Color3 | {color, thickness, transparency}
+	                                      (Text-Rand; ohne Angabe automatisch bei fetter, heller Schrift ab 15 px)
+	  Stil (UI-Stil-Runde 08.12.2026, Roblox-Stil): Knöpfe rund mit dickem dunklem Rand und Verlauf, springen beim
+	  Hover/Drücken (UIScale "PressScale"), Fenster springen auf (Pop-in), Titel in FredokaOne mit Rand,
+	  Karten ab Legendär mit Glanz. Neue Helfer: Kit.icon, Kit.iconButton, Kit.statPill, Kit.bounce, Kit.popIn,
+	  Kit.shine, Kit.confetti, Kit.outline. Regeln: docs/systeme/Menus.md Abschnitt 2a.
+	  Kit.getGui()                       ScreenGui "DinoMenus" (wird beim ersten Aufruf angelegt)
 	  Kit.getLayer("hud"|"windows"|"overlay"|"toasts"|"tooltip")   Ebene (Frame) im ScreenGui
 	                                      ("toasts" liegt im eigenen ScreenGui "DinoToasts", DisplayOrder 100)
 	  Kit.window(opts)                    Fenster mit Titel und Schliessen-Knopf  -> Window
@@ -94,6 +101,13 @@ Kit.Settings = {
 	--- Tooltip: Wartezeit am PC / langes Drücken auf dem Handy (Sekunden).
 	tooltipDelay = 0.35,
 	tooltipTouchHold = 0.4,
+	--- Roblox-Stil (08.12.2026): Text-Rand automatisch, Knöpfe springen, Glanz an seltenen Karten, Konfetti-Menge.
+	textOutline = true,
+	buttonBounce = true,
+	shine = true,
+	shineSpeed = 0.35, -- Umdrehungen pro Sekunde des Glanz-Verlaufs
+	confettiCount = 60,
+	confettiSeconds = 2.2,
 }
 
 ---------------------------------------------------------------------------
@@ -191,7 +205,8 @@ end
 -- Instanzen bauen
 ---------------------------------------------------------------------------
 
-local SPECIAL_KEYS: { [string]: boolean } = { corner = true, stroke = true, pad = true, list = true, grid = true, onClick = true }
+local SPECIAL_KEYS: { [string]: boolean } =
+	{ corner = true, stroke = true, pad = true, list = true, grid = true, onClick = true, gradient = true, textStroke = true }
 
 local H_ALIGN: { [string]: Enum.HorizontalAlignment } = {
 	Left = Enum.HorizontalAlignment.Left,
@@ -213,16 +228,113 @@ end
 local function addStroke(inst: Instance, spec: any): UIStroke
 	local stroke = Instance.new("UIStroke")
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
 	if typeof(spec) == "Color3" then
 		stroke.Color = spec
-		stroke.Thickness = 1.5
+		stroke.Thickness = Theme.strokeWidth.thin
 	elseif type(spec) == "table" then
-		stroke.Color = spec.color or Theme.colors.stroke
-		stroke.Thickness = spec.thickness or 1.5
+		stroke.Color = spec.color or Theme.colors.outline
+		stroke.Thickness = spec.thickness or Theme.strokeWidth.thin
 		stroke.Transparency = spec.transparency or 0
+	else
+		stroke.Color = Theme.colors.outline
+		stroke.Thickness = Theme.strokeWidth.thin
 	end
 	stroke.Parent = inst
 	return stroke
+end
+
+--- Farbverlauf (UIGradient multipliziert die Farbe des Objekts; Standard: oben hell, unten dunkler, Rotation 90).
+local function addGradient(inst: Instance, spec: any): UIGradient
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90
+	if typeof(spec) == "ColorSequence" then
+		gradient.Color = spec
+	elseif type(spec) == "table" then
+		if typeof(spec.color) == "ColorSequence" then
+			gradient.Color = spec.color
+		elseif typeof(spec[1]) == "Color3" and typeof(spec[2]) == "Color3" then
+			gradient.Color = ColorSequence.new(spec[1], spec[2])
+		else
+			gradient.Color = Theme.gradients.button
+		end
+		if type(spec.rotation) == "number" then
+			gradient.Rotation = spec.rotation
+		end
+		if typeof(spec.transparency) == "NumberSequence" then
+			gradient.Transparency = spec.transparency
+		end
+	else
+		gradient.Color = Theme.gradients.button
+	end
+	gradient.Parent = inst
+	return gradient
+end
+
+local function textStrokeThickness(size: number): number
+	local ts = Theme.textStroke
+	return math.clamp(size * ts.factor, ts.min, ts.max)
+end
+
+--- Dunkler Rand um Text. Hat das Objekt schon einen Rahmen (UIStroke Border), nimmt es den alten TextStroke
+--- (1 px), sonst einen UIStroke "Contextual" (dicker, runder).
+--- STUDIO-TEST: Zwei UIStrokes an einem Objekt werden vermieden; prüfen, ob der Contextual-Rand bei
+--- TextTransparency-Animationen (Ausblenden) mit verschwindet.
+local function addTextOutline(inst: any, spec: any, hasBorder: boolean): UIStroke?
+	local color: Color3 = Theme.textStroke.color
+	local thickness: number? = nil
+	local transparency: number = Theme.textStroke.transparency
+	if typeof(spec) == "Color3" then
+		color = spec
+	elseif type(spec) == "table" then
+		color = spec.color or color
+		thickness = spec.thickness
+		transparency = spec.transparency or transparency
+	end
+	if hasBorder then
+		inst.TextStrokeColor3 = color
+		inst.TextStrokeTransparency = math.max(transparency, 0.1)
+		return nil
+	end
+	local existing = inst:FindFirstChild("TextOutline")
+	if existing and existing:IsA("UIStroke") then
+		existing:Destroy()
+	end
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "TextOutline"
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Color = color
+	stroke.Thickness = thickness or textStrokeThickness(inst.TextSize)
+	stroke.Transparency = transparency
+	stroke.Parent = inst
+	return stroke
+end
+
+local HEAVY_FONTS: { [Enum.Font]: boolean } = {
+	[Enum.Font.GothamBold] = true,
+	[Enum.Font.GothamBlack] = true,
+	[Enum.Font.FredokaOne] = true,
+	[Enum.Font.SourceSansBold] = true,
+	[Enum.Font.Bangers] = true,
+	[Enum.Font.LuckiestGuy] = true,
+}
+
+--- true, wenn ein Text automatisch einen Rand bekommt (fett, hell, ab Theme.textStroke.minSize).
+local function wantsAutoOutline(inst: any): boolean
+	if not Kit.Settings.textOutline then
+		return false
+	end
+	if not HEAVY_FONTS[inst.Font] then
+		return false
+	end
+	if not inst.TextScaled and inst.TextSize < Theme.textStroke.minSize then
+		return false
+	end
+	if inst.TextTransparency > 0.5 then
+		return false
+	end
+	return Theme.luminance(inst.TextColor3) > 0.55
 end
 
 local function addPadding(inst: Instance, spec: any)
@@ -304,8 +416,8 @@ function Kit.new(className: string, props: { [string]: any }?, parent: Instance?
 			inst.TextXAlignment = Enum.TextXAlignment.Left
 		end
 	elseif className == "ScrollingFrame" then
-		inst.ScrollBarThickness = 6
-		inst.ScrollBarImageColor3 = Theme.colors.stroke
+		inst.ScrollBarThickness = 8
+		inst.ScrollBarImageColor3 = Theme.colors.panelLight
 		inst.CanvasSize = UDim2.new()
 	end
 	for key, value in p do
@@ -318,6 +430,18 @@ function Kit.new(className: string, props: { [string]: any }?, parent: Instance?
 	end
 	if p.stroke then
 		addStroke(inst, p.stroke)
+	end
+	if p.gradient then
+		addGradient(inst, p.gradient)
+	end
+	if className == "TextLabel" or className == "TextButton" then
+		local spec = p.textStroke
+		if spec == nil and wantsAutoOutline(inst) then
+			spec = true
+		end
+		if spec ~= nil and spec ~= false then
+			addTextOutline(inst, spec, p.stroke ~= nil)
+		end
 	end
 	if p.pad then
 		addPadding(inst, p.pad)
@@ -361,6 +485,102 @@ function Kit.clear(container: Instance)
 			child:Destroy()
 		end
 	end
+end
+
+--- Text-Rand nachträglich setzen (spec wie bei Kit.new textStroke; false entfernt ihn).
+function Kit.outline(textObject: GuiObject, spec: any?)
+	local obj: any = textObject
+	local existing = obj:FindFirstChild("TextOutline")
+	if spec == false then
+		if existing then
+			existing:Destroy()
+		end
+		obj.TextStrokeTransparency = 1
+		return
+	end
+	local hasBorder = false
+	for _, child in obj:GetChildren() do
+		if child:IsA("UIStroke") and child.Name ~= "TextOutline" and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+			hasBorder = true
+		end
+	end
+	addTextOutline(obj, if spec == nil then true else spec, hasBorder)
+end
+
+--- Farbverlauf nachträglich setzen (spec wie bei Kit.new gradient). Rückgabe: UIGradient.
+function Kit.gradient(guiObject: Instance, spec: any?): UIGradient
+	return addGradient(guiObject, if spec == nil then true else spec)
+end
+
+-- Ein UIScale pro Objekt für Federn und Aufspringen (zwei UIScales am selben Objekt vermeiden).
+local function motionScale(obj: Instance): UIScale
+	local existing = obj:FindFirstChild("PressScale") or obj:FindFirstChild("PopScale")
+	if existing and existing:IsA("UIScale") then
+		return existing
+	end
+	local created = Instance.new("UIScale")
+	created.Name = "PressScale"
+	created.Parent = obj
+	return created
+end
+
+--- Hover/Drücken-Federung für einen beliebigen Knopf (UIScale "PressScale"). Auf dem Handy nur Drücken
+--- (MouseEnter feuert dort beim Tippen und MouseLeave oft nicht).
+function Kit.bounce(button: GuiButton, hoverScale: number?, pressScale: number?)
+	if not Kit.Settings.buttonBounce or button:GetAttribute("KitBounce") == true then
+		return
+	end
+	button:SetAttribute("KitBounce", true)
+	local scale = motionScale(button)
+	local hover = false
+	local down = false
+	local touch = Kit.isMobile()
+	local up = hoverScale or Theme.anim.hoverScale
+	local press = pressScale or Theme.anim.pressScale
+	local function go()
+		local target = 1
+		if button:GetAttribute("Disabled") == true then
+			target = 1
+		elseif down then
+			target = press
+		elseif hover and not touch then
+			target = up
+		end
+		TweenService:Create(scale, TweenInfo.new(Theme.anim.fast, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = target })
+			:Play()
+	end
+	button.MouseEnter:Connect(function()
+		hover = true
+		go()
+	end)
+	button.MouseLeave:Connect(function()
+		hover = false
+		down = false
+		go()
+	end)
+	button.MouseButton1Down:Connect(function()
+		down = true
+		go()
+	end)
+	button.MouseButton1Up:Connect(function()
+		down = false
+		go()
+	end)
+	button.Activated:Connect(function()
+		down = false
+		if touch then
+			hover = false
+		end
+		go()
+	end)
+end
+
+--- Lässt ein GuiObject aufspringen (von `from` auf 1, Back-Easing). Nutzt denselben UIScale wie Kit.bounce.
+function Kit.popIn(guiObject: GuiObject, from: number?, seconds: number?)
+	local s = motionScale(guiObject)
+	s.Scale = from or Theme.anim.popFrom
+	TweenService:Create(s, TweenInfo.new(seconds or Theme.anim.pop, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+		:Play()
 end
 
 ---------------------------------------------------------------------------
@@ -429,6 +649,42 @@ function Kit.rainbow(obj: Instance, prop: string, offset: number?): () -> ()
 	target[prop] = Theme.rainbowColor(os.clock(), offset)
 	return function()
 		record.dead = true
+	end
+end
+
+-- Takt (Heartbeat) für Farbwechsel, Drehen, Glanz; unten gesetzt (Kit.shine braucht ihn auch ohne DinoMenus).
+local ensureTick: () -> ()
+
+-- Glanz (drehender Verlauf auf einem UIStroke oder Frame), z. B. Karten ab Legendär.
+type ShineTarget = { gradient: UIGradient, owner: Instance, speed: number, dead: boolean, shown: boolean }
+local shineTargets: { ShineTarget } = {}
+
+--- Glanz: hängt einen hellen, drehenden Verlauf an `target` (UIStroke oder GuiObject). `color` = Grundfarbe.
+--- Rückgabe: Funktion, die den Glanz entfernt.
+function Kit.shine(target: Instance, color: Color3?, speed: number?): () -> ()
+	local base = color or Color3.new(1, 1, 1)
+	local gradient = Instance.new("UIGradient")
+	gradient.Name = "Shine"
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, base),
+		ColorSequenceKeypoint.new(0.42, base),
+		ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0.58, base),
+		ColorSequenceKeypoint.new(1, base),
+	})
+	gradient.Parent = target
+	local owner: Instance = target
+	if target:IsA("UIStroke") and target.Parent then
+		owner = target.Parent :: Instance
+	end
+	local record: ShineTarget = { gradient = gradient, owner = owner, speed = speed or Kit.Settings.shineSpeed, dead = false, shown = true }
+	if Kit.Settings.shine then
+		table.insert(shineTargets, record)
+		ensureTick()
+	end
+	return function()
+		record.dead = true
+		gradient:Destroy()
 	end
 end
 
@@ -572,11 +828,30 @@ local function tick(dt: number)
 			applyCamera(handle)
 		end
 	end
+	-- 2b) Glanz drehen (jedes Frame, nur sichtbare; Sichtbarkeit wird unten mit 10 Hz geprüft)
+	if #shineTargets > 0 then
+		local now = os.clock()
+		for _, shine in shineTargets do
+			if shine.shown and not shine.dead then
+				shine.gradient.Rotation = (now * shine.speed * 360) % 360
+			end
+		end
+	end
 	-- 3) Farbwechsel (10 Hz)
 	tickAccumulator += dt
 	if tickAccumulator >= 0.1 then
 		tickAccumulator = 0
 		rainbowClock = os.clock()
+		local s = 1
+		while s <= #shineTargets do
+			local shine = shineTargets[s]
+			if shine.dead or shine.gradient.Parent == nil or not shine.owner:IsDescendantOf(game) then
+				table.remove(shineTargets, s)
+			else
+				shine.shown = isShown(shine.owner)
+				s += 1
+			end
+		end
 		local i = 1
 		while i <= #rainbowTargets do
 			local target = rainbowTargets[i]
@@ -600,7 +875,7 @@ local function tick(dt: number)
 	end
 end
 
-local function ensureTick()
+ensureTick = function()
 	if tickConnection == nil then
 		tickConnection = RunService.Heartbeat:Connect(tick)
 	end
@@ -705,28 +980,37 @@ type ButtonStyle = { bg: Color3, text: Color3, transparency: number, stroke: Col
 local function buttonStyle(name: string): ButtonStyle
 	local c = Theme.colors
 	if name == "primary" then
-		return { bg = c.accent, text = c.textDark, transparency = 0 }
+		return { bg = c.accent, text = c.text, transparency = 0 }
 	elseif name == "success" then
-		return { bg = c.success, text = c.textDark, transparency = 0 }
+		return { bg = c.success, text = c.text, transparency = 0 }
 	elseif name == "danger" then
 		return { bg = c.danger, text = c.text, transparency = 0 }
 	elseif name == "info" then
 		return { bg = c.info, text = c.text, transparency = 0 }
 	elseif name == "ghost" then
-		return { bg = c.panelLight, text = c.text, transparency = 0.45, stroke = c.stroke }
+		return { bg = c.panelLight, text = c.text, transparency = 0.35 }
 	end
 	return { bg = c.secondary, text = c.text, transparency = 0 }
 end
+Kit.buttonStyle = buttonStyle
 
 type ButtonState = { style: ButtonStyle, hover: boolean, down: boolean, paint: () -> () }
 local buttonStates: { [Instance]: ButtonState } = setmetatable({}, { __mode = "k" }) :: any
 
---- Knopf. opts: parent, text, onClick, style ("primary"|"secondary"|"success"|"danger"|"info"|"ghost"),
---- size (UDim2) | width/height (Zahlen), textSize, layoutOrder, position, anchor, name, enabled (Standard true), bold.
+--- Knopf im Roblox-Stil: runde Ecken, dicker dunkler Rand, Verlauf, weisse Schrift mit Rand (FredokaOne),
+--- federt beim Hover/Drücken. opts: parent, text, onClick, style ("primary"|"secondary"|"success"|"danger"|"info"|"ghost"),
+--- size (UDim2) | width/height (Zahlen), textSize, layoutOrder, position, anchor, name, enabled (Standard true),
+--- bold (false = Textschrift statt Titelschrift), font, icon (Emoji/Icon-Name vor dem Text), round (Pillenform).
 function Kit.button(opts: { [string]: any }): TextButton
 	local styleName: string = opts.style or "secondary"
 	local style = buttonStyle(styleName)
 	local size: UDim2 = opts.size or UDim2.fromOffset(opts.width or 120, opts.height or Theme.sizes.buttonHeight)
+	local text: string = opts.text or ""
+	if opts.icon then
+		local _, emoji = Theme.icon(opts.icon)
+		local prefix = if string.match(opts.icon, "^%a+$") then emoji else opts.icon
+		text = if text ~= "" then prefix .. " " .. text else prefix
+	end
 	local btn: TextButton = Kit.new("TextButton", {
 		Name = opts.name or "Button",
 		Size = size,
@@ -735,15 +1019,17 @@ function Kit.button(opts: { [string]: any }): TextButton
 		LayoutOrder = opts.layoutOrder or 0,
 		BackgroundColor3 = style.bg,
 		BackgroundTransparency = style.transparency,
-		Text = opts.text or "",
+		Text = text,
 		TextColor3 = style.text,
-		TextSize = opts.textSize or Theme.textSize.body,
-		Font = if opts.bold == false then Theme.font.regular else Theme.font.bold,
+		TextSize = opts.textSize or Theme.textSize.body + 1,
+		Font = opts.font or (if opts.bold == false then Theme.font.regular else Theme.font.title),
 		TextWrapped = true,
 		AutoButtonColor = false,
 		ZIndex = opts.zIndex or 1,
-		corner = Theme.corner.s + 2,
-		stroke = if style.stroke then { color = style.stroke, thickness = 1.5 } else nil,
+		corner = if opts.round then Theme.corner.round else Theme.corner.m,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.button },
+		gradient = Theme.gradients.button,
+		textStroke = { color = Theme.colors.outline },
 	}, opts.parent)
 
 	local state: ButtonState = { style = style, hover = false, down = false, paint = function() end }
@@ -757,9 +1043,9 @@ function Kit.button(opts: { [string]: any }): TextButton
 		end
 		local color = state.style.bg
 		if state.down then
-			color = color:Lerp(Color3.new(0, 0, 0), 0.2)
+			color = color:Lerp(Color3.new(0, 0, 0), 0.15)
 		elseif state.hover then
-			color = color:Lerp(Color3.new(1, 1, 1), 0.16)
+			color = color:Lerp(Color3.new(1, 1, 1), 0.14)
 		end
 		btn.BackgroundColor3 = color
 		btn.BackgroundTransparency = if state.hover or state.down then math.min(state.style.transparency, 0.2) else state.style.transparency
@@ -789,6 +1075,7 @@ function Kit.button(opts: { [string]: any }): TextButton
 		btn:SetAttribute("Disabled", true)
 	end
 	paint()
+	Kit.bounce(btn)
 
 	local onClick = opts.onClick
 	if onClick then
@@ -836,7 +1123,8 @@ end
 ---------------------------------------------------------------------------
 
 --- Textfeld. opts: parent, text, textSize, color, bold, align ("Left"|"Center"|"Right"), valign, wrap (Standard true),
---- size (UDim2; ohne Angabe: volle Breite, Höhe automatisch), position, layoutOrder, name, rich, anchor, zIndex.
+--- size (UDim2; ohne Angabe: volle Breite, Höhe automatisch), position, layoutOrder, name, rich, anchor, zIndex,
+--- title (Titelschrift FredokaOne, z. B. grosse Zahlen), font, outline (Text-Rand erzwingen/abschalten: true/false).
 function Kit.label(opts: { [string]: any }): TextLabel
 	local wrap = opts.wrap ~= false
 	local textSize: number = opts.textSize or Theme.textSize.body
@@ -845,7 +1133,8 @@ function Kit.label(opts: { [string]: any }): TextLabel
 		Text = opts.text or "",
 		TextSize = textSize,
 		TextColor3 = opts.color or Theme.colors.text,
-		Font = if opts.bold then Theme.font.bold else Theme.font.regular,
+		Font = opts.font or (if opts.title then Theme.font.title elseif opts.bold then Theme.font.bold else Theme.font.regular),
+		textStroke = opts.outline,
 		TextWrapped = wrap,
 		RichText = opts.rich == true,
 		TextXAlignment = Enum.TextXAlignment[opts.align or "Left"],
@@ -869,8 +1158,9 @@ function Kit.pill(parent: Instance, text: string, color: Color3?, textColor: Col
 		AutomaticSize = Enum.AutomaticSize.XY,
 		Size = UDim2.fromOffset(0, 0),
 		BackgroundColor3 = bg,
-		corner = 6,
-		pad = { l = 6, r = 6, t = 2, b = 2 },
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 1.5 },
+		pad = { l = 7, r = 7, t = 2, b = 2 },
 	}, parent)
 	Kit.new("TextLabel", {
 		Name = "Text",
@@ -878,7 +1168,7 @@ function Kit.pill(parent: Instance, text: string, color: Color3?, textColor: Col
 		Size = UDim2.fromOffset(0, 0),
 		Text = text,
 		TextSize = Theme.textSize.tiny,
-		Font = Theme.font.bold,
+		Font = Theme.font.title,
 		TextColor3 = textColor or Theme.colors.textDark,
 	}, frame)
 	return frame
@@ -891,7 +1181,7 @@ function Kit.header(parent: Instance, text: string, layoutOrder: number?): TextL
 		name = "Header",
 		text = text,
 		textSize = Theme.textSize.large,
-		bold = true,
+		title = true,
 		color = Theme.colors.text,
 		layoutOrder = layoutOrder or 0,
 	})
@@ -939,6 +1229,7 @@ function Kit.scrollList(opts: { [string]: any }): ScrollingFrame
 		list = { dir = "V", gap = opts.gap or Theme.spacing.s },
 		pad = opts.pad,
 		corner = if opts.color then Theme.corner.m else nil,
+		stroke = if opts.color then { color = Theme.colors.stroke, thickness = Theme.strokeWidth.thin } else nil,
 	}, opts.parent)
 	return list
 end
@@ -963,12 +1254,13 @@ end
 function Kit.progress(opts: { [string]: any }): any
 	local track: Frame = Kit.new("Frame", {
 		Name = "Progress",
-		Size = opts.size or UDim2.new(1, 0, 0, opts.height or 18),
+		Size = opts.size or UDim2.new(1, 0, 0, opts.height or 20),
 		Position = opts.position,
 		LayoutOrder = opts.layoutOrder or 0,
 		BackgroundColor3 = Theme.colors.panelDark,
 		BackgroundTransparency = 0,
 		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.thin },
 		ClipsDescendants = true,
 	}, opts.parent)
 	local fill: Frame = Kit.new("Frame", {
@@ -977,15 +1269,17 @@ function Kit.progress(opts: { [string]: any }): any
 		BackgroundColor3 = opts.color or Theme.colors.success,
 		BackgroundTransparency = 0,
 		corner = Theme.corner.round,
+		gradient = Theme.gradients.button,
 	}, track)
 	local label: TextLabel = Kit.new("TextLabel", {
 		Name = "Text",
 		Size = FULL,
 		Text = opts.text or "",
 		TextSize = Theme.textSize.small,
-		Font = Theme.font.bold,
+		Font = Theme.font.title,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		ZIndex = 2,
+		textStroke = { thickness = 1.5 },
 	}, track)
 	local handle: any = { frame = track }
 	handle.set = function(value: number, text: string?)
@@ -1010,8 +1304,8 @@ function Kit.textBox(opts: { [string]: any }): any
 		LayoutOrder = opts.layoutOrder or 0,
 		BackgroundColor3 = Theme.colors.panelDark,
 		BackgroundTransparency = 0,
-		corner = Theme.corner.s + 2,
-		stroke = Theme.colors.stroke,
+		corner = Theme.corner.m,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.thin },
 	}, opts.parent)
 	local box: TextBox = Kit.new("TextBox", {
 		Name = "Input",
@@ -1067,30 +1361,32 @@ function Kit.chip(opts: { [string]: any }): any
 	local btn: TextButton = Kit.new("TextButton", {
 		Name = "Chip",
 		AutomaticSize = if opts.width then Enum.AutomaticSize.None else Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(opts.width or 0, opts.height or 32),
+		Size = UDim2.fromOffset(opts.width or 0, opts.height or 34),
 		LayoutOrder = opts.layoutOrder or 0,
 		BackgroundColor3 = Theme.colors.panelLight,
 		BackgroundTransparency = 0,
 		Text = opts.text or "",
 		TextSize = Theme.textSize.small,
-		Font = Theme.font.bold,
+		Font = Theme.font.title,
 		corner = Theme.corner.round,
-		stroke = { color = accent, thickness = 1.5 },
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.thin },
+		gradient = Theme.gradients.button,
+		textStroke = { color = Theme.colors.outline },
 		pad = { l = 12, r = 12 },
 	}, opts.parent)
 	local handle: any = { frame = btn }
 	local function paint()
+		btn.TextColor3 = Theme.colors.text
 		if selected then
 			btn.BackgroundColor3 = accent
 			btn.BackgroundTransparency = 0
-			btn.TextColor3 = Theme.colors.textDark
 		else
 			btn.BackgroundColor3 = Theme.colors.panelLight
-			btn.BackgroundTransparency = 0.35
-			btn.TextColor3 = Theme.colors.text
+			btn.BackgroundTransparency = 0.25
 		end
 	end
 	paint()
+	Kit.bounce(btn)
 	btn.Activated:Connect(function()
 		selected = not selected
 		paint()
@@ -1120,7 +1416,8 @@ function Kit.tabs(opts: { [string]: any }): any
 		AutomaticCanvasSize = Enum.AutomaticSize.X,
 		CanvasSize = UDim2.new(),
 		ScrollBarThickness = 0,
-		list = { dir = "H", gap = Theme.spacing.xs + 2, va = "Center" },
+		list = { dir = "H", gap = Theme.spacing.s, va = "Center" },
+		pad = { l = 4, r = 4 },
 	}, opts.parent)
 	local buttons: { [string]: TextButton } = {}
 	local badges: { [string]: TextLabel } = {}
@@ -1131,39 +1428,50 @@ function Kit.tabs(opts: { [string]: any }): any
 		for id, btn in buttons do
 			local active = id == current
 			btn.BackgroundColor3 = if active then Theme.colors.accent else Theme.colors.panelLight
-			btn.BackgroundTransparency = if active then 0 else 0.3
-			btn.TextColor3 = if active then Theme.colors.textDark else Theme.colors.text
+			btn.BackgroundTransparency = if active then 0 else 0.2
+			btn.TextColor3 = Theme.colors.text
 		end
 	end
 
 	for index, item in opts.items do
+		local text: string = item.text
+		if item.icon then
+			local _, emoji = Theme.icon(item.icon)
+			local prefix = if string.match(item.icon, "^%a+$") then emoji else item.icon
+			text = prefix .. " " .. text
+		end
 		local btn: TextButton = Kit.new("TextButton", {
 			Name = "Tab_" .. item.id,
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, opts.height and opts.height - 4 or Theme.sizes.tabHeight - 4),
+			Size = UDim2.fromOffset(0, opts.height and opts.height - 6 or Theme.sizes.tabHeight - 6),
 			LayoutOrder = index,
 			BackgroundColor3 = Theme.colors.panelLight,
-			BackgroundTransparency = 0.3,
-			Text = item.text,
+			BackgroundTransparency = 0.2,
+			Text = text,
 			TextSize = Theme.textSize.body,
-			Font = Theme.font.bold,
-			corner = Theme.corner.s + 2,
+			Font = Theme.font.title,
+			corner = Theme.corner.m,
+			stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.thin },
+			gradient = Theme.gradients.button,
+			textStroke = { color = Theme.colors.outline },
 			pad = { l = 14, r = 14 },
 		}, frame)
+		Kit.bounce(btn)
 		local badge: TextLabel = Kit.new("TextLabel", {
 			Name = "Badge",
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -2, 0, 2),
-			Size = UDim2.fromOffset(18, 18),
+			Position = UDim2.new(1, 2, 0, -2),
+			Size = UDim2.fromOffset(20, 20),
 			BackgroundColor3 = Theme.colors.danger,
 			BackgroundTransparency = 0,
 			Text = "!",
 			TextSize = Theme.textSize.tiny + 1,
-			Font = Theme.font.bold,
+			Font = Theme.font.title,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			Visible = false,
 			ZIndex = 3,
 			corner = Theme.corner.round,
+			stroke = { color = Theme.colors.outline, thickness = 2 },
 		}, btn)
 		buttons[item.id] = btn
 		badges[item.id] = badge
@@ -1207,11 +1515,12 @@ function Kit.toggle(opts: { [string]: any }): any
 	local value: boolean = opts.value == true
 	local row: Frame = Kit.new("Frame", {
 		Name = "Toggle",
-		Size = UDim2.new(1, 0, 0, if opts.description then 56 else Theme.sizes.rowHeight),
+		Size = UDim2.new(1, 0, 0, if opts.description then 58 else Theme.sizes.rowHeight),
 		LayoutOrder = opts.layoutOrder or 0,
 		BackgroundColor3 = Theme.colors.panel,
 		BackgroundTransparency = 0,
-		corner = Theme.corner.s + 2,
+		corner = Theme.corner.m,
+		stroke = { color = Theme.colors.stroke, thickness = Theme.strokeWidth.thin },
 	}, opts.parent)
 	Kit.new("TextLabel", {
 		Name = "Label",
@@ -1236,24 +1545,27 @@ function Kit.toggle(opts: { [string]: any }): any
 		Name = "Switch",
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.fromOffset(56, 30),
+		Size = UDim2.fromOffset(62, 34),
 		BackgroundColor3 = Theme.colors.disabled,
 		BackgroundTransparency = 0,
 		Text = "",
 		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.thin },
+		gradient = Theme.gradients.button,
 	}, row)
 	local knob: Frame = Kit.new("Frame", {
 		Name = "Knob",
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 3, 0.5, 0),
-		Size = UDim2.fromOffset(24, 24),
+		Size = UDim2.fromOffset(26, 26),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BackgroundTransparency = 0,
 		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
 	}, switch)
 	local function paint()
 		switch.BackgroundColor3 = if value then Theme.colors.success else Theme.colors.disabled
-		knob.Position = if value then UDim2.new(1, -27, 0.5, 0) else UDim2.new(0, 3, 0.5, 0)
+		knob.Position = if value then UDim2.new(1, -29, 0.5, 0) else UDim2.new(0, 3, 0.5, 0)
 	end
 	paint()
 	switch.Activated:Connect(function()
@@ -1286,17 +1598,18 @@ function Kit.slider(opts: { [string]: any }): any
 	end
 	local row: Frame = Kit.new("Frame", {
 		Name = "Slider",
-		Size = UDim2.new(1, 0, 0, 64),
+		Size = UDim2.new(1, 0, 0, 66),
 		LayoutOrder = opts.layoutOrder or 0,
 		BackgroundColor3 = Theme.colors.panel,
 		BackgroundTransparency = 0,
-		corner = Theme.corner.s + 2,
+		corner = Theme.corner.m,
+		stroke = { color = Theme.colors.stroke, thickness = Theme.strokeWidth.thin },
 	}, opts.parent)
 	Kit.new("TextLabel", {
 		Position = UDim2.fromOffset(12, 6),
 		Size = UDim2.new(0.6, 0, 0, 22),
 		Text = opts.label or "",
-		Font = Theme.font.bold,
+		Font = Theme.font.title,
 	}, row)
 	local valueLabel: TextLabel = Kit.new("TextLabel", {
 		AnchorPoint = Vector2.new(1, 0),
@@ -1310,25 +1623,28 @@ function Kit.slider(opts: { [string]: any }): any
 		Name = "Bar",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -10),
-		Size = UDim2.new(1, -28, 0, 14),
+		Size = UDim2.new(1, -28, 0, 16),
 		BackgroundColor3 = Theme.colors.panelDark,
 		BackgroundTransparency = 0,
 		Text = "",
 		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.thin },
 	}, row)
 	local fill: Frame = Kit.new("Frame", {
 		Size = UDim2.fromScale(0, 1),
 		BackgroundColor3 = Theme.colors.accent,
 		BackgroundTransparency = 0,
 		corner = Theme.corner.round,
+		gradient = Theme.gradients.button,
 	}, bar)
 	local knob: Frame = Kit.new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.fromOffset(24, 24),
+		Size = UDim2.fromOffset(28, 28),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BackgroundTransparency = 0,
 		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
 		ZIndex = 2,
 	}, bar)
 	local function paint()
@@ -1409,10 +1725,10 @@ local function ensureTooltip()
 		AutomaticSize = Enum.AutomaticSize.XY,
 		Size = UDim2.fromOffset(0, 0),
 		BackgroundColor3 = Theme.colors.panelDark,
-		BackgroundTransparency = 0.04,
-		corner = Theme.corner.s + 2,
-		stroke = Theme.colors.stroke,
-		pad = 8,
+		BackgroundTransparency = 0.02,
+		corner = Theme.corner.m,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.thin },
+		pad = 10,
 		ZIndex = 5,
 	}, layer)
 	Kit.new("UISizeConstraint", { MaxSize = Vector2.new(300, 600) }, frame)
@@ -1582,11 +1898,11 @@ function Kit.toast(text: string, kind: string?, seconds: number?)
 		Name = "Toast",
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = Theme.colors.panelDark,
-		BackgroundTransparency = 0.05,
+		BackgroundColor3 = Theme.colors.panelDark:Lerp(color, 0.25),
+		BackgroundTransparency = 0.02,
 		GroupTransparency = 1,
-		corner = Theme.corner.s + 2,
-		stroke = { color = color, thickness = 2 },
+		corner = Theme.corner.l,
+		stroke = { color = color, thickness = 3 },
 	}, container)
 	Kit.new("TextLabel", {
 		Name = "Text",
@@ -1595,12 +1911,15 @@ function Kit.toast(text: string, kind: string?, seconds: number?)
 		Text = text,
 		TextWrapped = true,
 		TextSize = Theme.textSize.body,
+		Font = Theme.font.bold,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		pad = { l = 14, r = 14, t = 9, b = 9 },
+		textStroke = { color = Theme.colors.outline },
+		pad = { l = 16, r = 16, t = 10, b = 10 },
 	}, toast)
 	table.insert(activeToasts, toast)
 
 	TweenService:Create(toast, TweenInfo.new(Theme.anim.normal), { GroupTransparency = 0 }):Play()
+	Kit.popIn(toast, 0.75, Theme.anim.normal + 0.05)
 	task.delay(seconds or Kit.Settings.toastSeconds, function()
 		if toast.Parent == nil then
 			return
@@ -1649,8 +1968,10 @@ function Kit.closeAllWindows(except: WindowHandle?)
 	end
 end
 
---- Fenster mit Titel und Schliessen-Knopf (X). opts: title, width, height (Höchstgrösse in virtuellen Pixeln),
---- onOpen, onClose, closeOnDim (Standard true: Tippen neben das Fenster schliesst), layer (Standard "windows").
+--- Fenster mit Titel-Band und grossem rotem Schliessen-Knopf (X), springt beim Öffnen auf (Pop-in).
+--- opts: title, width, height (Höchstgrösse in virtuellen Pixeln), onOpen, onClose,
+--- closeOnDim (Standard true: Tippen neben das Fenster schliesst), layer (Standard "windows"),
+--- icon (Icon-Name aus Config/UiIcons oder Emoji vor dem Titel), color (Farbe des Titel-Bands, Standard Theme.colors.header).
 --- Der Inhalt kommt in `win.content` (Frame unter der Titelleiste, mit Rand 12). `win.headerRight` ist ein Frame
 --- rechts in der Titelleiste für kleine Knöpfe.
 function Kit.window(opts: { [string]: any }): WindowHandle
@@ -1678,33 +1999,65 @@ function Kit.window(opts: { [string]: any }): WindowHandle
 		Active = true,
 		ClipsDescendants = true,
 		corner = Theme.corner.l,
-		stroke = { color = Theme.colors.stroke, thickness = 2 },
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.window },
+		gradient = Theme.sequence(Color3.new(1, 1, 1), Color3.fromRGB(170, 175, 195)),
 	}, dim)
 	Kit.new("UISizeConstraint", { MaxSize = Vector2.new(maxW, maxH) }, frame)
 	local pop: UIScale = Kit.new("UIScale", { Scale = 1 }, frame)
 
+	-- Titel-Band: oben runde Ecken (wie das Fenster), unten gerade (Füllstück), darunter eine dunkle Linie.
+	local bandColor: Color3 = opts.color or Theme.colors.header
 	local header: Frame = Kit.new("Frame", {
 		Name = "Header",
 		Size = UDim2.new(1, 0, 0, Theme.sizes.headerHeight),
-		BackgroundColor3 = Theme.colors.header,
+		BackgroundColor3 = bandColor,
 		BackgroundTransparency = 0,
+		corner = Theme.corner.l,
+		gradient = Theme.sequence(Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 210)),
 	}, frame)
+	Kit.new("Frame", {
+		Name = "HeaderFill",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0.5, 0),
+		BackgroundColor3 = bandColor,
+		BackgroundTransparency = 0,
+		gradient = Theme.sequence(Color3.fromRGB(228, 228, 233), Color3.fromRGB(200, 200, 210)),
+	}, header)
+	Kit.new("Frame", {
+		Name = "HeaderLine",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 3),
+		BackgroundColor3 = Theme.colors.outline,
+		BackgroundTransparency = 0,
+		ZIndex = 2,
+	}, header)
+	local titleText: string = opts.title or ""
+	local iconPrefix = ""
+	if opts.icon then
+		local _, emoji = Theme.icon(opts.icon)
+		iconPrefix = (if string.match(opts.icon, "^%a+$") then emoji else opts.icon) .. " "
+	end
 	local titleLabel: TextLabel = Kit.new("TextLabel", {
 		Name = "Title",
-		Position = UDim2.fromOffset(16, 0),
-		Size = UDim2.new(1, -140, 1, 0),
-		Text = opts.title or "",
-		TextSize = Theme.textSize.title - 2,
-		Font = Theme.font.black,
+		Position = UDim2.fromOffset(18, 0),
+		Size = UDim2.new(1, -150, 1, -3),
+		Text = iconPrefix .. titleText,
+		TextSize = Theme.textSize.title,
+		Font = Theme.font.title,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 2,
+		textStroke = { color = Theme.colors.outline, thickness = 3 },
 	}, header)
 	local headerRight: Frame = Kit.new("Frame", {
 		Name = "HeaderRight",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -(Theme.sizes.closeButton + 14), 0.5, 0),
+		Position = UDim2.new(1, -(Theme.sizes.closeButton + 16), 0.5, -1),
 		Size = UDim2.fromOffset(0, 40),
 		AutomaticSize = Enum.AutomaticSize.X,
 		list = { dir = "H", gap = 6, ha = "Right", va = "Center" },
+		ZIndex = 2,
 	}, header)
 
 	local content: Frame = Kit.new("Frame", {
@@ -1717,18 +2070,24 @@ function Kit.window(opts: { [string]: any }): WindowHandle
 	local win: any = {}
 	local isOpen = false
 
+	local closeSize = Theme.sizes.closeButton - 8
 	local closeButton: TextButton = Kit.new("TextButton", {
 		Name = "Close",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -8, 0.5, 0),
-		Size = UDim2.fromOffset(Theme.sizes.closeButton, Theme.sizes.closeButton),
+		Position = UDim2.new(1, -8, 0.5, -1),
+		Size = UDim2.fromOffset(closeSize, closeSize),
 		BackgroundColor3 = Theme.colors.danger,
+		BackgroundTransparency = 0,
 		Text = "X",
-		TextSize = Theme.textSize.large,
-		Font = Theme.font.black,
-		corner = Theme.corner.s + 2,
+		TextSize = Theme.textSize.header + 2,
+		Font = Theme.font.title,
+		corner = Theme.corner.m,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.button },
+		gradient = Theme.gradients.button,
+		textStroke = { color = Theme.colors.outline },
 		ZIndex = 3,
 	}, header)
+	Kit.bounce(closeButton, 1.1, 0.9)
 
 	win.frame = frame
 	win.dim = dim
@@ -1740,7 +2099,7 @@ function Kit.window(opts: { [string]: any }): WindowHandle
 		return isOpen
 	end
 	win.setTitle = function(text: string)
-		titleLabel.Text = text
+		titleLabel.Text = iconPrefix .. text
 	end
 	win.open = function()
 		if isOpen then
@@ -1751,9 +2110,9 @@ function Kit.window(opts: { [string]: any }): WindowHandle
 		Kit.hideTooltip()
 		dim.Visible = true
 		dim.BackgroundTransparency = 1
-		pop.Scale = 0.94
-		TweenService:Create(dim, TweenInfo.new(Theme.anim.fast), { BackgroundTransparency = 0.4 }):Play()
-		TweenService:Create(pop, TweenInfo.new(Theme.anim.fast, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 })
+		pop.Scale = Theme.anim.popFrom
+		TweenService:Create(dim, TweenInfo.new(Theme.anim.fast), { BackgroundTransparency = 0.45 }):Play()
+		TweenService:Create(pop, TweenInfo.new(Theme.anim.pop, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
 			:Play()
 		if opts.onOpen then
 			task.spawn(opts.onOpen)
@@ -1791,7 +2150,7 @@ function Kit.window(opts: { [string]: any }): WindowHandle
 		win.close()
 	end)
 	closeButton.MouseEnter:Connect(function()
-		closeButton.BackgroundColor3 = Theme.colors.danger:Lerp(Color3.new(1, 1, 1), 0.2)
+		closeButton.BackgroundColor3 = Theme.colors.danger:Lerp(Color3.new(1, 1, 1), 0.18)
 	end)
 	closeButton.MouseLeave:Connect(function()
 		closeButton.BackgroundColor3 = Theme.colors.danger
@@ -1834,18 +2193,23 @@ function Kit.confirm(opts: { [string]: any }): any
 		BackgroundTransparency = 0,
 		Active = true,
 		corner = Theme.corner.l,
-		stroke = { color = Theme.colors.stroke, thickness = 2 },
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.window },
+		gradient = Theme.sequence(Color3.new(1, 1, 1), Color3.fromRGB(170, 175, 195)),
 		pad = Theme.spacing.l,
 		list = { dir = "V", gap = Theme.spacing.m },
 	}, dim)
 	Kit.new("UISizeConstraint", { MaxSize = Vector2.new(opts.width or 460, 4000) }, frame)
+	Kit.popIn(frame)
 
 	Kit.label({
 		parent = frame,
 		name = "Title",
 		text = opts.title or "Bestätigen",
-		textSize = Theme.textSize.header,
-		bold = true,
+		textSize = Theme.textSize.header + 2,
+		title = true,
+		align = "Center",
+		color = if opts.kind == "danger" then Theme.colors.danger:Lerp(Color3.new(1, 1, 1), 0.35) else Theme.colors.text,
+		outline = { color = Theme.colors.outline, thickness = 3 },
 		layoutOrder = 1,
 	})
 	local messageLabel: TextLabel? = nil
@@ -1860,6 +2224,7 @@ function Kit.confirm(opts: { [string]: any }): any
 			text = message,
 			textSize = Theme.textSize.body,
 			color = Theme.colors.textDim,
+			align = if opts.lines then "Left" else "Center",
 			layoutOrder = 2,
 		})
 	end
@@ -1875,7 +2240,7 @@ function Kit.confirm(opts: { [string]: any }): any
 	end
 	local buttons: Frame = Kit.new("Frame", {
 		Name = "Buttons",
-		Size = UDim2.new(1, 0, 0, Theme.sizes.buttonHeight),
+		Size = UDim2.new(1, 0, 0, Theme.sizes.buttonHeight + 4),
 		LayoutOrder = 4,
 		list = { dir = "H", gap = Theme.spacing.m, ha = "Center" },
 	}, frame)
@@ -2043,7 +2408,7 @@ end
 
 local FLAG_PILLS = {
 	{ key = "inTeam", text = "Team", color = Color3.fromRGB(240, 120, 70) },
-	{ key = "companion", text = "Begleiter", color = Color3.fromRGB(110, 210, 140) },
+	{ key = "companion", text = "Pet", color = Color3.fromRGB(110, 210, 140) },
 	{ key = "inPark", text = "Park", color = Color3.fromRGB(110, 170, 250) },
 	{ key = "inTrade", text = "Handel", color = Color3.fromRGB(230, 200, 90) },
 	{ key = "locked", text = "Schutz", color = Color3.fromRGB(190, 190, 205) },
@@ -2076,11 +2441,13 @@ function Kit.dinoCard(opts: { [string]: any }): any
 		AutoButtonColor = false,
 		ClipsDescendants = true,
 		corner = Theme.corner.m,
+		gradient = Theme.sequence(Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 165)),
 	}, opts.parent)
 	local stroke: UIStroke = Kit.new("UIStroke", {
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		LineJoinMode = Enum.LineJoinMode.Round,
 		Color = if silhouette then Theme.colors.stroke else Theme.rarityColor(rarity),
-		Thickness = if silhouette then 1.5 else Theme.rarityStroke(rarity),
+		Thickness = if silhouette then 2 else Theme.rarityStroke(rarity),
 	}, card)
 
 	local modelArea: Frame = Kit.new("Frame", {
@@ -2088,7 +2455,7 @@ function Kit.dinoCard(opts: { [string]: any }): any
 		Position = UDim2.fromOffset(3, 3),
 		Size = UDim2.new(1, -6, 0, viewportHeight),
 		BackgroundColor3 = if silhouette then Theme.colors.silhouetteBg else Theme.colors.panelDark,
-		BackgroundTransparency = if silhouette then 0.2 else 0.55,
+		BackgroundTransparency = if silhouette then 0.2 else 0.6,
 		corner = Theme.corner.s,
 		ClipsDescendants = true,
 	}, card)
@@ -2103,20 +2470,26 @@ function Kit.dinoCard(opts: { [string]: any }): any
 		Size = UDim2.fromOffset(60, 16),
 		Text = "",
 		TextSize = Theme.textSize.small,
-		Font = Theme.font.black,
+		Font = Theme.font.title,
 		ZIndex = 4,
+		textStroke = { thickness = 1.5 },
 	}, card)
+	-- uiview 08.12.2026: lange Variantennamen ("Diamond") liefen auf kleinen Karten links über "Lv 12".
+	-- Jetzt: Platz rechts neben dem Level (ab x 50), Text schrumpft bis auf 9 px statt überzulaufen.
 	local variantLabel: TextLabel = Kit.new("TextLabel", {
 		Name = "Variant",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -6, 0, 5),
-		Size = UDim2.fromOffset(width - 60, 16),
+		Size = UDim2.fromOffset(math.max(20, width - 56), 16),
 		Text = "",
 		TextSize = Theme.textSize.small,
-		Font = Theme.font.black,
+		TextScaled = true,
+		Font = Theme.font.title,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		ZIndex = 4,
+		textStroke = { thickness = 1.5 },
 	}, card)
+	Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.small, MinTextSize = 9 }, variantLabel)
 	local flagsFrame: Frame = Kit.new("Frame", {
 		Name = "Flags",
 		AnchorPoint = Vector2.new(0, 1),
@@ -2135,6 +2508,7 @@ function Kit.dinoCard(opts: { [string]: any }): any
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 4,
+		textStroke = { thickness = 1.5 },
 	}, card)
 	local rarityLabel: TextLabel = Kit.new("TextLabel", {
 		Name = "Rarity",
@@ -2142,10 +2516,11 @@ function Kit.dinoCard(opts: { [string]: any }): any
 		Size = UDim2.new(1, -12, 0, 16),
 		Text = "",
 		TextSize = Theme.textSize.small - 1,
-		Font = Theme.font.bold,
+		Font = Theme.font.title,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 4,
+		textStroke = { thickness = 1.5 },
 	}, card)
 	local selectedOverlay: Frame = Kit.new("Frame", {
 		Name = "Selected",
@@ -2169,6 +2544,9 @@ function Kit.dinoCard(opts: { [string]: any }): any
 	local rainbowStrokeStop: (() -> ())? = nil
 	local rainbowRarityStop: (() -> ())? = nil
 	local rainbowVariantStop: (() -> ())? = nil
+	-- Glanz am Rahmen ab Legendär (nicht Secret: der läuft im Regenbogen)
+	local shineStop: (() -> ())? = nil
+	local shineRarity: string? = nil
 	local selected = opts.selected == true
 
 	local function setRainbow(current: (() -> ())?, wanted: boolean, obj: Instance, prop: string): (() -> ())?
@@ -2191,8 +2569,25 @@ function Kit.dinoCard(opts: { [string]: any }): any
 			stroke.Thickness = 4
 		else
 			stroke.Color = if silhouette then Theme.colors.stroke else Theme.rarityColor(dino.rarity or "Common")
-			stroke.Thickness = if silhouette then 1.5 else Theme.rarityStroke(dino.rarity or "Common")
+			stroke.Thickness = if silhouette then 2 else Theme.rarityStroke(dino.rarity or "Common")
 			rainbowStrokeStop = setRainbow(rainbowStrokeStop, not silhouette and Theme.isRainbowRarity(dino.rarity), stroke, "Color")
+		end
+		local r: string = dino.rarity or "Common"
+		local wantShine = not selected and not silhouette and Theme.rarityGlow(r) and not Theme.isRainbowRarity(r)
+		if wantShine then
+			if shineStop == nil or shineRarity ~= r then
+				if shineStop then
+					shineStop()
+				end
+				shineStop = Kit.shine(stroke, Theme.rarityColor(r))
+				shineRarity = r
+			end
+			-- Der Verlauf färbt den Rahmen (Seltenheitsfarbe mit weissem Lichtstreifen): Grundfarbe weiss.
+			stroke.Color = Color3.new(1, 1, 1)
+		elseif shineStop then
+			shineStop()
+			shineStop = nil
+			shineRarity = nil
 		end
 	end
 
@@ -2310,6 +2705,7 @@ function Kit.dinoCard(opts: { [string]: any }): any
 		card:Destroy()
 	end
 	if opts.onClick then
+		Kit.bounce(card, 1.04, 0.96)
 		card.Activated:Connect(function()
 			opts.onClick(dino)
 		end)
@@ -2448,6 +2844,374 @@ function Kit.pagedGrid(opts: { [string]: any }): any
 	end
 	render()
 	return handle
+end
+
+
+---------------------------------------------------------------------------
+-- Roblox-Stil: Icons, runde Menü-Knöpfe, Pillen, Konfetti (UI-Stil-Runde 08.12.2026)
+---------------------------------------------------------------------------
+
+--- Icon: Bild (Asset-ID aus Config/UiIcons) oder Emoji als Text. opts: parent, name (Icon-Name) oder emoji,
+--- size (Zahl oder UDim2), position, anchor, zIndex, layoutOrder, textSize. Rückgabe: ImageLabel oder TextLabel.
+function Kit.icon(opts: { [string]: any }): GuiObject
+	local asset: string? = nil
+	local emoji: string = opts.emoji or "•"
+	if opts.name then
+		asset, emoji = Theme.icon(opts.name)
+	end
+	local size: UDim2 = if typeof(opts.size) == "UDim2"
+		then opts.size
+		else UDim2.fromOffset(opts.size or 32, opts.size or 32)
+	if asset then
+		return Kit.new("ImageLabel", {
+			Name = "Icon",
+			Image = asset,
+			Size = size,
+			Position = opts.position,
+			AnchorPoint = opts.anchor,
+			ZIndex = opts.zIndex or 1,
+			LayoutOrder = opts.layoutOrder or 0,
+			ScaleType = Enum.ScaleType.Fit,
+		}, opts.parent)
+	end
+	return Kit.new("TextLabel", {
+		Name = "Icon",
+		Text = emoji,
+		Size = size,
+		Position = opts.position,
+		AnchorPoint = opts.anchor,
+		ZIndex = opts.zIndex or 1,
+		LayoutOrder = opts.layoutOrder or 0,
+		TextScaled = opts.textSize == nil,
+		TextSize = opts.textSize or 24,
+		Font = Theme.font.title,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		textStroke = false,
+	}, opts.parent)
+end
+
+--- Grosser runder Menü-Knopf mit Icon und kurzer Beschriftung (HUD-Leiste links).
+--- opts: parent, icon (Icon-Name/Emoji), text (kurz), color, size (Standard Theme.sizes.hudSideButton), onClick,
+--- layoutOrder, position, anchor, name, zIndex, round (true: ganz rund statt abgerundetes Quadrat).
+--- Rückgabe: { frame (TextButton), label, icon, setBadge = function(text?), setText = function(text) }.
+function Kit.iconButton(opts: { [string]: any }): any
+	local size: number = opts.size or Theme.sizes.hudSideButton
+	local color: Color3 = opts.color or Theme.colors.info
+	local btn: TextButton = Kit.new("TextButton", {
+		Name = opts.name or "IconButton",
+		Size = UDim2.fromOffset(size, size),
+		Position = opts.position,
+		AnchorPoint = opts.anchor,
+		LayoutOrder = opts.layoutOrder or 0,
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = opts.zIndex or 1,
+		corner = if opts.round then Theme.corner.round else Theme.corner.l,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.button },
+		gradient = Theme.gradients.button,
+	}, opts.parent)
+	local iconName: string = opts.icon or "star"
+	local iconObj = Kit.icon({
+		parent = btn,
+		name = if string.match(iconName, "^%a+$") then iconName else nil,
+		emoji = if string.match(iconName, "^%a+$") then nil else iconName,
+		size = UDim2.fromScale(0.62, 0.62),
+		position = UDim2.fromScale(0.5, if opts.text then 0.42 else 0.5),
+		anchor = Vector2.new(0.5, 0.5),
+		zIndex = (opts.zIndex or 1) + 1,
+	})
+	local label: TextLabel? = nil
+	if opts.text then
+		label = Kit.new("TextLabel", {
+			Name = "Caption",
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, 6),
+			Size = UDim2.new(1, 14, 0, 18),
+			Text = opts.text,
+			TextSize = Theme.textSize.small,
+			Font = Theme.font.title,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = (opts.zIndex or 1) + 2,
+			textStroke = { thickness = 2 },
+		}, btn)
+	end
+	local badge: TextLabel = Kit.new("TextLabel", {
+		Name = "Badge",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 6, 0, -6),
+		Size = UDim2.fromOffset(22, 22),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = Theme.colors.danger,
+		BackgroundTransparency = 0,
+		Text = "!",
+		TextSize = Theme.textSize.small,
+		Font = Theme.font.title,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Visible = false,
+		ZIndex = (opts.zIndex or 1) + 3,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
+		pad = { l = 4, r = 4 },
+	}, btn)
+	Kit.bounce(btn, 1.08, 0.9)
+	if opts.onClick then
+		local onClick = opts.onClick
+		btn:SetAttribute("AutoClickSound", false)
+		btn.Activated:Connect(function()
+			local client = script.Parent and script.Parent.Parent
+			local controllers = client and client:FindFirstChild("Controllers")
+			local soundModule = controllers and controllers:FindFirstChild("SoundController")
+			if soundModule ~= nil and soundModule:IsA("ModuleScript") then
+				local ok, sound = pcall(require, soundModule :: ModuleScript)
+				if ok and type(sound) == "table" and type(sound.click) == "function" then
+					pcall(sound.click)
+				end
+			end
+			onClick()
+		end)
+	end
+	local handle: any = { frame = btn, label = label, icon = iconObj, badge = badge }
+	handle.setBadge = function(text: string?)
+		badge.Visible = text ~= nil
+		if text ~= nil then
+			badge.Text = text
+		end
+	end
+	handle.setText = function(text: string)
+		if label then
+			label.Text = text
+		end
+	end
+	return handle
+end
+
+--- Pille mit Icon links und grosser Zahl (HUD oben: Fossilien, Glück, Rebirths).
+--- opts: parent, icon (Icon-Name/Emoji), text, color (Farbe des Icon-Kreises), width (Standard 160),
+--- height (Standard Theme.sizes.hudPillHeight), onClick (ganze Pille), plus (true: grüner "+"-Knopf rechts),
+--- onPlus, layoutOrder, position, anchor, name, textColor.
+--- Rückgabe: { frame, label, setText = function(text), setColor = function(Color3), plus }.
+function Kit.statPill(opts: { [string]: any }): any
+	local height: number = opts.height or Theme.sizes.hudPillHeight
+	local color: Color3 = opts.color or Theme.colors.currency
+	local frame: TextButton = Kit.new("TextButton", {
+		Name = opts.name or "StatPill",
+		Size = UDim2.fromOffset(opts.width or 160, height),
+		Position = opts.position,
+		AnchorPoint = opts.anchor,
+		LayoutOrder = opts.layoutOrder or 0,
+		BackgroundColor3 = Theme.colors.panelDark,
+		BackgroundTransparency = 0.1,
+		Text = "",
+		AutoButtonColor = false,
+		Active = opts.onClick ~= nil,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.button },
+		pad = { l = height + 4, r = if opts.plus then height + 2 else 14 },
+	}, opts.parent)
+	local circle: Frame = Kit.new("Frame", {
+		Name = "IconCircle",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, -height - 8, 0.5, 0),
+		Size = UDim2.fromOffset(height + 4, height + 4),
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.button },
+		gradient = Theme.gradients.button,
+		ZIndex = 2,
+	}, frame)
+	Kit.icon({
+		parent = circle,
+		name = if opts.icon and string.match(opts.icon, "^%a+$") then opts.icon else nil,
+		emoji = if opts.icon and not string.match(opts.icon, "^%a+$") then opts.icon else nil,
+		size = UDim2.fromScale(0.7, 0.7),
+		position = UDim2.fromScale(0.5, 0.5),
+		anchor = Vector2.new(0.5, 0.5),
+		zIndex = 3,
+	})
+	local label: TextLabel = Kit.new("TextLabel", {
+		Name = "Value",
+		Size = UDim2.fromScale(1, 1),
+		Text = opts.text or "",
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextScaled = false,
+		TextSize = math.floor(height * 0.55),
+		Font = Theme.font.title,
+		TextColor3 = opts.textColor or Theme.colors.text,
+		ZIndex = 2,
+		textStroke = { thickness = 2 },
+	}, frame)
+	local plus: TextButton? = nil
+	if opts.plus then
+		plus = Kit.new("TextButton", {
+			Name = "Plus",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, height - 2, 0.5, 0),
+			Size = UDim2.fromOffset(height - 6, height - 6),
+			BackgroundColor3 = Theme.colors.success,
+			BackgroundTransparency = 0,
+			Text = "+",
+			TextSize = math.floor(height * 0.7),
+			Font = Theme.font.title,
+			AutoButtonColor = false,
+			ZIndex = 3,
+			corner = Theme.corner.round,
+			stroke = { color = Theme.colors.outline, thickness = 2 },
+			gradient = Theme.gradients.button,
+			textStroke = { color = Theme.colors.outline },
+		}, frame)
+		Kit.bounce(plus :: TextButton, 1.12, 0.88)
+		if opts.onPlus then
+			(plus :: TextButton).Activated:Connect(opts.onPlus)
+		end
+	end
+	if opts.onClick then
+		Kit.bounce(frame, 1.04, 0.95)
+		frame.Activated:Connect(opts.onClick)
+	end
+	local handle: any = { frame = frame, label = label, plus = plus, circle = circle }
+	handle.setText = function(text: string)
+		label.Text = text
+	end
+	handle.setColor = function(c: Color3)
+		circle.BackgroundColor3 = c
+	end
+	handle.setTextColor = function(c: Color3)
+		label.TextColor3 = c
+	end
+	handle.setIcon = function(icon: string)
+		local old = circle:FindFirstChild("Icon")
+		if old then
+			old:Destroy()
+		end
+		Kit.icon({
+			parent = circle,
+			name = if string.match(icon, "^%a+$") then icon else nil,
+			emoji = if string.match(icon, "^%a+$") then nil else icon,
+			size = UDim2.fromScale(0.7, 0.7),
+			position = UDim2.fromScale(0.5, 0.5),
+			anchor = Vector2.new(0.5, 0.5),
+			zIndex = 3,
+		})
+	end
+	return handle
+end
+
+--- Pulsieren (z. B. "abholbar"): federt alle `period` Sekunden kurz auf `amount`. Rückgabe: Funktion zum Beenden.
+function Kit.pulse(guiObject: GuiObject, amount: number?, period: number?): () -> ()
+	local running = true
+	local scale = motionScale(guiObject)
+	local up = amount or 1.1
+	local every = period or 1.1
+	task.spawn(function()
+		while running and guiObject.Parent do
+			if math.abs(scale.Scale - 1) < 0.02 and isShown(guiObject) then
+				TweenService:Create(scale, TweenInfo.new(every * 0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, true), {
+					Scale = up,
+				}):Play()
+			end
+			task.wait(every)
+		end
+	end)
+	return function()
+		running = false
+	end
+end
+
+--- Höhe der Roblox-Leiste oben (virtuelle px des Menüs). Für ScreenGuis mit IgnoreGuiInset = true.
+--- STUDIO-TEST: GuiService.TopbarInset (neue Leiste, 58) bzw. GetGuiInset (alte, 36).
+function Kit.topInset(): number
+	local ok, inset = pcall(function()
+		return (GuiService :: any).TopbarInset
+	end)
+	if ok and typeof(inset) == "Rect" and inset.Max.Y > 0 then
+		return inset.Max.Y / currentScale
+	end
+	local topLeft = GuiService:GetGuiInset()
+	return topLeft.Y / currentScale
+end
+
+local CONFETTI_COLORS = {
+	Color3.fromRGB(255, 80, 80),
+	Color3.fromRGB(255, 200, 40),
+	Color3.fromRGB(80, 220, 100),
+	Color3.fromRGB(60, 170, 255),
+	Color3.fromRGB(190, 110, 255),
+	Color3.fromRGB(255, 120, 210),
+}
+
+--- Konfetti und Funkeln (seltene Züge, Rebirth, Belohnungen). opts: parent (Standard: Meldungs-Ebene über allem),
+--- count (Standard Kit.Settings.confettiCount), colors ({Color3}), seconds, stars (Anzahl Funkel-Sterne, Standard 10),
+--- origin (Vector2 in Anteilen, Standard oben verteilt). Löscht sich selbst.
+--- STUDIO-TEST: Leistung auf schwachen Handys (60 Frames + 10 Sterne als Tweens).
+function Kit.confetti(opts: { [string]: any }?)
+	local o: { [string]: any } = opts or {}
+	local parent: Instance = o.parent or Kit.getLayer("toasts")
+	local count: number = o.count or Kit.Settings.confettiCount
+	local colors: { Color3 } = o.colors or CONFETTI_COLORS
+	local seconds: number = o.seconds or Kit.Settings.confettiSeconds
+	local holder: Frame = Kit.new("Frame", {
+		Name = "Confetti",
+		Size = FULL,
+		ZIndex = 50,
+		ClipsDescendants = true,
+	}, parent)
+	local rng = Random.new()
+	for i = 1, count do
+		local startX = if o.origin then o.origin.X + rng:NextNumber(-0.08, 0.08) else rng:NextNumber(0, 1)
+		local startY = if o.origin then o.origin.Y else rng:NextNumber(-0.15, -0.02)
+		local piece: Frame = Kit.new("Frame", {
+			Name = "Piece",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(startX, startY),
+			Size = UDim2.fromOffset(rng:NextInteger(7, 11), rng:NextInteger(12, 18)),
+			BackgroundColor3 = colors[(i % #colors) + 1],
+			BackgroundTransparency = 0,
+			Rotation = rng:NextNumber(0, 360),
+			ZIndex = 51,
+			corner = 2,
+		}, holder)
+		local fall = seconds * rng:NextNumber(0.7, 1.1)
+		local endX = startX + rng:NextNumber(-0.18, 0.18)
+		TweenService:Create(piece, TweenInfo.new(fall, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Position = UDim2.fromScale(endX, 1.1),
+			Rotation = piece.Rotation + rng:NextNumber(-540, 540),
+		}):Play()
+	end
+	local stars: number = o.stars or 10
+	for _ = 1, stars do
+		local star: TextLabel = Kit.new("TextLabel", {
+			Name = "Sparkle",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(rng:NextNumber(0.2, 0.8), rng:NextNumber(0.2, 0.7)),
+			Size = UDim2.fromOffset(40, 40),
+			Text = "✦",
+			TextSize = rng:NextInteger(22, 40),
+			Font = Theme.font.title,
+			TextColor3 = Color3.fromRGB(255, 250, 210),
+			TextTransparency = 1,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 52,
+			textStroke = false,
+		}, holder)
+		local delayTime = rng:NextNumber(0, seconds * 0.6)
+		task.delay(delayTime, function()
+			if star.Parent == nil then
+				return
+			end
+			local tween = TweenService:Create(star, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, true), {
+				TextTransparency = 0,
+				Rotation = 45,
+			})
+			tween:Play()
+		end)
+	end
+	task.delay(seconds * 1.2 + 0.2, function()
+		holder:Destroy()
+	end)
 end
 
 return Kit
