@@ -254,3 +254,24 @@ Viele Robux-Angebote (Designer-Entscheid 07.12.2026). Doku `docs/systeme/Monetiz
 | Profil | `extra.Shop.rebirthSkips` (Zahl), Trank-Einträge `LuckPotionX5`, `LuckPotionX10`, `MaxLuck`, Trophäe `MeteorNuke` | keine neue Schema-Version |
 | Client | `ShopFxController/` (Banner 40, Meteor 41, Versteinern; Tag `DinoModel`), `MenuController/BoostHud.luau` (14), `BoostInfo.luau`, Shop-Reiter | nur Anzeige; Meteor/Versteinern ändert nichts am Server |
 | `Config/Sounds` | `shopOpen`, `serverLuckAnnounce`, `meteorFall`, `meteorImpact`, `dinoPetrify`, `dinoRevive`, `boostStart`, `boostEnd` | leer = stumm |
+
+# Ergänzungen mega fast-paced (08.12.2026)
+
+Designer-Vorgabe „mega fast-paced": erster Rebirth nach höchstens 15 Min., 12 Etappen (4 Welten × I/II/III),
+Glück stapelt prozentual, Rebirth mit einem Druck. Doku `docs/systeme/Rebirth.md`, Zahlen `docs/balancing.md` 17.
+
+## Verträge
+
+| Wer | Was | Hinweis |
+|---|---|---|
+| `Config/Rebirth` | `getLuckFactor(r) = (1 + luckFactorPerRebirth) ^ r` (0,25); `requiredWorld = "Eiszeit_3"`; Preis 150 × (1 + 0,3 r) × 1,08^r; `confirm.holdSeconds = 0`, `confirm.tokenSeconds` entfernt; Texte `buttonReadyLabel`, `hudReadyLabel`, `giftHint` neu, `confirmLabel`/`confirmClickLabel` entfernt | Rebirth lädt Luck/Worlds weiterhin nicht |
+| `Config/Luck` | `luckPerDraw` (10), `capMaxFactor` (5), `capFor(r) = maxEarnedLuck × min((1 + capPerRebirth)^r, capMaxFactor)`; `getEarnedLuck(wins, r, draws?)` OHNE F; `drawsForCap(r)`; `isCapReached(wins, r, draws?)`; Eingabe `luckDraws?` in `Luck.compute`; `formatOneIn(p, capped?)`, `cappedSuffix`, `cappedRarities(luck, extra?)`; Secret-Deckel 0,001 -> 0,00025 | F wirkt genau einmal (Faktor im Produkt) |
+| `Config/Worlds` | Etappen: `startStage`, `stages`, `stageOrder`, `stageBonus`, `isStage`, `getStage`, `stageIndexOf`, `stagesOf`, `worldOf`, `toStage`, `stageName`, `getPool`, `getHomeStage(id, parents?)`, `getStageBonus`, `getStageStatFactor`, `roundThreshold`, `getThreshold(id, rebirths?)`, `reachedBy(luck, rebirths?)`, `bestStage(unlocked, world)`, `unlockedWorlds`, `lockedText(id, rebirths?)`; `Worlds.thresholds` entfernt | Welt-ID in Listen/Abfragen = Etappe I |
+| `Shared.Data` | `getStageStatFactor(id)`: Bonus^(1/3) der Heim-Etappe (Hybride: höchste Eltern-Etappe), 1 bei Fehlern | `getCombatRating` unverändert (ohne Bonus) |
+| `Config/Leveling` | `computeStats(base, level, fossil, variant, stageFactor?)`; `getStats` rechnet den Etappen-Faktor ein | Fighters (Ersatzweg) und Matchmaking-Stärke ebenso |
+| `Data` (Server) | `addLuckDraws(player, count)`, `addRebirthGifts(player, uids)`; `RebirthSpec` mit `minEarnedLuck`, `luckPerWin`, `luckPerDraw`, `rarityOf?`, `mailboxMax?` (ersetzt `minLuckWins`); `RebirthResult.giftsReturned`, `giftsLost`; `Data.rebirth` meldet zusätzlich `mailbox` | `ProfileChanged "rebirth"` feuert bei jedem Zug |
+| Profil | `rebirth.draws`, `rebirth.gifts`; `worlds.unlocked` mit Etappen-IDs; Briefkasten-Eintrag `returned?` | keine neue Schema-Version (reconcile) |
+| `RebirthService` | Remote `Request` (Func) ersetzt `Prepare`/`Confirm`; State-Felder `luckDraws`, `drawsForCap`, `luckPerWin`, `luckPerDraw`, `ready`, `giftCount`, `giftHint`, `buttonLabel`; `worlds` = 12 Etappen; `WorldUnlocked` mit `stageId`, `stage`, `worldName`; Attribut `RebirthReady`; `WorldsUnlocked` = Etappen-IDs | Gratis-Dinos zurück in den Briefkasten, danach `PlaytimeService.claim(player, "mailbox")` |
+| `DrawService` | Pools pro Etappe; `portalId` = Etappe oder Welt (höchste offene Etappe); `Result.stage`, `stageName`; Odds `stage*`, `capped`; Glücks-Zug pro Zug; `LuckUpdate.luckDraws`, `luckPerDraw`, `luckPerWin` ohne F | Packs zählen nicht als Glücks-Zug |
+| `PlaytimeService` | Arten aus offenen Etappen; merkt Gratis-Dinos (`Data.addRebirthGifts`), `returned`-Einträge nicht; `returned`-Einträge eigener Schlüssel | Belohnungen unverändert |
+| Client | Rebirth-Fenster ein Druck, HUD „Rebirth bereit!", Etappen-Tabs im Portal-Fenster, Lobby-Schilder mit Rebirth-Zahl | STUDIO-TEST-Marken in den Dateien |

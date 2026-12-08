@@ -2,26 +2,33 @@
 --[[
 	RebirthService – Rebirth für das ganze Konto und Welten-Aufstieg (Designer-Entscheid 07.12.2026).
 
-	Der SERVER entscheidet alles. Der Client zeigt nur an und schickt Wünsche (Prepare, Confirm).
+	Der SERVER entscheidet alles. Der Client zeigt nur an und schickt Wünsche (Request).
 	Konfig: src/shared/Config/Rebirth.luau (Preis, Faktor, Trophäen, Texte) und src/shared/Config/Worlds.luau
-	(Reihenfolge und Glück-Schwellen). Doku: docs/systeme/Rebirth.md.
+	(Welten, Etappen und Glück-Schwellen). Doku: docs/systeme/Rebirth.md.
 
-	Welten:
-	- Welten-Glück = dauerhaftes Glück aus Luck.compute (`permanent`: Basis + Siege + Begleiter, mit Rebirth-Faktor,
-	  ohne Serie/Gamepass/Trank/Event; Worlds.countTemporaryBoosts).
-	- Geprüft wird beim Laden (bestehende Spielstände bekommen sofort alle erreichten Welten, Grund "migration"),
-	  bei Data.ProfileChanged ("battle", "companions", "dinos") und alle Worlds.checkIntervalSeconds.
-	- Freischalten über Data.unlockWorlds (unteilbar). DrawService lässt nur offene Portale zu.
+	Welten und Etappen (mega fast-paced 08.12.2026: 4 Welten × 3 Etappen):
+	- Welten-Glück = dauerhaftes Glück aus Luck.compute (`permanent`: (Basis + Siege + Züge + Begleiter) × Rebirth-
+	  Faktor, ohne Serie/Gamepass/Trank/Event; Worlds.countTemporaryBoosts).
+	- Schwellen skalieren mit dem Rebirth (Worlds.getThreshold(id, rebirths)).
+	- Geprüft wird beim Laden (bestehende Spielstände bekommen sofort alle erreichten Etappen, Grund "migration"),
+	  bei Data.ProfileChanged ("battle", "rebirth" = Züge, "companions", "dinos") und alle
+	  Worlds.checkIntervalSeconds.
+	- Freischalten über Data.unlockWorlds (unteilbar). DrawService lässt nur offene Etappen zu.
 
 	Rebirth (RebirthService.rebirth):
-	- Bedingungen: Eiszeit offen, Glück-Deckel erreicht (Luck.isCapReached), Preis bezahlbar.
-	- Abgelehnt während Kampf, Handel (auch vorbereitet) und Ziehung/Auto Open.
-	- Ablauf: Prepare gibt ein Einmal-Token (Rebirth.confirm.tokenSeconds), Confirm(token) führt aus. Das Token
-	  wird beim ersten Confirm verbraucht (Doppelklick-Schutz), dazu eine Sperre pro Spieler und ein Mindestabstand.
+	- Bedingungen: Rebirth.requiredWorld offen (Eiszeit III), Glück-Deckel erreicht (Siege und Züge,
+	  Luck.isCapReached), Preis bezahlbar.
+	- Abgelehnt während Kampf, Handel (auch vorbereitet) und Ziehung/Auto Open (klare Meldung).
+	- mega fast-paced 08.12.2026: EIN Druck. Remote Request führt sofort aus (kein Halten, kein zweiter Dialog,
+	  kein Token mehr). Schutz gegen Doppelklick/Spam: Rate-Limit 1/s, Sperre pro Spieler (busy), Mindestabstand
+	  Rebirth.confirm.cooldownSeconds nach einem Rebirth und expectedCount im Profil-Schritt (stale).
 	- Ausführung OHNE Warten: alle Prüfungen und Data.rebirth (ein unteilbarer ProfileOps-Schritt) laufen im selben
 	  Thread-Abschnitt. Scheitert etwas, ist nichts geändert. Danach sofort speichern (Data.saveNow im eigenen Thread).
 	- Begleiter-Modelle, Park und Inventar bauen sich über Data.ProfileChanged ("companions", "park", "dinos") ab.
-	- Briefkasten (profile.mailbox) bleibt unangetastet: Dinos darin werden nach dem Rebirth abgeholt.
+	- Briefkasten (profile.mailbox) bleibt: Dinos darin werden nach dem Rebirth abgeholt. Gratis-Dinos aus der
+	  Spielzeit, die man in diesem Durchgang bekommen hat und noch besitzt (profile.rebirth.gifts), kommen zurück in
+	  den Briefkasten (Einträge mit returned = true) und werden gleich nach dem Rebirth wieder ausgeliefert
+	  (PlaytimeService.claim(player, "mailbox"); Art neu aus Trias I, Level 1). Sie überleben genau EINEN Rebirth.
 
 	Öffentliche Funktionen (Vertrag docs/SCHNITTSTELLEN.md, "Ergänzungen Rebirth (07.12.2026)"):
 	  RebirthService.canRebirth(player): (boolean, string?)         Code aus Rebirth.messages
@@ -32,11 +39,12 @@
 	  RebirthService.getWorldLuck(player): number
 	  RebirthService.checkWorlds(player)                            sofort prüfen (z. B. nach einem Sieg)
 
-	Remotes (System "Rebirth", über Shared.Net): State (S->C), GetState (Func), Prepare (Func), Confirm (Func),
-	Done (S->C), WorldUnlocked (S->C). Spieler-Attribute: Rebirths, RebirthFactor, WorldsUnlocked, WorldLuck.
+	Remotes (System "Rebirth", über Shared.Net): State (S->C), GetState (Func), Request (Func, mega fast-paced
+	08.12.2026; ersetzt Prepare/Confirm), Done (S->C), WorldUnlocked (S->C).
+	Spieler-Attribute: Rebirths, RebirthFactor, WorldsUnlocked (Etappen-IDs), WorldLuck, RebirthReady (Bedingungen
+	erfüllt, für den leuchtenden HUD-Knopf "Rebirth bereit!").
 ]]
 
-local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -47,6 +55,7 @@ local Config: any = require(ConfigFolder :: ModuleScript)
 -- Nicht in Config/init.luau eingetragen (Ordnerregel): direkt laden.
 local Rebirth: any = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
 local Worlds: any = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
+local PlaytimeRewards: any = require(ConfigFolder:WaitForChild("PlaytimeRewards") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 -- Spielstand-Dienst. Startet sich beim ersten require selbst.
 local Data: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
@@ -67,9 +76,6 @@ local RebirthService = {}
 type PlayerState = {
 	--- true, solange ein Rebirth läuft (Sperre pro Spieler).
 	busy: boolean,
-	--- Einmal-Token aus Prepare und sein Ablauf (os.clock()).
-	token: string?,
-	tokenExpiresAt: number,
 	--- os.clock() des letzten Rebirths (Mindestabstand).
 	lastRebirthAt: number,
 	--- Kennung des zuletzt geschickten Zustands.
@@ -131,8 +137,6 @@ local function ensureState(player: Player): PlayerState
 	if state == nil then
 		state = {
 			busy = false,
-			token = nil,
-			tokenExpiresAt = 0,
 			lastRebirthAt = -math.huge,
 			lastSignature = nil,
 			scheduled = false,
@@ -162,6 +166,43 @@ local function luckWinsOf(profile: any): number
 	return math.max(math.floor(finite(if type(battle) == "table" then battle.luckWins else 0, 0)), 0)
 end
 
+--- mega fast-paced 08.12.2026: Glücks-Züge im laufenden Durchgang (profile.rebirth.draws).
+local function luckDrawsOf(profile: any): number
+	local record = profile.rebirth
+	return math.max(math.floor(finite(if type(record) == "table" then record.draws else 0, 0)), 0)
+end
+
+--- Name einer Welt (Portal) oder Etappe ("Jura II").
+local function stageLabel(id: string): string
+	if Worlds.isStage(id) then
+		return Worlds.stageName(id)
+	end
+	return portalName(id)
+end
+
+--- mega fast-paced 08.12.2026: Gratis-Dinos dieses Durchgangs, die man noch besitzt (kommen beim Rebirth zurück).
+local function giftCountOf(profile: any): number
+	local record = profile.rebirth
+	local gifts = if type(record) == "table" then record.gifts else nil
+	if type(gifts) ~= "table" or type(profile.dinos) ~= "table" then
+		return 0
+	end
+	local count = 0
+	for _, uid in gifts do
+		local dino = if type(uid) == "string" then profile.dinos[uid] else nil
+		if type(dino) == "table" and not dino.isHybrid then
+			count += 1
+		end
+	end
+	return count
+end
+
+--- Seltenheit einer Art (für die Rückgabe der Gratis-Dinos).
+local function rarityOfDino(dinoId: string): string?
+	local def = Config.Dinos.get(dinoId)
+	return if def then def.rarity else nil
+end
+
 --- Begleiter-Glück ohne Rebirth-Faktor (CompanionService liest nur das Profil, wartet nicht).
 local function companionLuckOf(player: Player): number
 	return math.clamp(finite(callService("CompanionService", "getLuckBonus", 0, player), 0), 0, Luck.maxCompanionLuck)
@@ -178,6 +219,7 @@ local function computeWorldLuck(player: Player, profile: any): number
 	end
 	local result = Luck.compute({
 		totalWins = luckWinsOf(profile),
+		luckDraws = luckDrawsOf(profile),
 		rebirths = countOf(profile),
 		streak = 0,
 		companionLuck = companionLuckOf(player),
@@ -206,7 +248,7 @@ end
 -- Attribute (HUD und Lobby lesen sie ohne Remote)
 ---------------------------------------------------------------------------
 
-local function setAttributes(player: Player, profile: any, worldLuck: number?)
+local function setAttributes(player: Player, profile: any, worldLuck: number?, ready: boolean?)
 	if player.Parent ~= Players then
 		return
 	end
@@ -216,6 +258,11 @@ local function setAttributes(player: Player, profile: any, worldLuck: number?)
 	player:SetAttribute("WorldsUnlocked", Worlds.encode(Worlds.unlockedInProfile(profile)))
 	if worldLuck ~= nil then
 		player:SetAttribute("WorldLuck", math.floor(worldLuck))
+	end
+	if ready ~= nil then
+		-- mega fast-paced 08.12.2026: HUD-Knopf "Rebirth bereit!" (Bedingungen erfüllt; Kampf/Handel/Ziehung
+		-- sperren erst beim Druck, mit Meldung).
+		player:SetAttribute("RebirthReady", ready)
 	end
 end
 
@@ -248,7 +295,9 @@ type Evaluation = {
 	cap: number,
 	earned: number,
 	luckWins: number,
+	luckDraws: number,
 	winsForCap: number,
+	drawsForCap: number,
 	price: number,
 	currency: number,
 	worldOk: boolean,
@@ -300,6 +349,7 @@ end
 local function evaluate(profile: any, player: Player?): Evaluation
 	local count = countOf(profile)
 	local luckWins = luckWinsOf(profile)
+	local luckDraws = luckDrawsOf(profile)
 	local required = Rebirth.requiredWorld
 	local worldOk = true
 	if Worlds.enabled and type(required) == "string" and required ~= "" then
@@ -315,13 +365,15 @@ local function evaluate(profile: any, player: Player?): Evaluation
 		count = count,
 		factor = Rebirth.getLuckFactor(count),
 		cap = Luck.capFor(count),
-		earned = Luck.getEarnedLuck(luckWins, count),
+		earned = Luck.getEarnedLuck(luckWins, count, luckDraws),
 		luckWins = luckWins,
+		luckDraws = luckDraws,
 		winsForCap = Luck.winsForCap(count),
+		drawsForCap = Luck.drawsForCap(count),
 		price = price,
 		currency = currency,
 		worldOk = worldOk,
-		capOk = Luck.isCapReached(luckWins, count),
+		capOk = Luck.isCapReached(luckWins, count, luckDraws),
 		priceOk = currency >= price,
 		maxOk = count < Rebirth.maxCount,
 	}
@@ -385,29 +437,37 @@ local function buildState(player: Player): { [string]: any }?
 	local nextCap = Luck.capFor(e.count + 1)
 	local reason = rejectReason(player, profile)
 
+	-- mega fast-paced 08.12.2026: Etappen statt Welten (Liste `worlds` behält ihren Namen für den Client;
+	-- jeder Eintrag ist eine Etappe mit Welt und Nummer). Schwellen mit der Rebirth-Zahl.
 	local worlds: { any } = {}
-	for index, id in Worlds.order do
-		local threshold = Worlds.getThreshold(id)
+	for index, id in Worlds.stageOrder do
+		local def = Worlds.getStage(id)
+		local threshold = Worlds.getThreshold(id, e.count)
 		table.insert(worlds, {
 			id = id,
-			name = portalName(id),
+			name = Worlds.stageName(id),
+			world = if def then def.world else id,
+			worldName = portalName(if def then def.world else id),
+			stage = if def then def.stage else 1,
 			order = index,
 			threshold = threshold,
 			thresholdText = Luck.formatInteger(threshold),
 			unlocked = Worlds.isUnlocked(unlocked, id),
-			lockedText = Worlds.lockedText(id),
+			lockedText = Worlds.lockedText(id, e.count),
 		})
 	end
 	local nextWorldId = Worlds.nextLocked(unlocked)
 	local nextWorldText = if nextWorldId
 		then Worlds.fill(Worlds.texts.nextWorld, {
-			portal = portalName(nextWorldId),
-			luck = Luck.formatInteger(Worlds.getThreshold(nextWorldId)),
+			portal = stageLabel(nextWorldId),
+			luck = Luck.formatInteger(Worlds.getThreshold(nextWorldId, e.count)),
 		})
 		else Worlds.texts.allOpen
 
 	local required = Rebirth.requiredWorld
-	local requiredThreshold = if type(required) == "string" and required ~= "" then Worlds.getThreshold(required) else 0
+	local requiredThreshold = if type(required) == "string" and required ~= ""
+		then Worlds.getThreshold(required, e.count)
+		else 0
 	local worldProgress = if e.worldOk or requiredThreshold <= 0 then 1 else math.clamp(worldLuck / requiredThreshold, 0, 1)
 	local priceProgress = if e.price <= 0 then 1 else math.clamp(e.currency / e.price, 0, 1)
 
@@ -426,7 +486,7 @@ local function buildState(player: Player): { [string]: any }?
 			label = Rebirth.texts.conditionCap,
 			met = e.capOk,
 			progress = if e.cap <= 0 then 1 else math.clamp(e.earned / e.cap, 0, 1),
-			text = `{Luck.formatInteger(e.earned)} / {Luck.formatInteger(e.cap)} Glück ({math.min(e.luckWins, e.winsForCap)} / {e.winsForCap} Siege)`,
+			text = `{Luck.formatInteger(e.earned)} / {Luck.formatInteger(e.cap)} Glück (aus Siegen und Zügen)`,
 		},
 		{
 			id = "price",
@@ -439,6 +499,7 @@ local function buildState(player: Player): { [string]: any }?
 
 	local nextFactorText = Luck.formatMultiplier(nextFactor)
 	local nextCapText = Luck.formatInteger(nextCap)
+	local giftCount = giftCountOf(profile)
 	return {
 		loaded = true,
 		enabled = Rebirth.enabled == true,
@@ -456,6 +517,12 @@ local function buildState(player: Player): { [string]: any }?
 		earnedText = Luck.formatInteger(e.earned),
 		luckWins = e.luckWins,
 		winsForCap = e.winsForCap,
+		-- mega fast-paced 08.12.2026: Züge zählen mit
+		luckDraws = e.luckDraws,
+		drawsForCap = e.drawsForCap,
+		luckPerWin = Luck.luckPerWin,
+		luckPerDraw = Luck.luckPerDraw,
+		ready = e.maxOk and e.worldOk and e.capOk and e.priceOk,
 		worldLuck = worldLuck,
 		worldLuckText = Luck.formatInteger(worldLuck),
 		price = e.price,
@@ -476,10 +543,15 @@ local function buildState(player: Player): { [string]: any }?
 		nextWorldText = nextWorldText,
 		dinoCount = dinoCount(player),
 		mailboxDinos = mailboxDinos(profile),
+		-- mega fast-paced 08.12.2026: Gratis-Dinos, die beim Rebirth in den Briefkasten zurückgehen
+		giftCount = giftCount,
+		giftHint = if giftCount > 0 then Rebirth.fill(Rebirth.texts.giftHint, { count = giftCount }) else nil,
 		loses = table.clone(Rebirth.texts.loses),
 		keeps = table.clone(Rebirth.texts.keeps),
 		gains = fillGains(nextFactorText, nextCapText),
+		-- ein Druck: kein Halten mehr (0); der Knopf zeigt buttonLabel
 		holdSeconds = Rebirth.confirm.holdSeconds,
+		buttonLabel = Rebirth.fill(Rebirth.texts.buttonReadyLabel, { factor = nextFactorText }),
 	}
 end
 
@@ -502,6 +574,9 @@ local function signatureOf(payload: { [string]: any }): string
 		tostring(payload.dinoCount),
 		tostring(payload.mailboxDinos),
 		tostring(payload.nextWorld),
+		tostring(payload.luckDraws),
+		tostring(payload.giftCount),
+		tostring(payload.ready),
 	}
 	for _, world in payload.worlds do
 		table.insert(parts, if world.unlocked then "1" else "0")
@@ -525,7 +600,7 @@ local function sendState(player: Player, force: boolean?)
 	end
 	local profile = Data.getProfile(player)
 	if profile ~= nil then
-		setAttributes(player, profile, payload.worldLuck)
+		setAttributes(player, profile, payload.worldLuck, payload.ready == true)
 	end
 	local signature = signatureOf(payload)
 	if force or signature ~= state.lastSignature then
@@ -538,7 +613,9 @@ end
 -- Welten freischalten
 ---------------------------------------------------------------------------
 
---- Prüft, ob neue Welten erreicht sind, und schaltet sie frei. reason: "luck" | "migration".
+--- Prüft, ob neue Etappen erreicht sind, und schaltet sie frei. reason: "luck" | "migration".
+--- mega fast-paced 08.12.2026: Schwellen mit der Rebirth-Zahl; Meldung "Neue Welt offen!" für Etappe I,
+--- "Neue Etappe offen!" für II und III.
 local function checkWorlds(player: Player, reason: string)
 	if not Worlds.enabled then
 		return
@@ -554,8 +631,9 @@ local function checkWorlds(player: Player, reason: string)
 		return
 	end
 	local current = Worlds.unlockedInProfile(profile)
+	local rebirths = countOf(profile)
 	local newIds: { string } = {}
-	for _, id in Worlds.reachedBy(worldLuck) do
+	for _, id in Worlds.reachedBy(worldLuck, rebirths) do
 		if not Worlds.isUnlocked(current, id) then
 			table.insert(newIds, id)
 		end
@@ -576,35 +654,47 @@ local function checkWorlds(player: Player, reason: string)
 		return
 	end
 
-	local function payloadFor(id: string, body: string): { [string]: any }
-		local threshold = Worlds.getThreshold(id)
+	local function payloadFor(id: string, title: string, body: string): { [string]: any }
+		local threshold = Worlds.getThreshold(id, rebirths)
+		local def = Worlds.getStage(id)
+		local worldId = Worlds.worldOf(id)
 		return {
-			portalId = id,
-			name = portalName(id),
+			-- portalId = Welt (Lobby-Portal), stageId = Etappe (mega fast-paced 08.12.2026)
+			portalId = worldId,
+			stageId = id,
+			stage = if def then def.stage else 1,
+			name = stageLabel(id),
+			worldName = portalName(worldId),
 			threshold = threshold,
 			thresholdText = Luck.formatInteger(threshold),
 			reason = reason,
-			title = Worlds.texts.unlockedTitle,
+			title = title,
 			body = body,
 			unlocked = unlockedNow,
 		}
 	end
 
 	if reason == "migration" then
-		-- Bestehender Spielstand: EIN Hinweis mit allen offenen Welten.
+		-- Bestehender Spielstand: EIN Hinweis mit allen offenen Etappen.
 		local names: { string } = {}
 		for _, id in unlockedNow do
-			table.insert(names, portalName(id))
+			table.insert(names, stageLabel(id))
 		end
 		local body = Worlds.fill(Worlds.texts.migratedBody, { list = table.concat(names, ", ") })
-		remotes.WorldUnlocked:FireClient(player, payloadFor(newIds[#newIds], body))
+		remotes.WorldUnlocked:FireClient(player, payloadFor(newIds[#newIds], Worlds.texts.unlockedTitle, body))
 	else
 		for _, id in newIds do
-			local body = Worlds.fill(Worlds.texts.unlockedBody, { portal = portalName(id) })
-			remotes.WorldUnlocked:FireClient(player, payloadFor(id, body))
+			local def = Worlds.getStage(id)
+			if def == nil or def.stage == 1 then
+				local body = Worlds.fill(Worlds.texts.unlockedBody, { portal = portalName(Worlds.worldOf(id)) })
+				remotes.WorldUnlocked:FireClient(player, payloadFor(id, Worlds.texts.unlockedTitle, body))
+			else
+				local body = Worlds.fill(Worlds.texts.stageUnlockedBody, { stage = stageLabel(id) })
+				remotes.WorldUnlocked:FireClient(player, payloadFor(id, Worlds.texts.stageUnlockedTitle, body))
+			end
 		end
 	end
-	print(`[RebirthService] {player.Name}: Welt(en) offen {table.concat(newIds, ", ")} ({reason}, Welten-Glück {math.floor(worldLuck)})`)
+	print(`[RebirthService] {player.Name}: Etappe(n) offen {table.concat(newIds, ", ")} ({reason}, Welten-Glück {math.floor(worldLuck)})`)
 end
 
 function RebirthService.checkWorlds(player: Player)
@@ -626,7 +716,7 @@ end
 function RebirthService.getUnlockedPortals(player: Player): { string }
 	local profile = Data.getProfile(player)
 	if profile == nil then
-		return { Worlds.startWorld }
+		return { Worlds.startStage }
 	end
 	return Worlds.unlockedInProfile(profile)
 end
@@ -671,7 +761,8 @@ end
 ---------------------------------------------------------------------------
 
 --[[
-	Führt den Rebirth aus (ohne Bestätigung; die Remotes Prepare/Confirm sichern den Client-Weg ab).
+	Führt den Rebirth aus (ein Druck: Remote Request ruft das direkt; Schutz über busy, Mindestabstand und
+	expectedCount).
 	Rückgabe: (true, nil, { count, price, removed, trophyId?, trophyName? }) oder (false, Code).
 	Alles zwischen den Prüfungen und Data.rebirth wartet NICHT (unteilbar).
 ]]
@@ -704,15 +795,24 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		local required = Rebirth.requiredWorld
 		-- Shop-Ausbau 08.12.2026: echter Preis (Rabatt-Gamepass oder Rebirth-Skip), im selben Schritt verbraucht
 		local e = evaluate(profile, player)
+		local requiredStage = if Worlds.enabled and type(required) == "string" and required ~= ""
+			then Worlds.toStage(required)
+			else nil
 		local spec = {
 			expectedCount = count,
 			price = e.price,
-			minLuckWins = Luck.winsForCap(count),
-			requiredWorld = if Worlds.enabled and type(required) == "string" and required ~= "" then required else nil,
-			startWorld = Worlds.startWorld,
+			-- mega fast-paced 08.12.2026: Deckel über Siege und Züge
+			minEarnedLuck = Luck.capFor(count),
+			luckPerWin = Luck.luckPerWin,
+			luckPerDraw = Luck.luckPerDraw,
+			requiredWorld = requiredStage,
+			startWorld = Worlds.startStage,
 			maxCount = Rebirth.maxCount,
 			trophyId = trophyId,
 			statKey = Rebirth.statKey,
+			-- Gratis-Dinos des Durchgangs zurück in den Briefkasten
+			rarityOf = rarityOfDino,
+			mailboxMax = math.max(math.floor(finite(PlaytimeRewards.mailboxMax, 50)), 1),
 		}
 		local rebirthOk, rebirthCode, rebirthResult = Data.rebirth(player, spec)
 		if rebirthOk and e.useSkip then
@@ -735,17 +835,18 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 	end
 
 	state.lastRebirthAt = os.clock()
-	state.token = nil
 	local newCount = result.count
 	local trophyId, trophyName = Rebirth.trophyFor(newCount)
+	local giftsReturned = math.max(math.floor(finite(result.giftsReturned, 0)), 0)
 	print(
-		`[RebirthService] {player.Name}: Rebirth {newCount} (Preis {result.price}, {result.removed} Dinos entfernt)`
+		`[RebirthService] {player.Name}: Rebirth {newCount} (Preis {result.price}, {result.removed} Dinos entfernt, {giftsReturned} Gratis-Dinos zurück in den Briefkasten)`
 	)
 
 	-- Sofort speichern (eigener Thread; Data.saveNow wartet). Der Rebirth ist schon im Profil, das nächste
 	-- Speichern schreibt ihn als Ganzes (ein Schlüssel, ein UpdateAsync).
 	-- STUDIO-TEST: Rebirth, dann sofort Spiel verlassen und neu beitreten: Rebirth-Zähler, leeres Inventar,
-	-- Fossilien minus Preis, nur Trias offen; Briefkasten-Dinos sind noch da und lassen sich abholen.
+	-- Fossilien minus Preis, nur Trias I offen; Briefkasten-Dinos sind noch da und lassen sich abholen;
+	-- Gratis-Dinos aus der Spielzeit kamen zurück (Briefkasten oder schon im Inventar).
 	task.spawn(function()
 		local saved, err = Data.saveNow(player)
 		if not saved then
@@ -779,6 +880,13 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 	-- Glück und Zieh-Zustand neu an den Client (DrawService hört auch auf ProfileChanged "battle").
 	callService("DrawService", "refreshPlayer", nil, player)
 	task.spawn(sendState, player, true)
+	-- mega fast-paced 08.12.2026: zurückgelegte Gratis-Dinos (und alles andere im Briefkasten) gleich abholen.
+	-- PlaytimeService.claim wartet nie; eigener Thread, damit ein Fehler den Rebirth nicht stört.
+	-- STUDIO-TEST: Gratis-Dino (z. B. Seltener nach 3 Min.) abholen, Rebirth: Dino ist danach wieder im Inventar
+	-- (andere Art aus Trias I möglich, Level 1); beim nächsten Rebirth ist er weg (überlebt genau einen).
+	task.spawn(function()
+		callService("PlaytimeService", "claim", nil, player, "mailbox")
+	end)
 
 	return true, nil, {
 		count = newCount,
@@ -786,6 +894,7 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		removed = result.removed,
 		trophyId = donePayload.trophyId,
 		trophyName = donePayload.trophyName,
+		giftsReturned = giftsReturned,
 	}
 end
 
@@ -800,45 +909,19 @@ local function handleGetState(player: Player): any
 	return buildState(player)
 end
 
-local function handlePrepare(player: Player): any
-	if not Net.rateLimit(player, "Rebirth.Prepare", 2) then
+--[[
+	mega fast-paced 08.12.2026: EIN Druck (ersetzt Prepare/Confirm). Führt sofort aus.
+	Schutz: Rate-Limit 1 pro Sekunde, Sperre pro Spieler (busy), Mindestabstand nach einem Rebirth
+	(Rebirth.confirm.cooldownSeconds, Code "tooFast") und expectedCount im Profil-Schritt.
+	Antwort: { ok = true, count, giftsReturned } oder { ok = false, code, message }.
+]]
+local function handleRequest(player: Player): any
+	if not Net.rateLimit(player, "Rebirth.Request", 1) then
 		return { ok = false, code = "tooFast", message = message("tooFast") }
 	end
 	local state = states[player]
 	if state == nil then
 		return { ok = false, code = "notLoaded", message = message("notLoaded") }
-	end
-	local canDo, code = RebirthService.canRebirth(player)
-	if not canDo then
-		local reason = code or "failed"
-		return { ok = false, code = reason, message = message(reason) }
-	end
-	local token = HttpService:GenerateGUID(false)
-	state.token = token
-	state.tokenExpiresAt = os.clock() + Rebirth.confirm.tokenSeconds
-	return {
-		ok = true,
-		token = token,
-		expiresIn = Rebirth.confirm.tokenSeconds,
-		holdSeconds = Rebirth.confirm.holdSeconds,
-	}
-end
-
-local function handleConfirm(player: Player, token: any): any
-	if not Net.rateLimit(player, "Rebirth.Confirm", 1) then
-		return { ok = false, code = "tooFast", message = message("tooFast") }
-	end
-	local state = states[player]
-	if state == nil then
-		return { ok = false, code = "notLoaded", message = message("notLoaded") }
-	end
-	if type(token) ~= "string" or #token > 64 or state.token == nil or token ~= state.token then
-		return { ok = false, code = "tokenInvalid", message = message("tokenInvalid") }
-	end
-	-- Token sofort verbrauchen (zweiter Klick mit demselben Token = ungültig).
-	state.token = nil
-	if os.clock() > state.tokenExpiresAt then
-		return { ok = false, code = "tokenExpired", message = message("tokenExpired") }
 	end
 	local ok, code, result = RebirthService.rebirth(player)
 	if not ok then
@@ -846,7 +929,11 @@ local function handleConfirm(player: Player, token: any): any
 		task.spawn(sendState, player, true)
 		return { ok = false, code = reason, message = message(reason) }
 	end
-	return { ok = true, count = if result then result.count else nil }
+	return {
+		ok = true,
+		count = if result then result.count else nil,
+		giftsReturned = if result then result.giftsReturned else nil,
+	}
 end
 
 ---------------------------------------------------------------------------
@@ -878,16 +965,14 @@ end
 function RebirthService:Init()
 	remotes.State = Net.event(SYSTEM, "State")
 	remotes.GetState = Net.func(SYSTEM, "GetState")
-	remotes.Prepare = Net.func(SYSTEM, "Prepare")
-	remotes.Confirm = Net.func(SYSTEM, "Confirm")
+	remotes.Request = Net.func(SYSTEM, "Request")
 	remotes.Done = Net.event(SYSTEM, "Done")
 	remotes.WorldUnlocked = Net.event(SYSTEM, "WorldUnlocked")
 end
 
 function RebirthService:Start()
 	remotes.GetState.OnServerInvoke = handleGetState
-	remotes.Prepare.OnServerInvoke = handlePrepare
-	remotes.Confirm.OnServerInvoke = handleConfirm
+	remotes.Request.OnServerInvoke = handleRequest
 
 	Players.PlayerAdded:Connect(function(player: Player)
 		ensureState(player)

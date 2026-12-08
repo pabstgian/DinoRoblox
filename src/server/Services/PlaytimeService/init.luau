@@ -332,6 +332,22 @@ local function getSpeciesPool(): { [string]: { [string]: { string } } }
 			add(portalId, id)
 		end
 	end
+	-- mega fast-paced 08.12.2026: Pools der Etappen (Heim-Arten + geliehene), wie DrawService.buildPools.
+	-- Limitierte Dinos mit Zusatz-Portal = Welt liegen in allen Etappen dieser Welt.
+	for _, stage in Worlds.stages do
+		for _, id in Worlds.getPool(stage.id) do
+			if Limited.isAvailable(id, now) then
+				add(stage.id, id)
+			end
+		end
+		for id in Limited.dinos do
+			for _, portalId in Limited.extraPortals(id, now) do
+				if portalId == stage.world or portalId == stage.id then
+					add(stage.id, id)
+				end
+			end
+		end
+	end
 	for _, byRarity in byPortal do
 		for _, list in byRarity do
 			table.sort(list)
@@ -354,7 +370,8 @@ local function candidatesFor(player: Player, rarityId: string): ({ string }, str
 	end
 	local pool = getSpeciesPool()
 	local profile = Data.getProfile(player)
-	local open: { string } = if profile then Worlds.unlockedInProfile(profile) else { Worlds.startWorld }
+	-- mega fast-paced 08.12.2026: offene ETAPPEN (Etappen-Pools); Arten aus den offenen Etappen.
+	local open: { string } = if profile then Worlds.unlockedInProfile(profile) else { Worlds.startStage }
 	-- Portale ausserhalb von Worlds.order (z. B. Event-Portal) gelten als offen.
 	for portalId in pool do
 		if Worlds.indexOf(portalId) == nil and table.find(open, portalId) == nil then
@@ -412,7 +429,9 @@ end
 ---------------------------------------------------------------------------
 
 local function entryKey(entry: any): string
-	return `{tostring(entry.kind)}|{tostring(entry.rarity or entry.potionId or entry.passKey or "")}`
+	-- mega fast-paced 08.12.2026: beim Rebirth zurückgelegte Gratis-Dinos (returned) bleiben ein eigener Eintrag
+	local returned = if entry.returned == true then "|returned" else ""
+	return `{tostring(entry.kind)}|{tostring(entry.rarity or entry.potionId or entry.passKey or "")}{returned}`
 end
 
 --- Shop-Ausbau 08.12.2026: `factor` = Gamepass "Spielzeit-Belohnungen ×2" (ganze Zahl >= 1): Dinos zählen
@@ -516,6 +535,14 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 				return delivered, if code == "inventoryFull" then "inventoryFull" else "failed"
 			end
 			delivered += 1
+			-- mega fast-paced 08.12.2026: Gratis-Dino merken (kommt beim nächsten Rebirth zurück in den Briefkasten).
+			-- Schon einmal zurückgekommene (returned) nicht wieder: sie überleben genau EINEN Rebirth.
+			if entry.returned ~= true then
+				local okGift, giftErr = pcall(Data.addRebirthGifts, player, { uid })
+				if not okGift then
+					warn(`[PlaytimeService] addRebirthGifts für {player.Name}: {giftErr}`)
+				end
+			end
 			table.insert(
 				messages,
 				text(if isNew == true then "gotDinoNew" else "gotDino", {

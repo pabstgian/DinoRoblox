@@ -10,23 +10,26 @@
 	(Kreis-Abhängigkeit).
 
 	Bedingungen (alle drei, geprüft vom SERVER im RebirthService):
-	  1. Die letzte Welt (requiredWorld = Eiszeit) ist offen (Config/Worlds.luau).
-	  2. Das erspielte Glück hat den Deckel der aktuellen Stufe erreicht: Luck.getEarnedLuck(luckWins, r) >= Luck.capFor(r).
+	  1. Die letzte Etappe (requiredWorld = Eiszeit III, "Eiszeit_3") ist offen (Config/Worlds.luau).
+	  2. Das erspielte Glück hat den Deckel der aktuellen Stufe erreicht:
+	     Luck.getEarnedLuck(luckWins, r, luckDraws) >= Luck.capFor(r) (Siege UND Züge, mega fast-paced 08.12.2026).
 	  3. Der Preis in Fossilien (Rebirth.getPrice(r)) ist bezahlt.
 
 	Zurückgesetzt: ALLE Dinos (Inventar, Team, Begleiter, Park; ohne Tresor, ohne Ausnahme für gekaufte oder
-	Secret-Dinos), damit alle Level, die Glücks-Siege (battle.luckWins), die Welten (zurück auf startWorld) und
-	die Siegesserie (battle.winStreak).
+	Secret-Dinos), damit alle Level, die Glücks-Siege (battle.luckWins), die Glücks-Züge (rebirth.draws), die
+	Welten (zurück auf Trias I, Worlds.startStage) und die Siegesserie (battle.winStreak).
+	Gratis-Dinos aus den Spielzeit-Belohnungen, die im laufenden Durchgang abgeholt wurden, gehen zurück in den
+	Briefkasten (mega fast-paced 08.12.2026, docs/systeme/Rebirth.md).
 	Bleibt: Lexikon, Fossilien minus Preis, Trophäen, Fossil-Trophäen, Gamepässe, Statistiken, Saison-Pass,
 	Inventar- und Begleiterplätze, Tränke, Briefkasten (mailbox, wird erst nach dem Rebirth abgeholt).
 
 	Belohnung NUR Glück (kein Stärke-Bonus, keine Sterne, kein Level-Maximum):
-	  - Rebirth-Faktor F = 1 + luckFactorPerRebirth × r  (Standard ×1,5 / ×2 / ×2,5 ...). F wirkt dauerhaft auf
-	    das Glück aus Siegen (jeder Sieg zählt F-fach) und auf das Begleiter-Glück. Die Basis (1) und die
-	    Zeit-Boni (Serie, Gamepass, Trank, Event) bleiben ohne Faktor. Formel: Config/Luck.luau (Luck.compute).
-	  - Höherer Deckel: Luck.capFor(r) = maxEarnedLuck × (1 + capPerRebirth × r).
-	  Weil der Faktor schneller wächst als der Deckel (0,5 > capPerRebirth), braucht jeder Durchgang weniger
-	  Siege: Siege bis Deckel = capFor(r) / (luckPerWin × F). Werte und Simulation: docs/balancing.md 16.
+	  - Rebirth-Faktor F = (1 + luckFactorPerRebirth) ^ r (mega fast-paced 08.12.2026: prozentual, ×1,25 pro
+	    Rebirth). F wirkt GENAU EINMAL: als Faktor im Produkt von Luck.compute (auf das ganze Grundglück). Das Tempo
+	    bis zum Deckel (Glück pro Sieg/Zug) hat KEIN F mehr (vorher wirkte F vor dem Deckel doppelt).
+	  - Höherer Deckel: Luck.capFor(r) = maxEarnedLuck × min((1 + capPerRebirth) ^ r, capMaxFactor), auch prozentual.
+	  Weil das Tempo gleich bleibt und der Deckel wächst, dauert jeder Durchgang etwas länger (15 / 18 / 22 / 26 ...
+	  Min., höchstens ca. 75 Min.). Werte und Simulation: docs/balancing.md 17.
 
 	Ablauf und Netzwerk: docs/systeme/Rebirth.md.
 ]]
@@ -36,27 +39,31 @@ local Rebirth = {}
 --- false = Rebirth aus (Fenster zeigt "noch nicht verfügbar", Server lehnt ab).
 Rebirth.enabled = true
 
---- Rebirth-Faktor pro Rebirth (F = 1 + luckFactorPerRebirth × Anzahl). Designer-Entscheid: 0,5.
-Rebirth.luckFactorPerRebirth = 0.5
+--- Rebirth-Faktor pro Rebirth, PROZENTUAL: F = (1 + luckFactorPerRebirth) ^ Anzahl.
+--- mega fast-paced 08.12.2026 (Designer: "Glück soll sich prozentual stacken", Start-Vorschlag 0,5, "lieber kleiner
+--- und dafür viele Rebirths"): 0,5 -> 0,25 (×1,25 / ×1,56 / ×1,95 / ×2,44 ... ×9,3 nach 10 Rebirths).
+--- Mit 0,5 wäre das Glück nach 10 Rebirths ×58 (Mythisch und Secret schnell an ihren Deckeln). OFFEN, Standard
+--- aus der Simulation (docs/balancing.md 17).
+Rebirth.luckFactorPerRebirth = 0.25
 
---- Welt, die offen sein muss (letzte Welt). nil oder "" = keine Welten-Bedingung.
-Rebirth.requiredWorld = "Eiszeit"
+--- Etappe, die offen sein muss (letzte Etappe der letzten Welt, Config/Worlds.luau). Auch eine Welt-ID ist
+--- erlaubt (dann zählt deren Etappe I). nil oder "" = keine Welten-Bedingung.
+Rebirth.requiredWorld = "Eiszeit_3"
 
 --- Höchstzahl Rebirths (Schutz für Spielstand und Bestenliste). Danach ist kein Rebirth mehr möglich.
 Rebirth.maxCount = 999
 
 --- Preis in Fossilien (profile.currency) für den Rebirth Nummer count + 1:
 ---     Preis = base × (1 + linear × count) × growth ^ count, gerundet auf roundTo, höchstens max.
---- Standard: 5'000 / 5'500 / 6'000 / 6'500 ... (+500 pro Rebirth). OFFEN, Standard aus der Simulation
---- (docs/balancing.md 16): Der Preis bindet den Fossilien-Überschuss (Kurz-Spieler ohne Rebirth ~91'000 an Tag 90,
---- mit Rebirth ~1'500), bleibt für Kurz-Spieler bis zum 5. Rebirth unter dem Verdienst eines Durchgangs (jeder
---- Durchgang wird kürzer: 10 / 8,3 / 7,5 / 7 / 6,7 Tage). Stärkeres Wachstum (linear 0,2 oder growth 1,1)
---- macht Kurz-Durchgänge ab dem 4.–5. Rebirth wieder länger.
+--- mega fast-paced 08.12.2026 (docs/balancing.md 17): Der 1. Rebirth muss nach 15 Min. bezahlbar sein. Ein neuer
+--- Spieler verdient in 15 Min. rund 200–250 Fossilien (Verkauf doppelter Episch, 100 aus der Spielzeit-Belohnung
+--- nach 15 Min., Siege). Danach wächst der Preis moderat und bindet weiter einen Teil des Überschusses.
+--- Vorher 5'000 / 5'500 / 6'000 ... (Durchgänge von Tagen). OFFEN, Standard aus der Simulation.
 Rebirth.price = {
-	base = 5000,
-	linear = 0.1,
-	growth = 1,
-	roundTo = 500,
+	base = 150,
+	linear = 0.3,
+	growth = 1.08,
+	roundTo = 10,
 	max = 1000000000,
 }
 
@@ -71,13 +78,13 @@ Rebirth.firstTrophyName = "Wiedergeboren"
 --- Zähler in profile.stats (Statistik; der Rebirth selbst steht in profile.rebirth.count).
 Rebirth.statKey = "rebirths"
 
---- Bestätigung und Schutz gegen Doppelklicks.
+--- Auslösen und Schutz gegen Doppelklicks. mega fast-paced 08.12.2026 (Designer: "Rebirth mit einem Druck"):
+--- kein Halten, kein zweiter Dialog, kein Token mehr. Der Client ruft EIN Remote (Rebirth.Request). Der Server
+--- schützt mit der Sperre pro Spieler (busy), dem Mindestabstand und dem Remote-Limit (1 pro Sekunde).
 Rebirth.confirm = {
-	--- So lange muss der Knopf gehalten werden (Client). 0 = zweiter Klick statt Halten.
-	holdSeconds = 2,
-	--- So lange gilt ein Bestätigungs-Token vom Server (Prepare -> Confirm).
-	tokenSeconds = 30,
-	--- Mindestabstand zwischen zwei Rebirths desselben Spielers (Sekunden).
+	--- 0 = ein Druck (kein Halten). Bleibt als Feld, damit ältere Anzeigen nicht brechen.
+	holdSeconds = 0,
+	--- Mindestabstand zwischen zwei Rebirths desselben Spielers (Sekunden). Ein Doppelklick löst nur EINEN aus.
 	cooldownSeconds = 5,
 }
 
@@ -98,14 +105,16 @@ Rebirth.texts = {
 	title = "Rebirth",
 	subtitle = "Fang neu an und werde dauerhaft glücklicher.",
 	buttonLabel = "Rebirth",
-	confirmLabel = "Halten zum Bestätigen",
-	confirmClickLabel = "Nochmal klicken zum Bestätigen",
+	--- Knopf im Fenster (ein Druck). {factor} = neuer Faktor.
+	buttonReadyLabel = "Rebirth jetzt ({factor})",
+	--- Kleiner Knopf im HUD, sobald ein Rebirth möglich ist (leuchtet).
+	hudReadyLabel = "Rebirth bereit!",
 	confirmWarning = "ALLE deine Dinos sind danach weg. Das kann nicht rückgängig gemacht werden.",
 	doneTitle = "Rebirth {count}!",
 	doneBody = "Dein Glück zählt jetzt {factor}. Neuer Glück-Deckel: {cap}.",
 	hudLabel = "Rebirth {count} · {factor}",
 	factorName = "Rebirth-Faktor",
-	conditionWorld = "Eiszeit-Portal offen",
+	conditionWorld = "Eiszeit III offen",
 	conditionCap = "Glück-Deckel erreicht",
 	conditionPrice = "{price} {currency}",
 	--- Was verloren geht (rot im Fenster).
@@ -113,9 +122,9 @@ Rebirth.texts = {
 		"ALLE Dinos: Inventar, Team, Begleiter und Park",
 		"Auch gekaufte, Secret- und geschützte Dinos",
 		"Alle Level deiner Dinos",
-		"Glück aus Siegen (Glücks-Siege)",
+		"Erspieltes Glück aus Siegen und Zügen",
 		"Deine Siegesserie",
-		"Die Welten: du startest wieder im Trias-Portal",
+		"Die Welten: du startest wieder in Trias I",
 	},
 	--- Was bleibt.
 	keeps = {
@@ -126,29 +135,32 @@ Rebirth.texts = {
 		"Statistiken und Bestenlisten",
 		"Inventar- und Begleiterplätze",
 		"Briefkasten: Dinos darin holst du nach dem Rebirth ab",
+		"Gratis-Dinos aus der Spielzeit, die du noch hast: kommen einmal zurück (Briefkasten)",
 	},
 	--- Was man bekommt. {factor}, {cap} werden gefüllt.
 	gains = {
-		"Rebirth-Faktor {factor} auf Glück aus Siegen und Begleitern, für immer",
+		"Rebirth-Faktor {factor} auf dein ganzes Glück, für immer",
 		"Höherer Glück-Deckel: {cap}",
 		"Trophäe und Platz in der Bestenliste \"Rebirths\"",
 	},
 	mailboxHint = "Dinos im Briefkasten bleiben erhalten. Hol sie nach dem Rebirth ab.",
+	--- {count} = Gratis-Dinos aus der Spielzeit, die zurück in den Briefkasten gehen.
+	giftHint = "{count} Gratis-Dino(s) aus der Spielzeit gehen zurück in den Briefkasten.",
 }
 
 --- Meldungen für Fehlercodes (Server-Antwort, Client zeigt sie an).
 Rebirth.messages = {
 	disabled = "Rebirth ist noch nicht verfügbar.",
 	notLoaded = "Dein Spielstand ist noch nicht geladen.",
-	worldLocked = "Öffne zuerst das Eiszeit-Portal.",
+	worldLocked = "Öffne zuerst Eiszeit III.",
 	capNotReached = "Erreiche zuerst deinen Glück-Deckel.",
 	insufficientFunds = "Dir fehlen noch Fossilien.",
 	inBattle = "Nicht während eines Kampfs.",
 	inTrade = "Nicht während eines Handels.",
-	drawing = "Nicht während einer Ziehung oder Auto-Öffnen.",
+	drawing = "Gerade läuft eine Ziehung oder Auto-Öffnen. Stopp Auto-Öffnen und warte 2 Sekunden, dann geht der Rebirth.",
 	busy = "Einen Moment, der Rebirth läuft schon.",
-	tokenInvalid = "Bestätigung ungültig. Bitte nochmal.",
-	tokenExpired = "Bestätigung abgelaufen. Bitte nochmal.",
+	tokenInvalid = "Bestätigung ungültig. Bitte nochmal.", -- alt (Prepare/Confirm), nur noch für alte Clients
+	tokenExpired = "Bestätigung abgelaufen. Bitte nochmal.", -- alt
 	tooFast = "Bitte warte kurz.",
 	maxReached = "Du hast die höchste Rebirth-Stufe erreicht.",
 	failed = "Rebirth fehlgeschlagen. Es wurde nichts geändert.",
@@ -166,13 +178,18 @@ local function finiteCount(value: any): number
 end
 Rebirth.normalizeCount = finiteCount
 
---- Rebirth-Faktor nach `count` Rebirths (1 bei 0 Rebirths).
+--- Rebirth-Faktor nach `count` Rebirths (1 bei 0 Rebirths). mega fast-paced 08.12.2026: prozentual,
+--- F = (1 + luckFactorPerRebirth) ^ count (vorher 1 + 0,5 × count).
 function Rebirth.getLuckFactor(count: number?): number
 	local per = Rebirth.luckFactorPerRebirth
 	if type(per) ~= "number" or per ~= per or per < 0 then
 		per = 0
 	end
-	return 1 + per * finiteCount(count)
+	local value = (1 + per) ^ finiteCount(count)
+	if value ~= value or value == math.huge then
+		return 1
+	end
+	return value
 end
 
 --- Preis in Fossilien für den nächsten Rebirth, wenn schon `count` Rebirths gemacht sind.

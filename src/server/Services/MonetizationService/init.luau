@@ -1139,6 +1139,8 @@ local function getLuckInputs(player: Player): { [string]: any }
 	local serverFactor = MonetizationService.getServerLuck(player)
 	return {
 		totalWins = if profile then profile.battle.luckWins else 0,
+		-- mega fast-paced 08.12.2026: Glücks-Züge im Durchgang zählen mit
+		luckDraws = if profile and type(profile.rebirth) == "table" then profile.rebirth.draws else 0,
 		-- Rebirth 07.12.2026: Faktor und Deckel der aktuellen Stufe
 		rebirths = if profile and type(profile.rebirth) == "table" then profile.rebirth.count else 0,
 		streak = if profile then profile.battle.winStreak else 0,

@@ -3,6 +3,7 @@
 	MenuController/Hud.luau – HUD-Leiste (Agent 28).
 
 	Oben Mitte:  [Währung] [Glück] [Dino-Plätze] [Trank-Restzeit, nur wenn aktiv] [Rebirth N · ×F, nur ab 1 Rebirth]
+	             [Rebirth bereit!, leuchtet, nur solange das Spieler-Attribut RebirthReady true ist]
 	             (Tippen öffnet Shop / Inventar / Rebirth-Fenster)
 	Unten Mitte: [Ziehen] [Kampf] [Inventar] [Team] [Shop] [Menü]
 	  Ziehen -> kleines Auswahlfeld mit den Portalen -> DrawUIController.open(portalId)
@@ -20,6 +21,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
@@ -51,6 +53,12 @@ local SETTINGS = {
 	},
 	--- Das HUD ausblenden, solange das Spieler-Attribut "InBattle" true ist.
 	hideInBattle = true,
+	--- Knopf "Rebirth bereit!" (mega fast-paced 08.12.2026): Leuchten = pulsierender Rand (Sekunden pro Halbwelle,
+	--- Randdicke von/bis). Kompakt (Handy) ersetzt er die Marke "Rebirth N · ×F", solange er sichtbar ist (Platz).
+	readyPulseSeconds = 0.7,
+	readyStrokeThin = 2,
+	readyStrokeThick = 4.5,
+	readyHidesRebirthPillCompact = true,
 }
 
 local BAR_BUTTONS = {
@@ -192,6 +200,32 @@ function Hud.new(ctx)
 		ctx.open("Rebirth")
 	end)
 	rebirthPill.Visible = false
+	-- mega fast-paced 08.12.2026: "Rebirth bereit!" – leuchtender Knopf, nur solange das Spieler-Attribut RebirthReady
+	-- true ist (RebirthService: alle Bedingungen erfüllt; Kampf/Handel/Ziehung sperren erst beim Druck). Tippen öffnet
+	-- das Rebirth-Fenster (wie die Rebirth-Marke). Liegt in der oberen Leiste (LayoutOrder 6) und ändert die Lage der
+	-- anderen Marken nicht; das Leuchten ist ein pulsierender Rand (UIStroke, ändert die Grösse nicht).
+	-- STUDIO-TEST: Leuchten gut sichtbar, aber nicht störend? Leiste bleibt mittig, nichts springt beim Pulsieren?
+	-- Handy quer: ersetzt die Marke "Rebirth N · ×F", solange er sichtbar ist (passt die Leiste noch?).
+	local readyColor: Color3 = Theme.colors.rebirth or Theme.colors.accent
+	local readyPill, readyLabel = makePill("RebirthReady", 6, Theme.colors.text, function()
+		ctx.open("Rebirth")
+	end)
+	readyPill.Visible = false
+	readyPill.BackgroundColor3 = readyColor:Lerp(Theme.colors.panelDark, 0.35)
+	readyLabel.Text = RebirthConfig.texts.hudReadyLabel
+	local readyStroke: UIStroke? = nil
+	for _, child in readyPill:GetChildren() do
+		if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+			readyStroke = child
+			break
+		end
+	end
+	if readyStroke then
+		readyStroke.Color = readyColor
+		readyStroke.Thickness = SETTINGS.readyStrokeThin
+	end
+	local readyTween: Tween? = nil
+	local readyShown = false
 	currencyLabel.Text = "– Fossilien"
 	luckLabel.Text = "Glück –"
 	slotsLabel.Text = "– Dinos"
@@ -219,7 +253,8 @@ function Hud.new(ctx)
 		end
 		-- Shop-Ausbau 08.12.2026 (multiplikativ): Grundglück, danach alle Faktoren
 		if tonumber(luck.additive) then
-			table.insert(lines, `Grundglück (Basis + Siege + Begleiter): {LuckConfig.formatLuck(tonumber(luck.additive))}`)
+			-- mega fast-paced 08.12.2026: Züge zählen auch (erspieltes Glück aus Siegen und Zügen)
+			table.insert(lines, `Grundglück (Basis + Siege + Züge + Begleiter): {LuckConfig.formatLuck(tonumber(luck.additive))}`)
 		end
 		local stacking = if type(LuckConfig.stacking) == "table" then LuckConfig.stacking else {}
 		local order = if type(luck.order) == "table" then luck.order else stacking.order
@@ -244,6 +279,7 @@ function Hud.new(ctx)
 	Kit.tooltip(slotsPill, "Belegte und freie Plätze im Inventar.")
 	Kit.tooltip(potionPill, "Restzeit des Glückstranks.")
 	Kit.tooltip(rebirthPill, "Deine Rebirths und der Rebirth-Faktor (multipliziert dein Glück). Tippen öffnet das Rebirth-Fenster.")
+	Kit.tooltip(readyPill, "Alle Bedingungen für den Rebirth sind erfüllt. Tippen öffnet das Rebirth-Fenster.")
 
 	local function refreshCurrency()
 		local amount, name = State.getCurrency()
@@ -295,9 +331,27 @@ function Hud.new(ctx)
 		end)
 	end
 
+	--- Rebirth-Faktor kurz für die Marke. mega fast-paced 08.12.2026: F = 1,25^r wächst schnell (×1,95 nach 3, ×9,31
+	--- nach 10, über ×1'000 ab 31 Rebirths): bis ×999 wie überall ("×1,95"), darüber "×70'065" bzw. "×4,91 Mrd.",
+	--- ganz gross wissenschaftlich, damit die Marke nicht überläuft.
+	local function factorText(factor: number): string
+		if factor < 1000 then
+			return LuckConfig.formatMultiplier(factor)
+		end
+		if factor >= 1e15 then
+			return "×" .. (string.gsub(string.format("%.1e", factor), "%.", ",", 1))
+		end
+		return "×" .. LuckConfig.formatLarge(factor)
+	end
+
 	local function refreshRebirth()
 		local count = localPlayer:GetAttribute("Rebirths")
 		if type(count) ~= "number" or count < 1 then
+			rebirthPill.Visible = false
+			return
+		end
+		-- Handy: solange "Rebirth bereit!" leuchtet, ersetzt er diese Marke (Platz in der oberen Leiste)
+		if compact and SETTINGS.readyHidesRebirthPillCompact and readyShown then
 			rebirthPill.Visible = false
 			return
 		end
@@ -307,9 +361,45 @@ function Hud.new(ctx)
 		end
 		rebirthLabel.Text = RebirthConfig.fill(RebirthConfig.texts.hudLabel, {
 			count = LuckConfig.formatInteger(count),
-			factor = LuckConfig.formatMultiplier(factor),
+			factor = factorText(factor),
 		})
 		rebirthPill.Visible = true
+	end
+
+	--- Leuchten des Knopfs "Rebirth bereit!": Rand pulsiert (Dicke und Farbe), Tween läuft nur, solange er sichtbar ist.
+	local function setReadyGlow(on: boolean)
+		if readyTween then
+			readyTween:Cancel()
+			readyTween = nil
+		end
+		if readyStroke == nil then
+			return
+		end
+		readyStroke.Thickness = SETTINGS.readyStrokeThin
+		readyStroke.Color = readyColor
+		readyStroke.Transparency = 0
+		if on then
+			local tween = TweenService:Create(
+				readyStroke,
+				TweenInfo.new(SETTINGS.readyPulseSeconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+				{
+					Thickness = SETTINGS.readyStrokeThick,
+					Color = readyColor:Lerp(Color3.new(1, 1, 1), 0.6),
+				}
+			)
+			tween:Play()
+			readyTween = tween
+		end
+	end
+
+	local function refreshReady()
+		local ready = localPlayer:GetAttribute("RebirthReady") == true
+		if ready ~= readyShown then
+			readyShown = ready
+			readyPill.Visible = ready
+			setReadyGlow(ready)
+		end
+		refreshRebirth()
 	end
 
 	local function refreshLuck()
@@ -515,6 +605,10 @@ function Hud.new(ctx)
 
 	function handle.destroy()
 		alive = false
+		if readyTween then
+			readyTween:Cancel()
+			readyTween = nil
+		end
 		topBar:Destroy()
 		bottomBar:Destroy()
 		if popup then
@@ -536,10 +630,13 @@ function Hud.new(ctx)
 	State.on("monetization", refreshPotion)
 	localPlayer:GetAttributeChangedSignal("Rebirths"):Connect(refreshRebirth)
 	localPlayer:GetAttributeChangedSignal("RebirthFactor"):Connect(refreshRebirth)
+	-- mega fast-paced 08.12.2026: Knopf "Rebirth bereit!" (Attribut RebirthReady, setzt der RebirthService)
+	localPlayer:GetAttributeChangedSignal("RebirthReady"):Connect(refreshReady)
 	refreshCurrency()
 	refreshSlots()
 	refreshLuck()
 	refreshRebirth()
+	refreshReady()
 
 	-- Kampf: HUD weg, Fenster zu
 	if SETTINGS.hideInBattle then

@@ -3,7 +3,11 @@
 	LobbyController/PortalLocks.luau – gesperrte Portale in der Lobby sichtbar machen (Welten-System, 07.12.2026).
 
 	Nur Anzeige, nur lokal (nichts davon repliziert). Der SERVER entscheidet, ob gezogen werden darf (DrawService).
-	Quelle: Spieler-Attribut WorldsUnlocked ("Trias,Jura", Worlds.decode) über UI/WorldLock.luau, dazu WorldLuck.
+	Quelle: Spieler-Attribut WorldsUnlocked über UI/WorldLock.luau, dazu WorldLuck und Rebirths.
+	mega fast-paced 08.12.2026: WorldsUnlocked enthält Etappen-IDs ("Trias_1,Trias_2,Jura_1", Worlds.decode). Ein
+	Lobby-Portal (Welt-ID) ist offen, sobald seine Etappe I offen ist (WorldLock.isLocked mit der Welt-ID). Die
+	Schwelle auf dem Schild skaliert mit dem Rebirth (WorldLock.lockedShort = Worlds.lockedText(id, Rebirths));
+	ändert sich Rebirths (z. B. nach einem Rebirth), werden alle Schilder neu gezeichnet (WorldLock.onChanged).
 
 	Für jedes gesperrte Portal (Zonen-Model mit Attribut PortalId, Zone "Portal_<Id>"):
 	  - dunkle, lokale Scheibe ("Schleier") vor der leuchtenden Portalfläche (Teil "Plane" aus PortalBuilder)
@@ -39,6 +43,8 @@ local SETTINGS = {
 	veilBackOffset = 0.6,
 	--- Schild: Grösse in Studs (wird mit der Entfernung kleiner), Höhe über der Mitte, Sichtweite.
 	-- STUDIO-TEST: Grösse und Lesbarkeit vom Platz aus (ca. 100 Studs entfernt), AlwaysOnTop über Spielern ok?
+	-- STUDIO-TEST: Nach einigen Rebirths sind die Schwellen 5-6-stellig ("Ab 12'000 Glück"): Zeile "Short" noch
+	-- lesbar (TextScaled)? Nach einem Rebirth springen die Schilder auf die neuen Schwellen?
 	billboardSize = UDim2.fromScale(13, 8),
 	billboardOffset = Vector3.new(0, 1, 0),
 	billboardMaxDistance = 240,

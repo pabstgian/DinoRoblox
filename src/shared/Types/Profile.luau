@@ -176,21 +176,33 @@ export type MailboxEntry = {
 	seconds: number?,
 	--- Currency: Menge.
 	amount: number?,
+	--- Dino (mega fast-paced 08.12.2026): true = beim Rebirth zurückgelegter Gratis-Dino. Wird beim Ausliefern
+	--- NICHT wieder als Gratis-Dino gemerkt (überlebt genau einen Rebirth). Eigener Eintrag (nicht mit neuen
+	--- Belohnungen zusammengelegt).
+	returned: boolean?,
 }
 
 --- Rebirth des ganzen Kontos (RebirthService, Config/Rebirth.luau). Neu seit 07.12.2026.
 export type RebirthRecord = {
-	--- Anzahl Rebirths (Rebirth-Faktor 1 + 0,5 × count, Deckel Luck.capFor(count)). Bestenliste "Rebirths".
+	--- Anzahl Rebirths (Rebirth-Faktor (1 + luckFactorPerRebirth) ^ count, Deckel Luck.capFor(count)).
+	--- Bestenliste "Rebirths".
 	count: number,
 	--- Server-Unixzeit des letzten Rebirths (0 = nie).
 	lastAt: number,
 	--- Summe aller bezahlten Rebirth-Preise (Fossilien, Statistik).
 	spent: number,
+	--- mega fast-paced 08.12.2026: Glücks-Züge im laufenden Durchgang (Karten aus Ziehungen am Portal, ohne Packs).
+	--- Erspieltes Glück = Glücks-Siege × Luck.luckPerWin + draws × Luck.luckPerDraw. Rebirth setzt auf 0.
+	draws: number,
+	--- mega fast-paced 08.12.2026: UIDs der Gratis-Dinos aus der Spielzeit in diesem Durchgang (PlaytimeService).
+	--- Beim Rebirth kommen die noch vorhandenen zurück in den Briefkasten (mailbox, returned = true).
+	gifts: { string },
 }
 
 --- Freigeschaltete Welten (Portale, Config/Worlds.luau). Neu seit 07.12.2026.
 export type WorldsRecord = {
-	--- Offene Portal-IDs. Die Startwelt ist immer dabei. Ein Rebirth setzt auf { startWorld } zurück.
+	--- Offene Etappen-IDs ("Trias_1" … "Eiszeit_3", mega fast-paced 08.12.2026; Welt-IDs aus älteren Profilen
+	--- bedeuten Etappe I). Die Start-Etappe ist immer dabei. Ein Rebirth setzt auf { Worlds.startStage } zurück.
 	unlocked: { string },
 }
 
@@ -351,6 +363,8 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 			count = 0,
 			lastAt = 0,
 			spent = 0,
+			draws = 0,
+			gifts = {},
 		},
 		worlds = {
 			unlocked = { Profile.DEFAULT_START_WORLD },

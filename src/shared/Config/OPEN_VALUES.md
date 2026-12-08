@@ -202,6 +202,9 @@ Offen (Designer-Entscheid, Details `docs/balancing.md` 15.4):
 
 Begründungen und Simulation: `docs/balancing.md` Abschnitt 16, Regeln: `docs/systeme/Rebirth.md`. Nichts in Studio getestet.
 
+**Überholt durch „Mega fast-paced“ (08.12.2026, Abschnitt am Ende):** Welten-Schwellen, Rebirth-Preis, Rebirth-Faktor,
+Glück-Deckel, Bedingungen und Bestätigung. Die Tabelle hier zeigt den Stand vom 07.12.2026.
+
 | Wert | Standard | Schlüssel |
 |---|---|---|
 | Welten-Reihenfolge | Trias, Jura, Kreide, Eiszeit (nacheinander; Start Trias) | `Worlds.luau` (`order`, `startWorld`) |
@@ -252,3 +255,38 @@ Offen dazu:
 - Rebirth-Faktor F wirkt vor dem Deckel zweimal (Tempo in `getEarnedLuck` und Faktor im Produkt). Entscheid beim
   Umstellen von F (geplant 1,5^r).
 - `PolicyService` (Länder ohne Paid Random Items) ist nicht eingebaut.
+
+## Mega fast-paced (Designer-Vorgabe 08.12.2026)
+
+Begründungen und Simulation: `docs/balancing.md` Abschnitt 17, Regeln: `docs/systeme/Rebirth.md`. Nichts in Studio
+getestet. Werte alt -> neu:
+
+| Wert | Alt | Neu | Wo |
+|---|---|---|---|
+| Rebirth-Faktor F | 1 + 0,5·r (auch Tempo der Siege, wirkte doppelt) | 1,25^r, wirkt genau einmal (Faktor im Produkt) | `Rebirth.luau` (`luckFactorPerRebirth` 0.25) |
+| Glück-Deckel | 1'500 × (1 + 0,25·r) | 1'500 × min(1,2^r, 5): 1'500 / 1'800 / 2'160 … ab r = 9 7'500 | `Luck.luau` (`capPerRebirth` 0.2, `capMaxFactor` 5) |
+| Glück pro Sieg | 50 × F | 250 (ohne F) | `Luck.luau` (`luckPerWin`) |
+| Glück pro Zug | – | 10 pro Zug am Portal (Packs nicht, Triple Open zählt einmal) | `Luck.luau` (`luckPerDraw`) |
+| Welten | 4 Welten, Schwellen 150 / 550 / 1'100 | 12 Etappen (4 × I/II/III), Schwelle = Anteil × Deckel(r) × F(r): Anteile 0 / 0,06 / 0,12 / 0,2 / 0,28 / 0,36 / 0,45 / 0,55 / 0,65 / 0,76 / 0,86 / 0,95 (r = 0: Trias II 90 … Eiszeit III 1'400) | `Worlds.luau` (`stages[].share`) |
+| Etappen-Bonus | – | I ×1, II ×1,1, III ×1,25 (Kampfwert; Werte × Bonus^(1/3)) | `Worlds.luau` (`stageBonus`) |
+| Rebirth-Bedingung Welt | Eiszeit offen | Eiszeit III offen | `Rebirth.luau` (`requiredWorld`) |
+| Rebirth-Preis | 5'000 × (1 + 0,1·r) | 150 × (1 + 0,3·r) × 1,08^r, auf 10: 150 / 210 / 280 / 360 / 450 / 550 / 670 … r = 10: 1'300 | `Rebirth.luau` (`price`) |
+| Bestätigung | Halten 2 s, Token 30 s | ein Druck (`holdSeconds` 0), Remote `Request`; Sperre 5 s, Rate-Limit 1/s | `Rebirth.luau` (`confirm`) |
+| Secret-Deckel pro Karte | 0,001 (1 zu 1'000) | 0,00025 (1 zu 4'000) | `Luck.luau` (`rarityMaxProbability`) |
+| Prüf-Intervall Etappen | 10 s | 5 s | `Worlds.luau` (`checkIntervalSeconds`) |
+| Gratis-Dinos beim Rebirth | gingen verloren | kommen einmal zurück in den Briefkasten (höchstens 100 gemerkt) | `RebirthService`, `Data/DataConfig.luau` (`MaxRebirthGifts`) |
+
+Ergebnis (Sim, Kurz 30 Min./Tag, ohne Käufe): Jura I nach 3 Min., Kreide I 6, Eiszeit I 9, Eiszeit III 12,
+1. Rebirth 15 Min., Durchgänge 16 / 19 / 22 / 27 / 32 / 38 / 45 / 54 / 63 Min.; nach 1 Std. 3 Rebirths,
+4 Legendär gezogen (+3 geschenkt), Mythisch zu ~51 %; erstes Secret nach ~7,8 Std. (Normal ~8,9, Hardcore ~9,3).
+
+Offen dazu:
+- Spielzeit-Belohnungen unverändert (3 / 5 / 10 / 15 / 20 / 25 / 30 Min.); die 100 Fossilien nach 15 Min. bezahlen den
+  1. Rebirth. Vielspieler (Normal/Hardcore) bekommen sie nur in der ersten halben Stunde pro Tag, ihre Durchgänge 3–5
+  hängen darum etwas am Preis (25–32 Min. statt 19–27).
+- Durchgang 3 (Kurz 19 Min.) liegt knapp unter der Vorgabe 20–25 Min.; mit `capPerRebirth` 0.25 würde er 20 Min.,
+  die späteren Abstände aber sprunghafter (+10 Min.).
+- F wächst ohne Deckel (×86 nach 20 Rebirths); begrenzt wird über die Seltenheits-Deckel (`rarityMaxProbability`)
+  und `maxTotalLuck`. Mythisch-Deckel (1 zu 100) blieb, er liegt über dem Legendär-Deckel (1 zu 143).
+- Handel und Bot-Teams sind nicht nach Etappen gesperrt.
+

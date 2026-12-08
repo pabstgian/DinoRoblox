@@ -176,6 +176,8 @@ local DataConfig = {
 	--- Rebirth/Welten 07.12.2026: höchste Rebirth-Zahl (= Config/Rebirth.luau maxCount) und höchste Zahl offener Welten.
 	MaxRebirths = 999,
 	MaxWorlds = 16,
+	--- mega fast-paced 08.12.2026: höchstens so viele gemerkte Gratis-Dinos (profile.rebirth.gifts) pro Durchgang.
+	MaxRebirthGifts = 100,
 	MaxFossilTrophies = 2000,
 	MaxTrophies = 500,
 	MaxSeasonTier = 500,

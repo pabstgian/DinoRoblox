@@ -641,9 +641,10 @@ end
 
 --[[
 	Rebirth des ganzen Kontos (unteilbar, wartet nie). Prüft alles, dann löscht ALLE Dinos (Inventar, Team,
-	Begleiter, Park), setzt Glücks-Siege, Siegesserie und Welten zurück, zieht den Preis ab, erhöht
-	rebirth.count und vergibt die Trophäe. Lexikon, Trophäen, Statistiken, Saison-Pass, Tränke und der
-	Briefkasten (mailbox) bleiben. Der Aufrufer speichert danach sofort (task.spawn(Data.saveNow, player)).
+	Begleiter, Park), setzt Glücks-Siege, Glücks-Züge, Siegesserie und Etappen zurück, zieht den Preis ab,
+	erhöht rebirth.count und vergibt die Trophäe. Lexikon, Trophäen, Statistiken, Saison-Pass, Tränke und der
+	Briefkasten (mailbox) bleiben; noch vorhandene Gratis-Dinos der Spielzeit kommen als Einträge mit
+	returned = true in den Briefkasten (mega fast-paced 08.12.2026). Der Aufrufer speichert danach sofort (task.spawn(Data.saveNow, player)).
 
 	    local ok, code, result = Data.rebirth(player, spec)   -- spec: ProfileOps.RebirthSpec
 
@@ -664,10 +665,22 @@ function Data.rebirth(player: Player, spec: RebirthSpec): (boolean, string?, Reb
 	if not ok then
 		return false, err, nil
 	end
-	for _, what in { "dinos", "team", "companions", "park", "battle", "currency", "rebirth", "worlds", "stats", "trophies" } do
+	for _, what in { "dinos", "team", "companions", "park", "battle", "currency", "rebirth", "worlds", "stats", "trophies", "mailbox" } do
 		Sessions.touch(session, what)
 	end
 	return true, nil, result
+end
+
+--- mega fast-paced 08.12.2026: zählt Glücks-Züge im laufenden Durchgang (profile.rebirth.draws; erspieltes Glück
+--- = Glücks-Siege × Luck.luckPerWin + draws × Luck.luckPerDraw). DrawService ruft das nach jeder Ziehung am Portal.
+function Data.addLuckDraws(player: Player, count: number): (boolean, string?)
+	return mutate(player, "rebirth", ProfileOps.addLuckDraws, count)
+end
+
+--- mega fast-paced 08.12.2026: merkt Gratis-Dinos aus der Spielzeit (UIDs). Beim Rebirth kommen die noch
+--- vorhandenen zurück in den Briefkasten (PlaytimeService ruft das nach jedem ausgelieferten Gratis-Dino).
+function Data.addRebirthGifts(player: Player, uids: { string }): (boolean, string?)
+	return mutate(player, "rebirth", ProfileOps.addRebirthGifts, uids)
 end
 
 --- Schaltet Welten frei (IDs aus Config/Worlds.luau, vom Aufrufer geprüft). Rückgabe: (neu, Fehlercode).

@@ -17,6 +17,11 @@
 	    die Trank-Stufe, Max-Glück, Server-Glück / "Nach dem Einschlag" (mit Restzeit) und einen Hinweis, wenn der
 	    Boost-Deckel griff (boostCapped). Reihenfolge nach `order` der Aufschlüsselung (sonst Luck.stacking.order).
 	    Die Liste scrollt, falls sie nicht mehr in das Feld passt.
+	  - Etappen (mega fast-paced 08.12.2026): bei Welt-Portalen eine Leiste unter dem Kopf mit Reitern I / II / III
+	    (Worlds.texts.stageChoice, ctrl.getStageInfo -> setStages). Gesperrte Reiter zeigen "Ab X Glück" und lassen
+	    sich nicht wählen (ctrl.selectStage gibt dann nur den Hinweis). Rechts der Etappen-Bonus (stageBonusText).
+	    Das Fenster wird dafür um die Leiste höher (applyLayout); Event-Portale ohne Etappen behalten die alte Grösse.
+	    Die Glück-Zeile "Siege" heisst jetzt "Siege und Züge" (erspieltes Glück aus beidem).
 
 	Das Fenster liest den Zustand nur über ctrl (init.luau) und schickt nichts selbst.
 ]]
@@ -35,12 +40,24 @@ local Monetization = Config.Monetization
 local C = Settings.colors
 local SIZE = Settings.windowSize
 
+--- Etappen-Leiste (mega fast-paced 08.12.2026): Höhe und Abstand darunter (Pixel). Das Fenster wird mit Leiste um
+--- STAGE_BAR_HEIGHT + STAGE_BAR_GAP höher (Skalierung siehe rescale).
+-- STUDIO-TEST: Handy quer: Fenster mit Leiste (Höhe + 52) noch gut lesbar und ganz sichtbar (minScale 0,5)?
+local STAGE_BAR_HEIGHT = 46
+local STAGE_BAR_GAP = 6
+--- Breite der Etappen-Reiter, Abstand, linker Rand (nach "Etappe wählen").
+local STAGE_TAB_WIDTH = 146
+local STAGE_TAB_GAP = 6
+local STAGE_TABS_LEFT = 112
+
 local PortalWindow = {}
 
 local ctrl: any = nil
 local ui: { [string]: any } = {}
 local portalId: string? = nil
 local feed: { any } = {}
+--- Etappen-IDs der Reiter 1..3 (setStages).
+local stageIds: { [number]: string } = {}
 
 ---------------------------------------------------------------------------
 -- Aufbau
@@ -146,15 +163,18 @@ local function build(screenParent: Instance)
 	ui.mainStroke = Gui.stroke(main, C.stroke, 2, 0)
 	ui.main = main
 	ui.scale = Gui.new("UIScale", { Parent = main })
+	ui.layoutOffset = 0 -- mega fast-paced 08.12.2026: Höhe der Etappen-Leiste (0 = keine), siehe applyLayout
 	local function rescale()
 		local abs = screen.AbsoluteSize
 		local margin = Settings.windowMargin
+		local height = SIZE.Y + (ui.layoutOffset or 0)
 		ui.scale.Scale = math.clamp(
-			math.min((abs.X - margin * 2) / SIZE.X, (abs.Y - margin * 2) / SIZE.Y),
+			math.min((abs.X - margin * 2) / SIZE.X, (abs.Y - margin * 2) / height),
 			Settings.minScale,
 			Settings.maxScale
 		)
 	end
+	ui.rescale = rescale
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
 	rescale()
 
@@ -207,6 +227,90 @@ local function build(screenParent: Instance)
 		ctrl.close()
 	end)
 
+	-- Etappen-Leiste (mega fast-paced 08.12.2026): Etappe I / II / III der Welt wählen. Gesperrte Etappen zeigen
+	-- "Ab X Glück" und lassen sich nicht wählen. Nur bei Welt-Portalen sichtbar (applyLayout schiebt den Rest nach unten).
+	-- STUDIO-TEST: Reiter gut tippbar (146 × 38 px), gewählter Reiter klar erkennbar (Portal-Farbe, gelber Rand)?
+	local stageBar = panel({
+		Name = "Stages",
+		Position = UDim2.fromOffset(16, 76),
+		Size = UDim2.new(1, -32, 0, STAGE_BAR_HEIGHT),
+		Visible = false,
+		Parent = main,
+	})
+	ui.stageBar = stageBar
+	ui.stageCaption = Gui.label({
+		Position = UDim2.fromOffset(12, 0),
+		Size = UDim2.fromOffset(STAGE_TABS_LEFT - 16, STAGE_BAR_HEIGHT),
+		Text = "Etappe wählen",
+		TextSize = 14,
+		TextColor3 = C.muted,
+		Parent = stageBar,
+	})
+	Gui.textSize(ui.stageCaption, 14, 9)
+	ui.stageCaption.TextScaled = true
+	ui.stageTabs = {}
+	for index = 1, 3 do
+		local tab = Gui.button({
+			Name = "Stage" .. index,
+			Position = UDim2.fromOffset(STAGE_TABS_LEFT + (index - 1) * (STAGE_TAB_WIDTH + STAGE_TAB_GAP), 4),
+			Size = UDim2.fromOffset(STAGE_TAB_WIDTH, STAGE_BAR_HEIGHT - 8),
+			BackgroundColor3 = C.panelLight,
+			TextColor3 = C.text,
+			Text = "",
+			Parent = stageBar,
+		}, function()
+			PortalWindow.onStageClicked(index)
+		end)
+		-- Rand des Knopfs (Gui.button) unverändert übernehmen; für die Wahl nur Farbe und Dicke ändern
+		local stroke: UIStroke? = nil
+		for _, child in tab:GetChildren() do
+			if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+				stroke = child
+				break
+			end
+		end
+		if stroke == nil then
+			stroke = Gui.stroke(tab, C.outline, 2, 0)
+		end
+		local name = Gui.label({
+			Name = "StageName",
+			Position = UDim2.fromOffset(4, 1),
+			Size = UDim2.new(1, -8, 0, 19),
+			Text = "",
+			TextSize = 17,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Font = Enum.Font.FredokaOne,
+			Parent = tab,
+		})
+		local sub = Gui.label({
+			Name = "StageState",
+			Position = UDim2.fromOffset(4, 20),
+			Size = UDim2.new(1, -8, 1, -21),
+			Text = "",
+			TextSize = 12,
+			TextScaled = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Font = Settings.fontRegular,
+			TextColor3 = C.muted,
+			Parent = tab,
+		})
+		Gui.textSize(sub, 12, 8)
+		local border = stroke :: UIStroke
+		ui.stageTabs[index] = { button = tab, stroke = border, thickness = border.Thickness, color = border.Color, name = name, sub = sub }
+	end
+	local bonusLeft = STAGE_TABS_LEFT + 3 * (STAGE_TAB_WIDTH + STAGE_TAB_GAP) + 4
+	ui.stageBonus = Gui.label({
+		Position = UDim2.fromOffset(bonusLeft, 0),
+		Size = UDim2.new(1, -(bonusLeft + 10), 1, 0),
+		Text = "",
+		TextSize = 13,
+		TextScaled = true,
+		TextColor3 = C.good,
+		Font = Settings.fontRegular,
+		Parent = stageBar,
+	})
+	Gui.textSize(ui.stageBonus, 13, 9)
+
 	-- Glück (links)
 	local luck = panel({
 		Name = "Luck",
@@ -214,6 +318,7 @@ local function build(screenParent: Instance)
 		Size = UDim2.fromOffset(300, SIZE.Y - 92),
 		Parent = main,
 	})
+	ui.luckPanel = luck
 	Gui.label({
 		Position = UDim2.fromOffset(16, 10),
 		Size = UDim2.new(1, -32, 0, 20),
@@ -266,6 +371,14 @@ local function build(screenParent: Instance)
 		row.name.TextSize = 15
 		row.frame.Visible = false
 	end
+	-- mega fast-paced 08.12.2026: "Siege und Züge" zweizeilig (Zahl der Siege und Züge klein darunter)
+	-- STUDIO-TEST: zweite Zeile "12 Siege · 340 Züge" passt in die Namensspalte (62 %)?
+	do
+		local row = ui.luckRows.wins
+		row.frame.Size = UDim2.new(1, 0, 0, 34)
+		row.name.RichText = true
+		row.name.TextSize = 15
+	end
 	ui.streakHint = Gui.label({
 		LayoutOrder = 2000, -- Shop-Ausbau 08.12.2026: nach allen Zeilen (Reihenfolge siehe applyRowOrder)
 		Size = UDim2.new(1, 0, 0, 40),
@@ -296,12 +409,14 @@ local function build(screenParent: Instance)
 		BackgroundTransparency = 1,
 		Parent = main,
 	})
+	ui.right = right
 	Gui.list(right, Enum.FillDirection.Vertical, 8)
 
 	-- Chancen kurz
 	-- Höhen der rechten Spalte (468 px): 170 + 80 + 64 + 36 + 72 + 4 × 8 Abstand = 454
 	local odds = panel({ Name = "Odds", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 170), Parent = right })
-	Gui.label({
+	-- mega fast-paced 08.12.2026: Titel nennt die Etappe (setOdds, odds.stageName)
+	ui.oddsTitle = Gui.label({
 		Position = UDim2.fromOffset(14, 5),
 		Size = UDim2.new(1, -28, 0, 20),
 		Text = "Chancen pro Karte (mit deinem Glück)",
@@ -340,6 +455,9 @@ local function build(screenParent: Instance)
 			TextXAlignment = Enum.TextXAlignment.Right,
 			Parent = frame,
 		})
+		-- mega fast-paced 08.12.2026: "1 zu N (Höchstwert)" ist länger -> verkleinern statt umbrechen
+		Gui.textSize(value, 14, 9)
+		value.TextScaled = true
 		ui.oddsRows[rarity.id] = value
 	end
 
@@ -441,6 +559,7 @@ local function build(screenParent: Instance)
 	-- und fängt Klicks ab. Der Server lehnt gesperrte Portale ohnehin ab (Draw.Notice portalLocked).
 	-- STUDIO-TEST: Lage über Ziehen-Knopf (80) + Abstand (8) + Gamepässen (64) prüfen.
 	local lockTop = 76 + 170 + 8
+	ui.lockTop = lockTop -- mega fast-paced 08.12.2026: plus Etappen-Leiste (applyLayout)
 	local lock: TextButton = Gui.new("TextButton", {
 		Name = "Lock",
 		Position = UDim2.fromOffset(332, lockTop),
@@ -627,13 +746,18 @@ function PortalWindow.setLuck(b: any)
 	ui.luckTotal.Text = tostring(b.totalText or Luck.formatLuck(b.total or 1))
 	setRow("base", "Basis", Luck.formatLuck(b.base or 1))
 	-- Siege: Deckel der aktuellen Rebirth-Stufe (earnedCap); der Server meldet capReached (Rebirth, 07.12.2026)
-	local winsName = `Siege ({Luck.formatInteger(b.luckWins or 0)})`
+	-- mega fast-paced 08.12.2026: erspieltes Glück aus Siegen UND Zügen (b.wins = beides, luckWins/luckDraws = Zahl).
+	-- Zweizeilig: "Siege und Züge" und klein darunter die Zahlen bzw. "Maximum".
+	local winCount = tonumber(b.luckWins) or 0
+	local drawCount = tonumber(b.luckDraws) or 0
+	local winsDetail = `{Luck.formatInteger(winCount)} {if winCount == 1 then "Sieg" else "Siege"} · {Luck.formatInteger(drawCount)} {if drawCount == 1 then "Zug" else "Züge"}`
 	local capReached = if b.capReached ~= nil then b.capReached == true else (b.wins or 0) >= (b.earnedCap or math.huge)
 	if b.maxLuckActive == true then
-		winsName ..= " – voll (Max-Glück)" -- Shop-Ausbau 08.12.2026: Max-Glück zählt die Siege als voll
+		winsDetail = "voll (Max-Glück)" -- Shop-Ausbau 08.12.2026: Max-Glück zählt die Siege als voll
 	elseif capReached then
-		winsName ..= " – Maximum"
+		winsDetail = "Maximum erreicht"
 	end
+	local winsName = `Siege und Züge<br/><font size="12" color="{hex(C.muted)}">{winsDetail}</font>`
 	setRow("wins", winsName, "+" .. Luck.formatLuck(b.wins or 0), if (b.wins or 0) > 0 then C.good else C.muted)
 	setRow("companions", "Begleiter", "+" .. Luck.formatLuck(b.companions or 0), if (b.companions or 0) > 0 then C.good else C.muted)
 	-- Rebirth-Faktor: nur ab 1 Rebirth. Shop-Ausbau 08.12.2026: Faktor im Produkt (multipliziert das Grundglück)
@@ -739,10 +863,89 @@ function PortalWindow.setLock(info: any)
 	end
 end
 
+--- Fenster mit oder ohne Etappen-Leiste (mega fast-paced 08.12.2026): Glück-Feld, rechte Spalte und Sperre rücken um
+--- die Leiste nach unten, das Fenster wird so viel höher.
+local function applyLayout(withStages: boolean)
+	local offset = if withStages then STAGE_BAR_HEIGHT + STAGE_BAR_GAP else 0
+	ui.stageBar.Visible = withStages
+	if ui.layoutOffset == offset then
+		return
+	end
+	ui.layoutOffset = offset
+	ui.main.Size = UDim2.fromOffset(SIZE.X, SIZE.Y + offset)
+	ui.luckPanel.Position = UDim2.fromOffset(16, 76 + offset)
+	ui.right.Position = UDim2.fromOffset(332, 76 + offset)
+	ui.lock.Position = UDim2.fromOffset(332, ui.lockTop + offset)
+	ui.rescale()
+end
+
+--[[
+	Etappen-Reiter (mega fast-paced 08.12.2026). info = ctrl.getStageInfo(portalId):
+	{ title, bonusText?, stages = { { id, name, roman, stage, locked, lockedText?, selected, autoHere } } }
+	oder nil (Portal ohne Etappen: Leiste weg).
+]]
+function PortalWindow.setStages(info: any)
+	if ui.stageBar == nil then
+		return
+	end
+	local stages = if type(info) == "table" and type(info.stages) == "table" then info.stages else nil
+	applyLayout(stages ~= nil and #stages > 0)
+	table.clear(stageIds)
+	if stages == nil then
+		return
+	end
+	ui.stageCaption.Text = tostring(info.title or "Etappe")
+	local color = Settings.portalColors[portalId or ""] or C.accent
+	for index, tab in ui.stageTabs do
+		local stage = stages[index]
+		tab.button.Visible = stage ~= nil
+		if stage ~= nil then
+			stageIds[index] = tostring(stage.id)
+			local locked = stage.locked == true
+			local selected = stage.selected == true and not locked
+			tab.name.Text = tostring(stage.name or stage.roman or stage.id)
+			if locked then
+				tab.sub.Text = tostring(stage.lockedText or "Gesperrt")
+				tab.sub.TextColor3 = C.accent
+			elseif stage.autoHere == true then
+				tab.sub.Text = "Auto Open läuft"
+				tab.sub.TextColor3 = C.good
+			else
+				tab.sub.Text = if selected then "Gewählt" else "Offen"
+				tab.sub.TextColor3 = if selected then C.text else C.good
+			end
+			tab.name.TextColor3 = if locked then C.muted else C.text
+			tab.button.BackgroundColor3 = if selected
+				then Gui.darken(color, 0.15)
+				elseif locked then Gui.darken(C.panelLight, 0.45)
+				else C.panelLight
+			tab.button.AutoButtonColor = not locked and not selected
+			tab.stroke.Color = if selected then C.accent else tab.color
+			tab.stroke.Thickness = if selected then tab.thickness + 1 else tab.thickness
+		end
+	end
+	ui.stageBonus.Text = tostring(info.bonusText or "")
+end
+
+--- Klick auf Reiter `index` (1..3): Etappe wählen lassen (ctrl prüft Sperre und gibt den Hinweis).
+function PortalWindow.onStageClicked(index: number)
+	local id = stageIds[index]
+	if id ~= nil then
+		ctrl.selectStage(id)
+	end
+end
+
 --- Kurzfassung der Chancen (Draw.GetOdds).
 function PortalWindow.setOdds(odds: any)
 	if ui.oddsRows == nil then
 		return
+	end
+	-- mega fast-paced 08.12.2026: Etappe im Titel ("Chancen pro Karte · Jura II (mit deinem Glück)")
+	if ui.oddsTitle then
+		local stageName = if type(odds) == "table" and type(odds.stageName) == "string" then odds.stageName else nil
+		ui.oddsTitle.Text = if stageName
+			then `Chancen pro Karte · {stageName} (mit deinem Glück)`
+			else "Chancen pro Karte (mit deinem Glück)"
 	end
 	local byId: { [string]: any } = {}
 	if type(odds) == "table" and type(odds.rarities) == "table" then
@@ -813,11 +1016,12 @@ function PortalWindow.setPasses(state: any)
 		local on = state.autoOpen == true
 		if state.autoPending then
 			text = "…"
-		elseif on and state.autoPortal == portalId then
+		elseif on and state.autoHere == true then
+			-- mega fast-paced 08.12.2026: autoPortal ist eine Etappen-ID; ctrl vergleicht mit der gewählten Etappe
 			text = "AN – tippen zum Stoppen"
 		elseif on then
-			local other = Config.Portals.get(state.autoPortal or "")
-			text = `Läuft im {if other then other.displayName else "anderen Portal"} – hierher wechseln`
+			local where = if type(state.autoName) == "string" and state.autoName ~= "" then state.autoName else "anderen Portal"
+			text = `Läuft: {where} – hierher wechseln`
 		else
 			text = "AUS – tippen zum Starten"
 		end
@@ -955,7 +1159,8 @@ function PortalWindow.onPassClicked(key: string)
 		end
 	elseif key == "AutoOpen" then
 		if state.hasAutoOpen then
-			local running = state.autoOpen == true and state.autoPortal == portalId
+			-- mega fast-paced 08.12.2026: läuft es an der gewählten Etappe? (ctrl schickt die Etappen-ID)
+			local running = state.autoOpen == true and state.autoHere == true
 			ctrl.setAutoOpen(not running, portalId)
 		else
 			ctrl.purchase(key)

@@ -17,10 +17,12 @@
 	  30 Min./Tag: ca. Tag 8) und rund 6'800 Kämpfe bis Level 999. OFFEN, nur Standard.
 	  Tabelle und Begründung: docs/systeme/Leveling.md. Alle Werte sind hier zentral einstellbar.
 
-	Kampfwerte: Leveling.computeStats(baseStats, level, fossilized, variant)
+	Kampfwerte: Leveling.computeStats(baseStats, level, fossilized, variant, stageFactor?)
 	  Wert = Basiswert × Level-Faktor (Balance.levelMultiplier, +0,5 % pro Level, Balance.Level.perLevel)
 	                   × Varianten-Faktor (Balance.VariantStatBonus)
 	                   × Fossil-Faktor (fossilize.statMultiplier)
+	                   × Etappen-Faktor (mega fast-paced 08.12.2026, Data.getStageStatFactor: Bonus^(1/3) der
+	                     Heim-Etappe der Art, Config/Worlds.luau stageBonus; Leveling.getStats rechnet ihn ein)
 	  Tempo skaliert nicht mit Level und Variante (nur mit dem Fossil-Faktor, wenn
 	  fossilize.affectsSpeed = true). Reine Funktion: Server (Kampf) und Client (UI) zeigen
 	  dieselben Zahlen.
@@ -196,12 +198,22 @@ end
 
 --- Kampfwerte aus Basiswerten (Level 1). Reine Funktion.
 --- fossilized und variant dürfen nil sein (= nicht fossilisiert, keine Variante).
-function Leveling.computeStats(baseStats: Stats, level: number, fossilized: boolean?, variant: string?): Stats
+function Leveling.computeStats(
+	baseStats: Stats,
+	level: number,
+	fossilized: boolean?,
+	variant: string?,
+	stageFactor: number?
+): Stats
 	local balance = getBalance()
 	local levelFactor: number = balance.levelMultiplier(sanitizeLevel(level))
 	local variantFactor: number = 1 + (balance.VariantStatBonus[variant or "None"] or 0)
 	local fossilFactor = if fossilized == true then Leveling.fossilize.statMultiplier else 1
-	local mainFactor = levelFactor * variantFactor * fossilFactor
+	-- mega fast-paced 08.12.2026: Etappen-Faktor (1, wenn nicht angegeben)
+	local stage = if type(stageFactor) == "number" and stageFactor == stageFactor and stageFactor > 0
+		then stageFactor
+		else 1
+	local mainFactor = levelFactor * variantFactor * fossilFactor * stage
 	local speedFactor = if Leveling.fossilize.affectsSpeed then fossilFactor else 1
 	return {
 		hp = math.floor(baseStats.hp * mainFactor + 0.5),
@@ -211,15 +223,17 @@ function Leveling.computeStats(baseStats: Stats, level: number, fossilized: bool
 	}
 end
 
---- Kampfwerte eines Dinos (Dino oder Hybrid) inkl. Level, Variante und Fossil-Bonus.
---- Passiv-Effekte der Hybride sind NICHT eingerechnet (die wertet das Kampfsystem aus).
---- Unbekannte ID: nil.
+--- Kampfwerte eines Dinos (Dino oder Hybrid) inkl. Level, Variante, Fossil-Bonus und Etappen-Bonus
+--- (mega fast-paced 08.12.2026). Passiv-Effekte der Hybride sind NICHT eingerechnet (die wertet das
+--- Kampfsystem aus). Unbekannte ID: nil.
 function Leveling.getStats(dino: DinoLike): Stats?
-	local base = getData().getBaseStats(dino.dinoId)
+	local data = getData()
+	local base = data.getBaseStats(dino.dinoId)
 	if base == nil then
 		return nil
 	end
-	return Leveling.computeStats(base, dino.level, dino.fossilized, dino.variant)
+	local stageFactor = if type(data.getStageStatFactor) == "function" then data.getStageStatFactor(dino.dinoId) else 1
+	return Leveling.computeStats(base, dino.level, dino.fossilized, dino.variant, stageFactor)
 end
 
 ---------------------------------------------------------------------------

@@ -80,6 +80,10 @@ local function fallbackStats(dinoId: string, level: number, variant: string, fos
 		return nil
 	end
 	local factor = 1 + (Balance.VariantStatBonus[variant] or 0)
+	-- mega fast-paced 08.12.2026: Etappen-Bonus wie Leveling.getStats
+	if type(GameData.getStageStatFactor) == "function" then
+		factor *= GameData.getStageStatFactor(dinoId)
+	end
 	if fossilized then
 		local fossil = Config.Leveling.fossilize
 		factor *= if fossil and type(fossil.statMultiplier) == "number" then fossil.statMultiplier else 1

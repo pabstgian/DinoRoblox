@@ -998,8 +998,11 @@ export type RebirthSpec = {
 	expectedCount: number,
 	--- Preis in Fossilien (ganze Zahl >= 0).
 	price: number,
-	--- Mindestzahl Glücks-Siege (= Deckel erreicht, Luck.winsForCap).
-	minLuckWins: number,
+	--- mega fast-paced 08.12.2026: erspieltes Glück (Glücks-Siege × luckPerWin + rebirth.draws × luckPerDraw)
+	--- muss mindestens minEarnedLuck sein (= Deckel Luck.capFor(count)). Ersetzt minLuckWins.
+	minEarnedLuck: number,
+	luckPerWin: number,
+	luckPerDraw: number,
 	--- Diese Welt muss offen sein (nil = keine Bedingung).
 	requiredWorld: string?,
 	--- Welt nach dem Rebirth (einzige offene Welt).
@@ -1010,6 +1013,11 @@ export type RebirthSpec = {
 	trophyId: string?,
 	--- Statistik-Schlüssel für die Anzahl (nil = keiner).
 	statKey: string?,
+	--- mega fast-paced 08.12.2026: noch vorhandene Gratis-Dinos (rebirth.gifts) gehen als Einträge
+	--- { kind = "Dino", rarity, count, returned = true } in den Briefkasten. rarityOf(dinoId) liefert die
+	--- Seltenheit (nil = Art unbekannt, nichts zurücklegen). mailboxMax = höchstens so viele Einträge.
+	rarityOf: ((dinoId: string) -> string?)?,
+	mailboxMax: number?,
 }
 
 export type RebirthResult = {
@@ -1019,6 +1027,9 @@ export type RebirthResult = {
 	removed: number,
 	--- true, wenn die Trophäe neu vergeben wurde.
 	trophyNew: boolean,
+	--- mega fast-paced 08.12.2026: Gratis-Dinos, die in den Briefkasten zurückgelegt wurden / verfallen sind.
+	giftsReturned: number,
+	giftsLost: number,
 }
 
 --[[
@@ -1034,12 +1045,22 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	end
 	local expectedCount = spec.expectedCount
 	local price = spec.price
-	local minLuckWins = spec.minLuckWins
+	local minEarnedLuck = spec.minEarnedLuck
+	local luckPerWin = spec.luckPerWin
+	local luckPerDraw = spec.luckPerDraw
 	local maxCount = spec.maxCount
-	if not Util.isInteger(expectedCount) or not Util.isInteger(price) or not Util.isInteger(minLuckWins) then
+	if not Util.isInteger(expectedCount) or not Util.isInteger(price) then
 		return false, "invalidArgument", nil
 	end
-	if not Util.isInteger(maxCount) or price < 0 or minLuckWins < 0 or maxCount < 1 then
+	for _, value in { minEarnedLuck, luckPerWin, luckPerDraw } do
+		if type(value) ~= "number" or value ~= value or value < 0 or value == math.huge then
+			return false, "invalidArgument", nil
+		end
+	end
+	if not Util.isInteger(maxCount) or price < 0 or maxCount < 1 then
+		return false, "invalidArgument", nil
+	end
+	if spec.rarityOf ~= nil and type(spec.rarityOf) ~= "function" then
 		return false, "invalidArgument", nil
 	end
 	if not Util.isIdString(spec.startWorld, Config.MaxIdLength) then
@@ -1072,7 +1093,9 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 			return false, "inTrade", nil
 		end
 	end
-	if profile.battle.luckWins < minLuckWins then
+	-- mega fast-paced 08.12.2026: Deckel über Siege UND Züge (Luck.getEarnedLuck ohne Deckel)
+	local earned = profile.battle.luckWins * luckPerWin + (tonumber(record.draws) or 0) * luckPerDraw
+	if earned + 1e-6 < minEarnedLuck then
 		return false, "capNotReached", nil
 	end
 	if spec.requiredWorld ~= nil and table.find(profile.worlds.unlocked, spec.requiredWorld) == nil then
@@ -1094,6 +1117,33 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 		end
 	end
 
+	-- mega fast-paced 08.12.2026: Gratis-Dinos des Durchgangs, die noch da sind, gehen zurück in den
+	-- Briefkasten (vor dem Löschen zählen; geprüft, bevor etwas geändert wird).
+	local returnEntries: { { [string]: any } } = {}
+	local returnedCount = 0
+	if spec.rarityOf ~= nil and type(record.gifts) == "table" then
+		local byRarity: { [string]: number } = {}
+		local order: { string } = {}
+		for _, uid in record.gifts do
+			local dino = if type(uid) == "string" then profile.dinos[uid] else nil
+			if dino ~= nil and not dino.isHybrid then
+				local okRarity, rarity = pcall(spec.rarityOf, dino.dinoId)
+				if okRarity and type(rarity) == "string" and Util.isIdString(rarity, Config.MaxIdLength) then
+					if byRarity[rarity] == nil then
+						byRarity[rarity] = 0
+						table.insert(order, rarity)
+					end
+					byRarity[rarity] += 1
+				end
+			end
+		end
+		for _, rarity in order do
+			table.insert(returnEntries, { kind = "Dino", rarity = rarity, count = byRarity[rarity], returned = true })
+			returnedCount += byRarity[rarity]
+		end
+	end
+	local mailboxMax = if Util.isInteger(spec.mailboxMax) then math.max(spec.mailboxMax, 0) else 50
+
 	-- ===== Ab hier nur noch Zuweisungen (nichts kann mehr scheitern) =====
 	local removed = ProfileOps.getDinoCount(profile)
 	-- Tabellen leeren statt ersetzen: andere Dienste behalten gültige Verweise.
@@ -1105,9 +1155,35 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 
 	profile.battle.luckWins = 0
 	profile.battle.winStreak = 0
+	record.draws = 0
+	record.gifts = {}
+
+	-- Zurückgelegte Gratis-Dinos: gleichartige "returned"-Einträge zusammenlegen, sonst neuer Eintrag,
+	-- solange Platz ist (voller Briefkasten: Rest verfällt, sehr selten; Anzahl in returnLost).
+	local returnLost = 0
+	if type(profile.mailbox) ~= "table" then
+		profile.mailbox = {}
+	end
+	for _, entry in returnEntries do
+		local merged = false
+		for _, existing in profile.mailbox do
+			if type(existing) == "table" and existing.kind == "Dino" and existing.returned == true and existing.rarity == entry.rarity then
+				existing.count = math.min((tonumber(existing.count) or 0) + entry.count, Config.MaxSafeInteger)
+				merged = true
+				break
+			end
+		end
+		if not merged then
+			if #profile.mailbox < mailboxMax then
+				table.insert(profile.mailbox, entry)
+			else
+				returnLost += entry.count
+			end
+		end
+	end
 
 	table.clear(profile.worlds.unlocked)
-	table.insert(profile.worlds.unlocked, spec.startWorld)
+	table.insert(profile.worlds.unlocked, spec.startWorld) -- Start-Etappe (Worlds.startStage)
 
 	profile.currency -= price
 	record.count = newCount
@@ -1132,7 +1208,43 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 		price = price,
 		removed = removed,
 		trophyNew = trophyId ~= nil,
+		giftsReturned = returnedCount - returnLost,
+		giftsLost = returnLost,
 	}
+end
+
+--- mega fast-paced 08.12.2026: zählt Glücks-Züge im laufenden Durchgang (profile.rebirth.draws).
+--- count = ganze Zahl >= 1 (Karten einer Ziehung). Rückgabe: (true) oder (false, Fehlercode).
+function ProfileOps.addLuckDraws(profile: Profile, count: any): (boolean, string?)
+	if not Util.isInteger(count) or count < 1 then
+		return false, "invalidArgument"
+	end
+	local record = profile.rebirth
+	record.draws = math.min((tonumber(record.draws) or 0) + count, Config.MaxSafeInteger)
+	return true, nil
+end
+
+--- mega fast-paced 08.12.2026: merkt Gratis-Dinos aus der Spielzeit (UIDs) für die Rückgabe beim Rebirth.
+--- Doppelte werden übersprungen; ist die Liste voll, fallen die ältesten heraus.
+function ProfileOps.addRebirthGifts(profile: Profile, uids: any): (boolean, string?)
+	if type(uids) ~= "table" or not Util.isArray(uids) or #uids > Config.MaxRebirthGifts then
+		return false, "invalidArgument"
+	end
+	local record = profile.rebirth
+	if type(record.gifts) ~= "table" then
+		record.gifts = {}
+	end
+	local added = false
+	for _, uid in uids do
+		if Util.isIdString(uid, Config.MaxIdLength) and table.find(record.gifts, uid) == nil then
+			table.insert(record.gifts, uid)
+			added = true
+		end
+	end
+	while #record.gifts > Config.MaxRebirthGifts do
+		table.remove(record.gifts, 1)
+	end
+	return added, if added then nil else "unchanged"
 end
 
 --- Schaltet Welten frei (hängt fehlende IDs an profile.worlds.unlocked an). `ids` hat der Aufrufer

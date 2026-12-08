@@ -248,6 +248,10 @@ local function sanitize(data: any, notes: { string })
 						clean[key] = clampInteger(entry[key], 0, Config.MaxSafeInteger, 0)
 					end
 				end
+				-- mega fast-paced 08.12.2026: beim Rebirth zurückgelegter Gratis-Dino
+				if entry.returned == true then
+					clean.returned = true
+				end
 				table.insert(mailbox, clean)
 			end
 		end
@@ -265,6 +269,21 @@ local function sanitize(data: any, notes: { string })
 		rebirth.count = clampInteger(rebirth.count, 0, Config.MaxRebirths, 0)
 		rebirth.lastAt = clampInteger(rebirth.lastAt, 0, Config.MaxSafeInteger, 0)
 		rebirth.spent = clampInteger(rebirth.spent, 0, Config.MaxSafeInteger, 0)
+		-- mega fast-paced 08.12.2026: Glücks-Züge und Gratis-Dinos des Durchgangs
+		rebirth.draws = clampInteger(rebirth.draws, 0, Config.MaxSafeInteger, 0)
+		local gifts: { string } = {}
+		if type(rebirth.gifts) == "table" then
+			for _, uid in rebirth.gifts do
+				if
+					Util.isIdString(uid, Config.MaxIdLength)
+					and table.find(gifts, uid) == nil
+					and #gifts < Config.MaxRebirthGifts
+				then
+					table.insert(gifts, uid)
+				end
+			end
+		end
+		rebirth.gifts = gifts
 
 		local worldsConfig: any = nil
 		local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")

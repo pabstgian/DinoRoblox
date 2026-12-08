@@ -3,6 +3,7 @@
 	MatchmakingService/Strength.luau – versteckter Stärkewert (Agent 24). NUR SERVER.
 
 	    Dino-Stärke = Balance.strengthValue(Seltenheit, Level, Hybrid, Variante, Hybrid-Faktor) × Fossil-Faktor
+	                  × Etappen-Faktor (mega fast-paced 08.12.2026, GameData.getStageStatFactor)
 	    Team-Stärke = Summe der Dino-Stärken
 
 	Hybrid-Faktor seit 07.12.2026 pro Hybrid aus dem Kampfwert (Strength.hybridFactor), vorher fest 1.04.
@@ -94,8 +95,11 @@ function Strength.baseOf(dinoId: string, variant: string?, fossilized: boolean?)
 	end
 	local variantId = if type(variant) == "string" then variant else "None"
 	local isHybrid = kind == "Hybrid"
+	-- mega fast-paced 08.12.2026: Etappen-Bonus (Werte-Faktor wie im Kampf, Leveling.getStats)
+	local stageFactor = if type(GameData.getStageStatFactor) == "function" then GameData.getStageStatFactor(dinoId) else 1
 	return Balance.strengthValue(rarity, 1, isHybrid, variantId, if isHybrid then Strength.hybridFactor(dinoId) else nil)
 		* Strength.fossilFactor(fossilized)
+		* stageFactor
 end
 
 --- Stärke eines Dinos. Unbekannte Dino-ID: 0 (zählt nicht; ein solches Team besteht die

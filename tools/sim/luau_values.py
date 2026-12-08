@@ -374,6 +374,9 @@ def load_config(root: str | Path) -> dict:
         "variants": var.local("list"),
         "variantRollOrder": var.field("Variants", "rollOrder"),
         "luck": {
+            # mega fast-paced 08.12.2026: luckPerDraw, capMaxFactor (fehlen sie: 0 bzw. kein Höchstwert)
+            **{key: luck.field("Luck", key) for key in ("luckPerDraw", "capMaxFactor") if luck.has_field("Luck", key)},
+            **{
             key: luck.field("Luck", key)
             for key in (
                 "baseLuck",
@@ -390,6 +393,7 @@ def load_config(root: str | Path) -> dict:
                 "rarityMaxProbability",
                 "maxNonCommonShare",
             )
+            },
         },
         "draw": {
             "cooldownSeconds": draw.field("Draw", "cooldownSeconds"),
@@ -483,7 +487,10 @@ def load_config(root: str | Path) -> dict:
                 "enabled": wd.field("Worlds", "enabled"),
                 "order": wd.field("Worlds", "order"),
                 "startWorld": wd.field("Worlds", "startWorld"),
-                "thresholds": wd.field("Worlds", "thresholds"),
+                # mega fast-paced 08.12.2026: 12 Etappen (je Welt I/II/III) statt fester Welten-Schwellen
+                "startStage": wd.field("Worlds", "startStage"),
+                "stages": wd.field("Worlds", "stages"),
+                "stageBonus": wd.field("Worlds", "stageBonus"),
                 "countTemporaryBoosts": wd.field("Worlds", "countTemporaryBoosts"),
             }
             if wd is not None

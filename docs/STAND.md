@@ -1,6 +1,6 @@
 # Übergabe: Stand des Dino-Kartenspiels
 
-Stand: 08.12.2026 (Shop-Ausbau), Projekt `C:\Users\Gamin\DinoKartenspiel` (Repo `github.com/pabstgian/DinoRoblox`, öffentlich). Diese Datei ist für eine neue Session gedacht. Lies zuerst `docs/AGENTEN_KONTEXT.md`, `docs/SCHNITTSTELLEN.md` und `docs/BOSS_NOTIZEN.md`.
+Stand: 08.12.2026 (Mega fast-paced), Projekt `C:\Users\Gamin\DinoKartenspiel` (Repo `github.com/pabstgian/DinoRoblox`, öffentlich). Diese Datei ist für eine neue Session gedacht. Lies zuerst `docs/AGENTEN_KONTEXT.md`, `docs/SCHNITTSTELLEN.md` und `docs/BOSS_NOTIZEN.md`.
 
 ## Vorgaben (vom Designer)
 
@@ -215,9 +215,28 @@ Vertrag `docs/SCHNITTSTELLEN.md` (Ergänzungen Shop-Ausbau).
   InventoryService (Verkauf ×2), PlaytimeService (×2, `getOddsLines`), RebirthService (Rabatt, Skip), Odds.
 - Offen: Pack-Bündel (Gratis-Pack wartet, darf nicht in `ProcessReceipt`); ältere Pässe (2× Glück, Öffnen-Pässe,
   VIP) wirken weiter schon nach dem Kauf-Ereignis (Sitzung), nicht erst nach der Bestätigung; Rebirth-Faktor F
-  wirkt vor dem Deckel doppelt (Tempo in `getEarnedLuck` und Faktor im Produkt, Entscheid beim Umstellen von F);
+  wirkte vor dem Deckel doppelt (behoben mit mega fast-paced 08.12.2026: F nur noch im Produkt);
   Server-Glück endet mit dem Server; `PolicyService` (Länder ohne Paid Random Items) fehlt; Preise nur aus der
   Config, nicht live aus dem Creator Hub.
+
+## Mega fast-paced (Designer-Vorgabe 08.12.2026)
+
+Erster Rebirth nach höchstens 15 Min., danach Durchgänge 16 / 19 / 22 / 27 … bis ca. 63 Min. (Sim Kurz, ohne
+Käufe). Doku: `docs/systeme/Rebirth.md`, Zahlen `docs/balancing.md` 17, Werte alt -> neu
+`src/shared/Config/OPEN_VALUES.md` (Abschnitt „Mega fast-paced“), Vertrag `docs/SCHNITTSTELLEN.md`.
+- **12 Etappen** (4 Welten × I/II/III, `Config/Worlds.luau`): Arten je Seltenheit nach Kampfwert verteilt
+  (schwächste in I), fehlende Seltenheiten geliehen; Bonus II ×1,1 / III ×1,25 (Kampfwert, über
+  `Shared.Data.getStageStatFactor` in Leveling, Fighters, Matchmaking). Schwellen = Anteil × Deckel × F, skalieren
+  mit dem Rebirth. Portal-Fenster mit Etappen-Tabs, Lobby-Schilder „Ab X Glück“ mit Rebirth-Zahl.
+- **Glück:** F = 1,25^r wirkt genau einmal (der doppelte F ist behoben); Deckel 1'500 × min(1,2^r, 5); erspieltes
+  Glück aus Siegen (250) UND Zügen (10 pro Zug, `profile.rebirth.draws`). Secret-Deckel 1 zu 4'000.
+- **Rebirth:** ein Druck (Remote `Request`, Prepare/Confirm entfernt), Bedingung Eiszeit III, Preis 150 ×
+  (1 + 0,3·r) × 1,08^r. Gesperrt bei Kampf, Handel, Ziehung (klare Meldung). HUD-Knopf „Rebirth bereit!“
+  (Attribut `RebirthReady`). Gratis-Dinos aus der Spielzeit kommen beim Rebirth einmal zurück in den Briefkasten.
+- Simulation `tools/sim/progression.py`: Etappen, Glücks-Züge, Rebirth-Läufe in 1-Minuten-Schritten bis 12 Spielstunden,
+  Tabellen Rebirth 1–10, Etappen-Öffnung, „Was hat man nach 15 Min. / 1 / 3 / 10 Std.“, Prüfung der Etappen-Aufteilung.
+- Offen: alles ungetestet in Studio (STUDIO-TEST-Marken); Vielspieler-Durchgänge 3–5 hängen am Preis; parallel lief
+  ein UI-Stil-Agent im Client (gemischte Diffs in DrawUI/Menu-Dateien vor dem Commit gemeinsam prüfen).
 
 ## Noch offen (Auswahl, Details in `docs/ABGLEICH.md` Teil C)
 

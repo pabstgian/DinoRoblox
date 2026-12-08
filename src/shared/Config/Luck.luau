@@ -22,11 +22,11 @@
 	    Seltenheits-Deckel rarityMaxProbability (unten). Luck.stacking.maxBoostProduct ist aus (0).
 	    Verschiedene Arten multiplizieren sich: 2×-Pass + Gratis-Boost + Trank ×5 = ×20.
 
-	  - F = Rebirth-Faktor (Config/Rebirth.luau, getLuckFactor). Er wirkt als Faktor im Produkt.
-	  - erspieltes Glück = Luck.getEarnedLuck(Glücks-Siege, rebirths) = min(Siege × luckPerWin × F, Luck.capFor(r)).
-	    Hier zählt F als TEMPO bis zum Deckel (Rebirth-Bedingung, docs/balancing.md 16). Vor dem Deckel wirkt F
-	    dadurch zweimal (Tempo und Produkt). OFFEN: Der Rebirth-Agent entscheidet beim Umstellen von F, ob
-	    getEarnedLuck F behält.
+	  - F = Rebirth-Faktor (Config/Rebirth.luau, getLuckFactor) = (1 + p) ^ r. Er wirkt GENAU EINMAL, als Faktor
+	    im Produkt (mega fast-paced 08.12.2026; vorher zusätzlich als Tempo der Siege, also vor dem Deckel doppelt).
+	  - erspieltes Glück = Luck.getEarnedLuck(Glücks-Siege, rebirths, Glücks-Züge)
+	                     = min(Siege × luckPerWin + Züge × luckPerDraw, Luck.capFor(r)), OHNE F.
+	    Glücks-Züge = Züge am Portal im laufenden Durchgang (profile.rebirth.draws, beim Rebirth auf 0).
 	  - Begleiter-Glück  = Summe von companionLuck[Seltenheit] aller ausgerüsteten Begleiter
 	                       (liefert CompanionService.getLuckBonus), höchstens maxCompanionLuck (F wirkt im Produkt)
 	  - Max-Glück (Robux, Shop-Ausbau 08.12.2026): erspieltes Glück = Luck.capFor(rebirths), solange es wirkt.
@@ -68,23 +68,34 @@ local Luck = {}
 Luck.baseLuck = 1
 
 --- Glück pro gewonnenem Kampf (additiv). Zählt profile.battle.luckWins. OFFEN, Standard.
---- fast-paced 07.12.2026 (docs/balancing.md 15): 1 -> 50. Jeder Sieg ist ein spürbarer Schub
---- (der erste Sieg macht aus Glück 1 Glück 51: Legendär von 1 zu 5'000 auf den Deckel 1 zu 143),
---- Kämpfen lohnt sich für die Zieh-Chancen.
-Luck.luckPerWin = 50
+--- fast-paced 07.12.2026 (docs/balancing.md 15): 1 -> 50. mega fast-paced 08.12.2026 (docs/balancing.md 17):
+--- 50 -> 250. Ein Kampf dauert samt Suche ca. 150 s; in dieser Zeit zieht man ca. 47 Karten (= 470 Glück).
+--- Ein Kampf bringt im Schnitt (50 % Siege) 125 Glück, dazu Fossilien, XP und die Serie: Ziehen ist für die
+--- Welten etwas schneller, Kämpfen bleibt für Team und Serie wichtig.
+Luck.luckPerWin = 250
+
+--- mega fast-paced 08.12.2026 (Designer: "Das Glück pro Sieg und pro Zug so wählen, dass die Kurve passt"):
+--- Glück pro ZUG am Portal (Gratis-Zug, Auto Open; ein Zug zählt einmal, auch mit Triple Open). Packs zählen
+--- nicht. Zählt profile.rebirth.draws (im Durchgang). Mit 50 % Ziehen (ca. 9,4 Züge pro Spielminute) und 50 %
+--- Kämpfen kommt ein neuer Spieler auf ca. 105 Glück pro Minute: Deckel 1'500 nach ca. 14 Min. OFFEN, Standard.
+Luck.luckPerDraw = 10
 
 --- Deckel für das erspielte Glück bei 0 Rebirths (in Glück, nicht in Siegen). NICHT entfernen.
 --- Gelesen wird der Deckel immer über Luck.capFor(rebirths); dieser Wert ist capFor(0).
---- fast-paced 07.12.2026: 5'000 (= 5'000 Siege à 1) -> 1'500 (= 30 Siege à 50). Ein Spieler mit
---- 30 Min./Tag erreicht ihn laut Simulation an Tag 11 (Ziel 1–2 Wochen, docs/balancing.md 15). OFFEN, Standard.
+--- fast-paced 07.12.2026: 5'000 -> 1'500. mega fast-paced 08.12.2026: bleibt 1'500, wird jetzt aber vor allem
+--- über Züge erreicht (1. Rebirth nach ca. 14 Min., docs/balancing.md 17). OFFEN, Standard.
 Luck.maxEarnedLuck = 1500
 
---- Rebirth: so viel Deckel kommt pro Rebirth dazu, als Anteil von maxEarnedLuck.
---- Rebirth-System 07.12.2026 (docs/balancing.md 16): 1 (ohne Wirkung) -> 0,25, also +375 Glück pro Rebirth
---- (1'500 / 1'875 / 2'250 / ...). Muss KLEINER als Rebirth.luckFactorPerRebirth (0,5) bleiben, sonst wird
---- ein Durchgang nicht schneller: Siege bis Deckel = capFor(r) / (luckPerWin × F) = 30 / 25 / 22,5 / 21 / 20 ...
---- OFFEN, Standard aus der Simulation.
-Luck.capPerRebirth = 0.25
+--- Rebirth: so stark wächst der Deckel pro Rebirth, PROZENTUAL (mega fast-paced 08.12.2026, Designer:
+--- "der Deckel wächst ebenfalls prozentual"): capFor(r) = maxEarnedLuck × min((1 + capPerRebirth) ^ r, capMaxFactor).
+--- Vorher linear +25 % von 1'500 pro Rebirth. Weil F das Tempo nicht mehr erhöht, bestimmt der Deckel die Länge
+--- eines Durchgangs: 0,2 = jeder Durchgang ca. 20 % länger (15 / 18 / 22 / 26 / 31 ... Min.). OFFEN, Standard.
+Luck.capPerRebirth = 0.2
+
+--- Höchster Deckel-Faktor (mega fast-paced 08.12.2026): Ab hier wächst der Deckel nicht mehr, ein Durchgang dauert
+--- dann höchstens ca. 15 Min. × capMaxFactor (Designer: Abstand wächst bis zu einem Deckel von ca. 60–90 Min.).
+--- Der Rebirth-Faktor F wächst weiter (das Glück steigt also weiter prozentual). OFFEN, Standard.
+Luck.capMaxFactor = 5
 
 --- Obergrenze für das Begleiter-Glück (Schutz gegen Fehler in anderen Diensten).
 Luck.maxCompanionLuck = 20000
@@ -168,7 +179,7 @@ Luck.maxLuck = {
 	  maxBoostProduct 0 = aus. > 0: gamepass × playtimeBoost × potion × maxLuck × server × event höchstens so viel.
 	                  Aus, weil der Deckel pro Karte über rarityMaxProbability läuft (Designer-Vorgabe).
 	Beispiel alles gekauft und aktiv: 3 × 2 × 10 × 2 × 5 = ×600 auf das Grundglück; ab Glück ~150'000 liegt auch
-	Secret am Deckel (1 zu 1'000), Mythisch schon ab ~30'000 (1 zu 100). OFFEN, Standardwerte.
+	Secret am Deckel (1 zu 4'000, ab ~37'500), Mythisch schon ab ~30'000 (1 zu 100). OFFEN, Standardwerte.
 ]]
 Luck.stacking = {
 	order = {
@@ -228,15 +239,19 @@ Luck.rarityExponent = {
 
 --- Höchste Chance pro Seltenheit (Deckel). Summe muss unter maxNonCommonShare bleiben.
 --- fast-paced 07.12.2026: Epic 0.10 -> 0.05, Legendary 0.02 -> 0.007, Mythic 0.001 -> 0.01, Secret 0.0001 -> 0.001.
---- Episch und Legendär sind ab dem ersten Sieg am Deckel: die Deckel bestimmen, wann sie fallen (Ziel 2–3 bzw.
+--- Episch und Legendär sind nach wenigen Zügen am Deckel: die Deckel bestimmen, wann sie fallen (Ziel 2–3 bzw.
 --- 10–15 Min.). Gratis-Züge bleiben unter den Mythisch/Secret-Deckeln; diese begrenzen vor allem Packs.
+--- mega fast-paced 08.12.2026: Mit dem prozentualen Rebirth-Faktor erreichen Vielspieler nach vielen Rebirths die
+--- Deckel auch beim Gratis-Ziehen. Der Secret-Deckel hält Secret dann selten (Anzeige "1 zu N (Höchstwert)",
+--- Luck.formatOneIn mit capped). Secret 0.001 -> 0.00025: erstes Secret nach 5–10 Std. (Kurz, ohne Käufe), danach
+-- auch bei riesigem Glück höchstens 1 zu 4'000 (Gratis-Ziehen: etwa 1 Secret pro 7 Std. Spielzeit). docs/balancing.md 17.
 Luck.rarityMaxProbability = {
 	Uncommon = 0.30,
 	Rare = 0.25,
 	Epic = 0.05, -- höchstens 1 zu 20
 	Legendary = 0.007, -- höchstens 1 zu 143
 	Mythic = 0.01, -- höchstens 1 zu 100
-	Secret = 0.001, -- höchstens 1 zu 1'000
+	Secret = 0.00025, -- höchstens 1 zu 4'000 (mega fast-paced 08.12.2026, vorher 0.001)
 } :: { [string]: number }
 
 --- Sicherung: höchster Gesamtanteil aller Seltenheiten ausser Common.
@@ -266,39 +281,53 @@ Luck.finite = finite
 -- Funktionen
 ---------------------------------------------------------------------------
 
---- Deckel für das erspielte Glück bei `rebirths` Rebirths (fast-paced 07.12.2026, Haken für das Rebirth-System).
---- capFor(0) = Luck.maxEarnedLuck. Jeder Rebirth hebt den Deckel um capPerRebirth × maxEarnedLuck.
+--- Deckel für das erspielte Glück bei `rebirths` Rebirths. capFor(0) = Luck.maxEarnedLuck.
+--- mega fast-paced 08.12.2026: prozentual, maxEarnedLuck × min((1 + capPerRebirth) ^ r, capMaxFactor), ganzzahlig.
 function Luck.capFor(rebirths: number?): number
 	local count = math.max(math.floor(finite(rebirths, 0)), 0)
 	local perRebirth = math.max(finite(Luck.capPerRebirth, 0), 0)
-	return Luck.maxEarnedLuck * (1 + perRebirth * count)
+	local maxFactor = math.max(finite(Luck.capMaxFactor, math.huge), 1)
+	local factor = math.min((1 + perRebirth) ^ count, maxFactor)
+	return math.floor(Luck.maxEarnedLuck * finite(factor, 1) + 0.5)
 end
 
---- Rebirth-Faktor nach `rebirths` Rebirths (Config/Rebirth.luau, getLuckFactor). Shop-Ausbau 08.12.2026: Faktor im
---- Produkt von Luck.compute (multipliziert das Grundglück) und Tempo der Siege bis zum Deckel (getEarnedLuck).
+--- Rebirth-Faktor nach `rebirths` Rebirths (Config/Rebirth.luau, getLuckFactor). Faktor im Produkt von
+--- Luck.compute (multipliziert das Grundglück). mega fast-paced 08.12.2026: NICHT mehr im Tempo (getEarnedLuck).
 function Luck.getRebirthMultiplier(rebirths: number?): number
 	return math.max(finite(Rebirth.getLuckFactor(rebirths), 1), 1)
 end
 
---- Erspieltes Glück aus der Zahl der Glücks-Siege: Siege × luckPerWin × Rebirth-Faktor,
---- gedeckelt mit Luck.capFor(rebirths) (Standard 0 Rebirths).
-function Luck.getEarnedLuck(totalWins: number, rebirths: number?): number
+--- Erspieltes Glück aus Glücks-Siegen und Glücks-Zügen (mega fast-paced 08.12.2026):
+--- Siege × luckPerWin + Züge × luckPerDraw, gedeckelt mit Luck.capFor(rebirths). OHNE Rebirth-Faktor (F wirkt
+--- nur im Produkt von Luck.compute). `draws` nil = 0 (alte Aufrufer).
+function Luck.getEarnedLuck(totalWins: number, rebirths: number?, draws: number?): number
 	local wins = math.max(finite(totalWins, 0), 0)
-	return math.min(wins * Luck.luckPerWin * Luck.getRebirthMultiplier(rebirths), Luck.capFor(rebirths))
+	local pulls = math.max(finite(draws, 0), 0)
+	local raw = wins * Luck.luckPerWin + pulls * math.max(finite(Luck.luckPerDraw, 0), 0)
+	return math.min(raw, Luck.capFor(rebirths))
 end
 
---- Glücks-Siege, die bei `rebirths` Rebirths den Deckel erreichen (aufgerundet). Für Anzeige und Simulation.
+--- Glücks-Siege, die bei `rebirths` Rebirths den Deckel allein (ohne Züge) erreichen. Für Anzeige und Simulation.
 function Luck.winsForCap(rebirths: number?): number
-	local perWin = Luck.luckPerWin * Luck.getRebirthMultiplier(rebirths)
+	local perWin = Luck.luckPerWin
 	if perWin <= 0 then
 		return math.huge
 	end
 	return math.ceil(Luck.capFor(rebirths) / perWin - 1e-9)
 end
 
+--- Züge, die bei `rebirths` Rebirths den Deckel allein (ohne Siege) erreichen (mega fast-paced 08.12.2026).
+function Luck.drawsForCap(rebirths: number?): number
+	local perDraw = math.max(finite(Luck.luckPerDraw, 0), 0)
+	if perDraw <= 0 then
+		return math.huge
+	end
+	return math.ceil(Luck.capFor(rebirths) / perDraw - 1e-9)
+end
+
 --- true, wenn das erspielte Glück den Deckel der aktuellen Stufe erreicht hat (Rebirth-Bedingung).
-function Luck.isCapReached(totalWins: number, rebirths: number?): boolean
-	return Luck.getEarnedLuck(totalWins, rebirths) >= Luck.capFor(rebirths) - 1e-9
+function Luck.isCapReached(totalWins: number, rebirths: number?, draws: number?): boolean
+	return Luck.getEarnedLuck(totalWins, rebirths, draws) >= Luck.capFor(rebirths) - 1e-9
 end
 
 --- Serien-Multiplikator für eine Siegesserie (1 = kein Bonus).
@@ -328,6 +357,8 @@ export type LuckInputs = {
 	totalWins: number,
 	--- Anzahl Rebirths (für Luck.capFor). nil = 0. Haken für das Rebirth-System.
 	rebirths: number?,
+	--- mega fast-paced 08.12.2026: Glücks-Züge im Durchgang (profile.rebirth.draws). nil = 0.
+	luckDraws: number?,
 	streak: number,
 	--- Begleiter-Glück als fertige Zahl (CompanionService.getLuckBonus). Hat Vorrang.
 	companionLuck: number?,
@@ -352,7 +383,7 @@ export type LuckInputs = {
 export type LuckBreakdown = {
 	base: number, -- baseLuck
 	additive: number, -- Grundglück: baseLuck + erspielt (mit Max-Glück: Deckel) + Begleiter, ohne Faktoren
-	earned: number, -- Siegglück (Tempo mit Rebirth-Faktor, gedeckelt; mit Max-Glück = Deckel)
+	earned: number, -- erspieltes Glück aus Siegen und Zügen (ohne F, gedeckelt; mit Max-Glück = Deckel)
 	companions: number, -- Begleiter-Glück (Shop-Ausbau 08.12.2026: ohne Rebirth-Faktor, F wirkt im Produkt)
 	streak: number, -- Multiplikator
 	gamepass: number, -- Multiplikator
@@ -446,7 +477,7 @@ end
 function Luck.compute(inputs: LuckInputs): LuckBreakdown
 	local rebirths = Rebirth.normalizeCount(inputs.rebirths)
 	local factor = Luck.getRebirthMultiplier(rebirths)
-	local earnedReal = Luck.getEarnedLuck(inputs.totalWins, rebirths)
+	local earnedReal = Luck.getEarnedLuck(inputs.totalWins, rebirths, inputs.luckDraws)
 	-- Shop-Ausbau 08.12.2026: Max-Glück = erspieltes Glück zählt als voll (Deckel der Stufe).
 	local maxLuckActive = inputs.maxLuckActive == true
 	local earned = if maxLuckActive then math.max(earnedReal, Luck.capFor(rebirths)) else earnedReal
@@ -663,7 +694,9 @@ function Luck.formatLarge(value: number): string
 end
 
 --- Chance als "1 zu N": 1/3e9 -> "1 zu 3 Mrd.", 0.5 -> "1 zu 2", 0 -> "nie".
-function Luck.formatOneIn(probability: number): string
+--- mega fast-paced 08.12.2026: capped = true hängt " (Höchstwert)" an (Seltenheits-Deckel erreicht: mehr Glück
+--- macht diese Seltenheit nicht häufiger).
+function Luck.formatOneIn(probability: number, capped: boolean?): string
 	local p = finite(probability, 0)
 	if p <= 0 then
 		return "nie"
@@ -671,7 +704,32 @@ function Luck.formatOneIn(probability: number): string
 	if p >= 1 then
 		return "immer"
 	end
-	return "1 zu " .. Luck.formatLarge(1 / p)
+	local text = "1 zu " .. Luck.formatLarge(1 / p)
+	if capped == true then
+		text ..= Luck.cappedSuffix
+	end
+	return text
+end
+
+--- Zusatz für "1 zu N" am Seltenheits-Deckel (mega fast-paced 08.12.2026).
+Luck.cappedSuffix = " (Höchstwert)"
+
+--- mega fast-paced 08.12.2026: Welche Seltenheiten sind bei diesem Glück an ihrem Deckel (rarityMaxProbability)?
+--- { [rarityId] = true }. Gleiche Rechnung wie Luck.rarityProbabilities.
+function Luck.cappedRarities(totalLuck: number, extraMultiplier: number?): { [string]: boolean }
+	local extra = math.max(finite(extraMultiplier, 1), 0)
+	local luck = math.clamp(finite(finite(totalLuck, 1) * extra, 1), 1, Luck.maxTotalLuck * 100)
+	local result: { [string]: boolean } = {}
+	for _, rarity in Rarities.list do
+		if rarity.id ~= "Common" then
+			local exponent = finite(Luck.rarityExponent[rarity.id], 1)
+			local cap = math.clamp(finite(Luck.rarityMaxProbability[rarity.id], 1), 0, 1)
+			if (1 / rarity.oneIn) * luck ^ exponent >= cap then
+				result[rarity.id] = true
+			end
+		end
+	end
+	return result
 end
 
 --- Chance in Prozent: 0.889 -> "88,9 %", 0.000003 -> "0,0003 %".

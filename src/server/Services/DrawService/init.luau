@@ -29,6 +29,11 @@
 	  DrawService.isDrawing(player)                Zug/Pack/Auto Open läuft gerade (RebirthService sperrt dann)
 	Rebirth/Welten 07.12.2026: Ziehen, Auto Open und Packs nur an offenen Portalen (Code "portalLocked"),
 	Prüfung vor dem Warten UND im unteilbaren Teil (ein Rebirth dazwischen setzt die Welten zurück).
+	mega fast-paced 08.12.2026: Etappen. Jede Welt hat 3 Etappen mit eigenem Pool (Config/Worlds.luau stages,
+	Heim-Arten + geliehene). portalId darf eine Etappen-ID ("Jura_2") ODER eine Welt-ID sein; eine Welt-ID zieht
+	in der höchsten offenen Etappe dieser Welt (resolvePortal). Jeder Zug am Portal (manuell und Auto Open, nicht
+	Packs) zählt als Glücks-Zug (Data.addLuckDraws, +1 pro Zug; Luck.luckPerDraw). Result trägt portal (Welt),
+	stage und stageName. Chancen-Anzeige markiert Seltenheiten am Deckel (capped, "1 zu N (Höchstwert)").
 	fast-paced 07.12.2026: Gratis-Zeit-Boosts (PlaytimeService) wirken wie die Gamepässe "Luck2x"/"FastOpen"
 	(hasPassOrBoost), ohne zu stapeln. Doku: docs/systeme/PlaytimeRewards.md.
 	Shop-Ausbau 08.12.2026: Glück stapelt multiplikativ (Luck.compute, Reihenfolge Luck.stacking.order).
@@ -198,12 +203,27 @@ function DrawService.isPortalUnlocked(player: Player, portalId: string): boolean
 	return Worlds.isUnlockedInProfile(profile, portalId)
 end
 
---- Werte für die Meldung "portalLocked" ({portal}, {luck}).
-local function lockedValues(portalId: string): { [string]: any }
+--- Anzeigename eines Portals oder einer Etappe ("Jura II").
+local function portalLabel(portalId: string): string
+	if Worlds.isStage(portalId) then
+		return Worlds.stageName(portalId)
+	end
 	local def = Portals.get(portalId)
+	return if def then def.displayName else portalId
+end
+
+--- Rebirth-Zahl des Spielers (Schwellen skalieren damit, mega fast-paced 08.12.2026).
+local function rebirthsOf(player: Player?): number
+	local profile = if player then PlayerData.getProfile(player) else nil
+	local record = if type(profile) == "table" then profile.rebirth else nil
+	return if type(record) == "table" then math.max(math.floor(tonumber(record.count) or 0), 0) else 0
+end
+
+--- Werte für die Meldung "portalLocked" ({portal}, {luck}). Schwelle mit der Rebirth-Zahl des Spielers.
+local function lockedValues(portalId: string, player: Player?): { [string]: any }
 	return {
-		portal = if def then def.displayName else portalId,
-		luck = Luck.formatInteger(Worlds.getThreshold(portalId)),
+		portal = portalLabel(portalId),
+		luck = Luck.formatInteger(Worlds.getThreshold(portalId, rebirthsOf(player))),
 		portalId = portalId,
 	}
 end
@@ -279,6 +299,68 @@ local function buildPools()
 		end
 		pools[portal.id] = byRarity
 	end
+
+	-- mega fast-paced 08.12.2026: ein Pool pro Etappe (Heim-Arten + geliehene). Limitierte Dinos mit
+	-- Zusatz-Portal = Welt liegen in allen drei Etappen dieser Welt (oder nur in der genannten Etappe).
+	for _, stage in Worlds.stages do
+		local byRarity: { [string]: { string } } = {}
+		for _, rarityId in Rarities.ids do
+			byRarity[rarityId] = {}
+		end
+		local seen: { [string]: boolean } = {}
+		local function add(id: string)
+			if seen[id] then
+				return
+			end
+			local rarity = GameData.getRarity(id)
+			if rarity == nil or byRarity[rarity] == nil then
+				warn(`[DrawService] Dino '{id}' (Etappe {stage.id}) hat keine gültige Seltenheit – nicht im Pool.`)
+				return
+			end
+			seen[id] = true
+			table.insert(byRarity[rarity], id)
+		end
+		for _, id in Worlds.getPool(stage.id) do
+			if Limited.isAvailable(id, now) then
+				add(id)
+			end
+		end
+		for id in Limited.dinos do
+			for _, extraPortal in Limited.extraPortals(id, now) do
+				if extraPortal == stage.world or extraPortal == stage.id then
+					add(id)
+				end
+			end
+		end
+		for rarityId, list in byRarity do
+			table.sort(list)
+			if #list == 0 then
+				warn(`[DrawService] Etappe {stage.id} hat keine Dinos der Seltenheit {rarityId} – Zug fällt auf die nächsthäufigere Seltenheit zurück.`)
+			end
+		end
+		pools[stage.id] = byRarity
+	end
+end
+
+--[[
+	mega fast-paced 08.12.2026: Welt-ID -> höchste offene Etappe dieser Welt (gesperrte Welt: ihre Etappe I, damit
+	die Sperr-Meldung kommt). Etappen-IDs und andere Portale (Event) bleiben. nil = kein Pool.
+	Wartet nie.
+]]
+local function resolvePortal(player: Player?, portalId: any): string?
+	if type(portalId) ~= "string" then
+		return nil
+	end
+	local id = portalId
+	if Worlds.enabled and not Worlds.isStage(id) and Worlds.indexOf(id) ~= nil then
+		local profile = if player then PlayerData.getProfile(player) else nil
+		local best = if profile then Worlds.bestStage(Worlds.unlockedInProfile(profile), id) else nil
+		id = best or Worlds.toStage(id) or id
+	end
+	if pools[id] == nil then
+		return nil
+	end
+	return id
 end
 
 --- Dino aus dem Pool. Ist der Pool einer Seltenheit leer, die nächsthäufigere Seltenheit.
@@ -474,6 +556,8 @@ local function defaultBreakdown(): { [string]: any }
 		base = Luck.baseLuck,
 		wins = 0,
 		luckWins = 0,
+		luckDraws = 0, -- mega fast-paced 08.12.2026: Glücks-Züge im Durchgang
+		luckPerDraw = Luck.luckPerDraw,
 		earnedCap = Luck.capFor(0), -- fast-paced 07.12.2026: Deckel über capFor (Rebirth-System: Anzahl übergeben)
 		luckPerWin = Luck.luckPerWin,
 		companions = 0,
@@ -536,6 +620,8 @@ local function buildBreakdown(
 	-- Rebirth 07.12.2026: Anzahl aus profile.rebirth.count (Faktor und Deckel in Luck.compute)
 	local rebirthRecord = profile.rebirth
 	local rebirths = if type(rebirthRecord) == "table" then math.max(math.floor(finite(rebirthRecord.count, 0)), 0) else 0
+	-- mega fast-paced 08.12.2026: Glücks-Züge im Durchgang (profile.rebirth.draws)
+	local luckDraws = if type(rebirthRecord) == "table" then math.max(math.floor(finite(rebirthRecord.draws, 0)), 0) else 0
 
 	-- Shop-Ausbau 08.12.2026: alle Faktoren einzeln (Luck.stacking.order), multipliziert in Luck.compute.
 	local gamepassMultiplier = Luck.getGamepassMultiplier(luckPasses)
@@ -556,6 +642,7 @@ local function buildBreakdown(
 
 	local inputs = {
 		totalWins = luckWins,
+		luckDraws = luckDraws,
 		rebirths = rebirths,
 		streak = streakCount,
 		companionLuck = companionLuck,
@@ -602,10 +689,13 @@ local function buildBreakdown(
 	return {
 		loaded = true,
 		base = result.base, -- Basisglück
-		wins = result.earned, -- Glück aus Siegen (mit Max-Glück: Deckel)
+		wins = result.earned, -- erspieltes Glück aus Siegen UND Zügen (mit Max-Glück: Deckel)
 		luckWins = luckWins, -- gezählte Glücks-Siege
+		luckDraws = luckDraws, -- mega fast-paced 08.12.2026: gezählte Glücks-Züge im Durchgang
 		earnedCap = result.earnedCap, -- Rebirth 07.12.2026: Deckel der aktuellen Stufe = Luck.capFor(rebirths)
-		luckPerWin = Luck.luckPerWin * result.rebirth, -- Glück pro Sieg mit Rebirth-Faktor (Tempo bis zum Deckel)
+		-- mega fast-paced 08.12.2026: Glück pro Sieg / pro Zug OHNE Rebirth-Faktor (F wirkt genau einmal, im Produkt)
+		luckPerWin = Luck.luckPerWin,
+		luckPerDraw = Luck.luckPerDraw,
 		companions = result.companions, -- Begleiter-Glück (Shop-Ausbau 08.12.2026: ohne Faktor, F wirkt im Produkt)
 		additive = result.additive, -- Grundglück: Basis + Siege + Begleiter
 		streak = result.streak, -- Serien-Multiplikator
@@ -678,6 +768,7 @@ local function luckSignature(b: { [string]: any }): string
 	return table.concat({
 		string.format("%.6f", b.total),
 		tostring(b.luckWins),
+		tostring(b.luckDraws), -- mega fast-paced 08.12.2026
 		tostring(b.streakCount),
 		tostring(b.companions),
 		tostring(b.hasLuckPass),
@@ -726,24 +817,28 @@ end
 -- Chancen-Anzeige (Roblox-Regel: Chancen vor dem Kauf sichtbar)
 ---------------------------------------------------------------------------
 
-local function oddsEntry(p: number): { [string]: any }
+--- capped = true: Seltenheit liegt am Deckel (rarityMaxProbability), Anzeige "1 zu N (Höchstwert)".
+local function oddsEntry(p: number, capped: boolean?): { [string]: any }
 	local probability = math.clamp(finite(p, 0), 0, 1)
 	return {
 		probability = probability,
 		oneIn = if probability > 0 then 1 / probability else 0,
-		text = Luck.formatOneIn(probability),
+		text = Luck.formatOneIn(probability, capped),
 		percent = Luck.formatPercent(probability),
+		capped = capped == true,
 	}
 end
 
 local function buildOdds(portalId: string, totalLuck: number): { [string]: any }?
-	local portal = Portals.get(portalId)
+	-- mega fast-paced 08.12.2026: Etappen-ID -> Portal ihrer Welt (Name, Farbe), Pool der Etappe
+	local portal = Portals.get(Worlds.worldOf(portalId))
 	local byRarity = pools[portalId]
 	if portal == nil or byRarity == nil then
 		return nil
 	end
 	local base = effectiveProbabilities(portalId, Luck.rarityProbabilities(1))
 	local current = effectiveProbabilities(portalId, Luck.rarityProbabilities(totalLuck))
+	local cappedNow = Luck.cappedRarities(totalLuck)
 
 	local rarities = {}
 	for _, rarity in Rarities.list do
@@ -759,7 +854,8 @@ local function buildOdds(portalId: string, totalLuck: number): { [string]: any }
 			order = rarity.order,
 			color = rarity.color,
 			base = oddsEntry(base[rarity.id]),
-			current = oddsEntry(current[rarity.id]),
+			current = oddsEntry(current[rarity.id], cappedNow[rarity.id]),
+			capped = cappedNow[rarity.id] == true,
 			-- Chance auf einen bestimmten Dino dieser Seltenheit (gleich verteilt im Pool)
 			perDinoBase = oddsEntry(base[rarity.id] / count),
 			perDinoCurrent = oddsEntry(current[rarity.id] / count),
@@ -781,9 +877,10 @@ local function buildOdds(portalId: string, totalLuck: number): { [string]: any }
 	for _, pack in Packs.list() do
 		if Packs.isValid(pack) then
 			local packOdds = effectiveProbabilities(portalId, Luck.rarityProbabilities(totalLuck, pack.luckMultiplier))
+			local packCapped = Luck.cappedRarities(totalLuck, pack.luckMultiplier)
 			local packRarities = {}
 			for _, rarity in Rarities.list do
-				local entry = oddsEntry(packOdds[rarity.id])
+				local entry = oddsEntry(packOdds[rarity.id], packCapped[rarity.id])
 				entry.id = rarity.id
 				entry.name = rarity.displayName
 				table.insert(packRarities, entry)
@@ -803,9 +900,20 @@ local function buildOdds(portalId: string, totalLuck: number): { [string]: any }
 		end
 	end
 
+	local stageDef = Worlds.getStage(portalId)
 	return {
 		portal = portal.id,
 		portalName = portal.displayName,
+		-- mega fast-paced 08.12.2026: Etappe (nil bei Portalen ausserhalb der Welten)
+		stage = if stageDef then stageDef.id else nil,
+		stageName = if stageDef then stageDef.name else nil,
+		stageNumber = if stageDef then stageDef.stage else nil,
+		stageBonus = if stageDef then Worlds.getStageBonus(stageDef.stage) else nil,
+		stageBonusText = if stageDef
+			then Worlds.fill(Worlds.texts.stageBonusText, {
+				bonus = Luck.formatMultiplier(Worlds.getStageBonus(stageDef.stage)),
+			})
+			else nil,
 		luck = totalLuck,
 		luckText = Luck.formatLuck(totalLuck),
 		rarities = rarities,
@@ -818,11 +926,12 @@ end
 
 --- Chancen eines Portals mit dem Glück des Spielers und Basis-Chancen. Kann warten.
 function DrawService.getOdds(player: Player, portalId: string): { [string]: any }?
-	if type(portalId) ~= "string" or pools[portalId] == nil then
+	local resolved = resolvePortal(player, portalId)
+	if resolved == nil then
 		return nil
 	end
 	local total = DrawService.getTotalLuck(player)
-	return buildOdds(portalId, total)
+	return buildOdds(resolved, total)
 end
 
 ---------------------------------------------------------------------------
@@ -936,9 +1045,13 @@ local function deliver(player: Player, info: DeliverInfo)
 
 	local state = states[player]
 	if remotes.Result and player.Parent == Players then
+		local stageDef = Worlds.getStage(info.portal)
 		remotes.Result:FireClient(player, {
 			source = info.source, -- "Draw" | "Auto" | "Pack" | "PackReward"
-			portal = info.portal,
+			-- mega fast-paced 08.12.2026: portal = Welt (wie bisher), stage/stageName = Etappe
+			portal = Worlds.worldOf(info.portal),
+			stage = if stageDef then stageDef.id else nil,
+			stageName = if stageDef then stageDef.name else nil,
 			packId = info.packId,
 			cards = payloadCards,
 			luck = info.luck,
@@ -957,8 +1070,10 @@ end
 	Rückgabe: (true) oder (false, Code). Codes: invalidPortal, notLoaded, left, stopped,
 	cooldown (+ Restzeit), inventoryFull, portalLocked (Rebirth/Welten 07.12.2026), failed.
 ]]
-local function performDraw(player: Player, portalId: any, source: string, autoToken: number?): (boolean, string?, number?)
-	if type(portalId) ~= "string" or pools[portalId] == nil then
+local function performDraw(player: Player, requestedPortal: any, source: string, autoToken: number?): (boolean, string?, number?)
+	-- mega fast-paced 08.12.2026: Welt-ID -> höchste offene Etappe
+	local portalId = resolvePortal(player, requestedPortal)
+	if portalId == nil then
 		return false, "invalidPortal", nil
 	end
 	if not isPresent(player) then
@@ -1035,6 +1150,8 @@ local function performDraw(player: Player, portalId: any, source: string, autoTo
 	local cooldown = Draw.getCooldownSeconds(hasFast)
 	state.nextDrawAt = math.max(now, state.nextDrawAt) + cooldown
 	PlayerData.incrementStat(player, "totalDraws", #uids)
+	-- mega fast-paced 08.12.2026: ein Glücks-Zug pro Zug am Portal (Triple Open zählt einmal)
+	PlayerData.addLuckDraws(player, 1)
 	state.lastDrawActivity = os.clock() -- Rebirth 07.12.2026
 	-- ===== Ende unteilbar =====
 
@@ -1080,20 +1197,24 @@ local function performPackOpen(
 	end
 	local portal: string
 	if pack.portalChoice then
-		if type(portalId) ~= "string" or pools[portalId] == nil then
+		-- mega fast-paced 08.12.2026: Etappe oder Welt (= höchste offene Etappe)
+		local resolved = resolvePortal(player, portalId)
+		if resolved == nil then
 			return false, "invalidPortal", nil
 		end
 		-- Rebirth/Welten 07.12.2026: nur offene Portale
-		if not DrawService.isPortalUnlocked(player, portalId) then
-			return false, "portalLocked", lockedValues(portalId)
+		if not DrawService.isPortalUnlocked(player, resolved) then
+			return false, "portalLocked", lockedValues(resolved, player)
 		end
-		portal = portalId
+		portal = resolved
 	else
 		-- Rebirth/Welten 07.12.2026: Zufallsportal nur aus den offenen Portalen des Spielers
+		-- (mega fast-paced 08.12.2026: je Welt die höchste offene Etappe)
 		local candidates: { string } = {}
 		for _, candidate in Packs.defaultPortals do
-			if pools[candidate] ~= nil and DrawService.isPortalUnlocked(player, candidate) then
-				table.insert(candidates, candidate)
+			local resolved = resolvePortal(player, candidate)
+			if resolved ~= nil and DrawService.isPortalUnlocked(player, resolved) then
+				table.insert(candidates, resolved)
 			end
 		end
 		if #candidates == 0 then
@@ -1114,7 +1235,7 @@ local function performPackOpen(
 	end
 	-- Rebirth/Welten 07.12.2026: nochmal ohne Warten
 	if not DrawService.isPortalUnlocked(player, portal) then
-		return false, "portalLocked", lockedValues(portal)
+		return false, "portalLocked", lockedValues(portal, player)
 	end
 	local now = os.clock()
 	if not free and now < state.nextPackAt then
@@ -1182,19 +1303,20 @@ end
 --- Rebirth/Welten 07.12.2026: zufälliges Portal nur aus den offenen Welten; ein gesperrtes portalId fällt
 --- auf ein zufälliges offenes Portal zurück (die Belohnung geht nicht verloren).
 function DrawService.grantPack(player: Player, packId: string, portalId: string?): (boolean, string?)
-	local portal = portalId
+	local portal = resolvePortal(player, portalId)
 	if portal ~= nil and not DrawService.isPortalUnlocked(player, portal) then
 		portal = nil
 	end
 	if portal == nil then
 		local candidates: { string } = {}
 		for _, candidate in Packs.defaultPortals do
-			if DrawService.isPortalUnlocked(player, candidate) then
-				table.insert(candidates, candidate)
+			local resolved = resolvePortal(player, candidate)
+			if resolved ~= nil and DrawService.isPortalUnlocked(player, resolved) then
+				table.insert(candidates, resolved)
 			end
 		end
 		if #candidates == 0 then
-			candidates = { Worlds.startWorld }
+			candidates = { Worlds.startStage }
 		end
 		portal = candidates[rng:NextInteger(1, #candidates)]
 	end
@@ -1301,7 +1423,7 @@ local function autoLoop(player: Player, token: number)
 			elseif code == "portalLocked" then
 				-- Rebirth/Welten 07.12.2026: Welt nach einem Rebirth wieder gesperrt
 				stopAuto(player, "autoStoppedError")
-				notify(player, "portalLocked", lockedValues(state.autoPortal or ""))
+				notify(player, "portalLocked", lockedValues(state.autoPortal or "", player))
 				return
 			elseif code ~= "cooldown" then
 				stopAuto(player, "autoStoppedError")
@@ -1317,8 +1439,10 @@ local function autoLoop(player: Player, token: number)
 	end
 end
 
-local function startAuto(player: Player, portalId: any)
-	if type(portalId) ~= "string" or pools[portalId] == nil then
+local function startAuto(player: Player, requestedPortal: any)
+	-- mega fast-paced 08.12.2026: Welt-ID -> höchste offene Etappe
+	local portalId = resolvePortal(player, requestedPortal)
+	if portalId == nil then
 		notify(player, "invalidPortal")
 		return
 	end
@@ -1327,7 +1451,7 @@ local function startAuto(player: Player, portalId: any)
 		return
 	end
 	if not DrawService.isPortalUnlocked(player, portalId) then
-		notify(player, "portalLocked", lockedValues(portalId)) -- Rebirth/Welten 07.12.2026
+		notify(player, "portalLocked", lockedValues(portalId, player)) -- Rebirth/Welten 07.12.2026
 		sendAutoState(player, nil)
 		return
 	end
@@ -1451,7 +1575,8 @@ local function handleDrawRequest(player: Player, portalId: any)
 	elseif code == "inventoryFull" then
 		notify(player, "inventoryFull", { actions = "sell,buySlots" })
 	elseif code == "portalLocked" then
-		notify(player, code, lockedValues(portalId)) -- Rebirth/Welten 07.12.2026
+		local resolved = resolvePortal(player, portalId) or (if type(portalId) == "string" then portalId else "")
+		notify(player, code, lockedValues(resolved, player)) -- Rebirth/Welten 07.12.2026
 	else
 		notify(player, code)
 	end
@@ -1588,7 +1713,8 @@ function DrawService:Start()
 		end
 	end)
 	PlayerData.ProfileChanged:Connect(function(player: Player, what: string)
-		if what == "battle" or what == "potions" or what == "companions" then
+		-- mega fast-paced 08.12.2026: "rebirth" = Glücks-Züge (jeder Zug hebt das erspielte Glück)
+		if what == "battle" or what == "potions" or what == "companions" or what == "rebirth" then
 			task.spawn(sendLuck, player, false)
 		end
 	end)

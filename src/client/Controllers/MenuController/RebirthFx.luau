@@ -10,6 +10,8 @@
 	    local fx = RebirthFx.new(ctx)
 	    fx.rebirthDone(payload)      -- payload = Rebirth.Done { count, factorText, capText, title, body, trophyName? }
 	    fx.worldUnlocked(payload)    -- payload = Rebirth.WorldUnlocked { portalId, title, body, ... }
+	                                 -- mega fast-paced 08.12.2026: dazu stageId, stage (1..3), name, worldName;
+	                                 -- Etappe II/III bekommt ein kleineres, kürzeres Banner (portalId = Welt)
 
 	Nur Anzeige. Sounds: rebirthDone, worldUnlock (Config/Sounds.luau, SoundController).
 	Im Kampf (Attribut InBattle) wartet der Welten-Effekt, bis der Kampf vorbei ist (die Meldung kommt sofort).
@@ -36,6 +38,12 @@ local SETTINGS = {
 	worldWidth = 540,
 	worldHeight = 136,
 	worldY = 0.24,
+	--- mega fast-paced 08.12.2026: Etappe II/III (payload.stage > 1) – kleineres, kürzeres Banner ohne Rand-Schein.
+	-- STUDIO-TEST: kleines Etappen-Banner gut lesbar ("Neue Etappe offen!" + "Jura II ist offen: …"), stört es beim
+	-- Ziehen nicht (geht im Minutentakt auf)?
+	stageSeconds = 2.8,
+	stageWidth = 420,
+	stageHeight = 100,
 	--- Im Kampf höchstens so lange auf das Kampfende warten (Sekunden), sonst entfällt der Welten-Effekt.
 	maxBattleWaitSeconds = 300,
 	gold = Color3.fromRGB(255, 205, 80),
@@ -322,10 +330,18 @@ function RebirthFx.new(ctx)
 		end
 		local gui, root = makeGui("WorldUnlockFx", Rebirth.ui.worldEffectDisplayOrder)
 		worldGui = gui
+		-- portalId = Welt (auch bei Etappen, mega fast-paced 08.12.2026) -> Farbe des Lobby-Portals
 		local color = portalColor(payload.portalId)
+		-- mega fast-paced 08.12.2026: Etappe II/III kleiner und kürzer (Freischaltung beim Laden = grosses Banner)
+		local small = (tonumber(payload.stage) or 1) > 1 and payload.reason ~= "migration"
+		local seconds = if small then SETTINGS.stageSeconds else SETTINGS.worldSeconds
+		local width = if small then SETTINGS.stageWidth else SETTINGS.worldWidth
+		local height = if small then SETTINGS.stageHeight else SETTINGS.worldHeight
+		local titleSize = if small then 26 else 34
+		local defaultTitle = if small then Worlds.texts.stageUnlockedTitle else Worlds.texts.unlockedTitle
 
-		-- Rand-Schein in der Portal-Farbe (oben und unten)
-		for _, top in { true, false } do
+		-- Rand-Schein in der Portal-Farbe (oben und unten), nur bei einer neuen Welt
+		for _, top in (if small then {} else { true, false }) do
 			local edge = Kit.new("Frame", {
 				Name = "Edge",
 				AnchorPoint = Vector2.new(0, if top then 0 else 1),
@@ -350,33 +366,33 @@ function RebirthFx.new(ctx)
 			Name = "Banner",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.new(0.5, 0, SETTINGS.worldY, -60),
-			Size = UDim2.fromOffset(SETTINGS.worldWidth, SETTINGS.worldHeight),
+			Size = UDim2.fromOffset(width, height),
 			BackgroundColor3 = Theme.colors.window:Lerp(color, 0.25),
 			BackgroundTransparency = 0.02,
 			GroupTransparency = 1,
 			corner = Theme.corner.l,
 		}, root)
 		Kit.new("UIStroke", { Color = color, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, banner)
-		Kit.new("UISizeConstraint", { MaxSize = Vector2.new(SETTINGS.worldWidth, SETTINGS.worldHeight) }, banner)
+		Kit.new("UISizeConstraint", { MaxSize = Vector2.new(width, height) }, banner)
 		local title = Kit.new("TextLabel", {
 			Name = "Title",
-			Position = UDim2.fromOffset(16, 12),
-			Size = UDim2.new(1, -32, 0, 44),
-			Text = if type(payload.title) == "string" and payload.title ~= "" then payload.title else Worlds.texts.unlockedTitle,
+			Position = UDim2.fromOffset(16, if small then 8 else 12),
+			Size = UDim2.new(1, -32, 0, if small then 34 else 44),
+			Text = if type(payload.title) == "string" and payload.title ~= "" then payload.title else defaultTitle,
 			Font = Theme.font.black,
-			TextSize = 34,
+			TextSize = titleSize,
 			TextScaled = true,
 			TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.55),
 			TextXAlignment = Enum.TextXAlignment.Center,
 		}, banner)
-		Kit.new("UITextSizeConstraint", { MaxTextSize = 34, MinTextSize = 18 }, title)
+		Kit.new("UITextSizeConstraint", { MaxTextSize = titleSize, MinTextSize = 16 }, title)
 		Kit.new("TextLabel", {
 			Name = "Body",
-			Position = UDim2.fromOffset(16, 60),
-			Size = UDim2.new(1, -32, 1, -70),
+			Position = UDim2.fromOffset(16, if small then 46 else 60),
+			Size = UDim2.new(1, -32, 1, if small then -52 else -70),
 			Text = if type(payload.body) == "string" then payload.body else "",
 			Font = Theme.font.bold,
-			TextSize = 18,
+			TextSize = if small then 16 else 18,
 			TextWrapped = true,
 			TextColor3 = Theme.colors.text,
 			TextXAlignment = Enum.TextXAlignment.Center,
@@ -410,7 +426,7 @@ function RebirthFx.new(ctx)
 		playSound("worldUnlock")
 
 		-- STUDIO-TEST: Lage des Banners (unter der HUD-Leiste und den Toasts?) auf Handy quer prüfen.
-		task.wait(SETTINGS.worldSeconds - 0.5)
+		task.wait(seconds - 0.5)
 		if banner.Parent then
 			tween(banner, 0.5, { GroupTransparency = 1, Position = UDim2.new(0.5, 0, SETTINGS.worldY, -40) })
 		end

@@ -8,20 +8,30 @@
 	  - Welten-Liste mit Schwelle und offen/gesperrt, Welten-Glück, nächste Welt
 	  - ROT: was verloren geht (loses) und wie viele Dinos; was bleibt (keeps); was man bekommt (gains);
 	    Briefkasten-Hinweis, wenn Dinos im Briefkasten liegen
-	  - grosser Knopf "Rebirth" -> Rebirth.Prepare -> rote Bestätigung mit HALTEN (Rebirth.confirm.holdSeconds,
-	    0 = zweiter Klick) -> Rebirth.Confirm(token). Doppelklick-Schutz, abgelaufenes Token -> neu Prepare.
+	  - (alt, bis 08.12.2026, ersetzt durch Request, siehe unten:) grosser Knopf "Rebirth" -> Rebirth.Prepare ->
+	    rote Bestätigung mit HALTEN (Rebirth.confirm.holdSeconds, 0 = zweiter Klick) -> Rebirth.Confirm(token).
+	    Doppelklick-Schutz, abgelaufenes Token -> neu Prepare.
+
+	mega fast-paced 08.12.2026 (Designer: "Rebirth mit einem Druck"):
+	  - EIN Druck: der grosse Knopf zeigt state.buttonLabel ("Rebirth jetzt (×1,56)") und ruft sofort
+	    Rebirth.Request (ersetzt Prepare/Confirm, kein Halten, kein zweiter Dialog, kein Token). Bis die Antwort da
+	    ist, ist der Knopf gesperrt ("…"); Fehler -> Server-Meldung unten rot und als Toast.
+	  - Darum steht der Verlust gut sichtbar im Fenster: rote Liste (loses) mit confirmWarning oben, dazu
+	    confirmWarning in der Leiste neben dem Knopf, sobald der Rebirth möglich ist. giftHint (Gratis-Dinos aus der
+	    Spielzeit gehen zurück in den Briefkasten) beim Briefkasten.
+	  - Fortschritt: erspieltes Glück X / Deckel Y aus Siegen UND Zügen (luckWins, luckDraws, luckPerWin,
+	    luckPerDraw).
+	  - Welten-Liste: 12 Etappen kompakt als 4 Zeilen (Welt) × 3 Felder (I, II, III); gesperrte mit lockedText
+	    ("Ab X Glück"), die nächste Etappe hervorgehoben.
 
 	Remotes (System "Rebirth", Vertrag mit dem RebirthService): GetState, State (über MenuController/State,
-	Schlüssel "rebirth"), Prepare, Confirm. Rebirth.Done und Rebirth.WorldUnlocked hört der MenuController global
+	Schlüssel "rebirth"), Request. Rebirth.Done und Rebirth.WorldUnlocked hört der MenuController global
 	(Effekte in MenuController/RebirthFx.luau). Der SERVER prüft alles; das Fenster zeigt nur an.
-	Öffnen: ctx.open("Rebirth") (Menü-Knopf "Rebirth", HUD-Anzeige "Rebirth N · ×F").
+	Öffnen: ctx.open("Rebirth") (Menü-Knopf "Rebirth", HUD-Anzeige "Rebirth N · ×F", HUD-Knopf "Rebirth bereit!").
 ]]
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
 local localPlayer = Players.LocalPlayer
 
@@ -37,29 +47,30 @@ local SETTINGS = {
 	columnGap = 12,
 	barHeight = 66,
 	barHeightCompact = 58,
-	buttonWidth = 230,
-	buttonWidthCompact = 170,
-	dialogWidth = 540,
-	holdButtonHeight = 66,
-	--- Ein Token gilt im Client als abgelaufen, wenn weniger als so viele Sekunden übrig sind (dann neu Prepare).
-	tokenSafetySeconds = 2,
+	--- mega fast-paced 08.12.2026: breiter (230 -> 260, kompakt 170 -> 190), der Knopf zeigt "Rebirth jetzt (×1,56)".
+	-- STUDIO-TEST: Passt "Rebirth jetzt (×1,56)" (bzw. ×86,74 nach 20 Rebirths) in den Knopf, auch kompakt (bricht um)?
+	buttonWidth = 260,
+	buttonWidthCompact = 190,
 	--- Fehlermeldung im Fenster so lange zeigen (Sekunden).
 	errorSeconds = 8,
-	--- Halten: so schnell läuft der Balken beim Loslassen zurück (Anteil pro Sekunde).
-	holdDrainPerSecond = 2.5,
-	--- Tasten, die wie Halten wirken (Tastatur / Controller).
-	holdKeys = { Enum.KeyCode.Return, Enum.KeyCode.KeypadEnter, Enum.KeyCode.Space, Enum.KeyCode.ButtonA },
 	--- Schutz, falls der Server nie antwortet: danach darf wieder geklickt werden (Sekunden).
 	-- STUDIO-TEST: Server antwortet normalerweise sofort; 20 s nur als Notausgang.
 	busyTimeoutSeconds = 20,
+	--- Welten-Liste (mega fast-paced 08.12.2026): Höhe einer Welt-Zeile mit 3 Etappen-Feldern, Breite des Welt-Namens.
+	-- STUDIO-TEST: 4 Zeilen × 3 Felder in der linken Spalte (PC) und untereinander (Handy) lesbar? "Ab 12'000 Glück"
+	-- passt in ein Feld (TextScaled bis 8 px)?
+	stageRowHeight = 42,
+	worldNameWidth = 84,
+	stageGap = 6,
 	colors = {
 		loseBg = Color3.fromRGB(62, 20, 26),
 		loseText = Color3.fromRGB(255, 150, 150),
 		gainBg = Color3.fromRGB(24, 52, 36),
 		keepBg = Color3.fromRGB(30, 38, 56),
 		mailBg = Color3.fromRGB(28, 44, 70),
-		holdFill = Color3.fromRGB(255, 96, 64),
-		holdBg = Color3.fromRGB(120, 28, 32),
+		--- Etappen-Felder: offen (grün, dunkel) und gesperrt.
+		stageOpenBg = Color3.fromRGB(30, 96, 52),
+		stageLockedBg = Color3.fromRGB(26, 30, 46),
 	},
 }
 
@@ -80,7 +91,6 @@ return function(ctx)
 	local busyToken = 0
 	local errorToken = 0
 	local loadFailed = false
-	local dialog = nil -- offener Bestätigungsdialog (Tabelle) oder nil
 
 	---------------------------------------------------------------------------
 	-- Hilfen
@@ -94,15 +104,6 @@ return function(ctx)
 			end
 		end
 		return nil
-	end
-
-	local function stopSound(sound: Sound?)
-		if sound ~= nil and sound.Parent ~= nil then
-			pcall(function()
-				sound:Stop()
-				sound:Destroy()
-			end)
-		end
 	end
 
 	local function textOr(value: any, fallback: string): string
@@ -137,6 +138,23 @@ return function(ctx)
 			return value
 		end
 		return fallback
+	end
+
+	--- Text des grossen Knopfs: state.buttonLabel ("Rebirth jetzt (×1,56)"), sonst aus Config (mega fast-paced 08.12.2026).
+	local function buttonLabel(state): string
+		if state == nil then
+			return Rebirth.texts.buttonLabel
+		end
+		if type(state.buttonLabel) == "string" and state.buttonLabel ~= "" then
+			return state.buttonLabel
+		end
+		local count = tonumber(state.count) or 0
+		local factor = textOr(state.nextFactorText, Luck.formatMultiplier(Rebirth.getLuckFactor(count + 1)))
+		return Rebirth.fill(Rebirth.texts.buttonReadyLabel, { factor = factor })
+	end
+
+	local function plural(count: number, one: string, many: string): string
+		return `{Kit.fmt.int(count)} {if count == 1 then one else many}`
 	end
 
 	local function showError(text: string)
@@ -253,16 +271,19 @@ return function(ctx)
 			TextSize = Theme.textSize.body - 1,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, top)
-		Kit.new("TextLabel", {
+		-- mega fast-paced 08.12.2026: Deckel-Text ist länger ("… Glück (aus Siegen und Zügen)"): verkleinert sich statt
+		-- abgeschnitten zu werden.
+		local value = Kit.new("TextLabel", {
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.fromScale(1, 0),
 			Size = UDim2.new(0.45, 0, 1, 0),
 			Text = textOr(cond.text, ""),
 			TextSize = Theme.textSize.small + 1,
+			TextScaled = true,
 			TextColor3 = if met then C.success else C.textDim,
 			TextXAlignment = Enum.TextXAlignment.Right,
-			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, top)
+		Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.small + 1, MinTextSize = 9 }, value)
 		Kit.progress({
 			parent = row,
 			height = 12,
@@ -273,49 +294,114 @@ return function(ctx)
 		return row
 	end
 
-	local function worldRow(parent, world, order: number)
-		local row = Kit.new("Frame", {
-			Name = "World_" .. tostring(world.id),
-			Size = UDim2.new(1, 0, 0, 28),
+	--- Etappen-Liste vom Server (state.worlds, 12 Etappen) oder Ersatz aus Config/Worlds mit den Spieler-Attributen
+	--- (alter Server). Einträge: { id, name, world, stage, order, threshold, unlocked, lockedText }.
+	local function stageEntries(state): { any }
+		local list = {}
+		if type(state.worlds) == "table" then
+			for _, entry in state.worlds do
+				if type(entry) == "table" and type(entry.id) == "string" then
+					table.insert(list, entry)
+				end
+			end
+		end
+		if #list > 0 then
+			return list
+		end
+		local raw = localPlayer:GetAttribute("WorldsUnlocked")
+		local unlocked = if type(raw) == "string" then Worlds.decode(raw) else nil
+		local rebirths = tonumber(state.count) or 0
+		for index, id in Worlds.stageOrder do
+			local def = Worlds.getStage(id)
+			table.insert(list, {
+				id = id,
+				name = Worlds.stageName(id),
+				world = if def then def.world else id,
+				stage = if def then def.stage else 1,
+				order = index,
+				threshold = Worlds.getThreshold(id, rebirths),
+				unlocked = Worlds.isUnlocked(unlocked, id),
+				lockedText = Worlds.lockedText(id, rebirths),
+			})
+		end
+		return list
+	end
+
+	--- Ein Etappen-Feld (I, II, III) mit "Offen" bzw. "Ab X Glück".
+	local function stageCell(parent, entry, order: number, isNext: boolean, rebirths: number)
+		local unlocked = entry.unlocked == true
+		local stageNumber = math.clamp(math.floor(tonumber(entry.stage) or 1), 1, 3)
+		local roman = Worlds.romanNumerals[stageNumber] or tostring(stageNumber)
+		local name = textOr(entry.name, Worlds.stageName(tostring(entry.id)))
+		local locked = textOr(entry.lockedText, Worlds.lockedText(tostring(entry.id), rebirths))
+		local cell = Kit.new("Frame", {
+			Name = "Stage_" .. tostring(entry.id),
+			Size = UDim2.new(1 / 3, -SETTINGS.stageGap * 2 / 3, 1, 0),
 			LayoutOrder = order,
+			BackgroundColor3 = if unlocked then SETTINGS.colors.stageOpenBg else SETTINGS.colors.stageLockedBg,
+			BackgroundTransparency = 0,
+			corner = Theme.corner.s,
+			stroke = if isNext
+				then { color = C.luck, thickness = 2 }
+				elseif unlocked then { color = C.success, thickness = 1.5 }
+				else { color = C.stroke, thickness = 1.5 },
 		}, parent)
-		local unlocked = world.unlocked == true
 		Kit.new("TextLabel", {
-			Size = UDim2.new(0.5, 0, 1, 0),
-			Text = textOr(world.name, tostring(world.id)),
+			Name = "Roman",
+			Position = UDim2.fromOffset(0, 2),
+			Size = UDim2.new(1, 0, 0, 18),
+			Text = roman,
 			Font = Theme.font.bold,
 			TextSize = Theme.textSize.body - 1,
 			TextColor3 = if unlocked then C.text else C.textDim,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}, cell)
+		local status = Kit.new("TextLabel", {
+			Name = "Status",
+			Position = UDim2.fromOffset(3, 20),
+			Size = UDim2.new(1, -6, 1, -22),
+			Text = if unlocked then "Offen" else locked,
+			Font = if isNext then Theme.font.bold else Theme.font.regular,
+			TextSize = Theme.textSize.tiny + 1,
+			TextScaled = true,
+			TextColor3 = if unlocked then C.text elseif isNext then C.luck else C.textDim,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}, cell)
+		Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.tiny + 1, MinTextSize = 8 }, status)
+		Kit.tooltip(cell, if unlocked then `{name}: offen` else `{name}: {locked}`)
+		return cell
+	end
+
+	--- Eine Welt-Zeile: Name links, rechts die 3 Etappen-Felder.
+	local function worldRow(parent, worldId: string, entries: { any }, order: number, nextId: string?, rebirths: number)
+		local anyOpen = false
+		for _, entry in entries do
+			if entry.unlocked == true then
+				anyOpen = true
+				break
+			end
+		end
+		local row = Kit.new("Frame", {
+			Name = "World_" .. worldId,
+			Size = UDim2.new(1, 0, 0, SETTINGS.stageRowHeight),
+			LayoutOrder = order,
+		}, parent)
+		Kit.new("TextLabel", {
+			Size = UDim2.new(0, SETTINGS.worldNameWidth - 6, 1, 0),
+			Text = worldId,
+			Font = Theme.font.bold,
+			TextSize = Theme.textSize.body - 1,
+			TextColor3 = if anyOpen then C.text else C.textDim,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, row)
-		local threshold = textOr(world.thresholdText, Luck.formatInteger(tonumber(world.threshold) or 0))
-		Kit.new("TextLabel", {
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -96, 0, 0),
-			Size = UDim2.new(0.5, -100, 1, 0),
-			Text = if (tonumber(world.threshold) or 0) > 0 then `ab {threshold} Glück` else "Startwelt",
-			TextSize = Theme.textSize.small + 1,
-			TextColor3 = C.textDim,
-			TextXAlignment = Enum.TextXAlignment.Right,
+		local cells = Kit.new("Frame", {
+			Name = "Stages",
+			Position = UDim2.fromOffset(SETTINGS.worldNameWidth, 0),
+			Size = UDim2.new(1, -SETTINGS.worldNameWidth, 1, 0),
+			list = { dir = "H", gap = SETTINGS.stageGap },
 		}, row)
-		local badge = Kit.new("Frame", {
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, 0, 0.5, 0),
-			Size = UDim2.fromOffset(88, 22),
-			BackgroundColor3 = if unlocked then C.success else C.panelLight,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.round,
-		}, row)
-		Kit.new("TextLabel", {
-			Size = UDim2.fromScale(1, 1),
-			Text = if unlocked then "Offen" else "Gesperrt",
-			Font = Theme.font.bold,
-			TextSize = Theme.textSize.tiny + 1,
-			TextColor3 = if unlocked then C.textDark else C.textDim,
-			TextXAlignment = Enum.TextXAlignment.Center,
-		}, badge)
-		if not unlocked then
-			Kit.tooltip(row, textOr(world.lockedText, Worlds.lockedText(tostring(world.id))))
+		for index, entry in entries do
+			stageCell(cells, entry, index, entry.id == nextId, rebirths)
 		end
 		return row
 	end
@@ -330,8 +416,8 @@ return function(ctx)
 		local state = getState()
 		local can = state ~= nil and state.enabled ~= false and state.canRebirth == true
 		Kit.setButton(rebirthButton, {
-			text = if busy then "…" else Rebirth.texts.buttonLabel,
-			enabled = can and not busy and dialog == nil,
+			text = if busy then "…" else buttonLabel(state),
+			enabled = can and not busy,
 		})
 		if statusLabel == nil then
 			return
@@ -352,8 +438,9 @@ return function(ctx)
 			statusLabel.Text = state.blockedText
 			statusLabel.TextColor3 = C.warning
 		elseif state.canRebirth == true then
-			statusLabel.Text = "Alle Bedingungen erfüllt. Lies genau, was du verlierst."
-			statusLabel.TextColor3 = C.success
+			-- mega fast-paced 08.12.2026: ein Druck, kein zweiter Dialog – die Warnung steht direkt neben dem Knopf.
+			statusLabel.Text = Rebirth.texts.confirmWarning
+			statusLabel.TextColor3 = SETTINGS.colors.loseText
 		else
 			statusLabel.Text = "Erfülle alle drei Bedingungen für den Rebirth."
 			statusLabel.TextColor3 = C.textDim
@@ -376,372 +463,12 @@ return function(ctx)
 	end
 
 	---------------------------------------------------------------------------
-	-- Bestätigung (rot, Halten oder zweiter Klick)
+	-- Rebirth auslösen (ein Druck, mega fast-paced 08.12.2026)
 	---------------------------------------------------------------------------
-	local function closeDialog()
-		local d = dialog
-		if d == nil then
-			return
-		end
-		dialog = nil
-		for _, connection in d.connections do
-			connection:Disconnect()
-		end
-		stopSound(d.chargeSound)
-		if d.dim and d.dim.Parent then
-			d.dim:Destroy()
-		end
-		updateBar()
-	end
-
-	local function openDialog(prepared)
-		closeDialog()
-		local state = getState() or {}
-		local holdSeconds = tonumber(state.holdSeconds) or tonumber(Rebirth.confirm.holdSeconds) or 0
-		local d = {
-			token = prepared.token,
-			expiresAt = os.clock() + (tonumber(prepared.expiresIn) or Rebirth.confirm.tokenSeconds),
-			holding = false,
-			holdKey = nil,
-			progress = 0,
-			confirming = false,
-			connections = {},
-			chargeSound = nil,
-		}
-		dialog = d
-
-		local layer = Kit.getLayer("overlay")
-		local dim = Kit.new("TextButton", {
-			Name = "RebirthConfirmDim",
-			Size = UDim2.fromScale(1, 1),
-			BackgroundColor3 = C.overlay,
-			BackgroundTransparency = 0.3,
-			Text = "",
-			AutoButtonColor = false,
-			Active = true,
-		}, layer)
-		dim:SetAttribute("AutoClickSound", false)
-		d.dim = dim
-		local frame = Kit.new("Frame", {
-			Name = "RebirthConfirm",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.new(0.94, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			BackgroundColor3 = C.window,
-			BackgroundTransparency = 0,
-			Active = true,
-			corner = Theme.corner.l,
-			stroke = { color = C.danger, thickness = 3 },
-			pad = Theme.spacing.l,
-			list = { dir = "V", gap = Theme.spacing.s },
-		}, dim)
-		Kit.new("UISizeConstraint", { MaxSize = Vector2.new(SETTINGS.dialogWidth, 4000) }, frame)
-
-		local nextCount = (tonumber(state.count) or 0) + 1
-		Kit.label({
-			parent = frame,
-			text = `Rebirth {nextCount} starten?`,
-			textSize = Theme.textSize.header,
-			bold = true,
-			color = C.danger,
-			layoutOrder = 1,
-		})
-		Kit.label({
-			parent = frame,
-			text = Rebirth.texts.confirmWarning,
-			textSize = Theme.textSize.large,
-			bold = true,
-			color = SETTINGS.colors.loseText,
-			layoutOrder = 2,
-		})
-		local dinoCount = tonumber(state.dinoCount)
-		if dinoCount ~= nil then
-			Kit.label({
-				parent = frame,
-				text = `Du verlierst {Kit.fmt.int(dinoCount)} {if dinoCount == 1 then "Dino" else "Dinos"}.`,
-				textSize = Theme.textSize.body,
-				bold = true,
-				color = SETTINGS.colors.loseText,
-				layoutOrder = 3,
-			})
-		end
-		if (tonumber(state.mailboxDinos) or 0) > 0 then
-			Kit.label({
-				parent = frame,
-				text = Rebirth.texts.mailboxHint,
-				textSize = Theme.textSize.small + 1,
-				color = C.info:Lerp(C.text, 0.4),
-				layoutOrder = 4,
-			})
-		end
-		local gainsText = `Danach: Rebirth-Faktor {textOr(state.nextFactorText, "?")}, Glück-Deckel {textOr(state.nextCapText, "?")}.`
-		Kit.label({ parent = frame, text = gainsText, textSize = Theme.textSize.small + 1, color = C.success, layoutOrder = 5 })
-		-- Shop-Ausbau 08.12.2026: priceNote (z. B. "Rebirth −50 % aktiv") als zweite Zeile unter dem Preis
-		local priceNote = if type(state.priceNote) == "string" and state.priceNote ~= "" then state.priceNote else nil
-		if type(state.priceText) == "string" then
-			Kit.label({
-				parent = frame,
-				text = `Preis: {state.priceText} {textOr(state.currencyName, "Fossilien")}`
-					.. (if priceNote then `\n{priceNote}` else ""),
-				textSize = Theme.textSize.small + 1,
-				color = C.currency,
-				layoutOrder = 6,
-			})
-		elseif priceNote then
-			Kit.label({
-				parent = frame,
-				text = priceNote,
-				textSize = Theme.textSize.small,
-				color = C.currency,
-				layoutOrder = 6,
-			})
-		end
-		local message = Kit.label({
-			parent = frame,
-			text = "",
-			textSize = Theme.textSize.small + 1,
-			bold = true,
-			color = C.warning,
-			layoutOrder = 7,
-		})
-		message.Visible = false
-
-		-- Halte-Knopf (oder zweiter Klick)
-		local clickMode = holdSeconds <= 0
-		local idleText = if clickMode then Rebirth.texts.confirmClickLabel else Rebirth.texts.confirmLabel
-		local holdButton = Kit.new("TextButton", {
-			Name = "Hold",
-			Size = UDim2.new(1, 0, 0, SETTINGS.holdButtonHeight),
-			LayoutOrder = 8,
-			BackgroundColor3 = SETTINGS.colors.holdBg,
-			BackgroundTransparency = 0,
-			Text = "",
-			AutoButtonColor = false,
-			ClipsDescendants = true,
-			Selectable = true,
-			corner = Theme.corner.m,
-			stroke = { color = C.danger, thickness = 2 },
-		}, frame)
-		holdButton:SetAttribute("AutoClickSound", false)
-		local fill = Kit.new("Frame", {
-			Name = "Fill",
-			Size = UDim2.fromScale(0, 1),
-			BackgroundColor3 = SETTINGS.colors.holdFill,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.m,
-		}, holdButton)
-		local holdLabel = Kit.new("TextLabel", {
-			Name = "Text",
-			Size = UDim2.fromScale(1, 1),
-			Text = idleText,
-			Font = Theme.font.black,
-			TextSize = Theme.textSize.large,
-			TextColor3 = C.text,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			ZIndex = 2,
-		}, holdButton)
-		d.holdButton = holdButton
-
-		local cancelButton = Kit.button({
-			parent = frame,
-			text = "Abbrechen",
-			style = "secondary",
-			size = UDim2.new(1, 0, 0, Theme.sizes.buttonHeight),
-			layoutOrder = 9,
-			onClick = function()
-				if d.confirming then
-					return
-				end
-				closeDialog()
-			end,
-		})
-
-		local function setMessage(text: string?)
-			if text == nil or text == "" then
-				message.Visible = false
-			else
-				message.Text = text
-				message.Visible = true
-			end
-		end
-
-		local function resetHold()
-			d.holding = false
-			d.holdKey = nil
-			d.progress = 0
-			stopSound(d.chargeSound)
-			d.chargeSound = nil
-			fill.Size = UDim2.fromScale(0, 1)
-			holdLabel.Text = idleText
-			Kit.setButton(cancelButton, { enabled = true })
-		end
-
-		--- Bestätigen: Token prüfen (abgelaufen -> neu Prepare), dann Confirm.
-		local function confirm()
-			if d.confirming or dialog ~= d then
-				return
-			end
-			d.confirming = true
-			d.holding = false
-			stopSound(d.chargeSound)
-			d.chargeSound = nil
-			holdLabel.Text = "…"
-			setMessage(nil)
-			Kit.setButton(cancelButton, { enabled = false })
-			setBusy(true)
-			task.spawn(function()
-				if os.clock() > d.expiresAt - SETTINGS.tokenSafetySeconds then
-					local okPrepare, prepared2 = Remotes.invoke("Rebirth", "Prepare")
-					if dialog ~= d then
-						setBusy(false)
-						return
-					end
-					if not okPrepare or type(prepared2) ~= "table" or prepared2.ok ~= true or type(prepared2.token) ~= "string" then
-						setBusy(false)
-						d.confirming = false
-						resetHold()
-						setMessage(Util.messageOf(prepared2, Rebirth.messages.failed))
-						playSound("error")
-						return
-					end
-					d.token = prepared2.token
-					d.expiresAt = os.clock() + (tonumber(prepared2.expiresIn) or Rebirth.confirm.tokenSeconds)
-				end
-				local ok, result = Remotes.invoke("Rebirth", "Confirm", d.token)
-				setBusy(false)
-				if ok and type(result) == "table" and result.ok == true then
-					closeDialog()
-					clearError()
-					-- Effekt und Sound kommen mit Rebirth.Done (MenuController/RebirthFx.luau).
-					task.delay(0.5, function()
-						State.refreshRebirth()
-					end)
-					return
-				end
-				local code = if type(result) == "table" then result.code else nil
-				if not ok then
-					-- Keine Antwort: der Rebirth kann trotzdem passiert sein. Nicht automatisch wiederholen.
-					closeDialog()
-					local text = "Keine Antwort vom Server. Prüf deinen Stand, bevor du es nochmal versuchst."
-					showError(text)
-					Kit.toast(text, "warning", 6)
-					playSound("error")
-					task.spawn(State.refreshRebirth)
-					return
-				end
-				local text = Util.messageOf(result, Rebirth.messages[tostring(code)] or Rebirth.messages.failed)
-				if code == "tokenExpired" or code == "tokenInvalid" then
-					-- Neues Token beim nächsten Halten holen
-					d.expiresAt = 0
-					d.confirming = false
-					if dialog == d then
-						resetHold()
-						setMessage(text)
-					end
-					playSound("error")
-					return
-				end
-				closeDialog()
-				showError(text)
-				Kit.toast(text, "warning", 5)
-				playSound("error")
-				task.spawn(State.refreshRebirth)
-			end)
-		end
-
-		local function beginHold(key: any)
-			if d.confirming or dialog ~= d or d.holding then
-				return
-			end
-			d.holding = true
-			d.holdKey = key
-			setMessage(nil)
-			stopSound(d.chargeSound)
-			d.chargeSound = playSound("rebirthCharge")
-		end
-
-		local function endHold(key: any)
-			if not d.holding or (key ~= nil and d.holdKey ~= key) then
-				return
-			end
-			d.holding = false
-			d.holdKey = nil
-			stopSound(d.chargeSound)
-			d.chargeSound = nil
-		end
-
-		if clickMode then
-			table.insert(d.connections, holdButton.Activated:Connect(function()
-				confirm()
-			end))
-		else
-			table.insert(d.connections, holdButton.InputBegan:Connect(function(input: InputObject)
-				local t = input.UserInputType
-				if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
-					beginHold(t)
-				end
-			end))
-			-- Loslassen auch ausserhalb des Knopfs erkennen
-			table.insert(d.connections, UserInputService.InputEnded:Connect(function(input: InputObject)
-				local t = input.UserInputType
-				if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
-					endHold(t)
-				elseif t == Enum.UserInputType.Keyboard or string.sub(t.Name, 1, 7) == "Gamepad" then
-					endHold(input.KeyCode)
-				end
-			end))
-			-- Tastatur / Controller: Enter, Leertaste oder A halten
-			-- STUDIO-TEST: Controller A bei ausgewähltem Halte-Knopf (GuiService) löst nichts doppelt aus?
-			table.insert(d.connections, UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-				if UserInputService:GetFocusedTextBox() ~= nil then
-					return
-				end
-				if table.find(SETTINGS.holdKeys, input.KeyCode) ~= nil then
-					if processed and input.KeyCode ~= Enum.KeyCode.ButtonA then
-						return
-					end
-					beginHold(input.KeyCode)
-				end
-			end))
-			table.insert(d.connections, RunService.RenderStepped:Connect(function(dt: number)
-				if dialog ~= d or d.confirming then
-					return
-				end
-				if d.holding then
-					d.progress = math.min(1, d.progress + dt / holdSeconds)
-					local remaining = math.max(0, holdSeconds * (1 - d.progress))
-					holdLabel.Text = (string.gsub(string.format("Halten … %.1f s", remaining), "%.", ",", 1))
-					if d.progress >= 1 then
-						fill.Size = UDim2.fromScale(1, 1)
-						confirm()
-						return
-					end
-				elseif d.progress > 0 then
-					d.progress = math.max(0, d.progress - dt * SETTINGS.holdDrainPerSecond)
-					if d.progress <= 0 then
-						holdLabel.Text = idleText
-					end
-				end
-				fill.Size = UDim2.fromScale(d.progress, 1)
-			end))
-		end
-
-		-- Kampf beginnt: Dialog zu (nicht, während der Server antwortet). Fenster zu: siehe onClose.
-		table.insert(d.connections, localPlayer:GetAttributeChangedSignal("InBattle"):Connect(function()
-			if localPlayer:GetAttribute("InBattle") == true and not d.confirming then
-				closeDialog()
-			end
-		end))
-
-		if UserInputService.GamepadEnabled then
-			GuiService.SelectedObject = holdButton
-		end
-		updateBar()
-	end
-
+	--- Ruft Rebirth.Request. Der Knopf bleibt bis zur Antwort gesperrt (der Server schützt zusätzlich mit Sperre,
+	--- Mindestabstand und Rate-Limit). Antwort: { ok = true, count, giftsReturned } oder { ok = false, code, message }.
 	local function startRebirth()
-		if busy or dialog ~= nil then
+		if busy then
 			return
 		end
 		local state = getState()
@@ -751,21 +478,29 @@ return function(ctx)
 		clearError()
 		setBusy(true)
 		task.spawn(function()
-			local ok, prepared = Remotes.invoke("Rebirth", "Prepare")
+			local ok, result = Remotes.invoke("Rebirth", "Request")
 			setBusy(false)
-			if not handle.isOpen() then
+			if ok and type(result) == "table" and result.ok == true then
+				clearError()
+				-- Effekt und Sound kommen mit Rebirth.Done (MenuController/RebirthFx.luau).
+				task.delay(0.5, function()
+					State.refreshRebirth()
+				end)
 				return
 			end
-			if ok and type(prepared) == "table" and prepared.ok == true and type(prepared.token) == "string" then
-				openDialog(prepared)
+			if not ok then
+				-- Keine Antwort: der Rebirth kann trotzdem passiert sein. Nicht automatisch wiederholen.
+				local text = "Keine Antwort vom Server. Prüf deinen Stand, bevor du es nochmal versuchst."
+				showError(text)
+				Kit.toast(text, "warning", 6)
+				playSound("error")
+				task.spawn(State.refreshRebirth)
 				return
 			end
-			local code = if type(prepared) == "table" then prepared.code else nil
-			local text = if ok
-				then Util.messageOf(prepared, Rebirth.messages[tostring(code)] or Rebirth.messages.failed)
-				else "Rebirth ist gerade nicht verfügbar. Versuch es gleich nochmal."
+			local code = if type(result) == "table" then result.code else nil
+			local text = Util.messageOf(result, Rebirth.messages[tostring(code)] or Rebirth.messages.failed)
 			showError(text)
-			Kit.toast(text, "warning")
+			Kit.toast(text, "warning", 5)
 			playSound("error")
 			task.spawn(State.refreshRebirth)
 		end)
@@ -819,22 +554,36 @@ return function(ctx)
 			layoutOrder = 1,
 		})
 		line(summary, Rebirth.texts.subtitle, 2, C.textDim)
+		-- mega fast-paced 08.12.2026: der Faktor wirkt im Produkt auf das ganze Glück (Rebirth.texts.gains).
 		line(
 			summary,
-			`Nach dem Rebirth: Faktor {textOr(state.nextFactorText, "?")} auf Glück aus Siegen und Begleitern, Glück-Deckel {textOr(state.nextCapText, "?")}.`,
+			`Nach dem Rebirth: Faktor {textOr(state.nextFactorText, "?")} auf dein ganzes Glück, Glück-Deckel {textOr(state.nextCapText, "?")}.`,
 			3,
 			C.success
 		)
 		local earned = tonumber(state.earned) or 0
 		local cap = tonumber(state.cap) or 0
+		-- mega fast-paced 08.12.2026: erspieltes Glück aus Siegen UND Zügen (vorher nur "Glücks-Siege").
 		Kit.progress({
 			parent = summary,
 			layoutOrder = 4,
 			height = 22,
 			value = if cap > 0 then earned / cap else 0,
 			color = C.luck,
-			text = `Erspieltes Glück {textOr(state.earnedText, Kit.fmt.int(earned))} / {textOr(state.capText, Kit.fmt.int(cap))}   ·   {Kit.fmt.int(tonumber(state.luckWins) or 0)} / {Kit.fmt.int(tonumber(state.winsForCap) or 0)} Glücks-Siege`,
+			text = `Erspieltes Glück {textOr(state.earnedText, Kit.fmt.int(earned))} / {textOr(state.capText, Kit.fmt.int(cap))} (aus Siegen und Zügen)`,
 		})
+		local wins = tonumber(state.luckWins) or 0
+		local draws = tonumber(state.luckDraws) or 0
+		local perWin = tonumber(state.luckPerWin) or Luck.luckPerWin
+		local perDraw = tonumber(state.luckPerDraw) or Luck.luckPerDraw
+		line(
+			summary,
+			`In diesem Durchgang: {plural(wins, "Sieg", "Siege")} (je +{Kit.fmt.int(perWin)} Glück) und {plural(draws, "Zug", "Züge")} (je +{Kit.fmt.int(perDraw)} Glück).`,
+			5,
+			C.textDim,
+			false,
+			Theme.textSize.small + 1
+		)
 
 		-- 2. Zwei Spalten (Handy: untereinander)
 		local columns = Kit.new("Frame", {
@@ -883,9 +632,9 @@ return function(ctx)
 			line(conditions, state.priceNote, 51, C.success, false, Theme.textSize.tiny + 1)
 		end
 
-		-- Links: Welten
+		-- Links: Welten (mega fast-paced 08.12.2026: 4 Welten × 3 Etappen)
 		local worlds = panel(left, 2, { name = "Worlds", gap = 4 })
-		title(worlds, "Welten", 1)
+		title(worlds, "Welten und Etappen", 1)
 		local luckLine = line(
 			worlds,
 			`{Worlds.texts.luckName}: {textOr(state.worldLuckText, Kit.fmt.int(tonumber(state.worldLuck) or 0))}`,
@@ -894,13 +643,24 @@ return function(ctx)
 			true
 		)
 		Kit.tooltip(luckLine, Worlds.texts.luckHint)
-		local worldList = if type(state.worlds) == "table" then table.clone(state.worlds) else {}
-		table.sort(worldList, function(a, b)
-			return (tonumber(a.order) or 0) < (tonumber(b.order) or 0)
-		end)
-		for index, world in worldList do
-			if type(world) == "table" then
-				worldRow(worlds, world, index + 2)
+		local byWorld: { [string]: { any } } = {}
+		for _, entry in stageEntries(state) do
+			local worldId = if type(entry.world) == "string" then entry.world else Worlds.worldOf(tostring(entry.id))
+			local group = byWorld[worldId]
+			if group == nil then
+				group = {}
+				byWorld[worldId] = group
+			end
+			table.insert(group, entry)
+		end
+		local nextId = if type(state.nextWorld) == "string" then state.nextWorld else nil
+		for index, worldId in Worlds.order do
+			local group = byWorld[worldId]
+			if group then
+				table.sort(group, function(a, b)
+					return (tonumber(a.stage) or 0) < (tonumber(b.stage) or 0)
+				end)
+				worldRow(worlds, worldId, group, index + 2, nextId, count)
 			end
 		end
 		line(worlds, textOr(state.nextWorldText, Worlds.texts.allOpen), 40, C.textDim, false, Theme.textSize.small + 1)
@@ -909,27 +669,35 @@ return function(ctx)
 		-- Rechts: Verlust (ROT)
 		local lose = panel(right, 1, { name = "Loses", color = SETTINGS.colors.loseBg, stroke = C.danger, strokeThickness = 2.5, gap = 5 })
 		title(lose, "Das verlierst du", 1, C.danger)
+		-- mega fast-paced 08.12.2026: kein zweiter Dialog mehr, darum die Warnung hier gross.
+		line(lose, Rebirth.texts.confirmWarning, 2, SETTINGS.colors.loseText, true)
 		local dinoCount = tonumber(state.dinoCount)
 		if dinoCount ~= nil then
 			line(
 				lose,
 				`{Kit.fmt.int(dinoCount)} {if dinoCount == 1 then "Dino geht" else "Dinos gehen"} verloren.`,
-				2,
+				3,
 				SETTINGS.colors.loseText,
 				true,
 				Theme.textSize.large
 			)
 		end
 		for index, text in listOf(state.loses, Rebirth.texts.loses) do
-			line(lose, `– {text}`, index + 2, SETTINGS.colors.loseText)
+			line(lose, `– {text}`, index + 3, SETTINGS.colors.loseText)
 		end
 
-		-- Briefkasten
+		-- Briefkasten und Gratis-Dinos (giftHint, mega fast-paced 08.12.2026)
 		local mailbox = tonumber(state.mailboxDinos) or 0
-		if mailbox > 0 then
+		local giftHint = if type(state.giftHint) == "string" and state.giftHint ~= "" then state.giftHint else nil
+		if mailbox > 0 or giftHint ~= nil then
 			local mail = panel(right, 2, { name = "Mailbox", color = SETTINGS.colors.mailBg, stroke = C.info, gap = 4 })
-			line(mail, `Im Briefkasten: {Kit.fmt.int(mailbox)} {if mailbox == 1 then "Dino" else "Dinos"}`, 1, C.text, true)
-			line(mail, Rebirth.texts.mailboxHint, 2, C.textDim, false, Theme.textSize.small + 1)
+			if mailbox > 0 then
+				line(mail, `Im Briefkasten: {Kit.fmt.int(mailbox)} {if mailbox == 1 then "Dino" else "Dinos"}`, 1, C.text, true)
+				line(mail, Rebirth.texts.mailboxHint, 2, C.textDim, false, Theme.textSize.small + 1)
+			end
+			if giftHint ~= nil then
+				line(mail, giftHint, 3, C.info:Lerp(C.text, 0.4), true, Theme.textSize.small + 1)
+			end
 		end
 
 		-- Was bleibt
@@ -967,11 +735,6 @@ return function(ctx)
 			if not ok and State.get("rebirth") == nil then
 				loadFailed = true
 				render()
-			end
-		end,
-		onClose = function()
-			if dialog ~= nil and not dialog.confirming then
-				closeDialog()
 			end
 		end,
 	})
@@ -1030,7 +793,7 @@ return function(ctx)
 		height = barHeight - 14,
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -8, 0.5, 0),
-		textSize = Theme.textSize.large,
+		textSize = if compact then Theme.textSize.body else Theme.textSize.large,
 		enabled = false,
 		onClick = startRebirth,
 	})
