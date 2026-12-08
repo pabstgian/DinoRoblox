@@ -9,13 +9,21 @@ Verfahren:
   - Licht: Sonne + Himmel (flach je Fläche), einfache Bodenschatten (Projektion der schattenwerfenden Teile
     auf Y=0), Neon leuchtet (Glow/Bloom), Transparenz (Glas, Neon-Flächen) in zweitem Durchgang.
   - 2x Überabtastung gegen Treppenkanten.
+
+Stufe B (LAND): Licht und Stimmung je Zeitalter. Ein unsichtbares Teil mit extra["look"] (detail_land.build, Werte
+aus Config/MapLook/Land.luau atmosphere) stellt Sonne (aus ClockTime), Himmel, Dunst, Wolken, Glanz und
+Farbkorrektur ein; ohne dieses Teil gelten die alten Werte. Terrain kommt als Teil mit shape "Mesh" und
+extra["faces"] = [(Normale, [Welt-Punkte], Farbe, Material)]. Kugeln ("Ball") werden je nach Bildgrösse gröber.
+Alles Annäherung: Roblox rechnet Himmel, Dunst und Terrain-Texturen anders.
 """
 from __future__ import annotations
 
 import math
+import random
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageMath
 
+import geom
 from geom import CF, part_corners, part_faces, v_dot, v_sub, v_unit
 
 NEAR = 0.3
@@ -25,6 +33,65 @@ HAZE = (200, 196, 190)
 SUN = v_unit((-0.48, 0.80, 0.36))  # Nachmittag (ClockTime 14.5), Sonne im Südwesten; Annäherung
 AMB_TINT = (0.95, 0.98, 1.04)
 SUN_TINT = (1.0, 0.965, 0.9)
+
+DEFAULT_LOOK = {
+    "sky_top": SKY_TOP, "sky_horizon": SKY_HORIZON, "haze": HAZE, "sun": SUN, "sun_tint": SUN_TINT, "amb_tint": AMB_TINT,
+    "amb": 0.62, "diff": 0.45, "fog": 1.0, "clouds": None, "sat": 0.12, "contrast": 0.06, "bright": 0.0,
+    "tint": (1.0, 1.0, 1.0), "glare": 0.0, "sun_color": (255, 246, 228),
+}
+
+
+def sun_direction(clock: float, latitude: float = 41.7, declination: float = 23.44):
+    """Sonnenrichtung wie Lighting:GetSunDirection (Annäherung): +X Osten, -Z Norden, Sommer-Deklination."""
+    h = math.radians((clock - 12.0) * 15.0)
+    d = math.radians(declination)
+    p = math.radians(latitude)
+    east = -math.cos(d) * math.sin(h)
+    north = math.sin(d) * math.cos(p) - math.cos(d) * math.sin(p) * math.cos(h)
+    up = math.sin(p) * math.sin(d) + math.cos(p) * math.cos(d) * math.cos(h)
+    return v_unit((east, max(0.05, up), -north))
+
+
+def _mix(a, b, t):
+    return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+
+
+def look_from(raw: dict) -> dict:
+    """Land.atmosphere.ages[Zeitalter] -> Werte für den Renderer."""
+    lk = dict(DEFAULT_LOOK)
+    li = raw.get("lighting") or {}
+    at = raw.get("atmosphere") or {}
+    lk["sun"] = sun_direction(li.get("clockTime", 14.5), li.get("latitude", 41.7))
+    top = li.get("colorShiftTop") or (255, 246, 228)
+    st = tuple(0.55 + 0.45 * c / 255.0 for c in top)
+    m = max(st)
+    lk["sun_tint"] = tuple(c / m for c in st)
+    lk["sun_color"] = tuple(min(255, 150 + c * 0.45) for c in top)
+    oa = li.get("outdoorAmbient") or (150, 156, 168)
+    mean = sum(oa) / 3.0 or 1.0
+    lk["amb_tint"] = tuple(0.45 + 0.55 * c / mean for c in oa)
+    lk["amb"] = 0.62 * (mean / 150.0) ** 0.35
+    expo = 2.0 ** li.get("exposure", 0.0)
+    lk["diff"] = 0.45 * (li.get("brightness", 3.0) / 3.0) ** 0.6 * expo
+    lk["amb"] *= expo ** 0.5
+    ac = at.get("color") or HAZE
+    dc = at.get("decay") or (110, 160, 222)
+    lk["haze"] = _mix(ac, (230, 232, 236), 0.12)
+    lk["sky_horizon"] = _mix(ac, (240, 244, 248), 0.3)
+    lk["sky_top"] = _mix((78, 140, 224), dc, 0.24)
+    lk["fog"] = max(0.4, at.get("density", 0.3) / 0.3) * (0.85 + 0.08 * at.get("haze", 1.0))
+    cl = raw.get("clouds")
+    if cl:
+        lk["clouds"] = {"cover": cl.get("cover", 0.5), "density": cl.get("density", 0.5), "color": cl.get("color", (255, 255, 255))}
+    cc = raw.get("color") or {}
+    lk["sat"] = 0.04 + cc.get("saturation", 0.08)
+    lk["contrast"] = cc.get("contrast", 0.06) * 0.8
+    lk["bright"] = cc.get("brightness", 0.0)
+    tint = cc.get("tint") or (255, 255, 255)
+    lk["tint"] = tuple(c / 255.0 for c in tint)
+    sr = raw.get("sunRays") or {}
+    lk["glare"] = at.get("glare", 0.0) * 0.5 + sr.get("intensity", 0.0) * 3.0
+    return lk
 
 
 class Camera:
@@ -142,17 +209,19 @@ def _clip_rect(pts, x0, y0, x1, y1):
     return poly
 
 
-def shade_color(base, normal, material, reflectance):
+def shade_color(base, normal, material, reflectance, look=None):
     if material == "Neon":
         c = tuple(min(255.0, x * 1.08 + 22) for x in base)
         return c
+    lk = look or DEFAULT_LOOK
     n = normal
-    ndl = max(0.0, v_dot(n, SUN))
-    amb = 0.62 + 0.10 * n[1]
-    diff = 0.45 * ndl
+    ndl = max(0.0, v_dot(n, lk["sun"]))
+    amb = lk["amb"] + 0.10 * n[1]
+    diff = lk["diff"] * ndl
     out = []
+    at, sut = lk["amb_tint"], lk["sun_tint"]
     for i in range(3):
-        k = amb * AMB_TINT[i] + diff * SUN_TINT[i]
+        k = amb * at[i] + diff * sut[i]
         out.append(base[i] * k)
     if material in ("Metal", "DiamondPlate", "Foil") or reflectance > 0:
         r = max(reflectance, 0.2 if material == "Metal" else 0.0)
@@ -178,6 +247,7 @@ class Renderer:
         self.shadows = shadows
         self.bloom = bloom
         self.sky = sky
+        self.look = dict(DEFAULT_LOOK)
         W, H = self.W, self.H
         self.color = Image.new("RGB", (W, H), SKY_HORIZON)
         if sky:
@@ -199,8 +269,17 @@ class Renderer:
         self.stats = {"faces": 0, "drawn": 0}
 
     # ------------------------------------------------------------------ Himmel
+    def set_look(self, raw):
+        """Licht und Stimmung aus Land.atmosphere (vor dem Zeichnen, Himmel wird neu gemalt)."""
+        self.look = look_from(raw)
+        if self.sky:
+            self._paint_sky()
+
     def _paint_sky(self):
         cam = self.cam
+        lk = self.look
+        SKY_TOP, SKY_HORIZON = lk["sky_top"], lk["sky_horizon"]  # noqa: N806 - gleiche Namen wie oben
+        self.color = Image.new("RGB", (self.W, self.H), tuple(int(c) for c in SKY_HORIZON))
         draw = ImageDraw.Draw(self.color)
         for y in range(self.H):
             if cam.ortho is not None:
@@ -220,6 +299,64 @@ class Renderer:
             else:
                 c = tuple(int(SKY_HORIZON[i] + (SKY_TOP[i] - SKY_HORIZON[i]) * t) for i in range(3))
             draw.line([(0, y), (self.W, y)], fill=c)
+        if cam.ortho is None and lk is not DEFAULT_LOOK and lk.get("clouds"):
+            self._paint_clouds(lk["clouds"])
+        if cam.ortho is None and lk.get("glare", 0) > 0:
+            self._paint_sun()
+
+    def _paint_clouds(self, cl):
+        """Wolken als weiche Ellipsen-Gruppen in 1100..1600 Studs Höhe (Annäherung an Clouds.Cover/Density)."""
+        cam = self.cam
+        rng = random.Random(4242)
+        layer = Image.new("L", (self.W, self.H), 0)
+        d = ImageDraw.Draw(layer)
+        cover = max(0.0, min(1.0, cl["cover"]))
+        span = 9000
+        cx, cz = cam.pos[0], cam.pos[2]
+        n = int(30 + 160 * cover)
+        for _ in range(n):
+            x = cx + rng.uniform(-span, span)
+            z = cz + rng.uniform(-span, span)
+            y = rng.uniform(1100, 1600)
+            r = rng.uniform(220, 520) * (0.7 + 0.6 * cover)
+            for _k in range(4):
+                px = x + rng.uniform(-r, r) * 0.9
+                pz = z + rng.uniform(-r, r) * 0.5
+                pr = r * rng.uniform(0.45, 0.8)
+                p = cam.project((px, y, pz))
+                if p is None:
+                    continue
+                v = cam.view((px, y, pz))
+                rad = pr * cam.f / max(v[2], 1.0)
+                if rad < 1 or not (-rad < p[0] < self.W + rad and -rad < p[1] < self.H + rad):
+                    continue
+                a = int(150 + 90 * cl["density"])
+                d.ellipse([p[0] - rad, p[1] - rad * 0.42, p[0] + rad, p[1] + rad * 0.42], fill=a)
+        layer = layer.filter(ImageFilter.GaussianBlur(max(2, self.W // 260)))
+        col = tuple(int(c) for c in cl["color"])
+        self.color = Image.composite(Image.new("RGB", self.color.size, col), self.color, layer)
+
+    def _paint_sun(self):
+        """Sonnenschein am Himmel (Atmosphere.Glare + SunRays), nur wenn die Sonne im Bild ist."""
+        cam = self.cam
+        s = self.look["sun"]
+        p = cam.project((cam.pos[0] + s[0] * 1e5, cam.pos[1] + s[1] * 1e5, cam.pos[2] + s[2] * 1e5))
+        if p is None:
+            return
+        g = min(1.0, self.look["glare"])
+        rad = self.H * 0.35
+        if not (-rad < p[0] < self.W + rad and -rad < p[1] < self.H + rad):
+            return
+        layer = Image.new("L", (self.W, self.H), 0)
+        d = ImageDraw.Draw(layer)
+        for i in range(12, 0, -1):
+            rr = rad * i / 12
+            d.ellipse([p[0] - rr, p[1] - rr, p[0] + rr, p[1] + rr], fill=int(255 * g * (1 - i / 12) ** 1.6))
+        rr = self.H * 0.012
+        d.ellipse([p[0] - rr, p[1] - rr, p[0] + rr, p[1] + rr], fill=255)
+        layer = layer.filter(ImageFilter.GaussianBlur(max(2, self.W // 300)))
+        col = tuple(int(c) for c in self.look["sun_color"])
+        self.color = Image.composite(Image.new("RGB", self.color.size, col), self.color, layer)
 
     # ------------------------------------------------------------------ Geometrie
     def project_poly(self, world_pts):
@@ -234,7 +371,22 @@ class Renderer:
                     return None
         return [cam.proj_view(v) for v in vs], vs
 
+    def _faces(self, part):
+        """Flächen eines Teils: (Name, Normale, Punkte, Farbe, Material). Mesh (Terrain) und Kugeln mit Detail-Stufe."""
+        if part.shape == "Mesh":
+            return [("Mesh", f[0], f[1], f[2], f[3] if len(f) > 3 else part.material) for f in part.extra.get("faces", ())]
+        if part.shape == "Ball" and hasattr(geom, "_ball_faces"):
+            px = self.cam.px_per_stud(part.cf.p) * max(part.size)
+            segs, rings = (6, 4) if px < 28 else ((8, 5) if px < 90 else (12, 7))
+            cf = part.cf
+            return [(nm, cf.vector(n), [cf.point(p) for p in pts], part.color, part.material)
+                    for nm, n, pts in geom._ball_faces(*part.size, segs=segs, rings=rings)]
+        return [(nm, n, pts, part.color, part.material) for nm, n, pts in part_faces(part)]
+
     def add_part(self, part, cull_roof=False, hide_groups=None):
+        if part.extra.get("look") is not None:
+            self.set_look(part.extra["look"])
+            return
         if part.transparency >= 0.999 or part.extra.get("hidden"):
             return
         if cull_roof and part.extra.get("roof"):
@@ -242,7 +394,7 @@ class Renderer:
         cam = self.cam
         self.parts.append(part)
         pid = len(self.parts)
-        for fname, n, pts in part_faces(part):
+        for fname, n, pts, fcolor, fmat in self._faces(part):
             self.stats["faces"] += 1
             if cam.ortho is not None:
                 if v_dot(n, cam.fwd) >= -1e-6:
@@ -272,7 +424,7 @@ class Renderer:
                 f.pts = [(p[0], p[1]) for p in spts]
             f.plane = pl
             f.bbox = (x0, y0, x1, y1)
-            f.color = shade_color(part.color, n, part.material, part.reflectance)
+            f.color = shade_color(fcolor, n, fmat, part.reflectance, self.look)
             if part.extra.get("dimmed") and part.material == "Neon":
                 f.color = tuple(x * 0.55 for x in f.color)
             f.alpha = 1.0 - part.transparency
@@ -344,13 +496,18 @@ class Renderer:
             return
         mask = Image.new("L", (self.W, self.H), 0)
         draw = ImageDraw.Draw(mask)
-        sx, sy, sz = SUN
+        sx, sy, sz = self.look["sun"]
         for p in parts:
-            if not p.shadow or p.transparency > 0.5 or p.extra.get("hidden"):
+            if not p.shadow or p.transparency > 0.5 or p.extra.get("hidden") or p.shape == "Mesh":
                 continue
             if p.size[0] * p.size[1] * p.size[2] < 0.5:
                 continue
-            corners = part_corners(p)
+            if p.shape == "Ball":
+                rx, ry, rz = p.size[0] / 2, p.size[1] / 2, p.size[2] / 2
+                corners = [p.cf.point((math.cos(a) * rx, 0.0, math.sin(a) * rz)) for a in [i * math.pi / 5 for i in range(10)]]
+                corners += [p.cf.point((0.0, ry, 0.0)), p.cf.point((0.0, -ry, 0.0))]
+            else:
+                corners = part_corners(p)
             if max(c[1] for c in corners) < 2.0:
                 continue  # flache Teile (Böden, Spawn) würden sich sonst selbst beschatten
             pts = []
@@ -375,13 +532,19 @@ class Renderer:
 
     # ------------------------------------------------------------------ Nachbearbeitung
     def finish(self, glow=0.75):
+        lk = self.look
         if self.fog and self.cam.ortho is None:
             d0, d1, fmax = self.fog
+            fs = lk.get("fog", 1.0)
+            if fs != 1.0:
+                d1 = d0 + (d1 - d0) / fs
+                fmax = min(0.8, fmax * fs ** 0.5)
             k = 255.0 * fmax / (d1 - d0)
             fogm = ImageMath.lambda_eval(
                 lambda a: a["convert"](a["min"](a["max"]((1.0 / a["z"] - d0) * k, 0.0), 255.0 * fmax), "L"), z=self.z)
             # Himmel (kein Treffer) hat z = -1e30 -> 1/z ~ 0 -> kein Dunst
-            self.color = Image.composite(Image.new("RGB", self.color.size, HAZE), self.color, fogm)
+            haze = tuple(int(c) for c in lk.get("haze", HAZE))
+            self.color = Image.composite(Image.new("RGB", self.color.size, haze), self.color, fogm)
         if self.bloom and self.neon.getbbox() is not None:
             src = Image.composite(self.color, Image.new("RGB", self.color.size, (0, 0, 0)), self.neon)
             small = src.resize((max(1, self.W // 4), max(1, self.H // 4)), Image.BILINEAR)
@@ -389,8 +552,14 @@ class Renderer:
             blur = blur.resize(self.color.size, Image.BILINEAR)
             blur = ImageEnhance.Brightness(blur).enhance(glow)
             self.color = ImageChops.screen(self.color, blur)
-        img = ImageEnhance.Color(self.color).enhance(1.12)
-        img = ImageEnhance.Contrast(img).enhance(1.06)
+        img = ImageEnhance.Color(self.color).enhance(1.0 + lk.get("sat", 0.12))
+        img = ImageEnhance.Contrast(img).enhance(1.0 + lk.get("contrast", 0.06))
+        if lk.get("bright", 0.0):
+            img = ImageEnhance.Brightness(img).enhance(1.0 + lk["bright"])
+        tint = lk.get("tint", (1.0, 1.0, 1.0))
+        if any(abs(t - 1.0) > 1e-3 for t in tint):
+            bands = img.split()
+            img = Image.merge("RGB", [bands[i].point(lambda v, k=tint[i]: min(255, int(v * k))) for i in range(3)])
         if self.ss != 1:
             img = img.resize((self.cam0.w, self.cam0.h), Image.LANCZOS)
         return img

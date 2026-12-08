@@ -274,3 +274,57 @@ def part_corners(part: Part):
     sx, sy, sz = part.size
     x, y, z = sx / 2, sy / 2, sz / 2
     return [part.cf.point((a, b, c)) for a in (-x, x) for b in (-y, y) for c in (-z, z)]
+
+
+# ---------------------------------------------------------------------------
+# Angehängt (Stufe B, LOBBY): Kugel/Ellipsoid ("Ball"). In Roblox ist ein Ball rund; gestreckte Eier sind ein
+# Block mit SpecialMesh "Sphere" (füllt die Teil-Grösse). Hier beides als Ellipsoid in der Teil-Grösse.
+# Andere Formen gehen unverändert an den bisherigen part_faces.
+# ---------------------------------------------------------------------------
+
+def _ball_faces(sx, sy, sz, segs=12, rings=7):
+    a, b, c = sx / 2, sy / 2, sz / 2
+    pts = []
+    for i in range(rings + 1):
+        th = math.pi * i / rings
+        row = []
+        for j in range(segs):
+            ph = 2 * math.pi * j / segs
+            row.append((a * math.sin(th) * math.cos(ph), b * math.cos(th), c * math.sin(th) * math.sin(ph)))
+        pts.append(row)
+    faces = []
+    for i in range(rings):
+        for j in range(segs):
+            j2 = (j + 1) % segs
+            p00, p01 = pts[i][j], pts[i][j2]
+            p10, p11 = pts[i + 1][j], pts[i + 1][j2]
+            if i == 0:
+                poly = [p00, p11, p10]
+            elif i == rings - 1:
+                poly = [p00, p01, p10]
+            else:
+                poly = [p00, p01, p11, p10]
+            m = (sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly), sum(p[2] for p in poly) / len(poly))
+            n = v_unit((m[0] / (a * a or 1), m[1] / (b * b or 1), m[2] / (c * c or 1)))
+            # Reihenfolge so, dass die Normale nach aussen zeigt (wie die anderen Formen).
+            e1 = v_sub(poly[1], poly[0])
+            e2 = v_sub(poly[2], poly[0])
+            if v_dot(v_cross(e1, e2), n) < 0:
+                poly = list(reversed(poly))
+            faces.append(("Side", n, poly))
+    return faces
+
+
+_part_faces_before_ball = part_faces
+
+
+def part_faces(part: Part):  # noqa: F811 - bewusst erweitert (nur "Ball")
+    if part.shape == "Ball":
+        sx, sy, sz = part.size
+        out = []
+        cf = part.cf
+        segs = 12 if max(sx, sy, sz) > 3 else 8
+        for name, n, pts in _ball_faces(sx, sy, sz, segs=segs, rings=7 if segs == 12 else 5):
+            out.append((name, cf.vector(n), [cf.point(p) for p in pts]))
+        return out
+    return _part_faces_before_ball(part)

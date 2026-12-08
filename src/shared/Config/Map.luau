@@ -164,6 +164,17 @@ Map.stationColors = {
 	  ground  Wiese/Boden rundherum      plaza / plazaAlt  Pflaster, Muster-Feld      stone  Mauern, Tribüne
 	  rock / snow  Berge, Schneekappen  forest  Wald-Blöcke   sand  Arena-Boden   concrete  Arena-Mauern
 	  wood  Holztribünen, Bänke
+
+	Stufe B (08.12.2026), gemeinsame Schlüssel für Lobby, Arena und Land. Materialien sind Enum.Material-NAMEN als
+	String (Enum.Material[name]); wer sie liest, setzt einen Ersatzwert (theme.matStone or "Slate"). Farben hex().
+	  matGround     Wiese/Boden rundherum (Terrain-tauglich: Grass, LeafyGrass, Ground, Snow ...)
+	  matPlaza      Platz-Pflaster          matPlazaAlt  Muster-Feld, Mosaik, Kacheln
+	  matStone      Mauern, Tribüne, Sockel  matRock      Fels, Berge, Arena-Aussenwand
+	  matSnow       Schneekappen (Kreide: Lava-Kappen)   matWood  Tribünen, Bänke, Holz-Deko
+	  matSand       Arena-Boden             matConcrete  Arena-Mauern, Glaswand-Pfosten
+	  accent        Akzent (Leuchten, Schilder; überall gleich)   glow  Licht-/Neon-Ton des Zeitalters
+	  foliage / foliageAlt  Laub, Nadeln, Wedel (Hauptton, zweiter Ton)   trunk  Baumstämme
+	  water         Wasser, Becken           metal        Metall (Rahmen, Maschinen, Masten)
 ]]
 Map.themes = {
 	Trias = { -- rötlich-trocken: roter Sandstein, Salzseen
@@ -177,6 +188,22 @@ Map.themes = {
 		sand = hex("#E2B27A"),
 		concrete = hex("#A88A78"),
 		wood = hex("#A0683A"),
+		matGround = "Ground",
+		matPlaza = "Sandstone",
+		matPlazaAlt = "Cobblestone",
+		matStone = "Sandstone",
+		matRock = "Rock",
+		matSnow = "Salt",
+		matWood = "Wood",
+		matSand = "Sand",
+		matConcrete = "Concrete",
+		accent = hex("#FFB627"),
+		glow = hex("#FFD27A"),
+		foliage = hex("#8C9A3A"),
+		foliageAlt = hex("#B8A84A"),
+		trunk = hex("#7A5030"),
+		water = hex("#4FC8C0"),
+		metal = hex("#8A6A50"),
 	},
 	Jura = { -- sattgrün: Dschungel, Riesenfarne, türkise Flüsse
 		ground = hex("#4AAE34"),
@@ -189,6 +216,22 @@ Map.themes = {
 		sand = hex("#D9B373"),
 		concrete = hex("#9AA0AC"),
 		wood = hex("#A0683A"),
+		matGround = "LeafyGrass",
+		matPlaza = "Cobblestone",
+		matPlazaAlt = "Slate",
+		matStone = "Slate",
+		matRock = "Rock",
+		matSnow = "Snow",
+		matWood = "Wood",
+		matSand = "Sand",
+		matConcrete = "Concrete",
+		accent = hex("#FFB627"),
+		glow = hex("#FFE08A"),
+		foliage = hex("#2E8A3C"),
+		foliageAlt = hex("#5DAF45"),
+		trunk = hex("#6B4A2E"),
+		water = hex("#39C4FF"),
+		metal = hex("#8C8F9E"),
 	},
 	Kreide = { -- warm-vulkanisch: Basalt, Magnolien, Lava in der Ferne
 		ground = hex("#7A6A4A"),
@@ -201,6 +244,22 @@ Map.themes = {
 		sand = hex("#C89A6A"),
 		concrete = hex("#6E6460"),
 		wood = hex("#8A5530"),
+		matGround = "Ground",
+		matPlaza = "Cobblestone",
+		matPlazaAlt = "Brick",
+		matStone = "Basalt",
+		matRock = "Basalt",
+		matSnow = "CrackedLava",
+		matWood = "Wood",
+		matSand = "Sand",
+		matConcrete = "Concrete",
+		accent = hex("#FFB627"),
+		glow = hex("#FF8A3D"),
+		foliage = hex("#5E8A2A"),
+		foliageAlt = hex("#E8A0C0"),
+		trunk = hex("#5A3A28"),
+		water = hex("#3AA8B0"),
+		metal = hex("#5A4E4A"),
 	},
 	Eiszeit = { -- weiss-blau: Schnee, Gletscher, dunkle Tannen
 		ground = hex("#E8F4FF"),
@@ -213,6 +272,22 @@ Map.themes = {
 		sand = hex("#DDE8F0"),
 		concrete = hex("#A8B8C8"),
 		wood = hex("#7A6A5A"),
+		matGround = "Snow",
+		matPlaza = "Marble",
+		matPlazaAlt = "Ice",
+		matStone = "Slate",
+		matRock = "Slate",
+		matSnow = "Snow",
+		matWood = "Wood",
+		matSand = "Sand",
+		matConcrete = "Concrete",
+		accent = hex("#FFB627"),
+		glow = hex("#8FE9FF"),
+		foliage = hex("#1F4A44"),
+		foliageAlt = hex("#2F6A5A"),
+		trunk = hex("#4A3A30"),
+		water = hex("#8FD8F8"),
+		metal = hex("#8FB8D8"),
 	},
 }
 
@@ -560,10 +635,10 @@ Map.labels = {
 
 --- Teile-Budget je Bau-Modul und Zeitalter (Richtwert Handy). MapService meldet Überschreitungen im Log.
 Map.budgets = {
-	Backdrop = 300,
-	Lobby = 420,
-	Fuser = 60,
-	Arena = 160,
+	Backdrop = 1200, -- Stufe B (LAND 08.12.2026): Wald, Berge, Büsche; Terrain zählt nicht (MapLook/Land.luau budget)
+	Lobby = 1900, -- Stufe B (Lobby-Ausbau 08.12.2026): Lobby + Fuser zusammen höchstens 2200
+	Fuser = 300,
+	Arena = 1800, -- Stufe B (ARENA 08.12.2026): Budget je Kopie, Python-Nachbau ca. 1417 Teile
 }
 
 --- Bau-Module je Zeitalter in Reihenfolge (MapService/Regions/<Name>.luau). Jedes baut in MapNeu/<Zeitalter>/<Name>.

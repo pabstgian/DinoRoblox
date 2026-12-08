@@ -1,0 +1,263 @@
+--!strict
+--[[
+	ArenaDetail/Stands – Holztribünen an West, Ost und Süd (Stufe B) und ihre Zuschauer.
+
+	Lage und Reihen aus Config/Map.luau arena.stands (erste Reihe über der Mauerkrone, Reihen steigen nach aussen),
+	Aussehen aus Config/MapLook/Arena.luau stands und crowd. Jede Tribüne hat einen eigenen Rahmen: lokal X entlang der
+	Tribüne, -Z zur Arena, y = Welt-Höhe über dem Lobby-Boden.
+	  StandBody, StandPost, StandBeam, StandBrace   Unterbau aus Holzplanken, Pfosten, Riegel, Streben (Aussenseite)
+	  StandRow, Seat, StairStep, Handrail           Sitzreihen, Sitzbänke, Treppen in den Gängen, Geländer
+	  Parapet, ParapetCap, FlagPole, Flag, StandEnd  Brüstung, Fahnen in Zeitalter-Farbe, Seitenwände (Keile)
+	Zuschauer (Ordner Crowd): EINE Vorlage (Model "Spectator": Rumpf + Kopf), geklont und umgefärbt, manchmal mit
+	erhobenem Arm oder Mütze. Locker verteilt (crowd.density, höchstens crowd.max), MeshSlot "Spectator".
+	Python-Nachbau: tools/mapview/detail_arena.py build_stands, build_crowd (Zufall seed + 3).
+]]
+
+local Blocks = require(script.Parent.Parent.Parent.Blocks)
+local Util = require(script.Parent.Util)
+
+local Stands = {}
+
+local V3 = Vector3.new
+
+export type Stand = { name: string, cf: CFrame, length: number, rows: number }
+
+--- Tribünen in fester Reihenfolge (Ost, West, Süd), gleich wie der Python-Nachbau.
+function Stands.list(K: Util.Kit): { Stand }
+	local a, A = K.a, K.A
+	local inner = A.inner
+	local st = a.stands
+	local z0 = inner.zMin + a.northChamferZ
+	local z1 = inner.zMax - a.southChamfer
+	local zc = (z0 + z1) / 2
+	local x0 = inner.xMax + K.wt
+	local sx = inner.xMax - a.southChamfer
+	return {
+		{ name = "East", cf = CFrame.new(x0, 0, zc) * CFrame.Angles(0, math.pi / 2, 0), length = z1 - z0, rows = st.rows },
+		{ name = "West", cf = CFrame.new(-x0, 0, zc) * CFrame.Angles(0, -math.pi / 2, 0), length = z1 - z0, rows = st.rows },
+		{ name = "South", cf = CFrame.new(K.c.x, 0, inner.zMax + K.wt), length = 2 * sx, rows = st.southRows },
+	}
+end
+
+local function aisleXs(L: number, na: number): { number }
+	local out = {}
+	for j = 1, na do
+		table.insert(out, -L / 2 + L * j / (na + 1))
+	end
+	return out
+end
+
+local function sections(L: number, xs: { number }, aw: number): { { number } }
+	local out = {}
+	local left = -L / 2
+	for _, xa in xs do
+		table.insert(out, { left, xa - aw / 2 })
+		left = xa + aw / 2
+	end
+	table.insert(out, { left, L / 2 })
+	return out
+end
+
+function Stands.build(K: Util.Kit, ctx: Blocks.Ctx)
+	local s = K.look.stands
+	local st = K.a.stands
+	local rd, rr = st.rowDepth, st.rowRise
+	local top, g = K.top, K.ground
+	local wood = K.wood
+	local trunk = K.trunk
+	for _, sd in Stands.list(K) do
+		local folder = Util.folder(ctx.parent, "Stand" .. sd.name)
+		local c = Blocks.sub(ctx, folder, sd.cf)
+		local L, n = sd.length, sd.rows
+		local D = n * rd
+		local topN = top + n * rr
+
+		-- Unterbau mit Pfosten, Riegeln und Streben (Aussenseite)
+		Util.part(c, "StandBody", CFrame.new(0, (g + top) / 2, D / 2), V3(L, top - g, D), Util.tone(wood, s.bodyTone), {
+			material = "WoodPlanks",
+			shadow = true,
+		})
+		local cnt = math.floor(L / s.postSpacing) + 1
+		local xs = {}
+		for k = 0, cnt - 1 do
+			table.insert(xs, -L / 2 + k * L / (cnt - 1))
+		end
+		for _, x in xs do
+			Util.part(c, "StandPost", CFrame.new(x, (g + topN) / 2, D + 0.5), V3(s.postWidth, topN - g, 1.2), trunk, { material = K.mWood })
+		end
+		for _, by in s.beams do
+			Util.part(c, "StandBeam", CFrame.new(0, by, D + 0.6), V3(L, s.beamHeight, 1), trunk, { material = K.mWood })
+		end
+		local b0, b1 = s.beams[1], s.beams[2]
+		for k = 1, cnt - 1 do
+			local bw = xs[k + 1] - xs[k]
+			local hh = b1 - b0
+			-- k ist 1-basiert: (k - 1) gerade = Strebe steigt nach rechts (wie Python k % 2 == 0)
+			local ang = math.atan2(hh, bw) * (if (k - 1) % 2 == 0 then 1 else -1)
+			Util.part(
+				c,
+				"StandBrace",
+				CFrame.new((xs[k] + xs[k + 1]) / 2, (b0 + b1) / 2, D + 0.7) * CFrame.Angles(0, 0, ang),
+				V3(math.sqrt(bw * bw + hh * hh), 1, 0.8),
+				trunk,
+				{ material = K.mWood }
+			)
+		end
+
+		-- Sitzreihen, Bänke, Treppen, Geländer
+		for k = 1, n do
+			Util.part(c, "StandRow", CFrame.new(0, (top + top + k * rr) / 2, (k - 0.5) * rd), V3(L, k * rr, rd), Util.tone(wood, if k % 2 == 0 then 0.04 else -0.02), {
+				material = K.mWood,
+				shadow = true,
+			})
+		end
+		local xa = aisleXs(L, s.aisles[sd.name])
+		local aw = s.aisleWidth
+		local se = s.seat
+		local seatColor = Util.tone(wood, se.tone)
+		for k = 1, n do
+			local tk = top + k * rr
+			local zs = (k - 1) * rd + se.inset + se.depth / 2
+			for _, sec in sections(L, xa, aw) do
+				local s0, s1 = sec[1], sec[2]
+				Util.part(c, "Seat", CFrame.new((s0 + s1) / 2, tk + se.height / 2, zs), V3(s1 - s0 - 0.6, se.height, se.depth), seatColor, {
+					material = "WoodPlanks",
+				})
+			end
+		end
+		local stair = Util.tone(K.concrete, 0.1)
+		for _, x in xa do
+			for k = 1, n do
+				local tk = top + k * rr
+				Util.part(c, "StairStep", CFrame.new(x, tk + rr / 4, (k - 0.25) * rd), V3(aw, rr / 2, rd / 2), stair, { material = K.mConc })
+			end
+			local y0, y1 = top + rr + 3, topN + 3
+			local dy, dz = y1 - y0, D - rd / 2
+			Util.part(
+				c,
+				"Handrail",
+				CFrame.new(x + aw / 2, (y0 + y1) / 2, rd / 4 + dz / 2) * CFrame.Angles(-math.atan2(dy, dz), 0, 0),
+				V3(0.4, 0.4, math.sqrt(dy * dy + dz * dz)),
+				K.metal,
+				{ material = "Metal" }
+			)
+		end
+
+		-- Brüstung, Fahnen, Seitenwände
+		local dark = Util.tone(wood, -0.25)
+		Util.part(c, "Parapet", CFrame.new(0, topN + s.parapet / 2, D - 0.4), V3(L, s.parapet, 0.8), dark, { material = "WoodPlanks" })
+		Util.part(c, "ParapetCap", CFrame.new(0, topN + s.parapet + 0.25, D - 0.4), V3(L + 0.4, 0.5, 1.4), trunk, { material = K.mWood })
+		local nf = s.flags[sd.name]
+		local fw, fh = s.flagSize[1], s.flagSize[2]
+		local boardWidth = K.look.board.width
+		for fi = 1, nf do
+			local x = -L / 2 + L * (fi - 0.5) / nf
+			if sd.name == "South" and math.abs(x) < boardWidth / 2 + 8 then
+				continue -- nicht vor der Anzeigetafel
+			end
+			local y0 = topN + s.parapet
+			Util.part(c, "FlagPole", Util.vertical(x, y0, y0 + s.flagHeight, D - 0.4), V3(s.flagHeight, 0.5, 0.5), K.metal, {
+				material = "Metal",
+				shape = "Cylinder",
+			})
+			Util.part(
+				c,
+				"Flag",
+				CFrame.new(x + fw / 2 + 0.25, y0 + s.flagHeight - fh / 2 - 0.4, D - 0.4),
+				V3(fw, fh, 0.2),
+				if fi % 2 == 1 then K.banner else K.trim,
+				{ material = "Fabric", mesh = "Flag" }
+			)
+		end
+		for _, side in { -1, 1 } do
+			Util.part(c, "StandEnd", CFrame.new(side * (L / 2 + 0.75), (top + topN + s.parapet) / 2, D / 2), V3(1.5, topN + s.parapet - top, D), dark, {
+				material = "WoodPlanks",
+				shape = "Wedge",
+			})
+		end
+	end
+end
+
+--- Vorlage eines Zuschauers: Model mit Rumpf und Kopf, Pivot am Sitz (Füsse unten, Blick lokal -Z).
+local function template(cr: any): Model
+	local tw, th, td = cr.torso[1], cr.torso[2], cr.torso[3]
+	local hd = cr.head
+	local model = Instance.new("Model")
+	model.Name = "Spectator"
+	model:SetAttribute("MeshSlot", "Spectator")
+	local function add(name: string, cf: CFrame, size: Vector3)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.SmoothPlastic
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Size = size
+		p.CFrame = cf
+		p.Parent = model
+	end
+	add("FanTorso", CFrame.new(0, th / 2, 0), V3(tw, th, td))
+	add("FanHead", CFrame.new(0, th + hd / 2, 0), V3(hd, hd, hd))
+	model.WorldPivot = CFrame.new()
+	return model
+end
+
+--- Zuschauer auf allen Tribünen. Rückgabe: Anzahl Figuren.
+function Stands.crowd(K: Util.Kit, ctx: Blocks.Ctx): number
+	local cr = K.look.crowd
+	local s = K.look.stands
+	local st = K.a.stands
+	local rd, rr = st.rowDepth, st.rowRise
+	local rng = Util.rng(K.seed + 3)
+	local se = s.seat
+	local tw, th = cr.torso[1], cr.torso[2]
+	local hd = cr.head
+	local base = template(cr)
+	local count = 0
+	for _, sd in Stands.list(K) do
+		local L, n = sd.length, sd.rows
+		local xa = aisleXs(L, s.aisles[sd.name])
+		local standCf = ctx.origin * sd.cf
+		for k = 1, n do
+			local ys = K.top + k * rr + se.height
+			local zs = (k - 1) * rd + se.inset + se.depth / 2
+			for _, sec in sections(L, xa, s.aisleWidth) do
+				local x = sec[1] + cr.spacing / 2
+				while x <= sec[2] - cr.spacing / 2 do
+					if Util.next(rng) < cr.density and count < cr.max then
+						count += 1
+						local shirt: Color3 = Util.pick(rng, cr.shirts)
+						local skin: Color3 = Util.pick(rng, cr.skins)
+						local r = Util.next(rng)
+						local F = CFrame.new(x, ys, zs) * CFrame.Angles(0, Util.range(rng, -0.3, 0.3), 0)
+						local fig = base:Clone()
+						local torso = fig:FindFirstChild("FanTorso") :: BasePart
+						local head = fig:FindFirstChild("FanHead") :: BasePart
+						torso.Color = shirt
+						head.Color = skin
+						fig:PivotTo(standCf * F)
+						fig.Parent = ctx.parent
+						ctx.counter.n += 2
+						local fc = Blocks.sub(ctx, fig, sd.cf * F)
+						if r < cr.armChance then
+							local side = if Util.next(rng) < 0.5 then -1 else 1
+							Util.part(fc, "FanArm", CFrame.new(side * (tw / 2 + 0.25), th + 0.6, 0), V3(0.5, 1.8, 0.5), skin)
+						elseif r < cr.armChance + cr.hatChance then
+							local hat: Color3 = Util.pick(rng, cr.shirts)
+							Util.part(fc, "FanHat", CFrame.new(0, th + hd + 0.2, 0), V3(hd + 0.15, 0.4, hd + 0.15), hat)
+						end
+					end
+					x += cr.spacing
+				end
+			end
+		end
+	end
+	base:Destroy()
+	return count
+end
+
+return Stands

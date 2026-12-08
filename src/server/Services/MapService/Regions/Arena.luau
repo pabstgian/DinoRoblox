@@ -1,174 +1,172 @@
 --!strict
 --[[
-	Regions/Arena – Riesen-Kampfarena eines Zeitalters als Graubox (Stufe A, Referenzbild: rechteckig mit
-	abgeschrägten Ecken, Sandboden mit Mittelkreis und Kratern, hohe Betonmauern mit Zaun, Holztribünen an den
-	Seiten, Flutlichtmasten an den Ecken). Direkt vor der Glaswand der Lobby, Boden abgesenkt.
+	Regions/Arena – Riesen-Kampfarena eines Zeitalters (Stufe B: Ausbau im Zeitalter-Theme, Referenzbild: Stadion,
+	rechteckig mit abgeschrägten Ecken, Sandboden, hohe Betonmauern mit Zaun, Holztribünen mit Zuschauern,
+	Flutlichtmasten an den Ecken, Anzeigetafel). Direkt vor der Glaswand der Lobby, Boden 40 tiefer.
 
-	Baut in MapNeu/<Zeitalter>/Arena:
-	  Floor    Sandboden (Theme sand), Mittelkreis, Krater, Stützmauer unter der Glaswand
-	  Walls    Mauern an allen Kanten ausser der Glaswand (floorY bis Mauerkrone), Zaun obendrauf
-	  Stands   Holztribünen aussen an West- und Ostseite, kürzer im Süden (erste Reihe über der Mauerkrone)
-	  Masts    Flutlichtmasten an den vier Schrägen
-	  Marker   ArenaCenter, FighterA, FighterB (für den späteren Kampf-Umzug, rc.points)
+	Baut in MapNeu/<Zeitalter>/Arena (Bauteile in Regions/ArenaDetail/*):
+	  Floor    Sand, Material-Flächen, festgetretener Rand, Mittelkreis, Start-Linien, Krater, Risse, Steine,
+	           Spurrillen, Büschel (ArenaDetail/Floor)
+	  Walls    Betonplatten mit Pfeilern, Fugen, Krone, Sockel, Zaun mit Gitter, Banner in Zeitalter-Farbe, zwei Tore,
+	           Strebepfeiler aussen an den Schrägen, Stützmauer unter der Glaswand (ArenaDetail/Walls)
+	  Stands   Holztribünen West, Ost, Süd: Unterbau, Sitzreihen, Bänke, Treppen, Geländer, Fahnen (ArenaDetail/Stands)
+	  Crowd    Zuschauer aus EINER Vorlage, geklont und umgefärbt (ArenaDetail/Stands.crowd)
+	  Masts    vier Flutlichtmasten mit Kopf, Lampen, SpotLights und Licht-Kegel, alles AUS (ArenaDetail/Masts)
+	  Board    Anzeigetafel über der Südtribüne, SurfaceGui-Platz ohne Daten (ArenaDetail/Board)
+	  Types    Schichten Land / Wasser / Luft, sichtbar nur der aktuelle Typ (ArenaDetail/Types)
+	  Marker   ArenaCenter, FighterA, FighterB (rc.points, für den späteren Kampf-Umzug)
 
-	Kämpfe laufen in Stufe A NICHT hier (Config/Map.luau arena.useForBattles = false). Spieler betreten die Arena
-	nicht (Entscheid: Zuschauen nur durch die Glaswand).
-	Masse: Config/Map.luau arena. Lage: Map.getLayout().arena. Python-Port: tools/mapview/scene.py (build_arena).
+	Attribute am Ordner Arena (Client: ArenaFxController):
+	  Lights (bool)        Flutlicht an/aus. Der Client schaltet Lampen, SpotLights und Licht-Kegel.
+	  FightActive (bool)   ein Kampf läuft in dieser Arena (setzt auch Lights)
+	  ArenaType (string)   "Land" (Standard), "Wasser", "Luft"
+	  ArenaOrigin, UseForBattles, SpectatorCount, PartBudget
+
+	Öffentlich (Server, mit PUNKT; Modul über MapService/Regions/Arena):
+	  Arena.setFightActive(ageId, on)   Kampf-Beginn/-Ende: FightActive und Lights
+	  Arena.setArenaType(ageId, kind)   Schicht umschalten (Server), Attribut ArenaType
+	  Arena.getFolder(ageId)            Ordner MapNeu/<Zeitalter>/Arena
+	Kämpfe laufen noch NICHT hier (Config/Map.luau arena.useForBattles = false), die Kampf-Logik bleibt unverändert.
+	Spieler betreten die Arena nicht (Zuschauen durch die Glaswand).
+	Masse: Config/Map.luau arena, Lage: Map.getLayout().arena, Aussehen: Config/MapLook/Arena.luau.
+	Python-Nachbau für Kontroll-Bilder: tools/mapview/detail_arena.py (über scene.py build_arena).
 ]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Blocks = require(script.Parent.Parent.Blocks)
 local Contracts = require(script.Parent.Parent.Contracts)
+local Util = require(script.Parent.ArenaDetail.Util)
+local Floor = require(script.Parent.ArenaDetail.Floor)
+local Walls = require(script.Parent.ArenaDetail.Walls)
+local Stands = require(script.Parent.ArenaDetail.Stands)
+local Masts = require(script.Parent.ArenaDetail.Masts)
+local Board = require(script.Parent.ArenaDetail.Board)
+local Types = require(script.Parent.ArenaDetail.Types)
+
+local ArenaLook =
+	require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("MapLook"):WaitForChild("Arena") :: ModuleScript) :: any
 
 local Arena = {}
 
 local V3 = Vector3.new
 
-local function folderIn(parent: Instance, name: string): Folder
-	local folder = Instance.new("Folder")
-	folder.Name = name
-	folder.Parent = parent
-	return folder
-end
+--- Gebaute Arenen je Zeitalter (bei einem Neubau überschrieben).
+local folders: { [string]: Folder } = {}
+local homeAge: string? = nil
 
-local function floor(rc: Contracts.RegionCtx, parent: Instance)
+local function markers(rc: Contracts.RegionCtx, ctx: Blocks.Ctx)
 	local cfg = rc.config
-	local a = cfg.arena
-	local A = rc.layout.arena
-	local G = rc.layout.glass
-	local ctx = Blocks.sub(rc.blocks, parent)
-	local inner = A.inner
-	local y = A.floorY
-	local opts = { shadow = false }
-	Blocks.rect(ctx, "Sand", inner.xMin, inner.xMax, inner.zMin, inner.zMax, y - a.floorThickness, y, rc.theme.sand, opts)
-	-- Stützmauer unter der Glaswand (Lobby-Boden bis Sandboden)
-	Blocks.rect(ctx, "GlassBase", G.xMin, G.xMax, G.z, inner.zMin, y - a.floorThickness, 0, rc.theme.concrete)
-	-- Mittelkreis (Linie aus Stücken) und Mittelpunkt
-	local c = A.center
-	local mc = a.midCircle
-	local line = cfg.blockout.line
-	for i = 0, mc.segments - 1 do
-		local t0 = i / mc.segments * math.pi * 2
-		local t1 = (i + 1) / mc.segments * math.pi * 2
-		Blocks.along(
-			ctx,
-			"MidCircle",
-			c.x + math.cos(t0) * mc.radius,
-			c.z + math.sin(t0) * mc.radius,
-			c.x + math.cos(t1) * mc.radius,
-			c.z + math.sin(t1) * mc.radius,
-			0,
-			mc.width,
-			y,
-			y + 0.15,
-			line,
-			{ collide = false, shadow = false },
-			mc.width * 0.5
-		)
-	end
-	Blocks.box(ctx, "MidPoint", V3(c.x, y + 0.075, c.z), V3(4, 0.15, 4), line, { collide = false, shadow = false })
-	-- Krater: flache, dunklere Scheiben
-	local dark = rc.theme.sand:Lerp(Color3.new(0, 0, 0), 0.22)
-	for _, k in a.craters do
-		Blocks.part(
-			ctx,
-			"Crater",
-			CFrame.new(c.x + k[1], y + 0.1, c.z + k[2]) * CFrame.Angles(0, 0, math.pi / 2),
-			V3(0.2, k[3], k[3]),
-			dark,
-			{ shape = "Cylinder", collide = false, shadow = false }
-		)
-	end
-end
-
-local function walls(rc: Contracts.RegionCtx, parent: Instance)
-	local cfg = rc.config
-	local a = cfg.arena
-	local A = rc.layout.arena
-	local ctx = Blocks.sub(rc.blocks, parent)
-	local wt = a.wallThickness
-	local bottom = A.floorY - a.floorThickness
-	for _, e in A.edges do
-		Blocks.along(ctx, "Wall_" .. e.name, e.a.x, e.a.z, e.b.x, e.b.z, wt / 2, wt, bottom, A.wallTop, rc.theme.concrete, nil, wt * 0.9)
-		Blocks.along(ctx, "Fence_" .. e.name, e.a.x, e.a.z, e.b.x, e.b.z, 0.3, 0.6, A.wallTop, A.wallTop + a.fenceHeight, cfg.blockout.frame, {
-			transparency = 0.3,
-			shadow = false,
-		})
-	end
-end
-
-local function stands(rc: Contracts.RegionCtx, parent: Instance)
-	local cfg = rc.config
-	local a = cfg.arena
-	local st = a.stands
-	local A = rc.layout.arena
-	local ctx = Blocks.sub(rc.blocks, parent)
-	local inner = A.inner
-	local wt = a.wallThickness
-	local ground = cfg.backdrop.groundY
-	local z0 = inner.zMin + a.northChamferZ
-	local z1 = inner.zMax - a.southChamfer
-	local depth = st.rows * st.rowDepth
-	for k = 1, st.rows do
-		local top = A.wallTop + k * st.rowRise
-		local x0 = inner.xMax + wt + (k - 1) * st.rowDepth
-		local x1 = inner.xMax + wt + depth
-		Blocks.rect(ctx, "StandE" .. k, x0, x1, z0, z1, ground, top, rc.theme.wood)
-		Blocks.rect(ctx, "StandW" .. k, -x1, -x0, z0, z1, ground, top, rc.theme.wood)
-	end
-	local sx = inner.xMax - a.southChamfer
-	local sDepth = st.southRows * st.rowDepth
-	for k = 1, st.southRows do
-		local top = A.wallTop + k * st.rowRise
-		Blocks.rect(ctx, "StandS" .. k, -sx, sx, inner.zMax + wt + (k - 1) * st.rowDepth, inner.zMax + wt + sDepth, ground, top, rc.theme.wood)
-	end
-end
-
-local function masts(rc: Contracts.RegionCtx, parent: Instance)
-	local cfg = rc.config
-	local m = cfg.arena.masts
-	local A = rc.layout.arena
-	local ctx = Blocks.sub(rc.blocks, parent)
-	local ground = cfg.backdrop.groundY
-	local c = A.center
-	for _, e in A.edges do
-		if e.name == "NorthEast" or e.name == "SouthEast" or e.name == "SouthWest" or e.name == "NorthWest" then
-			local out = cfg.arena.wallThickness + m.offset
-			local px = (e.a.x + e.b.x) / 2 + e.dz * out
-			local pz = (e.a.z + e.b.z) / 2 - e.dx * out
-			Blocks.rect(ctx, "Mast", px - m.size / 2, px + m.size / 2, pz - m.size / 2, pz + m.size / 2, ground, m.height, cfg.blockout.frame)
-			-- Leuchtkopf zur Arena-Mitte (lokal -Z zeigt zur Mitte)
-			local vx, vz = c.x - px, c.z - pz
-			local yaw = math.deg(math.atan2(-vx, -vz))
-			local head = Blocks.box(ctx, "MastHead", V3(px, m.height - m.head[2] / 2, pz), V3(m.head[1], m.head[2], m.head[3]), cfg.blockout.lamp, {
-				yaw = yaw,
-				material = Enum.Material.Neon,
-				shadow = false,
-			})
-			Blocks.light(head, cfg.blockout.lamp, 60, 0.6)
-		end
-	end
-end
-
-local function markers(rc: Contracts.RegionCtx, parent: Instance)
-	local cfg = rc.config
-	local A = rc.layout.arena
-	local ctx = Blocks.sub(rc.blocks, parent)
-	local c = A.center
+	local c = rc.layout.arena.center
 	local half = cfg.arena.fighterSpacing / 2
 	local center = V3(c.x, c.y + 3, c.z)
 	rc.points.ArenaCenter = Blocks.marker(ctx, "ArenaCenter", CFrame.new(center))
 	rc.points.FighterA = Blocks.marker(ctx, "FighterA", CFrame.lookAt(center - V3(half, 0, 0), center))
 	rc.points.FighterB = Blocks.marker(ctx, "FighterB", CFrame.lookAt(center + V3(half, 0, 0), center))
-	rc.folder:SetAttribute("ArenaOrigin", rc.origin * V3(c.x, c.y, c.z))
-	rc.folder:SetAttribute("UseForBattles", cfg.arena.useForBattles == true)
+end
+
+--- Ein Bauteil in eigenem Ordner; ein Fehler darin stoppt die anderen nicht.
+local function step(rc: Contracts.RegionCtx, name: string, fn: (Blocks.Ctx) -> ())
+	local ctx = Blocks.sub(rc.blocks, Util.folder(rc.folder, name))
+	local ok, err = pcall(fn, ctx)
+	if not ok then
+		warn(`[Map] {rc.age.id}/Arena/{name} fehlgeschlagen: {err}`)
+	end
 end
 
 function Arena.build(rc: Contracts.RegionCtx)
-	floor(rc, folderIn(rc.folder, "Floor"))
-	walls(rc, folderIn(rc.folder, "Walls"))
-	stands(rc, folderIn(rc.folder, "Stands"))
-	masts(rc, folderIn(rc.folder, "Masts"))
-	markers(rc, folderIn(rc.folder, "Marker"))
+	local look = ArenaLook
+	local K = Util.kit(rc, look)
+	local fans = 0
+	step(rc, "Floor", function(ctx)
+		Floor.build(K, ctx)
+	end)
+	step(rc, "Walls", function(ctx)
+		Walls.build(K, ctx)
+	end)
+	step(rc, "Stands", function(ctx)
+		Stands.build(K, ctx)
+	end)
+	step(rc, "Crowd", function(ctx)
+		fans = Stands.crowd(K, ctx)
+	end)
+	step(rc, "Masts", function(ctx)
+		Masts.build(K, ctx)
+	end)
+	step(rc, "Board", function(ctx)
+		Board.build(K, ctx)
+	end)
+	local ok, err = pcall(function()
+		local types = Types.build(K, rc.blocks)
+		Types.apply(types, look.types.default, look.types.default)
+	end)
+	if not ok then
+		warn(`[Map] {rc.age.id}/Arena/Types fehlgeschlagen: {err}`)
+	end
+	step(rc, "Marker", function(ctx)
+		markers(rc, ctx)
+	end)
+
+	local folder = rc.folder
+	local c = rc.layout.arena.center
+	folder:SetAttribute("ArenaOrigin", rc.origin * V3(c.x, c.y, c.z))
+	folder:SetAttribute("UseForBattles", rc.config.arena.useForBattles == true)
+	folder:SetAttribute("Lights", false)
+	folder:SetAttribute("FightActive", false)
+	folder:SetAttribute("ArenaType", look.types.default)
+	folder:SetAttribute("SpectatorCount", fans)
+	folder:SetAttribute("PartBudget", look.budget)
+	folders[rc.age.id] = folder
+	if rc.ageIndex == 1 then
+		homeAge = rc.age.id
+	end
+	local count = rc.blocks.counter.n
+	if count > look.budget then
+		warn(`[Map] {rc.age.id}/Arena: {count} Teile, Budget {look.budget} (Config/MapLook/Arena.luau budget).`)
+	end
+end
+
+--- Ordner MapNeu/<Zeitalter>/Arena (ohne Zeitalter: Heim-Zeitalter). nil, solange nicht gebaut.
+function Arena.getFolder(ageId: string?): Folder?
+	local id = ageId or homeAge
+	if id == nil then
+		return nil
+	end
+	local folder = folders[id]
+	if folder == nil or folder.Parent == nil then
+		return nil
+	end
+	return folder
+end
+
+--[[
+	Kampf-Beginn (on = true) und -Ende (false) in der Arena eines Zeitalters: Attribute FightActive und Lights.
+	Das Flutlicht schaltet der Client (ArenaFxController). Rückgabe false, wenn die Arena nicht gebaut ist.
+	Aufrufen soll der Kampf-Server, sobald Kämpfe hier laufen (Map.arena.useForBattles).
+]]
+function Arena.setFightActive(ageId: string?, on: boolean): boolean
+	local folder = Arena.getFolder(ageId)
+	if folder == nil then
+		return false
+	end
+	folder:SetAttribute("FightActive", on == true)
+	folder:SetAttribute("Lights", on == true)
+	return true
+end
+
+--- Arena-Typ "Land", "Wasser" oder "Luft" (unbekannt = Standard). Rückgabe: gesetzter Typ oder nil.
+function Arena.setArenaType(ageId: string?, kind: string): string?
+	local folder = Arena.getFolder(ageId)
+	if folder == nil then
+		return nil
+	end
+	local types = folder:FindFirstChild("Types")
+	if types == nil then
+		return nil
+	end
+	local chosen = Types.apply(types, kind, ArenaLook.types.default)
+	folder:SetAttribute("ArenaType", chosen)
+	return chosen
 end
 
 return Arena

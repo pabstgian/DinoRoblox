@@ -298,3 +298,189 @@ LuckiestGuy und Arial Rounded statt FredokaOne.
 5. Eiszeit-Portal: Hinweis "letztes Zeitalter". `teleportToAge(player, "Trias")` bringt den Spieler zurück.
 6. VIP: Besitzer kommen hinein und hinaus, andere bekommen den Hinweis.
 7. Sicht von den Bänken: Arena-Mitte und Kämpfer sichtbar. Ein Riesen-Dino (87,5) bleibt unter der Mauerkrone.
+
+## Stufe B: Arena
+
+Ausbau der Riesen-Arena im Zeitalter-Theme (08.12.2026). Masse und Lage bleiben in `Config/Map.luau` (`arena`,
+`getLayout().arena`), das Aussehen steht in `Config/MapLook/Arena.luau`.
+
+**Dateien**
+
+| Datei | Inhalt |
+|---|---|
+| `Regions/Arena.luau` | Bau-Ablauf, Attribute, `setFightActive`, `setArenaType`, `getFolder` |
+| `Regions/ArenaDetail/Util.luau` | Zufall (Park-Miller), Teile-Helfer, Kanten-Rahmen, gemeinsame Werte (`kit`) |
+| `Regions/ArenaDetail/Floor.luau` | Sand, Material-Flächen, Rand, Mittelkreis, Start-Linien, Krater, Risse, Steine, Spurrillen, Büschel |
+| `Regions/ArenaDetail/Walls.luau` | Betonplatten, Pfeiler, Fugen, Krone, Sockel, Zaun, Banner, zwei Tore, Strebepfeiler aussen |
+| `Regions/ArenaDetail/Stands.luau` | Holztribünen West/Ost/Süd, Zuschauer (eine Vorlage, geklont) |
+| `Regions/ArenaDetail/Masts.luau` | vier Flutlichtmasten mit Kopf, Lampen, SpotLights, Licht-Kegel (alles aus) |
+| `Regions/ArenaDetail/Board.luau` | Anzeigetafel über der Südtribüne mit SurfaceGui-Platz |
+| `Regions/ArenaDetail/Types.luau` | Schichten Land / Wasser / Luft |
+| `src/client/Controllers/ArenaFxController.luau` | Flutlicht an/aus, lokaler Vorrang für Licht und Typ, Tafel-Modus |
+| `tools/mapview/detail_arena.py` | Python-Nachbau (gleiche Zufallsfolge), Kontroll-Bilder `a01`..`a08` |
+
+**Ordner** `MapNeu/<Zeitalter>/Arena`: `Floor`, `Walls`, `Stands`, `Crowd`, `Masts`, `Board`, `Types`, `Marker`.
+
+**Attribute am Ordner Arena**
+
+| Attribut | Bedeutung |
+|---|---|
+| `Lights` | Flutlicht an/aus. Der Client schaltet Lampen (Neon), SpotLights und Beams. |
+| `FightActive` | Ein Kampf läuft in dieser Arena. `setFightActive` setzt auch `Lights`. |
+| `ArenaType` | `"Land"` (Standard), `"Wasser"`, `"Luft"` |
+| `ArenaOrigin`, `UseForBattles` | wie Stufe A |
+| `SpectatorCount`, `PartBudget` | Anzahl Zuschauer, Teile-Budget aus MapLook (1800) |
+
+Bildschirm `Board/Scoreboard/ArenaScreen`: Attribute `ArenaScreen = true`, `ScreenSlot = "Main"`,
+`ScreenMode = "Idle" | "Live" | "Replay"`. SurfaceGui `ScreenGui` > `Holder` > `Top` (`Left`, `Vs`, `Right`), `Status`.
+Keine Daten-Anbindung. Der Client setzt nur den `Status`-Text nach `ScreenMode`.
+
+**Hooks (Kämpfe ziehen noch nicht um)**
+
+- Server: `Regions/Arena.setFightActive(ageId, on)` bei Kampf-Beginn/-Ende, `Regions/Arena.setArenaType(ageId, kind)`
+  vor dem Kampf. Aufrufer: der Kampf-Server, sobald `Map.arena.useForBattles = true`. Vorschlag: Weiterleitung in
+  `MapService` (`MapService.setArenaFight`, `MapService.setArenaType`).
+- Client: `ArenaFxController.setFightActive(ageId?, on?)` und `ArenaFxController.setArenaType(ageId?, kind?)` (lokaler
+  Vorrang, `nil` = wieder dem Server folgen). Aufrufer: `BattleUIController`, solange Kämpfe client-seitig laufen.
+
+**Leistung**
+
+- Rund 1417 Teile je Kopie (Python-Zählung, Budget 1800), davon etwa 410 Zuschauer-Teile (172 Figuren).
+- Deko ohne Kollision, ohne Abfrage, ohne Schatten. Schatten nur bei grossen Teilen (Mauern, Tribünen, Masten, Tafel).
+- Lichter und Beams beim Bau aus. Kein Server-Loop. Der Client arbeitet nur über Ereignisse und Tweens.
+- Masten als Model mit `ModelStreamingMode = Atomic`.
+- `MeshSlot`: `Spectator`, `FloodlightMast`, `FloodlightHead`, `Scoreboard`, `ScoreboardCrown`, `Flag`, `Banner`, `ArenaGate`, `ArenaWater`,
+  `RockPillar`, Steine (`Rock`, `Boulder`, ...).
+- Roblox begrenzt `SpotLight.Range` auf 60. Die Köpfe stehen höher. Darum leuchten Füll-Lichter (`FloodFill`, 50 über
+  dem Sand) den Boden aus. Der Kegel vom Kopf ist ein Beam.
+
+**Offen / Studio-Test**
+
+- `Config/Map.luau budgets.Arena` steht noch auf 160. MapService warnt darum je Zeitalter. Vorschlag: 1800.
+- Boden-Schichten (Abstand 0,15) aus 300+ Studs auf Flimmern prüfen.
+- Flutlicht bei Nacht: Helligkeit, Kegel, Flackern. Streaming: Masten kommen spät an.
+- Zuschauer-Figuren und Tafel später gegen Meshes tauschen (`MeshSlot`).
+
+## Stufe B: Lobby
+
+Ausbau der Main Lobby und der Fusions-Maschine (08.12.2026). Jede Zeitalter-Kopie nimmt Farben und Materialien aus
+`Map.themes` (über `LobbyDetail/Kit.style`, mit Ersatzwerten aus `Config/MapLook/Lobby.luau`). Masse und Lagen bleiben
+in `Config/Map.luau`, alle neuen Aussehens-Werte stehen in `Config/MapLook/Lobby.luau`.
+
+**Dateien**
+
+| Datei | Inhalt |
+|---|---|
+| `Regions/Lobby.luau` | Ablauf: Boden, Muster-Feld, Mauer, Tribüne, Glaswand, Bänke, Deko, Stationen (je Schritt `pcall`) |
+| `Regions/LobbyDetail/Kit.luau` | Theme-Stil, Formen (Zylinder, Kugel, Ellipsoid, Keil, Balken), Vorlagen (Bank, Laterne, Pflanzkübel), Partikel, Lichter, `MeshSlot`, Tag `LobbyFx` |
+| `Regions/LobbyDetail/Plaza.luau` | Pflaster, Platten-Rand, Wege, Spawn-Medaillon, Muster-Feld, Mauer mit Abdeckplatte und Pfeilern, Deko |
+| `Regions/LobbyDetail/Tribune.luau` | Stein-Stufen mit Holzbänken, Treppe mit Geländer, Seitenwände, schräges Dach mit Stützen, Schild, Lampen, Fahnen |
+| `Regions/LobbyDetail/Glass.luau` | Glaswand (Glas, Metallrahmen, Sprossen, Handlauf), Eck-Pfeiler mit Lampen, Zuschauerbänke |
+| `Regions/LobbyDetail/Stations.luau` | Spawn, Eier-Shop, Bestenlisten, Kampf-Terminal, Handels-Ecke, VIP-Loge |
+| `Regions/LobbyDetail/Portals.luau` | Zeitalter-Portal (mit Sperre) und Park-Portal |
+| `Regions/Fuser.luau` | Fusions-Maschine, Hook `setWorking` / `pulse` |
+| `src/client/Controllers/LobbyFxController.luau` | Eier schweben, Strudel dreht, Pulsieren, Portal-Sperre pro Spieler, Fusion läuft |
+| `tools/mapview/detail_lobby.py` | Python-Nachbau (gleiche Masse und Teile-Zahl), Kontroll-Bilder |
+
+**Verträge** (unverändert): `LobbySpawn`, Zonen mit Tag `LobbyZone` und `ZonePrompt`, Tafeln `LobbyBoard`/`BoardId`,
+Portal `Plane` und Kugeln `LobbySwirl`, Prompt-Attribut `LobbyAction = "AgeTravel"`, Zonen-Attribut `TargetAge`,
+Sperr-Teile mit `LockVisual`, VIP-Marker und Prompts `VipEnter` / `VipExit`.
+
+**Neu**
+
+- Eier: Schale `Egg_<Pack>` (Block mit SpecialMesh Sphere, Attribute `PackId`, `EggIndex`, `MeshSlot = "Egg"`) im
+  Model `EggModel_<Pack>` (Fx `Egg`). Seltene Packs (`Look.eggs.glow`) haben Aura, Licht und Funkeln.
+- Kauf-Punkt je Ei: Marker `EggPrompt` (Attribut `PackId`) mit ProximityPrompt `EggBuyPrompt` (nur live, 8 Studs),
+  Attribute `PackId` und `LobbyAction = "EggBuy"`. Die Shop-UI hört auf dem Client auf
+  `ProximityPromptService.PromptTriggered` und filtert `prompt:GetAttribute("LobbyAction") == "EggBuy"`. Danach
+  zeigt sie die Bestätigung wie im Shop-Fenster und kauft über den bestehenden Weg `Draw.BuyPack(packId)`.
+- Portal-Sperre: Energiebarriere (ForceField), 4 rote Projektor-Knoten und das Schild „Gesperrt“ mit der Anforderung
+  tragen `LockVisual`. Strudel-Teile tragen `LockDim`. Der Client blendet die Sperre aus, wenn das Spieler-Attribut
+  `NextAgeOpen` true ist und das Portal im Zeitalter des Spielers steht. Sonst dimmt er Strudel, Partikel und Licht.
+  Optional ersetzt das Spieler-Attribut `NextAgeHint` (Text) die Anforderungs-Zeile auf dem Schild.
+- Fusions-Maschine: Attribut `Working` am Zonen-Model `Lab`. Server-Hook in `Regions/Fuser.luau`:
+  `Fuser.setWorking(ageId?, on)` und `Fuser.pulse(ageId?, seconds?)` (Standard `Look.fuser.pulseSeconds`). LabService
+  soll nach einer erfolgreichen Fusion `Fuser.pulse(MapService.getAgeOf(player))` aufrufen.
+- Effekte: Tag `LobbyFx` mit Attribut `Fx` (`Egg`, `Spin`, `Pulse`, `Portal`, `Fuser`), Rollen in der Maschine über
+  `FxRole`. Kein Vertrag, darum auch in der Vorschau gesetzt. Der Controller tut nichts, solange `Map.enabled` false
+  ist oder `Workspace.MapNeu` fehlt.
+
+**Leistung**
+
+- 954 Teile je Kopie (Lobby 856, Fusions-Maschine 98; Python-Zählung, Marker mitgezählt, Budget 2200).
+  `Map.budgets` steht jetzt auf Lobby 1900 und Fuser 300.
+- Deko ohne Kollision, ohne Abfrage, ohne Schatten. Boden-Auflagen (Rand, Wege, Muster-Feld) sind reine Deko.
+- Bewegung nur auf dem Client: Eier und Strudel-Arme über `PivotTo` in Kamera-Nähe (`Look.fx.distance`), Pulsieren
+  über TweenService, kein Server-Loop. Partikel mit kleiner Rate. Funken und Dampf laufen nur bei `Working`.
+- `MeshSlot`: `Egg`, `EggPedestal`, `Bench`, `Lantern`, `PlanterBush`, `PlanterTree`, `AgePortalRing`,
+  `ParkPortalRing`, `PortalStele`, `TribuneRoof`, `GlassPillar`, `BoardScreen`, `BattleTerminal`, `TradeCounter`,
+  `Crate`, `Barrel`, `VipSofa`, `FuserCore`, `FuserHousing`, `FuserTank`, `FuserConsole`.
+
+**Offen / Studio-Test**
+
+- Sog-Partikel des Portals (Kugel-Oberfläche nach innen) auf der flachen Strudel-Fläche prüfen.
+- ForceField-Barriere sichtbar genug? Sonst Neon mit `ring.barrier.transparency`.
+- Kauf-Prompts (8 Studs) und Zonen-Prompt des Shops (14 Studs) nebeneinander bedienbar?
+- Lichtkegel der Glaswand-Lampen in die Arena, Blendung vom Platz.
+- Klänge `Look.sounds` (Portal-Brummen, Maschine) haben noch keine IDs und bleiben stumm.
+
+## Stufe B: Land
+
+Landschaft rund um Lobby und Arena je Zeitalter (08.12.2026): Terrain, Wald, Schneeberge, Licht und Stimmung.
+Masse und Berg-Ring bleiben in `Config/Map.luau` (`backdrop`, `getLayout`), Farben im Theme (`Map.themes`), alle
+neuen Werte in `Config/MapLook/Land.luau`.
+
+**Dateien**
+
+| Datei | Inhalt |
+|---|---|
+| `Regions/Backdrop.luau` | Bau-Ablauf: Plan, Terrain, Berge, Wald; eigene Budget-Warnung (`Land.budget`) |
+| `Regions/LandDetail/Plan.luau` | Lagen (nur Rechnung): Terrain-Zeilen, Hügel, Berg-Füsse, Felsen, Gipfel, Bäume, Büsche |
+| `Regions/LandDetail/Terrain.luau` | `Workspace.Terrain`: FillBlock/FillBall/FillCylinder/FillWedge, `SetMaterialColor` |
+| `Regions/LandDetail/Mountains.luau` | Gipfel-Würfel mit Schneekappe, Kreide-Vulkane (Neon, PointLight, Rauch) |
+| `Regions/LandDetail/Trees.luau` | Baum-Vorlagen (9 Arten × 5 Grössen × 3 Detail-Stufen), Klone, Ausdünnen, Büsche |
+| `src/client/Controllers/AgeAtmosphereController.luau` | Licht und Stimmung des Zeitalters, in dem der Spieler steht |
+| `tools/mapview/detail_land.py` | Python-Nachbau (gleiche Zufallsfolge), Zählung und Prüfung (`python -I -B detail_land.py`) |
+| `tools/mapview/render.py` | Licht und Stimmung je Zeitalter (Marker `_Look`), Wolken, Sonne, Dunst, Farbkorrektur |
+
+**Aufbau**
+
+- Terrain: Grundschicht in 4-Stud-Zeilen bis `outerFactor` × Berg-Ring, ohne Platz, Tribüne, Park-Nische und Arena
+  (Arena-Polygon + 4 Studs = Mauermitte). Dazu Hügel (FillBall-Kuppen), Wege, Flecken (Kleckse aus 3 Scheiben),
+  zwei Teiche (Jura/Trias/Kreide Wasser, Eiszeit Eis), Felsen, Berg-Füsse (Wiese und Geröll als Keile).
+  Jedes Zeitalter hat eigene Terrain-Materialien, weil `SetMaterialColor` für die ganze Welt gilt (Python prüft das).
+- Berge: Gipfel = auf die Ecke gestellter Würfel (dreiseitige Spitze), Schnee = kleinerer Würfel mit gleicher
+  Drehung. Vorderer Ring aus `Map.backdrop.mountains` (Höhe × 0,85, radial × 1,12), hinterer Ring aus
+  `Land.mountains.back` (höher, im Dunst). Kreide: zwei Vulkane hinten mit Glut, Lava-Bahnen, Licht und Rauch.
+  Die Ringe überlappen, die Kartengrenze bleibt dicht. Die Berge reichen über `groundExtent` hinaus (bis etwa
+  x ±1320, z −1390 … +1350 lokal); in der Vorschau bleibt der Ost-Fuss westlich von x = −325 (Welt).
+- Wald: Raster mit Hainen (2–3 Bäume gleicher Art), Wiese am Platz locker, zum Bergfuss dicht. Arten: Trias dürre
+  Nadelbäume und Palmfarne, Jura Baumfarne, Araukarien, Ginkgos, Kreide Magnolien (Blüten) und Mammutbäume,
+  Eiszeit dunkle Tannen mit Schnee und Birken. Detail nach Abstand zum Platz: near (< 100), mid (< 210), far.
+- Licht: `AgeAtmosphereController` (Client) setzt Lighting, Atmosphere, Sky (`SunAngularSize`), Clouds,
+  ColorCorrection, Bloom, SunRays und Wasserfarbe je Zeitalter mit weichem Übergang (2,5 s). Ausserhalb der
+  Zeitalter (Park, alte Lobby) gilt wieder der Stand vorher. `LobbyBloom`/`LobbyColor` sind im Zeitalter lokal aus.
+  Tut nichts bei `Map.enabled = false` oder ohne `Workspace.MapNeu`.
+
+**Hooks**
+
+- Keine Pflicht-Aufrufe. Der Client liest die Position der Figur (`Map.ageAt`), ohne Figur das Spieler-Attribut `Age`
+  (setzt MapService/Travel).
+- Attribute am Ordner `MapNeu/<Zeitalter>/Backdrop`: `Trees`, `TreesDropped`, `MountainParts`.
+
+**Leistung**
+
+- Teile je Kopie (Python-Zählung, Budget 1200): Trias 1179, Jura 1179, Kreide 1180, Eiszeit 1179. Davon Berge
+  166 (Kreide 170), Büsche 14, Rest Bäume (Trias 344, Jura 398, Kreide 295, Eiszeit 214). Terrain zählt nicht.
+- Passt der Wald nicht ins Budget, fallen gleichmässig verteilt ferne Bäume weg (`budgetReserve` 20 bleibt frei).
+- Bäume sind Klone weniger Vorlagen (`MeshSlot = "Tree<Art>"`). Berge `MeshSlot = "MountainPeak"`, `"MountainSnow"`,
+  `"Volcano"`. Alles ohne Kollision, ohne Abfrage; Schatten nur nahe Bäume und Büsche. Rauch: Rate 2.
+- `Map.backdrop.forest` (Wald-Blöcke Stufe A) wird nicht mehr gebaut.
+- Vorschlag (nicht umgesetzt): Wald-Models mit `LevelOfDetail = StreamingMesh`, sobald Streaming an ist.
+
+**Offen / Studio-Test**
+
+- Füll-Zeit des Terrains beim Serverstart (4 Kopien, je etwa 800 Füll-Aufrufe, 12 FillBall-Kuppen).
+- Terrain-Ränder an Platz und Arena (Teil-Voxel) unter den Böden? Wasser-/Eis-Teiche, Wasserfarbe je Zeitalter.
+- Clouds lokal (Client) anlegen und ändern; Übergang beim Teleport zwischen Zeitaltern.
+- Vulkan-Rauch und -Licht aus der Ferne.
