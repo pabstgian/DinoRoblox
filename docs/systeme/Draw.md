@@ -21,7 +21,7 @@ Der Server entscheidet alles. Der Client schickt nur Wünsche und zeigt an.
 1. Client: `Draw.RequestDraw:FireServer("Kreide")`.
 2. Server: Anfragen-Limit (`Draw.requestsPerSecond` = 5/s), Portal gültig, Profil geladen.
 3. Gamepässe (`MonetizationService.ownsPass`, in `pcall`, Standard `false`, 30 s zwischengespeichert)
-   und Begleiter-Glück (`CompanionService.getLuckBonus`, Standard 0) holen. Hier darf gewartet werden.
+   und Begleiter-Glück (`CompanionService.getLuckBonus`, seit Welle A 08.12.2026 immer 0: Pets geben nur Münzen) holen. Hier darf gewartet werden.
 4. **Ab hier ohne Warten (unteilbar):**
    - Cooldown: erlaubt, wenn `jetzt >= nextDrawAt - 0.15 s`. Danach
      `nextDrawAt = max(jetzt, nextDrawAt) + Cooldown` (3 s, mit Fast Open 1 s). Weil der Plan immer
@@ -150,7 +150,7 @@ Packs ohne Portalwahl und Gratis-Packs ziehen nur aus offenen Portalen. Regeln: 
   loaded,
   base,             -- Basisglück (1)
   wins, luckWins, luckPerWin, earnedCap,   -- Glück aus Siegen (= luckWins × luckPerWin, Deckel)
-  companions,       -- Begleiter-Glück (CompanionService, additiv; seit 08.12.2026 ohne F)
+  companions,       -- Begleiter-Glück: seit Welle A 08.12.2026 immer 0 (Pets geben nur Münzen, Luck.compute ignoriert es)
   additive,         -- base + wins + companions (Grundglück)
   streak, streakCount, nextStreakWins?, nextStreakMultiplier?,  -- Serien-Multiplikator
   gamepass, gamepassKey, hasLuckPass,      -- Faktor des höchsten Glück-Passes (1/2/3)

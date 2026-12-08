@@ -26,6 +26,11 @@
 
 	Austauschbare Animation: CompanionController.playAnim(model, "Walk" | "Idle") und
 	CompanionController.setAnimProvider(provider) (siehe ProceduralAnim.luau).
+
+	Welle A 08.12.2026: Begleiter heissen im Spiel "Pets" und bringen Münzen. Über jedem EIGENEN Pet steht
+	"+X Münzen/s" (gleiche Formel wie der Server: Config.Companions.getPetIncome), bei jeder Gutschrift
+	(Remote Companion.Income) steigen "+N" auf (CoinFx.luau). Spieler-Attribut "PetCoinsPerSecond" = 0 bei
+	vorhandenen Pets heisst: der Server zahlt gerade nichts (AFK) -> Schild "Pausiert". Nur Anzeige.
 ]]
 
 local Players = game:GetService("Players")
@@ -35,6 +40,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local ProceduralAnim = require(script:WaitForChild("ProceduralAnim") :: ModuleScript)
+local CoinFx = require(script:WaitForChild("CoinFx") :: ModuleScript)
 
 --- Schnittstelle der Animation (Details: ProceduralAnim.luau).
 type AnimProvider = {
@@ -79,8 +85,12 @@ local NAMEPLATE = true
 --- Shop-Ausbau 08.12.2026: Meteor-Nuke. Trägt ein Begleiter-Modell dieses Attribut (true), ist es versteinert
 --- (ShopFxController/Petrify.luau): der Begleiter bleibt stehen, ohne Bewegung, Animation und Regenbogen.
 local ATTR_PETRIFIED = "Petrified"
+--- Welle A 08.12.2026: Münzen/s aller eigenen Pets (Server, 0 = AFK oder keine Pets).
+local ATTR_RATE = "PetCoinsPerSecond"
 
 local V: any = Config.Companions.visual
+local INCOME: any = if type(V.income) == "table" then V.income else { enabled = false }
+CoinFx.configure(INCOME)
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local PERF: any = if isMobile then V.mobile else V.desktop
 
@@ -97,6 +107,7 @@ type Entity = {
 	fossil: boolean,
 	ownerUserId: number,
 	rarity: string,
+	hybrid: boolean, -- Welle A: Hybride bringen mehr Münzen (Anzeige)
 	unit: Vector3, -- Grösse bei Massstab 1 (X Breite, Y Höhe, Z Länge)
 	scale: number,
 	width: number,
@@ -175,6 +186,9 @@ local quality = 1
 local fpsTime = 0
 local fpsFrames = 0
 
+--- Welle A 08.12.2026: false = Server zahlt gerade keine Münzen (AFK), Schild "Pausiert".
+local ownEarning = true
+
 ---------------------------------------------------------------------------
 -- Hilfsfunktionen
 ---------------------------------------------------------------------------
@@ -221,6 +235,118 @@ local function setEntityScale(e: Entity, scale: number)
 	e.scale = scale
 	e.width = e.unit.X * scale
 	e.length = e.unit.Z * scale
+end
+
+---------------------------------------------------------------------------
+-- Münzen-Anzeige (Welle A 08.12.2026, nur eigene Pets)
+---------------------------------------------------------------------------
+
+local function isHybridId(dinoId: string): boolean
+	if DinoData ~= nil and type(DinoData.getKind) == "function" then
+		local ok, kind = pcall(DinoData.getKind, dinoId)
+		return ok and kind == "Hybrid"
+	end
+	return false
+end
+
+--- Münzen/s eines Pets (gleiche Formel wie der Server, nur zur Anzeige).
+local function entityRate(e: Entity): number
+	return Config.Companions.getPetIncome(e.rarity, e.variant, e.level, e.hybrid)
+end
+
+local function isOwn(e: Entity): boolean
+	return LocalPlayer ~= nil and e.ownerUserId == LocalPlayer.UserId
+end
+
+--- Schild "+X Münzen/s" über einem eigenen Pet setzen (oder "Pausiert").
+local function refreshOwnLabel(e: Entity)
+	local model = e.model
+	if model == nil or not isOwn(e) then
+		return
+	end
+	if INCOME.enabled ~= true or INCOME.rateLabel ~= true then
+		CoinFx.clear(model)
+		return
+	end
+	local text = if ownEarning
+		then "+" .. Config.Companions.formatRate(entityRate(e)) .. " Münzen/s"
+		else tostring(INCOME.pausedText or "Pausiert")
+	CoinFx.setRate(model, e.unit.Y * e.scale, text, not ownEarning)
+end
+
+local function refreshOwnLabels()
+	local owner = if LocalPlayer ~= nil then owners[LocalPlayer] else nil
+	if owner == nil then
+		return
+	end
+	for _, e in owner.entities do
+		refreshOwnLabel(e)
+	end
+end
+
+--- Attribut PetCoinsPerSecond lesen: 0 bei vorhandenen Pets = der Server zahlt gerade nichts (AFK).
+local function readEarning()
+	if LocalPlayer == nil then
+		return
+	end
+	local rate = LocalPlayer:GetAttribute(ATTR_RATE)
+	local owner = owners[LocalPlayer]
+	local hasPets = owner ~= nil and #owner.entities > 0
+	local earning = not (hasPets and type(rate) == "number" and rate <= 0)
+	if earning ~= ownEarning then
+		ownEarning = earning
+		refreshOwnLabels()
+	end
+end
+
+--- Schwebende "+N" über den eigenen sichtbaren Pets nach einer Gutschrift (Anteil nach ihrer Rate).
+local function onIncome(payload: any)
+	if INCOME.enabled ~= true or INCOME.floating ~= true or type(payload) ~= "table" then
+		return
+	end
+	local amount = tonumber(payload.amount) or 0
+	if amount < 1 or LocalPlayer == nil then
+		return
+	end
+	local owner = owners[LocalPlayer]
+	local hrp = if owner ~= nil then owner.hrp else nil
+	if payload.offline == true or owner == nil then
+		if hrp ~= nil then
+			CoinFx.float(hrp.Position + Vector3.new(0, 4, 0), "+" .. Config.Companions.formatRate(amount) .. " Münzen", true)
+		end
+		return
+	end
+	local total = 0
+	local shown: { Entity } = {}
+	for i, e in owner.entities do
+		local rate = entityRate(e)
+		total += rate
+		if i <= owner.showCount and e.model ~= nil and rate > 0 then
+			table.insert(shown, e)
+		end
+	end
+	if total <= 0 then
+		return
+	end
+	if #shown == 0 then
+		if hrp ~= nil then
+			CoinFx.float(hrp.Position + Vector3.new(0, 4, 0), "+" .. Config.Companions.formatRate(amount))
+		end
+		return
+	end
+	table.sort(shown, function(a: Entity, b: Entity): boolean
+		return entityRate(a) > entityRate(b)
+	end)
+	local limit = math.max(math.floor(tonumber(INCOME.maxFloatsPerCredit) or 6), 1)
+	for i = 1, math.min(#shown, limit) do
+		local e = shown[i]
+		local share = math.floor(amount * entityRate(e) / total + 0.5)
+		local model = e.model
+		if share >= 1 and model ~= nil then
+			local top = model:GetPivot().Position + Vector3.new(0, e.unit.Y * e.scale, 0)
+			CoinFx.float(top, "+" .. Config.Companions.formatRate(share))
+		end
+	end
 end
 
 type ListInfo = { id: string, variant: string, level: number, fossil: boolean }
@@ -304,6 +430,7 @@ local function releaseModel(e: Entity)
 	e.needsSnap = true
 	e.anim = "Idle"
 	provider.detach(model)
+	CoinFx.clear(model) -- Welle A: Pool-Modelle können später einem anderen Spieler gehören
 	poolPut(poolKey(e), model)
 end
 
@@ -372,6 +499,7 @@ local function createModel(e: Entity): boolean
 	e.needsSnap = true
 	e.appliedPos = Vector3.new(1e9, 1e9, 1e9) -- erzwingt das erste PivotTo
 	attachAnim(e, model)
+	refreshOwnLabel(e) -- Welle A: "+X Münzen/s" über eigenen Pets
 	-- Erst in die Welt hängen, wenn es zum ersten Mal positioniert ist (siehe updateEntity).
 	return layoutChanged
 end
@@ -391,6 +519,7 @@ local function newEntity(info: ListInfo, ownerUserId: number): Entity
 		fossil = info.fossil,
 		ownerUserId = ownerUserId,
 		rarity = rarity,
+		hybrid = isHybridId(info.id),
 		unit = unit,
 		scale = scale,
 		width = unit.X * scale,
@@ -513,6 +642,11 @@ local function syncOwner(owner: Owner)
 	owner.entities = new
 	layoutOwner(owner)
 	visDirty = true
+	-- Welle A: Level/Variante geändert -> Münzen-Schilder der eigenen Pets neu.
+	if owner.player == LocalPlayer then
+		readEarning()
+		refreshOwnLabels()
+	end
 end
 
 local function removeOwner(player: Player)
@@ -1007,6 +1141,29 @@ function CompanionController:Start()
 	end
 
 	RunService.RenderStepped:Connect(onFrame)
+
+	-- Welle A 08.12.2026: Münzen-Anzeige. Attribut = Pausiert/aktiv, Remote Income = schwebende Zahlen.
+	if LocalPlayer ~= nil then
+		LocalPlayer:GetAttributeChangedSignal(ATTR_RATE):Connect(readEarning)
+		readEarning()
+	end
+	task.spawn(function()
+		local ok, remote = pcall(function()
+			local Net = loadShared("Net")
+			return Net.event("Companion", "Income")
+		end)
+		if ok and remote ~= nil then
+			local incomeEvent = remote :: RemoteEvent
+			incomeEvent.OnClientEvent:Connect(function(payload: any)
+				local fine, err = pcall(onIncome, payload)
+				if not fine then
+					warn("[CompanionController] Münzen-Anzeige: " .. tostring(err))
+				end
+			end)
+		else
+			warn("[CompanionController] Remote Companion.Income fehlt: " .. tostring(remote))
+		end
+	end)
 end
 
 return CompanionController

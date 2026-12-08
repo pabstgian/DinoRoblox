@@ -384,14 +384,20 @@ function MonetizationService.refreshEffects(player: Player)
 		end
 	end
 
-	-- Begleiter: Gesamtzahl der höchsten besessenen Stufe (5/10/20), sonst gratis.
+	-- Pets (vorher Begleiter): Gesamtzahl der höchsten besessenen Stufe (5/10/20), sonst gratis, plus
+	-- Rebirth-Bonusplatz (Welle A 08.12.2026: ab Rebirth 10 +1). Ohne die Rebirths würde ein Verkleinern nach
+	-- einer Rückerstattung den Bonusplatz wieder wegnehmen.
 	local ownedKeys: { [string]: boolean } = {}
 	for _, tier in Companions.tiers do
 		if ownsConfirmed(player, tier.gamepassKey) then
 			ownedKeys[tier.gamepassKey] = true
 		end
 	end
-	local companionTarget = Companions.getMaxSlots(ownedKeys)
+	local rebirthRecord = (profile :: any).rebirth
+	local rebirthCount = if type(rebirthRecord) == "table" and type(rebirthRecord.count) == "number"
+		then rebirthRecord.count
+		else 0
+	local companionTarget = Companions.getMaxSlots(ownedKeys, rebirthCount)
 	local current = profile.companionSlots
 	if
 		companionTarget > current

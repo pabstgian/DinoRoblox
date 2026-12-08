@@ -33,8 +33,8 @@
 	  (nächste Seltenheit ≈ +15 % Werte, Balance.RarityStrength). docs/balancing.md 17.3.
 
 	Freischaltung:
-	- Die Etappen öffnen sich NACHEINANDER über das WELTEN-GLÜCK: das dauerhafte Glück aus Basis, Siegen, Zügen und
-	  Begleitern, mit Rebirth-Faktor (Luck.compute -> `permanent`). Serie, Gamepässe, Tränke, Zeit-Boosts und
+	- Die Etappen öffnen sich NACHEINANDER über das WELTEN-GLÜCK: das dauerhafte Glück aus Basis, Siegen und Zügen
+	  (Pets geben seit Welle A 08.12.2026 kein Glück), mit Rebirth-Faktor (Luck.compute -> `permanent`). Serie, Gamepässe, Tränke, Zeit-Boosts und
 	  Events zählen NICHT (countTemporaryBoosts = false).
 	- Die Schwelle jeder Etappe SKALIERT mit dem Rebirth (mega fast-paced 08.12.2026): Schwelle = share ×
 	  Luck.capFor(r) × Rebirth-Faktor(r), gerundet auf 2 gültige Stellen. So muss man sich in jedem Durchgang wieder
@@ -162,7 +162,7 @@ Worlds.texts = {
 	migratedBody = "Neu: Welten und Etappen öffnen sich über dein Glück. Offen für dich: {list}.",
 	--- Name des Werts in der Anzeige.
 	luckName = "Welten-Glück",
-	luckHint = "Zählt dein dauerhaftes Glück: Basis, Siege, Züge und Begleiter (mit Rebirth-Faktor). Serie, 2× Glück, Trank und Boosts zählen nicht.",
+	luckHint = "Zählt dein dauerhaftes Glück: Basis, Siege und Züge (mit Rebirth-Faktor). Serie, 2× Glück, Trank und Boosts zählen nicht.",
 	--- Alle Etappen offen.
 	allOpen = "Alle Welten und Etappen sind offen.",
 	--- Nächste Etappe: "Nächste Etappe: Kreide II ab 820 Glück".

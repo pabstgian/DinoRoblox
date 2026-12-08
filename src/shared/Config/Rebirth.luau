@@ -119,9 +119,10 @@ Rebirth.texts = {
 	conditionPrice = "{price} {currency}",
 	--- Was verloren geht (rot im Fenster).
 	loses = {
-		"ALLE Dinos: Inventar, Team, Begleiter und Park",
+		"ALLE Dinos: Inventar, Team, Pets und Park",
 		"Auch gekaufte, Secret- und geschützte Dinos",
 		"Alle Level deiner Dinos",
+		"Alle Münzen (Fossilien bleiben)", -- Münzen-Wirtschaft 08.12.2026
 		"Erspieltes Glück aus Siegen und Zügen",
 		"Deine Siegesserie",
 		"Die Welten: du startest wieder in Trias I",
@@ -132,8 +133,9 @@ Rebirth.texts = {
 		"Fossilien (minus Preis)",
 		"Trophäen und Fossil-Trophäen",
 		"Gamepässe, Tränke und Saison-Pass",
+		"Auto-Ziehen aus der Spielzeit (einmal freigeschaltet)", -- Münzen-Wirtschaft 08.12.2026
 		"Statistiken und Bestenlisten",
-		"Inventar- und Begleiterplätze",
+		"Inventar- und Pet-Plätze (ab Rebirth 10: 1 Pet-Platz mehr)",
 		"Briefkasten: Dinos darin holst du nach dem Rebirth ab",
 		"Gratis-Dinos aus der Spielzeit, die du noch hast: kommen einmal zurück (Briefkasten)",
 	},

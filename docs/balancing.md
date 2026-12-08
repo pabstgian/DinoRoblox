@@ -405,12 +405,12 @@ Erzeugt mit `python -I tools/sim/progression.py --write-doc` (Agent 36). Das Skr
 
 - Spielertypen: Kurz (30 Min./Tag, Roblox-typisch), Normal (2 Std./Tag), Hardcore (6 Std./Tag). Haupttyp ist Kurz. Eine Sitzung pro Tag; davon 50 % am Portal, der Rest 1v1-Kämpfe (gleichmässig gemischt). Die ersten 3 Tage in 1-Minuten-Schritten, danach 5-Minuten-Schritte.
 - Ziehen ohne Gamepässe: alle 3 s eine Karte (Fast Open 1 s), Inventar 100 Plätze, davon 15 dauerhaft belegt. Alle 4,2 Min. ist das Inventar voll, Verkaufen kostet 15 s. Ergibt 1'133 Karten pro Stunde am Portal.
-- Kampf: 150 s pro 1v1 samt Suche, Siegquote 50 % (faires Matchmaking). Glück = Basis + Glücks-Siege × 250 (Deckel `Luck.capFor(0)` = 1'500) + Begleiter (beste 3, Deckel 1'000); Serie als Erwartungswert über die Serienlänge. Glück wächst im Modell als Erwartungswert schon während des ersten Kampfes (etwas optimistisch für die ersten 2–3 Minuten).
-- Spielzeit-Belohnungen (`Config/PlaytimeRewards.luau`), jeden Tag sofort abgeholt: 3 Min. Seltener Dino, 5 Min. Glückstrank (30 Min.), 10 Min. Epischer Dino, 15 Min. 100 Fossilien, 20 Min. 2× Glück gratis (15 Min.), 25 Min. 300 Fossilien, 30 Min. Legendärer Dino. Trank und Zeit-Boost laufen ab dem Abholen in Echtzeit; was nach dem Sitzungsende übrig ist, verfällt. Geschenkte Dinos zählen für Lexikon, Begleiter und Hybride, nicht für „erste Karte gezogen“.
-- Verkauft werden Doppelte bis Episch (Gewöhnlich, Ungewöhnlich, Selten ohne Erlös, nur Platz frei), seltener wird behalten. Fusion, sobald beide Eltern da sind und die Fossilien reichen (Kosten nach Seltenheit des selteneren Elternteils, Gewöhnlich … Secret: 25 / 50 / 100 / 200 / 400 / 1'000 / 2'500; billigste zuerst). Keine Packs gekauft; „Pack leistbar ab“ = Einnahmen seit Spielbeginn decken den Preis (wer dafür spart). Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank).
+- Kampf: 150 s pro 1v1 samt Suche, Siegquote 50 % (faires Matchmaking). Glück = Basis + Glücks-Siege × 1'000 (Deckel `Luck.capFor(0)` = 1'500) + Züge × 10; Pets geben kein Glück, nur Münzen; Serie als Erwartungswert über die Serienlänge. Glück wächst im Modell als Erwartungswert schon während des ersten Kampfes (etwas optimistisch für die ersten 2–3 Minuten).
+- Spielzeit-Belohnungen (`Config/PlaytimeRewards.luau`), jeden Tag sofort abgeholt: 3 Min. Seltener Dino, 5 Min. Glückstrank (30 Min.), 10 Min. Epischer Dino, 15 Min. 100 Fossilien, 20 Min. 2× Glück gratis (15 Min.), 25 Min. 300 Fossilien, 30 Min. Legendärer Dino. Trank und Zeit-Boost laufen ab dem Abholen in Echtzeit; was nach dem Sitzungsende übrig ist, verfällt. Geschenkte Dinos zählen für Lexikon, Pets und Hybride, nicht für „erste Karte gezogen“.
+- Verkauft werden Doppelte bis Episch (Erlös in Münzen; keine ohne Erlös, nur Platz frei), seltener wird behalten. Fusion, sobald beide Eltern da sind und die Fossilien reichen (Kosten nach Seltenheit des selteneren Elternteils, Gewöhnlich … Secret: 25 / 50 / 100 / 200 / 400 / 1'000 / 2'500; billigste zuerst). Keine Packs gekauft; „Pack leistbar ab“ = Einnahmen seit Spielbeginn decken den Preis (wer dafür spart). Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank).
 - Deterministisch, ohne Würfeln: Erwartungswerte (Poisson). „Erste Karte“ = Median, also der Zeitpunkt, an dem die Hälfte der Spieler dieses Typs mindestens eine gezogen hat. Zeiten = reine Spielzeit, Kalendertag in Klammern. Tage über 1 Jahr sind hochgerechnet.
-- Glück (mega fast-paced 08.12.2026): erspielt = Glücks-Siege × 250 + Züge × 10 (Deckel `Luck.capFor(r)` = 1'500 × min(1,2^r, 5)), Rebirth-Faktor F = 1,25^r nur im Produkt.
-- Etappen (`Config/Worlds.luau`, 12 = 4 Welten × I/II/III): nacheinander über das Welten-Glück ((Basis + erspielt + Begleiter) × F; ohne Serie, Trank und Gamepass). Schwelle = Anteil × Deckel × F der Stufe, ohne Rebirth: Trias I 0, Trias II 90, Trias III 180, Jura I 300, Jura II 420, Jura III 540, Kreide I 680, Kreide II 830, Kreide III 980, Eiszeit I 1'100, Eiszeit II 1'300, Eiszeit III 1'400. Gezogen wird in der offenen Etappe mit den meisten neuen Arten pro Zug, Geschenke kommen aus offenen Etappen. Alle Tabellen ausser „Rebirth und Etappen“ rechnen OHNE Rebirth (Spieler, der nie rebirthet).
+- Glück (mega fast-paced 08.12.2026): erspielt = Glücks-Siege × 1'000 + Züge × 10 (Deckel `Luck.capFor(r)` = 1'500 × min(1,2^r, 5)), Rebirth-Faktor F = 1,25^r nur im Produkt.
+- Etappen (`Config/Worlds.luau`, 12 = 4 Welten × I/II/III): nacheinander über das Welten-Glück ((Basis + erspielt) × F; ohne Serie, Trank und Gamepass). Schwelle = Anteil × Deckel × F der Stufe, ohne Rebirth: Trias I 0, Trias II 90, Trias III 180, Jura I 300, Jura II 420, Jura III 540, Kreide I 680, Kreide II 830, Kreide III 980, Eiszeit I 1'100, Eiszeit II 1'300, Eiszeit III 1'400. Gezogen wird in der offenen Etappe mit den meisten neuen Arten pro Zug, Geschenke kommen aus offenen Etappen. Alle Tabellen ausser „Rebirth und Etappen“ rechnen OHNE Rebirth (Spieler, der nie rebirthet).
 
 ### Ziel-Kurve (Designer-Vorgabe fast-paced, ohne Käufe)
 
@@ -418,22 +418,22 @@ Erzeugt mit `python -I tools/sim/progression.py --write-doc` (Agent 36). Das Skr
 |---|---|---|---|---|
 | Episch gezogen | 2–3 Min. | 1 Min. (Tag 1) | 1 Min. (Tag 1) | 1 Min. (Tag 1) |
 | Legendär gezogen | 10–15 Min. | 10 Min. (Tag 1) | 10 Min. (Tag 1) | 10 Min. (Tag 1) |
-| Mythisch gezogen | in Reichweite nach 1 Std. | 57 Min. (Tag 2) | 1,3 Std. (Tag 1) | 1,3 Std. (Tag 1) |
-| Secret gezogen | 5–10 Std. mit Rebirth (unten); hier ohne | 34,6 Std. (Tag 70) | 57,3 Std. (Tag 29) | 73,3 Std. (Tag 13) |
+| Mythisch gezogen | in Reichweite nach 1 Std. | 59 Min. (Tag 2) | 1,4 Std. (Tag 1) | 1,4 Std. (Tag 1) |
+| Secret gezogen | 5–10 Std. mit Rebirth (unten); hier ohne | 46,9 Std. (Tag 94) | 78,4 Std. (Tag 40) | 101 Std. (Tag 17) |
 | Rainbow gezogen | 5–10 Std. | 7,3 Std. (Tag 15) | 7,3 Std. (Tag 4) | 7,3 Std. (Tag 2) |
 | Level 10 | – | 6 Min. (Tag 1) | 6 Min. (Tag 1) | 6 Min. (Tag 1) |
 | Level 100 | ca. 1 Woche | 3,6 Std. (Tag 8) | 3,5 Std. (Tag 2) | 3,5 Std. (Tag 1) |
 | Level 999 | bleibt Langzeitziel | nie | 567 Std. (Tag 284) | 567 Std. (Tag 95) |
-| Glück-Deckel 1'500 | vor dem 1. Rebirth | 13 Min. (Tag 1) | 13 Min. (Tag 1) | 13 Min. (Tag 1) |
+| Glück-Deckel 1'500 | vor dem 1. Rebirth | 8 Min. (Tag 1) | 8 Min. (Tag 1) | 8 Min. (Tag 1) |
 | erster Hybrid | 1.–2. Sitzung | 6 Min. (Tag 1) | 6 Min. (Tag 1) | 6 Min. (Tag 1) |
-| Jura I offen (300 Glück) | ca. 2–3 Min. | 3 Min. (Tag 1) | 3 Min. (Tag 1) | 3 Min. (Tag 1) |
-| Kreide I offen (680 Glück) | ca. 5–7 Min. | 6 Min. (Tag 1) | 6 Min. (Tag 1) | 6 Min. (Tag 1) |
-| Eiszeit I offen (1'100 Glück) | ca. 9–11 Min. | 9 Min. (Tag 1) | 9 Min. (Tag 1) | 9 Min. (Tag 1) |
-| Eiszeit III offen (1'400 Glück) | Min. 11–13 | 12 Min. (Tag 1) | 12 Min. (Tag 1) | 12 Min. (Tag 1) |
-| Kleines Pack (250) leistbar | nach 1–2 Sitzungen | 16 Min. (Tag 1) | 16 Min. (Tag 1) | 16 Min. (Tag 1) |
-| Grosses Pack (1'200) leistbar | – | 49 Min. (Tag 2) | 54 Min. (Tag 1) | 54 Min. (Tag 1) |
-| Mega-Pack (5'000) leistbar | ca. 1 Woche | 2,4 Std. (Tag 5) | 3,2 Std. (Tag 2) | 3,5 Std. (Tag 1) |
-| erster Rebirth (Rebirth-Lauf) | höchstens 15 Min. | 15 Min. (Tag 1) | 15 Min. (Tag 1) | 15 Min. (Tag 1) |
+| Jura I offen (300 Glück) | ca. 2–3 Min. | 2 Min. (Tag 1) | 2 Min. (Tag 1) | 2 Min. (Tag 1) |
+| Kreide I offen (680 Glück) | ca. 5–7 Min. | 4 Min. (Tag 1) | 4 Min. (Tag 1) | 4 Min. (Tag 1) |
+| Eiszeit I offen (1'100 Glück) | ca. 9–11 Min. | 6 Min. (Tag 1) | 6 Min. (Tag 1) | 6 Min. (Tag 1) |
+| Eiszeit III offen (1'400 Glück) | Min. 11–13 | 8 Min. (Tag 1) | 8 Min. (Tag 1) | 8 Min. (Tag 1) |
+| Kleines Pack (250) leistbar | nach 1–2 Sitzungen | 15 Min. (Tag 1) | 15 Min. (Tag 1) | 15 Min. (Tag 1) |
+| Grosses Pack (1'200) leistbar | – | 54 Min. (Tag 2) | 1 Std. (Tag 1) | 1 Std. (Tag 1) |
+| Mega-Pack (5'000) leistbar | ca. 1 Woche | 3,2 Std. (Tag 7) | 4,8 Std. (Tag 3) | 5,9 Std. (Tag 1) |
+| erster Rebirth (Rebirth-Lauf) | höchstens 15 Min. | 12 Min. (Tag 1) | 12 Min. (Tag 1) | 12 Min. (Tag 1) |
 
 Level-Ups im ersten Kampf: ein Sieg (120 XP) bringt einen neuen Dino von Level 1 auf Level 12, eine Niederlage (40 XP) auf Level 5.
 
@@ -441,9 +441,9 @@ Erster Hybrid je Stufe (Seltenheit des selteneren Elternteils = Seltenheit des H
 
 | Spielertyp | Gewöhnlich (25) | Selten (100) | Episch (200) | Legendär (400) | Mythisch (1'000) | Secret (2'500) |
 |---|---|---|---|---|---|---|
-| Kurz | 9 Min. (Tag 1) | 6 Min. (Tag 1) | 19 Min. (Tag 1) | 2,8 Std. (Tag 6) | 1,7 Std. (Tag 4) | 32 Std. (Tag 64) |
-| Normal | 9 Min. (Tag 1) | 6 Min. (Tag 1) | 19 Min. (Tag 1) | 2,7 Std. (Tag 2) | 2,4 Std. (Tag 2) | 38,5 Std. (Tag 20) |
-| Hardcore | 9 Min. (Tag 1) | 6 Min. (Tag 1) | 19 Min. (Tag 1) | 2,8 Std. (Tag 1) | 2,7 Std. (Tag 1) | 63,8 Std. (Tag 11) |
+| Kurz | 8 Min. (Tag 1) | 12 Min. (Tag 1) | 15 Min. (Tag 1) | 2,8 Std. (Tag 6) | 2,1 Std. (Tag 5) | 37,2 Std. (Tag 75) |
+| Normal | 8 Min. (Tag 1) | 12 Min. (Tag 1) | 15 Min. (Tag 1) | 2,8 Std. (Tag 2) | 3,8 Std. (Tag 2) | 62,5 Std. (Tag 32) |
+| Hardcore | 8 Min. (Tag 1) | 12 Min. (Tag 1) | 15 Min. (Tag 1) | 3,5 Std. (Tag 1) | 4,6 Std. (Tag 1) | 72,8 Std. (Tag 13) |
 
 ### Zeit bis zur ersten gezogenen Karte jeder Seltenheit (Median)
 
@@ -451,12 +451,12 @@ Spielzeit, Kalendertag in Klammern.
 
 | Spielertyp | Ungewöhnlich | Selten | Episch | Legendär | Mythisch | Secret |
 |---|---|---|---|---|---|---|
-| Kurz | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 57 Min. (Tag 2) | 34,6 Std. (Tag 70) |
-| Kurz + 2× Glück | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 42 Min. (Tag 2) | 23,5 Std. (Tag 47) |
-| Normal | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 1,3 Std. (Tag 1) | 57,3 Std. (Tag 29) |
-| Normal + 2× Glück | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 44 Min. (Tag 1) | 34,3 Std. (Tag 18) |
-| Hardcore | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 1,3 Std. (Tag 1) | 73,3 Std. (Tag 13) |
-| Hardcore + 2× Glück | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 44 Min. (Tag 1) | 39,5 Std. (Tag 7) |
+| Kurz | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 59 Min. (Tag 2) | 46,9 Std. (Tag 94) |
+| Kurz + 2× Glück | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 43 Min. (Tag 2) | 32 Std. (Tag 64) |
+| Normal | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 1,4 Std. (Tag 1) | 78,4 Std. (Tag 40) |
+| Normal + 2× Glück | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 45 Min. (Tag 1) | 46,6 Std. (Tag 24) |
+| Hardcore | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 1,4 Std. (Tag 1) | 101 Std. (Tag 17) |
+| Hardcore + 2× Glück | < 1 Min. (Tag 1) | < 1 Min. (Tag 1) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 45 Min. (Tag 1) | 54,1 Std. (Tag 10) |
 
 Zusätzlich geschenkt pro Tag (Spielzeit-Belohnungen, ab 30 Min.): Selten 1, Episch 1, Legendär 1.
 
@@ -464,12 +464,12 @@ Anteil der Spieler mit mindestens einer gezogenen Karte dieser Seltenheit:
 
 | Spielertyp | Mythisch nach 7 / 30 / 90 Tagen | Secret nach 30 / 90 / 365 Tagen |
 |---|---|---|
-| Kurz | 95 % / 100 % / 100 % | 25 % / 60 % / 99 % |
-| Kurz + 2× Glück | 99 % / 100 % / 100 % | 35 % / 76 % / 100 % |
-| Normal | 100 % / 100 % / 100 % | 52 % / 91 % / 100 % |
-| Normal + 2× Glück | 100 % / 100 % / 100 % | 72 % / 98 % / 100 % |
-| Hardcore | 100 % / 100 % / 100 % | 84 % / 100 % / 100 % |
-| Hardcore + 2× Glück | 100 % / 100 % / 100 % | 97 % / 100 % / 100 % |
+| Kurz | 92 % / 100 % / 100 % | 20 % / 49 % / 93 % |
+| Kurz + 2× Glück | 98 % / 100 % / 100 % | 28 % / 62 % / 98 % |
+| Normal | 100 % / 100 % / 100 % | 41 % / 80 % / 100 % |
+| Normal + 2× Glück | 100 % / 100 % / 100 % | 59 % / 93 % / 100 % |
+| Hardcore | 100 % / 100 % / 100 % | 71 % / 98 % / 100 % |
+| Hardcore + 2× Glück | 100 % / 100 % / 100 % | 90 % / 100 % / 100 % |
 
 Varianten (feste Chancen, Glück wirkt nicht): erste Karte mit Variante (Median, ohne Käufe; der Glück-Pass ändert nichts).
 
@@ -485,18 +485,18 @@ Arten = verschiedene Tiere (von 124), Plätze = Tier × Variante (von 868), Hybr
 
 | Spielertyp | Tag | Arten | davon Gew./Ung./Selt./Ep./Leg./Myth./Secret | Plätze | Hybride | Anzeige |
 |---|---|---|---|---|---|---|
-| Kurz | 1 | 95 | 33/27/23/8,4/2,6/0,3/0 | 129 | 6,2 | 14,7 % |
-| Kurz | 7 | 113 | 35/29/25/13/8,7/2,5/0,1 | 266 | 19,7 | 31,1 % |
-| Kurz | 30 | 119 | 35/29/25/13/10/6,7/0,3 | 397 | 27,1 | 46,1 % |
-| Kurz | 90 | 121 | 35/29/25/13/10/8/0,8 | 485 | 30,6 | 56,1 % |
-| Normal | 1 | 109 | 35/29/25/13/5,9/0,9/0 | 217 | 15,8 | 25,4 % |
-| Normal | 7 | 117 | 35/29/25/13/10/5/0,2 | 384 | 25,6 | 44,7 % |
-| Normal | 30 | 121 | 35/29/25/13/10/7,9/0,7 | 505 | 30 | 58,3 % |
-| Normal | 90 | 122 | 35/29/25/13/10/8/1,8 | 579 | 31,7 | 66,5 % |
-| Hardcore | 1 | 113 | 35/29/25/13/9,2/2/0 | 309 | 21,8 | 36,1 % |
-| Hardcore | 7 | 120 | 35/29/25/13/10/7,3/0,4 | 474 | 28,2 | 54,7 % |
-| Hardcore | 30 | 121 | 35/29/25/13/10/8/1,5 | 584 | 31,2 | 67 % |
-| Hardcore | 90 | 123 | 35/29/25/13/10/8/3,1 | 657 | 33,5 | 75,3 % |
+| Kurz | 1 | 95 | 33/27/23/8,5/2,6/0,3/0 | 129 | 6,4 | 14,8 % |
+| Kurz | 7 | 113 | 35/29/25/13/8,7/2,2/0,1 | 265 | 19,6 | 31 % |
+| Kurz | 30 | 118 | 35/29/25/13/10/6/0,2 | 396 | 26,6 | 46,1 % |
+| Kurz | 90 | 120 | 35/29/25/13/10/7,9/0,6 | 484 | 29,7 | 56 % |
+| Normal | 1 | 108 | 35/29/25/13/5,9/0,8/0 | 217 | 12,5 | 25 % |
+| Normal | 7 | 116 | 35/29/25/13/10/4,3/0,1 | 384 | 25,1 | 44,5 % |
+| Normal | 30 | 120 | 35/29/25/13/10/7,7/0,5 | 500 | 29 | 57,7 % |
+| Normal | 90 | 121 | 35/29/25/13/10/8/1,3 | 576 | 31,4 | 66,2 % |
+| Hardcore | 1 | 113 | 35/29/25/13/9,2/1,8/0 | 309 | 21,5 | 36 % |
+| Hardcore | 7 | 119 | 35/29/25/13/10/6,7/0,3 | 470 | 27,3 | 54,2 % |
+| Hardcore | 30 | 121 | 35/29/25/13/10/8/1,1 | 586 | 31,1 | 67,2 % |
+| Hardcore | 90 | 122 | 35/29/25/13/10/8/2,4 | 656 | 32,5 | 75 % |
 
 Zum Vergleich die Pool-Grössen: Gewöhnlich 35, Ungewöhnlich 29, Selten 25, Episch 13, Legendär 10, Mythisch 8, Secret 4.
 
@@ -524,25 +524,54 @@ Stand nach Fusionen, ohne Pack-Käufe. Einnahmen pro Tag am Tag 1 und am Tag 30:
 
 | Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Einnahmen Tag 1 | Einnahmen/Tag (Tag 30) | Anteil Verkauf (Tag 30) |
 |---|---|---|---|---|---|---|---|
-| Kurz | 0 | 2'797 | 24'881 | 90'623 | 6 / 343 / 400 / 0 | 6 / 756 / 400 / 0 | 65 % |
-| Kurz + 2× Glück | 0 | 2'135 | 23'421 | 89'836 | 6 / 343 / 400 / 0 | 6 / 756 / 400 / 0 | 65 % |
-| Normal | 25 | 15'699 | 90'170 | 294'427 | 24 / 2'361 / 400 / 25 | 24 / 3'024 / 400 / 0 | 88 % |
-| Normal + 2× Glück | 25 | 14'163 | 88'706 | 291'979 | 24 / 2'361 / 400 / 25 | 24 / 3'024 / 400 / 0 | 88 % |
-| Hardcore | 4'087 | 55'795 | 270'925 | 838'516 | 72 / 8'393 / 400 / 105 | 72 / 9'072 / 400 / 0 | 95 % |
-| Hardcore + 2× Glück | 3'180 | 53'550 | 268'261 | 833'379 | 72 / 8'393 / 400 / 105 | 72 / 9'072 / 400 / 0 | 95 % |
+| Kurz | 0 | 1'041 | 14'927 | 59'270 | 390 / 0 / 400 / 0 | 390 / 0 / 400 / 0 | 0 % |
+| Kurz + 2× Glück | 0 | 694 | 14'046 | 58'082 | 390 / 0 / 400 / 0 | 390 / 0 / 400 / 0 | 0 % |
+| Normal | 25 | 6'664 | 47'465 | 161'737 | 1'560 / 0 / 400 / 25 | 1'560 / 0 / 400 / 0 | 0 % |
+| Normal + 2× Glück | 25 | 5'442 | 45'734 | 160'888 | 1'560 / 0 / 400 / 25 | 1'560 / 0 / 400 / 0 | 0 % |
+| Hardcore | 463 | 26'232 | 137'931 | 439'932 | 4'680 / 0 / 400 / 105 | 4'680 / 0 / 400 / 0 | 0 % |
+| Hardcore + 2× Glück | 105 | 23'990 | 136'743 | 436'149 | 4'680 / 0 / 400 / 105 | 4'680 / 0 / 400 / 0 | 0 % |
+
+### Münzen und Glück aus Kämpfen (Münzen-Wirtschaft)
+
+Glück pro Spielminute (ohne Rebirth-Faktor, vor dem Deckel): nur Ziehen 189 (18,9 Züge × 10), nur Kämpfen 200 (0,4 Kämpfe × 50 % Siege × 1'000). Ein Kampf bringt im Schnitt 500 Glück, Ziehen in derselben Zeit 472 (Kampf ×1,06). Münzen pro Kampf: Sieg 2'000, Niederlage 500, mindestens aber 180 / 45 s Pet-Einkommen (`battlePetSeconds`); Fossilien pro Kampf: Sieg 100, Niederlage 30.
+
+Münzen pro Spielminute im Rebirth-Lauf (Mix wie oben, ohne Käufe; Verkauf = Doppelte bis Episch, Pets = beste 3 Dinos mit `Economy.coins.petIncome`, Level wie das Team, nur aktive Zeit). Kontostand = Münzen in diesem Moment (der Rebirth setzt sie auf 0), verloren = Summe aller Rebirths bis dahin.
+
+| Spielertyp | nach | Kampf / Min. | Verkauf / Min. | Pets / Min. | Kontostand | durch Rebirths verloren |
+|---|---|---|---|---|---|---|
+| Kurz | 15 Min. | 569 | 251 | 1'516 | 4'061 | 38'017 |
+| Kurz | 1 Std. | 2'233 | 316 | 5'955 | 16'636 | 359'503 |
+| Kurz | 3 Std. | 29'370 | 455 | 78'320 | 1'559'411 | 2'554'978 |
+| Kurz | 10 Std. | 34'657 | 459 | 92'419 | 2'258'007 | 45'652'385 |
+| Normal | 15 Min. | 569 | 251 | 1'516 | 4'061 | 38'017 |
+| Normal | 1 Std. | 5'996 | 427 | 15'990 | 277'524 | 141'220 |
+| Normal | 3 Std. | 5'756 | 340 | 15'348 | 146'024 | 2'977'545 |
+| Normal | 10 Std. | 71'382 | 533 | 190'351 | 14'018'187 | 37'653'628 |
+| Hardcore | 15 Min. | 569 | 251 | 1'516 | 4'061 | 38'017 |
+| Hardcore | 1 Std. | 5'996 | 427 | 15'990 | 277'524 | 141'220 |
+| Hardcore | 3 Std. | 21'247 | 480 | 56'659 | 1'187'238 | 2'159'115 |
+| Hardcore | 10 Std. | 80'988 | 537 | 215'967 | 18'555'171 | 35'157'687 |
+
+Ohne Rebirth (Haupttabellen-Läufe): Münzen am Tagesende und Einnahmen pro Tag (Kampf / Verkauf / Pets). Münzen werden in Welle A noch nirgends ausgegeben (Packs für Münzen: Welle B).
+
+| Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Einnahmen Tag 1 | Einnahmen/Tag (Tag 30) |
+|---|---|---|---|---|---|---|
+| Kurz | 280'328 | 18'293'903 | 291'120'690 | 2'182'677'911 | 74'105 / 9'283 / 196'939 | 4'634'977 / 16'239 / 12'359'939 |
+| Normal | 4'677'609 | 210'038'698 | 2'898'363'265 | 25'852'575'796 | 1'260'666 / 55'841 / 3'361'101 | 48'850'677 / 64'959 / 130'268'473 |
+| Hardcore | 35'988'068 | 1'346'170'755 | 21'846'427'060 | 206'273'327'699 | 9'764'483 / 185'640 / 26'037'945 | 399'352'057 / 194'882 / 1'064'938'820 |
 
 ### Glück
 
-Gesamtglück ohne Serie, Trank und Zeit-Boost (Basis + Siege + Begleiter, × Gamepass) und Zeitpunkt, an dem der Deckel für erspieltes Glück erreicht ist.
+Gesamtglück ohne Serie, Trank und Zeit-Boost (Basis + Siege + Züge, × Gamepass) und Zeitpunkt, an dem der Deckel für erspieltes Glück erreicht ist.
 
-| Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Tag 365 | Begleiter Tag 30 (ungedeckelt) | Glücks-Deckel ab |
-|---|---|---|---|---|---|---|---|
-| Kurz | 1'649 | 1'899 | 2'052 | 2'269 | 2'501 | 550,8 (550,8) | 13 Min. (Tag 1) |
-| Kurz + 2× Glück | 3'333 | 3'912 | 4'204 | 4'840 | 5'002 | 601,2 (601,2) | 13 Min. (Tag 1) |
-| Normal | 1'729 | 2'004 | 2'202 | 2'501 | 2'501 | 701 (701) | 13 Min. (Tag 1) |
-| Normal + 2× Glück | 3'590 | 4'092 | 4'751 | 5'002 | 5'002 | 874,5 (874,5) | 13 Min. (Tag 1) |
-| Hardcore | 1'859 | 2'084 | 2'501 | 2'501 | 2'501 | 1'000 (1'034) | 13 Min. (Tag 1) |
-| Hardcore + 2× Glück | 3'915 | 4'412 | 5'002 | 5'002 | 5'002 | 1'000 (1'340) | 13 Min. (Tag 1) |
+| Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Tag 365 | Glücks-Deckel ab |
+|---|---|---|---|---|---|---|
+| Kurz | 1'501 | 1'501 | 1'501 | 1'501 | 1'501 | 8 Min. (Tag 1) |
+| Kurz + 2× Glück | 3'002 | 3'002 | 3'002 | 3'002 | 3'002 | 8 Min. (Tag 1) |
+| Normal | 1'501 | 1'501 | 1'501 | 1'501 | 1'501 | 8 Min. (Tag 1) |
+| Normal + 2× Glück | 3'002 | 3'002 | 3'002 | 3'002 | 3'002 | 8 Min. (Tag 1) |
+| Hardcore | 1'501 | 1'501 | 1'501 | 1'501 | 1'501 | 8 Min. (Tag 1) |
+| Hardcore + 2× Glück | 3'002 | 3'002 | 3'002 | 3'002 | 3'002 | 8 Min. (Tag 1) |
 
 ### Rebirth und Etappen (mega fast-paced)
 
@@ -550,94 +579,94 @@ Rebirth-Läufe: Der Spieler macht den Rebirth, sobald die Bedingungs-Etappe offe
 
 | Rebirths r | Faktor F | Glück-Deckel | Siege bis Deckel (nur Siege) | Züge bis Deckel (nur Züge) | Schwelle Eiszeit III | Preis (Fossilien) |
 |---|---|---|---|---|---|---|
-| 0 | ×1 | 1'500 | 6 | 150 | 1'400 | 150 |
-| 1 | ×1,25 | 1'800 | 8 | 180 | 2'100 | 210 |
-| 2 | ×1,56 | 2'160 | 9 | 216 | 3'200 | 280 |
-| 3 | ×1,95 | 2'592 | 11 | 260 | 4'800 | 360 |
-| 4 | ×2,44 | 3'110 | 13 | 311 | 7'200 | 450 |
-| 5 | ×3,05 | 3'732 | 15 | 374 | 11'000 | 550 |
-| 6 | ×3,81 | 4'479 | 18 | 448 | 16'000 | 670 |
-| 8 | ×5,96 | 6'450 | 26 | 645 | 37'000 | 940 |
-| 10 | ×9,31 | 7'500 | 30 | 750 | 66'000 | 1'300 |
-| 15 | ×28,42 | 7'500 | 30 | 750 | 200'000 | 2'620 |
-| 20 | ×86,74 | 7'500 | 30 | 750 | 620'000 | 4'890 |
+| 0 | ×1 | 1'500 | 2 | 150 | 1'400 | 150 |
+| 1 | ×1,25 | 1'800 | 2 | 180 | 2'100 | 210 |
+| 2 | ×1,56 | 2'160 | 3 | 216 | 3'200 | 280 |
+| 3 | ×1,95 | 2'592 | 3 | 260 | 4'800 | 360 |
+| 4 | ×2,44 | 3'110 | 4 | 311 | 7'200 | 450 |
+| 5 | ×3,05 | 3'732 | 4 | 374 | 11'000 | 550 |
+| 6 | ×3,81 | 4'479 | 5 | 448 | 16'000 | 670 |
+| 8 | ×5,96 | 6'450 | 7 | 645 | 37'000 | 940 |
+| 10 | ×9,31 | 7'500 | 8 | 750 | 66'000 | 1'300 |
+| 15 | ×28,42 | 7'500 | 8 | 750 | 200'000 | 2'620 |
+| 20 | ×86,74 | 7'500 | 8 | 750 | 620'000 | 4'890 |
 
 Rebirth 1–10 je Spielertyp: Spielzeit insgesamt bis zum Rebirth / Dauer des Durchgangs / Fossilien direkt vor dem Bezahlen.
 
 | Rebirth | Kurz | Normal | Hardcore |
 |---|---|---|---|
-| 1 | 15 Min. / 15 Min. / 150 | 15 Min. / 15 Min. / 150 | 15 Min. / 15 Min. / 150 |
-| 2 | 31 Min. / 16 Min. / 210 | 31 Min. / 16 Min. / 210 | 31 Min. / 16 Min. / 210 |
-| 3 | 50 Min. / 19 Min. / 280 | 56 Min. / 25 Min. / 280 | 56 Min. / 25 Min. / 280 |
-| 4 | 1,2 Std. / 22 Min. / 360 | 1,4 Std. / 28 Min. / 360 | 1,4 Std. / 28 Min. / 360 |
-| 5 | 1,6 Std. / 27 Min. / 450 | 1,9 Std. / 32 Min. / 450 | 1,9 Std. / 32 Min. / 450 |
-| 6 | 2,2 Std. / 32 Min. / 550 | 2,5 Std. / 32 Min. / 550 | 2,5 Std. / 36 Min. / 550 |
-| 7 | 2,8 Std. / 38 Min. / 670 | 3,1 Std. / 38 Min. / 670 | 3,2 Std. / 41 Min. / 670 |
-| 8 | 3,6 Std. / 45 Min. / 800 | 3,9 Std. / 45 Min. / 800 | 4 Std. / 45 Min. / 800 |
-| 9 | 4,5 Std. / 54 Min. / 940 | 4,8 Std. / 54 Min. / 940 | 4,9 Std. / 54 Min. / 940 |
-| 10 | 5,5 Std. / 1 Std. / 1'110 | 5,8 Std. / 1 Std. / 1'110 | 5,9 Std. / 1,1 Std. / 1'110 |
+| 1 | 12 Min. / 12 Min. / 150 | 12 Min. / 12 Min. / 150 | 12 Min. / 12 Min. / 150 |
+| 2 | 22 Min. / 10 Min. / 210 | 22 Min. / 10 Min. / 210 | 22 Min. / 10 Min. / 210 |
+| 3 | 34 Min. / 12 Min. / 280 | 34 Min. / 12 Min. / 280 | 34 Min. / 12 Min. / 280 |
+| 4 | 54 Min. / 20 Min. / 360 | 1 Std. / 28 Min. / 360 | 1 Std. / 28 Min. / 360 |
+| 5 | 1,2 Std. / 16 Min. / 450 | 1,6 Std. / 35 Min. / 450 | 1,6 Std. / 35 Min. / 450 |
+| 6 | 1,5 Std. / 20 Min. / 550 | 2,2 Std. / 38 Min. / 550 | 2,3 Std. / 43 Min. / 550 |
+| 7 | 1,9 Std. / 25 Min. / 670 | 2,7 Std. / 29 Min. / 670 | 3,2 Std. / 52 Min. / 670 |
+| 8 | 2,4 Std. / 31 Min. / 800 | 3,8 Std. / 1 Std. / 800 | 4,2 Std. / 1 Std. / 800 |
+| 9 | 3,1 Std. / 42 Min. / 940 | 4,4 Std. / 39 Min. / 940 | 5,5 Std. / 1,2 Std. / 940 |
+| 10 | 3,9 Std. / 44 Min. / 1'110 | 5,8 Std. / 1,4 Std. / 1'110 | 6,4 Std. / 58 Min. / 1'110 |
 
-Rebirths bis Kalendertag 1 / 7 / 30 / 90: Kurz 1 / 7 / 17 / 27, Normal 5 / 16 / 27 / 37, Hardcore 10 / 24 / 36 / 47.
+Rebirths bis Kalendertag 1 / 7 / 30 / 90: Kurz 2 / 9 / 17 / 25, Normal 5 / 14 / 24 / 33, Hardcore 9 / 20 / 32 / 41.
 
 Etappen-Öffnung je Durchgang (Minuten Spielzeit ab Durchgangsbeginn; „–“ = im Durchgang nicht geöffnet):
 
 | Spielertyp | Durchgang | Trias II | Trias III | Jura I | Jura II | Jura III | Kreide I | Kreide II | Kreide III | Eiszeit I | Eiszeit II | Eiszeit III |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Kurz | 1 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 11 | 12 |
-| Kurz | 2 | 1 | 2 | 3 | 4 | 5 | 7 | 8 | 10 | 11 | 13 | 14 |
-| Kurz | 3 | 1 | 2 | 4 | 5 | 6 | 8 | 10 | 11 | 14 | 15 | 17 |
-| Kurz | 5 | 2 | 3 | 5 | 7 | 9 | 11 | 14 | 16 | 19 | 21 | 24 |
-| Kurz | 10 | 3 | 7 | 12 | 17 | 21 | 26 | 32 | 38 | 44 | 51 | 56 |
-| Normal | 1 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 11 | 12 |
-| Normal | 2 | 1 | 2 | 3 | 4 | 5 | 7 | 8 | 10 | 11 | 13 | 14 |
-| Normal | 3 | 1 | 2 | 4 | 5 | 6 | 8 | 10 | 12 | 14 | 15 | 17 |
-| Normal | 5 | 2 | 3 | 5 | 7 | 9 | 12 | 14 | 17 | 20 | 22 | 24 |
-| Normal | 10 | 4 | 7 | 12 | 17 | 21 | 27 | 33 | 38 | 44 | 51 | 56 |
-| Hardcore | 1 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 11 | 12 |
-| Hardcore | 2 | 1 | 2 | 3 | 4 | 5 | 7 | 8 | 10 | 11 | 13 | 14 |
-| Hardcore | 3 | 1 | 2 | 4 | 5 | 6 | 8 | 10 | 12 | 14 | 15 | 17 |
-| Hardcore | 5 | 2 | 3 | 5 | 7 | 9 | 12 | 14 | 17 | 20 | 22 | 24 |
-| Hardcore | 10 | 4 | 7 | 12 | 17 | 22 | 27 | 33 | 38 | 44 | 51 | 56 |
+| Kurz | 1 | 1 | 1 | 2 | 3 | 3 | 4 | 5 | 6 | 6 | 7 | 8 |
+| Kurz | 2 | 1 | 2 | 2 | 3 | 4 | 5 | 5 | 7 | 7 | 8 | 9 |
+| Kurz | 3 | 1 | 2 | 3 | 4 | 4 | 5 | 7 | 8 | 9 | 10 | 11 |
+| Kurz | 5 | 1 | 2 | 4 | 5 | 6 | 8 | 9 | 11 | 13 | 14 | 16 |
+| Kurz | 10 | 3 | 5 | 8 | 12 | 14 | 18 | 22 | 25 | 29 | 34 | 37 |
+| Normal | 1 | 1 | 1 | 2 | 3 | 3 | 4 | 5 | 6 | 6 | 7 | 8 |
+| Normal | 2 | 1 | 2 | 2 | 3 | 4 | 5 | 5 | 7 | 7 | 8 | 9 |
+| Normal | 3 | 1 | 2 | 3 | 4 | 4 | 5 | 7 | 8 | 9 | 10 | 11 |
+| Normal | 5 | 1 | 2 | 4 | 5 | 6 | 8 | 9 | 11 | 13 | 14 | 16 |
+| Normal | 10 | 3 | 5 | 8 | 12 | 14 | 18 | 22 | 25 | 29 | 34 | 37 |
+| Hardcore | 1 | 1 | 1 | 2 | 3 | 3 | 4 | 5 | 6 | 6 | 7 | 8 |
+| Hardcore | 2 | 1 | 2 | 2 | 3 | 4 | 5 | 5 | 7 | 7 | 8 | 9 |
+| Hardcore | 3 | 1 | 2 | 3 | 4 | 4 | 5 | 7 | 8 | 9 | 10 | 11 |
+| Hardcore | 5 | 1 | 2 | 4 | 5 | 6 | 8 | 9 | 11 | 13 | 14 | 16 |
+| Hardcore | 10 | 3 | 5 | 8 | 12 | 14 | 18 | 22 | 25 | 29 | 34 | 37 |
 
 Erste gezogene Karte im Durchgang (Median, Spielzeit ab Durchgangsbeginn; „–“ = im Durchgang nicht erreicht). Rechts: erstes Mal überhaupt mit Rebirth-Lauf (Spielzeit seit Spielbeginn) gegen den Lauf ohne Rebirth.
 
 | Spielertyp | Durchgang | Legendär | Mythisch | Secret | Durchgang dauert |
 |---|---|---|---|---|---|
-| Kurz | 1 | 10 Min. | – | – | 15 Min. |
-| Kurz | 2 | 10 Min. | – | – | 16 Min. |
-| Kurz | 3 | 10 Min. | – | – | 19 Min. |
-| Kurz | 5 | 10 Min. | 22 Min. | – | 27 Min. |
-| Normal | 1 | 10 Min. | – | – | 15 Min. |
-| Normal | 2 | 10 Min. | – | – | 16 Min. |
-| Normal | 3 | 10 Min. | – | – | 25 Min. |
-| Normal | 5 | 10 Min. | – | – | 32 Min. |
-| Hardcore | 1 | 10 Min. | – | – | 15 Min. |
-| Hardcore | 2 | 10 Min. | – | – | 16 Min. |
-| Hardcore | 3 | 10 Min. | – | – | 25 Min. |
-| Hardcore | 5 | 10 Min. | – | – | 32 Min. |
+| Kurz | 1 | 10 Min. | – | – | 12 Min. |
+| Kurz | 2 | – | – | – | 10 Min. |
+| Kurz | 3 | 10 Min. | – | – | 12 Min. |
+| Kurz | 5 | 10 Min. | – | – | 16 Min. |
+| Normal | 1 | 10 Min. | – | – | 12 Min. |
+| Normal | 2 | – | – | – | 10 Min. |
+| Normal | 3 | 10 Min. | – | – | 12 Min. |
+| Normal | 5 | 10 Min. | – | – | 35 Min. |
+| Hardcore | 1 | 10 Min. | – | – | 12 Min. |
+| Hardcore | 2 | – | – | – | 10 Min. |
+| Hardcore | 3 | 10 Min. | – | – | 12 Min. |
+| Hardcore | 5 | 10 Min. | – | – | 35 Min. |
 
 | Spielertyp | erstes Legendär | erstes Mythisch | erstes Secret | erster Hybrid | erstes Secret ohne Rebirth |
 |---|---|---|---|---|---|
-| Kurz | 10 Min. (Tag 1) | 60 Min. (Tag 2) | 7,8 Std. (Tag 16) | 15 Min. (Tag 1) | 34,6 Std. (Tag 70) |
-| Normal | 10 Min. (Tag 1) | 1,3 Std. (Tag 1) | 8,9 Std. (Tag 5) | 15 Min. (Tag 1) | 57,3 Std. (Tag 29) |
-| Hardcore | 10 Min. (Tag 1) | 1,3 Std. (Tag 1) | 9,3 Std. (Tag 2) | 15 Min. (Tag 1) | 73,3 Std. (Tag 13) |
+| Kurz | 10 Min. (Tag 1) | 51 Min. (Tag 2) | 6,9 Std. (Tag 14) | 22 Min. (Tag 1) | 46,9 Std. (Tag 94) |
+| Normal | 10 Min. (Tag 1) | 55 Min. (Tag 1) | 8 Std. (Tag 5) | 22 Min. (Tag 1) | 78,4 Std. (Tag 40) |
+| Hardcore | 10 Min. (Tag 1) | 55 Min. (Tag 1) | 8,5 Std. (Tag 2) | 22 Min. (Tag 1) | 101 Std. (Tag 17) |
 
 Was hat man nach 15 Min. / 1 Std. / 3 Std. / 10 Std. Spielzeit (Rebirth-Lauf)? Legendär/Mythisch/Secret = erwartete Anzahl gezogen (+ geschenkt), „P(≥1)“ = Chance, mindestens eine zu besitzen. Arten = Lexikon-Einträge (alle Durchgänge).
 
 | Spielertyp | Spielzeit | Rebirths | offene Etappe | Glück | Legendär | Mythisch P(≥1) | Secret P(≥1) | Hybride | Fossilien | Arten |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Kurz | 15 Min. (Tag 1) | 1 | Trias I | 25 | 1 | 8,2 % | 0,17 % | 1,7 | 0 | 73 |
-| Kurz | 1 Std. (Tag 2) | 3 | Kreide I | 2'542 | 4 (+3) | 51 % | 1,4 % | 6,8 | 385 | 104 |
-| Kurz | 3 Std. (Tag 6) | 7 | Jura I | 7'061 | 11,9 (+11) | 100 % | 12 % | 23,3 | 530 | 114 |
-| Kurz | 10 Std. (Tag 20) | 14 | Jura II | 52'575 | 39,7 (+39) | 100 % | 63 % | 65,6 | 783 | 121 |
-| Normal | 15 Min. (Tag 1) | 1 | Trias I | 25 | 1 | 8,2 % | 0,17 % | 1,7 | 0 | 73 |
-| Normal | 1 Std. (Tag 1) | 3 | Jura I | 1'016 | 4 (+2) | 42 % | 1,1 % | 5,1 | 45 | 104 |
-| Normal | 3 Std. (Tag 2) | 6 | Eiszeit II | 15'430 | 11,9 (+3) | 98 % | 7,5 % | 10 | 577 | 112 |
-| Normal | 10 Std. (Tag 5) | 13 | Eiszeit I | 119'119 | 39,7 (+10) | 100 % | 56 % | 24,9 | 1'043 | 120 |
-| Hardcore | 15 Min. (Tag 1) | 1 | Trias I | 25 | 1 | 8,2 % | 0,17 % | 1,7 | 0 | 73 |
-| Hardcore | 1 Std. (Tag 1) | 3 | Jura I | 1'016 | 4 (+2) | 42 % | 1,1 % | 5,1 | 45 | 104 |
-| Hardcore | 3 Std. (Tag 1) | 6 | Eiszeit I | 13'408 | 11,9 (+2) | 94 % | 5,3 % | 6,1 | 472 | 111 |
-| Hardcore | 10 Std. (Tag 2) | 13 | Jura III | 57'514 | 39,7 (+4) | 100 % | 54 % | 18,4 | 476 | 120 |
+| Kurz | 15 Min. (Tag 1) | 1 | Jura II | 730 | 1 | 7,6 % | 0,16 % | 0,2 | 139 | 65 |
+| Kurz | 1 Std. (Tag 2) | 4 | Jura III | 2'851 | 4 (+3) | 64 % | 2 % | 2,7 | 378 | 103 |
+| Kurz | 3 Std. (Tag 6) | 8 | Eiszeit III | 38'451 | 11,9 (+10) | 100 % | 17 % | 8,3 | 842 | 115 |
+| Kurz | 10 Std. (Tag 20) | 15 | Eiszeit II | 193'454 | 39,7 (+38) | 100 % | 68 % | 15,3 | 855 | 121 |
+| Normal | 15 Min. (Tag 1) | 1 | Jura II | 730 | 1 | 7,6 % | 0,16 % | 0,2 | 139 | 65 |
+| Normal | 1 Std. (Tag 1) | 3 | Eiszeit III | 5'064 | 4 (+2) | 54 % | 1,6 % | 2,7 | 338 | 104 |
+| Normal | 3 Std. (Tag 2) | 7 | Kreide II | 14'840 | 11,9 (+4) | 99 % | 10 % | 5,5 | 208 | 113 |
+| Normal | 10 Std. (Tag 5) | 12 | Eiszeit III | 109'154 | 39,7 (+9) | 100 % | 62 % | 9,2 | 1'235 | 120 |
+| Hardcore | 15 Min. (Tag 1) | 1 | Jura II | 730 | 1 | 7,6 % | 0,16 % | 0,2 | 139 | 65 |
+| Hardcore | 1 Std. (Tag 1) | 3 | Eiszeit III | 5'064 | 4 (+2) | 54 % | 1,6 % | 2,7 | 338 | 104 |
+| Hardcore | 3 Std. (Tag 1) | 6 | Eiszeit III | 17'090 | 11,9 (+2) | 99 % | 8,3 % | 3,4 | 520 | 112 |
+| Hardcore | 10 Std. (Tag 2) | 11 | Eiszeit III | 87'323 | 39,7 (+4) | 100 % | 59 % | 7,2 | 1'495 | 120 |
 
 Etappen-Aufteilung (Prüfung gegen den Kampfwert aus `tools/sim/audit.py`, Level 1, ohne Etappen-Bonus; je Seltenheit schwächste Arten in I, stärkste in III; fehlende Seltenheiten geliehen von der nächstliegenden Etappe):
 
@@ -660,13 +689,13 @@ Aufteilung stimmt mit der Regel überein (keine Abweichung).
 
 ### Wert der Packs
 
-Wert = so lange müsste man gratis ziehen, um gleich viele Mythisch- bzw. Secret-Karten zu erwarten wie aus dem Pack (die Pack-Karten haben dieselben Deckel je Seltenheit). Fossilien verdienen: Spielzeit des Haupttyps am Tag 30 (2'324 Fossilien pro Stunde, gemischt).
+Wert = so lange müsste man gratis ziehen, um gleich viele Mythisch- bzw. Secret-Karten zu erwarten wie aus dem Pack (die Pack-Karten haben dieselben Deckel je Seltenheit). Fossilien verdienen: Spielzeit des Haupttyps am Tag 30 (1'580 Fossilien pro Stunde, gemischt).
 
 | Pack | Preis | Karten | Glück × | Fossilien verdienen (Kurz) | Wert Mythisch (neu, Glück 1) | Wert Mythisch (Kurz Tag 7) | Wert Mythisch (Glück-Deckel) | Wert Secret (neu, Glück 1) | Wert Secret (Kurz Tag 7) | Wert Secret (Glück-Deckel) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Kleines Pack | 250 | 3 | 100 | 6 Min. | 16 Min. | 3 Min. | 3 Min. | 16 Min. | 3 Min. | 4 Min. |
-| Grosses Pack | 1'200 | 5 | 400 | 31 Min. | 1,8 Std. | 4 Min. | 5 Min. | 1,8 Std. | 5 Min. | 7 Min. |
-| Mega-Pack | 5'000 | 10 | 1'000 | 2,2 Std. | 8,8 Std. | 8 Min. | 11 Min. | 8,8 Std. | 10 Min. | 13 Min. |
+| Kleines Pack | 250 | 3 | 100 | 9 Min. | 16 Min. | 3 Min. | 3 Min. | 16 Min. | 4 Min. | 4 Min. |
+| Grosses Pack | 1'200 | 5 | 400 | 46 Min. | 1,8 Std. | 5 Min. | 5 Min. | 1,8 Std. | 7 Min. | 7 Min. |
+| Mega-Pack | 5'000 | 10 | 1'000 | 3,2 Std. | 8,8 Std. | 11 Min. | 11 Min. | 8,8 Std. | 13 Min. | 13 Min. |
 
 ### Saison-Pass
 
@@ -681,15 +710,15 @@ Wert = so lange müsste man gratis ziehen, um gleich viele Mythisch- bzw. Secret
 ### Engpässe und Hinweise (automatisch erkannt)
 
 - **Inventar:** 100 Plätze reichen beim Dauerziehen für 4,2 Min.; 124 Arten plus 50 Hybride (174) passen nur mit Gamepass (250 Plätze) gleichzeitig hinein.
-- **Kurz:** Lexikon nach 90 Tagen 121 von 124 Arten, Hybride 30,6 von 50. Begleiter-Deckel 1'000 erreicht Tag 157.
-- **Normal:** Lexikon nach 90 Tagen 122 von 124 Arten, Hybride 31,7 von 50. Begleiter-Deckel 1'000 erreicht Tag 66.
-- **Hardcore:** Lexikon nach 90 Tagen 123 von 124 Arten, Hybride 33,5 von 50. Begleiter-Deckel 1'000 erreicht Tag 29.
+- **Kurz:** Lexikon nach 90 Tagen 120 von 124 Arten, Hybride 29,7 von 50.
+- **Normal:** Lexikon nach 90 Tagen 121 von 124 Arten, Hybride 31,4 von 50.
+- **Hardcore:** Lexikon nach 90 Tagen 122 von 124 Arten, Hybride 32,5 von 50.
 - **Lexikon:** Hybride haben nie eine Variante (Labor setzt `None`) und zählen darum nur einen Platz. 124 × 7 + 50 = 918 Plätze, 100 % ist erreichbar.
 
 Chancen bei typischen Glückswerten (ohne Serie, Pack-Faktor 1):
 
 - Glück 1: Episch 1 zu 50, Legendär 1 zu 5'000, Mythisch 1 zu 3'000'000, Secret 1 zu 150'000'000
-- Glück 1 + 1 Sieg (251): Episch 1 zu 20, Legendär 1 zu 143, Mythisch 1 zu 11'952, Secret 1 zu 597'610
+- Glück 1 + 1 Sieg (1'001): Episch 1 zu 20, Legendär 1 zu 143, Mythisch 1 zu 2'997, Secret 1 zu 149'850
 - Glück 100: Episch 1 zu 20, Legendär 1 zu 143, Mythisch 1 zu 30'000, Secret 1 zu 1'500'000
 - Deckel 1'501: Episch 1 zu 20, Legendär 1 zu 143, Mythisch 1 zu 1'999, Secret 1 zu 99'933
 - Deckel × Trank × 2× Glück: Episch 1 zu 20, Legendär 1 zu 143, Mythisch 1 zu 500, Secret 1 zu 24'983
@@ -698,13 +727,12 @@ Chancen bei typischen Glückswerten (ohne Serie, Pack-Faktor 1):
 
 | Variante | Episch | Legendär | Mythisch | Secret | Rainbow | Glück-Deckel | erster Hybrid | Mega-Pack leistbar |
 |---|---|---|---|---|---|---|---|---|
-| Standard (wie oben) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 57 Min. (Tag 2) | 34,6 Std. (Tag 70) | 7,3 Std. (Tag 15) | 13 Min. (Tag 1) | 6 Min. (Tag 1) | 2,4 Std. (Tag 5) |
-| ohne Spielzeit-Belohnungen | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 2,3 Std. (Tag 5) | 85,3 Std. (Tag 171) | 7,3 Std. (Tag 15) | 13 Min. (Tag 1) | 6 Min. (Tag 1) | 3,8 Std. (Tag 8) |
-| 30 % Ziehen, 70 % Kämpfen | 2 Min. (Tag 1) | 17 Min. (Tag 1) | 1,6 Std. (Tag 4) | 57,5 Std. (Tag 115) | 12,2 Std. (Tag 25) | 17 Min. (Tag 1) | 10 Min. (Tag 1) | 3,3 Std. (Tag 7) |
-| 70 % Ziehen, 30 % Kämpfen | 1 Min. (Tag 1) | 7 Min. (Tag 1) | 45 Min. (Tag 2) | 24,7 Std. (Tag 50) | 5,2 Std. (Tag 11) | 11 Min. (Tag 1) | 5 Min. (Tag 1) | 2 Std. (Tag 4) |
-| Siegquote 40 % (schwächerer Spieler) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 58 Min. (Tag 2) | 35,3 Std. (Tag 71) | 7,3 Std. (Tag 15) | 14 Min. (Tag 1) | 6 Min. (Tag 1) | 2,4 Std. (Tag 5) |
-| Legendär-Doppelte auch verkaufen | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 57 Min. (Tag 2) | 34,6 Std. (Tag 70) | 7,3 Std. (Tag 15) | 13 Min. (Tag 1) | 5 Min. (Tag 1) | 2,1 Std. (Tag 5) |
-| Begleiter-Deckel 0 (keine Begleiter ausgerüstet) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 1 Std. (Tag 3) | 46,9 Std. (Tag 94) | 7,3 Std. (Tag 15) | 13 Min. (Tag 1) | 6 Min. (Tag 1) | 2,4 Std. (Tag 5) |
+| Standard (wie oben) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 59 Min. (Tag 2) | 46,9 Std. (Tag 94) | 7,3 Std. (Tag 15) | 8 Min. (Tag 1) | 6 Min. (Tag 1) | 3,2 Std. (Tag 7) |
+| ohne Spielzeit-Belohnungen | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 2,4 Std. (Tag 5) | 116 Std. (Tag 233) | 7,3 Std. (Tag 15) | 8 Min. (Tag 1) | 6 Min. (Tag 1) | 6,3 Std. (Tag 13) |
+| 30 % Ziehen, 70 % Kämpfen | 2 Min. (Tag 1) | 17 Min. (Tag 1) | 1,7 Std. (Tag 4) | 78,3 Std. (Tag 157) | 12,2 Std. (Tag 25) | 8 Min. (Tag 1) | 8 Min. (Tag 1) | 2,8 Std. (Tag 6) |
+| 70 % Ziehen, 30 % Kämpfen | 1 Min. (Tag 1) | 7 Min. (Tag 1) | 48 Min. (Tag 2) | 33,6 Std. (Tag 68) | 5,2 Std. (Tag 11) | 8 Min. (Tag 1) | 6 Min. (Tag 1) | 3,9 Std. (Tag 8) |
+| Siegquote 40 % (schwächerer Spieler) | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 60 Min. (Tag 2) | 47,9 Std. (Tag 96) | 7,3 Std. (Tag 15) | 9 Min. (Tag 1) | 5 Min. (Tag 1) | 3,4 Std. (Tag 7) |
+| Legendär-Doppelte auch verkaufen | 1 Min. (Tag 1) | 10 Min. (Tag 1) | 59 Min. (Tag 2) | 46,9 Std. (Tag 94) | 7,3 Std. (Tag 15) | 8 Min. (Tag 1) | 6 Min. (Tag 1) | 3,2 Std. (Tag 7) |
 
 <!-- SIM:END -->
 
@@ -1031,3 +1059,137 @@ ca. 5–10 Std.; 12 Etappen (4 Welten × I/II/III), Eiszeit III ca. Min. 11–13
 Was hat man nach 15 Min. / 1 Std. / 3 Std. / 10 Std. (Kurz): 1 / 3 / 7 / 14 Rebirths; Legendär gezogen 1 / 4 / 12 / 40
 (+ geschenkt 0 / 3 / 11 / 39); Mythisch mindestens einer 8 % / 51 % / 100 % / 100 %; Secret 0,2 % / 1,4 % / 12 % / 63 %;
 Arten im Lexikon 73 / 104 / 114 / 121. Tabellen für Normal und Hardcore in Abschnitt 14.
+
+## 18. Münzen und Pets (Designer-Entscheid 08.12.2026, Welle A)
+
+Neue Hauptwährung „Münzen“ (Verkauf, Kämpfe, Pets; Rebirth setzt sie auf 0), Fossilien bleiben Zweitwährung. Die
+Münzen-Wirtschaft (Verkauf, Kampf, Glück pro Sieg, Auto-Öffner) beschreibt A1 in 18.1–18.5. Die Pets (vorher
+„Begleiter“) beschreibt A2 ab 18.6. Werte in `Config/Economy.luau` (`Economy.coins`), Pets zusätzlich
+`Config/Companions.luau`, Doku `docs/systeme/Companions.md`.
+
+### 18.1 Münzen: Quellen und Regeln (A1)
+
+- **Quellen:** Verkauf (`InventoryService`), Kämpfe (`BattleService`), Pets (`CompanionService`, A2). **Senke:** in
+  Welle A keine (Packs für Münzen kommen in Welle B). Der Rebirth setzt die Münzen auf 0 (`ProfileOps.rebirth`,
+  `coinsLost` im Ergebnis), Fossilien, Lexikon und Freischaltungen bleiben.
+- **Server-autoritativ:** Münzen ändern sich nur über `Data.addCoins`, `Data.spendCoins` und `Data.exchange`
+  (`earnCoins`/`spendCoins`). Der Client bekommt nur Stände (Remote `Inventory.Coins`, Client-State `coins`).
+  Profilfeld `coins`: ganze Zahl 0 bis 1e15 (`DataConfig.MaxCoins`, `Migrations.sanitize`).
+- **Event-Haken:** `Economy.coins.eventMultiplier` (Verkauf und Kampf) und `Config.Battle.eventRewardMultipliers.coins`
+  (nur Kampf). Beide 1 = aus.
+
+### 18.2 Verkaufspreise in Münzen (A1)
+
+| Seltenheit | Gewöhnlich | Ungewöhnlich | Selten | Episch | Legendär | Mythisch | Secret |
+|---|---|---|---|---|---|---|---|
+| Münzen (`Economy.coins.sellPrice`) | 5 | 20 | 80 | 300 | 2'500 | 50'000 | 1'000'000 |
+| vorher Fossilien | 0 | 0 | 0 | 40 | 200 | 1'200 | 8'000 |
+
+- Variante Gold ×2, Diamond ×4, Shadow ×8, Neon ×15, Galaxy ×30, Rainbow ×60 (wie vorher), Hybrid ×2.
+- **Stark gestaffelt** (Vorgabe): je Stufe ×4 bis ×20. Unten klein, damit das Dauerziehen nicht die Wirtschaft trägt
+  (Verkauf der Doppelten bis Episch: ca. 250–550 Münzen pro Minute). Oben gross, damit eine verkaufte seltene Karte
+  ein Ereignis ist (ein Mythisch = 25 Siege). Gewöhnlich bis Selten bringen jetzt wieder etwas (vorher 0, „freigeben“).
+- Der Gamepass „Doppelte Fossilien“ wirkt nicht mehr auf den Verkauf (der Verkauf gibt keine Fossilien mehr), nur
+  noch auf die Kampf-Fossilien.
+
+### 18.3 Kämpfe: Glück, Fossilien, Münzen (A1)
+
+„Mehr Glück aus Kampf, Siege führen schneller zum Rebirth, Kämpfen soll sich klar lohnen.“
+
+- **Glück pro Sieg 250 -> 1'000** (`Luck.luckPerWin`). Ein Kampf (ca. 150 s, 50 % Siege) bringt im Schnitt 500 Glück,
+  Ziehen in derselben Zeit ca. 470. Der Deckel 1'500 (r = 0) ist nach 2 Siegen voll. Etappen öffnen schneller:
+  Jura I / Kreide I / Eiszeit I / Eiszeit III nach 2 / 4 / 6 / 8 Min. (vorher 3 / 6 / 9 / 12), Glück-Deckel nach 8
+  statt 13 Min.
+- **Fossilien pro Kampf 2 / 0 -> 100 / 30** (`Economy.currencyPerWin` / `currencyPerLoss`). Vorher kamen 97 % der
+  Fossilien aus dem Verkauf der Episch-Doppelten; diese Menge kommt jetzt aus den Kämpfen (ca. 13 Fossilien pro Minute
+  im Mix). Rebirth-Durchgänge (Kurz): 12 / 10 / 12 / 20 / 16 / 20 / 25 / 31 / 42 / 44 Min. (vorher 15 / 16 / 19 / 22 /
+  27 / 32 / 38 / 45 / 54 / 60). Getestet: 30 / 10 verlängert die Durchgänge 3–10 auf 30–68 Min. (Normal bis 3 Std.),
+  zu langsam; 120 / 40 ist kaum schneller als 100 / 30.
+- **Münzen pro Kampf:** `Economy.coins.battleReward` Sieg 2'000, Niederlage 500, Raid gewonnen 5'000, Raid verloren
+  1'000, **mindestens aber** `battlePetSeconds` 180 / 45 / 450 / 90 Sekunden Pet-Einkommen
+  (`Economy.getBattleCoins(kind, petCoinsPerSecond)`, die Rate liest BattleService serverseitig aus
+  `CompanionService.getCoinsPerSecond`). Am Anfang (3 Pets ca. 4 Münzen/s) gilt der feste Wert: ein Sieg = ca. 8 Min.
+  Pet-Einkommen. Später wächst der Kampf mit den Pets: ein Sieg = 3 Min. Pet-Einkommen bei 2,5 Min. Kampfdauer.
+  Ohne diese Kopplung wären Kampf-Münzen nach 1 Std. nur noch 4 % der Pet-Münzen (250 gegen 5'600 pro Minute).
+- Nur belohnte Kämpfe zählen (gleiche Sperren wie Fossilien und XP). Ergebnis-Nachricht: `rewards.coins`, `rewards.luck`.
+
+### 18.4 Auto-Ziehen gratis nach 60 Min. Spielzeit (A1)
+
+- `PlaytimeRewards.milestones`: `AutoOpen` nach 60 Min. Gezählt wird `playtime.total` (aktive Sekunden über alle
+  Tage, AFK zählt nicht). Beim Erreichen setzt der Server `profile.unlocks.AutoOpen = true` (Profil-Flag, kein
+  Gamepass-Besitz), schickt eine Nachricht und schaltet das Auto-Ziehen frei (`DrawService` behandelt das Flag wie den
+  Gamepass). Kein Abholen nötig. Bleibt beim Rebirth.
+- Kurz-Spieler (30 Min./Tag) erreichen es am Tag 2, Normal und Hardcore am Tag 1.
+- Bestehende Spielstände: `playtime.total` startet mit den heutigen Sekunden (Migration), ältere Spielzeit wurde nie
+  gespeichert und zählt darum nicht.
+
+### 18.5 Simulation und offene Punkte (A1)
+
+Münzen pro Spielminute im Rebirth-Lauf (Kampf / Verkauf / Pets, Abschnitt 14): Kurz nach 1 Std. 2'233 / 316 / 5'955,
+nach 10 Std. 34'657 / 459 / 92'419. Ohne Rebirth und ohne Senke wachsen die Münzen schnell (Kurz Tag 30: 291 Mio.).
+Rebirth 10 kommt jetzt nach 3,9 Std. (Kurz), vorher 5,5 Std. (wichtig für den Pet-Platz in 18.8).
+
+Offen:
+
+1. Keine Münzen-Senke in Welle A. Die Pack-Preise in Welle B müssen mit der Etappe oder dem Einkommen wachsen.
+2. Glück pro Sieg 1'000: ein Sieg bei r = 0 bringt 2/3 des Deckels, Etappen öffnen in Sprüngen. Falls das zu schnell
+   wirkt: `luckPerWin` 500–700.
+3. Gamepass „Doppelte Fossilien“ wirkt nur noch auf Kampf-Fossilien (Shop-Text prüfen).
+4. UI: Auto-Ziehen-Gamepass nicht mehr zum Kauf anbieten, wenn `Draw.State.autoOpenUnlocked` gilt. Verkaufspreise
+   im Client noch mit Fossil-Zeichen (Inventar-Snapshot `sellCurrency = "Coins"`).
+5. Pet-Werte (18.6) unverändert gelassen: mit der Kampf-Kopplung passen Pets, Verkauf und Sieg-Münzen zusammen.
+
+### 18.6 Pets: Münzen pro Sekunde
+
+Formel: `baseByRarity × min(1 + 0,02 × (Level − 1), 25) × Variante × (Hybrid ×2)`, gutgeschrieben alle 5 s.
+
+| Seltenheit | Gewöhnlich | Ungewöhnlich | Selten | Episch | Legendär | Mythisch | Secret |
+|---|---|---|---|---|---|---|---|
+| Münzen/s (Level 1) | 0,5 | 1 | 2,5 | 6 | 25 | 250 | 2'500 |
+| Verkaufspreis (A1) | 5 | 20 | 80 | 300 | 2'500 | 50'000 | 1'000'000 |
+| Pet verdient den Verkaufspreis in | 10 s | 20 s | 32 s | 50 s | 100 s | 200 s | 400 s |
+
+- **Staffel wie beim Verkauf** („Dinos bringen je nach Seltenheit mehr Münzen“): jede Stufe ×2–×10. Die Rückzahlzeit
+  steigt mit der Seltenheit (10 s bis 400 s), damit ein einzelnes Secret-Pet (2'500/s) die Wirtschaft nicht sprengt,
+  aber jedes seltenere Pet klar mehr bringt.
+- **Level** +2 % je Level: Level 10 ×1,18, 50 ×1,98, 100 ×2,98. In einem Durchgang (15–60 Min.) erreichen Team-Dinos
+  etwa Level 15–50, das Level ist also ein spürbarer, aber kleiner Hebel. Schutz `maxLevelFactor` 25 (greift erst
+  über Level 999 nicht mehr, nur gegen Konfig-Fehler).
+- **Variante** Gold ×1,5, Diamond ×2, Shadow ×3, Neon ×5, Galaxy ×8, Rainbow ×12: sanfter als beim Verkauf (×2 bis ×60),
+  weil ein Pet dauerhaft läuft; die seltenen Varianten (1 zu 1'500 / 6'000) sind trotzdem ein klarer Sprung.
+- **Hybrid** ×2 (gleich wie beim Verkauf): Hybride geben mehr, und ihre Seltenheit ist schon die des selteneren
+  Elternteils.
+
+Beispiele (3 Plätze, ohne Gamepass): Start eines Durchgangs mit Selten + Ungewöhnlich + Gewöhnlich, Level 5 = 4,3/s
+(260/Min.). Mitte mit 3 × Episch Level 20 = 25/s (1'500/Min.). Mit einem Legendär-Gold Level 30 und 2 × Episch Level 20
+= 76/s. Zum Vergleich (A1): Sieg 2'000, Niederlage 500 Münzen, ein Kampf dauert ca. 150 s.
+
+**Kämpfen bleibt klar besser:** Pets zahlen passiv und auch während Kampf und Ziehen. Am Anfang eines Durchgangs bringt
+ein Sieg so viel wie 7–8 Min. Pet-Einkommen. Erst mit Legendär/Mythisch-Pets oder vielen Gamepass-Plätzen wird das
+Pet-Einkommen gross; dann ist es die Belohnung für Sammeln, Leveln und den Kauf.
+
+**Gamepässe „Pet-Plätze“ 5 / 10 / 20** (Preise unverändert 99 / 249 / 499 Robux): bringen jetzt Münzen statt Glück,
+etwa ×1,7 / ×3,3 / ×6,7 des gratis Pet-Einkommens (bei gleich guten Pets; in der Praxis weniger, weil die
+zusätzlichen Pets schwächer sind). Die Chancen ändern sie nicht (Chancen-Anzeige: Hinweis + Münzen/s je Seltenheit).
+
+### 18.7 Pets: nur aktive Spielzeit, Offline-Entscheid
+
+- Münzen nur, wenn der Spieler nicht AFK ist (`PlaytimeService`, 5 Min. ohne Eingabe/Bewegung). AFK-Zeit wird
+  verworfen, nicht nachgeholt. Server-Zeit, höchstens 15 s pro Gutschrift, Summe pro Spieler höchstens 10 Mio./s.
+- **Offline: nichts** (`offlineCap = 0`). Begründung: Vorgabe „nur aktive Spielzeit“; Münzen verfallen beim Rebirth
+  ohnehin, ein Durchgang dauert 15–60 Min.; Offline-Münzen würden den nächsten Durchgang verkürzen und AFK-Farmen
+  belohnen. Hebel für später: `offlineCap > 0` (z. B. 5'000) mit `offlineFactor` 0,1 und höchstens 8 Std. ergibt
+  „10 % der Rate, gedeckelt“, einmal pro Abwesenheit.
+
+### 18.8 Pets: Rebirth-Platz
+
+Ab Rebirth 10 +1 Pet-Platz (3 -> 4), auch zusätzlich zur Pass-Stufe (5 -> 6, 10 -> 11), höchstens 20. Rebirth 10
+erreicht ein Kurz-Spieler nach ca. 5,5 Std. Spielzeit (Stand 17.7 vor Welle A; mehr Glück pro Sieg macht es früher; Durchgänge 15 / 16 / 19 / 22 / 27 / 32 / 38 / 45 / 54 / 60 Min.,
+Abschnitt 17.7). Ein 4. Platz bringt ca. +33 % Pet-Einkommen.
+
+### 18.9 Begleiter-Glück entfällt
+
+Vorher gab jeder Begleiter Glück (Gewöhnlich 1 … Secret 500, additiv, Deckel 1'000). Jetzt: `Luck.compute` rechnet
+nur noch Basis + Siege + Züge als Grundglück; `Luck.companionLuck` = 0, `Luck.maxCompanionLuck` = 0,
+`Companions.maxLuckBonus` = 0. Auswirkung auf die Kurve aus 17: gering, die Simulation rechnete Begleiter-Glück nur
+als kleinen Zusatz (Deckel 1'000 gegen 1'500–7'500 erspieltes Glück); das Glück aus Kämpfen stellt A1 neu ein (18.1 ff.).

@@ -542,6 +542,9 @@ local function buildState(player: Player): { [string]: any }?
 		nextWorld = nextWorldId,
 		nextWorldText = nextWorldText,
 		dinoCount = dinoCount(player),
+		-- Münzen-Wirtschaft 08.12.2026: der Rebirth setzt die Münzen auf 0 (Anzeige in der Verlust-Liste)
+		coins = tonumber(profile.coins) or 0,
+		coinsText = Luck.formatInteger(tonumber(profile.coins) or 0),
 		mailboxDinos = mailboxDinos(profile),
 		-- mega fast-paced 08.12.2026: Gratis-Dinos, die beim Rebirth in den Briefkasten zurückgehen
 		giftCount = giftCount,

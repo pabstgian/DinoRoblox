@@ -132,7 +132,7 @@ Lab.texts = {
 	inTrade = "{name} steckt gerade in einem Handel.",
 	locked = "{name} ist geschützt (Favorit). Hebe den Schutz zuerst auf.",
 	inTeam = "{name} steht in deinem Kampf-Team. Nimm ihn zuerst aus dem Team.",
-	isCompanion = "{name} ist einer deiner Begleiter. Nimm ihn zuerst aus den Begleitern.",
+	isCompanion = "{name} ist eines deiner Pets. Nimm ihn zuerst aus den Pets.",
 	inPark = "{name} steht in deinem Dino-Park. Nimm ihn zuerst aus dem Park.",
 	insufficientFunds = "Dir fehlen {missing} {currency}. Die Fusion kostet {cost} {currency}.",
 

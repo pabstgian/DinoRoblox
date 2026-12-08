@@ -714,6 +714,7 @@ end
 	Verbucht Ergebnis und Belohnung eines Teilnehmers. Rechnet nichts selbst aus:
 	- Siege, Serie, Glücks-Siege: Data.recordBattleResult (das Glück liest DrawService daraus)
 	- Zweitwährung: Data.addCurrency mit dem Betrag aus Config.Economy / Config.Battle.bossRaid
+	- Münzen (08.12.2026): Data.addCoins mit Config.Economy.getBattleCoins("win"/"loss"/"raid"/"raidLoss", Pet-Münzen/s)
 	- Dino-XP: LevelingService.addXp, genau einmal pro Team-Dino und Kampf
 	- Pass-XP: MonetizationService.addSeasonXp
 	Fehler-Runde 07.12.2026: vorher wird geprüft, ob der Kampf belohnt werden darf (Sieg durch Aufgabe/AFK,
@@ -786,24 +787,38 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	end
 
 	-- 3. Belohnung
-	local currency, xp, seasonXp = 0, 0, 0
+	-- Münzen-Wirtschaft 08.12.2026: dazu Münzen (Economy.coins.battleReward), gleiche Sperren wie Fossilien/XP
+	local currency, xp, seasonXp, coins = 0, 0, 0, 0
+	-- Kampf-Münzen wachsen mit dem Pet-Einkommen (Economy.coins.battlePetSeconds). Serverseitig aus dem Profil
+	-- berechnet und von CompanionService gedeckelt; nie vom Client.
+	local petRate = 0
+	if eligible then
+		local value = callService("CompanionService", "getCoinsPerSecond", 0, player)
+		if type(value) == "number" and value == value and value > 0 and value < math.huge then
+			petRate = value
+		end
+	end
 	if eligible then
 		if won then
 			if isRaid then
 				currency = raid.rewards.currency
 				xp = raid.rewards.xpPerDino
 				seasonXp = raid.rewards.seasonPassXp
+				coins = Config.Economy.getBattleCoins("raid", petRate)
 			else
 				currency = Config.Economy.currencyPerWin
 				xp = Config.Economy.xpPerWin
 				seasonXp = Config.SeasonPass.xpPerWin
+				coins = Config.Economy.getBattleCoins("win", petRate)
 			end
 		elseif isRaid then
 			xp = raid.xpPerDinoOnLoss
+			coins = Config.Economy.getBattleCoins("raidLoss", petRate)
 		else
 			currency = Config.Economy.currencyPerLoss
 			xp = Config.Economy.xpPerLoss
 			seasonXp = Config.SeasonPass.xpPerLoss
+			coins = Config.Economy.getBattleCoins("loss", petRate)
 		end
 	end
 
@@ -821,11 +836,24 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	currency = math.floor(currency * BattleConfig.getRewardMultiplier("currency") * passMultiplier("fossils") + 0.5)
 	xp = math.floor(xp * BattleConfig.getRewardMultiplier("xp") * passMultiplier("xp") + 0.5)
 	seasonXp = math.floor(seasonXp * BattleConfig.getRewardMultiplier("seasonXp") + 0.5)
+	-- Münzen: Event-Haken Economy.coins.eventMultiplier und Config.Battle.eventRewardMultipliers ("coins")
+	local coinEvent = Config.Economy.coins and Config.Economy.coins.eventMultiplier
+	if type(coinEvent) ~= "number" or coinEvent ~= coinEvent or coinEvent < 0 or coinEvent > 1000 then
+		coinEvent = 1
+	end
+	coins = math.floor(coins * coinEvent * BattleConfig.getRewardMultiplier("coins") + 0.5)
 
 	if currency > 0 then
 		local okCurrency = Data.addCurrency(player, currency)
 		if not okCurrency then
 			currency = 0
+		end
+	end
+	-- STUDIO-TEST: Sieg ohne Pets = 2'000, mit Pets mindestens 180 s × Pet-Münzen/s; Freundeskampf/Aufgabe = 0.
+	if coins > 0 then
+		local _, coinsErr = Data.addCoins(player, coins, if isRaid then "raid" else "battle")
+		if coinsErr ~= nil then
+			coins = 0
 		end
 	end
 	if xp > 0 then
@@ -841,9 +869,12 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 
 	rewards.granted = true
 	rewards.currency = currency
+	rewards.coins = coins -- Münzen-Wirtschaft 08.12.2026
 	rewards.xpPerDino = xp
 	rewards.seasonXp = seasonXp
 	rewards.countsForLuck = won and options.countsForLuck == true
+	-- Münzen-Wirtschaft 08.12.2026: Glück aus diesem Sieg (Luck.luckPerWin, ohne Rebirth-Faktor), nur Anzeige
+	rewards.luck = if rewards.countsForLuck then (tonumber(Config.Luck.luckPerWin) or 0) else 0
 	rewards.noReward = noReward
 	local profile = Data.getProfile(player)
 	if profile ~= nil then
@@ -882,6 +913,8 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 	local rewards: { [string]: any } = {
 		granted = false,
 		currency = 0,
+		coins = 0, -- Münzen-Wirtschaft 08.12.2026
+		luck = 0, -- Münzen-Wirtschaft 08.12.2026: Glück aus dem Sieg (vor dem Deckel)
 		xpPerDino = 0,
 		seasonXp = 0,
 		countsForLuck = false,

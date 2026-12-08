@@ -414,9 +414,20 @@ def load_config(root: str | Path) -> dict:
                 if eco.has_field("Economy", "fusionCostByRarity")
                 else None
             ),
-            "sellPrice": eco.field("Economy", "sellPrice"),
-            "variantSellMultiplier": eco.field("Economy", "variantSellMultiplier"),
-            "hybridSellMultiplier": eco.field("Economy", "hybridSellMultiplier"),
+            # Münzen-Wirtschaft 08.12.2026: der Verkauf bringt Münzen (Economy.coins), nicht mehr Fossilien.
+            # Ältere Stände (Economy.sellPrice in Fossilien) werden noch gelesen.
+            "coins": eco.field("Economy", "coins") if eco.has_field("Economy", "coins") else None,
+            "sellPrice": eco.field("Economy", "sellPrice") if eco.has_field("Economy", "sellPrice") else None,
+            "variantSellMultiplier": (
+                eco.field("Economy", "variantSellMultiplier")
+                if eco.has_field("Economy", "variantSellMultiplier")
+                else None
+            ),
+            "hybridSellMultiplier": (
+                eco.field("Economy", "hybridSellMultiplier")
+                if eco.has_field("Economy", "hybridSellMultiplier")
+                else None
+            ),
             "packs": eco.field("Economy", "packs"),
         },
         "leveling": {

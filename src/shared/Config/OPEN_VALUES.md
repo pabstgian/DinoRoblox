@@ -24,7 +24,7 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Basisglück | 1.0 | `Luck.luau` (`baseLuck`) |
 | Glück pro Sieg | +50, Deckel 1'500 = `Luck.capFor(0)`; pro Rebirth +375 (`capPerRebirth` 0.25, Rebirth-System 07.12.2026, vorher 1 als Haken); Siegglück und Begleiter-Glück × Rebirth-Faktor F = 1 + 0,5·r (fast-paced 07.12.2026, vorher +1 / Deckel 5'000) | `Luck.luau` (`luckPerWin`, `maxEarnedLuck`, `capPerRebirth`, `capFor`) |
 | Glückstrank-Faktor | ×2 (30 Min. laut Prompt) | `Luck.luau` (`potion`) |
-| Begleiter-Glück pro Seltenheit | Common 1, Uncommon 2, Rare 5, Epic 15, Legendary 40, Mythic 150, Secret 500 (additiv, × Varianten-Faktor); Summe gedeckelt durch `Companions.maxLuckBonus` = 1'000 (Fehler-Runde 07.12.2026, vorher 10; Slot-Gamepässe brachten kein Glück) | `Luck.luau` (`companionLuck`), `Companions.luau` |
+| Begleiter-Glück pro Seltenheit | **ENTFÄLLT seit Welle A 08.12.2026** (Pets geben nur Münzen; alle 0, siehe Abschnitt „Welle A: Pets“). Vorher: Common 1, Uncommon 2, Rare 5, Epic 15, Legendary 40, Mythic 150, Secret 500 (additiv, × Varianten-Faktor); Summe gedeckelt durch `Companions.maxLuckBonus` = 1'000 (Fehler-Runde 07.12.2026, vorher 10; Slot-Gamepässe brachten kein Glück) | `Luck.luau` (`companionLuck`), `Companions.luau` |
 | Glück-Formel | Chance = Basis × Glück^Exponent, Exponent Uncommon 0.5 / Rare 0.6 / Epic 0.7 / Legendary 1 / Mythic 1 / Secret 1; Deckel je Seltenheit 0.30 / 0.25 / 0.05 / 0.007 / 0.01 / 0.001; Sicherung Nicht-Common-Summe 0.9 (fast-paced 07.12.2026, vorher Exponent 0.72 / 0.8 / 0.7, Deckel Epic 0.10 / Legendary 0.02 / Mythic 0.001 / Secret 0.0001) | `Luck.luau` (`rarityExponent`, `rarityMaxProbability`, `maxNonCommonShare`) |
 | Inventar-Startgrösse | 100 Plätze (Fehler-Runde 07.12.2026, vorher 50; beim Dauerziehen alle 1,8 Min. voll). Bestehende Profile wachsen beim nächsten Beitritt | `Draw.luau` (`inventory.startSlots`), Ersatzwert `Data/DataConfig.luau`, `Types/Profile.luau` |
 | Inventar-Erweiterung (Gamepass) | +150 Plätze (Fehler-Runde 07.12.2026, vorher +100; Sammlung von 174 passt erst mit 250). Nur bei von Roblox bestätigtem Besitz | `Draw.luau` (`inventory.gamepassExtraSlots`) |
@@ -35,8 +35,8 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Spezial-Ladezeit je Seltenheit | 5 / 5 / 5.5 / 6 / 6.5 / 7 / 8 s | `Rarities.luau` |
 | Kombo-Kreise je Seltenheit | 3 / 3 / 4 / 4 / 5 / 6 / 7 (Lebensdauer 1.4 bis 0.8 s, Fenster-Faktor 1.0 bis 0.7) | `Rarities.luau` |
 | Server-Ansage ab | Legendär, Mythisch, Secret | `Rarities.luau` (`serverAnnouncement`) |
-| Zweitwährung pro Sieg | 2 (Niederlage 0) | `Economy.luau` |
-| Verkaufspreise | Common 0, Uncommon 0, Rare 0 ("freigeben": Platz frei, keine Fossilien), Epic 40, Legendary 200, Mythic 1'200, Secret 8'000; Varianten-Faktor 2 bis 60; Hybrid ×2; Mindestpreis 0 (Fehler-Runde 07.12.2026, vorher 1 / 3 / 10 und Mindestpreis 1; Verkauf brachte 99 % der Fossilien) | `Economy.luau` (`sellPrice`, `getSellPrice`) |
+| Zweitwährung pro Sieg | **Welle A 08.12.2026: 100 (Niederlage 30)**, siehe Abschnitt „Welle A: Münzen-Wirtschaft“. Vorher 2 (Niederlage 0) | `Economy.luau` |
+| Verkaufspreise | **Seit Welle A 08.12.2026 in Münzen** (`Economy.coins.sellPrice`, siehe Abschnitt „Welle A: Münzen-Wirtschaft“). Vorher in Fossilien: Common 0, Uncommon 0, Rare 0 ("freigeben": Platz frei, keine Fossilien), Epic 40, Legendary 200, Mythic 1'200, Secret 8'000; Varianten-Faktor 2 bis 60; Hybrid ×2; Mindestpreis 0 (Fehler-Runde 07.12.2026, vorher 1 / 3 / 10 und Mindestpreis 1; Verkauf brachte 99 % der Fossilien) | `Economy.luau` (`sellPrice`, `getSellPrice`) |
 | Pack-Preise (Zweitwährung) | Klein 250 (3 Karten, Glück ×100), Gross 1'200 (5, ×400), Mega 5'000 (10, ×1'000) (fast-paced 07.12.2026, vorher 600 / 2'500 / 10'000; Glück-Faktoren seit Fehler-Runde 07.12.2026, vorher ×1.5 / ×2.5 / ×4). Offen: Pack-Karten liegen meist an den Deckeln (docs/balancing.md 15.4) | `Economy.luau` (`packs`), Texte `Packs.luau` |
 | Modellwachstum | bis +60 % bei Level 999, Kurve ^0.5, Deckel ×1.6 | `Leveling.luau` (`modelGrowth`) |
 | Fossilisieren-Bonus | +10 % Kampfwerte, +5 % Modellgrösse, Level wird nicht zurückgesetzt | `Leveling.luau` (`fossilize`) |
@@ -290,3 +290,53 @@ Offen dazu:
   und `maxTotalLuck`. Mythisch-Deckel (1 zu 100) blieb, er liegt über dem Legendär-Deckel (1 zu 143).
 - Handel und Bot-Teams sind nicht nach Etappen gesperrt.
 
+
+## Welle A: Pets (Designer-Entscheid 08.12.2026, Agent A2)
+
+Die ausgerüsteten Dinos heissen „Pets“ (vorher Begleiter) und geben nur Münzen. Begründungen: `docs/balancing.md`
+18.6–18.9, Regeln: `docs/systeme/Companions.md` 5 und 5a. Nichts in Studio getestet. Werte alt -> neu:
+
+| Wert | Alt | Neu | Wo |
+|---|---|---|---|
+| Begleiter-Glück | Common 1 … Secret 500, × Variante, Deckel 1'000 | entfällt (alle 0, `compute` ignoriert es) | `Luck.luau` (`companionLuck`, `maxCompanionLuck` 0), `Companions.luau` (`maxLuckBonus` 0) |
+| Pet-Münzen pro Sekunde (Level 1) | – | Gewöhnlich 0,5 / Ungewöhnlich 1 / Selten 2,5 / Episch 6 / Legendär 25 / Mythisch 250 / Secret 2'500 | `Economy.luau` (`coins.petIncome.baseByRarity`) |
+| Level-Faktor | – | +2 % je Level, höchstens ×25 | `petIncome.perLevel`, `maxLevelFactor` |
+| Varianten-Faktor | – | Gold 1,5 / Diamond 2 / Shadow 3 / Neon 5 / Galaxy 8 / Rainbow 12 | `petIncome.variantMultiplier` |
+| Hybrid-Faktor | – | ×2 | `petIncome.hybridMultiplier` |
+| Gutschrift | – | alle 5 s, höchstens 15 s auf einmal, Summe höchstens 10 Mio./s, nur nicht AFK | `petIncome.tickSeconds`, `maxElapsedSeconds`, `maxPerSecond` |
+| Offline | – | nichts (`offlineCap` 0); Hebel: `offlineFactor` 0,1, `offlineMaxSeconds` 8 Std. | `petIncome.offline*` |
+| Pet-Plätze aus Rebirths | – | ab Rebirth 10 +1 (auch zum Pass dazu), höchstens 20 | `Companions.luau` (`rebirthBonusSlots`, `maxSlots`) |
+| Anzeige | – | Schild „+X Münzen/s“ über eigenen Pets (bis 60 Studs), schwebende „+N“ (höchstens 6 pro Gutschrift, 1,4 s) | `Companions.luau` (`visual.income`) |
+| Gamepass-Texte | „5/10/20 Begleiter-Slots“ | „5/10/20 Pet-Plätze“, „… Jedes Pet bringt dir Münzen pro Sekunde.“ | `Monetization.luau` |
+
+Offen dazu:
+- Pass 20 + Rebirth 10 bleibt 20 Plätze (`DataConfig.MaxCompanionSlots` = 20, A1). Für 21: Grenze in Data und
+  `Companions.maxSlots` erhöhen.
+- AFK-Erkennung hängt an `PlaytimeService` (`PlaytimeService.isAfk(player)`, von A1 ergänzt 08.12.2026). Ohne Dienst gilt der Spieler als aktiv.
+- Verhältnis Pets zu Kampf-Münzen nach der Simulation von A1 nachstellen (Hebel: `baseByRarity`).
+
+## Welle A: Münzen-Wirtschaft (Designer-Entscheid 08.12.2026, Agent A1)
+
+Neue Hauptwährung „Münzen“; Fossilien bleiben für Labor, Rebirth und Sonderpacks. Begründungen und Simulation:
+`docs/balancing.md` 18.1–18.5. Nichts in Studio getestet. Werte alt -> neu:
+
+| Wert | Alt | Neu | Wo |
+|---|---|---|---|
+| Verkaufspreise | Fossilien: 0 / 0 / 0 / 40 / 200 / 1'200 / 8'000 | Münzen: Gewöhnlich 5 / Ungewöhnlich 20 / Selten 80 / Episch 300 / Legendär 2'500 / Mythisch 50'000 / Secret 1'000'000; Variante ×2 bis ×60 (wie vorher), Hybrid ×2 | `Economy.luau` (`coins.sellPrice`, `coins.variantMultiplier`, `coins.hybridMultiplier`, `getSellPrice`) |
+| Münzen pro Kampf | – | Sieg 2'000 / Niederlage 500 / Raid gewonnen 5'000 / Raid verloren 1'000, mindestens 180 / 45 / 450 / 90 s Pet-Einkommen | `Economy.luau` (`coins.battleReward`, `coins.battlePetSeconds`, `getBattleCoins`) |
+| Münzen-Event-Faktor | – | 1 (aus), wirkt auf Verkauf und Kampf; Kampf zusätzlich `eventRewardMultipliers.coins` | `Economy.luau` (`coins.eventMultiplier`), `Battle.luau` |
+| Fossilien pro Kampf | 2 / 0 | 100 / 30 (ersetzen die Verkaufs-Fossilien) | `Economy.luau` (`currencyPerWin`, `currencyPerLoss`) |
+| Glück pro Sieg | 250 | 1'000 | `Luck.luau` (`luckPerWin`) |
+| Auto-Ziehen gratis | nur Gamepass | nach 60 Min. aktiver Spielzeit (über alle Tage) für immer, Profil-Flag `unlocks.AutoOpen`, bleibt beim Rebirth | `PlaytimeRewards.luau` (`milestones`) |
+| Rebirth | Münzen gab es nicht | setzt Münzen auf 0, Fossilien bleiben | `Data/ProfileOps.luau` (`rebirth`), Texte `Rebirth.luau` |
+| Münzen-Obergrenze | – | 1e15, Freischaltungen höchstens 32 | `Data/DataConfig.luau` (`MaxCoins`, `MaxUnlocks`) |
+
+Ergebnis (Sim, Kurz 30 Min./Tag, ohne Käufe): Jura I nach 2 Min., Kreide I 4, Eiszeit I 6, Eiszeit III 8, Glück-Deckel
+nach 8 Min.; 1. Rebirth 12 Min., Durchgänge 10 / 12 / 20 / 16 / 20 / 25 / 31 / 42 / 44 Min.; Münzen pro Minute nach
+1 Std. Kampf 2'233 / Verkauf 316 / Pets 5'955.
+
+Offen dazu:
+- Keine Münzen-Senke in Welle A (Packs für Münzen: Welle B).
+- `luckPerWin` 1'000 öffnet Etappen in Sprüngen (ein Sieg = 2/3 des Deckels bei r = 0); Alternative 500–700.
+- Gamepass „Doppelte Fossilien“ wirkt nur noch auf Kampf-Fossilien.
+- Pet-Werte (A2) nicht geändert: die Kopplung `battlePetSeconds` hält Kampf-Münzen und Pets im Verhältnis.

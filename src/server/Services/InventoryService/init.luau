@@ -3,12 +3,13 @@
 	InventoryService (Agent 15) – Inventar-Infos, Dinos verkaufen, Sperren, Favoriten.
 
 	Verkaufen:
-	- gegen Zweitwährung (Preis: Economy.getSellPrice(Seltenheit, Variante, Hybrid))
+	- gegen MÜNZEN (Münzen-Wirtschaft 08.12.2026, vorher Fossilien; Preis: Economy.getSellPrice(Seltenheit,
+	  Variante, Hybrid) aus Economy.coins, mal Economy.coins.eventMultiplier)
 	- einzeln oder mehrere (Liste von uids) oder per Filter (z. B. "alle Gewöhnlichen ohne Variante")
 	- NICHT verkaufbar: im Kampf-Team, Begleiter, im Park, gesperrt (locked), Favorit,
 	  im Handel (tradeId oder im Angebot eines offenen Handelsfensters). Während Data.executeTrade
 	  läuft, wird gar nichts verkauft.
-	- Unteilbar: erst ALLES prüfen, dann Data.exchange (Dinos weg + Währung dazu in einem Schritt;
+	- Unteilbar: erst ALLES prüfen, dann Data.exchange (Dinos weg + Münzen dazu in einem Schritt, earnCoins;
 	  je 50 Dinos ein Aufruf, alle Aufrufe direkt hintereinander ohne Warten).
 	- Liste: alles oder nichts (ein gesperrter Dino in der Liste -> nichts verkauft, Hinweis).
 	  Filter: überspringt geschützte Dinos von selbst.
@@ -21,8 +22,12 @@
 	  InventoryService.getInventory(player)        Inventar-Schnappschuss (wie Remote GetInventory)
 	  InventoryService.canSell(player, uid)        (true) oder (false, Grund)
 	  InventoryService.isFavorite(player, uid)
-	  InventoryService.getSellPrice(dino, player?) Preis eines DinoInstance (mit player: inkl. Gamepass
-	                                               "Doppelte Fossilien", Shop-Ausbau 08.12.2026)
+	  InventoryService.getSellPrice(dino, player?) Preis eines DinoInstance in Münzen (Münzen-Wirtschaft 08.12.2026;
+	                                               der Gamepass "Doppelte Fossilien" wirkt nicht mehr auf den Verkauf)
+
+	Münzen an den Client (Münzen-Wirtschaft 08.12.2026): Remote `Inventory.Coins` (Server -> Client)
+	{ coins, delta, reason, coinsName } bei jeder Änderung (Data.CoinsChanged: Verkauf, Kampf, Pets, Rebirth),
+	dazu `coins`/`coinsName` im Inventar-Schnappschuss.
 
 	Remotes und Felder: docs/systeme/Inventory.md.
 ]]
@@ -90,7 +95,8 @@ local function notify(player: Player, code: string, values: { [string]: any }?)
 	if remotes.Notice == nil or player.Parent ~= Players then
 		return
 	end
-	local merged: { [string]: any } = { currency = Economy.currency.displayName, max = Draw.inventory.maxSellPerRequest }
+	-- Münzen-Wirtschaft 08.12.2026: {currency} in den Verkaufs-Texten = Münzen
+	local merged: { [string]: any } = { currency = Economy.coins.displayName, max = Draw.inventory.maxSellPerRequest }
 	if values then
 		for key, value in values do
 			merged[key] = value
@@ -125,28 +131,21 @@ local function getRarityId(dinoId: string): string
 	return "Common"
 end
 
---- Verkaufspreis eines Dinos (ganze Zahl >= 0). 0 = Verkauf ohne Fossilien (nur Platz frei machen,
---- Gewöhnlich bis Selten seit 07.12.2026, Economy.sellPrice).
---- Shop-Ausbau 08.12.2026: mit `player` zählt der Gamepass "Doppelte Fossilien" (MonetizationService.getRewardMultiplier,
---- nur bestätigter Besitz). Wartet nie.
-local function fossilMultiplier(player: Player?): number
-	if player == nil then
-		return 1
-	end
-	local service = getService("MonetizationService")
-	if service == nil or type(service.getRewardMultiplier) ~= "function" then
-		return 1
-	end
-	local ok, value = pcall(service.getRewardMultiplier, player, "fossils")
-	if not ok or type(value) ~= "number" or value ~= value or value <= 0 or value > 100 then
+--- Verkaufspreis eines Dinos in MÜNZEN (ganze Zahl >= 0, Economy.coins.sellPrice × Variante × Hybrid × Event).
+--- Münzen-Wirtschaft 08.12.2026: vorher Fossilien mit dem Gamepass "Doppelte Fossilien"; der Pass wirkt nur noch auf
+--- Fossilien (Kampf), nicht auf Münzen. `player` bleibt für spätere Faktoren pro Spieler. Wartet nie.
+local function coinEventMultiplier(): number
+	local value = Economy.coins and Economy.coins.eventMultiplier
+	if type(value) ~= "number" or value ~= value or value < 0 or value > 1000 then
 		return 1
 	end
 	return value
 end
 
 function InventoryService.getSellPrice(dino: { [string]: any }, player: Player?): number
+	local _ = player
 	local price = Economy.getSellPrice(getRarityId(dino.dinoId), dino.variant or "None", dino.isHybrid == true)
-	price = Luck.finite(price, 0) * fossilMultiplier(player)
+	price = Luck.finite(price, 0) * coinEventMultiplier()
 	return math.max(math.floor(price), 0)
 end
 
@@ -373,10 +372,11 @@ local function sellUids(player: Player, uids: { string }): (boolean, string?, { 
 			table.insert(chunk, uids[index])
 			chunkEarn += prices[index]
 		end
-		local ok, err = PlayerData.exchange(player, { remove = chunk, earn = chunkEarn })
+		-- Münzen-Wirtschaft 08.12.2026: Erlös in Münzen (earnCoins), im selben Schritt wie das Entfernen
+		local ok, err = PlayerData.exchange(player, { remove = chunk, earnCoins = chunkEarn, reason = "sell" })
 		if not ok then
 			-- Kann nach der Prüfung praktisch nicht passieren. Bisher Verkauftes bleibt verkauft
-			-- (Währung wurde im selben Schritt gutgeschrieben, nichts geht verloren).
+			-- (Münzen wurden im selben Schritt gutgeschrieben, nichts geht verloren).
 			warn(`[InventoryService] Verkauf für {player.Name} abgelehnt: {err}`)
 			if sold == 0 then
 				return false, if err == "notLoaded" then err else "failed", nil
@@ -450,6 +450,10 @@ function InventoryService.getInventory(player: Player): { [string]: any }?
 		full = free <= 0,
 		currency = profile.currency,
 		currencyName = Economy.currency.displayName,
+		-- Münzen-Wirtschaft 08.12.2026: Hauptwährung; sellPrice der Dinos ist in Münzen (sellCurrency)
+		coins = tonumber(profile.coins) or 0,
+		coinsName = Economy.coins.displayName,
+		sellCurrency = Economy.coins.id,
 		maxSellPerRequest = Draw.inventory.maxSellPerRequest,
 	}
 end
@@ -587,6 +591,7 @@ local function reportSale(player: Player, ok: boolean, code: string?, values: { 
 			earned = Luck.formatInteger(values.earned),
 			earnedAmount = values.earned,
 			currencyTotal = PlayerData.getCurrency(player),
+			coinsTotal = PlayerData.getCoins(player), -- Münzen-Wirtschaft 08.12.2026: Erlös in Münzen
 		})
 	else
 		notify(player, code or "failed", values)
@@ -676,7 +681,8 @@ local function handlePreviewSell(player: Player, mode: any, argument: any): any
 		total = total,
 		totalText = Luck.formatInteger(total),
 		blocked = blocked,
-		currencyName = Economy.currency.displayName,
+		currencyName = Economy.coins.displayName, -- Münzen-Wirtschaft 08.12.2026: Erlös in Münzen
+		currencyId = Economy.coins.id,
 	}
 end
 
@@ -737,6 +743,22 @@ function InventoryService:Init()
 	remotes.Notice = Net.event(SYSTEM, "Notice")
 	remotes.PreviewSell = Net.func(SYSTEM, "PreviewSell")
 	remotes.GetInventory = Net.func(SYSTEM, "GetInventory")
+	remotes.Coins = Net.event(SYSTEM, "Coins") -- Münzen-Wirtschaft 08.12.2026: Server -> Client
+end
+
+--- Münzen-Wirtschaft 08.12.2026: neuer Münzstand an den Client (leichtes Event statt ganzem Inventar, weil die Pets
+--- oft Münzen bringen). Der Client übernimmt nur den Wert, er schickt nie Münzen.
+--- STUDIO-TEST: Takt prüfen (Pets alle 5 s + Verkauf + Kampf), HUD-Pille folgt ohne Ruckeln.
+local function sendCoins(player: Player, balance: number, delta: number?, reason: string?)
+	if remotes.Coins == nil or player.Parent ~= Players then
+		return
+	end
+	remotes.Coins:FireClient(player, {
+		coins = balance,
+		delta = delta or 0,
+		reason = reason or "sync",
+		coinsName = Economy.coins.displayName,
+	})
 end
 
 function InventoryService:Start()
@@ -750,7 +772,14 @@ function InventoryService:Start()
 	PlayerData.ProfileLoaded:Connect(function(player: Player)
 		pruneFavorites(player)
 		scheduleUpdate(player)
+		sendCoins(player, PlayerData.getCoins(player), 0, "load")
 	end)
+	-- Münzen-Wirtschaft 08.12.2026: jede Münz-Änderung (Verkauf, Kampf, Pets, Rebirth) sofort an den Client
+	if PlayerData.CoinsChanged ~= nil then
+		PlayerData.CoinsChanged:Connect(function(player: Player, balance: number, delta: number, reason: string)
+			sendCoins(player, balance, delta, reason)
+		end)
+	end
 	PlayerData.ProfileChanged:Connect(function(player: Player, what: string)
 		if UPDATE_ON[what] then
 			scheduleUpdate(player)

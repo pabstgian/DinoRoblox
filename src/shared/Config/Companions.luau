@@ -1,24 +1,28 @@
 --!strict
 --[[
-	Companions.luau – Begleiter-Slots, Begleiter-Glück (Varianten-Faktor) und Darstellung.
+	Companions.luau – Pets: Plätze, Münzen-Einkommen (Formel) und Darstellung.
 
-	Begleiter laufen dem Spieler in der Lobby nach und geben nur passiv Glück
-	(Werte pro Seltenheit: Luck.companionLuck). Sie kämpfen nicht mit.
+	Welle A 08.12.2026 (Designer-Entscheid): Die ausgerüsteten Dinos heissen im Spiel "Pets" (vorher
+	"Begleiter"; Code-Namen wie Companion/companions bleiben). Pets laufen dem Spieler in der Lobby nach und
+	geben NUR Münzen pro Sekunde, KEIN Glück mehr. Sie kämpfen nicht mit.
 
-	Die Gamepass-Stufen sind GESAMTE Slot-Zahlen (nicht zusätzlich):
-	wer die Stufe 10 hat, hat 10 Slots. Die höchste besessene Stufe zählt.
-	gamepassKey verweist auf Monetization.gamepasses.
+	Plätze: 3 gratis. Die Gamepass-Stufen sind GESAMTE Platz-Zahlen (nicht zusätzlich): wer die Stufe 10
+	hat, hat 10 Plätze. Die höchste besessene Stufe zählt. gamepassKey verweist auf Monetization.gamepasses.
+	Dazu kommen Rebirth-Bonusplätze (rebirthBonusSlots: ab Rebirth 10 +1, also 4 ohne Gamepass), immer
+	höchstens maxSlots (= DataConfig.MaxCompanionSlots).
 
-	Begleiter-Glück je Begleiter (macht CompanionService.getLuckBonus):
+	Münzen je Pet und Sekunde (Werte: Economy.coins.petIncome, Formel: Companions.getPetIncome):
 
-	    luck = Luck.companionLuck[Seltenheit] × Companions.variantLuckMultiplier[Variante]
-	    Summe aller ausgerüsteten Begleiter, höchstens Companions.maxLuckBonus.
+	    Münzen/s = baseByRarity[Seltenheit] × Level-Faktor × variantMultiplier[Variante] × (Hybrid ? hybridMultiplier : 1)
+	    Level-Faktor = min(1 + perLevel × (Level - 1), maxLevelFactor)
 
-	Die Varianten-CHANCEN beim Ziehen bleiben davon unberührt (fest, siehe Variants.luau).
-	Hier bekommt nur ein bereits gezogener Dino mit Variante einen kleinen Bonus als Begleiter.
+	Gutschrift nur auf dem Server (CompanionService), nur bei aktiver Spielzeit (nicht AFK), alle
+	petIncome.tickSeconds, mit Zeitstempel und Deckel. Doku: docs/systeme/Companions.md (Pets).
 
 	Alle Werte unter `visual` betreffen nur die Darstellung beim Client (CompanionController).
 ]]
+
+local Economy = require(script.Parent.Economy)
 
 local Companions = {}
 
@@ -32,23 +36,29 @@ Companions.tiers = {
 	{ slots = 20, gamepassKey = "CompanionSlots20" },
 } :: { SlotTier }
 
---- Faktor auf das Begleiter-Glück je Variante (OFFEN, Standard). Fehlt ein Eintrag: 1.
+--- Höchste Platz-Zahl (gleich DataConfig.MaxCompanionSlots; Data lehnt mehr ab).
+Companions.maxSlots = 20
+
+--- Welle A 08.12.2026 (Designer-Entscheid): zusätzliche Pet-Plätze ab einer Rebirth-Zahl. Sie kommen ZU den
+--- gratis Plätzen bzw. zur Gamepass-Stufe dazu (3 -> 4, Pass 5 -> 6, 10 -> 11), höchstens maxSlots (Pass 20
+--- bleibt 20). Mehrere Einträge zählen zusammen. Plätze sinken nie (Rebirths gehen nicht verloren).
+export type RebirthSlotBonus = { rebirths: number, slots: number }
+Companions.rebirthBonusSlots = {
+	{ rebirths = 10, slots = 1 },
+} :: { RebirthSlotBonus }
+
+--- VERALTET seit Welle A 08.12.2026: Pets geben kein Glück mehr. Die Felder bleiben nur, damit alte Leser
+--- (tools/sim/luau_values.py) nicht brechen. Sie haben keine Wirkung (Deckel 0).
 Companions.variantLuckMultiplier = {
 	None = 1,
-	Gold = 1.10,
-	Diamond = 1.20,
-	Shadow = 1.35,
-	Neon = 1.50,
-	Galaxy = 1.75,
-	Rainbow = 2.00,
+	Gold = 1,
+	Diamond = 1,
+	Shadow = 1,
+	Neon = 1,
+	Galaxy = 1,
+	Rainbow = 1,
 } :: { [string]: number }
-
---- Deckel für die Summe des Begleiter-Glücks (OFFEN, Designer-Entscheid 2: 10 oder 1'000).
---- Glück-Skala seit Welle 2: Luck.companionLuck Common 1 … Secret 500, erspieltes Glück bis 5'000.
---- Mit Deckel 10 reichten 2 seltene Begleiter (je 5) – die Gamepässe für 5/10/20 Slots brachten dann
---- kein Glück mehr. Fehler-Runde 07.12.2026: 10 -> 1'000 (Designer-Entscheid 2, Empfehlung aus
---- docs/balancing.md, Abschnitt 13.2 Befund 4 und 14).
-Companions.maxLuckBonus = 1000
+Companions.maxLuckBonus = 0
 
 --- Anfragen pro Sekunde je Spieler für Ausrüsten/Ablegen (Net.rateLimit).
 Companions.requestsPerSecond = 4
@@ -126,25 +136,127 @@ Companions.visual = {
 		recover = 0.05,
 		minQuality = 0.35,
 	},
+
+	-- Welle A 08.12.2026: Münzen-Anzeige über den EIGENEN Pets (CompanionController/CoinFx.luau).
+	-- STUDIO-TEST: Grössen und Höhen der Schilder bei kleinen und grossen Pets.
+	income = {
+		enabled = true,
+		rateLabel = true, -- Schild "+X Münzen/s" über jedem eigenen Pet
+		rateLabelOffset = 1.2, -- Studs über der Oberkante des Modells
+		rateLabelMaxDistance = 60, -- weiter weg (Kamera) unsichtbar
+		floating = true, -- schwebende "+N" bei jeder Gutschrift
+		floatRise = 3.5, -- Studs nach oben
+		floatSeconds = 1.4,
+		maxFloatsPerCredit = 6, -- höchstens so viele schwebende Zahlen pro Gutschrift (Leistung)
+		pausedText = "Pausiert", -- Schild, wenn der Server wegen AFK nichts gutschreibt
+	},
 }
 
---- Maximale Slot-Zahl. `ownedGamepassKeys` = Set der besessenen Gamepass-Keys.
-function Companions.getMaxSlots(ownedGamepassKeys: { [string]: boolean }): number
+local function finiteNumber(value: any, default: number): number
+	if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+		return default
+	end
+	return value
+end
+
+--- Rebirth-Bonusplätze für `rebirths` Rebirths (Summe aller erreichten Einträge, mindestens 0).
+function Companions.getRebirthBonusSlots(rebirths: number?): number
+	local count = math.max(math.floor(finiteNumber(rebirths, 0)), 0)
+	local bonus = 0
+	for _, entry in Companions.rebirthBonusSlots do
+		if count >= entry.rebirths then
+			bonus += math.max(math.floor(finiteNumber(entry.slots, 0)), 0)
+		end
+	end
+	return bonus
+end
+
+--- Nächste Rebirth-Zahl, die einen Bonusplatz bringt (für die Anzeige), oder nil.
+function Companions.getNextRebirthBonus(rebirths: number?): RebirthSlotBonus?
+	local count = math.max(math.floor(finiteNumber(rebirths, 0)), 0)
+	local best: RebirthSlotBonus? = nil
+	for _, entry in Companions.rebirthBonusSlots do
+		if entry.rebirths > count and (best == nil or entry.rebirths < best.rebirths) then
+			best = entry
+		end
+	end
+	return best
+end
+
+--- Maximale Platz-Zahl. `ownedGamepassKeys` = Set der besessenen Gamepass-Keys, `rebirths` = Anzahl Rebirths
+--- (nil = 0). Höchste Gamepass-Stufe (sonst gratis) + Rebirth-Bonus, höchstens maxSlots.
+function Companions.getMaxSlots(ownedGamepassKeys: { [string]: boolean }, rebirths: number?): number
 	local slots = Companions.freeSlots
 	for _, tier in Companions.tiers do
 		if ownedGamepassKeys[tier.gamepassKey] and tier.slots > slots then
 			slots = tier.slots
 		end
 	end
-	return slots
+	slots += Companions.getRebirthBonusSlots(rebirths)
+	return math.min(slots, Companions.maxSlots)
 end
 
---- Begleiter-Glück eines einzelnen Begleiters (Seltenheit und Variante aus Luck/Variant-Tabellen).
---- `companionLuck` = Luck.companionLuck. Gibt 0 für unbekannte Seltenheit.
-function Companions.getLuckFor(companionLuck: { [string]: number }, rarityId: string?, variantId: string?): number
-	local base = if rarityId then companionLuck[rarityId] or 0 else 0
-	local mult = if variantId then Companions.variantLuckMultiplier[variantId] or 1 else 1
-	return base * mult
+--- Werte des Pet-Einkommens (Economy.coins.petIncome) oder nil, solange der Block fehlt.
+function Companions.getPetIncomeConfig(): { [string]: any }?
+	local coins = (Economy :: any).coins
+	if type(coins) ~= "table" or type(coins.petIncome) ~= "table" then
+		return nil
+	end
+	return coins.petIncome
+end
+
+--- Münzen pro Sekunde EINES Pets (Formel oben). Unbekannte Seltenheit oder fehlende Werte: 0.
+--- Der Server rechnet damit (CompanionService); der Client nur zur Anzeige.
+function Companions.getPetIncome(rarityId: string?, variantId: string?, level: number?, isHybrid: boolean?): number
+	local cfg = Companions.getPetIncomeConfig()
+	if cfg == nil or rarityId == nil or type(cfg.baseByRarity) ~= "table" then
+		return 0
+	end
+	local base = math.max(finiteNumber(cfg.baseByRarity[rarityId], 0), 0)
+	if base <= 0 then
+		return 0
+	end
+	local lvl = math.max(math.floor(finiteNumber(level, 1)), 1)
+	local levelFactor = 1 + math.max(finiteNumber(cfg.perLevel, 0), 0) * (lvl - 1)
+	local maxLevelFactor = finiteNumber(cfg.maxLevelFactor, 0)
+	if maxLevelFactor >= 1 then
+		levelFactor = math.min(levelFactor, maxLevelFactor)
+	end
+	local variants = if type(cfg.variantMultiplier) == "table" then cfg.variantMultiplier else {}
+	local variant = math.max(finiteNumber(if variantId then variants[variantId] else nil, 1), 0)
+	local hybrid = if isHybrid == true then math.max(finiteNumber(cfg.hybridMultiplier, 1), 0) else 1
+	local value = base * levelFactor * variant * hybrid
+	return math.max(finiteNumber(value, 0), 0)
+end
+
+--- Summe für einen Spieler, gedeckelt mit petIncome.maxPerSecond (Schutz gegen Konfig-Fehler).
+function Companions.capPetIncome(total: number): number
+	local cfg = Companions.getPetIncomeConfig()
+	local value = math.max(finiteNumber(total, 0), 0)
+	local cap = if cfg ~= nil then finiteNumber(cfg.maxPerSecond, 0) else 0
+	if cap > 0 then
+		value = math.min(value, cap)
+	end
+	return value
+end
+
+--- Anzeige "1,5" / "12" / "1'234" für Münzen pro Sekunde (eine Nachkommastelle unter 10).
+function Companions.formatRate(perSecond: number): string
+	local value = math.max(finiteNumber(perSecond, 0), 0)
+	if value < 10 then
+		local rounded = math.floor(value * 10 + 0.5) / 10
+		if rounded == math.floor(rounded) then
+			return tostring(math.floor(rounded))
+		end
+		return (string.gsub(string.format("%.1f", rounded), "%.", ","))
+	end
+	local whole = tostring(math.floor(value + 0.5))
+	local grouped = string.gsub(string.reverse(whole), "(%d%d%d)", "%1'")
+	local out = string.reverse(grouped)
+	if string.sub(out, 1, 1) == "'" then
+		out = string.sub(out, 2)
+	end
+	return out
 end
 
 return Companions

@@ -51,9 +51,9 @@ Max-Glück, Server-Glück, Meteor-Nuke, Rebirth-Skip, multiplikatives Glück. De
 | `TripleOpen` | Triple Open | 3 Karten pro Zug | DrawService (`ownsPass`) | 399 |
 | `AutoOpen` | Auto Open | zieht automatisch weiter | DrawService (`ownsPass`) | 299 |
 | `FastOpen` | Fast Open | 1 s statt 3 s pro Zug | DrawService (`ownsPass`) | 249 |
-| `CompanionSlots5` | 5 Begleiter-Slots | insgesamt 5 Slots | **MonetizationService** (`setCompanionSlots`) und CompanionService (`ownsPassConfirmed`), nur bei bestätigtem Besitz | 99 |
-| `CompanionSlots10` | 10 Begleiter-Slots | insgesamt 10 Slots | **MonetizationService** | 249 |
-| `CompanionSlots20` | 20 Begleiter-Slots | insgesamt 20 Slots | **MonetizationService** | 499 |
+| `CompanionSlots5` | 5 Pet-Plätze (Welle A: vorher Begleiter-Slots) | insgesamt 5 Plätze, Pets bringen Münzen (kein Glück) | **MonetizationService** (`setCompanionSlots`) und CompanionService (`ownsPassConfirmed`), nur bei bestätigtem Besitz | 99 |
+| `CompanionSlots10` | 10 Pet-Plätze | insgesamt 10 Plätze | **MonetizationService** | 249 |
+| `CompanionSlots20` | 20 Pet-Plätze | insgesamt 20 Plätze | **MonetizationService** | 499 |
 | `DoubleFossils` | Doppelte Fossilien | Fossilien aus Kämpfen und Verkauf × 2 (`passEffects`) | BattleService, InventoryService (`getRewardMultiplier`), **nur bestätigt** | 349 |
 | `DoubleXp` | Doppelte XP | Dino-XP aus Kämpfen × 2 | BattleService, **nur bestätigt** | 299 |
 | `PlaytimeDouble` | Spielzeit-Belohnungen ×2 | jede Spielzeit-Belohnung doppelt (2 Dinos, doppelte Zeit/Fossilien) | PlaytimeService, **nur bestätigt** | 249 |
@@ -65,7 +65,7 @@ Anzeigenamen im Shop: `VipLounge` = "VIP", `AutoOpen` = "Auto-Ziehen", `FastOpen
 "wird aktiv, sobald Roblox den Kauf bestätigt" (`status.gamepasses[].pending = true`), bis `verifyPurchase`
 die Bestätigung hat (meist nach 3–15 s, spätestens beim nächsten Beitritt).
 
-Begleiter-Slots: die **höchste** besessene Stufe zählt (nicht addiert), ohne Pass 3 (`Companions.freeSlots`).
+Pet-Plätze (vorher Begleiter-Slots): die **höchste** besessene Stufe zählt (nicht addiert), ohne Pass 3 (`Companions.freeSlots`). Welle A 08.12.2026: dazu +1 ab Rebirth 10 (`Companions.getMaxSlots(owned, rebirths)`, auch in `refreshEffects`), höchstens 20.
 
 ### Besitz-Abfrage
 
@@ -189,7 +189,7 @@ Zufall beeinflussen (`Monetization.oddsEffects`):
 | `FossilsHuge/Giant`, `DoubleFossils` | `packs` | Chancen pro Karte in jedem Pack |
 | `PlaytimeDouble` | `playtime` | Zeilen `odds.lines`: je Dino-Belohnung Seltenheit und Zahl der möglichen Arten (gleich verteilt) |
 | `TripleOpen`, `AutoOpen`, `FastOpen` | `moreDraws` | gleiche Chancen; mehr/schnellere Karten mit genau diesen Chancen |
-| `CompanionSlots5/10/20` | `companions` | gleiche Chancen + Glück pro Begleiter-Seltenheit |
+| `CompanionSlots5/10/20` | `companions` | gleiche Chancen + Münzen/s pro Pet-Seltenheit (`petCoins`, Welle A; vorher Glück pro Begleiter-Seltenheit) |
 | `FossilsSmall/Medium/Large` | `packs` | Chancen pro Karte in jedem Pack (Zweitwährung kauft Packs) |
 | `SeasonPassPremium` | `seasonPass` | Pack-Chancen + Chancen mit Glückstrank (Premium-Belohnungen) |
 | `InventorySlots`, `VipLounge`, `DoubleXp`, `RebirthDiscount`, `RebirthSkip` | – | kein Zufall |
@@ -300,7 +300,7 @@ Alle über `Net` (`ReplicatedStorage.Remotes.<System>.<Name>`). Antworten der Re
 
 `status = { ready, serverTime, gamepasses = { {key, displayName, description, priceRobux, owned, pending, available, showsOdds, tab, order, needsConfirmation} }, products = { {key, displayName, description, priceRobux, currencyAmount?, available, showsOdds, owned?, tab, order, grantKind?, multiplier?, seconds?, blockedCode?, blockedText?, availableAt?} }, vip, seasonPassPremium, luckPotion = {id, expiresAt, stock, active, durationSeconds, multiplier}, currencyName, potions = { {id, multiplier, expiresAt, active} }, maxLuck = {expiresAt, active, multiplier}, rebirthSkips, boosts }`
 
-`odds = { key, displayName, effect, note, currentLuck, base, current, withPurchase? = {luck, rarities}, packs? = { {id, displayName, cardCount, priceCurrency, luckMultiplier, rarities} }, variants, companionLuck?, portalNote, lines? }`,
+`odds = { key, displayName, effect, note, currentLuck, base, current, withPurchase? = {luck, rarities}, packs? = { {id, displayName, cardCount, priceCurrency, luckMultiplier, rarities} }, variants, petCoins? = { {id, displayName, coinsPerSecond} } (Welle A, ersetzt companionLuck), portalNote, lines? }`,
 jede Chancen-Liste = `{ {id, displayName, probability (0..1), oneIn} }` von häufig nach selten.
 
 ### System `SeasonPass`
@@ -438,7 +438,7 @@ Roblox verlangt im Kauf-Fenster immer den Preis aus dem Creator Hub).
 | Gamepässe | `AutoOpen` | Auto-Ziehen | 299 | zieht weiter |
 | Gamepässe | `TripleOpen` | Triple Open | 399 | 3 Karten pro Zug |
 | Gamepässe | `InventorySlots` | Mehr Inventarplätze | 199 | +150 Plätze |
-| Gamepässe | `CompanionSlots5/10/20` | Begleiter-Slots | 99 / 249 / 499 | 5 / 10 / 20 Slots |
+| Gamepässe | `CompanionSlots5/10/20` | Pet-Plätze (Welle A) | 99 / 249 / 499 | 5 / 10 / 20 Plätze, Münzen statt Glück |
 | Gamepässe | `VipLounge` | VIP | 299 | Lounge |
 | Gamepässe | `DoubleFossils` | Doppelte Fossilien | 349 | Kampf + Verkauf ×2, bestätigt |
 | Gamepässe | `DoubleXp` | Doppelte XP | 299 | Dino-XP ×2, bestätigt |
@@ -466,7 +466,7 @@ darum nicht in `ProcessReceipt` laufen (offen, siehe STAND).
 `Luck.compute`, Reihenfolge `Luck.stacking.order`:
 
 ```
-Gesamtglück = (Basis + Sieg-Glück + Begleiter-Glück)   -- Grundglück, nur diese drei werden addiert
+Gesamtglück = (Basis + Sieg-Glück)   -- Grundglück (Begleiter-Glück entfällt seit Welle A 08.12.2026)
               × Serie × Rebirth-Faktor F × Glück-Pass (2/3, höchster) × Gratis-Boost "2× Glück"
               × Glückstrank (höchste Stufe 2/5/10) × Max-Glück (2) × Server-Glück (höchstes: 2/5 oder
                 "Nach dem Einschlag" 2) × Event

@@ -1,7 +1,13 @@
-# Begleiter (CompanionService + CompanionController, Agent 21)
+# Pets, vorher "Begleiter" (CompanionService + CompanionController, Agent 21, Welle A 08.12.2026)
 
-Dinos laufen dem Spieler in der Lobby nach wie Pets und geben passiv Glück. Sie kämpfen nicht mit. Der Server
-entscheidet, wer welche Begleiter hat und wie viel Glück sie geben. Der Client baut die Modelle nur zur Anzeige.
+**Welle A (Designer-Entscheid 08.12.2026):** Die ausgerüsteten Dinos heissen im Spiel **"Pets"** (vorher
+"Begleiter"). Sie geben **nur Münzen** pro Sekunde, **kein Glück mehr**. Münzen gibt es nur bei aktiver Spielzeit.
+Ab Rebirth 10 gibt es einen Pet-Platz mehr. Die Gamepässe für Begleiter-Plätze heissen "Pet-Plätze" und bringen
+Münzen statt Glück. Code-Namen bleiben (`Companion`, `companions`, `CompanionSlots5/10/20`). Neu: Abschnitt 5
+(Münzen-Formel, aktive Spielzeit, Offline-Entscheid) und 5a (Rebirth-Platz).
+
+Dinos laufen dem Spieler in der Lobby nach. Sie kämpfen nicht mit. Der Server entscheidet, wer welche Pets hat und
+wie viele Münzen sie bringen. Der Client baut die Modelle nur zur Anzeige.
 
 **Stand:** Code geschrieben und von Hand gegengelesen, aber noch nicht in Roblox Studio gelaufen (kein
 Luau-Compiler vorhanden). Liste der Dinge, die in Studio zu prüfen sind: Abschnitt 8.
@@ -10,13 +16,16 @@ Luau-Compiler vorhanden). Liste der Dinge, die in Studio zu prüfen sind: Abschn
 
 | Datei | Inhalt |
 |---|---|
-| `src/server/Services/CompanionService/init.luau` | Server: ausrüsten/ablegen, Slots, Glück, Replikation |
-| `src/client/Controllers/CompanionController/init.luau` | Client: Modelle bauen, Formation, Bewegung, LOD, Pool |
+| `src/server/Services/CompanionService/init.luau` | Server: ausrüsten/ablegen, Plätze, Münzen-Einkommen, Replikation |
+| `src/client/Controllers/CompanionController/init.luau` | Client: Modelle bauen, Formation, Bewegung, LOD, Pool, Münzen-Schilder |
+| `src/client/Controllers/CompanionController/CoinFx.luau` | Client (Welle A): Schild "+X Münzen/s", schwebende "+N" |
 | `src/client/Controllers/CompanionController/ProceduralAnim.luau` | Platzhalter-Animation (Walk/Idle) über die Motor6D-Gelenke, austauschbar |
-| `src/shared/Config/Companions.luau` | Slots, Varianten-Faktor, Glücks-Deckel, alle Darstellungs- und Leistungswerte |
+| `src/shared/Config/Companions.luau` | Plätze, Rebirth-Bonusplätze, Münzen-Formel (`getPetIncome`), alle Darstellungs- und Leistungswerte |
+| `src/shared/Config/Economy.luau` | `Economy.coins.petIncome`: Münzen-Werte der Pets (Welle A) |
 
-Gelesen (nicht geändert): `Config/Luck.luau` (`companionLuck`), `Config/Leveling.luau`, `Config/Variants.luau`,
-`Shared/Data` (`getRarity`), `Shared/Modules/DinoBuilder.luau`, `Shared/ModelData`, `Server/Data` (Spielstand).
+Gelesen (nicht geändert): `Config/Leveling.luau`, `Config/Variants.luau`, `Shared/Data` (`getRarity`, `getKind`),
+`Shared/Modules/DinoBuilder.luau`, `Shared/ModelData`, `Server/Data` (Spielstand, `Data.addCoins`),
+`PlaytimeService` (AFK).
 
 ## 2. Spielstand und Slots
 
@@ -25,10 +34,12 @@ nur über `Data.setCompanions` und `Data.setCompanionSlots`. Das Data-Modul prü
 Handel (`tradeId`), keine Doppelten, höchstens `companionSlots`. Ein Dino darf gleichzeitig im Kampf-Team und
 Begleiter sein (Begleiter kämpfen nicht).
 
-**Slots:** 3 gratis (`Companions.freeSlots`), mit Gamepass `CompanionSlots5/10/20` die GESAMTE Zahl 5/10/20 (höchste
-Stufe zählt). Der Dienst fragt `MonetizationService.ownsPass(player, key)` in `pcall` (fehlt der Dienst oder die
-Funktion: Standard 3). Geprüft wird beim Laden des Profils, bei `MonetizationService.PassChanged` und beim
-Ausrüsten, wenn alle Plätze belegt sind.
+**Plätze:** 3 gratis (`Companions.freeSlots`), mit Gamepass `CompanionSlots5/10/20` ("Pet-Plätze") die GESAMTE Zahl
+5/10/20 (höchste Stufe zählt), dazu der Rebirth-Bonus (Abschnitt 5a), höchstens `Companions.maxSlots` = 20. Der
+Dienst fragt `MonetizationService.ownsPassConfirmed` (sonst `ownsPass`) in `pcall` (fehlt der Dienst oder die
+Funktion: Standard 3). Geprüft wird beim Laden des Profils, bei `MonetizationService.PassChanged`, bei einer neuen
+Rebirth-Zahl und beim Ausrüsten, wenn alle Plätze belegt sind. `MonetizationService.refreshEffects` rechnet mit
+derselben Funktion `Companions.getMaxSlots(owned, rebirths)`.
 
 **Slots werden nur erhöht, nie automatisch gesenkt.** So kann ein Fehler bei der Gamepass-Abfrage keinen Spieler
 seine Begleiter kosten. Folge: Ein zurückerstatteter Gamepass senkt die Slots nicht (nur manuell über
@@ -44,12 +55,24 @@ Der Server prüft jeden Parameter (Typ, Länge, Besitz). Tempolimit: `Config.Com
 | `Unequip` | RemoteFunction | Client -> Server | `uid: string` | `(ok, code, text)`. Nicht ausgerüstet = `true`. |
 | `GetState` | RemoteFunction | Client -> Server | – | `State` (siehe unten) oder `nil` |
 | `State` | RemoteEvent | Server -> Besitzer | `State` | wird bei jeder Änderung (und beim Laden) an den Besitzer geschickt |
+| `Income` | RemoteEvent | Server -> Besitzer | `Income` | Welle A: nach jeder Münz-Gutschrift der Pets (nur Anzeige) |
 
-`State = { slots: number, maxSlots: number (20), uids: {string}, luckBonus: number }`. `luckBonus` ist das gesamte
-Begleiter-Glück (für die Anzeige "alle aktiven Boni"; die Zahl für das Ziehen kommt aus `DrawService`).
+`State = { slots, maxSlots (20), uids: {string}, luckBonus (immer 0, Welle A), coinsPerSecond, petIncome: {number},
+earning: boolean, tickSeconds, rebirthBonusSlots, nextBonusRebirths? }`.
+- `coinsPerSecond`: Münzen/s aller Pets (gedeckelt mit `petIncome.maxPerSecond`), auch während AFK.
+- `petIncome[i]`: Münzen/s des Pets `uids[i]`.
+- `earning = false`: der Spieler ist AFK, der Server schreibt gerade nichts gut (Anzeige "Pausiert").
+- `rebirthBonusSlots`: Plätze aus Rebirths (0 oder 1); `nextBonusRebirths`: Rebirth-Zahl des nächsten Bonusplatzes
+  (nil = keiner mehr).
 
-Fehlercodes (`code`, dazu deutscher `text`): `invalidArgument`, `notLoaded`, `notOwned`, `inTrade`, `noFreeSlot`
-(oder `tooMany` von Data), `duplicate`, `rateLimited`, `error`.
+`Income = { amount, seconds, perSecond, perPet: {number}, coins }` (`coins` = neuer Münzstand). Offline-Gutschrift
+(nur wenn `offlineCap > 0`): `{ amount, seconds, offline = true, coins }`.
+
+Fehlercodes (`code`, dazu deutscher `text`, jetzt mit "Pet"): `invalidArgument`, `notLoaded`, `notOwned`, `inTrade`,
+`noFreeSlot` (oder `tooMany` von Data), `duplicate`, `rateLimited`, `error`.
+
+Server-Funktionen: `CompanionService.getCoinsPerSecond(player)`, `CompanionService.isEarning(player)`,
+`getSlots`, `getEquipped`. `CompanionService.getLuckBonus(player)` ist veraltet und gibt immer 0.
 
 Es gibt kein Remote pro Frame. Positionen berechnet jeder Client selbst aus der Spielerposition.
 
@@ -67,6 +90,9 @@ DinoId,Variante,Level[,F];DinoId,Variante,Level[,F];...   z.B.  TyrannosaurusRex
 `CompanionController/init.luau`.
 
 Nur ausgerüstete Begleiter (höchstens `companionSlots`), in der Formations-Reihenfolge, **ohne uids**. Leer = keine.
+
+Welle A: Attribut **`PetCoinsPerSecond`** (Zahl) am Player = Münzen/s aller Pets, **0 solange AFK**. Für HUD/UI;
+der CompanionController zeigt damit "Pausiert" an (Rate 0 bei vorhandenen Pets).
 Jeder Client hört mit `GetAttributeChangedSignal("Companions")` und baut die Modelle lokal. Neue Spieler bekommen das
 Attribut beim Beitritt automatisch. Das Attribut wird nur geschrieben, wenn sich der Text ändert (auch Level-Ups
 ändern ihn, weil die Grösse vom Level abhängt).
@@ -76,34 +102,60 @@ auf `true`, solange der Spieler in einem Kampf ist, und danach auf `false`/`nil`
 dieses Spielers bei allen ausgeblendet. (Beim Schreiben dieses Dokuments setzt BattleService das Attribut noch nicht
 nachweislich: Absprache mit Agent 16 nötig, siehe Abschnitt 8.)
 
-## 5. Glück-Formel
+## 5. Münzen-Formel (Welle A 08.12.2026, ersetzt das Begleiter-Glück)
+
+**Kein Glück mehr:** `Luck.compute` ignoriert `companionLuck`/`companionRarityIds` und setzt `companions` und
+`companionsRaw` immer auf 0 (Felder bleiben für alte Leser). `Luck.companionLuck` ist überall 0,
+`Luck.maxCompanionLuck` = 0, `Companions.maxLuckBonus` = 0, `CompanionService.getLuckBonus` gibt 0. Das Welten-Glück
+(`permanent`) zählt nur noch Basis, Siege und Züge.
 
 ```
-Begleiter-Glück je Begleiter = Luck.companionLuck[Seltenheit] × Companions.variantLuckMultiplier[Variante]
-CompanionService.getLuckBonus(player) = min( Summe über alle ausgerüsteten Begleiter, Companions.maxLuckBonus )
+Münzen/s je Pet = baseByRarity[Seltenheit] × min(1 + perLevel × (Level − 1), maxLevelFactor)
+                  × variantMultiplier[Variante] × (Hybrid ? hybridMultiplier : 1)
+Münzen/s gesamt = min(Summe über die ausgerüsteten Pets, maxPerSecond)
 ```
 
-- `getLuckBonus` ist ADDITIV (`Luck.compute`: `baseLuck + erspielt + Begleiter`). Serie, Gamepass 2×, Trank und
-  Event-Multiplikatoren multipliziert `DrawService` danach darüber. Der Event-Haken (`Luck.eventMultipliers`) liegt
-  dort; hier wird nichts multipliziert.
-- Gezählt werden höchstens `companionSlots` Begleiter (Absicherung, falls die Liste länger wäre).
-- Die Seltenheit kommt aus `Shared.Data.getRarity(dinoId)` (Dino und Hybrid). Unbekannt = 0 (Warnung einmal).
-- Ohne Profil: `0`.
+Werte in `Economy.coins.petIncome`, Formel `Companions.getPetIncome(rarity, variant, level, isHybrid)` (Server und
+Client-Anzeige rechnen gleich). Gezählt werden höchstens `companionSlots` Pets. Seltenheit aus
+`Shared.Data.getRarity` (unbekannt = 0, Warnung einmal), Hybrid aus `dino.isHybrid`.
 
-**Entscheidung Varianten:** Die Varianten-CHANCEN beim Ziehen bleiben fest und unberührt (Prompt, `Variants.luau`).
-Begleiter-Glück nach Variante ist erlaubt und hier gesetzt als kleiner Bonus (Standard, OFFEN):
+| Seltenheit | Gewöhnlich | Ungewöhnlich | Selten | Episch | Legendär | Mythisch | Secret |
+|---|---|---|---|---|---|---|---|
+| Münzen/s (Level 1) | 0,5 | 1 | 2,5 | 6 | 25 | 250 | 2'500 |
+| verdient eigenen Verkaufspreis in | 10 s | 20 s | 32 s | 50 s | 100 s | 200 s | 400 s |
 
-| None | Gold | Diamond | Shadow | Neon | Galaxy | Rainbow |
-|---|---|---|---|---|---|---|
-| ×1 | ×1.10 | ×1.20 | ×1.35 | ×1.50 | ×1.75 | ×2.00 |
+Level +2 % je Level (Level 10 ×1,18, 50 ×1,98, 100 ×2,98; Schutz `maxLevelFactor` 25). Variante: Gold ×1,5,
+Diamond ×2, Shadow ×3, Neon ×5, Galaxy ×8, Rainbow ×12. Hybrid ×2. Beispiele: Episch Level 20 = 8,3/s; Legendär
+Gold Level 30 = 59/s; Mythisch-Hybrid Level 50 = 990/s. Drei frühe Pets (Selten, Ungewöhnlich, Gewöhnlich, Level 5)
+= 4,3/s = ca. 260 Münzen/Min.; zum Vergleich ein Sieg 2'000 Münzen (`Economy.coins.battleReward`, A1).
 
-Beispiele: Epic ohne Variante 0.04, Epic Gold 0.044, Secret Rainbow 0.60. 20 Slots voller Secret = 6.0, voller
-Secret-Rainbow = 12.0, gedeckelt auf `maxLuckBonus` (seit der Fehler-Runde 07.12.2026: 1'000, vorher 10; mit
-Deckel 10 waren die Slot-Gamepässe wertlos, docs/balancing.md 13.2 Befund 4). Zum Vergleich: erspieltes Glück bis 5'000, Basis 1.
+**Gutschrift (Server, gegen Manipulation):**
+- Eine Schleife (1 s) für alle Spieler; je Spieler alle `tickSeconds` (5) eine Gutschrift über
+  `Data.addCoins(player, n, "pets")`. Zeit = `os.clock()` des Servers seit der letzten Gutschrift, höchstens
+  `maxElapsedSeconds` (15) auf einmal. Bruchteile wandern als `carry` (< 1) in die nächste Gutschrift.
+- Die Rate kommt nur aus dem Profil (Seltenheit, Level, Variante, Hybrid). Der Client schickt nichts.
+- **Nur aktive Spielzeit:** Ist der Spieler AFK (`PlaytimeService`: keine Eingabe/Bewegung seit
+  `PlaytimeRewards.afkSeconds` = 5 Min.), gibt es nichts; die Zeit wird verworfen, nicht nachgeholt. Abfrage über
+  `PlaytimeService.isAfk(player)`, falls vorhanden, sonst `PlaytimeService.getState(player).afk`. Kampf, Ziehen und
+  Laufen zählen als aktiv (Pets sind im Kampf nur ausgeblendet).
+- Rebirth: Münzen gehen auf 0 (A1, `Data.rebirth`), alle Dinos und damit alle Pets sind weg. Die Rate ist danach 0.
 
-**Hinweis für DrawService (Agent 15):** `Luck.compute` rechnet Begleiter-Glück nur aus Seltenheiten
-(`companionRarityIds`) und kennt den Varianten-Faktor nicht. Für das Ziehen soll `CompanionService.getLuckBonus(player)`
-(Zahl) benutzt werden, nicht `companionRarityIds`. `Luck.compute` müsste dafür einen fertigen Begleiter-Wert annehmen.
+**Entscheid Offline:** Offline gibt es **nichts** (`offlineCap = 0`). Begründung: (1) Designer-Vorgabe "nur bei
+aktiver Spielzeit"; (2) die Münzen gehen beim Rebirth ohnehin auf 0, ein Durchgang dauert 15–60 Min., Offline-Münzen
+würden fast nur beim ersten Einloggen nach einer Pause wirken und den Durchgang verkürzen; (3) kein Anreiz für
+AFK-/Offline-Farmen, keine Zeitstempel über Server hinweg nötig. Der Hebel ist trotzdem eingebaut: mit
+`offlineCap > 0` merkt sich der Server beim Verlassen Zeit und Rate (`profile.extra.Pets = { lastSeen, rate }`) und
+schreibt beim nächsten Laden einmal `min(Sekunden weg (höchstens offlineMaxSeconds = 8 Std.) × Rate × offlineFactor
+(0,1), offlineCap)` gut. Mit `offlineCap = 0` wird nichts ins Profil geschrieben.
+
+## 5a. Rebirth-Platz (Welle A)
+
+`Companions.rebirthBonusSlots = { { rebirths = 10, slots = 1 } }`: ab dem 10. Rebirth 1 Pet-Platz mehr. Der Bonus
+kommt ZU den gratis Plätzen bzw. zur Pass-Stufe dazu (3 -> 4, Pass 5 -> 6, 10 -> 11), höchstens 20 (Pass 20 bleibt
+20, weil `DataConfig.MaxCompanionSlots` = 20). Rebirths gehen nie verloren, also sinkt der Platz nie.
+`CompanionService` prüft bei `ProfileChanged "rebirth"` nur, wenn sich die Rebirth-Zahl geändert hat (das Ereignis
+feuert auch bei jedem Zug), und hebt dann `companionSlots` an. Beim Laden gilt dasselbe (bestehende Profile mit
+10+ Rebirths bekommen den Platz sofort).
 
 ## 6. Darstellung (Client)
 
@@ -135,6 +187,13 @@ Deckel 10 waren die Slot-Gamepässe wertlos, docs/balancing.md 13.2 Befund 4). Z
 - **Öffentliche Funktionen:** `playAnim`, `setAnimProvider`, `setEnabled(bool)` (alle ausblenden),
   `setShowOthers(bool)` (nur die Begleiter anderer ausblenden), `getVisibleCount()`, `getQuality()`. Eine Einstellungs-UI
   kann damit später "Begleiter verstecken" anbieten.
+- **Münzen (Welle A, `CoinFx.luau`, Werte `Companions.visual.income`):** Über jedem EIGENEN sichtbaren Pet steht
+  "+X Münzen/s" (BillboardGui `PetCoinRate`, gelb, über dem Grössenschild gestapelt, bis 60 Studs sichtbar). Der
+  Wert kommt aus derselben Formel wie beim Server (`Companions.getPetIncome`). Ist das Attribut `PetCoinsPerSecond`
+  0 bei vorhandenen Pets (AFK), steht dort grau "Pausiert". Bei jedem `Companion.Income` steigen über den eigenen
+  sichtbaren Pets "+N" auf (Anteil nach ihrer Rate, höchstens `maxFloatsPerCredit` = 6, 1,4 s, verblassen); ohne
+  sichtbares Pet und bei Offline-Gutschrift eine grössere Zahl über dem Spieler. Fremde Pets bekommen kein Schild
+  (Leistung, Übersicht). Schilder werden beim Zurücklegen in den Pool entfernt.
 
 ## 7. Leistung
 
@@ -148,8 +207,9 @@ Deckel 10 waren die Slot-Gamepässe wertlos, docs/balancing.md 13.2 Befund 4). Z
 | Modelle neu bauen pro Frame (`buildsPerFrame`) | 1 | 1 |
 | Pool unsichtbarer Modelle (`poolSize`) | 16 | 10 |
 
-Eigene Begleiter haben Vorrang, dann nach Abstand zur Kamera. Die Glücks-Wirkung hängt nicht an der Sichtbarkeit:
-auch Begleiter, die wegen der Grenze nicht gezeigt werden, zählen bei `getLuckBonus`.
+Eigene Begleiter haben Vorrang, dann nach Abstand zur Kamera. Die Münzen hängen nicht an der Sichtbarkeit: auch
+Pets, die wegen der Grenze nicht gezeigt werden, bringen Münzen (Server). Server-Verkehr der Münzen: ein
+`Income`-Event alle 5 s an den Besitzer, dazu `Inventory.Coins` von A1 (über `Data.CoinsChanged`).
 
 - **Distanz-LOD** (Abstand Kamera - Spieler): bis 60 Studs jede Frame; 60-140 Studs nur ~15-mal pro Sekunde
   (Position und Animation); weiter als 140 Studs ausgeblendet (Modell zurück in den Pool, kein Rechnen).
@@ -192,9 +252,11 @@ Gesetzt in `src/shared/Config/Companions.luau`:
 | Wert | Standard |
 |---|---|
 | `freeSlots`, Gamepass-Stufen | 3; 5, 10, 20 (unverändert) |
-| `variantLuckMultiplier` | None 1, Gold 1.10, Diamond 1.20, Shadow 1.35, Neon 1.50, Galaxy 1.75, Rainbow 2.00 |
-| `maxLuckBonus` | 10 |
+| `rebirthBonusSlots` (Welle A) | ab Rebirth 10 +1 Platz; `maxSlots` 20 |
+| `variantLuckMultiplier`, `maxLuckBonus` | veraltet seit Welle A: alle 1 bzw. 0, ohne Wirkung (nur für `tools/sim`) |
 | `requestsPerSecond` | 4 |
+| `visual.income` (Welle A) | Schild an, `rateLabelOffset` 1.2, `rateLabelMaxDistance` 60, schwebende Zahlen an, `floatRise` 3.5, `floatSeconds` 1.4, `maxFloatsPerCredit` 6, `pausedText` "Pausiert" |
+| `Economy.coins.petIncome` (Welle A) | Basis 0,5 / 1 / 2,5 / 6 / 25 / 250 / 2'500; `perLevel` 0,02, `maxLevelFactor` 25; Varianten 1 / 1,5 / 2 / 3 / 5 / 8 / 12; Hybrid ×2; `tickSeconds` 5, `maxElapsedSeconds` 15, `maxPerSecond` 10'000'000; `offlineCap` 0, `offlineFactor` 0,1, `offlineMaxSeconds` 8 Std. |
 | Grösse | `sizeFactor` 0.35, `minScale` 0.2, `maxScale` 1.0, `maxLength` 9, `maxHeight` 8 |
 | Formation | 3 Spalten, `followDistance` 5, `rowGap` 1.5, `sideGap` 1.5 |
 | Bewegung | `followSharpness` 6, `headingSharpness` 5, `turnSharpness` 8, `groundSharpness` 14, `maxFollowSpeed` 48, `teleportDistance` 60, `walkSpeedOn/Off` 1.5/0.6 |
@@ -213,7 +275,7 @@ Gesetzt in `src/shared/Config/Companions.luau`:
 4. `InBattle`: `BattleService` muss das Spieler-Attribut `InBattle` setzen (boolean, auch für den Gegner im
    Freundeskampf). Bis dahin bleiben Begleiter im Kampf sichtbar. Falls Agent 16 einen anderen Namen wählt, genügt
    die Konstante `ATTR_BATTLE` im Controller.
-5. `Luck.compute` kennt den Varianten-Faktor nicht (siehe Abschnitt 5): Absprache mit Agent 15.
+5. ~~`Luck.compute` kennt den Varianten-Faktor nicht~~: erledigt, Pets geben seit Welle A kein Glück mehr.
 6. Rojo/`StreamingEnabled`: Fremde Charaktere ausserhalb des Streaming-Radius fehlen, deren Begleiter sind dann
    ausgeblendet (gewollt).
 7. Level-Ups ändern die Modellgrösse (`ScaleTo`); in Studio prüfen, dass die Gelenk-Offsets mitskalieren
@@ -221,3 +283,11 @@ Gesetzt in `src/shared/Config/Companions.luau`:
 8. Fossilisierte Dinos bekommen das Zusatz-Wachstum (`modelScaleBonus`) bei Begleitern nicht (nicht im Attribut).
 9. Das Team-Fenster (Reiter Begleiter) nutzt `Equip`/`Unequip`/`GetState`/`State`. `SetAll` (alle auf einmal) ist seit
    Fehler-Runde C entfernt (kein Aufrufer, `docs/ABGLEICH.md` V4).
+10. Welle A, Münzen: (a) AFK nach 5 Min. -> Schild "Pausiert", keine Münzen; nach Bewegung wieder Münzen (mit
+   `PlaytimeRewards.afkSeconds = 30` testen). (b) Alle 5 s steigt "+N" über den Pets auf, der Münzstand wächst um
+   dieselbe Summe. (c) `BillboardGui.SizeOffset` (positives Y = nach oben?): das Münzen-Schild muss über dem
+   Grössenschild stehen, nicht darauf. (d) Rebirth 10 (Admin: `RebirthService.rebirth`): 4. Platz erscheint ohne
+   Neu-Beitritt. (e) Ein Pet leveln: Schild zeigt sofort die höhere Rate. (f) Gamepass "20 Pet-Plätze" + Rebirth 10:
+   bleibt 20.
+11. Welle A: Das Team-Fenster zeigt noch die Glück-Pille "Glück-Bonus deiner Begleiter" (`luckBonus`, jetzt 0) und die
+   Zieh-UI eine Zeile "Begleiter +0" (UI-Agent: auf `coinsPerSecond` bzw. weglassen umstellen).

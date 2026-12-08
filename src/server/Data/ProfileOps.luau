@@ -15,6 +15,7 @@
 	"locked", "duplicate", "insufficientFunds", "tooMany", "alreadyClaimed", "notPremium",
 	"alreadyFossilized", "levelTooLow", "limitReached", "noStock", "pendingLimit".
 	Rebirth (07.12.2026): "stale", "maxReached", "capNotReached", "worldLocked".
+	Münzen (08.12.2026): "insufficientCoins".
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -42,8 +43,11 @@ export type ExchangeRequest = {
 	remove: { string }?, -- uids, die verbraucht werden
 	spend: number?, -- Zweitwährung, die abgezogen wird
 	earn: number?, -- Zweitwährung, die gutgeschrieben wird
+	earnCoins: number?, -- Münzen-Wirtschaft 08.12.2026: Münzen, die gutgeschrieben werden (Verkauf)
+	spendCoins: number?, -- Münzen-Wirtschaft 08.12.2026: Münzen, die abgezogen werden (z. B. Packs, Welle B)
 	add: { DinoSpec }?, -- neue Dinos
 	allowLocked: boolean?, -- true: auch vom Spieler geschützte Dinos entfernen
+	reason: string?, -- Münzen-Wirtschaft 08.12.2026: Grund für Data.CoinsChanged (z. B. "sell"), nur Anzeige
 }
 
 export type BattleOptions = {
@@ -350,6 +354,9 @@ function ProfileOps.exchange(
 	local addSpecs: { any } = request.add or {}
 	local spend: number = if request.spend == nil then 0 else request.spend
 	local earn: number = if request.earn == nil then 0 else request.earn
+	-- Münzen-Wirtschaft 08.12.2026: Münzen im selben unteilbaren Schritt
+	local earnCoins: number = if request.earnCoins == nil then 0 else request.earnCoins
+	local spendCoins: number = if request.spendCoins == nil then 0 else request.spendCoins
 	local allowLocked = request.allowLocked == true
 
 	-- 1. Prüfen
@@ -369,6 +376,12 @@ function ProfileOps.exchange(
 	end
 	if profile.currency < spend then
 		return false, "insufficientFunds", nil, nil
+	end
+	if not Util.isInteger(earnCoins) or earnCoins < 0 or not Util.isInteger(spendCoins) or spendCoins < 0 then
+		return false, "invalidAmount", nil, nil
+	end
+	if (tonumber(profile.coins) or 0) < spendCoins then
+		return false, "insufficientCoins", nil, nil
 	end
 
 	if type(addSpecs) ~= "table" or not Util.isArray(addSpecs) then
@@ -394,6 +407,9 @@ function ProfileOps.exchange(
 		deleteDino(profile, uid)
 	end
 	profile.currency = math.min(profile.currency - spend + earn, Config.MaxCurrency)
+	if earnCoins ~= 0 or spendCoins ~= 0 then
+		profile.coins = math.min((tonumber(profile.coins) or 0) - spendCoins + earnCoins, Config.MaxCoins)
+	end
 
 	local uids: { string } = {}
 	local isNew: { boolean } = {}
@@ -527,6 +543,55 @@ function ProfileOps.spendCurrency(profile: Profile, amount: any): (boolean, stri
 	end
 	profile.currency -= amount
 	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Münzen (Hauptwährung, Münzen-Wirtschaft 08.12.2026)
+---------------------------------------------------------------------------
+
+--- Schreibt Münzen gut (ganze Zahl >= 0; höchstens bis MaxCoins). Rückgabe: (true, nil, neuer Stand).
+function ProfileOps.addCoins(profile: Profile, amount: any): (boolean, string?, number?)
+	if not Util.isInteger(amount) or amount < 0 then
+		return false, "invalidAmount", nil
+	end
+	local balance = math.min((tonumber(profile.coins) or 0) + amount, Config.MaxCoins)
+	profile.coins = balance
+	return true, nil, balance
+end
+
+--- Zieht Münzen ab. Bei zu wenig Guthaben: (false, "insufficientCoins"), nichts wird geändert. Wird nie negativ.
+function ProfileOps.spendCoins(profile: Profile, amount: any): (boolean, string?, number?)
+	if not Util.isInteger(amount) or amount < 0 then
+		return false, "invalidAmount", nil
+	end
+	local current = tonumber(profile.coins) or 0
+	if current < amount then
+		return false, "insufficientCoins", nil
+	end
+	profile.coins = current - amount
+	return true, nil, profile.coins
+end
+
+--- Setzt oder löscht eine dauerhafte Freischaltung (profile.unlocks[key], kein Gamepass-Besitz).
+--- Rückgabe: (true, nil, neu) – neu = true, wenn die Freischaltung vorher fehlte.
+function ProfileOps.setUnlock(profile: Profile, key: any, value: any): (boolean, string?, boolean?)
+	if not Util.isIdString(key, Config.MaxIdLength) or type(value) ~= "boolean" then
+		return false, "invalidArgument", nil
+	end
+	if type(profile.unlocks) ~= "table" then
+		profile.unlocks = {}
+	end
+	local unlocks = profile.unlocks
+	local had = unlocks[key] == true
+	if value then
+		if not had and Util.countKeys(unlocks) >= Config.MaxUnlocks then
+			return false, "tooMany", nil
+		end
+		unlocks[key] = true
+	else
+		unlocks[key] = nil
+	end
+	return true, nil, value and not had
 end
 
 ---------------------------------------------------------------------------
@@ -1023,6 +1088,8 @@ export type RebirthSpec = {
 export type RebirthResult = {
 	count: number,
 	price: number,
+	--- Münzen-Wirtschaft 08.12.2026: Münzen vor dem Rebirth (danach 0).
+	coinsLost: number,
 	--- Anzahl gelöschter Dinos.
 	removed: number,
 	--- true, wenn die Trophäe neu vergeben wurde.
@@ -1036,7 +1103,9 @@ export type RebirthResult = {
 	Rebirth des ganzen Kontos in EINEM Schritt (erst alles prüfen, dann alles ändern, wartet nie).
 	Löscht ALLE Dinos (auch geschützte, gekaufte und Secret-Dinos) samt Team, Begleitern und Park,
 	setzt Glücks-Siege, Siegesserie und Welten zurück, zieht den Preis ab und erhöht rebirth.count.
-	Unberührt: Lexikon, Trophäen, Fossil-Trophäen, Statistiken, Saison-Pass, Tränke, Plätze, Briefkasten (mailbox).
+	Münzen-Wirtschaft 08.12.2026: setzt die Münzen (coins) auf 0.
+	Unberührt: Lexikon, Trophäen, Fossil-Trophäen, Statistiken, Saison-Pass, Tränke, Plätze, Briefkasten (mailbox),
+	Freischaltungen (unlocks).
 	Abgelehnt (ohne Änderung), solange ein Handel vorbereitet ist oder ein Dino in einem Handel steckt.
 ]]
 function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean, string?, RebirthResult?)
@@ -1146,6 +1215,7 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 
 	-- ===== Ab hier nur noch Zuweisungen (nichts kann mehr scheitern) =====
 	local removed = ProfileOps.getDinoCount(profile)
+	local coinsLost = tonumber(profile.coins) or 0
 	-- Tabellen leeren statt ersetzen: andere Dienste behalten gültige Verweise.
 	table.clear(profile.dinos)
 	dinoCounts[profile] = 0
@@ -1186,6 +1256,8 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	table.insert(profile.worlds.unlocked, spec.startWorld) -- Start-Etappe (Worlds.startStage)
 
 	profile.currency -= price
+	-- Münzen-Wirtschaft 08.12.2026 (Designer): Münzen auf 0 wie alle Dinos. Fossilien bleiben (minus Preis).
+	profile.coins = 0
 	record.count = newCount
 	record.lastAt = now
 	record.spent = math.min(record.spent + price, Config.MaxSafeInteger)
@@ -1206,6 +1278,7 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	return true, nil, {
 		count = newCount,
 		price = price,
+		coinsLost = coinsLost,
 		removed = removed,
 		trophyNew = trophyId ~= nil,
 		giftsReturned = returnedCount - returnLost,

@@ -17,7 +17,7 @@
 	  Luck2x / Luck3x   -> Luck.gamepassMultipliers (höchster zählt)
 	  InventorySlots    -> Draw.inventory.gamepassExtraSlots
 	  TripleOpen/AutoOpen/FastOpen -> Draw.luau
-	  CompanionSlotsN   -> Companions.tiers
+	  CompanionSlotsN   -> Companions.tiers (Pet-Plätze; Pets geben Münzen, Economy.coins.petIncome)
 	  DoubleFossils / DoubleXp / PlaytimeDouble / RebirthDiscount -> Monetization.passEffects
 	  Glückstränke      -> grant.potionId (Faktor: Luck.potionTiers), grant.seconds
 	  Max-Glück         -> Luck.maxLuck, grant.seconds
@@ -145,8 +145,8 @@ local gamepasses: { GamepassDef } = {
 	{
 		key = "CompanionSlots5",
 		id = 0,
-		displayName = "5 Begleiter-Slots",
-		description = "Nimm 5 Begleiter gleichzeitig mit.",
+		displayName = "5 Pet-Plätze",
+		description = "Nimm 5 Pets gleichzeitig mit. Jedes Pet bringt dir Münzen pro Sekunde.",
 		priceRobux = 99,
 		tab = "passes",
 		order = 50,
@@ -154,8 +154,8 @@ local gamepasses: { GamepassDef } = {
 	{
 		key = "CompanionSlots10",
 		id = 0,
-		displayName = "10 Begleiter-Slots",
-		description = "Nimm 10 Begleiter gleichzeitig mit.",
+		displayName = "10 Pet-Plätze",
+		description = "Nimm 10 Pets gleichzeitig mit. Jedes Pet bringt dir Münzen pro Sekunde.",
 		priceRobux = 249,
 		tab = "passes",
 		order = 51,
@@ -163,8 +163,8 @@ local gamepasses: { GamepassDef } = {
 	{
 		key = "CompanionSlots20",
 		id = 0,
-		displayName = "20 Begleiter-Slots",
-		description = "Nimm 20 Begleiter gleichzeitig mit.",
+		displayName = "20 Pet-Plätze",
+		description = "Nimm 20 Pets gleichzeitig mit. Jedes Pet bringt dir Münzen pro Sekunde.",
 		priceRobux = 499,
 		tab = "passes",
 		order = 52,
@@ -421,7 +421,7 @@ Monetization.ownershipCheck = {
 	recheckSeconds = 60, -- gescheiterte Abfragen später erneut versuchen
 	maxRechecks = 5,
 	--- Fehler-Runde 07.12.2026 (Sicherheit S1): Nach einem Gamepass-Kauf im Spiel fragt der Server Roblox
-	--- nach so vielen Sekunden (nacheinander) erneut, bevor Inventar-/Begleiter-Plätze gutgeschrieben werden.
+	--- nach so vielen Sekunden (nacheinander) erneut, bevor Inventar-/Pet-Plätze gutgeschrieben werden.
 	purchaseVerifyDelays = { 3, 15, 60, 180 },
 }
 
@@ -436,7 +436,7 @@ Monetization.oddsConfirmWindowSeconds = 600
 ---   serverLuck     Chancen jetzt und mit Server-Glück (gilt für alle im Server)
 ---   meteorNuke     Chancen jetzt und mit Max-Glück (Käufer), Hinweis auf ×2 für alle anderen
 ---   moreDraws      gleiche Chancen, nur mehr bzw. schnellere Züge
----   companions     gleiche Chancen; mehr Begleiter geben erst nach dem Ausrüsten Glück
+---   companions     gleiche Chancen; Pets (Pet-Plätze) geben seit Welle A 08.12.2026 nur Münzen, kein Glück
 ---   packs          Chancen aller Packs (Zweitwährung kauft Packs mit Zufallsinhalt)
 ---   playtime       Spielzeit-Belohnungen ×2: Zufalls-Dinos fester Seltenheit (Arten gleich verteilt)
 ---   seasonPass     Pack-Chancen und Chancen mit Glückstrank (Premium-Belohnungen)

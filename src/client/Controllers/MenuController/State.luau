@@ -8,9 +8,12 @@
 
 	Schlüssel (State.get / State.on):
 	    inventory     Schnappschuss von Inventory.GetInventory / Inventory.Update (dinos, slots, used, free, full, currency ...)
+	    coins         Münzen (Hauptwährung, 08.12.2026): Zahl aus Inventory.Coins und dem Inventar-Schnappschuss.
+	                  Nur Anzeige, der Server entscheidet. State.getCoins() -> (Menge, Name)
+	    coinsDelta    { coins, delta, reason } bei jeder Gutschrift/Ausgabe (reason "sell", "battle", "pet", "rebirth" ...)
 	    team          { uid, ... } in Kampf-Reihenfolge (Battle.GetState / Battle.SetTeam)
 	    teamStatus    { ok = boolean, code = string?, message = string? }
-	    companions    { slots, maxSlots, uids, luckBonus } (Companion.State)
+	    companions    { slots, maxSlots, uids, luckBonus = 0, coinsPerSecond, petIncome, earning, tickSeconds, ... } (Companion.State)
 	    luck          Glück-Aufschlüsselung (Draw.GetLuck / Draw.LuckUpdate)
 	    monetization  status von Monetization.GetStatus / StatusChanged
 	    season        state von SeasonPass.GetState / State
@@ -113,6 +116,35 @@ function State.getCurrency(): (number, string)
 	return 0, "Fossilien"
 end
 
+--- Münzen-Wirtschaft 08.12.2026: Münzen (Menge, Name).
+local coinsName = "Münzen"
+function State.getCoins(): (number, string)
+	return tonumber(values.coins) or 0, coinsName
+end
+
+--- Übernimmt einen Münzstand vom Server (Inventory.Coins oder Schnappschuss). "coins" (Zahl) meldet nur echte
+--- Änderungen; "coinsDelta" ({ coins, delta, reason }) jede Gutschrift/Ausgabe (für schwebende Zahlen).
+local function applyCoins(payload: any)
+	if type(payload) ~= "table" or type(payload.coins) ~= "number" or payload.coins ~= payload.coins then
+		return
+	end
+	if type(payload.coinsName) == "string" then
+		coinsName = payload.coinsName
+	end
+	local delta = tonumber(payload.delta) or 0
+	if values.coins ~= payload.coins then
+		State.set("coins", payload.coins)
+	end
+	if delta ~= 0 then
+		State.set("coinsDelta", {
+			coins = payload.coins,
+			delta = delta,
+			reason = if type(payload.reason) == "string" then payload.reason else "sync",
+		})
+	end
+end
+State.applyCoins = applyCoins
+
 local teamRefreshQueued = false
 
 local function setInventory(snapshot: any)
@@ -126,6 +158,10 @@ local function setInventory(snapshot: any)
 		end
 	end
 	State.set("inventory", snapshot)
+	-- Münzen-Wirtschaft 08.12.2026: der Schnappschuss bringt den Münzstand mit
+	if type(snapshot.coins) == "number" then
+		applyCoins({ coins = snapshot.coins, delta = 0, reason = "sync", coinsName = snapshot.coinsName })
+	end
 
 	-- Team-Liste nur neu holen, wenn der Schnappschuss etwas anderes sagt als unsere Liste.
 	local team: { string } = values.team or {}
@@ -175,7 +211,7 @@ function State.refreshInventory(): boolean
 end
 
 ---------------------------------------------------------------------------
--- Team, Begleiter, Glück, Käufe, Saison
+-- Team, Pets, Glück, Käufe, Saison
 ---------------------------------------------------------------------------
 
 local function applyTeam(response: any)
@@ -394,6 +430,7 @@ function State.start()
 	Remotes.listen("Inventory", "Update", function(snapshot: any)
 		setInventory(snapshot)
 	end)
+	Remotes.listen("Inventory", "Coins", applyCoins) -- Münzen-Wirtschaft 08.12.2026
 	Remotes.listen("Companion", "State", function(state: any)
 		if type(state) == "table" then
 			State.set("companions", state)
@@ -417,7 +454,7 @@ function State.start()
 		lastRefresh.team = nil
 		return State.refreshTeam()
 	end)
-	retry("Begleiter", function()
+	retry("Pets", function()
 		lastRefresh.companions = nil
 		return State.refreshCompanions()
 	end)

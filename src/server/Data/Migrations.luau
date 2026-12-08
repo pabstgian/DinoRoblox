@@ -146,6 +146,21 @@ local function sanitize(data: any, notes: { string })
 	data.companionSlots =
 		clampInteger(data.companionSlots, 0, Config.MaxCompanionSlots, Config.DefaultCompanionSlots)
 	data.currency = clampInteger(data.currency, 0, Config.MaxCurrency, 0)
+	-- Münzen-Wirtschaft 08.12.2026 (ältere Profile bekommen coins = 0 und unlocks = {} per reconcile).
+	data.coins = clampInteger(data.coins, 0, Config.MaxCoins, 0)
+	do
+		local unlocks: { [string]: boolean } = {}
+		local count = 0
+		if type(data.unlocks) == "table" then
+			for key, value in data.unlocks do
+				if count < Config.MaxUnlocks and Util.isIdString(key, Config.MaxIdLength) and value == true then
+					unlocks[key] = true
+					count += 1
+				end
+			end
+		end
+		data.unlocks = unlocks
+	end
 
 	local battle = data.battle
 	battle.wins = clampInteger(battle.wins, 0, Config.MaxSafeInteger, 0)
@@ -213,6 +228,9 @@ local function sanitize(data: any, notes: { string })
 		playtime.day = clampInteger(playtime.day, 0, Config.MaxSafeInteger, 0)
 		playtime.seconds = clampInteger(playtime.seconds, 0, Config.MaxSafeInteger, 0)
 		playtime.claimed = cleanNumberList(playtime.claimed, 1440) -- minutes-Werte, höchstens ein Tag
+		-- Münzen-Wirtschaft 08.12.2026: Spielzeit über alle Tage. Enthält die Sekunden des laufenden Tages,
+		-- darum nie kleiner als seconds (ältere Profile starten so mit den Sekunden des Tages).
+		playtime.total = math.max(clampInteger(playtime.total, 0, Config.MaxSafeInteger, 0), playtime.seconds)
 
 		local mailboxMax = 50 -- Ersatz, falls Config/PlaytimeRewards fehlt
 		local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")

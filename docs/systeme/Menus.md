@@ -89,6 +89,36 @@ Kit.button({ parent = win.content, text = "Los", style = "primary", onClick = fu
 win.open()
 ```
 
+### 2a. Stil-Regeln (UI-Stil-Runde 08.12.2026, Roblox-Stil)
+
+Designer: "UI sehr simpel, schön und robloxartig". Eigene Umsetzung im Stil von Roblox-Simulator-/RNG-Spielen, nichts kopiert.
+Der Grundstil sitzt zentral in `Theme.luau` und `Kit.luau`; alle Fenster ziehen automatisch mit.
+
+| Regel | Umsetzung |
+|---|---|
+| Farben | kräftiges Blau (`window`, `header` Titel-Band), gelber Haupt-Knopf `accent`, dunkler Rand `outline` (12,16,38). Neue Farben nur in Theme |
+| Schrift | Titel und grosse Zahlen `Theme.font.title` (FredokaOne), Text `Theme.font.bold`/`regular` (GothamBold). Weisse Schrift mit dunklem Rand |
+| Text-Rand | `Kit.new` gibt fetter, heller Schrift ab 15 px automatisch einen UIStroke "Contextual" (`Theme.textStroke`); mit Rahmen-UIStroke am selben Objekt den alten TextStroke. Abschalten: `textStroke = false` |
+| Knöpfe | `Kit.button`: runde Ecken, Rand 3 (`Theme.strokeWidth.button`), Verlauf (`Theme.gradients.button`), FredokaOne, federt bei Hover/Drücken (`Kit.bounce`, UIScale "PressScale"; auf dem Handy nur Drücken). Mindestens 44 virtuelle px |
+| Fenster | `Kit.window`: Titel-Band mit Icon (`icon`), grosses rotes X, Rand 4, Pop-in (UIScale 0,6 -> 1, Back) |
+| Icons | `Config/UiIcons.luau`: `assetIds` (leer = Platzhalter für Bild-IDs) und `emoji` (Ersatz). `Theme.icon(name)`, `Theme.emoji(name)`, `Kit.icon` |
+| Seltenheit | Farben aus `Config.Rarities`; Karten mit Seltenheits-Verlauf, dicker Rahmen; ab Legendär Glanz (`Theme.rarityGlow`, `Kit.shine`: drehender Lichtstreifen am Rahmen), Secret Regenbogen |
+| Animation | `Kit.popIn`, `Kit.bounce`, `Kit.pulse` (z. B. "abholbar"), `Kit.confetti` (Konfetti + Funkeln, seltene Züge, Sieg) |
+| HUD | links senkrechte Leiste mit runden Menü-Knöpfen (`Kit.iconButton`), oben Pillen (`Kit.statPill`: Fossilien, Münzen, Glück, Rebirth, Plätze), rechts Spielzeit (bis 42 % Höhe) und Boosts (ab 45 %), unten Mitte nur Ziehen und Kampf |
+| Weniger Text | grosse Zahlen, kurze Beschriftungen, Erklärungen in Tooltips |
+| Handy | alles über den Kit-UIScale; `IgnoreGuiInset` bleibt false (Roblox-Leiste und Safe-Area frei) |
+
+Neue Kit-Funktionen: `Kit.icon`, `Kit.iconButton{icon, text, color, size, round, onClick}` (`setBadge`, `setText`),
+`Kit.statPill{icon, text, color, width, plus, onPlus, onClick}` (`setText`, `setColor`, `setTextColor`, `setIcon`),
+`Kit.bounce`, `Kit.popIn`, `Kit.pulse`, `Kit.shine`, `Kit.confetti`, `Kit.outline`, `Kit.gradient`, `Kit.topInset`;
+neue `Kit.new`-Schlüssel `gradient`, `textStroke`; `Kit.button` mit `icon`, `round`, `font`; `Kit.window` mit `icon`, `color`;
+`Kit.tabs`-Einträge mit `icon`; `Kit.label` mit `title`, `font`, `outline`. Zieh- und Kampf-UI übernehmen Farben und Schrift
+über ihre `Settings.luau` (`THEME_MAP`) aus dem Theme.
+
+**Bilder ohne Studio:** `tools/uiview/` zeichnet die Bildschirme aus dem Code nach (Python/Pillow, Lobby-Hintergrund aus
+`tools/lobbyview`). Aufruf und Aufbau: Kopf von `tools/uiview/uiview.py`; je Bildschirm eine Beschreibung in
+`tools/uiview/screens/`. Ändert sich ein Fenster-Layout im Luau-Code, die passende Beschreibung nachziehen.
+
 ## 3. MenuController (öffentliche Funktionen, alle mit Punkt)
 
 | Funktion | Zweck |

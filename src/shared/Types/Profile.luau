@@ -160,6 +160,10 @@ export type Playtime = {
 	seconds: number,
 	--- Abgeholte Belohnungen des Tages (Liste der `minutes`-Werte aus Config.PlaytimeRewards.rewards).
 	claimed: { number },
+	--- Münzen-Wirtschaft 08.12.2026: aktive Spielsekunden über ALLE Tage zusammen (setzt sich nie zurück, auch
+	--- nicht beim Rebirth). Für einmalige Meilensteine (Config.PlaytimeRewards.milestones, z. B. Auto-Ziehen nach
+	--- 60 Min.). Zählt erst ab diesem Stand; ältere Profile starten mit den Sekunden des laufenden Tages.
+	total: number,
 }
 
 --- Eintrag im Abhol-Fach (Belohnungen, die noch nicht ausgeliefert sind). Gleichartige Einträge werden
@@ -226,8 +230,15 @@ export type Profile = {
 	lexicon: Lexicon,
 	battle: BattleRecord,
 
-	--- Zweitwährung (ganze Zahl, nie negativ).
+	--- Zweitwährung "Fossilien" (ganze Zahl, nie negativ). Labor, Rebirth, Spezial-Packs. Bleibt beim Rebirth.
 	currency: number,
+	--- Münzen-Wirtschaft 08.12.2026: Hauptwährung "Münzen" (ganze Zahl, nie negativ). Aus Verkauf, Kämpfen und
+	--- Pets. Nur über Data.addCoins/spendCoins ändern. Der Rebirth setzt sie auf 0 (wie alle Dinos).
+	coins: number,
+	--- Münzen-Wirtschaft 08.12.2026: dauerhaft freigeschaltete Wirkungen, die KEIN Gamepass-Besitz sind
+	--- (Schlüssel -> true). "AutoOpen" = Auto-Ziehen gratis nach 60 Min. Spielzeit (PlaytimeService).
+	--- Bleiben beim Rebirth. Nur über Data.setUnlock ändern.
+	unlocks: { [string]: boolean },
 
 	seasonPass: SeasonPass,
 	--- Tränke: Trank-ID (z. B. "Luck") -> Zustand.
@@ -314,6 +325,9 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 		},
 
 		currency = 0,
+		-- Münzen-Wirtschaft 08.12.2026: neue Felder mit Standardwert (reconcile ergänzt sie, keine neue Version).
+		coins = 0,
+		unlocks = {},
 
 		seasonPass = {
 			seasonId = "",
@@ -354,6 +368,7 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 			day = 0,
 			seconds = 0,
 			claimed = {},
+			total = 0, -- Münzen-Wirtschaft 08.12.2026: Spielzeit über alle Tage
 		},
 		mailbox = {},
 

@@ -27,6 +27,7 @@ local Config = require(script.DataConfig)
 local Migrations = require(script.Migrations)
 local ProfileOps = require(script.ProfileOps)
 local Sessions = require(script.Sessions)
+local Signal = require(script.Signal)
 local Store = require(script.Store)
 local Trade = require(script.Trade)
 
@@ -58,12 +59,24 @@ Data.ProfileReleasing = Sessions.ProfileReleasing
 --- Fire(player, what): das Profil wurde geändert. `what` nennt den Bereich: "dinos", "currency",
 --- "team", "companions", "park", "lexicon", "battle", "seasonPass", "potions", "receipt",
 --- "settings", "tutorial", "stats", "trophies", "inventory", "trade", "update",
---- "rebirth", "worlds" (Rebirth/Welten 07.12.2026).
+--- "rebirth", "worlds" (Rebirth/Welten 07.12.2026), "coins", "unlocks" (Münzen-Wirtschaft 08.12.2026).
 Data.ProfileChanged = Sessions.ProfileChanged
+--- Münzen-Wirtschaft 08.12.2026. Fire(player, newBalance, delta, reason): die Münzen haben sich geändert
+--- (delta < 0 = ausgegeben; Rebirth: auf 0). InventoryService schickt daraufhin `Inventory.Coins` an den Client.
+--- reason: Text des Aufrufers ("sell", "battle", "pet", "rebirth" ...), nur für Anzeige und Logs.
+Data.CoinsChanged = Signal.new()
 
 ---------------------------------------------------------------------------
 -- Interne Helfer
 ---------------------------------------------------------------------------
+
+--- Grund einer Münz-Änderung (kurzer Text), sonst "unknown".
+local function readReason(reason: any): string
+	if type(reason) == "string" and #reason > 0 and #reason <= Config.MaxIdLength then
+		return reason
+	end
+	return "unknown"
+end
 
 local function getActive(player: Player): Session?
 	if typeof(player) ~= "Instance" then
@@ -292,12 +305,20 @@ function Data.exchange(player: Player, request: ExchangeRequest): (boolean, stri
 	if session == nil then
 		return false, "notLoaded", nil, nil
 	end
+	local coinsBefore = tonumber(session.profile.coins) or 0
 	local ok, err, uids, isNew = ProfileOps.exchange(session.profile, request, os.time())
 	if not ok then
 		return false, err, nil, nil
 	end
 	Sessions.touch(session, "dinos")
 	Sessions.touch(session, "currency")
+	-- Münzen-Wirtschaft 08.12.2026: earnCoins/spendCoins im selben Schritt (Verkauf in Münzen)
+	local coinsAfter = tonumber(session.profile.coins) or 0
+	if coinsAfter ~= coinsBefore then
+		Sessions.touch(session, "coins")
+		local reason = if type(request) == "table" and type(request.reason) == "string" then request.reason else "exchange"
+		Data.CoinsChanged:Fire(player, coinsAfter, coinsAfter - coinsBefore, readReason(reason))
+	end
 	return true, nil, uids, isNew
 end
 
@@ -347,6 +368,103 @@ end
 --- Zieht Währung ab. Bei zu wenig Guthaben: (false, "insufficientFunds"), nichts wird geändert.
 function Data.spendCurrency(player: Player, amount: number): (boolean, string?)
 	return mutate(player, "currency", ProfileOps.spendCurrency, amount)
+end
+
+---------------------------------------------------------------------------
+-- Münzen (Hauptwährung, Münzen-Wirtschaft 08.12.2026)
+---------------------------------------------------------------------------
+
+--- Münzen müssen ganze Zahlen sein: Bruchteile (z. B. Pet-Einkommen pro Takt) sammelt der Aufrufer selbst.
+local function readCoinAmount(amount: any): number?
+	if type(amount) ~= "number" or amount ~= amount or amount < 0 or amount == math.huge then
+		return nil
+	end
+	return math.floor(amount)
+end
+
+--- Aktueller Münzstand (0 ohne geladenes Profil).
+function Data.getCoins(player: Player): number
+	local session = getActive(player)
+	if session == nil then
+		return 0
+	end
+	return tonumber(session.profile.coins) or 0
+end
+
+--[[
+	Schreibt Münzen gut (wartet nie). `amount` >= 0, Bruchteile werden abgerundet. Höchststand Config.MaxCoins.
+	Rückgabe: (neuer Stand, Fehlercode?). Bei Fehler ("notLoaded", "invalidAmount") ist nichts geändert und der
+	erste Wert der unveränderte Stand (0 ohne Profil). Nie vom Client übernommene Beträge übergeben.
+
+	    local coins = Data.addCoins(player, 25, "pet")
+]]
+function Data.addCoins(player: Player, amount: number, reason: string?): (number, string?)
+	local session = getActive(player)
+	if session == nil then
+		return 0, "notLoaded"
+	end
+	local whole = readCoinAmount(amount)
+	if whole == nil then
+		return tonumber(session.profile.coins) or 0, "invalidAmount"
+	end
+	if whole == 0 then
+		return tonumber(session.profile.coins) or 0, nil
+	end
+	local before = tonumber(session.profile.coins) or 0
+	local ok, err, balance = ProfileOps.addCoins(session.profile, whole)
+	if not ok or balance == nil then
+		return before, err or "failed"
+	end
+	Sessions.touch(session, "coins")
+	if balance ~= before then
+		Data.CoinsChanged:Fire(player, balance, balance - before, readReason(reason))
+	end
+	return balance, nil
+end
+
+--[[
+	Zieht Münzen ab (wartet nie). Rückgabe: (true) oder (false, Fehlercode: "notLoaded", "invalidAmount",
+	"insufficientCoins"). Bei zu wenig Guthaben ist nichts geändert.
+]]
+function Data.spendCoins(player: Player, amount: number, reason: string?): (boolean, string?)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded"
+	end
+	if type(amount) ~= "number" or amount ~= amount or amount < 0 or amount == math.huge or amount % 1 ~= 0 then
+		return false, "invalidAmount"
+	end
+	if amount == 0 then
+		return true, nil
+	end
+	local before = tonumber(session.profile.coins) or 0
+	local ok, err, balance = ProfileOps.spendCoins(session.profile, amount)
+	if not ok or balance == nil then
+		return false, err or "failed"
+	end
+	Sessions.touch(session, "coins")
+	Data.CoinsChanged:Fire(player, balance, balance - before, readReason(reason))
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Freischaltungen (kein Gamepass-Besitz, Münzen-Wirtschaft 08.12.2026)
+---------------------------------------------------------------------------
+
+--- true, wenn die dauerhafte Freischaltung `key` im Profil steht (z. B. "AutoOpen" nach 60 Min. Spielzeit).
+function Data.hasUnlock(player: Player, key: string): boolean
+	local session = getActive(player)
+	if session == nil then
+		return false
+	end
+	local unlocks = session.profile.unlocks
+	return type(unlocks) == "table" and unlocks[key] == true
+end
+
+--- Setzt oder löscht eine Freischaltung. Rückgabe: (true, nil, neu) oder (false, Fehlercode).
+--- ProfileChanged feuert mit "unlocks".
+function Data.setUnlock(player: Player, key: string, value: boolean): (boolean, string?, boolean?)
+	return mutate(player, "unlocks", ProfileOps.setUnlock, key, value)
 end
 
 ---------------------------------------------------------------------------
@@ -650,8 +768,9 @@ end
 
 	Fehlercodes: notLoaded, inTrade (auch laufender Handel), stale, maxReached, capNotReached, worldLocked,
 	insufficientFunds, invalidArgument. Bei Fehler ist NICHTS geändert.
-	ProfileChanged feuert danach für: dinos, team, companions, park, battle, currency, rebirth, worlds,
-	stats, trophies (Begleiter-, Park- und Inventar-Anzeigen bauen sich darüber ab).
+	ProfileChanged feuert danach für: dinos, team, companions, park, battle, currency, coins, rebirth, worlds,
+	stats, trophies, mailbox (Begleiter-, Park- und Inventar-Anzeigen bauen sich darüber ab).
+	Münzen-Wirtschaft 08.12.2026: setzt die Münzen auf 0 (CoinsChanged mit reason "rebirth"); Fossilien bleiben.
 ]]
 function Data.rebirth(player: Player, spec: RebirthSpec): (boolean, string?, RebirthResult?)
 	local session = getActive(player)
@@ -665,8 +784,12 @@ function Data.rebirth(player: Player, spec: RebirthSpec): (boolean, string?, Reb
 	if not ok then
 		return false, err, nil
 	end
-	for _, what in { "dinos", "team", "companions", "park", "battle", "currency", "rebirth", "worlds", "stats", "trophies", "mailbox" } do
+	for _, what in { "dinos", "team", "companions", "park", "battle", "currency", "coins", "rebirth", "worlds", "stats", "trophies", "mailbox" } do
 		Sessions.touch(session, what)
+	end
+	-- Münzen-Wirtschaft 08.12.2026: Münzen sind jetzt 0
+	if result ~= nil and result.coinsLost > 0 then
+		Data.CoinsChanged:Fire(player, 0, -result.coinsLost, "rebirth")
 	end
 	return true, nil, result
 end

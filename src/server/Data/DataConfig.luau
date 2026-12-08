@@ -169,6 +169,10 @@ local DataConfig = {
 	DefaultVictoryAnimation = fromShared("RoarShockwave", "Battle", "defaultVictoryAnimationId") :: string,
 
 	MaxCurrency = 1e15,
+	--- Münzen-Wirtschaft 08.12.2026: Höchststand der Münzen (profile.coins) und Höchstzahl freigeschalteter
+	--- Wirkungen (profile.unlocks).
+	MaxCoins = 1e15,
+	MaxUnlocks = 32,
 	--- Grösste Zahl, die noch als ganze Zahl gespeichert wird.
 	MaxSafeInteger = 9007199254740991,
 

@@ -238,6 +238,44 @@ Käufe). Doku: `docs/systeme/Rebirth.md`, Zahlen `docs/balancing.md` 17, Werte a
 - Offen: alles ungetestet in Studio (STUDIO-TEST-Marken); Vielspieler-Durchgänge 3–5 hängen am Preis; parallel lief
   ein UI-Stil-Agent im Client (gemischte Diffs in DrawUI/Menu-Dateien vor dem Commit gemeinsam prüfen).
 
+## Welle A: Pets (Designer-Entscheid 08.12.2026, Agent A2)
+
+Die 3 ausgerüsteten Dinos heissen „Pets“ (vorher „Begleiter“; Code-Namen bleiben). Sie geben nur noch Münzen (neue
+Hauptwährung, Münzen-Wirtschaft von A1), **kein Glück mehr**. Doku `docs/systeme/Companions.md` (5, 5a), Werte
+`docs/balancing.md` 18.6–18.9, `OPEN_VALUES.md` (Abschnitt „Welle A: Pets“), Vertrag `docs/SCHNITTSTELLEN.md`.
+- **Münzen/s** = Basis je Seltenheit (0,5 / 1 / 2,5 / 6 / 25 / 250 / 2'500) × Level (+2 %/Level) × Variante (bis ×12)
+  × Hybrid ×2 (`Economy.coins.petIncome`, Formel `Companions.getPetIncome`). Gutschrift auf dem Server alle 5 s über
+  `Data.addCoins(..., "pets")`, Server-Zeit, höchstens 15 s pro Gutschrift, nur wenn nicht AFK (PlaytimeService).
+- **Offline: nichts** (`offlineCap` 0, Hebel eingebaut). Begründung: Vorgabe „aktive Spielzeit“, Münzen verfallen beim
+  Rebirth, kein AFK-Farmen.
+- **4. Platz ab Rebirth 10** (`Companions.rebirthBonusSlots`), auch zusätzlich zur Pass-Stufe, höchstens 20.
+- **Gamepässe** „5/10/20 Pet-Plätze“: Texte neu, Wirkung Münzen; Chancen-Anzeige mit Hinweis und Münzen/s je Seltenheit.
+- **Glück:** `Luck.compute` ohne Begleiter-Glück (Felder bleiben 0), Welten-Glück nur Basis + Siege + Züge,
+  `CompanionService.getLuckBonus` = 0.
+- **Client:** `CompanionController/CoinFx.luau`: „+X Münzen/s“ über eigenen Pets, „Pausiert“ bei AFK, schwebende „+N“.
+- Offen: Studio-Test (Companions.md 8, Punkte 10 und 11); Team-Fenster und Zieh-UI zeigen noch Begleiter-Glück
+  (UI-Agent); Pass 20 + Rebirth 10 bleibt 20. `PlaytimeService.isAfk` von A1 ergänzt.
+
+## Welle A: Münzen-Wirtschaft (Designer-Entscheid 08.12.2026, Agent A1)
+
+Neue Hauptwährung **Münzen** (Profilfeld `coins`, `Data.addCoins/spendCoins/getCoins`, Signal `Data.CoinsChanged`).
+Fossilien bleiben Zweitwährung für Labor, Rebirth und Sonderpacks. Werte `docs/balancing.md` 18.1–18.5,
+`OPEN_VALUES.md` (Abschnitt „Welle A: Münzen-Wirtschaft“), Vertrag `docs/SCHNITTSTELLEN.md`.
+- **Verkauf in Münzen:** 5 / 20 / 80 / 300 / 2'500 / 50'000 / 1'000'000 je Seltenheit, Variante ×2 bis ×60, Hybrid ×2.
+  Keine Fossilien mehr aus dem Verkauf.
+- **Kämpfe:** Sieg 2'000 / Niederlage 500 / Raid 5'000 / Raid verloren 1'000 Münzen, mindestens 3 Min. (Sieg) bzw.
+  45 s (Niederlage) Pet-Einkommen. Fossilien 100 / 30 (vorher 2 / 0), Glück pro Sieg 1'000 (vorher 250).
+  Sim (Kurz): Eiszeit III nach 8 Min., 1. Rebirth nach 12 Min., Durchgänge 10–44 Min. bis Rebirth 10.
+- **Rebirth** setzt Münzen auf 0, Fossilien bleiben (Texte im Rebirth-Fenster).
+- **Auto-Ziehen gratis** nach 60 Min. aktiver Spielzeit über alle Tage (`playtime.total`): Profil-Flag
+  `unlocks.AutoOpen`, kein Gamepass; wird von selbst gesetzt und bleibt beim Rebirth.
+- **Client:** Remote `Inventory.Coins`, Client-State `coins` und `coinsDelta` (`MenuController/State`). Die Münzen-Pille
+  im HUD baut der UI-Agent.
+- `PlaytimeService.isAfk(player)` für das Pet-Einkommen (A2).
+- Offen: Studio-Test (STUDIO-TEST-Marken in PlaytimeService); keine Münzen-Senke bis Welle B (Packs für Münzen);
+  Auto-Ziehen-Pass im Shop ausblenden, wenn freigeschaltet (`Draw.State.autoOpenUnlocked`); Verkaufspreis im Client noch
+  mit Fossil-Zeichen; Gamepass „Doppelte Fossilien“ wirkt nur noch auf Kampf-Fossilien.
+
 ## Noch offen (Auswahl, Details in `docs/ABGLEICH.md` Teil C)
 
 - **Studio-Test** von allem (erste Priorität). Danach Handy-Leistung messen.

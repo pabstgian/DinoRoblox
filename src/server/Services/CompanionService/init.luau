@@ -1,26 +1,39 @@
 --!strict
 --[[
-	CompanionService – Begleiter ausrüsten/ablegen, Slots, Begleiter-Glück (Agent 21).
+	CompanionService – Pets (vorher "Begleiter") ausrüsten/ablegen, Plätze, Münzen-Einkommen (Agent 21, Welle A).
 
-	Begleiter laufen dem Spieler in der Lobby nach (Darstellung: Client, CompanionController)
-	und geben passiv Glück. Sie kämpfen nicht mit. Beschreibung: docs/systeme/Companions.md.
+	Pets laufen dem Spieler in der Lobby nach (Darstellung: Client, CompanionController) und geben
+	Münzen pro Sekunde, aber nur bei aktiver Spielzeit. Seit Welle A 08.12.2026 geben sie KEIN Glück mehr.
+	Sie kämpfen nicht mit. Beschreibung: docs/systeme/Companions.md.
 
 	Verträge (docs/SCHNITTSTELLEN.md):
-	    CompanionService.getLuckBonus(player): number   -- für DrawService (additiv zum Glück)
-	    CompanionService.getSlots(player): number       -- für die UI
+	    CompanionService.getCoinsPerSecond(player): number  -- Münzen/s aller Pets (gedeckelt), für UI/andere Dienste
+	    CompanionService.isEarning(player): boolean         -- false, solange der Spieler AFK ist
+	    CompanionService.getSlots(player): number           -- für die UI
+	    CompanionService.getLuckBonus(player): number       -- VERALTET, immer 0 (alte Aufrufer bleiben gültig)
+
+	Münzen (Welle A): Alle petIncome.tickSeconds schreibt der Server Münzen gut (Data.addCoins, Grund "pets").
+	Zeit = Server-Uhr (os.clock) seit der letzten Gutschrift, höchstens petIncome.maxElapsedSeconds pro
+	Gutschrift (Deckel gegen Ruckler/Zeitsprünge). Die Rate rechnet nur der Server aus dem Profil
+	(Config.Companions.getPetIncome); vom Client wird nichts angenommen. AFK (PlaytimeService) = keine Münzen.
+	Offline: petIncome.offlineCap (Standard 0 = nichts, Entscheid in docs/systeme/Companions.md).
 
 	Der Spielstand liegt in profile.companions (uids) und profile.companionSlots (Data-Dienst).
 	Dieser Dienst ändert beides NUR über Data.setCompanions / Data.setCompanionSlots.
 
-	Slots: 3 gratis, mit Gamepass 5/10/20 (Config.Companions.tiers). profile.companionSlots wird
-	nur ERHÖHT (nie automatisch gesenkt): so kann ein Fehler bei der Gamepass-Abfrage keine
-	Begleiter ablegen. Der Client kann Slots nicht beeinflussen; die Obergrenze erzwingt Data.
+	Plätze: 3 gratis, mit Gamepass 5/10/20 (Config.Companions.tiers), dazu Rebirth-Bonus (ab Rebirth 10 +1,
+	Config.Companions.rebirthBonusSlots). profile.companionSlots wird nur ERHÖHT (nie automatisch gesenkt):
+	so kann ein Fehler bei der Gamepass-Abfrage keine Pets ablegen. Der Client kann Plätze nicht
+	beeinflussen; die Obergrenze erzwingt Data.
 
 	Replikation an alle Clients (ohne Modelle):
 	    Player-Attribut "Companions" = "DinoId,Variante,Level[,F];DinoId,Variante,Level[,F];..." (F = fossilisiert)
 	    (keine uids). Der Client baut daraus die Modelle selbst.
 
-	Remotes (System "Companion"): siehe docs/systeme/Companions.md.
+	Spieler-Attribut "PetCoinsPerSecond" (Zahl, nur Anzeige): Münzen/s aller Pets, 0 solange AFK.
+
+	Remotes (System "Companion"): siehe docs/systeme/Companions.md. Neu (Welle A): "Income" (Server -> Besitzer)
+	nach jeder Gutschrift.
 ]]
 
 local Players = game:GetService("Players")
@@ -53,7 +66,6 @@ end
 local ProfileData = loadModule(ServerScriptService, "Server", "Data")
 
 local CompanionsConfig = Config.Companions
-local LuckConfig = Config.Luck
 
 ---------------------------------------------------------------------------
 -- Konstanten
@@ -61,8 +73,17 @@ local LuckConfig = Config.Luck
 
 local SYSTEM = "Companion"
 local ATTRIBUTE = "Companions"
+--- Welle A 08.12.2026: Münzen/s aller Pets (nur Anzeige, 0 solange AFK).
+local ATTR_RATE = "PetCoinsPerSecond"
 local MAX_UID_LENGTH = 64
 local HARD_MAX_SLOTS = 20
+--- Grund für Data.addCoins (Statistik/Log).
+local COIN_REASON = "pets"
+local COIN_REASON_OFFLINE = "petsOffline"
+--- Eigene Daten im Profil (Data.update): profile.extra.Pets = { lastSeen, rate } für das Offline-Einkommen.
+local EXTRA_KEY = "Pets"
+--- Takt der Einkommens-Schleife (Sekunden). Gutschrift selbst alle petIncome.tickSeconds.
+local LOOP_SECONDS = 1
 
 --- Texte für den Spieler (Deutsch), nach Fehlercode.
 local ERROR_TEXT: { [string]: string } = {
@@ -70,9 +91,9 @@ local ERROR_TEXT: { [string]: string } = {
 	notLoaded = "Dein Spielstand ist noch nicht geladen.",
 	notOwned = "Dieser Dino gehört dir nicht.",
 	inTrade = "Dieser Dino ist gerade im Handel.",
-	tooMany = "Alle Begleiter-Plätze sind belegt.",
-	noFreeSlot = "Alle Begleiter-Plätze sind belegt.",
-	duplicate = "Ein Dino kann nur einmal Begleiter sein.",
+	tooMany = "Alle Pet-Plätze sind belegt.",
+	noFreeSlot = "Alle Pet-Plätze sind belegt.",
+	duplicate = "Ein Dino kann nur einmal Pet sein.",
 	rateLimited = "Bitte warte kurz.",
 	error = "Das hat nicht geklappt. Versuche es nochmal.",
 }
@@ -84,10 +105,22 @@ local ERROR_TEXT: { [string]: string } = {
 local CompanionService = {}
 
 local stateRemote: RemoteEvent? = nil
+local incomeRemote: RemoteEvent? = nil
 --- Letzter an den Besitzer gesendeter Zustand (Text), um doppelte Sendungen zu sparen.
 local lastSignature: { [Player]: string } = {}
 
+--- Welle A 08.12.2026: Einkommen pro Spieler (nur Arbeitsspeicher, Server-Zeit os.clock).
+type IncomeState = {
+	lastCredit: number, -- os.clock() der letzten Gutschrift (oder des letzten Überspringens)
+	carry: number, -- Bruchteil einer Münze, der beim nächsten Mal mitzählt (0 <= carry < 1)
+	active: boolean, -- zuletzt gemessen: nicht AFK
+	rebirths: number, -- zuletzt gesehene Rebirth-Zahl (Bonusplatz-Haken)
+}
+local incomeStates: { [Player]: IncomeState } = {}
+local warnedNoCoins = false
+
 local monetizationCache: any = nil
+local playtimeCache: any = nil
 
 ---------------------------------------------------------------------------
 -- Hilfsfunktionen
@@ -105,14 +138,34 @@ local function rarityOf(dinoId: string): string?
 	end
 	if not rarityWarned[dinoId] then
 		rarityWarned[dinoId] = true
-		warn("[CompanionService] Keine Seltenheit für " .. tostring(dinoId) .. " – Begleiter-Glück 0")
+		warn("[CompanionService] Keine Seltenheit für " .. tostring(dinoId) .. " – Pet-Münzen 0")
 	end
 	return nil
 end
 
---- Begleiter-Glück eines Dinos (Seltenheit × Varianten-Faktor).
-local function luckOf(dino: any): number
-	return CompanionsConfig.getLuckFor(LuckConfig.companionLuck, rarityOf(dino.dinoId), dino.variant)
+--- Welle A 08.12.2026: Münzen pro Sekunde EINES Pets (Seltenheit, Level, Variante, Hybrid; nur Server-Daten).
+local function incomeOf(dino: any): number
+	return CompanionsConfig.getPetIncome(rarityOf(dino.dinoId), dino.variant, dino.level, dino.isHybrid == true)
+end
+
+--- Anzahl Rebirths aus dem Profil (0 ohne Eintrag).
+local function rebirthsOf(profile: any): number
+	local record = profile.rebirth
+	local count = if type(record) == "table" then record.count else nil
+	if type(count) ~= "number" or count ~= count or count < 0 then
+		return 0
+	end
+	return math.floor(count)
+end
+
+--- Werte des Pet-Einkommens (Economy.coins.petIncome) mit sicheren Standards.
+local function incomeNumber(key: string, default: number): number
+	local cfg = CompanionsConfig.getPetIncomeConfig()
+	local value = if cfg ~= nil then cfg[key] else nil
+	if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+		return default
+	end
+	return value
 end
 
 --- MonetizationService nur verzögert und geschützt laden (anderer Agent baut ihn gleichzeitig).
@@ -134,7 +187,48 @@ local function getMonetization(): any
 	return nil
 end
 
---- Slots nach Gamepass-Besitz (3, 5, 10 oder 20). Kann warten. Fehlt der Dienst: Standard.
+--- PlaytimeService nur verzögert und geschützt laden (AFK-Erkennung, gehört Agent A1).
+local function getPlaytime(): any
+	if playtimeCache ~= nil then
+		return playtimeCache
+	end
+	local ok, service = pcall(function()
+		local module = (script.Parent :: Instance):FindFirstChild("PlaytimeService")
+		if module == nil then
+			error("PlaytimeService fehlt")
+		end
+		return require(module :: ModuleScript)
+	end)
+	if ok and type(service) == "table" then
+		playtimeCache = service
+		return service
+	end
+	return nil
+end
+
+--- true, wenn der Spieler gerade aktiv spielt (nicht AFK). Quelle: PlaytimeService (Eingabe/Bewegung in den
+--- letzten PlaytimeRewards.afkSeconds). Fehlt der Dienst oder die Antwort: aktiv (STUDIO-TEST: AFK prüfen).
+local function measureActive(player: Player): boolean
+	local playtime = getPlaytime()
+	if playtime == nil then
+		return true
+	end
+	if type(playtime.isAfk) == "function" then
+		local ok, afk = pcall(playtime.isAfk, player)
+		if ok and type(afk) == "boolean" then
+			return not afk
+		end
+	end
+	if type(playtime.getState) == "function" then
+		local ok, state = pcall(playtime.getState, player)
+		if ok and type(state) == "table" and type(state.afk) == "boolean" then
+			return not state.afk
+		end
+	end
+	return true
+end
+
+--- Plätze nach Gamepass-Besitz (3, 5, 10 oder 20) plus Rebirth-Bonus. Kann warten. Fehlt der Dienst: Standard.
 local function computeMaxSlots(player: Player): number
 	local owned: { [string]: boolean } = {}
 	local service = getMonetization()
@@ -149,7 +243,10 @@ local function computeMaxSlots(player: Player): number
 			end
 		end
 	end
-	return CompanionsConfig.getMaxSlots(owned)
+	-- Welle A 08.12.2026: Rebirth-Bonusplatz (ab Rebirth 10). Profil erst NACH dem Warten lesen.
+	local profile = ProfileData.getProfile(player)
+	local rebirths = if profile ~= nil then rebirthsOf(profile) else 0
+	return CompanionsConfig.getMaxSlots(owned, rebirths)
 end
 
 --- Hebt profile.companionSlots auf den Gamepass-Stand an (nie senken). Kann warten.
@@ -185,23 +282,49 @@ local function buildPublicText(profile: any): string
 	return table.concat(parts, ";")
 end
 
-local function buildState(profile: any): { [string]: any }
+--- Welle A 08.12.2026: Münzen/s aller ausgerüsteten Pets (gedeckelt) und je Pet (Reihenfolge wie die uids).
+local function computeIncome(profile: any): (number, { number }, { string })
 	local uids: { string } = {}
+	local perPet: { number } = {}
+	local total = 0
 	local count = math.min(#profile.companions, profile.companionSlots)
-	local luck = 0
 	for i = 1, count do
 		local uid = profile.companions[i]
 		local dino = profile.dinos[uid]
 		if dino ~= nil then
+			local rate = incomeOf(dino)
 			uids[#uids + 1] = uid
-			luck += luckOf(dino)
+			perPet[#perPet + 1] = rate
+			total += rate
 		end
 	end
+	return CompanionsConfig.capPetIncome(total), perPet, uids
+end
+
+local function isActiveNow(player: Player): boolean
+	local st = incomeStates[player]
+	return st == nil or st.active
+end
+
+local function buildState(player: Player, profile: any): { [string]: any }
+	local total, perPet, uids = computeIncome(profile)
+	local rebirths = rebirthsOf(profile)
+	local nextBonus = CompanionsConfig.getNextRebirthBonus(rebirths)
 	return {
 		slots = profile.companionSlots,
 		maxSlots = HARD_MAX_SLOTS,
 		uids = uids,
-		luckBonus = math.min(luck, CompanionsConfig.maxLuckBonus),
+		-- Welle A 08.12.2026: Pets geben kein Glück mehr (Feld bleibt 0 für alte Anzeigen).
+		luckBonus = 0,
+		-- Münzen pro Sekunde (gesamt, gedeckelt) und je Pet in uid-Reihenfolge (ungedeckelt).
+		coinsPerSecond = total,
+		petIncome = perPet,
+		-- false = AFK, der Server schreibt gerade nichts gut ("Pausiert").
+		earning = isActiveNow(player),
+		tickSeconds = incomeNumber("tickSeconds", 5),
+		-- Rebirth-Bonusplätze: jetzt, und ab welcher Rebirth-Zahl der nächste kommt (nil = keiner mehr).
+		rebirthBonusSlots = CompanionsConfig.getRebirthBonusSlots(rebirths),
+		nextBonusRebirths = if nextBonus ~= nil then nextBonus.rebirths else nil,
 	}
 end
 
@@ -215,8 +338,22 @@ local function publish(player: Player)
 	if player:GetAttribute(ATTRIBUTE) ~= text then
 		player:SetAttribute(ATTRIBUTE, text)
 	end
-	local state = buildState(profile)
-	local signature = table.concat(state.uids, ",") .. "|" .. tostring(state.slots) .. "|" .. text
+	local state = buildState(player, profile)
+	local shownRate = if state.earning then state.coinsPerSecond else 0
+	if player:GetAttribute(ATTR_RATE) ~= shownRate then
+		player:SetAttribute(ATTR_RATE, shownRate)
+	end
+	local signature = table.concat(state.uids, ",")
+		.. "|"
+		.. tostring(state.slots)
+		.. "|"
+		.. text
+		.. "|"
+		.. tostring(state.coinsPerSecond)
+		.. "|"
+		.. tostring(state.earning)
+		.. "|"
+		.. tostring(state.rebirthBonusSlots)
 	if lastSignature[player] ~= signature then
 		lastSignature[player] = signature
 		if stateRemote ~= nil then
@@ -229,25 +366,29 @@ end
 -- Öffentliche Funktionen (Verträge)
 ---------------------------------------------------------------------------
 
---- Summe des Begleiter-Glücks (additiv zum Basisglück; Faktoren wie Serie, Gamepass,
---- Trank und Event multipliziert DrawService danach). 0 ohne Profil.
-function CompanionService.getLuckBonus(player: Player): number
+--- VERALTET seit Welle A 08.12.2026 (Designer-Entscheid): Pets geben kein Glück mehr. Immer 0, damit alte
+--- Aufrufer (DrawService, RebirthService) ohne Änderung weiterlaufen.
+function CompanionService.getLuckBonus(_player: Player): number
+	return 0
+end
+
+--- Welle A 08.12.2026: Münzen pro Sekunde aller ausgerüsteten Pets (gedeckelt), unabhängig von AFK.
+--- 0 ohne Profil. Wartet nicht.
+function CompanionService.getCoinsPerSecond(player: Player): number
 	local profile = ProfileData.getProfile(player)
 	if profile == nil then
 		return 0
 	end
-	local total = 0
-	local count = math.min(#profile.companions, profile.companionSlots)
-	for i = 1, count do
-		local dino = profile.dinos[profile.companions[i]]
-		if dino ~= nil then
-			total += luckOf(dino)
-		end
-	end
-	return math.min(total, CompanionsConfig.maxLuckBonus)
+	local total = computeIncome(profile)
+	return total
 end
 
---- Aktuelle Slot-Zahl (3 gratis, oder 5/10/20 nach Gamepass). Wartet nicht.
+--- Welle A 08.12.2026: true, wenn die Pets gerade Münzen bringen (Spieler nicht AFK). Wartet nicht.
+function CompanionService.isEarning(player: Player): boolean
+	return ProfileData.getProfile(player) ~= nil and isActiveNow(player)
+end
+
+--- Aktuelle Platz-Zahl (3 gratis, oder 5/10/20 nach Gamepass, plus Rebirth-Bonus). Wartet nicht.
 function CompanionService.getSlots(player: Player): number
 	local profile = ProfileData.getProfile(player)
 	if profile == nil then
@@ -256,7 +397,7 @@ function CompanionService.getSlots(player: Player): number
 	return profile.companionSlots
 end
 
---- uids der ausgerüsteten Begleiter (Kopie, nur eigene). Für andere Dienste/UI.
+--- uids der ausgerüsteten Pets (Kopie, nur eigene). Für andere Dienste/UI.
 function CompanionService.getEquipped(player: Player): { string }
 	local profile = ProfileData.getProfile(player)
 	if profile == nil then
@@ -351,11 +492,181 @@ local function handle(player: Player, key: string, action: () -> (boolean, strin
 end
 
 ---------------------------------------------------------------------------
+-- Münzen-Einkommen (Welle A 08.12.2026). Nur Server-Zeit, nur Server-Daten, mit Deckel.
+---------------------------------------------------------------------------
+
+local function getIncomeState(player: Player): IncomeState
+	local st = incomeStates[player]
+	if st == nil then
+		local profile = ProfileData.getProfile(player)
+		st = {
+			lastCredit = os.clock(),
+			carry = 0,
+			active = true,
+			rebirths = if profile ~= nil then rebirthsOf(profile) else 0,
+		}
+		incomeStates[player] = st
+	end
+	return st
+end
+
+--- Schreibt Münzen über Data.addCoins gut (wartet nie). Rückgabe: (gutgeschrieben, neuer Stand?).
+local function creditCoins(player: Player, amount: number, reason: string): (number, number?)
+	if amount <= 0 then
+		return 0, nil
+	end
+	local addCoins = (ProfileData :: any).addCoins
+	if type(addCoins) ~= "function" then
+		if not warnedNoCoins then
+			warnedNoCoins = true
+			warn("[CompanionService] Data.addCoins fehlt – Pets bringen noch keine Münzen")
+		end
+		return 0, nil
+	end
+	local ok, balance, err = pcall(addCoins, player, amount, reason)
+	if not ok or err ~= nil or type(balance) ~= "number" then
+		if not ok then
+			warn("[CompanionService] Data.addCoins fehlgeschlagen: " .. tostring(balance))
+		end
+		return 0, nil
+	end
+	return amount, balance
+end
+
+--- Ein Takt für einen Spieler: alle tickSeconds AFK prüfen und gutschreiben. Wartet nie.
+local function tickIncome(player: Player, now: number)
+	local profile = ProfileData.getProfile(player)
+	if profile == nil then
+		return
+	end
+	local st = getIncomeState(player)
+	local elapsed = now - st.lastCredit
+	if elapsed < math.max(incomeNumber("tickSeconds", 5), 1) then
+		return
+	end
+	st.lastCredit = now
+
+	-- Nur aktive Spielzeit zählt: AFK = keine Münzen (die Zeit wird verworfen, nicht nachgeholt).
+	local active = measureActive(player)
+	if active ~= st.active then
+		st.active = active
+		publish(player)
+	end
+	if not active then
+		return
+	end
+
+	local rate, perPet = computeIncome(profile)
+	if rate <= 0 then
+		st.carry = 0
+		return
+	end
+	-- Deckel: nie mehr als maxElapsedSeconds auf einmal (Server-Ruckler, Zeitsprung).
+	local seconds = math.min(elapsed, math.max(incomeNumber("maxElapsedSeconds", 15), 1))
+	local amount = rate * seconds + st.carry
+	local whole = math.floor(amount)
+	st.carry = math.clamp(amount - whole, 0, 0.999)
+	if whole <= 0 then
+		return
+	end
+	local credited, balance = creditCoins(player, whole, COIN_REASON)
+	if credited <= 0 then
+		st.carry = 0
+		return
+	end
+	if incomeRemote ~= nil then
+		incomeRemote:FireClient(player, {
+			amount = credited,
+			seconds = seconds,
+			perSecond = rate,
+			perPet = perPet,
+			coins = balance,
+		})
+	end
+end
+
+--- Merkt beim Verlassen Zeitpunkt und Rate (profile.extra.Pets) für das Offline-Einkommen. Wartet nie.
+local function rememberLastSeen(player: Player)
+	local profile = ProfileData.getProfile(player)
+	-- Offline aus (offlineCap 0, Standard): nichts ins Profil schreiben.
+	if profile == nil or incomeNumber("offlineCap", 0) <= 0 then
+		return
+	end
+	local rate = computeIncome(profile)
+	ProfileData.update(player, function(p: any)
+		local extra = p.extra[EXTRA_KEY]
+		if type(extra) ~= "table" then
+			extra = {}
+			p.extra[EXTRA_KEY] = extra
+		end
+		extra.lastSeen = os.time()
+		extra.rate = rate
+	end)
+end
+
+--- Offline-Einkommen beim Laden (petIncome.offlineCap; Standard 0 = keins). Höchstens einmal pro Abwesenheit:
+--- lastSeen wird im selben Schritt gelöscht. Rate = beim Verlassen gemerkte Server-Rate, neu gedeckelt.
+local function grantOffline(player: Player)
+	local cap = math.floor(incomeNumber("offlineCap", 0))
+	local factor = incomeNumber("offlineFactor", 0)
+	local maxSeconds = math.max(incomeNumber("offlineMaxSeconds", 0), 0)
+	local profile = ProfileData.getProfile(player)
+	if profile == nil or cap <= 0 or factor <= 0 or maxSeconds <= 0 then
+		return
+	end
+	local extra = profile.extra[EXTRA_KEY]
+	if type(extra) ~= "table" or type(extra.lastSeen) ~= "number" or type(extra.rate) ~= "number" then
+		return
+	end
+	local away = math.clamp(os.time() - extra.lastSeen, 0, maxSeconds)
+	local rate = CompanionsConfig.capPetIncome(extra.rate)
+	local coins = math.min(math.floor(away * rate * factor), cap)
+	local ok = ProfileData.update(player, function(p: any)
+		local e = p.extra[EXTRA_KEY]
+		if type(e) == "table" then
+			e.lastSeen = nil
+		end
+	end)
+	if not ok or coins <= 0 then
+		return
+	end
+	local credited, balance = creditCoins(player, coins, COIN_REASON_OFFLINE)
+	if credited > 0 and incomeRemote ~= nil then
+		incomeRemote:FireClient(player, { amount = credited, seconds = away, offline = true, coins = balance })
+	end
+end
+
+--- Rebirth-Haken (Welle A): ab Rebirth 10 ein Pet-Platz mehr. Prüft nur bei geänderter Rebirth-Zahl
+--- (ProfileChanged "rebirth" feuert auch bei jedem Zug).
+local function onRebirthChanged(player: Player)
+	local profile = ProfileData.getProfile(player)
+	if profile == nil then
+		return
+	end
+	local st = getIncomeState(player)
+	local rebirths = rebirthsOf(profile)
+	if rebirths == st.rebirths then
+		return
+	end
+	local before = CompanionsConfig.getRebirthBonusSlots(st.rebirths)
+	st.rebirths = rebirths
+	if CompanionsConfig.getRebirthBonusSlots(rebirths) ~= before then
+		task.spawn(function()
+			refreshSlots(player)
+			publish(player)
+		end)
+	else
+		publish(player)
+	end
+end
+
+---------------------------------------------------------------------------
 -- Dienst
 ---------------------------------------------------------------------------
 
 function CompanionService:Init()
 	stateRemote = Net.event(SYSTEM, "State")
+	incomeRemote = Net.event(SYSTEM, "Income")
 
 	-- Client -> Server (RemoteFunction: Antwort = (ok, Code, Text))
 	local equipFn = Net.func(SYSTEM, "Equip")
@@ -381,25 +692,38 @@ function CompanionService:Init()
 		if profile == nil then
 			return nil
 		end
-		return buildState(profile)
+		return buildState(player, profile)
 	end
 
-	-- Profil geladen: Begleiter an alle melden, dann Slots nach Gamepass prüfen.
+	-- Profil geladen: Pets an alle melden, Offline-Einkommen (falls an), dann Plätze nach Gamepass/Rebirth.
 	ProfileData.ProfileLoaded:Connect(function(player: Player)
+		getIncomeState(player)
+		grantOffline(player)
 		publish(player)
 		refreshSlots(player)
 		publish(player)
 	end)
 
-	-- Begleiter, Dinos (Level, Verkauf, Handel) oder Slots haben sich geändert.
+	-- Pets, Dinos (Level, Verkauf, Handel) oder Plätze haben sich geändert.
 	ProfileData.ProfileChanged:Connect(function(player: Player, what: string)
 		if what == "companions" or what == "dinos" or what == "trade" or what == "update" then
 			publish(player)
+		elseif what == "rebirth" then
+			onRebirthChanged(player)
+		end
+	end)
+
+	-- Letzte Gelegenheit vor dem Speichern: Zeitpunkt und Rate fürs Offline-Einkommen merken (wartet nie).
+	ProfileData.ProfileReleasing:Connect(function(player: Player)
+		local ok, err = pcall(rememberLastSeen, player)
+		if not ok then
+			warn("[CompanionService] Offline-Zeitpunkt nicht gemerkt: " .. tostring(err))
 		end
 	end)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastSignature[player] = nil
+		incomeStates[player] = nil
 	end)
 end
 
@@ -414,6 +738,20 @@ function CompanionService:Start()
 			end)
 		end
 	end
+
+	-- Welle A 08.12.2026: Münzen-Einkommen. Eine Schleife für alle Spieler, Gutschrift je Spieler alle tickSeconds.
+	task.spawn(function()
+		while true do
+			task.wait(LOOP_SECONDS)
+			local now = os.clock()
+			for _, player in Players:GetPlayers() do
+				local ok, err = pcall(tickIncome, player, now)
+				if not ok then
+					warn("[CompanionService] Einkommen für " .. player.Name .. " fehlgeschlagen: " .. tostring(err))
+				end
+			end
+		end
+	end)
 
 	-- Gamepass-Kauf im Spiel: Slots sofort erhöhen.
 	local service = getMonetization()

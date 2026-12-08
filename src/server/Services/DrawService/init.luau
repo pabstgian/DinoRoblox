@@ -412,9 +412,24 @@ end
 -- Gamepässe, Begleiter, Trank
 ---------------------------------------------------------------------------
 
+--- Münzen-Wirtschaft 08.12.2026: dauerhaft freigeschaltete Wirkung ohne Gamepass-Besitz (profile.unlocks, z. B.
+--- "AutoOpen" nach 60 Min. Spielzeit über alle Tage, PlaytimeService). Wird nicht zwischengespeichert. Wartet nie.
+local function hasUnlock(player: Player, key: string): boolean
+	if type(PlayerData.hasUnlock) ~= "function" then
+		return false
+	end
+	local ok, result = pcall(PlayerData.hasUnlock, player, key)
+	return ok and result == true
+end
+
 --- Besitzt der Spieler den Gamepass? Fragt MonetizationService (Agent 20), Standard false.
 --- Kann warten (Roblox-Abfrage). Ergebnis wird Draw.passCacheSeconds zwischengespeichert.
+--- Münzen-Wirtschaft 08.12.2026: "AutoOpen" gilt auch mit der Freischaltung aus der Spielzeit (kein Besitz).
+--- STUDIO-TEST: mit `unlocks.AutoOpen` ohne Gamepass Auto-Ziehen starten; Shop darf den Pass nicht mehr verlangen.
 local function ownsPass(player: Player, key: string): boolean
+	if key == "AutoOpen" and hasUnlock(player, "AutoOpen") then
+		return true
+	end
 	local byPlayer = passCache[player]
 	local entry = byPlayer and byPlayer[key]
 	if entry and os.clock() - entry.at < Draw.passCacheSeconds then
@@ -1343,6 +1358,8 @@ local function buildState(player: Player): { [string]: any }?
 		hasTripleOpen = hasTriple,
 		hasFastOpen = hasFast,
 		hasAutoOpen = hasAuto,
+		-- Münzen-Wirtschaft 08.12.2026: true = Auto-Ziehen aus der Spielzeit (60 Min.) freigeschaltet, kein Gamepass
+		autoOpenUnlocked = hasUnlock(player, "AutoOpen"),
 		hasLuck2x = hasLuck,
 		-- fast-paced 07.12.2026: Ablaufzeit der Gratis-Zeit-Boosts (Server-Unixzeit, 0 = keiner)
 		fastOpenBoostExpiresAt = getBoostExpiry(player, "FastOpen"),

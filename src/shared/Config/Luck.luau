@@ -8,7 +8,7 @@
 	Glück stapelt sich PROZENTUAL, also multiplikativ. Alle Faktoren werden miteinander multipliziert,
 	nie addiert. Reihenfolge = Luck.stacking.order:
 
-	    Gesamtglück = (baseLuck + erspieltes Glück + Begleiter-Glück)    -- Grundglück (additiv, nur diese drei)
+	    Gesamtglück = (baseLuck + erspieltes Glück)    -- Grundglück (additiv; Begleiter-Glück entfällt seit Welle A)
 	                  × Serie           (Luck.streakTiers)
 	                  × Rebirth         (F = Rebirth.getLuckFactor(r), Config/Rebirth.luau)
 	                  × Gamepass        (2× oder 3× Glück; Stufen derselben Art ersetzen sich: es zählt der höchste)
@@ -27,11 +27,13 @@
 	  - erspieltes Glück = Luck.getEarnedLuck(Glücks-Siege, rebirths, Glücks-Züge)
 	                     = min(Siege × luckPerWin + Züge × luckPerDraw, Luck.capFor(r)), OHNE F.
 	    Glücks-Züge = Züge am Portal im laufenden Durchgang (profile.rebirth.draws, beim Rebirth auf 0).
-	  - Begleiter-Glück  = Summe von companionLuck[Seltenheit] aller ausgerüsteten Begleiter
-	                       (liefert CompanionService.getLuckBonus), höchstens maxCompanionLuck (F wirkt im Produkt)
+	  - Begleiter-Glück  = ENTFÄLLT seit Welle A 08.12.2026 (Designer-Entscheid): Die ausgerüsteten Dinos heissen
+	                       "Pets" und geben nur Münzen (Config/Companions.luau, Economy.coins.petIncome). compute
+	                       setzt den Summanden immer auf 0; die Eingaben companionLuck/companionRarityIds werden
+	                       ignoriert, die Felder companions/companionsRaw bleiben (0) für alte Leser.
 	  - Max-Glück (Robux, Shop-Ausbau 08.12.2026): erspieltes Glück = Luck.capFor(rebirths), solange es wirkt.
 	    "Echt unendlich" geht nicht; der Deckel der Stufe ist das Höchste, was Siege geben können.
-	  - Welten-Glück (Config/Worlds.luau) = (baseLuck + erspieltes Glück + Begleiter-Glück) × F (= `permanent`,
+	  - Welten-Glück (Config/Worlds.luau) = (baseLuck + erspieltes Glück) × F (= `permanent`,
 	    dauerhaft; ohne Serie, Gamepass, Spielzeit-Boost, Trank, Max-Glück, Server-Glück und Event. Max-Glück
 	    öffnet keine Welt und erfüllt keine Rebirth-Bedingung)
 
@@ -72,7 +74,12 @@ Luck.baseLuck = 1
 --- 50 -> 250. Ein Kampf dauert samt Suche ca. 150 s; in dieser Zeit zieht man ca. 47 Karten (= 470 Glück).
 --- Ein Kampf bringt im Schnitt (50 % Siege) 125 Glück, dazu Fossilien, XP und die Serie: Ziehen ist für die
 --- Welten etwas schneller, Kämpfen bleibt für Team und Serie wichtig.
-Luck.luckPerWin = 250
+--- Münzen-Wirtschaft 08.12.2026 (Designer: "Mehr Glück aus dem Kampf, Siege führen schneller zum Rebirth,
+--- Kämpfen soll sich klar lohnen", docs/balancing.md 18): 250 -> 1'000. Ein Kampf (150 s, 50 % Siege) bringt im
+--- Schnitt 500 Glück, gleich viel Ziehen ca. 470: Kämpfen ist für das Glück jetzt mindestens gleichauf und bringt
+--- dazu Münzen, Fossilien, XP und die Serie. Ein Sieg ist am Anfang 2/3 des Deckels (1'500), nach 9 Rebirths
+--- (Deckel 7'500) noch 13 %. OFFEN, Standard.
+Luck.luckPerWin = 1000
 
 --- mega fast-paced 08.12.2026 (Designer: "Das Glück pro Sieg und pro Zug so wählen, dass die Kurve passt"):
 --- Glück pro ZUG am Portal (Gratis-Zug, Auto Open; ein Zug zählt einmal, auch mit Triple Open). Packs zählen
@@ -97,8 +104,9 @@ Luck.capPerRebirth = 0.2
 --- Der Rebirth-Faktor F wächst weiter (das Glück steigt also weiter prozentual). OFFEN, Standard.
 Luck.capMaxFactor = 5
 
---- Obergrenze für das Begleiter-Glück (Schutz gegen Fehler in anderen Diensten).
-Luck.maxCompanionLuck = 20000
+--- Obergrenze für das Begleiter-Glück. Welle A 08.12.2026: 20'000 -> 0, Pets geben kein Glück mehr. Das Feld
+--- bleibt (0) nur für alte Leser (DrawService/RebirthService deckeln damit, tools/sim liest es).
+Luck.maxCompanionLuck = 0
 
 --- Obergrenze für das Gesamtglück (Schutz; Pack-Faktoren wirken zusätzlich).
 Luck.maxTotalLuck = 1000000
@@ -169,10 +177,10 @@ Luck.maxLuck = {
 
 --[[
 	Shop-Ausbau 08.12.2026: Reihenfolge und Deckel aller Glücks-Faktoren (Luck.compute). Designer-Vorgabe:
-	alle Faktoren werden MULTIPLIZIERT (prozentual stapeln), nur Basis, Siegglück und Begleiter-Glück
-	werden zum Grundglück addiert.
+	alle Faktoren werden MULTIPLIZIERT (prozentual stapeln), nur Basis und Siegglück werden zum Grundglück
+	addiert (Begleiter-Glück entfällt seit Welle A 08.12.2026, "companions" darum nicht mehr in order).
 	  order           Reihenfolge in Formel und Aufschlüsselung (Anzeige):
-	                  Grundglück (base + earned + companions) × streak × rebirth × gamepass × playtimeBoost
+	                  Grundglück (base + earned) × streak × rebirth × gamepass × playtimeBoost
 	                  × potion × maxLuck × server × event
 	  caps[...]       höchster Wert pro Faktor (Schutz gegen Konfig-Fehler und endloses Stapeln derselben Art).
 	                  Der Rebirth-Faktor hat keinen eigenen Deckel (maxTotalLuck schützt).
@@ -185,7 +193,6 @@ Luck.stacking = {
 	order = {
 		"base",
 		"earned",
-		"companions",
 		"streak",
 		"rebirth",
 		"gamepass",
@@ -207,17 +214,18 @@ Luck.stacking = {
 }
 
 ---------------------------------------------------------------------------
--- Begleiter: passiver Glücksbonus pro ausgerüstetem Begleiter (additiv).
--- Nach Seltenheit des Begleiter-Dinos. OFFEN, Standardwerte.
+-- Begleiter-Glück: ENTFÄLLT seit Welle A 08.12.2026 (Designer-Entscheid "Pets geben NUR Münzen").
+-- Vorher Common 1, Uncommon 2, Rare 5, Epic 15, Legendary 40, Mythic 150, Secret 500 (additiv).
+-- Alle Werte 0, die Tabelle bleibt nur für alte Leser (tools/sim/luau_values.py). Luck.compute liest sie nicht.
 ---------------------------------------------------------------------------
 Luck.companionLuck = {
-	Common = 1,
-	Uncommon = 2,
-	Rare = 5,
-	Epic = 15,
-	Legendary = 40,
-	Mythic = 150,
-	Secret = 500,
+	Common = 0,
+	Uncommon = 0,
+	Rare = 0,
+	Epic = 0,
+	Legendary = 0,
+	Mythic = 0,
+	Secret = 0,
 } :: { [string]: number }
 
 ---------------------------------------------------------------------------
@@ -360,9 +368,9 @@ export type LuckInputs = {
 	--- mega fast-paced 08.12.2026: Glücks-Züge im Durchgang (profile.rebirth.draws). nil = 0.
 	luckDraws: number?,
 	streak: number,
-	--- Begleiter-Glück als fertige Zahl (CompanionService.getLuckBonus). Hat Vorrang.
+	--- VERALTET (Welle A 08.12.2026, Pets geben kein Glück): wird ignoriert, alte Aufrufer bleiben gültig.
 	companionLuck: number?,
-	--- Alternativ: Seltenheiten der ausgerüsteten Begleiter (wird mit companionLuck[] summiert).
+	--- VERALTET (Welle A 08.12.2026): wird ignoriert.
 	companionRarityIds: { string }?,
 	hasLuckGamepass: boolean?,
 	potionActive: boolean?,
@@ -382,9 +390,9 @@ export type LuckInputs = {
 
 export type LuckBreakdown = {
 	base: number, -- baseLuck
-	additive: number, -- Grundglück: baseLuck + erspielt (mit Max-Glück: Deckel) + Begleiter, ohne Faktoren
+	additive: number, -- Grundglück: baseLuck + erspielt (mit Max-Glück: Deckel), ohne Faktoren
 	earned: number, -- erspieltes Glück aus Siegen und Zügen (ohne F, gedeckelt; mit Max-Glück = Deckel)
-	companions: number, -- Begleiter-Glück (Shop-Ausbau 08.12.2026: ohne Rebirth-Faktor, F wirkt im Produkt)
+	companions: number, -- Begleiter-Glück: seit Welle A 08.12.2026 immer 0 (Feld bleibt für alte Leser)
 	streak: number, -- Multiplikator
 	gamepass: number, -- Multiplikator
 	potion: number, -- Multiplikator
@@ -482,20 +490,13 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 	local maxLuckActive = inputs.maxLuckActive == true
 	local earned = if maxLuckActive then math.max(earnedReal, Luck.capFor(rebirths)) else earnedReal
 
+	-- Welle A 08.12.2026 (Designer-Entscheid): Pets (vorher Begleiter) geben KEIN Glück mehr. Die Eingaben
+	-- companionLuck/companionRarityIds werden ignoriert; die Felder bleiben 0 für alte Leser der Aufschlüsselung.
 	local companionsRaw = 0
-	if inputs.companionLuck ~= nil then
-		companionsRaw = math.max(finite(inputs.companionLuck, 0), 0)
-	elseif inputs.companionRarityIds then
-		for _, rarityId in inputs.companionRarityIds do
-			companionsRaw += Luck.companionLuck[rarityId] or 0
-		end
-	end
-	companionsRaw = math.min(companionsRaw, Luck.maxCompanionLuck)
-	-- Shop-Ausbau 08.12.2026 (Designer-Vorgabe multiplikativ): Begleiter-Glück ohne F, F wirkt im Produkt.
-	local companions = companionsRaw
+	local companions = 0
 
-	-- Grundglück: nur Basis, Siegglück und Begleiter-Glück werden addiert.
-	local additive = Luck.baseLuck + earned + companions
+	-- Grundglück: nur Basis und Siegglück werden addiert.
+	local additive = Luck.baseLuck + earned
 	local streak = Luck.getStreakMultiplier(inputs.streak)
 	-- Alle Faktoren mit Deckel (Luck.stacking.caps), Reihenfolge Luck.stacking.order. Sie werden MULTIPLIZIERT.
 	local gamepass = capFactor(
@@ -560,7 +561,7 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		companionsRaw = companionsRaw,
 		-- Welten-Glück: dauerhaft (Grundglück ohne Max-Glück) × Rebirth-Faktor. Eine Welt soll nicht durch einen
 		-- Kauf oder Zeit-Boost aufgehen.
-		permanent = finite((Luck.baseLuck + earnedReal + companions) * factor, Luck.baseLuck),
+		permanent = finite((Luck.baseLuck + earnedReal) * factor, Luck.baseLuck),
 		playtimeBoost = playtimeBoost,
 		maxLuck = maxLuck,
 		maxLuckActive = maxLuckActive,

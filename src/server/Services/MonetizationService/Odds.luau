@@ -194,17 +194,20 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		result.note = "Dieses Angebot ändert die Chancen nicht. Du bekommst mehr oder schnellere Züge mit genau diesen Chancen pro Karte."
 		result.withPurchase = { luck = currentLuck, rarities = result.current }
 	elseif effect == "companions" then
-		result.note = "Mehr Begleiter-Slots ändern die Chancen erst, wenn du dort weitere Begleiter ausrüstest (jeder Begleiter gibt etwas Glück je nach Seltenheit)."
+		-- Welle A 08.12.2026: Pets geben nur Münzen, kein Glück. Statt companionLuck: Münzen/s je Seltenheit
+		-- (Level 1, ohne Variante, kein Hybrid), Feld petCoins.
+		result.note = "Mehr Pet-Plätze ändern deine Chancen nicht. Jedes ausgerüstete Pet bringt dir Münzen pro Sekunde, solange du spielst (je seltener, höher im Level, mit Variante oder als Hybrid, desto mehr)."
 		result.withPurchase = { luck = currentLuck, rarities = result.current }
-		local companionLuck = {}
+		local Companions = require(ConfigFolder:WaitForChild("Companions")) :: any
+		local petCoins = {}
 		for _, rarity in Rarities.list do
-			table.insert(companionLuck, {
+			table.insert(petCoins, {
 				id = rarity.id,
 				displayName = rarity.displayName,
-				luck = Luck.companionLuck[rarity.id] or 0,
+				coinsPerSecond = Companions.getPetIncome(rarity.id, "None", 1, false),
 			})
 		end
-		result.companionLuck = companionLuck
+		result.petCoins = petCoins
 	elseif effect == "packs" then
 		result.note = `Mit {Economy.currency.displayName} kaufst du Packs. Das sind die Chancen pro Karte in jedem Pack mit deinem Glück jetzt:`
 		result.packs = packList(currentLuck)

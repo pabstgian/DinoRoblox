@@ -22,6 +22,9 @@
 	- Doppel-Abholung: Server prüft Tag + claimed, Remote gedrosselt, Prüfen und Vergeben ohne Warten (unteilbar).
 	- Speichern: Sekunden im Speicher zählen, alle saveIntervalSeconds, beim Abholen, beim Tageswechsel und beim
 	  Verlassen (ProfileReleasing / PlayerRemoving) per Data.update ins Profil schreiben.
+	- Münzen-Wirtschaft 08.12.2026: dieselben aktiven Sekunden zählen auch über ALLE Tage (playtime.total). Meilensteine
+	  (PlaytimeRewards.milestones) werden beim Erreichen automatisch vergeben: "AutoOpen" nach 60 Min. setzt
+	  Data.setUnlock(player, "AutoOpen", true) (Profil-Flag, kein Gamepass-Besitz); DrawService wertet es wie den Pass.
 
 	Öffentliche Funktionen (Vertrag docs/SCHNITTSTELLEN.md, "Ergänzungen fast-paced (07.12.2026)"):
 	  PlaytimeService.getState(player): { ... }?          Stand wie Remote Playtime.State
@@ -216,6 +219,53 @@ local function validateRewards()
 		end
 	end
 	table.sort(rewards, function(a: Reward, b: Reward): boolean
+		return a.minutes < b.minutes
+	end)
+end
+
+--- Münzen-Wirtschaft 08.12.2026: Meilensteine über ALLE Tage (PlaytimeRewards.milestones). Heute nur Art "Unlock".
+type Milestone = {
+	id: string,
+	minutes: number,
+	kind: string,
+	unlock: string,
+	label: string,
+}
+
+local milestones: { Milestone } = {}
+
+local function validateMilestones()
+	table.clear(milestones)
+	local list = PlaytimeRewards.milestones
+	if type(list) ~= "table" then
+		return
+	end
+	local seen: { [string]: boolean } = {}
+	for index, raw in list do
+		local why: string? = nil
+		if type(raw) ~= "table" or not isIdString(raw.id) then
+			why = "id fehlt oder ungültig"
+		elseif not isInteger(raw.minutes) or raw.minutes < 1 or raw.minutes > 1e6 then
+			why = "minutes muss eine ganze Zahl >= 1 sein"
+		elseif raw.kind ~= "Unlock" or not isIdString(raw.unlock) then
+			why = `unbekannte Art {tostring(raw.kind)} oder unlock fehlt`
+		elseif seen[raw.id] then
+			why = `id {raw.id} doppelt`
+		end
+		if why ~= nil then
+			warn(`[PlaytimeService] milestones[{index}] wird ignoriert: {why}`)
+		else
+			seen[raw.id] = true
+			table.insert(milestones, {
+				id = raw.id,
+				minutes = raw.minutes,
+				kind = raw.kind,
+				unlock = raw.unlock,
+				label = if type(raw.label) == "string" and raw.label ~= "" then raw.label else raw.id,
+			})
+		end
+	end
+	table.sort(milestones, function(a: Milestone, b: Milestone): boolean
 		return a.minutes < b.minutes
 	end)
 end
@@ -692,6 +742,8 @@ local function flush(player: Player, st: PlayerState)
 	local ok, applied = Data.update(player, function(p: any)
 		local playtime = p.playtime
 		playtime.seconds = math.clamp(math.floor(num(playtime.seconds, 0)) + whole, 0, DAY_LENGTH)
+		-- Münzen-Wirtschaft 08.12.2026: Spielzeit über alle Tage (Meilensteine, z. B. Auto-Ziehen nach 60 Min.)
+		playtime.total = math.clamp(math.floor(num(playtime.total, 0)) + whole, 0, 9007199254740991)
 		return true
 	end)
 	if ok and applied == true then
@@ -782,6 +834,74 @@ local function collectNewlyReady(player: Player, st: PlayerState): { string }
 end
 
 ---------------------------------------------------------------------------
+-- Meilensteine über alle Tage (Münzen-Wirtschaft 08.12.2026, Designer: Auto-Ziehen gratis nach 1 Std.)
+---------------------------------------------------------------------------
+
+--- Aktive Sekunden über ALLE Tage: Profil (playtime.total) + noch nicht geschriebene.
+local function allTimeSeconds(profile: any, st: PlayerState): number
+	return math.floor(num(profile.playtime.total, 0) + st.pending)
+end
+
+local function hasUnlock(player: Player, key: string): boolean
+	if type(Data.hasUnlock) ~= "function" then
+		return false
+	end
+	local ok, result = pcall(Data.hasUnlock, player, key)
+	return ok and result == true
+end
+
+--- Meilensteine, deren Freischaltung in dieser Sitzung abgelehnt wurde (nicht jede Sekunde neu versuchen).
+local milestoneFailed: { [Player]: { [string]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+
+--[[
+	Vergibt erreichte Meilensteine automatisch (wartet nie). Erst die gezählten Sekunden schreiben (damit der Stand
+	zur Freischaltung passt), dann Data.setUnlock. Der Server zählt selbst; der Client kann nichts beschleunigen
+	(gleiche AFK-Regeln wie die Tages-Belohnungen). Rückgabe: true, wenn etwas neu freigeschaltet wurde.
+	STUDIO-TEST: `milestones[1].minutes` auf 1 setzen, 1 Min. aktiv spielen: Meldung kommt, Auto-Ziehen ist frei,
+	nach Rejoin und nach einem Rebirth weiterhin frei.
+]]
+local function checkMilestones(player: Player, st: PlayerState, messages: { string }): boolean
+	if not ENABLED or #milestones == 0 then
+		return false
+	end
+	local profile = getProfile(player)
+	if profile == nil then
+		return false
+	end
+	local total = allTimeSeconds(profile, st)
+	local granted = false
+	local failed = milestoneFailed[player]
+	for _, milestone in milestones do
+		local skip = failed ~= nil and failed[milestone.id] == true
+		if not skip and total >= milestone.minutes * 60 and not hasUnlock(player, milestone.unlock) then
+			flush(player, st)
+			local ok, err, isNew = Data.setUnlock(player, milestone.unlock, true)
+			if ok then
+				if isNew then
+					granted = true
+					table.insert(messages, text("milestoneGot", { label = milestone.label }))
+					if milestone.unlock == "AutoOpen" then
+						table.insert(messages, text("autoOpenUnlocked"))
+					end
+				end
+			else
+				warn(`[PlaytimeService] Meilenstein {milestone.id} für {player.Name}: {tostring(err)}`)
+				if err ~= "notLoaded" then
+					failed = failed or {}
+					failed[milestone.id] = true
+					milestoneFailed[player] = failed
+				end
+			end
+		end
+	end
+	if granted then
+		refreshDraw(player) -- Draw.State: hasAutoOpen = true
+		saveSoon(player)
+	end
+	return granted
+end
+
+---------------------------------------------------------------------------
 -- Stand für den Client
 ---------------------------------------------------------------------------
 
@@ -813,11 +933,33 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 		table.insert(list, { minutes = reward.minutes, label = reward.label, kind = reward.kind, status = status })
 	end
 	local day = num(playtime.day, 0)
+	-- Münzen-Wirtschaft 08.12.2026: Meilensteine über alle Tage (z. B. Auto-Ziehen gratis nach 60 Min.)
+	local allTime = allTimeSeconds(profile, st)
+	local milestoneList = {}
+	local nextMilestone: Milestone? = nil
+	for _, milestone in milestones do
+		local done = hasUnlock(player, milestone.unlock)
+		if not done and nextMilestone == nil then
+			nextMilestone = milestone
+		end
+		table.insert(milestoneList, {
+			id = milestone.id,
+			minutes = milestone.minutes,
+			label = milestone.label,
+			unlock = milestone.unlock,
+			status = if done then "claimed" elseif allTime >= milestone.minutes * 60 then "ready" else "locked",
+			remaining = if done then 0 else math.max(milestone.minutes * 60 - allTime, 0),
+		})
+	end
 	return {
 		enabled = ENABLED,
 		loaded = true,
 		day = day,
 		seconds = total,
+		allTimeSeconds = allTime,
+		milestones = milestoneList,
+		nextMilestoneLabel = if nextMilestone then nextMilestone.label else nil,
+		nextMilestoneIn = if nextMilestone then math.max(nextMilestone.minutes * 60 - allTime, 0) else nil,
 		afk = st.afk,
 		afkSeconds = AFK_SECONDS,
 		counting = ENABLED and not st.afk,
@@ -1136,6 +1278,17 @@ function PlaytimeService.markActive(player: Player)
 	end
 end
 
+--- Welle A 08.12.2026: true, wenn der Spieler gerade AFK ist (seit `afkSeconds` keine Eingabe/Bewegung)
+--- oder noch nicht erfasst wird (Profil nicht geladen). Rechnet live, wartet nie. Für das Pet-Einkommen
+--- (CompanionService). STUDIO-TEST: mit afkSeconds = 30 prüfen, dass Pets nach 30 s ohne Eingabe stoppen.
+function PlaytimeService.isAfk(player: Player): boolean
+	local st = states[player]
+	if st == nil or not st.ready then
+		return true
+	end
+	return st.afk or (os.clock() - st.lastActivity > AFK_SECONDS)
+end
+
 --- Ablaufzeit des Zeit-Boosts für den Gamepass `passKey` (Server-Unixzeit, 0 = keiner).
 function PlaytimeService.getBoostExpiry(player: Player, passKey: string): number
 	if not isAllowedBoost(passKey) then
@@ -1221,6 +1374,10 @@ local function tickPlayer(player: Player, st: PlayerState, now: number)
 	if #newlyReady > 0 then
 		dirty = true
 	end
+	-- Münzen-Wirtschaft 08.12.2026: Meilensteine über alle Tage (Auto-Ziehen nach 60 Min.)
+	if checkMilestones(player, st, messages) then
+		dirty = true
+	end
 
 	if now - st.lastFlush >= SAVE_INTERVAL then
 		flush(player, st)
@@ -1270,6 +1427,7 @@ local function onProfileLoaded(player: Player)
 		saveSoon(player)
 	end
 	local newlyReady = collectNewlyReady(player, st)
+	checkMilestones(player, st, messages) -- Münzen-Wirtschaft 08.12.2026
 	pushState(player, st, if #newlyReady > 0 then newlyReady else nil, if #messages > 0 then messages else nil)
 end
 
@@ -1342,6 +1500,7 @@ end
 
 function PlaytimeService:Init()
 	validateRewards()
+	validateMilestones() -- Münzen-Wirtschaft 08.12.2026
 	remotes.State = Net.event(SYSTEM, "State")
 	remotes.GetState = Net.func(SYSTEM, "GetState")
 	remotes.Claim = Net.func(SYSTEM, "Claim")

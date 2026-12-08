@@ -416,9 +416,10 @@ Battle.bot = {
 
 --- Hook für spätere Events (Events selbst werden NICHT gebaut): Faktoren auf Kampf-Belohnungen.
 --- Eintrag: [eventId] = { currency = 2, xp = 2, seasonXp = 1 }. Es gilt das Produkt aller Einträge.
-Battle.eventRewardMultipliers = {} :: { [string]: { currency: number?, xp: number?, seasonXp: number? } }
+Battle.eventRewardMultipliers = {} :: { [string]: { currency: number?, xp: number?, seasonXp: number?, coins: number? } }
 
---- Produkt aller Event-Faktoren für eine Belohnungsart ("currency" | "xp" | "seasonXp").
+--- Produkt aller Event-Faktoren für eine Belohnungsart ("currency" | "xp" | "seasonXp" | "coins").
+--- "coins" seit der Münzen-Wirtschaft 08.12.2026 (BattleService, Münzen pro Kampf).
 function Battle.getRewardMultiplier(kind: string): number
 	local result = 1
 	for _, entry in Battle.eventRewardMultipliers do

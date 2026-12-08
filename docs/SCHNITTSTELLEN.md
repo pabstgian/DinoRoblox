@@ -275,3 +275,51 @@ Glück stapelt prozentual, Rebirth mit einem Druck. Doku `docs/systeme/Rebirth.m
 | `DrawService` | Pools pro Etappe; `portalId` = Etappe oder Welt (höchste offene Etappe); `Result.stage`, `stageName`; Odds `stage*`, `capped`; Glücks-Zug pro Zug; `LuckUpdate.luckDraws`, `luckPerDraw`, `luckPerWin` ohne F | Packs zählen nicht als Glücks-Zug |
 | `PlaytimeService` | Arten aus offenen Etappen; merkt Gratis-Dinos (`Data.addRebirthGifts`), `returned`-Einträge nicht; `returned`-Einträge eigener Schlüssel | Belohnungen unverändert |
 | Client | Rebirth-Fenster ein Druck, HUD „Rebirth bereit!", Etappen-Tabs im Portal-Fenster, Lobby-Schilder mit Rebirth-Zahl | STUDIO-TEST-Marken in den Dateien |
+
+# Ergänzungen Welle A: Pets (08.12.2026, Agent A2)
+
+Designer-Entscheid 08.12.2026: Die ausgerüsteten Dinos heissen "Pets" (vorher "Begleiter"), geben nur Münzen, kein
+Glück. Doku `docs/systeme/Companions.md` (Abschnitte 5 und 5a), Werte `docs/balancing.md` 18 (Pets). Die
+gemeinsame Münzen-Schnittstelle (`Data.addCoins/spendCoins/getCoins`, Profilfeld `coins`, `Economy.coins`) beschreibt
+A1 (Münzen-Wirtschaft). Ungetestet in Studio.
+
+## Verträge
+
+| Wer | Was | Hinweis |
+|---|---|---|
+| `Config/Economy` | `Economy.coins.petIncome = { baseByRarity, perLevel, maxLevelFactor, variantMultiplier, hybridMultiplier, tickSeconds, maxElapsedSeconds, maxPerSecond, offlineCap, offlineFactor, offlineMaxSeconds }` | gehört A2; Rest von `Economy.coins` gehört A1 |
+| `Config/Companions` | `getPetIncome(rarity, variant, level, isHybrid) -> number`, `capPetIncome(total)`, `getPetIncomeConfig()`, `formatRate(perSecond)`, `rebirthBonusSlots`, `getRebirthBonusSlots(r)`, `getNextRebirthBonus(r)`, `getMaxSlots(owned, rebirths?)`, `maxSlots` (20), `visual.income` | `getMaxSlots` ohne `rebirths` = wie bisher. `Companions` lädt `Economy` |
+| `CompanionService` | `getCoinsPerSecond(player)`, `isEarning(player)`; `getLuckBonus(player)` veraltet (immer 0) | warten nie |
+| | Remote `Companion.Income` (S→Besitzer): `{ amount, seconds, perSecond, perPet, coins }` bzw. `{ amount, seconds, offline = true, coins }`; `Companion.State` neu `coinsPerSecond`, `petIncome`, `earning`, `tickSeconds`, `rebirthBonusSlots`, `nextBonusRebirths` (`luckBonus` = 0) | nur Anzeige |
+| | Spieler-Attribut `PetCoinsPerSecond` (Zahl, 0 solange AFK) | HUD/UI |
+| | Gutschrift alle `tickSeconds` über `Data.addCoins(player, n, "pets")` (Offline: `"petsOffline"`) | Zeit = Server-`os.clock`, Deckel `maxElapsedSeconds`, nur wenn nicht AFK |
+| `PlaytimeService` (A1) | gewünscht: `PlaytimeService.isAfk(player): boolean` (wartet nie). Bis dahin liest CompanionService `getState(player).afk` | Ersatz: aktiv |
+| `MonetizationService` | `refreshEffects`: `Companions.getMaxSlots(owned, profile.rebirth.count)` | sonst nähme ein Verkleinern den Rebirth-Platz weg |
+| `MonetizationService/Odds` | Effekt `companions`: neue Notiz, Feld `petCoins = { {id, displayName, coinsPerSecond} }` ersetzt `companionLuck` | Pet-Plätze ändern die Chancen nicht |
+| `Config/Luck` | `compute` ignoriert `companionLuck`/`companionRarityIds`; `companions` = `companionsRaw` = 0; `permanent` ohne Begleiter; `"companions"` nicht mehr in `stacking.order`; `companionLuck` alle 0, `maxCompanionLuck` = 0 | Felder bleiben für alte Leser |
+| Profil | `extra.Pets = { lastSeen, rate }` nur bei `offlineCap > 0` (Standard: nichts) | über `Data.update`, ohne Schema-Version |
+| Texte | "Begleiter" -> "Pets" in `Config/Monetization` (Pet-Plätze), `Draw.messages.companion`, `Lab` `isCompanion`, `Trade` `dinoIsCompanion`, `Rebirth.texts.loses/keeps`, `Worlds.luckHint` | Code-Namen bleiben |
+| Client | `CompanionController/CoinFx.luau` (Schild "+X Münzen/s", schwebende "+N") | nur eigene Pets |
+
+# Ergänzungen Welle A: Münzen-Wirtschaft (08.12.2026, Agent A1)
+
+Designer-Entscheid 08.12.2026: neue Hauptwährung "Münzen" (Verkauf, Kämpfe, Pets; Rebirth setzt sie auf 0),
+Fossilien bleiben Zweitwährung (Labor, Rebirth, Sonderpacks). Mehr Glück und Fossilien aus Kämpfen, Auto-Ziehen gratis
+nach 60 Min. Spielzeit. Werte und Begründung: `docs/balancing.md` 18.1–18.5, `Config/OPEN_VALUES.md`. Ungetestet in
+Studio. Münzen kommen nie vom Client.
+
+## Verträge
+
+| Wer | Was | Hinweis |
+|---|---|---|
+| Profil | `coins: number` (ganze Zahl, Standard 0, höchstens `DataConfig.MaxCoins` 1e15); `unlocks: { [string]: boolean }` (dauerhafte Freischaltungen ohne Gamepass, z. B. `AutoOpen`, höchstens `MaxUnlocks` 32); `playtime.total` (aktive Sekunden über alle Tage) | ohne Schema-Version (reconcile), `Migrations.sanitize` klemmt; `total` >= `seconds` |
+| `Data` (Server) | `getCoins(player): number`; `addCoins(player, amount, reason?) -> (neuer Stand, Fehlercode?)` (Bruchteile abgerundet); `spendCoins(player, amount, reason?) -> (ok, Fehlercode?)` (`insufficientCoins`); Signal `CoinsChanged(player, balance, delta, reason)`; `hasUnlock(player, key)`, `setUnlock(player, key, value) -> (ok, Fehlercode?, neu?)` | warten nie; `touch` "coins" bzw. "unlocks" |
+| | `exchange` mit `earnCoins`, `spendCoins`, `reason` (eine Prüfung, alles oder nichts); `rebirth` setzt `coins` = 0, `RebirthResult.coinsLost`, feuert `CoinsChanged(.., 0, -coinsLost, "rebirth")` | `ProfileOps.addCoins/spendCoins/setUnlock` rein |
+| `Config/Economy` | `Economy.coins = { id = "Coins", displayName = "Münzen", displayNameSingular, sellPrice, variantMultiplier, hybridMultiplier, battleReward, battlePetSeconds, eventMultiplier, petIncome (A2) }`; `getSellPrice(rarity, variant, isHybrid)` jetzt in Münzen; `getBattleCoins(kind, petCoinsPerSecond?)` = max(`battleReward[kind]`, `battlePetSeconds[kind]` × Rate), kind = `win`/`loss`/`raid`/`raidLoss` | alte Felder `sellPrice`/`variantSellMultiplier`/`hybridSellMultiplier` entfernt |
+| `InventoryService` | Verkauf über `exchange { remove, earnCoins, reason = "sell" }`; Remote `Inventory.Coins` (S→C) `{ coins, delta, reason, coinsName }` beim Laden und bei jedem `CoinsChanged`; Schnappschuss `coins`, `coinsName`, `sellCurrency = "Coins"`; Verkaufs-Meldung `coinsTotal`; `PreviewSell` `currencyName`, `currencyId` | `getSellPrice` ohne Fossilien-Pass |
+| `BattleService` | Münzen über `Data.addCoins(player, n, "battle"/"raid")`, nur belohnte Kämpfe; Pet-Rate über `CompanionService.getCoinsPerSecond`; Ergebnis `rewards.coins`, `rewards.luck` (`Luck.luckPerWin` bei Glücks-Sieg, sonst 0) | Event-Faktoren `Economy.coins.eventMultiplier`, `Battle.eventRewardMultipliers.coins` |
+| `PlaytimeService` | `isAfk(player): boolean` (live, wartet nie; nicht geladen = AFK); `PlaytimeRewards.milestones` (`AutoOpen` nach 60 Min. `playtime.total`) setzt `unlocks.AutoOpen` von selbst; State `allTimeSeconds`, `milestones = { {id, minutes, label, unlock, status, remaining} }`, `nextMilestoneLabel`, `nextMilestoneIn` | Meldung `milestoneGot`/`autoOpenUnlocked` |
+| `DrawService` | `ownsPass("AutoOpen")` gilt auch mit `unlocks.AutoOpen`; `Draw.State.autoOpenUnlocked` | kein echter Gamepass-Besitz |
+| `RebirthService` | State `coins`, `coinsText` (nicht in der Signatur: kein Push pro Pet-Gutschrift); Texte `loses` + Münzen, `keeps` + Auto-Ziehen | |
+| Client `MenuController/State` | Schlüssel `coins` (Zahl) und `coinsDelta` (`{ coins, delta, reason }`), `State.getCoins() -> (Zahl, Name)`, `State.applyCoins(payload)`; Quelle Remote `Inventory.Coins` und Inventar-Schnappschuss | Münzen-Pille im HUD: UI-Agent |
+| `tools/sim` | `luau_values` liest `Economy.coins`; `progression.py` rechnet Münzen (Verkauf, Kampf, Pets), Kampf-Kopplung, Rebirth-Reset; Abschnitt "Münzen und Glück aus Kämpfen" | Begleiter-Texte -> Pets |
