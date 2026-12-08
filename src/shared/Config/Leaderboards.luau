@@ -64,7 +64,7 @@ local list: { BoardDef } = {
 		id = "RarestDino",
 		displayName = "Seltenster Dino",
 		description = "Der seltenste Dino, den du je besessen hast: zuerst die Seltenheit, dann die Variante, Hybride bekommen einen kleinen Bonus. Getauschte Dinos zählen nicht. Bleibt auch nach dem Rebirth.",
-		unitLabel = "Punkte",
+		unitLabel = "Seltenheit",
 		storeName = "DinoLB_RarestDino_v1",
 		weekly = "peak",
 		format = "rarity",
@@ -273,7 +273,7 @@ Leaderboards.weekly = {
 		--- Name der Belohnung im Abhol-Fach und in der Meldung beim Ausliefern.
 		label = "Wochen-Champion",
 		--- Meldung, wenn der Gewinn ins Abhol-Fach gelegt wird. {place}, {board}, {week}, {rarity}, {variant}
-		won = "Wochen-Champion! Platz {place} in \"{board}\" ({week}). Dein Preis liegt im Abhol-Fach: ein {rarity} Dino in {variant}.",
+		won = "Wochen-Champion! Platz {place} in \"{board}\" ({week}). Dein Preis liegt im Abhol-Fach: ein Dino der Seltenheit {rarity} in {variant}.",
 		--- Abhol-Fach voll: der Gewinn bleibt reserviert und kommt beim nächsten Beitritt.
 		mailboxFull = "Wochen-Champion! Dein Abhol-Fach ist voll. Hol Belohnungen ab, der Preis kommt beim nächsten Beitritt.",
 		--- Anzeige der Woche: {date} = Montag der Woche (TT.MM.JJJJ).

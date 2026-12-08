@@ -365,6 +365,15 @@ Vertrag `docs/SCHNITTSTELLEN.md` („Ergänzungen Welle C: Sicherheit“), `OPEN
 - Offen: S15-Entscheid; Durchgang 2 kürzer als 1 (Spielzeit-Belohnungen 15/25 Min.); Glück pro Sieg 1'000 bleibt
   Designer-Frage; Studio-Checks G1–G6.
 
+## Welle C: Client-UI (08.12.2026, Agent C1)
+- Shop-Reiter "Packs" aus `Draw.GetPacks`. Zwei Gruppen (Münzen-Packs Stufe 1–7, Fossil-Packs). Pro Pack Preis in der richtigen Währung, Karten, Glück × und Pool. Nicht leistbare Packs zeigen "Dir fehlen …", gesperrte "Erst ab {Etappe}". Fossil-Packs mit Etappenwahl. Kauf über `Draw.BuyPack` mit Notices. Nach dem Kauf lädt die Liste neu.
+- Bestenlisten-Fenster mit Allzeit/Woche, Countdown bis `weekly.endsAt`, "Gewinner der Vorwoche", eigener Platzierung und `display`-Texten (Rückfall auf `value`). Lobby-Tafeln zeigen `display`; Seltenheits-Liste mit breiter Wert-Spalte.
+- Pack-Enthüllung zeigt den Pack-Namen. Raster mit gleichmässigen Reihen (max. 6 pro Reihe, 8 Karten = 4 + 4). Münzen-Packs mit `portal = nil` zeigen die Welt pro Karte.
+- Wochen-Champion-Meldung als goldener Toast (9 s).
+- Etappen-Leiste I/II/III unten in jedem offenen Welt-Portal (PortalLocks, lokal): offen grün, gesperrt grau mit Schloss, beste Etappe mit Goldrand.
+- Werkzeuge: uiview mit sieben neuen Ansichten; lobbyview kennt Etappen-Schwellen (`Worlds.stages`), Etappen-Leiste und Tafel-Halle in zwei Reihen.
+- Offen (Studio): Scroll nach Neuladen der Packs, Lesbarkeit der Etappen-Leiste, Enthüllung mit `portal = nil`, breite Wert-Spalte auf 10-Studs-Tafel. BoardHall: Pokale verdecken aus Augenhöhe die Fusszeile der unteren Tafel-Reihe.
+
 ## Noch offen (Auswahl, Details in `docs/ABGLEICH.md` Teil C)
 
 - **Studio-Test** von allem (erste Priorität). Danach Handy-Leistung messen.

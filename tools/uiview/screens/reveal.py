@@ -57,7 +57,9 @@ def small(C, parent, max_size, outline_px=None, scale=1.3, **props):
     return lab
 
 
-def card_front(ctx, C, parent, card):
+def card_front(ctx, C, parent, card, rim_px=7, shine=True):
+    """rim_px/shine (Welle C 08.12.2026, reveal_pack): kleine Raster-Karten haben einen dünneren Rand
+    (Kartenbreite × 0.018, 2..7) und ohne Glanz die Seltenheitsfarbe."""
     th = ctx.th
     kit = ctx.kit
     color = th.rarityColor(card["rarity"])
@@ -65,8 +67,9 @@ def card_front(ctx, C, parent, card):
                            "BackgroundColor3": C.panelDark, "ZIndex": 2}, parent)
     corner(frame, 18)
     # Rahmen: Dicke = Kartenbreite × 0.018 (2..7), Grundfarbe weiss, Kit.shine färbt ihn golden mit hellem Streifen
-    rim = stroke(frame, WHITE, 7)
-    kit.shine(rim, color)
+    rim = stroke(frame, WHITE if shine else color, rim_px)
+    if shine:
+        kit.shine(rim, color)
     front = Inst("Frame", {"Name": "Front", "Size": sc(1, 1), "BackgroundColor3": lerp_dark(C.panelDark, color, 0.45),
                            "ZIndex": 4}, frame)
     corner(front, 18)

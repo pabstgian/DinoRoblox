@@ -2,7 +2,7 @@
 --[[
 	Windows/Shop.luau – Shop und Robux-Käufe (Agent 28).
 
-	Reiter: Pässe (Gamepasses), Pet-Plätze, Glück (2x-Pass, Glückstrank), Fossilien (Zweitwährung), Packs (mit Fossilien).
+	Reiter: Pässe (Gamepasses), Pet-Plätze, Glück (2x-Pass, Glückstrank), Fossilien (Zweitwährung), Packs (Münzen und Fossilien, Welle C).
 
 	Shop-Ausbau 08.12.2026: Die Reiter kommen aus Config/Monetization `ui.tabs` (Gamepässe, Tränke & Boosts, Fossilien,
 	Server, Packs). Alte Reiter-IDs gehen über `ui.tabAliases` weiter (slots -> passes, luck -> boosts). Angebote werden nach
@@ -24,9 +24,16 @@
 	zeigen darum zuerst die Chancen (Monetization.GetOddsForPurchase) und fragen dann; der Server verlangt das ausserdem
 	(Antwort `oddsRequired`, die hier ebenfalls abgefangen wird).
 
+	Welle C 08.12.2026 (Reiter Packs): Liste aus Draw.GetPacks(stageId?). Zwei Gruppen aus `groups`: Münzen-Packs
+	Stufe 1–7 (Pool hängt an der Stufe, Etappe egal) und Spezial-Packs gegen Fossilien (Etappe wählbar, `portalChoice`;
+	Chips für alle offenen Etappen, Wechsel lädt die Chancen neu). Jede Kachel: Stufe, Name, Karten, Glück ×,
+	Höchstwerte ×, Pool, Preis in der richtigen Währung (`currency`), "Dir fehlen …" bzw. `lockedText`. Kauf über
+	Draw.BuyPack(packId) bzw. Draw.BuyPack(packId, stageId) nach einer Bestätigung. Kontostand: Münzen- und
+	Fossilien-Pille oben rechts. Nach jedem Pack-Kauf (Draw.Result, source "Pack") lädt die Liste neu.
+
 	Remotes: Monetization.GetStatus/StatusChanged/RequestPurchase/GetOddsForPurchase/UsePotion/PurchaseResult,
 	         Monetization.GetBoosts/Boosts (Shop-Ausbau 08.12.2026, über State "boosts"),
-	         Draw.GetOdds (Packs), Draw.BuyPack, Draw.Notice (nur Pack-Fehler).
+	         Draw.GetPacks (Packs, Welle C), Draw.BuyPack, Draw.Notice (nur Pack-Fehler), Draw.Result (nur neu laden).
 	Öffnen: ctx.open("Shop", { tab = "passes" | "slots" | "luck" | "currency" | "packs" })
 	        Shop-Ausbau 08.12.2026: neu auch "boosts" | "server"; "slots" und "luck" sind Kürzel (ui.tabAliases).
 ]]
@@ -70,7 +77,42 @@ local SETTINGS = {
 	--- Wie oft die Trank-Anzeige aktualisiert wird (Sekunden).
 	tickSeconds = 1,
 	--- Fehlercodes von Draw.Notice, die im Shop als Hinweis erscheinen sollen.
-	packNoticeCodes = { insufficientFunds = true, packFull = true, invalidPack = true, inventoryFull = true, notLoaded = true },
+	packNoticeCodes = {
+		insufficientFunds = true,
+		packFull = true,
+		invalidPack = true,
+		inventoryFull = true,
+		notLoaded = true,
+		tooFast = true, -- Welle C 08.12.2026
+		portalLocked = true, -- Welle C: Etappe (noch) nicht frei
+		invalidPortal = true, -- Welle C: Etappe fehlt oder ist falsch
+	},
+	--- Welle C 08.12.2026: Packs (Draw.GetPacks). Kachelhöhe, Icon-Kreis, Knopfhöhe am Handy, Etappen-Chips.
+	packTileHeight = 252,
+	packTileHeightCompact = 222,
+	packIcon = 56,
+	packIconCompact = 44,
+	packButtonHeightCompact = 40,
+	stageChipHeight = 36,
+	--- Welle C: Farbe je Pack-Stufe (tier 1–7); Spezial-Packs ohne Stufe nehmen Theme.colors.purple.
+	tierColors = {
+		[1] = Color3.fromRGB(236, 222, 190), -- Knochen
+		[2] = Color3.fromRGB(150, 156, 170), -- Stein
+		[3] = Color3.fromRGB(205, 127, 50), -- Bronze
+		[4] = Color3.fromRGB(200, 210, 225), -- Silber
+		[5] = Color3.fromRGB(90, 210, 240), -- Kristall
+		[6] = Color3.fromRGB(240, 90, 40), -- Vulkan
+		[7] = Color3.fromRGB(170, 90, 240), -- Meteor
+	},
+	--- Welle C: Farbe der Etappen-Chips je Welt (Worlds.worldOf).
+	worldColors = {
+		Trias = Color3.fromRGB(214, 120, 60),
+		Jura = Color3.fromRGB(70, 170, 95),
+		Kreide = Color3.fromRGB(80, 130, 220),
+		Eiszeit = Color3.fromRGB(140, 210, 240),
+	},
+	--- Welle C: Textfarbe für "Dir fehlen …".
+	missingColor = Color3.fromRGB(255, 140, 140),
 	--- Shop-Ausbau 08.12.2026: Sound beim Öffnen (Config/Monetization.sounds.shopOpen, sonst dieser Platz).
 	shopOpenSound = "shopOpen",
 	--- Reihenfolge für Angebote ohne `order`.
@@ -161,9 +203,13 @@ return function(ctx)
 	local tabs = nil
 	local list = nil
 	local balancePill = nil
-	local packCache = nil -- Antwort von Draw.GetOdds (Packs)
+	local coinsPill = nil -- Welle C 08.12.2026: Münzen-Stand neben den Fossilien
+	local packCache = nil -- Welle C 08.12.2026: Antwort von Draw.GetPacks
 	local packLoading = false
 	local packFailed = false -- letzter Ladeversuch gescheitert: nicht automatisch wiederholen (nur per Knopf)
+	local packStage = nil -- Welle C: gewählte Etappe für Packs mit `portalChoice` (nil = Server wählt die höchste offene)
+	local packReloadQueued = false -- Welle C: neue Etappe gewählt, während noch geladen wird
+	local packTiles = {} -- Welle C: Pack-Kacheln (für Kontostand-Änderungen ohne neues Aufbauen)
 	local tickToken = 0
 	local potionLabel = nil
 	local potionButton = nil
@@ -217,6 +263,10 @@ return function(ctx)
 		if balancePill then
 			local balance = State.getCurrency()
 			balancePill.setText(Kit.fmt.int(balance))
+		end
+		if coinsPill then
+			local coins = State.getCoins()
+			coinsPill.setText(Kit.fmt.large(coins))
 		end
 	end
 
@@ -716,66 +766,98 @@ return function(ctx)
 	end
 
 	---------------------------------------------------------------------------
-	-- Packs (Zweitwährung)
+	-- Packs (Welle C 08.12.2026: Draw.GetPacks, Münzen-Packs Stufe 1–7 und Spezial-Packs gegen Fossilien)
 	---------------------------------------------------------------------------
+	--- Kontostand einer Pack-Währung: live aus State (Münzen, Fossilien), sonst aus der letzten GetPacks-Antwort.
+	local function packBalance(currency: string?): number
+		if currency == "Coins" then
+			if State.get("coins") ~= nil then
+				return (State.getCoins())
+			end
+			return tonumber(packCache and packCache.coins) or 0
+		end
+		if State.get("inventory") ~= nil then
+			return (State.getCurrency())
+		end
+		return tonumber(packCache and packCache.fossils) or 0
+	end
+
+	--- Emoji der Währung eines Packs (Münzen 🪙, Fossilien 🦴).
+	local function packCurrencyEmoji(currency: string?): string
+		return if currency == "Coins" then Theme.emoji("coins") else Theme.emoji("currency")
+	end
+
+	--- Name der Währung ("Münzen" / "Fossilien") aus der Antwort, sonst Ersatz.
+	local function packCurrencyName(pack): string
+		if type(pack.currencyName) == "string" and pack.currencyName ~= "" then
+			return pack.currencyName
+		end
+		local names = packCache and packCache.currencyNames
+		if type(names) == "table" and type(names[pack.currency]) == "string" then
+			return names[pack.currency]
+		end
+		return if pack.currency == "Coins" then "Münzen" else "Fossilien"
+	end
+
+	--- Farbe des Icon-Kreises und der Stufen-Marke (Münzen-Packs je Stufe, Spezial-Packs lila).
+	local function packColor(pack): Color3
+		if pack.currency == "Coins" then
+			return SETTINGS.tierColors[tonumber(pack.tier) or 0] or Theme.colors.pink
+		end
+		return Theme.colors.purple
+	end
+
 	local function showPackOdds(pack)
+		local lines = {}
+		if type(pack.poolText) == "string" and pack.poolText ~= "" then
+			local poolLine = `Pool: {pack.poolText}`
+			if pack.portalChoice and packCache and type(packCache.stageName) == "string" then
+				poolLine = `Pool: {packCache.stageName} (gewählte Etappe)`
+			end
+			table.insert(lines, poolLine)
+		end
+		if type(pack.capNote) == "string" and pack.capNote ~= "" then
+			table.insert(lines, pack.capNote)
+		end
 		showOddsDialog({
 			displayName = pack.name or pack.id,
-			note = "Chancen pro Karte in diesem Pack (mit deinem aktuellen Glück).",
-			packs = { { id = pack.id, displayName = pack.name, cardCount = pack.cardCount, luckMultiplier = pack.luckMultiplier, rarities = pack.rarities } },
+			note = (packCache and packCache.note) or "Chancen pro Karte in diesem Pack (mit deinem aktuellen Glück).",
+			lines = lines,
+			currentLuck = packCache and tonumber(packCache.luck) or nil,
+			packs = { {
+				id = pack.id,
+				displayName = pack.name,
+				cardCount = pack.cardCount,
+				luckMultiplier = pack.luckMultiplier,
+				rarities = pack.rarities,
+			} },
 		}, nil)
 	end
 
+	--- Kauf mit Bestätigung. Münzen-Packs ohne Etappe (Pool hängt an der Stufe), Spezial-Packs mit der gewählten
+	--- Etappe (packStage). Antwort: Draw.Result (Enthüllung) oder Draw.Notice (Hinweis unten).
 	local function buyPack(pack)
-		-- Welten-System (07.12.2026): Packs nur für offene Portale (Server prüft trotzdem, Draw.Notice portalLocked)
-		local openPortals = {}
-		for _, portalId in Portals.order do
-			if not ctx.WorldLock.isLocked(portalId) then
-				table.insert(openPortals, portalId)
-			end
+		local emoji = packCurrencyEmoji(pack.currency)
+		local price = tonumber(pack.price) or 0
+		local stageId = if pack.portalChoice then (packStage or (packCache and packCache.stage)) else nil
+		local lines = {}
+		local first = `{pack.cardCount or "?"} Karten · {Theme.emoji("luck")} Glück {pack.luckMultiplierText or Kit.fmt.mult(pack.luckMultiplier or 1)}`
+		if type(pack.tierName) == "string" then
+			first = `{pack.tierName} · {first}`
 		end
-		if #openPortals == 0 then
-			openPortals = { Portals.order[1] }
+		table.insert(lines, first)
+		if stageId then
+			table.insert(lines, `Etappe: {ctx.WorldLock.Worlds.stageName(stageId)}`)
+		elseif type(pack.poolText) == "string" then
+			table.insert(lines, `Dinos: {pack.poolText}`)
 		end
-		local chosen = openPortals[1]
-		local chips = {}
-		local dialog
-		dialog = Kit.confirm({
+		table.insert(lines, `Preis: {emoji} {pack.priceText or Kit.fmt.int(price)} {packCurrencyName(pack)}`)
+		return Kit.confirm({
 			title = `{Theme.emoji("pack")} {pack.name or pack.id}`,
-			lines = {
-				`{pack.cardCount or "?"} Karten · {Theme.emoji("luck")} ×{tostring(pack.luckMultiplier or 1)}`,
-				if pack.portalChoice then "Wähle das Portal:" else "Das Portal wählt das Spiel.",
-			},
-			confirmText = `{Theme.emoji("currency")} {Kit.fmt.int(pack.price or 0)}`,
+			lines = lines,
+			confirmText = `{emoji} {pack.priceShort or Kit.fmt.int(price)}`,
 			kind = "primary",
 			build = function(container)
-				if pack.portalChoice then
-					local row = Kit.new("Frame", {
-						Size = UDim2.new(1, 0, 0, 0),
-						AutomaticSize = Enum.AutomaticSize.Y,
-						list = { dir = "H", gap = 6, wrap = true },
-					}, container)
-					for index, portalId in openPortals do
-						local def = Portals.byId[portalId]
-						chips[portalId] = Kit.chip({
-							parent = row,
-							text = if def then def.displayName else portalId,
-							selected = portalId == chosen,
-							height = 40,
-							layoutOrder = index,
-							onToggle = function(on)
-								if on then
-									chosen = portalId
-								else
-									chosen = portalId -- mindestens ein Portal bleibt gewählt
-								end
-								for otherId, chip in chips do
-									chip.set(otherId == chosen)
-								end
-							end,
-						})
-					end
-				end
 				Kit.button({
 					parent = container,
 					text = "% Chancen",
@@ -789,71 +871,376 @@ return function(ctx)
 				})
 			end,
 			onConfirm = function()
-				Remotes.fire("Draw", "BuyPack", pack.id, chosen)
+				if stageId then
+					Remotes.fire("Draw", "BuyPack", pack.id, stageId)
+				else
+					Remotes.fire("Draw", "BuyPack", pack.id)
+				end
 				Kit.toast("Pack wird geöffnet ...", "info")
 			end,
 		})
-		return dialog
 	end
 
-	local function loadPacks()
+	--- Lädt die Pack-Liste (Draw.GetPacks). `stageId` = Etappe für die Chancen der Spezial-Packs (nil = Server wählt).
+	--- Die alte Liste bleibt sichtbar, bis die neue da ist (kein Flackern nach jedem Kauf).
+	local function loadPacks(stageId: string?)
 		if packLoading then
+			packReloadQueued = true
 			return
 		end
 		packLoading = true
 		packFailed = false
 		task.spawn(function()
-			local ok, response = Remotes.invoke("Draw", "GetOdds", Portals.order[1])
+			local ok, response = Remotes.invoke("Draw", "GetPacks", stageId)
 			packLoading = false
 			if ok and type(response) == "table" and type(response.packs) == "table" then
 				packCache = response
-			else
+				if type(response.stage) == "string" then
+					packStage = response.stage
+				end
+			elseif packCache == nil then
 				packFailed = true
 			end
 			if win.isOpen() and currentTab == "packs" then
-				handle.render()
+				handle.render(true)
+			end
+			if packReloadQueued then
+				packReloadQueued = false
+				loadPacks(packStage)
 			end
 		end)
 	end
 
-	local function packTile(parent, pack, order: number, balance: number)
-		local tile, nameLabel, infoLabel, nameY = tileShell(parent, "Pack_" .. tostring(pack.id), order, "pack", "pink")
-		nameLabel.Text = pack.name or pack.id
-		infoLabel.Text = `{pack.cardCount or "?"} Karten · {Theme.emoji("luck")} ×{tostring(pack.luckMultiplier or 1)}`
-		infoLabel.Font = Theme.font.bold
-		infoLabel.TextSize = Theme.textSize.body
-		infoLabel.TextColor3 = Theme.colors.text
-		Kit.outline(infoLabel)
-		tileHint(tile, nameY, pack.description)
-		local price = pack.price or 0
-		local affordable = balance >= price
-		tileButton(tile, `{Theme.emoji("currency")} {Kit.fmt.int(price)}`, if affordable then "primary" else "secondary", affordable, function()
-			buyPack(pack)
+	--- Knopf, Fehlbetrag und Sperre einer Pack-Kachel nach dem aktuellen Kontostand setzen (ohne Neuaufbau).
+	local function paintPackTile(entry)
+		local pack = entry.pack
+		local price = tonumber(pack.price) or 0
+		local balance = packBalance(pack.currency)
+		local emoji = packCurrencyEmoji(pack.currency)
+		local locked = pack.locked == true
+		local affordable = not locked and balance >= price
+		Kit.setButton(entry.button, {
+			text = if locked then `{Theme.emoji("lock")} Gesperrt` else `{emoji} {pack.priceShort or Kit.fmt.int(price)}`,
+			-- grün = Kauf mit Spielwährung (gelb bleibt Robux); der Münzen-Emoji ist auf Gelb kaum zu sehen
+			style = if affordable then "success" else "secondary",
+			enabled = affordable,
+		})
+		if locked then
+			-- kurz über dem Knopf ("Erst ab Eiszeit III"), der ganze Satz (`lockedText`) im Tooltip des Knopfs
+			entry.missing.Text = if type(pack.maxStage) == "string"
+				then `Erst ab {ctx.WorldLock.Worlds.stageName(pack.maxStage)}`
+				else tostring(pack.lockedText or "Noch gesperrt.")
+			entry.missing.TextColor3 = Theme.colors.warning
+		elseif not affordable then
+			entry.missing.Text = `Dir fehlen {emoji} {Kit.fmt.large(price - balance)}`
+			entry.missing.TextColor3 = SETTINGS.missingColor
+		else
+			entry.missing.Text = ""
+		end
+	end
+
+	local function refreshPackTiles()
+		for _, entry in packTiles do
+			if entry.button.Parent ~= nil then
+				paintPackTile(entry)
+			end
+		end
+	end
+
+	--- Eine Pack-Kachel: Stufen-Marke, Icon, Name, Karten und Glück, Höchstwerte, Pool, Fehlbetrag, Preis-Knopf, "%".
+	local function packTile(parent, pack, order: number)
+		local color = packColor(pack)
+		local iconSize = if compact then SETTINGS.packIconCompact else SETTINGS.packIcon
+		local tile = Kit.new("Frame", {
+			Name = "Pack_" .. tostring(pack.id),
+			LayoutOrder = order,
+			-- gesperrt: dunkle Kachel mit dunklem Rand (Knopf "🔒 Gesperrt", Grund darüber)
+			BackgroundColor3 = if pack.locked then Theme.colors.panelDark else Theme.colors.panel,
+			BackgroundTransparency = 0,
+			corner = Theme.corner.m,
+			stroke = { color = if pack.locked then Theme.colors.outline else Theme.colors.stroke, thickness = Theme.strokeWidth.thin },
+			gradient = Theme.gradients.panel,
+		}, parent)
+		-- Stufen-Marke oben links ("Stufe 3" bzw. "Spezial")
+		local tag = Kit.new("TextLabel", {
+			Name = "Tier",
+			Position = UDim2.fromOffset(6, 6),
+			Size = UDim2.fromOffset(if compact then 60 else 72, 22),
+			BackgroundColor3 = color,
+			BackgroundTransparency = 0,
+			Text = tostring(pack.tierName or "Spezial"),
+			Font = Theme.font.title,
+			TextScaled = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 3,
+			corner = Theme.corner.round,
+			stroke = { color = Theme.colors.outline, thickness = 2 },
+			gradient = Theme.gradients.button,
+			pad = { l = 6, r = 6, t = 2, b = 2 },
+			textStroke = { color = Theme.colors.outline },
+		}, tile)
+		Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.small, MinTextSize = 9 }, tag)
+		-- Icon-Kreis
+		local circle = Kit.new("Frame", {
+			Name = "IconCircle",
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 8),
+			Size = UDim2.fromOffset(iconSize, iconSize),
+			BackgroundColor3 = color,
+			BackgroundTransparency = 0,
+			corner = Theme.corner.round,
+			stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.button },
+			gradient = Theme.gradients.button,
+		}, tile)
+		Kit.icon({
+			parent = circle,
+			name = "pack",
+			size = UDim2.fromScale(0.66, 0.66),
+			position = UDim2.fromScale(0.5, 0.5),
+			anchor = Vector2.new(0.5, 0.5),
+			zIndex = 2,
+		})
+		local y = 8 + iconSize + 4
+		local nameSize = if compact then Theme.textSize.body else Theme.textSize.body + 2
+		local nameLabel = Kit.new("TextLabel", {
+			Name = "Name",
+			Position = UDim2.fromOffset(8, y),
+			Size = UDim2.new(1, -16, 0, 22),
+			Text = tostring(pack.name or pack.id),
+			Font = Theme.font.title,
+			TextSize = nameSize,
+			TextScaled = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, tile)
+		Kit.new("UITextSizeConstraint", { MaxTextSize = nameSize, MinTextSize = 12 }, nameLabel)
+		y += 22
+		-- Karten und Glück-Faktor
+		local info = Kit.new("TextLabel", {
+			Name = "Info",
+			Position = UDim2.fromOffset(8, y),
+			Size = UDim2.new(1, -16, 0, 20),
+			Text = `{pack.cardCount or "?"} Karten · {Theme.emoji("luck")} {pack.luckMultiplierText or Kit.fmt.mult(pack.luckMultiplier or 1)}`,
+			Font = Theme.font.bold,
+			TextSize = Theme.textSize.body,
+			TextScaled = true,
+			TextColor3 = Theme.colors.text,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}, tile)
+		Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.body, MinTextSize = 11 }, info)
+		Kit.outline(info)
+		y += 20
+		-- Höchstwerte (nur wenn > 1), langer Text im Tooltip
+		local capText = if (tonumber(pack.capMultiplier) or 1) > 1 then `✨ Höchstwerte {pack.capMultiplierText or ""}` else ""
+		local cap = Kit.new("TextLabel", {
+			Name = "Cap",
+			Position = UDim2.fromOffset(8, y),
+			Size = UDim2.new(1, -16, 0, 16),
+			Text = capText,
+			Font = Theme.font.bold,
+			TextSize = Theme.textSize.small,
+			TextColor3 = Theme.colors.warning,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, tile)
+		if type(pack.capNote) == "string" and pack.capNote ~= "" then
+			Kit.tooltip(cap, pack.capNote)
+		end
+		y += 17
+		-- Pool ("Trias I bis Kreide I (67 Arten)"; Spezial-Packs: gewählte Etappe)
+		local poolText = tostring(pack.poolText or "")
+		if pack.portalChoice and packCache and type(packCache.stageName) == "string" then
+			poolText = `Etappe: {packCache.stageName}`
+		end
+		local poolHeight = 34 -- zwei Zeilen (auch am Handy)
+		Kit.new("TextLabel", {
+			Name = "Pool",
+			Position = UDim2.fromOffset(8, y),
+			Size = UDim2.new(1, -16, 0, poolHeight),
+			Text = poolText,
+			TextColor3 = Theme.colors.textDim,
+			TextSize = Theme.textSize.small,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, tile)
+		-- Langer Text (Beschreibung) im Tooltip über Name und Info
+		tileHint(tile, 8 + iconSize + 4, pack.description)
+		-- Fehlbetrag bzw. Sperre direkt über dem Knopf
+		local buttonHeight = if compact then SETTINGS.packButtonHeightCompact else SETTINGS.tileButtonHeight
+		local missing = Kit.new("TextLabel", {
+			Name = "Missing",
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -(8 + buttonHeight + 2)),
+			Size = UDim2.new(1, -12, 0, 16),
+			Text = "",
+			Font = Theme.font.bold,
+			TextSize = Theme.textSize.small,
+			TextScaled = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}, tile)
+		Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.small, MinTextSize = 9 }, missing)
+		local button = Kit.button({
+			parent = tile,
+			name = "Buy",
+			text = " ",
+			style = "success",
+			size = UDim2.new(1, -16, 0, buttonHeight),
+			position = UDim2.new(0.5, 0, 1, -8),
+			anchor = Vector2.new(0.5, 1),
+			textSize = Theme.textSize.body + 1,
+			onClick = function()
+				buyPack(pack)
+			end,
+		})
+		Kit.tooltip(button, function()
+			if pack.locked and type(pack.lockedText) == "string" then
+				return pack.lockedText
+			end
+			return `{packCurrencyEmoji(pack.currency)} {pack.priceText or Kit.fmt.int(tonumber(pack.price) or 0)} {packCurrencyName(pack)}`
 		end)
 		oddsButton(tile, function()
 			showPackOdds(pack)
 		end)
+		local entry = { pack = pack, button = button, missing = missing }
+		table.insert(packTiles, entry)
+		paintPackTile(entry)
 		return tile
 	end
 
+	--- Gruppen-Titel ("Packs gegen Münzen") mit Währungs-Symbol.
+	local function groupTitle(text: string, currency: string?, order: number)
+		local label = Kit.label({
+			parent = list,
+			text = `{packCurrencyEmoji(currency)} {text}`,
+			title = true,
+			textSize = Theme.textSize.large,
+			wrap = false,
+			layoutOrder = order,
+		})
+		label.Name = "GroupTitle"
+		return label
+	end
+
+	--- Etappen-Wahl der Spezial-Packs: Chips für alle offenen Etappen (Farbe der Welt). Wechsel lädt neu.
+	local function stageChooser(order: number)
+		local Worlds = ctx.WorldLock.Worlds
+		local row = Kit.new("Frame", {
+			Name = "StageChoice",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = order,
+			list = { dir = "H", gap = 6, va = "Center", wrap = true },
+			pad = { l = 4, r = 4, t = 2, b = 2 },
+		}, list)
+		local label = Kit.label({
+			parent = row,
+			text = Worlds.texts.stageChoice or "Etappe wählen",
+			bold = true,
+			textSize = Theme.textSize.small + 1,
+			color = Theme.colors.textDim,
+			wrap = false,
+			layoutOrder = 0,
+		})
+		label.Size = UDim2.fromOffset(if compact then 104 else 120, SETTINGS.stageChipHeight)
+		local selected = packStage or (packCache and packCache.stage)
+		local chips = {}
+		local index = 0
+		for _, stageId in Worlds.stageOrder do
+			if not ctx.WorldLock.isLocked(stageId) then
+				index += 1
+				local id = stageId
+				chips[id] = Kit.chip({
+					parent = row,
+					text = Worlds.stageName(id),
+					color = SETTINGS.worldColors[Worlds.worldOf(id)],
+					selected = id == selected,
+					height = SETTINGS.stageChipHeight,
+					layoutOrder = index,
+					onToggle = function()
+						for otherId, chip in chips do
+							chip.set(otherId == id)
+						end
+						if id ~= packStage then
+							packStage = id
+							loadPacks(id)
+						end
+					end,
+				})
+			end
+		end
+		return row
+	end
+
 	local function renderPacks()
+		table.clear(packTiles)
 		if packCache == nil then
 			if packFailed then
 				stateMessage("Die Packs konnten gerade nicht geladen werden.", function()
-					loadPacks()
-					handle.render()
+					packFailed = false
+					handle.render() -- zeigt "wird geladen" und startet das Laden
 				end)
 			else
 				stateMessage("Packs werden geladen ...", nil)
-				loadPacks()
+				if not packLoading then
+					loadPacks(packStage)
+				end
 			end
 			return
 		end
-		hintLine(`{Theme.emoji("currency")} Packs kosten {currencyNameText()} – kein Robux.`, 0, "Die Chancen siehst du vor dem Kauf (%).")
-		local balance = State.getCurrency()
-		local grid = tileGrid(1)
-		for index, pack in packCache.packs do
-			packTile(grid, pack, index, balance)
+		local luckText = if type(packCache.luckText) == "string" then packCache.luckText else Kit.fmt.luck(tonumber(packCache.luck) or 1)
+		hintLine(
+			`{Theme.emoji("luck")} Dein Glück: {luckText}   ·   Packs kosten Münzen oder Fossilien, kein Robux.`,
+			0,
+			"Die Chancen siehst du vor dem Kauf (%). Der Glück-Faktor des Packs wirkt auf dein Glück."
+		)
+		-- Gruppen in der Reihenfolge des Servers (Münzen-Packs, dann Spezial-Packs)
+		local groups = if type(packCache.groups) == "table" and #packCache.groups > 0
+			then packCache.groups
+			else {
+				{ id = "coins", title = "Packs gegen Münzen", currency = "Coins" },
+				{ id = "fossils", title = "Spezial-Packs gegen Fossilien", currency = "Fossils" },
+			}
+		local order = 1
+		for _, group in groups do
+			local packs = {}
+			for _, pack in packCache.packs do
+				local kind = pack.kind or (if pack.currency == "Coins" then "coins" else "fossils")
+				if kind == group.id then
+					table.insert(packs, pack)
+				end
+			end
+			if #packs > 0 then
+				table.sort(packs, function(a, b)
+					return (tonumber(a.order) or 0) < (tonumber(b.order) or 0)
+				end)
+				groupTitle(tostring(group.title or group.id), group.currency, order)
+				order += 1
+				local choice = false
+				for _, pack in packs do
+					choice = choice or pack.portalChoice == true
+				end
+				if choice then
+					stageChooser(order)
+					order += 1
+				end
+				local cell = if compact
+					then Vector2.new(SETTINGS.tileWidthCompact, SETTINGS.packTileHeightCompact)
+					else Vector2.new(SETTINGS.tileWidth, SETTINGS.packTileHeight)
+				local grid = Kit.new("Frame", {
+					Name = "Packs_" .. tostring(group.id),
+					Size = UDim2.new(1, 0, 0, 0),
+					AutomaticSize = Enum.AutomaticSize.Y,
+					LayoutOrder = order,
+					grid = { cell = cell, gap = SETTINGS.tileGap, ha = "Center" },
+					pad = { l = 3, r = 3, t = 3, b = 3 },
+				}, list)
+				order += 1
+				for index, pack in packs do
+					packTile(grid, pack, index)
+				end
+			end
 		end
 	end
 
@@ -1232,12 +1619,15 @@ return function(ctx)
 		end
 	end
 
-	function handle.render()
+	--- Welle C 08.12.2026: `keepScroll` behält die Scroll-Stelle (z. B. nach dem Nachladen der Packs).
+	function handle.render(keepScroll: boolean?)
 		if list == nil then
 			return
 		end
+		local scroll = if keepScroll then list.CanvasPosition else nil
 		Kit.clear(list)
 		table.clear(tickers)
+		table.clear(packTiles)
 		if currentTab == "packs" then
 			potionLabel = nil
 			potionButton = nil
@@ -1248,21 +1638,44 @@ return function(ctx)
 		end
 		runTickers()
 		updateBalance()
+		if scroll then
+			-- STUDIO-TEST: Die Liste wächst über AutomaticCanvasSize erst im nächsten Frame; darum verzögert setzen.
+			task.defer(function()
+				if list then
+					list.CanvasPosition = scroll
+				end
+			end)
+		end
 	end
 
 	---------------------------------------------------------------------------
 	-- Aufbau
 	---------------------------------------------------------------------------
 	local content = win.content
-	-- Kontostand oben rechts in der Titelleiste (Pille mit Fossilien-Icon)
+	-- Kontostand oben rechts in der Titelleiste: Münzen (Welle C 08.12.2026) und Fossilien als Pillen
+	coinsPill = Kit.statPill({
+		parent = win.headerRight,
+		name = "Coins",
+		icon = "coins",
+		color = Theme.colors.currency,
+		text = "0",
+		width = if compact then 124 else 150,
+		height = 36,
+		layoutOrder = 1,
+	})
+	Kit.tooltip(coinsPill.frame, function()
+		local coins, name = State.getCoins()
+		return `{name}: {Kit.fmt.int(coins)}`
+	end)
 	balancePill = Kit.statPill({
 		parent = win.headerRight,
 		name = "Balance",
 		icon = "currency",
 		color = Theme.colors.currency,
 		text = "0",
-		width = if compact then 120 else 150,
+		width = if compact then 124 else 150,
 		height = 36,
+		layoutOrder = 2,
 	})
 	Kit.tooltip(balancePill.frame, function()
 		return currencyNameText()
@@ -1294,10 +1707,24 @@ return function(ctx)
 		if not win.isOpen() then
 			return
 		end
-		if currentTab == "packs" or currentTab == "currency" then
+		if currentTab == "currency" then
 			handle.render()
 		else
+			-- Welle C 08.12.2026: Packs bauen sich nicht neu auf, nur Knöpfe und "Dir fehlen …" ändern sich
 			updateBalance()
+			if currentTab == "packs" then
+				refreshPackTiles()
+			end
+		end
+	end)
+	-- Welle C 08.12.2026: Münzen ändern Kontostand und Pack-Knöpfe
+	State.on("coins", function()
+		if not win.isOpen() then
+			return
+		end
+		updateBalance()
+		if currentTab == "packs" then
+			refreshPackTiles()
 		end
 	end)
 	-- Shop-Ausbau 08.12.2026: Glück und Server-Boosts ändern nur den Kopf (kein Neuaufbau der Liste)
@@ -1323,9 +1750,15 @@ return function(ctx)
 			Kit.toast(info.message, "warning")
 		end
 	end)
+	-- Welle C 08.12.2026: nach einem Pack-Kauf Packs neu laden (Preise, gesperrt, "Dir fehlen …" bleiben aktuell)
+	Remotes.listen("Draw", "Result", function(result)
+		if win.isOpen() and currentTab == "packs" and type(result) == "table" and result.source == "Pack" then
+			loadPacks(packStage)
+		end
+	end)
 
 	handle.open = function(args)
-		packCache = nil
+		packCache = nil -- Welle C: `packStage` bleibt (gewählte Etappe)
 		packFailed = false
 		local tab = if args and type(args.tab) == "string" then args.tab else currentTab
 		-- Shop-Ausbau 08.12.2026: alte Reiter-IDs (slots, luck) auf die neuen umleiten

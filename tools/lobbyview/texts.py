@@ -137,6 +137,19 @@ def sign_texture(part, face_color):
     return img
 
 
+WIDE_VALUE_FORMATS = ("rarity",)
+
+
+def truncate(text, kind, size, width):
+    """TextTruncate.AtEnd: so viele Zeichen wie passen, dann '…'."""
+    f = font(kind, size)
+    if f.getlength(text) <= width:
+        return text
+    while text and f.getlength(text + "…") > width:
+        text = text[:-1]
+    return text + "…"
+
+
 def board_texture(part, w, h):
     """BoardHall.buildBoardGui: Gerüst ohne Live-Daten (Status 'Lade Bestenliste ...')."""
     sg = part.sign
@@ -152,15 +165,37 @@ def board_texture(part, w, h):
     hy0, hy1 = h * 0.105, h * 0.15
     f18 = 18
     draw_text_box(draw, (w * 0.03, hy0, w * 0.17, hy1), "#", "GothamBold", muted, align="left", size=f18)
-    draw_text_box(draw, (w * 0.18, hy0, w * 0.68, hy1), "Spieler", "GothamBold", muted, align="left", size=f18)
-    draw_text_box(draw, (w * 0.69, hy0, w * 0.97, hy1), bd.get("unitLabel", ""), "GothamBold", muted, align="right", size=f18)
+    # Welle C 08.12.2026: Text-Werte (format rarity) mit breiterer Wert-Spalte wie LobbyController/Boards.widenValueColumn
+    if bd.get("format") in WIDE_VALUE_FORMATS:
+        name_x1, val_x0 = 0.18 + 0.38, 0.57
+    else:
+        name_x1, val_x0 = 0.68, 0.69
+    draw_text_box(draw, (w * 0.18, hy0, w * name_x1, hy1), "Spieler", "GothamBold", muted, align="left", size=f18)
+    draw_text_box(draw, (w * val_x0, hy0, w * 0.97, hy1), bd.get("unitLabel", ""), "GothamBold", muted, align="right", size=f18)
     rows = b["rows"]
     rh = 0.77 / rows
+    data = sg.get("rows")  # Welle C 08.12.2026: Beispiel-Zeilen wie LobbyController/Boards.luau (sonst nur Gerüst)
+    entries = (data or {}).get("entries") or []
+    rank_colors = b.get("rankColors") or []
     for i in range(rows):
         y0 = h * (0.15 + i * rh)
         y1 = h * (0.15 + (i + 1) * rh)
         draw.rectangle([0, y0, w, y1], fill=_c(b["rowA"] if i % 2 == 0 else b["rowB"]))
-        draw_text_box(draw, (w * 0.03, y0, w * 0.17, y1), "-", "GothamBlack", muted, align="left", size=28)
+        if i < len(entries):
+            e = entries[i]
+            col = _c(b.get("selfColor", text)) if e.get("self") else text
+            rc = _c(rank_colors[i]) if i < len(rank_colors) else muted
+            draw_text_box(draw, (w * 0.03, y0, w * 0.17, y1), f"#{i + 1}", "GothamBlack", rc, align="left", size=28)
+            # Name: TextSize 26, TextTruncate AtEnd; Wert: TextScaled 12..26 (BoardHall.luau)
+            draw_text_box(draw, (w * 0.18, y0, w * name_x1, y1), truncate(e["name"], "GothamBold", 26, w * (name_x1 - 0.18)),
+                          "GothamBold", col, align="left", size=26)
+            vs, _ = fit_text(e["value"], "GothamBold", w * (0.97 - val_x0), y1 - y0, 26, False)
+            draw_text_box(draw, (w * val_x0, y0, w * 0.97, y1), e["value"], "GothamBold", col, align="right", size=max(12, vs))
+        else:
+            draw_text_box(draw, (w * 0.03, y0, w * 0.17, y1), "-", "GothamBlack", muted, align="left", size=28)
+    if data:
+        draw_text_box(draw, (0, h * 0.92, w, h), data.get("footer") or sg["note"], "GothamBold", muted, size=20)
+        return img
     draw_text_box(draw, (0, h * 0.92, w, h), sg["note"], "GothamBold", muted, size=20)
     draw_text_box(draw, (w * 0.05, h * 0.15, w * 0.95, h * 0.92), sg["status"], "GothamBold", text, size=30)
     return img
@@ -249,6 +284,51 @@ def lock_billboard_image(lab, w, h):
     return img
 
 
+def _small_lock(d, cx, cy, size, color):
+    """Kleines Schloss statt Emoji 🔒 (Segoe-Ersatzschrift hat kein Farb-Emoji)."""
+    bw, bh = size * 0.78, size * 0.55
+    ring = size * 0.5
+    d.ellipse([cx - ring / 2, cy - size / 2, cx + ring / 2, cy - size / 2 + ring], outline=color, width=max(2, int(size * 0.12)))
+    d.rounded_rectangle([cx - bw / 2, cy + size / 2 - bh, cx + bw / 2, cy + size / 2], radius=size * 0.12, fill=color)
+
+
+def stage_strip_image(lab, w, h):
+    """Welle C 08.12.2026, PortalLocks.buildStrip/paintStrip: drei Pillen (0.3 x 0.86, Abstand 0.03, mittig), offen grün
+    mit 'II', gesperrt grau mit Schloss + 'III', höchste offene Etappe mit gelbem Rand (4 statt 3 px)."""
+    w, h = max(30, int(w)), max(8, int(h))
+    img = _rgba_text_layer(w, h)
+    d = ImageDraw.Draw(img)
+    pills = lab.extra.get("pills") or []
+    n = len(pills)
+    if n == 0:
+        return img
+    pw, ph = w * 0.3, h * 0.86
+    gap = w * 0.03
+    total = n * pw + (n - 1) * gap
+    x = (w - total) / 2
+    y0 = (h - ph) / 2
+    open_c, locked_c = (70, 208, 84, 255), (112, 120, 146, 255)
+    outline, best_c = (12, 16, 38, 255), (255, 188, 30, 255)
+    for roman, locked, best in pills:
+        sw = 4 if best else 3
+        d.rounded_rectangle([x, y0, x + pw, y0 + ph], radius=ph / 2, fill=locked_c if locked else open_c,
+                            outline=best_c if best else outline, width=sw)
+        tcol = (206, 210, 222, 255) if locked else (255, 255, 255, 255)
+        tb = (x + pw * 0.07, y0 + ph * 0.12, x + pw * 0.93, y0 + ph * 0.88)
+        if locked:
+            ls = (tb[3] - tb[1]) * 0.8
+            f_size, _ = fit_text(roman, "GothamBlack", (tb[2] - tb[0]) * 0.6, tb[3] - tb[1], 100, False)
+            tw = font("GothamBlack", f_size).getlength(roman)
+            gx = (tb[0] + tb[2]) / 2 - (ls + ls * 0.25 + tw) / 2
+            _small_lock(d, gx + ls / 2, (tb[1] + tb[3]) / 2, ls, tcol)
+            draw_text_box(d, (gx + ls * 1.25, tb[1], gx + ls * 1.25 + tw + 1, tb[3]), roman, "GothamBlack", tcol,
+                          align="left", size=f_size, stroke=outline, stroke_w=max(1, int(h * 0.02)))
+        else:
+            draw_text_box(d, tb, roman, "GothamBlack", tcol, wrap=False, stroke=outline, stroke_w=max(1, int(h * 0.02)))
+        x += pw + gap
+    return img
+
+
 def draw_billboards(img, rend, labels, ui=1.0, ingame=True, depth=None):
     """Zeichnet BillboardGuis in das fertige Bild. Verdeckung (AlwaysOnTop = false) über die Tiefe je Pixel."""
     from PIL import ImageMath
@@ -265,6 +345,10 @@ def draw_billboards(img, rend, labels, ui=1.0, ingame=True, depth=None):
         if lab.kind == "lock":
             pps = cam.px_per_stud(lab.pos)
             layer = lock_billboard_image(lab, lab.studs[0] * pps, lab.studs[1] * pps)
+            always_on_top = True
+        elif lab.kind == "stages":  # Welle C 08.12.2026: Etappen-Leiste (PortalLocks.buildStrip, AlwaysOnTop)
+            pps = cam.px_per_stud(lab.pos)
+            layer = stage_strip_image(lab, lab.studs[0] * pps, lab.studs[1] * pps)
             always_on_top = True
         else:
             layer = zone_billboard_image(lab, ui)

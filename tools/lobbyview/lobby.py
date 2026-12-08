@@ -10,6 +10,7 @@ Quelle je Funktion:
   vip .................................. LobbyService/VipBuilder.luau
   tree, rock, fern, scatter ............ LobbyService/Decor.luau
   portal_lock_veils .................... client/Controllers/LobbyController/PortalLocks.luau (nur Client)
+  portal_stage_strips .................. dito, Etappen-Leiste I / II / III (Welle C, nur Client)
 
 Einzige bekannte Abweichung in der Logik: Zufall. Roblox `Random.new(seed)` ist nicht nachbaubar; hier läuft
 Python `random.Random(seed)` in derselben Aufruf-Reihenfolge. Deko, Gras-Flecken und Felswand-Höhen folgen also
@@ -696,31 +697,51 @@ def build_lexicon(ctx, d, info, cfg, rng, extra):
 # ---------------------------------------------------------------------------
 
 def build_board_hall(ctx, d, info, cfg, rng, extra):
+    """BoardHall.luau (Welle B 08.12.2026): mehr als perRow Tafeln -> zwei Reihen mit kleineren Tafeln
+    (compactSize/compactSpacing), Halle höher statt breiter; Pokale nur vor der unteren Reihe."""
     c = cfg["colors"]
     b = cfg["boards"]
     wall = rgb(46, 50, 66)
     order = extra["boards"]
-    wall_w = max(44, b["spacing"] * len(order) + 2)
+    count = len(order)
+    per_row = b.get("perRow") if isinstance(b.get("perRow"), (int, float)) and b.get("perRow") >= 1 else count
+    two_rows = count > per_row
+    size = b["compactSize"] if two_rows and b.get("compactSize") else b["size"]
+    spacing = b["compactSpacing"] if two_rows and b.get("compactSpacing") else b["spacing"]
+    row_gap = b.get("rowGap", 2.2)
+    row_count = -(-count // int(per_row)) if two_rows else 1
+    columns = int(per_row) if two_rows else count
+    board_bottom = 3.2
+    top_of_boards = board_bottom + row_count * size[1] + (row_count - 1) * row_gap
+    sign_bottom = max(21.5, top_of_boards + 1.4)
+    wall_h = max(24, sign_bottom + 3.4 + 0.4 - 1.2)
+    pillar_h = wall_h + 2
+    wall_w = max(44, spacing * columns + 2)
     half = wall_w / 2
     box(ctx, "Plinth", (0, 0, 0), (wall_w + 2, 1.2, 12), c["stoneDark"])
     box(ctx, "Steps", (0, 0, -7.5), (wall_w - 2, 0.6, 3), c["stone"])
-    box(ctx, "Wall", (0, 1.2, 4.5), (wall_w, 24, 2), wall)
-    board_bottom = 3.2
-    x0 = -b["spacing"] * (len(order) - 1) / 2
+    box(ctx, "Wall", (0, 1.2, 4.5), (wall_w, wall_h, 2), wall)
+    bcfg = dict(b)
+    bcfg["size"] = size
     for i, bd in enumerate(order):
-        x = x0 + i * b["spacing"]
+        row, index_in_row = divmod(i, columns)
+        in_this_row = min(columns, count - row * columns)
+        x = -spacing * (in_this_row - 1) / 2 + index_in_row * spacing
+        y = board_bottom + row * (size[1] + row_gap)
         accent = b["accent"].get(bd["id"], c["gold"])
-        box(ctx, "Frame", (x, board_bottom - 0.9, 3.25), (b["size"][0] + 1.8, b["size"][1] + 1.8, 0.5), accent, None, {"shadow": False})
-        board = box(ctx, "Board_" + bd["id"], (x, board_bottom, 2.8), (b["size"][0], b["size"][1], 0.4), b["background"], None, {"shadow": False})
-        board.sign = {"kind": "board", "pps": b["pixelsPerStud"], "board": bd, "cfg": b, "accent": accent,
+        box(ctx, "Frame", (x, y - 0.9, 3.25), (size[0] + 1.8, size[1] + 1.8, 0.5), accent, None, {"shadow": False})
+        board = box(ctx, "Board_" + bd["id"], (x, y, 2.8), (size[0], size[1], 0.4), b["background"], None, {"shadow": False})
+        board.sign = {"kind": "board", "pps": b["pixelsPerStud"], "board": bd, "cfg": bcfg, "accent": accent,
                       "note": cfg["text"]["boardsNote"], "status": cfg["text"]["boardsLoading"]}
-        box(ctx, "TrophyBase", (x, 1.2, -3), (2, 0.6, 2), c["gold"], None, {"shadow": False})
-        box(ctx, "TrophyStem", (x, 1.8, -3), (0.7, 1.6, 0.7), c["gold"], None, {"shadow": False})
-        box(ctx, "TrophyCup", (x, 3.4, -3), (2, 1.4, 2), c["gold"], None, {"shadow": False, "reflectance": 0.2})
+        if row == 0:
+            box(ctx, "TrophyBase", (x, 1.2, -3), (2, 0.6, 2), c["gold"], None, {"shadow": False})
+            box(ctx, "TrophyStem", (x, 1.8, -3), (0.7, 1.6, 0.7), c["gold"], None, {"shadow": False})
+            box(ctx, "TrophyCup", (x, 3.4, -3), (2, 1.4, 2), c["gold"], None, {"shadow": False, "reflectance": 0.2})
     for side in (-1, 1):
-        box(ctx, "Pillar", ((half + 1.5) * side, 1.2, 3.5), (3, 26, 3), c["stoneDark"])
-        box(ctx, "PillarCap", ((half + 1.5) * side, 27.2, 3.5), (3.6, 1, 3.6), c["gold"], "Neon", {"collide": False, "shadow": False})
-    sign(ctx, "Sign", (0, 21.5, 3), (26, 3.4, 0.5), rgb(26, 28, 40), [
+        box(ctx, "Pillar", ((half + 1.5) * side, 1.2, 3.5), (3, pillar_h, 3), c["stoneDark"])
+        box(ctx, "PillarCap", ((half + 1.5) * side, 1.2 + pillar_h, 3.5), (3.6, 1, 3.6), c["gold"], "Neon",
+            {"collide": False, "shadow": False})
+    sign(ctx, "Sign", (0, sign_bottom, 3), (26, 3.4, 0.5), rgb(26, 28, 40), [
         {"text": info["name"], "color": c["gold"], "weight": 2},
         {"text": info["sub"], "color": rgb(235, 235, 240), "weight": 1, "font": "GothamBold"},
     ], {"pixelsPerStud": 30})
@@ -832,11 +853,44 @@ def portal_lock_veils(scene, worlds, unlocked=("Trias",), luck_text="1"):
         for q in scene.parts:
             if q.extra.get("swirl") and q.extra.get("portalId") == pid:
                 q.extra["hidden"] = True
-        thr = worlds["thresholds"].get(pid, 0)
+        thr = (worlds.get("thresholds") or {}).get(pid, 0)  # Welle C: config.stage_thresholds (Worlds.getThreshold(id, 0))
         short = worlds["texts"]["lockedShort"].replace("{luck}", format_integer(thr))
         lab = Label(pos=p.cf.point((0, 1, 0)), title="GESPERRT", subtitle=short, color=rgb(245, 245, 250), max_distance=240, kind="lock",
                     group=p.group, studs=(13, 8))
         lab.extra["have"] = "Dein %s: %s" % (worlds["texts"]["luckName"], luck_text)
+        scene.labels.append(lab)
+
+
+def portal_stage_strips(scene, worlds, open_stages):
+    """Welle C 08.12.2026, PortalLocks.buildStrip: Etappen-Leiste I / II / III unten vor der Portalfläche jedes OFFENEN
+    Welt-Portals (Welt gesperrt = keine Leiste). BillboardGui 15 x 3 Studs, Mitte 3 Studs über der Unterkante der
+    Fläche, 1.2 Studs nach vorn (-Z), AlwaysOnTop, Sichtweite 160. Höchste offene Etappe = WorldLock.bestStage."""
+    if not worlds or not worlds.get("enabled", True):
+        return
+    stages = worlds.get("stages") or []
+    numerals = worlds.get("romanNumerals") or ["I", "II", "III"]
+    open_set = set(open_stages)
+    for p in list(scene.parts):
+        if p.name != "Plane" or "portalId" not in p.extra:
+            continue
+        pid = p.extra["portalId"]
+        own = [st for st in stages if st.get("world") == pid]
+        if not own or p.extra.get("dimmed"):
+            continue
+        best = None
+        for st in own:
+            if st["id"] in open_set:
+                best = st["id"]
+        if best is None:
+            continue
+        pills = []
+        for st in own:
+            n = int(st.get("stage", 1))
+            roman = numerals[n - 1] if 1 <= n <= len(numerals) else str(n)
+            pills.append((roman, st["id"] not in open_set, st["id"] == best))
+        lab = Label(pos=p.cf.point((0, -p.size[1] / 2 + 3, -1.2)), title="", subtitle=None, color=WHITE, max_distance=160,
+                    kind="stages", group=p.group, studs=(15, 3))
+        lab.extra["pills"] = pills
         scene.labels.append(lab)
 
 

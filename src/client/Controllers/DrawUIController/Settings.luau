@@ -81,8 +81,9 @@ Settings.spotlightFromOrder = 3
 Settings.multiFlipGap = 0.18
 --- Wie lange eine Karte nach ihrer Show in der Mitte stehen bleibt, bevor sie zurück in die Reihe geht.
 Settings.spotlightHoldSeconds = 1.4
---- Höchstens so viele Karten pro Reihe im Raster.
-Settings.gridMaxPerRow = 5
+--- Höchstens so viele Karten pro Reihe im Raster. Welle C 08.12.2026: 5 -> 6, damit das Meteor-Pack (12 Karten)
+--- in 2 Reihen zu 6 passt statt in 3 kleinen Reihen (Reveal.layoutGrid wählt die Spaltenzahl mit den grössten Karten).
+Settings.gridMaxPerRow = 6
 
 --- 3D-Vorschau in der Karte.
 Settings.viewport = {

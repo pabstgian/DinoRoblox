@@ -45,6 +45,17 @@ NOTE_SHORT = ("Nachbau aus dem Code. Angenähert: Deko-/Gras-/Felswand-Zufall, L
               "Schrift (Segoe statt Gotham), Portal-Kugeln eingefroren (t = 0).")
 
 
+def stage_thresholds_text(worlds, world_id):
+    """Welle C 08.12.2026: Schwellen der Etappen einer Welt, z. B. '300 / 420 / 540' (0 = offen ab Start)."""
+    thr = worlds.get("thresholds") or {}
+    ids = [st["id"] for st in worlds.get("stages") or [] if st.get("world") == world_id]
+    return " / ".join(lobby.format_integer(thr.get(i, 0)) for i in ids)
+
+
+#: Welle C 08.12.2026: höchste offene Etappe im Beispiel "alle Welten offen" (Bilder 10, 12, Spawn).
+SAMPLE_BEST_STAGE = "Eiszeit_1"
+
+
 class Ctx:
     def __init__(self, args):
         self.args = args
@@ -54,16 +65,28 @@ class Ctx:
         self._lobby = None
         self._lobby_locked = None
 
+    def open_stages(self, upto):
+        """Welle C 08.12.2026: offene Etappen bis einschliesslich `upto` (Freischalt-Reihenfolge = Worlds.stages)."""
+        out = []
+        for st in (self.cfg["worlds"] or {}).get("stages") or []:
+            out.append(st["id"])
+            if st["id"] == upto:
+                break
+        return out
+
     def lobby(self, locked=False):
+        w = self.cfg["worlds"]
         if not locked:
             if self._lobby is None:
                 self._lobby = lobby.build_lobby(self.cfg, extras.dino_builder_for_lobby)
+                # Welle C: Beispiel "alle Welten offen" = Etappen bis Eiszeit I (II, III noch gesperrt)
+                lobby.portal_stage_strips(self._lobby, w, self.open_stages(SAMPLE_BEST_STAGE))
             return self._lobby
         if self._lobby_locked is None:
             sc = lobby.build_lobby(self.cfg, extras.dino_builder_for_lobby)
-            w = self.cfg["worlds"]
             start = w.get("startWorld", "Trias") if w else "Trias"
             lobby.portal_lock_veils(sc, w, unlocked=(start,), luck_text="1")
+            lobby.portal_stage_strips(sc, w, self.open_stages(w.get("startStage", "Trias_1") if w else "Trias_1"))
             self._lobby_locked = sc
         return self._lobby_locked
 
@@ -221,8 +244,7 @@ def view_top(ctx):
         if zd["kind"] == "Vip":
             note = "geschlossen, Gold-Rex innen"
         if zd["kind"] == "Portal" and ctx.cfg["worlds"]:
-            thr = ctx.cfg["worlds"]["thresholds"].get(zd["portalId"], 0)
-            note = "offen ab Start" if thr == 0 else f"gesperrt bis {lobby.format_integer(thr)} Glück"
+            note = "Etappen I / II / III ab " + stage_thresholds_text(ctx.cfg["worlds"], zd["portalId"]) + " Glück"
         sub = z["subtitle"]
         texts.callout(d, scr(o[0], o[2]), scr(bx, bz), z["display"], f"Zone {zd['zone']}  ·  {sub}", z["color"], scale=s, note=note,
                       align=align, bounds=(8 * s, 8 * s, W - 8 * s, map_h - 8 * s))
@@ -253,7 +275,8 @@ def view_top(ctx):
     worlds = ctx.cfg["worlds"]
     order_text = ""
     if worlds:
-        order_text = "  ·  ".join(f"{pid}: ab {lobby.format_integer(worlds['thresholds'].get(pid, 0))} Glück" for pid in worlds["order"])
+        order_text = "  ·  ".join(f"{pid} I/II/III: {stage_thresholds_text(worlds, pid)}" for pid in worlds["order"])
+        order_text += " Glück (Worlds.getThreshold bei 0 Rebirths)"
     lines = [
         ("Originalgetreu aus dem Code: Lage, Grösse, Farbe, Material und Drehung aller Teile (LobbyService/*.luau, "
          "Config/Lobby.luau), Schildtexte (Config/Lobby.luau, Config/Portals.luau). Mitte = (0, 0, 0), Ring-Radius ~100 Studs, "
@@ -327,11 +350,11 @@ def view_portals(ctx, locked=False):
     if locked:
         w = ctx.cfg["worlds"]
         texts.title_bar(img, "Portale – Sicht eines neuen Spielers",
-                        f"Nur {w.get('startWorld', 'Trias')} offen · Schleier und Schild lokal (PortalLocks.luau) · Welten-Glück 1", scale=s)
+                        f"Nur {w.get('startWorld', 'Trias')} I offen · Schleier, Schild und Etappen-Leiste lokal (PortalLocks.luau) · Welten-Glück 1", scale=s)
         footer(img, NOTE_SHORT + " Schild 'Ab X Glück' aus Config/Worlds.luau; 'Dein Welten-Glück: 1' = Startwert eines neuen Spielers.")
         return save(ctx, img, "11_portale_gesperrt.png")
-    texts.title_bar(img, "Die vier Zeitportale", "Trias · Jura · Kreide · Eiszeit – Stand für Spieler mit allen Welten offen", scale=s)
-    footer(img)
+    texts.title_bar(img, "Die vier Zeitportale", "Trias · Jura · Kreide · Eiszeit – alle Welten offen, Etappen bis Eiszeit I (Leiste I / II / III unten am Portal)", scale=s)
+    footer(img, NOTE_SHORT + " Etappen-Leiste sichtbar bis 160 Studs (Jura/Kreide hier 163 Studs entfernt, vom Spawn 99).")
     return save(ctx, img, "10_portale.png")
 
 
@@ -452,15 +475,49 @@ def view_vip(ctx):
     return save(ctx, img, "50_vip_innen.png")
 
 
+SAMPLE_NAMES = ("RexRider", "xX_TriceratopsFan_Xx", "Mia2015", "Du", "Kreidezeit", "DinoKing", "Fossilia", "Ben", "Stego_Steve",
+                "MammutMax")
+SAMPLE_RARITY = ("Secret · Rainbow", "Secret · Gold", "Mythisch · Rainbow", "Mythisch · Gold", "Mythisch", "Legendär · Gold",
+                 "Legendär", "Legendär", "Episch · Gold", "Episch")
+
+
+def fill_board_rows(ctx, sc):
+    """Welle C 08.12.2026: Beispiel-Zeilen wie LobbyController/Boards.luau (Rang-Farben, eigene Zeile grün, Fusszeile
+    'Du: Platz 4 · Wert Einheit', `display` für Seltenster Dino und Siegquote). Nur Bild, keine echten Daten."""
+    text = ctx.cfg["lobby"]["text"]
+    for p in sc.parts:
+        sg = getattr(p, "sign", None)
+        if not sg or sg.get("kind") != "board":
+            continue
+        bd = sg["board"]
+        fmt = bd.get("format", "number")
+        entries = []
+        for i, name in enumerate(SAMPLE_NAMES):
+            if fmt == "rarity":
+                value = SAMPLE_RARITY[i]
+            elif fmt == "permille":
+                value = ("%.1f %%" % (96.4 - i * 3.7)).replace(".", ",")
+            elif bd["id"] == "Coins":
+                value = lobby.format_integer(round(48_500_000 * 0.62 ** i, -3))
+            else:
+                value = lobby.format_integer(round(4812 * 0.8 ** i))
+            entries.append({"name": name, "value": value, "self": name == "Du"})
+        mine = entries[3]["value"]
+        if fmt not in ("rarity", "permille") and bd.get("unitLabel"):
+            mine = f"{mine} {bd['unitLabel']}"
+        sg["rows"] = {"entries": entries, "footer": text.get("boardsYouRank", "Du: Platz %d · %s") % (4, mine)}
+
+
 def view_boards(ctx):
     sc = ctx.lobby()
+    fill_board_rows(ctx, sc)
     W = ctx.w
     H = int(W * 0.625)
     z = zone(sc, "Leaderboards")
     cam = local_cam(z, (6, 15, -48), (0, 13, 3), 54, W, H)
     img, r = render_parts(ctx, sc.parts, cam, labels=sc.labels, ingame=True)
     names = ", ".join(b.get("unitLabel") or b["id"] for b in ctx.cfg["boards"])
-    texts.title_bar(img, "Bestenlisten-Halle", f"{len(ctx.cfg['boards'])} Tafeln ({names}) · nur Gerüst, Zahlen füllt der Client",
+    texts.title_bar(img, "Bestenlisten-Halle", f"{len(ctx.cfg['boards'])} Tafeln in zwei Reihen ({names}) · Beispiel-Zeilen, im Spiel füllt sie der Client",
                     scale=W / 1600.0)
     footer(img)
     return save(ctx, img, "51_bestenlisten.png")

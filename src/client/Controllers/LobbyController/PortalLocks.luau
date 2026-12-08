@@ -24,6 +24,11 @@
 	UI-Stil-Runde 08.12.2026 (Roblox-Simulator-Stil, nur Darstellung): Schild als dunkles Feld mit dickem Rand,
 	oben ein roter Kreis mit 🔒, "GESPERRT" in Titelschrift, die Schwelle als gelbe Pille ("Ab 550 Glück") und
 	darunter "🍀 Dein Glück: …". Farben und Schrift aus UI/Theme (Ersatzwerte, falls Theme fehlt).
+
+	Welle C 08.12.2026: Etappen-Leiste unten in jedem OFFENEN Welt-Portal (BillboardGui, nur lokal): drei Pillen
+	I / II / III. Offen = grün, die höchste offene Etappe mit gelbem Rand (dort zieht das Portal-Fenster zuerst),
+	gesperrt = grau mit 🔒. Ist die Welt selbst gesperrt, zeigt nur das Schild oben die Sperre (keine Leiste).
+	Gewählt wird die Etappe weiter im Portal-Fenster (Reiter I / II / III, DrawUIController).
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -89,6 +94,18 @@ local SETTINGS = {
 	unlockFadeSeconds = 1.2,
 	--- So oft (Sekunden) nachprüfen, ob Teile nachgestreamt wurden.
 	recheckSeconds = 2,
+	--- Welle C 08.12.2026: Etappen-Leiste I / II / III (Grösse in Studs, Höhe der Mitte über der Unterkante der
+	--- Portalfläche, Abstand nach vorn, Sichtweite, Farben).
+	-- STUDIO-TEST: Leiste vom Platz aus lesbar, verdeckt sie Spieler im Portal nicht zu sehr? Vorn = -Z des Teils "Plane"
+	-- (wie PortalBuilder: Schild EraSign liegt bei z = -2.75); stimmt das bei allen vier Portalen?
+	stripSize = UDim2.fromScale(15, 3), -- lobbyview 08.12.2026: 12 x 2.4 war vom Spawn (99 Studs) kaum lesbar
+	stripHeight = 3,
+	stripForward = 1.2,
+	stripMaxDistance = 160,
+	stripOpenColor = themeColor("success", Color3.fromRGB(70, 208, 84)),
+	stripLockedColor = themeColor("disabled", Color3.fromRGB(112, 120, 146)),
+	stripLockedText = themeColor("disabledText", Color3.fromRGB(206, 210, 222)),
+	stripBestStroke = themeColor("accent", Color3.fromRGB(255, 188, 30)),
 }
 
 type Entry = {
@@ -102,6 +119,9 @@ type Entry = {
 	shortLabel: TextLabel?,
 	lights: { [Light]: boolean },
 	swirls: { [BasePart]: number },
+	strip: BillboardGui?, -- Welle C 08.12.2026: Etappen-Leiste
+	stripAdornee: BasePart?,
+	stripPills: { [string]: Frame },
 }
 
 local PortalLocks = {}
@@ -289,6 +309,110 @@ local function updateTexts(entry: Entry)
 	end
 end
 
+---------------------------------------------------------------------------
+-- Etappen-Leiste I / II / III (Welle C 08.12.2026)
+---------------------------------------------------------------------------
+
+local function clearStrip(entry: Entry)
+	local strip = entry.strip
+	entry.strip = nil
+	entry.stripAdornee = nil
+	table.clear(entry.stripPills)
+	if strip then
+		strip:Destroy()
+	end
+end
+
+--- Leiste mit einer Pille je Etappe. Sitzt unten in der Portalfläche, etwas davor (−Z des Teils "Plane").
+local function buildStrip(entry: Entry, stages: { any }, adornee: BasePart): BillboardGui
+	local board = Instance.new("BillboardGui")
+	board.Name = "PortalStages_" .. entry.portalId
+	board.Adornee = adornee
+	board.Size = SETTINGS.stripSize
+	if adornee.Name == SETTINGS.planeName then
+		local local3 = Vector3.new(0, -adornee.Size.Y / 2 + SETTINGS.stripHeight, -SETTINGS.stripForward)
+		board.StudsOffsetWorldSpace = adornee.CFrame:VectorToWorldSpace(local3)
+	else
+		board.StudsOffset = Vector3.new(0, SETTINGS.stripHeight, 0)
+	end
+	board.AlwaysOnTop = true
+	board.LightInfluence = 0
+	board.MaxDistance = SETTINGS.stripMaxDistance
+	board.ResetOnSpawn = false
+	board.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	layout.Padding = UDim.new(0.03, 0)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = board
+	for index, def in stages do
+		local pill = Instance.new("Frame")
+		pill.Name = "Stage_" .. tostring(def.id)
+		pill.LayoutOrder = index
+		pill.Size = UDim2.fromScale(0.3, 0.86)
+		pill.BackgroundColor3 = SETTINGS.stripLockedColor
+		pill.BorderSizePixel = 0
+		pill.Parent = board
+		addCorner(pill, 0.5)
+		addStroke(pill, 3)
+		addGradient(pill)
+		local label = textLabel(pill, "Text", "", 0.12, 0.76, SETTINGS.textColor, themeTitleFont)
+		label.Size = UDim2.fromScale(0.86, 0.76)
+		entry.stripPills[def.id] = pill
+	end
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	board.Parent = if playerGui then playerGui else getFolder()
+	return board
+end
+
+--- Farben und Texte der Pillen: offen grün ("II"), gesperrt grau ("🔒 III"), höchste offene Etappe mit gelbem Rand.
+local function paintStrip(entry: Entry, stages: { any })
+	local best = WorldLock.bestStage(entry.portalId)
+	for _, def in stages do
+		local pill = entry.stripPills[def.id]
+		if pill then
+			local locked = WorldLock.isLocked(def.id)
+			local roman = WorldLock.Worlds.romanNumerals[def.stage] or tostring(def.stage)
+			pill.BackgroundColor3 = if locked then SETTINGS.stripLockedColor else SETTINGS.stripOpenColor
+			local stroke = pill:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Color = if def.id == best then SETTINGS.stripBestStroke else SETTINGS.outlineColor
+				stroke.Thickness = if def.id == best then 4 else 3
+			end
+			local label = pill:FindFirstChild("Text")
+			if label and label:IsA("TextLabel") then
+				label.Text = if locked then `🔒 {roman}` else roman
+				label.TextColor3 = if locked then SETTINGS.stripLockedText else SETTINGS.textColor
+			end
+		end
+	end
+end
+
+--- Leiste anlegen, neu bauen (anderes Teil nach Streaming) oder entfernen (Welt gesperrt, kein Welt-Portal).
+local function updateStrip(entry: Entry, worldLocked: boolean)
+	local stages = WorldLock.Worlds.stagesOf(entry.portalId)
+	if worldLocked or #stages == 0 then
+		if entry.strip then
+			clearStrip(entry)
+		end
+		return
+	end
+	local adornee: BasePart? = findPlane(entry.model) or anchorOf(entry.model)
+	if adornee == nil then
+		clearStrip(entry)
+		return
+	end
+	local strip = entry.strip
+	if strip == nil or strip.Parent == nil or entry.stripAdornee ~= adornee then
+		clearStrip(entry)
+		entry.strip = buildStrip(entry, stages, adornee)
+		entry.stripAdornee = adornee
+	end
+	paintStrip(entry, stages)
+end
+
 --- Licht der Portalfläche und Kugeln abschalten (alte Werte merken) bzw. zurücksetzen. Fackeln bleiben an.
 local function dimPortal(entry: Entry, on: boolean)
 	if on then
@@ -374,6 +498,7 @@ end
 --- Zustand eines Portals an das Attribut angleichen (idempotent).
 local function apply(entry: Entry, animate: boolean)
 	local locked = WorldLock.isLocked(entry.portalId)
+	updateStrip(entry, locked) -- Welle C 08.12.2026
 	if not locked then
 		if entry.locked or entry.billboard or entry.veil then
 			clearVisuals(entry, animate)
@@ -417,6 +542,9 @@ function PortalLocks.add(model: Instance)
 		shortLabel = nil,
 		lights = {},
 		swirls = {},
+		strip = nil,
+		stripAdornee = nil,
+		stripPills = {},
 	}
 	entries[model] = entry
 	if started then
@@ -431,6 +559,7 @@ function PortalLocks.remove(model: Instance)
 	local entry = entries[model]
 	if entry then
 		clearVisuals(entry, false)
+		clearStrip(entry)
 		entries[model] = nil
 	end
 end
@@ -439,6 +568,7 @@ local function refreshAll(animate: boolean)
 	for model, entry in entries do
 		if model.Parent == nil then
 			clearVisuals(entry, false)
+			clearStrip(entry)
 			entries[model] = nil
 		else
 			local ok, err = pcall(apply, entry, animate)

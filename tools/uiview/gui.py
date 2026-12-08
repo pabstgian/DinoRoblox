@@ -262,11 +262,16 @@ def _grid(grid, kids, cx, cy, cw, ch, kc):
     used = min(cols, len(kids)) * (cwid + gx) - gx if kids else 0
     ha = grid.get("HorizontalAlignment") or "Left"
     x0 = cx + {"Left": 0, "Center": (cw - used) / 2, "Right": cw - used}[ha]
+    # Welle C 08.12.2026: VerticalAlignment (Reveal-Raster ist senkrecht zentriert)
+    rows = -(-len(kids) // cols) if kids else 0
+    used_h = rows * (chei + gy) - gy if rows else 0
+    va = grid.get("VerticalAlignment") or "Top"
+    y0 = cy + {"Top": 0, "Center": (ch - used_h) / 2, "Bottom": ch - used_h}.get(va, 0)
     for i, c in enumerate(_sorted(kids, grid)):
         r, col = divmod(i, cols)
         c.p.setdefault("Size", off(cwid / kc, chei / kc))
         c.p["Size"] = off(cwid / kc, chei / kc)
-        layout(c, cx, cy, cw, ch, kc, placed=(x0 + col * (cwid + gx), cy + r * (chei + gy)))
+        layout(c, cx, cy, cw, ch, kc, placed=(x0 + col * (cwid + gx), y0 + r * (chei + gy)))
 
 
 def _auto_size(inst, w, h, kc):

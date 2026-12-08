@@ -76,7 +76,9 @@ class Th:
 
     def kindColor(self, kind):
         c = self.colors
-        return {"success": c.success, "error": c.danger, "danger": c.danger, "warning": c.warning}.get(kind, c.info)
+        # Welle C 08.12.2026: "champion" = Gold (Wochen-Champion), wie Theme.kindColor
+        return {"success": c.success, "error": c.danger, "danger": c.danger, "warning": c.warning,
+                "champion": c.currency}.get(kind, c.info)
 
     def emoji(self, name):
         return self.t.emoji.get(name, "")

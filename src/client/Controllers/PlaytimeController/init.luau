@@ -537,13 +537,39 @@ setListOpen = function(open: boolean)
 	end
 end
 
+--- Welle C 08.12.2026: Meldungen zum Wochen-Champion (Bestenlisten) erkennt der Client am Anfang des Textes
+--- (Config/Leaderboards weekly.texts.label, z. B. "Wochen-Champion! Platz 1 …" und beim Abholen
+--- "Wochen-Champion: T-Rex (Legendär, Gold)"). Sie erscheinen gold, mit Pokal und länger.
+local CHAMPION = {
+	label = "Wochen-Champion",
+	seconds = 9,
+	emoji = "🏆",
+}
+do
+	local module = Shared:WaitForChild("Config"):FindFirstChild("Leaderboards")
+	if module and module:IsA("ModuleScript") then
+		local ok, config = pcall(require, module :: ModuleScript)
+		local label = if ok and type(config) == "table" and type(config.weekly) == "table" and type(config.weekly.texts) == "table"
+			then config.weekly.texts.label
+			else nil
+		if type(label) == "string" and label ~= "" then
+			CHAMPION.label = label
+		end
+	end
+end
+
 local function toastAll(list: any, kind: string)
 	if type(list) ~= "table" then
 		return
 	end
 	for _, message in list do
 		if type(message) == "string" and message ~= "" then
-			Kit.toast(message, kind, 5)
+			if string.sub(message, 1, #CHAMPION.label) == CHAMPION.label then
+				local trophy = Theme.emoji("trophy")
+				Kit.toast(`{if trophy ~= "" then trophy else CHAMPION.emoji} {message}`, "champion", CHAMPION.seconds)
+			else
+				Kit.toast(message, kind, 5)
+			end
 		end
 	end
 end

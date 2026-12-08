@@ -6,6 +6,10 @@
 	Attribut BoardId ("Wins", "Collection", "Level") und SurfaceGui "BoardGui" > "Root" mit
 	"Row1".."RowN" (je "Rank", "Name", "Value"), "Footer" und "Status".
 
+	Welle C 08.12.2026: 9 Tafeln (Welle B). Wert-Spalte und Fusszeile zeigen `display` ("Secret · Rainbow",
+	"87,5 %"), sonst Leaderboards.formatValue, sonst die Zahl. Die Tafeln zeigen die Allzeit-Listen; die
+	Wochen-Listen stehen im Menü-Fenster (Windows/Leaderboards.luau).
+
 	Daten: Net.func("Leaderboard", "GetBoards") einmal beim Start (Wiederholung, bis der Server bereit
 	ist), danach nur noch das Ereignis Net.event("Leaderboard", "Updated") (ca. alle 5 Minuten).
 	Das ist Weg A aus docs/systeme/Leaderboards.md. Der Client löst keinen DataStore-Zugriff aus.
@@ -13,6 +17,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Boards = {}
 
@@ -30,6 +35,20 @@ local bindings: { [BasePart]: Binding } = {}
 local lastPayload: any = nil
 local config: any = nil
 
+--- Welle C 08.12.2026: Config/Leaderboards (formatValue) für Werte ohne `display` (alter Server). Fehlt sie: Zahl.
+local LeaderboardsConfig: any = nil
+do
+	local shared = ReplicatedStorage:FindFirstChild("Shared")
+	local configFolder = if shared then shared:FindFirstChild("Config") else nil
+	local module = if configFolder then configFolder:FindFirstChild("Leaderboards") else nil
+	if module and module:IsA("ModuleScript") then
+		local ok, result = pcall(require, module)
+		if ok and type(result) == "table" then
+			LeaderboardsConfig = result
+		end
+	end
+end
+
 --- 12345 -> "12'345" (Schweizer Schreibweise wie im Prompt).
 local function formatNumber(n: number): string
 	local text = tostring(math.floor(n + 0.5))
@@ -40,6 +59,28 @@ local function formatNumber(n: number): string
 		grouped = string.sub(grouped, 2)
 	end
 	return grouped
+end
+
+--- Welle C 08.12.2026: Anzeige eines Werts. `display` vom Server ("Secret · Rainbow", "87,5 %"), sonst
+--- Leaderboards.formatValue (gleiche Regel), sonst die Zahl. `withUnit`: Einheit hinter die Zahl (Fusszeile).
+local function valueText(boardId: string, value: any, display: any, unit: string, withUnit: boolean): string
+	if type(display) == "string" and display ~= "" then
+		return display
+	end
+	if type(value) ~= "number" then
+		return ""
+	end
+	if LeaderboardsConfig and type(LeaderboardsConfig.formatValue) == "function" then
+		local ok, formatted = pcall(LeaderboardsConfig.formatValue, boardId, value)
+		if ok and type(formatted) == "string" and formatted ~= "" then
+			return formatted
+		end
+	end
+	local text = formatNumber(value)
+	if withUnit and unit ~= "" then
+		text ..= " " .. unit
+	end
+	return text
 end
 
 local function render(binding: Binding, payload: any)
@@ -88,11 +129,13 @@ local function render(binding: Binding, payload: any)
 		for i, row in rows do
 			local entry = entries[i]
 			if type(entry) == "table" then
-				row.rank.Text = "#" .. tostring(i)
-				row.rank.TextColor3 = b.rankColors[i] or b.mutedColor
+				local rank = if type(entry.rank) == "number" then entry.rank else i
+				row.rank.Text = "#" .. tostring(rank)
+				row.rank.TextColor3 = b.rankColors[rank] or b.mutedColor
 				row.name.Text = if type(entry.name) == "string" then entry.name else "?"
 				row.name.TextColor3 = if entry.userId == myId then b.selfColor else b.textColor
-				row.value.Text = if type(entry.value) == "number" then formatNumber(entry.value) else ""
+				-- Welle C 08.12.2026: `display` statt Punktzahl/Promille (Seltenster Dino, Siegquote)
+				row.value.Text = valueText(binding.id, entry.value, entry.display, unit, false)
 				row.value.TextColor3 = if entry.userId == myId then b.selfColor else b.textColor
 			else
 				row.rank.Text = "-"
@@ -106,17 +149,51 @@ local function render(binding: Binding, payload: any)
 	-- Fusszeile: eigener Wert und Rang
 	local me = if type(payload.me) == "table" then payload.me[binding.id] else nil
 	if type(me) == "table" and type(me.value) == "number" and me.value > 0 then
-		local valueText = formatNumber(me.value)
-		if unit ~= "" then
-			valueText ..= " " .. unit
-		end
+		local mine = valueText(binding.id, me.value, me.display, unit, true)
 		if type(me.rank) == "number" then
-			binding.footer.Text = string.format(text.boardsYouRank, me.rank, valueText)
+			binding.footer.Text = string.format(text.boardsYouRank, me.rank, mine)
 		else
-			binding.footer.Text = string.format(text.boardsYou, valueText)
+			binding.footer.Text = string.format(text.boardsYou, mine)
 		end
 	else
 		binding.footer.Text = text.boardsNote
+	end
+end
+
+--- Welle C 08.12.2026: Listen mit Text-Werten ("Mythisch · Rainbow") brauchen eine breitere Wert-Spalte. Das Gerüst
+--- vom Server (BoardHall.luau) hat Name 0.18 + 0.5 und Wert 0.69 + 0.28; dort fiel der Text auf die kleinste
+--- Schrift (12) und lief in die Namen. Hier: Name schmaler (lange Namen enden mit "…"), Wert breiter.
+-- STUDIO-TEST: "Mythisch · Rainbow" auf der 10-Studs-Tafel lesbar? Namen bis ca. 10 Zeichen ohne "…"?
+local WIDE_VALUE = {
+	formats = { rarity = true } :: { [string]: boolean },
+	nameWidth = 0.38,
+	valueX = 0.57,
+	valueWidth = 0.4,
+}
+
+local function widenValueColumn(boardId: string, root: Instance, rows: { RowLabels })
+	if not (LeaderboardsConfig and type(LeaderboardsConfig.get) == "function") then
+		return
+	end
+	local ok, def = pcall(LeaderboardsConfig.get, boardId)
+	if not (ok and type(def) == "table" and WIDE_VALUE.formats[def.format]) then
+		return
+	end
+	local function resize(name: Instance?, value: Instance?)
+		if name and name:IsA("GuiObject") then
+			name.Size = UDim2.fromScale(WIDE_VALUE.nameWidth, name.Size.Y.Scale)
+		end
+		if value and value:IsA("GuiObject") then
+			value.Position = UDim2.fromScale(WIDE_VALUE.valueX, value.Position.Y.Scale)
+			value.Size = UDim2.fromScale(WIDE_VALUE.valueWidth, value.Size.Y.Scale)
+		end
+	end
+	local header = root:FindFirstChild("Header")
+	if header then
+		resize(header:FindFirstChild("Name"), header:FindFirstChild("Value"))
+	end
+	for _, row in rows do
+		resize(row.name, row.value)
 	end
 end
 
@@ -153,6 +230,7 @@ local function bind(part: BasePart)
 		if bindings[part] or part.Parent == nil then
 			return
 		end
+		widenValueColumn(id, root, rows) -- Welle C 08.12.2026
 		local binding: Binding = { part = part, id = id, rows = rows, footer = footer, status = status }
 		bindings[part] = binding
 		render(binding, lastPayload)

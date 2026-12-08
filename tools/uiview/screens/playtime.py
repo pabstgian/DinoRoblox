@@ -125,7 +125,8 @@ def _tile(ctx, grid, index, reward, state, value_text):
     Inst("UITextSizeConstraint", {"MaxTextSize": 11, "MinTextSize": 7}, cap)
 
 
-def build(ctx):
+def build(ctx, mailbox=0):
+    """mailbox (Welle C 08.12.2026, screens/champion.py): Einträge im Abhol-Fach (Zeile "Abhol-Fach: N")."""
     kit, th = ctx.kit, ctx.th
     c = th.colors
     # hud.py hat den Knopf (nicht abholbar) schon gebaut: ersetzen
@@ -144,7 +145,7 @@ def build(ctx):
             states.append(("next", _duration(m * 60 - seconds)))
         else:
             states.append(("later", f"{m} Min"))
-    count = 1
+    count = 1 + mailbox
     _button(ctx, root, True, count, TEXTS["claim"])
 
     # Belohnungs-Fenster (modal, Mitte)
@@ -190,5 +191,8 @@ def build(ctx):
     for i, (reward, (state, text)) in enumerate(zip(REWARDS, states), start=1):
         _tile(ctx, grid, i, reward, state, text)
     # Abhol-Fach leer -> Zeile unsichtbar; Status nur bei Pause/aus/alles abgeholt
+    if mailbox > 0:
+        kit.label(parent=body, name="Mailbox", text=f"{th.emoji('slots')} Abhol-Fach: {mailbox}",
+                  textSize=th.textSize.body - 1, color=c.currency, bold=True, align="Center", wrap=False, layoutOrder=4)
     kit.button(parent=body, name="Claim", text=th.emoji("gift") + " " + TEXTS["claimCount"].format(count=count), style="success",
                size=U(1, 0, 0, th.sizes.buttonHeight + 2), textSize=th.textSize.large + 1, layoutOrder=5)

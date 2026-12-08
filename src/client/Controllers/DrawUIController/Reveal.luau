@@ -149,16 +149,25 @@ local function layoutGrid()
 		return
 	end
 	local abs = grid.AbsoluteSize
-	local cols = math.min(count, Settings.gridMaxPerRow)
-	local rows = math.ceil(count / cols)
 	local gap = math.clamp(abs.Y * 0.03, 6, 18)
-	local cellH = (abs.Y - gap * (rows - 1)) / rows
-	local cellW = cellH * Settings.cardAspect
-	if cellW * cols + gap * (cols - 1) > abs.X then
-		cellW = (abs.X - gap * (cols - 1)) / cols
-		cellH = cellW / Settings.cardAspect
+	-- Welle C 08.12.2026: Spaltenzahl mit den grössten Karten wählen (bei Gleichstand die kleinere = gleichmässige
+	-- Reihen, z. B. 8 Karten 4 + 4 statt 5 + 3) und fest setzen (FillDirectionMaxCells). Vorher füllte das
+	-- UIGridLayout die Reihe, so weit der Platz reichte (8 Karten am PC: 7 + 1).
+	local bestCols, bestW, bestH = 1, 10, 10
+	for cols = 1, math.min(count, Settings.gridMaxPerRow) do
+		local rows = math.ceil(count / cols)
+		local cellH = (abs.Y - gap * (rows - 1)) / rows
+		local cellW = cellH * Settings.cardAspect
+		if cellW * cols + gap * (cols - 1) > abs.X then
+			cellW = (abs.X - gap * (cols - 1)) / cols
+			cellH = cellW / Settings.cardAspect
+		end
+		if cellH > bestH + 0.5 then
+			bestCols, bestW, bestH = cols, cellW, cellH
+		end
 	end
-	layout.CellSize = UDim2.fromOffset(math.max(cellW, 10), math.max(cellH, 10))
+	layout.FillDirectionMaxCells = bestCols
+	layout.CellSize = UDim2.fromOffset(math.max(bestW, 10), math.max(bestH, 10))
 	layout.CellPadding = UDim2.fromOffset(gap, gap)
 end
 
@@ -391,6 +400,12 @@ function Reveal.refreshBar()
 	if job then
 		local count = #job.cards
 		local parts = {}
+		-- Welle C 08.12.2026: bei Packs den Pack-Namen zeigen (Münzen-Packs kommen mit portal = nil, jede Karte
+		-- trägt ihre Welt in card.portal; makeSlot/CardView nehmen dann die Welt der Karte für Rückseite und Rahmen).
+		-- STUDIO-TEST: Enthüllung eines Münzen-Packs (portal = nil) mit Karten aus mehreren Welten ansehen.
+		if (job.source == "Pack" or job.source == "PackReward") and type(job.result.packName) == "string" then
+			table.insert(parts, Gui.emoji("pack", "🎴") .. " " .. job.result.packName)
+		end
 		if type(job.result.luckText) == "string" then
 			table.insert(parts, Gui.emoji("luck", "🍀") .. " " .. job.result.luckText)
 		end

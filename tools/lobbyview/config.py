@@ -5,6 +5,7 @@ Vector3.new(...) und Verweise wie `Lobby.portalLook.Trias.color` werden hier auf
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
@@ -92,6 +93,33 @@ def load_return_table(path: str):
     return resolve(mod._parse_at(m.end() - 1))
 
 
+def round_threshold(value: float) -> float:
+    """Wie Worlds.roundThreshold: auf 2 gültige Stellen (135 -> 140, 1'234 -> 1'200)."""
+    if value <= 0:
+        return 0
+    digits = int(math.floor(math.log10(value) + 1e-9))
+    step = 10 ** max(digits - 1, 0)
+    return math.floor(value / step + 0.5) * step
+
+
+def stage_thresholds(worlds: dict) -> dict:
+    """Welle C 08.12.2026: Worlds.thresholds gibt es nicht mehr. Schwelle wie Worlds.getThreshold(id, 0) =
+    share × Luck.capFor(0) × F(0) (F(0) = 1), gerundet; je Etappen-ID und je Welt-ID (= ihre Etappe I)."""
+    try:
+        cap = float(load_module_fields(os.path.join(CFG, "Luck.luau"), "Luck").get("maxEarnedLuck", 0))
+    except Exception:  # pragma: no cover - Luck.luau nicht lesbar
+        cap = 0.0
+    start = worlds.get("startStage")
+    out = {}
+    for st in worlds.get("stages") or []:
+        share = float(st.get("share", 0) or 0)
+        thr = 0 if st.get("id") == start or share <= 0 else round_threshold(share * cap)
+        out[st["id"]] = thr
+        if st.get("stage") == 1:
+            out[st["world"]] = thr
+    return out
+
+
 def load_all() -> dict:
     lobby = load_module_fields(os.path.join(CFG, "Lobby.luau"), "Lobby")
     portals_mod = LuauModule(os.path.join(CFG, "Portals.luau"))
@@ -101,6 +129,7 @@ def load_all() -> dict:
     wpath = os.path.join(CFG, "Worlds.luau")
     if os.path.exists(wpath):
         worlds = load_module_fields(wpath, "Worlds")
+        worlds["thresholds"] = stage_thresholds(worlds)
 
     lb_mod = LuauModule(os.path.join(CFG, "Leaderboards.luau"))
     boards = resolve(lb_mod.local("list"))

@@ -342,10 +342,13 @@ Theme.statNames = {
 	special = "Spezial",
 }
 
---- Farbe je Toast-/Hinweisart: "info", "success", "error", "warning".
+--- Farbe je Toast-/Hinweisart: "info", "success", "error", "warning", "champion" (Welle C 08.12.2026: Gold,
+--- Wochen-Champion).
 function Theme.kindColor(kind: string?): Color3
 	if kind == "success" then
 		return Theme.colors.success
+	elseif kind == "champion" then
+		return Theme.colors.currency
 	elseif kind == "error" or kind == "danger" then
 		return Theme.colors.danger
 	elseif kind == "warning" then
