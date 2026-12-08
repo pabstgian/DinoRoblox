@@ -559,37 +559,37 @@ Rebirth-Läufe: Der Spieler macht den Rebirth, sobald das Eiszeit-Portal offen, 
 
 | Spielertyp | 1. Rebirth | 2. Rebirth | 3. Rebirth | 5. Rebirth | Dauer Durchgang 1 / 2 / 3 / 5 (Tage) | Rebirths bis Tag 30 / 90 / 365 | Fossilien Tag 90 mit / ohne Rebirth |
 |---|---|---|---|---|---|---|---|
-| Kurz | 5 Std. (Tag 10) | 9,2 Std. (Tag 19) | 12,9 Std. (Tag 26) | 19,8 Std. (Tag 40) | 10 / 8,3 / 7,5 / 6,7 | 3 / 11 / 31 | 1'554 / 91'453 |
-| Normal | 5 Std. (Tag 3) | 9,2 Std. (Tag 5) | 12,9 Std. (Tag 7) | 21,8 Std. (Tag 11) | 2,5 / 2,1 / 1,9 / 2,4 | 11 / 25 / 60 | 5'615 / 294'511 |
-| Hardcore | 5 Std. (Tag 1) | 9,2 Std. (Tag 2) | 13,1 Std. (Tag 3) | 22,3 Std. (Tag 4) | 0,8 / 0,7 / 0,7 / 0,8 | 23 / 46 / 104 | 19'374 / 838'485 |
+| Kurz | 5 Std. (Tag 10) | 9,2 Std. (Tag 19) | 12,9 Std. (Tag 26) | 19,8 Std. (Tag 40) | 10 / 8,3 / 7,5 / 6,8 | 3 / 11 / 31 | 538 / 91'453 |
+| Normal | 5 Std. (Tag 3) | 9,2 Std. (Tag 5) | 13 Std. (Tag 7) | 22,2 Std. (Tag 12) | 2,5 / 2,1 / 1,9 / 2,4 | 11 / 25 / 60 | 2'852 / 294'511 |
+| Hardcore | 5 Std. (Tag 1) | 9,2 Std. (Tag 2) | 13,2 Std. (Tag 3) | 22,5 Std. (Tag 4) | 0,8 / 0,7 / 0,7 / 0,8 | 23 / 46 / 104 | 18'788 / 838'485 |
 
 Welten-Öffnung je Durchgang (Spielzeit ab Durchgangsbeginn, Kalendertag):
 
 | Spielertyp | Durchgang | Jura | Kreide | Eiszeit |
 |---|---|---|---|---|
 | Kurz | 1 | 16 Min. (Tag 1) | 1,4 Std. (Tag 3) | 3 Std. (Tag 6) |
-| Kurz | 2 | 9 Min. (Tag 11) | 50 Min. (Tag 12) | 1,9 Std. (Tag 14) |
-| Kurz | 3 | 10 Min. (Tag 19) | 32 Min. (Tag 20) | 1,3 Std. (Tag 21) |
-| Kurz | 5 | 5 Min. (Tag 33) | 18 Min. (Tag 34) | 45 Min. (Tag 35) |
+| Kurz | 2 | 7 Min. (Tag 11) | 35 Min. (Tag 12) | 1,3 Std. (Tag 13) |
+| Kurz | 3 | 5 Min. (Tag 19) | 20 Min. (Tag 19) | 42 Min. (Tag 20) |
+| Kurz | 5 | 5 Min. (Tag 33) | 7 Min. (Tag 34) | 18 Min. (Tag 34) |
 | Normal | 1 | 16 Min. (Tag 1) | 1,4 Std. (Tag 1) | 3 Std. (Tag 2) |
-| Normal | 2 | 9 Min. (Tag 3) | 51 Min. (Tag 3) | 1,9 Std. (Tag 4) |
-| Normal | 3 | 10 Min. (Tag 5) | 40 Min. (Tag 5) | 1,3 Std. (Tag 6) |
-| Normal | 5 | 10 Min. (Tag 9) | 25 Min. (Tag 9) | 55 Min. (Tag 9) |
+| Normal | 2 | 7 Min. (Tag 3) | 36 Min. (Tag 3) | 1,3 Std. (Tag 4) |
+| Normal | 3 | 5 Min. (Tag 5) | 20 Min. (Tag 5) | 45 Min. (Tag 5) |
+| Normal | 5 | 5 Min. (Tag 9) | 15 Min. (Tag 9) | 20 Min. (Tag 9) |
 | Hardcore | 1 | 16 Min. (Tag 1) | 1,4 Std. (Tag 1) | 3,1 Std. (Tag 1) |
-| Hardcore | 2 | 9 Min. (Tag 1) | 51 Min. (Tag 1) | 1,9 Std. (Tag 2) |
-| Hardcore | 3 | 6 Min. (Tag 2) | 36 Min. (Tag 2) | 1,4 Std. (Tag 2) |
-| Hardcore | 5 | 4 Min. (Tag 3) | 21 Min. (Tag 4) | 47 Min. (Tag 4) |
+| Hardcore | 2 | 7 Min. (Tag 1) | 36 Min. (Tag 1) | 1,3 Std. (Tag 2) |
+| Hardcore | 3 | 4 Min. (Tag 2) | 20 Min. (Tag 2) | 44 Min. (Tag 2) |
+| Hardcore | 5 | 2 Min. (Tag 3) | 9 Min. (Tag 3) | 19 Min. (Tag 4) |
 
 Erste gezogene Karte im Durchgang (Median, Spielzeit ab Durchgangsbeginn). „–“ = im Durchgang nicht erreicht (der nächste Rebirth kommt vorher). Letzte Spalte: erstes Secret überhaupt mit Rebirth-Lauf (Spielzeit seit Spielbeginn) gegen den Lauf ohne Rebirth.
 
 | Spielertyp | Durchgang | Legendär | Mythisch | Secret | Durchgang dauert | erstes Secret mit / ohne Rebirth |
 |---|---|---|---|---|---|---|
-| Kurz | 1 | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | – | 5 Std. | 32,6 Std. (Tag 66) / 36,8 Std. (Tag 74) |
-| Kurz | 3 | 10 Min. (Tag 19) | 1,7 Std. (Tag 22) | – | 3,8 Std. |  |
-| Normal | 1 | 12 Min. (Tag 1) | 3,6 Std. (Tag 2) | – | 5 Std. | 42,3 Std. (Tag 22) / 59,9 Std. (Tag 30) |
-| Normal | 3 | 12 Min. (Tag 5) | 2,1 Std. (Tag 6) | – | 3,8 Std. |  |
-| Hardcore | 1 | 12 Min. (Tag 1) | 4,3 Std. (Tag 1) | – | 5 Std. | 48,5 Std. (Tag 9) / 76,4 Std. (Tag 13) |
-| Hardcore | 3 | 11 Min. (Tag 2) | 2,9 Std. (Tag 3) | – | 4 Std. |  |
+| Kurz | 1 | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | – | 5 Std. | 22,4 Std. (Tag 45) / 36,8 Std. (Tag 74) |
+| Kurz | 3 | 10 Min. (Tag 19) | 1,3 Std. (Tag 21) | – | 3,8 Std. |  |
+| Normal | 1 | 12 Min. (Tag 1) | 3,6 Std. (Tag 2) | – | 5 Std. | 26,8 Std. (Tag 14) / 59,9 Std. (Tag 30) |
+| Normal | 3 | 10 Min. (Tag 5) | 1,4 Std. (Tag 6) | – | 3,8 Std. |  |
+| Hardcore | 1 | 12 Min. (Tag 1) | 4,3 Std. (Tag 1) | – | 5 Std. | 30,5 Std. (Tag 6) / 76,4 Std. (Tag 13) |
+| Hardcore | 3 | 11 Min. (Tag 2) | 2,2 Std. (Tag 2) | – | 4 Std. |  |
 
 ### Wert der Packs
 
@@ -793,7 +793,11 @@ NUR Glück. Regeln, Ablauf, Netzwerk und Datenverlust-Schutz: `docs/systeme/Rebi
   kleiner als 0,5 bleiben.
 - **Alternative für den Designer:** `capPerRebirth` = 0,5. Dann ist das Glück am Deckel genau F-mal so hoch wie im
   ersten Durchgang, aber jeder Durchgang braucht wieder 30 Siege (nicht schneller).
-- **Welten-Glück** = das dauerhafte Glück (`Luck.compute(...).permanent` = 1 + erspielt + Begleiter × F), ohne Serie,
+- **Shop-Ausbau 08.12.2026 (Designer-Vorgabe "prozentual stapeln"):** F ist zusätzlich ein Faktor im Produkt:
+  `Gesamtglück = (1 + erspielt + Begleiter) × Serie × F × Pass × Gratis-Boost × Trank × Max-Glück × Server × Event`
+  (`Luck.stacking`). Das Tempo bis zum Deckel bleibt `50 × F` pro Sieg; vor dem Deckel wirkt F dadurch doppelt
+  (offen für die Umstellung von F). Die Simulation rechnet so (Tabellen unten neu erzeugt).
+- **Welten-Glück** = das dauerhafte Glück (`Luck.compute(...).permanent`, seit 08.12.2026 = (1 + erspielt + Begleiter) × F), ohne Serie,
   Gamepass, Trank, Zeit-Boost und Event (`Worlds.countTemporaryBoosts = false`). Eine Welt soll nicht durch einen
   15-Minuten-Boost oder einen Kauf aufgehen.
 

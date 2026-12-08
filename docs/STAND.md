@@ -1,6 +1,6 @@
 # Übergabe: Stand des Dino-Kartenspiels
 
-Stand: 07.12.2026, Projekt `C:\Users\Gamin\DinoKartenspiel` (Repo `github.com/pabstgian/DinoRoblox`, öffentlich). Diese Datei ist für eine neue Session gedacht. Lies zuerst `docs/AGENTEN_KONTEXT.md`, `docs/SCHNITTSTELLEN.md` und `docs/BOSS_NOTIZEN.md`.
+Stand: 08.12.2026 (Shop-Ausbau), Projekt `C:\Users\Gamin\DinoKartenspiel` (Repo `github.com/pabstgian/DinoRoblox`, öffentlich). Diese Datei ist für eine neue Session gedacht. Lies zuerst `docs/AGENTEN_KONTEXT.md`, `docs/SCHNITTSTELLEN.md` und `docs/BOSS_NOTIZEN.md`.
 
 ## Vorgaben (vom Designer)
 
@@ -195,6 +195,29 @@ Ein Rebirth für das ganze Konto. Die Portale öffnen sich nacheinander über da
 - Geändert: `Luck.luau` (Faktor, `capPerRebirth` 0,25), `ProfileOps.rebirth` / `unlockWorlds` (ein Profil, ein Speichervorgang: atomar), Profilfelder `rebirth` und `worlds` (ohne neue Schema-Version), DrawService und PlaytimeService (nur offene Welten), Bestenliste, Lobby-Bretterwand, Menü, HUD, Zieh-UI, Portal-Fenster.
 - Simulation Kurz: Jura nach 16 Min., Kreide Tag 3, Eiszeit Tag 6, 1. Rebirth Tag 10, 2. Tag 19, 3. Tag 26, 5. Tag 40.
 - Offen: Handel nicht nach Welten gesperrt, Bot-Gegner aus allen Welten, Bestenliste „Sammlung“ fällt nach Rebirth. Nichts in Studio getestet (`-- STUDIO-TEST:`-Stellen).
+
+## Shop-Ausbau mit Robux (Designer-Entscheid 07.12.2026, gebaut 08.12.2026)
+
+Viele Gamepässe und Direktkäufe, alle Preise und IDs in `Config/Monetization.luau` (IDs 0, Platzhalter-Preise
+25–4'999 Robux). Doku: `docs/systeme/Monetization.md` Abschnitt 11, Sicherheit `docs/systeme/Sicherheit.md` 4c,
+Vertrag `docs/SCHNITTSTELLEN.md` (Ergänzungen Shop-Ausbau).
+- Neue Gamepässe: 3× Glück, Doppelte Fossilien, Doppelte XP, Spielzeit-Belohnungen ×2, Rebirth −50 % (wirken nur
+  bei von Roblox bestätigtem Besitz). Umbenannt in der Anzeige: VIP, Auto-Ziehen, Schnell ziehen.
+- Neue Produkte: Tränke ×2/×5/×10 (15 Min.), Max-Glück (10 Min.), Rebirth ohne Fossilien, Fossilien bis 100'000,
+  Server-Glück ×2/×5 (15 Min., für alle im Server), Meteor-Nuke (Einschlag in der Lobby, Dinos 25 s versteinert
+  nur als Optik, Käufer Max-Glück + Trophäe, alle anderen ×2 für 5 Min., Abklingzeit 10 Min. pro Server).
+- **Glück stapelt multiplikativ** (Designer-Vorgabe): Grundglück (Basis + Siege + Begleiter) × Serie × Rebirth ×
+  Pass × Gratis-Boost × Trank × Max-Glück × Server × Event (`Luck.stacking`). Der Gratis-Boost "2× Glück" stapelt
+  jetzt mit dem Pass. Simulation neu geschrieben (`docs/balancing.md`, nur die Rebirth-Abschnitte ändern sich).
+- Neu: `MonetizationService/Boosts.luau`, Client `ShopFxController/` (Banner, Meteor, Versteinern),
+  `MenuController/BoostHud.luau`, `BoostInfo.luau`, neue Shop-Reiter. Neues DisplayOrder-Band "Ansagen" 40–49.
+- Geändert: `Luck.compute`, DrawService (alle Faktoren, `activeBoosts`), BattleService (Fossilien/XP ×2),
+  InventoryService (Verkauf ×2), PlaytimeService (×2, `getOddsLines`), RebirthService (Rabatt, Skip), Odds.
+- Offen: Pack-Bündel (Gratis-Pack wartet, darf nicht in `ProcessReceipt`); ältere Pässe (2× Glück, Öffnen-Pässe,
+  VIP) wirken weiter schon nach dem Kauf-Ereignis (Sitzung), nicht erst nach der Bestätigung; Rebirth-Faktor F
+  wirkt vor dem Deckel doppelt (Tempo in `getEarnedLuck` und Faktor im Produkt, Entscheid beim Umstellen von F);
+  Server-Glück endet mit dem Server; `PolicyService` (Länder ohne Paid Random Items) fehlt; Preise nur aus der
+  Config, nicht live aus dem Creator Hub.
 
 ## Noch offen (Auswahl, Details in `docs/ABGLEICH.md` Teil C)
 

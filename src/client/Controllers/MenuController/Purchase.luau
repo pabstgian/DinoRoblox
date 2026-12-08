@@ -11,7 +11,14 @@
 	    purchase.buy(offer)            -- offer = Eintrag aus Monetization-Status (key, showsOdds ...)
 	    purchase.showOnly(offer)       -- nur Chancen ansehen
 	    purchase.showDialog(odds, onBuy?)   -- Chancen-Dialog mit fertigem odds (z. B. Pack-Chancen)
+
+	Shop-Ausbau 08.12.2026: Der Chancen-Dialog zeigt zusätzlich `odds.lines` (Liste Texte, z. B. bei
+	"Spielzeit-Belohnungen ×2") und `odds.withPurchase.luck`. Neue Antwort-Codes von RequestPurchase
+	(serverLuckFull, nukeCooldown, nukeBusy, rebirthSkipFull) erscheinen als Hinweis; den Text liefert der Server
+	(`message`), sonst Config/Monetization.texts.
 ]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Remotes = require(script.Parent.Remotes)
 local State = require(script.Parent.State)
@@ -23,7 +30,44 @@ local SETTINGS = {
 	oddsDialogWidth = 540,
 	oddsListHeight = 300,
 	oddsListHeightCompact = 200,
+	--- Shop-Ausbau 08.12.2026: Antwort-Codes, die nur ein Hinweis sind (Angebot gerade gesperrt, kein Fehler).
+	hintCodes = { serverLuckFull = true, nukeCooldown = true, nukeBusy = true, rebirthSkipFull = true },
+	hintToastSeconds = 5,
 }
+
+--- Shop-Ausbau 08.12.2026: Texte für die Hinweis-Codes, falls der Server keine `message` mitschickt.
+local Monetization = (function()
+	local ok, result = pcall(function()
+		return require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Monetization") :: ModuleScript)
+	end)
+	return if ok and type(result) == "table" then result else {}
+end)()
+
+local function hintFallback(code: string, response: any): string
+	local texts = if type(Monetization.texts) == "table" then Monetization.texts else {}
+	local template = texts[code]
+	if type(template) ~= "string" or template == "" then
+		return "Das geht gerade nicht. Bitte versuche es später noch einmal."
+	end
+	local values = {}
+	if code == "nukeCooldown" then
+		local seconds = Util.secondsUntil(tonumber(response.availableAt))
+		values.time = string.format("%d:%02d", seconds // 60, math.floor(seconds % 60))
+	elseif code == "serverLuckFull" then
+		local serverLuck = if type(Monetization.serverLuck) == "table" then Monetization.serverLuck else {}
+		values.minutes = math.floor((tonumber(serverLuck.maxQueuedSeconds) or 3600) / 60)
+	elseif code == "rebirthSkipFull" then
+		local skip = if type(Monetization.rebirthSkip) == "table" then Monetization.rebirthSkip else {}
+		values.count = tonumber(response.count) or tonumber(skip.maxStock) or 10
+	end
+	return (string.gsub(template, "{(%w+)}", function(key: string): string
+		local value = values[key]
+		if value == nil then
+			return "{" .. key .. "}"
+		end
+		return tostring(value)
+	end))
+end
 
 function Purchase.new(ctx)
 	local Kit = ctx.Kit
@@ -149,8 +193,21 @@ function Purchase.new(ctx)
 		if type(odds.note) == "string" and odds.note ~= "" then
 			line(odds.note, Theme.colors.textDim)
 		end
+		-- Shop-Ausbau 08.12.2026: zusätzliche Textzeilen vom Server (z. B. "Spielzeit-Belohnungen ×2")
+		if type(odds.lines) == "table" then
+			for _, text in odds.lines do
+				if type(text) == "string" and text ~= "" then
+					line(text, Theme.colors.text)
+				end
+			end
+		end
 		if odds.currentLuck then
 			line(`Dein aktuelles Glück: {Kit.fmt.luck(odds.currentLuck)}`, Theme.colors.luck, true)
+		end
+		-- Shop-Ausbau 08.12.2026: Glück mit dem Kauf (optional)
+		local luckWithPurchase = if type(odds.withPurchase) == "table" then tonumber(odds.withPurchase.luck) else nil
+		if luckWithPurchase then
+			line(`Dein Glück mit Kauf: {Kit.fmt.luck(luckWithPurchase)}`, Theme.colors.luck, true)
 		end
 		line("Chancen pro Karte (1 zu ...)", Theme.colors.accent, true, Theme.textSize.body)
 		local columns = {}
@@ -262,6 +319,11 @@ function Purchase.new(ctx)
 			Kit.toast("Das Kauffenster von Roblox wurde geöffnet.", "info")
 		elseif code == "simulated" then
 			Kit.toast("Kauf simuliert (nur Studio-Test).", "info")
+		elseif SETTINGS.hintCodes[code] then
+			-- Shop-Ausbau 08.12.2026: Angebot gerade gesperrt (Server-Glück voll, Meteor-Abklingzeit/unterwegs,
+			-- Rebirth-Skips voll). Hinweis statt Fehler; Shop-Status neu holen (zeigt die Sperre mit Countdown).
+			Kit.toast(Util.messageOf(response, hintFallback(code, response)), "info", SETTINGS.hintToastSeconds)
+			task.spawn(State.refreshMonetization)
 		else
 			Kit.toast(Util.messageOf(response, "Kaufen ist gerade nicht möglich."), "warning")
 			errorSound()

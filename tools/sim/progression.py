@@ -677,18 +677,20 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
             wins = battles * w
             cards = dt * s_draw * 60 * ((1 - fc) / sec_per_card + fc / sec_per_card_fast)
 
-            # Rebirth 07.12.2026: Faktor F auf Siege und Begleiter, Deckel Luck.capFor(r)
+            # Rebirth 07.12.2026: Faktor F als Tempo der Siege, Deckel Luck.capFor(r).
+            # Shop-Ausbau 08.12.2026 (multiplikativ, Luck.compute): Grundglück = Basis + Siege + Begleiter,
+            # F wirkt als Faktor im Produkt (wie Gamepass, Trank, Zeit-Boost).
             factor = game.rebirth_factor(rebirths)
             cap_now = game.cap_for(rebirths)
             earned = min((luck_wins + wins / 2) * game.luck_per_win * factor, cap_now)
-            additive = game.base_luck + earned + companion_luck * factor
+            additive = game.base_luck + earned + companion_luck
             probs = {r: 0.0 for r in game.rarities}
             for potion_on, wp in ((False, 1 - pc), (True, pc)):
                 for boost_on, wb in ((False, 1 - lc), (True, lc)):
                     weight = wp * wb
                     if weight <= 0:
                         continue
-                    mult = base_mult * (game.pass_mult if boost_on else 1.0) * (game.potion_mult if potion_on else 1.0)
+                    mult = base_mult * factor * (game.pass_mult if boost_on else 1.0) * (game.potion_mult if potion_on else 1.0)
                     pr = game.expected_probabilities(additive, mult, w)
                     for r in probs:
                         probs[r] += weight * pr[r]
@@ -772,8 +774,8 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
             # Welten (Rebirth/Welten 07.12.2026): nacheinander über das Welten-Glück (ohne Serie/Trank/Gamepass)
             if game.worlds_enabled:
                 world_luck = (
-                    game.base_luck + min(luck_wins * game.luck_per_win * factor, cap_now) + companion_luck * factor
-                )
+                    game.base_luck + min(luck_wins * game.luck_per_win * factor, cap_now) + companion_luck
+                ) * factor
                 for wid in game.world_order:
                     if wid in unlocked:
                         continue
@@ -846,8 +848,8 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
         if day in REPORT_DAYS + (365,):
             f_now = game.rebirth_factor(rebirths)
             res.luck[day] = (
-                game.base_luck + min(luck_wins * game.luck_per_win * f_now, game.cap_for(rebirths)) + companion_luck * f_now
-            ) * base_mult
+                game.base_luck + min(luck_wins * game.luck_per_win * f_now, game.cap_for(rebirths)) + companion_luck
+            ) * f_now * base_mult
             res.rebirth_count[day] = rebirths
         for rd in REPORT_DAYS + (365,):
             if day == rd:

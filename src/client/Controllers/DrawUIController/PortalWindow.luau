@@ -13,6 +13,10 @@
 	  - "Letzte Züge" (auch Auto Open)
 	  - Welten-System (07.12.2026): gesperrtes Portal zeigt über Ziehen-Knopf und Gamepässen eine Sperre mit
 	    Worlds.texts.lockedLong (setLock); die Glück-Liste hat eine Zeile "Rebirth-Faktor" (nur ab 1 Rebirth)
+	  - Shop-Ausbau 08.12.2026: Glück-Liste zeigt auch Glück-Pass 2×/3× (gamepassKey) bzw. "2× Glück gratis",
+	    die Trank-Stufe, Max-Glück, Server-Glück / "Nach dem Einschlag" (mit Restzeit) und einen Hinweis, wenn der
+	    Boost-Deckel griff (boostCapped). Reihenfolge nach `order` der Aufschlüsselung (sonst Luck.stacking.order).
+	    Die Liste scrollt, falls sie nicht mehr in das Feld passt.
 
 	Das Fenster liest den Zustand nur über ctrl (init.luau) und schickt nichts selbst.
 ]]
@@ -227,19 +231,33 @@ local function build(screenParent: Instance)
 		Font = Enum.Font.FredokaOne,
 		Parent = luck,
 	})
-	local rows: Frame = Gui.new("Frame", {
+	-- Shop-Ausbau 08.12.2026: ScrollingFrame statt Frame (mehr Zeilen: Max-Glück, Server-Glück, Deckel-Hinweis)
+	-- STUDIO-TEST: Scrollbalken rechts überdeckt die Werte nicht? Ohne Boosts sollte nichts scrollen.
+	local rows: ScrollingFrame = Gui.new("ScrollingFrame", {
 		Position = UDim2.fromOffset(16, 88),
 		Size = UDim2.new(1, -32, 1, -150),
 		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = C.muted,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
 		Parent = luck,
 	})
 	Gui.list(rows, Enum.FillDirection.Vertical, 2)
 	ui.luckRows = {}
-	for index, key in { "base", "wins", "companions", "rebirth", "additive", "streak", "gamepass", "potion", "event" } do
+	for index, key in { "base", "wins", "companions", "rebirth", "additive", "streak", "gamepass", "playtimeBoost", "potion", "maxLuck", "server", "event", "capped" } do
 		local name, value = luckRow(rows, index)
 		ui.luckRows[key] = { name = name, value = value, frame = name.Parent }
 	end
-	-- Rebirth-Zeile (07.12.2026): zweizeilig "Rebirth-Faktor / auf Siege und Begleiter", nur ab 1 Rebirth sichtbar.
+	-- Shop-Ausbau 08.12.2026: neue Zeilen erst sichtbar, wenn der Faktor wirkt
+	for _, key in { "playtimeBoost", "maxLuck", "server", "capped" } do
+		ui.luckRows[key].frame.Visible = false
+	end
+	ui.luckRows.capped.name.TextColor3 = C.accent
+	-- Rebirth-Zeile (07.12.2026): zweizeilig "Rebirth-Faktor / multipliziert dein Glück" (Shop-Ausbau 08.12.2026:
+	-- Faktor im Produkt), nur ab 1 Rebirth sichtbar.
 	-- STUDIO-TEST: Passt die Liste mit Rebirth- UND Event-Zeile noch über den Hinweis unten (Höhe 318 px)?
 	do
 		local row = ui.luckRows.rebirth
@@ -249,7 +267,7 @@ local function build(screenParent: Instance)
 		row.frame.Visible = false
 	end
 	ui.streakHint = Gui.label({
-		LayoutOrder = 20,
+		LayoutOrder = 2000, -- Shop-Ausbau 08.12.2026: nach allen Zeilen (Reihenfolge siehe applyRowOrder)
 		Size = UDim2.new(1, 0, 0, 40),
 		Text = "",
 		TextSize = 14,
@@ -548,6 +566,55 @@ local function setRow(key: string, name: string?, value: string?, color: Color3?
 	row.value.TextColor3 = color or C.text
 end
 
+--- Shop-Ausbau 08.12.2026: Faktor aus Luck.stacking.order -> Zeile der Glück-Liste.
+local ROW_FOR_FACTOR: { [string]: string } = {
+	base = "base",
+	earned = "wins",
+	companions = "companions",
+	streak = "streak",
+	rebirth = "rebirth",
+	gamepass = "gamepass",
+	playtimeBoost = "playtimeBoost",
+	potion = "potion",
+	maxLuck = "maxLuck",
+	server = "server",
+	event = "event",
+}
+
+--- Shop-Ausbau 08.12.2026: Zeilen in der Reihenfolge `order` (Aufschlüsselung) bzw. Luck.stacking.order.
+--- "Zusammen" (Grundglück) steht direkt vor "Serie"; Deckel-Hinweis ganz unten. Designer-Vorgabe 08.12.2026:
+--- ab "Serie" werden alle Zeilen multipliziert (auch der Rebirth-Faktor).
+local function applyRowOrder(order: any)
+	local list: any = order
+	if type(list) ~= "table" then
+		local stacking: any = Luck.stacking
+		list = if type(stacking) == "table" then stacking.order else nil
+	end
+	if type(list) ~= "table" then
+		return
+	end
+	local rows = ui.luckRows
+	for index, factor in list do
+		local key = ROW_FOR_FACTOR[tostring(factor)]
+		local row = if key then rows[key] else nil
+		if row then
+			row.frame.LayoutOrder = index * 10
+			if key == "streak" then
+				rows.additive.frame.LayoutOrder = index * 10 - 5
+			end
+		end
+	end
+	rows.capped.frame.LayoutOrder = 1000
+end
+
+local function remainingText(expiresAt: any): string?
+	local at = tonumber(expiresAt)
+	if at == nil then
+		return nil
+	end
+	return Gui.formatSeconds(math.max(at - Workspace:GetServerTimeNow(), 0))
+end
+
 --- Glück-Aufschlüsselung anzeigen (Felder siehe docs/systeme/Draw.md).
 function PortalWindow.setLuck(b: any)
 	if ui.luckTotal == nil then
@@ -562,19 +629,21 @@ function PortalWindow.setLuck(b: any)
 	-- Siege: Deckel der aktuellen Rebirth-Stufe (earnedCap); der Server meldet capReached (Rebirth, 07.12.2026)
 	local winsName = `Siege ({Luck.formatInteger(b.luckWins or 0)})`
 	local capReached = if b.capReached ~= nil then b.capReached == true else (b.wins or 0) >= (b.earnedCap or math.huge)
-	if capReached then
+	if b.maxLuckActive == true then
+		winsName ..= " – voll (Max-Glück)" -- Shop-Ausbau 08.12.2026: Max-Glück zählt die Siege als voll
+	elseif capReached then
 		winsName ..= " – Maximum"
 	end
 	setRow("wins", winsName, "+" .. Luck.formatLuck(b.wins or 0), if (b.wins or 0) > 0 then C.good else C.muted)
 	setRow("companions", "Begleiter", "+" .. Luck.formatLuck(b.companions or 0), if (b.companions or 0) > 0 then C.good else C.muted)
-	-- Rebirth-Faktor: nur ab 1 Rebirth, wirkt auf Siege und Begleiter (schon in den Zeilen oben enthalten)
+	-- Rebirth-Faktor: nur ab 1 Rebirth. Shop-Ausbau 08.12.2026: Faktor im Produkt (multipliziert das Grundglück)
 	if (tonumber(b.rebirths) or 0) > 0 then
 		local factorText = if type(b.rebirthText) == "string" and b.rebirthText ~= ""
 			then b.rebirthText
 			else Luck.formatMultiplier(tonumber(b.rebirth) or 1)
 		setRow(
 			"rebirth",
-			`Rebirth-Faktor<br/><font size="12" color="{hex(C.muted)}">auf Siege und Begleiter</font>`,
+			`Rebirth-Faktor<br/><font size="12" color="{hex(C.muted)}">multipliziert dein Glück</font>`,
 			factorText,
 			C.good
 		)
@@ -589,23 +658,66 @@ function PortalWindow.setLuck(b: any)
 		Luck.formatMultiplier(b.streak or 1),
 		if (b.streak or 1) > 1 then C.good else C.muted
 	)
+	-- Shop-Ausbau 08.12.2026: Glück-Pass 2×/3× (gamepassKey, der höchste zählt). Der Gratis-Boost "2× Glück" ist
+	-- seit der Designer-Vorgabe "multiplikativ" eine eigene Zeile (playtimeBoost) und stapelt mit dem Pass.
+	local gamepassFactor = tonumber(b.gamepass) or 1
+	local passActive = gamepassFactor > 1
+	local passDef = if type(b.gamepassKey) == "string" then Monetization.gamepassByKey[b.gamepassKey] else nil
+	local passName = if passDef then `{passDef.displayName} (Gamepass)` else "Glück-Pass (Gamepass)"
 	setRow(
 		"gamepass",
-		"2× Glück (Gamepass)",
-		if b.hasLuckPass then Luck.formatMultiplier(b.gamepass or 2) else "–",
-		if b.hasLuckPass then C.good else C.muted
+		passName,
+		if passActive then Luck.formatMultiplier(gamepassFactor) else "–",
+		if passActive then C.good else C.muted
 	)
+	local playtimeFactor = tonumber(b.playtimeBoost) or (if b.luckBoostActive == true then 2 else 1)
+	if b.luckBoostActive == true and playtimeFactor > 1 then
+		local left = remainingText(b.luckBoostExpiresAt)
+		local label = if type(Monetization.texts) == "table" and Monetization.texts.luckBoostLabel then Monetization.texts.luckBoostLabel else "2× Glück gratis"
+		setRow("playtimeBoost", if left then `{label} ({left})` else label, Luck.formatMultiplier(playtimeFactor), C.good)
+	else
+		setRow("playtimeBoost", nil)
+	end
 	if b.potionActive then
 		local remaining = (b.potionExpiresAt or 0) - Workspace:GetServerTimeNow()
 		setRow("potion", `Glückstrank ({Gui.formatSeconds(math.max(remaining, 0))})`, Luck.formatMultiplier(b.potion or 2), C.good)
 	else
 		setRow("potion", "Glückstrank", "–", C.muted)
 	end
+	-- Shop-Ausbau 08.12.2026: Max-Glück (Siege zählen voll, dazu ×2)
+	if b.maxLuckActive == true then
+		local left = remainingText(b.maxLuckExpiresAt)
+		local label = if type(Monetization.texts) == "table" and Monetization.texts.maxLuckLabel then Monetization.texts.maxLuckLabel else "Max-Glück"
+		setRow("maxLuck", if left then `{label} ({left})` else label, Luck.formatMultiplier(tonumber(b.maxLuck) or 2), C.good)
+	else
+		setRow("maxLuck", nil)
+	end
+	-- Shop-Ausbau 08.12.2026: Server-Glück bzw. "Nach dem Einschlag" (gilt für alle im Server)
+	local serverFactor = tonumber(b.server) or 1
+	if serverFactor > 1 then
+		local texts: any = if type(Monetization.texts) == "table" then Monetization.texts else {}
+		local label = if b.serverSource == "afterglow"
+			then (texts.afterglowLabel or "Nach dem Einschlag")
+			else (texts.serverLuckLabel or "Server-Glück")
+		local left = remainingText(b.serverExpiresAt)
+		setRow("server", if left then `{label} ({left})` else label, Luck.formatMultiplier(serverFactor), C.good)
+	else
+		setRow("server", nil)
+	end
 	if (b.event or 1) ~= 1 then
 		setRow("event", "Event", Luck.formatMultiplier(b.event), C.good)
 	else
 		setRow("event", nil)
 	end
+	-- Shop-Ausbau 08.12.2026: Deckel für alle gekauften Faktoren zusammen (Luck.stacking.maxBoostProduct)
+	if b.boostCapped == true then
+		local stacking: any = Luck.stacking
+		local maxProduct = if type(stacking) == "table" then tonumber(stacking.maxBoostProduct) else nil
+		setRow("capped", "Boost-Deckel erreicht", if maxProduct then `max. {Luck.formatMultiplier(maxProduct)}` else "", C.accent)
+	else
+		setRow("capped", nil)
+	end
+	applyRowOrder(b.order)
 	if b.nextStreakWins and b.nextStreakMultiplier then
 		local missing = math.max(b.nextStreakWins - streakCount, 0)
 		ui.streakHint.Text = `Noch {missing} {if missing == 1 then "Sieg" else "Siege"} in Folge bis {Luck.formatMultiplier(b.nextStreakMultiplier)}. Eine Niederlage setzt die Serie zurück.`
@@ -818,7 +930,11 @@ function PortalWindow.update(dt: number)
 	if potionTimer >= 1 then
 		potionTimer = 0
 		local luck = ctrl.getLuck()
-		if type(luck) == "table" and luck.potionActive then
+		-- Shop-Ausbau 08.12.2026: auch Max-Glück, Server-Glück und Gratis-Boost haben eine Restzeit
+		if
+			type(luck) == "table"
+			and (luck.potionActive or luck.maxLuckActive or luck.luckBoostActive or (tonumber(luck.server) or 1) > 1)
+		then
 			PortalWindow.setLuck(luck)
 		end
 	end

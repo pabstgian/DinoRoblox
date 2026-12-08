@@ -16,7 +16,10 @@
 	    withPurchase = { luck, rarities = { RarityOdds } }?   -- Chancen MIT dem gekauften Effekt
 	    packs     = { { id, displayName, cardCount, priceCurrency, luckMultiplier, rarities } }?
 	    variants  = { VariantOdds }, -- feste Varianten-Chancen pro Karte
+	    lines     = { string }?,     -- Shop-Ausbau 08.12.2026: zusätzliche Textzeilen (z. B. Spielzeit-Dinos)
 	}
+	Shop-Ausbau 08.12.2026: `info.withLuck` (Gesamtglück MIT dem Kauf) rechnet MonetizationService mit
+	Luck.compute (alle Faktoren multipliziert, innerhalb einer Art zählt die höchste Stufe).
 	RarityOdds  = { id, displayName, probability (0..1), oneIn (1 zu N, 0 wenn unmöglich) }
 	VariantOdds = { id, displayName, probability, oneIn }
 ]]
@@ -34,11 +37,21 @@ export type RarityOdds = { id: string, displayName: string, probability: number,
 export type OddsInfo = {
 	displayName: string,
 	currentLuck: number,
-	--- Gamepass "2× Glück" ODER Zeit-Boost aus den Spielzeit-Belohnungen (fast-paced 07.12.2026).
-	hasLuckGamepass: boolean,
-	--- fast-paced 07.12.2026: nur der Zeit-Boost wirkt, der Gamepass gehört dem Spieler nicht.
+	--- Glück-Gamepass mit mindestens diesem Faktor wirkt schon (Shop-Ausbau 08.12.2026: ohne Zeit-Boost,
+	--- der ist ein eigener Faktor).
+	hasLuckGamepass: boolean?,
+	--- fast-paced 07.12.2026 (veraltet seit Shop-Ausbau 08.12.2026, bleibt für alte Aufrufer).
 	luckBoostOnly: boolean?,
 	potionActive: boolean,
+	--- Shop-Ausbau 08.12.2026 (alle optional):
+	withLuck: number?, -- Gesamtglück MIT dem Kauf (Luck.compute)
+	multiplier: number?, -- Faktor des Angebots
+	minutes: number?, -- Wirkzeit
+	alreadyActive: boolean?, -- dieselbe Wirkung läuft schon (Kauf verlängert nur)
+	higherActive: boolean?, -- eine höhere Stufe derselben Art wirkt gerade
+	afterglowMinutes: number?,
+	trophyName: string?,
+	lines: { string }?,
 }
 
 local Odds = {}
@@ -130,30 +143,53 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		portalNote = "Die Seltenheits-Chancen gelten in allen Portalen gleich. Varianten-Chancen sind fest und werden von Glück nie verändert.",
 	}
 
+	local function withPurchase(luck: number?)
+		if type(luck) == "number" and luck == luck and luck > 0 then
+			result.withPurchase = { luck = luck, rarities = Odds.rarityList(luck) }
+		else
+			result.withPurchase = { luck = currentLuck, rarities = result.current }
+		end
+	end
+	local multiplierText = Luck.formatMultiplier(info.multiplier or 1)
+	local stackNote =
+		"Glück stapelt sich: alle Arten (Glück-Pass, Gratis-Boost, Trank, Max-Glück, Server-Glück, Rebirth) werden multipliziert. Von derselben Art zählt die höchste Stufe."
+
 	if effect == "luckGamepass" then
-		if info.hasLuckGamepass then
-			if info.luckBoostOnly then
-				-- fast-paced 07.12.2026: Gratis-Zeit-Boost aktiv (kein Besitz). Glück enthält ihn schon.
-				result.note = "Dein Gratis-Boost 2× Glück läuft gerade. Solange er wirkt, ändert ein Kauf deine Chancen nicht. Danach behältst du 2× Glück dauerhaft."
-			else
-				result.note = "Du besitzt 2× Glück bereits. Deine Chancen ändern sich durch einen weiteren Kauf nicht."
-			end
-			result.withPurchase = { luck = currentLuck, rarities = result.current }
+		if info.alreadyActive or info.hasLuckGamepass then
+			result.note = `Du hast schon einen Glück-Pass mit mindestens {multiplierText}. Deine Chancen ändern sich durch diesen Kauf nicht.`
 		else
-			local luck = currentLuck * Luck.gamepassMultiplier
-			result.note = `2× Glück multipliziert dein Glück dauerhaft mit {Luck.gamepassMultiplier}. So sähen deine Chancen jetzt aus:`
-			result.withPurchase = { luck = luck, rarities = Odds.rarityList(luck) }
+			result.note = `{info.displayName} multipliziert dein Glück dauerhaft mit {multiplierText} (statt eines schwächeren Glück-Passes). {stackNote} So sähen deine Chancen jetzt aus:`
 		end
+		withPurchase(info.withLuck)
 	elseif effect == "luckPotion" then
-		local minutes = math.floor(Luck.potion.durationSeconds / 60)
-		if info.potionActive then
-			result.note = `Dein Glückstrank wirkt schon. Ein weiterer verlängert die Wirkung um {minutes} Minuten, die Chancen bleiben gleich.`
-			result.withPurchase = { luck = currentLuck, rarities = result.current }
+		local minutes = info.minutes or math.floor(Luck.potion.durationSeconds / 60)
+		if info.higherActive then
+			result.note = `Gerade wirkt ein stärkerer Trank. Dieser Trank ({multiplierText}, {minutes} Min.) läuft gleichzeitig ab und zählt erst, wenn er der stärkste ist. Chancen jetzt:`
+		elseif info.alreadyActive then
+			result.note = `Dieser Trank wirkt schon. Ein weiterer verlängert ihn um {minutes} Minuten, die Chancen bleiben gleich.`
 		else
-			local luck = currentLuck * Luck.potion.multiplier
-			result.note = `Der Glückstrank multipliziert dein Glück {minutes} Minuten lang mit {Luck.potion.multiplier}. So sähen deine Chancen jetzt aus:`
-			result.withPurchase = { luck = luck, rarities = Odds.rarityList(luck) }
+			result.note = `Der Trank multipliziert dein Glück {minutes} Minuten lang mit {multiplierText}. {stackNote} So sähen deine Chancen jetzt aus:`
 		end
+		withPurchase(info.withLuck)
+	elseif effect == "maxLuck" then
+		local minutes = info.minutes or 10
+		if info.alreadyActive then
+			result.note = `Max-Glück wirkt schon. Ein weiterer Kauf verlängert es um {minutes} Minuten, die Chancen bleiben gleich.`
+		else
+			result.note = `Max-Glück: {minutes} Minuten lang zählt dein Glück aus Siegen als voll (Deckel deiner Rebirth-Stufe), dazu {multiplierText}. {stackNote} So sähen deine Chancen jetzt aus:`
+		end
+		withPurchase(info.withLuck)
+	elseif effect == "serverLuck" then
+		local minutes = info.minutes or 15
+		if info.higherActive then
+			result.note = `Gerade läuft stärkeres Server-Glück. Dieses ({multiplierText}, {minutes} Min.) läuft gleichzeitig und zählt erst, wenn es das stärkste ist. Es gilt nur in diesem Server. Chancen jetzt:`
+		else
+			result.note = `Server-Glück {multiplierText}: {minutes} Minuten lang für ALLE in diesem Server (auch für dich). Es gilt nur in diesem Server und endet, wenn der Server schliesst. {stackNote} So sähen deine Chancen jetzt aus:`
+		end
+		withPurchase(info.withLuck)
+	elseif effect == "meteorNuke" then
+		result.note = `Meteor-Nuke: Du bekommst {info.minutes or 10} Minuten Max-Glück und die Trophäe "{info.trophyName or "Meteor"}". Alle anderen bekommen danach {multiplierText} Glück für {info.afterglowMinutes or 5} Minuten. Dinos werden nur kurz versteinert, niemand verliert etwas. So sähen deine Chancen mit Max-Glück aus:`
+		withPurchase(info.withLuck)
 	elseif effect == "moreDraws" then
 		result.note = "Dieses Angebot ändert die Chancen nicht. Du bekommst mehr oder schnellere Züge mit genau diesen Chancen pro Karte."
 		result.withPurchase = { luck = currentLuck, rarities = result.current }
@@ -172,11 +208,22 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 	elseif effect == "packs" then
 		result.note = `Mit {Economy.currency.displayName} kaufst du Packs. Das sind die Chancen pro Karte in jedem Pack mit deinem Glück jetzt:`
 		result.packs = packList(currentLuck)
+	elseif effect == "playtime" then
+		result.note = "Spielzeit-Belohnungen ×2: Jede Belohnung zählt doppelt. Die Dino-Belohnungen haben eine feste Seltenheit, die Art ist zufällig (alle Arten dieser Seltenheit gleich wahrscheinlich):"
+		result.withPurchase = { luck = currentLuck, rarities = result.current }
 	elseif effect == "seasonPass" then
 		result.note = "Die Premium-Spur enthält Glückstränke und Packs (als Fossilien-Gutschrift). Chancen mit aktivem Glückstrank und pro Pack:"
-		local luck = if info.potionActive then currentLuck else currentLuck * Luck.potion.multiplier
-		result.withPurchase = { luck = luck, rarities = Odds.rarityList(luck) }
+		if type(info.withLuck) == "number" then
+			withPurchase(info.withLuck)
+		else
+			local luck = if info.potionActive then currentLuck else currentLuck * Luck.potion.multiplier
+			result.withPurchase = { luck = luck, rarities = Odds.rarityList(luck) }
+		end
 		result.packs = packList(currentLuck)
+	end
+
+	if type(info.lines) == "table" and #info.lines > 0 then
+		result.lines = info.lines
 	end
 
 	return result

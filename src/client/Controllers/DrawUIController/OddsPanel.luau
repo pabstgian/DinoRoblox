@@ -357,6 +357,14 @@ local function renderPurchase(odds: any)
 	clear()
 	ui.title.Text = `Chancen vor dem Kauf: {odds.displayName or odds.key or ""}`
 	note(tostring(odds.note or ""))
+	-- Shop-Ausbau 08.12.2026: zusätzliche Textzeilen vom Server (odds.lines, optional)
+	if type(odds.lines) == "table" then
+		for _, text in odds.lines do
+			if type(text) == "string" then
+				note(text)
+			end
+		end
+	end
 	local withPurchase = if type(odds.withPurchase) == "table" then odds.withPurchase else nil
 	heading("Seltenheit pro Karte")
 	local widths = if withPurchase then { 0.28, 0.24, 0.24, 0.24 } else { 0.4, 0.3, 0.3 }

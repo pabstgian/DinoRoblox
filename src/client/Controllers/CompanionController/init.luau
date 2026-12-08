@@ -14,6 +14,9 @@
 	Hört auf das Spieler-Attribut "InBattle" (boolean, setzt BattleService): ist es true, sind die
 	Begleiter dieses Spielers ausgeblendet.
 
+	Shop-Ausbau 08.12.2026: Trägt ein Begleiter-Modell das Attribut "Petrified" = true (Meteor-Nuke,
+	ShopFxController/Petrify.luau), bleibt der Begleiter stehen (kein Folgen, keine Animation, kein Regenbogen).
+
 	Leistung (Werte: Config.Companions.visual):
 	  - Obergrenze sichtbarer Begleiter (gesamt, eigene, je fremder Spieler), Handy strenger
 	  - Distanz-LOD: nah = jede Frame, mittel = ~15 Hz, fern = ausgeblendet (Modell zurück in den Pool)
@@ -73,6 +76,9 @@ local DEFAULT_UNIT = Vector3.new(2.5, 5.5, 12.5) -- Rex bei Massstab 1, wenn kei
 --- Grössenschild über den Begleitern (Name, Seltenheit, Variante, Level). false = aus.
 --- (Config/Companions.luau ist in dieser Runde gesperrt, darum hier.) STUDIO-TEST: bei vielen Begleitern zu voll?
 local NAMEPLATE = true
+--- Shop-Ausbau 08.12.2026: Meteor-Nuke. Trägt ein Begleiter-Modell dieses Attribut (true), ist es versteinert
+--- (ShopFxController/Petrify.luau): der Begleiter bleibt stehen, ohne Bewegung, Animation und Regenbogen.
+local ATTR_PETRIFIED = "Petrified"
 
 local V: any = Config.Companions.visual
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -149,6 +155,8 @@ local buildQueueOwner: { [Entity]: Owner } = {}
 
 local modelFolder: Folder? = nil
 local pool: { { key: string, model: Model } } = {}
+--- Shop-Ausbau 08.12.2026: Modelle, die zuletzt versteinert waren (danach die laufende Animation neu setzen).
+local petrifiedModels: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -733,6 +741,17 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 	local model = e.model
 	if model == nil then
 		return
+	end
+
+	-- Shop-Ausbau 08.12.2026: versteinert (Meteor-Nuke) -> stehen bleiben, nichts bewegen/animieren.
+	-- Danach die letzte Animation (Walk/Idle) neu setzen; ShopFxController hat sie beim Versteinern gestoppt.
+	if model:GetAttribute(ATTR_PETRIFIED) == true then
+		petrifiedModels[model] = true
+		return
+	end
+	if petrifiedModels[model] then
+		petrifiedModels[model] = nil
+		setAnim(e, model, e.anim)
 	end
 
 	-- LOD: mittlere Distanz und stehende Begleiter nur teilweise aktualisieren

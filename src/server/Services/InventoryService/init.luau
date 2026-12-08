@@ -21,7 +21,8 @@
 	  InventoryService.getInventory(player)        Inventar-Schnappschuss (wie Remote GetInventory)
 	  InventoryService.canSell(player, uid)        (true) oder (false, Grund)
 	  InventoryService.isFavorite(player, uid)
-	  InventoryService.getSellPrice(dino)          Preis eines DinoInstance
+	  InventoryService.getSellPrice(dino, player?) Preis eines DinoInstance (mit player: inkl. Gamepass
+	                                               "Doppelte Fossilien", Shop-Ausbau 08.12.2026)
 
 	Remotes und Felder: docs/systeme/Inventory.md.
 ]]
@@ -126,9 +127,26 @@ end
 
 --- Verkaufspreis eines Dinos (ganze Zahl >= 0). 0 = Verkauf ohne Fossilien (nur Platz frei machen,
 --- Gewöhnlich bis Selten seit 07.12.2026, Economy.sellPrice).
-function InventoryService.getSellPrice(dino: { [string]: any }): number
+--- Shop-Ausbau 08.12.2026: mit `player` zählt der Gamepass "Doppelte Fossilien" (MonetizationService.getRewardMultiplier,
+--- nur bestätigter Besitz). Wartet nie.
+local function fossilMultiplier(player: Player?): number
+	if player == nil then
+		return 1
+	end
+	local service = getService("MonetizationService")
+	if service == nil or type(service.getRewardMultiplier) ~= "function" then
+		return 1
+	end
+	local ok, value = pcall(service.getRewardMultiplier, player, "fossils")
+	if not ok or type(value) ~= "number" or value ~= value or value <= 0 or value > 100 then
+		return 1
+	end
+	return value
+end
+
+function InventoryService.getSellPrice(dino: { [string]: any }, player: Player?): number
 	local price = Economy.getSellPrice(getRarityId(dino.dinoId), dino.variant or "None", dino.isHybrid == true)
-	price = Luck.finite(price, 0)
+	price = Luck.finite(price, 0) * fossilMultiplier(player)
 	return math.max(math.floor(price), 0)
 end
 
@@ -341,7 +359,7 @@ local function sellUids(player: Player, uids: { string }): (boolean, string?, { 
 		if reason then
 			return false, reason, { uid = uid, name = getDinoName(dino.dinoId) }
 		end
-		prices[index] = InventoryService.getSellPrice(dino)
+		prices[index] = InventoryService.getSellPrice(dino, player)
 	end
 
 	-- 2. Ändern: je Paket ein Data.exchange, alle direkt hintereinander (zusammen unteilbar)
@@ -405,7 +423,7 @@ function InventoryService.getInventory(player: Player): { [string]: any }?
 			inTeam = usage.team[uid] == true,
 			companion = usage.companions[uid] == true,
 			inPark = usage.park[uid] == true,
-			sellPrice = InventoryService.getSellPrice(dino),
+			sellPrice = InventoryService.getSellPrice(dino, player),
 			sellable = reason == nil,
 			blockReason = reason,
 		})
@@ -651,7 +669,7 @@ local function handlePreviewSell(player: Player, mode: any, argument: any): any
 	end
 	local total = 0
 	for _, uid in uids do
-		total += InventoryService.getSellPrice(profile.dinos[uid])
+		total += InventoryService.getSellPrice(profile.dinos[uid], player)
 	end
 	return {
 		count = #uids,

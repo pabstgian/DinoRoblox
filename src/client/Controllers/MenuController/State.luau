@@ -15,6 +15,8 @@
 	    monetization  status von Monetization.GetStatus / StatusChanged
 	    season        state von SeasonPass.GetState / State
 	    rebirth       RebirthState von Rebirth.GetState / Rebirth.State (07.12.2026, docs/systeme/Rebirth.md)
+	    boosts        Server-Boosts (Shop-Ausbau 08.12.2026): Monetization.Boosts / GetBoosts / status.boosts
+	                  { serverTime, serverLuck, afterglow, serverMultiplier, serverSource, serverExpiresAt, nuke }
 	    settings      Einstellungen dieser Sitzung (siehe DEFAULT_SETTINGS), nicht gespeichert
 
 	    State.get("inventory")                       -- aktueller Wert oder nil
@@ -243,6 +245,10 @@ local function applyMonetization(response: any)
 	end
 	if type(status.gamepasses) == "table" or type(status.products) == "table" then
 		State.set("monetization", status)
+		-- Shop-Ausbau 08.12.2026: der Status bringt die Server-Boosts mit (Server-Glück, Meteor)
+		if type(status.boosts) == "table" then
+			State.set("boosts", status.boosts)
+		end
 	end
 end
 
@@ -254,6 +260,34 @@ function State.refreshMonetization(): boolean
 	if ok and type(response) == "table" then
 		applyMonetization(response)
 		return values.monetization ~= nil
+	end
+	return false
+end
+
+--- Shop-Ausbau 08.12.2026: Server-Boosts (Monetization.Boosts / GetBoosts). Direkt oder als { boosts = ... }.
+--- Nur Tabellen mit mindestens einem bekannten Feld gelten (fehlt der Server-Teil: nichts).
+local function applyBoosts(response: any)
+	if type(response) ~= "table" then
+		return
+	end
+	local boosts = response.boosts
+	if type(boosts) ~= "table" then
+		boosts = response
+	end
+	if boosts.serverLuck ~= nil or boosts.nuke ~= nil or boosts.afterglow ~= nil or boosts.serverMultiplier ~= nil then
+		State.set("boosts", boosts)
+	end
+end
+State.applyBoosts = applyBoosts
+
+function State.refreshBoosts(): boolean
+	if not gapOk("boosts") then
+		return false
+	end
+	local ok, response = Remotes.invoke("Monetization", "GetBoosts")
+	if ok and type(response) == "table" then
+		applyBoosts(response)
+		return values.boosts ~= nil
 	end
 	return false
 end
@@ -373,6 +407,7 @@ function State.start()
 	Remotes.listen("Monetization", "StatusChanged", applyMonetization)
 	Remotes.listen("SeasonPass", "State", applySeason)
 	Remotes.listen("Rebirth", "State", applyRebirth)
+	Remotes.listen("Monetization", "Boosts", applyBoosts) -- Shop-Ausbau 08.12.2026
 
 	retry("Inventar", function()
 		lastRefresh.inventory = nil
@@ -401,6 +436,13 @@ function State.start()
 	retry("Rebirth", function()
 		lastRefresh.rebirth = nil
 		return State.refreshRebirth()
+	end)
+	-- Shop-Ausbau 08.12.2026: Server-Boosts (kommen meist schon mit GetStatus; hier nur einmal nachfragen)
+	task.spawn(function()
+		local ok, err = pcall(State.refreshBoosts)
+		if not ok then
+			warn(`[Menü] Startabfrage Boosts Fehler: {err}`)
+		end
 	end)
 end
 

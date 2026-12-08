@@ -587,7 +587,10 @@ local function stepRainbow(dt: number)
 			if count > ParkConfig.render.rainbowMax then
 				break
 			end
-			DinoBuilder.setHueShift(model, shift)
+			-- Shop-Ausbau 08.12.2026: versteinerte Modelle (Meteor-Nuke, ShopFxController/Petrify) bleiben grau
+			if model:GetAttribute("Petrified") ~= true then
+				DinoBuilder.setHueShift(model, shift)
+			end
 		end
 	end
 end

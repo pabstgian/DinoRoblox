@@ -477,11 +477,22 @@ return function(ctx)
 		end
 		local gainsText = `Danach: Rebirth-Faktor {textOr(state.nextFactorText, "?")}, Glück-Deckel {textOr(state.nextCapText, "?")}.`
 		Kit.label({ parent = frame, text = gainsText, textSize = Theme.textSize.small + 1, color = C.success, layoutOrder = 5 })
+		-- Shop-Ausbau 08.12.2026: priceNote (z. B. "Rebirth −50 % aktiv") als zweite Zeile unter dem Preis
+		local priceNote = if type(state.priceNote) == "string" and state.priceNote ~= "" then state.priceNote else nil
 		if type(state.priceText) == "string" then
 			Kit.label({
 				parent = frame,
-				text = `Preis: {state.priceText} {textOr(state.currencyName, "Fossilien")}`,
+				text = `Preis: {state.priceText} {textOr(state.currencyName, "Fossilien")}`
+					.. (if priceNote then `\n{priceNote}` else ""),
 				textSize = Theme.textSize.small + 1,
+				color = C.currency,
+				layoutOrder = 6,
+			})
+		elseif priceNote then
+			Kit.label({
+				parent = frame,
+				text = priceNote,
+				textSize = Theme.textSize.small,
 				color = C.currency,
 				layoutOrder = 6,
 			})
@@ -867,6 +878,10 @@ return function(ctx)
 			false,
 			Theme.textSize.small + 1
 		)
+		-- Shop-Ausbau 08.12.2026: Hinweis zum Preis (Rebirth −50 % / Rebirth-Skip), klein. Fehlt er: nichts.
+		if type(state.priceNote) == "string" and state.priceNote ~= "" then
+			line(conditions, state.priceNote, 51, C.success, false, Theme.textSize.tiny + 1)
+		end
 
 		-- Links: Welten
 		local worlds = panel(left, 2, { name = "Worlds", gap = 4 })

@@ -284,6 +284,37 @@ Was sich mit der ersten Runde (Agent 35) für ehrliche Spieler geändert hatte:
   nach 30 Sekunden wieder einladen. Die Meldung ist der vorhandene Text `rateLimited`
   ("Nicht so schnell! Bitte warte einen Moment."). Nach einem angenommenen Kampf gibt es keine Sperre.
 
+## 4c. Shop-Ausbau 08.12.2026 (Robux-Angebote) – Sicherheits-Checkliste
+
+Neue Angebote: Gamepässe 3× Glück, Doppelte Fossilien, Doppelte XP, Spielzeit ×2, Rebirth −50 %;
+Dev-Products Tränke ×2/×5/×10, Max-Glück, Rebirth-Skip, Fossilien bis 100'000, Server-Glück ×2/×5, Meteor-Nuke.
+Beschreibung: `docs/systeme/Monetization.md` Abschnitt 11.
+
+| Punkt | Umsetzung | Datei |
+|---|---|---|
+| Idempotenz | Jede Gutschrift ist eine `grant`-Funktion in `makeGrant` und läuft nur über `Data.processReceipt` (PurchaseId im Profil, Belohnung und Beleg unteilbar, `PurchaseGranted` erst nach dem Speichern). Server-Glück und Meteor ändern zusätzlich Speicher des Servers: das passiert im selben `grant`, also genau einmal pro PurchaseId und Server. | `MonetizationService/init.luau` (`makeGrant`, `processPurchase`) |
+| grant wartet nie | Server-Glück/Meteor nur Tabellen-Änderungen; Ansagen, Timer und Glück-Aktualisierung über `task.defer`/`task.delay`. Meteor: erst `Boosts.canQueueNuke()` prüfen, dann Max-Glück, Trophäe, Einschlag (nichts halb gutgeschrieben). | `MonetizationService/Boosts.luau` |
+| Server-Glück nicht per Remote auslösbar | Kein Remote schreibt etwas: `Boosts`, `Announcement`, `MeteorStrike` sind nur Server → Client; `GetBoosts` liest nur (`Net.rateLimit` 2/s). `RequestPurchase` öffnet nur das Roblox-Kauf-Fenster. | `Boosts.init` |
+| Nuke-Abklingzeit serverseitig | `Boosts.checkNuke()` in `RequestPurchase` (Antwort `nukeCooldown`/`nukeBusy`) und noch einmal in der Gutschrift (`canQueueNuke`, Schlange höchstens 3). Die Abklingzeit zählt ab dem Einschlag (600 s). | `Boosts.luau` |
+| Kein dauerhafter Schaden für andere | Der Meteor ändert keine Spielstände anderer Spieler. Versteinern ist reine Client-Optik (Tag `DinoModel`, `Petrified`-Attribut am Client). | `ShopFxController/Petrify.luau` |
+| Server-Glück endlos stapeln | Höchste Stufe zählt, Zeit-Deckel `maxQueuedSeconds` (Kauf-Fenster) und `hardMaxSeconds` (Gutschrift), Faktor-Deckel `Luck.stacking.caps.server`. | `Config/Monetization.luau`, `Config/Luck.luau` |
+| Neue Gamepässe | Wirkung nur mit von Roblox bestätigtem Besitz (`needsConfirmation` → `hasPassEffect` → `ownsPassConfirmed`). Ein gefälschtes Kauf-Ereignis (S1) gibt also kein 3× Glück und keine doppelten Fossilien. | `MonetizationService.hasPassEffect` |
+| Rebirth-Skip | Guthaben im Profil (`extra.Shop.rebirthSkips`), Verbrauch im selben unteilbaren Schritt wie `Data.rebirth`. Bedingungen (Welt, Glück-Deckel) bleiben. | `RebirthService.rebirth` |
+| Max-Glück und Welten | Max-Glück steckt nicht in `permanent`: kein Welten-Freischalten, keine Rebirth-Bedingung per Kauf. | `Luck.compute` |
+| Chancen vor dem Kauf | Alle Angebote mit Zufallswirkung in `oddsEffects`, Server-Sperre `oddsRequired` wie bisher. | `Config/Monetization.luau` |
+
+Studio-Checkliste (zusätzlich zu D1–D7):
+
+- [ ] D8: Zwei Spieler kaufen gleichzeitig `MeteorNuke`. Genau ein Einschlag jetzt, der zweite nach der
+      Abklingzeit; beide Käufer bekommen Max-Glück und Trophäe genau einmal.
+- [ ] D9: `ServerLuck5x` viermal hintereinander kaufen. Ab 60 Min. Restzeit `serverLuckFull`; mehr als
+      120 Min. nie.
+- [ ] D10: Server mit offenem Server-Glück-Kauf neu starten (Speichern scheitert). Beim nächsten Beitritt
+      genau eine Gutschrift (auf dem neuen Server).
+- [ ] D11: Client feuert `Monetization.Boosts`/`Announcement`/`MeteorStrike` (geht nicht: RemoteEvents
+      Server → Client haben keinen Server-Handler) und spammt `GetBoosts` (2/s, danach nil).
+- [ ] D12: `Luck3x` mit gefälschtem Kauf-Ereignis (wie D5): kein ×3 ohne Bestätigung von Roblox.
+
 ## 5. Was offen bleibt
 
 ### Zu S1: Restrisiko beim Gamepass-Kauf (HOCH, braucht Entscheid)
@@ -483,3 +514,6 @@ Erwartet wird überall: saubere Ablehnung, kein Fehler im Server-Log, keine Änd
    Ereignis, das der Client beeinflussen kann, ist kein Beweis.
 5. Die Position eines Spielers ist kein Beweis. Was Wert hat, prüft Besitz oder Zustand.
 6. Kauf-Dialoge öffnet nur der Server (`Monetization.RequestPurchase`).
+7. Shop-Ausbau 08.12.2026: Wirkungen für ALLE im Server (Server-Glück, Meteor) entstehen nur in einer
+   `ProcessReceipt`-Gutschrift. Grenzen (Abklingzeit, Deckel) prüft der Server vor dem Kauf-Fenster und in der
+   Gutschrift. Neue Gamepässe wirken nur mit bestätigtem Besitz (`needsConfirmation`).

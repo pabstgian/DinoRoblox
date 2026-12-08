@@ -142,11 +142,14 @@ Lose Enden aus `docs/ABGLEICH.md` (V1, V3, V5, Grössenschild, limitierte Dinos,
 
 ## DisplayOrder-Regel (alle ScreenGuis in `src/client`)
 
-Menüs 10–19 (`DinoMenus` 10, Lobby-Meldung 12, Spielzeit-Leiste `PlaytimeRewards` 13, Tutorial 15, Welten-Effekt 17,
-Rebirth-Effekt 18; `Config/Rebirth.luau` `ui`), Zieh-UI 20–29,
-Kampf-UI 30–39 (Lobby 30, Kampf 32, Kampf-Tipp des Tutorials 34, Popup 35), Meldungen (`DinoToasts`) 100.
+Menüs 10–19 (`DinoMenus` 10, Lobby-Meldung 12, Spielzeit-Leiste `PlaytimeRewards` 13, Leiste "aktive Boosts"
+`BoostHud` 14, Tutorial 15, Welten-Effekt 17, Rebirth-Effekt 18; `Config/Rebirth.luau` `ui`), Zieh-UI 20–29,
+Kampf-UI 30–39 (Lobby 30, Kampf 32, Kampf-Tipp des Tutorials 34, Popup 35),
+**Ansagen 40–49** (Shop-Ausbau 08.12.2026: Server-Ansage-Banner 40, Meteor-Blitz/Staub 41; über der Kampf-UI,
+damit eine Ansage für alle sichtbar ist, aber unter den Meldungen), Meldungen (`DinoToasts`) 100.
 Werte: `UI/Theme.luau`, `DrawUIController/Settings.luau`, `BattleUIController/Settings.luau`, `Config/Tutorial.luau`,
-`Config/PlaytimeRewards.luau` (`ui.displayOrder`), `Config/Rebirth.luau` (`ui.effectDisplayOrder`, `ui.worldEffectDisplayOrder`).
+`Config/PlaytimeRewards.luau` (`ui.displayOrder`), `Config/Rebirth.luau` (`ui.effectDisplayOrder`, `ui.worldEffectDisplayOrder`),
+`Config/Monetization.luau` (`ui.boostHudDisplayOrder`, `ui.bannerDisplayOrder`, `ui.meteorDisplayOrder`).
 
 ---
 
@@ -227,3 +230,27 @@ Rebirth für das ganze Konto und Welten-Aufstieg (Designer-Entscheid). Doku `doc
 | `LeaderboardService` / `Config/Leaderboards` | Liste `Rebirths` (`DinoLB_Rebirths_v1`), `Scores.rebirthsValue(profile)` | `BoardId` um `"Rebirths"` erweitert; Tafeln und Menü lesen `Leaderboards.order` |
 | Client | `MenuController/Windows/Rebirth.luau`, `MenuController/RebirthFx.luau`, `LobbyController/PortalLocks.luau`, `UI/WorldLock.luau` | DisplayOrder: Rebirth-Fenster in DinoMenus (10), Welten-Effekt 17, Rebirth-Effekt 18 |
 | `Config/Sounds` | `rebirthOpen`, `rebirthCharge`, `rebirthDone`, `worldUnlock`, `portalLocked` | leer = stumm |
+
+---
+
+# Ergänzungen Shop-Ausbau (08.12.2026)
+
+Viele Robux-Angebote (Designer-Entscheid 07.12.2026). Doku `docs/systeme/Monetization.md` Abschnitt 11, Werte
+`Config/Monetization.luau` und `Config/Luck.luau`. Glück stapelt **multiplikativ** (Designer-Vorgabe).
+
+## Verträge
+
+| Wer | Was | Hinweis |
+|---|---|---|
+| `Config/Luck` | `Luck.compute`: Grundglück (Basis + Siege + Begleiter) × Serie × Rebirth F × Glück-Pass × Gratis-Boost × Trank × Max-Glück × Server × Event. Neue Eingaben `gamepassMultiplier?`, `playtimeBoostActive?`, `potionMultiplier?`, `maxLuckActive?`, `serverMultiplier?`; neue Felder `playtimeBoost`, `maxLuck`, `maxLuckActive`, `server`, `boostProduct`, `boostCapped`, `earnedReal`. `companions` jetzt ohne F; `permanent` = Grundglück (ohne Max-Glück) × F | Reihenfolge und Deckel: `Luck.stacking` (`order`, `caps`, `maxBoostProduct` = 0 aus). Neu: `gamepassMultipliers`, `playtimeBoostMultiplier`, `potionTiers`, `maxLuck`, `capFactor`, `getGamepassMultiplier(owned)`, `getPotionTier(expiries, now)`, `getLuckPotionIds()`. Alte Eingaben (`hasLuckGamepass`, `potionActive`) gelten weiter |
+| `MonetizationService` | `hasPassEffect(player, key)`, `getLuckPasses(player)`, `getRewardMultiplier(player, kind)` (`fossils`/`xp`/`playtime`/`rebirthPrice`), `getServerLuck(player) -> (Faktor, Quelle?, Ablauf)`, `getBoosts(player)`, `getRebirthSkips(player)`, `useRebirthSkip(player)`, `isLuckPassBoostActive(player)` | alle warten nie. Neue Pässe (`needsConfirmation`) wirken nur bei bestätigtem Besitz; `PassChanged` feuert auch, wenn die Bestätigung kommt |
+| | Remotes (System `Monetization`): `Boosts` (S→C), `GetBoosts` (Func), `Announcement` (S→alle), `MeteorStrike` (S→alle); `status` erweitert (`pending`, `tab`, `order`, `grantKind`, `blockedCode`, `potions`, `maxLuck`, `rebirthSkips`, `boosts`); neue `RequestPurchase`-Codes `serverLuckFull`, `nukeCooldown`, `nukeBusy`, `rebirthSkipFull`; `odds.lines` | Inhalt `docs/systeme/Monetization.md` 6 und 11 |
+| `MonetizationService/Boosts.luau` (neu) | Server-Glück, Nachglühen, Meteor-Schlange und -Abklingzeit | Zustand nur im Arbeitsspeicher; Gutschrift nur aus `ProcessReceipt` |
+| `DrawService` | `getLuckInputs(player)`; Aufschlüsselung `Draw.LuckUpdate` mit `gamepassKey`, `playtimeBoost`, `potionId`, `maxLuck*`, `server*`, `boostProduct`, `boostCapped`, `earnedReal`, `order`, `activeBoosts` | `ownsPass` fragt `hasPassEffect`. Der Gratis-Boost "2× Glück" stapelt jetzt mit dem Pass (eigener Faktor) |
+| `BattleService` | Kampf-Fossilien × `getRewardMultiplier("fossils")`, Dino-XP × `getRewardMultiplier("xp")` | nach den Event-Faktoren |
+| `InventoryService` | `getSellPrice(dino, player?)`: mit `player` × `getRewardMultiplier("fossils")` | Verkauf, Inventar-Liste, Vorschau |
+| `PlaytimeService` | Belohnungen × `getRewardMultiplier("playtime")` (Dinos mehrfach, Rest ins Abhol-Fach), `getOddsLines(player)`, `State.rewardMultiplier` | Chancen-Zeilen für den Kauf "Spielzeit ×2" |
+| `RebirthService` | Preis mit Rebirth-Skip (0, Guthaben wird im selben Schritt verbraucht) oder Rabatt-Pass (× 0,5); `State.priceBase`, `priceNote`, `rebirthSkips` | `price`/`priceText` sind der echte Preis |
+| Profil | `extra.Shop.rebirthSkips` (Zahl), Trank-Einträge `LuckPotionX5`, `LuckPotionX10`, `MaxLuck`, Trophäe `MeteorNuke` | keine neue Schema-Version |
+| Client | `ShopFxController/` (Banner 40, Meteor 41, Versteinern; Tag `DinoModel`), `MenuController/BoostHud.luau` (14), `BoostInfo.luau`, Shop-Reiter | nur Anzeige; Meteor/Versteinern ändert nichts am Server |
+| `Config/Sounds` | `shopOpen`, `serverLuckAnnounce`, `meteorFall`, `meteorImpact`, `dinoPetrify`, `dinoRevive`, `boostStart`, `boostEnd` | leer = stumm |

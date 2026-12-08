@@ -4,21 +4,36 @@
 
 	REGEL: Glück wirkt NUR auf die Seltenheit, NIE auf die Variante (siehe Variants.luau).
 
-	Glückszahl (Gesamtglück, wird in der UI angezeigt):
+	Glückszahl (Gesamtglück, wird in der UI angezeigt). Shop-Ausbau 08.12.2026, Designer-Vorgabe:
+	Glück stapelt sich PROZENTUAL, also multiplikativ. Alle Faktoren werden miteinander multipliziert,
+	nie addiert. Reihenfolge = Luck.stacking.order:
 
-	    Gesamtglück = (baseLuck + erspieltes Glück + Begleiter-Glück)
-	                  × Serien-Multiplikator
-	                  × Gamepass 2×          (falls gekauft)
-	                  × Glückstrank          (falls aktiv)
-	                  × Event-Multiplikatoren (Produkt aller aktiven, Standard: keine)
-	    höchstens maxTotalLuck
+	    Gesamtglück = (baseLuck + erspieltes Glück + Begleiter-Glück)    -- Grundglück (additiv, nur diese drei)
+	                  × Serie           (Luck.streakTiers)
+	                  × Rebirth         (F = Rebirth.getLuckFactor(r), Config/Rebirth.luau)
+	                  × Gamepass        (2× oder 3× Glück; Stufen derselben Art ersetzen sich: es zählt der höchste)
+	                  × Spielzeit-Boost (Gratis "2× Glück" aus den Spielzeit-Belohnungen, eigener Faktor)
+	                  × Glückstrank     (höchste aktive Stufe: ×2 / ×5 / ×10, Luck.potionTiers)
+	                  × Max-Glück       (×2, solange aktiv; dazu zählt das erspielte Glück als voll)
+	                  × Server-Glück    (höchstes aktives: ×2 / ×5 oder "Nach dem Einschlag" ×2)
+	                  × Event           (Produkt aller aktiven Event-Faktoren, Standard: keine)
+	    Deckel: jeder Faktor höchstens Luck.stacking.caps[...] (Schutz gegen Konfig-Fehler und endloses
+	    Stapeln derselben Art), Gesamtglück höchstens maxTotalLuck. Der eigentliche Deckel pro Karte sind die
+	    Seltenheits-Deckel rarityMaxProbability (unten). Luck.stacking.maxBoostProduct ist aus (0).
+	    Verschiedene Arten multiplizieren sich: 2×-Pass + Gratis-Boost + Trank ×5 = ×20.
 
-	  - F = Rebirth-Faktor = 1 + 0,5 × Rebirths (Config/Rebirth.luau, Designer-Entscheid 07.12.2026)
-	  - erspieltes Glück = min(Glücks-Siege × luckPerWin × F, Luck.capFor(rebirths))   (capFor(0) = maxEarnedLuck)
+	  - F = Rebirth-Faktor (Config/Rebirth.luau, getLuckFactor). Er wirkt als Faktor im Produkt.
+	  - erspieltes Glück = Luck.getEarnedLuck(Glücks-Siege, rebirths) = min(Siege × luckPerWin × F, Luck.capFor(r)).
+	    Hier zählt F als TEMPO bis zum Deckel (Rebirth-Bedingung, docs/balancing.md 16). Vor dem Deckel wirkt F
+	    dadurch zweimal (Tempo und Produkt). OFFEN: Der Rebirth-Agent entscheidet beim Umstellen von F, ob
+	    getEarnedLuck F behält.
 	  - Begleiter-Glück  = Summe von companionLuck[Seltenheit] aller ausgerüsteten Begleiter
-	                       (liefert CompanionService.getLuckBonus), höchstens maxCompanionLuck, dann × F
-	  - Welten-Glück (Config/Worlds.luau) = baseLuck + erspieltes Glück + Begleiter-Glück (= `permanent`,
-	    ohne Serie, Gamepass, Trank und Event)
+	                       (liefert CompanionService.getLuckBonus), höchstens maxCompanionLuck (F wirkt im Produkt)
+	  - Max-Glück (Robux, Shop-Ausbau 08.12.2026): erspieltes Glück = Luck.capFor(rebirths), solange es wirkt.
+	    "Echt unendlich" geht nicht; der Deckel der Stufe ist das Höchste, was Siege geben können.
+	  - Welten-Glück (Config/Worlds.luau) = (baseLuck + erspieltes Glück + Begleiter-Glück) × F (= `permanent`,
+	    dauerhaft; ohne Serie, Gamepass, Spielzeit-Boost, Trank, Max-Glück, Server-Glück und Event. Max-Glück
+	    öffnet keine Welt und erfüllt keine Rebirth-Bedingung)
 
 	Wirkung auf die Seltenheit (Luck.rarityProbabilities):
 
@@ -94,8 +109,21 @@ Luck.streakTiers = {
 -- Robux-Boni
 ---------------------------------------------------------------------------
 
---- Gamepass "2× Glück" (verdoppelt die Glückszahl).
+--- Gamepass "2× Glück" (verdoppelt die Glückszahl). Die Simulation (tools/sim) liest diesen Wert.
 Luck.gamepassMultiplier = 2
+
+--- Shop-Ausbau 08.12.2026: Glück-Gamepässe (Schlüssel aus Config/Monetization.luau) und ihr Faktor.
+--- Stufen derselben Art: es zählt der HÖCHSTE besessene Pass (3× + 2× = ×3, 3× ist das Upgrade).
+--- OFFEN, Standard (Designer: sollen sich auch die beiden Pässe multiplizieren, ×6?).
+Luck.gamepassMultipliers = {
+	Luck2x = 2,
+	Luck3x = 3,
+} :: { [string]: number }
+
+--- Shop-Ausbau 08.12.2026 (Designer-Vorgabe multiplikativ): Gratis-Zeit-Boost "2× Glück" aus den
+--- Spielzeit-Belohnungen (Trank-Eintrag PlaytimeRewards.boostPotionPrefix .. "Luck2x"). Eigener Faktor im
+--- Produkt, multipliziert sich auch mit dem Gamepass (vorher: zählte wie der Pass und stapelte nicht).
+Luck.playtimeBoostMultiplier = 2
 
 --- Glückstrank (Einzelkauf). Faktor wirkt solange der Trank aktiv ist.
 --- potionIds: Trank-IDs im Spielstand (profile.potions), die als Glückstrank zählen.
@@ -108,6 +136,63 @@ Luck.potion = {
 	--- Alle IDs, die als Glückstrank zählen (id + Ersatz-Schreibweisen, falls ein Dienst eine
 	--- andere benutzt). Die erste aktive zählt.
 	potionIds = { "LuckPotion", "Luck", "LuckPotion30" },
+}
+
+--- Shop-Ausbau 08.12.2026: Trank-Stufen (Trank-ID im Spielstand -> Faktor). Jede Stufe hat ihren eigenen
+--- Zeitzähler (profile.potions[id].expiresAt). Es zählt die HÖCHSTE aktive Stufe, Stufen multiplizieren
+--- sich nicht; ein weiterer Trank derselben Stufe verlängert die Zeit. Die IDs aus potion.potionIds
+--- zählen als Stufe ×potion.multiplier. Die Wirkzeit pro Kauf steht beim Produkt (Config/Monetization.luau).
+Luck.potionTiers = {
+	{ id = "LuckPotion", multiplier = 2 },
+	{ id = "LuckPotionX5", multiplier = 5 },
+	{ id = "LuckPotionX10", multiplier = 10 },
+}
+
+--- Shop-Ausbau 08.12.2026: "Max-Glück" (Designer: "unendlich Glück"). Solange der Trank-Eintrag `id` wirkt,
+--- zählt das erspielte Glück als voll (Luck.capFor(rebirths)) und das Gesamtglück × multiplier.
+--- Echt unendlich geht nicht (Seltenheits-Deckel, maxTotalLuck). Wirkzeit: Produkt in Config/Monetization.luau.
+Luck.maxLuck = {
+	id = "MaxLuck",
+	multiplier = 2,
+}
+
+--[[
+	Shop-Ausbau 08.12.2026: Reihenfolge und Deckel aller Glücks-Faktoren (Luck.compute). Designer-Vorgabe:
+	alle Faktoren werden MULTIPLIZIERT (prozentual stapeln), nur Basis, Siegglück und Begleiter-Glück
+	werden zum Grundglück addiert.
+	  order           Reihenfolge in Formel und Aufschlüsselung (Anzeige):
+	                  Grundglück (base + earned + companions) × streak × rebirth × gamepass × playtimeBoost
+	                  × potion × maxLuck × server × event
+	  caps[...]       höchster Wert pro Faktor (Schutz gegen Konfig-Fehler und endloses Stapeln derselben Art).
+	                  Der Rebirth-Faktor hat keinen eigenen Deckel (maxTotalLuck schützt).
+	  maxBoostProduct 0 = aus. > 0: gamepass × playtimeBoost × potion × maxLuck × server × event höchstens so viel.
+	                  Aus, weil der Deckel pro Karte über rarityMaxProbability läuft (Designer-Vorgabe).
+	Beispiel alles gekauft und aktiv: 3 × 2 × 10 × 2 × 5 = ×600 auf das Grundglück; ab Glück ~150'000 liegt auch
+	Secret am Deckel (1 zu 1'000), Mythisch schon ab ~30'000 (1 zu 100). OFFEN, Standardwerte.
+]]
+Luck.stacking = {
+	order = {
+		"base",
+		"earned",
+		"companions",
+		"streak",
+		"rebirth",
+		"gamepass",
+		"playtimeBoost",
+		"potion",
+		"maxLuck",
+		"server",
+		"event",
+	},
+	caps = {
+		gamepass = 3,
+		playtimeBoost = 2,
+		potion = 10,
+		maxLuck = 2,
+		server = 5,
+		event = 10,
+	} :: { [string]: number },
+	maxBoostProduct = 0,
 }
 
 ---------------------------------------------------------------------------
@@ -189,7 +274,8 @@ function Luck.capFor(rebirths: number?): number
 	return Luck.maxEarnedLuck * (1 + perRebirth * count)
 end
 
---- Rebirth-Faktor nach `rebirths` Rebirths (1 + 0,5 × r, Config/Rebirth.luau). Wirkt auf Siege und Begleiter.
+--- Rebirth-Faktor nach `rebirths` Rebirths (Config/Rebirth.luau, getLuckFactor). Shop-Ausbau 08.12.2026: Faktor im
+--- Produkt von Luck.compute (multipliziert das Grundglück) und Tempo der Siege bis zum Deckel (getEarnedLuck).
 function Luck.getRebirthMultiplier(rebirths: number?): number
 	return math.max(finite(Rebirth.getLuckFactor(rebirths), 1), 1)
 end
@@ -250,13 +336,24 @@ export type LuckInputs = {
 	hasLuckGamepass: boolean?,
 	potionActive: boolean?,
 	activeEventIds: { string }?,
+	--- Shop-Ausbau 08.12.2026 (alle optional, alte Aufrufer bleiben gültig):
+	--- Faktor des höchsten Glück-Gamepasses (2/3). Hat Vorrang vor hasLuckGamepass.
+	gamepassMultiplier: number?,
+	--- Gratis-Zeit-Boost "2× Glück" aktiv (eigener Faktor Luck.playtimeBoostMultiplier).
+	playtimeBoostActive: boolean?,
+	--- Faktor der höchsten aktiven Trank-Stufe (2/5/10). Hat Vorrang vor potionActive.
+	potionMultiplier: number?,
+	--- Max-Glück aktiv: erspieltes Glück = Deckel der Stufe, dazu × Luck.maxLuck.multiplier.
+	maxLuckActive: boolean?,
+	--- Server-Glück (höchstes aktives Server-Glück oder "Nach dem Einschlag"), 1 = keins.
+	serverMultiplier: number?,
 }
 
 export type LuckBreakdown = {
 	base: number, -- baseLuck
-	additive: number, -- baseLuck + erspielt + Begleiter (= permanent)
-	earned: number, -- mit Rebirth-Faktor, gedeckelt
-	companions: number, -- mit Rebirth-Faktor
+	additive: number, -- Grundglück: baseLuck + erspielt (mit Max-Glück: Deckel) + Begleiter, ohne Faktoren
+	earned: number, -- Siegglück (Tempo mit Rebirth-Faktor, gedeckelt; mit Max-Glück = Deckel)
+	companions: number, -- Begleiter-Glück (Shop-Ausbau 08.12.2026: ohne Rebirth-Faktor, F wirkt im Produkt)
 	streak: number, -- Multiplikator
 	gamepass: number, -- Multiplikator
 	potion: number, -- Multiplikator
@@ -269,14 +366,90 @@ export type LuckBreakdown = {
 	earnedCap: number,
 	companionsRaw: number,
 	permanent: number,
+	--- Shop-Ausbau 08.12.2026: Spielzeit-Boost-, Max-Glück- und Server-Faktor, Produkt ALLER Faktoren
+	--- (Serie × Rebirth × Gamepass × Spielzeit-Boost × Trank × Max-Glück × Server × Event), ob der (abgeschaltete)
+	--- Deckel maxBoostProduct gegriffen hat, erspieltes Glück OHNE Max-Glück.
+	playtimeBoost: number,
+	maxLuck: number,
+	maxLuckActive: boolean,
+	server: number,
+	boostProduct: number,
+	boostCapped: boolean,
+	earnedReal: number,
 }
+
+--- Faktor >= 1, höchstens Luck.stacking.caps[name] (fehlt der Deckel: ohne Deckel).
+local function capFactor(name: string, value: any): number
+	local v = math.max(finite(value, 1), 1)
+	local stacking = Luck.stacking
+	local cap = if type(stacking) == "table" and type(stacking.caps) == "table" then stacking.caps[name] else nil
+	if type(cap) == "number" and cap == cap and cap >= 1 then
+		v = math.min(v, cap)
+	end
+	return v
+end
+Luck.capFactor = capFactor
+
+--- Faktor des höchsten besessenen Glück-Gamepasses. owned = { [passKey] = true }. 1 = keiner.
+--- (Der Gratis-Zeit-Boost ist seit der Designer-Vorgabe "multiplikativ" ein eigener Faktor: playtimeBoost.)
+function Luck.getGamepassMultiplier(owned: { [string]: boolean }?): number
+	local best = 1
+	if type(owned) == "table" then
+		for key, multiplier in Luck.gamepassMultipliers do
+			if owned[key] == true then
+				best = math.max(best, finite(multiplier, 1))
+			end
+		end
+	end
+	return capFactor("gamepass", best)
+end
+
+--- Höchste aktive Trank-Stufe. expiries = { [potionId] = Ablaufzeit (Server-Unixzeit) }, now = os.time().
+--- Rückgabe: (Faktor, Ablaufzeit dieser Stufe, Trank-ID) oder (1, 0, nil).
+function Luck.getPotionTier(expiries: { [string]: number }, now: number): (number, number, string?)
+	local best, bestExpiry, bestId = 1, 0, nil
+	local function consider(id: string, multiplier: number)
+		local expiry = finite(expiries[id], 0)
+		if expiry > now and (multiplier > best or (multiplier == best and expiry > bestExpiry)) then
+			best, bestExpiry, bestId = multiplier, expiry, id
+		end
+	end
+	for _, id in Luck.potion.potionIds do
+		consider(id, finite(Luck.potion.multiplier, 1))
+	end
+	for _, tier in Luck.potionTiers do
+		consider(tier.id, finite(tier.multiplier, 1))
+	end
+	return capFactor("potion", best), bestExpiry, bestId
+end
+
+--- Alle Trank-IDs, die Glück geben (Stufen, alte Ersatz-IDs und Max-Glück), ohne Doppelte.
+function Luck.getLuckPotionIds(): { string }
+	local list: { string } = {}
+	local function add(id: any)
+		if type(id) == "string" and table.find(list, id) == nil then
+			table.insert(list, id)
+		end
+	end
+	for _, id in Luck.potion.potionIds do
+		add(id)
+	end
+	for _, tier in Luck.potionTiers do
+		add(tier.id)
+	end
+	add(Luck.maxLuck.id)
+	return list
+end
 
 --- Berechnet Gesamtglück samt Aufschlüsselung (für die Anzeige "alle aktiven Boni").
 --- Der SERVER ruft das auf; der Client zeigt nur das Ergebnis an.
 function Luck.compute(inputs: LuckInputs): LuckBreakdown
 	local rebirths = Rebirth.normalizeCount(inputs.rebirths)
 	local factor = Luck.getRebirthMultiplier(rebirths)
-	local earned = Luck.getEarnedLuck(inputs.totalWins, rebirths)
+	local earnedReal = Luck.getEarnedLuck(inputs.totalWins, rebirths)
+	-- Shop-Ausbau 08.12.2026: Max-Glück = erspieltes Glück zählt als voll (Deckel der Stufe).
+	local maxLuckActive = inputs.maxLuckActive == true
+	local earned = if maxLuckActive then math.max(earnedReal, Luck.capFor(rebirths)) else earnedReal
 
 	local companionsRaw = 0
 	if inputs.companionLuck ~= nil then
@@ -287,12 +460,32 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		end
 	end
 	companionsRaw = math.min(companionsRaw, Luck.maxCompanionLuck)
-	local companions = companionsRaw * factor
+	-- Shop-Ausbau 08.12.2026 (Designer-Vorgabe multiplikativ): Begleiter-Glück ohne F, F wirkt im Produkt.
+	local companions = companionsRaw
 
+	-- Grundglück: nur Basis, Siegglück und Begleiter-Glück werden addiert.
 	local additive = Luck.baseLuck + earned + companions
 	local streak = Luck.getStreakMultiplier(inputs.streak)
-	local gamepass = if inputs.hasLuckGamepass then Luck.gamepassMultiplier else 1
-	local potion = if inputs.potionActive then Luck.potion.multiplier else 1
+	-- Alle Faktoren mit Deckel (Luck.stacking.caps), Reihenfolge Luck.stacking.order. Sie werden MULTIPLIZIERT.
+	local gamepass = capFactor(
+		"gamepass",
+		if inputs.gamepassMultiplier ~= nil
+			then inputs.gamepassMultiplier
+			elseif inputs.hasLuckGamepass then Luck.gamepassMultiplier
+			else 1
+	)
+	local playtimeBoost = if inputs.playtimeBoostActive == true
+		then capFactor("playtimeBoost", Luck.playtimeBoostMultiplier)
+		else 1
+	local potion = capFactor(
+		"potion",
+		if inputs.potionMultiplier ~= nil
+			then inputs.potionMultiplier
+			elseif inputs.potionActive then Luck.potion.multiplier
+			else 1
+	)
+	local maxLuck = if maxLuckActive then capFactor("maxLuck", Luck.maxLuck.multiplier) else 1
+	local server = capFactor("server", inputs.serverMultiplier)
 
 	local event = 1
 	if inputs.activeEventIds then
@@ -303,8 +496,21 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 			end
 		end
 	end
+	event = capFactor("event", event)
 
-	local total = finite(additive * streak * gamepass * potion * event, Luck.baseLuck)
+	-- Gekaufte/zeitweise Faktoren. Optionaler Deckel maxBoostProduct (Standard 0 = aus, der Deckel pro Karte
+	-- läuft über rarityMaxProbability).
+	local boosts = gamepass * playtimeBoost * potion * maxLuck * server * event
+	local maxProduct = finite(Luck.stacking.maxBoostProduct, 0)
+	local boostCapped = false
+	if maxProduct >= 1 and boosts > maxProduct then
+		boosts = maxProduct
+		boostCapped = true
+	end
+	-- Produkt ALLER Faktoren (Serie und Rebirth ohne Deckel, maxTotalLuck schützt).
+	local boostProduct = streak * factor * boosts
+
+	local total = finite(additive * boostProduct, Luck.baseLuck)
 	total = math.clamp(total, 1, Luck.maxTotalLuck)
 
 	return {
@@ -321,7 +527,16 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		rebirth = factor,
 		earnedCap = Luck.capFor(rebirths),
 		companionsRaw = companionsRaw,
-		permanent = additive,
+		-- Welten-Glück: dauerhaft (Grundglück ohne Max-Glück) × Rebirth-Faktor. Eine Welt soll nicht durch einen
+		-- Kauf oder Zeit-Boost aufgehen.
+		permanent = finite((Luck.baseLuck + earnedReal + companions) * factor, Luck.baseLuck),
+		playtimeBoost = playtimeBoost,
+		maxLuck = maxLuck,
+		maxLuckActive = maxLuckActive,
+		server = server,
+		boostProduct = boostProduct,
+		boostCapped = boostCapped,
+		earnedReal = earnedReal,
 	}
 end
 

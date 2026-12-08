@@ -7,32 +7,63 @@
 	im Roblox Creator Hub hier eingetragen werden. Solange id == 0 ist, gilt der
 	Eintrag als "nicht eingerichtet" (Monetization.isConfigured) und der Server
 	darf ihn nicht verkaufen / als besessen behandeln.
+	Wo der Designer was einträgt: docs/systeme/Monetization.md, Abschnitt 8.
 
-	Die Robux-Preise sind Standardwerte (OFFEN). Der tatsächliche Preis wird im
-	Creator Hub festgelegt; priceRobux hier ist nur für die Anzeige im Spiel.
+	Die Robux-Preise sind Platzhalter nach Roblox-üblichen Stufen (OFFEN, Shop-Ausbau 08.12.2026).
+	Der tatsächliche Preis wird im Creator Hub festgelegt; priceRobux hier ist nur für die Anzeige
+	im Spiel und muss danach angeglichen werden.
 
-	Die Wirkung (Zahlen) steht in den jeweiligen Konfig-Modulen:
-	  Luck2x            -> Luck.gamepassMultiplier
+	Die Wirkung (Zahlen) steht in den jeweiligen Konfig-Modulen bzw. hier unten:
+	  Luck2x / Luck3x   -> Luck.gamepassMultipliers (höchster zählt)
 	  InventorySlots    -> Draw.inventory.gamepassExtraSlots
 	  TripleOpen/AutoOpen/FastOpen -> Draw.luau
 	  CompanionSlotsN   -> Companions.tiers
-	  LuckPotion30      -> Luck.potion
-	  Fossil-Pakete     -> amount unten
+	  DoubleFossils / DoubleXp / PlaytimeDouble / RebirthDiscount -> Monetization.passEffects
+	  Glückstränke      -> grant.potionId (Faktor: Luck.potionTiers), grant.seconds
+	  Max-Glück         -> Luck.maxLuck, grant.seconds
+	  Server-Glück      -> Monetization.serverLuck
+	  Meteor-Nuke       -> Monetization.meteorNuke
+	  Fossil-Pakete     -> currencyAmount
+	  Rebirth-Skip      -> grant.kind = "rebirthSkip" (RebirthService)
 	  SeasonPassPremium -> SeasonPass.luau
 
+	Shop-Ausbau 08.12.2026 (Designer-Entscheid 07.12.2026):
+	  - Neue Gamepässe wirken NUR bei von Roblox bestätigtem Besitz (needsConfirmation = true,
+	    MonetizationService.ownsPassConfirmed, docs/systeme/Sicherheit.md S1).
+	  - Dev-Products werden nur in ProcessReceipt gutgeschrieben (Idempotenz über die PurchaseId).
+	  - Server-Glück und Meteor-Nuke wirken für den ganzen Server. Auslösen kann sie NUR ProcessReceipt,
+	    kein Remote. Die Nuke-Abklingzeit prüft der Server (MonetizationService/Boosts.luau).
+
 	Roblox-Regel: Bei bezahlten Zufallsitems müssen die Chancen vor dem Kauf
-	sichtbar sein (Chancen-Anzeige je Portal, siehe Rarities/Luck).
+	sichtbar sein (Monetization.oddsEffects, Chancen-Anzeige über MonetizationService/Odds.luau).
 	Der SERVER wickelt Käufe ab (MarketplaceService); der Client zeigt nur an.
+
+	Die Simulation (tools/sim/luau_values.py) liest die Listen `gamepasses` und `products` direkt:
+	dort nur Zahlen, Texte und Tabellen-Literale verwenden (keine Funktionsaufrufe).
 ]]
 
+--- Shop-Reiter (Client, MenuController/Windows/Shop.luau): "passes" | "boosts" | "currency" | "server".
 export type GamepassDef = {
 	key: string,
 	id: number, -- PLATZHALTER 0: echte Gamepass-ID eintragen
 	displayName: string,
 	description: string,
 	priceRobux: number,
+	tab: string?,
+	order: number?,
+	--- Shop-Ausbau 08.12.2026: Wirkung erst, wenn Roblox den Besitz bestätigt (ownsPassConfirmed).
+	needsConfirmation: boolean?,
 }
 
+--[[
+	grant (Shop-Ausbau 08.12.2026) – was ProcessReceipt gutschreibt:
+	  { kind = "potion", potionId, seconds }       Glückstrank-Stufe (Faktor: Luck.potionTiers)
+	  { kind = "maxLuck", seconds }                Max-Glück (Luck.maxLuck)
+	  { kind = "serverLuck", tier }                Server-Glück (Monetization.serverLuck.tiers[tier])
+	  { kind = "meteorNuke" }                      Meteor-Nuke (Monetization.meteorNuke)
+	  { kind = "rebirthSkip", count }              nächster Rebirth ohne Fossilien-Preis
+	  fehlt grant: currencyAmount = Fossilien, "SeasonPassPremium" = Premium (wie bisher)
+]]
 export type ProductDef = {
 	key: string,
 	id: number, -- PLATZHALTER 0: echte Developer-Product-ID eintragen
@@ -40,6 +71,9 @@ export type ProductDef = {
 	description: string,
 	priceRobux: number,
 	currencyAmount: number?, -- nur bei Zweitwährungs-Paketen
+	tab: string?,
+	order: number?,
+	grant: { [string]: any }?,
 }
 
 local gamepasses: { GamepassDef } = {
@@ -49,6 +83,19 @@ local gamepasses: { GamepassDef } = {
 		displayName = "2× Glück",
 		description = "Verdoppelt dein Glück dauerhaft.",
 		priceRobux = 499,
+		tab = "passes",
+		order = 10,
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "Luck3x",
+		id = 0,
+		displayName = "3× Glück",
+		description = "Verdreifacht dein Glück dauerhaft. Ersetzt 2× Glück (es zählt der höhere Pass).",
+		priceRobux = 999,
+		tab = "passes",
+		order = 11,
+		needsConfirmation = true,
 	},
 	{
 		key = "InventorySlots",
@@ -56,13 +103,17 @@ local gamepasses: { GamepassDef } = {
 		displayName = "Mehr Inventarplätze",
 		description = "Zusätzliche Plätze für deine Dino-Karten.",
 		priceRobux = 199,
+		tab = "passes",
+		order = 40,
 	},
 	{
 		key = "VipLounge",
 		id = 0,
-		displayName = "VIP-Lounge",
+		displayName = "VIP",
 		description = "Zugang zur VIP-Lounge in der Lobby.",
 		priceRobux = 299,
+		tab = "passes",
+		order = 60,
 	},
 	{
 		key = "TripleOpen",
@@ -70,20 +121,26 @@ local gamepasses: { GamepassDef } = {
 		displayName = "Triple Open",
 		description = "Ziehe 3 Karten pro Zug.",
 		priceRobux = 399,
+		tab = "passes",
+		order = 20,
 	},
 	{
 		key = "AutoOpen",
 		id = 0,
-		displayName = "Auto Open",
+		displayName = "Auto-Ziehen",
 		description = "Zieht automatisch weiter, auch wenn du nichts tust.",
 		priceRobux = 299,
+		tab = "passes",
+		order = 22,
 	},
 	{
 		key = "FastOpen",
 		id = 0,
-		displayName = "Fast Open",
+		displayName = "Schnell ziehen",
 		description = "Ziehe jede Sekunde statt alle 3 Sekunden.",
 		priceRobux = 249,
+		tab = "passes",
+		order = 21,
 	},
 	{
 		key = "CompanionSlots5",
@@ -91,6 +148,8 @@ local gamepasses: { GamepassDef } = {
 		displayName = "5 Begleiter-Slots",
 		description = "Nimm 5 Begleiter gleichzeitig mit.",
 		priceRobux = 99,
+		tab = "passes",
+		order = 50,
 	},
 	{
 		key = "CompanionSlots10",
@@ -98,6 +157,8 @@ local gamepasses: { GamepassDef } = {
 		displayName = "10 Begleiter-Slots",
 		description = "Nimm 10 Begleiter gleichzeitig mit.",
 		priceRobux = 249,
+		tab = "passes",
+		order = 51,
 	},
 	{
 		key = "CompanionSlots20",
@@ -105,6 +166,52 @@ local gamepasses: { GamepassDef } = {
 		displayName = "20 Begleiter-Slots",
 		description = "Nimm 20 Begleiter gleichzeitig mit.",
 		priceRobux = 499,
+		tab = "passes",
+		order = 52,
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "DoubleFossils",
+		id = 0,
+		displayName = "Doppelte Fossilien",
+		description = "Doppelte Fossilien aus Kämpfen und beim Verkaufen von Dinos.",
+		priceRobux = 349,
+		tab = "passes",
+		order = 30,
+		needsConfirmation = true,
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "DoubleXp",
+		id = 0,
+		displayName = "Doppelte XP",
+		description = "Deine Dinos bekommen doppelte XP aus Kämpfen.",
+		priceRobux = 299,
+		tab = "passes",
+		order = 31,
+		needsConfirmation = true,
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "PlaytimeDouble",
+		id = 0,
+		displayName = "Spielzeit-Belohnungen ×2",
+		description = "Jede Spielzeit-Belohnung zählt doppelt: doppelt Dinos, Fossilien und Boost-Zeit.",
+		priceRobux = 249,
+		tab = "passes",
+		order = 32,
+		needsConfirmation = true,
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "RebirthDiscount",
+		id = 0,
+		displayName = "Rebirth −50 %",
+		description = "Jeder Rebirth kostet nur die Hälfte der Fossilien. Die Bedingungen bleiben.",
+		priceRobux = 399,
+		tab = "passes",
+		order = 33,
+		needsConfirmation = true,
 	},
 }
 
@@ -112,9 +219,67 @@ local products: { ProductDef } = {
 	{
 		key = "LuckPotion30",
 		id = 0,
-		displayName = "Glückstrank (30 Min.)",
-		description = "Mehr Glück für 30 Minuten.",
+		displayName = "Glückstrank ×2 (30 Min.)",
+		description = "Doppeltes Glück für 30 Minuten.",
 		priceRobux = 49,
+		tab = "boosts",
+		order = 10,
+		grant = { kind = "potion", potionId = "LuckPotion", seconds = 1800 },
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "LuckPotion2x15",
+		id = 0,
+		displayName = "Glückstrank ×2 (15 Min.)",
+		description = "Doppeltes Glück für 15 Minuten.",
+		priceRobux = 25,
+		tab = "boosts",
+		order = 11,
+		grant = { kind = "potion", potionId = "LuckPotion", seconds = 900 },
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "LuckPotion5x15",
+		id = 0,
+		displayName = "Glückstrank ×5 (15 Min.)",
+		description = "Fünffaches Glück für 15 Minuten.",
+		priceRobux = 99,
+		tab = "boosts",
+		order = 12,
+		grant = { kind = "potion", potionId = "LuckPotionX5", seconds = 900 },
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "LuckPotion10x15",
+		id = 0,
+		displayName = "Glückstrank ×10 (15 Min.)",
+		description = "Zehnfaches Glück für 15 Minuten.",
+		priceRobux = 249,
+		tab = "boosts",
+		order = 13,
+		grant = { kind = "potion", potionId = "LuckPotionX10", seconds = 900 },
+	},
+	{
+		-- Shop-Ausbau 08.12.2026 (Designer: "unendlich Glück")
+		key = "MaxLuck10",
+		id = 0,
+		displayName = "Max-Glück (10 Min.)",
+		description = "10 Minuten lang zählt dein Glück aus Siegen als voll (Deckel deiner Stufe), dazu ×2.",
+		priceRobux = 399,
+		tab = "boosts",
+		order = 20,
+		grant = { kind = "maxLuck", seconds = 600 },
+	},
+	{
+		-- Shop-Ausbau 08.12.2026 (optional im Auftrag)
+		key = "RebirthSkip",
+		id = 0,
+		displayName = "Rebirth ohne Fossilien",
+		description = "Dein nächster Rebirth kostet keine Fossilien. Die Bedingungen bleiben (Eiszeit offen, Glück-Deckel).",
+		priceRobux = 299,
+		tab = "boosts",
+		order = 40,
+		grant = { kind = "rebirthSkip", count = 1 },
 	},
 	{
 		key = "FossilsSmall",
@@ -123,6 +288,8 @@ local products: { ProductDef } = {
 		description = "1'500 Fossilien.",
 		priceRobux = 49,
 		currencyAmount = 1500,
+		tab = "currency",
+		order = 10,
 	},
 	{
 		key = "FossilsMedium",
@@ -131,6 +298,8 @@ local products: { ProductDef } = {
 		description = "8'000 Fossilien.",
 		priceRobux = 249,
 		currencyAmount = 8000,
+		tab = "currency",
+		order = 11,
 	},
 	{
 		key = "FossilsLarge",
@@ -139,6 +308,63 @@ local products: { ProductDef } = {
 		description = "20'000 Fossilien.",
 		priceRobux = 499,
 		currencyAmount = 20000,
+		tab = "currency",
+		order = 12,
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "FossilsHuge",
+		id = 0,
+		displayName = "Fossilien-Berg",
+		description = "45'000 Fossilien.",
+		priceRobux = 999,
+		currencyAmount = 45000,
+		tab = "currency",
+		order = 13,
+	},
+	{
+		-- Shop-Ausbau 08.12.2026
+		key = "FossilsGiant",
+		id = 0,
+		displayName = "Fossilien-Vulkan",
+		description = "100'000 Fossilien.",
+		priceRobux = 1999,
+		currencyAmount = 100000,
+		tab = "currency",
+		order = 14,
+	},
+	{
+		-- Shop-Ausbau 08.12.2026: ganzer Server
+		key = "ServerLuck2x",
+		id = 0,
+		displayName = "Server-Glück ×2",
+		description = "ALLE Spieler im Server bekommen 15 Minuten lang doppeltes Glück.",
+		priceRobux = 499,
+		tab = "server",
+		order = 10,
+		grant = { kind = "serverLuck", tier = "x2" },
+	},
+	{
+		-- Shop-Ausbau 08.12.2026: ganzer Server
+		key = "ServerLuck5x",
+		id = 0,
+		displayName = "Server-Glück ×5",
+		description = "ALLE Spieler im Server bekommen 15 Minuten lang fünffaches Glück.",
+		priceRobux = 1999,
+		tab = "server",
+		order = 11,
+		grant = { kind = "serverLuck", tier = "x5" },
+	},
+	{
+		-- Shop-Ausbau 08.12.2026: ganzer Server, ohne dauerhaften Verlust für andere
+		key = "MeteorNuke",
+		id = 0,
+		displayName = "Meteor-Nuke",
+		description = "Ein Meteor schlägt in die Lobby ein. Alle Dinos im Server sind kurz versteinert (niemand verliert etwas). Du bekommst 10 Min. Max-Glück und eine Trophäe, alle anderen danach 5 Min. ×2 Glück.",
+		priceRobux = 4999,
+		tab = "server",
+		order = 20,
+		grant = { kind = "meteorNuke" },
 	},
 	{
 		-- Premium-Spur des Saison-Passes. Pro Saison einmal kaufbar.
@@ -147,6 +373,9 @@ local products: { ProductDef } = {
 		displayName = "Saison-Pass Premium",
 		description = "Schaltet die Premium-Spur dieser Saison frei.",
 		priceRobux = 499,
+		-- nicht im Shop (nur Reiter aus ui.tabs werden gezeigt): gekauft wird im Saison-Pass-Fenster
+		tab = "seasonPass",
+		order = 90,
 	},
 }
 
@@ -201,15 +430,27 @@ Monetization.ownershipCheck = {
 Monetization.oddsConfirmWindowSeconds = 600
 
 --- Welche Angebote Zufall beeinflussen und welche Chancen vor dem Kauf gezeigt werden:
----   luckGamepass  Chancen jetzt und mit 2× Glück
----   luckPotion    Chancen jetzt und mit aktivem Glückstrank
----   moreDraws     gleiche Chancen, nur mehr bzw. schnellere Züge
----   companions    gleiche Chancen; mehr Begleiter geben erst nach dem Ausrüsten Glück
----   packs         Chancen aller Packs (Zweitwährung kauft Packs mit Zufallsinhalt)
----   seasonPass    Pack-Chancen und Chancen mit Glückstrank (Premium-Belohnungen)
+---   luckGamepass   Chancen jetzt und mit dem Glück-Pass (Faktor Luck.gamepassMultipliers)
+---   luckPotion     Chancen jetzt und mit der Trank-Stufe des Produkts
+---   maxLuck        Chancen jetzt und mit Max-Glück (Deckel + ×2)
+---   serverLuck     Chancen jetzt und mit Server-Glück (gilt für alle im Server)
+---   meteorNuke     Chancen jetzt und mit Max-Glück (Käufer), Hinweis auf ×2 für alle anderen
+---   moreDraws      gleiche Chancen, nur mehr bzw. schnellere Züge
+---   companions     gleiche Chancen; mehr Begleiter geben erst nach dem Ausrüsten Glück
+---   packs          Chancen aller Packs (Zweitwährung kauft Packs mit Zufallsinhalt)
+---   playtime       Spielzeit-Belohnungen ×2: Zufalls-Dinos fester Seltenheit (Arten gleich verteilt)
+---   seasonPass     Pack-Chancen und Chancen mit Glückstrank (Premium-Belohnungen)
 Monetization.oddsEffects = {
 	Luck2x = "luckGamepass",
+	Luck3x = "luckGamepass",
 	LuckPotion30 = "luckPotion",
+	LuckPotion2x15 = "luckPotion",
+	LuckPotion5x15 = "luckPotion",
+	LuckPotion10x15 = "luckPotion",
+	MaxLuck10 = "maxLuck",
+	ServerLuck2x = "serverLuck",
+	ServerLuck5x = "serverLuck",
+	MeteorNuke = "meteorNuke",
 	TripleOpen = "moreDraws",
 	AutoOpen = "moreDraws",
 	FastOpen = "moreDraws",
@@ -219,8 +460,138 @@ Monetization.oddsEffects = {
 	FossilsSmall = "packs",
 	FossilsMedium = "packs",
 	FossilsLarge = "packs",
+	FossilsHuge = "packs",
+	FossilsGiant = "packs",
+	DoubleFossils = "packs",
+	PlaytimeDouble = "playtime",
 	SeasonPassPremium = "seasonPass",
 } :: { [string]: string }
+
+---------------------------------------------------------------------------
+-- Shop-Ausbau 08.12.2026: Wirkungen der neuen Gamepässe
+-- kind: "fossils" (Kampf + Verkauf), "xp" (Dino-XP aus Kämpfen), "playtime" (Spielzeit-Belohnungen),
+--       "rebirthPrice" (Fossilien-Preis des Rebirths). multiplier wirkt nur bei bestätigtem Besitz.
+-- Gelesen über MonetizationService.getRewardMultiplier(player, kind) (wartet nie).
+---------------------------------------------------------------------------
+Monetization.passEffects = {
+	DoubleFossils = { kind = "fossils", multiplier = 2 },
+	DoubleXp = { kind = "xp", multiplier = 2 },
+	PlaytimeDouble = { kind = "playtime", multiplier = 2 },
+	RebirthDiscount = { kind = "rebirthPrice", multiplier = 0.5 },
+}
+
+--- Rebirth-Skip (Produkt "RebirthSkip"): Guthaben im Profil (profile.extra.Shop.rebirthSkips), höchstens so viele.
+Monetization.rebirthSkip = {
+	maxStock = 10,
+}
+
+---------------------------------------------------------------------------
+-- Shop-Ausbau 08.12.2026: Server-Glück (ein Spieler kauft, ALLE im Server profitieren)
+--   tiers[tier]          Faktor und Wirkzeit pro Kauf. Jede Stufe hat einen eigenen Zeitzähler.
+--                        Es zählt die HÖCHSTE aktive Stufe (×5 schlägt ×2), Stufen multiplizieren sich nicht.
+--                        Ein weiterer Kauf derselben Stufe VERLÄNGERT die Zeit.
+--   maxQueuedSeconds     Deckel: Kauf-Fenster nur, solange die Restzeit der Stufe + Wirkzeit darunter bleibt
+--                        (Antwort "serverLuckFull"). Schützt vor "unendlich" gekauften Stunden.
+--   hardMaxSeconds       harter Deckel in der Gutschrift (zwei Käufe gleichzeitig: nichts geht verloren,
+--                        aber nie mehr als das).
+--   Luck.stacking.caps.server begrenzt den Faktor zusätzlich.
+-- Der Zustand liegt nur im Arbeitsspeicher DIESES Servers (MonetizationService/Boosts.luau). Schliesst der
+-- Server, endet das Server-Glück (Kauf-Text sagt das).
+---------------------------------------------------------------------------
+Monetization.serverLuck = {
+	tiers = {
+		x2 = { multiplier = 2, seconds = 900 },
+		x5 = { multiplier = 5, seconds = 900 },
+	},
+	maxQueuedSeconds = 3600,
+	hardMaxSeconds = 7200,
+}
+
+---------------------------------------------------------------------------
+-- Shop-Ausbau 08.12.2026: Meteor-Nuke. KEIN dauerhafter Verlust für andere Spieler (kein Griefing):
+-- Dino-Modelle sind nur kurz versteinert (Client-Effekt), Inventare bleiben unberührt.
+--   cooldownSeconds      Abklingzeit pro Server ab dem Einschlag (Server prüft, Antwort "nukeCooldown")
+--   fallSeconds          Meteor im Anflug bis zum Einschlag (Client-Effekt)
+--   knockdownSeconds     so lange sind alle Dino-Modelle versteinert/umgefallen (20–30 s)
+--   buyerMaxLuckSeconds  Max-Glück für den Käufer
+--   trophyId             Trophäe für den Käufer (Data.grantTrophy, einmalig)
+--   afterglow            "Nach dem Einschlag": alle ANDEREN im Server ×multiplier für seconds
+--   queueMax             Käufe, die während der Abklingzeit trotzdem durchkommen (zwei Kauf-Fenster
+--                        gleichzeitig), warten in einer Schlange und schlagen nach der Abklingzeit ein.
+--   impactOffset         Einschlag relativ zum LobbySpawn (Studs; x, y, z)
+---------------------------------------------------------------------------
+Monetization.meteorNuke = {
+	cooldownSeconds = 600,
+	fallSeconds = 3,
+	knockdownSeconds = 25,
+	buyerMaxLuckSeconds = 600,
+	trophyId = "MeteorNuke",
+	trophyName = "Meteor-Bezwinger",
+	afterglow = { multiplier = 2, seconds = 300 },
+	queueMax = 3,
+	impactOffset = { 0, 0, 24 },
+}
+
+---------------------------------------------------------------------------
+-- Shop-Ausbau 08.12.2026: Texte (Deutsch). {name} = Käufer, {multiplier} = "×5", {minutes}, {time}, {count}
+---------------------------------------------------------------------------
+Monetization.texts = {
+	serverLuckAnnounce = "{name} hat Server-Glück {multiplier} gekauft!",
+	serverLuckAnnounceSub = "Alle im Server: {multiplier} Glück für {minutes} Min.",
+	meteorAnnounce = "{name} hat eine Meteor-Nuke gezündet!",
+	meteorAnnounceSub = "Alle Dinos sind kurz versteinert. Danach: {multiplier} Glück für alle für {minutes} Min.",
+	afterglowLabel = "Nach dem Einschlag",
+	serverLuckLabel = "Server-Glück",
+	maxLuckLabel = "Max-Glück",
+	potionLabel = "Glückstrank",
+	luckBoostLabel = "2× Glück gratis",
+	serverLuckFull = "Server-Glück ist schon für mehr als {minutes} Min. gekauft. Bitte später nochmal.",
+	nukeCooldown = "Der nächste Meteor ist in {time} bereit.",
+	nukeBusy = "Ein Meteor ist schon unterwegs. Bitte warte kurz.",
+	rebirthSkipFull = "Du hast schon {count} Rebirth-Skips. Benutze zuerst einen.",
+	pendingConfirmation = "Danke! {name} wird aktiv, sobald Roblox den Kauf bestätigt (meist nach wenigen Sekunden).",
+	serverEndsNote = "Gilt nur für diesen Server und endet, wenn der Server schliesst.",
+	--- Hinweis unter dem Rebirth-Preis (RebirthService, Rebirth.State.priceNote)
+	rebirthSkipNote = "Rebirth-Skip: kein Fossilien-Preis ({count} übrig)",
+	rebirthDiscountNote = "Rebirth −{percent} % aktiv (statt {price})",
+}
+
+---------------------------------------------------------------------------
+-- Shop-Ausbau 08.12.2026: Anzeige (Client). DisplayOrder-Regel: docs/SCHNITTSTELLEN.md.
+---------------------------------------------------------------------------
+Monetization.ui = {
+	--- Reiter im Shop (Reihenfolge). "packs" = Packs gegen Fossilien (kein Robux).
+	tabs = {
+		{ id = "passes", text = "Gamepässe" },
+		{ id = "boosts", text = "Tränke & Boosts" },
+		{ id = "currency", text = "Fossilien" },
+		{ id = "server", text = "Server" },
+		{ id = "packs", text = "Packs" },
+	},
+	--- Alte Reiter-IDs (andere Fenster öffnen den Shop noch so) -> neuer Reiter.
+	tabAliases = { slots = "passes", luck = "boosts" },
+	--- Leiste "aktive Boosts" mit Restzeit (eigenes ScreenGui im Menü-Band 10–19).
+	boostHudDisplayOrder = 14,
+	--- Server-Ansagen als grosses Banner (eigenes Band "Ansagen" 40–49, über Kampf-UI, unter Toasts 100).
+	bannerDisplayOrder = 40,
+	--- Bildschirm-Effekt des Meteors (Blitz, Staub), knapp über dem Banner-Band-Anfang.
+	meteorDisplayOrder = 41,
+	bannerSeconds = 6,
+	--- Kein Kamera-Wackeln und kein Bildschirm-Blitz, solange der Spieler kämpft (Attribut InBattle).
+	quietInBattle = true,
+}
+
+--- Sound-Plätze in Config/Sounds.luau (SoundController.play). Leer = stumm.
+Monetization.sounds = {
+	shopOpen = "shopOpen",
+	serverLuck = "serverLuckAnnounce",
+	meteorFall = "meteorFall",
+	meteorImpact = "meteorImpact",
+	petrify = "dinoPetrify",
+	revive = "dinoRevive",
+	boostStart = "boostStart",
+	boostEnd = "boostEnd",
+}
 
 --- Studio-Testmodus. Wirkt NUR in Roblox Studio (RunService:IsStudio()), nie im Live-Spiel.
 ---   enabled           Hauptschalter
@@ -228,10 +599,12 @@ Monetization.oddsEffects = {
 ---   simulatePurchases Kauf-Anfragen für Einträge OHNE echte ID (id = 0) werden simuliert:
 ---                     Gamepass gilt bis zum Verlassen als gekauft, Dev-Product wird über den
 ---                     normalen Beleg-Weg gutgeschrieben (wird gespeichert!).
+---   nukeCooldownSeconds Shop-Ausbau 08.12.2026: kürzere Nuke-Abklingzeit im Studio-Test (nil = normal)
 Monetization.studioTest = {
 	enabled = false,
 	ownedPasses = {} :: { [string]: boolean },
 	simulatePurchases = true,
+	nukeCooldownSeconds = 30,
 }
 
 Monetization.gamepasses = gamepasses
@@ -252,6 +625,18 @@ end
 --- true, wenn die echte ID eingetragen ist (id ~= 0).
 function Monetization.isConfigured(entry: { id: number }): boolean
 	return entry.id ~= 0
+end
+
+--- Text mit {Platzhaltern} füllen.
+function Monetization.fill(template: string, values: { [string]: any }?): string
+	local map = values or {}
+	return (string.gsub(template, "{(%w+)}", function(key: string): string
+		local value = map[key]
+		if value == nil then
+			return "{" .. key .. "}"
+		end
+		return tostring(value)
+	end))
 end
 
 return Monetization

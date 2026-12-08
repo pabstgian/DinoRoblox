@@ -146,6 +146,15 @@ Sounds.list = {
 	rebirthDone = { id = "", volume = 0.9 }, -- Rebirth ausgeführt (Vollbild-Effekt, Rebirth.Done)
 	worldUnlock = { id = "", volume = 0.8, cooldown = 1 }, -- neue Welt offen (Rebirth.WorldUnlocked)
 	portalLocked = { id = "", volume = 0.5, cooldown = 0.5 }, -- gesperrtes Portal benutzt (Portal-Fenster, Draw.Notice portalLocked)
+	-- Shop und Server-Käufe (Shop-Ausbau 08.12.2026, Config/Monetization.sounds)
+	shopOpen = { id = "", volume = 0.5, cooldown = 0.5 }, -- Shop-Fenster öffnet sich
+	serverLuckAnnounce = { id = "", volume = 0.8, cooldown = 2 }, -- Banner "X hat Server-Glück gekauft!" (alle im Server)
+	meteorFall = { id = "", volume = 0.9 }, -- Meteor im Anflug (Pfeifen, alle im Server)
+	meteorImpact = { id = "", volume = 1 }, -- Meteor-Einschlag (Explosion, Kamera wackelt)
+	dinoPetrify = { id = "", volume = 0.6, cooldown = 1 }, -- Dinos werden zu Stein / fallen um
+	dinoRevive = { id = "", volume = 0.6, cooldown = 1 }, -- Dinos stehen wieder auf
+	boostStart = { id = "", volume = 0.6, cooldown = 0.5 }, -- eigener Boost beginnt (Trank, Max-Glück, Server-Glück)
+	boostEnd = { id = "", volume = 0.5, cooldown = 0.5 }, -- eigener Boost ist abgelaufen
 
 	-- Kampf -------------------------------------------------------------
 	hit = { id = "", volume = 0.45, cooldown = 0.07, pitchVariation = 0.08 }, -- normaler Treffer

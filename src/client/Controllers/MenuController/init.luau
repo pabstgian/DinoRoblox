@@ -19,10 +19,15 @@
 	    "Inventory"     { select = uid? }
 	    "Team"          { tab = "team" | "companions", pick = uid? }   ("Companions" ist ein Kürzel für den Begleiter-Reiter)
 	    "Shop"          { tab = "passes" | "slots" | "luck" | "currency" | "packs" }
+	                    Shop-Ausbau 08.12.2026: Reiter aus Config/Monetization ui.tabs ("passes", "boosts", "currency",
+	                    "server", "packs"); "slots" und "luck" gehen über ui.tabAliases weiter.
 	    "SeasonPass", "Trade", "Lab", "Leaderboards" { board = id? }, "Settings"
 	    "Lexicon"       { category = id? }
 	    "Park"          {} (Liste) oder { slot = slotKey, uid = uid? } (Platz-Auswahl)
 	    "Rebirth"       – (Rebirth-Fenster, 07.12.2026; Remotes Rebirth.*, Effekte in RebirthFx.luau)
+
+	Shop-Ausbau 08.12.2026: Leiste "aktive Boosts" mit Restzeit (BoostHud.luau, eigenes ScreenGui, DisplayOrder 14).
+	Banner der Server-Ansagen und der Meteor-Effekt gehören dem ShopFxController.
 
 	Lobby: Die Zonen Lab, Park, Trade, Shop, Leaderboards, Lexicon und VipLounge werden (verzögert, mit Wiederholung,
 	pcall) bei LobbyController.onZone angemeldet. Docs: docs/systeme/Menus.md.
@@ -54,6 +59,7 @@ local Actions = require(script:WaitForChild("Actions") :: ModuleScript)
 local Purchase = require(script:WaitForChild("Purchase") :: ModuleScript)
 local Hud = require(script:WaitForChild("Hud") :: ModuleScript)
 local RebirthFx = require(script:WaitForChild("RebirthFx") :: ModuleScript) -- Rebirth/Welten-Effekte (07.12.2026)
+local BoostHud = require(script:WaitForChild("BoostHud") :: ModuleScript) -- aktive Boosts (Shop-Ausbau 08.12.2026)
 local windowsFolder = script:WaitForChild("Windows")
 
 local MenuController = {}
@@ -99,6 +105,7 @@ local started = false
 local localPlayer = Players.LocalPlayer
 local controllerCache: { [string]: any } = {}
 local rebirthFx: any = nil
+local boostHud: any = nil -- Shop-Ausbau 08.12.2026
 
 ---------------------------------------------------------------------------
 -- Andere Controller (verzögert und in pcall)
@@ -566,6 +573,14 @@ function MenuController:Start()
 		rebirthFx = fxOrError
 	else
 		warn(`[Menü] Rebirth-Effekte nicht verfügbar: {fxOrError}`)
+	end
+
+	-- Shop-Ausbau 08.12.2026: Leiste "aktive Boosts" mit Restzeit
+	local okBoosts, boostsOrError = pcall(BoostHud.new, ctx)
+	if okBoosts then
+		boostHud = boostsOrError
+	else
+		warn(`[Menü] Boost-Leiste nicht verfügbar: {boostsOrError}`)
 	end
 
 	listenGlobal()

@@ -35,6 +35,9 @@ und zeigen „Ab X Glück".
 
 - Rebirth-Faktor `F = 1 + 0,5 × r` (`Rebirth.getLuckFactor`, `Luck.getRebirthMultiplier`). F wirkt dauerhaft auf
   das Glück aus Siegen (jeder Sieg zählt 50 × F) und auf das Begleiter-Glück. Basis und Zeit-Boni ohne Faktor.
+  **Seit dem Shop-Ausbau 08.12.2026** (Designer: Glück stapelt multiplikativ): F ist ein Faktor im Produkt von
+  `Luck.compute` (auf das ganze Grundglück, Begleiter ohne eigenen F) und bleibt das Tempo der Siege bis zum Deckel.
+  Shop: Rebirth −50 % (Gamepass) und "Rebirth ohne Fossilien" (Produkt) senken nur den Preis; die Bedingungen bleiben.
 - Höherer Deckel `Luck.capFor(r) = 1'500 × (1 + 0,25 × r)`.
 - Trophäe pro Stufe (`Rebirth.trophyCounts`, ID `Rebirth_<n>`, über `Data.rebirth` im selben Schritt) und
   Bestenliste „Meiste Rebirths" (`Config/Leaderboards.luau`, `DinoLB_Rebirths_v1`).

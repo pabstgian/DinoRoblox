@@ -31,6 +31,11 @@
 	Prüfung vor dem Warten UND im unteilbaren Teil (ein Rebirth dazwischen setzt die Welten zurück).
 	fast-paced 07.12.2026: Gratis-Zeit-Boosts (PlaytimeService) wirken wie die Gamepässe "Luck2x"/"FastOpen"
 	(hasPassOrBoost), ohne zu stapeln. Doku: docs/systeme/PlaytimeRewards.md.
+	Shop-Ausbau 08.12.2026: Glück stapelt multiplikativ (Luck.compute, Reihenfolge Luck.stacking.order).
+	Der Gratis-Boost "2× Glück" ist dort ein EIGENER Faktor (stapelt mit dem Glück-Pass). Neu:
+	  DrawService.getLuckInputs(player)            Eingaben für Luck.compute (für die Chancen vor dem Kauf), kann warten
+	Glück-Pässe 2×/3× (höchster zählt), Trank-Stufen ×2/×5/×10 (höchste zählt), Max-Glück, Server-Glück
+	(MonetizationService.getServerLuck). Aufschlüsselung mit activeBoosts für die HUD-Leiste.
 
 	Remotes und Felder: docs/systeme/Draw.md.
 ]]
@@ -67,6 +72,7 @@ local PlayerData: any = require(ServerScriptService:WaitForChild("Server"):WaitF
 local Announcer = require(script:WaitForChild("Announcer") :: ModuleScript)
 
 local Luck = Config.Luck
+local MonetizationConfig = Config.Monetization -- Shop-Ausbau 08.12.2026: Texte der aktiven Boosts
 local Rarities = Config.Rarities
 local Variants = Config.Variants
 local Portals = Config.Portals
@@ -337,7 +343,9 @@ local function ownsPass(player: Player, key: string): boolean
 	local cacheable = true
 	local service = getService("MonetizationService")
 	if service and type(service.ownsPass) == "function" then
-		local ok, result = pcall(service.ownsPass, player, key)
+		-- Shop-Ausbau 08.12.2026: hasPassEffect (neue Pässe wirken nur bei bestätigtem Besitz, Sicherheit S1)
+		local check = if type(service.hasPassEffect) == "function" then service.hasPassEffect else service.ownsPass
+		local ok, result = pcall(check, player, key)
 		value = ok and result == true
 		-- Vor dem Ende der Besitz-Abfrage beim Beitritt meldet MonetizationService false:
 		-- dieses false nicht zwischenspeichern, sonst fehlt der Gamepass bis zu 30 s.
@@ -391,6 +399,18 @@ local function hasPassOrBoost(player: Player, key: string): boolean
 	return ownsPass(player, key)
 end
 
+--- Shop-Ausbau 08.12.2026: Glück-Gamepässe mit Wirkung ({ Luck2x = true, Luck3x = true }). Der Gratis-Boost
+--- zählt hier NICHT (eigener Faktor playtimeBoost). Kann warten (Gamepass-Abfrage, 30-s-Cache).
+local function getLuckPasses(player: Player): { [string]: boolean }
+	local owned: { [string]: boolean } = {}
+	for key in Luck.gamepassMultipliers do
+		if ownsPass(player, key) then
+			owned[key] = true
+		end
+	end
+	return owned
+end
+
 --- fast-paced 07.12.2026: Kennung des Boost-Zustands für die State-Nachricht (Beginn/Ablauf erkennen).
 local function boostSignature(player: Player): string
 	return `{getBoostExpiry(player, "FastOpen")}|{getBoostExpiry(player, "Luck2x")}|{isBoostActive(player, "FastOpen")}|{isBoostActive(player, "Luck2x")}`
@@ -408,20 +428,28 @@ local function getCompanionLuck(player: Player): number
 	return 0
 end
 
---- (aktiv, Ablaufzeit) des Glückstranks. Mehrere Trank-IDs zählen (Luck.potion.potionIds),
---- der Faktor wirkt aber nur einmal.
-local function getPotionState(player: Player): (boolean, number)
-	local expiresAt = 0
-	for _, potionId in Luck.potion.potionIds do
+--- Shop-Ausbau 08.12.2026: Ablaufzeiten aller Glück-Tränke (Stufen ×2/×5/×10, alte Ersatz-IDs, Max-Glück).
+--- { [potionId] = Server-Unixzeit }. Wartet nie.
+local function getPotionExpiries(player: Player): { [string]: number }
+	local expiries: { [string]: number } = {}
+	for _, potionId in Luck.getLuckPotionIds() do
 		local ok, value = pcall(PlayerData.getPotionExpiry, player, potionId)
-		if ok then
-			local expiry = finite(value, 0)
-			if expiry > expiresAt then
-				expiresAt = expiry
-			end
+		expiries[potionId] = if ok then finite(value, 0) else 0
+	end
+	return expiries
+end
+
+--- Shop-Ausbau 08.12.2026: Server-Glück für den Spieler (MonetizationService/Boosts). Wartet nie.
+--- Rückgabe: (Faktor, Quelle "serverLuck"/"afterglow"/nil, Ablaufzeit).
+local function getServerLuck(player: Player): (number, string?, number)
+	local service = getService("MonetizationService")
+	if service and type(service.getServerLuck) == "function" then
+		local ok, multiplier, source, expiresAt = pcall(service.getServerLuck, player)
+		if ok and type(multiplier) == "number" then
+			return math.max(finite(multiplier, 1), 1), source, finite(expiresAt, 0)
 		end
 	end
-	return expiresAt > os.time(), expiresAt
+	return 1, nil, 0
 end
 
 local function getActiveEventIds(): { string }
@@ -470,69 +498,164 @@ local function defaultBreakdown(): { [string]: any }
 		companionsRaw = 0,
 		permanent = Luck.baseLuck,
 		capReached = false,
+		-- Shop-Ausbau 08.12.2026
+		gamepassKey = nil,
+		playtimeBoost = 1,
+		potionId = nil,
+		maxLuck = 1,
+		maxLuckActive = false,
+		maxLuckExpiresAt = 0,
+		server = 1,
+		serverSource = nil,
+		serverExpiresAt = 0,
+		boostProduct = 1,
+		boostCapped = false,
+		earnedReal = 0,
+		order = Luck.stacking.order,
+		activeBoosts = {},
 	}
 end
 
 --- Glück aus dem Profil und den schon geholten Werten. Wartet NIE.
-local function buildBreakdown(player: Player, hasLuckPass: boolean, companionLuck: number): { [string]: any }?
+--- Shop-Ausbau 08.12.2026: luckPasses = Glück-Gamepässe mit Wirkung (getLuckPasses), Faktor = höchster.
+--- Gibt (Aufschlüsselung, Eingaben für Luck.compute) zurück.
+local function buildBreakdown(
+	player: Player,
+	luckPasses: { [string]: boolean },
+	companionLuck: number
+): ({ [string]: any }?, { [string]: any }?)
 	local profile = PlayerData.getProfile(player)
 	if profile == nil then
-		return nil
+		return nil, nil
 	end
+	local now = os.time()
 	local battle = profile.battle or {}
 	local luckWins = math.max(math.floor(finite(battle.luckWins, 0)), 0)
 	local streakCount = math.max(math.floor(finite(battle.winStreak, 0)), 0)
-	local potionActive, potionExpiresAt = getPotionState(player)
 	local eventIds = getActiveEventIds()
 	-- Rebirth 07.12.2026: Anzahl aus profile.rebirth.count (Faktor und Deckel in Luck.compute)
 	local rebirthRecord = profile.rebirth
 	local rebirths = if type(rebirthRecord) == "table" then math.max(math.floor(finite(rebirthRecord.count, 0)), 0) else 0
 
-	local result = Luck.compute({
+	-- Shop-Ausbau 08.12.2026: alle Faktoren einzeln (Luck.stacking.order), multipliziert in Luck.compute.
+	local gamepassMultiplier = Luck.getGamepassMultiplier(luckPasses)
+	local gamepassKey: string? = nil
+	for key, multiplier in Luck.gamepassMultipliers do
+		if luckPasses[key] and multiplier == gamepassMultiplier then
+			gamepassKey = key
+		end
+	end
+	-- fast-paced 07.12.2026: Gratis-Zeit-Boost "2× Glück" (seit Shop-Ausbau eigener Faktor)
+	local luckBoostExpiresAt = getBoostExpiry(player, "Luck2x")
+	local luckBoostActive = luckBoostExpiresAt > now
+	local expiries = getPotionExpiries(player)
+	local potionMultiplier, potionExpiresAt, potionId = Luck.getPotionTier(expiries, now)
+	local maxLuckExpiresAt = expiries[Luck.maxLuck.id] or 0
+	local maxLuckActive = maxLuckExpiresAt > now
+	local serverMultiplier, serverSource, serverExpiresAt = getServerLuck(player)
+
+	local inputs = {
 		totalWins = luckWins,
 		rebirths = rebirths,
 		streak = streakCount,
 		companionLuck = companionLuck,
-		hasLuckGamepass = hasLuckPass,
-		potionActive = potionActive,
+		gamepassMultiplier = gamepassMultiplier,
+		playtimeBoostActive = luckBoostActive,
+		potionMultiplier = potionMultiplier,
+		maxLuckActive = maxLuckActive,
+		serverMultiplier = serverMultiplier,
 		activeEventIds = eventIds,
-	})
+	}
+	local result = Luck.compute(inputs)
 	local nextTier = Luck.getNextStreakTier(streakCount)
-	-- fast-paced 07.12.2026: Zeit-Boost "2× Glück" (steckt schon in hasLuckPass, hier nur für die Anzeige)
-	local luckBoostExpiresAt = getBoostExpiry(player, "Luck2x")
+	local potionActive = result.potion > 1
+
+	-- Laufende Boosts mit Restzeit (HUD-Leiste), nach Ablaufzeit sortiert.
+	local texts = if type(MonetizationConfig) == "table" and type(MonetizationConfig.texts) == "table"
+		then MonetizationConfig.texts
+		else {}
+	local activeBoosts = {}
+	local function addBoost(id: string, label: any, multiplier: number, expiresAt: number)
+		if multiplier > 1 and expiresAt > now then
+			table.insert(activeBoosts, {
+				id = id,
+				label = if type(label) == "string" then label else id,
+				multiplier = multiplier,
+				multiplierText = Luck.formatMultiplier(multiplier),
+				expiresAt = expiresAt,
+			})
+		end
+	end
+	addBoost("luckBoost", texts.luckBoostLabel, result.playtimeBoost, luckBoostExpiresAt)
+	addBoost("potion", texts.potionLabel, result.potion, potionExpiresAt)
+	addBoost("maxLuck", texts.maxLuckLabel, result.maxLuck, maxLuckExpiresAt)
+	addBoost(
+		"server",
+		if serverSource == "afterglow" then texts.afterglowLabel else texts.serverLuckLabel,
+		result.server,
+		serverExpiresAt
+	)
+	table.sort(activeBoosts, function(a, b)
+		return a.expiresAt < b.expiresAt
+	end)
 
 	return {
 		loaded = true,
 		base = result.base, -- Basisglück
-		wins = result.earned, -- Glück aus Siegen
+		wins = result.earned, -- Glück aus Siegen (mit Max-Glück: Deckel)
 		luckWins = luckWins, -- gezählte Glücks-Siege
 		earnedCap = result.earnedCap, -- Rebirth 07.12.2026: Deckel der aktuellen Stufe = Luck.capFor(rebirths)
-		luckPerWin = Luck.luckPerWin * result.rebirth, -- Glück pro Sieg mit Rebirth-Faktor
-		companions = result.companions, -- Begleiter-Glück (mit Rebirth-Faktor)
-		additive = result.additive, -- Basis + Siege + Begleiter
+		luckPerWin = Luck.luckPerWin * result.rebirth, -- Glück pro Sieg mit Rebirth-Faktor (Tempo bis zum Deckel)
+		companions = result.companions, -- Begleiter-Glück (Shop-Ausbau 08.12.2026: ohne Faktor, F wirkt im Produkt)
+		additive = result.additive, -- Grundglück: Basis + Siege + Begleiter
 		streak = result.streak, -- Serien-Multiplikator
 		streakCount = streakCount, -- Siege in Folge
 		nextStreakWins = if nextTier then nextTier.wins else nil,
 		nextStreakMultiplier = if nextTier then nextTier.multiplier else nil,
-		gamepass = result.gamepass, -- Multiplikator 2× Glück
-		hasLuckPass = hasLuckPass, -- Gamepass ODER Zeit-Boost (fast-paced 07.12.2026)
-		luckBoostActive = luckBoostExpiresAt > os.time(), -- fast-paced 07.12.2026: Gratis-Boost aktiv
+		gamepass = result.gamepass, -- Faktor des höchsten Glück-Passes (1/2/3)
+		gamepassKey = gamepassKey, -- Shop-Ausbau 08.12.2026: "Luck2x"/"Luck3x"/nil
+		hasLuckPass = gamepassMultiplier > 1 or luckBoostActive, -- Pass ODER Zeit-Boost (fast-paced 07.12.2026)
+		luckBoostActive = luckBoostActive, -- fast-paced 07.12.2026: Gratis-Boost aktiv
 		luckBoostExpiresAt = luckBoostExpiresAt, -- fast-paced 07.12.2026: Server-Unixzeit, 0 = keiner
-		potion = result.potion, -- Multiplikator Trank
+		playtimeBoost = result.playtimeBoost, -- Shop-Ausbau 08.12.2026: Faktor des Gratis-Boosts (eigener Faktor)
+		potion = result.potion, -- Faktor der höchsten aktiven Trank-Stufe
 		potionActive = potionActive,
-		potionExpiresAt = potionExpiresAt, -- Server-Unixzeit
+		potionExpiresAt = potionExpiresAt, -- Server-Unixzeit (dieser Stufe)
+		potionId = potionId, -- Shop-Ausbau 08.12.2026
+		maxLuck = result.maxLuck, -- Shop-Ausbau 08.12.2026: Faktor Max-Glück
+		maxLuckActive = maxLuckActive,
+		maxLuckExpiresAt = maxLuckExpiresAt,
+		server = result.server, -- Shop-Ausbau 08.12.2026: Server-Glück (oder Nach dem Einschlag)
+		serverSource = serverSource,
+		serverExpiresAt = serverExpiresAt,
+		boostProduct = result.boostProduct, -- Produkt ALLER Faktoren
+		boostCapped = result.boostCapped,
+		earnedReal = result.earnedReal, -- Siegglück ohne Max-Glück
+		order = Luck.stacking.order,
+		activeBoosts = activeBoosts,
 		event = result.event, -- Event-Multiplikator (Produkt)
 		activeEvents = eventIds,
 		total = result.total,
 		totalText = Luck.formatLuck(result.total),
 		-- Rebirth 07.12.2026
 		rebirths = result.rebirths, -- Anzahl Rebirths
-		rebirth = result.rebirth, -- Rebirth-Faktor F (1 = keiner)
+		rebirth = result.rebirth, -- Rebirth-Faktor F (1 = keiner), Faktor im Produkt
 		rebirthText = Luck.formatMultiplier(result.rebirth),
-		companionsRaw = result.companionsRaw, -- Begleiter-Glück ohne Faktor
+		companionsRaw = result.companionsRaw, -- Begleiter-Glück ohne Faktor (gedeckelt mit maxCompanionLuck)
 		permanent = result.permanent, -- dauerhaftes Glück = Welten-Glück (Config/Worlds.luau)
-		capReached = result.earned >= result.earnedCap - 1e-9,
-	}
+		capReached = result.earnedReal >= result.earnedCap - 1e-9,
+	},
+		inputs
+end
+
+--- Shop-Ausbau 08.12.2026: Eingaben für Luck.compute, wie beim Ziehen (MonetizationService rechnet damit die
+--- Chancen MIT einem Kauf). Kann warten (Gamepass-Abfrage, Begleiter-Glück). nil = Profil nicht geladen.
+function DrawService.getLuckInputs(player: Player): { [string]: any }?
+	if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		return nil
+	end
+	local _, inputs = buildBreakdown(player, getLuckPasses(player), getCompanionLuck(player))
+	return inputs
 end
 
 --- Alle Glücks-Boni einzeln (Vertrag). Kann warten (Gamepass-Abfrage).
@@ -540,9 +663,10 @@ function DrawService.getLuckBreakdown(player: Player): { [string]: any }
 	if typeof(player) ~= "Instance" or not player:IsA("Player") then
 		return defaultBreakdown()
 	end
-	local hasLuckPass = hasPassOrBoost(player, "Luck2x") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
+	-- Shop-Ausbau 08.12.2026: Glück-Pässe (2×/3×); der Gratis-Boost ist ein eigener Faktor in buildBreakdown
+	local luckPasses = getLuckPasses(player)
 	local companionLuck = getCompanionLuck(player)
-	return buildBreakdown(player, hasLuckPass, companionLuck) or defaultBreakdown()
+	return buildBreakdown(player, luckPasses, companionLuck) or defaultBreakdown()
 end
 
 --- Gesamtglück für die Anzeige (Vertrag). Kann warten.
@@ -562,6 +686,13 @@ local function luckSignature(b: { [string]: any }): string
 		tostring(b.potionExpiresAt),
 		tostring(b.event),
 		tostring(b.rebirths), -- Rebirth 07.12.2026
+		-- Shop-Ausbau 08.12.2026: Pass-Stufe, Trank-Stufe, Max-Glück, Server-Glück
+		tostring(b.gamepass),
+		tostring(b.potionId),
+		tostring(b.maxLuckExpiresAt),
+		tostring(b.server),
+		tostring(b.serverSource),
+		tostring(b.serverExpiresAt),
 	}, "|")
 end
 
@@ -844,7 +975,7 @@ local function performDraw(player: Player, portalId: any, source: string, autoTo
 	-- Darf warten:
 	local hasTriple = ownsPass(player, "TripleOpen")
 	local hasFast = hasPassOrBoost(player, "FastOpen") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
-	local hasLuckPass = hasPassOrBoost(player, "Luck2x") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
+	local luckPasses = getLuckPasses(player) -- Shop-Ausbau 08.12.2026 (Gratis-Boost: eigener Faktor)
 	local companionLuck = getCompanionLuck(player)
 
 	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
@@ -881,7 +1012,7 @@ local function performDraw(player: Player, portalId: any, source: string, autoTo
 		count = free
 	end
 
-	local breakdown = buildBreakdown(player, hasLuckPass, companionLuck)
+	local breakdown = buildBreakdown(player, luckPasses, companionLuck)
 	if breakdown == nil then
 		return false, "notLoaded", nil
 	end
@@ -973,7 +1104,7 @@ local function performPackOpen(
 	markDrawActivity(player)
 
 	-- Darf warten:
-	local hasLuckPass = hasPassOrBoost(player, "Luck2x") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
+	local luckPasses = getLuckPasses(player) -- Shop-Ausbau 08.12.2026 (Gratis-Boost: eigener Faktor)
 	local companionLuck = getCompanionLuck(player)
 
 	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
@@ -999,7 +1130,7 @@ local function performPackOpen(
 			{ currency = Economy.currency.displayName, price = Luck.formatInteger(price) }
 	end
 
-	local breakdown = buildBreakdown(player, hasLuckPass, companionLuck)
+	local breakdown = buildBreakdown(player, luckPasses, companionLuck)
 	if breakdown == nil then
 		return false, "notLoaded", nil
 	end

@@ -52,6 +52,7 @@ local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 local Data: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
 
 local Luck = Config.Luck
+local MonetizationConfig = Config.Monetization -- Shop-Ausbau 08.12.2026: Texte Rebirth-Rabatt/-Skip
 local Portals = Config.Portals
 local Economy = Config.Economy
 
@@ -254,10 +255,49 @@ type Evaluation = {
 	capOk: boolean,
 	priceOk: boolean,
 	maxOk: boolean,
+	-- Shop-Ausbau 08.12.2026
+	priceBase: number,
+	priceNote: string?,
+	rebirthSkips: number,
+	useSkip: boolean,
 }
 
---- Bedingungen aus dem Profil (wartet nie).
-local function evaluate(profile: any): Evaluation
+--[[
+	Shop-Ausbau 08.12.2026: echter Rebirth-Preis. Rebirth-Skip (Produkt "RebirthSkip", Guthaben im Profil) macht
+	den Preis 0 und wird beim Rebirth verbraucht; sonst Gamepass "Rebirth −50 %" (nur bestätigter Besitz,
+	MonetizationService.getRewardMultiplier "rebirthPrice"). Wartet nie.
+	Rückgabe: (Preis, Grundpreis, Hinweis?, Skip-Guthaben, Skip wird benutzt)
+]]
+local function effectivePrice(player: Player?, count: number): (number, number, string?, number, boolean)
+	local base = Rebirth.getPrice(count)
+	if player == nil then
+		return base, base, nil, 0, false
+	end
+	local texts = if type(MonetizationConfig) == "table" then MonetizationConfig.texts else nil
+	local skips = math.max(math.floor(finite(callService("MonetizationService", "getRebirthSkips", 0, player), 0)), 0)
+	if skips > 0 and base > 0 then
+		local note = if texts and type(texts.rebirthSkipNote) == "string"
+			then Rebirth.fill(texts.rebirthSkipNote, { count = skips })
+			else nil
+		return 0, base, note, skips, true
+	end
+	local multiplier = finite(callService("MonetizationService", "getRewardMultiplier", 1, player, "rebirthPrice"), 1)
+	if multiplier > 0 and multiplier < 1 and base > 0 then
+		local price = math.max(math.floor(base * multiplier + 0.5), 0)
+		local note = if texts and type(texts.rebirthDiscountNote) == "string"
+			then Rebirth.fill(texts.rebirthDiscountNote, {
+				percent = math.floor((1 - multiplier) * 100 + 0.5),
+				price = Luck.formatInteger(base),
+			})
+			else nil
+		return price, base, note, skips, false
+	end
+	return base, base, nil, skips, false
+end
+
+--- Bedingungen aus dem Profil (wartet nie). Shop-Ausbau 08.12.2026: mit `player` gilt der echte Preis
+--- (Rabatt-Gamepass, Rebirth-Skip).
+local function evaluate(profile: any, player: Player?): Evaluation
 	local count = countOf(profile)
 	local luckWins = luckWinsOf(profile)
 	local required = Rebirth.requiredWorld
@@ -265,9 +305,13 @@ local function evaluate(profile: any): Evaluation
 	if Worlds.enabled and type(required) == "string" and required ~= "" then
 		worldOk = Worlds.isUnlockedInProfile(profile, required)
 	end
-	local price = Rebirth.getPrice(count)
+	local price, priceBase, priceNote, skips, useSkip = effectivePrice(player, count)
 	local currency = math.max(math.floor(finite(profile.currency, 0)), 0)
 	return {
+		priceBase = priceBase,
+		priceNote = priceNote,
+		rebirthSkips = skips,
+		useSkip = useSkip,
 		count = count,
 		factor = Rebirth.getLuckFactor(count),
 		cap = Luck.capFor(count),
@@ -291,7 +335,7 @@ local function rejectReason(player: Player, profile: any?, ignoreBusy: boolean?)
 	if profile == nil then
 		return "notLoaded"
 	end
-	local e = evaluate(profile)
+	local e = evaluate(profile, player)
 	if not e.maxOk then
 		return "maxReached"
 	end
@@ -333,7 +377,7 @@ local function buildState(player: Player): { [string]: any }?
 	if profile == nil then
 		return nil
 	end
-	local e = evaluate(profile)
+	local e = evaluate(profile, player)
 	local worldLuck = computeWorldLuck(player, profile)
 	local unlocked = Worlds.unlockedInProfile(profile)
 	local currencyName = Economy.currency.displayName
@@ -416,6 +460,10 @@ local function buildState(player: Player): { [string]: any }?
 		worldLuckText = Luck.formatInteger(worldLuck),
 		price = e.price,
 		priceText = Luck.formatInteger(e.price),
+		-- Shop-Ausbau 08.12.2026: Grundpreis, Hinweis (Rabatt/Skip), Skip-Guthaben
+		priceBase = e.priceBase,
+		priceNote = e.priceNote,
+		rebirthSkips = e.rebirthSkips,
 		currency = e.currency,
 		currencyText = Luck.formatInteger(e.currency),
 		currencyName = currencyName,
@@ -654,9 +702,11 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		local newCount = count + 1
 		local trophyId, _ = Rebirth.trophyFor(newCount)
 		local required = Rebirth.requiredWorld
+		-- Shop-Ausbau 08.12.2026: echter Preis (Rabatt-Gamepass oder Rebirth-Skip), im selben Schritt verbraucht
+		local e = evaluate(profile, player)
 		local spec = {
 			expectedCount = count,
-			price = Rebirth.getPrice(count),
+			price = e.price,
 			minLuckWins = Luck.winsForCap(count),
 			requiredWorld = if Worlds.enabled and type(required) == "string" and required ~= "" then required else nil,
 			startWorld = Worlds.startWorld,
@@ -664,7 +714,14 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 			trophyId = trophyId,
 			statKey = Rebirth.statKey,
 		}
-		return Data.rebirth(player, spec)
+		local rebirthOk, rebirthCode, rebirthResult = Data.rebirth(player, spec)
+		if rebirthOk and e.useSkip then
+			-- Gleicher unteilbarer Schritt (wartet nie): Skip verbrauchen.
+			if callService("MonetizationService", "useRebirthSkip", false, player) ~= true then
+				warn(`[RebirthService] Rebirth-Skip von {player.Name} konnte nicht verbraucht werden.`)
+			end
+		end
+		return rebirthOk, rebirthCode, rebirthResult
 	end)
 	state.busy = false
 	-- ===== Ende unteilbar =====

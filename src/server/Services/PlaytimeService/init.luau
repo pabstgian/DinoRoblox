@@ -261,6 +261,19 @@ local function ownsPass(player: Player, key: string): boolean
 	return false
 end
 
+--- Shop-Ausbau 08.12.2026: Faktor der Spielzeit-Belohnungen (Gamepass "PlaytimeDouble", nur bestätigter Besitz,
+--- MonetizationService.getRewardMultiplier). Ganze Zahl 1..10. Wartet nie.
+local function rewardFactor(player: Player): number
+	local service = getService("MonetizationService")
+	if service and type(service.getRewardMultiplier) == "function" then
+		local ok, value = pcall(service.getRewardMultiplier, player, "playtime")
+		if ok and type(value) == "number" and value == value then
+			return math.clamp(math.floor(value + 1e-9), 1, 10)
+		end
+	end
+	return 1
+end
+
 local function saveSoon(player: Player)
 	task.spawn(function()
 		local ok, err = pcall(Data.saveNow, player)
@@ -332,10 +345,12 @@ end
 --- Zufällige Art der Seltenheit aus den offenen Welten des Spielers (Rebirth/Welten 07.12.2026).
 --- Hat die Seltenheit dort keine Art: nächst häufigere Stufe.
 --- Rückgabe: (dinoId, tatsächliche Seltenheit) oder (nil, Seltenheit).
-local function pickSpecies(player: Player, rarityId: string): (string?, string)
+--- Shop-Ausbau 08.12.2026 (Chancen-Anzeige): alle möglichen Arten für `rarityId` (gleiche Regel wie pickSpecies).
+--- Rückgabe: (Arten, tatsächliche Seltenheit). Leere Liste = keine Art.
+local function candidatesFor(player: Player, rarityId: string): ({ string }, string)
 	local def = Rarities.get(rarityId)
 	if def == nil then
-		return nil, rarityId
+		return {}, rarityId
 	end
 	local pool = getSpeciesPool()
 	local profile = Data.getProfile(player)
@@ -361,8 +376,16 @@ local function pickSpecies(player: Player, rarityId: string): (string?, string)
 			end
 		end
 		if #candidates > 0 then
-			return candidates[rng:NextInteger(1, #candidates)], id
+			return candidates, id
 		end
+	end
+	return {}, rarityId
+end
+
+local function pickSpecies(player: Player, rarityId: string): (string?, string)
+	local candidates, id = candidatesFor(player, rarityId)
+	if #candidates > 0 then
+		return candidates[rng:NextInteger(1, #candidates)], id
 	end
 	return nil, rarityId
 end
@@ -392,15 +415,18 @@ local function entryKey(entry: any): string
 	return `{tostring(entry.kind)}|{tostring(entry.rarity or entry.potionId or entry.passKey or "")}`
 end
 
-local function rewardToEntry(reward: Reward): { [string]: any }
+--- Shop-Ausbau 08.12.2026: `factor` = Gamepass "Spielzeit-Belohnungen ×2" (ganze Zahl >= 1): Dinos zählen
+--- mehrfach, Trank/Boost-Zeit und Fossilien werden multipliziert.
+local function rewardToEntry(reward: Reward, factor: number?): { [string]: any }
+	local f = math.clamp(math.floor(num(factor, 1)), 1, 10)
 	if reward.kind == "Dino" then
-		return { kind = "Dino", rarity = reward.rarity, count = 1 }
+		return { kind = "Dino", rarity = reward.rarity, count = f }
 	elseif reward.kind == "Potion" then
-		return { kind = "Potion", potionId = reward.potionId, seconds = reward.seconds }
+		return { kind = "Potion", potionId = reward.potionId, seconds = num(reward.seconds, 0) * f }
 	elseif reward.kind == "Boost" then
-		return { kind = "Boost", passKey = reward.passKey, seconds = reward.seconds }
+		return { kind = "Boost", passKey = reward.passKey, seconds = num(reward.seconds, 0) * f }
 	end
-	return { kind = "Currency", amount = reward.amount }
+	return { kind = "Currency", amount = num(reward.amount, 0) * f }
 end
 
 --- Legt `entry` ins Abhol-Fach `list` (gleichartiger Eintrag wird zusammengelegt). Ändert `list`.
@@ -516,7 +542,9 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 			potionId = BOOST_PREFIX .. entry.passKey
 			local pass = Monetization.gamepassByKey and Monetization.gamepassByKey[entry.passKey]
 			name = if pass then pass.displayName else entry.passKey
-			owned = ownsPass(player, entry.passKey)
+			-- Shop-Ausbau 08.12.2026: "2× Glück" stapelt seit der multiplikativen Glück-Regel mit dem Gamepass,
+			-- der Hinweis "Gamepass schon aktiv" gilt nur noch für Boosts, die nicht stapeln (FastOpen).
+			owned = entry.passKey ~= "Luck2x" and ownsPass(player, entry.passKey)
 		else
 			potionId = if type(entry.potionId) == "string"
 				then entry.potionId
@@ -660,6 +688,7 @@ local function ensureDay(player: Player, st: PlayerState, messages: { string }?)
 	end
 	-- Bisher gezählte Sekunden gehören zum alten Tag.
 	flush(player, st)
+	local factor = rewardFactor(player) -- Shop-Ausbau 08.12.2026
 	local moved = 0
 	local lost = 0
 	local ok, applied = Data.update(player, function(p: any)
@@ -671,7 +700,7 @@ local function ensureDay(player: Player, st: PlayerState, messages: { string }?)
 			local seconds = num(playtime.seconds, 0)
 			for _, reward in rewards do
 				if seconds >= reward.minutes * 60 and table.find(playtime.claimed, reward.minutes) == nil then
-					if mergeEntry(p.mailbox, rewardToEntry(reward)) then
+					if mergeEntry(p.mailbox, rewardToEntry(reward, factor)) then
 						moved += 1
 					else
 						lost += 1
@@ -773,6 +802,7 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 		nextLabel = if nextReward then nextReward.label else nil,
 		nextIn = if nextReward then math.max(nextReward.minutes * 60 - total, 0) else nil,
 		mailboxCount = countMailbox(profile),
+		rewardMultiplier = rewardFactor(player), -- Shop-Ausbau 08.12.2026: Gamepass "Spielzeit-Belohnungen ×2"
 		dayEndsIn = math.max((day + 1) * DAY_LENGTH - os.time(), 0),
 		serverTime = os.time(),
 	}
@@ -877,7 +907,7 @@ local function claimReward(player: Player, st: PlayerState, reward: Reward, mess
 	if totalSeconds(profile, st) < reward.minutes * 60 then
 		return "notReady"
 	end
-	local entry = rewardToEntry(reward)
+	local entry = rewardToEntry(reward, rewardFactor(player)) -- Shop-Ausbau 08.12.2026: ×2-Gamepass
 
 	if entry.kind == "Dino" and Data.getFreeSlots(player) < 1 then
 		-- Inventar voll: ins Abhol-Fach und abhaken in EINEM Schritt.
@@ -903,12 +933,25 @@ local function claimReward(player: Player, st: PlayerState, reward: Reward, mess
 	if delivered <= 0 then
 		return code or "failed"
 	end
+	-- Shop-Ausbau 08.12.2026: mehrere Dinos (×2-Gamepass), aber nicht alle passten: Rest ins Abhol-Fach.
+	local leftover = if entry.kind == "Dino" then math.max(math.floor(num(entry.count, 1)) - delivered, 0) else 0
+	local leftoverLost = false
 	-- Direkt nach dem Vergeben abhaken (kein Warten dazwischen: unteilbar).
 	Data.update(player, function(p: any)
+		if leftover > 0 then
+			leftoverLost = not mergeEntry(p.mailbox, { kind = "Dino", rarity = entry.rarity, count = leftover })
+		end
 		if table.find(p.playtime.claimed, reward.minutes) == nil then
 			table.insert(p.playtime.claimed, reward.minutes)
 		end
 	end)
+	if leftover > 0 then
+		if leftoverLost then
+			warn(`[PlaytimeService] {player.Name}: Abhol-Fach voll – {leftover} Dino(s) aus "{reward.label}" verfallen.`)
+		else
+			table.insert(messages, text("toMailbox", { label = reward.label }))
+		end
+	end
 	return nil
 end
 
@@ -1019,6 +1062,30 @@ end
 ---------------------------------------------------------------------------
 
 --- Stand wie Remote Playtime.State (nil, wenn der Spieler unbekannt ist).
+--[[
+	Shop-Ausbau 08.12.2026 (Chancen-Anzeige vor dem Kauf von "Spielzeit-Belohnungen ×2"): eine Textzeile pro
+	Dino-Belohnung mit fester Seltenheit und der Zahl möglicher Arten (gleich verteilt, offene Welten des Spielers).
+	Wartet nie.
+]]
+function PlaytimeService.getOddsLines(player: Player): { string }
+	local lines: { string } = {}
+	for _, reward in rewards do
+		if reward.kind == "Dino" and type(reward.rarity) == "string" then
+			local candidates, rarity = candidatesFor(player, reward.rarity)
+			local n = #candidates
+			if n > 0 then
+				table.insert(
+					lines,
+					`{reward.label} ({reward.minutes} Min.): Seltenheit {rarityName(rarity)}, eine von {n} Arten (je 1 zu {n}), Variante normal.`
+				)
+			end
+		else
+			table.insert(lines, `{reward.label} ({reward.minutes} Min.): fest, kein Zufall.`)
+		end
+	end
+	return lines
+end
+
 function PlaytimeService.getState(player: Player): { [string]: any }?
 	local st = states[player]
 	if st == nil then

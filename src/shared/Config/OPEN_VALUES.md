@@ -206,11 +206,11 @@ Begründungen und Simulation: `docs/balancing.md` Abschnitt 16, Regeln: `docs/sy
 |---|---|---|
 | Welten-Reihenfolge | Trias, Jura, Kreide, Eiszeit (nacheinander; Start Trias) | `Worlds.luau` (`order`, `startWorld`) |
 | Welten-Schwellen (Welten-Glück) | Jura 150, Kreide 550, Eiszeit 1'100. Sim Kurz: Jura nach 16 Min. (Tag 1), Kreide Tag 3, Eiszeit Tag 6 | `Worlds.luau` (`thresholds`) |
-| Welten-Glück | permanent = 1 + Siegglück (gedeckelt) + Begleiter-Glück × F; ohne Serie, Gamepass, Trank, Event | `Worlds.luau` (`countTemporaryBoosts` false), `Luck.compute(...).permanent` |
+| Welten-Glück | permanent = (1 + Siegglück (gedeckelt) + Begleiter-Glück) × F (Shop-Ausbau 08.12.2026; vorher nur Begleiter × F); ohne Serie, Gamepass, Trank, Max-Glück, Server-Glück, Event | `Worlds.luau` (`countTemporaryBoosts` false), `Luck.compute(...).permanent` |
 | Prüf-Intervall Freischaltung | 10 s (zusätzlich bei jeder Profil-Änderung, entprellt 0,2 s) | `Worlds.luau` (`checkIntervalSeconds`) |
 | Rebirth-Bedingungen | Eiszeit offen, Siegglück am Deckel `Luck.capFor(r)`, Preis in Fossilien | `Rebirth.luau` (`requiredWorld`), `Luck.isCapReached` |
 | Rebirth-Preis | 5'000 × (1 + 0,1·r), gerundet auf 500: 5'000 / 5'500 / 6'000 / … (r = bisherige Rebirths) | `Rebirth.luau` (`price`) |
-| Rebirth-Faktor | F = 1 + 0,5·r auf Siegglück und Begleiter-Glück | `Rebirth.luau` (`luckFactorPerRebirth`) |
+| Rebirth-Faktor | F = 1 + 0,5·r: Tempo der Siege bis zum Deckel und (Shop-Ausbau 08.12.2026) Faktor im Produkt von `Luck.compute` | `Rebirth.luau` (`luckFactorPerRebirth`) |
 | Glück-Deckel | 1'500 × (1 + 0,25·r) | `Luck.luau` (`capPerRebirth`) |
 | Höchstzahl Rebirths | 999 | `Rebirth.luau` (`maxCount`), `Data/DataConfig.luau` (`MaxRebirths`) |
 | Trophäen | `Rebirth_<n>` für 1–10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 500, 999 (Stufe 1 „Wiedergeboren“) | `Rebirth.luau` (`trophyCounts`) |
@@ -222,3 +222,33 @@ Offen dazu:
 - Bot-Gegner im Kampf nutzen weiter alle Welten.
 - Die Bestenliste „Sammlung“ fällt nach einem Rebirth (Dinos weg); Lexikon bleibt.
 - Secret in einem Kurz-Durchgang praktisch nie (Sim); erstes Secret insgesamt rund 33 Spielstunden.
+
+## Shop-Ausbau mit Robux (Designer-Entscheid 07.12.2026, gebaut 08.12.2026)
+
+Alle Preise sind **Platzhalter** (Roblox-übliche Stufen), alle IDs 0. Eintragen in `Monetization.luau`
+(`local gamepasses` / `local products`, Felder `id` und `priceRobux`). Übersicht: `docs/systeme/Monetization.md` 11.1.
+
+| Wert | Standard | Schlüssel |
+|---|---|---|
+| Glück-Stapelung | multiplikativ: Grundglück (Basis + Siege + Begleiter) × Serie × Rebirth × Pass × Gratis-Boost × Trank × Max-Glück × Server × Event; von derselben Art zählt die höchste Stufe | `Luck.luau` (`stacking.order`) |
+| Deckel pro Faktor | Pass 3, Gratis-Boost 2, Trank 10, Max-Glück 2, Server 5, Event 10; Produkt-Deckel aus (0) | `Luck.luau` (`stacking.caps`, `stacking.maxBoostProduct`) |
+| Glück-Pässe | 2× Glück ×2 (499 R$), 3× Glück ×3 (999 R$), höchster zählt | `Luck.luau` (`gamepassMultipliers`), `Monetization.luau` |
+| Gratis-Boost "2× Glück" | eigener Faktor ×2, stapelt mit dem Pass | `Luck.luau` (`playtimeBoostMultiplier`) |
+| Trank-Stufen | ×2 (`LuckPotion`), ×5 (`LuckPotionX5`), ×10 (`LuckPotionX10`); 15 Min. für 25 / 99 / 249 R$, ×2 30 Min. 49 R$ | `Luck.luau` (`potionTiers`), `Monetization.luau` (`grant.seconds`) |
+| Max-Glück | Sieg-Glück = Deckel der Stufe, dazu ×2; 10 Min. für 399 R$ | `Luck.luau` (`maxLuck`), Produkt `MaxLuck10` |
+| Server-Glück | ×2 (499 R$) / ×5 (1'999 R$), je 15 Min. für alle im Server; Kauf nur bis 60 Min. Restzeit, hart max. 120 Min. | `Monetization.luau` (`serverLuck`) |
+| Meteor-Nuke | 4'999 R$; Abklingzeit 600 s pro Server ab Einschlag, Fall 3 s, Versteinerung 25 s, Käufer Max-Glück 600 s + Trophäe `MeteorNuke`, alle anderen ×2 für 300 s, Schlange max. 3, Einschlag LobbySpawn + (0, 0, 24) | `Monetization.luau` (`meteorNuke`), Studio-Test `studioTest.nukeCooldownSeconds` 30 |
+| Fossilien-Pakete | 1'500 / 8'000 / 20'000 / 45'000 / 100'000 für 49 / 249 / 499 / 999 / 1'999 R$ | `Monetization.luau` (`currencyAmount`) |
+| Doppelte Fossilien / XP | ×2 auf Kampf-Fossilien und Verkauf / Dino-XP aus Kämpfen; 349 / 299 R$ | `Monetization.luau` (`passEffects`) |
+| Spielzeit-Belohnungen ×2 | jede Belohnung doppelt (2 Dinos, doppelte Zeit und Fossilien); 249 R$ | `Monetization.luau` (`passEffects.PlaytimeDouble`) |
+| Rebirth −50 % | Fossilien-Preis × 0,5; 399 R$ | `Monetization.luau` (`passEffects.RebirthDiscount`) |
+| Rebirth ohne Fossilien | nächster Rebirth kostet 0 Fossilien (Bedingungen bleiben), Vorrat höchstens 10; 299 R$ | `Monetization.luau` (`rebirthSkip.maxStock`) |
+| Neue Gamepässe | wirken erst nach Roblox-Bestätigung | `needsConfirmation` |
+| Anzeige | Reiter Gamepässe / Tränke & Boosts / Fossilien / Server (+ Packs), Boost-Leiste DisplayOrder 14, Banner 40 (6 s), Meteor 41, ruhig im Kampf | `Monetization.luau` (`ui`) |
+| Sound-Plätze | `shopOpen`, `serverLuckAnnounce`, `meteorFall`, `meteorImpact`, `dinoPetrify`, `dinoRevive`, `boostStart`, `boostEnd` (leer) | `Sounds.luau` |
+
+Offen dazu:
+- Pack-Bündel nicht gebaut (Gratis-Pack wartet und darf nicht in `ProcessReceipt` laufen).
+- Rebirth-Faktor F wirkt vor dem Deckel zweimal (Tempo in `getEarnedLuck` und Faktor im Produkt). Entscheid beim
+  Umstellen von F (geplant 1,5^r).
+- `PolicyService` (Länder ohne Paid Random Items) ist nicht eingebaut.

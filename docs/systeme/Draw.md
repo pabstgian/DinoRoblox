@@ -150,17 +150,22 @@ Packs ohne Portalwahl und Gratis-Packs ziehen nur aus offenen Portalen. Regeln: 
   loaded,
   base,             -- Basisglück (1)
   wins, luckWins, luckPerWin, earnedCap,   -- Glück aus Siegen (= luckWins × luckPerWin, Deckel)
-  companions,       -- Begleiter-Glück (CompanionService, additiv)
-  additive,         -- base + wins + companions
+  companions,       -- Begleiter-Glück (CompanionService, additiv; seit 08.12.2026 ohne F)
+  additive,         -- base + wins + companions (Grundglück)
   streak, streakCount, nextStreakWins?, nextStreakMultiplier?,  -- Serien-Multiplikator
-  gamepass, hasLuckPass,                   -- ×2 mit Gamepass
-  potion, potionActive, potionExpiresAt,   -- ×2 mit Trank (Server-Unixzeit)
+  gamepass, gamepassKey, hasLuckPass,      -- Faktor des höchsten Glück-Passes (1/2/3)
+  playtimeBoost, luckBoostActive, luckBoostExpiresAt,          -- Gratis-Boost "2× Glück" (eigener Faktor)
+  potion, potionId, potionActive, potionExpiresAt,             -- höchste Trank-Stufe (Server-Unixzeit)
+  maxLuck, maxLuckActive, maxLuckExpiresAt,                    -- Max-Glück (08.12.2026)
+  server, serverSource, serverExpiresAt,                       -- Server-Glück / "afterglow" (08.12.2026)
+  boostProduct, boostCapped, earnedReal, order,                -- Produkt aller Faktoren, Reihenfolge
+  activeBoosts,                            -- { {id, label, multiplier, multiplierText, expiresAt} } für die HUD-Leiste
   event, activeEvents,                     -- Event-Multiplikator (Haken)
   total, totalText,                        -- Gesamtglück, z. B. "2'022"
   -- Rebirth 07.12.2026:
-  rebirths, rebirth, rebirthText,          -- Anzahl Rebirths, Faktor F = 1 + 0,5·r (auf Siege und Begleiter)
-  companionsRaw,                           -- Begleiter-Glück vor dem Faktor
-  permanent,                               -- Welten-Glück (ohne Serie, Gamepass, Trank, Event)
+  rebirths, rebirth, rebirthText,          -- Anzahl Rebirths, Faktor F (Tempo der Siege und Faktor im Produkt)
+  companionsRaw,                           -- Begleiter-Glück (gedeckelt, ohne Faktor)
+  permanent,                               -- Welten-Glück = (base + Siege + Begleiter) × F, ohne Boosts
   capReached,                              -- Siegglück am Deckel Luck.capFor(r)
 }
 ```
@@ -207,12 +212,16 @@ Million «Mio.», ab einer Milliarde «Mrd.» («1 zu 300'000», «1 zu 1,25 Mio
 ## 3. Glück-Formel
 
 Stand fast-paced 07.12.2026 (Designer-Entscheid, Begründung und Simulation in `docs/balancing.md` 15).
+Shop-Ausbau 08.12.2026 (Designer-Vorgabe): alle Faktoren werden **multipliziert** (Reihenfolge `Luck.stacking.order`,
+Deckel `Luck.stacking.caps`; von derselben Art zählt die höchste Stufe). Details `docs/systeme/Monetization.md` 11.2.
 
 ```
-Gesamtglück G = (1 + Glücks-Siege × 50 [max. Luck.capFor(Rebirths) = 1'500 bei 0 Rebirths] + Begleiter-Glück)
+Gesamtglück G = (1 + Glücks-Siege × 50 × F [max. Luck.capFor(Rebirths) = 1'500 bei 0 Rebirths] + Begleiter-Glück)
                 × Serie (3 Siege ×1,2 · 5 ×1,5 · 10 ×2 · 20 ×3)
-                × 2 (Gamepass 2× Glück oder Gratis-Boost aus den Spielzeit-Belohnungen)
-                × 2 (Glückstrank, 30 Min.) × Event
+                × Rebirth-Faktor F
+                × Glück-Pass (2× oder 3×, höchster) × Gratis-Boost "2× Glück" (×2, stapelt mit dem Pass)
+                × Glückstrank (höchste aktive Stufe ×2 / ×5 / ×10) × Max-Glück (×2; Siege zählen dann als voll)
+                × Server-Glück (×2 / ×5 oder "Nach dem Einschlag" ×2) × Event
                 (höchstens 1'000'000)
 
 Für jede Seltenheit ausser Common:

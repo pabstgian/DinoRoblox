@@ -807,9 +807,19 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 		end
 	end
 
+	-- Shop-Ausbau 08.12.2026: Gamepässe "Doppelte Fossilien" / "Doppelte XP" (MonetizationService,
+	-- nur von Roblox bestätigter Besitz). Wartet nie.
+	local function passMultiplier(kind: string): number
+		local value = callService("MonetizationService", "getRewardMultiplier", 1, player, kind)
+		if type(value) ~= "number" or value ~= value or value <= 0 or value > 100 then
+			return 1
+		end
+		return value
+	end
+
 	-- Hook für spätere Events (Config.Battle.eventRewardMultipliers).
-	currency = math.floor(currency * BattleConfig.getRewardMultiplier("currency") + 0.5)
-	xp = math.floor(xp * BattleConfig.getRewardMultiplier("xp") + 0.5)
+	currency = math.floor(currency * BattleConfig.getRewardMultiplier("currency") * passMultiplier("fossils") + 0.5)
+	xp = math.floor(xp * BattleConfig.getRewardMultiplier("xp") * passMultiplier("xp") + 0.5)
 	seasonXp = math.floor(seasonXp * BattleConfig.getRewardMultiplier("seasonXp") + 0.5)
 
 	if currency > 0 then

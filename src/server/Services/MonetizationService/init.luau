@@ -16,6 +16,16 @@
 	    MonetizationService.isLuckPotionActive(player): boolean
 	    MonetizationService.refreshEffects(player)                 -- Inventar-/Begleiter-Plätze neu anwenden
 
+	Shop-Ausbau 08.12.2026 (alle warten nie):
+	    MonetizationService.hasPassEffect(player, key): boolean     -- wirkt der Pass? (needsConfirmation: nur bestätigt)
+	    MonetizationService.getLuckPasses(player): { [key]: true }  -- Glück-Pässe mit Wirkung (Luck.gamepassMultipliers)
+	    MonetizationService.getRewardMultiplier(player, kind): number -- "fossils" | "xp" | "playtime" | "rebirthPrice"
+	    MonetizationService.getServerLuck(player): (Faktor, Quelle?, Ablaufzeit) -- Server-Glück / Nach dem Einschlag
+	    MonetizationService.getBoosts(player): Boosts-Nutzlast        -- Vertrag Monetization.Boosts
+	    MonetizationService.getRebirthSkips(player): number          -- Guthaben "Rebirth ohne Fossilien"
+	    MonetizationService.useRebirthSkip(player): boolean          -- verbraucht 1 (Data.update, wartet nie)
+	    MonetizationService.isLuckPassBoostActive(player): boolean   -- Gratis-Zeit-Boost "2× Glück" läuft
+
 	Grundsätze:
 	- Gamepass-Besitz kommt NUR von Roblox (UserOwnsGamePassAsync beim Beitritt,
 	  PromptGamePassPurchaseFinished auf dem Server). Der Client kann nie "gekauft" melden.
@@ -51,6 +61,8 @@ local Data = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Da
 
 local Signal = require(script:WaitForChild("Signal"))
 local Odds = require(script:WaitForChild("Odds"))
+-- Shop-Ausbau 08.12.2026: Server-Glück, Nach dem Einschlag, Meteor-Nuke
+local Boosts = require(script:WaitForChild("Boosts"))
 
 local SYSTEM = "Monetization"
 local SEASON_PREMIUM_KEY = "SeasonPassPremium"
@@ -219,6 +231,105 @@ function MonetizationService.ownsPassConfirmed(player: Player, key: string): boo
 	return ownsConfirmed(player, key)
 end
 
+--[[
+	Shop-Ausbau 08.12.2026: Wirkt der Gamepass? Pässe mit needsConfirmation (alle neuen Pässe) wirken NUR bei
+	von Roblox bestätigtem Besitz (ownsPassConfirmed, Sicherheit S1). Ältere Pässe wie bisher über ownsPass
+	(Sitzungs-Wirkung nach einem Server-Kauf-Fenster). Wartet nie.
+]]
+function MonetizationService.hasPassEffect(player: Player, key: string): boolean
+	if not isPlayer(player) or type(key) ~= "string" then
+		return false
+	end
+	local pass = Monetization.gamepassByKey[key]
+	if pass ~= nil and pass.needsConfirmation == true then
+		return ownsConfirmed(player, key)
+	end
+	return MonetizationService.ownsPass(player, key)
+end
+
+--- Glück-Gamepässe mit Wirkung: { Luck2x = true, Luck3x = true }. Faktor: Luck.getGamepassMultiplier (höchster).
+function MonetizationService.getLuckPasses(player: Player): { [string]: boolean }
+	local owned: { [string]: boolean } = {}
+	for key in Luck.gamepassMultipliers do
+		if Monetization.gamepassByKey[key] ~= nil and MonetizationService.hasPassEffect(player, key) then
+			owned[key] = true
+		end
+	end
+	return owned
+end
+
+--[[
+	Shop-Ausbau 08.12.2026: Faktor der Gamepass-Wirkungen einer Art (Config Monetization.passEffects):
+	"fossils" (Kampf-Fossilien und Verkauf), "xp" (Dino-XP aus Kämpfen), "playtime" (Spielzeit-Belohnungen),
+	"rebirthPrice" (Fossilien-Preis des Rebirths, 0.5 = −50 %). 1 = keine Wirkung. Wartet nie.
+]]
+function MonetizationService.getRewardMultiplier(player: Player, kind: string): number
+	if not isPlayer(player) or type(kind) ~= "string" then
+		return 1
+	end
+	local result = 1
+	for key, effect in Monetization.passEffects do
+		if type(effect) == "table" and effect.kind == kind and MonetizationService.hasPassEffect(player, key) then
+			local multiplier = effect.multiplier
+			if type(multiplier) == "number" and multiplier == multiplier and multiplier > 0 and multiplier < 100 then
+				result *= multiplier
+			end
+		end
+	end
+	return result
+end
+
+--- Shop-Ausbau 08.12.2026: Server-Glück für diesen Spieler: (Faktor, Quelle "serverLuck"/"afterglow"/nil, Ablaufzeit).
+function MonetizationService.getServerLuck(player: Player?): (number, string?, number)
+	local ok, multiplier, source, expiresAt = pcall(Boosts.getForPlayer, player)
+	if not ok or type(multiplier) ~= "number" then
+		return 1, nil, 0
+	end
+	return multiplier, source, if type(expiresAt) == "number" then expiresAt else 0
+end
+
+--- Shop-Ausbau 08.12.2026: Boosts-Nutzlast (Vertrag Monetization.Boosts) für diesen Spieler.
+function MonetizationService.getBoosts(player: Player?): { [string]: any }
+	return Boosts.build(player)
+end
+
+---------------------------------------------------------------------------
+-- Shop-Ausbau 08.12.2026: Rebirth-Skip (profile.extra.Shop.rebirthSkips)
+---------------------------------------------------------------------------
+
+local function readRebirthSkips(profile: any): number
+	local shop = type(profile) == "table" and type(profile.extra) == "table" and profile.extra.Shop
+	local value = if type(shop) == "table" then shop.rebirthSkips else nil
+	if type(value) ~= "number" or value ~= value or value < 0 or value == math.huge then
+		return 0
+	end
+	return math.floor(value)
+end
+
+function MonetizationService.getRebirthSkips(player: Player): number
+	if not isPlayer(player) then
+		return 0
+	end
+	return readRebirthSkips(Data.getProfile(player))
+end
+
+--- Verbraucht einen Rebirth-Skip. Wartet nie (Data.update). RebirthService ruft das im selben Schritt wie
+--- Data.rebirth auf. Rückgabe: true = verbraucht.
+function MonetizationService.useRebirthSkip(player: Player): boolean
+	if not isPlayer(player) then
+		return false
+	end
+	local ok, used = Data.update(player, function(profile: any): boolean
+		local count = readRebirthSkips(profile)
+		if count <= 0 then
+			return false
+		end
+		profile.extra.Shop.rebirthSkips = count - 1
+		return true
+	end)
+	return ok == true and used == true
+end
+
 ---------------------------------------------------------------------------
 -- Wirkungen anwenden (idempotent: Zielwert berechnen und setzen, nie aufaddieren)
 ---------------------------------------------------------------------------
@@ -301,22 +412,87 @@ local function isAvailable(entry: any): boolean
 	return entry.id ~= 0 or (isStudioTest() and Monetization.studioTest.simulatePurchases == true)
 end
 
+--- Shop-Ausbau 08.12.2026: Faktor einer Trank-ID (Luck.potionTiers / Luck.potion), 1 = unbekannt.
+local function potionMultiplier(potionId: any): number
+	for _, tier in Luck.potionTiers do
+		if tier.id == potionId then
+			return tier.multiplier
+		end
+	end
+	if potionId == Luck.potion.id then
+		return Luck.potion.multiplier
+	end
+	return 1
+end
+
+--- Shop-Ausbau 08.12.2026: Warum ein Produkt gerade nicht kaufbar ist (Server prüft dasselbe in
+--- onRequestPurchase). Rückgabe: (Code, fertiger Text, availableAt) oder nil.
+local function blockedReason(player: Player, product: any): (string?, string?, number?)
+	local grant = product.grant
+	if type(grant) ~= "table" then
+		return nil, nil, nil
+	end
+	if grant.kind == "serverLuck" then
+		local ok, code, text = Boosts.checkServerLuck(grant.tier)
+		if not ok then
+			return code, text, nil
+		end
+	elseif grant.kind == "meteorNuke" then
+		local ok, code, text, availableAt = Boosts.checkNuke()
+		if not ok then
+			return code, text, availableAt
+		end
+	elseif grant.kind == "rebirthSkip" then
+		local maxStock = math.max(math.floor(tonumber(Monetization.rebirthSkip.maxStock) or 10), 1)
+		local count = MonetizationService.getRebirthSkips(player)
+		if count + math.max(math.floor(tonumber(grant.count) or 1), 1) > maxStock then
+			return "rebirthSkipFull", Monetization.fill(Monetization.texts.rebirthSkipFull, { count = count }), nil
+		end
+	end
+	return nil, nil, nil
+end
+
 local function buildStatus(player: Player): { [string]: any }
 	local state = states[player]
 	local gamepasses = {}
 	for _, pass in Monetization.gamepasses do
+		local owned = MonetizationService.ownsPass(player, pass.key)
 		table.insert(gamepasses, {
 			key = pass.key,
 			displayName = pass.displayName,
 			description = pass.description,
 			priceRobux = pass.priceRobux,
-			owned = MonetizationService.ownsPass(player, pass.key),
+			owned = owned,
+			-- Shop-Ausbau 08.12.2026: Kauf-Ereignis da, Roblox-Bestätigung fehlt (Pass wirkt erst danach)
+			pending = owned and pass.needsConfirmation == true and not ownsConfirmed(player, pass.key),
 			available = isAvailable(pass),
 			showsOdds = Monetization.oddsEffects[pass.key] ~= nil,
+			tab = pass.tab,
+			order = pass.order,
+			needsConfirmation = pass.needsConfirmation == true,
 		})
 	end
 	local products = {}
 	for _, product in Monetization.products do
+		local grant = if type(product.grant) == "table" then product.grant else nil
+		local grantKind = if grant then grant.kind else nil
+		local multiplier: number? = nil
+		local seconds: number? = nil
+		if grantKind == "potion" then
+			multiplier = potionMultiplier(grant.potionId)
+			seconds = grant.seconds
+		elseif grantKind == "maxLuck" then
+			multiplier = Luck.maxLuck.multiplier
+			seconds = grant.seconds
+		elseif grantKind == "serverLuck" then
+			local tier = Monetization.serverLuck.tiers[grant.tier]
+			multiplier = if tier then tier.multiplier else nil
+			seconds = if tier then tier.seconds else nil
+		elseif grantKind == "meteorNuke" then
+			multiplier = Monetization.meteorNuke.afterglow.multiplier
+			seconds = Monetization.meteorNuke.afterglow.seconds
+		end
+		local blockedCode, blockedText, availableAt = blockedReason(player, product)
 		table.insert(products, {
 			key = product.key,
 			displayName = product.displayName,
@@ -328,12 +504,34 @@ local function buildStatus(player: Player): { [string]: any }
 			owned = if product.key == SEASON_PREMIUM_KEY
 				then MonetizationService.ownsPass(player, SEASON_PREMIUM_KEY)
 				else nil,
+			tab = product.tab,
+			order = product.order,
+			grantKind = grantKind,
+			multiplier = multiplier,
+			seconds = seconds,
+			blockedCode = blockedCode,
+			blockedText = blockedText,
+			availableAt = availableAt,
 		})
 	end
 
 	local potionId = MonetizationService.getLuckPotionId()
 	local profile = Data.getProfile(player)
 	local potion = profile and profile.potions[potionId]
+
+	-- Shop-Ausbau 08.12.2026: alle Glückstrank-Stufen und Max-Glück
+	local now = os.time()
+	local potions = {}
+	for _, tier in Luck.potionTiers do
+		local expiresAt = Data.getPotionExpiry(player, tier.id)
+		table.insert(potions, {
+			id = tier.id,
+			multiplier = tier.multiplier,
+			expiresAt = expiresAt,
+			active = expiresAt > now,
+		})
+	end
+	local maxLuckExpiresAt = Data.getPotionExpiry(player, Luck.maxLuck.id)
 
 	return {
 		ready = state ~= nil and state.ownershipLoaded,
@@ -351,6 +549,14 @@ local function buildStatus(player: Player): { [string]: any }
 			multiplier = Luck.potion.multiplier,
 		},
 		currencyName = Economy.currency.displayName,
+		potions = potions,
+		maxLuck = {
+			expiresAt = maxLuckExpiresAt,
+			active = maxLuckExpiresAt > now,
+			multiplier = Luck.maxLuck.multiplier,
+		},
+		rebirthSkips = MonetizationService.getRebirthSkips(player),
+		boosts = Boosts.build(player),
 	}
 end
 
@@ -420,13 +626,18 @@ local function markOwned(player: Player, key: string, confirmed: boolean)
 		return
 	end
 	local before = MonetizationService.ownsPass(player, key)
+	-- Shop-Ausbau 08.12.2026: Pässe mit needsConfirmation wirken erst nach der Bestätigung.
+	local effectBefore = MonetizationService.hasPassEffect(player, key)
 	state.owned[key] = true
 	if confirmed then
 		state.checked[key] = true
 		state.confirmed[key] = true
 	end
 	MonetizationService.refreshEffects(player)
-	if not before and MonetizationService.ownsPass(player, key) then
+	if
+		(not before and MonetizationService.ownsPass(player, key))
+		or (not effectBefore and MonetizationService.hasPassEffect(player, key))
+	then
 		MonetizationService.PassChanged:Fire(player, key)
 	end
 	pushStatus(player)
@@ -548,6 +759,15 @@ local function verifyPurchase(player: Player, state: PlayerState, pass: any)
 		end
 		if definitive and owned then
 			markOwned(player, pass.key, true)
+			if pass.needsConfirmation == true then
+				-- Shop-Ausbau 08.12.2026: neue Pässe wirken erst jetzt.
+				sendPurchaseResult(player, {
+					key = pass.key,
+					kind = "gamepass",
+					success = true,
+					message = `{pass.displayName} ist jetzt aktiv!`,
+				})
+			end
 			return
 		end
 	end
@@ -603,7 +823,11 @@ local function onGamePassPurchaseFinished(player: any, gamePassId: any, wasPurch
 			key = pass.key,
 			kind = "gamepass",
 			success = true,
-			message = `Danke! {pass.displayName} ist jetzt aktiv.`,
+			-- Shop-Ausbau 08.12.2026: neue Pässe wirken erst nach der Roblox-Bestätigung (verifyPurchase).
+			message = if pass.needsConfirmation == true
+				then Monetization.fill(Monetization.texts.pendingConfirmation, { name = pass.displayName })
+				else `Danke! {pass.displayName} ist jetzt aktiv.`,
+			pending = pass.needsConfirmation == true,
 		})
 		return
 	end
@@ -664,6 +888,95 @@ end
 	Rückgabe nil: Produkt kann gerade nicht vergeben werden (z. B. Saison-Pass-Dienst fehlt).
 ]]
 local function makeGrant(player: Player, product: any, info: { message: string }): (() -> boolean)?
+	-- Shop-Ausbau 08.12.2026: Wirkung aus Config (product.grant). Alles hier wartet NIE.
+	local grant = if type(product.grant) == "table" then product.grant else nil
+	local kind = if grant then grant.kind else nil
+
+	if kind == "potion" then
+		local potionId = grant.potionId
+		local seconds = math.floor(tonumber(grant.seconds) or 0)
+		if type(potionId) ~= "string" or seconds <= 0 then
+			return nil
+		end
+		local multiplier = potionMultiplier(potionId)
+		return function(): boolean
+			-- addPotionTime hängt an eine laufende Wirkung an (Zeit addiert sich).
+			local expiresAt = Data.addPotionTime(player, potionId, seconds)
+			info.message =
+				`Glückstrank {Luck.formatMultiplier(multiplier)} aktiv! Er wirkt {math.floor(seconds / 60)} Minuten länger. Von mehreren Trank-Stufen zählt die höchste.`
+			return type(expiresAt) == "number"
+		end
+	end
+
+	if kind == "maxLuck" then
+		local seconds = math.floor(tonumber(grant.seconds) or 0)
+		if seconds <= 0 then
+			return nil
+		end
+		return function(): boolean
+			local expiresAt = Data.addPotionTime(player, Luck.maxLuck.id, seconds)
+			info.message =
+				`Max-Glück aktiv! {math.floor(seconds / 60)} Minuten lang zählt dein Sieg-Glück als voll, dazu {Luck.formatMultiplier(Luck.maxLuck.multiplier)}.`
+			return type(expiresAt) == "number"
+		end
+	end
+
+	if kind == "rebirthSkip" then
+		local count = math.max(math.floor(tonumber(grant.count) or 1), 1)
+		return function(): boolean
+			-- Bezahlt ist bezahlt: der Deckel maxStock wirkt nur vor dem Kauf-Fenster (onRequestPurchase).
+			local ok, total = Data.update(player, function(profile: any): number
+				local shop = profile.extra.Shop
+				if type(shop) ~= "table" then
+					shop = {}
+					profile.extra.Shop = shop
+				end
+				local current = readRebirthSkips(profile)
+				shop.rebirthSkips = current + count
+				return shop.rebirthSkips
+			end)
+			info.message = `Rebirth ohne Fossilien gutgeschrieben! Du hast jetzt {tostring(total)}.`
+			return ok == true
+		end
+	end
+
+	if kind == "serverLuck" then
+		local tier = grant.tier
+		local def = Monetization.serverLuck.tiers[tier]
+		if def == nil then
+			return nil
+		end
+		return function(): boolean
+			local ok = Boosts.grantServerLuck(player, tier)
+			info.message =
+				`Danke! Server-Glück {Luck.formatMultiplier(def.multiplier)} läuft für alle in diesem Server. {Monetization.texts.serverEndsNote}`
+			return ok == true
+		end
+	end
+
+	if kind == "meteorNuke" then
+		local cfg = Monetization.meteorNuke
+		local seconds = math.max(math.floor(tonumber(cfg.buyerMaxLuckSeconds) or 0), 0)
+		return function(): boolean
+			-- Zuerst prüfen, dann ändern: ist die Schlange voll, bleibt der Kauf offen (nichts halb gutgeschrieben).
+			-- STUDIO-TEST: Meteor-Kauf im Studio-Test: kein "grant hat gewartet" im Log, Trophäe + Max-Glück genau einmal.
+			if not Boosts.canQueueNuke() then
+				return false
+			end
+			local readyNow = Boosts.checkNuke()
+			local queued = not readyNow
+			if seconds > 0 then
+				Data.addPotionTime(player, Luck.maxLuck.id, seconds)
+			end
+			if type(cfg.trophyId) == "string" then
+				Data.grantTrophy(player, cfg.trophyId)
+			end
+			local ok = Boosts.grantNuke(player)
+			info.message = `Meteor {if queued then "bestellt: er schlägt nach der Abklingzeit ein" else "unterwegs"}! Du hast {math.floor(seconds / 60)} Min. Max-Glück und die Trophäe "{cfg.trophyName}".`
+			return ok == true
+		end
+	end
+
 	if product.key == "LuckPotion30" then
 		local potionId = MonetizationService.getLuckPotionId()
 		local seconds = math.floor(Luck.potion.durationSeconds)
@@ -736,6 +1049,11 @@ local function processPurchase(player: Player, product: any, purchaseId: string)
 	if granted and not alreadyDone then
 		sendPurchaseResult(player, { key = product.key, kind = "product", success = true, message = info.message })
 		pushStatus(player)
+		-- Shop-Ausbau 08.12.2026: Glück sofort neu schicken (Trank, Max-Glück, Server-Glück)
+		local drawService = getService("DrawService")
+		if drawService and type(drawService.refreshPlayer) == "function" then
+			pcall(drawService.refreshPlayer, player)
+		end
 	end
 	return granted == true
 end
@@ -774,7 +1092,8 @@ end
 ---------------------------------------------------------------------------
 
 --- fast-paced 07.12.2026: Gratis-Zeit-Boost "2× Glück" aus den Spielzeit-Belohnungen (Trank-Eintrag
---- Config/PlaytimeRewards.boostPotionPrefix .. "Luck2x"). Wirkt wie der Gamepass, stapelt nicht mit ihm.
+--- Config/PlaytimeRewards.boostPotionPrefix .. "Luck2x"). Shop-Ausbau 08.12.2026 (multiplikativ): eigener
+--- Faktor Luck.playtimeBoostMultiplier, stapelt mit dem Gamepass.
 --- pcall-sicher: fehlt Config/PlaytimeRewards oder ist "Luck2x" nicht erlaubt, gibt es keinen Boost.
 local function hasLuckBoost(player: Player): boolean
 	local ok, active = pcall(function(): boolean
@@ -794,50 +1113,135 @@ local function hasLuckBoost(player: Player): boolean
 	return ok and active == true
 end
 
---- Gesamtglück jetzt: vom Ziehen (Agent 15), sonst Ersatzrechnung mit Luck.compute.
-local function getCurrentLuck(player: Player): number
+function MonetizationService.isLuckPassBoostActive(player: Player): boolean
+	return isPlayer(player) and hasLuckBoost(player)
+end
+
+--[[
+	Shop-Ausbau 08.12.2026: Eingaben für Luck.compute (gleiche wie beim Ziehen). Vom Ziehen
+	(DrawService.getLuckInputs, mit Begleiter-Glück), sonst Ersatz aus dem Profil. Kann warten.
+]]
+local function getLuckInputs(player: Player): { [string]: any }
 	local drawService = getService("DrawService")
-	if drawService and type(drawService.getTotalLuck) == "function" then
-		local ok, value = pcall(drawService.getTotalLuck, player)
-		if ok and type(value) == "number" and value == value and value > 0 and value < math.huge then
-			return value
+	if drawService and type(drawService.getLuckInputs) == "function" then
+		local ok, inputs = pcall(drawService.getLuckInputs, player)
+		if ok and type(inputs) == "table" then
+			return inputs
 		end
 	end
 	local profile = Data.getProfile(player)
-	if profile then
-		local ok, breakdown = pcall(Luck.compute, {
-			totalWins = profile.battle.luckWins,
-			-- Rebirth 07.12.2026: Faktor und Deckel der aktuellen Stufe
-			rebirths = if type(profile.rebirth) == "table" then profile.rebirth.count else 0,
-			streak = profile.battle.winStreak,
-			-- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
-			hasLuckGamepass = MonetizationService.ownsPass(player, "Luck2x") or hasLuckBoost(player),
-			potionActive = MonetizationService.isLuckPotionActive(player),
-		})
-		if ok and type(breakdown) == "table" and type(breakdown.total) == "number" then
-			return breakdown.total
-		end
+	local now = os.time()
+	local expiries: { [string]: number } = {}
+	for _, id in Luck.getLuckPotionIds() do
+		expiries[id] = Data.getPotionExpiry(player, id)
+	end
+	local potionFactor = Luck.getPotionTier(expiries, now)
+	local serverFactor = MonetizationService.getServerLuck(player)
+	return {
+		totalWins = if profile then profile.battle.luckWins else 0,
+		-- Rebirth 07.12.2026: Faktor und Deckel der aktuellen Stufe
+		rebirths = if profile and type(profile.rebirth) == "table" then profile.rebirth.count else 0,
+		streak = if profile then profile.battle.winStreak else 0,
+		gamepassMultiplier = Luck.getGamepassMultiplier(MonetizationService.getLuckPasses(player)),
+		playtimeBoostActive = hasLuckBoost(player),
+		potionMultiplier = potionFactor,
+		maxLuckActive = (expiries[Luck.maxLuck.id] or 0) > now,
+		serverMultiplier = serverFactor,
+	}
+end
+
+local function computeLuck(inputs: { [string]: any }): number
+	local ok, breakdown = pcall(Luck.compute, inputs)
+	if ok and type(breakdown) == "table" and type(breakdown.total) == "number" then
+		return breakdown.total
 	end
 	return Luck.baseLuck
 end
 
+--- Kopie der Eingaben mit Änderungen.
+local function withInputs(inputs: { [string]: any }, changes: { [string]: any }): { [string]: any }
+	local copy = table.clone(inputs)
+	for k, v in changes do
+		copy[k] = v
+	end
+	return copy
+end
+
+--[[
+	Shop-Ausbau 08.12.2026: Chancen jetzt und MIT dem gekauften Effekt, beides über Luck.compute (alle Faktoren
+	multipliziert, Deckel aus Luck.stacking). Innerhalb einer Art zählt die höchste Stufe.
+]]
 local function buildOdds(player: Player, key: string): { [string]: any }?
 	local effect = Monetization.oddsEffects[key]
 	if effect == nil then
 		return nil
 	end
-	local entry = Monetization.gamepassByKey[key] or Monetization.productByKey[key]
-	-- fast-paced 07.12.2026: der Zeit-Boost "2× Glück" zählt wie der Gamepass (er steckt schon im
-	-- Gesamtglück von DrawService); luckBoostOnly = Boost ohne echten Besitz (eigener Hinweistext).
-	local ownsLuck = MonetizationService.ownsPass(player, "Luck2x")
-	local luckBoost = hasLuckBoost(player)
-	return Odds.build(key, effect, {
+	local pass = Monetization.gamepassByKey[key]
+	local product = Monetization.productByKey[key]
+	local entry = pass or product
+	local grant = if product and type(product.grant) == "table" then product.grant else nil
+	local inputs = getLuckInputs(player)
+	local currentLuck = computeLuck(inputs)
+	local now = os.time()
+
+	local info: { [string]: any } = {
 		displayName = if entry then entry.displayName else key,
-		currentLuck = getCurrentLuck(player),
-		hasLuckGamepass = ownsLuck or luckBoost,
-		luckBoostOnly = luckBoost and not ownsLuck,
-		potionActive = MonetizationService.isLuckPotionActive(player),
-	})
+		currentLuck = currentLuck,
+		potionActive = (tonumber(inputs.potionMultiplier) or 1) > 1,
+		luckBoostOnly = false,
+	}
+
+	if effect == "luckGamepass" then
+		local multiplier = Luck.gamepassMultipliers[key] or Luck.gamepassMultiplier
+		local current = tonumber(inputs.gamepassMultiplier) or 1
+		info.multiplier = multiplier
+		info.hasLuckGamepass = current >= multiplier
+		info.alreadyActive = current >= multiplier
+		info.withLuck = computeLuck(withInputs(inputs, { gamepassMultiplier = math.max(current, multiplier) }))
+	elseif effect == "luckPotion" then
+		local potionId = if grant then grant.potionId else Luck.potion.id
+		local multiplier = potionMultiplier(potionId)
+		local current = tonumber(inputs.potionMultiplier) or 1
+		info.multiplier = multiplier
+		info.minutes = math.floor((tonumber(grant and grant.seconds) or Luck.potion.durationSeconds) / 60)
+		info.alreadyActive = Data.getPotionExpiry(player, potionId) > now
+		info.higherActive = current > multiplier
+		info.withLuck = computeLuck(withInputs(inputs, { potionMultiplier = math.max(current, multiplier) }))
+	elseif effect == "maxLuck" then
+		info.multiplier = Luck.maxLuck.multiplier
+		info.minutes = math.floor((tonumber(grant and grant.seconds) or 600) / 60)
+		info.alreadyActive = inputs.maxLuckActive == true
+		info.withLuck = computeLuck(withInputs(inputs, { maxLuckActive = true }))
+	elseif effect == "serverLuck" then
+		local tier = if grant then Monetization.serverLuck.tiers[grant.tier] else nil
+		local multiplier = if tier then tier.multiplier else 1
+		local current = tonumber(inputs.serverMultiplier) or 1
+		info.multiplier = multiplier
+		info.minutes = math.floor((if tier then tier.seconds else 0) / 60)
+		info.higherActive = current > multiplier
+		info.withLuck = computeLuck(withInputs(inputs, { serverMultiplier = math.max(current, multiplier) }))
+	elseif effect == "meteorNuke" then
+		local cfg = Monetization.meteorNuke
+		info.multiplier = cfg.afterglow.multiplier
+		info.minutes = math.floor((tonumber(cfg.buyerMaxLuckSeconds) or 0) / 60)
+		info.afterglowMinutes = math.floor((tonumber(cfg.afterglow.seconds) or 0) / 60)
+		info.trophyName = cfg.trophyName
+		-- Käufer: Max-Glück, kein "Nach dem Einschlag" (gilt nur für die anderen).
+		info.withLuck = computeLuck(withInputs(inputs, { maxLuckActive = true }))
+	elseif effect == "seasonPass" then
+		info.withLuck = computeLuck(withInputs(inputs, {
+			potionMultiplier = math.max(tonumber(inputs.potionMultiplier) or 1, Luck.potion.multiplier),
+		}))
+	elseif effect == "playtime" then
+		local playtime = getService("PlaytimeService")
+		if playtime and type(playtime.getOddsLines) == "function" then
+			local ok, lines = pcall(playtime.getOddsLines, player)
+			if ok and type(lines) == "table" then
+				info.lines = lines
+			end
+		end
+	end
+	return Odds.build(key, effect, info :: any)
 end
 
 ---------------------------------------------------------------------------
@@ -917,7 +1321,17 @@ local function onRequestPurchase(player: Player, key: any): { [string]: any }
 	end
 
 	if pass and MonetizationService.ownsPass(player, key) then
+		if pass.needsConfirmation == true and not ownsConfirmed(player, key) then
+			return reply(false, "alreadyOwned", Monetization.fill(Monetization.texts.pendingConfirmation, { name = pass.displayName }))
+		end
 		return reply(false, "alreadyOwned", "Das besitzt du schon.")
+	end
+	-- Shop-Ausbau 08.12.2026: schwächerer Glück-Pass bringt nichts, wenn ein stärkerer wirkt (es zählt der höchste).
+	if pass and Luck.gamepassMultipliers[key] ~= nil then
+		local current = Luck.getGamepassMultiplier(MonetizationService.getLuckPasses(player))
+		if current >= Luck.gamepassMultipliers[key] then
+			return reply(false, "alreadyOwned", "Du hast schon einen gleich starken oder stärkeren Glück-Pass.")
+		end
 	end
 	if product then
 		if not Data.isLoaded(player) then
@@ -925,6 +1339,11 @@ local function onRequestPurchase(player: Player, key: any): { [string]: any }
 		end
 		if key == SEASON_PREMIUM_KEY and MonetizationService.ownsPass(player, SEASON_PREMIUM_KEY) then
 			return reply(false, "alreadyOwned", "Du hast Premium in dieser Saison schon.")
+		end
+		-- Shop-Ausbau 08.12.2026: Server-Glück-Deckel, Nuke-Abklingzeit, Rebirth-Skip-Vorrat (Server prüft).
+		local blockedCode, blockedText, availableAt = blockedReason(player, product)
+		if blockedCode ~= nil then
+			return reply(false, blockedCode, blockedText or "Gerade nicht kaufbar.", { availableAt = availableAt })
 		end
 	end
 
@@ -1075,6 +1494,29 @@ function MonetizationService:Init()
 	remotes.StatusChanged = Net.event(SYSTEM, "StatusChanged")
 	remotes.PurchaseResult = Net.event(SYSTEM, "PurchaseResult")
 
+	-- Shop-Ausbau 08.12.2026: Server-Boosts (Remotes Boosts, GetBoosts, Announcement, MeteorStrike; nur Anzeige)
+	Boosts.init({
+		Net = Net,
+		studioCooldownSeconds = function(): number?
+			if isStudioTest() then
+				local value = Monetization.studioTest.nukeCooldownSeconds
+				return if type(value) == "number" then value else nil
+			end
+			return nil
+		end,
+		onChanged = function()
+			local drawService = getService("DrawService")
+			for _, player in Players:GetPlayers() do
+				if states[player] ~= nil then
+					pushStatus(player)
+				end
+				if drawService and type(drawService.refreshPlayer) == "function" then
+					pcall(drawService.refreshPlayer, player)
+				end
+			end
+		end,
+	})
+
 	remotes.RequestPurchase.OnServerInvoke = safeHandler("RequestPurchase", onRequestPurchase)
 	remotes.GetOddsForPurchase.OnServerInvoke = safeHandler("GetOddsForPurchase", onGetOdds)
 	remotes.GetStatus.OnServerInvoke = safeHandler("GetStatus", onGetStatus)
@@ -1101,6 +1543,7 @@ function MonetizationService:Start()
 
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	Boosts.start() -- Shop-Ausbau 08.12.2026
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)
 	end

@@ -102,8 +102,12 @@ Der Server schickt `State` bei jeder Änderung (AFK an/aus, Stufe bereit, Tagesw
 - Die lokale Funktion `hasPassOrBoost(player, key)` in DrawService ersetzt `ownsPass` überall, wo `Luck2x` oder `FastOpen` das Ziehen,
   das Glück oder `Draw.State` beeinflusst. Der Boost wird direkt aus dem Profil gelesen, nie aus dem
   30-s-Gamepass-Cache.
-- **Kein Stapeln:** Gamepass und Boost zusammen wirken wie der Gamepass allein (einmal 2×). Die Meldung sagt dann
-  "Gamepass schon aktiv".
+- **Stapeln (seit Shop-Ausbau 08.12.2026, Designer-Vorgabe multiplikativ):** "2× Glück" gratis ist ein eigener
+  Faktor (`Luck.playtimeBoostMultiplier`) und multipliziert sich mit dem Glück-Pass (2× oder 3×). "Schnell ziehen"
+  stapelt weiter nicht: mit Gamepass sagt die Meldung "Gamepass schon aktiv".
+- **Gamepass "Spielzeit-Belohnungen ×2"** (`PlaytimeDouble`, nur bestätigter Besitz): jede Belohnung doppelt
+  (2 Dinos, doppelte Trank-/Boost-Zeit, doppelte Fossilien). Passt nur ein Dino ins Inventar, kommt der zweite ins
+  Abhol-Fach. `State.rewardMultiplier` zeigt den Faktor.
 - Beginn: PlaytimeService ruft `DrawService.refreshPlayer(player)` (verzögert geladen, in pcall). Ablauf: die
   Glück-Prüfschleife von DrawService (`Draw.luckUpdateIntervalSeconds`, 2 s) merkt die Änderung und schickt
   `Draw.LuckUpdate` und `Draw.State` neu.

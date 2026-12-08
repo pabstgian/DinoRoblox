@@ -26,6 +26,7 @@ local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Conf
 local RebirthConfig = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
 local LuckConfig = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
 local WorldLock = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
+local BoostInfo = require(script.Parent:WaitForChild("BoostInfo") :: ModuleScript) -- Shop-Ausbau 08.12.2026
 
 -- Offene Werte (Standard, leicht änderbar)
 local SETTINGS = {
@@ -196,10 +197,53 @@ function Hud.new(ctx)
 	slotsLabel.Text = "– Dinos"
 
 	Kit.tooltip(currencyPill, "Deine Zweitwährung. Tippen öffnet den Shop.")
-	Kit.tooltip(luckPill, "Dein Glück beim Ziehen. Es erhöht nur die Chance auf seltene Dinos.")
+	-- Shop-Ausbau 08.12.2026: Tooltip zeigt die wirkenden Glück-Faktoren einzeln (Reihenfolge `order` der
+	-- Aufschlüsselung bzw. Luck.stacking.order) und den Hinweis, wenn der Boost-Deckel griff.
+	local LUCK_FACTOR_NAMES = {
+		streak = "Serie",
+		rebirth = "Rebirth",
+		gamepass = "Glück-Pass",
+		playtimeBoost = "2× Glück gratis",
+		potion = "Glückstrank",
+		maxLuck = "Max-Glück",
+		server = "Server-Glück",
+		event = "Event",
+	}
+	local function luckTooltip(): string
+		local lines = {
+			"Dein Glück beim Ziehen. Es erhöht nur die Chance auf seltene Dinos. Alle Faktoren werden multipliziert.",
+		}
+		local luck = State.get("luck")
+		if type(luck) ~= "table" then
+			return lines[1]
+		end
+		-- Shop-Ausbau 08.12.2026 (multiplikativ): Grundglück, danach alle Faktoren
+		if tonumber(luck.additive) then
+			table.insert(lines, `Grundglück (Basis + Siege + Begleiter): {LuckConfig.formatLuck(tonumber(luck.additive))}`)
+		end
+		local stacking = if type(LuckConfig.stacking) == "table" then LuckConfig.stacking else {}
+		local order = if type(luck.order) == "table" then luck.order else stacking.order
+		for _, factor in (if type(order) == "table" then order else {}) do
+			local name = LUCK_FACTOR_NAMES[factor]
+			local value = tonumber(luck[factor])
+			if name and value and value > 1 then
+				if factor == "server" then
+					name = if luck.serverSource == "afterglow" then BoostInfo.text("afterglowLabel") else BoostInfo.text("serverLuckLabel")
+				elseif factor == "playtimeBoost" then
+					name = BoostInfo.text("luckBoostLabel")
+				end
+				table.insert(lines, `{name}: {BoostInfo.mult(value)}`)
+			end
+		end
+		if BoostInfo.capped() then
+			table.insert(lines, BoostInfo.cappedText())
+		end
+		return table.concat(lines, "\n")
+	end
+	Kit.tooltip(luckPill, luckTooltip)
 	Kit.tooltip(slotsPill, "Belegte und freie Plätze im Inventar.")
 	Kit.tooltip(potionPill, "Restzeit des Glückstranks.")
-	Kit.tooltip(rebirthPill, "Deine Rebirths und der Rebirth-Faktor auf Glück aus Siegen und Begleitern. Tippen öffnet das Rebirth-Fenster.")
+	Kit.tooltip(rebirthPill, "Deine Rebirths und der Rebirth-Faktor (multipliziert dein Glück). Tippen öffnet das Rebirth-Fenster.")
 
 	local function refreshCurrency()
 		local amount, name = State.getCurrency()
