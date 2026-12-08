@@ -43,6 +43,13 @@ Aufruf (aus dem Projektordner):
     python -I tools/sim/progression.py --companion-cap 1000   # Sensitivität Pet-Glück-Deckel (früher Begleiter, seit Welle A 0)
     python -I tools/sim/progression.py --draw-share 0.7       # mehr Ziehen, weniger Kämpfen
     python -I tools/sim/progression.py --no-playtime          # ohne Spielzeit-Belohnungen
+    python -I tools/sim/progression.py --traits best          # Rebirth-Läufe mit "beste Wahl" (Standard: Zufall)
+
+Welle D 08.12.2026: Rebirth-Traits (Config/Traits.luau). In Rebirth-Läufen wählt der Spieler bei jedem Rebirth 1 von 3 Karten
+(Angebot exakt wie Traits.rollOffer aufgezählt, Stapel als Erwartungswert). Im Modell wirken Fossilien pro Sieg, XP,
+Pet-Münzen, Fusions- und Pack-Rabatt sowie die Chancen auf Legendär/Mythisch/Secret und Gold/Shadow; Kampf-Traits nicht
+(feste Siegquote). Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026): beim Beitritt Pet-Rate beim Verlassen ×
+min(Offline-Zeit, Economy.coins.petIncome.offlineMaxSeconds).
 """
 
 from __future__ import annotations
@@ -101,6 +108,16 @@ ASSUMPTIONS = {
     "buy_packs": False,
     "pack_target_share": 0.25,
     "pack_max_per_minute": 6,
+    # Welle D 08.12.2026 (Rebirth-Traits): Wahl beim Rebirth. "random" = Zufall (eine der 3 Karten, gleich wahrscheinlich),
+    # "best" = beste Wahl nach trait_priority, "off" = ohne Traits. Gilt nur in Rebirth-Läufen. Erwartungswerte: Stapel
+    # sind Bruchteile (Wahrscheinlichkeit, dass der Trait gewählt wird).
+    "traits": "random",
+    # "Beste Wahl": Reihenfolge der Traits, die im Modell wirken. Kampf-Traits ändern die Siegquote im Modell nicht
+    # (feste Siegquote); was nicht in der Liste steht, kommt danach.
+    "trait_priority": [
+        "FossilsPerWin", "LuckSecret", "LuckMythic", "LuckLegendary", "XpBoost", "PetCoins", "FusionDiscount",
+        "LuckGold", "LuckShadow", "PackDiscount",
+    ],
 }
 
 # Mega fast-paced 08.12.2026: Momentaufnahmen in Spielstunden ("Was hat man nach ...").
@@ -252,6 +269,11 @@ class Game:
             self.pet_max_level_factor = float(pi.get("maxLevelFactor") or 0)
             pet_variant = pi.get("variantMultiplier") or {}
             self.pet_variant_mult = sum(self.variant_q[v] * float(pet_variant.get(v, 1)) for v in self.variant_q)
+            # Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026): Rate beim Verlassen × min(offline, offlineMaxSeconds)
+            self.pet_offline_enabled = bool(pi.get("offlineEnabled"))
+            self.pet_offline_max_s = max(float(pi.get("offlineMaxSeconds") or 0), 0.0)
+            self.pet_offline_factor = max(float(pi.get("offlineFactor") or 0), 0.0)
+            self.pet_offline_cap = max(float(pi.get("offlineCap") or 0), 0.0)
         else:
             self.sell_price = E["sellPrice"]
             sell_variant = E.get("variantSellMultiplier") or {}
@@ -262,6 +284,8 @@ class Game:
             self.pet_per_level = 0.0
             self.pet_max_level_factor = 0.0
             self.pet_variant_mult = 1.0
+            self.pet_offline_enabled = False
+            self.pet_offline_max_s = self.pet_offline_factor = self.pet_offline_cap = 0.0
         self.variant_sell_mult = sum(self.variant_q[v] * float(sell_variant.get(v, 1)) for v in self.variant_q)
 
         # Dinos, Pools
@@ -366,6 +390,19 @@ class Game:
             else:
                 self.fossil_packs.append(p)
         self.coin_packs.sort(key=lambda p: p.get("tier") or 0)
+        # Welle D 08.12.2026: Rebirth-Traits (Config/Traits.luau)
+        TR = cfg.get("traits") or {}
+        self.traits_enabled = bool(TR.get("enabled")) and bool(TR.get("list"))
+        self.trait_offer_size = max(int(TR.get("offerSize") or 0), 1)
+        self.trait_tier_weights = {k: float(v) for k, v in (TR.get("tierWeights") or {}).items()}
+        self.trait_tier_order = list(TR.get("tierOrder") or [])
+        self.trait_caps = TR.get("caps") or {}
+        self.trait_by_id = {d["id"]: d for d in TR.get("list") or []}
+        self.trait_offerable = [
+            d for d in TR.get("list") or []
+            if d.get("offer") and self.trait_tier_weights.get(d["tier"], 0) > 0 and float(d.get("weight") or 0) > 0
+        ]
+        self._trait_cache = {}
         self.pack_pool = {}  # Pack-ID -> Seltenheit -> [ids] (nur Münzen-Packs mit maxStage)
         for p in self.coin_packs:
             last = p.get("maxStage")
@@ -405,6 +442,126 @@ class Game:
             s = self.max_non_common
         res["Common"] = max(1 - s, 0.0)
         return res
+
+    # --- Rebirth-Traits (Welle D 08.12.2026) -------------------------------------
+    def trait_capped(self, tid: str, stacks: float) -> bool:
+        """Wie Traits.isCapped. "Species" (Dino-Boni) gilt als nie voll (viele Arten)."""
+        d = self.trait_by_id.get(tid)
+        if d is None:
+            return True
+        if tid == "Species":
+            return False
+        value = float(d.get("value") or 0)
+        return value <= 0 or stacks * value >= float(d.get("max") or 0) - 1e-9
+
+    def trait_pick_probs(self, stacks: dict, mode: str, priority: list) -> dict:
+        """Wahrscheinlichkeit je Trait, beim nächsten Rebirth gewählt zu werden. Angebot wie Traits.rollOffer (Karte für
+        Karte: Seltenheit nach tierWeights unter den Seltenheiten mit Kandidaten, dann Trait nach weight; ohne Doppelte,
+        ohne Traits am Deckel), exakt aufgezählt. mode "random": jede Karte gleich wahrscheinlich; "best": erste nach priority."""
+        capped = frozenset(d["id"] for d in self.trait_offerable if self.trait_capped(d["id"], stacks.get(d["id"], 0.0)))
+        key = (mode, capped, tuple(priority))
+        if key in self._trait_cache:
+            return self._trait_cache[key]
+        rank = {tid: i for i, tid in enumerate(priority)}
+        result: dict = {}
+
+        def card_dist(taken: set) -> dict:
+            by_tier: dict = {}
+            for d in self.trait_offerable:
+                tid = d["id"]
+                if tid in capped or (tid in taken and tid != "Species"):
+                    continue
+                by_tier.setdefault(d["tier"], []).append(d)
+            total = sum(self.trait_tier_weights[t] for t in self.trait_tier_order if t in by_tier)
+            out: dict = {}
+            if total <= 0:
+                return out
+            for t in self.trait_tier_order:
+                if t not in by_tier:
+                    continue
+                pt = self.trait_tier_weights[t] / total
+                ws = sum(float(d["weight"]) for d in by_tier[t])
+                for d in by_tier[t]:
+                    out[d["id"]] = out.get(d["id"], 0.0) + pt * float(d["weight"]) / ws
+            return out
+
+        def finish(offer: list, prob: float):
+            if not offer or prob <= 0:
+                return
+            if mode == "best":
+                choice = min(offer, key=lambda t: rank.get(t, len(rank)))
+                result[choice] = result.get(choice, 0.0) + prob
+            else:
+                for t in offer:
+                    result[t] = result.get(t, 0.0) + prob / len(offer)
+
+        def walk(offer: list, prob: float):
+            if len(offer) >= self.trait_offer_size:
+                finish(offer, prob)
+                return
+            dist = card_dist(set(offer))
+            if not dist:
+                finish(offer, prob)
+                return
+            for tid, p in dist.items():
+                walk(offer + [tid], prob * p)
+
+        walk([], 1.0)
+        self._trait_cache[key] = result
+        return result
+
+    def trait_bonuses(self, stacks: dict) -> dict:
+        """Wie Traits.getBonuses (nur Wirkungen, die das Modell kennt). Stapel als Erwartungswert (Bruchteile)."""
+        caps = self.trait_caps
+        b = {"rarity": {}, "variant": {}, "packDiscount": 0.0, "petCoins": 0.0, "fossilsPerWin": 0.0,
+             "fusionDiscount": 0.0, "xp": 0.0}
+        simple = {"packDiscount": "packDiscount", "petCoins": "petCoins", "fossilsPerWin": "fossilsPerWin",
+                  "fusionDiscount": "fusionDiscount", "xp": "xp"}
+        for tid, n in stacks.items():
+            d = self.trait_by_id.get(tid)
+            if d is None or n <= 0:
+                continue
+            v = min(n * float(d.get("value") or 0), float(d.get("max") or 0))
+            e = d.get("effect")
+            if e == "rarityChance" and d.get("rarity"):
+                r = d["rarity"]
+                b["rarity"][r] = min(b["rarity"].get(r, 0.0) + v, float(caps.get("chancePct", math.inf)))
+            elif e == "variantChance" and d.get("variant"):
+                vid = d["variant"]
+                b["variant"][vid] = min(b["variant"].get(vid, 0.0) + v, float(caps.get("chancePct", math.inf)))
+            elif e in simple:
+                b[e] = min(b[e] + v, float(caps.get(simple[e], math.inf)))
+        return b
+
+    @staticmethod
+    def apply_rarity_chances(probs: dict, bonus: dict) -> dict:
+        """Wie Traits.applyRarityChances: relativ nach dem Glück-Deckel, Gewöhnlich = Rest."""
+        if not bonus:
+            return probs
+        out = {r: p * (1 + max(bonus.get(r, 0.0), 0.0)) for r, p in probs.items() if r != "Common"}
+        s = sum(out.values())
+        if s > 1:
+            out = {r: p / s for r, p in out.items()}
+            s = 1.0
+        out["Common"] = max(1 - s, 0.0)
+        return out
+
+    def variant_probs(self, bonus: dict) -> dict:
+        """Wie Variants.getProbabilities(Traits.variantMultipliers): Variante × (1 + Bonus), höchstens ×10, None = Rest."""
+        out = {}
+        for v in self.cfg["variants"]:
+            if v.get("oneIn"):
+                out[v["id"]] = min(1 + max(bonus.get(v["id"], 0.0), 0.0), 10.0) / v["oneIn"]
+        out["None"] = max(1 - sum(out.values()), 0.0)
+        return out
+
+    @staticmethod
+    def discounted(price: float, discount: float) -> float:
+        """Wie Traits.discounted (Packs, Fusion): gerundet, Rabatt höchstens 90 %."""
+        d = min(max(discount, 0.0), 0.9)
+        if d <= 0:
+            return price
+        return max(math.floor(price * (1 - d) + 0.5), 0)
 
     # --- Rebirth und Welten (07.12.2026) ---------------------------------------
     def cap_for(self, rebirths: int) -> float:
@@ -651,6 +808,11 @@ class Result:
         self.pack_first = {}  # Pack-ID -> (Durchgang, Minuten seit Durchgangsbeginn, Spielstunden gesamt) erster Kauf
         self.packs_opened = {}  # Spielstunden (SNAP_HOURS) -> Packs insgesamt
         self.pack_coins_spent = 0.0
+        # Welle D 08.12.2026: Rebirth-Traits (Erwartungswerte) und Pet-Offline-Einkommen
+        self.trait_stacks = {}  # n -> erwartete Stapel je Trait nach dem n-ten Rebirth
+        self.trait_bonus = {}  # n -> Traits-Boni (Game.trait_bonuses) nach dem n-ten Rebirth
+        self.offline_coins = 0.0  # Münzen aus Pet-Offline-Einkommen insgesamt
+        self.offline_per_day = {}  # Tag -> Gutschrift beim Beitritt
 
 
 def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebirth: bool = False) -> Result:
@@ -714,6 +876,12 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
     fused_off = {hid: 0.0 for hid, _, _ in game.hybrids}
     rebirths = 0
     unlocked = game.start_unlocked()
+    # Welle D 08.12.2026: Rebirth-Traits (nur Rebirth-Läufe). Stapel als Erwartungswert, Boni zentral wie Traits.getBonuses.
+    trait_mode = a.get("traits", "off") if (rebirth and game.traits_enabled) else "off"
+    trait_priority = list(a.get("trait_priority") or [])
+    trait_stacks: dict = {}
+    tb = game.trait_bonuses(trait_stacks)
+    variant_q = dict(game.variant_q)
     # Mega fast-paced 08.12.2026: Glücks-Züge im Durchgang, Gratis-Dinos des Durchgangs (Seltenheiten)
     luck_draws = 0.0
     pass_gifts: list = []
@@ -826,7 +994,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
             room = possible[hid] - fused[hid]
             if room <= 1e-9:
                 continue
-            cost = game.hybrid_cost[hid]
+            cost = game.discounted(game.hybrid_cost[hid], tb["fusionDiscount"])  # Welle D: Trait "Fusions-Rabatt"
             # Rebirth-Läufe: Fossilien bis zum nächsten Rebirth-Preis sind reserviert.
             reserve = game.rebirth_price(rebirths) if rebirth and a["rebirth_reserve"] and game.rebirth_enabled else 0.0
             budget = max(fossils - reserve, 0.0)
@@ -884,8 +1052,20 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
         day_hazard = {r: 0.0 for r in game.rarities}
         day_vhazard = {v: 0.0 for v in vhazard}
         inc = {"battle": 0.0, "sell": 0.0, "pass": 0.0, "playtime": 0.0, "fusion": 0.0}
-        coin_inc = {"battle": 0.0, "sell": 0.0, "pet": 0.0}
+        coin_inc = {"battle": 0.0, "sell": 0.0, "pet": 0.0, "offline": 0.0}
         battles_today = 0.0
+        # Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026): beim Beitritt Pet-Rate beim Verlassen (Ende der letzten
+        # Sitzung) × min(Offline-Zeit, offlineMaxSeconds). Eine Sitzung pro Tag: offline = 24 Std. minus Sitzung.
+        if day > 1 and game.coins_enabled and game.pet_offline_enabled and pet_rate > 0:
+            away = max(24 * 60 - minutes_per_day, 0.0) * 60
+            credit = pet_rate * min(away, game.pet_offline_max_s) * game.pet_offline_factor
+            if game.pet_offline_cap > 0:
+                credit = min(credit, game.pet_offline_cap)
+            coins += credit
+            pass_income += credit
+            coin_inc["offline"] += credit
+            res.offline_coins += credit
+            res.offline_per_day[day] = credit
 
         for k in range(n_steps):
             t0 = k * step
@@ -922,6 +1102,9 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     pr = game.expected_probabilities(additive, mult, w)
                     for r in probs:
                         probs[r] += weight * pr[r]
+            # Welle D 08.12.2026: Traits "Glück auf Legendär/Mythisch/Secret" (relativ, nach dem Glück-Deckel)
+            if tb["rarity"]:
+                probs = game.apply_rarity_chances(probs, tb["rarity"])
 
             now_hours = play_hours + t0 / 60
             for r in game.rarities:
@@ -946,7 +1129,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     )
             for v in vhazard:
                 before = vhazard[v]
-                add = cards * game.variant_q[v]
+                add = cards * variant_q[v]  # Welle D: Traits "Glück auf Gold/Shadow"
                 vhazard[v] += add
                 day_vhazard[v] += add
                 if v not in res.first_variant_day and vhazard[v] >= LN2:
@@ -966,7 +1149,8 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                 res.luck_cap_when = (end_day, end_hours)
 
             # Fossilien
-            e_b = battles * fossils_per_battle
+            # Welle D 08.12.2026: Trait "Fossilien pro Sieg" (nur Siege, wie BattleService)
+            e_b = battles * (fossils_per_battle + w * game.eco["currencyPerWin"] * tb["fossilsPerWin"])
             e_s = cards * game.sell_value_per_card(probs, a["sell_up_to"], dup_share)
             # Münzen-Wirtschaft 08.12.2026: Verkauf bringt Münzen (keine Fossilien mehr); Kämpfe und Pets auch Münzen
             if game.coins_enabled:
@@ -982,18 +1166,21 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     # Welle B 08.12.2026: Pack-Käufe mit Münzen (Kaufregel in ASSUMPTIONS)
                     ref = a["pack_target_share"] * prev_pass_income
                     target = game.coin_packs[0]
+                    def coin_price(cp):  # Welle D: Trait "Pack-Rabatt"
+                        return game.discounted(game.pack_price(cp), tb["packDiscount"])
+
                     for cp in game.coin_packs:
-                        if game.pack_price(cp) <= ref:
+                        if coin_price(cp) <= ref:
                             target = cp
                     pack_allow = min(pack_allow + a["pack_max_per_minute"] * dt, a["pack_max_per_minute"] * 2)
                     # Glück beim Öffnen: Grundglück × Rebirth-Faktor × Gamepass (ohne Serie, Trank, Boost: vorsichtig)
                     luck_now = min(max(additive * factor * base_mult, 1.0), game.max_total)
-                    while pack_allow >= 1 and coins >= game.pack_price(target):
+                    while pack_allow >= 1 and coins >= coin_price(target):
                         best = target
                         for cp in game.coin_packs:
-                            if game.pack_price(cp) <= coins and game.pack_price(cp) >= game.pack_price(best):
+                            if coin_price(cp) <= coins and coin_price(cp) >= coin_price(best):
                                 best = cp
-                        price = game.pack_price(best)
+                        price = coin_price(best)
                         coins -= price
                         pack_allow -= 1
                         packs_total += 1
@@ -1003,7 +1190,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                         if best["id"] not in res.pack_first:
                             res.pack_first[best["id"]] = (pass_idx, (end_hours - pass_start_hours) * 60, end_hours)
                         n_cards = float(best.get("cardCount") or 0)
-                        pp = game.pack_probabilities(luck_now, best)
+                        pp = game.apply_rarity_chances(game.pack_probabilities(luck_now, best), tb["rarity"])
                         pool = game.pack_pool.get(best["id"]) or {r: open_pool(r) for r in game.rarities}
                         for r in game.rarities:
                             add_cards = n_cards * pp[r]
@@ -1052,7 +1239,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     res.gross_when[pack["id"]] = (end_day, end_hours)
 
             # XP
-            total_xp += battles * xp_per_battle
+            total_xp += battles * xp_per_battle * (1 + tb["xp"])  # Welle D: Trait "XP-Bonus"
             lvl = game.level_for_xp(total_xp)
             for target in LEVEL_TARGETS:
                 if lvl >= target and target not in res.level_when:
@@ -1065,7 +1252,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                 companion_luck, raw = game.companion_bonus(owned_by_rarity())
                 if game.companion_cap > 0 and raw >= game.companion_cap and math.isinf(res.companion_cap_day):
                     res.companion_cap_day = end_day
-                pet_rate = game.pet_coins_per_second(owned_by_rarity(), lvl)
+                pet_rate = game.pet_coins_per_second(owned_by_rarity(), lvl) * (1 + tb["petCoins"])  # Welle D: Trait "Pet-Münzen"
                 inc["fusion"] -= try_fusion(end_day, end_hours)
 
             # Welten/Etappen (mega fast-paced 08.12.2026): nacheinander über das Welten-Glück (ohne Serie/Trank/Gamepass),
@@ -1099,6 +1286,14 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     rebirths += 1
                     res.rebirth_when[rebirths] = (end_day, end_hours)
                     res.rebirth_price[rebirths] = price
+                    # Welle D 08.12.2026: 1 Trait aus 3 (sofort gewählt; der nächste Rebirth wartet im Spiel auf die Wahl)
+                    if trait_mode != "off":
+                        for tid, pr_t in game.trait_pick_probs(trait_stacks, trait_mode, trait_priority).items():
+                            trait_stacks[tid] = trait_stacks.get(tid, 0.0) + pr_t
+                        tb = game.trait_bonuses(trait_stacks)
+                        variant_q = game.variant_probs(tb["variant"])
+                        res.trait_stacks[rebirths] = dict(trait_stacks)
+                        res.trait_bonus[rebirths] = tb
                     for d in lam:
                         lam_off[d] += lam[d]
                         lam[d] = 0.0
@@ -1153,6 +1348,10 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     # Welle B 08.12.2026: geöffnete Packs (nur Lauf mit Pack-Käufen), Pet-Münzen/s
                     "packs": packs_total,
                     "pet_rate": pet_rate,
+                    # Welle D 08.12.2026: Traits (Erwartungswerte)
+                    "traits": tb,
+                    "trait_stacks": dict(trait_stacks),
+                    "offline_coins": res.offline_coins,
                 }
                 res.packs_opened[hrs] = packs_total
                 # Münzen pro Spielminute (Mix wie draw_share) in diesem Moment, je Quelle
@@ -1654,8 +1853,9 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
                     f"{fmt_int(snap['coins'])} | {fmt_int(snap['coins_lost'])} |"
                 )
         w("")
-        w("Ohne Rebirth (Haupttabellen-Läufe): Münzen am Tagesende und Einnahmen pro Tag (Kampf / Verkauf / Pets). Münzen werden "
-          "für Münzen-Packs ausgegeben (Welle B); dieser Lauf kauft keine (siehe „Packs (Welle B)“).")
+        w("Ohne Rebirth (Haupttabellen-Läufe): Münzen am Tagesende und Einnahmen pro Tag (Kampf / Verkauf / Pets, dazu die "
+          "Pet-Offline-Gutschrift beim Beitritt). Münzen werden für Münzen-Packs ausgegeben (Welle B); dieser Lauf kauft keine "
+          "(siehe „Packs (Welle B)“).")
         w("")
         w("| Spielertyp | " + " | ".join(f"Tag {d}" for d in REPORT_DAYS) + " | Einnahmen Tag 1 | Einnahmen/Tag (Tag 30) |")
         w("|---|" + "---|" * len(REPORT_DAYS) + "---|---|")
@@ -1664,13 +1864,37 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
                 continue
 
             def fmt_cinc(ci):
-                return f"{fmt_int(ci['battle'])} / {fmt_int(ci['sell'])} / {fmt_int(ci['pet'])}"
+                off = ci.get("offline", 0.0)
+                pet = f"{fmt_int(ci['pet'])}" + (f" (+{fmt_int(off)} offline)" if off > 0 else "")
+                return f"{fmt_int(ci['battle'])} / {fmt_int(ci['sell'])} / {pet}"
 
             w(
                 f"| {label} | " + " | ".join(fmt_int(res.coins_balance.get(d, 0)) for d in REPORT_DAYS)
                 + f" | {fmt_cinc(res.coin_income[1])} | {fmt_cinc(res.coin_income[30])} |"
             )
         w("")
+        if game.pet_offline_enabled:
+            # Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026)
+            w(
+                f"Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026): beim Beitritt Pet-Münzen/s beim Verlassen × min(Offline-Zeit, "
+                f"{fmt_int(game.pet_offline_max_s)} s) × {fmt_num(game.pet_offline_factor, 1)}"
+                + (f", höchstens {fmt_int(game.pet_offline_cap)}" if game.pet_offline_cap > 0 else "")
+                + ". Im Modell: eine Sitzung pro Tag, offline ist immer länger als der Deckel. Anteil an den Münzen-Einnahmen am Tag 30:"
+            )
+            w("")
+            parts = []
+            for label, _, minutes, luck_pass, res in runs:
+                if luck_pass:
+                    continue
+                ci = res.coin_income.get(30) or {}
+                total = sum(ci.values())
+                share = ci.get("offline", 0.0) / total if total > 0 else 0.0
+                parts.append(
+                    f"{label} {fmt_int(ci.get('offline', 0.0))} von {fmt_int(total)} ({fmt_pct(share)}; "
+                    f"= {fmt_num(min(game.pet_offline_max_s / 60, 24 * 60 - minutes) / minutes, 1)} × aktive Pet-Zeit der Sitzung)"
+                )
+            w("- " + "; ".join(parts) + ".")
+            w("")
 
     # 5. Glück
     w("### Glück")
@@ -1826,6 +2050,95 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
             else:
                 w("Aufteilung stimmt mit der Regel überein (keine Abweichung).")
             w("")
+
+    # 5c. Rebirth-Traits (Welle D 08.12.2026)
+    if game.rebirth_enabled and game.traits_enabled:
+        a_off = dict(a, traits="off")
+        a_best = dict(a, traits="best")
+        mode_runs = []
+        for (short, minutes, rr) in rb_runs:
+            mode_runs.append((short, "ohne", simulate(game, minutes, False, a_off, rebirth=True)))
+            mode_runs.append((short, "Zufall", rr if a.get("traits") == "random" else simulate(game, minutes, False, dict(a, traits="random"), rebirth=True)))
+            mode_runs.append((short, "beste Wahl", simulate(game, minutes, False, a_best, rebirth=True)))
+        tw = game.trait_tier_weights
+        tw_total = sum(tw.values()) or 1.0
+        p_epic = (tw.get("Epic", 0) + tw.get("Legendary", 0)) / tw_total
+        p_leg = tw.get("Legendary", 0) / tw_total
+        k = game.trait_offer_size
+        offer_epic = 1 - (1 - p_epic) ** k
+        offer_leg = 1 - (1 - p_leg) ** k
+        w("### Rebirth-Traits (Welle D)")
+        w("")
+        w(
+            f"Bei jedem Rebirth {k} Karten (`Config/Traits.luau`, Seltenheit "
+            + " / ".join(f"{rname.get(t, t)} {fmt_num(tw.get(t, 0), 0)}" for t in game.trait_tier_order)
+            + f"), der Spieler wählt 1. Pro Angebot mindestens eine Episch- oder Legendär-Karte: {fmt_pct(offer_epic)}, "
+            f"eine Legendär-Karte: {fmt_pct(offer_leg)}. Modell: Angebot exakt wie `Traits.rollOffer` aufgezählt, Stapel als "
+            "Erwartungswert. „Zufall“ = eine der Karten (gleich wahrscheinlich), „beste Wahl“ = erste Karte nach dieser Reihenfolge: "
+            + ", ".join(a.get("trait_priority") or [])
+            + ". Kampf-Traits (Werte, Schaden, Krit, Fenster, Heilung) wirken im Modell nicht, weil die Siegquote fest ist "
+            "(faires Matchmaking); sie zählen nur als Wahl. Die Rebirth-Läufe oben rechnen mit „"
+            + {"random": "Zufall", "best": "beste Wahl", "off": "ohne Traits"}.get(a.get("traits"), "Zufall")
+            + "“."
+        )
+        w("")
+        w(
+            "| Spielertyp | Wahl | Rebirths nach 1 / 3 / 10 Std. | Spielzeit bis Rebirth 5 / 10 / 20 | Secret P(≥1) nach 10 Std. | "
+            "Hybride nach 10 Std. | Pet-Münzen/s nach 10 Std. | Rebirths Tag 365 |"
+        )
+        w("|---|---|---|---|---|---|---|---|")
+        for short, mode, rr in mode_runs:
+            snaps = [rr.snapshots.get(h) for h in (1.0, 3.0, 10.0)]
+            rbs = " / ".join(str(sn["rebirths"]) if sn else "–" for sn in snaps)
+            times = " / ".join(fmt_duration_play(rr.rebirth_when[n][1]) if n in rr.rebirth_when else "–" for n in (5, 10, 20))
+            s10 = rr.snapshots.get(10.0)
+            sec = fmt_pct(1 - math.exp(-(s10["drawn"].get("Secret", 0.0) + s10["gifted"].get("Secret", 0.0)))) if s10 else "–"
+            hyb = fmt_num(s10["hybrids"], 1) if s10 else "–"
+            pet = fmt_int(s10["pet_rate"]) if s10 else "–"
+            w(f"| {short} | {mode} | {rbs} | {times} | {sec} | {hyb} | {pet} | {rr.rebirth_count.get(365, 0)} |")
+        w("")
+
+        def bonus_cells(tb: dict) -> str:
+            rar = tb.get("rarity") or {}
+            var = tb.get("variant") or {}
+            vals = [
+                tb.get("fossilsPerWin", 0.0), tb.get("xp", 0.0), tb.get("petCoins", 0.0), tb.get("fusionDiscount", 0.0),
+                tb.get("packDiscount", 0.0), rar.get("Legendary", 0.0), rar.get("Mythic", 0.0), rar.get("Secret", 0.0),
+                var.get("Gold", 0.0), var.get("Shadow", 0.0),
+            ]
+            return " | ".join(f"+{fmt_num(v * 100, 1)} %" for v in vals)
+
+        main_short = PLAYERS[0][0]
+        w(
+            f"Erwartete Trait-Boni ({main_short}; im Spiel hat jeder Spieler ganze Stapel, hier der Durchschnitt). "
+            "Fusion und Pack = Rabatt, Legendär … Shadow = Chance relativ."
+        )
+        w("")
+        w("| Wahl | nach | Rebirths | Fossilien/Sieg | XP | Pet-Münzen | Fusion | Pack | Legendär | Mythisch | Secret | Gold | Shadow |")
+        w("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for short, mode, rr in mode_runs:
+            if short != main_short or mode == "ohne":
+                continue
+            for hrs in SNAP_HOURS:
+                sn = rr.snapshots.get(hrs)
+                if sn:
+                    w(f"| {mode} | {fmt_duration_play(hrs)} | {sn['rebirths']} | {bonus_cells(sn['traits'])} |")
+            last = max(rr.trait_bonus) if rr.trait_bonus else 0
+            if last:
+                w(f"| {mode} | Tag 365 | {last} | {bonus_cells(rr.trait_bonus[last])} |")
+        w("")
+        lines = []
+        for short, _, minutes in PLAYERS:
+            rr = next(r for s2, m, r in mode_runs if s2 == short and m == "Zufall")
+            first = rr.rebirth_when.get(1)
+            n1 = rr.snapshots.get(1.0, {}).get("rebirths", 0)
+            lines.append(
+                f"{short}: erster Rebirth nach {fmt_duration_play(first[1]) if first else 'nie'}"
+                f" ({'erfüllt' if first and first[1] <= 0.25 + 1e-9 else 'verfehlt'}: Ziel ≤ 15 Min.), nach 1 Std. {n1} Rebirths = {n1} Traits, "
+                f"mindestens ein Episch+-Angebot gesehen {fmt_pct(1 - (1 - offer_epic) ** n1)}, Legendär {fmt_pct(1 - (1 - offer_leg) ** n1)}"
+            )
+        w("Ziele (Designer): " + "; ".join(lines) + ". Der erste Trait kommt erst mit dem ersten Rebirth; Traits ändern den ersten Rebirth nicht.")
+        w("")
 
     # 6. Packs
     inc30 = r0.income[30]
@@ -2029,6 +2342,8 @@ def main() -> None:
     ap.add_argument("--draw-share", type=float, default=None, help="Anteil der Spielzeit am Portal (0..1)")
     ap.add_argument("--win-rate", type=float, default=None, help="Siegquote (0..1)")
     ap.add_argument("--no-playtime", action="store_true", help="ohne Spielzeit-Belohnungen rechnen")
+    ap.add_argument("--traits", choices=("random", "best", "off"), default=None,
+                    help="Rebirth-Traits in den Rebirth-Läufen: Zufall, beste Wahl oder ohne (Welle D)")
     args = ap.parse_args()
 
     a = dict(ASSUMPTIONS)
@@ -2038,6 +2353,8 @@ def main() -> None:
         a["win_rate"] = args.win_rate
     if args.no_playtime:
         a["playtime_rewards"] = False
+    if args.traits is not None:
+        a["traits"] = args.traits
     cfg = load_config(args.root)
     report = build_report(cfg, a, args.companion_cap)
     if args.write_doc:

@@ -41,7 +41,8 @@
 	  Pattern      patternId, impactAt, windowScale, lifetime, circles
 	                                                        circles = { x1, y1, hitAt1, x2, y2, hitAt2, … } (flach)
 	  Rating       patternId, circleIndex, ratingIndex      1 = Perfekt, 2 = Gut, 3 = Verpasst
-	  BlockWarning attackerRef, impactAt, isSuper           gegnerische Spezial blitzt rot auf
+	  BlockWarning attackerRef, impactAt, isSuper, blockBonus  gegnerische Spezial blitzt rot auf
+	                                                        blockBonus (Welle D) = Block-Fenster-Zugabe in s (Trait)
 	  BlockResult  success, code                            code = Events.BlockCode
 
 	REMOTES (System "Battle", alle über Shared.Net; Namen stehen in Events.Remote / Events.RemoteFunction)

@@ -121,10 +121,35 @@ function Rules.comboFactor(ratingIndexes: { number }, circleCount: number): numb
 	return sum / circleCount
 end
 
---- Block-Fenster um einen Einschlag: Eingabe zählt zwischen `from` und `to` (Server-Zeit).
-function Rules.blockWindow(impactAt: number): (number, number)
+--[[
+	Block-Fenster um einen Einschlag: Eingabe zählt zwischen `from` und `to` (Server-Zeit).
+	bonusSeconds (Welle D 08.12.2026, Rebirth-Trait, optional): Fenster wird so viel länger, Anteil
+	block.bonusShareBefore davor, der Rest danach. Server (Engine.block) und Client (Hud) rechnen gleich.
+]]
+function Rules.blockWindow(impactAt: number, bonusSeconds: number?): (number, number)
 	local block = BattleConfig.block
-	return impactAt - block.windowBeforeSeconds, impactAt + block.windowAfterSeconds
+	local bonus = 0
+	if type(bonusSeconds) == "number" and bonusSeconds == bonusSeconds then
+		bonus = math.clamp(bonusSeconds, 0, 1)
+	end
+	local share = math.clamp(tonumber(block.bonusShareBefore) or 0.75, 0, 1)
+	return impactAt - block.windowBeforeSeconds - bonus * share, impactAt + block.windowAfterSeconds + bonus * (1 - share)
+end
+
+--[[
+	Welle D 08.12.2026: Rebirth-Trait "Kombo-Fenster". bonusSeconds = Zugabe auf die GANZE Breite des
+	Gut-Fensters (±0,30 s × windowScale). Rückgabe: (neuer windowScale, Zugabe auf die Lebensdauer der Kreise).
+	Die Lebensdauer wächst um die halbe Zugabe: so bleibt die Anflugzeit (approachSeconds) gleich, der Kreis
+	schrumpft gleich schnell, nur das Fenster ist breiter (Perfekt-Fenster wächst anteilig mit).
+]]
+function Rules.comboWindowBonus(windowScale: number, bonusSeconds: number?): (number, number)
+	if type(bonusSeconds) ~= "number" or bonusSeconds ~= bonusSeconds or bonusSeconds <= 0 then
+		return windowScale, 0
+	end
+	local good = BattleConfig.ratings[Rules.RATING_GOOD]
+	local goodSeconds = if good and good.windowSeconds > 0 and good.windowSeconds < math.huge then good.windowSeconds else 0.3
+	local half = math.clamp(bonusSeconds, 0, 1) / 2
+	return windowScale + half / goodSeconds, half
 end
 
 --- Sekunden zwischen zwei normalen Angriffen bei einem Tempo-Wert.

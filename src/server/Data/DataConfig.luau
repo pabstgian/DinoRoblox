@@ -182,6 +182,11 @@ local DataConfig = {
 	MaxWorlds = 16,
 	--- mega fast-paced 08.12.2026: höchstens so viele gemerkte Gratis-Dinos (profile.rebirth.gifts) pro Durchgang.
 	MaxRebirthGifts = 100,
+	--- Welle D 08.12.2026 (Rebirth-Traits): höchstens so viele verschiedene Traits, Stapel pro Trait und Karten pro
+	--- Angebot (Config/Traits.luau offerSize = 3; 5 lässt Spielraum für spätere Änderungen).
+	MaxTraits = 300,
+	MaxTraitStacks = 999,
+	MaxTraitOffer = 5,
 	MaxFossilTrophies = 2000,
 	MaxTrophies = 500,
 	MaxSeasonTier = 500,

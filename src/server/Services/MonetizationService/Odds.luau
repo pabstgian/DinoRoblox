@@ -35,6 +35,8 @@ local Luck = require(ConfigFolder:WaitForChild("Luck")) :: any
 local Economy = require(ConfigFolder:WaitForChild("Economy")) :: any
 -- Welle B 08.12.2026: Pack-Chancen mit eigenem Deckel (capMultiplier), gleiche Formel wie DrawService
 local Packs = require(ConfigFolder:WaitForChild("Packs")) :: any
+-- Welle D 08.12.2026: Rebirth-Traits des Spielers (info.traitBonuses) ändern seine echten Chancen mit
+local Traits = require(ConfigFolder:WaitForChild("Traits")) :: any
 
 export type RarityOdds = { id: string, displayName: string, probability: number, oneIn: number }
 
@@ -68,12 +70,13 @@ local function toOneIn(p: number): number
 end
 
 --- Seltenheits-Chancen als geordnete Liste (häufig -> selten). nil, wenn die Formel scheitert.
-function Odds.rarityList(totalLuck: number, extraMultiplier: number?): { RarityOdds }?
+function Odds.rarityList(totalLuck: number, extraMultiplier: number?, traitBonuses: any?): { RarityOdds }?
 	local ok, probabilities = pcall(Luck.rarityProbabilities, totalLuck, extraMultiplier)
 	if not ok or type(probabilities) ~= "table" then
 		warn(`[Monetization] Chancen konnten nicht berechnet werden: {tostring(probabilities)}`)
 		return nil
 	end
+	probabilities = Traits.applyRarityChances(probabilities, traitBonuses)
 	local result: { RarityOdds } = {}
 	for _, rarity in Rarities.list do
 		local p = probabilities[rarity.id]
@@ -92,7 +95,7 @@ end
 
 --- Feste Varianten-Chancen pro Karte. Der Server würfelt in Variants.rollOrder (selten zuerst),
 --- die erste Variante, die trifft, gewinnt. Daraus ergibt sich die echte Chance je Variante.
-function Odds.variantList(): { RarityOdds }
+function Odds.variantList(multipliers: { [string]: number }?): { RarityOdds }
 	local result: { RarityOdds } = {}
 	local remaining = 1
 	local effective: { [string]: number } = {}
@@ -100,7 +103,9 @@ function Odds.variantList(): { RarityOdds }
 		local def = Variants.byId[id]
 		local oneIn = def and def.oneIn
 		if type(oneIn) == "number" and oneIn > 0 then
-			local p = 1 / oneIn
+			-- Welle D 08.12.2026: Rebirth-Trait-Faktor (Traits.variantMultipliers), sonst 1
+			local factor = if multipliers and type(multipliers[id]) == "number" then multipliers[id] else 1
+			local p = factor / oneIn
 			effective[id] = remaining * p
 			remaining *= (1 - p)
 		end
@@ -119,12 +124,13 @@ function Odds.variantList(): { RarityOdds }
 end
 
 --- Chancen pro Pack-Karte (Packs.rarityProbabilities: Glück × Pack-Faktor, Pack-Deckel). nil bei Fehlern.
-local function packRarityList(currentLuck: number, pack: any): { RarityOdds }?
+local function packRarityList(currentLuck: number, pack: any, traitBonuses: any?): { RarityOdds }?
 	local ok, probabilities = pcall(Packs.rarityProbabilities, currentLuck, pack)
 	if not ok or type(probabilities) ~= "table" then
 		warn(`[Monetization] Pack-Chancen konnten nicht berechnet werden: {tostring(probabilities)}`)
 		return nil
 	end
+	probabilities = Traits.applyRarityChances(probabilities, traitBonuses)
 	local result: { RarityOdds } = {}
 	for _, rarity in Rarities.list do
 		local p = probabilities[rarity.id]
@@ -145,7 +151,7 @@ end
 --- geben Fossilien; Münzen-Packs kosten nur erspielte Münzen). Pool-Hinweis: Spezial-Packs ziehen aus einer offenen
 --- Etappe deiner Wahl; in jeder Etappe sind alle Seltenheiten vorhanden (geliehene Arten), die Chancen gelten also
 --- in jeder Etappe gleich.
-local function packList(currentLuck: number): { any }
+local function packList(currentLuck: number, traitBonuses: any?): { any }
 	local result = {}
 	for _, pack in Packs.list() do
 		if pack.currency == "Fossils" and Packs.isValid(pack) then
@@ -153,11 +159,11 @@ local function packList(currentLuck: number): { any }
 				id = pack.id,
 				displayName = pack.displayName,
 				cardCount = pack.cardCount,
-				priceCurrency = pack.price,
+				priceCurrency = Traits.discounted(pack.price, if traitBonuses then traitBonuses.packDiscount else 0),
 				currency = pack.currency,
 				luckMultiplier = pack.luckMultiplier,
 				capMultiplier = pack.capMultiplier,
-				rarities = packRarityList(currentLuck, pack),
+				rarities = packRarityList(currentLuck, pack, traitBonuses),
 			})
 		end
 	end
@@ -167,20 +173,22 @@ end
 --- Baut die Chancen-Anzeige für ein Angebot. `effect` aus Monetization.oddsEffects.
 function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: any }
 	local currentLuck = info.currentLuck
+	-- Welle D 08.12.2026: Rebirth-Traits des Spielers (nil = keine); "base" bleibt ohne jeden Bonus
+	local traitBonuses = (info :: any).traitBonuses
 	local result: { [string]: any } = {
 		key = key,
 		displayName = info.displayName,
 		effect = effect,
 		currentLuck = currentLuck,
 		base = Odds.rarityList(1),
-		current = Odds.rarityList(currentLuck),
-		variants = Odds.variantList(),
+		current = Odds.rarityList(currentLuck, nil, traitBonuses),
+		variants = Odds.variantList(Traits.variantMultipliers(traitBonuses)),
 		portalNote = "Die Seltenheits-Chancen gelten in allen Portalen gleich. Varianten-Chancen sind fest und werden von Glück nie verändert.",
 	}
 
 	local function withPurchase(luck: number?)
 		if type(luck) == "number" and luck == luck and luck > 0 then
-			result.withPurchase = { luck = luck, rarities = Odds.rarityList(luck) }
+			result.withPurchase = { luck = luck, rarities = Odds.rarityList(luck, nil, traitBonuses) }
 		else
 			result.withPurchase = { luck = currentLuck, rarities = result.current }
 		end
@@ -245,7 +253,7 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		result.petCoins = petCoins
 	elseif effect == "packs" then
 		result.note = `Mit {Economy.currency.displayName} kaufst du Spezial-Packs (Etappe frei wählbar). Das sind die Chancen pro Karte in jedem Spezial-Pack mit deinem Glück jetzt:`
-		result.packs = packList(currentLuck)
+		result.packs = packList(currentLuck, traitBonuses)
 	elseif effect == "playtime" then
 		result.note = "Spielzeit-Belohnungen ×2: Jede Belohnung zählt doppelt. Die Dino-Belohnungen haben eine feste Seltenheit, die Art ist zufällig (alle Arten dieser Seltenheit gleich wahrscheinlich):"
 		result.withPurchase = { luck = currentLuck, rarities = result.current }
@@ -255,9 +263,9 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 			withPurchase(info.withLuck)
 		else
 			local luck = if info.potionActive then currentLuck else currentLuck * Luck.potion.multiplier
-			result.withPurchase = { luck = luck, rarities = Odds.rarityList(luck) }
+			result.withPurchase = { luck = luck, rarities = Odds.rarityList(luck, nil, traitBonuses) }
 		end
-		result.packs = packList(currentLuck)
+		result.packs = packList(currentLuck, traitBonuses)
 	end
 
 	if type(info.lines) == "table" and #info.lines > 0 then

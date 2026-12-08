@@ -133,6 +133,7 @@ Rebirth.texts = {
 	--- Was bleibt.
 	keeps = {
 		"Lexikon (alle gefundenen Dinos und Varianten)",
+		"Deine Traits (Rebirth-Boni, für immer)", -- Welle D 08.12.2026
 		"Fossilien (minus Preis)",
 		"Trophäen und Fossil-Trophäen",
 		"Gamepässe, Tränke und Saison-Pass",
@@ -147,6 +148,7 @@ Rebirth.texts = {
 		"Rebirth-Faktor {factor} auf dein ganzes Glück, für immer",
 		"Höherer Glück-Deckel: {cap}",
 		"Trophäe und Platz in der Bestenliste \"Rebirths\"",
+		"1 Trait aus 3 zur Wahl, bleibt für immer", -- Welle D 08.12.2026 (Config/Traits.luau)
 	},
 	mailboxHint = "Dinos im Briefkasten bleiben erhalten. Hol sie nach dem Rebirth ab.",
 	--- {count} = Gratis-Dinos aus der Spielzeit, die zurück in den Briefkasten gehen.
@@ -168,6 +170,8 @@ Rebirth.messages = {
 	tokenExpired = "Bestätigung abgelaufen. Bitte nochmal.", -- alt
 	tooFast = "Bitte warte kurz.",
 	maxReached = "Du hast die höchste Rebirth-Stufe erreicht.",
+	-- Welle D 08.12.2026: offenes Trait-Angebot sperrt den nächsten Rebirth
+	traitPending = "Wähle zuerst deinen Trait. Danach geht der nächste Rebirth.",
 	failed = "Rebirth fehlgeschlagen. Es wurde nichts geändert.",
 }
 

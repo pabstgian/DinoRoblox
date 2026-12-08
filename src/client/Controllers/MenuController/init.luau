@@ -60,6 +60,9 @@ local Purchase = require(script:WaitForChild("Purchase") :: ModuleScript)
 local Hud = require(script:WaitForChild("Hud") :: ModuleScript)
 local RebirthFx = require(script:WaitForChild("RebirthFx") :: ModuleScript) -- Rebirth/Welten-Effekte (07.12.2026)
 local BoostHud = require(script:WaitForChild("BoostHud") :: ModuleScript) -- aktive Boosts (Shop-Ausbau 08.12.2026)
+local TraitPick = require(script:WaitForChild("TraitPick") :: ModuleScript) -- Trait-Wahl nach Rebirth (Welle D 08.12.2026)
+-- Welle D 08.12.2026: Rebirth-Traits (nicht in Config/init.luau, direkt laden)
+local TraitsConfig = require(Shared:WaitForChild("Config"):WaitForChild("Traits") :: ModuleScript)
 local windowsFolder = script:WaitForChild("Windows")
 
 local MenuController = {}
@@ -106,6 +109,13 @@ local localPlayer = Players.LocalPlayer
 local controllerCache: { [string]: any } = {}
 local rebirthFx: any = nil
 local boostHud: any = nil -- Shop-Ausbau 08.12.2026
+-- Welle D 08.12.2026: Trait-Wahl. traitAutoShow = der nächste Stand mit Angebot öffnet die Wahl (nach Rebirth,
+-- nach einer Wahl mit weiterem Angebot, nach dem Kampf); traitShownOnce = beim Beitritt schon einmal gezeigt;
+-- traitPickedKey = Karten der zuletzt gewählten Runde (nie dieselben Karten nochmal zeigen).
+local traitPick: any = nil
+local traitAutoShow = false
+local traitShownOnce = false
+local traitPickedKey: string? = nil
 
 ---------------------------------------------------------------------------
 -- Andere Controller (verzögert und in pcall)
@@ -293,6 +303,29 @@ function MenuController.setBadge(id: string, text: string?)
 	end
 end
 
+--[[
+	Welle D 08.12.2026: zeigt die Trait-Wahl mit dem offenen Angebot (State "rebirth"). Im Kampf: später (nach dem
+	Kampf). Nie dieselben Karten, die gerade gewählt wurden (Stand noch nicht da). Rückgabe: true, wenn sichtbar.
+]]
+function MenuController.showTraitPick(): boolean
+	if traitPick == nil then
+		return false
+	end
+	if traitPick.isOpen() then
+		return true
+	end
+	if localPlayer:GetAttribute("InBattle") == true then
+		traitAutoShow = true
+		return false
+	end
+	local key = traitPick.offerKey()
+	if key == "" or key == traitPickedKey then
+		return false
+	end
+	traitAutoShow = false
+	return traitPick.show()
+end
+
 ---------------------------------------------------------------------------
 -- Kontext für die Fenster
 ---------------------------------------------------------------------------
@@ -338,6 +371,10 @@ local function buildContext()
 			local called = controllerCall(name, fnName, ...)
 			return called
 		end,
+		-- Welle D 08.12.2026: Trait-Wahl öffnen (Rebirth-Fenster, Knopf "Trait wählen"). Rückgabe: true, wenn sichtbar.
+		showTraitPick = function(): boolean
+			return MenuController.showTraitPick()
+		end,
 	}
 	context.actions = Actions.new(context)
 	context.purchase = Purchase.new(context)
@@ -371,6 +408,19 @@ local function listenGlobal()
 		end
 		Kit.toast(info.message, if info.success then "success" else "warning", 5)
 		controllerCall("SoundController", "play", if info.success then "purchase" else "error")
+	end)
+
+	-- Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026): "Willkommen zurück! Deine Pets haben X Münzen verdient".
+	-- Der Server schickt die Meldung (message) ein paar Sekunden nach dem Laden; ohne message (kurzer Server-Wechsel)
+	-- zeigt nur der CompanionController die schwebende Zahl.
+	Remotes.listen("Companion", "Income", function(payload)
+		if type(payload) ~= "table" or payload.offline ~= true then
+			return
+		end
+		if type(payload.message) == "string" and payload.message ~= "" then
+			Kit.toast(payload.message, "success", 8)
+			controllerCall("SoundController", "play", "reward")
+		end
 	end)
 
 	-- Level-Aufstieg
@@ -440,6 +490,14 @@ local function listenGlobal()
 			State.refreshRebirth()
 			State.refreshInventory()
 		end)
+		-- Welle D 08.12.2026: Trait-Wahl nach dem Rebirth-Effekt (Karten kommen mit State "rebirth")
+		if payload.traitPending == true then
+			traitShownOnce = true
+			task.delay(tonumber(TraitsConfig.ui.delayAfterRebirthSeconds) or 3.2, function()
+				traitAutoShow = true
+				MenuController.showTraitPick()
+			end)
+		end
 	end)
 	Remotes.listen("Rebirth", "WorldUnlocked", function(payload)
 		if type(payload) ~= "table" then
@@ -464,7 +522,25 @@ local function listenGlobal()
 	end)
 	State.on("rebirth", function(state)
 		local can = type(state) == "table" and state.enabled ~= false and state.canRebirth == true
-		MenuController.setBadge("Rebirth", if can then "!" else nil)
+		-- Welle D 08.12.2026: offener Trait = auch "!"
+		local pending = type(state) == "table" and state.traitPending == true
+		MenuController.setBadge("Rebirth", if can or pending then "!" else nil)
+		if traitPick == nil then
+			return
+		end
+		if traitPick.isOpen() then
+			traitPick.refresh()
+		elseif pending and (traitAutoShow or not traitShownOnce) then
+			-- Beim Beitritt mit offenem Angebot einmal zeigen; danach nur nach Rebirth/weiterem Angebot.
+			traitShownOnce = true
+			task.defer(MenuController.showTraitPick)
+		end
+	end)
+	-- Nach dem Kampf eine aufgeschobene Trait-Wahl zeigen.
+	localPlayer:GetAttributeChangedSignal("InBattle"):Connect(function()
+		if localPlayer:GetAttribute("InBattle") ~= true and traitAutoShow then
+			task.delay(1.5, MenuController.showTraitPick)
+		end
 	end)
 
 	State.on("season", function(season)
@@ -579,6 +655,25 @@ function MenuController:Start()
 		rebirthFx = fxOrError
 	else
 		warn(`[Menü] Rebirth-Effekte nicht verfügbar: {fxOrError}`)
+	end
+
+	-- Welle D 08.12.2026: Trait-Wahl (eigenes ScreenGui, DisplayOrder 16)
+	local okPick, pickOrError = pcall(TraitPick.new, ctx)
+	if okPick then
+		traitPick = pickOrError
+		traitPick.onPicked = function(result, offerKey: string)
+			traitPickedKey = offerKey
+			if type(result) == "table" and result.morePending == true then
+				-- Nachholen: das nächste Angebot kommt mit State "rebirth"
+				traitAutoShow = true
+				task.delay(0.8, MenuController.showTraitPick)
+			end
+		end
+		traitPick.onLater = function()
+			traitAutoShow = false
+		end
+	else
+		warn(`[Menü] Trait-Wahl nicht verfügbar: {pickOrError}`)
 	end
 
 	-- Shop-Ausbau 08.12.2026: Leiste "aktive Boosts" mit Restzeit

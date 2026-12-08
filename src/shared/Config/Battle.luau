@@ -35,6 +35,9 @@ Battle.block = {
 	--- Zeitfenster um den Einschlag: Eingabe zählt zwischen (Einschlag - before) und (Einschlag + after).
 	windowBeforeSeconds = 0.35,
 	windowAfterSeconds = 0.10,
+	--- Welle D 08.12.2026: Zugabe aus dem Rebirth-Trait "Block-Fenster" (+0,1 s) geht zu diesem Anteil VOR den
+	--- Einschlag (Reaktion kommt eher zu früh als zu spät), der Rest danach (Rules.blockWindow).
+	bonusShareBefore = 0.75,
 	--- Server-Toleranz für Netzwerk-Verzögerung (Sekunden).
 	latencyToleranceSeconds = 0.15,
 	--- (Agent 16) Mindestabstand zwischen zwei Block-Eingaben.

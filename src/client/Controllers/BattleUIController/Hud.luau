@@ -1000,8 +1000,8 @@ function Hud:pressBlock()
 end
 
 --[[
-	Block-Vorwarnung (Ereignis BlockWarning). warning = { attackerRef, impactAt, isSuper } oder nil.
-	Block-Fenster: Rules.blockWindow(impactAt).
+	Block-Vorwarnung (Ereignis BlockWarning). warning = { attackerRef, impactAt, isSuper, blockBonus? } oder nil.
+	Block-Fenster: Rules.blockWindow(impactAt, blockBonus) (blockBonus = Rebirth-Trait, Welle D 08.12.2026).
 ]]
 function Hud:setBlockWarning(warning: any)
 	if warning == nil then
@@ -1012,7 +1012,7 @@ function Hud:setBlockWarning(warning: any)
 		self.blockStroke.Color = C.outline
 		return
 	end
-	local from, to = Rules.blockWindow(warning.impactAt)
+	local from, to = Rules.blockWindow(warning.impactAt, warning.blockBonus)
 	self.warning = {
 		attackerRef = warning.attackerRef,
 		impactAt = warning.impactAt,

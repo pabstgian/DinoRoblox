@@ -181,12 +181,27 @@ Economy.coins = {
 		tickSeconds = 5,
 		maxElapsedSeconds = 15,
 		maxPerSecond = 10000000,
-		--- Offline (Entscheid Welle A, docs/systeme/Companions.md): offlineCap = 0 = offline gibt es NICHTS.
-		--- Wird offlineCap > 0 gesetzt: beim nächsten Laden höchstens offlineCap Münzen =
-		--- min(abwesende Sekunden (höchstens offlineMaxSeconds) × Rate beim Verlassen × offlineFactor, offlineCap).
+		--- Offline-Einkommen (Designer-Entscheid 08.12.2026, ersetzt "offline nichts" aus Welle A;
+		--- docs/systeme/Companions.md): beim nächsten Beitritt gibt es
+		---     Münzen = Rate × min(Offline-Sekunden, offlineMaxSeconds) × offlineFactor
+		--- Rate = Münzen/s der beim Verlassen ausgerüsteten Pets (Level, Variante, Hybrid, Rebirth-Trait "Münzen"),
+		--- höchstens die Rate beim Laden (so rettet nichts Einkommen über einen Rebirth). Zeit = os.time des Servers.
+		--- false = aus (alter Stempel bleibt liegen und wirkt nicht).
+		offlineEnabled = true,
+		offlineFactor = 1,
+		--- Höchstens 1 Stunde (Designer).
+		offlineMaxSeconds = 3600,
+		--- Zusätzlicher Münz-Deckel pro Gutschrift (0 = keiner; die Rate ist schon mit maxPerSecond gedeckelt).
 		offlineCap = 0,
-		offlineFactor = 0.1,
-		offlineMaxSeconds = 8 * 3600,
+		--- Zeitstempel auch während des Spielens so oft neu (Schutz, falls der Server abstürzt, ohne dass
+		--- "Verlassen" läuft; dann zählt höchstens diese Zeit doppelt).
+		offlineStampSeconds = 60,
+		--- Die Meldung "Willkommen zurück" kommt so viele Sekunden nach dem Laden (Oberfläche baut sich noch auf)
+		--- und nur ab offlineNoticeMinSeconds Abwesenheit (kurzer Server-Wechsel: nur die schwebende Zahl).
+		offlineNoticeDelaySeconds = 6,
+		offlineNoticeMinSeconds = 60,
+		--- {coins} = gutgeschriebene Münzen, {time} = Abwesenheit ("45 Min.", "1 Std.").
+		offlineText = "Willkommen zurück! Deine Pets haben {coins} Münzen verdient ({time}).",
 	},
 }
 

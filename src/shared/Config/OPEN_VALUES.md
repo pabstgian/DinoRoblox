@@ -304,7 +304,7 @@ Die ausgerüsteten Dinos heissen „Pets“ (vorher Begleiter) und geben nur Mü
 | Varianten-Faktor | – | Gold 1,5 / Diamond 2 / Shadow 3 / Neon 5 / Galaxy 8 / Rainbow 12 | `petIncome.variantMultiplier` |
 | Hybrid-Faktor | – | ×2 | `petIncome.hybridMultiplier` |
 | Gutschrift | – | alle 5 s, höchstens 15 s auf einmal, Summe höchstens 10 Mio./s, nur nicht AFK | `petIncome.tickSeconds`, `maxElapsedSeconds`, `maxPerSecond` |
-| Offline | – | nichts (`offlineCap` 0); Hebel: `offlineFactor` 0,1, `offlineMaxSeconds` 8 Std. | `petIncome.offline*` |
+| Offline | – | ~~nichts (`offlineCap` 0)~~ Welle D (Designer-Entscheid 08.12.2026): Rate × min(Offline-Zeit, 1 Std.), Abschnitt „Welle D“ | `petIncome.offline*` |
 | Pet-Plätze aus Rebirths | – | ab Rebirth 10 +1 (auch zum Pass dazu), höchstens 20 | `Companions.luau` (`rebirthBonusSlots`, `maxSlots`) |
 | Anzeige | – | Schild „+X Münzen/s“ über eigenen Pets (bis 60 Studs), schwebende „+N“ (höchstens 6 pro Gutschrift, 1,4 s) | `Companions.luau` (`visual.income`) |
 | Gamepass-Texte | „5/10/20 Begleiter-Slots“ | „5/10/20 Pet-Plätze“, „… Jedes Pet bringt dir Münzen pro Sekunde.“ | `Monetization.luau` |
@@ -397,6 +397,38 @@ Begründung und Sim `docs/balancing.md` 20, Sicherheit `docs/systeme/Sicherheit.
 | "Seltenster Dino", Wochen-Level | alle Dinos im Besitz | ohne getauschte Dinos (`dino.traded`) | `LeaderboardService/Scores.luau` (`ownedBest`) |
 
 Offen dazu:
-- AFK-Makro für Pet-Münzen (Sicherheit S15): Entscheid fehlt, Vorschlag „Spielhandlung in den letzten 10 Min.“.
+- ~~AFK-Makro für Pet-Münzen (Sicherheit S15): Entscheid fehlt.~~ Designer-Entscheid 08.12.2026: bleibt, wie es ist
+  (keine 10-Min.-Aktivitätspflicht).
 - Durchgang 2 (10 Min.) kürzer als Durchgang 1 (12 Min.), Grund Spielzeit-Belohnungen 15/25 Min. (balancing 20.4).
 - Glück pro Sieg 1'000 bleibt offene Designer-Frage (nicht angefasst).
+
+## Welle D: Rebirth-Traits und Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026, Agent D)
+
+Regeln `docs/systeme/Traits.md`, Begründung und Simulation `docs/balancing.md` 21. Nichts in Studio getestet.
+Werte vom Designer: Liste der Traits und ihre Werte pro Stapel. Vorschläge (offen, hier gesetzt):
+
+| Wert | Standard (Vorschlag) | Datei |
+|---|---|---|
+| Karten pro Angebot | 3 | `Traits.luau` (`offerSize`) |
+| Gewicht der Seltenheit pro Karte | Gewöhnlich 60 / Selten 25 / Episch 12 / Legendär 3 | `Traits.luau` (`tierWeights`) |
+| Deckel pro Trait (`max`) | meist 3–5 Stapel: Fleisch-/Pflanzenfresser, Rudel, Hybrid-Kraft/-Ladung, Pets 25 %; Flieger, Wasser 30 %; Hybrid-Krit 12 Punkte; Gold 40 %, Shadow 25 %, Legendär 15 %, Mythisch 10 %, Secret 5 %; Pack 15 %; Heilung 15 %; Kombo 0,4 s; Block 0,2 s; Fossilien, XP 50 %; Fusion 30 % | `Traits.luau` (`list[i].max`) |
+| Deckel pro Wirkung (alle Traits) | Kampfwert +50 %, Schaden +50 %, Krit +12 Punkte, Ladung +25 %, Heilung 15 %, Kombo +0,4 s, Block +0,2 s, Chance je Seltenheit/Variante +40 %, Pack 15 %, Pets +25 %, Fossilien +50 %, Fusion 30 %, XP +50 %, Lexikon +50 % | `Traits.luau` (`caps`) |
+| Dino-Bonus (Wert offen beim Designer) | nach Seltenheit der Art 12 / 11 / 10 / 9 / 8 / 7 / 6 % auf die Werte der Rolle (Balanced: 3 Werte × 0,4), höchstens 3 Stapel, Art aus dem Lexikon ab 5 Arten | `Traits.luau` (`species`) |
+| Gewicht Dino-Bonus | 2 (die anderen Gewöhnlichen 1) | `Traits.luau` (`list` „Species“, `species.weight`) |
+| Sammler (Lexikon-Belohnungen) | nicht im Angebot (`offer = false`), es gibt noch keine Lexikon-Belohnungen | `Traits.luau` |
+| Heilung nach K.O. | wenn ein GEGNERISCHER Dino K.O. geht, eigener Dino auf dem Feld | `Engine.luau` (`knockOut`) |
+| Pflanzenfresser | alle Dinos ohne Tag `Fleischfresser` | `Traits.luau` (`filter.notTag`) |
+| „Stärke“ (Hybrid-Kraft, Trias-Rudel) | HP, Angriff und Verteidigung | `Traits.luau` (`stats`) |
+| Block-Fenster-Zugabe | 75 % vor, 25 % nach dem Aufprall | `Battle.luau` (`block.bonusShareBefore`) |
+| Kombo-Fenster-Zugabe | auf die ganze Breite des Gut-Fensters, Kreis lebt um die halbe Zugabe länger | `Rules.luau` (`comboWindowBonus`) |
+| Chancen-Traits | relativ, nach dem Glück-Deckel, auf Portal und alle Packs; Robux-Chancen-Anzeige zeigt sie | `Traits.luau`, `DrawService`, `MonetizationService/Odds` |
+| Rebirth bei offener Wahl | gesperrt (`traitPending`) | `RebirthService` |
+| Wahl-Fenster | erscheint 3,2 s nach dem Rebirth (nach dem Effekt), DisplayOrder 16, „Später“ möglich | `Traits.luau` (`ui`) |
+| Pet-Offline: Höchstdauer | 3'600 s (Designer) | `Economy.luau` (`coins.petIncome.offlineMaxSeconds`) |
+| Pet-Offline: Faktor, Deckel | 1 (volle Rate), kein Münzen-Deckel (`offlineCap` 0) | `petIncome.offlineFactor`, `offlineCap` |
+| Pet-Offline: Stempel, Meldung | alle 60 s und beim Verlassen; Meldung 6 s nach dem Laden, ab 60 s Abwesenheit | `petIncome.offlineStampSeconds`, `offlineNoticeDelaySeconds`, `offlineNoticeMinSeconds` |
+
+Offen dazu:
+- Matchmaking und Bot-Stärke rechnen die Traits nicht ein.
+- Pet-Offline: Kurz-Spieler bekommen am Tag 30 ca. 59 % ihrer Münzen offline (balancing 21.6). Hebel, falls zu viel:
+  `offlineFactor` 0,5.

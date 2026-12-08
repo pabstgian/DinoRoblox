@@ -143,7 +143,8 @@ Lose Enden aus `docs/ABGLEICH.md` (V1, V3, V5, Grössenschild, limitierte Dinos,
 ## DisplayOrder-Regel (alle ScreenGuis in `src/client`)
 
 Menüs 10–19 (`DinoMenus` 10, Lobby-Meldung 12, Spielzeit-Leiste `PlaytimeRewards` 13, Leiste "aktive Boosts"
-`BoostHud` 14, Tutorial 15, Welten-Effekt 17, Rebirth-Effekt 18; `Config/Rebirth.luau` `ui`), Zieh-UI 20–29,
+`BoostHud` 14, Tutorial 15, Trait-Wahl `TraitPick` 16 (`Config/Traits.luau` `ui.displayOrder`, Welle D),
+Welten-Effekt 17, Rebirth-Effekt 18; `Config/Rebirth.luau` `ui`), Zieh-UI 20–29,
 Kampf-UI 30–39 (Lobby 30, Kampf 32, Kampf-Tipp des Tutorials 34, Popup 35),
 **Ansagen 40–49** (Shop-Ausbau 08.12.2026: Server-Ansage-Banner 40, Meteor-Blitz/Staub 41; über der Kampf-UI,
 damit eine Ansage für alle sichtbar ist, aber unter den Meldungen), Meldungen (`DinoToasts`) 100.
@@ -374,3 +375,28 @@ Befunde und Begründung: `docs/systeme/Sicherheit.md` Abschnitt 4d (S13, S14). U
 | `Config/Leaderboards` | `Leaderboards.battles = { statKey = "rewardedBattles" }`; Texte von `RarestDino`, `WinRate`, `Battles`, `Level` nennen die neuen Regeln | Client zeigt `description` unverändert an |
 | `LeaderboardService/Scores` | `ownedBest` ohne getauschte Dinos (Woche "Seltenster Dino"/"Level", `stats.bestRarityScore`); `battleCounts` = (belohnte Siege, belohnte Siege + alle Niederlagen); neu `battlesValue(profile)` für "Meiste Kämpfe" | nur innerhalb des Dienstes |
 | `BattleService` | `countLeaderboardBattle(player, rewarded)` nach jedem verbuchten Ergebnis (`countsForRecord`) | lokal, kein neuer Vertrag |
+
+# Ergänzungen Welle D: Rebirth-Traits und Pet-Offline-Einkommen (08.12.2026)
+
+Designer-Entscheid 08.12.2026. Doku `docs/systeme/Traits.md`, `docs/systeme/Companions.md` 5, Werte und Simulation
+`docs/balancing.md` 21, Sicherheit `docs/systeme/Sicherheit.md` 4e. Ungetestet in Studio.
+
+## Verträge
+
+| Wer | Was | Hinweis |
+|---|---|---|
+| `Config/Traits` (neu, NICHT in `Config/init`) | `enabled`, `offerSize` (3), `tierWeights`, `tierOrder`, `caps`, `list`, `species`, `ui`, `texts`, `messages`; `getBonuses(traits) -> Bonuses`, `forProfile(profile)`, `fighterBonuses(bonuses, spec, teamSpecs)`, `unitBonuses(bonuses)`, `applyRarityChances(probs, bonuses?)`, `variantMultipliers(bonuses?)`, `discounted(price, discount?)`, `rollOffer(rand, owned, lexicon)` (nur Server), `describe(id, value?)`, `formatValue`, `valueFor(id, stacks)`, `isCapped`, `maxStacks`, `isValidId`, `get`, `tierName`, `tierColor` | direkt laden: `require(Shared.Config.Traits)`. Einzige Stelle für Trait-Wirkungen |
+| Profil | `rebirth.traits: {[id]: Stapel}`, `rebirth.pendingTraitOffer: {id}`, `rebirth.traitPicks`; `extra.Pets = { lastSeen, rate }` (Offline-Stempel) | ohne Schema-Version (Migrations säubert; `DataConfig.MaxTraits` 300, `MaxTraitStacks` 999, `MaxTraitOffer` 5) |
+| `Data` | `rebirth(player, spec)` mit `spec.traitOffer`, `spec.requireTraitChosen` (Code `traitPending`); `chooseTrait(player, index, expectedId?, maxStacks)`; `setTraitOffer(player, offer, replace?)`; `setPetOfflineStamp(player, time, rate)`; `takePetOfflineStamp(player) -> (ok, code?, lastSeen?, rate?)` | ProfileChanged-Schlüssel neu `"traits"` (Wahl) und `"pets"` (Stempel) |
+| `RebirthService` | `chooseTrait(player, index, expectedId?)`; Remote `Rebirth.ChooseTrait` (Func, 2/s); State neu `traitsEnabled`, `traits`, `traitTotal`, `traitOffer`, `traitPending`; `Done` neu `traitPending` | Rebirth gesperrt, solange ein Angebot offen ist |
+| `BattleService` / `Engine` | `spec.trait` (pro Dino, `Traits.fighterBonuses`), Unit-Spec `traits` (`comboWindow`, `blockWindow`, `koHealPct`); Belohnung Fossilien × (1 + `fossilsPerWinPct`) bei Sieg, XP × (1 + `xpPct`) | |
+| `Battle/Rules` | `blockWindow(impactAt, bonusSeconds?)` (Anteil vor dem Aufprall `Battle.block.bonusShareBefore` 0,75); neu `comboWindowBonus(windowScale, bonusSeconds) -> (windowScale, extraLifetime)` | Client und Server gleich |
+| `Battle/Events` | `BlockWarning` Feld 5 = Block-Bonus in Sekunden (Trait), Client: `Hud` über `Rules.blockWindow` | ältere Clients ignorieren das Feld |
+| `Config/Variants` | `getProbabilities(multipliers?)`, `pick(rand, multipliers?)` (Faktor höchstens 10) | ohne Argument wie bisher |
+| `DrawService` | Seltenheit und Variante mit Trait-Boni (Portal und Packs); Pack-Liste `price` mit Rabatt, neu `priceBase`, `discountPct` | `canAfford` mit Rabatt-Preis |
+| `MonetizationService/Odds` | `info.traitBonuses` für Seltenheits-, Pack- und Varianten-Chancen | Chancen-Anzeige zeigt die echten Chancen des Spielers |
+| `LabService` | Fusionskosten mit `Traits.discounted(..., fusionDiscount)` (Evaluate und `GetInfo`) | |
+| `CompanionService` | Einkommen × (1 + `petCoinsPct`); Offline-Gutschrift beim Laden; `Companion.Income` mit `offline = true`, `perSecond`, `message?` | Stempel beim Verlassen und alle 60 s |
+| `Config/Economy` | `coins.petIncome`: `offlineEnabled` (true), `offlineFactor` (1), `offlineMaxSeconds` (3600), `offlineCap` (0 = kein Deckel), `offlineStampSeconds` (60), `offlineNoticeDelaySeconds` (6), `offlineNoticeMinSeconds` (60), `offlineText` | |
+| Client | `MenuController/TraitPick.luau` (neu, DisplayOrder 16), `MenuController.showTraitPick()`, `Windows/Rebirth.luau` (Hinweis „Trait wählen“, Panel „Deine Traits“), Meldung „Willkommen zurück! …“ (MenuController) | uiview: `tools/uiview/screens/trait_pick.py`, `rebirth.py` |
+| `tools/sim` | `luau_values` liest `Traits`; `progression.py`: Annahmen `traits` (`random`/`best`/`off`), `trait_priority`, CLI `--traits`; Pet-Offline beim Tagesstart; Abschnitt „Rebirth-Traits (Welle D)“ | |

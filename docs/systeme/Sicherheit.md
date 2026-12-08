@@ -17,8 +17,10 @@ Kurzfassung:
 - Die grösste offene Baustelle ist das Erspielen von Glück durch abgesprochene Siege und
   Auto-Tipper (S2, S3, S4). Das sind Design- und Config-Fragen, keine Programmierfehler.
 - Welle C (08.12.2026, Abschnitt 4d): Münzen, Verkauf, Packs, Fusion, Pets, Rebirth und Wochen-Champion ohne Weg zum
-  Verdoppeln. Behoben: Wochen-Listen liessen sich mit getauschten Dinos (S13) und Aufgeben-Kämpfen (S14) füllen. Offen
-  (Design): AFK-Farmen der Pet-Münzen mit Makro (S15).
+  Verdoppeln. Behoben: Wochen-Listen liessen sich mit getauschten Dinos (S13) und Aufgeben-Kämpfen (S14) füllen.
+  AFK-Farmen der Pet-Münzen mit Makro (S15): Designer-Entscheid 08.12.2026, bleibt wie es ist (keine Aktivitätspflicht).
+- Welle D (08.12.2026): Rebirth-Traits (Angebot nur vom Server, kein Neu-Würfeln, Deckel auf dem Server) und
+  Pet-Offline-Einkommen (höchstens 1 Std., Stempel mit Server-Uhr, Lesen und Löschen in einem Schritt). Abschnitt 4e.
 
 ## 1. Bedrohungsliste
 
@@ -388,7 +390,9 @@ Pets verdienen dann ohne Grenze (Beispiel Kurz nach 10 Std.: ca. 3'300 Münzen/s
 Meteor-Packs zu 12 Mio.), dazu steigt die Wochen-Liste "Meiste Münzen". Die Spielzeit-Belohnungen sind pro Tag begrenzt und nicht
 betroffen.
 
-Nicht behoben (Design-Entscheid). Vorschläge, nach Aufwand:
+**Designer-Entscheid 08.12.2026: wird nicht geändert.** Keine 10-Min.-Aktivitätspflicht; das Online-Einkommen bleibt,
+wie es ist (Risiko bewusst getragen). Neu dazu: Offline-Einkommen der Pets, höchstens 1 Std. pro Abwesenheit (4e).
+Die Vorschläge bleiben als Hebel, falls die Wochen-Liste "Meiste Münzen" oder die Pack-Käufe auffällig werden:
 1. Pet-Einkommen nur, wenn in den letzten 10 Min. eine Spielhandlung lief (Kampf, Zug von Hand, Pack, Verkauf, Labor),
    Auto-Ziehen zählt nicht. Eine Zeile in `CompanionService.tickIncome` plus ein Zeitstempel in `PlaytimeService`.
 2. Tagesdeckel: volle Rate für die ersten N Std. aktiver Zeit pro UTC-Tag, danach 25 %.
@@ -440,12 +444,51 @@ Studio-Checkliste (zusätzlich):
 - [ ] G6: Wochen-Abschluss mit zwei Servern (Studio: zwei lokale Server, `closeDelaySeconds` klein): genau ein Eintrag
       in `DinoLB_WeeklyWinners_v1`, jeder Gewinner bekommt genau einen Abhol-Fach-Eintrag.
 
+## 4e. Welle D (08.12.2026): Rebirth-Traits und Pet-Offline-Einkommen
+
+Geprüft am Quelltext (kein Studio).
+
+**Rebirth-Traits** (`docs/systeme/Traits.md`):
+
+- Angebot würfelt nur der Server (`Traits.rollOffer` mit eigenem `Random`, `RebirthService`) und speichert es im
+  selben Profil-Schritt wie den Rebirth (`ProfileOps.rebirth`, Feld `traitOffer`). Kein Remote würfelt neu; Rejoin,
+  Server-Wechsel und Absturz zeigen dasselbe Angebot (`rebirth.pendingTraitOffer`).
+- `Rebirth.ChooseTrait(index, expectedId)`: Rate-Limit 2/s, pcall. Index ganzzahlig 1 … 5, ID höchstens 64 Zeichen.
+  `ProfileOps.chooseTrait` prüft im unteilbaren Schritt: Angebot offen (`noOffer`), Index im Angebot
+  (`invalidArgument`), ID = gesehene ID (`stale`), Stapel unter `Traits.maxStacks` (`capped`), höchstens
+  `DataConfig.MaxTraits` Einträge (`limitReached`). Danach Stapel +1, `traitPicks` +1, Angebot leer. Ein zweiter
+  Aufruf trifft kein Angebot mehr (`noOffer`): keine doppelte Wahl.
+- Deckel pro Trait und pro Wirkung rechnet nur `Traits.getBonuses`; alle Dienste (Kampf, Ziehen, Packs, Pets,
+  Fossilien, Fusion, XP) lesen nur daraus. Unbekannte IDs im Profil wirken nicht.
+- Nächster Rebirth gesperrt, solange ein Angebot offen ist (`traitPending`, im Profil-Schritt geprüft).
+- Pack-Rabatt: Anzeige und Kauf nutzen denselben Preis (`Traits.discounted`); der Kauf rechnet ihn auf dem Server neu.
+
+**Pet-Offline-Einkommen** (Designer-Entscheid 08.12.2026, `docs/systeme/Companions.md` 5):
+
+- Stempel `extra.Pets = { lastSeen, rate }` nur vom Server (`os.time()`, Rate aus dem Profil). Gutschrift höchstens
+  `offlineMaxSeconds` (3'600 s) × Rate; Rate = kleinere von gespeicherter und aktueller (nichts über den Rebirth).
+- `Data.takePetOfflineStamp` liest und löscht in einem Schritt, die Gutschrift folgt ohne Warten. Zweites Laden
+  (Rejoin, anderer Server) findet keinen Stempel mehr; neu gestempelt wird erst nach dem Nehmen. Ein Absturz zählt
+  höchstens die Zeit seit dem letzten Stempel (60 s) doppelt.
+- Negative Zeit (Stempel aus der Zukunft, Uhr eines anderen Servers) gibt nichts. Der Client schickt nichts.
+- Wer jede Stunde neu beitritt, bekommt nicht mehr als ein Spieler, der die ganze Zeit online ist.
+
+Studio-Checkliste (zusätzlich):
+
+- [ ] H1: Rebirth, „Später“, Spiel verlassen, neu beitreten: dieselben 3 Karten. Rebirth-Knopf meldet „Wähle zuerst
+      deinen Trait“.
+- [ ] H2: Konsole `ChooseTrait:InvokeServer(9)`, `(1, "XpBoost")` (nicht im Angebot), `(1.5)`: abgelehnt, Angebot
+      bleibt. Zweimal schnell `(1, <ID>)`: nur ein Stapel.
+- [ ] H3: Pets ausrüsten, verlassen, nach 2 Min. beitreten: Meldung mit Rate × 120. Sofort neu beitreten: keine
+      zweite Gutschrift.
+- [ ] H4: Pets ausrüsten, Rebirth, sofort verlassen und nach 1 Std. beitreten: 0 Münzen (keine Pets mehr).
+
 ## 5. Was offen bleibt
 
-### Zu S15: AFK-Farmen der Pet-Münzen (MITTEL, braucht Entscheid)
+### Zu S15: AFK-Farmen der Pet-Münzen (MITTEL, entschieden)
 
-Siehe Abschnitt 4d. Empfehlung: Vorschlag 1 (Spielhandlung in den letzten 10 Min.), weil er ehrliche Spieler nicht
-trifft (wer spielt, zieht, kämpft oder verkauft) und Makros die Wirkung nimmt.
+Siehe Abschnitt 4d. Designer-Entscheid 08.12.2026: keine Aktivitätspflicht, S15 bleibt, wie es ist. Die frühere
+Empfehlung (Vorschlag 1, Spielhandlung in den letzten 10 Min.) ist damit verworfen; sie bleibt als Hebel notiert.
 
 ### Zu S1: Restrisiko beim Gamepass-Kauf (HOCH, braucht Entscheid)
 

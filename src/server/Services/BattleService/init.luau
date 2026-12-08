@@ -80,6 +80,8 @@ local Net = requireChild(Shared, "Net")
 local Config = requireChild(Shared, "Config")
 -- Fehler-Runde C: Zähler der belohnten Siege für die Bestenliste (nicht in Config/init.luau, direkt laden).
 local LeaderboardsConfig = require(Shared:WaitForChild("Config"):WaitForChild("Leaderboards") :: ModuleScript) :: any
+-- Welle D 08.12.2026: Rebirth-Traits (Kampfwerte, Fenster, Heilung, Fossilien/XP), direkt laden.
+local Traits = require(Shared:WaitForChild("Config"):WaitForChild("Traits") :: ModuleScript) :: any
 local GameData = requireChild(Shared, "Data")
 local BattleShared = requireChild(Shared, "Battle")
 local Data = requireChild(ServerRoot, "Data")
@@ -321,7 +323,28 @@ local function checkTeam(player: Player): ({ string }?, { any }?, string?, strin
 		uids[slot] = uid
 		specs[slot] = spec
 	end
+	-- Welle D 08.12.2026: Rebirth-Traits pro Dino (Bedingungen wie "Trias im Team" über alle 3 Dinos).
+	-- Der Server rechnet aus dem Profil, mit allen Deckeln (Traits.getBonuses / fighterBonuses).
+	local bonuses = Traits.forProfile(profile)
+	if bonuses.count > 0 then
+		for _, spec in specs do
+			spec.trait = Traits.fighterBonuses(bonuses, spec, specs)
+		end
+	end
 	return uids, specs, nil, nil
+end
+
+--- Welle D 08.12.2026: Einheits-Boni aus den Traits (Kombo-/Block-Fenster, Heilung nach K.O.). Wartet nie.
+local function unitTraits(player: Player): { [string]: number }?
+	local profile = Data.getProfile(player)
+	if profile == nil then
+		return nil
+	end
+	local bonuses = Traits.forProfile(profile)
+	if bonuses.count <= 0 then
+		return nil
+	end
+	return Traits.unitBonuses(bonuses)
 end
 
 --- Prüft alle Spieler eines geplanten Kampfes. Rückgabe: Teams pro Spieler oder
@@ -342,7 +365,7 @@ local function validatePlayers(players: { Player }): ({ [Player]: any }?, string
 		if uids == nil then
 			return nil, code, message, player
 		end
-		teams[player] = { uids = uids, specs = specs }
+		teams[player] = { uids = uids, specs = specs, traits = unitTraits(player) }
 	end
 	return teams, nil, nil, nil
 end
@@ -869,9 +892,16 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 		return value
 	end
 
+	-- Welle D 08.12.2026: Rebirth-Traits "Fossilien pro Sieg" (nur Siege) und "XP" (aus dem Profil, gedeckelt)
+	local traitBonuses = Traits.forProfile(Data.getProfile(player))
+	local traitFossils = if won then 1 + traitBonuses.fossilsPerWinPct else 1
+	local traitXp = 1 + traitBonuses.xpPct
+
 	-- Hook für spätere Events (Config.Battle.eventRewardMultipliers).
-	currency = math.floor(currency * BattleConfig.getRewardMultiplier("currency") * passMultiplier("fossils") + 0.5)
-	xp = math.floor(xp * BattleConfig.getRewardMultiplier("xp") * passMultiplier("xp") + 0.5)
+	currency = math.floor(
+		currency * BattleConfig.getRewardMultiplier("currency") * passMultiplier("fossils") * traitFossils + 0.5
+	)
+	xp = math.floor(xp * BattleConfig.getRewardMultiplier("xp") * passMultiplier("xp") * traitXp + 0.5)
 	seasonXp = math.floor(seasonXp * BattleConfig.getRewardMultiplier("seasonXp") + 0.5)
 	-- Münzen: Event-Haken Economy.coins.eventMultiplier und Config.Battle.eventRewardMultipliers ("coins")
 	local coinEvent = Config.Economy.coins and Config.Economy.coins.eventMultiplier
@@ -1268,6 +1298,8 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 						player = player,
 					},
 					fighters = teams[player].specs,
+					-- Welle D 08.12.2026: Rebirth-Traits der Einheit (Engine klemmt zusätzlich)
+					traits = teams[player].traits,
 				})
 			elseif not isRaid then
 				local description = entry.bot

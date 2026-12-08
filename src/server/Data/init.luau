@@ -767,7 +767,8 @@ end
 	    local ok, code, result = Data.rebirth(player, spec)   -- spec: ProfileOps.RebirthSpec
 
 	Fehlercodes: notLoaded, inTrade (auch laufender Handel), stale, maxReached, capNotReached, worldLocked,
-	insufficientFunds, invalidArgument. Bei Fehler ist NICHTS geändert.
+	insufficientFunds, invalidArgument, traitPending (Welle D: offenes Trait-Angebot, spec.requireTraitChosen).
+	Bei Fehler ist NICHTS geändert. Traits (rebirth.traits) bleiben; spec.traitOffer wird als neues Angebot gespeichert.
 	ProfileChanged feuert danach für: dinos, team, companions, park, battle, currency, coins, rebirth, worlds,
 	stats, trophies, mailbox (Begleiter-, Park- und Inventar-Anzeigen bauen sich darüber ab).
 	Münzen-Wirtschaft 08.12.2026: setzt die Münzen auf 0 (CoinsChanged mit reason "rebirth"); Fossilien bleiben.
@@ -804,6 +805,43 @@ end
 --- vorhandenen zurück in den Briefkasten (PlaytimeService ruft das nach jedem ausgelieferten Gratis-Dino).
 function Data.addRebirthGifts(player: Player, uids: { string }): (boolean, string?)
 	return mutate(player, "rebirth", ProfileOps.addRebirthGifts, uids)
+end
+
+--[[
+	Welle D 08.12.2026 (Rebirth-Traits): wählt Karte `index` des gespeicherten Angebots. expectedId = ID, die der
+	Client gesehen hat; maxStacks aus Config/Traits (Aufrufer). Rückgabe: (ok, Fehlercode, id, Stapel).
+	ProfileChanged: "rebirth" und "traits" (Dienste mit Trait-Wirkung rechnen neu).
+]]
+function Data.chooseTrait(player: Player, index: number, expectedId: string?, maxStacks: number): (boolean, string?, string?, number?)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded", nil, nil
+	end
+	local ok, err, id, stacks = ProfileOps.chooseTrait(session.profile, index, expectedId, maxStacks)
+	if not ok then
+		return false, err, nil, nil
+	end
+	Sessions.touch(session, "rebirth")
+	Sessions.touch(session, "traits")
+	return true, nil, id, stacks
+end
+
+--- Welle D 08.12.2026: speichert ein vom Server gewürfeltes Trait-Angebot (nur wenn keins offen ist, außer
+--- replace = true). Rückgabe: (ok, Fehlercode).
+function Data.setTraitOffer(player: Player, offer: { string }, replace: boolean?): (boolean, string?)
+	return mutate(player, "rebirth", ProfileOps.setTraitOffer, offer, replace)
+end
+
+--- Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026): Zeitstempel (os.time) und Münzen/s merken
+--- (profile.extra.Pets). Nur CompanionService. ProfileChanged "pets". Wartet nie.
+function Data.setPetOfflineStamp(player: Player, time: number, rate: number): (boolean, string?)
+	return mutate(player, "pets", ProfileOps.setPetOfflineStamp, time, rate)
+end
+
+--- Nimmt den Stempel (lesen und löschen in einem Schritt). Rückgabe: (true, nil, lastSeen, rate),
+--- (true, "invalid") bei kaputtem Stempel (gelöscht) oder (false, "none"/"notLoaded"). Wartet nie.
+function Data.takePetOfflineStamp(player: Player): (boolean, string?, number?, number?)
+	return mutate(player, "pets", ProfileOps.takePetOfflineStamp)
 end
 
 --- Schaltet Welten frei (IDs aus Config/Worlds.luau, vom Aufrufer geprüft). Rückgabe: (neu, Fehlercode).

@@ -39,8 +39,17 @@
 	  RebirthService.getWorldLuck(player): number
 	  RebirthService.checkWorlds(player)                            sofort prüfen (z. B. nach einem Sieg)
 
+	Traits (Welle D 08.12.2026, Config/Traits.luau, docs/systeme/Traits.md):
+	- Beim Rebirth würfelt der Server 3 Traits (Traits.rollOffer) und speichert sie im selben unteilbaren Schritt
+	  (profile.rebirth.pendingTraitOffer). Rejoin/Neu-Laden würfelt NICHT neu.
+	- Der Spieler wählt eine Karte (Remote ChooseTrait: Index + ID, die er gesehen hat). Ohne Wahl bleibt das
+	  Angebot offen; der NÄCHSTE Rebirth ist bis dahin gesperrt (Code "traitPending").
+	- Nachholen: Rebirths ohne Wahl (rebirth.traitPicks < count, z. B. alte Spielstände) bekommen beim Laden und
+	  nach jeder Wahl ein neues Angebot, eins nach dem anderen.
+	- Wirkungen liest jeder Dienst selbst über Traits.forProfile(profile) (ProfileChanged "traits" nach der Wahl).
+
 	Remotes (System "Rebirth", über Shared.Net): State (S->C), GetState (Func), Request (Func, mega fast-paced
-	08.12.2026; ersetzt Prepare/Confirm), Done (S->C), WorldUnlocked (S->C).
+	08.12.2026; ersetzt Prepare/Confirm), Done (S->C), WorldUnlocked (S->C), ChooseTrait (Func, Welle D).
 	Spieler-Attribute: Rebirths, RebirthFactor, WorldsUnlocked (Etappen-IDs), WorldLuck, RebirthReady (Bedingungen
 	erfüllt, für den leuchtenden HUD-Knopf "Rebirth bereit!").
 ]]
@@ -56,6 +65,8 @@ local Config: any = require(ConfigFolder :: ModuleScript)
 local Rebirth: any = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
 local Worlds: any = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
 local PlaytimeRewards: any = require(ConfigFolder:WaitForChild("PlaytimeRewards") :: ModuleScript)
+-- Welle D 08.12.2026: Rebirth-Traits
+local Traits: any = require(ConfigFolder:WaitForChild("Traits") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 -- Spielstand-Dienst. Startet sich beim ersten require selbst.
 local Data: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
@@ -201,6 +212,140 @@ end
 local function rarityOfDino(dinoId: string): string?
 	local def = Config.Dinos.get(dinoId)
 	return if def then def.rarity else nil
+end
+
+---------------------------------------------------------------------------
+-- Traits (Welle D 08.12.2026)
+---------------------------------------------------------------------------
+
+local traitRandom = Random.new()
+local function traitRand(): number
+	return traitRandom:NextNumber()
+end
+
+--- (gewählte Traits, offenes Angebot) aus dem Profil, nie nil.
+local function traitRecord(profile: any): ({ [string]: number }, { string })
+	local record = if type(profile) == "table" then profile.rebirth else nil
+	local owned = if type(record) == "table" and type(record.traits) == "table" then record.traits else {}
+	local offer = if type(record) == "table" and type(record.pendingTraitOffer) == "table"
+		then record.pendingTraitOffer
+		else {}
+	return owned, offer
+end
+
+local function hasPendingTrait(profile: any): boolean
+	if not Traits.enabled then
+		return false
+	end
+	local _, offer = traitRecord(profile)
+	return #offer > 0
+end
+
+--- Neues Angebot würfeln (wartet nie). Leer, wenn alles am Deckel ist oder etwas schiefgeht.
+local function rollTraitOffer(profile: any): { string }
+	local owned = traitRecord(profile)
+	local ok, offer = pcall(Traits.rollOffer, traitRand, owned, if type(profile) == "table" then profile.lexicon else nil)
+	if not ok or type(offer) ~= "table" then
+		warn(`[RebirthService] Trait-Angebot würfeln fehlgeschlagen: {offer}`)
+		return {}
+	end
+	return offer
+end
+
+local function stacksOf(owned: { [string]: number }, id: string): number
+	return math.max(math.floor(finite(owned[id], 0)), 0)
+end
+
+--[[
+	Sorgt für ein gültiges Angebot (wartet nie):
+	- offenes Angebot mit unbekannter oder voller ID (nur nach einer Config-Änderung) -> ersetzt;
+	- kein Angebot, aber weniger Wahlen als Rebirths (Nachholen) -> neues Angebot.
+	Rückgabe: true, wenn sich das Angebot geändert hat.
+]]
+local function ensureTraitOffer(player: Player): boolean
+	if not Traits.enabled then
+		return false
+	end
+	local profile = Data.getProfile(player)
+	if profile == nil then
+		return false
+	end
+	local owned, offer = traitRecord(profile)
+	if #offer > 0 then
+		for _, id in offer do
+			if not Traits.isValidId(id) or Traits.isCapped(id, stacksOf(owned, id)) then
+				local ok = Data.setTraitOffer(player, rollTraitOffer(profile), true)
+				return ok == true
+			end
+		end
+		return false
+	end
+	local record = profile.rebirth
+	local picks = math.max(math.floor(finite(if type(record) == "table" then record.traitPicks else 0, 0)), 0)
+	if picks >= countOf(profile) then
+		return false
+	end
+	local fresh = rollTraitOffer(profile)
+	if #fresh == 0 then
+		return false
+	end
+	local ok = Data.setTraitOffer(player, fresh, false)
+	return ok == true
+end
+
+--- Eine Karte des Angebots für den Client.
+local function traitCard(id: string, owned: { [string]: number }): { [string]: any }?
+	local def = Traits.get(id)
+	if def == nil then
+		return nil
+	end
+	local stacks = stacksOf(owned, id)
+	return {
+		id = id,
+		name = def.name,
+		tier = def.tier,
+		tierName = Traits.tierName(def.tier),
+		icon = def.icon,
+		text = Traits.describe(id),
+		stacks = stacks,
+		ownedText = if stacks > 0
+			then Rebirth.fill(Traits.texts.ownedNow, { value = Traits.formatValue(def, Traits.valueFor(id, stacks)) })
+			else nil,
+	}
+end
+
+local tierRank: { [string]: number } = {}
+for index, tier in Traits.tierOrder do
+	tierRank[tier] = index
+end
+
+--- Gewählte Traits für die Übersicht (seltenste zuerst, dann Name).
+local function ownedTraitList(owned: { [string]: number }): { { [string]: any } }
+	local list: { { [string]: any } } = {}
+	for id, stacks in owned do
+		local def = if type(id) == "string" then Traits.get(id) else nil
+		local n = if type(stacks) == "number" then math.max(math.floor(stacks), 0) else 0
+		if def ~= nil and n >= 1 then
+			table.insert(list, {
+				id = id,
+				name = def.name,
+				tier = def.tier,
+				tierName = Traits.tierName(def.tier),
+				icon = def.icon,
+				stacks = n,
+				text = Traits.describe(id, Traits.valueFor(id, n)),
+				capped = Traits.isCapped(id, n),
+			})
+		end
+	end
+	table.sort(list, function(a, b)
+		local ra, rb = tierRank[a.tier] or 0, tierRank[b.tier] or 0
+		if ra ~= rb then
+			return ra > rb
+		end
+		return a.name < b.name
+	end)
+	return list
 end
 
 --- Begleiter-Glück ohne Rebirth-Faktor (CompanionService liest nur das Profil, wartet nicht).
@@ -400,6 +545,10 @@ local function rejectReason(player: Player, profile: any?, ignoreBusy: boolean?)
 	if not e.priceOk then
 		return "insufficientFunds"
 	end
+	-- Welle D 08.12.2026: erst den Trait wählen
+	if hasPendingTrait(profile) then
+		return "traitPending"
+	end
 	return blockedReason(player, ignoreBusy)
 end
 
@@ -500,6 +649,23 @@ local function buildState(player: Player): { [string]: any }?
 	local nextFactorText = Luck.formatMultiplier(nextFactor)
 	local nextCapText = Luck.formatInteger(nextCap)
 	local giftCount = giftCountOf(profile)
+	-- Welle D 08.12.2026: Traits (Übersicht) und offenes Angebot (Karten)
+	local ownedTraits, offerIds = traitRecord(profile)
+	local traitList = ownedTraitList(ownedTraits)
+	local traitTotal = 0
+	for _, entry in traitList do
+		traitTotal += entry.stacks
+	end
+	local offerCards: { { [string]: any } } = {}
+	if Traits.enabled then
+		for index, id in offerIds do
+			local card = traitCard(id, ownedTraits)
+			if card ~= nil then
+				card.index = index
+				table.insert(offerCards, card)
+			end
+		end
+	end
 	return {
 		loaded = true,
 		enabled = Rebirth.enabled == true,
@@ -555,6 +721,12 @@ local function buildState(player: Player): { [string]: any }?
 		-- ein Druck: kein Halten mehr (0); der Knopf zeigt buttonLabel
 		holdSeconds = Rebirth.confirm.holdSeconds,
 		buttonLabel = Rebirth.fill(Rebirth.texts.buttonReadyLabel, { factor = nextFactorText }),
+		-- Welle D 08.12.2026: Traits
+		traitsEnabled = Traits.enabled == true,
+		traits = traitList,
+		traitTotal = traitTotal,
+		traitOffer = offerCards,
+		traitPending = #offerCards > 0,
 	}
 end
 
@@ -581,6 +753,14 @@ local function signatureOf(payload: { [string]: any }): string
 		tostring(payload.giftCount),
 		tostring(payload.ready),
 	}
+	-- Welle D 08.12.2026: Traits und Angebot
+	for _, entry in payload.traits or {} do
+		table.insert(parts, `{entry.id}:{entry.stacks}`)
+	end
+	table.insert(parts, "offer")
+	for _, card in payload.traitOffer or {} do
+		table.insert(parts, card.id)
+	end
 	for _, world in payload.worlds do
 		table.insert(parts, if world.unlocked then "1" else "0")
 	end
@@ -816,6 +996,10 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 			-- Gratis-Dinos des Durchgangs zurück in den Briefkasten
 			rarityOf = rarityOfDino,
 			mailboxMax = math.max(math.floor(finite(PlaytimeRewards.mailboxMax, 50)), 1),
+			-- Welle D 08.12.2026: neues Trait-Angebot (hier gewürfelt, im selben Schritt gespeichert) und Sperre,
+			-- solange ein altes offen ist
+			traitOffer = if Traits.enabled then rollTraitOffer(profile) else nil,
+			requireTraitChosen = Traits.enabled == true,
 		}
 		local rebirthOk, rebirthCode, rebirthResult = Data.rebirth(player, spec)
 		if rebirthOk and e.useSkip then
@@ -876,6 +1060,8 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		trophyName = if result.trophyNew then trophyName else nil,
 		title = Rebirth.fill(Rebirth.texts.doneTitle, { count = newCount }),
 		body = Rebirth.fill(Rebirth.texts.doneBody, { factor = factorText, cap = capText }),
+		-- Welle D 08.12.2026: Client öffnet nach dem Effekt die Trait-Wahl (Karten kommen mit Rebirth.State)
+		traitPending = finite(result.traitOffer, 0) > 0,
 	}
 	if remotes.Done and player.Parent == Players then
 		remotes.Done:FireClient(player, donePayload)
@@ -902,8 +1088,100 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 end
 
 ---------------------------------------------------------------------------
+-- Trait wählen (Welle D 08.12.2026)
+---------------------------------------------------------------------------
+
+local function traitFail(code: string, key: string): { [string]: any }
+	return { ok = false, code = code, message = Traits.messages[key] or Traits.messages.failed }
+end
+
+--[[
+	Wählt Karte `index` des gespeicherten Angebots. expectedId = ID der Karte, die der Client gezeigt hat (muss
+	passen). Der Server prüft alles; der Client kann keine fremde ID und kein neues Würfeln erzwingen.
+	Rückgabe: { ok = true, id, stacks, name, tier, text, toast, morePending } oder { ok = false, code, message }.
+	Wartet nie.
+]]
+function RebirthService.chooseTrait(player: Player, index: any, expectedId: any): { [string]: any }
+	if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		return traitFail("notLoaded", "notLoaded")
+	end
+	if states[player] == nil or not Traits.enabled then
+		return traitFail("notLoaded", if Traits.enabled then "notLoaded" else "noOffer")
+	end
+	if type(index) ~= "number" or index ~= index or index % 1 ~= 0 or index < 1 or index > Traits.offerSize + 2 then
+		return traitFail("invalidArgument", "invalidChoice")
+	end
+	if expectedId ~= nil and (type(expectedId) ~= "string" or #expectedId > 64) then
+		return traitFail("invalidArgument", "invalidChoice")
+	end
+	local profile = Data.getProfile(player)
+	if profile == nil then
+		return traitFail("notLoaded", "notLoaded")
+	end
+	local owned, offer = traitRecord(profile)
+	if #offer == 0 then
+		return traitFail("noOffer", "noOffer")
+	end
+	local id = offer[index]
+	if type(id) ~= "string" then
+		return traitFail("invalidArgument", "invalidChoice")
+	end
+	if not Traits.isValidId(id) or Traits.isCapped(id, stacksOf(owned, id)) then
+		-- Nur nach einer Config-Änderung möglich: Angebot ersetzen, Client zeigt die neuen Karten.
+		ensureTraitOffer(player)
+		task.spawn(sendState, player, true)
+		return traitFail("invalidArgument", "invalidChoice")
+	end
+	local ok, code, chosen, stacks = Data.chooseTrait(player, index, expectedId, Traits.maxStacks(id))
+	if not ok or chosen == nil then
+		task.spawn(sendState, player, true)
+		local reason = code or "failed"
+		local key = if reason == "noOffer" or reason == "notLoaded"
+			then reason
+			elseif reason == "stale" or reason == "invalidArgument" or reason == "capped"
+				then "invalidChoice"
+			else "failed"
+		return traitFail(reason, key)
+	end
+	-- Nachholen (Rebirths ohne Wahl): nächstes Angebot gleich speichern.
+	ensureTraitOffer(player)
+	local def = Traits.get(chosen)
+	local total = Traits.valueFor(chosen, stacks or 1)
+	local text = Traits.describe(chosen, total)
+	print(`[RebirthService] {player.Name}: Trait {chosen} gewählt (Stapel {stacks})`)
+	-- Glück/Chancen/Packpreise neu an den Client (CompanionService/BattleService lesen das Profil selbst).
+	callService("DrawService", "refreshPlayer", nil, player)
+	task.spawn(sendState, player, true)
+	return {
+		ok = true,
+		id = chosen,
+		stacks = stacks,
+		name = if def then def.name else chosen,
+		tier = if def then def.tier else "Common",
+		text = text,
+		toast = Rebirth.fill(Traits.texts.pickedToast, { name = if def then def.name else chosen, text = text }),
+		morePending = hasPendingTrait(Data.getProfile(player)),
+	}
+end
+
+---------------------------------------------------------------------------
 -- Remote-Handler
 ---------------------------------------------------------------------------
+
+-- STUDIO-TEST: Rebirth, dann "Später": Fenster zu, Rebirth-Fenster zeigt "Trait wählen", nächster Rebirth ist
+-- gesperrt. Spiel verlassen und neu beitreten: dieselben 3 Karten (kein Neu-Würfeln). Wählen: Trait in der
+-- Übersicht, Rebirth wieder frei. Über die Konsole ChooseTrait:InvokeServer(9) oder (1, "FremdeId"): abgelehnt.
+local function handleChooseTrait(player: Player, index: any, expectedId: any): any
+	if not Net.rateLimit(player, "Rebirth.ChooseTrait", 2) then
+		return traitFail("tooFast", "tooFast")
+	end
+	local ok, result = pcall(RebirthService.chooseTrait, player, index, expectedId)
+	if not ok then
+		warn(`[RebirthService] Trait-Wahl für {player.Name}: {result}`)
+		return traitFail("failed", "failed")
+	end
+	return result
+end
 
 local function handleGetState(player: Player): any
 	if not Net.rateLimit(player, "Rebirth.GetState", 4) then
@@ -953,6 +1231,11 @@ local function onProfileLoaded(player: Player)
 	if not ok then
 		warn(`[RebirthService] Welten-Prüfung beim Laden {player.Name}: {err}`)
 	end
+	-- Welle D 08.12.2026: Angebot nachholen/prüfen (gespeichertes Angebot bleibt, kein Neu-Würfeln)
+	local traitOk, traitErr = pcall(ensureTraitOffer, player)
+	if not traitOk then
+		warn(`[RebirthService] Trait-Angebot beim Laden {player.Name}: {traitErr}`)
+	end
 	state.loadChecked = true
 	sendState(player, true)
 end
@@ -971,11 +1254,17 @@ function RebirthService:Init()
 	remotes.Request = Net.func(SYSTEM, "Request")
 	remotes.Done = Net.event(SYSTEM, "Done")
 	remotes.WorldUnlocked = Net.event(SYSTEM, "WorldUnlocked")
+	remotes.ChooseTrait = Net.func(SYSTEM, "ChooseTrait") -- Welle D 08.12.2026
 end
 
 function RebirthService:Start()
 	remotes.GetState.OnServerInvoke = handleGetState
 	remotes.Request.OnServerInvoke = handleRequest
+	remotes.ChooseTrait.OnServerInvoke = handleChooseTrait
+	-- Traits lädt Shared.Data/Config.Dinos beim ersten Gebrauch: jetzt laden, damit der Rebirth-Schritt nie wartet.
+	pcall(Traits.rollOffer, function()
+		return 0
+	end, {}, nil)
 
 	Players.PlayerAdded:Connect(function(player: Player)
 		ensureState(player)

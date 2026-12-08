@@ -308,6 +308,40 @@ local function sanitize(data: any, notes: { string })
 		end
 		rebirth.gifts = gifts
 
+		-- Welle D 08.12.2026: Traits (bleiben für immer). Nur Format prüfen: unbekannte IDs bleiben gespeichert
+		-- (Config könnte sie später wieder führen), wirken aber nicht (Traits.getBonuses kennt sie nicht).
+		local traits: { [string]: number } = {}
+		local traitCount = 0
+		if type(rebirth.traits) == "table" then
+			for id, stacks in rebirth.traits do
+				if
+					traitCount < Config.MaxTraits
+					and Util.isIdString(id, Config.MaxIdLength)
+					and type(stacks) == "number"
+					and stacks == stacks
+					and stacks >= 1
+				then
+					traits[id] = clampInteger(stacks, 1, Config.MaxTraitStacks, 1)
+					traitCount += 1
+				end
+			end
+		end
+		rebirth.traits = traits
+		local offer: { string } = {}
+		if type(rebirth.pendingTraitOffer) == "table" then
+			for _, id in rebirth.pendingTraitOffer do
+				if
+					#offer < Config.MaxTraitOffer
+					and Util.isIdString(id, Config.MaxIdLength)
+					and table.find(offer, id) == nil
+				then
+					table.insert(offer, id)
+				end
+			end
+		end
+		rebirth.pendingTraitOffer = offer
+		rebirth.traitPicks = clampInteger(rebirth.traitPicks, 0, Config.MaxSafeInteger, 0)
+
 		local worldsConfig: any = nil
 		local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
 		local configFolder = if sharedFolder then sharedFolder:FindFirstChild("Config") else nil

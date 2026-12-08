@@ -32,6 +32,10 @@
 	UI-Stil-Runde 08.12.2026 (Runde 2, nur Darstellung): oben grosse Zahlen (♻️ Rebirths, Faktor jetzt → danach,
 	Deckel danach) und ein Glück-Balken; Bedingungen als Haken-Liste mit Balken; Etappen-Felder mit ✔ / 🔒 Schwelle;
 	Verlust rot und kurz; ein grosser Rebirth-Knopf. Erklärungen stehen in Tooltips. Farben nur aus Theme.
+
+	Welle D 08.12.2026 (Rebirth-Traits, Config/Traits.luau): offenes Angebot (state.traitPending) als gelber Hinweis
+	unter der Übersicht mit Knopf "Trait wählen" (ctx.showTraitPick, MenuController/TraitPick.luau); links unter den
+	Welten die Übersicht "Deine Traits" (state.traits: Seltenheit als Marke, Name ×Stapel, Wirkung gesamt).
 ]]
 
 local Players = game:GetService("Players")
@@ -43,6 +47,7 @@ local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Conf
 local Rebirth = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
 local Worlds = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
 local Luck = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
+local Traits = require(ConfigFolder:WaitForChild("Traits") :: ModuleScript) -- Welle D 08.12.2026
 
 -- Offene Werte (Standard, leicht änderbar)
 local SETTINGS = {
@@ -629,12 +634,57 @@ return function(ctx)
 			layoutOrder = 5,
 		})
 
+		-- Welle D 08.12.2026: offenes Trait-Angebot (sperrt den nächsten Rebirth) mit Knopf "Trait wählen"
+		if state.traitPending == true then
+			local pending = panel(scroll, 2, {
+				name = "TraitPending",
+				color = C.panelDark,
+				stroke = C.accent,
+				strokeThickness = Theme.strokeWidth.card,
+				gap = 6,
+			})
+			local pendingRow = Kit.new("Frame", {
+				Name = "Row",
+				Size = UDim2.new(1, 0, 0, if compact then 44 else 50),
+				LayoutOrder = 1,
+			}, pending)
+			local pickWidth = if compact then 190 else 230
+			local hint = Kit.new("TextLabel", {
+				Name = "Hint",
+				Size = UDim2.new(1, -(pickWidth + 12), 1, 0),
+				Text = `{Theme.emoji("star")} {Traits.texts.pendingHint}`,
+				Font = Theme.font.bold,
+				TextSize = Theme.textSize.body,
+				TextScaled = true,
+				TextWrapped = true,
+				TextColor3 = C.accent,
+			}, pendingRow)
+			Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.body, MinTextSize = 10 }, hint)
+			Kit.button({
+				parent = pendingRow,
+				name = "PickTrait",
+				text = `{Theme.emoji("star")} {Traits.texts.pendingButton}`,
+				style = "primary",
+				width = pickWidth,
+				height = if compact then 42 else 48,
+				anchor = Vector2.new(1, 0.5),
+				position = UDim2.new(1, 0, 0.5, 0),
+				textSize = if compact then Theme.textSize.body + 1 else Theme.textSize.large,
+				onClick = function()
+					local shown = type(ctx.showTraitPick) == "function" and ctx.showTraitPick() == true
+					if not shown then
+						Kit.toast("Die Wahl geht gleich wieder (nicht im Kampf).", "info", 4)
+					end
+				end,
+			})
+		end
+
 		-- 2. Zwei Spalten (Handy: untereinander)
 		local columns = Kit.new("Frame", {
 			Name = "Columns",
 			Size = UDim2.new(1, 0, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = 2,
+			LayoutOrder = 3,
 			list = { dir = if compact then "V" else "H", gap = SETTINGS.columnGap },
 		}, scroll)
 		local columnSize = if compact then UDim2.new(1, 0, 0, 0) else UDim2.new(0.5, -SETTINGS.columnGap / 2, 0, 0)
@@ -709,6 +759,55 @@ return function(ctx)
 		end
 		line(worlds, textOr(state.nextWorldText, Worlds.texts.allOpen), 40, C.textDim, false, Theme.textSize.small + 1)
 		-- UI-Stil-Runde 08.12.2026: Worlds.texts.luckHint nur noch als Tooltip an der Welten-Glück-Zeile (oben).
+
+		-- Links: Deine Traits (Welle D 08.12.2026). Seltenste zuerst (Server sortiert).
+		if state.traitsEnabled ~= false then
+			local owned = if type(state.traits) == "table" then state.traits else {}
+			local total = tonumber(state.traitTotal) or #owned
+			local traitPanel = panel(left, 3, { name = "Traits", stroke = C.rebirth, strokeThickness = Theme.strokeWidth.thin, gap = 5 })
+			title(traitPanel, `{Theme.emoji("star")} {Traits.texts.ownedTitle} ({Kit.fmt.int(total)})`, 1, C.rebirth)
+			if #owned == 0 then
+				line(traitPanel, Traits.texts.ownedEmpty, 2, C.textDim, false, Theme.textSize.small + 1)
+			end
+			for index, entry in owned do
+				if type(entry) == "table" and type(entry.id) == "string" then
+					local row = Kit.new("Frame", {
+						Name = "Trait_" .. entry.id,
+						Size = UDim2.new(1, 0, 0, 0),
+						AutomaticSize = Enum.AutomaticSize.Y,
+						LayoutOrder = index + 1,
+						list = { dir = "H", gap = 8, va = "Center" },
+					}, traitPanel)
+					Kit.new("TextLabel", {
+						Name = "Tier",
+						Size = UDim2.fromOffset(if compact then 94 else 106, 22),
+						LayoutOrder = 1,
+						BackgroundColor3 = Theme.rarityColor(entry.tier),
+						BackgroundTransparency = 0,
+						Text = textOr(entry.tierName, Traits.tierName(tostring(entry.tier))),
+						Font = Theme.font.title,
+						TextSize = Theme.textSize.small,
+						TextColor3 = C.text,
+						TextXAlignment = Enum.TextXAlignment.Center,
+						corner = Theme.corner.round,
+						stroke = { color = C.outline, thickness = 1.5 },
+						textStroke = { color = C.outline, thickness = 1.5 },
+					}, row)
+					local stacks = tonumber(entry.stacks) or 1
+					local capped = if entry.capped == true then ` {Traits.texts.cappedText}` else ""
+					Kit.label({
+						parent = row,
+						name = "Text",
+						text = `{textOr(entry.name, entry.id)} {Rebirth.fill(Traits.texts.stackText, { stacks = stacks })}{capped}: {textOr(entry.text, "")}`,
+						textSize = Theme.textSize.small + 1,
+						bold = true,
+						color = C.text,
+						size = UDim2.new(1, -((if compact then 94 else 106) + 8), 0, 0),
+						layoutOrder = 2,
+					}).AutomaticSize = Enum.AutomaticSize.Y
+				end
+			end
+		end
 
 		-- Rechts: Verlust (ROT, kurz). UI-Stil-Runde 08.12.2026: grosse Dino-Zahl, Liste klein mit ✖.
 		local lose = panel(right, 1, { name = "Loses", color = C.panelDark, stroke = C.danger, strokeThickness = Theme.strokeWidth.card, gap = 5 })

@@ -1258,7 +1258,9 @@ handlers[ET.BlockWarning] = function(v, e)
 	if type(impactAt) ~= "number" then
 		return
 	end
-	v.warning = { attackerRef = attackerRef, impactAt = impactAt, isSuper = isSuper }
+	-- Welle D 08.12.2026: 5. Feld = Block-Fenster-Zugabe aus dem Rebirth-Trait (Sekunden, fehlt bei altem Server)
+	local blockBonus = if type(e[5]) == "number" then e[5] else 0
+	v.warning = { attackerRef = attackerRef, impactAt = impactAt, isSuper = isSuper, blockBonus = blockBonus }
 	v.hud:setBlockWarning(v.warning)
 	v.arena:setWarning(attackerRef, math.max(impactAt - Rules.now(), 0.2) + 0.15)
 end

@@ -353,8 +353,9 @@ Vertrag `docs/SCHNITTSTELLEN.md` („Ergänzungen Welle C: Sicherheit“), `OPEN
 - **Behoben S14 (MITTEL):** „Meiste Kämpfe“ zählt nur belohnte Kämpfe (`stats.rewardedBattles`, BattleService),
   Siegquote = belohnte Siege / (belohnte Siege + alle Niederlagen). Vorher füllten zwei Konten mit Sofort-Aufgabe die
   Wochen-Listen.
-- **Offen S15 (MITTEL, Design):** Tasten-Makro hält Pets aktiv, Pet-Münzen über Nacht. Vorschlag: Pet-Einkommen nur
-  mit Spielhandlung in den letzten 10 Min. S16/S17 niedrig (Auto-Ziehen AFK, Gleichstände), S18 Info.
+- **S15 (MITTEL, Design):** Tasten-Makro hält Pets aktiv, Pet-Münzen über Nacht. Designer-Entscheid 08.12.2026:
+  bleibt, wie es ist (keine 10-Min.-Aktivitätspflicht; dafür Offline-Einkommen 1 Std., Welle D). S16/S17 niedrig
+  (Auto-Ziehen AFK, Gleichstände), S18 Info.
 - **Balancing:** Secret-Deckel 1 zu 4'000 → 1 zu 3'000 (erstes Secret mit Rebirth Kurz 6,9 → 6,2 Std.), Packs
   Stufe 6/7 6 / 20 Mio. → 4 / 12 Mio. (erster Kauf Stufe 7: 37,4 → 20,8 Std.), Rebirth-Preis `linear` 0,3 → 0,4
   (Durchgänge Kurz 12 / 10 / 12 / 21 / 30 / 30 / 32 / 45 / 43 / 60 Min., Delle bei 5 weg). Erster Rebirth 12 Min.,
@@ -362,8 +363,32 @@ Vertrag `docs/SCHNITTSTELLEN.md` („Ergänzungen Welle C: Sicherheit“), `OPEN
 - Geändert: `Data/ProfileOps`, `Data/Migrations`, `Types/Profile`, `LeaderboardService/Scores`, `BattleService`,
   `Config/Leaderboards`, `Config/Luck`, `Config/Economy`, `Config/Rebirth`; Docs Sicherheit, Leaderboards,
   balancing, SCHNITTSTELLEN, speichern, OPEN_VALUES.
-- Offen: S15-Entscheid; Durchgang 2 kürzer als 1 (Spielzeit-Belohnungen 15/25 Min.); Glück pro Sieg 1'000 bleibt
+- Offen: Durchgang 2 kürzer als 1 (Spielzeit-Belohnungen 15/25 Min.); Glück pro Sieg 1'000 bleibt
   Designer-Frage; Studio-Checks G1–G6.
+
+## Welle D: Rebirth-Traits und Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026, Agent D)
+
+Doku `docs/systeme/Traits.md` (neu), `docs/systeme/Rebirth.md`, `docs/systeme/Companions.md` 5, Sicherheit
+`docs/systeme/Sicherheit.md` 4e, Balancing `docs/balancing.md` 21, Vertrag `docs/SCHNITTSTELLEN.md` („Ergänzungen
+Welle D“), `OPEN_VALUES.md` („Welle D“). Ungetestet in Studio.
+- **Traits:** Bei jedem Rebirth 3 Karten (Gewöhnlich 60 / Selten 25 / Episch 12 / Legendär 3), 1 wählen, bleibt für
+  immer, stapelt additiv bis zum Deckel. 24 Traits der Designer-Liste (Sammler nicht im Angebot, es gibt noch keine
+  Lexikon-Belohnungen), Dino-Bonus pro Art nach Rolle und Seltenheit. Alle Wirkungen zentral in
+  `Config/Traits.luau` (`Traits.getBonuses`): Kampf (Werte, Schaden, Krit, Ladung, Heilung nach K.O., Kombo- und
+  Block-Fenster), Ziehen und Packs (Seltenheit, Gold/Shadow, Pack-Rabatt), Pets, Fossilien pro Sieg, Fusion, XP.
+- **Ablauf:** Server würfelt beim Rebirth, speichert das Angebot im selben Profil-Schritt (kein Neu-Würfeln bei
+  Rejoin), Remote `Rebirth.ChooseTrait(index, expectedId)`. „Später“ möglich, dann ist der nächste Rebirth gesperrt
+  (`traitPending`). Alte Spielstände holen fehlende Wahlen nach (`traitPicks`).
+- **Client:** Wahl-Fenster `MenuController/TraitPick.luau` (3 grosse Karten in Seltenheitsfarbe), im Rebirth-Fenster
+  Hinweis „Trait wählen“ und Panel „Deine Traits“, „!“ am Rebirth-Knopf. uiview `trait_pick`, `rebirth`.
+- **Pet-Offline-Einkommen:** beim Beitritt Pet-Rate × min(Offline-Zeit, 1 Std.) (`Economy.coins.petIncome`
+  `offlineMaxSeconds` 3600), Meldung „Willkommen zurück! Deine Pets haben X Münzen verdient“. Server-Zeitstempel,
+  Lesen und Löschen in einem Schritt, kleinere von gespeicherter und aktueller Rate (nichts über den Rebirth).
+- **Simulation:** erster Rebirth 12 Min. (unverändert, der erste Trait kommt danach); nach 1 Std. 4 Traits, 86 %
+  haben eine Episch-Karte gesehen. Traits verschieben die Kurve kaum (Rebirth 20 höchstens 1–2 % früher). Offline:
+  Kurz-Spieler bekommen am Tag 30 ca. 59 % ihrer Münzen offline (Normal 26 %, Hardcore 11 %).
+- Offen: Matchmaking/Bots kennen die Traits nicht; „+X/s“ einzelner Pets im Client ohne Trait; Studio-Tests
+  (STUDIO-TEST-Marken, Sicherheit H1–H4).
 
 ## Welle C: Client-UI (08.12.2026, Agent C1)
 - Shop-Reiter "Packs" aus `Draw.GetPacks`. Zwei Gruppen (Münzen-Packs Stufe 1–7, Fossil-Packs). Pro Pack Preis in der richtigen Währung, Karten, Glück × und Pool. Nicht leistbare Packs zeigen "Dir fehlen …", gesperrte "Erst ab {Etappe}". Fossil-Packs mit Etappenwahl. Kauf über `Draw.BuyPack` mit Notices. Nach dem Kauf lädt die Liste neu.

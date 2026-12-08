@@ -33,6 +33,8 @@ local ServerRoot = ServerScriptService:WaitForChild("Server")
 local Net = require(Shared:WaitForChild("Net") :: ModuleScript)
 local Config = require(Shared:WaitForChild("Config") :: ModuleScript)
 local LabConfig = require(Shared:WaitForChild("Config"):WaitForChild("Lab") :: ModuleScript)
+-- Welle D 08.12.2026: Rebirth-Trait "Fusion günstiger" (Anzeige der Kosten)
+local Traits = require(Shared:WaitForChild("Config"):WaitForChild("Traits") :: ModuleScript) :: any
 local Data = require(ServerRoot:WaitForChild("Data") :: ModuleScript)
 local Evaluate = require(script:WaitForChild("Evaluate") :: ModuleScript)
 
@@ -91,9 +93,11 @@ local function handleGetInfo(player: Player): Payload
 	-- Kosten je Hybrid-Seltenheit, häufig -> selten (fast-paced 07.12.2026).
 	local costRows: { Payload } = {}
 	local costMin, costMax = math.huge, 0
+	-- Welle D 08.12.2026: Kosten mit Trait-Rabatt (wie Evaluate)
+	local discount = Traits.forProfile(Data.getProfile(player)).fusionDiscount
 	for _, rarity in Config.Rarities.list do
 		if Config.Economy.fusionCostByRarity[rarity.id] ~= nil then
-			local cost = LabConfig.getCost(rarity.id, rarity.id)
+			local cost = Traits.discounted(LabConfig.getCost(rarity.id, rarity.id), discount)
 			table.insert(costRows, { rarity = rarity.id, rarityName = rarity.displayName, cost = cost })
 			costMin = math.min(costMin, cost)
 			costMax = math.max(costMax, cost)

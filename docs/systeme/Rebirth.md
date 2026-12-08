@@ -46,8 +46,12 @@ stark (Kampfwert). Regel, Prüfung und Begründung: `docs/balancing.md` 17.3.
 | Inventar-Favoriten (`extra.Inventory.favorites`, zeigen nur auf gelöschte Dinos) | Inventar- und Begleiterplätze, Einstellungen, Tutorial |
 | | **Briefkasten** (`profile.mailbox`): bleibt. Dinos darin werden nach dem Rebirth abgeholt (Art aus den dann offenen Etappen). |
 | | **Gratis-Dinos aus der Spielzeit** (dieser Durchgang, noch im Besitz): kommen zurück in den Briefkasten (Abschnitt 1a). |
+| | **Traits** (`rebirth.traits`, Welle D): bleiben für immer, jeder Rebirth bringt 1 aus 3 dazu (`docs/systeme/Traits.md`). |
 
-**Belohnung: nur Glück.** Kein Stärke-Bonus, keine Sterne, kein Level-Maximum pro Stufe.
+**Belohnung: Glück und ein Trait.** Kein Stärke-Bonus aus dem Rebirth selbst, keine Sterne, kein Level-Maximum pro
+Stufe. Neu (Welle D, Designer-Entscheid 08.12.2026): Jeder Rebirth bietet **1 Trait aus 3** zur Wahl, der für immer
+bleibt und additiv stapelt (kleine Kampf-, Zieh- und Wirtschafts-Boni). Solange die Wahl offen ist, ist der nächste
+Rebirth gesperrt (Code `traitPending`). Alles dazu: `docs/systeme/Traits.md`.
 
 - Rebirth-Faktor `F = 1,25 ^ r` (`Rebirth.luckFactorPerRebirth` = 0,25, `Rebirth.getLuckFactor`,
   `Luck.getRebirthMultiplier`): prozentual gestapelt, ×1,25 / ×1,56 / ×1,95 / ×2,44 / ×3,05 … ×9,31 nach 10.
@@ -106,9 +110,11 @@ offen!" für Etappe I, „Neue Etappe offen!" für II/III) und Attribute.
 3. **Ohne Warten** (unteilbar): alle Prüfungen nochmal (Kampf, Handel, Ziehung, Bedingungen), dann
    `Data.rebirth(player, spec)`. `spec` enthält `expectedCount`, Preis, `minEarnedLuck` (= `Luck.capFor(r)`),
    `luckPerWin`, `luckPerDraw`, `requiredWorld` (`Eiszeit_3`), `startWorld` (= `Worlds.startStage`), Trophäe,
-   Statistik-Schlüssel, `rarityOf` und `mailboxMax` (Gratis-Dinos zurück).
+   Statistik-Schlüssel, `rarityOf` und `mailboxMax` (Gratis-Dinos zurück); Welle D: `traitOffer` (vom Server
+   gewürfeltes Angebot, `Traits.rollOffer`) und `requireTraitChosen`.
 4. `ProfileOps.rebirth` prüft zuerst ALLES (Zahl, Handel offen oder Dino mit `tradeId`, erspieltes Glück, Etappe,
-   Fossilien) und ändert erst danach, nur mit Zuweisungen, die nicht scheitern können. Bei Fehler ist nichts geändert.
+   Fossilien, kein offenes Trait-Angebot) und ändert erst danach, nur mit Zuweisungen, die nicht scheitern können.
+   Bei Fehler ist nichts geändert. Das neue Trait-Angebot wird im selben Schritt gespeichert.
 5. Danach: `Data.saveNow` im eigenen Thread, Matchmaking-Suche beenden, Event `Done`, Glück und Zieh-Zustand neu
    (`DrawService.refreshPlayer`), Zustand neu (`State`), Briefkasten abholen (`PlaytimeService.claim`).
 
@@ -149,7 +155,8 @@ bleibt also vollständig.
 Neue Felder in `src/shared/Types/Profile.luau` (Standardwert, `Util.reconcile` ergänzt sie, keine neue Version):
 
 ```lua
-rebirth = { count = 0, lastAt = 0, spent = 0, draws = 0, gifts = {} }, -- draws, gifts: mega fast-paced 08.12.2026
+rebirth = { count = 0, lastAt = 0, spent = 0, draws = 0, gifts = {},  -- draws, gifts: mega fast-paced 08.12.2026
+            traits = {}, pendingTraitOffer = {}, traitPicks = 0 },     -- Welle D 08.12.2026 (docs/systeme/Traits.md)
 worlds = { unlocked = { "Trias" } }, -- wird zu { "Trias_1" } (Etappen-IDs)
 ```
 
@@ -169,7 +176,8 @@ System `"Rebirth"` (`Shared.Net`):
 | `State` | Server → Client | RebirthState (unten), wenn sich etwas ändert |
 | `GetState` | Func | RebirthState |
 | `Request` | Func | Rebirth sofort (ein Druck). `{ ok, count?, giftsReturned?, code?, message? }`. Ersetzt `Prepare`/`Confirm` (mega fast-paced 08.12.2026). |
-| `Done` | Server → Client | `{ count, factor, factorText, cap, capText, trophyId?, trophyName?, title, body }` |
+| `Done` | Server → Client | `{ count, factor, factorText, cap, capText, trophyId?, trophyName?, title, body, traitPending }` |
+| `ChooseTrait` | Func | Welle D: `(index, expectedId?)` -> `{ ok, id?, stacks?, name?, tier?, text?, toast?, morePending?, code?, message? }` (`docs/systeme/Traits.md` 6) |
 | `WorldUnlocked` | Server → Client | `{ portalId (Welt), stageId, stage, name (Etappe), worldName, threshold, thresholdText, reason = "luck" \| "migration", title, body, unlocked }` |
 
 RebirthState: `loaded, enabled, count, maxCount, factor, factorText, nextFactor, nextFactorText, cap, capText,
@@ -178,17 +186,19 @@ worldLuck, worldLuckText, price, priceText, priceBase, priceNote?, rebirthSkips,
 conditions[{ id = "world"|"cap"|"price", label, met, progress, text }], canRebirth, blockedCode?, blockedText?,
 worlds[12 Etappen: { id, name, world, worldName, stage, order, threshold, thresholdText, unlocked, lockedText }],
 nextWorld?, nextWorldText, dinoCount, mailboxDinos, giftCount, giftHint?, loses, keeps, gains, holdSeconds (0),
-buttonLabel`.
+buttonLabel`; Welle D: `traitsEnabled, traits[{ id, name, tier, tierName, icon, stacks, text, capped }], traitTotal,
+traitOffer[{ index, id, name, tier, tierName, icon, text, stacks, ownedText? }], traitPending`.
 
 Fehlercodes (Texte `Rebirth.messages`): disabled, notLoaded, worldLocked, capNotReached, insufficientFunds, inBattle,
-inTrade, drawing, busy, tooFast, maxReached, failed (tokenInvalid/tokenExpired nur noch als Text für alte Clients).
+inTrade, drawing, busy, tooFast, maxReached, traitPending (Welle D), failed (tokenInvalid/tokenExpired nur noch als
+Text für alte Clients).
 Dazu aus `Data.rebirth`: stale.
 
 Spieler-Attribute (für HUD und Lobby ohne Remote): `Rebirths`, `RebirthFactor`, `WorldsUnlocked` (Etappen-IDs
 "Trias_1,Trias_2,Jura_1", `Worlds.decode` versteht auch alte Welt-IDs), `WorldLuck`, `RebirthReady` (Bedingungen
 erfüllt; leuchtender HUD-Knopf „Rebirth bereit!").
 
-Rate-Limits: GetState 4/s, Request 1/s.
+Rate-Limits: GetState 4/s, Request 1/s, ChooseTrait 2/s.
 
 ## 6. Client
 
@@ -199,7 +209,9 @@ Etappe II/III), gesperrte Portale in der Lobby (`LobbyController/PortalLocks.lua
 mit Rebirth-Zahl) und Etappen-Wahl I/II/III im Portal-Fenster (`DrawUIController/PortalWindow.luau`, gesperrte
 Etappen „Ab X Glück", Bonus-Text). Sound-Plätze `rebirthOpen`, `rebirthCharge`, `rebirthDone`, `worldUnlock`,
 `portalLocked` (`Config/Sounds.luau`). Details: `docs/systeme/Menus.md` 5a, `docs/systeme/Lobby.md` 3a,
-`docs/systeme/DrawUI.md` 4a, `docs/systeme/Sound.md`.
+`docs/systeme/DrawUI.md` 4a, `docs/systeme/Sound.md`. Welle D: Trait-Wahl `MenuController/TraitPick.luau`
+(DisplayOrder 16, 3 Karten in Seltenheitsfarbe, „Wählen“/„Später“), im Rebirth-Fenster Hinweis „Trait wählen“ und
+Panel „Deine Traits“ (`docs/systeme/Traits.md`).
 
 ## 7. In Studio testen
 
@@ -219,3 +231,5 @@ Etappen „Ab X Glück", Bonus-Text). Sound-Plätze `rebirthOpen`, `rebirthCharg
 9. Gratis-Dino (z. B. Selten nach 3 Min.) abholen, Rebirth: er kommt zurück (Trias-I-Art, Level 1); beim nächsten
    Rebirth ist er weg. Verkaufter Gratis-Dino kommt nicht zurück.
 10. Bestenlisten-Halle mit 4 Tafeln: überdeckt keine Nachbarzone.
+11. Welle D: Nach dem Rebirth erscheint die Trait-Wahl (3 Karten). „Später“: nächster Rebirth gesperrt, Fenster
+    zeigt „Trait wählen“. Rejoin: dieselben Karten. Wählen: Trait im Panel „Deine Traits“, Rebirth wieder frei.

@@ -29,14 +29,23 @@ TEXTS = {
     "loses": ["ALLE Dinos: Inventar, Team, Pets und Park", "Auch gekaufte, Secret- und geschützte Dinos",
               "Alle Level deiner Dinos", "Alle Münzen (Fossilien bleiben)", "Erspieltes Glück aus Siegen und Zügen",
               "Deine Siegesserie", "Die Welten: du startest wieder in Trias I"],
-    "keeps": ["Lexikon (alle gefundenen Dinos und Varianten)", "Fossilien (minus Preis)", "Trophäen und Fossil-Trophäen",
+    "keeps": ["Lexikon (alle gefundenen Dinos und Varianten)", "Deine Traits (Rebirth-Boni, für immer)",
+              "Fossilien (minus Preis)", "Trophäen und Fossil-Trophäen",
               "Gamepässe, Tränke und Saison-Pass", "Auto-Ziehen aus der Spielzeit (einmal freigeschaltet)",
               "Statistiken und Bestenlisten", "Inventar- und Pet-Plätze (ab Rebirth 10: 1 Pet-Platz mehr)",
               "Briefkasten: Dinos darin holst du nach dem Rebirth ab",
               "Gratis-Dinos aus der Spielzeit, die du noch hast: kommen einmal zurück (Briefkasten)"],
     "gains": ["Rebirth-Faktor ×1,95 auf dein ganzes Glück, für immer", "Höherer Glück-Deckel: 2'592",
-              "Trophäe und Platz in der Bestenliste \"Rebirths\""],
+              "Trophäe und Platz in der Bestenliste \"Rebirths\"", "1 Trait aus 3 zur Wahl, bleibt für immer"],
     "mailboxHint": "Dinos im Briefkasten bleiben erhalten. Hol sie nach dem Rebirth ab.",
+}
+# Welle D 08.12.2026: Config/Traits.texts
+TRAIT_TEXTS = {
+    "pendingHint": "Du hast einen Trait zur Wahl offen. Erst danach geht der nächste Rebirth.",
+    "pendingButton": "Trait wählen",
+    "ownedTitle": "Deine Traits",
+    "ownedEmpty": "Noch keine Traits. Beim nächsten Rebirth wählst du deinen ersten.",
+    "cappedText": "(Höchstwert)",
 }
 
 # Beispiel-Zustand (State "rebirth")
@@ -63,6 +72,15 @@ STATE = {
     "dinoCount": 42, "coins": 2480, "coinsText": "2'480", "mailboxDinos": 2,
     "giftHint": "1 Gratis-Dino(s) aus der Spielzeit gehen zurück in den Briefkasten.",
     "buttonLabel": "Rebirth jetzt (×1,95)", "canRebirth": False,
+    # Welle D 08.12.2026: Traits (seltenste zuerst) und offenes Angebot
+    "traitPending": True,
+    "traitTotal": 2,
+    "traits": [
+        {"id": "LuckGold", "tier": "Epic", "tierName": "Episch", "name": "Goldgräber", "stacks": 1,
+         "text": "+8 % Chance auf Gold (relativ)", "capped": False},
+        {"id": "Species_Triceratops", "tier": "Common", "tierName": "Gewöhnlich", "name": "Dino-Bonus: Triceratops",
+         "stacks": 1, "text": "+12 % HP für Triceratops", "capped": False},
+    ],
 }
 WORLD_ORDER = ["Trias", "Jura", "Kreide", "Eiszeit"]
 ROMAN = ["I", "II", "III"]
@@ -126,9 +144,23 @@ def build(ctx):
     kit.label(parent=summary, text=f"{th.emoji('battle')} {st['luckWins']}  ·  {th.emoji('draw')} {st['luckDraws']}",
               textSize=th.textSize.small + 1, bold=True, color=C.textDim, align="Center", layoutOrder=5)
 
+    # ---- Welle D: offenes Trait-Angebot
+    if st.get("traitPending"):
+        pending = panel(scroll, 2, "TraitPending", C.panelDark, C.accent, th.strokeWidth.card, gap=6)
+        prow = kit.new("Frame", {"Name": "Row", "Size": U(1, 0, 0, 44 if compact else 50), "LayoutOrder": 1}, pending)
+        pick_w = 190 if compact else 230
+        hint = kit.new("TextLabel", {"Name": "Hint", "Size": U(1, -(pick_w + 12), 1, 0),
+                                     "Text": f"{th.emoji('star')} {TRAIT_TEXTS['pendingHint']}", "Font": th.font.bold,
+                                     "TextSize": th.textSize.body, "TextScaled": True, "TextWrapped": True,
+                                     "TextColor3": C.accent}, prow)
+        kit.new("UITextSizeConstraint", {"MaxTextSize": th.textSize.body, "MinTextSize": 10}, hint)
+        kit.button(parent=prow, name="PickTrait", text=f"{th.emoji('star')} {TRAIT_TEXTS['pendingButton']}", style="primary",
+                   width=pick_w, height=42 if compact else 48, anchor=(1, 0.5), position=U(1, 0, 0.5, 0),
+                   textSize=th.textSize.body + 1 if compact else th.textSize.large)
+
     # ---- 2. Spalten
     gap = SETTINGS["columnGap"]
-    columns = kit.new("Frame", {"Name": "Columns", "Size": U(1, 0, 0, 0), "AutomaticSize": "Y", "LayoutOrder": 2,
+    columns = kit.new("Frame", {"Name": "Columns", "Size": U(1, 0, 0, 0), "AutomaticSize": "Y", "LayoutOrder": 3,
                                 "list": {"dir": "V" if compact else "H", "gap": gap}}, scroll)
     col_size = U(1, 0, 0, 0) if compact else U(0.5, -gap / 2, 0, 0)
     left = kit.new("Frame", {"Name": "Left", "Size": col_size, "AutomaticSize": "Y", "LayoutOrder": 2 if compact else 1,
@@ -191,6 +223,28 @@ def build(ctx):
                                            "TextXAlignment": "Center"}, cell)
             kit.new("UITextSizeConstraint", {"MaxTextSize": th.textSize.tiny + 1, "MinTextSize": 8}, status)
     line(worlds, st["nextWorldText"], 40, C.textDim, False, th.textSize.small + 1)
+
+    # Links: Deine Traits (Welle D)
+    owned = st.get("traits") or []
+    tp = panel(left, 3, "Traits", C.panel, C.rebirth, th.strokeWidth.thin, gap=5)
+    title(tp, f"{th.emoji('star')} {TRAIT_TEXTS['ownedTitle']} ({st.get('traitTotal', len(owned))})", 1, C.rebirth)
+    if not owned:
+        line(tp, TRAIT_TEXTS["ownedEmpty"], 2, C.textDim, False, th.textSize.small + 1)
+    chip_w = 94 if compact else 106
+    for i, entry in enumerate(owned):
+        row = kit.new("Frame", {"Name": "Trait_" + entry["id"], "Size": U(1, 0, 0, 0), "AutomaticSize": "Y",
+                                "LayoutOrder": i + 2, "list": {"dir": "H", "gap": 8, "va": "Center"}}, tp)
+        kit.new("TextLabel", {"Name": "Tier", "Size": off(chip_w, 22), "LayoutOrder": 1,
+                              "BackgroundColor3": th.rarityColor(entry["tier"]), "BackgroundTransparency": 0,
+                              "Text": entry["tierName"], "Font": th.font.title, "TextSize": th.textSize.small,
+                              "TextColor3": C.text, "TextXAlignment": "Center", "corner": th.corner.round,
+                              "stroke": {"color": C.outline, "thickness": 1.5},
+                              "textStroke": {"color": C.outline, "thickness": 1.5}}, row)
+        capped = f" {TRAIT_TEXTS['cappedText']}" if entry.get("capped") else ""
+        lab = kit.label(parent=row, name="Text", text=f"{entry['name']} ×{entry['stacks']}{capped}: {entry['text']}",
+                        textSize=th.textSize.small + 1, bold=True, color=C.text, size=U(1, -(chip_w + 8), 0, 0),
+                        layoutOrder=2)
+        lab["AutomaticSize"] = "Y"
 
     # Rechts: Verlust (rot)
     lose = panel(right, 1, "Loses", C.panelDark, C.danger, th.strokeWidth.card, gap=5)

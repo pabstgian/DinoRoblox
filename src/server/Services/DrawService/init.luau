@@ -62,6 +62,8 @@ local Packs: any = require(ConfigModule:WaitForChild("Packs") :: ModuleScript)
 local Limited: any = require(ConfigModule:WaitForChild("Limited") :: ModuleScript)
 -- Rebirth/Welten 07.12.2026: nur freigeschaltete Portale (profile.worlds.unlocked, Config/Worlds.luau).
 local Worlds: any = require(ConfigModule:WaitForChild("Worlds") :: ModuleScript)
+-- Welle D 08.12.2026: Rebirth-Traits (Seltenheit/Varianten relativ, Pack-Rabatt), direkt laden.
+local Traits: any = require(ConfigModule:WaitForChild("Traits") :: ModuleScript)
 -- fast-paced 07.12.2026: Zeit-Boosts aus den Spielzeit-Belohnungen (Config/PlaytimeRewards.luau, Trank-Eintrag
 -- boostPotionPrefix .. Gamepass-Schlüssel). Fehlt die Datei, gibt es keine Boosts.
 local PlaytimeRewards: any = nil
@@ -919,15 +921,20 @@ local function buildPackList(
 	totalLuck: number,
 	portalId: string?,
 	balances: { coins: number, fossils: number }?,
-	profile: any
+	profile: any,
+	bonuses: any?
 ): { { [string]: any } }
 	local result = {}
+	-- Welle D 08.12.2026: Rebirth-Traits (Seltenheit relativ, Pack-Rabatt). bonuses = Traits.forProfile(profile).
+	local discount = if bonuses then bonuses.packDiscount else 0
 	for _, pack in Packs.list() do
 		if Packs.isValid(pack) then
 			local tierPool = Packs.hasTierPool(pack)
 			local byRarity = if tierPool then packPools[pack.id] else pools[portalId or Worlds.startStage]
 			local raw, capped = Packs.rarityProbabilities(totalLuck, pack)
+			raw = Traits.applyRarityChances(raw, bonuses)
 			local packOdds = effectiveFromPool(byRarity, raw)
+			local price = Traits.discounted(pack.price, discount)
 			local packRarities = {}
 			for _, rarity in Rarities.list do
 				local entry = oddsEntry(packOdds[rarity.id], capped[rarity.id])
@@ -947,9 +954,12 @@ local function buildPackList(
 				name = pack.displayName,
 				description = pack.description,
 				order = pack.order,
-				price = pack.price,
-				priceText = Luck.formatInteger(pack.price),
-				priceShort = Luck.formatLarge(pack.price),
+				-- Welle D 08.12.2026: Preis mit Trait-Rabatt (der Server verlangt genau diesen); priceBase = ohne
+				price = price,
+				priceText = Luck.formatInteger(price),
+				priceShort = Luck.formatLarge(price),
+				priceBase = pack.price,
+				discountPct = if price < pack.price then math.floor(discount * 100 + 0.5) else nil,
 				cardCount = pack.cardCount,
 				luckMultiplier = pack.luckMultiplier,
 				luckMultiplierText = Luck.formatMultiplier(pack.luckMultiplier),
@@ -969,7 +979,7 @@ local function buildPackList(
 				poolText = Packs.poolText(pack),
 				poolStages = if tierPool then Packs.getPoolStages(pack) else nil,
 				maxStage = pack.maxStage,
-				canAfford = if balance ~= nil then balance >= pack.price and not locked else nil,
+				canAfford = if balance ~= nil then balance >= price and not locked else nil,
 				locked = locked,
 				lockedText = if locked and pack.maxStage
 					then Packs.fill(Packs.texts.stageLocked, { stage = Worlds.stageName(pack.maxStage) })
@@ -980,7 +990,7 @@ local function buildPackList(
 	return result
 end
 
-local function buildOdds(portalId: string, totalLuck: number): { [string]: any }?
+local function buildOdds(portalId: string, totalLuck: number, bonuses: any?): { [string]: any }?
 	-- mega fast-paced 08.12.2026: Etappen-ID -> Portal ihrer Welt (Name, Farbe), Pool der Etappe
 	local portal = Portals.get(Worlds.worldOf(portalId))
 	local byRarity = pools[portalId]
@@ -988,7 +998,8 @@ local function buildOdds(portalId: string, totalLuck: number): { [string]: any }
 		return nil
 	end
 	local base = effectiveProbabilities(portalId, Luck.rarityProbabilities(1))
-	local current = effectiveProbabilities(portalId, Luck.rarityProbabilities(totalLuck))
+	-- Welle D 08.12.2026: Rebirth-Traits heben Seltenheiten relativ an (nach dem Glück-Deckel)
+	local current = effectiveProbabilities(portalId, Traits.applyRarityChances(Luck.rarityProbabilities(totalLuck), bonuses))
 	local cappedNow = Luck.cappedRarities(totalLuck)
 
 	local rarities = {}
@@ -1014,7 +1025,7 @@ local function buildOdds(portalId: string, totalLuck: number): { [string]: any }
 		})
 	end
 
-	local variantProbabilities = Variants.getProbabilities()
+	local variantProbabilities = Variants.getProbabilities(Traits.variantMultipliers(bonuses))
 	local variants = {}
 	for _, variant in Variants.list do
 		local entry = oddsEntry(variantProbabilities[variant.id] or 0)
@@ -1025,7 +1036,7 @@ local function buildOdds(portalId: string, totalLuck: number): { [string]: any }
 	end
 
 	-- Welle B 08.12.2026: gemeinsame Pack-Liste (Münzen-Packs mit Stufen-Pool, Spezial-Packs mit dieser Etappe)
-	local packs = buildPackList(totalLuck, portalId, nil, nil)
+	local packs = buildPackList(totalLuck, portalId, nil, nil, bonuses)
 
 	local stageDef = Worlds.getStage(portalId)
 	return {
@@ -1068,7 +1079,8 @@ function DrawService.getPacks(player: Player, portalId: string?): { [string]: an
 	local total = DrawService.getTotalLuck(player)
 	local coins = PlayerData.getCoins(player)
 	local fossils = PlayerData.getCurrency(player)
-	local list = buildPackList(total, stage, { coins = coins, fossils = fossils }, PlayerData.getProfile(player) or profile)
+	local current = PlayerData.getProfile(player) or profile
+	local list = buildPackList(total, stage, { coins = coins, fossils = fossils }, current, Traits.forProfile(current))
 	return {
 		packs = list,
 		stage = stage,
@@ -1095,7 +1107,7 @@ function DrawService.getOdds(player: Player, portalId: string): { [string]: any 
 		return nil
 	end
 	local total = DrawService.getTotalLuck(player)
-	return buildOdds(resolved, total)
+	return buildOdds(resolved, total, Traits.forProfile(PlayerData.getProfile(player)))
 end
 
 ---------------------------------------------------------------------------
@@ -1105,8 +1117,16 @@ end
 type Card = { dinoId: string, rarity: string, variant: string, isNewSpecies: boolean }
 
 --- Würfelt `count` Karten. Wartet nie. nil nur bei kaputter Konfiguration.
-local function rollCards(portalId: string, count: number, totalLuck: number, extraMultiplier: number?): { Card }?
-	local probabilities = Luck.rarityProbabilities(totalLuck, extraMultiplier)
+local function rollCards(
+	portalId: string,
+	count: number,
+	totalLuck: number,
+	extraMultiplier: number?,
+	bonuses: any?
+): { Card }?
+	-- Welle D 08.12.2026: Rebirth-Traits (Seltenheit relativ, Varianten-Faktoren); bonuses = Traits.forProfile
+	local probabilities = Traits.applyRarityChances(Luck.rarityProbabilities(totalLuck, extraMultiplier), bonuses)
+	local variantFactors = Traits.variantMultipliers(bonuses)
 	local cards: { Card } = {}
 	for index = 1, count do
 		local rolled = Luck.pickRarity(probabilities, rng:NextNumber())
@@ -1115,8 +1135,8 @@ local function rollCards(portalId: string, count: number, totalLuck: number, ext
 			warn(`[DrawService] Kein Dino für {portalId}/{rolled} – Konfiguration prüfen.`)
 			return nil
 		end
-		-- Variante: eigener Wurf, feste Chancen, Glück spielt KEINE Rolle
-		local variant = Variants.pick(nextNumber)
+		-- Variante: eigener Wurf, feste Chancen, Glück spielt KEINE Rolle (nur Rebirth-Traits)
+		local variant = Variants.pick(nextNumber, variantFactors)
 		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false }
 	end
 	return cards
@@ -1125,8 +1145,9 @@ end
 --- Welle B 08.12.2026: Pack-Karten würfeln. Seltenheit mit Packs.rarityProbabilities (Glück × Pack-Faktor,
 --- Pack-Deckel), Art aus `byRarity` (Stufen-Pool oder Etappe), Variante unabhängig (feste Chancen, KEIN Glück).
 --- Wartet nie. nil nur bei kaputter Konfiguration.
-local function rollPackCards(byRarity: { [string]: { string } }?, pack: any, totalLuck: number): { Card }?
-	local probabilities = Packs.rarityProbabilities(totalLuck, pack)
+local function rollPackCards(byRarity: { [string]: { string } }?, pack: any, totalLuck: number, bonuses: any?): { Card }?
+	local probabilities = Traits.applyRarityChances(Packs.rarityProbabilities(totalLuck, pack), bonuses)
+	local variantFactors = Traits.variantMultipliers(bonuses)
 	local cards: { Card } = {}
 	for index = 1, pack.cardCount do
 		local rolled = Luck.pickRarity(probabilities, rng:NextNumber())
@@ -1135,7 +1156,7 @@ local function rollPackCards(byRarity: { [string]: { string } }?, pack: any, tot
 			warn(`[DrawService] Kein Dino für Pack {pack.id}/{rolled} – Konfiguration prüfen.`)
 			return nil
 		end
-		local variant = Variants.pick(nextNumber)
+		local variant = Variants.pick(nextNumber, variantFactors)
 		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false }
 	end
 	return cards
@@ -1323,7 +1344,7 @@ local function performDraw(player: Player, requestedPortal: any, source: string,
 	if breakdown == nil then
 		return false, "notLoaded", nil
 	end
-	local cards = rollCards(portalId, count, breakdown.total, nil)
+	local cards = rollCards(portalId, count, breakdown.total, nil, Traits.forProfile(PlayerData.getProfile(player)))
 	if cards == nil then
 		return false, "failed", nil
 	end
@@ -1456,7 +1477,10 @@ local function performPackOpen(
 	if PlayerData.getFreeSlots(player) < pack.cardCount then
 		return false, "packFull", { count = pack.cardCount }
 	end
-	local price = if free then 0 else pack.price
+	-- Welle D 08.12.2026: Rebirth-Traits (Pack-Rabatt, Seltenheit, Varianten), serverseitig aus dem Profil
+	-- STUDIO-TEST: Trait Pack-Rabatt: Shop zeigt den gesenkten Preis, der Kauf zieht genau diesen ab.
+	local traitBonuses = Traits.forProfile(PlayerData.getProfile(player))
+	local price = if free then 0 else Traits.discounted(pack.price, traitBonuses.packDiscount)
 	local payCoins = pack.currency == "Coins"
 	local balance = if payCoins then PlayerData.getCoins(player) else PlayerData.getCurrency(player)
 	if balance < price then
@@ -1468,7 +1492,7 @@ local function performPackOpen(
 		return false, "notLoaded", nil
 	end
 	local byRarity = if tierPool then packPools[pack.id] else pools[portal :: string]
-	local cards = rollPackCards(byRarity, pack, breakdown.total)
+	local cards = rollPackCards(byRarity, pack, breakdown.total, traitBonuses)
 	if cards == nil then
 		return false, "failed", nil
 	end

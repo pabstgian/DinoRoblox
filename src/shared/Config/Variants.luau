@@ -120,16 +120,27 @@ function Variants.isValidId(id: string): boolean
 	return byId[id] ~= nil
 end
 
+--- Faktor einer Variante aus `multipliers` (Rebirth-Traits, Welle D 08.12.2026). 1 ohne Eintrag.
+local function multiplierOf(multipliers: { [string]: number }?, id: string): number
+	local value = if multipliers then multipliers[id] else nil
+	if type(value) ~= "number" or value ~= value or value <= 0 then
+		return 1
+	end
+	return math.min(value, 10)
+end
+
 --- Feste Chance jeder Variante (Summe = 1). Jede Variante hat GENAU 1/oneIn,
 --- "None" ist der Rest. Kein Glück-Parameter: Glück wirkt nie auf Varianten.
-function Variants.getProbabilities(): { [string]: number }
+--- Welle D 08.12.2026: `multipliers` (optional) = Rebirth-Traits (Traits.variantMultipliers), z. B. { Gold = 1.08 }.
+--- Das ist KEIN Glück: ein fester, dauerhafter Faktor des Spielers.
+function Variants.getProbabilities(multipliers: { [string]: number }?): { [string]: number }
 	local result: { [string]: number } = {}
 	local sum = 0
 	for _, id in Variants.rollOrder do
 		local def = byId[id]
 		local oneIn = def and def.oneIn
 		if oneIn and oneIn > 0 then
-			local p = 1 / oneIn
+			local p = multiplierOf(multipliers, id) / oneIn
 			result[id] = p
 			sum += p
 		end
@@ -142,14 +153,15 @@ end
 --- (zum Beispiel function() return rng:NextNumber() end).
 --- Die Intervalle liegen von selten nach häufig hintereinander, darum ist jede
 --- angezeigte "1 zu N"-Chance exakt. Es wird bewusst KEIN Glück-Parameter angenommen.
-function Variants.pick(rand: () -> number): string
+--- Welle D 08.12.2026: `multipliers` wie bei getProbabilities (Rebirth-Traits; nil = feste Chancen).
+function Variants.pick(rand: () -> number, multipliers: { [string]: number }?): string
 	local roll = rand()
 	local acc = 0
 	for _, id in Variants.rollOrder do
 		local def = byId[id]
 		local oneIn = def and def.oneIn
 		if oneIn and oneIn > 0 then
-			acc += 1 / oneIn
+			acc += multiplierOf(multipliers, id) / oneIn
 			if roll < acc then
 				return id
 			end

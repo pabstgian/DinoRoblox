@@ -20,6 +20,8 @@ local ServerRoot = ServerScriptService:WaitForChild("Server")
 
 local Config = require(Shared:WaitForChild("Config") :: ModuleScript)
 local LabConfig = require(Shared:WaitForChild("Config"):WaitForChild("Lab") :: ModuleScript)
+-- Welle D 08.12.2026: Rebirth-Trait "Fusion günstiger" (nicht in Config/init.luau, direkt laden)
+local Traits = require(Shared:WaitForChild("Config"):WaitForChild("Traits") :: ModuleScript) :: any
 local StatsData = require(Shared:WaitForChild("Data") :: ModuleScript)
 local ProfileTypes = require(Shared:WaitForChild("Types"):WaitForChild("Profile") :: ModuleScript)
 local Data = require(ServerRoot:WaitForChild("Data") :: ModuleScript)
@@ -419,7 +421,8 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 	local rarityA = StatsData.getRarity(dinoA.dinoId)
 	local rarityB = StatsData.getRarity(dinoB.dinoId)
 	local costRarity = if hybridStat ~= nil then hybridStat.rarity else Config.Economy.rarerRarity(rarityA, rarityB)
-	local cost = LabConfig.getCost(costRarity, costRarity)
+	-- Welle D 08.12.2026: Rebirth-Trait "Fusion günstiger" (aus dem Profil, gedeckelt; Vorschau-Schlüssel enthält ihn)
+	local cost = Traits.discounted(LabConfig.getCost(costRarity, costRarity), Traits.forProfile(profile).fusionDiscount)
 	local balance = profile.currency
 	local missing = math.max(0, cost - balance)
 	if missing > 0 then

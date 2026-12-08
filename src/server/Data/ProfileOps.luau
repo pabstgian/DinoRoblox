@@ -1098,6 +1098,11 @@ export type RebirthSpec = {
 	--- Seltenheit (nil = Art unbekannt, nichts zurücklegen). mailboxMax = höchstens so viele Einträge.
 	rarityOf: ((dinoId: string) -> string?)?,
 	mailboxMax: number?,
+	--- Welle D 08.12.2026 (Rebirth-Traits): neues Angebot (vom RebirthService vorher gewürfelt, Trait-IDs).
+	--- Wird nach dem Rebirth in rebirth.pendingTraitOffer gespeichert (nil/leer = kein Angebot).
+	traitOffer: { string }?,
+	--- true = Rebirth abgelehnt ("traitPending"), solange ein Angebot offen ist (Traits.enabled).
+	requireTraitChosen: boolean?,
 }
 
 export type RebirthResult = {
@@ -1112,6 +1117,8 @@ export type RebirthResult = {
 	--- mega fast-paced 08.12.2026: Gratis-Dinos, die in den Briefkasten zurückgelegt wurden / verfallen sind.
 	giftsReturned: number,
 	giftsLost: number,
+	--- Welle D 08.12.2026: Anzahl Karten im neuen Trait-Angebot (0 = keins).
+	traitOffer: number,
 }
 
 --[[
@@ -1159,10 +1166,29 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	if spec.statKey ~= nil and not Util.isIdString(spec.statKey, Config.MaxIdLength) then
 		return false, "invalidArgument", nil
 	end
+	-- Welle D 08.12.2026: Trait-Angebot (Format prüfen, Kopie anlegen)
+	local traitOffer: { string } = {}
+	if spec.traitOffer ~= nil then
+		if type(spec.traitOffer) ~= "table" or not Util.isArray(spec.traitOffer) or #spec.traitOffer > Config.MaxTraitOffer then
+			return false, "invalidArgument", nil
+		end
+		for _, id in spec.traitOffer do
+			if not Util.isIdString(id, Config.MaxIdLength) or table.find(traitOffer, id) ~= nil then
+				return false, "invalidArgument", nil
+			end
+			table.insert(traitOffer, id)
+		end
+	end
 
 	local record = profile.rebirth
 	if record.count ~= expectedCount then
 		return false, "stale", nil
+	end
+	-- Welle D 08.12.2026: offenes Trait-Angebot sperrt den nächsten Rebirth (erst wählen)
+	local pendingOffer = record.pendingTraitOffer
+	local hasPending = type(pendingOffer) == "table" and #pendingOffer > 0
+	if spec.requireTraitChosen == true and hasPending then
+		return false, "traitPending", nil
 	end
 	local newCount = record.count + 1
 	if newCount > math.min(maxCount, Config.MaxRebirths) then
@@ -1283,6 +1309,12 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	if trophyId ~= nil then
 		profile.trophies[trophyId] = now
 	end
+	-- Welle D 08.12.2026: neues Angebot speichern (ein offenes wird nie überschrieben). Traits bleiben unberührt.
+	local offerStored = 0
+	if #traitOffer > 0 and not hasPending then
+		record.pendingTraitOffer = traitOffer
+		offerStored = #traitOffer
+	end
 
 	-- Inventar-Favoriten (profile.extra.Inventory.favorites[uid]) zeigen nur noch auf gelöschte Dinos.
 	local inventoryExtra = profile.extra.Inventory
@@ -1298,7 +1330,83 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 		trophyNew = trophyId ~= nil,
 		giftsReturned = returnedCount - returnLost,
 		giftsLost = returnLost,
+		traitOffer = offerStored,
 	}
+end
+
+--[[
+	Welle D 08.12.2026 (Rebirth-Traits): wählt Karte `index` aus dem gespeicherten Angebot
+	(profile.rebirth.pendingTraitOffer). expectedId = die ID, die der Client gesehen hat (muss passen, sonst
+	"stale"). maxStacks = höchste Stapelzahl dieses Traits (der Aufrufer rechnet sie aus Config/Traits).
+	Danach: Stapel +1, traitPicks +1, Angebot leer. Rückgabe: (true, nil, id, Stapel) oder (false, Fehlercode).
+	Fehler: noOffer, invalidArgument, stale, capped, limitReached. Bei Fehler ist NICHTS geändert.
+]]
+function ProfileOps.chooseTrait(profile: Profile, index: any, expectedId: any, maxStacks: any): (boolean, string?, string?, number?)
+	local record = profile.rebirth
+	local offer = record.pendingTraitOffer
+	if type(offer) ~= "table" or #offer == 0 then
+		return false, "noOffer", nil, nil
+	end
+	if not Util.isInteger(index) or index < 1 or index > #offer then
+		return false, "invalidArgument", nil, nil
+	end
+	local id = offer[index]
+	if not Util.isIdString(id, Config.MaxIdLength) then
+		return false, "invalidArgument", nil, nil
+	end
+	if expectedId ~= nil and expectedId ~= id then
+		return false, "stale", nil, nil
+	end
+	if not Util.isInteger(maxStacks) or maxStacks < 1 then
+		return false, "invalidArgument", nil, nil
+	end
+	if type(record.traits) ~= "table" then
+		record.traits = {}
+	end
+	local current = tonumber(record.traits[id]) or 0
+	local limit = math.min(maxStacks, Config.MaxTraitStacks)
+	if current >= limit then
+		return false, "capped", nil, nil
+	end
+	if current <= 0 and Util.countKeys(record.traits) >= Config.MaxTraits then
+		return false, "limitReached", nil, nil
+	end
+
+	-- ===== Ab hier nur Zuweisungen =====
+	local stacks = math.floor(current) + 1
+	record.traits[id] = stacks
+	record.traitPicks = math.min((tonumber(record.traitPicks) or 0) + 1, Config.MaxSafeInteger)
+	record.pendingTraitOffer = {}
+	return true, nil, id, stacks
+end
+
+--[[
+	Welle D 08.12.2026: speichert ein Angebot (vom Server gewürfelt). Nur wenn keins offen ist, außer
+	replace = true (nur für ungültig gewordene Angebote nach einer Config-Änderung). Leeres Angebot = keins.
+	Rückgabe: (true) oder (false, Fehlercode: offerOpen, invalidArgument, unchanged).
+]]
+function ProfileOps.setTraitOffer(profile: Profile, offer: any, replace: any): (boolean, string?)
+	if type(offer) ~= "table" or not Util.isArray(offer) or #offer > Config.MaxTraitOffer then
+		return false, "invalidArgument"
+	end
+	local copy: { string } = {}
+	for _, id in offer do
+		if not Util.isIdString(id, Config.MaxIdLength) or table.find(copy, id) ~= nil then
+			return false, "invalidArgument"
+		end
+		table.insert(copy, id)
+	end
+	local record = profile.rebirth
+	local current = record.pendingTraitOffer
+	local hasPending = type(current) == "table" and #current > 0
+	if hasPending and replace ~= true then
+		return false, "offerOpen"
+	end
+	if not hasPending and #copy == 0 then
+		return false, "unchanged"
+	end
+	record.pendingTraitOffer = copy
+	return true, nil
 end
 
 --- mega fast-paced 08.12.2026: zählt Glücks-Züge im laufenden Durchgang (profile.rebirth.draws).
@@ -1361,6 +1469,53 @@ function ProfileOps.unlockWorlds(profile: Profile, ids: any): (boolean, string?)
 		table.insert(unlocked, id)
 	end
 	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Pet-Offline-Einkommen (Designer-Entscheid 08.12.2026, CompanionService)
+---------------------------------------------------------------------------
+
+--[[
+	Merkt Zeitpunkt (os.time des Servers) und Münzen/s der ausgerüsteten Pets in profile.extra.Pets
+	(lastSeen, rate). Andere Felder unter extra.Pets bleiben. Rückgabe: (true) oder (false, "invalidArgument").
+]]
+function ProfileOps.setPetOfflineStamp(profile: Profile, time: any, rate: any): (boolean, string?)
+	if not Util.isInteger(time) or time < 0 or time > Config.MaxSafeInteger then
+		return false, "invalidArgument"
+	end
+	if type(rate) ~= "number" or rate ~= rate or rate < 0 or rate == math.huge then
+		return false, "invalidArgument"
+	end
+	if type(profile.extra) ~= "table" then
+		profile.extra = {}
+	end
+	local pets = profile.extra.Pets
+	if type(pets) ~= "table" then
+		pets = {}
+		profile.extra.Pets = pets
+	end
+	pets.lastSeen = time
+	pets.rate = rate
+	return true, nil
+end
+
+--[[
+	Nimmt den Stempel: liest UND löscht ihn in einem Schritt (so zählt jede Abwesenheit höchstens einmal).
+	Rückgabe: (true, nil, lastSeen, rate) oder (false, "none") ohne gültigen Stempel (ein kaputter wird gelöscht).
+]]
+function ProfileOps.takePetOfflineStamp(profile: Profile): (boolean, string?, number?, number?)
+	local pets = if type(profile.extra) == "table" then profile.extra.Pets else nil
+	if type(pets) ~= "table" or pets.lastSeen == nil then
+		return false, "none", nil, nil
+	end
+	local lastSeen = pets.lastSeen
+	local rate = pets.rate
+	pets.lastSeen = nil
+	pets.rate = nil
+	if not Util.isInteger(lastSeen) or type(rate) ~= "number" or rate ~= rate or rate < 0 or rate == math.huge then
+		return true, "invalid", nil, nil
+	end
+	return true, nil, lastSeen, rate
 end
 
 ---------------------------------------------------------------------------

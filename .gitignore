@@ -22,3 +22,6 @@ Thumbs.db
 
 # Build-Ausgaben (Vorschaubilder, Forma, GLB): werden lokal erzeugt, nicht versioniert
 build/
+
+# Neubau-Paket mit fremden Referenzbildern: nicht ins oeffentliche Repo
+referenzen/

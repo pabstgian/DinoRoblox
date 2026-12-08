@@ -4,7 +4,7 @@
 "Begleiter"). Sie geben **nur Münzen** pro Sekunde, **kein Glück mehr**. Münzen gibt es nur bei aktiver Spielzeit.
 Ab Rebirth 10 gibt es einen Pet-Platz mehr. Die Gamepässe für Begleiter-Plätze heissen "Pet-Plätze" und bringen
 Münzen statt Glück. Code-Namen bleiben (`Companion`, `companions`, `CompanionSlots5/10/20`). Neu: Abschnitt 5
-(Münzen-Formel, aktive Spielzeit, Offline-Entscheid) und 5a (Rebirth-Platz).
+(Münzen-Formel, aktive Spielzeit, Offline-Einkommen) und 5a (Rebirth-Platz).
 
 Dinos laufen dem Spieler in der Lobby nach. Sie kämpfen nicht mit. Der Server entscheidet, wer welche Pets hat und
 wie viele Münzen sie bringen. Der Client baut die Modelle nur zur Anzeige.
@@ -66,7 +66,9 @@ earning: boolean, tickSeconds, rebirthBonusSlots, nextBonusRebirths? }`.
   (nil = keiner mehr).
 
 `Income = { amount, seconds, perSecond, perPet: {number}, coins }` (`coins` = neuer Münzstand). Offline-Gutschrift
-(nur wenn `offlineCap > 0`): `{ amount, seconds, offline = true, coins }`.
+(Designer-Entscheid 08.12.2026, ein paar Sekunden nach dem Laden): `{ amount, seconds, offline = true, coins, perSecond,
+message? }`; `message` = "Willkommen zurück! Deine Pets haben X Münzen verdient (Zeit)." (nur ab 60 s Abwesenheit),
+der MenuController zeigt sie als Meldung mit Belohnungs-Ton.
 
 Fehlercodes (`code`, dazu deutscher `text`, jetzt mit "Pet"): `invalidArgument`, `notLoaded`, `notOwned`, `inTrade`,
 `noFreeSlot` (oder `tooMany` von Data), `duplicate`, `rateLimited`, `error`.
@@ -140,13 +142,29 @@ Gold Level 30 = 59/s; Mythisch-Hybrid Level 50 = 990/s. Drei frühe Pets (Selten
   Laufen zählen als aktiv (Pets sind im Kampf nur ausgeblendet).
 - Rebirth: Münzen gehen auf 0 (A1, `Data.rebirth`), alle Dinos und damit alle Pets sind weg. Die Rate ist danach 0.
 
-**Entscheid Offline:** Offline gibt es **nichts** (`offlineCap = 0`). Begründung: (1) Designer-Vorgabe "nur bei
-aktiver Spielzeit"; (2) die Münzen gehen beim Rebirth ohnehin auf 0, ein Durchgang dauert 15–60 Min., Offline-Münzen
-würden fast nur beim ersten Einloggen nach einer Pause wirken und den Durchgang verkürzen; (3) kein Anreiz für
-AFK-/Offline-Farmen, keine Zeitstempel über Server hinweg nötig. Der Hebel ist trotzdem eingebaut: mit
-`offlineCap > 0` merkt sich der Server beim Verlassen Zeit und Rate (`profile.extra.Pets = { lastSeen, rate }`) und
-schreibt beim nächsten Laden einmal `min(Sekunden weg (höchstens offlineMaxSeconds = 8 Std.) × Rate × offlineFactor
-(0,1), offlineCap)` gut. Mit `offlineCap = 0` wird nichts ins Profil geschrieben.
+**Offline-Einkommen (Designer-Entscheid 08.12.2026, ersetzt "offline nichts" aus Welle A):** Pets verdienen auch
+offline, aber höchstens für 1 Stunde. Keine Aktivitätspflicht; das Online-Einkommen (nur aktive Zeit, S15) bleibt.
+
+    Münzen = min(gespeicherte Rate, aktuelle Rate) × min(Sekunden weg, offlineMaxSeconds = 3600) × offlineFactor (1)
+    (offlineCap = 0: kein Münzen-Deckel; > 0 würde zusätzlich deckeln)
+
+- Stempel (Server-Uhr `os.time()`): `profile.extra.Pets = { lastSeen, rate }` über `Data.setPetOfflineStamp`. Gestempelt
+  wird beim Verlassen (`ProfileReleasing`) und alle `offlineStampSeconds` (60 s) während des Spiels, damit ein
+  Server-Absturz höchstens 60 s doppelt zählt. Rate = Münzen/s der beim Stempeln ausgerüsteten Pets mit allen
+  Faktoren (Level, Variante, Hybrid, Trait "Pet-Fleiss"), gedeckelt mit `maxPerSecond`.
+- Beim Laden (`ProfileLoaded`, einmal pro Sitzung): `Data.takePetOfflineStamp` liest und löscht den Stempel in EINEM
+  Schritt. Darum kein Doppel-Gutschreiben bei Rejoin oder Server-Wechsel (Sitzungssperre des Profils: der neue
+  Server lädt erst nach dem Speichern des alten). Erst danach wird wieder gestempelt.
+- Uhr: `os.time() - lastSeen <= 0` (Stempel aus der Zukunft, andere Server-Uhr) gibt nichts. Ungültige Stempel werden
+  gelöscht. Der Client schickt nichts.
+- Rebirth: Die Gutschrift geht beim Laden in den laufenden Durchgang (Münzen sind Durchgangs-Währung); ein späterer
+  Rebirth setzt sie mit allen Münzen auf 0. Nichts wird über einen Rebirth gerettet: Nach dem Rebirth stempelt der
+  Server spätestens beim Verlassen (und alle 60 s) die neue Rate (ohne Pets 0), und beim Laden zählt die KLEINERE
+  von gespeicherter und aktueller Rate.
+- Meldung: `offlineText` nach `offlineNoticeDelaySeconds` (6 s), nur ab `offlineNoticeMinSeconds` (60 s); kürzere
+  Abwesenheit (Server-Wechsel) nur als schwebende Zahl.
+- Zahlen (Simulation, `docs/balancing.md` 21.6): Kurz-Spieler (30 Min./Tag) bekommen am Tag 30 ca. 59 % ihrer
+  Münzen offline, Normal 26 %, Hardcore 11 %.
 
 ## 5a. Rebirth-Platz (Welle A)
 
@@ -256,7 +274,7 @@ Gesetzt in `src/shared/Config/Companions.luau`:
 | `variantLuckMultiplier`, `maxLuckBonus` | veraltet seit Welle A: alle 1 bzw. 0, ohne Wirkung (nur für `tools/sim`) |
 | `requestsPerSecond` | 4 |
 | `visual.income` (Welle A) | Schild an, `rateLabelOffset` 1.2, `rateLabelMaxDistance` 60, schwebende Zahlen an, `floatRise` 3.5, `floatSeconds` 1.4, `maxFloatsPerCredit` 6, `pausedText` "Pausiert" |
-| `Economy.coins.petIncome` (Welle A) | Basis 0,5 / 1 / 2,5 / 6 / 25 / 250 / 2'500; `perLevel` 0,02, `maxLevelFactor` 25; Varianten 1 / 1,5 / 2 / 3 / 5 / 8 / 12; Hybrid ×2; `tickSeconds` 5, `maxElapsedSeconds` 15, `maxPerSecond` 10'000'000; `offlineCap` 0, `offlineFactor` 0,1, `offlineMaxSeconds` 8 Std. |
+| `Economy.coins.petIncome` (Welle A) | Basis 0,5 / 1 / 2,5 / 6 / 25 / 250 / 2'500; `perLevel` 0,02, `maxLevelFactor` 25; Varianten 1 / 1,5 / 2 / 3 / 5 / 8 / 12; Hybrid ×2; `tickSeconds` 5, `maxElapsedSeconds` 15, `maxPerSecond` 10'000'000; Offline (08.12.2026): `offlineEnabled` true, `offlineMaxSeconds` 3600, `offlineFactor` 1, `offlineCap` 0 (kein Deckel), `offlineStampSeconds` 60, `offlineNoticeDelaySeconds` 6, `offlineNoticeMinSeconds` 60 |
 | Grösse | `sizeFactor` 0.35, `minScale` 0.2, `maxScale` 1.0, `maxLength` 9, `maxHeight` 8 |
 | Formation | 3 Spalten, `followDistance` 5, `rowGap` 1.5, `sideGap` 1.5 |
 | Bewegung | `followSharpness` 6, `headingSharpness` 5, `turnSharpness` 8, `groundSharpness` 14, `maxFollowSpeed` 48, `teleportDistance` 60, `walkSpeedOn/Off` 1.5/0.6 |

@@ -365,6 +365,9 @@ def load_config(root: str | Path) -> dict:
     rb = LuauModule(rb_path) if rb_path.exists() else None
     wd_path = cfg_dir / "Worlds.luau"
     wd = LuauModule(wd_path) if wd_path.exists() else None
+    # Welle D 08.12.2026: Rebirth-Traits (Config/Traits.luau). Fehlt die Datei: keine Traits.
+    tr_path = cfg_dir / "Traits.luau"
+    tr = LuauModule(tr_path) if tr_path.exists() else None
     dino_stats = LuauModule(data_dir / "DinoStats.luau")
     hybrid_stats = LuauModule(data_dir / "HybridStats.luau")
     balance = LuauModule(data_dir / "Balance.luau")
@@ -509,6 +512,19 @@ def load_config(root: str | Path) -> dict:
                 "countTemporaryBoosts": wd.field("Worlds", "countTemporaryBoosts"),
             }
             if wd is not None
+            else {"enabled": False}
+        ),
+        # Welle D 08.12.2026: Rebirth-Traits (Angebot, Deckel, Liste; Wirkungen rechnet progression.py nach)
+        "traits": (
+            {
+                "enabled": tr.field("Traits", "enabled"),
+                "offerSize": tr.field("Traits", "offerSize"),
+                "tierWeights": tr.field("Traits", "tierWeights"),
+                "tierOrder": tr.field("Traits", "tierOrder"),
+                "caps": tr.field("Traits", "caps"),
+                "list": tr.field("Traits", "list"),
+            }
+            if tr is not None
             else {"enabled": False}
         ),
         "dinoStats": dino_stats.local("DinoStats"),

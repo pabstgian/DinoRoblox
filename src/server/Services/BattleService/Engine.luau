@@ -197,6 +197,8 @@ local function outgoingFactor(battle: Battle, fighter: Fighter, target: Fighter,
 	elseif fighter.passiveType == "TypeBonus" and hasAnyTag(target.spec.tags, fighter.passiveParams.vsTags) then
 		factor *= 1 + fighter.passiveParams.damagePct
 	end
+	-- Welle D 08.12.2026: Rebirth-Trait "Schaden" (Fleischfresser, Kreide-Team; BattleService rechnet Deckel)
+	factor *= 1 + (fighter.traitDamage or 0)
 	local variance = BattleConfig.damageVariance
 	if variance > 0 then
 		factor *= 1 + (battle.rng:NextNumber() * 2 - 1) * variance
@@ -241,6 +243,8 @@ local function chargeRate(unit: Unit, fighter: Fighter): number
 	if fighter.passiveType == "ChargeSpeed" then
 		rate *= 1 + fighter.passiveParams.pct
 	end
+	-- Welle D 08.12.2026: Rebirth-Trait "Spezialfähigkeit lädt schneller" (Hybride)
+	rate *= 1 + (fighter.traitCharge or 0)
 	return rate
 end
 
@@ -341,6 +345,18 @@ local function knockOut(battle: Battle, unit: Unit, fighter: Fighter, killerUnit
 		for _, mate in killerUnit.fighters do
 			if mate.alive then
 				heal(battle, killerUnit, mate, mate.maxHp * pct)
+			end
+		end
+	end
+
+	-- Welle D 08.12.2026: Rebirth-Trait "Heilung nach K.O.": geht ein gegnerischer Dino K.O. (egal wodurch),
+	-- heilt der Dino auf dem Feld jeder Einheit der anderen Seite mit dem Trait um traitKoHeal × max. HP.
+	-- STUDIO-TEST: Trait KoHeal (+5 %): gegnerischer Dino K.O. -> eigener Dino +5 % max. HP (Anzeige wie andere Heilung, nie über max.).
+	for _, other in battle.units do
+		if other.side ~= unit.side and (other.traitKoHeal or 0) > 0 and not other.defeated then
+			local standing = fieldFighter(other)
+			if standing ~= nil then
+				heal(battle, other, standing, standing.maxHp * other.traitKoHeal)
 			end
 		end
 	end
@@ -670,6 +686,8 @@ local function normalAttack(battle: Battle, unit: Unit, fighter: Fighter, target
 	if fighter.passiveType == "Crit" then
 		critChance += fighter.passiveParams.chanceBonus or 0
 	end
+	-- Welle D 08.12.2026: Rebirth-Trait "Krit-Chance" (Hybride)
+	critChance += fighter.traitCrit or 0
 	local critExtra = (Balance.Battle.critMultiplier - 1) * (1 - resist(target, "Crit"))
 
 	local total = 0
@@ -739,7 +757,16 @@ local function startCombo(battle: Battle, unit: Unit, fighter: Fighter)
 	if fighter.passiveType == "ComboAssist" then
 		windowScale *= 1 + (fighter.passiveParams.windowPct or 0)
 	end
-	local pattern = Combo.generate(battle.rng, combo.circles, combo.lifetime, windowScale, battle.now)
+	-- Welle D 08.12.2026: Rebirth-Trait "Kombo-Fenster" (+Sekunden, ganze Breite des Gut-Fensters). Lebensdauer
+	-- wächst um die halbe Zugabe, damit der Kreis gleich schnell schrumpft (Rules.comboWindowBonus).
+	-- STUDIO-TEST: Trait Kombo-Meister (+0,2 s): Kreise schrumpfen gleich schnell, bleiben länger, "Gut" kommt öfter.
+	local lifetime = combo.lifetime
+	if (unit.traitComboWindow or 0) > 0 then
+		local extraLife
+		windowScale, extraLife = Rules.comboWindowBonus(windowScale, unit.traitComboWindow)
+		lifetime += extraLife
+	end
+	local pattern = Combo.generate(battle.rng, combo.circles, lifetime, windowScale, battle.now)
 
 	battle.nextActionId += 1
 	local action: Action = {
@@ -786,7 +813,7 @@ local function startCombo(battle: Battle, unit: Unit, fighter: Fighter)
 		action.id,
 		pattern.impactAt,
 		round2(windowScale),
-		combo.lifetime,
+		lifetime,
 		Combo.flatten(pattern),
 	})
 end
@@ -979,7 +1006,14 @@ local function processPending(battle: Battle, unit: Unit)
 			if target ~= nil and now >= action.impactAt - warningSeconds(target) then
 				action.warned[targetUnit.ref] = true
 				if targetUnit.controller.kind == "player" then
-					emitTo(battle, targetUnit, { T.BlockWarning, unit.ref, action.impactAt, isSuper })
+					-- 5. Feld (Welle D 08.12.2026): Block-Fenster-Zugabe aus dem Trait (Client zeichnet das Fenster)
+					emitTo(battle, targetUnit, {
+						T.BlockWarning,
+						unit.ref,
+						action.impactAt,
+						isSuper,
+						round2(targetUnit.traitBlockWindow or 0),
+					})
 				else
 					action.blocks[targetUnit.ref] = battle.rng:NextNumber() < targetUnit.controller.profile.block
 				end
@@ -993,11 +1027,16 @@ local function processPending(battle: Battle, unit: Unit)
 
 	local anyOnField = false
 	local waitingForBlock = false
+	local blockEndsAt = action.impactAt + BattleConfig.block.windowAfterSeconds
 	for _, targetUnit in targets do
 		if fieldFighter(targetUnit) ~= nil then
 			anyOnField = true
 			if targetUnit.controller.kind == "player" and action.blocks[targetUnit.ref] == nil then
 				waitingForBlock = true
+				-- Welle D 08.12.2026: längeres Block-Fenster (Trait) wartet entsprechend länger
+				-- STUDIO-TEST: Trait Block-Fenster (+0,1 s): Block kurz nach dem Aufprall zählt noch, Anzeige passt dazu.
+				local _, to = Rules.blockWindow(action.impactAt, targetUnit.traitBlockWindow)
+				blockEndsAt = math.max(blockEndsAt, to)
 			end
 		end
 	end
@@ -1025,7 +1064,7 @@ local function processPending(battle: Battle, unit: Unit)
 	-- Auf verspätete Block-Meldungen warten (Fenster nach dem Einschlag + Netzwerk-Toleranz).
 	if waitingForBlock then
 		local block = BattleConfig.block
-		if now < action.impactAt + block.windowAfterSeconds + block.latencyToleranceSeconds then
+		if now < blockEndsAt + block.latencyToleranceSeconds then
 			return
 		end
 	end
@@ -1267,6 +1306,16 @@ end
 -- Öffentliche Funktionen
 ---------------------------------------------------------------------------
 
+--- Welle D 08.12.2026: ein Trait-Wert aus spec.trait (BattleService, Traits.fighterBonuses), geklemmt.
+local function traitValue(spec: { [string]: any }, key: string, maximum: number): number
+	local trait = spec.trait
+	local value = if type(trait) == "table" then trait[key] else nil
+	if type(value) ~= "number" or value ~= value then
+		return 0
+	end
+	return math.clamp(value, 0, maximum)
+end
+
 local function newFighter(spec: { [string]: any }, index: number): Fighter
 	local passive = spec.passive
 	return {
@@ -1274,6 +1323,10 @@ local function newFighter(spec: { [string]: any }, index: number): Fighter
 		index = index,
 		passiveType = if passive then passive.id else nil,
 		passiveParams = if passive then passive.params else nil,
+		-- Welle D 08.12.2026: Rebirth-Traits (Schaden, Krit, Ladung; Kampfwerte in applyPermanentBonuses)
+		traitDamage = traitValue(spec, "damagePct", 1),
+		traitCrit = traitValue(spec, "critChance", 0.5),
+		traitCharge = traitValue(spec, "chargePct", 1),
 		maxHp = 1,
 		hp = 1,
 		base = { attack = spec.stats.attack, defense = spec.stats.defense, speed = spec.stats.speed },
@@ -1328,6 +1381,10 @@ local function applyPermanentBonuses(battle: Battle, unit: Unit)
 				end
 			end
 			add(params.perMember, math.min(members, params.maxMembers or 2))
+		end
+		-- Welle D 08.12.2026: Rebirth-Traits (Kampfwerte, additiv zu den Passiven)
+		for _, stat in { "hp", "attack", "defense", "speed" } do
+			bonus[stat] += traitValue(fighter.spec, stat, 1)
 		end
 
 		fighter.maxHp = math.max(1, math.floor(fighter.spec.stats.hp * math.max(1 + bonus.hp, 0.1) + 0.5))
@@ -1400,7 +1457,20 @@ function Engine.new(params: { [string]: any }): Battle
 				blockLockedUntil = 0,
 				ratingCap = nil,
 				stats = { perfect = 0, good = 0, missed = 0, blocks = 0, blockFails = 0, specialsTaken = 0, damage = 0 },
+				-- Welle D 08.12.2026: Rebirth-Traits der Einheit (unitSpec.traits, BattleService rechnet Deckel)
+				traitComboWindow = 0,
+				traitBlockWindow = 0,
+				traitKoHeal = 0,
 			}
+			local unitTraits = unitSpec.traits
+			if type(unitTraits) == "table" then
+				local function clampTrait(value: any, maximum: number): number
+					return if type(value) == "number" and value == value then math.clamp(value, 0, maximum) else 0
+				end
+				unit.traitComboWindow = clampTrait(unitTraits.comboWindow, 1)
+				unit.traitBlockWindow = clampTrait(unitTraits.blockWindow, 0.5)
+				unit.traitKoHeal = clampTrait(unitTraits.koHealPct, 0.5)
+			end
 			for index, spec in unitSpec.fighters do
 				unit.fighters[index] = newFighter(spec, index)
 			end
@@ -1632,7 +1702,7 @@ function Engine.block(battle: Battle, unit: Unit, pressTime: number, now: number
 	end
 
 	unit.blockLockedUntil = now + block.cooldownSeconds
-	local from, to = Rules.blockWindow(best.impactAt)
+	local from, to = Rules.blockWindow(best.impactAt, unit.traitBlockWindow)
 	local code = BC.Ok
 	if pressTime < from then
 		code = BC.TooEarly

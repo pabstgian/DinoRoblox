@@ -16,7 +16,18 @@
 	Zeit = Server-Uhr (os.clock) seit der letzten Gutschrift, höchstens petIncome.maxElapsedSeconds pro
 	Gutschrift (Deckel gegen Ruckler/Zeitsprünge). Die Rate rechnet nur der Server aus dem Profil
 	(Config.Companions.getPetIncome); vom Client wird nichts angenommen. AFK (PlaytimeService) = keine Münzen.
-	Offline: petIncome.offlineCap (Standard 0 = nichts, Entscheid in docs/systeme/Companions.md).
+	Rebirth-Trait "Münzen" (Welle D 08.12.2026, Config/Traits.luau): Rate × (1 + Bonus), vor dem Deckel.
+
+	Offline (Designer-Entscheid 08.12.2026, petIncome.offline*): beim Beitritt einmal
+	    Rate × min(Offline-Sekunden, offlineMaxSeconds = 3600) × offlineFactor (1).
+	- Zeitstempel (os.time des Servers) und Rate merkt der Server beim Verlassen und alle offlineStampSeconds
+	  (Data.setPetOfflineStamp, profile.extra.Pets = { lastSeen, rate }).
+	- Beim Laden nimmt er den Stempel (lesen und löschen in EINEM Schritt, Data.takePetOfflineStamp): jede
+	  Abwesenheit zählt höchstens einmal, auch bei Server-Wechsel und Rejoin (Münzen und Stempel stehen im selben
+	  Spielstand). Zeit <= 0 (Uhr eines anderen Servers, Stempel aus der Zukunft) = nichts.
+	- Rate = min(gemerkte Rate, Rate jetzt aus dem Profil): nach einem Rebirth (keine Pets) gibt es nichts, und
+	  nichts lässt sich über einen Rebirth retten. Gutschrift auf die Münzen des laufenden Durchgangs.
+	- Client: Remote Income mit offline = true und message ("Willkommen zurück! ..."), verzögert.
 
 	Der Spielstand liegt in profile.companions (uids) und profile.companionSlots (Data-Dienst).
 	Dieser Dienst ändert beides NUR über Data.setCompanions / Data.setCompanionSlots.
@@ -64,6 +75,8 @@ do
 	end
 end
 local ProfileData = loadModule(ServerScriptService, "Server", "Data")
+-- Welle D 08.12.2026: Rebirth-Trait "Münzen" (Pet-Einkommen), direkt laden (nicht in Config/init.luau).
+local Traits = loadModule(ReplicatedStorage, "Shared", "Config", "Traits")
 
 local CompanionsConfig = Config.Companions
 
@@ -80,8 +93,8 @@ local HARD_MAX_SLOTS = 20
 --- Grund für Data.addCoins (Statistik/Log).
 local COIN_REASON = "pets"
 local COIN_REASON_OFFLINE = "petsOffline"
---- Eigene Daten im Profil (Data.update): profile.extra.Pets = { lastSeen, rate } für das Offline-Einkommen.
-local EXTRA_KEY = "Pets"
+--- Eigene Daten im Profil: profile.extra.Pets = { lastSeen, rate } für das Offline-Einkommen
+--- (nur über Data.setPetOfflineStamp / Data.takePetOfflineStamp, Designer-Entscheid 08.12.2026).
 --- Takt der Einkommens-Schleife (Sekunden). Gutschrift selbst alle petIncome.tickSeconds.
 local LOOP_SECONDS = 1
 
@@ -115,6 +128,10 @@ type IncomeState = {
 	carry: number, -- Bruchteil einer Münze, der beim nächsten Mal mitzählt (0 <= carry < 1)
 	active: boolean, -- zuletzt gemessen: nicht AFK
 	rebirths: number, -- zuletzt gesehene Rebirth-Zahl (Bonusplatz-Haken)
+	-- Offline-Einkommen (08.12.2026): true, sobald der alte Stempel beim Laden genommen ist (erst dann wird neu
+	-- gestempelt, sonst ginge die Abwesenheit verloren); os.clock() des letzten Stempels.
+	offlineChecked: boolean,
+	lastStamp: number,
 }
 local incomeStates: { [Player]: IncomeState } = {}
 local warnedNoCoins = false
@@ -288,11 +305,13 @@ local function computeIncome(profile: any): (number, { number }, { string })
 	local perPet: { number } = {}
 	local total = 0
 	local count = math.min(#profile.companions, profile.companionSlots)
+	-- Welle D 08.12.2026: Rebirth-Trait "Münzen" (gedeckelt in Traits.getBonuses)
+	local traitFactor = 1 + Traits.forProfile(profile).petCoinsPct
 	for i = 1, count do
 		local uid = profile.companions[i]
 		local dino = profile.dinos[uid]
 		if dino ~= nil then
-			local rate = incomeOf(dino)
+			local rate = incomeOf(dino) * traitFactor
 			uids[#uids + 1] = uid
 			perPet[#perPet + 1] = rate
 			total += rate
@@ -504,6 +523,8 @@ local function getIncomeState(player: Player): IncomeState
 			carry = 0,
 			active = true,
 			rebirths = if profile ~= nil then rebirthsOf(profile) else 0,
+			offlineChecked = false,
+			lastStamp = os.clock(),
 		}
 		incomeStates[player] = st
 	end
@@ -585,55 +606,114 @@ local function tickIncome(player: Player, now: number)
 	end
 end
 
---- Merkt beim Verlassen Zeitpunkt und Rate (profile.extra.Pets) für das Offline-Einkommen. Wartet nie.
-local function rememberLastSeen(player: Player)
-	local profile = ProfileData.getProfile(player)
-	-- Offline aus (offlineCap 0, Standard): nichts ins Profil schreiben.
-	if profile == nil or incomeNumber("offlineCap", 0) <= 0 then
-		return
-	end
-	local rate = computeIncome(profile)
-	ProfileData.update(player, function(p: any)
-		local extra = p.extra[EXTRA_KEY]
-		if type(extra) ~= "table" then
-			extra = {}
-			p.extra[EXTRA_KEY] = extra
-		end
-		extra.lastSeen = os.time()
-		extra.rate = rate
-	end)
+--- Offline-Einkommen an? (petIncome.offlineEnabled, Dauer und Faktor > 0)
+local function offlineEnabled(): boolean
+	local cfg = CompanionsConfig.getPetIncomeConfig()
+	return cfg ~= nil
+		and cfg.offlineEnabled == true
+		and incomeNumber("offlineMaxSeconds", 0) > 0
+		and incomeNumber("offlineFactor", 0) > 0
 end
 
---- Offline-Einkommen beim Laden (petIncome.offlineCap; Standard 0 = keins). Höchstens einmal pro Abwesenheit:
---- lastSeen wird im selben Schritt gelöscht. Rate = beim Verlassen gemerkte Server-Rate, neu gedeckelt.
-local function grantOffline(player: Player)
-	local cap = math.floor(incomeNumber("offlineCap", 0))
-	local factor = incomeNumber("offlineFactor", 0)
-	local maxSeconds = math.max(incomeNumber("offlineMaxSeconds", 0), 0)
+--- Merkt Zeitpunkt (os.time des Servers) und Rate jetzt für das Offline-Einkommen (beim Verlassen und alle
+--- offlineStampSeconds). Erst nachdem der alte Stempel beim Laden genommen ist. Wartet nie.
+local function stampLastSeen(player: Player)
+	local st = incomeStates[player]
+	if st == nil or not st.offlineChecked or not offlineEnabled() then
+		return
+	end
 	local profile = ProfileData.getProfile(player)
-	if profile == nil or cap <= 0 or factor <= 0 or maxSeconds <= 0 then
+	if profile == nil then
 		return
 	end
-	local extra = profile.extra[EXTRA_KEY]
-	if type(extra) ~= "table" or type(extra.lastSeen) ~= "number" or type(extra.rate) ~= "number" then
+	st.lastStamp = os.clock()
+	local rate = computeIncome(profile)
+	ProfileData.setPetOfflineStamp(player, os.time(), rate)
+end
+
+--- "45 Min." / "1 Std." für die Meldung.
+local function awayText(seconds: number): string
+	local minutes = math.max(math.floor(seconds / 60 + 0.5), 1)
+	if minutes >= 60 then
+		local hours = math.floor(minutes / 60)
+		local rest = minutes % 60
+		return if rest == 0 then `{hours} Std.` else `{hours} Std. {rest} Min.`
+	end
+	return `{minutes} Min.`
+end
+
+--[[
+	Offline-Einkommen beim Laden (Designer-Entscheid 08.12.2026). Nimmt den Stempel in EINEM Schritt (lesen und
+	löschen), rechnet Rate × min(Sekunden weg, offlineMaxSeconds) × offlineFactor mit
+	Rate = min(gemerkte Rate, Rate jetzt) und schreibt die Münzen gut. Wartet nie (Meldung an den Client verzögert).
+]]
+local function grantOffline(player: Player)
+	local st = getIncomeState(player)
+	if st.offlineChecked then
 		return
 	end
-	local away = math.clamp(os.time() - extra.lastSeen, 0, maxSeconds)
-	local rate = CompanionsConfig.capPetIncome(extra.rate)
-	local coins = math.min(math.floor(away * rate * factor), cap)
-	local ok = ProfileData.update(player, function(p: any)
-		local e = p.extra[EXTRA_KEY]
-		if type(e) == "table" then
-			e.lastSeen = nil
-		end
-	end)
-	if not ok or coins <= 0 then
+	-- Ab jetzt darf neu gestempelt werden (auch wenn unten etwas schiefgeht: lieber kein Offline als doppelt).
+	st.offlineChecked = true
+	st.lastStamp = os.clock()
+	if not offlineEnabled() then
+		return
+	end
+	local profile = ProfileData.getProfile(player)
+	if profile == nil then
+		return
+	end
+	local ok, _, lastSeen, savedRate = ProfileData.takePetOfflineStamp(player)
+	if not ok or type(lastSeen) ~= "number" or type(savedRate) ~= "number" then
+		return
+	end
+	-- Server-Uhr. Negativ (Stempel aus der Zukunft, Uhr eines anderen Servers) = nichts; höchstens 1 Std.
+	local away = os.time() - lastSeen
+	if away <= 0 then
+		return
+	end
+	away = math.min(away, math.max(incomeNumber("offlineMaxSeconds", 3600), 0))
+	local currentRate = computeIncome(profile)
+	local rate = math.min(CompanionsConfig.capPetIncome(savedRate), currentRate)
+	local coins = math.floor(rate * away * math.max(incomeNumber("offlineFactor", 1), 0))
+	local cap = math.floor(incomeNumber("offlineCap", 0))
+	if cap > 0 then
+		coins = math.min(coins, cap)
+	end
+	if coins <= 0 then
 		return
 	end
 	local credited, balance = creditCoins(player, coins, COIN_REASON_OFFLINE)
-	if credited > 0 and incomeRemote ~= nil then
-		incomeRemote:FireClient(player, { amount = credited, seconds = away, offline = true, coins = balance })
+	if credited <= 0 then
+		return
 	end
+	print(`[CompanionService] {player.Name}: Offline-Einkommen {credited} Münzen ({away} s × {rate}/s)`)
+	local cfg = CompanionsConfig.getPetIncomeConfig() or {}
+	local message: string? = nil
+	if away >= incomeNumber("offlineNoticeMinSeconds", 60) and type(cfg.offlineText) == "string" then
+		message = (string.gsub(cfg.offlineText, "{(%w+)}", function(key: string): string
+			if key == "coins" then
+				return CompanionsConfig.formatRate(credited)
+			elseif key == "time" then
+				return awayText(away)
+			end
+			return "{" .. key .. "}"
+		end))
+	end
+	-- STUDIO-TEST: Pets ausrüsten, Spiel verlassen, nach 2 Min. neu beitreten: Meldung "Willkommen zurück! Deine
+	-- Pets haben X Münzen verdient (2 Min.)", X = Münzen/s × 120. Nach über 1 Std.: X = Münzen/s × 3600.
+	task.delay(math.max(incomeNumber("offlineNoticeDelaySeconds", 6), 0), function()
+		if player.Parent ~= Players or incomeRemote == nil then
+			return
+		end
+		incomeRemote:FireClient(player, {
+			amount = credited,
+			seconds = away,
+			offline = true,
+			coins = balance,
+			perSecond = rate,
+			message = message,
+		})
+	end)
 end
 
 --- Rebirth-Haken (Welle A): ab Rebirth 10 ein Pet-Platz mehr. Prüft nur bei geänderter Rebirth-Zahl
@@ -698,7 +778,10 @@ function CompanionService:Init()
 	-- Profil geladen: Pets an alle melden, Offline-Einkommen (falls an), dann Plätze nach Gamepass/Rebirth.
 	ProfileData.ProfileLoaded:Connect(function(player: Player)
 		getIncomeState(player)
-		grantOffline(player)
+		local okOffline, errOffline = pcall(grantOffline, player)
+		if not okOffline then
+			warn("[CompanionService] Offline-Einkommen fehlgeschlagen: " .. tostring(errOffline))
+		end
 		publish(player)
 		refreshSlots(player)
 		publish(player)
@@ -706,7 +789,7 @@ function CompanionService:Init()
 
 	-- Pets, Dinos (Level, Verkauf, Handel) oder Plätze haben sich geändert.
 	ProfileData.ProfileChanged:Connect(function(player: Player, what: string)
-		if what == "companions" or what == "dinos" or what == "trade" or what == "update" then
+		if what == "companions" or what == "dinos" or what == "trade" or what == "update" or what == "traits" then
 			publish(player)
 		elseif what == "rebirth" then
 			onRebirthChanged(player)
@@ -715,7 +798,7 @@ function CompanionService:Init()
 
 	-- Letzte Gelegenheit vor dem Speichern: Zeitpunkt und Rate fürs Offline-Einkommen merken (wartet nie).
 	ProfileData.ProfileReleasing:Connect(function(player: Player)
-		local ok, err = pcall(rememberLastSeen, player)
+		local ok, err = pcall(stampLastSeen, player)
 		if not ok then
 			warn("[CompanionService] Offline-Zeitpunkt nicht gemerkt: " .. tostring(err))
 		end
@@ -732,6 +815,11 @@ function CompanionService:Start()
 	for _, player in Players:GetPlayers() do
 		if ProfileData.isLoaded(player) then
 			task.spawn(function()
+				-- Profil kam vor Init: Offline-Einkommen hier nachholen (einmal pro Sitzung, offlineChecked)
+				local okOffline, errOffline = pcall(grantOffline, player)
+				if not okOffline then
+					warn("[CompanionService] Offline-Einkommen fehlgeschlagen: " .. tostring(errOffline))
+				end
 				publish(player)
 				refreshSlots(player)
 				publish(player)
@@ -744,10 +832,19 @@ function CompanionService:Start()
 		while true do
 			task.wait(LOOP_SECONDS)
 			local now = os.clock()
+			local stampEvery = math.max(incomeNumber("offlineStampSeconds", 60), 10)
 			for _, player in Players:GetPlayers() do
 				local ok, err = pcall(tickIncome, player, now)
 				if not ok then
 					warn("[CompanionService] Einkommen für " .. player.Name .. " fehlgeschlagen: " .. tostring(err))
+				end
+				-- Offline-Stempel auch während des Spielens (Schutz bei Server-Absturz)
+				local st = incomeStates[player]
+				if st ~= nil and st.offlineChecked and now - st.lastStamp >= stampEvery then
+					local okStamp, errStamp = pcall(stampLastSeen, player)
+					if not okStamp then
+						warn("[CompanionService] Offline-Stempel für " .. player.Name .. ": " .. tostring(errStamp))
+					end
 				end
 			end
 		end

@@ -210,6 +210,14 @@ export type RebirthRecord = {
 	--- mega fast-paced 08.12.2026: UIDs der Gratis-Dinos aus der Spielzeit in diesem Durchgang (PlaytimeService).
 	--- Beim Rebirth kommen die noch vorhandenen zurück in den Briefkasten (mailbox, returned = true).
 	gifts: { string },
+	--- Welle D 08.12.2026 (Config/Traits.luau): gewählte Traits { [TraitId] = Stapel }. Bleiben für immer
+	--- (Rebirth ändert sie nie). Wirkung nur über Traits.getBonuses (Deckel dort).
+	traits: { [string]: number },
+	--- Offenes Angebot (vom Server gewürfelt, gespeichert, damit Rejoin nicht neu würfelt). Leer = keins.
+	--- Solange es offen ist, sperrt der RebirthService den nächsten Rebirth (Code "traitPending").
+	pendingTraitOffer: { string },
+	--- Anzahl gewählter Traits (Statistik, Nachholen: Rebirths ohne Wahl = count - traitPicks).
+	traitPicks: number,
 }
 
 --- Freigeschaltete Welten (Portale, Config/Worlds.luau). Neu seit 07.12.2026.
@@ -400,6 +408,9 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 			spent = 0,
 			draws = 0,
 			gifts = {},
+			traits = {},
+			pendingTraitOffer = {},
+			traitPicks = 0,
 		},
 		worlds = {
 			unlocked = { Profile.DEFAULT_START_WORLD },

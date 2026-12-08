@@ -56,6 +56,8 @@ local Draw = require(ConfigFolder:WaitForChild("Draw")) :: any
 local Companions = require(ConfigFolder:WaitForChild("Companions")) :: any
 local Luck = require(ConfigFolder:WaitForChild("Luck")) :: any
 local Economy = require(ConfigFolder:WaitForChild("Economy")) :: any
+-- Welle D 08.12.2026: Rebirth-Traits (Chancen-Anzeige vor Robux-Käufen)
+local Traits = require(ConfigFolder:WaitForChild("Traits")) :: any
 local Net = require(Shared:WaitForChild("Net")) :: any
 local Data = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data")) :: any
 
@@ -1197,6 +1199,8 @@ local function buildOdds(player: Player, key: string): { [string]: any }?
 		currentLuck = currentLuck,
 		potionActive = (tonumber(inputs.potionMultiplier) or 1) > 1,
 		luckBoostOnly = false,
+		-- Welle D 08.12.2026: Rebirth-Traits ändern die echten Chancen des Spielers mit (Anzeige ehrlich)
+		traitBonuses = Traits.forProfile(Data.getProfile(player)),
 	}
 
 	if effect == "luckGamepass" then
