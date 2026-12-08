@@ -25,3 +25,6 @@ build/
 
 # Neubau-Paket mit fremden Referenzbildern: nicht ins oeffentliche Repo
 referenzen/
+
+# Snapshot altes UI/Map (siehe git tag alt-ui-map)
+Alt/

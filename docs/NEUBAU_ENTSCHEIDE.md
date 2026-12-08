@@ -59,3 +59,4 @@ Die Zeit misst der Server.
 - **`/teamagent`:** Das Skill gibt es nicht. Die Hauptsitzung verteilt die Arbeit direkt an Agenten.
 - **Altes UI und alte Map:** Sie werden nach `Alt/` kopiert, ausserhalb von Rojo. Das Spiel bleibt so lauffähig,
   bis die neuen Teile die alten ersetzen. Git hat die alte Fassung zusätzlich.
+- **Alt-Snapshot (erledigt):** `Alt/` (lokal, gitignored) + git tag `alt-ui-map` auf b97f58c. Enthaelt src/client/UI, src/client/Controllers, LobbyService, Config/Lobby.luau, tools/uiview, tools/lobbyview.
