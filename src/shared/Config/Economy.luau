@@ -8,6 +8,7 @@
 	Münzen-Wirtschaft (Designer-Entscheid 08.12.2026, docs/balancing.md 18):
 	- Münzen = Hauptwährung (Economy.coins): aus dem Verkauf, aus Kämpfen und von den Pets. Der Rebirth setzt sie auf 0.
 	- Fossilien = Zweitwährung (Economy.currency): Labor, Rebirth, Spezial-Packs (Welle B). Bleiben beim Rebirth.
+	- Welle B 08.12.2026: Packs (Economy.packs, unten): 7 Münzen-Packs (Stufe 1–7) und 3 Spezial-Packs gegen Fossilien.
 ]]
 
 local Economy = {}
@@ -234,42 +235,179 @@ end
 -- ca. 5 Tagen (wer spart) bzw. ca. 10 Tagen (wer auch fusioniert). Verkaufspreise unverändert.
 -- OFFEN (Designer): Ab Glück ca. 300 liegen alle Pack-Karten am Mythisch-Deckel, ab ca. 1'500 auch am Secret-Deckel.
 -- Dann zählt nur der Preis pro Karte (83 / 240 / 500), und das Kleine Pack ist pro Fossil am besten. Siehe balancing.md 15.4.
+-- Welle B 08.12.2026 (Designer-Entscheid "10 Packs", docs/balancing.md 19): gelöst über `capMultiplier` (eigener,
+-- höherer Deckel pro Pack für Legendär/Mythisch/Secret). Dazu 7 Münzen-Packs (Stufe 1–7, "Ebenen").
 ---------------------------------------------------------------------------
 export type PackDef = {
 	id: string,
 	displayName: string,
+	--- Welle B 08.12.2026: Währung "Coins" (Münzen, Hauptwährung) oder "Fossils" (Fossilien, Spezial-Packs).
+	currency: string,
+	--- Preis in Fossilien (Spezial-Packs). Der Saison-Pass rechnet Pack-Belohnungen damit in Fossilien um. Münzen-Packs: 0.
 	priceCurrency: number,
+	--- Welle B 08.12.2026: Preis in Münzen (Münzen-Packs). Spezial-Packs: 0.
+	priceCoins: number,
 	cardCount: number,
 	luckMultiplier: number,
+	--- Welle B 08.12.2026: Faktor auf den Deckel pro Karte (Luck.rarityMaxProbability) der Seltenheiten in
+	--- Economy.packCapRarities. 1 = gleiche Deckel wie beim Gratis-Ziehen.
+	capMultiplier: number,
+	--- true: der Spieler wählt die Etappe (nur offene, Spezial-Packs). false: fester Pool der Stufe (maxStage).
 	portalChoice: boolean,
+	--- Welle B 08.12.2026, Münzen-Packs: Stufe ("Ebene") 1..7 und letzte Etappe des Pools. Pool = alle Arten der
+	--- Etappen bis einschliesslich maxStage (Reihenfolge Worlds.stageOrder, mit geliehenen Arten).
+	tier: number?,
+	maxStage: string?,
 }
 
+--[[
+	Welle B 08.12.2026 (Designer-Entscheid "10 Packs", Begründung docs/balancing.md 19, Simulation Abschnitt 14
+	"Packs"): 7 Münzen-Packs (Stufe 1–7) + 3 Spezial-Packs gegen Fossilien.
+
+	Münzen-Packs (Hauptwährung, Senke für die Münzen, die der Rebirth sonst auf 0 setzt):
+	- Preis je Stufe ×3–×5. Faustregel (Kurz-Spieler, ohne Pack-Käufe gerechnet): Stufe k ist etwa zur Mitte des
+	  Durchgangs leistbar, in dem der Münzstand den Preis erreicht: Stufe 1 im 1. Durchgang (Min. 6), Stufe 2 im 4.,
+	  Stufe 3 im 8., Stufe 4 im 9., Stufe 5 im 13., Stufe 6 im 17., Stufe 7 ab ca. 20 Rebirths (Mythisch-Pets).
+	- Pool an die STUFE gekoppelt (nicht an die Etappen des Spielers): jede Stufe nimmt weitere Etappen dazu, Stufe 7
+	  enthält alle 124 Arten. Etappen-Sperren gelten für Packs NICHT (bewusste Abkürzung: "Geld kauft bessere Packs").
+	  Hebel: Packs.requireStageUnlocked.
+	- Glück × (wirkt vor allem in frühen Durchgängen, solange Mythisch/Secret unter dem Deckel liegen) und Deckel ×
+	  (wirkt in späten Durchgängen, wenn das Glück die Deckel ohnehin erreicht).
+	Spezial-Packs (Fossilien, bleiben beim Rebirth): Etappe frei wählbar (nur offene), sehr hohes Glück, Deckel ×2/×3/×5.
+	IDs SmallPack/BigPack/MegaPack bleiben (Saison-Pass-Belohnungen verweisen darauf). Alle Werte OFFEN.
+]]
 Economy.packs = {
+	-- Münzen-Packs, Stufe 1–7
+	{
+		id = "CoinPack1",
+		displayName = "Knochen-Pack",
+		currency = "Coins",
+		priceCurrency = 0,
+		priceCoins = 7500,
+		cardCount = 3,
+		luckMultiplier = 3,
+		capMultiplier = 1,
+		portalChoice = false,
+		tier = 1,
+		maxStage = "Trias_3",
+	},
+	{
+		id = "CoinPack2",
+		displayName = "Stein-Pack",
+		currency = "Coins",
+		priceCurrency = 0,
+		priceCoins = 40000,
+		cardCount = 4,
+		luckMultiplier = 5,
+		capMultiplier = 1,
+		portalChoice = false,
+		tier = 2,
+		maxStage = "Jura_2",
+	},
+	{
+		id = "CoinPack3",
+		displayName = "Bronze-Pack",
+		currency = "Coins",
+		priceCurrency = 0,
+		priceCoins = 150000,
+		cardCount = 5,
+		luckMultiplier = 8,
+		capMultiplier = 1.5,
+		portalChoice = false,
+		tier = 3,
+		maxStage = "Kreide_1",
+	},
+	{
+		id = "CoinPack4",
+		displayName = "Silber-Pack",
+		currency = "Coins",
+		priceCurrency = 0,
+		priceCoins = 500000,
+		cardCount = 6,
+		luckMultiplier = 12,
+		capMultiplier = 2,
+		portalChoice = false,
+		tier = 4,
+		maxStage = "Kreide_3",
+	},
+	{
+		id = "CoinPack5",
+		displayName = "Kristall-Pack",
+		currency = "Coins",
+		priceCurrency = 0,
+		priceCoins = 2000000,
+		cardCount = 8,
+		luckMultiplier = 20,
+		capMultiplier = 3,
+		portalChoice = false,
+		tier = 5,
+		maxStage = "Eiszeit_1",
+	},
+	{
+		id = "CoinPack6",
+		displayName = "Vulkan-Pack",
+		currency = "Coins",
+		priceCurrency = 0,
+		priceCoins = 6000000,
+		cardCount = 10,
+		luckMultiplier = 30,
+		capMultiplier = 4,
+		portalChoice = false,
+		tier = 6,
+		maxStage = "Eiszeit_2",
+	},
+	{
+		id = "CoinPack7",
+		displayName = "Meteor-Pack",
+		currency = "Coins",
+		priceCurrency = 0,
+		priceCoins = 20000000,
+		cardCount = 12,
+		luckMultiplier = 50,
+		capMultiplier = 5,
+		portalChoice = false,
+		tier = 7,
+		maxStage = "Eiszeit_3",
+	},
+	-- Spezial-Packs gegen Fossilien (IDs wie bisher)
 	{
 		id = "SmallPack",
-		displayName = "Kleines Pack",
+		displayName = "Kleines Fossil-Pack",
+		currency = "Fossils",
 		priceCurrency = 250,
+		priceCoins = 0,
 		cardCount = 3,
 		luckMultiplier = 100,
+		capMultiplier = 2,
 		portalChoice = true,
 	},
 	{
 		id = "BigPack",
-		displayName = "Grosses Pack",
+		displayName = "Grosses Fossil-Pack",
+		currency = "Fossils",
 		priceCurrency = 1200,
+		priceCoins = 0,
 		cardCount = 5,
 		luckMultiplier = 400,
+		capMultiplier = 3,
 		portalChoice = true,
 	},
 	{
 		id = "MegaPack",
-		displayName = "Mega-Pack",
+		displayName = "Mega-Fossil-Pack",
+		currency = "Fossils",
 		priceCurrency = 5000,
+		priceCoins = 0,
 		cardCount = 10,
 		luckMultiplier = 1000,
+		capMultiplier = 5,
 		portalChoice = true,
 	},
 } :: { PackDef }
+
+--- Welle B 08.12.2026: Seltenheiten, deren Deckel pro Karte `capMultiplier` eines Packs anhebt. Episch und häufiger
+--- behalten ihre Deckel (sonst würde Episch Gewöhnlich verdrängen). Summe aller Deckel bei ×5: 0,686 < maxNonCommonShare.
+Economy.packCapRarities = { "Legendary", "Mythic", "Secret" }
 
 function Economy.getPack(id: string): PackDef?
 	for _, pack in Economy.packs do

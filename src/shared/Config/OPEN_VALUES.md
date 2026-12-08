@@ -336,7 +336,48 @@ nach 8 Min.; 1. Rebirth 12 Min., Durchgänge 10 / 12 / 20 / 16 / 20 / 25 / 31 / 
 1 Std. Kampf 2'233 / Verkauf 316 / Pets 5'955.
 
 Offen dazu:
-- Keine Münzen-Senke in Welle A (Packs für Münzen: Welle B).
+- Keine Münzen-Senke in Welle A (Packs für Münzen: Welle B, erledigt, Abschnitt „Welle B: Packs“).
 - `luckPerWin` 1'000 öffnet Etappen in Sprüngen (ein Sieg = 2/3 des Deckels bei r = 0); Alternative 500–700.
 - Gamepass „Doppelte Fossilien“ wirkt nur noch auf Kampf-Fossilien.
 - Pet-Werte (A2) nicht geändert: die Kopplung `battlePetSeconds` hält Kampf-Münzen und Pets im Verhältnis.
+
+## Welle B: Packs (Designer-Entscheid 08.12.2026, Agent B1)
+
+Begründung und Sim `docs/balancing.md` 19, UI-Spec `docs/systeme/Draw.md` 6.
+
+| Wert | Standard | Datei |
+|---|---|---|
+| Münzen-Packs Preis | Stufe 1–7: 7'500 / 40'000 / 150'000 / 500'000 / 2 Mio. / 6 Mio. / 20 Mio. Münzen (×3–×5 je Stufe) | `Economy.luau` (`packs`, `priceCoins`) |
+| Münzen-Packs Karten | 3 / 4 / 5 / 6 / 8 / 10 / 12 | `Economy.luau` (`cardCount`) |
+| Münzen-Packs Glück | ×3 / 5 / 8 / 12 / 20 / 30 / 50 | `Economy.luau` (`luckMultiplier`) |
+| Münzen-Packs Deckel | ×1 / 1 / 1,5 / 2 / 3 / 4 / 5 für Legendär, Mythisch, Secret | `Economy.luau` (`capMultiplier`, `packCapRarities`) |
+| Münzen-Packs Pool | bis Trias III / Jura II / Kreide I / Kreide III / Eiszeit I / Eiszeit II / Eiszeit III (kumulativ ab Trias I) | `Economy.luau` (`maxStage`) |
+| Etappen-Sperre für Münzen-Packs | aus: Packs sind die Abkürzung | `Packs.luau` (`requireStageUnlocked`) |
+| Spezial-Packs (Fossilien) | 250 / 1'200 / 5'000, 3 / 5 / 10 Karten, Glück ×100 / 400 / 1'000 (unverändert), neu Deckel ×2 / 3 / 5; Etappe wählbar (nur offene) | `Economy.luau` |
+| Kauf-Abstand | 1,5 s (unverändert) | `Packs.luau` (`purchaseCooldownSeconds`) |
+| `stats.packsOpened` | +1 je geöffnetem Pack, auch geschenkte | `DrawService` (`performPackOpen`) |
+| Sim-Kaufregel (nur Sim) | Ziel-Stufe = teuerste bis 25 % der Einnahmen des letzten Durchgangs, höchstens 6 Packs pro Min. | `tools/sim/progression.py` (`ASSUMPTIONS`) |
+
+Offen dazu:
+- Robux-Pack-Bündel nicht gebaut (`ProcessReceipt` darf nicht warten). Entwurf „Pack-Guthaben“ in balancing 19.5.
+- Meteor-Pack (Stufe 7) kommt für Kurz erst ab Durchgang 24 zur Halbzeit (ca. 31 Std. Spielzeit). Früher: Preis
+  Stufe 6/7 senken (z. B. 4 Mio. / 12 Mio.).
+- Bestenliste zählt auch geschenkte Packs (eine Zeile in `performPackOpen`, falls nur Käufe zählen sollen).
+
+## Welle B: Bestenlisten und Wochen-Champion (Designer-Entscheid 08.12.2026, Agent B2)
+
+Doku `docs/systeme/Leaderboards.md`. Alle Werte in `Config/Leaderboards.luau` (Halle: `Config/Lobby.luau`).
+
+| Wert | Standard | Datei |
+|---|---|---|
+| Listen | 9: Wins, RarestDino, Coins, WinRate, Battles, Packs, Collection, Level, Rebirths (alle 4 alten behalten) | `Leaderboards.luau` (`list`) |
+| "Seltenster Dino" | Seltenheit.order × 100 + Variante.order × 10 + Hybrid 5; Höchstwert je besessen (`stats.bestRarityScore`), bleibt nach Rebirth | `Leaderboards.luau` (`rarest`) |
+| Siegquote | Promille, ab 50 Kämpfen (Woche: 50 in der Woche) | `Leaderboards.luau` (`winRate`) |
+| "Meiste Münzen" | alle je verdienten Münzen (`stats.coinsEarned`), nicht der Kontostand | `Leaderboards.luau` (`statKeys`), `Data/ProfileOps.luau` |
+| Wochen-Listen | ja, eigener OrderedDataStore je Liste und Woche (Montag 00:00 UTC), Allzeit-Listen bleiben für die Anzeige | `Leaderboards.luau` (`weekly`) |
+| Gewinner | Top 3 je Liste, Gleichstand mit Platz 3 gewinnt auch (max. 10) | `weekly.rewardPlaces`, `maxWinners` |
+| Belohnung | zufälliger Legendärer aus allen Welten, Variante Gold, Level 1, Abhol-Fach, Trophäe pro Gewinn | `weekly.reward`, `trophyPrefix` |
+| Abschluss | 15 Min. nach Wochenende + 0–10 Min. Zufall, Lieferung bis 8 Wochen | `weekly.closeDelaySeconds`, `closeJitterSeconds`, `deliveryWeeks` |
+| Schreiben | 300 s pro Slot (vorher 180), 10 pro 5-s-Takt (vorher 6), Merker ins Profil alle 30 s | `write.minIntervalSeconds`, `maxWritesPerTick`, `persistSeconds` |
+| Plätze pro Liste | 50 (vorher 100), Wochen-Anzeige 10 | `topCount`, `weekly.displayCount` |
+| Halle | 9 Tafeln in zwei Reihen (5 + 4), 10 × 12 Studs, Abstand 11, Breite 57; Name der Zone auf 40 Studs | `Lobby.luau` (`boards.perRow`, `compactSize`, `compactSpacing`, `rowGap`, Zone `labelHeight`) |

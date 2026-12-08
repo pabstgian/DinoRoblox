@@ -52,13 +52,27 @@ Chancen-Anzeige rechnet das ehrlich mit ein. Aktuell sind alle Pools gefüllt
 - Jeder Start/Stopp erhöht einen Token; alte Schleifen beenden sich. Ein Zug prüft den Token im
   unteilbaren Teil, darum zieht eine gestoppte Schleife nie noch eine Karte.
 
-### Packs (Zweitwährung)
+### Packs (Welle B 08.12.2026: Münzen-Packs Stufe 1–7 und Spezial-Packs)
 
-- `Draw.BuyPack:FireServer("BigPack", "Kreide")`. Preis, Kartenzahl, Glücksfaktor aus
-  `Economy.packs` (über `Config/Packs.luau`).
-- Glücksfaktor multipliziert das eigene Gesamtglück, wirkt NUR auf die Seltenheit.
-- Kauf unteilbar über `Data.exchange({ spend = Preis, add = Karten })`. Nicht genug Platz für ALLE
+- Zwei Arten, alle Werte in `Economy.packs` (Texte, Reihenfolge, Hebel in `Config/Packs.luau`):
+  - **Münzen-Packs** `CoinPack1` … `CoinPack7` (`currency = "Coins"`, `tier` 1–7): Pool = alle Etappen von
+    Trias I bis `maxStage` (je Stufe weiter: Trias III, Jura II, Kreide I, Kreide III, Eiszeit I, Eiszeit II,
+    Eiszeit III). Der Pool hängt an der Stufe, NICHT an den eigenen Etappen: Packs sind die Abkürzung zu Arten
+    späterer Etappen (gebremst durch Preis und Münzen-Reset beim Rebirth). Hebel `Packs.requireStageUnlocked`
+    (Standard `false`): `true` sperrt eine Stufe, bis ihre `maxStage` im Durchgang offen ist (`portalLocked`).
+    `portalId` wird ignoriert.
+  - **Spezial-Packs** `SmallPack` / `BigPack` / `MegaPack` (`currency = "Fossils"`): Etappe frei wählbar
+    (`portalChoice`), nur offene Etappen. Fossilien überleben den Rebirth.
+- `Draw.BuyPack:FireServer("CoinPack3")` bzw. `Draw.BuyPack:FireServer("BigPack", "Kreide_2")`.
+- Glücksfaktor (`luckMultiplier`) multipliziert das eigene Gesamtglück, wirkt NUR auf die Seltenheit.
+  Deckel-Faktor (`capMultiplier`) hebt den Deckel von Legendär, Mythisch und Secret (`Economy.packCapRarities`)
+  für dieses Pack (`Packs.rarityProbabilities`). Grund: Mythisch und Secret liegen ab etwa 30'000–40'000 Glück
+  am Deckel, späte Durchgänge haben so viel Glück schon; erst der höhere Deckel macht höhere Stufen besser.
+- Kauf unteilbar über `Data.exchange({ spendCoins = Preis, add = Karten, reason = "pack" })` (Münzen-Packs) bzw.
+  `Data.exchange({ spend = Preis, add = Karten })` (Spezial-Packs). Nicht genug Platz für ALLE
   Karten (`packFull`) oder zu wenig Währung (`insufficientFunds`) → nichts passiert.
+- Jedes geöffnete Pack (gekauft und geschenkt) zählt `stats.packsOpened` +1 (Bestenliste „Meiste geöffnete Packs“).
+  `stats.totalDraws` zählt die Karten. Packs zählen NICHT als Glücks-Zug.
 - Höchstens ein Kauf pro `Packs.purchaseCooldownSeconds` (1,5 s). Nach jedem Kauf wird gespeichert.
 - `DrawService.grantPack(player, packId, portalId?)`: Gratis-Pack (z. B. Belohnungen), gleiche Regeln
   ohne Kosten.
@@ -84,7 +98,7 @@ Chancen-Anzeige rechnet das ehrlich mit ein. Aktuell sind alle Pools gefüllt
 |---|---|---|---|
 | `RequestDraw` | Event | Client → Server | `portalId: string` (`"Trias"`, `"Jura"`, `"Kreide"`) |
 | `SetAutoOpen` | Event | Client → Server | `enabled: boolean`, `portalId: string?` (nötig bei `true`; bei laufendem Auto Open wechselt es das Portal) |
-| `BuyPack` | Event | Client → Server | `packId: string`, `portalId: string` |
+| `BuyPack` | Event | Client → Server | `packId: string`, `portalId: string?` (nur Spezial-Packs; bei Münzen-Packs ignoriert, Welle B 08.12.2026) |
 | `Result` | Event | Server → Client | siehe unten |
 | `Notice` | Event | Server → Client | `{ code, message, values? }` – Hinweistext auf Deutsch |
 | `AutoOpenState` | Event | Server → Client | `{ enabled, portal?, reason?, message? }` |
@@ -92,6 +106,7 @@ Chancen-Anzeige rechnet das ehrlich mit ein. Aktuell sind alle Pools gefüllt
 | `LuckUpdate` | Event | Server → Client | Glück-Aufschlüsselung (siehe unten), wenn sich etwas ändert (Prüfung alle 2 s und nach Kampf/Trank/Begleiter) |
 | `Announcement` | Event | Server → alle | siehe unten |
 | `GetOdds` | Function | Client → Server | `portalId` → Chancen-Tabelle (siehe unten) oder `nil` |
+| `GetPacks` | Function | Client → Server | `portalId?` → Shop-Liste aller Packs (Abschnitt 6, Welle B 08.12.2026) oder `nil` |
 | `GetLuck` | Function | Client → Server | → Glück-Aufschlüsselung |
 | `GetState` | Function | Client → Server | → wie `State` |
 
@@ -104,6 +119,8 @@ Abfragen 4/s. Jeder Parameter wird geprüft (Typ, gültige ID).
 {
   source = "Draw" | "Auto" | "Pack" | "PackReward",
   portal = "Kreide", packId = "BigPack"?,
+  -- Welle B 08.12.2026: bei Münzen-Packs portal = nil und stage = nil (Pool aus mehreren Welten)
+  packName?, packTier?, packCurrency?,   -- "Coins" | "Fossils" (nur bei Packs)
   cards = { {
     uid, dinoId, name,
     rarity, rarityName, rarityOrder, color, sizeLabel,   -- Seltenheit -> Animation
@@ -111,6 +128,7 @@ Abfragen 4/s. Jeder Parameter wird geprüft (Typ, gültige ID).
     isNewEntry,    -- Kombination Dino+Variante neu im Lexikon
     isNewSpecies,  -- Art überhaupt neu im Lexikon
     announced,     -- es gibt eine Server-Ansage
+    portal,        -- Welle B 08.12.2026: Heim-Welt der Art (für die Karte, auch bei Münzen-Packs)
   }, ... },
   luck, luckText, luckMultiplier,   -- Glück beim Zug (Pack-Faktor separat)
   cooldownSeconds, nextDrawIn,      -- für die Lade-Anzeige des Portals
@@ -122,7 +140,8 @@ Abfragen 4/s. Jeder Parameter wird geprüft (Typ, gültige ID).
 
 `cooldown` (`values.retryIn`), `inventoryFull` / `partialDraw` (`values.actions = "sell,buySlots"`:
 Buttons «Verkaufen» und «Plätze kaufen» anbieten), `invalidPortal`, `notLoaded`, `noAutoPass`,
-`invalidPack`, `insufficientFunds`, `packFull`, `tooFast`, `failed`, `portalLocked` (Rebirth/Welten 07.12.2026,
+`invalidPack`, `insufficientFunds` (`values.currency` Anzeigename, `values.currencyId` = `"Coins"`/`"Fossils"`,
+`values.price`), `packFull` (`values.count`), `tooFast`, `failed`, `portalLocked` (Rebirth/Welten 07.12.2026,
 `values.portal`, `values.luck`: Portal noch gesperrt). Texte in `Draw.messages`.
 
 **Welten-Sperre (07.12.2026):** Ziehen, Auto Open und Packs mit Portalwahl gehen nur an offenen Portalen
@@ -180,9 +199,7 @@ Packs ohne Portalwahl und Gratis-Packs ziehen nur aus offenen Portalen. Regeln: 
                  perDinoBase = Odds, perDinoCurrent = Odds,  -- ein bestimmter Dino
                  dinos = { { id, name }, ... } }, ... },     -- Common..Secret
   variants = { { id, name, order, probability, oneIn, text, percent }, ... },  -- fest
-  packs = { { id, name, description, price, priceText, cardCount, luckMultiplier,
-              luckMultiplierText, portalChoice,
-              rarities = { { id, name, probability, oneIn, text, percent }, ... } }, ... },
+  packs = { PackEntry, ... },   -- alle 10 Packs, Felder wie in GetPacks (Abschnitt 6), ohne canAfford/locked
 }
 -- Odds = { probability, oneIn, text = "1 zu 150 Mio.", percent = "0,00000067 %" }
 ```
@@ -200,6 +217,7 @@ Million «Mio.», ab einer Milliarde «Mrd.» («1 zu 300'000», «1 zu 1,25 Mio
 | `DrawService.getLuckBreakdown(player)` | Aufschlüsselung wie oben |
 | `DrawService.getOdds(player, portalId)` | Chancen-Tabelle wie `GetOdds` |
 | `DrawService.grantPack(player, packId, portalId?)` | Gratis-Pack, `(ok, code)` |
+| `DrawService.getPacks(player, portalId?)` | Shop-Liste wie `GetPacks` (Welle B 08.12.2026) |
 | `DrawService.setEventActive(eventId, active)` | Event-Glück an/aus (`Luck.eventMultipliers[eventId]`) |
 | `DrawService.stopAutoOpen(player)`, `isAutoOpenRunning(player)` | Auto Open von aussen stoppen |
 | `DrawService.getDinoName(dinoId)` | Anzeigename (Dino, Hybrid) |
@@ -306,7 +324,9 @@ steigt mit dem Glück für jede Stufe, alle Häufigkeiten innerhalb 2,1 Standard
 | Pack-Kauf-Abstand | 1,5 s | `Packs.purchaseCooldownSeconds` |
 | Varianten | ein einziger Wurf, jede Variante exakt 1/N (vorher nacheinander gewürfelt, dadurch leicht ungenau) | `Variants.pick` |
 | Varianten-Chancen | Gold 1 zu 10, Diamant 30, Schatten 100, Neon 400, Galaxie 1'500, Rainbow 6'000 (fast-paced 07.12.2026, vorher 25 / 100 / 400 / 1'500 / 6'000 / 25'000) | `Variants.luau` |
-| Pack-Preise | Klein 250, Gross 1'200, Mega 5'000 (fast-paced 07.12.2026, vorher 600 / 2'500 / 10'000), Glück ×100 / ×400 / ×1'000 | `Economy.packs` |
+| Pack-Preise Spezial | Klein 250, Gross 1'200, Mega 5'000 Fossilien (fast-paced 07.12.2026, vorher 600 / 2'500 / 10'000), Glück ×100 / ×400 / ×1'000, Deckel ×2 / ×3 / ×5 (Welle B) | `Economy.packs` |
+| Pack-Preise Münzen (Welle B 08.12.2026) | Stufe 1–7: 7'500 / 40'000 / 150'000 / 500'000 / 2 Mio. / 6 Mio. / 20 Mio. Münzen, 3 / 4 / 5 / 6 / 8 / 10 / 12 Karten, Glück ×3 / 5 / 8 / 12 / 20 / 30 / 50, Deckel ×1 / 1 / 1,5 / 2 / 3 / 4 / 5 | `Economy.packs` |
+| Pack-Stufe braucht offene Etappe | aus (`false`) | `Packs.requireStageUnlocked` |
 
 ## 4a. Zeitlich limitierte Dinos (Haken, Fehler-Runde B 07.12.2026)
 
@@ -333,8 +353,9 @@ die Liste **leer und ohne Wirkung**. Vorbereitet ist:
 - Zeit-Boosts aus den Spielzeit-Belohnungen (`Boost_Luck2x`, `Boost_FastOpen`) wirken wie der Gamepass
   (`hasPassOrBoost`, siehe `docs/systeme/PlaytimeRewards.md`).
 - Packs: Seit fast-paced 250 / 1'200 / 5'000 Fossilien. Mit den neuen Chancen liegen Pack-Karten ab Glück ca. 300 am
-  Mythisch-Deckel und ab ca. 1'500 am Secret-Deckel; dann ist das Kleine Pack pro Fossil das beste (offen,
-  `docs/balancing.md` 15.4).
+  Mythisch-Deckel und ab ca. 1'500 am Secret-Deckel; dann war das Kleine Pack pro Fossil das beste. Welle B
+  08.12.2026: gelöst über `capMultiplier` (Gross/Mega heben den Deckel stärker), Werte in `docs/balancing.md` 19.
+- Welle B 08.12.2026: Robux-Pack-Bündel sind NICHT gebaut (offen, Entwurf in `docs/balancing.md` 19.5).
 - Legendär fällt am Deckel etwa 8-mal pro Stunde Dauerziehen. Die Server-Ansage für Legendär
   (`Rarities.serverAnnouncement`) kann auf vollen Servern häufig werden (bündelt ab 4 wartenden). STUDIO-TEST.
 - Auto Open läuft nur bis das Inventar voll ist; mit 100/250 Plätzen (seit 07.12.2026, vorher 50/150) braucht Dauerziehen das
@@ -342,3 +363,61 @@ die Liste **leer und ohne Wirkung**. Vorbereitet ist:
 - Nicht in Studio gelaufen (kein Luau-Compiler). Testliste: Zug alle 3 s, Spam-Klick (nur jeder 3. s
   zählt), Triple mit 1–2 freien Plätzen, Auto Open bis voll, Auto Open + Verlassen, Pack ohne Geld,
   Pack ohne Platz, Secret-Ansage mit Konsolen-Befehl (`Luck.rarityMaxProbability` kurz hochsetzen).
+
+---
+
+## 6. UI-Spec Pack-Shop (Welle B 08.12.2026, für den UI-Agenten)
+
+Server ist fertig, die Client-UI ist es NICHT (`Shop.luau` liest heute `GetOdds(...).packs` und zahlt alles mit
+Fossilien). Was der Shop bekommt und schickt:
+
+**Laden:** `Draw.GetPacks:InvokeServer(portalId?)` (Function, 4/s). `portalId` = Etappe/Welt für die Chancen der
+Spezial-Packs; `nil` oder gesperrt → höchste offene Etappe der Startwelt. Neu laden beim Öffnen des Shops, nach
+jedem `Result` mit `source = "Pack"` und wenn der Spieler die Etappe der Spezial-Packs wechselt. Antwort:
+
+```lua
+{
+  packs = { PackEntry, ... },       -- Münzen-Packs Stufe 1–7, dann Spezial-Packs (nach `order`)
+  stage, stageName,                 -- Etappe für die Spezial-Pack-Chancen
+  luck, luckText,                   -- eigenes Glück (ohne Pack-Faktor)
+  coins, fossils,                   -- Kontostände beim Abruf
+  currencyNames = { Coins = "Münzen", Fossils = "Fossilien" },
+  groups = { { id = "coins", title = "Packs gegen Münzen", currency = "Coins" },
+             { id = "fossils", title = "Spezial-Packs gegen Fossilien", currency = "Fossils" } },
+  requireStageUnlocked,             -- Hebel (Standard false)
+  purchaseCooldownSeconds,          -- 1,5
+  note,
+}
+PackEntry = {
+  id, name, description, order,
+  kind = "coins" | "fossils",       -- Gruppe (groups[i].id)
+  currency = "Coins" | "Fossils", currencyName,
+  price, priceText = "150'000", priceShort = "150'000" / "2 Mio.",
+  cardCount, luckMultiplier, luckMultiplierText = "×8",
+  capMultiplier, capMultiplierText = "×1,5", capNote?,   -- capNote nur bei capMultiplier > 1
+  tier?, tierName? = "Stufe 3",     -- nur Münzen-Packs
+  poolText = "Trias I bis Kreide I (67 Arten)" | "Etappe deiner Wahl (nur offene)",
+  poolStages? = { "Trias_1", ... }, maxStage?,           -- nur Münzen-Packs
+  portalChoice,                     -- true = Etappen-Auswahl zeigen (nur Spezial-Packs)
+  canAfford, locked, lockedText?,   -- locked nur mit requireStageUnlocked = true
+  rarities = { { id, name, order, color, probability, oneIn, text, percent, capped }, ... },
+}
+```
+
+**Kaufen:** `Draw.BuyPack:FireServer(packId)` für Münzen-Packs, `Draw.BuyPack:FireServer(packId, stageId)` für
+Spezial-Packs. Antwort kommt als `Draw.Result` (`source = "Pack"`, `packName`, `packTier`, `packCurrency`; bei
+Münzen-Packs `portal = nil` und `stage = nil`, jede Karte trägt `cards[i].portal`) oder `Draw.Notice`
+(`insufficientFunds` mit `values.currencyId`, `packFull`, `tooFast`, `portalLocked`, `invalidPortal`).
+
+**Darstellung (Vorschlag):**
+
+- Zwei Gruppen nach `groups`: oben „Packs gegen Münzen“ (7 Stufen als Leiter, `tierName`, `priceShort`),
+  darunter „Spezial-Packs gegen Fossilien“ mit Etappen-Auswahl (`portalChoice`).
+- Preis immer mit `currencyName` (bzw. Münz-/Fossil-Symbol nach `currency`), Kontostand der passenden Währung
+  aus `State.getCoins()` bzw. `State.getCurrency()` (live) oder `coins`/`fossils` (Abruf).
+- Kauf-Knopf grau, wenn der Kontostand nicht reicht (`canAfford` beim Abruf, live mit `price` vergleichen) oder
+  `locked` (dann `lockedText`).
+- Unter jedem Pack: `poolText`, `luckMultiplierText`, `capNote`, Chancen-Tabelle aus `rarities` (Roblox-Regel:
+  Chancen vor dem Kauf sichtbar).
+- `Reveal` bei `portal = nil`: Welt-Farbe/Hintergrund je Karte aus `cards[i].portal`, Titel aus `packName`.
+  STUDIO-TEST: prüfen, dass die Reveal-Animation mit `portal = nil` nicht abbricht.

@@ -93,6 +93,14 @@ ASSUMPTIONS = {
     # Mega fast-paced 08.12.2026: Gratis-Dinos der Spielzeit, die im Durchgang abgeholt wurden, kommen beim Rebirth
     # zurück in den Briefkasten und werden gleich wieder abgeholt (RebirthService, docs/systeme/Rebirth.md).
     "return_gifts": True,
+    # Welle B 08.12.2026 (Packs, B1): Pack-Käufe mit Münzen (nur im eigenen Rebirth-Lauf "mit Packs", Haupttyp).
+    # Kaufregel: Ziel-Stufe = höchste Münzen-Stufe, deren Preis höchstens pack_target_share × Münzen-Einnahmen des
+    # vorigen Durchgangs ist (ohne Kauf etwa der Münzstand zur Mitte des Durchgangs); 1. Durchgang: Stufe 1. Sobald
+    # die Münzen für die Ziel-Stufe reichen, kauft er das teuerste leistbare Pack (mindestens die Ziel-Stufe),
+    # höchstens pack_max_per_minute pro Spielminute. Packs kosten keine Spielzeit und zählen nicht als Glücks-Zug.
+    "buy_packs": False,
+    "pack_target_share": 0.25,
+    "pack_max_per_minute": 6,
 }
 
 # Mega fast-paced 08.12.2026: Momentaufnahmen in Spielstunden ("Was hat man nach ...").
@@ -347,6 +355,57 @@ class Game:
         self.rebirth_max = int(RB.get("maxCount") or 0)
         self.rebirth_price_cfg = RB.get("price") or {"base": 0, "linear": 0, "growth": 1, "roundTo": 1, "max": 0}
 
+        # Welle B 08.12.2026 (Packs, B1): Münzen-Packs (Stufe 1–7, Pool = Etappen bis maxStage) und Spezial-Packs
+        # gegen Fossilien. Ältere Stände ohne `currency`: alles Fossilien-Packs.
+        self.pack_cap_rarities = set(E.get("packCapRarities") or [])
+        self.fossil_packs = []
+        self.coin_packs = []
+        for p in E.get("packs") or []:
+            if (p.get("currency") or "Fossils") == "Coins":
+                self.coin_packs.append(p)
+            else:
+                self.fossil_packs.append(p)
+        self.coin_packs.sort(key=lambda p: p.get("tier") or 0)
+        self.pack_pool = {}  # Pack-ID -> Seltenheit -> [ids] (nur Münzen-Packs mit maxStage)
+        for p in self.coin_packs:
+            last = p.get("maxStage")
+            if not last or last not in self.stage_order:
+                continue
+            by = {r: [] for r in self.rarities}
+            for sid in self.stage_order[: self.stage_order.index(last) + 1]:
+                for r in self.rarities:
+                    for d in self.pool[sid][r]:
+                        if d not in by[r]:
+                            by[r].append(d)
+            self.pack_pool[p["id"]] = by
+
+    # --- Packs (Welle B 08.12.2026) -------------------------------------------
+    @staticmethod
+    def pack_price(pack: dict) -> float:
+        """Preis in der Währung des Packs (Münzen-Packs: priceCoins, Spezial-Packs: priceCurrency)."""
+        if (pack.get("currency") or "Fossils") == "Coins":
+            return float(pack.get("priceCoins") or 0)
+        return float(pack.get("priceCurrency") or 0)
+
+    def pack_probabilities(self, luck: float, pack: dict) -> dict:
+        """Wie Packs.rarityProbabilities: Glück × luckMultiplier, Deckel × capMultiplier für packCapRarities."""
+        g = min(max(luck * float(pack.get("luckMultiplier") or 1), 1.0), self.max_total * 100)
+        cap_mult = max(float(pack.get("capMultiplier") or 1), 1.0)
+        res = {}
+        s = 0.0
+        for r in self.non_common:
+            cap = self.cap[r] * (cap_mult if r in self.pack_cap_rarities else 1.0)
+            p = min(g ** self.exponent[r] / self.one_in[r], min(cap, 1.0))
+            res[r] = p
+            s += p
+        if s > self.max_non_common:
+            k = self.max_non_common / s
+            for r in res:
+                res[r] *= k
+            s = self.max_non_common
+        res["Common"] = max(1 - s, 0.0)
+        return res
+
     # --- Rebirth und Welten (07.12.2026) ---------------------------------------
     def cap_for(self, rebirths: int) -> float:
         """Wie Luck.capFor (mega fast-paced 08.12.2026: prozentual mit Höchstfaktor, ganzzahlig)."""
@@ -584,6 +643,14 @@ class Result:
         self.coin_income = {}  # Tag -> {"battle", "sell", "pet"} pro Tag
         self.coins_lost = {}  # n -> Münzen, die der n-te Rebirth auf 0 setzt
         self.coin_minute = {}  # Spielstunden (SNAP_HOURS) -> Münzen pro Spielminute aus {"battle", "sell", "pet"}
+        # Welle B 08.12.2026 (Packs, B1): Münzen-Verlauf je Durchgang (nur Rebirth-Läufe, ohne Pack-Käufe gerechnet,
+        # wenn buy_packs aus ist) und Pack-Käufe
+        self.pass_coin_trace = {}  # Durchgang -> [(Minuten seit Durchgangsbeginn, Münzen, Pet-Münzen/s)]
+        self.pass_minutes = {}  # Durchgang -> Dauer in Minuten (abgeschlossene Durchgänge)
+        self.pack_buys = {}  # Durchgang -> {Pack-ID: Anzahl}
+        self.pack_first = {}  # Pack-ID -> (Durchgang, Minuten seit Durchgangsbeginn, Spielstunden gesamt) erster Kauf
+        self.packs_opened = {}  # Spielstunden (SNAP_HOURS) -> Packs insgesamt
+        self.pack_coins_spent = 0.0
 
 
 def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebirth: bool = False) -> Result:
@@ -652,6 +719,12 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
     pass_gifts: list = []
     gifted = {r: 0.0 for r in game.rarities}
     snap_left = list(SNAP_HOURS) if rebirth else []
+    # Welle B 08.12.2026: Pack-Käufe (nur Rebirth-Lauf mit a["buy_packs"])
+    buy_packs = bool(rebirth and a.get("buy_packs") and game.coin_packs and game.coins_enabled)
+    pass_income = 0.0  # Münzen-Einnahmen im laufenden Durchgang (vor Käufen)
+    prev_pass_income = 0.0
+    packs_total = 0
+    pack_allow = 0.0  # angesparte Kauf-Erlaubnis (pack_max_per_minute)
     pass_idx = 1
     pass_start_hours = 0.0
     pass_hazard = {r: 0.0 for r in game.rarities}
@@ -659,7 +732,8 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
     res.world_when[(1, game.start_world)] = (0.0, 0.0)
     res.stage_when[(1, game.start_stage)] = (0.0, 0.0, 0.0)
     LN2 = math.log(2)
-    packs = list(game.eco["packs"])
+    # Welle B 08.12.2026: "Pack leistbar ab" (Einnahmen seit Spielbeginn) nur für die Spezial-Packs gegen Fossilien
+    packs = list(game.fossil_packs)
     hyb_by_cost = sorted(game.hybrids, key=lambda h: game.hybrid_cost[h[0]])
     hyb_rarer = {
         hid: max(game.dino_rarity[pa], game.dino_rarity[pb], key=game.rarities.index) for hid, pa, pb in game.hybrids
@@ -902,7 +976,63 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                 coin_inc["sell"] += e_s
                 coin_inc["battle"] += c_b
                 coin_inc["pet"] += c_p
+                pass_income += e_s + c_b + c_p
                 e_s = 0.0
+                if buy_packs:
+                    # Welle B 08.12.2026: Pack-Käufe mit Münzen (Kaufregel in ASSUMPTIONS)
+                    ref = a["pack_target_share"] * prev_pass_income
+                    target = game.coin_packs[0]
+                    for cp in game.coin_packs:
+                        if game.pack_price(cp) <= ref:
+                            target = cp
+                    pack_allow = min(pack_allow + a["pack_max_per_minute"] * dt, a["pack_max_per_minute"] * 2)
+                    # Glück beim Öffnen: Grundglück × Rebirth-Faktor × Gamepass (ohne Serie, Trank, Boost: vorsichtig)
+                    luck_now = min(max(additive * factor * base_mult, 1.0), game.max_total)
+                    while pack_allow >= 1 and coins >= game.pack_price(target):
+                        best = target
+                        for cp in game.coin_packs:
+                            if game.pack_price(cp) <= coins and game.pack_price(cp) >= game.pack_price(best):
+                                best = cp
+                        price = game.pack_price(best)
+                        coins -= price
+                        pack_allow -= 1
+                        packs_total += 1
+                        res.pack_coins_spent += price
+                        res.pack_buys.setdefault(pass_idx, {})
+                        res.pack_buys[pass_idx][best["id"]] = res.pack_buys[pass_idx].get(best["id"], 0) + 1
+                        if best["id"] not in res.pack_first:
+                            res.pack_first[best["id"]] = (pass_idx, (end_hours - pass_start_hours) * 60, end_hours)
+                        n_cards = float(best.get("cardCount") or 0)
+                        pp = game.pack_probabilities(luck_now, best)
+                        pool = game.pack_pool.get(best["id"]) or {r: open_pool(r) for r in game.rarities}
+                        for r in game.rarities:
+                            add_cards = n_cards * pp[r]
+                            ids = pool.get(r) or []
+                            if not ids:
+                                for r2 in reversed(game.rarities[: game.rarities.index(r)]):
+                                    if pool.get(r2):
+                                        ids = pool[r2]
+                                        break
+                            if ids and add_cards > 0:
+                                for d in ids:
+                                    lam[d] += add_cards / len(ids)
+                            # zählt als "gezogen" (erste Mythisch/Secret), Zeitpunkt = Ende des Schritts
+                            hazard[r] += add_cards
+                            day_hazard[r] += add_cards
+                            if r not in res.first_day and hazard[r] >= LN2:
+                                res.first_day[r] = end_day
+                                res.first_hours[r] = end_hours
+                            pass_hazard[r] += add_cards
+                            if (pass_idx, r) not in res.pass_first and pass_hazard[r] >= LN2 and add_cards > 0:
+                                res.pass_first[(pass_idx, r)] = (end_day, end_hours - pass_start_hours)
+                        # Doppelte bis Episch verkaufen (wie beim Ziehen)
+                        sale = n_cards * game.sell_value_per_card(pp, a["sell_up_to"], dup_share)
+                        coins += sale
+                        coin_inc["sell"] += sale
+                if rebirth:
+                    res.pass_coin_trace.setdefault(pass_idx, []).append(
+                        ((end_hours - pass_start_hours) * 60, coins, pet_rate)
+                    )
             e_p = 0.0
             # Spielzeit-Belohnungen, die in diesem Schritt fällig werden (sofort abgeholt)
             for r in rewards:
@@ -980,6 +1110,9 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     total_xp = 0.0
                     companion_luck = 0.0
                     unlocked = game.start_unlocked()
+                    res.pass_minutes[pass_idx] = (end_hours - pass_start_hours) * 60
+                    prev_pass_income = pass_income  # Welle B 08.12.2026: Bezug für die Ziel-Stufe der Pack-Käufe
+                    pass_income = 0.0
                     pass_idx += 1
                     pass_start_hours = end_hours
                     pass_hazard = {r: 0.0 for r in game.rarities}
@@ -1017,7 +1150,11 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebir
                     # Münzen-Wirtschaft 08.12.2026: Kontostand und Münzen pro Spielminute in diesem Moment
                     "coins": coins,
                     "coins_lost": sum(res.coins_lost.values()),
+                    # Welle B 08.12.2026: geöffnete Packs (nur Lauf mit Pack-Käufen), Pet-Münzen/s
+                    "packs": packs_total,
+                    "pet_rate": pet_rate,
                 }
+                res.packs_opened[hrs] = packs_total
                 # Münzen pro Spielminute (Mix wie draw_share) in diesem Moment, je Quelle
                 res.coin_minute[hrs] = {
                     "battle": (1 - s_draw) * 60 / a["battle_cycle_seconds"] * coins_per_battle_at(pet_rate),
@@ -1182,7 +1319,7 @@ def pack_value_table(game: Game, luck_levels: list[tuple[str, float]], cards_per
         + " |",
         "|---|---|---|---|---|" + "---|" * (len(luck_levels) * len(tiers)),
     ]
-    for pack in game.eco["packs"]:
+    for pack in game.fossil_packs:  # Welle B 08.12.2026: Spezial-Packs (Fossilien), mit Pack-Deckeln
         row = [
             pack["displayName"],
             fmt_int(pack["priceCurrency"]),
@@ -1192,7 +1329,7 @@ def pack_value_table(game: Game, luck_levels: list[tuple[str, float]], cards_per
         ]
         for tier in tiers:
             for _, luck in luck_levels:
-                p_pack = game.probabilities(luck * pack["luckMultiplier"])[tier]
+                p_pack = game.pack_probabilities(luck, pack)[tier]
                 p_free = game.probabilities(luck)[tier]
                 draws = pack["cardCount"] * p_pack / p_free
                 seconds = draws / cards_per_hour * 3600
@@ -1269,7 +1406,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w(
         f"- Verkauft werden Doppelte bis {rname[a['sell_up_to']]} (Erlös in {sell_unit}; {', '.join(sold_free) or 'keine'} ohne Erlös, nur Platz frei), "
         f"seltener wird behalten. Fusion, sobald beide Eltern da sind und die Fossilien reichen (Kosten nach Seltenheit des selteneren "
-        f"Elternteils, Gewöhnlich … Secret: {costs}; billigste zuerst). Keine Packs gekauft; „Pack leistbar ab“ = Einnahmen seit Spielbeginn "
+        f"Elternteils, Gewöhnlich … Secret: {costs}; billigste zuerst). Keine Packs gekauft (ausser im Abschnitt „Packs (Welle B)“); „Pack leistbar ab“ = Einnahmen seit Spielbeginn "
         "decken den Preis (wer dafür spart). Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank)."
     )
     w(
@@ -1327,7 +1464,7 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
                 return fmt_when(t[0], t[2]) if t else "nie"
 
             rows.append((f"{game.stage_name[sid]} offen ({fmt_int(game.stage_threshold(sid, 0))} Glück)", stage_targets[sid], stage_cell))
-    for pack in game.eco["packs"]:
+    for pack in game.fossil_packs:  # Welle B 08.12.2026: nur Spezial-Packs (Fossilien)
         target = {"SmallPack": "nach 1–2 Sitzungen", "MegaPack": "ca. 1 Woche"}.get(pack["id"], "–")
         rows.append((f"{pack['displayName']} ({fmt_int(pack['priceCurrency'])}) leistbar", target, (lambda pid: lambda res: when_tuple(res.gross_when.get(pid, (math.inf, math.inf))))(pack["id"])))
     for name, target, fn in rows:
@@ -1517,8 +1654,8 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
                     f"{fmt_int(snap['coins'])} | {fmt_int(snap['coins_lost'])} |"
                 )
         w("")
-        w("Ohne Rebirth (Haupttabellen-Läufe): Münzen am Tagesende und Einnahmen pro Tag (Kampf / Verkauf / Pets). Münzen werden in "
-          "Welle A noch nirgends ausgegeben (Packs für Münzen: Welle B).")
+        w("Ohne Rebirth (Haupttabellen-Läufe): Münzen am Tagesende und Einnahmen pro Tag (Kampf / Verkauf / Pets). Münzen werden "
+          "für Münzen-Packs ausgegeben (Welle B); dieser Lauf kauft keine (siehe „Packs (Welle B)“).")
         w("")
         w("| Spielertyp | " + " | ".join(f"Tag {d}" for d in REPORT_DAYS) + " | Einnahmen Tag 1 | Einnahmen/Tag (Tag 30) |")
         w("|---|" + "---|" * len(REPORT_DAYS) + "---|---|")
@@ -1701,14 +1838,89 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
     w("### Wert der Packs")
     w("")
     w(
+        "Spezial-Packs gegen Fossilien (Münzen-Packs: Abschnitt „Packs (Welle B)“). "
         "Wert = so lange müsste man gratis ziehen, um gleich viele Mythisch- bzw. Secret-Karten zu erwarten wie aus dem Pack "
-        "(die Pack-Karten haben dieselben Deckel je Seltenheit). "
+        "(Pack-Karten mit eigenem Deckel: Legendär/Mythisch/Secret × `capMultiplier`). "
         f"Fossilien verdienen: Spielzeit des Haupttyps am Tag 30 ({fmt_int(fossils_per_hour)} Fossilien pro Stunde, gemischt)."
     )
     w("")
     for line in pack_value_table(game, luck_levels, r0.cards_per_hour, fossils_per_hour, PLAYERS[0][0]):
         w(line)
     w("")
+
+    # 6b. Packs (Welle B 08.12.2026, B1): Münzen-Packs Stufe 1–7 und Spezial-Packs
+    if game.coin_packs:
+        rb_main = rb_runs[0][2]
+        a_buy = dict(a)
+        a_buy["buy_packs"] = True
+        rb_buy = simulate(game, PLAYERS[0][2], False, a_buy, rebirth=True)
+
+        def first_affordable(rr, price):
+            for n in sorted(rr.pass_coin_trace):
+                for minute, c, _ in rr.pass_coin_trace[n]:
+                    if c >= price:
+                        return n, minute
+            return None
+
+        w("### Packs (Welle B)")
+        w("")
+        w(
+            "Münzen-Packs (Stufe 1–7): Pool = alle Etappen bis „Pool bis“ (unabhängig von den eigenen Etappen), Glück beim Öffnen "
+            "= Grundglück × Rebirth-Faktor × Gamepass × `luckMultiplier`; Legendär/Mythisch/Secret mit Deckel × `capMultiplier`. "
+            "Spezial-Packs (Fossilien): Etappe frei wählbar (nur offene). "
+            f"„Leistbar ab“ = {PLAYERS[0][0]} mit Rebirth, ohne Pack-Käufe: erster Moment, in dem der Kontostand im Durchgang den Preis deckt "
+            "(Durchgang, Minuten seit Durchgangsbeginn). „Erster Kauf“ = gleicher Typ, kauft Packs nach folgender Regel: "
+            f"Ziel-Stufe = teuerste Stufe bis {fmt_num(a['pack_target_share'] * 100, 0)} % der Einnahmen des letzten Durchgangs; "
+            f"sobald die Münzen dafür reichen, das teuerste leistbare Pack (höchstens {fmt_num(a['pack_max_per_minute'], 0)} pro Minute). "
+            "Doppelte bis Episch werden verkauft, Öffnungszeit nicht eingerechnet."
+        )
+        w("")
+        w("| Stufe | Pack | Preis | Karten | Glück × | Deckel × | Pool bis | Arten | leistbar ab (ohne Kauf) | erster Kauf (mit Packs) |")
+        w("|---|---|---|---|---|---|---|---|---|---|")
+        for p in game.coin_packs:
+            price = game.pack_price(p)
+            pool = game.pack_pool.get(p["id"]) or {}
+            species = len({d for ids in pool.values() for d in ids})
+            fa = first_affordable(rb_main, price)
+            fa_txt = f"Durchgang {fa[0]}, Min. {fmt_int(fa[1])}" if fa else "nie (im Lauf)"
+            fb = rb_buy.pack_first.get(p["id"])
+            fb_txt = f"Durchgang {fb[0]}, Min. {fmt_int(fb[1])} ({fmt_duration_play(fb[2])})" if fb else "nie (im Lauf)"
+            w(
+                f"| {p.get('tier') or '–'} | {pname[p['id']]} | {fmt_int(price)} Münzen | {fmt_int(p.get('cardCount') or 0)} | "
+                f"{fmt_num(float(p.get('luckMultiplier') or 1), 0)} | {fmt_num(float(p.get('capMultiplier') or 1), 1)} | "
+                f"{game.stage_name.get(p.get('maxStage'), '–')} | {species} | {fa_txt} | {fb_txt} |"
+            )
+        for p in game.fossil_packs:
+            w(
+                f"| Spezial | {pname[p['id']]} | {fmt_int(game.pack_price(p))} Fossilien | {fmt_int(p.get('cardCount') or 0)} | "
+                f"{fmt_num(float(p.get('luckMultiplier') or 1), 0)} | {fmt_num(float(p.get('capMultiplier') or 1), 1)} | "
+                "wählbar | – | – | – |"
+            )
+        w("")
+        w(
+            f"Mit und ohne Pack-Käufe ({PLAYERS[0][0]}, Rebirth, sonst gleich). Mythisch/Secret = Wahrscheinlichkeit, mindestens eine "
+            "Karte gezogen oder aus Packs zu haben. Die Siegquote im Modell ist fest: Packs verkürzen die Durchgänge hier nicht."
+        )
+        w("")
+        w("| nach | Packs geöffnet | Rebirths ohne / mit | Pet-Münzen/s ohne / mit | Mythisch ohne / mit | Secret ohne / mit |")
+        w("|---|---|---|---|---|---|")
+        for hrs in SNAP_HOURS:
+            s0 = rb_main.snapshots.get(hrs)
+            s1 = rb_buy.snapshots.get(hrs)
+            if not s0 or not s1:
+                continue
+
+            def pct(snap, r):
+                return f"{fmt_num((1 - math.exp(-snap['drawn'].get(r, 0))) * 100, 0)} %"
+
+            w(
+                f"| {fmt_duration_play(hrs)} | {fmt_int(s1['packs'])} | {s0['rebirths']} / {s1['rebirths']} | "
+                f"{fmt_int(s0['pet_rate'])} / {fmt_int(s1['pet_rate'])} | {pct(s0, 'Mythic')} / {pct(s1, 'Mythic')} | "
+                f"{pct(s0, 'Secret')} / {pct(s1, 'Secret')} |"
+            )
+        w("")
+        w(f"Münzen für Packs insgesamt im Lauf: {fmt_int(rb_buy.pack_coins_spent)}.")
+        w("")
 
     # 7. Saison-Pass
     w("### Saison-Pass")

@@ -41,6 +41,11 @@
 	  DrawService.getLuckInputs(player)            Eingaben für Luck.compute (für die Chancen vor dem Kauf), kann warten
 	Glück-Pässe 2×/3× (höchster zählt), Trank-Stufen ×2/×5/×10 (höchste zählt), Max-Glück, Server-Glück
 	(MonetizationService.getServerLuck). Aufschlüsselung mit activeBoosts für die HUD-Leiste.
+	Welle B 08.12.2026 (10 Packs, Config/Packs.luau, Economy.packs): 7 Münzen-Packs (Stufe 1–7, fester Pool der Stufe
+	= Etappen bis maxStage, keine Portalwahl, Etappen-Sperre nur mit Packs.requireStageUnlocked) und 3 Spezial-Packs
+	gegen Fossilien (Etappe wählbar). Pack-Karten: Packs.rarityProbabilities (Glück × luckMultiplier, Deckel ×
+	capMultiplier). Kauf unteilbar über Data.exchange (spendCoins bzw. spend). stats.packsOpened +1 pro Pack.
+	Neu: Remote Draw.GetPacks (Function) mit der Shop-Liste (docs/systeme/Draw.md 6).
 
 	Remotes und Felder: docs/systeme/Draw.md.
 ]]
@@ -116,6 +121,9 @@ local passCache: { [Player]: { [string]: { value: boolean, at: number } } } = {}
 local activeEvents: { [string]: boolean } = {}
 --- pools[portalId][rarityId] = { dinoId, ... }
 local pools: { [string]: { [string]: { string } } } = {}
+--- Welle B 08.12.2026: Stufen-Pools der Münzen-Packs, packPools[packId][rarityId] = { dinoId, ... }.
+--- Bewusst getrennt von `pools`: eine Pack-ID darf nie als Portal für Gratis-Züge gelten (resolvePortal).
+local packPools: { [string]: { [string]: { string } } } = {}
 local remotes: { [string]: any } = {}
 
 local rng = Random.new()
@@ -173,6 +181,12 @@ function DrawService.getDinoName(dinoId: string): string
 		return hybrid.displayName
 	end
 	return dinoId
+end
+
+--- Welle B 08.12.2026: Welt (Portal-ID) einer Art für die Anzeige, nil für Unbekannte und Hybride.
+local function cardWorld(dinoId: string): string?
+	local def = Dinos.get(dinoId)
+	return if def then def.portal else nil
 end
 
 local function notify(player: Player, code: string, values: { [string]: any }?)
@@ -340,6 +354,39 @@ local function buildPools()
 		end
 		pools[stage.id] = byRarity
 	end
+
+	-- Welle B 08.12.2026: Stufen-Pools der Münzen-Packs = Vereinigung der Etappen-Pools bis maxStage (schon
+	-- nach Limited gefiltert). Limitierte Dinos mit Zusatz-Portal kommen über die Etappen-Pools mit.
+	table.clear(packPools)
+	for _, pack in Packs.list() do
+		if Packs.isValid(pack) and Packs.hasTierPool(pack) then
+			local byRarity: { [string]: { string } } = {}
+			for _, rarityId in Rarities.ids do
+				byRarity[rarityId] = {}
+			end
+			local seen: { [string]: boolean } = {}
+			for _, stageId in Packs.getPoolStages(pack) do
+				local stagePool = pools[stageId]
+				if stagePool then
+					for rarityId, list in stagePool do
+						local target = byRarity[rarityId]
+						if target then
+							for _, id in list do
+								if not seen[id] then
+									seen[id] = true
+									table.insert(target, id)
+								end
+							end
+						end
+					end
+				end
+			end
+			for _, list in byRarity do
+				table.sort(list)
+			end
+			packPools[pack.id] = byRarity
+		end
+	end
 end
 
 --[[
@@ -363,10 +410,10 @@ local function resolvePortal(player: Player?, portalId: any): string?
 	return id
 end
 
---- Dino aus dem Pool. Ist der Pool einer Seltenheit leer, die nächsthäufigere Seltenheit.
+--- Dino aus einem Pool (Seltenheit -> Arten). Ist der Pool einer Seltenheit leer, die nächsthäufigere Seltenheit.
 --- Rückgabe: (dinoId, tatsächliche Seltenheit) oder (nil, Seltenheit).
-local function pickDino(portalId: string, rarityId: string): (string?, string)
-	local byRarity = pools[portalId]
+--- Welle B 08.12.2026: auch für die Stufen-Pools der Münzen-Packs.
+local function pickFromPool(byRarity: { [string]: { string } }?, rarityId: string): (string?, string)
 	local def = Rarities.get(rarityId)
 	if byRarity == nil or def == nil then
 		return nil, rarityId
@@ -381,10 +428,14 @@ local function pickDino(portalId: string, rarityId: string): (string?, string)
 	return nil, rarityId
 end
 
---- Chancen so, wie sie im Portal wirklich wirken (leere Pools fallen auf die nächsthäufigere
---- Seltenheit zurück). Für ehrliche Anzeige.
-local function effectiveProbabilities(portalId: string, probabilities: { [string]: number }): { [string]: number }
-	local byRarity = pools[portalId]
+--- Dino aus dem Pool eines Portals bzw. einer Etappe (wie pickFromPool).
+local function pickDino(portalId: string, rarityId: string): (string?, string)
+	return pickFromPool(pools[portalId], rarityId)
+end
+
+--- Chancen so, wie sie in einem Pool wirklich wirken (leere Pools fallen auf die nächsthäufigere
+--- Seltenheit zurück). Für ehrliche Anzeige. Welle B 08.12.2026: Pool als Tabelle (auch Pack-Pools).
+local function effectiveFromPool(byRarity: { [string]: { string } }?, probabilities: { [string]: number }): { [string]: number }
 	local result: { [string]: number } = {}
 	for _, rarity in Rarities.list do
 		result[rarity.id] = 0
@@ -406,6 +457,11 @@ local function effectiveProbabilities(portalId: string, probabilities: { [string
 		result[target] += p
 	end
 	return result
+end
+
+--- Chancen so, wie sie im Portal (Etappe) wirklich wirken.
+local function effectiveProbabilities(portalId: string, probabilities: { [string]: number }): { [string]: number }
+	return effectiveFromPool(pools[portalId], probabilities)
 end
 
 ---------------------------------------------------------------------------
@@ -844,6 +900,86 @@ local function oddsEntry(p: number, capped: boolean?): { [string]: any }
 	}
 end
 
+--- Welle B 08.12.2026: ist ein Münzen-Pack wegen Packs.requireStageUnlocked gesperrt? (Standard: nie). Wartet nie.
+local function packStageLocked(pack: any, profile: any): boolean
+	if not Packs.requireStageUnlocked or pack.maxStage == nil or not Packs.hasTierPool(pack) then
+		return false
+	end
+	return profile == nil or not Worlds.isUnlockedInProfile(profile, pack.maxStage)
+end
+
+--[[
+	Welle B 08.12.2026: Pack-Liste für Shop und Chancen-Anzeige (Roblox-Regel: Chancen vor dem Kauf sichtbar).
+	Chancen pro Karte ehrlich: eigenes Glück × Pack-Faktor, Pack-Deckel (Packs.rarityProbabilities), Pool der Stufe
+	(Münzen-Packs) bzw. der Etappe portalId (Spezial-Packs; nil = Start-Etappe). Wartet nie.
+	balances (optional) = { coins, fossils } -> Feld canAfford; profile (optional) -> locked/lockedText.
+	Felder: docs/systeme/Draw.md Abschnitt 6.
+]]
+local function buildPackList(
+	totalLuck: number,
+	portalId: string?,
+	balances: { coins: number, fossils: number }?,
+	profile: any
+): { { [string]: any } }
+	local result = {}
+	for _, pack in Packs.list() do
+		if Packs.isValid(pack) then
+			local tierPool = Packs.hasTierPool(pack)
+			local byRarity = if tierPool then packPools[pack.id] else pools[portalId or Worlds.startStage]
+			local raw, capped = Packs.rarityProbabilities(totalLuck, pack)
+			local packOdds = effectiveFromPool(byRarity, raw)
+			local packRarities = {}
+			for _, rarity in Rarities.list do
+				local entry = oddsEntry(packOdds[rarity.id], capped[rarity.id])
+				entry.id = rarity.id
+				entry.name = rarity.displayName
+				entry.order = rarity.order
+				entry.color = rarity.color
+				table.insert(packRarities, entry)
+			end
+			local balance = if balances == nil
+				then nil
+				elseif pack.currency == "Coins" then balances.coins
+				else balances.fossils
+			local locked = profile ~= nil and packStageLocked(pack, profile)
+			table.insert(result, {
+				id = pack.id,
+				name = pack.displayName,
+				description = pack.description,
+				order = pack.order,
+				price = pack.price,
+				priceText = Luck.formatInteger(pack.price),
+				priceShort = Luck.formatLarge(pack.price),
+				cardCount = pack.cardCount,
+				luckMultiplier = pack.luckMultiplier,
+				luckMultiplierText = Luck.formatMultiplier(pack.luckMultiplier),
+				portalChoice = pack.portalChoice,
+				rarities = packRarities,
+				-- Welle B 08.12.2026
+				kind = if pack.currency == "Coins" then "coins" else "fossils",
+				currency = pack.currency,
+				currencyName = Packs.currencyName(pack),
+				tier = pack.tier,
+				tierName = Packs.tierName(pack),
+				capMultiplier = pack.capMultiplier,
+				capMultiplierText = Luck.formatMultiplier(pack.capMultiplier),
+				capNote = if pack.capMultiplier > 1
+					then Packs.fill(Packs.texts.capNote, { cap = Luck.formatMultiplier(pack.capMultiplier) })
+					else nil,
+				poolText = Packs.poolText(pack),
+				poolStages = if tierPool then Packs.getPoolStages(pack) else nil,
+				maxStage = pack.maxStage,
+				canAfford = if balance ~= nil then balance >= pack.price and not locked else nil,
+				locked = locked,
+				lockedText = if locked and pack.maxStage
+					then Packs.fill(Packs.texts.stageLocked, { stage = Worlds.stageName(pack.maxStage) })
+					else nil,
+			})
+		end
+	end
+	return result
+end
+
 local function buildOdds(portalId: string, totalLuck: number): { [string]: any }?
 	-- mega fast-paced 08.12.2026: Etappen-ID -> Portal ihrer Welt (Name, Farbe), Pool der Etappe
 	local portal = Portals.get(Worlds.worldOf(portalId))
@@ -888,32 +1024,8 @@ local function buildOdds(portalId: string, totalLuck: number): { [string]: any }
 		table.insert(variants, entry)
 	end
 
-	local packs = {}
-	for _, pack in Packs.list() do
-		if Packs.isValid(pack) then
-			local packOdds = effectiveProbabilities(portalId, Luck.rarityProbabilities(totalLuck, pack.luckMultiplier))
-			local packCapped = Luck.cappedRarities(totalLuck, pack.luckMultiplier)
-			local packRarities = {}
-			for _, rarity in Rarities.list do
-				local entry = oddsEntry(packOdds[rarity.id], packCapped[rarity.id])
-				entry.id = rarity.id
-				entry.name = rarity.displayName
-				table.insert(packRarities, entry)
-			end
-			table.insert(packs, {
-				id = pack.id,
-				name = pack.displayName,
-				description = pack.description,
-				price = pack.price,
-				priceText = Luck.formatInteger(pack.price),
-				cardCount = pack.cardCount,
-				luckMultiplier = pack.luckMultiplier,
-				luckMultiplierText = Luck.formatMultiplier(pack.luckMultiplier),
-				portalChoice = pack.portalChoice,
-				rarities = packRarities,
-			})
-		end
-	end
+	-- Welle B 08.12.2026: gemeinsame Pack-Liste (Münzen-Packs mit Stufen-Pool, Spezial-Packs mit dieser Etappe)
+	local packs = buildPackList(totalLuck, portalId, nil, nil)
 
 	local stageDef = Worlds.getStage(portalId)
 	return {
@@ -936,6 +1048,43 @@ local function buildOdds(portalId: string, totalLuck: number): { [string]: any }
 		packs = packs,
 		currency = Economy.currency.displayName,
 		note = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest.",
+	}
+end
+
+--[[
+	Welle B 08.12.2026: Shop-Liste der Packs für einen Spieler (Remote Draw.GetPacks). Kann warten (Glück).
+	portalId (optional) = Etappe/Welt für die Chancen der Spezial-Packs; gesperrt oder nil: höchste offene Etappe
+	der Startwelt. Rückgabe nil ohne geladenes Profil. Felder: docs/systeme/Draw.md Abschnitt 6.
+]]
+function DrawService.getPacks(player: Player, portalId: string?): { [string]: any }?
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return nil
+	end
+	local stage = resolvePortal(player, portalId)
+	if stage == nil or not DrawService.isPortalUnlocked(player, stage) then
+		stage = resolvePortal(player, Worlds.startWorld) or Worlds.startStage
+	end
+	local total = DrawService.getTotalLuck(player)
+	local coins = PlayerData.getCoins(player)
+	local fossils = PlayerData.getCurrency(player)
+	local list = buildPackList(total, stage, { coins = coins, fossils = fossils }, PlayerData.getProfile(player) or profile)
+	return {
+		packs = list,
+		stage = stage,
+		stageName = Worlds.stageName(stage :: string),
+		luck = total,
+		luckText = Luck.formatLuck(total),
+		coins = coins,
+		fossils = fossils,
+		currencyNames = { Coins = Packs.currencyNames.Coins, Fossils = Packs.currencyNames.Fossils },
+		groups = {
+			{ id = "coins", title = Packs.texts.coinGroup, currency = "Coins" },
+			{ id = "fossils", title = Packs.texts.fossilGroup, currency = "Fossils" },
+		},
+		requireStageUnlocked = Packs.requireStageUnlocked == true,
+		purchaseCooldownSeconds = Packs.purchaseCooldownSeconds,
+		note = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest. Packs zählen nicht als Glücks-Zug.",
 	}
 end
 
@@ -973,6 +1122,25 @@ local function rollCards(portalId: string, count: number, totalLuck: number, ext
 	return cards
 end
 
+--- Welle B 08.12.2026: Pack-Karten würfeln. Seltenheit mit Packs.rarityProbabilities (Glück × Pack-Faktor,
+--- Pack-Deckel), Art aus `byRarity` (Stufen-Pool oder Etappe), Variante unabhängig (feste Chancen, KEIN Glück).
+--- Wartet nie. nil nur bei kaputter Konfiguration.
+local function rollPackCards(byRarity: { [string]: { string } }?, pack: any, totalLuck: number): { Card }?
+	local probabilities = Packs.rarityProbabilities(totalLuck, pack)
+	local cards: { Card } = {}
+	for index = 1, pack.cardCount do
+		local rolled = Luck.pickRarity(probabilities, rng:NextNumber())
+		local dinoId, rarity = pickFromPool(byRarity, rolled)
+		if dinoId == nil then
+			warn(`[DrawService] Kein Dino für Pack {pack.id}/{rolled} – Konfiguration prüfen.`)
+			return nil
+		end
+		local variant = Variants.pick(nextNumber)
+		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false }
+	end
+	return cards
+end
+
 --- Markiert Karten, deren Art noch gar nicht im Lexikon steht (vor dem Hinzufügen aufrufen).
 local function markNewSpecies(player: Player, cards: { Card })
 	local profile = PlayerData.getProfile(player)
@@ -1004,7 +1172,8 @@ end
 
 type DeliverInfo = {
 	source: string,
-	portal: string,
+	--- Etappe/Portal des Zugs. Welle B 08.12.2026: nil bei Münzen-Packs (Karten aus mehreren Welten).
+	portal: string?,
 	packId: string?,
 	cards: { Card },
 	uids: { string },
@@ -1043,6 +1212,8 @@ local function deliver(player: Player, info: DeliverInfo)
 			-- neu im Lexikon: diese Art überhaupt zum ersten Mal
 			isNewSpecies = card.isNewSpecies,
 			announced = rarityDef ~= nil and rarityDef.serverAnnouncement == true,
+			-- Welle B 08.12.2026: Welt der Art (Kartenrücken), v. a. für Münzen-Packs ohne gemeinsames Portal
+			portal = cardWorld(card.dinoId),
 		}
 		payloadCards[index] = entry
 		if rarityDef and rarityDef.order >= saveOrder then
@@ -1060,14 +1231,20 @@ local function deliver(player: Player, info: DeliverInfo)
 
 	local state = states[player]
 	if remotes.Result and player.Parent == Players then
-		local stageDef = Worlds.getStage(info.portal)
+		local stageDef = if info.portal then Worlds.getStage(info.portal) else nil
+		local packInfo = if info.packId then Packs.get(info.packId) else nil
 		remotes.Result:FireClient(player, {
 			source = info.source, -- "Draw" | "Auto" | "Pack" | "PackReward"
 			-- mega fast-paced 08.12.2026: portal = Welt (wie bisher), stage/stageName = Etappe
-			portal = Worlds.worldOf(info.portal),
+			-- Welle B 08.12.2026: bei Münzen-Packs portal = nil (Karten tragen ihre Welt in cards[i].portal)
+			-- STUDIO-TEST: Client-Enthüllung mit portal = nil (Münzen-Pack) prüfen, bevor der neue Shop live geht.
+			portal =if info.portal then Worlds.worldOf(info.portal) else nil,
 			stage = if stageDef then stageDef.id else nil,
 			stageName = if stageDef then stageDef.name else nil,
 			packId = info.packId,
+			packName = if packInfo then packInfo.displayName else nil,
+			packTier = if packInfo then packInfo.tier else nil,
+			packCurrency = if packInfo then packInfo.currency else nil,
 			cards = payloadCards,
 			luck = info.luck,
 			luckText = Luck.formatLuck(info.luck),
@@ -1190,9 +1367,16 @@ local function performDraw(player: Player, requestedPortal: any, source: string,
 	return true, nil, nil
 end
 
+--- Welle B 08.12.2026: Werte für den Hinweis "insufficientFunds" in der Währung des Packs.
+local function fundsValues(pack: any, price: number): { [string]: any }
+	return { currency = Packs.currencyName(pack), price = Luck.formatInteger(price), currencyId = pack.currency }
+end
+
 --[[
 	Pack öffnen. free = true: ohne Kosten und ohne Kauf-Cooldown (Belohnungen, z. B. Saison-Pass).
 	Rückgabe: (true) oder (false, Code, Werte für den Hinweis).
+	Welle B 08.12.2026: Münzen-Packs (Stufen-Pool, portalId wird ignoriert) zahlen mit Münzen (Data.exchange
+	spendCoins), Spezial-Packs mit Fossilien (spend) aus der gewählten offenen Etappe.
 ]]
 local function performPackOpen(
 	player: Player,
@@ -1210,8 +1394,18 @@ local function performPackOpen(
 	if not PlayerData.isLoaded(player) then
 		return false, "notLoaded", nil
 	end
-	local portal: string
-	if pack.portalChoice then
+	local tierPool = Packs.hasTierPool(pack)
+	-- portal = Etappe des Zugs (Spezial-Packs) oder nil (Münzen-Packs: Pool der Stufe aus mehreren Welten)
+	local portal: string? = nil
+	if tierPool then
+		if packPools[pack.id] == nil then
+			return false, "invalidPack", nil
+		end
+		-- Hebel Packs.requireStageUnlocked (Standard aus: Packs sind die Abkürzung über die Etappen)
+		if packStageLocked(pack, PlayerData.getProfile(player)) then
+			return false, "portalLocked", lockedValues(pack.maxStage :: string, player)
+		end
+	elseif pack.portalChoice then
 		-- mega fast-paced 08.12.2026: Etappe oder Welt (= höchste offene Etappe)
 		local resolved = resolvePortal(player, portalId)
 		if resolved == nil then
@@ -1248,9 +1442,12 @@ local function performPackOpen(
 	if state == nil or player.Parent ~= Players then
 		return false, "left", nil
 	end
-	-- Rebirth/Welten 07.12.2026: nochmal ohne Warten
-	if not DrawService.isPortalUnlocked(player, portal) then
+	-- Rebirth/Welten 07.12.2026: nochmal ohne Warten (ein Rebirth während der Pass-Abfrage setzt die Welten zurück)
+	if portal ~= nil and not DrawService.isPortalUnlocked(player, portal) then
 		return false, "portalLocked", lockedValues(portal, player)
+	end
+	if tierPool and packStageLocked(pack, PlayerData.getProfile(player)) then
+		return false, "portalLocked", lockedValues(pack.maxStage :: string, player)
 	end
 	local now = os.clock()
 	if not free and now < state.nextPackAt then
@@ -1260,27 +1457,35 @@ local function performPackOpen(
 		return false, "packFull", { count = pack.cardCount }
 	end
 	local price = if free then 0 else pack.price
-	if PlayerData.getCurrency(player) < price then
-		return false,
-			"insufficientFunds",
-			{ currency = Economy.currency.displayName, price = Luck.formatInteger(price) }
+	local payCoins = pack.currency == "Coins"
+	local balance = if payCoins then PlayerData.getCoins(player) else PlayerData.getCurrency(player)
+	if balance < price then
+		return false, "insufficientFunds", fundsValues(pack, price)
 	end
 
 	local breakdown = buildBreakdown(player, luckPasses, companionLuck)
 	if breakdown == nil then
 		return false, "notLoaded", nil
 	end
-	local cards = rollCards(portal, pack.cardCount, breakdown.total, pack.luckMultiplier)
+	local byRarity = if tierPool then packPools[pack.id] else pools[portal :: string]
+	local cards = rollPackCards(byRarity, pack, breakdown.total)
 	if cards == nil then
 		return false, "failed", nil
 	end
 	markNewSpecies(player, cards)
 
 	-- Währung weg + Karten dazu in EINEM Schritt (alles oder nichts)
-	local ok, err, uids, isNew = PlayerData.exchange(player, { spend = price, add = toSpecs(cards) })
+	local request: { [string]: any } = { add = toSpecs(cards) }
+	if payCoins then
+		request.spendCoins = price
+		request.reason = "pack"
+	else
+		request.spend = price
+	end
+	local ok, err, uids, isNew = PlayerData.exchange(player, request :: any)
 	if not ok or uids == nil then
-		if err == "insufficientFunds" then
-			return false, err, { currency = Economy.currency.displayName, price = Luck.formatInteger(price) }
+		if err == "insufficientFunds" or err == "insufficientCoins" then
+			return false, "insufficientFunds", fundsValues(pack, price)
 		elseif err == "inventoryFull" then
 			return false, "packFull", { count = pack.cardCount }
 		elseif err ~= "notLoaded" then
@@ -1292,6 +1497,8 @@ local function performPackOpen(
 		state.nextPackAt = now + Packs.purchaseCooldownSeconds
 	end
 	PlayerData.incrementStat(player, "totalDraws", #uids)
+	-- Welle B 08.12.2026: Bestenliste "Meiste geöffnete Packs" (LeaderboardService liest stats.packsOpened).
+	-- Zählt jedes geöffnete Pack (gekauft und geschenkt). Packs zählen NICHT als Glücks-Zug.
 	PlayerData.incrementStat(player, "packsOpened", 1)
 	state.lastDrawActivity = os.clock() -- Rebirth 07.12.2026
 	-- ===== Ende unteilbar =====
@@ -1643,6 +1850,15 @@ local function handleGetOdds(player: Player, portalId: any): any
 	return DrawService.getOdds(player, portalId)
 end
 
+--- Welle B 08.12.2026: Shop-Liste aller Packs (Remote Draw.GetPacks). portalId optional: Etappe für die Chancen
+--- der Spezial-Packs (Standard: höchste offene Etappe der Startwelt).
+local function handleGetPacks(player: Player, portalId: any): any
+	if not Net.rateLimit(player, "Draw.GetPacks", 4) then
+		return nil
+	end
+	return DrawService.getPacks(player, if type(portalId) == "string" then portalId else nil)
+end
+
 local function handleGetLuck(player: Player): any
 	if not Net.rateLimit(player, "Draw.GetLuck", 4) then
 		return nil
@@ -1676,6 +1892,7 @@ function DrawService:Init()
 	remotes.GetOdds = Net.func(SYSTEM, "GetOdds")
 	remotes.GetLuck = Net.func(SYSTEM, "GetLuck")
 	remotes.GetState = Net.func(SYSTEM, "GetState")
+	remotes.GetPacks = Net.func(SYSTEM, "GetPacks") -- Welle B 08.12.2026
 end
 
 function DrawService:Start()
@@ -1704,6 +1921,7 @@ function DrawService:Start()
 	remotes.GetOdds.OnServerInvoke = handleGetOdds
 	remotes.GetLuck.OnServerInvoke = handleGetLuck
 	remotes.GetState.OnServerInvoke = handleGetState
+	remotes.GetPacks.OnServerInvoke = handleGetPacks -- Welle B 08.12.2026
 
 	Announcer.start(remotes.Announcement, Rarities, Draw)
 

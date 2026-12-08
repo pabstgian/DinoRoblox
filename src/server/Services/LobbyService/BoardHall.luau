@@ -1,6 +1,7 @@
 --!strict
 --[[
-	BoardHall – die Halle mit den drei Bestenlisten-Tafeln (Siege, Sammlung, Level).
+	BoardHall – die Halle mit den Bestenlisten-Tafeln (eine pro Liste in Config/Leaderboards.order; Welle B
+	08.12.2026: 9 Tafeln in zwei Reihen).
 
 	Der Server baut nur das Gerüst: Tafel-Quader mit SurfaceGui, Titel, Kopfzeile, Platzhalter-Zeilen.
 	Die Daten füllt jeder Client selbst (LobbyController/Boards.luau) aus dem Payload des
@@ -9,7 +10,7 @@
 
 	Namen im SurfaceGui (Vertrag mit dem Client):
 	  BoardGui > Root > Title, Header, Row1..RowN (je Rank, Name, Value), Footer, Status
-	Tafel-Teil: Tag "LobbyBoard", Attribut BoardId = "Wins" | "Collection" | "Level".
+	Tafel-Teil: Tag "LobbyBoard", Attribut BoardId = eine ID aus Config/Leaderboards.order ("Wins", "RarestDino", ...).
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -113,6 +114,12 @@ local function buildBoardGui(part: BasePart, boardDef: any, bcfg: any, text: any
 		value.TextSize = 26
 		value.TextColor3 = bcfg.textColor
 		value.TextXAlignment = Enum.TextXAlignment.Right
+		-- Welle B 08.12.2026: lange Zahlen (Münzen) auf den schmaleren Tafeln verkleinern statt abschneiden.
+		value.TextScaled = true
+		local fit = Instance.new("UITextSizeConstraint")
+		fit.MaxTextSize = 26
+		fit.MinTextSize = 12
+		fit.Parent = value
 	end
 
 	local footer = label(root, "Footer", text.boardsNote, UDim2.fromScale(1, 0.08), UDim2.fromScale(0, 0.92))
@@ -136,43 +143,68 @@ function BoardHall.build(ctx: Build.Ctx, def: any, info: any, config: any, rng: 
 	local wallColor = Color3.fromRGB(46, 50, 66)
 
 	-- Rebirth 07.12.2026: vierte Tafel "Rebirths". Halle wächst mit der Zahl der Tafeln (3 Tafeln = alte Breite 44).
-	-- STUDIO-TEST: Mit 4 Tafeln ist die Halle 58 Studs breit (vorher 44). Prüfen, dass sie keine Nachbarzone
-	-- (Lobby.luau, Zonen-Positionen) überdeckt; sonst Lobby.boards.spacing/size verkleinern.
-	local wallWidth = math.max(44, b.spacing * #Leaderboards.order + 2)
+	-- Welle B 08.12.2026: 9 Listen. Mehr als `perRow` Tafeln: zwei Reihen mit kleineren Tafeln (compactSize,
+	-- compactSpacing), die Halle wird dafür höher statt breiter. 5 unten + 4 oben = 57 Studs breit (4 Tafeln in einer
+	-- Reihe waren 58). Die Kampf-Arena (Nachbarzone, 30° weiter) beginnt im Halle-Koordinatensystem erst bei x ≈ 30
+	-- (Seitenmauer) bzw. x ≈ 28,5 (Feuerschale); Sockel und Pfeiler enden bei x ≈ 31,5 (wie vorher bei 4 Tafeln).
+	-- STUDIO-TEST: Halle von vorn und von der Arena aus ansehen: keine Überschneidung mit der Arena-Seitenmauer und
+	-- der Feuerschale, obere Tafelreihe vom Boden aus lesbar, schwebender Name (labelHeight 40) über dem Schild.
+	local count = #Leaderboards.order
+	local perRow: number = if type(b.perRow) == "number" and b.perRow >= 1 then b.perRow else count
+	local twoRows = count > perRow
+	local size: Vector2 = if twoRows and b.compactSize then b.compactSize else b.size
+	local spacing: number = if twoRows and b.compactSpacing then b.compactSpacing else b.spacing
+	local rowGap: number = if type(b.rowGap) == "number" then b.rowGap else 2.2
+	local rowCount = if twoRows then math.ceil(count / perRow) else 1
+	local columns = if twoRows then perRow else count
+
+	local boardBottom = 3.2
+	local topOfBoards = boardBottom + rowCount * size.Y + (rowCount - 1) * rowGap
+	local signBottom = math.max(21.5, topOfBoards + 1.4)
+	local wallHeight = math.max(24, signBottom + 3.4 + 0.4 - 1.2)
+	local pillarHeight = wallHeight + 2
+
+	local wallWidth = math.max(44, spacing * columns + 2)
 	local half = wallWidth / 2
 
 	Build.box(ctx, "Plinth", V3(0, 0, 0), V3(wallWidth + 2, 1.2, 12), c.stoneDark)
 	Build.box(ctx, "Steps", V3(0, 0, -7.5), V3(wallWidth - 2, 0.6, 3), c.stone)
-	Build.box(ctx, "Wall", V3(0, 1.2, 4.5), V3(wallWidth, 24, 2), wallColor)
+	Build.box(ctx, "Wall", V3(0, 1.2, 4.5), V3(wallWidth, wallHeight, 2), wallColor)
 
-	local boardBottom = 3.2
-	local x0 = -b.spacing * (#Leaderboards.order - 1) / 2
 	for i, boardId in Leaderboards.order do
 		local boardDef = Leaderboards.byId[boardId]
-		local x = x0 + (i - 1) * b.spacing
+		-- Reihe (0 = unten) und Platz in der Reihe; jede Reihe ist für sich zentriert.
+		local row = (i - 1) // columns
+		local indexInRow = (i - 1) % columns
+		local inThisRow = math.min(columns, count - row * columns)
+		local x0 = -spacing * (inThisRow - 1) / 2
+		local x = x0 + indexInRow * spacing
+		local y = boardBottom + row * (size.Y + rowGap)
 		local accent: Color3 = b.accent[boardId] or c.gold
 
-		Build.box(ctx, "Frame", V3(x, boardBottom - 0.9, 3.25), V3(b.size.X + 1.8, b.size.Y + 1.8, 0.5), accent, nil, { shadow = false })
-		local board = Build.box(ctx, "Board_" .. boardId, V3(x, boardBottom, 2.8), V3(b.size.X, b.size.Y, 0.4), b.background, nil, { shadow = false })
+		Build.box(ctx, "Frame", V3(x, y - 0.9, 3.25), V3(size.X + 1.8, size.Y + 1.8, 0.5), accent, nil, { shadow = false })
+		local board = Build.box(ctx, "Board_" .. boardId, V3(x, y, 2.8), V3(size.X, size.Y, 0.4), b.background, nil, { shadow = false })
 		board:SetAttribute("BoardId", boardId)
 		buildBoardGui(board, boardDef, b, config.text)
 		CollectionService:AddTag(board, "LobbyBoard")
 
-		-- kleiner Pokal vor jeder Tafel
-		Build.box(ctx, "TrophyBase", V3(x, 1.2, -3), V3(2, 0.6, 2), c.gold, nil, { shadow = false })
-		Build.box(ctx, "TrophyStem", V3(x, 1.8, -3), V3(0.7, 1.6, 0.7), c.gold, nil, { shadow = false })
-		Build.box(ctx, "TrophyCup", V3(x, 3.4, -3), V3(2, 1.4, 2), c.gold, nil, { shadow = false, reflectance = 0.2 })
+		-- kleiner Pokal vor jeder Tafel der unteren Reihe
+		if row == 0 then
+			Build.box(ctx, "TrophyBase", V3(x, 1.2, -3), V3(2, 0.6, 2), c.gold, nil, { shadow = false })
+			Build.box(ctx, "TrophyStem", V3(x, 1.8, -3), V3(0.7, 1.6, 0.7), c.gold, nil, { shadow = false })
+			Build.box(ctx, "TrophyCup", V3(x, 3.4, -3), V3(2, 1.4, 2), c.gold, nil, { shadow = false, reflectance = 0.2 })
+		end
 	end
 
 	-- Seitenpfeiler mit leuchtender Kappe
 	for _, side in { -1, 1 } do
-		Build.box(ctx, "Pillar", V3((half + 1.5) * side, 1.2, 3.5), V3(3, 26, 3), c.stoneDark)
-		local cap = Build.box(ctx, "PillarCap", V3((half + 1.5) * side, 27.2, 3.5), V3(3.6, 1, 3.6), c.gold, NEON, { collide = false, shadow = false })
+		Build.box(ctx, "Pillar", V3((half + 1.5) * side, 1.2, 3.5), V3(3, pillarHeight, 3), c.stoneDark)
+		local cap = Build.box(ctx, "PillarCap", V3((half + 1.5) * side, 1.2 + pillarHeight, 3.5), V3(3.6, 1, 3.6), c.gold, NEON, { collide = false, shadow = false })
 		Build.light(cap, c.gold, 24, 1)
 	end
 
 	-- Titelschild über den Tafeln
-	Build.sign(ctx, "Sign", V3(0, 21.5, 3), V3(26, 3.4, 0.5), Color3.fromRGB(26, 28, 40), {
+	Build.sign(ctx, "Sign", V3(0, signBottom, 3), V3(26, 3.4, 0.5), Color3.fromRGB(26, 28, 40), {
 		{ text = info.name, color = c.gold, weight = 2 },
 		{ text = info.sub, color = Color3.fromRGB(235, 235, 240), weight = 1, font = Enum.Font.GothamBold },
 	}, { pixelsPerStud = 30 })

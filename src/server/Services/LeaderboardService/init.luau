@@ -1,30 +1,45 @@
 --!strict
 --[[
-	LeaderboardService – drei globale Bestenlisten (OrderedDataStore), Server-Seite.
+	LeaderboardService – globale Bestenlisten (OrderedDataStore), Server-Seite.
+
+	Welle B 08.12.2026: neun Listen (Config/Leaderboards.list), jede als Allzeit-Liste (Anzeige) und als Wochen-Liste
+	(eigener OrderedDataStore pro Woche, Belohnung "Wochen-Champion" für die Top 3, Weekly.luau).
 
 	  Wins        Meiste Siege              profile.stats.rewardedWins (nur belohnte Siege, setzt BattleService;
 	                                        Fehler-Runde C. Alter Spielstand ohne Zähler: profile.battle.wins)
+	  RarestDino  Seltenster Dino           Höchstwert je besessen (stats.bestRarityScore, Scores.luau)
+	  Coins       Meiste Münzen             stats.coinsEarned (alle je verdienten Münzen)
+	  WinRate     Beste Siegquote           Promille, ab winRate.minBattles Kämpfen
+	  Battles     Meiste Kämpfe             battle.wins + battle.losses
+	  Packs       Meiste Packs              stats.packsOpened (DrawService)
 	  Collection  Seltenste Sammlung        Summe der Kartenwerte aller verschiedenen Karten (Scores.luau)
 	  Level       Höchstes Dino-Level       profile.stats.highestLevel
+	  Rebirths    Meiste Rebirths           profile.rebirth.count
 
 	Ablauf:
 	- Werte werden aus dem Profil berechnet (nie vom Client). Auslöser: Data.ProfileChanged
-	  ("dinos", "trade", "battle") und BattleService.BattleEnded (falls vorhanden).
-	- Der Wert "rarityScore" der Sammlung wird auch ins Profil geschrieben (Data.setStat), wie in docs/speichern.md vorgesehen.
-	- Geschrieben wird nur bei Änderung, pro Spieler und Liste höchstens alle write.minIntervalSeconds,
+	  ("dinos", "trade", "battle", "rebirth", "coins", "stats") und BattleService.BattleEnded (falls vorhanden).
+	- Der Wert "rarityScore" der Sammlung wird auch ins Profil geschrieben (Data.setStat), wie in docs/speichern.md
+	  vorgesehen; "bestRarityScore" (seltenster Dino je) per Data.setStatMax.
+	- Jede Liste hat zwei "Slots": Allzeit (Schlüssel = Listen-ID) und Woche (Schlüssel "W:" .. Listen-ID). Für die
+	  Woche hält das Profil einen Eintrag extra.LeaderboardWeek (Startwerte, Höchstwerte, Geschriebenes; Scores.luau).
+	- Geschrieben wird nur bei Änderung, pro Spieler und Slot höchstens alle write.minIntervalSeconds,
 	  nur mit freiem Anfrage-Budget, beim Verlassen und beim Herunterfahren sofort (mit Wiederholung).
-	- Gelesen werden die Top 100 jeder Liste alle read.intervalSeconds, im Zwischenspeicher gehalten und an die
-	  Clients verteilt.
+	- Wochenwechsel (Montag 00:00 UTC): die letzten Wochenwerte der alten Woche werden zuerst geschrieben ("finals"),
+	  dann beginnt die neue Woche bei 0.
+	- Gelesen werden die Top topCount (50) jeder Allzeit-Liste und die Top weekly.displayCount jeder Wochen-Liste alle
+	  read.intervalSeconds, im Zwischenspeicher gehalten und an die Clients verteilt.
 	- In Studio ohne API-Zugriff sind die Bestenlisten ausgeschaltet (Log), alles andere läuft weiter.
 
 	Remotes (System "Leaderboard"), Details in docs/systeme/Leaderboards.md:
-	  Func  GetBoards  () -> Payload (Top 100 aller Listen + eigene Werte)
+	  Func  GetBoards  () -> Payload (Top 50 aller Listen, Wochen-Listen, Vorwochen-Gewinner, eigene Werte)
 	  Event Updated    Server -> Client: derselbe Payload, nach jedem Lesen
 
 	Server-API (z. B. für die Lobby-Tafeln, falls sie serverseitig gebaut werden):
 	  LeaderboardService.getBoard(boardId, limit?): { BoardEntry }   (nicht verändern!)
 	  LeaderboardService.getPayload(player?): Payload
 	  LeaderboardService.getValues(player): { [boardId]: number }?
+	  LeaderboardService.getWeeklyValues(player): { [boardId]: number }?   (Welle B 08.12.2026)
 	  LeaderboardService.isEnabled(): boolean
 	  LeaderboardService.BoardsUpdated:Connect(fn(payload))
 ]]
@@ -46,14 +61,38 @@ end
 local Net = loadModule(ReplicatedStorage, "Shared", "Net")
 local Data = loadModule(ServerScriptService, "Server", "Data")
 local Settings = loadModule(ReplicatedStorage, "Shared", "Config", "Leaderboards")
+local Rarities = loadModule(ReplicatedStorage, "Shared", "Config", "Rarities")
+local Variants = loadModule(ReplicatedStorage, "Shared", "Config", "Variants")
 local Scores = require(script.Scores)
 local Names = require(script.Names)
+local Weekly = require(script.Weekly)
 
 local READ = Settings.read
 local WRITE = Settings.write
+local WEEK = Settings.weekly
 local BOARD_IDS: { string } = Settings.order
+local WEEKLY_ON = WEEK.enabled ~= false
 
 local RATE_GET_BOARDS = 0.5
+
+--- Welle B 08.12.2026: Schreib-Slots. Wochen-Slots zuerst (sie entscheiden die Belohnung), dann Allzeit.
+local WEEKLY_PREFIX = "W:"
+local SLOTS: { string } = {}
+local slotBoard: { [string]: string } = {}
+local slotWeekly: { [string]: boolean } = {}
+if WEEKLY_ON then
+	for _, boardId in BOARD_IDS do
+		local slot = WEEKLY_PREFIX .. boardId
+		table.insert(SLOTS, slot)
+		slotBoard[slot] = boardId
+		slotWeekly[slot] = true
+	end
+end
+for _, boardId in BOARD_IDS do
+	table.insert(SLOTS, boardId)
+	slotBoard[boardId] = boardId
+	slotWeekly[boardId] = false
+end
 
 ---------------------------------------------------------------------------
 -- Typen
@@ -66,17 +105,32 @@ export type BoardEntry = {
 	userId: number,
 	name: string,
 	value: number,
+	--- Welle B 08.12.2026: Anzeige-Text bei format "rarity"/"permille" (sonst nil = Zahl anzeigen).
+	display: string?,
+}
+
+--- Letzte Wochenwerte einer abgelaufenen Woche, die noch in deren Liste müssen.
+type Final = {
+	boardId: string,
+	week: number,
+	value: number,
+	retryAt: number?,
+	inFlight: boolean?,
 }
 
 type State = {
 	userId: number,
 	--- nil, sobald das Profil freigegeben wurde.
 	player: Player?,
-	--- Zuletzt berechnete Werte.
+	--- Zuletzt berechnete Allzeit-Werte.
 	values: Values,
-	--- Zuletzt bestätigt geschriebene Werte (am Anfang aus dem Profil gelesen).
+	--- Welle B 08.12.2026: zuletzt berechnete Wochenwerte und der Wochen-Eintrag (Kopie von extra.LeaderboardWeek).
+	weekValues: Values,
+	week: Scores.WeekRecord?,
+	finals: { Final },
+	--- Zuletzt bestätigt geschriebene Werte je Slot (am Anfang aus dem Profil gelesen).
 	lastWritten: Values,
-	--- Noch zu schreibende Werte.
+	--- Noch zu schreibende Werte je Slot.
 	pending: Values,
 	lastWriteAt: { [string]: number },
 	retryAt: { [string]: number },
@@ -88,6 +142,10 @@ type State = {
 	released: boolean,
 	flushing: boolean,
 	goneSince: number?,
+	--- Welle B 08.12.2026: "Was steht in der Liste" und Wochen-Eintrag gesammelt ins Profil schreiben.
+	persistDirty: boolean,
+	persistNow: boolean,
+	lastPersistAt: number,
 }
 
 type BoardCache = {
@@ -106,10 +164,14 @@ local disabledReason: string? = nil
 local stores: { [string]: OrderedDataStore } = {}
 local states: { [number]: State } = {}
 local boardCache: { [string]: BoardCache } = {}
+--- Welle B 08.12.2026: Wochen-Listen der laufenden Woche (Top weekly.displayCount).
+local weeklyCache: { week: number, boards: { [string]: BoardCache } } = { week = -1, boards = {} }
 local lastPublishAt = 0
 local lastReadFailed = false
 local activeFlushes = 0
 local lastWarnAt = -math.huge
+--- Woche, die der Takt zuletzt gesehen hat (Wochenwechsel erkennen).
+local seenWeek = Settings.weekOf(os.time())
 
 local updatedRemote: RemoteEvent
 local getBoardsRemote: RemoteFunction
@@ -149,6 +211,11 @@ local function warnThrottled(message: string)
 	end
 end
 
+--- Wochen-Listen schreiben/lesen möglich?
+local function weeklyActive(): boolean
+	return enabled and WEEKLY_ON and Weekly.isEnabled()
+end
+
 ---------------------------------------------------------------------------
 -- Budget
 ---------------------------------------------------------------------------
@@ -181,14 +248,15 @@ local function waitForWriteBudget(): boolean
 end
 
 ---------------------------------------------------------------------------
--- Gespeicherter Stand "was ist schon in der Liste" (im Profil: extra.Leaderboard)
+-- Gespeicherter Stand "was ist schon in der Liste"
+-- (im Profil: extra.Leaderboard[storeName] für Allzeit, extra.LeaderboardWeek.written[boardId] für die Woche)
 ---------------------------------------------------------------------------
 
 local function storeNameOf(boardId: string): string
 	return Settings.byId[boardId].storeName
 end
 
-local function readPersisted(profile: any): Values
+local function readPersisted(profile: any, week: Scores.WeekRecord?): Values
 	local result: Values = {}
 	local extra = profile.extra
 	local saved = if type(extra) == "table" then extra.Leaderboard else nil
@@ -200,16 +268,58 @@ local function readPersisted(profile: any): Values
 			end
 		end
 	end
+	-- Welle B 08.12.2026: Wochenwerte gelten nur für die laufende Woche.
+	if WEEKLY_ON and week ~= nil and week.week == Settings.weekOf(os.time()) then
+		for _, boardId in BOARD_IDS do
+			local value = week.written[boardId]
+			if type(value) == "number" then
+				result[WEEKLY_PREFIX .. boardId] = value
+			end
+		end
+	end
 	return result
 end
 
-local function persistWritten(st: State, boardId: string, value: number)
+--- Kopie des Wochen-Eintrags mit dem bestätigt Geschriebenen (JSON-tauglich).
+local function serializeWeek(st: State): any
+	local week = st.week
+	if week == nil then
+		return nil
+	end
+	local written: { [string]: number } = {}
+	for _, boardId in BOARD_IDS do
+		local value = st.lastWritten[WEEKLY_PREFIX .. boardId]
+		if value ~= nil then
+			written[boardId] = value
+		end
+	end
+	return {
+		week = week.week,
+		base = table.clone(week.base),
+		peak = table.clone(week.peak),
+		written = written,
+	}
+end
+
+--[[
+	Welle B 08.12.2026: schreibt gesammelt ins Profil, was in den Listen steht (extra.Leaderboard) und den
+	Wochen-Eintrag (extra.LeaderboardWeek). Ein Data.update statt einem pro Schreibvorgang (jedes Data.update löst
+	ProfileChanged "update" aus). Wartet nie.
+]]
+local function persist(st: State)
 	local player = st.player
 	if not player then
-		return -- Profil schon freigegeben: beim nächsten Beitritt wird der Wert einmal erneut geschrieben (harmlos).
+		return -- Profil schon freigegeben: beim nächsten Beitritt wird ein Wert höchstens einmal erneut geschrieben.
 	end
-	local key = storeNameOf(boardId)
-	Data.update(player, function(profile: any)
+	local allTime: { [string]: number } = {}
+	for _, boardId in BOARD_IDS do
+		local value = st.lastWritten[boardId]
+		if value ~= nil then
+			allTime[storeNameOf(boardId)] = value
+		end
+	end
+	local weekCopy = serializeWeek(st)
+	local ok = Data.update(player, function(profile: any)
 		local extra = profile.extra
 		if type(extra) ~= "table" then
 			return
@@ -219,8 +329,18 @@ local function persistWritten(st: State, boardId: string, value: number)
 			saved = {}
 			extra.Leaderboard = saved
 		end
-		saved[key] = value
+		for key, value in allTime do
+			saved[key] = value
+		end
+		if weekCopy ~= nil then
+			extra.LeaderboardWeek = weekCopy
+		end
 	end)
+	if ok then
+		st.persistDirty = false
+		st.persistNow = false
+		st.lastPersistAt = os.clock()
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -235,31 +355,102 @@ local function needsWrite(value: number, last: number?): boolean
 	return value ~= last
 end
 
-local function applyValues(st: State, values: Values, player: Player?)
-	st.values = values
-	-- Der Sammlungswert gehört auch ins Profil (stats.rarityScore, siehe docs/speichern.md).
-	if player and Data.getStat(player, "rarityScore") ~= values.Collection then
-		Data.setStat(player, "rarityScore", values.Collection)
+--- Wochen-Slots leeren (neue Woche). Läuft gerade ein Schreibvorgang, merkt writeOne den Wechsel selbst.
+local function resetWeeklySlots(st: State)
+	for _, boardId in BOARD_IDS do
+		local slot = WEEKLY_PREFIX .. boardId
+		st.lastWritten[slot] = nil
+		st.pending[slot] = nil
+		st.lastWriteAt[slot] = nil
+		st.retryAt[slot] = nil
 	end
+end
+
+--[[
+	Welle B 08.12.2026: Wochenwechsel für einen Spieler. Die Wochenwerte der alten Woche, die noch nicht bestätigt in
+	deren Liste stehen, kommen als "finals" in die Warteschlange (nur solange die alte Woche noch nicht abgeschlossen
+	wird). Danach beginnt der neue Wochen-Eintrag bei 0.
+]]
+local function rollWeek(st: State, snap: Scores.Snapshot, week: number)
+	local old = st.week
+	if old ~= nil and old.week < week then
+		local closesAt = Settings.weekStart(old.week + 1) + WEEK.closeDelaySeconds
+		if os.time() < closesAt then
+			local oldValues = Scores.weeklyValues(snap, old)
+			for _, boardId in BOARD_IDS do
+				local value = oldValues[boardId] or 0
+				local slot = WEEKLY_PREFIX .. boardId
+				local pendingValue = st.pending[slot]
+				-- Der zuletzt vorgemerkte Wert der alten Woche oder der neu gerechnete, falls er abweicht.
+				if needsWrite(value, st.lastWritten[slot]) or pendingValue ~= nil then
+					table.insert(st.finals, { boardId = boardId, week = old.week, value = value })
+				end
+			end
+		end
+	end
+	st.week = Scores.newWeek(snap, week)
+	resetWeeklySlots(st)
+	st.persistDirty = true
+	st.persistNow = true -- Startwerte sofort sichern (sonst zählt die Woche nach einem Absturz ab dem nächsten Beitritt)
+end
+
+local function applySnapshot(st: State, snap: Scores.Snapshot, player: Player?)
+	local values = snap.values
+	st.values = values
+	if player then
+		-- Der Sammlungswert gehört auch ins Profil (stats.rarityScore, siehe docs/speichern.md).
+		if Data.getStat(player, "rarityScore") ~= values.Collection then
+			Data.setStat(player, "rarityScore", values.Collection)
+		end
+		-- Welle B 08.12.2026: seltenster Dino je (bleibt nach dem Rebirth).
+		local best = snap.current.RarestDino or 0
+		if best > Data.getStat(player, Settings.rarest.bestStatKey) then
+			Data.setStatMax(player, Settings.rarest.bestStatKey, best)
+		end
+	end
+
+	-- Welle B 08.12.2026: Woche
+	if WEEKLY_ON then
+		local week = Settings.weekOf(os.time())
+		if st.week == nil or (st.week :: Scores.WeekRecord).week ~= week then
+			rollWeek(st, snap, week)
+		elseif Scores.updateWeek(st.week :: Scores.WeekRecord, snap) then
+			st.persistDirty = true
+		end
+		st.weekValues = Scores.weeklyValues(snap, st.week :: Scores.WeekRecord)
+	end
+
 	if not enabled then
 		return
 	end
-	for _, boardId in BOARD_IDS do
-		local value = values[boardId] or 0
-		if needsWrite(value, st.lastWritten[boardId]) then
-			st.pending[boardId] = value
+	local weeklyOk = weeklyActive()
+	for _, slot in SLOTS do
+		local boardId = slotBoard[slot]
+		local isWeekly = slotWeekly[slot]
+		if isWeekly and not weeklyOk then
+			st.pending[slot] = nil
+			continue
+		end
+		local value = (if isWeekly then st.weekValues[boardId] else values[boardId]) or 0
+		if needsWrite(value, st.lastWritten[slot]) then
+			st.pending[slot] = value
 		else
-			st.pending[boardId] = nil
+			st.pending[slot] = nil
 		end
 	end
 end
 
 local function newState(userId: number, player: Player, profile: any): State
+	local extra = profile.extra
+	local week = if WEEKLY_ON and type(extra) == "table" then Scores.readWeek(extra.LeaderboardWeek) else nil
 	return {
 		userId = userId,
 		player = player,
 		values = {},
-		lastWritten = readPersisted(profile),
+		weekValues = {},
+		week = week,
+		finals = {},
+		lastWritten = readPersisted(profile, week),
 		pending = {},
 		lastWriteAt = {},
 		retryAt = {},
@@ -269,6 +460,9 @@ local function newState(userId: number, player: Player, profile: any): State
 		released = false,
 		flushing = false,
 		goneSince = nil,
+		persistDirty = false,
+		persistNow = false,
+		lastPersistAt = os.clock(),
 	}
 end
 
@@ -276,35 +470,93 @@ end
 -- Schreiben
 ---------------------------------------------------------------------------
 
---- Schreibt den vorgemerkten Wert einer Liste. WARTET. true bei Erfolg.
-local function writeOne(st: State, boardId: string): boolean
-	local value = st.pending[boardId]
-	local store = stores[boardId]
-	if value == nil or store == nil or st.inFlight[boardId] then
+--- Store eines Slots (Woche: die Woche des Wochen-Eintrags des Spielers).
+local function storeForSlot(st: State, slot: string): (OrderedDataStore?, number?)
+	local boardId = slotBoard[slot]
+	if slotWeekly[slot] then
+		local week = st.week
+		if week == nil or not weeklyActive() then
+			return nil, nil
+		end
+		return Weekly.store(boardId, week.week), week.week
+	end
+	return stores[boardId], nil
+end
+
+--- Schreibt den vorgemerkten Wert eines Slots. WARTET. true bei Erfolg.
+local function writeOne(st: State, slot: string): boolean
+	local value = st.pending[slot]
+	if value == nil or st.inFlight[slot] then
 		return false
 	end
-	st.inFlight[boardId] = true
-	st.lastWriteAt[boardId] = os.clock()
+	local store, week = storeForSlot(st, slot)
+	if store == nil then
+		return false
+	end
+	st.inFlight[slot] = true
+	st.lastWriteAt[slot] = os.clock()
 	local ok, err = pcall(function()
 		store:SetAsync(tostring(st.userId), value)
 	end)
-	st.inFlight[boardId] = nil
+	st.inFlight[slot] = nil
+
+	-- Welle B 08.12.2026: Woche hat während des Schreibens gewechselt: der Wert gehört zur alten Woche, die
+	-- Wochen-Slots der neuen Woche nicht anfassen.
+	if week ~= nil and (st.week == nil or (st.week :: Scores.WeekRecord).week ~= week) then
+		return ok
+	end
 
 	if ok then
-		st.lastWritten[boardId] = value
-		if st.pending[boardId] == value then
-			st.pending[boardId] = nil
+		st.lastWritten[slot] = value
+		if st.pending[slot] == value then
+			st.pending[slot] = nil
 		end
-		st.retryAt[boardId] = nil
-		persistWritten(st, boardId, value)
-		if st.values[boardId] ~= value then
+		st.retryAt[slot] = nil
+		st.persistDirty = true
+		local current = if slotWeekly[slot] then st.weekValues[slotBoard[slot]] else st.values[slotBoard[slot]]
+		if current ~= value then
 			st.dirty = true -- der Wert hat sich während des Schreibens geändert
 		end
 		return true
 	end
-	st.retryAt[boardId] = os.clock() + WRITE.retryDelaySeconds
-	warnThrottled(`Schreiben in '{boardId}' fehlgeschlagen (UserId {st.userId}): {tostring(err)}`)
+	st.retryAt[slot] = os.clock() + WRITE.retryDelaySeconds
+	warnThrottled(`Schreiben in '{slot}' fehlgeschlagen (UserId {st.userId}): {tostring(err)}`)
 	return false
+end
+
+--- Welle B 08.12.2026: schreibt einen letzten Wochenwert der alten Woche. WARTET. true = erledigt (auch verworfen).
+local function writeFinal(st: State, final: Final): boolean
+	if Settings.weekStart(final.week + 1) + WEEK.closeDelaySeconds <= os.time() then
+		return true -- zu spät: die Woche wird schon abgeschlossen
+	end
+	local store = Weekly.store(final.boardId, final.week)
+	if store == nil then
+		return true
+	end
+	final.inFlight = true
+	local ok, err = pcall(function()
+		store:SetAsync(tostring(st.userId), final.value)
+	end)
+	final.inFlight = nil
+	if ok then
+		return true
+	end
+	final.retryAt = os.clock() + WRITE.retryDelaySeconds
+	warnThrottled(`Letzter Wochenwert '{final.boardId}' (Woche {final.week}) fehlgeschlagen (UserId {st.userId}): {tostring(err)}`)
+	return false
+end
+
+local function runFinal(st: State, final: Final)
+	if writeFinal(st, final) then
+		local at = table.find(st.finals, final)
+		if at then
+			table.remove(st.finals, at)
+		end
+	end
+end
+
+local function hasWork(st: State): boolean
+	return next(st.pending) ~= nil or #st.finals > 0
 end
 
 --- Schreibt alles Vorgemerkte sofort (mit Wiederholung). WARTET. Für Verlassen und Herunterfahren.
@@ -316,12 +568,17 @@ local function flushState(st: State)
 	activeFlushes += 1
 	local pause: number = WRITE.urgentRetryDelaySeconds
 	for attempt = 1, WRITE.urgentAttempts do
-		for _, boardId in BOARD_IDS do
-			if st.pending[boardId] ~= nil and waitForWriteBudget() then
-				writeOne(st, boardId)
+		for _, final in table.clone(st.finals) do
+			if not final.inFlight and waitForWriteBudget() then
+				runFinal(st, final)
 			end
 		end
-		if next(st.pending) == nil then
+		for _, slot in SLOTS do
+			if st.pending[slot] ~= nil and waitForWriteBudget() then
+				writeOne(st, slot)
+			end
+		end
+		if not hasWork(st) then
 			break
 		end
 		if attempt < WRITE.urgentAttempts then
@@ -341,6 +598,16 @@ local function step()
 	local now = os.clock()
 	local writes = 0
 
+	-- Welle B 08.12.2026: Wochenwechsel: alle neu berechnen (alte Woche abschliessen, neue beginnen).
+	local week = Settings.weekOf(os.time())
+	if week ~= seenWeek then
+		seenWeek = week
+		weeklyCache = { week = week, boards = {} }
+		for _, st in states do
+			st.dirty = true
+		end
+	end
+
 	for userId, st in states do
 		local player = st.player
 
@@ -359,7 +626,7 @@ local function step()
 			if profile then
 				st.dirty = false
 				local ok, err = pcall(function()
-					applyValues(st, Scores.compute(profile), player)
+					applySnapshot(st, Scores.snapshot(profile), player)
 				end)
 				if not ok then
 					warn(`[Leaderboard] Berechnung für {player.Name} fehlgeschlagen: {err}`)
@@ -368,24 +635,40 @@ local function step()
 		end
 
 		if enabled and not st.flushing then
-			for _, boardId in BOARD_IDS do
+			-- Zuerst die letzten Werte der alten Woche (Welle B 08.12.2026).
+			-- Kopie: runFinal entfernt erledigte Einträge (auch sofort, ohne zu warten).
+			for _, final in table.clone(st.finals) do
 				if writes >= WRITE.maxWritesPerTick then
 					break
 				end
-				local value = st.pending[boardId]
-				if value ~= nil and not st.inFlight[boardId] then
-					local lastAt = st.lastWriteAt[boardId]
+				if not final.inFlight and (final.retryAt == nil or now >= final.retryAt) and hasWriteBudget(st.urgent) then
+					writes += 1
+					task.spawn(runFinal, st, final) -- writeFinal sperrt (inFlight), bevor es wartet
+				end
+			end
+			for _, slot in SLOTS do
+				if writes >= WRITE.maxWritesPerTick then
+					break
+				end
+				local value = st.pending[slot]
+				if value ~= nil and not st.inFlight[slot] then
+					local lastAt = st.lastWriteAt[slot]
 					local due = st.urgent or lastAt == nil or now - lastAt >= WRITE.minIntervalSeconds
-					local retryAt = st.retryAt[boardId]
+					local retryAt = st.retryAt[slot]
 					if due and (retryAt == nil or now >= retryAt) and hasWriteBudget(st.urgent) then
 						writes += 1
-						task.spawn(writeOne, st, boardId)
+						task.spawn(writeOne, st, slot)
 					end
 				end
 			end
 		end
 
-		if st.released and not st.flushing and next(st.pending) == nil and next(st.inFlight) == nil then
+		-- Welle B 08.12.2026: gesammelt ins Profil schreiben.
+		if player and (st.persistNow or (st.persistDirty and now - st.lastPersistAt >= WRITE.persistSeconds)) then
+			persist(st)
+		end
+
+		if st.released and not st.flushing and not hasWork(st) and next(st.inFlight) == nil then
 			if states[userId] == st then
 				states[userId] = nil
 			end
@@ -402,12 +685,19 @@ local function onLoaded(player: Player, profile: any)
 	local st = newState(player.UserId, player, profile)
 	states[player.UserId] = st
 	local ok, err = pcall(function()
-		applyValues(st, Scores.compute(profile), player)
+		applySnapshot(st, Scores.snapshot(profile), player)
 	end)
 	if not ok then
 		st.dirty = true
 		warn(`[Leaderboard] Erste Berechnung für {player.Name} fehlgeschlagen: {err}`)
 	end
+	-- Welle B 08.12.2026: offene Wochen-Gewinne liefern (nach dem Laden der anderen Dienste).
+	task.defer(function()
+		local okDeliver, deliverErr = pcall(Weekly.deliver, player)
+		if not okDeliver then
+			warn(`[Leaderboard] Wochen-Gewinne für {player.Name} nicht geliefert: {deliverErr}`)
+		end
+	end)
 end
 
 local function markDirty(player: Player)
@@ -420,7 +710,9 @@ end
 local function onChanged(player: Player, what: string)
 	-- "dinos": Ziehen, Leveln, Labor, Verkauf. "trade": Handel. "battle": Sieg/Niederlage.
 	-- "rebirth": Rebirth (07.12.2026, Liste "Rebirths").
-	if what == "dinos" or what == "trade" or what == "battle" or what == "rebirth" then
+	-- Welle B 08.12.2026: "coins" (Meiste Münzen: stats.coinsEarned zählt in ProfileOps mit), "stats" (Packs).
+	-- Gerechnet wird trotzdem höchstens einmal pro Takt (write.tickSeconds).
+	if what == "dinos" or what == "trade" or what == "battle" or what == "rebirth" or what == "coins" or what == "stats" then
 		markDirty(player)
 	end
 end
@@ -432,16 +724,20 @@ local function onReleasing(player: Player, profile: any)
 	end
 	-- Letzte Gelegenheit: Endwerte aus dem Profil berechnen, dann sofort schreiben.
 	local ok, err = pcall(function()
-		applyValues(st, Scores.compute(profile), player)
+		applySnapshot(st, Scores.snapshot(profile), player)
 	end)
 	if not ok then
 		warn(`[Leaderboard] Endwerte für {player.Name} fehlgeschlagen: {err}`)
+	end
+	-- Welle B 08.12.2026: Wochen-Eintrag und Geschriebenes noch ins Profil (Data.update geht während ProfileReleasing).
+	if st.persistDirty or st.persistNow then
+		persist(st)
 	end
 	st.dirty = false
 	st.player = nil
 	st.released = true
 	st.urgent = true
-	if enabled and next(st.pending) ~= nil then
+	if enabled and hasWork(st) then
 		task.spawn(flushState, st)
 	end
 end
@@ -496,42 +792,100 @@ end
 -- Payload für die Clients
 ---------------------------------------------------------------------------
 
+local function boardInfo(boardId: string, entries: { BoardEntry }): any
+	local def = Settings.byId[boardId]
+	return {
+		id = boardId,
+		displayName = def.displayName,
+		description = def.description,
+		unitLabel = def.unitLabel,
+		format = def.format, -- Welle B 08.12.2026
+		entries = entries,
+	}
+end
+
 local function buildBoards(): any
 	local boards: any = {}
 	for _, boardId in BOARD_IDS do
-		local def = Settings.byId[boardId]
 		local cache = boardCache[boardId]
-		boards[boardId] = {
-			id = boardId,
-			displayName = def.displayName,
-			description = def.description,
-			unitLabel = def.unitLabel,
-			entries = if cache then cache.entries else {},
-		}
+		boards[boardId] = boardInfo(boardId, if cache then cache.entries else {})
 	end
 	return boards
+end
+
+local function rankIn(entries: { BoardEntry }?, userId: number): number?
+	if entries then
+		for _, entry in entries do
+			if entry.userId == userId then
+				return entry.rank
+			end
+		end
+	end
+	return nil
 end
 
 local function buildMe(player: Player): any
 	local me: any = {}
 	local st = states[player.UserId]
 	for _, boardId in BOARD_IDS do
-		local rank: number? = nil
 		local cache = boardCache[boardId]
-		if cache then
-			for _, entry in cache.entries do
-				if entry.userId == player.UserId then
-					rank = entry.rank
-					break
-				end
-			end
-		end
+		local weekCache = weeklyCache.boards[boardId]
+		local value = if st then (st.values[boardId] or 0) else 0
+		local weekValue = if st then (st.weekValues[boardId] or 0) else 0
 		me[boardId] = {
-			value = if st then (st.values[boardId] or 0) else 0,
-			rank = rank, -- nil = nicht in den Top 100
+			value = value,
+			rank = rankIn(if cache then cache.entries else nil, player.UserId), -- nil = nicht in den Top topCount (50)
+			display = Settings.formatValue(boardId, value),
+			-- Welle B 08.12.2026: Wochen-Liste
+			weekValue = weekValue,
+			weekRank = rankIn(if weekCache then weekCache.entries else nil, player.UserId), -- nil = nicht in den Top 10
+			weekDisplay = Settings.formatValue(boardId, weekValue),
 		}
 	end
 	return me
+end
+
+--- Welle B 08.12.2026: Wochen-Teil des Payloads (laufende Woche + Gewinner der Vorwoche).
+local function buildWeekly(): any
+	local week = Settings.weekOf(os.time())
+	local rarity = Rarities.get(WEEK.reward.rarity)
+	local variant = Variants.get(WEEK.reward.variant)
+	local rarityText: string = if rarity then rarity.displayName else WEEK.reward.rarity
+	local variantText: string = if variant then variant.displayName else WEEK.reward.variant
+	local boards: any = {}
+	for _, boardId in BOARD_IDS do
+		local cache = if weeklyCache.week == week then weeklyCache.boards[boardId] else nil
+		boards[boardId] = boardInfo(boardId, if cache then cache.entries else {})
+	end
+	local result: any = {
+		enabled = weeklyActive(),
+		week = week,
+		label = Settings.weekLabel(week),
+		endsAt = Settings.weekStart(week + 1),
+		rewardPlaces = WEEK.rewardPlaces,
+		rewardText = `{WEEK.texts.label}: Dino ({rarityText}, {variantText})`,
+		boards = boards,
+		lastWinners = nil,
+	}
+	local last = Weekly.lastRecord()
+	if last ~= nil then
+		local winners: any = {}
+		for _, boardId in BOARD_IDS do
+			local list: { BoardEntry } = {}
+			for _, winner in last.boards[boardId] or {} do
+				table.insert(list, {
+					rank = winner.rank,
+					userId = winner.userId,
+					name = Names.display(winner.userId),
+					value = winner.value,
+					display = Settings.formatValue(boardId, winner.value),
+				})
+			end
+			winners[boardId] = list
+		end
+		result.lastWinners = { week = last.week, label = Settings.weekLabel(last.week), boards = winners }
+	end
+	return result
 end
 
 --- Was der Client bekommt. Mit `player`: zusätzlich seine eigenen Werte ("me").
@@ -546,6 +900,7 @@ function LeaderboardService.getPayload(player: Player?): any
 		topCount = Settings.topCount,
 		order = table.clone(BOARD_IDS),
 		boards = buildBoards(),
+		weekly = if WEEKLY_ON then buildWeekly() else nil, -- Welle B 08.12.2026
 	}
 	if player then
 		payload.me = buildMe(player)
@@ -575,6 +930,15 @@ function LeaderboardService.getValues(player: Player): Values?
 	return table.clone(st.values)
 end
 
+--- Welle B 08.12.2026: die zuletzt berechneten Wochenwerte des Spielers (Kopie) oder nil.
+function LeaderboardService.getWeeklyValues(player: Player): Values?
+	local st = states[player.UserId]
+	if not st then
+		return nil
+	end
+	return table.clone(st.weekValues)
+end
+
 function LeaderboardService.isEnabled(): boolean
 	return enabled
 end
@@ -591,12 +955,8 @@ end
 -- Lesen der Top-Listen
 ---------------------------------------------------------------------------
 
---- Liest eine Liste in den Zwischenspeicher. WARTET. true bei Erfolg.
-local function readBoard(boardId: string): boolean
-	local store = stores[boardId]
-	if not store then
-		return false
-	end
+--- Liest eine Liste (Allzeit oder Woche). WARTET. Rückgabe: Einträge oder nil bei Fehler.
+local function readEntries(store: OrderedDataStore, boardId: string, count: number, label: string): { BoardEntry }?
 	-- Auf Budget warten (höchstens 30 s).
 	for _ = 1, 30 do
 		if getBudget(Enum.DataStoreRequestType.GetSortedAsync) >= 1 then
@@ -606,12 +966,12 @@ local function readBoard(boardId: string): boolean
 	end
 
 	local ok, page = pcall(function(): any
-		local pages = store:GetSortedAsync(false, Settings.topCount, 1)
+		local pages = store:GetSortedAsync(false, count, 1)
 		return pages:GetCurrentPage()
 	end)
 	if not ok then
-		warnThrottled(`Lesen von '{boardId}' fehlgeschlagen: {tostring(page)}`)
-		return false
+		warnThrottled(`Lesen von '{label}' fehlgeschlagen: {tostring(page)}`)
+		return nil
 	end
 
 	local entries: { BoardEntry } = {}
@@ -624,11 +984,58 @@ local function readBoard(boardId: string): boolean
 				userId = userId,
 				name = Names.display(userId),
 				value = value,
+				display = Settings.formatValue(boardId, value),
 			})
 		end
 	end
+	return entries
+end
+
+--- Liest eine Allzeit-Liste in den Zwischenspeicher. WARTET. true bei Erfolg.
+local function readBoard(boardId: string): boolean
+	local store = stores[boardId]
+	if not store then
+		return false
+	end
+	local entries = readEntries(store, boardId, Settings.topCount, boardId)
+	if entries == nil then
+		return false
+	end
 	boardCache[boardId] = { entries = entries, updatedAt = os.time() }
 	return true
+end
+
+--- Welle B 08.12.2026: liest eine Wochen-Liste der laufenden Woche. WARTET. true bei Erfolg.
+local function readWeeklyBoard(boardId: string, week: number): boolean
+	local store = Weekly.store(boardId, week)
+	if not store then
+		return false
+	end
+	local entries = readEntries(store, boardId, WEEK.displayCount, `{boardId}/Woche {week}`)
+	if entries == nil then
+		return false
+	end
+	if weeklyCache.week ~= week then
+		weeklyCache = { week = week, boards = {} }
+	end
+	weeklyCache.boards[boardId] = { entries = entries, updatedAt = os.time() }
+	return true
+end
+
+--- Alle Einträge aus allen Zwischenspeichern (für Namen).
+local function allEntryLists(): { { BoardEntry } }
+	local lists: { { BoardEntry } } = {}
+	for _, boardId in BOARD_IDS do
+		local cache = boardCache[boardId]
+		if cache then
+			table.insert(lists, cache.entries)
+		end
+		local weekCache = weeklyCache.boards[boardId]
+		if weekCache then
+			table.insert(lists, weekCache.entries)
+		end
+	end
+	return lists
 end
 
 --- Fragt fehlende Namen ab (langsam, höchstens maxLookupsPerRound). WARTET. Rückgabe: Anzahl neu gefundener Namen.
@@ -636,27 +1043,37 @@ local function resolveNames(): number
 	local resolved = 0
 	local lookups = 0
 	local queued: { [number]: boolean } = {}
-	for _, boardId in BOARD_IDS do
-		local cache = boardCache[boardId]
-		if cache then
-			for _, entry in cache.entries do
-				if lookups >= Settings.names.maxLookupsPerRound then
-					break
-				end
-				if not queued[entry.userId] and Names.needsLookup(entry.userId) then
-					queued[entry.userId] = true
-					lookups += 1
-					if Names.lookup(entry.userId) then
-						resolved += 1
-					end
-					task.wait(Settings.names.lookupSpacingSeconds)
-				end
+	local userIds: { number } = {}
+	for _, entries in allEntryLists() do
+		for _, entry in entries do
+			table.insert(userIds, entry.userId)
+		end
+	end
+	-- Welle B 08.12.2026: Gewinner der Vorwoche
+	local last = Weekly.lastRecord()
+	if last ~= nil then
+		for _, winners in last.boards do
+			for _, winner in winners do
+				table.insert(userIds, winner.userId)
 			end
 		end
 	end
+	for _, userId in userIds do
+		if lookups >= Settings.names.maxLookupsPerRound then
+			break
+		end
+		if not queued[userId] and Names.needsLookup(userId) then
+			queued[userId] = true
+			lookups += 1
+			if Names.lookup(userId) then
+				resolved += 1
+			end
+			task.wait(Settings.names.lookupSpacingSeconds)
+		end
+	end
 	if resolved > 0 then
-		for _, cache in boardCache do
-			for _, entry in cache.entries do
+		for _, entries in allEntryLists() do
+			for _, entry in entries do
 				entry.name = Names.display(entry.userId)
 			end
 		end
@@ -668,14 +1085,31 @@ end
 local function refreshAll(): boolean
 	local allOk = true
 	local anyOk = false
-	for index, boardId in BOARD_IDS do
-		if index > 1 then
+	local first = true
+	local function pause()
+		if not first then
 			task.wait(READ.spacingSeconds)
 		end
+		first = false
+	end
+	for _, boardId in BOARD_IDS do
+		pause()
 		if readBoard(boardId) then
 			anyOk = true
 		else
 			allOk = false
+		end
+	end
+	-- Welle B 08.12.2026: Wochen-Listen der laufenden Woche.
+	if weeklyActive() then
+		local week = Settings.weekOf(os.time())
+		for _, boardId in BOARD_IDS do
+			pause()
+			if readWeeklyBoard(boardId, week) then
+				anyOk = true
+			else
+				allOk = false
+			end
 		end
 	end
 	lastReadFailed = not allOk
@@ -740,6 +1174,22 @@ local function initStores()
 	print("[Leaderboard] Bestenlisten aktiv.")
 end
 
+--- Welle B 08.12.2026: eine Woche ist neu abgeschlossen: Gewinne liefern, Anzeige neu schicken.
+local function onWeekRecord(_record: any)
+	for _, player in Players:GetPlayers() do
+		local ok, err = pcall(Weekly.deliver, player)
+		if not ok then
+			warnThrottled(`Wochen-Gewinne für {player.Name} nicht geliefert: {tostring(err)}`)
+		end
+	end
+	if lastPublishAt > 0 then
+		pcall(function()
+			resolveNames()
+			publish()
+		end)
+	end
+end
+
 function LeaderboardService:Init()
 	updatedRemote = Net.event("Leaderboard", "Updated")
 	getBoardsRemote = Net.func("Leaderboard", "GetBoards")
@@ -777,6 +1227,8 @@ function LeaderboardService:Start()
 
 	-- 2. Zugriff prüfen (wartet).
 	initStores()
+	-- Welle B 08.12.2026: Wochen-Listen und Wochen-Job (nur mit DataStore-Zugriff).
+	Weekly.start(enabled and WEEKLY_ON, onWeekRecord)
 	if enabled then
 		-- Werte, die vor dem Einschalten berechnet wurden, brauchen Schreibaufträge.
 		for _, st in states do
@@ -827,12 +1279,12 @@ function LeaderboardService:Start()
 				local profile = Data.getProfile(player)
 				if profile then
 					pcall(function()
-						applyValues(st, Scores.compute(profile), player)
+						applySnapshot(st, Scores.snapshot(profile), player)
 					end)
 				end
 			end
 			st.urgent = true
-			if next(st.pending) ~= nil then
+			if hasWork(st) then
 				task.spawn(flushState, st)
 			end
 		end

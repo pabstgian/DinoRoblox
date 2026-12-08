@@ -184,6 +184,11 @@ export type MailboxEntry = {
 	--- NICHT wieder als Gratis-Dino gemerkt (überlebt genau einen Rebirth). Eigener Eintrag (nicht mit neuen
 	--- Belohnungen zusammengelegt).
 	returned: boolean?,
+	--- Dino (Welle B 08.12.2026): feste Variante (sonst "None").
+	variant: string?,
+	--- Dino (Welle B 08.12.2026): Wochen-Champion-Gewinn "<Woche>_<Liste>" (LeaderboardService/Weekly.luau). Eigener
+	--- Eintrag (nie zusammengelegt), Art aus allen Welten, kein Gratis-Dino für den Rebirth.
+	champion: string?,
 }
 
 --- Rebirth des ganzen Kontos (RebirthService, Config/Rebirth.luau). Neu seit 07.12.2026.
@@ -252,6 +257,7 @@ export type Profile = {
 	tutorial: Tutorial,
 
 	--- Zahlen für Bestenlisten und Statistik (highestLevel, rarityScore, totalDraws, ...).
+	--- Welle B 08.12.2026: auch packsOpened, coinsEarned, bestRarityScore (Bestenlisten).
 	stats: { [string]: number },
 
 	--- Fossil-Trophäen (eine pro fossilisiertem Dino).
@@ -356,6 +362,16 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 			fusions = 0,
 			tradesCompleted = 0,
 			fossilized = 0,
+			-- Welle B 08.12.2026 (Packs, B1): geöffnete Packs (gekauft und geschenkt), Bestenliste "Meiste geöffnete
+			-- Packs". DrawService erhöht über Data.incrementStat. Bleibt beim Rebirth (wie alle stats).
+			packsOpened = 0,
+			-- Welle B 08.12.2026 (Bestenlisten, B2): alle je gutgeschriebenen Münzen (ProfileOps.addCoins zählt mit,
+			-- Ausgeben und Rebirth senken ihn nicht), Bestenliste "Meiste Münzen".
+			coinsEarned = 0,
+			-- Welle B 08.12.2026 (Bestenlisten, B2): Punktzahl des seltensten je besessenen Dinos
+			-- (Config/Leaderboards.rarestScore, LeaderboardService setzt per Data.setStatMax), Bestenliste
+			-- "Seltenster Dino". Bleibt beim Rebirth.
+			bestRarityScore = 0,
 		},
 
 		fossilTrophies = {},

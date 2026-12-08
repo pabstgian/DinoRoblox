@@ -33,6 +33,9 @@
 	  PlaytimeService.isBoostActive(player, passKey): boolean
 	  PlaytimeService.getBoostExpiry(player, passKey): number   Server-Unixzeit, 0 = kein Boost
 	  PlaytimeService.flush(player)                        gezählte Sekunden jetzt ins Profil schreiben
+	  PlaytimeService.addMailboxEntry(profile, entry): boolean   Welle B 08.12.2026: Dino-Eintrag ins Abhol-Fach, NUR
+	                                                       im Data.update-Callback (Wochen-Champion, LeaderboardService)
+	  PlaytimeService.notify(player, messages?)            Welle B 08.12.2026: Stand + Meldungen an den Client
 
 	Remotes (System "Playtime", über Shared.Net): State (Server -> Client), GetState (Func), Claim (Func),
 	Activity (Client -> Server). Felder: docs/systeme/PlaytimeRewards.md.
@@ -50,6 +53,8 @@ local PlaytimeRewards: any = require(ConfigFolder:WaitForChild("PlaytimeRewards"
 local Limited: any = require(ConfigFolder:WaitForChild("Limited") :: ModuleScript)
 -- Rebirth/Welten 07.12.2026: Belohnungs-Dinos nur aus den offenen Welten des Spielers.
 local Worlds: any = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
+-- Welle B 08.12.2026: Wochen-Champion (Bestenlisten) liefert über das Abhol-Fach; Texte aus Config/Leaderboards.
+local LeaderboardsConfig: any = require(ConfigFolder:WaitForChild("Leaderboards") :: ModuleScript)
 local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 -- Spielstand-Dienst. Startet sich beim ersten require selbst.
@@ -413,7 +418,8 @@ end
 --- Rückgabe: (dinoId, tatsächliche Seltenheit) oder (nil, Seltenheit).
 --- Shop-Ausbau 08.12.2026 (Chancen-Anzeige): alle möglichen Arten für `rarityId` (gleiche Regel wie pickSpecies).
 --- Rückgabe: (Arten, tatsächliche Seltenheit). Leere Liste = keine Art.
-local function candidatesFor(player: Player, rarityId: string): ({ string }, string)
+--- Welle B 08.12.2026: `allWorlds` = true nimmt alle Welten (Wochen-Champion: der Preis wird nie herabgestuft).
+local function candidatesFor(player: Player, rarityId: string, allWorlds: boolean?): ({ string }, string)
 	local def = Rarities.get(rarityId)
 	if def == nil then
 		return {}, rarityId
@@ -421,10 +427,13 @@ local function candidatesFor(player: Player, rarityId: string): ({ string }, str
 	local pool = getSpeciesPool()
 	local profile = Data.getProfile(player)
 	-- mega fast-paced 08.12.2026: offene ETAPPEN (Etappen-Pools); Arten aus den offenen Etappen.
-	local open: { string } = if profile then Worlds.unlockedInProfile(profile) else { Worlds.startStage }
-	-- Portale ausserhalb von Worlds.order (z. B. Event-Portal) gelten als offen.
+	local open: { string } = if allWorlds
+		then {}
+		elseif profile then Worlds.unlockedInProfile(profile)
+		else { Worlds.startStage }
+	-- Portale ausserhalb von Worlds.order (z. B. Event-Portal) gelten als offen. Mit allWorlds: alle Pools.
 	for portalId in pool do
-		if Worlds.indexOf(portalId) == nil and table.find(open, portalId) == nil then
+		if (allWorlds or Worlds.indexOf(portalId) == nil) and table.find(open, portalId) == nil then
 			table.insert(open, portalId)
 		end
 	end
@@ -449,8 +458,8 @@ local function candidatesFor(player: Player, rarityId: string): ({ string }, str
 	return {}, rarityId
 end
 
-local function pickSpecies(player: Player, rarityId: string): (string?, string)
-	local candidates, id = candidatesFor(player, rarityId)
+local function pickSpecies(player: Player, rarityId: string, allWorlds: boolean?): (string?, string)
+	local candidates, id = candidatesFor(player, rarityId, allWorlds)
 	if #candidates > 0 then
 		return candidates[rng:NextInteger(1, #candidates)], id
 	end
@@ -481,7 +490,9 @@ end
 local function entryKey(entry: any): string
 	-- mega fast-paced 08.12.2026: beim Rebirth zurückgelegte Gratis-Dinos (returned) bleiben ein eigener Eintrag
 	local returned = if entry.returned == true then "|returned" else ""
-	return `{tostring(entry.kind)}|{tostring(entry.rarity or entry.potionId or entry.passKey or "")}{returned}`
+	-- Welle B 08.12.2026: jeder Wochen-Champion-Gewinn ist ein eigener Eintrag (nie zusammengelegt).
+	local champion = if type(entry.champion) == "string" then "|champion:" .. entry.champion else ""
+	return `{tostring(entry.kind)}|{tostring(entry.rarity or entry.potionId or entry.passKey or "")}{returned}{champion}`
 end
 
 --- Shop-Ausbau 08.12.2026: `factor` = Gamepass "Spielzeit-Belohnungen ×2" (ganze Zahl >= 1): Dinos zählen
@@ -568,15 +579,24 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 			return 0, "inventoryFull"
 		end
 		local delivered = 0
+		-- Welle B 08.12.2026: Wochen-Champion (entry.champion): Art aus ALLEN Welten, feste Variante (entry.variant),
+		-- kein Gratis-Dino für den Rebirth, eigener Name in der Meldung.
+		local isChampion = type(entry.champion) == "string"
+		local variant = if type(entry.variant) == "string" and Config.Variants.isValidId(entry.variant)
+			then entry.variant
+			else "None"
+		if isChampion then
+			label = label or LeaderboardsConfig.weekly.texts.label
+		end
 		for _ = 1, count do
-			local dinoId, rarity = pickSpecies(player, if type(entry.rarity) == "string" then entry.rarity else "Common")
+			local dinoId, rarity = pickSpecies(player, if type(entry.rarity) == "string" then entry.rarity else "Common", isChampion)
 			if dinoId == nil then
 				warn(`[PlaytimeService] Keine Dino-Art für Seltenheit {tostring(entry.rarity)} – Konfiguration prüfen.`)
 				return delivered, "failed"
 			end
 			-- Wie DrawService: Data.addDino trägt den Dino selbst ins Lexikon ein; Lexikon- und
 			-- Bestenlisten-Dienst reagieren auf ProfileChanged "dinos". Kein Zug: totalDraws bleibt.
-			local ok, uid, err, isNew = pcall(Data.addDino, player, { dinoId = dinoId, variant = "None", level = 1 })
+			local ok, uid, err, isNew = pcall(Data.addDino, player, { dinoId = dinoId, variant = variant, level = 1 })
 			if not ok or uid == nil then
 				local code = if ok then tostring(err) else "error"
 				if code ~= "inventoryFull" then
@@ -587,7 +607,7 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 			delivered += 1
 			-- mega fast-paced 08.12.2026: Gratis-Dino merken (kommt beim nächsten Rebirth zurück in den Briefkasten).
 			-- Schon einmal zurückgekommene (returned) nicht wieder: sie überleben genau EINEN Rebirth.
-			if entry.returned ~= true then
+			if entry.returned ~= true and not isChampion then
 				local okGift, giftErr = pcall(Data.addRebirthGifts, player, { uid })
 				if not okGift then
 					warn(`[PlaytimeService] addRebirthGifts für {player.Name}: {giftErr}`)
@@ -597,7 +617,10 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 				messages,
 				text(if isNew == true then "gotDinoNew" else "gotDino", {
 					label = label or text("mailboxLabel"),
-					name = `{dinoName(dinoId)} ({rarityName(rarity)})`,
+					-- Welle B 08.12.2026: Variante nennen, wenn es nicht die normale ist (Wochen-Champion: Gold).
+					name = if variant ~= "None"
+						then `{dinoName(dinoId)} ({rarityName(rarity)}, {Config.Variants.get(variant).displayName})`
+						else `{dinoName(dinoId)} ({rarityName(rarity)})`,
 				})
 			)
 		end
@@ -1309,6 +1332,54 @@ function PlaytimeService.flush(player: Player)
 	if st and st.ready then
 		flush(player, st)
 	end
+end
+
+--[[
+	Welle B 08.12.2026 (Wochen-Champion, LeaderboardService/Weekly.luau): legt `entry` ins Abhol-Fach von `profile`.
+	NUR innerhalb eines Data.update-Callbacks aufrufen (ändert die Profil-Tabelle, wartet nie). So kann der Aufrufer
+	seinen eigenen Merker im selben Schritt setzen (unteilbar).
+	Erlaubt sind Dino-Einträge { kind = "Dino", rarity, count?, variant?, champion? }. `champion` (Text) macht den
+	Eintrag einmalig (nie zusammengelegt) und lässt die Art aus allen Welten wählen.
+	Rückgabe: true = eingetragen, false = ungültig oder Fach voll (mailboxMax).
+]]
+function PlaytimeService.addMailboxEntry(profile: any, entry: any): boolean
+	if type(profile) ~= "table" or type(entry) ~= "table" or entry.kind ~= "Dino" then
+		return false
+	end
+	if type(entry.rarity) ~= "string" or Rarities.get(entry.rarity) == nil then
+		return false
+	end
+	local clean: { [string]: any } = {
+		kind = "Dino",
+		rarity = entry.rarity,
+		count = math.clamp(math.floor(num(entry.count, 1)), 1, ENTRY_MAX_COUNT),
+	}
+	if type(entry.variant) == "string" and Config.Variants.isValidId(entry.variant) then
+		clean.variant = entry.variant
+	end
+	if isIdString(entry.champion) then
+		clean.champion = entry.champion
+	end
+	if type(profile.mailbox) ~= "table" then
+		profile.mailbox = {}
+	end
+	return mergeEntry(profile.mailbox, clean)
+end
+
+--- Welle B 08.12.2026: schickt den Stand (Abhol-Fach-Zahl) mit Meldungen an den Spieler. Hört der Client noch nicht
+--- zu, kommen die Meldungen mit der Antwort auf GetState. Wartet nie.
+function PlaytimeService.notify(player: Player, messages: { string }?)
+	local st = states[player]
+	if st == nil then
+		return
+	end
+	if not st.ready then
+		if messages then
+			bufferMessages(st, messages)
+		end
+		return
+	end
+	pushState(player, st, nil, if messages and #messages > 0 then messages else nil)
 end
 
 ---------------------------------------------------------------------------

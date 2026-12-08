@@ -179,7 +179,8 @@ Lobby.zones = {
 	{ zone = "Portal_Kreide", kind = "Portal", portalId = "Kreide", angle = 15, radius = 100, front = 10, labelHeight = 30, color = Lobby.portalLook.Kreide.color },
 	{ zone = "Portal_Eiszeit", kind = "Portal", portalId = "Eiszeit", angle = 45, radius = 100, front = 10, labelHeight = 30, color = Lobby.portalLook.Eiszeit.color },
 	{ zone = "Battle", kind = "Battle", angle = 75, radius = 102, front = 14, labelHeight = 29, color = rgb(224, 72, 60) },
-	{ zone = "Leaderboards", kind = "Leaderboards", angle = 105, radius = 108, front = 9, labelHeight = 32, color = rgb(250, 200, 70) },
+	-- Welle B 08.12.2026: labelHeight 40 (vorher 32), die Halle hat jetzt zwei Tafel-Reihen und ist ca. 35 Studs hoch.
+	{ zone = "Leaderboards", kind = "Leaderboards", angle = 105, radius = 108, front = 9, labelHeight = 40, color = rgb(250, 200, 70) },
 	{ zone = "Lab", kind = "Lab", angle = 135, radius = 100, front = 15, labelHeight = 22, color = rgb(70, 210, 240) },
 	{ zone = "Park", kind = "Park", angle = 165, radius = 100, front = 6, labelHeight = 23, color = rgb(90, 200, 100) },
 	{ zone = "Trade", kind = "Trade", angle = 195, radius = 100, front = 14, labelHeight = 15, color = rgb(240, 170, 60) },
@@ -194,7 +195,7 @@ Lobby.text = {
 	portalAction = "Karten ziehen",
 	zones = {
 		Battle = { name = "Kampf-Arena", action = "Kämpfen", sub = "1v1 · Freundeskampf · Boss-Raid" },
-		Leaderboards = { name = "Bestenlisten", action = "Ansehen", sub = "Siege · Sammlung · Dino-Level · Rebirths" },
+		Leaderboards = { name = "Bestenlisten", action = "Ansehen", sub = "9 Bestenlisten · Top 3 der Woche gewinnen einen Legendären" },
 		Lab = { name = "DNA-Labor", action = "Hybride erschaffen", sub = "Zwei Dinos zu einem Hybriden" },
 		Park = { name = "Dino-Park", action = "Park betreten", sub = "Dein eigenes Museum" },
 		Trade = { name = "Handelsplatz", action = "Tauschen", sub = "Dinos mit Spielern tauschen" },
@@ -250,6 +251,14 @@ Lobby.boards = {
 	--- Tafelgrösse (Studs) und Abstand der Mitten.
 	size = Vector2.new(13, 17),
 	spacing = 14,
+	--- Welle B 08.12.2026: Mehr als `perRow` Tafeln: zwei Reihen mit kleineren Tafeln (compactSize/compactSpacing),
+	--- damit die Halle nicht breiter wird (Kampf-Arena steht knapp daneben). 9 Listen = 5 unten + 4 oben,
+	--- Breite 5 × 11 + 2 = 57 Studs (vorher 58 mit 4 Tafeln). rowGap = Abstand der Reihen (Unterkante zu Unterkante
+	--- minus Tafelhöhe).
+	perRow = 5,
+	compactSize = Vector2.new(10, 12),
+	compactSpacing = 11,
+	rowGap = 2.2,
 	pixelsPerStud = 40,
 	--- Farbe der Titelleiste je Liste (Config/Leaderboards.luau: Wins, Collection, Level).
 	accent = {
@@ -257,6 +266,12 @@ Lobby.boards = {
 		Collection = rgb(170, 100, 240),
 		Level = rgb(80, 200, 120),
 		Rebirths = rgb(240, 200, 60), -- Rebirth 07.12.2026
+		-- Welle B 08.12.2026
+		RarestDino = rgb(230, 80, 160),
+		Coins = rgb(250, 210, 60),
+		WinRate = rgb(70, 170, 240),
+		Battles = rgb(224, 72, 60),
+		Packs = rgb(90, 210, 200),
 	} :: { [string]: Color3 },
 	background = rgb(22, 24, 34),
 	rowA = rgb(34, 37, 50),

@@ -429,6 +429,10 @@ def load_config(root: str | Path) -> dict:
                 else None
             ),
             "packs": eco.field("Economy", "packs"),
+            # Welle B 08.12.2026: Seltenheiten, deren Deckel pro Karte der Pack-Faktor capMultiplier anhebt
+            "packCapRarities": (
+                eco.field("Economy", "packCapRarities") if eco.has_field("Economy", "packCapRarities") else []
+            ),
         },
         "leveling": {
             "maxLevel": lvl.field("Leveling", "maxLevel"),

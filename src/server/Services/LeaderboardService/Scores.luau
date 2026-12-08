@@ -1,12 +1,18 @@
 --!strict
 --[[
-	LeaderboardService/Scores.luau – berechnet die drei Bestenlisten-Werte aus einem Profil.
+	LeaderboardService/Scores.luau – berechnet die Bestenlisten-Werte aus einem Profil.
 
 	Reine Rechnung, ändert nichts. Alle Werte sind ganze Zahlen zwischen 0 und Leaderboards.maxValue.
 
 	  Wins        profile.stats.rewardedWins (nur belohnte Siege, Fehler-Runde C; alter Spielstand: battle.wins)
+	  RarestDino  Höchstwert "Seltenster Dino" (stats.bestRarityScore oder bester Dino im Besitz), Welle B 08.12.2026
+	  Coins       profile.stats.coinsEarned (alle je verdienten Münzen), Welle B 08.12.2026
+	  WinRate     Promille Siege / Kämpfe, 0 unter winRate.minBattles, Welle B 08.12.2026
+	  Battles     battle.wins + battle.losses, Welle B 08.12.2026
+	  Packs       profile.stats.packsOpened, Welle B 08.12.2026
 	  Collection  Summe der Kartenwerte aller VERSCHIEDENEN Karten im Besitz (siehe unten)
 	  Level       profile.stats.highestLevel
+	  Rebirths    profile.rebirth.count
 
 	Kartenwert = Rarities.rarityScore(Seltenheit des Dinos) × Leaderboards.collection.variantFactor(Variante)
 
@@ -17,6 +23,11 @@
 	  Gewöhnlich- und Ungewöhnlich-Dinos zusammen (alle Varianten) machen weniger als 1 % der Maximalsumme aus.
 	- Es zählt der aktuelle Besitz (Inventar), nicht das Lexikon: Verkaufte oder fusionierte Karten zählen nicht mehr.
 	- Optional (collection.topN > 0): nur die N wertvollsten verschiedenen Karten zählen.
+
+	Wochen-Listen (Welle B 08.12.2026): Scores.snapshot liefert die Allzeit-Werte und die "aktuellen" Werte
+	(bester Dino im Besitz, höchstes Level im Besitz, Siege und Kämpfe für die Quote). Scores.weeklyValues rechnet
+	daraus mit dem Wochen-Eintrag des Profils (extra.LeaderboardWeek: Startwerte und Höchstwerte der Woche) die
+	Wochenwerte. Scores.newWeek legt einen neuen Wochen-Eintrag an.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -124,16 +135,198 @@ function Scores.rebirthsValue(profile: any): number
 	return Scores.sanitize(if type(stats) == "table" then stats.rebirths else 0)
 end
 
---- Alle Werte. Schlüssel = Bestenlisten-ID ("Wins", "Collection", "Level", "Rebirths").
---- Hinweis Rebirth: "Collection" fällt nach einem Rebirth (alle Dinos weg), "Level" bleibt (stats.highestLevel).
-function Scores.compute(profile: any): { [string]: number }
+--- Liest eine Zahl aus profile.stats (0, wenn sie fehlt).
+local function statOf(profile: any, key: string): number
 	local stats = profile.stats
+	local value = if type(stats) == "table" then stats[key] else nil
+	return if type(value) == "number" and value == value then value else 0
+end
+
+--- Siege und Kämpfe mit Wertung (battle.wins + battle.losses, ohne Freundeskämpfe). Welle B 08.12.2026.
+function Scores.battleCounts(profile: any): (number, number)
+	local battle = profile.battle
+	if type(battle) ~= "table" then
+		return 0, 0
+	end
+	local wins = Scores.sanitize(battle.wins)
+	local losses = Scores.sanitize(battle.losses)
+	return wins, wins + losses
+end
+
+--- Siegquote in Promille (floor), 0 unter `minBattles` Kämpfen. Welle B 08.12.2026.
+function Scores.winRate(wins: number, battles: number, minBattles: number): number
+	if battles <= 0 or battles < minBattles then
+		return 0
+	end
+	return Scores.sanitize(math.floor(1000 * math.clamp(wins, 0, battles) / battles))
+end
+
+--- Bester Dino im Besitz ("Seltenster Dino") und höchstes Level im Besitz. Welle B 08.12.2026.
+function Scores.ownedBest(profile: any): (number, number)
+	local dinos = profile.dinos
+	if type(dinos) ~= "table" then
+		return 0, 0
+	end
+	local best = 0
+	local level = 0
+	for _, dino in dinos do
+		if type(dino) == "table" and type(dino.dinoId) == "string" then
+			local score = Settings.rarestScore(GameData.getRarity(dino.dinoId), dino.variant, dino.isHybrid == true)
+			if score > best then
+				best = score
+			end
+			if type(dino.level) == "number" and dino.level > level then
+				level = dino.level
+			end
+		end
+	end
+	return Scores.sanitize(best), Scores.sanitize(level)
+end
+
+export type Snapshot = {
+	--- Allzeit-Werte, Schlüssel = Bestenlisten-ID.
+	values: { [string]: number },
+	--- "Aktuelle" Werte für die Wochen-Höchstwerte ("peak"): bester Dino / höchstes Level im Besitz.
+	current: { [string]: number },
+	--- Siege und Kämpfe mit Wertung (für die Wochen-Siegquote).
+	rateWins: number,
+	rateBattles: number,
+}
+
+--- Alle Allzeit-Werte und die Rohwerte für die Wochen-Listen. Welle B 08.12.2026.
+function Scores.snapshot(profile: any): Snapshot
+	local ownedRarest, ownedLevel = Scores.ownedBest(profile)
+	local wins, battles = Scores.battleCounts(profile)
+	local rarest = math.max(Scores.sanitize(statOf(profile, Settings.rarest.bestStatKey)), ownedRarest)
 	return {
-		Wins = Scores.winsValue(profile),
-		Collection = Scores.collectionValue(profile),
-		Level = Scores.sanitize(if type(stats) == "table" then stats.highestLevel else 0),
-		Rebirths = Scores.rebirthsValue(profile),
+		values = {
+			Wins = Scores.winsValue(profile),
+			RarestDino = rarest,
+			Coins = Scores.sanitize(statOf(profile, Settings.statKeys.coinsEarned)),
+			WinRate = Scores.winRate(wins, battles, Settings.winRate.minBattles),
+			Battles = Scores.sanitize(battles),
+			Packs = Scores.sanitize(statOf(profile, Settings.statKeys.packsOpened)),
+			Collection = Scores.collectionValue(profile),
+			Level = Scores.sanitize(statOf(profile, "highestLevel")),
+			Rebirths = Scores.rebirthsValue(profile),
+		},
+		current = {
+			RarestDino = ownedRarest,
+			Level = ownedLevel,
+		},
+		rateWins = wins,
+		rateBattles = battles,
 	}
+end
+
+--- Alle Allzeit-Werte. Schlüssel = Bestenlisten-ID (Config/Leaderboards.order).
+--- Hinweis Rebirth: "Collection" fällt nach einem Rebirth (alle Dinos weg), "Level", "RarestDino" und die Zähler
+--- bleiben.
+function Scores.compute(profile: any): { [string]: number }
+	return Scores.snapshot(profile).values
+end
+
+---------------------------------------------------------------------------
+-- Wochen-Listen (Welle B 08.12.2026)
+---------------------------------------------------------------------------
+
+--[[
+	Wochen-Eintrag im Profil (profile.extra.LeaderboardWeek), JSON-tauglich:
+	  week     Wochennummer (Config/Leaderboards.weekOf)
+	  base     Startwerte beim ersten Sehen in dieser Woche: [boardId] für "delta"-Listen, rateWins, rateBattles
+	  peak     Höchstwerte der Woche für "peak"-Listen: [boardId]
+	  written  Wert, der in der Wochen-Liste bestätigt steht: [boardId]
+]]
+export type WeekRecord = {
+	week: number,
+	base: { [string]: number },
+	peak: { [string]: number },
+	written: { [string]: number },
+}
+
+--- Neuer Wochen-Eintrag: alle Startwerte = aktuelle Werte (Wochenwert 0).
+function Scores.newWeek(snap: Snapshot, week: number): WeekRecord
+	local base: { [string]: number } = {}
+	local peak: { [string]: number } = {}
+	for _, def in Settings.list do
+		if def.weekly == "delta" then
+			base[def.id] = snap.values[def.id] or 0
+		elseif def.weekly == "peak" then
+			peak[def.id] = snap.current[def.id] or 0
+		end
+	end
+	base.rateWins = snap.rateWins
+	base.rateBattles = snap.rateBattles
+	return { week = week, base = base, peak = peak, written = {} }
+end
+
+--- Liest einen Wochen-Eintrag aus dem Profil (nil, wenn er fehlt oder kaputt ist). Gibt eine KOPIE zurück.
+function Scores.readWeek(raw: any): WeekRecord?
+	if type(raw) ~= "table" or type(raw.week) ~= "number" or raw.week ~= raw.week then
+		return nil
+	end
+	local function numbers(source: any): { [string]: number }
+		local result: { [string]: number } = {}
+		if type(source) == "table" then
+			for key, value in source do
+				if type(key) == "string" and type(value) == "number" and value == value then
+					result[key] = value
+				end
+			end
+		end
+		return result
+	end
+	return { week = math.floor(raw.week), base = numbers(raw.base), peak = numbers(raw.peak), written = numbers(raw.written) }
+end
+
+--[[
+	Hebt die Höchstwerte ("peak") der Woche an und ergänzt fehlende Startwerte (neue Liste mitten in der Woche).
+	Ändert `record`. Rückgabe: true, wenn sich etwas geändert hat (dann ins Profil schreiben).
+]]
+function Scores.updateWeek(record: WeekRecord, snap: Snapshot): boolean
+	local changed = false
+	for _, def in Settings.list do
+		local id = def.id
+		if def.weekly == "delta" and record.base[id] == nil then
+			record.base[id] = snap.values[id] or 0
+			changed = true
+		elseif def.weekly == "peak" then
+			local now = snap.current[id] or 0
+			if record.peak[id] == nil or now > record.peak[id] then
+				record.peak[id] = now
+				changed = true
+			end
+		end
+	end
+	if record.base.rateWins == nil or record.base.rateBattles == nil then
+		record.base.rateWins = snap.rateWins
+		record.base.rateBattles = snap.rateBattles
+		changed = true
+	end
+	return changed
+end
+
+--- Wochenwerte aus Momentaufnahme und Wochen-Eintrag. Schlüssel = Bestenlisten-ID.
+function Scores.weeklyValues(snap: Snapshot, record: WeekRecord): { [string]: number }
+	local result: { [string]: number } = {}
+	for _, def in Settings.list do
+		local id = def.id
+		local mode = def.weekly
+		local value = 0
+		if mode == "delta" then
+			value = (snap.values[id] or 0) - (record.base[id] or snap.values[id] or 0)
+		elseif mode == "peak" then
+			value = math.max(record.peak[id] or 0, snap.current[id] or 0)
+		elseif mode == "rate" then
+			local wins = snap.rateWins - (record.base.rateWins or snap.rateWins)
+			local battles = snap.rateBattles - (record.base.rateBattles or snap.rateBattles)
+			value = Scores.winRate(wins, battles, Settings.winRate.minBattlesWeekly)
+		elseif mode == "current" then
+			value = snap.values[id] or 0
+		end
+		result[id] = Scores.sanitize(value)
+	end
+	return result
 end
 
 return Scores

@@ -323,3 +323,43 @@ Studio. Münzen kommen nie vom Client.
 | `RebirthService` | State `coins`, `coinsText` (nicht in der Signatur: kein Push pro Pet-Gutschrift); Texte `loses` + Münzen, `keeps` + Auto-Ziehen | |
 | Client `MenuController/State` | Schlüssel `coins` (Zahl) und `coinsDelta` (`{ coins, delta, reason }`), `State.getCoins() -> (Zahl, Name)`, `State.applyCoins(payload)`; Quelle Remote `Inventory.Coins` und Inventar-Schnappschuss | Münzen-Pille im HUD: UI-Agent |
 | `tools/sim` | `luau_values` liest `Economy.coins`; `progression.py` rechnet Münzen (Verkauf, Kampf, Pets), Kampf-Kopplung, Rebirth-Reset; Abschnitt "Münzen und Glück aus Kämpfen" | Begleiter-Texte -> Pets |
+
+# Ergänzungen Welle B: Packs (08.12.2026, Agent B1)
+
+Münzen-Packs Stufe 1–7 (erste Münzen-Senke, Pool je Stufe über mehrere Etappen, keine Etappen-Sperre) und 3
+Spezial-Packs gegen Fossilien (Etappe wählbar). Werte und Begründung: `docs/balancing.md` 19, UI-Spec
+`docs/systeme/Draw.md` 6, `Config/OPEN_VALUES.md`. Ungetestet in Studio.
+
+## Verträge
+
+| Wer | Was | Hinweis |
+|---|---|---|
+| `Config/Economy` | `PackDef` neu: `currency` (`"Coins"`/`"Fossils"`), `priceCoins` (Münzen-Packs), `priceCurrency` (Fossilien, 0 bei Münzen-Packs), `capMultiplier`, `tier?`, `maxStage?`; IDs `CoinPack1`…`CoinPack7`, `SmallPack`/`BigPack`/`MegaPack` (unverändert); `Economy.packCapRarities = { "Legendary", "Mythic", "Secret" }` | Saison-Pass rechnet über `priceCurrency`: nur Spezial-Packs vergeben |
+| `Config/Packs` | `PackInfo` neu `currency`, `price` (in der Pack-Währung), `capMultiplier`, `tier`, `maxStage`; `hasTierPool(pack)`, `getPoolStages(pack)`, `getPoolIds(pack)`, `poolText(pack)`, `currencyName(pack)`, `tierName(pack)`, `getCaps(pack?)`, `rarityProbabilities(totalLuck, pack?) -> (probs, capped)`; `requireStageUnlocked` (false), `currencyNames`, `texts` | Client und Server |
+| `DrawService` | Remote `Draw.GetPacks` (Function, 4/s): `portalId?` → Shop-Liste; `DrawService.getPacks(player, portalId?)`; `BuyPack(packId, portalId?)` (portalId nur Spezial-Packs); Kauf über `Data.exchange { add, spendCoins, reason = "pack" }` bzw. `{ add, spend }` | wartet (Glück), Kauf selbst unteilbar |
+| | `Result`: `packName`, `packTier`, `packCurrency`; Münzen-Packs `portal = nil`, `stage = nil`; jede Karte `cards[i].portal` (Heim-Welt); Notice `insufficientFunds` mit `values.currency`, `values.currencyId`, `values.price` | Client-Reveal muss `portal = nil` vertragen |
+| | `GetOdds(...).packs`: alle 10 Packs, Felder wie `GetPacks` ohne `canAfford`/`locked` | |
+| Profil | `stats.packsOpened` (Standard 0) +1 je geöffnetem Pack (gekauft und geschenkt) | für die Bestenliste (B2); ohne Schema-Version (reconcile) |
+| `MonetizationService/Odds` | `packList` nur Spezial-Packs (Fossilien), Felder `currency`, `capMultiplier`, `priceCurrency`; Chancen über `Packs.rarityProbabilities` (mit Pack-Deckel) | Robux-Pack-Bündel NICHT gebaut (balancing 19.5) |
+| `tools/sim` | `luau_values` liest `packCapRarities`; `progression.py`: `Game.coin_packs`/`fossil_packs`/`pack_pool`, `pack_probabilities`, Annahmen `buy_packs`/`pack_target_share`/`pack_max_per_minute`; Abschnitt "Packs (Welle B)" | |
+| Client (UI-Agent) | `Shop.luau` auf `Draw.GetPacks` umstellen, Münzen/Fossilien je Pack (`currency`), zwei Gruppen | `docs/systeme/Draw.md` 6 |
+
+# Ergänzungen Welle B: Bestenlisten und Wochen-Champion (08.12.2026, Agent B2)
+
+9 Bestenlisten (Allzeit + Woche), Wochen-Abschluss über alle Server, Belohnung "Wochen-Champion" (Legendär, Gold)
+über das Abhol-Fach. Doku `docs/systeme/Leaderboards.md` (mit UI-Spezifikation), Werte `Config/OPEN_VALUES.md`.
+Ungetestet in Studio.
+
+## Verträge
+
+| Wer | Was | Hinweis |
+|---|---|---|
+| `Config/Leaderboards` | `BoardId` neu: `"Wins" \| "RarestDino" \| "Coins" \| "WinRate" \| "Battles" \| "Packs" \| "Collection" \| "Level" \| "Rebirths"`; `BoardDef.weekly` (`"delta"`/`"peak"`/`"rate"`/`"current"`), `BoardDef.format` (`"number"`/`"rarity"`/`"permille"`); Blöcke `rarest`, `winRate`, `statKeys`, `weekly`; Helfer `weekOf(t)`, `weekStart(w)`, `weeklyStoreName(id, w)`, `weekLabel(w)`, `rarestScore(rarity, variant, isHybrid)`, `describeRarest(v)`, `formatPermille(v)`, `formatValue(id, v) -> string?` | Client und Server; `order` hat 9 Einträge |
+| `LeaderboardService` | Payload neu: `boards[id].format`, `entries[i].display?`, `weekly = { enabled, week, label, endsAt, rewardPlaces, rewardText, boards, lastWinners? }`, `me[id].display?/weekValue/weekRank/weekDisplay?`; `topCount` 50; `LeaderboardService.getWeeklyValues(player)` | Remote-Namen unverändert (`Leaderboard.GetBoards`, `Leaderboard.Updated`) |
+| `LeaderboardService/Weekly` | `Weekly.current()`, `Weekly.store(id, week)`, `Weekly.deliver(player)`, `Weekly.lastRecord()`, `Weekly.start(enabled, onRecord)`; DataStore `DinoLB_WeeklyWinners_v1` (Schlüssel `W<Woche>`), OrderedDataStores `DinoLBW1_<ID>_<Woche>` | nur innerhalb des Dienstes |
+| `PlaytimeService` | `addMailboxEntry(profile, entry): boolean` (NUR im `Data.update`-Callback; Dino-Eintrag mit `variant?`, `champion?`), `notify(player, messages?)` (State + Meldungen); Abhol-Fach-Eintrag mit `champion`: eigener Eintrag, Art aus allen Welten, feste Variante, kein Rebirth-Gratis-Dino | Meldung beim Abholen "Wochen-Champion: Name (Legendär, Gold)" |
+| Profil | `stats.coinsEarned` (Summe gutgeschriebener Münzen; `ProfileOps.addCoins` und `ProfileOps.exchange` mit `earnCoins` zählen mit), `stats.bestRarityScore` (`Data.setStatMax` durch LeaderboardService); `mailbox[i].variant?`, `mailbox[i].champion?` (Migrations behält beide); `extra.LeaderboardWeek` (Wochen-Eintrag), `extra.WeeklyChampion.got` (Merker `"<Woche>_<ID>" = Woche`) | ohne Schema-Version (reconcile/sanitize) |
+| `Data.ProfileChanged` | LeaderboardService rechnet jetzt auch bei `"coins"` und `"stats"` neu (höchstens alle 5 s) | |
+| Trophäen | `WeeklyChampion_<ID>_<Woche>` (eine pro Gewinn) | Grenze 500 pro Profil |
+| `LobbyService/BoardHall` + `Config/Lobby` | 9 Tafeln in zwei Reihen (`boards.perRow` 5, `compactSize` 10×12, `compactSpacing` 11, `rowGap` 2.2), `accent` für die neuen IDs, Zone `Leaderboards.labelHeight` 40 | Tafel-Attribut `BoardId`, Tag `LobbyBoard` wie bisher |
+| Client (UI-Agent) | Menü: Umschalter Allzeit/Woche, Wochen-Kopf (`label`, Countdown `endsAt`, `rewardText`), Vorwochen-Gewinner; Wert `entry.display or Zahl` (Menü und `LobbyController/Boards.luau`) | `docs/systeme/Leaderboards.md`, Abschnitt "UI-Spezifikation" |

@@ -14,7 +14,9 @@
 	    base      = { RarityOdds },  -- reine Basis-Chancen (Glück 1, ohne jeden Bonus)
 	    current   = { RarityOdds },  -- Chancen mit dem Glück des Spielers jetzt
 	    withPurchase = { luck, rarities = { RarityOdds } }?   -- Chancen MIT dem gekauften Effekt
-	    packs     = { { id, displayName, cardCount, priceCurrency, luckMultiplier, rarities } }?
+	    packs     = { { id, displayName, cardCount, priceCurrency, luckMultiplier, capMultiplier, currency, rarities } }?
+	                 Welle B 08.12.2026: nur die Spezial-Packs gegen Fossilien (die Robux-Angebote mit Effekt "packs"
+	                 und der Saison-Pass geben Fossilien), Chancen mit den Pack-Deckeln (Packs.rarityProbabilities).
 	    variants  = { VariantOdds }, -- feste Varianten-Chancen pro Karte
 	    lines     = { string }?,     -- Shop-Ausbau 08.12.2026: zusätzliche Textzeilen (z. B. Spielzeit-Dinos)
 	}
@@ -31,6 +33,8 @@ local Rarities = require(ConfigFolder:WaitForChild("Rarities")) :: any
 local Variants = require(ConfigFolder:WaitForChild("Variants")) :: any
 local Luck = require(ConfigFolder:WaitForChild("Luck")) :: any
 local Economy = require(ConfigFolder:WaitForChild("Economy")) :: any
+-- Welle B 08.12.2026: Pack-Chancen mit eigenem Deckel (capMultiplier), gleiche Formel wie DrawService
+local Packs = require(ConfigFolder:WaitForChild("Packs")) :: any
 
 export type RarityOdds = { id: string, displayName: string, probability: number, oneIn: number }
 
@@ -114,17 +118,48 @@ function Odds.variantList(): { RarityOdds }
 	return result
 end
 
+--- Chancen pro Pack-Karte (Packs.rarityProbabilities: Glück × Pack-Faktor, Pack-Deckel). nil bei Fehlern.
+local function packRarityList(currentLuck: number, pack: any): { RarityOdds }?
+	local ok, probabilities = pcall(Packs.rarityProbabilities, currentLuck, pack)
+	if not ok or type(probabilities) ~= "table" then
+		warn(`[Monetization] Pack-Chancen konnten nicht berechnet werden: {tostring(probabilities)}`)
+		return nil
+	end
+	local result: { RarityOdds } = {}
+	for _, rarity in Rarities.list do
+		local p = probabilities[rarity.id]
+		if type(p) ~= "number" or p ~= p then
+			p = 0
+		end
+		table.insert(result, {
+			id = rarity.id,
+			displayName = rarity.displayName,
+			probability = p,
+			oneIn = toOneIn(p),
+		})
+	end
+	return result
+end
+
+--- Welle B 08.12.2026: nur Spezial-Packs gegen Fossilien (Robux-Angebote mit Effekt "packs" und der Saison-Pass
+--- geben Fossilien; Münzen-Packs kosten nur erspielte Münzen). Pool-Hinweis: Spezial-Packs ziehen aus einer offenen
+--- Etappe deiner Wahl; in jeder Etappe sind alle Seltenheiten vorhanden (geliehene Arten), die Chancen gelten also
+--- in jeder Etappe gleich.
 local function packList(currentLuck: number): { any }
 	local result = {}
-	for _, pack in Economy.packs do
-		table.insert(result, {
-			id = pack.id,
-			displayName = pack.displayName,
-			cardCount = pack.cardCount,
-			priceCurrency = pack.priceCurrency,
-			luckMultiplier = pack.luckMultiplier,
-			rarities = Odds.rarityList(currentLuck, pack.luckMultiplier),
-		})
+	for _, pack in Packs.list() do
+		if pack.currency == "Fossils" and Packs.isValid(pack) then
+			table.insert(result, {
+				id = pack.id,
+				displayName = pack.displayName,
+				cardCount = pack.cardCount,
+				priceCurrency = pack.price,
+				currency = pack.currency,
+				luckMultiplier = pack.luckMultiplier,
+				capMultiplier = pack.capMultiplier,
+				rarities = packRarityList(currentLuck, pack),
+			})
+		end
 	end
 	return result
 end
@@ -209,7 +244,7 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		end
 		result.petCoins = petCoins
 	elseif effect == "packs" then
-		result.note = `Mit {Economy.currency.displayName} kaufst du Packs. Das sind die Chancen pro Karte in jedem Pack mit deinem Glück jetzt:`
+		result.note = `Mit {Economy.currency.displayName} kaufst du Spezial-Packs (Etappe frei wählbar). Das sind die Chancen pro Karte in jedem Spezial-Pack mit deinem Glück jetzt:`
 		result.packs = packList(currentLuck)
 	elseif effect == "playtime" then
 		result.note = "Spielzeit-Belohnungen ×2: Jede Belohnung zählt doppelt. Die Dino-Belohnungen haben eine feste Seltenheit, die Art ist zufällig (alle Arten dieser Seltenheit gleich wahrscheinlich):"

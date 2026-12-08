@@ -407,7 +407,7 @@ Erzeugt mit `python -I tools/sim/progression.py --write-doc` (Agent 36). Das Skr
 - Ziehen ohne Gamepässe: alle 3 s eine Karte (Fast Open 1 s), Inventar 100 Plätze, davon 15 dauerhaft belegt. Alle 4,2 Min. ist das Inventar voll, Verkaufen kostet 15 s. Ergibt 1'133 Karten pro Stunde am Portal.
 - Kampf: 150 s pro 1v1 samt Suche, Siegquote 50 % (faires Matchmaking). Glück = Basis + Glücks-Siege × 1'000 (Deckel `Luck.capFor(0)` = 1'500) + Züge × 10; Pets geben kein Glück, nur Münzen; Serie als Erwartungswert über die Serienlänge. Glück wächst im Modell als Erwartungswert schon während des ersten Kampfes (etwas optimistisch für die ersten 2–3 Minuten).
 - Spielzeit-Belohnungen (`Config/PlaytimeRewards.luau`), jeden Tag sofort abgeholt: 3 Min. Seltener Dino, 5 Min. Glückstrank (30 Min.), 10 Min. Epischer Dino, 15 Min. 100 Fossilien, 20 Min. 2× Glück gratis (15 Min.), 25 Min. 300 Fossilien, 30 Min. Legendärer Dino. Trank und Zeit-Boost laufen ab dem Abholen in Echtzeit; was nach dem Sitzungsende übrig ist, verfällt. Geschenkte Dinos zählen für Lexikon, Pets und Hybride, nicht für „erste Karte gezogen“.
-- Verkauft werden Doppelte bis Episch (Erlös in Münzen; keine ohne Erlös, nur Platz frei), seltener wird behalten. Fusion, sobald beide Eltern da sind und die Fossilien reichen (Kosten nach Seltenheit des selteneren Elternteils, Gewöhnlich … Secret: 25 / 50 / 100 / 200 / 400 / 1'000 / 2'500; billigste zuerst). Keine Packs gekauft; „Pack leistbar ab“ = Einnahmen seit Spielbeginn decken den Preis (wer dafür spart). Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank).
+- Verkauft werden Doppelte bis Episch (Erlös in Münzen; keine ohne Erlös, nur Platz frei), seltener wird behalten. Fusion, sobald beide Eltern da sind und die Fossilien reichen (Kosten nach Seltenheit des selteneren Elternteils, Gewöhnlich … Secret: 25 / 50 / 100 / 200 / 400 / 1'000 / 2'500; billigste zuerst). Keine Packs gekauft (ausser im Abschnitt „Packs (Welle B)“); „Pack leistbar ab“ = Einnahmen seit Spielbeginn decken den Preis (wer dafür spart). Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank).
 - Deterministisch, ohne Würfeln: Erwartungswerte (Poisson). „Erste Karte“ = Median, also der Zeitpunkt, an dem die Hälfte der Spieler dieses Typs mindestens eine gezogen hat. Zeiten = reine Spielzeit, Kalendertag in Klammern. Tage über 1 Jahr sind hochgerechnet.
 - Glück (mega fast-paced 08.12.2026): erspielt = Glücks-Siege × 1'000 + Züge × 10 (Deckel `Luck.capFor(r)` = 1'500 × min(1,2^r, 5)), Rebirth-Faktor F = 1,25^r nur im Produkt.
 - Etappen (`Config/Worlds.luau`, 12 = 4 Welten × I/II/III): nacheinander über das Welten-Glück ((Basis + erspielt) × F; ohne Serie, Trank und Gamepass). Schwelle = Anteil × Deckel × F der Stufe, ohne Rebirth: Trias I 0, Trias II 90, Trias III 180, Jura I 300, Jura II 420, Jura III 540, Kreide I 680, Kreide II 830, Kreide III 980, Eiszeit I 1'100, Eiszeit II 1'300, Eiszeit III 1'400. Gezogen wird in der offenen Etappe mit den meisten neuen Arten pro Zug, Geschenke kommen aus offenen Etappen. Alle Tabellen ausser „Rebirth und Etappen“ rechnen OHNE Rebirth (Spieler, der nie rebirthet).
@@ -430,9 +430,9 @@ Erzeugt mit `python -I tools/sim/progression.py --write-doc` (Agent 36). Das Skr
 | Kreide I offen (680 Glück) | ca. 5–7 Min. | 4 Min. (Tag 1) | 4 Min. (Tag 1) | 4 Min. (Tag 1) |
 | Eiszeit I offen (1'100 Glück) | ca. 9–11 Min. | 6 Min. (Tag 1) | 6 Min. (Tag 1) | 6 Min. (Tag 1) |
 | Eiszeit III offen (1'400 Glück) | Min. 11–13 | 8 Min. (Tag 1) | 8 Min. (Tag 1) | 8 Min. (Tag 1) |
-| Kleines Pack (250) leistbar | nach 1–2 Sitzungen | 15 Min. (Tag 1) | 15 Min. (Tag 1) | 15 Min. (Tag 1) |
-| Grosses Pack (1'200) leistbar | – | 54 Min. (Tag 2) | 1 Std. (Tag 1) | 1 Std. (Tag 1) |
-| Mega-Pack (5'000) leistbar | ca. 1 Woche | 3,2 Std. (Tag 7) | 4,8 Std. (Tag 3) | 5,9 Std. (Tag 1) |
+| Kleines Fossil-Pack (250) leistbar | nach 1–2 Sitzungen | 15 Min. (Tag 1) | 15 Min. (Tag 1) | 15 Min. (Tag 1) |
+| Grosses Fossil-Pack (1'200) leistbar | – | 54 Min. (Tag 2) | 1 Std. (Tag 1) | 1 Std. (Tag 1) |
+| Mega-Fossil-Pack (5'000) leistbar | ca. 1 Woche | 3,2 Std. (Tag 7) | 4,8 Std. (Tag 3) | 5,9 Std. (Tag 1) |
 | erster Rebirth (Rebirth-Lauf) | höchstens 15 Min. | 12 Min. (Tag 1) | 12 Min. (Tag 1) | 12 Min. (Tag 1) |
 
 Level-Ups im ersten Kampf: ein Sieg (120 XP) bringt einen neuen Dino von Level 1 auf Level 12, eine Niederlage (40 XP) auf Level 5.
@@ -552,7 +552,7 @@ Münzen pro Spielminute im Rebirth-Lauf (Mix wie oben, ohne Käufe; Verkauf = Do
 | Hardcore | 3 Std. | 21'247 | 480 | 56'659 | 1'187'238 | 2'159'115 |
 | Hardcore | 10 Std. | 80'988 | 537 | 215'967 | 18'555'171 | 35'157'687 |
 
-Ohne Rebirth (Haupttabellen-Läufe): Münzen am Tagesende und Einnahmen pro Tag (Kampf / Verkauf / Pets). Münzen werden in Welle A noch nirgends ausgegeben (Packs für Münzen: Welle B).
+Ohne Rebirth (Haupttabellen-Läufe): Münzen am Tagesende und Einnahmen pro Tag (Kampf / Verkauf / Pets). Münzen werden für Münzen-Packs ausgegeben (Welle B); dieser Lauf kauft keine (siehe „Packs (Welle B)“).
 
 | Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Einnahmen Tag 1 | Einnahmen/Tag (Tag 30) |
 |---|---|---|---|---|---|---|
@@ -689,13 +689,41 @@ Aufteilung stimmt mit der Regel überein (keine Abweichung).
 
 ### Wert der Packs
 
-Wert = so lange müsste man gratis ziehen, um gleich viele Mythisch- bzw. Secret-Karten zu erwarten wie aus dem Pack (die Pack-Karten haben dieselben Deckel je Seltenheit). Fossilien verdienen: Spielzeit des Haupttyps am Tag 30 (1'580 Fossilien pro Stunde, gemischt).
+Spezial-Packs gegen Fossilien (Münzen-Packs: Abschnitt „Packs (Welle B)“). Wert = so lange müsste man gratis ziehen, um gleich viele Mythisch- bzw. Secret-Karten zu erwarten wie aus dem Pack (Pack-Karten mit eigenem Deckel: Legendär/Mythisch/Secret × `capMultiplier`). Fossilien verdienen: Spielzeit des Haupttyps am Tag 30 (1'580 Fossilien pro Stunde, gemischt).
 
 | Pack | Preis | Karten | Glück × | Fossilien verdienen (Kurz) | Wert Mythisch (neu, Glück 1) | Wert Mythisch (Kurz Tag 7) | Wert Mythisch (Glück-Deckel) | Wert Secret (neu, Glück 1) | Wert Secret (Kurz Tag 7) | Wert Secret (Glück-Deckel) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Kleines Pack | 250 | 3 | 100 | 9 Min. | 16 Min. | 3 Min. | 3 Min. | 16 Min. | 4 Min. | 4 Min. |
-| Grosses Pack | 1'200 | 5 | 400 | 46 Min. | 1,8 Std. | 5 Min. | 5 Min. | 1,8 Std. | 7 Min. | 7 Min. |
-| Mega-Pack | 5'000 | 10 | 1'000 | 3,2 Std. | 8,8 Std. | 11 Min. | 11 Min. | 8,8 Std. | 13 Min. | 13 Min. |
+| Kleines Fossil-Pack | 250 | 3 | 100 | 9 Min. | 16 Min. | 6 Min. | 6 Min. | 16 Min. | 8 Min. | 8 Min. |
+| Grosses Fossil-Pack | 1'200 | 5 | 400 | 46 Min. | 1,8 Std. | 16 Min. | 16 Min. | 1,8 Std. | 20 Min. | 20 Min. |
+| Mega-Fossil-Pack | 5'000 | 10 | 1'000 | 3,2 Std. | 8,8 Std. | 53 Min. | 53 Min. | 8,8 Std. | 1,1 Std. | 1,1 Std. |
+
+### Packs (Welle B)
+
+Münzen-Packs (Stufe 1–7): Pool = alle Etappen bis „Pool bis“ (unabhängig von den eigenen Etappen), Glück beim Öffnen = Grundglück × Rebirth-Faktor × Gamepass × `luckMultiplier`; Legendär/Mythisch/Secret mit Deckel × `capMultiplier`. Spezial-Packs (Fossilien): Etappe frei wählbar (nur offene). „Leistbar ab“ = Kurz mit Rebirth, ohne Pack-Käufe: erster Moment, in dem der Kontostand im Durchgang den Preis deckt (Durchgang, Minuten seit Durchgangsbeginn). „Erster Kauf“ = gleicher Typ, kauft Packs nach folgender Regel: Ziel-Stufe = teuerste Stufe bis 25 % der Einnahmen des letzten Durchgangs; sobald die Münzen dafür reichen, das teuerste leistbare Pack (höchstens 6 pro Minute). Doppelte bis Episch werden verkauft, Öffnungszeit nicht eingerechnet.
+
+| Stufe | Pack | Preis | Karten | Glück × | Deckel × | Pool bis | Arten | leistbar ab (ohne Kauf) | erster Kauf (mit Packs) |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Knochen-Pack | 7'500 Münzen | 3 | 3 | 1 | Trias III | 15 | Durchgang 1, Min. 6 | Durchgang 1, Min. 6 (6 Min.) |
+| 2 | Stein-Pack | 40'000 Münzen | 4 | 5 | 1 | Jura II | 39 | Durchgang 3, Min. 10 | Durchgang 4, Min. 19 (53 Min.) |
+| 3 | Bronze-Pack | 150'000 Münzen | 5 | 8 | 1,5 | Kreide I | 67 | Durchgang 4, Min. 17 | Durchgang 8, Min. 15 (2,2 Std.) |
+| 4 | Silber-Pack | 500'000 Münzen | 6 | 12 | 2 | Kreide III | 101 | Durchgang 7, Min. 24 | Durchgang 10, Min. 20 (3,5 Std.) |
+| 5 | Kristall-Pack | 2'000'000 Münzen | 8 | 20 | 3 | Eiszeit I | 112 | Durchgang 9, Min. 38 | Durchgang 14, Min. 35 (7,3 Std.) |
+| 6 | Vulkan-Pack | 6'000'000 Münzen | 10 | 30 | 4 | Eiszeit II | 119 | Durchgang 13, Min. 62 | Durchgang 19, Min. 60 (16,2 Std.) |
+| 7 | Meteor-Pack | 20'000'000 Münzen | 12 | 50 | 5 | Eiszeit III | 124 | Durchgang 18, Min. 120 | Durchgang 25, Min. 120 (37,4 Std.) |
+| Spezial | Kleines Fossil-Pack | 250 Fossilien | 3 | 100 | 2 | wählbar | – | – | – |
+| Spezial | Grosses Fossil-Pack | 1'200 Fossilien | 5 | 400 | 3 | wählbar | – | – | – |
+| Spezial | Mega-Fossil-Pack | 5'000 Fossilien | 10 | 1'000 | 5 | wählbar | – | – | – |
+
+Mit und ohne Pack-Käufe (Kurz, Rebirth, sonst gleich). Mythisch/Secret = Wahrscheinlichkeit, mindestens eine Karte gezogen oder aus Packs zu haben. Die Siegquote im Modell ist fest: Packs verkürzen die Durchgänge hier nicht.
+
+| nach | Packs geöffnet | Rebirths ohne / mit | Pet-Münzen/s ohne / mit | Mythisch ohne / mit | Secret ohne / mit |
+|---|---|---|---|---|---|
+| 15 Min. | 5 | 1 / 1 | 25 / 25 | 8 % / 10 % | 0 % / 0 % |
+| 1 Std. | 51 | 4 / 4 | 99 / 99 | 64 % / 80 % | 2 % / 3 % |
+| 3 Std. | 131 | 8 / 8 | 1'305 / 1'542 | 100 % / 100 % | 17 % / 24 % |
+| 10 Std. | 190 | 15 / 15 | 1'540 / 1'601 | 100 % / 100 % | 68 % / 76 % |
+
+Münzen für Packs insgesamt im Lauf: 9'247'800'000.
 
 ### Saison-Pass
 
@@ -828,6 +856,7 @@ Trank-Faktor, Begleiter-Glück und -Deckel, Pack-Glück.
    Ein Mega-Pack ist am Deckel so viel wert wie 11 Min. (Mythisch) bzw. 53 Min. (Secret) Gratis-Ziehen und kostet
    2,2 Std. Fossilien-Verdienst. Möglichkeiten: (a) so lassen (kleines Pack = Alltags-Pack); (b) mehr Karten im Mega-Pack;
    (c) eigener, höherer Deckel für Pack-Karten (z. B. Faktor pro Pack in `Luck.rarityProbabilities`).
+   **Gelöst 08.12.2026 (Welle B):** Variante (c), `capMultiplier` je Pack (Klein ×2, Gross ×3, Mega ×5), Abschnitt 19.1.
 2. **Legendär wird häufig.** Am Deckel (1 zu 143) zieht ein Spieler am Portal etwa 8 Legendäre pro Stunde.
    `Rarities.serverAnnouncement` ist für Legendär an: Auf einem vollen Server gibt es dann etwa jede Minute eine
    Ansage. STUDIO-TEST; eventuell Ansage erst ab Mythisch.
@@ -1132,6 +1161,7 @@ Rebirth 10 kommt jetzt nach 3,9 Std. (Kurz), vorher 5,5 Std. (wichtig für den P
 Offen:
 
 1. Keine Münzen-Senke in Welle A. Die Pack-Preise in Welle B müssen mit der Etappe oder dem Einkommen wachsen.
+   **Welle B 08.12.2026:** Münzen-Packs Stufe 1–7 (×3–×5 je Stufe), Abschnitt 19.
 2. Glück pro Sieg 1'000: ein Sieg bei r = 0 bringt 2/3 des Deckels, Etappen öffnen in Sprüngen. Falls das zu schnell
    wirkt: `luckPerWin` 500–700.
 3. Gamepass „Doppelte Fossilien“ wirkt nur noch auf Kampf-Fossilien (Shop-Text prüfen).
@@ -1193,3 +1223,96 @@ Vorher gab jeder Begleiter Glück (Gewöhnlich 1 … Secret 500, additiv, Deckel
 nur noch Basis + Siege + Züge als Grundglück; `Luck.companionLuck` = 0, `Luck.maxCompanionLuck` = 0,
 `Companions.maxLuckBonus` = 0. Auswirkung auf die Kurve aus 17: gering, die Simulation rechnete Begleiter-Glück nur
 als kleinen Zusatz (Deckel 1'000 gegen 1'500–7'500 erspieltes Glück); das Glück aus Kämpfen stellt A1 neu ein (18.1 ff.).
+
+## 19. Packs (Welle B 08.12.2026, B1)
+
+Erste Münzen-Senke. 7 Münzen-Packs als Stufen-Leiter plus 3 Spezial-Packs gegen Fossilien. Werte in
+`Config/Economy.luau` (`Economy.packs`, `Economy.packCapRarities`), Texte und Hebel in `Config/Packs.luau`, Server in
+`DrawService` (Remote `Draw.GetPacks`, Kauf `Draw.BuyPack`), UI-Spec `docs/systeme/Draw.md` 6. Simulation:
+Abschnitt 14, „Packs (Welle B)“.
+
+### 19.1 Werte
+
+| ID | Name | Preis | Karten | Glück × | Deckel × | Pool |
+|---|---|---|---|---|---|---|
+| `CoinPack1` | Knochen-Pack | 7'500 Münzen | 3 | 3 | 1 | Trias I – Trias III (15 Arten) |
+| `CoinPack2` | Stein-Pack | 40'000 Münzen | 4 | 5 | 1 | bis Jura II (39) |
+| `CoinPack3` | Bronze-Pack | 150'000 Münzen | 5 | 8 | 1,5 | bis Kreide I (67) |
+| `CoinPack4` | Silber-Pack | 500'000 Münzen | 6 | 12 | 2 | bis Kreide III (101) |
+| `CoinPack5` | Kristall-Pack | 2 Mio. Münzen | 8 | 20 | 3 | bis Eiszeit I (112) |
+| `CoinPack6` | Vulkan-Pack | 6 Mio. Münzen | 10 | 30 | 4 | bis Eiszeit II (119) |
+| `CoinPack7` | Meteor-Pack | 20 Mio. Münzen | 12 | 50 | 5 | alle 12 Etappen (124) |
+| `SmallPack` | Kleines Fossil-Pack | 250 Fossilien | 3 | 100 | 2 | 1 offene Etappe nach Wahl |
+| `BigPack` | Grosses Fossil-Pack | 1'200 Fossilien | 5 | 400 | 3 | 1 offene Etappe nach Wahl |
+| `MegaPack` | Mega-Fossil-Pack | 5'000 Fossilien | 10 | 1'000 | 5 | 1 offene Etappe nach Wahl |
+
+- **Glück** beim Öffnen = eigenes Gesamtglück × `luckMultiplier` (Obergrenze `Luck.maxTotalLuck` × 100), wirkt nur auf
+  die Seltenheit. Packs zählen nicht als Glücks-Zug.
+- **Deckel-Faktor** (`capMultiplier`): hebt im Pack die Deckel von Legendär, Mythisch, Secret (`packCapRarities`).
+  Mythisch 1 % → bis 5 %, Secret 0,025 % → bis 0,125 %, Legendär 0,7 % → bis 3,5 %. Summe aller Deckel
+  (Ungewöhnlich bis Secret) bei ×5: 68,6 % (unter `maxNonCommonShare` 0,9). Grund: Mythisch und Secret liegen ab ca. 30'000–40'000 Glück am
+  Deckel; späte Durchgänge haben so viel Glück ohnehin. Ohne eigenen Deckel wären die Stufen 4–7 nur „mehr Karten“.
+  Löst auch 15.4 Punkt 1 (Kleines Fossil-Pack war pro Fossil das beste).
+- IDs `SmallPack` / `BigPack` / `MegaPack` bleiben (Saison-Pass, `grantPack`, Odds). Münzen-Packs haben
+  `priceCurrency = 0`; der Saison-Pass rechnet Pack-Belohnungen über `priceCurrency` in Fossilien um, darf also nur
+  Spezial-Packs vergeben.
+
+### 19.2 Entscheid: Pool hängt an der Pack-Stufe
+
+Der Pool eines Münzen-Packs ist kumulativ: Stufe n enthält alle Etappen von Trias I bis `maxStage` (je Stufe gut
+eine Welt-Drittel weiter). Nicht an die eigenen Etappen gekoppelt, weil
+
+1. die Etappen-Kopplung den Kauf entwertet: wer die Etappe schon offen hat, zieht dort gratis aus genau diesem Pool;
+2. die Stufe so ein klares Versprechen hat („Stufe 5 = bis Eiszeit I“), das in der UI ohne Profil-Abfrage stimmt;
+3. die Bremse ohnehin da ist: Preis (×3–×5 je Stufe) und Münzen-Reset beim Rebirth. Eine Stufe ist nur im
+   laufenden Durchgang bezahlbar.
+
+Spezial-Packs (Fossilien) behalten die Etappen-Wahl, nur offene Etappen: Fossilien überleben den Rebirth, ein
+Fossil-Pack darf darum nicht in gesperrte Etappen springen.
+
+### 19.3 Entscheid: Etappen-Sperre gilt für Münzen-Packs NICHT (Abkürzung)
+
+Packs sind die gewollte Abkürzung zu Arten späterer Etappen (Lexikon, Pets, Hybride). Die Welten-Sperre regelt das
+Gratis-Ziehen; Packs kosten Münzen, die mit jedem Rebirth verfallen. Hebel `Packs.requireStageUnlocked = true`
+sperrt eine Stufe, bis ihre `maxStage` im Durchgang offen ist (Notice `portalLocked`, Shop `locked`/`lockedText`).
+
+### 19.4 Preisregel und Simulation (Kurz, 30 Min./Tag, mit Rebirth)
+
+Regel: die nächste Stufe wird etwa zur Halbzeit eines Durchgangs leistbar; die oberste erst nach vielen Rebirths oder
+mit hochseltenen Pets. Münzen zur Halbzeit eines Durchgangs (ohne Pack-Käufe):
+
+| Durchgang | 1 | 4 | 8 | 10 | 13 | 18 | 24 |
+|---|---|---|---|---|---|---|---|
+| Dauer | 12 Min. | 20 Min. | 31 Min. | 44 Min. | 73 Min. | 130 Min. | 270 Min. |
+| Münzen zur Halbzeit | 9'896 | 52'482 | 174'379 | 630'303 | 2,07 Mio. | 7,09 Mio. | 26 Mio. |
+| neu zur Halbzeit leistbar | Stufe 1 | Stufe 2 | Stufe 3 | Stufe 4 | Stufe 5 | Stufe 6 | Stufe 7 |
+
+Einmal am Ende eines Durchgangs leistbar sind die Stufen schon früher (Durchgang 1 / 3 / 4 / 7 / 9 / 13 / 18, Tabelle
+in 14). Mit Pets: ein Secret-Pet (2'500 Münzen/s, Level 1) bringt 20 Mio. in gut 2 Std., ein Mythisch-Pet (250/s)
+in 22 Std. Die oberste Stufe kommt also mit sehr seltenen Pets deutlich früher.
+
+Kaufender Kurz-Spieler (Regel in 14: Ziel-Stufe = teuerste bis 25 % der Einnahmen des letzten Durchgangs):
+erster Kauf Stufe 1–7 in Durchgang 1 / 4 / 8 / 10 / 14 / 19 / 25 (6 Min., 53 Min., 2,2 / 3,5 / 7,3 / 16,2 / 37,4 Std.
+Spielzeit). Geöffnet nach 15 Min. / 1 / 3 / 10 Std.: 5 / 51 / 131 / 190 Packs. Mythisch nach 1 Std. 80 % statt 64 %,
+Secret nach 10 Std. 76 % statt 68 %. Pet-Münzen nach 3 Std. +18 %, nach 10 Std. +4 %: keine Explosion.
+
+**Keine Gelddruckmaschine:** Erwartungswert, wenn man ALLE Karten eines Münzen-Packs verkauft, bei vollem Glück
+(Deckel erreicht): 32 % (Stufe 1), 8 % (Stufe 2), dann 4 % bis 0,2 % des Preises. Der Wert liegt im Sammeln und in
+seltenen Pets. Spezial-Packs liefern verkauft 19 / 10 / 8 Münzen pro Fossil (Fossilien sind knapp, ca. 13 pro Min.).
+
+### 19.5 Robux-Pack-Bündel: offen (nicht gebaut)
+
+`ProcessReceipt` darf nicht warten. Ein Pack öffnen wartet (Gamepass-Abfrage für das Glück) und kann an vollem
+Inventar scheitern; eine Gutschrift wäre dann nicht sicher. Entwurf für später: „Pack-Guthaben“. Der Receipt
+schreibt nur einen Zähler (`profile.extra.packCredits[packId] += n`, synchron über `Data.update`), der Spieler öffnet
+das Guthaben später über den Shop (`Draw.BuyPack` mit Guthaben statt Währung, gleiche Prüfungen). Braucht Feld,
+Migration, Produkt-IDs und UI; Designer-Entscheid, welche Packs als Bündel.
+
+### 19.6 Offene Punkte
+
+1. Client: `Shop.luau` zeigt alle Packs mit Fossilien-Stand und -Zeichen. Umbau nach `docs/systeme/Draw.md` 6.
+2. `stats.packsOpened` zählt auch geschenkte Packs (Saison-Pass, Belohnungen). Falls die Bestenliste nur Käufe
+   zählen soll: Zählung in `performPackOpen` auf `not free` beschränken.
+3. Simulation: Siegquote fest, Packs verkürzen die Durchgänge dort nicht. Öffnungszeit der Packs nicht eingerechnet.
+4. Saison-Pass darf keine Münzen-Packs vergeben (würde 0 Fossilien gutschreiben).
+5. Preise sind OFFEN (`Config/OPEN_VALUES.md`). Hebel: Preis-Faktor je Stufe, `capMultiplier`, `luckMultiplier`.

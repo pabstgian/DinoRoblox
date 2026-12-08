@@ -256,7 +256,8 @@ local function sanitize(data: any, notes: { string })
 					continue
 				end
 				local clean: { [string]: any } = { kind = entry.kind }
-				for _, key in { "rarity", "potionId", "passKey" } do
+				-- Welle B 08.12.2026: "variant" (feste Variante) und "champion" (Wochen-Champion, einmaliger Eintrag)
+				for _, key in { "rarity", "potionId", "passKey", "variant", "champion" } do
 					if type(entry[key]) == "string" then
 						clean[key] = entry[key]
 					end

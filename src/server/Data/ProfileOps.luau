@@ -336,6 +336,18 @@ function ProfileOps.removeDinos(
 	return true, nil, removed
 end
 
+--- Welle B 08.12.2026 (Bestenliste "Meiste Münzen"): zählt gutgeschriebene Münzen in stats.coinsEarned mit.
+--- Ausgeben und Rebirth senken den Zähler nie. Nur wenn Platz für die Statistik ist (MaxStats).
+local function countCoinsEarned(profile: Profile, added: number)
+	if added <= 0 or type(profile.stats) ~= "table" then
+		return
+	end
+	local earned = profile.stats.coinsEarned
+	if earned ~= nil or Util.countKeys(profile.stats) < Config.MaxStats then
+		profile.stats.coinsEarned = math.min((tonumber(earned) or 0) + added, Config.MaxSafeInteger)
+	end
+end
+
 --[[
 	Tausch in einem Schritt (alles oder nichts): Dinos verbrauchen, Währung abziehen und
 	gutschreiben, neue Dinos hinzufügen. Für Fusion, Verkauf und Pack-Kauf.
@@ -409,6 +421,7 @@ function ProfileOps.exchange(
 	profile.currency = math.min(profile.currency - spend + earn, Config.MaxCurrency)
 	if earnCoins ~= 0 or spendCoins ~= 0 then
 		profile.coins = math.min((tonumber(profile.coins) or 0) - spendCoins + earnCoins, Config.MaxCoins)
+		countCoinsEarned(profile, earnCoins) -- Welle B 08.12.2026: Verkaufserlös zählt für "Meiste Münzen"
 	end
 
 	local uids: { string } = {}
@@ -554,8 +567,10 @@ function ProfileOps.addCoins(profile: Profile, amount: any): (boolean, string?, 
 	if not Util.isInteger(amount) or amount < 0 then
 		return false, "invalidAmount", nil
 	end
-	local balance = math.min((tonumber(profile.coins) or 0) + amount, Config.MaxCoins)
+	local before = tonumber(profile.coins) or 0
+	local balance = math.min(before + amount, Config.MaxCoins)
 	profile.coins = balance
+	countCoinsEarned(profile, balance - before) -- Welle B 08.12.2026: Bestenliste "Meiste Münzen"
 	return true, nil, balance
 end
 

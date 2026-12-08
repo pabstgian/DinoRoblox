@@ -272,9 +272,73 @@ Fossilien bleiben Zweitwährung für Labor, Rebirth und Sonderpacks. Werte `docs
 - **Client:** Remote `Inventory.Coins`, Client-State `coins` und `coinsDelta` (`MenuController/State`). Die Münzen-Pille
   im HUD baut der UI-Agent.
 - `PlaytimeService.isAfk(player)` für das Pet-Einkommen (A2).
-- Offen: Studio-Test (STUDIO-TEST-Marken in PlaytimeService); keine Münzen-Senke bis Welle B (Packs für Münzen);
+- Offen: Studio-Test (STUDIO-TEST-Marken in PlaytimeService); keine Münzen-Senke bis Welle B (Packs für Münzen; erledigt, siehe Welle B: Packs);
   Auto-Ziehen-Pass im Shop ausblenden, wenn freigeschaltet (`Draw.State.autoOpenUnlocked`); Verkaufspreis im Client noch
   mit Fossil-Zeichen; Gamepass „Doppelte Fossilien“ wirkt nur noch auf Kampf-Fossilien.
+
+## UI-Stil-Runde (Designer-Vorgabe 08.12.2026: „sehr simpel, schön, robloxartig“)
+
+Nur Darstellung, Funktionen und Remotes unverändert. Stil-Regeln: `docs/systeme/Menus.md` Abschnitt 2a.
+- **Zentral:** `UI/Theme.luau` (kräftige Farben, FredokaOne für Titel und Zahlen, Gotham für Text, Text-Outline,
+  Rarity-Rand, -Glow, -Verlauf, Animationswerte), `UI/Kit.luau` (runde Knöpfe mit dickem dunklem Rand, Verlauf und
+  Federn; Fenster mit Titelband, grossem rotem X und Pop-in; neu `Kit.bounce/popIn/shine/pulse/icon/iconButton/statPill/
+  confetti/topInset/outline/gradient`), `Config/UiIcons.luau` (Emoji je Symbol, leere Plätze für Bild-IDs).
+- **Fenster:** Menüs (Shop, Labor, Inventar, Team, Lexikon, Einstellungen, Saison-Pass, Bestenlisten, Handel, Park,
+  Rebirth), HUD neu (Pillen oben inkl. Münzen mit „+X/s“, runde Knöpfe links, Ziehen/Kampf unten, „Rebirth bereit!“
+  leuchtet), Boost-HUD und Spielzeit rechts, Zieh-UI (Portal mit Etappen-Reitern, Enthüllung, Konfetti), Lobby-Schilder
+  (PortalLocks), Kampf-HUD und Ergebnis.
+- **Werkzeug `tools/uiview/`** (Python/Pillow, venv von modelgen): zeichnet die ScreenGuis aus dem nachgebauten Kit vor
+  dem Lobby-Bild der Spawn-Kamera (lobbyview). Aufruf `"$TEMP/modelgen_tools/venv/Scripts/python.exe" -I -B
+  tools/uiview/uiview.py --list | <namen> --device pc|phone|both --out <ordner>`. Angenähert und im Bild beschriftet:
+  Schrift-Ersatz (Arial Rounded statt FredokaOne, Segoe statt Gotham), Windows-Emoji, 3D-Vorschau als Forma-Bild,
+  Animationen als Standbild, Roblox-Leiste und Spielerliste nachgemacht.
+- **Nachgezogen für Welle A:** „Begleiter“ heisst in allen angezeigten Texten „Pets“; Team-Reiter Pets mit „+X Münzen/s“
+  (statt Glück-Bonus), Portal-Fenster ohne Zeile „Begleiter“; HUD-Münzen-Pille (`coins`, schwebende „+N“ bei
+  `coinsDelta`) mit Marke „+X/s“; Verkaufspreis mit 🪙; Shop zeigt Auto-Ziehen „Freigeschaltet“ bei
+  `autoOpenUnlocked`; Text „Doppelte Fossilien“ (nur Kämpfe); Kampf-Ergebnis mit Münzen- und Glück-Kachel;
+  Rebirth-Fenster mit „🪙 X Münzen weg“.
+- Offen: alles ohne Studio-Test (STUDIO-TEST-Marken, Liste in Menus.md Abschnitt 9 Punkt 15). Am PC deckt die
+  Roblox-Spielerliste rechts oben die Besitzer-Marke im Kampf-HUD des Gegners (Spielerliste im Kampf ausblenden oder
+  Spalte tiefer setzen, offen).
+
+## Welle B: Packs (Designer-Entscheid 08.12.2026, Agent B1)
+
+Erste Münzen-Senke. Werte und Begründung `docs/balancing.md` 19, UI-Spec `docs/systeme/Draw.md` 6, Vertrag
+`docs/SCHNITTSTELLEN.md` („Ergänzungen Welle B: Packs“), `OPEN_VALUES.md` („Welle B: Packs“).
+- **7 Münzen-Packs** `CoinPack1`–`CoinPack7` (7'500 bis 20 Mio. Münzen, 3–12 Karten, Glück ×3–×50, Deckel ×1–×5).
+  Pool hängt an der Stufe (Trias I bis Trias III … alle 12 Etappen), NICHT an den eigenen Etappen: Packs sind die
+  Abkürzung, gebremst durch Preis und Münzen-Reset beim Rebirth. Hebel `Packs.requireStageUnlocked` (aus).
+- **3 Spezial-Packs** gegen Fossilien (IDs wie bisher, 250 / 1'200 / 5'000), Etappe frei wählbar (nur offene),
+  neu mit eigenem Deckel ×2 / ×3 / ×5 für Legendär, Mythisch, Secret (`capMultiplier`, löst balancing 15.4 Punkt 1).
+- **Server:** Remote `Draw.GetPacks` (Shop-Liste), `BuyPack(packId, portalId?)`, Kauf unteilbar über
+  `Data.exchange` (`spendCoins` bzw. `spend`). Profil `stats.packsOpened` für die Bestenliste (B2).
+- **Sim** (Kurz, mit Rebirth): Stufe n+1 zur Halbzeit leistbar in Durchgang 1 / 4 / 8 / 10 / 13 / 18 / 24; kaufender
+  Spieler öffnet 51 Packs in 1 Std., 190 in 10 Std.; Pet-Einkommen +4 % bis +18 %, keine Explosion.
+- Offen: Client-Shop (UI-Agent, nach Draw.md 6); Robux-Pack-Bündel nicht gebaut (Entwurf „Pack-Guthaben“,
+  balancing 19.5); Studio-Test (Reveal mit `portal = nil`); Saison-Pass darf nur Spezial-Packs vergeben.
+
+## Welle B: Bestenlisten und Wochen-Champion (Designer-Entscheid 08.12.2026, Agent B2)
+
+Doku `docs/systeme/Leaderboards.md` (Formeln, Wochen-Job, Budget, UI-Spezifikation, Studio-Test), Vertrag
+`docs/SCHNITTSTELLEN.md` („Ergänzungen Welle B: Bestenlisten“), `OPEN_VALUES.md` („Welle B: Bestenlisten“).
+- **9 Listen:** Meiste Siege, Seltenster Dino (neu), Meiste Münzen (neu, je verdient), Beste Siegquote (neu, Promille
+  ab 50 Kämpfen), Meiste Kämpfe (neu), Meiste Packs (neu), Seltenste Sammlung, Höchstes Dino-Level, Meiste Rebirths.
+  Die vier alten bleiben. "Seltenster Dino" = Seltenheit × 100 + Variante × 10 + Hybrid 5, Höchstwert je besessen
+  (`stats.bestRarityScore`, überlebt den Rebirth).
+- **Wochen-Listen:** eigener OrderedDataStore je Liste und Woche (Montag 00:00 UTC), Allzeit-Listen bleiben für die
+  Anzeige. Wochenwert = Zuwachs, Wochen-Höchstwert oder Wochen-Quote (Eintrag `extra.LeaderboardWeek`).
+- **Wochen-Champion:** 15–25 Min. nach Wochenende liest ein Server die Top 3 (+ Gleichstand) und schreibt sie per
+  `UpdateAsync` in `DinoLB_WeeklyWinners_v1` (Wochen-Schlüssel = Sperre, erster Server gewinnt). Lieferung beim
+  Beitritt oder sofort ins Abhol-Fach: zufälliger Legendärer aus allen Welten in Gold, Level 1, Trophäe pro Gewinn,
+  Merker `extra.WeeklyChampion` (genau einmal).
+- **Budget:** 18 Slots pro Spieler, Takt-Deckel 120 Schreibvorgänge/min (43 % bei 50 Spielern), 300 s pro Slot,
+  Merker gesammelt alle 30 s ins Profil, `topCount` 50.
+- **Lobby:** 9 Tafeln in zwei Reihen (5 + 4), Halle 57 Studs breit (vorher 58), ca. 35 hoch.
+- Geändert: `LeaderboardService` (init, Scores, neu Weekly), `Config/Leaderboards`, `Config/Lobby` (Halle),
+  `LobbyService/BoardHall`, `PlaytimeService` (Abhol-Fach-Einträge mit Variante/Champion, `addMailboxEntry`,
+  `notify`), `Data/ProfileOps` (`stats.coinsEarned`), `Data/Migrations` (Abhol-Fach-Felder), `Types/Profile`.
+- Offen: Client-Anzeige Allzeit/Woche und `display`-Texte (UI-Agent, Spezifikation in Leaderboards.md); Studio-Test
+  (Wochen-Abschluss mit zwei Servern, Halle neben der Arena); Rest-Risiko Handel beim "Seltensten Dino".
 
 ## Noch offen (Auswahl, Details in `docs/ABGLEICH.md` Teil C)
 
