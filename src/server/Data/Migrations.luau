@@ -256,6 +256,51 @@ local function sanitize(data: any, notes: { string })
 		end
 		data.mailbox = mailbox
 	end
+
+	-- Rebirth und Welten (Rebirth/Welten 07.12.2026; ältere Profile bekommen beide Felder per reconcile).
+	-- Zahlen klemmen; Welten: nur bekannte IDs ohne Doppelte, Startwelt immer dabei (Config/Worlds.luau,
+	-- per FindFirstChild + pcall wie PlaytimeRewards; fehlt die Config, nur Format prüfen).
+	do
+		local rebirth = data.rebirth
+		rebirth.count = clampInteger(rebirth.count, 0, Config.MaxRebirths, 0)
+		rebirth.lastAt = clampInteger(rebirth.lastAt, 0, Config.MaxSafeInteger, 0)
+		rebirth.spent = clampInteger(rebirth.spent, 0, Config.MaxSafeInteger, 0)
+
+		local worldsConfig: any = nil
+		local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+		local configFolder = if sharedFolder then sharedFolder:FindFirstChild("Config") else nil
+		local worldsModule = if configFolder then configFolder:FindFirstChild("Worlds") else nil
+		if worldsModule ~= nil and worldsModule:IsA("ModuleScript") then
+			local ok, loaded = pcall(require, worldsModule :: ModuleScript)
+			if ok and type(loaded) == "table" and type((loaded :: any).normalize) == "function" then
+				worldsConfig = loaded
+			end
+		end
+
+		local before = data.worlds.unlocked
+		local cleaned: { string } = {}
+		local seen: { [string]: boolean } = {}
+		if type(before) == "table" then
+			for _, id in before do
+				if Util.isIdString(id, Config.MaxIdLength) and not seen[id] and #cleaned < Config.MaxWorlds then
+					seen[id] = true
+					table.insert(cleaned, id)
+				end
+			end
+		end
+		if worldsConfig ~= nil then
+			local ok, normalized = pcall(worldsConfig.normalize, cleaned)
+			if ok and type(normalized) == "table" then
+				cleaned = normalized
+			end
+		elseif not seen[ProfileTypes.DEFAULT_START_WORLD] then
+			table.insert(cleaned, 1, ProfileTypes.DEFAULT_START_WORLD)
+		end
+		if type(before) ~= "table" or #before ~= #cleaned then
+			table.insert(notes, `worlds.unlocked: bereinigt ({#cleaned} offen)`)
+		end
+		data.worlds.unlocked = cleaned
+	end
 end
 
 --[[

@@ -807,6 +807,8 @@ local function getCurrentLuck(player: Player): number
 	if profile then
 		local ok, breakdown = pcall(Luck.compute, {
 			totalWins = profile.battle.luckWins,
+			-- Rebirth 07.12.2026: Faktor und Deckel der aktuellen Stufe
+			rebirths = if type(profile.rebirth) == "table" then profile.rebirth.count else 0,
 			streak = profile.battle.winStreak,
 			-- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
 			hasLuckGamepass = MonetizationService.ownsPass(player, "Luck2x") or hasLuckBoost(player),

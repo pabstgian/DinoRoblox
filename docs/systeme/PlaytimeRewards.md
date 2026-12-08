@@ -35,7 +35,7 @@ Unsichere Stellen sind im Code mit `-- STUDIO-TEST:` markiert. Testliste in Absc
 
 | `kind` | Felder | Wirkung |
 |---|---|---|
-| `Dino` | `rarity` | zufällige Art dieser Seltenheit aus allen Portalen (`Config.Portals`, gefiltert mit `Config.Limited.isAvailable`, plus `Limited.extraPortals`). Gibt es keine Art dieser Seltenheit, nimmt der Server die nächst häufigere. Variante `None`, Level 1, über `Data.addDino` (Lexikon trägt der Spielstand selbst ein; Lexikon- und Bestenlisten-Dienst reagieren auf "dinos"). Zählt **nicht** als Zug (`totalDraws` bleibt) |
+| `Dino` | `rarity` | zufällige Art dieser Seltenheit aus allen für den Spieler offenen Portalen (Welten, seit Rebirth 07.12.2026; `Config.Portals`, gefiltert mit `Config.Limited.isAvailable`, plus `Limited.extraPortals`). Gibt es keine Art dieser Seltenheit, nimmt der Server die nächst häufigere. Variante `None`, Level 1, über `Data.addDino` (Lexikon trägt der Spielstand selbst ein; Lexikon- und Bestenlisten-Dienst reagieren auf "dinos"). Zählt **nicht** als Zug (`totalDraws` bleibt) |
 | `Potion` | `potionId`, `seconds` | `Data.addPotionTime`: sofort aktiv, verlängert einen laufenden Trank |
 | `Currency` | `amount` | `Data.addCurrency` (Fossilien) |
 | `Boost` | `passKey`, `seconds` | Gamepass auf Zeit, siehe Abschnitt 8. Nur `allowedBoostPasses` (`Luck2x`, `FastOpen`) |

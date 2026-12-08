@@ -3,7 +3,7 @@
 	MenuController (Agent 28, Welle 3) – Menüs und gemeinsame UI-Bausteine.
 
 	Baut das HUD (Währung, Glück, Plätze, Knöpfe) und alle Menü-Fenster: Inventar, Team (mit Begleitern), Shop,
-	Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Einstellungen und Park. Das Zieh-Fenster (DrawUIController)
+	Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Einstellungen, Park und Rebirth (07.12.2026). Das Zieh-Fenster (DrawUIController)
 	und die Kampf-Oberfläche (BattleUIController) gehören anderen Controllern; die HUD-Knöpfe rufen sie
 	verzögert und in pcall auf.
 
@@ -22,6 +22,7 @@
 	    "SeasonPass", "Trade", "Lab", "Leaderboards" { board = id? }, "Settings"
 	    "Lexicon"       { category = id? }
 	    "Park"          {} (Liste) oder { slot = slotKey, uid = uid? } (Platz-Auswahl)
+	    "Rebirth"       – (Rebirth-Fenster, 07.12.2026; Remotes Rebirth.*, Effekte in RebirthFx.luau)
 
 	Lobby: Die Zonen Lab, Park, Trade, Shop, Leaderboards, Lexicon und VipLounge werden (verzögert, mit Wiederholung,
 	pcall) bei LobbyController.onZone angemeldet. Docs: docs/systeme/Menus.md.
@@ -39,6 +40,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Kit = require(UIFolder:WaitForChild("Kit") :: ModuleScript)
 local Theme = require(UIFolder:WaitForChild("Theme") :: ModuleScript)
 local TeamSuggest = require(UIFolder:WaitForChild("TeamSuggest") :: ModuleScript) -- Fehler-Runde C (Team-Vorschlag)
+local WorldLock = require(UIFolder:WaitForChild("WorldLock") :: ModuleScript) -- Welten-Sperre (07.12.2026)
 local ConfigModule = require(Shared:WaitForChild("Config") :: ModuleScript)
 local Data = require(Shared:WaitForChild("Data") :: ModuleScript)
 
@@ -51,6 +53,7 @@ local DinoPanel = require(script:WaitForChild("DinoPanel") :: ModuleScript)
 local Actions = require(script:WaitForChild("Actions") :: ModuleScript)
 local Purchase = require(script:WaitForChild("Purchase") :: ModuleScript)
 local Hud = require(script:WaitForChild("Hud") :: ModuleScript)
+local RebirthFx = require(script:WaitForChild("RebirthFx") :: ModuleScript) -- Rebirth/Welten-Effekte (07.12.2026)
 local windowsFolder = script:WaitForChild("Windows")
 
 local MenuController = {}
@@ -82,6 +85,7 @@ local WINDOW_IDS = {
 	"Leaderboards",
 	"Settings",
 	"Park",
+	"Rebirth",
 }
 
 ---------------------------------------------------------------------------
@@ -94,6 +98,7 @@ local failed: { [string]: boolean } = {}
 local started = false
 local localPlayer = Players.LocalPlayer
 local controllerCache: { [string]: any } = {}
+local rebirthFx: any = nil
 
 ---------------------------------------------------------------------------
 -- Andere Controller (verzögert und in pcall)
@@ -295,6 +300,7 @@ local function buildContext()
 		DinoInfo = DinoInfo,
 		DinoPanel = DinoPanel,
 		TeamSuggest = TeamSuggest,
+		WorldLock = WorldLock,
 		Config = {
 			Rarities = ConfigModule.Rarities,
 			Variants = ConfigModule.Variants,
@@ -409,6 +415,45 @@ local function listenGlobal()
 			optionalToast(`Saison-Pass: Stufe {info.tier} erreicht! Hol dir deine Belohnung ab.`, "success", SETTINGS.tierToastSeconds)
 		end
 	end)
+	-- Rebirth und Welten (07.12.2026): Effekte, Meldung, roter Punkt am Menü-Knopf "Rebirth"
+	Remotes.listen("Rebirth", "Done", function(payload)
+		if type(payload) ~= "table" then
+			payload = {}
+		end
+		if rebirthFx then
+			local ok, err = pcall(rebirthFx.rebirthDone, payload)
+			if not ok then
+				warn(`[Menü] Rebirth-Effekt fehlgeschlagen: {err}`)
+				Kit.toast(tostring(payload.title or "Rebirth!"), "success", 5)
+			end
+		else
+			Kit.toast(tostring(payload.title or "Rebirth!"), "success", 5)
+		end
+		task.delay(0.5, function()
+			State.refreshRebirth()
+			State.refreshInventory()
+		end)
+	end)
+	Remotes.listen("Rebirth", "WorldUnlocked", function(payload)
+		if type(payload) ~= "table" then
+			return
+		end
+		local title = if type(payload.title) == "string" and payload.title ~= "" then payload.title else "Neue Welt offen!"
+		local body = if type(payload.body) == "string" then payload.body else ""
+		-- Meldung immer (auch im Kampf: Toasts liegen über allem); Effekt und Sound über RebirthFx
+		Kit.toast(if body ~= "" then `{title} {body}` else title, "success", 6)
+		if rebirthFx then
+			local ok, err = pcall(rebirthFx.worldUnlocked, payload)
+			if not ok then
+				warn(`[Menü] Welten-Effekt fehlgeschlagen: {err}`)
+			end
+		end
+	end)
+	State.on("rebirth", function(state)
+		local can = type(state) == "table" and state.enabled ~= false and state.canRebirth == true
+		MenuController.setBadge("Rebirth", if can then "!" else nil)
+	end)
+
 	State.on("season", function(season)
 		if type(season) ~= "table" then
 			return
@@ -514,6 +559,13 @@ function MenuController:Start()
 		hud = hudOrError
 	else
 		warn(`[Menü] HUD konnte nicht gebaut werden: {hudOrError}`)
+	end
+
+	local okFx, fxOrError = pcall(RebirthFx.new, ctx)
+	if okFx then
+		rebirthFx = fxOrError
+	else
+		warn(`[Menü] Rebirth-Effekte nicht verfügbar: {fxOrError}`)
 	end
 
 	listenGlobal()

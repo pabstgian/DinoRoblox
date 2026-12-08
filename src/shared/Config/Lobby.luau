@@ -194,7 +194,7 @@ Lobby.text = {
 	portalAction = "Karten ziehen",
 	zones = {
 		Battle = { name = "Kampf-Arena", action = "Kämpfen", sub = "1v1 · Freundeskampf · Boss-Raid" },
-		Leaderboards = { name = "Bestenlisten", action = "Ansehen", sub = "Siege · Sammlung · Dino-Level" },
+		Leaderboards = { name = "Bestenlisten", action = "Ansehen", sub = "Siege · Sammlung · Dino-Level · Rebirths" },
 		Lab = { name = "DNA-Labor", action = "Hybride erschaffen", sub = "Zwei Dinos zu einem Hybriden" },
 		Park = { name = "Dino-Park", action = "Park betreten", sub = "Dein eigenes Museum" },
 		Trade = { name = "Handelsplatz", action = "Tauschen", sub = "Dinos mit Spielern tauschen" },
@@ -256,6 +256,7 @@ Lobby.boards = {
 		Wins = rgb(240, 120, 50),
 		Collection = rgb(170, 100, 240),
 		Level = rgb(80, 200, 120),
+		Rebirths = rgb(240, 200, 60), -- Rebirth 07.12.2026
 	} :: { [string]: Color3 },
 	background = rgb(22, 24, 34),
 	rowA = rgb(34, 37, 50),

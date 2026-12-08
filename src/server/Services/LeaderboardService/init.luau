@@ -419,7 +419,8 @@ end
 
 local function onChanged(player: Player, what: string)
 	-- "dinos": Ziehen, Leveln, Labor, Verkauf. "trade": Handel. "battle": Sieg/Niederlage.
-	if what == "dinos" or what == "trade" or what == "battle" then
+	-- "rebirth": Rebirth (07.12.2026, Liste "Rebirths").
+	if what == "dinos" or what == "trade" or what == "battle" or what == "rebirth" then
 		markDirty(player)
 	end
 end

@@ -187,6 +187,15 @@ Alle Änderungen sind im Code mit "Fehler-Runde" kommentiert. Nichts davon ist i
 - **Klick-Sound zentral:** SoundController hängt sich an alle `GuiButton` unter `PlayerGui` (`Config/Sounds.autoClick`, Ausnahme per Attribut `AutoClickSound = false`).
 - **V2:** Dino-ID-Prüfer in `src/server/Main.server.luau`. **V4:** Test-Warteschlange, `Companion.SetAll`, Fantasy-Reste entfernt (`Data/FantasyDinos.luau` gelöscht).
 
+## Rebirth und Welten (Designer-Entscheid 07.12.2026)
+
+Ein Rebirth für das ganze Konto. Die Portale öffnen sich nacheinander über das Welten-Glück: Trias (Start), Jura ab 150, Kreide ab 550, Eiszeit ab 1'100. Gesperrte Portale stehen in der Lobby mit „Ab X Glück“. Rebirth-Bedingungen: Eiszeit offen, Siegglück am Deckel `Luck.capFor(r)`, Preis 5'000 × (1 + 0,1·r) Fossilien. Weg sind alle Dinos (ohne Tresor), Level, `luckWins`, Welten und Serie. Es bleiben Lexikon, Fossilien minus Preis, Trophäen, Gamepässe, Statistiken, Saison-Pass und Briefkasten. Belohnung: Glück-Faktor ×(1 + 0,5·r), Deckel 1'500 × (1 + 0,25·r), Bestenliste „Meiste Rebirths“, Trophäen pro Stufe.
+- Regeln, Ablauf, Datenverlust-Schutz und Studio-Test: `docs/systeme/Rebirth.md`. Werte und Simulation: `docs/balancing.md` 16. Offene Werte: `OPEN_VALUES.md` (Abschnitt Rebirth und Welten). Vertrag: `docs/SCHNITTSTELLEN.md` (Ergänzungen Rebirth).
+- Neu: `Config/Worlds.luau`, `Config/Rebirth.luau`, `RebirthService`, Client `Windows/Rebirth.luau`, `RebirthFx.luau`, `LobbyController/PortalLocks.luau`, `UI/WorldLock.luau`.
+- Geändert: `Luck.luau` (Faktor, `capPerRebirth` 0,25), `ProfileOps.rebirth` / `unlockWorlds` (ein Profil, ein Speichervorgang: atomar), Profilfelder `rebirth` und `worlds` (ohne neue Schema-Version), DrawService und PlaytimeService (nur offene Welten), Bestenliste, Lobby-Bretterwand, Menü, HUD, Zieh-UI, Portal-Fenster.
+- Simulation Kurz: Jura nach 16 Min., Kreide Tag 3, Eiszeit Tag 6, 1. Rebirth Tag 10, 2. Tag 19, 3. Tag 26, 5. Tag 40.
+- Offen: Handel nicht nach Welten gesperrt, Bot-Gegner aus allen Welten, Bestenliste „Sammlung“ fällt nach Rebirth. Nichts in Studio getestet (`-- STUDIO-TEST:`-Stellen).
+
 ## Noch offen (Auswahl, Details in `docs/ABGLEICH.md` Teil C)
 
 - **Studio-Test** von allem (erste Priorität). Danach Handy-Leistung messen.

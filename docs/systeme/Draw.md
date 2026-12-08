@@ -122,7 +122,12 @@ Abfragen 4/s. Jeder Parameter wird geprüft (Typ, gültige ID).
 
 `cooldown` (`values.retryIn`), `inventoryFull` / `partialDraw` (`values.actions = "sell,buySlots"`:
 Buttons «Verkaufen» und «Plätze kaufen» anbieten), `invalidPortal`, `notLoaded`, `noAutoPass`,
-`invalidPack`, `insufficientFunds`, `packFull`, `tooFast`, `failed`. Texte in `Draw.messages`.
+`invalidPack`, `insufficientFunds`, `packFull`, `tooFast`, `failed`, `portalLocked` (Rebirth/Welten 07.12.2026,
+`values.portal`, `values.luck`: Portal noch gesperrt). Texte in `Draw.messages`.
+
+**Welten-Sperre (07.12.2026):** Ziehen, Auto Open und Packs mit Portalwahl gehen nur an offenen Portalen
+(`Config/Worlds.luau`, Profilfeld `worlds.unlocked`). Geprüft vor dem Warten und noch einmal im unteilbaren Teil.
+Packs ohne Portalwahl und Gratis-Packs ziehen nur aus offenen Portalen. Regeln: `docs/systeme/Rebirth.md`.
 
 ### `Announcement`
 
@@ -152,6 +157,11 @@ Buttons «Verkaufen» und «Plätze kaufen» anbieten), `invalidPortal`, `notLoa
   potion, potionActive, potionExpiresAt,   -- ×2 mit Trank (Server-Unixzeit)
   event, activeEvents,                     -- Event-Multiplikator (Haken)
   total, totalText,                        -- Gesamtglück, z. B. "2'022"
+  -- Rebirth 07.12.2026:
+  rebirths, rebirth, rebirthText,          -- Anzahl Rebirths, Faktor F = 1 + 0,5·r (auf Siege und Begleiter)
+  companionsRaw,                           -- Begleiter-Glück vor dem Faktor
+  permanent,                               -- Welten-Glück (ohne Serie, Gamepass, Trank, Event)
+  capReached,                              -- Siegglück am Deckel Luck.capFor(r)
 }
 ```
 
@@ -188,6 +198,9 @@ Million «Mio.», ab einer Milliarde «Mrd.» («1 zu 300'000», «1 zu 1,25 Mio
 | `DrawService.setEventActive(eventId, active)` | Event-Glück an/aus (`Luck.eventMultipliers[eventId]`) |
 | `DrawService.stopAutoOpen(player)`, `isAutoOpenRunning(player)` | Auto Open von aussen stoppen |
 | `DrawService.getDinoName(dinoId)` | Anzeigename (Dino, Hybrid) |
+| `DrawService.isPortalUnlocked(player, portalId)` | Portal für diesen Spieler offen? (Rebirth/Welten) |
+| `DrawService.isDrawing(player)` | `true`, solange ein Zug läuft oder vor höchstens 2 s lief (RebirthService lehnt dann ab) |
+| `DrawService.refreshPlayer(player)` | Glück-Aufschlüsselung neu senden (nach Rebirth) |
 
 ---
 

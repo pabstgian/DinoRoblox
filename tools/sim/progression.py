@@ -23,6 +23,13 @@ Spielertypen: Kurz 30 Min./Tag (Roblox-typisch, Haupttyp), Normal 2 Std./Tag, Ha
 jeweils ohne Käufe und mit Gamepass "2× Glück". Annahmen stehen in ASSUMPTIONS (unten) und
 werden in der Ausgabe mitgedruckt.
 
+Rebirth/Welten (Designer-Entscheid 07.12.2026, Config/Rebirth.luau, Config/Worlds.luau):
+- Welten öffnen sich nacheinander über das Welten-Glück (Basis + Siege + Begleiter, mit Rebirth-Faktor).
+  Gezogen wird nur in offenen Portalen, Geschenke kommen nur aus offenen Portalen. Gilt in ALLEN Läufen.
+- Die Haupttabellen rechnen OHNE Rebirth (Spieler, der nie rebirthet). Der Abschnitt "Rebirth und Welten"
+  rechnet zusätzlich Läufe, in denen der Spieler den Rebirth macht, sobald er möglich ist (simulate(..., rebirth=True)):
+  alle Dinos, Level, Glücks-Siege und Welten zurück, Lexikon bleibt, Preis in Fossilien weg, Faktor und Deckel steigen.
+
 Aufruf (aus dem Projektordner):
     python -I tools/sim/progression.py                 # Tabellen als Markdown auf stdout
     python -I tools/sim/progression.py --write-doc     # ersetzt den Abschnitt in docs/balancing.md
@@ -71,6 +78,10 @@ ASSUMPTIONS = {
     "coarse_step_minutes": 5,
     # Spielzeit-Belohnungen einrechnen (Config/PlaytimeRewards.luau).
     "playtime_rewards": True,
+    # Rebirth-Läufe (07.12.2026): so viele Tage werden gerechnet (keine Hochrechnung danach).
+    "rebirth_horizon_days": 365,
+    # Rebirth-Läufe: der Spieler spart für den nächsten Rebirth; Fusionen nur aus Fossilien über dem Preis.
+    "rebirth_reserve": True,
 }
 
 # (Kürzel, Anzeige, Minuten pro Tag). Der erste Typ ist der Haupttyp (Sensitivität, Ziel-Kurve).
@@ -247,6 +258,52 @@ class Game:
 
         self.balance = cfg["balance"]
 
+        # Rebirth/Welten 07.12.2026 (Config/Luck.luau capPerRebirth, Config/Rebirth.luau, Config/Worlds.luau)
+        self.cap_per_rebirth = max(float(L.get("capPerRebirth") or 0), 0.0)
+        W = cfg.get("worlds") or {}
+        self.worlds_enabled = bool(W.get("enabled"))
+        self.world_order = [p for p in (W.get("order") or []) if p in self.pool] or list(self.portals)
+        self.start_world = W.get("startWorld") or self.world_order[0]
+        th = W.get("thresholds") or {}
+        self.world_threshold = {
+            p: (0.0 if p == self.start_world else float(th.get(p, math.inf))) for p in self.world_order
+        }
+        # Portale ausserhalb der Welten-Reihenfolge sind immer offen (wie Worlds.isUnlocked).
+        self.always_open = [p for p in self.portals if p not in self.world_order]
+        RB = cfg.get("rebirth") or {}
+        self.rebirth_enabled = bool(RB.get("enabled"))
+        self.rebirth_factor_per = max(float(RB.get("luckFactorPerRebirth") or 0), 0.0)
+        self.required_world = RB.get("requiredWorld") or None
+        self.rebirth_max = int(RB.get("maxCount") or 0)
+        self.rebirth_price_cfg = RB.get("price") or {"base": 0, "linear": 0, "growth": 1, "roundTo": 1, "max": 0}
+
+    # --- Rebirth und Welten (07.12.2026) ---------------------------------------
+    def cap_for(self, rebirths: int) -> float:
+        """Wie Luck.capFor."""
+        return self.max_earned * (1 + self.cap_per_rebirth * rebirths)
+
+    def rebirth_factor(self, rebirths: int) -> float:
+        """Wie Rebirth.getLuckFactor."""
+        return 1 + self.rebirth_factor_per * rebirths
+
+    def rebirth_price(self, rebirths: int) -> float:
+        """Wie Rebirth.getPrice."""
+        p = self.rebirth_price_cfg
+        value = p["base"] * (1 + p["linear"] * rebirths) * p["growth"] ** rebirths
+        step = max(int(p["roundTo"]), 1)
+        value = math.floor(value / step + 0.5) * step
+        return min(max(value, 0), p["max"])
+
+    def wins_for_cap(self, rebirths: int) -> int:
+        """Wie Luck.winsForCap."""
+        per_win = self.luck_per_win * self.rebirth_factor(rebirths)
+        return math.ceil(self.cap_for(rebirths) / per_win - 1e-9) if per_win > 0 else 10**9
+
+    def start_unlocked(self) -> list:
+        if not self.worlds_enabled:
+            return list(self.portals)
+        return [self.start_world] + list(self.always_open)
+
     # --- Glück --------------------------------------------------------------
     def probabilities(self, luck: float) -> dict:
         """Wie Luck.rarityProbabilities (Pack-Faktor schon in `luck`)."""
@@ -387,9 +444,16 @@ class Result:
         self.hybrid_by_rarity_when = {}  # Seltenheit (seltenerer Elternteil) -> (Tag, Stunden) erster Hybrid dieser Stufe
         self.gifts_per_day = {}
         self.fusions = {}
+        # Rebirth/Welten 07.12.2026
+        self.world_when = {}  # (Durchgang, Portal) -> (Kalendertag, Spielstunden seit Durchgangsbeginn)
+        self.rebirth_when = {}  # n -> (Kalendertag, Spielstunden gesamt) des n-ten Rebirths
+        self.rebirth_price = {}  # n -> bezahlter Preis
+        self.pass_first = {}  # (Durchgang, Seltenheit) -> (Kalendertag, Spielstunden seit Durchgangsbeginn)
+        self.rebirth_count = {}  # Tag -> Anzahl Rebirths
 
 
-def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Result:
+def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict, rebirth: bool = False) -> Result:
+    """rebirth=True: Rebirth, sobald möglich (Rebirth/Welten 07.12.2026). Sonst nie (Haupttabellen)."""
     res = Result()
     w = a["win_rate"]
     s_draw = a["draw_share"]
@@ -433,6 +497,16 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
     season_tier_claimed = 0
     play_hours = 0.0
     companion_luck = 0.0
+    # Rebirth/Welten 07.12.2026
+    lam_off = {d: 0.0 for d in game.dino_ids}  # Exemplare früherer Durchgänge (zählen nur fürs Lexikon)
+    fused_off = {hid: 0.0 for hid, _, _ in game.hybrids}
+    rebirths = 0
+    unlocked = game.start_unlocked()
+    pass_idx = 1
+    pass_start_hours = 0.0
+    pass_hazard = {r: 0.0 for r in game.rarities}
+    fine_until = a["fine_days"]
+    res.world_when[(1, game.start_world)] = (0.0, 0.0)
     LN2 = math.log(2)
     packs = list(game.eco["packs"])
     hyb_by_cost = sorted(game.hybrids, key=lambda h: game.hybrid_cost[h[0]])
@@ -461,12 +535,24 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
         return out
 
     def record_lexicon(day: int):
-        species = sum(1 - math.exp(-l) for l in lam.values())
-        slots = sum(1 - math.exp(-l * q) for l in lam.values() for q in game.variant_q.values())
+        # Lexikon zählt auch Dinos früherer Durchgänge (Rebirth löscht das Lexikon nicht).
+        ever = {d: lam[d] + lam_off[d] for d in lam}
+        species = sum(1 - math.exp(-l) for l in ever.values())
+        slots = sum(1 - math.exp(-l * q) for l in ever.values() for q in game.variant_q.values())
         by_rarity = {r: 0.0 for r in game.rarities}
-        for d, l in lam.items():
+        for d, l in ever.items():
             by_rarity[game.dino_rarity[d]] += 1 - math.exp(-l)
-        res.lexicon[day] = {"species": species, "slots": slots, "hybrids": sum(fused.values()), "by_rarity": by_rarity}
+        hybrids = sum(fused.values()) + sum(fused_off.values())
+        res.lexicon[day] = {"species": species, "slots": slots, "hybrids": hybrids, "by_rarity": by_rarity}
+
+    def open_pool(rarity: str) -> list:
+        """Arten dieser Seltenheit in den offenen Portalen (ohne Doppelte)."""
+        seen = []
+        for pid in unlocked:
+            for d in game.pool[pid][rarity]:
+                if d not in seen:
+                    seen.append(d)
+        return seen
 
     def allocate(cards_by_rarity: dict):
         """Gezogene Karten eines Blocks gehen an das Portal mit den meisten neuen Arten pro Zug."""
@@ -474,7 +560,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
         if total <= 0:
             return
         best, best_val = None, -1.0
-        for pid in game.portals:
+        for pid in unlocked:  # Rebirth/Welten 07.12.2026: nur offene Portale
             val = 0.0
             for r in game.rarities:
                 ids = game.pool[pid][r]
@@ -497,11 +583,11 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
 
     def update_dup_share():
         for r in game.rarities:
-            ids = game.pool_all[r]
+            ids = open_pool(r)
             dup_share[r] = 1 - sum(math.exp(-lam[d]) for d in ids) / len(ids) if ids else 1.0
 
     def gift(rarity: str):
-        ids = game.pool_all.get(rarity) or []
+        ids = open_pool(rarity)  # PlaytimeService: nur Arten aus offenen Welten
         if ids:
             for d in ids:
                 lam[d] += 1 / len(ids)
@@ -515,7 +601,10 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
             if room <= 1e-9:
                 continue
             cost = game.hybrid_cost[hid]
-            can = room if cost <= 0 else min(room, fossils / cost)
+            # Rebirth-Läufe: Fossilien bis zum nächsten Rebirth-Preis sind reserviert.
+            reserve = game.rebirth_price(rebirths) if rebirth and a["rebirth_reserve"] and game.rebirth_enabled else 0.0
+            budget = max(fossils - reserve, 0.0)
+            can = room if cost <= 0 else min(room, budget / cost)
             if can > 0:
                 fused[hid] += can
                 spent += can * cost
@@ -530,8 +619,8 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
                     res.hybrid_by_rarity_when[rr] = (day, hours)
         return spent
 
-    horizon = a["horizon_days"]
-    last_day = a["extrapolate_days"]
+    horizon = a["rebirth_horizon_days"] if rebirth else a["horizon_days"]
+    last_day = horizon if rebirth else a["extrapolate_days"]
     day = 0
     day_hazard = {r: 0.0 for r in game.rarities}
     day_vhazard = {v: 0.0 for v in vhazard}
@@ -558,10 +647,11 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
                 break
             continue
 
-        step = 1.0 if day <= a["fine_days"] else float(a["coarse_step_minutes"])
+        # Rebirth: der Tag nach einem Rebirth wieder in 1-Minuten-Schritten (fine_until).
+        step = 1.0 if day <= fine_until else float(a["coarse_step_minutes"])
         n_steps = max(1, math.ceil(minutes_per_day / step))
         # Blöcke für die Portalwahl/Begleiter/Fusion: an den ersten Tagen jeder Schritt, sonst etwa 8 pro Tag.
-        chunk_every = 1 if day <= a["fine_days"] else max(1, n_steps // 8)
+        chunk_every = 1 if day <= fine_until else max(1, n_steps // 8)
         chunk_cards = {r: 0.0 for r in game.rarities}
         day_hazard = {r: 0.0 for r in game.rarities}
         day_vhazard = {v: 0.0 for v in vhazard}
@@ -587,8 +677,11 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
             wins = battles * w
             cards = dt * s_draw * 60 * ((1 - fc) / sec_per_card + fc / sec_per_card_fast)
 
-            earned = min((luck_wins + wins / 2) * game.luck_per_win, game.max_earned)
-            additive = game.base_luck + earned + companion_luck
+            # Rebirth 07.12.2026: Faktor F auf Siege und Begleiter, Deckel Luck.capFor(r)
+            factor = game.rebirth_factor(rebirths)
+            cap_now = game.cap_for(rebirths)
+            earned = min((luck_wins + wins / 2) * game.luck_per_win * factor, cap_now)
+            additive = game.base_luck + earned + companion_luck * factor
             probs = {r: 0.0 for r in game.rarities}
             for potion_on, wp in ((False, 1 - pc), (True, pc)):
                 for boost_on, wb in ((False, 1 - lc), (True, lc)):
@@ -610,6 +703,17 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
                     frac = (LN2 - before) / (hazard[r] - before)
                     res.first_day[r] = day - 1 + (t0 + frac * dt) / minutes_per_day
                     res.first_hours[r] = now_hours + frac * dt / 60
+            # Erste Karte je Durchgang (Rebirth 07.12.2026), Spielzeit ab Durchgangsbeginn
+            for r in game.rarities:
+                before = pass_hazard[r]
+                add = cards * probs[r]
+                pass_hazard[r] += add
+                if (pass_idx, r) not in res.pass_first and pass_hazard[r] >= LN2 and add > 0:
+                    frac = (LN2 - before) / (pass_hazard[r] - before)
+                    res.pass_first[(pass_idx, r)] = (
+                        day - 1 + (t0 + frac * dt) / minutes_per_day,
+                        now_hours + frac * dt / 60 - pass_start_hours,
+                    )
             for v in vhazard:
                 before = vhazard[v]
                 add = cards * game.variant_q[v]
@@ -626,7 +730,7 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
             battles_today += battles
             end_hours = play_hours + t1 / 60
             end_day = day - 1 + t1 / minutes_per_day
-            if luck_wins * game.luck_per_win >= game.max_earned and math.isinf(res.luck_cap_when[0]):
+            if rebirths == 0 and luck_wins * game.luck_per_win * factor >= cap_now and math.isinf(res.luck_cap_when[0]):
                 res.luck_cap_when = (end_day, end_hours)
 
             # Fossilien
@@ -665,6 +769,49 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
                     res.companion_cap_day = end_day
                 inc["fusion"] -= try_fusion(end_day, end_hours)
 
+            # Welten (Rebirth/Welten 07.12.2026): nacheinander über das Welten-Glück (ohne Serie/Trank/Gamepass)
+            if game.worlds_enabled:
+                world_luck = (
+                    game.base_luck + min(luck_wins * game.luck_per_win * factor, cap_now) + companion_luck * factor
+                )
+                for wid in game.world_order:
+                    if wid in unlocked:
+                        continue
+                    if world_luck >= game.world_threshold[wid]:
+                        unlocked.append(wid)
+                        res.world_when[(pass_idx, wid)] = (end_day, end_hours - pass_start_hours)
+                        update_dup_share()
+                    else:
+                        break
+
+            # Rebirth, sobald möglich (nur Rebirth-Läufe)
+            if rebirth and game.rebirth_enabled and rebirths < game.rebirth_max:
+                price = game.rebirth_price(rebirths)
+                world_ok = (not game.worlds_enabled) or (not game.required_world) or game.required_world in unlocked
+                cap_ok = luck_wins * game.luck_per_win * factor >= cap_now - 1e-9
+                if world_ok and cap_ok and fossils >= price:
+                    fossils -= price
+                    rebirths += 1
+                    res.rebirth_when[rebirths] = (end_day, end_hours)
+                    res.rebirth_price[rebirths] = price
+                    for d in lam:
+                        lam_off[d] += lam[d]
+                        lam[d] = 0.0
+                    for hid in fused:
+                        fused_off[hid] += fused[hid]
+                        fused[hid] = 0.0
+                    luck_wins = 0.0
+                    total_xp = 0.0
+                    companion_luck = 0.0
+                    unlocked = game.start_unlocked()
+                    pass_idx += 1
+                    pass_start_hours = end_hours
+                    pass_hazard = {r: 0.0 for r in game.rarities}
+                    res.world_when[(pass_idx, game.start_world)] = (end_day, 0.0)
+                    fine_until = day + 1
+                    chunk_cards = {r: 0.0 for r in game.rarities}
+                    update_dup_share()
+
         play_hours += minutes_per_day / 60
 
         # Saison-Pass (Gratis-Spur), einmal pro Tag
@@ -697,7 +844,11 @@ def simulate(game: Game, minutes_per_day: float, luck_pass: bool, a: dict) -> Re
             record_lexicon(day)
             res.balance[day] = fossils
         if day in REPORT_DAYS + (365,):
-            res.luck[day] = (game.base_luck + min(luck_wins * game.luck_per_win, game.max_earned) + companion_luck) * base_mult
+            f_now = game.rebirth_factor(rebirths)
+            res.luck[day] = (
+                game.base_luck + min(luck_wins * game.luck_per_win * f_now, game.cap_for(rebirths)) + companion_luck * f_now
+            ) * base_mult
+            res.rebirth_count[day] = rebirths
         for rd in REPORT_DAYS + (365,):
             if day == rd:
                 for r in game.rarities:
@@ -764,6 +915,8 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
             runs.append((label, short, minutes, luck_pass, simulate(game, minutes, luck_pass, a)))
     base_runs = [r for r in runs if not r[3]]
     main = base_runs[0]
+    # Rebirth/Welten 07.12.2026: zusätzliche Läufe mit Rebirth, sobald möglich (ohne Käufe)
+    rb_runs = [(short, minutes, simulate(game, minutes, False, a, rebirth=True)) for short, _, minutes in PLAYERS]
 
     out: list[str] = []
     w = out.append
@@ -809,6 +962,13 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
         "- Deterministisch, ohne Würfeln: Erwartungswerte (Poisson). „Erste Karte“ = Median, also der Zeitpunkt, an dem die Hälfte "
         "der Spieler dieses Typs mindestens eine gezogen hat. Zeiten = reine Spielzeit, Kalendertag in Klammern. Tage über 1 Jahr sind hochgerechnet."
     )
+    if game.worlds_enabled:
+        ths = ", ".join(f"{p} ab {fmt_int(game.world_threshold[p])}" for p in game.world_order)
+        w(
+            f"- Welten (`Config/Worlds.luau`): nacheinander über das Welten-Glück (Basis + Siege + Begleiter, mit Rebirth-Faktor; ohne Serie, "
+            f"Trank und Gamepass): {ths}. Gezogen wird im besten offenen Portal, Geschenke kommen aus offenen Portalen. "
+            "Alle Tabellen ausser „Rebirth und Welten“ rechnen OHNE Rebirth (Spieler, der nie rebirthet)."
+        )
     w("")
 
     # 0. Ziel-Kurve
@@ -836,11 +996,24 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
         (f"Glück-Deckel {fmt_int(game.max_earned)}", "1–2 Wochen", lambda res: when_tuple(res.luck_cap_when)),
         ("erster Hybrid", "1.–2. Sitzung", lambda res: when_tuple(res.hybrid_first_when)),
     ]
+    if game.worlds_enabled:
+        world_targets = {"Jura": "nach ca. der 1. Sitzung", "Kreide": "Tag 2–3", "Eiszeit": "Tag 5–7"}
+        for wid in game.world_order[1:]:
+            rows.append(
+                (
+                    f"{wid} offen ({fmt_int(game.world_threshold[wid])} Glück)",
+                    world_targets.get(wid, "–"),
+                    (lambda p: lambda res: when_tuple(res.world_when.get((1, p), (math.inf, math.inf))))(wid),
+                )
+            )
     for pack in game.eco["packs"]:
         target = {"SmallPack": "nach 1–2 Sitzungen", "MegaPack": "ca. 1 Woche"}.get(pack["id"], "–")
         rows.append((f"{pack['displayName']} ({fmt_int(pack['priceCurrency'])}) leistbar", target, (lambda pid: lambda res: when_tuple(res.gross_when.get(pid, (math.inf, math.inf))))(pack["id"])))
     for name, target, fn in rows:
         w(f"| {name} | {target} | " + " | ".join(fn(res) for _, _, _, _, res in base_runs) + " |")
+    if game.rebirth_enabled:
+        cells = [when_tuple(rr.rebirth_when.get(1, (math.inf, math.inf))) for _, _, rr in rb_runs]
+        w(f"| erster Rebirth (Rebirth-Lauf) | 1–2 Wochen | " + " | ".join(cells) + " |")
     first_win, first_loss = r0.first_battle_levels
     w("")
     w(
@@ -998,6 +1171,81 @@ def build_report(cfg: dict, a: dict, companion_cap: float | None) -> str:
             + f" | {fmt_num(comp, 1)} ({fmt_num(raw, 1)}) | {when_tuple(res.luck_cap_when)} |"
         )
     w("")
+
+    # 5b. Rebirth und Welten (07.12.2026)
+    if game.rebirth_enabled:
+        w("### Rebirth und Welten")
+        w("")
+        w(
+            "Rebirth-Läufe: Der Spieler macht den Rebirth, sobald das Eiszeit-Portal offen, der Glück-Deckel der Stufe erreicht und der Preis "
+            "bezahlbar ist. Danach sind alle Dinos, Level, Glücks-Siege und Welten weg; das Lexikon bleibt. Vor dem Rebirth spart er: Fusionen nur "
+            "aus Fossilien über dem nächsten Preis. Ohne Käufe. Zeiten in einem Durchgang = Spielzeit ab Beginn des Durchgangs, Kalendertag in Klammern."
+        )
+        w("")
+        w("| Rebirths | Faktor | Glück-Deckel | Siege bis Deckel | Preis (Fossilien) |")
+        w("|---|---|---|---|---|")
+        for n in (0, 1, 2, 3, 4, 5, 10, 20):
+            w(
+                f"| {n} | ×{fmt_num(game.rebirth_factor(n), 1)} | {fmt_int(game.cap_for(n))} | {game.wins_for_cap(n)} | "
+                f"{fmt_int(game.rebirth_price(n))} |"
+            )
+        w("")
+
+        def rb_day(res, n):
+            t = res.rebirth_when.get(n)
+            return fmt_when(t[0], t[1]) if t else "nach Tag " + fmt_int(a["rebirth_horizon_days"])
+
+        w("| Spielertyp | 1. Rebirth | 2. Rebirth | 3. Rebirth | 5. Rebirth | Dauer Durchgang 1 / 2 / 3 / 5 (Tage) | Rebirths bis Tag 30 / 90 / 365 | Fossilien Tag 90 mit / ohne Rebirth |")
+        w("|---|---|---|---|---|---|---|---|")
+        for (short, minutes, rr), base in zip(rb_runs, base_runs):
+            rw = rr.rebirth_when
+            def span(n):
+                if n not in rw:
+                    return "–"
+                prev = rw[n - 1][0] if n > 1 else 0.0
+                return fmt_num(rw[n][0] - prev, 1)
+            counts = " / ".join(str(rr.rebirth_count.get(d, 0)) for d in (30, 90, 365))
+            w(
+                f"| {short} | {rb_day(rr, 1)} | {rb_day(rr, 2)} | {rb_day(rr, 3)} | {rb_day(rr, 5)} | "
+                f"{span(1)} / {span(2)} / {span(3)} / {span(5)} | {counts} | {fmt_int(rr.balance[90])} / {fmt_int(base[4].balance[90])} |"
+            )
+        w("")
+        w("Welten-Öffnung je Durchgang (Spielzeit ab Durchgangsbeginn, Kalendertag):")
+        w("")
+        later = game.world_order[1:]
+        w("| Spielertyp | Durchgang | " + " | ".join(later) + " |")
+        w("|---|---|" + "---|" * len(later))
+        for short, minutes, rr in rb_runs:
+            for p in (1, 2, 3, 5):
+                if (p, game.start_world) not in rr.world_when:
+                    continue
+                cells = []
+                for wid in later:
+                    t = rr.world_when.get((p, wid))
+                    cells.append(fmt_when(t[0], t[1]) if t else "–")
+                w(f"| {short} | {p} | " + " | ".join(cells) + " |")
+        w("")
+        w(
+            "Erste gezogene Karte im Durchgang (Median, Spielzeit ab Durchgangsbeginn). „–“ = im Durchgang nicht erreicht (der nächste Rebirth "
+            "kommt vorher). Letzte Spalte: erstes Secret überhaupt mit Rebirth-Lauf (Spielzeit seit Spielbeginn) gegen den Lauf ohne Rebirth."
+        )
+        w("")
+        w("| Spielertyp | Durchgang | Legendär | Mythisch | Secret | Durchgang dauert | erstes Secret mit / ohne Rebirth |")
+        w("|---|---|---|---|---|---|---|")
+        for (short, minutes, rr), base in zip(rb_runs, base_runs):
+            for p in (1, 3):
+                if (p, game.start_world) not in rr.world_when:
+                    continue
+                cells = []
+                for rid in ("Legendary", "Mythic", "Secret"):
+                    t = rr.pass_first.get((p, rid))
+                    cells.append(fmt_when(t[0], t[1]) if t else "–")
+                start = rr.world_when[(p, game.start_world)]
+                end = rr.rebirth_when.get(p)
+                length = fmt_duration_play(end[1] - (rr.rebirth_when[p - 1][1] if p > 1 else 0.0)) if end else "offen"
+                sec = f"{when_rarity(rr, 'Secret')} / {when_rarity(base[4], 'Secret')}" if p == 1 else ""
+                w(f"| {short} | {p} | " + " | ".join(cells) + f" | {length} | {sec} |")
+        w("")
 
     # 6. Packs
     inc30 = r0.income[30]

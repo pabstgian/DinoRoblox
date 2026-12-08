@@ -47,6 +47,11 @@ Keine IDs erfinden: Platzhalter bleiben leer, bis echte, geprüfte Assets da sin
 | `levelUp` | Effekt | Level-Aufstieg (`Leveling.LevelUp`), nur wenn Meldungen an sind (MenuController/init.luau) |
 | `fossilize` | Effekt | Dino fossilisiert (MenuController/Actions.luau) |
 | `sell` | Effekt | Dino verkauft (`Inventory.Notice` "sold"/"soldFree", MenuController/init.luau) |
+| `rebirthOpen` | Effekt | Rebirth-Fenster öffnet (MenuController/Windows/Rebirth.luau), 07.12.2026 |
+| `rebirthCharge` | Effekt | Halten in der Rebirth-Bestätigung beginnt, stoppt beim Loslassen (Windows/Rebirth.luau) |
+| `rebirthDone` | Effekt | Rebirth-Effekt nach `Rebirth.Done` (MenuController/RebirthFx.luau) |
+| `worldUnlock` | Effekt | Banner "Neue Welt offen!" nach `Rebirth.WorldUnlocked` (RebirthFx.luau) |
+| `portalLocked` | Effekt | gesperrtes Portal: Zieh-UI öffnet, Tippen auf die Sperr-Tafel, Notice `portalLocked` (DrawUIController/init.luau) |
 | `hit` | Effekt | normaler Treffer (BattleUIController/init.luau, Ereignis Hit) |
 | `hitSpecial` | Effekt | Spezial-/Super-Einschlag (init.luau, Ereignis Hit) |
 | `ko` | Effekt | Dino K.O. (init.luau) |
@@ -115,7 +120,7 @@ SoundController.getMusic()              -- Schlüssel der laufenden Musik oder n
 
 | Punkt | Wer |
 |---|---|
-| Asset-IDs für alle 35 Plätze (2 Musik, 6 Menü, 14 Kampf, 13 Zieh-UI) | Designer (`Config/Sounds.luau`) |
+| Asset-IDs für alle 42 Plätze (2 Musik, 8 Menü, 5 Rebirth/Welten, 14 Kampf, 13 Zieh-UI) | Designer (`Config/Sounds.luau`) |
 | ~~Regler "Musik" und "Effekte"~~ erledigt (Fehler-Runde C, mit "Gesamt") | – |
 | ~~Klick-Sound ausserhalb von `UI/Kit`~~ erledigt (Fehler-Runde C, `Sounds.autoClick`) | – |
 | Lautstärke dauerhaft speichern (heute nur Sitzung) | später, braucht ein Settings-Remote |
@@ -129,6 +134,8 @@ SoundController.getMusic()              -- Schlüssel der laufenden Musik oder n
 - Secret-Ansage mit laufender Lobby-Musik: Musik stoppt, setzt nach 12 s wieder ein; Kampf in der Stille startet die
   Kampf-Musik sofort.
 - Lautstärken in Studio abhören (Standardwerte sind geschätzt).
+- Rebirth (07.12.2026): `rebirthCharge` sollte etwa `Rebirth.confirm.holdSeconds` (2 s) lang sein; er wird beim
+  Loslassen gestoppt.
 - Fehler-Runde C: Regler im Fenster Einstellungen ziehen, Musik/Effekte ändern sich sofort; auf dem Handy bedienbar.
 - Fehler-Runde C, Klick automatisch: Kampf-UI und Zieh-UI geben einen Klick, Kit-Knöpfe nicht doppelt, Block/Super/
   Kombo-Kreis und Vollbild-Fänger bleiben ohne Klick. Knöpfe, die per `Activated` nichts tun (nur `MouseButton1Click`),

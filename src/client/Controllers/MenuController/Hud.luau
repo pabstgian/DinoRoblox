@@ -2,11 +2,13 @@
 --[[
 	MenuController/Hud.luau – HUD-Leiste (Agent 28).
 
-	Oben Mitte:  [Währung] [Glück] [Dino-Plätze] [Trank-Restzeit, nur wenn aktiv]   (Tippen öffnet Shop / Inventar)
+	Oben Mitte:  [Währung] [Glück] [Dino-Plätze] [Trank-Restzeit, nur wenn aktiv] [Rebirth N · ×F, nur ab 1 Rebirth]
+	             (Tippen öffnet Shop / Inventar / Rebirth-Fenster)
 	Unten Mitte: [Ziehen] [Kampf] [Inventar] [Team] [Shop] [Menü]
 	  Ziehen -> kleines Auswahlfeld mit den Portalen -> DrawUIController.open(portalId)
 	  Kampf  -> BattleUIController.open()
-	  Menü   -> Auswahlfeld mit Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Parks, Einstellungen
+	  Menü   -> Auswahlfeld mit Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Parks, Rebirth, Einstellungen
+	  Gesperrte Portale (Spieler-Attribut WorldsUnlocked, UI/WorldLock.luau) stehen im Auswahlfeld mit "Ab X Glück".
 
 	Alle Zahlen kommen aus State (Server-Schnappschüsse). Das HUD verschwindet im Kampf (Spieler-Attribut "InBattle",
 	das der BattleService setzt). Tastenkürzel am PC siehe SETTINGS.keys (nicht, solange ein Textfeld Fokus hat).
@@ -17,7 +19,13 @@
 ]]
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+
+local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
+local RebirthConfig = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
+local LuckConfig = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
+local WorldLock = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
 
 -- Offene Werte (Standard, leicht änderbar)
 local SETTINGS = {
@@ -60,6 +68,7 @@ local MENU_ENTRIES = {
 	{ id = "Lexicon", text = "Lexikon" },
 	{ id = "Leaderboards", text = "Bestenlisten" },
 	{ id = "Park", text = "Parks" },
+	{ id = "Rebirth", text = "Rebirth" },
 	{ id = "Settings", text = "Einstellungen" },
 }
 
@@ -176,6 +185,12 @@ function Hud.new(ctx)
 		ctx.open("Shop", { tab = "luck" })
 	end)
 	potionPill.Visible = false
+	-- Rebirth (07.12.2026): "Rebirth 2 · ×2", nur ab 1 Rebirth. Liest die Spieler-Attribute Rebirths/RebirthFactor.
+	-- STUDIO-TEST: Handy quer mit Trank UND Rebirth (5 Marken oben): passt die Leiste noch neben die Roblox-Knöpfe?
+	local rebirthPill, rebirthLabel = makePill("Rebirth", 5, Theme.colors.accent, function()
+		ctx.open("Rebirth")
+	end)
+	rebirthPill.Visible = false
 	currencyLabel.Text = "– Fossilien"
 	luckLabel.Text = "Glück –"
 	slotsLabel.Text = "– Dinos"
@@ -184,6 +199,7 @@ function Hud.new(ctx)
 	Kit.tooltip(luckPill, "Dein Glück beim Ziehen. Es erhöht nur die Chance auf seltene Dinos.")
 	Kit.tooltip(slotsPill, "Belegte und freie Plätze im Inventar.")
 	Kit.tooltip(potionPill, "Restzeit des Glückstranks.")
+	Kit.tooltip(rebirthPill, "Deine Rebirths und der Rebirth-Faktor auf Glück aus Siegen und Begleitern. Tippen öffnet das Rebirth-Fenster.")
 
 	local function refreshCurrency()
 		local amount, name = State.getCurrency()
@@ -233,6 +249,23 @@ function Hud.new(ctx)
 				task.wait(1)
 			end
 		end)
+	end
+
+	local function refreshRebirth()
+		local count = localPlayer:GetAttribute("Rebirths")
+		if type(count) ~= "number" or count < 1 then
+			rebirthPill.Visible = false
+			return
+		end
+		local factor = localPlayer:GetAttribute("RebirthFactor")
+		if type(factor) ~= "number" then
+			factor = RebirthConfig.getLuckFactor(count)
+		end
+		rebirthLabel.Text = RebirthConfig.fill(RebirthConfig.texts.hudLabel, {
+			count = LuckConfig.formatInteger(count),
+			factor = LuckConfig.formatMultiplier(factor),
+		})
+		rebirthPill.Visible = true
 	end
 
 	local function refreshLuck()
@@ -349,7 +382,15 @@ function Hud.new(ctx)
 		elseif button.action == "draw" then
 			local entries = {}
 			for _, portal in ctx.Config.Portals.list do
-				table.insert(entries, { id = portal.id, text = portal.displayName or portal.id })
+				-- Gesperrte Welt: sichtbar, aber mit Schwelle (das Portal-Fenster zeigt die Sperre ausführlich)
+				local locked = WorldLock.isLocked(portal.id)
+				table.insert(entries, {
+					id = portal.id,
+					text = if locked
+						then `{portal.displayName or portal.id} · {WorldLock.lockedShort(portal.id)}`
+						else portal.displayName or portal.id,
+					style = if locked then "ghost" else nil,
+				})
 			end
 			if #entries == 1 then
 				ctx.closeAll()
@@ -449,9 +490,12 @@ function Hud.new(ctx)
 	end)
 	State.on("luck", refreshLuck)
 	State.on("monetization", refreshPotion)
+	localPlayer:GetAttributeChangedSignal("Rebirths"):Connect(refreshRebirth)
+	localPlayer:GetAttributeChangedSignal("RebirthFactor"):Connect(refreshRebirth)
 	refreshCurrency()
 	refreshSlots()
 	refreshLuck()
+	refreshRebirth()
 
 	-- Kampf: HUD weg, Fenster zu
 	if SETTINGS.hideInBattle then

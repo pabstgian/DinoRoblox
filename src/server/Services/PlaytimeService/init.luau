@@ -14,7 +14,8 @@
 	  (profile.mailbox). Dinos, die wegen vollem Inventar nicht passen, ebenso. Gleichartige Einträge werden
 	  zusammengelegt (Dino je Seltenheit, Trank je ID, Boost je Gamepass, Währung). Das Abhol-Fach wird beim
 	  Beitritt und bei jedem Abholen ausgeliefert, soweit Platz ist.
-	- Belohnungsarten: "Dino" (zufällige Art der Seltenheit aus allen Portalen, Variante None, Level 1, über
+	- Belohnungsarten: "Dino" (zufällige Art der Seltenheit aus den OFFENEN Welten des Spielers (Rebirth/Welten
+	  07.12.2026, Config/Worlds.luau; die Art wird erst bei der Auslieferung gewählt), Variante None, Level 1, über
 	  Data.addDino: Lexikon trägt der Spielstand selbst ein, Bestenlisten/Lexikon reagieren auf "dinos"),
 	  "Potion" (Data.addPotionTime, sofort aktiv), "Currency" (Data.addCurrency), "Boost" (Gamepass AUF ZEIT:
 	  Trank-Eintrag boostPotionPrefix .. passKey; DrawService wertet ihn wie den Gamepass).
@@ -44,6 +45,8 @@ local Config: any = require(ConfigFolder :: ModuleScript)
 -- Nicht in Config/init.luau eingetragen (Ordnerregel): direkt laden.
 local PlaytimeRewards: any = require(ConfigFolder:WaitForChild("PlaytimeRewards") :: ModuleScript)
 local Limited: any = require(ConfigFolder:WaitForChild("Limited") :: ModuleScript)
+-- Rebirth/Welten 07.12.2026: Belohnungs-Dinos nur aus den offenen Welten des Spielers.
+local Worlds: any = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
 local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 -- Spielstand-Dienst. Startet sich beim ersten require selbst.
@@ -268,71 +271,97 @@ local function saveSoon(player: Player)
 end
 
 ---------------------------------------------------------------------------
--- Dino-Arten nach Seltenheit (alle Portale, gefiltert nach Config/Limited – wie DrawService)
+-- Dino-Arten nach Portal und Seltenheit (gefiltert nach Config/Limited – wie DrawService).
+-- Rebirth/Welten 07.12.2026: pro Portal getrennt, damit nur Arten aus offenen Welten vergeben werden.
 ---------------------------------------------------------------------------
 
 local rng = Random.new()
-local speciesPool: { [string]: { string } } = {}
+--- speciesPool[portalId][rarityId] = { dinoId, ... }
+local speciesPool: { [string]: { [string]: { string } } } = {}
 local speciesSignature: string? = nil
 
-local function getSpeciesPool(): { [string]: { string } }
+local function getSpeciesPool(): { [string]: { [string]: { string } } }
 	local now = os.time()
 	local signature = Limited.signature(now)
 	if signature == speciesSignature then
 		return speciesPool
 	end
-	local byRarity: { [string]: { string } } = {}
-	local seen: { [string]: boolean } = {}
-	local function add(id: string)
-		if seen[id] then
-			return
-		end
+	local byPortal: { [string]: { [string]: { string } } } = {}
+	local function add(portalId: string, id: string)
 		local rarity = GameData.getRarity(id)
 		if type(rarity) ~= "string" or Rarities.get(rarity) == nil then
 			return
 		end
-		seen[id] = true
+		local byRarity = byPortal[portalId]
+		if byRarity == nil then
+			byRarity = {}
+			byPortal[portalId] = byRarity
+		end
 		local list = byRarity[rarity]
 		if list == nil then
 			list = {}
 			byRarity[rarity] = list
 		end
-		table.insert(list, id)
+		if table.find(list, id) == nil then
+			table.insert(list, id)
+		end
 	end
 	for _, portal in Portals.list do
 		for _, id in portal.dinoIds do
 			if Limited.isAvailable(id, now) then
-				add(id)
+				add(portal.id, id)
 			end
 		end
 	end
 	-- Limitierte Dinos, die in ihrem Zeitraum zusätzlich in einem Portal liegen (wie DrawService.buildPools)
 	for id in Limited.dinos do
-		if #Limited.extraPortals(id, now) > 0 then
-			add(id)
+		for _, portalId in Limited.extraPortals(id, now) do
+			add(portalId, id)
 		end
 	end
-	for _, list in byRarity do
-		table.sort(list)
+	for _, byRarity in byPortal do
+		for _, list in byRarity do
+			table.sort(list)
+		end
 	end
-	speciesPool = byRarity
+	speciesPool = byPortal
 	speciesSignature = signature
-	return byRarity
+	return byPortal
 end
 
---- Zufällige Art der Seltenheit. Hat die Seltenheit keine Art: nächst häufigere Stufe.
+--- Zufällige Art der Seltenheit aus den offenen Welten des Spielers (Rebirth/Welten 07.12.2026).
+--- Hat die Seltenheit dort keine Art: nächst häufigere Stufe.
 --- Rückgabe: (dinoId, tatsächliche Seltenheit) oder (nil, Seltenheit).
-local function pickSpecies(rarityId: string): (string?, string)
+local function pickSpecies(player: Player, rarityId: string): (string?, string)
 	local def = Rarities.get(rarityId)
 	if def == nil then
 		return nil, rarityId
 	end
 	local pool = getSpeciesPool()
+	local profile = Data.getProfile(player)
+	local open: { string } = if profile then Worlds.unlockedInProfile(profile) else { Worlds.startWorld }
+	-- Portale ausserhalb von Worlds.order (z. B. Event-Portal) gelten als offen.
+	for portalId in pool do
+		if Worlds.indexOf(portalId) == nil and table.find(open, portalId) == nil then
+			table.insert(open, portalId)
+		end
+	end
 	for order = def.order, 1, -1 do
 		local id = Rarities.list[order].id
-		local list = pool[id]
-		if list and #list > 0 then
-			return list[rng:NextInteger(1, #list)], id
+		local candidates: { string } = {}
+		for _, portalId in open do
+			local byRarity = pool[portalId]
+			local list = if byRarity then byRarity[id] else nil
+			if list then
+				for _, dinoId in list do
+					if table.find(candidates, dinoId) == nil then
+						table.insert(candidates, dinoId)
+					end
+				end
+			end
+		end
+		if #candidates > 0 then
+			return candidates[rng:NextInteger(1, #candidates)], id
 		end
 	end
 	return nil, rarityId
@@ -445,7 +474,7 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 		end
 		local delivered = 0
 		for _ = 1, count do
-			local dinoId, rarity = pickSpecies(if type(entry.rarity) == "string" then entry.rarity else "Common")
+			local dinoId, rarity = pickSpecies(player, if type(entry.rarity) == "string" then entry.rarity else "Common")
 			if dinoId == nil then
 				warn(`[PlaytimeService] Keine Dino-Art für Seltenheit {tostring(entry.rarity)} – Konfiguration prüfen.`)
 				return delivered, "failed"

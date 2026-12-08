@@ -114,13 +114,25 @@ function Scores.winsValue(profile: any): number
 	return Scores.sanitize(if type(battle) == "table" then battle.wins else 0)
 end
 
---- Alle drei Werte. Schlüssel = Bestenlisten-ID ("Wins", "Collection", "Level").
+--- Rebirth 07.12.2026: Anzahl Rebirths (profile.rebirth.count, Ersatz stats.rebirths).
+function Scores.rebirthsValue(profile: any): number
+	local record = profile.rebirth
+	if type(record) == "table" and type(record.count) == "number" then
+		return Scores.sanitize(record.count)
+	end
+	local stats = profile.stats
+	return Scores.sanitize(if type(stats) == "table" then stats.rebirths else 0)
+end
+
+--- Alle Werte. Schlüssel = Bestenlisten-ID ("Wins", "Collection", "Level", "Rebirths").
+--- Hinweis Rebirth: "Collection" fällt nach einem Rebirth (alle Dinos weg), "Level" bleibt (stats.highestLevel).
 function Scores.compute(profile: any): { [string]: number }
 	local stats = profile.stats
 	return {
 		Wins = Scores.winsValue(profile),
 		Collection = Scores.collectionValue(profile),
 		Level = Scores.sanitize(if type(stats) == "table" then stats.highestLevel else 0),
+		Rebirths = Scores.rebirthsValue(profile),
 	}
 end
 

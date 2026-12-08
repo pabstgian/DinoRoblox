@@ -72,6 +72,8 @@ Das Profil (`Types/Profile.luau`):
 | `pendingTrades` | vom Dienst verwaltet: vorbereitete, noch nicht abgeschlossene Handel |
 | `playtime` | `{ day, seconds, claimed }`: Spielzeit-Belohnungen (neu 07.12.2026, fast-paced). `day` = UTC-Tag (`os.time() // 86400`, 0 = noch nie), `seconds` = aktive Sekunden an diesem Tag, `claimed` = abgeholte Stufen in Minuten. PlaytimeService setzt das Feld bei neuem UTC-Tag zurück. Doku `docs/systeme/PlaytimeRewards.md` |
 | `mailbox` | Abhol-Fach: Liste `{ kind, rarity?, count?, potionId?, passKey?, seconds?, amount? }`, höchstens `PlaytimeRewards.mailboxMax` (50) Einträge. Hält Belohnungen, die nicht sofort ausgeliefert werden konnten (Inventar voll, Tageswechsel). Gleiche Einträge werden zusammengelegt |
+| `rebirth` | `{ count, lastAt, spent }`: Anzahl Rebirths (0–999, `DataConfig.MaxRebirths`), Zeit des letzten Rebirths (Server-Unixzeit), insgesamt bezahlte Fossilien (neu 07.12.2026, ohne neue Schema-Version; `sanitize` klemmt die Werte). Doku `docs/systeme/Rebirth.md` |
+| `worlds` | `{ unlocked = { Portal-ID, ... } }`: offene Welten, Start `{ "Trias" }` (neu 07.12.2026, ohne neue Schema-Version). `sanitize` entfernt unbekannte und doppelte IDs (höchstens `DataConfig.MaxWorlds` = 16) und setzt die Startwelt, falls sie fehlt. Bestehende Profile bekommen beim ersten Laden alle Welten, die ihr Glück schon erreicht (RebirthService, Grund `migration`) |
 | `extra` | Reserve für spätere Systeme (ein Unterschlüssel pro System) |
 
 Zwei Sperren pro Dino, die nichts miteinander zu tun haben:
@@ -418,6 +420,23 @@ Data.addSeasonXp(winner, Config.SeasonPass.xpPerWin)
 Data.recordBattleResult(player, true, { countsForRecord = false, countsForStreak = false })
 ```
 
+### Rebirth und Welten
+
+| Funktion | Zweck |
+|---|---|
+| `rebirth(player, spec)` | Rebirth des ganzen Kontos in einem Schritt, wartet nie. `spec` = `ProfileOps.RebirthSpec` (`expectedCount`, `price`, `minLuckWins`, `requiredWorld?`, `startWorld`, `maxCount`, `trophyId?`, `statKey?`). Rückgabe `(ok, code, result)` mit `result = { count, price, removed, trophyNew }`. Codes: `notLoaded`, `inTrade`, `stale`, `maxReached`, `capNotReached`, `worldLocked`, `insufficientFunds`, `invalidArgument`. |
+| `unlockWorlds(player, ids)` | Welten freischalten (IDs vom Aufrufer geprüft). Rückgabe `(neu, code)`. |
+
+`rebirth` prüft zuerst alles (erwartete Anzahl, Höchstzahl, kein vorbereiteter Handel, kein Dino mit
+`tradeId`, Glücks-Siege, Welt, Fossilien) und ändert erst danach. Bei einem Fehler bleibt das Profil
+unverändert. Gelöscht werden ALLE Dinos (auch `locked`, Hybride, gekaufte), Team, Begleiter,
+Park-Plätze, Favoriten unter `extra.Inventory`, `battle.luckWins`, `battle.winStreak` und die Welten
+(nur noch `startWorld`). Es bleiben Lexikon, Trophäen, Fossil-Trophäen, Statistiken, Saison-Pass,
+Tränke, Plätze, Kampf-Bilanz und der Briefkasten (`mailbox`). Weil das ganze Profil ein Schlüssel ist,
+landet der Rebirth mit dem nächsten `UpdateAsync` vollständig oder gar nicht im DataStore. Der
+RebirthService ruft danach sofort `saveNow` auf. `ProfileChanged` feuert für `dinos`, `team`,
+`companions`, `park`, `battle`, `currency`, `rebirth`, `worlds`, `stats`, `trophies`.
+
 ### Saison-Pass und Tränke
 
 | Funktion | Zweck |
@@ -541,7 +560,7 @@ höchstens 10 s darauf.
 
 Team 3, Begleiter-Slots bis 20, Park 60 Plätze, 12 Dinos pro Handelsseite, 4 ungeklärte Handel pro
 Profil, 50 Dinos pro `addDinos`/`exchange`, 200 gemerkte Belege, Währung bis 10^15, 2'000
-Fossil-Trophäen, 500 Trophäen.
+Fossil-Trophäen, 500 Trophäen, 999 Rebirths (`MaxRebirths`), 16 Welten (`MaxWorlds`).
 
 ---
 
@@ -605,6 +624,8 @@ API-Dienste einschalten. Ohne das läuft der Mock (grosse Warnung im Log).
 | 16 | `schemaVersion` im Datensatz auf 99 setzen | Kick «ältere Spielversion», Datensatz unverändert |
 | 17 | Echter Serverwechsel im veröffentlichten Spiel (Teleport oder neu beitreten) | Sofort der aktuelle Stand |
 | 18 | Profil mit 5'000 Dinos füllen | Speicherdauer und gemessene Grösse prüfen |
+| 19 | Rebirth mit vollem Profil, dann sofort Server stoppen | Nach neuem Beitritt: entweder Rebirth ganz (keine Dinos, `rebirth.count` +1, Preis abgezogen) oder gar nicht, nie halb |
+| 20 | Altes Profil ohne `rebirth`/`worlds` laden | `rebirth.count = 0`, Welten nach erreichtem Glück offen (Meldung „migration“), keine Warnung |
 
 Gezielt beobachten: Verhalten von `UpdateAsync` bei gleichzeitigen Schreibern, und ob Roblox
 Schreibvorgänge auf denselben Schlüssel drosselt (betrifft die Dauer eines Handels).

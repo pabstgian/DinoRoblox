@@ -22,7 +22,7 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Wert | Standard | Datei |
 |---|---|---|
 | Basisglück | 1.0 | `Luck.luau` (`baseLuck`) |
-| Glück pro Sieg | +50, Deckel 1'500 = `Luck.capFor(0)`; pro Rebirth +1'500 (`capPerRebirth` 1, Haken) (fast-paced 07.12.2026, vorher +1 / Deckel 5'000) | `Luck.luau` (`luckPerWin`, `maxEarnedLuck`, `capPerRebirth`, `capFor`) |
+| Glück pro Sieg | +50, Deckel 1'500 = `Luck.capFor(0)`; pro Rebirth +375 (`capPerRebirth` 0.25, Rebirth-System 07.12.2026, vorher 1 als Haken); Siegglück und Begleiter-Glück × Rebirth-Faktor F = 1 + 0,5·r (fast-paced 07.12.2026, vorher +1 / Deckel 5'000) | `Luck.luau` (`luckPerWin`, `maxEarnedLuck`, `capPerRebirth`, `capFor`) |
 | Glückstrank-Faktor | ×2 (30 Min. laut Prompt) | `Luck.luau` (`potion`) |
 | Begleiter-Glück pro Seltenheit | Common 1, Uncommon 2, Rare 5, Epic 15, Legendary 40, Mythic 150, Secret 500 (additiv, × Varianten-Faktor); Summe gedeckelt durch `Companions.maxLuckBonus` = 1'000 (Fehler-Runde 07.12.2026, vorher 10; Slot-Gamepässe brachten kein Glück) | `Luck.luau` (`companionLuck`), `Companions.luau` |
 | Glück-Formel | Chance = Basis × Glück^Exponent, Exponent Uncommon 0.5 / Rare 0.6 / Epic 0.7 / Legendary 1 / Mythic 1 / Secret 1; Deckel je Seltenheit 0.30 / 0.25 / 0.05 / 0.007 / 0.01 / 0.001; Sicherung Nicht-Common-Summe 0.9 (fast-paced 07.12.2026, vorher Exponent 0.72 / 0.8 / 0.7, Deckel Epic 0.10 / Legendary 0.02 / Mythic 0.001 / Secret 0.0001) | `Luck.luau` (`rarityExponent`, `rarityMaxProbability`, `maxNonCommonShare`) |
@@ -177,7 +177,7 @@ Begründungen, Ziel-Kurve und Simulation: `docs/balancing.md` Abschnitt 15 (Simu
 | Chancen-Deckel Episch / Legendär / Mythisch / Secret | 0.10 / 0.02 / 0.001 / 0.0001 | 0.05 / 0.007 / 0.01 / 0.001 | `Luck.luau` (`rarityMaxProbability`) |
 | Glück pro Sieg | 1 | 50 | `Luck.luau` (`luckPerWin`) |
 | Deckel erspieltes Glück (0 Rebirths) | 5'000 | 1'500, gelesen über `Luck.capFor(rebirths)` | `Luck.luau` (`maxEarnedLuck`, `capFor`) |
-| Deckel-Zuwachs pro Rebirth | – | 1 × maxEarnedLuck (Haken, Rebirth-System nicht gebaut) | `Luck.luau` (`capPerRebirth`) |
+| Deckel-Zuwachs pro Rebirth | – | 0.25 × maxEarnedLuck = +375 (Rebirth-System 07.12.2026, vorher Haken 1; mit 0,25 sinken die Siege bis zum Deckel von 30 auf 20 (Grenzwert 15), mit 1 stiegen sie auf 40–60) | `Luck.luau` (`capPerRebirth`) |
 | Varianten-Chancen | 25 / 100 / 400 / 1'500 / 6'000 / 25'000 | 10 / 30 / 100 / 400 / 1'500 / 6'000 | `Variants.luau` (`oneIn`) |
 | XP-Kurve | base 25, growth 0.15, exponent 1.3 | base 10, growth 0.12, exponent 1.34 | `Leveling.luau` (`xpCurve`) |
 | Pack-Preise Klein / Gross / Mega | 600 / 2'500 / 10'000 | 250 / 1'200 / 5'000 | `Economy.luau` (`packs`) |
@@ -196,4 +196,29 @@ Offen (Designer-Entscheid, Details `docs/balancing.md` 15.4):
 |---|---|---|
 | Pack-Karten an den Deckeln | Klein ist pro Fossil am besten (83 / 240 / 500 pro Karte) | so lassen, mehr Karten im Mega-Pack oder eigener Pack-Deckel? |
 | Server-Ansage Legendär (`Rarities.serverAnnouncement`) | an | bei ca. 8 Legendären pro Stunde und Spieler eventuell erst ab Mythisch |
-| Fossilien-Überschuss | Kurz Tag 90 rund 91'000 ohne Käufe | weitere Ausgaben (Rebirth) |
+| ~~Fossilien-Überschuss~~ | ~~Kurz Tag 90 rund 91'000 ohne Käufe~~ | Gelöst durch den Rebirth-Preis: Kurz Tag 90 rund 1'550 mit Rebirths (Abschnitt unten) |
+
+## Rebirth und Welten (Designer-Entscheid 07.12.2026)
+
+Begründungen und Simulation: `docs/balancing.md` Abschnitt 16, Regeln: `docs/systeme/Rebirth.md`. Nichts in Studio getestet.
+
+| Wert | Standard | Schlüssel |
+|---|---|---|
+| Welten-Reihenfolge | Trias, Jura, Kreide, Eiszeit (nacheinander; Start Trias) | `Worlds.luau` (`order`, `startWorld`) |
+| Welten-Schwellen (Welten-Glück) | Jura 150, Kreide 550, Eiszeit 1'100. Sim Kurz: Jura nach 16 Min. (Tag 1), Kreide Tag 3, Eiszeit Tag 6 | `Worlds.luau` (`thresholds`) |
+| Welten-Glück | permanent = 1 + Siegglück (gedeckelt) + Begleiter-Glück × F; ohne Serie, Gamepass, Trank, Event | `Worlds.luau` (`countTemporaryBoosts` false), `Luck.compute(...).permanent` |
+| Prüf-Intervall Freischaltung | 10 s (zusätzlich bei jeder Profil-Änderung, entprellt 0,2 s) | `Worlds.luau` (`checkIntervalSeconds`) |
+| Rebirth-Bedingungen | Eiszeit offen, Siegglück am Deckel `Luck.capFor(r)`, Preis in Fossilien | `Rebirth.luau` (`requiredWorld`), `Luck.isCapReached` |
+| Rebirth-Preis | 5'000 × (1 + 0,1·r), gerundet auf 500: 5'000 / 5'500 / 6'000 / … (r = bisherige Rebirths) | `Rebirth.luau` (`price`) |
+| Rebirth-Faktor | F = 1 + 0,5·r auf Siegglück und Begleiter-Glück | `Rebirth.luau` (`luckFactorPerRebirth`) |
+| Glück-Deckel | 1'500 × (1 + 0,25·r) | `Luck.luau` (`capPerRebirth`) |
+| Höchstzahl Rebirths | 999 | `Rebirth.luau` (`maxCount`), `Data/DataConfig.luau` (`MaxRebirths`) |
+| Trophäen | `Rebirth_<n>` für 1–10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 500, 999 (Stufe 1 „Wiedergeboren“) | `Rebirth.luau` (`trophyCounts`) |
+| Bestätigung | Halten 2 s, Token 30 s gültig, Sperre nach Rebirth 5 s | `Rebirth.luau` (`confirm`) |
+| Bestenliste | „Meiste Rebirths“ (`DinoLB_Rebirths_v1`) | `Leaderboards.luau` |
+
+Offen dazu:
+- Handel ist nicht nach Welten gesperrt: ein Spieler kann einen Eiszeit-Dino vor dem Öffnen der Eiszeit eintauschen.
+- Bot-Gegner im Kampf nutzen weiter alle Welten.
+- Die Bestenliste „Sammlung“ fällt nach einem Rebirth (Dinos weg); Lexikon bleibt.
+- Secret in einem Kurz-Durchgang praktisch nie (Sim); erstes Secret insgesamt rund 33 Spielstunden.

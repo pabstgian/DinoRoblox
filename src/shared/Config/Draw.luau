@@ -83,6 +83,8 @@ Draw.messages = {
 	inventoryFull = "Dein Inventar ist voll! Verkaufe Dinos oder hol dir mehr Plätze.",
 	partialDraw = "Inventar fast voll: nur {drawn} von {wanted} Karten gezogen.",
 	invalidPortal = "Dieses Portal gibt es nicht.",
+	--- Rebirth/Welten 07.12.2026: Portal noch gesperrt (Config/Worlds.luau). {portal} = Name, {luck} = Schwelle.
+	portalLocked = "Das {portal} ist noch gesperrt. Es öffnet sich ab {luck} Glück.",
 	notLoaded = "Dein Spielstand lädt noch. Einen Moment bitte.",
 	noAutoPass = "Für Auto Open brauchst du den Gamepass «Auto Open».",
 	autoStoppedFull = "Auto Open gestoppt: Dein Inventar ist voll.",

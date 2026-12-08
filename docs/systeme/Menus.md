@@ -14,11 +14,13 @@ alles mit Wert (Preise, Besitz, Kosten, Rezepte, Team-Prüfung, Käufe) entschei
 | `src/client/UI/Theme.luau` | Farben (Seltenheit aus `Config.Rarities`, Variante aus `Config.Variants`), Schrift, Abstände, Ecken, Grössen, Ebenen |
 | `src/client/UI/Kit.luau` | Bausteine: Fenster, Knopf, Listen, Raster, Dino-Karte mit 3D-Vorschau, Tooltip, Toast, Dialog |
 | `src/client/UI/TeamSuggest.luau` | Fehler-Runde C: "stärkstes Team" (gemeinsam für Team-Fenster und Tutorial), siehe Abschnitt 5 |
+| `src/client/UI/WorldLock.luau` | Welten-Sperre (07.12.2026): liest die Spieler-Attribute `WorldsUnlocked`/`WorldLuck`, Texte "Ab X Glück" (HUD, Shop, Zieh-UI, Lobby) |
 | `src/client/Controllers/MenuController/init.luau` | Controller: Fenster-Verwaltung, `closeAll`, Lobby-Zonen, Meldungen |
 | `.../Hud.luau` | HUD-Leiste (oben Währung/Glück/Plätze/Trank, unten Knöpfe), Tastenkürzel |
 | `.../State.luau`, `Remotes.luau`, `Util.luau` | Gemeinsamer Zustand (Inventar, Team, Begleiter, Glück, Käufe, Saison, Einstellungen), sicherer Remote-Zugriff, Hilfen |
 | `.../CardGrid.luau`, `DinoInfo.luau`, `DinoPanel.luau`, `Actions.luau`, `Purchase.luau` | Karten-Raster mit Wiederverwendung, Anzeige-Daten, Dino-Detail, Aktionen (Verkaufen u. a.), Kauf mit Chancen-Anzeige |
-| `.../Windows/*.luau` | Inventory, Team (mit Begleitern), Shop, SeasonPass, Trade, Lab, Lexicon, Leaderboards, Settings, Park |
+| `.../Windows/*.luau` | Inventory, Team (mit Begleitern), Shop, SeasonPass, Trade, Lab, Lexicon, Leaderboards, Settings, Park, Rebirth |
+| `.../RebirthFx.luau` | Rebirth-Effekt (ScreenGui `RebirthFx`, DisplayOrder 18) und Banner "Neue Welt offen!" (`WorldUnlockFx`, 17) |
 
 Nicht Teil davon: Zieh-Oberfläche (DrawUIController, Agent 25) und Kampf-Oberfläche (BattleUIController, Agent 26).
 
@@ -72,7 +74,8 @@ Aufruf mit PUNKT: `win.open()`, nicht `win:open()`.** Instanzen von Roblox (`fra
 Fenster layouten dann kompakter.
 
 **DisplayOrder:** Das Menü-ScreenGui `DinoMenus` hat DisplayOrder **10**. Regel für alle ScreenGuis in `src/client`
-(geprüft 07.12.2026): Menüs 10–19 (`DinoMenus` 10, `LobbyNotice` 12), Zieh-UI 20–29 (`DrawPortal` 20 … `DrawHud` 28),
+(geprüft 07.12.2026): Menüs 10–19 (`DinoMenus` 10, `LobbyNotice` 12, Playtime 13, Tutorial 15, `WorldUnlockFx` 17,
+`RebirthFx` 18 aus `Config/Rebirth.luau` `ui`), Zieh-UI 20–29 (`DrawPortal` 20 … `DrawHud` 28),
 Kampf-UI 30–39 (`BattleLobbyUI` 30, `BattleViewUI` 32, `BattlePopupUI` 35). Sonst verdecken die Menüs sie. `IgnoreGuiInset` bleibt false (die Roblox-Leiste oben wird nie überdeckt).
 Ausnahme Meldungen (Fehler-Runde B, 07.12.2026): `Kit.toast` liegt im eigenen ScreenGui `DinoToasts` mit DisplayOrder
 **100** (`Theme.toastDisplayOrder`), also über Zieh- und Kampf-UI. Die Ebene `Kit.getLayer("toasts")` gehört zu diesem
@@ -107,6 +110,7 @@ Fenster-IDs und `args`:
 | `Leaderboards` | `{ board = id? }` |
 | `Lexicon` | `{ category = id? }` |
 | `Park` | `{}` (Liste) oder `{ slot = slotKey, uid = uid? }` (Platz-Auswahl) |
+| `Rebirth` | – (07.12.2026, Abschnitt 5a) |
 
 Fenster werden erst beim ersten Öffnen gebaut (Ausnahme: `Trade` kurz nach dem Start, damit Handelsanfragen sofort erscheinen).
 Scheitert der Bau eines Fensters, kommt eine Meldung "Dieses Fenster ist gerade nicht verfügbar", der Rest läuft weiter.
@@ -131,10 +135,12 @@ Am eigenen Park-Sockel löst `ParkController.SlotSelected(slotKey, uid?)` die Pl
 
 ## 4. HUD
 
-Oben Mitte: Zweitwährung (Tippen: Shop, Reiter Fossilien), Glück (`Draw.GetLuck.totalText`), Inventar-Plätze (rot, wenn voll), Trank-Restzeit (nur wenn aktiv).
-Unten Mitte: **Ziehen** (Auswahlfeld mit den Portalen, dann `DrawUIController.open(portalId)`), **Kampf** (`BattleUIController.open()`),
-**Inventar**, **Team**, **Shop**, **Menü** (Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Parks, Einstellungen).
-Rote Punkte (Badges): Handel (Anfragen oder laufender Handel), Saison-Pass (abholbare Belohnungen), Inventar (voll).
+Oben Mitte: Zweitwährung (Tippen: Shop, Reiter Fossilien), Glück (`Draw.GetLuck.totalText`), Inventar-Plätze (rot, wenn voll), Trank-Restzeit (nur wenn aktiv),
+**Rebirth** "Rebirth 2 · ×2" (`Rebirth.texts.hudLabel`, nur ab 1 Rebirth; liest die Spieler-Attribute `Rebirths`/`RebirthFactor`, Tippen: Rebirth-Fenster).
+Unten Mitte: **Ziehen** (Auswahlfeld mit den Portalen, dann `DrawUIController.open(portalId)`; gesperrte Portale stehen dort als
+"Jura-Portal · Ab 150 Glück"), **Kampf** (`BattleUIController.open()`),
+**Inventar**, **Team**, **Shop**, **Menü** (Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Parks, Rebirth, Einstellungen).
+Rote Punkte (Badges): Handel (Anfragen oder laufender Handel), Saison-Pass (abholbare Belohnungen), Inventar (voll), Rebirth (`canRebirth`).
 Im Kampf (Spieler-Attribut `InBattle`, setzt der BattleService) verschwindet das HUD und alle Menüs schliessen.
 Tastenkürzel am PC: `I` Inventar, `T` Team, `B` Shop, `L` Lexikon, `P` Saison-Pass, `M` Menü (nicht, solange ein Textfeld Fokus hat).
 
@@ -154,6 +160,7 @@ Alle Remotes sind in `docs/systeme/*.md` beschrieben. Der Client sendet nur Anfr
 | Bestenlisten | Siege, Sammlung, Level; eigener Wert und Rang | `Leaderboard.GetBoards/Updated` |
 | Einstellungen | Ton (Regler Gesamt, Musik, Effekte), Menü-Grösse, 3D-Vorschau, Tooltips, Benachrichtigungen, Begleiter anzeigen, Siegesanimation, Kampf-Einladungen annehmen | `Battle.SetVictoryAnimation`, `Battle.SetInvitesEnabled` (Stand aus `Battle.GetState().invitesEnabled`; Rest nur lokal) |
 | Park | Park-Liste mit Besuchen und Rückkehr; Platz-Auswahl zum Ausstellen | `ParkController` (`getParkList`, `visit`, `returnToLobby`, `place`, `remove`, Signale `SlotSelected`, `Results`, `LocationChanged`) |
+| Rebirth | Stufe, Faktor jetzt/danach, Glück bis zum Deckel, drei Bedingungen, Welten, Verlust (rot), Bleibt, Bekommst, Bestätigung mit Halten | `Rebirth.GetState/State/Prepare/Confirm` (Abschnitt 5a) |
 
 Globale Meldungen (auch ohne offenes Fenster): `Inventory.Notice` und `Monetization.PurchaseResult` immer; Level-Aufstieg (`Leveling.LevelUp`),
 Lexikon (`Lexicon.NewEntry`) und Saison-Stufe (`SeasonPass.XpGained`) nur, wenn "Benachrichtigungen" an ist.
@@ -167,6 +174,32 @@ Eigenheiten:
 - **Einstellungen** gelten nur für die Sitzung (es gibt keinen Server-Speicher für Anzeige-Einstellungen). "Handelsanfragen annehmen" steht im Handelsfenster.
 - **Ton (Fehler-Runde C):** Abschnitt "Ton" mit drei `Kit.slider` (0..1, Schritt 5 %): "Gesamt" `masterVolume`, "Musik" `musicVolume`, "Effekte" `sfxVolume`. Speichern über `State.setSetting`; der SoundController hört auf `State.on("settings")`, die Änderung wirkt sofort. Standardwerte aus `Config/Sounds.defaultVolume` (1 / 0,5 / 0,9), nicht aus `State.DEFAULT_SETTINGS`. Siehe `docs/systeme/Sound.md`.
 - **Team-Vorschlag (Fehler-Runde C):** Knopf "Vorschlag" in der Team-Leiste setzt die stärksten Dinos, die nicht im Handel sind (`UI/TeamSuggest.luau`: Seltenheit absteigend, dann Level, dann uid). Gespeichert wird wie sonst über `Battle.SetTeam`; nach Erfolg kommt "Team gesetzt: deine stärksten Dinos.". Zu wenige Dinos: Hinweis statt Speichern; Team schon so: Info-Meldung. Der Tutorial-Schritt "Team" nutzt dasselbe Modul (`TeamSuggest.pick`). Das Modul liegt im ctx als `ctx.TeamSuggest`.
+
+### 5a. Rebirth-Fenster (07.12.2026, `Windows/Rebirth.luau`)
+
+Vertrag mit dem RebirthService: `docs/systeme/Rebirth.md`. Der Zustand liegt in `State` unter `"rebirth"` (`Rebirth.GetState`
+beim Start mit Wiederholung, danach `Rebirth.State`), das Fenster zeichnet bei jeder Änderung neu.
+
+- Oben: "Rebirths: N · Rebirth-Faktor ×F", Untertitel, "Nach dem Rebirth: Faktor … , Glück-Deckel …", Balken erspieltes Glück
+  (`earnedText / capText`, `luckWins / winsForCap` Glücks-Siege).
+- Links: **Bedingungen** (`conditions`: Haken, Text, Balken `progress`), Fossilien und Preis; **Welten** (Welten-Glück mit
+  Tooltip `Worlds.texts.luckHint`, jede Welt mit Schwelle und Offen/Gesperrt, `nextWorldText`).
+- Rechts (Handy: zuerst): **Das verlierst du** (rot: `dinoCount` und `loses`), Briefkasten-Hinweis (`mailboxDinos > 0`),
+  **Das bleibt** (`keeps`), **Das bekommst du** (`gains`). Fehlen Listen, gelten die Texte aus `Config/Rebirth.luau`.
+- Unten: Status (`blockedText`, z. B. Kampf/Handel/Ziehung, oder "Alle Bedingungen erfüllt"), letzte Fehlermeldung (rot, 8 s),
+  Knopf **Rebirth** (nur bei `canRebirth`).
+- Ablauf: Knopf -> `Rebirth.Prepare` (Knopf gesperrt, "…") -> rote Bestätigung (`confirmWarning`, Dinos, Briefkasten, danach,
+  Preis) -> **Halten** `holdSeconds` (Maus, Finger, Enter/Leertaste, Controller A; Balken im Knopf, Sound `rebirthCharge`, beim
+  Loslassen läuft er zurück) bzw. bei `holdSeconds = 0` zweiter Klick -> `Rebirth.Confirm(token)`.
+  Doppelklick-Schutz: nur eine Anfrage gleichzeitig (Notausgang nach 20 s), "Abbrechen" während der Antwort gesperrt.
+  Token im Client älter als `tokenSeconds - 2 s` -> vor dem Confirm neu `Prepare`. Antwort `tokenExpired`/`tokenInvalid` ->
+  Meldung im Dialog, nochmal halten. Andere Fehler -> Dialog zu, Meldung im Fenster und als Toast, Sound `error`.
+  Keine Antwort (Remote-Fehler) -> nicht automatisch wiederholen, Hinweis "Prüf deinen Stand".
+- Global (auch ohne offenes Fenster, `init.luau`): `Rebirth.Done` -> Vollbild-Effekt (`RebirthFx`, DisplayOrder 18,
+  `Rebirth.ui.effectSeconds`, Tippen beendet ihn ab 0,8 s, Sound `rebirthDone`, Trophäe falls `trophyName`);
+  `Rebirth.WorldUnlocked` -> Toast "title body" sofort, Banner "Neue Welt offen!" (`WorldUnlockFx`, DisplayOrder 17, Farbe des
+  Portals aus `Config/Lobby.portalLook`, Sound `worldUnlock`); im Kampf wartet das Banner bis Kampfende.
+- Shop, Packs: als Portal sind nur offene Welten wählbar (`UI/WorldLock`).
 
 ## 6. Antworten auf Fehler
 
@@ -201,6 +234,8 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 | Teamgrösse für den Vorschlag (Ersatz) | 3 | `UI/TeamSuggest.luau` `defaultTeamSize` |
 | Bestenlisten: Abfragen | frühestens alle 4 s, Wiederholung 3/6/12 s | `Windows/Leaderboards.luau` `SETTINGS` |
 | Park-Liste: Abfragen | frühestens alle 2 s | `Windows/Park.luau` `SETTINGS` |
+| Rebirth-Fenster: Grösse, Dialogbreite, Halte-Knopf, Token-Puffer, Rücklauf, Notausgang | 1000x640, 540, 66, 2 s, 2,5/s, 20 s | `Windows/Rebirth.luau` `SETTINGS` |
+| Rebirth-/Welten-Effekt: Ringe, Strahlen, Funken, Banner-Dauer und -Grösse | 3 / 6 / 28, 3,8 s, 540x136 | `RebirthFx.luau` `SETTINGS` |
 
 ## 8. Offene Punkte und Risiken
 
@@ -228,3 +263,7 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 11. Lobby: jede Zone (Lab, Park, Trade, Shop, Leaderboards, Lexicon, VipLounge ohne Pass) öffnet das richtige Fenster.
 12. Zieh-UI öffnen schliesst die Menüs (`MenuController.closeAll()`); Kampf starten: HUD weg, Menüs zu (`InBattle`-Attribut vorhanden?).
 13. Leistung auf einem schwachen Handy: Inventar mit vielen Dinos blättern (Seiten, 3D-Aufbau ohne Ruckeln); sonst `Kit.Settings.use3D = false` oder kleinere `pageSizeTouch`.
+14. Rebirth (07.12.2026): Menü -> Rebirth: Bedingungen, Welten, roter Verlust-Block, Briefkasten-Hinweis; Handy-Layout untereinander.
+    Rebirth-Knopf nur bei erfüllten Bedingungen; Halten 2 s (Maus, Finger, Enter, Controller A), Loslassen setzt zurück;
+    Doppelklick schickt nur ein Prepare. Token 30 s abwarten, dann halten: neues Prepare, Rebirth klappt. Effekt (18) über dem
+    Menü, HUD zeigt "Rebirth 1 · ×1,5". Welt aufschalten: Toast + Banner (17), im Kampf erst danach.

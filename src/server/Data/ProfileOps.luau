@@ -14,6 +14,7 @@
 	"invalidLevel", "invalidXp", "invalidAmount", "inventoryFull", "notOwned", "inTrade",
 	"locked", "duplicate", "insufficientFunds", "tooMany", "alreadyClaimed", "notPremium",
 	"alreadyFossilized", "levelTooLow", "limitReached", "noStock", "pendingLimit".
+	Rebirth (07.12.2026): "stale", "maxReached", "capNotReached", "worldLocked".
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -983,6 +984,182 @@ function ProfileOps.grantTrophy(profile: Profile, trophyId: any, now: number): (
 		return false, "limitReached"
 	end
 	profile.trophies[trophyId] = now
+	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Rebirth und Welten (Rebirth/Welten 07.12.2026, RebirthService)
+---------------------------------------------------------------------------
+
+--- Auftrag für ProfileOps.rebirth. Die Werte berechnet RebirthService aus Config/Rebirth.luau,
+--- Config/Luck.luau und Config/Worlds.luau; hier wird nur gegen das Profil geprüft.
+export type RebirthSpec = {
+	--- Erwartete aktuelle Anzahl Rebirths (Schutz gegen doppelte/veraltete Bestätigung).
+	expectedCount: number,
+	--- Preis in Fossilien (ganze Zahl >= 0).
+	price: number,
+	--- Mindestzahl Glücks-Siege (= Deckel erreicht, Luck.winsForCap).
+	minLuckWins: number,
+	--- Diese Welt muss offen sein (nil = keine Bedingung).
+	requiredWorld: string?,
+	--- Welt nach dem Rebirth (einzige offene Welt).
+	startWorld: string,
+	--- Höchstzahl Rebirths.
+	maxCount: number,
+	--- Trophäe für die neue Stufe (nil = keine).
+	trophyId: string?,
+	--- Statistik-Schlüssel für die Anzahl (nil = keiner).
+	statKey: string?,
+}
+
+export type RebirthResult = {
+	count: number,
+	price: number,
+	--- Anzahl gelöschter Dinos.
+	removed: number,
+	--- true, wenn die Trophäe neu vergeben wurde.
+	trophyNew: boolean,
+}
+
+--[[
+	Rebirth des ganzen Kontos in EINEM Schritt (erst alles prüfen, dann alles ändern, wartet nie).
+	Löscht ALLE Dinos (auch geschützte, gekaufte und Secret-Dinos) samt Team, Begleitern und Park,
+	setzt Glücks-Siege, Siegesserie und Welten zurück, zieht den Preis ab und erhöht rebirth.count.
+	Unberührt: Lexikon, Trophäen, Fossil-Trophäen, Statistiken, Saison-Pass, Tränke, Plätze, Briefkasten (mailbox).
+	Abgelehnt (ohne Änderung), solange ein Handel vorbereitet ist oder ein Dino in einem Handel steckt.
+]]
+function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean, string?, RebirthResult?)
+	if type(spec) ~= "table" then
+		return false, "invalidArgument", nil
+	end
+	local expectedCount = spec.expectedCount
+	local price = spec.price
+	local minLuckWins = spec.minLuckWins
+	local maxCount = spec.maxCount
+	if not Util.isInteger(expectedCount) or not Util.isInteger(price) or not Util.isInteger(minLuckWins) then
+		return false, "invalidArgument", nil
+	end
+	if not Util.isInteger(maxCount) or price < 0 or minLuckWins < 0 or maxCount < 1 then
+		return false, "invalidArgument", nil
+	end
+	if not Util.isIdString(spec.startWorld, Config.MaxIdLength) then
+		return false, "invalidArgument", nil
+	end
+	if spec.requiredWorld ~= nil and not Util.isIdString(spec.requiredWorld, Config.MaxIdLength) then
+		return false, "invalidArgument", nil
+	end
+	if spec.trophyId ~= nil and not Util.isIdString(spec.trophyId, Config.MaxIdLength) then
+		return false, "invalidArgument", nil
+	end
+	if spec.statKey ~= nil and not Util.isIdString(spec.statKey, Config.MaxIdLength) then
+		return false, "invalidArgument", nil
+	end
+
+	local record = profile.rebirth
+	if record.count ~= expectedCount then
+		return false, "stale", nil
+	end
+	local newCount = record.count + 1
+	if newCount > math.min(maxCount, Config.MaxRebirths) then
+		return false, "maxReached", nil
+	end
+	-- Handel: kein vorbereiteter Handel, kein Dino mit Handels-Sperre
+	if next(profile.pendingTrades) ~= nil then
+		return false, "inTrade", nil
+	end
+	for _, dino in profile.dinos do
+		if dino.tradeId ~= nil then
+			return false, "inTrade", nil
+		end
+	end
+	if profile.battle.luckWins < minLuckWins then
+		return false, "capNotReached", nil
+	end
+	if spec.requiredWorld ~= nil and table.find(profile.worlds.unlocked, spec.requiredWorld) == nil then
+		return false, "worldLocked", nil
+	end
+	if profile.currency < price then
+		return false, "insufficientFunds", nil
+	end
+
+	-- Optionale Teile (blockieren den Rebirth nie): Statistik und Trophäe nur, wenn Platz ist.
+	local statKey: string? = spec.statKey
+	if statKey ~= nil and profile.stats[statKey] == nil and Util.countKeys(profile.stats) >= Config.MaxStats then
+		statKey = nil
+	end
+	local trophyId: string? = spec.trophyId
+	if trophyId ~= nil then
+		if profile.trophies[trophyId] ~= nil or Util.countKeys(profile.trophies) >= Config.MaxTrophies then
+			trophyId = nil
+		end
+	end
+
+	-- ===== Ab hier nur noch Zuweisungen (nichts kann mehr scheitern) =====
+	local removed = ProfileOps.getDinoCount(profile)
+	-- Tabellen leeren statt ersetzen: andere Dienste behalten gültige Verweise.
+	table.clear(profile.dinos)
+	dinoCounts[profile] = 0
+	table.clear(profile.team)
+	table.clear(profile.companions)
+	table.clear(profile.park.placements)
+
+	profile.battle.luckWins = 0
+	profile.battle.winStreak = 0
+
+	table.clear(profile.worlds.unlocked)
+	table.insert(profile.worlds.unlocked, spec.startWorld)
+
+	profile.currency -= price
+	record.count = newCount
+	record.lastAt = now
+	record.spent = math.min(record.spent + price, Config.MaxSafeInteger)
+
+	if statKey ~= nil then
+		profile.stats[statKey] = newCount
+	end
+	if trophyId ~= nil then
+		profile.trophies[trophyId] = now
+	end
+
+	-- Inventar-Favoriten (profile.extra.Inventory.favorites[uid]) zeigen nur noch auf gelöschte Dinos.
+	local inventoryExtra = profile.extra.Inventory
+	if type(inventoryExtra) == "table" and type(inventoryExtra.favorites) == "table" then
+		table.clear(inventoryExtra.favorites)
+	end
+
+	return true, nil, {
+		count = newCount,
+		price = price,
+		removed = removed,
+		trophyNew = trophyId ~= nil,
+	}
+end
+
+--- Schaltet Welten frei (hängt fehlende IDs an profile.worlds.unlocked an). `ids` hat der Aufrufer
+--- schon gegen Config/Worlds.luau geprüft. Rückgabe: (true) wenn mindestens eine neu ist, sonst (false, nil).
+function ProfileOps.unlockWorlds(profile: Profile, ids: any): (boolean, string?)
+	if type(ids) ~= "table" or not Util.isArray(ids) or #ids > Config.MaxWorlds then
+		return false, "invalidArgument"
+	end
+	local unlocked = profile.worlds.unlocked
+	local toAdd: { string } = {}
+	for _, id in ids do
+		if not Util.isIdString(id, Config.MaxIdLength) then
+			return false, "invalidArgument"
+		end
+		if table.find(unlocked, id) == nil and table.find(toAdd, id) == nil then
+			table.insert(toAdd, id)
+		end
+	end
+	if #toAdd == 0 then
+		return false, nil
+	end
+	if #unlocked + #toAdd > Config.MaxWorlds then
+		return false, "limitReached"
+	end
+	for _, id in toAdd do
+		table.insert(unlocked, id)
+	end
 	return true, nil
 end
 

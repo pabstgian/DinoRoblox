@@ -142,10 +142,11 @@ Lose Enden aus `docs/ABGLEICH.md` (V1, V3, V5, Grössenschild, limitierte Dinos,
 
 ## DisplayOrder-Regel (alle ScreenGuis in `src/client`)
 
-Menüs 10–19 (`DinoMenus` 10, Lobby-Meldung 12, Spielzeit-Leiste `PlaytimeRewards` 13, Tutorial 15), Zieh-UI 20–29,
+Menüs 10–19 (`DinoMenus` 10, Lobby-Meldung 12, Spielzeit-Leiste `PlaytimeRewards` 13, Tutorial 15, Welten-Effekt 17,
+Rebirth-Effekt 18; `Config/Rebirth.luau` `ui`), Zieh-UI 20–29,
 Kampf-UI 30–39 (Lobby 30, Kampf 32, Kampf-Tipp des Tutorials 34, Popup 35), Meldungen (`DinoToasts`) 100.
 Werte: `UI/Theme.luau`, `DrawUIController/Settings.luau`, `BattleUIController/Settings.luau`, `Config/Tutorial.luau`,
-`Config/PlaytimeRewards.luau` (`ui.displayOrder`).
+`Config/PlaytimeRewards.luau` (`ui.displayOrder`), `Config/Rebirth.luau` (`ui.effectDisplayOrder`, `ui.worldEffectDisplayOrder`).
 
 ---
 
@@ -202,3 +203,27 @@ Spielzeit-Belohnungen (Designer-Entscheid "fast-paced"). Doku `docs/systeme/Play
 | `Shared/Data` | `Data.getCombatRating(id, level?, variant?, fossilized?)`, `Data.getHybridStrengthFactor(id)` | Kampfwert wie `tools/sim/audit.py`; Hybrid-Faktor im Matchmaking-Stärkewert |
 
 Werte und Begründungen (Chancen, Glück, XP, Packs, Fusion, Hybride): `docs/balancing.md` 15, `src/shared/Config/OPEN_VALUES.md`.
+
+# Ergänzungen Rebirth (07.12.2026)
+
+Rebirth für das ganze Konto und Welten-Aufstieg (Designer-Entscheid). Doku `docs/systeme/Rebirth.md`, Werte
+`docs/balancing.md` 16. Ungetestet in Studio.
+
+## Verträge
+
+| Wer | Funktion / Datei | Zweck |
+|---|---|---|
+| `RebirthService` (Server, neu) | `canRebirth(player) -> (boolean, code?)`, `rebirth(player) -> (boolean, code?, result?)`, `getState(player)`, `isPortalUnlocked(player, portalId)`, `getUnlockedPortals(player)`, `getWorldLuck(player)`, `checkWorlds(player)` | entscheidet Rebirth und Welten. `canRebirth`, `isPortalUnlocked`, `getUnlockedPortals` warten nie. `rebirth` ohne Bestätigung nur für Server-Code (Admin/Test) |
+| | Remotes (System `Rebirth`): `State` (S→C), `GetState` (Func), `Prepare` (Func → Token), `Confirm(token)` (Func), `Done` (S→C), `WorldUnlocked` (S→C) | Inhalt `docs/systeme/Rebirth.md` 5. Token einmalig, 30 s gültig |
+| | Spieler-Attribute `Rebirths`, `RebirthFactor`, `WorldsUnlocked` ("Trias,Jura"), `WorldLuck` | für HUD und Lobby, nur Anzeige |
+| `Data` | `Data.rebirth(player, spec) -> (ok, code?, result?)`, `Data.unlockWorlds(player, ids) -> (neu, code?)` | nur RebirthService. `Data.rebirth` ist unteilbar (ProfileOps prüft alles, dann ändert es); `ProfileChanged` für dinos, team, companions, park, battle, currency, rebirth, worlds, stats, trophies. Neue Bereiche `"rebirth"`, `"worlds"` |
+| Profil | `rebirth = { count, lastAt, spent }`, `worlds = { unlocked = { string } }` | neue Felder mit Standardwert, ohne neue Schema-Version. Bestehende Profile: beim Laden öffnet RebirthService alle erreichten Welten |
+| `DrawService` | `isPortalUnlocked(player, portalId) -> boolean`, `isDrawing(player) -> boolean` | Ziehen, Auto Open, Packs und `grantPack` nur an offenen Portalen (Code `portalLocked`, `Draw.messages.portalLocked` mit `{portal}`, `{luck}`). `isDrawing` = Auto Open an oder letzter Zug/Pack < 2 s |
+| | Glück-Aufschlüsselung (`Draw.LuckUpdate`, `GetLuck`): neu `rebirths`, `rebirth` (Faktor), `rebirthText`, `companionsRaw`, `permanent` (Welten-Glück), `capReached` | `earnedCap` = `Luck.capFor(rebirths)`, `luckPerWin` mit Faktor, `companions` mit Faktor |
+| `Config/Luck` | `Luck.getRebirthMultiplier(r)`, `Luck.winsForCap(r)`, `Luck.isCapReached(wins, r)`; `compute` liefert zusätzlich `rebirths`, `rebirth`, `earnedCap`, `companionsRaw`, `permanent` | Faktor F = 1 + 0,5 × r auf Siege und Begleiter, `capPerRebirth` 0,25. Wer Glück rechnet, übergibt `rebirths = profile.rebirth.count` |
+| `Config/Rebirth` (neu) | `getLuckFactor(r)`, `getPrice(r)`, `trophyFor(r)`, `normalizeCount`, `fill`; Texte, Fehlermeldungen, `confirm`, `ui` | lädt Luck NICHT (Luck lädt Rebirth) |
+| `Config/Worlds` (neu) | `order`, `startWorld`, `thresholds`, `isUnlocked`, `isUnlockedInProfile`, `unlockedInProfile`, `reachedBy`, `nextLocked`, `normalize`, `encode`/`decode`, `lockedText`, `fill` | Portale ausserhalb von `order` gelten als offen |
+| `PlaytimeService` | Dino-Belohnungen | Art nur aus den offenen Welten des Spielers |
+| `LeaderboardService` / `Config/Leaderboards` | Liste `Rebirths` (`DinoLB_Rebirths_v1`), `Scores.rebirthsValue(profile)` | `BoardId` um `"Rebirths"` erweitert; Tafeln und Menü lesen `Leaderboards.order` |
+| Client | `MenuController/Windows/Rebirth.luau`, `MenuController/RebirthFx.luau`, `LobbyController/PortalLocks.luau`, `UI/WorldLock.luau` | DisplayOrder: Rebirth-Fenster in DinoMenus (10), Welten-Effekt 17, Rebirth-Effekt 18 |
+| `Config/Sounds` | `rebirthOpen`, `rebirthCharge`, `rebirthDone`, `worldUnlock`, `portalLocked` | leer = stumm |

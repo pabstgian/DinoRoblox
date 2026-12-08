@@ -2,13 +2,17 @@
 
 Agent 23. Code: `src/server/Services/LeaderboardService/` (`init.luau`, `Scores.luau`, `Names.luau`), Konfiguration: `src/shared/Config/Leaderboards.luau` (nicht in `Config/init.luau` eingetragen, laden mit `require(ReplicatedStorage.Shared.Config.Leaderboards)`).
 
-## Die drei Listen
+## Die vier Listen
 
 | ID | Anzeige | Wert | Quelle im Profil | OrderedDataStore |
 |---|---|---|---|---|
 | `Wins` | Meiste Siege | belohnte Siege (Fehler-Runde C) | `stats.rewardedWins` (Ersatz: `battle.wins`) | `DinoLB_Wins_v1` |
 | `Collection` | Seltenste Sammlung | Sammlungswert (Formel unten) | berechnet aus `dinos`, auch als `stats.rarityScore` gespeichert | `DinoLB_Collection_v1` |
 | `Level` | Höchstes Dino-Level | höchstes je erreichtes Level | `stats.highestLevel` (pflegt der Daten-Dienst) | `DinoLB_Level_v1` |
+| `Rebirths` | Meiste Rebirths | Anzahl Rebirths (neu 07.12.2026) | `rebirth.count` (Ersatz: `stats.rebirths`) | `DinoLB_Rebirths_v1` |
+
+Nach einem Rebirth sind alle Dinos weg: Der Wert `Collection` fällt dann auf 0 (gewollt, Lexikon bleibt).
+Die Lobby-Wand zeigt vier Tafeln; ihre Breite wächst mit der Anzahl (`BoardHall.luau`).
 
 Schlüssel im Store = `tostring(UserId)`. Der Store-Name darf nach dem Start nicht geändert werden. Wer die Listen zurücksetzen will, erhöht bewusst das Suffix (`_v2`); der Dienst schreibt dann alle Werte von selbst neu (siehe "Was schon geschrieben ist").
 
@@ -78,10 +82,10 @@ Roblox-Grenzen je Server und Minute (laut Roblox-Doku zum Zeitpunkt des Schreibe
 
 (Die Profile des Daten-Dienstes laufen über `UpdateAsync`/`GetAsync`, ein getrenntes Budget. Es gibt keinen Konflikt.)
 
-- **Schreiben, Dauerlast:** 50 Spieler × 3 Listen, jede höchstens alle 180 s = **50 / min** (18 % des Budgets). Das ist der Worst Case, bei dem sich *jeder* Wert *ständig* ändert. Realistisch ändern sich Siege alle paar Minuten, Level selten, Sammlung bei jedem Ziehen (aber wegen der Drosselung nur alle 180 s).
-- **Beitritts-Spitze:** 0 Schreibvorgänge bei unverändertem Stand (siehe oben); höchstens 3 pro Beitritt, wenn der Stand abweicht. Selbst 50 Beitritte in einer Minute (150) bleiben im Budget.
-- **Herunterfahren:** höchstens 150 Schreibvorgänge in 12 s, wenn bei allen 50 Spielern alle 3 Werte noch offen sind. Das ist ein Ausnahmefall (in Wahrheit nur geänderte Werte) und liegt im angesammelten Budget (das Roblox-Budget füllt sich bis zur Minutengrenze auf).
-- **Lesen:** 3 Listen alle 300 s (+ bis 30 s Zufall) = 0,6 / min, also unter 1 % des Budgets. Die Daten kommen aus dem Zwischenspeicher des Servers; Clients lösen **keinen** DataStore-Zugriff aus.
+- **Schreiben, Dauerlast:** 50 Spieler × 4 Listen (seit 07.12.2026 mit Rebirths), jede höchstens alle 180 s = **67 / min** (24 % des Budgets; Rebirths ändern sich selten). Das ist der Worst Case, bei dem sich *jeder* Wert *ständig* ändert. Realistisch ändern sich Siege alle paar Minuten, Level selten, Sammlung bei jedem Ziehen (aber wegen der Drosselung nur alle 180 s).
+- **Beitritts-Spitze:** 0 Schreibvorgänge bei unverändertem Stand (siehe oben); höchstens 4 pro Beitritt, wenn der Stand abweicht. Selbst 50 Beitritte in einer Minute (200) bleiben im Budget.
+- **Herunterfahren:** höchstens 200 Schreibvorgänge in 12 s, wenn bei allen 50 Spielern alle 4 Werte noch offen sind (unter der Minutengrenze 280; STUDIO-TEST bei vollem Server). Das ist ein Ausnahmefall (in Wahrheit nur geänderte Werte) und liegt im angesammelten Budget (das Roblox-Budget füllt sich bis zur Minutengrenze auf).
+- **Lesen:** 4 Listen alle 300 s (+ bis 30 s Zufall) = 0,8 / min, also unter 1 % des Budgets. Die Daten kommen aus dem Zwischenspeicher des Servers; Clients lösen **keinen** DataStore-Zugriff aus.
 - **Namen:** `Players:GetNameFromUserIdAsync` hat kein DataStore-Budget, ist aber ein Web-Aufruf. Höchstens 150 neue Namen pro Lese-Runde, 0,2 s Pause dazwischen, Ergebnisse (auch Fehler, 10 Minuten) zwischengespeichert. Bis ein Name da ist, steht "Unbekannt".
 
 ## Fehlerverhalten

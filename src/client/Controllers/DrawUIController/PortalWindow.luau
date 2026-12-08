@@ -11,6 +11,8 @@
 	  - Triple / Fast / Auto Open: Status, Schalter (Auto Open, Schnell-Show) oder "Freischalten"
 	  - Inventar-Warnung (voll / fast voll) mit «Verkaufen» und «Plätze kaufen»
 	  - "Letzte Züge" (auch Auto Open)
+	  - Welten-System (07.12.2026): gesperrtes Portal zeigt über Ziehen-Knopf und Gamepässen eine Sperre mit
+	    Worlds.texts.lockedLong (setLock); die Glück-Liste hat eine Zeile "Rebirth-Faktor" (nur ab 1 Rebirth)
 
 	Das Fenster liest den Zustand nur über ctrl (init.luau) und schickt nichts selbst.
 ]]
@@ -75,6 +77,11 @@ local function luckRow(parent: Instance, order: number): (TextLabel, TextLabel)
 		Parent = frame,
 	})
 	return name, value
+end
+
+--- Hex-Farbe für RichText (<font color="#RRGGBB">).
+local function hex(color: Color3): string
+	return string.format("#%02X%02X%02X", math.floor(color.R * 255 + 0.5), math.floor(color.G * 255 + 0.5), math.floor(color.B * 255 + 0.5))
 end
 
 local function passChip(parent: Instance, order: number, key: string): any
@@ -228,9 +235,18 @@ local function build(screenParent: Instance)
 	})
 	Gui.list(rows, Enum.FillDirection.Vertical, 2)
 	ui.luckRows = {}
-	for index, key in { "base", "wins", "companions", "additive", "streak", "gamepass", "potion", "event" } do
+	for index, key in { "base", "wins", "companions", "rebirth", "additive", "streak", "gamepass", "potion", "event" } do
 		local name, value = luckRow(rows, index)
 		ui.luckRows[key] = { name = name, value = value, frame = name.Parent }
+	end
+	-- Rebirth-Zeile (07.12.2026): zweizeilig "Rebirth-Faktor / auf Siege und Begleiter", nur ab 1 Rebirth sichtbar.
+	-- STUDIO-TEST: Passt die Liste mit Rebirth- UND Event-Zeile noch über den Hinweis unten (Höhe 318 px)?
+	do
+		local row = ui.luckRows.rebirth
+		row.frame.Size = UDim2.new(1, 0, 0, 34)
+		row.name.RichText = true
+		row.name.TextSize = 15
+		row.frame.Visible = false
 	end
 	ui.streakHint = Gui.label({
 		LayoutOrder = 20,
@@ -403,6 +419,96 @@ local function build(screenParent: Instance)
 	end)
 	ui.inventoryPanel = inventory
 
+	-- Sperre (Welten-System): liegt über Ziehen-Knopf und Gamepass-Feldern (rechte Spalte, y 254 bis 406)
+	-- und fängt Klicks ab. Der Server lehnt gesperrte Portale ohnehin ab (Draw.Notice portalLocked).
+	-- STUDIO-TEST: Lage über Ziehen-Knopf (80) + Abstand (8) + Gamepässen (64) prüfen.
+	local lockTop = 76 + 170 + 8
+	local lock: TextButton = Gui.new("TextButton", {
+		Name = "Lock",
+		Position = UDim2.fromOffset(332, lockTop),
+		Size = UDim2.fromOffset(SIZE.X - 348, 80 + 8 + 64),
+		BackgroundColor3 = Gui.darken(C.background, 0.25),
+		BackgroundTransparency = 0.04,
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Text = "",
+		ZIndex = 5,
+		Visible = false,
+		Parent = main,
+	})
+	lock:SetAttribute("AutoClickSound", false)
+	Gui.corner(lock, 12)
+	Gui.stroke(lock, C.bad, 2, 0)
+	lock.Activated:Connect(function()
+		if portalId then
+			ctrl.onLockedClicked(portalId)
+		end
+	end)
+	-- Schloss aus Frames
+	local icon: Frame = Gui.new("Frame", {
+		Name = "Icon",
+		Position = UDim2.fromOffset(16, 16),
+		Size = UDim2.fromOffset(46, 56),
+		BackgroundTransparency = 1,
+		ZIndex = 6,
+		Parent = lock,
+	})
+	local shackle: Frame = Gui.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.fromOffset(28, 30),
+		BackgroundTransparency = 1,
+		ZIndex = 6,
+		Parent = icon,
+	})
+	Gui.round(shackle)
+	Gui.stroke(shackle, C.accent, 5, 0)
+	local lockBody: Frame = Gui.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromScale(0.5, 1),
+		Size = UDim2.fromOffset(46, 34),
+		BackgroundColor3 = C.accent,
+		BorderSizePixel = 0,
+		ZIndex = 7,
+		Parent = icon,
+	})
+	Gui.corner(lockBody, 8)
+	ui.lockTitle = Gui.label({
+		Position = UDim2.fromOffset(76, 10),
+		Size = UDim2.new(1, -90, 0, 34),
+		Text = "GESPERRT",
+		TextSize = 30,
+		TextColor3 = C.bad,
+		Font = Enum.Font.FredokaOne,
+		ZIndex = 6,
+		Parent = lock,
+	})
+	ui.lockText = Gui.label({
+		Position = UDim2.fromOffset(76, 46),
+		Size = UDim2.new(1, -90, 0, 46),
+		Text = "",
+		TextSize = 16,
+		TextScaled = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		ZIndex = 6,
+		Parent = lock,
+	})
+	Gui.textSize(ui.lockText, 16, 10)
+	ui.lockHint = Gui.label({
+		Position = UDim2.fromOffset(16, 98),
+		Size = UDim2.new(1, -32, 0, 46),
+		Text = "",
+		TextSize = 13,
+		TextScaled = true,
+		TextColor3 = C.muted,
+		Font = Settings.fontRegular,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		ZIndex = 6,
+		Parent = lock,
+	})
+	Gui.textSize(ui.lockHint, 13, 9)
+	ui.lock = lock
+
 	-- Letzte Züge
 	local feedPanel = panel({ Name = "Feed", LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 72), Parent = right })
 	Gui.label({
@@ -453,12 +559,28 @@ function PortalWindow.setLuck(b: any)
 	end
 	ui.luckTotal.Text = tostring(b.totalText or Luck.formatLuck(b.total or 1))
 	setRow("base", "Basis", Luck.formatLuck(b.base or 1))
+	-- Siege: Deckel der aktuellen Rebirth-Stufe (earnedCap); der Server meldet capReached (Rebirth, 07.12.2026)
 	local winsName = `Siege ({Luck.formatInteger(b.luckWins or 0)})`
-	if (b.wins or 0) >= (b.earnedCap or math.huge) then
+	local capReached = if b.capReached ~= nil then b.capReached == true else (b.wins or 0) >= (b.earnedCap or math.huge)
+	if capReached then
 		winsName ..= " – Maximum"
 	end
 	setRow("wins", winsName, "+" .. Luck.formatLuck(b.wins or 0), if (b.wins or 0) > 0 then C.good else C.muted)
 	setRow("companions", "Begleiter", "+" .. Luck.formatLuck(b.companions or 0), if (b.companions or 0) > 0 then C.good else C.muted)
+	-- Rebirth-Faktor: nur ab 1 Rebirth, wirkt auf Siege und Begleiter (schon in den Zeilen oben enthalten)
+	if (tonumber(b.rebirths) or 0) > 0 then
+		local factorText = if type(b.rebirthText) == "string" and b.rebirthText ~= ""
+			then b.rebirthText
+			else Luck.formatMultiplier(tonumber(b.rebirth) or 1)
+		setRow(
+			"rebirth",
+			`Rebirth-Faktor<br/><font size="12" color="{hex(C.muted)}">auf Siege und Begleiter</font>`,
+			factorText,
+			C.good
+		)
+	else
+		setRow("rebirth", nil)
+	end
 	setRow("additive", "Zusammen", Luck.formatLuck(b.additive or 1))
 	local streakCount = b.streakCount or 0
 	setRow(
@@ -489,6 +611,19 @@ function PortalWindow.setLuck(b: any)
 		ui.streakHint.Text = `Noch {missing} {if missing == 1 then "Sieg" else "Siege"} in Folge bis {Luck.formatMultiplier(b.nextStreakMultiplier)}. Eine Niederlage setzt die Serie zurück.`
 	else
 		ui.streakHint.Text = "Höchste Serien-Stufe erreicht!"
+	end
+end
+
+--- Sperre des Portals (Welten-System). info = { locked, long, hint } oder nil (= offen).
+function PortalWindow.setLock(info: any)
+	if ui.lock == nil then
+		return
+	end
+	local locked = type(info) == "table" and info.locked == true
+	ui.lock.Visible = locked
+	if locked then
+		ui.lockText.Text = tostring(info.long or "")
+		ui.lockHint.Text = tostring(info.hint or "")
 	end
 end
 

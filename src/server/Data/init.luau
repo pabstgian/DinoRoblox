@@ -39,6 +39,8 @@ type Session = Sessions.Session
 export type DinoSpec = ProfileOps.DinoSpec
 export type ExchangeRequest = ProfileOps.ExchangeRequest
 export type BattleOptions = ProfileOps.BattleOptions
+export type RebirthSpec = ProfileOps.RebirthSpec
+export type RebirthResult = ProfileOps.RebirthResult
 
 local Data = {}
 
@@ -55,7 +57,8 @@ Data.ProfileLoaded = Sessions.ProfileLoaded
 Data.ProfileReleasing = Sessions.ProfileReleasing
 --- Fire(player, what): das Profil wurde geändert. `what` nennt den Bereich: "dinos", "currency",
 --- "team", "companions", "park", "lexicon", "battle", "seasonPass", "potions", "receipt",
---- "settings", "tutorial", "stats", "trophies", "inventory", "trade", "update".
+--- "settings", "tutorial", "stats", "trophies", "inventory", "trade", "update",
+--- "rebirth", "worlds" (Rebirth/Welten 07.12.2026).
 Data.ProfileChanged = Sessions.ProfileChanged
 
 ---------------------------------------------------------------------------
@@ -630,6 +633,46 @@ end
 --- Vergibt eine permanente Trophäe. Rückgabe: (istNeu, Fehlercode).
 function Data.grantTrophy(player: Player, trophyId: string): (boolean, string?)
 	return mutate(player, "trophies", ProfileOps.grantTrophy, trophyId, os.time())
+end
+
+---------------------------------------------------------------------------
+-- Rebirth und Welten (Rebirth/Welten 07.12.2026, nur RebirthService)
+---------------------------------------------------------------------------
+
+--[[
+	Rebirth des ganzen Kontos (unteilbar, wartet nie). Prüft alles, dann löscht ALLE Dinos (Inventar, Team,
+	Begleiter, Park), setzt Glücks-Siege, Siegesserie und Welten zurück, zieht den Preis ab, erhöht
+	rebirth.count und vergibt die Trophäe. Lexikon, Trophäen, Statistiken, Saison-Pass, Tränke und der
+	Briefkasten (mailbox) bleiben. Der Aufrufer speichert danach sofort (task.spawn(Data.saveNow, player)).
+
+	    local ok, code, result = Data.rebirth(player, spec)   -- spec: ProfileOps.RebirthSpec
+
+	Fehlercodes: notLoaded, inTrade (auch laufender Handel), stale, maxReached, capNotReached, worldLocked,
+	insufficientFunds, invalidArgument. Bei Fehler ist NICHTS geändert.
+	ProfileChanged feuert danach für: dinos, team, companions, park, battle, currency, rebirth, worlds,
+	stats, trophies (Begleiter-, Park- und Inventar-Anzeigen bauen sich darüber ab).
+]]
+function Data.rebirth(player: Player, spec: RebirthSpec): (boolean, string?, RebirthResult?)
+	local session = getActive(player)
+	if session == nil then
+		return false, "notLoaded", nil
+	end
+	if session.tradeBusy > 0 then
+		return false, "inTrade", nil
+	end
+	local ok, err, result = ProfileOps.rebirth(session.profile, spec, os.time())
+	if not ok then
+		return false, err, nil
+	end
+	for _, what in { "dinos", "team", "companions", "park", "battle", "currency", "rebirth", "worlds", "stats", "trophies" } do
+		Sessions.touch(session, what)
+	end
+	return true, nil, result
+end
+
+--- Schaltet Welten frei (IDs aus Config/Worlds.luau, vom Aufrufer geprüft). Rückgabe: (neu, Fehlercode).
+function Data.unlockWorlds(player: Player, ids: { string }): (boolean, string?)
+	return mutate(player, "worlds", ProfileOps.unlockWorlds, ids)
 end
 
 ---------------------------------------------------------------------------

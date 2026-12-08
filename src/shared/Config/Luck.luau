@@ -13,9 +13,12 @@
 	                  × Event-Multiplikatoren (Produkt aller aktiven, Standard: keine)
 	    höchstens maxTotalLuck
 
-	  - erspieltes Glück = min(Glücks-Siege × luckPerWin, Luck.capFor(rebirths))   (capFor(0) = maxEarnedLuck)
+	  - F = Rebirth-Faktor = 1 + 0,5 × Rebirths (Config/Rebirth.luau, Designer-Entscheid 07.12.2026)
+	  - erspieltes Glück = min(Glücks-Siege × luckPerWin × F, Luck.capFor(rebirths))   (capFor(0) = maxEarnedLuck)
 	  - Begleiter-Glück  = Summe von companionLuck[Seltenheit] aller ausgerüsteten Begleiter
-	                       (liefert CompanionService.getLuckBonus), höchstens maxCompanionLuck
+	                       (liefert CompanionService.getLuckBonus), höchstens maxCompanionLuck, dann × F
+	  - Welten-Glück (Config/Worlds.luau) = baseLuck + erspieltes Glück + Begleiter-Glück (= `permanent`,
+	    ohne Serie, Gamepass, Trank und Event)
 
 	Wirkung auf die Seltenheit (Luck.rarityProbabilities):
 
@@ -37,6 +40,8 @@
 ]]
 
 local Rarities = require(script.Parent.Rarities)
+-- Rebirth-Faktor (Rebirth.luau lädt Luck NICHT, keine Kreis-Abhängigkeit).
+local Rebirth = require(script.Parent.Rebirth)
 
 local Luck = {}
 
@@ -59,9 +64,12 @@ Luck.luckPerWin = 50
 --- 30 Min./Tag erreicht ihn laut Simulation an Tag 11 (Ziel 1–2 Wochen, docs/balancing.md 15). OFFEN, Standard.
 Luck.maxEarnedLuck = 1500
 
---- Rebirth-Haken: so viel Deckel kommt pro Rebirth dazu, als Anteil von maxEarnedLuck
---- (1 = jeder Rebirth hebt den Deckel um 1'500). Das Rebirth-System legt den Wert fest. OFFEN.
-Luck.capPerRebirth = 1
+--- Rebirth: so viel Deckel kommt pro Rebirth dazu, als Anteil von maxEarnedLuck.
+--- Rebirth-System 07.12.2026 (docs/balancing.md 16): 1 (ohne Wirkung) -> 0,25, also +375 Glück pro Rebirth
+--- (1'500 / 1'875 / 2'250 / ...). Muss KLEINER als Rebirth.luckFactorPerRebirth (0,5) bleiben, sonst wird
+--- ein Durchgang nicht schneller: Siege bis Deckel = capFor(r) / (luckPerWin × F) = 30 / 25 / 22,5 / 21 / 20 ...
+--- OFFEN, Standard aus der Simulation.
+Luck.capPerRebirth = 0.25
 
 --- Obergrenze für das Begleiter-Glück (Schutz gegen Fehler in anderen Diensten).
 Luck.maxCompanionLuck = 20000
@@ -181,10 +189,30 @@ function Luck.capFor(rebirths: number?): number
 	return Luck.maxEarnedLuck * (1 + perRebirth * count)
 end
 
---- Erspieltes Glück aus der Zahl der Glücks-Siege (gedeckelt mit Luck.capFor(rebirths), Standard 0 Rebirths).
+--- Rebirth-Faktor nach `rebirths` Rebirths (1 + 0,5 × r, Config/Rebirth.luau). Wirkt auf Siege und Begleiter.
+function Luck.getRebirthMultiplier(rebirths: number?): number
+	return math.max(finite(Rebirth.getLuckFactor(rebirths), 1), 1)
+end
+
+--- Erspieltes Glück aus der Zahl der Glücks-Siege: Siege × luckPerWin × Rebirth-Faktor,
+--- gedeckelt mit Luck.capFor(rebirths) (Standard 0 Rebirths).
 function Luck.getEarnedLuck(totalWins: number, rebirths: number?): number
 	local wins = math.max(finite(totalWins, 0), 0)
-	return math.min(wins * Luck.luckPerWin, Luck.capFor(rebirths))
+	return math.min(wins * Luck.luckPerWin * Luck.getRebirthMultiplier(rebirths), Luck.capFor(rebirths))
+end
+
+--- Glücks-Siege, die bei `rebirths` Rebirths den Deckel erreichen (aufgerundet). Für Anzeige und Simulation.
+function Luck.winsForCap(rebirths: number?): number
+	local perWin = Luck.luckPerWin * Luck.getRebirthMultiplier(rebirths)
+	if perWin <= 0 then
+		return math.huge
+	end
+	return math.ceil(Luck.capFor(rebirths) / perWin - 1e-9)
+end
+
+--- true, wenn das erspielte Glück den Deckel der aktuellen Stufe erreicht hat (Rebirth-Bedingung).
+function Luck.isCapReached(totalWins: number, rebirths: number?): boolean
+	return Luck.getEarnedLuck(totalWins, rebirths) >= Luck.capFor(rebirths) - 1e-9
 end
 
 --- Serien-Multiplikator für eine Siegesserie (1 = kein Bonus).
@@ -226,30 +254,40 @@ export type LuckInputs = {
 
 export type LuckBreakdown = {
 	base: number, -- baseLuck
-	additive: number, -- baseLuck + erspielt + Begleiter
-	earned: number,
-	companions: number,
+	additive: number, -- baseLuck + erspielt + Begleiter (= permanent)
+	earned: number, -- mit Rebirth-Faktor, gedeckelt
+	companions: number, -- mit Rebirth-Faktor
 	streak: number, -- Multiplikator
 	gamepass: number, -- Multiplikator
 	potion: number, -- Multiplikator
 	event: number, -- Multiplikator
 	total: number, -- Gesamtglück
+	--- Rebirth (07.12.2026): Anzahl, Faktor F, Deckel der Stufe, Begleiter-Glück ohne F,
+	--- dauerhaftes Glück (Welten-Glück, Config/Worlds.luau).
+	rebirths: number,
+	rebirth: number,
+	earnedCap: number,
+	companionsRaw: number,
+	permanent: number,
 }
 
 --- Berechnet Gesamtglück samt Aufschlüsselung (für die Anzeige "alle aktiven Boni").
 --- Der SERVER ruft das auf; der Client zeigt nur das Ergebnis an.
 function Luck.compute(inputs: LuckInputs): LuckBreakdown
-	local earned = Luck.getEarnedLuck(inputs.totalWins, inputs.rebirths)
+	local rebirths = Rebirth.normalizeCount(inputs.rebirths)
+	local factor = Luck.getRebirthMultiplier(rebirths)
+	local earned = Luck.getEarnedLuck(inputs.totalWins, rebirths)
 
-	local companions = 0
+	local companionsRaw = 0
 	if inputs.companionLuck ~= nil then
-		companions = math.max(finite(inputs.companionLuck, 0), 0)
+		companionsRaw = math.max(finite(inputs.companionLuck, 0), 0)
 	elseif inputs.companionRarityIds then
 		for _, rarityId in inputs.companionRarityIds do
-			companions += Luck.companionLuck[rarityId] or 0
+			companionsRaw += Luck.companionLuck[rarityId] or 0
 		end
 	end
-	companions = math.min(companions, Luck.maxCompanionLuck)
+	companionsRaw = math.min(companionsRaw, Luck.maxCompanionLuck)
+	local companions = companionsRaw * factor
 
 	local additive = Luck.baseLuck + earned + companions
 	local streak = Luck.getStreakMultiplier(inputs.streak)
@@ -279,6 +317,11 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		potion = potion,
 		event = event,
 		total = total,
+		rebirths = rebirths,
+		rebirth = factor,
+		earnedCap = Luck.capFor(rebirths),
+		companionsRaw = companionsRaw,
+		permanent = additive,
 	}
 end
 

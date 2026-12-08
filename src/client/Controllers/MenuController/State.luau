@@ -14,6 +14,7 @@
 	    luck          Glück-Aufschlüsselung (Draw.GetLuck / Draw.LuckUpdate)
 	    monetization  status von Monetization.GetStatus / StatusChanged
 	    season        state von SeasonPass.GetState / State
+	    rebirth       RebirthState von Rebirth.GetState / Rebirth.State (07.12.2026, docs/systeme/Rebirth.md)
 	    settings      Einstellungen dieser Sitzung (siehe DEFAULT_SETTINGS), nicht gespeichert
 
 	    State.get("inventory")                       -- aktueller Wert oder nil
@@ -282,6 +283,33 @@ function State.refreshSeason(): boolean
 	return false
 end
 
+--- Rebirth (07.12.2026): RebirthState direkt oder als { state = ... }. Nur Tabellen mit `count` gelten.
+local function applyRebirth(response: any)
+	if type(response) ~= "table" then
+		return
+	end
+	local state = response.state
+	if type(state) ~= "table" then
+		state = response
+	end
+	if type(state.count) == "number" or state.loaded ~= nil then
+		State.set("rebirth", state)
+	end
+end
+State.applyRebirth = applyRebirth
+
+function State.refreshRebirth(): boolean
+	if not gapOk("rebirth") then
+		return false
+	end
+	local ok, response = Remotes.invoke("Rebirth", "GetState")
+	if ok and type(response) == "table" then
+		applyRebirth(response)
+		return values.rebirth ~= nil
+	end
+	return false
+end
+
 ---------------------------------------------------------------------------
 -- Einstellungen dieser Sitzung
 ---------------------------------------------------------------------------
@@ -344,6 +372,7 @@ function State.start()
 	end)
 	Remotes.listen("Monetization", "StatusChanged", applyMonetization)
 	Remotes.listen("SeasonPass", "State", applySeason)
+	Remotes.listen("Rebirth", "State", applyRebirth)
 
 	retry("Inventar", function()
 		lastRefresh.inventory = nil
@@ -368,6 +397,10 @@ function State.start()
 	retry("Saison-Pass", function()
 		lastRefresh.season = nil
 		return State.refreshSeason()
+	end)
+	retry("Rebirth", function()
+		lastRefresh.rebirth = nil
+		return State.refreshRebirth()
 	end)
 end
 

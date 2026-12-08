@@ -409,6 +409,7 @@ Erzeugt mit `python -I tools/sim/progression.py --write-doc` (Agent 36). Das Skr
 - Spielzeit-Belohnungen (`Config/PlaytimeRewards.luau`), jeden Tag sofort abgeholt: 3 Min. Seltener Dino, 5 Min. Glückstrank (30 Min.), 10 Min. Epischer Dino, 15 Min. 100 Fossilien, 20 Min. 2× Glück gratis (15 Min.), 25 Min. 300 Fossilien, 30 Min. Legendärer Dino. Trank und Zeit-Boost laufen ab dem Abholen in Echtzeit; was nach dem Sitzungsende übrig ist, verfällt. Geschenkte Dinos zählen für Lexikon, Begleiter und Hybride, nicht für „erste Karte gezogen“.
 - Verkauft werden Doppelte bis Episch (Gewöhnlich, Ungewöhnlich, Selten ohne Erlös, nur Platz frei), seltener wird behalten. Fusion, sobald beide Eltern da sind und die Fossilien reichen (Kosten nach Seltenheit des selteneren Elternteils, Gewöhnlich … Secret: 25 / 50 / 100 / 200 / 400 / 1'000 / 2'500; billigste zuerst). Keine Packs gekauft; „Pack leistbar ab“ = Einnahmen seit Spielbeginn decken den Preis (wer dafür spart). Gratis-Spur des Saison-Passes eingerechnet (Fossilien, Trank).
 - Deterministisch, ohne Würfeln: Erwartungswerte (Poisson). „Erste Karte“ = Median, also der Zeitpunkt, an dem die Hälfte der Spieler dieses Typs mindestens eine gezogen hat. Zeiten = reine Spielzeit, Kalendertag in Klammern. Tage über 1 Jahr sind hochgerechnet.
+- Welten (`Config/Worlds.luau`): nacheinander über das Welten-Glück (Basis + Siege + Begleiter, mit Rebirth-Faktor; ohne Serie, Trank und Gamepass): Trias ab 0, Jura ab 150, Kreide ab 550, Eiszeit ab 1'100. Gezogen wird im besten offenen Portal, Geschenke kommen aus offenen Portalen. Alle Tabellen ausser „Rebirth und Welten“ rechnen OHNE Rebirth (Spieler, der nie rebirthet).
 
 ### Ziel-Kurve (Designer-Vorgabe fast-paced, ohne Käufe)
 
@@ -423,10 +424,14 @@ Erzeugt mit `python -I tools/sim/progression.py --write-doc` (Agent 36). Das Skr
 | Level 100 | ca. 1 Woche | 3,6 Std. (Tag 8) | 3,5 Std. (Tag 2) | 3,5 Std. (Tag 1) |
 | Level 999 | bleibt Langzeitziel | nie | 567 Std. (Tag 284) | 567 Std. (Tag 95) |
 | Glück-Deckel 1'500 | 1–2 Wochen | 5,1 Std. (Tag 11) | 5 Std. (Tag 3) | 5 Std. (Tag 1) |
-| erster Hybrid | 1.–2. Sitzung | 7 Min. (Tag 1) | 7 Min. (Tag 1) | 7 Min. (Tag 1) |
-| Kleines Pack (250) leistbar | nach 1–2 Sitzungen | 21 Min. (Tag 1) | 21 Min. (Tag 1) | 21 Min. (Tag 1) |
-| Grosses Pack (1'200) leistbar | – | 51 Min. (Tag 2) | 56 Min. (Tag 1) | 56 Min. (Tag 1) |
-| Mega-Pack (5'000) leistbar | ca. 1 Woche | 2,4 Std. (Tag 5) | 3,2 Std. (Tag 2) | 3,5 Std. (Tag 1) |
+| erster Hybrid | 1.–2. Sitzung | 18 Min. (Tag 1) | 18 Min. (Tag 1) | 18 Min. (Tag 1) |
+| Jura offen (150 Glück) | nach ca. der 1. Sitzung | 16 Min. (Tag 1) | 16 Min. (Tag 1) | 16 Min. (Tag 1) |
+| Kreide offen (550 Glück) | Tag 2–3 | 1,4 Std. (Tag 3) | 1,4 Std. (Tag 1) | 1,4 Std. (Tag 1) |
+| Eiszeit offen (1'100 Glück) | Tag 5–7 | 3 Std. (Tag 6) | 3 Std. (Tag 2) | 3,1 Std. (Tag 1) |
+| Kleines Pack (250) leistbar | nach 1–2 Sitzungen | 13 Min. (Tag 1) | 13 Min. (Tag 1) | 13 Min. (Tag 1) |
+| Grosses Pack (1'200) leistbar | – | 38 Min. (Tag 2) | 38 Min. (Tag 1) | 38 Min. (Tag 1) |
+| Mega-Pack (5'000) leistbar | ca. 1 Woche | 2,4 Std. (Tag 5) | 3 Std. (Tag 2) | 3,3 Std. (Tag 1) |
+| erster Rebirth (Rebirth-Lauf) | 1–2 Wochen | 5 Std. (Tag 10) | 5 Std. (Tag 3) | 5 Std. (Tag 1) |
 
 Level-Ups im ersten Kampf: ein Sieg (120 XP) bringt einen neuen Dino von Level 1 auf Level 12, eine Niederlage (40 XP) auf Level 5.
 
@@ -434,9 +439,9 @@ Erster Hybrid je Stufe (Seltenheit des selteneren Elternteils = Seltenheit des H
 
 | Spielertyp | Gewöhnlich (25) | Selten (100) | Episch (200) | Legendär (400) | Mythisch (1'000) | Secret (2'500) |
 |---|---|---|---|---|---|---|
-| Kurz | 7 Min. (Tag 1) | 15 Min. (Tag 1) | 25 Min. (Tag 1) | 3,2 Std. (Tag 7) | 3,5 Std. (Tag 7) | 35,8 Std. (Tag 72) |
-| Normal | 7 Min. (Tag 1) | 15 Min. (Tag 1) | 25 Min. (Tag 1) | 3,4 Std. (Tag 2) | 4,4 Std. (Tag 3) | 46,8 Std. (Tag 24) |
-| Hardcore | 7 Min. (Tag 1) | 15 Min. (Tag 1) | 25 Min. (Tag 1) | 3,5 Std. (Tag 1) | 5,5 Std. (Tag 1) | 63 Std. (Tag 11) |
+| Kurz | 1,4 Std. (Tag 3) | 18 Min. (Tag 1) | 1,4 Std. (Tag 3) | 2,7 Std. (Tag 6) | 2,7 Std. (Tag 6) | 31,1 Std. (Tag 63) |
+| Normal | 1,4 Std. (Tag 1) | 18 Min. (Tag 1) | 1,4 Std. (Tag 1) | 2,8 Std. (Tag 2) | 4,4 Std. (Tag 3) | 44,5 Std. (Tag 23) |
+| Hardcore | 1,4 Std. (Tag 1) | 18 Min. (Tag 1) | 1,4 Std. (Tag 1) | 2,8 Std. (Tag 1) | 5,5 Std. (Tag 1) | 63 Std. (Tag 11) |
 
 ### Zeit bis zur ersten gezogenen Karte jeder Seltenheit (Median)
 
@@ -478,18 +483,18 @@ Arten = verschiedene Tiere (von 124), Plätze = Tier × Variante (von 868), Hybr
 
 | Spielertyp | Tag | Arten | davon Gew./Ung./Selt./Ep./Leg./Myth./Secret | Plätze | Hybride | Anzeige |
 |---|---|---|---|---|---|---|
-| Kurz | 1 | 95 | 33/27/23/8,5/2,5/0/0 | 129 | 6 | 14,8 % |
-| Kurz | 7 | 112 | 35/29/25/13/8,7/1,1/0 | 267 | 19,6 | 31,2 % |
+| Kurz | 1 | 40 | 15/12/8/2,9/1,8/0/0 | 70 | 1 | 7,8 % |
+| Kurz | 7 | 111 | 35/29/25/13/8,1/1,1/0 | 270 | 20,8 | 31,7 % |
 | Kurz | 30 | 119 | 35/29/25/13/10/6,3/0,2 | 402 | 26,5 | 46,7 % |
-| Kurz | 90 | 121 | 35/29/25/13/10/8/0,8 | 503 | 30,2 | 58,1 % |
-| Normal | 1 | 108 | 35/29/25/13/5,9/0,2/0 | 217 | 15 | 25,2 % |
+| Kurz | 90 | 121 | 35/29/25/13/10/8/0,8 | 502 | 30,3 | 58 % |
+| Normal | 1 | 89 | 31/25/20/8,6/4,4/0,2/0 | 189 | 12,5 | 22 % |
 | Normal | 7 | 117 | 35/29/25/13/10/4,4/0,1 | 391 | 24,8 | 45,3 % |
 | Normal | 30 | 121 | 35/29/25/13/10/7,9/0,6 | 522 | 29,8 | 60,1 % |
-| Normal | 90 | 122 | 35/29/25/13/10/8/1,8 | 610 | 31,7 | 69,9 % |
-| Hardcore | 1 | 112 | 35/29/25/13/9,2/1,2/0 | 312 | 22 | 36,4 % |
-| Hardcore | 7 | 119 | 35/29/25/13/10/7,1/0,3 | 488 | 27,8 | 56,1 % |
+| Normal | 90 | 122 | 35/29/25/13/10/8/1,8 | 611 | 31,7 | 70 % |
+| Hardcore | 1 | 112 | 35/29/25/13/9,2/1,2/0 | 311 | 22,1 | 36,3 % |
+| Hardcore | 7 | 119 | 35/29/25/13/10/7,1/0,3 | 488 | 27,8 | 56,2 % |
 | Hardcore | 30 | 121 | 35/29/25/13/10/8/1,5 | 608 | 31,5 | 69,7 % |
-| Hardcore | 90 | 123 | 35/29/25/13/10/8/3,1 | 691 | 33,6 | 78,9 % |
+| Hardcore | 90 | 123 | 35/29/25/13/10/8/3,1 | 693 | 33,6 | 79,1 % |
 
 Zum Vergleich die Pool-Grössen: Gewöhnlich 35, Ungewöhnlich 29, Selten 25, Episch 13, Legendär 10, Mythisch 8, Secret 4.
 
@@ -517,12 +522,12 @@ Stand nach Fusionen, ohne Pack-Käufe. Einnahmen pro Tag am Tag 1 und am Tag 30:
 
 | Spielertyp | Tag 1 | Tag 7 | Tag 30 | Tag 90 | Einnahmen Tag 1 | Einnahmen/Tag (Tag 30) | Anteil Verkauf (Tag 30) |
 |---|---|---|---|---|---|---|---|
-| Kurz | 0 | 3'501 | 25'572 | 91'441 | 6 / 294 / 400 / 0 | 6 / 756 / 400 / 0 | 65 % |
-| Kurz + 2× Glück | 0 | 3'259 | 23'962 | 90'220 | 6 / 294 / 400 / 0 | 6 / 756 / 400 / 0 | 65 % |
-| Normal | 220 | 16'633 | 90'407 | 294'302 | 24 / 2'324 / 400 / 25 | 24 / 3'024 / 400 / 0 | 88 % |
-| Normal + 2× Glück | 152 | 14'968 | 88'691 | 291'759 | 24 / 2'324 / 400 / 25 | 24 / 3'024 / 400 / 0 | 88 % |
-| Hardcore | 4'390 | 56'195 | 270'118 | 838'222 | 72 / 8'362 / 400 / 105 | 72 / 9'072 / 400 / 0 | 95 % |
-| Hardcore + 2× Glück | 3'759 | 53'654 | 268'095 | 833'592 | 72 / 8'362 / 400 / 105 | 72 / 9'072 / 400 / 0 | 95 % |
+| Kurz | 917 | 3'323 | 25'650 | 91'453 | 6 / 612 / 400 / 0 | 6 / 756 / 400 / 0 | 65 % |
+| Kurz + 2× Glück | 917 | 3'216 | 24'298 | 90'554 | 6 / 612 / 400 / 0 | 6 / 756 / 400 / 0 | 65 % |
+| Normal | 1'079 | 16'860 | 90'636 | 294'511 | 24 / 2'668 / 400 / 25 | 24 / 3'024 / 400 / 0 | 88 % |
+| Normal + 2× Glück | 920 | 15'253 | 89'324 | 292'311 | 24 / 2'667 / 400 / 25 | 24 / 3'024 / 400 / 0 | 88 % |
+| Hardcore | 4'647 | 56'466 | 270'383 | 838'485 | 72 / 8'633 / 400 / 105 | 72 / 9'072 / 400 / 0 | 95 % |
+| Hardcore + 2× Glück | 4'026 | 53'928 | 268'368 | 833'863 | 72 / 8'634 / 400 / 105 | 72 / 9'072 / 400 / 0 | 95 % |
 
 ### Glück
 
@@ -536,6 +541,55 @@ Gesamtglück ohne Serie, Trank und Zeit-Boost (Basis + Siege + Begleiter, × Gam
 | Normal + 2× Glück | 1'528 | 4'060 | 4'719 | 5'002 | 5'002 | 858,4 (858,4) | 5 Std. (Tag 3) |
 | Hardcore | 1'766 | 2'076 | 2'501 | 2'501 | 2'501 | 1'000 (1'026) | 5 Std. (Tag 1) |
 | Hardcore + 2× Glück | 3'755 | 4'382 | 5'002 | 5'002 | 5'002 | 1'000 (1'335) | 5 Std. (Tag 1) |
+
+### Rebirth und Welten
+
+Rebirth-Läufe: Der Spieler macht den Rebirth, sobald das Eiszeit-Portal offen, der Glück-Deckel der Stufe erreicht und der Preis bezahlbar ist. Danach sind alle Dinos, Level, Glücks-Siege und Welten weg; das Lexikon bleibt. Vor dem Rebirth spart er: Fusionen nur aus Fossilien über dem nächsten Preis. Ohne Käufe. Zeiten in einem Durchgang = Spielzeit ab Beginn des Durchgangs, Kalendertag in Klammern.
+
+| Rebirths | Faktor | Glück-Deckel | Siege bis Deckel | Preis (Fossilien) |
+|---|---|---|---|---|
+| 0 | ×1 | 1'500 | 30 | 5'000 |
+| 1 | ×1,5 | 1'875 | 25 | 5'500 |
+| 2 | ×2 | 2'250 | 23 | 6'000 |
+| 3 | ×2,5 | 2'625 | 21 | 6'500 |
+| 4 | ×3 | 3'000 | 20 | 7'000 |
+| 5 | ×3,5 | 3'375 | 20 | 7'500 |
+| 10 | ×6 | 5'250 | 18 | 10'000 |
+| 20 | ×11 | 9'000 | 17 | 15'000 |
+
+| Spielertyp | 1. Rebirth | 2. Rebirth | 3. Rebirth | 5. Rebirth | Dauer Durchgang 1 / 2 / 3 / 5 (Tage) | Rebirths bis Tag 30 / 90 / 365 | Fossilien Tag 90 mit / ohne Rebirth |
+|---|---|---|---|---|---|---|---|
+| Kurz | 5 Std. (Tag 10) | 9,2 Std. (Tag 19) | 12,9 Std. (Tag 26) | 19,8 Std. (Tag 40) | 10 / 8,3 / 7,5 / 6,7 | 3 / 11 / 31 | 1'554 / 91'453 |
+| Normal | 5 Std. (Tag 3) | 9,2 Std. (Tag 5) | 12,9 Std. (Tag 7) | 21,8 Std. (Tag 11) | 2,5 / 2,1 / 1,9 / 2,4 | 11 / 25 / 60 | 5'615 / 294'511 |
+| Hardcore | 5 Std. (Tag 1) | 9,2 Std. (Tag 2) | 13,1 Std. (Tag 3) | 22,3 Std. (Tag 4) | 0,8 / 0,7 / 0,7 / 0,8 | 23 / 46 / 104 | 19'374 / 838'485 |
+
+Welten-Öffnung je Durchgang (Spielzeit ab Durchgangsbeginn, Kalendertag):
+
+| Spielertyp | Durchgang | Jura | Kreide | Eiszeit |
+|---|---|---|---|---|
+| Kurz | 1 | 16 Min. (Tag 1) | 1,4 Std. (Tag 3) | 3 Std. (Tag 6) |
+| Kurz | 2 | 9 Min. (Tag 11) | 50 Min. (Tag 12) | 1,9 Std. (Tag 14) |
+| Kurz | 3 | 10 Min. (Tag 19) | 32 Min. (Tag 20) | 1,3 Std. (Tag 21) |
+| Kurz | 5 | 5 Min. (Tag 33) | 18 Min. (Tag 34) | 45 Min. (Tag 35) |
+| Normal | 1 | 16 Min. (Tag 1) | 1,4 Std. (Tag 1) | 3 Std. (Tag 2) |
+| Normal | 2 | 9 Min. (Tag 3) | 51 Min. (Tag 3) | 1,9 Std. (Tag 4) |
+| Normal | 3 | 10 Min. (Tag 5) | 40 Min. (Tag 5) | 1,3 Std. (Tag 6) |
+| Normal | 5 | 10 Min. (Tag 9) | 25 Min. (Tag 9) | 55 Min. (Tag 9) |
+| Hardcore | 1 | 16 Min. (Tag 1) | 1,4 Std. (Tag 1) | 3,1 Std. (Tag 1) |
+| Hardcore | 2 | 9 Min. (Tag 1) | 51 Min. (Tag 1) | 1,9 Std. (Tag 2) |
+| Hardcore | 3 | 6 Min. (Tag 2) | 36 Min. (Tag 2) | 1,4 Std. (Tag 2) |
+| Hardcore | 5 | 4 Min. (Tag 3) | 21 Min. (Tag 4) | 47 Min. (Tag 4) |
+
+Erste gezogene Karte im Durchgang (Median, Spielzeit ab Durchgangsbeginn). „–“ = im Durchgang nicht erreicht (der nächste Rebirth kommt vorher). Letzte Spalte: erstes Secret überhaupt mit Rebirth-Lauf (Spielzeit seit Spielbeginn) gegen den Lauf ohne Rebirth.
+
+| Spielertyp | Durchgang | Legendär | Mythisch | Secret | Durchgang dauert | erstes Secret mit / ohne Rebirth |
+|---|---|---|---|---|---|---|
+| Kurz | 1 | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | – | 5 Std. | 32,6 Std. (Tag 66) / 36,8 Std. (Tag 74) |
+| Kurz | 3 | 10 Min. (Tag 19) | 1,7 Std. (Tag 22) | – | 3,8 Std. |  |
+| Normal | 1 | 12 Min. (Tag 1) | 3,6 Std. (Tag 2) | – | 5 Std. | 42,3 Std. (Tag 22) / 59,9 Std. (Tag 30) |
+| Normal | 3 | 12 Min. (Tag 5) | 2,1 Std. (Tag 6) | – | 3,8 Std. |  |
+| Hardcore | 1 | 12 Min. (Tag 1) | 4,3 Std. (Tag 1) | – | 5 Std. | 48,5 Std. (Tag 9) / 76,4 Std. (Tag 13) |
+| Hardcore | 3 | 11 Min. (Tag 2) | 2,9 Std. (Tag 3) | – | 4 Std. |  |
 
 ### Wert der Packs
 
@@ -560,7 +614,7 @@ Wert = so lange müsste man gratis ziehen, um gleich viele Mythisch- bzw. Secret
 ### Engpässe und Hinweise (automatisch erkannt)
 
 - **Inventar:** 100 Plätze reichen beim Dauerziehen für 4,2 Min.; 124 Arten plus 50 Hybride (174) passen nur mit Gamepass (250 Plätze) gleichzeitig hinein.
-- **Kurz:** Lexikon nach 90 Tagen 121 von 124 Arten, Hybride 30,2 von 50. Begleiter-Deckel 1'000 erreicht Tag 161.
+- **Kurz:** Lexikon nach 90 Tagen 121 von 124 Arten, Hybride 30,3 von 50. Begleiter-Deckel 1'000 erreicht Tag 161.
 - **Normal:** Lexikon nach 90 Tagen 122 von 124 Arten, Hybride 31,7 von 50. Begleiter-Deckel 1'000 erreicht Tag 67.
 - **Hardcore:** Lexikon nach 90 Tagen 123 von 124 Arten, Hybride 33,6 von 50. Begleiter-Deckel 1'000 erreicht Tag 29.
 - **Lexikon:** Hybride haben nie eine Variante (Labor setzt `None`) und zählen darum nur einen Platz. 124 × 7 + 50 = 918 Plätze, 100 % ist erreichbar.
@@ -577,13 +631,13 @@ Chancen bei typischen Glückswerten (ohne Serie, Pack-Faktor 1):
 
 | Variante | Episch | Legendär | Mythisch | Secret | Rainbow | Glück-Deckel | erster Hybrid | Mega-Pack leistbar |
 |---|---|---|---|---|---|---|---|---|
-| Standard (wie oben) | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | 36,8 Std. (Tag 74) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 7 Min. (Tag 1) | 2,4 Std. (Tag 5) |
-| ohne Spielzeit-Belohnungen | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 4,4 Std. (Tag 9) | 87,5 Std. (Tag 175) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 7 Min. (Tag 1) | 3,8 Std. (Tag 8) |
-| 30 % Ziehen, 70 % Kämpfen | 2 Min. (Tag 1) | 19 Min. (Tag 1) | 3 Std. (Tag 6) | 59 Std. (Tag 118) | 12,2 Std. (Tag 25) | 3,6 Std. (Tag 8) | 12 Min. (Tag 1) | 3,4 Std. (Tag 7) |
-| 70 % Ziehen, 30 % Kämpfen | 1 Min. (Tag 1) | 9 Min. (Tag 1) | 2,7 Std. (Tag 6) | 28,2 Std. (Tag 57) | 5,2 Std. (Tag 11) | 8,3 Std. (Tag 17) | 6 Min. (Tag 1) | 2 Std. (Tag 4) |
-| Siegquote 40 % (schwächerer Spieler) | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,9 Std. (Tag 6) | 37,9 Std. (Tag 76) | 7,3 Std. (Tag 15) | 6,3 Std. (Tag 13) | 7 Min. (Tag 1) | 2,4 Std. (Tag 5) |
-| Legendär-Doppelte auch verkaufen | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | 36,8 Std. (Tag 74) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 7 Min. (Tag 1) | 2,2 Std. (Tag 5) |
-| Begleiter-Deckel 0 (keine Begleiter ausgerüstet) | 2 Min. (Tag 1) | 13 Min. (Tag 1) | 3 Std. (Tag 7) | 49,4 Std. (Tag 99) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 7 Min. (Tag 1) | 2,4 Std. (Tag 5) |
+| Standard (wie oben) | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | 36,8 Std. (Tag 74) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 18 Min. (Tag 1) | 2,4 Std. (Tag 5) |
+| ohne Spielzeit-Belohnungen | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 4,4 Std. (Tag 9) | 87,5 Std. (Tag 175) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 18 Min. (Tag 1) | 3,6 Std. (Tag 8) |
+| 30 % Ziehen, 70 % Kämpfen | 2 Min. (Tag 1) | 19 Min. (Tag 1) | 3 Std. (Tag 6) | 59 Std. (Tag 118) | 12,2 Std. (Tag 25) | 3,6 Std. (Tag 8) | 18 Min. (Tag 1) | 3,2 Std. (Tag 7) |
+| 70 % Ziehen, 30 % Kämpfen | 1 Min. (Tag 1) | 9 Min. (Tag 1) | 2,7 Std. (Tag 6) | 28,2 Std. (Tag 57) | 5,2 Std. (Tag 11) | 8,3 Std. (Tag 17) | 23 Min. (Tag 1) | 1,8 Std. (Tag 4) |
+| Siegquote 40 % (schwächerer Spieler) | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,9 Std. (Tag 6) | 37,9 Std. (Tag 76) | 7,3 Std. (Tag 15) | 6,3 Std. (Tag 13) | 21 Min. (Tag 1) | 2,4 Std. (Tag 5) |
+| Legendär-Doppelte auch verkaufen | 2 Min. (Tag 1) | 12 Min. (Tag 1) | 2,7 Std. (Tag 6) | 36,8 Std. (Tag 74) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 18 Min. (Tag 1) | 1,9 Std. (Tag 4) |
+| Begleiter-Deckel 0 (keine Begleiter ausgerüstet) | 2 Min. (Tag 1) | 13 Min. (Tag 1) | 3 Std. (Tag 7) | 49,4 Std. (Tag 99) | 7,3 Std. (Tag 15) | 5,1 Std. (Tag 11) | 32 Min. (Tag 2) | 2,4 Std. (Tag 5) |
 
 <!-- SIM:END -->
 
@@ -607,7 +661,7 @@ Nichts davon ist in Studio getestet.
 | Level 100 | ca. 1 Woche | 3,6 Std. (Tag 8) | Tag 2 | Tag 1 |
 | Level 999 | Grenze bleibt | nie (≈ 3 Jahre) | Tag 284 | Tag 95 |
 | Glück-Deckel 1'500 | 1–2 Wochen | Tag 11 | Tag 3 | Tag 1 |
-| erster Hybrid | 1. Sitzung | 7 Min. | 7 Min. | 7 Min. |
+| erster Hybrid | 1. Sitzung | 7 Min. (mit Welten-Sperre seit Rebirth 07.12.2026: 18 Min., Abschnitt 16.4) | 7 Min. | 7 Min. |
 | Kleines Pack (250) leistbar | 1–2 Sitzungen | 21 Min. (Tag 1) | Tag 1 | Tag 1 |
 | Mega-Pack (5'000) leistbar | ca. 1 Woche | Tag 5 (wer spart), ca. Tag 10 mit Fusionen | Tag 2 | Tag 1 |
 
@@ -624,7 +678,7 @@ In Kalendertagen sind sie trotzdem schneller.
 | `Config/Luck.luau` | `rarityMaxProbability` Episch / Legendär / Mythisch / Secret | 0,10 / 0,02 / 0,001 / 0,0001 | 0,05 / 0,007 / 0,01 / 0,001 (Summe aller Deckel 0,618) |
 | `Config/Luck.luau` | `luckPerWin` | 1 | 50 |
 | `Config/Luck.luau` | `maxEarnedLuck` (= `Luck.capFor(0)`) | 5'000 | 1'500 |
-| `Config/Luck.luau` | `Luck.capFor(rebirths)`, `capPerRebirth` | – | neu: Deckel = maxEarnedLuck × (1 + capPerRebirth × Rebirths), capPerRebirth 1 (Haken, kein Rebirth-System gebaut) |
+| `Config/Luck.luau` | `Luck.capFor(rebirths)`, `capPerRebirth` | – | neu: Deckel = maxEarnedLuck × (1 + capPerRebirth × Rebirths), capPerRebirth 1 (Haken, kein Rebirth-System gebaut); Rebirth 07.12.2026: 0,25 (Abschnitt 16) |
 | `Config/Variants.luau` | `oneIn` Gold / Diamant / Schatten / Neon / Galaxie / Rainbow | 25 / 100 / 400 / 1'500 / 6'000 / 25'000 | 10 / 30 / 100 / 400 / 1'500 / 6'000 |
 | `Config/Leveling.luau` | `xpCurve` base / growth / exponent | 25 / 0,15 / 1,3 | 10 / 0,12 / 1,34 (bis Level 100: 3'365 statt 4'990 XP; bis 999: 544'597 statt 540'702 XP) |
 | `Config/Economy.luau` | Pack-Preise Klein / Gross / Mega | 600 / 2'500 / 10'000 | 250 / 1'200 / 5'000 (Glück ×100 / ×400 / ×1'000 unverändert) |
@@ -655,7 +709,8 @@ Trank-Faktor, Begleiter-Glück und -Deckel, Pack-Glück.
   Den Deckel erreicht er an Tag 11 (Ziel 1–2 Wochen). Wer mehr kämpft (30 % Ziehen, 70 % Kämpfen), erreicht ihn an
   Tag 8; wer fast nur zieht (70 / 30), an Tag 17. **Der Deckel bleibt** und wird immer über `Luck.capFor(rebirths)`
   gelesen (`Luck.getEarnedLuck`, `Luck.compute`, Anzeige in `DrawService`). Ein späteres Rebirth-System übergibt die
-  Anzahl Rebirths; jeder Rebirth hebt den Deckel um 1'500 (`capPerRebirth` = 1).
+  Anzahl Rebirths; jeder Rebirth hebt den Deckel um 1'500 (`capPerRebirth` = 1). Rebirth-System 07.12.2026: +375 pro
+  Rebirth (`capPerRebirth` = 0,25) und Faktor 1 + 0,5 × Rebirths auf Siege und Begleiter (Abschnitt 16).
 - **Varianten** sind vom Glück unabhängig. Rainbow 1 zu 6'000 ergibt bei 1'133 Karten pro Stunde am Portal 7,3 Std.
   (Ziel 5–10 Std.). Die anderen Varianten sind im gleichen Verhältnis billiger geworden.
 - **XP-Kurve.** Kleinere Grund-XP (10 statt 25) machen die ersten Level sehr schnell: Ein Sieg (120 XP) bringt einen
@@ -682,7 +737,8 @@ Trank-Faktor, Begleiter-Glück und -Deckel, Pack-Glück.
    `Rarities.serverAnnouncement` ist für Legendär an: Auf einem vollen Server gibt es dann etwa jede Minute eine
    Ansage. STUDIO-TEST; eventuell Ansage erst ab Mythisch.
 3. **Fossilien-Überschuss später.** Ohne Käufe hat Kurz am Tag 30 rund 25'600 Fossilien, am Tag 90 rund 91'400.
-   Weitere Ausgaben (z. B. Rebirth, Abschnitt 13.3) fehlen noch.
+   Weitere Ausgaben (z. B. Rebirth, Abschnitt 13.3) fehlen noch. **Gelöst 07.12.2026:** Der Rebirth-Preis bindet den
+   Überschuss (Kurz mit Rebirth Tag 90: rund 1'550 Fossilien, Abschnitt 16.3).
 4. **Hybrid gegen hochgelevelten Elternteil.** Ein neuer Hybrid (Level 1) ist etwa so stark wie sein stärkerer
    Elternteil auf Level 33–47. Die Labor-Vorschau warnt, wenn ein Elternteil jetzt stärker ist (Abschnitt 15.5).
 5. **Zahlende Spieler.** Mit Glück-Deckel, vollen Begleitern, 2× Glück, Trank sowie Triple und Fast Open (G ≈ 10'000,
@@ -713,3 +769,95 @@ Ziel ×1,5 bis ×2 gegen den stärkeren Elternteil auf gleichem Level.
   Seltenheit. Die Vorschau zeigt vor dem Fusionieren Kosten, Kampfwert beider Eltern (so wie sie sind) und des
   Hybrids sowie den Faktor („Der Hybrid ist ×1,7 so stark wie …"). Ist ein Elternteil durch sein Level jetzt stärker,
   steht dort eine Warnung und der Faktor auf gleichem Level. Derselbe Satz steht im Bestätigungs-Dialog.
+
+## 16. Rebirth und Welten (Designer-Entscheid 07.12.2026)
+
+Auftrag: Ein Rebirth für das ganze Konto, Welten (Portale) öffnen sich nacheinander über Glück, die Belohnung ist
+NUR Glück. Regeln, Ablauf, Netzwerk und Datenverlust-Schutz: `docs/systeme/Rebirth.md`. Konfiguration:
+`Config/Rebirth.luau`, `Config/Worlds.luau`, `Config/Luck.luau` (`capPerRebirth`, `getRebirthMultiplier`,
+`winsForCap`). Alle Zahlen aus `python -I tools/sim/progression.py` (Abschnitt 14, Tabellen „Ziel-Kurve" und
+„Rebirth und Welten"). Nichts davon ist in Studio getestet.
+
+### 16.1 Glück-Modell (Auslegung des Designer-Entscheids)
+
+- **Rebirth-Faktor F = 1 + 0,5 × Rebirths** wirkt dauerhaft auf das **Glück aus Siegen** (jeder Sieg zählt
+  50 × F) und auf das **Begleiter-Glück** (× F). Die Basis (1) und die Zeit-Boni (Serie, Gamepass, Trank, Event)
+  bleiben ohne Faktor. Formel: `erspielt = min(Glücks-Siege × 50 × F, Luck.capFor(r))`,
+  `Gesamtglück = (1 + erspielt + Begleiter × F) × Serie × Gamepass × Trank × Event`.
+- **Deckel** `Luck.capFor(r) = 1'500 × (1 + 0,25 × r)`: 1'500 / 1'875 / 2'250 / 2'625 / 3'000 ...
+  (`capPerRebirth` 1 → 0,25).
+- **Warum so und nicht „F × Gesamtglück":** Die Rebirth-Bedingung ist „Deckel erreicht". Der Deckel wird in Siegen
+  gemessen (`capFor / 50`). Ein Faktor nur auf dem Gesamtglück würde die Ziehchancen verbessern, aber keinen
+  Durchgang verkürzen; mit steigendem Deckel würde jeder Durchgang sogar länger. Mit F auf den Siegen braucht ein
+  Durchgang `capFor(r) / (50 × F)` Siege: **30 / 25 / 23 / 21 / 20 / 20 ... → 15**. Darum muss `capPerRebirth`
+  kleiner als 0,5 bleiben.
+- **Alternative für den Designer:** `capPerRebirth` = 0,5. Dann ist das Glück am Deckel genau F-mal so hoch wie im
+  ersten Durchgang, aber jeder Durchgang braucht wieder 30 Siege (nicht schneller).
+- **Welten-Glück** = das dauerhafte Glück (`Luck.compute(...).permanent` = 1 + erspielt + Begleiter × F), ohne Serie,
+  Gamepass, Trank, Zeit-Boost und Event (`Worlds.countTemporaryBoosts = false`). Eine Welt soll nicht durch einen
+  15-Minuten-Boost oder einen Kauf aufgehen.
+
+### 16.2 Gewählte Werte
+
+| Datei | Wert | neu |
+|---|---|---|
+| `Config/Worlds.luau` | `thresholds` (Welten-Glück) | Trias 0, Jura 150, Kreide 550, Eiszeit 1'100 |
+| `Config/Luck.luau` | `capPerRebirth` | 1 (ohne Wirkung) → 0,25 |
+| `Config/Rebirth.luau` | `luckFactorPerRebirth` | 0,5 (Designer) |
+| `Config/Rebirth.luau` | `price` (Fossilien) | 5'000 × (1 + 0,1 × r): 5'000 / 5'500 / 6'000 / 6'500 / 7'000 ... (+500 pro Rebirth, gerundet auf 500) |
+| `Config/Rebirth.luau` | `requiredWorld` | Eiszeit |
+| `Config/Rebirth.luau` | `trophyCounts` | 1–10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 500, 999 (`Rebirth_<n>`) |
+| `Config/Rebirth.luau` | `confirm` | Halten 2 s, Token 30 s, Mindestabstand 5 s |
+| `Config/Leaderboards.luau` | neue Liste | „Meiste Rebirths", `DinoLB_Rebirths_v1` |
+
+### 16.3 Ergebnis (Simulation, ohne Käufe)
+
+| Ziel | Vorgabe (Kurz) | Kurz | Normal | Hardcore |
+|---|---|---|---|---|
+| Jura offen (1. Durchgang) | nach ca. der 1. Sitzung | 16 Min. (Tag 1) | 16 Min. | 16 Min. |
+| Kreide offen | Tag 2–3 | 1,4 Std. (Tag 3) | Tag 1 | Tag 1 |
+| Eiszeit offen | Tag 5–7 | 3 Std. (Tag 6) | Tag 2 | Tag 1 |
+| 1. Rebirth | 1–2 Wochen | 5 Std. (Tag 10) | Tag 3 | Tag 1 |
+| 2. / 3. / 5. Rebirth | schneller | Tag 19 / 26 / 40 | Tag 5 / 7 / 11 | Tag 2 / 3 / 4 |
+| Dauer Durchgang 1 / 2 / 3 / 5 | jeder kürzer | 10 / 8,3 / 7,5 / 6,7 Tage | 2,5 / 2,1 / 1,9 / 2,4 Tage | 0,8 / 0,7 / 0,7 / 0,8 Tage |
+| Eiszeit offen im 2. / 3. / 5. Durchgang | – | 1,9 / 1,3 / 0,75 Std. | 1,9 / 1,3 / 0,9 Std. | 1,9 / 1,4 / 0,8 Std. |
+| Rebirths bis Tag 30 / 90 / 365 | – | 3 / 11 / 31 | 11 / 25 / 60 | 23 / 46 / 104 |
+| Fossilien Tag 90 mit / ohne Rebirth | Überschuss binden | 1'554 / 91'453 | 5'615 / 294'511 | 19'374 / 838'485 |
+| Legendär im Durchgang 1 / 3 | – | 12 / 10 Min. | 12 / 12 Min. | 12 / 11 Min. |
+| Mythisch im Durchgang 1 / 3 | – | 2,7 / 1,7 Std. | 3,6 / 2,1 Std. | 4,3 / 2,9 Std. |
+| Secret im Durchgang 1 / 3 | – | nicht im Durchgang (5 / 3,8 Std. lang) | nicht im Durchgang | nicht im Durchgang |
+| erstes Secret überhaupt mit / ohne Rebirth | – | 32,6 / 36,8 Std. | 42,3 / 59,9 Std. | 48,5 / 76,4 Std. |
+
+- **Kurz** ist bis zum 5. Rebirth durch den Deckel begrenzt: Jeder Durchgang ist kürzer. Danach bindet der steigende
+  Preis (Kurz verdient etwa 1'000 Fossilien pro Tag): Durchgang 6–8 dauern 7 / 7,3 / 8 Tage.
+- **Normal und Hardcore** sind fast nur durch den Deckel begrenzt (5 Std. Spielzeit für den ersten Durchgang,
+  danach 4 Std. und weniger). Hardcore macht etwa einen Rebirth pro Tag.
+- **Secret** fällt in keinem Durchgang vor dem nächsten Rebirth (Median); der Rebirth bringt das erste Secret über
+  alle Durchgänge aber früher (höheres Glück im Schnitt).
+- **Preis-Varianten** (Kurz, Rebirth-Tage): +1'000 pro Rebirth (linear 0,2): Durchgang 5 dauert 8,3 Tage (länger als 4);
+  Wachstum ×1,1 pro Rebirth: ähnlich, Hardcore nur 44 statt 104 Rebirths im ersten Jahr. Gewählt: +500, damit Kurz
+  bis zum 5. Rebirth spürbar schneller wird.
+
+### 16.4 Auswirkungen auf bestehende Ziele (Abschnitt 14)
+
+- Die Haupttabellen in Abschnitt 14 rechnen jetzt mit Welten-Sperre, aber ohne Rebirth. Seltenheiten sind vom Portal
+  unabhängig: Episch, Legendär, Mythisch, Secret und Varianten bleiben gleich.
+- **Erster Hybrid** jetzt 18 Min. statt 7 Min. (nur Trias-Eltern bis Jura offen ist; Ziel „1.–2. Sitzung" erfüllt).
+- Lexikon nach 30/90 Tagen praktisch unverändert (bei Kurz sind ab Tag 6 alle Welten offen).
+- Nach einem Rebirth fällt die Bestenliste „Seltenste Sammlung" (zählt nur Karten im Besitz). „Höchstes Dino-Level"
+  bleibt (`stats.highestLevel`), „Meiste Siege" bleibt.
+
+### 16.5 Offene Punkte (Designer)
+
+1. **Hardcore-Rebirths.** Rund 1 Rebirth pro Tag, 104 im ersten Jahr (Faktor ×53, Deckel 40'500). Die
+   Seltenheits-Deckel (Mythisch 1 %, Secret 0,1 %) begrenzen die Wirkung, aber die Bestenliste „Rebirths" wird von
+   Vielspielern dominiert. Möglichkeit: Preis mit `growth` > 1 (z. B. 1,03) oder ein Mindestabstand in Tagen.
+2. **Kurz ab dem 6. Rebirth.** Der Preis bindet wieder, Durchgänge werden langsam länger (Durchgang 6 / 8 / 10 / 12: 7 / 8 / 8,7 / 9,7 Tage).
+   Gewollt (Überschuss binden) oder Preis flacher?
+3. **Handel über Welten.** Ein Spieler in Trias kann Eiszeit-Dinos ertauschen (der Handel prüft keine Welten).
+   Absichtlich nicht gesperrt; Designer-Entscheid.
+4. **Bot-Teams** nutzen weiter alle Dinos (Stärke-Abgleich über den Kampfwert, nicht über Welten).
+5. **Begleiter × Faktor.** Mit vielen Rebirths wächst das Begleiter-Glück über den Begleiter-Deckel (1'000) hinaus
+   (Deckel gilt vor dem Faktor). Gewollt, weil „dauerhafter Faktor auf das Glück"; sonst Faktor nur auf Siege.
+6. **Bestehende Spielstände:** Beim ersten Laden öffnen sich alle Welten, deren Schwelle das Welten-Glück erreicht.
+   Wer weniger als 150 Welten-Glück hat, verliert den Zugang zu Jura bis Eiszeit, bis er sie neu erreicht.

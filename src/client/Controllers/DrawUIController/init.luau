@@ -13,6 +13,10 @@
 	Öffnen in der Welt: LobbyController.onZone("Portal_<id>", …) (Agent 27, verzögert geladen, pcall).
 	Vor dem Öffnen: MenuController.closeAll() (Agent 28, verzögert, pcall).
 
+	Welten-System (07.12.2026): gesperrte Portale (Spieler-Attribut WorldsUnlocked, UI/WorldLock.luau) öffnen das
+	Fenster mit Sperre (Worlds.texts.lockedLong); Ziehen und Auto Open sind dort gesperrt (Server prüft trotzdem,
+	Draw.Notice "portalLocked"). Sound "portalLocked" (Config/Sounds.luau).
+
 	Der Server entscheidet alles mit Wert (Cooldown, Karten, Glück, Gamepässe). Der Client sendet nur
 	Anfragen (Draw.RequestDraw, Draw.SetAutoOpen, Monetization.RequestPurchase) und zeigt an, was der
 	Server schickt. Ein Klick-Schutz (pending) verhindert Doppel-Anfragen; Spam beantwortet der Server
@@ -52,6 +56,7 @@ local Banners = require(script:WaitForChild("Banners") :: ModuleScript)
 local Reveal = require(script:WaitForChild("Reveal") :: ModuleScript)
 local OddsPanel = require(script:WaitForChild("OddsPanel") :: ModuleScript)
 local PortalWindow = require(script:WaitForChild("PortalWindow") :: ModuleScript)
+local WorldLock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
 
 local C = Settings.colors
 local DrawConfig = Config.Draw
@@ -160,6 +165,27 @@ local function callController(controllerName: string, fnNames: { string }, ...: 
 	return false
 end
 
+--- Sound über den SoundController (Config/Sounds.luau), verzögert und in pcall.
+local function playSound(key: string)
+	callController("SoundController", { "play" }, key)
+end
+
+--- Welten-Sperre (nur Anzeige; der Server entscheidet).
+local function isLocked(portalId: string?): boolean
+	return WorldLock.isLocked(portalId)
+end
+
+local function lockedNotice(portalId: string): string
+	local template = DrawConfig.messages and DrawConfig.messages.portalLocked
+	if type(template) == "string" and template ~= "" then
+		return WorldLock.Worlds.fill(template, {
+			portal = WorldLock.portalName(portalId),
+			luck = WorldLock.thresholdText(portalId),
+		})
+	end
+	return WorldLock.lockedNotice(portalId)
+end
+
 local function getRemote(kind: string, system: string, name: string): any
 	local getter = if kind == "func" then Net.func else Net.event
 	local ok, remote = pcall(getter, system, name)
@@ -180,6 +206,7 @@ local function refreshWindow()
 	if not built then
 		return
 	end
+	PortalWindow.setLock(ctrl.getLockInfo(currentPortal))
 	PortalWindow.setPasses(ctrl.getState())
 	PortalWindow.setInventory(state.freeSlots, state.slots, state.cardsPerDraw)
 	Reveal.refreshBar()
@@ -221,6 +248,29 @@ end
 
 function ctrl.getLuck(): any
 	return luck
+end
+
+--- Sperre eines Portals für das Fenster: { locked, short, long, hint } oder nil (offen).
+function ctrl.getLockInfo(portalId: string?): any
+	if portalId == nil or not isLocked(portalId) then
+		return nil
+	end
+	local have = WorldLock.worldLuck()
+	if have == nil and type(luck) == "table" and type(luck.permanent) == "number" then
+		have = luck.permanent
+	end
+	return {
+		locked = true,
+		short = WorldLock.lockedShort(portalId),
+		long = WorldLock.lockedLong(portalId, have),
+		hint = WorldLock.Worlds.texts.luckHint,
+	}
+end
+
+--- Klick auf die Sperre im Fenster (oder Ziehen-Versuch an einem gesperrten Portal).
+function ctrl.onLockedClicked(portalId: string)
+	playSound("portalLocked")
+	Hud.toast(lockedNotice(portalId), { color = C.bad })
 end
 
 function ctrl.hasFastOpen(): boolean
@@ -270,6 +320,10 @@ function ctrl.requestDraw(portalId: string?)
 	if id == nil or Config.Portals.get(id) == nil then
 		return
 	end
+	if isLocked(id) then
+		ctrl.onLockedClicked(id)
+		return
+	end
 	if state.autoOpen then
 		Hud.toast("Auto Open läuft. Stoppe es, um selbst zu ziehen.")
 		return
@@ -289,7 +343,7 @@ function ctrl.requestDraw(portalId: string?)
 end
 
 --- Zustand des Ziehen-Knopfs (Fenster und "Nochmal ziehen" in der Show).
-function ctrl.getDrawButtonState(_portalId: string?): any
+function ctrl.getDrawButtonState(portalId: string?): any
 	local now = os.clock()
 	local cooldown = math.max(state.cooldownSeconds or 1, 0.05)
 	local remaining = math.max(nextDrawAt - now, 0)
@@ -298,6 +352,16 @@ function ctrl.getDrawButtonState(_portalId: string?): any
 	local sub = `{per} {if per == 1 then "Karte" else "Karten"} · gratis · alle {Gui.formatSeconds(cooldown)}`
 	if remotes.RequestDraw == nil then
 		return { enabled = false, label = "LÄDT …", againLabel = "Lädt …", sub = "Verbindung zum Portal", progress = 0 }
+	end
+	local shownPortal = portalId or currentPortal
+	if shownPortal ~= nil and isLocked(shownPortal) then
+		return {
+			enabled = false,
+			label = "GESPERRT",
+			againLabel = "Gesperrt",
+			sub = WorldLock.lockedShort(shownPortal),
+			progress = 1,
+		}
 	end
 	if state.autoOpen then
 		return {
@@ -326,6 +390,10 @@ end
 
 function ctrl.setAutoOpen(on: boolean, portalId: string?)
 	if os.clock() < autoPendingUntil then
+		return
+	end
+	if on and portalId ~= nil and isLocked(portalId) then
+		ctrl.onLockedClicked(portalId)
 		return
 	end
 	if on and not state.hasAutoOpen then
@@ -705,6 +773,13 @@ local function onNotice(notice: any)
 		})
 		return
 	end
+	if code == "portalLocked" then
+		-- Server lehnt ein gesperrtes Portal ab (Ziehen, Auto Open, Pack)
+		playSound("portalLocked")
+		Hud.toast(message, { color = C.bad })
+		refreshWindow()
+		return
+	end
 	if code == "noAutoPass" then
 		Hud.toast(message, { actions = { {
 			text = "Auto Open holen",
@@ -961,6 +1036,9 @@ function DrawUIController.open(portalId: string)
 		PortalWindow.setOdds(oddsCache[portalId].data)
 	end
 	refreshWindow()
+	if isLocked(portalId) then
+		playSound("portalLocked")
+	end
 	if not windowOpen then
 		windowOpen = true
 		PortalWindow.show(true)
@@ -1046,6 +1124,8 @@ function DrawUIController:Start()
 		updateAutoChip()
 	end
 	localPlayer:GetAttributeChangedSignal("InBattle"):Connect(onBattleChanged)
+	-- Welten-System: Welt geht auf oder Welten-Glück ändert sich -> Sperre im Fenster neu zeichnen
+	WorldLock.onChanged(refreshWindow)
 	if inBattle() then
 		onBattleChanged()
 	end

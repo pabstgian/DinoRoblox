@@ -32,6 +32,7 @@ Profile.TEAM_SIZE = 3
 Profile.DEFAULT_INVENTORY_SLOTS = 100 -- = Config.Draw.inventory.startSlots (bis 07.12.2026: 50)
 Profile.DEFAULT_COMPANION_SLOTS = 3 -- = Config.Companions.freeSlots
 Profile.DEFAULT_VICTORY_ANIMATION = "RoarShockwave" -- = Config.Battle.defaultVictoryAnimationId
+Profile.DEFAULT_START_WORLD = "Trias" -- = Config.Worlds.startWorld (Rebirth/Welten 07.12.2026)
 
 ---------------------------------------------------------------------------
 -- Typen
@@ -177,6 +178,22 @@ export type MailboxEntry = {
 	amount: number?,
 }
 
+--- Rebirth des ganzen Kontos (RebirthService, Config/Rebirth.luau). Neu seit 07.12.2026.
+export type RebirthRecord = {
+	--- Anzahl Rebirths (Rebirth-Faktor 1 + 0,5 × count, Deckel Luck.capFor(count)). Bestenliste "Rebirths".
+	count: number,
+	--- Server-Unixzeit des letzten Rebirths (0 = nie).
+	lastAt: number,
+	--- Summe aller bezahlten Rebirth-Preise (Fossilien, Statistik).
+	spent: number,
+}
+
+--- Freigeschaltete Welten (Portale, Config/Worlds.luau). Neu seit 07.12.2026.
+export type WorldsRecord = {
+	--- Offene Portal-IDs. Die Startwelt ist immer dabei. Ein Rebirth setzt auf { startWorld } zurück.
+	unlocked: { string },
+}
+
 export type Profile = {
 	schemaVersion: number,
 	createdAt: number,
@@ -226,6 +243,11 @@ export type Profile = {
 	playtime: Playtime,
 	--- Abhol-Fach: verdiente, noch nicht ausgelieferte Belohnungen (PlaytimeService). Neu seit 07.12.2026.
 	mailbox: { MailboxEntry },
+
+	--- Rebirth (RebirthService). Neu seit 07.12.2026.
+	rebirth: RebirthRecord,
+	--- Offene Welten (RebirthService schaltet frei, DrawService prüft). Neu seit 07.12.2026.
+	worlds: WorldsRecord,
 
 	--- Reserve für spätere Systeme (ein Unterschlüssel pro System, nur JSON-taugliche Werte).
 	extra: { [string]: any },
@@ -322,6 +344,17 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 			claimed = {},
 		},
 		mailbox = {},
+
+		-- Rebirth/Welten 07.12.2026: neue Felder mit Standardwert (reconcile ergänzt sie, keine neue Version).
+		-- Bestehende Profile: RebirthService öffnet beim Laden sofort alle Welten, deren Schwelle ihr Glück erreicht.
+		rebirth = {
+			count = 0,
+			lastAt = 0,
+			spent = 0,
+		},
+		worlds = {
+			unlocked = { Profile.DEFAULT_START_WORLD },
+		},
 
 		extra = {},
 	}

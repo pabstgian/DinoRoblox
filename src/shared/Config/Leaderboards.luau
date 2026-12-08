@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Leaderboards.luau – Einstellungen der drei globalen Bestenlisten (Agent 23).
+	Leaderboards.luau – Einstellungen der globalen Bestenlisten (Agent 23; vierte Liste "Rebirths" seit 07.12.2026).
 
 	Wird NICHT in Config/init.luau eingetragen (Ordnerregel Welle 2). Laden mit:
 
@@ -13,7 +13,7 @@
 	Die Formel für "Seltenste Sammlung" ist in docs/systeme/Leaderboards.md erklärt.
 ]]
 
-export type BoardId = "Wins" | "Collection" | "Level"
+export type BoardId = "Wins" | "Collection" | "Level" | "Rebirths"
 
 export type BoardDef = {
 	id: BoardId,
@@ -46,6 +46,14 @@ local list: { BoardDef } = {
 		description = "Das höchste Level, das ein Dino des Spielers je erreicht hat.",
 		unitLabel = "Level",
 		storeName = "DinoLB_Level_v1",
+	},
+	-- Rebirth 07.12.2026 (Config/Rebirth.luau): Anzahl Rebirths = profile.rebirth.count.
+	{
+		id = "Rebirths",
+		displayName = "Meiste Rebirths",
+		description = "Wie oft der Spieler einen Rebirth gemacht hat. Jeder Rebirth macht das Glück dauerhaft stärker.",
+		unitLabel = "Rebirths",
+		storeName = "DinoLB_Rebirths_v1",
 	},
 }
 

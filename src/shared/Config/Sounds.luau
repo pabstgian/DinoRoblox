@@ -6,7 +6,8 @@
 
 	    local Sounds = require(game:GetService("ReplicatedStorage").Shared.Config.Sounds)
 
-	Benutzer: SoundController (src/client/Controllers/SoundController) spielt alle Plätze ab;
+	Benutzer: SoundController (src/client/Controllers/SoundController) spielt alle Plätze ab
+	(seit 07.12.2026 auch Rebirth/Welten: rebirthOpen, rebirthCharge, rebirthDone, worldUnlock, portalLocked);
 	DrawUIController/Settings.luau liest die Zieh-Sounds (flip, uncommon, ...) von hier.
 	Doku: docs/systeme/Sound.md.
 
@@ -139,6 +140,12 @@ Sounds.list = {
 	-- Spielzeit-Belohnungen (PlaytimeController, fast-paced 07.12.2026)
 	playtimeReady = { id = "", group = "sfx", volume = 0.6, cooldown = 1 }, -- Belohnung ist bereit
 	playtimeClaim = { id = "", group = "sfx", volume = 0.7, cooldown = 0.3 }, -- Belohnung abgeholt
+	-- Rebirth und Welten (07.12.2026, MenuController/Windows/Rebirth.luau, MenuController/RebirthFx.luau, Zieh-UI)
+	rebirthOpen = { id = "", volume = 0.6, cooldown = 0.5 }, -- Rebirth-Fenster öffnet sich
+	rebirthCharge = { id = "", volume = 0.7, cooldown = 0.2 }, -- Bestätigung: Knopf wird gehalten (Aufladen, stoppt beim Loslassen)
+	rebirthDone = { id = "", volume = 0.9 }, -- Rebirth ausgeführt (Vollbild-Effekt, Rebirth.Done)
+	worldUnlock = { id = "", volume = 0.8, cooldown = 1 }, -- neue Welt offen (Rebirth.WorldUnlocked)
+	portalLocked = { id = "", volume = 0.5, cooldown = 0.5 }, -- gesperrtes Portal benutzt (Portal-Fenster, Draw.Notice portalLocked)
 
 	-- Kampf -------------------------------------------------------------
 	hit = { id = "", volume = 0.45, cooldown = 0.07, pitchVariation = 0.08 }, -- normaler Treffer

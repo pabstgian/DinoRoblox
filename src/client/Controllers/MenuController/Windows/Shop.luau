@@ -237,7 +237,17 @@ return function(ctx)
 	end
 
 	local function buyPack(pack)
-		local chosen = Portals.order[1]
+		-- Welten-System (07.12.2026): Packs nur für offene Portale (Server prüft trotzdem, Draw.Notice portalLocked)
+		local openPortals = {}
+		for _, portalId in Portals.order do
+			if not ctx.WorldLock.isLocked(portalId) then
+				table.insert(openPortals, portalId)
+			end
+		end
+		if #openPortals == 0 then
+			openPortals = { Portals.order[1] }
+		end
+		local chosen = openPortals[1]
 		local chips = {}
 		local dialog
 		dialog = Kit.confirm({
@@ -256,7 +266,7 @@ return function(ctx)
 						AutomaticSize = Enum.AutomaticSize.Y,
 						list = { dir = "H", gap = 6, wrap = true },
 					}, container)
-					for index, portalId in Portals.order do
+					for index, portalId in openPortals do
 						local def = Portals.byId[portalId]
 						chips[portalId] = Kit.chip({
 							parent = row,

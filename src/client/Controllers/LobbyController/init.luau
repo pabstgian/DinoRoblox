@@ -27,6 +27,8 @@
 	  - Portal-Kugeln drehen (Tag LobbySwirl)
 	  - Wegweiser (Pfeil + Text) zum ersten Portal, solange das Spieler-Attribut `LobbyGuide` gesetzt ist
 	  - Server-Hinweise (Remote Lobby.Notice) als Toast anzeigen
+	  - gesperrte Portale (Welten-System 07.12.2026): Schleier, Schloss-Schild "Ab X Glück" (PortalLocks.luau,
+	    Spieler-Attribut WorldsUnlocked)
 
 	Werte: src/shared/Config/Lobby.luau (`client`, `text`, `guide`)
 ]]
@@ -43,6 +45,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net") :: ModuleScript) :: any
 local Config = require(Shared:WaitForChild("Config"):WaitForChild("Lobby") :: ModuleScript) :: any
 local Boards = require(script:WaitForChild("Boards") :: ModuleScript) :: any
+local PortalLocks = require(script:WaitForChild("PortalLocks") :: ModuleScript) :: any
 
 local player = Players.LocalPlayer
 
@@ -62,6 +65,11 @@ local function registerZone(inst: Instance)
 	if type(name) == "string" then
 		zones[name] = inst
 	end
+	-- Welten-Sperre (nur Portale mit Attribut PortalId)
+	local ok, err = pcall(PortalLocks.add, inst)
+	if not ok then
+		warn(`[LobbyController] Portal-Sperre: {err}`)
+	end
 end
 
 local function unregisterZone(inst: Instance)
@@ -69,6 +77,7 @@ local function unregisterZone(inst: Instance)
 	if type(name) == "string" and zones[name] == inst then
 		zones[name] = nil
 	end
+	pcall(PortalLocks.remove, inst)
 end
 
 local function anchorOf(model: Model): BasePart?
@@ -586,6 +595,12 @@ function LobbyController:Start()
 	end)
 
 	Boards.start(Net, Config)
+
+	-- Gesperrte Portale sichtbar machen (Attribut WorldsUnlocked)
+	local okLocks, errLocks = pcall(PortalLocks.start)
+	if not okLocks then
+		warn(`[LobbyController] Portal-Sperre nicht gestartet: {errLocks}`)
+	end
 end
 
 return LobbyController

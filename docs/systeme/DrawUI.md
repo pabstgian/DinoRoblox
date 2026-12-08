@@ -47,7 +47,7 @@ Kampf-UI 30–39.
 | Draw | `RequestDraw` | Event C→S | Ziehen-Knopf, "Nochmal ziehen", Enter / Controller X |
 | Draw | `SetAutoOpen` | Event C→S | Auto-Open-Schalter (`true, portalId` / `false`) |
 | Draw | `Result` | Event S→C | → Liste "Letzte Züge", Show (`Reveal.push`) |
-| Draw | `Notice` | Event S→C | → Hinweis. `cooldown` still (Zeit nachstellen); `inventoryFull`/`partialDraw` mit Knöpfen «Verkaufen» / «Plätze kaufen» |
+| Draw | `Notice` | Event S→C | → Hinweis. `cooldown` still (Zeit nachstellen); `inventoryFull`/`partialDraw` mit Knöpfen «Verkaufen» / «Plätze kaufen»; `portalLocked` rot mit Sound `portalLocked`, Fenster neu (Abschnitt 4a) |
 | Draw | `AutoOpenState` | Event S→C | Auto-Open-Zustand, Stopp-Hinweis |
 | Draw | `State` | Event S→C | Gamepässe, Karten pro Zug, Cooldown, Auto Open, freie Plätze |
 | Draw | `LuckUpdate` | Event S→C | Glück-Aufschlüsselung im Fenster, Signal `LuckChanged` |
@@ -79,15 +79,18 @@ Vor dem Öffnen: `MenuController.closeAll()` (verzögert, `pcall`). Im Kampf (`I
 
 Interne Schnittstelle `ctrl` (von init.luau an die Teile): `requestDraw`, `getDrawButtonState`, `getState`,
 `getLuck`, `isFastMode`, `setFastMode`, `hasFastOpen`, `setAutoOpen`, `purchase`, `buySlots`, `openInventory`,
-`openOdds`, `close`, `stopMusic`, `onCardRevealed`, `onRevealVisibleChanged`.
+`openOdds`, `close`, `stopMusic`, `onCardRevealed`, `onRevealVisibleChanged`, `getLockInfo`, `onLockedClicked`
+(Welten-Sperre, 07.12.2026).
 
 ---
 
 ## 4. Portal-Fenster
 
 - Kopf: Portal-Name, Zeitalter, Knopf **Chancen** (Roblox-Regel: Chancen immer mit einem Tipp erreichbar), X.
-- Links **Dein Glück**: Gesamtglück gross, darunter jede Quelle einzeln: Basis, Siege (mit "Maximum"),
-  Begleiter, Zusammen, Serie (×), 2× Glück, Glückstrank (mit Restzeit, Server-Zeit), Event (nur wenn ≠ 1),
+- Links **Dein Glück**: Gesamtglück gross, darunter jede Quelle einzeln: Basis, Siege ("+N / Deckel", Deckel =
+  `earnedCap` der aktuellen Rebirth-Stufe, " – Maximum" bei `capReached`), Begleiter, **Rebirth-Faktor ×1,5**
+  ("auf Siege und Begleiter", nur ab 1 Rebirth, `rebirths`/`rebirthText`), Zusammen, Serie (×), 2× Glück,
+  Glückstrank (mit Restzeit, Server-Zeit), Event (nur wenn ≠ 1),
   "Noch N Siege in Folge bis ×M", Hinweis "Glück wirkt nur auf die Seltenheit".
 - Rechts: Chancen pro Karte mit eigenem Glück (7 Zeilen, "1 zu N · %"), grosser **ZIEHEN**-Knopf
   (Karten pro Zug, gratis, Cooldown als Balken und Restzeit), drei Gamepass-Felder, Inventar-Zeile,
@@ -102,6 +105,19 @@ Interne Schnittstelle `ctrl` (von init.luau an die Teile): `requestDraw`, `getDr
 - Skaliert mit UIScale auf jede Bildschirmgrösse (0,5–1,3).
 - Tastatur / Controller: Enter oder X = Ziehen, B oder Rücktaste = Schliessen (bzw. Chancen schliessen),
   Y = Chancen. Beim Öffnen mit Controller ist der Ziehen-Knopf ausgewählt.
+
+### 4a. Gesperrte Welt (07.12.2026)
+
+Quelle: Spieler-Attribute `WorldsUnlocked`/`WorldLuck` über `src/client/UI/WorldLock.luau` (Vertrag
+`docs/systeme/Rebirth.md`, Werte `Config/Worlds.luau`). Der Server prüft selbst (Notice `portalLocked`).
+
+- Das Fenster öffnet auch für gesperrte Portale (Glück und Chancen bleiben sichtbar, Sound `portalLocked`).
+- Über dem ZIEHEN-Bereich liegt eine rote Tafel mit Schloss, "GESPERRT", `Worlds.texts.lockedLong` ("Gesperrt. Das
+  Jura-Portal öffnet sich ab 150 Glück. Du hast 90.") und `Worlds.texts.luckHint`. Tippen darauf: Hinweis
+  `Draw.messages.portalLocked` ({portal}, {luck}; Ersatz: `WorldLock.lockedNotice`) rot plus Sound.
+- Ziehen-Knopf: "GESPERRT", Untertitel "Ab X Glück", gesperrt. Enter/Controller X und Auto Open senden nichts,
+  sondern zeigen denselben Hinweis.
+- Geht die Welt auf (Attribut ändert sich), verschwindet die Tafel sofort.
 
 Klick-Schutz: Nach dem Senden bleibt der Knopf gesperrt, bis `Result` oder `Notice` kommt
 (höchstens `pendingTimeoutSeconds`, der Server antwortet bei Spam gar nicht). Ein Klick in den letzten
@@ -224,6 +240,8 @@ Spielwerte (Cooldown 3 s / 1 s, Karten pro Zug, Chancen, Glück, Preise) kommen 
 | 12 | Kampf starten, während eine Show läuft | Fenster zu, Show pausiert, Banner klein links; nach dem Kampf geht es weiter |
 | 13 | Handy-Emulator (kleiner Bildschirm), Controller | Fenster passt, Knöpfe ≥ 44 px; Controller: X ziehen, B schliessen, Y Chancen, A überspringen |
 | 14 | Glückstrank kaufen (Studio-Test) | Chancen-Anzeige vor dem Kauf; danach Trank-Zeile mit Restzeit, Chancen aktualisiert |
+| 15 | Neues Konto, Jura-Portal öffnen (gesperrt) | rote Tafel "GESPERRT" deckt den Ziehen-Bereich ab (Lage prüfen), Knopf "GESPERRT"; Enter/X und Auto Open senden nichts; Tippen: roter Hinweis |
+| 16 | Nach 1 Rebirth | Glück-Liste: Zeile "Rebirth-Faktor ×1,5" mit Unterzeile; Liste passt noch ins Feld; Siege "– Maximum" am Deckel |
 
 ### `STUDIO-TEST`-Stellen im Code
 
@@ -234,6 +252,8 @@ Spielwerte (Cooldown 3 s / 1 s, Karten pro Zug, Chancen, Glück, Preise) kommen 
 - `Banners` Secret-Strahl: Höhe/Breite und Sichtbarkeit aus der Ferne.
 - `CardView` Rainbow: Kosten von `setHueShift` bei 20 Hz auf dem Handy.
 - `init.luau` Controller A: Reihenfolge GuiService-Auswahl vs. ContextActionService (kein doppeltes Auslösen).
+- `PortalWindow` Sperr-Tafel: Lage über dem Ziehen-Bereich (x 332, y 254, Höhe 152), deckt sie Knopf und Gamepass-Felder richtig ab?
+- `PortalWindow` Glück-Liste: Höhe mit zusätzlicher Rebirth-Zeile (34 px).
 
 ---
 

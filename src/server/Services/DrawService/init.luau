@@ -25,6 +25,10 @@
 	  DrawService.stopAutoOpen(player), DrawService.isAutoOpenRunning(player)
 	  DrawService.getDinoName(dinoId)
 	  DrawService.refreshPlayer(player)            Glück + Zieh-Zustand neu schicken (fast-paced 07.12.2026)
+	  DrawService.isPortalUnlocked(player, portalId) Welt offen? (Rebirth/Welten 07.12.2026, Config/Worlds.luau)
+	  DrawService.isDrawing(player)                Zug/Pack/Auto Open läuft gerade (RebirthService sperrt dann)
+	Rebirth/Welten 07.12.2026: Ziehen, Auto Open und Packs nur an offenen Portalen (Code "portalLocked"),
+	Prüfung vor dem Warten UND im unteilbaren Teil (ein Rebirth dazwischen setzt die Welten zurück).
 	fast-paced 07.12.2026: Gratis-Zeit-Boosts (PlaytimeService) wirken wie die Gamepässe "Luck2x"/"FastOpen"
 	(hasPassOrBoost), ohne zu stapeln. Doku: docs/systeme/PlaytimeRewards.md.
 
@@ -41,6 +45,8 @@ local Config: any = require(ConfigModule :: ModuleScript)
 local Packs: any = require(ConfigModule:WaitForChild("Packs") :: ModuleScript)
 -- Zeitlich limitierte Dinos (Haken, Fehler-Runde B 07.12.2026). Liste ist leer = keine Wirkung.
 local Limited: any = require(ConfigModule:WaitForChild("Limited") :: ModuleScript)
+-- Rebirth/Welten 07.12.2026: nur freigeschaltete Portale (profile.worlds.unlocked, Config/Worlds.luau).
+local Worlds: any = require(ConfigModule:WaitForChild("Worlds") :: ModuleScript)
 -- fast-paced 07.12.2026: Zeit-Boosts aus den Spielzeit-Belohnungen (Config/PlaytimeRewards.luau, Trank-Eintrag
 -- boostPotionPrefix .. Gamepass-Schlüssel). Fehlt die Datei, gibt es keine Boosts.
 local PlaytimeRewards: any = nil
@@ -90,6 +96,8 @@ type PlayerState = {
 	luckSending: boolean,
 	--- fast-paced 07.12.2026: zuletzt geschickter Boost-Zustand (State-Nachricht), Ablauf erkennen.
 	lastBoostSignature: string?,
+	--- Rebirth 07.12.2026: os.clock() des letzten Zugs/Packs (DrawService.isDrawing).
+	lastDrawActivity: number,
 }
 
 local states: { [Player]: PlayerState } = {}
@@ -166,6 +174,48 @@ local function notify(player: Player, code: string, values: { [string]: any }?)
 		message = fill(template, values),
 		values = values,
 	})
+end
+
+---------------------------------------------------------------------------
+-- Welten-Sperre (Rebirth/Welten 07.12.2026, Config/Worlds.luau)
+---------------------------------------------------------------------------
+
+--- So lange nach einem Zug/Pack gilt der Spieler als "zieht gerade" (Rebirth wird abgelehnt).
+local DRAW_BUSY_SECONDS = 2
+
+--- true, wenn das Portal für diesen Spieler offen ist. Wartet nie. Ohne geladenes Profil: false.
+function DrawService.isPortalUnlocked(player: Player, portalId: string): boolean
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return false
+	end
+	return Worlds.isUnlockedInProfile(profile, portalId)
+end
+
+--- Werte für die Meldung "portalLocked" ({portal}, {luck}).
+local function lockedValues(portalId: string): { [string]: any }
+	local def = Portals.get(portalId)
+	return {
+		portal = if def then def.displayName else portalId,
+		luck = Luck.formatInteger(Worlds.getThreshold(portalId)),
+		portalId = portalId,
+	}
+end
+
+local function markDrawActivity(player: Player)
+	local state = states[player]
+	if state then
+		state.lastDrawActivity = os.clock()
+	end
+end
+
+--- true, solange ein Zug, ein Pack oder Auto Open läuft (für RebirthService). Wartet nie.
+function DrawService.isDrawing(player: Player): boolean
+	local state = states[player]
+	if state == nil then
+		return false
+	end
+	return state.autoEnabled or (os.clock() - state.lastDrawActivity) < DRAW_BUSY_SECONDS
 end
 
 ---------------------------------------------------------------------------
@@ -413,6 +463,13 @@ local function defaultBreakdown(): { [string]: any }
 		activeEvents = {},
 		total = total,
 		totalText = Luck.formatLuck(total),
+		-- Rebirth 07.12.2026: Anzahl, Faktor F (auf Siege und Begleiter), dauerhaftes Glück (Welten-Glück)
+		rebirths = 0,
+		rebirth = 1,
+		rebirthText = Luck.formatMultiplier(1),
+		companionsRaw = 0,
+		permanent = Luck.baseLuck,
+		capReached = false,
 	}
 end
 
@@ -427,9 +484,13 @@ local function buildBreakdown(player: Player, hasLuckPass: boolean, companionLuc
 	local streakCount = math.max(math.floor(finite(battle.winStreak, 0)), 0)
 	local potionActive, potionExpiresAt = getPotionState(player)
 	local eventIds = getActiveEventIds()
+	-- Rebirth 07.12.2026: Anzahl aus profile.rebirth.count (Faktor und Deckel in Luck.compute)
+	local rebirthRecord = profile.rebirth
+	local rebirths = if type(rebirthRecord) == "table" then math.max(math.floor(finite(rebirthRecord.count, 0)), 0) else 0
 
 	local result = Luck.compute({
 		totalWins = luckWins,
+		rebirths = rebirths,
 		streak = streakCount,
 		companionLuck = companionLuck,
 		hasLuckGamepass = hasLuckPass,
@@ -445,9 +506,9 @@ local function buildBreakdown(player: Player, hasLuckPass: boolean, companionLuc
 		base = result.base, -- Basisglück
 		wins = result.earned, -- Glück aus Siegen
 		luckWins = luckWins, -- gezählte Glücks-Siege
-		earnedCap = Luck.capFor(0), -- fast-paced 07.12.2026: Deckel über capFor (Rebirth-System: Anzahl übergeben)
-		luckPerWin = Luck.luckPerWin,
-		companions = result.companions, -- Begleiter-Glück
+		earnedCap = result.earnedCap, -- Rebirth 07.12.2026: Deckel der aktuellen Stufe = Luck.capFor(rebirths)
+		luckPerWin = Luck.luckPerWin * result.rebirth, -- Glück pro Sieg mit Rebirth-Faktor
+		companions = result.companions, -- Begleiter-Glück (mit Rebirth-Faktor)
 		additive = result.additive, -- Basis + Siege + Begleiter
 		streak = result.streak, -- Serien-Multiplikator
 		streakCount = streakCount, -- Siege in Folge
@@ -464,6 +525,13 @@ local function buildBreakdown(player: Player, hasLuckPass: boolean, companionLuc
 		activeEvents = eventIds,
 		total = result.total,
 		totalText = Luck.formatLuck(result.total),
+		-- Rebirth 07.12.2026
+		rebirths = result.rebirths, -- Anzahl Rebirths
+		rebirth = result.rebirth, -- Rebirth-Faktor F (1 = keiner)
+		rebirthText = Luck.formatMultiplier(result.rebirth),
+		companionsRaw = result.companionsRaw, -- Begleiter-Glück ohne Faktor
+		permanent = result.permanent, -- dauerhaftes Glück = Welten-Glück (Config/Worlds.luau)
+		capReached = result.earned >= result.earnedCap - 1e-9,
 	}
 end
 
@@ -493,6 +561,7 @@ local function luckSignature(b: { [string]: any }): string
 		tostring(b.potionActive),
 		tostring(b.potionExpiresAt),
 		tostring(b.event),
+		tostring(b.rebirths), -- Rebirth 07.12.2026
 	}, "|")
 end
 
@@ -755,7 +824,7 @@ end
 --[[
 	Ein Zug (Gratis-Zug, manuell oder Auto Open).
 	Rückgabe: (true) oder (false, Code). Codes: invalidPortal, notLoaded, left, stopped,
-	cooldown (+ Restzeit), inventoryFull, failed.
+	cooldown (+ Restzeit), inventoryFull, portalLocked (Rebirth/Welten 07.12.2026), failed.
 ]]
 local function performDraw(player: Player, portalId: any, source: string, autoToken: number?): (boolean, string?, number?)
 	if type(portalId) ~= "string" or pools[portalId] == nil then
@@ -767,6 +836,10 @@ local function performDraw(player: Player, portalId: any, source: string, autoTo
 	if not PlayerData.isLoaded(player) then
 		return false, "notLoaded", nil
 	end
+	if not DrawService.isPortalUnlocked(player, portalId) then
+		return false, "portalLocked", nil
+	end
+	markDrawActivity(player)
 
 	-- Darf warten:
 	local hasTriple = ownsPass(player, "TripleOpen")
@@ -784,6 +857,10 @@ local function performDraw(player: Player, portalId: any, source: string, autoTo
 	end
 	if not PlayerData.isLoaded(player) then
 		return false, "notLoaded", nil
+	end
+	-- Rebirth/Welten 07.12.2026: nochmal ohne Warten (ein Rebirth während der Pass-Abfrage setzt die Welten zurück)
+	if not DrawService.isPortalUnlocked(player, portalId) then
+		return false, "portalLocked", nil
 	end
 
 	local now = os.clock()
@@ -827,6 +904,7 @@ local function performDraw(player: Player, portalId: any, source: string, autoTo
 	local cooldown = Draw.getCooldownSeconds(hasFast)
 	state.nextDrawAt = math.max(now, state.nextDrawAt) + cooldown
 	PlayerData.incrementStat(player, "totalDraws", #uids)
+	state.lastDrawActivity = os.clock() -- Rebirth 07.12.2026
 	-- ===== Ende unteilbar =====
 
 	deliver(player, {
@@ -863,25 +941,36 @@ local function performPackOpen(
 	if pack == nil or not Packs.isValid(pack) then
 		return false, "invalidPack", nil
 	end
-	local portal: string
-	if pack.portalChoice then
-		if type(portalId) ~= "string" or pools[portalId] == nil then
-			return false, "invalidPortal", nil
-		end
-		portal = portalId
-	else
-		local candidates = Packs.defaultPortals
-		portal = candidates[rng:NextInteger(1, #candidates)]
-		if pools[portal] == nil then
-			return false, "invalidPortal", nil
-		end
-	end
 	if not isPresent(player) then
 		return false, "left", nil
 	end
 	if not PlayerData.isLoaded(player) then
 		return false, "notLoaded", nil
 	end
+	local portal: string
+	if pack.portalChoice then
+		if type(portalId) ~= "string" or pools[portalId] == nil then
+			return false, "invalidPortal", nil
+		end
+		-- Rebirth/Welten 07.12.2026: nur offene Portale
+		if not DrawService.isPortalUnlocked(player, portalId) then
+			return false, "portalLocked", lockedValues(portalId)
+		end
+		portal = portalId
+	else
+		-- Rebirth/Welten 07.12.2026: Zufallsportal nur aus den offenen Portalen des Spielers
+		local candidates: { string } = {}
+		for _, candidate in Packs.defaultPortals do
+			if pools[candidate] ~= nil and DrawService.isPortalUnlocked(player, candidate) then
+				table.insert(candidates, candidate)
+			end
+		end
+		if #candidates == 0 then
+			return false, "invalidPortal", nil
+		end
+		portal = candidates[rng:NextInteger(1, #candidates)]
+	end
+	markDrawActivity(player)
 
 	-- Darf warten:
 	local hasLuckPass = hasPassOrBoost(player, "Luck2x") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
@@ -891,6 +980,10 @@ local function performPackOpen(
 	local state = states[player]
 	if state == nil or player.Parent ~= Players then
 		return false, "left", nil
+	end
+	-- Rebirth/Welten 07.12.2026: nochmal ohne Warten
+	if not DrawService.isPortalUnlocked(player, portal) then
+		return false, "portalLocked", lockedValues(portal)
 	end
 	local now = os.clock()
 	if not free and now < state.nextPackAt then
@@ -933,6 +1026,7 @@ local function performPackOpen(
 	end
 	PlayerData.incrementStat(player, "totalDraws", #uids)
 	PlayerData.incrementStat(player, "packsOpened", 1)
+	state.lastDrawActivity = os.clock() -- Rebirth 07.12.2026
 	-- ===== Ende unteilbar =====
 
 	deliver(player, {
@@ -954,10 +1048,24 @@ end
 
 --- Gratis-Pack vergeben (z. B. Saison-Pass-Belohnung, Agent 20). Wartet evtl. kurz.
 --- portalId nil = zufälliges Portal. Rückgabe (true) oder (false, Code) – z. B. "packFull".
+--- Rebirth/Welten 07.12.2026: zufälliges Portal nur aus den offenen Welten; ein gesperrtes portalId fällt
+--- auf ein zufälliges offenes Portal zurück (die Belohnung geht nicht verloren).
 function DrawService.grantPack(player: Player, packId: string, portalId: string?): (boolean, string?)
 	local portal = portalId
+	if portal ~= nil and not DrawService.isPortalUnlocked(player, portal) then
+		portal = nil
+	end
 	if portal == nil then
-		portal = Packs.defaultPortals[rng:NextInteger(1, #Packs.defaultPortals)]
+		local candidates: { string } = {}
+		for _, candidate in Packs.defaultPortals do
+			if DrawService.isPortalUnlocked(player, candidate) then
+				table.insert(candidates, candidate)
+			end
+		end
+		if #candidates == 0 then
+			candidates = { Worlds.startWorld }
+		end
+		portal = candidates[rng:NextInteger(1, #candidates)]
 	end
 	local ok, code = performPackOpen(player, packId, portal, true)
 	return ok, code
@@ -1059,6 +1167,11 @@ local function autoLoop(player: Player, token: number)
 				stopAuto(player, "autoStoppedFull")
 				notify(player, "inventoryFull", { actions = "sell,buySlots" })
 				return
+			elseif code == "portalLocked" then
+				-- Rebirth/Welten 07.12.2026: Welt nach einem Rebirth wieder gesperrt
+				stopAuto(player, "autoStoppedError")
+				notify(player, "portalLocked", lockedValues(state.autoPortal or ""))
+				return
 			elseif code ~= "cooldown" then
 				stopAuto(player, "autoStoppedError")
 				return
@@ -1080,6 +1193,11 @@ local function startAuto(player: Player, portalId: any)
 	end
 	if not PlayerData.isLoaded(player) then
 		notify(player, "notLoaded")
+		return
+	end
+	if not DrawService.isPortalUnlocked(player, portalId) then
+		notify(player, "portalLocked", lockedValues(portalId)) -- Rebirth/Welten 07.12.2026
+		sendAutoState(player, nil)
 		return
 	end
 	local owns = ownsPass(player, "AutoOpen") -- darf warten
@@ -1162,6 +1280,7 @@ local function onPlayerAdded(player: Player)
 		lastLuckSignature = nil,
 		luckSending = false,
 		lastBoostSignature = nil, -- fast-paced 07.12.2026
+		lastDrawActivity = 0, -- Rebirth 07.12.2026
 	}
 end
 
@@ -1200,6 +1319,8 @@ local function handleDrawRequest(player: Player, portalId: any)
 		notify(player, "cooldown", { retryIn = math.max(finite(retryIn, 0), 0) })
 	elseif code == "inventoryFull" then
 		notify(player, "inventoryFull", { actions = "sell,buySlots" })
+	elseif code == "portalLocked" then
+		notify(player, code, lockedValues(portalId)) -- Rebirth/Welten 07.12.2026
 	else
 		notify(player, code)
 	end

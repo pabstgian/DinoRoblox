@@ -135,9 +135,15 @@ function BoardHall.build(ctx: Build.Ctx, def: any, info: any, config: any, rng: 
 	local b = config.boards
 	local wallColor = Color3.fromRGB(46, 50, 66)
 
-	Build.box(ctx, "Plinth", V3(0, 0, 0), V3(46, 1.2, 12), c.stoneDark)
-	Build.box(ctx, "Steps", V3(0, 0, -7.5), V3(42, 0.6, 3), c.stone)
-	Build.box(ctx, "Wall", V3(0, 1.2, 4.5), V3(44, 24, 2), wallColor)
+	-- Rebirth 07.12.2026: vierte Tafel "Rebirths". Halle wächst mit der Zahl der Tafeln (3 Tafeln = alte Breite 44).
+	-- STUDIO-TEST: Mit 4 Tafeln ist die Halle 58 Studs breit (vorher 44). Prüfen, dass sie keine Nachbarzone
+	-- (Lobby.luau, Zonen-Positionen) überdeckt; sonst Lobby.boards.spacing/size verkleinern.
+	local wallWidth = math.max(44, b.spacing * #Leaderboards.order + 2)
+	local half = wallWidth / 2
+
+	Build.box(ctx, "Plinth", V3(0, 0, 0), V3(wallWidth + 2, 1.2, 12), c.stoneDark)
+	Build.box(ctx, "Steps", V3(0, 0, -7.5), V3(wallWidth - 2, 0.6, 3), c.stone)
+	Build.box(ctx, "Wall", V3(0, 1.2, 4.5), V3(wallWidth, 24, 2), wallColor)
 
 	local boardBottom = 3.2
 	local x0 = -b.spacing * (#Leaderboards.order - 1) / 2
@@ -160,8 +166,8 @@ function BoardHall.build(ctx: Build.Ctx, def: any, info: any, config: any, rng: 
 
 	-- Seitenpfeiler mit leuchtender Kappe
 	for _, side in { -1, 1 } do
-		Build.box(ctx, "Pillar", V3(23.5 * side, 1.2, 3.5), V3(3, 26, 3), c.stoneDark)
-		local cap = Build.box(ctx, "PillarCap", V3(23.5 * side, 27.2, 3.5), V3(3.6, 1, 3.6), c.gold, NEON, { collide = false, shadow = false })
+		Build.box(ctx, "Pillar", V3((half + 1.5) * side, 1.2, 3.5), V3(3, 26, 3), c.stoneDark)
+		local cap = Build.box(ctx, "PillarCap", V3((half + 1.5) * side, 27.2, 3.5), V3(3.6, 1, 3.6), c.gold, NEON, { collide = false, shadow = false })
 		Build.light(cap, c.gold, 24, 1)
 	end
 

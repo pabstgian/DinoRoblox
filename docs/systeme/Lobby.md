@@ -17,6 +17,7 @@ Dateien:
 | `.../LobbyService/LightingSetup.luau` | Beleuchtung (Lighting, Atmosphere, Bloom, ColorCorrection) |
 | `src/client/Controllers/LobbyController/init.luau` | `onZone`, Hervorhebung, Wegweiser, Hinweis-Toast, Portal-Animation |
 | `src/client/Controllers/LobbyController/Boards.luau` | füllt die Bestenlisten-Tafeln aus den Daten des LeaderboardService |
+| `src/client/Controllers/LobbyController/PortalLocks.luau` | gesperrte Portale sichtbar machen (Welten-System, 07.12.2026, Abschnitt 3a) |
 
 Noch **nicht in Studio gelaufen** (kein Luau-Compiler verfügbar, nur `rojo build` und Durchlesen). Testliste: Abschnitt 9.
 
@@ -131,6 +132,26 @@ Der Server entscheidet über den Zutritt (siehe Abschnitt 5). Das hat Folgen fü
 - Wer den Pass **nicht** hat, bekommt vom Server einen Hinweis (Toast) und `fn` wird mit `info = { denied = true }`
   aufgerufen. Dort gehört das Pass-Angebot hin (Shop auf der Pass-Seite öffnen).
 - Das Auslösen der Prompt allein ruft `fn` nie auf (sonst würde bei Besitzern gleichzeitig der Shop aufgehen).
+
+### 3a. Gesperrte Portale (Welten-System, 07.12.2026)
+
+Welten gehen mit dem Welten-Glück auf (Vertrag: `docs/systeme/Rebirth.md`, Werte: `Config/Worlds.luau`). Der Client zeigt
+den Stand nur an, der Server sperrt das Ziehen (DrawService, Notice `portalLocked`). Quelle: Spieler-Attribute
+`WorldsUnlocked` ("Trias,Jura") und `WorldLuck`, gelesen über `src/client/UI/WorldLock.luau`.
+
+`LobbyController/PortalLocks.luau` (aufgerufen aus `registerZone`/`unregisterZone`, Start in `LobbyController.Start`):
+
+- Für jedes gesperrte Portal liegt eine dunkle, lokale Scheibe vor der Portalfläche (Teil `Plane`), im Ordner
+  `Workspace.LobbyPortalLocks` (nur auf dem Client, nicht kollidierbar). Licht der Portalfläche aus, Portal-Kugeln
+  (`LobbySwirl`) unsichtbar.
+- Darüber ein Schild (BillboardGui im `PlayerGui`, Adornee = Portalfläche): Schloss, "GESPERRT", "Ab 150 Glück"
+  (`Worlds.lockedText`) und "Dein Welten-Glück: N".
+- Ändert sich `WorldsUnlocked` (Server-Event `Rebirth.WorldUnlocked` setzt es), blendet der Schleier aus (1,2 s) und Licht
+  und Kugeln kommen zurück. Alle 2 s prüft der Client nach, ob Teile nachgestreamt wurden.
+- Fehlt das Attribut (alter Server, Laden), bleiben alle Portale offen dargestellt.
+- Der Prompt am Portal bleibt aktiv: er öffnet die Zieh-UI, die dort die Sperre erklärt (`docs/systeme/DrawUI.md`).
+
+Werte: `SETTINGS` oben in `PortalLocks.luau` (Schleier-Farbe/Durchsicht/Abstand, Schildgrösse 13 x 8, Sichtweite 240 Studs).
 
 ## 4. Remotes (System `Lobby`)
 
@@ -258,6 +279,9 @@ Alle Punkte sind **ungeprüft**. Im Code sind unsichere Stellen mit `-- STUDIO-T
 14. Handy (kleiner Bildschirm, wenig Leistung): Bildrate auf dem Platz, Textgrösse der Toasts und Schilder,
     Prompt per Tippen.
 15. Zwei Spieler: gleiche Lobby, Hervorhebung und Wegweiser nur lokal, `Notice` nur an den Auslöser.
+16. Welten (07.12.2026): neues Konto, nur Trias offen. Jura, Kreide und Eiszeit dunkel, Kugeln aus, Schild "Ab X Glück"
+    vom Platz aus lesbar. Schleier deckt Fläche und Rückseite (`PlaneBack`) ab. Welt aufschalten (Glück erhöhen):
+    Schleier blendet aus, Licht und Kugeln kommen zurück, ohne neu zu joinen. Zweiter Spieler sieht seinen eigenen Stand.
 
 ## 10. Bekannte Grenzen
 

@@ -360,6 +360,11 @@ def load_config(root: str | Path) -> dict:
     mm = LuauModule(cfg_dir / "Matchmaking.luau")
     pt_path = cfg_dir / "PlaytimeRewards.luau"
     pt = LuauModule(pt_path) if pt_path.exists() else None
+    # Rebirth/Welten 07.12.2026 (Config/Rebirth.luau, Config/Worlds.luau). Fehlen die Dateien: kein Rebirth, alle Welten offen.
+    rb_path = cfg_dir / "Rebirth.luau"
+    rb = LuauModule(rb_path) if rb_path.exists() else None
+    wd_path = cfg_dir / "Worlds.luau"
+    wd = LuauModule(wd_path) if wd_path.exists() else None
     dino_stats = LuauModule(data_dir / "DinoStats.luau")
     hybrid_stats = LuauModule(data_dir / "HybridStats.luau")
     balance = LuauModule(data_dir / "Balance.luau")
@@ -374,6 +379,7 @@ def load_config(root: str | Path) -> dict:
                 "baseLuck",
                 "luckPerWin",
                 "maxEarnedLuck",
+                "capPerRebirth",
                 "maxCompanionLuck",
                 "maxTotalLuck",
                 "streakTiers",
@@ -459,6 +465,29 @@ def load_config(root: str | Path) -> dict:
             }
             if pt is not None
             else {"enabled": False, "rewards": []}
+        ),
+        # Rebirth/Welten 07.12.2026
+        "rebirth": (
+            {
+                "enabled": rb.field("Rebirth", "enabled"),
+                "luckFactorPerRebirth": rb.field("Rebirth", "luckFactorPerRebirth"),
+                "requiredWorld": rb.field("Rebirth", "requiredWorld"),
+                "maxCount": rb.field("Rebirth", "maxCount"),
+                "price": rb.field("Rebirth", "price"),
+            }
+            if rb is not None
+            else {"enabled": False}
+        ),
+        "worlds": (
+            {
+                "enabled": wd.field("Worlds", "enabled"),
+                "order": wd.field("Worlds", "order"),
+                "startWorld": wd.field("Worlds", "startWorld"),
+                "thresholds": wd.field("Worlds", "thresholds"),
+                "countTemporaryBoosts": wd.field("Worlds", "countTemporaryBoosts"),
+            }
+            if wd is not None
+            else {"enabled": False}
         ),
         "dinoStats": dino_stats.local("DinoStats"),
         "hybridStats": hybrid_stats.local("HybridStats"),
