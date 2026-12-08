@@ -20,18 +20,17 @@ dem Auftrag getroffen.
 | Glück | wird zurückgesetzt, aber mit Bonus |
 | Rebirth-Glücksmultiplikator | bleibt und wächst |
 | Traits | bleiben (1 aus 3 pro Rebirth, für immer, stapeln) |
-| Ebenen und Zonen | zurück zur ersten Zone (Trias I) |
+| Zeitalter | zurück nach Trias (Teleport zum Trias-Spawn, siehe "Map: Main Lobby mit Riesen-Arena") |
 | Lexikon, Trophäen, Gamepässe, Käufe | bleiben |
 
 - Ein Druck auf "Rebirth" öffnet zuerst die Bestätigung "BIST DU SICHER?". Sie listet, was verloren geht und was
   bleibt.
 - Im Kampf, im Handel und während des Ziehens ist der Rebirth gesperrt.
 
-## Map
-- 4 Ebenen hintereinander: Trias, Jura, Kreide, Eiszeit. Jede Ebene hat 3 Zonen I/II/III. Das sind die bisherigen
-  12 Etappen.
-- Die grosse Glückswand steht zwischen den Zeitaltern. Zwischen den Zonen stehen kleinere Glückssperren.
-- Die Schwellen kommen weiter aus der Config (`Worlds.stages`) und steigen mit dem Rebirth. Der Server prüft sie.
+## Map (überholt)
+Der frühere Entscheid (4 Ebenen hintereinander mit je 3 Zonen I/II/III, Glückswand zwischen den Zeitaltern,
+Glückssperren zwischen den Zonen) gilt nicht mehr. Er ist ersetzt durch den Abschnitt "Map: Main Lobby mit
+Riesen-Arena" unten.
 
 ## Pets (Begleiter)
 - Pets geben Münzen UND Glück. Das Verhältnis ist je nach Pet verschieden, zum Beispiel mehr Münzen und dafür
@@ -60,3 +59,95 @@ Die Zeit misst der Server.
 - **Altes UI und alte Map:** Sie werden nach `Alt/` kopiert, ausserhalb von Rojo. Das Spiel bleibt so lauffähig,
   bis die neuen Teile die alten ersetzen. Git hat die alte Fassung zusätzlich.
 - **Alt-Snapshot (erledigt):** `Alt/` (lokal, gitignored) + git tag `alt-ui-map` auf b97f58c. Enthaelt src/client/UI, src/client/Controllers, LobbyService, Config/Lobby.luau, tools/uiview, tools/lobbyview.
+
+## Map: Main Lobby mit Riesen-Arena (08.12.2026, ersetzt "Map")
+
+Auftrag: `referenzen/Map-Lobby-Arena_Prompt.md`, Vorlage: `13_Main-Lobby-Arena.png`. Technik und Masse stehen in
+`docs/systeme/Map.md`. Gebaut ist Stufe A (graue Klötze). `Map.enabled` bleibt `false`.
+
+### Vier Zeitalter = vier Kopien eines Bauplans
+- Trias, Jura, Kreide und Eiszeit sind je **dieselbe** Lobby mit Riesen-Arena und Kulisse: gleiche Stationen, gleiche
+  Masse. Nur das Theme unterscheidet sich:
+  - Trias rötlich-trocken
+  - Jura sattgrün
+  - Kreide warm-vulkanisch
+  - Eiszeit weiss-blau
+- Die Kopien liegen weit auseinander. Der Nullpunkt je Zeitalter ist ein Config-Wert (`Map.ages[i].origin`), heute
+  4000 Studs Abstand in -Z.
+- Ebenen, Gang und Zonen I/II/III gibt es nicht mehr. Das Spiel kennt in der Map nur noch 4 Orte statt 12 Etappen.
+
+### Keine Glückswände, Portal mit Sperr-Haken
+- Es gibt **keine Glückswände** und keine Glückssperren mehr. `Regions/LuckWalls.luau` ist gelöscht.
+- Das Zeitalter-Portal in der Mitte der Lobby führt in die Lobby des nächsten Zeitalters. Ob ein Spieler darf,
+  entscheidet allein die Spiellogik über einen Haken:
+  `MapService.setAgeGate(function(player, fromAge, toAge) return ok, hinweis end)`.
+- Ohne Haken ist das Portal gesperrt (`Map.agePortal.openWithoutGate = false`). Das Portal im letzten Zeitalter
+  (Eiszeit) ist dauerhaft zu.
+- Gesperrt ist sichtbar: Eine rote Barriere steht vor dem Strudel, dazu das Schild "Gesperrt" (Platzhalter). Wer es
+  trotzdem versucht, bekommt einen Hinweis. Der Server versetzt ihn nicht.
+- Freigaben setzt die Spiellogik und ruft danach `MapService.refreshAgeGate(player)`. Das Spieler-Attribut `NextAgeOpen`
+  zeigt dem Client, ob das Portal offen ist (Stufe B blendet die Barriere pro Spieler aus).
+
+### Rebirth = Teleport nach Trias
+- Der Rebirth-Knopf setzt wie bisher zurück und ruft dann `MapService.teleportToAge(player, "Trias")`.
+- Jedes Zeitalter hat einen eigenen Spawn:
+  - Trias: `LobbySpawn`
+  - die anderen: `AgeSpawn_<Zeitalter>`
+  - alle tragen den Tag `AgeSpawn` und das Attribut `Age`
+- Das Spieler-Attribut `Age` und `RespawnLocation` folgen dem Zeitalter. Wer stirbt, spawnt im aktuellen Zeitalter.
+
+### Die 4 offenen Fragen aus dem Auftrag
+1. **Zeitalter-Portal:** Es führt immer ins nächste Zeitalter, nie zurück. Zurück geht es nur mit dem Rebirth (nach
+   Trias). Ein Rück-Portal oder eine Zeitalter-Wahl kann später dazukommen, ohne die Map zu ändern (`teleportToAge`).
+2. **Kampfplätze:** Jeder Kampf läuft client-seitig in der Arena des Zeitalters, in dem der Spieler steht. Es gibt
+   kein Schlangestehen, weil jeder seine eigene lokale Kopie sieht. In der Lobby läuft auf der Arena ein Haupt-Kampf
+   zum Zuschauen. Vorschlag: der Kampf mit dem höchsten Einsatz auf dem Server.
+   - Die Kämpfe ziehen in Stufe A **nicht** um. Sie laufen weiter bei (0, 900, 9000).
+   - Die Arena ist nur als Ort (`Map.getArenaOrigin(Zeitalter)`, Marker `ArenaCenter`, `FighterA`, `FighterB`) und
+     Schalter (`Map.arena.useForBattles = false`) vorbereitet.
+3. **Zuschauen:** Man schaut nur durch die Glaswand und von den Bänken davor zu. Spieler betreten die Arena nie.
+   Die Arena-Mauer ist 100 Studs hoch, also höher als ein Riesen-Dino mit 25 m. Der Arena-Boden liegt 40 Studs tiefer,
+   damit man von den Bänken die Mitte sieht.
+4. **Wiederholungen:** Sie starten am Kampf-Terminal vor der Glaswand (Zone `Battle`, BattleUI-Tab "Wiederholungen")
+   und laufen client-seitig in derselben Arena ab. Andere Spieler sehen sie nicht.
+
+### Vorschlag Arena-Typen
+Es bleibt eine Arena, nur der Boden wechselt je Kampf. Die Daten stehen in `Map.arena.types` und werden in Stufe B
+gebaut.
+- **Land:** Sand, so wie gebaut.
+- **Wasser:** Zwei flache Becken fluten.
+- **Luft:** Felsinseln schweben, die Kamera steht höher.
+
+### Spiellogik, die umgestellt werden muss (nicht in Stufe A)
+Die Spiellogik zählt noch 12 Etappen (Trias_1 bis Eiszeit_3). Vorschlag: auf 4 Zeitalter umstellen. Je Zeitalter
+gilt eine Glücks-Schwelle (die bisherige Schwelle von `<Zeitalter>_1`). Der Haken lautet dann:
+
+```lua
+MapService.setAgeGate(function(player, _from, toAge)
+	local profile = Data.getProfile(player)
+	return profile ~= nil and Worlds.isUnlocked(Worlds.unlockedInProfile(profile), toAge), nil
+end)
+```
+
+Bis zur Umstellung reicht als Übergang die Schwelle der ersten alten Etappe:
+`Worlds.isUnlocked(Worlds.unlockedInProfile(profile), toAge .. "_1")`. `RebirthService` setzt die Freischaltung (Zeile
+408) und ruft danach `MapService.refreshAgeGate(player)`.
+
+| Stelle | Heute | Umstellen auf |
+|---|---|---|
+| `Config/Worlds.luau` | 12 Etappen, `startStage = "Trias_1"`, `getThreshold(id, rebirths)` | 4 Zeitalter mit je einer Schwelle, `startStage = "Trias"` |
+| `Config/Packs.luau` (`defaultPortals`, `getPoolStages`), `DrawService` | Zieh-Pools je Etappe | Pools je Zeitalter. Das Ei im Shop zieht aus dem Zeitalter des Spielers (`Age`) |
+| `DrawUIController` | Zonen `Portal_<id>`, `open(portalId)` | Öffnen über die Eier (`PackId`) und das Zeitalter |
+| `LobbyController` (init, `PortalLocks`), `UI/WorldLock.luau` | Attribut `WorldsUnlocked`, Schlösser an 12 Portalen | Barriere am Zeitalter-Portal über `NextAgeOpen` |
+| `LobbyController` | kennt die Zone `AgePortal` nicht und zeigt den Hinweis "noch nicht verfügbar" | Zone `AgePortal` still lassen. Die Reise macht der Server (`LobbyAction = "AgeTravel"`) |
+| `RebirthService` (Zeilen 408, 596, 642, 1078, 1170) | Zurück auf `Worlds.startStage` | dazu `MapService.teleportToAge(player, "Trias")` und `refreshAgeGate` |
+| `PlaytimeService` Zeile 484 | `{ Worlds.startStage }` | Zeitalter-ID |
+| `TutorialController`, `Config/Tutorial.luau` | Wegweiser zu den alten Zonen und Portalen | neue Stationen, Zeitalter-Portal |
+| `MenuController` (`Windows/Rebirth.luau`, `Hud.luau`) | Anzeige "Zone" und Etappen-Name | Anzeige Zeitalter |
+| `LobbyService`, `Config/Lobby.luau` | bauen die alte Lobby | abschalten, wenn die neue Map live geht |
+| `Config/Portals.luau`, `Types/Profile.luau`, `Data/ProfileOps.luau` | Etappen-IDs im Profil | Zeitalter-IDs. Für alte Profile braucht es eine Migration `<Zeitalter>_n` zu `<Zeitalter>` |
+| `ParkService`, Meteor (`MonetizationService/Boosts.luau`), `ShopFxController` | erwarten `LobbySpawn` | funktionieren (Trias). Der Rückweg aus dem Park sollte in das Zeitalter des Spielers führen (`MapService.getSpawn(MapService.getAgeOf(player))`) |
+
+**Glückswände woanders?** Nur die Map hat sie gebaut. Ausserhalb der Map nutzt kein Code eine Glückswand. Die
+**Schwellen** (`Worlds.getThreshold`) nutzen aber weiter `RebirthService`, `DrawService`, `UI/WorldLock.luau` und das
+Rebirth-Fenster. Sie bleiben als Bedingung für das Portal.

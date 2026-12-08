@@ -1,15 +1,17 @@
 --!strict
 --[[
-	Contracts – Verträge der Lobby/Map als Platzhalter (docs/NEUBAU_BESTAND.md "Map-Verträge", docs/systeme/Map.md 5).
+	Contracts – Verträge der Lobby/Map als Platzhalter (docs/NEUBAU_BESTAND.md "Map-Verträge", docs/systeme/Map.md).
 
 	Live (Verträge aktiv): echte Namen, Tags, Prompts, aktiver Spawn. Das erwarten LobbyController, DrawUI,
 	PortalLocks, Boards, ParkService, ShopFx und der Meteor (MonetizationService/Boosts).
 	Vorschau (neben der alten Lobby): gleiche Teile und Attribute, aber Namens-Vorsilbe, KEINE Tags, KEINE
 	Prompts, Spawn aus. So findet der Client nur die alte Lobby.
 
-	  Spawn    SpawnLocation "LobbySpawn", Tag "LobbySpawn"
-	  Zonen    Model mit Attributen Zone, DisplayName, ActionText, AccentColor, Kind, PortalId (Portale);
-	           Tag "LobbyZone"; PrimaryPart "PromptAnchor" mit ProximityPrompt "ZonePrompt"
+	  Spawn    Heim-Zeitalter: SpawnLocation "LobbySpawn", Tag "LobbySpawn". Jedes Zeitalter: Tag "AgeSpawn",
+	           Attribut Age (Name "AgeSpawn_<Zeitalter>" ausser im Heim-Zeitalter)
+	  Zonen    Model mit Attributen Zone, DisplayName, ActionText, AccentColor, Kind, Age (PortalId nur bei
+	           Zieh-Portalen, die es in der neuen Map nicht mehr gibt); Tag "LobbyZone"; PrimaryPart
+	           "PromptAnchor" mit ProximityPrompt "ZonePrompt"
 	  Portale  Teil "Plane" im Zonen-Model, Kugeln mit Tag "LobbySwirl" und Attribut SwirlPhase
 	  Tafeln   Teil mit Tag "LobbyBoard", Attribut BoardId, SurfaceGui
 	           BoardGui > Root > Title, Header, Row1..N (Rank, Name, Value), Footer, Status
@@ -24,12 +26,16 @@ local Contracts = {}
 
 --- Kontext, den jedes Bau-Modul (Regions/*) bekommt.
 export type RegionCtx = {
-	--- Name des Bau-Moduls ("Lobby", "Trias", ...).
+	--- Name des Bau-Moduls ("Backdrop", "Lobby", "Fuser", "Arena").
 	name: string,
-	--- Eigener Ordner der Region (MapNeu/<name>).
+	--- Eigener Ordner der Region (MapNeu/<Zeitalter>/<name>).
 	folder: Folder,
-	--- Map-Nullpunkt in Welt-Koordinaten.
+	--- Nullpunkt des Zeitalters in Welt-Koordinaten.
 	origin: CFrame,
+	--- Zeitalter (Eintrag aus Config/Map.luau ages), Index (1 = Heim-Zeitalter), Theme-Farben (Map.themes).
+	age: any,
+	ageIndex: number,
+	theme: any,
 	--- Config/Map.luau und Map.getLayout().
 	config: any,
 	layout: any,
@@ -39,9 +45,9 @@ export type RegionCtx = {
 	prefix: string,
 	--- Bau-Kontext im Map-Rahmen, Teile landen in `folder`, Zähler je Region.
 	blocks: Blocks.Ctx,
-	--- Ablage für MapService (Zonen nach Zonen-Name, Glückswand-Teile nach Wand-ID, Spawn).
+	--- Ablage für MapService (je Zeitalter): Zonen nach Zonen-Name, Marker nach Name, Spawn.
 	zones: { [string]: Model },
-	walls: { [string]: BasePart },
+	points: { [string]: BasePart },
 	spawn: { value: SpawnLocation? },
 }
 
@@ -86,6 +92,7 @@ function Contracts.zone(rc: RegionCtx, parent: Instance, spec: ZoneSpec): (Model
 			model:SetAttribute(key, value)
 		end
 	end
+	model:SetAttribute("Age", rc.age.id)
 	model:SetAttribute("MapRegion", rc.name)
 	model:SetAttribute("Placeholder", true)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
@@ -132,11 +139,16 @@ function Contracts.finishZone(
 	return anchor
 end
 
---- Spawn (SpawnLocation). `localCf` im Rahmen von `ctx` (Mitte, Blick = Spawn-Blick der Figur).
+--[[
+	Spawn (SpawnLocation) eines Zeitalters. `localCf` im Rahmen von `ctx` (Mitte, Blick = Spawn-Blick der Figur).
+	Heim-Zeitalter (ageIndex 1): Name und Tag "LobbySpawn" (Vertrag für Park-Rückweg, Meteor, ShopFx). Alle: Tag
+	"AgeSpawn" und Attribut Age, damit Spiellogik (Rebirth, Portal) jedes Zeitalter ansteuern kann.
+]]
 function Contracts.spawn(rc: RegionCtx, ctx: Blocks.Ctx, localCf: CFrame, size: Vector3, color: Color3): SpawnLocation
 	local def = rc.config.spawn
+	local home = rc.ageIndex == 1
 	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = Contracts.name(rc, def.name)
+	spawn.Name = Contracts.name(rc, if home then def.name else def.agePrefix .. rc.age.id)
 	spawn.Anchored = true
 	spawn.Size = size
 	spawn.CFrame = ctx.origin * localCf
@@ -147,14 +159,20 @@ function Contracts.spawn(rc: RegionCtx, ctx: Blocks.Ctx, localCf: CFrame, size: 
 	spawn.Neutral = true
 	spawn.AllowTeamChangeOnTouch = false
 	spawn.Duration = 0
-	spawn.Enabled = rc.live
+	-- STUDIO-TEST: Nur das Heim-Zeitalter ist aktiv; andere Zeitalter erreicht man per Versetzen
+	-- (RespawnLocation setzt MapService). Mehrere aktive neutrale Spawns würden zufällig gewählt.
+	spawn.Enabled = rc.live and home
 	spawn.CanTouch = false
 	for _, child in spawn:GetChildren() do
 		if child:IsA("Decal") then
 			child:Destroy()
 		end
 	end
-	Contracts.tag(rc, spawn, def.tag)
+	spawn:SetAttribute("Age", rc.age.id)
+	if home then
+		Contracts.tag(rc, spawn, def.tag)
+	end
+	Contracts.tag(rc, spawn, def.ageTag)
 	spawn.Parent = ctx.parent
 	ctx.counter.n += 1
 	if rc.live then
@@ -255,34 +273,44 @@ function Contracts.board(rc: RegionCtx, ctx: Blocks.Ctx, boardId: string, boardD
 	return part
 end
 
+export type CoreSpec = {
+	--- "disk" = runde Scheibe (Zylinder, Durchmesser width), "rect" = Rechteck width × height.
+	shape: string,
+	width: number,
+	height: number,
+	--- Mitte der Fläche über dem Rahmen-Boden.
+	centerY: number,
+	swirlCount: number,
+	swirlSize: number,
+}
+
 --[[
 	Kern eines Portals im Stations-Rahmen (lokal -Z = vorne): leuchtende Fläche "Plane" und Kugeln (Tag
-	"LobbySwirl", Attribut SwirlPhase). Der Client (LobbyController) lässt die Kugeln kreisen, PortalLocks
-	verhüllt gesperrte Portale vor "Plane".
+	"LobbySwirl", Attribut SwirlPhase). Der Client (LobbyController) lässt die Kugeln um ihre Lage kreisen.
 ]]
-function Contracts.portalCore(rc: RegionCtx, ctx: Blocks.Ctx, color: Color3): BasePart
-	local p = rc.config.portals
-	local pl = p.plane
-	local plane = Blocks.part(
-		ctx,
-		"Plane",
-		CFrame.new(0, pl.bottom + pl.height / 2, 0),
-		Vector3.new(pl.width, pl.height, 0.5),
-		color,
-		{ collide = false, transparency = 0.35, shadow = false, material = Enum.Material.Neon }
-	)
+function Contracts.portalCore(rc: RegionCtx, ctx: Blocks.Ctx, color: Color3, spec: CoreSpec): BasePart
+	local plane: BasePart
+	local neon = { collide = false, transparency = 0.35, shadow = false, material = Enum.Material.Neon }
+	if spec.shape == "disk" then
+		-- Zylinder-Achse (lokal X) zeigt nach vorne: Drehung 90° um Y.
+		local opts = table.clone(neon) :: Blocks.Opts
+		opts.shape = "Cylinder"
+		plane = Blocks.part(ctx, "Plane", CFrame.new(0, spec.centerY, 0) * CFrame.Angles(0, math.pi / 2, 0), Vector3.new(0.6, spec.width, spec.width), color, opts)
+	else
+		plane = Blocks.part(ctx, "Plane", CFrame.new(0, spec.centerY, 0), Vector3.new(spec.width, spec.height, 0.5), color, neon)
+	end
 	Blocks.light(plane, color, 24, 1.2)
-	local size: number = p.swirlCount > 0 and p.swirlSize or 1
-	for i = 1, p.swirlCount do
+	local size = spec.swirlSize
+	for i = 1, spec.swirlCount do
 		local orb = Blocks.part(
 			ctx,
 			"Swirl" .. tostring(i),
-			CFrame.new(0, p.planeCenterY, 0),
+			CFrame.new(0, spec.centerY, -0.8),
 			Vector3.new(size, size, size),
 			Color3.new(1, 1, 1):Lerp(color, 0.25),
 			{ collide = false, shadow = false, material = Enum.Material.Neon }
 		)
-		orb:SetAttribute("SwirlPhase", (i - 1) * (math.pi * 2 / p.swirlCount))
+		orb:SetAttribute("SwirlPhase", (i - 1) * (math.pi * 2 / spec.swirlCount))
 		Contracts.tag(rc, orb, "LobbySwirl")
 	end
 	return plane

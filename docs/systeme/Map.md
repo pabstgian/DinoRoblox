@@ -1,272 +1,300 @@
-# Neue Map: Grundriss und graue Klötze (Neubau Phase 1, Agent P1-MAP)
+# Neue Map: Main Lobby mit Riesen-Arena, 4 Zeitalter (Neubau Phase 2, Stufe A Graubox)
 
-Stand 08.12.2026. Die neue Map ist **ausgeschaltet** (`Map.enabled = false`): Die alte Lobby von `LobbyService` läuft
-unverändert weiter. Phase 1 liefert nur Grundriss, graue Klötze und die Verträge als Platzhalter. Optik, Deko, Licht
-und die Server-Prüfung der Glückswände baut Phase 2.
+Stand 08.12.2026. Auftrag: `referenzen/Map-Lobby-Arena_Prompt.md`. Vorlage: `referenzen/Referenzen/13_Main-Lobby-Arena.png`.
+Der Ordner `referenzen/` ist lokal und gitignored.
 
-Noch **nicht in Studio gelaufen** (nur `rojo build`, `check_requires` und der Python-Nachbau). Unsichere Stellen tragen
-`-- STUDIO-TEST:`.
+Die neue Map ist **ausgeschaltet** (`Map.enabled = false`). Die alte Lobby von `LobbyService` läuft unverändert weiter.
+Stufe A liefert graue Klötze, Masse, Verträge und die Reise-Logik zwischen den Zeitaltern. Stufe B liefert Optik,
+Materialien, Deko und Licht.
+
+Die Map ist noch **nicht in Studio gelaufen**. Geprüft sind nur `rojo build`, `check_requires` und der Python-Nachbau.
+Unsichere Stellen tragen `-- STUDIO-TEST:`.
+
+Entscheide dazu: `docs/NEUBAU_ENTSCHEIDE.md`, Abschnitt "Map: Main Lobby mit Riesen-Arena".
 
 | Datei | Inhalt |
 |---|---|
-| `src/shared/Config/Map.luau` | alle Masse, Farben, Texte, Stationen und `Map.getLayout()` (Grundriss als Daten). Eine Quelle für Luau und Python |
-| `src/server/Services/MapService/init.luau` | Dienst: Schalter, Betriebsart, Bau in `Workspace.MapNeu`, Teile-Budget, Spawn, API |
-| `.../MapService/Blocks.luau` | Bau-Helfer: Quader (`box` = Mitte, `rect` = Grenzen), Rampe, Marker, Licht, Schild, Name, Prompt |
+| `src/shared/Config/Map.luau` | Alle Masse, Farben, Themes, Texte, Stationen und Zeitalter. Dazu `Map.getLayout()` (abgeleitete Lagen). Eine Quelle für Luau und Python |
+| `src/server/Services/MapService/init.luau` | Dienst: Schalter, Betriebsart, Bau je Zeitalter in `Workspace.MapNeu/<Zeitalter>/<Region>`, Teile-Budget, Spawns, API |
+| `.../MapService/Blocks.luau` | Bau-Helfer: `part`, `box`, `rect`, `along` (Wand entlang einer Kante), `gable`, `ring`, `marker`, `sign`, `prompt`, Licht, Name |
 | `.../MapService/Contracts.luau` | Verträge: Zone, Spawn, Bestenlisten-Tafel, Portal-Kern (`Plane`, `LobbySwirl`) |
-| `.../MapService/Level.luau` | gemeinsamer Bauer einer Ebene (Böden, Seitenwände, 3 Portale) |
-| `.../MapService/Vip.luau` | VIP-Zutritt im Live-Betrieb (gleiche Regeln wie `LobbyService`) |
-| `.../MapService/Regions/Lobby.luau` | Platz, Terrassen, Tribüne, Kamm, Trichter, Spawn, Stationen |
-| `.../MapService/Regions/Fuser.luau` | Hybrid-Fuser (Platz-Mitte) |
-| `.../MapService/Regions/Corridor.luau` | Gang mit Torbögen und Schild |
-| `.../MapService/Regions/Trias.luau`, `Jura.luau`, `Kreide.luau`, `Eiszeit.luau` | je eine Ebene (rufen `Level.build`) |
-| `.../MapService/Regions/LuckWalls.luau` | Gürtel zwischen den Zeitaltern (Rampe, Plattform) und alle Glückswände |
-| `tools/mapview/` | Python-Renderer: `mapcfg.py` (liest Config), `layout.py` (Port von `getLayout`, Prüfung), `scene.py` (Port der Bauer), `mapview.py` (Ansichten); `geom.py`, `render.py`, `texts.py` aus `tools/lobbyview` kopiert |
+| `.../MapService/Travel.luau` | Reisen zwischen den Zeitaltern: Portal-Prompt, Sperr-Haken, Teleport, Spieler-Attribute |
+| `.../MapService/Teleport.luau` | Versetzen eines Spielers, Prüfung "im Kampf oder Handel" |
+| `.../MapService/Vip.luau` | VIP-Zutritt im Live-Betrieb |
+| `.../MapService/Regions/Backdrop.luau` | Wiese, Wald-Blöcke, Berg-Ring |
+| `.../MapService/Regions/Lobby.luau` | Platz, Mauer, Tribüne, Glaswand, Bänke, Spawn, alle Stationen ausser der Fusions-Maschine |
+| `.../MapService/Regions/Fuser.luau` | Fusions-Maschine (Zone `Lab`) |
+| `.../MapService/Regions/Arena.luau` | abgesenkte Arena: Sandboden, Mauern, Zaun, Tribünen, Masten, Mittelkreis, Krater, Kampf-Marker |
+| `tools/mapview/` | Python-Renderer, siehe Abschnitt 8 |
+
+Gelöscht wurden: `Level.luau`, `Regions/Corridor.luau`, `Regions/Trias.luau`, `Regions/Jura.luau`, `Regions/Kreide.luau`,
+`Regions/Eiszeit.luau` und `Regions/LuckWalls.luau`. Die Map hat keine Ebenen, keinen Gang, keine Zonen I/II/III und keine
+Glückswände mehr.
 
 ## 1. Schalter und Betriebsart
 
 | Wert | Standard | Wirkung |
 |---|---|---|
 | `Map.enabled` | `false` | `false`: MapService baut nichts. `true`: Bau beim `Init` |
-| `Map.mode` | `"auto"` | `auto`: steht `Workspace.Lobby` (alte Lobby), dann Vorschau, sonst live. `live` / `preview` erzwingen |
+| `Map.mode` | `"auto"` | `auto`: Steht `Workspace.Lobby` (alte Lobby), wird eine Vorschau gebaut, sonst live. `live` und `preview` erzwingen die Betriebsart |
 | `Map.folderName` | `"MapNeu"` | Ordner in `Workspace` |
-| `Map.origin` | `{0, 0, 0}` | Nullpunkt live (Mitte Lobby-Platz, Bodenhöhe) |
-| `Map.preview.offset` | `{-1600, 0, 0}` | Vorschau steht 1600 Studs westlich der alten Lobby |
+| `Map.preview.offset` | `{-1600, 0, 0}` | Die Vorschau verschiebt alle Zeitalter um 1600 Studs nach Westen |
 | `Map.preview.namePrefix` | `"Vorschau_"` | Vorsilbe für Vertrags-Namen in der Vorschau |
 
-- **Live:** Verträge aktiv: Tags, `ZonePrompt`, `SpawnLocation.Enabled`, `Players.RespawnLocation`, VIP-Handler. Steht
-  die alte Lobby noch, warnt der Dienst (zwei Spawns, doppelte Zonen). Phase 2 schaltet dann `LobbyService` ab.
-- **Vorschau:** gleiche Klötze, aber keine Tags, keine Prompts, Spawn aus, Namen mit Vorsilbe. So kann man die Map in
-  Studio ansehen, ohne die laufende Lobby zu stören.
-- Vor dem Bau prüft `Map.findKeepOutConflict` die freien Bereiche (`Map.keepOut`: Park um (6000, 0, 0), Kampf-Arena um
-  (0, 900, 9000)). Bei einem Treffer baut der Dienst nicht und warnt.
-- `MapNeu` trägt die Attribute `Mode`, `Origin`, `PartCount`. Jeder Regions-Ordner trägt `PartCount`. Über dem Budget
-  (`Map.budgets`) warnt der Dienst.
+- **Live:** Die Verträge sind aktiv: Tags, `ZonePrompt`, Spawns, `RespawnLocation`, VIP und Reisen. Live erst
+  einschalten, wenn `LobbyService` die alte Lobby nicht mehr baut. Sonst gibt es zwei `LobbySpawn` und doppelte Zonen.
+- **Vorschau:** Die Klötze sind gleich, aber es gibt keine Tags und keine Prompts. Die Spawns sind aus, und die Namen
+  tragen die Vorsilbe. So stört die Vorschau die laufende Lobby nicht.
+- Vor dem Bau prüft `Map.findKeepOutConflict` die freien Bereiche (`Map.keepOut`). Das sind der Park um (6000, 0, 0) und
+  der alte Kampf-Ort um (0, 900, 9000). Bei einem Treffer baut der Dienst nicht und warnt.
+- `MapNeu` trägt die Attribute `Mode` und `PartCount`. Jeder Zeitalter-Ordner trägt `Age`, `Origin` und `PartCount`.
+  Jeder Regions-Ordner trägt `PartCount`. Liegt eine Region über dem Budget (`Map.budgets`), warnt der Dienst.
 
-## 2. Grundriss
+## 2. Vier Zeitalter, ein Bauplan
 
-Koordinaten im Map-Rahmen: Ursprung = Mitte Lobby-Platz am Boden, +X = Osten, **-Z = Norden**. Masse in Studs.
-Der Weg führt vom Spawn nach Norden: Lobby, Gang, dann vier Ebenen hintereinander.
+Jedes Zeitalter ist **dieselbe** Lobby mit Arena und Kulisse: gleiche Masse, gleiche Stationen. Nur das Theme
+(`Map.themes`) unterscheidet sich. Die Kopien liegen weit auseinander. Der Nullpunkt jeder Kopie ist ein Config-Wert
+(`Map.ages[i].origin`).
+
+| Zeitalter | Nullpunkt (Welt, live) | Theme (Graubox) | Portal führt nach |
+|---|---|---|---|
+| Trias (Heim) | (0, 0, 0) | rötlich-trocken: Boden `#C98A5A`, Pflaster `#EED9AE`, Fels `#9C5A3C` | Jura |
+| Jura | (0, 0, -4000) | sattgrün: Boden `#4AAE34`, Wasser-Akzent `#39C4FF` | Kreide |
+| Kreide | (0, 0, -8000) | warm-vulkanisch: Basalt `#5A4E4A` / `#3E3434`, Glut-Kappen `#FF8A3D` | Eiszeit |
+| Eiszeit | (0, 0, -12000) | weiss-blau: Boden `#E8F4FF`, Eis `#8FB8D8` | – (letztes Zeitalter, Portal dauerhaft zu) |
+
+- Eine Kopie reicht von x -900 bis 900 und von z -700 bis 1150 (y -44 bis 260). Der Abstand von 4000 lässt also
+  2150 Studs Luft. In der Vorschau sind alle Kopien um x -1600 verschoben.
+- `Map.ageAt(worldPos)` und `MapService.ageAt` liefern das Zeitalter an einer Weltposition.
+
+## 3. Grundriss und Masse (ein Zeitalter, lokal)
+
+Koordinaten: Der Ursprung liegt in der Mitte des Lobby-Platzes auf Bodenhöhe. +X zeigt nach Osten, **-Z nach Norden**.
+Die Lobby liegt im Norden, die Arena im Süden (+Z). Masse in Studs, 1 m = 3,5 Studs (`Map.scale.studsPerMeter`).
 
 ```
    Norden (-Z)
-   z -1834 ┌────────────┐ Abschluss-Wand (30 tief, 90 hoch)
-           │ Eiszeit    │ Boden y 18  III / II / I     Seitenwände 30, Wandhöhe 84
-   z -1436 ├══ Gürtel ══┤ grosse Glückswand Eiszeit I (z -1424)
-           │ Kreide     │ Boden y 12
-   z -1028 ├══ Gürtel ══┤ grosse Glückswand Kreide I (z -1016)
-           │ Jura       │ Boden y 6
-   z  -620 ├══ Gürtel ══┤ grosse Glückswand Jura I (z -608)
-           │ Trias      │ Boden y 0     zwischen I/II und II/III je eine kleine Glückswand
-   z  -212 └──┐      ┌──┘
-              │ Gang │  72 breit, 72 lang
-   z  -140 ┌──┘      └──┐ Trichter (offene Nordseite): 140, dann 100 breit
-           │   Platz    │ 200 × 200, Terrassen-Berge im Westen, Süden, Osten
-   z   256 └────────────┘ Bergkamm
-   Süden (+Z)            x von -256 bis 256
+   z -124  ┌──────┐  Tribüne 120 breit (6 Reihen, VIP-Loge oben, Dach 32)
+   z  -80 ┌┴──────┴┐  Eier-Shop: 10 Eier vor der Tribüne, Spawn bei z -54
+          │ Lobby  │  Platz 240 × 160, Ecken vorne abgeschrägt (30)
+ Park-    │ Portal │  Bestenlisten (-88, -62), Portal (0, -8), Fusion (84, -28),
+ Nische ──┤        │  Handel (-104, 36), Park-Portal in der Nische x -162..-120
+   z   80  \______/   Bänke z 62..74, Glaswand 180 breit, 60 hoch
+   z   82 ┌────────┐
+          │ Arena  │  Sand 400 × 310 (Achteck), Boden y -40, Mauer 100 hoch (Krone y 60)
+          │        │  Tribünen aussen W/O/S, 4 Flutlichtmasten 110
+   z  392 └────────┘
+   Süden (+Z)    Rundherum Wiese, 3 Wald-Ringe, 18 Berge (Höhe 110 bis 260)
 ```
 
-| Bereich | x | z | Boden y | Höhe |
-|---|---|---|---|---|
-| Lobby-Platz | -100 bis 100 | -100 bis 100 | 0 | – |
-| Terrassen (W, S, O) | 4 Stufen je 24 tief | bis ±196 | Oberkanten 12 / 24 / 36 / 48 | – |
-| Tribüne (Süd-Mitte) | -56 bis 56 | 124 bis 196 | 18 Stufen, je 2 hoch, 4 tief | bis 48 |
-| Bergkamm | 196 bis 256 (aussen) | dito | – | W 112/134/104, S 104/128/146/120, O 108/140/116 |
-| Trichter Band 1 / 2 | offen ±70 / ±50 | -100 bis -120 / -120 bis -140 | 0 | Wände 56 |
-| Gang | -36 bis 36 | -140 bis -212 | 0 | Wände 48 (bis ±130, Flanken bis ±256), Torbögen 36 + 8 |
-| Ebene (je) | Boden ±100, Wände bis ±130 | 3 Zonen à 120 + 2 Fugen à 4 = 368 | 0 / 6 / 12 / 18 | Wände 70 / 74 / 78 / 84 |
-| Gürtel (je) | ±100 | 40 (Rampe 16 + Plattform 24) | steigt 6 | Seitenwände = höhere der Nachbarn |
-| Abschluss | ±130 | -1804 bis -1834 | 18 | 90 |
-| **Ganze Map** | **-256 bis 256** | **256 bis -1834** | – | **y -4 bis 146** |
+| Mass | Studs | Meter | Hinweis |
+|---|---|---|---|
+| Lobby-Platz | 240 × 160 | 68,6 × 45,7 | Fläche 37 500 Studs² (ohne Ecken, ohne Tribüne und Nische) |
+| Arena (Sand, innen) | 400 × 310 | 114,3 × 88,6 | Fläche 113 800 Studs², Ecken abgeschrägt |
+| **Verhältnis Arena / Lobby** | **3,03** | | Auftrag: mindestens 3 |
+| Arena-Boden | y -40 | -11,4 | Die Arena ist abgesenkt |
+| Arena-Mauer | 100 hoch (y -40 bis 60) | 28,6 | > Riesen-Dino 25 m = 87,5 Studs. Die Mauer ragt nur 60 über den Lobby-Boden |
+| Glaswand | 180 breit, 60 hoch | 51,4 × 17,1 | Oben bündig mit der Mauerkrone |
+| Tribüne | 120 × 44, oben y 18 | 34,3 × 12,6 | VIP-Loge oben auf dem Laufgang |
+| Fusions-Maschine | 68 × 68, 42 hoch | 19,4 × 12 | |
+| Zeitalter-Portal | Ring 36 Durchmesser, Höhe 39 | | Strudel-Scheibe 25 |
+| Flutlichtmasten | 110 hoch | 31,4 | An den 4 abgeschrägten Ecken, aussen |
+| Berge | 110 bis 260 hoch | bis 74 | Ring um (0, 150), Radius 700 × 640 |
+| Arena-Mitte | (0, -40, 237) | | Marker `ArenaCenter`; Kämpfer bei x ±80 (`FighterA`, `FighterB`) |
 
-### Zonen, Portale, Glückswände
+**Wegzeiten** vom Spawn (0, -54) zum Prompt jeder Station. Gerechnet in Luftlinie mit 16 Studs/s (Standard-WalkSpeed).
+Die Werte rechnet `tools/mapview/mapview.py` bei jedem Lauf.
 
-| Etappe | Name | Zone (`Zone`) | z | Boden y | Portal (x, z) | Wand davor (z) | Glück (0 Rebirths) | Weg vom Spawn |
-|---|---|---|---|---|---|---|---|---|
-| `Trias_1` | Trias I | `Portal_Trias` | -212 bis -332 | 0 | (0, -272) | – | 0 | 333 / 21 s |
-| `Trias_2` | Trias II | `Portal_Trias_2` | -336 bis -456 | 0 | (0, -396) | klein -334 | 90 | 456 / 29 s |
-| `Trias_3` | Trias III | `Portal_Trias_3` | -460 bis -580 | 0 | (0, -520) | klein -458 | 180 | 580 / 36 s |
-| `Jura_1` | Jura I | `Portal_Jura` | -620 bis -740 | 6 | (0, -680) | gross -608 | 300 | 739 / 46 s |
-| `Jura_2` | Jura II | `Portal_Jura_2` | -744 bis -864 | 6 | (0, -804) | klein -742 | 420 | 863 / 54 s |
-| `Jura_3` | Jura III | `Portal_Jura_3` | -868 bis -988 | 6 | (0, -928) | klein -866 | 540 | 987 / 62 s |
-| `Kreide_1` | Kreide I | `Portal_Kreide` | -1028 bis -1148 | 12 | (0, -1088) | gross -1016 | 680 | 1147 / 72 s |
-| `Kreide_2` | Kreide II | `Portal_Kreide_2` | -1152 bis -1272 | 12 | (0, -1212) | klein -1150 | 830 | 1271 / 79 s |
-| `Kreide_3` | Kreide III | `Portal_Kreide_3` | -1276 bis -1396 | 12 | (0, -1336) | klein -1274 | 980 | 1395 / 87 s |
-| `Eiszeit_1` | Eiszeit I | `Portal_Eiszeit` | -1436 bis -1556 | 18 | (0, -1496) | gross -1424 | 1'100 | 1555 / 97 s |
-| `Eiszeit_2` | Eiszeit II | `Portal_Eiszeit_2` | -1560 bis -1680 | 18 | (0, -1620) | klein -1558 | 1'300 | 1679 / 105 s |
-| `Eiszeit_3` | Eiszeit III | `Portal_Eiszeit_3` | -1684 bis -1804 | 18 | (0, -1744) | klein -1682 | 1'400 | 1803 / 113 s |
-
-- Die Glück-Spalte zeigt nur das Ergebnis von `Worlds.getThreshold(id, 0)` heute. Kein Code liest feste Zahlen:
-  Schilder und Attribute holen die Schwelle zur Laufzeit (`Regions/LuckWalls.luau`).
-- "Weg vom Spawn" = Luftlinie bis zum Portal und Zeit bei WalkSpeed 16.
-- `Map.stageAt(localPos)` liefert die Etappe am Ort. Eine Zone beginnt an der Mitte ihrer Wand (Fuge bzw. Gürtel-Plattform).
-
-### Stationen der Lobby (`Map.stations`)
-
-| Station | Zone | Lage (x, z) | Grösse (B × T × H) | Blick | Hinweis |
-|---|---|---|---|---|---|
-| Hybrid-Fuser | `Lab` | (0, -8) | 44 × 32 × 26 | Süden (180) | Platz-Mitte, eigene Region `Fuser` |
-| Kampf-Tor | `Battle` | (0, 92) | 44 × 16 × 30 | Norden (0) | Südrand, vor der Tribüne |
-| Bestenlisten | `Leaderboards` | (-98, 0) | 152 × 4 × 26 | Osten (-90) | Wand am Fuss der West-Terrassen, 9 Tafeln aus `Config/Leaderboards` |
-| Shop | `Shop` | (-58, -58) | 26 × 18 × 16 | -135 (zur Mitte) | Nordwest-Ecke |
-| Handels-Ecke | `Trade` | (58, -58) | 26 × 18 × 14 | 135 (zur Mitte) | Nordost-Ecke |
-| Dino-Park | `Park` | (96, 4) | 32 × 10 × 26 | Westen (90) | Tor am Fuss der Ost-Terrassen |
-| VIP-Lounge | `VipLounge` | (-78, 112) | 36 × 22 × 14 | Norden (0) | Haus auf Terrasse 1 (y 12), Tür unten bei (-78, 100) |
-| Spawn | – | (44, 58) | 14 × 0.6 × 14 | 20 | schräg vor dem Fuser: Blick auf Fuser und Gang |
-
-`face` = Grad um Y wie `CFrame.Angles(0, rad(face), 0)`: 0 = Norden, 90 = Westen, 180 = Süden, -90 = Osten. Jede
-Station hat einen eigenen Rahmen am Boden, lokal -Z = vorne.
-
-## 3. Entscheid: ein Zeitportal pro Zone (12 Portale)
-
-Jede der 12 Zonen hat ein eigenes Portal in ihrer Mitte (Blick nach Süden, zum ankommenden Spieler).
-
-Begründung:
-- Die kleinen Glückswände zwischen den Zonen ergeben nur Sinn, wenn hinter jeder Wand etwas Neues wartet. Mit einem
-  Portal pro Ebene müsste der Spieler für Stufe III durch zwei Wände zurück zum Portal am Ebenen-Anfang.
-- Die Etappen-ID ist eindeutig: `PortalId` = Etappen-ID (`"Jura_2"`). `DrawService` nimmt Etappen-IDs schon an.
-- Mehr Ziele auf dem Weg nach Norden: Jede neue Stufe ist ein sichtbarer Fortschritt (Lauf-Belohnung, Referenz 10).
-
-Namen:
-- Stufe I behält den alten Zonen-Namen `Portal_<Welt>` (`Portal_Trias` usw.). In `Config/Worlds.luau` ist die
-  Welt-ID gleich der Etappe I, und Tutorial, Wegweiser und DrawUI kennen diese Namen
-  (`Map.portals.stageOneLegacyName = true`).
-- Stufe II und III heissen `Portal_<Etappen-ID>` (`Portal_Jura_2`).
-- Jedes Portal-Model trägt zusätzlich `StageId`, `World`, `Stage` (1 bis 3) und `StageOrder` (1 bis 12).
-
-## 4. Glückswände (Datenmodell, Phase 1 nur Platzhalter)
-
-`Map.getLayout().walls` bzw. `Map.getLuckWalls()` rechnet die Wände aus den Ebenen. Keine Liste mit festen Zahlen.
-
-| Feld | Bedeutung |
-|---|---|
-| `id` | `"Wall_<Etappe>"`, z. B. `Wall_Jura_1` |
-| `kind` | `"big"` zwischen zwei Zeitaltern (auf der Gürtel-Plattform), `"small"` zwischen zwei Zonen (in der Fuge) |
-| `stageId`, `world` | die Etappe, die diese Wand sperrt (Etappe direkt dahinter) |
-| `z`, `floorY`, `halfWidth` | Lage der Wand-Mitte (Map-Rahmen), Bodenhöhe, halbe Breite (= `levels.floorHalf`) |
-| `height`, `thickness` | aus `Map.luckWalls.big` / `.small` |
-
-Gebaut (`Regions/LuckWalls.luau`):
-- Wand-Teil: Neon, `wallLocked`-Farbe, halbtransparent, `CanCollide = Map.luckWalls.collide` (Phase 1: `false`).
-  Attribute `LuckWall = true`, `Kind`, `StageId`, `World`, `Threshold0` (Schwelle bei 0 Rebirths, nur Info). Tag
-  `MapLuckWall` (nur live).
-- Pfeiler bzw. Pfosten, Schild nach Süden mit Attributen `StageId` und `SignKind = "LuckWall"`.
-  - Gross: `"{stage}"` / `"Benötigt {luck} Glück"`.
-  - Klein: zwei Schilder `"{stage}: ab {luck} Glück"`.
-- Die Schwelle kommt immer aus `Worlds.getThreshold(stageId, 0)` und wird mit `Luck.formatInteger` geschrieben.
-
-Phase 2 (nicht gebaut):
-- Client färbt jede Wand nach `Worlds.isUnlocked` (offen: `wallOpen`) und zeigt die eigene Schwelle (Rebirths).
-- Server prüft beim Durchgehen und schiebt Spieler ohne Freischaltung um `Map.luckWalls.pushBack` (10) zurück. Für
-  diese Prüfung gibt es schon `Map.stageAt(localPos)` bzw. `MapService.stageAt(worldPos)`.
-
-## 5. Verträge (aktiv nur live)
-
-| Vertrag | Wo | Inhalt |
+| Ziel | Studs | Sekunden |
 |---|---|---|
-| Spawn | `Regions/Lobby` über `Contracts.spawn` | `SpawnLocation` `LobbySpawn`, Tag `LobbySpawn`, `Neutral`, `Duration 0`. Live: `Players.RespawnLocation`, Figur wird beim Start hingesetzt |
-| Zonen | `Contracts.zone` + `Contracts.finishZone` | Model mit `Zone`, `Kind`, `DisplayName`, `ActionText`, `AccentColor`, `PortalId` (Portale), `StationId` (Stationen), `MapRegion`, `Placeholder = true`; `ModelStreamingMode = Atomic`; PrimaryPart `PromptAnchor` mit `ZonePrompt`; Marker `Label` mit BillboardGui `NameGui`; Tag `LobbyZone` |
-| Portale | `Level.portal` + `Contracts.portalCore` | Teil `Plane` (Neon, Transparenz 0.35, PointLight), Kugeln `Swirl1..3` mit Tag `LobbySwirl` und Attribut `SwirlPhase` |
-| Tafeln | `Contracts.board` | Teil `Board_<BoardId>`, Tag `LobbyBoard`, Attribut `BoardId`, `BoardGui > Root > Title, Header (Rank, Name, Value), Row1..10 (Rank, Name, Value), Footer, Status` |
-| VIP | `Regions/Lobby` (vip) + `Vip.luau` | Marker `VipOutside` (vor der Tür), `VipInside`, `VipExitAnchor` mit `VipExitPrompt` (`LobbyAction = VipExit`); `ZonePrompt` der Lounge mit `LobbyAction = VipEnter` |
+| Eier-Shop (Shop) | 13 | 0,8 |
+| Zeitalter-Portal (AgePortal) | 36 | 2,2 |
+| Fusions-Maschine (Lab) | 48 | 3,0 |
+| VIP-Loge (VipLounge) | 57 | 3,6 |
+| Bestenlisten (Leaderboards) | 85 | 5,3 |
+| Kampf-Terminal (Battle) | 120 | 7,5 |
+| Handels-Ecke (Trade) | 130 | 8,1 |
+| Park-Portal (Park) | 153 | 9,6 |
+| Platz quer (West bis Ost) | 240 | 15,0 |
+| Tribüne hinten bis Glaswand | 204 | 12,8 |
 
-- Zonen-Namen der Stationen wie bisher: `Lab` (Fuser), `Battle`, `Leaderboards`, `Shop`, `Trade`, `Park`, `VipLounge`.
-- In der Vorschau tragen Spawn, Zonen und Tafeln die Vorsilbe `Vorschau_`. Es gibt keine Tags, keine Prompts und keinen
-  aktiven Spawn.
-- `Vip.luau` arbeitet nur live und nur für Prompts unter `MapNeu`. Er nutzt das Remote `Lobby.Notice` mit.
-- Das Wegweiser-Attribut (`LobbyGuide`) setzt weiter `LobbyService`. Für die neue Map ist das ein offener Punkt.
+Die Reise zwischen den Zeitaltern ist ein Teleport. Sie kostet keine Laufzeit.
 
-## 6. Phase 2: So baust du deinen Bereich
+### Stationen (`Map.stations`)
 
-Jede Region ist ein eigenes Modul `MapService/Regions/<Name>.luau` mit `build(rc: Contracts.RegionCtx)`. Es gehört
-einem Agenten allein. Reihenfolge: `Map.regionOrder`.
+| id | Zone (Vertrag) | Region | Lage (x, z) | Blick | Inhalt |
+|---|---|---|---|---|---|
+| `EggShop` | `Shop` | Lobby | (0, -80) | Süden | Tribüne, 10 Eier auf Sockeln (Attribut `PackId`, Marker `EggPrompt` für Stufe B) |
+| `Leaderboards` | `Leaderboards` | Lobby | (-88, -62) | schräg zur Mitte | 2 Tafeln mit allen 9 Listen (5 + 4), je Liste ein `LobbyBoard` |
+| `AgePortal` | `AgePortal` (neu) | Lobby | (0, -8) | Norden (Spawn-Seite) | Steinring, Strudel `Plane`, Sperre `LockBarrier` + `LockSign` |
+| `Fusion` | `Lab` | Fuser | (84, -28) | Westen | Podest, Treppe, Glaszylinder, Tanks, Rohre, Pulte |
+| `ParkPortal` | `Park` | Lobby | (-150, -2) | Osten | Ovales Portal in der Nische ausserhalb der Westmauer |
+| `BattleTerminal` | `Battle` | Lobby | (0, 72) | Norden | Pult im Mittelgang der Bänke, vor der Glaswand |
+| `Trade` | `Trade` | Lobby | (-104, 36) | Osten | Handels-Ecke an der Westmauer |
+| `VipLounge` | `VipLounge` | Lobby | (0, -119), y 18 | Süden | Loge oben auf der Tribüne, Tür zur Treppe |
 
-`rc` enthält:
-- `folder` (eigener Ordner `MapNeu/<Name>`), `origin` (Map-Nullpunkt), `config` (= `Config/Map`), `layout` (=
-  `Map.getLayout()`), `live`, `prefix`;
-- `blocks` (Bau-Kontext im Map-Rahmen, zählt die Teile);
-- `zones`, `walls`, `spawn` (Ablage für MapService).
+`Lexicon` hat keine Station. Das Lexikon liegt im HUD ("Lexikon"-Knopf).
 
-Regeln:
-1. Nur innerhalb von `rc.layout.regions[<Name>]` bauen (x/z-Rechteck). Die Boden-Oberkante bleibt `floorY` der Ebene,
-   damit Gürtel, Wände und `stageAt` passen.
-2. Masse nur in `Config/Map.luau` ändern, nie im Bau-Modul. Danach `tools/mapview/layout.py` nachziehen und
-   `mapview.py` laufen lassen (die Grundriss-Prüfung muss "ok" melden).
-3. Verträge über `Contracts` bauen (`zone`, `finishZone`, `spawn`, `board`, `portalCore`) oder mit genau denselben
-   Namen, Attributen und Tags. Zonen-Namen nicht ändern.
-4. Portale der Ebenen weiter über `Level.portal(rc, zone, parent)` oder gleichwertig. `zone` kommt aus `level.zones`.
-5. Keine festen Glück-Zahlen. Schwellen immer über `Worlds.getThreshold`.
-6. Teile-Budget `Map.budgets[<Name>]` einhalten (Handy). MapService warnt beim Überschreiten. Kleine Deko:
-   `collide = false`, `shadow = false`.
-7. Farben aus `Map.palette` (Stil-System) und `Theme`. Keine eigenen Farben erfinden. `Map.blockout` ist nur für die
-   grauen Klötze.
-8. Den Python-Port `tools/mapview/scene.py` beim Umbau mitziehen und die Bilder neu rendern.
-9. Unsichere Stellen mit `-- STUDIO-TEST:` markieren.
+## 4. Verträge (nur live aktiv)
 
-Bau-Hinweise je Ebene stehen in `Map.levels.list[i].highlights` (Trias: roter Sandstein, Salzseen; Jura: Dschungel,
-Wasserfälle; Kreide: Basalt, Vulkane in der Ferne; Eiszeit: Schnee, Gletscher, Polarlicht).
+| Vertrag | Wo | Wer liest ihn |
+|---|---|---|
+| `SpawnLocation` "LobbySpawn" (Name und Tag) | nur Heim-Zeitalter (Trias) | ParkService, Meteor, ShopFx, LobbyController |
+| `SpawnLocation` "AgeSpawn_<Zeitalter>" | Jura, Kreide, Eiszeit | Travel |
+| Tag "AgeSpawn" + Attribut `Age` | alle 4 Spawns. Nur der Heim-Spawn ist `Enabled` | Travel, `MapService.getSpawn(ageId)` |
+| Zonen-Model mit Tag "LobbyZone" | jede Station | LobbyController, DrawUI, Tutorial |
+| … Attribute `Zone`, `Kind`, `DisplayName`, `ActionText`, `AccentColor`, `Age`, `MapRegion`, `Placeholder` | | |
+| … PrimaryPart "PromptAnchor" mit ProximityPrompt "ZonePrompt" | | |
+| Zone `AgePortal`: Attribut `TargetAge` (leer im letzten Zeitalter), Prompt-Attribut `LobbyAction = "AgeTravel"` | Portal | Travel (Server) |
+| Teil "Plane" und Kugeln mit Tag "LobbySwirl" (Attribut `SwirlPhase`) | Zeitalter-Portal, Park-Portal | Portal-Animation (Client) |
+| Teile mit Attribut `LockVisual = true` (`LockBarrier`, `LockSign`) | Zeitalter-Portal | Stufe B: Client blendet sie bei `NextAgeOpen` aus |
+| Teil mit Tag "LobbyBoard", Attribut `BoardId`, SurfaceGui `BoardGui` | Bestenlisten | `Boards.luau` (unverändert) |
+| Marker `VipInside`, `VipOutside`, `VipExitAnchor`; Prompt-Attribut `LobbyAction = "VipEnter"` / `"VipExit"` | VIP-Loge | `Vip.luau` |
+| Marker `ArenaCenter`, `FighterA`, `FighterB`; Ordner-Attribute `ArenaOrigin`, `UseForBattles` | Arena | später der Kampf-Client |
 
-## 7. API (`MapService`)
+Die Zonen-Namen sind dieselben wie bisher: `Shop`, `Leaderboards`, `Lab`, `Park`, `Battle`, `Trade`, `VipLounge`. Neu ist
+`AgePortal`. Zieh-Portale (`Portal_<Welt>` mit `PortalId`) gibt es in der neuen Map nicht mehr.
+
+## 5. Reisen zwischen den Zeitaltern (`Travel.luau`)
+
+- Das Zeitalter-Portal führt immer in die Lobby des **nächsten** Zeitalters. Das Portal im letzten Zeitalter ist
+  dauerhaft zu.
+- **Sperre:** Die Map kennt keine Anforderung. Sie fragt die Spiellogik über einen Haken:
+
+  ```lua
+  MapService.setAgeGate(function(player, fromAge, toAge)
+      return ok, "Hinweis-Text bei Sperre (optional)"
+  end)
+  ```
+
+  Ohne Haken gilt `Map.agePortal.openWithoutGate` (Standard `false` = gesperrt). Wirft der Haken einen Fehler, gilt das
+  Portal als gesperrt.
+- **Ablauf am Portal** (Server):
+  1. Der Prompt mit `LobbyAction = "AgeTravel"` wird ausgelöst.
+  2. Der Server prüft den Abstand (+ `serverDistanceSlack` 12), das Rate-Limit "Map.Travel" und den Cooldown (2 s).
+  3. Ist der Spieler im Kampf oder Handel, kommt der Hinweis `ageBusy`.
+  4. Danach prüft der Server den Haken. Ergebnis: Teleport zum Spawn des Ziels, sonst Hinweis `ageLocked` oder
+     `ageLast` über das Remote `Lobby.Notice`.
+- **Rebirth:** Der Knopf ruft `MapService.teleportToAge(player, "Trias")`. Das setzt `RespawnLocation` und das Attribut
+  `Age` und versetzt den Spieler auf den Spawn.
+- **Spieler-Attribute** (Server setzt, Client liest): `Age` (aktuelles Zeitalter, Start: Trias) und `NextAgeOpen`
+  (Portal offen?). Nach jeder Änderung an der Freischaltung muss die Spiellogik `MapService.refreshAgeGate(player)`
+  rufen.
+- **Sperre sichtbar:** Die rote Barriere vor dem Strudel und das Schild "Gesperrt" stehen in Stufe A fest. Stufe B
+  blendet sie pro Spieler über `NextAgeOpen` aus.
+
+## 6. API
+
+**`MapService`** (Server, wartet nie):
 
 | Funktion | Rückgabe |
 |---|---|
-| `isEnabled()` | `Map.enabled` |
-| `isBuilt()`, `isLive()` | gebaut? live (Verträge aktiv)? |
-| `getRoot()` | Ordner `Workspace.MapNeu` oder `nil` |
-| `getOrigin()` | Map-Nullpunkt (Welt) |
-| `toLocal(worldPos)` | Position im Map-Rahmen |
-| `stageAt(worldPos)` | Etappen-ID am Ort oder `nil` |
-| `getSpawn()` | `SpawnLocation` (nur live) |
-| `getZone(zoneName)` | Zonen-Model |
-| `getLuckWall(wallId)` | Teil der Glückswand (`"Wall_Jura_1"`) |
+| `isEnabled()`, `isBuilt()`, `isLive()` | Schalter, gebaut, live |
+| `getRoot()` | `Workspace.MapNeu` oder `nil` |
+| `getAgeOrigin(ageId?)` | Nullpunkt eines Zeitalters (Standard: Heim-Zeitalter) |
+| `ageAt(worldPos)` | Zeitalter an einer Weltposition oder `nil` |
+| `getSpawn(ageId?)` | `SpawnLocation` (nur live) |
+| `getZone(zoneName, ageId?)` | Zonen-Model |
+| `getPoint(name, ageId?)` | Marker, z. B. `ArenaCenter`, `FighterA`, `FighterB` |
+| `getArenaOrigin(ageId?)` | Mitte des Arena-Bodens (Welt) |
+| `getAgeOf(player)` | Attribut `Age`, sonst Heim-Zeitalter |
+| `teleportToAge(player, ageId)` | `true`, wenn versetzt (nur live) |
+| `setAgeGate(fn?)` | Haken `fn(player, fromAge, toAge) -> (boolean, string?)` |
+| `canEnterNext(player)` | `(ok, Hinweis?, Ziel?)` |
+| `refreshAgeGate(player)` | setzt `NextAgeOpen` neu |
 
-`Config/Map.luau` (geteilt, Client und Server): `getLayout()`, `getZone(id)`, `getLevel(worldId)`, `getLuckWalls()`,
-`getStation(id)`, `stageAt(localPos)`, `portalZoneName(stageId)`, `getOrigin(preview)`, `findKeepOutConflict(origin)`,
-`fill(template, values)`.
+**`Config/Map.luau`** (geteilt, Client und Server): `getLayout()`, `getAge(id)`, `nextAge(id)`, `firstAge()`,
+`getTheme(id)`, `getAgeOrigin(id, preview?)`, `ageAt(worldPos, preview?)`, `getArenaOrigin(id?, preview?)`,
+`getStation(id)`, `findKeepOutConflict(preview?)` und `fill(template, values)`.
+
+## 7. Kampf-Ort (NICHT umgezogen)
+
+Die Kämpfe laufen weiter client-seitig beim alten Ort (0, 900, 9000). Die neue Arena ist nur als Ort und Masse
+vorbereitet:
+- `Map.arena.useForBattles = false` und `Map.arena.legacyOrigin = {0, 900, 9000}`.
+- `Map.getArenaOrigin(Zeitalter)` liefert die Arena-Mitte, für Trias (0, -40, 237).
+
+Diese Dateien nutzen den alten Ort:
+
+| Datei | Stelle |
+|---|---|
+| `src/client/Controllers/BattleUIController/Settings.luau` | Zeile 183 (`arena.origin`) |
+| `src/client/Controllers/BattleUIController/Arena.luau` | Zeile 322, Kommentar Zeile 6 |
+| `docs/systeme/Battle.md` | Zeilen 217, 233 |
+| `docs/NEUBAU_BESTAND.md` | Zeile 44 |
+| `tools/lobbyview/lobbyview.py` | Zeilen 290, 415 |
+| `src/shared/Config/Map.luau` | `arena.legacyOrigin`, `keepOut` "Kampf-Arena (alt)" |
+
+**Vorschlag Arena-Typen** (`Map.arena.types`, Daten für Stufe B): Es bleibt eine Arena, nur der Boden wechselt je Kampf.
+- **Land:** Sand, so wie gebaut.
+- **Wasser:** Zwei flache Becken fluten.
+- **Luft:** Felsinseln schweben, die Kamera steht höher.
 
 ## 8. Renderer `tools/mapview`
 
 ```
-"$TEMP/modelgen_tools/venv/Scripts/python.exe" -I -B tools/mapview/mapview.py                 # alle Bilder nach build/mapview/
-"$TEMP/modelgen_tools/venv/Scripts/python.exe" -I -B tools/mapview/mapview.py --out <Ordner> karte spawn
+"$TEMP/modelgen_tools/venv/Scripts/python.exe" -I -B tools/mapview/mapview.py                  # alle Bilder nach build/mapview/
+"$TEMP/modelgen_tools/venv/Scripts/python.exe" -I -B tools/mapview/mapview.py --out <Ordner> uebersicht spawn
 "$TEMP/modelgen_tools/venv/Scripts/python.exe" -I -B tools/mapview/mapview.py --list
+"$TEMP/modelgen_tools/venv/Scripts/python.exe" -I -B tools/mapview/scene.py                    # Teile je Region und Zeitalter
 ```
+
+- `mapcfg.py` liest die Config, `layout.py` ist der Port von `getLayout` mit Bauplan-Prüfung und Massen, `scene.py`
+  ist der Port der Bau-Module und `mapview.py` macht die Ansichten.
+- `geom.py`, `render.py` und `texts.py` stammen aus `tools/lobbyview`.
+- Jeder Lauf druckt die Prüfung (Verhältnis ≥ 3, Mauer > Riesen-Dino, Glas bündig, Stationen auf dem Platz, Spawn,
+  Zonen, keine Überlappung der Zeitalter, freie Bereiche), die Masse und die Wegzeiten.
 
 | Ansicht | Bild | Inhalt |
 |---|---|---|
-| `karte` | `01_karte.png` | ganze Map von oben (Norden rechts), Bereiche, Schwellen, Wände, Masskette |
-| `lobby` | `02_lobby_oben.png` | Lobby von oben (Norden oben), Stationen, Spawn mit Blickrichtung, Masse |
-| `spawn` | `03_spawn.png` | Blick vom Spawn (Kamera hinter der Figur) |
-| `gang` | `04_gang.png` | Blick vom Platz in den Gang bis Trias I |
-| `ebene` | `05_ebene_trias.png` | Trias von nah: Zonen, Portale, kleine Wände |
-| `wand` | `06_glueckswand.png` | grosse Glückswand Jura I mit Gürtel |
-| `vogel` | `07_vogelschau.png` | ganze Map schräg von Südosten |
+| `uebersicht` | `01_uebersicht.png` | Trias schräg von oben (Süden), wie das Referenzbild, alle Namen |
+| `draufsicht` | `02_draufsicht.png` | Draufsicht mit Massketten, Flächen, Verhältnis, Wegzeiten |
+| `spawn` | `03_spawn.png` | Augenhöhe am Spawn, Blick nach Süden |
+| `baenke` | `04_baenke_arena.png` | Von den Bänken durch die Glaswand; Avatar, 5-m-Dino und 25-m-Dino in der Arena |
+| `zurueck` | `05_arena_zurueck.png` | Aus der Arena zurück zur Lobby, mit Vergleichsfiguren |
+| `trias`, `jura`, `kreide`, `eiszeit` | `06` bis `09_uebersicht_<zeitalter>.png` | Je Zeitalter dieselbe Übersicht im eigenen Theme |
 
-Angenähert: Licht, Schatten und Dunst. Schrift-Ersatz: Segoe UI Black statt LuckiestGuy, Arial Rounded statt
-FredokaOne. Die Bilder vermerken das.
+Teile je Zeitalter (Budget-Zählung mit Markern): Backdrop 259/300, Lobby 226/420, Fuser 16/60, Arena 71/160. Davon sind
+540 sichtbare Teile. Die vier Kopien zusammen sind rund 2300 Teile.
 
-## 9. Offene Punkte
+Angenähert sind Licht, Schatten (Projektion auf y = 0) und Dunst. Als Schrift-Ersatz dienen Segoe UI Black statt
+LuckiestGuy und Arial Rounded statt FredokaOne.
 
-- **Lexikon** hat keine Station. Es liegt im HUD-Index. Falls eine Ecke gewünscht ist: Phase 2 Lobby.
-- **Lange Wege:** Eiszeit III liegt etwa 1800 Studs (rund 113 s) vom Spawn. Schnellreise (Teleport zur höchsten offenen
-  Etappe oder Portal-Netz in der Lobby) entscheiden.
-- **Wegweiser** (`LobbyGuide`, Tutorial) kennt nur die alten Zonen. Umstellung auf die neue Map in Phase 2.
-- **DrawUI** registriert `Portal_<Welt>`-Zonen für die Welten in `Portals.order`. Für `Portal_<Etappe>` greift der
-  Ersatzweg über das Attribut `PortalId` (`LobbyController` öffnet `DrawUIController.open(PortalId)`). In Studio prüfen.
-- **Glückswände:** Server-Prüfung, Zurückschieben und Client-Färbung fehlen (Phase 2).
-- **Licht und Atmosphäre** setzt die Map noch nicht. `LightingSetup` der alten Lobby bleibt aktiv.
-- **Leistung:** ferne Ebenen sind dauernd geladen. Für Handys StreamingEnabled bzw. Streaming-Radius und LOD für
-  Fern-Landmarken prüfen.
-- **Umschalten:** `LobbyService` baut weiter die alte Lobby. Für den Live-Betrieb muss Phase 2 sie abschalten (sonst
-  zwei Spawns).
-- Ausserhalb der Map gibt es noch kein Gelände (die Schlucht schwebt). Phase 2 baut Hintergrund und Horizont.
+## 9. Abweichungen vom Referenzbild
 
-## 10. Studio-Testliste (nach dem Einschalten)
+- **Arena kleiner als im Bild:** Im Bild ist die Arena etwa 1,7-mal so gross wie die Lobby. Der Auftrag verlangt ≥ 3.
+  Darum ist der Platz kleiner gewählt (240 × 160), und die Arena-Breite beträgt das 1,67-Fache der Platzbreite.
+- **Arena abgesenkt:** Die Mauer muss höher als 87,5 sein. Der Boden liegt deshalb bei -40, und die Mauer ragt nur 60
+  über die Lobby. Die Bänke stehen dicht an der Glaswand (z 62 bis 74), damit man die Arena-Mitte sieht.
+- **Bestenlisten:** 2 grosse Tafeln zeigen alle 9 Listen. Das Bild zeigt nur 2 einfache Tafeln.
+- **Lexikon** hat keine Station, sondern einen HUD-Knopf. Die **VIP-Loge** liegt oben auf der Tribüne, der **Handel**
+  an der Westmauer.
+- **Park-Portal:** Es steht in einer Nische ausserhalb der Westmauer. So bleibt der Platz frei.
+- **Kulisse:** Berge und Wald sind in Stufe A Keile und Quader. Tribünen um die Arena gibt es nur im Westen, Osten und
+  Süden, weil im Norden die Glaswand steht.
+- **Masten** stehen aussen an den abgeschrägten Ecken. Dazu kommen Lampen an den Glas-Ecken.
 
-1. `Map.enabled = true`, `mode = "auto"`: Vorschau bei x -1600, Log `[Map] gebaut (preview) ...`, keine Warnung.
-2. Teile je Region (`PartCount`) unter dem Budget.
-3. `mode = "live"` mit abgeschaltetem `LobbyService`: Spawn auf `LobbySpawn`, Blick auf Fuser und Gang.
-4. Zonen-Prompts der Stationen öffnen die gewohnten Fenster. Portal-Prompts öffnen die Ziehung der richtigen Etappe.
-5. `PortalLocks` verhüllt gesperrte Portale vor `Plane`. Die Kugeln kreisen.
-6. Bestenlisten füllen sich (`Boards.luau`).
-7. VIP: Besitzer kommen hinein und hinaus, andere bekommen den Hinweis.
-8. Glückswände: Schilder lesbar, Schwellen stimmen mit `Worlds.getThreshold` überein, alle laufen durch (Phase 1).
+## 10. Offene Punkte
+
+- **Stufe B:** Materialien, Deko, Bäume, Licht und Atmosphäre fehlen noch. Die Sperre muss pro Spieler ausgeblendet
+  werden (`NextAgeOpen`). Dazu kommen eigene Kauf-Punkte an den Eiern (`EggPrompt`) und die Arena-Typen.
+- **Spiellogik auf 4 Zeitalter umstellen:** Liste in `docs/NEUBAU_ENTSCHEIDE.md`. Bis dahin ist das Portal gesperrt
+  (kein Haken).
+- **Umschalten:** `LobbyService` baut weiter die alte Lobby. Für den Live-Betrieb muss er abgeschaltet werden.
+- **Kampf-Umzug:** `useForBattles` und der Kampf-Client folgen später (Abschnitt 7).
+- **Leistung:** 4 Kopien mit je rund 570 Teilen sind dauernd geladen. StreamingEnabled bzw. den Streaming-Radius prüfen.
+  Die Kopien liegen 4000 Studs auseinander.
+- **LobbyController** kennt die Zone `AgePortal` noch nicht. Er zeigt den Ersatz-Hinweis. Die Reise selbst läuft auf dem
+  Server.
+
+## 11. Studio-Testliste (nach dem Einschalten)
+
+1. `Map.enabled = true`, `mode = "auto"`: 4 Vorschau-Kopien bei x -1600, Log ohne Warnung, `PartCount` unter dem Budget.
+2. `mode = "live"` mit abgeschaltetem `LobbyService`: Spawn auf `LobbySpawn` in Trias, Blick auf das Portal und die
+   Arena.
+3. Die Zonen-Prompts öffnen die gewohnten Fenster (Shop, Lab, Park, Battle, Trade). Die Bestenlisten füllen sich.
+4. Zeitalter-Portal ohne Haken: Hinweis "gesperrt", kein Teleport. Mit Haken `true`: Teleport nach Jura, `Age = "Jura"`.
+   Nach dem Tod respawnt der Spieler in Jura.
+5. Eiszeit-Portal: Hinweis "letztes Zeitalter". `teleportToAge(player, "Trias")` bringt den Spieler zurück.
+6. VIP: Besitzer kommen hinein und hinaus, andere bekommen den Hinweis.
+7. Sicht von den Bänken: Arena-Mitte und Kämpfer sichtbar. Ein Riesen-Dino (87,5) bleibt unter der Mauerkrone.

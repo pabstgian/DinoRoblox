@@ -1,33 +1,36 @@
 --!strict
 --[[
-	Map.luau – Grundriss der neuen Map (Neubau Phase 1, Agent P1-MAP, 08.12.2026).
+	Map.luau – Bauplan der neuen Map: Main Lobby mit Riesen-Kampfarena (Neubau Phase 2, Stufe A Graubox, 08.12.2026).
 
 	Wird NICHT in Config/init.luau eingetragen. Direkt laden:
 
 	    local Map = require(game:GetService("ReplicatedStorage").Shared.Config.Map)
 
+	Aufbau (Referenzbild referenzen/Referenzen/13_Main-Lobby-Arena.webp, Auftrag referenzen/Map-Lobby-Arena_Prompt.md):
+	  - EIN Bauplan: Lobby-Platz (Tribüne mit Eier-Shop, 2 Bestenlisten-Tafeln, Zeitalter-Portal in der Mitte,
+	    Fusions-Maschine, Park-Portal, Bänke, Glaswand) und direkt davor die Kampfarena (abgesenkt), rundherum
+	    Wiese, Wald und Berg-Kulisse.
+	  - Dieser Bauplan steht VIERMAL in der Welt: je Zeitalter (Trias, Jura, Kreide, Eiszeit) eine Kopie an einem
+	    eigenen Ort (Map.ages[i].origin). Gleiche Masse und Stationen, nur das Theme (Farben) unterscheidet sich.
+	  - Das Zeitalter-Portal führt in die Lobby des nächsten Zeitalters. Ob ein Spieler darf, entscheidet die
+	    Spiellogik über einen Haken (MapService.setAgeGate). Glückswände, Ebenen, Gang und Zonen I/II/III gibt es
+	    nicht mehr (Entscheid 08.12.2026, docs/NEUBAU_ENTSCHEIDE.md).
+
 	Eine Quelle für drei Leser:
 	  - MapService (Server) baut daraus graue Klötze in Workspace.MapNeu, nur bei Map.enabled = true.
-	  - Phase-2-Code (Server und Client) fragt Lage und Masse über Map.getLayout(), Map.getZone(...),
-	    Map.getLuckWalls(), Map.stageAt(...) ab, statt Zahlen abzuschreiben.
-	  - tools/mapview (Python) liest dieselben Tabellen und rendert Draufsicht und Ansichten.
-	  Darum stehen in den Daten-Tabellen nur Zahlen, Texte, Tabellen und hex("#RRGGBB"). Keine Verweise auf andere
-	  Felder. Abgeleitete Werte rechnet Map.getLayout(). Der Python-Port steht in tools/mapview/layout.py: bei
-	  Änderungen an getLayout dort nachziehen.
+	  - Code in Server und Client fragt Lage und Masse über Map.getLayout(), Map.getAgeOrigin(...),
+	    Map.getArenaOrigin(...) ab, statt Zahlen abzuschreiben.
+	  - tools/mapview (Python) liest dieselben Tabellen und rendert die Bilder. Darum stehen in den Daten-Tabellen
+	    nur Zahlen, Texte, Tabellen und hex("#RRGGBB"). Abgeleitete Werte rechnet Map.getLayout(). Der Python-Port
+	    steht in tools/mapview/layout.py: bei Änderungen an getLayout dort nachziehen.
 
-	Koordinaten (lokal, Studs): Nullpunkt = Mitte des Lobby-Platzes auf Bodenhöhe. +X = Osten, -Z = Norden.
-	Der Weg führt nach Norden: Lobby -> Trichter -> Gang -> Trias -> Jura -> Kreide -> Eiszeit.
-	Welt = Map-Nullpunkt + lokal (keine Drehung). Den Nullpunkt setzt MapService (Attribut `Origin` am Ordner).
-	Blickrichtung `face` in Grad wie CFrame.Angles(0, math.rad(face), 0): 0 = Norden (-Z), 90 = Westen (-X),
-	180 = Süden (+Z), -90 = Osten (+X).
+	Koordinaten (lokal je Zeitalter, Studs): Nullpunkt = Mitte des Lobby-Platzes auf Bodenhöhe. +X = Osten,
+	-Z = Norden. Die Lobby liegt im Norden, die Arena im Süden (+Z). Welt = Nullpunkt des Zeitalters + lokal
+	(keine Drehung). Blickrichtung `face` in Grad wie CFrame.Angles(0, math.rad(face), 0): 0 = Norden (-Z),
+	90 = Westen (-X), 180 = Süden (+Z), -90 = Osten (+X).
 
-	Glück-Schwellen stehen NICHT hier. Sie kommen zur Laufzeit aus Worlds.getThreshold(stageId, rebirths).
-	Die Etappen (IDs, Reihenfolge) kommen aus Config/Worlds.luau (Worlds.stagesOf).
-
-	Grundriss, Masse, Verträge und Bau-Regeln für Phase 2: docs/systeme/Map.md.
+	Masse: 1 m ≈ 3,5 Studs (Map.scale). Doku mit Masstabellen: docs/systeme/Map.md.
 ]]
-
-local Worlds = require(script.Parent.Worlds)
 
 local function hex(value: string): Color3
 	return Color3.fromHex(value)
@@ -43,18 +46,15 @@ local Map = {}
 Map.enabled = false
 
 --- "auto": Steht die alte Lobby (Workspace.<preview.oldLobbyFolder>), baut MapService eine Vorschau daneben
---- (versetzt, Verträge stumm). Sonst baut er live am Nullpunkt mit aktiven Verträgen.
+--- (versetzt, Verträge stumm). Sonst baut er live mit aktiven Verträgen.
 --- "live": immer live (erst, wenn LobbyService die alte Lobby nicht mehr baut). "preview": immer Vorschau.
 Map.mode = "auto"
 
 --- Ordner in Workspace.
 Map.folderName = "MapNeu"
 
---- Weltlage des Nullpunkts im Live-Betrieb (Mitte des Lobby-Platzes, Bodenhöhe).
-Map.origin = { 0, 0, 0 }
-
---- Vorschau neben der alten Lobby (Phase 1, Studio-Test). Verträge bekommen die Vorsilbe, keine Tags, keine
---- Prompts, der Spawn ist aus. So stört die Vorschau die laufende Lobby nicht.
+--- Vorschau neben der alten Lobby (Studio-Test): alle Zeitalter um `offset` versetzt. Verträge bekommen die
+--- Vorsilbe, keine Tags, keine Prompts, Spawns aus. So stört die Vorschau die laufende Lobby nicht.
 Map.preview = {
 	offset = { -1600, 0, 0 },
 	namePrefix = "Vorschau_",
@@ -62,10 +62,53 @@ Map.preview = {
 }
 
 ---------------------------------------------------------------------------
+-- Massstab (für Prüfung und Bilder)
+---------------------------------------------------------------------------
+
+Map.scale = {
+	--- 1 m in Studs (Auftrag).
+	studsPerMeter = 3.5,
+	--- Lauftempo für die Wegzeiten in der Doku (Humanoid.WalkSpeed Standard).
+	walkSpeed = 16,
+	--- Vergleichsfiguren in den Bildern: Avatar (Studs), mittlerer Dino und Riesen-Dino (Meter).
+	avatarHeight = 5,
+	dinoMediumMeters = 5,
+	dinoGiantMeters = 25,
+}
+
+---------------------------------------------------------------------------
+-- Zeitalter (4 Kopien desselben Bauplans)
+---------------------------------------------------------------------------
+
+--[[
+	Reihenfolge = Weg durch die Portale. `world` = Welt-ID aus Config/Worlds.luau. `origin` = Weltlage des
+	Nullpunkts (Mitte Lobby-Platz) im Live-Betrieb. Die Orte liegen 4000 Studs auseinander (eine Kopie reicht mit
+	Berg-Kulisse von z -700 bis +1150), weit weg vom Park (6000, 0, 0) und vom alten Kampf-Ort (0, 900, 9000).
+	`theme` = Schlüssel in Map.themes. Das erste Zeitalter ist das Heim-Zeitalter: Sein Spawn trägt den Vertrag
+	"LobbySpawn" (Name und Tag).
+]]
+Map.ages = {
+	{ id = "Trias", world = "Trias", name = "Trias", origin = { 0, 0, 0 }, theme = "Trias" },
+	{ id = "Jura", world = "Jura", name = "Jura", origin = { 0, 0, -4000 }, theme = "Jura" },
+	{ id = "Kreide", world = "Kreide", name = "Kreide", origin = { 0, 0, -8000 }, theme = "Kreide" },
+	{ id = "Eiszeit", world = "Eiszeit", name = "Eiszeit", origin = { 0, 0, -12000 }, theme = "Eiszeit" },
+}
+
+--- Zeitalter-Portal: Verhalten ohne Haken der Spiellogik (MapService.setAgeGate). false = gesperrt, bis die
+--- Spiellogik einen Haken setzt. Das letzte Zeitalter hat kein nächstes: Portal dauerhaft zu (Hinweis lastAge).
+Map.agePortal = {
+	openWithoutGate = false,
+	--- Server-Toleranz (Studs) über maxActivationDistance des Prompts.
+	serverDistanceSlack = 12,
+	--- Mindestabstand zwischen zwei Reisen eines Spielers (Sekunden).
+	cooldownSeconds = 2,
+}
+
+---------------------------------------------------------------------------
 -- Farben
 ---------------------------------------------------------------------------
 
---- Map-Farben aus dem Stil-System (Auftrag "Map-Farben und Licht"). Für Phase 2.
+--- Map-Farben aus dem Stil-System (Auftrag "Map-Farben und Licht"). Für Stufe B.
 Map.palette = {
 	grass = hex("#6FD84A"),
 	grassDark = hex("#4AAE34"),
@@ -83,96 +126,320 @@ Map.palette = {
 	accent = hex("#FFB627"),
 }
 
---- Graue Klötze (nur Phase 1). Alle Werte stammen aus dem Stil-System (Fels, Grau-Button, Rot/Grün-Button, Tafel).
+--- Graubox (Stufe A): neutrale Teile. Werte aus dem Stil-System (Fels, Grau-Button, Tafel).
 Map.blockout = {
-	floor = hex("#B9BEC9"),
-	floorAlt = hex("#C4CAD3"),
-	ramp = hex("#7D8494"),
-	terrace = hex("#8C8F9E"),
-	cliff = hex("#6E7180"),
 	accent = hex("#FFB627"),
 	spawn = hex("#FFFFFF"),
-	opening = hex("#14141F"),
 	sign = hex("#1F2347"),
 	signText = hex("#FFFFFF"),
-	wallLocked = hex("#FF5C7A"),
-	wallOpen = hex("#8CF03C"),
+	glass = hex("#C8F4FF"),
+	frame = hex("#6E7180"),
+	lamp = hex("#FFE08A"),
+	locked = hex("#FF5C7A"),
+	line = hex("#FFFFFF"),
 	material = "SmoothPlastic",
 	--- Schrift der Platzhalter-Schilder (Stil-System: Titel LuckiestGuy, Text FredokaOne).
 	titleFont = "LuckiestGuy",
 	textFont = "FredokaOne",
 }
 
----------------------------------------------------------------------------
--- Lobby (Schlucht)
----------------------------------------------------------------------------
-
-Map.lobby = {
-	--- Quadratischer Platz: 2 × plazaHalf Studs Kantenlänge. Boden-Oberkante = Y 0.
-	plazaHalf = 100,
-	floorThickness = 4,
-	--- Terrassen-Berge im Westen, Süden und Osten. Stufe 1 ist die innerste und tiefste. Jede Stufe ist `rise` höher
-	--- und beginnt `depth` weiter aussen. Die Nordseite ist offen.
-	terraces = { count = 4, rise = 12, depth = 24 },
-	--- Bergkamm hinter der obersten Terrasse: Tiefe und Höhen je Abschnitt (gleich lange Abschnitte, über Y 0).
-	ridge = {
-		depth = 60,
-		west = { 112, 134, 104 },
-		south = { 104, 128, 146, 120 },
-		east = { 108, 140, 116 },
-	},
-	--- Tribüne (Stadion-Stufen) in der Mitte des Südbergs: ersetzt dort die Terrassen ab Stufe `fromTier`.
-	--- Gleiche Neigung wie die Terrassen (rise/depth), nur feinere, begehbare Stufen.
-	stands = { halfWidth = 56, fromTier = 2, stepRise = 2, stepDepth = 4 },
-	--- Trichter an der offenen Nordseite: Bänder nach Norden, jedes mit halber Öffnungsbreite. Danach folgt der Gang.
-	funnel = {
-		height = 56,
-		bands = {
-			{ depth = 20, openHalf = 70 },
-			{ depth = 20, openHalf = 50 },
-		},
-	},
-}
-
---- Spawn: Blick auf den Fuser (links vorne) und den offenen Gang (geradeaus). pos = { x, z }.
-Map.spawn = {
-	name = "LobbySpawn",
-	tag = "LobbySpawn",
-	pos = { 44, 58 },
-	face = 20,
-	size = { 14, 0.6, 14 },
+--[[
+	Stations-Farben der Graubox: jede Station eine eigene, klar unterscheidbare Farbe (gleich in allen Zeitaltern).
+	Alle Werte aus src/client/UIStyle/Theme.luau (Familien, Buttons, Seltenheiten, Varianten).
+]]
+Map.stationColors = {
+	Shop = hex("#FFC531"), -- Theme.families.economy (gelb): Tribüne mit Eier-Shop
+	Leaderboards = hex("#4FC3FF"), -- Theme.buttons.info (blau)
+	AgePortal = hex("#B05CFF"), -- Theme.rarities.Epic (violett)
+	Lab = hex("#FF5C7A"), -- Theme.families.progress (pink-rot): Fusions-Maschine
+	Park = hex("#2BFFB0"), -- Theme.variants.Neon (minze)
+	Battle = hex("#FF8A3D"), -- Theme.colors.damage (orange): Kampf-Terminal, Arena-Akzente
+	Trade = hex("#8CF03C"), -- Theme.families.social (grün)
+	VipLounge = hex("#5B3E8A"), -- Theme.variants.Shadow (dunkelviolett)
 }
 
 --[[
-	Stationen der Lobby (Platzhalter). pos = { x, z } Mitte der Grundfläche, size = { Breite, Tiefe } im eigenen
-	Rahmen (Breite quer zur Blickrichtung), height = Platzhalter-Höhe, face = Blickrichtung (vorne = Prompt-Seite),
-	floorY = Bodenhöhe (Standard 0). region = Bau-Modul in MapService/Regions. zone/kind = Vertrag (Zonen-Model).
+	Themes je Zeitalter (Graubox-Grundfarben, damit man die Kopien auf den Bildern unterscheidet). Stufe B ersetzt
+	sie durch echte Materialien. Werte aus Map.palette, Theme und den Bau-Hinweisen der alten Ebenen.
+	  ground  Wiese/Boden rundherum      plaza / plazaAlt  Pflaster, Muster-Feld      stone  Mauern, Tribüne
+	  rock / snow  Berge, Schneekappen  forest  Wald-Blöcke   sand  Arena-Boden   concrete  Arena-Mauern
+	  wood  Holztribünen, Bänke
 ]]
-Map.stations = {
-	{ id = "Fuser", region = "Fuser", zone = "Lab", kind = "Lab", pos = { 0, -8 }, size = { 44, 32 }, height = 26, face = 180 },
-	{ id = "BattleGate", region = "Lobby", zone = "Battle", kind = "Battle", pos = { 0, 92 }, size = { 44, 16 }, height = 30, face = 0 },
-	{ id = "Leaderboards", region = "Lobby", zone = "Leaderboards", kind = "Leaderboards", pos = { -98, 0 }, size = { 152, 4 }, height = 26, face = -90 },
-	{ id = "Shop", region = "Lobby", zone = "Shop", kind = "Shop", pos = { -58, -58 }, size = { 26, 18 }, height = 16, face = -135 },
-	{ id = "Trade", region = "Lobby", zone = "Trade", kind = "Trade", pos = { 58, -58 }, size = { 26, 18 }, height = 14, face = 135 },
-	{ id = "ParkGate", region = "Lobby", zone = "Park", kind = "Park", pos = { 96, 4 }, size = { 32, 10 }, height = 26, face = 90 },
-	{ id = "VipLounge", region = "Lobby", zone = "VipLounge", kind = "Vip", pos = { -78, 112 }, size = { 36, 22 }, height = 14, face = 0, floorY = 12 },
+Map.themes = {
+	Trias = { -- rötlich-trocken: roter Sandstein, Salzseen
+		ground = hex("#C98A5A"),
+		plaza = hex("#EED9AE"),
+		plazaAlt = hex("#B07A4F"),
+		stone = hex("#B07A4F"),
+		rock = hex("#9C5A3C"),
+		snow = hex("#F4E6D0"),
+		forest = hex("#7A8A3A"),
+		sand = hex("#E2B27A"),
+		concrete = hex("#A88A78"),
+		wood = hex("#A0683A"),
+	},
+	Jura = { -- sattgrün: Dschungel, Riesenfarne, türkise Flüsse
+		ground = hex("#4AAE34"),
+		plaza = hex("#C4CAD3"),
+		plazaAlt = hex("#39C4FF"),
+		stone = hex("#8C8F9E"),
+		rock = hex("#6E7180"),
+		snow = hex("#FFFFFF"),
+		forest = hex("#2F7A2A"),
+		sand = hex("#D9B373"),
+		concrete = hex("#9AA0AC"),
+		wood = hex("#A0683A"),
+	},
+	Kreide = { -- warm-vulkanisch: Basalt, Magnolien, Lava in der Ferne
+		ground = hex("#7A6A4A"),
+		plaza = hex("#B9A58F"),
+		plazaAlt = hex("#FF8A3D"),
+		stone = hex("#5A4E4A"),
+		rock = hex("#3E3434"),
+		snow = hex("#FF8A3D"),
+		forest = hex("#5E7A2A"),
+		sand = hex("#C89A6A"),
+		concrete = hex("#6E6460"),
+		wood = hex("#8A5530"),
+	},
+	Eiszeit = { -- weiss-blau: Schnee, Gletscher, dunkle Tannen
+		ground = hex("#E8F4FF"),
+		plaza = hex("#C8F4FF"),
+		plazaAlt = hex("#8FE9FF"),
+		stone = hex("#8FB8D8"),
+		rock = hex("#6E8FB0"),
+		snow = hex("#FFFFFF"),
+		forest = hex("#2A5A5A"),
+		sand = hex("#DDE8F0"),
+		concrete = hex("#A8B8C8"),
+		wood = hex("#7A6A5A"),
+	},
 }
 
---- Bestenlisten-Wand: Tafeln (eine pro Liste in Config/Leaderboards.order) auf der Station "Leaderboards".
+---------------------------------------------------------------------------
+-- Lobby (Platz, Tribüne, Mauer, Glaswand)
+---------------------------------------------------------------------------
+
+Map.lobby = {
+	floorThickness = 4,
+	--- Platz: Rechteck um den Nullpunkt (x ±width/2, z ±depth/2). Die vorderen Ecken (Süden, zur Arena) sind um
+	--- `frontChamfer` abgeschrägt; die Vorderkante (Breite width - 2 × frontChamfer) ist die Glaswand.
+	plaza = { width = 240, depth = 160, frontChamfer = 30 },
+	--- Niedrige Steinmauer rundherum (nicht an der Glaswand).
+	wall = { height = 4, thickness = 3 },
+	--- Unsichtbare Kartengrenze über der Mauer (Spieler bleiben auf Platz und Park-Nische).
+	boundary = { height = 40 },
+	--- Gemustertes Bodenfeld unter dem Zeitalter-Portal (Kantenlänge, Kachel).
+	portalField = { size = 60, tile = 15 },
+	--[[
+		Tribüne hinten in der Mitte (hinter der Platz-Hinterkante): Sitzreihen steigen nach Norden, Treppe in der
+		Mitte, oben ein Laufgang mit der VIP-Loge, Dach darüber. Tiefe = rows × rowDepth + topDepth.
+	]]
+	tribune = {
+		width = 120,
+		rows = 6,
+		rowRise = 3,
+		rowDepth = 5,
+		topDepth = 14,
+		stairWidth = 12,
+		stairStepDepth = 2.5,
+		roofHeight = 32,
+		roofThickness = 1.5,
+		roofOverhang = 4,
+		sideWall = 2,
+	},
+	--- Park-Nische ausserhalb der Westmauer: Durchgang (z von, bis) und gepflasterte Nische (Tiefe nach Westen).
+	parkNook = { opening = { -14, 10 }, depth = 42, z = { -24, 20 } },
+	--- Sitzbänke vor der Glaswand: Reihen (z), Mittelgang (halbe Breite), Bänke je Seite, Länge, Abstand, Masse.
+	benches = { rows = { 62, 68, 74 }, aisleHalf = 12, perSide = 3, length = 20, gap = 4, depth = 2.5, height = 2.5 },
+}
+
+--- Glaswand zwischen Lobby und Arena: steht auf der Platz-Vorderkante, oben bündig mit der Arena-Mauerkrone.
+Map.glass = {
+	thickness = 2,
+	transparency = 0.7,
+	--- Rahmen-Pfosten alle `postSpacing` Studs, Breite `post`, Rahmenleiste oben `rail`.
+	postSpacing = 20,
+	post = 2,
+	rail = 2,
+	--- Lampen an den Ecken (Mast, Höhe, Leuchtkopf).
+	lampHeight = 30,
+	lampHead = 4,
+}
+
+---------------------------------------------------------------------------
+-- Arena (abgesenkt, direkt vor der Glaswand)
+---------------------------------------------------------------------------
+
+--[[
+	Sandfläche innen: Rechteck width × depth mit abgeschrägten Ecken (Achteck). Die Nordkante ist so breit wie die
+	Glaswand (Platz-Vorderkante); daraus folgt die nördliche Abschrägung in x, `northChamferZ` gibt ihre Tiefe.
+	Der Boden liegt bei floorY (unter dem Lobby-Boden), die Mauern reichen von dort `wallHeight` hoch. So schaut
+	auch ein Riesen-Dino (25 m = 87,5 Studs) nicht über die Mauer, und die Lobby blickt von oben in die Arena.
+	Tiefe der Grube: Die Mauer ragt nur 60 über den Lobby-Boden (Referenzbild: niedrige Arena-Mauern). Von der
+	hintersten Bank (Augen ~5,5 über dem Boden, 18 vor der Glaswand) sieht man den Sand ab ~130 Studs hinter dem
+	Glas, also die Arena-Mitte und die Kämpfer ganz. Darum stehen die Bänke dicht an der Glaswand (lobby.benches).
+]]
+Map.arena = {
+	width = 400,
+	depth = 310,
+	northChamferZ = 70,
+	southChamfer = 50,
+	--- Abstand Platz-Vorderkante -> Sandfläche (Glas- und Stützmauer-Dicke).
+	gap = 2,
+	floorY = -40,
+	floorThickness = 4,
+	wallHeight = 100,
+	wallThickness = 8,
+	fenceHeight = 6,
+	--- Holztribünen aussen an den Längsseiten (West/Ost) und kürzer im Süden. Erste Reihe über der Mauerkrone.
+	stands = { rows = 6, southRows = 3, rowRise = 3, rowDepth = 5 },
+	--- Flutlichtmasten an den vier abgeschrägten Ecken (aussen, Abstand zur Mauer).
+	masts = { height = 110, size = 4, head = { 16, 8, 3 }, offset = 18 },
+	--- Mittelkreis (weisse Linie) und Krater (Mitte relativ zur Arena-Mitte: dx, dz, Durchmesser).
+	midCircle = { radius = 40, width = 2, segments = 24 },
+	craters = {
+		{ -110, -60, 26 },
+		{ 120, -40, 20 },
+		{ -60, 80, 22 },
+		{ 100, 90, 18 },
+	},
+	--- Startpunkte der beiden Kämpfer (Abstand in x um die Arena-Mitte).
+	fighterSpacing = 160,
+	--[[
+		Kampf-Ort. Heute laufen die Kämpfe client-seitig bei legacyOrigin (BattleUIController/Settings.luau
+		arena.origin). Erst wenn useForBattles = true, soll der Kampf-Client Map.getArenaOrigin(Zeitalter) nehmen
+		(Umstellung NICHT in Stufe A). Die Arena-Mitte liefert Map.getLayout().arena.center (lokal).
+	]]
+	useForBattles = false,
+	legacyOrigin = { 0, 900, 9000 },
+	--[[
+		Vorschlag Arena-Typen (Balance.Battle.arenaTypes): eine Arena, Boden wechselt je Kampf.
+		  Land    Sandboden wie gebaut.
+		  Wasser  zwei flache Wasserbecken (Rechtecke relativ zur Mitte: dx, dz, Breite, Tiefe) fluten,
+		          Ränder bleiben Sand (Kämpfer stehen knietief).
+		  Luft    Felsinseln schweben über dem Boden (dx, dz, Grösse, Höhe), Wind-Säulen; Kamera höher.
+		Gebaut wird in Stufe A nur Land. Die anderen sind Daten für Stufe B (Client tauscht den Boden).
+	]]
+	types = {
+		Land = { floor = "sand" },
+		Wasser = { pools = { { -90, 0, 150, 200 }, { 90, 0, 150, 200 } }, waterDepth = 3 },
+		Luft = { islands = { { -100, 0, 70, 30 }, { 100, 0, 70, 30 }, { 0, -80, 50, 50 } } },
+	},
+}
+
+---------------------------------------------------------------------------
+-- Stationen
+---------------------------------------------------------------------------
+
+--[[
+	Stationen der Lobby (Platzhalter mit Vertrag). pos = { x, z } (Rahmen-Mitte am Boden), face = Blickrichtung
+	(vorne = Prompt-Seite), size = { Breite, Tiefe } im eigenen Rahmen, height = Platzhalter-Höhe, floorY = Boden
+	(Standard 0). region = Bau-Modul in MapService/Regions, zone/kind = Vertrag (Zonen-Model).
+	Zonen-Namen wie bisher: Shop, Leaderboards, Lab, Park, Battle, Trade, VipLounge. Neu: AgePortal.
+	Lexicon hat keine Station (HUD-Knopf "Lexikon").
+]]
+Map.stations = {
+	{ id = "EggShop", region = "Lobby", zone = "Shop", kind = "Shop", pos = { 0, -80 }, size = { 112, 44 }, height = 32, face = 180 },
+	{ id = "Leaderboards", region = "Lobby", zone = "Leaderboards", kind = "Leaderboards", pos = { -88, -62 }, size = { 51, 2 }, height = 26, face = -150 },
+	{ id = "AgePortal", region = "Lobby", zone = "AgePortal", kind = "AgePortal", pos = { 0, -8 }, size = { 36, 14 }, height = 39, face = 0 },
+	{ id = "Fusion", region = "Fuser", zone = "Lab", kind = "Lab", pos = { 84, -28 }, size = { 68, 68 }, height = 42, face = 90 },
+	{ id = "ParkPortal", region = "Lobby", zone = "Park", kind = "Park", pos = { -150, -2 }, size = { 22, 6 }, height = 30, face = -90 },
+	{ id = "BattleTerminal", region = "Lobby", zone = "Battle", kind = "Battle", pos = { 0, 72 }, size = { 18, 6 }, height = 6, face = 0 },
+	{ id = "Trade", region = "Lobby", zone = "Trade", kind = "Trade", pos = { -104, 36 }, size = { 22, 14 }, height = 12, face = -90 },
+	{ id = "VipLounge", region = "Lobby", zone = "VipLounge", kind = "Vip", pos = { 0, -119 }, size = { 28, 10 }, height = 12, face = 180, floorY = 18 },
+}
+
+--- Spawn je Zeitalter: vor der Tribüne zwischen den Eiern, Blick nach Süden (Portal, Glaswand, Arena).
+Map.spawn = {
+	--- Heim-Zeitalter (erstes in Map.ages): Vertrag "LobbySpawn" (Name und Tag), wie die alte Lobby.
+	name = "LobbySpawn",
+	tag = "LobbySpawn",
+	--- Alle Zeitalter (auch das Heim-Zeitalter): Tag "AgeSpawn", Attribut Age. Name "AgeSpawn_<Zeitalter>"
+	--- ausser beim Heim-Zeitalter.
+	ageTag = "AgeSpawn",
+	agePrefix = "AgeSpawn_",
+	pos = { 0, -54 },
+	face = 180,
+	size = { 12, 0.6, 12 },
+}
+
+--[[
+	Dino-Eier-Shop: 10 Eier (eines je Pack in Config/Economy, Reihenfolge Packs.list) auf Sockeln vor der Tribüne,
+	je 5 links und rechts der Treppe. Jedes Ei trägt das Attribut PackId und einen Marker "EggPrompt" für den
+	späteren eigenen Kauf-Punkt (Stufe B). Farben aus Theme (Seltenheiten, Varianten, Währung).
+]]
+Map.eggs = {
+	--- x-Abstand von der Mitte (erstes Ei) und zwischen den Eiern; z vor der Tribüne, Bogen je Ei nach vorne.
+	firstX = 12,
+	spacing = 9,
+	z = -73,
+	arc = 1.2,
+	pedestal = { 5, 2.5, 5 },
+	egg = { 4, 5.5, 4 },
+	list = {
+		{ pack = "CoinPack1", color = hex("#C4CAD3") }, -- Knochen-Pack · Theme.rarities.Common
+		{ pack = "CoinPack2", color = hex("#5BE05B") }, -- Stein-Pack · Uncommon
+		{ pack = "CoinPack3", color = hex("#3FA9FF") }, -- Bronze-Pack · Rare
+		{ pack = "CoinPack4", color = hex("#B05CFF") }, -- Silber-Pack · Epic
+		{ pack = "CoinPack5", color = hex("#FFB020") }, -- Kristall-Pack · Legendary
+		{ pack = "CoinPack6", color = hex("#FF3D6E") }, -- Vulkan-Pack · Mythic
+		{ pack = "CoinPack7", color = hex("#2BFFB0") }, -- Meteor-Pack · Theme.variants.Neon
+		{ pack = "SmallPack", color = hex("#E8D8B0") }, -- Kleines Fossil-Pack · Theme.colors.fossils
+		{ pack = "BigPack", color = hex("#FF8A3D") }, -- Grosses Fossil-Pack · Theme.colors.damage
+		{ pack = "MegaPack", color = hex("#8FE9FF") }, -- Mega-Fossil-Pack · Theme.variants.Diamond
+	},
+}
+
+--[[
+	Bestenlisten: 2 grosse Tafeln nebeneinander. Zusammen zeigen sie alle Listen aus Config/Leaderboards.order
+	(9): Tafel 1 die ersten perScreen[1], Tafel 2 den Rest, je als Raster mit `cols` Spalten. Jede Liste ist ein
+	eigenes Teil mit Tag LobbyBoard und BoardId (Vertrag, Boards.luau füllt es ohne Änderung).
+]]
 Map.boards = {
-	size = { 13, 17 },
-	spacing = 16,
-	bottom = 4,
+	size = { 7, 9.5 },
+	gapX = 0.6,
+	gapY = 0.6,
+	cols = 3,
+	perScreen = { 5, 4 },
+	screenWidth = 24,
+	screenGap = 3,
+	bottom = 5,
 	rows = 10,
 	pixelsPerStud = 40,
 }
 
---- VIP-Lounge: Tür im Terrassen-Fuss (Platz-Ebene), Lounge oben auf Terrasse 1. Zutritt nur per Server-Versetzen.
---- door = { x, z } auf Platz-Ebene. Die Marker rechnet der Bauer aus Tür und Lounge.
+--- Zeitalter-Portal: Steinring (Segmente) mit Strudel-Scheibe "Plane", auf Stufen im Muster-Feld.
+Map.ring = {
+	outerRadius = 18,
+	thickness = 5,
+	depth = 6,
+	segments = 16,
+	base = { 30, 3, 14 },
+	planeDiameter = 25,
+	swirlCount = 3,
+	swirlSize = 1.6,
+	--- Sperre (Platzhalter): Barriere vor dem Strudel, solange gesperrt (Client tauscht sie in Stufe B pro Spieler).
+	barrier = { transparency = 0.45 },
+}
+
+--- Park-Portal: kleineres, hochkant stehendes Oval (Breite, Höhe) mit Strudel-Fläche.
+Map.parkRing = {
+	width = 18,
+	height = 28,
+	thickness = 3.5,
+	depth = 4,
+	segments = 14,
+	base = 1.5,
+	plane = { 10, 18 },
+	swirlCount = 3,
+	swirlSize = 1.2,
+}
+
+--- VIP-Loge oben auf der Tribüne: Tür vorne (zur Treppe), Versetzen nur per Server (Vip.luau).
 Map.vip = {
-	door = { -78, 100 },
-	doorSize = { 8, 10 },
-	outsideDistance = 8,
+	doorSize = { 8, 9 },
+	outsideDistance = 5,
 	--- Gamepass-Schlüssel (Config/Monetization.luau). Der Server prüft MonetizationService.ownsPass.
 	passKey = "VipLounge",
 	--- So lange nach dem Beitritt gilt "Pässe werden noch geprüft" (Sekunden).
@@ -182,84 +449,58 @@ Map.vip = {
 }
 
 ---------------------------------------------------------------------------
--- Gang
+-- Kulisse (Wiese, Wald, Berge)
 ---------------------------------------------------------------------------
 
-Map.corridor = {
-	length = 72,
-	halfWidth = 36,
-	wallHeight = 48,
-	--- Aussenkante der Gangwände (trifft die Felswände der Ebenen).
-	wallOuterHalf = 130,
-	--- Torbogen an beiden Enden.
-	arch = { height = 36, thickness = 8, pillarWidth = 6, lintel = 8 },
-	--- Abstand der Fackel-Platzhalter an den Wänden.
-	torchSpacing = 18,
-}
-
----------------------------------------------------------------------------
--- Ebenen (Zeitalter) und Zonen (Etappen I/II/III)
----------------------------------------------------------------------------
-
-Map.levels = {
-	--- Begehbare halbe Breite jeder Ebene (Boden 2 × floorHalf).
-	floorHalf = 100,
-	--- Felswände links und rechts (aussen an floorHalf).
-	sideWallThickness = 30,
-	--- Länge (Nord-Süd) jeder Zone und Lücke für die kleine Sperre zwischen zwei Zonen.
-	zoneLength = 120,
-	zoneGap = 4,
-	--- Gürtel vor jeder Ebene ab der zweiten: Rampe (Höhenunterschied) und Plattform mit der grossen Glückswand.
-	belt = { rampDepth = 16, platformDepth = 24 },
-	--- Abschluss hinter der letzten Zone.
-	endCap = { depth = 30, height = 90 },
-	--- Reihenfolge = Weg nach Norden. Etappen kommen aus Worlds.stagesOf(world). highlights = Bau-Hinweise (Auftrag).
-	list = {
-		{ id = "Trias", world = "Trias", name = "Trias", floorY = 0, wallHeight = 70, highlights = "roter Sandstein, trockene Ebene, Schachtelhalme, Salzseen" },
-		{ id = "Jura", world = "Jura", name = "Jura", floorY = 6, wallHeight = 74, highlights = "Dschungel, Riesenfarne, Mammutbäume, türkise Flüsse, Wasserfälle" },
-		{ id = "Kreide", world = "Kreide", name = "Kreide", floorY = 12, wallHeight = 78, highlights = "Magnolien, Basaltfelsen, Vulkane mit Lava in der Ferne" },
-		{ id = "Eiszeit", world = "Eiszeit", name = "Eiszeit", floorY = 18, wallHeight = 84, highlights = "Schnee, Gletscher, dunkle Tannen, Polarlicht" },
+Map.backdrop = {
+	--- Wiese rundherum: Oberkante (knapp unter dem Pflaster), Dicke, Ausdehnung (xMin, xMax, zMin, zMax).
+	groundY = -0.4,
+	groundThickness = 4,
+	groundExtent = { -900, 900, -700, 1150 },
+	--[[
+		Berge: Ring um `center` (Mitte von Lobby + Arena). Je Berg { Winkel, Abstandsfaktor, Höhe, Breite }.
+		Winkel im Uhrzeigersinn ab Norden (0 = Norden, 90 = Osten, 180 = Süden). Lage = center + (sin × radiusX × k,
+		-cos × radiusZ × k). Ein Berg = zwei gekreuzte Keil-Paare (Grat quer zum Ring) + Schneekappe (oberer Anteil
+		snowShare). Im Süden (Kamera-Seite der Übersicht) niedrige Hügel weiter weg, wie im Bild.
+	]]
+	mountains = {
+		center = { 0, 150 },
+		radiusX = 700,
+		radiusZ = 640,
+		crossShare = 0.7,
+		snowShare = 0.3,
+		list = {
+			{ 0, 1.0, 260, 380 },
+			{ 20, 1.05, 230, 340 },
+			{ 40, 1.0, 210, 320 },
+			{ 60, 0.95, 240, 340 },
+			{ 80, 1.0, 200, 300 },
+			{ 100, 1.0, 220, 320 },
+			{ 120, 1.05, 190, 300 },
+			{ 140, 1.12, 170, 280 },
+			{ 160, 1.2, 130, 260 },
+			{ 180, 1.25, 110, 300 },
+			{ 200, 1.2, 130, 260 },
+			{ 220, 1.12, 170, 280 },
+			{ 240, 1.05, 190, 300 },
+			{ 260, 1.0, 230, 320 },
+			{ 280, 1.0, 200, 300 },
+			{ 300, 0.95, 240, 340 },
+			{ 320, 1.0, 220, 320 },
+			{ 340, 1.05, 250, 360 },
+		},
 	},
-}
-
---[[
-	Zeitportale: EINES PRO ZONE (12), Mitte der Zone, Blick nach Süden (zum Eingang). Entscheid und Begründung:
-	docs/systeme/Map.md, Abschnitt 3. Vertrag: Zonen-Model mit Attribut PortalId = Etappen-ID ("Jura_2").
-	Zonen-Name: Etappe I heisst wie bisher "Portal_<Welt>" (Worlds: Welt-ID = Etappe I; Tutorial, Wegweiser und
-	DrawUI nutzen diese Namen), Etappe II/III "Portal_<Etappen-ID>" (z. B. "Portal_Jura_2").
-]]
-Map.portals = {
-	size = { 32, 20 },
-	height = 24,
-	face = 180,
-	--- Verschiebung nach Norden ab Zonen-Mitte (Studs, 0 = Mitte).
-	offset = 0,
-	plane = { width = 18, height = 16, bottom = 1.5 },
-	swirlCount = 3,
-	swirlSize = 1.4,
-	planeCenterY = 9.5,
-	stageOneLegacyName = true,
-}
-
----------------------------------------------------------------------------
--- Glückswände (Datenmodell; Optik und Server-Prüfung in Phase 2)
----------------------------------------------------------------------------
-
---[[
-	Zwei Arten, beide quer über die ganze Ebenen-Breite:
-	  big   zwischen zwei Zeitaltern (vor Etappe I der nächsten Welt), auf der Plattform des Gürtels.
-	  small zwischen zwei Zonen derselben Welt (vor Etappe II und III).
-	Jede Wand sperrt genau eine Etappe (`stageId`). Wer sie offen hat (Worlds.isUnlocked), darf durch, sonst schiebt
-	der Server sanft zurück (pushBack). Schwelle: Worlds.getThreshold(stageId, rebirths) zur Laufzeit.
-	Die Liste rechnet Map.getLuckWalls() aus den Ebenen (keine festen Zahlen).
-]]
-Map.luckWalls = {
-	--- Phase 1: Platzhalter ohne Kollision (alle laufen durch). Phase 2 entscheidet pro Spieler.
-	collide = false,
-	--- Phase 2: so weit (Studs) schiebt der Server zurück, wenn die Etappe gesperrt ist.
-	pushBack = 10,
-	big = { height = 48, thickness = 2, pillar = 8, signSize = { 60, 12 }, signBottom = 30, transparency = 0.45 },
-	small = { height = 16, thickness = 1, post = 3, signSize = { 24, 5 }, signBottom = 10, transparency = 0.55 },
+	--- Wald-Blöcke (Platzhalter für Baumgruppen): Ringe um dasselbe Zentrum, Höhen reihum. Blöcke, die Lobby
+	--- oder Arena berühren würden (clear-Abstand), lässt getLayout weg.
+	forest = {
+		rings = {
+			{ radiusX = 300, radiusZ = 330, count = 30, size = 26, phase = 0 },
+			{ radiusX = 370, radiusZ = 400, count = 40, size = 30, phase = 0.5 },
+			{ radiusX = 450, radiusZ = 480, count = 48, size = 34, phase = 0.25 },
+		},
+		heights = { 30, 38, 26, 44, 34, 40, 28 },
+		clear = 10,
+	},
 }
 
 ---------------------------------------------------------------------------
@@ -267,27 +508,30 @@ Map.luckWalls = {
 ---------------------------------------------------------------------------
 
 Map.text = {
-	--- Zonen der Lobby: Name (Schild, Prompt) und Aktion (Prompt). Portale: Name aus Worlds.stageName.
+	--- Zonen der Lobby: Name (Schild, Prompt) und Aktion (Prompt).
 	zones = {
-		Lab = { name = "Hybrid-Fuser", action = "Hybride erschaffen" },
-		Battle = { name = "Kampf-Tor", action = "Kämpfen" },
+		Shop = { name = "Dino-Eier-Shop", action = "Eier ansehen" },
 		Leaderboards = { name = "Bestenlisten", action = "Ansehen" },
-		Shop = { name = "Shop", action = "Einkaufen" },
+		AgePortal = { name = "Portal Zeitalter", action = "Reisen" },
+		Lab = { name = "Fusions-Maschine", action = "Dinos fusionieren" },
+		Park = { name = "Portal zu den Parks", action = "Park betreten" },
+		Battle = { name = "Kampfarena", action = "Kämpfen" },
 		Trade = { name = "Handels-Ecke", action = "Tauschen" },
-		Park = { name = "Dino-Park", action = "Park betreten" },
-		VipLounge = { name = "VIP-Lounge", action = "Eintreten" },
+		VipLounge = { name = "VIP-Loge", action = "Eintreten" },
 	},
-	portalAction = "Karten ziehen",
-	corridorSign = "Zu den Zeitaltern",
-	bigWallTitle = "{stage}",
-	bigWallBody = "Benötigt {luck} Glück",
-	smallWall = "{stage}: ab {luck} Glück",
-	vipExitObject = "VIP-Lounge",
-	vipExitAction = "Lounge verlassen",
-	vipDenied = "Die VIP-Lounge ist nur mit dem VIP-Pass offen. Du findest ihn im Shop.",
+	agePortalNext = "nach {age}",
+	agePortalLast = "letztes Zeitalter",
+	ageLocked = "Das Portal nach {age} ist noch gesperrt.",
+	ageLast = "Das ist das letzte Zeitalter. Mit einem Rebirth geht es zurück nach {first}.",
+	ageWelcome = "Willkommen in {age}!",
+	ageBusy = "Im Kampf oder Handel geht das nicht.",
+	lockedSign = "Gesperrt",
+	vipExitObject = "VIP-Loge",
+	vipExitAction = "Loge verlassen",
+	vipDenied = "Die VIP-Loge ist nur mit dem VIP-Pass offen. Du findest ihn im Shop.",
 	vipChecking = "Deine Pässe werden noch geprüft. Versuch es gleich noch einmal.",
 	vipBusy = "Im Kampf oder Handel geht das nicht.",
-	vipWelcome = "Willkommen in der VIP-Lounge!",
+	vipWelcome = "Willkommen in der VIP-Loge!",
 	vipLeft = "Du bist wieder in der Lobby.",
 	boardsLoading = "Lade Bestenliste ...",
 	boardsNote = "Wird alle 5 Minuten aktualisiert",
@@ -301,9 +545,10 @@ Map.prompt = {
 	requiresLineOfSight = false,
 }
 
---- Schwebende Namen über jeder Zone (Regel: schwebendes Schild bei allem Interaktiven).
+--- Schwebende Namen über jeder Station (Regel: schwebendes Schild bei allem Interaktiven).
 Map.labels = {
-	maxDistance = 220,
+	--- Sichtweite: ganzer Platz (Diagonale ~270) und von den Bänken bis zur Tribüne.
+	maxDistance = 320,
 	size = { 260, 64 },
 	--- Abstand über der Platzhalter-Höhe.
 	above = 6,
@@ -313,25 +558,22 @@ Map.labels = {
 -- Leistung und freie Bereiche
 ---------------------------------------------------------------------------
 
---- Teile-Budget je Bau-Modul (Richtwert Phase 2, Handy). MapService meldet Überschreitungen im Log.
+--- Teile-Budget je Bau-Modul und Zeitalter (Richtwert Handy). MapService meldet Überschreitungen im Log.
 Map.budgets = {
-	Lobby = 2600,
-	Fuser = 400,
-	Corridor = 350,
-	Trias = 1500,
-	Jura = 1500,
-	Kreide = 1500,
-	Eiszeit = 1500,
-	LuckWalls = 400,
+	Backdrop = 300,
+	Lobby = 420,
+	Fuser = 60,
+	Arena = 160,
 }
 
---- Bau-Module in Reihenfolge (MapService/Regions/<Name>.luau). Jedes baut in einen eigenen Unterordner.
-Map.regionOrder = { "Lobby", "Fuser", "Corridor", "Trias", "Jura", "Kreide", "Eiszeit", "LuckWalls" }
+--- Bau-Module je Zeitalter in Reihenfolge (MapService/Regions/<Name>.luau). Jedes baut in MapNeu/<Zeitalter>/<Name>.
+Map.regionOrder = { "Backdrop", "Lobby", "Fuser", "Arena" }
 
 --- Freie Bereiche in WELT-Koordinaten (min, max): Die Map darf sie nie berühren (auch nicht als Vorschau).
+--- Der alte Kampf-Ort bleibt frei, bis die Kämpfe in die Arena umziehen (Map.arena.useForBattles).
 Map.keepOut = {
 	{ name = "Park", min = { 5850, -100, -150 }, max = { 7150, 300, 1550 } },
-	{ name = "Kampf-Arena", min = { -400, 600, 8500 }, max = { 400, 1300, 9500 } },
+	{ name = "Kampf-Arena (alt)", min = { -400, 600, 8500 }, max = { 400, 1300, 9500 } },
 }
 
 ---------------------------------------------------------------------------
@@ -339,283 +581,230 @@ Map.keepOut = {
 ---------------------------------------------------------------------------
 
 export type Rect = { xMin: number, xMax: number, zMin: number, zMax: number }
-
-export type ZoneLayout = {
-	stageId: string,
-	world: string,
-	stage: number,
-	name: string,
-	--- Index in der Freischalt-Reihenfolge (1..12).
-	order: number,
-	zoneName: string,
-	floorY: number,
-	rect: Rect,
-	--- Portal-Mitte (Boden) und Blickrichtung.
-	portal: { x: number, z: number, face: number },
-}
-
-export type WallLayout = {
-	id: string,
-	kind: string,
-	stageId: string,
-	world: string,
-	z: number,
-	floorY: number,
-	halfWidth: number,
-	height: number,
-	thickness: number,
-}
-
-export type LevelLayout = {
-	id: string,
-	world: string,
-	name: string,
-	index: number,
-	floorY: number,
-	wallHeight: number,
-	rect: Rect,
-	zones: { ZoneLayout },
-	--- Gürtel davor (nil bei der ersten Ebene): Rampe zMax..rampZMin von fromY auf toY, Plattform bis zMin.
-	belt: { zMax: number, rampZMin: number, zMin: number, fromY: number, toY: number, wallZ: number }?,
-}
+export type Point = { x: number, z: number }
 
 local function rect(xMin: number, xMax: number, zMin: number, zMax: number): Rect
 	return { xMin = xMin, xMax = xMax, zMin = zMin, zMax = zMax }
 end
 
---- Zonen-Name eines Portals (Vertrag "Portal_<Id>").
-function Map.portalZoneName(stageId: string): string
-	local def = Worlds.getStage(stageId)
-	if def and def.stage == 1 and Map.portals.stageOneLegacyName then
-		return "Portal_" .. def.world
+local function overlaps(a: Rect, b: Rect): boolean
+	return a.xMin < b.xMax and a.xMax > b.xMin and a.zMin < b.zMax and a.zMax > b.zMin
+end
+
+local function polygonArea(points: { Point }): number
+	local sum = 0
+	for i, p in points do
+		local q = points[(i % #points) + 1]
+		sum += p.x * q.z - q.x * p.z
 	end
-	return "Portal_" .. stageId
+	return math.abs(sum) / 2
+end
+
+--- Wand-Kante von a nach b. Richtung (dx, dz) als Einheitsvektor; die Arena-Innenseite liegt bei (-dz, dx),
+--- aussen bei (dz, -dx) (Polygon läuft von oben gesehen im Uhrzeigersinn, +Z = Süden).
+local function edge(a: Point, b: Point, name: string): any
+	local dx, dz = b.x - a.x, b.z - a.z
+	local length = math.sqrt(dx * dx + dz * dz)
+	return { name = name, a = a, b = b, length = length, dx = dx / length, dz = dz / length }
 end
 
 local cachedLayout: any = nil
 
 --[[
-	Alle abgeleiteten Lagen (lokale Koordinaten). Ergebnis wird gemerkt; nicht verändern.
-	Felder: lobby { plaza, outerHalf, tiers, funnel, zMin }, corridor { rect, floorY }, levels { LevelLayout },
-	zones { ZoneLayout } (12, Freischalt-Reihenfolge), walls { WallLayout }, endCap { rect, floorY },
-	regions { [Modulname] = Rect }, bounds { xMin, xMax, zMin, zMax, yMin, yMax }.
+	Alle abgeleiteten Lagen im LOKALEN Rahmen eines Zeitalters (für alle Kopien gleich). Ergebnis wird gemerkt;
+	nicht verändern. Felder:
+	  lobby    plaza (Rect), outline (Punkte), front { xMin, xMax, z }, tribune (Rect, top, stairTop), nook (Rect),
+	           opening { zMin, zMax }, wallSegments { { name, a, b } }, area, floorY
+	  glass    { xMin, xMax, z, thickness, top }
+	  arena    inner (Rect), polygon (Punkte), edges (Kanten ohne Glas), center { x, y, z }, floorY, wallTop, area,
+	           standsRect, outer (Rect inkl. Mauern, Tribünen, Masten)
+	  stations { [id] = Stations-Eintrag }, spawn { x, z, face }
+	  mountains { { x, z, height, width, yaw } }, forest { { x, z, size, height } }
+	  bounds   { xMin, xMax, zMin, zMax, yMin, yMax } (ein Zeitalter, lokal)
+	  ratio    Arena-Fläche / Platz-Fläche
 ]]
 function Map.getLayout(): any
 	if cachedLayout then
 		return cachedLayout
 	end
-	local L: any = { levels = {}, zones = {}, walls = {}, regions = {} }
+	local L: any = { stations = {} }
 
-	-- Lobby
-	local lobby = Map.lobby
-	local half = lobby.plazaHalf
-	local tc = lobby.terraces
-	local outer = half + tc.count * tc.depth + lobby.ridge.depth
-	local tiers = {}
-	for i = 1, tc.count do
-		table.insert(tiers, { index = i, inner = half + (i - 1) * tc.depth, top = i * tc.rise })
-	end
-	local z = -half
-	local funnel = {}
-	for _, band in lobby.funnel.bands do
-		table.insert(funnel, { zMax = z, zMin = z - band.depth, openHalf = band.openHalf })
-		z -= band.depth
-	end
+	-- Lobby-Platz
+	local lc = Map.lobby
+	local pl = lc.plaza
+	local hw, hd, ch = pl.width / 2, pl.depth / 2, pl.frontChamfer
+	local plaza = rect(-hw, hw, -hd, hd)
+	local tr = lc.tribune
+	local tribuneDepth = tr.rows * tr.rowDepth + tr.topDepth
+	local tribune = rect(-tr.width / 2, tr.width / 2, -hd - tribuneDepth, -hd)
+	local nk = lc.parkNook
+	local nook = rect(-hw - nk.depth, -hw, nk.z[1], nk.z[2])
+	local outline = {
+		{ x = -hw, z = -hd },
+		{ x = hw, z = -hd },
+		{ x = hw, z = hd - ch },
+		{ x = hw - ch, z = hd },
+		{ x = -hw + ch, z = hd },
+		{ x = -hw, z = hd - ch },
+	}
 	L.lobby = {
-		plaza = rect(-half, half, -half, half),
-		outerHalf = outer,
-		ridgeInner = half + tc.count * tc.depth,
-		tiers = tiers,
-		funnel = funnel,
-		zMin = z,
+		plaza = plaza,
+		outline = outline,
+		front = { xMin = -hw + ch, xMax = hw - ch, z = hd },
+		tribune = tribune,
+		tribuneTop = tr.rows * tr.rowRise,
+		nook = nook,
+		opening = { zMin = nk.opening[1], zMax = nk.opening[2] },
+		area = polygonArea(outline),
 		floorY = 0,
 	}
-	L.regions.Lobby = rect(-outer, outer, z, outer)
 
-	-- Gang
-	local c = Map.corridor
-	L.corridor = { rect = rect(-c.halfWidth, c.halfWidth, z - c.length, z), floorY = 0 }
-	L.regions.Corridor = rect(-math.max(c.wallOuterHalf, outer), math.max(c.wallOuterHalf, outer), z - c.length, z)
-	z -= c.length
+	-- Glaswand und Arena
+	local a = Map.arena
+	local frontHalf = hw - ch
+	local zN = hd + a.gap
+	local ax, zS = a.width / 2, hd + a.gap + a.depth
+	local sc = a.southChamfer
+	local poly = {
+		{ x = -frontHalf, z = zN },
+		{ x = frontHalf, z = zN },
+		{ x = ax, z = zN + a.northChamferZ },
+		{ x = ax, z = zS - sc },
+		{ x = ax - sc, z = zS },
+		{ x = -ax + sc, z = zS },
+		{ x = -ax, z = zS - sc },
+		{ x = -ax, z = zN + a.northChamferZ },
+	}
+	local names = { "Glass", "NorthEast", "East", "SouthEast", "South", "SouthWest", "West", "NorthWest" }
+	local edges = {}
+	for i = 2, #poly do
+		table.insert(edges, edge(poly[i], poly[(i % #poly) + 1], names[i]))
+	end
+	local wallTop = a.floorY + a.wallHeight
+	L.glass = { xMin = -frontHalf, xMax = frontHalf, z = hd, thickness = Map.glass.thickness, top = wallTop }
+	local st = a.stands
+	local standDepth = st.rows * st.rowDepth
+	local mastReach = a.wallThickness + a.masts.offset + a.masts.head[1]
+	local outerX = ax + a.wallThickness + math.max(standDepth, mastReach)
+	local outerZ = zS + a.wallThickness + math.max(st.southRows * st.rowDepth, mastReach)
+	L.arena = {
+		inner = rect(-ax, ax, zN, zS),
+		polygon = poly,
+		edges = edges,
+		center = { x = 0, y = a.floorY, z = (zN + zS) / 2 },
+		floorY = a.floorY,
+		wallTop = wallTop,
+		area = polygonArea(poly),
+		standDepth = standDepth,
+		outer = rect(-outerX, outerX, zN, outerZ),
+	}
+	L.ratio = L.arena.area / L.lobby.area
 
-	-- Ebenen, Zonen, Wände
-	local lv = Map.levels
-	local fh = lv.floorHalf
-	local outerLevel = fh + lv.sideWallThickness
-	local order = 0
-	local previous: any = nil
-	for index, def in lv.list do
-		local level: any = {
-			id = def.id,
-			world = def.world,
-			name = def.name,
-			index = index,
-			floorY = def.floorY,
-			wallHeight = def.wallHeight,
-			zones = {},
-			belt = nil,
-		}
-		local stages = Worlds.stagesOf(def.world)
-		if previous then
-			local b = lv.belt
-			local belt = {
-				zMax = z,
-				rampZMin = z - b.rampDepth,
-				zMin = z - b.rampDepth - b.platformDepth,
-				fromY = previous.floorY,
-				toY = def.floorY,
-				wallZ = z - b.rampDepth - b.platformDepth / 2,
-			}
-			level.belt = belt
-			local first = stages[1]
-			if first then
-				table.insert(L.walls, {
-					id = "Wall_" .. first.id,
-					kind = "big",
-					stageId = first.id,
-					world = def.world,
-					z = belt.wallZ,
-					floorY = def.floorY,
-					halfWidth = fh,
-					height = Map.luckWalls.big.height,
-					thickness = Map.luckWalls.big.thickness,
-				})
+	-- Stationen, Spawn
+	for _, def in Map.stations do
+		L.stations[def.id] = def
+	end
+	L.spawn = { x = Map.spawn.pos[1], z = Map.spawn.pos[2], face = Map.spawn.face }
+
+	-- Berge
+	local bd = Map.backdrop
+	local mc = bd.mountains
+	local cx, cz = mc.center[1], mc.center[2]
+	L.mountains = {}
+	local yMax = wallTop + a.fenceHeight
+	for _, m in mc.list do
+		local ang = math.rad(m[1])
+		table.insert(L.mountains, {
+			x = cx + math.sin(ang) * mc.radiusX * m[2],
+			z = cz - math.cos(ang) * mc.radiusZ * m[2],
+			height = m[3],
+			width = m[4],
+			yaw = -m[1],
+		})
+		yMax = math.max(yMax, m[3])
+	end
+
+	-- Wald (ohne Blöcke, die Lobby oder Arena berühren)
+	local fo = bd.forest
+	local clear = fo.clear
+	local keep = {
+		rect(-hw - nk.depth - clear, hw + clear, -hd - tribuneDepth - clear, hd + clear),
+		rect(L.arena.outer.xMin - clear, L.arena.outer.xMax + clear, L.arena.outer.zMin - clear, L.arena.outer.zMax + clear),
+	}
+	L.forest = {}
+	local k = 0
+	for _, ring in fo.rings do
+		for i = 0, ring.count - 1 do
+			local ang = (i + ring.phase) / ring.count * math.pi * 2
+			local x = cx + math.sin(ang) * ring.radiusX
+			local z = cz - math.cos(ang) * ring.radiusZ
+			local s = ring.size
+			local r = rect(x - s / 2, x + s / 2, z - s / 2, z + s / 2)
+			local blocked = false
+			for _, kr in keep do
+				if overlaps(r, kr) then
+					blocked = true
+				end
 			end
-			z = belt.zMin
-		end
-		local levelTop = z
-		for si, st in stages do
-			if si > 1 then
-				table.insert(L.walls, {
-					id = "Wall_" .. st.id,
-					kind = "small",
-					stageId = st.id,
-					world = def.world,
-					z = z - lv.zoneGap / 2,
-					floorY = def.floorY,
-					halfWidth = fh,
-					height = Map.luckWalls.small.height,
-					thickness = Map.luckWalls.small.thickness,
-				})
-				z -= lv.zoneGap
+			if not blocked then
+				k += 1
+				table.insert(L.forest, { x = x, z = z, size = s, height = fo.heights[((k - 1) % #fo.heights) + 1] })
 			end
-			order += 1
-			local zr = rect(-fh, fh, z - lv.zoneLength, z)
-			local zone = {
-				stageId = st.id,
-				world = def.world,
-				stage = st.stage,
-				name = st.name,
-				order = order,
-				zoneName = Map.portalZoneName(st.id),
-				floorY = def.floorY,
-				rect = zr,
-				portal = { x = 0, z = z - lv.zoneLength / 2 - Map.portals.offset, face = Map.portals.face },
-			}
-			table.insert(level.zones, zone)
-			table.insert(L.zones, zone)
-			z -= lv.zoneLength
-		end
-		level.rect = rect(-fh, fh, z, levelTop)
-		L.regions[def.id] = rect(-outerLevel, outerLevel, z, levelTop)
-		table.insert(L.levels, level)
-		previous = level
-	end
-
-	-- Abschluss
-	local cap = lv.endCap
-	local lastY = if previous then previous.floorY else 0
-	L.endCap = { rect = rect(-outerLevel, outerLevel, z - cap.depth, z), floorY = lastY, height = cap.height }
-	z -= cap.depth
-
-	-- Gürtel gehören zum Modul LuckWalls (Rahmen über alle Gürtel)
-	local beltMin, beltMax = math.huge, -math.huge
-	for _, level in L.levels do
-		if level.belt then
-			beltMin = math.min(beltMin, level.belt.zMin)
-			beltMax = math.max(beltMax, level.belt.zMax)
 		end
 	end
-	if beltMin < beltMax then
-		L.regions.LuckWalls = rect(-outerLevel, outerLevel, beltMin, beltMax)
-	end
 
-	local yMax = 0
-	for _, h in lobby.ridge.west do
-		yMax = math.max(yMax, h)
-	end
-	for _, h in lobby.ridge.south do
-		yMax = math.max(yMax, h)
-	end
-	for _, h in lobby.ridge.east do
-		yMax = math.max(yMax, h)
-	end
-	yMax = math.max(yMax, lastY + cap.height)
-	L.bounds = { xMin = -outer, xMax = outer, zMin = z, zMax = outer, yMin = -lobby.floorThickness, yMax = yMax }
+	local ge = bd.groundExtent
+	L.bounds = {
+		xMin = ge[1],
+		xMax = ge[2],
+		zMin = ge[3],
+		zMax = ge[4],
+		yMin = a.floorY - a.floorThickness,
+		yMax = math.max(yMax, Map.arena.masts.height),
+	}
 	cachedLayout = L
 	return L
 end
 
---- Zone (Etappe) nach Etappen-ID, Welt-ID (= Etappe I) oder Zonen-Name. nil, wenn unbekannt.
-function Map.getZone(id: string): ZoneLayout?
-	local layout = Map.getLayout()
-	local stageId = Worlds.toStage(id)
-	for _, zone in layout.zones do
-		if zone.stageId == stageId or zone.zoneName == id then
-			return zone
+---------------------------------------------------------------------------
+-- Zeitalter
+---------------------------------------------------------------------------
+
+--- Zeitalter nach ID ("Jura") oder Welt-ID, dazu sein Index in Map.ages. nil, wenn unbekannt.
+function Map.getAge(id: string): (any, number?)
+	for index, age in Map.ages do
+		if age.id == id or age.world == id then
+			return age, index
 		end
+	end
+	return nil, nil
+end
+
+--- Nächstes Zeitalter (Portal-Ziel) oder nil beim letzten.
+function Map.nextAge(id: string): any
+	local _, index = Map.getAge(id)
+	if index then
+		return Map.ages[index + 1]
 	end
 	return nil
 end
 
---- Ebene nach Welt-ID.
-function Map.getLevel(worldId: string): LevelLayout?
-	for _, level in Map.getLayout().levels do
-		if level.world == worldId or level.id == worldId then
-			return level
-		end
-	end
-	return nil
+--- Heim-Zeitalter (Start, Ziel nach dem Rebirth).
+function Map.firstAge(): any
+	return Map.ages[1]
 end
 
---- Alle Glückswände (gross und klein), von Süden nach Norden.
-function Map.getLuckWalls(): { WallLayout }
-	return Map.getLayout().walls
+--- Theme-Farben eines Zeitalters (Ersatz: erstes Theme).
+function Map.getTheme(id: string): any
+	local age = Map.getAge(id)
+	local key = if age then age.theme else id
+	return Map.themes[key] or Map.themes[Map.ages[1].theme]
 end
 
---- Station der Lobby nach id ("Fuser", "BattleGate", ...).
-function Map.getStation(id: string): any
-	for _, def in Map.stations do
-		if def.id == id then
-			return def
-		end
-	end
-	return nil
-end
-
---- Etappe an einer LOKALEN Position, sonst nil (Lobby, Gang, Gürtel vor der Wand). Eine Zone beginnt schon an
---- der Mitte ihrer Wand (kleine Sperre: Mitte der Lücke, grosse Wand: Mitte der Plattform).
---- Für die Server-Prüfung der Glückswände (Phase 2): Welt-Position minus Nullpunkt übergeben.
-function Map.stageAt(localPos: Vector3): string?
-	local layout = Map.getLayout()
-	for _, zone in layout.zones do
-		local r = zone.rect
-		local top = r.zMax
-		if zone.stage > 1 then
-			top += Map.levels.zoneGap / 2
-		elseif zone.order > 1 then
-			top += Map.levels.belt.platformDepth / 2
-		end
-		if localPos.Z >= r.zMin and localPos.Z <= top and math.abs(localPos.X) <= r.xMax then
-			return zone.stageId
-		end
-	end
-	return nil
-end
-
---- Nullpunkt in Welt-Koordinaten für live (false) oder Vorschau (true).
-function Map.getOrigin(preview: boolean?): Vector3
-	local o = Map.origin
+--- Weltlage des Nullpunkts eines Zeitalters (live oder Vorschau).
+function Map.getAgeOrigin(id: string, preview: boolean?): Vector3
+	local age = Map.getAge(id) or Map.ages[1]
+	local o = age.origin
 	local base = Vector3.new(o[1], o[2], o[3])
 	if preview then
 		local off = Map.preview.offset
@@ -624,24 +813,50 @@ function Map.getOrigin(preview: boolean?): Vector3
 	return base
 end
 
---- Berührt die Map (Bounding-Box ab `origin`) einen freien Bereich? Rückgabe: Name des Bereichs oder nil.
-function Map.findKeepOutConflict(origin: Vector3): string?
+--- Zeitalter an einer Weltposition (innerhalb der Kulissen-Ausdehnung) oder nil.
+function Map.ageAt(worldPos: Vector3, preview: boolean?): string?
 	local b = Map.getLayout().bounds
-	local minV = origin + Vector3.new(b.xMin, b.yMin, b.zMin)
-	local maxV = origin + Vector3.new(b.xMax, b.yMax, b.zMax)
-	for _, area in Map.keepOut do
-		local aMin, aMax = area.min, area.max
-		local overlap = minV.X < aMax[1] and maxV.X > aMin[1]
-			and minV.Y < aMax[2] and maxV.Y > aMin[2]
-			and minV.Z < aMax[3] and maxV.Z > aMin[3]
-		if overlap then
-			return area.name
+	for _, age in Map.ages do
+		local p = worldPos - Map.getAgeOrigin(age.id, preview)
+		if p.X >= b.xMin and p.X <= b.xMax and p.Z >= b.zMin and p.Z <= b.zMax then
+			return age.id
 		end
 	end
 	return nil
 end
 
---- Text mit Platzhaltern füllen: Map.fill(Map.text.bigWallBody, { luck = "5'000" }).
+--- Weltlage der Arena-Mitte (Sandboden) eines Zeitalters. Für den Kampf-Umzug (Map.arena.useForBattles).
+function Map.getArenaOrigin(id: string?, preview: boolean?): Vector3
+	local c = Map.getLayout().arena.center
+	return Map.getAgeOrigin(id or Map.ages[1].id, preview) + Vector3.new(c.x, c.y, c.z)
+end
+
+--- Station nach id ("EggShop", "Fusion", ...).
+function Map.getStation(id: string): any
+	return Map.getLayout().stations[id]
+end
+
+--- Berührt eine Kopie (Kulissen-Ausdehnung) einen freien Bereich? Rückgabe: Name des Bereichs oder nil.
+function Map.findKeepOutConflict(preview: boolean?): string?
+	local b = Map.getLayout().bounds
+	for _, age in Map.ages do
+		local origin = Map.getAgeOrigin(age.id, preview)
+		local minV = origin + Vector3.new(b.xMin, b.yMin, b.zMin)
+		local maxV = origin + Vector3.new(b.xMax, b.yMax, b.zMax)
+		for _, area in Map.keepOut do
+			local aMin, aMax = area.min, area.max
+			local overlap = minV.X < aMax[1] and maxV.X > aMin[1]
+				and minV.Y < aMax[2] and maxV.Y > aMin[2]
+				and minV.Z < aMax[3] and maxV.Z > aMin[3]
+			if overlap then
+				return area.name .. " (" .. age.id .. ")"
+			end
+		end
+	end
+	return nil
+end
+
+--- Text mit Platzhaltern füllen: Map.fill(Map.text.ageLocked, { age = "Jura" }).
 function Map.fill(template: string, values: { [string]: any }?): string
 	local map = values or {}
 	return (string.gsub(template, "{(%w+)}", function(key: string): string

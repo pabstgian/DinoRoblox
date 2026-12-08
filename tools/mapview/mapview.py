@@ -1,15 +1,16 @@
-"""mapview.py - Bilder der neuen Map (Grau-Klötze aus MapService) ohne Roblox Studio.
+"""mapview.py - Bilder der neuen Map (Graubox Stufe A aus MapService) ohne Roblox Studio.
 
 Aufruf (im Projektordner, Pillow-venv):
     "$TEMP/modelgen_tools/venv/Scripts/python.exe" -I -B tools/mapview/mapview.py              # alle Bilder nach build/mapview/
     ... tools/mapview/mapview.py --out <Ordner>      # anderer Ausgabeordner
-    ... tools/mapview/mapview.py karte spawn         # nur diese Ansichten
+    ... tools/mapview/mapview.py uebersicht spawn    # nur diese Ansichten
     ... tools/mapview/mapview.py --list              # Ansichten auflisten
     ... tools/mapview/mapview.py --ss 1              # schneller (ohne Kantenglättung)
 
-Quelle: Config/Map.luau (Masse, Texte), Config/Worlds.luau + Luck.luau (Schwellen bei 0 Rebirths),
-Config/Leaderboards.luau (Tafel-Namen). Geometrie: scene.py (Port der MapService-Bauer), Grundriss: layout.py.
+Quelle: Config/Map.luau (Masse, Texte, Zeitalter, Themes), Config/Leaderboards.luau (Tafel-Namen). Geometrie:
+scene.py (Port der MapService-Bauer, ein Zeitalter je Scene), Grundriss und Masse: layout.py.
 Renderer (geom.py, render.py, texts.py): Kopie aus tools/lobbyview.
+Vergleichsfiguren (Avatar, 5-m-Dino, 25-m-Dino) gibt es nur in den Bildern, nicht im Spiel.
 """
 from __future__ import annotations
 
@@ -28,14 +29,17 @@ import layout  # noqa: E402
 import mapcfg  # noqa: E402
 import scene as scene_mod  # noqa: E402
 import texts  # noqa: E402
+from geom import CF, Part  # noqa: E402
 from render import Camera, Renderer  # noqa: E402
 
 DEFAULT_OUT = os.path.join(ROOT, "build", "mapview")
-NOTE = ("Grau-Klötze (Phase 1) aus MapService, nachgebaut in Python. Schrift: Segoe UI Black statt LuckiestGuy, "
-        "Arial Rounded statt FredokaOne. Licht, Schatten und Dunst angenähert. Glück-Schwellen bei 0 Rebirths.")
-FOG_FAR = (420.0, 3200.0, 0.38)
+NOTE = ("Graubox (Stufe A) aus MapService, nachgebaut in Python. Schrift: Segoe UI Black statt LuckiestGuy, Arial Rounded "
+        "statt FredokaOne. Licht, Schatten und Dunst angenähert. Strudel-Kugeln stehen still (im Spiel kreisen sie).")
+FOG_NEAR = (420.0, 3200.0, 0.38)
+FOG_WIDE = (1100.0, 4200.0, 0.32)
 INK = (20, 22, 30, 255)
 WHITE = (255, 255, 255, 255)
+FIG_COLORS = {"avatar": (63, 169, 255), "dino": (91, 224, 91), "giant": (255, 138, 61)}
 
 
 class Ctx:
@@ -43,20 +47,25 @@ class Ctx:
         self.args = args
         self.ss = args["ss"]
         self.w = args["width"]
-        self._scene = None
+        self.data = mapcfg.load_all()
+        self._scenes = {}
 
     @property
-    def scene(self):
-        if self._scene is None:
-            self._scene = scene_mod.build()
-        return self._scene
+    def cfg(self):
+        return self.data["map"]
+
+    def scene(self, age_id=None):
+        age_id = age_id or self.cfg["ages"][0]["id"]
+        if age_id not in self._scenes:
+            self._scenes[age_id] = scene_mod.build(self.data, age_id)
+        return self._scenes[age_id]
 
 
 # ---------------------------------------------------------------------------
 # Helfer
 # ---------------------------------------------------------------------------
 
-def render_parts(ctx, parts, cam, labels=None, fog=FOG_FAR, shadows=True, sky=True, ui=None):
+def render_parts(ctx, parts, cam, labels=None, fog=FOG_NEAR, shadows=True, sky=True, ui=None, ingame=True):
     r = Renderer(cam, ss=ctx.ss, fog=fog, shadows=shadows, sky=sky)
     for p in parts:
         r.add_part(p)
@@ -66,26 +75,8 @@ def render_parts(ctx, parts, cam, labels=None, fog=FOG_FAR, shadows=True, sky=Tr
     r.draw_transparent()
     img = r.finish()
     if labels:
-        texts.draw_billboards(img, r, labels, ui=ui or (cam.w / 1600.0), ingame=True, depth=r.small_depth())
+        texts.draw_billboards(img, r, labels, ui=ui or (cam.w / 1600.0), ingame=ingame, depth=r.small_depth())
     return img, r
-
-
-def height_tint(parts, y_ref=150.0):
-    """Nur Draufsicht: hohe Teile heller, tiefe dunkler (sonst sehen alle Terrassen von oben gleich aus)."""
-    from dataclasses import replace
-
-    from geom import part_corners
-
-    out = []
-    for p in parts:
-        if p.material == "Neon" or p.sign is not None:
-            out.append(p)
-            continue
-        top = max(c[1] for c in part_corners(p))
-        f = max(0.0, min(1.0, top / y_ref))
-        base = tuple(x * 0.82 for x in p.color)
-        out.append(replace(p, color=tuple(base[i] + (255 - base[i]) * f * 0.55 for i in range(3))))
-    return out
 
 
 def on_background(img, r, color=(46, 52, 64)):
@@ -134,22 +125,15 @@ def dim_line(d, a, b, text, s, offset=0.0, color=(255, 255, 255, 255), size=13, 
     for p in (a, b):
         d.line([(p[0] - nx * t, p[1] - ny * t), (p[0] + nx * t, p[1] + ny * t)], fill=color, width=max(1, int(2 * s)))
     if text:
-        f = texts.font("GothamBold", int(size * s))
-        tw = f.getlength(text)
+        xm, ym = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
         if abs(dy) > abs(dx):
-            # senkrechte Linie: Text daneben (links oder rechts), nicht darüber
             gap = 8 * s
-            xm = (a[0] + b[0]) / 2
-            ym = (a[1] + b[1]) / 2
             if side > 0:
                 outlined(d, (xm + gap, ym), text, size * s, fill=color, anchor="lm", stroke=max(2, int(3 * s)))
             else:
                 outlined(d, (xm - gap, ym), text, size * s, fill=color, anchor="rm", stroke=max(2, int(3 * s)))
             return
-        mid = ((a[0] + b[0]) / 2 + nx * 12 * s * side, (a[1] + b[1]) / 2 + ny * 12 * s * side)
-        if tw > ln * 0.95:
-            mid = (mid[0], mid[1] + ny * 14 * s * side)
-        outlined(d, mid, text, size * s, fill=color, stroke=max(2, int(3 * s)))
+        outlined(d, (xm, ym - 13 * s * side), text, size * s, fill=color, stroke=max(2, int(3 * s)))
 
 
 def compass(d, cx, cy, s, north_angle=0.0):
@@ -174,10 +158,6 @@ def scale_bar(d, x0, y0, px_per_stud, s, step=50, count=2):
         outlined(d, (x0 + i * seg, y0 - 12 * s), label, 13 * s, anchor="mm")
 
 
-def thr(sc, stage_id):
-    return mapcfg.format_integer(sc.data["thresholds"].get(stage_id, 0))
-
-
 def legend_below(img, lines, title, s, width):
     leg = Image.new("RGB", (width, int(900 * s)), (34, 38, 48))
     lb = texts.legend(leg, lines, title=title, pos="tl", width=width - 28 * s, scale=s * 1.05, alpha=255)
@@ -188,134 +168,134 @@ def legend_below(img, lines, title, s, width):
     return out
 
 
+def num(x, digits=1):
+    """Zahl mit Komma (deutsch), ohne unnötige Nullen."""
+    t = f"{x:.{digits}f}"
+    if "." in t:
+        t = t.rstrip("0").rstrip(".")
+    return t.replace(".", ",")
+
+
+def thousands(x):
+    """Ganze Zahl mit Apostroph als Tausender-Trenner (113'800)."""
+    return f"{x:,.0f}".replace(",", "'")
+
+
+def tags_on(img, cam, tags, s):
+    """Werkzeug-Beschriftung (nicht im Spiel): [(Weltpunkt, Text, Farbe)]."""
+    d = ImageDraw.Draw(img, "RGBA")
+    for world, text, col in tags:
+        pr = cam.project(world)
+        if pr is None or not (0 <= pr[0] <= img.width and 0 <= pr[1] <= img.height):
+            continue
+        outlined(d, (pr[0], pr[1]), text, 15 * s, fill=col, kind="GothamBlack", stroke=max(2, int(3 * s)))
+
+
+# ---------------------------------------------------------------------------
+# Vergleichsfiguren (nur Bild)
+# ---------------------------------------------------------------------------
+
+def figure(kind, x, y, z, height, face=0.0):
+    """Block-Figur mit Füssen bei (x, y, z). face = Blick in Grad (wie Map: 0 = Norden)."""
+    color = FIG_COLORS["avatar" if kind == "avatar" else ("giant" if height > 40 else "dino")]
+    frame = CF.new(x, y, z) * CF.angles(0, math.radians(face), 0)
+    parts = []
+
+    def add(cx, cy, cz, sx, sy, sz, col=color):
+        parts.append(Part(name="Figure", cf=frame * CF.new(cx, cy, cz), size=(sx, sy, sz), color=col, group="Figures"))
+
+    h = height
+    if kind == "avatar":
+        u = h / 5.0
+        add(-0.5 * u, 1 * u, 0, 0.9 * u, 2 * u, 0.9 * u, (40, 60, 120))
+        add(0.5 * u, 1 * u, 0, 0.9 * u, 2 * u, 0.9 * u, (40, 60, 120))
+        add(0, 3 * u, 0, 2 * u, 2 * u, 1 * u)
+        add(-1.5 * u, 3 * u, 0, 0.9 * u, 2 * u, 0.9 * u)
+        add(1.5 * u, 3 * u, 0, 0.9 * u, 2 * u, 0.9 * u)
+        add(0, 4.5 * u, 0, 1.1 * u, 1 * u, 1.1 * u, (245, 205, 160))
+        return parts
+    # Dino (Theropode, Blick nach lokal -Z): Beine 40 %, Rumpf, Hals, Kopf bis 100 %, Schwanz
+    u = h / 10.0
+    dark = tuple(c * 0.75 for c in color)
+    add(-1.2 * u, 2 * u, 0.5 * u, 1.3 * u, 4 * u, 1.6 * u, dark)
+    add(1.2 * u, 2 * u, 0.5 * u, 1.3 * u, 4 * u, 1.6 * u, dark)
+    add(0, 5.6 * u, 0, 3.4 * u, 3.4 * u, 6 * u)
+    add(0, 7.6 * u, -3.4 * u, 2 * u, 3 * u, 2 * u)
+    add(0, 9 * u, -5.2 * u, 2.2 * u, 2 * u, 3.6 * u)
+    add(0, 6.0 * u, 5.5 * u, 2.2 * u, 2 * u, 5 * u)
+    add(0, 5.6 * u, 9.5 * u, 1.2 * u, 1.2 * u, 4 * u, dark)
+    return parts
+
+
+def figure_set(sc, with_avatar_at=None):
+    """Avatar an der Glaswand (Lobby), 5-m-Dino und 25-m-Dino in der Arena (Kampf-Marker FighterA/B)."""
+    m = sc.cfg["scale"]
+    spm = m["studsPerMeter"]
+    fa, fb = sc.marks["FighterA"], sc.marks["FighterB"]
+    y = sc.layout["arena"]["floorY"]
+    parts = []
+    parts += figure("dino", fa[0], y, fa[2], m["dinoMediumMeters"] * spm, face=-90)
+    parts += figure("giant", fb[0], y, fb[2], m["dinoGiantMeters"] * spm, face=90)
+    ax, az = with_avatar_at or (-24, sc.layout["glass"]["z"] - 4)
+    parts += figure("avatar", ax, 0, az, m["avatarHeight"], face=180)
+    tags = [
+        ((fa[0], y + m["dinoMediumMeters"] * spm + 8, fa[2]), f"Dino {num(m['dinoMediumMeters'])} m = {num(m['dinoMediumMeters'] * spm)} Studs",
+         FIG_COLORS["dino"] + (255,)),
+        ((fb[0], y + m["dinoGiantMeters"] * spm + 10, fb[2]), f"Riesen-Dino {num(m['dinoGiantMeters'])} m = {num(m['dinoGiantMeters'] * spm)} Studs",
+         FIG_COLORS["giant"] + (255,)),
+        ((ax, m["avatarHeight"] + 3, az), f"Avatar {num(m['avatarHeight'])} Studs", FIG_COLORS["avatar"] + (255,)),
+    ]
+    return parts, tags
+
+
 # ---------------------------------------------------------------------------
 # Ansichten
 # ---------------------------------------------------------------------------
 
-def view_karte(ctx):
-    """Draufsicht der ganzen Map (Norden rechts) mit Bereichen, Glückswänden und Massen."""
-    sc = ctx.scene
-    L = sc.layout
-    b = L["bounds"]
-    W = int(ctx.w * 2)
-    s = W / 2133.0
-    zlen = b["zMax"] - b["zMin"]
-    scale = W / (zlen + 220)
-    margin = 190 * s
-    H = int((b["xMax"] - b["xMin"]) * scale + 2 * margin)
-    zc = (b["zMax"] + b["zMin"]) / 2 + 40
-    cam = Camera((0, 900, zc), (0, 0, zc), ortho=scale, width=W, height=H, up=(-1, 0, 0))
-    img, r = render_parts(ctx, sc.parts, cam, fog=None, sky=False)
-    img = on_background(img, r)
-    d = ImageDraw.Draw(img, "RGBA")
-
-    def scr(x, z, y=0.0):
-        p = cam.project((x, y, z))
-        return (p[0], p[1])
-
-    # Bereiche: Lobby, Gang, Zonen (Name, Portal-Zone, Schwelle, Boden-Höhe)
-    lob = L["lobby"]
-    outlined(d, scr(-196, 60, 60), "LOBBY-SCHLUCHT", 22 * s, kind="GothamBlack", stroke=max(2, int(4 * s)))
-    cr = L["corridor"]["rect"]
-    outlined(d, scr(-200, (cr["zMin"] + cr["zMax"]) / 2, 50), "GANG", 18 * s, kind="GothamBlack", stroke=max(2, int(4 * s)))
-    for zn in L["zones"]:
-        rr = zn["rect"]
-        zm = (rr["zMin"] + rr["zMax"]) / 2
-        outlined(d, scr(-60, zm, zn["floorY"]), zn["name"], 16 * s, kind="GothamBlack", stroke=max(2, int(4 * s)))
-        outlined(d, scr(-36, zm, zn["floorY"]), zn["zoneName"], 10 * s)
-        outlined(d, scr(48, zm, zn["floorY"]), f"ab {thr(sc, zn['stageId'])} Glück", 12 * s, fill=(255, 214, 120, 255))
-        outlined(d, scr(70, zm, zn["floorY"]), f"Boden y = {zn['floorY']:g}", 10 * s, fill=(210, 214, 226, 255))
-    for lvl in L["levels"]:
-        rr = lvl["rect"]
-        outlined(d, scr(-118, (rr["zMin"] + rr["zMax"]) / 2, 90), lvl["name"].upper(), 20 * s, kind="GothamBlack",
-                 fill=(255, 182, 39, 255), stroke=max(2, int(4 * s)))
-
-    # Glückswände: grosse mit Hinweis unter der Karte, kleine als Marke an der Wand
-    for w in L["walls"]:
-        top = scr(b["xMax"] + 6, w["z"])
-        if w["kind"] == "big":
-            texts.callout(d, scr(L["levels"][0]["zones"][0]["rect"]["xMax"], w["z"]), (top[0], top[1] + 70 * s),
-                          f"Grosse Glückswand {mapcfg.stage_name(sc.worlds, w['stageId'])}", f"ab {thr(sc, w['stageId'])} Glück, "
-                          f"{w['height']:g} hoch", (255, 92, 122), scale=s * 0.9)
-        else:
-            p = scr(100, w["z"])
-            outlined(d, (p[0], p[1] + 16 * s), f"Wand {thr(sc, w['stageId'])}", 11 * s, fill=(255, 140, 160, 255))
-
-    # Masskette (Westseite, oben): Längen der Abschnitte
-    y_dim = b["xMin"] - 40
-    chain = [("Lobby", lob["zMin"] + 0.0, b["zMax"]), ("Gang", cr["zMin"], cr["zMax"])]
-    for lvl in L["levels"]:
-        if lvl["belt"]:
-            chain.append(("", lvl["belt"]["zMin"], lvl["belt"]["zMax"]))
-        chain.append((lvl["name"], lvl["rect"]["zMin"], lvl["rect"]["zMax"]))
-    cap = L["endCap"]["rect"]
-    chain.append(("", cap["zMin"], cap["zMax"]))
-    for name, z0, z1 in chain:
-        length = z1 - z0
-        label = f"{name} {length:g}" if name else f"{length:g}"
-        dim_line(d, scr(y_dim, z1), scr(y_dim, z0), label, s, size=12, side=-1)
-    dim_line(d, scr(b["xMin"] - 95, b["zMax"]), scr(b["xMin"] - 95, b["zMin"]),
-             f"gesamt {zlen:g} Studs (z {b['zMax']:g} bis {b['zMin']:g})", s, size=14, side=-1)
-    # Breiten: Lobby 2 x outerHalf, Ebene Boden + Seitenwände
-    oh = lob["outerHalf"]
-    dim_line(d, scr(-oh, b["zMax"] + 30), scr(oh, b["zMax"] + 30), f"{2 * oh:g}", s, size=13, side=1)
-    lv = sc.cfg["levels"]
-    zt = L["levels"][0]["zones"][0]["rect"]["zMax"] - 6
-    dim_line(d, scr(-lv["floorHalf"], zt), scr(lv["floorHalf"], zt), f"Boden {2 * lv['floorHalf']:g}", s, size=12, side=1)
-    zt2 = L["levels"][-1]["zones"][-1]["rect"]["zMin"] + 6
-    dim_line(d, scr(lv["floorHalf"], zt2), scr(lv["floorHalf"] + lv["sideWallThickness"], zt2), f"Wand {lv['sideWallThickness']:g}", s, size=11)
-    z1 = L["levels"][0]["zones"][0]["rect"]
-    dim_line(d, scr(lv["floorHalf"] - 12, z1["zMax"]), scr(lv["floorHalf"] - 12, z1["zMin"]), f"Zone {lv['zoneLength']:g}", s, size=11, side=1)
-
-    # Spawn mit Blickrichtung
-    sp = sc.marks["LobbySpawn"]
-    lk = sc.marks["LobbySpawnLook"]
-    a = scr(sp[0], sp[2])
-    tip = scr(sp[0] + lk[0] * 40, sp[2] + lk[2] * 40)
-    d.line([a, tip], fill=INK, width=int(6 * s))
-    d.line([a, tip], fill=WHITE, width=int(3 * s))
-    d.ellipse([a[0] - 6 * s, a[1] - 6 * s, a[0] + 6 * s, a[1] + 6 * s], fill=WHITE, outline=INK, width=2)
-    outlined(d, (a[0] + 10 * s, a[1] + 14 * s), "Spawn", 12 * s, anchor="lm")
-
-    compass(d, W - 60 * s, 60 * s, s, north_angle=90)
-    scale_bar(d, 30 * s, H - 30 * s, scale, s, step=100, count=2)
-
-    lines = [
-        ("Grundriss aus Config/Map.luau (Map.getLayout, Python-Port layout.py), Teile aus MapService/Regions/* "
-         "(Port scene.py). Norden rechts, Westen oben. Ursprung (0, 0, 0) = Mitte Lobby-Platz.", None),
-        ("Glückswände (rot, Neon, halbtransparent): gross zwischen den Zeitaltern (vor Stufe I), klein zwischen den Zonen. "
-         "Phase 1 nur Platzhalter, CanCollide = false. Schwellen aus Worlds.getThreshold bei 0 Rebirths.", (255, 92, 122)),
-        ("Ein Zeitportal je Zone (12): PortalId = Etappen-ID, Zonen-Name Portal_<Welt> für Stufe I, sonst Portal_<Etappe>.",
-         (255, 182, 39)),
-        ("Zwischen den Zeitaltern: Gürtel 40 Studs (Rampe 16 + Plattform 24), jede Ebene 6 Studs höher. "
-         "Masse ohne Einheit = Studs.", (125, 132, 148)),
-        ("Frei bleiben: Park (6000, 0, 0) und Kampf-Arena (0, 900, 9000). Die Map reicht nur bis x ±256, z +256 bis -1834.",
-         (90, 200, 100)),
-        ("Schrift-Ersatz (keine TTF vorhanden): Segoe UI Black statt LuckiestGuy, Arial Rounded statt FredokaOne.", (200, 196, 190)),
-    ]
-    out = legend_below(img, lines, "Neue Map – Draufsicht  ·  Legende", s, W)
-    texts.title_bar(out, "Neue Map – Draufsicht", f"{len(sc.parts)} Teile · Lobby, Gang, 4 Zeitalter × 3 Zonen", scale=s)
-    return save(ctx, out, "01_karte.png")
+def overview(ctx, age_id, fname, title_prefix="Übersicht"):
+    """Schräg von oben aus Süden (wie das Referenzbild): Arena vorne, Lobby dahinter, Berge rundherum."""
+    sc = ctx.scene(age_id)
+    W = ctx.w
+    H = W
+    s = W / 1600.0
+    cam = Camera((0, 960, 960), (0, -10, 45), fov=29, width=W, height=H)
+    img, r = render_parts(ctx, sc.parts, cam, labels=sc.labels, fog=FOG_WIDE, ingame=False, ui=s * 0.62)
+    A = sc.layout["arena"]
+    inner = A["inner"]
+    tags = [((0, A["floorY"] + 2, A["center"]["z"] + 100),
+             f"Arena {inner['xMax'] - inner['xMin']:g} × {inner['zMax'] - inner['zMin']:g} · Mauer {sc.cfg['arena']['wallHeight']:g}",
+             (255, 255, 255, 255))]
+    tags_on(img, cam, tags, s)
+    footer(img, NOTE + " Namensschilder: alle Stationen eingeblendet (im Spiel Sichtweite 320 Studs).")
+    age = sc.age
+    nxt = sc.zones["AgePortal"].get("targetAge") or "keins (letztes Zeitalter)"
+    texts.title_bar(img, f"{title_prefix} {age['name']}",
+                    f"Lobby + Arena, Theme {age['theme']} · Ursprung {tuple(age['origin'])} · Portal nach: {nxt} · {len(sc.parts)} Teile",
+                    scale=s)
+    return save(ctx, img, fname)
 
 
+def view_uebersicht(ctx):
+    """01: Übersicht schräg von oben wie das Referenzbild (Heim-Zeitalter Trias)."""
+    return overview(ctx, ctx.cfg["ages"][0]["id"], "01_uebersicht.png")
 
-def view_lobby(ctx):
-    """Lobby-Schlucht von oben (Norden oben): Stationen, Spawn, Terrassen, Trichter, Masse."""
-    sc = ctx.scene
-    L = sc.layout
-    lob = L["lobby"]
+
+def view_draufsicht(ctx):
+    """02: Draufsicht Lobby + Arena mit Massen und Laufzeiten vom Spawn (Norden oben)."""
+    sc = ctx.scene()
     cfg = sc.cfg
+    L = sc.layout
+    A = L["arena"]
     W = ctx.w
     s = W / 1600.0
-    oh = lob["outerHalf"]
-    z_top = L["corridor"]["rect"]["zMin"] - 20
-    z_bot = oh + 14
-    scale = W / (2 * oh + 40)
+    x_half = 300
+    z_top, z_bot = -175, 470
+    scale = W / (2 * x_half)
     H = int((z_bot - z_top) * scale)
     zc = (z_top + z_bot) / 2
     cam = Camera((0, 900, zc), (0, 0, zc), ortho=scale, width=W, height=H, up=(0, 0, -1))
-    parts = [p for p in sc.parts if p.group in ("Lobby", "Fuser", "Corridor")]
-    img, r = render_parts(ctx, height_tint(parts), cam, fog=None, sky=False)
+    parts = [p for p in sc.parts if not p.name.startswith(("Mountain", "Snow"))]
+    img, r = render_parts(ctx, parts, cam, fog=None, sky=False)
     img = on_background(img, r)
     d = ImageDraw.Draw(img, "RGBA")
 
@@ -323,162 +303,157 @@ def view_lobby(ctx):
         p = cam.project((x, y, z))
         return (p[0], p[1])
 
-    accent = cfg["blockout"]["accent"]
+    pl = L["lobby"]["plaza"]
+    inner = A["inner"]
+    G = L["glass"]
+    T = L["lobby"]["tribune"]
+    # Masse Platz
+    dim_line(d, scr(pl["xMin"], T["zMin"] - 22), scr(pl["xMax"], T["zMin"] - 22), f"Platz {pl['xMax'] - pl['xMin']:g}", s, size=14)
+    dim_line(d, scr(pl["xMax"] + 22, pl["zMin"]), scr(pl["xMax"] + 22, pl["zMax"]), f"{pl['zMax'] - pl['zMin']:g}", s, size=14, side=1)
+    dim_line(d, scr(T["xMin"], T["zMin"] - 8), scr(T["xMax"], T["zMin"] - 8), f"Tribüne {T['xMax'] - T['xMin']:g} × {T['zMax'] - T['zMin']:g}", s,
+             size=12)
+    dim_line(d, scr(G["xMin"], G["z"] - 14), scr(G["xMax"], G["z"] - 14), "", s, size=12)
+    outlined(d, scr(0, G["z"] - 22), f"Glaswand {G['xMax'] - G['xMin']:g} breit, {G['top']:g} hoch", 12 * s,
+             fill=(200, 244, 255, 255))
+    # Masse Arena
+    dim_line(d, scr(inner["xMin"], inner["zMax"] + 52), scr(inner["xMax"], inner["zMax"] + 52), f"Arena {inner['xMax'] - inner['xMin']:g}",
+             s, size=14, side=-1)
+    dim_line(d, scr(inner["xMax"] + 58, inner["zMin"]), scr(inner["xMax"] + 58, inner["zMax"]), f"{inner['zMax'] - inner['zMin']:g}", s,
+             size=14, side=1)
+    a = cfg["arena"]
+    outlined(d, scr(0, A["center"]["z"] + 62), f"Sandboden y = {A['floorY']:g}  ·  Mauer {a['wallHeight']:g} hoch "
+             f"({num(a['wallHeight'] / cfg['scale']['studsPerMeter'])} m), Krone y = {A['wallTop']:g}", 13 * s)
+    outlined(d, scr(0, A["center"]["z"] + 82),
+             f"Fläche Arena {thousands(A['area'])} : Platz {thousands(L['lobby']['area'])} = {num(L['ratio'], 2)} ×", 13 * s,
+             fill=(255, 214, 120, 255))
+    # Laufwege vom Spawn (Luftlinie zum Prompt)
+    sp = sc.marks["Spawn"]
+    a0 = scr(sp[0], sp[2])
+    ws = cfg["scale"]["walkSpeed"]
+    for key, z in sc.zones.items():
+        anc = z["anchor"]
+        b0 = scr(anc[0], anc[2])
+        dist = math.hypot(anc[0] - sp[0], anc[2] - sp[2])
+        d.line([a0, b0], fill=(20, 22, 30, 200), width=max(3, int(4 * s)))
+        d.line([a0, b0], fill=tuple(int(c) for c in z["color"]) + (255,), width=max(1, int(2 * s)))
+        rr = 4 * s
+        d.ellipse([b0[0] - rr, b0[1] - rr, b0[0] + rr, b0[1] + rr], fill=WHITE, outline=INK)
+    # Kästen je Station
     place = {
-        "Lab": (-150, 72, "right"), "Battle": (0, 200, "center"), "Leaderboards": (-150, -40, "right"),
-        "Shop": (-150, -112, "right"), "Trade": (150, -112, "left"), "Park": (150, 40, "left"),
-        "VipLounge": (-150, 170, "right"),
+        "Shop": (-205, -118, "right"), "Leaderboards": (-200, -95, "right"), "Park": (-205, 30, "right"),
+        "Trade": (-205, 70, "right"), "AgePortal": (-10, 32, "center"), "Lab": (205, -40, "left"),
+        "Battle": (150, 60, "left"), "VipLounge": (175, -150, "left"),
     }
-    notes = {"Lab": "Mitte des Platzes", "Leaderboards": "9 Tafeln (Config/Leaderboards)", "VipLounge": "Haus auf Terrasse 1, Tür unten",
-             "Battle": "Südseite, vor der Tribüne", "Park": "Ostseite"}
     for key, (bx, bz, align) in place.items():
         z = sc.zones.get(key)
         if not z:
             continue
+        anc = z["anchor"]
+        dist = math.hypot(anc[0] - sp[0], anc[2] - sp[2])
+        sub = f"Zone {key} · {num(dist, 0)} Studs · {num(dist / ws)} s"
         fr = z["frame"].p
-        ax, az = (fr[0], fr[2]) if key != "VipLounge" else (sc.marks["VipOutside"][0], sc.marks["VipOutside"][2])
-        texts.callout(d, scr(ax, az), scr(bx, bz), z["displayName"], f"Zone {key} · {z['action']}", accent, scale=s,
-                      note=notes.get(key), align=align, bounds=(8 * s, 8 * s, W - 8 * s, H - 8 * s))
-    sp = sc.marks["LobbySpawn"]
-    lk = sc.marks["LobbySpawnLook"]
-    a = scr(sp[0], sp[2])
+        texts.callout(d, scr(fr[0], fr[2]), scr(bx, bz), z["displayName"], sub, z["color"], scale=s * 0.85, align=align,
+                      bounds=(8 * s, 8 * s, W - 8 * s, H - 8 * s))
+    lk = sc.marks["SpawnLook"]
     tip = scr(sp[0] + lk[0] * 26, sp[2] + lk[2] * 26)
-    d.line([a, tip], fill=INK, width=int(7 * s))
-    d.line([a, tip], fill=WHITE, width=int(3 * s))
-    texts.callout(d, a, scr(150, 118), "Spawn (LobbySpawn)", f"({sp[0]:g}, {sp[2]:g}), Blick {cfg['spawn']['face']:g}° = zum Fuser und Gang",
-                  (240, 240, 245), scale=s, align="left")
-    cr = L["corridor"]["rect"]
-    texts.callout(d, scr(0, (cr["zMin"] + cr["zMax"]) / 2), scr(130, (cr["zMin"] + cr["zMax"]) / 2), "Gang zu den Zeitaltern",
-                  f"{cr['xMax'] - cr['xMin']:g} breit, {cr['zMax'] - cr['zMin']:g} lang, Schild \"{cfg['text']['corridorSign']}\"",
-                  (125, 132, 148), scale=s, align="left")
-
-    # Masse: Platz, Terrassen, Kamm, Trichter, Gang-Breite
-    half = cfg["lobby"]["plazaHalf"]
-    tc = cfg["lobby"]["terraces"]
-    dim_line(d, scr(-half, half + 6), scr(half, half + 6), f"Platz {2 * half:g} × {2 * half:g}", s, size=14, side=-1)
-    zt = -half + 30
-    dim_line(d, scr(half, zt), scr(lob["ridgeInner"], zt), f"{tc['count']} Terrassen × {tc['depth']:g}", s, size=12, side=-1)
-    dim_line(d, scr(lob["ridgeInner"], zt), scr(oh, zt), f"Kamm {cfg['lobby']['ridge']['depth']:g}", s, size=12, side=-1)
-    for t in lob["tiers"]:
-        p = scr(t["inner"] + tc["depth"] / 2, -half + 60, t["top"])
-        outlined(d, p, f"+{t['top']:g}", 12 * s, fill=(230, 232, 240, 255))
-    for band in lob["funnel"]:
-        dim_line(d, scr(-band["openHalf"], band["zMax"] - 4), scr(band["openHalf"], band["zMax"] - 4),
-                 f"Trichter {2 * band['openHalf']:g}", s, size=11)
-    dim_line(d, scr(-oh - 12, oh), scr(-oh - 12, lob["zMin"]), f"{oh - lob['zMin']:g}", s, size=12, side=1)
-    rd = cfg["lobby"]["ridge"]
-    outlined(d, scr(-oh + 30, oh - 30), f"Kamm {min(rd['south']):g}–{max(rd['south']):g} hoch", 12 * s)
-
-    compass(d, W - 50 * s, H - 60 * s, s, north_angle=0)
+    d.line([a0, tip], fill=INK, width=int(7 * s))
+    d.line([a0, tip], fill=WHITE, width=int(3 * s))
+    texts.callout(d, a0, scr(140, -105), "Spawn", f"({sp[0]:g}, {sp[2]:g}), Blick nach Süden", (240, 240, 245), scale=s * 0.85,
+                  align="left")
+    compass(d, W - 50 * s, 60 * s, s, north_angle=0)
     scale_bar(d, 24 * s, H - 24 * s, scale, s, step=50, count=2)
+    m = layout.measures(cfg, L)
     lines = [
-        ("Lobby als quadratischer Platz am Grund einer Schlucht: Berge mit 4 Terrassen auf West, Süd und Ost, die Nordseite "
-         "ist offen (Trichter zum Gang). In der Süd-Mitte eine Tribüne mit feinen Stufen (2 hoch, 4 tief).", None),
-        ("Bernstein = Akzent (Neon): Station-Kanten, Tür der VIP-Lounge, Portal-Flächen. Die Stationen sind Platzhalter mit vollem "
-         "Vertrag (Zone, Prompt, Name, Tags, Marker).", tuple(accent)),
-        ("Spawn steht schräg vor dem Fuser, damit der Blick auf Fuser und Gang frei ist. Lexikon fehlt (HUD-Index, offener Punkt).",
-         (240, 240, 245)),
-        ("Schrift-Ersatz (keine TTF vorhanden): Segoe UI Black statt LuckiestGuy, Arial Rounded statt FredokaOne.", (200, 196, 190)),
+        (f"Masse in Studs (1 m = {num(m['studsPerMeter'])} Studs). Platz {m['plaza'][0]:g} × {m['plaza'][1]:g} mit abgeschrägten "
+         f"Vorder-Ecken ({cfg['lobby']['plaza']['frontChamfer']:g}), Arena {m['arena'][0]:g} × {m['arena'][1]:g} (Achteck), "
+         f"Flächen-Verhältnis {num(m['ratio'], 2)} (Auftrag: mindestens 3).", None),
+        (f"Arena abgesenkt: Sand y = {m['arenaFloor']:g}, Mauer {m['wall']:g} hoch ({num(m['wallMeters'])} m, Riesen-Dino 25 m = "
+         f"{num(25 * m['studsPerMeter'])}), Krone {m['glassTop']:g} über dem Lobby-Boden = Oberkante Glaswand.", cfg["stationColors"]["Battle"]),
+        (f"Farbige Linien: Weg vom Spawn zum Prompt jeder Station (Luftlinie, {cfg['scale']['walkSpeed']:g} Studs/s). "
+         "VIP-Loge über die Tribünen-Treppe (12 Stufen).", (240, 240, 245)),
+        ("Zeitalter-Portal: Ziel = nächstes Zeitalter, gesperrt bis zur Freigabe durch die Spiellogik (rote Barriere, "
+         "Schild \"Gesperrt\").", cfg["stationColors"]["AgePortal"]),
+        ("Lexikon hat keine Station (HUD-Knopf). Berge ausgeblendet (sie stehen 450 bis 800 Studs vom Zentrum).", (200, 196, 190)),
     ]
-    out = legend_below(img, lines, "Lobby-Schlucht  ·  Legende", s, W)
-    texts.title_bar(out, "Lobby-Schlucht – Draufsicht", f"Platz {2 * half:g} × {2 * half:g}, aussen {2 * oh:g} × {oh - lob['zMin']:g} Studs · Norden oben",
+    out = legend_below(img, lines, "Draufsicht · Legende", s, W)
+    texts.title_bar(out, "Draufsicht Lobby + Arena (Trias)", f"Norden oben · Ursprung (0, 0, 0) = Mitte Lobby-Platz · {len(sc.parts)} Teile",
                     scale=s)
-    return save(ctx, out, "02_lobby_oben.png")
+    return save(ctx, out, "02_draufsicht.png")
 
 
-
-def _persp(ctx, pos, target, fov, title, sub, fname, fog=FOG_FAR, h_ratio=0.5625, tags=None):
-    """Perspektive mit BillboardGui-Namen (wie im Spiel, MaxDistance) und optionalen Werkzeug-Schildern."""
-    sc = ctx.scene
+def persp(ctx, sc, pos, target, fov, title, sub, fname, extra_parts=(), tags=(), fog=FOG_NEAR, h_ratio=0.5625):
     W = ctx.w
     H = int(W * h_ratio)
-    cam = Camera(pos, target, fov=fov, width=W, height=H)
-    img, r = render_parts(ctx, sc.parts, cam, labels=sc.labels, fog=fog)
     s = W / 1600.0
-    if tags:
-        d = ImageDraw.Draw(img, "RGBA")
-        for world, text, col in tags:
-            pr = cam.project(world)
-            if pr is None or not (0 <= pr[0] <= W and 0 <= pr[1] <= H):
-                continue
-            outlined(d, (pr[0], pr[1]), text, 15 * s, fill=col, kind="GothamBlack", stroke=max(2, int(3 * s)))
+    cam = Camera(pos, target, fov=fov, width=W, height=H)
+    img, r = render_parts(ctx, list(sc.parts) + list(extra_parts), cam, labels=sc.labels, fog=fog, ingame=True)
+    tags_on(img, cam, tags, s)
     footer(img)
     texts.title_bar(img, title, sub, scale=s)
     return save(ctx, img, fname)
 
 
 def view_spawn(ctx):
-    """Blick vom Spawn (Kamera hinter der Figur): Fuser in der Mitte, offener Gang dahinter."""
-    sc = ctx.scene
-    sp = sc.marks["LobbySpawn"]
-    lk = sc.marks["LobbySpawnLook"]
-    pos = (sp[0] - lk[0] * 13, sp[1] + 9.5, sp[2] - lk[2] * 13)
-    target = (sp[0] + lk[0] * 40, sp[1] + 6.5, sp[2] + lk[2] * 40)
-    cr = sc.layout["corridor"]["rect"]
-    tags = [((0, 30, (cr["zMin"] + cr["zMax"]) / 2), "Gang", (230, 232, 240, 255))]
-    return _persp(ctx, pos, target, 70, "Blick vom Spawn",
-                  f"LobbySpawn ({sp[0]:g}, {sp[2]:g}), Blick {sc.cfg['spawn']['face']:g}° · Kamera 13 hinter / 9.5 über der Figur, FOV 70",
-                  "03_spawn.png", tags=tags)
+    """03: Blick vom Spawn auf Augenhöhe (Avatar 5 Studs): Portal, Glaswand, Arena."""
+    sc = ctx.scene()
+    sp = sc.marks["Spawn"]
+    lk = sc.marks["SpawnLook"]
+    eye = sp[1] + 0.3 + 4.5
+    pos = (sp[0], eye, sp[2])
+    target = (sp[0] + lk[0] * 60, eye + 9, sp[2] + lk[2] * 60)
+    return persp(ctx, sc, pos, target, 70, "Blick vom Spawn (Augenhöhe)",
+                 f"{sc.marks['SpawnName']} ({sp[0]:g}, {sp[2]:g}), Augen {num(eye)} über dem Boden, Blick nach Süden, FOV 70",
+                 "03_spawn.png")
 
 
-def view_gang(ctx):
-    """Blick vom Nordrand des Platzes durch den Trichter in den Gang und auf Trias I."""
-    sc = ctx.scene
-    half = sc.cfg["lobby"]["plazaHalf"]
-    cr = sc.layout["corridor"]["rect"]
-    return _persp(ctx, (0, 9, -half + 25), (0, 10, cr["zMin"] - 120), 62, "Blick in den Gang",
-                  f"vom Platz-Nordrand · Trichter → Gang ({cr['zMax'] - cr['zMin']:g} lang) → Trias I",
-                  "04_gang.png")
+def view_baenke(ctx):
+    """04: Von den Bänken durch die Glaswand in die Arena, mit Avatar, 5-m-Dino und 25-m-Dino."""
+    sc = ctx.scene()
+    b = sc.cfg["lobby"]["benches"]
+    G = sc.layout["glass"]
+    z = b["rows"][0]
+    # Kamera wie im Spiel: knapp hinter und über dem Kopf einer Figur, die auf der hintersten Bank sitzt
+    # (zwischen zwei Glas-Pfosten).
+    x = -40
+    eye = b["height"] + 6.5
+    figs, tags = figure_set(sc, with_avatar_at=(-26, G["z"] - 3))
+    A = sc.layout["arena"]
+    return persp(ctx, sc, (x, eye, z - 2), (-8, A["floorY"] + 14, A["center"]["z"]), 70, "Von den Bänken in die Arena",
+                 f"hinterste Bank (z {z:g}), Kamera {num(eye)} über dem Boden · Glaswand {G['top']:g} hoch · "
+                 f"Vergleich: Avatar, Dino 5 m, Riesen-Dino 25 m",
+                 "04_baenke_arena.png", extra_parts=figs, tags=tags)
 
 
-def view_ebene(ctx):
-    """Trias von nah (schräg von oben): 3 Zonen, 3 Portale, kleine Glückswände, grosse Wand zu Jura."""
-    sc = ctx.scene
-    lvl = sc.layout["levels"][0]
-    rr = lvl["rect"]
-    tags = []
-    for w in sc.layout["walls"]:
-        if w["world"] == lvl["world"] or w["stageId"] == sc.layout["levels"][1]["zones"][0]["stageId"]:
-            tags.append(((70, w["floorY"] + (20 if w["kind"] == "small" else 52), w["z"]),
-                         f"Wand {thr(sc, w['stageId'])}", (255, 140, 160, 255)))
-    return _persp(ctx, (92, 58, rr["zMax"] - 10), (-12, 0, rr["zMin"] + 150), 62,
-                  f"Ebene {lvl['name']} von nah",
-                  f"Zonen I/II/III je {sc.cfg['levels']['zoneLength']:g} × {2 * sc.cfg['levels']['floorHalf']:g}, Portal je Zone, Glückswände rot",
-                  "05_ebene_trias.png", tags=tags)
+def view_zurueck(ctx):
+    """05: Aus der Arena (Sandboden, Süden) zurück zur Lobby: Glaswand oben, Mauern, Tribünen."""
+    sc = ctx.scene()
+    A = sc.layout["arena"]
+    figs, tags = figure_set(sc)
+    pos = (-30, A["floorY"] + 6, A["inner"]["zMax"] - 25)
+    return persp(ctx, sc, pos, (0, 10, sc.layout["glass"]["z"]), 74, "Aus der Arena zurück zur Lobby",
+                 f"Kamera auf dem Sand (y {A['floorY'] + 6:g}) vor der Südmauer · Mauer {sc.cfg['arena']['wallHeight']:g} hoch, "
+                 f"Lobby {-A['floorY']:g} über dem Sand",
+                 "05_arena_zurueck.png", extra_parts=figs, tags=tags, fog=(900.0, 4200.0, 0.3))
 
 
-def view_wand(ctx):
-    """Grosse Glückswand zwischen Trias und Jura von nah (Schild nach Süden, Rampe, Plattform)."""
-    sc = ctx.scene
-    w = next(x for x in sc.layout["walls"] if x["kind"] == "big")
-    return _persp(ctx, (40, w["floorY"] + 10, w["z"] + 125), (0, w["floorY"] + 22, w["z"]), 58,
-                  f"Grosse Glückswand {mapcfg.stage_name(sc.worlds, w['stageId'])}",
-                  f"Gürtel: Rampe {sc.cfg['levels']['belt']['rampDepth']:g} + Plattform {sc.cfg['levels']['belt']['platformDepth']:g}, "
-                  f"Wand {w['height']:g} hoch, Schwelle {thr(sc, w['stageId'])} Glück (0 Rebirths)",
-                  "06_glueckswand.png", fog=(260.0, 2400.0, 0.36))
-
-
-def view_vogel(ctx):
-    """Vogelschau über die ganze Map (Südosten, hoch)."""
-    sc = ctx.scene
-    b = sc.layout["bounds"]
-    tags = [((0, 160, 60), "Lobby", (255, 255, 255, 255)), ((0, 70, (sc.layout["corridor"]["rect"]["zMin"] + sc.layout["corridor"]["rect"]["zMax"]) / 2), "Gang", (255, 255, 255, 255))]
-    for lvl in sc.layout["levels"]:
-        rr = lvl["rect"]
-        tags.append(((0, lvl["floorY"] + 55, (rr["zMin"] + rr["zMax"]) / 2), lvl["name"], (255, 182, 39, 255)))
-    return _persp(ctx, (700, 760, 760), (-60, 0, (b["zMin"] + b["zMax"]) / 2 + 140), 40, "Vogelschau",
-                  "ganze Map von Südosten · Lobby vorne, Zeitalter nach Norden", "07_vogelschau.png",
-                  fog=(600.0, 5200.0, 0.3), tags=tags)
+def age_view(index):
+    def fn(ctx):
+        age = ctx.cfg["ages"][index]
+        return overview(ctx, age["id"], f"{6 + index:02d}_uebersicht_{age['id'].lower()}.png", title_prefix="Zeitalter")
+    fn.__doc__ = f"{6 + index:02d}: Übersicht Zeitalter {index + 1} (gleicher Blick wie 01, eigenes Theme)"
+    return fn
 
 
 VIEWS = {
-    "karte": view_karte,
-    "lobby": view_lobby,
+    "uebersicht": view_uebersicht,
+    "draufsicht": view_draufsicht,
     "spawn": view_spawn,
-    "gang": view_gang,
-    "ebene": view_ebene,
-    "wand": view_wand,
-    "vogel": view_vogel,
+    "baenke": view_baenke,
+    "zurueck": view_zurueck,
+    "trias": age_view(0),
+    "jura": age_view(1),
+    "kreide": age_view(2),
+    "eiszeit": age_view(3),
 }
 
 
@@ -495,7 +470,7 @@ def main(argv):
             args["width"] = int(next(it))
         elif a == "--list":
             for k, fn in VIEWS.items():
-                print(f"{k:<10} {(fn.__doc__ or '').strip().splitlines()[0]}")
+                print(f"{k:<11} {(fn.__doc__ or '').strip().splitlines()[0]}")
             return 0
         elif a.startswith("-"):
             print(__doc__)
@@ -507,8 +482,16 @@ def main(argv):
             print("Unbekannte Ansicht:", n, "| bekannt:", ", ".join(VIEWS))
             return 2
     ctx = Ctx(args)
-    issues = layout.check(ctx.scene.cfg, ctx.scene.worlds, ctx.scene.layout)
-    print("Grundriss-Prüfung:", "ok" if not issues else issues)
+    sc = ctx.scene()
+    issues = layout.check(ctx.cfg, sc.layout)
+    print("Bauplan-Prüfung:", "ok" if not issues else issues)
+    m = layout.measures(ctx.cfg, sc.layout)
+    print(f"Platz {m['plaza']}, Arena {m['arena']}, Verhältnis {m['ratio']:.2f}, Mauer {m['wall']} ({m['wallMeters']:.1f} m)")
+    sp = sc.marks["Spawn"]
+    for key, z in sc.zones.items():
+        anc = z["anchor"]
+        dist = math.hypot(anc[0] - sp[0], anc[2] - sp[2])
+        print(f"  Spawn -> {key:<12} {dist:6.1f} Studs  {dist / ctx.cfg['scale']['walkSpeed']:4.1f} s")
     t0 = time.time()
     for n in names or list(VIEWS):
         t = time.time()

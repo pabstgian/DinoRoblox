@@ -28,6 +28,8 @@ export type Opts = {
 	shadow: boolean?,
 	material: Enum.Material?,
 	wedge: boolean?,
+	--- "Cylinder" = Zylinder (Achse lokal X), sonst Quader.
+	shape: string?,
 	--- Drehung um Y in Grad (nur `box`).
 	yaw: number?,
 }
@@ -98,6 +100,9 @@ end
 function Blocks.part(ctx: Ctx, name: string, localCf: CFrame, size: Vector3, color: Color3, opts: Opts?): BasePart
 	local o: Opts = opts or {}
 	local part: BasePart = if o.wedge then Instance.new("WedgePart") else Instance.new("Part")
+	if o.shape == "Cylinder" and part:IsA("Part") then
+		part.Shape = Enum.PartType.Cylinder
+	end
 	local collide = if o.collide == nil then true else o.collide
 	part.Name = name
 	part.Anchored = true
@@ -166,6 +171,93 @@ function Blocks.rampNorth(
 	-- WedgePart: hoch an lokal +Z. 180° um Y -> hoch im Norden (-Z).
 	local cf = CFrame.new((xMin + xMax) / 2, (yLow + yHigh) / 2, (zMin + zMax) / 2) * CFrame.Angles(0, math.pi, 0)
 	return Blocks.part(ctx, name, cf, Vector3.new(sx, sy, sz), color, o)
+end
+
+--[[
+	Wand-Stück entlang einer Kante von (ax, az) nach (bx, bz) im Rahmen des Kontexts: Länge = Kante + `extra`,
+	Dicke `thickness`, verschoben um `offset` senkrecht zur Kante (positiv = nach (dz, -dx), bei den Arena-Kanten
+	aussen). Höhe yMin..yMax.
+]]
+function Blocks.along(
+	ctx: Ctx,
+	name: string,
+	ax: number,
+	az: number,
+	bx: number,
+	bz: number,
+	offset: number,
+	thickness: number,
+	yMin: number,
+	yMax: number,
+	color: Color3,
+	opts: Opts?,
+	extra: number?
+): BasePart?
+	local dx, dz = bx - ax, bz - az
+	local length = math.sqrt(dx * dx + dz * dz)
+	if length <= 0.01 or yMax - yMin <= 0.01 then
+		return nil
+	end
+	local ux, uz = dx / length, dz / length
+	local cx = (ax + bx) / 2 + uz * offset
+	local cz = (az + bz) / 2 - ux * offset
+	-- Quader-Länge entlang lokal X; X soll auf (ux, uz) zeigen: Drehung um Y = atan2(-uz, ux).
+	local yaw = math.atan2(-uz, ux)
+	local cf = CFrame.new(cx, (yMin + yMax) / 2, cz) * CFrame.Angles(0, yaw, 0)
+	return Blocks.part(ctx, name, cf, Vector3.new(length + (extra or 0), yMax - yMin, thickness), color, opts)
+end
+
+--[[
+	Satteldach-Keil ("Gable"): zwei WedgeParts Rücken an Rücken, Grat entlang lokal X. `base` = Mitte der
+	Grundfläche, `yaw` in Grad. Breite quer zum Grat `width`, Höhe `height`, Gratlänge `length`.
+	WedgePart: hoch an lokal +Z. Hälfte 1 liegt bei -Z (hoch am Grat), Hälfte 2 ist um 180° gedreht.
+]]
+function Blocks.gable(
+	ctx: Ctx,
+	name: string,
+	base: Vector3,
+	width: number,
+	height: number,
+	length: number,
+	yaw: number,
+	color: Color3,
+	opts: Opts?
+)
+	local o: Opts = table.clone(opts or {})
+	o.wedge = true
+	local frame = CFrame.new(base) * CFrame.Angles(0, math.rad(yaw), 0)
+	local size = Vector3.new(length, height, width / 2)
+	Blocks.part(ctx, name, frame * CFrame.new(0, height / 2, -width / 4), size, color, o)
+	Blocks.part(ctx, name, frame * CFrame.new(0, height / 2, width / 4) * CFrame.Angles(0, math.pi, 0), size, color, o)
+end
+
+--[[
+	Ring (Kreis oder Oval) aus `segments` Quadern in der lokalen XY-Ebene des Kontexts (steht senkrecht, Blick
+	entlang -Z). Mitte (0, centerY, 0), Halbachsen `ra` (x) und `rb` (y) bis zur Mitte des Rings, Ringdicke
+	`thickness`, Tiefe `depth`.
+]]
+function Blocks.ring(
+	ctx: Ctx,
+	name: string,
+	centerY: number,
+	ra: number,
+	rb: number,
+	thickness: number,
+	depth: number,
+	segments: number,
+	color: Color3,
+	opts: Opts?
+)
+	for i = 0, segments - 1 do
+		local t0 = (i / segments) * math.pi * 2
+		local t1 = ((i + 1) / segments) * math.pi * 2
+		local x0, y0 = math.cos(t0) * ra, math.sin(t0) * rb
+		local x1, y1 = math.cos(t1) * ra, math.sin(t1) * rb
+		local length = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2) + thickness * 0.5
+		local roll = math.atan2(y1 - y0, x1 - x0)
+		local cf = CFrame.new((x0 + x1) / 2, centerY + (y0 + y1) / 2, 0) * CFrame.Angles(0, 0, roll)
+		Blocks.part(ctx, name, cf, Vector3.new(length, thickness, depth), color, opts)
+	end
 end
 
 --- Unsichtbarer Marker (Ankerpunkt, Ziel). `localCf` = Mitte und Blickrichtung.

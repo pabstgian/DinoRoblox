@@ -1,4 +1,4 @@
-"""mapcfg.py - liest Config/Map.luau (und Worlds, Luck, Leaderboards) für den Map-Renderer.
+"""mapcfg.py - liest Config/Map.luau (und Leaderboards) für den Map-Renderer.
 
 Nutzt den Luau-Tabellen-Parser aus tools/sim/luau_values.py (nur gelesen). Ausdrücke wie hex("#RRGGBB"),
 rgb(...), Color3.fromRGB(...) und Vector3.new(...) werden hier aufgelöst. Funktionen in Map.luau werden nicht
@@ -75,48 +75,11 @@ def load_fields(path: str, module_name: str) -> dict:
     return out
 
 
-def round_threshold(value: float) -> float:
-    """Wie Worlds.roundThreshold: auf 2 gültige Stellen."""
-    if value <= 0:
-        return 0
-    digits = int(math.floor(math.log10(value) + 1e-9))
-    step = 10 ** max(digits - 1, 0)
-    return math.floor(value / step + 0.5) * step
-
-
-def format_integer(value: float) -> str:
-    """Wie Luck.formatInteger: Tausender mit Apostroph (5'000)."""
-    text = f"{abs(value):.0f}"
-    out = ""
-    for i, ch in enumerate(text):
-        out += ch
-        rest = len(text) - i - 1
-        if rest > 0 and rest % 3 == 0:
-            out += "'"
-    return ("-" if value < 0 else "") + out
-
-
 def load_all() -> dict:
     mp = load_fields(os.path.join(CFG, "Map.luau"), "Map")
-    worlds = load_fields(os.path.join(CFG, "Worlds.luau"), "Worlds")
-    luck = load_fields(os.path.join(CFG, "Luck.luau"), "Luck")
-    cap0 = float(luck.get("maxEarnedLuck", 0)) * min(1.0, float(luck.get("capMaxFactor", 1) or 1))
-    start = worlds.get("startStage")
-    thresholds = {}
-    for st in worlds.get("stages") or []:
-        share = float(st.get("share", 0) or 0)
-        # Worlds.getThreshold(id, 0) = round(share × Luck.capFor(0) × Rebirth-Faktor(0) = 1)
-        thresholds[st["id"]] = 0 if st["id"] == start or share <= 0 else round_threshold(share * cap0)
     lb = LuauModule(os.path.join(CFG, "Leaderboards.luau"))
     boards = resolve(lb.local("list")) if hasattr(lb, "local") else []
-    return {"map": mp, "worlds": worlds, "thresholds": thresholds, "boards": boards}
-
-
-def stage_name(worlds: dict, stage_id: str) -> str:
-    for st in worlds.get("stages") or []:
-        if st["id"] == stage_id:
-            return st["name"]
-    return stage_id
+    return {"map": mp, "boards": boards}
 
 
 def fill(template: str, values: dict) -> str:
