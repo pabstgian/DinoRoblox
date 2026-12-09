@@ -7,18 +7,19 @@ Höhenfeld h(x, z) (lokal, +X Osten, -Z Norden):
   1. Felswand: Abstand d zum freien Bereich (Platz, Vorplatz und Tribüne, Grotte, Becken). Rand-Höhe am freien
      Bereich (Seiten: Stufe + rim, hinten: oberste Stufe, Platz: plazaRim), dann steiles Profil
      jump × (1 - e^(-d / falloff)) + slope × d, oben begrenzt auf cliff.cap.
-  2. Gipfel und Grate (peaks, ridges) mit verbogenem Raster (warp), Form (1 - t)^peakShape; im Kessel um die
-     Tribüne (basin) ausgeblendet (dort liegen die Felsbänder).
-  3. h = max(1, 2) + Rauschen, nahe am Rand begrenzt (limit), Felsbänder (terrace), an den Enden ausgeblendet.
-  4. Terrassen: unter den Felsbändern (hinten, Ringe) bleibt das Gelände am Fuss der Wand (wall_cap), dahinter
-     liegt es auf Höhe der Oberkante (plateau), Rinnen der Fälle (gully) werden ausgehoben.
+  2. Gipfel und Grate (peaks, ridges) mit verbogenem Raster (warp), Form (1 - t)^peakShape; Gipfel mit Seiten >= 3
+     als Pyramide (Abstand als Vieleck, Grate an den Ecken); im Kessel um die Tribüne (basin) ausgeblendet.
+  3. h = max(1, 2) + Rauschen, nahe am Rand begrenzt (limit), Stufen (terrace), an den Enden ausgeblendet.
+  4. Terrassen: unter den Säulen-Wänden (hinten, Ringe) bleibt das Gelände am Fuss der Wand (wall_cap), dahinter
+     liegt es knapp unter der Krone (plateau), Rinnen der Fälle (gully) werden ausgehoben.
   5. Raster (heights): h an den Rasterpunkten, geglättet (smooth), freie Punkte bleiben.
 Python zeichnet das Höhenfeld als Dreiecke (Teil "Mesh", zählt nicht). Material je Zelle nach mittlerer Neigung und
   Höhe: cap (über der Schneegrenze), ledge (flach), scree (mässig steil, tief), sonst cliff (bands > 0: cliff/band im
   Wechsel nach Höhe).
-Felsbänder (strata_blocks): senkrechte Wände aus gedrehten Blöcken (Säulen × Bänder, mit Rücksprung, Absätzen und
-Überhängen je Wand und Band durchgehend); in Luau Terrain:FillBlock(cframe, size, material). In Python Teile mit
-extra.terrain (zählen nicht). Landschafts-Polish 09.12.2026: ruhiges, geglättetes Höhenfeld, gestaffelte Gipfel.
+Felsen (rock_shapes): runde Säulen (Zylinder mit Kugel-Kuppe, Füllung dahinter) hinter der Tribüne, an den Seiten,
+in zwei Ringen (Terrassen) und als Klippen hinter den Findlingen; Findlinge (Kugeln) neben dem Platz. In Luau
+Terrain:FillCylinder / FillBall / FillBlock, in Python Teile mit extra.terrain (zählen nicht). Neubau nach
+Referenzbild 09.12.2026: Pyramiden-Hauptgipfel, Säulen-Wände, gestufte Terrassen mit Fällen, Findlinge.
 Zufall: Ganzzahl-Hash (Park-Miller), in Luau und Python gleich (keine math.noise).
 """
 from __future__ import annotations
@@ -212,13 +213,24 @@ class Massif:
         wz = z + fbm(x / w["scale"] + 9.3, z / w["scale"] - 4.1, self.seed + 13, 3) * w["amp"]
         best = 0.0
         k = cfg["peakShape"]
-        for px, pz, h, r in self.peaks:
-            t = math.hypot(wx - px, wz - pz) / r
+        pyr = cfg["pyramid"]
+        for px, pz, h, r, sides, rot in self.peaks:
+            dx, dz = wx - px, wz - pz
+            d = math.hypot(dx, dz)
+            if sides >= 3:
+                # Pyramide: Abstand als Vieleck (sides Flächen, Flächen-Richtung rot + 360/sides × i, Winkel ab
+                # Süden zur Tribüne hin, + nach Osten); die Ecken laufen als Grate weiter ins Tal
+                m = 0.0
+                for i in range(int(sides)):
+                    a = math.radians(rot) + 2 * math.pi * i / sides
+                    m = max(m, dx * math.sin(a) + dz * math.cos(a))
+                d = d + (m - d) * pyr
+            t = d / r
             if t < 1:
                 best = max(best, h * (1 - t) ** k)
         for a, b, width in self.ridges:
-            ax, az, ha, _ = self.peaks[a]
-            bx, bz, hb, _ = self.peaks[b]
+            ax, az, ha = self.peaks[a][:3]
+            bx, bz, hb = self.peaks[b][:3]
             dx, dz = bx - ax, bz - az
             ll = dx * dx + dz * dz
             u = max(0.0, min(1.0, ((wx - ax) * dx + (wz - az) * dz) / ll))
@@ -226,7 +238,7 @@ class Massif:
             if s < width:
                 hh = (ha + (hb - ha) * u) * (0.8 + 0.2 * abs(2 * u - 1))
                 best = max(best, hh * (1 - s / width) ** 1.3)
-        # Kessel um die Tribüne (Felsbänder hinten und Ringe): dort keine Gipfel, sie steigen erst dahinter auf
+        # Kessel um die Tribüne (Säulen-Wände hinten und Ringe): dort keine Gipfel, sie steigen erst dahinter auf
         b0, b1, bh = cfg["basin"]
         rho, phi = self.polar(x, z)
         w = (1 - smoothstep(math.radians(bh) - 0.12, math.radians(bh), abs(phi))) * (1 - smoothstep(self.r_back + b0, self.r_back + b1, rho))
@@ -249,7 +261,7 @@ class Massif:
             return res
         c = cfg["cliff"]
         lim = cfg["limit"]
-        # Tribüne und Grotte (Index 1, 2): die ersten shift Studs bleiben auf Rand-Höhe (dort stehen die Felsbänder),
+        # Tribüne und Grotte (Index 1, 2): die ersten shift Studs bleiben auf Rand-Höhe (dort stehen die Säulen-Wände),
         # erst dahinter steigt die Wand; Platz und Becken ohne Versatz
         sh = [c["shift"] if ci in (1, 2) else 0.0 for ci in range(len(cands))]
         base = min(rim + min(c["cap"], self._profile(max(0.0, d - sh[ci]), c["jump"], c["falloff"], c["slope"]))
@@ -262,7 +274,7 @@ class Massif:
         h += (fbm(x / n["scale"], z / n["scale"], self.seed, 4) * n["amp"]
               + fbm(x / n["fineScale"], z / n["fineScale"], self.seed + 101, 2) * n["fineAmp"]) * wgt
         h = min(h, limit)
-        # Felsbänder: Höhe auf Stufen ziehen (flache Absätze, steile Bänder)
+        # Terrassen im Höhenfeld (terrace.mix, aus): Höhe auf Stufen ziehen (flache Absätze, steile Bänder)
         tr = cfg["terrace"]
         step = tr["step"]
         t = h / step
@@ -271,7 +283,7 @@ class Massif:
         snow = cfg["snowLine"][0]
         mix = tr["mix"] * (1 - smoothstep(snow - 20, snow + 40, h)) * smoothstep(0.0, 10.0, dmin)
         h = h + (ht - h) * mix
-        # Unter den Felsbändern (hinten, Ringe) bleibt das Gelände am Fuss der Wand, dahinter die Terrasse
+        # Unter den Säulen-Wänden (hinten, Ringe) bleibt das Gelände am Fuss der Wand, dahinter die Terrasse
         rho, phi = self.polar(x, z)
         h = min(h, self.wall_cap(rho, phi))
         h = max(h, min(self.plateau(rho, phi), limit + 40))
@@ -311,7 +323,7 @@ class Massif:
         geglättet (smooth { radius, passes }): jeder Fels-Punkt wird mit seinen Fels-Nachbarn gemittelt
         (Dreiecks-Gewichte radius + 1 - |k|, erst entlang x, dann entlang z), freie Punkte bleiben. So laufen
         Kanten, die schräg zum Raster liegen, als ruhige Hänge statt als Zacken; senkrechte Wände geben die
-        Felsbänder (strata_blocks)."""
+        Säulen-Wände (rock_shapes)."""
         if self._grid is not None:
             return self._grid
         xs, zs = self.grid()
@@ -434,17 +446,7 @@ class Massif:
             out.append((x, y, z))
         return out
 
-    # -- Felsbänder (Terrain:FillBlock): senkrechte Wand um die Tribüne und am Fuss neben dem Platz
-    def band_edges(self):
-        st = self.cfg["strata"]
-        out = [-4.0]
-        i = 0
-        while out[-1] < 420:
-            t = st["thickness"]
-            out.append(out[-1] + t[0] + (t[1] - t[0]) * hash01(i, 3, self.seed + 211))
-            i += 1
-        return out
-
+    # -- Felsen (Terrain): Säulen-Wände um die Tribüne und Findlinge neben dem Platz
     def _paths(self):
         """Wand-Linien: (Punkte [(x, z)], Höhen, Sockel, Art). Blick der Wand = links der Laufrichtung."""
         T = self.T
@@ -477,11 +479,11 @@ class Massif:
             if d > 0:
                 pts, hs = pts[::-1], hs[::-1]
             paths.append((pts, hs, -4.0, "side"))
-        # weitere Ringe weiter oben (gewellt, Enden flacher)
+        # weitere Wände weiter oben (Ringe, gewellt, Enden flacher)
         for ri, (dist, height, half, wave) in enumerate(st.get("rings") or []):
             half = math.radians(half)
             r0 = self.r_back + dist
-            n = max(2, int(math.ceil(2 * half * r0 / (st["column"] * 1.3))))
+            n = max(2, int(math.ceil(2 * half * r0 / st["column"])))
             pts, hs = [], []
             for i in range(n + 1):
                 a = -half + 2 * half * i / n
@@ -491,168 +493,242 @@ class Massif:
             paths.append((pts, hs, None, "ring"))
         # neben dem Platz: Linie wing (gespiegelt), Wand schaut nach Süden
         for d in (-1, 1):
-            pts, hs = [], []
-            for w in self.wing:
-                pts.append((d * w[0], w[1]))
-                hs.append(w[2])
-            # unterteilen
-            fine_p, fine_h = [], []
-            for i in range(len(pts) - 1):
-                (x0, z0), (x1, z1) = pts[i], pts[i + 1]
-                ln = math.hypot(x1 - x0, z1 - z0)
-                k = max(1, int(math.ceil(ln / st["column"])))
-                for j in range(k):
-                    t = j / k
-                    fine_p.append((x0 + (x1 - x0) * t, z0 + (z1 - z0) * t))
-                    fine_h.append(hs[i] + (hs[i + 1] - hs[i]) * t)
-            fine_p.append(pts[-1])
-            fine_h.append(hs[-1])
+            pts = [(d * w[0], w[1]) for w in self.wing]
+            hs = [w[2] for w in self.wing]
             if d < 0:
-                fine_p, fine_h = fine_p[::-1], fine_h[::-1]
-            paths.append((fine_p, fine_h, -4.0, "wing"))
+                pts, hs = pts[::-1], hs[::-1]
+            paths.append((pts, hs, -4.0, "wing"))
         return paths
 
     def cut_faces(self):
-        """Glatte Fels-Flächen hinter der obersten Stufe: [(Winkel, Breite, Bänder)]."""
+        """Glatte Fels-Flächen hinter der obersten Stufe: [(Winkel, Breite, Höhe über der obersten Stufe)]."""
         out = []
         row = self.T["slots"][-1]
-        for a, b, w, nb in self.cfg["strata"]["cutFaces"]:
-            out.append(((row[int(a)]["angle"] + row[int(b)]["angle"]) / 2, w, int(nb)))
+        for a, b, w, hh in self.cfg["strata"]["cutFaces"]:
+            out.append(((row[int(a)]["angle"] + row[int(b)]["angle"]) / 2, w, hh))
         return out
 
-    def strata_blocks(self):
-        """Blöcke der Felsbänder: [(CFrame, Grösse, Rolle)] (lokal). Terrain:FillBlock in Luau."""
+    def _normal(self, kind, x, z, tx, tz):
+        """Richtung in den Fels (weg vom freien Bereich) an einem Punkt der Wand-Linie."""
+        nx, nz = tz, -tx
+        if kind == "wing":
+            if nz > 0:
+                nx, nz = -nx, -nz
+        elif kind in ("back", "ring"):
+            rr = math.hypot(x - self.cx, z - self.cz)
+            nx, nz = (x - self.cx) / rr, (z - self.cz) / rr
+        else:
+            _, phi_t = self.polar(x + nx * 6, z + nz * 6)
+            if abs(phi_t) < self.theta:
+                nx, nz = -nx, -nz
+        return nx, nz
+
+    @staticmethod
+    def _along(pts, s):
+        """Punkt auf der Linie pts bei Bogenlänge s: (x, z, tx, tz, Abschnitt, Anteil)."""
+        for i in range(len(pts) - 1):
+            (x0, z0), (x1, z1) = pts[i], pts[i + 1]
+            ln = math.hypot(x1 - x0, z1 - z0)
+            if s <= ln or i == len(pts) - 2:
+                t = max(0.0, min(1.0, s / ln)) if ln > 1e-9 else 0.0
+                return x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, (x1 - x0) / max(ln, 1e-9), (z1 - z0) / max(ln, 1e-9), i, t
+            s -= ln
+        return pts[-1][0], pts[-1][1], 1.0, 0.0, len(pts) - 2, 1.0
+
+    def terrace_falls(self):
+        """Fälle über die Ring-Wände: [(Winkel, Ring, Breite, x, z, Richtung n, Oberkante, Fuss)]. Oberkante = Terrasse
+        hinter der Wand (dort tritt das Wasser aus), Fuss = Gelände vor der Wand."""
         st = self.cfg["strata"]
-        edges = self.band_edges()
-        cuts = self.cut_faces()
-        self.strata_ledges = []
-        gw = self.grotto[0] + 2
         out = []
-        top4 = self.tops[-1]
-        for pi, (pts, hs, base, kind) in enumerate(self._paths()):
-            for i in range(len(pts) - 1):
-                (x0, z0), (x1, z1) = pts[i], pts[i + 1]
-                seg = math.hypot(x1 - x0, z1 - z0)
-                if seg < 0.5:
-                    continue
-                tx, tz = (x1 - x0) / seg, (z1 - z0) / seg
-                nx, nz = tz, -tx  # nach hinten (weg vom freien Bereich), Wand schaut nach -n
-                mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
-                if kind == "wing":
-                    if nz > 0:
-                        nx, nz = -nx, -nz
-                elif kind in ("back", "ring"):
-                    rr = math.hypot(mx - self.cx, mz - self.cz)
-                    nx, nz = (mx - self.cx) / rr, (mz - self.cz) / rr
-                else:
-                    # Seite: weg von der Tribüne
-                    _, phi_t = self.polar(mx + nx * 6, mz + nz * 6)
-                    if abs(phi_t) < self.theta:
-                        nx, nz = -nx, -nz
-                height = (hs[i] + hs[i + 1]) / 2
-                rho, phi = self.polar(mx, mz)
-                lat = abs(rho * math.sin(phi))
-                cut = None
-                if kind == "back":
-                    for ca, cw, nb in cuts:
-                        if abs(phi - ca) * rho < cw / 2:
-                            cut = nb
-                in_grotto = kind == "back" and lat < gw / 2 + 4
-                if kind == "wing" and any(abs(mx - f[0]) < f[2] + 4 for f in self.falls):
-                    cut = 99  # hinter dem Fall: glatte Wand ohne Rücksprung
-                yaw = math.atan2(-nx, -nz)
-                cid = pi * 1000 + i
-                sb = 0.0
-                y_base = base
-                if kind == "back":
-                    y_base = top4 - 1
-                elif kind == "ring":
-                    # Sockel: Höhenfeld vor dem Ring (die Bänder stehen auf dem Hang)
-                    y_base = self.height(mx - nx * 4, mz - nz * 4)[0] - 6
-                b0 = 0
-                while edges[b0 + 1] <= y_base + 0.5:
-                    b0 += 1
-                j = 0
-                bi = b0
-                carry = None  # Unterkante eines zu dünnen untersten Stücks (geht ins nächste Band)
-                h_col = height + (hash01(cid, 1, self.seed) - 0.5) * 2 * st["jitter"][1]
-                while bi < len(edges) - 1:
-                    y0 = max(edges[bi], y_base) if carry is None else carry
-                    y1 = min(edges[bi + 1], h_col)
-                    if y1 - y0 < 2.0:
-                        if j == 0 and carry is None and edges[bi + 1] < h_col:
-                            carry = y0
-                            bi += 1
-                            continue
-                        break
-                    carry = None
-                    flat = cut is not None and j < cut
-                    if j > 0 and not flat:
-                        add = st["setback"][0] + (st["setback"][1] - st["setback"][0]) * hash01(bi, 5, self.seed + 3)
-                        if hash01(pi, 20 + bi, self.seed) < st["ledge"][0]:
-                            add += st["ledge"][1]
-                            # breiter Absatz: Platz für einen Baum
-                            if kind in ("back", "ring", "wing") and y0 > 40:
-                                lx = mx + nx * (sb + add / 2)
-                                lz = mz + nz * (sb + add / 2)
-                                self.strata_ledges.append((lx, y0, lz, add))
-                        if hash01(pi, 60 + bi, self.seed) < st["overhang"][0] and y0 > self.tier_top(rho) + 10:
-                            add = -st["overhang"][1]
-                        sb += add
-                    jf = 0.0 if flat else (hash01(cid, 30 + j, self.seed) - 0.5) * 2 * st["jitter"][0]
-                    front = max(0.0, sb + jf) if j == 0 else sb + jf
-                    if in_grotto and y0 < top4 + 30 + 10:
-                        bi += 1
-                        j += 1
-                        continue
-                    dep = st["depth"]
-                    if kind == "wing":
-                        dep = self._clip_depth(mx, mz, tx, tz, nx, nz, seg, front, dep)
-                        if dep < 2:
-                            bi += 1
-                            j += 1
-                            continue
-                    cxp = mx + nx * (front + dep / 2)
-                    czp = mz + nz * (front + dep / 2)
-                    yj = 0.0 if flat else math.radians((hash01(cid, 40 + j, self.seed) - 0.5) * 2 * st["jitter"][1])
-                    rl = 0.0 if flat else math.radians((hash01(cid, 50 + j, self.seed) - 0.5) * 2 * st["jitter"][2])
-                    cf = CF.new(cxp, (y0 + y1) / 2, czp) * CF.angles(0, yaw + yj, 0) * CF.angles(0, 0, rl)
-                    role = "band" if bi % 3 == 1 else ("scree" if bi % 5 == 3 else "cliff")
-                    out.append((cf, (seg + 3.0, y1 - y0, dep), role))
-                    bi += 1
-                    j += 1
+        for fa, ri, w in self.cfg["falls"].get("terrace") or []:
+            ri = int(ri) - 1
+            a = math.radians(fa)
+            r, hh = self.ring_rh(ri, a)
+            nx, nz = math.sin(a), -math.cos(a)
+            x, z = self.cx + nx * r, self.cz + nz * r
+            top = hh - st["plateau"][2] - 1.5
+            foot = self.height(x - nx * 8, z - nz * 8)[0]
+            out.append((a, ri, w, x, z, nx, nz, top, foot))
         return out
 
-    def _clip_depth(self, mx, mz, tx, tz, nx, nz, seg, front, dep):
-        """Tiefe eines Blocks so kürzen, dass er nicht in die Tribüne ragt (Ecken und Mitte geprüft)."""
-        while dep >= 2:
-            ok = True
-            for u in (-0.5, 0.0, 0.5):
-                for v in (front, front + dep / 2, front + dep):
-                    x = mx + tx * (seg + 3) * u + nx * v
-                    z = mz + tz * (seg + 3) * u + nz * v
-                    rho, phi = self.polar(x, z)
-                    if abs(phi) < self.theta + 2.5 / max(rho, 1) and rho < self.r_out + 4:
-                        ok = False
-            if ok:
-                return dep
-            dep -= 4
-        return 0
+    def rock_shapes(self):
+        """Felsen als Terrain: [(Form, CFrame, Grösse, Rolle)] (lokal). Form Block (FillBlock), Ball (FillBall,
+        Grösse = Durchmesser) oder Cylinder (FillCylinder, Achse = Y des CFrame, Grösse (Durchmesser, Höhe,
+        Durchmesser)). Hinten, an den Seiten und in den Ringen: senkrechte Säulen mit runder Kuppe (Breite, Vorsprung
+        und Höhe je Säule verschieden), dahinter eine Füllung bis zur Terrasse. Neben dem Platz: Findlinge
+        (gestapelte Kugeln) vor Felsklippen, hinter den Fällen eine glatte Wand, aussen verstreute Findlinge auf dem
+        Hang."""
+        bo = self.cfg["boulders"]
+        cuts = self.cut_faces()
+        tfalls = self.terrace_falls()
+        self.strata_ledges = []
+        top4 = self.tops[-1]
+        seed = self.seed
+        out = []
+        for pi, (pts, hs, base, kind) in enumerate(self._paths()):
+            total = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
+            self._pillar_row(out, pi, pts, hs, base, kind, total, cuts, tfalls)
+            if kind == "wing":
+                self._boulder_line(out, pi, pts, hs, total)
+        # Glatte Fels-Flächen (Stollen, Ausgrabung): Platte vor den Säulen
+        for ca, cw, ch in cuts:
+            rc = self.r_back + 0.2 + 3.0
+            x, z = self.cx + math.sin(ca) * rc, self.cz - math.cos(ca) * rc
+            out.append(("Block", CF.new(x, (top4 - 1 + top4 + ch) / 2, z) * CF.angles(0, math.atan2(-math.sin(ca), math.cos(ca)), 0),
+                        (cw, ch + 1, 6.0), "cliff"))
+        # Findlinge aussen auf dem Hang (flach auslaufend)
+        sc_ = bo["scatter"]
+        for d in (-1, 1):
+            for k in range(int(sc_["count"])):
+                h1, h2, h3 = (hash01(k, 7 + q + (3 if d > 0 else 0), seed + 600) for q in range(3))
+                ax = sc_["x"][0] + (sc_["x"][1] - sc_["x"][0]) * h1
+                x = d * ax
+                z = self.edge_z(x) - 8 - sc_["depth"] * h2
+                h, free = self.height(x, z)
+                if free:
+                    continue
+                f = (ax - sc_["x"][0]) / (sc_["x"][1] - sc_["x"][0])
+                r = (bo["radius"][1] + (bo["radius"][0] - bo["radius"][1]) * f) * (0.7 + 0.6 * h3)
+                r = self._ball_room(x, z, r)
+                if r < 3:
+                    continue
+                out.append(("Ball", CF.new(x, h - r * 0.35, z), (2 * r, 2 * r, 2 * r), "boulder"))
+        return out
+
+    def _pillar_row(self, out, pi, pts, hs, base, kind, total, cuts, tfalls):
+        """Säulen entlang einer Wand-Linie (Zylinder, Kuppe, Füllung dahinter). Linie wing: Felsklippen hinter den
+        Findlingen (um boulders.cliffBack zurück, Krone + cliffRise), nicht hinter den Fällen und nicht in der
+        Tribüne."""
+        st = self.cfg["strata"]
+        pc = st["pillars"]
+        bo = self.cfg["boulders"]
+        gw = self.grotto[0] + 2
+        top4 = self.tops[-1]
+        seed = self.seed
+        ri = pi - 3
+        sc = pc["ringScale"] if kind == "ring" else 1.0
+        s, k = 0.0, 0
+        while s < total - 1.0:
+            h1, h2, h3, h4 = (hash01(pi, 4 * k + q, seed + 500) for q in range(4))
+            dia = (pc["width"][0] + (pc["width"][1] - pc["width"][0]) * h1) * sc
+            r = dia / 2
+            x, z, tx, tz, i, t = self._along(pts, min(total, s + r))
+            nx, nz = self._normal(kind, x, z, tx, tz)
+            crown = hs[i] + (hs[i + 1] - hs[i]) * t + (h3 - 0.5) * 2 * pc["vary"] + fbm(s / 45, pi * 3.7, seed + 401, 2) * pc["wave"]
+            off = pc["offset"][0] + (pc["offset"][1] - pc["offset"][0]) * h2
+            rho, phi = self.polar(x, z)
+            lat = abs(rho * math.sin(phi))
+            y_base = base
+            dep = st["depth"]
+            fill_top = None
+            skip = False
+            if kind == "back":
+                y_base = top4 - 1
+                for ca, cw, ch in cuts:
+                    if abs(phi - ca) * rho < cw / 2 + r:
+                        off = 2.0
+                        crown = max(crown, top4 + ch + r * 0.6)
+                if lat < gw / 2 + r:
+                    # Grotte: Säulen erst über dem Sturz, Füllung über die ganze Tiefe der Grotte
+                    y_base = top4 + st["lintel"]
+                    crown = max(crown, y_base + dia + 2)
+                    dep = self.cfg["grotto"][1] + 6
+            elif kind == "ring":
+                y_base = self.height(x - nx * 4, z - nz * 4)[0] - 6
+                for fa, fri, fw, *rest in tfalls:
+                    if fri == ri and abs(phi - fa) * rho < fw / 2 + r:
+                        # Kerbe für den Fall: Säule bündig, Kuppe auf Höhe der Terrasse dahinter
+                        off = 0.0
+                        crown = rest[4] - 0.5
+                        fill_top = crown - 1.0
+            elif kind == "wing":
+                off += bo["cliffBack"]
+                crown += bo["cliffRise"]
+                if any(abs(x - f[0]) < f[2] / 2 + 6 + r for f in self.falls):
+                    skip = True
+                elif self._ball_room(x + nx * (r + off), z + nz * (r + off), r) < r:
+                    skip = True
+            if not skip:
+                cx_, cz_ = x + nx * (r + off), z + nz * (r + off)
+                role = "band" if h4 < pc["bandShare"] else "cliff"
+                y_ball = crown - r
+                if y_ball > y_base + 1.0:
+                    out.append(("Cylinder", CF.new(cx_, (y_base + y_ball) / 2, cz_), (dia, y_ball - y_base, dia), role))
+                out.append(("Ball", CF.new(cx_, max(y_ball, y_base + r * 0.5), cz_), (dia, dia, dia), role))
+                # Füllung dahinter (bis zur Tiefe der Wand), etwas unter der Kuppe
+                ln = dep - (r + off)
+                ftop = fill_top if fill_top is not None else crown - r * pc["fill"]
+                if ln > 2 and ftop > y_base + 2:
+                    yaw = math.atan2(-nx, -nz)
+                    mid = r + off + ln / 2
+                    out.append(("Block", CF.new(x + nx * mid, (y_base + ftop) / 2, z + nz * mid) * CF.angles(0, yaw, 0),
+                                (dia * 0.92, ftop - y_base, ln), "cliff"))
+                # Platz für Bäume auf der Terrasse hinter der Wand
+                if kind in ("back", "ring") and h2 < st["trees"]["share"]:
+                    dd = st["depth"] + 6 + 14 * h3
+                    self.strata_ledges.append((x + nx * dd, z + nz * dd))
+            s += dia * (1 - pc["overlap"])
+            k += 1
+
+    def _ball_room(self, x, z, r):
+        """Radius so kürzen, dass ein Findling nicht in die Tribüne, in ein Becken oder auf den Platz ragt."""
+        cands = self.free_dist(x, z)
+        ds = min(cands[1][0], min((c[0] for c in cands[3:]), default=1e9))
+        dp = self.edge_z(x) - z if abs(x) <= self.hw + 4 else 1e9
+        return min(r, ds - 2.0, dp + r * 0.3 if dp < 1e8 else 1e9)
+
+    def _boulder_line(self, out, pi, pts, hs, total):
+        """Findlinge entlang der Linie wing (gestapelt bis zur Höhe der Linie), hinter den Fällen glatte Wand."""
+        bo = self.cfg["boulders"]
+        seed = self.seed
+        st = self.cfg["strata"]
+        for fx, fz, w, top in self.falls:
+            if (fx < 0) != (pts[0][0] < 0):
+                continue
+            out.append(("Block", CF.new(fx, (top - 4) / 2 + 0.5, fz - st["depth"] / 2), (w + 10, top + 3, st["depth"]), "cliff"))
+        s, k = 0.0, 0
+        while s < total - 1.0:
+            h1, h2, h3 = (hash01(pi, 3 * k + q, seed + 700) for q in range(3))
+            x, z, tx, tz, i, t = self._along(pts, s)
+            hgt = hs[i] + (hs[i + 1] - hs[i]) * t
+            R = max(bo["radius"][0], min(bo["radius"][1], hgt * 0.45)) * (0.8 + 0.4 * h1)
+            step = R * bo["spacing"]
+            if any(abs(x - f[0]) < f[2] / 2 + 6 + R * 0.4 for f in self.falls):
+                s += step
+                k += 1
+                continue
+            nx, nz = self._normal("wing", x, z, tx, tz)
+            y_top, back = self.gy - 2.0, 0.0
+            j = 0
+            while y_top < hgt - 4 and j < 3:
+                r = R * 0.74 ** j
+                if j > 0:
+                    back += r * (0.55 + 0.3 * h2)
+                bx, bz = x + nx * (r + back), z + nz * (r + back)
+                r2 = self._ball_room(bx, bz, r)
+                if r2 < 3:
+                    break
+                cy = y_top + r2 * 0.5
+                out.append(("Ball", CF.new(bx, cy, bz), (2 * r2, 2 * r2, 2 * r2), "boulder" if (j + k) % 4 else "scree"))
+                y_top = cy + r2
+                j += 1
+            s += step * (0.85 + 0.3 * h3)
+            k += 1
 
     def ring_rh(self, ri, a):
-        """Ring ri der Felsbänder beim Winkel a: (Radius, Höhe der Oberkante)."""
+        """Ring ri der Felswände beim Winkel a: (Radius, Höhe der Oberkante)."""
         st = self.cfg["strata"]
         dist, height, half, wave = st["rings"][ri]
         half = math.radians(half)
         r = self.r_back + dist + fbm(a * 3.1 + ri * 5, ri * 1.7, self.seed + 333, 2) * wave
         e = min(1.0, abs(a) / half)
         k = 1 - smoothstep(1 - st["taper"], 1.0, e) * 0.55
-        return r, height * k + fbm(a * 7 + ri, 3.3, self.seed + 334, 2) * st["ringNoise"]
+        return r, height * k
 
     def wall_cap(self, rho, phi):
-        """Höchste Gelände-Höhe unter den Felsbändern hinten und in den Ringen (0 <= Abstand hinter der Wand <
-        strata.depth): Fuss der Wand + 2, so liegt das Gelände dort ganz im untersten Band (keine Zacken zwischen
-        den Bändern). Fuss hinten = oberste Stufe - 1, Ring = Höhe 4 vor dem Ring - 6 (wie strata_blocks)."""
+        """Höchste Gelände-Höhe unter den Säulen-Wänden hinten und in den Ringen (0 <= Abstand hinter der Wand <
+        strata.depth): Fuss der Wand + 2, so steht die Wand auf dem Gelände davor. Fuss hinten = oberste Stufe - 1,
+        Ring = Höhe 4 vor dem Ring - 6 (wie rock_shapes)."""
         st = self.cfg["strata"]
         dep = st["depth"]
         cap = 1e9
@@ -668,10 +744,10 @@ class Massif:
         return cap
 
     def plateau(self, rho, phi):
-        """Absatz hinter jeder Wand der Felsbänder: das Gelände liegt dort auf Höhe der Oberkante (Terrasse),
-        dahinter fällt es mit plateau.fall ab, bis das Massiv wieder höher ist. Ergibt Fels-Stufen statt Mauern."""
+        """Terrasse hinter jeder Säulen-Wand: das Gelände liegt dort drop unter der Oberkante (die Kuppen schauen
+        heraus), dahinter fällt es mit plateau.fall ab, bis das Massiv wieder höher ist. Ergibt gestufte Absätze."""
         st = self.cfg["strata"]
-        pw, fall = st["plateau"]
+        pw, fall, drop = st["plateau"]
         best = -1e9
         walls = [(self.r_back + 0.2, self.tops[-1] + st["backHeight"], self.theta)]
         for ri, ring in enumerate(st.get("rings") or []):
@@ -684,16 +760,21 @@ class Massif:
             w = 1 - smoothstep(half - 0.05, half + 0.02, abs(phi))
             if w <= 0:
                 continue
-            y = hh - 1.5 - max(0.0, d - pw) * fall
+            y = hh - drop - 1.5 - max(0.0, d - pw) * fall
             best = max(best, self.gy + (y - self.gy) * w)
         return best
 
     def strata_tree_spots(self):
-        """Bäume auf breiten Absätzen der Felsbänder (nach strata_blocks)."""
+        """Bäume auf den Terrassen hinter den Säulen-Wänden (nach rock_shapes)."""
         tc = self.cfg["strata"]["trees"]
         snow = self.cfg["snowLine"][0]
-        cands = sorted(((hash01(int(x), int(z), 97), x, y, z) for x, y, z, w in getattr(self, "strata_ledges", [])
-                        if y < snow - 30 and not self.height(x, z)[1]))
+        cands = []
+        for x, z in getattr(self, "strata_ledges", []):
+            y, free = self.height(x, z)
+            if free or y > snow - 30:
+                continue
+            cands.append((hash01(int(x), int(z), 97), x, y, z))
+        cands.sort()
         out = []
         for _, x, y, z in cands:
             if len(out) >= tc["count"]:

@@ -9,35 +9,39 @@
 	Höhenfeld h(x, z) (lokal, +X Osten, -Z Norden):
 	  1. Felswand: Abstand d zum freien Bereich (Platz, Vorplatz und Tribüne, Grotte, Becken), steiles Profil
 	     jump × (1 - e^(-d / falloff)) + slope × d ab der Rand-Höhe, oben begrenzt auf cliff.cap.
-	  2. Gipfel und Grate (peaks, ridges) mit verbogenem Raster (warp), Form (1 - t)^peakShape, im Kessel um die
-	     Tribüne (basin) ausgeblendet.
-	  3. Rauschen, Begrenzung nahe am Rand (limit), Felsbänder (terrace), unter den Felsbändern am Fuss der Wand
-	     (wallCap), Terrassen dahinter (plateau), Rinnen der Fälle (gully), an den Enden ausgeblendet (fade).
+	  2. Gipfel und Grate (peaks, ridges) mit verbogenem Raster (warp), Form (1 - t)^peakShape; Gipfel mit Seiten >= 3
+	     als Pyramide (Abstand als Vieleck, Grate an den Ecken), im Kessel um die Tribüne (basin) ausgeblendet.
+	  3. Rauschen, Begrenzung nahe am Rand (limit), unter den Säulen-Wänden am Fuss der Wand (wallCap), Terrassen
+	     dahinter (plateau), Rinnen der Fälle (gully), an den Enden ausgeblendet (fade).
 	Raster: Zellen von `cell` Studs (wie Python), Höhen geglättet (heights, smooth), je Zelle 2 Dreiecke (Diagonale
 	entlang des kleineren Höhen-Unterschieds), Material je Zelle nach mittlerer Neigung und Höhe (cap, ledge, scree,
 	band, cliff).
-	Landschafts-Polish 09.12.2026: ruhiges Höhenfeld (wenig Rauschen, geglättet), gestaffelte Gipfel, durchgehende
-	Felsbänder (Absatz und Überhang je Wand und Band, ohne Zufalls-Versatz), Gelände unter den Bändern am Fuss.
+	Neubau nach Referenzbild 09.12.2026: Pyramiden-Hauptgipfel 480 hinter der Tribünen-Achse, Felswand aus runden
+	Säulen (Krone etwa 100), zwei Terrassen-Wände dahinter mit schmalen Fällen, Findlinge und Felsklippen an den Seiten.
 
 	Bau (Massif.build):
 	  Terrain     Workspace.Terrain:ReadVoxels/WriteVoxels in Blöcken (blockVoxels³, Voxel 4 Studs). Je Voxel-Spalte
 	              Höhe aus der Dreiecks-Ebene der Zelle (gleiche Fläche wie die Python-Dreiecke), Material des
 	              Dreiecks. Freie Spalten (Platz, Tribüne, Grotte, Becken) und Zellen ohne Fels bleiben unverändert.
-	  Felsbänder  Terrain:FillBlock je Block (Säulen × Bänder, Rücksprünge, Absätze, Überhänge), danach.
-	  Bäume       auf flachen Stellen des Höhenfelds (massif.trees) und auf breiten Absätzen der Bänder
+	  Felsen      danach Terrain:FillCylinder/FillBall/FillBlock (rockShapes): Säulen mit Kuppe und Füllung hinten,
+	              an den Seiten, in den Ringen und hinter den Findlingen; Findlinge (FillBall) neben dem Platz.
+	  Bäume       auf flachen Stellen des Höhenfelds (massif.trees) und auf den Terrassen hinter den Säulen-Wänden
 	              (strata.trees), Arten des Zeitalters, Detail "mid", Teile "MassifTree_<Art>" / "LedgeTree_<Art>".
-	  Fälle       Wasser (Glass) oder Lava (Neon) als Teile, Eis als Terrain (Ice); Becken davor, Schaum, Gischt.
+	  Fälle       Wasser (Glass) oder Lava (Neon) als Teile, Eis als Terrain (Ice); Becken davor, Schaum, Gischt;
+	              schmale Fälle über die Ring-Wände (falls.terrace, je 3 Teile).
 	Teile (Bäume, Fälle) zählen im Backdrop-Budget, Terrain nicht. Spieler betreten das Massiv nicht (Kulisse).
 	STUDIO-TEST: Bauzeit je Zeitalter (Voxel-Blöcke), Kanten an Tribüne und Platz, Prüfwerte unten.
-	Prüfwerte Python (massif.py, Stand 09.12.2026 Landschafts-Polish, gleich in allen Zeitaltern; Massif.selfTest gibt
-	sie im Studio aus):
-	  h(0,-400) = 166.773   h(-150,-300) = 128.500   h(200,-250) = 50.234   h(0,-330) = 50.500 frei
-	  h(-300,-200) = 52.768   Raster 151 × 85 (cell 8)   Dreiecke 20436, davon ledge 8440
-	  geglättet H[26][51] = 130.241   H[31][101] = 162.452   H[40][76] = 154.467
-	  strata 514   block1 = -194.15 63.58 -240.01 | 18.82 25.15 32.00 | scree
-	               block2 = -197.23 86.65 -244.17 | 18.82 20.99 32.00 | band
-	               block3 = -199.69 106.24 -247.49 | 18.82 18.18 32.00 | cliff
-	  trees 18 (erster -285.33 147.97 -643.67)   ledgeTrees 5 (erster -318.69 138.68 -274.36)
+	Prüfwerte Python (massif.py, Stand 09.12.2026 Neubau nach Referenzbild, gleich in allen Zeitaltern;
+	Massif.selfTest gibt sie im Studio aus):
+	  h(0,-400) = 124.500   h(-150,-300) = 94.500   h(200,-250) = 50.234   h(0,-330) = 50.500 frei
+	  h(-300,-200) = 30.220   Raster 151 × 95 (cell 8)   Dreiecke 23436, davon ledge 9964
+	  geglättet H[26][51] = 92.424   H[31][101] = 119.370   H[40][76] = 124.211
+	  rocks 513   rock1 = Cylinder -192.77 74.33 -243.24 | 21.57 46.66 21.57 | cliff
+	              rock2 = Ball -192.77 97.66 -243.24 | 21.57 21.57 21.57 | cliff
+	              rock3 = Block -196.36 78.10 -248.19 | 19.84 54.20 12.22 | cliff
+	              rockLast = Ball 262.92 38.66 -177.04 | 36.23 | boulder
+	  terraceFall1 = -129.61 -401.93 | 162.50 123.91
+	  trees 12 (erster -258.67 70.21 -238.33)   ledgeTrees 10 (erster -182.58 162.50 -435.37)
 	Ändern sich Tribüne (Map.getLayout) oder Land.massif, ändern sich die Werte: neu rechnen mit massif.py.
 ]]
 
@@ -296,8 +300,22 @@ function Massif.mountains(M: any, x: number, z: number): number
 	local wz = z + fbm(x / w.scale + 9.3, z / w.scale - 4.1, M.seed + 13, 3) * w.amp
 	local best = 0
 	local k = cfg.peakShape
+	local pyr = cfg.pyramid
 	for _, p in M.peaks do
-		local t = hypot(wx - p[1], wz - p[2]) / p[4]
+		local dx, dz = wx - p[1], wz - p[2]
+		local d = hypot(dx, dz)
+		local sides = p[5]
+		if sides >= 3 then
+			-- Pyramide: Abstand als Vieleck (sides Flächen, Richtung rot + 360/sides × i ab Süden, + nach Osten);
+			-- die Ecken laufen als Grate weiter ins Tal
+			local m = 0
+			for i = 0, sides - 1 do
+				local a = math.rad(p[6]) + 2 * math.pi * i / sides
+				m = math.max(m, dx * math.sin(a) + dz * math.cos(a))
+			end
+			d = d + (m - d) * pyr
+		end
+		local t = d / p[4]
 		if t < 1 then
 			best = math.max(best, p[3] * (1 - t) ^ k)
 		end
@@ -316,7 +334,7 @@ function Massif.mountains(M: any, x: number, z: number): number
 			best = math.max(best, hh * (1 - s / width) ^ 1.3)
 		end
 	end
-	-- Kessel um die Tribüne (Felsbänder hinten und Ringe): dort keine Gipfel, sie steigen erst dahinter auf
+	-- Kessel um die Tribüne (Säulen-Wände und Terrassen): dort keine Gipfel, sie steigen erst dahinter auf
 	local basin = cfg.basin
 	local rho, phi = M:polar(x, z)
 	local w = (1 - smoothstep(math.rad(basin[3]) - 0.12, math.rad(basin[3]), math.abs(phi)))
@@ -324,7 +342,7 @@ function Massif.mountains(M: any, x: number, z: number): number
 	return best * (1 - w)
 end
 
---- Ring ri (ab 0) der Felsbänder beim Winkel a: (Radius, Höhe der Oberkante).
+--- Ring ri (ab 0) der Säulen-Wände beim Winkel a: (Radius, Höhe der Krone).
 function Massif.ringRh(M: any, ri: number, a: number): (number, number)
 	local st = M.cfg.strata
 	local ring = st.rings[ri + 1]
@@ -332,13 +350,13 @@ function Massif.ringRh(M: any, ri: number, a: number): (number, number)
 	local r = M.rBack + dist + fbm(a * 3.1 + ri * 5, ri * 1.7, M.seed + 333, 2) * wave
 	local e = math.min(1, math.abs(a) / half)
 	local k = 1 - smoothstep(1 - st.taper, 1, e) * 0.55
-	return r, height * k + fbm(a * 7 + ri, 3.3, M.seed + 334, 2) * st.ringNoise
+	return r, height * k
 end
 
 --[[
-	Höchste Gelände-Höhe unter den Felsbändern hinten und in den Ringen (0 <= Abstand hinter der Wand < strata.depth):
-	Fuss der Wand + 2, so liegt das Gelände dort ganz im untersten Band (keine Zacken zwischen den Bändern). Fuss
-	hinten = oberste Stufe - 1, Ring = Höhe 4 vor dem Ring - 6 (wie strataBlocks). Sonst 1e9.
+	Höchste Gelände-Höhe unter den Säulen-Wänden hinten und in den Ringen (0 <= Abstand hinter der Wand <
+	strata.depth): Fuss der Wand + 2, so steht die Wand auf dem Gelände davor. Fuss hinten = oberste Stufe - 1, Ring =
+	Höhe 4 vor dem Ring - 6 (wie rockShapes). Sonst 1e9.
 ]]
 function Massif.wallCap(M: any, rho: number, phi: number): number
 	local st = M.cfg.strata
@@ -362,10 +380,11 @@ function Massif.wallCap(M: any, rho: number, phi: number): number
 	return cap
 end
 
---- Terrasse hinter jeder Wand der Felsbänder (Höhe oder -1e9).
+--- Terrasse hinter jeder Säulen-Wand: drop unter der Krone (die Kuppen schauen heraus), dahinter fällt sie mit
+--- plateau.fall ab (Höhe oder -1e9).
 function Massif.plateau(M: any, rho: number, phi: number): number
 	local st = M.cfg.strata
-	local pw, fall = st.plateau[1], st.plateau[2]
+	local pw, fall, drop = st.plateau[1], st.plateau[2], st.plateau[3]
 	local best = -1e9
 	local walls = { { M.rBack + 0.2, M.tops[#M.tops] + st.backHeight, M.theta } }
 	for ri, ring in st.rings or {} do
@@ -378,7 +397,7 @@ function Massif.plateau(M: any, rho: number, phi: number): number
 		if d >= st.depth then
 			local w = 1 - smoothstep(half - 0.05, half + 0.02, math.abs(phi))
 			if w > 0 then
-				local y = hh - 1.5 - math.max(0, d - pw) * fall
+				local y = hh - drop - 1.5 - math.max(0, d - pw) * fall
 				best = math.max(best, M.gy + (y - M.gy) * w)
 			end
 		end
@@ -419,7 +438,7 @@ function Massif.height(M: any, x: number, z: number): (number, boolean)
 	local base, limit, dmin = math.huge, math.huge, math.huge
 	for i, d in ds do
 		local rim = rims[i]
-		-- Tribüne und Grotte (2, 3): die ersten shift Studs bleiben auf Rand-Höhe (dort stehen die Felsbänder)
+		-- Tribüne und Grotte (2, 3): die ersten shift Studs bleiben auf Rand-Höhe (dort stehen die Säulen-Wände)
 		local dShift = if i == 2 or i == 3 then math.max(0, d - c.shift) else d
 		base = math.min(base, rim + math.min(c.cap, profile(dShift, c.jump, c.falloff, c.slope)))
 		limit = math.min(limit, rim + profile(d, lim.jump, lim.falloff, lim.slope))
@@ -430,7 +449,7 @@ function Massif.height(M: any, x: number, z: number): (number, boolean)
 	local wgt = smoothstep(0, 26, dmin)
 	h += (fbm(x / n.scale, z / n.scale, M.seed, 4) * n.amp + fbm(x / n.fineScale, z / n.fineScale, M.seed + 101, 2) * n.fineAmp) * wgt
 	h = math.min(h, limit)
-	-- Felsbänder: Höhe auf Stufen ziehen
+	-- Terrassen im Höhenfeld (terrace.mix, aus): Höhe auf Stufen ziehen
 	local tr = cfg.terrace
 	local step = tr.step
 	local t = h / step
@@ -439,7 +458,7 @@ function Massif.height(M: any, x: number, z: number): (number, boolean)
 	local snow = cfg.snowLine[1]
 	local mix = tr.mix * (1 - smoothstep(snow - 20, snow + 40, h)) * smoothstep(0, 10, dmin)
 	h = h + (ht - h) * mix
-	-- Unter den Felsbändern (hinten, Ringe) bleibt das Gelände am Fuss der Wand, dahinter die Terrasse
+	-- Unter den Säulen-Wänden (hinten, Ringe) bleibt das Gelände am Fuss der Wand, dahinter die Terrasse
 	local rho, phi = M:polar(x, z)
 	h = math.min(h, M:wallCap(rho, phi))
 	h = math.max(h, math.min(M:plateau(rho, phi), limit + 40))
@@ -710,21 +729,8 @@ function Massif.treeSpots(M: any): { { number } }
 end
 
 ---------------------------------------------------------------------------
--- Felsbänder
+-- Felsen (Terrain): Säulen-Wände um die Tribüne, Findlinge neben dem Platz
 ---------------------------------------------------------------------------
-
---- Grenzen der Bänder (überall gleich hoch), Liste ab 1 (Python-Index bi = Luau bi + 1).
-function Massif.bandEdges(M: any): { number }
-	local st = M.cfg.strata
-	local out = { -4 }
-	local i = 0
-	while out[#out] < 420 do
-		local t = st.thickness
-		table.insert(out, out[#out] + t[1] + (t[2] - t[1]) * hash01(i, 3, M.seed + 211))
-		i += 1
-	end
-	return out
-end
 
 local function reversed(list: { any }): { any }
 	local out = {}
@@ -770,11 +776,11 @@ function Massif.paths(M: any): { any }
 		end
 		table.insert(paths, { pts = sp, hs = sh, base = -4, kind = "side" })
 	end
-	-- weitere Ringe weiter oben (gewellt, Enden flacher)
+	-- weitere Wände weiter oben (Ringe, gewellt, Enden flacher)
 	for ri, ring in st.rings or {} do
 		local half = math.rad(ring[3])
 		local r0 = M.rBack + ring[1]
-		local rn = math.max(2, math.ceil(2 * half * r0 / (st.column * 1.3)))
+		local rn = math.max(2, math.ceil(2 * half * r0 / st.column))
 		local rp, rh = {}, {}
 		for i = 0, rn do
 			local a = -half + 2 * half * i / rn
@@ -791,28 +797,15 @@ function Massif.paths(M: any): { any }
 			table.insert(wp, { d * w[1], w[2] })
 			table.insert(wh, w[3])
 		end
-		local fp, fh = {}, {}
-		for i = 1, #wp - 1 do
-			local x0, z0, x1, z1 = wp[i][1], wp[i][2], wp[i + 1][1], wp[i + 1][2]
-			local ln = hypot(x1 - x0, z1 - z0)
-			local k = math.max(1, math.ceil(ln / st.column))
-			for jj = 0, k - 1 do
-				local t = jj / k
-				table.insert(fp, { x0 + (x1 - x0) * t, z0 + (z1 - z0) * t })
-				table.insert(fh, wh[i] + (wh[i + 1] - wh[i]) * t)
-			end
-		end
-		table.insert(fp, wp[#wp])
-		table.insert(fh, wh[#wh])
 		if d < 0 then
-			fp, fh = reversed(fp), reversed(fh)
+			wp, wh = reversed(wp), reversed(wh)
 		end
-		table.insert(paths, { pts = fp, hs = fh, base = -4, kind = "wing" })
+		table.insert(paths, { pts = wp, hs = wh, base = -4, kind = "wing" })
 	end
 	return paths
 end
 
---- Glatte Fels-Flächen hinter der obersten Stufe: { { Winkel, Breite, Bänder } }.
+--- Glatte Fels-Flächen hinter der obersten Stufe: { { Winkel, Breite, Höhe über der obersten Stufe } }.
 function Massif.cutFaces(M: any): { { number } }
 	local out = {}
 	local row = M.T.slots[#M.T.slots]
@@ -822,183 +815,307 @@ function Massif.cutFaces(M: any): { { number } }
 	return out
 end
 
---- Tiefe eines Blocks so kürzen, dass er nicht in die Tribüne ragt (Ecken und Mitte geprüft).
-function Massif.clipDepth(M: any, mx: number, mz: number, tx: number, tz: number, nx: number, nz: number, seg: number, front: number, dep: number): number
-	while dep >= 2 do
-		local ok = true
-		for _, u in { -0.5, 0, 0.5 } do
-			for _, v in { front, front + dep / 2, front + dep } do
-				local x = mx + tx * (seg + 3) * u + nx * v
-				local z = mz + tz * (seg + 3) * u + nz * v
-				local rho, phi = M:polar(x, z)
-				if math.abs(phi) < M.theta + 2.5 / math.max(rho, 1) and rho < M.rOut + 4 then
-					ok = false
-				end
-			end
+--- Richtung in den Fels (weg vom freien Bereich) an einem Punkt der Wand-Linie.
+function Massif.normal(M: any, kind: string, x: number, z: number, tx: number, tz: number): (number, number)
+	local nx, nz = tz, -tx
+	if kind == "wing" then
+		if nz > 0 then
+			nx, nz = -nx, -nz
 		end
-		if ok then
-			return dep
+	elseif kind == "back" or kind == "ring" then
+		local rr = hypot(x - M.cx, z - M.cz)
+		nx, nz = (x - M.cx) / rr, (z - M.cz) / rr
+	else
+		local _, phiT = M:polar(x + nx * 6, z + nz * 6)
+		if math.abs(phiT) < M.theta then
+			nx, nz = -nx, -nz
 		end
-		dep -= 4
 	end
-	return 0
+	return nx, nz
+end
+
+--- Punkt auf der Linie pts bei Bogenlänge s: (x, z, tx, tz, Abschnitt ab 1, Anteil).
+local function along(pts: { { number } }, s: number): (number, number, number, number, number, number)
+	for ii = 1, #pts - 1 do
+		local x0, z0, x1, z1 = pts[ii][1], pts[ii][2], pts[ii + 1][1], pts[ii + 1][2]
+		local ln = hypot(x1 - x0, z1 - z0)
+		if s <= ln or ii == #pts - 1 then
+			local t = if ln > 1e-9 then math.clamp(s / ln, 0, 1) else 0
+			local l = math.max(ln, 1e-9)
+			return x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, (x1 - x0) / l, (z1 - z0) / l, ii, t
+		end
+		s -= ln
+	end
+	local last = pts[#pts]
+	return last[1], last[2], 1, 0, #pts - 1, 1
+end
+
+local function lineLength(pts: { { number } }): number
+	local total = 0
+	for ii = 1, #pts - 1 do
+		total += hypot(pts[ii + 1][1] - pts[ii][1], pts[ii + 1][2] - pts[ii][2])
+	end
+	return total
 end
 
 --[[
-	Blöcke der Felsbänder: { { cf = CFrame (lokal), size = Vector3, role } } in gleicher Reihenfolge wie Python.
-	Sammelt M.strataLedges { x, y, z, Breite } (breite Absätze, Platz für Bäume).
+	Fälle über die Ring-Wände: { { Winkel, Ring (ab 0), Breite, x, z, nx, nz, Oberkante, Fuss } }. Oberkante =
+	Terrasse hinter der Wand (dort tritt das Wasser aus), Fuss = Gelände vor der Wand.
 ]]
-function Massif.strataBlocks(M: any): { any }
-	if M.strataCache then
-		return M.strataCache
-	end
+function Massif.terraceFalls(M: any): { { number } }
 	local st = M.cfg.strata
-	local edges = M:bandEdges()
-	local nEdges = #edges
-	local cuts = M:cutFaces()
-	M.strataLedges = {}
-	local gw = M.grotto[1] + 2
 	local out = {}
-	local top4 = M.tops[#M.tops]
-	local seed = M.seed
-	for pIndex, path in M:paths() do
-		local pi = pIndex - 1
-		local pts, hs, kind = path.pts, path.hs, path.kind
-		for ii = 1, #pts - 1 do
-			local i = ii - 1
-			local x0, z0, x1, z1 = pts[ii][1], pts[ii][2], pts[ii + 1][1], pts[ii + 1][2]
-			local seg = hypot(x1 - x0, z1 - z0)
-			if seg < 0.5 then
-				continue
-			end
-			local tx, tz = (x1 - x0) / seg, (z1 - z0) / seg
-			local nx, nz = tz, -tx
-			local mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
-			if kind == "wing" then
-				if nz > 0 then
-					nx, nz = -nx, -nz
-				end
-			elseif kind == "back" or kind == "ring" then
-				local rr = hypot(mx - M.cx, mz - M.cz)
-				nx, nz = (mx - M.cx) / rr, (mz - M.cz) / rr
-			else
-				local _, phiT = M:polar(mx + nx * 6, mz + nz * 6)
-				if math.abs(phiT) < M.theta then
-					nx, nz = -nx, -nz
-				end
-			end
-			local height = (hs[ii] + hs[ii + 1]) / 2
-			local rho, phi = M:polar(mx, mz)
-			local lat = math.abs(rho * math.sin(phi))
-			local cut: number? = nil
-			if kind == "back" then
-				for _, c in cuts do
-					if math.abs(phi - c[1]) * rho < c[2] / 2 then
-						cut = c[3]
-					end
-				end
-			end
-			local inGrotto = kind == "back" and lat < gw / 2 + 4
-			if kind == "wing" then
-				for _, f in M.falls do
-					if math.abs(mx - f[1]) < f[3] + 4 then
-						cut = 99 -- hinter dem Fall: glatte Wand ohne Rücksprung
-						break
-					end
-				end
-			end
-			local yaw = math.atan2(-nx, -nz)
-			local cid = pi * 1000 + i
-			local sb = 0
-			local yBase: number = path.base or 0
-			if kind == "back" then
-				yBase = top4 - 1
-			elseif kind == "ring" then
-				-- Sockel: Höhenfeld vor dem Ring (die Bänder stehen auf dem Hang)
-				local hb = M:height(mx - nx * 4, mz - nz * 4)
-				yBase = hb - 6
-			end
-			-- bi = Python-Index (ab 0); Grenze bi = edges[bi + 1]
-			local b0 = 0
-			while edges[b0 + 2] <= yBase + 0.5 do
-				b0 += 1
-			end
-			local j = 0
-			local bi = b0
-			local hCol = height + (hash01(cid, 1, seed) - 0.5) * 2 * st.jitter[2]
-			local carry: number? = nil -- Unterkante eines zu dünnen untersten Stücks (geht ins nächste Band)
-			while bi < nEdges - 1 do
-				local y0 = if carry == nil then math.max(edges[bi + 1], yBase) else carry :: number
-				local y1 = math.min(edges[bi + 2], hCol)
-				if y1 - y0 < 2 then
-					if j == 0 and carry == nil and edges[bi + 2] < hCol then
-						carry = y0
-						bi += 1
-						continue
-					end
-					break
-				end
-				carry = nil
-				local flat = cut ~= nil and j < (cut :: number)
-				if j > 0 and not flat then
-					local add = st.setback[1] + (st.setback[2] - st.setback[1]) * hash01(bi, 5, seed + 3)
-					-- Absatz und Überhang je Wand und Band (durchgehend), nicht je Säule
-					if hash01(pi, 20 + bi, seed) < st.ledge[1] then
-						add += st.ledge[2]
-						-- breiter Absatz: Platz für einen Baum
-						if (kind == "back" or kind == "ring" or kind == "wing") and y0 > 40 then
-							table.insert(M.strataLedges, { mx + nx * (sb + add / 2), y0, mz + nz * (sb + add / 2), add })
-						end
-					end
-					if hash01(pi, 60 + bi, seed) < st.overhang[1] and y0 > M:tierTop(rho) + 10 then
-						add = -st.overhang[2]
-					end
-					sb += add
-				end
-				local jf = if flat then 0 else (hash01(cid, 30 + j, seed) - 0.5) * 2 * st.jitter[1]
-				local front = if j == 0 then math.max(0, sb + jf) else sb + jf
-				local skip = false
-				if inGrotto and y0 < top4 + 30 + 10 then
-					skip = true
-				end
-				local dep = st.depth
-				if not skip and kind == "wing" then
-					dep = M:clipDepth(mx, mz, tx, tz, nx, nz, seg, front, dep)
-					if dep < 2 then
-						skip = true
-					end
-				end
-				if not skip then
-					local cxp = mx + nx * (front + dep / 2)
-					local czp = mz + nz * (front + dep / 2)
-					local yj = if flat then 0 else math.rad((hash01(cid, 40 + j, seed) - 0.5) * 2 * st.jitter[2])
-					local rl = if flat then 0 else math.rad((hash01(cid, 50 + j, seed) - 0.5) * 2 * st.jitter[3])
-					local cf = CFrame.new(cxp, (y0 + y1) / 2, czp) * CFrame.Angles(0, yaw + yj, 0) * CFrame.Angles(0, 0, rl)
-					local role = if bi % 3 == 1 then "band" elseif bi % 5 == 3 then "scree" else "cliff"
-					table.insert(out, { cf = cf, size = Vector3.new(seg + 3, y1 - y0, dep), role = role })
-				end
-				bi += 1
-				j += 1
-			end
-		end
+	for _, tf in M.cfg.falls.terrace or {} do
+		local ri = tf[2] - 1
+		local a = math.rad(tf[1])
+		local r, hh = M:ringRh(ri, a)
+		local nx, nz = math.sin(a), -math.cos(a)
+		local x, z = M.cx + nx * r, M.cz + nz * r
+		local top = hh - st.plateau[3] - 1.5
+		local foot = M:height(x - nx * 8, z - nz * 8)
+		table.insert(out, { a, ri, tf[3], x, z, nx, nz, top, foot })
 	end
-	M.strataCache = out
 	return out
 end
 
---- Bäume auf breiten Absätzen der Felsbänder (nach strataBlocks): { { x, y, z } }.
+--- Radius so kürzen, dass ein Findling nicht in die Tribüne, in ein Becken oder auf den Platz ragt.
+function Massif.ballRoom(M: any, x: number, z: number, r: number): number
+	local ds = M:freeDist(x, z)
+	local d = ds[2]
+	for i = 4, #ds do
+		d = math.min(d, ds[i])
+	end
+	local out = math.min(r, d - 2)
+	if math.abs(x) <= M.hw + 4 then
+		out = math.min(out, M:edgeZ(x) - z + r * 0.3)
+	end
+	return out
+end
+
+local function shape(out: { any }, kind: string, cf: CFrame, size: Vector3, role: string)
+	table.insert(out, { shape = kind, cf = cf, size = size, role = role })
+end
+
+--- Findlinge entlang der Linie wing (gestapelt bis zur Höhe der Linie), hinter den Fällen glatte Wand.
+function Massif.boulderLine(M: any, out: { any }, pi: number, pts: { { number } }, hs: { number }, total: number)
+	local bo = M.cfg.boulders
+	local st = M.cfg.strata
+	local seed = M.seed
+	for _, f in M.falls do
+		local fx, fz, w, top = f[1], f[2], f[3], f[4]
+		if (fx < 0) == (pts[1][1] < 0) then
+			shape(out, "Block", CFrame.new(fx, (top - 4) / 2 + 0.5, fz - st.depth / 2), Vector3.new(w + 10, top + 3, st.depth), "cliff")
+		end
+	end
+	local s, k = 0, 0
+	while s < total - 1 do
+		local h1, h2, h3 = hash01(pi, 3 * k, seed + 700), hash01(pi, 3 * k + 1, seed + 700), hash01(pi, 3 * k + 2, seed + 700)
+		local x, z, tx, tz, ii, t = along(pts, s)
+		local hgt = hs[ii] + (hs[ii + 1] - hs[ii]) * t
+		local R = math.max(bo.radius[1], math.min(bo.radius[2], hgt * 0.45)) * (0.8 + 0.4 * h1)
+		local step = R * bo.spacing
+		local nearFall = false
+		for _, f in M.falls do
+			if math.abs(x - f[1]) < f[3] / 2 + 6 + R * 0.4 then
+				nearFall = true
+				break
+			end
+		end
+		if nearFall then
+			s += step
+			k += 1
+			continue
+		end
+		local nx, nz = M:normal("wing", x, z, tx, tz)
+		local yTop, back = M.gy - 2, 0
+		local j = 0
+		while yTop < hgt - 4 and j < 3 do
+			local r = R * 0.74 ^ j
+			if j > 0 then
+				back += r * (0.55 + 0.3 * h2)
+			end
+			local bx, bz = x + nx * (r + back), z + nz * (r + back)
+			local r2 = M:ballRoom(bx, bz, r)
+			if r2 < 3 then
+				break
+			end
+			local cy = yTop + r2 * 0.5
+			shape(out, "Ball", CFrame.new(bx, cy, bz), Vector3.new(2 * r2, 2 * r2, 2 * r2), if (j + k) % 4 ~= 0 then "boulder" else "scree")
+			yTop = cy + r2
+			j += 1
+		end
+		s += step * (0.85 + 0.3 * h3)
+		k += 1
+	end
+end
+
+--[[
+	Säulen entlang einer Wand-Linie (Zylinder, Kuppe, Füllung dahinter). Linie wing: Felsklippen hinter den Findlingen
+	(um boulders.cliffBack zurück, Krone + cliffRise), nicht hinter den Fällen und nicht in der Tribüne.
+]]
+function Massif.pillarRow(M: any, out: { any }, pi: number, path: any, total: number, cuts: { { number } }, tfalls: { { number } })
+	local st = M.cfg.strata
+	local pc = st.pillars
+	local bo = M.cfg.boulders
+	local gw = M.grotto[1] + 2
+	local top4 = M.tops[#M.tops]
+	local seed = M.seed
+	local pts, hs, kind = path.pts, path.hs, path.kind
+	local ri = pi - 3
+	local sc = if kind == "ring" then pc.ringScale else 1
+	local s, k = 0, 0
+	while s < total - 1 do
+		local h1 = hash01(pi, 4 * k, seed + 500)
+		local h2 = hash01(pi, 4 * k + 1, seed + 500)
+		local h3 = hash01(pi, 4 * k + 2, seed + 500)
+		local h4 = hash01(pi, 4 * k + 3, seed + 500)
+		local dia = (pc.width[1] + (pc.width[2] - pc.width[1]) * h1) * sc
+		local r = dia / 2
+		local x, z, tx, tz, ii, t = along(pts, math.min(total, s + r))
+		local nx, nz = M:normal(kind, x, z, tx, tz)
+		local crown = hs[ii] + (hs[ii + 1] - hs[ii]) * t + (h3 - 0.5) * 2 * pc.vary + fbm(s / 45, pi * 3.7, seed + 401, 2) * pc.wave
+		local off = pc.offset[1] + (pc.offset[2] - pc.offset[1]) * h2
+		local rho, phi = M:polar(x, z)
+		local lat = math.abs(rho * math.sin(phi))
+		local yBase: number = path.base or 0
+		local dep = st.depth
+		local fillTop: number? = nil
+		local skip = false
+		if kind == "back" then
+			yBase = top4 - 1
+			for _, c in cuts do
+				if math.abs(phi - c[1]) * rho < c[2] / 2 + r then
+					off = 2
+					crown = math.max(crown, top4 + c[3] + r * 0.6)
+				end
+			end
+			if lat < gw / 2 + r then
+				-- Grotte: Säulen erst über dem Sturz, Füllung über die ganze Tiefe der Grotte
+				yBase = top4 + st.lintel
+				crown = math.max(crown, yBase + dia + 2)
+				dep = M.cfg.grotto[2] + 6
+			end
+		elseif kind == "ring" then
+			yBase = M:height(x - nx * 4, z - nz * 4) - 6
+			for _, tf in tfalls do
+				if tf[2] == ri and math.abs(phi - tf[1]) * rho < tf[3] / 2 + r then
+					-- Kerbe für den Fall: Säule bündig, Kuppe auf Höhe der Terrasse dahinter
+					off = 0
+					crown = tf[8] - 0.5
+					fillTop = crown - 1
+				end
+			end
+		elseif kind == "wing" then
+			off += bo.cliffBack
+			crown += bo.cliffRise
+			for _, f in M.falls do
+				if math.abs(x - f[1]) < f[3] / 2 + 6 + r then
+					skip = true
+					break
+				end
+			end
+			if not skip and M:ballRoom(x + nx * (r + off), z + nz * (r + off), r) < r then
+				skip = true
+			end
+		end
+		if not skip then
+			local cx, cz = x + nx * (r + off), z + nz * (r + off)
+			local role = if h4 < pc.bandShare then "band" else "cliff"
+			local yBall = crown - r
+			if yBall > yBase + 1 then
+				shape(out, "Cylinder", CFrame.new(cx, (yBase + yBall) / 2, cz), Vector3.new(dia, yBall - yBase, dia), role)
+			end
+			shape(out, "Ball", CFrame.new(cx, math.max(yBall, yBase + r * 0.5), cz), Vector3.new(dia, dia, dia), role)
+			-- Füllung dahinter (bis zur Tiefe der Wand), etwas unter der Kuppe
+			local ln = dep - (r + off)
+			local ftop = if fillTop ~= nil then fillTop else crown - r * pc.fill
+			if ln > 2 and ftop > yBase + 2 then
+				local yaw = math.atan2(-nx, -nz)
+				local mid = r + off + ln / 2
+				shape(out, "Block", CFrame.new(x + nx * mid, (yBase + ftop) / 2, z + nz * mid) * CFrame.Angles(0, yaw, 0),
+					Vector3.new(dia * 0.92, ftop - yBase, ln), "cliff")
+			end
+			-- Platz für Bäume auf der Terrasse hinter der Wand
+			if (kind == "back" or kind == "ring") and h2 < st.trees.share then
+				local dd = st.depth + 6 + 14 * h3
+				table.insert(M.strataLedges, { x + nx * dd, z + nz * dd })
+			end
+		end
+		s += dia * (1 - pc.overlap)
+		k += 1
+	end
+end
+
+--[[
+	Felsen als Terrain: { { shape, cf (lokal), size, role } } in gleicher Reihenfolge wie Python (rock_shapes).
+	shape Block (FillBlock), Ball (FillBall, size = Durchmesser) oder Cylinder (FillCylinder, Achse = Y des CFrame,
+	size = (Durchmesser, Höhe, Durchmesser)). Hinten, an den Seiten und in den Ringen: senkrechte Säulen mit runder
+	Kuppe (Breite, Vorsprung und Höhe je Säule verschieden), dahinter eine Füllung bis zur Terrasse. Neben dem Platz:
+	Findlinge vor Felsklippen, hinter den Fällen eine glatte Wand, aussen verstreute Findlinge auf dem Hang. Sammelt
+	M.strataLedges { x, z } (Platz für Bäume auf den Terrassen).
+]]
+function Massif.rockShapes(M: any): { any }
+	if M.rockCache then
+		return M.rockCache
+	end
+	local bo = M.cfg.boulders
+	local cuts = M:cutFaces()
+	local tfalls = M:terraceFalls()
+	M.strataLedges = {}
+	local top4 = M.tops[#M.tops]
+	local seed = M.seed
+	local out = {}
+	for pIndex, path in M:paths() do
+		local pi = pIndex - 1
+		local total = lineLength(path.pts)
+		M:pillarRow(out, pi, path, total, cuts, tfalls)
+		if path.kind == "wing" then
+			M:boulderLine(out, pi, path.pts, path.hs, total)
+		end
+	end
+	-- Glatte Fels-Flächen (Stollen, Ausgrabung): Platte vor den Säulen
+	for _, c in cuts do
+		local ca, cw, ch = c[1], c[2], c[3]
+		local rc = M.rBack + 0.2 + 3
+		local x, z = M.cx + math.sin(ca) * rc, M.cz - math.cos(ca) * rc
+		shape(out, "Block", CFrame.new(x, (top4 - 1 + top4 + ch) / 2, z) * CFrame.Angles(0, math.atan2(-math.sin(ca), math.cos(ca)), 0),
+			Vector3.new(cw, ch + 1, 6), "cliff")
+	end
+	-- Findlinge aussen auf dem Hang (flach auslaufend)
+	local scat = bo.scatter
+	for _, d in { -1, 1 } do
+		for k = 0, scat.count - 1 do
+			local q0 = 7 + (if d > 0 then 3 else 0)
+			local h1, h2, h3 = hash01(k, q0, seed + 600), hash01(k, q0 + 1, seed + 600), hash01(k, q0 + 2, seed + 600)
+			local ax = scat.x[1] + (scat.x[2] - scat.x[1]) * h1
+			local x = d * ax
+			local z = M:edgeZ(x) - 8 - scat.depth * h2
+			local h, free = M:height(x, z)
+			if not free then
+				local f = (ax - scat.x[1]) / (scat.x[2] - scat.x[1])
+				local r = (bo.radius[2] + (bo.radius[1] - bo.radius[2]) * f) * (0.7 + 0.6 * h3)
+				r = M:ballRoom(x, z, r)
+				if r >= 3 then
+					shape(out, "Ball", CFrame.new(x, h - r * 0.35, z), Vector3.new(2 * r, 2 * r, 2 * r), "boulder")
+				end
+			end
+		end
+	end
+	M.rockCache = out
+	return out
+end
+
+--- Bäume auf den Terrassen hinter den Säulen-Wänden (nach rockShapes): { { x, y, z } }.
 function Massif.strataTreeSpots(M: any): { { number } }
-	M:strataBlocks()
+	M:rockShapes()
 	local tc = M.cfg.strata.trees
 	local snow = M.cfg.snowLine[1]
 	local cands = {}
 	for _, l in M.strataLedges do
-		local x, y, z = l[1], l[2], l[3]
-		if y < snow - 30 then
-			local _, free = M:height(x, z)
-			if not free then
-				table.insert(cands, { hash01(trunc(x), trunc(z), 97), x, y, z })
-			end
+		local x, z = l[1], l[2]
+		local y, free = M:height(x, z)
+		if not free and y <= snow - 30 then
+			table.insert(cands, { hash01(trunc(x), trunc(z), 97), x, y, z })
 		end
 	end
 	sortTuples(cands)
@@ -1144,7 +1261,7 @@ function Massif.writeTerrain(M: any, origin: CFrame): number
 end
 
 --[[
-	Ganzes Massiv bauen: Terrain (Höhenfeld, Felsbänder, Eis), Bäume, Fälle. `ctx` = Bau-Kontext der Region (Map-Rahmen,
+	Ganzes Massiv bauen: Terrain (Höhenfeld, Felsen, Eis), Bäume, Fälle. `ctx` = Bau-Kontext der Region (Map-Rahmen,
 	gemeinsamer Zähler), `parent` = Ordner, `theme` = Theme des Zeitalters, `origin` = Nullpunkt (Welt).
 	Rückgabe: Zahl der Teile (Bäume, Fälle), die im Backdrop-Budget zählen.
 ]]
@@ -1177,8 +1294,8 @@ function Massif.build(M: any, ctx: Blocks.Ctx, parent: Instance, theme: any, ori
 		Trees.buildAt(k, folder, frame, kind, size, "mid", theme, fo, "MassifTree_" .. kind)
 	end
 
-	-- Felsbänder (Terrain:FillBlock) und Bäume auf ihren breiten Absätzen
-	local blocks = M:strataBlocks()
+	-- Felsen (Terrain: Säulen mit Kuppe, Füllung, Findlinge) und Bäume auf den Terrassen
+	local shapes = M:rockShapes()
 	for idx, p in M:strataTreeSpots() do
 		local i = idx - 1
 		local kind = kinds[((i + 1) % #kinds) + 1].kind
@@ -1186,15 +1303,22 @@ function Massif.build(M: any, ctx: Blocks.Ctx, parent: Instance, theme: any, ori
 		Trees.buildAt(k, folder, frame, kind, fo.sizes[(i % 2) + 1], "mid", theme, fo, "LedgeTree_" .. kind)
 	end
 	local okB, errB = pcall(function()
-		for _, b in blocks do
-			terrain:FillBlock(origin * b.cf, b.size, M:material(b.role))
+		for _, b in shapes do
+			local mat = M:material(b.role)
+			if b.shape == "Ball" then
+				terrain:FillBall((origin * b.cf).Position, b.size.X / 2, mat)
+			elseif b.shape == "Cylinder" then
+				terrain:FillCylinder(origin * b.cf, b.size.Y, b.size.X / 2, mat)
+			else
+				terrain:FillBlock(origin * b.cf, b.size, mat)
+			end
 		end
 	end)
 	if not okB then
-		warn(`[Map] {M.ageId}/Massif: Felsbänder fehlgeschlagen: {errB}`)
+		warn(`[Map] {M.ageId}/Massif: Felsen fehlgeschlagen: {errB}`)
 	end
 
-	-- Fälle: über die Felsbänder in das Becken davor (Wasser, Lava; Eis als Terrain)
+	-- Fälle: über die glatte Wand in das Becken davor (Wasser, Lava; Eis als Terrain)
 	local fl = M.cfg.falls
 	local kindF = M.mats.fall or "Water"
 	local lava = (((land.mountains.ages or {})[M.ageId] or {}).lava) or {}
@@ -1267,6 +1391,33 @@ function Massif.build(M: any, ctx: Blocks.Ctx, parent: Instance, theme: any, ori
 			end
 		end
 	end
+	-- Fälle über die Terrassen-Wände (Ringe): Lippe in der Kerbe, Vorhang, Schaum am Fuss
+	for _, tf in M:terraceFalls() do
+		local w, x, z, nx, nz, top, foot = tf[3], tf[4], tf[5], tf[6], tf[7], tf[8], tf[9]
+		local yaw = math.atan2(-nx, -nz)
+		local hh = top - foot
+		if hh >= 4 then
+			-- (Abstand in den Fels, Mitte y, Breite, Höhe, Tiefe)
+			local sheet = {
+				{ 3, top + 0.3, w, 1.2, 7 },
+				{ -0.8, (top + foot) / 2, w, hh, 1 },
+				{ -3, foot + 1.5, w * 1.4, 3, 5 },
+			}
+			local whiteMix = { 0.35, 0.45, 0.9 }
+			local transp = { 0.1, 0.15, 0.3 }
+			for si, s in sheet do
+				local cf = CFrame.new(x + nx * s[1], s[2], z + nz * s[1]) * CFrame.Angles(0, yaw, 0)
+				local size = Vector3.new(s[3], s[4], s[5])
+				if kindF == "Ice" then
+					terrain:FillBlock(origin * cf, Vector3.new(s[3] + 2, s[4], s[5] + 2), Enum.Material.Ice)
+				elseif kindF == "Lava" then
+					Blocks.part(k, "LavaFall", cf, size, if si < 3 then lavaGlow else lavaColor, deco(Enum.Material.Neon))
+				else
+					Blocks.part(k, "WaterFall", cf, size, water:Lerp(white, whiteMix[si]), deco(Enum.Material.Glass, transp[si]))
+				end
+			end
+		end
+	end
 	return Blocks.count(ctx) - n0
 end
 
@@ -1280,12 +1431,21 @@ function Massif.selfTest(M: any): { [string]: any }
 		local h, free = M:height(p[1], p[2])
 		out[`h({p[1]},{p[2]})`] = string.format("%.3f%s", h, if free then " frei" else "")
 	end
-	local blocks = M:strataBlocks()
-	out.strata = #blocks
-	for i = 1, math.min(3, #blocks) do
-		local b = blocks[i]
+	local shapes = M:rockShapes()
+	out.rocks = #shapes
+	for i = 1, math.min(3, #shapes) do
+		local b = shapes[i]
 		local pos = b.cf.Position
-		out[`block{i}`] = string.format("%.2f %.2f %.2f | %.2f %.2f %.2f | %s", pos.X, pos.Y, pos.Z, b.size.X, b.size.Y, b.size.Z, b.role)
+		out[`rock{i}`] = string.format("%s %.2f %.2f %.2f | %.2f %.2f %.2f | %s", b.shape, pos.X, pos.Y, pos.Z, b.size.X, b.size.Y, b.size.Z, b.role)
+	end
+	local last = shapes[#shapes]
+	if last then
+		local pos = last.cf.Position
+		out.rockLast = string.format("%s %.2f %.2f %.2f | %.2f | %s", last.shape, pos.X, pos.Y, pos.Z, last.size.X, last.role)
+	end
+	local tfs = M:terraceFalls()
+	if tfs[1] then
+		out.terraceFall1 = string.format("%.2f %.2f | %.2f %.2f", tfs[1][4], tfs[1][5], tfs[1][8], tfs[1][9])
 	end
 	local cd = M:cells()
 	out.grid = `{#cd.xs} x {#cd.zs}`

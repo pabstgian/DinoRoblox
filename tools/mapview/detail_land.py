@@ -1029,18 +1029,21 @@ def massif_parts(plan: Plan, ctx, theme: dict, origin, look):
         size = fo["sizes"][int(tc["sizes"][i % len(tc["sizes"])]) - 1]
         frame = CF.new(x, y - 0.5, z) * CF.angles(0, math.radians((i * 67) % 360), 0)
         build_tree(TB(ctx, frame, False, "MassifTree_" + kind), kind, size, "mid", theme, fo["colors"])
-    # Felsbänder (Terrain:FillBlock): senkrechte Wand um die Tribüne und am Fuss des Massivs
-    blocks = m.strata_blocks()
+    # Felsen (Terrain: Säulen mit Kuppe, Füllung, Findlinge) um die Tribüne, in den Ringen und am Fuss des Massivs
+    shapes = m.rock_shapes()
     for i, (x, y, z) in enumerate(m.strata_tree_spots()):
         kind = kinds[(i + 1) % len(kinds)]["kind"]
         frame = CF.new(x, y - 0.3, z) * CF.angles(0, math.radians((i * 83) % 360), 0)
         build_tree(TB(ctx, frame, False, "LedgeTree_" + kind), kind, fo["sizes"][i % 2], "mid", theme, fo["colors"])
-    for cf, size, role in blocks:
+    for shape, cf, size, role in shapes:
         tmat, tcol = m.role_color(role, theme)
-        ctx.scene.parts.append(Part(name="TerrainStrata", cf=CF.new(ox, oy, oz) * cf, size=size,
-                                    color=tuple(v * TERRAIN_ALBEDO for v in tcol), material=tmat, shadow=False, group=group,
-                                    extra={"terrain": True}))
-    # Fälle: über die Felsbänder in das Becken davor (Wasser, Lava; Eis als Terrain)
+        col = tuple(v * TERRAIN_ALBEDO for v in tcol)
+        if shape == "Cylinder":
+            # FillCylinder: Achse = Y des CFrame; Python-Zylinder: Achse = X
+            cf, size = cf * CF.angles(0, 0, math.pi / 2), (size[1], size[0], size[2])
+        ctx.scene.parts.append(Part(name="TerrainRock", cf=CF.new(ox, oy, oz) * cf, size=size, color=col, material=tmat,
+                                    shape=shape, shadow=False, group=group, extra={"terrain": True}))
+    # Fälle: über die glatte Wand in das Becken davor (Wasser, Lava; Eis als Terrain)
     fl = m.cfg["falls"]
     kind = m.mats.get("fall", "Water")
     lava = (((plan.land["mountains"].get("ages") or {}).get(plan.age_id) or {}).get("lava")) or {}
@@ -1082,6 +1085,29 @@ def massif_parts(plan: Plan, ctx, theme: dict, origin, look):
                 a = k * 1.7
                 ctx.part("WaterFoam", CF.new(fx + math.cos(a) * w * 0.35, y0 + 1.0, fz + 5 + math.sin(a) * 2),
                          (7.5 - k, 3.6 - k * 0.5, 6.5 - k), (245, 250, 255), material="SmoothPlastic", shape="Ball", shadow=False)
+    # Fälle über die Terrassen-Wände (Ringe): Lippe in der Kerbe, Vorhang, Schaum am Fuss
+    for a, _ri, w, x, z, nx, nz, top, foot in m.terrace_falls():
+        yaw = math.atan2(-nx, -nz)
+        hh = top - foot
+        if hh < 4:
+            continue
+        sheet = [  # (Abstand in den Fels, Mitte y, Breite, Höhe, Tiefe)
+            (3.0, top + 0.3, w, 1.2, 7.0),
+            (-0.8, (top + foot) / 2, w, hh, 1.0),
+            (-3.0, foot + 1.5, w * 1.4, 3.0, 5.0),
+        ]
+        for i, (dn, sy, sw_, sh, sd_) in enumerate(sheet):
+            cf = CF.new(x + nx * dn, sy, z + nz * dn) * CF.angles(0, yaw, 0)
+            if kind == "Ice":
+                col = tuple(v * TERRAIN_ALBEDO for v in (m.cols.get("Ice") or theme.get("ice") or (168, 220, 244)))
+                ctx.scene.parts.append(Part(name="TerrainIceFall", cf=CF.new(ox, oy, oz) * cf, size=(sw_ + 2, sh, sd_ + 2), color=col,
+                                            material="Ice", shadow=False, group=group, extra={"terrain": True}))
+            elif kind == "Lava":
+                c = lava.get("glow") if i < 2 else lava.get("color")
+                ctx.part("LavaFall", cf, (sw_, sh, sd_), c or (255, 106, 26), material=NEON, shadow=False)
+            else:
+                c = lerp3(theme["water"], (255, 255, 255), (0.35, 0.45, 0.9)[i])
+                ctx.part("WaterFall", cf, (sw_, sh, sd_), c, material="Glass", transparency=(0.1, 0.15, 0.3)[i], shadow=False)
 
 
 def build(scene, ctx):
