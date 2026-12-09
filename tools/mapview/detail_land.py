@@ -189,14 +189,21 @@ class Plan:
         te = land["terrain"]
         lob = L["lobby"]
         outline = [(p["x"], p["z"]) for p in lob["outline"]]
-        self.lobby_polys = [outline, rect_poly(lob["tribune"]), rect_poly(lob["nook"])]
+        # Eier-Tribüne (09.12.2026): Grundfläche = konvexer Umriss (tribuneOutline), nicht das Rechteck drumherum
+        tribune = [(p["x"], p["z"]) for p in lob["tribuneOutline"]]
+        self.lobby_polys = [outline, tribune, rect_poly(lob["nook"])]
         self.arena_poly = [(p["x"], p["z"]) for p in L["arena"]["polygon"]]
         self.play_polys = self.lobby_polys + [rect_poly(L["arena"]["outer"])]
         lm = te["lobbyMargin"]
         self.cut_polys = [poly_offset(p, lm) for p in self.lobby_polys] + [poly_offset(self.arena_poly, te["arenaMargin"])]
         self.paths = te["paths"]
         self.path_lines = [[(p[0], p[1]) for p in line] for line in te["paths"]["lines"]]
+        # Teiche: gemeinsame Liste plus die des Zeitalters (terrain.ages[...].ponds)
+        self.age_te = te["ages"].get(age_id) or {}
         self.ponds = te["ponds"]
+        if self.age_te.get("ponds"):
+            self.ponds = {"list": list(te["ponds"]["list"]) + list(self.age_te["ponds"]),
+                          "shoreWidth": te["ponds"]["shoreWidth"], "depth": te["ponds"]["depth"]}
         self.hills = []
         self.ramps = []
         self.issues = []
@@ -301,14 +308,24 @@ class Plan:
             a = math.radians(b[0])
             self.back.append({"x": self.cx + math.sin(a) * self.rx * b[1], "z": self.cz - math.cos(a) * self.rz * b[1],
                               "h": b[2], "w": b[3], "ang": b[0], "i": i})
+        # Nahe Vulkane (nur Kreide, mountains.ages.Kreide.near): Winkel wie im Ring, von der Mitte aus gemessen
+        near_spec = ((mo.get("ages") or {}).get(self.age_id) or {}).get("near")
+        self.near = []
+        if near_spec:
+            for i, v in enumerate(near_spec["list"]):
+                ang = math.degrees(math.atan2(v[0] - self.cx, -(v[1] - self.cz))) % 360.0
+                self.near.append({"x": v[0], "z": v[1], "h": v[2], "w": v[3], "ang": ang, "i": i})
+        rings = [("front", self.front, mo["peaks"]), ("back", self.back, mo["back"]["peaks"])]
+        if near_spec:
+            rings.append(("near", self.near, near_spec["peaks"]))
         # Gipfel (Würfel auf der Ecke): Lage, Höhe, Drehung, Neigung, Schnee, Farb-Streuung, Kante und Rahmen
         self.peaks = []
-        for ring, lst, specs in (("front", self.front, mo["peaks"]), ("back", self.back, mo["back"]["peaks"])):
+        for ring, lst, specs in rings:
             for m in lst:
                 a = math.radians(m["ang"])
                 tx, tz = math.cos(a), math.sin(a)
                 rx, rz = math.sin(a), -math.cos(a)
-                i = m["i"] + (0 if ring == "front" else 100)
+                i = m["i"] + {"front": 0, "back": 100}.get(ring, 200)
                 for j, p in enumerate(specs):
                     pk = {
                         "ring": ring, "mi": m["i"], "j": j, "h": m["h"] * p[2], "snow": p[3],
@@ -399,10 +416,11 @@ class Plan:
         width = self.paths["width"]
         rng = Rng(rk["seed"])
         out = []
+        groups = self.age_te.get("rockGroups") or {}
         for key in ("meadow", "foot"):
             spec = rk[key]
             smax = spec["size"][1]
-            for _ in range(int(spec["groups"])):
+            for _ in range(int(groups.get(key) or spec["groups"])):
                 found = None
                 for _t in range(12):
                     ang = rng.next() * 360
@@ -916,7 +934,7 @@ def mountain_parts(plan: Plan, ctx, theme: dict, look_haze):
     for p in plan.peaks:
         a, cf = p["a"], p["cf"]
         back = p["ring"] == "back"
-        is_volc = bool(back and lava and (p["mi"] + 1) in volc)
+        is_volc = bool(lava and ((back and (p["mi"] + 1) in volc) or p["ring"] == "near"))
         sh = p["shade"]
         rc = lerp3(rock, (255, 255, 255) if sh > 0 else (0, 0, 0), abs(sh))
         cc = cap

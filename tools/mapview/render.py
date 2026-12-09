@@ -91,6 +91,8 @@ def look_from(raw: dict) -> dict:
     lk["tint"] = tuple(c / 255.0 for c in tint)
     sr = raw.get("sunRays") or {}
     lk["glare"] = at.get("glare", 0.0) * 0.5 + sr.get("intensity", 0.0) * 3.0
+    # Wetter (Land.atmosphere.ages[...].weather): im Spiel Partikel um die Kamera, hier Flocken im Bild
+    lk["weather"] = list(raw.get("weather") or [])
     return lk
 
 
@@ -545,6 +547,8 @@ class Renderer:
             # Himmel (kein Treffer) hat z = -1e30 -> 1/z ~ 0 -> kein Dunst
             haze = tuple(int(c) for c in lk.get("haze", HAZE))
             self.color = Image.composite(Image.new("RGB", self.color.size, haze), self.color, fogm)
+        if lk.get("weather") and self.cam.ortho is None:
+            self._paint_weather(lk["weather"])
         if self.bloom and self.neon.getbbox() is not None:
             src = Image.composite(self.color, Image.new("RGB", self.color.size, (0, 0, 0)), self.neon)
             small = src.resize((max(1, self.W // 4), max(1, self.H // 4)), Image.BILINEAR)
@@ -563,6 +567,34 @@ class Renderer:
         if self.ss != 1:
             img = img.resize((self.cam0.w, self.cam0.h), Image.LANCZOS)
         return img
+
+    def _paint_weather(self, emitters):
+        """Wetter-Teilchen (Staub, Pollen, Asche, Glut, Schnee) als Flocken über dem Bild. Annäherung an die
+        ParticleEmitter des AgeAtmosphereController: Zahl ~ rate, Grösse ~ size, Farbe, Deckkraft 1 - transparency.
+        Leuchtende Teilchen (lightEmission > 0.5) zählen zum Glühen (bloom)."""
+        rng = random.Random(7741)
+        k = self.W / 1600.0
+        for em in emitters:
+            col = tuple(int(c) for c in em.get("color", (255, 255, 255)))
+            n = int(em.get("rate", 10) * 8 * k * k * (self.W * self.H) / (self.W * self.W))
+            s0, s1 = em.get("size", (0.5, 1.0))
+            alpha = max(0.0, min(1.0, 1.0 - em.get("transparency", 0.0))) * 0.7
+            glow = em.get("lightEmission", 0.0) > 0.5
+            layer = Image.new("L", (self.W, self.H), 0)
+            d = ImageDraw.Draw(layer)
+            nd = ImageDraw.Draw(self.neon) if glow else None
+            wind = em.get("wind", (0, -1, 0))
+            for _ in range(n):
+                x = rng.uniform(0, self.W)
+                y = rng.uniform(0, self.H)
+                r = rng.uniform(s0, s1) * 2.6 * k * rng.uniform(0.6, 1.4)
+                # leicht in Windrichtung gezogen (Bewegungs-Unschärfe)
+                dx = max(-3.0, min(3.0, wind[0] * 0.35)) * r * 0.5
+                d.ellipse([x - r - abs(dx), y - r, x + r + abs(dx), y + r], fill=int(255 * alpha * rng.uniform(0.55, 1.0)))
+                if nd is not None:
+                    nd.ellipse([x - r, y - r, x + r, y + r], fill=255)
+            layer = layer.filter(ImageFilter.GaussianBlur(max(0.6, 0.7 * k)))
+            self.color = Image.composite(Image.new("RGB", self.color.size, col), self.color, layer)
 
     def small_depth(self):
         if self.ss == 1:

@@ -1,6 +1,7 @@
 --!strict
 --[[
-	Map.luau – Bauplan der neuen Map: Main Lobby mit Riesen-Kampfarena (Neubau Phase 2, Stufe A Graubox, 08.12.2026).
+	Map.luau – Bauplan der neuen Map: Main Lobby mit Riesen-Kampfarena (Neubau Phase 2, Stufe A Graubox und Stufe B
+	Ausbau 08.12.2026, Map-Polish 09.12.2026).
 
 	Wird NICHT in Config/init.luau eingetragen. Direkt laden:
 
@@ -30,6 +31,14 @@
 	90 = Westen (-X), 180 = Süden (+Z), -90 = Osten (+X).
 
 	Masse: 1 m ≈ 3,5 Studs (Map.scale). Doku mit Masstabellen: docs/systeme/Map.md.
+
+	Map-Polish 09.12.2026 (Entscheid des Nutzers): Platz grösser (320 × 210 statt 240 × 160), die Regel "Arena
+	mindestens 3× Platz-Fläche" fällt weg (Arena bleibt 400 × 310). Fusions-Maschine in der Nordost-Ecke,
+	Zeitalter-Portal neu als 3D-Gerüst aus 3 gebogenen Rippen mit schwebender Kugel (Map.ring).
+
+	Eier-Tribüne 09.12.2026 (Auftrag des Nutzers): Die VIP-Loge entfällt. Statt Tribüne mit Eier-Shop steht hinter
+	der Platz-Hinterkante eine grosse Stufen-Tribüne (Ring-Ausschnitt, nach oben breiter): 4 Stufen = 4 Zeitalter,
+	je 7 Eier aus Config/Eggs.luau (Map.lobby.tribune, Map.eggs, getLayout().tribune).
 ]]
 
 local function hex(value: string): Color3
@@ -155,7 +164,7 @@ Map.stationColors = {
 	Park = hex("#2BFFB0"), -- Theme.variants.Neon (minze)
 	Battle = hex("#FF8A3D"), -- Theme.colors.damage (orange): Kampf-Terminal, Arena-Akzente
 	Trade = hex("#8CF03C"), -- Theme.families.social (grün)
-	VipLounge = hex("#5B3E8A"), -- Theme.variants.Shadow (dunkelviolett)
+	-- VipLounge entfällt seit 09.12.2026 (Eier-Tribüne statt VIP-Loge)
 }
 
 --[[
@@ -175,46 +184,60 @@ Map.stationColors = {
 	  accent        Akzent (Leuchten, Schilder; überall gleich)   glow  Licht-/Neon-Ton des Zeitalters
 	  foliage / foliageAlt  Laub, Nadeln, Wedel (Hauptton, zweiter Ton)   trunk  Baumstämme
 	  water         Wasser, Becken           metal        Metall (Rahmen, Maschinen, Masten)
+
+	Map-Polish "Themes stärker trennen" (09.12.2026): Werte geschärft (Trias rot-ocker, Jura sattgrün/moosig,
+	Kreide Basalt mit Lava, Eiszeit Schnee/Eis; Arena-Boden je Zeitalter eigenes Material: Sand, Erde, Basalt,
+	Schnee). Neue Schlüssel (angehängt, in allen Zeitaltern ausser lava/ice; Leser setzen einen Ersatzwert):
+	  sandAlt       zweite Boden-Farbe der Arena (Trias rote Steine, Jura Gras-Flecken, Kreide dunkler Basalt,
+	                Eiszeit Eisflächen)
+	  ageColor      Leitfarbe des Zeitalters (Banner, Fahnen; gleich wie MapLook/Arena ages.banner)
+	  portal        Farbe der Portal-Kugel / des Strudels (blau-Familie, je Zeitalter getönt)
+	  portalGlow    Farbe der Leuchtsteine / Runen am Portal
+	  lava          nur Kreide: Glut/Lava (Neon)        ice  nur Eiszeit: Eis (Eisflächen, Eiszapfen)
 ]]
 Map.themes = {
-	Trias = { -- rötlich-trocken: roter Sandstein, Salzseen
+	Trias = { -- rötlich-trocken: roter Sandstein, Salzseen, dürre Nadelbäume
 		ground = hex("#C98A5A"),
 		plaza = hex("#EED9AE"),
-		plazaAlt = hex("#B07A4F"),
-		stone = hex("#B07A4F"),
-		rock = hex("#9C5A3C"),
+		plazaAlt = hex("#C2693F"),
+		stone = hex("#B9714A"),
+		rock = hex("#9E4A30"),
 		snow = hex("#F4E6D0"),
 		forest = hex("#7A8A3A"),
-		sand = hex("#E2B27A"),
-		concrete = hex("#A88A78"),
+		sand = hex("#E8BC86"),
+		concrete = hex("#B5795A"),
 		wood = hex("#A0683A"),
 		matGround = "Ground",
 		matPlaza = "Sandstone",
 		matPlazaAlt = "Cobblestone",
 		matStone = "Sandstone",
-		matRock = "Rock",
+		matRock = "Sandstone",
 		matSnow = "Salt",
 		matWood = "Wood",
 		matSand = "Sand",
-		matConcrete = "Concrete",
+		matConcrete = "Sandstone",
 		accent = hex("#FFB627"),
 		glow = hex("#FFD27A"),
-		foliage = hex("#8C9A3A"),
-		foliageAlt = hex("#B8A84A"),
-		trunk = hex("#7A5030"),
+		foliage = hex("#8E8A3A"),
+		foliageAlt = hex("#B49A42"),
+		trunk = hex("#7A4A2C"),
 		water = hex("#4FC8C0"),
 		metal = hex("#8A6A50"),
+		sandAlt = hex("#B4502E"),
+		ageColor = hex("#E2553B"),
+		portal = hex("#4FB8FF"),
+		portalGlow = hex("#FFB24A"),
 	},
-	Jura = { -- sattgrün: Dschungel, Riesenfarne, türkise Flüsse
+	Jura = { -- sattgrün: Dschungel, Riesenfarne, türkise Teiche und Wasserfälle
 		ground = hex("#4AAE34"),
-		plaza = hex("#C4CAD3"),
+		plaza = hex("#CDD3C4"),
 		plazaAlt = hex("#39C4FF"),
-		stone = hex("#8C8F9E"),
-		rock = hex("#6E7180"),
+		stone = hex("#7F8F7E"),
+		rock = hex("#6B776E"),
 		snow = hex("#FFFFFF"),
 		forest = hex("#2F7A2A"),
-		sand = hex("#D9B373"),
-		concrete = hex("#9AA0AC"),
+		sand = hex("#8E6E46"),
+		concrete = hex("#8C9888"),
 		wood = hex("#A0683A"),
 		matGround = "LeafyGrass",
 		matPlaza = "Cobblestone",
@@ -223,26 +246,30 @@ Map.themes = {
 		matRock = "Rock",
 		matSnow = "Snow",
 		matWood = "Wood",
-		matSand = "Sand",
-		matConcrete = "Concrete",
+		matSand = "Ground",
+		matConcrete = "Slate",
 		accent = hex("#FFB627"),
 		glow = hex("#FFE08A"),
-		foliage = hex("#2E8A3C"),
-		foliageAlt = hex("#5DAF45"),
+		foliage = hex("#2E9A3E"),
+		foliageAlt = hex("#6CC24A"),
 		trunk = hex("#6B4A2E"),
 		water = hex("#39C4FF"),
 		metal = hex("#8C8F9E"),
+		sandAlt = hex("#5DAE3A"),
+		ageColor = hex("#4AAE34"),
+		portal = hex("#3FE0D0"),
+		portalGlow = hex("#9CFF6A"),
 	},
-	Kreide = { -- warm-vulkanisch: Basalt, Magnolien, Lava in der Ferne
-		ground = hex("#7A6A4A"),
-		plaza = hex("#B9A58F"),
+	Kreide = { -- warm-vulkanisch: dunkler Basalt, glühende Lava, Vulkane, Magnolien-Blüten als Kontrast
+		ground = hex("#5C6438"),
+		plaza = hex("#A8968A"),
 		plazaAlt = hex("#FF8A3D"),
 		stone = hex("#5A4E4A"),
-		rock = hex("#3E3434"),
+		rock = hex("#3A302E"),
 		snow = hex("#FF8A3D"),
 		forest = hex("#5E7A2A"),
-		sand = hex("#C89A6A"),
-		concrete = hex("#6E6460"),
+		sand = hex("#4C4240"),
+		concrete = hex("#5E5250"),
 		wood = hex("#8A5530"),
 		matGround = "Ground",
 		matPlaza = "Cobblestone",
@@ -251,17 +278,22 @@ Map.themes = {
 		matRock = "Basalt",
 		matSnow = "CrackedLava",
 		matWood = "Wood",
-		matSand = "Sand",
-		matConcrete = "Concrete",
+		matSand = "Basalt",
+		matConcrete = "Basalt",
 		accent = hex("#FFB627"),
 		glow = hex("#FF8A3D"),
-		foliage = hex("#5E8A2A"),
+		foliage = hex("#3F7F2E"),
 		foliageAlt = hex("#E8A0C0"),
 		trunk = hex("#5A3A28"),
 		water = hex("#3AA8B0"),
 		metal = hex("#5A4E4A"),
+		sandAlt = hex("#2C2422"),
+		ageColor = hex("#FF8A3D"),
+		portal = hex("#8A7BFF"),
+		portalGlow = hex("#FF7A2A"),
+		lava = hex("#FF6A1A"),
 	},
-	Eiszeit = { -- weiss-blau: Schnee, Gletscher, dunkle Tannen
+	Eiszeit = { -- weiss-blau: Schnee, Eis, Gletscher, dunkle Tannen
 		ground = hex("#E8F4FF"),
 		plaza = hex("#C8F4FF"),
 		plazaAlt = hex("#8FE9FF"),
@@ -269,8 +301,8 @@ Map.themes = {
 		rock = hex("#6E8FB0"),
 		snow = hex("#FFFFFF"),
 		forest = hex("#2A5A5A"),
-		sand = hex("#DDE8F0"),
-		concrete = hex("#A8B8C8"),
+		sand = hex("#F2F7FC"),
+		concrete = hex("#A6BACB"),
 		wood = hex("#7A6A5A"),
 		matGround = "Snow",
 		matPlaza = "Marble",
@@ -279,7 +311,7 @@ Map.themes = {
 		matRock = "Slate",
 		matSnow = "Snow",
 		matWood = "Wood",
-		matSand = "Sand",
+		matSand = "Snow",
 		matConcrete = "Concrete",
 		accent = hex("#FFB627"),
 		glow = hex("#8FE9FF"),
@@ -288,6 +320,11 @@ Map.themes = {
 		trunk = hex("#4A3A30"),
 		water = hex("#8FD8F8"),
 		metal = hex("#8FB8D8"),
+		sandAlt = hex("#A8DCF4"),
+		ageColor = hex("#3FA9FF"),
+		portal = hex("#8FE9FF"),
+		portalGlow = hex("#E0F8FF"),
+		ice = hex("#A8DCF4"),
 	},
 }
 
@@ -299,34 +336,51 @@ Map.lobby = {
 	floorThickness = 4,
 	--- Platz: Rechteck um den Nullpunkt (x ±width/2, z ±depth/2). Die vorderen Ecken (Süden, zur Arena) sind um
 	--- `frontChamfer` abgeschrägt; die Vorderkante (Breite width - 2 × frontChamfer) ist die Glaswand.
-	plaza = { width = 240, depth = 160, frontChamfer = 30 },
+	--- Polish 09.12.2026: 320 × 210 (vorher 240 × 160). Die Glaswand bleibt 180 breit (Abschrägung 70), damit die
+	--- Arena ihre Form behält; sie rutscht nur um 25 nach Süden.
+	plaza = { width = 320, depth = 210, frontChamfer = 70 },
 	--- Niedrige Steinmauer rundherum (nicht an der Glaswand).
 	wall = { height = 4, thickness = 3 },
 	--- Unsichtbare Kartengrenze über der Mauer (Spieler bleiben auf Platz und Park-Nische).
 	boundary = { height = 40 },
-	--- Gemustertes Bodenfeld unter dem Zeitalter-Portal (Kantenlänge, Kachel).
-	portalField = { size = 60, tile = 15 },
+	--- Gemustertes Bodenfeld unter dem Zeitalter-Portal (Kantenlänge, Kachel). Grösser als der runde Portal-Sockel.
+	portalField = { size = 92, tile = 15 },
 	--[[
-		Tribüne hinten in der Mitte (hinter der Platz-Hinterkante): Sitzreihen steigen nach Norden, Treppe in der
-		Mitte, oben ein Laufgang mit der VIP-Loge, Dach darüber. Tiefe = rows × rowDepth + topDepth.
+		Eier-Tribüne (09.12.2026, ersetzt Tribüne mit Eier-Shop und VIP-Loge): Stufen-Tribüne hinter der
+		Platz-Hinterkante, wie ein Ausschnitt aus einem Amphitheater. Alle Stufen-Kanten sind Kreisbögen um `center`
+		(Bogen zur Platzmitte), die Seiten laufen strahlenförmig nach aussen: Die Tribüne wird nach oben breiter.
+		Stufe 1 (unten) = erstes Zeitalter (Trias), Stufe 4 (oben) = Eiszeit. Die Eier stehen hinten auf jeder Stufe
+		(Map.eggs), davor läuft man. Treppen in den zwei Gängen neben dem Spezial-Ei (auch vom Platz auf Stufe 1).
+		  center     Mittelpunkt der Bögen { x, z } (auf dem Platz). front = Radius der Vorderkante von Stufe 1:
+		             center.z - front = Platz-Hinterkante (Mitte)
+		  halfAngle  halber Öffnungswinkel (Grad); die Vorder-Ecken der ersten Stufe ragen etwas auf den Platz
+		  depths     Tiefe je Stufe (Radius-Zuwachs, unten nach oben). rise = Höhe je Stufe (Stufe k liegt auf k × rise)
+		  segments   gerade Stücke je Bogen (Stufen mit Deckplatte und Zierband, Rückwand)
+		  stairWidth / stepDepth  Treppen (Stufen je 1 hoch) in den Gängen, je Stufe eine Treppe pro Gang
+		  side       Brüstung an den Seiten { Dicke (nach aussen), Höhe über der Stufe }
+		  post       Pfosten an den Vorder-Ecken jeder Stufe { Kante, Höhe über der Stufe } mit Schild des Zeitalters
+		  backWall   Rückwand hinter der obersten Stufe { Dicke, Höhe über der obersten Stufe }
+		  boundary   unsichtbare Grenze über den Seiten (Höhe über der obersten Stufe)
 	]]
 	tribune = {
-		width = 120,
-		rows = 6,
-		rowRise = 3,
-		rowDepth = 5,
-		topDepth = 14,
-		stairWidth = 12,
-		stairStepDepth = 2.5,
-		roofHeight = 32,
-		roofThickness = 1.5,
-		roofOverhang = 4,
-		sideWall = 2,
+		center = { 0, 45 },
+		front = 150,
+		halfAngle = 24,
+		depths = { 22, 23, 24, 25 },
+		rise = 8,
+		segments = 8,
+		stairWidth = 8,
+		stepDepth = 1.5,
+		side = { 2, 2.6 },
+		post = { 2.2, 3 },
+		backWall = { 3, 18 },
+		boundary = 40,
 	},
 	--- Park-Nische ausserhalb der Westmauer: Durchgang (z von, bis) und gepflasterte Nische (Tiefe nach Westen).
 	parkNook = { opening = { -14, 10 }, depth = 42, z = { -24, 20 } },
 	--- Sitzbänke vor der Glaswand: Reihen (z), Mittelgang (halbe Breite), Bänke je Seite, Länge, Abstand, Masse.
-	benches = { rows = { 62, 68, 74 }, aisleHalf = 12, perSide = 3, length = 20, gap = 4, depth = 2.5, height = 2.5 },
+	--- Hinterste Reihe 18 vor der Glaswand (z = depth/2), damit man die Arena-Mitte sieht.
+	benches = { rows = { 87, 93, 99 }, aisleHalf = 12, perSide = 3, length = 20, gap = 4, depth = 2.5, height = 2.5 },
 }
 
 --- Glaswand zwischen Lobby und Arena: steht auf der Platz-Vorderkante, oben bündig mit der Arena-Mauerkrone.
@@ -411,21 +465,26 @@ Map.arena = {
 	Stationen der Lobby (Platzhalter mit Vertrag). pos = { x, z } (Rahmen-Mitte am Boden), face = Blickrichtung
 	(vorne = Prompt-Seite), size = { Breite, Tiefe } im eigenen Rahmen, height = Platzhalter-Höhe, floorY = Boden
 	(Standard 0). region = Bau-Modul in MapService/Regions, zone/kind = Vertrag (Zonen-Model).
-	Zonen-Namen wie bisher: Shop, Leaderboards, Lab, Park, Battle, Trade, VipLounge. Neu: AgePortal.
+	Zonen-Namen wie bisher: Shop, Leaderboards, Lab, Park, Battle, Trade. Neu: AgePortal. VipLounge entfällt.
 	Lexicon hat keine Station (HUD-Knopf "Lexikon").
+	Polish 09.12.2026 (Platz 320 × 210): Bestenlisten in der Nordwest-Ecke und Fusions-Maschine in der Nordost-Ecke,
+	beide schräg zur Platzmitte gedreht (Gegenstücke links und rechts der Tribüne). Handels-Ecke an der
+	Südwest-Abschrägung, Blick zur Platzmitte. Zeitalter-Portal in der Mitte (size = runder Sockel).
+	Eier-Tribüne 09.12.2026: EggShop = Fuss der Eier-Tribüne (Mitte der Vorderkante, Zonen-Prompt davor). Grösse und
+	Lage der Tribüne rechnet getLayout() aus lobby.tribune (Grundfläche getLayout().lobby.tribuneOutline; size hier
+	nur der Prompt-Bereich am Fuss). Die VIP-Loge (VipLounge) entfällt.
 ]]
 Map.stations = {
-	{ id = "EggShop", region = "Lobby", zone = "Shop", kind = "Shop", pos = { 0, -80 }, size = { 112, 44 }, height = 32, face = 180 },
-	{ id = "Leaderboards", region = "Lobby", zone = "Leaderboards", kind = "Leaderboards", pos = { -88, -62 }, size = { 51, 2 }, height = 26, face = -150 },
-	{ id = "AgePortal", region = "Lobby", zone = "AgePortal", kind = "AgePortal", pos = { 0, -8 }, size = { 36, 14 }, height = 39, face = 0 },
-	{ id = "Fusion", region = "Fuser", zone = "Lab", kind = "Lab", pos = { 84, -28 }, size = { 68, 68 }, height = 42, face = 90 },
-	{ id = "ParkPortal", region = "Lobby", zone = "Park", kind = "Park", pos = { -150, -2 }, size = { 22, 6 }, height = 30, face = -90 },
-	{ id = "BattleTerminal", region = "Lobby", zone = "Battle", kind = "Battle", pos = { 0, 72 }, size = { 18, 6 }, height = 6, face = 0 },
-	{ id = "Trade", region = "Lobby", zone = "Trade", kind = "Trade", pos = { -104, 36 }, size = { 22, 14 }, height = 12, face = -90 },
-	{ id = "VipLounge", region = "Lobby", zone = "VipLounge", kind = "Vip", pos = { 0, -119 }, size = { 28, 10 }, height = 12, face = 180, floorY = 18 },
+	{ id = "EggShop", region = "Lobby", zone = "Shop", kind = "Shop", pos = { 0, -105 }, size = { 24, 8 }, height = 42, face = 180 },
+	{ id = "Leaderboards", region = "Lobby", zone = "Leaderboards", kind = "Leaderboards", pos = { -112, -60 }, size = { 51, 2 }, height = 26, face = -120 },
+	{ id = "AgePortal", region = "Lobby", zone = "AgePortal", kind = "AgePortal", pos = { 0, -8 }, size = { 70, 70 }, height = 60, face = 0 },
+	{ id = "Fusion", region = "Fuser", zone = "Lab", kind = "Lab", pos = { 112, -60 }, size = { 68, 68 }, height = 42, face = 120 },
+	{ id = "ParkPortal", region = "Lobby", zone = "Park", kind = "Park", pos = { -190, -2 }, size = { 22, 6 }, height = 30, face = -90 },
+	{ id = "BattleTerminal", region = "Lobby", zone = "Battle", kind = "Battle", pos = { 0, 97 }, size = { 18, 6 }, height = 6, face = 0 },
+	{ id = "Trade", region = "Lobby", zone = "Trade", kind = "Trade", pos = { -116, 62 }, size = { 22, 14 }, height = 12, face = -45 },
 }
 
---- Spawn je Zeitalter: vor der Tribüne zwischen den Eiern, Blick nach Süden (Portal, Glaswand, Arena).
+--- Spawn je Zeitalter: vor der Eier-Tribüne, Blick nach Süden (Portal, Glaswand, Arena).
 Map.spawn = {
 	--- Heim-Zeitalter (erstes in Map.ages): Vertrag "LobbySpawn" (Name und Tag), wie die alte Lobby.
 	name = "LobbySpawn",
@@ -434,36 +493,37 @@ Map.spawn = {
 	--- ausser beim Heim-Zeitalter.
 	ageTag = "AgeSpawn",
 	agePrefix = "AgeSpawn_",
-	pos = { 0, -54 },
+	pos = { 0, -80 },
 	face = 180,
 	size = { 12, 0.6, 12 },
 }
 
 --[[
-	Dino-Eier-Shop: 10 Eier (eines je Pack in Config/Economy, Reihenfolge Packs.list) auf Sockeln vor der Tribüne,
-	je 5 links und rechts der Treppe. Jedes Ei trägt das Attribut PackId und einen Marker "EggPrompt" für den
-	späteren eigenen Kauf-Punkt (Stufe B). Farben aus Theme (Seltenheiten, Varianten, Währung).
+	Eier auf der Eier-Tribüne (09.12.2026). Welche Eier es gibt, sagt Config/Eggs.luau (Vertrag der Spiellogik:
+	Eggs.forAge(Zeitalter) liefert Platz 1..7 mit Art, Name, Farben). Stufe k der Tribüne = Map.ages[k]. Hier steht
+	nur, WO und WIE GROSS die Eier stehen. Jedes Ei ist ein Ensemble (Model "EggDisplay_<EggId>", MeshSlot
+	"EggDisplay"): runde Scheibe mit Rand im Theme des Eis, Nest, Ei. Die späteren Modelle (Ei + Nest + Scheibe aus
+	einem Stück) werden auf den Scheiben-Durchmesser der Stufe skaliert (docs/systeme/Map.md, "Eier-Tribüne").
+	  cells      Felder einer Stufe von links nach rechts (vom Platz aus gesehen): Zahl = Platz (Eggs slot),
+	             "aisle" = Gang mit Treppe, "margin" = Rand. Breite in Einheiten: cellWidth (egg, special, aisle,
+	             margin). Ein Feld ist ein Winkel-Ausschnitt; so werden die Felder nach oben breiter.
+	  specialSlot  Platz des Spezial-Eis (breiteres Feld, Mitte)
+	  disc       Durchmesser der runden Scheibe je Stufe (unten nach oben, mit Rand). Grösse von Nest und Ei wächst
+	             mit (Massstab = disc[k] / disc[1], Anteile in MapLook/Lobby.luau eggs)
+	  discHeight Höhe der Scheibe auf Stufe 1 (wächst mit dem Massstab)
+	  specialScale  Spezial-Ei: Scheibe, Nest und Ei zusätzlich so viel grösser; specialFrame = Breite des
+	             goldenen Rings um die Scheibe
+	  back       Abstand Scheiben-Hinterkante zur nächsten Stufe bzw. Rückwand
 ]]
 Map.eggs = {
-	--- x-Abstand von der Mitte (erstes Ei) und zwischen den Eiern; z vor der Tribüne, Bogen je Ei nach vorne.
-	firstX = 12,
-	spacing = 9,
-	z = -73,
-	arc = 1.2,
-	pedestal = { 5, 2.5, 5 },
-	egg = { 4, 5.5, 4 },
-	list = {
-		{ pack = "CoinPack1", color = hex("#C4CAD3") }, -- Knochen-Pack · Theme.rarities.Common
-		{ pack = "CoinPack2", color = hex("#5BE05B") }, -- Stein-Pack · Uncommon
-		{ pack = "CoinPack3", color = hex("#3FA9FF") }, -- Bronze-Pack · Rare
-		{ pack = "CoinPack4", color = hex("#B05CFF") }, -- Silber-Pack · Epic
-		{ pack = "CoinPack5", color = hex("#FFB020") }, -- Kristall-Pack · Legendary
-		{ pack = "CoinPack6", color = hex("#FF3D6E") }, -- Vulkan-Pack · Mythic
-		{ pack = "CoinPack7", color = hex("#2BFFB0") }, -- Meteor-Pack · Theme.variants.Neon
-		{ pack = "SmallPack", color = hex("#E8D8B0") }, -- Kleines Fossil-Pack · Theme.colors.fossils
-		{ pack = "BigPack", color = hex("#FF8A3D") }, -- Grosses Fossil-Pack · Theme.colors.damage
-		{ pack = "MegaPack", color = hex("#8FE9FF") }, -- Mega-Fossil-Pack · Theme.variants.Diamond
-	},
+	cells = { "margin", 1, 2, 3, "aisle", 7, "aisle", 4, 5, 6, "margin" },
+	cellWidth = { egg = 1, special = 1.3, aisle = 0.8, margin = 0.35 },
+	specialSlot = 7,
+	disc = { 9, 10, 11, 12 },
+	discHeight = 1.2,
+	specialScale = 1.2,
+	specialFrame = 0.8,
+	back = 2,
 }
 
 --[[
@@ -484,18 +544,40 @@ Map.boards = {
 	pixelsPerStud = 40,
 }
 
---- Zeitalter-Portal: Steinring (Segmente) mit Strudel-Scheibe "Plane", auf Stufen im Muster-Feld.
+--[[
+	Zeitalter-Portal (Polish 09.12.2026, nach Skizze des Nutzers): 3 gebogene Rippen laufen von einer gemeinsamen
+	Spitze oben im Bogen zum Boden (120° versetzt, wie ein Dreibein-/Kuppel-Gerüst), die Füsse stehen auf einem
+	runden Sockel. In der Mitte schwebt das Portal als leuchtende Kugel ("Plane", Vertrag). Ersetzt den Steinring.
+	Masse im Stations-Rahmen: Mitte des Sockels am Boden, lokal -Z = vorne (Spawn-Seite), y nach oben.
+	  base         runder Sockel: Durchmesser der drei Stufen { unten, Mitte, Platte }, je `baseStep` hoch
+	  footRadius   Abstand der Rippen-Füsse von der Mitte (auf der Platte)
+	  apex         Höhe der Spitze über dem Boden
+	  curve        Rippen-Bogen als kubische Bézier-Kurve vom Fuss (Radius footRadius, Oberkante Platte) zur Spitze
+	               (Radius 0, apex). Die zwei Steuerpunkte: { Anteil von footRadius, Anteil der Höhe Platte..Spitze }
+	  ribs         Anzahl Rippen. ribYaw = Richtung der ersten Rippe in Grad ab vorne (im Uhrzeigersinn von oben):
+	               60 = vorne rechts, dann hinten und vorne links. So bleibt die Kugel vom Spawn aus frei.
+	  ribSegments  gerade Stücke je Rippe. ribSize = Querschnitt am Fuss { Breite, Dicke }, ribTaper = Anteil oben
+	  sphere       Kugel-Durchmesser ("Plane"), sphereY = Höhe der Kugel-Mitte über dem Boden
+	  swirlCount / swirlSize  Kugeln mit Tag LobbySwirl; orbRadius = Abstand ihrer Bahn-Mitte von der Kugel-Mitte
+	  barrier      Sperre: rote Energie-Hülle um die Kugel (Durchmesser sphere + extra), Transparenz
+]]
 Map.ring = {
-	outerRadius = 18,
-	thickness = 5,
-	depth = 6,
-	segments = 16,
-	base = { 30, 3, 14 },
-	planeDiameter = 25,
+	base = { 70, 62, 54 },
+	baseStep = 1,
+	footRadius = 24,
+	apex = 52,
+	curve = { { 1.2, 0.4 }, { 0.42, 0.8 } },
+	ribs = 3,
+	ribYaw = 60,
+	ribSegments = 8,
+	ribSize = { 3.6, 3 },
+	ribTaper = 0.6,
+	sphere = 24,
+	sphereY = 24,
 	swirlCount = 3,
 	swirlSize = 1.6,
-	--- Sperre (Platzhalter): Barriere vor dem Strudel, solange gesperrt (Client tauscht sie in Stufe B pro Spieler).
-	barrier = { transparency = 0.45 },
+	orbRadius = 7,
+	barrier = { transparency = 0.45, extra = 3.5 },
 }
 
 --- Park-Portal: kleineres, hochkant stehendes Oval (Breite, Höhe) mit Strudel-Fläche.
@@ -509,18 +591,6 @@ Map.parkRing = {
 	plane = { 10, 18 },
 	swirlCount = 3,
 	swirlSize = 1.2,
-}
-
---- VIP-Loge oben auf der Tribüne: Tür vorne (zur Treppe), Versetzen nur per Server (Vip.luau).
-Map.vip = {
-	doorSize = { 8, 9 },
-	outsideDistance = 5,
-	--- Gamepass-Schlüssel (Config/Monetization.luau). Der Server prüft MonetizationService.ownsPass.
-	passKey = "VipLounge",
-	--- So lange nach dem Beitritt gilt "Pässe werden noch geprüft" (Sekunden).
-	ownershipWaitSeconds = 30,
-	--- Server-Toleranz (Studs) über maxActivationDistance des Prompts.
-	serverDistanceSlack = 12,
 }
 
 ---------------------------------------------------------------------------
@@ -592,7 +662,6 @@ Map.text = {
 		Park = { name = "Portal zu den Parks", action = "Park betreten" },
 		Battle = { name = "Kampfarena", action = "Kämpfen" },
 		Trade = { name = "Handels-Ecke", action = "Tauschen" },
-		VipLounge = { name = "VIP-Loge", action = "Eintreten" },
 	},
 	agePortalNext = "nach {age}",
 	agePortalLast = "letztes Zeitalter",
@@ -601,13 +670,6 @@ Map.text = {
 	ageWelcome = "Willkommen in {age}!",
 	ageBusy = "Im Kampf oder Handel geht das nicht.",
 	lockedSign = "Gesperrt",
-	vipExitObject = "VIP-Loge",
-	vipExitAction = "Loge verlassen",
-	vipDenied = "Die VIP-Loge ist nur mit dem VIP-Pass offen. Du findest ihn im Shop.",
-	vipChecking = "Deine Pässe werden noch geprüft. Versuch es gleich noch einmal.",
-	vipBusy = "Im Kampf oder Handel geht das nicht.",
-	vipWelcome = "Willkommen in der VIP-Loge!",
-	vipLeft = "Du bist wieder in der Lobby.",
 	boardsLoading = "Lade Bestenliste ...",
 	boardsNote = "Wird alle 5 Minuten aktualisiert",
 }
@@ -622,8 +684,8 @@ Map.prompt = {
 
 --- Schwebende Namen über jeder Station (Regel: schwebendes Schild bei allem Interaktiven).
 Map.labels = {
-	--- Sichtweite: ganzer Platz (Diagonale ~270) und von den Bänken bis zur Tribüne.
-	maxDistance = 320,
+	--- Sichtweite: ganzer Platz (Diagonale ~380) und von den Bänken bis zur Tribüne.
+	maxDistance = 380,
 	size = { 260, 64 },
 	--- Abstand über der Platzhalter-Höhe.
 	above = 6,
@@ -688,15 +750,22 @@ local cachedLayout: any = nil
 --[[
 	Alle abgeleiteten Lagen im LOKALEN Rahmen eines Zeitalters (für alle Kopien gleich). Ergebnis wird gemerkt;
 	nicht verändern. Felder:
-	  lobby    plaza (Rect), outline (Punkte), front { xMin, xMax, z }, tribune (Rect, top, stairTop), nook (Rect),
-	           opening { zMin, zMax }, wallSegments { { name, a, b } }, area, floorY
+	  lobby    plaza (Rect), outline (Punkte), front { xMin, xMax, z }, tribune (Rect um die Eier-Tribüne),
+	           tribuneOutline (konvexe Punkte: Grundfläche nördlich der Platz-Hinterkante mit Brüstung und
+	           Rückwand, für Terrain und Abstände), tribuneGap (halbe Lücke der Mauer an der Hinterkante),
+	           tribuneTop, nook (Rect), opening { zMin, zMax }, area, floorY
+	  tribune  Eier-Tribüne: center { x, z }, halfAngle (Bogenmass), unit (Winkel je Feld-Einheit), tiers
+	           { { index, front, back, top, disc, scale } } (Radien, Oberkante, Scheiben-Durchmesser, Massstab),
+	           back (Radius Rückwand vorne), outer (Radius Rückwand hinten), top, wallTop, aisles (Winkel der
+	           Gänge), slots[tier][slot] = { x, z, angle, radius, face, scale, disc, footprint, special } (Mitte der
+	           Scheibe auf der Stufe, face = Blick zur Bogen-Mitte wie Map `face`, footprint = Scheibe + Goldring)
 	  glass    { xMin, xMax, z, thickness, top }
 	  arena    inner (Rect), polygon (Punkte), edges (Kanten ohne Glas), center { x, y, z }, floorY, wallTop, area,
 	           standsRect, outer (Rect inkl. Mauern, Tribünen, Masten)
 	  stations { [id] = Stations-Eintrag }, spawn { x, z, face }
 	  mountains { { x, z, height, width, yaw } }, forest { { x, z, size, height } }
 	  bounds   { xMin, xMax, zMin, zMax, yMin, yMax } (ein Zeitalter, lokal)
-	  ratio    Arena-Fläche / Platz-Fläche
+	  ratio    Arena-Fläche / Platz-Fläche (nur Anzeige; die Regel "mindestens 3" fällt seit 09.12.2026 weg)
 ]]
 function Map.getLayout(): any
 	if cachedLayout then
@@ -709,9 +778,124 @@ function Map.getLayout(): any
 	local pl = lc.plaza
 	local hw, hd, ch = pl.width / 2, pl.depth / 2, pl.frontChamfer
 	local plaza = rect(-hw, hw, -hd, hd)
+
+	-- Eier-Tribüne: Ring-Ausschnitt um tr.center. Winkel ab Norden (-Z), positiv nach Osten (+X).
 	local tr = lc.tribune
-	local tribuneDepth = tr.rows * tr.rowDepth + tr.topDepth
-	local tribune = rect(-tr.width / 2, tr.width / 2, -hd - tribuneDepth, -hd)
+	local eg = Map.eggs
+	local tcx, tcz = tr.center[1], tr.center[2]
+	local theta = math.rad(tr.halfAngle)
+	local function polar(angle: number, r: number): (number, number)
+		return tcx + math.sin(angle) * r, tcz - math.cos(angle) * r
+	end
+	local nTiers = #tr.depths
+	local tiers = {}
+	local r0 = tr.front
+	local disc1 = eg.disc[1]
+	for k, d in tr.depths do
+		local disc = eg.disc[k] or eg.disc[#eg.disc]
+		tiers[k] = { index = k, front = r0, back = r0 + d, top = k * tr.rise, disc = disc, scale = disc / disc1 }
+		r0 += d
+	end
+	local rBack = r0
+	local wallT = tr.backWall[1]
+	-- Felder: Winkel je Einheit, Gänge, Mitte je Platz
+	local cw = eg.cellWidth
+	local function cellUnits(cell: any): number
+		if cell == "aisle" then
+			return cw.aisle
+		elseif cell == "margin" then
+			return cw.margin
+		elseif cell == eg.specialSlot then
+			return cw.special
+		end
+		return cw.egg
+	end
+	local units = 0
+	for _, cell in eg.cells do
+		units += cellUnits(cell)
+	end
+	local unit = 2 * theta / units
+	local aisles = {}
+	local slotAngle: { [number]: number } = {}
+	local acc = -theta
+	for _, cell in eg.cells do
+		local width = cellUnits(cell) * unit
+		local mid = acc + width / 2
+		if cell == "aisle" then
+			table.insert(aisles, mid)
+		elseif type(cell) == "number" then
+			slotAngle[cell] = mid
+		end
+		acc += width
+	end
+	local slots = {}
+	for k, tier in tiers do
+		slots[k] = {}
+		for slot, angle in slotAngle do
+			local special = slot == eg.specialSlot
+			local disc = tier.disc * (if special then eg.specialScale else 1)
+			local footprint = disc + (if special then 2 * eg.specialFrame else 0)
+			local radius = tier.back - eg.back - footprint / 2
+			local x, z = polar(angle, radius)
+			slots[k][slot] = {
+				x = x,
+				z = z,
+				angle = angle,
+				radius = radius,
+				face = 180 - math.deg(angle),
+				scale = disc / disc1,
+				disc = disc,
+				footprint = footprint,
+				special = special,
+			}
+		end
+	end
+	-- Grundfläche (konvex): Brüstungen aussen an den Seiten, Rückwand hinten; vorne die Platz-Hinterkante
+	local side = tr.side[1]
+	local nWall = tr.segments
+	local function sidePoint(dir: number, r: number): (number, number)
+		local x, z = polar(dir * theta, r)
+		-- aussen = weg von der Tribüne: Tangente (cos a, sin a) zeigt zu grösseren Winkeln, also aussen
+		-- (dir · cos θ, sin θ) für die Seite bei a = dir · θ
+		return x + dir * math.cos(theta) * side, z + math.sin(theta) * side
+	end
+	local function frontPoint(dir: number): Point
+		-- Seitenlinie (aussen) schneidet z = -hd
+		local _, zf = sidePoint(dir, 0)
+		local r = (zf + hd) / math.cos(theta)
+		local x, z = sidePoint(dir, r)
+		return { x = x, z = z }
+	end
+	local tribuneOutline: { Point } = { frontPoint(-1) }
+	local rOuter = rBack + wallT
+	for i = 0, nWall do
+		local x, z
+		if i == 0 or i == nWall then
+			x, z = sidePoint(if i == 0 then -1 else 1, rOuter)
+		else
+			x, z = polar(-theta + i * 2 * theta / nWall, rOuter / math.cos(theta / nWall))
+		end
+		table.insert(tribuneOutline, { x = x, z = z })
+	end
+	table.insert(tribuneOutline, frontPoint(1))
+	local txMin, txMax, tzMin = math.huge, -math.huge, math.huge
+	for _, p in tribuneOutline do
+		txMin, txMax, tzMin = math.min(txMin, p.x), math.max(txMax, p.x), math.min(tzMin, p.z)
+	end
+	local tribune = rect(txMin, txMax, tzMin, -hd)
+	L.tribune = {
+		center = { x = tcx, z = tcz },
+		halfAngle = theta,
+		unit = unit,
+		tiers = tiers,
+		back = rBack,
+		outer = rOuter,
+		top = nTiers * tr.rise,
+		wallTop = nTiers * tr.rise + tr.backWall[2],
+		aisles = aisles,
+		slots = slots,
+	}
+
 	local nk = lc.parkNook
 	local nook = rect(-hw - nk.depth, -hw, nk.z[1], nk.z[2])
 	local outline = {
@@ -727,7 +911,9 @@ function Map.getLayout(): any
 		outline = outline,
 		front = { xMin = -hw + ch, xMax = hw - ch, z = hd },
 		tribune = tribune,
-		tribuneTop = tr.rows * tr.rowRise,
+		tribuneOutline = tribuneOutline,
+		tribuneGap = tribuneOutline[#tribuneOutline].x,
+		tribuneTop = nTiers * tr.rise,
 		nook = nook,
 		opening = { zMin = nk.opening[1], zMax = nk.opening[2] },
 		area = polygonArea(outline),
@@ -803,7 +989,7 @@ function Map.getLayout(): any
 	local fo = bd.forest
 	local clear = fo.clear
 	local keep = {
-		rect(-hw - nk.depth - clear, hw + clear, -hd - tribuneDepth - clear, hd + clear),
+		rect(-hw - nk.depth - clear, hw + clear, tribune.zMin - clear, hd + clear),
 		rect(L.arena.outer.xMin - clear, L.arena.outer.xMax + clear, L.arena.outer.zMin - clear, L.arena.outer.zMax + clear),
 	}
 	L.forest = {}

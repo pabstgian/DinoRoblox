@@ -28,7 +28,7 @@ export type Opts = {
 	shadow: boolean?,
 	material: Enum.Material?,
 	wedge: boolean?,
-	--- "Cylinder" = Zylinder (Achse lokal X), sonst Quader.
+	--- "Cylinder" = Zylinder (Achse lokal X), "Ball" = Kugel (Durchmesser = kleinste Seite), sonst Quader.
 	shape: string?,
 	--- Drehung um Y in Grad (nur `box`).
 	yaw: number?,
@@ -102,6 +102,8 @@ function Blocks.part(ctx: Ctx, name: string, localCf: CFrame, size: Vector3, col
 	local part: BasePart = if o.wedge then Instance.new("WedgePart") else Instance.new("Part")
 	if o.shape == "Cylinder" and part:IsA("Part") then
 		part.Shape = Enum.PartType.Cylinder
+	elseif o.shape == "Ball" and part:IsA("Part") then
+		part.Shape = Enum.PartType.Ball
 	end
 	local collide = if o.collide == nil then true else o.collide
 	part.Name = name

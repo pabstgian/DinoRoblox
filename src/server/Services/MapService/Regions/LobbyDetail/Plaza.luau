@@ -3,7 +3,8 @@
 	LobbyDetail/Plaza – Boden, Wege, Muster-Feld, Mauer und Deko des Lobby-Platzes (Stufe B, 08.12.2026).
 
 	  ground  Pflaster (Material des Zeitalters) mit abgeschrägten Vorder-Ecken, Park-Nische, Plattenband entlang
-	          der Mauer, 4 gepflasterte Wege mit Kanten (Tribüne, Glaswand, Park-Durchgang, Fusions-Treppe),
+	          der Mauer, 4 gepflasterte Wege mit Kanten (Tribüne, Glaswand, Park-Durchgang, Fusions-Treppe; seit
+	          09.12.2026 auch schräg, der Fusions-Weg kommt gerade aus der gedrehten Treppe),
 	          rundes Medaillon unter dem Spawn
 	  field   Muster-Feld unter dem Zeitalter-Portal: Grundplatte, Rahmen, Eck-Rauten, Innenscheibe, Kreis-Band,
 	          8 Strahlen
@@ -62,7 +63,9 @@ function Plaza.ground(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 		Blocks.along(ctx, "PlazaBorder", a.x, a.z, b.x, b.z, -band / 2, band, 0, hts.border, col.border, ov)
 	end
 
-	-- Wege: Tribünen-Treppe -> Feld, Feld -> Glaswand, Park-Durchgang -> Feld, Feld -> Fusions-Treppe
+	-- Wege: Tribünen-Treppe -> Feld, Glaswand -> Feld, Park-Durchgang -> Feld, Fusions-Treppe -> Feld.
+	-- Jeder Weg beginnt an einem Punkt und läuft in einer Richtung bis ins Muster-Feld (pw weiter hinein; das Feld
+	-- liegt höher und deckt das Ende). Der Fusions-Weg kommt gerade aus der Treppe (Blickrichtung der Maschine).
 	local stations = rc.layout.stations
 	local portal = stations.AgePortal
 	local half = cfg.lobby.portalField.size / 2
@@ -72,23 +75,28 @@ function Plaza.ground(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	local park = stations.ParkPortal
 	local fus = stations.Fusion
 	local fdef = Look.fuser
-	local fusFront = fus.pos[1] - fus.size[2] / 2 - fdef.steps * fdef.stepDepth
+	local fth = math.rad(fus.face)
+	local fusReach = fus.size[2] / 2 + fdef.steps * fdef.stepDepth
 	local paths = {
-		{ "x", fx - pw, fx + pw, p.zMin + band, fz - half },
-		{ "x", fx - pw, fx + pw, fz + half, p.zMax - band },
-		{ "z", park.pos[1] + 6, fx - half, park.pos[2] - pw, park.pos[2] + pw },
-		{ "z", fx + half, fusFront, fus.pos[2] - pw, fus.pos[2] + pw },
+		{ fx, p.zMin + band, 0, 1 },
+		{ fx, p.zMax - band, 0, -1 },
+		{ park.pos[1] + 6, park.pos[2], 1, 0 },
+		{ fus.pos[1] - math.sin(fth) * fusReach, fus.pos[2] - math.cos(fth) * fusReach, -math.sin(fth), -math.cos(fth) },
 	}
 	for _, path in paths do
-		local axis, x0, x1, z0, z1 = path[1], path[2] :: number, path[3] :: number, path[4] :: number, path[5] :: number
-		Blocks.rect(ctx, "Path", x0, x1, z0, z1, 0, hts.path, col.path, ov)
-		if axis == "x" then
-			Blocks.rect(ctx, "PathEdge", x0, x0 + pe, z0, z1, 0, hts.pathEdge, col.pathEdge, ov)
-			Blocks.rect(ctx, "PathEdge", x1 - pe, x1, z0, z1, 0, hts.pathEdge, col.pathEdge, ov)
-		else
-			Blocks.rect(ctx, "PathEdge", x0, x1, z0, z0 + pe, 0, hts.pathEdge, col.pathEdge, ov)
-			Blocks.rect(ctx, "PathEdge", x0, x1, z1 - pe, z1, 0, hts.pathEdge, col.pathEdge, ov)
+		local sx, sz, dx, dz = path[1], path[2], path[3], path[4]
+		-- Eintritt in das Quadrat des Muster-Felds (Strahl-Methode)
+		local tIn = 0
+		for _, axis in { { sx, dx, fx }, { sz, dz, fz } } do
+			local s0, d0, c0 = axis[1], axis[2], axis[3]
+			if math.abs(d0) > 1e-6 then
+				tIn = math.max(tIn, math.min((c0 - half - s0) / d0, (c0 + half - s0) / d0))
+			end
 		end
+		local ex, ez = sx + dx * (tIn + pw), sz + dz * (tIn + pw)
+		Blocks.along(ctx, "Path", sx, sz, ex, ez, 0, pw * 2, 0, hts.path, col.path, ov)
+		Blocks.along(ctx, "PathEdge", sx, sz, ex, ez, pw - pe / 2, pe, 0, hts.pathEdge, col.pathEdge, ov)
+		Blocks.along(ctx, "PathEdge", sx, sz, ex, ez, -(pw - pe / 2), pe, 0, hts.pathEdge, col.pathEdge, ov)
 	end
 	-- Medaillon unter dem Spawn
 	local sp = cfg.spawn.pos
@@ -145,7 +153,8 @@ local function wallEdges(rc: Contracts.RegionCtx): { { number } }
 	local cl = rc.config.lobby
 	local p = L.plaza
 	local ch = cl.plaza.frontChamfer
-	local tw = cl.tribune.width / 2
+	-- Lücke für die Eier-Tribüne: Vorder-Ecken ihrer Grundfläche (Map.getLayout().lobby.tribuneGap)
+	local tw = L.tribuneGap
 	local op = L.opening
 	local nk = L.nook
 	return {

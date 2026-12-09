@@ -75,9 +75,9 @@ Land.terrain = {
 		width = 10,
 		lines = {
 			-- West: aus der Park-Nische in den Wald
-			{ { -164, -2 }, { -205, 8 }, { -262, -14 }, { -330, -62 }, { -420, -86 }, { -520, -70 } },
+			{ { -204, -2 }, { -205, 8 }, { -262, -14 }, { -330, -62 }, { -420, -86 }, { -520, -70 } },
 			-- Ost: an der Fusions-Maschine vorbei in den Wald
-			{ { 122, -44 }, { 176, -60 }, { 244, -48 }, { 318, -82 }, { 410, -76 }, { 520, -112 } },
+			{ { 162, -44 }, { 176, -60 }, { 244, -48 }, { 318, -82 }, { 410, -76 }, { 520, -112 } },
 			-- Ring um die Arena (Süden), mit Abzweig nach Süden
 			{ { -205, 8 }, { -262, 64 }, { -290, 160 }, { -296, 300 }, { -286, 440 }, { -220, 500 }, { -100, 520 }, { 0, 524 }, { 100, 520 }, { 220, 500 }, { 286, 440 }, { 296, 300 }, { 290, 160 }, { 262, 64 }, { 244, -48 } },
 			{ { 0, 524 }, { 24, 600 }, { -14, 690 }, { 10, 790 } },
@@ -120,43 +120,57 @@ Land.terrain = {
 		meadow = { height = 0.1, length = 1.0, width = 1.15 },
 		rock = { height = 0.2, length = 0.62, width = 0.9 },
 	},
+	--[[
+		Je Zeitalter (Map-Polish 09.12.2026: Zeitalter klar getrennt):
+		  materials, colors  Rollen -> Material, Farbe je Material (jedes Material nur in EINEM Zeitalter)
+		  ponds              zusätzliche Teiche nur in diesem Zeitalter (gleiches Format wie ponds.list)
+		  rockGroups         Zahl der Fels-Gruppen { meadow, foot } statt rocks.meadow/foot.groups
+		Trias   Wüste/Steppe: Sand-Boden in Ocker-Rot, rote Erde, rote Sandstein-Felsen, Salzpfannen statt Teichen
+		Jura    sattgrün: Wiese, Schlamm-Wege, Teiche mit hellem Kies-Ufer (drei Teiche mehr)
+		Kreide  vulkanisch: dunkle Wiese, Lava-Felder (CrackedLava), Basalt-Wege und -Felsen
+		Eiszeit Schnee, Gletscher-Flecken, gefrorene Seen (drei mehr, wie Jura)
+	]]
 	ages = {
 		Trias = {
-			materials = { ground = "Ground", patch = "Sand", path = "Limestone", rock = "Sandstone", ramp = "Sandstone", shore = "Salt", pond = "Water" },
+			materials = { ground = "Sand", patch = "Ground", path = "Salt", rock = "Sandstone", ramp = "Sandstone", shore = "Ground", pond = "Salt" },
 			colors = {
-				Ground = hex("#B39A5C"),
-				Sand = hex("#D9B373"),
-				Limestone = hex("#E6CFA0"),
-				Sandstone = hex("#B07A4F"),
-				Salt = hex("#F4E6D0"),
+				Sand = hex("#B88A60"),
+				Ground = hex("#A65C3A"),
+				Salt = hex("#EFE0C6"),
+				Sandstone = hex("#A84A2E"),
 			},
+			rockGroups = { meadow = 30, foot = 18 },
 		},
 		Jura = {
-			materials = { ground = "LeafyGrass", patch = "Mud", path = "Mud", rock = "Rock", ramp = "Rock", shore = "Sand", pond = "Water" },
+			materials = { ground = "LeafyGrass", patch = "Mud", path = "Mud", rock = "Rock", ramp = "Rock", shore = "Limestone", pond = "Water" },
 			colors = {
-				LeafyGrass = hex("#84B052"),
-				Mud = hex("#8A6A48"),
-				Rock = hex("#8C8F9E"),
-				Sand = hex("#D9B373"),
+				LeafyGrass = hex("#5C9E42"),
+				Mud = hex("#6E5034"),
+				Rock = hex("#78806F"),
+				Limestone = hex("#CFC6A0"),
 			},
+			ponds = { { -350, -170, 32 }, { 360, -170, 28 }, { -55, 650, 28 } },
 		},
 		Kreide = {
-			materials = { ground = "Grass", patch = "Asphalt", path = "Basalt", rock = "Basalt", ramp = "Basalt", shore = "Asphalt", pond = "Water" },
+			materials = { ground = "Grass", patch = "CrackedLava", path = "Basalt", rock = "Basalt", ramp = "Basalt", shore = "Asphalt", pond = "Water" },
 			colors = {
-				Grass = hex("#8A9A3E"),
-				Basalt = hex("#4A3E3A"),
-				Asphalt = hex("#3A3230"),
+				Grass = hex("#5E6A2E"),
+				CrackedLava = hex("#5E2A1C"),
+				Basalt = hex("#3E3432"),
+				Asphalt = hex("#2E2826"),
 			},
+			rockGroups = { meadow = 24, foot = 18 },
 		},
 		Eiszeit = {
 			materials = { ground = "Snow", patch = "Glacier", path = "Pavement", rock = "Slate", ramp = "Slate", shore = "Snow", pond = "Ice" },
 			colors = {
-				Snow = hex("#E8F4FF"),
-				Glacier = hex("#BFE3F5"),
+				Snow = hex("#EEF6FF"),
+				Glacier = hex("#B4DAF0"),
 				Pavement = hex("#C8D4E0"),
 				Slate = hex("#6E8FB0"),
-				Ice = hex("#A8E0F8"),
+				Ice = hex("#9FDCF6"),
 			},
+			ponds = { { -350, -170, 32 }, { 360, -170, 28 }, { -55, 650, 28 } },
 		},
 	},
 }
@@ -275,12 +289,25 @@ Land.mountains = {
 		Je Zeitalter: Fels-/Kappen-Farbe und -Material (Ersatz: theme.rock/matRock, theme.snow/matSnow).
 		Kreide: Kappen aus Asche/Schnee statt Lava, Vulkane = Index in back.list (Hauptgipfel wird Vulkan, ohne
 		Schnee): Glut-Spitze (Neon), Lava-Bahnen auf den drei oberen Flächen, PointLight, Rauch (ParticleEmitter).
+		near (nur Kreide): Vulkane VOR dem Berg-Ring, im Blick der Übersicht (hinter der Lobby, links und rechts).
+		  list { x, z, Höhe, Breite } (lokal), peaks wie back.peaks (Hauptgipfel = Vulkan mit Glut, Nebenkegel dunkel).
+		  Bäume halten Abstand (Plan.inMountain), Terrain bleibt darunter.
 	]]
 	ages = {
 		Kreide = {
 			capColor = hex("#E9DED6"),
 			capMaterial = "Snow",
 			volcanoes = { 2, 9 },
+			near = {
+				peaks = {
+					{ 0, 0, 1, 0 },
+					{ 0.4, 0.14, 0.52, 0 },
+				},
+				list = {
+					{ -320, -300, 118, 150 },
+					{ 335, -268, 102, 140 },
+				},
+			},
 			lava = {
 				color = hex("#FF6A1A"),
 				glow = hex("#FF8A3D"),
@@ -325,82 +352,154 @@ Land.atmosphere = {
 		color = "AgeColor",
 		sunRays = "AgeSunRays",
 	},
+	--[[
+		Wetter je Zeitalter (nur Client, AgeAtmosphereController): ein unsichtbarer Kasten folgt der Kamera
+		(Grösse box, Höhe über der Kamera), seine ParticleEmitter streuen Teilchen nach unten bzw. mit dem Wind:
+		  Trias Staub, Jura Pollen, Kreide Asche und Glut, Eiszeit Schnee. Je Emitter: color, rate, size { min, max },
+		  speed { min, max }, lifetime { min, max }, transparency, lightEmission, wind { x, y, z } (Beschleunigung),
+		  spread (Grad). Fehlt weather, ist das Wetter aus. Python (render.py) zeichnet die Teilchen als Flocken.
+		STUDIO-TEST: Dichte auf Handys (rate), Sicht im Kampf, Wechsel beim Teleport.
+	]]
+	weather = { box = { 160, 2, 160 }, height = 34 },
 	ages = {
-		-- Trias: heiss und trocken, warmer Staub-Dunst, rötliches Licht.
+		-- Trias: heiss und trocken, rötlicher Staub-Dunst, wenig Wolken, warmes Licht.
 		Trias = {
 			lighting = {
-				clockTime = 14.6,
+				clockTime = 14.8,
 				latitude = 41.7,
-				brightness = 3.2,
+				brightness = 3.3,
 				exposure = 0,
-				ambient = hex("#786A60"),
-				outdoorAmbient = hex("#A89682"),
-				colorShiftTop = hex("#FFE2BE"),
+				ambient = hex("#7C6458"),
+				outdoorAmbient = hex("#B08C74"),
+				colorShiftTop = hex("#FFD8AE"),
 			},
-			atmosphere = { density = 0.33, offset = 0.2, color = hex("#E8C8A0"), decay = hex("#B0765C"), glare = 0.4, haze = 2 },
-			sky = { sunAngularSize = 22 },
-			clouds = { cover = 0.42, density = 0.45, color = hex("#FFF0E1") },
-			color = { brightness = 0.02, contrast = 0.08, saturation = 0.08, tint = hex("#FFF4E4") },
+			atmosphere = { density = 0.36, offset = 0.2, color = hex("#E8B88C"), decay = hex("#B05E44"), glare = 0.5, haze = 2.4 },
+			sky = { sunAngularSize = 24 },
+			clouds = { cover = 0.3, density = 0.35, color = hex("#FFE8D2") },
+			color = { brightness = 0.02, contrast = 0.1, saturation = 0.06, tint = hex("#FFF0E0") },
 			bloom = { intensity = 0.35, size = 24, threshold = 1.15 },
-			sunRays = { intensity = 0.07, spread = 0.6 },
+			sunRays = { intensity = 0.08, spread = 0.6 },
 			water = { color = hex("#4FC8C0"), transparency = 0.35, reflectance = 0.6 },
+			weather = {
+				{
+					color = hex("#F0D6B4"),
+					rate = 10,
+					size = { 0.5, 1.3 },
+					speed = { 2, 5 },
+					lifetime = { 6, 9 },
+					transparency = 0.55,
+					lightEmission = 0,
+					wind = { 7, -1, 2 },
+					spread = 40,
+				},
+			},
 		},
-		-- Jura: sattgrün, klar und sonnig, blauer Himmel mit weissen Wolken.
+		-- Jura: sattgrün, klar und sonnig, blauer Himmel mit weissen Wolken, frische Farben.
 		Jura = {
 			lighting = {
-				clockTime = 13.8,
+				clockTime = 13.6,
 				latitude = 41.7,
 				brightness = 3.1,
 				exposure = 0,
-				ambient = hex("#6E7880"),
-				outdoorAmbient = hex("#96A2AA"),
-				colorShiftTop = hex("#FFF4DC"),
+				ambient = hex("#687C70"),
+				outdoorAmbient = hex("#90A69A"),
+				colorShiftTop = hex("#FFF6DC"),
 			},
-			atmosphere = { density = 0.26, offset = 0.18, color = hex("#CDDEEB"), decay = hex("#648CB4"), glare = 0.25, haze = 1 },
+			atmosphere = { density = 0.24, offset = 0.16, color = hex("#C6E2EE"), decay = hex("#5A8AB8"), glare = 0.2, haze = 0.8 },
 			sky = { sunAngularSize = 20 },
 			clouds = { cover = 0.62, density = 0.6, color = hex("#FFFFFF") },
-			color = { brightness = 0.02, contrast = 0.06, saturation = 0.08, tint = hex("#FAFFF8") },
+			color = { brightness = 0.02, contrast = 0.08, saturation = 0.12, tint = hex("#F4FFF2") },
 			bloom = { intensity = 0.3, size = 22, threshold = 1.2 },
-			sunRays = { intensity = 0.05, spread = 0.5 },
+			sunRays = { intensity = 0.06, spread = 0.5 },
 			water = { color = hex("#39C4FF"), transparency = 0.3, reflectance = 0.5 },
+			weather = {
+				{
+					color = hex("#F2F6B8"),
+					rate = 6,
+					size = { 0.25, 0.45 },
+					speed = { 0.5, 1.5 },
+					lifetime = { 8, 12 },
+					transparency = 0.3,
+					lightEmission = 0.4,
+					wind = { 1.5, 0.3, 0.8 },
+					spread = 180,
+				},
+			},
 		},
-		-- Kreide: warm-vulkanisch, goldener Nachmittag, rötlicher Dunst, Lava-Schein in der Ferne.
+		-- Kreide: warm-vulkanisch, später Nachmittag, Asche-Dunst, glühende Vulkane, Glut in der Luft.
 		Kreide = {
 			lighting = {
-				clockTime = 16.4,
+				clockTime = 17.1,
 				latitude = 41.7,
-				brightness = 2.7,
+				brightness = 2.5,
 				exposure = 0,
-				ambient = hex("#7C6460"),
-				outdoorAmbient = hex("#B08C80"),
-				colorShiftTop = hex("#FFCEA0"),
+				ambient = hex("#7C5850"),
+				outdoorAmbient = hex("#A87666"),
+				colorShiftTop = hex("#FFB88A"),
 			},
-			atmosphere = { density = 0.36, offset = 0.25, color = hex("#F0BA96"), decay = hex("#965C54"), glare = 0.6, haze = 2.4 },
-			sky = { sunAngularSize = 24 },
-			clouds = { cover = 0.55, density = 0.5, color = hex("#FFD6C4") },
-			color = { brightness = 0, contrast = 0.1, saturation = 0.14, tint = hex("#FFECDC") },
-			bloom = { intensity = 0.4, size = 26, threshold = 1.05 },
-			sunRays = { intensity = 0.1, spread = 0.75 },
+			atmosphere = { density = 0.42, offset = 0.26, color = hex("#E6A07C"), decay = hex("#7A3C34"), glare = 0.7, haze = 2.8 },
+			sky = { sunAngularSize = 26 },
+			clouds = { cover = 0.72, density = 0.55, color = hex("#C8A096") },
+			color = { brightness = 0, contrast = 0.14, saturation = 0.16, tint = hex("#FFE0CA") },
+			bloom = { intensity = 0.5, size = 28, threshold = 1 },
+			sunRays = { intensity = 0.12, spread = 0.8 },
 			water = { color = hex("#3AA8B0"), transparency = 0.35, reflectance = 0.5 },
+			weather = {
+				{
+					color = hex("#5A5050"),
+					rate = 16,
+					size = { 0.4, 0.9 },
+					speed = { 1, 3 },
+					lifetime = { 7, 10 },
+					transparency = 0.35,
+					lightEmission = 0,
+					wind = { 2, -1.5, 1 },
+					spread = 60,
+				},
+				{
+					color = hex("#FF7A2A"),
+					rate = 4,
+					size = { 0.2, 0.35 },
+					speed = { 1, 2 },
+					lifetime = { 4, 6 },
+					transparency = 0,
+					lightEmission = 1,
+					wind = { 1, 1.2, 0.5 },
+					spread = 120,
+				},
+			},
 		},
-		-- Eiszeit: kalt und klar, helles Licht auf Schnee, bläulicher Dunst.
+		-- Eiszeit: kalt und klar, helles Licht auf Schnee, bläulicher Dunst, Schneefall.
 		Eiszeit = {
 			lighting = {
 				clockTime = 15.2,
 				latitude = 41.7,
 				brightness = 3,
 				exposure = -0.15,
-				ambient = hex("#78849C"),
-				outdoorAmbient = hex("#A0B2CD"),
-				colorShiftTop = hex("#EBF2FF"),
+				ambient = hex("#7C8CA8"),
+				outdoorAmbient = hex("#A8BCDA"),
+				colorShiftTop = hex("#E6F0FF"),
 			},
-			atmosphere = { density = 0.38, offset = 0.15, color = hex("#D6E4F2"), decay = hex("#96AFD2"), glare = 0.3, haze = 1.6 },
+			atmosphere = { density = 0.42, offset = 0.15, color = hex("#DAE8F6"), decay = hex("#8CA8D4"), glare = 0.3, haze = 2 },
 			sky = { sunAngularSize = 18 },
-			clouds = { cover = 0.7, density = 0.6, color = hex("#EEF4FF") },
-			color = { brightness = 0, contrast = 0.08, saturation = -0.04, tint = hex("#EEF6FF") },
+			clouds = { cover = 0.78, density = 0.62, color = hex("#EEF4FF") },
+			color = { brightness = 0, contrast = 0.08, saturation = -0.08, tint = hex("#E8F2FF") },
 			bloom = { intensity = 0.38, size = 24, threshold = 1 },
-			sunRays = { intensity = 0.06, spread = 0.55 },
+			sunRays = { intensity = 0.05, spread = 0.55 },
 			water = { color = hex("#8FD8F8"), transparency = 0.3, reflectance = 0.6 },
+			weather = {
+				{
+					color = hex("#FFFFFF"),
+					rate = 45,
+					size = { 0.45, 0.95 },
+					speed = { 3, 5 },
+					lifetime = { 7, 9 },
+					transparency = 0.1,
+					lightEmission = 0.2,
+					wind = { 1.5, -2, 0.6 },
+					spread = 25,
+				},
+			},
 		},
 	},
 }

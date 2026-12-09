@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Teleport – gemeinsame Helfer für Vip.luau und Travel.luau (nur Server, nur live):
+	Teleport – Helfer für Travel.luau (nur Server, nur live; Vip.luau entfällt seit 09.12.2026):
 	  Teleport.characterParts(player) -> (Model?, BasePart?, Humanoid?)   nur lebende Figuren
 	  Teleport.to(player, cframe): boolean                               Figur versetzen (mit Streaming-Anfrage)
 	  Teleport.isBusy(player): boolean                                   im Kampf (Attribut InBattle) oder Handel

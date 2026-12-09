@@ -1,0 +1,460 @@
+--!strict
+--[[
+	Eggs.luau – Eier der Eier-Tribüne (Neubau, 09.12.2026). Laden mit:
+
+	    local Eggs = require(ReplicatedStorage.Shared.Config.Eggs)
+
+	Entscheide des Nutzers (09.12.2026, Vorschlag freigegeben):
+	- 4 Zeitalter = 4 Stufen der Eier-Tribüne. Ab Spielstart sind ALLE 28 Eier sichtbar.
+	- Pro Zeitalter 7 Eier: 4 Münzen-Eier ("Coins"), 2 Fossil-Eier ("Fossils"), 1 Spezial-Ei ("Special", kostet
+	  Fossilien, goldener Rahmen und Schild "SPECIAL").
+	- Nicht freigeschaltete Eier zeigen "Locked". Freischalten über 3 Trainer und 1 Boss je Zeitalter (Arena).
+	- 1 Ei = 1 Dino. Es gibt KEIN Gratis-Ziehen mehr: alle Eier kosten (Münzen oder Fossilien).
+	- Seltenheiten in den Eiern: Gewöhnlich, Selten, Episch, Legendär, Mythisch. Secret gibt es nur im Spezial-Ei.
+	- Alle 124 Arten liegen in einem Ei (Nachtrag 09.12.2026). Arten je Standard-Ei: Trias 3, Jura 4 (Jura_4: 5),
+	  Kreide 8, 9, 8, 9, 9, 6, Eiszeit 4, 4, 5, 5, 5, 5. Hybride gibt es nur aus der Fusion, nie aus Eiern.
+	  Ungewöhnlich zieht nie mehr (die ID bleibt für alte Spielstände und Hybride).
+	- Rebirth: Trainer-/Boss-Siege und Eier fallen zurück (jeder Durchgang neu ab Trias). Trainer werden dabei NICHT
+	  stärker. Rebirth ist in jedem Zeitalter möglich (nicht erst nach dem Eiszeit-Boss).
+
+	Ziehen (Server, DrawService): zuerst die Seltenheit (eigenes Gesamtglück × luckMultiplier des Eis, Deckel ×
+	capMultiplier wie früher bei den Packs), dann eine Art dieser Seltenheit aus dem Ei. Fehlt die gewürfelte
+	Seltenheit im Ei, gilt die nächste vorhandene DARUNTER, sonst die nächste DARÜBER (Fossil-Eier haben kein
+	Gewöhnlich, das Spezial-Ei liefert so mindestens Legendär). Varianten: feste Chancen, im Spezial-Ei ×
+	variantMultipliers. Die Seltenheit einer Art steht in Data/DinoStats.luau und muss Eggs.rarityPlan entsprechen.
+
+	Freischalten (Fortschritt je Durchgang, Profil): progress[Zeitalter] = 0..4 (0 = nichts, 1..3 = Trainer 1..3
+	besiegt, 4 = Boss besiegt; Trainer nur der Reihe nach). Ein Zeitalter ist offen, wenn es Trias ist oder der Boss
+	des vorigen Zeitalters besiegt ist. In einem offenen Zeitalter ist jedes Ei mit unlockStep <= progress offen:
+
+	    Platz      1   2   3   4   5   6   7
+	    unlockStep 0   1   2   3   2   3   4      (0 = sobald das Zeitalter offen ist, 4 = Boss)
+
+	Vertrag Map <-> Spiellogik:
+	- Map baut je Ei ein Model mit Attributen `EggId`, `PackId` (= EggId), `Age`, `EggSlot`, `EggKind`. Die Map liest
+	  optional `price` und `currency`.
+	- Server setzt das Spieler-Attribut `UnlockedEggs` (Text, Ids mit Komma getrennt, Eggs.encodeUnlocked). Der Client
+	  blendet bei allen anderen Eiern "Locked" ein. `Eggs.isUnlocked(player, eggId)` liest das Attribut.
+	- Kauf: ProximityPrompt `EggBuyPrompt` mit `LobbyAction = "EggBuy"` und `PackId = EggId` → Client →
+	  Remote `Draw.BuyPack(eggId)`.
+	- Ids, `age`, `tier`, `slot`, `kind`, `color`, `accent`, `displayName` bleiben stabil.
+]]
+
+export type EggKind = "Coins" | "Fossils" | "Special"
+
+export type EggInfo = {
+	id: string,
+	--- Zeitalter-Id aus Map.ages ("Trias", "Jura", "Kreide", "Eiszeit")
+	age: string,
+	--- Stufe der Tribüne (1 = unten = Trias)
+	tier: number,
+	--- Platz innerhalb der Stufe, 1..7
+	slot: number,
+	kind: EggKind,
+	displayName: string,
+	--- Schalenfarbe (Platzhalter, bis echte Modelle da sind)
+	color: Color3,
+	--- Zweitfarbe für Flecken/Streifen
+	accent: Color3,
+	--- Währung: "Coins" (Münzen) oder "Fossils" (Fossilien)
+	currency: string,
+	--- Preis für 1 Ei in `currency` (ganze Zahl). Rebirth-Trait "Packs günstiger" wirkt darauf.
+	price: number,
+	--- Dino-IDs im Ei (Standard-Ei: 3–5, Spezial-Ei: 7)
+	pool: { string },
+	--- Faktor auf das eigene Gesamtglück (nur Seltenheit, nie Varianten)
+	luckMultiplier: number,
+	--- Faktor auf den Deckel pro Karte (Luck.rarityMaxProbability) für Economy.packCapRarities
+	capMultiplier: number,
+	--- Fortschritt im Zeitalter, ab dem das Ei offen ist (0 = Zeitalter offen, 1..3 = Trainer, 4 = Boss)
+	unlockStep: number,
+	--- Faktor je Variante (nur Spezial-Ei; sonst leer). Stapelt mit den Rebirth-Traits.
+	variantMultipliers: { [string]: number },
+	--- true = Secret kann kommen (nur Spezial-Ei)
+	allowSecret: boolean,
+}
+
+--- Fortschritt eines Durchgangs: [Zeitalter] = 0..4 (fehlend = 0).
+export type Progress = { [string]: number }
+
+local Eggs = {}
+
+local function hex(s: string): Color3
+	return Color3.fromHex(s)
+end
+
+--- Name des Spieler-Attributs mit den offenen Eiern.
+Eggs.ATTRIBUTE = "UnlockedEggs"
+
+--- Trainer je Zeitalter (Schritt 1..3), danach der Boss (Schritt 4).
+Eggs.TRAINER_COUNT = 3
+Eggs.BOSS_STEP = 4
+
+--- Reihenfolge der Zeitalter (= Tribünen-Stufen, = Map.ages).
+Eggs.ageOrder = { "Trias", "Jura", "Kreide", "Eiszeit" }
+
+--- Arten in Platz-Reihenfolge je Stufe.
+Eggs.kindsPerTier = { "Coins", "Coins", "Coins", "Coins", "Fossils", "Fossils", "Special" } :: { EggKind }
+
+--- Freischalt-Schritt je Platz (siehe oben).
+Eggs.unlockStepBySlot = { 0, 1, 2, 3, 2, 3, 4 }
+
+--- Glück-Faktor und Deckel-Faktor je Platz (Startwerte, Simulation stimmt nach; OFFEN).
+Eggs.luckMultiplierBySlot = { 1, 2, 4, 8, 25, 60, 100 }
+Eggs.capMultiplierBySlot = { 1, 1, 1.5, 2, 3, 4, 5 }
+
+--- Stärke-Bonus der Art nach ihrem Heim-Ei (Kampfwert-Faktor, ersetzt den Etappen-Bonus aus Worlds.stageBonus).
+--- Platz 1–2 ×1, 3–4 ×1,1, Fossil-Ei 5–6 ×1,25. Secret-Arten (nur Spezial-Ei) ×1,25. Wirkt wie früher als
+--- Bonus^(1/3) auf HP, Angriff und Verteidigung (Shared.Data.getStageStatFactor).
+Eggs.statBonusBySlot = { 1, 1, 1.1, 1.1, 1.25, 1.25, 1.25 }
+
+--- Preise je Zeitalter und Platz 1..7 (Platz 1–4 Münzen, 5–7 Fossilien). Startwerte, OFFEN.
+Eggs.prices = {
+	Trias = { 100, 400, 1500, 5000, 20, 50, 250 },
+	Jura = { 3000, 10000, 30000, 80000, 60, 150, 600 },
+	Kreide = { 50000, 150000, 400000, 1000000, 150, 400, 1500 },
+	Eiszeit = { 500000, 1500000, 4000000, 10000000, 400, 1000, 4000 },
+} :: { [string]: { number } }
+
+--- Namen der Eier (vom Nutzer freigegeben 09.12.2026, docs/Eier_Forma_Prompts.md). Platz 1..7.
+Eggs.names = {
+	Trias = { "Knochenbrecher-Ei", "Sandsturm-Ei", "Krallen-Ei", "Glutzahn-Ei", "Bernstein-Ei", "Urspiral-Ei", "Wüstenkaiser-Ei" },
+	Jura = { "Dschungelauge-Ei", "Giftranken-Ei", "Wasserfall-Ei", "Titanenhals-Ei", "Urspur-Ei", "Stachelpanzer-Ei", "Smaragdtitan-Ei" },
+	Kreide = { "Blütensturm-Ei", "Ascheregen-Ei", "Dreihorn-Ramm-Ei", "Lavaherz-Ei", "Skelettfürst-Ei", "Sturmflügel-Ei", "Vulkankaiser-Ei" },
+	Eiszeit = { "Lawinen-Ei", "Frostbiss-Ei", "Mammut-Ei", "Säbelzahn-Ei", "Ewigeis-Ei", "Polarlicht-Ei", "Gletscherkaiser-Ei" },
+} :: { [string]: { string } }
+
+--- Varianten im Spezial-Ei: Gold und Shiny ×3, Rainbow, Shadow, Neon, Galaxy ×5 (Variants.multiplierOf deckelt bei ×10).
+Eggs.specialVariantMultipliers = {
+	Gold = 3,
+	Diamond = 3, -- Anzeige "Shiny"
+	Rainbow = 5,
+	Shadow = 5,
+	Neon = 5,
+	Galaxy = 5,
+} :: { [string]: number }
+
+--- Startmünzen eines neuen Spielers (es gibt kein Gratis-Ziehen mehr): 3 × Trias-Ei 1 für ein erstes Team. OFFEN.
+Eggs.startCoins = 300
+
+--- Alte Pack-IDs (Saison-Pass, alte Spielstände) → Platz im höchsten offenen Zeitalter des Spielers.
+Eggs.legacyPackSlots = {
+	SmallPack = 5,
+	BigPack = 6,
+	MegaPack = 7,
+} :: { [string]: number }
+
+--- Inhalt je Ei: Dino-IDs von langweilig nach krass (freigegeben vom Nutzer 09.12.2026).
+--- Themen-Abgleich 09.12.2026 (Namen aus docs/Eier_Forma_Prompts.md): nur Tausch gleicher Seltenheit innerhalb eines
+--- Zeitalters, damit Inhalt und Ei-Thema passen (Titanenhals = Langhälse, Dreihorn-Ramm = Horn-Dinos, Sturmflügel =
+--- Flugsaurier, Mammut-Ei, Säbelzahn-Ei). Eggs.rarityPlan bleibt gleich.
+--- Standard-Eier (Platz 1..6): jede Art liegt in genau EINEM Ei (120 Arten). Spezial-Ei (Platz 7): die 7 krassesten
+--- des Zeitalters, davon 1 Secret, das es NUR im Spezial-Ei gibt (4 Arten). Zusammen alle 124 Arten.
+--- Nachtrag 09.12.2026 (Entscheid des Nutzers): Die 20 Arten, die zuerst ohne Ei waren (Barosaurus und 19 aus der
+--- Kreide), liegen jetzt auch in Eiern. Dadurch haben die Kreide-Eier 6–9 Arten statt 5 und Jura_4 hat 5.
+local pools: { [string]: { { string } } } = {
+	Trias = {
+		{ "Melanorosaurus", "Eudimorphodon", "Herrerasaurus" },
+		{ "Mussaurus", "Coelophysis", "Liliensternus" },
+		{ "Staurikosaurus", "Desmatosuchus", "Dilophosaurus" },
+		{ "Eoraptor", "Plateosaurus", "Postosuchus" },
+		{ "Dimorphodon", "Ichthyosaurus", "Dimetrodon" },
+		{ "Scelidosaurus", "Nothosaurus", "Tanystropheus" },
+		{ "Shonisaurus", "Dimetrodon", "Postosuchus", "Dilophosaurus", "Herrerasaurus", "Liliensternus", "Plateosaurus" },
+	},
+	Jura = {
+		{ "Huayangosaurus", "Monolophosaurus", "Sinraptor", "Ceratosaurus" },
+		{ "Gigantspinosaurus", "Compsognathus", "Yangchuanosaurus", "Brontosaurus" },
+		{ "Guanlong", "Rhamphorhynchus", "Plesiosaurus", "Liopleurodon" },
+		{ "Camarasaurus", "Barosaurus", "Mamenchisaurus", "Supersaurus", "Diplodocus" },
+		{ "Pterodactylus", "Archaeopteryx", "Torvosaurus", "Allosaurus" },
+		{ "Kentrosaurus", "Megalosaurus", "Apatosaurus", "Stegosaurus" },
+		{ "Brachiosaurus", "Allosaurus", "Stegosaurus", "Liopleurodon", "Torvosaurus", "Ceratosaurus", "Brontosaurus" },
+	},
+	Kreide = {
+		{ "Saltasaurus", "Oviraptor", "Maiasaura", "Psittacosaurus", "Corythosaurus", "Ouranosaurus", "Pachycephalosaurus", "Velociraptor" },
+		{ "Gallimimus", "Nodosaurus", "Parasaurolophus", "Suchomimus", "Beelzebufo", "Baryonyx", "Deinocheirus", "Utahraptor", "Therizinosaurus" },
+		{ "Protoceratops", "Kosmoceratops", "Torosaurus", "Styracosaurus", "Stygimoloch", "Carnotaurus", "Triceratops", "Giganotosaurus" },
+		{ "Iguanodon", "Euoplocephalus", "Amargasaurus", "Majungasaurus", "Mapusaurus", "Dreadnoughtus", "Acrocanthosaurus", "Ankylosaurus", "Spinosaurus" },
+		{ "Albertosaurus", "Deinonychus", "Gorgosaurus", "Kronosaurus", "Sarcosuchus", "Daspletosaurus", "Tarbosaurus", "Deinosuchus", "Mosasaurus" },
+		{ "Microraptor", "Tapejara", "Pteranodon", "Argentinosaurus", "Quetzalcoatlus", "Carcharodontosaurus" },
+		{ "TyrannosaurusRex", "Spinosaurus", "Giganotosaurus", "Mosasaurus", "Triceratops", "Velociraptor", "Quetzalcoatlus" },
+	},
+	Eiszeit = {
+		{ "Dodo", "Chalicotherium", "Megaloceros", "Direwolf" },
+		{ "Castoroides", "Doedicurus", "Megalania", "Gigantopithecus" },
+		{ "Kairuku", "Daeodon", "Thylacoleo", "Megatherium", "Mammoth" },
+		{ "Procoptodon", "Edmontosaurus", "WoollyRhino", "DireBear", "Sabertooth" },
+		{ "Pachyrhinosaurus", "Andrewsarchus", "Cryolophosaurus", "Argentavis", "Titanoboa" },
+		{ "Troodon", "Elasmosaurus", "Yutyrannus", "Paraceratherium", "Basilosaurus" },
+		{ "Megalodon", "Mammoth", "Sabertooth", "Titanoboa", "DireBear", "Paraceratherium", "Argentavis" },
+	},
+}
+
+--- Geplante Seltenheit je Art (Quelle für Data/DinoStats.luau; Check: tools/sim/progression.py).
+--- Seltenheit = Platz im Ei. Uncommon zieht nie mehr. Secret nur im Spezial-Ei.
+Eggs.rarityPlan = {
+	-- Trias
+	Melanorosaurus = "Common", Eudimorphodon = "Rare", Herrerasaurus = "Legendary", Mussaurus = "Common",
+	Coelophysis = "Epic", Liliensternus = "Legendary", Staurikosaurus = "Common", Desmatosuchus = "Epic",
+	Dilophosaurus = "Mythic", Eoraptor = "Common", Plateosaurus = "Legendary", Postosuchus = "Mythic",
+	Dimorphodon = "Rare", Ichthyosaurus = "Epic", Dimetrodon = "Mythic", Scelidosaurus = "Rare",
+	Nothosaurus = "Legendary", Tanystropheus = "Mythic", Shonisaurus = "Secret",
+	-- Jura
+	Huayangosaurus = "Common", Monolophosaurus = "Rare", Sinraptor = "Epic", Ceratosaurus = "Legendary",
+	Gigantspinosaurus = "Common", Compsognathus = "Rare", Yangchuanosaurus = "Epic", Brontosaurus = "Legendary",
+	Camarasaurus = "Common", Pterodactylus = "Rare", Mamenchisaurus = "Epic", Stegosaurus = "Mythic",
+	Guanlong = "Common", Archaeopteryx = "Epic", Supersaurus = "Legendary", Allosaurus = "Mythic",
+	Rhamphorhynchus = "Rare", Plesiosaurus = "Epic", Torvosaurus = "Legendary", Liopleurodon = "Mythic",
+	Kentrosaurus = "Rare", Megalosaurus = "Epic", Apatosaurus = "Legendary", Diplodocus = "Mythic",
+	Brachiosaurus = "Secret",
+	-- Kreide
+	Saltasaurus = "Common", Protoceratops = "Common", Microraptor = "Rare", Pachycephalosaurus = "Epic",
+	Velociraptor = "Legendary", Gallimimus = "Common", Tapejara = "Rare", Baryonyx = "Epic",
+	Deinocheirus = "Epic", Therizinosaurus = "Legendary", Oviraptor = "Common", Amargasaurus = "Rare",
+	Carnotaurus = "Epic", Ankylosaurus = "Legendary", Giganotosaurus = "Mythic", Iguanodon = "Common",
+	Styracosaurus = "Rare", Pteranodon = "Epic", Triceratops = "Legendary", Spinosaurus = "Mythic",
+	Deinonychus = "Rare", Kronosaurus = "Epic", Sarcosuchus = "Epic", Deinosuchus = "Legendary",
+	Mosasaurus = "Mythic", Parasaurolophus = "Rare", Dreadnoughtus = "Epic", Argentinosaurus = "Legendary",
+	Quetzalcoatlus = "Legendary", Carcharodontosaurus = "Mythic", TyrannosaurusRex = "Secret",
+	-- Eiszeit
+	Dodo = "Common", Chalicotherium = "Rare", Megaloceros = "Epic", Direwolf = "Legendary",
+	Castoroides = "Common", Doedicurus = "Rare", Megalania = "Epic", Gigantopithecus = "Legendary",
+	Kairuku = "Common", Daeodon = "Rare", Thylacoleo = "Epic", Megatherium = "Legendary",
+	Sabertooth = "Mythic", Procoptodon = "Common", Edmontosaurus = "Rare", WoollyRhino = "Epic",
+	DireBear = "Legendary", Mammoth = "Mythic", Pachyrhinosaurus = "Rare", Andrewsarchus = "Epic",
+	Cryolophosaurus = "Epic", Argentavis = "Legendary", Titanoboa = "Mythic", Troodon = "Rare",
+	Elasmosaurus = "Epic", Yutyrannus = "Legendary", Paraceratherium = "Legendary", Basilosaurus = "Mythic",
+	Megalodon = "Secret",
+	-- Nachtrag 09.12.2026 (Entscheid des Nutzers: auch die 20 Arten ohne Ei in die Eier verteilen)
+	Barosaurus = "Rare",
+	Maiasaura = "Common", Psittacosaurus = "Common", Corythosaurus = "Rare", Ouranosaurus = "Rare",
+	Nodosaurus = "Common", Suchomimus = "Rare", Beelzebufo = "Epic", Utahraptor = "Legendary",
+	Kosmoceratops = "Common", Torosaurus = "Rare", Stygimoloch = "Epic",
+	Euoplocephalus = "Common", Majungasaurus = "Rare", Mapusaurus = "Epic", Acrocanthosaurus = "Legendary",
+	Albertosaurus = "Rare", Gorgosaurus = "Epic", Daspletosaurus = "Legendary", Tarbosaurus = "Legendary",
+} :: { [string]: string }
+
+--- Arten ohne Ei. Seit dem Nachtrag 09.12.2026 leer (alle 124 Arten liegen in einem Ei). Bleibt als Haken:
+--- Arten hier bleiben in alten Spielständen gültig, werden aber nie gezogen.
+Eggs.retiredDinos = {} :: { string }
+
+--- Arten, die in ein anderes Zeitalter umziehen (Config/Dinos.luau portal, Portals.luau, Tags in DinoStats).
+Eggs.movedDinos = {
+	Dilophosaurus = "Trias", -- vorher Jura
+	Dimorphodon = "Trias", -- vorher Jura
+	Ichthyosaurus = "Trias", -- vorher Jura
+	Scelidosaurus = "Trias", -- vorher Jura
+	Edmontosaurus = "Eiszeit", -- vorher Kreide
+	Pachyrhinosaurus = "Eiszeit", -- vorher Kreide
+	Cryolophosaurus = "Eiszeit", -- vorher Jura
+	Troodon = "Eiszeit", -- vorher Kreide
+	Elasmosaurus = "Eiszeit", -- vorher Kreide
+	Yutyrannus = "Eiszeit", -- vorher Kreide
+} :: { [string]: string }
+
+--- Platzhalter-Farben je Zeitalter (Platz 1..7). Spiellogik/Stil darf sie ändern.
+local palette: { [string]: { { string } } } = {
+	Trias = {
+		{ "#F2E2C4", "#C98A5A" }, { "#E9B07A", "#9C5A3C" }, { "#D9774B", "#F2D16B" }, { "#B5482F", "#F7C59F" },
+		{ "#8E6B4F", "#E8D3A8" }, { "#6E4B8B", "#F2A65A" }, { "#FFD24A", "#FFF4C2" },
+	},
+	Jura = {
+		{ "#CFEFB0", "#5AAE3A" }, { "#7ED957", "#2F7D32" }, { "#39C4FF", "#BFF0FF" }, { "#2E8B57", "#F2E86B" },
+		{ "#1F6F8B", "#7FE0C6" }, { "#5B3E8E", "#8CE36B" }, { "#FFD24A", "#FFF4C2" },
+	},
+	Kreide = {
+		{ "#E8C9B0", "#8A5A44" }, { "#F28C6B", "#5A4E4A" }, { "#FF8A3D", "#3E3434" }, { "#F7A8C8", "#6B8E3A" },
+		{ "#3E3434", "#FF5A1F" }, { "#7A1F2B", "#FFB347" }, { "#FFD24A", "#FFF4C2" },
+	},
+	Eiszeit = {
+		{ "#F4FAFF", "#A9CFEA" }, { "#BFE3FF", "#5C8FC4" }, { "#8FB8D8", "#FFFFFF" }, { "#6FA3D9", "#E8F4FF" },
+		{ "#2F4E7A", "#9FE4FF" }, { "#5D3FA6", "#C8F4FF" }, { "#FFD24A", "#FFF4C2" },
+	},
+}
+
+local kindNames: { [EggKind]: string } = { Coins = "Ei", Fossils = "Fossil-Ei", Special = "Spezial-Ei" }
+
+--- Alle Eier, Stufe für Stufe, Platz für Platz. Id: "<Zeitalter>_<Platz>", z. B. "Trias_1", "Eiszeit_7".
+Eggs.list = {} :: { EggInfo }
+Eggs.byId = {} :: { [string]: EggInfo }
+
+--- Heim-Ei je Art (Standard-Ei; Secret-Arten: Spezial-Ei).
+local homeEgg: { [string]: string } = {}
+
+for tier, age in Eggs.ageOrder do
+	for slot, kind in Eggs.kindsPerTier do
+		local colors = palette[age][slot]
+		local isSpecial = kind == "Special"
+		local info: EggInfo = {
+			id = `{age}_{slot}`,
+			age = age,
+			tier = tier,
+			slot = slot,
+			kind = kind,
+			displayName = Eggs.names[age][slot] or (if isSpecial then `{age} {kindNames[kind]}` else `{age}-{kindNames[kind]} {slot}`),
+			color = hex(colors[1]),
+			accent = hex(colors[2]),
+			currency = if kind == "Coins" then "Coins" else "Fossils",
+			price = Eggs.prices[age][slot],
+			pool = table.clone(pools[age][slot]),
+			luckMultiplier = Eggs.luckMultiplierBySlot[slot],
+			capMultiplier = Eggs.capMultiplierBySlot[slot],
+			unlockStep = Eggs.unlockStepBySlot[slot],
+			variantMultipliers = if isSpecial then table.clone(Eggs.specialVariantMultipliers) else {},
+			allowSecret = isSpecial,
+		}
+		table.insert(Eggs.list, info)
+		Eggs.byId[info.id] = info
+		for _, dinoId in info.pool do
+			if not isSpecial then
+				homeEgg[dinoId] = info.id
+			elseif homeEgg[dinoId] == nil and Eggs.rarityPlan[dinoId] == "Secret" then
+				homeEgg[dinoId] = info.id
+			end
+		end
+	end
+end
+
+function Eggs.get(eggId: string): EggInfo?
+	if type(eggId) ~= "string" then
+		return nil
+	end
+	return Eggs.byId[eggId]
+end
+
+--- Eier einer Stufe (Zeitalter) in Platz-Reihenfolge.
+function Eggs.forAge(age: string): { EggInfo }
+	local out = {}
+	for _, info in Eggs.list do
+		if info.age == age then
+			table.insert(out, info)
+		end
+	end
+	return out
+end
+
+--- Ei eines Zeitalters auf einem Platz ("Kreide", 5 -> Kreide_5) oder nil.
+function Eggs.at(age: string, slot: number): EggInfo?
+	return Eggs.byId[`{age}_{slot}`]
+end
+
+--- Position eines Zeitalters (1..4) oder nil.
+function Eggs.ageIndex(age: string): number?
+	return table.find(Eggs.ageOrder, age)
+end
+
+--- Heim-Ei einer Art (Id) oder nil (Art ohne Ei, z. B. Eggs.retiredDinos).
+function Eggs.homeEggOf(dinoId: string): string?
+	return homeEgg[dinoId]
+end
+
+--- Zeitalter einer Art nach ihrem Heim-Ei oder nil.
+function Eggs.ageOf(dinoId: string): string?
+	local id = homeEgg[dinoId]
+	local info = if id then Eggs.byId[id] else nil
+	return if info then info.age else nil
+end
+
+--- Stärke-Bonus (Kampfwert-Faktor) einer Art nach ihrem Heim-Ei; 1 für Arten ohne Ei.
+function Eggs.statBonusOf(dinoId: string): number
+	local id = homeEgg[dinoId]
+	local info = if id then Eggs.byId[id] else nil
+	return if info then Eggs.statBonusBySlot[info.slot] or 1 else 1
+end
+
+--- true, wenn die Art in keinem Ei mehr liegt.
+function Eggs.isRetired(dinoId: string): boolean
+	return homeEgg[dinoId] == nil
+end
+
+local function stepOf(progress: Progress?, age: string): number
+	local value = if progress then progress[age] else nil
+	if type(value) ~= "number" or value ~= value then
+		return 0
+	end
+	return math.clamp(math.floor(value), 0, Eggs.BOSS_STEP)
+end
+Eggs.stepOf = stepOf
+
+--- true, wenn das Zeitalter in diesem Durchgang offen ist (Trias immer; sonst Boss des vorigen Zeitalters besiegt).
+function Eggs.isAgeOpen(progress: Progress?, age: string): boolean
+	local index = Eggs.ageIndex(age)
+	if index == nil then
+		return false
+	end
+	if index == 1 then
+		return true
+	end
+	return stepOf(progress, Eggs.ageOrder[index - 1]) >= Eggs.BOSS_STEP
+end
+
+--- Höchstes offenes Zeitalter (mindestens "Trias").
+function Eggs.highestOpenAge(progress: Progress?): string
+	local best = Eggs.ageOrder[1]
+	for _, age in Eggs.ageOrder do
+		if Eggs.isAgeOpen(progress, age) then
+			best = age
+		end
+	end
+	return best
+end
+
+--- Nächster offener Kampf in einem Zeitalter: 1..3 = Trainer, 4 = Boss, nil = alles besiegt oder Zeitalter zu.
+function Eggs.nextFight(progress: Progress?, age: string): number?
+	if not Eggs.isAgeOpen(progress, age) then
+		return nil
+	end
+	local step = stepOf(progress, age)
+	return if step < Eggs.BOSS_STEP then step + 1 else nil
+end
+
+--- true, wenn das Ei mit diesem Fortschritt offen ist.
+function Eggs.isUnlockedIn(progress: Progress?, eggId: string): boolean
+	local info = Eggs.byId[eggId]
+	if info == nil or not Eggs.isAgeOpen(progress, info.age) then
+		return false
+	end
+	return stepOf(progress, info.age) >= info.unlockStep
+end
+
+--- Alle offenen Ei-Ids (Reihenfolge wie Eggs.list).
+function Eggs.unlockedIds(progress: Progress?): { string }
+	local out = {}
+	for _, info in Eggs.list do
+		if Eggs.isUnlockedIn(progress, info.id) then
+			table.insert(out, info.id)
+		end
+	end
+	return out
+end
+
+--- Wert für das Spieler-Attribut `UnlockedEggs` ("Trias_1,Trias_2").
+function Eggs.encodeUnlocked(ids: { string }): string
+	return table.concat(ids, ",")
+end
+
+--- Ei für eine alte Pack-ID (SmallPack/BigPack/MegaPack) im höchsten offenen Zeitalter, sonst nil.
+function Eggs.fromLegacyPack(packId: string, progress: Progress?): EggInfo?
+	local slot = Eggs.legacyPackSlots[packId]
+	if slot == nil then
+		return nil
+	end
+	return Eggs.at(Eggs.highestOpenAge(progress), slot)
+end
+
+--- Liest das Spieler-Attribut `UnlockedEggs` (vom Server gesetzt).
+function Eggs.isUnlocked(player: Player, eggId: string): boolean
+	local raw = player:GetAttribute(Eggs.ATTRIBUTE)
+	if type(raw) ~= "string" or raw == "" then
+		return false
+	end
+	for id in string.gmatch(raw, "[^,]+") do
+		if id == eggId then
+			return true
+		end
+	end
+	return false
+end
+
+return Eggs

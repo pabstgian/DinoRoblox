@@ -9,10 +9,12 @@
 	  hills    { x, z, f, h, R, cy }        Kugel (FillBall) mit Mitte (x, cy, z), Radius R
 	  ramps    { role, cx, cy, cz, sx, sy, sz, yaw }   Keile an den Berg-Füssen (FillWedge, yaw im Bogenmass)
 	  rocks    { x, y, z, sx, sy, sz, yaw, tx, tz, kind }   gedrehte Felsblöcke (FillBlock, Winkel in Grad)
-	  peaks    Gipfel-Würfel { ring, mi, j, h, snow, x, z, yaw, tx, tz, shade, a, cf }
+	  peaks    Gipfel-Würfel { ring, mi, j, h, snow, x, z, yaw, tx, tz, shade, a, cf }; ring "front", "back" oder
+	           "near" (nahe Vulkane, nur wo Land.mountains.ages[...].near steht)
 	  trees    { x, y, z, kind, lod, size, yaw }
 	  bushes   { x, y, z, s, alt }
 	  issues   Prüf-Meldungen (Hügel auf Weg usw.)
+	Je Zeitalter (Land.terrain.ages[...]): zusätzliche Teiche (ponds) und Zahl der Fels-Gruppen (rockGroups).
 	Indizes mi und j zählen wie in Python ab 0.
 ]]
 
@@ -233,7 +235,8 @@ function Plan.make(config: any, layout: any, land: any, ageId: string): any
 	end)
 	local te = land.terrain
 	local lob = layout.lobby
-	local lobbyPolys = { ptsPoly(lob.outline), rectPoly(lob.tribune), rectPoly(lob.nook) }
+	-- Eier-Tribüne (09.12.2026): Grundfläche = konvexer Umriss (tribuneOutline), nicht das Rechteck drumherum
+	local lobbyPolys = { ptsPoly(lob.outline), ptsPoly(lob.tribuneOutline), rectPoly(lob.nook) }
 	local arenaPoly = ptsPoly(layout.arena.polygon)
 	local playPolys = table.clone(lobbyPolys)
 	table.insert(playPolys, rectPoly(layout.arena.outer))
@@ -244,7 +247,16 @@ function Plan.make(config: any, layout: any, land: any, ageId: string): any
 	table.insert(cutPolys, polyOffset(arenaPoly, te.arenaMargin))
 	local paths = te.paths
 	local pathLines = paths.lines
+	-- Teiche: gemeinsame Liste plus die des Zeitalters (terrain.ages[...].ponds)
+	local ageTe = te.ages[ageId] or {}
 	local ponds = te.ponds
+	if ageTe.ponds then
+		local list = table.clone(ponds.list)
+		for _, p in ageTe.ponds do
+			table.insert(list, p)
+		end
+		ponds = { list = list, shoreWidth = ponds.shoreWidth, depth = ponds.depth }
+	end
 	P.paths = paths
 	P.ponds = ponds
 
@@ -377,15 +389,28 @@ function Plan.make(config: any, layout: any, land: any, ageId: string): any
 		local a = math.rad(b[1])
 		table.insert(back, { x = cx + math.sin(a) * rx * b[2], z = cz - math.cos(a) * rz * b[2], h = b[3], w = b[4], ang = b[1], i = i - 1 })
 	end
-	P.front, P.back = front, back
+	-- Nahe Vulkane (nur Kreide, mountains.ages.Kreide.near): Winkel wie im Ring, von der Mitte aus gemessen
+	local near = {}
+	local nearSpec = ((mo.ages or {})[ageId] or {}).near
+	if nearSpec then
+		for i, v in nearSpec.list do
+			local ang = math.deg(math.atan2(v[1] - cx, -(v[2] - cz))) % 360
+			table.insert(near, { x = v[1], z = v[2], h = v[3], w = v[4], ang = ang, i = i - 1 })
+		end
+	end
+	P.front, P.back, P.near = front, back, near
 	P.peaks = {}
-	for _, ringSpec in { { "front", front, mo.peaks }, { "back", back, mo.back.peaks } } do
+	local rings = { { "front", front, mo.peaks }, { "back", back, mo.back.peaks } }
+	if nearSpec then
+		table.insert(rings, { "near", near, nearSpec.peaks })
+	end
+	for _, ringSpec in rings do
 		local ring, lst, specs = ringSpec[1], ringSpec[2], ringSpec[3]
 		for _, m in lst do
 			local a = math.rad(m.ang)
 			local tanX, tanZ = math.cos(a), math.sin(a)
 			local outX, outZ = math.sin(a), -math.cos(a)
-			local i = m.i + (if ring == "front" then 0 else 100)
+			local i = m.i + (if ring == "front" then 0 elseif ring == "back" then 100 else 200)
 			for jj, p in specs do
 				local j = jj - 1
 				local pk: any = {
@@ -511,10 +536,11 @@ function Plan.make(config: any, layout: any, land: any, ageId: string): any
 	do
 		local rk = te.rocks
 		local rng = Plan.rng(rk.seed)
+		local groups = ageTe.rockGroups or {}
 		for _, key in { "meadow", "foot" } do
 			local spec = rk[key]
 			local smax = spec.size[2]
-			for _ = 1, spec.groups do
+			for _ = 1, groups[key] or spec.groups do
 				local fx: number?, fz: number? = nil, nil
 				for _ = 1, 12 do
 					local ang = nextOf(rng) * 360

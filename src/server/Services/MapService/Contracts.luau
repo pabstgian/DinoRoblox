@@ -12,10 +12,12 @@
 	  Zonen    Model mit Attributen Zone, DisplayName, ActionText, AccentColor, Kind, Age (PortalId nur bei
 	           Zieh-Portalen, die es in der neuen Map nicht mehr gibt); Tag "LobbyZone"; PrimaryPart
 	           "PromptAnchor" mit ProximityPrompt "ZonePrompt"
-	  Portale  Teil "Plane" im Zonen-Model, Kugeln mit Tag "LobbySwirl" und Attribut SwirlPhase
+	  Portale  Teil "Plane" im Zonen-Model (Zeitalter-Portal: die schwebende Kugel), Kugeln mit Tag "LobbySwirl"
+           und Attribut SwirlPhase
 	  Tafeln   Teil mit Tag "LobbyBoard", Attribut BoardId, SurfaceGui
 	           BoardGui > Root > Title, Header, Row1..N (Rank, Name, Value), Footer, Status
-	  VIP      Marker VipInside, VipOutside, VipExitAnchor; Prompt-Attribut LobbyAction = VipEnter / VipExit
+	  Eier     je Ei Marker "EggPrompt" mit ProximityPrompt "EggBuyPrompt" (Attribute PackId = EggId, LobbyAction =
+	           "EggBuy"); die VIP-Loge (VipInside, VipOutside, VipExitAnchor) entfällt seit 09.12.2026
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -274,43 +276,59 @@ function Contracts.board(rc: RegionCtx, ctx: Blocks.Ctx, boardId: string, boardD
 end
 
 export type CoreSpec = {
-	--- "disk" = runde Scheibe (Zylinder, Durchmesser width), "rect" = Rechteck width × height.
+	--- "disk" = runde Scheibe (Zylinder, Durchmesser width), "rect" = Rechteck width × height,
+	--- "sphere" = Kugel (Durchmesser width, Zeitalter-Portal seit 09.12.2026).
 	shape: string,
 	width: number,
 	height: number,
-	--- Mitte der Fläche über dem Rahmen-Boden.
+	--- Mitte der Fläche (Kugel) über dem Rahmen-Boden.
 	centerY: number,
 	swirlCount: number,
 	swirlSize: number,
+	--- Nur "sphere": Abstand der Kugel-Bahnen (LobbySwirl) von der Mitte. Jede Bahn liegt in der Tangential-Ebene.
+	orbRadius: number?,
+	--- Transparenz von "Plane" (Standard 0.35).
+	transparency: number?,
 }
 
 --[[
-	Kern eines Portals im Stations-Rahmen (lokal -Z = vorne): leuchtende Fläche "Plane" und Kugeln (Tag
-	"LobbySwirl", Attribut SwirlPhase). Der Client (LobbyController) lässt die Kugeln um ihre Lage kreisen.
+	Kern eines Portals im Stations-Rahmen (lokal -Z = vorne): leuchtende Fläche bzw. Kugel "Plane" und Kugeln
+	(Tag "LobbySwirl", Attribut SwirlPhase). Der Client (LobbyController) lässt die Kugeln in ihrer lokalen XY-Ebene
+	um ihre Lage kreisen. Bei "sphere" stehen die Bahnen rund um die Mitte verteilt (Abstand orbRadius), jede
+	Bahn-Ebene steht quer zur Richtung von der Mitte (Tangential-Ebene), so kreisen die Kugeln in der Portal-Kugel.
 ]]
 function Contracts.portalCore(rc: RegionCtx, ctx: Blocks.Ctx, color: Color3, spec: CoreSpec): BasePart
 	local plane: BasePart
-	local neon = { collide = false, transparency = 0.35, shadow = false, material = Enum.Material.Neon }
+	local neon = { collide = false, transparency = spec.transparency or 0.35, shadow = false, material = Enum.Material.Neon }
 	if spec.shape == "disk" then
 		-- Zylinder-Achse (lokal X) zeigt nach vorne: Drehung 90° um Y.
 		local opts = table.clone(neon) :: Blocks.Opts
 		opts.shape = "Cylinder"
 		plane = Blocks.part(ctx, "Plane", CFrame.new(0, spec.centerY, 0) * CFrame.Angles(0, math.pi / 2, 0), Vector3.new(0.6, spec.width, spec.width), color, opts)
+	elseif spec.shape == "sphere" then
+		local opts = table.clone(neon) :: Blocks.Opts
+		opts.shape = "Ball"
+		plane = Blocks.part(ctx, "Plane", CFrame.new(0, spec.centerY, 0), Vector3.new(spec.width, spec.width, spec.width), color, opts)
 	else
 		plane = Blocks.part(ctx, "Plane", CFrame.new(0, spec.centerY, 0), Vector3.new(spec.width, spec.height, 0.5), color, neon)
 	end
 	Blocks.light(plane, color, 24, 1.2)
 	local size = spec.swirlSize
 	for i = 1, spec.swirlCount do
+		local phase = (i - 1) * (math.pi * 2 / spec.swirlCount)
+		local cf = CFrame.new(0, spec.centerY, -0.8)
+		if spec.shape == "sphere" then
+			cf = CFrame.new(0, spec.centerY, 0) * CFrame.Angles(0, phase, 0) * CFrame.new(0, 0, -(spec.orbRadius or 0))
+		end
 		local orb = Blocks.part(
 			ctx,
 			"Swirl" .. tostring(i),
-			CFrame.new(0, spec.centerY, -0.8),
+			cf,
 			Vector3.new(size, size, size),
 			Color3.new(1, 1, 1):Lerp(color, 0.25),
 			{ collide = false, shadow = false, material = Enum.Material.Neon }
 		)
-		orb:SetAttribute("SwirlPhase", (i - 1) * (math.pi * 2 / spec.swirlCount))
+		orb:SetAttribute("SwirlPhase", phase)
 		Contracts.tag(rc, orb, "LobbySwirl")
 	end
 	return plane

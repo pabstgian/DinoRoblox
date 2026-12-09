@@ -7,8 +7,8 @@
 	Berg-Kulisse, nur mit eigenen Theme-Farben (Map.themes) und weit auseinander (Map.ages[i].origin).
 	Ordner: MapNeu/<Zeitalter>/<Region>, Regionen in der Reihenfolge Map.regionOrder:
 	  Regions/Backdrop  Wiese, Wald, Berge
-	  Regions/Lobby     Platz, Tribüne mit Eier-Shop, Bestenlisten, Zeitalter-Portal, Park-Portal, Bänke, Glaswand,
-	                    Kampf-Terminal, Handels-Ecke, VIP-Loge, Spawn
+	  Regions/Lobby     Platz, Eier-Tribüne (28 Eier, Eier-Shop), Bestenlisten, Zeitalter-Portal, Park-Portal, Bänke,
+	                    Glaswand, Kampf-Terminal, Handels-Ecke, Spawn (die VIP-Loge entfällt seit 09.12.2026)
 	  Regions/Fuser     Fusions-Maschine (Zone Lab)
 	  Regions/Arena     abgesenkte Riesen-Arena mit Mauern, Tribünen, Masten, Kampf-Markern
 	Jedes Modul hat `build(rc: Contracts.RegionCtx)`. Ein Fehler stoppt die anderen nicht. Teile-Budget je Region und
@@ -16,7 +16,7 @@
 
 	Betrieb (Map.mode, Standard "auto"):
 	  live     Verträge aktiv: Spawn "LobbySpawn" (Heim-Zeitalter) und "AgeSpawn_<Zeitalter>", Zonen (Tag LobbyZone,
-	           ZonePrompt), Tafeln (Tag LobbyBoard), Portale (Plane, Tag LobbySwirl), VIP (Vip.luau), Reisen
+	           ZonePrompt), Tafeln (Tag LobbyBoard), Portale (Plane, Tag LobbySwirl), Reisen
 	           (Travel.luau), RespawnLocation. Erst einschalten, wenn LobbyService die alte Lobby nicht mehr baut.
 	  preview  alles um Map.preview.offset verschoben, Verträge stumm (Vorsilbe, keine Tags, keine Prompts, Spawns aus).
 	  auto     preview, wenn Workspace.<Map.preview.oldLobbyFolder> steht, sonst live.
@@ -49,7 +49,6 @@ local Map = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Confi
 local Blocks = require(script.Blocks)
 local Contracts = require(script.Contracts)
 local Travel = require(script.Travel)
-local Vip = require(script.Vip)
 
 local MapService = {}
 
@@ -307,7 +306,6 @@ function MapService:Start()
 		onPlayerAdded(player)
 	end
 	Players.PlayerAdded:Connect(onPlayerAdded)
-	Vip.start({ config = Map, getRoot = getRoot })
 end
 
 return MapService

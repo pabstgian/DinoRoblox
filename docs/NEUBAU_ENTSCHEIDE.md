@@ -65,6 +65,36 @@ Die Zeit misst der Server.
 Auftrag: `referenzen/Map-Lobby-Arena_Prompt.md`, Vorlage: `13_Main-Lobby-Arena.png`. Technik und Masse stehen in
 `docs/systeme/Map.md`. Gebaut ist Stufe A (graue Klötze). `Map.enabled` bleibt `false`.
 
+### Map-Polish 09.12.2026: Lobby grösser, 3×-Regel fällt weg (Entscheid des Nutzers)
+- Die Regel "Arena mindestens 3× Platz-Fläche" **fällt weg**. Der Lobby-Platz wächst von 240 × 160 auf **320 × 210**.
+  Die Arena bleibt 400 × 310. Das Verhältnis ist jetzt 1,83 (Referenzbild etwa 1,7). `tools/mapview` zeigt es weiter
+  an, meldet es aber nicht mehr als Fehler.
+- Die Glaswand bleibt die Vorderkante und bleibt 180 breit (Abschrägung der Vorder-Ecken 70 statt 30). Die Arena
+  behält ihre Form und rückt 25 nach Süden (Mitte z 262).
+- **Fusions-Maschine** steht in der Nordost-Ecke neben Tribüne und Eier-Shop, schräg zur Platz-Mitte gedreht. Die
+  **Bestenlisten** stehen als Gegenstück in der Nordwest-Ecke. Die Handels-Ecke steht an der Südwest-Abschrägung.
+- **Zeitalter-Portal neu** (nach Skizze des Nutzers): 3 gebogene Rippen laufen von einer Spitze (52 hoch) zum Boden,
+  120° versetzt, auf einem runden Sockel. In der Mitte schwebt das Portal als leuchtende Kugel (Durchmesser 24). Die
+  Verträge bleiben: `Plane` ist jetzt die Kugel, Kugeln `LobbySwirl`, `LockVisual`, `LockDim`, Prompt
+  `LobbyAction = "AgeTravel"`, Zonen-Attribut `TargetAge`. Gesperrt: rote Energie-Hülle um die Kugel und ein niedriges
+  Schild "Gesperrt", das die Kugel nicht verdeckt. Farben je Zeitalter aus dem Theme (`portal`, `portalGlow`).
+- Keine neue Deko: Laternen, Pflanzkübel und Bänke sind nur neu verteilt. Das Park-Portal bleibt, wie es ist.
+
+### Eier-Tribüne statt Eier-Shop, VIP-Loge entfällt (09.12.2026)
+- Die **VIP-Loge der neuen Map entfällt**: keine Station `VipLounge`, kein Stations-Bau, keine VIP-Marker,
+  `MapService/Vip.luau` ist gelöscht. Die VIP-Gamepass-Vorteile ausserhalb der Map und die alte Lobby bleiben.
+- Statt der Eier-Shop-Tribüne steht eine grosse **Eier-Tribüne**: 4 Stufen wie in einem Amphitheater (unten Trias,
+  dann Jura, Kreide, Eiszeit), nach oben breiter, zur Platz-Mitte gekrümmt, über 2 Treppen-Gänge begehbar. Sie wächst
+  nach Norden (hinten 205 breit, oben 32 hoch). Fusion und Bestenlisten bleiben stehen, der Spawn steht davor.
+- Je Stufe 7 Eier aus `Config/Eggs.luau` (4 Münzen, 2 Fossil, 1 Spezial in der Mitte), alle 28 ab Spielstart in
+  jeder Zeitalter-Kopie sichtbar. Jedes Ei ist ein Platzhalter aus Roblox-Teilen: runde Scheibe mit Rand in der
+  Ei-Zweitfarbe, Nest, Ei. Die Scheiben werden nach oben grösser (Durchmesser 9 / 10 / 11 / 12, Spezial × 1,2 mit
+  Goldrahmen und Schild "SPECIAL"). Ein fertiges Modell je Ei ersetzt später das Model `EggDisplay_<EggId>`.
+- Gesperrte Eier sind pro Spieler dunkel mit Schloss und "Locked". Das schaltet der Client nach dem Spieler-Attribut
+  `UnlockedEggs` (`Eggs.isUnlocked`). Ohne das Attribut ist alles gesperrt.
+- Kauf-Punkt je Ei (`EggBuyPrompt`, `LobbyAction = "EggBuy"`, `PackId = EggId`). Die Zone `Shop` bleibt; ihr Prompt
+  steht am Fuss der Tribüne. Masse und Teile: `docs/systeme/Map.md`, Abschnitt "Stufe B: Lobby".
+
 ### Vier Zeitalter = vier Kopien eines Bauplans
 - Trias, Jura, Kreide und Eiszeit sind je **dieselbe** Lobby mit Riesen-Arena und Kulisse: gleiche Stationen, gleiche
   Masse. Nur das Theme unterscheidet sich:

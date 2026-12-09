@@ -13,6 +13,10 @@
 	  Clouds          Cover, Density, Color (Workspace.Terrain, vorhandene oder eigene "AgeClouds")
 	  Effekte         eigene Bloom, ColorCorrection, SunRays ("AgeBloom", "AgeColor", "AgeSunRays")
 	  Wasser          Terrain.WaterColor, WaterTransparency, WaterReflectance (gilt sonst für die ganze Welt)
+	  Wetter          (Map-Polish 09.12.2026) Teilchen je Zeitalter: Trias Staub, Jura Pollen, Kreide Asche und Glut,
+	                  Eiszeit Schnee. Ein unsichtbarer Kasten "AgeWeather" (Land.atmosphere.weather.box) unter der
+	                  Kamera folgt ihr (RenderStepped, nur solange Wetter läuft); seine ParticleEmitter kommen aus
+	                  atmosphere.ages[<Zeitalter>].weather. Ohne weather (oder ausserhalb der Zeitalter) ist er weg.
 	Effekte aus replaceEffects (alte Lobby: LobbyBloom, LobbyColor) sind im Zeitalter lokal aus.
 	Ausserhalb aller Zeitalter (Park, alte Lobby in der Vorschau) gehen alle Werte auf den Stand vorher zurück
 	(eigene Effekte neutral).
@@ -25,6 +29,7 @@
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -45,6 +50,9 @@ local targets: { [string]: Target } = {}
 local replaced: { [Instance]: boolean } = {}
 local tweens: { Tween } = {}
 local current: string? = nil
+-- Wetter: Kasten unter der Kamera, seine Emitter und die Verbindung zum Nachführen.
+local weatherBox: Part? = nil
+local weatherConn: RBXScriptConnection? = nil
 
 local LIGHTING_PROPS = { "ClockTime", "GeographicLatitude", "Brightness", "ExposureCompensation", "Ambient", "OutdoorAmbient", "ColorShift_Top" }
 local ATMOS_PROPS = { "Density", "Offset", "Color", "Decay", "Glare", "Haze" }
@@ -215,6 +223,89 @@ local function setReplaced(inAge: boolean)
 	end
 end
 
+--- Wetter-Kasten und Nachführen beenden (Teilchen in der Luft laufen nicht weiter, der Kasten verschwindet).
+local function stopWeather()
+	if weatherConn then
+		weatherConn:Disconnect()
+		weatherConn = nil
+	end
+	if weatherBox then
+		weatherBox:Destroy()
+		weatherBox = nil
+	end
+end
+
+local function range(v: any, fallback: number): NumberRange
+	if type(v) == "table" then
+		return NumberRange.new(v[1] or fallback, v[2] or v[1] or fallback)
+	end
+	return NumberRange.new(fallback)
+end
+
+local function emitter(spec: any): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "AgeWeatherEmitter"
+	e.Color = ColorSequence.new(spec.color or Color3.new(1, 1, 1))
+	e.Rate = spec.rate or 10
+	e.Lifetime = range(spec.lifetime, 6)
+	e.Speed = range(spec.speed, 2)
+	local s = spec.size or { 0.5, 1 }
+	local mid = (s[1] + (s[2] or s[1])) / 2
+	local env = math.abs((s[2] or s[1]) - s[1]) / 2
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, mid, env), NumberSequenceKeypoint.new(1, mid, env) })
+	local tr = math.clamp(spec.transparency or 0, 0, 1)
+	e.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.12, tr),
+		NumberSequenceKeypoint.new(0.85, tr),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	local le = math.clamp(spec.lightEmission or 0, 0, 1)
+	e.LightEmission = le
+	e.LightInfluence = 1 - le
+	local w = spec.wind or { 0, -1, 0 }
+	e.Acceleration = Vector3.new(w[1] or 0, w[2] or 0, w[3] or 0)
+	local sp = spec.spread or 30
+	e.SpreadAngle = Vector2.new(sp, sp)
+	e.EmissionDirection = Enum.NormalId.Bottom
+	e.Drag = 0.2
+	return e
+end
+
+--- Wetter des Zeitalters starten (oder beenden, wenn `list` fehlt). STUDIO-TEST: Dichte und Sicht auf Handys.
+local function setWeather(list: any)
+	stopWeather()
+	local wc = at.weather
+	if type(list) ~= "table" or #list == 0 or wc == nil then
+		return
+	end
+	local box = Instance.new("Part")
+	box.Name = "AgeWeather"
+	box.Anchored = true
+	box.CanCollide = false
+	box.CanQuery = false
+	box.CanTouch = false
+	box.CastShadow = false
+	box.Transparency = 1
+	box.Size = Vector3.new(wc.box[1], wc.box[2], wc.box[3])
+	for _, spec in list do
+		emitter(spec).Parent = box
+	end
+	local height = wc.height or 30
+	local function follow()
+		local cam = Workspace.CurrentCamera
+		if cam and box.Parent ~= cam then
+			box.Parent = cam
+		end
+		if cam then
+			box.CFrame = CFrame.new(cam.CFrame.Position + Vector3.new(0, height, 0))
+		end
+	end
+	follow()
+	weatherBox = box
+	weatherConn = RunService.RenderStepped:Connect(follow)
+end
+
 local function apply(ageId: string?)
 	if ageId == current then
 		return
@@ -228,7 +319,11 @@ local function apply(ageId: string?)
 		ensureTargets()
 		setReplaced(true)
 		play(goalsFor(look))
-	elseif next(targets) ~= nil then
+		setWeather(look.weather)
+	else
+		stopWeather()
+	end
+	if look == nil and next(targets) ~= nil then
 		setReplaced(false)
 		local goals: { [string]: Props } = {}
 		for key, t in targets do

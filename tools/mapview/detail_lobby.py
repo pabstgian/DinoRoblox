@@ -26,12 +26,13 @@ sys.path.insert(0, HERE)
 import mapcfg  # noqa: E402
 import scene as S  # noqa: E402
 from geom import CF  # noqa: E402
+from layout import theme_of  # noqa: E402
 
 WHITE = (255.0, 255.0, 255.0)
 BLACK = (0.0, 0.0, 0.0)
 NEON = "Neon"
 LOOK_PATH = os.path.join(mapcfg.CFG, "MapLook", "Lobby.luau")
-ECONOMY_PATH = os.path.join(mapcfg.CFG, "Economy.luau")
+EGGS_PATH = os.path.join(mapcfg.CFG, "Eggs.luau")
 
 _cache = {}
 
@@ -40,16 +41,6 @@ def look() -> dict:
     if "look" not in _cache:
         _cache["look"] = mapcfg.load_fields(LOOK_PATH, "Look")
     return _cache["look"]
-
-
-def pack_names() -> dict:
-    if "packs" not in _cache:
-        try:
-            eco = mapcfg.load_fields(ECONOMY_PATH, "Economy")
-            _cache["packs"] = {p["id"]: p.get("displayName", p["id"]) for p in eco.get("packs", []) if isinstance(p, dict)}
-        except Exception:  # pragma: no cover
-            _cache["packs"] = {}
-    return _cache["packs"]
 
 
 def mix(a, b, t):
@@ -116,6 +107,8 @@ def style(sc) -> dict:
         "water": c("water", lc["water"]),
         "soil": lc["soil"],
         "ring": mix(stone, lc["portalStone"], 0.45),
+        "portal": c("portal", lk["portal"]["colors"]["swirl"]),
+        "portalGlow": c("portalGlow", lk["portal"]["colors"]["rune"]),
         "screen": lc["screen"],
         "gold": lc["gold"],
         "glass": lc["glass"],
@@ -257,7 +250,8 @@ def plaza_ground(sc, ctx, st):
         a, b = outline[i], outline[(i + 1) % n]
         ctx.along("PlazaBorder", a["x"], a["z"], b["x"], b["z"], -band / 2, band, 0, hts["border"], col["border"], **ov)
 
-    # Wege: Tribünen-Treppe -> Feld, Feld -> Glaswand, Feld -> Park-Durchgang, Feld -> Fusions-Treppe
+    # Wege: Tribünen-Treppe -> Feld, Glaswand -> Feld, Park-Durchgang -> Feld, Fusions-Treppe -> Feld (Startpunkt und
+    # Richtung, Ende pw weit im Muster-Feld; der Fusions-Weg kommt gerade aus der gedrehten Treppe)
     st_ = sc.layout["stations"]
     portal = st_["AgePortal"]
     half = cfg["lobby"]["portalField"]["size"] / 2
@@ -267,22 +261,23 @@ def plaza_ground(sc, ctx, st):
     park = st_["ParkPortal"]
     fus = st_["Fusion"]
     fdef = lk["fuser"]
-    fus_front = fus["pos"][0] - fus["size"][1] / 2 - fdef["steps"] * fdef["stepDepth"]
+    fth = math.radians(fus["face"])
+    fus_reach = fus["size"][1] / 2 + fdef["steps"] * fdef["stepDepth"]
     paths = [
-        ("x", fx - pw, fx + pw, p["zMin"] + band, fz - half),
-        ("x", fx - pw, fx + pw, fz + half, p["zMax"] - band),
-        ("z", park["pos"][0] + 6, fx - half, park["pos"][1] - pw, park["pos"][1] + pw),
-        ("z", fx + half, fus_front, fus["pos"][1] - pw, fus["pos"][1] + pw),
+        (fx, p["zMin"] + band, 0, 1),
+        (fx, p["zMax"] - band, 0, -1),
+        (park["pos"][0] + 6, park["pos"][1], 1, 0),
+        (fus["pos"][0] - math.sin(fth) * fus_reach, fus["pos"][1] - math.cos(fth) * fus_reach, -math.sin(fth), -math.cos(fth)),
     ]
-    for axis, x0, x1, z0, z1 in paths:
-        if axis == "x":
-            ctx.rect("Path", x0, x1, z0, z1, 0, hts["path"], col["path"], **ov)
-            ctx.rect("PathEdge", x0, x0 + pe, z0, z1, 0, hts["pathEdge"], col["pathEdge"], **ov)
-            ctx.rect("PathEdge", x1 - pe, x1, z0, z1, 0, hts["pathEdge"], col["pathEdge"], **ov)
-        else:
-            ctx.rect("Path", x0, x1, z0, z1, 0, hts["path"], col["path"], **ov)
-            ctx.rect("PathEdge", x0, x1, z0, z0 + pe, 0, hts["pathEdge"], col["pathEdge"], **ov)
-            ctx.rect("PathEdge", x0, x1, z1 - pe, z1, 0, hts["pathEdge"], col["pathEdge"], **ov)
+    for sx, sz, dx, dz in paths:
+        t_in = 0.0
+        for s0, d0, c0 in ((sx, dx, fx), (sz, dz, fz)):
+            if abs(d0) > 1e-6:
+                t_in = max(t_in, min((c0 - half - s0) / d0, (c0 + half - s0) / d0))
+        ex, ez = sx + dx * (t_in + pw), sz + dz * (t_in + pw)
+        ctx.along("Path", sx, sz, ex, ez, 0, pw * 2, 0, hts["path"], col["path"], **ov)
+        ctx.along("PathEdge", sx, sz, ex, ez, pw - pe / 2, pe, 0, hts["pathEdge"], col["pathEdge"], **ov)
+        ctx.along("PathEdge", sx, sz, ex, ez, -(pw - pe / 2), pe, 0, hts["pathEdge"], col["pathEdge"], **ov)
     # Medaillon unter dem Spawn
     sp = cfg["spawn"]["pos"]
     cyl_y(ctx, "SpawnMedallion", sp[0], 0, hts["medallion"], sp[1], pl["medallion"], col["border"], **ov)
@@ -334,7 +329,7 @@ def wall_edges(sc):
     cl = sc.cfg["lobby"]
     p = L["plaza"]
     ch = cl["plaza"]["frontChamfer"]
-    tw = cl["tribune"]["width"] / 2
+    tw = L["tribuneGap"]  # Lücke für die Eier-Tribüne
     op = L["opening"]
     nk = L["nook"]
     return [
@@ -404,91 +399,142 @@ def plaza_decor(sc, ctx, st):
 # LobbyDetail/Tribune
 # ---------------------------------------------------------------------------
 
+def age_color(sc, age_id):
+    """Tribune.ageColor: Leitfarbe des Zeitalters einer Stufe (Theme ageColor, Ersatz Akzent)."""
+    th = theme_of(sc.cfg, age_id) if age_id else {}
+    return th.get("ageColor") or look()["colors"]["accent"]
+
+
 def tribune(sc, ctx, st):
+    """LobbyDetail/Tribune: Eier-Tribüne (4 gebogene Stufen, Treppen, Brüstungen, Rückwand, Fahnen, Schild)."""
     cfg = sc.cfg
     tr = cfg["lobby"]["tribune"]
-    T = sc.layout["lobby"]["tribune"]
+    T = sc.layout["tribune"]
     lt = look()["tribune"]
     col, mat = st["col"], st["mat"]
-    shop = cfg["stationColors"]["Shop"]
-    front, back = T["zMax"], T["zMin"]
-    hw, sw = tr["width"] / 2, tr["stairWidth"] / 2
-    riser = mix(col["stone"], WHITE, 0.12)
-    for k in range(1, tr["rows"] + 1):
-        z1 = front - (k - 1) * tr["rowDepth"]
-        top = k * tr["rowRise"]
-        ctx.rect("RowW%d" % k, -hw, -sw, back, z1, 0, top, riser, material=mat["stone"])
-        ctx.rect("RowE%d" % k, sw, hw, back, z1, 0, top, riser, material=mat["stone"])
-        s0, s1 = z1 - lt["seatInset"] - lt["seatDepth"], z1 - lt["seatInset"]
-        ctx.rect("SeatW%d" % k, -hw + 0.5, -sw - 0.5, s0, s1, top, top + lt["seatHeight"], col["wood"], material=mat["planks"])
-        ctx.rect("SeatE%d" % k, sw + 0.5, hw - 0.5, s0, s1, top, top + lt["seatHeight"], col["wood"], material=mat["planks"])
-    ctx.rect("FrontTrim", -hw, -sw, front, front + 0.3, 0.6, 2.4, shop, shadow=False)
-    ctx.rect("FrontTrim", sw, hw, front, front + 0.3, 0.6, 2.4, shop, shadow=False)
-    # Mitteltreppe mit Geländer
-    depth = tr["rows"] * tr["rowDepth"]
-    steps = max(1, int(math.floor(depth / tr["stairStepDepth"] + 0.5)))
-    top_y = tr["rows"] * tr["rowRise"]
-    rise = top_y / steps
+    cx, cz = T["center"]["x"], T["center"]["z"]
+    theta = T["halfAngle"]
+    n = max(1, int(math.floor(tr["segments"])))
+    floor_y = -cfg["lobby"]["floorThickness"]
+    side_t, side_h = tr["side"][0], tr["side"][1]
+    ages = cfg["ages"]
+
+    def frame(angle, r, y):
+        return CF.new(cx + math.sin(angle) * r, y, cz - math.cos(angle) * r) * CF.angles(0, math.pi - angle, 0)
+
+    def arc_piece(name, i, r0, r1, y0, y1, color, **kw):
+        if y1 - y0 <= 0.01 or r1 - r0 <= 0.01:
+            return None
+        a0 = -theta + (i - 1) * 2 * theta / n
+        a1 = a0 + 2 * theta / n
+        length = 2 * r1 * math.sin((a1 - a0) / 2) + 0.2
+        return ctx.part(name, frame((a0 + a1) / 2, (r0 + r1) / 2, (y0 + y1) / 2), (length, y1 - y0, r1 - r0), color, **kw)
+
+    def age_of(k):
+        return ages[k - 1] if 1 <= k <= len(ages) else None
+
+    # Stufen: Block, Deckplatte, Zierband
+    riser = mix(col["stone"], WHITE, 0.08)
+    deck_col = mix(col["plaza"], col["stone"], 0.15)
+    deck, overhang = lt["deck"], lt["deckOverhang"]
+    band = lt["band"]
+    for k, tier in enumerate(T["tiers"], start=1):
+        age = age_of(k)
+        age_col = age_color(sc, age["id"] if age else "")
+        for i in range(1, n + 1):
+            arc_piece("Tier%d" % k, i, tier["front"], tier["back"], floor_y, tier["top"] - deck, riser, material=mat["stone"])
+            arc_piece("TierDeck%d" % k, i, tier["front"] - overhang, tier["back"], tier["top"] - deck, tier["top"], deck_col,
+                      material=mat["plaza"], shadow=False)
+            yb = tier["top"] - band[1]
+            arc_piece("TierBand%d" % k, i, tier["front"] - band[2], tier["front"], yb - band[0], yb, age_col, material="SmoothPlastic",
+                      **deco())
+
+    # Treppen in den Gängen: je Stufe eine Treppe vor ihrer Vorderkante
+    steps = max(1, int(math.floor(tr["rise"] + 0.5)))
+    step_h = tr["rise"] / steps
+    sd = tr["stepDepth"]
     stair_col = mix(col["stone"], WHITE, 0.25)
-    for k in range(1, steps + 1):
-        ctx.rect("Stair%d" % k, -sw, sw, back, front - (k - 1) * tr["stairStepDepth"], 0, k * rise, stair_col, material=mat["stone"],
-                 shadow=False)
-    zb = front - tr["stairStepDepth"] / 2
-    zt = front - (steps - 1) * tr["stairStepDepth"] - tr["stairStepDepth"] / 2
-    for side in (-1, 1):
-        x = side * (sw - 0.4)
-        cyl_between(ctx, "StairRail", (x, rise + 3, zb), (x, top_y + 3, zt), 0.35, col["metalDark"], material=mat["metal"], **deco())
-        cyl_y(ctx, "StairPost", x, rise, rise + 3, zb, 0.45, col["metalDark"], material=mat["metal"], **deco())
-        cyl_y(ctx, "StairPost", x, top_y, top_y + 3, zt, 0.45, col["metalDark"], material=mat["metal"], **deco())
-    # Seitenwände: unten, Schräge, hinten bis zum Dach
-    roof_y = tr["roofHeight"]
-    row_top_front = front - (tr["rows"] - 1) * tr["rowDepth"]
-    high = top_y + 2
-    for side in (-1, 1):
-        x0 = -hw - tr["sideWall"] if side < 0 else hw
-        x1 = x0 + tr["sideWall"]
-        ctx.rect("SideWall", x0, x1, back, front, 0, lt["sideLow"], col["stone"], material=mat["stone"])
-        cx, cz = (x0 + x1) / 2, (row_top_front + front) / 2
-        wedge(ctx, "SideRamp", CF.new(cx, (lt["sideLow"] + high) / 2, cz) * CF.angles(0, math.pi, 0),
-              (x1 - x0, high - lt["sideLow"], front - row_top_front), col["stone"], material=mat["stone"])
-        ctx.rect("SideTower", x0, x1, back, row_top_front, lt["sideLow"], roof_y, col["stone"], material=mat["stone"])
-    ctx.rect("BackWall", -hw - tr["sideWall"], hw + tr["sideWall"], back - tr["sideWall"], back, 0, roof_y, col["stone"],
-             material=mat["stone"])
-    # Dach (vorne tiefer), Blende mit Schild, Rippen, Träger, Stützen, Lampen, Fahnen
-    r_front = front + lt["roofFront"]
-    r_back = back - tr["sideWall"]
-    y_f, y_b = roof_y - lt["roofDrop"], roof_y + lt["roofRise"]
-    span = r_front - r_back
-    theta = math.atan2(y_b - y_f, span)
-    slope = math.hypot(span, y_b - y_f)
-    rw = tr["width"] + 2 * tr["sideWall"] + 6
-    zc, yc = (r_front + r_back) / 2, (y_f + y_b) / 2
-    rt = lt["roofThickness"]
-    ctx.part("Roof", CF.new(0, yc, zc) * CF.angles(theta, 0, 0), (rw, rt, slope), col["roof"], material=mat["concrete"], roof=True)
-    ctx.box("RoofFascia", (0, y_f - 0.6, r_front + 0.4), (rw + 0.4, 2.6, 1.0), shop, material="SmoothPlastic", roof=True)
-    S_sign(ctx, "ShopSign", CF.new(0, y_f - 0.6, r_front + 0.95) * CF.angles(0, math.pi, 0), (40, 2.2, 0.2), shop,
-           [{"text": look()["text"]["shopSign"], "color": WHITE, "font": "LuckiestGuy"}], WHITE, 30)
-    nrib = int(lt["roofRibs"])
-    for i in range(nrib):
-        x = -rw / 2 + 2 + i * (rw - 4) / (nrib - 1)
-        ctx.part("RoofRib", CF.new(x, yc, zc) * CF.angles(theta, 0, 0) * CF.new(0, rt / 2 + 0.4, 0), (0.8, 0.8, slope - 1),
-                 col["metal"], material=mat["metal"], shadow=False, roof=True)
-    beam_y = y_f - rt / 2 - 0.7
-    pz = r_front - 1
-    ctx.box("RoofBeam", (0, beam_y, pz), (rw - 4, 1.2, 1.2), col["metalDark"], material=mat["metal"], shadow=False)
-    ps = lt["postSize"]
-    for x in lt["posts"]:
-        cyl_y(ctx, "RoofPost", x, 0.8, beam_y, pz, ps, col["metalDark"], material=mat["metal"])
-        ctx.box("RoofPostFoot", (x, 0.4, pz), (ps + 0.8, 0.8, ps + 0.8), col["stoneDark"], material=mat["stone"])
-    for x in lt["lamps"]:
-        ctx.box("RoofLamp", (x, beam_y - 1.0, pz), (2, 0.8, 2), col["glow"], material=NEON, shadow=False)
-    fh = lt["flagHeight"]
-    fl = lt["flag"]
-    for side in (-1, 1):
-        x = side * (rw / 2 - 1)
-        cyl_y(ctx, "FlagPole", x, y_f, y_f + fh, r_front - 1, 0.35, col["metalDark"], material=mat["metal"], **deco())
-        wedge(ctx, "Flag", CF.new(x + side * fl[1] / 2, y_f + fh - fl[0] / 2 - 0.2, r_front - 1) * CF.angles(0, -side * math.pi / 2, 0),
-              (0.2, fl[0], fl[1]), col["accent"] if side < 0 else shop, **deco())
+    for k, tier in enumerate(T["tiers"], start=1):
+        base = tier["top"] - tr["rise"]
+        for angle in T["aisles"]:
+            for s in range(1, steps + 1):
+                r0 = tier["front"] - (steps - s + 1) * sd
+                ctx.part("Stair%d" % k, frame(angle, (r0 + tier["front"]) / 2, (base + base + s * step_h) / 2),
+                         (tr["stairWidth"], s * step_h, tier["front"] - r0), stair_col, material=mat["stone"], shadow=False)
+
+    # Seiten: Brüstung je Stufe mit Abdeckung, Pfosten mit Stufen-Schild, unsichtbare Grenze
+    cap_t, cap_o = lt["sideCap"][0], lt["sideCap"][1]
+    post_w, post_h = tr["post"][0], tr["post"][1]
+    ts = lt["tierSign"]
+    last = len(T["tiers"])
+    for dr in (-1, 1):
+        angle = dr * theta
+
+        def side(r, y, out, angle=angle, dr=dr):
+            return frame(angle, r, y) * CF.new(-dr * out, 0, 0)
+
+        for k, tier in enumerate(T["tiers"], start=1):
+            r1 = T["outer"] if k == last else tier["back"]
+            top = tier["top"] + side_h
+            rm, ln = (tier["front"] + r1) / 2, r1 - tier["front"]
+            ctx.part("TribuneSide", side(rm, (floor_y + top) / 2, side_t / 2), (side_t, top - floor_y, ln), col["stone"],
+                     material=mat["stone"])
+            ctx.part("TribuneSideCap", side(rm, top + cap_t / 2, side_t / 2), (side_t + 2 * cap_o, cap_t, ln + 2 * cap_o), col["cap"],
+                     material=mat["concrete"], shadow=False)
+            ph = top + post_h
+            ctx.part("TierPost", side(tier["front"] + post_w / 2, (floor_y + ph) / 2, side_t / 2), (post_w, ph - floor_y, post_w),
+                     col["stoneDark"], material=mat["stone"])
+            age = age_of(k)
+            age_col = age_color(sc, age["id"] if age else "")
+            S_sign(ctx, "TierSign", side(tier["front"] - 0.15, top + post_h / 2, side_t / 2), (ts[0], ts[1], 0.3), age_col,
+                   [{"text": age["name"] if age else "Stufe %d" % k, "color": WHITE, "font": "LuckiestGuy"}], WHITE, 30)
+        r0 = T["tiers"][0]["front"]
+        ctx.part("TribuneBoundary", side((r0 + T["outer"]) / 2, (T["top"] + tr["boundary"]) / 2, side_t / 2),
+                 (side_t, T["top"] + tr["boundary"], T["outer"] - r0), col["stone"], transparency=1.0, shadow=False)
+
+    # Rückwand mit Abdeckplatte
+    wall_top = T["wallTop"]
+    wc = lt["wallCap"]
+    for i in range(1, n + 1):
+        arc_piece("BackWall", i, T["back"], T["outer"], floor_y, wall_top, col["stone"], material=mat["stone"])
+        arc_piece("BackWallCap", i, T["back"] - wc[1], T["outer"] + wc[1], wall_top, wall_top + wc[0], col["cap"],
+                  material=mat["concrete"], shadow=False)
+
+    # Fahnen über den Gängen und Rändern der obersten Stufe
+    bn = lt["banner"]
+    eg = cfg["eggs"]
+    cw = eg["cellWidth"]
+    spots = []
+    acc = -theta
+    for cell in eg["cells"]:
+        if cell == "aisle":
+            units = cw["aisle"]
+        elif cell == "margin":
+            units = cw["margin"]
+        elif cell == eg["specialSlot"]:
+            units = cw["special"]
+        else:
+            units = cw["egg"]
+        width = units * T["unit"]
+        if cell in ("aisle", "margin"):
+            spots.append(acc + width / 2)
+        acc += width
+    for i, angle in enumerate(spots, start=1):
+        age = ages[(i - 1) % len(ages)]
+        y1 = wall_top - bn[2]
+        ctx.part("Banner", frame(angle, T["back"] - 0.2, y1 - bn[1] / 2), (bn[0], bn[1], 0.3), age_color(sc, age["id"]),
+                 material=mat["fabric"], **deco())
+
+    # Grosses Schild über der Rückwand
+    sg = lt["sign"]
+    rs = (T["back"] + T["outer"]) / 2
+    sy = wall_top + wc[0] + lt["signLift"] + sg[1] / 2
+    for sx in (-1, 1):
+        ctx.part("SignPost", frame(0, rs, (wall_top + wc[0] + sy) / 2) * CF.new(sx * (sg[0] / 2 - 6), 0, 0),
+                 (lt["signPost"], sy - wall_top - wc[0], lt["signPost"]), col["metalDark"], material=mat["metal"])
+    ctx.part("SignBack", frame(0, rs + 0.4, sy), (sg[0] + 2, sg[1] + 2, 0.6), col["metalDark"], material=mat["metal"], **deco())
+    S_sign(ctx, "ShopSign", frame(0, rs - sg[2] / 2 + 0.2, sy), (sg[0], sg[1], sg[2]), cfg["stationColors"]["Shop"],
+           [{"text": look()["text"]["shopSign"], "color": WHITE, "font": "LuckiestGuy"}], WHITE, 20)
 
 
 def S_sign(ctx, name, cf, size, background, lines, text_color, pps=24):
@@ -550,66 +596,302 @@ def spectator_benches(sc, ctx, st):
 
 
 # ---------------------------------------------------------------------------
-# LobbyDetail/Stations: Eier, Tafeln, Portale, Kampf-Terminal, Handels-Ecke, VIP
+# LobbyDetail/Stations: Eier-Tribüne, Tafeln, Portale, Kampf-Terminal, Handels-Ecke
 # ---------------------------------------------------------------------------
 
 def to_local(d, x, y, z):
     return S.frame_of(d).inverse().point((x, y, z))
 
 
-def egg_radius(egg, h):
-    a, b = egg[0] / 2, egg[1] / 2
-    q = 1 - (h / b) ** 2
-    return a * math.sqrt(max(0.0, q))
+# ---------------------------------------------------------------------------
+# LobbyDetail/EggDisplays: 28 Eier der Eier-Tribüne
+# ---------------------------------------------------------------------------
+
+KINDS = ["Coins", "Coins", "Coins", "Coins", "Fossils", "Fossils", "Special"]
+#: Ei-Zustand in den Bildern (Client-Sperre nachgestellt): Trias offen, Rest gesperrt.
+DEMO_UNLOCKED = frozenset("Trias_%d" % s for s in range(1, 8))
+
+
+def _hex(s):
+    s = s.lstrip("#")
+    return (float(int(s[0:2], 16)), float(int(s[2:4], 16)), float(int(s[4:6], 16)))
+
+
+def eggs_info() -> dict:
+    """Config/Eggs.luau (nur gelesen, Vertrag der Spiellogik): Id -> kind, name, color, accent, currency, price.
+    Nachbau der Schleife in Eggs.luau. Lässt sich die Datei nicht lesen: leer (Platzhalter, gleiche Teile)."""
+    if "eggs" not in _cache:
+        out = {}
+        try:
+            from luau_values import LuauModule
+            m = LuauModule(EGGS_PATH)
+            order = m.field("Eggs", "ageOrder")
+            kinds = m.field("Eggs", "kindsPerTier")
+            names = m.field("Eggs", "names") if m.has_field("Eggs", "names") else {}
+            prices = m.field("Eggs", "prices") if m.has_field("Eggs", "prices") else {}
+            palette = m.local("palette")
+            kind_names = m.local("kindNames")
+            for age in order:
+                for slot, kind in enumerate(kinds, start=1):
+                    cols = palette[age][slot - 1]
+                    age_names = names.get(age) or []
+                    name = age_names[slot - 1] if slot <= len(age_names) else None
+                    if not name:
+                        name = ("%s %s" % (age, kind_names[kind])) if kind == "Special" else ("%s-%s %d" % (age, kind_names[kind], slot))
+                    age_prices = prices.get(age) or []
+                    out["%s_%d" % (age, slot)] = {
+                        "kind": kind, "name": name, "color": _hex(cols[0]), "accent": _hex(cols[1]),
+                        "currency": "Coins" if kind == "Coins" else "Fossils",
+                        "price": age_prices[slot - 1] if slot <= len(age_prices) else None,
+                    }
+        except Exception as exc:  # pragma: no cover - Datei der Spiellogik in Arbeit
+            print(f"  ! Config/Eggs nicht lesbar, Platzhalter: {exc}")
+            out = {}
+        _cache["eggs"] = out
+    return _cache["eggs"]
+
+
+def format_price(v):
+    """EggDisplays.formatPrice: 250, 5000, 30K, 1,5M."""
+    def short(x, suffix):
+        if x == math.floor(x):
+            return "%d%s" % (x, suffix)
+        return ("%.1f%s" % (x, suffix)).replace(".", ",")
+    if v >= 1e6:
+        return short(math.floor(v / 1e5) / 10, "M")
+    if v >= 1e4:
+        return short(math.floor(v / 1e2) / 10, "K")
+    return "%d" % math.floor(v)
+
+
+def egg_data(age, slot, fallback, fallback_accent):
+    eid = "%s_%d" % (age, slot)
+    info = eggs_info().get(eid)
+    kind = info["kind"] if info else (KINDS[slot - 1] if slot <= len(KINDS) else "Coins")
+    price = info.get("price") if info else None
+    return {
+        "id": eid, "age": age, "slot": slot, "kind": kind,
+        "name": info["name"] if info else eid,
+        "color": info["color"] if info else fallback,
+        "accent": info["accent"] if info else fallback_accent,
+        "currency": info["currency"] if info else ("Coins" if kind == "Coins" else "Fossils"),
+        "priceText": format_price(price) if isinstance(price, (int, float)) else look()["text"]["priceUnknown"],
+    }
+
+
+def egg_radius(w, h, y):
+    return w / 2 * math.sqrt(max(0.0, 1 - (y / (h / 2)) ** 2))
+
+
+def _lock_color(p, open_c, locked_c):
+    p.extra["open_color"] = tuple(open_c)
+    p.extra["locked_color"] = tuple(locked_c)
+    p.color = tuple(locked_c)
+
+
+def _lock_show(p, open_t, locked_t):
+    p.extra["open_transp"] = float(open_t)
+    p.extra["locked_transp"] = float(locked_t)
+    p.transparency = float(locked_t)
+
+
+def set_egg_state(parts, unlocked):
+    """Client-Sperre nachstellen (LobbyFxController, EggDisplay): offene Ei-Ids in `unlocked`, alle anderen gesperrt."""
+    for p in parts:
+        eid = p.extra.get("egg")
+        if eid is None:
+            continue
+        is_open = eid in unlocked
+        if "open_color" in p.extra:
+            p.color = p.extra["open_color" if is_open else "locked_color"]
+        if "open_transp" in p.extra:
+            p.transparency = p.extra["open_transp" if is_open else "locked_transp"]
+
+
+def egg_display(sc, c, st, s, tier, d, ground):
+    cfg = sc.cfg
+    eg = cfg["eggs"]
+    le = look()["eggs"]
+    lc = le["colors"]
+    col = st["col"]
+    D, k = s["disc"], s["scale"]
+    special = s["special"]
+    dim_k = le["lockedDim"]
+
+    def dim(color):
+        return mix(color, BLACK, dim_k)
+
+    plain = "SmoothPlastic"
+    metal = look()["materials"]["metal"]
+    h = eg["discHeight"] * k
+    rim_top = h - le["rimDrop"] * k
+    gold = col["gold"]
+    frame_w = eg["specialFrame"]
+
+    # Scheibe
+    if special:
+        p = cyl_y(c, "EggGoldRing", 0, 0, rim_top * 0.75, 0, D + 2 * frame_w, gold, material=metal, shadow=False)
+        _lock_color(p, gold, dim(gold))
+    p = cyl_y(c, "EggRim", 0, 0, rim_top, 0, D, d["accent"], material=plain, shadow=False)
+    _lock_color(p, d["accent"], dim(d["accent"]))
+    p = cyl_y(c, "EggDisc", 0, 0, h, 0, D * (1 - 2 * le["rim"]), ground, material=plain, shadow=False)
+    _lock_color(p, ground, dim(ground))
+    bit = le["rimBit"] * D
+    rb = D / 2 - le["rim"] * D / 2
+    for i in range(1, int(le["rimBits"]) + 1):
+        a = math.radians(-50 + (i - 1) * 85)
+        bc = mix(d["accent"], WHITE, 0.35) if i % 2 == 1 else mix(d["accent"], BLACK, 0.2)
+        p = c.part("EggRimBit", CF.new(math.sin(a) * rb, rim_top + bit / 2, math.cos(a) * rb) * CF.angles(0, a + 0.4, 0),
+                   (bit, bit, bit), bc, material=plain, **deco())
+        _lock_color(p, bc, dim(bc))
+
+    # Nest
+    nest = le["nest"]
+    bowl_h = le["bowl"] * k
+    p = cyl_y(c, "EggNestBowl", 0, h, h + bowl_h, 0, (nest[0] + nest[1]) / 2 * D, lc["bowl"], material="Wood", **deco())
+    _lock_color(p, lc["bowl"], dim(lc["bowl"]))
+    n_twig = max(3, int(math.floor(le["twigs"])))
+    r_twig = (nest[0] + nest[1]) / 4 * D
+    twig_len = 2 * (nest[0] / 2 * D) * math.sin(math.pi / n_twig) + 0.3 * k
+    twig_d = (nest[0] - nest[1]) / 2 * D
+    twig_h = nest[2] * D
+    for j in range(1, n_twig + 1):
+        a = (j - 1) * 2 * math.pi / n_twig + 0.3
+        tilt = 0.18 if j % 2 == 0 else -0.12
+        tc = lc["nestAlt"] if j % 2 == 0 else lc["nest"]
+        p = c.part("EggTwig", CF.angles(0, a, 0) * CF.new(0, h + twig_h / 2, r_twig) * CF.angles(tilt, 0, 0),
+                   (twig_len, twig_h, twig_d), tc, material="Wood", **deco())
+        _lock_color(p, tc, dim(tc))
+
+    ew, eh = le["egg"][0] * D, le["egg"][1] * D
+    cy = h + bowl_h + le["hover"] * k + eh / 2
+    top = cy + eh / 2
+
+    # Spezial-Ei: goldener Rahmen mit Schild
+    if special:
+        sp = le["special"]
+        px = D / 2 + frame_w / 2
+        top_y = top + sp["above"] * k
+        pw = sp["post"] * k
+        for side in (-1, 1):
+            p = c.part("EggFramePost", CF.new(side * px, top_y / 2, 0), (pw, top_y, pw), gold, material=metal, **deco())
+            _lock_color(p, gold, dim(gold))
+        sign_h = sp["sign"] * k
+        p = S_sign(c, "EggSpecialSign", CF.new(0, top_y + sign_h / 2, 0), (2 * px + pw, sign_h, 0.5), gold,
+                   [{"text": look()["text"]["specialSign"], "color": lc["specialText"], "font": "LuckiestGuy"}], lc["specialText"], 30)
+        _lock_color(p, gold, dim(gold))
+
+    # Ei
+    shell_locked = lc["lockedShell"]
+    pattern_locked = mix(shell_locked, WHITE, 0.12)
+    p = ellipsoid(c, "EggShell", CF.new(0, cy, 0), (ew, eh, ew), d["color"], material=plain, **deco())
+    p.reflectance = le["reflectance"]
+    _lock_color(p, d["color"], shell_locked)
+    spot_d = le["spot"] * D
+
+    def spot(i, y):
+        ang = tier * 1.3 + d["slot"] * 1.7 + (i - 1) * 2.1
+        rr = egg_radius(ew, eh, y) - 0.1 * k
+        q = ball(c, "EggSpot", (math.cos(ang) * rr, cy + y, math.sin(ang) * rr), spot_d, d["accent"], material=plain, **deco())
+        _lock_color(q, d["accent"], pattern_locked)
+
+    def band(y, neon):
+        bh = le["band"] * D
+        q = cyl_y(c, "EggBand", 0, cy + y - bh / 2, cy + y + bh / 2, 0, 2 * egg_radius(ew, eh, y) + 0.12 * k, d["accent"],
+                  material=NEON if neon else plain, **deco())
+        _lock_color(q, d["accent"], pattern_locked)
+
+    if d["kind"] == "Special":
+        band(0, True)
+        spot(1, -eh / 2 * 0.5)
+        spot(2, eh / 2 * 0.55)
+    elif d["kind"] == "Fossils":
+        band(-eh / 2 * 0.25, False)
+        band(eh / 2 * 0.3, False)
+        spot(1, eh / 2 * 0.65)
+    else:
+        spot(1, -eh / 2 * 0.45)
+        spot(2, eh / 2 * 0.1)
+        spot(3, eh / 2 * 0.55)
+    if special:
+        sp = le["special"]
+        a = ellipsoid(c, "EggAura", CF.new(0, cy, 0), (ew * sp["aura"], eh * sp["aura"], ew * sp["aura"]), d["color"], material=NEON,
+                      **deco())
+        _lock_show(a, 0.82, 1.0)
+
+    # Preisschild mit Münze oder Fossil
+    pw_, ph_ = le["price"][0] * k, le["price"][1] * k
+    tilt = math.radians(le["priceTilt"])
+    pz = -(s["footprint"] / 2 + 0.6 * k)
+    sign_cf = CF.new(0, ph_ / 2 * math.cos(tilt) + 0.2, pz) * CF.angles(tilt, 0, 0)
+    S_sign(c, "EggPrice", sign_cf, (pw_, ph_, 0.25), col["screen"],
+           [{"text": d["name"], "color": WHITE, "weight": 1, "font": "FredokaOne"},
+            {"text": d["priceText"], "color": lc["priceText"], "weight": 1.3, "font": "LuckiestGuy"}], WHITE, 40)
+    icon_d = le["priceIcon"] * k
+    icon_cf = sign_cf * CF.new(pw_ / 2 + icon_d / 2 + 0.1, 0, 0)
+    if d["currency"] == "Coins":
+        c.part("EggPriceIcon", icon_cf * CF.angles(0, math.pi / 2, 0), (0.3, icon_d, icon_d), lc["coin"], material=metal,
+               shape="Cylinder", **deco())
+        c.part("EggPriceIcon", icon_cf * CF.angles(0, math.pi / 2, 0), (0.4, icon_d * 0.62, icon_d * 0.62), mix(lc["coin"], BLACK, 0.18),
+               material=metal, shape="Cylinder", **deco())
+    else:
+        c.part("EggPriceIcon", icon_cf * CF.angles(0, math.pi / 2, 0), (0.3, icon_d, icon_d), lc["fossil"], material="Slate",
+               shape="Cylinder", **deco())
+        ball(c, "EggPriceIcon", (icon_cf * CF.new(0, 0, -0.15)).p, icon_d * 0.5, mix(lc["fossil"], BLACK, 0.35), material="Slate",
+             **deco())
+
+    # Schloss "Locked" (nur gesperrt sichtbar)
+    lk, sh = le["lock"], le["shackle"]
+    lw, lh, ld = lk[0] * k, lk[1] * k, lk[2] * k
+    ly = cy - eh * 0.1
+    lz = -(ew / 2 + ld / 2 + 0.15 * k)
+    p = S_sign(c, "EggLock", CF.new(0, ly, lz), (lw, lh, ld), lc["lockBody"],
+               [{"text": look()["text"]["lockedSign"], "color": lc["lockText"], "font": "LuckiestGuy"}], lc["lockText"], 40)
+    _lock_show(p, 1.0, 0.0)
+    st2, sh2 = sh[0] * k, sh[1] * k
+    sx = lw / 2 - 0.55 * k
+    for side in (-1, 1):
+        p = c.part("EggShackle", CF.new(side * sx, ly + lh / 2 + sh2 / 2, lz), (st2, sh2, st2), lc["shackle"], material=metal, **deco())
+        _lock_show(p, 1.0, 0.0)
+    p = c.part("EggShackle", CF.new(0, ly + lh / 2 + sh2 + st2 / 2, lz), (2 * sx + st2, st2, st2), lc["shackle"], material=metal,
+               **deco())
+    _lock_show(p, 1.0, 0.0)
+
+    # Kauf-Punkt
+    c.marker("EggPrompt", CF.new(0, 3, pz - 1.2 * k))
+
+
+def egg_displays(sc, ctx, st):
+    """EggDisplays.build: Stufe k = Map.ages[k], Platz 1..7 je Stufe. Jedes Teil bekommt extra["egg"] = EggId."""
+    cfg = sc.cfg
+    T = sc.layout["tribune"]
+    for k, row in enumerate(T["slots"], start=1):
+        if k > len(cfg["ages"]):
+            continue
+        age = cfg["ages"][k - 1]
+        ground = theme_of(cfg, age["id"]).get("ground") or st["col"]["plaza"]
+        tier = T["tiers"][k - 1]
+        for slot in range(1, len(cfg["eggs"]["cells"]) + 1):
+            s = row.get(slot)
+            if s is None:
+                continue
+            d = egg_data(age["id"], slot, st["col"]["stoneLight"], st["col"]["accent"])
+            frame = CF.new(s["x"], tier["top"], s["z"]) * CF.angles(0, math.radians(s["face"]), 0)
+            n0 = len(sc.parts)
+            egg_display(sc, ctx.sub(frame), st, s, k, d, ground)
+            for p in sc.parts[n0:]:
+                p.extra["egg"] = d["id"]
+                p.extra["egg_kind"] = d["kind"]
 
 
 def egg_shop(sc, ctx, d, st):
-    cfg = sc.cfg
-    e = cfg["eggs"]
-    le = look()["eggs"]
-    col, mat = st["col"], st["mat"]
+    """Station EggShop: Zone "Shop" am Fuss der Eier-Tribüne und die 28 Eier."""
+    T = sc.layout["tribune"]
     S.zone_for(sc, ctx, d)
-    names = pack_names()
-    half = math.ceil(len(e["list"]) / 2)
-    ped, egg = e["pedestal"], e["egg"]
-    for i, entry in enumerate(e["list"], start=1):
-        side = -1 if i <= half else 1
-        j = half - i + 1 if i <= half else i - half
-        x = side * (e["firstX"] + (j - 1) * e["spacing"])
-        z = e["z"] + (j - 1) * e["arc"]
-        c = entry["color"]
-        glow = int(le["glow"].get(entry["pack"], 0))
-        pl = le["plinth"]
-        ph = ped[1]
-        ctx.box("EggPlinth", (x, pl / 2, z), (ped[0] + 0.8, pl, ped[2] + 0.8), col["stoneDark"], material=mat["stone"])
-        cyl_y(ctx, "EggColumn", x, pl, ph - le["plate"], z, ped[0] - 1, col["stoneLight"], material=mat["stone"])
-        cyl_y(ctx, "EggPlate", x, ph - le["plate"], ph, z, ped[0], col["gold"] if glow >= 2 else col["metal"], material=mat["metal"])
-        cyl_y(ctx, "EggRing", x, ph, ph + le["ring"], z, ped[0] - 0.6, c, material=NEON, **deco())
-        S_sign(ctx, "EggName", CF.new(x, (pl + ph - le["plate"]) / 2, z + (ped[0] - 1) / 2 + 0.05) * CF.angles(0, math.pi, 0),
-               (ped[0] - 1.6, 1.0, 0.2), col["screen"],
-               [{"text": names.get(entry["pack"], entry["pack"]), "color": WHITE, "font": "FredokaOne"}], WHITE, 40)
-        cy = ph + le["ring"] + le["hover"] + egg[1] / 2
-        shell = ellipsoid(ctx, "Egg_" + entry["pack"], CF.new(x, cy, z), egg, c, pack=entry["pack"], **deco())
-        shell.reflectance = le["reflectance"]
-        h1 = -0.2
-        r1 = egg_radius(egg, h1)
-        cyl_y(ctx, "EggBand", x, cy + h1 - 0.275, cy + h1 + 0.275, z, 2 * r1 + 0.16, mix(c, WHITE, 0.55),
-              material=NEON if glow >= 2 else "SmoothPlastic", **deco())
-        h2 = egg[1] / 2 * 0.45
-        r2 = egg_radius(egg, h2)
-        cyl_y(ctx, "EggBand", x, cy + h2 - 0.175, cy + h2 + 0.175, z, 2 * r2 + 0.16, mix(c, BLACK, 0.25), **deco())
-        for s, h in enumerate((-egg[1] / 2 * 0.5, egg[1] / 2 * 0.2, egg[1] / 2 * 0.72)):
-            ang = i * 1.7 + s * 2.1
-            rr = egg_radius(egg, h) - 0.12
-            ball(ctx, "EggSpot", (x + math.cos(ang) * rr, cy + h, z + math.sin(ang) * rr), le["spot"], mix(c, WHITE, 0.7), **deco())
-        if glow >= 2:
-            ellipsoid(ctx, "EggAura", CF.new(x, cy, z), (egg[0] * 1.2, egg[1] * 1.16, egg[2] * 1.2), c, material=NEON,
-                      transparency=0.82, **deco())
-        ctx.marker("EggPrompt", CF.new(x, 3, z + ped[2] / 2 + 2))
+    egg_displays(sc, ctx, st)
     c2 = ctx.sub(S.frame_of(d))
-    tr = cfg["lobby"]["tribune"]
-    S.finish_zone(sc, d["zone"], c2, to_local(d, 0, 3, e["z"] + 6),
-                  to_local(d, 0, tr["roofHeight"] + tr["roofThickness"] + cfg["labels"]["above"], d["pos"][1] - 16))
+    foot = T["center"]["z"] - T["tiers"][0]["front"]
+    S.finish_zone(sc, d["zone"], c2, to_local(d, 0, 3, foot + 5), to_local(d, 0, 5, foot + 14))
 
 
 def boards(sc, ctx, d, st):
@@ -677,7 +959,38 @@ def swirl_arm_points(n_arms, n_seg, r0, r1, turn, k_arm):
     return pts
 
 
+def rib_profile(r):
+    """Profil einer Rippe (Abstand von der Achse, Höhe) vom Fuss zur Spitze: kubische Bézier-Kurve (Portals.ribProfile)."""
+    base_top = len(r["base"]) * r["baseStep"]
+    fr = r["footRadius"]
+    h = r["apex"] - base_top
+    c1, c2 = r["curve"][0], r["curve"][1]
+    p0 = (fr, base_top)
+    p1 = (fr * c1[0], base_top + h * c1[1])
+    p2 = (fr * c2[0], base_top + h * c2[1])
+    p3 = (0.0, r["apex"])
+    n = int(r["ribSegments"])
+    pts = []
+    for i in range(n + 1):
+        t = i / n
+        u = 1 - t
+        pts.append(tuple(p0[k] * u ** 3 + p1[k] * 3 * u * u * t + p2[k] * 3 * u * t * t + p3[k] * t ** 3 for k in range(2)))
+    return pts
+
+
+def sphere_arm_points(n_arms, n_seg, radius, turn, k_arm):
+    """Spiral-Arm auf einer Kugel (Polwinkel 18°..162°, Drehung `turn` Grad um die Senkrechte; Portals.sphereArmPoints)."""
+    pts = []
+    for i in range(n_seg + 1):
+        s_ = i / n_seg
+        theta = math.pi * (0.1 + 0.8 * s_)
+        phi = k_arm * 2 * math.pi / n_arms + math.radians(turn) * s_
+        pts.append((radius * math.sin(theta) * math.cos(phi), radius * math.cos(theta), radius * math.sin(theta) * math.sin(phi)))
+    return pts
+
+
 def age_portal(sc, ctx, d, st):
+    """Portals.agePortal (09.12.2026): runder Sockel, 3 gebogene Rippen mit Krone, schwebende Kugel, Sperre."""
     cfg = sc.cfg
     r = cfg["ring"]
     lp = look()["portal"]
@@ -685,84 +998,155 @@ def age_portal(sc, ctx, d, st):
     pc = lp["colors"]
     col, mat = st["col"], st["mat"]
     bo = cfg["blockout"]
-    color = cfg["stationColors"]["AgePortal"]
     ages = cfg["ages"]
     nxt = ages[sc.age_index] if sc.age_index < len(ages) else None
     c = S.zone_for(sc, ctx, d)
     sc.zones[d["zone"]]["targetAge"] = nxt["id"] if nxt else ""
-    base = r["base"]
-    # Sockel: zwei runde Stufen und Platte (Oberkante = base[2])
-    cyl_y(c, "DaisLow", 0, 0, 1, 0, lp["daisLow"], col["stoneLight"], material=mat["stone"])
-    cyl_y(c, "DaisHigh", 0, 1, 2, 0, lp["daisHigh"], mix(col["stone"], WHITE, 0.15), material=mat["stone"])
-    c.box("Base", (0, base[1] - 0.5, 0), (base[0] - 2, 1, base[2] - 2), col["stone"], material=mat["stone"])
-    center_y = base[1] + r["outerRadius"]
-    mid = r["outerRadius"] - r["thickness"] / 2
-    c.ring("Ring", center_y, mid, mid, r["thickness"], r["depth"], r["segments"], col["ring"], material=mat["rock"])
-    inner = r["outerRadius"] - r["thickness"]
-    lip = lp["lipThickness"]
-    c.ring("RingLip", center_y, inner + lip / 2 - 0.3, inner + lip / 2 - 0.3, lip, r["depth"] + 1, r["segments"],
-           mix(col["ring"], BLACK, 0.3), material=mat["rock"])
-    rs = lp["runeSize"]
-    nr = int(lp["runes"])
-    for face in (-1, 1):
-        for k in range(nr):
-            a = math.pi * 2 * (k + 0.5) / nr
-            c.part("Rune", CF.new(math.cos(a) * mid, center_y + math.sin(a) * mid, face * (r["depth"] / 2 + rs[2] / 2 - 0.1)) *
-                   CF.angles(0, 0, a), rs, pc["rune"], material=NEON, shadow=False, fx="Pulse")
-    ks = lp["keystone"]
-    ktop = center_y + r["outerRadius"]
-    c.box("Keystone", (0, ktop - ks[1] / 2 + 1, 0), ks, col["stoneLight"], material=mat["stone"])
-    for face in (-1, 1):
-        ball(c, "KeystoneGem", (0, ktop - ks[1] / 2 + 1, face * (ks[2] / 2 + 0.2)), 2.4, pc["rune"], material=NEON, shadow=False)
-    for side in (-1, 1):
-        c.box("Buttress", (side * 14.5, base[1] + 3, 0), (5, 6, r["depth"] + 2), col["stone"], material=mat["stone"])
-        wedge(c, "ButtressSlope", CF.new(side * 19.5, base[1] + 3, 0) * CF.angles(0, -side * math.pi / 2, 0), (r["depth"] + 2, 6, 5),
-              col["stone"], material=mat["stone"])
-    # Strudel: Plane (Vertrag) + Rückseite + Innenscheibe + Arme + Kern + Partikel-Träger
-    S.portal_core(sc, c, pc["swirl"], {"shape": "disk", "width": r["planeDiameter"], "height": r["planeDiameter"],
-                                       "centerY": center_y, "swirlCount": r["swirlCount"], "swirlSize": r["swirlSize"]})
-    for p in sc.parts[-(int(r["swirlCount"]) + 1):]:
-        p.extra["dimmed"] = True
-    cyl_z(c, "SwirlBack", 0, center_y, 0.3, 0.7, r["planeDiameter"] + 0.4, pc["swirlBack"], material=NEON, shadow=False,
-          dimmed=True)
-    cyl_z(c, "SwirlInner", 0, center_y, -0.65, -0.35, r["planeDiameter"] * 0.62, pc["swirlInner"], material=NEON, transparency=0.3,
-          shadow=False, dimmed=True)
+    portal_col = col["portal"]
+    rune_col = col["portalGlow"]
+    stone_col = col["ring"]
+    metal_col = mix(col["metal"], pc["band"], 0.6)
+    step = r["baseStep"]
+    base_top = len(r["base"]) * step
+    sy = r["sphereY"]
+    center = (0.0, sy, 0.0)
+
+    # Sockel: drei runde Stufen, Leucht-Ring auf der Platte
+    shades = [col["stoneLight"], mix(col["stone"], WHITE, 0.15), col["stone"]]
+    for i, dd in enumerate(r["base"]):
+        cyl_y(c, "Dais" + str(i + 1), 0, i * step, (i + 1) * step, 0, dd, shades[i] if i < len(shades) else col["stone"],
+              material=mat["stone"])
+    gr = lp["glowRing"]
+    cyl_y(c, "BaseGlow", 0, base_top, base_top + 0.12, 0, gr[0], portal_col, material=NEON, shadow=False, fx="Pulse")
+    cyl_y(c, "BaseInner", 0, base_top, base_top + 0.25, 0, gr[1], col["stoneLight"], material=mat["stone"], shadow=False)
+
+    # Rippen
+    prof = rib_profile(r)
+    n = len(prof) - 1
+    n_ribs = int(r["ribs"])
+    w0, h0 = r["ribSize"][0], r["ribSize"][1]
+    taper = r["ribTaper"]
+    fo, sp, rs = lp["foot"], lp["spur"], lp["runeSize"]
+    lock_joint = 1
+    for j in range(1, n):
+        if abs(prof[j][1] - sy) < abs(prof[lock_joint][1] - sy):
+            lock_joint = j
+    nodes = []
+    for k in range(n_ribs):
+        psi = math.radians(r["ribYaw"] + k * 360 / n_ribs)
+        dx, dz = math.sin(psi), -math.cos(psi)
+
+        def at(i, dx=dx, dz=dz):
+            q = prof[i]
+            return (dx * q[0], q[1], dz * q[0])
+
+        foot_cf = CF.new(dx * r["footRadius"], 0, dz * r["footRadius"]) * CF.angles(0, -psi, 0)
+        c.part("RibFoot", foot_cf * CF.new(0, base_top + fo[1] / 2, 0), fo, col["stoneDark"], material=mat["stone"])
+        wedge(c, "RibSpur", foot_cf * CF.new(0, base_top - step + sp[1] / 2, -(fo[2] / 2 + sp[2] / 2)), sp, col["stoneDark"],
+              material=mat["stone"])
+        segs = []
+        ov = lp["overlap"]
+        for i in range(1, n + 1):
+            pa, pb = at(i - 1), at(i)
+            dv = (pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2])
+            ln = math.sqrt(dv[0] ** 2 + dv[1] ** 2 + dv[2] ** 2)
+            du = (dv[0] / ln, dv[1] / ln, dv[2] / ln)
+            kk = 1 - (1 - taper) * (i - 0.5) / n
+            w, h = w0 * kk, h0 * kk
+            a2 = (pa[0] - du[0] * ov / 2, pa[1] - du[1] * ov / 2, pa[2] - du[2] * ov / 2)
+            b2 = pb if i == n else (pb[0] + du[0] * ov / 2, pb[1] + du[1] * ov / 2, pb[2] + du[2] * ov / 2)
+            seg_len = math.sqrt(sum((b2[q] - a2[q]) ** 2 for q in range(3)))
+            mid = ((a2[0] + b2[0]) / 2, (a2[1] + b2[1]) / 2, (a2[2] + b2[2]) / 2)
+            cf = CF.look_at(mid, b2)
+            c.part("Rib", cf, (w, h, seg_len), stone_col, material=mat["rock"])
+            segs.append({"cf": cf, "w": w, "h": h, "len": seg_len})
+        for j in range(1, n):
+            if j % int(lp["bandEvery"]) == 0:
+                s0, s1 = segs[j - 1], segs[j]
+                q = at(j)
+                l0, l1 = s0["cf"].look, s1["cf"].look
+                dv = (l0[0] + l1[0], l0[1] + l1[1], l0[2] + l1[2])
+                tgt = (q[0] + dv[0], q[1] + dv[1], q[2] + dv[2])
+                bw = max(s0["w"], s1["w"]) + lp["band"]
+                bh = max(s0["h"], s1["h"]) + lp["band"]
+                c.part("RibBand", CF.look_at(q, tgt), (bw, bh, lp["bandLength"]), metal_col, material=mat["metal"], shadow=False)
+        for i in range(1, n):
+            if (i - 1) % int(lp["runeEvery"]) == 0:
+                sg = segs[i - 1]
+                for side in (1, -1):
+                    c.part("RibRune", sg["cf"] * CF.new(0, side * (sg["h"] / 2 + rs[1] / 2 - 0.05), 0),
+                           (sg["w"] * rs[0], rs[1], sg["len"] * rs[2]), rune_col, material=NEON, shadow=False, fx="Pulse")
+        hj = max(segs[lock_joint - 1]["h"], segs[lock_joint]["h"])
+        q = at(lock_joint)
+        off = hj / 2 + lp["lockNode"][2] / 2
+        np_ = (q[0] - dx * off, q[1], q[2] - dz * off)
+        nodes.append(CF.look_at(np_, center))
+
+    # Krone an der Spitze
+    cr = lp["crown"]
+    ap = r["apex"]
+    cyl_y(c, "CrownCollar", 0, ap - cr["collarHeight"], ap + 0.5, 0, cr["collar"], metal_col, material=mat["metal"])
+    ball(c, "CrownCap", (0, ap + 0.5, 0), cr["cap"], stone_col, material=mat["rock"])
+    gem_y = ap + 0.5 + cr["cap"] / 2 - 0.4 + cr["gem"] / 2
+    ball(c, "CrownGem", (0, gem_y, 0), cr["gem"], portal_col, material=NEON, shadow=False, fx="Pulse")
+    cyl_y(c, "CrownSpike", 0, gem_y + cr["gem"] / 2 - 0.3, gem_y + cr["gem"] / 2 + cr["spikeLength"], 0, cr["spike"], metal_col,
+          material=mat["metal"], shadow=False)
+
+    # Kugel: Plane (Vertrag) mit Kugeln, Innenkugel, Kern, Spiral-Arme, Sog-Hülle
+    S.portal_core(sc, c, portal_col, {"shape": "sphere", "width": r["sphere"], "height": r["sphere"], "centerY": sy,
+                                      "swirlCount": r["swirlCount"], "swirlSize": r["swirlSize"], "orbRadius": r["orbRadius"],
+                                      "transparency": 0.4})
+    for q in sc.parts[-(int(r["swirlCount"]) + 1):]:
+        q.extra["dimmed"] = True
+    ball(c, "SwirlInner", center, r["sphere"] * lp["inner"], mix(portal_col, pc["deep"], lp["innerDeep"]), material="SmoothPlastic",
+         transparency=lp["innerTransparency"], shadow=False, dimmed=True)
+    ball(c, "SwirlCore", center, r["sphere"] * lp["core"], pc["core"], material=NEON, shadow=False, dimmed=True)
     na, ns = int(lp["arms"]), int(lp["armSegments"])
-    rad = r["planeDiameter"] / 2
+    arm_col = mix(portal_col, pc["arm"], 0.7)
     for k in range(na):
-        pts = swirl_arm_points(na, ns, 1.5, rad - 1, lp["armTurn"], k)
+        pts = sphere_arm_points(na, ns, r["sphere"] / 2 + lp["armLift"], lp["armTurn"], k)
         for i in range(ns):
-            a, b = pts[i], pts[i + 1]
-            w = 1.1 * (1 - 0.5 * i / ns)
-            beam(c, "SwirlArm", (a[0], center_y + a[1], -0.8), (b[0], center_y + b[1], -0.8), w, 0.25, pc["arm"], material=NEON,
-                 transparency=0.15, shadow=False, dimmed=True)
-    ball(c, "SwirlCore", (0, center_y, -0.9), 3.2, pc["core"], material=NEON, shadow=False, dimmed=True)
-    c.box("SwirlFx", (0, center_y, 0), (r["planeDiameter"] + 1, r["planeDiameter"] + 1, 1), pc["swirl"], transparency=1.0,
-          shadow=False)
-    # Sperre (LockVisual): Barriere, Projektor-Knoten, Schild
-    cyl_z(c, "LockBarrier", 0, center_y, -(r["depth"] - 1) / 2, (r["depth"] - 1) / 2, r["planeDiameter"] + 2, bo["locked"],
-          material="ForceField", transparency=0.7, shadow=False, lock=True)
-    for k in range(4):
-        a = math.pi / 4 + k * math.pi / 2
-        rr = inner + 0.4
-        c.part("LockNode", CF.new(math.cos(a) * rr, center_y + math.sin(a) * rr, -(r["depth"] / 2 + 0.7)) * CF.angles(0, 0, a),
-               (1.4, 1.4, 0.8), bo["locked"], material=NEON, shadow=False, lock=True)
+            pa = (pts[i][0], sy + pts[i][1], pts[i][2])
+            pb = (pts[i + 1][0], sy + pts[i + 1][1], pts[i + 1][2])
+            mid = ((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, (pa[2] + pb[2]) / 2)
+            ln = math.sqrt(sum((pb[q] - pa[q]) ** 2 for q in range(3)))
+            w = lp["armWidth"] * (0.45 + 0.55 * math.sin(math.pi * (i + 0.5) / ns))
+            up = (mid[0] - center[0], mid[1] - center[1], mid[2] - center[2])
+            c.part("SwirlArm", CF.look_at(mid, pb, up), (w, 0.3, ln), arm_col, material=NEON, transparency=0.15, shadow=False,
+                   dimmed=True)
+    ball(c, "SwirlFx", center, r["sphere"] + lp["suckExtra"], portal_col, transparency=1.0, shadow=False)
+
+    # Sperre (LockVisual): rote Energie-Hülle, Projektor-Knoten mit Strahl, Schild
+    barrier_d = r["sphere"] + r["barrier"]["extra"]
+    ball(c, "LockBarrier", center, barrier_d, bo["locked"], material="ForceField", transparency=0.72, shadow=False, lock=True)
+    ln_ = lp["lockNode"]
+    for ncf in nodes:
+        c.part("LockNode", ncf, ln_, bo["locked"], material=NEON, shadow=False, lock=True)
+        npos = ncf.p
+        tv = (center[0] - npos[0], center[1] - npos[1], center[2] - npos[2])
+        tl = math.sqrt(sum(v * v for v in tv))
+        tc = (tv[0] / tl, tv[1] / tl, tv[2] / tl)
+        ra = (npos[0] + tc[0] * ln_[2] / 2, npos[1] + tc[1] * ln_[2] / 2, npos[2] + tc[2] * ln_[2] / 2)
+        rb = (center[0] - tc[0] * barrier_d / 2, center[1] - tc[1] * barrier_d / 2, center[2] - tc[2] * barrier_d / 2)
+        beam(c, "LockRay", ra, rb, lp["lockRay"], lp["lockRay"], bo["locked"], material=NEON, transparency=0.25, shadow=False,
+             lock=True)
     sl = lp["stele"]
     zs = lp["steleZ"]
     target = nxt["name"] if nxt else sc.age["name"]
-    S_sign(c, "Stele", CF.new(0, 2 + sl[1] / 2, zs), sl, col["stoneLight"],
+    S_sign(c, "Stele", CF.new(0, base_top + sl[1] / 2, zs), sl, col["stoneLight"],
            [{"text": lt["portalNext"] if nxt else lt["portalLast"], "color": WHITE, "weight": 0.8},
             {"text": target.upper(), "color": col["accent"], "weight": 1.4, "font": "LuckiestGuy"}], WHITE, 24)
     first = ages[0]["name"]
     hint = mapcfg.fill(lt["lockHint"], {"age": nxt["name"]}) if nxt else mapcfg.fill(lt["lastHint"], {"first": first})
     lc = look()["colors"]
-    sign = S_sign(c, "LockSign", CF.new(0, 2 + sl[1] / 2, zs - sl[2] / 2 - 0.15), (sl[0] - 0.6, sl[1] - 0.4, 0.2), lc["lockSign"],
+    sign = S_sign(c, "LockSign", CF.new(0, base_top + sl[1] / 2, zs - sl[2] / 2 - 0.15), (sl[0] - 0.6, sl[1] - 0.4, 0.2),
+                  lc["lockSign"],
                   [{"text": lt["lockTitle"].upper() if nxt else lt["portalLast"].upper(), "color": bo["locked"], "weight": 1.2,
                     "font": "LuckiestGuy"},
                    {"text": hint, "color": WHITE, "weight": 0.9}], WHITE, 24)
     sign.extra["lock"] = True
     sub = mapcfg.fill(cfg["text"]["agePortalNext"], {"age": nxt["name"]}) if nxt else cfg["text"]["agePortalLast"]
-    S.finish_zone(sc, d["zone"], c, (0, 3, -(base[2] / 2 + 3)), (0, d["height"] + cfg["labels"]["above"], 0), subtitle=sub)
+    S.finish_zone(sc, d["zone"], c, (0, 3, -(r["base"][0] / 2 + 3)), (0, d["height"] + cfg["labels"]["above"], 0), subtitle=sub)
 
 
 def park_portal(sc, ctx, d, st):
@@ -882,56 +1266,8 @@ def trade_stand(sc, ctx, d, st):
     S.finish_zone(sc, d["zone"], c, (0, 3, -(dd / 2 + 3)), (0, h + cfg["labels"]["above"], 0))
 
 
-def vip_lounge(sc, ctx, d, st):
-    cfg = sc.cfg
-    v = cfg["vip"]
-    lv = look()["vip"]
-    lc = look()["colors"]
-    col, mat = st["col"], st["mat"]
-    color = cfg["stationColors"]["VipLounge"]
-    c = S.zone_for(sc, ctx, d)
-    w, dd, h = d["size"][0], d["size"][1], d["height"]
-    gold = col["gold"]
-    c.box("Floor", (0, 0.3, 0), (w, 0.6, dd), mix(color, BLACK, 0.2), material=mat["fabric"], shadow=False)
-    c.box("WallBack", (0, h / 2, dd / 2 - 0.75), (w, h, 1.5), color, material=mat["concrete"])
-    for side in (-1, 1):
-        c.box("WallSide", (side * (w / 2 - 0.75), h / 2, 0), (1.5, h, dd - 3), color, material=mat["concrete"])
-    c.box("Ceiling", (0, h - 0.5, 0), (w + 1.2, 1, dd + 1.2), mix(color, BLACK, 0.3), material=mat["concrete"])
-    c.box("CeilingTrim", (0, h - 1.3, 0), (w + 1.4, 0.6, dd + 1.4), gold, material=mat["metal"], shadow=False)
-    dw, dh = v["doorSize"]
-    zf = -dd / 2 + 0.75
-    sill, win = lv["sill"], lv["window"]
-    xo = w / 2
-    xi = dw / 2 + 1
-    for side in (-1, 1):
-        x0, x1 = (-xo, -xi) if side < 0 else (xi, xo)
-        c.rect("FrontSill", x0, x1, zf - 0.75, zf + 0.75, 0, sill, color, material=mat["concrete"])
-        c.rect("FrontWindow", x0, x1, zf - 0.3, zf + 0.3, sill, sill + win, col["glass"], transparency=0.5, material="Glass",
-               shadow=False)
-        c.box("DoorPier", (side * (dw / 2 + 0.5), (sill + win) / 2, zf), (1, sill + win, 1.6), gold, material=mat["metal"])
-        c.box("CornerPilaster", (side * (w / 2 - 0.5), h / 2, zf - 0.2), (1, h, 1.8), gold, material=mat["metal"])
-    c.rect("FrontLintel", -xo, xo, zf - 0.75, zf + 0.75, sill + win, h - 1, color, material=mat["concrete"])
-    c.box("Door", (0, dh / 2, -dd / 2 - 0.3), (dw, dh, 0.6), cfg["blockout"]["accent"], material=NEON, transparency=0.2, shadow=False)
-    S_sign(c, "VipSign", CF.new(0, sill + win + (h - 1 - sill - win) / 2, zf - 0.9), (10, 2.0, 0.2), color,
-           [{"text": look()["text"]["vipSign"], "color": gold, "font": "LuckiestGuy"}], WHITE, 30)
-    so = lv["sofa"]
-    c.box("Sofa", (0, 0.6 + so[1] / 2, dd / 2 - 1.5 - so[2] / 2), so, lc["cushion"], material=mat["fabric"])
-    c.box("SofaBack", (0, 0.6 + so[1] + 1.2, dd / 2 - 1.5 - 0.5), (so[0], 2.4, 1), lc["cushion"], material=mat["fabric"])
-    cyl_y(c, "TableFoot", 0, 0.6, 2.0, -0.5, 0.6, gold, material=mat["metal"])
-    cyl_y(c, "TableTop", 0, 2.0, 2.3, -0.5, 3, col["glass"], material="Glass", transparency=0.3)
-    rz = -dd / 2 - lv["ropeDistance"]
-    rx = lv["ropeHalf"]
-    for side in (-1, 1):
-        cyl_y(c, "RopePost", side * rx, 0.6, 3.2, rz, 0.5, gold, material=mat["metal"], **deco())
-    cyl_between(c, "Rope", (-rx, 2.7, rz), (rx, 2.7, rz), 0.3, lc["velvet"], material=mat["fabric"], **deco())
-    c.marker("VipOutside", CF.new(0, 3.5, -dd / 2 - v["outsideDistance"]))
-    c.marker("VipInside", CF.new(0, 0.6 + 3.5, 1))
-    c.marker("VipExitAnchor", CF.new(0, 2.2, -dd / 2 + 2.5))
-    S.finish_zone(sc, d["zone"], c, (0, 3, -dd / 2 - 3), (0, h - 2, -dd / 2 - 1.5))
-
-
 BUILDERS = {"Shop": egg_shop, "Leaderboards": boards, "AgePortal": age_portal, "Park": park_portal, "Battle": battle_terminal,
-            "Trade": trade_stand, "Vip": vip_lounge}
+            "Trade": trade_stand}
 
 
 def stations(sc, ctx, st):
@@ -1097,6 +1433,7 @@ def _safe_scene(data, age_id):
             S.REGIONS[name](sc, S.Ctx(sc, base, name))
         except Exception as exc:  # pragma: no cover - fremder Bereich in Arbeit
             print(f"  ! Region {name} fehlgeschlagen: {exc}")
+    set_egg_state(sc.parts, DEMO_UNLOCKED)  # Client-Sperre nachgestellt: Trias offen, Rest gesperrt
     return sc
 
 
@@ -1128,7 +1465,7 @@ def _views():
     def v_lobby(ctx, age=None, fname="01_lobby_schraeg.png"):
         sc = ctx.scene(age)
         n = sc.count.get("Lobby", 0) + sc.count.get("Fuser", 0)
-        return shot(ctx, sc, (0, 230, 210), (0, 0, -20), 42, f"Lobby {sc.age['name']} schräg von oben",
+        return shot(ctx, sc, (0, 290, 250), (0, 0, -20), 44, f"Lobby {sc.age['name']} schräg von oben",
                     f"Lobby {sc.count.get('Lobby', 0)} + Fusion {sc.count.get('Fuser', 0)} = {n} Teile (Budget 2200)", fname,
                     fog=MV.FOG_WIDE)
 
@@ -1141,42 +1478,43 @@ def _views():
 
     def v_eggs(ctx):
         sc = ctx.scene()
-        return shot(ctx, sc, (-8, 9, -48), (6, 6, -76), 62, "Dino-Eier-Shop und Tribüne",
-                    "10 Eier auf Sockeln (Kauf-Punkt je Ei), Holz-Sitzreihen, Treppe, Dach mit Stützen, VIP-Loge oben", "03_eier.png")
+        return shot(ctx, sc, (-20, 12, -96), (-36, 10, -122), 62, "Eier-Tribüne: Trias-Eier",
+                    "Scheibe mit Rand, Nest, Ei, Preisschild, Kauf-Punkt je Ei (Trias offen)", "03_eier.png")
 
     def v_tribune(ctx):
         sc = ctx.scene()
-        return shot(ctx, sc, (30, 34, -30), (0, 14, -100), 60, "Tribüne von schräg oben", "Dach, Blende mit Schild, Fahnen, VIP-Loge",
-                    "04_tribuene.png")
+        return shot(ctx, sc, (60, 44, -40), (0, 16, -160), 60, "Eier-Tribüne von schräg oben",
+                    "4 Stufen, Treppen, Brüstungen, Rückwand mit Fahnen, Schild", "04_tribuene.png")
 
     def v_portal(ctx):
         sc = ctx.scene()
-        return shot(ctx, sc, (-14, 9, -50), (0, 18, -8), 55, "Zeitalter-Portal (gesperrt)",
-                    "Steinring mit Leuchtsteinen, Strudel gedimmt, Energiebarriere, Schild mit Anforderung", "05_portal_gesperrt.png")
+        return shot(ctx, sc, (-34, 14, -70), (2, 28, -8), 58, "Zeitalter-Portal (gesperrt)",
+                    "3 Rippen mit Krone, Kugel gedimmt, rote Energie-Hülle mit Projektor-Strahlen, Schild mit Anforderung",
+                    "05_portal_gesperrt.png")
 
     def v_portal_open(ctx):
         sc = ctx.scene()
-        return shot(ctx, sc, (-14, 9, -50), (0, 18, -8), 55, "Zeitalter-Portal (offen)",
+        return shot(ctx, sc, (-34, 14, -70), (2, 28, -8), 58, "Zeitalter-Portal (offen)",
                     "Wie der Spieler es sieht, wenn NextAgeOpen = true", "06_portal_offen.png", open_portal=True)
 
     def v_fuser(ctx):
         sc = ctx.scene()
-        return shot(ctx, sc, (24, 26, 14), (84, 16, -28), 58, "Fusions-Maschine",
+        return shot(ctx, sc, (56, 26, -18), (112, 16, -60), 58, "Fusions-Maschine",
                     "Podest mit Treppe, Glaszylinder mit Energie, Seitentanks, Rohre Pink/Lila, Bedienpulte", "07_fusion.png")
 
     def v_boards(ctx):
         sc = ctx.scene()
-        return shot(ctx, sc, (-58, 11, -36), (-88, 15, -62), 62, "Bestenlisten", "2 Bildschirm-Tafeln mit Rahmen, Leuchtkante, Ständern",
+        return shot(ctx, sc, (-74, 12, -38), (-112, 14, -60), 62, "Bestenlisten", "2 Bildschirm-Tafeln mit Rahmen, Leuchtkante, Ständern",
                     "08_tafeln.png")
 
     def v_glass(ctx):
         sc = ctx.scene()
-        return shot(ctx, sc, (-30, 14, 40), (0, 8, 84), 66, "Glaswand und Zuschauerbänke",
+        return shot(ctx, sc, (-30, 14, 65), (0, 8, 109), 66, "Glaswand und Zuschauerbänke",
                     "Glas mit Metallrahmen, Pfosten, Eck-Pfeiler mit Lampen, Bänke, Kampf-Terminal", "09_glas.png")
 
     def v_park(ctx):
         sc = ctx.scene()
-        return shot(ctx, sc, (-104, 10, 14), (-150, 14, -2), 60, "Park-Portal und Handels-Ecke",
+        return shot(ctx, sc, (-112, 14, -30), (-170, 8, 26), 66, "Park-Portal und Handels-Ecke",
                     "kleines, ruhiges Portal in der Nische, Wegweiser, Markt-Stand", "10_park_handel.png")
 
     views = {

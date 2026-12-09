@@ -46,6 +46,11 @@ function Util.pick<T>(r: Rng, list: { T }): T
 	return list[math.min(i, #list)]
 end
 
+--- Ganze Zahl a..b (beide eingeschlossen), ein Zug.
+function Util.int(r: Rng, a: number, b: number): number
+	return math.min(b, a + math.floor(Util.next(r) * (b - a + 1)))
+end
+
 ---------------------------------------------------------------------------
 -- Farben, Materialien
 ---------------------------------------------------------------------------
@@ -264,6 +269,13 @@ export type Kit = {
 	trunk: Color3,
 	banner: Color3,
 	trim: Color3,
+	--- Zeitalter-Stil aus MapLook ages (blobMix, crater, crackGlow ...).
+	ac: any,
+	line: Color3,
+	joint: Color3?,
+	sandAlt: Color3,
+	lava: Color3,
+	ice: Color3,
 	mSand: string,
 	mConc: string,
 	mWood: string,
@@ -314,6 +326,12 @@ function Util.kit(rc: any, look: any): Kit
 		trunk = th.trunk or Util.tone(wood, -0.3),
 		banner = ac.banner or th.accent or Color3.fromRGB(255, 182, 39),
 		trim = ac.trim or WHITE,
+		ac = ac,
+		line = ac.line or look.line or WHITE,
+		joint = ac.joint,
+		sandAlt = th.sandAlt or Util.tone(th.sand, -0.15),
+		lava = th.lava or th.glow or Color3.fromRGB(255, 106, 26),
+		ice = th.ice or Color3.fromRGB(168, 220, 244),
 		mSand = th.matSand or "Sand",
 		mConc = th.matConcrete or "Concrete",
 		mWood = th.matWood or "Wood",
@@ -327,6 +345,35 @@ function Util.kit(rc: any, look: any): Kit
 		top = A.wallTop,
 		polyEdges = polyEdges,
 	}
+end
+
+--- Alle Krater (Map.arena.craters plus floor.craterExtra) in fester Reihenfolge: { dx, dz, Durchmesser }.
+function Util.craters(K: Kit): { { number } }
+	local list = table.clone(K.a.craters)
+	for _, k in K.look.floor.craterExtra do
+		table.insert(list, k)
+	end
+	return list
+end
+
+--- Liegt (x, z) frei: Abstand zu allen Kratern (Brandfleck + pad) und zu den Start-Linien (pad)?
+function Util.clearOfMarks(K: Kit, x: number, z: number, pad: number): boolean
+	local c = K.c
+	for _, k in Util.craters(K) do
+		local dx, dz = x - (c.x + k[1]), z - (c.z + k[2])
+		if math.sqrt(dx * dx + dz * dz) < k[3] * 0.8 + pad then
+			return false
+		end
+	end
+	local sl = K.look.floor.startLine
+	local half = K.a.fighterSpacing / 2
+	for _, side in { -1, 1 } do
+		local lx = c.x + side * (half + sl.back)
+		if math.abs(x - lx) < sl.tick + pad and math.abs(z - c.z) < sl.length / 2 + pad then
+			return false
+		end
+	end
+	return true
 end
 
 --- Kante nach Name ("East", "NorthWest" ...) aus Map.getLayout().arena.edges (ohne Glas).

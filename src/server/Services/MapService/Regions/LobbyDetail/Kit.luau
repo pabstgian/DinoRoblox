@@ -3,6 +3,7 @@
 	LobbyDetail/Kit – gemeinsame Helfer für den Ausbau der Main Lobby und der Fusions-Maschine (Stufe B, 08.12.2026).
 
 	- style(rc): Materialien und Farben eines Zeitalters (Map.themes mit Ersatzwerten aus Config/MapLook/Lobby).
+	  Portal-Farben: Theme-Schlüssel `portal` und `portalGlow` (optional, sonst Look.portal.colors).
 	- Formen im Rahmen eines Blocks-Kontexts: cylY (Zylinder senkrecht), cylZ (Achse nach vorne), cylBetween,
 	  beam (Quader zwischen zwei Punkten), ball, ellipsoid (Block mit SpecialMesh "Sphere", z. B. Eier), wedge.
 	- Vorlagen: bench (Bank), lantern (Laterne), planter (Pflanzkübel). Jede Vorlage ist ein eigenes Model mit
@@ -106,6 +107,9 @@ function Kit.style(rc: Contracts.RegionCtx): Style
 		water = c("water", lc.water),
 		soil = lc.soil,
 		ring = stone:Lerp(lc.portalStone, 0.45),
+		-- Zeitalter-Portal (Polish 09.12.2026): Kugel und Leuchtsteine je Zeitalter aus dem Theme, sonst MapLook
+		portal = c("portal", Look.portal.colors.swirl),
+		portalGlow = c("portalGlow", Look.portal.colors.rune),
 		screen = lc.screen,
 		gold = lc.gold,
 		glass = lc.glass,

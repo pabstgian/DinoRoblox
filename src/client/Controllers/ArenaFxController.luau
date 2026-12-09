@@ -10,6 +10,9 @@
 	  ArenaType (string)  "Land", "Wasser", "Luft". Der Server schaltet die Schichten selbst; der Client nur bei einem
 	                      lokalen Vorrang (setArenaType unten).
 	  ArenaScreen.ScreenMode  Tafel-Text "Status" aus MapLook/Arena board.modeText (Idle, Live, Replay).
+	  LavaGlow (Teil-Attribut, Map-Polish 09.12.2026)  Kreide: glühende Lava-Teile (Risse, Bahnen, Becken, Krater-Kerne)
+	                      pulsieren langsam heller und zurück (MapLook/Arena decor.Kreide.pulse). Endlos-Tween der
+	                      Engine je Teil, Periode je Lage leicht versetzt; beim Abbau der Arena gestoppt.
 	Teile, die später ankommen (StreamingEnabled), bekommen sofort den aktuellen Zustand (DescendantAdded).
 
 	Öffentlich (mit PUNKT), für den Kampf-Client, solange Kämpfe client-seitig laufen:
@@ -55,6 +58,8 @@ type Entry = {
 	shown: boolean,
 	token: number,
 	conns: { RBXScriptConnection },
+	--- Lava-Pulsieren (Endlos-Tweens) je Teil.
+	pulses: { [Instance]: Tween },
 }
 
 local entries: { [string]: Entry } = {}
@@ -67,6 +72,29 @@ local WARMUP: number = if masts and type(masts.warmup) == "number" then masts.wa
 local FADE = 0.6
 local FLICKER = { true, false, true, false, true, false }
 local DEFAULT_TYPE: string = if ArenaLook then ArenaLook.types.default else "Land"
+local PULSE: any = if ArenaLook and ArenaLook.decor and ArenaLook.decor.Kreide then ArenaLook.decor.Kreide.pulse else nil
+local WHITE = Color3.new(1, 1, 1)
+
+---------------------------------------------------------------------------
+-- Lava pulsiert (Kreide)
+---------------------------------------------------------------------------
+
+local function pulse(e: Entry, d: Instance)
+	if not d:IsA("BasePart") or d:GetAttribute("LavaGlow") ~= true or e.pulses[d] ~= nil then
+		return
+	end
+	local period: number = if PULSE and type(PULSE.period) == "number" then PULSE.period else 2.4
+	local brighten: number = if PULSE and type(PULSE.brighten) == "number" then PULSE.brighten else 0.35
+	local part = d :: BasePart
+	local p = part.Position
+	local shift = ((p.X * 0.37 + p.Z * 0.11) % 1 + 1) % 1
+	local info = TweenInfo.new(period * (0.8 + 0.4 * shift) / 2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+	local ok, tween = pcall(TweenService.Create, TweenService, part, info, { Color = part.Color:Lerp(WHITE, brighten) })
+	if ok and tween then
+		e.pulses[d] = tween
+		tween:Play()
+	end
+end
 
 ---------------------------------------------------------------------------
 -- Flutlicht
@@ -231,6 +259,10 @@ local function detach(age: string)
 	for _, conn in e.conns do
 		conn:Disconnect()
 	end
+	for _, tween in e.pulses do
+		tween:Cancel()
+	end
+	table.clear(e.pulses)
 	entries[age] = nil
 end
 
@@ -245,7 +277,7 @@ local function attach(age: string, folder: Instance)
 		return
 	end
 	detach(age)
-	local e: Entry = { age = age, folder = folder, lights = nil, kind = nil, shown = false, token = 0, conns = {} }
+	local e: Entry = { age = age, folder = folder, lights = nil, kind = nil, shown = false, token = 0, conns = {}, pulses = {} }
 	entries[age] = e
 
 	table.insert(
@@ -270,6 +302,7 @@ local function attach(age: string, folder: Instance)
 			if d:IsA("BasePart") and d:GetAttribute("ArenaScreen") == true then
 				watchScreen(e, d)
 			end
+			pulse(e, d)
 			if e.shown and inside(e, d, "Masts") then
 				applyOne(d, true, 0)
 			elseif e.kind and d:IsA("BasePart") and inside(e, d, "Types") then
@@ -293,6 +326,7 @@ local function attach(age: string, folder: Instance)
 		if d:IsA("BasePart") and d:GetAttribute("ArenaScreen") == true then
 			watchScreen(e, d)
 		end
+		pulse(e, d)
 	end
 	refreshLights(e, false)
 end

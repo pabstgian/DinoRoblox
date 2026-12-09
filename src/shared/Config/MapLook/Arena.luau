@@ -28,33 +28,49 @@ ArenaLook.budget = 1800
 ArenaLook.seed = 4127
 
 --[[
-	Zeitalter-Farben: Banner, Fahnen, Tor-Lampen und Tafel-Rahmen. Keine Logos, nur Farbflächen.
-	Werte aus dem Stil-System (Map.palette, Theme.rarities, Map.stationColors).
+	Zeitalter-Farben und -Stil (Map-Polish 09.12.2026: jedes Zeitalter auf einen Blick erkennbar):
+	  banner, trim   Banner, Fahnen, Tor-Lampen und Tafel-Rahmen. Keine Logos, nur Farbflächen.
+	  joint          Farbe der waagrechten Mauer-Fugen (Trias rote Gesteins-Schichten, Jura Moos, Eiszeit Reif)
+	  line           Boden-Linien (Mittelkreis, Start-Linien); Eiszeit blau auf Schnee
+	  blobMix        Boden-Flecken: Anteil theme.sandAlt (0 = nur dunklerer Boden-Ton, 1 = ganz sandAlt, Eis)
+	  blobReflect    Glanz der Boden-Flecken (Eis)
+	  crater         Kern der Krater: "dust" (dunkel), "puddle" (Wasser), "lava" (Glut, Neon), "ice" (Eis)
+	  crackGlow      freie Risse glühen (Neon in theme.lava)
+	Werte aus dem Stil-System (Map.palette, Theme.rarities, Map.stationColors) und Map.themes.
 ]]
 ArenaLook.ages = {
-	Trias = { banner = hex("#E2553B"), trim = hex("#FFB627") },
-	Jura = { banner = hex("#4AAE34"), trim = hex("#FFE08A") },
-	Kreide = { banner = hex("#FF8A3D"), trim = hex("#5A4E4A") },
-	Eiszeit = { banner = hex("#3FA9FF"), trim = hex("#FFFFFF") },
+	Trias = { banner = hex("#E2553B"), trim = hex("#FFB627"), joint = hex("#8E3F26"), line = hex("#FFFFFF"), blobMix = 0, blobReflect = 0, crater = "dust" },
+	Jura = { banner = hex("#4AAE34"), trim = hex("#FFE08A"), joint = hex("#4E7A3A"), line = hex("#FFFFFF"), blobMix = 0, blobReflect = 0, crater = "puddle" },
+	Kreide = {
+		banner = hex("#FF8A3D"),
+		trim = hex("#FFD27A"),
+		joint = hex("#2A2220"),
+		line = hex("#FFC27A"),
+		blobMix = 0.55,
+		blobReflect = 0,
+		crater = "lava",
+		crackGlow = true,
+	},
+	Eiszeit = { banner = hex("#3FA9FF"), trim = hex("#FFFFFF"), joint = hex("#F4FAFF"), line = hex("#3FA9FF"), blobMix = 1, blobReflect = 0.2, crater = "ice" },
 }
 
---- Boden-Materialien je Zeitalter (Index 1..3 in floor.patches) und Gras-Büschel an den Mauern.
+--- Boden-Materialien je Zeitalter (Index 1..3 in floor.blobs; Index 2 auch Rand und Krater). Grundplatte: theme.matSand.
 ArenaLook.floorMaterials = {
 	Trias = { "Sand", "Ground", "Sandstone" },
-	Jura = { "Sand", "Ground", "Mud" },
-	Kreide = { "Sand", "Ground", "Basalt" },
-	Eiszeit = { "Sand", "Snow", "Ice" },
+	Jura = { "Ground", "Mud", "LeafyGrass" },
+	Kreide = { "Basalt", "Asphalt", "Slate" },
+	Eiszeit = { "Snow", "Ice", "Glacier" },
 }
 
 --- Büschel am Mauerfuss: Farbe = Schlüssel in Map.themes, dazu das Material.
 ArenaLook.tufts = {
-	Trias = { color = "foliage", material = "Grass" },
+	Trias = { color = "foliageAlt", material = "Grass" },
 	Jura = { color = "foliageAlt", material = "LeafyGrass" },
 	Kreide = { color = "foliage", material = "Grass" },
 	Eiszeit = { color = "snow", material = "Snow" },
 }
 
---- Farbe der Boden-Linien (Mittelkreis, Start-Linien).
+--- Farbe der Boden-Linien (Mittelkreis, Start-Linien), falls ages.line fehlt.
 ArenaLook.line = hex("#FFFFFF")
 
 ---------------------------------------------------------------------------
@@ -66,22 +82,38 @@ ArenaLook.floor = {
 		Höhe der Boden-Schichten über dem Sand (Oberkante). Schichten, die sich überlappen, liegen mindestens 0,15
 		auseinander (gegen Flimmern). STUDIO-TEST: aus der Lobby (300+ Studs) auf Flimmern prüfen.
 	]]
-	levels = { patch = 0.15, edge = 0.3, scorch = 0.45, pit = 0.6, track = 0.75, line = 0.75, crack = 0.9, core = 0.9 },
-	--[[
-		Material-Flächen auf dem Sand (überlappen sich nicht): dx, dz, Breite (x), Tiefe (z), Drehung (Grad),
-		Ton (+ heller, - dunkler), Material-Index (floorMaterials).
-	]]
-	patches = {
-		{ -125, -92, 100, 60, 10, -0.08, 2 },
-		{ 5, -100, 120, 50, -6, 0.07, 1 },
-		{ 125, -88, 100, 60, 12, -0.06, 3 },
-		{ -130, 5, 90, 90, -14, 0.06, 3 },
-		{ 10, 10, 110, 70, 20, -0.05, 2 },
-		{ 130, 10, 90, 100, 8, 0.08, 1 },
-		{ -120, 100, 110, 55, -8, -0.07, 2 },
-		{ 10, 105, 120, 50, 5, 0.06, 3 },
-		{ 120, 100, 80, 50, -12, -0.09, 2 },
+	levels = {
+		patch = 0.15,
+		patch2 = 0.3,
+		edge = 0.3,
+		scorch = 0.45,
+		pit = 0.6,
+		track = 0.75,
+		line = 0.75,
+		crack = 0.9,
+		core = 0.9,
+		decor = 1.05,
+		decor2 = 1.2,
 	},
+	--[[
+		Boden-Flecken (ersetzen die hellen Rechtecke): unregelmässig aus einer grossen Scheibe (Höhe patch) und einem
+		versetzten Nebenlappen (Höhe patch2), immer etwas DUNKLER als der Boden (festgetreten, feucht) bzw. im Eis-
+		Zeitalter Eisflächen (ages.blobMix). dx, dz, Radius, Ton (- dunkler), Material-Index (floorMaterials),
+		Richtung des Nebenlappens (Grad). Flecken zu nah an der Mauer (Rand-Streifen) fallen weg.
+	]]
+	blobs = {
+		{ -150, -25, 28, -0.05, 2, 40 },
+		{ -35, -108, 24, -0.04, 3, 160 },
+		{ 70, -100, 30, -0.06, 2, 250 },
+		{ 146, 10, 22, -0.05, 3, 120 },
+		{ -140, 62, 26, -0.06, 3, 300 },
+		{ -40, 78, 22, -0.04, 2, 80 },
+		{ 50, 100, 24, -0.05, 3, 200 },
+		{ 112, 72, 20, -0.06, 2, 10 },
+		{ -85, 100, 20, -0.05, 2, 230 },
+	},
+	--- Nebenlappen: Abstand (Anteil des Radius) und Radius (Anteil).
+	lobe = { offset = 0.62, size = 0.62 },
 	--- Dunkler, festgetretener Streifen innen an jeder Mauer (Breite, Ton, Material-Index).
 	edge = { width = 16, tone = -0.16, material = 2 },
 	--- Mittelkreis: Segmente (Radius und Breite aus Map.arena.midCircle), Mittelpunkt (Durchmesser).
@@ -91,7 +123,12 @@ ArenaLook.floor = {
 	startLine = { length = 56, width = 2.4, back = 14, tick = 8 },
 	--- Krater: Map.arena.craters plus diese (dx, dz, Durchmesser). Randsteine und Risse je Krater.
 	craterExtra = { { 30, -115, 15 }, { -165, 10, 13 } },
-	crater = { rimStones = 7, cracks = 4 },
+	--[[
+		Krater sind nicht gleichförmig: Grube und Kern sitzen versetzt (bis offset × Durchmesser), Grössen aus den
+		Bereichen pit/core (Anteil des Durchmessers), Brandfleck mit einem Nebenlappen (lobe, Anteil), Zahl der
+		Randsteine und Risse zufällig (min, max), Randsteine lassen eine Lücke (gap, Anteil des Umfangs).
+	]]
+	crater = { rimStones = { 4, 9 }, cracks = { 2, 5 }, offset = 0.12, pit = { 0.72, 0.92 }, core = { 0.32, 0.5 }, lobe = { 0.4, 0.7 }, gap = 0.3 },
 	--- Freie Risse: Anzahl, Glieder je Riss, Gliedlänge, Breite.
 	cracks = { count = 10, segments = 4, minLength = 6, maxLength = 12, width = 0.8 },
 	--- Steine: Anzahl, Grösse, Chance auf einen zweiten Stein daneben, Abstand zur Mauer und zur Mitte.
@@ -111,6 +148,73 @@ ArenaLook.floor = {
 	trackTone = -0.2,
 	--- Büschel am Mauerfuss: Anzahl, Grösse (min, max).
 	tufts = { count = 16, min = 4, max = 10 },
+}
+
+---------------------------------------------------------------------------
+-- Zeitalter-Deko der Arena (Boden und Mauern, ArenaDetail/Decor)
+---------------------------------------------------------------------------
+
+--[[
+	Je Zeitalter eigene Deko, damit man die Arena sofort erkennt (Map-Polish 09.12.2026). Zufall: seed + 5.
+	Lagen dx, dz relativ zur Arena-Mitte. Alles ohne Kollision, ohne Abfrage, ohne Schatten.
+	Zufalls-Punkte halten Abstand zur Mauer (margin), zur Mitte (clear) und zu Kratern und Start-Linien (pad).
+	Deko am Mauerfuss lässt die Tore frei (gatePad). Höhen: floor.levels decor / decor2.
+	  Trias    rote Sandstein-Haufen (theme.sandAlt), dürre Ocker-Büschel
+	  Jura     Gras-Flecken (theme.sandAlt) mit Büscheln, Pfützen (Wasser auf Schlamm-Rand), Farne am Mauerfuss,
+	           Ranken an den Mauern, Moos auf der Mauerkrone, ein Wasserfall an der Nordwest-Mauer mit Teich
+	  Kreide   Lava-Bahnen (Neon-Kern in theme.lava auf dunkler Kruste), Lava-Becken mit Licht, Basalt-Säulen am
+	           Mauerfuss; die Teile mit Attribut LavaGlow pulsieren auf dem Client (ArenaFxController)
+	  Eiszeit  Schneewehen am Mauerfuss (zwei Keile), Eiszapfen an der Mauerkrone, Reif-Band, Schnee auf der Krone
+]]
+ArenaLook.decor = {
+	gatePad = 6,
+	Trias = {
+		stones = { clusters = 10, per = { 2, 4 }, size = { 3, 8 }, margin = 24, clear = 52, pad = 6, material = "Sandstone" },
+		dry = { count = 16, size = { 3, 6 }, color = hex("#C99A44"), material = "Grass", margin = 22, clear = 50, pad = 4 },
+	},
+	Jura = {
+		grass = { count = 10, size = { 12, 22 }, margin = 26, clear = 50, pad = 6, material = "LeafyGrass", tufts = 2 },
+		puddles = { count = 6, size = { 6, 12 }, margin = 26, clear = 50, pad = 6, rim = 2.5, transparency = 0.25, reflectance = 0.2 },
+		ferns = { count = 16, fronds = 3, length = { 5, 9 }, width = 2.4, tilt = 28 },
+		vines = { chance = 0.55, length = { 14, 40 }, width = 1.3, leaf = 3.2 },
+		moss = { thickness = 0.5, color = hex("#5E9A3A") },
+		--- Wasserfall: Kante, Platte (0-basiert), Breite, Teich-Durchmesser, Transparenz.
+		waterfall = { edge = "NorthWest", panel = 1, width = 9, pool = 26, transparency = 0.2 },
+	},
+	Kreide = {
+		--- Lava-Bahnen: Punkte (dx, dz) je Bahn, Breite des glühenden Kerns, Kruste je Seite.
+		rivers = {
+			{ { -178, 70 }, { -150, 52 }, { -126, 72 }, { -112, 108 }, { -124, 134 } },
+			{ { 176, -44 }, { 152, -22 }, { 146, 16 }, { 164, 48 } },
+			{ { -70, -140 }, { -40, -128 }, { -6, -136 }, { 18, -142 } },
+		},
+		riverWidth = 4.5,
+		crust = 2.5,
+		--- Lava-Becken: dx, dz, Durchmesser (Rand = Kruste).
+		pools = { { -158, 108, 16 }, { 158, -70, 12 }, { 72, 128, 10 } },
+		poolRim = 3,
+		light = { range = 26, brightness = 1.4 },
+		--- Basalt-Säulen am Mauerfuss: Kanten, Gruppen, Säulen je Gruppe, Durchmesser, Höhe.
+		columns = {
+			edges = { "NorthEast", "SouthEast", "South", "SouthWest", "NorthWest" },
+			clusters = 8,
+			per = { 3, 5 },
+			diameter = { 3, 6 },
+			height = { 5, 15 },
+		},
+		--- Pulsieren (Client): Periode in Sekunden, Anteil heller.
+		pulse = { period = 2.4, brighten = 0.35 },
+	},
+	Eiszeit = {
+		--- Schneewehen: je Mauer-Kante (ohne Glas), Länge, Höhe, Tiefe (min, max).
+		drifts = { perEdge = 3, length = { 26, 46 }, height = { 5, 11 }, depth = { 9, 16 }, color = hex("#F7FBFF") },
+		--- Eiszapfen an der Krone: je Platte, Länge, Breite (min, max).
+		icicles = { perPanel = 3, length = { 3, 9 }, width = { 1, 2 } },
+		--- Reif-Band oben an der Mauer-Innenseite und Schnee-Auflage auf der Krone.
+		frost = { height = 8, color = hex("#E8F4FF"), transparency = 0.15 },
+		snowCap = 1.2,
+		snow = hex("#FFFFFF"),
+	},
 }
 
 ---------------------------------------------------------------------------

@@ -5,9 +5,10 @@
 	             Boden schneidet nur die drei oberen Flächen (Land.mountains.sink). Farbe theme.rock mit leichter
 	             Streuung (shade), hinterer Ring Richtung Dunst-Farbe (back.haze).
 	  Schnee     kleinerer Würfel mit gleicher Drehung, obere Ecke snowLift über der Fels-Spitze.
-	  Vulkan     Kreide (Land.mountains.ages.Kreide.volcanoes, Index im hinteren Ring): dunkler Fels ohne Schnee,
-	             Glut-Spitze (Neon) mit PointLight und Rauch (ParticleEmitter, wenig Rate), drei Lava-Bahnen (Neon)
-	             auf den oberen Flächen des Hauptgipfels.
+	  Vulkan     Kreide (Land.mountains.ages.Kreide.volcanoes, Index im hinteren Ring, und alle Gipfel des Rings
+	             "near" = nahe Vulkane im Blick der Übersicht): dunkler Fels ohne Schnee, Glut-Spitze (Neon) mit
+	             PointLight und Rauch (ParticleEmitter, wenig Rate), drei Lava-Bahnen (Neon) auf den oberen Flächen
+	             des Hauptgipfels. Glut-Teile tragen das Attribut LavaGlow.
 	Reine Kulisse: keine Kollision, keine Schatten (riesige Teile). MeshSlot "MountainPeak" / "MountainSnow" /
 	"Volcano". Rauch und Licht laufen ohne Skript (Engine). Python-Nachbau: detail_land.py (mountain_parts).
 	STUDIO-TEST: Rauch-Dichte und Licht-Reichweite des Vulkans in der Ferne.
@@ -73,7 +74,7 @@ function Mountains.build(plan: any, land: any, theme: any, ctx: Blocks.Ctx, haze
 	for _, p in plan.peaks do
 		local a: number, cf: CFrame = p.a, p.cf
 		local back = p.ring == "back"
-		local isVolc = back and lava ~= nil and volc[p.mi + 1] == true
+		local isVolc = lava ~= nil and ((back and volc[p.mi + 1] == true) or p.ring == "near")
 		local sh = p.shade
 		local rc = rock:Lerp(if sh > 0 then white else black, math.abs(sh))
 		local cc = cap
@@ -92,6 +93,7 @@ function Mountains.build(plan: any, land: any, theme: any, ctx: Blocks.Ctx, haze
 				-- Glut-Spitze mit Licht und Rauch, drei Lava-Bahnen auf den oberen Flächen (+X, +Y, +Z im Würfel)
 				local k = a * lava.tip
 				local tip = Blocks.part(ctx, "Lava", capFrame(cf, a, k, 0.6), Vector3.new(k, k, k), lava.color, neonOpts)
+				tip:SetAttribute("LavaGlow", true)
 				Blocks.light(tip, lava.glow, lava.lightRange, lava.lightBrightness)
 				smoke(tip, lava)
 				local L = lava.flowLength * a * math.sqrt(2)
@@ -105,7 +107,7 @@ function Mountains.build(plan: any, land: any, theme: any, ctx: Blocks.Ctx, haze
 					{ CFrame.new(e, e, f) * CFrame.Angles(0, 0, math.rad(45)), Vector3.new(L, w, t) },
 				}
 				for _, fl in flows do
-					Blocks.part(ctx, "LavaFlow", cf * fl[1], fl[2], lava.glow, neonOpts)
+					Blocks.part(ctx, "LavaFlow", cf * fl[1], fl[2], lava.glow, neonOpts):SetAttribute("LavaGlow", true)
 				end
 			end
 		elseif p.snow > 0 then

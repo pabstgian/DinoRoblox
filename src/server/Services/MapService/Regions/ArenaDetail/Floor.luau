@@ -1,14 +1,17 @@
 --!strict
 --[[
-	ArenaDetail/Floor – Sandboden der Riesen-Arena (Stufe B).
+	ArenaDetail/Floor – Boden der Riesen-Arena (Stufe B, Map-Polish 09.12.2026: Boden je Zeitalter).
 
-	Aufbau (Werte: Config/MapLook/Arena.luau floor, Lage: Map.getLayout().arena):
-	  Sand          Grundplatte (Kollision und Abfrage an: Kampf-Boden), Material Theme matSand
-	  FloorPatch    Material-Flächen auf dem Sand (überlappen sich nicht), je Zeitalter eigene Materialien
+	Aufbau (Werte: Config/MapLook/Arena.luau floor und ages, Lage: Map.getLayout().arena):
+	  Sand          Grundplatte (Kollision und Abfrage an: Kampf-Boden), Material theme.matSand (Trias Sand,
+	                Jura Erde, Kreide Basalt, Eiszeit Schnee), Farbe theme.sand. Name bleibt "Sand".
+	  FloorBlob     unregelmässige Flecken (grosse Scheibe + Nebenlappen), dunkler als der Boden; Eiszeit: Eisflächen
+	                (ages.blobMix zu theme.sandAlt, Glanz ages.blobReflect). Ersetzen die hellen Rechtecke.
 	  FloorEdge     dunkler, festgetretener Streifen innen an jeder Mauer
-	  MidCircle, MidPoint, StartLine, StartTick   weisse Linien (Mittelkreis, Start hinter FighterA/B)
-	  Crater*       Krater: Brandfleck, Grube, Kern, Randsteine, Risse
-	  Crack, Rock, Track, Tuft   freie Risse, Steine, Spurrillen, Büschel am Mauerfuss
+	  MidCircle, MidPoint, StartLine, StartTick   Linien (Farbe ages.line)
+	  Crater*       Krater, jeder anders: Brandfleck mit Nebenlappen, Grube und Kern versetzt, Randsteine mit Lücke,
+	                2-5 Risse. Kern je Zeitalter (ages.crater): dunkel, Pfütze, Lava (Neon, LavaGlow), Eis.
+	  Crack, Rock, Track, Tuft   freie Risse (Kreide: glühend), Steine, Spurrillen, Büschel am Mauerfuss
 	Alle Deko-Teile ohne Kollision und ohne Schatten. Höhen der Schichten: floor.levels (gegen Flimmern).
 	Python-Nachbau: tools/mapview/detail_arena.py build_floor (gleiche Zufallsfolge, Startwert seed + 1).
 ]]
@@ -21,6 +24,12 @@ local Floor = {}
 local V3 = Vector3.new
 local TAU = math.pi * 2
 
+--- Liegt ein Fleck mit Radius r (samt Nebenlappen) weit genug innen (nicht auf dem Rand-Streifen)?
+function Floor.blobFits(K: Util.Kit, x: number, z: number, r: number): boolean
+	local f = K.look.floor
+	return Util.inside(K, x, z, f.edge.width + 2 + r * (f.lobe.offset + f.lobe.size))
+end
+
 function Floor.build(K: Util.Kit, ctx: Blocks.Ctx)
 	local f = K.look.floor
 	local a, A, c, y = K.a, K.A, K.c, K.y
@@ -30,6 +39,7 @@ function Floor.build(K: Util.Kit, ctx: Blocks.Ctx)
 	local sand = K.sand
 	local mats = K.floorMats
 	local ft = a.floorThickness
+	local ac = K.ac
 
 	-- Grundplatte (Kollision, Kampf-Boden)
 	Util.part(
@@ -41,18 +51,31 @@ function Floor.build(K: Util.Kit, ctx: Blocks.Ctx)
 		{ material = K.mSand, collide = true }
 	)
 
-	-- Material-Flächen (überlappen sich nicht)
-	local top = y + lv.patch
-	for _, p in f.patches do
-		local dx, dz, sx, sz, yaw, tn, mi = p[1], p[2], p[3], p[4], p[5], p[6], p[7]
-		Util.part(
-			ctx,
-			"FloorPatch",
-			CFrame.new(c.x + dx, (y + top) / 2 - 0.05, c.z + dz) * CFrame.Angles(0, math.rad(yaw), 0),
-			V3(sx, top - y + 0.1, sz),
-			Util.tone(sand, tn),
-			{ material = mats[mi] }
-		)
+	-- Flecken: grosse Scheibe (patch) und Nebenlappen (patch2), dunkler als der Boden bzw. Eis
+	local blobBase = sand:Lerp(K.sandAlt, ac.blobMix or 0)
+	local reflect = ac.blobReflect or 0
+	local lobe = f.lobe
+	for _, b in f.blobs do
+		local dx, dz, r, tn, mi, dir = b[1], b[2], b[3], b[4], b[5], b[6]
+		local x, z = c.x + dx, c.z + dz
+		if not Floor.blobFits(K, x, z, r) then
+			continue
+		end
+		local col = Util.tone(blobBase, tn)
+		local o = { material = mats[mi], reflectance = reflect }
+		Util.part(ctx, "FloorBlob", Util.vertical(x, y, y + lv.patch, z), V3(lv.patch, 2 * r, 2 * r), col, {
+			shape = "Cylinder",
+			material = o.material,
+			reflectance = o.reflectance,
+		})
+		local ang = math.rad(dir)
+		local lx, lz = x + math.cos(ang) * r * lobe.offset, z + math.sin(ang) * r * lobe.offset
+		local lr = r * lobe.size
+		Util.part(ctx, "FloorBlob", Util.vertical(lx, y, y + lv.patch2, lz), V3(lv.patch2, 2 * lr, 2 * lr), Util.tone(col, -0.02), {
+			shape = "Cylinder",
+			material = o.material,
+			reflectance = o.reflectance,
+		})
 	end
 	local level = y + lv.edge
 
@@ -64,6 +87,7 @@ function Floor.build(K: Util.Kit, ctx: Blocks.Ctx)
 		})
 	end
 	local lScorch = y + lv.scorch
+	local lLobe = y + lv.patch2
 	local lTrack = y + lv.track
 	local lPit = y + lv.pit
 	local lLine = y + lv.line
@@ -73,7 +97,7 @@ function Floor.build(K: Util.Kit, ctx: Blocks.Ctx)
 	-- Mittelkreis, Mittelpunkt, Start-Linien
 	local mc = a.midCircle
 	local n = f.midSegments
-	local line: Color3 = K.look.line
+	local line: Color3 = K.line
 	for i = 0, n - 1 do
 		local t0 = i / n * TAU
 		local t1 = (i + 1) / n * TAU
@@ -104,35 +128,76 @@ function Floor.build(K: Util.Kit, ctx: Blocks.Ctx)
 		end
 	end
 
-	-- Krater
+	-- Krater (jeder anders)
 	local cr = f.crater
-	local craters = table.clone(a.craters)
-	for _, k in f.craterExtra do
-		table.insert(craters, k)
-	end
 	local rimColor = sand:Lerp(K.rock, 0.35)
 	local dark = Util.tone(sand, -0.4)
-	for _, k in craters do
+	local kind = ac.crater or "dust"
+	for _, k in Util.craters(K) do
 		local dx, dz, d = k[1], k[2], k[3]
 		local cx, cz = c.x + dx, c.z + dz
-		Util.disc(ctx, "CraterScorch", cx, cz, d * 1.3, y, lScorch, Util.tone(sand, -0.12))
-		Util.disc(ctx, "CraterPit", cx, cz, d * 0.85, y, lPit, Util.tone(sand, -0.3), mats[2])
-		Util.disc(ctx, "CraterCore", cx, cz, d * 0.42, y, lCore, Util.tone(sand, -0.45), mats[2])
-		local nr = cr.rimStones
+		local ox = Util.range(rng, -1, 1) * cr.offset * d
+		local oz = Util.range(rng, -1, 1) * cr.offset * d
+		local pitF = Util.range(rng, cr.pit[1], cr.pit[2])
+		local coreF = Util.range(rng, cr.core[1], cr.core[2])
+		local lobeA = Util.range(rng, 0, TAU)
+		local lobeF = Util.range(rng, cr.lobe[1], cr.lobe[2])
+		local nr = Util.int(rng, cr.rimStones[1], cr.rimStones[2])
+		local nc = Util.int(rng, cr.cracks[1], cr.cracks[2])
+		local gap0 = Util.range(rng, 0, TAU)
+		local px, pz = cx + ox, cz + oz
+		local rs = d * 0.65
+		Util.disc(ctx, "CraterScorch", cx, cz, 2 * rs, y, lScorch, Util.tone(sand, -0.12))
+		Util.disc(
+			ctx,
+			"CraterScorch",
+			cx + math.cos(lobeA) * rs * 0.75,
+			cz + math.sin(lobeA) * rs * 0.75,
+			2 * rs * lobeF,
+			y,
+			lLobe,
+			Util.tone(sand, -0.1)
+		)
+		local pitCol = if kind == "lava" then K.sandAlt elseif kind == "ice" then sand:Lerp(K.ice, 0.35) else Util.tone(sand, -0.3)
+		Util.disc(ctx, "CraterPit", px, pz, d * pitF, y, lPit, pitCol, mats[2])
+		local cdx, cdz = px - ox * 0.5, pz - oz * 0.5
+		if kind == "lava" then
+			local core = Util.part(ctx, "CraterCore", Util.vertical(cdx, y, lCore, cdz), V3(lCore - y, d * coreF, d * coreF), K.lava, {
+				shape = "Cylinder",
+				material = "Neon",
+			})
+			core:SetAttribute("LavaGlow", true)
+		elseif kind == "puddle" then
+			Util.part(ctx, "CraterCore", Util.vertical(cdx, y, lCore, cdz), V3(lCore - y, d * coreF, d * coreF), K.water, {
+				shape = "Cylinder",
+				material = "Glass",
+				transparency = 0.15,
+				reflectance = 0.2,
+			})
+		elseif kind == "ice" then
+			Util.part(ctx, "CraterCore", Util.vertical(cdx, y, lCore, cdz), V3(lCore - y, d * coreF, d * coreF), K.ice, {
+				shape = "Cylinder",
+				material = "Ice",
+				reflectance = 0.2,
+			})
+		else
+			Util.disc(ctx, "CraterCore", cdx, cdz, d * coreF, y, lCore, Util.tone(sand, -0.45), mats[2])
+		end
+		local span = (1 - cr.gap) * TAU
 		for j = 0, nr - 1 do
-			local ang = j / nr * TAU + Util.range(rng, -0.25, 0.25)
-			local r = d * 0.5 + Util.range(rng, -0.5, 1.5)
-			local s = d * Util.range(rng, 0.12, 0.2)
-			local h = s * Util.range(rng, 0.4, 0.7)
+			local ang = gap0 + cr.gap * TAU + (j + 0.5) / nr * span + Util.range(rng, -0.2, 0.2)
+			local r = d * pitF * 0.5 + Util.range(rng, -0.3, 1.8)
+			local s = d * Util.range(rng, 0.1, 0.22)
+			local h = s * Util.range(rng, 0.4, 0.75)
 			local yaw = Util.range(rng, 0, TAU)
 			local tilt = Util.range(rng, -0.3, 0.3)
 			local tn = Util.range(rng, -0.08, 0.05)
-			Util.rock(ctx, "Rock", cx + math.cos(ang) * r, lScorch + h * 0.2, cz + math.sin(ang) * r, s, h, yaw, tilt, Util.tone(rimColor, tn), K.mRock)
+			Util.rock(ctx, "Rock", px + math.cos(ang) * r, lScorch + h * 0.2, pz + math.sin(ang) * r, s, h, yaw, tilt, Util.tone(rimColor, tn), K.mRock)
 		end
-		for _ = 1, cr.cracks do
+		for _ = 1, nc do
 			local ang = Util.range(rng, 0, TAU)
-			local length = d * Util.range(rng, 0.6, 1.0)
-			local x0, z0 = cx + math.cos(ang) * d * 0.43, cz + math.sin(ang) * d * 0.43
+			local length = d * Util.range(rng, 0.45, 1.15)
+			local x0, z0 = px + math.cos(ang) * d * pitF * 0.5, pz + math.sin(ang) * d * pitF * 0.5
 			local a1 = ang + Util.range(rng, -0.35, 0.35)
 			local x1, z1 = x0 + math.cos(a1) * length / 2, z0 + math.sin(a1) * length / 2
 			local a2 = a1 + Util.range(rng, -0.45, 0.45)
@@ -142,9 +207,11 @@ function Floor.build(K: Util.Kit, ctx: Blocks.Ctx)
 		end
 	end
 
-	-- Freie Risse
+	-- Freie Risse (Kreide: glühende Lava-Risse)
 	local ck = f.cracks
-	local crackColor = Util.tone(sand, -0.38)
+	local glow = ac.crackGlow == true
+	local crackColor = if glow then K.lava else Util.tone(sand, -0.38)
+	local crackOpts: Util.Opts? = if glow then { material = "Neon" } else nil
 	for _ = 1, ck.count do
 		local x, z = Util.randomPoint(K, rng, 25, mc.radius + 8)
 		local ang = Util.range(rng, 0, TAU)
@@ -153,7 +220,7 @@ function Floor.build(K: Util.Kit, ctx: Blocks.Ctx)
 			local ln = Util.range(rng, ck.minLength, ck.maxLength)
 			ang += Util.range(rng, -0.6, 0.6)
 			local nx, nz = x + math.cos(ang) * ln, z + math.sin(ang) * ln
-			Util.strip(ctx, "Crack", x, z, nx, nz, 0, w, y, lCrack, crackColor, w * 0.5)
+			Util.strip(ctx, "Crack", x, z, nx, nz, 0, w, y, lCrack, crackColor, w * 0.5, crackOpts)
 			x, z = nx, nz
 			w = math.max(0.35, w * 0.8)
 		end
@@ -213,7 +280,7 @@ function Floor.build(K: Util.Kit, ctx: Blocks.Ctx)
 		end
 	end
 
-	-- Büschel am Mauerfuss (Gras, im Eiszeit-Theme Schnee)
+	-- Büschel am Mauerfuss (Gras, Trias Ocker, Eiszeit Schnee)
 	local tf = f.tufts
 	local tl = K.look.tufts[K.age] or { color = "foliage", material = "Grass" }
 	local tuftColor: Color3 = K.th[tl.color] or Color3.fromRGB(95, 203, 58)

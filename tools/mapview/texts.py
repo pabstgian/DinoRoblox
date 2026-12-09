@@ -229,14 +229,23 @@ def zone_billboard_image(lab, ui):
 
 
 def draw_billboards(img, rend, labels, ui=1.0, ingame=True, depth=None):
-    """Zeichnet BillboardGuis in das fertige Bild. Verdeckung (AlwaysOnTop = false) über die Tiefe je Pixel."""
+    """Zeichnet BillboardGuis in das fertige Bild. Verdeckung (AlwaysOnTop = false) über die Tiefe je Pixel.
+
+    ingame=False (Übersichten, Polish 09.12.2026): Schilder dürfen sich nicht gegenseitig überdecken. Nähere Schilder
+    behalten ihren Platz, ein weiter entferntes rückt nach oben, bis es frei steht (nur Bild, im Spiel nicht nötig).
+    """
     from PIL import ImageMath
 
     cam = rend.cam0
+    items = []
     for lab in labels:
         pr = cam.project(lab.pos)
-        if pr is None:
-            continue
+        if pr is not None:
+            items.append((pr, lab))
+    if not ingame:
+        items.sort(key=lambda it: -it[0][2])  # key: grösser = näher; Nähere zuerst
+    placed = []
+    for pr, lab in items:
         x, y, key = pr
         dist = ((lab.pos[0] - cam.pos[0]) ** 2 + (lab.pos[1] - cam.pos[1]) ** 2 + (lab.pos[2] - cam.pos[2]) ** 2) ** 0.5
         if ingame and dist > lab.max_distance:
@@ -245,6 +254,13 @@ def draw_billboards(img, rend, labels, ui=1.0, ingame=True, depth=None):
         always_on_top = False
         lw, lh = layer.size
         ox, oy = int(x - lw / 2), int(y - lh / 2)
+        if not ingame:
+            for _ in range(len(placed) + 1):
+                hit = next((b for b in placed if ox < b[2] and ox + lw > b[0] and oy < b[3] and oy + lh > b[1]), None)
+                if hit is None:
+                    break
+                oy = hit[1] - lh - 2
+            placed.append((ox, oy, ox + lw, oy + lh))
         if ox > img.width or oy > img.height or ox + lw < 0 or oy + lh < 0:
             continue
         if not always_on_top and depth is not None:

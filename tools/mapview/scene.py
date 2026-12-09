@@ -188,12 +188,17 @@ def board(scene: Scene, ctx: Ctx, board_id: str, board_def: dict | None, local_c
 
 
 def portal_core(scene: Scene, ctx: Ctx, color, spec: dict):
-    neon = {"material": NEON, "transparency": 0.35, "shadow": False}
+    """Contracts.portalCore: "disk", "rect" oder "sphere" (Zeitalter-Portal seit 09.12.2026) plus Kugeln (LobbySwirl)."""
+    neon = {"material": NEON, "transparency": spec.get("transparency", 0.35), "shadow": False}
     cy = spec["centerY"]
+    sphere = spec["shape"] == "sphere"
     if spec["shape"] == "disk":
         plane = ctx.part("Plane", CF.new(0, cy, 0) * CF.angles(0, math.pi / 2, 0), (0.6, spec["width"], spec["width"]),
                          color, shape="Cylinder", **neon)
         rx, ry = spec["width"] * 0.28, spec["width"] * 0.28
+    elif sphere:
+        plane = ctx.part("Plane", CF.new(0, cy, 0), (spec["width"], spec["width"], spec["width"]), color, shape="Ball", **neon)
+        rx, ry = 0.0, 0.0
     else:
         plane = ctx.part("Plane", CF.new(0, cy, 0), (spec["width"], spec["height"], 0.5), color, **neon)
         rx, ry = spec["width"] * 0.28, spec["height"] * 0.28
@@ -203,8 +208,12 @@ def portal_core(scene: Scene, ctx: Ctx, color, spec: dict):
     for i in range(1, n + 1):
         # Im Spiel kreisen die Kugeln um ihre Lage (LobbyController). Für das Standbild nach SwirlPhase verteilt.
         phase = (i - 1) * (math.pi * 2 / n)
-        ctx.part("Swirl" + str(i), CF.new(math.cos(phase) * rx, cy + math.sin(phase) * ry, -0.8), (size, size, size), orb,
-                 material=NEON, shadow=False)
+        if sphere:
+            # Bahn-Mitte rund um die Kugel-Mitte (Abstand orbRadius), wie Contracts.portalCore
+            cf = CF.new(0, cy, 0) * CF.angles(0, phase, 0) * CF.new(0, 0, -spec.get("orbRadius", 0))
+        else:
+            cf = CF.new(math.cos(phase) * rx, cy + math.sin(phase) * ry, -0.8)
+        ctx.part("Swirl" + str(i), cf, (size, size, size), orb, material=NEON, shadow=False)
     return plane
 
 

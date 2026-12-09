@@ -6,8 +6,16 @@
 
 	Sucht alles mit Tag Look.fxTag ("LobbyFx", gesetzt von MapService/Regions/LobbyDetail und Regions/Fuser) und
 	handelt nach dem Attribut Fx:
-	  Egg     Model: Ei schwebt auf und ab und dreht sich (PivotTo, nur in Kamera-Nähe Look.fx.distance)
-	  Spin    Model: Strudel-Arme drehen sich um die Portal-Achse (Attribut Speed, gesperrt langsamer)
+	  Egg     Model: Ei schwebt auf und ab und dreht sich (PivotTo, nur in Kamera-Nähe Look.fx.distance). Steht das
+	          Ei in einem gesperrten EggDisplay, ruht es.
+	  EggDisplay  Model "EggDisplay_<EggId>" der Eier-Tribüne (09.12.2026): Sperre pro Spieler. Offen, wenn
+	          Config/Eggs `isUnlocked(player, EggId)` true ist (Spieler-Attribut UnlockedEggs, Ids mit Komma; ohne
+	          Attribut ist alles gesperrt). Teile mit OpenColor / LockedColor bekommen die passende Farbe, Teile mit
+	          OpenTransparency / LockedTransparency die passende Sichtbarkeit (SurfaceGui nur, wenn sichtbar).
+	          Lichter und Partikel laufen nur offen.
+	  Spin    Model: Strudel-Arme drehen sich um die Portal-Achse (Attribut Speed, gesperrt langsamer). Achse: lokal Z
+	          des Pivots (Scheibe, Park-Portal), mit Attribut Axis = "Y" lokal Y (Kugel des Zeitalter-Portals, seit
+	          09.12.2026)
 	  Pulse   Teil: Transparenz pulsiert (TweenService, endlos, Attribut Phase = Versatz in Sekunden)
 	  Portal  Zonen-Model des Zeitalter-Portals: Sperre pro Spieler. Offen, wenn das Spieler-Attribut NextAgeOpen
 	          true ist und das Portal im Zeitalter des Spielers steht (Spieler-Attribut Age, sonst Heim-Zeitalter).
@@ -32,7 +40,8 @@ local LobbyFxController = {}
 local TWO_PI = math.pi * 2
 
 type EggEntry = { model: Model, base: CFrame, phase: number }
-type SpinEntry = { model: Model, base: CFrame, speed: number, angle: number }
+type DisplayEntry = { model: Model, eggId: string, dirty: boolean, locked: boolean?, conn: RBXScriptConnection? }
+type SpinEntry = { model: Model, base: CFrame, speed: number, angle: number, axisY: boolean }
 type PortalEntry = {
 	model: Model,
 	age: string,
@@ -72,6 +81,10 @@ local spins: { [Model]: SpinEntry } = {}
 local pulses: { [BasePart]: Tween } = {}
 local portals: { [Model]: PortalEntry } = {}
 local fusers: { [Model]: FuserEntry } = {}
+local displays: { [Model]: DisplayEntry } = {}
+-- Eier in gesperrten Ei-Ensembles (ruhen)
+local lockedEggs: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local eggsConfig: any = nil
 
 -- Bereits bewegte Teile behalten ihre Ausgangslage, auch wenn ein Model neu eingesammelt wird.
 local baseCf: { [BasePart]: CFrame } = setmetatable({}, { __mode = "k" }) :: any
@@ -105,7 +118,13 @@ local function addSpin(model: Model)
 	if spins[model] then
 		return
 	end
-	spins[model] = { model = model, base = model:GetPivot(), speed = numberAttr(model, "Speed", fx.swirlSpeed), angle = 0 }
+	spins[model] = {
+		model = model,
+		base = model:GetPivot(),
+		speed = numberAttr(model, "Speed", fx.swirlSpeed),
+		angle = 0,
+		axisY = model:GetAttribute("Axis") == "Y",
+	}
 end
 
 local function addPulse(part: BasePart)
@@ -253,6 +272,86 @@ local function refreshPortals(onlyDirty: boolean)
 end
 
 ---------------------------------------------------------------------------
+-- Eier-Tribüne: Sperre pro Spieler
+---------------------------------------------------------------------------
+
+local function isEggOpen(eggId: string): boolean
+	if eggsConfig == nil or type(eggsConfig.isUnlocked) ~= "function" then
+		return false
+	end
+	local ok, open = pcall(eggsConfig.isUnlocked, player, eggId)
+	return ok and open == true
+end
+
+local function applyDisplay(entry: DisplayEntry)
+	local open = isEggOpen(entry.eggId)
+	entry.locked = not open
+	entry.dirty = false
+	for _, inst in entry.model:GetDescendants() do
+		if inst:IsA("BasePart") then
+			local color = inst:GetAttribute(if open then "OpenColor" else "LockedColor")
+			if typeof(color) == "Color3" then
+				inst.Color = color
+			end
+			local transparency = inst:GetAttribute(if open then "OpenTransparency" else "LockedTransparency")
+			if type(transparency) == "number" then
+				inst.Transparency = transparency
+				for _, child in inst:GetChildren() do
+					if child:IsA("SurfaceGui") then
+						child.Enabled = transparency < 1
+					end
+				end
+			end
+		elseif inst:IsA("Light") then
+			inst.Enabled = open
+		elseif inst:IsA("ParticleEmitter") then
+			inst.Enabled = open
+		elseif inst:IsA("Model") and inst:GetAttribute("Fx") == "Egg" then
+			local egg = eggs[inst]
+			if not open and egg and not lockedEggs[inst] then
+				inst:PivotTo(egg.base) -- gesperrt: Ei ruht in der Ausgangslage
+			end
+			lockedEggs[inst] = not open
+		end
+	end
+end
+
+local function addDisplay(model: Model)
+	if displays[model] then
+		return
+	end
+	local eggId = model:GetAttribute("EggId")
+	local entry: DisplayEntry = {
+		model = model,
+		eggId = if type(eggId) == "string" then eggId else "",
+		dirty = true,
+		locked = nil,
+		conn = nil,
+	}
+	entry.conn = model.DescendantAdded:Connect(function()
+		entry.dirty = true
+	end)
+	displays[model] = entry
+	applyDisplay(entry)
+end
+
+local function refreshDisplays(onlyDirty: boolean)
+	for model, entry in displays do
+		if model.Parent == nil then
+			if entry.conn then
+				entry.conn:Disconnect()
+			end
+			displays[model] = nil
+		elseif not onlyDirty or entry.dirty then
+			local ok, err = pcall(applyDisplay, entry)
+			if not ok then
+				warn(`[LobbyFx] Ei {model.Name}: {err}`)
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------------
 -- Fusions-Maschine
 ---------------------------------------------------------------------------
 
@@ -389,6 +488,13 @@ local function onAdded(inst: Instance)
 	local ok, err = pcall(function()
 		if kind == "Egg" and inst:IsA("Model") then
 			addEgg(inst)
+			-- Ei kam nach seinem Ensemble (Streaming): Sperre beim nächsten Durchlauf neu setzen
+			local display = inst.Parent and displays[inst.Parent :: any]
+			if display then
+				display.dirty = true
+			end
+		elseif kind == "EggDisplay" and inst:IsA("Model") then
+			addDisplay(inst)
 		elseif kind == "Spin" and inst:IsA("Model") then
 			addSpin(inst)
 		elseif kind == "Pulse" and inst:IsA("BasePart") then
@@ -408,6 +514,13 @@ local function onRemoved(inst: Instance)
 	if inst:IsA("Model") then
 		eggs[inst] = nil
 		spins[inst] = nil
+		local display = displays[inst]
+		if display then
+			if display.conn then
+				display.conn:Disconnect()
+			end
+			displays[inst] = nil
+		end
 		local portal = portals[inst]
 		if portal then
 			if portal.conn then
@@ -441,7 +554,7 @@ local function step(dt: number)
 	for model, entry in eggs do
 		if model.Parent == nil then
 			eggs[model] = nil
-		elseif near(entry.base.Position, camPos) then
+		elseif not lockedEggs[model] and near(entry.base.Position, camPos) then
 			local bob = math.sin((now + entry.phase) * TWO_PI / fx.eggPeriod) * fx.eggBob
 			model:PivotTo(entry.base * CFrame.new(0, bob, 0) * CFrame.Angles(0, now * fx.eggSpin + entry.phase, 0))
 		end
@@ -453,7 +566,8 @@ local function step(dt: number)
 			local portal = model.Parent and portals[model.Parent :: any]
 			local speed = entry.speed * (if portal and portal.locked then fx.lockedScale else 1)
 			entry.angle = (entry.angle + dt * speed) % TWO_PI
-			model:PivotTo(entry.base * CFrame.Angles(0, 0, entry.angle))
+			local turn = if entry.axisY then CFrame.Angles(0, entry.angle, 0) else CFrame.Angles(0, 0, entry.angle)
+			model:PivotTo(entry.base * turn)
 		end
 	end
 	for model, entry in fusers do
@@ -488,6 +602,14 @@ function LobbyFxController:Start()
 	end
 	started = true
 	fx = look.fx
+	-- Config/Eggs (Vertrag der Spiellogik): fehlt es, bleiben alle Eier gesperrt
+	local okEggs, Eggs = pcall(function()
+		return require(configFolder:WaitForChild("Eggs", 10) :: ModuleScript)
+	end)
+	eggsConfig = if okEggs and type(Eggs) == "table" then Eggs else nil
+	if eggsConfig == nil then
+		warn("[LobbyFx] Config/Eggs fehlt: alle Eier bleiben gesperrt.")
+	end
 	homeAge = if map.ages and map.ages[1] then map.ages[1].id else ""
 
 	local tag: string = look.fxTag
@@ -502,11 +624,16 @@ function LobbyFxController:Start()
 			refreshPortals(false)
 		end)
 	end
+	local eggAttribute = if eggsConfig and type(eggsConfig.ATTRIBUTE) == "string" then eggsConfig.ATTRIBUTE else "UnlockedEggs"
+	player:GetAttributeChangedSignal(eggAttribute):Connect(function()
+		refreshDisplays(false)
+	end)
 	-- Nachgestreamte Teile (Streaming) regelmässig nachziehen
 	task.spawn(function()
 		while true do
 			task.wait(3)
 			refreshPortals(true)
+			refreshDisplays(true)
 		end
 	end)
 

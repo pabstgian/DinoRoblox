@@ -1,21 +1,29 @@
 --!strict
 --[[
-	LobbyDetail/Portals – Zeitalter-Portal und Park-Portal (Stufe B, 08.12.2026).
+	LobbyDetail/Portals – Zeitalter-Portal und Park-Portal (Stufe B, 08.12.2026; neues Zeitalter-Portal 09.12.2026).
 
-	Zeitalter-Portal (Zone "AgePortal", Prompt-Attribut LobbyAction = "AgeTravel", Zonen-Attribut TargetAge):
-	  Sockel aus zwei runden Stufen und Platte ("Base"), Steinring aus Segmenten mit dunkler Innenkante (Model
-	  PortalRing, MeshSlot), 8 Leuchtsteine vorne und hinten (pulsieren), Schlussstein mit Juwelen, Stützen mit Keil.
-	  Strudel: "Plane" mit Kugeln (Tag LobbySwirl, Contracts.portalCore), Rückseite, Innenscheibe, 3 Spiral-Arme
-	  (Model SwirlArms, Fx "Spin": der Client dreht), heller Kern mit Funkeln, unsichtbarer Träger "SwirlFx" mit
-	  Sog-Partikeln, Spotlicht nach vorne und optional Brummen (Look.sounds.portalHum).
-	  Sperre (Attribut LockVisual): Energiebarriere (ForceField), 4 rote Projektor-Knoten, Schild "Gesperrt" mit
-	  Anforderung vor der Steintafel "Nächstes Zeitalter". Strudel-Teile tragen LockDim. Das Zonen-Model trägt
-	  Fx = "Portal": LobbyFxController blendet die Sperre pro Spieler aus (Spieler-Attribut NextAgeOpen = true im
-	  eigenen Zeitalter) und dimmt sonst Strudel, Partikel und Licht. Die Sperre selbst prüft der Server (Travel).
-	Park-Portal (Zone "Park"): kleines, ruhiges Oval mit Moos und Leuchtsteinen, Wasser-Strudel mit 2 langsamen
+	Zeitalter-Portal (Zone "AgePortal", Prompt-Attribut LobbyAction = "AgeTravel", Zonen-Attribut TargetAge),
+	nach Skizze des Nutzers ein 3D-Gerüst statt des flachen Steinrings:
+	  Runder Sockel aus drei Stufen (MeshSlot AgePortalBase) mit Leucht-Ring auf der Platte. 3 gebogene Rippen
+	  (Model PortalRibs, MeshSlot AgePortalRibs) laufen von einer gemeinsamen Spitze im Bogen zu den Füssen auf der
+	  Platte (120° versetzt, Bézier-Kurve aus Map.ring.curve). Jede Rippe: gerade Stein-Stücke (verjüngt nach oben),
+	  Metall-Bänder an den Gelenken, Leuchtsteine aussen und innen (pulsieren), Fuss-Block mit Sporn nach aussen.
+	  Krone an der Spitze: Kragen, Kappe, Juwel mit Licht, Dorn.
+	  In der Mitte schwebt das Portal als Kugel: "Plane" (Vertrag, Neon-Kugel, Contracts.portalCore "sphere") mit
+	  Kugeln (Tag LobbySwirl), Innenkugel, hellem Kern mit Funkeln, 3 Spiral-Arme auf der Oberfläche (Model
+	  SwirlArms, Fx "Spin" mit Axis = "Y": der Client dreht sie um die senkrechte Achse), unsichtbare Hülle
+	  "SwirlFx" mit Sog-Partikeln nach innen, Licht und optional Brummen (Look.sounds.portalHum).
+	  Sperre (Attribut LockVisual): rote Energie-Hülle (ForceField) um die Kugel, 3 rote Projektor-Knoten an den
+	  Rippen mit Strahl zur Hülle, Schild "Gesperrt" mit Anforderung auf der niedrigen Steintafel vorne am Sockel
+	  (verdeckt die Kugel vom Spawn aus nicht). Kugel-Teile tragen LockDim. Das Zonen-Model trägt Fx = "Portal":
+	  LobbyFxController blendet die Sperre pro Spieler aus (Spieler-Attribut NextAgeOpen = true im eigenen
+	  Zeitalter) und dimmt sonst Kugel, Partikel und Licht. Die Sperre selbst prüft der Server (Travel).
+	  Farben: Kugel `st.col.portal`, Leuchtsteine `st.col.portalGlow` (Theme-Schlüssel portal / portalGlow, sonst
+	  Look.portal.colors). Innenkugel dunkler (Richtung colors.deep) für Tiefe, Kern weiss.
+Park-Portal (Zone "Park"): kleines, ruhiges Oval mit Moos und Leuchtsteinen, Wasser-Strudel mit 2 langsamen
 	  Armen und Schwebe-Partikeln, Wegweiser am Durchgang in der Westmauer.
-	Masse: Config/Map.luau ring, parkRing. Aussehen: Config/MapLook/Lobby.luau portal, parkPortal, emitters, text.
-	Python-Port: tools/mapview/detail_lobby.py (age_portal, park_portal).
+Masse: Config/Map.luau ring, parkRing. Aussehen: Config/MapLook/Lobby.luau portal, parkPortal, emitters, text.
+Python-Port: tools/mapview/detail_lobby.py (age_portal, rib_profile, sphere_arm_points, park_portal).
 ]]
 
 local Blocks = require(script.Parent.Parent.Parent.Blocks)
@@ -38,6 +46,48 @@ local function armPoints(nArms: number, nSeg: number, r0: number, r1: number, tu
 		local a = kArm * 2 * math.pi / nArms + math.rad(turn) * t
 		local r = r0 + (r1 - r0) * t
 		table.insert(pts, Vector2.new(math.cos(a) * r, math.sin(a) * r))
+	end
+	return pts
+end
+
+--- Kubische Bézier-Kurve in der Ebene bei t (0..1).
+local function bezier(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: number): Vector2
+	local u = 1 - t
+	return p0 * (u * u * u) + p1 * (3 * u * u * t) + p2 * (3 * u * t * t) + p3 * (t * t * t)
+end
+
+--[[
+	Profil einer Rippe (X = Abstand von der Achse, Y = Höhe über dem Boden) vom Fuss (footRadius, Oberkante Platte)
+	zur Spitze (0, apex): ribSegments + 1 Punkte. Python: detail_lobby.rib_profile.
+]]
+local function ribProfile(r: any): { Vector2 }
+	local baseTop = #r.base * r.baseStep
+	local fr = r.footRadius
+	local h = r.apex - baseTop
+	local c1, c2 = r.curve[1], r.curve[2]
+	local p0 = Vector2.new(fr, baseTop)
+	local p1 = Vector2.new(fr * c1[1], baseTop + h * c1[2])
+	local p2 = Vector2.new(fr * c2[1], baseTop + h * c2[2])
+	local p3 = Vector2.new(0, r.apex)
+	local n = math.floor(r.ribSegments)
+	local pts = {}
+	for i = 0, n do
+		table.insert(pts, bezier(p0, p1, p2, p3, i / n))
+	end
+	return pts
+end
+
+--[[
+	Punkte eines Spiral-Arms auf einer Kugel (Radius R, um die Mitte): vom oberen zum unteren Bereich (Polwinkel
+	18°..162°), Drehung `turn` Grad um die senkrechte Achse. Python: detail_lobby.sphere_arm_points.
+]]
+local function sphereArmPoints(nArms: number, nSeg: number, radius: number, turn: number, kArm: number): { Vector3 }
+	local pts = {}
+	for i = 0, nSeg do
+		local s = i / nSeg
+		local theta = math.pi * (0.1 + 0.8 * s)
+		local phi = kArm * 2 * math.pi / nArms + math.rad(turn) * s
+		table.insert(pts, V3(radius * math.sin(theta) * math.cos(phi), radius * math.cos(theta), radius * math.sin(theta) * math.sin(phi)))
 	end
 	return pts
 end
@@ -72,6 +122,8 @@ end
 -- Zeitalter-Portal
 ---------------------------------------------------------------------------
 
+type Seg = { cf: CFrame, w: number, h: number, len: number }
+
 function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, parent: Instance)
 	local cfg = rc.config
 	local r = cfg.ring
@@ -83,103 +135,168 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 	local ages = cfg.ages
 	local nextAge = ages[rc.ageIndex + 1]
 	local model, c = Kit.zoneFor(rc, def, parent, { TargetAge = if nextAge then nextAge.id else "" })
-	local base = r.base
+	local portalCol: Color3 = col.portal
+	local runeCol: Color3 = col.portalGlow
+	local stoneCol: Color3 = col.ring
+	local metalCol: Color3 = col.metal:Lerp(pc.band, 0.6)
+	local step: number = r.baseStep
+	local baseTop = #r.base * step
+	local sy: number = r.sphereY
+	local center = V3(0, sy, 0)
 
-	-- Sockel: zwei runde Stufen und Platte (Oberkante = base[2])
-	Kit.cylY(c, "DaisLow", 0, 0, 1, 0, lp.daisLow, col.stoneLight, Kit.solid(mat.stone))
-	Kit.cylY(c, "DaisHigh", 0, 1, 2, 0, lp.daisHigh, col.stone:Lerp(WHITE, 0.15), Kit.solid(mat.stone))
-	Blocks.box(c, "Base", V3(0, base[2] - 0.5, 0), V3(base[1] - 2, 1, base[3] - 2), col.stone, Kit.solid(mat.stone))
-
-	-- Steinring mit Innenkante, Leuchtsteinen, Schlussstein, Stützen
-	local centerY = base[2] + r.outerRadius
-	local mid = r.outerRadius - r.thickness / 2
-	local ringModel = Kit.model(model, "PortalRing", "AgePortalRing")
-	local rctx = Blocks.sub(c, ringModel)
-	Blocks.ring(rctx, "Ring", centerY, mid, mid, r.thickness, r.depth, r.segments, col.ring, Kit.solid(mat.rock))
-	local inner = r.outerRadius - r.thickness
-	local lip = lp.lipThickness
-	local lipR = inner + lip / 2 - 0.3
-	Blocks.ring(rctx, "RingLip", centerY, lipR, lipR, lip, r.depth + 1, r.segments, col.ring:Lerp(BLACK, 0.3), Kit.deco(mat.rock))
-	local rs = lp.runeSize
-	local nr = math.floor(lp.runes)
-	for _, face in { -1, 1 } do
-		for k = 0, nr - 1 do
-			local a = math.pi * 2 * (k + 0.5) / nr
-			local rune = Blocks.part(
-				rctx,
-				"Rune",
-				CFrame.new(math.cos(a) * mid, centerY + math.sin(a) * mid, face * (r.depth / 2 + rs[3] / 2 - 0.1)) * CFrame.Angles(0, 0, a),
-				V3(rs[1], rs[2], rs[3]),
-				pc.rune,
-				Kit.deco(NEON)
-			)
-			Kit.fx(rune, "Pulse", { Phase = k * 0.35 })
+	-- Sockel: drei runde Stufen, Leucht-Ring auf der Platte (Neon-Scheibe unter einer Steinscheibe)
+	local shades = { col.stoneLight, col.stone:Lerp(WHITE, 0.15), col.stone }
+	for i, d in r.base do
+		local dais = Kit.cylY(c, "Dais" .. tostring(i), 0, (i - 1) * step, i * step, 0, d, shades[i] or col.stone, Kit.solid(mat.stone))
+		if i == 1 then
+			Kit.slot(dais, "AgePortalBase")
 		end
 	end
-	local ks = lp.keystone
-	local ktop = centerY + r.outerRadius
-	Blocks.box(c, "Keystone", V3(0, ktop - ks[2] / 2 + 1, 0), V3(ks[1], ks[2], ks[3]), col.stoneLight, Kit.solid(mat.stone))
-	for _, face in { -1, 1 } do
-		Kit.ball(c, "KeystoneGem", V3(0, ktop - ks[2] / 2 + 1, face * (ks[3] / 2 + 0.2)), 2.4, pc.rune, Kit.deco(NEON))
+	local gr = lp.glowRing
+	local glow = Kit.cylY(c, "BaseGlow", 0, baseTop, baseTop + 0.12, 0, gr[1], portalCol, Kit.deco(NEON))
+	Kit.fx(glow, "Pulse", { Phase = 0.4 })
+	Kit.cylY(c, "BaseInner", 0, baseTop, baseTop + 0.25, 0, gr[2], col.stoneLight, Kit.solid(mat.stone, { shadow = false }))
+
+	-- Rippen: Fuss mit Sporn, Stein-Stücke, Metall-Bänder, Leuchtsteine
+	local prof = ribProfile(r)
+	local n = #prof - 1
+	local nRibs = math.floor(r.ribs)
+	local w0, h0 = r.ribSize[1], r.ribSize[2]
+	local taper: number = r.ribTaper
+	local fo, sp, rs = lp.foot, lp.spur, lp.runeSize
+	local ribModel = Kit.model(model, "PortalRibs", "AgePortalRibs")
+	local rctx = Blocks.sub(c, ribModel)
+	-- Gelenk für die Projektor-Knoten der Sperre: Höhe am nächsten zur Kugel-Mitte
+	local lockJoint = 1
+	for j = 1, n - 1 do
+		if math.abs(prof[j + 1].Y - sy) < math.abs(prof[lockJoint + 1].Y - sy) then
+			lockJoint = j
+		end
 	end
-	for _, side in { -1, 1 } do
-		Blocks.box(c, "Buttress", V3(side * 14.5, base[2] + 3, 0), V3(5, 6, r.depth + 2), col.stone, Kit.solid(mat.stone))
-		Kit.wedge(c, "ButtressSlope", CFrame.new(side * 19.5, base[2] + 3, 0) * CFrame.Angles(0, -side * math.pi / 2, 0), V3(r.depth + 2, 6, 5), col.stone, Kit.solid(mat.stone))
+	local nodes: { CFrame } = {}
+	for k = 0, nRibs - 1 do
+		local psi = math.rad(r.ribYaw + k * 360 / nRibs)
+		local dx, dz = math.sin(psi), -math.cos(psi)
+		local function at(i: number): Vector3
+			local p = prof[i + 1]
+			return V3(dx * p.X, p.Y, dz * p.X)
+		end
+		-- Fuss-Block auf der Platte, Sporn nach aussen (Keil: hoch an der Rippe, lokal -Z = nach aussen)
+		local footCf = CFrame.new(dx * r.footRadius, 0, dz * r.footRadius) * CFrame.Angles(0, -psi, 0)
+		Blocks.part(rctx, "RibFoot", footCf * CFrame.new(0, baseTop + fo[2] / 2, 0), V3(fo[1], fo[2], fo[3]), col.stoneDark, Kit.solid(mat.stone))
+		Kit.wedge(rctx, "RibSpur", footCf * CFrame.new(0, baseTop - step + sp[2] / 2, -(fo[3] / 2 + sp[3] / 2)), V3(sp[1], sp[2], sp[3]), col.stoneDark, Kit.solid(mat.stone))
+		-- Stein-Stücke (an den Gelenken überlappend, oben schmaler). Lokal X = quer, Y = aussen, -Z = Richtung Spitze.
+		local segs: { Seg } = {}
+		local ov: number = lp.overlap
+		for i = 1, n do
+			local a, b = at(i - 1), at(i)
+			local dir = (b - a).Unit
+			local kk = 1 - (1 - taper) * (i - 0.5) / n
+			local w, h = w0 * kk, h0 * kk
+			local a2 = a - dir * (ov / 2)
+			local b2 = if i == n then b else b + dir * (ov / 2)
+			local len = (b2 - a2).Magnitude
+			local cf = CFrame.lookAt((a2 + b2) / 2, b2)
+			Blocks.part(rctx, "Rib", cf, V3(w, h, len), stoneCol, Kit.solid(mat.rock))
+			segs[i] = { cf = cf, w = w, h = h, len = len }
+		end
+		-- Metall-Bänder an jedem bandEvery-ten Gelenk
+		for j = 1, n - 1 do
+			if j % lp.bandEvery == 0 then
+				local s0, s1 = segs[j], segs[j + 1]
+				local p = at(j)
+				local dir = (s0.cf.LookVector + s1.cf.LookVector).Unit
+				local bw = math.max(s0.w, s1.w) + lp.band
+				local bh = math.max(s0.h, s1.h) + lp.band
+				Blocks.part(rctx, "RibBand", CFrame.lookAt(p, p + dir), V3(bw, bh, lp.bandLength), metalCol, Kit.deco(mat.metal))
+			end
+		end
+		-- Leuchtsteine aussen und innen auf jedem runeEvery-ten Stück (nicht auf dem obersten)
+		for i = 1, n - 1 do
+			if (i - 1) % lp.runeEvery == 0 then
+				local s = segs[i]
+				for _, side in { 1, -1 } do
+					local rune = Blocks.part(rctx, "RibRune", s.cf * CFrame.new(0, side * (s.h / 2 + rs[2] / 2 - 0.05), 0), V3(s.w * rs[1], rs[2], s.len * rs[3]), runeCol, Kit.deco(NEON))
+					Kit.fx(rune, "Pulse", { Phase = k * 0.5 + i * 0.3 })
+				end
+			end
+		end
+		-- Projektor-Knoten (Sperre) innen am Gelenk lockJoint, Blick zur Kugel-Mitte
+		local hj = math.max(segs[lockJoint].h, segs[lockJoint + 1].h)
+		local np = at(lockJoint) - V3(dx, 0, dz) * (hj / 2 + lp.lockNode[3] / 2)
+		table.insert(nodes, CFrame.lookAt(np, center))
 	end
 
-	-- Strudel: Plane (Vertrag) + Kugeln, Rückseite, Innenscheibe, Arme, Kern, Partikel-Träger
-	local plane = Contracts.portalCore(rc, c, pc.swirl, {
-		shape = "disk",
-		width = r.planeDiameter,
-		height = r.planeDiameter,
-		centerY = centerY,
+	-- Krone an der Spitze: Kragen, Kappe, Juwel mit Licht, Dorn
+	local cr = lp.crown
+	local ap: number = r.apex
+	Kit.cylY(c, "CrownCollar", 0, ap - cr.collarHeight, ap + 0.5, 0, cr.collar, metalCol, Kit.solid(mat.metal))
+	Kit.ball(c, "CrownCap", V3(0, ap + 0.5, 0), cr.cap, stoneCol, Kit.solid(mat.rock))
+	local gemY = ap + 0.5 + cr.cap / 2 - 0.4 + cr.gem / 2
+	local gem = Kit.ball(c, "CrownGem", V3(0, gemY, 0), cr.gem, portalCol, Kit.deco(NEON))
+	Kit.fx(gem, "Pulse", { Phase = 0.9 })
+	Kit.light(gem, portalCol, 20, 1)
+	Kit.cylY(c, "CrownSpike", 0, gemY + cr.gem / 2 - 0.3, gemY + cr.gem / 2 + cr.spikeLength, 0, cr.spike, metalCol, Kit.deco(mat.metal))
+
+	-- Kugel: Plane (Vertrag) mit Kugeln, Innenkugel, Kern, Spiral-Arme, Sog-Hülle
+	local plane = Contracts.portalCore(rc, c, portalCol, {
+		shape = "sphere",
+		width = r.sphere,
+		height = r.sphere,
+		centerY = sy,
 		swirlCount = r.swirlCount,
 		swirlSize = r.swirlSize,
+		orbRadius = r.orbRadius,
+		transparency = 0.4,
 	})
 	lockDim(plane)
 	for i = 1, r.swirlCount do
 		lockDim(model:FindFirstChild("Swirl" .. tostring(i)))
 	end
-	lockDim(Kit.cylZ(c, "SwirlBack", 0, centerY, 0.3, 0.7, r.planeDiameter + 0.4, pc.swirlBack, Kit.deco(NEON)))
-	lockDim(Kit.cylZ(c, "SwirlInner", 0, centerY, -0.65, -0.35, r.planeDiameter * 0.62, pc.swirlInner, Kit.deco(NEON, { transparency = 0.3 })))
+	-- Innenkugel ohne Neon (dunkler Schlund), halb durchsichtig: der helle Kern scheint durch
+	lockDim(Kit.ball(c, "SwirlInner", center, r.sphere * lp.inner, portalCol:Lerp(pc.deep, lp.innerDeep), Kit.deco(Enum.Material.SmoothPlastic, { transparency = lp.innerTransparency })))
+	local core = Kit.ball(c, "SwirlCore", center, r.sphere * lp.core, pc.core, Kit.deco(NEON))
+	lockDim(core)
+	Kit.emitter(core, "portalCore")
 	local arms = Kit.model(model, "SwirlArms")
 	local actx = Blocks.sub(c, arms)
 	local na, ns = math.floor(lp.arms), math.floor(lp.armSegments)
-	local rad = r.planeDiameter / 2
+	local armCol = portalCol:Lerp(pc.arm, 0.7)
 	for k = 0, na - 1 do
-		local pts = armPoints(na, ns, 1.5, rad - 1, lp.armTurn, k)
+		local pts = sphereArmPoints(na, ns, r.sphere / 2 + lp.armLift, lp.armTurn, k)
 		for i = 1, ns do
-			local a, b = pts[i], pts[i + 1]
-			local w = 1.1 * (1 - 0.5 * (i - 1) / ns)
-			local arm = Kit.beam(actx, "SwirlArm", V3(a.X, centerY + a.Y, -0.8), V3(b.X, centerY + b.Y, -0.8), w, 0.25, pc.arm, Kit.deco(NEON, { transparency = 0.15 }))
+			local a, b = center + pts[i], center + pts[i + 1]
+			local mid = (a + b) / 2
+			local w = lp.armWidth * (0.45 + 0.55 * math.sin(math.pi * (i - 0.5) / ns))
+			-- Band liegt flach auf der Kugel: lokal Y zeigt von der Mitte weg
+			local arm = Blocks.part(actx, "SwirlArm", CFrame.lookAt(mid, b, mid - center), V3(w, 0.3, (b - a).Magnitude), armCol, Kit.deco(NEON, { transparency = 0.15 }))
 			lockDim(arm)
 		end
 	end
-	arms.WorldPivot = c.origin * CFrame.new(0, centerY, 0)
-	Kit.fx(arms, "Spin", { Speed = Look.fx.swirlSpeed })
-	local core = Kit.ball(c, "SwirlCore", V3(0, centerY, -0.9), 3.2, pc.core, Kit.deco(NEON))
-	lockDim(core)
-	Kit.emitter(core, "portalCore")
-	local fxPart = Blocks.box(c, "SwirlFx", V3(0, centerY, 0), V3(r.planeDiameter + 1, r.planeDiameter + 1, 1), pc.swirl, { transparency = 1, collide = false, shadow = false })
+	arms.WorldPivot = c.origin * CFrame.new(0, sy, 0)
+	Kit.fx(arms, "Spin", { Speed = Look.fx.swirlSpeed, Axis = "Y" })
+	local fxPart = Kit.ball(c, "SwirlFx", center, r.sphere + lp.suckExtra, portalCol, { transparency = 1, collide = false, shadow = false })
 	Kit.emitter(fxPart, "portalSuck")
-	-- Spotlicht nach vorne (lokal -Z = Front des Teils)
-	Kit.spot(fxPart, pc.swirl, 40, 2, Enum.NormalId.Front, 80)
+	Kit.light(fxPart, portalCol, 40, 1.6)
 	sound(fxPart, "portalHum")
 
-	-- Sperre (LockVisual): Energiebarriere, Projektor-Knoten, Schild
-	-- STUDIO-TEST: ForceField-Barriere sichtbar genug? Sonst Material Neon mit ring.barrier.transparency.
-	local barrier = Kit.cylZ(c, "LockBarrier", 0, centerY, -(r.depth - 1) / 2, (r.depth - 1) / 2, r.planeDiameter + 2, bo.locked, Kit.deco(Enum.Material.ForceField, { transparency = r.barrier.transparency }))
+	-- Sperre (LockVisual): rote Energie-Hülle, Projektor-Knoten mit Strahl, Schild
+	-- STUDIO-TEST: ForceField-Hülle sichtbar genug? Sonst Material Neon mit ring.barrier.transparency.
+	local barrierD = r.sphere + r.barrier.extra
+	local barrier = Kit.ball(c, "LockBarrier", center, barrierD, bo.locked, Kit.deco(Enum.Material.ForceField, { transparency = r.barrier.transparency }))
 	lockVisual(barrier)
-	for k = 0, 3 do
-		local a = math.pi / 4 + k * math.pi / 2
-		local rr = inner + 0.4
-		local node = Blocks.part(c, "LockNode", CFrame.new(math.cos(a) * rr, centerY + math.sin(a) * rr, -(r.depth / 2 + 0.7)) * CFrame.Angles(0, 0, a), V3(1.4, 1.4, 0.8), bo.locked, Kit.deco(NEON))
-		lockVisual(node)
+	local ln = lp.lockNode
+	for _, ncf in nodes do
+		lockVisual(Blocks.part(c, "LockNode", ncf, V3(ln[1], ln[2], ln[3]), bo.locked, Kit.deco(NEON)))
+		local np = ncf.Position
+		local toC = (center - np).Unit
+		local ray = Kit.beam(c, "LockRay", np + toC * (ln[3] / 2), center - toC * (barrierD / 2), lp.lockRay, lp.lockRay, bo.locked, Kit.deco(NEON, { transparency = 0.25 }))
+		lockVisual(ray)
 	end
 	local sl = lp.stele
 	local zs = lp.steleZ
 	local target: string = if nextAge then nextAge.name else rc.age.name
-	local stele = Blocks.sign(c, "Stele", CFrame.new(0, 2 + sl[2] / 2, zs), V3(sl[1], sl[2], sl[3]), col.stoneLight, {
+	local stele = Blocks.sign(c, "Stele", CFrame.new(0, baseTop + sl[2] / 2, zs), V3(sl[1], sl[2], sl[3]), col.stoneLight, {
 		Kit.line(if nextAge then lt.portalNext else lt.portalLast, WHITE, 0.8),
 		Kit.line(string.upper(target), col.accent, 1.4, "LuckiestGuy"),
 	}, WHITE, 24)
@@ -187,7 +304,7 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 	Kit.slot(stele, "PortalStele")
 	local first: string = ages[1].name
 	local hint = if nextAge then cfg.fill(lt.lockHint, { age = nextAge.name }) else cfg.fill(lt.lastHint, { first = first })
-	local lockSign = Blocks.sign(c, "LockSign", CFrame.new(0, 2 + sl[2] / 2, zs - sl[3] / 2 - 0.15), V3(sl[1] - 0.6, sl[2] - 0.4, 0.2), Look.colors.lockSign, {
+	local lockSign = Blocks.sign(c, "LockSign", CFrame.new(0, baseTop + sl[2] / 2, zs - sl[3] / 2 - 0.15), V3(sl[1] - 0.6, sl[2] - 0.4, 0.2), Look.colors.lockSign, {
 		Kit.line(if nextAge then string.upper(lt.lockTitle) else string.upper(lt.portalLast), bo.locked, 1.2, "LuckiestGuy"),
 		Kit.line(hint, WHITE, 0.9),
 	}, WHITE, 24)
@@ -195,9 +312,9 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 	lockVisual(lockSign)
 	lockSign:SetAttribute("HintLine", "Line2")
 
-	-- STUDIO-TEST: Prompt vor dem Ring erreichbar (Steintafel davor), Strudel-Kugeln kreisen in der Scheibe.
+	-- STUDIO-TEST: Prompt vor dem Sockel erreichbar (14 Studs), Name über der Krone vom Spawn aus lesbar?
 	local subtitle = if nextAge then cfg.fill(cfg.text.agePortalNext, { age = nextAge.name }) else cfg.text.agePortalLast
-	local anchor = Contracts.finishZone(rc, model, c, V3(0, 3, -(base[3] / 2 + 3)), V3(0, def.height + cfg.labels.above, 0), subtitle)
+	local anchor = Contracts.finishZone(rc, model, c, V3(0, 3, -(r.base[1] / 2 + 3)), V3(0, def.height + cfg.labels.above, 0), subtitle)
 	local prompt = anchor:FindFirstChild(cfg.prompt.name)
 	if prompt then
 		prompt:SetAttribute("LobbyAction", "AgeTravel")

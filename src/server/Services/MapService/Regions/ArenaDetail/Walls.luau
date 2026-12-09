@@ -1,6 +1,7 @@
 --!strict
 --[[
-	ArenaDetail/Walls – Mauern der Riesen-Arena (Stufe B): massive Beton-Fertigteile im Theme (matConcrete).
+	ArenaDetail/Walls – Mauern der Riesen-Arena (Stufe B): massive Fertigteile im Theme (matConcrete: Trias roter
+	Sandstein, Jura Schiefer, Kreide Basalt, Eiszeit Beton). Fugen-Farbe je Zeitalter (MapLook ages.joint).
 
 	Je Kante (Map.getLayout().arena.edges, ohne Glas):
 	  WallPanel    Platten (Ziel-Länge walls.panel, Ton wechselt), Kollision an, werfen Schatten
@@ -46,7 +47,7 @@ function Walls.build(K: Util.Kit, ctx: Blocks.Ctx)
 	local conc = K.concrete
 	local mc = K.mConc
 	local edges: { Util.Edge } = A.edges
-	local jointColor = Util.tone(conc, -0.22)
+	local jointColor = K.joint or Util.tone(conc, -0.22)
 	local pillarColor = Util.tone(conc, -0.1)
 
 	-- Platten, Pfeiler, Fugen, Krone

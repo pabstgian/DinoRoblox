@@ -1,12 +1,18 @@
 --!strict
 --[[
-	LobbyDetail/Tribune – Tribüne hinten in der Mitte (Stufe B, 08.12.2026).
+	LobbyDetail/Tribune – Eier-Tribüne hinter der Platz-Hinterkante (09.12.2026, ersetzt die Tribüne mit Dach,
+	Eier-Shop und VIP-Loge).
 
-	Stein-Stufen mit Holz-Sitzbank vorne auf jeder Reihe, Leuchtleiste in Shop-Farbe an der ersten Reihe,
-	Mitteltreppe mit Geländer, Seitenwände (unten, Schräge, hinten bis zum Dach), Rückwand. Dach vorne tiefer als
-	hinten, Blende mit Schild "Dino-Eier-Shop", Rippen, Träger auf 4 Stützen, 3 Lampen, 2 Fahnen.
-	Die VIP-Loge oben baut LobbyDetail/Stations (Station VipLounge). Masse: Config/Map.luau lobby.tribune,
-	Aussehen: Config/MapLook/Lobby.luau tribune. Python-Port: tools/mapview/detail_lobby.py (tribune).
+	Stufen-Tribüne wie ein Ausschnitt aus einem Amphitheater: 4 Stufen (= 4 Zeitalter, unten Trias, oben Eiszeit),
+	alle Kanten Kreisbögen um Map.lobby.tribune.center (Bogen zur Platzmitte), die Seiten laufen strahlenförmig nach
+	aussen, die Tribüne wird nach oben breiter. Je Stufe und Bogen-Stück: Stein-Block (Theme stone, von der
+	Platz-Unterkante bis unter die Deckplatte), Deckplatte (Pflaster des Zeitalters) und Zierband an der
+	Vorderkante in der Leitfarbe des Zeitalters der Stufe (Theme ageColor). Treppen in den beiden Gängen neben dem
+	Spezial-Ei (auch vom Platz auf Stufe 1), Brüstungen an den Seiten mit Abdeckung, Pfosten mit Stufen-Schild
+	(Name des Zeitalters), Rückwand mit Abdeckplatte, 4 Fahnen (Leitfarben), grosses Schild "Dino-Eier", unsichtbare
+	Grenze über den Seiten. Die Eier baut LobbyDetail/EggDisplays (Station EggShop, LobbyDetail/Stations).
+	Masse: Config/Map.luau lobby.tribune und eggs, Lage: Map.getLayout().tribune. Aussehen: Config/MapLook/Lobby.luau
+	tribune. Python-Port: tools/mapview/detail_lobby.py (tribune).
 ]]
 
 local Blocks = require(script.Parent.Parent.Parent.Blocks)
@@ -15,125 +21,180 @@ local Kit = require(script.Parent.Kit)
 
 local Look = Kit.Look
 local WHITE = Kit.WHITE
-local NEON = Kit.NEON
 
 local Tribune = {}
 
 local V3 = Vector3.new
 
+--- Leitfarbe des Zeitalters einer Stufe (Theme ageColor, Ersatz Akzent).
+function Tribune.ageColor(rc: Contracts.RegionCtx, ageId: string): Color3
+	local theme = rc.config.getTheme(ageId)
+	local value = theme and theme.ageColor
+	return if typeof(value) == "Color3" then value else Look.colors.accent
+end
+
 function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	local cfg = rc.config
 	local tr = cfg.lobby.tribune
-	local T = rc.layout.lobby.tribune
+	local T = rc.layout.tribune
 	local lt = Look.tribune
 	local col, mat = st.col, st.mat
 	local ctx = Blocks.sub(rc.blocks, parent)
-	local shop = cfg.stationColors.Shop
-	local front, back = T.zMax, T.zMin
-	local hw, sw = tr.width / 2, tr.stairWidth / 2
-	local riser = col.stone:Lerp(WHITE, 0.12)
+	local cx, cz = T.center.x, T.center.z
+	local theta = T.halfAngle
+	local n = math.max(1, math.floor(tr.segments))
+	local floorY = -cfg.lobby.floorThickness
+	local sideT, sideH = tr.side[1], tr.side[2]
 
-	-- Sitzreihen (Stein) mit Holzbank vorne, links und rechts der Treppe
-	for k = 1, tr.rows do
-		local z1 = front - (k - 1) * tr.rowDepth
-		local top = k * tr.rowRise
-		Blocks.rect(ctx, "RowW" .. k, -hw, -sw, back, z1, 0, top, riser, Kit.solid(mat.stone))
-		Blocks.rect(ctx, "RowE" .. k, sw, hw, back, z1, 0, top, riser, Kit.solid(mat.stone))
-		local s0, s1 = z1 - lt.seatInset - lt.seatDepth, z1 - lt.seatInset
-		Blocks.rect(ctx, "SeatW" .. k, -hw + 0.5, -sw - 0.5, s0, s1, top, top + lt.seatHeight, col.wood, Kit.solid(mat.planks))
-		Blocks.rect(ctx, "SeatE" .. k, sw + 0.5, hw - 0.5, s0, s1, top, top + lt.seatHeight, col.wood, Kit.solid(mat.planks))
+	--- Rahmen auf dem Strahl `angle` im Abstand r, Höhe y: lokal -Z zeigt zur Bogen-Mitte, X entlang des Bogens.
+	local function frame(angle: number, r: number, y: number): CFrame
+		return CFrame.new(cx + math.sin(angle) * r, y, cz - math.cos(angle) * r) * CFrame.Angles(0, math.pi - angle, 0)
 	end
-	Blocks.rect(ctx, "FrontTrim", -hw, -sw, front, front + 0.3, 0.6, 2.4, shop, { shadow = false })
-	Blocks.rect(ctx, "FrontTrim", sw, hw, front, front + 0.3, 0.6, 2.4, shop, { shadow = false })
+	--- Bogen-Stück i (1..n) zwischen r0 und r1, Höhe y0..y1 (Länge = Sehne aussen + Überlappung).
+	local function arcPiece(name: string, i: number, r0: number, r1: number, y0: number, y1: number, color: Color3, opts: Blocks.Opts): BasePart?
+		if y1 - y0 <= 0.01 or r1 - r0 <= 0.01 then
+			return nil
+		end
+		local a0 = -theta + (i - 1) * 2 * theta / n
+		local a1 = a0 + 2 * theta / n
+		local length = 2 * r1 * math.sin((a1 - a0) / 2) + 0.2
+		return Blocks.part(ctx, name, frame((a0 + a1) / 2, (r0 + r1) / 2, (y0 + y1) / 2), V3(length, y1 - y0, r1 - r0), color, opts)
+	end
 
-	-- Mitteltreppe mit Geländer
-	local depth = tr.rows * tr.rowDepth
-	local steps = math.max(1, math.floor(depth / tr.stairStepDepth + 0.5))
-	local topY = tr.rows * tr.rowRise
-	local rise = topY / steps
+	-- Stufen: Block, Deckplatte, Zierband
+	local riser = col.stone:Lerp(WHITE, 0.08)
+	local deckCol = col.plaza:Lerp(col.stone, 0.15)
+	local deck, overhang = lt.deck, lt.deckOverhang
+	local band = lt.band
+	for k, tier in T.tiers do
+		local age = cfg.ages[k]
+		local ageCol = Tribune.ageColor(rc, if age then age.id else "")
+		for i = 1, n do
+			arcPiece("Tier" .. k, i, tier.front, tier.back, floorY, tier.top - deck, riser, Kit.solid(mat.stone))
+			arcPiece("TierDeck" .. k, i, tier.front - overhang, tier.back, tier.top - deck, tier.top, deckCol, Kit.solid(mat.plaza, { shadow = false }))
+			local yb = tier.top - band[2]
+			arcPiece("TierBand" .. k, i, tier.front - band[3], tier.front, yb - band[1], yb, ageCol, Kit.deco(Enum.Material.SmoothPlastic))
+		end
+	end
+
+	-- Treppen in den Gängen: je Stufe eine Treppe vor ihrer Vorderkante (auf der Stufe darunter bzw. dem Platz)
+	local steps = math.max(1, math.floor(tr.rise + 0.5))
+	local stepH = tr.rise / steps
+	local sd = tr.stepDepth
 	local stairCol = col.stone:Lerp(WHITE, 0.25)
-	for k = 1, steps do
-		Blocks.rect(ctx, "Stair" .. k, -sw, sw, back, front - (k - 1) * tr.stairStepDepth, 0, k * rise, stairCol, Kit.solid(mat.stone, { shadow = false }))
-	end
-	local zb = front - tr.stairStepDepth / 2
-	local zt = front - (steps - 1) * tr.stairStepDepth - tr.stairStepDepth / 2
-	for _, side in { -1, 1 } do
-		local x = side * (sw - 0.4)
-		Kit.cylBetween(ctx, "StairRail", V3(x, rise + 3, zb), V3(x, topY + 3, zt), 0.35, col.metalDark, Kit.deco(mat.metal))
-		Kit.cylY(ctx, "StairPost", x, rise, rise + 3, zb, 0.45, col.metalDark, Kit.deco(mat.metal))
-		Kit.cylY(ctx, "StairPost", x, topY, topY + 3, zt, 0.45, col.metalDark, Kit.deco(mat.metal))
+	for k, tier in T.tiers do
+		local base = tier.top - tr.rise
+		for _, angle in T.aisles do
+			for s = 1, steps do
+				local r0 = tier.front - (steps - s + 1) * sd
+				Blocks.part(
+					ctx,
+					"Stair" .. k,
+					frame(angle, (r0 + tier.front) / 2, (base + base + s * stepH) / 2),
+					V3(tr.stairWidth, s * stepH, tier.front - r0),
+					stairCol,
+					Kit.solid(mat.stone, { shadow = false })
+				)
+			end
+		end
 	end
 
-	-- Seitenwände: unten, Schräge (Keil), hinten bis zum Dach; Rückwand
-	local roofY = tr.roofHeight
-	local rowTopFront = front - (tr.rows - 1) * tr.rowDepth
-	local high = topY + 2
-	for _, side in { -1, 1 } do
-		local x0 = if side < 0 then -hw - tr.sideWall else hw
-		local x1 = x0 + tr.sideWall
-		Blocks.rect(ctx, "SideWall", x0, x1, back, front, 0, lt.sideLow, col.stone, Kit.solid(mat.stone))
-		local cx, cz = (x0 + x1) / 2, (rowTopFront + front) / 2
-		-- Keil hoch an lokal +Z; 180° um Y: hoch hinten (Norden), tief vorne
-		Kit.wedge(ctx, "SideRamp", CFrame.new(cx, (lt.sideLow + high) / 2, cz) * CFrame.Angles(0, math.pi, 0), V3(x1 - x0, high - lt.sideLow, front - rowTopFront), col.stone, Kit.solid(mat.stone))
-		Blocks.rect(ctx, "SideTower", x0, x1, back, rowTopFront, lt.sideLow, roofY, col.stone, Kit.solid(mat.stone))
-	end
-	Blocks.rect(ctx, "BackWall", -hw - tr.sideWall, hw + tr.sideWall, back - tr.sideWall, back, 0, roofY, col.stone, Kit.solid(mat.stone))
-
-	-- Dach: vorne tiefer, Blende mit Schild, Rippen, Träger, Stützen, Lampen, Fahnen
-	local rFront = front + lt.roofFront
-	local rBack = back - tr.sideWall
-	local yF, yB = roofY - lt.roofDrop, roofY + lt.roofRise
-	local span = rFront - rBack
-	local theta = math.atan2(yB - yF, span)
-	local slope = math.sqrt(span * span + (yB - yF) ^ 2)
-	local rw = tr.width + 2 * tr.sideWall + 6
-	local zc, yc = (rFront + rBack) / 2, (yF + yB) / 2
-	local rt = lt.roofThickness
-	local roofCf = CFrame.new(0, yc, zc) * CFrame.Angles(theta, 0, 0)
-	local roof = Blocks.part(ctx, "Roof", roofCf, V3(rw, rt, slope), col.roof, Kit.solid(mat.concrete))
-	Kit.slot(roof, "TribuneRoof")
-	Blocks.box(ctx, "RoofFascia", V3(0, yF - 0.6, rFront + 0.4), V3(rw + 0.4, 2.6, 1.0), shop, Kit.deco(Enum.Material.SmoothPlastic))
-	Blocks.sign(
-		ctx,
-		"ShopSign",
-		CFrame.new(0, yF - 0.6, rFront + 0.95) * CFrame.Angles(0, math.pi, 0),
-		V3(40, 2.2, 0.2),
-		shop,
-		{ Kit.line(Look.text.shopSign, WHITE, nil, "LuckiestGuy") },
-		WHITE,
-		30
-	)
-	local nrib = math.floor(lt.roofRibs)
-	for i = 0, nrib - 1 do
-		local x = -rw / 2 + 2 + i * (rw - 4) / (nrib - 1)
-		Blocks.part(ctx, "RoofRib", CFrame.new(x, yc, zc) * CFrame.Angles(theta, 0, 0) * CFrame.new(0, rt / 2 + 0.4, 0), V3(0.8, 0.8, slope - 1), col.metal, Kit.deco(mat.metal))
-	end
-	local beamY = yF - rt / 2 - 0.7
-	local pz = rFront - 1
-	Blocks.box(ctx, "RoofBeam", V3(0, beamY, pz), V3(rw - 4, 1.2, 1.2), col.metalDark, Kit.solid(mat.metal, { shadow = false }))
-	local ps = lt.postSize
-	for _, x in lt.posts do
-		Kit.cylY(ctx, "RoofPost", x, 0.8, beamY, pz, ps, col.metalDark, Kit.solid(mat.metal))
-		Blocks.box(ctx, "RoofPostFoot", V3(x, 0.4, pz), V3(ps + 0.8, 0.8, ps + 0.8), col.stoneDark, Kit.solid(mat.stone))
-	end
-	for _, x in lt.lamps do
-		local lamp = Blocks.box(ctx, "RoofLamp", V3(x, beamY - 1.0, pz), V3(2, 0.8, 2), col.glow, Kit.deco(NEON))
-		Kit.spot(lamp, col.glow, 22, 1.2, Enum.NormalId.Bottom, 70)
-	end
-	local fh = lt.flagHeight
-	local fl = lt.flag
-	for _, side in { -1, 1 } do
-		local x = side * (rw / 2 - 1)
-		Kit.cylY(ctx, "FlagPole", x, yF, yF + fh, rFront - 1, 0.35, col.metalDark, Kit.deco(mat.metal))
-		Kit.wedge(
+	-- Seiten: Brüstung je Stufe (mit Abdeckung), Pfosten mit Stufen-Schild an der Vorder-Ecke, unsichtbare Grenze
+	local capT, capO = lt.sideCap[1], lt.sideCap[2]
+	local postW, postH = tr.post[1], tr.post[2]
+	local ts = lt.tierSign
+	local last = #T.tiers
+	for _, dir in { -1, 1 } do
+		local angle = dir * theta
+		-- aussen = lokal -X · dir (Rahmen-X zeigt entlang wachsender Winkel nach innen für dir = 1)
+		local function side(r: number, y: number, out: number): CFrame
+			return frame(angle, r, y) * CFrame.new(-dir * out, 0, 0)
+		end
+		for k, tier in T.tiers do
+			local r1 = if k == last then T.outer else tier.back
+			local top = tier.top + sideH
+			local rm, len = (tier.front + r1) / 2, r1 - tier.front
+			Blocks.part(ctx, "TribuneSide", side(rm, (floorY + top) / 2, sideT / 2), V3(sideT, top - floorY, len), col.stone, Kit.solid(mat.stone))
+			Blocks.part(ctx, "TribuneSideCap", side(rm, top + capT / 2, sideT / 2), V3(sideT + 2 * capO, capT, len + 2 * capO), col.cap, Kit.solid(mat.concrete, { shadow = false }))
+			local ph = top + postH
+			local post = side(tier.front + postW / 2, (floorY + ph) / 2, sideT / 2)
+			Blocks.part(ctx, "TierPost", post, V3(postW, ph - floorY, postW), col.stoneDark, Kit.solid(mat.stone))
+			local age = cfg.ages[k]
+			local ageCol = Tribune.ageColor(rc, if age then age.id else "")
+			local sign = Blocks.sign(
+				ctx,
+				"TierSign",
+				side(tier.front - 0.15, top + postH / 2, sideT / 2),
+				V3(ts[1], ts[2], 0.3),
+				ageCol,
+				{ Kit.line(if age then age.name else ("Stufe " .. k), WHITE, nil, "LuckiestGuy") },
+				WHITE,
+				30
+			)
+			Kit.decoSign(sign)
+		end
+		-- STUDIO-TEST: unsichtbare Grenze über den Seiten, niemand soll von der Tribüne springen.
+		local r0 = T.tiers[1].front
+		Blocks.part(
 			ctx,
-			"Flag",
-			CFrame.new(x + side * fl[2] / 2, yF + fh - fl[1] / 2 - 0.2, rFront - 1) * CFrame.Angles(0, -side * math.pi / 2, 0),
-			V3(0.2, fl[1], fl[2]),
-			if side < 0 then col.accent else shop,
-			Kit.deco(Enum.Material.Fabric)
+			"TribuneBoundary",
+			side((r0 + T.outer) / 2, (T.top + tr.boundary) / 2, sideT / 2),
+			V3(sideT, T.top + tr.boundary, T.outer - r0),
+			col.stone,
+			{ transparency = 1, shadow = false }
 		)
 	end
+
+	-- Rückwand mit Abdeckplatte
+	local wallTop = T.wallTop
+	local wc = lt.wallCap
+	for i = 1, n do
+		arcPiece("BackWall", i, T.back, T.outer, floorY, wallTop, col.stone, Kit.solid(mat.stone))
+		arcPiece("BackWallCap", i, T.back - wc[2], T.outer + wc[2], wallTop, wallTop + wc[1], col.cap, Kit.solid(mat.concrete, { shadow = false }))
+	end
+
+	-- Fahnen (Leitfarbe je Zeitalter) über den Gängen und Rändern der obersten Stufe, von links nach rechts
+	local bn = lt.banner
+	local cells = cfg.eggs.cells
+	local cw = cfg.eggs.cellWidth
+	local spots: { number } = {}
+	local acc = -theta
+	for _, cell in cells do
+		local units = if cell == "aisle" then cw.aisle elseif cell == "margin" then cw.margin elseif cell == cfg.eggs.specialSlot then cw.special else cw.egg
+		local width = units * T.unit
+		if cell == "aisle" or cell == "margin" then
+			table.insert(spots, acc + width / 2)
+		end
+		acc += width
+	end
+	local fabric = mat.fabric
+	for i, angle in spots do
+		local age = cfg.ages[((i - 1) % #cfg.ages) + 1]
+		local y1 = wallTop - bn[3]
+		local banner = Blocks.part(ctx, "Banner", frame(angle, T.back - 0.2, y1 - bn[2] / 2), V3(bn[1], bn[2], 0.3), Tribune.ageColor(rc, age.id), Kit.deco(fabric))
+		Kit.slot(banner, "Banner")
+	end
+
+	-- Grosses Schild über der Rückwand (Mitte), Rückplatte, 2 Stützen
+	local sg = lt.sign
+	local rs = (T.back + T.outer) / 2
+	local sy0 = wallTop + wc[1] + lt.signLift
+	local sy = sy0 + sg[2] / 2
+	for _, sx in { -1, 1 } do
+		Blocks.part(ctx, "SignPost", frame(0, rs, (wallTop + wc[1] + sy) / 2) * CFrame.new(sx * (sg[1] / 2 - 6), 0, 0), V3(lt.signPost, sy - wallTop - wc[1], lt.signPost), col.metalDark, Kit.solid(mat.metal))
+	end
+	Blocks.part(ctx, "SignBack", frame(0, rs + 0.4, sy), V3(sg[1] + 2, sg[2] + 2, 0.6), col.metalDark, Kit.deco(mat.metal))
+	local shopSign = Blocks.sign(
+		ctx,
+		"ShopSign",
+		frame(0, rs - sg[3] / 2 + 0.2, sy),
+		V3(sg[1], sg[2], sg[3]),
+		cfg.stationColors.Shop,
+		{ Kit.line(Look.text.shopSign, WHITE, nil, "LuckiestGuy") },
+		WHITE,
+		20
+	)
+	Kit.slot(shopSign, "TribuneSign")
 end
 
 return Tribune

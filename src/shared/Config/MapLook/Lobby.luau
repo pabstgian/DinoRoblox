@@ -3,9 +3,9 @@
 	MapLook/Lobby.luau – Aussehen der Main Lobby und der Fusions-Maschine (Neubau Phase 2, Stufe B, 08.12.2026).
 
 	Masse, Lagen und Stationen stehen weiter in Config/Map.luau (lobby, glass, stations, eggs, boards, ring, parkRing,
-	vip, getLayout). Hier stehen nur die Werte für den Ausbau: Pflaster-Muster, Mauer-Gliederung, Tribünen-Dach,
-	Ei-Modelle, Tafel-Rahmen, Portal-Ring mit Leuchtsteinen, Strudel, Sperre, Glaswand, Bänke, Deko (Laternen,
-	Pflanzkübel), Fusions-Maschine, Effekte und Texte. Gelesen von:
+	getLayout). Hier stehen nur die Werte für den Ausbau: Pflaster-Muster, Mauer-Gliederung, Eier-Tribüne,
+	Ei-Ensembles (Scheibe, Nest, Ei), Tafel-Rahmen, Portal-Ring mit Leuchtsteinen, Strudel, Sperre, Glaswand, Bänke,
+	Deko (Laternen, Pflanzkübel), Fusions-Maschine, Effekte und Texte. Gelesen von:
 	  - src/server/Services/MapService/Regions/Lobby.luau, Regions/LobbyDetail/* und Regions/Fuser.luau (Bau)
 	  - src/client/Controllers/LobbyFxController.luau (Schweben, Drehen, Pulsieren, Sperre, Fusion läuft)
 	  - tools/mapview/detail_lobby.py (Python-Nachbau für die Bilder)
@@ -14,6 +14,11 @@
 	Material-Namen sind Enum.Material-Namen als String. Farben und Materialien des Zeitalters kommen aus Map.themes
 	(Map.getTheme); die Einträge in `materials` sind nur Ersatzwerte, falls ein Theme-Schlüssel fehlt.
 	Lagen { x, z } sind im lokalen Map-Rahmen (Mitte Lobby-Platz, +X Osten, +Z Süden zur Arena).
+
+	Polish 09.12.2026: Deko-Lagen auf den grösseren Platz (320 × 210) verteilt, Muster-Feld grösser, Zeitalter-Portal
+	neu (3 Rippen mit schwebender Kugel, Werte `portal`). Portal-Farben je Zeitalter aus dem Theme (Schlüssel
+	`portal`, `portalGlow`), sonst die Ersatzwerte hier.
+	Eier-Tribüne 09.12.2026: `tribune` und `eggs` neu (Stufen-Tribüne mit 28 Ei-Ensembles), VIP-Loge entfällt.
 ]]
 
 local function hex(value: string): Color3
@@ -59,8 +64,6 @@ Look.colors = {
 	roof = hex("#F4EFE6"),
 	white = hex("#FFFFFF"),
 	gold = hex("#FFC531"),
-	velvet = hex("#C8324A"),
-	cushion = hex("#7A4FC0"),
 	copper = hex("#C8803A"),
 	glass = hex("#C8F4FF"),
 	portalStone = hex("#8C8F9E"),
@@ -93,14 +96,15 @@ Look.plaza = {
 }
 
 --- Muster-Feld unter dem Zeitalter-Portal (wie im Referenzbild): Rahmen, Kreis-Band, 8 Strahlen, Eck-Rauten.
+--- Innenscheibe knapp grösser als der runde Portal-Sockel (Map.ring.base[1]).
 Look.field = {
 	frame = 3,
-	circleRadius = 26,
+	circleRadius = 40,
 	circleWidth = 2.4,
-	circleSegments = 24,
-	innerRadius = 20,
+	circleSegments = 28,
+	innerRadius = 36,
 	rayWidth = 1.6,
-	corner = 6,
+	corner = 7,
 	heights = { base = 0.16, ray = 0.2, frame = 0.22, corner = 0.24, circle = 0.24, inner = 0.2 },
 }
 
@@ -108,69 +112,101 @@ Look.field = {
 Look.wall = { capHeight = 0.8, capOverhang = 0.4, pilaster = 4.2, pilasterHeight = 4.8, pilasterCap = 0.5, pilasterEvery = 30 }
 
 ---------------------------------------------------------------------------
--- Tribüne, VIP-Loge
----------------------------------------------------------------------------
-
-Look.tribune = {
-	--- Holz-Sitzbank vorne auf jeder Stufe.
-	seatDepth = 2.2,
-	seatHeight = 0.6,
-	seatInset = 0.5,
-	--- Seitenwand: unten bis `sideLow`, Schräge bis `sideHigh` (Oberkante letzte Reihe + 2), hinten bis zum Dach.
-	sideLow = 8,
-	--- Dach: vorne tiefer als hinten (Neigung), ragt bis `roofFront` vor die erste Reihe (z = Vorderkante + roofFront).
-	roofFront = 2,
-	roofDrop = 1.2,
-	roofRise = 1.8,
-	roofThickness = 1.2,
-	roofRibs = 5,
-	--- Stützen vorne (x), Durchmesser.
-	posts = { -59, -20, 20, 59 },
-	postSize = 1.4,
-	--- Lampen unter der Dachkante (x).
-	lamps = { -30, 0, 30 },
-	--- Fahnen an den Dach-Ecken: Mast-Höhe, Wimpel (Höhe, Länge).
-	flagHeight = 8,
-	flag = { 3, 4 },
-}
-
-Look.vip = {
-	--- Fensterbank, Fensterhöhe, Sturz (zusammen = Stations-Höhe).
-	sill = 3,
-	window = 6.5,
-	sofa = { 12, 1.6, 3 },
-	ropeDistance = 2.5,
-	ropeHalf = 5,
-}
-
----------------------------------------------------------------------------
--- Dino-Eier-Shop
+-- Eier-Tribüne (09.12.2026, ersetzt Tribüne mit Dach und VIP-Loge)
 ---------------------------------------------------------------------------
 
 --[[
-	Jedes Ei (Map.eggs.list) ist ein glänzendes Ei-Modell (Teil mit SpecialMesh "Sphere", gestreckt) mit zwei
-	Musterbändern und Tupfen, auf einem Sockel mit Leuchtring und Namensschild. `glow` je Pack: 0 = keins,
-	1 = leichtes Leuchten (Licht, Funkeln), 2 = stark (zusätzlich leuchtendes Band und Aura). Kauf-Punkt: eigener
-	ProximityPrompt `promptName` am Marker "EggPrompt" (nur live) mit Attributen PackId und LobbyAction = `action`.
+	Eier-Tribüne (Masse: Config/Map.luau lobby.tribune und eggs, Lage: Map.getLayout().tribune). Jede Stufe ist ein
+	Bogen aus Stein-Stücken (Theme stone) mit heller Deckplatte (Pflaster des Zeitalters) und einem Zierband in der
+	Leitfarbe des Zeitalters DIESER Stufe (Theme ageColor: Trias rot, Jura grün, Kreide orange, Eiszeit blau).
+	Treppen in den zwei Gängen neben dem Spezial-Ei, Brüstungen an den Seiten mit Pfosten und Stufen-Schild,
+	Rückwand mit Abdeckplatte und 4 Fahnen (Leitfarben der Zeitalter), grosses Schild "Dino-Eier" darüber.
+]]
+Look.tribune = {
+	--- Deckplatte auf jeder Stufe: Dicke, Überstand vorne.
+	deck = 0.6,
+	deckOverhang = 0.4,
+	--- Zierband an der Stufen-Vorderkante { Höhe, Abstand der Oberkante unter der Stufe, Dicke }.
+	band = { 0.9, 1.4, 0.3 },
+	--- Abdeckung der Brüstung { Dicke, Überstand je Seite }.
+	sideCap = { 0.5, 0.3 },
+	--- Stufen-Schild am Pfosten { Breite, Höhe } mit dem Namen des Zeitalters der Stufe.
+	tierSign = { 6, 1.6 },
+	--- Abdeckplatte der Rückwand { Höhe, Überstand je Seite }.
+	wallCap = { 1, 0.6 },
+	--- Fahnen an der Rückwand (eine je Zeitalter, Leitfarbe) { Breite, Höhe, Abstand unter der Krone }. Sie hängen
+	--- über den Gängen und Rändern der obersten Stufe (dort stehen keine Eier davor).
+	banner = { 6, 11, 1.5 },
+	--- Grosses Schild über der Rückwand { Breite, Höhe, Dicke }, Abstand über der Krone, Stützen-Kante.
+	sign = { 46, 9, 1.2 },
+	signLift = 1.5,
+	signPost = 1.4,
+}
+
+---------------------------------------------------------------------------
+-- Eier auf der Tribüne
+---------------------------------------------------------------------------
+
+--[[
+	Jedes Ei (Config/Eggs.luau) ist ein Ensemble im Model "EggDisplay_<EggId>" (MeshSlot "EggDisplay", wird später
+	gegen ein fertiges Modell getauscht): runde Scheibe (Boden im Theme des Zeitalters der Stufe) mit tiefer
+	liegendem Rand in der Zweitfarbe des Eis (`accent`, wie ein Wasser-/Lava-/Blüten-Ring), 3 Würfel auf dem Rand
+	(Voxel-Deko), Nest (Mulde und Zweig-Ring), darin das Ei (Model "Egg_<EggId>", MeshSlot "Egg", Fx "Egg": schwebt
+	leicht und dreht sich auf dem Client). Muster je Art: Münzen-Ei 3 Tupfen, Fossil-Ei 2 Streifen und 1 Tupfen,
+	Spezial-Ei 1 Band und 2 Tupfen, Aura, Licht und Funkeln, goldener Ring um die Scheibe, goldener Rahmen mit Schild
+	"SPECIAL". Vorne an der Scheibe ein Preisschild (Name, Preis, Münze oder Fossil aus Teilen), vor dem Ei ein
+	Schloss "Locked".
+
+	Gesperrt / offen (pro Spieler, LobbyFxController): Teile mit den Attributen OpenColor / LockedColor wechseln die
+	Farbe (gesperrt: Ei fast schwarz, Scheibe, Rand und Nest gedimmt), Teile mit OpenHidden (Schloss) sind nur
+	gesperrt sichtbar, Teile mit LockedHidden (Aura) nur offen. Lichter und Partikel laufen nur offen. Der Server
+	baut den gesperrten Zustand (ohne Attribut `UnlockedEggs` ist alles gesperrt).
+
+	Masse in Anteilen des Scheiben-Durchmessers D (Map.eggs.disc je Stufe) oder in Studs × Massstab s
+	(s = D / Map.eggs.disc[1]).
 ]]
 Look.eggs = {
-	hover = 0.5,
-	reflectance = 0.25,
-	plinth = 0.8,
-	plate = 0.4,
-	ring = 0.12,
-	spot = 0.9,
-	glow = {
-		CoinPack1 = 0,
-		CoinPack2 = 0,
-		CoinPack3 = 0,
-		CoinPack4 = 1,
-		CoinPack5 = 2,
-		CoinPack6 = 2,
-		CoinPack7 = 2,
-		SmallPack = 0,
-		BigPack = 1,
-		MegaPack = 2,
+	--- Rand-Breite (× D) und wie tief der Rand unter der Scheiben-Oberkante liegt (Studs × s).
+	rim = 0.1,
+	rimDrop = 0.3,
+	--- Würfel auf dem Rand: Anzahl, Kante (× D).
+	rimBits = 3,
+	rimBit = 0.085,
+	--- Nest: Durchmesser aussen und innen (× D), Höhe des Zweig-Rings (× D), Mulde (Höhe in Studs × s), Zweige.
+	nest = { 0.64, 0.4, 0.17 },
+	bowl = 0.35,
+	twigs = 5,
+	--- Ei: Breite, Höhe (× D), Abstand über der Mulde (Studs × s), Glanz.
+	egg = { 0.46, 0.62 },
+	hover = 0.4,
+	reflectance = 0.15,
+	--- Tupfen (Durchmesser × D), Streifen/Band (Höhe × D).
+	spot = 0.12,
+	band = 0.05,
+	--- Gesperrt: Scheibe, Rand, Nest so viel Richtung Schwarz; Schale und Muster in `colors.lockedShell`.
+	lockedDim = 0.55,
+	--- Preisschild vorne auf der Scheibe { Breite, Höhe } (Studs × s), Neigung nach hinten (Grad), Symbol (Durchmesser × s).
+	price = { 5.2, 1.8 },
+	priceTilt = 28,
+	priceIcon = 1.4,
+	--- Schloss vor dem Ei: Körper { Breite, Höhe, Tiefe } (Studs × s), Bügel { Dicke, Höhe } (Studs × s).
+	lock = { 3, 2.2, 0.7 },
+	shackle = { 0.4, 1.3 },
+	--- Spezial-Ei: Rahmen-Pfosten (Kante, Studs × s), Abstand über dem Ei (Studs × s), Schild { Höhe } (Studs × s),
+	--- Aura (Faktor auf die Ei-Grösse), Licht { Reichweite, Helligkeit }.
+	special = { post = 0.8, above = 1.4, sign = 1.8, aura = 1.2, light = { 14, 1.2 } },
+	colors = {
+		nest = hex("#8A5A34"),
+		nestAlt = hex("#6E4628"),
+		bowl = hex("#4E321E"),
+		lockedShell = hex("#17151E"),
+		lockBody = hex("#2A1430"),
+		lockText = hex("#FF5C7A"),
+		shackle = hex("#9A9DAA"),
+		coin = hex("#FFC531"),
+		fossil = hex("#E8D8B0"),
+		priceText = hex("#FFE08A"),
+		specialText = hex("#3A2A00"),
 	},
 	promptName = "EggBuyPrompt",
 	action = "EggBuy",
@@ -195,31 +231,59 @@ Look.boards = {
 ---------------------------------------------------------------------------
 
 --[[
-	Zeitalter-Portal: Stufen-Sockel (zwei runde Stufen), Steinring aus Segmenten mit Innenkante, 8 Leuchtsteine
-	vorne und hinten, Schlussstein mit Juwel, Stützen. Strudel: "Plane" (Vertrag) + Rückseite + Innenscheibe,
-	3 Spiral-Arme (dreht der Client), heller Kern, Partikel mit Sog nach innen, Spot-Licht nach vorne.
-	Sperre (Attribut LockVisual, Client blendet bei NextAgeOpen aus): Energiebarriere (ForceField), 4 rote
-	Projektor-Knoten am Ring, rotes Schild auf der Steintafel. Gesperrt wird der Strudel gedimmt (Attribut LockDim).
+	Zeitalter-Portal (Polish 09.12.2026, Masse in Config/Map.luau `ring`): runder Sockel aus drei Stufen mit
+	Leucht-Ring, 3 gebogene Rippen (Stein, Metall-Bänder an jedem `bandEvery`-ten Gelenk, Leuchtsteine aussen und
+	innen auf jedem `runeEvery`-ten Stück), Fuss-Blöcke mit Sporn, Krone an der Spitze (Kragen, Kappe, Juwel,
+	Dorn). Kugel: "Plane" (Vertrag, Neon durchscheinend) mit Innenkugel und hellem Kern, 3 Spiral-Arme auf der
+	Oberfläche (Model SwirlArms, der Client dreht sie um die senkrechte Achse), Kugeln (LobbySwirl) kreisen
+	zwischen Kern und Hülle, unsichtbare Hülle "SwirlFx" mit Sog-Partikeln nach innen und Licht.
+	Sperre (Attribut LockVisual, Client blendet bei NextAgeOpen aus): rote Energie-Hülle (ForceField) um die Kugel,
+	3 rote Projektor-Knoten an den Rippen mit Strahl zur Hülle, Schild "Gesperrt" auf der niedrigen Steintafel vorne
+	am Sockel (verdeckt die Kugel nicht). Gesperrt wird die Kugel gedimmt (Attribut LockDim).
+	Farben: Theme-Schlüssel `portal` (Kugel) und `portalGlow` (Leuchtsteine), sonst colors.swirl / colors.rune.
 ]]
 Look.portal = {
-	daisLow = 38,
-	daisHigh = 32,
-	runeSize = { 2.6, 1.8, 0.5 },
-	runes = 8,
-	lipThickness = 1.2,
-	keystone = { 7, 6, 8 },
+	--- Rippen: Überlappung der Stücke an den Gelenken, Bänder, Leuchtsteine { Anteil Breite, Dicke, Anteil Länge }.
+	overlap = 1,
+	bandEvery = 2,
+	band = 0.7,
+	bandLength = 1.2,
+	runeEvery = 2,
+	runeSize = { 0.5, 0.3, 0.45 },
+	--- Fuss-Block { Breite, Höhe, Tiefe } auf der Platte, Sporn (Keil nach aussen) { Breite, Höhe, Länge }.
+	foot = { 6, 3, 6 },
+	spur = { 4.4, 4, 4 },
+	--- Leucht-Ring auf der Platte: Neon-Scheibe (Durchmesser) unter einer Steinscheibe (Durchmesser).
+	glowRing = { 46, 42 },
+	--- Krone an der Spitze: Kragen (Durchmesser, Höhe), Kappe, Juwel (Durchmesser), Dorn (Durchmesser, Länge).
+	crown = { collar = 6, collarHeight = 3, cap = 6.4, gem = 3.2, spike = 0.9, spikeLength = 3.5 },
+	--- Kugel: Innenkugel und Kern (Anteil des Kugel-Durchmessers), Sog-Hülle (Zugabe zum Durchmesser).
+	--- Innenkugel dunkler als die Hülle (Anteil Richtung colors.deep, kein Neon, halb durchsichtig): wirkt wie ein
+	--- Schlund, gibt Tiefe; der helle Kern scheint durch.
+	inner = 0.66,
+	innerDeep = 0.55,
+	innerTransparency = 0.45,
+	core = 0.3,
+	suckExtra = 12,
+	--- Spiral-Arme auf der Kugel: Anzahl, Stücke je Arm, Drehung über die ganze Höhe (Grad), Breite, Abstand zur Oberfläche.
 	arms = 3,
-	armSegments = 5,
-	armTurn = 200,
+	armSegments = 10,
+	armTurn = 300,
+	armWidth = 1.1,
+	armLift = 0.6,
+	--- Steintafel vorne auf dem Sockel (niedrig, verdeckt die Kugel nicht): Grösse und Lage (lokal z).
 	stele = { 12, 4.2, 1.2 },
-	steleZ = -12,
+	steleZ = -23,
+	--- Sperre: Projektor-Knoten innen an den Rippen { Breite, Höhe, Tiefe zur Kugel }, Strahl-Dicke.
+	lockNode = { 1.8, 1.8, 1 },
+	lockRay = 0.5,
 	colors = {
-		swirl = hex("#7A5CFF"),
-		swirlBack = hex("#3A3AD0"),
-		swirlInner = hex("#9AB8FF"),
+		swirl = hex("#3D8BFF"),
+		deep = hex("#0A1650"),
 		arm = hex("#CFF4FF"),
 		core = hex("#FFFFFF"),
 		rune = hex("#8AD8FF"),
+		band = hex("#C8803A"),
 	},
 }
 
@@ -231,7 +295,7 @@ Look.parkPortal = {
 	arms = 2,
 	armSegments = 3,
 	--- Wegweiser an der Durchgangs-Öffnung (Map-Rahmen x, z, Blick in Grad).
-	signpost = { -116, -18, -90 },
+	signpost = { -156, -18, -90 },
 }
 
 ---------------------------------------------------------------------------
@@ -256,40 +320,43 @@ Look.bench = { seat = 0.5, seatDepth = 2.2, back = 1.4, backThickness = 0.35, le
 -- Deko auf dem Platz
 ---------------------------------------------------------------------------
 
+--- Polish 09.12.2026: gleiche Deko wie vorher (8 Laternen, 11 Kübel, 4 Bänke), neu verteilt auf den Platz 320 × 210:
+--- Laternen an den Ecken des Muster-Felds, am Park-Durchgang und an der Ostseite, Bäume in den hinteren Ecken,
+--- Büsche am Spawn-Weg, an den Bankreihen und in der Park-Nische, Bänke links und rechts des Muster-Felds.
 Look.decor = {
 	--- Laternen { x, z }. Licht nur an jeder `lanternLightEvery`-ten (Handy).
 	lanterns = {
-		{ -34, -42 },
-		{ 34, -42 },
-		{ -34, 26 },
-		{ 34, 26 },
-		{ -116, -46 },
-		{ -116, 30 },
-		{ 116, 22 },
-		{ 64, -74 },
+		{ -54, -62 },
+		{ 54, -62 },
+		{ -54, 46 },
+		{ 54, 46 },
+		{ -152, -32 },
+		{ -152, 26 },
+		{ 152, 6 },
+		{ 104, 56 },
 	},
 	lanternHeight = 9,
 	lanternLightEvery = 2,
 	--- Pflanzkübel { x, z, Kantenlänge, "bush"/"tree" }.
 	planters = {
-		{ -86, 70, 4.5, "bush" },
-		{ 86, 70, 4.5, "bush" },
-		{ -114, -72, 6, "tree" },
-		{ 112, -72, 6, "tree" },
-		{ -114, 52, 4.5, "bush" },
-		{ -14, -48, 3.6, "bush" },
-		{ 14, -48, 3.6, "bush" },
-		{ -40, 42, 4.5, "bush" },
-		{ 40, 42, 4.5, "bush" },
-		{ -158, -20, 4, "bush" },
-		{ -158, 16, 4, "bush" },
+		{ -98, 80, 4.5, "bush" },
+		{ 98, 80, 4.5, "bush" },
+		{ -148, -94, 6, "tree" },
+		{ 148, -94, 6, "tree" },
+		{ 150, 28, 4.5, "bush" },
+		{ -14, -71, 3.6, "bush" },
+		{ 14, -71, 3.6, "bush" },
+		{ -42, 58, 4.5, "bush" },
+		{ 42, 58, 4.5, "bush" },
+		{ -198, -20, 4, "bush" },
+		{ -198, 16, 4, "bush" },
 	},
 	--- Bänke auf dem Platz { x, z, Blick in Grad (wie Map: 0 = Norden), Länge }.
 	benches = {
-		{ -46, -22, -90, 10 },
-		{ -46, 6, -90, 10 },
-		{ 42, 14, 90, 10 },
-		{ 42, -46, 90, 10 },
+		{ -60, -26, -90, 10 },
+		{ -60, 22, -90, 10 },
+		{ 60, 0, 90, 10 },
+		{ 60, 22, 90, 10 },
 	},
 }
 
@@ -332,14 +399,15 @@ Look.fuser = {
 	enabled = false: erst der Client schaltet ein (z. B. Fusion läuft).
 ]]
 Look.emitters = {
-	-- STUDIO-TEST: Sog-Wirkung (Kugel-Oberfläche, nach innen) auf der flachen Strudel-Fläche prüfen.
+	-- STUDIO-TEST: Sog-Wirkung prüfen: Teilchen entstehen auf der unsichtbaren Hülle "SwirlFx" (Kugel, Durchmesser
+	-- sphere + portal.suckExtra) und fliegen nach innen zur Portal-Kugel.
 	portalSuck = {
 		rate = 14,
 		lifetime = { 1.1, 1.6 },
 		speed = { 6, 9 },
 		size = { 0.6, 0.05 },
 		transparency = { 0.1, 0.9 },
-		colors = { hex("#CFF4FF"), hex("#B05CFF") },
+		colors = { hex("#CFF4FF"), hex("#3D8BFF") },
 		light = 1,
 		shape = "Sphere",
 		inOut = "Inward",
@@ -435,7 +503,8 @@ Look.fx = {
 	eggSpin = 0.6,
 	eggBob = 0.35,
 	eggPeriod = 3.2,
-	--- Strudel-Arme (Bogenmass je Sekunde): Zeitalter-Portal, Park-Portal.
+	--- Strudel-Arme (Bogenmass je Sekunde): Zeitalter-Portal (dreht um die senkrechte Achse, Attribut Axis = "Y"),
+	--- Park-Portal (dreht in der Portal-Fläche).
 	swirlSpeed = 1.4,
 	parkSwirlSpeed = 0.5,
 	--- Puls (Sekunden je halbe Welle) und Ziel-Transparenz.
@@ -467,8 +536,11 @@ Look.sounds = {
 ---------------------------------------------------------------------------
 
 Look.text = {
-	shopSign = "Dino-Eier-Shop",
-	vipSign = "VIP",
+	shopSign = "Dino-Eier",
+	--- Eier-Tribüne: Schild am Spezial-Ei, Schloss, Preis-Platzhalter (falls Config/Eggs keinen Preis liefert).
+	specialSign = "SPECIAL",
+	lockedSign = "Locked",
+	priceUnknown = "?",
 	battleTitle = "Kampfarena",
 	battleSub = "Kämpfe live ansehen",
 	battleDesk = "Kämpfen",

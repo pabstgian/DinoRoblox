@@ -43,6 +43,7 @@ local Stands = require(script.Parent.ArenaDetail.Stands)
 local Masts = require(script.Parent.ArenaDetail.Masts)
 local Board = require(script.Parent.ArenaDetail.Board)
 local Types = require(script.Parent.ArenaDetail.Types)
+local Decor = require(script.Parent.ArenaDetail.Decor)
 
 local ArenaLook =
 	require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("MapLook"):WaitForChild("Arena") :: ModuleScript) :: any
@@ -95,6 +96,9 @@ function Arena.build(rc: Contracts.RegionCtx)
 	end)
 	step(rc, "Board", function(ctx)
 		Board.build(K, ctx)
+	end)
+	step(rc, "Decor", function(ctx)
+		Decor.build(K, ctx)
 	end)
 	local ok, err = pcall(function()
 		local types = Types.build(K, rc.blocks)

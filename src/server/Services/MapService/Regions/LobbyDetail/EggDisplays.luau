@@ -1,0 +1,386 @@
+--!strict
+--[[
+	LobbyDetail/EggDisplays – die 28 Eier der Eier-Tribüne (09.12.2026). Gebaut von LobbyDetail/Stations (Station
+	EggShop), in jeder Zeitalter-Kopie gleich: Stufe k = Map.ages[k], je Stufe Platz 1..7 aus Config/Eggs.luau
+	(Vertrag der Spiellogik, nur gelesen: Name, Art, Farben, Preis, Währung). Fehlt Config/Eggs, stehen Platzhalter
+	mit gleichen Teilen da.
+
+	Je Ei ein Model "EggDisplay_<EggId>" (MeshSlot "EggDisplay", ModelStreamingMode Atomic, Fx "EggDisplay",
+	Attribute EggId, PackId, Age, EggSlot, EggKind) im Ordner "EggDisplays". Rahmen: Mitte der Scheibe auf der Stufe,
+	lokal -Z zur Bogen-Mitte (zum Platz). Teile:
+	  Scheibe      Rand "EggRim" (Zweitfarbe des Eis, tiefer), Scheibe "EggDisc" (Boden-Farbe des Zeitalters der
+	               Stufe), 3 Würfel "EggRimBit" auf dem Rand. Spezial-Ei: goldener Ring "EggGoldRing" darunter.
+	  Nest         Mulde "EggNestBowl", Zweig-Ring aus "EggTwig"
+	  Ei           Model "Egg_<EggId>" (MeshSlot "Egg", Fx "Egg", gleiche Attribute): Schale "EggShell" (Block mit
+	               SpecialMesh Sphere), Muster je Art (Münzen-Ei 3 Tupfen, Fossil-Ei 2 Streifen + 1 Tupfen, Spezial-Ei
+	               leuchtendes Band + 2 Tupfen + Aura "EggAura", Licht und Funkeln)
+	  Spezial-Ei   goldener Rahmen: 2 Pfosten "EggFramePost", Schild "EggSpecialSign" ("SPECIAL")
+	  Preis        Schild "EggPrice" vor der Scheibe (Name, Preis aus Config/Eggs, sonst "?"), daneben Münze oder
+	               Fossil aus 2 Teilen ("EggPriceIcon")
+	  Schloss      Schild "EggLock" ("Locked") vor dem Ei, Bügel aus 3 Teilen ("EggShackle")
+	  Kauf-Punkt   Marker "EggPrompt" (PackId, EggId) mit ProximityPrompt "EggBuyPrompt" (nur live, Attribute PackId,
+	               EggId, LobbyAction = "EggBuy")
+	Gesperrt / offen pro Spieler (LobbyFxController, Spieler-Attribut UnlockedEggs über Eggs.isUnlocked): Teile mit
+	OpenColor / LockedColor wechseln die Farbe, Teile mit OpenTransparency / LockedTransparency die Sichtbarkeit
+	(Schloss nur gesperrt, Aura nur offen), Lichter und Partikel nur offen. Der Server baut den gesperrten Zustand.
+	Masse: Config/Map.luau eggs und getLayout().tribune.slots, Aussehen: Config/MapLook/Lobby.luau eggs.
+	Python-Port: tools/mapview/detail_lobby.py (egg_displays).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Blocks = require(script.Parent.Parent.Parent.Blocks)
+local Contracts = require(script.Parent.Parent.Parent.Contracts)
+local Kit = require(script.Parent.Kit)
+
+local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
+
+local Look = Kit.Look
+local WHITE, BLACK = Kit.WHITE, Kit.BLACK
+local NEON = Kit.NEON
+local V3 = Vector3.new
+
+local EggDisplays = {}
+
+--- Arten je Platz, falls Config/Eggs fehlt (gleich wie Eggs.kindsPerTier).
+local KINDS = { "Coins", "Coins", "Coins", "Coins", "Fossils", "Fossils", "Special" }
+
+export type EggData = {
+	id: string,
+	age: string,
+	slot: number,
+	kind: string,
+	name: string,
+	color: Color3,
+	accent: Color3,
+	currency: string,
+	priceText: string,
+}
+
+local eggsModule: any = nil
+local function eggsConfig(): any
+	if eggsModule == nil then
+		local ok, result = pcall(function()
+			return require(ConfigFolder:WaitForChild("Eggs", 5) :: ModuleScript)
+		end)
+		eggsModule = if ok and type(result) == "table" then result else false
+		if not ok then
+			warn(`[Map] Config/Eggs fehlt, Eier-Tribüne mit Platzhaltern: {result}`)
+		end
+	end
+	return if eggsModule then eggsModule else nil
+end
+
+--- Preis kurz: 250, 5000, 30K, 1,5M.
+function EggDisplays.formatPrice(value: number): string
+	local function short(v: number, suffix: string): string
+		if v == math.floor(v) then
+			return string.format("%d%s", v, suffix)
+		end
+		return (string.gsub(string.format("%.1f%s", v, suffix), "%.", ","))
+	end
+	if value >= 1e6 then
+		return short(math.floor(value / 1e5) / 10, "M")
+	elseif value >= 1e4 then
+		return short(math.floor(value / 1e2) / 10, "K")
+	end
+	return string.format("%d", math.floor(value))
+end
+
+--- Daten eines Eis (Config/Eggs, sonst Platzhalter).
+function EggDisplays.data(age: string, slot: number, fallback: Color3, fallbackAccent: Color3): EggData
+	local id = `{age}_{slot}`
+	local info: any = nil
+	local mod = eggsConfig()
+	if mod and type(mod.get) == "function" then
+		local ok, result = pcall(mod.get, id)
+		if ok and type(result) == "table" then
+			info = result
+		end
+	end
+	local kind = if info and type(info.kind) == "string" then info.kind else (KINDS[slot] or "Coins")
+	local price = if info then info.price else nil
+	local currency = if info and type(info.currency) == "string" then info.currency elseif kind == "Coins" then "Coins" else "Fossils"
+	return {
+		id = id,
+		age = age,
+		slot = slot,
+		kind = kind,
+		name = if info and type(info.displayName) == "string" then info.displayName else id,
+		color = if info and typeof(info.color) == "Color3" then info.color else fallback,
+		accent = if info and typeof(info.accent) == "Color3" then info.accent else fallbackAccent,
+		currency = currency,
+		priceText = if type(price) == "number" then EggDisplays.formatPrice(price) else Look.text.priceUnknown,
+	}
+end
+
+--- Radius einer Ei-Ellipse (Breite w, Höhe h) in der Höhe y über der Mitte.
+local function eggRadius(w: number, h: number, y: number): number
+	return w / 2 * math.sqrt(math.max(0, 1 - (y / (h / 2)) ^ 2))
+end
+
+--- Farbe offen / gesperrt (gebaut wird gesperrt).
+local function lockColor(part: BasePart, open: Color3, locked: Color3)
+	part:SetAttribute("OpenColor", open)
+	part:SetAttribute("LockedColor", locked)
+	part.Color = locked
+end
+
+--- Sichtbarkeit offen / gesperrt (gebaut wird gesperrt).
+local function lockShow(part: BasePart, open: number, locked: number)
+	part:SetAttribute("OpenTransparency", open)
+	part:SetAttribute("LockedTransparency", locked)
+	part.Transparency = locked
+	for _, child in part:GetChildren() do
+		if child:IsA("SurfaceGui") then
+			child.Enabled = locked < 1
+		end
+	end
+end
+
+local function setEggAttributes(inst: Instance, d: EggData, tier: number)
+	inst:SetAttribute("EggId", d.id)
+	inst:SetAttribute("PackId", d.id)
+	inst:SetAttribute("Age", d.age)
+	inst:SetAttribute("EggSlot", d.slot)
+	inst:SetAttribute("EggKind", d.kind)
+	inst:SetAttribute("Tier", tier)
+end
+
+--- Ein Ei-Ensemble. `frame` = Mitte der Scheibe auf der Stufe (Rahmen der Region), lokal -Z zum Platz.
+local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance, frame: CFrame, s: any, tier: number, d: EggData, ground: Color3)
+	local cfg = rc.config
+	local eg = cfg.eggs
+	local le = Look.eggs
+	local lc = le.colors
+	local col = st.col
+	local model = Kit.model(folder, "EggDisplay_" .. d.id, "EggDisplay")
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	setEggAttributes(model, d, tier)
+	local c = Blocks.sub(rc.blocks, model, frame)
+	local D, k = s.disc, s.scale
+	local special = s.special
+	local dimK = le.lockedDim
+	local function dim(color: Color3): Color3
+		return color:Lerp(BLACK, dimK)
+	end
+	local plain = Enum.Material.SmoothPlastic
+	local h = eg.discHeight * k
+	local rimTop = h - le.rimDrop * k
+	local gold = col.gold
+	local frameW = eg.specialFrame
+
+	-- Scheibe (Spezial-Ei: goldener Ring darunter)
+	if special then
+		local ring = Kit.cylY(c, "EggGoldRing", 0, 0, rimTop * 0.75, 0, D + 2 * frameW, gold, Kit.solid(Blocks.material(Look.materials.metal), { shadow = false }))
+		lockColor(ring, gold, dim(gold))
+	end
+	local rim = Kit.cylY(c, "EggRim", 0, 0, rimTop, 0, D, d.accent, Kit.solid(plain, { shadow = false }))
+	lockColor(rim, d.accent, dim(d.accent))
+	local disc = Kit.cylY(c, "EggDisc", 0, 0, h, 0, D * (1 - 2 * le.rim), ground, Kit.solid(plain, { shadow = false }))
+	lockColor(disc, ground, dim(ground))
+	local bit = le.rimBit * D
+	local rb = D / 2 - le.rim * D / 2
+	for i = 1, le.rimBits do
+		local a = math.rad(-50 + (i - 1) * 85)
+		local bc = if i % 2 == 1 then d.accent:Lerp(WHITE, 0.35) else d.accent:Lerp(BLACK, 0.2)
+		local cube = Blocks.part(
+			c,
+			"EggRimBit",
+			CFrame.new(math.sin(a) * rb, rimTop + bit / 2, math.cos(a) * rb) * CFrame.Angles(0, a + 0.4, 0),
+			V3(bit, bit, bit),
+			bc,
+			Kit.deco(plain)
+		)
+		lockColor(cube, bc, dim(bc))
+	end
+
+	-- Nest: Mulde und Zweig-Ring
+	local nest = le.nest
+	local bowlH = le.bowl * k
+	local bowl = Kit.cylY(c, "EggNestBowl", 0, h, h + bowlH, 0, (nest[1] + nest[2]) / 2 * D, lc.bowl, Kit.deco(Enum.Material.Wood))
+	lockColor(bowl, lc.bowl, dim(lc.bowl))
+	local nTwig = math.max(3, math.floor(le.twigs))
+	local rTwig = (nest[1] + nest[2]) / 4 * D
+	local twigLen = 2 * (nest[1] / 2 * D) * math.sin(math.pi / nTwig) + 0.3 * k
+	local twigD = (nest[1] - nest[2]) / 2 * D
+	local twigH = nest[3] * D
+	for j = 1, nTwig do
+		local a = (j - 1) * 2 * math.pi / nTwig + 0.3
+		local tilt = if j % 2 == 0 then 0.18 else -0.12
+		local tc = if j % 2 == 0 then lc.nestAlt else lc.nest
+		local twig = Blocks.part(
+			c,
+			"EggTwig",
+			CFrame.Angles(0, a, 0) * CFrame.new(0, h + twigH / 2, rTwig) * CFrame.Angles(tilt, 0, 0),
+			V3(twigLen, twigH, twigD),
+			tc,
+			Kit.deco(Enum.Material.Wood)
+		)
+		lockColor(twig, tc, dim(tc))
+	end
+
+	-- Ei-Masse
+	local ew, eh = le.egg[1] * D, le.egg[2] * D
+	local cy = h + bowlH + le.hover * k + eh / 2
+	local top = cy + eh / 2
+
+	-- Spezial-Ei: goldener Rahmen mit Schild
+	if special then
+		local sp = le.special
+		local px = D / 2 + frameW / 2
+		local topY = top + sp.above * k
+		local pw = sp.post * k
+		for _, side in { -1, 1 } do
+			local post = Blocks.part(c, "EggFramePost", CFrame.new(side * px, topY / 2, 0), V3(pw, topY, pw), gold, Kit.deco(Blocks.material(Look.materials.metal)))
+			lockColor(post, gold, dim(gold))
+		end
+		local signH = sp.sign * k
+		local sign = Blocks.sign(
+			c,
+			"EggSpecialSign",
+			CFrame.new(0, topY + signH / 2, 0),
+			V3(2 * px + pw, signH, 0.5),
+			gold,
+			{ Kit.line(Look.text.specialSign, lc.specialText, nil, "LuckiestGuy") },
+			lc.specialText,
+			30
+		)
+		Kit.decoSign(sign)
+		lockColor(sign, gold, dim(gold))
+	end
+
+	-- Ei (schwebt und dreht sich auf dem Client, nur offen)
+	local eggModel = Kit.model(model, "Egg_" .. d.id, "Egg")
+	setEggAttributes(eggModel, d, tier)
+	local ectx = Blocks.sub(c, eggModel)
+	local shellLocked = lc.lockedShell
+	local patternLocked = shellLocked:Lerp(WHITE, 0.12)
+	local shell = Kit.ellipsoid(ectx, "EggShell", CFrame.new(0, cy, 0), V3(ew, eh, ew), d.color, Kit.deco(plain))
+	shell.Reflectance = le.reflectance
+	lockColor(shell, d.color, shellLocked)
+	local spotD = le.spot * D
+	local function spot(i: number, y: number)
+		local ang = tier * 1.3 + d.slot * 1.7 + (i - 1) * 2.1
+		local rr = eggRadius(ew, eh, y) - 0.1 * k
+		local part = Kit.ball(ectx, "EggSpot", V3(math.cos(ang) * rr, cy + y, math.sin(ang) * rr), spotD, d.accent, Kit.deco(plain))
+		lockColor(part, d.accent, patternLocked)
+	end
+	local function band(y: number, neon: boolean)
+		local bh = le.band * D
+		local part = Kit.cylY(ectx, "EggBand", 0, cy + y - bh / 2, cy + y + bh / 2, 0, 2 * eggRadius(ew, eh, y) + 0.12 * k, d.accent, Kit.deco(if neon then NEON else plain))
+		lockColor(part, d.accent, patternLocked)
+	end
+	if d.kind == "Special" then
+		band(0, true)
+		spot(1, -eh / 2 * 0.5)
+		spot(2, eh / 2 * 0.55)
+	elseif d.kind == "Fossils" then
+		band(-eh / 2 * 0.25, false)
+		band(eh / 2 * 0.3, false)
+		spot(1, eh / 2 * 0.65)
+	else
+		spot(1, -eh / 2 * 0.45)
+		spot(2, eh / 2 * 0.1)
+		spot(3, eh / 2 * 0.55)
+	end
+	if special then
+		local sp = le.special
+		local aura = Kit.ellipsoid(ectx, "EggAura", CFrame.new(0, cy, 0), V3(ew * sp.aura, eh * sp.aura, ew * sp.aura), d.color, Kit.deco(NEON))
+		lockShow(aura, 0.82, 1)
+		local light = Kit.light(shell, d.color, sp.light[1], sp.light[2])
+		light.Enabled = false
+		local emitter = Kit.emitter(shell, "eggSparkle")
+		if emitter then
+			emitter.Enabled = false
+		end
+	end
+	eggModel.WorldPivot = c.origin * CFrame.new(0, cy, 0)
+	Kit.fx(eggModel, "Egg", { Phase = tier * 1.3 + d.slot * 0.7, EggId = d.id })
+
+	-- Preisschild vor der Scheibe (leicht nach hinten geneigt), daneben Münze oder Fossil
+	local pw, ph = le.price[1] * k, le.price[2] * k
+	local tilt = math.rad(le.priceTilt)
+	local pz = -(s.footprint / 2 + 0.6 * k)
+	local signCf = CFrame.new(0, ph / 2 * math.cos(tilt) + 0.2, pz) * CFrame.Angles(tilt, 0, 0)
+	local priceSign = Blocks.sign(c, "EggPrice", signCf, V3(pw, ph, 0.25), col.screen, {
+		Kit.line(d.name, WHITE, 1, "FredokaOne"),
+		Kit.line(d.priceText, lc.priceText, 1.3, "LuckiestGuy"),
+	}, WHITE, 40)
+	Kit.decoSign(priceSign)
+	local iconD = le.priceIcon * k
+	local iconCf = signCf * CFrame.new(pw / 2 + iconD / 2 + 0.1, 0, 0)
+	local metal = Blocks.material(Look.materials.metal)
+	if d.currency == "Coins" then
+		Blocks.part(c, "EggPriceIcon", iconCf * CFrame.Angles(0, math.pi / 2, 0), V3(0.3, iconD, iconD), lc.coin, Kit.deco(metal, { shape = "Cylinder" }))
+		Blocks.part(c, "EggPriceIcon", iconCf * CFrame.Angles(0, math.pi / 2, 0), V3(0.4, iconD * 0.62, iconD * 0.62), lc.coin:Lerp(BLACK, 0.18), Kit.deco(metal, { shape = "Cylinder" }))
+	else
+		Blocks.part(c, "EggPriceIcon", iconCf * CFrame.Angles(0, math.pi / 2, 0), V3(0.3, iconD, iconD), lc.fossil, Kit.deco(Enum.Material.Slate, { shape = "Cylinder" }))
+		Kit.ball(c, "EggPriceIcon", (iconCf * CFrame.new(0, 0, -0.15)).Position, iconD * 0.5, lc.fossil:Lerp(BLACK, 0.35), Kit.deco(Enum.Material.Slate))
+	end
+
+	-- Schloss "Locked" vor dem Ei (nur gesperrt sichtbar)
+	local lk, sh = le.lock, le.shackle
+	local lw, lh, ld = lk[1] * k, lk[2] * k, lk[3] * k
+	local ly = cy - eh * 0.1
+	local lz = -(ew / 2 + ld / 2 + 0.15 * k)
+	local lockSign = Blocks.sign(c, "EggLock", CFrame.new(0, ly, lz), V3(lw, lh, ld), lc.lockBody, {
+		Kit.line(Look.text.lockedSign, lc.lockText, nil, "LuckiestGuy"),
+	}, lc.lockText, 40)
+	Kit.decoSign(lockSign)
+	lockShow(lockSign, 1, 0)
+	local st2, sh2 = sh[1] * k, sh[2] * k
+	local sx = lw / 2 - 0.55 * k
+	for _, side in { -1, 1 } do
+		local post = Blocks.part(c, "EggShackle", CFrame.new(side * sx, ly + lh / 2 + sh2 / 2, lz), V3(st2, sh2, st2), lc.shackle, Kit.deco(metal))
+		lockShow(post, 1, 0)
+	end
+	local bar = Blocks.part(c, "EggShackle", CFrame.new(0, ly + lh / 2 + sh2 + st2 / 2, lz), V3(2 * sx + st2, st2, st2), lc.shackle, Kit.deco(metal))
+	lockShow(bar, 1, 0)
+
+	-- Kauf-Punkt (bleibt stehen, während das Ei schwebt)
+	local marker = Blocks.marker(c, "EggPrompt", CFrame.new(0, 3, pz - 1.2 * k))
+	marker:SetAttribute("PackId", d.id)
+	marker:SetAttribute("EggId", d.id)
+	if rc.live then
+		-- STUDIO-TEST: Kauf-Prompts (8 Studs) der Nachbar-Eier und der Zonen-Prompt am Fuss stören sich nicht?
+		local promptCfg = table.clone(cfg.prompt)
+		promptCfg.maxActivationDistance = le.promptDistance
+		local prompt = Blocks.prompt(marker, d.name, le.actionText, promptCfg, le.promptName)
+		prompt:SetAttribute("PackId", d.id)
+		prompt:SetAttribute("EggId", d.id)
+		prompt:SetAttribute("LobbyAction", le.action)
+	end
+
+	model.WorldPivot = c.origin
+	Kit.fx(model, "EggDisplay", { EggId = d.id })
+end
+
+--- Alle Eier der Tribüne (Stufe k = Map.ages[k]) in den Ordner "EggDisplays" unter `parent`.
+function EggDisplays.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
+	local cfg = rc.config
+	local T = rc.layout.tribune
+	local folder = Instance.new("Folder")
+	folder.Name = "EggDisplays"
+	folder.Parent = parent
+	for k, row in T.slots do
+		local age = cfg.ages[k]
+		if age then
+			local theme = cfg.getTheme(age.id)
+			local ground = if theme and typeof(theme.ground) == "Color3" then theme.ground else st.col.plaza
+			for slot = 1, #cfg.eggs.cells do
+				local s = row[slot]
+				if s then
+					local d = EggDisplays.data(age.id, slot, st.col.stoneLight, st.col.accent)
+					local frame = CFrame.new(s.x, T.tiers[k].top, s.z) * CFrame.Angles(0, math.rad(s.face), 0)
+					local ok, err = pcall(buildOne, rc, st, folder, frame, s, k, d, ground)
+					if not ok then
+						warn(`[Map] {rc.age.id}: Ei {d.id} fehlgeschlagen: {err}`)
+					end
+				end
+			end
+		end
+	end
+end
+
+return EggDisplays

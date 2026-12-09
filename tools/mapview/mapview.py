@@ -1,4 +1,4 @@
-"""mapview.py - Bilder der neuen Map (Graubox Stufe A aus MapService) ohne Roblox Studio.
+"""mapview.py - Bilder der neuen Map (Stufe B, Ausbau aus MapService) ohne Roblox Studio.
 
 Aufruf (im Projektordner, Pillow-venv):
     "$TEMP/modelgen_tools/venv/Scripts/python.exe" -I -B tools/mapview/mapview.py              # alle Bilder nach build/mapview/
@@ -25,6 +25,7 @@ sys.path.insert(0, HERE)
 
 from PIL import Image, ImageDraw, ImageMath  # noqa: E402
 
+import detail_lobby  # noqa: E402
 import layout  # noqa: E402
 import mapcfg  # noqa: E402
 import scene as scene_mod  # noqa: E402
@@ -33,8 +34,9 @@ from geom import CF, Part  # noqa: E402
 from render import Camera, Renderer  # noqa: E402
 
 DEFAULT_OUT = os.path.join(ROOT, "build", "mapview")
-NOTE = ("Graubox (Stufe A) aus MapService, nachgebaut in Python. Schrift: Segoe UI Black statt LuckiestGuy, Arial Rounded "
-        "statt FredokaOne. Licht, Schatten und Dunst angenähert. Strudel-Kugeln stehen still (im Spiel kreisen sie).")
+NOTE = ("Stufe B (Ausbau) aus MapService, nachgebaut in Python. Material-Texturen nur als Farbe, Schrift: Segoe UI Black statt "
+        "LuckiestGuy, Arial Rounded statt FredokaOne. Licht, Schatten und Dunst angenähert, keine Partikel. Strudel und "
+        "Kugeln stehen still (im Spiel drehen und kreisen sie).")
 FOG_NEAR = (420.0, 3200.0, 0.38)
 FOG_WIDE = (1100.0, 4200.0, 0.32)
 INK = (20, 22, 30, 255)
@@ -57,7 +59,10 @@ class Ctx:
     def scene(self, age_id=None):
         age_id = age_id or self.cfg["ages"][0]["id"]
         if age_id not in self._scenes:
-            self._scenes[age_id] = scene_mod.build(self.data, age_id)
+            sc = scene_mod.build(self.data, age_id)
+            # Eier-Tribüne: Client-Sperre nachgestellt (Trias offen, Rest gesperrt)
+            detail_lobby.set_egg_state(sc.parts, detail_lobby.DEMO_UNLOCKED)
+            self._scenes[age_id] = sc
         return self._scenes[age_id]
 
 
@@ -66,6 +71,7 @@ class Ctx:
 # ---------------------------------------------------------------------------
 
 def render_parts(ctx, parts, cam, labels=None, fog=FOG_NEAR, shadows=True, sky=True, ui=None, ingame=True):
+    """Bild rendern. ingame=False (Übersichten): Namensschilder immer obenauf, ohne Verdeckung und Sichtweite."""
     r = Renderer(cam, ss=ctx.ss, fog=fog, shadows=shadows, sky=sky)
     for p in parts:
         r.add_part(p)
@@ -75,7 +81,7 @@ def render_parts(ctx, parts, cam, labels=None, fog=FOG_NEAR, shadows=True, sky=T
     r.draw_transparent()
     img = r.finish()
     if labels:
-        texts.draw_billboards(img, r, labels, ui=ui or (cam.w / 1600.0), ingame=ingame, depth=r.small_depth())
+        texts.draw_billboards(img, r, labels, ui=ui or (cam.w / 1600.0), ingame=ingame, depth=r.small_depth() if ingame else None)
     return img, r
 
 
@@ -258,7 +264,7 @@ def overview(ctx, age_id, fname, title_prefix="Übersicht"):
     W = ctx.w
     H = W
     s = W / 1600.0
-    cam = Camera((0, 960, 960), (0, -10, 45), fov=29, width=W, height=H)
+    cam = Camera((0, 1010, 1010), (0, -10, 60), fov=29, width=W, height=H)
     img, r = render_parts(ctx, sc.parts, cam, labels=sc.labels, fog=FOG_WIDE, ingame=False, ui=s * 0.62)
     A = sc.layout["arena"]
     inner = A["inner"]
@@ -266,7 +272,8 @@ def overview(ctx, age_id, fname, title_prefix="Übersicht"):
              f"Arena {inner['xMax'] - inner['xMin']:g} × {inner['zMax'] - inner['zMin']:g} · Mauer {sc.cfg['arena']['wallHeight']:g}",
              (255, 255, 255, 255))]
     tags_on(img, cam, tags, s)
-    footer(img, NOTE + " Namensschilder: alle Stationen eingeblendet (im Spiel Sichtweite 320 Studs).")
+    footer(img, NOTE + f" Namensschilder: alle Stationen obenauf eingeblendet (im Spiel verdeckt, Sichtweite "
+                       f"{sc.cfg['labels']['maxDistance']:g} Studs).")
     age = sc.age
     nxt = sc.zones["AgePortal"].get("targetAge") or "keins (letztes Zeitalter)"
     texts.title_bar(img, f"{title_prefix} {age['name']}",
@@ -289,7 +296,7 @@ def view_draufsicht(ctx):
     W = ctx.w
     s = W / 1600.0
     x_half = 300
-    z_top, z_bot = -175, 470
+    z_top, z_bot = -250, 500
     scale = W / (2 * x_half)
     H = int((z_bot - z_top) * scale)
     zc = (z_top + z_bot) / 2
@@ -310,7 +317,7 @@ def view_draufsicht(ctx):
     # Masse Platz
     dim_line(d, scr(pl["xMin"], T["zMin"] - 22), scr(pl["xMax"], T["zMin"] - 22), f"Platz {pl['xMax'] - pl['xMin']:g}", s, size=14)
     dim_line(d, scr(pl["xMax"] + 22, pl["zMin"]), scr(pl["xMax"] + 22, pl["zMax"]), f"{pl['zMax'] - pl['zMin']:g}", s, size=14, side=1)
-    dim_line(d, scr(T["xMin"], T["zMin"] - 8), scr(T["xMax"], T["zMin"] - 8), f"Tribüne {T['xMax'] - T['xMin']:g} × {T['zMax'] - T['zMin']:g}", s,
+    dim_line(d, scr(T["xMin"], T["zMin"] - 8), scr(T["xMax"], T["zMin"] - 8), f"Eier-Tribüne {num(T['xMax'] - T['xMin'], 0)} × {num(T['zMax'] - T['zMin'], 0)}", s,
              size=12)
     dim_line(d, scr(G["xMin"], G["z"] - 14), scr(G["xMax"], G["z"] - 14), "", s, size=12)
     outlined(d, scr(0, G["z"] - 22), f"Glaswand {G['xMax'] - G['xMin']:g} breit, {G['top']:g} hoch", 12 * s,
@@ -340,9 +347,9 @@ def view_draufsicht(ctx):
         d.ellipse([b0[0] - rr, b0[1] - rr, b0[0] + rr, b0[1] + rr], fill=WHITE, outline=INK)
     # Kästen je Station
     place = {
-        "Shop": (-205, -118, "right"), "Leaderboards": (-200, -95, "right"), "Park": (-205, 30, "right"),
-        "Trade": (-205, 70, "right"), "AgePortal": (-10, 32, "center"), "Lab": (205, -40, "left"),
-        "Battle": (150, 60, "left"), "VipLounge": (175, -150, "left"),
+        "Shop": (-215, -150, "right"), "Leaderboards": (-215, -100, "right"), "Park": (-215, -40, "right"),
+        "Trade": (-215, 120, "right"), "AgePortal": (60, 70, "left"), "Lab": (215, -40, "left"),
+        "Battle": (140, 118, "left"),
     }
     for key, (bx, bz, align) in place.items():
         z = sc.zones.get(key)
@@ -358,7 +365,7 @@ def view_draufsicht(ctx):
     tip = scr(sp[0] + lk[0] * 26, sp[2] + lk[2] * 26)
     d.line([a0, tip], fill=INK, width=int(7 * s))
     d.line([a0, tip], fill=WHITE, width=int(3 * s))
-    texts.callout(d, a0, scr(140, -105), "Spawn", f"({sp[0]:g}, {sp[2]:g}), Blick nach Süden", (240, 240, 245), scale=s * 0.85,
+    texts.callout(d, a0, scr(175, -135), "Spawn", f"({sp[0]:g}, {sp[2]:g}), Blick nach Süden", (240, 240, 245), scale=s * 0.85,
                   align="left")
     compass(d, W - 50 * s, 60 * s, s, north_angle=0)
     scale_bar(d, 24 * s, H - 24 * s, scale, s, step=50, count=2)
@@ -366,13 +373,15 @@ def view_draufsicht(ctx):
     lines = [
         (f"Masse in Studs (1 m = {num(m['studsPerMeter'])} Studs). Platz {m['plaza'][0]:g} × {m['plaza'][1]:g} mit abgeschrägten "
          f"Vorder-Ecken ({cfg['lobby']['plaza']['frontChamfer']:g}), Arena {m['arena'][0]:g} × {m['arena'][1]:g} (Achteck), "
-         f"Flächen-Verhältnis {num(m['ratio'], 2)} (Auftrag: mindestens 3).", None),
+         f"Flächen-Verhältnis Arena : Platz {num(m['ratio'], 2)} (nur Anzeige; die Regel \"mindestens 3\" fällt seit "
+         f"09.12.2026 weg).", None),
         (f"Arena abgesenkt: Sand y = {m['arenaFloor']:g}, Mauer {m['wall']:g} hoch ({num(m['wallMeters'])} m, Riesen-Dino 25 m = "
          f"{num(25 * m['studsPerMeter'])}), Krone {m['glassTop']:g} über dem Lobby-Boden = Oberkante Glaswand.", cfg["stationColors"]["Battle"]),
         (f"Farbige Linien: Weg vom Spawn zum Prompt jeder Station (Luftlinie, {cfg['scale']['walkSpeed']:g} Studs/s). "
-         "VIP-Loge über die Tribünen-Treppe (12 Stufen).", (240, 240, 245)),
-        ("Zeitalter-Portal: Ziel = nächstes Zeitalter, gesperrt bis zur Freigabe durch die Spiellogik (rote Barriere, "
-         "Schild \"Gesperrt\").", cfg["stationColors"]["AgePortal"]),
+         "Eier-Tribüne: 4 gebogene Stufen (Trias unten bis Eiszeit oben) mit je 7 Eiern, Treppen in 2 Gängen "
+         f"(je {cfg['lobby']['tribune']['rise']:g} Stufen à 1). Die VIP-Loge entfällt.", (240, 240, 245)),
+        ("Zeitalter-Portal: 3 gebogene Rippen mit schwebender Kugel. Ziel = nächstes Zeitalter, gesperrt bis zur Freigabe "
+         "durch die Spiellogik (rote Energie-Hülle, Schild \"Gesperrt\").", cfg["stationColors"]["AgePortal"]),
         ("Lexikon hat keine Station (HUD-Knopf). Berge ausgeblendet (sie stehen 450 bis 800 Studs vom Zentrum).", (200, 196, 190)),
     ]
     out = legend_below(img, lines, "Draufsicht · Legende", s, W)
@@ -381,13 +390,31 @@ def view_draufsicht(ctx):
     return save(ctx, out, "02_draufsicht.png")
 
 
-def persp(ctx, sc, pos, target, fov, title, sub, fname, extra_parts=(), tags=(), fog=FOG_NEAR, h_ratio=0.5625):
+def info_panel(img, lines, s):
+    """Werkzeug-Kasten oben rechts (nicht im Spiel): [(Text, Farbe)]."""
+    if not lines:
+        return
+    fs = texts.font("GothamBold", int(15 * s))
+    pad, row = 10 * s, 22 * s
+    w = max(fs.getlength(text) for text, _ in lines) + 2 * pad + 18 * s
+    h = 2 * pad + len(lines) * row
+    layer = Image.new("RGBA", (int(w), int(h)), (20, 22, 30, 205))
+    d = ImageDraw.Draw(layer)
+    for i, (text, col) in enumerate(lines):
+        y = pad + i * row
+        d.rectangle([pad, y + 4 * s, pad + 10 * s, y + 14 * s], fill=tuple(int(c) for c in col[:3]) + (255,))
+        d.text((pad + 18 * s, y), text, font=fs, fill=(255, 255, 255, 255))
+    img.paste(layer, (int(img.width - w - 14 * s), int(14 * s)), layer)
+
+
+def persp(ctx, sc, pos, target, fov, title, sub, fname, extra_parts=(), tags=(), fog=FOG_NEAR, h_ratio=0.5625, panel=None):
     W = ctx.w
     H = int(W * h_ratio)
     s = W / 1600.0
     cam = Camera(pos, target, fov=fov, width=W, height=H)
     img, r = render_parts(ctx, list(sc.parts) + list(extra_parts), cam, labels=sc.labels, fog=fog, ingame=True)
     tags_on(img, cam, tags, s)
+    info_panel(img, panel, s)
     footer(img)
     texts.title_bar(img, title, sub, scale=s)
     return save(ctx, img, fname)
@@ -436,6 +463,74 @@ def view_zurueck(ctx):
                  "05_arena_zurueck.png", extra_parts=figs, tags=tags, fog=(900.0, 4200.0, 0.3))
 
 
+def view_portal(ctx):
+    """10/11: Zeitalter-Portal nah, schräg vom Spawn aus: gesperrt (Standard) und offen (NextAgeOpen)."""
+    sc = ctx.scene()
+    st = next(d for d in sc.cfg["stations"] if d["id"] == "AgePortal")
+    px, pz = st["pos"]
+    sp = sc.marks["Spawn"]
+    ring = sc.cfg["ring"]
+    # Kamera zwischen Spawn und Portal, seitlich versetzt, leicht erhöht (Avatar auf der Spawn-Seite)
+    pos = (px - 34, 14, pz - 62)
+    target = (px + 2, ring["sphereY"] + 4, pz)
+    W = ctx.w
+    H = int(W * 0.5625)
+    s = W / 1600.0
+    cam = Camera(pos, target, fov=58, width=W, height=H)
+    ax, az = px + 13, pz - 30
+    figs = figure("avatar", ax, len(ring["base"]) * ring["baseStep"], az, sc.cfg["scale"]["avatarHeight"], face=180)
+    paths = []
+    for open_ in (False, True):
+        parts = []
+        for p in sc.parts:
+            if open_ and p.extra.get("lock"):
+                continue
+            if open_ and p.extra.get("dimmed"):
+                parts.append(p.__class__(**{**p.__dict__, "extra": {k: v for k, v in p.extra.items() if k != "dimmed"}}))
+                continue
+            parts.append(p)
+        img, _ = render_parts(ctx, parts + figs, cam, labels=sc.labels, fog=FOG_NEAR, ingame=True)
+        tags_on(img, cam, [((ax, len(ring["base"]) * ring["baseStep"] + sc.cfg["scale"]["avatarHeight"] + 2.5, az),
+                            f"Avatar {num(sc.cfg['scale']['avatarHeight'])} Studs", FIG_COLORS["avatar"] + (255,))], s)
+        footer(img, NOTE + (" Portal offen (Spieler-Attribut NextAgeOpen): Sperre ausgeblendet, Kugel voll." if open_ else
+                            " Portal gesperrt (Standard): rote Energie-Hülle, Projektor-Strahlen, Schild, Kugel gedimmt."))
+        state = "offen" if open_ else "gesperrt"
+        texts.title_bar(img, f"Zeitalter-Portal ({state})",
+                        f"3 Rippen, Spitze {ring['apex']:g} hoch, Kugel {ring['sphere']:g} (Mitte {ring['sphereY']:g}), Sockel "
+                        f"{ring['base'][0]:g} · Blick schräg vom Spawn ({sp[0]:g}, {sp[2]:g})", scale=s)
+        paths.append(save(ctx, img, f"{10 + int(open_)}_portal_{state}.png"))
+    return paths
+
+
+def view_eier(ctx):
+    """12/13: Eier-Tribüne vom Platz (Trias offen, Rest gesperrt) und nah (Spezial-Ei offen, Nachbar-Ei gesperrt)."""
+    sc = ctx.scene()
+    cfg = sc.cfg
+    T = sc.layout["tribune"]
+    eg = cfg["eggs"]
+    panel = []
+    for k in range(len(T["tiers"]) - 1, -1, -1):
+        tier = T["tiers"][k]
+        age = cfg["ages"][k]
+        panel.append((f"Stufe {k + 1} {age['name']}: Scheibe Ø {num(tier['disc'])} (Spezial {num(tier['disc'] * eg['specialScale'])}), "
+                      f"Höhe {num(tier['top'])}", detail_lobby.age_color(sc, age["id"])))
+    detail_lobby.set_egg_state(sc.parts, detail_lobby.DEMO_UNLOCKED)
+    n_eggs = sum(len(row) for row in T["slots"])
+    persp(ctx, sc, (0, 34, -24), (0, 17, -170), 64, "Eier-Tribüne vom Platz",
+          f"{len(T['tiers'])} Stufen, {n_eggs} Eier · Trias offen, Jura bis Eiszeit gesperrt (Locked) · Kauf-Punkt je Ei",
+          "12_eier_tribuene.png", panel=panel)
+    # Nah: Spezial-Ei der Trias offen, Nachbar-Eier rechts gesperrt (Beispiel-Zustand)
+    near_open = {"Trias_1", "Trias_2", "Trias_3", "Trias_7"}
+    detail_lobby.set_egg_state(sc.parts, near_open)
+    s7, s4 = T["slots"][0][7], T["slots"][0][4]
+    top = T["tiers"][0]["top"]
+    target = ((s7["x"] + s4["x"]) / 2, top + 4.5, (s7["z"] + s4["z"]) / 2)
+    persp(ctx, sc, (target[0] - 3, top + 9, target[2] + 24), target, 58, "Eier nah: Spezial-Ei und gesperrtes Ei",
+          "Trias-Spezial-Ei offen (Goldrahmen, SPECIAL, Aura) · Trias_4 gesperrt (dunkel, Locked) · dahinter Jura gesperrt",
+          "13_eier_nah.png")
+    detail_lobby.set_egg_state(sc.parts, detail_lobby.DEMO_UNLOCKED)
+
+
 def age_view(index):
     def fn(ctx):
         age = ctx.cfg["ages"][index]
@@ -450,6 +545,8 @@ VIEWS = {
     "spawn": view_spawn,
     "baenke": view_baenke,
     "zurueck": view_zurueck,
+    "portal": view_portal,
+    "eier": view_eier,
     "trias": age_view(0),
     "jura": age_view(1),
     "kreide": age_view(2),

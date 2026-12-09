@@ -6,8 +6,9 @@
 	  Ground     Pflaster mit Platten-Rand, Wegen und Spawn-Medaillon, Park-Nische, Muster-Feld unter dem Portal
 	             (LobbyDetail/Plaza)
 	  Walls      niedrige Steinmauer mit Abdeckplatte und Pfeilern, unsichtbare Kartengrenze (Plaza.walls)
-	  Tribune    Stein-Stufen mit Holzbänken, Mitteltreppe mit Geländer, Seitenwände, Dach mit Stützen, Schild,
-	             Lampen, Fahnen (LobbyDetail/Tribune)
+	  Tribune    Eier-Tribüne: 4 gebogene Stufen (Trias unten bis Eiszeit oben) mit Zierband in der Leitfarbe,
+	             Treppen in 2 Gängen, Brüstungen mit Stufen-Schild, Rückwand mit Fahnen, Schild "Dino-Eier"
+	             (LobbyDetail/Tribune). Die 28 Eier baut die Station EggShop (LobbyDetail/EggDisplays).
 	  Glass      Glaswand mit Metallrahmen und Eck-Pfeilern mit Lampen (LobbyDetail/Glass)
 	  Benches    Zuschauerbänke vor der Glaswand (Glass.benches)
 	  Decor      Laternen, Pflanzkübel, Bänke auf dem Platz (Plaza.decor)
@@ -15,8 +16,8 @@
 	Die Fusions-Maschine baut Regions/Fuser, die Arena Regions/Arena.
 
 	Verträge (unverändert): LobbySpawn, Zonen (Tag LobbyZone, ZonePrompt), Tafeln (LobbyBoard/BoardId), Portal
-	(Plane/LobbySwirl, Prompt LobbyAction AgeTravel, Attribut TargetAge, Sperre LockVisual), VIP-Marker und Prompts.
-	Neu: Kauf-Prompt je Ei ("EggBuyPrompt", LobbyAction = "EggBuy", PackId), Effekte über Tag "LobbyFx"
+	(Plane/LobbySwirl, Prompt LobbyAction AgeTravel, Attribut TargetAge, Sperre LockVisual). Die VIP-Loge entfällt (09.12.2026).
+	Neu: Kauf-Prompt je Ei ("EggBuyPrompt", LobbyAction = "EggBuy", PackId = EggId), Effekte über Tag "LobbyFx"
 	(LobbyFxController). Masse: Config/Map.luau, Aussehen: Config/MapLook/Lobby.luau. Lage: Map.getLayout().
 	Python-Port: tools/mapview/detail_lobby.py (build_lobby). Bei Änderungen dort nachziehen.
 ]]

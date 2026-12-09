@@ -1,6 +1,7 @@
 --!strict
 --[[
-	Regions/Fuser – Fusions-Maschine rechts auf dem Platz, Stufe B (Ausbau, 08.12.2026).
+	Regions/Fuser – Fusions-Maschine in der Nordost-Ecke des Platzes, Stufe B (Ausbau, 08.12.2026; seit dem
+	Map-Polish 09.12.2026 in der Ecke rechts neben der Tribüne, schräg zur Platz-Mitte gedreht, face = 120).
 
 	Vertrag: Zonen-Model "Lab" (Zone = "Lab", Kind = "Lab") wie das alte DNA-Labor, damit MenuController und
 	LobbyController ohne Änderung das Fusions-Menü öffnen. Anzeigename "Fusions-Maschine" (Config/Map.luau
