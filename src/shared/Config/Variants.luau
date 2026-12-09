@@ -10,12 +10,16 @@
 
 	Felder:
 	- id            None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow
-	- displayName   Anzeigename auf Deutsch/Englisch wie im Spiel
+	- displayName   Anzeigename auf Deutsch/Englisch wie im Spiel (Diamond heisst im Spiel "Shiny")
 	- order         0 = keine, 1 = häufigste, 6 = seltenste
 	- oneIn         Chance "1 zu N" (OFFEN, Standard laut Prompt); nil bei None
 	- color         Hauptfarbe für UI/Effekte
 	- description   Aussehen / Material-Effekt (für Modell- und Effekt-Agenten)
 	- unaffectedByLuck  immer true (Hinweis für Server/UI)
+
+	Reihenfolge ab 09.12.2026 (häufig → selten): Gold, Shiny (Diamond), Rainbow, Shadow, Neon, Galaxy.
+	Die Chancen-Plätze (10, 30, 100, 400, 1500, 6000) gelten pro Rang; Boni laufen mit (Economy, Balance, Companions, Leaderboards).
+	Die id bleibt "Diamond", damit gespeicherte Profile gültig bleiben. Nur der Anzeigename ändert sich.
 ]]
 
 export type VariantId = "None" | "Gold" | "Diamond" | "Shadow" | "Neon" | "Galaxy" | "Rainbow"
@@ -51,9 +55,9 @@ local list: { VariantDef } = {
 	},
 	{
 		id = "Diamond",
-		displayName = "Diamond",
+		displayName = "Shiny",
 		order = 2,
-		oneIn = 30, -- fast-paced 07.12.2026: vorher 100
+		oneIn = 30, -- Rang 2 (Name Shiny ab 09.12.2026, id bleibt Diamond)
 		color = Color3.fromRGB(150, 230, 255),
 		description = "Funkelnd, leicht durchsichtig.",
 		unaffectedByLuck = true,
@@ -61,8 +65,8 @@ local list: { VariantDef } = {
 	{
 		id = "Shadow",
 		displayName = "Shadow",
-		order = 3,
-		oneIn = 100, -- fast-paced 07.12.2026: vorher 400
+		order = 4,
+		oneIn = 400, -- Rang 4 ab 09.12.2026: vorher 100
 		color = Color3.fromRGB(45, 35, 60),
 		description = "Schwarz mit Rauch.",
 		unaffectedByLuck = true,
@@ -70,8 +74,8 @@ local list: { VariantDef } = {
 	{
 		id = "Neon",
 		displayName = "Neon",
-		order = 4,
-		oneIn = 400, -- fast-paced 07.12.2026: vorher 1'500
+		order = 5,
+		oneIn = 1500, -- Rang 5 ab 09.12.2026: vorher 400
 		color = Color3.fromRGB(0, 255, 170),
 		description = "Pulsierende Leuchtlinien.",
 		unaffectedByLuck = true,
@@ -79,8 +83,8 @@ local list: { VariantDef } = {
 	{
 		id = "Galaxy",
 		displayName = "Galaxy",
-		order = 5,
-		oneIn = 1500, -- fast-paced 07.12.2026: vorher 6'000
+		order = 6,
+		oneIn = 6000, -- Rang 6 (seltenste) ab 09.12.2026: vorher 1'500
 		color = Color3.fromRGB(110, 75, 230),
 		description = "Sterne im Körper.",
 		unaffectedByLuck = true,
@@ -88,8 +92,8 @@ local list: { VariantDef } = {
 	{
 		id = "Rainbow",
 		displayName = "Rainbow",
-		order = 6,
-		oneIn = 6000, -- fast-paced 07.12.2026: vorher 25'000
+		order = 3,
+		oneIn = 100, -- Rang 3 ab 09.12.2026: vorher 6'000
 		color = Color3.fromRGB(255, 255, 255), -- Anzeige als ständiger Farbwechsel
 		description = "Ständiger Farbwechsel.",
 		unaffectedByLuck = true,
@@ -110,7 +114,7 @@ Variants.byId = byId
 Variants.affectedByLuck = false
 
 --- Reihenfolge der Varianten von selten nach häufig (für den Wurf und die Anzeige).
-Variants.rollOrder = { "Rainbow", "Galaxy", "Neon", "Shadow", "Diamond", "Gold" }
+Variants.rollOrder = { "Galaxy", "Neon", "Shadow", "Rainbow", "Diamond", "Gold" }
 
 function Variants.get(id: string): VariantDef?
 	return byId[id]

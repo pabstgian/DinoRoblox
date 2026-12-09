@@ -457,9 +457,8 @@ in `Config/Map.luau`, alle neuen Aussehens-Werte stehen in `Config/MapLook/Lobby
   z -105). Tiefen 28 / 34 / 40 / 47, Höhe je Stufe 10 / 12 / 14 / 16 (`rise` als Liste; oben y 10, 22, 36, 52).
   Hinterkante 310 (z -288), dort 382 breit. Je Stufe 16 Bogen-Stücke (`segments`) mit versetzter Vorderkante und
   Deckplatte mit Überstand, Felsbrocken an der Kante. Unten Trias, dann Jura, Kreide, Eiszeit (`Map.ages`).
-- Die Felswand dahinter und daneben ist Terrain: Bergmassiv `Land.massif` (Höhenfeld mit Pyramiden-Hauptgipfel,
-  Säulen-Wände aus FillCylinder/FillBall/FillBlock mit Terrassen dahinter, Findlinge an den Seiten, 2 Wasserfälle
-  links und rechts plus 3 schmale Fälle über die Terrassen, Bäume auf Absätzen), gebaut von
+- Die Felswand dahinter und daneben ist Terrain: Bergmassiv `Land.massif` (Höhenfeld mit Flügeln, Plateau,
+  Felsbändern per FillBlock, 2 Wasserfälle links und rechts, Bäume auf Absätzen), gebaut von
   `Regions/LandDetail/Massif.luau` im Backdrop (gleiche Rechnung wie `tools/mapview/massif.py`).
 - Begehbar über 2 Gänge (±8,8°) mit Treppen je Stufe: so viele Tritte wie die Stufe hoch ist (je 1 hoch,
   `stepDepth` 2 tief), 16 breit (`stairWidth`). Links und rechts jeder Treppe eine Felsrippe (Sockel + Keil),
@@ -569,13 +568,11 @@ Sperr-Teile mit `LockVisual`. VIP-Marker und Prompts `VipEnter` / `VipExit` entf
   der Zonen-Prompt rund 13 entfernt.
 - Eier-Tribüne: Treppen mit Standard-Charakter begehbar (Tritt 1 hoch, 2 tief)? Felsrippen nicht besteigbar?
   Seitliche Grenze dicht genug? Sieht man vom Platz alle 4 Stufen und das Spezial-Ei in der Grotte?
-- Massiv (Design B, Neubau nach Referenzbild 09.12.2026): Hauptgipfel 480 als Pyramide hinter der Tribünen-Achse
-  (`massif.peaks` mit Seiten und Drehung, `pyramid`), Nebengipfel 55-65 %, aussen Kuppen; Felswand hinter der
-  Tribüne aus runden Säulen verschiedener Breite und Höhe (Krone etwa 100, `strata.pillars`), zwei Terrassen-Wände
-  dahinter (Kronen etwa 132 und 170, `strata.rings`) mit schmalen Fällen (`falls.terrace`); neben dem Platz
-  Findlinge in dunklerem Grau-Braun (`massif.boulders`, Rolle `boulder`). Wirken die Säulen in Roblox (Voxel 4)
-  rund und geschlossen? Gipfel-Kappe Trias sandig (Salt), sonst Schnee. Fälle über die Terrassen sauber an der
-  Kerbe?
+- Massiv (Design B, Landschafts-Polish 09.12.2026): ruhiges Höhenfeld (wenig Rauschen, Raster geglättet
+  `massif.smooth`, Material je Zelle), gestaffelte Gipfel (Hauptgipfel 400 hinten Mitte), im Kessel um die Tribüne
+  keine Gipfel (`massif.basin`), Felsbänder durchgehend (Absatz je Wand und Band, kein Zufalls-Versatz, keine
+  Überhänge), unter den Bändern bleibt das Gelände am Fuss der Wand. In Roblox ist das Terrain weicher als die
+  Dreiecke der Vorschau.
 - Massiv (Design B): `Massif.selfTest(M)` gegen die Sollwerte im Kopf von `LandDetail/Massif.luau`; Dauer von
   ReadVoxels/WriteVoxels beim Start (4 Kopien); passt das Terrain an Stufen-Seiten und Grotte ohne Lücke?
 - Fertige Ei-Modelle: nach dem Import unter `ServerStorage/MapModels/Eggs` Grösse, Blickrichtung und Farbe
@@ -599,7 +596,7 @@ neuen Werte in `Config/MapLook/Land.luau`.
 | `Regions/LandDetail/Terrain.luau` | `Workspace.Terrain`: FillBlock/FillBall/FillCylinder/FillWedge, `SetMaterialColor` |
 | `Regions/LandDetail/Mountains.luau` | Gipfel-Würfel mit Schneekappe, Kreide-Vulkane (Neon, PointLight, Rauch) |
 | `Regions/LandDetail/Trees.luau` | Baum-Vorlagen (9 Arten × 5 Grössen × 3 Detail-Stufen), Klone, Ausdünnen, Büsche, `buildAt` (ein Baum an Ort) |
-| `Regions/LandDetail/Massif.luau` | Design B: Bergmassiv hinter der Eier-Tribüne (Höhenfeld per ReadVoxels/WriteVoxels in Blöcken, Säulen-Wände und Findlinge per FillCylinder/FillBall/FillBlock, Bäume, Fälle), `selfTest` |
+| `Regions/LandDetail/Massif.luau` | Design B: Bergmassiv hinter der Eier-Tribüne (Höhenfeld per ReadVoxels/WriteVoxels in Blöcken, Felsbänder per FillBlock, Bäume, Fälle), `selfTest` |
 | `tools/mapview/massif.py` | Python-Rechnung des Massivs (gleiches Höhenfeld, gleicher Zufall `hash01`) |
 | `src/client/Controllers/AgeAtmosphereController.luau` | Licht und Stimmung des Zeitalters, in dem der Spieler steht |
 | `tools/mapview/detail_land.py` | Python-Nachbau (gleiche Zufallsfolge), Zählung und Prüfung (`python -I -B detail_land.py`) |

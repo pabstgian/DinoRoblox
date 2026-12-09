@@ -413,8 +413,9 @@ local function ownsPass(player: Player, key: string): boolean
 	-- Welle E 08.12.2026: Gratis-Zeit-Boost "Boost_AutoOpen" (Spielzeit 30 Min.) wirkt wie der Pass. Direkt aus dem
 	-- Spielstand gelesen (nicht über den 30-s-Cache), damit der Ablauf sofort greift (autoLoop stoppt dann).
 	-- STUDIO-TEST: Spielzeit-Belohnung 30 Min. holen, Auto Open starten, nach Ablauf stoppt es mit autoStoppedPass.
-	if key == "AutoOpen" and PlaytimeRewards and type(PlaytimeRewards.boostPotionPrefix) == "string" then
-		local okExpiry, expiry = pcall(PlayerData.getPotionExpiry, player, PlaytimeRewards.boostPotionPrefix .. "AutoOpen")
+	-- Welle F 09.12.2026: "TripleOpen" wirkt als Zeit-Boost genauso (Spielzeit-Belohnung 30 Min.)
+	if (key == "AutoOpen" or key == "TripleOpen") and PlaytimeRewards and type(PlaytimeRewards.boostPotionPrefix) == "string" then
+		local okExpiry, expiry = pcall(PlayerData.getPotionExpiry, player, PlaytimeRewards.boostPotionPrefix .. key)
 		if okExpiry and finite(expiry, 0) > os.time() then
 			return true
 		end
@@ -500,7 +501,7 @@ end
 --- fast-paced 07.12.2026: Kennung des Boost-Zustands für die State-Nachricht (Beginn/Ablauf erkennen).
 local function boostSignature(player: Player): string
 	-- Welle E 08.12.2026: AutoOpen-Boost dazu (Spielzeit-Belohnung 30 Min.)
-	return `{getBoostExpiry(player, "FastOpen")}|{getBoostExpiry(player, "Luck2x")}|{getBoostExpiry(player, "AutoOpen")}|{isBoostActive(player, "FastOpen")}|{isBoostActive(player, "Luck2x")}|{isBoostActive(player, "AutoOpen")}`
+	return `{getBoostExpiry(player, "FastOpen")}|{getBoostExpiry(player, "Luck2x")}|{getBoostExpiry(player, "AutoOpen")}|{isBoostActive(player, "FastOpen")}|{isBoostActive(player, "Luck2x")}|{isBoostActive(player, "AutoOpen")}|{getBoostExpiry(player, "TripleOpen")}|{isBoostActive(player, "TripleOpen")}`
 end
 
 --- Begleiter-Glück (CompanionService, Agent 21). Standard 0. Kann warten.

@@ -8,7 +8,7 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Wert | Standard | Datei |
 |---|---|---|
 | Seltenheits-Chancen | Rest / 1 zu 5 / 20 / 50 / 5'000 / 3 Mio. / 150 Mio. (fast-paced 07.12.2026, vorher 2 / 10 / 100 / 5'000 / 300'000 / 300 Mio. / 3 Mrd. vom 06.12.2026; docs/balancing.md 15) | `Rarities.luau` (`oneIn`) |
-| Varianten-Chancen | Gold 10, Diamond 30, Shadow 100, Neon 400, Galaxy 1'500, Rainbow 6'000 (fast-paced 07.12.2026, vorher 25 / 100 / 400 / 1'500 / 6'000 / 25'000) | `Variants.luau` (`oneIn`) |
+| Varianten-Chancen | Gold 10, Shiny (id Diamond) 30, Rainbow 100, Shadow 400, Neon 1'500, Galaxy 6'000 (Reihenfolge 09.12.2026; vorher Gold 10 / Diamond 30 / Shadow 100 / Neon 400 / Galaxy 1'500 / Rainbow 6'000) | `Variants.luau` (`oneIn`) |
 | Fusionskosten | nach Seltenheit des selteneren Elternteils: Gewöhnlich 25, Ungewöhnlich 50, Selten 100, Episch 200, Legendär 400, Mythisch 1'000, Secret 2'500 (fast-paced 07.12.2026, vorher fest 250); Event-Faktor `Lab.costMultiplier` 1 | `Economy.luau` (`fusionCostByRarity`, `getFusionCost`), `Lab.luau` (`getCost`) |
 | Name der Zweitwährung | "Fossilien" | `Economy.luau` (`currency`) |
 | XP pro Kampf | 120 pro Sieg, 40 pro Niederlage (je Team-Dino) | `Economy.luau` (`xpPerWin`, `xpPerLoss`) |
@@ -301,7 +301,7 @@ Die ausgerüsteten Dinos heissen „Pets“ (vorher Begleiter) und geben nur Mü
 | Begleiter-Glück | Common 1 … Secret 500, × Variante, Deckel 1'000 | entfällt (alle 0, `compute` ignoriert es) | `Luck.luau` (`companionLuck`, `maxCompanionLuck` 0), `Companions.luau` (`maxLuckBonus` 0) |
 | Pet-Münzen pro Sekunde (Level 1) | – | Gewöhnlich 0,5 / Ungewöhnlich 1 / Selten 2,5 / Episch 6 / Legendär 25 / Mythisch 250 / Secret 2'500 | `Economy.luau` (`coins.petIncome.baseByRarity`) |
 | Level-Faktor | – | +2 % je Level, höchstens ×25 | `petIncome.perLevel`, `maxLevelFactor` |
-| Varianten-Faktor | – | Gold 1,5 / Diamond 2 / Shadow 3 / Neon 5 / Galaxy 8 / Rainbow 12 | `petIncome.variantMultiplier` |
+| Varianten-Faktor | – | Gold 1,5 / Shiny (Diamond) 2 / Rainbow 3 / Shadow 5 / Neon 8 / Galaxy 12 | `petIncome.variantMultiplier` |
 | Hybrid-Faktor | – | ×2 | `petIncome.hybridMultiplier` |
 | Gutschrift | – | alle 5 s, höchstens 15 s auf einmal, Summe höchstens 10 Mio./s, nur nicht AFK | `petIncome.tickSeconds`, `maxElapsedSeconds`, `maxPerSecond` |
 | Offline | – | ~~nichts (`offlineCap` 0)~~ Welle D (Designer-Entscheid 08.12.2026): Rate × min(Offline-Zeit, 1 Std.), Abschnitt „Welle D“ | `petIncome.offline*` |

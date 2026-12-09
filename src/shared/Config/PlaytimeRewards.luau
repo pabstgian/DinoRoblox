@@ -27,7 +27,7 @@
 	              (Data.addPotionTime). Läuft schon einer, verlängert sich die Zeit.
 	- "Currency"  `amount` Zweitwährung (Fossilien).
 	- "Boost"     Gratis-Gamepass AUF ZEIT: wirkt `seconds` lang wie der Gamepass `passKey`
-	              ("Luck2x", "FastOpen" oder "AutoOpen", Schlüssel aus Monetization.luau). Kein echter Besitz:
+	              ("Luck2x", "FastOpen", "AutoOpen" oder "TripleOpen", Schlüssel aus Monetization.luau). Kein echter Besitz:
 	              gespeichert als Trank-Eintrag `boostPotionPrefix .. passKey` (profile.potions, expiresAt).
 	- "SessionPass" Welle E: zufälliger Gamepass aus `sessionPass.pool`, den der Spieler NICHT besitzt. Gilt bis
 	              zum Verlassen des Servers (MonetizationService, nur im Arbeitsspeicher, nie gespeichert, nicht
@@ -67,7 +67,7 @@ PlaytimeRewards.rewards = {
 	{ minutes = 15, kind = "Currency", amount = 50, label = "50 Fossilien" },
 	{ minutes = 20, kind = "Coins", amount = 7500, petSeconds = 300, label = "Mehr Münzen" },
 	{ minutes = 25, kind = "Potion", potionId = "LuckPotion", seconds = 10 * 60, label = "Glückstrank (10 Min.)" },
-	{ minutes = 30, kind = "Boost", passKey = "AutoOpen", seconds = 30 * 60, label = "Auto Open gratis (30 Min.)" },
+	{ minutes = 30, kind = "Boost", passKey = "TripleOpen", seconds = 30 * 60, label = "Triple Open gratis (30 Min.)" },
 	{ minutes = 60, kind = "SessionPass", big = true, label = "Zufälliger Gamepass (bis du den Server verlässt)" },
 } :: { Reward }
 
@@ -131,7 +131,8 @@ PlaytimeRewards.boostPotionPrefix = "Boost_"
 
 --- Gamepass-Schlüssel, die als Zeit-Boost erlaubt sind.
 --- Welle E 08.12.2026: "AutoOpen" dazu (Auto Open 30 Min. gratis, DrawService wertet den Eintrag wie den Pass).
-PlaytimeRewards.allowedBoostPasses = { "Luck2x", "FastOpen", "AutoOpen" }
+--- Welle F 09.12.2026: "TripleOpen" dazu (Triple Open 30 Min. gratis, 3 Eier auf einmal).
+PlaytimeRewards.allowedBoostPasses = { "Luck2x", "FastOpen", "AutoOpen", "TripleOpen" }
 
 --- Höchstens so viele Einträge im Abhol-Fach (Schutz; volle Fächer nehmen nichts mehr an, ältere bleiben).
 PlaytimeRewards.mailboxMax = 50

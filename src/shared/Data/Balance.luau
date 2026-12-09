@@ -100,7 +100,7 @@ end
 
 -- Offener Wert (Empfehlung): Varianten sind laut Prompt Teil des Stärkewerts. Vorschlag: kleiner Bonus auf
 -- HP/Angriff/Verteidigung. Wenn Varianten rein optisch bleiben sollen, alle Werte auf 0 setzen.
-Balance.VariantStatBonus = { None = 0, Gold = 0.02, Diamond = 0.04, Shadow = 0.06, Neon = 0.08, Galaxy = 0.10, Rainbow = 0.12 } :: { [string]: number }
+Balance.VariantStatBonus = { None = 0, Gold = 0.02, Diamond = 0.04, Rainbow = 0.06, Shadow = 0.08, Neon = 0.10, Galaxy = 0.12 } :: { [string]: number }
 
 -- Hybrid-Faktor im Stärkewert, nur noch ERSATZ: Seit 07.12.2026 bekommt jeder Hybrid seinen eigenen Faktor aus dem
 -- Kampfwert (Balance.hybridStrengthFactor, ×1,17–1,23). 1.2 = Median dieser Faktoren (vorher fest 1.04, als

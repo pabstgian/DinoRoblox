@@ -533,9 +533,8 @@ def view_eier(ctx):
     detail_lobby.set_egg_state(sc.parts, detail_lobby.DEMO_UNLOCKED)
 
 
-def berge_view(age_index, fname, eggs_close=False, wide=False):
-    """Design B: Tribüne mit dem Bergmassiv dahinter (vom Platz-Süden, erhöht). eggs_close = Blick vom Platz,
-    wide = Weitblick aus Platzhöhe (ganze Tribüne, Seiten und Hauptgipfel)."""
+def berge_view(age_index, fname, eggs_close=False):
+    """Design B: Tribüne mit dem Bergmassiv dahinter (vom Platz-Süden, erhöht). eggs_close = Blick vom Platz."""
     def fn(ctx):
         age = ctx.cfg["ages"][age_index]
         sc = ctx.scene(age["id"])
@@ -543,10 +542,7 @@ def berge_view(age_index, fname, eggs_close=False, wide=False):
         T = sc.layout["tribune"]
         m = getattr(sc, "massif", None)
         top = max((p[2] for p in m.cfg["peaks"]), default=0) if m else 0
-        if wide:
-            pos, target, fov = (0, 44, -40), (0, 104, -420), 78
-            title = f"Weitblick aus Platzhöhe ({age['name']})"
-        elif eggs_close:
+        if eggs_close:
             pos, target, fov = (0, 58, -44), (0, 22, -200), 68
             title = f"Eier-Tribüne vom Platz ({age['name']})"
         else:
@@ -556,7 +552,7 @@ def berge_view(age_index, fname, eggs_close=False, wide=False):
         sub = (f"Felswand und Massiv als Terrain (Höhenfeld, Gipfel bis {top:g}), {n_trees} Bäume auf Absätzen, "
                f"Fälle: {m.mats.get('fall', '-') if m else '-'} · Lobby {sc.count.get('Lobby', 0)} / Backdrop {sc.count.get('Backdrop', 0)} Teile")
         persp(ctx, sc, pos, target, fov, title, sub, fname, fog=(900.0, 4200.0, 0.3))
-    fn.__doc__ = f"{fname[:2]}: Design B, Tribüne {'weit aus Platzhöhe' if wide else 'vom Platz' if eggs_close else 'mit Bergmassiv'} ({['Trias', 'Jura', 'Kreide', 'Eiszeit'][age_index]})"
+    fn.__doc__ = f"{fname[:2]}: Design B, Tribüne {'vom Platz' if eggs_close else 'mit Bergmassiv'} ({['Trias', 'Jura', 'Kreide', 'Eiszeit'][age_index]})"
     return fn
 
 
@@ -581,7 +577,6 @@ VIEWS = {
     "eier_eiszeit": berge_view(3, "16_eier_eiszeit.png", eggs_close=True),
     "berge_jura": berge_view(1, "17_berge_jura.png"),
     "berge_kreide": berge_view(2, "18_berge_kreide.png"),
-    "weit": berge_view(0, "19_weit_platz.png", wide=True),
     "trias": age_view(0),
     "jura": age_view(1),
     "kreide": age_view(2),

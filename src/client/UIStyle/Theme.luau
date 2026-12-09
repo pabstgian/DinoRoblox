@@ -195,7 +195,7 @@ end
 
 Theme.variants = {
 	Gold = variant("Gold", "Gold", "#FFC531", "#FFE08A", "★"),
-	Diamond = variant("Diamond", "Diamond", "#8FE9FF", "#C8F4FF", "◆"),
+	Diamond = variant("Diamond", "Shiny", "#8FE9FF", "#C8F4FF", "◆"),
 	Shadow = variant("Shadow", "Shadow", "#5B3E8A", "#8A7AA8", "☾"),
 	Neon = variant("Neon", "Neon", "#2BFFB0", "#A8FFE0", "⚡"),
 	Galaxy = variant("Galaxy", "Galaxy", "#7B4DFF", "#B8A4FF", "✦"),
