@@ -278,6 +278,23 @@ local function makeTemplate(kind: string, sizeIndex: number, lod: string, theme:
 	return model, counter.n
 end
 
+--[[
+	Ein einzelner Baum direkt im Kontext (ohne Vorlage), z. B. auf den Absätzen des Bergmassivs (LandDetail/Massif).
+	`frame` = Fuss des Stamms (lokal zum Kontext), `s` = Grössen-Faktor (Land.forest.sizes[...]), Teile heissen `name`
+	(wie TB(ctx, frame, False, name) in detail_land.py), kein Schatten. Rückgabe: Model (Teile zählen im Kontext).
+]]
+function Trees.buildAt(ctx: Blocks.Ctx, parent: Instance, frame: CFrame, kind: string, s: number, lod: string, theme: any, fo: any, name: string): Model
+	local model = Instance.new("Model")
+	model.Name = name
+	model:SetAttribute("MeshSlot", `Tree{kind}`)
+	model:SetAttribute("Lod", lod)
+	local tb: TB = { ctx = Blocks.sub(ctx, model, frame), shadow = false, name = name }
+	buildTree(tb, kind, s, lod, theme, fo.colors)
+	model.WorldPivot = ctx.origin * frame
+	model.Parent = parent
+	return model
+end
+
 --- Bäume gleichmässig ausdünnen (erst far, dann mid), bis die Teile in `allowed` passen. Gleich wie fit_trees.
 function Trees.fit(trees: { any }, cost: (any) -> number, allowed: number): ({ any }, number)
 	local total = 0

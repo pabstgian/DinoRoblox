@@ -116,31 +116,44 @@ Look.wall = { capHeight = 0.8, capOverhang = 0.4, pilaster = 4.2, pilasterHeight
 ---------------------------------------------------------------------------
 
 --[[
-	Eier-Tribüne (Masse: Config/Map.luau lobby.tribune und eggs, Lage: Map.getLayout().tribune). Jede Stufe ist ein
-	Bogen aus Stein-Stücken (Theme stone) mit heller Deckplatte (Pflaster des Zeitalters) und einem Zierband in der
-	Leitfarbe des Zeitalters DIESER Stufe (Theme ageColor: Trias rot, Jura grün, Kreide orange, Eiszeit blau).
-	Treppen in den zwei Gängen neben dem Spezial-Ei, Brüstungen an den Seiten mit Pfosten und Stufen-Schild,
-	Rückwand mit Abdeckplatte und 4 Fahnen (Leitfarben der Zeitalter), grosses Schild "Dino-Eier" darüber.
+	Eier-Tribüne Design B "In den Berg gehauen" (09.12.2026, Entscheid des Nutzers; Masse: Config/Map.luau
+	lobby.tribune und eggs, Lage: Map.getLayout().tribune): Stufen = Felsterrassen (Fels-Körper im Theme rock, helle
+	Deckplatte aus gehauenem Stein) mit unregelmässiger Kante (Vorderkante je Stück versetzt, Felsbrocken an der
+	Kante). Zwei Felsrippen mit Treppen trennen Münzen | Spezial | Fossil; die Rippen tragen die Stufen-Schilder.
+	Mitte: Spezial-Eier zwischen den Rippen, Goldleisten und leuchtende Kristalle, oben die Grotte in der Felswand
+	(Felsbogen, Goldrahmen, Kristalle, Schild "Dino-Eier"). Links Gold-Adern und ein Stollen in der Felswand,
+	rechts die Ausgrabung (Knochen und Bernstein an den Stufen, grosses Skelett in der Felswand).
+	Die Felswand selbst ist Terrain (MapLook/Land.luau massif); Fels-Flächen für Skelett und Stollen = Terrain FillBlock.
 ]]
 Look.tribune = {
-	--- Deckplatte auf jeder Stufe: Dicke, Überstand vorne.
-	deck = 0.6,
-	deckOverhang = 0.4,
-	--- Zierband an der Stufen-Vorderkante { Höhe, Abstand der Oberkante unter der Stufe, Dicke }.
-	band = { 0.9, 1.4, 0.3 },
-	--- Abdeckung der Brüstung { Dicke, Überstand je Seite }.
-	sideCap = { 0.5, 0.3 },
-	--- Stufen-Schild am Pfosten { Breite, Höhe } mit dem Namen des Zeitalters der Stufe.
-	tierSign = { 6, 1.6 },
-	--- Abdeckplatte der Rückwand { Höhe, Überstand je Seite }.
-	wallCap = { 1, 0.6 },
-	--- Fahnen an der Rückwand (eine je Zeitalter, Leitfarbe) { Breite, Höhe, Abstand unter der Krone }. Sie hängen
-	--- über den Gängen und Rändern der obersten Stufe (dort stehen keine Eier davor).
-	banner = { 6, 11, 1.5 },
-	--- Grosses Schild über der Rückwand { Breite, Höhe, Dicke }, Abstand über der Krone, Stützen-Kante.
+	--- Deckplatte auf jeder Stufe: Dicke. Unregelmässige Kante: Vorderkante des Fels-Körpers je Stück versetzt
+	--- { min, max } (+ = zurück), Überstand der Deckplatte { min, max }.
+	deck = 0.8,
+	edge = { -0.7, 0.9 },
+	overhang = { 0.1, 1.1 },
+	--- Felsbrocken an der Stufen-Kante: Anzahl je Stufe, Kante { min, max }, wie weit sie vorstehen { min, max }.
+	chunks = { perTier = 9, size = { 2.6, 5.4 }, out = { 0.5, 1.7 } },
+	--- Felsrippe neben jeder Treppe: Höhe am Fuss der Treppe, Überhöhung oben (über der nächsten Stufe).
+	cheek = { base = 6, above = 4 },
+	--- Goldleiste auf der Innenkante der Rippen (Rahmen der Spezial-Eier) { Breite, Dicke }.
+	goldStrip = { 0.9, 0.7 },
+	--- Kristalle (Neon) je Spezial-Ei und Seite: Anzahl, Höhe { min, max } (× Massstab), Dicke, Farben.
+	crystals = { count = 3, height = { 3.5, 7.5 }, width = 1.5, colors = { hex("#C08CFF"), hex("#6FE8FF"), hex("#FF8CE0") } },
+	--- Grotte (oberste Stufe, Mitte): Bogen-Kämpfer und -Scheitel über der Stufe, Pfeiler-Breite, Goldrahmen,
+	--- Kristalle innen.
+	grotto = { spring = 34, crown = 50, pillar = 7, frame = 1.4, crystals = 10 },
+	--- Stufen-Schild auf der äusseren Rippe jeder Treppe { Breite, Höhe } (Name des Zeitalters, zu dem sie führt).
+	tierSign = { 7, 1.9 },
+	--- Grosses Schild über der Grotte { Breite, Höhe, Dicke }, Abstand über dem Bogen-Scheitel.
 	sign = { 46, 9, 1.2 },
-	signLift = 1.5,
-	signPost = 1.4,
+	signLift = 3,
+	--- Ausgrabung (rechts) und Gold (links): Farben. Die glatten Fels-Flächen dafür sind Terrain (Land.massif
+	--- strata.cutFaces). Feld der Gold-Brocken um den Stollen { Breite, Höhe }, Stollen-Öffnung { Breite, Höhe }.
+	bone = hex("#EEDFBE"),
+	amber = hex("#FF9A1E"),
+	ore = hex("#FFC531"),
+	oreField = { 60, 58 },
+	mine = { 11, 13 },
 }
 
 ---------------------------------------------------------------------------

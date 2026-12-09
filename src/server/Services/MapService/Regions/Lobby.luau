@@ -6,8 +6,8 @@
 	  Ground     Pflaster mit Platten-Rand, Wegen und Spawn-Medaillon, Park-Nische, Muster-Feld unter dem Portal
 	             (LobbyDetail/Plaza)
 	  Walls      niedrige Steinmauer mit Abdeckplatte und Pfeilern, unsichtbare Kartengrenze (Plaza.walls)
-	  Tribune    Eier-Tribüne: 4 gebogene Stufen (Trias unten bis Eiszeit oben) mit Zierband in der Leitfarbe,
-	             Treppen in 2 Gängen, Brüstungen mit Stufen-Schild, Rückwand mit Fahnen, Schild "Dino-Eier"
+	  Tribune    Eier-Tribüne Design B: 4 Felsterrassen (Trias unten bis Eiszeit oben) im Bergmassiv, Treppen
+	             in 2 Felsrippen mit Stufen-Schild, Grotte mit Schild "Dino-Eier", Stollen und Ausgrabung
 	             (LobbyDetail/Tribune). Die 28 Eier baut die Station EggShop (LobbyDetail/EggDisplays).
 	  Glass      Glaswand mit Metallrahmen und Eck-Pfeilern mit Lampen (LobbyDetail/Glass)
 	  Benches    Zuschauerbänke vor der Glaswand (Glass.benches)

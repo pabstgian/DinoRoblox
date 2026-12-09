@@ -516,7 +516,8 @@ def view_eier(ctx):
                       f"Höhe {num(tier['top'])}", detail_lobby.age_color(sc, age["id"])))
     detail_lobby.set_egg_state(sc.parts, detail_lobby.DEMO_UNLOCKED)
     n_eggs = sum(len(row) for row in T["slots"])
-    persp(ctx, sc, (0, 34, -24), (0, 17, -170), 64, "Eier-Tribüne vom Platz",
+    # Design B: Tribüne liegt weiter nördlich (Vorplatz), Kamera auf dem Platz näher heran
+    persp(ctx, sc, (0, 58, -44), (0, 22, -200), 68, "Eier-Tribüne vom Platz",
           f"{len(T['tiers'])} Stufen, {n_eggs} Eier · Trias offen, Jura bis Eiszeit gesperrt (Locked) · Kauf-Punkt je Ei",
           "12_eier_tribuene.png", panel=panel)
     # Nah: Spezial-Ei der Trias offen, Nachbar-Eier rechts gesperrt (Beispiel-Zustand)
@@ -525,10 +526,34 @@ def view_eier(ctx):
     s7, s4 = T["slots"][0][7], T["slots"][0][4]
     top = T["tiers"][0]["top"]
     target = ((s7["x"] + s4["x"]) / 2, top + 4.5, (s7["z"] + s4["z"]) / 2)
-    persp(ctx, sc, (target[0] - 3, top + 9, target[2] + 24), target, 58, "Eier nah: Spezial-Ei und gesperrtes Ei",
+    # Design B: zwischen Trias_4 und dem Spezial-Ei steht eine Felsrippe mit Treppe, darum von oben über die Rippe
+    persp(ctx, sc, (target[0] - 2, top + 24, target[2] + 36), target, 58, "Eier nah: Spezial-Ei und gesperrtes Ei",
           "Trias-Spezial-Ei offen (Goldrahmen, SPECIAL, Aura) · Trias_4 gesperrt (dunkel, Locked) · dahinter Jura gesperrt",
           "13_eier_nah.png")
     detail_lobby.set_egg_state(sc.parts, detail_lobby.DEMO_UNLOCKED)
+
+
+def berge_view(age_index, fname, eggs_close=False):
+    """Design B: Tribüne mit dem Bergmassiv dahinter (vom Platz-Süden, erhöht). eggs_close = Blick vom Platz."""
+    def fn(ctx):
+        age = ctx.cfg["ages"][age_index]
+        sc = ctx.scene(age["id"])
+        detail_lobby.set_egg_state(sc.parts, detail_lobby.DEMO_UNLOCKED)
+        T = sc.layout["tribune"]
+        m = getattr(sc, "massif", None)
+        top = max((p[2] for p in m.cfg["peaks"]), default=0) if m else 0
+        if eggs_close:
+            pos, target, fov = (0, 58, -44), (0, 22, -200), 68
+            title = f"Eier-Tribüne vom Platz ({age['name']})"
+        else:
+            pos, target, fov = (0, 118, 70), (0, 128, -400), 66
+            title = f"Eier-Tribüne und Bergmassiv ({age['name']})"
+        n_trees = len(getattr(m, "trees_built", []) or []) if m else 0
+        sub = (f"Felswand und Massiv als Terrain (Höhenfeld, Gipfel bis {top:g}), {n_trees} Bäume auf Absätzen, "
+               f"Fälle: {m.mats.get('fall', '-') if m else '-'} · Lobby {sc.count.get('Lobby', 0)} / Backdrop {sc.count.get('Backdrop', 0)} Teile")
+        persp(ctx, sc, pos, target, fov, title, sub, fname, fog=(900.0, 4200.0, 0.3))
+    fn.__doc__ = f"{fname[:2]}: Design B, Tribüne {'vom Platz' if eggs_close else 'mit Bergmassiv'} ({['Trias', 'Jura', 'Kreide', 'Eiszeit'][age_index]})"
+    return fn
 
 
 def age_view(index):
@@ -547,6 +572,11 @@ VIEWS = {
     "zurueck": view_zurueck,
     "portal": view_portal,
     "eier": view_eier,
+    "berge": berge_view(0, "14_berge_trias.png"),
+    "berge_eiszeit": berge_view(3, "15_berge_eiszeit.png"),
+    "eier_eiszeit": berge_view(3, "16_eier_eiszeit.png", eggs_close=True),
+    "berge_jura": berge_view(1, "17_berge_jura.png"),
+    "berge_kreide": berge_view(2, "18_berge_kreide.png"),
     "trias": age_view(0),
     "jura": age_view(1),
     "kreide": age_view(2),

@@ -83,8 +83,8 @@ mindestens 3× Platz-Fläche" fällt weg. Die Fusions-Maschine steht in der Nord
 
 ```
    Norden (-Z)
-   z -202  ╭──────╮  Eier-Tribüne: 4 gebogene Stufen (Trias unten, Eiszeit oben), je 7 Eier,
-   z -105 ┌╯──────╰┐  hinten 205 breit, oben y 32, Rückwand bis y 50; Spawn bei z -80
+   z -288  ╭──────╮  Eier-Tribüne (Design B): 4 Felsterrassen im Bergmassiv (Trias unten, Eiszeit
+   z -105 ┌╯──────╰┐  oben), je 7 Eier, hinten 382 breit, oben y 52, Grotte; Spawn bei z -80
           │ Lobby  │  Platz 320 × 210, Ecken vorne abgeschrägt (70)
  Park-    │ Portal │  Bestenlisten NW (-112, -60), Fusion NO (112, -60), Portal (0, -8),
  Nische ──┤        │  Handel SW (-116, 62), Park-Portal in der Nische x -202..-160
@@ -104,7 +104,7 @@ mindestens 3× Platz-Fläche" fällt weg. Die Fusions-Maschine steht in der Nord
 | Arena-Boden | y -40 | -11,4 | Die Arena ist abgesenkt |
 | Arena-Mauer | 100 hoch (y -40 bis 60) | 28,6 | > Riesen-Dino 25 m = 87,5 Studs. Die Mauer ragt nur 60 über den Lobby-Boden |
 | Glaswand | 180 breit, 60 hoch | 51,4 × 17,1 | Oben bündig mit der Mauerkrone |
-| Eier-Tribüne | 205 × 97, oben y 32, Rückwand y 50 | 58,5 × 27,7 | 4 Stufen je 8 hoch, Bögen um (0, 45), Öffnung ±24°, Abschnitt "Eier-Tribüne" |
+| Eier-Tribüne | 382 × 183 (z -105 bis -288), oben y 52 | 109 × 52 | 4 Felsterrassen 10 / 12 / 14 / 16 hoch, Bögen um (0, 22), Öffnung ±38°, Abschnitt "Eier-Tribüne" |
 | Fusions-Maschine | 68 × 68, 42 hoch | 19,4 × 12 | Nordost-Ecke, schräg zur Platz-Mitte (`face = 120`) |
 | Zeitalter-Portal | Sockel 70 Durchmesser, Spitze 52 hoch | 20 × 14,9 | 3 Rippen, Kugel 24 Durchmesser (Mitte 24 über dem Boden) |
 | Muster-Feld | 92 × 92 | 26,3 | Unter dem Portal |
@@ -449,22 +449,41 @@ in `Config/Map.luau`, alle neuen Aussehens-Werte stehen in `Config/MapLook/Lobby
 - `Contracts.portalCore` kennt die Form `"sphere"` (Kugel-Bahnen rund um die Mitte, `orbRadius`). `Blocks.part` kennt
   `shape = "Ball"`.
 
-**Eier-Tribüne 09.12.2026** (ersetzt die Eier-Shop-Tribüne mit 10 Eiern und die VIP-Loge):
+**Eier-Tribüne 09.12.2026** (ersetzt die Eier-Shop-Tribüne mit 10 Eiern und die VIP-Loge), seit 09.12.2026
+**Design B "In den Berg gehauen"** (Entscheid des Nutzers, ersetzt die Stein-Tribüne mit Rückwand und Fahnen):
 
-- Grundriss (`Map.lobby.tribune`): 4 Stufen als Ring-Sektoren um den Punkt (0, 45), Öffnung ±24°, Vorderkante der
-  untersten Stufe 150 vor dem Mittelpunkt (z -105). Tiefen 22 / 23 / 24 / 25, jede Stufe 8 höher (oben y 8, 16, 24,
-  32). Je Stufe 8 Bogen-Stücke (`segments`). Nach oben breiter: hinten 205 breit, Rückwand bis y 50. Die Stufen
-  krümmen sich zur Platz-Mitte. Unten Trias, dann Jura, Kreide, Eiszeit (Reihenfolge `Map.ages`).
-- Begehbar über 2 Gänge (links und rechts der Mitte) mit Treppen je Stufe: 8 Stufen zu 1 Stud Höhe und 1,5 Tiefe,
-  8 breit (`stairWidth`, `stepDepth`). Seitenwände, Pfosten mit Zeitalter-Schild je Stufe, Rückwand mit Abdeckung,
-  Fahnen in den Zeitalter-Farben, grosses Schild "Dino-Eier" auf 2 Pfosten über der Rückwand. Seitlich eine
-  unsichtbare Grenze (`boundary` 40 hoch, `-- STUDIO-TEST`).
-- Eier je Stufe aus `Eggs.forAge(age)`: Slots 1-3 links, Spezial (Slot 7) in der Mitte zwischen den Gängen, Slots
-  4-6 rechts (`Map.eggs.cells`). Jedes Ei steht auf der Stufe 2 Studs vor der Hinterkante; davor bleibt ein Laufweg
-  von 11 Studs.
-- **Scheiben-Durchmesser je Stufe** (`Map.eggs.disc`): Trias 9, Jura 10, Kreide 11, Eiszeit 12. Spezial-Eier
-  × 1,2 (10,8 / 12 / 13,2 / 14,4), dazu ein Goldring 0,8 breit (aussen 12,4 / 13,6 / 14,8 / 16). Scheiben-Höhe
-  1,2 × Massstab (Massstab = Scheibe / 9). Das ist das Mass für ein späteres fertiges Modell je Ei.
+- Grundriss (`Map.lobby.tribune`): 4 Felsterrassen als Ring-Sektoren um den Punkt (0, 22), Öffnung ±38°,
+  Vorderkante der untersten Stufe 161 vor dem Mittelpunkt (z -139, davor ein Vorplatz bis zur Platz-Hinterkante
+  z -105). Tiefen 28 / 34 / 40 / 47, Höhe je Stufe 10 / 12 / 14 / 16 (`rise` als Liste; oben y 10, 22, 36, 52).
+  Hinterkante 310 (z -288), dort 382 breit. Je Stufe 16 Bogen-Stücke (`segments`) mit versetzter Vorderkante und
+  Deckplatte mit Überstand, Felsbrocken an der Kante. Unten Trias, dann Jura, Kreide, Eiszeit (`Map.ages`).
+- Die Felswand dahinter und daneben ist Terrain: Bergmassiv `Land.massif` (Höhenfeld mit Flügeln, Plateau,
+  Felsbändern per FillBlock, 2 Wasserfälle links und rechts, Bäume auf Absätzen), gebaut von
+  `Regions/LandDetail/Massif.luau` im Backdrop (gleiche Rechnung wie `tools/mapview/massif.py`).
+- Begehbar über 2 Gänge (±8,8°) mit Treppen je Stufe: so viele Tritte wie die Stufe hoch ist (je 1 hoch,
+  `stepDepth` 2 tief), 16 breit (`stairWidth`). Links und rechts jeder Treppe eine Felsrippe (Sockel + Keil),
+  innen mit Goldleiste (Rahmen der Spezial-Eier), aussen mit Zeitalter-Schild. Seitlich eine unsichtbare Grenze
+  (`boundary` 40 hoch, `-- STUDIO-TEST`).
+- Mitte oben: Grotte in der Felswand (`Land.massif.grotto` 50 breit, 44 tief; Bogen aus 5 Steinen, Goldrahmen,
+  Kristalle, Aussehen `Look.tribune.grotto`) mit dem Eiszeit-Spezial-Ei und darüber dem Schild "Dino-Eier"
+  (`MeshSlot = "TribuneSign"`). Kristalle neben den Spezial-Eiern der Stufen 1-3.
+- Links auf der glatten Felsfläche ein Stollen mit Holzrahmen und Gold-Brocken, Gold in den Stufen-Wänden zwischen
+  den Münzen-Eiern. Rechts eine Ausgrabung: Skelett aus Knochen in der Felswand, je Stufe Knochen, Bernstein und
+  Rippen in der Stufen-Wand bei den Fossil-Eiern.
+- Eier je Stufe aus `Eggs.forAge(age)`: Slots 1-4 links (Münzen), Spezial (Slot 7) in der Mitte zwischen den
+  Gängen, Fossil-Slots 5-6 rechts (`Map.eggs.cells`, `fossilSlots`). Jedes Ei steht 2 Studs vor der Hinterkante
+  (`back`); das Eiszeit-Spezial-Ei steht 18 weiter hinten in der Grotte (`specialRecess`).
+- **Scheiben-Durchmesser je Stufe** (`Map.eggs.disc`, nach hinten grösser): Münzen-Eier Trias 13, Jura 18,
+  Kreide 23, Eiszeit 28. Fossil- und Spezial-Eier × 1,3 (`fossilScale`, `specialScale`: 16,9 / 23,4 / 29,9 /
+  36,4), Spezial dazu ein Goldring 0,8 breit. Scheiben-Höhe 1,2 × Massstab (Massstab = Scheibe / 13). Das ist das
+  Mass für das fertige Modell je Ei.
+- **Fertige Ei-Modelle:** Liegt in Studio unter `ServerStorage/MapModels/Eggs` ein Model (oder MeshPart) mit dem
+  Namen der EggId (z. B. `Trias_1`, importiert aus `assets/eggs/pc/<EggId>.glb`), ersetzt eine Kopie davon Scheibe,
+  Nest und Ei (`EggModel_<EggId>`, `MeshSlot = "EggModel"`). Skaliert auf die grösste waagrechte Kante =
+  Scheiben-Durchmesser, Unterkante auf der Stufe, Blick lokal -Z zum Platz. Jedes Teil bekommt `OpenColor` /
+  `LockedColor` (gesperrt dunkler); Licht und Funkeln des Spezial-Eis hängen am grössten Teil. Preis, Schloss,
+  Kauf-Punkt und Spezial-Rahmen (über die Modell-Höhe gehoben) bleiben. Fehlt das Modell, bleiben die Platzhalter.
+  Python-Vorschau: `tools/mapview/eggmodels.py` liest die gleichen .glb.
 - Ein Ei-Ensemble (Model `EggDisplay_<EggId>`, `MeshSlot = "EggDisplay"`, Masse relativ zum Durchmesser D aus
   `Look.eggs`): runde Scheibe im Boden-Ton des Zeitalters mit Rand in der Ei-Farbe `accent` (plus 3 Rand-Steine),
   Nest aus brauner Mulde und 5 Zweigen (aussen 0,64 D, innen 0,4 D), Ei-Model `Egg_<EggId>` (`MeshSlot = "Egg"`,
@@ -492,8 +511,8 @@ in `Config/Map.luau`, alle neuen Aussehens-Werte stehen in `Config/MapLook/Lobby
 | `Regions/Lobby.luau` | Ablauf: Boden, Muster-Feld, Mauer, Tribüne, Glaswand, Bänke, Deko, Stationen (je Schritt `pcall`) |
 | `Regions/LobbyDetail/Kit.luau` | Theme-Stil, Formen (Zylinder, Kugel, Ellipsoid, Keil, Balken), Vorlagen (Bank, Laterne, Pflanzkübel), Partikel, Lichter, `MeshSlot`, Tag `LobbyFx` |
 | `Regions/LobbyDetail/Plaza.luau` | Pflaster, Platten-Rand, Wege, Spawn-Medaillon, Muster-Feld, Mauer mit Abdeckplatte und Pfeilern, Deko |
-| `Regions/LobbyDetail/Tribune.luau` | Eier-Tribüne: 4 gebogene Stufen mit Zeitalter-Band, 2 Treppen-Gänge, Seitenwände mit Stufen-Schildern, Rückwand, Fahnen, Schild "Dino-Eier" |
-| `Regions/LobbyDetail/EggDisplays.luau` | 28 Ei-Ensembles (Scheibe, Nest, Ei, Preis, Schloss, Kauf-Punkt), Preis-Format, Sperr-Attribute |
+| `Regions/LobbyDetail/Tribune.luau` | Eier-Tribüne Design B: 4 Felsterrassen, Vorplatz, 2 Treppen-Gänge in Felsrippen mit Goldleiste und Stufen-Schildern, Grotte mit Schild "Dino-Eier", Stollen mit Gold, Ausgrabung mit Skelett, Grenze |
+| `Regions/LobbyDetail/EggDisplays.luau` | 28 Ei-Ensembles (Scheibe, Nest, Ei, Preis, Schloss, Kauf-Punkt), Preis-Format, Sperr-Attribute, fertige Ei-Modelle aus `ServerStorage/MapModels/Eggs` |
 | `Regions/LobbyDetail/Glass.luau` | Glaswand (Glas, Metallrahmen, Sprossen, Handlauf), Eck-Pfeiler mit Lampen, Zuschauerbänke |
 | `Regions/LobbyDetail/Stations.luau` | Spawn, Eier-Shop (Zone am Fuss der Tribüne, ruft `EggDisplays`), Bestenlisten, Kampf-Terminal, Handels-Ecke |
 | `Regions/LobbyDetail/Portals.luau` | Zeitalter-Portal (3 Rippen, schwebende Kugel, Sperre) und Park-Portal |
@@ -526,7 +545,9 @@ Sperr-Teile mit `LockVisual`. VIP-Marker und Prompts `VipEnter` / `VipExit` entf
 
 **Leistung**
 
-- 1658 Teile je Kopie (Lobby 1560, Fusions-Maschine 98; Python-Zählung, Marker mitgezählt, Budget 2200). Davon
+- Design B (09.12.2026): Lobby 1783/1900, Fusions-Maschine 98/300, Backdrop 1170 bis 1180/1200 (mit Massiv-Bäumen
+  und Fällen; das Massiv selbst ist Terrain). Python-Zählung, Marker mitgezählt.
+- Vorher (Stein-Tribüne): 1658 Teile je Kopie (Lobby 1560, Fusions-Maschine 98; Budget 2200). Davon
   Eier-Tribüne 218 und 28 Eier 664 (plus 2 für die Shop-Zone). Vor der Eier-Tribüne waren es 1004 (Lobby 906, mit
   alter Tribüne, 10 Eiern und VIP-Loge). `Map.budgets` steht auf Lobby 1900 und Fuser 300.
 - Deko ohne Kollision, ohne Abfrage, ohne Schatten. Boden-Auflagen (Rand, Wege, Muster-Feld) sind reine Deko.
@@ -545,8 +566,17 @@ Sperr-Teile mit `LockVisual`. VIP-Marker und Prompts `VipEnter` / `VipExit` entf
 - Kauf-Prompts (8 Studs) und Zonen-Prompt des Shops (14 Studs) nebeneinander bedienbar? Die Kauf-Punkte der
   Nachbar-Eier liegen 14 bis 20 auseinander (`OnePerButton`: der nächste Prompt gewinnt). Am Trias-Spezial-Ei liegt
   der Zonen-Prompt rund 13 entfernt.
-- Eier-Tribüne: Treppen mit Standard-Charakter begehbar (Stufe 1 hoch)? Seitliche Grenze dicht genug? Sieht man von
-  unten alle 4 Stufen (die Spalten verdecken sich in Augenhöhe teilweise; die Spezial-Rahmen stehen übereinander)?
+- Eier-Tribüne: Treppen mit Standard-Charakter begehbar (Tritt 1 hoch, 2 tief)? Felsrippen nicht besteigbar?
+  Seitliche Grenze dicht genug? Sieht man vom Platz alle 4 Stufen und das Spezial-Ei in der Grotte?
+- Massiv (Design B, Landschafts-Polish 09.12.2026): ruhiges Höhenfeld (wenig Rauschen, Raster geglättet
+  `massif.smooth`, Material je Zelle), gestaffelte Gipfel (Hauptgipfel 400 hinten Mitte), im Kessel um die Tribüne
+  keine Gipfel (`massif.basin`), Felsbänder durchgehend (Absatz je Wand und Band, kein Zufalls-Versatz, keine
+  Überhänge), unter den Bändern bleibt das Gelände am Fuss der Wand. In Roblox ist das Terrain weicher als die
+  Dreiecke der Vorschau.
+- Massiv (Design B): `Massif.selfTest(M)` gegen die Sollwerte im Kopf von `LandDetail/Massif.luau`; Dauer von
+  ReadVoxels/WriteVoxels beim Start (4 Kopien); passt das Terrain an Stufen-Seiten und Grotte ohne Lücke?
+- Fertige Ei-Modelle: nach dem Import unter `ServerStorage/MapModels/Eggs` Grösse, Blickrichtung und Farbe
+  gesperrt/offen prüfen.
 - Wechsel gesperrt/offen ohne Flackern (SurfaceGuis, Licht, Funkeln)?
 - Lichtkegel der Glaswand-Lampen in die Arena, Blendung vom Platz.
 - Klänge `Look.sounds` (Portal-Brummen, Maschine) haben noch keine IDs und bleiben stumm.
@@ -565,7 +595,9 @@ neuen Werte in `Config/MapLook/Land.luau`.
 | `Regions/LandDetail/Plan.luau` | Lagen (nur Rechnung): Terrain-Zeilen, Hügel, Berg-Füsse, Felsen, Gipfel, Bäume, Büsche |
 | `Regions/LandDetail/Terrain.luau` | `Workspace.Terrain`: FillBlock/FillBall/FillCylinder/FillWedge, `SetMaterialColor` |
 | `Regions/LandDetail/Mountains.luau` | Gipfel-Würfel mit Schneekappe, Kreide-Vulkane (Neon, PointLight, Rauch) |
-| `Regions/LandDetail/Trees.luau` | Baum-Vorlagen (9 Arten × 5 Grössen × 3 Detail-Stufen), Klone, Ausdünnen, Büsche |
+| `Regions/LandDetail/Trees.luau` | Baum-Vorlagen (9 Arten × 5 Grössen × 3 Detail-Stufen), Klone, Ausdünnen, Büsche, `buildAt` (ein Baum an Ort) |
+| `Regions/LandDetail/Massif.luau` | Design B: Bergmassiv hinter der Eier-Tribüne (Höhenfeld per ReadVoxels/WriteVoxels in Blöcken, Felsbänder per FillBlock, Bäume, Fälle), `selfTest` |
+| `tools/mapview/massif.py` | Python-Rechnung des Massivs (gleiches Höhenfeld, gleicher Zufall `hash01`) |
 | `src/client/Controllers/AgeAtmosphereController.luau` | Licht und Stimmung des Zeitalters, in dem der Spieler steht |
 | `tools/mapview/detail_land.py` | Python-Nachbau (gleiche Zufallsfolge), Zählung und Prüfung (`python -I -B detail_land.py`) |
 | `tools/mapview/render.py` | Licht und Stimmung je Zeitalter (Marker `_Look`), Wolken, Sonne, Dunst, Farbkorrektur |

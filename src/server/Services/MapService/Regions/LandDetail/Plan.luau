@@ -16,6 +16,8 @@
 	  issues   Prüf-Meldungen (Hügel auf Weg usw.)
 	Je Zeitalter (Land.terrain.ages[...]): zusätzliche Teiche (ponds) und Zahl der Fels-Gruppen (rockGroups).
 	Indizes mi und j zählen wie in Python ab 0.
+	Design B (Land.massif.enabled): optional `massif` (LandDetail/Massif.new). Hügel, Felsen, Bäume und Büsche
+	bleiben ausserhalb des Massivs (P.inMassif), Berge des vorderen Rings im Sektor massif.replaceRing entfallen.
 ]]
 
 local Plan = {}
@@ -220,11 +222,20 @@ end
 -- Plan
 ---------------------------------------------------------------------------
 
-function Plan.make(config: any, layout: any, land: any, ageId: string): any
-	local P: any = { issues = {}, hills = {}, ramps = {}, ageId = ageId }
+function Plan.make(config: any, layout: any, land: any, ageId: string, massif: any?): any
+	local P: any = { issues = {}, hills = {}, ramps = {}, ageId = ageId, massif = massif }
 	local bd = config.backdrop
 	local gy = bd.groundY
 	P.gy = gy
+	-- Design B: Punkt im Bergmassiv (Fels höher als der Boden + margin)?
+	local function inMassif(x: number, z: number, margin: number?): boolean
+		if massif == nil then
+			return false
+		end
+		local h, free = massif:height(x, z)
+		return (not free) and h > gy + (margin or 1)
+	end
+	P.inMassif = inMassif
 	local mc = bd.mountains
 	local cx, cz = mc.center[1], mc.center[2]
 	local rx, rz = mc.radiusX, mc.radiusZ
@@ -356,6 +367,9 @@ function Plan.make(config: any, layout: any, land: any, ageId: string): any
 	for i, h in te.hills do
 		local x, z, f, ht = h[1], h[2], h[3], h[4]
 		local R = (f * f + ht * ht) / (2 * ht)
+		if inMassif(x, z) then
+			continue -- Design B: im Bergmassiv (Terrain) entfällt der Hügel
+		end
 		if playDist(x, z) < f + clear then
 			table.insert(P.issues, `Hügel {i} zu nah an Platz/Arena`)
 		else
@@ -374,7 +388,16 @@ function Plan.make(config: any, layout: any, land: any, ageId: string): any
 	local sc = mo.scale
 	local rad = sc.radius or 1
 	local front = {}
+	local rr = if massif ~= nil then (land.massif or {}).replaceRing else nil
 	for i, m in layout.mountains do
+		if rr ~= nil then
+			-- Design B: das Massiv ersetzt die Berge des vorderen Rings in diesem Sektor (Grad, über 0 möglich)
+			local a = (-m.yaw) % 360
+			local inside = if rr[1] > rr[2] then (rr[1] <= a or a <= rr[2]) else (rr[1] <= a and a <= rr[2])
+			if inside then
+				continue
+			end
+		end
 		table.insert(front, {
 			x = cx + (m.x - cx) * rad,
 			z = cz + (m.z - cz) * rad,
@@ -565,6 +588,9 @@ function Plan.make(config: any, layout: any, land: any, ageId: string): any
 					local tz = (nextOf(rng) - 0.5) * 30
 					local sy = size * (0.5 + 0.35 * nextOf(rng))
 					local sz = size * (0.65 + 0.3 * nextOf(rng))
+					if fx and fz and inMassif(fx + ox, fz + oz, -2) then
+						continue -- Design B: kein Felsblock im Massiv
+					end
 					if fx and fz then
 						local x, z = fx + ox, fz + oz
 						local y = surface(x, z)
@@ -656,6 +682,10 @@ function Plan.make(config: any, layout: any, land: any, ageId: string): any
 					if inMountain(x, z, y + 2, fo.mountainClear) then
 						continue
 					end
+					-- Design B: nicht im Massiv (Stamm und 3 Punkte im Abstand 6)
+					if inMassif(x, z, -2) or inMassif(x + 6, z, -2) or inMassif(x - 6, z, -2) or inMassif(x, z - 6, -2) then
+						continue
+					end
 					local d = lobbyDist(x, z)
 					local lod = if d < fo.lod.near then "near" elseif d < fo.lod.mid then "mid" else "far"
 					local weights = fo.sizeWeights[lod]
@@ -693,6 +723,9 @@ function Plan.make(config: any, layout: any, land: any, ageId: string): any
 				continue
 			end
 			if pathDist(x, z) < width / 2 + s / 2 + 1 then
+				continue
+			end
+			if inMassif(x, z, -2) then
 				continue
 			end
 			local y = surface(x, z)

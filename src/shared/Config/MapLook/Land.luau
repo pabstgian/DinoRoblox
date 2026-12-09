@@ -132,37 +132,44 @@ Land.terrain = {
 	]]
 	ages = {
 		Trias = {
-			materials = { ground = "Sand", patch = "Ground", path = "Salt", rock = "Sandstone", ramp = "Sandstone", shore = "Ground", pond = "Salt" },
+			materials = { ground = "Sand", patch = "Ground", path = "Salt", rock = "Sandstone", ramp = "Sandstone", shore = "Ground", pond = "Salt",
+				cliff = "Sandstone", band = "Concrete", ledge = "Sand", scree = "Ground", cap = "Salt", fall = "Water" },
 			colors = {
 				Sand = hex("#B88A60"),
 				Ground = hex("#A65C3A"),
 				Salt = hex("#EFE0C6"),
 				Sandstone = hex("#A84A2E"),
+				Concrete = hex("#D08A58"),
 			},
 			rockGroups = { meadow = 30, foot = 18 },
 		},
 		Jura = {
-			materials = { ground = "LeafyGrass", patch = "Mud", path = "Mud", rock = "Rock", ramp = "Rock", shore = "Limestone", pond = "Water" },
+			materials = { ground = "LeafyGrass", patch = "Mud", path = "Mud", rock = "Rock", ramp = "Rock", shore = "Limestone", pond = "Water",
+				cliff = "Rock", band = "Limestone", ledge = "LeafyGrass", scree = "Mud", cap = "Snow", fall = "Water" },
 			colors = {
 				LeafyGrass = hex("#5C9E42"),
 				Mud = hex("#6E5034"),
 				Rock = hex("#78806F"),
 				Limestone = hex("#CFC6A0"),
+				Snow = hex("#EEF6FF"),
 			},
 			ponds = { { -350, -170, 32 }, { 360, -170, 28 }, { -55, 650, 28 } },
 		},
 		Kreide = {
-			materials = { ground = "Grass", patch = "CrackedLava", path = "Basalt", rock = "Basalt", ramp = "Basalt", shore = "Asphalt", pond = "Water" },
+			materials = { ground = "Grass", patch = "CrackedLava", path = "Basalt", rock = "Basalt", ramp = "Basalt", shore = "Asphalt", pond = "Water",
+				cliff = "Basalt", band = "CrackedLava", ledge = "Grass", scree = "Asphalt", cap = "Snow", fall = "Lava" },
 			colors = {
 				Grass = hex("#5E6A2E"),
 				CrackedLava = hex("#5E2A1C"),
 				Basalt = hex("#3E3432"),
 				Asphalt = hex("#2E2826"),
+				Snow = hex("#EEF6FF"),
 			},
 			rockGroups = { meadow = 24, foot = 18 },
 		},
 		Eiszeit = {
-			materials = { ground = "Snow", patch = "Glacier", path = "Pavement", rock = "Slate", ramp = "Slate", shore = "Snow", pond = "Ice" },
+			materials = { ground = "Snow", patch = "Glacier", path = "Pavement", rock = "Slate", ramp = "Slate", shore = "Snow", pond = "Ice",
+				cliff = "Slate", band = "Glacier", ledge = "Snow", scree = "Slate", cap = "Snow", fall = "Ice" },
 			colors = {
 				Snow = hex("#EEF6FF"),
 				Glacier = hex("#B4DAF0"),
@@ -321,6 +328,146 @@ Land.mountains = {
 				smokeLifetime = { 8, 12 },
 				smokeSize = { 40, 120 },
 			},
+		},
+	},
+}
+
+---------------------------------------------------------------------------
+-- Bergmassiv hinter der Eier-Tribüne (Design B "In den Berg gehauen", Entwurf 09.12.2026)
+---------------------------------------------------------------------------
+
+--[[
+	Die Eier-Tribüne ist aus einer Felswand gehauen, die direkt in ein Bergmassiv übergeht. Alles Fels ist Terrain
+	(zählt nicht ins Teile-Budget):
+	  Höhenfeld   Terrain:WriteVoxels über das Raster `cell` (Belegung je Voxel aus der Höhe h(x, z), Material
+	              je Voxel nach Neigung und Höhe). h = max(Felswand um Tribüne und Platz, Gipfel und Grate) plus
+	              Rauschen, dann Felsbänder (Terrassen). Python: tools/mapview/massif.py (gleiche Rechnung).
+	  Felswand    Felswand = Höhenfeld; die Wand steigt ab dem Rand der Tribüne (Seiten: Stufe + rim, hinten ab
+	              der obersten Stufe) und ab der Platz-Hinterkante steil an (cliff).
+	  Gipfel      { x, z, Höhe, Radius } (lokal), Grate { a, b, Breite } zwischen Gipfeln (Index in peaks).
+	  Rauschen    Wert-Rauschen mit Ganzzahl-Hash (Park-Miller), gleich in Luau und Python.
+	  Terrassen   Felsbänder: Höhe auf Stufen `terrace.step` ziehen (Anteil `mix`), Bänder abwechselnd in zwei
+	              Fels-Materialien (Rollen cliff/band), flache Absätze `ledge`, Geröll `scree`, Kappe `cap`.
+	  Bäume       auf flachen Absätzen (Teile, zählen in Backdrop; der Wald wird dafür ausgedünnt).
+	  Fälle       Wasserfall (Trias, Jura), Lava (Kreide), Eisfall (Eiszeit): Rinne im Höhenfeld, Band aus Teilen
+	              (Eis: Terrain Ice), Becken am Fuss.
+	Die Berge des vorderen Rings im Winkel replaceRing (Grad ab Norden) entfallen: das Massiv ersetzt sie.
+	Materialien je Zeitalter: Rollen cliff, band, ledge, scree, cap in terrain.ages[...].materials.
+]]
+Land.massif = {
+	enabled = true,
+	cell = 8,
+	extent = { -600, 600, -780 },
+	replaceRing = { 300, 60 },
+	--- Rand-Höhe über der Stufe an den Seiten, über der Mauer am Platz; Felswand-Profil (Sprung A, Abfall L, Steigung).
+	--- cliff.shift: an Tribüne und Grotte bleibt das Gelände so viele Studs auf Rand-Höhe (dort stehen die
+	--- Felsbänder), erst dahinter steigt die Wand (sonst Zacken zwischen Stufen und Felsbändern).
+	rim = 6,
+	plazaRim = 4,
+	cliff = { jump = 64, falloff = 11, slope = 0.62, cap = 150, shift = 26 },
+	--- Begrenzung nahe am Rand: h <= Rand + limit.jump × (1 - e^(-d / limit.falloff)) + limit.slope × d.
+	limit = { jump = 100, falloff = 15, slope = 1.4 },
+	--- Ausserhalb der Tribüne folgt der Fuss des Massivs der Linie `wing` (je Seite gespiegelt, { |x|, z, Höhe der
+	--- Felsbänder }), mit Bucht für das Becken des Falls; dahinter weicht er nach Norden zurück (edge.slope je Stud).
+	wing = { { 104, -105, 16 }, { 114, -105, 28 }, { 121, -124, 66 }, { 155, -124, 76 }, { 161, -105, 54 }, { 214, -105, 46 },
+		{ 254, -138, 36 }, { 284, -178, 22 } },
+	edge = { slope = 0.55 },
+	--- Ausblenden an den Enden (|x| ab fade[1], ganz weg bei fade[2]).
+	fade = { 430, 600 },
+	--- Gipfel gestaffelt (09.12.2026 Landschafts-Polish): ein Hauptgipfel hinten in der Mitte (400), daneben zwei
+	--- Nebengipfel (290/300), aussen niedrigere (205/215), hinten an den Ecken und hinter dem Hauptgipfel 250-290.
+	peaks = {
+		{ 0, -500, 400, 300 },
+		{ -250, -440, 290, 230 },
+		{ 255, -455, 300, 230 },
+		{ -400, -330, 205, 170 },
+		{ 410, -350, 215, 170 },
+		{ -430, -560, 260, 210 },
+		{ 440, -580, 250, 210 },
+		{ -90, -640, 280, 220 },
+		{ 120, -660, 290, 220 },
+	},
+	ridges = {
+		{ 1, 2, 70 },
+		{ 1, 3, 70 },
+		{ 2, 4, 60 },
+		{ 3, 5, 60 },
+		{ 4, 6, 70 },
+		{ 5, 7, 70 },
+		{ 1, 8, 80 },
+		{ 1, 9, 80 },
+	},
+	peakShape = 1.45,
+	--- Kessel um die Tribüne { ab Abstand hinter der Tribüne, bis Abstand, halber Winkel in Grad }: innen keine Gipfel
+	--- (dort liegen die Felsbänder als Ringe), dazwischen steigen sie weich an.
+	basin = { 150, 240, 58 },
+	warp = { scale = 240, amp = 14 },
+	noise = { seed = 4711, scale = 200, amp = 5, fineScale = 30, fineAmp = 0 },
+	--- Rauschen und Terrassen im Höhenfeld klein bzw. aus: die Stufen geben die Felsbänder (strata), das Höhenfeld
+	--- bleibt ruhig. bands = 0: keine Streifen im Höhenfeld (sonst Rollen band/cliff im Wechsel alle bands Studs).
+	terrace = { step = 16, sharp = 2, mix = 0 },
+	bands = 0,
+	snowLine = { 215, 12 },
+	--- Glätten des Rasters { Radius in Zellen, Durchgänge }: Fels-Punkte mit Fels-Nachbarn gemittelt (freie Punkte
+	--- bleiben). Kanten schräg zum Raster werden ruhige Hänge statt Zacken.
+	smooth = { radius = 2, passes = 1 },
+	--- Grotte des Spezial-Eis: Nische in der Felswand hinter der obersten Stufe { Breite, Tiefe }.
+	grotto = { 50, 44 },
+	--[[
+		Felsbänder (Terrain:FillBlock, gedrehte Blöcke): senkrechte Wand rund um die Tribüne (hinter der obersten
+		Stufe, an den Seiten) und am Fuss des Massivs neben dem Platz (Linie wing). Je Säule (Breite column) liegen
+		Bänder übereinander; die Grenzen der Bänder sind überall gleich hoch (Schichten), Dicke thickness { min, max }.
+		Jedes Band springt um setback { min, max } zurück (Absatz), ab und zu breiter (ledge: Anteil, Zusatz) oder
+		als Überhang vor (overhang: Anteil, Vorsprung; nur über Kopfhöhe). Tiefe der Blöcke depth.
+		Wandhöhe hinten = oberste Stufe + backHeight; an den Seiten steigend (Exponent 1.4) von der Höhe des ersten
+		wing-Punkts bis zur Wandhöhe hinten. jitter { Versatz nach vorn, Höhe der Säule ± und Drehung in Grad,
+		Neigung in Grad }. Hinter dem Fall ist die Wand glatt (ohne Rücksprung).
+		cutFaces: glatte Fels-Flächen hinter der obersten Stufe { Platz a, Platz b, Breite, Bänder } (Stollen links,
+		Ausgrabung rechts), die untersten Bänder ohne Rücksprung.
+		Landschafts-Polish 09.12.2026: Absatz (ledge) und Überhang gelten je Wand und Band durchgehend (nicht je
+		Säule), jitter 0: durchgehende, klar gestufte Bänder ohne Zacken. Unter den Bändern (hinten, Ringe) liegt das
+		Gelände am Fuss der Wand, die Terrasse beginnt erst hinter der Tiefe depth.
+	]]
+	strata = {
+		column = 16,
+		thickness = { 16, 24 },
+		setback = { 3, 6 },
+		ledge = { 0.22, 6 },
+		overhang = { 0, 3 },
+		depth = 32,
+		jitter = { 0, 0, 0 },
+		backHeight = 78,
+		cutFaces = { { 2, 3, 40, 5 }, { 5, 6, 60, 5 } },
+		--- Weitere Felsbänder weiter oben im Massiv (Ringe um die Tribüne): { Abstand hinter der Tribüne, Höhe der
+		--- Oberkante, halber Winkel in Grad, Wellung (Studs) }. Enden flacher (taper Anteil des Winkels).
+		rings = { { 52, 172, 46, 10 }, { 118, 232, 54, 16 } },
+		taper = 0.3,
+		--- Höhen-Rauschen der Ring-Oberkante (Studs, 0 = gleichmässig).
+		ringNoise = 0,
+		--- Terrasse hinter jeder Wand { Breite, Abfall je Stud dahinter }: Gelände auf Höhe der Oberkante.
+		plateau = { 52, 0.9 },
+		--- Bäume auf breiten Absätzen der Felsbänder (höchstens count, Abstand spacing).
+		trees = { count = 16, spacing = 26 },
+	},
+	trees = { seed = 2468, count = 18, spacing = 30, minHeight = 45, snowGap = 30, sizes = { 3, 4 } },
+	--- Fälle: { x, z der Wand, Breite } (Bucht in der Linie wing). Das Wasser fällt über die glatte Wand in das
+	--- Becken davor (Radius pool); oben im Massiv eine Rinne (gully { Tiefe, Breite, Länge }).
+	falls = {
+		list = {
+			{ -138, -124, 13 },
+			{ 138, -124, 13 },
+		},
+		pool = 11,
+		gully = { 8, 12, 90 },
+		-- Gischt am Fuss der Wasserfälle (ParticleEmitter, nur Luau; zählt nicht als Teil)
+		mist = {
+			rate = 6,
+			lifetime = { 1.5, 2.5 },
+			speed = { 2, 5 },
+			size = { 3, 7 },
+			transparency = { 0.55, 1 },
+			color = Color3.fromRGB(235, 245, 255),
+			spread = 40,
 		},
 	},
 }

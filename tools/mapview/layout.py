@@ -35,6 +35,14 @@ def edge(a, b, name):
     return {"name": name, "a": a, "b": b, "length": length, "dx": dx / length, "dz": dz / length}
 
 
+def tier_rise(tr: dict, k: int) -> float:
+    """Höhe der Stufe k (1..n): lobby.tribune.rise ist eine Zahl (alle gleich) oder eine Liste je Stufe."""
+    r = tr["rise"]
+    if isinstance(r, (list, tuple)):
+        return float(r[k - 1] if k <= len(r) else r[-1])
+    return float(r)
+
+
 def _tribune(mp: dict, hd: float):
     """Eier-Tribüne (Port des Tribünen-Teils von Map.getLayout): Ring-Ausschnitt um tr.center. Winkel ab Norden
     (-Z), positiv nach Osten (+X). Rückgabe: (L.tribune, L.lobby.tribuneOutline)."""
@@ -50,13 +58,19 @@ def _tribune(mp: dict, hd: float):
     tiers = []
     r0 = tr["front"]
     disc1 = eg["disc"][0]
+    y = 0.0
     for k, d in enumerate(tr["depths"], start=1):
         disc = eg["disc"][k - 1] if k <= len(eg["disc"]) else eg["disc"][-1]
-        tiers.append({"index": k, "front": r0, "back": r0 + d, "top": k * tr["rise"], "disc": disc, "scale": disc / disc1})
+        rise = tier_rise(tr, k)
+        tiers.append({"index": k, "front": r0, "back": r0 + d, "base": y, "rise": rise, "top": y + rise, "disc": disc,
+                      "scale": disc / disc1})
+        y += rise
         r0 += d
     r_back = r0
     wall_t = tr["backWall"][0]
     cw = eg["cellWidth"]
+
+    fossil_slots = set(int(x) for x in (eg.get("fossilSlots") or []))
 
     def cell_units(cell):
         if cell == "aisle":
@@ -65,12 +79,16 @@ def _tribune(mp: dict, hd: float):
             return cw["margin"]
         if cell == eg["specialSlot"]:
             return cw["special"]
+        if cell in fossil_slots:
+            return cw.get("fossil", cw["egg"])
         return cw["egg"]
 
     units = sum(cell_units(c) for c in eg["cells"])
     unit = 2 * theta / units
     aisles = []
+    aisle_half = cw["aisle"] * unit / 2
     slot_angle = {}
+    cell_span = {}
     acc = -theta
     for cell in eg["cells"]:
         width = cell_units(cell) * unit
@@ -79,18 +97,24 @@ def _tribune(mp: dict, hd: float):
             aisles.append(mid)
         elif isinstance(cell, (int, float)) and not isinstance(cell, bool):
             slot_angle[int(cell)] = mid
+            cell_span[int(cell)] = (acc, acc + width)
         acc += width
+    recess = eg.get("specialRecess") or []
     slots = []
-    for tier in tiers:
+    for k, tier in enumerate(tiers):
         row = {}
         for slot, angle in slot_angle.items():
             special = slot == eg["specialSlot"]
-            disc = tier["disc"] * (eg["specialScale"] if special else 1)
+            fossil = slot in fossil_slots
+            disc = tier["disc"] * (eg["specialScale"] if special else (eg.get("fossilScale", 1) if fossil else 1))
             footprint = disc + (2 * eg["specialFrame"] if special else 0)
             radius = tier["back"] - eg["back"] - footprint / 2
+            if special and k < len(recess):
+                radius += recess[k]
             x, z = polar(angle, radius)
             row[slot] = {"x": x, "z": z, "angle": angle, "radius": radius, "face": 180 - math.degrees(angle),
-                         "scale": disc / disc1, "disc": disc, "footprint": footprint, "special": special}
+                         "scale": disc / disc1, "disc": disc, "footprint": footprint, "special": special,
+                         "fossil": fossil, "span": cell_span[slot]}
         slots.append(row)
     side = tr["side"][0]
     n_wall = int(tr["segments"])
@@ -116,8 +140,8 @@ def _tribune(mp: dict, hd: float):
         outline.append({"x": x, "z": z})
     outline.append(front_point(1))
     T = {"center": {"x": tcx, "z": tcz}, "halfAngle": theta, "unit": unit, "tiers": tiers, "back": r_back,
-         "outer": r_outer, "top": n_tiers * tr["rise"], "wallTop": n_tiers * tr["rise"] + tr["backWall"][1],
-         "aisles": aisles, "slots": slots}
+         "outer": r_outer, "top": tiers[-1]["top"], "wallTop": tiers[-1]["top"] + tr["backWall"][1],
+         "aisles": aisles, "aisleHalf": aisle_half, "slots": slots, "front": tr["front"], "plazaZ": -hd}
     return T, outline
 
 
@@ -312,6 +336,10 @@ def station_gap(sa, sb, L=None) -> float:
     return best
 
 
+# Design B: Mindestbreite der Felsrippe neben jeder Treppe (Studs)
+RIB_MIN = 3.0
+
+
 def check_tribune(mp: dict, L: dict) -> list[str]:
     """Eier-Tribüne: 4 Stufen = Zeitalter, je Stufe alle Plätze, Scheiben passen in ihr Feld (Bogen) und vor die
     nächste Stufe, Treppen passen hinter die Eier-Reihe, Spawn liegt nicht auf der Tribüne."""
@@ -327,19 +355,26 @@ def check_tribune(mp: dict, L: dict) -> list[str]:
     cw = eg["cellWidth"]
     for k, tier in enumerate(T["tiers"]):
         for slot, s in T["slots"][k].items():
-            units = cw["special"] if s["special"] else cw["egg"]
+            units = cw["special"] if s["special"] else (cw.get("fossil", cw["egg"]) if s.get("fossil") else cw["egg"])
             cell = 2 * s["radius"] * math.sin(units * T["unit"] / 2)
             if s["footprint"] > cell - 2:
                 issues.append(f"Stufe {k + 1} Platz {slot}: Scheibe {s['footprint']:.1f} zu breit für Feld {cell:.1f}")
             if s["radius"] - s["footprint"] / 2 < tier["front"] + 4:
                 issues.append(f"Stufe {k + 1} Platz {slot}: kein Laufweg vor der Scheibe")
-        steps = tr["rise"] * tr["stepDepth"]
-        if k + 1 < len(T["tiers"]) and steps > tier["back"] - tier["front"] - 4:
-            issues.append(f"Treppe auf Stufe {k + 1} ({steps:g}) zu tief für die Stufe")
+        steps = tier["rise"] * tr["stepDepth"]
+        # Treppe hinauf auf diese Stufe steht auf der Stufe darunter (Stufe 1: auf dem Vorplatz)
+        if k > 0:
+            below = T["tiers"][k - 1]["back"] - T["tiers"][k - 1]["front"]
+        else:
+            amax = max(abs(a) for a in T["aisles"])
+            below = tier["front"] - (T["center"]["z"] - T["plazaZ"]) / math.cos(amax)
+        if steps > below - 4:
+            issues.append(f"Treppe auf Stufe {k + 1} ({steps:g}) zu tief für die Stufe darunter")
         # Treppe hinauf auf diese Stufe: steht vor ihrer Vorderkante (Radius front - Treppentiefe .. front)
         aisle_w = 2 * (tier["front"] - steps) * math.sin(cw["aisle"] * T["unit"] / 2)
-        if tr["stairWidth"] > aisle_w - 1:
-            issues.append(f"Treppe {tr['stairWidth']:g} breiter als der Gang ({aisle_w:.1f}) auf Stufe {k + 1}")
+        # Design B: links und rechts der Treppe bleibt je eine Felsrippe (mindestens RIB_MIN breit)
+        if tr["stairWidth"] > aisle_w - 2 * RIB_MIN:
+            issues.append(f"Treppe {tr['stairWidth']:g} plus Felsrippen breiter als der Gang ({aisle_w:.1f}) auf Stufe {k + 1}")
     sx, sz = mp["spawn"]["pos"]
     if math.hypot(sx - T["center"]["x"], sz - T["center"]["z"]) > tr["front"] - 8:
         issues.append("Spawn zu nah an der Eier-Tribüne")

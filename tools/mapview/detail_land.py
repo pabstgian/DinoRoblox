@@ -178,8 +178,10 @@ CORNER_UP = CF.angles(math.radians(-35.2644), 0, 0) * CF.angles(0, 0, math.radia
 class Plan:
     """Alle Lagen der Landschaft eines Zeitalters (lokal). Gleich für alle Kopien bis auf Materialien und Arten."""
 
-    def __init__(self, mp: dict, L: dict, land: dict, age_id: str):
+    def __init__(self, mp: dict, L: dict, land: dict, age_id: str, massif=None):
         self.mp, self.L, self.land, self.age_id = mp, L, land, age_id
+        # Design B: Bergmassiv hinter der Eier-Tribüne (massif.py). Bäume, Felsen, Büsche und Hügel bleiben draussen.
+        self.massif = massif
         bd = mp["backdrop"]
         self.gy = bd["groundY"]
         mc = bd["mountains"]
@@ -214,6 +216,13 @@ class Plan:
         self.rocks = self._make_rocks()
         self.trees = self._make_trees()
         self.bushes = self._make_bushes()
+
+    # -- Design B: Punkt im Bergmassiv (Fels höher als der Boden)?
+    def in_massif(self, x, z, margin=1.0):
+        if self.massif is None:
+            return False
+        h, free = self.massif.height(x, z)
+        return (not free) and h > self.gy + margin
 
     # -- Abstände
     def play_dist(self, x, z):
@@ -286,6 +295,8 @@ class Plan:
         for i, h in enumerate(te["hills"]):
             x, z, f, ht = h
             R = (f * f + ht * ht) / (2 * ht)
+            if self.in_massif(x, z):
+                continue  # Design B: im Bergmassiv (Terrain) entfällt der Hügel
             if self.play_dist(x, z) < f + clear:
                 self.issues.append(f"Hügel {i + 1} zu nah an Platz/Arena")
                 continue
@@ -300,7 +311,12 @@ class Plan:
         sc = mo["scale"]
         rad = sc.get("radius", 1.0)
         self.front = []
+        rr = (self.land.get("massif") or {}).get("replaceRing") if self.massif is not None else None
         for i, m in enumerate(self.L["mountains"]):
+            if rr is not None:
+                a = (-m["yaw"]) % 360.0
+                if (rr[0] <= a or a <= rr[1]) if rr[0] > rr[1] else (rr[0] <= a <= rr[1]):
+                    continue  # Design B: das Massiv ersetzt diesen Berg des vorderen Rings
             self.front.append({"x": self.cx + (m["x"] - self.cx) * rad, "z": self.cz + (m["z"] - self.cz) * rad,
                                "h": m["height"] * sc["height"], "w": m["width"], "ang": -m["yaw"], "i": i})
         self.back = []
@@ -439,6 +455,8 @@ class Plan:
                     tz = (rng.next() - 0.5) * 30
                     sy = size * (0.5 + 0.35 * rng.next())
                     sz = size * (0.65 + 0.3 * rng.next())
+                    if found and self.in_massif(found[0] + ox, found[1] + oz, -2.0):
+                        continue
                     if found:
                         x, z = found[0] + ox, found[1] + oz
                         y, _ = self.surface(x, z)
@@ -502,6 +520,8 @@ class Plan:
                         continue
                     if self.in_mountain(x, z, y + 2, fo["mountainClear"]):
                         continue
+                    if self.in_massif(x, z, -2.0) or self.in_massif(x + 6, z, -2.0) or self.in_massif(x - 6, z, -2.0)                             or self.in_massif(x, z - 6, -2.0):
+                        continue
                     d = self.lobby_dist(x, z)
                     lod = "near" if d < fo["lod"]["near"] else ("mid" if d < fo["lod"]["mid"] else "far")
                     acc = 0.0
@@ -532,6 +552,8 @@ class Plan:
             if poly_dist(outer, x, z) < 6 + s / 2:
                 continue
             if self.path_dist(x, z) < width / 2 + s / 2 + 1:
+                continue
+            if self.in_massif(x, z, -2.0):
                 continue
             y, _ = self.surface(x, z)
             out.append({"x": x, "y": y, "z": z, "s": s, "alt": alt})
@@ -987,9 +1009,89 @@ def haze_color(look):
 # Bau (aufgerufen von scene.build_backdrop)
 # ---------------------------------------------------------------------------
 
+def massif_parts(plan: Plan, ctx, theme: dict, origin, look):
+    """Design B: Bergmassiv hinter der Eier-Tribüne. Höhenfeld als Terrain (zählt nicht), Bäume auf den
+    Absätzen und Fälle (Wasser, Lava; Eis als Terrain). Port: LandDetail/Massif.luau."""
+    m = plan.massif
+    group = ctx.region
+    ox, oy, oz = origin
+    faces = m.faces(theme, origin, TERRAIN_ALBEDO)
+    ctx.scene.parts.append(Part(name="Massif", cf=CF.new(), size=(4000.0, 1.0, 4000.0), color=(0, 0, 0), material="Terrain",
+                                shape="Mesh", shadow=False, group=group, extra={"faces": faces}))
+    # Bäume auf Absätzen (Arten des Zeitalters, mittlere Detail-Stufe)
+    fo = plan.land["forest"]
+    kinds = fo["ages"].get(plan.age_id) or fo["ages"]["Jura"]
+    tc = m.cfg["trees"]
+    spots = m.tree_spots()
+    m.trees_built = spots
+    for i, (x, y, z) in enumerate(spots):
+        kind = kinds[i % len(kinds)]["kind"]
+        size = fo["sizes"][int(tc["sizes"][i % len(tc["sizes"])]) - 1]
+        frame = CF.new(x, y - 0.5, z) * CF.angles(0, math.radians((i * 67) % 360), 0)
+        build_tree(TB(ctx, frame, False, "MassifTree_" + kind), kind, size, "mid", theme, fo["colors"])
+    # Felsbänder (Terrain:FillBlock): senkrechte Wand um die Tribüne und am Fuss des Massivs
+    blocks = m.strata_blocks()
+    for i, (x, y, z) in enumerate(m.strata_tree_spots()):
+        kind = kinds[(i + 1) % len(kinds)]["kind"]
+        frame = CF.new(x, y - 0.3, z) * CF.angles(0, math.radians((i * 83) % 360), 0)
+        build_tree(TB(ctx, frame, False, "LedgeTree_" + kind), kind, fo["sizes"][i % 2], "mid", theme, fo["colors"])
+    for cf, size, role in blocks:
+        tmat, tcol = m.role_color(role, theme)
+        ctx.scene.parts.append(Part(name="TerrainStrata", cf=CF.new(ox, oy, oz) * cf, size=size,
+                                    color=tuple(v * TERRAIN_ALBEDO for v in tcol), material=tmat, shadow=False, group=group,
+                                    extra={"terrain": True}))
+    # Fälle: über die Felsbänder in das Becken davor (Wasser, Lava; Eis als Terrain)
+    fl = m.cfg["falls"]
+    kind = m.mats.get("fall", "Water")
+    lava = (((plan.land["mountains"].get("ages") or {}).get(plan.age_id) or {}).get("lava")) or {}
+    for (fx, fz, w, top), (px, pz, pr) in zip(m.falls, m.pools):
+        y0 = plan.gy + 0.3
+        hh = top - y0
+        sheet = [  # (Mitte x, Mitte y, Mitte z, Breite, Höhe, Tiefe): Lippe oben, Vorhang, 2 helle Strähnen, Gischt unten
+            (fx, top + 0.3, fz - 1.0, w, 1.4, 6.0),
+            (fx, (top + y0) / 2 + 0.3, fz + 1.4, w, hh, 1.0),
+            (fx - w * 0.22, (top + y0) / 2 - hh * 0.05, fz + 2.0, w * 0.22, hh * 0.9, 0.6),
+            (fx + w * 0.25, (top + y0) / 2 + hh * 0.08, fz + 2.0, w * 0.16, hh * 0.84, 0.6),
+            (fx, y0 + 5, fz + 2.8, w * 1.35, 10, 1.6),
+        ]
+        for i, (sx, sy, sz, sw_, sh, sd_) in enumerate(sheet):
+            # ctx.part setzt den Ursprung selbst; Terrain-Teile (direkt in die Szene) brauchen ihn hier
+            cf = CF.new(sx, sy, sz)
+            if kind == "Ice":
+                col = tuple(v * TERRAIN_ALBEDO for v in (m.cols.get("Ice") or theme.get("ice") or (168, 220, 244)))
+                ctx.scene.parts.append(Part(name="TerrainIceFall", cf=CF.new(ox, oy, oz) * cf * CF.new(0, 0, 0.8), size=(sw_ + 3, sh, sd_ + 2.5), color=col,
+                                            material="Ice", shadow=False, group=group, extra={"terrain": True}))
+            elif kind == "Lava":
+                c = lava.get("glow") if i in (0, 1, 3) else lava.get("color")
+                ctx.part("LavaFall", cf, (sw_, sh, sd_), c or (255, 106, 26), material=NEON, shadow=False)
+            else:
+                c = lerp3(theme["water"], (255, 255, 255), (0.35, 0.45, 0.85, 0.8, 0.9)[i])
+                ctx.part("WaterFall", cf, (sw_, sh, sd_), c, material="Glass", transparency=(0.1, 0.15, 0.25, 0.3, 0.35)[i], shadow=False)
+        pcf = CF.new(px, y0 - 0.4, pz) * CF.angles(0, 0, math.pi / 2)
+        if kind == "Ice":
+            col = tuple(v * TERRAIN_ALBEDO for v in (m.cols.get("Ice") or (168, 220, 244)))
+            ctx.scene.parts.append(Part(name="TerrainIcePool", cf=CF.new(ox, oy, oz) * pcf, size=(1.6, pr * 2, pr * 2), color=col, material="Ice",
+                                        shape="Cylinder", shadow=False, group=group, extra={"terrain": True}))
+        elif kind == "Lava":
+            ctx.part("LavaPool", pcf, (1.2, pr * 2, pr * 2), lava.get("color") or (255, 106, 26), material=NEON, shape="Cylinder",
+                     shadow=False)
+        else:
+            ctx.part("WaterPool", pcf, (1.2, pr * 2, pr * 2), theme["water"], material="Glass", transparency=0.05, shape="Cylinder",
+                     shadow=False)
+            for k in range(4):
+                a = k * 1.7
+                ctx.part("WaterFoam", CF.new(fx + math.cos(a) * w * 0.35, y0 + 1.0, fz + 5 + math.sin(a) * 2),
+                         (7.5 - k, 3.6 - k * 0.5, 6.5 - k), (245, 250, 255), material="SmoothPlastic", shape="Ball", shadow=False)
+
+
 def build(scene, ctx):
     land = land_cfg()
-    plan = Plan(scene.cfg, scene.layout, land, scene.age["id"])
+    mas = None
+    if (land.get("massif") or {}).get("enabled"):
+        import massif as massif_mod
+        mas = massif_mod.Massif(scene.cfg, scene.layout, land, scene.age["id"])
+        scene.massif = mas
+    plan = Plan(scene.cfg, scene.layout, land, scene.age["id"], massif=mas)
     scene.land_plan = plan
     look = look_of(scene.age["id"])
     if look:
@@ -1000,6 +1102,8 @@ def build(scene, ctx):
     if land["terrain"]["enabled"]:
         scene.parts.extend(terrain_parts(plan, th, scene.origin, ctx.region))
     n0 = scene.count.get(ctx.region, 0)
+    if mas is not None:
+        massif_parts(plan, ctx, th, scene.origin, look)
     mountain_parts(plan, ctx, th, haze_color(look))
     used = scene.count.get(ctx.region, 0) - n0
     scene.land_counts = tree_parts(plan, ctx, th, scene.origin, land["budget"] - land["budgetReserve"] - used)
@@ -1018,6 +1122,8 @@ def material_conflicts(land: dict):
                 out.append(f"{mat}: {seen[mat][0]} {seen[mat][1]} / {age} {c}")
             seen.setdefault(mat, (age, c))
         for role, mat in spec["materials"].items():
+            if role == "fall":
+                continue  # Design B: Wasser/Lava/Eis der Fälle (Teile oder Terrain Ice)
             if mat not in spec["colors"] and mat not in ("Water", "Snow"):
                 out.append(f"{age}: Farbe für {role} = {mat} fehlt")
     return out

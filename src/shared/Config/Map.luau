@@ -351,29 +351,39 @@ Map.lobby = {
 		(Bogen zur Platzmitte), die Seiten laufen strahlenförmig nach aussen: Die Tribüne wird nach oben breiter.
 		Stufe 1 (unten) = erstes Zeitalter (Trias), Stufe 4 (oben) = Eiszeit. Die Eier stehen hinten auf jeder Stufe
 		(Map.eggs), davor läuft man. Treppen in den zwei Gängen neben dem Spezial-Ei (auch vom Platz auf Stufe 1).
-		  center     Mittelpunkt der Bögen { x, z } (auf dem Platz). front = Radius der Vorderkante von Stufe 1:
-		             center.z - front = Platz-Hinterkante (Mitte)
+		  center     Mittelpunkt der Bögen { x, z } (auf dem Platz). front = Radius der Vorderkante von Stufe 1
+		             (Design B: center.z - front = -139, Vorplatz bis zur Platz-Hinterkante -105)
 		  halfAngle  halber Öffnungswinkel (Grad); die Vorder-Ecken der ersten Stufe ragen etwas auf den Platz
 		  depths     Tiefe je Stufe (Radius-Zuwachs, unten nach oben). rise = Höhe je Stufe (Stufe k liegt auf k × rise)
 		  segments   gerade Stücke je Bogen (Stufen mit Deckplatte und Zierband, Rückwand)
 		  stairWidth / stepDepth  Treppen (Stufen je 1 hoch) in den Gängen, je Stufe eine Treppe pro Gang
-		  side       Brüstung an den Seiten { Dicke (nach aussen), Höhe über der Stufe }
-		  post       Pfosten an den Vorder-Ecken jeder Stufe { Kante, Höhe über der Stufe } mit Schild des Zeitalters
-		  backWall   Rückwand hinter der obersten Stufe { Dicke, Höhe über der obersten Stufe }
+		  side       Seite { Dicke der unsichtbaren Grenze und des Umrisses (nach aussen), – } (Design B: Fels statt
+		             Brüstung)
 		  boundary   unsichtbare Grenze über den Seiten (Höhe über der obersten Stufe)
 	]]
+	--[[
+		Design B "In den Berg gehauen" (09.12.2026): Die Tribüne ist aus einer Felswand gehauen. Stufen =
+		Felsterrassen, die Rückwand ist die Felswand selbst (Terrain, MapLook/Land.luau massif, LandDetail/Massif).
+		Weiter Fächer (halfAngle 38, front 161): Die Vorder-Ecken der ersten Stufe liegen auf der Platz-Hinterkante
+		(x ±99), davor in der Mitte ein Vorplatz (bis 34 tief). Die Eier werden nach hinten grösser (Map.eggs.disc),
+		darum sind die Stufen nach oben tiefer (depths) und höher (rise je Stufe), damit man die oberen Eier über den
+		unteren sieht. Zwei Felsrippen mit breiten Treppen (16 breit, Tritt 1 hoch und 2 tief, je Stufe so viele
+		Tritte wie die Stufe hoch ist, Podest = Vorderteil der Stufe) trennen Münzen | Spezial | Fossil.
+		  rise       Höhe je Stufe (Zahl = alle gleich, oder Liste unten nach oben)
+		  forecourt  Vorplatz zwischen Platz-Hinterkante und Stufe 1 (gleiche Höhe wie der Platz)
+		  backWall   { Abstand Felswand hinter der obersten Stufe, Höhe der Felsbank über der obersten Stufe }
+	]]
 	tribune = {
-		center = { 0, 45 },
-		front = 150,
-		halfAngle = 24,
-		depths = { 22, 23, 24, 25 },
-		rise = 8,
-		segments = 8,
-		stairWidth = 8,
-		stepDepth = 1.5,
-		side = { 2, 2.6 },
-		post = { 2.2, 3 },
-		backWall = { 3, 18 },
+		center = { 0, 22 },
+		front = 161,
+		halfAngle = 38,
+		depths = { 28, 34, 40, 47 },
+		rise = { 10, 12, 14, 16 },
+		segments = 16,
+		stairWidth = 16,
+		stepDepth = 2,
+		side = { 2, 6 },
+		backWall = { 3, 40 },
 		boundary = 40,
 	},
 	--- Park-Nische ausserhalb der Westmauer: Durchgang (z von, bis) und gepflasterte Nische (Tiefe nach Westen).
@@ -515,15 +525,27 @@ Map.spawn = {
 	             goldenen Rings um die Scheibe
 	  back       Abstand Scheiben-Hinterkante zur nächsten Stufe bzw. Rückwand
 ]]
+--[[
+	Design B (09.12.2026): links die 4 Münzen-Eier (Platz 1-4), Mitte Spezial-Ei (7) in der Grotte, rechts die
+	2 Fossil-Eier (5, 6) in der Ausgrabung. Fossil-Felder doppelt so breit (`fossil`), damit beide Flügel gleich
+	breit sind und das Spezial-Ei auf der Platz-Achse steht. Gänge = Felsrippen mit Treppe. Eier nach hinten
+	grösser: Münzen-Eier Ø 13 / 18 / 23 / 28, Fossil- und Spezial-Eier je × 1,3.
+	  fossilSlots    Plätze mit Fossil-Feld (Breite cellWidth.fossil)
+	  fossilScale    Fossil-Ei: Scheibe, Nest und Ei so viel grösser als das Münzen-Ei der Stufe
+	  specialRecess  je Stufe: Spezial-Ei so weit nach hinten (oberste Stufe: in die Grotte der Felswand)
+]]
 Map.eggs = {
-	cells = { "margin", 1, 2, 3, "aisle", 7, "aisle", 4, 5, 6, "margin" },
-	cellWidth = { egg = 1, special = 1.3, aisle = 0.8, margin = 0.35 },
+	cells = { "margin", 1, 2, 3, 4, "aisle", 7, "aisle", 5, 6, "margin" },
+	cellWidth = { egg = 1, fossil = 2, special = 1.4, aisle = 1.6, margin = 0.15 },
+	fossilSlots = { 5, 6 },
 	specialSlot = 7,
-	disc = { 9, 10, 11, 12 },
+	disc = { 13, 18, 23, 28 },
 	discHeight = 1.2,
-	specialScale = 1.2,
+	specialScale = 1.3,
+	fossilScale = 1.3,
 	specialFrame = 0.8,
 	back = 2,
+	specialRecess = { 0, 0, 0, 18 },
 }
 
 --[[
@@ -747,18 +769,29 @@ end
 
 local cachedLayout: any = nil
 
+--- Höhe der Tribünen-Stufe k (1..n): lobby.tribune.rise ist eine Zahl (alle gleich) oder eine Liste je Stufe.
+function Map.tierRise(k: number): number
+	local rise: any = Map.lobby.tribune.rise
+	if type(rise) == "table" then
+		return rise[k] or rise[#rise]
+	end
+	return rise
+end
+
 --[[
 	Alle abgeleiteten Lagen im LOKALEN Rahmen eines Zeitalters (für alle Kopien gleich). Ergebnis wird gemerkt;
 	nicht verändern. Felder:
 	  lobby    plaza (Rect), outline (Punkte), front { xMin, xMax, z }, tribune (Rect um die Eier-Tribüne),
-	           tribuneOutline (konvexe Punkte: Grundfläche nördlich der Platz-Hinterkante mit Brüstung und
-	           Rückwand, für Terrain und Abstände), tribuneGap (halbe Lücke der Mauer an der Hinterkante),
+	           tribuneOutline (konvexe Punkte: Grundfläche nördlich der Platz-Hinterkante mit Seiten und
+	           Felswand, für Terrain und Abstände), tribuneGap (halbe Lücke der Mauer an der Hinterkante),
 	           tribuneTop, nook (Rect), opening { zMin, zMax }, area, floorY
 	  tribune  Eier-Tribüne: center { x, z }, halfAngle (Bogenmass), unit (Winkel je Feld-Einheit), tiers
-	           { { index, front, back, top, disc, scale } } (Radien, Oberkante, Scheiben-Durchmesser, Massstab),
-	           back (Radius Rückwand vorne), outer (Radius Rückwand hinten), top, wallTop, aisles (Winkel der
-	           Gänge), slots[tier][slot] = { x, z, angle, radius, face, scale, disc, footprint, special } (Mitte der
-	           Scheibe auf der Stufe, face = Blick zur Bogen-Mitte wie Map `face`, footprint = Scheibe + Goldring)
+	           { { index, front, back, base, rise, top, disc, scale } } (Radien, Unter- und Oberkante, Höhe,
+	           Scheiben-Durchmesser der Münzen-Eier, Massstab), back (Radius Felswand vorne), outer (Radius hinten),
+	           top, wallTop, aisles (Winkel der Gänge), aisleHalf (halber Gang-Winkel), front (Radius Stufe 1),
+	           plazaZ (z der Platz-Hinterkante), slots[tier][slot] = { x, z, angle, radius, face, scale, disc,
+	           footprint, special, fossil, span } (Mitte der Scheibe auf der Stufe, face = Blick zur Bogen-Mitte wie
+	           Map `face`, footprint = Scheibe + Goldring, span = { Winkel von, bis } des Feldes)
 	  glass    { xMin, xMax, z, thickness, top }
 	  arena    inner (Rect), polygon (Punkte), edges (Kanten ohne Glas), center { x, y, z }, floorY, wallTop, area,
 	           standsRect, outer (Rect inkl. Mauern, Tribünen, Masten)
@@ -791,15 +824,23 @@ function Map.getLayout(): any
 	local tiers = {}
 	local r0 = tr.front
 	local disc1 = eg.disc[1]
+	local y = 0
 	for k, d in tr.depths do
 		local disc = eg.disc[k] or eg.disc[#eg.disc]
-		tiers[k] = { index = k, front = r0, back = r0 + d, top = k * tr.rise, disc = disc, scale = disc / disc1 }
+		local rise = Map.tierRise(k)
+		tiers[k] = { index = k, front = r0, back = r0 + d, base = y, rise = rise, top = y + rise, disc = disc, scale = disc / disc1 }
+		y += rise
 		r0 += d
 	end
 	local rBack = r0
 	local wallT = tr.backWall[1]
-	-- Felder: Winkel je Einheit, Gänge, Mitte je Platz
+	-- Felder: Winkel je Einheit, Gänge, Mitte je Platz. Fossil-Felder (eggs.fossilSlots) haben die Breite
+	-- cellWidth.fossil (Design B: doppelt, damit beide Flügel gleich breit sind).
 	local cw = eg.cellWidth
+	local fossilSlots: { [number]: boolean } = {}
+	for _, s in eg.fossilSlots or {} do
+		fossilSlots[s] = true
+	end
 	local function cellUnits(cell: any): number
 		if cell == "aisle" then
 			return cw.aisle
@@ -807,6 +848,8 @@ function Map.getLayout(): any
 			return cw.margin
 		elseif cell == eg.specialSlot then
 			return cw.special
+		elseif type(cell) == "number" and fossilSlots[cell] then
+			return cw.fossil or cw.egg
 		end
 		return cw.egg
 	end
@@ -817,6 +860,7 @@ function Map.getLayout(): any
 	local unit = 2 * theta / units
 	local aisles = {}
 	local slotAngle: { [number]: number } = {}
+	local slotSpan: { [number]: { number } } = {}
 	local acc = -theta
 	for _, cell in eg.cells do
 		local width = cellUnits(cell) * unit
@@ -825,17 +869,23 @@ function Map.getLayout(): any
 			table.insert(aisles, mid)
 		elseif type(cell) == "number" then
 			slotAngle[cell] = mid
+			slotSpan[cell] = { acc, acc + width }
 		end
 		acc += width
 	end
+	local recess = eg.specialRecess or {}
 	local slots = {}
 	for k, tier in tiers do
 		slots[k] = {}
 		for slot, angle in slotAngle do
 			local special = slot == eg.specialSlot
-			local disc = tier.disc * (if special then eg.specialScale else 1)
+			local fossil = fossilSlots[slot] == true
+			local disc = tier.disc * (if special then eg.specialScale elseif fossil then (eg.fossilScale or 1) else 1)
 			local footprint = disc + (if special then 2 * eg.specialFrame else 0)
 			local radius = tier.back - eg.back - footprint / 2
+			if special and recess[k] then
+				radius += recess[k]
+			end
 			local x, z = polar(angle, radius)
 			slots[k][slot] = {
 				x = x,
@@ -847,10 +897,12 @@ function Map.getLayout(): any
 				disc = disc,
 				footprint = footprint,
 				special = special,
+				fossil = fossil,
+				span = slotSpan[slot],
 			}
 		end
 	end
-	-- Grundfläche (konvex): Brüstungen aussen an den Seiten, Rückwand hinten; vorne die Platz-Hinterkante
+	-- Grundfläche (konvex): Seiten (Grenze) aussen, Felswand hinten; vorne die Platz-Hinterkante
 	local side = tr.side[1]
 	local nWall = tr.segments
 	local function sidePoint(dir: number, r: number): (number, number)
@@ -890,10 +942,13 @@ function Map.getLayout(): any
 		tiers = tiers,
 		back = rBack,
 		outer = rOuter,
-		top = nTiers * tr.rise,
-		wallTop = nTiers * tr.rise + tr.backWall[2],
+		top = tiers[nTiers].top,
+		wallTop = tiers[nTiers].top + tr.backWall[2],
 		aisles = aisles,
+		aisleHalf = cw.aisle * unit / 2,
 		slots = slots,
+		front = tr.front,
+		plazaZ = -hd,
 	}
 
 	local nk = lc.parkNook
@@ -913,7 +968,7 @@ function Map.getLayout(): any
 		tribune = tribune,
 		tribuneOutline = tribuneOutline,
 		tribuneGap = tribuneOutline[#tribuneOutline].x,
-		tribuneTop = nTiers * tr.rise,
+		tribuneTop = tiers[nTiers].top,
 		nook = nook,
 		opening = { zMin = nk.opening[1], zMax = nk.opening[2] },
 		area = polygonArea(outline),

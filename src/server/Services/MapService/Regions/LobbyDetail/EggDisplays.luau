@@ -20,6 +20,14 @@
 	  Schloss      Schild "EggLock" ("Locked") vor dem Ei, Bügel aus 3 Teilen ("EggShackle")
 	  Kauf-Punkt   Marker "EggPrompt" (PackId, EggId) mit ProximityPrompt "EggBuyPrompt" (nur live, Attribute PackId,
 	               EggId, LobbyAction = "EggBuy")
+	Fertige Ei-Modelle (Ei + Nest + Scheibe aus einem Stück, assets/eggs/pc/<EggId>.glb, in Studio importiert):
+	Liegt unter ServerStorage/MapModels/Eggs ein Model (oder MeshPart) mit dem Namen der EggId, ersetzt eine Kopie
+	davon Scheibe, Nest und Ei ("EggRim", "EggDisc", "EggRimBit", "EggGoldRing", "EggNestBowl", "EggTwig" und das
+	Model "Egg_<EggId>"). Die Kopie heisst "EggModel_<EggId>" (MeshSlot "EggModel"), wird so skaliert, dass die
+	grösste waagrechte Kante = Scheiben-Durchmesser ist, steht mit der Unterkante auf der Stufe, Blick lokal -Z zum
+	Platz (wie das Modell in Studio nach -Z schaut). Jedes Teil bekommt OpenColor / LockedColor (gesperrt dunkler).
+	Licht und Funkeln des Spezial-Eis hängen dann am grössten Teil der Kopie. Preisschild, Schloss, Kauf-Punkt und
+	der Rahmen des Spezial-Eis (über die Modell-Höhe gehoben) bleiben. Fehlt das Modell, bleiben die Platzhalter.
 	Gesperrt / offen pro Spieler (LobbyFxController, Spieler-Attribut UnlockedEggs über Eggs.isUnlocked): Teile mit
 	OpenColor / LockedColor wechseln die Farbe, Teile mit OpenTransparency / LockedTransparency die Sichtbarkeit
 	(Schloss nur gesperrt, Aura nur offen), Lichter und Partikel nur offen. Der Server baut den gesperrten Zustand.
@@ -28,6 +36,7 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Blocks = require(script.Parent.Parent.Parent.Blocks)
 local Contracts = require(script.Parent.Parent.Parent.Contracts)
@@ -41,6 +50,22 @@ local NEON = Kit.NEON
 local V3 = Vector3.new
 
 local EggDisplays = {}
+
+--- Teile der Platzhalter, die ein fertiges Ei-Modell ersetzt (gleich wie EGG_PLACEHOLDER_PARTS in detail_lobby.py).
+local PLACEHOLDER_PARTS = {
+	EggRim = true,
+	EggDisc = true,
+	EggRimBit = true,
+	EggNestBowl = true,
+	EggTwig = true,
+	EggShell = true,
+	EggSpot = true,
+	EggBand = true,
+	EggAura = true,
+	EggGoldRing = true,
+}
+--- Gesperrt: Farben des Modells so viel Richtung dieses Dunkel (wie eggmodels.world_faces dim_to).
+local MODEL_LOCKED = Color3.fromRGB(18, 18, 24)
 
 --- Arten je Platz, falls Config/Eggs fehlt (gleich wie Eggs.kindsPerTier).
 local KINDS = { "Coins", "Coins", "Coins", "Coins", "Fossils", "Fossils", "Special" }
@@ -138,6 +163,42 @@ local function lockShow(part: BasePart, open: number, locked: number)
 	end
 end
 
+--- Vorlage des fertigen Ei-Modells (ServerStorage/MapModels/Eggs/<EggId>), sonst nil.
+local function modelTemplate(eggId: string): Instance?
+	local root = ServerStorage:FindFirstChild("MapModels")
+	local folder = root and root:FindFirstChild("Eggs")
+	local template = folder and folder:FindFirstChild(eggId)
+	if template and (template:IsA("Model") or template:IsA("BasePart")) then
+		return template
+	end
+	return nil
+end
+
+--- Kopie des Ei-Modells, skaliert auf den Scheiben-Durchmesser D. Rückgabe: Model, Höhe (Studs), Versatz des
+--- Drehpunkts gegenüber der Mitte der Unterkante (zum Hinstellen mit PivotTo).
+local function scaledModel(template: Instance, eggId: string, D: number): (Model?, number, CFrame)
+	local model: Model
+	if template:IsA("Model") then
+		model = template:Clone()
+	else
+		model = Instance.new("Model")
+		local part = template:Clone()
+		part.Parent = model
+		model.PrimaryPart = part :: BasePart
+	end
+	model.Name = "EggModel_" .. eggId
+	local _, size = model:GetBoundingBox()
+	local base = math.max(size.X, size.Z)
+	if base <= 0.01 then
+		model:Destroy()
+		return nil, 0, CFrame.identity
+	end
+	model:ScaleTo(model:GetScale() * D / base)
+	local bbCf, bbSize = model:GetBoundingBox()
+	local bottom = bbCf * CFrame.new(0, -bbSize.Y / 2, 0)
+	return model, bbSize.Y, bottom:ToObjectSpace(model:GetPivot())
+end
+
 local function setEggAttributes(inst: Instance, d: EggData, tier: number)
 	inst:SetAttribute("EggId", d.id)
 	inst:SetAttribute("PackId", d.id)
@@ -159,6 +220,17 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 	setEggAttributes(model, d, tier)
 	local c = Blocks.sub(rc.blocks, model, frame)
 	local D, k = s.disc, s.scale
+	-- Fertiges Ei-Modell (falls importiert): vorher skalieren, damit der Rahmen des Spezial-Eis darüber passt
+	local template = modelTemplate(d.id)
+	local eggMesh: Model?, meshH, meshOffset = nil, 0, CFrame.identity
+	if template then
+		local ok, m, h, off = pcall(scaledModel, template, d.id, D)
+		if ok and m then
+			eggMesh, meshH, meshOffset = m, h, off
+		elseif not ok then
+			warn(`[Map] Ei-Modell {d.id} nicht nutzbar: {m}`)
+		end
+	end
 	local special = s.special
 	local dimK = le.lockedDim
 	local function dim(color: Color3): Color3
@@ -229,7 +301,7 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 	if special then
 		local sp = le.special
 		local px = D / 2 + frameW / 2
-		local topY = top + sp.above * k
+		local topY = math.max(top, meshH) + sp.above * k
 		local pw = sp.post * k
 		for _, side in { -1, 1 } do
 			local post = Blocks.part(c, "EggFramePost", CFrame.new(side * px, topY / 2, 0), V3(pw, topY, pw), gold, Kit.deco(Blocks.material(Look.materials.metal)))
@@ -350,6 +422,42 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 		prompt:SetAttribute("PackId", d.id)
 		prompt:SetAttribute("EggId", d.id)
 		prompt:SetAttribute("LobbyAction", le.action)
+	end
+
+	-- Fertiges Ei-Modell statt Scheibe, Nest und Ei (Licht und Funkeln des Spezial-Eis ziehen um)
+	if eggMesh then
+		local biggest: BasePart? = nil
+		local dimK2 = le.lockedDim
+		for _, inst in eggMesh:GetDescendants() do
+			if inst:IsA("BasePart") then
+				inst.Anchored = true
+				inst.CanCollide = false
+				inst.CanTouch = false
+				inst.CanQuery = false
+				inst.CastShadow = false
+				lockColor(inst, inst.Color, inst.Color:Lerp(MODEL_LOCKED, dimK2))
+				if biggest == nil or inst.Size.Magnitude > (biggest :: BasePart).Size.Magnitude then
+					biggest = inst
+				end
+			end
+		end
+		eggMesh:PivotTo(c.origin * meshOffset)
+		Kit.slot(eggMesh, "EggModel")
+		setEggAttributes(eggMesh, d, tier)
+		if biggest then
+			for _, inst in eggModel:GetDescendants() do
+				if inst:IsA("Light") or inst:IsA("ParticleEmitter") then
+					inst.Parent = biggest
+				end
+			end
+		end
+		for _, inst in model:GetChildren() do
+			if inst:IsA("BasePart") and PLACEHOLDER_PARTS[inst.Name] then
+				inst:Destroy()
+			end
+		end
+		eggModel:Destroy()
+		eggMesh.Parent = model
 	end
 
 	model.WorldPivot = c.origin
