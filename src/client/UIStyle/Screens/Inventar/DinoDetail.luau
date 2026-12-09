@@ -1,0 +1,388 @@
+--!nonstrict
+--[[
+	UIStyle/Screens/Inventar/DinoDetail.luau – Detail-Tafel eines Dinos (Phase 2 UI, Agent INVENTAR, 09.12.2026).
+
+	Öffnet sich über dem Inventar (Band "dialogs"), wenn man auf eine Karte tippt:
+	  links   die Karte gross (Kit.card mit 3D, auch auf schwachen Handys: nur eine)
+	  rechts  Marken (Seltenheit, Variante, Fossil, Hybrid, Team, Pet, Park, Handel, Schutz, Favorit),
+	          Level mit XP-Balken, Werte (❤️ ⚔️ 🛡️ 💨), Spezial-Fähigkeit, Knöpfe:
+	          Team · Pet · Favorit · Schutz · Fossil · Verkaufen
+	Wenig Text, klare Icons. Alle Aktionen über ctx.actions (MenuController/Actions.luau), der Server entscheidet.
+	Verkaufen und Fossil schliessen zuerst die Detail-Tafel (deren Bestätigung liegt im selben Band).
+
+	    local detail = DinoDetail.new(ctx)
+	    detail.show(dino)   detail.refresh()   detail.close()   detail.isOpen()   detail.getUid()
+]]
+
+local UIStyle = script.Parent.Parent.Parent
+local Kit = require(UIStyle.Kit)
+local Theme = require(UIStyle.Theme)
+local DinoCards = require(script.Parent.DinoCards)
+
+local DinoDetail = {}
+
+--- Offene Werte.
+DinoDetail.SETTINGS = {
+	size = Vector2.new(720, 470),
+	cardWidth = 220,
+	cardWidthCompact = 150,
+	buttonSize = Vector2.new(150, 44),
+	buttonSizeCompact = Vector2.new(124, 38),
+	pillHeight = 26,
+	chipHeight = 34,
+}
+
+local STAT_ICONS = { hp = "hp", attack = "attack", defense = "defense", speed = "speed" }
+local STAT_ORDER = { "hp", "attack", "defense", "speed" }
+local STAT_COLORS = {
+	hp = Theme.colors.health,
+	attack = Theme.colors.damage,
+	defense = Theme.hex("#7FB2FF"),
+	speed = Theme.hex("#7CF2D0"),
+}
+
+--- Marke (Pille) mit Text in einer Farbe.
+local function pill(parent: Instance, text: string, color: Color3, order: number): Frame
+	local h = DinoDetail.SETTINGS.pillHeight
+	local frame: Frame = Kit.new("Frame", {
+		Name = "Pill",
+		Size = UDim2.fromOffset(0, h),
+		AutomaticSize = Enum.AutomaticSize.X,
+		LayoutOrder = order,
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
+		pad = { l = 10, r = 10 },
+	}, parent)
+	Kit.text({
+		Name = "Text",
+		text = text,
+		size = Theme.textSize.small + 1,
+		Size = UDim2.new(0, 0, 1, 0),
+		AutomaticSize = Enum.AutomaticSize.X,
+	}, frame)
+	return frame
+end
+
+function DinoDetail.new(ctx)
+	local S = DinoDetail.SETTINGS
+	local State = ctx.State
+	local DinoInfo = ctx.DinoInfo
+	local actions = ctx.actions
+	local OldKit = ctx.Kit
+	local compact = Kit.isCompact()
+	local currentUid: string? = nil
+
+	local panel = Kit.panel({
+		name = "DinoDetail",
+		title = "Dino",
+		icon = "dino",
+		family = "collect",
+		band = "dialogs",
+		size = S.size,
+		closeOnDim = true,
+	})
+	local body: Frame = panel.body
+	local cardW = if compact then S.cardWidthCompact else S.cardWidth
+	local cell = DinoCards.cell({ parent = body, single = true, width = cardW, onClick = function() end })
+	cell.button.Position = UDim2.fromOffset(0, 0)
+
+	local right: ScrollingFrame = Kit.scrollList({
+		parent = body,
+		name = "Info",
+		position = UDim2.fromOffset(cardW + Theme.spacing.l, 0),
+		size = UDim2.new(1, -(cardW + Theme.spacing.l), 1, 0),
+		gap = Theme.spacing.s,
+		pad = { l = 2, r = 10, t = 2, b = 6 },
+	})
+	right.ScrollingDirection = Enum.ScrollingDirection.Y
+	local listLayout = right:FindFirstChildOfClass("UIListLayout")
+	if listLayout then
+		listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	end
+
+	local handle: any = {}
+
+	local function toast(text: string, kind: string?)
+		if OldKit and OldKit.toast then
+			OldKit.toast(text, kind or "info")
+		end
+	end
+
+	--- Knopf im Raster rechts. color = Name oder Paar; allowed = false: grau, Klick zeigt `reason`.
+	local function actionButton(parent: Instance, spec: { [string]: any })
+		local size = if compact then S.buttonSizeCompact else S.buttonSize
+		Kit.button({
+			parent = parent,
+			name = spec.name,
+			text = spec.text,
+			icon = spec.icon,
+			color = if spec.allowed == false then "inactive" else spec.color,
+			size = size,
+			textSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
+			layoutOrder = spec.order,
+			sound = spec.sound,
+			onClick = function()
+				if spec.allowed == false then
+					toast(spec.reason or "Das geht gerade nicht.", "warning")
+					return
+				end
+				spec.onClick()
+			end,
+		})
+	end
+
+	local function render(dino)
+		Kit.clear(right)
+		local info = DinoInfo.get(dino)
+		local name = DinoCards.name(dino)
+		panel.setTitle(name)
+		cell.set(dino)
+		local order = 0
+		local function nextOrder(): number
+			order += 1
+			return order
+		end
+
+		-- Marken
+		local pills: Frame = Kit.new("Frame", {
+			Name = "Pills",
+			Size = UDim2.new(1, 0, 0, S.pillHeight),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = nextOrder(),
+			list = { dir = "H", gap = 6, va = "Center" },
+		}, right)
+		local pillsLayout = pills:FindFirstChildOfClass("UIListLayout")
+		if pillsLayout then
+			pillsLayout.Wraps = true
+		end
+		local rarity = Theme.rarity(dino.rarity)
+		local rp = pill(pills, rarity.name, Theme.shade(rarity.color, 0.8), 1)
+		if dino.rarity == "Secret" then
+			Kit.fx.rainbowColor(rp, "BackgroundColor3")
+		end
+		local v = Theme.variant(dino.variant)
+		if v then
+			pill(pills, `{v.symbol} {v.name}`, Theme.shade(v.color, 0.75), 2)
+		end
+		local extras = {
+			{ dino.fossilized, "🦴 Fossil", Theme.hex("#9C7A4A") },
+			{ info.kind == "Hybrid" or dino.isHybrid, "🧬 Hybrid", Theme.hex("#2E8FD8") },
+			{ dino.inTeam, "⚔️ Team", Theme.hex("#C8452F") },
+			{ dino.companion, "🪙 Pet", Theme.hex("#2FA52F") },
+			{ dino.inPark, "🌴 Park", Theme.hex("#2E9C6A") },
+			{ dino.inTrade, "🤝 Handel", Theme.hex("#C98A12") },
+			{ dino.locked, "🔒 Schutz", Theme.hex("#5A6075") },
+			{ dino.favorite, "⭐ Favorit", Theme.hex("#C99A12") },
+		}
+		for i, e in extras do
+			if e[1] then
+				pill(pills, e[2], e[3], 2 + i)
+			end
+		end
+
+		-- Level und XP
+		local levelRow: Frame = Kit.new("Frame", {
+			Name = "Level",
+			Size = UDim2.new(1, 0, 0, 32),
+			LayoutOrder = nextOrder(),
+		}, right)
+		local level = dino.level or 1
+		Kit.text({
+			Name = "Lv",
+			text = `Lv {level}`,
+			font = "title",
+			size = Theme.textSize.large,
+			align = "Left",
+			Size = UDim2.new(0, 84, 1, 0),
+		}, levelRow)
+		local xpNeeded = tonumber(info.xpNeeded) or 0
+		local xp = tonumber(dino.xp) or 0
+		Kit.progress({
+			parent = levelRow,
+			position = UDim2.new(0, 88, 0.5, 0),
+			anchor = Vector2.new(0, 0.5),
+			size = UDim2.new(1, -92, 0, Theme.sizes.progressHeight),
+			color = if xpNeeded > 0 then "info" else "amber",
+			value = if xpNeeded > 0 then xp else 1,
+			max = if xpNeeded > 0 then xpNeeded else 1,
+			text = if xpNeeded > 0 then `{Kit.integer(xp)}/{Kit.integer(xpNeeded)} XP` else "MAX",
+		})
+
+		-- Werte
+		local statsRow: Frame = Kit.new("Frame", {
+			Name = "Stats",
+			Size = UDim2.new(1, 0, 0, S.chipHeight),
+			LayoutOrder = nextOrder(),
+			list = { dir = "H", gap = 6, va = "Center" },
+		}, right)
+		local stats = info.stats or {}
+		for i, stat in STAT_ORDER do
+			local value = tonumber(stats[stat])
+			if value then
+				local chip: Frame = Kit.new("Frame", {
+					Name = "Stat_" .. stat,
+					Size = UDim2.fromOffset(0, S.chipHeight),
+					AutomaticSize = Enum.AutomaticSize.X,
+					LayoutOrder = i,
+					BackgroundColor3 = Theme.colors.field,
+					BackgroundTransparency = 0,
+					corner = Theme.corner.round,
+					stroke = { color = Theme.colors.outline, thickness = 2 },
+					pad = { l = 6, r = 10 },
+					list = { dir = "H", gap = 4, va = "Center" },
+				}, statsRow)
+				Kit.icon(STAT_ICONS[stat], S.chipHeight - 10, chip, { LayoutOrder = 1 })
+				Kit.text({
+					Name = "Value",
+					text = Kit.abbreviate(value),
+					font = "number",
+					size = Theme.textSize.body + 1,
+					color = STAT_COLORS[stat],
+					Size = UDim2.new(0, 0, 1, 0),
+					AutomaticSize = Enum.AutomaticSize.X,
+					LayoutOrder = 2,
+				}, chip)
+			end
+		end
+
+		-- Spezial
+		local special = info.special
+		if type(special) == "table" and special.name then
+			local text = `✨ {tostring(special.name)}`
+			if type(special.description) == "string" and special.description ~= "" then
+				text ..= ": " .. special.description
+			end
+			Kit.text({
+				Name = "Special",
+				text = text,
+				size = Theme.textSize.small + 1,
+				color = Theme.colors.textDim,
+				align = "Left",
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				TextWrapped = true,
+				LayoutOrder = nextOrder(),
+			}, right)
+		end
+
+		-- Knöpfe
+		local size = if compact then S.buttonSizeCompact else S.buttonSize
+		local buttons: Frame = Kit.new("Frame", {
+			Name = "Buttons",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = nextOrder(),
+			grid = { cell = size, gap = Theme.spacing.s },
+		}, right)
+		local team = State.get("team") or {}
+		local inTeam = dino.inTeam == true or table.find(team, dino.uid) ~= nil
+		actionButton(buttons, {
+			name = "Team",
+			text = if inTeam then "Aus Team" else "Ins Team",
+			icon = "team",
+			color = if inTeam then "amber" else "info",
+			order = 1,
+			onClick = function()
+				if inTeam then
+					actions.removeFromTeam(dino)
+				else
+					actions.addToTeam(dino)
+				end
+			end,
+		})
+		actionButton(buttons, {
+			name = "Pet",
+			text = if dino.companion then "Ablegen" else "Pet",
+			icon = "coins",
+			color = if dino.companion then "amber" else "confirm",
+			order = 2,
+			onClick = function()
+				actions.toggleCompanion(dino)
+			end,
+		})
+		actionButton(buttons, {
+			name = "Favorite",
+			text = if dino.favorite then "Kein Fav" else "Favorit",
+			icon = "star",
+			color = "amber",
+			order = 3,
+			onClick = function()
+				actions.setFavorite(dino, not dino.favorite)
+			end,
+		})
+		actionButton(buttons, {
+			name = "Lock",
+			text = if dino.locked then "Frei" else "Schutz",
+			icon = "lock",
+			color = "info",
+			order = 4,
+			onClick = function()
+				actions.setLocked(dino, not dino.locked)
+			end,
+		})
+		if not dino.fossilized then
+			actionButton(buttons, {
+				name = "Fossil",
+				text = "Fossil",
+				icon = "currency",
+				color = "amber",
+				order = 5,
+				allowed = info.canFossilize == true,
+				reason = `Fossilisieren geht ab Level {DinoInfo.fossilizeLevel()}.`,
+				onClick = function()
+					handle.close()
+					actions.fossilize(dino)
+				end,
+			})
+		end
+		local sellable = dino.sellable ~= false
+		actionButton(buttons, {
+			name = "Sell",
+			text = if dino.sellPrice == 0 then "Freigeben" else "Verkaufen",
+			icon = "sell",
+			color = "deny",
+			order = 6,
+			allowed = sellable,
+			reason = DinoInfo.blockSentence(name, dino.blockReason),
+			onClick = function()
+				handle.close()
+				actions.sell(dino)
+			end,
+		})
+	end
+
+	handle.show = function(dino)
+		if dino == nil then
+			handle.close()
+			return
+		end
+		currentUid = dino.uid
+		render(dino)
+		panel.open()
+	end
+	--- Nach einem Inventar-Update: Dino neu laden; ist er weg, schliesst die Tafel.
+	handle.refresh = function()
+		if currentUid == nil or not panel.isOpen() then
+			return
+		end
+		local dino = State.getDino(currentUid)
+		if dino == nil then
+			handle.close()
+			return
+		end
+		render(dino)
+	end
+	handle.close = function()
+		currentUid = nil
+		panel.close()
+	end
+	handle.isOpen = panel.isOpen
+	handle.getUid = function()
+		return currentUid
+	end
+	return handle
+end
+
+return DinoDetail

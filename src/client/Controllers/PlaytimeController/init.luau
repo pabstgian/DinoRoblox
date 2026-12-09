@@ -1,32 +1,41 @@
---!strict
+--!nonstrict
 --[[
-	PlaytimeController – Spielzeit-Belohnungen (fast-paced 07.12.2026). Doku: docs/systeme/PlaytimeRewards.md.
+	PlaytimeController – Spielzeit-Belohnungen (fast-paced 07.12.2026). Doku: docs/systeme/PlaytimeRewards.md,
+	Menüs: docs/systeme/Menus.md (Abschnitt "Spielzeit-Belohnungen").
 
-	Der Client zeigt nur an. Zählen, Tageswechsel, Abhol-Fach und Vergeben macht PlaytimeService auf dem Server.
+	Der Client zeigt nur an. Zählen, Sitzung, Abhol-Fach und Vergeben macht PlaytimeService auf dem Server.
 
-	- UI-Stil-Runde 08.12.2026 (Roblox-Simulator-Stil): rechte Spalte (links kommt die Menü-Leiste), eigenes
-	  ScreenGui "PlaytimeRewards", DisplayOrder 13 im Menü-Band 10–19. Grosser runder Geschenk-Knopf 🎁 mit
-	  Timer-Pille (Countdown zur nächsten Belohnung, "⏸" bei AFK, "🌙" bis zum neuen Tag). Abholbar: Knopf grün,
-	  pulsiert, Zahl im Abzeichen, Pille "Abholen". Tippen öffnet das Belohnungs-Fenster in der Mitte: Fortschritt
-	  "verdient / alle" gross, Tagesbalken, Kacheln je Belohnung (Icon, grosse Zahl: Minuten / Countdown /
-	  "Abholen" / ✔), Abhol-Fach und Knopf "Abholen (N)". Kit-UI (UI/Kit, UI/Theme).
-	- Lage: Client-Konstanten LAYOUT unten haben Vorrang vor Config/PlaytimeRewards.ui.anchor/position.
-	- Der Countdown läuft lokal weiter; der Server schickt den Stand (Playtime.State) bei jeder Änderung und
-	  alle `stateSyncSeconds`.
-	- Meldungen (Kit.toast) und Sounds (SoundController, Plätze PlaytimeRewards.sounds), wenn eine Belohnung
-	  bereit ist und wenn abgeholt wurde.
-	- Eingaben (UserInputService) werden gedrosselt gemeldet: höchstens alle `activityReportSeconds` ein
-	  Remote-Aufruf Playtime.Activity.
+	Neubau Phase 2 UI 09.12.2026 (Referenz 02_Spielzeit-Belohnungen, Neubau-Prompt "2. Spielzeit-Belohnungen"):
+	- Tafel aus dem neuen Baukasten (UIStyle/Kit.panel, Band "menus", Familie Theme.menuFamily.Playtime = "economy"):
+	  6 kleine Felder in 2 Reihen und rechts 1 grosses Feld über beide Reihen, markiert mit "OP" (60 Min.,
+	  zufälliger Gamepass bis zum Verlassen des Servers). Jedes Feld hat eine eigene Farbe mit Noppen-Muster, oben die
+	  Zeit, in der Mitte ein grosses Icon, darunter die Menge und unten den Status-Knopf:
+	    "Abgeholt" (orange, Theme.buttons.amber)   "Abholen" (grün, holt genau dieses Feld: Playtime.Claim(minutes))
+	    Countdown (grau, nur das nächste Feld)      "Gesperrt" (rot, spätere Felder)
+	- Kopfleiste rechts: "Alle überspringen" mit Robux-Preis (Playtime.SkipAll). Der Server verlangt vorher die
+	  Chancen (Antwort "oddsRequired"): sie erscheinen im Chancen-Dialog der Menüs (MenuController.showOdds), danach
+	  wird SkipAll noch einmal aufgerufen und Roblox öffnet das Kauf-Fenster.
+	- Fusszeile: Spielzeit der Sitzung bzw. "Pausiert – beweg dich!" bzw. allDoneText, Faktor des Gamepasses
+	  "Spielzeit ×2", Abhol-Fach und "Abholen (N)" für alles Bereite (Playtime.Claim("all")).
+	- Kein eigener Knopf am Bildschirmrand mehr: der HUD-Knopf "Belohnung" (MenuController/Hud.luau) öffnet die Tafel
+	  und zeigt Countdown und roten Punkt (PlaytimeController.summary()).
+	- Fehler behoben: die alte Leiste zeigte "🌙 0:00", wenn alles abgeholt war (State.dayEndsIn gibt es seit Welle E
+	  nicht mehr, der Countdown lief auf 0). Jetzt steht dort allDoneText bzw. "Fertig".
+	- Der Countdown läuft lokal weiter; der Server schickt den Stand (Playtime.State) bei jeder Änderung und alle
+	  `stateSyncSeconds`. Eingaben werden gedrosselt gemeldet (Playtime.Activity, höchstens alle
+	  `activityReportSeconds`).
 
 	Öffentlich (mit PUNKT):
 	    PlaytimeController.getState(): { ... }?   letzter Stand vom Server
-	    PlaytimeController.claim()                wie der Knopf "Abholen" (Abhol-Fach + alle bereiten)
+	    PlaytimeController.claim()                Abhol-Fach + alle bereiten Belohnungen
+	    PlaytimeController.open() / close() / toggle() / isOpen()
+	    PlaytimeController.summary()              { count, text, state } für den HUD-Knopf
+	                                              state: "loading" | "off" | "ready" | "counting" | "paused" | "done"
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
 local GuiService = game:GetService("GuiService")
 
 local PlaytimeController = {}
@@ -35,10 +44,27 @@ local localPlayer = Players.LocalPlayer
 local controllersFolder = script.Parent
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ConfigFolder = Shared:WaitForChild("Config")
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
-local PlaytimeRewards: any = require(Shared:WaitForChild("Config"):WaitForChild("PlaytimeRewards") :: ModuleScript)
-local Kit: any = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("Kit") :: ModuleScript)
+local PlaytimeRewards: any = require(ConfigFolder:WaitForChild("PlaytimeRewards") :: ModuleScript)
+-- Meldungen (toast) weiter über das bisherige Kit (eigenes ScreenGui "DinoToasts", DisplayOrder 100)
+local OldKit: any = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("Kit") :: ModuleScript)
+-- Neuer Baukasten (Neubau Phase 2 UI)
+local Kit: any = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
 local Theme: any = Kit.Theme
+
+local function optionalConfig(name: string): any
+	local module = ConfigFolder:FindFirstChild(name)
+	if module and module:IsA("ModuleScript") then
+		local ok, result = pcall(require, module)
+		if ok and type(result) == "table" then
+			return result
+		end
+	end
+	return {}
+end
+local Monetization: any = optionalConfig("Monetization")
+local Economy: any = optionalConfig("Economy")
 
 local SYSTEM = "Playtime"
 
@@ -48,6 +74,52 @@ local sounds: { [string]: any } = if type(PlaytimeRewards.sounds) == "table" the
 
 local REPORT_SECONDS = math.max(tonumber(PlaytimeRewards.activityReportSeconds) or 20, 5)
 local REFRESH_SECONDS = math.max(tonumber(uiConfig.refreshSeconds) or 0.5, 0.1)
+
+---------------------------------------------------------------------------
+-- Offene Werte (Standard, leicht änderbar). Masse in virtuellen Pixeln (UIStyle-Skalierung).
+---------------------------------------------------------------------------
+local SETTINGS = {
+	--- Wunschgrösse der Tafel (Panel.fit verkleinert auf dem Handy).
+	panelSize = Vector2.new(1060, 600),
+	--- Breite des grossen Feldes rechts (PC / Handy quer).
+	bigWidth = 300,
+	bigWidthCompact = 196,
+	--- Abstand zwischen den Feldern.
+	gap = 16,
+	gapCompact = 8,
+	--- Fusszeile (Spielzeit, Abhol-Fach, "Abholen (N)").
+	bottomHeight = 44,
+	bottomHeightCompact = 30,
+	claimAllWidth = 220,
+	claimAllWidthCompact = 160,
+	--- Knopf "Alle überspringen" in der Kopfleiste.
+	skipWidth = 268,
+	skipWidthCompact = 206,
+	skipHeight = 46,
+	skipHeightCompact = 36,
+	--- Farben der kleinen Felder der Reihe nach (Theme.families / Theme.buttons; "diamond" = Variante Shiny).
+	tileColors = { "collect", "progress", "economy", "robux", "social", "diamond" },
+	--- Noppen auf den Feldern (Deckkraft = 1 - Wert).
+	tileStudsTransparency = 0.86,
+	--- Regenbogen des grossen Feldes: Grad pro Sekunde.
+	bigSpinSpeed = 20,
+}
+
+--- Icon je Belohnungs-Art (Name aus Config/UiIcons oder Emoji). Boosts: je Gamepass eigenes Icon.
+local KIND_ICONS: { [string]: string } = {
+	Coins = "coins",
+	Potion = "potion",
+	Currency = "currency",
+	Boost = "boost",
+	SessionPass = "pass",
+	Dino = "dino",
+}
+local PASS_ICONS: { [string]: string } = {
+	TripleOpen = "pack",
+	AutoOpen = "draw",
+	FastOpen = "speed",
+	Luck2x = "luck",
+}
 
 ---------------------------------------------------------------------------
 -- Hilfen
@@ -69,6 +141,18 @@ end
 
 local function t(key: string, values: { [string]: any }?): string
 	return fill(texts[key] or key, values)
+end
+
+--- 75 -> "1:15", 3700 -> "1:01:40"
+local function duration(seconds: number): string
+	local s = math.max(0, math.floor(seconds))
+	local h = s // 3600
+	local m = (s % 3600) // 60
+	local sec = s % 60
+	if h > 0 then
+		return string.format("%d:%02d:%02d", h, m, sec)
+	end
+	return string.format("%d:%02d", m, sec)
 end
 
 local controllerCache: { [string]: any } = {}
@@ -101,14 +185,8 @@ local function playSound(key: any)
 	end
 end
 
---- true, wenn der andere Controller meldet, dass sein Fenster offen ist.
-local function controllerOpen(name: string): boolean
-	local controller = getController(name)
-	if controller and type(controller.isOpen) == "function" then
-		local ok, open = pcall(controller.isOpen)
-		return ok and open == true
-	end
-	return false
+local function toast(text: string, kind: string?, seconds: number?)
+	pcall(OldKit.toast, text, kind, seconds)
 end
 
 --- Remote über Shared.Net. Wartet beim ersten Mal bis zu 30 s: nur aus eigenem Thread aufrufen.
@@ -121,6 +199,71 @@ local function getRemote(kind: string, name: string): any
 	return nil
 end
 
+--- Anzeige-Name eines Gamepasses (Config/Monetization), sonst der Schlüssel.
+local function passName(key: any): string
+	local byKey = Monetization.gamepassByKey
+	local pass = if type(byKey) == "table" and type(key) == "string" then byKey[key] else nil
+	if pass and type(pass.displayName) == "string" then
+		return pass.displayName
+	end
+	return tostring(key or "Gamepass")
+end
+
+--- Belohnung aus der Config (Ersatzwerte, falls der Server-Stand noch keine Mengen schickt).
+local configByMinutes: { [number]: any } = {}
+if type(PlaytimeRewards.rewards) == "table" then
+	for _, reward in PlaytimeRewards.rewards do
+		if type(reward) == "table" and type(reward.minutes) == "number" then
+			configByMinutes[reward.minutes] = reward
+		end
+	end
+end
+
+--- Farbpaar eines kleinen Feldes.
+local function tilePair(index: number): any
+	local key = SETTINGS.tileColors[((index - 1) % #SETTINGS.tileColors) + 1]
+	local pair = Theme.families[key] or Theme.buttons[key]
+	if pair then
+		return pair
+	end
+	local base: Color3 = Theme.variants.Diamond.color
+	return { top = Theme.shade(base, 1.15), bottom = Theme.shade(base, 0.6) }
+end
+
+--- (Menge gross, Name klein) eines Feldes. reward = Eintrag aus Playtime.State.rewards.
+local function rewardTexts(reward: any, s: any): (string, string)
+	local kind = tostring(reward.kind)
+	local config = configByMinutes[tonumber(reward.minutes) or -1] or {}
+	if kind == "Coins" then
+		local coins = if type(Economy.coins) == "table" then Economy.coins.displayName else nil
+		return "+" .. Theme.abbreviate(tonumber(reward.amount) or tonumber(config.amount) or 0), coins or "Münzen"
+	elseif kind == "Currency" then
+		local currency = if type(Economy.currency) == "table" then Economy.currency.displayName else nil
+		return "+" .. Theme.abbreviate(tonumber(reward.amount) or tonumber(config.amount) or 0), currency or "Fossilien"
+	elseif kind == "Potion" then
+		local seconds = tonumber(reward.seconds) or tonumber(config.seconds) or 0
+		return `{math.floor(seconds / 60 + 0.5)} Min.`, t("potionName")
+	elseif kind == "Boost" then
+		local seconds = tonumber(reward.seconds) or tonumber(config.seconds) or 0
+		return `{math.floor(seconds / 60 + 0.5)} Min.`, passName(reward.passKey or config.passKey)
+	elseif kind == "SessionPass" then
+		local pass = if type(s) == "table" then s.sessionPass else nil
+		if type(pass) == "table" and reward.status == "claimed" and type(pass.name) == "string" then
+			return pass.name, "bis du den Server verlässt"
+		end
+		return "Gamepass", "zufällig, bis du gehst"
+	end
+	return tostring(reward.label or kind), ""
+end
+
+local function iconOf(reward: any): string
+	if reward.kind == "Boost" then
+		local config = configByMinutes[tonumber(reward.minutes) or -1] or {}
+		return PASS_ICONS[reward.passKey or config.passKey] or KIND_ICONS.Boost
+	end
+	return KIND_ICONS[tostring(reward.kind)] or "gift"
+end
+
 ---------------------------------------------------------------------------
 -- Zustand
 ---------------------------------------------------------------------------
@@ -129,432 +272,696 @@ local current: any = nil
 local receivedAt = 0
 local claimRemote: any = nil
 local activityRemote: any = nil
+local skipRemote: any = nil
 local claiming = false
+local skipping = false
 
----------------------------------------------------------------------------
--- Lage und Grössen (UI-Stil-Runde 08.12.2026)
----------------------------------------------------------------------------
-
--- Neue Lage: rechte Spalte statt links (links kommt die Menü-Leiste). Diese Client-Konstanten haben VORRANG vor
--- Config/PlaytimeRewards.ui.anchor/position (dort steht noch die alte Lage links; die Config wird in dieser Runde
--- nicht geändert). Unterkante bei 42 % der Höhe; darunter (ab 45 %) liegt das Boost-HUD (MenuController/BoostHud).
--- Masse in virtuellen Pixeln (gleiche Skalierung wie die Kit-Menüs).
--- STUDIO-TEST: Lage auf PC und Handy prüfen: frei von Spielerliste (oben rechts), Boost-HUD darunter, Sprung-Knopf.
-local LAYOUT = {
-	anchor = Vector2.new(1, 1),
-	position = UDim2.new(1, -12, 0.42, 0),
-	width = 200, -- Spalte höchstens 200 virtuelle px breit
-	button = 76, -- runder Geschenk-Knopf
-	buttonCompact = 64,
-	pillWidth = 96,
-	pillHeight = 30,
-	-- Belohnungs-Fenster (Mitte): Kacheln mit grossen Zahlen
-	columns = 4,
-	tileWidth = 84,
-	tileHeight = 100,
-	tileGap = 8,
-	windowPad = 14,
-	headerHeight = 52,
-}
-
---- Icon je Belohnungs-Art (Icon-Name aus Config/UiIcons oder Emoji).
-local KIND_ICONS: { [string]: string } = {
-	Dino = "🦖",
-	Potion = "potion",
-	Currency = "currency",
-	Boost = "boost",
-}
-
---- Seltenheit der Dino-Belohnungen (für die Farbe der Kachel), aus der Config gelesen.
-local rarityByMinutes: { [number]: string } = {}
-if type(PlaytimeRewards.rewards) == "table" then
-	for _, reward in PlaytimeRewards.rewards do
-		if type(reward) == "table" and type(reward.minutes) == "number" and type(reward.rarity) == "string" then
-			rarityByMinutes[reward.minutes] = reward.rarity
-		end
-	end
+--- Gezählte Sekunden der Sitzung jetzt (lokal weitergezählt).
+local function liveSeconds(s: any): number
+	local elapsed = os.clock() - receivedAt
+	return (tonumber(s.seconds) or 0) + (if s.counting == true then elapsed else 0)
 end
+
+---------------------------------------------------------------------------
+-- Tafel
+---------------------------------------------------------------------------
 
 type Tile = {
 	frame: Frame,
-	stroke: UIStroke,
-	circle: Frame,
+	minutes: number,
+	big: boolean,
+	time: TextLabel,
 	icon: GuiObject,
-	value: TextLabel,
-	caption: TextLabel,
+	iconName: string,
+	amount: TextLabel,
+	name: TextLabel,
+	status: any, -- Kit.button-Handle
+	statusKey: string,
 }
 
-type Ui = {
-	gui: ScreenGui,
-	root: Frame,
-	scale: UIScale,
-	column: Frame,
-	giftHolder: Frame,
-	giftPulse: UIScale,
-	glow: Frame,
-	gift: any, -- Kit.iconButton-Handle
-	pill: TextButton,
-	pillLabel: TextLabel,
-	dim: TextButton,
-	window: Frame,
-	countLabel: TextLabel,
-	multiplier: TextLabel,
-	progress: any,
-	statusLabel: TextLabel,
+type View = {
+	panel: any,
+	skip: any,
+	skipPrice: TextLabel,
 	grid: Frame,
 	tiles: { Tile },
 	tilesKey: string,
-	mailboxLabel: TextLabel,
-	claimButton: TextButton,
+	bottom: Frame,
+	statusLabel: TextLabel,
+	multiplierChip: Frame,
+	multiplier: TextLabel,
+	mailbox: TextLabel,
+	claimAll: any,
 }
 
-local ui: Ui? = nil
-local listOpen = false
-local pulsing = false
-local pulseTweens: { Tween } = {}
+local view: View? = nil
+local claimWhat: (what: any, tile: Tile?) -> ()
+local skipAll: (retried: boolean) -> ()
 
----------------------------------------------------------------------------
--- Anzeige
----------------------------------------------------------------------------
+--- Ein Feld bauen. pair = Farbpaar, size = Vector2 (virtuell).
+local function buildTile(parent: Frame, reward: any, pair: any, size: Vector2, position: UDim2, big: boolean): Tile
+	local compact = Kit.isCompact()
+	local w, h = size.X, size.Y
+	local radius = Theme.corner.card + 2
+	local frame: Frame = Kit.new("Frame", {
+		Name = "Tile_" .. tostring(reward.minutes),
+		Position = position,
+		Size = UDim2.fromOffset(w, h),
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0,
+		ZIndex = 5,
+		corner = radius,
+		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.card },
+		gradient = if big then nil else pair,
+	}, parent)
+	if big then
+		-- Grosses Feld: Regenbogen-Verlauf, der sich langsam dreht, darüber eine dunkle Schicht für die Lesbarkeit
+		local g = Instance.new("UIGradient")
+		g.Name = "Rainbow"
+		g.Color = Theme.rainbowSequence()
+		g.Rotation = 35
+		g.Parent = frame
+		Kit.fx.spin(g, SETTINGS.bigSpinSpeed, frame)
+		Kit.new("Frame", {
+			Name = "Shade",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Theme.colors.dim,
+			BackgroundTransparency = 0.72,
+			ZIndex = 5,
+			corner = radius,
+		}, frame)
+	end
+	Kit.studs(frame, w, h, SETTINGS.tileStudsTransparency, 5)
+	-- heller Innenrand
+	Kit.new("Frame", {
+		Name = "Inner",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -6, 1, -6),
+		ZIndex = 6,
+		corner = radius - 3,
+		stroke = { color = Theme.colors.white, thickness = 2, transparency = 0.6 },
+	}, frame)
 
---- true, wenn die Leiste gerade verdeckt bleiben soll (Kampf, offenes Fenster).
-local function shouldHide(): boolean
-	if localPlayer:GetAttribute("InBattle") == true then
-		return true
-	end
-	if uiConfig.hideWhenWindowOpen == false then
-		return false
-	end
-	-- Kit-Fenster (Inventar, Shop, ...) und Dialoge liegen in den Ebenen "windows"/"overlay" von DinoMenus.
-	-- STUDIO-TEST: Leiste verschwindet bei offenem Fenster/Zieh-UI/Kampf und kommt danach wieder.
-	local ok, open = pcall(function(): boolean
-		for _, layerName in { "windows", "overlay" } do
-			local layer = Kit.getLayer(layerName)
-			for _, child in layer:GetChildren() do
-				if child:IsA("GuiObject") and child.Visible then
-					return true
-				end
+	-- Senkrechte Aufteilung von unten nach oben: Status-Knopf, Name, Menge; das Icon füllt den Rest unter der Zeit.
+	local timeSize = math.floor(math.clamp(h * 0.14, 13, if big then 30 else 24))
+	local timeTop = math.floor(h * 0.04)
+	local timeBottom = timeTop + timeSize + 2
+	local buttonH = math.floor(math.clamp(h * (if big then 0.13 else 0.24), 24, 50))
+	local bottomPad = if compact then 5 else 8
+	local statusTop = h - bottomPad - buttonH
+	local showName = big or not compact -- Handy: kleine Felder zeigen nur die Menge (zu wenig Platz)
+	local nameSize = math.floor(math.clamp(h * (if big then 0.05 else 0.075), 10, 16))
+	local nameY = statusTop - 3 - (if showName then nameSize + 2 else 0)
+	local amountSize = math.floor(math.clamp(h * (if big then 0.08 else 0.12), 12, if big then 30 else 22))
+	local amountY = nameY - (amountSize + 2)
+
+	local timeLabel: TextLabel = Kit.text({
+		Name = "Time",
+		text = `{reward.minutes} MIN`,
+		font = "title",
+		size = timeSize,
+		Position = UDim2.fromOffset(0, timeTop),
+		Size = UDim2.new(1, 0, 0, timeSize + 2),
+		ZIndex = 8,
+	}, frame)
+
+	-- Icon gross wie in der Referenz; die Menge darf unten ein Stück darüber liegen.
+	local iconBottom = amountY + math.floor(amountSize * 0.4)
+	local wantIcon = if big then math.min(w * 0.62, h * 0.4) else h * 0.4
+	local iconSize = math.floor(math.max(16, math.min(wantIcon, iconBottom - timeBottom)))
+	local iconName = iconOf(reward)
+	local icon = Kit.icon(iconName, iconSize, frame, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, math.floor((timeBottom + iconBottom) / 2)),
+		Rotation = -8,
+		ZIndex = 8,
+	})
+
+	local amountLabel: TextLabel = Kit.text({
+		Name = "Amount",
+		text = "",
+		font = "title",
+		size = amountSize,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, amountY),
+		Size = UDim2.new(1, -10, 0, amountSize + 2),
+		TextScaled = true,
+		ZIndex = 8,
+	}, frame)
+	local amountLimit = Instance.new("UITextSizeConstraint")
+	amountLimit.MaxTextSize = amountSize
+	amountLimit.MinTextSize = 9
+	amountLimit.Parent = amountLabel
+
+	local nameLabel: TextLabel = Kit.text({
+		Name = "ItemName",
+		text = "",
+		font = "text",
+		size = nameSize,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, nameY),
+		Size = UDim2.new(1, -10, 0, nameSize + 2),
+		TextColor3 = Theme.colors.text,
+		TextScaled = true,
+		ZIndex = 8,
+		Visible = showName,
+	}, frame)
+	local nameLimit = Instance.new("UITextSizeConstraint")
+	nameLimit.MaxTextSize = nameSize
+	nameLimit.MinTextSize = 8
+	nameLimit.Parent = nameLabel
+
+	--- Abholen, wenn dieses Feld bereit ist (Server prüft ohnehin).
+	local function claimThis()
+		local s = current
+		if type(s) ~= "table" or type(s.rewards) ~= "table" then
+			return
+		end
+		for _, entry in s.rewards do
+			if type(entry) == "table" and entry.minutes == reward.minutes and entry.status == "ready" then
+				claimWhat(reward.minutes, nil)
+				return
 			end
 		end
-		return false
-	end)
-	if ok and open then
-		return true
 	end
-	return controllerOpen("DrawUIController") or controllerOpen("BattleUIController")
+	local status = Kit.button({
+		parent = frame,
+		name = "Status",
+		text = "",
+		color = "inactive",
+		size = Vector2.new(w - (if compact then 12 else 18), buttonH),
+		anchor = Vector2.new(0.5, 1),
+		position = UDim2.new(0.5, 0, 1, -bottomPad),
+		textSize = math.floor(math.clamp(buttonH * 0.48, 12, 22)),
+		zIndex = 9,
+		onClick = claimThis,
+	})
+	-- Handy: der Status-Knopf ist klein (unter Theme.device.minTouchTarget): das ganze Feld ist Tippfläche.
+	local hit: TextButton = Kit.new("TextButton", {
+		Name = "Hit",
+		Text = "",
+		AutoButtonColor = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 7,
+		textStroke = false,
+	}, frame)
+	hit:SetAttribute("AutoClickSound", false)
+	hit.Activated:Connect(claimThis)
+
+	if big then
+		-- "OP"-Marke (schräg, oben rechts, ragt über den Rand)
+		local op: Frame = Kit.new("Frame", {
+			Name = "OP",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(1, -16, 0, 14),
+			Size = UDim2.fromOffset(if compact then 46 else 62, if compact then 26 else 34),
+			Rotation = 12,
+			BackgroundColor3 = Theme.colors.white,
+			BackgroundTransparency = 0,
+			ZIndex = 12,
+			corner = Theme.corner.round,
+			stroke = { color = Theme.colors.outline, thickness = 3 },
+			gradient = Theme.buttons.deny,
+		}, frame)
+		Kit.text({
+			Name = "Text",
+			text = "OP",
+			font = "title",
+			size = if compact then 18 else 24,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 13,
+		}, op)
+		Kit.fx.pulse(Kit.new("UIScale", { Name = "Pulse" }, op), "Scale", 1, 1.12, 0.6)
+	end
+
+	return {
+		frame = frame,
+		minutes = reward.minutes,
+		big = big,
+		time = timeLabel,
+		icon = icon,
+		iconName = iconName,
+		amount = amountLabel,
+		name = nameLabel,
+		status = status,
+		statusKey = "",
+	}
 end
 
---- Knopf pulsieren lassen (abholbar) bzw. anhalten.
-local function setPulse(view: Ui, on: boolean)
-	if on == pulsing then
-		return
-	end
-	pulsing = on
-	for _, tween in pulseTweens do
-		tween:Cancel()
-	end
-	table.clear(pulseTweens)
-	view.glow.Visible = on
-	view.giftPulse.Scale = 1
-	view.glow.Size = UDim2.fromScale(1.2, 1.2)
-	view.glow.BackgroundTransparency = 0.7
-	if on then
-		local info = TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-		local grow = TweenService:Create(view.giftPulse, info, { Scale = 1.1 })
-		local shine = TweenService:Create(view.glow, info, { Size = UDim2.fromScale(1.5, 1.5), BackgroundTransparency = 0.3 })
-		grow:Play()
-		shine:Play()
-		table.insert(pulseTweens, grow)
-		table.insert(pulseTweens, shine)
-	end
-end
-
---- Belohnungs-Fenster öffnen/schliessen (nur Anzeige).
-local setListOpen: (open: boolean) -> ()
-
---- Kacheln neu bauen, wenn sich die Liste der Belohnungen geändert hat (Anzahl / Minuten).
-local function ensureTiles(view: Ui, rewards: { any })
-	local parts = {}
+--- Felder neu bauen, wenn sich Liste oder Platz geändert haben.
+local function ensureTiles(v: View, rewards: { any })
+	local compact = Kit.isCompact()
+	local panelSize = v.panel.size()
+	-- Inhalt wie Panel.layout (ohne Fuss-Knöpfe); nicht AbsoluteSize: die Tafel federt beim Öffnen (UIScale "Open").
+	local pad = if compact then Theme.spacing.s else Theme.spacing.m
+	local headerH = if compact then Theme.sizes.headerHeightCompact else Theme.sizes.headerHeight
+	local bodySize = Vector2.new(panelSize.X - 2 * pad - 4, panelSize.Y - headerH - 2 * pad)
+	local parts = { if compact then "c" else "p", tostring(math.floor(panelSize.X)), tostring(math.floor(panelSize.Y)) }
 	for _, reward in rewards do
-		table.insert(parts, tostring(if type(reward) == "table" then reward.minutes else "?"))
+		table.insert(parts, `{reward.minutes}:{reward.kind}`)
 	end
 	local key = table.concat(parts, ",")
-	if key == view.tilesKey then
+	if key == v.tilesKey then
 		return
 	end
-	view.tilesKey = key
-	for _, tile in view.tiles do
+	v.tilesKey = key
+	for _, tile in v.tiles do
 		tile.frame:Destroy()
 	end
-	table.clear(view.tiles)
-	local colors = Theme.colors
-	for index, reward in rewards do
-		local kind = if type(reward) == "table" then tostring(reward.kind) else ""
-		local minutes = if type(reward) == "table" then tonumber(reward.minutes) or 0 else 0
-		local rarity = rarityByMinutes[minutes]
-		local circleColor: Color3 = if kind == "Dino" and rarity
-			then Theme.rarityColor(rarity)
-			elseif kind == "Potion" then colors.luck
-			elseif kind == "Currency" then colors.currency
-			elseif kind == "Boost" then colors.purple
-			else colors.info
-		local frame: Frame = Kit.new("Frame", {
-			Name = "Tile" .. index,
-			LayoutOrder = index,
-			BackgroundColor3 = colors.panel,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.m,
-			gradient = Theme.gradients.panel,
-		}, view.grid)
-		local stroke: UIStroke = Kit.new("UIStroke", {
-			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-			LineJoinMode = Enum.LineJoinMode.Round,
-			Color = colors.outline,
-			Thickness = Theme.strokeWidth.button,
-		}, frame)
-		local circle: Frame = Kit.new("Frame", {
-			Name = "IconCircle",
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, 7),
-			Size = UDim2.fromOffset(44, 44),
-			BackgroundColor3 = circleColor,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.round,
-			stroke = { color = colors.outline, thickness = 2 },
-			gradient = Theme.gradients.button,
-		}, frame)
-		local iconName = KIND_ICONS[kind] or "gift"
-		local isName = string.match(iconName, "^%a+$") ~= nil
-		local icon = Kit.icon({
-			parent = circle,
-			name = if isName then iconName else nil,
-			emoji = if isName then nil else iconName,
-			size = UDim2.fromScale(0.7, 0.7),
-			position = UDim2.fromScale(0.5, 0.5),
-			anchor = Vector2.new(0.5, 0.5),
-			zIndex = 2,
-		})
-		local value: TextLabel = Kit.new("TextLabel", {
-			Name = "Value",
-			Position = UDim2.fromOffset(4, 54),
-			Size = UDim2.new(1, -8, 0, 24),
-			Text = "",
-			TextScaled = true,
-			Font = Theme.font.title,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			textStroke = { color = colors.outline, thickness = 2 },
-		}, frame)
-		Kit.new("UITextSizeConstraint", { MaxTextSize = 22, MinTextSize = 10 }, value)
-		local caption: TextLabel = Kit.new("TextLabel", {
-			Name = "Caption",
-			Position = UDim2.fromOffset(4, 78),
-			Size = UDim2.new(1, -8, 0, 19),
-			Text = if type(reward) == "table" then tostring(reward.label or "") else "",
-			TextScaled = true,
-			TextWrapped = true,
-			Font = Theme.font.bold,
-			TextColor3 = colors.textDim,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			textStroke = false,
-		}, frame)
-		Kit.new("UITextSizeConstraint", { MaxTextSize = 11, MinTextSize = 7 }, caption)
-		table.insert(view.tiles, { frame = frame, stroke = stroke, circle = circle, icon = icon, value = value, caption = caption })
-	end
-	-- Höhe des Rasters (feste Kachelgrösse, LAYOUT.columns pro Reihe)
-	local rows = math.max(math.ceil(#rewards / LAYOUT.columns), 1)
-	view.grid.Size = UDim2.fromOffset(view.grid.Size.X.Offset, rows * LAYOUT.tileHeight + (rows - 1) * LAYOUT.tileGap)
-end
+	table.clear(v.tiles)
 
---- Eine Kachel: abgeholt (✔, blass), bereit (grün, "Abholen"), nächste (Countdown), später (Minuten).
-local function paintTile(tile: Tile, reward: any, s: any, seconds: number)
-	local colors = Theme.colors
-	local status = reward.status
-	local minutes = tonumber(reward.minutes) or 0
-	local faded = status == "claimed"
-	if status == "claimed" then
-		tile.frame.BackgroundColor3 = colors.panelDark
-		tile.stroke.Color = colors.outline
-		tile.value.Text = "✔"
-		tile.value.TextColor3 = colors.success
-	elseif status == "ready" then
-		tile.frame.BackgroundColor3 = colors.success
-		tile.stroke.Color = colors.outline
-		tile.value.Text = t("claim")
-		tile.value.TextColor3 = colors.text
-	else
-		tile.frame.BackgroundColor3 = colors.panel
-		local isNext = type(s.nextMinutes) == "number" and s.nextMinutes == minutes
-		if isNext then
-			tile.value.Text = Kit.fmt.duration(math.max(minutes * 60 - seconds, 0))
-			tile.value.TextColor3 = if s.afk == true then colors.warning else colors.currency
-			tile.stroke.Color = colors.accent
-		else
-			tile.value.Text = `{minutes} Min`
-			tile.value.TextColor3 = colors.text
-			tile.stroke.Color = colors.outline
+	local gap = if compact then SETTINGS.gapCompact else SETTINGS.gap
+	local bottomH = if compact then SETTINGS.bottomHeightCompact else SETTINGS.bottomHeight
+	local gridW = bodySize.X
+	local gridH = bodySize.Y - bottomH - gap
+	v.grid.Size = UDim2.fromOffset(gridW, gridH)
+
+	local small, bigs = {}, {}
+	for _, reward in rewards do
+		if type(reward) == "table" then
+			table.insert(if reward.big == true then bigs else small, reward)
 		end
 	end
-	tile.frame.BackgroundTransparency = if faded then 0.35 else 0
-	tile.circle.BackgroundTransparency = if faded then 0.55 else 0
+	local bigW = if #bigs > 0 then (if compact then SETTINGS.bigWidthCompact else SETTINGS.bigWidth) else 0
+	local columns = math.max(1, math.ceil(#small / 2))
+	local rows = if #small > columns then 2 else 1
+	local smallW = math.floor((gridW - bigW - (if #bigs > 0 then gap else 0) - (columns - 1) * gap) / columns)
+	local smallH = math.floor((gridH - (rows - 1) * gap) / rows)
+	for index, reward in small do
+		local col = (index - 1) % columns
+		local row = (index - 1) // columns
+		local tile = buildTile(
+			v.grid,
+			reward,
+			tilePair(index),
+			Vector2.new(smallW, smallH),
+			UDim2.fromOffset(col * (smallW + gap), row * (smallH + gap)),
+			false
+		)
+		table.insert(v.tiles, tile)
+	end
+	if #bigs > 0 then
+		local bigH = math.floor((gridH - (#bigs - 1) * gap) / #bigs)
+		for index, reward in bigs do
+			local tile = buildTile(
+				v.grid,
+				reward,
+				Theme.families.economy,
+				Vector2.new(bigW, bigH),
+				UDim2.new(1, -bigW, 0, (index - 1) * (bigH + gap)),
+				true
+			)
+			table.insert(v.tiles, tile)
+		end
+	end
+end
+
+--- Status-Knopf eines Feldes: (Farbe, Text).
+local function statusOf(reward: any, s: any, seconds: number): (string, string)
+	if reward.status == "claimed" then
+		return "amber", if type(reward.statusText) == "string" then reward.statusText else t("statusClaimed")
+	elseif reward.status == "ready" then
+		return "confirm", if type(reward.statusText) == "string" then reward.statusText else t("statusReady")
+	end
+	if s.enabled == true and type(s.nextMinutes) == "number" and s.nextMinutes == reward.minutes then
+		local remaining = math.max((tonumber(reward.minutes) or 0) * 60 - seconds, 0)
+		return "inactive", (if s.afk == true then "⏸ " else "") .. duration(remaining)
+	end
+	return "deny", t("statusLocked")
+end
+
+local function paintTile(tile: Tile, reward: any, s: any, seconds: number)
+	local amountText, nameText = rewardTexts(reward, s)
+	tile.amount.Text = amountText
+	tile.name.Text = nameText
+	local color, text = statusOf(reward, s, seconds)
+	if tile.statusKey ~= color then
+		tile.statusKey = color
+		tile.status.setColor(color)
+	end
+	tile.status.setText(text)
+	-- Abgeholt: Feld leicht blass
+	local claimed = reward.status == "claimed"
 	local icon: any = tile.icon
 	if icon:IsA("TextLabel") then
-		icon.TextTransparency = if faded then 0.5 else 0
+		icon.TextTransparency = if claimed then 0.45 else 0
 	elseif icon:IsA("ImageLabel") then
-		icon.ImageTransparency = if faded then 0.5 else 0
+		icon.ImageTransparency = if claimed then 0.45 else 0
 	end
-	tile.caption.TextTransparency = if faded then 0.4 else 0
 end
 
---- Inhalt des offenen Belohnungs-Fensters.
-local function renderWindow(view: Ui, s: any, seconds: number, elapsed: number, count: number, mailboxCount: number)
-	local colors = Theme.colors
-	local rewards: { any } = if type(s.rewards) == "table" then s.rewards else {}
-	ensureTiles(view, rewards)
-
-	-- Fortschritt des Tages: Sekunden bis zur letzten Belohnung, Zahl "verdient / alle" gross
-	local last = rewards[#rewards]
-	local lastSeconds = if type(last) == "table" and type(last.minutes) == "number" then last.minutes * 60 else 0
-	local fraction = if lastSeconds > 0 then math.clamp(seconds / lastSeconds, 0, 1) else 0
-	local done = (tonumber(s.claimedCount) or 0) + (tonumber(s.readyCount) or 0)
-	view.countLabel.Text = t("progress", { done = done, total = tonumber(s.total) or #rewards })
-	view.progress.set(fraction, "")
-	view.progress.setColor(if s.afk == true then colors.warning elseif fraction >= 1 then colors.success else colors.accent)
-
-	-- Gamepass "Spielzeit-Belohnungen ×2" (Shop-Ausbau 08.12.2026)
-	local multiplier = tonumber(s.rewardMultiplier) or 1
-	view.multiplier.Visible = multiplier > 1
-	view.multiplier.Text = Kit.fmt.mult(multiplier)
-
-	-- Status nur, wenn wichtig: Pause (AFK), alles abgeholt, aus
-	local status = ""
-	local statusColor = colors.textDim
+--- Fusszeile: Spielzeit / Pause / alles abgeholt, Faktor, Abhol-Fach, "Abholen (N)".
+local function paintBottom(v: View, s: any, seconds: number, count: number, mailboxCount: number)
+	local text: string
+	local color: Color3 = Theme.colors.text
 	if s.enabled ~= true then
-		status = t("disabled")
+		text = t("disabled")
+		color = Theme.colors.textDim
 	elseif s.afk == true then
-		status = t("paused")
-		statusColor = colors.warning
+		text = t("paused")
+		color = Theme.colors.accent
 	elseif type(s.nextMinutes) ~= "number" then
-		local dayLeft = math.max((tonumber(s.dayEndsIn) or 0) - elapsed, 0)
-		status = t("allDone") .. " " .. t("newDayIn", { time = Kit.fmt.duration(dayLeft) })
-		statusColor = colors.success
-	end
-	view.statusLabel.Text = status
-	view.statusLabel.TextColor3 = statusColor
-	view.statusLabel.Visible = status ~= ""
-
-	for index, tile in view.tiles do
-		local reward = rewards[index]
-		if type(reward) == "table" then
-			paintTile(tile, reward, s, seconds)
+		-- Fehler "🌙 0:00" behoben: kein Tages-Countdown mehr (Sitzung). Alles verdient: abholen bzw. fertig.
+		if (tonumber(s.readyCount) or 0) > 0 then
+			text = t("skipAllNotNeeded")
+		else
+			text = if type(s.allDoneText) == "string" and s.allDoneText ~= "" then s.allDoneText else t("allDone")
 		end
+		color = Theme.colors.check
+	else
+		local title = if type(s.title) == "string" and s.title ~= "" then s.title else t("sessionTitle")
+		text = `{title}: {duration(seconds)}`
 	end
+	v.statusLabel.Text = text
+	v.statusLabel.TextColor3 = color
 
-	view.mailboxLabel.Visible = mailboxCount > 0
-	view.mailboxLabel.Text = Theme.emoji("slots") .. " " .. t("mailbox", { count = mailboxCount })
+	local multiplier = tonumber(s.rewardMultiplier) or 1
+	v.multiplierChip.Visible = multiplier > 1
+	v.multiplier.Text = "×" .. tostring(multiplier)
 
+	v.mailbox.Visible = mailboxCount > 0
+	v.mailbox.Text = t("mailbox", { count = mailboxCount })
+
+	v.claimAll.button.Visible = count > 0
 	if not claiming then
-		Kit.setButton(view.claimButton, {
-			text = Theme.emoji("gift") .. " " .. (if count > 0 then t("claimCount", { count = count }) else t("claim")),
-			enabled = count > 0,
-		})
+		v.claimAll.setText(if count > 1 then t("claimCount", { count = count }) else t("claim"))
+		v.claimAll.setEnabled(true)
+	end
+end
+
+local function paintSkip(v: View, s: any)
+	local skip = if type(s.skipAll) == "table" then s.skipAll else nil
+	local enabled = skip ~= nil and skip.enabled == true
+	v.skip.button.Visible = enabled
+	if not enabled then
+		return
+	end
+	v.skip.setText(if type(skip.label) == "string" then skip.label else t("skipAllLabel"))
+	local price = tonumber(skip.price) or 0
+	v.skipPrice.Text = if price > 0 then `R$ {Theme.integer(price)}` else "R$"
+	if not skipping then
+		v.skip.setEnabled(skip.available == true)
 	end
 end
 
 local function render()
-	local view = ui
-	if view == nil then
+	local v = view
+	if v == nil or not v.panel.isOpen() then
 		return
 	end
 	local s = current
 	if type(s) ~= "table" or s.loaded ~= true then
-		view.gui.Enabled = false
+		v.statusLabel.Text = t("notLoaded")
 		return
 	end
+	local rewards: { any } = if type(s.rewards) == "table" then s.rewards else {}
+	ensureTiles(v, rewards)
+	local seconds = liveSeconds(s)
 	local mailboxCount = tonumber(s.mailboxCount) or 0
-	local visible = (s.enabled == true or mailboxCount > 0) and not shouldHide()
-	view.gui.Enabled = visible
-	if not visible then
-		if listOpen then
-			setListOpen(false)
-		end
-		return
-	end
-
-	local elapsed = os.clock() - receivedAt
-	local seconds = (tonumber(s.seconds) or 0) + (if s.counting == true then elapsed else 0)
-	local colors = Theme.colors
 	local count = (tonumber(s.readyCount) or 0) + mailboxCount
-	local claimable = count > 0
-
-	-- Geschenk-Knopf: abholbar = grün, pulsiert, Zahl im Abzeichen
-	view.gift.frame.BackgroundColor3 = if claimable then colors.success else colors.purple
-	view.gift.setBadge(if claimable then tostring(count) else nil)
-	setPulse(view, claimable)
-
-	-- Timer-Pille: Countdown zur nächsten Belohnung
-	local pillText: string
-	local pillColor: Color3 = colors.panelDark
-	if claimable then
-		pillText = t("claim")
-		pillColor = colors.success
-	elseif s.enabled ~= true then
-		pillText = "–"
-	elseif type(s.nextMinutes) == "number" then
-		local remaining = math.max(s.nextMinutes * 60 - seconds, 0)
-		if s.afk == true then
-			pillText = "⏸ " .. Kit.fmt.duration(remaining)
-			pillColor = colors.warning
-		else
-			pillText = Kit.fmt.duration(remaining)
+	for _, tile in v.tiles do
+		for _, reward in rewards do
+			if type(reward) == "table" and reward.minutes == tile.minutes then
+				paintTile(tile, reward, s, seconds)
+				break
+			end
 		end
-	else
-		local dayLeft = math.max((tonumber(s.dayEndsIn) or 0) - elapsed, 0)
-		pillText = "🌙 " .. Kit.fmt.duration(dayLeft)
 	end
-	view.pillLabel.Text = pillText
-	view.pill.BackgroundColor3 = pillColor
-
-	if listOpen then
-		renderWindow(view, s, seconds, elapsed, count, mailboxCount)
-	end
+	paintBottom(v, s, seconds, count, mailboxCount)
+	paintSkip(v, s)
 end
 
-setListOpen = function(open: boolean)
-	local view = ui
-	if view == nil or listOpen == open then
-		return
+local function build(): View
+	local compact = Kit.isCompact()
+	local panel = Kit.panel({
+		name = "Playtime",
+		title = t("title"),
+		icon = "gift",
+		family = Theme.menuFamily.Playtime or "economy",
+		size = SETTINGS.panelSize,
+		onClose = function()
+			if GuiService.SelectedObject and view and GuiService.SelectedObject:IsDescendantOf(view.panel.holder) then
+				GuiService.SelectedObject = nil
+			end
+		end,
+	})
+
+	-- "Alle überspringen" (Robux) rechts in der Kopfleiste, links vom X
+	local rightPad = Theme.sizes.closeButton - Theme.sizes.closeOverhang + Theme.spacing.m
+	local skipH = if compact then SETTINGS.skipHeightCompact else SETTINGS.skipHeight
+	local skip = Kit.button({
+		parent = panel.header,
+		name = "SkipAll",
+		text = t("skipAllLabel"),
+		icon = "⏩",
+		color = "robux",
+		size = Vector2.new(if compact then SETTINGS.skipWidthCompact else SETTINGS.skipWidth, skipH),
+		anchor = Vector2.new(1, 0.5),
+		position = UDim2.new(1, -rightPad, 0.5, 0),
+		textSize = if compact then 13 else 17,
+		zIndex = 7,
+		sound = "buy",
+		onClick = function()
+			skipAll(false)
+		end,
+	})
+	-- Preis als dunkles Schild im Knopf (wie die Referenz)
+	local content = skip.body:FindFirstChild("Content")
+	local priceChip: Frame = Kit.new("Frame", {
+		Name = "Price",
+		Size = UDim2.fromOffset(0, skipH - Theme.candy.lipHeight - (if compact then 10 else 14)),
+		AutomaticSize = Enum.AutomaticSize.X,
+		LayoutOrder = 3,
+		BackgroundColor3 = Theme.colors.field,
+		BackgroundTransparency = 0.1,
+		ZIndex = 10,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
+		pad = { l = 7, r = 7 },
+	}, content)
+	local skipPrice: TextLabel = Kit.text({
+		Name = "Text",
+		text = "R$",
+		font = "number",
+		size = if compact then 13 else 16,
+		Size = UDim2.new(0, 0, 1, 0),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = 11,
+	}, priceChip)
+
+	-- Raster (oben) und Fusszeile (unten) im Inhalt
+	local grid: Frame = Kit.new("Frame", { Name = "Grid", ZIndex = 5 }, panel.body)
+	local bottomH = if compact then SETTINGS.bottomHeightCompact else SETTINGS.bottomHeight
+	local bottom: Frame = Kit.new("Frame", {
+		Name = "Bottom",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, bottomH),
+		BackgroundColor3 = Theme.colors.field,
+		BackgroundTransparency = 0.2,
+		ZIndex = 5,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.fieldStroke, thickness = Theme.stroke.field },
+	}, panel.body)
+	Kit.icon("timer", bottomH - 8, bottom, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 8, 0.5, 0),
+		ZIndex = 6,
+	})
+	local statusLabel: TextLabel = Kit.text({
+		Name = "Status",
+		text = "",
+		font = "number",
+		size = if compact then 14 else 19,
+		align = "Left",
+		Position = UDim2.fromOffset(bottomH + 6, 0),
+		Size = UDim2.new(0.55, -bottomH, 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 6,
+	}, bottom)
+	-- Faktor des Gamepasses "Spielzeit ×2" als oranges Schild (Frame + Text: nur eine Rand-Kontur je Objekt)
+	local multiplierChip: Frame = Kit.new("Frame", {
+		Name = "Multiplier",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0.55, 0, 0.5, 0),
+		Size = UDim2.fromOffset(if compact then 40 else 52, bottomH - 10),
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0,
+		Visible = false,
+		ZIndex = 6,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
+		gradient = Theme.buttons.amber,
+	}, bottom)
+	local multiplier: TextLabel = Kit.text({
+		Name = "Text",
+		text = "",
+		font = "title",
+		size = if compact then 14 else 18,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 7,
+	}, multiplierChip)
+	local claimW = if compact then SETTINGS.claimAllWidthCompact else SETTINGS.claimAllWidth
+	local mailbox: TextLabel = Kit.text({
+		Name = "Mailbox",
+		text = "",
+		font = "number",
+		size = if compact then 12 else 15,
+		align = "Right",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -(claimW + 14), 0.5, 0),
+		Size = UDim2.fromOffset(if compact then 110 else 160, bottomH),
+		TextColor3 = Theme.colors.accent,
+		Visible = false,
+		ZIndex = 6,
+	}, bottom)
+	local claimAll = Kit.button({
+		parent = bottom,
+		name = "ClaimAll",
+		text = t("claim"),
+		icon = "gift",
+		color = "confirm",
+		size = Vector2.new(claimW, bottomH + (if compact then 2 else 4)),
+		anchor = Vector2.new(1, 0.5),
+		position = UDim2.new(1, 2, 0.5, 0),
+		textSize = if compact then 14 else 18,
+		zIndex = 7,
+		onClick = function()
+			PlaytimeController.claim()
+		end,
+	})
+	claimAll.button.Visible = false
+
+	local v: View = {
+		panel = panel,
+		skip = skip,
+		skipPrice = skipPrice,
+		grid = grid,
+		tiles = {},
+		tilesKey = "",
+		bottom = bottom,
+		statusLabel = statusLabel,
+		multiplierChip = multiplierChip,
+		multiplier = multiplier,
+		mailbox = mailbox,
+		claimAll = claimAll,
+	}
+	-- Neuer Platz (Drehen des Handys): render baut die Felder neu, wenn sich die Tafelgrösse geändert hat (tilesKey)
+	panel.onResize(function()
+		task.defer(render)
+	end)
+	return v
+end
+
+local function ensureView(): View?
+	if view then
+		return view
 	end
-	listOpen = open
-	view.dim.Visible = open
-	if open then
-		Kit.popIn(view.window)
+	local ok, built = pcall(build)
+	if not ok then
+		warn(`[Playtime] Tafel konnte nicht gebaut werden: {tostring(built)}`)
+		return nil
+	end
+	view = built
+	return built
+end
+
+---------------------------------------------------------------------------
+-- Öffnen / Schliessen
+---------------------------------------------------------------------------
+
+--- Letzter Stand vom Server (nil, solange noch keiner da ist).
+function PlaytimeController.getState(): any
+	return current
+end
+
+function PlaytimeController.isOpen(): boolean
+	local v = view
+	return v ~= nil and v.panel.isOpen()
+end
+
+function PlaytimeController.open(): boolean
+	if localPlayer:GetAttribute("InBattle") == true then
+		return false
+	end
+	local s = current
+	if type(s) == "table" and s.loaded == true and s.enabled ~= true and (tonumber(s.mailboxCount) or 0) == 0 then
+		toast(t("disabled"), "info", 4)
+		return false
+	end
+	local v = ensureView()
+	if v == nil then
+		return false
+	end
+	if not v.panel.isOpen() then
+		v.panel.open()
 		render()
 		if UserInputService.GamepadEnabled then
-			GuiService.SelectedObject = view.claimButton
+			GuiService.SelectedObject = v.claimAll.button
 		end
-	elseif GuiService.SelectedObject and GuiService.SelectedObject:IsDescendantOf(view.dim) then
-		GuiService.SelectedObject = nil
+	end
+	return true
+end
+
+function PlaytimeController.close()
+	local v = view
+	if v and v.panel.isOpen() then
+		v.panel.close()
 	end
 end
 
+function PlaytimeController.toggle()
+	if PlaytimeController.isOpen() then
+		PlaytimeController.close()
+	else
+		PlaytimeController.open()
+	end
+end
+
+--- Kurzstand für den HUD-Knopf "Belohnung": count = abholbar (inkl. Abhol-Fach), text = Beschriftung.
+function PlaytimeController.summary(): { count: number, text: string, state: string }
+	local s = current
+	if type(s) ~= "table" or s.loaded ~= true then
+		return { count = 0, text = "", state = "loading" }
+	end
+	local mailboxCount = tonumber(s.mailboxCount) or 0
+	local count = (if s.enabled == true then tonumber(s.readyCount) or 0 else 0) + mailboxCount
+	if count > 0 then
+		return { count = count, text = t("claim"), state = "ready" }
+	end
+	if s.enabled ~= true then
+		return { count = 0, text = "", state = "off" }
+	end
+	if type(s.nextMinutes) == "number" then
+		local remaining = math.max(s.nextMinutes * 60 - liveSeconds(s), 0)
+		if s.afk == true then
+			return { count = 0, text = "⏸ " .. duration(remaining), state = "paused" }
+		end
+		return { count = 0, text = duration(remaining), state = "counting" }
+	end
+	-- Fehler "🌙 0:00" behoben: alles abgeholt = fertig (kein Tages-Countdown mehr)
+	return { count = 0, text = "Fertig", state = "done" }
+end
+
+---------------------------------------------------------------------------
+-- Meldungen
+---------------------------------------------------------------------------
+
 --- Welle C 08.12.2026: Meldungen zum Wochen-Champion (Bestenlisten) erkennt der Client am Anfang des Textes
---- (Config/Leaderboards weekly.texts.label, z. B. "Wochen-Champion! Platz 1 …" und beim Abholen
---- "Wochen-Champion: T-Rex (Legendär, Gold)"). Sie erscheinen gold, mit Pokal und länger.
+--- (Config/Leaderboards weekly.texts.label). Sie erscheinen gold, mit Pokal und länger.
 local CHAMPION = {
 	label = "Wochen-Champion",
 	seconds = 9,
 	emoji = "🏆",
 }
 do
-	local module = Shared:WaitForChild("Config"):FindFirstChild("Leaderboards")
-	if module and module:IsA("ModuleScript") then
-		local ok, config = pcall(require, module :: ModuleScript)
-		local label = if ok and type(config) == "table" and type(config.weekly) == "table" and type(config.weekly.texts) == "table"
-			then config.weekly.texts.label
-			else nil
-		if type(label) == "string" and label ~= "" then
-			CHAMPION.label = label
-		end
+	local config = optionalConfig("Leaderboards")
+	local label = if type(config.weekly) == "table" and type(config.weekly.texts) == "table"
+		then config.weekly.texts.label
+		else nil
+	if type(label) == "string" and label ~= "" then
+		CHAMPION.label = label
 	end
 end
 
@@ -565,10 +972,9 @@ local function toastAll(list: any, kind: string)
 	for _, message in list do
 		if type(message) == "string" and message ~= "" then
 			if string.sub(message, 1, #CHAMPION.label) == CHAMPION.label then
-				local trophy = Theme.emoji("trophy")
-				Kit.toast(`{if trophy ~= "" then trophy else CHAMPION.emoji} {message}`, "champion", CHAMPION.seconds)
+				toast(`{CHAMPION.emoji} {message}`, "champion", CHAMPION.seconds)
 			else
-				Kit.toast(message, kind, 5)
+				toast(message, kind, 5)
 			end
 		end
 	end
@@ -581,11 +987,11 @@ local function applyState(s: any)
 	end
 	current = s
 	receivedAt = os.clock()
-	toastAll(s.messages, "info") -- Tageswechsel, Abhol-Fach, Auslieferung beim Beitreten
+	toastAll(s.messages, "info") -- neue Sitzung, Abhol-Fach, Auslieferung beim Beitreten
 	if type(s.newlyReady) == "table" and #s.newlyReady > 0 then
 		for _, label in s.newlyReady do
 			if type(label) == "string" then
-				Kit.toast(t("ready", { label = label }), "info", 5)
+				toast(t("ready", { label = label }), "info", 5)
 			end
 		end
 		playSound(sounds.ready)
@@ -593,24 +999,27 @@ local function applyState(s: any)
 	render()
 end
 
---- Knopf "Abholen": Abhol-Fach und alle bereiten Belohnungen. Der Server prüft und vergibt.
-function PlaytimeController.claim()
+---------------------------------------------------------------------------
+-- Abholen und "Alle überspringen" (Server prüft und vergibt)
+---------------------------------------------------------------------------
+
+claimWhat = function(what: any, _tile: Tile?)
 	local remote = claimRemote
-	local view = ui
 	if claiming or remote == nil then
 		return
 	end
 	claiming = true
-	if view then
-		Kit.setButton(view.claimButton, { enabled = false })
+	local v = view
+	if v then
+		v.claimAll.setEnabled(false)
 	end
 	task.spawn(function()
 		local ok, response = pcall(function(): any
-			return remote:InvokeServer("all")
+			return remote:InvokeServer(what)
 		end)
 		claiming = false
 		if not ok or type(response) ~= "table" then
-			Kit.toast(t("failed"), "error")
+			toast(t("failed"), "error")
 			playSound("error")
 			render()
 			return
@@ -619,9 +1028,18 @@ function PlaytimeController.claim()
 		toastAll(granted, "success")
 		if response.ok == true and #granted > 0 then
 			playSound(sounds.claim)
+			-- Feld federt kurz (Rückmeldung)
+			local vv = view
+			if vv then
+				for _, tile in vv.tiles do
+					if what == "all" or tile.minutes == what then
+						Kit.fx.pop(tile.frame, 0.85)
+					end
+				end
+			end
 		end
 		if response.code ~= "ok" and type(response.message) == "string" and response.message ~= "" then
-			Kit.toast(response.message, if response.ok == true then "warning" else "error", 5)
+			toast(response.message, if response.ok == true then "warning" else "error", 5)
 			if response.ok ~= true then
 				playSound("error")
 			end
@@ -636,333 +1054,81 @@ function PlaytimeController.claim()
 	end)
 end
 
---- Letzter Stand vom Server (nur Anzeige).
-function PlaytimeController.getState(): any
-	return current
+--- Knopf "Abholen (N)": Abhol-Fach und alle bereiten Belohnungen.
+function PlaytimeController.claim()
+	claimWhat("all", nil)
 end
 
----------------------------------------------------------------------------
--- Aufbau
----------------------------------------------------------------------------
-
-local function build(): Ui
-	Kit.getGui() -- legt DinoMenus an; damit stimmt Kit.getScale()
-	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	local colors = Theme.colors
-
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "PlaytimeRewards"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = false
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	-- DisplayOrder-Regel (docs/SCHNITTSTELLEN.md): Menü-Band 10–19, 13 = Spielzeit-Leiste
-	gui.DisplayOrder = tonumber(uiConfig.displayOrder) or 13
-	gui.Enabled = false
-	gui.Parent = playerGui
-
-	local root: Frame = Kit.new("Frame", { Name = "Root", Size = UDim2.fromScale(1, 1) }, gui)
-	local scale: UIScale = Kit.new("UIScale", {}, root)
-
-	-- Rechte Spalte (LAYOUT hat Vorrang vor PlaytimeRewards.ui): runder Geschenk-Knopf, darunter die Timer-Pille
-	local buttonSize = if Kit.isCompact() then LAYOUT.buttonCompact else LAYOUT.button
-	local column: Frame = Kit.new("Frame", {
-		Name = "Column",
-		AnchorPoint = LAYOUT.anchor,
-		Position = LAYOUT.position,
-		Size = UDim2.fromOffset(LAYOUT.width, buttonSize + LAYOUT.pillHeight / 2 + 2),
-	}, root)
-	local giftHolder: Frame = Kit.new("Frame", {
-		Name = "Gift",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(1, -LAYOUT.pillWidth / 2, 0, 0),
-		Size = UDim2.fromOffset(buttonSize, buttonSize),
-		ZIndex = 1,
-	}, column)
-	local giftPulse: UIScale = Kit.new("UIScale", { Name = "Pulse" }, giftHolder)
-	local glow: Frame = Kit.new("Frame", {
-		Name = "Glow",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1.2, 1.2),
-		BackgroundColor3 = colors.success,
-		BackgroundTransparency = 0.7,
-		Visible = false,
-		ZIndex = 1,
-		corner = Theme.corner.round,
-	}, giftHolder)
-	local gift = Kit.iconButton({
-		parent = giftHolder,
-		name = "GiftButton",
-		icon = "gift",
-		color = colors.purple,
-		size = buttonSize,
-		zIndex = 2,
-		onClick = function()
-			setListOpen(not listOpen)
-		end,
-	})
-	-- ganz rund (Kit.iconButton hat runde Ecken Theme.corner.l)
-	local giftCorner = gift.frame:FindFirstChildOfClass("UICorner")
-	if giftCorner then
-		giftCorner.CornerRadius = UDim.new(0.5, 0)
-	end
-	local pill: TextButton = Kit.new("TextButton", {
-		Name = "Timer",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(1, -LAYOUT.pillWidth / 2, 0, buttonSize),
-		Size = UDim2.fromOffset(LAYOUT.pillWidth, LAYOUT.pillHeight),
-		BackgroundColor3 = colors.panelDark,
-		BackgroundTransparency = 0,
-		Text = "",
-		ZIndex = 3,
-		corner = Theme.corner.round,
-		stroke = { color = colors.outline, thickness = Theme.strokeWidth.button },
-		gradient = Theme.gradients.button,
-		textStroke = false,
-		onClick = function()
-			setListOpen(not listOpen)
-		end,
-	}, column)
-	local pillLabel: TextLabel = Kit.new("TextLabel", {
-		Name = "Time",
-		Size = UDim2.fromScale(1, 1),
-		Text = "",
-		TextScaled = true,
-		Font = Theme.font.number,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		ZIndex = 4,
-		pad = { l = 6, r = 6, t = 2, b = 2 },
-		textStroke = { color = colors.outline, thickness = 2 },
-	}, pill)
-	Kit.new("UITextSizeConstraint", { MaxTextSize = 19, MinTextSize = 10 }, pillLabel)
-
-	-- Belohnungs-Fenster (Mitte, modal). Tippen auf die Abdunkelung schliesst es.
-	local gridWidth = LAYOUT.columns * LAYOUT.tileWidth + (LAYOUT.columns - 1) * LAYOUT.tileGap + 2
-	local windowWidth = gridWidth + 2 * LAYOUT.windowPad
-	local dim: TextButton = Kit.new("TextButton", {
-		Name = "Dim",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = colors.overlay,
-		BackgroundTransparency = 0.45,
-		Text = "",
-		Visible = false,
-		Active = true,
-		ZIndex = 10,
-		textStroke = false,
-	}, root)
-	dim:SetAttribute("AutoClickSound", false) -- Hintergrund-Fänger: kein Klick-Sound
-	dim.Activated:Connect(function()
-		setListOpen(false)
-	end)
-	local window: Frame = Kit.new("Frame", {
-		Name = "Window",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(windowWidth, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = colors.window,
-		BackgroundTransparency = 0,
-		Active = true, -- Klicks im Fenster schliessen es nicht
-		corner = Theme.corner.l,
-		stroke = { color = colors.outline, thickness = Theme.strokeWidth.window },
-		gradient = Theme.sequence(Color3.new(1, 1, 1), Color3.fromRGB(170, 175, 195)),
-		list = { dir = "V", gap = 0, ha = "Center" },
-	}, dim)
-
-	-- Titel-Band (wie Kit.window): oben rund, unten gerade, dunkle Linie
-	local header: Frame = Kit.new("Frame", {
-		Name = "Header",
-		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 0, LAYOUT.headerHeight),
-		BackgroundColor3 = colors.header,
-		BackgroundTransparency = 0,
-		corner = Theme.corner.l,
-		gradient = Theme.sequence(Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 210)),
-	}, window)
-	Kit.new("Frame", {
-		Name = "HeaderFill",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0.5, 0),
-		BackgroundColor3 = colors.header,
-		BackgroundTransparency = 0,
-		gradient = Theme.sequence(Color3.fromRGB(228, 228, 233), Color3.fromRGB(200, 200, 210)),
-	}, header)
-	Kit.new("Frame", {
-		Name = "HeaderLine",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 3),
-		BackgroundColor3 = colors.outline,
-		BackgroundTransparency = 0,
-		ZIndex = 2,
-	}, header)
-	local title: TextLabel = Kit.new("TextLabel", {
-		Name = "Title",
-		Position = UDim2.fromOffset(14, 4),
-		Size = UDim2.new(1, -128, 1, -10),
-		Text = Theme.emoji("gift") .. " " .. t("title"),
-		TextScaled = true,
-		Font = Theme.font.title,
-		ZIndex = 2,
-		textStroke = { color = colors.outline, thickness = 2.5 },
-	}, header)
-	Kit.new("UITextSizeConstraint", { MaxTextSize = 26, MinTextSize = 12 }, title)
-	local multiplier: TextLabel = Kit.new("TextLabel", {
-		Name = "Multiplier",
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -60, 0.5, -1),
-		Size = UDim2.fromOffset(54, 30),
-		BackgroundColor3 = colors.currency,
-		BackgroundTransparency = 0,
-		Text = "",
-		TextSize = 19,
-		Font = Theme.font.number,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Visible = false,
-		ZIndex = 3,
-		corner = Theme.corner.round,
-		stroke = { color = colors.outline, thickness = 2 },
-		textStroke = { color = colors.outline },
-	}, header)
-	Kit.button({
-		parent = header,
-		name = "Close",
-		text = "X",
-		style = "danger",
-		width = 42,
-		height = 42,
-		textSize = Theme.textSize.header,
-		anchor = Vector2.new(1, 0.5),
-		position = UDim2.new(1, -8, 0.5, -1),
-		zIndex = 3,
-		onClick = function()
-			setListOpen(false)
-		end,
-	})
-
-	-- Inhalt: Fortschritt gross, Status (nur wenn wichtig), Kacheln, Abhol-Fach, Abholen
-	local body: Frame = Kit.new("Frame", {
-		Name = "Body",
-		LayoutOrder = 2,
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		pad = { l = LAYOUT.windowPad, r = LAYOUT.windowPad, t = 12, b = LAYOUT.windowPad },
-		list = { dir = "V", gap = 10, ha = "Center" },
-	}, window)
-	local progressRow: Frame = Kit.new("Frame", {
-		Name = "ProgressRow",
-		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 0, 36),
-	}, body)
-	local countLabel: TextLabel = Kit.new("TextLabel", {
-		Name = "Count",
-		Size = UDim2.new(0, 96, 1, 0),
-		Text = "",
-		TextSize = 30,
-		Font = Theme.font.number,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		textStroke = { color = colors.outline, thickness = 2.5 },
-	}, progressRow)
-	local progress = Kit.progress({
-		parent = progressRow,
-		size = UDim2.new(1, -104, 0, 20),
-		position = UDim2.new(0, 104, 0.5, -10),
-		value = 0,
-		color = colors.accent,
-		text = "",
-	})
-	local statusLabel = Kit.label({
-		parent = body,
-		name = "Status",
-		text = "",
-		textSize = Theme.textSize.small,
-		bold = true,
-		align = "Center",
-		layoutOrder = 2,
-	})
-	statusLabel.Visible = false
-	local grid: Frame = Kit.new("Frame", {
-		Name = "Grid",
-		LayoutOrder = 3,
-		Size = UDim2.fromOffset(gridWidth, LAYOUT.tileHeight),
-	}, body)
-	Kit.new("UIGridLayout", {
-		CellSize = UDim2.fromOffset(LAYOUT.tileWidth, LAYOUT.tileHeight),
-		CellPadding = UDim2.fromOffset(LAYOUT.tileGap, LAYOUT.tileGap),
-		FillDirectionMaxCells = LAYOUT.columns,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	}, grid)
-	local mailboxLabel = Kit.label({
-		parent = body,
-		name = "Mailbox",
-		text = "",
-		textSize = Theme.textSize.body - 1,
-		color = colors.currency,
-		bold = true,
-		align = "Center",
-		wrap = false,
-		layoutOrder = 4,
-	})
-	mailboxLabel.Visible = false
-	local claimButton = Kit.button({
-		parent = body,
-		name = "Claim",
-		text = Theme.emoji("gift") .. " " .. t("claim"),
-		style = "success",
-		size = UDim2.new(1, 0, 0, Theme.sizes.buttonHeight + 2),
-		textSize = Theme.textSize.large + 1,
-		layoutOrder = 5,
-		enabled = false,
-		onClick = function()
-			PlaytimeController.claim()
-		end,
-	})
-
-	local view: Ui = {
-		gui = gui,
-		root = root,
-		scale = scale,
-		column = column,
-		giftHolder = giftHolder,
-		giftPulse = giftPulse,
-		glow = glow,
-		gift = gift,
-		pill = pill,
-		pillLabel = pillLabel,
-		dim = dim,
-		window = window,
-		countLabel = countLabel,
-		multiplier = multiplier,
-		progress = progress,
-		statusLabel = statusLabel,
-		grid = grid,
-		tiles = {},
-		tilesKey = "",
-		mailboxLabel = mailboxLabel,
-		claimButton = claimButton,
-	}
-
-	-- Gleiche Skalierung wie die Kit-Menüs (virtuelle Pixel); Knopf auf dem Handy etwas kleiner.
-	local function rescale()
-		local s = Kit.getScale()
-		if type(s) ~= "number" or s <= 0 then
-			s = 1
+--- Chancen zeigen (Roblox-Regel vor bezahltem Zufall): Chancen-Dialog der Menüs, sonst einfache Bestätigung.
+local function showOdds(odds: any, onBuy: () -> ())
+	local menu = getController("MenuController")
+	if menu and type(menu.showOdds) == "function" then
+		-- Die Tafel geht zu: der Chancen-Dialog liegt (altes Kit) im ScreenGui "DinoMenus" unter dem Menü-Band.
+		PlaytimeController.close()
+		local ok, shown = pcall(menu.showOdds, odds, onBuy)
+		if ok and shown == true then
+			return
 		end
-		scale.Scale = s
-		root.Size = UDim2.fromScale(1 / s, 1 / s)
-		local size = if Kit.isCompact() then LAYOUT.buttonCompact else LAYOUT.button
-		giftHolder.Size = UDim2.fromOffset(size, size)
-		gift.frame.Size = UDim2.fromOffset(size, size)
-		column.Size = UDim2.fromOffset(LAYOUT.width, size + LAYOUT.pillHeight / 2 + 2)
-		pill.Position = UDim2.new(1, -LAYOUT.pillWidth / 2, 0, size)
 	end
-	Kit.onViewportChanged(function()
-		rescale()
+	-- STUDIO-TEST: Ersatz ohne Tabelle (nur Hinweistext), falls MenuController.showOdds fehlt.
+	Kit.confirm({
+		title = tostring(odds.displayName or t("skipAllLabel")),
+		icon = "🎲",
+		family = "economy",
+		text = tostring(odds.note or ""),
+		yesText = "Weiter zum Kauf",
+		yesColor = "robux",
+		noText = "Zurück",
+		onYes = onBuy,
+	})
+end
+
+skipAll = function(retried: boolean)
+	if skipping then
+		return
+	end
+	skipping = true
+	local v = view
+	if v then
+		v.skip.setEnabled(false)
+	end
+	task.spawn(function()
+		local remote = skipRemote or getRemote("func", "SkipAll")
+		skipRemote = remote
+		local ok, response = false, nil
+		if remote then
+			ok, response = pcall(function(): any
+				return remote:InvokeServer()
+			end)
+		end
+		skipping = false
+		render()
+		if not ok or type(response) ~= "table" then
+			toast(t("skipAllDisabled"), "error")
+			playSound("error")
+			return
+		end
+		local code = response.code
+		if code == "oddsRequired" and not retried then
+			if type(response.odds) == "table" then
+				showOdds(response.odds, function()
+					skipAll(true)
+				end)
+			else
+				toast("Die Chancen konnten nicht geladen werden. Bitte versuche es noch einmal.", "warning")
+			end
+		elseif code == "prompted" or (response.ok == true and code == nil) then
+			toast("Das Kauffenster von Roblox wurde geöffnet.", "info")
+		elseif code == "simulated" then
+			toast("Kauf simuliert (nur Studio-Test).", "info")
+		elseif response.ok ~= true then
+			local message = if type(response.message) == "string" and response.message ~= ""
+				then response.message
+				else t("skipAllDisabled")
+			toast(message, "warning", 5)
+			playSound("error")
+		end
 	end)
-	rescale()
-	return view
 end
 
 ---------------------------------------------------------------------------
@@ -998,19 +1164,19 @@ local MOVE_INPUTS: { [Enum.UserInputType]: boolean } = {
 function PlaytimeController:Init() end
 
 function PlaytimeController:Start()
-	local ok, built = pcall(build)
-	if ok then
-		ui = built
-	else
-		warn(`[Playtime] Leiste konnte nicht gebaut werden: {tostring(built)}`)
-	end
-
 	UserInputService.InputBegan:Connect(function()
 		reportActivity()
 	end)
 	UserInputService.InputChanged:Connect(function(input: InputObject)
 		if MOVE_INPUTS[input.UserInputType] then
 			reportActivity()
+		end
+	end)
+
+	-- Kampf: Tafel zu
+	localPlayer:GetAttributeChangedSignal("InBattle"):Connect(function()
+		if localPlayer:GetAttribute("InBattle") == true then
+			PlaytimeController.close()
 		end
 	end)
 
@@ -1043,10 +1209,19 @@ function PlaytimeController:Start()
 		end
 	end)
 
-	-- Lokaler Countdown
+	-- Lokaler Countdown. Öffnet ein Menü-Fenster (Lobby-Zone o. ä.), geht die Tafel zu (keine zwei Tafeln übereinander).
 	task.spawn(function()
 		while true do
 			task.wait(REFRESH_SECONDS)
+			if PlaytimeController.isOpen() then
+				local menu = getController("MenuController")
+				if menu and type(menu.isOpen) == "function" then
+					local ok, open = pcall(menu.isOpen)
+					if ok and open == true then
+						PlaytimeController.close()
+					end
+				end
+			end
 			local rendered, err = pcall(render)
 			if not rendered then
 				warn(`[Playtime] Anzeige: {tostring(err)}`)

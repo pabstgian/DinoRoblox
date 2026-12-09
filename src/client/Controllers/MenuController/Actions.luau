@@ -14,12 +14,16 @@
 	    actions.addToTeam(dino)           -- Battle.SetTeam (hinten anhängen)
 	    actions.removeFromTeam(dino)
 	    actions.setTeam(uids)             -- Battle.SetTeam, Rückgabe (ok, Text)
+
+	Phase 2 UI (Agent INVENTAR, 09.12.2026): Bestätigungen und Hinweise im neuen Stil (UIStyle/Screens/Inventar/Dialog,
+	Band "dialogs", Tafel wächst mit dem Text). APIs unverändert.
 ]]
 
 local Remotes = require(script.Parent.Remotes)
 local State = require(script.Parent.State)
 local Util = require(script.Parent.Util)
 local DinoInfo = require(script.Parent.DinoInfo)
+local Dialog = require(script.Parent.Parent.Parent.UIStyle.Screens.Inventar.Dialog)
 
 local Actions = {}
 
@@ -80,12 +84,15 @@ function Actions.new(ctx)
 				table.insert(lines, "Sein Level geht verloren.")
 			end
 			table.insert(lines, "Das kann nicht rückgängig gemacht werden.")
-			Kit.confirm({
-				title = if total > 0 then "Dino verkaufen" else "Dino freigeben",
+			Dialog.open({
+				name = "SellDino",
+				title = if total > 0 then "VERKAUFEN" else "FREIGEBEN",
+				icon = "sell",
+				family = "progress",
 				lines = lines,
-				confirmText = if total > 0 then "Verkaufen" else "Freigeben",
-				kind = "danger",
-				onConfirm = function()
+				yes = { text = if total > 0 then "Verkaufen" else "Freigeben", color = "deny", icon = "sell", sound = "sell" },
+				no = { text = "Abbrechen", color = "info" },
+				onYes = function()
 					Remotes.fire("Inventory", "Sell", { dino.uid })
 				end,
 			})
@@ -106,20 +113,23 @@ function Actions.new(ctx)
 				return
 			end
 			if response.ok ~= true then
-				Kit.alert({
-					title = "Fossilisieren",
-					message = Util.messageOf(response, "Fossilisieren ist gerade nicht möglich."),
+				Dialog.alert({
+					title = "FOSSIL",
+					icon = "currency",
+					text = Util.messageOf(response, "Fossilisieren ist gerade nicht möglich."),
 				})
 				return
 			end
 			local token = response.token
-			Kit.confirm({
-				title = response.title or "Dino fossilisieren?",
+			Dialog.open({
+				name = "Fossilize",
+				title = string.upper(tostring(response.title or "Fossilisieren?")),
+				icon = "currency",
+				family = "economy",
 				lines = response.lines or { `{dinoLabel(dino)} wird fossilisiert.` },
-				confirmText = response.confirmText or "Ja, fossilisieren",
-				cancelText = response.cancelText or "Abbrechen",
-				kind = "primary",
-				onConfirm = function()
+				yes = { text = response.confirmText or "Fossilisieren", color = "amber", icon = "check", width = 240 },
+				no = { text = response.cancelText or "Abbrechen", color = "deny" },
+				onYes = function()
 					task.spawn(function()
 						local ok2, result = Remotes.invoke("Leveling", "ConfirmFossilize", dino.uid, token)
 						if ok2 and type(result) == "table" and result.ok == true then
@@ -129,9 +139,10 @@ function Actions.new(ctx)
 								ctx.callController("SoundController", "play", "fossilize")
 							end
 						else
-							Kit.alert({
-								title = "Fossilisieren",
-								message = Util.messageOf(result, "Fossilisieren ist gerade nicht möglich."),
+							Dialog.alert({
+								title = "FOSSIL",
+								icon = "currency",
+								text = Util.messageOf(result, "Fossilisieren ist gerade nicht möglich."),
 							})
 						end
 					end)

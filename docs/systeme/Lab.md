@@ -92,6 +92,8 @@ nur einmal läuft, falls UI Rückgabewert und Event beide auswertet.
     stats: {hp, attack, defense, speed}?,            -- Werte-Vorschau auf dem Start-Level
     special: {name, description}, passive: {description},
     firstTime: boolean,      -- true = erster selbst erschaffener Hybrid dieser Art
+    discovered: boolean,     -- neu 09.12.2026 (Phase 2 UI): schon erschaffen ODER eine Variante im Lexikon (z. B. ertauscht);
+                             -- nur Anzeige, der Fuser zeigt dann Bild und Name statt Silhouette (Evaluate.isDiscovered)
     comparison: {            -- neu fast-paced 07.12.2026; nil, wenn ein Kampfwert fehlt
       hybridRating,          -- Kampfwert des Hybrids auf dem Start-Level (Data.getCombatRating, gerundet)
       parents: { { uid, name, level, rating, ratingSameLevel } },  -- rating = so wie er jetzt ist
@@ -219,6 +221,11 @@ Texte stehen in `Lab.texts` und `Lab.errorTexts`.
 - Enthüllung: `Lab.Fused` mit `firstTime = true`; sonst nur kurze Ergebnis-Anzeige.
 - Der Client darf keine Annahmen über Kosten oder Rezepte treffen. Rezepte (Eltern-Paare) stehen in
   `Config/Hybrids.luau`, werden aber erst durch die Vorschau eines **eigenen** Paares sichtbar.
+  Ausnahme seit Phase 2 UI (09.12.2026, Wunsch "Filter passender Dinos"): Der Fuser (`Windows/Lab.luau`) filtert seine Liste
+  mit `Config.Hybrids.getHybridFor` und zeigt nach Dino 1 nur eigene Dinos, die passen. Damit sieht man Paare unter den
+  **eigenen** Dinos schon vor der Vorschau. Fehlende Arten nennt der Hinweis nicht (nur ihre Zahl). Entscheiden tut weiter
+  nur der Server (`Preview`/`Fuse`).
+- Silhouette in der Vorschau: `hybrid.discovered = false` (Ersatz bei älterem Server: `firstTime = true`).
 
 ## Geprüft mit Skript
 

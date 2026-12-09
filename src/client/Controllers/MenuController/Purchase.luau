@@ -1,21 +1,31 @@
 --!nonstrict
 --[[
-	MenuController/Purchase.luau – Kauf-Ablauf mit Chancen-Anzeige (Agent 28).
+	MenuController/Purchase.luau – Kauf-Ablauf mit Chancen-Anzeige (Agent 28; Neubau Phase 2 Agent STORE, 09.12.2026).
 
-	Gemeinsam für Shop und Saison-Pass. Der Client meldet nie "gekauft": `Monetization.RequestPurchase(key)` bittet den
-	Server, das Roblox-Kauffenster zu öffnen. Roblox-Regel: bei bezahlten Zufallsitems müssen die Chancen VOR dem Kauf
-	sichtbar sein. Angebote mit `showsOdds` zeigen darum zuerst die Chancen (Monetization.GetOddsForPurchase) und fragen
-	dann; der Server verlangt das ausserdem (Antwort `oddsRequired`, wird hier ebenfalls abgefangen).
+	Gemeinsam für Shop, Ei-Reiter und Saison-Pass. Der Client meldet nie "gekauft": `Monetization.RequestPurchase(key)`
+	bittet den Server, das Roblox-Kauffenster zu öffnen. Roblox-Regel: bei bezahlten Zufallsitems müssen die Chancen VOR
+	dem Kauf sichtbar sein.
+
+	Neubau Phase 2 (09.12.2026, Wunsch "Robux-Kauf mit einem Klick"): Früher zwei Klicks (erst Chancen-Dialog
+	"Weiter zum Kauf", dann Kauf). Jetzt EIN Klick: Angebote mit `showsOdds` holen die Chancen still
+	(Monetization.GetOddsForPurchase, der Server merkt sich "Chancen gezeigt", Monetization.oddsConfirmWindowSeconds) und
+	fragen danach sofort den Kauf an. Die Chancen bleiben über den runden "%"-Knopf jedes Banners erreichbar
+	(purchase.showOnly). Antwortet der Server trotzdem `oddsRequired`, erscheint wie früher der Chancen-Dialog mit
+	"Kaufen". SETTINGS.oneClick = false stellt den alten Ablauf (zwei Klicks) wieder her.
+	-- STUDIO-TEST: Roblox-Richtlinie für Chancen vor dem Kauf mit dem Nutzer klären (Info-Knopf + stilles Holen).
+
+	Der Chancen-Dialog ist eine Tafel im neuen Stil (UIStyle/Screens/Store/Parts.sheet, Band "dialogs" = DisplayOrder 19),
+	damit er über dem neuen Store (Band "menus" = 16) liegt.
 
 	    local purchase = Purchase.new(ctx)
 	    purchase.buy(offer)            -- offer = Eintrag aus Monetization-Status (key, showsOdds ...)
-	    purchase.showOnly(offer)       -- nur Chancen ansehen
-	    purchase.showDialog(odds, onBuy?)   -- Chancen-Dialog mit fertigem odds (z. B. Pack-Chancen)
+	    purchase.showOnly(offer)       -- nur Chancen ansehen ("%"-Knopf)
+	    purchase.showDialog(odds, onBuy?)   -- Chancen-Dialog mit fertigem odds
+	    purchase.fetchOdds(key), purchase.rowsOf(list), purchase.mapOf(list)
 
-	Shop-Ausbau 08.12.2026: Der Chancen-Dialog zeigt zusätzlich `odds.lines` (Liste Texte, z. B. bei
-	"Spielzeit-Belohnungen ×2") und `odds.withPurchase.luck`. Neue Antwort-Codes von RequestPurchase
-	(serverLuckFull, nukeCooldown, nukeBusy, rebirthSkipFull) erscheinen als Hinweis; den Text liefert der Server
-	(`message`), sonst Config/Monetization.texts.
+	Shop-Ausbau 08.12.2026: Der Chancen-Dialog zeigt zusätzlich `odds.lines` (Liste Texte) und `odds.withPurchase.luck`.
+	Antwort-Codes serverLuckFull, nukeCooldown, nukeBusy, rebirthSkipFull erscheinen als Hinweis; den Text liefert der
+	Server (`message`), sonst Config/Monetization.texts.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,12 +37,16 @@ local Util = require(script.Parent.Util)
 local Purchase = {}
 
 local SETTINGS = {
-	oddsDialogWidth = 540,
-	oddsListHeight = 300,
-	oddsListHeightCompact = 200,
+	--- Ein Klick: Chancen still holen, dann sofort kaufen (false = alter Ablauf mit Chancen-Dialog vor dem Kauf).
+	oneClick = true,
+	--- Chancen-Tafel (virtuelle Pixel).
+	sheetWidth = 580,
+	sheetHeight = 460,
 	--- Shop-Ausbau 08.12.2026: Antwort-Codes, die nur ein Hinweis sind (Angebot gerade gesperrt, kein Fehler).
 	hintCodes = { serverLuckFull = true, nukeCooldown = true, nukeBusy = true, rebirthSkipFull = true },
 	hintToastSeconds = 5,
+	--- Kurze Sperre gegen Doppelklick auf denselben Kauf (Sekunden).
+	debounceSeconds = 1.5,
 }
 
 --- Shop-Ausbau 08.12.2026: Texte für die Hinweis-Codes, falls der Server keine `message` mitschickt.
@@ -69,90 +83,34 @@ local function hintFallback(code: string, response: any): string
 	end))
 end
 
+--- Store-Bausteine (neuer Stil). Fehlen sie, gibt es keinen Dialog (Kauf geht trotzdem).
+local Parts = (function()
+	local ok, result = pcall(function()
+		local client = script.Parent.Parent.Parent
+		return require(client:WaitForChild("UIStyle"):WaitForChild("Screens"):WaitForChild("Store"):WaitForChild("Parts") :: ModuleScript)
+	end)
+	if ok and type(result) == "table" then
+		return result
+	end
+	warn(`[Purchase] Store-Bausteine nicht geladen: {result}`)
+	return nil
+end)()
+
 function Purchase.new(ctx)
 	local Kit = ctx.Kit
 	local Theme = ctx.Theme
 	local Rarities = ctx.Config.Rarities
-	local compact = Kit.isCompact()
+	local lastRequest: { [string]: number } = {}
 
 	---------------------------------------------------------------------------
-	-- Chancen-Dialog
+	-- Chancen
 	---------------------------------------------------------------------------
-	local function currencyNameText(): string
-		local _, name = State.getCurrency()
-		return name
-	end
-
 	local function rarityName(id: string, fallback: string?): string
 		local def = Rarities.byId[id]
 		if def then
 			return def.displayName
 		end
 		return fallback or id
-	end
-
-	local function addOddsTable(parent, order, rows, columns)
-		-- rows: { { id, name } ... } ; columns: { { title, map = { [id] = probability } } ... }
-		-- UI-Stil-Runde 08.12.2026: Kopfzeile klein, Zeilen als Streifen (abwechselnd hinterlegt), Seltenheit farbig
-		-- in der Titelschrift, Werte fett rechts.
-		local header = Kit.new("Frame", {
-			Size = UDim2.new(1, 0, 0, 22),
-			LayoutOrder = order,
-		}, parent)
-		local nameWidth = 0.36
-		Kit.new("TextLabel", {
-			Position = UDim2.fromOffset(8, 0),
-			Size = UDim2.new(nameWidth, -8, 1, 0),
-			Text = "Seltenheit",
-			Font = Theme.font.bold,
-			TextColor3 = Theme.colors.textDim,
-			TextSize = Theme.textSize.small,
-		}, header)
-		for index, column in columns do
-			Kit.new("TextLabel", {
-				Position = UDim2.new(nameWidth + (index - 1) * ((1 - nameWidth) / #columns), 0, 0, 0),
-				Size = UDim2.new((1 - nameWidth) / #columns, -8, 1, 0),
-				Text = column.title,
-				Font = Theme.font.bold,
-				TextColor3 = Theme.colors.textDim,
-				TextSize = Theme.textSize.small,
-				TextXAlignment = Enum.TextXAlignment.Right,
-			}, header)
-		end
-		for rowIndex, row in rows do
-			local line = Kit.new("Frame", {
-				Size = UDim2.new(1, 0, 0, 26),
-				LayoutOrder = order + rowIndex,
-				BackgroundColor3 = Theme.colors.panel,
-				BackgroundTransparency = if rowIndex % 2 == 1 then 0.2 else 0.6,
-				corner = Theme.corner.s,
-			}, parent)
-			local nameLabel = Kit.new("TextLabel", {
-				Position = UDim2.fromOffset(8, 0),
-				Size = UDim2.new(nameWidth, -8, 1, 0),
-				Text = row.name,
-				TextColor3 = Theme.rarityColor(row.id),
-				Font = Theme.font.title,
-				TextSize = Theme.textSize.body,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				textStroke = { color = Theme.colors.outline, thickness = 1.5 },
-			}, line)
-			if Theme.isRainbowRarity(row.id) then
-				Kit.rainbow(nameLabel, "TextColor3")
-			end
-			for index, column in columns do
-				local probability = column.map[row.id]
-				Kit.new("TextLabel", {
-					Position = UDim2.new(nameWidth + (index - 1) * ((1 - nameWidth) / #columns), 0, 0, 0),
-					Size = UDim2.new((1 - nameWidth) / #columns, -8, 1, 0),
-					Text = if probability then Kit.fmt.oneIn(probability) else "–",
-					Font = Theme.font.bold,
-					TextSize = Theme.textSize.small + 1,
-					TextXAlignment = Enum.TextXAlignment.Right,
-				}, line)
-			end
-		end
-		return order + #rows + 1
 	end
 
 	local function mapOf(listOfOdds)
@@ -179,94 +137,74 @@ function Purchase.new(ctx)
 		return rows
 	end
 
-	--- Baut den Inhalt des Chancen-Dialogs. odds = Antwort von Monetization.GetOddsForPurchase / oddsRequired.
-	local function buildOddsContent(container, odds)
-		local box = Kit.new("ScrollingFrame", {
-			Name = "OddsList",
-			Size = UDim2.new(1, 0, 0, if compact then SETTINGS.oddsListHeightCompact else SETTINGS.oddsListHeight),
-			BackgroundColor3 = Theme.colors.panelDark,
-			BackgroundTransparency = 0,
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
-			ScrollingDirection = Enum.ScrollingDirection.Y,
-			corner = Theme.corner.m,
-			stroke = { color = Theme.colors.stroke },
-			pad = { l = 8, r = 12, t = 8, b = 8 },
-			list = { dir = "V", gap = 3 },
-		}, container)
+	--- Füllt die Liste der Chancen-Tafel. odds = Antwort von Monetization.GetOddsForPurchase / oddsRequired.
+	local function fillOdds(list, odds)
 		local order = 1
-		local function line(text, color, bold, size)
-			local label = Kit.label({
-				parent = box,
-				text = text,
-				color = color or Theme.colors.text,
-				bold = bold,
-				-- Überschriften (gross, fett) in der Titelschrift
-				title = bold == true and size ~= nil and size >= Theme.textSize.body,
-				textSize = size or Theme.textSize.small + 1,
-				layoutOrder = order,
-			})
+		local function line(text: string, color: Color3?, title: boolean?, size: number?)
+			Parts.line(list, text, order, { color = color, title = title, size = size })
 			order += 1
-			return label
 		end
 		if type(odds.note) == "string" and odds.note ~= "" then
 			line(odds.note, Theme.colors.textDim)
 		end
-		-- Shop-Ausbau 08.12.2026: zusätzliche Textzeilen vom Server (z. B. "Spielzeit-Belohnungen ×2")
 		if type(odds.lines) == "table" then
 			for _, text in odds.lines do
 				if type(text) == "string" and text ~= "" then
-					line(text, Theme.colors.text)
+					line(text)
 				end
 			end
 		end
 		if odds.currentLuck then
-			line(`{Theme.emoji("luck")} Dein Glück: {Kit.fmt.luck(odds.currentLuck)}`, Theme.colors.luck, true, Theme.textSize.body)
+			line(`🍀 Dein Glück: {Kit.fmt.luck(odds.currentLuck)}`, Theme.colors.luck, true, 20)
 		end
-		-- Shop-Ausbau 08.12.2026: Glück mit dem Kauf (optional)
 		local luckWithPurchase = if type(odds.withPurchase) == "table" then tonumber(odds.withPurchase.luck) else nil
 		if luckWithPurchase then
-			line(`{Theme.emoji("luck")} Mit Kauf: {Kit.fmt.luck(luckWithPurchase)}`, Theme.colors.luck, true, Theme.textSize.body)
+			line(`🍀 Mit Kauf: {Kit.fmt.luck(luckWithPurchase)}`, Theme.colors.luck, true, 20)
 		end
-		line("Chance pro Karte (1 zu ...)", Theme.colors.accent, true, Theme.textSize.large)
-		local columns = {}
+		local columns, maps = {}, {}
 		if odds.base then
-			table.insert(columns, { title = "Basis", map = mapOf(odds.base) })
+			table.insert(columns, "Basis")
+			table.insert(maps, mapOf(odds.base))
 		end
 		if odds.current then
-			table.insert(columns, { title = "Jetzt", map = mapOf(odds.current) })
+			table.insert(columns, "Jetzt")
+			table.insert(maps, mapOf(odds.current))
 		end
 		if odds.withPurchase and odds.withPurchase.rarities then
-			table.insert(columns, { title = "Mit Kauf", map = mapOf(odds.withPurchase.rarities) })
+			table.insert(columns, "Mit Kauf")
+			table.insert(maps, mapOf(odds.withPurchase.rarities))
 		end
 		local rows = rowsOf(odds.current or odds.base or (odds.withPurchase and odds.withPurchase.rarities))
 		if #columns > 0 and #rows > 0 then
-			order = addOddsTable(box, order, rows, columns)
+			line("Chance pro Dino (1 zu …)", Theme.colors.accent, true, 22)
+			for _, row in rows do
+				row.values = {}
+				for i, map in maps do
+					local p = map[row.id]
+					row.values[i] = if p then Kit.fmt.oneIn(p) else "–"
+				end
+				row.highlight = if #maps > 1 then #maps else nil
+			end
+			order = Parts.oddsTable(list, rows, columns, order)
 		end
 		if type(odds.packs) == "table" then
 			for _, pack in odds.packs do
-				line(
-					`{pack.displayName or pack.id}: {pack.cardCount or "?"} Karten, Glück ×{tostring(pack.luckMultiplier or 1)}`,
-					Theme.colors.accent,
-					true,
-					Theme.textSize.body
-				)
+				line(`{pack.displayName or pack.id}: Glück ×{tostring(pack.luckMultiplier or 1)}`, Theme.colors.accent, true, 20)
 				local packRows = rowsOf(pack.rarities)
+				local map = mapOf(pack.rarities)
+				for _, row in packRows do
+					row.values = { if map[row.id] then Kit.fmt.oneIn(map[row.id]) else "–" }
+				end
 				if #packRows > 0 then
-					order = addOddsTable(box, order, packRows, { { title = "Chance", map = mapOf(pack.rarities) } })
+					order = Parts.oddsTable(list, packRows, { "Chance" }, order)
 				end
 			end
 		end
 		if type(odds.variants) == "table" and #odds.variants > 0 then
-			line("Varianten (fest, Glück ändert sie nie)", Theme.colors.accent, true, Theme.textSize.body)
+			line("Varianten (fest, Glück ändert sie nie)", Theme.colors.accent, true, 20)
 			for _, variant in odds.variants do
 				if type(variant) == "table" and variant.probability then
-					local label = line(
-						`{variant.displayName or variant.id}: {Kit.fmt.oneIn(variant.probability)}`,
-						Theme.variantTextColor(variant.id)
-					)
-					if variant.id == "Rainbow" then
-						Kit.rainbow(label, "TextColor3")
-					end
+					line(`{variant.displayName or variant.id}: {Kit.fmt.oneIn(variant.probability)}`, Theme.variantTextColor(variant.id))
 				end
 			end
 		end
@@ -275,25 +213,58 @@ function Purchase.new(ctx)
 		end
 	end
 
-	--- Zeigt die Chancen. onBuy (optional): Funktion, die nach "Weiter zum Kauf" läuft.
+	--- Zeigt die Chancen. onBuy (optional): Knopf "Kaufen" (Robux) unten; sonst nur "OK".
 	local function showOddsDialog(odds, onBuy)
-		local options = {
-			title = `{Theme.emoji("draw")} {odds.displayName or odds.key or "Angebot"}`,
-			width = SETTINGS.oddsDialogWidth,
-			build = function(container)
-				buildOddsContent(container, odds)
-			end,
-		}
-		if onBuy then
-			options.confirmText = "Weiter zum Kauf"
-			options.kind = "primary"
-			options.onConfirm = onBuy
-			options.cancelText = "Zurück"
-			Kit.confirm(options)
-		else
-			options.confirmText = "OK"
-			Kit.alert(options)
+		if Parts == nil then
+			if onBuy then
+				onBuy()
+			end
+			return
 		end
+		local footer
+		if onBuy then
+			footer = {
+				{
+					text = "Kaufen",
+					icon = "robux",
+					color = "confirm",
+					size = Vector2.new(200, 52),
+					onClick = function(sheet)
+						sheet.close()
+						onBuy()
+					end,
+				},
+				{
+					text = "Zurück",
+					color = "deny",
+					size = Vector2.new(180, 52),
+					onClick = function(sheet)
+						sheet.close()
+					end,
+				},
+			}
+		else
+			footer = {
+				{
+					text = "OK",
+					icon = "check",
+					color = "confirm",
+					size = Vector2.new(180, 52),
+					onClick = function(sheet)
+						sheet.close()
+					end,
+				},
+			}
+		end
+		local sheet = Parts.sheet({
+			name = "Odds",
+			title = odds.displayName or odds.key or "Chancen",
+			icon = "draw",
+			family = "economy",
+			size = Vector2.new(SETTINGS.sheetWidth, SETTINGS.sheetHeight),
+			footer = footer,
+		})
+		fillOdds(sheet.list, odds)
 	end
 
 	local function fetchOdds(key)
@@ -338,8 +309,6 @@ function Purchase.new(ctx)
 		elseif code == "simulated" then
 			Kit.toast("Kauf simuliert (nur Studio-Test).", "info")
 		elseif SETTINGS.hintCodes[code] then
-			-- Shop-Ausbau 08.12.2026: Angebot gerade gesperrt (Server-Glück voll, Meteor-Abklingzeit/unterwegs,
-			-- Rebirth-Skips voll). Hinweis statt Fehler; Shop-Status neu holen (zeigt die Sperre mit Countdown).
 			Kit.toast(Util.messageOf(response, hintFallback(code, response)), "info", SETTINGS.hintToastSeconds)
 			task.spawn(State.refreshMonetization)
 		else
@@ -349,17 +318,33 @@ function Purchase.new(ctx)
 	end
 
 	local function purchase(offer)
+		local key = offer and offer.key
+		if type(key) ~= "string" then
+			return
+		end
+		local now = os.clock()
+		if lastRequest[key] and now - lastRequest[key] < SETTINGS.debounceSeconds then
+			return
+		end
+		lastRequest[key] = now
 		task.spawn(function()
 			if offer.showsOdds then
-				local odds = fetchOdds(offer.key)
+				if SETTINGS.oneClick then
+					-- Ein Klick: Chancen still holen (Server merkt "gezeigt"), dann sofort kaufen. Fehlen sie,
+					-- fragt der Server mit oddsRequired nach und der Dialog erscheint (request oben).
+					fetchOdds(key)
+					request(key, false)
+					return
+				end
+				local odds = fetchOdds(key)
 				if odds then
 					showOddsDialog(odds, function()
-						task.spawn(request, offer.key, true)
+						task.spawn(request, key, true)
 					end)
 					return
 				end
 			end
-			request(offer.key, false)
+			request(key, false)
 		end)
 	end
 
@@ -367,13 +352,15 @@ function Purchase.new(ctx)
 		task.spawn(function()
 			local odds = fetchOdds(offer.key)
 			if odds then
+				if odds.displayName == nil then
+					odds.displayName = offer.displayName
+				end
 				showOddsDialog(odds, nil)
 			else
 				Kit.toast("Für dieses Angebot gibt es keine Zufalls-Chancen.", "info")
 			end
 		end)
 	end
-
 
 	return {
 		buy = purchase,

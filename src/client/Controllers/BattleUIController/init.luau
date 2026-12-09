@@ -23,6 +23,8 @@
 	    Hud.luau        Leisten, Team-Reihenfolge, Schadenszahlen, Banner, Block/Super/Aufgeben
 	    ComboView.luau  tippbare Kreise (Zeiten genau nach Shared.Battle.Rules)
 	    Results.luau    Ergebnisbildschirm mit Belohnungen
+	    Flow.luau       Ladebildschirm "Suche Gegner" und VS-Bildschirm (P2-UI Kampf 09.12.2026, UIStyle/Kit)
+	    Portrait.luau   kleines Dino-Bild (ViewportFrame) für Reserve und Fähigkeits-Leiste
 	    Anim.luau       Shared.Animations (Agent 34), verzögert mit pcall
 	    Settings.luau   alle offenen Anzeige-Werte und Texte
 	    Util.luau       private UI-Helfer (bis UI/Kit.luau von Agent 28 da ist)
@@ -50,6 +52,7 @@ local Hud = require(script:WaitForChild("Hud") :: ModuleScript)
 local ComboView = require(script:WaitForChild("ComboView") :: ModuleScript)
 local Lobby = require(script:WaitForChild("Lobby") :: ModuleScript)
 local Results = require(script:WaitForChild("Results") :: ModuleScript)
+local Flow = require(script:WaitForChild("Flow") :: ModuleScript)
 
 local Net = Util.loadShared("Net")
 local BattleShared = Util.loadShared("Battle")
@@ -426,13 +429,15 @@ local function teamEntries(): { any }
 		local dino = inventoryByUid[uid]
 		if dino ~= nil then
 			entries[slot] = {
+				uid = uid,
+				dinoId = dino.dinoId, -- P2-UI Kampf: Team-Plätze als Kit-Karten
 				name = if type(dino.name) == "string" then dino.name else Util.dinoName(dino.dinoId),
 				level = dino.level,
 				rarity = dino.rarity,
 				variant = dino.variant,
 			}
 		else
-			entries[slot] = { name = T.teamUnknownDino, level = 1, rarity = nil, variant = "None" }
+			entries[slot] = { uid = uid, name = T.teamUnknownDino, level = 1, rarity = nil, variant = "None" }
 		end
 	end
 	return entries
@@ -445,6 +450,7 @@ local function pushLobby()
 	-- Direkt zuweisen (nicht setState): nil-Werte müssen den alten Zustand löschen.
 	local state = lobby.state
 	state.team = teamEntries()
+	state.inventory = inventoryList -- P2-UI Kampf: Raster "Deine Dinos" im Rangkampf-Reiter
 	state.teamOk = lobbyState.teamOk
 	state.teamMessage = lobbyState.teamMessage
 	state.searching = lobbyState.searching
@@ -824,6 +830,32 @@ local function autoTeam()
 	pushLobby()
 end
 
+--- P2-UI Kampf 09.12.2026: Team aus der Kampf-Lobby setzen (Platz antippen, dann Dino). Der Server prüft alles.
+local function setTeam(uids: { string })
+	if busy or view ~= nil or type(uids) ~= "table" then
+		return
+	end
+	setBusy(true)
+	local result: { [string]: any }
+	if #uids == 0 then
+		result = { ok = false, message = BattleConfig.getMessage("notEnoughDinos", BattleConfig.teamSize) }
+	else
+		result = invoke(battleFunc(RF.SetTeam), uids)
+	end
+	if result.ok then
+		if type(result.team) == "table" then
+			lobbyState.team = result.team
+		end
+		lobbyState.teamOk = result.teamOk == true
+		lobbyState.teamMessage = if type(result.teamMessage) == "string" then result.teamMessage else ""
+	end
+	if lobby ~= nil then
+		lobby:setMessage(result.message, if result.ok then C.good else C.bad)
+	end
+	setBusy(false)
+	pushLobby()
+end
+
 local function setVictoryAnimation(id: string)
 	if busy then
 		return
@@ -843,6 +875,28 @@ end
 ---------------------------------------------------------------------------
 -- Eingaben im Kampf
 ---------------------------------------------------------------------------
+
+--[[
+	P2-UI Kampf 09.12.2026 (offener Punkt "Spielerliste im Kampf"): Die Roblox-Spielerliste rechts oben deckte am
+	PC die Gegner-Karte der Kampf-HUD. Während der Kampf-Ansicht ist sie aus; die HUD zeigt alle Teilnehmer
+	selbst (Karten oben, im Boss-Raid die Mitspieler-Liste links). Danach wieder der alte Zustand.
+	STUDIO-TEST: SetCoreGuiEnabled wirft, solange die CoreGui nicht bereit ist (pcall).
+]]
+local playerListWasEnabled: boolean? = nil
+local function setPlayerList(enabled: boolean)
+	pcall(function()
+		local StarterGui = game:GetService("StarterGui")
+		if not enabled then
+			if playerListWasEnabled == nil then
+				playerListWasEnabled = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)
+			end
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+		elseif playerListWasEnabled ~= nil then
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, playerListWasEnabled)
+			playerListWasEnabled = nil
+		end
+	end)
+end
 
 local function setControls(enabled: boolean)
 	if not Settings.disableCharacterControls then
@@ -1026,6 +1080,8 @@ handlers[ET.Hit] = function(v, e)
 			end
 			v.arena:play(targetRef, "Hit")
 			v.arena:flash(targetRef, C.text, 0.15)
+			-- P2-UI Kampf: leichtes Kamera-Wackeln bei jedem Treffer
+			v.arena:shake(Settings.arena.shakeHit, 0.18)
 			playSound("hit")
 		elseif kind == HK.Special or kind == HK.Super then
 			v.arena:play(targetRef, "Hit")
@@ -1204,6 +1260,8 @@ handlers[ET.Special] = function(v, e)
 		end
 	end
 	v.arena:shake(if isSuper then Settings.arena.shakeSuper else Settings.arena.shakeSpecial)
+	-- P2-UI Kampf: Kamera-Zoom zum Angreifer bei Spezial und Super
+	v.arena:zoom(ref, isSuper)
 	clearWarningFrom(v, ref)
 	v.hud:refreshUnit(ref)
 end
@@ -1319,6 +1377,8 @@ local function buildState(info: any): any
 		order = {} :: { any },
 		enrage = false,
 		ended = false,
+		-- Eier statt Packs 09.12.2026 / P2-UI Kampf: Trainer-Kampf { age, step, id, kind, name } für VS und HUD
+		trainer = if type(info.trainer) == "table" then info.trainer else nil,
 	}
 	for _, entry in (if type(info.units) == "table" then info.units else {}) do
 		if type(entry) == "table" and type(entry.ref) == "number" then
@@ -1378,7 +1438,12 @@ local function closeView()
 	pcall(function()
 		v.arena:destroy()
 	end)
+	if v.vs ~= nil then
+		pcall(v.vs.destroy)
+		v.vs = nil
+	end
 	v.bin.clean()
+	setPlayerList(true)
 	callController("MenuController", "setHudVisible", true)
 	showNextInvite()
 end
@@ -1422,6 +1487,14 @@ local function onEnded(result: any)
 	v.ended = true
 	v.state.ended = true
 	v.combo:clear()
+	-- P2-UI Kampf: Kampf endet noch während des VS-Bildschirms (z. B. abgebrochen)
+	if v.vs ~= nil then
+		pcall(v.vs.destroy)
+		v.vs = nil
+		if v.worldRoot ~= nil then
+			v.worldRoot.Visible = true
+		end
+	end
 	v.hud:setEnded()
 	bindActions(false)
 
@@ -1450,6 +1523,10 @@ local function onEnded(result: any)
 	local delaySeconds = if result.won == true then Settings.result.victorySequenceSeconds else Settings.result.defeatSequenceSeconds
 	task.delay(delaySeconds, function()
 		if view == v then
+			-- P2-UI Kampf: Schilder und Zahlen (BattleViewUI, DisplayOrder 32) lägen sonst über dem Ergebnis (Kit-Band 30)
+			if v.worldRoot ~= nil then
+				v.worldRoot.Visible = false
+			end
 			v.results:show(result)
 		end
 	end)
@@ -1494,12 +1571,15 @@ onStarted = function(info: any)
 		Parent = gui,
 	})
 	v.bin.add(root)
+	v.worldRoot = root
 
 	v.arena = Arena.new({
 		arenaType = state.arena,
 		yourSide = state.yourSide,
 		yourRef = state.you,
 		lowQuality = Util.isTouch(),
+		-- P2-UI Kampf: Zeitalter für einen späteren Umzug in die Map-Arena (Settings.arenaOrigin)
+		age = if state.trainer ~= nil then state.trainer.age else nil,
 	})
 	v.arena:setUnits(state.order)
 	for _, unit in state.order do
@@ -1510,12 +1590,43 @@ onStarted = function(info: any)
 			end
 		end
 	end
+	-- P2-UI Kampf: Avatare hinter den Dinos (Spieler: Charakter-Kopie, Bots und Trainer: Klötzchen-Figur)
+	local avatarSpecs = {}
+	for _, unit in state.order do
+		local dino = unit.dinos[unit.active] or unit.dinos[1]
+		local isBoss = type(dino) == "table" and type(dino.boss) == "table"
+			or (unit.side ~= state.yourSide and state.trainer ~= nil and state.trainer.kind == "Boss")
+		table.insert(avatarSpecs, { ref = unit.ref, side = unit.side, userId = unit.userId, name = unit.name, boss = isBoss })
+	end
+	pcall(v.arena.setAvatars, v.arena, avatarSpecs)
+
+	-- P2-UI Kampf: VS-Bildschirm mit Countdown 3-2-1, solange der Start noch kommt (sonst direkt die HUD)
+	local showVs = state.startAt - Rules.now() > 0.8
+	if showVs then
+		local ok, vs = pcall(Flow.vs, state, {
+			onClosed = function()
+				-- VS blendet aus: Schilder über den Dinos wieder zeigen
+				v.vs = nil
+				root.Visible = true
+			end,
+		})
+		if ok then
+			v.vs = vs
+			-- Schilder (BattleViewUI, DisplayOrder 32) lägen sonst über dem VS-Bildschirm (Kit-Band 30)
+			root.Visible = false
+		else
+			warn(`[BattleUI] VS-Bildschirm: {tostring(vs)}`)
+			showVs = false
+		end
+	end
+	setPlayerList(false)
 
 	v.hud = Hud.new(root, {
 		state = state,
 		onBlock = sendBlock,
 		onSuper = sendSuper,
 		onForfeit = sendForfeit,
+		hideCountdown = showVs,
 		screenPoint = function(ref: number, heightFactor: number?): Vector2?
 			return v.arena:screenPoint(ref, heightFactor)
 		end,
@@ -1542,6 +1653,9 @@ onStarted = function(info: any)
 		local now = Rules.now()
 		v.hud:update(now)
 		v.combo:update(now)
+		if v.vs ~= nil then
+			v.vs.update(now)
+		end
 	end))
 
 	view = v
@@ -1739,6 +1853,7 @@ function BattleUIController:Init()
 		onCancelInvite = cancelInvite,
 		onTeamChange = openTeamSelection,
 		onAutoTeam = autoTeam,
+		onSetTeam = setTeam,
 		onVictoryAnimation = setVictoryAnimation,
 		onClose = function()
 			BattleUIController.close()

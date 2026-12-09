@@ -203,6 +203,7 @@ Ende:
 
 ```lua
 BattleUIController.open(mode?)      -- Fenster "Kampf" (Kampf-Lobby). mode = "Ranked"/"Friend"/"Raid" oder Config-Schlüssel
+BattleUIController.openTrainer(age?) -- Fenster "Kampf", Reiter Trainer (Zeitalter age, sonst das aktuelle)
 BattleUIController.close()          -- schliesst die Kampf-Lobby (die Kampf-Ansicht bleibt bis Kampfende)
 BattleUIController.isOpen()         -- true, solange Lobby oder Kampf-Ansicht sichtbar sind
 BattleUIController.isInBattleView() -- true, solange die Kampf-Ansicht offen ist
@@ -216,36 +217,47 @@ Ein laufender Kampf öffnet die Kampf-Ansicht immer selbst (`Battle.Started`, be
 
 | Datei | Inhalt |
 |---|---|
-| `init.luau` | Vertrag, Remotes, Zustand, Ereignis-Verteilung, Eingaben (ContextActionService), Einladungs-Popup, Hinweise |
-| `Lobby.luau` | Fenster "Kampf": Reiter 1v1 / Freundeskampf / Boss-Raid, Team (3 Plätze, kampfbereit oder Grund), Warte-Status (Suchzeit, Herausforderung mit Restzeit, Raid-Warteraum mit Countdown), Siegesanimation |
-| `Arena.luau` | 3D-Arena im `workspace` (lokaler Ordner `BattleArena`, weit weg von der Lobby), Dino-Modelle über `DinoBuilder`, Kamera (Scriptable, passt sich der Teamgrösse an), Effekte (Treffer, Schockwelle, Staub, Feuerwerk, Meteor, Krone) |
-| `Hud.luau` | HP-Leisten (mit Nachlauf), Spezial-Ladeleisten, Super-Leiste, Team-Punkte mit K.O.-Reihenfolge, Zustände, Schadenszahlen, Banner, Countdown, Zeit, Verlauf, Knöpfe Block / Super / Aufgeben |
-| `ComboView.luau` | tippbare Kreise mit Annäherungsring, Bewertung vom Server (Perfekt/Gut/Verpasst) |
-| `Results.luau` | Ergebnisbildschirm: Sieg/Niederlage/Abgebrochen, Belohnungen, Kampfwerte, Nochmal / Kampf-Lobby / Schliessen |
+| `init.luau` | Vertrag, Remotes, Zustand, Ereignis-Verteilung, Eingaben (ContextActionService), Einladungs-Popup, Hinweise, Spielerliste aus/an |
+| `Lobby.luau` | Fenster "KAMPF" (UIStyle/Kit, Familie progress): Reiter Trainer / Rangkampf / Freunde / Boss-Raid, DEIN TEAM als 3 Karten (Platz antippen, dann Dino aus DEINE DINOS → `SetTeam`), "Beste wählen", Siegesanimation, Trainer-Liste mit Zeitalter-Knöpfen, Fuss-Knopf je Reiter (GEGNER SUCHEN / KÄMPFEN: Name / ZURÜCKZIEHEN / RAID BEITRETEN) |
+| `Flow.luau` | Ladebildschirm "SUCHE GEGNER" (hüpfender Dino, Suchzeit, Leiste bis zum Bot-Gegner, Tipps) und VS-Bildschirm (Avatare, Namen, Teams als Karten, Arena-Name, Countdown 3-2-1 bis `startAt`, Trainer-/Boss-Titel, Boss in Lila) |
+| `Portrait.luau` | kleines Dino-Bild (ViewportFrame, Seltenheitsfarbe, Level, K.O.-Kreuz) für Reserve und Fähigkeits-Leiste |
+| `Arena.luau` | 3D-Arena im `workspace` (lokaler Ordner `BattleArena`), Dino-Modelle über `DinoBuilder`, Avatare hinter den Dinos (Spieler: Charakter-Kopie, Bots/Trainer: Klötzchen-Figur mit Outfit aus dem Namen, Boss mit Krone), Kamera schräg von hinten oben (eigener Dino vorne links, Gegner hinten rechts), Wackeln bei Treffern, Zoom bei Spezial/Super, Effekte (Treffer, Schockwelle, Staub, Feuerwerk, Meteor, Krone) |
+| `Hud.luau` | Kit-HUD (Band "battle"): Spieler-Karten oben links/rechts mit Avatar und Unterzeile (Trainer n · Zeitalter, Boss · Zeitalter), RESERVE (2 Bilder, K.O. grau), Raid-Mitspieler mit HP, Zeit · Modus · Arena, Aufgeben, K.O.-Liste; Schilder über den Dinos (Level, Name, HP, Spezial-Ladung, Zustand); Fähigkeits-Leiste unten (aktiver Dino, SPEZIAL, SUPER) mit grossem rundem SUPER-Knopf; BLOCK unten rechts; Schadenszahlen, Banner, eigenes Aufgeben-Fenster |
+| `ComboView.luau` | tippbare Kreise mit Annäherungsring im Bereich `Settings.kampf.comboArea` (PC/Handy getrennt), Bewertung vom Server als Blase PERFEKT! / GUT / VERPASST |
+| `Results.luau` | Ergebnis-Fenster (Kit): SIEG! / NIEDERLAGE / ABGEBROCHEN, Modus · Grund · Dauer, BELOHNUNGEN als hochzählende Kacheln (Trainer-Bonus zuerst), Serie, Kampfwerte; NOCHMAL (Trainer: WEITER) / LOBBY / X |
 | `Anim.luau` | `Shared.Animations` (Agent 34), verzögert mit pcall, sonst Ersatz-Bewegungen |
 | `Settings.luau` | alle offenen Anzeige-Werte, Tasten, Farben, Texte |
 | `Util.luau` | kleine UI-Helfer (bis `UI/Kit.luau` von Agent 28 übernommen wird) |
 
 ### 7.3 Ablauf
 
-1. **Lobby:** `GetState` + `Inventory.GetInventory` (Namen der Team-Dinos). "Team ändern" öffnet die Team-Auswahl von Agent 28 (`MenuController.open("Team", { tab = "team" })`, sonst Hinweis). "Beste 3 wählen" schickt die ersten drei Dinos des Inventars an `SetTeam`; der Server prüft.
-2. **Suche 1v1:** `Matchmaking.Join("Ranked")`; fehlt das Remote oder antwortet es mit einem Ausweich-Code (`Settings.matchmaking.fallbackCodes`), dann `Battle.JoinQueue`. Zustand über `Matchmaking.Status` (sonst `Battle.QueueState`). Raid über `JoinRaid`/`RaidLobby`, Freundeskampf über `InviteFriend` (Liste der Spieler im Server) und das Einladungs-Popup (`InviteReceived`).
-3. **Started:** Lobby zu, Arena + HUD auf, Figuren-Steuerung aus, Tasten gebunden.
+1. **Lobby:** `GetState` + `Inventory.GetInventory` (Team-Karten und Raster DEINE DINOS). Team-Platz antippen, dann einen Dino: `SetTeam(uids)` (steckt der Dino schon im Team, tauschen die Plätze); der Server prüft. "Beste wählen" schickt wie bisher die ersten drei Dinos des Inventars an `SetTeam`.
+2. **Suche 1v1:** `Matchmaking.Join("Ranked")`; fehlt das Remote oder antwortet es mit einem Ausweich-Code (`Settings.matchmaking.fallbackCodes`), dann `Battle.JoinQueue`. Zustand über `Matchmaking.Status` (sonst `Battle.QueueState`). Während der Suche ist das Fenster versteckt und der Ladebildschirm (`Flow.search`) offen; ABBRECHEN = `Leave`. Die Leiste zählt bis zum Bot-Gegner (`Config.Matchmaking.bot.waitSeconds`). Raid über `JoinRaid`/`RaidLobby`, Freundeskampf über `InviteFriend` (Liste der Spieler im Server) und das Einladungs-Popup (`InviteReceived`). Trainer: `StartTrainer(age, step)` aus der Trainer-Liste oder dem Fuss-Knopf.
+3. **Started:** Lobby zu, Arena + Avatare + HUD auf, Figuren-Steuerung aus, Tasten gebunden, Roblox-Spielerliste aus. Liegt `startAt` noch mehr als 0,8 s vorne, zeigt `Flow.vs` den VS-Bildschirm mit Countdown 3-2-1 und "LOS!" (die Schilder über den Dinos sind solange versteckt, das HUD zeigt keinen eigenen Countdown). `Started.trainer` (`{ age, step, id, kind, name }`) liefert Titel und Unterzeilen für Trainer- und Boss-Kämpfe.
 4. **Events:** jedes Ereignis aktualisiert den Zustand (`units`), die Arena (Animation, Aufleuchten) und das HUD. `Charge` wird zwischen Meldungen mit `charge + rate × dt` weitergezählt (nur Anzeige).
-5. **Ended:** Eingaben aus, Siegesanimation der Siegerseite, nach 3,4 s (Sieg) bzw. 2,4 s (sonst) der Ergebnisbildschirm. "Nochmal" startet dieselbe Suche (nicht beim Freundeskampf).
+5. **Ended:** Eingaben aus, Siegesanimation der Siegerseite, nach 3,4 s (Sieg) bzw. 2,4 s (sonst) der Ergebnisbildschirm (Schilder dann aus). "Nochmal" startet dieselbe Suche (nicht beim Freundeskampf); nach einem Trainer-Kampf heisst der Knopf WEITER und zeigt die Trainer-Liste. Beim Schliessen der Kampf-Ansicht kommt die Spielerliste zurück.
 
 ### 7.4 Eingaben und Netcode auf dem Client
 
 - **Kreis:** Tippen/Klicken auf den Kreis (`InputBegan`, Maus oder Touch). Gesendet wird `Tap(battleId, patternId, circleIndex, Rules.now())` – die Server-Zeit **im Moment des Drückens**. Ein Tipp früher als `appearAt + 0,03 s` wird nicht gesendet (Schutz vor Auffälligkeiten durch Uhren-Abweichung). Tippt der Spieler einen späteren Kreis, verschwinden die früheren sofort (der Server wertet sie als Verpasst).
 - **Tastatur/Gamepad:** Leertaste, F, Gamepad A = nächster offener Kreis; Q, R1/L1 = Block; R, Gamepad Y = Super (`Settings.keys`).
 - **Block:** grosser runder Knopf unten rechts (Daumen) oder Taste. Bei `BlockWarning` leuchtet der Knopf, ein Ring läuft auf das Fenster zu (Farbe zeigt "jetzt"), der Rand des Bildschirms blinkt rot, der Angreifer leuchtet rot. Gesendet wird `Block(battleId, Rules.now())`. Ergebnis aus `BlockResult` (Geblockt −50 % / zu früh / zu spät / ohne Angriff / gesperrt).
-- **Super:** runder Knopf unten links, füllt sich mit der Leiste und pulsiert, wenn sie voll ist. Gesendet wird `Super(battleId)`.
-- **Aufgeben:** Knopf oben, mit Rückfrage.
+- **Super:** grosser runder Knopf rechts an der Fähigkeits-Leiste unten Mitte, grau bis die Leiste voll ist, dann gelb mit Leuchtrand und Pulsieren. Gesendet wird `Super(battleId)`.
+- **Aufgeben:** Knopf (weisse Fahne) neben der Kampfzeit oben, mit Rückfrage im eigenen Fenster (Kit.confirm läge unter dem Kampf-Band).
 - Der Client wertet nichts selbst. Gold/Grün am Kreis zeigt nur, wann das Fenster offen ist; die Bewertung kommt mit `Rating`.
 
 ### 7.5 Animationen
 
 `Shared.Animations.play(model, name, opts)` (Agent 34) für Idle, Attack, Special, Super (Ansatz), Hit, KO, Roar, Victory. Die Siegesanimation läuft als `play(model, "Victory", { style = id, onMarker })`; die Marker `Shockwave`, `Stomp`, `Firework`, `Meteor`, `Crown` lösen die Effekte der Arena aus. Fehlt das Modul oder gibt `play` nil zurück, bewegt die Arena das Wurzelteil (einfache Tweens: Ausfallschritt, Sprung, Zurückweichen, Umkippen, Versinken).
+
+### 7.6 P2-UI Kampf (09.12.2026)
+
+- **Stil:** alle Fenster und die HUD mit `UIStyle/Kit` (Band "battle", DisplayOrder 30). Die Welt-Ebene (Schilder, Zahlen, Kombo-Kreise) bleibt in `BattleViewUI` (DisplayOrder 32, IgnoreGuiInset) mit UIScale = `Kit.getScale()`. Masse, Farben und Texte: `Settings.kampf` (lobby, search, vs, hud, bubble, comboArea, results, avatar, texts, tips).
+- **Kamera:** `Settings.arena.camera*`: Neigung 20°, seitlich 38° gedreht, Blickpunkt zum Gegner verschoben. Gerahmt wird nur der Streifen zwischen HUD oben und Fähigkeits-Leiste unten (`cameraTopReserve`/`cameraBottomReserve`, Handy unter 520 px Bildhöhe `...Compact`). Wackeln: `shakeHit` bei normalen Treffern, `shakeSpecial`/`shakeSuper`; Zoom: `zoomFovSpecial`/`zoomFovSuper`, `zoomSeconds`, `zoomPull`.
+- **Kampf-Ort:** bleibt die alte Arena (`Settings.arena.origin`). `Settings.arenaOrigin(age)` nimmt `Map.getArenaOrigin(age)`, sobald `Map.arena.useForBattles = true` ist (dann ohne eigene Kulisse). Ein Umzug braucht nur diesen Konfig-Wert. Das Zeitalter kommt aus `Started.trainer.age`.
+- **Spielerliste im Kampf:** die Roblox-Spielerliste deckte am PC die Gegner-Karte; sie ist während der Kampf-Ansicht aus (`StarterGui:SetCoreGuiEnabled(PlayerList, false)`, danach der alte Zustand). Teilnehmer zeigt die HUD selbst (Karten, Raid-Mitspieler links).
+- **Kombo am Handy:** Kreise werden aus `Config.Battle.combo` (areaMin..areaMax) auf `Settings.kampf.comboArea.touch` (0,24–0,76 × 0,40–0,66) abgebildet: unter Zeit und K.O.-Liste, über Fähigkeits-Leiste, frei von Block-Knopf und Reserve. Nur Anzeige; der Server prüft beim Tippen nur die Zeit.
+- **Nachbau ohne Studio:** `tools/uiview/neu/screens_kampf.py` (liest `Settings.kampf`, `Settings.texts`, `Settings.arena`, Trainers.luau). Aufruf: `python -I -B tools/uiview/neu/screens_kampf.py [--out Ordner] [--device pc|phone|both] [name ...]`.
 
 ## 8. Offene Werte
 

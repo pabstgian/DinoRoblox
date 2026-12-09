@@ -1,54 +1,38 @@
 --!nonstrict
 --[[
-	Windows/Shop.luau – Shop und Robux-Käufe (Agent 28).
+	Windows/Shop.luau – Store und Robux-Käufe (Agent 28; Neubau Phase 2 Agent STORE, 09.12.2026).
 
-	Reiter: Pässe (Gamepasses), Pet-Plätze, Glück (2x-Pass, Glückstrank), Fossilien (Zweitwährung), Eier (Münzen und Fossilien, seit 09.12.2026; früher Packs, Welle C).
+	Neubau Phase 2 (Neubau-Prompt Abschnitt "3. Store", Referenz 03_Store): Tafel im neuen Stil (UIStyle/Kit,
+	Familie "economy" = Bernstein-Kopf, Korb-Icon schräg über dem Rand, roter X). Links zwei Reiter (Angebote, Eier) und
+	der Kontostand (Glück, Münzen, Fossilien). Rechts eine Scroll-Liste mit breiten farbigen Bannern (Bilder links,
+	Titel und Wirkung in der Mitte, grüner Kauf-Knopf mit Robux-Preis rechts, runder "%"-Knopf für die Chancen;
+	UIStyle/Screens/Store/Parts.banner). Reihenfolge von oben nach dem Prompt:
+	  1. Starter-Pack (Regenbogen, Schild "OP-WERT!") – nur wenn der Server ein Angebot "Starter…" schickt
+	  2. Server-Glück ("Glück für alle im Server ×1 → ×2") und Meteor-Nuke, darüber Server-Glück und Meteor-Stand
+	  3. Glückstränke und Boosts, darüber Glück, aktive Boosts, Trank-Vorrat ("Trinken") und Rebirth-Skips
+	  4. Zweitwährung (Fossilien-Pakete)
+	  5. alle Gamepässe (im Besitz: "Besitzt du"; Auto Open aus der Spielzeit: "Freigeschaltet")
+	  6. Saison-Pass Premium
+	Robux-Kauf mit EINEM Klick (MenuController/Purchase.luau, Chancen still geholt); die Chancen bleiben über den
+	"%"-Knopf erreichbar. Reiter "Eier": MenuController/EggShop.luau (28 Eier, 4 Zeitalter × 7, Münzen/Fossilien).
 
-	Shop-Ausbau 08.12.2026: Die Reiter kommen aus Config/Monetization `ui.tabs` (Gamepässe, Tränke & Boosts, Fossilien,
-	Server, Packs). Alte Reiter-IDs gehen über `ui.tabAliases` weiter (slots -> passes, luck -> boosts). Angebote werden nach
-	`tab` gefiltert und nach `order` sortiert, Preise in Robux (`priceRobux`) kommen aus dem Status (Server, aus der Config).
-	Zustände je Angebot: Im Besitz, "Wird bestätigt …" (`pending`), Nicht verfügbar (`available = false`), gesperrt mit
-	`blockedText` und Countdown bis `availableAt` (Meteor-Abklingzeit). Reiter "Tränke & Boosts" zeigt oben Glück, aktive
-	Boosts mit Restzeit, Glückstrank-Vorrat ("Trinken", Remote Monetization.UsePotion) und Rebirth-Skip-Guthaben;
-	Reiter "Server" zeigt aktuelles Server-Glück, "Nach dem Einschlag", "Meteor bereit in …" und den Hinweis
-	`texts.serverEndsNote`. Fehlende Felder (Server-Teil noch alt) werden abgefangen.
+	Zustände je Angebot (wie Shop-Ausbau 08.12.2026): Im Besitz, "Wird bestätigt …" (`pending`), Nicht verfügbar
+	(`available = false`), gesperrt mit `blockedText` und Countdown bis `availableAt` (Meteor-Abklingzeit).
 
-	UI-Stil-Runde 08.12.2026 (Roblox-Stil): Angebote als Kacheln im Raster (runder Icon-Kreis, Name, eine kurze Zeile,
-	grosser Preis-Knopf "R$ 99", runder "%"-Knopf für die Chancen); die Beschreibung steht im Tooltip. Fossilien-Pakete
-	zeigen die Menge gross ("🦴 +500"). Kopf-Kästen mit Pillen (Glück, aktive Boosts, Trank-Vorrat, Server-Glück, Meteor).
-	Kontostand oben rechts als Pille. Reiter mit Icons.
-
-	Sicherheit: Der Client meldet nie "gekauft". `Monetization.RequestPurchase(key)` bittet den Server, das Roblox-Kauffenster
-	zu öffnen; Gutschriften kommen nur über ProcessReceipt (docs/systeme/Monetization.md).
-	Roblox-Regel: Bei bezahlten Zufallsitems müssen die Chancen VOR dem Kauf sichtbar sein. Angebote mit `showsOdds`
-	zeigen darum zuerst die Chancen (Monetization.GetOddsForPurchase) und fragen dann; der Server verlangt das ausserdem
-	(Antwort `oddsRequired`, die hier ebenfalls abgefangen wird).
-
-	Welle C 08.12.2026 (Reiter Packs): Liste aus Draw.GetPacks(stageId?). Zwei Gruppen aus `groups`: Münzen-Packs
-	Stufe 1–7 (Pool hängt an der Stufe, Etappe egal) und Spezial-Packs gegen Fossilien (Etappe wählbar, `portalChoice`;
-	Chips für alle offenen Etappen, Wechsel lädt die Chancen neu). Jede Kachel: Stufe, Name, Karten, Glück ×,
-	Höchstwerte ×, Pool, Preis in der richtigen Währung (`currency`), "Dir fehlen …" bzw. `lockedText`. Kauf über
-	Draw.BuyPack(packId) bzw. Draw.BuyPack(packId, stageId) nach einer Bestätigung. Kontostand: Münzen- und
-	Fossilien-Pille oben rechts. Nach jedem Pack-Kauf (Draw.Result, source "Pack") lädt die Liste neu.
-
-	Eier statt Packs 09.12.2026: Der Reiter "packs" heisst jetzt "🥚 Eier" und zeigt die 28 Eier (4 Zeitalter × 7) aus
-	MenuController/EggShop.luau (Zeitalter-Chips, Fortschritt, Ei-Kacheln, Ei-Fenster mit Chancen, Inhalt, Kaufen ×1/×3,
-	Auto Open). Die Pack-Kacheln, Etappen-Chips und der Pack-Kauf (Welle C, Abschnitt oben) sind entfernt. Hinweise zum
-	Ei-Kauf (Draw.Notice) zeigt der DrawUIController (keine doppelten Meldungen mehr).
+	Sicherheit: Der Client meldet nie "gekauft". `Monetization.RequestPurchase(key)` bittet den Server, das
+	Roblox-Kauffenster zu öffnen; Gutschriften kommen nur über ProcessReceipt (docs/systeme/Monetization.md).
 
 	Remotes: Monetization.GetStatus/StatusChanged/RequestPurchase/GetOddsForPurchase/UsePotion/PurchaseResult,
-	         Monetization.GetBoosts/Boosts (Shop-Ausbau 08.12.2026, über State "boosts"),
-	         Draw.GetPacks, Draw.GetOdds, Draw.BuyPack, Draw.AutoOpenState (Eier, in EggShop.luau).
-	Öffnen: ctx.open("Shop", { tab = "passes" | "slots" | "luck" | "currency" | "packs" })
-	        Shop-Ausbau 08.12.2026: neu auch "boosts" | "server"; "slots" und "luck" sind Kürzel (ui.tabAliases).
-	        Eier 09.12.2026: ctx.open("Shop", { tab = "packs", age = "Jura" }) bzw. { tab = "packs", egg = "Jura_5" }
-	        (Ei-Prompt der Lobby, DrawUIController.open) öffnet gleich das Zeitalter bzw. das Ei-Fenster. "eggs" und
-	        "eier" sind Kürzel für "packs".
+	         Monetization.GetBoosts/Boosts (über State "boosts"), Draw.GetPacks/GetOdds/BuyPack/AutoOpenState (EggShop).
+	Öffnen (unverändert): ctx.open("Shop", { tab = "passes" | "boosts" | "currency" | "server" | "packs" })
+	        "slots", "luck" (ui.tabAliases), "eggs", "eier" sind Kürzel. "passes"/"boosts"/"currency"/"server"/"seasonPass"
+	        öffnen den Reiter "Angebote" und scrollen zum Abschnitt. { tab = "packs", age = "Jura" } bzw.
+	        { tab = "packs", egg = "Jura_5" } (Ei-Prompt, DrawUIController.open) öffnet das Zeitalter bzw. das Ei-Fenster.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
---- Shop-Ausbau 08.12.2026: Config/Monetization (Reiter, Texte, Sounds, Angebote). Fehlt sie: Standardwerte unten.
+--- Config/Monetization (Reiter, Texte, Sounds, Angebote). Fehlt sie: Standardwerte unten.
 local Monetization = (function()
 	local ok, result = pcall(function()
 		return require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Monetization") :: ModuleScript)
@@ -60,88 +44,61 @@ local Monetization = (function()
 	return {}
 end)()
 
+local Client = script.Parent.Parent.Parent.Parent
+local UIStyle = Client:WaitForChild("UIStyle")
+local UI = require(UIStyle:WaitForChild("Kit") :: ModuleScript)
+local Parts = require(UIStyle:WaitForChild("Screens"):WaitForChild("Store"):WaitForChild("Parts") :: ModuleScript)
+local Style = UI.Theme
+
 local SETTINGS = {
-	--- Fenstergrösse (virtuelle Pixel, Höchstwerte).
-	windowWidth = 1000,
-	windowHeight = 640,
-	--- Angebots-Kacheln (Breite, Höhe, Abstand, Icon-Kreis, Knopfhöhe); kompakt = Handy quer.
-	tileWidth = 220,
-	tileHeight = 200,
-	tileWidthCompact = 184,
-	tileHeightCompact = 188,
-	tileGap = 10,
-	tileIcon = 64,
-	tileIconCompact = 52,
-	tileButtonHeight = 44,
-	--- Aktive Boosts im Kopf des Reiters "Tränke & Boosts" (Pillen).
-	boostPills = 4,
-	--- Gamepass-Schlüssel je Reiter (Rest der Gamepasses landet in "Pässe").
-	luckPassKey = "Luck2x",
+	--- Tafelgrösse (virtuelle Pixel, Höchstwerte; Kit.panel passt sie dem Bildschirm an).
+	windowWidth = 1040,
+	windowHeight = 660,
+	--- linke Spalte (Reiter + Kontostand)
+	columnWidth = 180,
+	columnWidthCompact = 140,
+	columnGap = 10,
+	--- Angebots-Prefixe (Ersatz-Regeln, falls ein Angebot kein `tab` hat)
 	slotPassPrefix = "CompanionSlots",
 	fossilProductPrefix = "Fossils",
-	potionProductPrefix = "LuckPotion", -- Shop-Ausbau 08.12.2026: Ersatz-Regel, falls ein Angebot kein `tab` hat
-	--- Anzeige für Preise ("R$ 99").
-	robuxPrefix = "R$",
-	--- Wie oft die Trank-Anzeige aktualisiert wird (Sekunden).
+	potionProductPrefix = "LuckPotion",
+	starterPrefix = "Starter",
+	--- Wie oft Restzeiten aktualisiert werden (Sekunden).
 	tickSeconds = 1,
-	--- Eier statt Packs 09.12.2026: Pack-Werte (Kachelhöhe, Stufen-Farben, Etappen-Chips) entfernt; die Eier haben
-	--- ihre Werte in MenuController/EggShop.luau.
-	--- Shop-Ausbau 08.12.2026: Sound beim Öffnen (Config/Monetization.sounds.shopOpen, sonst dieser Platz).
+	--- Sound beim Öffnen (Config/Monetization.sounds.shopOpen, sonst dieser Platz).
 	shopOpenSound = "shopOpen",
 	--- Reihenfolge für Angebote ohne `order`.
 	defaultOrder = 1000,
+	--- Aktive Boosts als Pillen im Glück-Feld.
+	boostPills = 4,
 }
 
---- UI-Stil 08.12.2026: Icon je Reiter (Config/UiIcons-Name) und Farbe des Icon-Kreises (Theme.colors-Schlüssel).
-local TAB_ICONS = { passes = "pass", boosts = "potion", currency = "currency", server = "boost", packs = "🥚" }
-local ICON_COLORS = {
-	luck = "luck",
-	potion = "purple",
-	star = "accent",
-	boost = "info",
-	currency = "currency",
-	rebirth = "rebirth",
-	slots = "info",
-	inventory = "info",
-	draw = "pink",
-	timer = "warning",
-	pass = "accent",
-	pack = "pink",
+--- Abschnitte des Reiters "Angebote" in der Reihenfolge des Prompts (Reiter-IDs aus Config/Monetization `ui.tabs`).
+--- color: Theme-Paar des Banners (nur Theme-Farben), icon: Config/UiIcons-Name.
+local SECTIONS = {
+	{ id = "starter", title = "Starter-Pack", icon = "gift" },
+	{ id = "server", title = "Server-Glück", icon = "boost", color = "info" },
+	{ id = "boosts", title = "Glück & Boosts", icon = "luck", color = "robux" },
+	{ id = "currency", title = "Fossilien", icon = "currency", color = "amber" },
+	{ id = "passes", title = "Gamepässe", icon = "pass", color = "progress" },
+	{ id = "seasonPass", title = "Saison-Pass", icon = "season", color = "amber" },
 }
+local SECTION_BY_ID = {}
+for _, s in SECTIONS do
+	SECTION_BY_ID[s.id] = s
+end
 
---- Shop-Ausbau 08.12.2026: Reiter-Ersatz, falls Config/Monetization.ui.tabs fehlt (lokaler Standard, gleiche IDs).
-local DEFAULT_TABS = {
-	{ id = "passes", text = "Gamepässe", icon = "pass" },
-	{ id = "boosts", text = "Tränke & Boosts", icon = "potion" },
-	{ id = "currency", text = "Fossilien", icon = "currency" },
-	{ id = "server", text = "Server", icon = "boost" },
-	{ id = "packs", text = "Eier", icon = "🥚" },
+local OFFERS_TAB = "offers"
+local EGG_TAB = "packs"
+local TAB_ITEMS = {
+	{ id = OFFERS_TAB, text = "Angebote", icon = "shop", color = "amber" },
+	{ id = EGG_TAB, text = "Eier", icon = "🥚", color = "confirm" },
 }
 local DEFAULT_ALIASES = { slots = "passes", luck = "boosts" }
---- Eier statt Packs 09.12.2026: Der Reiter behält die ID "packs" (Verträge, Aufrufer), zeigt aber "Eier" mit 🥚,
---- auch wenn Config/Monetization `ui.tabs` noch "Packs" schreibt.
-local EGG_TAB = { id = "packs", text = "Eier", icon = "🥚" }
-local EXTRA_ALIASES = { eggs = "packs", eier = "packs" }
+local EXTRA_ALIASES = { eggs = EGG_TAB, eier = EGG_TAB }
 
 local uiConfig = if type(Monetization.ui) == "table" then Monetization.ui else {}
 local soundConfig = if type(Monetization.sounds) == "table" then Monetization.sounds else {}
-
-local TABS = {}
-if type(uiConfig.tabs) == "table" then
-	for _, entry in uiConfig.tabs do
-		if type(entry) == "table" and type(entry.id) == "string" then
-			local icon = if type(entry.icon) == "string" then entry.icon else TAB_ICONS[entry.id]
-			if entry.id == EGG_TAB.id then
-				table.insert(TABS, table.clone(EGG_TAB))
-			else
-				table.insert(TABS, { id = entry.id, text = tostring(entry.text or entry.id), icon = icon })
-			end
-		end
-	end
-end
-if #TABS == 0 then
-	TABS = DEFAULT_TABS
-end
 local TAB_ALIASES = table.clone(if type(uiConfig.tabAliases) == "table" then uiConfig.tabAliases else DEFAULT_ALIASES)
 for alias, target in EXTRA_ALIASES do
 	if TAB_ALIASES[alias] == nil then
@@ -149,72 +106,120 @@ for alias, target in EXTRA_ALIASES do
 	end
 end
 
-local function isTab(id: any): boolean
-	for _, entry in TABS do
-		if entry.id == id then
-			return true
-		end
+--- Theme-Paar eines Abschnitts (Knopf-Farben oder Kopfleisten-Familien).
+local function pairOf(name: string?): any
+	if name == nil then
+		return Style.buttons.info
 	end
-	return false
+	return Style.buttons[name] or Style.families[name] or Style.buttons.info
 end
 
 return function(ctx)
-	local Kit = ctx.Kit
-	local Theme = ctx.Theme
+	local Kit = ctx.Kit -- alter Kit: nur Formatierung (Kit.fmt) und Meldungen (Kit.toast, DisplayOrder 100)
 	local State = ctx.State
 	local Remotes = ctx.Remotes
 	local Util = ctx.Util
 
-	-- Shop-Ausbau 08.12.2026: aktive Boosts (gemeinsam mit der HUD-Leiste)
 	local BoostInfo = require(script.Parent.Parent:WaitForChild("BoostInfo") :: ModuleScript)
-	-- UI-Stil 08.12.2026: Boost-Pillen wie in der HUD-Leiste
-	local BoostHud = require(script.Parent.Parent:WaitForChild("BoostHud") :: ModuleScript)
-	-- Eier statt Packs 09.12.2026: Reiter "packs" (Eier)
 	local EggShop = require(script.Parent.Parent:WaitForChild("EggShop") :: ModuleScript)
 
-	local compact = Kit.isCompact()
 	local Purchase = ctx.purchase
-	local purchase = Purchase.buy
-	local showOddsOnly = Purchase.showOnly
-
-	local function currencyNameText(): string
-		local _, name = State.getCurrency()
-		return name
-	end
-
-	local currentTab = TABS[1].id
-	local tabs = nil
-	local list = nil
-	local balancePill = nil
-	local coinsPill = nil -- Welle C 08.12.2026: Münzen-Stand neben den Fossilien
-	local eggShop = nil -- Eier statt Packs 09.12.2026: Reiter "packs" (MenuController/EggShop.luau)
-	local tickToken = 0
-	local potionLabel = nil
-	local potionButton = nil
-	local potionStock = nil
-	--- Shop-Ausbau 08.12.2026: Funktionen, die jede Sekunde (und bei neuen Daten) laufen: Restzeiten, Countdowns.
+	local currentTab = OFFERS_TAB
+	local jumpTo: string? = nil
 	local tickers = {}
 	local refreshQueued = false
+	local tickToken = 0
+	local eggShop = nil
+	local handle = {}
 
-	local win = Kit.window({
-		title = "Shop",
-		name = "Shop",
+	---------------------------------------------------------------------------
+	-- Tafel
+	---------------------------------------------------------------------------
+	local panel
+	panel = UI.panel({
+		name = "Store",
+		title = "Store",
 		icon = "shop",
-		width = SETTINGS.windowWidth,
-		height = SETTINGS.windowHeight,
-		onOpen = function()
-			task.spawn(function()
-				State.refreshMonetization()
-				State.refreshInventory()
-				State.refreshLuck()
-				State.refreshCompanions()
-				if State.refreshBoosts then
-					State.refreshBoosts() -- Shop-Ausbau 08.12.2026
-				end
-			end)
+		family = Style.menuFamily.Store or "economy",
+		size = Vector2.new(SETTINGS.windowWidth, SETTINGS.windowHeight),
+		onClose = function()
+			tickToken += 1
+			if eggShop then
+				eggShop.closeDialog()
+			end
 		end,
 	})
-	local handle = {}
+	local body = panel.body
+	local column: Frame = UI.new("Frame", { Name = "Column", ZIndex = 4 }, body)
+	local startCompact = UI.isCompact()
+	local tabs = UI.tabs({
+		parent = column,
+		items = TAB_ITEMS,
+		vertical = true,
+		size = Vector2.new(
+			if startCompact then SETTINGS.columnWidthCompact else SETTINGS.columnWidth,
+			if startCompact then Style.sizes.buttonHeightSmall else Style.sizes.tabHeight
+		),
+		selected = currentTab,
+		onSelect = function(id)
+			if currentTab ~= id then
+				currentTab = id
+				handle.render(false)
+			end
+		end,
+	})
+	-- Kit.tabs (senkrecht) ist 12 px breiter als die Reiter und rechtsbündig: so endet der Rahmen an der Spalte
+	tabs.frame.Position = UDim2.fromOffset(-12, 0)
+	local wallet: Frame = UI.new("Frame", {
+		Name = "Wallet",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		ZIndex = 4,
+		list = { dir = "V", gap = 6, ha = "Center", va = "Bottom" },
+	}, column)
+	local luckPill, coinsPill, fossilsPill
+	local list: ScrollingFrame = UI.scrollList({ parent = body, gap = 12, pad = { l = 4, r = 10, t = 14, b = 14 }, zIndex = 4 })
+
+	local function listWidth(): number
+		local size = panel.size()
+		local compact = panel.compact()
+		local pad = if compact then Style.spacing.s else Style.spacing.m
+		local bodyW = size.X - 2 * pad - 4
+		local colW = if compact then SETTINGS.columnWidthCompact else SETTINGS.columnWidth
+		return bodyW - colW - SETTINGS.columnGap - 14
+	end
+
+	local function layout()
+		local compact = panel.compact()
+		local colW = if compact then SETTINGS.columnWidthCompact else SETTINGS.columnWidth
+		column.Size = UDim2.new(0, colW, 1, 0)
+		list.Position = UDim2.fromOffset(colW + SETTINGS.columnGap, 0)
+		list.Size = UDim2.new(1, -(colW + SETTINGS.columnGap), 1, 0)
+		UI.clear(wallet)
+		local pillW = colW - 8
+		luckPill = Parts.pill({ parent = wallet, name = "Luck", icon = "luck", text = "–", width = pillW, layoutOrder = 1 })
+		coinsPill = Parts.pill({ parent = wallet, name = "Coins", icon = "coins", text = "0", width = pillW, layoutOrder = 2 })
+		fossilsPill = Parts.pill({ parent = wallet, name = "Fossils", icon = "currency", text = "0", width = pillW, layoutOrder = 3 })
+	end
+
+	local function updateBalance()
+		if coinsPill then
+			coinsPill.setText(Style.abbreviate((State.getCoins())))
+		end
+		if fossilsPill then
+			fossilsPill.setText(Style.abbreviate((State.getCurrency())))
+		end
+		if luckPill then
+			local luck = State.get("luck")
+			local text = if type(luck) == "table" and type(luck.totalText) == "string"
+				then luck.totalText
+				elseif type(luck) == "table" and luck.total ~= nil then Kit.fmt.luck(luck.total)
+				else "–"
+			luckPill.setText(text)
+		end
+	end
 
 	local function runTickers()
 		for _, fn in tickers do
@@ -223,6 +228,7 @@ return function(ctx)
 				warn(`[Shop] Anzeige: {err}`)
 			end
 		end
+		updateBalance()
 	end
 
 	--- Status neu holen, wenn ein Countdown abgelaufen ist (höchstens einmal gleichzeitig).
@@ -237,21 +243,9 @@ return function(ctx)
 		end)
 	end
 
-	local function updateBalance()
-		if balancePill then
-			local balance = State.getCurrency()
-			balancePill.setText(Kit.fmt.int(balance))
-		end
-		if coinsPill then
-			local coins = State.getCoins()
-			coinsPill.setText(Kit.fmt.large(coins))
-		end
-	end
-
 	---------------------------------------------------------------------------
-	-- Angebots-Kacheln
+	-- Angebote
 	---------------------------------------------------------------------------
-	--- Shop-Ausbau 08.12.2026: Eintrag aus Config/Monetization (Ersatz für fehlende Status-Felder).
 	local function configDef(offer)
 		if offer.kind == "gamepass" then
 			return if type(Monetization.gamepassByKey) == "table" then Monetization.gamepassByKey[offer.key] else nil
@@ -259,20 +253,16 @@ return function(ctx)
 		return if type(Monetization.productByKey) == "table" then Monetization.productByKey[offer.key] else nil
 	end
 
-	local function priceText(offer)
+	local function priceOf(offer): number?
 		local price = tonumber(offer.priceRobux)
 		if price == nil then
 			local def = configDef(offer)
 			price = if def then tonumber(def.priceRobux) else nil
 		end
-		if price and price > 0 then
-			return `{SETTINGS.robuxPrefix} {Kit.fmt.int(price)}`
-		end
-		return "Preis folgt"
+		return price
 	end
 
-	--- Shop-Ausbau 08.12.2026: gesperrtes Angebot (Meteor-Abklingzeit, Server-Glück voll, Rebirth-Skips voll ...).
-	--- Rückgabe: (gesperrt, Text, availableAt?). Liegt availableAt in der Vergangenheit, ist es wieder frei.
+	--- (gesperrt, Text, availableAt?). Liegt availableAt in der Vergangenheit, ist es wieder frei.
 	local function blockedInfo(offer)
 		if offer.blockedCode == nil and offer.blockedText == nil then
 			return false, nil, nil
@@ -283,7 +273,6 @@ return function(ctx)
 		end
 		local text
 		if offer.blockedCode == "nukeCooldown" and at ~= nil then
-			-- Countdown live (der Server-Text enthält die Zeit vom Sende-Zeitpunkt)
 			text = BoostInfo.text("nukeCooldown", { time = Kit.fmt.duration(Util.secondsUntil(at)) })
 		elseif type(offer.blockedText) == "string" and offer.blockedText ~= "" then
 			text = offer.blockedText
@@ -295,219 +284,6 @@ return function(ctx)
 		return true, text, at
 	end
 
-	local function isSlotPass(offer)
-		return offer.kind == "gamepass" and string.sub(tostring(offer.key), 1, #SETTINGS.slotPassPrefix) == SETTINGS.slotPassPrefix
-	end
-
-	--- UI-Stil 08.12.2026: Icon eines Angebots (Config/UiIcons-Name oder Emoji) und Farbe des Icon-Kreises.
-	--- Zuerst `icon` vom Server/aus der Config, sonst nach dem Schlüssel, sonst das Icon des Reiters.
-	local function offerLook(offer, tabId): (string, string)
-		local def = configDef(offer)
-		local icon = if type(offer.icon) == "string" and offer.icon ~= ""
-			then offer.icon
-			elseif def and type(def.icon) == "string" and def.icon ~= "" then def.icon
-			else nil
-		if icon == nil then
-			local key = string.lower(tostring(offer.key))
-			local function has(word: string): boolean
-				return string.find(key, word, 1, true) ~= nil
-			end
-			if has("rebirth") then
-				icon = "rebirth"
-			elseif has("fossil") then
-				icon = "currency"
-			elseif has("potion") then
-				icon = "potion"
-			elseif has("maxluck") then
-				icon = "star"
-			elseif has("serverluck") then
-				icon = "boost"
-			elseif has("meteor") or has("nuke") then
-				icon = "☄️"
-			elseif has("luck") then
-				icon = "luck"
-			elseif isSlotPass(offer) or has("companion") then
-				icon = "slots"
-			elseif has("inventory") then
-				icon = "inventory"
-			elseif has("vip") then
-				icon = "star"
-			elseif has("open") then
-				icon = "draw"
-			elseif has("xp") then
-				icon = "star"
-			elseif has("playtime") then
-				icon = "timer"
-			elseif has("season") then
-				icon = "pass"
-			else
-				icon = TAB_ICONS[tabId] or "gift"
-			end
-		end
-		local iconName = icon :: string
-		local colorKey = ICON_COLORS[iconName] or (if iconName == "☄️" then "danger" else "info")
-		return iconName, colorKey
-	end
-
-	local function isIconName(icon: string): boolean
-		return string.match(icon, "^%a+$") ~= nil
-	end
-
-	--- Raster für Kacheln (Zeile in der Liste, wächst mit dem Inhalt).
-	-- STUDIO-TEST: UIGridLayout in einem Frame mit AutomaticSize Y innerhalb der Scroll-Liste: Höhe wächst mit?
-	local function tileGrid(order: number)
-		local cell = if compact
-			then Vector2.new(SETTINGS.tileWidthCompact, SETTINGS.tileHeightCompact)
-			else Vector2.new(SETTINGS.tileWidth, SETTINGS.tileHeight)
-		return Kit.new("Frame", {
-			Name = "Tiles",
-			Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = order,
-			grid = { cell = cell, gap = SETTINGS.tileGap, ha = "Center" },
-			pad = { l = 3, r = 3, t = 3, b = 3 },
-		}, list)
-	end
-
-	--- Grundgerüst einer Kachel: Fläche mit Rand, Icon-Kreis oben, Name, eine Info-Zeile.
-	--- Rückgabe: (Kachel, Name-Label, Info-Label, y der Info-Zeile).
-	local function tileShell(parent, name: string, order: number, iconName: string, colorKey: string)
-		local tile = Kit.new("Frame", {
-			Name = name,
-			LayoutOrder = order,
-			BackgroundColor3 = Theme.colors.panel,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.m,
-			stroke = { color = Theme.colors.stroke, thickness = Theme.strokeWidth.thin },
-			gradient = Theme.gradients.panel,
-		}, parent)
-		local iconSize = if compact then SETTINGS.tileIconCompact else SETTINGS.tileIcon
-		local circle = Kit.new("Frame", {
-			Name = "IconCircle",
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, 10),
-			Size = UDim2.fromOffset(iconSize, iconSize),
-			BackgroundColor3 = Theme.colors[colorKey] or Theme.colors.info,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.round,
-			stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.button },
-			gradient = Theme.gradients.button,
-		}, tile)
-		Kit.icon({
-			parent = circle,
-			name = if isIconName(iconName) then iconName else nil,
-			emoji = if isIconName(iconName) then nil else iconName,
-			size = UDim2.fromScale(0.68, 0.68),
-			position = UDim2.fromScale(0.5, 0.5),
-			anchor = Vector2.new(0.5, 0.5),
-			zIndex = 2,
-		})
-		local nameY = 10 + iconSize + 6
-		local nameSize = if compact then Theme.textSize.body else Theme.textSize.body + 2
-		-- uiview-Prüfung 08.12.2026: lange Namen ("Glückstrank ×10 (15 Min.)") wurden abgeschnitten; jetzt
-		-- verkleinert sich die Schrift bis 12 px (TextScaled + Grenze), statt "…" zu zeigen.
-		local nameLabel = Kit.new("TextLabel", {
-			Name = "Name",
-			Position = UDim2.fromOffset(8, nameY),
-			Size = UDim2.new(1, -16, 0, 22),
-			Text = " ",
-			Font = Theme.font.title,
-			TextSize = nameSize,
-			TextScaled = true,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, tile)
-		Kit.new("UITextSizeConstraint", { MaxTextSize = nameSize, MinTextSize = 12 }, nameLabel)
-		local infoY = nameY + 24
-		local infoLabel = Kit.new("TextLabel", {
-			Name = "Info",
-			Position = UDim2.fromOffset(8, infoY),
-			Size = UDim2.new(1, -16, 0, 36),
-			Text = "",
-			TextColor3 = Theme.colors.textDim,
-			TextSize = Theme.textSize.small,
-			TextWrapped = true,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Top,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, tile)
-		return tile, nameLabel, infoLabel, nameY
-	end
-
-	--- Tooltip mit dem langen Text über Name und Info-Zeile (nicht über Knöpfe, damit sich Tooltips nicht streiten).
-	local function tileHint(tile, y: number, text: any)
-		if type(text) ~= "string" or text == "" then
-			return
-		end
-		local area = Kit.new("Frame", {
-			Name = "Hint",
-			Position = UDim2.fromOffset(0, y),
-			Size = UDim2.new(1, 0, 0, 62),
-			ZIndex = 2,
-		}, tile)
-		Kit.tooltip(area, text)
-	end
-
-	--- Runder "%"-Knopf oben rechts in der Kachel (Chancen ansehen).
-	local function oddsButton(tile, onClick)
-		local btn = Kit.button({
-			parent = tile,
-			name = "Odds",
-			text = "%",
-			style = "info",
-			size = UDim2.fromOffset(40, 40),
-			position = UDim2.new(1, -6, 0, 6),
-			anchor = Vector2.new(1, 0),
-			round = true,
-			textSize = Theme.textSize.large,
-			zIndex = 3,
-			onClick = onClick,
-		})
-		Kit.tooltip(btn, "Chancen ansehen")
-		return btn
-	end
-
-	--- Grosser Knopf unten in der Kachel.
-	local function tileButton(tile, text: string, style: string, enabled: boolean, onClick)
-		return Kit.button({
-			parent = tile,
-			name = "Buy",
-			text = text,
-			style = style,
-			size = UDim2.new(1, -16, 0, SETTINGS.tileButtonHeight),
-			position = UDim2.new(0.5, 0, 1, -8),
-			anchor = Vector2.new(0.5, 1),
-			enabled = enabled,
-			textSize = Theme.textSize.body + 1,
-			onClick = onClick,
-		})
-	end
-
-	--- Beschreibung für die Info-Zeile auf etwa 2 Zeilen kürzen (an einer Wortgrenze, mit "…").
-	--- Der volle Text steht im Tooltip (tileHint). uiview-Prüfung 08.12.2026: lange Beschreibungen
-	--- ("Max-Glück", "Rebirth ohne Fossilien") liefen sonst über den Preis-Knopf.
-	-- STUDIO-TEST: Zeichen pro Zeile geschätzt (GothamBold ≈ 0,6 × Schriftgrösse); bei Bedarf charWidth anpassen.
-	local function shortDescription(text: string): string
-		local charWidth = Theme.textSize.small * 0.6
-		local width = (if compact then SETTINGS.tileWidthCompact else SETTINGS.tileWidth) - 16
-		local maxChars = math.max(12, math.floor(width / charWidth) * 2 - 4)
-		local length = utf8.len(text) or #text
-		if length <= maxChars then
-			return text
-		end
-		local cutAt = utf8.offset(text, maxChars + 1) or (#text + 1)
-		local cut = string.sub(text, 1, cutAt - 1)
-		local trimmed = string.match(cut, "^(.*)%s") or cut
-		if string.match(trimmed, "[%.!]$") then
-			return trimmed
-		end
-		trimmed = string.gsub(trimmed, "[%s,;:%(%-]+$", "")
-		return trimmed .. "…"
-	end
-
-	--- Münzen-Wirtschaft 08.12.2026: Auto-Ziehen ist aus der Spielzeit freigeschaltet
-	--- (DrawUIController.getState().autoOpenUnlocked). Defensiv: fehlt der Controller oder das Feld, gilt false
-	--- und der Gamepass bleibt wie bisher kaufbar.
 	local function autoOpenUnlocked(): boolean
 		local ok, result = pcall(function()
 			local draw = ctx.getController("DrawUIController")
@@ -520,112 +296,7 @@ return function(ctx)
 		return ok and result == true
 	end
 
-	local function offerTile(parent, offer, order, tabId)
-		local iconName, colorKey = offerLook(offer, tabId)
-		local tile, nameLabel, infoLabel, nameY = tileShell(parent, "Offer_" .. tostring(offer.key), order, iconName, colorKey)
-		nameLabel.Text = offer.displayName or offer.key
-		local description = if type(offer.description) == "string" then offer.description else ""
-		local shortText = shortDescription(description)
-		infoLabel.Text = shortText
-		tileHint(tile, nameY, if description ~= "" then `{offer.displayName or offer.key}\n{description}` else nil)
-
-		local blocked, blockedText, blockedAt = blockedInfo(offer)
-		local owned = offer.owned == true
-		-- Gamepass "AutoOpen" nicht mehr verkaufen, wenn Auto-Ziehen schon aus der Spielzeit freigeschaltet ist
-		local freeUnlocked = not owned and offer.key == "AutoOpen" and autoOpenUnlocked()
-		local pending = offer.pending == true -- Shop-Ausbau 08.12.2026: Kauf da, Roblox-Bestätigung fehlt noch
-		local unavailable = offer.available == false
-		local text = priceText(offer)
-		local style = "primary"
-		local enabled = true
-		if owned then
-			text = `{Theme.emoji("check")} Im Besitz`
-			style = "success"
-			enabled = false
-		elseif freeUnlocked then
-			text = `{Theme.emoji("check")} Freigeschaltet`
-			style = "success"
-			enabled = false
-		elseif pending then
-			text = "Wird bestätigt …"
-			style = "info"
-			enabled = false
-		elseif unavailable then
-			text = "Nicht verfügbar"
-			style = "secondary"
-			enabled = false
-		elseif blocked then
-			text = if blockedAt
-				then `{Theme.emoji("timer")} {Kit.fmt.duration(Util.secondsUntil(blockedAt))}`
-				else `{Theme.emoji("lock")} Gesperrt`
-			style = "secondary"
-			enabled = false
-		end
-		local buy = tileButton(tile, text, style, enabled, function()
-			purchase(offer)
-		end)
-		if freeUnlocked then
-			Kit.tooltip(buy, "Auto Open hast du schon über die Spielzeit freigeschaltet.")
-		elseif pending then
-			Kit.tooltip(buy, BoostInfo.text("pendingConfirmation", { name = offer.displayName or offer.key }))
-		elseif unavailable then
-			Kit.tooltip(buy, "Dieses Angebot ist noch nicht freigeschaltet.")
-		end
-
-		--- Info-Zeile wieder als Beschreibung (klein, gedimmt) bzw. als grosse Fossilien-Menge.
-		local function showNormalInfo()
-			if offer.currencyAmount then
-				infoLabel.Text = `{Theme.emoji("currency")} +{Kit.fmt.int(offer.currencyAmount)}`
-				infoLabel.Font = Theme.font.title
-				infoLabel.TextSize = Theme.textSize.header
-				infoLabel.TextColor3 = Theme.colors.currency
-				Kit.outline(infoLabel)
-			else
-				infoLabel.Text = shortText
-				infoLabel.Font = Theme.font.regular
-				infoLabel.TextSize = Theme.textSize.small
-				infoLabel.TextColor3 = Theme.colors.textDim
-			end
-		end
-
-		-- Shop-Ausbau 08.12.2026: Sperr-Hinweis statt der Info-Zeile, mit Countdown bis availableAt
-		if blocked and not owned and not freeUnlocked and not pending and not unavailable then
-			infoLabel.Text = blockedText or ""
-			infoLabel.Font = Theme.font.bold
-			infoLabel.TextColor3 = Theme.colors.warning
-			if blockedAt then
-				local done = false
-				table.insert(tickers, function()
-					if done or buy.Parent == nil then
-						return
-					end
-					local stillBlocked, newText, at = blockedInfo(offer)
-					if stillBlocked then
-						infoLabel.Text = newText or ""
-						Kit.setButton(buy, {
-							text = if at then `{Theme.emoji("timer")} {Kit.fmt.duration(Util.secondsUntil(at))}` else `{Theme.emoji("lock")} Gesperrt`,
-						})
-					else
-						-- Abklingzeit vorbei: wieder kaufbar (Server prüft trotzdem), Status neu holen
-						done = true
-						showNormalInfo()
-						Kit.setButton(buy, { text = priceText(offer), style = "primary", enabled = true })
-						queueRefresh()
-					end
-				end)
-			end
-		else
-			showNormalInfo()
-		end
-		if offer.showsOdds then
-			oddsButton(tile, function()
-				showOddsOnly(offer)
-			end)
-		end
-		return tile
-	end
-
-	local function collectOffers(filter)
+	local function collectOffers()
 		local status = State.get("monetization")
 		local result = {}
 		if status == nil then
@@ -635,36 +306,35 @@ return function(ctx)
 			if type(pass) == "table" and pass.key ~= nil then
 				local offer = table.clone(pass)
 				offer.kind = "gamepass"
-				if filter(offer) then
-					table.insert(result, offer)
-				end
+				table.insert(result, offer)
 			end
 		end
 		for _, product in status.products or {} do
 			if type(product) == "table" and product.key ~= nil then
 				local offer = table.clone(product)
 				offer.kind = "product"
-				if filter(offer) then
-					table.insert(result, offer)
-				end
+				table.insert(result, offer)
 			end
 		end
 		return result
 	end
 
-	--- Shop-Ausbau 08.12.2026: Reiter eines Angebots. Zuerst `tab` vom Server, dann Config/Monetization, sonst die
-	--- alten Regeln (Gamepass -> Pässe, Fossilien-Pakete -> Fossilien, Glückstränke -> Tränke & Boosts).
-	local function offerTab(offer): string?
-		if type(offer.tab) == "string" then
-			return offer.tab
-		end
-		local def = configDef(offer)
-		if def and type(def.tab) == "string" then
-			return def.tab
-		end
+	--- Abschnitt eines Angebots: Starter zuerst, dann `tab` vom Server/aus der Config, sonst alte Regeln.
+	local function sectionOf(offer): string?
 		local key = tostring(offer.key)
+		if string.sub(key, 1, #SETTINGS.starterPrefix) == SETTINGS.starterPrefix then
+			return "starter"
+		end
+		local tab = offer.tab
+		if type(tab) ~= "string" then
+			local def = configDef(offer)
+			tab = if def and type(def.tab) == "string" then def.tab else nil
+		end
+		if type(tab) == "string" then
+			tab = TAB_ALIASES[tab] or tab
+			return if SECTION_BY_ID[tab] then tab else nil
+		end
 		if offer.kind == "gamepass" then
-			-- alle Gamepässe (auch luckPassKey und Pet-Plätze, früher eigene Reiter) unter "Gamepässe"
 			return "passes"
 		end
 		if string.sub(key, 1, #SETTINGS.fossilProductPrefix) == SETTINGS.fossilProductPrefix then
@@ -676,7 +346,7 @@ return function(ctx)
 		return nil
 	end
 
-	local function offerOrder(offer): number
+	local function orderOf(offer): number
 		local order = tonumber(offer.order)
 		if order == nil then
 			local def = configDef(offer)
@@ -685,214 +355,218 @@ return function(ctx)
 		return order or SETTINGS.defaultOrder
 	end
 
-	--- Angebote eines Reiters, sortiert nach `order` (gleich: Gamepässe zuerst, dann Schlüssel).
-	local function offersFor(tabId)
-		local offers = collectOffers(function(offer)
-			return offerTab(offer) == tabId
-		end)
-		table.sort(offers, function(a, b)
-			local oa, ob = offerOrder(a), offerOrder(b)
-			if oa ~= ob then
-				return oa < ob
+	--- Bild links (Config/UiIcons-Name oder Emoji) und Zahl darunter. Mehrere Bilder ("+" dazwischen, z. B. Starter-Pack):
+	--- Feld `items = { { icon, amount } }` im Angebot vom Server oder in Config/Monetization.
+	local function itemsOf(offer, sectionId: string)
+		local key = string.lower(tostring(offer.key))
+		local def = configDef(offer)
+		local listed = if type(offer.items) == "table" then offer.items elseif def and type(def.items) == "table" then def.items else nil
+		if listed and #listed > 0 then
+			local section = SECTION_BY_ID[sectionId]
+			local boxColor = pairOf(section and section.color).top
+			local out = {}
+			for _, entry in listed do
+				if type(entry) == "table" then
+					table.insert(out, {
+						icon = if type(entry.icon) == "string" then entry.icon else "gift",
+						amount = if type(entry.amount) == "string" then entry.amount else nil,
+						boxColor = boxColor,
+					})
+				end
 			end
-			if a.kind ~= b.kind then
-				return a.kind == "gamepass"
+			if #out > 0 then
+				return out
 			end
-			return tostring(a.key) < tostring(b.key)
-		end)
-		return offers
+		end
+		local icon = if type(offer.icon) == "string" and offer.icon ~= ""
+			then offer.icon
+			elseif def and type(def.icon) == "string" and def.icon ~= "" then def.icon
+			else nil
+		local function has(word: string): boolean
+			return string.find(key, word, 1, true) ~= nil
+		end
+		if icon == nil then
+			if has("rebirth") then
+				icon = "rebirth"
+			elseif has("fossil") then
+				icon = "currency"
+			elseif has("potion") then
+				icon = "potion"
+			elseif has("maxluck") then
+				icon = "star"
+			elseif has("serverluck") then
+				icon = "boost"
+			elseif has("meteor") or has("nuke") then
+				icon = "meteor"
+			elseif has("luck") then
+				icon = "luck"
+			elseif has("companion") then
+				icon = "slots"
+			elseif has("inventory") then
+				icon = "inventory"
+			elseif has("vip") then
+				icon = "star"
+			elseif has("open") then
+				icon = "draw"
+			elseif has("xp") then
+				icon = "star"
+			elseif has("playtime") then
+				icon = "timer"
+			elseif has("season") then
+				icon = "season"
+			else
+				icon = SECTION_BY_ID[sectionId] and SECTION_BY_ID[sectionId].icon or "gift"
+			end
+		end
+		local amount: string? = nil
+		if offer.currencyAmount then
+			amount = "+" .. Style.abbreviate(tonumber(offer.currencyAmount) or 0)
+		elseif tonumber(offer.seconds) then
+			amount = Kit.fmt.longDuration(tonumber(offer.seconds))
+		elseif string.match(key, "slots(%d+)$") then
+			amount = "+" .. string.match(key, "slots(%d+)$")
+		end
+		local section = SECTION_BY_ID[sectionId]
+		local pair = pairOf(section and section.color)
+		return { { icon = icon, amount = amount, boxColor = pair.top } }
 	end
 
-	--- Kurze Hinweis-Zeile (klein, gedimmt) oben in der Liste.
-	local function hintLine(text: string, order: number, tooltip: string?)
-		local label = Kit.label({
+	--- Wirkung gross in der Mitte ("×1 → ×2" für alle, "×5 Glück", "Danach ×2 für alle").
+	local function effectOf(offer, sectionId: string): (string?, Color3?)
+		local mult = tonumber(offer.multiplier)
+		if offer.grantKind == "serverLuck" and mult then
+			-- Referenz: "Glück für alle ×1 → ×2"; läuft schon gleich viel oder mehr: "×2 für alle +15 Min"
+			local boosts = State.get("boosts")
+			local serverLuck = if type(boosts) == "table" and type(boosts.serverLuck) == "table" then boosts.serverLuck else {}
+			local now = 1
+			if Util.secondsUntil(tonumber(serverLuck.expiresAt)) > 0 then
+				now = math.max(1, tonumber(serverLuck.multiplier) or 1)
+			end
+			if now < mult then
+				return `{BoostInfo.mult(now)} → {BoostInfo.mult(mult)} für alle`, Style.colors.luck
+			end
+			local seconds = tonumber(offer.seconds)
+			return `{BoostInfo.mult(mult)} für alle{if seconds then " +" .. Kit.fmt.longDuration(seconds) else ""}`, Style.colors.luck
+		elseif offer.grantKind == "meteorNuke" and mult then
+			return `Danach {BoostInfo.mult(mult)} für alle`, Style.colors.luck
+		elseif offer.grantKind == "potion" and mult then
+			return `{BoostInfo.mult(mult)} Glück`, Style.colors.luck
+		elseif offer.grantKind == "maxLuck" then
+			return "Höchstes Glück", Style.colors.luck
+		elseif sectionId == "currency" and offer.currencyAmount then
+			return `{Kit.fmt.int(tonumber(offer.currencyAmount) or 0)} Fossilien`, Style.colors.fossils
+		end
+		return nil, nil
+	end
+
+	local function offerBanner(offer, sectionId: string, order: number)
+		local section = SECTION_BY_ID[sectionId]
+		local isStarter = sectionId == "starter"
+		local effect, effectColor = effectOf(offer, sectionId)
+		-- Starter-Pack wie in der Referenz ohne Beschreibung (Platz für die Bilder mit "+"; Schild statt Text)
+		local description = if type(offer.description) == "string" and not isStarter then offer.description else ""
+		local color = if offer.grantKind == "meteorNuke" then Style.buttons.deny else pairOf(section and section.color)
+		local banner = Parts.banner({
 			parent = list,
-			text = text,
-			textSize = Theme.textSize.small + 1,
-			bold = true,
-			color = Theme.colors.textDim,
+			name = "Offer_" .. tostring(offer.key),
 			layoutOrder = order,
+			width = listWidth(),
+			color = color,
+			rainbow = isStarter,
+			sign = if isStarter then Parts.SETTINGS.signText else nil,
+			items = itemsOf(offer, sectionId),
+			title = offer.displayName or tostring(offer.key),
+			subtitle = description,
+			effect = effect,
+			effectColor = effectColor,
+			price = priceOf(offer),
+			onBuy = function()
+				Purchase.buy(offer)
+			end,
+			onInfo = if offer.showsOdds
+				then function()
+					Purchase.showOnly(offer)
+				end
+				else nil,
 		})
-		if tooltip then
-			Kit.tooltip(label, tooltip)
+		local owned = offer.owned == true
+		local freeUnlocked = not owned and offer.key == "AutoOpen" and autoOpenUnlocked()
+		local blocked, blockedText, blockedAt = blockedInfo(offer)
+		if owned then
+			banner.setState("owned")
+		elseif freeUnlocked then
+			banner.setState("free", "Freigeschaltet")
+			banner.setSubtitle("Auto Open hast du schon über die Spielzeit freigeschaltet.")
+		elseif offer.pending == true then
+			banner.setState("pending", "Wird bestätigt …")
+			banner.setSubtitle(BoostInfo.text("pendingConfirmation", { name = offer.displayName or offer.key }))
+		elseif offer.available == false then
+			banner.setState("off", "Bald")
+			banner.setSubtitle("Dieses Angebot ist noch nicht freigeschaltet.")
+		elseif blocked then
+			banner.setState(if blockedAt then "timer" else "locked", if blockedAt
+				then `⏱ {Kit.fmt.duration(Util.secondsUntil(blockedAt))}`
+				else "🔒 Gesperrt")
+			banner.setSubtitle(blockedText or "")
+			if blockedAt then
+				local done = false
+				table.insert(tickers, function()
+					if done or banner.frame.Parent == nil then
+						return
+					end
+					local still, text, at = blockedInfo(offer)
+					if still then
+						banner.setSubtitle(text or "")
+						banner.setState(if at then "timer" else "locked", if at then `⏱ {Kit.fmt.duration(Util.secondsUntil(at))}` else "🔒 Gesperrt")
+					else
+						done = true
+						banner.setSubtitle(description)
+						banner.setState("buy")
+						queueRefresh()
+					end
+				end)
+			end
 		end
-		return label
-	end
-
-	--- Platzhalter (lädt, Fehler, leer) mit optionalem Knopf "Neu laden".
-	local function stateMessage(text: string, onRetry)
-		local label = Kit.label({
-			parent = list,
-			text = text,
-			color = Theme.colors.textDim,
-			align = "Center",
-			bold = true,
-			layoutOrder = 1,
-		})
-		label.Size = UDim2.new(1, 0, 0, 60)
-		label.AutomaticSize = Enum.AutomaticSize.None
-		if onRetry then
-			Kit.button({
-				parent = list,
-				text = "Neu laden",
-				style = "primary",
-				width = 180,
-				layoutOrder = 2,
-				onClick = onRetry,
-			})
-		end
+		return banner
 	end
 
 	---------------------------------------------------------------------------
-	-- Reiter-Inhalte
+	-- Kopf-Felder (Glück/Boosts, Server)
 	---------------------------------------------------------------------------
-	--- Glückstrank-Vorrat (Monetization-Status `luckPotion`, Vorrat "LuckPotion"). Aktive Tränke stehen in der
-	--- Boost-Liste darüber (Shop-Ausbau 08.12.2026).
-	local function updatePotion()
-		if potionLabel == nil or potionLabel.Parent == nil then
-			return
-		end
-		local status = State.get("monetization")
-		local potion = status and status.luckPotion
-		if type(potion) ~= "table" then
-			if potionStock then
-				potionStock.setText("–")
-			end
-			potionLabel.Text = ""
-			if potionButton then
-				Kit.setButton(potionButton, { enabled = false })
-			end
-			return
-		end
-		local stock = tonumber(potion.stock) or 0
-		local duration = tonumber(potion.durationSeconds)
-		local text = BoostInfo.mult(potion.multiplier or 2)
-		if duration and duration > 0 then
-			text ..= ` · {Kit.fmt.longDuration(duration)}`
-		end
-		potionLabel.Text = text
-		if potionStock then
-			potionStock.setText(Kit.fmt.int(stock))
-		end
-		if potionButton then
-			Kit.setButton(potionButton, { enabled = stock > 0 })
-		end
-	end
-
-	--- Kopf-Kasten (dunkles Feld mit Rand oben in der Liste).
-	local function headerBox(name)
-		return Kit.new("Frame", {
-			Name = name,
-			Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = 0,
-			BackgroundColor3 = Theme.colors.panelDark,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.m,
-			stroke = { color = Theme.colors.stroke },
-			pad = 10,
-			list = { dir = "V", gap = 8 },
-		}, list)
-	end
-
-	--- Zeile im Kopf-Kasten für Pillen (bricht um; links 6 px Platz, weil der Icon-Kreis übersteht).
-	local function pillRow(box, name: string, order: number)
-		return Kit.new("Frame", {
-			Name = name,
-			Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = order,
-			list = { dir = "H", gap = 14, va = "Center", wrap = true },
-			pad = { l = 6, t = 2, b = 2 },
-		}, box)
-	end
-
-	--- Shop-Ausbau 08.12.2026: Reiter "Tränke & Boosts" – Glück, aktive Boosts mit Restzeit, Trank-Vorrat, Rebirth-Skips.
-	local function renderLuckHeader()
-		local box = headerBox("LuckInfo")
-		local top = pillRow(box, "Top", 1)
-		local luckPill = Kit.statPill({
-			parent = top,
-			name = "Luck",
-			icon = "luck",
-			color = Theme.colors.luck,
-			text = "–",
-			width = if compact then 150 else 180,
-			height = 48,
-			layoutOrder = 1,
-		})
-		Kit.tooltip(luckPill.frame, "Dein Glück (alles zusammen)")
+	local function luckStrip(order: number)
+		local strip = Parts.strip(list, "LuckInfo", order)
 		local boostPills = {}
 		for index = 1, SETTINGS.boostPills do
-			local entry = BoostHud.makePill(Kit, Theme, {
-				parent = top,
-				name = "Boost" .. index,
-				width = if compact then 124 else 140,
-				height = 40,
-				layoutOrder = 10 + index,
-			})
-			entry.frame.Visible = false
-			boostPills[index] = entry
+			local pill = Parts.pill({ parent = strip, name = "Boost" .. index, icon = "luck", text = "", layoutOrder = index })
+			pill.frame.Visible = false
+			boostPills[index] = pill
 		end
-		local noneLabel = Kit.label({
-			parent = top,
+		local none = UI.text({
+			Name = "None",
 			text = "Kein Boost aktiv",
-			textSize = Theme.textSize.small + 1,
-			bold = true,
-			color = Theme.colors.textDim,
-			wrap = false,
-			layoutOrder = 30,
-		})
-		noneLabel.Size = UDim2.fromOffset(150, 40)
-		local moreLabel = Kit.label({
-			parent = top,
-			text = "",
-			textSize = Theme.textSize.body,
-			title = true,
-			wrap = false,
-			layoutOrder = 31,
-		})
-		moreLabel.Size = UDim2.fromOffset(44, 40)
-		local cappedLabel = Kit.label({
-			parent = box,
+			size = Style.textSize.body,
+			color = Style.colors.textDim,
+			Size = UDim2.fromOffset(150, 32),
+			LayoutOrder = 9,
+		}, strip)
+		local capped = UI.text({
+			Name = "Capped",
 			text = "⚠ " .. BoostInfo.cappedText(),
-			textSize = Theme.textSize.small,
-			bold = true,
-			color = Theme.colors.warning,
-			layoutOrder = 2,
-		})
-		cappedLabel.Visible = false
-
-		local potionRow = pillRow(box, "Potion", 3)
-		potionStock = Kit.statPill({
-			parent = potionRow,
-			name = "PotionStock",
-			icon = "potion",
-			color = Theme.colors.purple,
-			text = "–",
-			width = 110,
-			height = 44,
-			layoutOrder = 1,
-		})
-		Kit.tooltip(potionStock.frame, "Glückstränke im Vorrat")
-		potionLabel = Kit.new("TextLabel", {
-			Name = "PotionInfo",
-			Size = UDim2.fromOffset(if compact then 96 else 130, 44),
-			Text = "",
-			TextColor3 = Theme.colors.textDim,
-			TextSize = Theme.textSize.small + 1,
-			Font = Theme.font.bold,
-			TextWrapped = true,
-			LayoutOrder = 2,
-		}, potionRow)
-		potionButton = Kit.button({
-			parent = potionRow,
+			size = Style.textSize.small,
+			color = Style.colors.accent,
+			Size = UDim2.new(1, 0, 0, 20),
+			LayoutOrder = 10,
+			Visible = false,
+		}, strip)
+		local potion = Parts.pill({ parent = strip, name = "PotionStock", icon = "potion", text = "–", layoutOrder = 20 })
+		local drink = UI.button({
+			name = "Drink",
 			text = "Trinken",
 			icon = "potion",
-			style = "success",
-			width = if compact then 140 else 160,
-			height = 44,
-			layoutOrder = 3,
+			color = "confirm",
+			size = Vector2.new(150, 40),
+			parent = strip,
+			layoutOrder = 21,
 			onClick = function()
 				task.spawn(function()
 					local ok, response = Remotes.invoke("Monetization", "UsePotion")
@@ -904,102 +578,64 @@ return function(ctx)
 				end)
 			end,
 		})
-		local skipsPill = Kit.statPill({
-			parent = potionRow,
-			name = "RebirthSkips",
-			icon = "rebirth",
-			color = Theme.colors.rebirth,
-			text = "0",
-			width = 100,
-			height = 44,
-			layoutOrder = 4,
-		})
-		Kit.tooltip(skipsPill.frame, "Rebirth ohne Fossilien (übrig)")
-		skipsPill.frame.Visible = false
+		drink.button.LayoutOrder = 21
+		local skips = Parts.pill({ parent = strip, name = "RebirthSkips", icon = "rebirth", text = "0", layoutOrder = 22 })
+		skips.frame.Visible = false
 
 		table.insert(tickers, function()
-			if box.Parent == nil then
+			if strip.Parent == nil then
 				return
 			end
-			local luck = State.get("luck")
-			local luckText = if type(luck) == "table" and luck.totalText
-				then luck.totalText
-				elseif type(luck) == "table" and luck.total ~= nil then Kit.fmt.luck(luck.total)
-				else "–"
-			luckPill.setText(luckText)
 			local boosts = BoostInfo.active()
-			for index, entry in boostPills do
+			for index, pill in boostPills do
 				local boost = boosts[index]
-				entry.frame.Visible = boost ~= nil
+				pill.frame.Visible = boost ~= nil
 				if boost then
-					entry.set(boost)
+					local icon = BoostInfo.look(boost.id)
+					pill.setIcon(icon)
+					pill.setText(`{boost.multiplierText} · {Kit.fmt.duration(boost.remaining)}`)
 				end
 			end
-			noneLabel.Visible = #boosts == 0
-			local more = #boosts - #boostPills
-			moreLabel.Visible = more > 0
-			if more > 0 then
-				moreLabel.Text = `+{more}`
-			end
-			cappedLabel.Visible = BoostInfo.capped()
+			none.Visible = #boosts == 0
+			capped.Visible = BoostInfo.capped()
 			local status = State.get("monetization")
-			local skips = if type(status) == "table" then tonumber(status.rebirthSkips) else nil
-			skipsPill.frame.Visible = skips ~= nil
-			if skips ~= nil then
-				skipsPill.setText(Kit.fmt.int(skips))
+			local stock = if type(status) == "table" and type(status.luckPotion) == "table" then tonumber(status.luckPotion.stock) else nil
+			potion.setText(if stock then `{Kit.fmt.int(stock)} im Vorrat` else "–")
+			drink.setEnabled(stock ~= nil and stock > 0)
+			local count = if type(status) == "table" then tonumber(status.rebirthSkips) else nil
+			skips.frame.Visible = count ~= nil
+			if count ~= nil then
+				skips.setText(`{Kit.fmt.int(count)} Skips`)
 			end
-			updatePotion()
 		end)
 	end
 
-	--- Shop-Ausbau 08.12.2026: Reiter "Server" – Server-Glück (Faktor, Restzeit), "Nach dem Einschlag", Meteor bereit in …
-	local function renderServerHeader()
-		local box = headerBox("ServerInfo")
-		local top = pillRow(box, "Top", 1)
-		local serverPill = Kit.statPill({
-			parent = top,
-			name = "ServerLuck",
-			icon = "boost",
-			color = Theme.colors.info,
-			text = "–",
-			width = if compact then 190 else 230,
-			height = 48,
-			layoutOrder = 1,
-		})
-		Kit.tooltip(serverPill.frame, `{BoostInfo.text("serverLuckLabel")}: gilt für alle im Server`)
-		local meteorPill = Kit.statPill({
-			parent = top,
-			name = "Meteor",
-			icon = "☄️",
-			color = Theme.colors.danger,
-			text = "–",
-			width = if compact then 150 else 170,
-			height = 48,
-			layoutOrder = 2,
-		})
-		local meteorTip = "Meteor-Nuke"
-		Kit.tooltip(meteorPill.frame, function()
-			return meteorTip
-		end)
-		local detailLabel = Kit.label({
-			parent = box,
+	local function serverStrip(order: number)
+		local strip = Parts.strip(list, "ServerInfo", order)
+		local serverPill = Parts.pill({ parent = strip, name = "ServerLuck", icon = "boost", text = "–", layoutOrder = 1 })
+		local meteorPill = Parts.pill({ parent = strip, name = "Meteor", icon = "meteor", text = "–", layoutOrder = 2 })
+		local detail = UI.text({
+			Name = "Detail",
 			text = "",
-			textSize = Theme.textSize.small + 1,
-			bold = true,
-			color = Theme.colors.text,
-			layoutOrder = 2,
-		})
-		detailLabel.Visible = false
-		Kit.label({
-			parent = box,
+			size = Style.textSize.small + 1,
+			align = "Left",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			TextWrapped = true,
+			LayoutOrder = 3,
+		}, strip)
+		UI.text({
+			Name = "Note",
 			text = BoostInfo.text("serverEndsNote"),
-			textSize = Theme.textSize.small,
-			color = Theme.colors.textDim,
-			layoutOrder = 3,
-		})
+			size = Style.textSize.small,
+			align = "Left",
+			color = Style.colors.textDim,
+			Size = UDim2.new(1, 0, 0, 18),
+			LayoutOrder = 4,
+		}, strip)
 
 		table.insert(tickers, function()
-			if box.Parent == nil then
+			if strip.Parent == nil then
 				return
 			end
 			local boosts = State.get("boosts")
@@ -1008,18 +644,16 @@ return function(ctx)
 				boosts = if type(status) == "table" and type(status.boosts) == "table" then status.boosts else {}
 			end
 			local lines = {}
-			-- Server-Glück (höchste aktive Stufe)
 			local serverLuck = if type(boosts.serverLuck) == "table" then boosts.serverLuck else {}
 			local mult = tonumber(serverLuck.multiplier) or 1
 			local left = Util.secondsUntil(tonumber(serverLuck.expiresAt))
 			if mult > 1 and left > 0 then
 				serverPill.setText(`{BoostInfo.mult(mult)} · {Kit.fmt.duration(left)}`)
-				serverPill.setColor(Theme.colors.info)
+				serverPill.setColor(Style.buttons.info)
 			else
-				serverPill.setText("–")
-				serverPill.setColor(Theme.colors.disabled)
+				serverPill.setText(`{BoostInfo.text("serverLuckLabel")}: ×1`)
+				serverPill.setColor(nil)
 			end
-			-- Weitere Stufen (z. B. ×2 läuft nach ×5 weiter)
 			if type(serverLuck.tiers) == "table" then
 				for _, tier in serverLuck.tiers do
 					if type(tier) == "table" then
@@ -1031,7 +665,6 @@ return function(ctx)
 					end
 				end
 			end
-			-- Nach dem Einschlag
 			local afterglow = if type(boosts.afterglow) == "table" then boosts.afterglow else {}
 			local glowMult = tonumber(afterglow.multiplier) or 1
 			local glowLeft = Util.secondsUntil(tonumber(afterglow.expiresAt))
@@ -1042,232 +675,222 @@ return function(ctx)
 				end
 				table.insert(lines, text)
 			end
-			-- Was für dich gilt
-			local yourMult = tonumber(boosts.serverMultiplier) or 1
-			local yourLeft = Util.secondsUntil(tonumber(boosts.serverExpiresAt))
-			if yourMult > 1 and yourLeft > 0 then
-				local source = if boosts.serverSource == "afterglow"
-					then BoostInfo.text("afterglowLabel")
-					else BoostInfo.text("serverLuckLabel")
-				table.insert(lines, `Für dich: {BoostInfo.mult(yourMult)} ({source})`)
-			end
-			-- Meteor
 			local nuke = if type(boosts.nuke) == "table" then boosts.nuke else nil
 			if nuke == nil then
-				meteorPill.setText("?")
-				meteorPill.setColor(Theme.colors.disabled)
-				meteorTip = "Meteor-Nuke: Stand unbekannt."
+				meteorPill.setText("Meteor: ?")
+				meteorPill.setColor(nil)
 			elseif type(nuke.active) == "table" then
 				local endsIn = Util.secondsUntil(tonumber(nuke.active.endsAt))
 				local buyer = if type(nuke.active.buyerName) == "string" then ` von {nuke.active.buyerName}` else ""
 				meteorPill.setText(if endsIn > 0 then Kit.fmt.duration(endsIn) else "💥")
-				meteorPill.setColor(Theme.colors.danger)
-				meteorTip = if endsIn > 0
+				meteorPill.setColor(Style.buttons.deny)
+				table.insert(lines, if endsIn > 0
 					then `Meteor{buyer} schlägt ein! Dinos wachen in {Kit.fmt.duration(endsIn)} wieder auf.`
-					else `Meteor{buyer} ist eingeschlagen.`
-				table.insert(lines, meteorTip)
+					else `Meteor{buyer} ist eingeschlagen.`)
 			else
 				local readyIn = Util.secondsUntil(tonumber(nuke.readyAt))
-				meteorPill.setText(if readyIn > 0 then Kit.fmt.duration(readyIn) else "Bereit!")
-				meteorPill.setColor(if readyIn > 0 then Theme.colors.disabled else Theme.colors.accent)
-				meteorTip = if readyIn > 0 then `Nächster Meteor bereit in {Kit.fmt.duration(readyIn)}` else "Meteor bereit!"
+				meteorPill.setText(if readyIn > 0 then `Meteor in {Kit.fmt.duration(readyIn)}` else "Meteor bereit!")
+				meteorPill.setColor(if readyIn > 0 then nil else Style.buttons.amber)
 				local queued = tonumber(nuke.queued) or 0
 				if queued > 0 then
 					table.insert(lines, `☄️ {Kit.fmt.int(queued)} in der Warteschlange`)
 				end
 			end
-			detailLabel.Visible = #lines > 0
-			detailLabel.Text = table.concat(lines, "\n")
+			detail.Text = table.concat(lines, "\n")
+			detail.Visible = #lines > 0
 		end)
 	end
 
-	local function renderOfferTab(tabId)
-		potionLabel = nil
-		potionButton = nil
-		potionStock = nil
+	local function message(text: string, order: number, onRetry)
+		Parts.line(list, text, order, { color = Style.colors.textDim, align = "Center", size = Style.textSize.body + 1 })
+		if onRetry then
+			local retry = UI.button({ text = "Neu laden", color = "info", size = Vector2.new(200, 48), parent = list, onClick = onRetry })
+			retry.button.LayoutOrder = order + 1
+		end
+	end
+
+	local function renderOffers()
 		if State.get("monetization") == nil then
-			stateMessage("Der Shop ist gerade nicht erreichbar. Versuch es gleich noch einmal.", function()
+			message("Der Store ist gerade nicht erreichbar. Versuch es gleich noch einmal.", 1, function()
 				task.spawn(State.refreshMonetization)
 			end)
 			return
 		end
-		if tabId == "passes" then
-			-- Pet-Plätze (früher eigener Reiter "slots")
-			local companions = State.get("companions")
-			local slots = companions and companions.slots or "?"
-			hintLine(
-				`{Theme.emoji("slots")} Pet-Plätze: {slots}`,
-				0,
-				"Es zählt die höchste gekaufte Stufe (nicht addiert)."
-			)
-		elseif tabId == "boosts" then
-			renderLuckHeader()
-		elseif tabId == "server" then
-			renderServerHeader()
-		elseif tabId == "currency" then
-			hintLine(`{Theme.emoji("currency")} {currencyNameText()}: für Fossil-Eier, Spezial-Eier und das DNA-Labor`, 0, nil)
+		local bySection = {}
+		for _, offer in collectOffers() do
+			local id = sectionOf(offer)
+			if id then
+				bySection[id] = bySection[id] or {}
+				table.insert(bySection[id], offer)
+			end
 		end
-		local offers = offersFor(tabId)
-		if #offers == 0 then
-			hintLine("Hier gibt es noch keine Angebote.", 1, nil)
-			return
-		end
-		local grid = tileGrid(2)
-		for index, offer in offers do
-			offerTile(grid, offer, index, tabId)
+		local order = 0
+		for _, section in SECTIONS do
+			local offers = bySection[section.id]
+			local hasHeader = section.id == "server" or section.id == "boosts"
+			if (offers and #offers > 0) or hasHeader then
+				order += 10
+				Parts.section(list, section.id, section.icon, section.title, order)
+				if section.id == "server" then
+					order += 1
+					serverStrip(order)
+				elseif section.id == "boosts" then
+					order += 1
+					luckStrip(order)
+				elseif section.id == "passes" then
+					local companions = State.get("companions")
+					order += 1
+					Parts.line(list, `Pet-Plätze: {companions and companions.slots or "?"} (es zählt die höchste gekaufte Stufe)`, order, {
+						color = Style.colors.textDim,
+						size = Style.textSize.small + 1,
+					})
+				end
+				table.sort(offers or {}, function(a, b)
+					local oa, ob = orderOf(a), orderOf(b)
+					if oa ~= ob then
+						return oa < ob
+					end
+					if a.kind ~= b.kind then
+						return a.kind == "gamepass"
+					end
+					return tostring(a.key) < tostring(b.key)
+				end)
+				for _, offer in offers or {} do
+					order += 1
+					offerBanner(offer, section.id, order)
+				end
+			end
 		end
 	end
 
-	--- Welle C 08.12.2026: `keepScroll` behält die Scroll-Stelle (z. B. nach dem Nachladen der Eier).
+	--- Scrollt zum Abschnitt `id` (nach dem Aufbau; AutomaticCanvasSize rechnet erst im nächsten Frame).
+	local function scrollToSection(id: string)
+		task.defer(function()
+			task.wait()
+			local target = list:FindFirstChild("Section_" .. id)
+			if target and target:IsA("GuiObject") then
+				-- STUDIO-TEST: CanvasPosition in unskalierten Pixeln (UIScale der Tafel), darum durch den Faktor teilen
+				local scale = math.max(UI.getScale(), 0.01)
+				local y = (target.AbsolutePosition.Y - list.AbsolutePosition.Y) / scale + list.CanvasPosition.Y - 6
+				list.CanvasPosition = Vector2.new(0, math.max(0, y))
+			end
+		end)
+	end
+
+	--- Inhalt neu bauen. keepScroll: Scroll-Stelle behalten (Nachladen der Eier, neuer Status).
 	function handle.render(keepScroll: boolean?)
-		if list == nil then
-			return
-		end
 		local scroll = if keepScroll then list.CanvasPosition else nil
-		Kit.clear(list)
+		UI.clear(list)
 		table.clear(tickers)
-		if currentTab == "packs" then
-			potionLabel = nil
-			potionButton = nil
-			potionStock = nil
-			eggShop.render(list)
+		if currentTab == EGG_TAB then
+			eggShop.render(list, listWidth())
 		else
-			renderOfferTab(currentTab)
+			renderOffers()
 		end
 		runTickers()
-		updateBalance()
 		if scroll then
-			-- STUDIO-TEST: Die Liste wächst über AutomaticCanvasSize erst im nächsten Frame; darum verzögert setzen.
 			task.defer(function()
-				if list then
-					list.CanvasPosition = scroll
-				end
+				list.CanvasPosition = scroll
 			end)
+		elseif jumpTo then
+			local id = jumpTo
+			jumpTo = nil
+			scrollToSection(id)
+		else
+			list.CanvasPosition = Vector2.zero
 		end
 	end
 
-	---------------------------------------------------------------------------
-	-- Aufbau
-	---------------------------------------------------------------------------
-	local content = win.content
-	-- Kontostand oben rechts in der Titelleiste: Münzen (Welle C 08.12.2026) und Fossilien als Pillen
-	coinsPill = Kit.statPill({
-		parent = win.headerRight,
-		name = "Coins",
-		icon = "coins",
-		color = Theme.colors.currency,
-		text = "0",
-		width = if compact then 124 else 150,
-		height = 36,
-		layoutOrder = 1,
-	})
-	Kit.tooltip(coinsPill.frame, function()
-		local coins, name = State.getCoins()
-		return `{name}: {Kit.fmt.int(coins)}`
-	end)
-	balancePill = Kit.statPill({
-		parent = win.headerRight,
-		name = "Balance",
-		icon = "currency",
-		color = Theme.colors.currency,
-		text = "0",
-		width = if compact then 124 else 150,
-		height = 36,
-		layoutOrder = 2,
-	})
-	Kit.tooltip(balancePill.frame, function()
-		return currencyNameText()
-	end)
-
-	tabs = Kit.tabs({
-		parent = content,
-		items = TABS,
-		selected = currentTab,
-		onSelect = function(id)
-			currentTab = id
-			handle.render()
-		end,
-	})
-	list = Kit.scrollList({
-		parent = content,
-		position = UDim2.fromOffset(0, Theme.sizes.tabHeight + 8),
-		size = UDim2.new(1, 0, 1, -(Theme.sizes.tabHeight + 8)),
-		gap = 10,
-		pad = { r = 8, t = 2, b = 6 },
-	})
 	eggShop = EggShop.new(ctx, {
 		isShown = function()
-			return win.isOpen() and currentTab == "packs"
+			return panel.isOpen() and currentTab == EGG_TAB
 		end,
 		rerender = function(keepScroll)
 			handle.render(keepScroll)
 		end,
 	})
 
+	-- Neu aufbauen nur, wenn sich die Tafelgrösse ändert (Panel meldet sich auch bei jedem Öffnen)
+	local lastSize = panel.size()
+	panel.onResize(function(size)
+		if size == lastSize then
+			return
+		end
+		lastSize = size
+		layout()
+		if panel.isOpen() then
+			handle.render(true)
+		end
+	end)
+	layout()
+
 	State.on("monetization", function()
-		if win.isOpen() then
-			handle.render()
+		if panel.isOpen() and currentTab == OFFERS_TAB then
+			handle.render(true)
 		end
 	end)
 	State.on("inventory", function()
-		if not win.isOpen() then
-			return
-		end
-		if currentTab == "currency" then
-			handle.render()
-		else
-			-- Eier bauen sich nicht neu auf, nur Knöpfe und "Dir fehlen …" ändern sich
-			updateBalance()
-			if currentTab == "packs" then
-				eggShop.paint()
-			end
-		end
-	end)
-	-- Welle C 08.12.2026: Münzen ändern Kontostand und Ei-Knöpfe
-	State.on("coins", function()
-		if not win.isOpen() then
+		if not panel.isOpen() then
 			return
 		end
 		updateBalance()
-		if currentTab == "packs" then
+		if currentTab == EGG_TAB then
 			eggShop.paint()
 		end
 	end)
-	-- Shop-Ausbau 08.12.2026: Glück und Server-Boosts ändern nur den Kopf (kein Neuaufbau der Liste)
+	State.on("coins", function()
+		if not panel.isOpen() then
+			return
+		end
+		updateBalance()
+		if currentTab == EGG_TAB then
+			eggShop.paint()
+		end
+	end)
 	State.on("luck", function()
-		if win.isOpen() and currentTab == "boosts" then
+		if panel.isOpen() then
 			runTickers()
 		end
 	end)
 	State.on("boosts", function()
-		if win.isOpen() and (currentTab == "server" or currentTab == "boosts") then
+		if panel.isOpen() then
 			runTickers()
 		end
 	end)
 	State.on("companions", function()
-		if win.isOpen() and currentTab == "passes" then
-			handle.render()
+		if panel.isOpen() and currentTab == OFFERS_TAB then
+			handle.render(true)
 		end
 	end)
 
-	-- Eier statt Packs 09.12.2026: Hinweise zum Ei-Kauf (Draw.Notice) zeigt der DrawUIController; nach einem Kauf
-	-- lädt nichts neu (Kontostand kommt über State "coins"/"inventory", Freischaltungen über WorldLock in EggShop).
-
 	handle.open = function(args)
-		-- Eier: beim Öffnen neu laden; Zeitalter bzw. Ei aus args (Ei-Prompt, DrawUIController.open)
 		eggShop.invalidate()
 		eggShop.focus(args)
-		local tab = if args and type(args.tab) == "string" then args.tab else currentTab
-		-- Shop-Ausbau 08.12.2026: alte Reiter-IDs (slots, luck) auf die neuen umleiten
-		if not isTab(tab) and type(TAB_ALIASES[tab]) == "string" then
+		local tab = if args and type(args.tab) == "string" then args.tab else nil
+		if tab ~= nil and TAB_ALIASES[tab] ~= nil then
 			tab = TAB_ALIASES[tab]
 		end
-		currentTab = if isTab(tab) then tab else TABS[1].id
-		tabs.select(currentTab, true)
-		local wasOpen = win.isOpen()
-		win.open()
-		handle.render()
-		-- Shop-Ausbau 08.12.2026: Sound beim Öffnen (SoundController, verzögert und in pcall über ctx.callController)
+		if tab == EGG_TAB then
+			currentTab = EGG_TAB
+		elseif tab ~= nil and SECTION_BY_ID[tab] then
+			currentTab = OFFERS_TAB
+			jumpTo = tab
+		elseif tab ~= nil then
+			currentTab = OFFERS_TAB
+		end
+		tabs.select(currentTab)
+		local wasOpen = panel.isOpen()
+		panel.open()
+		handle.render(false)
+		task.spawn(function()
+			State.refreshMonetization()
+			State.refreshInventory()
+			State.refreshLuck()
+			State.refreshCompanions()
+			if State.refreshBoosts then
+				State.refreshBoosts()
+			end
+		end)
 		if not wasOpen then
 			local soundKey = if type(soundConfig.shopOpen) == "string" then soundConfig.shopOpen else SETTINGS.shopOpenSound
 			ctx.callController("SoundController", "play", soundKey)
@@ -1275,7 +898,7 @@ return function(ctx)
 		tickToken += 1
 		local mine = tickToken
 		task.spawn(function()
-			while win.isOpen() and mine == tickToken do
+			while panel.isOpen() and mine == tickToken do
 				runTickers()
 				task.wait(SETTINGS.tickSeconds)
 			end
@@ -1283,8 +906,10 @@ return function(ctx)
 	end
 	handle.close = function()
 		eggShop.closeDialog()
-		win.close()
+		panel.close()
 	end
-	handle.isOpen = win.isOpen
+	handle.isOpen = function()
+		return panel.isOpen()
+	end
 	return handle
 end

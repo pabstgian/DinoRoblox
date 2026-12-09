@@ -1,33 +1,36 @@
 --!nonstrict
 --[[
-	MenuController/Hud.luau – HUD der Lobby (Agent 28).
+	MenuController/Hud.luau – HUD der Lobby (Agent 28), Neubau Phase 2 UI 09.12.2026.
 
-	UI-Stil-Runde 08.12.2026 (Runde 2, Designer-Vorgabe, nur Darstellung):
-	  Oben Mitte:   Pillen (Kit.statPill) [🦴 Fossilien +] [🪙 Münzen] [🍀 Glück] [♻️ Rebirth N · ×F, nur ab 1 Rebirth]
-	                [📦 Plätze, rot wenn voll] [🧪 Trank-Restzeit, nur wenn aktiv]
-	                (Tippen öffnet Shop / Rebirth-Fenster / Inventar)
-	                Münzen-Pille mit Marke "+X/s" (Münzen der Pets pro Sekunde; grau bei AFK, weg bei 0)
-	  Links Mitte:  Menü-Knöpfe (Kit.iconButton, 2 Spalten): Inventar, Team, Shop, Labor, Lexikon, Rebirth, Optionen
-	                (Einstellungen) und ☰ "Mehr" -> Auswahlfeld mit Saison-Pass, Handel, Bestenlisten, Parks.
-	                2 Spalten statt einer langen Reihe: passt auf das Handy quer und bleibt unter dem Roblox-Chat.
-	  Unten Mitte:  grosse Knöpfe [🥚 Eier] [🥊 Kampf]; darüber leuchtet [♻️ Rebirth bereit!] (pulsiert, Glanz am Rand),
-	                nur solange das Spieler-Attribut RebirthReady true ist; direkt über den Knöpfen der Fortschritt im
-	                Zeitalter ("⚔️ Kreide · Trainer 2/3", Tippen öffnet die Trainer-Liste).
-	  Rechts:       frei für Spielzeit (bis 0.42 der Höhe, PlaytimeController) und Boosts (ab 0.45, BoostHud.luau).
-	  Eier   -> Shop, Reiter "packs" (Eier des aktuellen Zeitalters, MenuController/EggShop.luau)
-	  Kampf  -> BattleUIController.open()
-	  Eier statt Packs 09.12.2026: Früher "🎲 Ziehen" mit Auswahlfeld der Portale (DrawUIController.open) und gesperrten
-	  Welten "🔒 X 🍀". Gratis-Ziehen und Glücks-Schwellen gibt es nicht mehr; der Fortschritt kommt aus den
-	  Spieler-Attributen AgeProgress/Age (UI/WorldLock.luau).
+	Gebaut mit dem neuen Baukasten (UIStyle/Kit, Band "hud" = DisplayOrder 10), Stil "Sonniges Urzeittal".
+	Neubau-Prompt "HUD (immer sichtbar)":
+	  Glück         Kleeblatt, Glückszahl (State "luck".totalText), Serien-Multiplikator (luck.streak) als Pille
+	  Währungen     Münzen (State "coins", Marke "+X/s" der Pets, schwebende "+N" bei Gutschrift) und Fossilien
+	  Menü-Knöpfe   runde Knöpfe mit Icon, Beschriftung und rotem Punkt: Store, Inventar, Team, Index, Handel,
+	                Rebirth, Belohnung (Spielzeit, PlaytimeController), Mehr (Saison-Pass, Fuser, Bestenlisten,
+	                Parks, Optionen)
+	  Unten Mitte   grosser roter Knopf "KÄMPFEN" (BattleUIController.open), darüber der Fortschritt im Zeitalter
+	                ("⚔️ Kreide · Trainer 2/3", UI/WorldLock, Tippen: Trainer-Liste) und, nur wenn möglich,
+	                "Rebirth bereit!" (Spieler-Attribut RebirthReady, pulsiert)
+	  Oben          aktive Boosts mit Restzeit (BoostHud.luau, gleiches Band)
 
-	Alle Zahlen kommen aus State (Server-Schnappschüsse). Das HUD verschwindet im Kampf (Spieler-Attribut "InBattle",
-	das der BattleService setzt). Tastenkürzel am PC siehe SETTINGS.keys (nicht, solange ein Textfeld Fokus hat).
-	Safe-Area: das Menü-ScreenGui behält IgnoreGuiInset = false und die Standard-ScreenInsets (CoreUISafeInsets),
-	darum liegen Leiste und Pillen unter der Roblox-Leiste und neben einer Kamera-Aussparung.
+	Lage (virtuelle Pixel, UIStyle-Skalierung):
+	  PC (Maus/Tastatur)   Glück und darunter Münzen + Fossilien unten links (wie der Prompt), Menü-Knöpfe in
+	                       2 Spalten links Mitte.
+	  Handy/Tablet (Touch) Unten links liegt der Roblox-Joystick: dort bleibt alles frei (SETTINGS.joystickZone).
+	                       Glück, Münzen und Fossilien stehen in einer Reihe oben links, die Menü-Knöpfe in
+	                       4 Spalten × 2 Reihen darunter; Boosts oben rechts (BoostHud).
+	  Wechselt die Art (Handy gedreht, Fenstergrösse), wird das HUD neu aufgebaut.
+
+	Alle Zahlen kommen aus State (Server-Schnappschüsse); der Client zeigt nur an. Im Kampf (Spieler-Attribut
+	"InBattle") ist das HUD weg. Solange ein Fenster des alten Kits (ScreenGui "DinoMenus", gleiche DisplayOrder 10)
+	offen ist, blendet sich das HUD aus, damit es nie darüber liegt. Tafeln des neuen Kits liegen im Band "menus"
+	(16) mit Abdunkeln darüber. Tastenkürzel am PC siehe SETTINGS.keys (nicht, solange ein Textfeld Fokus hat).
 
 	    local hud = Hud.new(ctx)
 	    hud.setBadge("Trade", "2")      -- roter Punkt (Text oder nil)
 	    hud.setVisible(false)
+	    hud.closePopup()
 ]]
 
 local Players = game:GetService("Players")
@@ -40,41 +43,52 @@ local RebirthConfig = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScri
 local LuckConfig = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
 local WorldLock = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
 local BoostInfo = require(script.Parent:WaitForChild("BoostInfo") :: ModuleScript) -- Shop-Ausbau 08.12.2026
+local UIKit = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
 
--- Offene Werte (Standard, leicht änderbar)
+local Theme = UIKit.Theme
+local C = Theme.colors
+
+-- Offene Werte (Standard, leicht änderbar). Masse in virtuellen Pixeln.
 local SETTINGS = {
-	topY = 6,
-	bottomMargin = 10,
-	--- Pillen oben (Kit.statPill): Höhe, Abstand (Platz für den überstehenden Icon-Kreis), Breiten (PC / Handy quer).
-	pillHeight = 40,
-	pillHeightCompact = 32,
-	pillGap = 14,
-	-- STUDIO-TEST: Passen grosse Zahlen ("999'999", "12 · ×9,31") in die Pillen, auch auf dem Handy quer (844×390)?
-	pillWidths = { currency = 170, coins = 150, luck = 140, rebirth = 170, slots = 140, potion = 130 },
-	pillWidthsCompact = { currency = 150, coins = 120, luck = 112, rebirth = 140, slots = 112, potion = 104 },
-	--- Menü-Knöpfe links (Kit.iconButton): Grösse, Spalten, Abstand (Platz für die Beschriftung unter dem Knopf), Rand.
-	--- Handy: 54 virtuelle px (bei UIScale 0,8 rund 43 pt, Daumen-tauglich).
-	sideButton = 64,
-	sideButtonCompact = 54,
-	sideColumns = 2,
-	sideGap = 14,
-	sideLeft = 12,
-	--- Grosse Knöpfe unten Mitte (Ziehen, Kampf).
-	mainWidth = 180,
-	mainWidthCompact = 150,
-	mainHeight = 64,
-	mainHeightCompact = 54,
-	mainGap = 14,
-	--- Knopf "Rebirth bereit!" über den grossen Knöpfen.
-	readyWidth = 260,
+	margin = Theme.device.margin,
+	--- Menü-Knöpfe (rund). Handy: 52 (>= Theme.device.minTouchTarget).
+	sideButton = Theme.sizes.hudSideButton,
+	sideButtonCompact = 52,
+	sideColumns = 2, -- PC: 2 Spalten × 4 Reihen, links Mitte
+	sideColumnsTouch = 4, -- Touch: 4 Spalten × 2 Reihen, oben links unter Glück/Währungen
+	sideGapX = 14,
+	sideGapXCompact = 12,
+	sideGapY = 24, -- Platz für die Beschriftung unter dem Knopf
+	sideGapYCompact = 16,
+	--- Währungen und Glück
+	currencyWidth = 160,
+	currencyWidthCompact = 116,
+	currencyHeight = 40,
+	currencyHeightCompact = 32,
+	luckWidth = 250,
+	luckWidthCompact = 190,
+	luckHeight = 62,
+	luckHeightCompact = 44,
+	--- Unten Mitte
+	fightWidth = Theme.sizes.fightButtonWidth,
+	fightWidthCompact = 190,
+	fightHeight = Theme.sizes.fightButtonHeight,
+	fightHeightCompact = 60,
+	progressWidth = 300,
+	progressWidthCompact = 240,
+	progressHeight = 34,
+	progressHeightCompact = 28,
+	readyWidth = 270,
 	readyWidthCompact = 220,
 	readyHeight = 52,
-	readyHeightCompact = 44,
-	popupWidth = 240,
-	--- Eier statt Packs 09.12.2026: Fortschritts-Zeile über den grossen Knöpfen (Breite PC / Handy quer).
-	progressWidth = 300,
-	progressWidthCompact = 250,
-	popupButtonHeight = 44,
+	readyHeightCompact = 42,
+	bottomGap = 10,
+	--- Auswahlfeld "Mehr"
+	popupWidth = 230,
+	popupButtonHeight = 46,
+	--- Touch: Bereich unten links (Breite, Höhe ab Unterkante), in dem nichts liegen darf (Roblox-Joystick).
+	-- STUDIO-TEST: auf echten Handys prüfen (DynamicThumbstick erscheint dort, wo der Daumen aufsetzt).
+	joystickZone = Vector2.new(250, 165),
 	--- Tastenkürzel am PC: Fenster-ID -> Taste.
 	keys = {
 		Inventory = Enum.KeyCode.I,
@@ -86,179 +100,164 @@ local SETTINGS = {
 	},
 	--- Das HUD ausblenden, solange das Spieler-Attribut "InBattle" true ist.
 	hideInBattle = true,
-	--- Knopf "Rebirth bereit!" (mega fast-paced 08.12.2026): Leuchten = pulsierender Rand (Sekunden pro Halbwelle,
-	--- Randdicke von/bis). UI-Stil-Runde 08.12.2026: dazu Kit.pulse (Federn) und Kit.shine (Glanz am Rand).
-	readyPulseSeconds = 0.7,
-	readyStrokeThin = 3,
-	readyStrokeThick = 5,
+	--- "Rebirth bereit!": Federn (UIScale 1 .. readyPulseScale, Halbwelle in s) und Glanz alle readySweepEvery s.
 	readyPulseScale = 1.06,
-	readyPulsePeriod = 1.2,
-	--- Früher (Knopf in der oberen Leiste): kompakt ersetzte er die Marke "Rebirth N · ×F". Er liegt jetzt unten,
-	--- darum bleibt die Marke stehen (false).
-	readyHidesRebirthPillCompact = false,
-	--- Münzen-Wirtschaft 08.12.2026: schwebende Zahl "+N" an der Münzen-Pille bei jeder Gutschrift/Ausgabe
-	--- (State "coinsDelta"). Dauer, Steig-Höhe (virtuelle Pixel) und Gründe ohne Zahl (Pets: dafür gibt es "+X/s").
+	readyPulseHalf = 0.6,
+	readySweepEvery = 2.2,
+	--- Münzen-Wirtschaft 08.12.2026: schwebende Zahl "+N" an den Münzen bei jeder Gutschrift/Ausgabe
+	--- (State "coinsDelta"). Dauer, Steig-Höhe und Gründe ohne Zahl (Pets: dafür gibt es "+X/s").
 	coinFloatSeconds = 1.1,
-	coinFloatRise = 30,
+	coinFloatRise = 34,
 	coinFloatSkipReasons = { pet = true, sync = true },
+	--- Takt für Spielzeit-Knopf, Sichtbarkeit und Glanz (Sekunden).
+	tickSeconds = 0.5,
 }
 
---- Menü-Knöpfe links (UI-Stil-Runde 08.12.2026): Icon (UiIcons), kurze Beschriftung, Farbe (Theme.colors-Schlüssel).
+--- Menü-Knöpfe (Reihenfolge = Anordnung). color = Theme.families- oder Theme.buttons-Schlüssel.
 local SIDE_BUTTONS = {
-	{ id = "Inventory", text = "Inventar", icon = "inventory", color = "info", window = "Inventory" },
-	{ id = "Team", text = "Team", icon = "team", color = "danger", window = "Team" },
-	{ id = "Shop", text = "Shop", icon = "shop", color = "accent", window = "Shop" },
-	{ id = "Lab", text = "Labor", icon = "lab", color = "success", window = "Lab" },
-	{ id = "Lexicon", text = "Lexikon", icon = "lexicon", color = "purple", window = "Lexicon" },
-	{ id = "Rebirth", text = "Rebirth", icon = "rebirth", color = "rebirth", window = "Rebirth" },
-	{ id = "Settings", text = "Optionen", icon = "settings", color = "secondary", window = "Settings" },
-	{ id = "Menu", text = "Mehr", icon = "menu", color = "secondary", action = "menu" },
+	{ id = "Shop", label = "Store", icon = "shop", color = "economy", window = "Shop" },
+	{ id = "Inventory", label = "Inventar", icon = "inventory", color = "collect", window = "Inventory" },
+	{ id = "Team", label = "Team", icon = "team", color = "robux", window = "Team" },
+	{ id = "Lexicon", label = "Index", icon = "lexicon", color = "collect", window = "Lexicon" },
+	{ id = "Trade", label = "Handel", icon = "trade", color = "social", window = "Trade" },
+	{ id = "Rebirth", label = "Rebirth", icon = "rebirth", color = "progress", window = "Rebirth" },
+	{ id = "Playtime", label = "Belohnung", icon = "gift", color = "economy", action = "playtime" },
+	{ id = "Menu", label = "Mehr", icon = "menu", color = "info", action = "menu" },
 }
 
---- Grosse Knöpfe unten Mitte.
-local MAIN_BUTTONS = {
-	-- Eier statt Packs 09.12.2026: id bleibt "Draw" (Badge, Name "Bar_Draw"), öffnet aber den Eier-Reiter des Shops
-	{ id = "Draw", text = "Eier", icon = "🥚", style = "primary", action = "eggs" },
-	{ id = "Battle", text = "Kampf", icon = "battle", style = "info", action = "battle" },
-}
-
---- Auswahlfeld des Knopfs "Mehr" (☰). Ein Punkt an einem dieser Fenster zeigt auch einen Punkt am Knopf "Mehr".
+--- Auswahlfeld des Knopfs "Mehr". Ein Punkt an einem dieser Fenster zeigt auch einen Punkt am Knopf "Mehr".
 local MENU_ENTRIES = {
 	{ id = "SeasonPass", text = "Saison-Pass", icon = "season" },
-	{ id = "Trade", text = "Handel", icon = "trade" },
+	{ id = "Lab", text = "Fuser", icon = "lab" }, -- Phase 2 UI: Anzeige "Fuser" (Fenster-ID bleibt "Lab")
 	{ id = "Leaderboards", text = "Bestenlisten", icon = "leaderboards" },
 	{ id = "Park", text = "Parks", icon = "park" },
+	{ id = "Settings", text = "Optionen", icon = "settings" },
+}
+
+--- Shop-Ausbau 08.12.2026: Namen der Glück-Faktoren im Tooltip (Reihenfolge `order` der Aufschlüsselung).
+local LUCK_FACTOR_NAMES = {
+	streak = "Serie",
+	rebirth = "Rebirth",
+	gamepass = "Glück-Pass",
+	playtimeBoost = "2× Glück gratis",
+	potion = "Glückstrank",
+	maxLuck = "Max-Glück",
+	server = "Server-Glück",
+	event = "Event",
 }
 
 local Hud = {}
 
 function Hud.new(ctx)
-	local Kit = ctx.Kit
-	local Theme = ctx.Theme
+	local OldKit = ctx.Kit -- Tooltips und Meldungen (bisheriges Kit, eigenes ScreenGui)
 	local State = ctx.State
-	local Util = ctx.Util
 
 	local localPlayer = Players.LocalPlayer
-	local compact = Kit.isCompact()
-	local layer = Kit.getLayer("hud")
+	local root = UIKit.screen("hud")
+	local holder: Frame = UIKit.new("Frame", { Name = "Hud", Size = UDim2.fromScale(1, 1) }, root)
 
 	local handle = {}
-	local badges = {}
-	local barBadges = {}
-	local popupBadges = {}
-	local barButtons = {}
-	local popup = nil
-	local catcher = nil
-	local popupKind = nil
-	local potionToken = 0
+	local badges: { [string]: string? } = {}
+	local badgeViews: { [string]: any } = {}
+	local popupBadgeViews: { [string]: any } = {}
+	local ui: any = nil
+	local modeKey = ""
 	local alive = true
+	local wantVisible = true
+	local popup: Frame? = nil
+	local catcher: TextButton? = nil
+	local popupKind: string? = nil
+	local readyShown = false
+	local readyStop: (() -> ())? = nil
+	local lastReadySweep = 0
 
 	---------------------------------------------------------------------------
 	-- Hilfen
 	---------------------------------------------------------------------------
-	local function applyBadge(label, text)
-		if label == nil or label.Parent == nil then
-			return
-		end
-		label.Visible = text ~= nil
-		if text ~= nil then
-			label.Text = text
-		end
+	local function pairOf(key: string): any
+		return Theme.families[key] or Theme.buttons[key] or Theme.buttons.info
 	end
 
-	--- Roter Punkt oben rechts an einem Knopf (wie Kit.iconButton: rund, dunkler Rand, wächst mit dem Text).
-	local function addBadge(parent)
-		return Kit.new("TextLabel", {
+	--- Roter Punkt mit Text ("!", "3") oben rechts an `parent` (wie Kit.badge, aber mit beliebigem Text).
+	local function makeBadge(parent: GuiObject)
+		local size = Theme.sizes.badge
+		local frame: Frame = UIKit.new("Frame", {
 			Name = "Badge",
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, 6, 0, -6),
-			Size = UDim2.fromOffset(22, 22),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(1, -size * 0.25, 0, size * 0.25),
+			Size = UDim2.fromOffset(size, size),
 			AutomaticSize = Enum.AutomaticSize.X,
-			BackgroundColor3 = Theme.colors.danger,
+			BackgroundColor3 = C.badge,
 			BackgroundTransparency = 0,
-			Text = "!",
-			TextSize = Theme.textSize.small,
-			Font = Theme.font.title,
-			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 30,
+			corner = Theme.corner.badge,
+			stroke = { color = C.outline, thickness = Theme.stroke.badge },
+			pad = { l = 6, r = 6 },
 			Visible = false,
-			ZIndex = 5,
-			corner = Theme.corner.round,
-			stroke = { color = Theme.colors.outline, thickness = 2 },
-			pad = { l = 4, r = 4 },
 		}, parent)
+		local label: TextLabel = UIKit.text({
+			Name = "Count",
+			text = "",
+			size = Theme.textSize.small,
+			font = "number",
+			Size = UDim2.new(0, 0, 1, 0),
+			AutomaticSize = Enum.AutomaticSize.X,
+			ZIndex = 31,
+		}, frame)
+		local current: string? = nil
+		local view = { frame = frame }
+		function view.set(text: string?)
+			local show = text ~= nil and text ~= ""
+			frame.Visible = show
+			if show then
+				label.Text = text :: string
+				if text ~= current then
+					UIKit.fx.pop(frame)
+				end
+			end
+			current = if show then text else nil
+		end
+		return view
 	end
 
 	local function keyHint(id: string): string?
 		local key = SETTINGS.keys[id]
-		if key and not Kit.isMobile() then
+		if key and not UIKit.isTouch() then
 			return `Taste {key.Name}`
 		end
 		return nil
 	end
 
-	---------------------------------------------------------------------------
-	-- Obere Leiste: Fossilien, Münzen, Glück, Rebirth, Plätze, Trank (Kit.statPill)
-	---------------------------------------------------------------------------
-	local pillHeight = if compact then SETTINGS.pillHeightCompact else SETTINGS.pillHeight
-	local widths = if compact then SETTINGS.pillWidthsCompact else SETTINGS.pillWidths
-	local topBar = Kit.new("Frame", {
-		Name = "TopBar",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, SETTINGS.topY),
-		Size = UDim2.fromOffset(0, pillHeight + 4),
-		AutomaticSize = Enum.AutomaticSize.X,
-		list = { dir = "H", gap = SETTINGS.pillGap, va = "Center", ha = "Center" },
-		pad = { l = 6 },
-	}, layer)
-
-	local function makePill(name: string, order: number, icon: string, color: Color3, width: number, onClick, plus: boolean?)
-		local pill = Kit.statPill({
-			parent = topBar,
-			name = name,
-			icon = icon,
-			color = color,
-			text = "–",
-			width = width,
-			height = pillHeight,
-			layoutOrder = order,
-			onClick = onClick,
-			plus = plus == true,
-			onPlus = if plus then onClick else nil,
-		})
-		return pill
+	local function tooltip(target: GuiObject, content: any)
+		-- STUDIO-TEST: Tooltip-Ebene liegt im alten ScreenGui "DinoMenus" (DisplayOrder 10, wie das HUD-Band)
+		pcall(OldKit.tooltip, target, content)
 	end
 
-	local currencyPill = makePill("Currency", 1, "currency", Theme.colors.currency, widths.currency, function()
-		ctx.open("Shop", { tab = "currency" })
-	end, true)
-	-- NEU Münzen (Runde 2, 08.12.2026): Wert aus dem Client-State-Feld "coins" (führt ein anderer Agent ein).
-	-- Icon über Config/UiIcons "coins" (Emoji 🪙, später Bild-Asset möglich).
-	local coinsPill = makePill("Coins", 2, "coins", Theme.colors.accent, widths.coins, nil)
-	-- Pets geben Münzen (08.12.2026): kleine Marke "+X/s" oben rechts an der Münzen-Pille (spart Platz auf dem Handy;
-	-- oben statt unten, weil offene Fenster den Bereich unter den Pillen überdecken).
-	-- Quelle: Spieler-Attribut "PetCoinsPerSecond" (live), sonst State "companions".coinsPerSecond; fehlt beides: 0.
-	-- 0 -> ausgeblendet, earning == false (AFK) -> grau.
-	-- STUDIO-TEST: Marke ragt halb über die Pille (in den Bereich der Roblox-Leiste); prüfen, dass nichts verdeckt wird.
-	local rateBadge = Kit.new("TextLabel", {
-		Name = "PetRate",
-		AnchorPoint = Vector2.new(1, 0.5),
-		-- die Pille hat rechts 14 px Innenabstand (UIPadding gilt auch für diese Marke)
-		Position = UDim2.new(1, 10, 0, 0),
-		Size = UDim2.fromOffset(0, if compact then 18 else 20),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundColor3 = Theme.colors.success,
-		BackgroundTransparency = 0,
-		Text = "",
-		TextSize = if compact then Theme.textSize.small - 1 else Theme.textSize.small,
-		Font = Theme.font.title,
-		ZIndex = 4,
-		Visible = false,
-		corner = Theme.corner.round,
-		stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.thin },
-		pad = { l = 6, r = 6 },
-		textStroke = { thickness = 1.5 },
-	}, coinsPill.frame)
+	local function toast(text: string, kind: string?)
+		pcall(OldKit.toast, text, kind)
+	end
 
+	--- Unsichtbare Klickfläche über einem Anzeige-Element (Währung, Glück) mit Federn.
+	local function clickable(frame: GuiObject, onClick: () -> ())
+		local hit: TextButton = UIKit.new("TextButton", {
+			Name = "Hit",
+			Text = "",
+			AutoButtonColor = false,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 20,
+			textStroke = false,
+		}, frame)
+		UIKit.fx.interactive(hit, frame, nil)
+		hit.Activated:Connect(function()
+			UIKit.sound("click")
+			onClick()
+		end)
+		return hit
+	end
+
+	---------------------------------------------------------------------------
+	-- Werte (State)
+	---------------------------------------------------------------------------
 	--- Münzen pro Sekunde der Pets und ob sie pausiert sind (AFK).
 	local function petRate(): (number, boolean)
 		local companions = State.get("companions")
@@ -272,51 +271,35 @@ function Hud.new(ctx)
 		local paused = type(companions) == "table" and companions.earning == false
 		return rate :: number, paused
 	end
-	local luckPill = makePill("Luck", 3, "luck", Theme.colors.luck, widths.luck, function()
-		ctx.open("Shop", { tab = "luck" })
-	end)
-	-- Rebirth (07.12.2026): "2 · ×2", nur ab 1 Rebirth. Liest die Spieler-Attribute Rebirths/RebirthFactor.
-	-- STUDIO-TEST: Handy quer mit Trank UND Rebirth (6 Pillen oben): passt die Leiste noch neben die Roblox-Knöpfe?
-	local rebirthPill = makePill("Rebirth", 4, "rebirth", Theme.colors.rebirth, widths.rebirth, function()
-		ctx.open("Rebirth")
-	end)
-	rebirthPill.frame.Visible = false
-	local slotsPill = makePill("Slots", 5, "slots", Theme.colors.info, widths.slots, function()
-		ctx.open("Inventory")
-	end)
-	local potionPill = makePill("Potion", 6, "potion", Theme.colors.purple, widths.potion, function()
-		ctx.open("Shop", { tab = "luck" })
-	end)
-	potionPill.frame.Visible = false
 
-	Kit.tooltip(currencyPill.frame, function()
-		local _, name = State.getCurrency()
-		return `{name}: deine Zweitwährung. Tippen öffnet den Shop.`
-	end)
-	Kit.tooltip(coinsPill.frame, function()
-		local okName, _, name = pcall(State.getCoins)
-		local coinsName = if okName and type(name) == "string" then name else "Münzen"
-		local rate, paused = petRate()
-		if rate <= 0 then
-			return coinsName
+	local function coinsAmount(): number
+		local ok, value = pcall(State.getCoins)
+		if not ok then
+			ok, value = pcall(State.get, "coins")
 		end
-		if paused then
-			return `{coinsName} · deine Pets pausieren (AFK)`
+		return if ok and type(value) == "number" and value == value then value else 0
+	end
+
+	--- Glückszahl kurz: bis 999 wie überall (Config/Luck.formatLuck, "1,25"), darüber abgekürzt ("1,3K").
+	local function luckText(luck: any): string
+		local total = tonumber(luck.total)
+		if total and total >= 1000 then
+			return Theme.abbreviate(total)
 		end
-		return `{coinsName} · deine Pets: +{Kit.fmt.large(rate)} pro Sekunde`
-	end)
-	-- Shop-Ausbau 08.12.2026: Tooltip zeigt die wirkenden Glück-Faktoren einzeln (Reihenfolge `order` der
-	-- Aufschlüsselung bzw. Luck.stacking.order) und den Hinweis, wenn der Boost-Deckel griff.
-	local LUCK_FACTOR_NAMES = {
-		streak = "Serie",
-		rebirth = "Rebirth",
-		gamepass = "Glück-Pass",
-		playtimeBoost = "2× Glück gratis",
-		potion = "Glückstrank",
-		maxLuck = "Max-Glück",
-		server = "Server-Glück",
-		event = "Event",
-	}
+		if type(luck.totalText) == "string" then
+			return luck.totalText
+		end
+		return if total then LuckConfig.formatLuck(total) else "–"
+	end
+
+	--- Rebirth-Faktor kurz (mega fast-paced 08.12.2026: F wächst schnell, darüber abgekürzt).
+	local function factorText(factor: number): string
+		if factor < 1000 then
+			return LuckConfig.formatMultiplier(factor)
+		end
+		return "×" .. Theme.abbreviate(factor)
+	end
+
 	local function luckTooltip(): string
 		local lines = {
 			"Dein Glück beim Öffnen von Eiern. Es erhöht nur die Chance auf seltene Dinos. Alle Faktoren werden multipliziert.",
@@ -325,10 +308,7 @@ function Hud.new(ctx)
 		if type(luck) ~= "table" then
 			return lines[1]
 		end
-		-- Shop-Ausbau 08.12.2026 (multiplikativ): Grundglück, danach alle Faktoren
 		if tonumber(luck.additive) then
-			-- mega fast-paced 08.12.2026: Züge zählen auch (erspieltes Glück aus Siegen und Zügen)
-			-- 08.12.2026: Pets geben kein Glück mehr (nur Münzen), daher nicht mehr in der Aufzählung.
 			table.insert(lines, `Grundglück (Basis + Siege + Züge): {LuckConfig.formatLuck(tonumber(luck.additive))}`)
 		end
 		local stacking = if type(LuckConfig.stacking) == "table" then LuckConfig.stacking else {}
@@ -338,184 +318,35 @@ function Hud.new(ctx)
 			local value = tonumber(luck[factor])
 			if name and value and value > 1 then
 				if factor == "server" then
-					name = if luck.serverSource == "afterglow" then BoostInfo.text("afterglowLabel") else BoostInfo.text("serverLuckLabel")
+					name = if luck.serverSource == "afterglow"
+						then BoostInfo.text("afterglowLabel")
+						else BoostInfo.text("serverLuckLabel")
 				elseif factor == "playtimeBoost" then
 					name = BoostInfo.text("luckBoostLabel")
 				end
 				table.insert(lines, `{name}: {BoostInfo.mult(value)}`)
 			end
 		end
+		local streakCount = tonumber(luck.streakCount) or 0
+		if streakCount > 0 then
+			table.insert(lines, `Serie: {streakCount} Siege in Folge`)
+		end
+		local rebirths = localPlayer:GetAttribute("Rebirths")
+		if type(rebirths) == "number" and rebirths > 0 then
+			local factor = localPlayer:GetAttribute("RebirthFactor")
+			if type(factor) ~= "number" then
+				factor = RebirthConfig.getLuckFactor(rebirths)
+			end
+			table.insert(lines, `Rebirths: {LuckConfig.formatInteger(rebirths)} ({factorText(factor)})`)
+		end
 		if BoostInfo.capped() then
 			table.insert(lines, BoostInfo.cappedText())
 		end
 		return table.concat(lines, "\n")
 	end
-	Kit.tooltip(luckPill.frame, luckTooltip)
-	Kit.tooltip(slotsPill.frame, "Belegte / alle Plätze im Inventar")
-	Kit.tooltip(potionPill.frame, "Restzeit des Glückstranks")
-	Kit.tooltip(rebirthPill.frame, "Deine Rebirths und der Rebirth-Faktor (multipliziert dein Glück). Tippen öffnet das Rebirth-Fenster.")
-
-	--- Grosse Zahl kurz: bis 999'999 ganz ("12'345"), darüber "1,23 Mio." (Config/Luck.formatLarge).
-	local function shortNumber(value: number): string
-		return Kit.fmt.large(math.max(0, value))
-	end
-
-	local function refreshCurrency()
-		local amount = State.getCurrency()
-		currencyPill.setText(shortNumber(amount))
-	end
-
-	-- Münzen-Wirtschaft 08.12.2026: Stand aus State "coins" (Remote Inventory.Coins und Inventar-Schnappschuss,
-	-- State.getCoins). Fehlt er oder ist er keine Zahl, steht 0 da (nichts darf abstürzen).
-	local function refreshCoins()
-		local ok, value = pcall(State.getCoins)
-		if not ok then
-			ok, value = pcall(State.get, "coins")
-		end
-		local amount = if ok and type(value) == "number" and value == value then value else 0
-		coinsPill.setText(shortNumber(amount))
-	end
-
-	--- Schwebende Zahl "+N" / "-N" über dem Münzen-Stand, steigt auf und verblasst (State "coinsDelta").
-	local function floatCoins(payload)
-		if type(payload) ~= "table" then
-			return
-		end
-		local delta = tonumber(payload.delta)
-		if delta == nil or delta ~= delta or delta == 0 or SETTINGS.coinFloatSkipReasons[tostring(payload.reason)] then
-			return
-		end
-		local label = Kit.new("TextLabel", {
-			Name = "CoinFloat",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(0, 24),
-			AutomaticSize = Enum.AutomaticSize.X,
-			Text = (if delta > 0 then "+" else "-") .. Kit.fmt.large(math.abs(delta)),
-			Font = Theme.font.title,
-			TextSize = Theme.textSize.large,
-			TextColor3 = if delta > 0 then Theme.colors.success else Theme.colors.danger,
-			ZIndex = 6,
-			textStroke = { color = Theme.colors.outline, thickness = 2 },
-		}, coinsPill.frame)
-		local info = TweenInfo.new(SETTINGS.coinFloatSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		TweenService:Create(label, info, {
-			Position = UDim2.new(0.5, 0, 0.5, -SETTINGS.coinFloatRise),
-			TextTransparency = 1,
-		}):Play()
-		local stroke = label:FindFirstChildOfClass("UIStroke")
-		if stroke then
-			TweenService:Create(stroke, info, { Transparency = 1 }):Play()
-		end
-		task.delay(SETTINGS.coinFloatSeconds + 0.05, function()
-			label:Destroy()
-		end)
-	end
-
-	local function refreshPetRate()
-		local rate, paused = petRate()
-		rateBadge.Visible = rate > 0
-		rateBadge.Text = `+{Kit.fmt.large(rate)}/s`
-		rateBadge.BackgroundColor3 = if paused then Theme.colors.disabled else Theme.colors.success
-		rateBadge.TextColor3 = if paused then Theme.colors.disabledText else Theme.colors.text
-	end
-
-	local function refreshSlots()
-		local inventory = State.get("inventory")
-		if type(inventory) ~= "table" then
-			return
-		end
-		slotsPill.setText(`{inventory.used or 0}/{inventory.slots or 0}`)
-		slotsPill.setTextColor(if inventory.full then Theme.colors.danger else Theme.colors.text)
-		slotsPill.setColor(if inventory.full then Theme.colors.danger else Theme.colors.info)
-		handle.setBadge("Inventory", if inventory.full then "!" else nil)
-	end
-
-	local function potionInfo()
-		local luck = State.get("luck")
-		if type(luck) == "table" and luck.potionActive and luck.potionExpiresAt then
-			return true, luck.potionExpiresAt
-		end
-		local status = State.get("monetization")
-		local potion = if type(status) == "table" then status.luckPotion else nil
-		if type(potion) == "table" and potion.active and potion.expiresAt then
-			return true, potion.expiresAt
-		end
-		return false, nil
-	end
-
-	local function refreshPotion()
-		potionToken += 1
-		local token = potionToken
-		local active, expiresAt = potionInfo()
-		if not active or Util.secondsUntil(expiresAt) <= 0 then
-			potionPill.frame.Visible = false
-			return
-		end
-		potionPill.frame.Visible = true
-		task.spawn(function()
-			while alive and token == potionToken do
-				local remaining = Util.secondsUntil(expiresAt)
-				if remaining <= 0 then
-					potionPill.frame.Visible = false
-					return
-				end
-				potionPill.setText(Kit.fmt.duration(remaining))
-				task.wait(1)
-			end
-		end)
-	end
-
-	--- Rebirth-Faktor kurz für die Marke. mega fast-paced 08.12.2026: F = 1,25^r wächst schnell (×1,95 nach 3, ×9,31
-	--- nach 10, über ×1'000 ab 31 Rebirths): bis ×999 wie überall ("×1,95"), darüber "×70'065" bzw. "×4,91 Mrd.",
-	--- ganz gross wissenschaftlich, damit die Marke nicht überläuft.
-	local function factorText(factor: number): string
-		if factor < 1000 then
-			return LuckConfig.formatMultiplier(factor)
-		end
-		if factor >= 1e15 then
-			return "×" .. (string.gsub(string.format("%.1e", factor), "%.", ",", 1))
-		end
-		return "×" .. LuckConfig.formatLarge(factor)
-	end
-
-	local readyShown = false
-
-	local function refreshRebirth()
-		local count = localPlayer:GetAttribute("Rebirths")
-		if type(count) ~= "number" or count < 1 then
-			rebirthPill.frame.Visible = false
-			return
-		end
-		-- Handy: solange "Rebirth bereit!" leuchtet, ersetzt er diese Marke (Platz in der oberen Leiste)
-		if compact and SETTINGS.readyHidesRebirthPillCompact and readyShown then
-			rebirthPill.frame.Visible = false
-			return
-		end
-		local factor = localPlayer:GetAttribute("RebirthFactor")
-		if type(factor) ~= "number" then
-			factor = RebirthConfig.getLuckFactor(count)
-		end
-		-- UI-Stil-Runde 08.12.2026: kurz "2 · ×2" (das Wort "Rebirth" zeigt das ♻️-Symbol; RebirthConfig.texts.hudLabel
-		-- steht im Tooltip-Text oben).
-		rebirthPill.setText(`{LuckConfig.formatInteger(count)} · {factorText(factor)}`)
-		rebirthPill.frame.Visible = true
-	end
-
-	local function refreshLuck()
-		local luck = State.get("luck")
-		if type(luck) == "table" then
-			local text = luck.totalText
-			if text == nil and luck.total ~= nil then
-				text = Kit.fmt.luck(luck.total)
-			end
-			luckPill.setText(text or "–")
-		end
-		refreshPotion()
-	end
 
 	---------------------------------------------------------------------------
-	-- Auswahlfeld (Portale, Menü "Mehr")
+	-- Auswahlfeld "Mehr"
 	---------------------------------------------------------------------------
 	local function closePopup()
 		popupKind = nil
@@ -531,320 +362,689 @@ function Hud.new(ctx)
 		if popup ~= nil then
 			return
 		end
-		catcher = Kit.new("TextButton", {
+		local c: TextButton = UIKit.new("TextButton", {
 			Name = "PopupCatcher",
-			Size = UDim2.fromScale(1, 1),
 			Text = "",
+			AutoButtonColor = false,
+			Size = UDim2.fromScale(1, 1),
 			Visible = false,
-			ZIndex = 1,
-			Active = true,
-		}, layer)
-		catcher.Activated:Connect(closePopup)
-		popup = Kit.new("Frame", {
+			ZIndex = 40,
+			textStroke = false,
+		}, holder)
+		c:SetAttribute("AutoClickSound", false)
+		c.Activated:Connect(closePopup)
+		catcher = c
+		popup = UIKit.new("Frame", {
 			Name = "Popup",
-			AnchorPoint = Vector2.new(0.5, 1),
 			Size = UDim2.fromOffset(SETTINGS.popupWidth, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
-			BackgroundColor3 = Theme.colors.window,
+			BackgroundColor3 = C.white,
 			BackgroundTransparency = 0,
 			Visible = false,
-			ZIndex = 3,
-			corner = Theme.corner.m,
-			stroke = { color = Theme.colors.outline, thickness = Theme.strokeWidth.button },
-			gradient = Theme.gradients.panel,
-			pad = 8,
-			list = { dir = "V", gap = 6 },
-		}, layer)
+			ZIndex = 41,
+			corner = Theme.corner.panel,
+			stroke = { color = C.outline, thickness = Theme.stroke.panel },
+			gradient = { top = C.panelTop, bottom = C.panelBottom },
+			pad = 10,
+			list = { dir = "V", gap = 8, ha = "Center" },
+		}, holder)
 	end
 
-	--- Zeigt das Auswahlfeld am Knopf `anchor`: "menu" rechts neben dem Knopf links (Mehr), sonst über dem Knopf.
-	local function openPopup(kind: string, anchor, entries, onPick)
+	--- Zeigt das Auswahlfeld rechts neben dem Knopf `anchor` (vertikal im Bild gehalten).
+	local function openPopup(kind: string, anchor: GuiObject, entries, onPick)
 		ensurePopup()
-		if popupKind == kind and popup.Visible then
+		local frame = popup :: Frame
+		if popupKind == kind and frame.Visible then
 			closePopup()
 			return
 		end
-		Kit.clear(popup)
-		table.clear(popupBadges)
+		UIKit.clear(frame)
+		table.clear(popupBadgeViews)
 		for index, entry in entries do
-			local button = Kit.button({
-				parent = popup,
+			local button = UIKit.button({
+				parent = frame,
+				name = "Entry_" .. entry.id,
 				text = entry.text,
 				icon = entry.icon,
-				style = entry.style or "secondary",
-				size = UDim2.new(1, 0, 0, SETTINGS.popupButtonHeight),
+				color = "info",
+				size = Vector2.new(SETTINGS.popupWidth - 20, SETTINGS.popupButtonHeight),
 				layoutOrder = index,
-				zIndex = 4,
-				textSize = Theme.textSize.body,
+				textSize = Theme.textSize.body + 1,
 				onClick = function()
 					closePopup()
 					onPick(entry)
 				end,
 			})
-			local badge = addBadge(button)
-			badge.ZIndex = 6
-			popupBadges[entry.id] = badge
-			applyBadge(badge, badges[entry.id])
+			local badge = makeBadge(button.button)
+			popupBadgeViews[entry.id] = badge
+			badge.set(badges[entry.id])
 		end
-		-- Position: am Knopf, innerhalb des Bildschirms
 		-- STUDIO-TEST: AbsolutePosition/UIScale-Umrechnung auf Handy und PC prüfen (Feld muss am Knopf stehen).
-		local scale = Kit.getScale()
-		local rel = (anchor.AbsolutePosition - layer.AbsolutePosition) / scale
+		local scale = math.max(UIKit.getScale(), 0.01)
+		local rel = (anchor.AbsolutePosition - holder.AbsolutePosition) / scale
 		local size = anchor.AbsoluteSize / scale
-		local viewport = Kit.getViewport()
-		if kind == "menu" then
-			-- rechts neben dem Knopf "Mehr" (Leiste links), vertikal im Bild gehalten (Höhe geschätzt)
-			local halfHeight = (#entries * (SETTINGS.popupButtonHeight + 6) + 16) / 2
-			local y = math.clamp(rel.Y + size.Y / 2, halfHeight + 6, math.max(halfHeight + 6, viewport.Y - halfHeight - 6))
-			popup.AnchorPoint = Vector2.new(0, 0.5)
-			popup.Position = UDim2.fromOffset(rel.X + size.X + 14, y)
-		else
-			local half = SETTINGS.popupWidth / 2 + 6
-			local x = math.clamp(rel.X + size.X / 2, half, math.max(half, viewport.X - half))
-			popup.AnchorPoint = Vector2.new(0.5, 1)
-			popup.Position = UDim2.fromOffset(x, rel.Y - 10)
-		end
+		local viewport = UIKit.getViewport()
+		local halfHeight = (#entries * (SETTINGS.popupButtonHeight + 8) + 12) / 2
+		local y = math.clamp(rel.Y + size.Y / 2, halfHeight + 6, math.max(halfHeight + 6, viewport.Y - halfHeight - 6))
+		frame.AnchorPoint = Vector2.new(0, 0.5)
+		frame.Position = UDim2.fromOffset(rel.X + size.X + 14, y)
 		popupKind = kind
-		catcher.Visible = true
-		popup.Visible = true
+		if catcher then
+			catcher.Visible = true
+		end
+		frame.Visible = true
+		-- nur Federsprung (Fx.open würde Blur zählen; das Feld schliesst ohne Fx.close)
+		UIKit.fx.pop(frame, 0.85)
+		UIKit.sound("open")
 	end
 
 	---------------------------------------------------------------------------
-	-- Knopf-Aktionen (links und unten)
+	-- Aktionen
 	---------------------------------------------------------------------------
-	local function onBarAction(button, anchor)
-		if button.window then
-			ctx.open(button.window)
-		elseif button.action == "eggs" or button.action == "draw" then
-			-- Eier statt Packs 09.12.2026: Eier-Reiter des Shops im aktuellen Zeitalter (kein Portal-Auswahlfeld mehr)
-			if not ctx.open("Shop", { tab = "packs", age = WorldLock.currentAge() }) then
-				Kit.toast("Der Shop ist gerade nicht verfügbar.", "warning")
-			end
-		elseif button.action == "battle" then
-			ctx.closeAll()
-			if not ctx.callController("BattleUIController", "open") then
-				Kit.toast("Das Kampf-Fenster ist noch nicht verfügbar.", "warning")
-			end
-		elseif button.action == "menu" then
+	local function openPlaytime()
+		ctx.closeAll()
+		if not ctx.callController("PlaytimeController", "toggle") then
+			toast("Die Spielzeit-Belohnungen sind gerade nicht verfügbar.", "warning")
+		end
+	end
+
+	local function openBattle()
+		ctx.closeAll()
+		ctx.callController("PlaytimeController", "close")
+		if not ctx.callController("BattleUIController", "open") then
+			toast("Das Kampf-Fenster ist noch nicht verfügbar.", "warning")
+		end
+	end
+
+	local function onSideAction(def, anchor: GuiObject)
+		if def.window then
+			ctx.callController("PlaytimeController", "close")
+			ctx.open(def.window)
+		elseif def.action == "playtime" then
+			openPlaytime()
+		elseif def.action == "menu" then
 			openPopup("menu", anchor, MENU_ENTRIES, function(entry)
+				ctx.callController("PlaytimeController", "close")
 				ctx.open(entry.id)
 			end)
 		end
 	end
 
 	---------------------------------------------------------------------------
-	-- Leiste links: runde Menü-Knöpfe (2 Spalten, mittig vertikal)
+	-- Aufbau (je Art: PC oder Touch, normal oder kompakt)
 	---------------------------------------------------------------------------
-	local sideSize = if compact then SETTINGS.sideButtonCompact else SETTINGS.sideButton
-	local sideRows = math.ceil(#SIDE_BUTTONS / SETTINGS.sideColumns)
-	local sideBar = Kit.new("Frame", {
-		Name = "SideBar",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, SETTINGS.sideLeft, 0.5, 0),
-		Size = UDim2.fromOffset(
-			SETTINGS.sideColumns * sideSize + (SETTINGS.sideColumns - 1) * SETTINGS.sideGap,
-			sideRows * sideSize + (sideRows - 1) * SETTINGS.sideGap
-		),
-		ZIndex = 2,
-		grid = { cell = Vector2.new(sideSize, sideSize), gap = SETTINGS.sideGap },
-	}, layer)
-
-	for index, def in SIDE_BUTTONS do
-		local entry
-		entry = Kit.iconButton({
-			parent = sideBar,
-			name = "Side_" .. def.id,
-			icon = def.icon,
-			text = def.text,
-			color = Theme.colors[def.color] or Theme.colors.info,
-			size = sideSize,
-			layoutOrder = index,
-			zIndex = 2,
-			onClick = function()
-				onBarAction(def, entry.frame)
-			end,
-		})
-		barButtons[def.id] = entry.frame
-		barBadges[def.id] = entry.badge
-		local hint = if def.window then keyHint(def.window) elseif def.action == "menu" then keyHint("Menu") else nil
-		Kit.tooltip(entry.frame, if hint then `{def.text} ({hint})` else def.text)
-	end
-
-	---------------------------------------------------------------------------
-	-- Unten Mitte: "Rebirth bereit!" (nur wenn möglich) über [Ziehen] [Kampf]
-	---------------------------------------------------------------------------
-	local bottomArea = Kit.new("Frame", {
-		Name = "BottomArea",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -SETTINGS.bottomMargin),
-		Size = UDim2.fromOffset(0, 0),
-		AutomaticSize = Enum.AutomaticSize.XY,
-		ZIndex = 2,
-		list = { dir = "V", gap = 12, ha = "Center", va = "Bottom" },
-	}, layer)
-
-	-- mega fast-paced 08.12.2026: "Rebirth bereit!" – leuchtender Knopf, nur solange das Spieler-Attribut RebirthReady
-	-- true ist (RebirthService: alle Bedingungen erfüllt; Kampf/Handel/Ziehung sperren erst beim Druck). Tippen öffnet
-	-- das Rebirth-Fenster (wie die Rebirth-Marke).
-	-- UI-Stil-Runde 08.12.2026: liegt jetzt über den grossen Knöpfen unten (Theme.colors.rebirth), pulsiert (Kit.pulse,
-	-- UIScale, ändert die Lage der anderen Knöpfe nicht) und hat Glanz am Rand (Kit.shine).
-	-- STUDIO-TEST: Leuchten gut sichtbar, aber nicht störend? Nichts springt beim Pulsieren?
-	local readyColor: Color3 = Theme.colors.rebirth or Theme.colors.accent
-	local readyButton = Kit.new("TextButton", {
-		Name = "RebirthReady",
-		Size = UDim2.fromOffset(
-			if compact then SETTINGS.readyWidthCompact else SETTINGS.readyWidth,
-			if compact then SETTINGS.readyHeightCompact else SETTINGS.readyHeight
-		),
-		LayoutOrder = 1,
-		BackgroundColor3 = readyColor,
-		BackgroundTransparency = 0,
-		AutoButtonColor = false,
-		Text = `{Theme.emoji("rebirth")} {RebirthConfig.texts.hudReadyLabel}`,
-		Font = Theme.font.title,
-		TextSize = if compact then Theme.textSize.large else Theme.textSize.header,
-		TextColor3 = Theme.colors.text,
-		Visible = false,
-		ZIndex = 2,
-		corner = Theme.corner.round,
-		stroke = { color = Theme.colors.outline, thickness = SETTINGS.readyStrokeThin },
-		gradient = Theme.gradients.button,
-		onClick = function()
-			ctx.open("Rebirth")
-		end,
-	}, bottomArea)
-	Kit.bounce(readyButton)
-	Kit.tooltip(readyButton, "Alle Bedingungen für den Rebirth sind erfüllt. Tippen öffnet das Rebirth-Fenster.")
-	local readyStroke: UIStroke? = nil
-	for _, child in readyButton:GetChildren() do
-		if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
-			readyStroke = child
-			break
+	local function metrics()
+		local compact = UIKit.isCompact()
+		local touch = UIKit.isTouch()
+		local function pick(normal: number, small: number): number
+			return if compact then small else normal
 		end
+		return {
+			compact = compact,
+			touch = touch,
+			margin = SETTINGS.margin,
+			button = pick(SETTINGS.sideButton, SETTINGS.sideButtonCompact),
+			cols = if touch then SETTINGS.sideColumnsTouch else SETTINGS.sideColumns,
+			gapX = pick(SETTINGS.sideGapX, SETTINGS.sideGapXCompact),
+			gapY = pick(SETTINGS.sideGapY, SETTINGS.sideGapYCompact),
+			currencyW = pick(SETTINGS.currencyWidth, SETTINGS.currencyWidthCompact),
+			currencyH = pick(SETTINGS.currencyHeight, SETTINGS.currencyHeightCompact),
+			luckW = pick(SETTINGS.luckWidth, SETTINGS.luckWidthCompact),
+			luckH = pick(SETTINGS.luckHeight, SETTINGS.luckHeightCompact),
+			fightW = pick(SETTINGS.fightWidth, SETTINGS.fightWidthCompact),
+			fightH = pick(SETTINGS.fightHeight, SETTINGS.fightHeightCompact),
+			progressW = pick(SETTINGS.progressWidth, SETTINGS.progressWidthCompact),
+			progressH = pick(SETTINGS.progressHeight, SETTINGS.progressHeightCompact),
+			readyW = pick(SETTINGS.readyWidth, SETTINGS.readyWidthCompact),
+			readyH = pick(SETTINGS.readyHeight, SETTINGS.readyHeightCompact),
+		}
 	end
-	local readyTween: Tween? = nil
-	local stopReadyPulse: (() -> ())? = nil
-	local stopReadyShine: (() -> ())? = nil
 
-	-- Eier statt Packs 09.12.2026: Fortschritt im Zeitalter ("⚔️ Kreide · Trainer 2/3", UI/WorldLock.luau) über den
-	-- grossen Knöpfen. Ersetzt die alte Anzeige von Welt/Etappe und Glücks-Schwellen. Tippen: Trainer-Liste.
-	-- STUDIO-TEST: Lesbar über den Knöpfen, auch mit "Rebirth bereit!" darüber (Handy quer)?
-	local progressButton = Kit.new("TextButton", {
-		Name = "AgeProgress",
-		Size = UDim2.fromOffset(if compact then SETTINGS.progressWidthCompact else SETTINGS.progressWidth, if compact then 26 else 30),
-		LayoutOrder = 2,
-		BackgroundColor3 = Theme.colors.panelDark,
-		BackgroundTransparency = 0.15,
-		AutoButtonColor = false,
-		Text = "",
-		Font = Theme.font.title,
-		TextSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
-		TextColor3 = Theme.colors.text,
-		ZIndex = 2,
-		corner = Theme.corner.round,
-		stroke = { color = Theme.colors.outline, thickness = 2 },
-		textStroke = { color = Theme.colors.outline, thickness = 1.5 },
-		onClick = function()
-			if not ctx.callController("BattleUIController", "openTrainer", WorldLock.currentAge()) then
-				Kit.toast("Die Trainer-Liste ist gerade nicht verfügbar.", "warning")
+	local function buildLuck(parent: Instance, m, anchor: Vector2, position: UDim2)
+		local h = m.luckH
+		local frame: Frame = UIKit.new("Frame", {
+			Name = "Luck",
+			AnchorPoint = anchor,
+			Position = position,
+			Size = UDim2.fromOffset(m.luckW, h),
+			BackgroundColor3 = C.white,
+			BackgroundTransparency = 0,
+			ZIndex = 2,
+			corner = Theme.corner.round,
+			stroke = { color = C.outline, thickness = Theme.stroke.button },
+			gradient = { top = C.panelTop, bottom = C.field },
+		}, parent)
+		UIKit.icon("luck", math.floor(h * 1.25), frame, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0, h * 0.3, 0.5, 0),
+			Rotation = -10,
+			ZIndex = 4,
+		})
+		local value: TextLabel = UIKit.text({
+			Name = "Value",
+			text = "–",
+			font = "title",
+			size = math.floor(h * 0.58),
+			align = "Left",
+			color = C.luck,
+			Position = UDim2.fromOffset(h * 0.95, -math.floor(h * 0.1)),
+			Size = UDim2.new(1, -h * 0.95 - h * 1.25, 1, 0),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 4,
+		}, frame)
+		UIKit.text({
+			Name = "Caption",
+			text = "Glück",
+			font = "text",
+			size = Theme.textSize.tiny,
+			align = "Left",
+			Position = UDim2.new(0, h * 0.97, 1, -math.floor(h * 0.3)),
+			Size = UDim2.fromOffset(60, 12),
+			ZIndex = 4,
+		}, frame)
+		local streak: Frame = UIKit.new("Frame", {
+			Name = "Streak",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -8, 0.5, 2),
+			Size = UDim2.fromOffset(math.floor(h * 1.15), math.floor(h * 0.6)),
+			BackgroundColor3 = C.white,
+			BackgroundTransparency = 0,
+			ZIndex = 4,
+			corner = Theme.corner.round,
+			stroke = { color = C.outline, thickness = 2 },
+		}, frame)
+		local streakGradient = Instance.new("UIGradient")
+		streakGradient.Rotation = 90
+		streakGradient.Color = Theme.sequence(Theme.buttons.inactive)
+		streakGradient.Parent = streak
+		local streakText: TextLabel = UIKit.text({
+			Name = "Text",
+			text = "×1",
+			font = "number",
+			size = math.floor(h * 0.36),
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 5,
+		}, streak)
+		UIKit.text({
+			Name = "Tag",
+			text = "SERIE",
+			font = "title",
+			size = math.max(9, math.floor(h * 0.2)),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 0, -1),
+			Size = UDim2.fromOffset(0, 12),
+			AutomaticSize = Enum.AutomaticSize.X,
+			ZIndex = 6,
+		}, streak)
+		clickable(frame, function()
+			ctx.callController("PlaytimeController", "close")
+			ctx.open("Shop", { tab = "luck" })
+		end)
+		tooltip(frame, luckTooltip)
+		return { frame = frame, value = value, streak = streakGradient, streakText = streakText }
+	end
+
+	local function buildCurrency(parent: Instance, m, name: string, icon: string, anchor: Vector2, position: UDim2)
+		local widget = UIKit.currency({
+			parent = parent,
+			name = name,
+			icon = icon,
+			value = 0,
+			size = Vector2.new(m.currencyW, m.currencyH),
+			anchor = anchor,
+			position = position,
+		})
+		widget.frame.ZIndex = 2
+		return widget
+	end
+
+	local function build()
+		local m = metrics()
+		local margin = m.margin
+		local n = #SIDE_BUTTONS
+		local rows = math.ceil(n / m.cols)
+		local gridW = m.cols * m.button + (m.cols - 1) * m.gapX
+		local gridH = rows * m.button + (rows - 1) * m.gapY
+
+		local container: Frame = UIKit.new("Frame", { Name = "Layout", Size = UDim2.fromScale(1, 1) }, holder)
+		local made: any = { container = container, metrics = m, side = {} }
+
+		-- Glück und Währungen
+		local currencyOverhang = m.currencyH * 0.25
+		local luckOverhang = m.luckH * 0.33
+		if m.touch then
+			-- Touch: eine Reihe oben links (unten links bleibt für den Joystick frei)
+			made.luck = buildLuck(container, m, Vector2.new(0, 0), UDim2.fromOffset(margin + luckOverhang, margin))
+			local x = margin + luckOverhang + m.luckW + 12 + currencyOverhang
+			local y = margin + m.luckH / 2
+			made.coins = buildCurrency(container, m, "Coins", "coins", Vector2.new(0, 0.5), UDim2.fromOffset(x, y))
+			x += m.currencyW + 12 + currencyOverhang
+			made.fossils = buildCurrency(container, m, "Fossils", "currency", Vector2.new(0, 0.5), UDim2.fromOffset(x, y))
+		else
+			-- PC: unten links, Glück über Münzen + Fossilien (Prompt)
+			made.coins = buildCurrency(
+				container,
+				m,
+				"Coins",
+				"coins",
+				Vector2.new(0, 1),
+				UDim2.new(0, margin + currencyOverhang, 1, -margin)
+			)
+			made.fossils = buildCurrency(
+				container,
+				m,
+				"Fossils",
+				"currency",
+				Vector2.new(0, 1),
+				UDim2.new(0, margin + 2 * currencyOverhang + m.currencyW + 12, 1, -margin)
+			)
+			made.luck = buildLuck(
+				container,
+				m,
+				Vector2.new(0, 1),
+				UDim2.new(0, margin + luckOverhang, 1, -(margin + m.currencyH + 12))
+			)
+		end
+		clickable(made.fossils.frame, function()
+			ctx.callController("PlaytimeController", "close")
+			ctx.open("Shop", { tab = "currency" })
+		end)
+		tooltip(made.fossils.frame, function()
+			local _, name = State.getCurrency()
+			return `{name}: deine Zweitwährung. Tippen öffnet den Store.`
+		end)
+		tooltip(made.coins.frame, function()
+			local rate, paused = petRate()
+			if rate <= 0 then
+				return "Münzen"
 			end
-		end,
-	}, bottomArea)
-	Kit.bounce(progressButton)
-	local function refreshProgress()
-		progressButton.Text = `{Theme.emoji("battle")} {WorldLock.progressText()}`
-	end
-	Kit.tooltip(progressButton, function()
-		local age = WorldLock.currentAge()
-		local nextStep = WorldLock.nextFight(age)
-		if nextStep == nil then
-			return `{age}: alle Trainer und der Boss besiegt. Tippen öffnet die Trainer-Liste.`
+			if paused then
+				return "Münzen · deine Pets pausieren (AFK)"
+			end
+			return `Münzen · deine Pets: +{Theme.abbreviate(rate)} pro Sekunde`
+		end)
+		-- Pets geben Münzen: kleine Marke "+X/s" oben rechts an den Münzen (grau bei AFK, weg bei 0)
+		made.petRate = UIKit.new("Frame", {
+			Name = "PetRate",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, 6, 0, 0),
+			Size = UDim2.fromOffset(0, if m.compact then 18 else 20),
+			AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundColor3 = C.white,
+			BackgroundTransparency = 0,
+			Visible = false,
+			ZIndex = 6,
+			corner = Theme.corner.round,
+			stroke = { color = C.outline, thickness = 2 },
+			pad = { l = 6, r = 6 },
+		}, made.coins.frame)
+		made.petRateText = UIKit.text({
+			Name = "Text",
+			text = "",
+			font = "number",
+			size = if m.compact then 12 else 14,
+			Size = UDim2.new(0, 0, 1, 0),
+			AutomaticSize = Enum.AutomaticSize.X,
+			ZIndex = 7,
+		}, made.petRate)
+		made.petRateGradient = Instance.new("UIGradient")
+		made.petRateGradient.Rotation = 90
+		made.petRateGradient.Color = Theme.sequence(Theme.buttons.confirm)
+		made.petRateGradient.Parent = made.petRate
+
+		-- Menü-Knöpfe
+		local grid: Frame
+		if m.touch then
+			grid = UIKit.new("Frame", {
+				Name = "Menu",
+				Position = UDim2.fromOffset(margin + 2, margin + m.luckH + 12),
+				Size = UDim2.fromOffset(gridW, gridH),
+				ZIndex = 2,
+			}, container)
+		else
+			grid = UIKit.new("Frame", {
+				Name = "Menu",
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, margin + 4, 0.5, -24),
+				Size = UDim2.fromOffset(gridW, gridH),
+				ZIndex = 2,
+			}, container)
 		end
-		return `Nächster Kampf: {WorldLock.fightLabel(age, nextStep, true)}. Trainer öffnen neue Eier, der Boss das nächste Zeitalter.`
-	end)
+		for index, def in SIDE_BUTTONS do
+			local col = (index - 1) % m.cols
+			local row = (index - 1) // m.cols
+			local entry
+			entry = UIKit.roundButton({
+				parent = grid,
+				name = "Side_" .. def.id,
+				icon = def.icon,
+				label = def.label,
+				color = pairOf(def.color),
+				size = m.button,
+				position = UDim2.fromOffset(col * (m.button + m.gapX), row * (m.button + m.gapY)),
+				zIndex = 2,
+				onClick = function()
+					onSideAction(def, entry.button)
+				end,
+			})
+			local badge = makeBadge(entry.button)
+			made.side[def.id] = { handle = entry, badge = badge, caption = entry.button:FindFirstChild("Caption") }
+			badgeViews[def.id] = badge
+			local hint = if def.window then keyHint(def.window) elseif def.action == "menu" then keyHint("Menu") else nil
+			tooltip(entry.button, if hint then `{def.label} ({hint})` else def.label)
+		end
 
-	local bottomBar = Kit.new("Frame", {
-		Name = "BottomBar",
-		Size = UDim2.fromOffset(0, if compact then SETTINGS.mainHeightCompact else SETTINGS.mainHeight),
-		AutomaticSize = Enum.AutomaticSize.X,
-		LayoutOrder = 3,
-		ZIndex = 2,
-		list = { dir = "H", gap = SETTINGS.mainGap, va = "Center", ha = "Center" },
-	}, bottomArea)
-
-	for index, def in MAIN_BUTTONS do
-		local frame
-		frame = Kit.button({
-			parent = bottomBar,
-			text = def.text,
-			icon = def.icon,
-			style = def.style,
-			width = if compact then SETTINGS.mainWidthCompact else SETTINGS.mainWidth,
-			height = if compact then SETTINGS.mainHeightCompact else SETTINGS.mainHeight,
-			textSize = if compact then Theme.textSize.large else Theme.textSize.header,
-			layoutOrder = index,
+		-- Unten Mitte: KÄMPFEN, darüber Zeitalter-Fortschritt und "Rebirth bereit!"
+		local fight = UIKit.button({
+			parent = container,
+			name = "Fight",
+			text = "KÄMPFEN",
+			icon = "battle",
+			color = "deny",
+			size = Vector2.new(m.fightW, m.fightH),
+			textSize = math.floor(m.fightH * 0.46),
+			anchor = Vector2.new(0.5, 1),
+			position = UDim2.new(0.5, 0, 1, -margin),
 			zIndex = 2,
-			name = "Bar_" .. def.id,
+			onClick = openBattle,
+		})
+		made.fight = fight
+		badgeViews.Battle = makeBadge(fight.button)
+		tooltip(fight.button, "Kampf: Trainer und Boss deines Zeitalters")
+
+		local progressBottom = margin + m.fightH + SETTINGS.bottomGap
+		local progress: TextButton = UIKit.new("TextButton", {
+			Name = "AgeProgress",
+			Text = "",
+			AutoButtonColor = false,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -progressBottom),
+			Size = UDim2.fromOffset(m.progressW, m.progressH),
+			BackgroundColor3 = C.white,
+			BackgroundTransparency = 0,
+			ZIndex = 2,
+			corner = Theme.corner.round,
+			stroke = { color = C.outline, thickness = Theme.stroke.button },
+			gradient = { top = C.panelTop, bottom = C.field },
+			textStroke = false,
+			list = { dir = "H", gap = 6, ha = "Center", va = "Center" },
+			pad = { l = 10, r = 10 },
+		}, container)
+		UIKit.icon("battle", math.floor(m.progressH * 0.8), progress, { LayoutOrder = 1, ZIndex = 3 })
+		made.progressLabel = UIKit.text({
+			Name = "Label",
+			text = "",
+			font = "title",
+			size = math.floor(m.progressH * 0.52),
+			Size = UDim2.new(0, 0, 1, 0),
+			AutomaticSize = Enum.AutomaticSize.X,
+			LayoutOrder = 2,
+			ZIndex = 3,
+		}, progress)
+		UIKit.fx.interactive(progress, progress, nil)
+		progress.Activated:Connect(function()
+			UIKit.sound("click")
+			if not ctx.callController("BattleUIController", "openTrainer", WorldLock.currentAge()) then
+				toast("Die Trainer-Liste ist gerade nicht verfügbar.", "warning")
+			end
+		end)
+		tooltip(progress, function()
+			local age = WorldLock.currentAge()
+			local nextStep = WorldLock.nextFight(age)
+			if nextStep == nil then
+				return `{age}: alle Trainer und der Boss besiegt. Tippen öffnet die Trainer-Liste.`
+			end
+			return `Nächster Kampf: {WorldLock.fightLabel(age, nextStep, true)}. Trainer öffnen neue Eier, der Boss das nächste Zeitalter.`
+		end)
+		made.progress = progress
+
+		local ready = UIKit.button({
+			parent = container,
+			name = "RebirthReady",
+			text = RebirthConfig.texts.hudReadyLabel,
+			icon = "rebirth",
+			color = "amber",
+			size = Vector2.new(m.readyW, m.readyH),
+			textSize = math.floor(m.readyH * 0.44),
+			anchor = Vector2.new(0.5, 1),
+			position = UDim2.new(0.5, 0, 1, -(progressBottom + m.progressH + SETTINGS.bottomGap)),
+			zIndex = 2,
 			onClick = function()
-				onBarAction(def, frame)
+				ctx.callController("PlaytimeController", "close")
+				ctx.open("Rebirth")
 			end,
 		})
-		barButtons[def.id] = frame
-		barBadges[def.id] = addBadge(frame)
+		ready.button.Visible = false
+		made.readyPulse = UIKit.new("UIScale", { Name = "Pulse" }, ready.button)
+		tooltip(ready.button, "Alle Bedingungen für den Rebirth sind erfüllt. Tippen öffnet das Rebirth-Fenster.")
+		made.ready = ready
+		return made
 	end
 
-	--- Leuchten des Knopfs "Rebirth bereit!": Rand pulsiert (Dicke, hell), Glanz läuft am Rand, der Knopf federt.
-	--- Läuft nur, solange er sichtbar ist.
-	local function setReadyGlow(on: boolean)
-		if readyTween then
-			readyTween:Cancel()
-			readyTween = nil
+	---------------------------------------------------------------------------
+	-- Anzeigen
+	---------------------------------------------------------------------------
+	local function refreshCurrency()
+		if ui then
+			local amount = State.getCurrency()
+			ui.fossils.set(amount)
 		end
-		if stopReadyPulse then
-			stopReadyPulse()
-			stopReadyPulse = nil
+	end
+
+	local function refreshCoins()
+		if ui then
+			ui.coins.set(coinsAmount())
 		end
-		if stopReadyShine then
-			stopReadyShine()
-			stopReadyShine = nil
-		end
-		if readyStroke == nil then
+	end
+
+	local function refreshPetRate()
+		if ui == nil then
 			return
 		end
-		readyStroke.Thickness = SETTINGS.readyStrokeThin
-		readyStroke.Transparency = 0
-		readyStroke.Color = if on then Theme.colors.text else Theme.colors.outline
+		local rate, paused = petRate()
+		ui.petRate.Visible = rate > 0
+		ui.petRateText.Text = `+{Theme.abbreviate(rate)}/s`
+		ui.petRateGradient.Color = Theme.sequence(if paused then Theme.buttons.inactive else Theme.buttons.confirm)
+	end
+
+	local function refreshLuck()
+		if ui == nil then
+			return
+		end
+		local luck = State.get("luck")
+		if type(luck) ~= "table" then
+			return
+		end
+		ui.luck.value.Text = luckText(luck)
+		local streak = tonumber(luck.streak) or 1
+		ui.luck.streakText.Text = LuckConfig.formatMultiplier(streak)
+		ui.luck.streak.Color = Theme.sequence(if streak > 1 then Theme.buttons.amber else Theme.buttons.inactive)
+	end
+
+	local function refreshSlots()
+		local inventory = State.get("inventory")
+		if type(inventory) ~= "table" then
+			return
+		end
+		handle.setBadge("Inventory", if inventory.full then "!" else nil)
+	end
+
+	local function refreshProgress()
+		if ui then
+			ui.progressLabel.Text = WorldLock.progressText()
+		end
+	end
+
+	local function setReadyGlow(on: boolean)
+		if readyStop then
+			readyStop()
+			readyStop = nil
+		end
+		if ui == nil then
+			return
+		end
+		ui.readyPulse.Scale = 1
 		if on then
-			local tween = TweenService:Create(
-				readyStroke,
-				TweenInfo.new(SETTINGS.readyPulseSeconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-				{ Thickness = SETTINGS.readyStrokeThick }
-			)
-			tween:Play()
-			readyTween = tween
-			stopReadyShine = Kit.shine(readyStroke, readyColor:Lerp(Theme.colors.text, 0.35))
-			stopReadyPulse = Kit.pulse(readyButton, SETTINGS.readyPulseScale, SETTINGS.readyPulsePeriod)
+			readyStop = UIKit.fx.pulse(ui.readyPulse, "Scale", 1, SETTINGS.readyPulseScale, SETTINGS.readyPulseHalf)
 		end
 	end
 
 	local function refreshReady()
-		local ready = localPlayer:GetAttribute("RebirthReady") == true
-		if ready ~= readyShown then
-			readyShown = ready
-			readyButton.Visible = ready
-			setReadyGlow(ready)
+		local isReady = localPlayer:GetAttribute("RebirthReady") == true
+		readyShown = isReady
+		if ui then
+			ui.ready.button.Visible = isReady
 		end
-		refreshRebirth()
+		setReadyGlow(isReady)
+	end
+
+	--- Spielzeit-Knopf: Countdown / "Abholen" als Beschriftung, Zahl im roten Punkt (PlaytimeController.summary).
+	local function refreshPlaytime()
+		if ui == nil then
+			return
+		end
+		local entry = ui.side.Playtime
+		if entry == nil then
+			return
+		end
+		-- ctx.callController gibt nur "aufgerufen" zurück: Ergebnis direkt vom Controller holen
+		local playtime = ctx.getController("PlaytimeController")
+		local called, summary = false, nil
+		if playtime and type(playtime.summary) == "function" then
+			called, summary = pcall(playtime.summary)
+		end
+		local caption: TextLabel? = entry.caption
+		if not called or type(summary) ~= "table" then
+			if caption then
+				caption.Text = "Belohnung"
+			end
+			return
+		end
+		local count = tonumber(summary.count) or 0
+		handle.setBadge("Playtime", if count > 0 then tostring(count) else nil)
+		if caption then
+			caption.Text = if type(summary.text) == "string" and summary.text ~= "" then summary.text else "Belohnung"
+			caption.TextColor3 = if summary.state == "ready"
+				then C.luck
+				elseif summary.state == "paused" then C.accent
+				else C.text
+		end
+	end
+
+	--- Schwebende Zahl "+N" / "-N" über den Münzen, steigt auf und verblasst (State "coinsDelta").
+	local function floatCoins(payload)
+		if ui == nil or type(payload) ~= "table" then
+			return
+		end
+		local delta = tonumber(payload.delta)
+		if delta == nil or delta ~= delta or delta == 0 or SETTINGS.coinFloatSkipReasons[tostring(payload.reason)] then
+			return
+		end
+		local label: TextLabel = UIKit.text({
+			Name = "CoinFloat",
+			text = (if delta > 0 then "+" else "-") .. Theme.abbreviate(math.abs(delta)),
+			font = "title",
+			size = Theme.textSize.large,
+			color = if delta > 0 then C.check else C.badge,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(0, 26),
+			AutomaticSize = Enum.AutomaticSize.X,
+			ZIndex = 8,
+		}, ui.coins.frame)
+		local info = TweenInfo.new(SETTINGS.coinFloatSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		-- Touch (Münzen oben): Zahl fällt nach unten ins Bild; PC (unten): steigt auf
+		local rise = if ui.metrics.touch then SETTINGS.coinFloatRise else -SETTINGS.coinFloatRise
+		TweenService:Create(label, info, {
+			Position = UDim2.new(0.5, 0, 0.5, rise),
+			TextTransparency = 1,
+		}):Play()
+		local stroke = label:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			TweenService:Create(stroke, info, { Transparency = 1 }):Play()
+		end
+		task.delay(SETTINGS.coinFloatSeconds + 0.05, function()
+			label:Destroy()
+		end)
+	end
+
+	local function refreshAll()
+		refreshCurrency()
+		refreshCoins()
+		refreshPetRate()
+		refreshLuck()
+		refreshSlots()
+		refreshProgress()
+		refreshReady()
+		refreshPlaytime()
+		for id, view in badgeViews do
+			view.set(badges[id])
+		end
+		handle.setBadge("Menu", nil) -- Sammelpunkt neu berechnen
+	end
+
+	--- Baut das HUD (neu), wenn sich die Art (PC/Touch, kompakt) geändert hat.
+	local function rebuildIfNeeded()
+		local key = `{UIKit.isTouch()}:{UIKit.isCompact()}`
+		if key == modeKey and ui ~= nil then
+			return
+		end
+		modeKey = key
+		closePopup()
+		if ui then
+			ui.container:Destroy()
+		end
+		table.clear(badgeViews)
+		ui = build()
+		refreshAll()
+	end
+
+	---------------------------------------------------------------------------
+	-- Sichtbarkeit
+	---------------------------------------------------------------------------
+	--- true, solange ein Fenster des alten Kits offen ist (gleiche DisplayOrder wie das HUD-Band: nie darüber).
+	local function oldWindowOpen(): boolean
+		local ok, open = pcall(function(): boolean
+			for _, layerName in { "windows", "overlay" } do
+				local layer = OldKit.getLayer(layerName)
+				for _, child in layer:GetChildren() do
+					if child:IsA("GuiObject") and child.Visible then
+						return true
+					end
+				end
+			end
+			return false
+		end)
+		return ok and open == true
+	end
+
+	local function applyVisible()
+		local visible = wantVisible and not oldWindowOpen()
+		if holder.Visible ~= visible then
+			holder.Visible = visible
+			if not visible then
+				closePopup()
+			end
+		end
 	end
 
 	---------------------------------------------------------------------------
 	-- Öffentliche Funktionen
 	---------------------------------------------------------------------------
-	--- Roter Punkt an einem Fenster-Knopf (id = Fenster-ID, z. B. "Trade", "SeasonPass"). text = nil entfernt ihn.
+	--- Roter Punkt an einem Knopf (id = Fenster-ID wie "Trade", "SeasonPass", "Inventory", "Playtime", "Battle").
+	--- text = nil entfernt ihn. Fenster im Auswahlfeld "Mehr" zeigen zusätzlich "!" am Knopf "Mehr".
 	function handle.setBadge(id: string, text: string?)
-		badges[id] = text
-		applyBadge(barBadges[id], text)
-		applyBadge(popupBadges[id], text)
+		if id ~= "Menu" then
+			badges[id] = text
+			local view = badgeViews[id]
+			if view then
+				view.set(text)
+			end
+			local popupView = popupBadgeViews[id]
+			if popupView then
+				popupView.set(text)
+			end
+		end
 		local any = false
 		for _, entry in MENU_ENTRIES do
 			if badges[entry.id] then
@@ -852,16 +1052,15 @@ function Hud.new(ctx)
 				break
 			end
 		end
-		applyBadge(barBadges.Menu, if any then "!" else nil)
+		local menuView = badgeViews.Menu
+		if menuView then
+			menuView.set(if any then "!" else nil)
+		end
 	end
 
 	function handle.setVisible(visible: boolean)
-		topBar.Visible = visible
-		sideBar.Visible = visible
-		bottomArea.Visible = visible
-		if not visible then
-			closePopup()
-		end
+		wantVisible = visible ~= false
+		applyVisible()
 	end
 
 	function handle.closePopup()
@@ -871,20 +1070,19 @@ function Hud.new(ctx)
 	function handle.destroy()
 		alive = false
 		setReadyGlow(false)
-		topBar:Destroy()
-		sideBar:Destroy()
-		bottomArea:Destroy()
-		if popup then
-			popup:Destroy()
-		end
-		if catcher then
-			catcher:Destroy()
-		end
+		holder:Destroy()
 	end
 
 	---------------------------------------------------------------------------
 	-- Verdrahtung
 	---------------------------------------------------------------------------
+	rebuildIfNeeded()
+	UIKit.onViewport(function()
+		if alive then
+			rebuildIfNeeded()
+		end
+	end)
+
 	State.on("inventory", function()
 		refreshCurrency()
 		refreshSlots()
@@ -894,19 +1092,8 @@ function Hud.new(ctx)
 	State.on("companions", refreshPetRate)
 	localPlayer:GetAttributeChangedSignal("PetCoinsPerSecond"):Connect(refreshPetRate)
 	State.on("luck", refreshLuck)
-	State.on("monetization", refreshPotion)
-	localPlayer:GetAttributeChangedSignal("Rebirths"):Connect(refreshRebirth)
-	localPlayer:GetAttributeChangedSignal("RebirthFactor"):Connect(refreshRebirth)
 	-- mega fast-paced 08.12.2026: Knopf "Rebirth bereit!" (Attribut RebirthReady, setzt der RebirthService)
 	localPlayer:GetAttributeChangedSignal("RebirthReady"):Connect(refreshReady)
-	refreshCurrency()
-	refreshCoins()
-	refreshPetRate()
-	refreshSlots()
-	refreshLuck()
-	refreshRebirth()
-	refreshReady()
-	refreshProgress()
 	WorldLock.onChanged(refreshProgress)
 
 	-- Kampf: HUD weg, Fenster zu
@@ -923,6 +1110,25 @@ function Hud.new(ctx)
 		updateBattle()
 	end
 
+	-- Takt: Spielzeit-Knopf, Sichtbarkeit (alte Fenster), Glanz am "Rebirth bereit!"
+	task.spawn(function()
+		while alive do
+			task.wait(SETTINGS.tickSeconds)
+			local ok, err = pcall(function()
+				applyVisible()
+				refreshPlaytime()
+				if readyShown and ui and os.clock() - lastReadySweep >= SETTINGS.readySweepEvery then
+					lastReadySweep = os.clock()
+					ui.ready.sweep()
+				end
+			end)
+			if not ok then
+				warn(`[Menü] HUD-Takt: {err}`)
+				task.wait(5)
+			end
+		end
+	end)
+
 	-- Tastenkürzel (PC)
 	local keyToWindow = {}
 	for id, key in SETTINGS.keys do
@@ -932,7 +1138,7 @@ function Hud.new(ctx)
 		if processed or input.UserInputType ~= Enum.UserInputType.Keyboard then
 			return
 		end
-		if UserInputService:GetFocusedTextBox() ~= nil or not topBar.Visible then
+		if UserInputService:GetFocusedTextBox() ~= nil or not holder.Visible then
 			return
 		end
 		local id = keyToWindow[input.KeyCode]
@@ -940,8 +1146,12 @@ function Hud.new(ctx)
 			return
 		end
 		if id == "Menu" then
-			onBarAction({ action = "menu" }, barButtons.Menu)
+			local menu = ui and ui.side.Menu
+			if menu then
+				onSideAction({ action = "menu" }, menu.handle.button)
+			end
 		else
+			ctx.callController("PlaytimeController", "close")
 			ctx.toggle(id)
 		end
 	end)

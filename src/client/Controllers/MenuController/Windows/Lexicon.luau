@@ -1,77 +1,121 @@
 --!nonstrict
 --[[
-	Windows/Lexicon.luau – Dino-Lexikon (Agent 28).
+	Windows/Lexicon.luau – Lexikon (Index) im Stil «Sonniges Urzeittal» (Phase 2 UI, 09.12.2026, Agent REBIRTH).
 
-	Sammelbuch aller Dinos und Hybride mit je 7 Varianten. Nicht gefundene Einträge zeigen nur die
-	Silhouette, "???", die Nummer und das Zeitalter (keine Seltenheit, keine Werte, keine Eltern; docs/systeme/Lexicon.md).
-	Gefundene Einträge zeigen Modell, Name, Seltenheit, Werte, Fakt, Hybrid-Eltern und die gefundenen Varianten.
+	Nach Referenz 07_Index (nur Aufbau übernommen):
+	  - Tafel mit blauer Kopfleiste (Theme.menuFamily.Index = "collect"), Buch-Icon schräg, rechts "47/174 gefunden"
+	    (progress.total.entriesFound / entries vom Server).
+	  - Rechts NEBEN der Tafel eine senkrechte Reiter-Spalte (Kit.tabs vertical): je Seltenheit ein Reiter in ihrer
+	    Farbe (nur Seltenheiten, die im Katalog vorkommen: Gewöhnlich, Selten, Episch, Legendär, Mythisch, Secret)
+	    und "Hybride". PC: Fortschritt "12/28" klein im Reiter.
+	  - Oben im Inhalt ein Balken in der Reiterfarbe ("Episch: 12/28 gefunden"), darunter das Raster (Kit.grid,
+	    Kit.card wiederverwendet). Gefunden: Bild + Name mit weissen Strahlen dahinter. Nicht gefunden: dunkle
+	    Silhouette mit "?", Name "???", Strahlen.
+	  - Klick auf eine Karte: Detail-Tafel (UIStyle/Screens/Rebirth/LexiconDetail.luau, Band "dialogs").
+	Hinweis zur Geheimhaltung: Die Reiter verraten die Seltenheit auch nicht gefundener Einträge (Wunsch des
+	Neubau-Prompts "Tabs je Seltenheit"). Name, Werte, Eltern und Fakt bleiben verborgen (docs/systeme/Lexicon.md).
 
-	Remotes: Lexicon.GetCatalog (einmal), Lexicon.GetCollection (Masken als buffer, 1 Byte je Eintrag), Lexicon.NewEntry.
-	Die Nummer (`#001`) ist `index`; die ID des Eintrags wird NIE angezeigt (nur für die Silhouette gebraucht).
-	Öffnen: ctx.open("Lexicon", { category = "Jura"? })
-	UI-Stil-Runde 08.12.2026: Fenster-Symbol, Prozent-Pille oben rechts, Reiter mit Symbol, Detail mit Wert-Chips.
-	Eier statt Packs 09.12.2026 (Katalog-Format 3, LexiconService/Catalog.luau): Arten ohne Ei (`entry.retired`, stehen
-	am Ende des Katalogs; zurzeit keine, Eggs.retiredDinos ist leer) zeigt die Liste nur, wenn sie gefunden sind. Hinweis für
-	nicht entdeckte Einträge nennt die Eier statt der Portale.
+	Daten (nur lesen, der Server entscheidet): Lexicon.GetCatalog (einmal), Lexicon.GetCollection (Masken als buffer,
+	1 Byte je Eintrag), Lexicon.NewEntry (Bits setzen). Seltenheit und Namen aus den geteilten Modulen (Shared.Data,
+	Config.Dinos/Hybrids). Ruheständler (entry.retired) nur, wenn gefunden.
+	Öffnen: ctx.open("Lexicon", { category = "Epic" | "Hybrids" | ... }) (category = Reiter-ID; Zeitalter-IDs von
+	früher werden ignoriert). API: open, close, isOpen.
+	Bild ohne Studio: tools/uiview/neu/screens_rebirth.py (lexikon, lexikon_detail).
 ]]
 
+local UIStyle = script.Parent.Parent.Parent.Parent:WaitForChild("UIStyle")
+local Kit = require(UIStyle:WaitForChild("Kit") :: ModuleScript)
+local Theme = require(UIStyle:WaitForChild("Theme") :: ModuleScript)
+local LexiconDetail =
+	require(UIStyle:WaitForChild("Screens"):WaitForChild("Rebirth"):WaitForChild("LexiconDetail") :: ModuleScript)
+
+-- Offene Werte (virtuelle Pixel, leicht änderbar). "Compact" = Handy quer (Kit.isCompact).
 local SETTINGS = {
-	searchWidth = 180,
+	--- Tafel ohne Reiter. Die Breite wird so begrenzt, dass Tafel + Reiter auf den Bildschirm passen.
+	size = Vector2.new(820, 560),
+	tabSize = Vector2.new(176, 46),
+	tabSizeCompact = Vector2.new(160, 32),
+	--- Karten im Raster: etwas grösser als im Inventar (wie die Referenz), Handy wie das Inventar (Theme).
+	cell = Vector2.new(144, 176),
+	--- Abstand Tafel -> Reiter und Abstand der Reiter unter der Kopfleiste.
+	tabGap = 6,
+	tabTop = 6,
+	--- Fortschritt im Reiter nur am PC (auf dem Handy zu eng, dort steht er im Balken oben).
+	tabProgressCompact = false,
+	progressHeightCompact = 22,
+	hybridTab = { id = "Hybrids", text = "Hybride" },
 	--- Wiederholung, falls der Server die Anfrage wegen Tempolimit mit nil beantwortet (Sekunden).
 	retrySeconds = { 2.5, 5, 10 },
-	detailWidth = 600,
-	detailHeight = 600,
-	variantTileWidth = 74,
+	loadingText = "Lade Lexikon ...",
+	failedText = "Das Lexikon konnte nicht geladen werden. Bitte öffne es später noch einmal.",
+}
+
+--- Farbe des Hybrid-Reiters: aus der Neon-Variante (DNA-Grün), damit keine neue Farbe nötig ist.
+local HYBRID_COLORS = {
+	top = Theme.shade(Theme.variants.Neon.color, 1.1),
+	bottom = Theme.shade(Theme.variants.Neon.color, 0.62),
 }
 
 return function(ctx)
-	local Kit = ctx.Kit
-	local Theme = ctx.Theme
-	local State = ctx.State
 	local Remotes = ctx.Remotes
-	local Util = ctx.Util
-	local CardGrid = ctx.CardGrid
+	local OldKit = ctx.Kit -- Namen (Kit.dinoName) und Meldungen (Toasts)
 	local DinoInfo = ctx.DinoInfo
 	local Data = ctx.Config.Data
 	local HybridsConfig = ctx.Config.Hybrids
-	local VariantsConfig = ctx.Config.Variants
 
-	local compact = Kit.isCompact()
+	local handle = {}
+	local panel = nil
+	local tabs = nil
+	local grid = nil
+	local bar = nil
+	local statusLabel = nil
+	local detail = nil
+	local compact = false
+	local tabSize = SETTINGS.tabSize
 
 	local catalog = nil
 	local masks: { [number]: number } = {}
 	local progress = nil
 	local loading = false
-	local currentCategory = "all"
-	local onlyFound, onlyMissing = false, false
-	local search = ""
-	local grid = nil
-	local tabs = nil
-	local progressBar = nil
-	local progressLabel = nil
-	local detailWindow = nil
-	local detail = nil -- { viewport, nameLabel, ... }
-
-	local tabsHolder = nil
-	local percentPill = nil
-
-	local win = Kit.window({
-		title = "Lexikon",
-		icon = "lexicon",
-		name = "Lexicon",
-		onClose = function()
-			if detailWindow then
-				detailWindow.close()
-			end
-		end,
-	})
-	local handle = {}
+	local failed = false
+	local currentTab: string? = nil
+	local wantedTab: string? = nil
+	local tabOrder: { any } = {} -- { id, text, color }
+	local tabIndices: { [string]: { number } } = {}
 
 	---------------------------------------------------------------------------
-	-- Daten laden und dekodieren
+	-- Daten
 	---------------------------------------------------------------------------
-	local function variantCount(): number
-		return if catalog and catalog.variants then #catalog.variants else 7
+	local function dinoName(id: string): string
+		if OldKit and type(OldKit.dinoName) == "function" then
+			return OldKit.dinoName(id)
+		end
+		return id
+	end
+
+	local function rarityOf(entry): string
+		return Data.getRarity(entry.id) or "Common"
+	end
+
+	local function tabOfEntry(entry): string
+		if entry.kind == "Hybrid" or entry.category == "Hybrids" then
+			return SETTINGS.hybridTab.id
+		end
+		return rarityOf(entry)
+	end
+
+	local function tabColor(id: string): any
+		if id == SETTINGS.hybridTab.id then
+			return HYBRID_COLORS
+		end
+		return id
+	end
+
+	local function tabText(id: string): string
+		if id == SETTINGS.hybridTab.id then
+			return SETTINGS.hybridTab.text
+		end
+		return Theme.rarity(id).name
 	end
 
 	-- STUDIO-TEST: `buffer` über RemoteFunction (laut Roblox unterstützt, hier nie in Studio gelaufen); Tabelle als Ersatz.
@@ -80,11 +124,7 @@ return function(ctx)
 		if typeof(raw) == "buffer" then
 			local length = buffer.len(raw)
 			for index = 1, entryCount do
-				if index - 1 < length then
-					result[index] = buffer.readu8(raw, index - 1)
-				else
-					result[index] = 0
-				end
+				result[index] = if index - 1 < length then buffer.readu8(raw, index - 1) else 0
 			end
 		elseif type(raw) == "table" then
 			for index = 1, entryCount do
@@ -94,28 +134,28 @@ return function(ctx)
 		return result
 	end
 
-	local function entryFound(index: number): boolean
+	local function isFound(index: number): boolean
 		return (masks[index] or 0) ~= 0
 	end
 
-	--- Varianten-Plätze eines Eintrags: Hybride haben nur einen (None), siehe Katalog-Feld `slots`.
-	local function entryVariantCount(index: number): number
-		local entry = catalog and catalog.entries and catalog.entries[index]
-		if entry and entry.slots == 1 then
-			return 1
-		end
-		return variantCount()
+	--- Zählt einen Eintrag mit? Ruheständler nur, wenn gefunden.
+	local function counts(index: number): boolean
+		local entry = catalog.entries[index]
+		return entry.retired ~= true or isFound(index)
 	end
 
-	local function foundVariants(index: number): number
-		local mask = masks[index] or 0
-		local count = 0
-		for k = 1, entryVariantCount(index) do
-			if bit32.btest(mask, bit32.lshift(1, k - 1)) then
-				count += 1
+	--- found, total eines Reiters.
+	local function tabCount(id: string): (number, number)
+		local found, total = 0, 0
+		for _, index in tabIndices[id] or {} do
+			if counts(index) then
+				total += 1
+				if isFound(index) then
+					found += 1
+				end
 			end
 		end
-		return count
+		return found, total
 	end
 
 	local function categoryName(id: string?): string
@@ -129,51 +169,52 @@ return function(ctx)
 		return id or ""
 	end
 
-	local function numberText(index: number): string
-		return string.format("#%03d", index)
+	--- Reiter und Einträge je Reiter aus dem Katalog (einmal).
+	local function indexCatalog()
+		tabIndices = {}
+		for index, entry in catalog.entries do
+			local id = tabOfEntry(entry)
+			tabIndices[id] = tabIndices[id] or {}
+			table.insert(tabIndices[id], index)
+		end
+		tabOrder = {}
+		for _, rarity in Theme.rarityOrder do
+			if tabIndices[rarity] then
+				table.insert(tabOrder, { id = rarity, text = tabText(rarity), color = tabColor(rarity) })
+			end
+		end
+		if tabIndices[SETTINGS.hybridTab.id] then
+			local id = SETTINGS.hybridTab.id
+			table.insert(tabOrder, { id = id, text = tabText(id), color = tabColor(id) })
+		end
 	end
 
 	---------------------------------------------------------------------------
-	-- Liste
+	-- Anzeigen
 	---------------------------------------------------------------------------
-	local function entryRarity(entry): string?
-		return Data.getRarity(entry.id)
+	local function setBarColor(color: any)
+		local fill = bar.frame:FindFirstChild("Fill")
+		local gradient = fill and fill:FindFirstChildOfClass("UIGradient")
+		if gradient then
+			gradient.Color = Theme.sequence(Kit.tabColors(color))
+		end
 	end
 
 	local function buildItems(): { any }
 		local items = {}
-		if catalog == nil then
-			return items
-		end
-		local needle = string.lower(search)
-		for index, entry in catalog.entries do
-			local found = entryFound(index)
-			local pass = currentCategory == "all" or entry.category == currentCategory
-			-- Eier 09.12.2026: Ruheständler (keine Art mehr in einem Ei) nur zeigen, wenn gefunden
-			if pass and entry.retired == true and not found then
-				pass = false
-			end
-			if pass and onlyFound and not found then
-				pass = false
-			end
-			if pass and onlyMissing and found then
-				pass = false
-			end
-			if pass and needle ~= "" then
-				-- Suche nur in Namen gefundener Einträge (nicht gefundene bleiben geheim).
-				if not found or not string.find(string.lower(Kit.dinoName(entry.id)), needle, 1, true) then
-					pass = false
-				end
-			end
-			if pass then
+		for _, index in tabIndices[currentTab or ""] or {} do
+			if counts(index) then
+				local entry = catalog.entries[index]
+				local found = isFound(index)
 				table.insert(items, {
-					uid = `{entry.id}|{if found then "1" else "0"}`,
+					uid = entry.id,
 					dinoId = entry.id,
-					rarity = if found then entryRarity(entry) else nil,
-					variant = "None",
-					level = nil,
-					entry = entry,
+					name = if found then dinoName(entry.id) else nil,
+					rarity = rarityOf(entry),
+					rays = true,
+					silhouette = not found,
 					index = index,
+					entry = entry,
 					found = found,
 				})
 			end
@@ -181,273 +222,125 @@ return function(ctx)
 		return items
 	end
 
-	local function updateProgress()
-		if progressBar == nil then
+	local function refresh()
+		if panel == nil then
 			return
 		end
+		if catalog == nil or tabs == nil then
+			statusLabel.Visible = true
+			statusLabel.Text = if failed then SETTINGS.failedText else SETTINGS.loadingText
+			bar.set(0, 1, "")
+			grid.setItems({})
+			return
+		end
+		statusLabel.Visible = false
+		-- Kopfzeile: gefundene Einträge (Server), sonst selbst gezählt
 		local total = progress and progress.total
-		if total then
-			progressBar.set(math.clamp((total.found or 0) / math.max(total.total or 1, 1), 0, 1), `{Kit.fmt.int(total.found or 0)} / {Kit.fmt.int(total.total or 0)} Varianten`)
-			progressLabel.Text = `{Theme.emoji("lexicon")} {total.entriesFound or 0} / {total.entries or 0} Einträge entdeckt`
-			if percentPill then
-				percentPill.setText(`{tostring(total.percent or 0)} %`)
+		local foundAll, totalAll = 0, 0
+		for _, tab in tabOrder do
+			local f, t = tabCount(tab.id)
+			foundAll += f
+			totalAll += t
+			if not compact or SETTINGS.tabProgressCompact then
+				tabs.setProgress(tab.id, `{f}/{t}`)
 			end
 		end
-	end
-
-	local function refreshList(keepPage: boolean?)
-		if grid then
-			grid.setItems(buildItems(), keepPage)
+		if type(total) == "table" and total.entries then
+			foundAll, totalAll = tonumber(total.entriesFound) or foundAll, tonumber(total.entries) or totalAll
 		end
-		updateProgress()
+		panel.setInfo(`{Kit.integer(foundAll)}/{Kit.integer(totalAll)} gefunden`)
+		-- Balken des Reiters
+		local f, t = tabCount(currentTab or "")
+		setBarColor(tabColor(currentTab or ""))
+		bar.set(f, math.max(t, 1), `{tabText(currentTab or "")}: {f}/{t} gefunden`)
+		grid.setItems(buildItems())
 	end
 
-	---------------------------------------------------------------------------
-	-- Detail
-	---------------------------------------------------------------------------
-	local function ensureDetail()
-		if detailWindow ~= nil then
+	local function buildTabs()
+		if tabs or panel == nil or catalog == nil then
 			return
 		end
-		detailWindow = Kit.window({
-			title = "Eintrag",
-			name = "LexiconDetail",
-			layer = "overlay",
-			width = SETTINGS.detailWidth,
-			height = SETTINGS.detailHeight,
+		indexCatalog()
+		if #tabOrder == 0 then
+			return
+		end
+		currentTab = tabOrder[1].id
+		if wantedTab and tabIndices[wantedTab] then
+			currentTab = wantedTab
+		end
+		local items = {}
+		for _, tab in tabOrder do
+			table.insert(items, {
+				id = tab.id,
+				text = tab.text,
+				color = tab.color,
+				progress = if not compact or SETTINGS.tabProgressCompact then "" else nil,
+			})
+		end
+		local headerH = if compact then Theme.sizes.headerHeightCompact else Theme.sizes.headerHeight
+		tabs = Kit.tabs({
+			parent = panel.holder,
+			items = items,
+			vertical = true,
+			size = tabSize,
+			-- Rahmen ist 12 breiter als ein Reiter; der gewählte Reiter ragt 12 nach links (an die Tafel)
+			position = UDim2.new(1, SETTINGS.tabGap - 12, 0, headerH + SETTINGS.tabTop),
+			selected = currentTab,
+			onSelect = function(id: string)
+				currentTab = id
+				if grid then
+					grid.scrollToTop()
+				end
+				refresh()
+			end,
 		})
-		local scroll = Kit.new("ScrollingFrame", {
-			Name = "DetailScroll",
-			Size = UDim2.fromScale(1, 1),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
-			ScrollingDirection = Enum.ScrollingDirection.Y,
-			pad = { r = 6 },
-			list = { dir = "V", gap = 8 },
-		}, detailWindow.content)
-		local previewFrame = Kit.new("Frame", {
-			Name = "Preview",
-			Size = UDim2.new(1, 0, 0, if compact then 150 else 210),
-			LayoutOrder = 1,
-			BackgroundColor3 = Theme.colors.panelDark,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.m,
-			stroke = { color = Theme.colors.stroke, thickness = Theme.strokeWidth.card },
-			ClipsDescendants = true,
-		}, scroll)
-		local viewport = Kit.dinoViewport({
-			parent = previewFrame,
-			spin = true,
-			priority = true,
-			detail = if Kit.isMobile() then "low" else "full",
-			fit = 0.95,
-		})
-		local info = Kit.new("Frame", {
-			Name = "Info",
-			Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = 2,
-			list = { dir = "V", gap = 6 },
-		}, scroll)
-		detail = { scroll = scroll, viewport = viewport, previewFrame = previewFrame, info = info }
 	end
 
 	local function showDetail(item)
-		ensureDetail()
+		if detail == nil then
+			detail = LexiconDetail.new()
+		end
 		local entry = item.entry
-		local index = item.index
-		local found = item.found
-		local info = detail.info
-		Kit.clear(info)
-		local order = 0
-		local function nextOrder()
-			order += 1
-			return order
-		end
-
-		local previewStroke = detail.previewFrame:FindFirstChildOfClass("UIStroke")
-		if not found then
-			detailWindow.setTitle("Unbekanntes Tier")
-			detail.viewport.setDino(entry.id, "None", true)
-			if previewStroke then
-				previewStroke.Color = Theme.colors.stroke
-			end
-			Kit.label({
-				parent = info,
-				text = "???",
-				textSize = Theme.textSize.title,
-				title = true,
-				align = "Center",
-				layoutOrder = nextOrder(),
-			})
-			Kit.label({
-				parent = info,
-				text = `{numberText(index)}   |   {categoryName(entry.category)}`,
-				color = Theme.colors.textDim,
-				layoutOrder = nextOrder(),
-			})
-			Kit.label({
-				parent = info,
-				text = "Noch nicht entdeckt. Öffne Eier im Shop, erschaffe Hybride im DNA-Labor oder tausche mit anderen Spielern.",
-				color = Theme.colors.textDim,
-				layoutOrder = nextOrder(),
-			})
-			detailWindow.open()
-			return
-		end
-
-		local rarity = entryRarity(entry) or "Common"
-		local name = Kit.dinoName(entry.id)
-		local mask = masks[index] or 0
-		local variants = if catalog.variants then catalog.variants else { "None" }
+		local mask = masks[item.index] or 0
+		local variantIds = if catalog.variants then catalog.variants else { "None" }
 		if entry.slots == 1 then
-			-- Hybrid: nur der eine Platz (Variante None).
-			variants = { variants[1] or "None" }
+			variantIds = { variantIds[1] or "None" } -- Hybrid: nur der eine Platz
 		end
-		local shownVariant = "None"
-		if not bit32.btest(mask, 1) then
-			for k, variantId in variants do
-				if bit32.btest(mask, bit32.lshift(1, k - 1)) then
-					shownVariant = variantId
-					break
+		local variants = {}
+		for k, id in variantIds do
+			table.insert(variants, { id = id, have = bit32.btest(mask, bit32.lshift(1, k - 1)) })
+		end
+		local info: { [string]: any } = {
+			found = item.found,
+			dinoId = entry.id,
+			name = if item.found then dinoName(entry.id) else nil,
+			rarity = rarityOf(entry),
+			number = string.format("#%03d", item.index),
+			category = categoryName(entry.category),
+			variants = variants,
+		}
+		if item.found then
+			local d = DinoInfo.get({ dinoId = entry.id, level = 1, variant = "None", fossilized = false })
+			info.stats = d.stats
+			info.special = d.special
+			info.passive = d.passive
+			info.fact = d.fact
+			local def = HybridsConfig.byId[entry.id]
+			if def and def.parents then
+				local names = {}
+				for _, parentId in def.parents do
+					table.insert(names, dinoName(parentId))
 				end
+				info.parents = names
 			end
 		end
-
-		detailWindow.setTitle(name)
-		detail.viewport.setDino(entry.id, shownVariant, false)
-		if previewStroke then
-			previewStroke.Color = Theme.rarityColor(rarity)
-		end
-		local nameLabel = Kit.label({
-			parent = info,
-			text = name,
-			textSize = Theme.textSize.title,
-			title = true,
-			align = "Center",
-			color = Theme.rarityColor(rarity),
-			outline = { color = Theme.colors.outline },
-			layoutOrder = nextOrder(),
-		})
-		if Theme.isRainbowRarity(rarity) then
-			Kit.rainbow(nameLabel, "TextColor3")
-		end
-		local pills = Kit.new("Frame", {
-			Size = UDim2.new(1, 0, 0, 22),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = nextOrder(),
-			list = { dir = "H", gap = 5, wrap = true, ha = "Center" },
-		}, info)
-		local rarityPill = Kit.pill(pills, Theme.rarityName(rarity), Theme.rarityColor(rarity))
-		if Theme.isRainbowRarity(rarity) then
-			Kit.rainbow(rarityPill, "BackgroundColor3")
-		end
-		Kit.pill(pills, numberText(index), Theme.colors.panelLight, Theme.colors.text)
-		Kit.pill(pills, categoryName(entry.category), Theme.colors.panelLight, Theme.colors.text)
-		if entry.kind == "Hybrid" then
-			Kit.pill(pills, `{Theme.emoji("dna")} Hybrid`, Theme.colors.info)
-		end
-
-		local dinoInfo = DinoInfo.get({ dinoId = entry.id, level = 1, variant = "None", fossilized = false })
-		if dinoInfo.stats then
-			-- Werte als Chips (Symbol + Zahl), wie im Dino-Panel
-			Kit.label({
-				parent = info,
-				text = "Werte auf Lv 1",
-				textSize = Theme.textSize.small,
-				color = Theme.colors.textDim,
-				align = "Center",
-				layoutOrder = nextOrder(),
-			})
-			ctx.DinoPanel.statChips(ctx, info, dinoInfo.stats, nextOrder())
-		end
-		if dinoInfo.special and dinoInfo.special.name then
-			Kit.label({
-				parent = info,
-				text = `{DinoInfo.statIcons.special} {dinoInfo.special.name}: {dinoInfo.special.description or ""}`,
-				textSize = Theme.textSize.small + 1,
-				color = Theme.statColor("special"),
-				layoutOrder = nextOrder(),
-			})
-		end
-		if dinoInfo.passive and dinoInfo.passive.description then
-			Kit.label({
-				parent = info,
-				text = `{Theme.emoji("luck")} Passiv: {dinoInfo.passive.description}`,
-				textSize = Theme.textSize.small + 1,
-				color = Theme.colors.luck,
-				layoutOrder = nextOrder(),
-			})
-		end
-		local hybridDef = HybridsConfig.byId[entry.id]
-		if hybridDef and hybridDef.parents then
-			local names = {}
-			for _, parentId in hybridDef.parents do
-				table.insert(names, Kit.dinoName(parentId))
-			end
-			Kit.label({
-				parent = info,
-				text = `{Theme.emoji("dna")} Entsteht aus: {table.concat(names, " + ")}`,
-				textSize = Theme.textSize.small + 1,
-				color = Theme.colors.text,
-				layoutOrder = nextOrder(),
-			})
-		end
-		if dinoInfo.fact then
-			Kit.label({
-				parent = info,
-				text = dinoInfo.fact,
-				textSize = Theme.textSize.small,
-				color = Theme.colors.textDim,
-				layoutOrder = nextOrder(),
-			})
-		end
-
-		-- Varianten
-		Kit.label({
-			parent = info,
-			text = `Varianten  {foundVariants(index)} / {#variants}`,
-			title = true,
-			textSize = Theme.textSize.large,
-			layoutOrder = nextOrder(),
-		})
-		local row = Kit.new("Frame", {
-			Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = nextOrder(),
-			list = { dir = "H", gap = 6, wrap = true },
-		}, info)
-		for k, variantId in variants do
-			local have = bit32.btest(mask, bit32.lshift(1, k - 1))
-			local def = VariantsConfig.byId[variantId]
-			local tile = Kit.new("TextButton", {
-				Name = "Variant_" .. variantId,
-				Size = UDim2.fromOffset(SETTINGS.variantTileWidth, 40),
-				LayoutOrder = k,
-				BackgroundColor3 = if have then Theme.colors.panelLight else Theme.colors.silhouetteBg,
-				BackgroundTransparency = if have then 0 else 0.3,
-				Text = if have then (if def then def.displayName else variantId) else "?",
-				TextSize = Theme.textSize.small,
-				Font = Theme.font.bold,
-				TextColor3 = if have then Theme.variantTextColor(variantId) else Theme.colors.textDim,
-				corner = Theme.corner.s + 2,
-				stroke = { color = if have then Theme.variantTextColor(variantId) else Theme.colors.stroke, thickness = 1.5 },
-			}, row)
-			if have then
-				if variantId == "Rainbow" then
-					Kit.rainbow(tile, "TextColor3")
-				end
-				tile.Activated:Connect(function()
-					detail.viewport.setDino(entry.id, variantId, false)
-				end)
-			end
-		end
-		detailWindow.open()
+		detail.show(info)
 	end
 
 	---------------------------------------------------------------------------
 	-- Laden
 	---------------------------------------------------------------------------
-	local function applyCollection(response)
+	local function applyCollection(response): boolean
 		if type(response) ~= "table" then
 			return false
 		end
@@ -460,193 +353,124 @@ return function(ctx)
 		return true
 	end
 
-	--- Symbol im Reiter: Hybride 🧬, Zeitalter (Portale) 🦕.
-	local function categoryIcon(id: string): string
-		return if id == "Hybrids" then "dna" else "🦕"
-	end
-
-	local function rebuildTabs()
-		if tabs == nil or tabsHolder == nil or catalog == nil then
-			return
-		end
-		-- Reiter ersetzen: alter Frame weg, neuer mit den Kategorien des Katalogs
-		tabs.frame:Destroy()
-		local items = { { id = "all", text = "Alle", icon = "lexicon" } }
-		for _, category in catalog.categories or {} do
-			table.insert(items, { id = category.id, text = category.displayName or category.id, icon = categoryIcon(category.id) })
-		end
-		tabs = Kit.tabs({
-			parent = tabsHolder,
-			items = items,
-			selected = currentCategory,
-			layoutOrder = 1,
-			onSelect = function(id)
-				currentCategory = id
-				refreshList()
-			end,
-		})
-	end
-
 	local function load(attempt: number)
 		if loading then
 			return
 		end
 		loading = true
+		failed = false
 		task.spawn(function()
 			if catalog == nil then
 				local ok, response = Remotes.invoke("Lexicon", "GetCatalog")
 				if ok and type(response) == "table" and type(response.entries) == "table" then
 					catalog = response
-					rebuildTabs()
+					buildTabs()
 				end
 			end
 			if catalog ~= nil then
 				local ok, response = Remotes.invoke("Lexicon", "GetCollection")
 				if ok and applyCollection(response) then
 					loading = false
-					refreshList()
+					refresh()
 					return
 				end
 			end
 			loading = false
 			local delay = SETTINGS.retrySeconds[attempt]
-			if delay and win.isOpen() then
+			if delay and handle.isOpen() then
 				task.delay(delay, function()
-					if win.isOpen() and (catalog == nil or progress == nil) then
+					if handle.isOpen() and (catalog == nil or progress == nil) then
 						load(attempt + 1)
 					end
 				end)
-			elseif win.isOpen() then
-				Kit.toast("Das Lexikon konnte nicht geladen werden. Bitte öffne es später noch einmal.", "warning")
+			elseif handle.isOpen() then
+				failed = true
+				refresh()
+				if OldKit and type(OldKit.toast) == "function" then
+					OldKit.toast(SETTINGS.failedText, "warning")
+				end
 			end
 		end)
 	end
 
 	---------------------------------------------------------------------------
-	-- Aufbau
+	-- Aufbau (beim ersten Öffnen, dann ist die Bildschirmgrösse bekannt)
 	---------------------------------------------------------------------------
-	local content = win.content
-
-	percentPill = Kit.statPill({
-		parent = win.headerRight,
-		icon = "trophy",
-		text = "0 %",
-		color = Theme.colors.success,
-		width = if compact then 96 else 120,
-		name = "LexiconPercent",
-	})
-	progressBar = Kit.progress({
-		parent = content,
-		size = UDim2.new(1, 0, 0, 24),
-		value = 0,
-		color = Theme.colors.success,
-		text = "",
-	})
-	progressBar.frame.LayoutOrder = 0
-	progressLabel = Kit.new("TextLabel", {
-		Name = "EntryCount",
-		Position = UDim2.fromOffset(0, 28),
-		Size = UDim2.new(1, 0, 0, 18),
-		Text = "",
-		Font = Theme.font.bold,
-		TextColor3 = Theme.colors.textDim,
-		TextSize = Theme.textSize.small,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	}, content)
-
-	tabsHolder = Kit.new("Frame", {
-		Name = "TabsHolder",
-		Position = UDim2.fromOffset(0, 50),
-		Size = UDim2.new(1, 0, 0, Theme.sizes.tabHeight),
-		list = { dir = "V", gap = 0 },
-	}, content)
-	tabs = Kit.tabs({
-		parent = tabsHolder,
-		items = { { id = "all", text = "Alle", icon = "lexicon" } },
-		selected = "all",
-		layoutOrder = 1,
-		onSelect = function(id)
-			currentCategory = id
-			refreshList()
-		end,
-	})
-
-	local filterRow = Kit.new("Frame", {
-		Name = "Filters",
-		Position = UDim2.fromOffset(0, 50 + Theme.sizes.tabHeight + 4),
-		Size = UDim2.new(1, 0, 0, 34),
-		list = { dir = "H", gap = 8, va = "Center" },
-	}, content)
-	Kit.textBox({
-		parent = filterRow,
-		placeholder = "🔍 Suchen ...",
-		size = UDim2.fromOffset(if compact then 150 else SETTINGS.searchWidth, 34),
-		layoutOrder = 1,
-		maxLength = 30,
-		onChanged = function(text)
-			search = text
-			task.delay(0.25, function()
-				if search == text then
-					refreshList()
+	local function build()
+		Kit.screen("menus")
+		compact = Kit.isCompact()
+		tabSize = if compact then SETTINGS.tabSizeCompact else SETTINGS.tabSize
+		-- Tafel + Abstand + Reiter müssen nebeneinander passen (Rand und Icon-Überstand wie Panel.fit)
+		local vp = Kit.getViewport()
+		local room = vp.X - 2 * (Theme.device.margin + Theme.sizes.headerIconOverhang) - SETTINGS.tabGap - tabSize.X
+		local want = Vector2.new(math.min(SETTINGS.size.X, math.floor(room)), SETTINGS.size.Y)
+		panel = Kit.panel({
+			name = "Lexicon",
+			title = "Lexikon",
+			icon = "lexicon",
+			family = Theme.menuFamily.Index,
+			size = want,
+			info = "",
+			onClose = function()
+				if detail then
+					detail.close()
 				end
-			end)
-		end,
-	})
-	local foundChip, missingChip
-	foundChip = Kit.chip({
-		parent = filterRow,
-		text = `{Theme.emoji("check")} Entdeckt`,
-		color = Theme.colors.success,
-		layoutOrder = 2,
-		onToggle = function(on)
-			onlyFound = on
-			if on then
-				onlyMissing = false
-				missingChip.set(false)
-			end
-			refreshList()
-		end,
-	})
-	missingChip = Kit.chip({
-		parent = filterRow,
-		text = "❓ Fehlt",
-		color = Theme.colors.warning,
-		layoutOrder = 3,
-		onToggle = function(on)
-			onlyMissing = on
-			if on then
-				onlyFound = false
-				foundChip.set(false)
-			end
-			refreshList()
-		end,
-	})
+			end,
+		})
+		-- Tafel und Reiter zusammen mittig
+		panel.holder.Position = UDim2.new(0.5, -(SETTINGS.tabGap + tabSize.X) / 2, 0.5, 0)
+		-- STUDIO-TEST: Bildschirm drehen/Fenstergrösse ändern, während das Lexikon offen ist (Breite bleibt vom Aufbau)
 
-	local gridTop = 50 + Theme.sizes.tabHeight + 4 + 34 + 6
-	grid = CardGrid.new(ctx, {
-		parent = content,
-		position = UDim2.fromOffset(0, gridTop),
-		size = UDim2.new(1, 0, 1, -gridTop),
-		small = compact,
-		emptyText = "Hier ist noch nichts.",
-		keyOf = function(item)
-			return item.uid
-		end,
-		cardOptions = function(item)
-			if item.found then
-				return { showLevel = false, showFlags = false }
-			end
-			return {
-				silhouette = true,
-				hiddenName = "???",
-				subtitle = `{numberText(item.index)}  {categoryName(item.entry.category)}`,
-				showFlags = false,
-			}
-		end,
-		onClick = function(item)
-			showDetail(item)
-		end,
-	})
+		local body = panel.body
+		local barH = if compact then SETTINGS.progressHeightCompact else Theme.sizes.progressHeight
+		bar = Kit.progress({
+			name = "TabProgress",
+			parent = body,
+			size = UDim2.new(1, -8, 0, barH),
+			position = UDim2.fromOffset(4, 2),
+			value = 0,
+			max = 1,
+			text = "",
+		})
+		local fieldTop = barH + (if compact then 6 else 10)
+		local field = Kit.new("Frame", {
+			Name = "Field",
+			Position = UDim2.fromOffset(0, fieldTop),
+			Size = UDim2.new(1, 0, 1, -fieldTop),
+			BackgroundColor3 = Theme.colors.field,
+			BackgroundTransparency = 0.15,
+			corner = Theme.corner.field,
+			stroke = { color = Theme.colors.fieldStroke, thickness = Theme.stroke.field },
+		}, body)
+		local cell = if compact then Vector2.new(Theme.sizes.cardWidthCompact, Theme.sizes.cardHeightCompact) else SETTINGS.cell
+		grid = Kit.grid({
+			parent = field,
+			size = UDim2.new(1, -4, 1, -4),
+			position = UDim2.fromOffset(2, 2),
+			cell = cell,
+			pad = Theme.spacing.s + 2,
+			emptyText = "",
+			makeCell = function(parent: Instance)
+				return Kit.card({
+					parent = parent,
+					size = cell,
+					onClick = showDetail,
+				})
+			end,
+		})
+		statusLabel = Kit.text({
+			Name = "Status",
+			text = SETTINGS.loadingText,
+			size = Theme.textSize.large,
+			color = Theme.colors.textDim,
+			Size = UDim2.new(1, -24, 0, 80),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			TextWrapped = true,
+			ZIndex = 5,
+		}, field)
+		buildTabs()
+	end
 
 	-- Neu-Einträge: Masken aktuell halten (idempotent, Bits setzen).
 	Remotes.listen("Lexicon", "NewEntry", function(payload)
@@ -655,7 +479,7 @@ return function(ctx)
 		end
 		local changed = false
 		for _, added in payload.entries or {} do
-			if type(added.index) == "number" then
+			if type(added) == "table" and type(added.index) == "number" then
 				local k = table.find(catalog.variants or {}, added.variant)
 				if k then
 					masks[added.index] = bit32.bor(masks[added.index] or 0, bit32.lshift(1, k - 1))
@@ -667,35 +491,47 @@ return function(ctx)
 			progress = payload.progress
 			changed = true
 		end
-		if changed and win.isOpen() then
-			refreshList(true)
+		if changed and handle.isOpen() then
+			refresh()
 		end
 	end)
 
 	handle.open = function(args)
-		if args and type(args.category) == "string" then
-			currentCategory = args.category
-			if tabs then
-				tabs.select(currentCategory, true)
-			end
+		if type(args) == "table" and type(args.category) == "string" then
+			wantedTab = args.category
 		end
-		win.open()
-		refreshList()
+		if panel == nil then
+			build()
+		end
+		if tabs and wantedTab and tabIndices[wantedTab] then
+			tabs.select(wantedTab)
+			currentTab = wantedTab
+		end
+		wantedTab = nil
+		panel.open()
+		refresh()
 		if catalog == nil or progress == nil then
 			load(1)
 		else
-			-- Auffrischen im Hintergrund (Handel, Labor ...), ohne zu blockieren.
+			-- Auffrischen im Hintergrund (Handel, Fuser ...), ohne zu blockieren.
 			task.spawn(function()
 				local ok, response = Remotes.invoke("Lexicon", "GetCollection")
-				if ok and applyCollection(response) and win.isOpen() then
-					refreshList(true)
+				if ok and applyCollection(response) and handle.isOpen() then
+					refresh()
 				end
 			end)
 		end
 	end
 	handle.close = function()
-		win.close()
+		if detail then
+			detail.close()
+		end
+		if panel then
+			panel.close()
+		end
 	end
-	handle.isOpen = win.isOpen
+	handle.isOpen = function()
+		return panel ~= nil and panel.isOpen()
+	end
 	return handle
 end

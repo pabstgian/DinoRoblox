@@ -319,7 +319,13 @@ local PROVIDER_NAMES: { [string]: string } = {
 ]]
 function Arena.new(params: { [string]: any }): any
 	local self: any = setmetatable({}, Arena)
-	self.origin = A.origin :: Vector3
+	-- P2-UI Kampf 09.12.2026: Ort über Settings.arenaOrigin (Umzug in die Map-Arena = nur Map.arena.useForBattles).
+	self.origin = Settings.arenaOrigin(params.age)
+	self.avatars = {} :: { [number]: any }
+	self.avatarSpecs = {} :: { [number]: any }
+	self.zoomUntil = 0
+	self.zoomRef = nil :: number?
+	self.zoomFov = A.cameraFov
 	self.yourSide = params.yourSide or 1
 	self.yourRef = params.yourRef
 	self.lowQuality = params.lowQuality == true
@@ -337,7 +343,10 @@ function Arena.new(params: { [string]: any }): any
 	folder.Name = "BattleArena"
 	folder.Parent = Workspace
 	self.folder = folder
-	buildScenery(folder, self.origin, params.arenaType or "Land")
+	-- In der Map-Arena (Map.arena.useForBattles) stehen Boden und Kulisse schon. STUDIO-TEST beim Umzug.
+	if not Settings.useMapArena() then
+		buildScenery(folder, self.origin, params.arenaType or "Land")
+	end
 
 	local camera = Workspace.CurrentCamera
 	self.camera = camera
@@ -481,7 +490,167 @@ function Arena:spawn(ref: number, side: number, dino: any, dinoIndex: number)
 	self.actors[ref] = actor
 	actor.providerIdle = Anim.play(model, "Idle")
 	self:play(ref, "Enter")
+	self:_placeAvatar(ref)
 	self:_fitCamera()
+end
+
+---------------------------------------------------------------------------
+-- Avatare hinter den Dinos (P2-UI Kampf 09.12.2026)
+---------------------------------------------------------------------------
+
+--- Klötzchen-Figur für Bots und Trainer (kein Asset nötig). spec = { name, boss? }. Outfit: Settings.outfitOf.
+local function buildBlockAvatar(spec: any): Model
+	local K = Settings.kampf.avatar
+	local outfit = Settings.outfitOf(spec.name)
+	local skin, shirt, pants = outfit.skin, outfit.shirt, outfit.pants
+	local model = Instance.new("Model")
+	model.Name = "Avatar"
+	local function block(name: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material?): BasePart
+		local part = newPart({
+			Name = name,
+			Size = size,
+			CFrame = CFrame.new(offset),
+			Color = color,
+			Material = material or Enum.Material.SmoothPlastic,
+		})
+		part.Parent = model
+		return part
+	end
+	local root = block("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), shirt)
+	root.Transparency = 1
+	model.PrimaryPart = root
+	block("LeftLeg", Vector3.new(1, 2, 1), Vector3.new(-0.5, 1, 0), pants)
+	block("RightLeg", Vector3.new(1, 2, 1), Vector3.new(0.5, 1, 0), pants)
+	block("Torso", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), shirt)
+	block("LeftArm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 3, 0), skin)
+	block("RightArm", Vector3.new(1, 2, 1), Vector3.new(1.5, 3, 0), skin)
+	block("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 4.6, 0), skin)
+	-- Augen (kleine dunkle Klötzchen vorne, -Z ist vorne)
+	block("EyeL", Vector3.new(0.18, 0.22, 0.05), Vector3.new(-0.24, 4.7, -0.61), K.eyes)
+	block("EyeR", Vector3.new(0.18, 0.22, 0.05), Vector3.new(0.24, 4.7, -0.61), K.eyes)
+	if spec.boss == true then
+		-- Boss: Krone (gold, leuchtet leicht)
+		block("Crown", Vector3.new(1.3, 0.35, 1.3), Vector3.new(0, 5.38, 0), K.crown, Enum.Material.Neon)
+		for i = -1, 1 do
+			block("CrownTip", Vector3.new(0.3, 0.4, 0.3), Vector3.new(i * 0.45, 5.72, -0.5), K.crown, Enum.Material.Neon)
+		end
+	elseif outfit.cap then
+		-- Mütze bei etwa jeder dritten Figur
+		block("Cap", Vector3.new(1.3, 0.35, 1.3), Vector3.new(0, 5.35, 0), outfit.capColor)
+		block("Brim", Vector3.new(1.3, 0.12, 0.6), Vector3.new(0, 5.2, -0.85), outfit.capColor)
+	end
+	return model
+end
+
+--- Kopie des Roblox-Charakters eines Spielers auf diesem Server (oder nil). STUDIO-TEST: Kleidung, Zubehör.
+local function cloneCharacter(userId: number): Model?
+	local player = Players:GetPlayerByUserId(userId)
+	local character = if player ~= nil then player.Character else nil
+	if character == nil then
+		return nil
+	end
+	local ok, clone = pcall(function(): Model?
+		local wasArchivable = character.Archivable
+		character.Archivable = true
+		local copy = character:Clone()
+		character.Archivable = wasArchivable
+		return copy
+	end)
+	if not ok or clone == nil then
+		return nil
+	end
+	local model = clone :: Model
+	for _, item in model:GetDescendants() do
+		if item:IsA("BaseScript") or item:IsA("ForceField") or item:IsA("Sound") then
+			item:Destroy()
+		elseif item:IsA("BasePart") then
+			item.Anchored = true
+			item.CanCollide = false
+			item.CanQuery = false
+			item.CanTouch = false
+		end
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid ~= nil then
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		humanoid.PlatformStand = true
+	end
+	if model.PrimaryPart == nil then
+		model.PrimaryPart = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	end
+	if model.PrimaryPart == nil then
+		model:Destroy()
+		return nil
+	end
+	return model
+end
+
+--[[
+	Avatare der Einheiten. specs = { { ref, side, userId?, name, boss? } }. Echte Spieler auf diesem Server:
+	Kopie ihres Charakters; Bots und Trainer: Klötzchen-Figur mit Outfit nach Name (immer gleich).
+]]
+function Arena:setAvatars(specs: { any })
+	if A.avatars == false then
+		return
+	end
+	for _, spec in specs do
+		if type(spec) == "table" and type(spec.ref) == "number" then
+			self.avatarSpecs[spec.ref] = spec
+			self:_placeAvatar(spec.ref)
+		end
+	end
+	self:_fitCamera()
+end
+
+function Arena:_placeAvatar(ref: number)
+	local spec = self.avatarSpecs[ref]
+	if spec == nil or self.destroyed then
+		return
+	end
+	local avatar = self.avatars[ref]
+	if avatar == nil then
+		local model: Model? = nil
+		if type(spec.userId) == "number" and spec.userId > 0 then
+			model = cloneCharacter(spec.userId)
+		end
+		if model == nil then
+			model = buildBlockAvatar(spec)
+		end
+		local built = model :: Model
+		built.Name = "Avatar_" .. tostring(ref)
+		local extents = built:GetExtentsSize()
+		local scale = A.avatarHeight * (if spec.boss == true then 1.25 else 1) / math.max(extents.Y, 0.1)
+		pcall(function()
+			built:ScaleTo(built:GetScale() * scale)
+		end)
+		built.Parent = self.folder
+		avatar = { model = built, height = built:GetExtentsSize().Y }
+		self.avatars[ref] = avatar
+	end
+	-- hinter dem Dino (weg vom Gegner) und zur Seite; im Boss-Raid (mehrere Reihen) nur nach hinten
+	local own = spec.side == self.yourSide
+	local dir = if own then -1 else 1
+	local lane = self.lanes[ref] or { index = 1, count = 1 }
+	local actor = self.actors[ref]
+	local length = if actor ~= nil then actor.size.Z else 8
+	local x = dir * (A.gap * 0.5 + length * (1 + A.avatarBack))
+	local z = ((lane.count - 1) * 0.5 - (lane.index - 1)) * A.laneSpacing
+	if lane.count <= 1 then
+		z += (if own then -1 else 1) * A.avatarSide
+	end
+	local position = self.origin + Vector3.new(x, avatar.height * 0.5, z)
+	local target = self.origin + Vector3.new(-dir * 10, avatar.height * 0.5, z * 0.5)
+	avatar.model:PivotTo(CFrame.lookAt(position, target))
+end
+
+--[[
+	Zoom bei Spezial oder Super: Sichtwinkel kurz enger und Blickpunkt ein Stück zum Angreifer (Kamera fährt
+	weich hin und zurück). STUDIO-TEST: Stärke und Dauer.
+]]
+function Arena:zoom(ref: number, isSuper: boolean)
+	self.zoomRef = ref
+	self.zoomFov = if isSuper then A.zoomFovSuper else A.zoomFovSpecial
+	self.zoomUntil = os.clock() + A.zoomSeconds * (if isSuper then 1.4 else 1)
 end
 
 --- Hat diese Einheit gerade genau diesen Dino auf dem Feld?
@@ -953,26 +1122,67 @@ end
 -- Kamera und Takt
 ---------------------------------------------------------------------------
 
+--[[
+	P2-UI Kampf 09.12.2026: schräge Kamera von hinten oben über der eigenen Seite (-X). Blickrichtung
+	(cos yaw · cos pitch, -sin pitch, -sin yaw · cos pitch): der eigene Dino steht vorne links, der Gegner hinten
+	rechts. Abstand: kleinster Abstand, bei dem alle Ecken der Dinos und Avatare mit Rand (cameraMargin) im Bild
+	liegen (Rechnung im Kamera-Raum, für jede Ecke d >= |x| · m / tanH - z bzw. |y| · m / tanV - z).
+]]
 function Arena:_fitCamera()
-	local maxX, maxH, maxZ = 10, 6, 0
-	for _, actor in self.actors do
-		local p = actor.basePivot.Position - self.origin
-		maxX = math.max(maxX, math.abs(p.X) + actor.size.Z * 0.5)
-		maxH = math.max(maxH, actor.size.Y)
-		maxZ = math.max(maxZ, math.abs(p.Z) + actor.size.X * 0.5)
-	end
 	local camera = self.camera
 	local viewport = camera.ViewportSize
 	local aspect = math.max(viewport.X, 1) / math.max(viewport.Y, 1)
+	local maxH, maxX = 6, 6
+	local points: { Vector3 } = {}
+	local function addBox(center: Vector3, half: Vector3, height: number)
+		for _, sx in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				table.insert(points, Vector3.new(center.X + sx * half.X, 0, center.Z + sz * half.Z))
+				table.insert(points, Vector3.new(center.X + sx * half.X, height, center.Z + sz * half.Z))
+			end
+		end
+	end
+	for _, actor in self.actors do
+		local p = actor.basePivot.Position - self.origin
+		maxH = math.max(maxH, actor.size.Y)
+		maxX = math.max(maxX, math.abs(p.X))
+		addBox(Vector3.new(p.X, 0, p.Z), Vector3.new(actor.size.Z * 0.5, 0, actor.size.X * 0.5), actor.size.Y)
+	end
+	for _, avatar in self.avatars do
+		local p = avatar.model:GetPivot().Position - self.origin
+		addBox(Vector3.new(p.X, 0, p.Z), Vector3.new(1, 0, 1), avatar.height)
+	end
+	if #points == 0 then
+		addBox(Vector3.zero, Vector3.new(10, 0, 4), 6)
+	end
+	local yaw, pitch = math.rad(A.cameraYawDeg or 0), math.rad(A.cameraPitchDeg)
+	local forward = Vector3.new(math.cos(yaw) * math.cos(pitch), -math.sin(pitch), -math.sin(yaw) * math.cos(pitch))
+	local right = Vector3.new(math.sin(yaw), 0, math.cos(yaw))
+	local up = right:Cross(forward).Unit
+	local focusLocal = Vector3.new(maxX * (A.cameraFocusShift or 0), maxH * A.cameraFocusHeight, 0)
 	local tanV = math.tan(math.rad(A.cameraFov) * 0.5)
-	local halfW = maxX * A.cameraMargin
-	local halfH = maxH * 0.8 * A.cameraMargin
-	local distance = math.max(halfW / (tanV * aspect), halfH / tanV) + maxZ
+	local tanH = tanV * aspect
+	-- P2-UI Kampf: nur der Streifen zwischen HUD oben und Fähigkeits-Leiste unten zählt (Handy: mehr Platz oben)
+	local compact = viewport.Y < (A.cameraCompactHeight or 0)
+	local topReserve = (if compact then A.cameraTopReserveCompact else A.cameraTopReserve) or 0
+	local bottomReserve = (if compact then A.cameraBottomReserveCompact else A.cameraBottomReserve) or 0
+	local band = math.max(1 - topReserve - bottomReserve, 0.4)
+	local tanBand = tanV * band
+	local m = A.cameraMargin
+	local distance = A.cameraMinDistance
+	for _, point in points do
+		local rel = point - focusLocal
+		local x, y, z = rel:Dot(right), rel:Dot(up), rel:Dot(forward)
+		distance = math.max(distance, math.abs(x) * m / tanH - z, math.abs(y) * m / tanBand - z)
+	end
 	distance = math.clamp(distance, A.cameraMinDistance, A.cameraMaxDistance)
-	local focus = self.origin + Vector3.new(0, maxH * A.cameraFocusHeight, 0)
-	local pitch = math.rad(A.cameraPitchDeg)
-	local position = focus + Vector3.new(0, math.sin(pitch) * distance, math.cos(pitch) * distance)
-	self.cameraTarget = CFrame.lookAt(position, focus)
+	local focus = self.origin + focusLocal
+	self.cameraFocus = focus
+	-- Mitte des Streifens liegt bei (bottom - top) in Bildschirm-Koordinaten (-1 unten .. 1 oben): Kamera parallel
+	-- verschieben, damit der Blickpunkt dort erscheint (Blickrichtung bleibt). STUDIO-TEST: Lage am Handy.
+	local lift = -(bottomReserve - topReserve) * distance * tanV
+	local eye = focus - forward * distance + up * lift
+	self.cameraTarget = CFrame.lookAt(eye, eye + forward)
 	self.lastViewport = viewport
 end
 
@@ -1060,7 +1270,20 @@ function Arena:_update(dt: number)
 		self:_fitCamera()
 	end
 	local alpha = 1 - math.exp(-dt * A.cameraSmoothing)
-	self.cameraCurrent = self.cameraCurrent:Lerp(self.cameraTarget, alpha)
+	-- Zoom bei Spezial/Super: enger Sichtwinkel und Blick ein Stück zum Angreifer, danach weich zurück
+	local target = self.cameraTarget
+	local fov = A.cameraFov
+	if clock < self.zoomUntil then
+		local zoomActor = if self.zoomRef ~= nil then self.actors[self.zoomRef] else nil
+		fov = self.zoomFov
+		if zoomActor ~= nil and self.cameraFocus ~= nil then
+			local towards = zoomActor.root.Position + Vector3.new(0, zoomActor.size.Y * 0.4, 0)
+			local focus = self.cameraFocus:Lerp(towards, A.zoomPull)
+			target = CFrame.lookAt(target.Position:Lerp(towards, A.zoomPull * 0.5), focus)
+		end
+	end
+	camera.FieldOfView += (fov - camera.FieldOfView) * math.min(alpha * 2, 1)
+	self.cameraCurrent = self.cameraCurrent:Lerp(target, alpha)
 	local shake = CFrame.identity
 	if clock < self.shakeUntil then
 		local k = (self.shakeUntil - clock) / math.max(self.shakeDuration or A.shakeSeconds, 0.01)

@@ -179,6 +179,25 @@ function Evaluate.hasCreated(profile: Profile, hybridId: string): boolean
 	return type(created) == "table" and created[hybridId] == true
 end
 
+--- Kennt der Spieler diesen Hybriden schon (selbst erschaffen oder eine Variante im Lexikon, z. B. ertauscht)?
+--- Nur Anzeige: der Fuser zeigt dann Bild und Name statt Silhouette (Phase 2 UI, 09.12.2026).
+function Evaluate.isDiscovered(profile: Profile, hybridId: string): boolean
+	if Evaluate.hasCreated(profile, hybridId) then
+		return true
+	end
+	local lexicon = (profile :: any).lexicon
+	local book = if type(lexicon) == "table" then lexicon.hybrids else nil
+	local entry = if type(book) == "table" then book[hybridId] else nil
+	if type(entry) == "table" then
+		for _, has in entry do
+			if has == true then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 --- Level des neuen Hybriden nach LabConfig.result.
 local function resultLevel(a: DinoInstance, b: DinoInstance): number
 	local mode = LabConfig.result.levelMode
@@ -470,6 +489,8 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 			passive = { description = hybridStat.passive.description },
 			--- true = noch nie selbst erschaffen -> Enthüllungs-Animation.
 			firstTime = not Evaluate.hasCreated(profile, hybridDef.id),
+			--- true = schon bekannt (erschaffen oder im Lexikon) -> Fuser zeigt Bild und Name, sonst Silhouette.
+			discovered = Evaluate.isDiscovered(profile, hybridDef.id),
 			--- Stärke-Vergleich Eltern gegen Hybrid (nil, wenn ein Kampfwert fehlt).
 			comparison = buildComparison(hybridDef.id, level, variantId, parentDinos),
 		}

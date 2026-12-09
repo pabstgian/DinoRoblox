@@ -17,6 +17,7 @@
 	    BoostInfo.text("serverEndsNote")     -- Text aus Config/Monetization.texts (mit Ersatz)
 	    BoostInfo.mult(5)                    -- "×5"
 	    BoostInfo.look("potion")             -- "potion", "purple" (Icon-Name, Theme.colors-Schlüssel; UI-Stil 08.12.2026)
+	    BoostInfo.activeAll()                -- active() + Gratis-Zeit-Boosts der Spielzeit + Sitzungs-Gamepass (Phase 2 UI)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -194,12 +195,76 @@ function BoostInfo.cappedText(): string
 	return "Boost-Deckel erreicht: mehr Boosts erhöhen dein Glück gerade nicht weiter."
 end
 
+---------------------------------------------------------------------------
+-- Phase 2 UI 09.12.2026: alle laufenden Boosts für die Boost-Leiste oben im HUD
+---------------------------------------------------------------------------
+local playtimeController: any = nil
+
+--- Stand des PlaytimeController (nil, solange keiner da ist). Verzögert geladen (kein Kreis beim Start).
+local function playtimeState(): any
+	if playtimeController == nil then
+		local menuFolder = script.Parent
+		local controllers = if menuFolder then menuFolder.Parent else nil
+		local module = if controllers then controllers:FindFirstChild("PlaytimeController") else nil
+		if module == nil or not module:IsA("ModuleScript") then
+			return nil
+		end
+		local ok, result = pcall(require, module)
+		playtimeController = if ok and type(result) == "table" then result else false
+	end
+	if playtimeController == false or type(playtimeController.getState) ~= "function" then
+		return nil
+	end
+	local ok, s = pcall(playtimeController.getState)
+	return if ok and type(s) == "table" then s else nil
+end
+
+--- Wie active(), dazu die Gratis-Zeit-Boosts aus der Spielzeit (Triple Open, Auto Open, Fast Open; Playtime-Stand
+--- `timeBoosts`, ids "pass_<Key>", Faktor-Text leer) und der Sitzungs-Gamepass der 60-Min-Belohnung (id "session",
+--- remaining = -1: gilt bis zum Verlassen des Servers). Glück-Boosts zuerst, danach nach Restzeit.
+function BoostInfo.activeAll(): { Boost }
+	local list = BoostInfo.active()
+	local s = playtimeState()
+	if s == nil then
+		return list
+	end
+	if type(s.timeBoosts) == "table" then
+		for _, entry in s.timeBoosts do
+			if type(entry) == "table" and type(entry.id) == "string" and not has(list, entry.id) then
+				local before = #list
+				push(list, entry.id, entry.label, 1, nil, entry.expiresAt, nil)
+				local added = list[#list]
+				if #list > before and added then
+					added.multiplierText = ""
+				end
+			end
+		end
+	end
+	local pass = s.sessionPass
+	if type(pass) == "table" and type(pass.key) == "string" and not has(list, "session") then
+		table.insert(list, {
+			id = "session",
+			label = if type(pass.name) == "string" then pass.name else pass.key,
+			multiplier = 1,
+			multiplierText = "",
+			expiresAt = 0,
+			remaining = -1,
+		})
+	end
+	return list
+end
+
 --- UI-Stil-Runde 08.12.2026 (nur Anzeige): Icon-Name (Config/UiIcons) und Farb-Schlüssel (Theme.colors) je Boost-Art.
+--- Phase 2 UI 09.12.2026: Gratis-Zeit-Boosts (pass_*) und Sitzungs-Gamepass (session) dazu.
 local LOOKS: { [string]: { icon: string, color: string } } = {
 	luckBoost = { icon = "luck", color = "luck" },
 	potion = { icon = "potion", color = "purple" },
 	maxLuck = { icon = "star", color = "accent" },
 	server = { icon = "boost", color = "info" },
+	pass_TripleOpen = { icon = "pack", color = "accent" },
+	pass_AutoOpen = { icon = "draw", color = "info" },
+	pass_FastOpen = { icon = "speed", color = "info" },
+	session = { icon = "pass", color = "accent" },
 }
 
 --- Aussehen eines Boosts: (Icon-Name, Theme.colors-Schlüssel). Unbekannt: Blitz in Blau.

@@ -336,6 +336,19 @@ function MenuController.showTraitPick(): boolean
 	return traitPick.show()
 end
 
+--- Phase 2 UI 09.12.2026: Chancen-Dialog (Purchase.showDialog) für Käufe ausserhalb der Menü-Fenster
+--- (PlaytimeController "Alle überspringen"). onBuy läuft nach "Weiter zum Kauf". Rückgabe: true, wenn gezeigt.
+function MenuController.showOdds(odds: any, onBuy: (() -> ())?): boolean
+	if ctx == nil or type(ctx.purchase) ~= "table" or type(odds) ~= "table" then
+		return false
+	end
+	local ok, err = pcall(ctx.purchase.showDialog, odds, onBuy)
+	if not ok then
+		warn(`[Menü] Chancen-Dialog fehlgeschlagen: {err}`)
+	end
+	return ok
+end
+
 ---------------------------------------------------------------------------
 -- Kontext für die Fenster
 ---------------------------------------------------------------------------

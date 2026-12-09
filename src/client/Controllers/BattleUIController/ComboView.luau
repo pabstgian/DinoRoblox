@@ -74,6 +74,34 @@ local ComboView = {}
 ComboView.__index = ComboView
 
 --[[
+	P2-UI Kampf 09.12.2026 (offener Punkt "Kombo-Bereich auf dem Handy"): die Kreis-Lage aus
+	Config.Battle.combo (areaMin..areaMax, vom Server gewählt) wird auf Settings.kampf.comboArea abgebildet
+	(PC bzw. Touch). Der Bereich lässt die HUD-Ecken (Karten, Reserve), die Fähigkeits-Leiste unten und den
+	Block-Knopf frei. Nur Anzeige: der Server prüft beim Tippen die Zeit, nicht die Lage.
+]]
+local function touchLayout(): boolean
+	local touch = false
+	pcall(function()
+		touch = game:GetService("UserInputService").TouchEnabled
+			and not game:GetService("UserInputService").KeyboardEnabled
+	end)
+	return touch
+end
+
+local function areaRect(): { number }
+	local area = Settings.kampf.comboArea
+	return if touchLayout() then area.touch else area.pc
+end
+
+local function mapPoint(x: number, y: number): (number, number)
+	local layout = Rules.getLayout()
+	local rect = areaRect()
+	local fx = (x - layout.areaMin.x) / math.max(layout.areaMax.x - layout.areaMin.x, 1e-3)
+	local fy = (y - layout.areaMin.y) / math.max(layout.areaMax.y - layout.areaMin.y, 1e-3)
+	return rect[1] + math.clamp(fx, 0, 1) * (rect[3] - rect[1]), rect[2] + math.clamp(fy, 0, 1) * (rect[4] - rect[2])
+end
+
+--[[
 	parent = Ebene in der Kampf-ScreenGui. onTap(patternId, circleIndex, tapTime) schickt den Tipp
 	an den Server.
 ]]
@@ -92,7 +120,10 @@ function ComboView.new(parent: Instance, onTap: (number, number, number) -> ()):
 	})
 	self.root = root
 
-	local layout = Rules.getLayout()
+	local layout = { areaMax = { y = areaRect()[4] } } -- P2-UI Kampf: Bereich nach Settings.kampf.comboArea
+	local area = Settings.kampf.comboArea
+	local titleGap = if touchLayout() then area.titleGapTouch else area.titleGap
+	local hintGap = if touchLayout() then area.hintGapTouch else area.hintGap
 	-- Überschrift und Hinweis UNTER dem Kreis-Bereich (uiview, 08.12.2026): oben in der Mitte liegen Kampfzeit,
 	-- Modus, "Aufgeben" und die K.O.-Liste der HUD; dort deckte die Überschrift den Aufgeben-Knopf. Unten Mitte ist
 	-- frei (Super und Block sitzen in den Ecken). Kreise reichen bis areaMax.y + Radius (Radius ≈ 0.085 × Höhe).
@@ -102,7 +133,7 @@ function ComboView.new(parent: Instance, onTap: (number, number, number) -> ()):
 		Font = Settings.fonts.title,
 		TextColor3 = C.accent,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + 0.09, 0.87)),
+		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + titleGap, 0.87)),
 		Size = UDim2.fromScale(0.6, 0.055),
 		Visible = false,
 		ZIndex = 21,
@@ -115,7 +146,7 @@ function ComboView.new(parent: Instance, onTap: (number, number, number) -> ()):
 		Font = Settings.fonts.title,
 		TextColor3 = C.text,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + 0.145, 0.925)),
+		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + hintGap, 0.925)),
 		Size = UDim2.fromScale(0.7, 0.045),
 		Visible = false,
 		ZIndex = 21,
@@ -180,6 +211,7 @@ function ComboView:start(
 	local circles: { Circle } = {}
 	local count = #list
 	for index, data in list do
+		data.x, data.y = mapPoint(data.x, data.y)
 		local holder: Frame = Util.create("Frame", {
 			Name = "Circle" .. index,
 			BackgroundTransparency = 1,
@@ -350,35 +382,67 @@ function ComboView:rating(patternId: number, circleIndex: number, ratingIndex: n
 		circle.state = "gone"
 		circle.holder.Visible = false
 	end
-	local def = BattleConfig.ratings[ratingIndex]
-	local text = if def ~= nil then def.displayName else "?"
+	-- P2-UI Kampf 09.12.2026: Bewertung als Blase (Pille mit Farbe, dickem Rand und Glanz) statt nur Text.
+	-- Texte Settings.kampf.texts.perfect/good/missed, Farben Settings.kampf.bubble.
+	local KB = Settings.kampf.bubble
+	local KT = Settings.kampf.texts
+	local text, bubbleColor
 	if ratingIndex == Rules.RATING_PERFECT then
-		text ..= "!"
+		text, bubbleColor = KT.perfect, KB.perfect
 		playSound("comboPerfect")
 	elseif ratingIndex == Rules.RATING_GOOD then
+		text, bubbleColor = KT.good, KB.good
 		playSound("comboGood")
 	else
+		text, bubbleColor = KT.missed, KB.missed
 		playSound("comboMiss")
 	end
-	local label = Util.label(text, {
+	local viewport = if Workspace.CurrentCamera ~= nil then Workspace.CurrentCamera.ViewportSize else Vector2.new(1280, 720)
+	local k = math.clamp(math.min(viewport.X, viewport.Y) / 760, 0.7, 1.6)
+	local bubble: Frame = Util.create("Frame", {
 		Name = "Rating",
-		Font = Settings.fonts.title,
-		TextColor3 = ratingColor(ratingIndex),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(circle.x, circle.y),
-		Size = UDim2.fromScale(0.24, 0.09),
+		Size = UDim2.fromOffset(KB.width, KB.height),
+		BackgroundColor3 = bubbleColor,
 		ZIndex = 60,
-		outline = ST.bigTextStroke - 0.5,
 		Parent = self.root,
-	}, Settings.textSize.rating)
-	local scale: UIScale = Util.create("UIScale", { Scale = 0.6, Parent = label })
-	Util.tween(scale, 0.15, { Scale = if ratingIndex == Rules.RATING_PERFECT then 1.25 else 1.1 }, Enum.EasingStyle.Back)
-	Util.tween(label, S.ratingShowSeconds, {
-		Position = UDim2.fromScale(circle.x, circle.y - 0.06),
+	})
+	Util.round(bubble)
+	Util.stroke(bubble, C.outline, 3)
+	Util.create("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 200)),
+		Parent = bubble,
+	})
+	local gloss = Util.create("Frame", {
+		Name = "Gloss",
+		Position = UDim2.new(0, 8, 0, 3),
+		Size = UDim2.new(1, -16, 0.38, 0),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.55,
+		ZIndex = 61,
+		Parent = bubble,
+	})
+	Util.round(gloss)
+	local label = Util.label(text, {
+		Name = "Text",
+		Font = Settings.fonts.title,
+		TextColor3 = Color3.new(1, 1, 1),
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 62,
+		outline = 2.5,
+		Parent = bubble,
+	}, KB.textSize)
+	local scale: UIScale = Util.create("UIScale", { Scale = 0.6 * k, Parent = bubble })
+	Util.tween(scale, 0.15, { Scale = (if ratingIndex == Rules.RATING_PERFECT then 1.2 else 1.05) * k }, Enum.EasingStyle.Back)
+	Util.tween(bubble, S.ratingShowSeconds, {
+		Position = UDim2.fromScale(circle.x, circle.y - 0.07),
+		BackgroundTransparency = 1,
 	}, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0.25)
 	Util.fadeText(label, S.ratingShowSeconds, 1, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0.25)
 	task.delay(S.ratingShowSeconds + 0.3, function()
-		label:Destroy()
+		bubble:Destroy()
 	end)
 end
 

@@ -1338,6 +1338,55 @@ local function onGetState(player: Player): Reply
 	})
 end
 
+--[[
+	Phase 2 UI (Agent INVENTAR, 09.12.2026): Inventar des Partners für das Handelsfenster (wie Referenz 05_Handel:
+	beide Inventare nebeneinander). Nur lesen, nur während eines laufenden Handels und nur der eigene Partner.
+	Liefert die Dinos, die der Partner anbieten dürfte (dinoProblem == nil) oder schon anbietet, als DinoView,
+	nach Seltenheit und Level sortiert, höchstens PARTNER_VIEW_MAX. Ändert nichts; alles mit Wert bleibt bei
+	AddDino/SetReady/Confirm. Tempolimit wie alle Handels-Funktionen (TradeConfig.rateLimits, sonst 2/s).
+	STUDIO-TEST: zwei Spieler, Partner mit vielen Dinos -> Liste vollständig, gesperrte/Pets/Park fehlen.
+]]
+local PARTNER_VIEW_MAX = 300
+
+local function onGetPartnerDinos(player: Player): Reply
+	local session = sessionByPlayer[player]
+	if session == nil or session.closed then
+		return failure("noSession")
+	end
+	local partnerSide = session.sides[3 - sideIndexOf(session, player)]
+	local profile = Data.getProfile(partnerSide.player)
+	if profile == nil then
+		return failure("notLoaded")
+	end
+	local views: { any } = {}
+	for uid, dino in profile.dinos do
+		if partnerSide.set[uid] or dinoProblem(profile, uid) == nil then
+			local record = dino
+			if type(record.uid) ~= "string" then
+				record = table.clone(dino)
+				record.uid = uid
+			end
+			table.insert(views, DinoView.fromDino(record, profile))
+		end
+	end
+	table.sort(views, function(a, b)
+		local ra, rb = tonumber(a.rarityOrder) or 0, tonumber(b.rarityOrder) or 0
+		if ra ~= rb then
+			return ra > rb
+		end
+		local la, lb = tonumber(a.level) or 1, tonumber(b.level) or 1
+		if la ~= lb then
+			return la > lb
+		end
+		return tostring(a.uid) < tostring(b.uid)
+	end)
+	local total = #views
+	while #views > PARTNER_VIEW_MAX do
+		table.remove(views)
+	end
+	return success({ sessionId = session.id, dinos = views, total = total })
+end
+
 local function onGetHistory(player: Player): Reply
 	local profile = Data.getProfile(player)
 	if profile == nil then
@@ -1643,6 +1692,7 @@ function TradeService:Start()
 	bindFunction("SetRequestsEnabled", onSetRequestsEnabled)
 	bindFunction("GetState", onGetState)
 	bindFunction("GetHistory", onGetHistory)
+	bindFunction("GetPartnerDinos", onGetPartnerDinos) -- Phase 2 UI: Inventar des Partners (nur lesen)
 
 	Players.PlayerRemoving:Connect(handlePlayerGone)
 	Data.ProfileReleasing:Connect(function(player: Player)

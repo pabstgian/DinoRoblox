@@ -581,8 +581,7 @@ local function rewardToEntry(reward: Reward, factor: number?, player: Player?): 
 	elseif reward.kind == "Potion" then
 		return { kind = "Potion", potionId = reward.potionId, seconds = num(reward.seconds, 0) * f }
 	elseif reward.kind == "Boost" then
-		return { kind = "Boost", passKey = reward.passKey, seconds = num(reward.seconds, 0) * f }
-	end
+		return { kind = "Boost", passKey = reward.passKey, seconds = num(reward.seconds, 0) * f }	end
 	return { kind = "Currency", amount = num(reward.amount, 0) * f }
 end
 
@@ -1157,6 +1156,29 @@ local function buildSessionPass(player: Player): { [string]: any }?
 	return { key = key, name = name, text = text("sessionPassActive", { name = name }), hint = text("sessionPassLost") }
 end
 
+--- Phase 2 UI 09.12.2026: laufende Gratis-Zeit-Boosts aus der Spielzeit (Auto Open, Triple Open, Fast Open) für
+--- die Boost-Leiste oben im HUD: { { id = "pass_<Key>", passKey, label, expiresAt } }, nach Ablauf sortiert.
+--- "Luck2x" fehlt absichtlich: der steht schon in der Glück-Aufschlüsselung (activeBoosts "luckBoost").
+local function buildTimeBoosts(player: Player): { { [string]: any } }
+	local list = {}
+	local now = os.time()
+	local allowed = if type(PlaytimeRewards.allowedBoostPasses) == "table" then PlaytimeRewards.allowedBoostPasses else {}
+	for _, passKey in allowed do
+		if passKey ~= "Luck2x" then
+			local expiresAt = PlaytimeService.getBoostExpiry(player, passKey)
+			if expiresAt > now then
+				local pass = Monetization.gamepassByKey and Monetization.gamepassByKey[passKey]
+				local name = if pass and type(pass.displayName) == "string" then pass.displayName else passKey
+				table.insert(list, { id = "pass_" .. passKey, passKey = passKey, label = name, expiresAt = expiresAt })
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.expiresAt < b.expiresAt
+	end)
+	return list
+end
+
 local function buildState(player: Player, st: PlayerState?): { [string]: any }
 	local profile = getProfile(player)
 	if profile == nil or st == nil or not st.ready then
@@ -1168,6 +1190,8 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 	local readyCount = 0
 	local claimedCount = 0
 	local nextReward: Reward? = nil
+	-- Phase 2 UI 09.12.2026: Faktor des Gamepasses "Spielzeit ×2" für die Anzeige-Mengen der Felder
+	local displayFactor = rewardFactor(player)
 	for _, reward in rewards do
 		local status: string
 		if isClaimed(profile, reward.minutes) then
@@ -1183,12 +1207,18 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 			end
 		end
 		-- Welle E 08.12.2026: big = grosses Feld ("OP"), statusText fertig für die Leiste
+		-- Phase 2 UI 09.12.2026: amount (Münzen/Fossilien) und seconds (Trank/Boost) wie beim Abholen jetzt
+		-- (mit Faktor, Münzen mit Pet-Einkommen), passKey für das Icon. Nur Anzeige, vergeben wird beim Abholen.
+		local display = rewardToEntry(reward, displayFactor, player)
 		table.insert(list, {
 			minutes = reward.minutes,
 			label = reward.label,
 			kind = reward.kind,
 			status = status,
 			big = reward.big == true,
+			amount = display.amount,
+			seconds = display.seconds,
+			passKey = reward.passKey,
 			statusText = if status == "claimed"
 				then text("statusClaimed")
 				elseif status == "ready" then text("statusReady")
@@ -1243,6 +1273,7 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 		allDoneText = text("allDoneSession"),
 		skipAll = buildSkipAll(player, st, profile),
 		sessionPass = buildSessionPass(player),
+		timeBoosts = buildTimeBoosts(player), -- Phase 2 UI 09.12.2026: Boost-Leiste im HUD
 		serverTime = os.time(),
 	}
 end

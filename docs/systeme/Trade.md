@@ -125,6 +125,7 @@ Der Fehlercode ist der Schlüssel in `Config.Trade.messages`.
 | `SetRequestsEnabled` | `enabled: boolean` | `enabled` | Einstellung «Handelsanfragen annehmen» (`Data.setSetting(player, "tradeRequests", …)`) |
 | `GetState` | – | `requestsEnabled`, `incoming`, `outgoing`, `session`, `maxPerSide`, `lockSeconds` | alles für den Aufbau der UI (z. B. nach dem Öffnen) |
 | `GetHistory` | – | `history` | letzte Handel, neueste zuerst |
+| `GetPartnerDinos` | – | `sessionId`, `dinos = { Dino }`, `total` | Phase 2 UI (09.12.2026): Inventar des Handelspartners für die rechte Hälfte. Nur lesen, nur im laufenden Handel, nur der eigene Partner. Enthält die Dinos, die der Partner anbieten dürfte (`dinoProblem == nil`), und die schon angebotenen; sortiert nach Seltenheit, dann Level; höchstens `PARTNER_VIEW_MAX` (300), `total` = Anzahl vor dem Kürzen. Fehler: `noSession`, `notLoaded`. Tempolimit: nicht in `rateLimits`, darum Standard 2/s |
 
 ### Server → Client (RemoteEvent)
 
@@ -186,6 +187,9 @@ Protokoll-Eintrag (`GetHistory`): `{ at (Unixzeit), partnerUserId, partnerName, 
 - Bei `SetReady(true, …)` und `Confirm(…)` immer die `revision` aus dem zuletzt empfangenen `SessionState` mitschicken.
 - `isGift`, `inTeam` und `hasSpace = false` deutlich anzeigen.
 - Nach `SessionClosed` mit `result = "pending"` das Fenster schliessen und den Text zeigen. Der Ausgang kommt später als `Notice`.
+- Phase 2 UI (09.12.2026, `Windows/Trade.luau`): die rechte Hälfte zeigt `GetPartnerDinos` (beim Start des Handels; neu nur, wenn der
+  Partner einen unbekannten Dino anbietet, frühestens alle 1,5 s) zusammen mit `partner.dinos` aus `SessionState`. «Annehmen» = `SetReady(true)`, das
+  Prüf-Fenster («Bestätigen» = `Confirm`) öffnet in `Locked`/`Confirming`. Details: `Menus.md` Abschnitt 5f.
 
 ---
 
@@ -317,3 +321,4 @@ Es fehlte keine Funktion. In `src/server/Data/**` wurde nichts geändert.
 | 18 | `SetReady(true, alteRevision)` | `staleRevision` |
 | 19 | Server stoppen während eines offenen Fensters | Abbruch, nichts übertragen |
 | 20 | Geschenk (eine Seite leer) | `isGift = true`, Handel klappt |
+| 21 | `GetPartnerDinos` im Handel (Partner mit vielen Dinos, gesperrten, Pets, Park-Dinos) | Liste nach Seltenheit/Level, gesperrte/Pets/Park fehlen, angebotene sind dabei; ausserhalb eines Handels `noSession` |

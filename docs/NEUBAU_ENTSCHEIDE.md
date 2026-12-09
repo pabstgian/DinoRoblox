@@ -47,7 +47,7 @@ Riesen-Arena" unten.
 | 15 min | Fossilien |
 | 20 min | mehr Münzen |
 | 25 min | Glückstrank 10 Minuten |
-| 30 min | Auto Open 30 Minuten gratis |
+| 30 min | Triple Open 30 Minuten gratis (Entscheid Nutzer 09.12.2026, statt Auto Open) |
 | 60 min (grosses Feld, "OP") | zufälliger Gamepass, den man noch nicht hat, bis zum Verlassen des Servers |
 
 Die Zeit misst der Server.

@@ -205,23 +205,49 @@ Settings.arena = {
 	bossScaleMax = 3.6,
 	--- Grössenschild über dem Kopf (Name, Seltenheit, Variante, Level; DinoBuilder-Option nameplate).
 	--- false = aus. STUDIO-TEST: verdeckt es die Kampf-HUD oder die Kombo-Kreise?
-	nameplate = true,
+	-- P2-UI Kampf 09.12.2026: aus. Name, Level und HP stehen jetzt als HUD-Schild über dem Dino (Hud.luau).
+	nameplate = false,
 	--- Detailstufe der Modelle (DinoBuilder: "full" oder "low"). Handy: "low" (schwache Geräte).
 	detail = "full",
 	detailMobile = "low",
 	--- Kamera. STUDIO-TEST: Blickwinkel und Abstand.
+	--- P2-UI Kampf 09.12.2026: schräg von hinten oben über der eigenen Seite. Die eigene Seite steht bei -X, der
+	--- Gegner bei +X. cameraYawDeg dreht die Kamera um die Hochachse zur Seite (0 = genau hinter dem eigenen Dino),
+	--- damit der eigene Dino vorne links gross und der Gegner hinten rechts steht.
 	cameraFov = 42,
-	cameraPitchDeg = 14,
-	cameraMargin = 1.3,
-	cameraMinDistance = 26,
+	cameraPitchDeg = 20,
+	cameraYawDeg = 38,
+	--- Blickpunkt um diesen Anteil des Dino-Abstands zum Gegner hin verschoben (eigener Dino weiter links unten).
+	cameraFocusShift = 0.12,
+	cameraMargin = 1.18,
+	cameraMinDistance = 22,
 	cameraMaxDistance = 260,
 	--- Blickpunkt über dem Boden (Anteil der grössten Modellhöhe). Höher = Dinos tiefer im Bild (Platz für die HUD oben).
-	cameraFocusHeight = 0.62,
+	cameraFocusHeight = 0.5,
+	--- Bildanteil oben und unten, den die Kampf-HUD belegt (Karten, Zeit, Fähigkeits-Leiste). Die Dinos werden in den
+	--- Streifen dazwischen gerahmt. Handy (Bildhöhe unter cameraCompactHeight Pixel): mehr Platz oben (Roblox-Leiste).
+	cameraTopReserve = 0.16,
+	cameraBottomReserve = 0.14,
+	cameraTopReserveCompact = 0.3,
+	cameraBottomReserveCompact = 0.18,
+	cameraCompactHeight = 520,
 	cameraSmoothing = 5,
-	--- Kamera-Wackeln (Studs) bei Spezial/Super.
+	--- Zoom bei Spezial/Super: Sichtwinkel kurz enger und Blick zum Angreifer (Arena:zoom).
+	zoomFovSpecial = 34,
+	zoomFovSuper = 28,
+	zoomSeconds = 0.9,
+	zoomPull = 0.35,
+	--- Kamera-Wackeln (Studs) bei Treffern, Spezial und Super.
+	shakeHit = 0.12,
 	shakeSpecial = 0.35,
 	shakeSuper = 0.9,
 	shakeSeconds = 0.35,
+	--- Avatare hinter den Dinos (eigener Roblox-Avatar, Gegner-Avatar, Bots und Trainer als Klötzchen-Figur).
+	--- Versatz zum Dino: back = nach hinten (weg vom Gegner, in Dino-Längen), side = zur Seite (Studs).
+	avatars = true,
+	avatarBack = 0.55,
+	avatarSide = 6,
+	avatarHeight = 5.2,
 	--- Regenbogen-Variante: Farbwechsel so oft pro Sekunde (DinoBuilder.setHueShift).
 	rainbowHz = 10,
 	rainbowSpeed = 0.2,
@@ -635,6 +661,280 @@ end
 
 if Settings.useThemeColors then
 	adoptTheme()
+end
+
+---------------------------------------------------------------------------
+-- P2-UI Kampf 09.12.2026: neuer Kampf-Ablauf im Stil "Sonniges Urzeittal" (UIStyle/Kit, Theme)
+-- Masse in virtuellen Pixeln (Kit-UIScale: PC 760 hoch, Handy 360 hoch), "Compact" = Handy quer.
+-- tools/uiview/neu/screens_kampf.py liest diese Tabelle (eine Angabe pro Zeile, nur Zahlen, Texte,
+-- Color3.fromHex und einzeilige Listen) und baut die Bildschirme gleich nach.
+---------------------------------------------------------------------------
+Settings.kampf = {
+	--- Fenster "Kampf" (Kit.panel, Familie progress = rot)
+	lobby = {
+		width = 940,
+		height = 590,
+		tabWidth = 158,
+		tabWidthCompact = 144,
+		tabHeight = 46,
+		tabHeightCompact = 40,
+		teamCardWidth = 118,
+		teamCardHeight = 146,
+		teamCardWidthCompact = 78,
+		teamCardHeightCompact = 98,
+		gridCardWidth = 104,
+		gridCardHeight = 128,
+		gridCardWidthCompact = 88,
+		gridCardHeightCompact = 108,
+		gap = 10,
+		gapCompact = 6,
+		headingSize = 18,
+		headingSizeCompact = 14,
+		messageHeight = 22,
+		trainerRowHeight = 54,
+		trainerRowHeightCompact = 36,
+		ageChipHeight = 38,
+		ageChipHeightCompact = 30,
+		fightButtonWidth = 150,
+		fightButtonWidthCompact = 100,
+		autoButtonWidth = 170,
+		autoButtonWidthCompact = 150,
+		footerButtonWidth = 300,
+		--- Fuss-Knopf wächst mit dem Text ("KÄMPFEN: <Trainer-Name>"): Breite = Zeichen × footerCharWidth + 56
+		footerButtonMaxWidth = 460,
+		footerCharWidth = 13,
+	},
+	--- Ladebildschirm "Suche Gegner"
+	search = {
+		width = 560,
+		height = 340,
+		widthCompact = 470,
+		heightCompact = 250,
+		iconSize = 110,
+		iconSizeCompact = 70,
+		tipSeconds = 5,
+		cancelWidth = 220,
+	},
+	--- VS-Bildschirm vor dem Kampf (Countdown 3-2-1 aus Started.startAt)
+	vs = {
+		avatarSize = 132,
+		avatarSizeCompact = 64,
+		cardWidth = 104,
+		cardHeight = 128,
+		cardWidthCompact = 76,
+		cardHeightCompact = 94,
+		vsSize = 120,
+		vsSizeCompact = 70,
+		countdownSize = 96,
+		countdownSizeCompact = 60,
+		holdAfterStart = 0.6,
+		ally = Color3.fromHex("#1E7BFF"),
+		allyDark = Color3.fromHex("#0E3A8C"),
+		enemy = Color3.fromHex("#E0123C"),
+		enemyDark = Color3.fromHex("#6E0A22"),
+		boss = Color3.fromHex("#7B2FF7"),
+		bossDark = Color3.fromHex("#2C0A5C"),
+	},
+	--- Kampf-HUD
+	hud = {
+		margin = 10,
+		chipHeight = 52,
+		chipHeightCompact = 42,
+		chipWidth = 230,
+		chipWidthCompact = 170,
+		reserveSize = 78,
+		reserveSizeCompact = 56,
+		enemyReserveSize = 50,
+		enemyReserveSizeCompact = 40,
+		timerWidth = 128,
+		timerHeight = 46,
+		timerHeightCompact = 38,
+		barWidth = 540,
+		barWidthCompact = 430,
+		barHeight = 80,
+		barHeightCompact = 64,
+		superSize = 116,
+		superSizeCompact = 88,
+		blockSize = 104,
+		blockSizeCompact = 80,
+		plateWidth = 200,
+		plateHeight = 58,
+		plateHpHeight = 18,
+		feedLines = 3,
+		ally = Color3.fromHex("#4FC3FF"),
+		enemy = Color3.fromHex("#FF5C7A"),
+		hpHigh = Color3.fromHex("#5BE05B"),
+		hpMid = Color3.fromHex("#FFC531"),
+		hpLow = Color3.fromHex("#FF4D6D"),
+		charge = Color3.fromHex("#4FC3FF"),
+		chargeFull = Color3.fromHex("#7CF2FF"),
+		super = Color3.fromHex("#FF8A00"),
+		superFull = Color3.fromHex("#FFE14D"),
+		block = Color3.fromHex("#FF4D6D"),
+		blockWindow = Color3.fromHex("#5BE05B"),
+		ko = Color3.fromHex("#5A5F78"),
+	},
+	--- Bewertungs-Blasen der Kombo-Kreise
+	bubble = {
+		perfect = Color3.fromHex("#FFD23F"),
+		good = Color3.fromHex("#5BE05B"),
+		missed = Color3.fromHex("#8A90B0"),
+		width = 150,
+		height = 44,
+		textSize = 24,
+	},
+	--- Bereich der Kombo-Kreise (Bildschirm-Anteile x0, y0, x1, y1). Die Kreis-Lage aus Config.Battle.combo
+	--- (areaMin..areaMax) wird hierauf abgebildet: frei von HUD-Ecken, Fähigkeits-Leiste und Block-Knopf.
+	--- Nur Anzeige: der Server prüft beim Tippen nur die Zeit, nicht die Lage.
+	--- Handy: unter der Zeit- und K.O.-Anzeige oben (Roblox-Leiste 58 px) und über der Fähigkeits-Leiste.
+	--- titleGap/hintGap: Abstand von Überschrift und Hinweis unter dem Bereich (Bildschirm-Anteil).
+	comboArea = {
+		pc = { 0.22, 0.27, 0.78, 0.68 },
+		touch = { 0.24, 0.4, 0.76, 0.66 },
+		titleGap = 0.09,
+		hintGap = 0.145,
+		titleGapTouch = 0.07,
+		hintGapTouch = 0.115,
+	},
+	--- Ergebnis-Fenster
+	results = {
+		width = 640,
+		height = 410,
+		tileWidth = 112,
+		tileHeight = 118,
+		tileWidthCompact = 92,
+		tileHeightCompact = 88,
+	},
+	--- Klötzchen-Figur für Bots und Trainer (Outfit aus dem Namen, immer gleich)
+	avatar = {
+		skin = { Color3.fromHex("#F5CBA7"), Color3.fromHex("#E0A878"), Color3.fromHex("#C68642"), Color3.fromHex("#8D5524"), Color3.fromHex("#FFDBAC") },
+		shirts = { Color3.fromHex("#E0123C"), Color3.fromHex("#1E7BFF"), Color3.fromHex("#2FB52F"), Color3.fromHex("#FF8A00"), Color3.fromHex("#7B2FF7"), Color3.fromHex("#14B8A6"), Color3.fromHex("#FFC531") },
+		pants = { Color3.fromHex("#2A2F5B"), Color3.fromHex("#3B2F2F"), Color3.fromHex("#4A5568"), Color3.fromHex("#1F4E79"), Color3.fromHex("#5C4033") },
+		eyes = Color3.fromHex("#14141F"),
+		crown = Color3.fromHex("#FFD23F"),
+	},
+	texts = {
+		title = "KAMPF",
+		tabTrainer = "Trainer",
+		tabRanked = "Rangkampf",
+		tabFriendly = "Freunde",
+		tabRaid = "Boss-Raid",
+		team = "DEIN TEAM",
+		teamHint = "Tippe einen Platz, dann einen Dino.",
+		teamEmpty = "Leer",
+		teamAuto = "Beste wählen",
+		teamPower = "Stärke %s",
+		yourDinos = "DEINE DINOS",
+		noDinos = "Noch keine Dinos. Öffne zuerst ein Ei!",
+		searchButton = "GEGNER SUCHEN",
+		searchTitle = "SUCHE GEGNER",
+		searchTime = "Suche läuft: %s",
+		searchBot = "Bot-Gegner in %s",
+		searchBotSoon = "Ein Bot-Gegner kommt gleich …",
+		searchCancel = "ABBRECHEN",
+		tipLabel = "TIPP",
+		trainerStep = "Trainer %d",
+		boss = "BOSS",
+		trainerFight = "KÄMPFEN",
+		trainerFooter = "KÄMPFEN: %s",
+		trainerAllDone = "Alles besiegt",
+		trainerProgress = "%d/4 besiegt",
+		trainerLockedAge = "Zeitalter gesperrt",
+		friendChallenge = "Herausfordern",
+		friendCancel = "ZURÜCKZIEHEN",
+		raidJoin = "RAID BEITRETEN",
+		raidLeave = "WARTERAUM VERLASSEN",
+		vs = "VS",
+		vsRanked = "RANGKAMPF",
+		vsFriendly = "FREUNDESKAMPF",
+		vsRaid = "BOSS-RAID",
+		vsTrainer = "TRAINER-KAMPF",
+		vsBoss = "BOSS-KAMPF",
+		vsArena = "Arena: %s",
+		vsReady = "Mach dich bereit!",
+		vsGo = "LOS!",
+		trainerSub = "Trainer %d · %s",
+		bossSub = "Boss · %s",
+		botSub = "Gegner",
+		youSub = "Du",
+		reserve = "RESERVE",
+		special = "SPEZIAL",
+		super = "SUPER",
+		superReady = "BEREIT!",
+		block = "BLOCK",
+		perfect = "PERFEKT!",
+		good = "GUT",
+		missed = "VERPASST",
+		resultWin = "SIEG!",
+		resultLoss = "NIEDERLAGE",
+		resultAborted = "ABGEBROCHEN",
+		rewards = "BELOHNUNGEN",
+		trainerBonus = "Trainer-Bonus",
+		again = "NOCHMAL",
+		next = "WEITER",
+		lobby = "LOBBY",
+		close = "SCHLIESSEN",
+	},
+	--- Tipps im Ladebildschirm (wechseln alle search.tipSeconds Sekunden)
+	tips = {
+		"Tippe die Kreise genau, wenn der Ring sie berührt: Perfekt füllt die Super-Leiste am schnellsten.",
+		"Rot blinkt der Rand? Drück BLOCK kurz vor dem Einschlag, dann nimmst du weniger Schaden.",
+		"Ist die Super-Leiste voll, leuchtet der grosse Knopf. Ein Tipp, und dein Dino schlägt hart zu.",
+		"Höheres Level und seltenere Dinos sind stärker. Füttere dein Team mit Siegen.",
+		"Trainer öffnen neue Eier, der Boss öffnet das nächste Zeitalter.",
+		"Siegesserien bringen mehr Glück. Gib nicht auf!",
+	},
+}
+
+--[[
+	Kampf-Ort (P2-UI Kampf 09.12.2026). Heute: Settings.arena.origin (alte Arena bei 0, 900, 9000).
+	Ein späterer Umzug in die Map-Arena braucht NUR Config/Map.luau `arena.useForBattles = true`: dann gilt
+	Map.getArenaOrigin(Zeitalter) und die eigene Kulisse (Boden, Felsen) entfällt.
+]]
+local mapConfig: any = nil
+local function loadMap(): any
+	if mapConfig == nil then
+		local ok, result = pcall(function()
+			local shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared", 5)
+			local config = shared and shared:WaitForChild("Config", 5)
+			local module = config and config:FindFirstChild("Map")
+			return if module ~= nil and module:IsA("ModuleScript") then require(module) else nil
+		end)
+		mapConfig = if ok and type(result) == "table" then result else false
+	end
+	return if mapConfig == false then nil else mapConfig
+end
+
+--- Outfit einer Klötzchen-Figur aus dem Namen (Bots und Trainer): Arena-Avatar, VS-Bild und HUD gleich.
+function Settings.outfitOf(name: string?): { [string]: any }
+	local text = tostring(name or "Bot")
+	local h = 7
+	for i = 1, #text do
+		h = (h * 31 + string.byte(text, i)) % 2147483647
+	end
+	local A = Settings.kampf.avatar
+	return {
+		skin = A.skin[h % #A.skin + 1],
+		shirt = A.shirts[(h // 7) % #A.shirts + 1],
+		pants = A.pants[(h // 53) % #A.pants + 1],
+		cap = (h // 13) % 3 == 0,
+		capColor = A.shirts[(h // 101) % #A.shirts + 1],
+	}
+end
+
+function Settings.useMapArena(): boolean
+	local map = loadMap()
+	return map ~= nil and type(map.arena) == "table" and map.arena.useForBattles == true and type(map.getArenaOrigin) == "function"
+end
+
+function Settings.arenaOrigin(age: string?): Vector3
+	if Settings.useMapArena() then
+		local ok, origin = pcall(loadMap().getArenaOrigin, age)
+		if ok and typeof(origin) == "Vector3" then
+			return origin
+		end
+	end
+	return Settings.arena.origin
 end
 
 return Settings
