@@ -2,7 +2,13 @@
 --[[
 	BattleUIController/Lobby.luau – das Fenster "Kampf" (Kampf-Lobby, Agent 26).
 
-	- Modus wählen: 1v1, Freundeskampf, Boss-Raid (Reiter; Namen aus Config.Battle.modes).
+	- Modus wählen: Trainer, 1v1, Freundeskampf, Boss-Raid (Reiter; Namen aus Config.Battle.modes).
+	- Eier statt Packs 09.12.2026: Reiter "Trainer" (erster Reiter, Standard): die 4 Kämpfe eines Zeitalters
+	  (Trainer 1–3, Boss) mit Name und Team aus Config/Trainers.luau (verzögert über UI/WorldLock), Stand aus dem
+	  Spieler-Attribut AgeProgress (✔ besiegt, nächster Kampf, 🔒). Nur der nächste Kampf hat "Kämpfen"
+	  (ctx.onStartTrainer(age, step) -> Remote Battle.StartTrainer). Zeitalter-Knöpfe oben (gesperrte mit 🔒);
+	  Start = Attribut Age, sonst das höchste offene Zeitalter (WorldLock.currentAge). Der Modus "Trainer" muss
+	  NICHT in Config.Battle.modes stehen (Name aus Settings.texts.trainerTab).
 	- Team-Anzeige: die 3 Dinos des Kampf-Teams (Reihenfolge = Kampf-Reihenfolge) und ob das Team
 	  kampfbereit ist. Ist es das nicht, steht der Grund vom Server da (z. B. "Du brauchst
 	  mindestens 3 Dinos …") und die Start-Knöpfe sind gesperrt.
@@ -17,6 +23,9 @@
 
 local Players = game:GetService("Players")
 
+local uiFolder = script.Parent.Parent.Parent:WaitForChild("UI")
+local WorldLock = require(uiFolder:WaitForChild("WorldLock") :: ModuleScript) :: any
+
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 
@@ -29,14 +38,24 @@ local T = Settings.texts
 local TS = Settings.textSize
 local ST = Settings.style
 
-local MODE_ORDER = { "Ranked1v1", "Friendly", "BossRaid" }
+--- Eier statt Packs 09.12.2026: Trainer-Kämpfe (PvE, Fortschritt im Zeitalter) als eigener Reiter.
+local TRAINER_MODE = "Trainer"
+local MODE_ORDER = { TRAINER_MODE, "Ranked1v1", "Friendly", "BossRaid" }
 --- Icon je Modus (Reiter und Überschrift).
-local MODE_ICON: { [string]: string } = { Ranked1v1 = "battle", Friendly = "friend", BossRaid = "raid" }
+local MODE_ICON: { [string]: string } = { Trainer = "trainer", Ranked1v1 = "battle", Friendly = "friend", BossRaid = "raid" }
 
 local function modeTitle(modeKey: string): string
 	local icon = Util.icon(MODE_ICON[modeKey] or "")
-	local name = Util.modeName(modeKey)
+	local name = if modeKey == TRAINER_MODE then T.trainerTab else Util.modeName(modeKey)
 	return if icon ~= "" then `{icon} {name}` else name
+end
+
+--- Modus-Schlüssel ("Ranked" -> "Ranked1v1"); "Trainer" auch ohne Eintrag in Config.Battle.modes.
+local function resolveMode(modeKey: string): string?
+	if modeKey == TRAINER_MODE then
+		return TRAINER_MODE
+	end
+	return BattleConfig.resolveMode(modeKey)
 end
 
 local LocalPlayer = Players.LocalPlayer
@@ -47,7 +66,7 @@ Lobby.__index = Lobby
 --[[
 	ctx = {
 		onJoin(modeKey), onLeave(), onInvite(userId), onCancelInvite(), onTeamChange(), onAutoTeam(),
-		onVictoryAnimation(id), onClose(), onModeChanged(modeKey)?
+		onVictoryAnimation(id), onClose(), onModeChanged(modeKey)?, onStartTrainer(age, step)
 	}
 ]]
 function Lobby.new(parent: Instance, ctx: any): any
@@ -55,7 +74,9 @@ function Lobby.new(parent: Instance, ctx: any): any
 	self.ctx = ctx
 	self.bin = Util.newBin()
 	self.state = {
-		mode = "Ranked1v1",
+		mode = TRAINER_MODE,
+		--- Eier statt Packs 09.12.2026: gewähltes Zeitalter im Reiter "Trainer" (nil = WorldLock.currentAge()).
+		trainerAge = nil :: string?,
 		team = {} :: { any },
 		teamOk = false,
 		teamMessage = "",
@@ -218,6 +239,13 @@ function Lobby.new(parent: Instance, ctx: any): any
 		Parent = window,
 	}, TS.small + 1)
 
+	-- Eier statt Packs 09.12.2026: Fortschritt (AgeProgress, Age) ändert sich -> Trainer-Liste neu zeichnen
+	self.bin.add(WorldLock.onChanged(function()
+		if self.state.mode == TRAINER_MODE and self:isVisible() then
+			self:render()
+		end
+	end))
+
 	self.bin.add(window:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		self:_layout()
 	end))
@@ -273,7 +301,7 @@ function Lobby:isVisible(): boolean
 end
 
 function Lobby:setMode(modeKey: string)
-	local key = BattleConfig.resolveMode(modeKey)
+	local key = resolveMode(modeKey)
 	if key == nil then
 		return
 	end
@@ -282,6 +310,20 @@ function Lobby:setMode(modeKey: string)
 	if type(self.ctx.onModeChanged) == "function" then
 		self.ctx.onModeChanged(key)
 	end
+end
+
+--- Eier statt Packs 09.12.2026: Zeitalter im Reiter "Trainer" wählen (nil = aktuelles Zeitalter). Zeichnet nicht neu.
+function Lobby:setTrainerAge(age: string?)
+	self.state.trainerAge = if type(age) == "string" then WorldLock.ageOf(age) else nil
+end
+
+--- Zeitalter, dessen Kämpfe der Reiter "Trainer" zeigt.
+function Lobby:_trainerAge(): string
+	local chosen = self.state.trainerAge
+	if type(chosen) == "string" then
+		return chosen
+	end
+	return WorldLock.currentAge()
 end
 
 --- Teile des Zustands ersetzen und neu zeichnen.
@@ -438,6 +480,193 @@ function Lobby:_mainButton(parent: Instance, text: string, color: Color3, enable
 	return button
 end
 
+---------------------------------------------------------------------------
+-- Reiter "Trainer" (Eier statt Packs 09.12.2026)
+---------------------------------------------------------------------------
+
+--- Name und Seltenheit eines Team-Dinos für die Vorschau.
+local function previewText(dino: any): (string, Color3)
+	local dinoId = if type(dino) == "table" then dino.dinoId else nil
+	local name = Util.dinoName(dinoId)
+	local level = if type(dino) == "table" then tonumber(dino.level) else nil
+	local variant = if type(dino) == "table" then Util.variantName(dino.variant) else ""
+	local text = if level ~= nil then `{name} {string.format(T.level, level)}` else name
+	if variant ~= "" then
+		text ..= ` ({variant})`
+	end
+	local rarity = if type(dinoId) == "string" then WorldLock.Eggs.rarityPlan[dinoId] else nil
+	return text, if rarity ~= nil then Util.rarityColor(rarity) else C.text
+end
+
+--- Eine Zeile: Bezeichnung mit Name, Team-Vorschau, Belohnung, rechts Zustand oder "Kämpfen".
+function Lobby:_trainerRow(list: Instance, age: string, step: number, order: number, canFight: boolean)
+	local open = WorldLock.isAgeOpen(age)
+	local done = open and WorldLock.step(age) >= step
+	local isNext = open and WorldLock.nextFight(age) == step
+	local fight = WorldLock.fight(age, step)
+	local row = Util.panel({
+		Name = "Fight_" .. step,
+		Size = UDim2.new(1, -8, 0, Settings.trainer.rowHeight),
+		LayoutOrder = order,
+		Parent = list,
+	}, {
+		color = C.panelDark,
+		corner = ST.corner.m,
+		stroke = if isNext then ST.stroke.card else ST.stroke.thin,
+		strokeColor = if isNext then C.tabActive elseif done then C.good else C.stroke,
+	})
+	local textWidth = 1 - Settings.trainer.buttonWidth
+	Util.label(WorldLock.fightLabel(age, step, true), {
+		Font = Settings.fonts.title,
+		Position = UDim2.fromOffset(10, 4),
+		Size = UDim2.new(textWidth, -14, 0.36, -4),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = if done or isNext then C.text else C.textDim,
+		outline = 2,
+		Parent = row,
+	}, TS.normal + 2)
+	-- Team-Vorschau (feste Teams aus Config/Trainers; fehlt die Datei, nur ein Hinweis)
+	local team: Frame = Util.create("Frame", {
+		Name = "Team",
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 10, 0.36, 0),
+		Size = UDim2.new(textWidth, -14, 0.34, 0),
+		Parent = row,
+	})
+	Util.list(team, Enum.FillDirection.Horizontal, 6)
+	local members = if type(fight) == "table" and type(fight.team) == "table" then fight.team else {}
+	if #members == 0 then
+		Util.label(T.trainerTeamUnknown, {
+			Size = UDim2.fromScale(1, 1),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = C.textDim,
+			Parent = team,
+		}, TS.small)
+	end
+	for index, dino in members do
+		local text, color = previewText(dino)
+		Util.label(text, {
+			Size = UDim2.new(1 / #members, -4, 1, 0),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = color,
+			LayoutOrder = index,
+			outline = 1.5,
+			Parent = team,
+		}, TS.small)
+	end
+	-- Belohnung beim Sieg (einmal je Durchgang; Werte aus Config/Trainers)
+	local reward = if type(fight) == "table" and type(fight.reward) == "table" then fight.reward else nil
+	local parts = {}
+	if reward ~= nil and (tonumber(reward.coins) or 0) > 0 then
+		table.insert(parts, `{Util.icon("coins")} {Util.formatNumber(reward.coins)}`)
+	end
+	if reward ~= nil and (tonumber(reward.fossils) or 0) > 0 then
+		table.insert(parts, `{Util.icon("currency")} {Util.formatNumber(reward.fossils)}`)
+	end
+	local info = if step >= WorldLock.Eggs.BOSS_STEP then T.trainerBossInfo else T.trainerInfo
+	if #parts > 0 then
+		info = `{T.trainerReward} {table.concat(parts, "  ")}  ·  {info}`
+	end
+	Util.label(info, {
+		Position = UDim2.new(0, 10, 0.7, 0),
+		Size = UDim2.new(textWidth, -14, 0.28, 0),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = C.textDim,
+		Parent = row,
+	}, TS.small)
+	-- rechts: Zustand bzw. "Kämpfen"
+	local buttonProps: { [string]: any } = {
+		Name = "Action",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.new(Settings.trainer.buttonWidth, -8, 0.62, 0),
+		Parent = row,
+	}
+	if isNext then
+		local enabled = canFight
+		buttonProps.BackgroundColor3 = if enabled then C.buttonGood else C.disabled
+		buttonProps.AutoButtonColor = enabled
+		buttonProps.TextColor3 = if enabled then C.text else C.disabledText
+		local button = Util.button(`{Util.icon("battle")} {T.trainerFight}`, buttonProps, function()
+			if enabled and not self.state.busy and type(self.ctx.onStartTrainer) == "function" then
+				self.ctx.onStartTrainer(age, step)
+			end
+		end, TS.button)
+		if not enabled then
+			button:SetAttribute("Disabled", true)
+		end
+	else
+		Util.label(if done then `{Util.icon("check")} {T.trainerDone}` else `🔒 {T.trainerLocked}`, {
+			Font = Settings.fonts.title,
+			AnchorPoint = buttonProps.AnchorPoint,
+			Position = buttonProps.Position,
+			Size = buttonProps.Size,
+			TextColor3 = if done then C.good else C.textDim,
+			outline = 2,
+			Parent = row,
+		}, TS.normal)
+	end
+end
+
+--- Reiter "Trainer": Zeitalter-Knöpfe, Fortschritt, Liste der 4 Kämpfe.
+function Lobby:_renderTrainer(panel: Instance, blocked: boolean)
+	local state = self.state
+	local age = self:_trainerAge()
+	local ages: Frame = Util.create("Frame", {
+		Name = "Ages",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 0.1),
+		LayoutOrder = 2,
+		Parent = panel,
+	})
+	Util.list(ages, Enum.FillDirection.Horizontal, 6)
+	local order = WorldLock.Eggs.ageOrder
+	for index, id in order do
+		local open = WorldLock.isAgeOpen(id)
+		local active = id == age
+		local button = Util.button(if open then id else `🔒 {id}`, {
+			Name = "Age_" .. id,
+			BackgroundColor3 = if active then C.tabActive elseif open then C.buttonNeutral else C.disabled,
+			AutoButtonColor = not active,
+			TextColor3 = if open or active then C.text else C.disabledText,
+			Size = UDim2.new(1 / #order, -5, 1, 0),
+			LayoutOrder = index,
+			Parent = ages,
+		}, function()
+			if not active then
+				self.state.trainerAge = id
+				self:render()
+			end
+		end, TS.small + 2)
+		Util.sizeLimit(button, Vector2.new(0, 30), Vector2.new(math.huge, math.huge))
+	end
+	local open = WorldLock.isAgeOpen(age)
+	Util.label(if open then `{Util.icon("team")} {WorldLock.progressText(age)}` else `🔒 {WorldLock.lockedLong(age)}`, {
+		Size = UDim2.fromScale(1, 0.08),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = if open then C.accent else C.warn,
+		LayoutOrder = 3,
+		outline = 1.5,
+		Parent = panel,
+	}, TS.small + 2)
+	local list: ScrollingFrame = Util.create("ScrollingFrame", {
+		Name = "Fights",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 0.62),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		LayoutOrder = 4,
+		Parent = panel,
+	})
+	Util.list(list, Enum.FillDirection.Vertical, 6)
+	local canFight = state.teamOk and not blocked and open
+	for step = 1, WorldLock.Eggs.BOSS_STEP do
+		self:_trainerRow(list, age, step, step, canFight)
+	end
+end
+
 function Lobby:_renderMode()
 	local panel = self.modePanel
 	clearChildren(panel)
@@ -460,7 +689,10 @@ function Lobby:_renderMode()
 		or (state.raid ~= nil and state.raid.joined and mode ~= "BossRaid")
 		or (state.outgoingInvite ~= nil and mode ~= "Friendly")
 
-	if mode == "Ranked1v1" then
+	if mode == TRAINER_MODE then
+		-- jede andere Warteschlange (Suche, Raid, Einladung) sperrt den Trainer-Kampf
+		self:_renderTrainer(panel, state.searching or (state.raid ~= nil and state.raid.joined) or state.outgoingInvite ~= nil)
+	elseif mode == "Ranked1v1" then
 		infoLabel(panel, T.rankedInfo, 0.3, 2)
 		if searchingThis then
 			self.timerLabels.search = Util.label("", {

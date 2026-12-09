@@ -29,6 +29,13 @@
 	I / II / III. Offen = grün, die höchste offene Etappe mit gelbem Rand (dort zieht das Portal-Fenster zuerst),
 	gesperrt = grau mit 🔒. Ist die Welt selbst gesperrt, zeigt nur das Schild oben die Sperre (keine Leiste).
 	Gewählt wird die Etappe weiter im Portal-Fenster (Reiter I / II / III, DrawUIController).
+
+	Eier statt Packs 09.12.2026: Glücks-Schwellen und Etappen entfallen. Quelle ist das Spieler-Attribut AgeProgress
+	(UI/WorldLock.luau). Ein Zeitalter ist offen, wenn der Boss des vorigen besiegt ist. Das Schild zeigt "Erst nach dem
+	Jura-Boss" (WorldLock.lockedShort) und darunter den Stand im vorigen Zeitalter ("⚔️ Jura · Trainer 2/3") statt
+	"Dein Glück". Die Leiste unten in OFFENEN Portalen zeigt die 4 Kämpfe des Zeitalters: T1 / T2 / T3 / Boss (besiegt
+	grün mit ✔, nächster Kampf mit gelbem Rand, offen grau). Fehlt AgeProgress (alter Server), bleibt alles offen.
+	Gilt nur für die alte Lobby (Zonen mit Attribut PortalId); die Portale der neuen Lobby zeigt der LobbyFxController.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -106,6 +113,8 @@ local SETTINGS = {
 	stripLockedColor = themeColor("disabled", Color3.fromRGB(112, 120, 146)),
 	stripLockedText = themeColor("disabledText", Color3.fromRGB(206, 210, 222)),
 	stripBestStroke = themeColor("accent", Color3.fromRGB(255, 188, 30)),
+	--- Eier statt Packs 09.12.2026: Breite einer Pille (4 Kämpfe statt 3 Etappen).
+	stripPillWidth = 0.22,
 }
 
 type Entry = {
@@ -119,7 +128,7 @@ type Entry = {
 	shortLabel: TextLabel?,
 	lights: { [Light]: boolean },
 	swirls: { [BasePart]: number },
-	strip: BillboardGui?, -- Welle C 08.12.2026: Etappen-Leiste
+	strip: BillboardGui?, -- Welle C 08.12.2026: Etappen-Leiste (seit 09.12.2026: Kämpfe T1/T2/T3/Boss)
 	stripAdornee: BasePart?,
 	stripPills: { [string]: Frame },
 }
@@ -302,11 +311,24 @@ local function updateTexts(entry: Entry)
 		entry.shortLabel.Text = WorldLock.lockedShort(entry.portalId)
 	end
 	if entry.haveLabel then
-		local luck = WorldLock.worldLuck()
-		entry.haveLabel.Text = if luck ~= nil
-			then `🍀 Dein {WorldLock.Worlds.texts.luckName}: {WorldLock.formatInteger(luck)}`
-			else ""
+		-- Eier statt Packs 09.12.2026: Stand im vorigen Zeitalter (dort steht der Boss, der dieses öffnet)
+		local age = WorldLock.ageOf(entry.portalId)
+		local previous = if age then WorldLock.previousAge(age) else nil
+		entry.haveLabel.Text = if previous ~= nil then `⚔️ {WorldLock.progressText(previous)}` else ""
 	end
+end
+
+--- Eier statt Packs 09.12.2026: die 4 Kämpfe eines Zeitalter-Portals ({ id = "1".."4", step }); sonst leer.
+local function fightsOf(portalId: string): { any }
+	local age = WorldLock.ageOf(portalId)
+	if age == nil or age ~= portalId then
+		return {}
+	end
+	local list = {}
+	for step = 1, WorldLock.Eggs.BOSS_STEP do
+		table.insert(list, { id = tostring(step), step = step })
+	end
+	return list
 end
 
 ---------------------------------------------------------------------------
@@ -349,9 +371,9 @@ local function buildStrip(entry: Entry, stages: { any }, adornee: BasePart): Bil
 	layout.Parent = board
 	for index, def in stages do
 		local pill = Instance.new("Frame")
-		pill.Name = "Stage_" .. tostring(def.id)
+		pill.Name = "Fight_" .. tostring(def.id)
 		pill.LayoutOrder = index
-		pill.Size = UDim2.fromScale(0.3, 0.86)
+		pill.Size = UDim2.fromScale(SETTINGS.stripPillWidth, 0.86)
 		pill.BackgroundColor3 = SETTINGS.stripLockedColor
 		pill.BorderSizePixel = 0
 		pill.Parent = board
@@ -367,24 +389,28 @@ local function buildStrip(entry: Entry, stages: { any }, adornee: BasePart): Bil
 	return board
 end
 
---- Farben und Texte der Pillen: offen grün ("II"), gesperrt grau ("🔒 III"), höchste offene Etappe mit gelbem Rand.
+--- Farben und Texte der Pillen (Eier statt Packs 09.12.2026): besiegt grün ("✔ T1"), offen grau ("T3"), nächster
+--- Kampf mit gelbem Rand.
 local function paintStrip(entry: Entry, stages: { any })
-	local best = WorldLock.bestStage(entry.portalId)
+	local age = WorldLock.ageOf(entry.portalId) or entry.portalId
+	local progressStep = WorldLock.step(age)
+	local nextStep = WorldLock.nextFight(age)
 	for _, def in stages do
 		local pill = entry.stripPills[def.id]
 		if pill then
-			local locked = WorldLock.isLocked(def.id)
-			local roman = WorldLock.Worlds.romanNumerals[def.stage] or tostring(def.stage)
-			pill.BackgroundColor3 = if locked then SETTINGS.stripLockedColor else SETTINGS.stripOpenColor
+			local done = def.step <= progressStep
+			local isNext = def.step == nextStep
+			local name = if def.step >= WorldLock.Eggs.BOSS_STEP then "Boss" else `T{def.step}`
+			pill.BackgroundColor3 = if done then SETTINGS.stripOpenColor else SETTINGS.stripLockedColor
 			local stroke = pill:FindFirstChildOfClass("UIStroke")
 			if stroke then
-				stroke.Color = if def.id == best then SETTINGS.stripBestStroke else SETTINGS.outlineColor
-				stroke.Thickness = if def.id == best then 4 else 3
+				stroke.Color = if isNext then SETTINGS.stripBestStroke else SETTINGS.outlineColor
+				stroke.Thickness = if isNext then 4 else 3
 			end
 			local label = pill:FindFirstChild("Text")
 			if label and label:IsA("TextLabel") then
-				label.Text = if locked then `🔒 {roman}` else roman
-				label.TextColor3 = if locked then SETTINGS.stripLockedText else SETTINGS.textColor
+				label.Text = if done then `✔ {name}` else name
+				label.TextColor3 = if done or isNext then SETTINGS.textColor else SETTINGS.stripLockedText
 			end
 		end
 	end
@@ -392,7 +418,7 @@ end
 
 --- Leiste anlegen, neu bauen (anderes Teil nach Streaming) oder entfernen (Welt gesperrt, kein Welt-Portal).
 local function updateStrip(entry: Entry, worldLocked: boolean)
-	local stages = WorldLock.Worlds.stagesOf(entry.portalId)
+	local stages = fightsOf(entry.portalId)
 	if worldLocked or #stages == 0 then
 		if entry.strip then
 			clearStrip(entry)

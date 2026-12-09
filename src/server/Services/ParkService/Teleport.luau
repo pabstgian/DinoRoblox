@@ -17,9 +17,46 @@ local function aboveSpawn(part: BasePart): CFrame
 	return part.CFrame * CFrame.new(0, part.Size.Y / 2 + ParkConfig.visit.teleportHeight, 0)
 end
 
+--[[
+	Eier statt Packs 09.12.2026: Spawn der Lobby im Zeitalter des Spielers aus MapService
+	(MapService.getSpawn(MapService.getAgeOf(player))). Nur wenn MapService da ist und die Karte läuft (sonst nil).
+	Verzögert geladen und geschützt (MapService darf fehlen oder aus sein, Map.enabled = false).
+]]
+local function mapSpawn(player: Player?): BasePart?
+	if player == nil then
+		return nil
+	end
+	local ok, spawn = pcall(function(): any
+		local services = script.Parent and script.Parent.Parent
+		local module = if services then services:FindFirstChild("MapService") else nil
+		if module == nil or not module:IsA("ModuleScript") then
+			return nil
+		end
+		local MapService = (require :: any)(module)
+		if type(MapService) ~= "table" or type(MapService.getSpawn) ~= "function" or type(MapService.getAgeOf) ~= "function" then
+			return nil
+		end
+		local age = MapService.getAgeOf(player)
+		if type(age) ~= "string" or age == "" then
+			return nil
+		end
+		return MapService.getSpawn(age)
+	end)
+	if ok and typeof(spawn) == "Instance" and spawn:IsA("BasePart") and spawn.Parent ~= nil then
+		return spawn
+	end
+	return nil
+end
+
 --- Ziel für den Rückweg in die Lobby.
 --- `saved` = Position des Spielers vor dem Besuch (oder nil).
-function Teleport.getLobbyCFrame(saved: CFrame?): CFrame
+--- Eier statt Packs 09.12.2026: `player` (optional) = zuerst der Spawn seines Zeitalters (MapService), danach wie
+--- bisher LobbySpawn (Tag, Name), gemerkte Position, irgendein SpawnLocation, Ersatz-Position.
+function Teleport.getLobbyCFrame(saved: CFrame?, player: Player?): CFrame
+	local ageSpawn = mapSpawn(player)
+	if ageSpawn ~= nil then
+		return aboveSpawn(ageSpawn)
+	end
 	local lobby = ParkConfig.lobby
 	for _, inst in CollectionService:GetTagged(lobby.spawnTag) do
 		if inst:IsA("BasePart") then

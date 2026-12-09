@@ -9,16 +9,18 @@
 	ACHTUNG: Config/Luck.luau lädt dieses Modul (Rebirth-Faktor). Hier darum NIE Luck oder Worlds laden
 	(Kreis-Abhängigkeit).
 
-	Bedingungen (alle drei, geprüft vom SERVER im RebirthService):
-	  1. Die letzte Etappe (requiredWorld = Eiszeit III, "Eiszeit_3") ist offen (Config/Worlds.luau).
+	Bedingungen (geprüft vom SERVER im RebirthService):
+	  1. Eier statt Packs 09.12.2026: KEINE Zeitalter-Bedingung mehr (requiredWorld = ""). Rebirth geht in jedem
+	     Zeitalter, kein Boss nötig. (Bis 09.12.2026: letzte Etappe "Eiszeit_3" offen.)
 	  2. Das erspielte Glück hat den Deckel der aktuellen Stufe erreicht:
 	     Luck.getEarnedLuck(luckWins, r, luckDraws) >= Luck.capFor(r) (Siege UND Züge, mega fast-paced 08.12.2026).
 	  3. Der Preis in Fossilien (Rebirth.getPrice(r)) ist bezahlt.
 
 	Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md, ersetzt "alle Dinos weg"):
 	Zurückgesetzt: die Münzen (auf 0), das LEVEL aller Dinos und Hybride (auf 1, XP 0), die Glücks-Siege
-	(battle.luckWins), die Glücks-Züge (rebirth.draws), die Zonen (zurück auf Trias I, Worlds.startStage) und die
-	Siegesserie (battle.winStreak). Das erspielte Glück beginnt mit dem Start-Glück (Rebirth.luckBonus).
+	(battle.luckWins), die Glücks-Züge (rebirth.draws), der Zeitalter-Fortschritt (Eier statt Packs 09.12.2026:
+	profile.ageProgress = {}, Trainer und Bosse neu, Eier wieder nur Trias_1, Teleport nach Trias über AgeService)
+	und die Siegesserie (battle.winStreak). Das erspielte Glück beginnt mit dem Start-Glück (Rebirth.luckBonus).
 	Bleibt: ALLE Dinos und Hybride (Inventar, Team, Pets, Park, Favoriten, Sperren), Lexikon, Fossilien minus Preis,
 	Trophäen, Fossil-Trophäen, Traits, Gamepässe und Käufe, Statistiken, Saison-Pass, Inventar- und Pet-Plätze,
 	Tränke, Briefkasten (mailbox). Gratis-Dinos gehen NICHT mehr zurück in den Briefkasten (sie sind ja noch da).
@@ -48,9 +50,10 @@ Rebirth.enabled = true
 --- aus der Simulation (docs/balancing.md 17).
 Rebirth.luckFactorPerRebirth = 0.25
 
---- Etappe, die offen sein muss (letzte Etappe der letzten Welt, Config/Worlds.luau). Auch eine Welt-ID ist
---- erlaubt (dann zählt deren Etappe I). nil oder "" = keine Welten-Bedingung.
-Rebirth.requiredWorld = "Eiszeit_3"
+--- Zeitalter, das offen sein muss (Zeitalter-ID aus Config/Eggs.luau ageOrder; offen = Boss davor besiegt).
+--- nil oder "" = keine Bedingung. Eier statt Packs 09.12.2026 (Entscheid: Rebirth in jedem Zeitalter möglich,
+--- kein Boss nötig): "Eiszeit_3" -> "".
+Rebirth.requiredWorld = ""
 
 --- Höchstzahl Rebirths (Schutz für Spielstand und Bestenliste). Danach ist kein Rebirth mehr möglich.
 Rebirth.maxCount = 999
@@ -77,10 +80,8 @@ Rebirth.price = {
 	Welle E 08.12.2026 (Designer-Entscheid "Glück wird zurückgesetzt, aber mit Bonus", NEUBAU_ENTSCHEIDE.md):
 	START-GLÜCK. Nach dem Rebirth Nummer r beginnt das erspielte Glück nicht bei 0, sondern bei
 	    Start-Glück(r) = startShare × Luck.capFor(r), gerundet auf roundTo (r = 0: 0).
-	Es zählt wie Glück aus Siegen und Zügen (Luck.getEarnedLuck), also auch für die Zonen (Welten-Glück) und den
-	Deckel. Trias II (ab 6 % des Deckels, Worlds.stages share) ist dann sofort wieder offen, Trias III (12 %)
-	nach wenigen Zügen, der Rest muss neu erspielt werden. Trias I bleibt die Start-Zone (Rebirth zurück auf Trias I,
-	die Freischaltung von Trias II folgt beim ersten Prüfen).
+	Es zählt wie Glück aus Siegen und Zügen (Luck.getEarnedLuck), also für den Deckel. (Bis 09.12.2026 öffnete es
+	auch Zonen; seit "Eier statt Packs" öffnen sich Zeitalter nur über Trainer und Bosse, docs/systeme/Trainer.md.)
 	Begründung (docs/balancing.md 22): Die Dinos bleiben jetzt (auf Level 1). Ein voller Neustart bei Glück 1 würde
 	die gesammelten Karten im ersten Moment entwerten und jeden Durchgang mit denselben 2–3 Min. "Trias I leer
 	ziehen" beginnen. Ein fester Anteil am Deckel wächst mit dem Deckel mit (das Ziel "jeder Durchgang etwas länger"
@@ -100,8 +101,8 @@ Rebirth.luckBonus = {
 
 --[[
 	Welle E 08.12.2026: "Überspringen" mit Robux (Produkt Monetization "RebirthFill", Platzhalter-ID 0). Erfüllt die
-	Glück-Anforderung sofort: das erspielte Glück des Durchgangs steht danach am Deckel (Luck.capFor(r)); damit
-	öffnen sich auch alle Zonen bis Eiszeit III (Welten-Glück). Der Fossilien-Preis bleibt (dafür gibt es den
+	Glück-Anforderung sofort: das erspielte Glück des Durchgangs steht danach am Deckel (Luck.capFor(r)). Zeitalter
+	öffnet das nicht (seit 09.12.2026 nur Trainer und Bosse). Der Fossilien-Preis bleibt (dafür gibt es den
 	"Rebirth ohne Fossilien" = Produkt RebirthSkip). Remote Rebirth.Skip prüft und öffnet das Kauf-Fenster.
 ]]
 --- Name "luckFill" (nicht "fill": Rebirth.fill ist die Text-Funktion weiter unten).
@@ -170,18 +171,18 @@ Rebirth.texts = {
 	doneBody = "Dein Glück zählt jetzt {factor}. Neuer Glück-Deckel: {cap}.",
 	hudLabel = "Rebirth {count} · {factor}",
 	factorName = "Rebirth-Faktor",
-	conditionWorld = "Eiszeit III offen",
+	conditionWorld = "Zeitalter offen", -- Eier statt Packs 09.12.2026: nur angezeigt, wenn requiredWorld gesetzt ist
 	conditionCap = "Glück-Deckel erreicht",
 	conditionPrice = "{price} {currency}",
 	--- Was verloren geht (rot im Fenster).
 	-- Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): Dinos und Hybride bleiben, fallen auf Level 1. Münzen weg,
-	-- Fossilien bleiben, Glück zurück mit Start-Glück, Zonen zurück auf Trias I.
+	-- Fossilien bleiben, Glück zurück mit Start-Glück. Eier statt Packs 09.12.2026: Trainer, Bosse und Eier zurück.
 	loses = {
 		"Alle Münzen (Fossilien bleiben)", -- Münzen-Wirtschaft 08.12.2026
 		"Die Level deiner Dinos: alle fallen auf Level 1 zurück",
 		"Erspieltes Glück aus Siegen und Zügen (du startest mit Start-Glück)",
 		"Deine Siegesserie",
-		"Die Zonen: du startest wieder in Trias I",
+		"Besiegte Trainer und Bosse: du startest wieder in Trias, offen ist nur das erste Ei",
 	},
 	--- Was bleibt.
 	keeps = {
@@ -211,7 +212,7 @@ Rebirth.texts = {
 		cap = "Glück-Deckel",
 		coins = "Münzen",
 		fossils = "Fossilien",
-		zone = "Zone",
+		zone = "Zeitalter", -- Eier statt Packs 09.12.2026: höchstes offenes Zeitalter -> Trias
 		dinoLevel = "Höchstes Dino-Level",
 		petCoins = "Pet-Münzen/s",
 		petLuck = "Pet-Glück",
@@ -228,7 +229,7 @@ Rebirth.texts = {
 Rebirth.messages = {
 	disabled = "Rebirth ist noch nicht verfügbar.",
 	notLoaded = "Dein Spielstand ist noch nicht geladen.",
-	worldLocked = "Öffne zuerst Eiszeit III.",
+	worldLocked = "Öffne zuerst das nötige Zeitalter.", -- nur bei gesetztem requiredWorld
 	capNotReached = "Erreiche zuerst deinen Glück-Deckel.",
 	insufficientFunds = "Dir fehlen noch Fossilien.",
 	inBattle = "Nicht während eines Kampfs.",
@@ -246,7 +247,7 @@ Rebirth.messages = {
 	buying = "Gerade läuft ein Kauf. Warte kurz, dann geht der Rebirth.",
 	skipNotNeeded = "Dein Glück ist schon am Deckel. Überspringen brauchst du nicht.",
 	skipDisabled = "Überspringen ist gerade nicht verfügbar.",
-	skipDone = "Glück aufgefüllt! Die Zonen öffnen sich.",
+	skipDone = "Glück aufgefüllt! Der Rebirth ist bereit, sobald du die Fossilien hast.",
 }
 
 ---------------------------------------------------------------------------

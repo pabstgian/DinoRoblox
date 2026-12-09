@@ -1,82 +1,92 @@
 --!strict
 --[[
-	Packs.luau – Packs (Agent 15; Welle B 08.12.2026: 7 Münzen-Packs + 3 Spezial-Packs gegen Fossilien). Laden mit:
+	Packs.luau – Adapter über die Eier (Neubau "Eier statt Packs", 09.12.2026). Laden mit:
 
 	    local Packs = require(ReplicatedStorage.Shared.Config.Packs)
 
 	(Bewusst NICHT in Config/init.luau eingetragen, siehe docs/SCHNITTSTELLEN.md.)
 
-	Preis, Währung, Kartenzahl, Glücksfaktor, Deckel-Faktor, Stufe und Pool kommen aus Economy.packs (Economy.luau
-	ist die einzige Quelle für Preise und Pack-Werte). Hier stehen Anzeige-Ergänzungen, der Pool je Stufe und die
-	Chancen-Formel der Pack-Karten (Client und Server gleich).
+	Die 10 Packs (7 Münzen-Packs Stufe 1–7, 3 Spezial-Packs gegen Fossilien, Welle B 08.12.2026) sind entfallen.
+	Quelle der Wahrheit sind die 28 Eier in Config/Eggs.luau (Preis, Währung, Pool, Glück- und Deckel-Faktor,
+	Freischalt-Schritt, Varianten-Faktoren). Packs.luau bleibt als dünne Schicht:
+	- Packs.list() / Packs.get(eggId) liefern die Eier als PackInfo (cardCount = 1), damit alte Leser weiterlaufen
+	  (MapService liest Packs.get(id).displayName per pcall, MonetizationService/Odds die Fossil-Eier).
+	- Hier steht die EINE Chancen-Formel der Eier für Server (DrawService würfelt damit) und Anzeige
+	  (Draw.GetPacks / Draw.GetOdds, MonetizationService/Odds): Packs.eggOdds.
+	Stufen-Pools der alten Münzen-Packs (getPoolStages, getPoolIds, poolText, hasTierPool) sind entfallen.
 
-	Regeln:
-	- Münzen-Packs (Stufe 1–7, currency "Coins"): fester Pool der Stufe = alle Arten der Etappen bis maxStage
-	  (Worlds.stageOrder, inkl. geliehener Arten). Höhere Stufe = mehr Arten, mehr Glück, höhere Deckel, mehr Karten.
-	  Etappen-Sperren gelten nicht (bewusste Abkürzung), ausser Packs.requireStageUnlocked = true.
-	- Spezial-Packs (currency "Fossils"): der Spieler wählt eine offene Etappe (portalChoice).
-	- Glücksfaktor multipliziert das eigene Gesamtglück des Spielers und wirkt NUR auf die Seltenheit, NIE auf
-	  Varianten. Der Deckel-Faktor hebt den Deckel pro Karte (Luck.rarityMaxProbability) für
-	  Economy.packCapRarities (Legendär, Mythisch, Secret).
-	- Der Kauf ist ein einziger unteilbarer Schritt (Data.exchange: Währung weg, Karten dazu).
-	  Ist nicht genug Platz für ALLE Karten frei, wird nichts gekauft.
-	- Die Chancen jedes Packs (mit dem eigenen Glück) zeigt der Server vor dem Kauf an
-	  (Draw.GetOdds Feld packs, Draw.GetPacks).
+	Regeln (Entscheide des Nutzers 09.12.2026, docs/systeme/Draw.md):
+	- 1 Ei = 1 Dino. Seltenheit: eigenes Gesamtglück × egg.luckMultiplier (wirkt NUR auf die Seltenheit, nie auf
+	  Varianten), Deckel pro Karte (Luck.rarityMaxProbability) × egg.capMultiplier für Economy.packCapRarities.
+	- Nur ziehbare Seltenheiten (Rarities.isDrawable: Feld `drawable`, Ungewöhnlich zieht nie). Seltenheiten mit
+	  `specialOnly` (Secret) nur in Eiern mit `allowSecret` (Spezial-Ei). Der Rest ist Gewöhnlich.
+	- Fehlt die gewürfelte Seltenheit im Ei: nächste vorhandene DARUNTER, sonst nächste DARÜBER (Packs.resolveRarity).
+	  Packs.eggOdds rechnet das ehrlich ein (effektive Chancen); der Server würfelt genau mit diesen Chancen.
+	- Rebirth-Traits heben Seltenheiten relativ an (Traits.applyRarityChances, nach dem Deckel, vor dem Rückgriff).
+	- Varianten: feste Chancen (Variants), × Rebirth-Traits × egg.variantMultipliers (nur Spezial-Ei); Variants
+	  deckelt jeden Faktor bei ×10.
+	- Der Kauf ist ein einziger unteilbarer Schritt (Data.exchange: Währung weg, Dinos dazu). Ist nicht genug Platz
+	  für ALLE Eier eines Kaufs frei (Triple Open = 3), wird nichts gekauft.
 ]]
 
 local Economy = require(script.Parent.Economy)
+local Eggs = require(script.Parent.Eggs)
 local Luck = require(script.Parent.Luck)
 local Rarities = require(script.Parent.Rarities)
-local Worlds = require(script.Parent.Worlds)
+local Traits = require(script.Parent.Traits)
 
 export type PackInfo = {
+	--- Ei-Id ("Trias_1" … "Eiszeit_7")
 	id: string,
 	displayName: string,
 	description: string,
+	--- Reihenfolge wie Eggs.list (Zeitalter, dann Platz)
 	order: number,
 	--- "Coins" | "Fossils"
 	currency: string,
-	--- Preis in `currency`
+	--- Grundpreis für 1 Ei in `currency` (ohne Trait-Rabatt)
 	price: number,
+	--- immer 1 (1 Ei = 1 Dino)
 	cardCount: number,
 	luckMultiplier: number,
 	capMultiplier: number,
+	--- immer false (Eier haben einen festen Pool; veraltet, bleibt für alte Leser)
 	portalChoice: boolean,
-	--- Münzen-Packs: Stufe 1..7 (Spezial-Packs: nil)
+	--- Stufe der Tribüne (1 = Trias)
 	tier: number?,
-	--- Münzen-Packs: letzte Etappe des Pools (Spezial-Packs: nil)
+	--- veraltet, immer nil (alte Münzen-Packs)
 	maxStage: string?,
+	--- Ei-Felder (Config/Eggs.luau)
+	age: string,
+	slot: number,
+	kind: string,
+	unlockStep: number,
+	allowSecret: boolean,
+	pool: { string },
+	variantMultipliers: { [string]: number },
 }
+
+--- Seltenheit -> Dino-IDs (Pool eines Eis je Seltenheit).
+export type PoolByRarity = { [string]: { string } }
 
 local Packs = {}
 
---- Beschreibung und Reihenfolge je Pack-ID (OFFEN, Standardwerte). Packs ohne Eintrag
---- erscheinen trotzdem (Reihenfolge wie in Economy.packs).
-Packs.extra = {
-	CoinPack1 = { order = 1, description = "Stufe 1: Dinos aus Trias I bis III. Glück ×3." },
-	CoinPack2 = { order = 2, description = "Stufe 2: Dinos aus Trias und Jura I bis II. Glück ×5." },
-	CoinPack3 = { order = 3, description = "Stufe 3: Dinos bis Kreide I. Glück ×8, höhere Höchstwerte (×1,5)." },
-	CoinPack4 = { order = 4, description = "Stufe 4: Dinos bis Kreide III. Glück ×12, Höchstwerte ×2." },
-	CoinPack5 = { order = 5, description = "Stufe 5: Dinos bis Eiszeit I. Glück ×20, Höchstwerte ×3." },
-	CoinPack6 = { order = 6, description = "Stufe 6: Dinos bis Eiszeit II. Glück ×30, Höchstwerte ×4." },
-	CoinPack7 = { order = 7, description = "Stufe 7: alle Dinos aller Welten. Glück ×50, Höchstwerte ×5." },
-	SmallPack = { order = 11, description = "Spezial: 3 Karten aus einer offenen Etappe deiner Wahl, Glück ×100, Höchstwerte ×2." },
-	BigPack = { order = 12, description = "Spezial: 5 Karten aus einer offenen Etappe deiner Wahl, Glück ×400, Höchstwerte ×3." },
-	MegaPack = { order = 13, description = "Spezial: 10 Karten aus einer offenen Etappe deiner Wahl, Glück ×1000, Höchstwerte ×5." },
-} :: { [string]: { order: number, description: string } }
+--- Optionale Beschreibung/Reihenfolge je Ei-Id ({ order = n, description = "…" }). Leer = Standard.
+Packs.extra = {} :: { [string]: { order: number?, description: string? } }
 
---- Mindestabstand zwischen zwei Pack-Käufen eines Spielers (Sekunden).
+--- Mindestabstand zwischen zwei Ei-Käufen eines Spielers (Sekunden; gilt auch für Auto Open). OFFEN.
 Packs.purchaseCooldownSeconds = 1.5
 
---- Portal, wenn ein Pack keine Portalwahl und keinen Stufen-Pool hat: zufällig aus dieser Liste.
-Packs.defaultPortals = { "Trias", "Jura", "Kreide", "Eiszeit" }
+--- Fast Open (Gamepass oder Zeit-Boost): kürzerer Abstand zwischen zwei Ei-Käufen (Sekunden). OFFEN.
+Packs.fastOpenCooldownSeconds = 0.75
 
---- Welle B 08.12.2026: true = ein Münzen-Pack ist erst kaufbar, wenn seine letzte Etappe (maxStage) im laufenden
---- Durchgang offen ist. Standard false: Packs sind die bewusste Abkürzung über die Etappen ("Geld kauft bessere
---- Packs"), gebremst über den Preis und den Münzen-Reset beim Rebirth (docs/balancing.md 19). OFFEN.
-Packs.requireStageUnlocked = false
+--- Der Server akzeptiert einen Kauf minimal früher (Netzwerk-Schwankung, nicht stapelbar). Sekunden.
+Packs.cooldownToleranceSeconds = 0.15
 
---- Anzeige der Währungen (Münzen-Packs / Spezial-Packs).
+--- Höchstens so viele Eier auf einmal (Triple Open = 3; Geschenke wie Saison-Pass bis zu diesem Wert).
+Packs.maxEggsPerOpen = 10
+
+--- Anzeige der Währungen.
 Packs.currencyNames = {
 	Coins = Economy.coins.displayName,
 	Fossils = Economy.currency.displayName,
@@ -84,20 +94,20 @@ Packs.currencyNames = {
 
 --- Texte für Spieler.
 Packs.texts = {
-	--- Pool einer Stufe: "Trias I bis Jura II (36 Arten)".
-	poolRange = "{from} bis {to} ({count} Arten)",
-	--- Spezial-Packs: Pool = gewählte Etappe.
-	poolChoice = "Etappe deiner Wahl (nur offene)",
-	--- Stufen-Name: "Stufe 3".
-	tierName = "Stufe {tier}",
-	--- Gruppen im Shop.
-	coinGroup = "Packs gegen Münzen",
-	fossilGroup = "Spezial-Packs gegen Fossilien",
-	--- Hinweis unter dem Glück-Faktor.
-	--- {cap} = "×1,5" (Luck.formatMultiplier).
-	capNote = "Höchstwerte {cap}: Legendär, Mythisch und Secret können in diesem Pack öfter kommen als beim Ziehen.",
-	--- Packs.requireStageUnlocked = true: Pack noch gesperrt. {stage} = "Kreide III".
-	stageLocked = "Erst ab {stage} in diesem Durchgang.",
+	--- Art des Eis.
+	kindNames = { Coins = "Ei", Fossils = "Fossil-Ei", Special = "Spezial-Ei" } :: { [string]: string },
+	--- Standard-Beschreibung. {luck} = "×25", {count} = Arten im Ei.
+	description = "{count} Arten. Glück {luck}.",
+	--- Zusatz für das Spezial-Ei.
+	specialNote = "Nur hier gibt es das Secret dieses Zeitalters. Seltene Varianten öfter.",
+	--- Hinweis unter dem Glück-Faktor. {cap} = "×1,5" (Luck.formatMultiplier).
+	capNote = "Höchstwerte {cap}: Legendär, Mythisch und Secret können in diesem Ei öfter kommen.",
+	--- Gesperrt: Zeitalter noch zu. {prevAge} = Zeitalter davor.
+	lockedAge = "Besiege zuerst den Boss von {prevAge}.",
+	--- Gesperrt: Trainer fehlt. {step} = 1..3, {age} = Zeitalter.
+	lockedTrainer = "Besiege Trainer {step} in {age}.",
+	--- Gesperrt: Boss fehlt.
+	lockedBoss = "Besiege den Boss von {age}.",
 }
 
 local function fill(template: string, values: { [string]: any }): string
@@ -107,6 +117,9 @@ local function fill(template: string, values: { [string]: any }): string
 	end))
 end
 
+--- Text mit Platzhaltern {name} füllen (für Packs.texts).
+Packs.fill = fill
+
 local function positive(value: any, default: number): number
 	if type(value) ~= "number" or value ~= value or value == math.huge or value <= 0 then
 		return default
@@ -114,32 +127,53 @@ local function positive(value: any, default: number): number
 	return value
 end
 
-local function toInfo(def: Economy.PackDef, index: number): PackInfo
-	local extra = Packs.extra[def.id]
-	local raw = def :: any
-	local currency = if raw.currency == "Coins" then "Coins" else "Fossils"
-	local price = if currency == "Coins" then raw.priceCoins else raw.priceCurrency
+--- Kauf-Abstand mit oder ohne Fast Open.
+function Packs.purchaseCooldown(hasFastOpen: boolean?): number
+	if hasFastOpen then
+		return positive(Packs.fastOpenCooldownSeconds, Packs.purchaseCooldownSeconds)
+	end
+	return positive(Packs.purchaseCooldownSeconds, 1.5)
+end
+
+local function toInfo(egg: Eggs.EggInfo, index: number): PackInfo
+	local extra = Packs.extra[egg.id]
+	local description = if extra and type(extra.description) == "string"
+		then extra.description
+		else fill(Packs.texts.description, {
+			count = #egg.pool,
+			luck = Luck.formatMultiplier(egg.luckMultiplier),
+		})
+	if egg.allowSecret and not (extra and type(extra.description) == "string") then
+		description ..= " " .. Packs.texts.specialNote
+	end
 	return {
-		id = def.id,
-		displayName = def.displayName,
-		description = if extra then extra.description else "",
-		order = if extra then extra.order else 100 + index,
-		currency = currency,
-		price = if type(price) == "number" then price else -1,
-		cardCount = def.cardCount,
-		luckMultiplier = def.luckMultiplier,
-		capMultiplier = positive(raw.capMultiplier, 1),
-		portalChoice = def.portalChoice == true,
-		tier = if type(raw.tier) == "number" then raw.tier else nil,
-		maxStage = if type(raw.maxStage) == "string" then raw.maxStage else nil,
+		id = egg.id,
+		displayName = egg.displayName,
+		description = description,
+		order = if extra and type(extra.order) == "number" then extra.order else index,
+		currency = egg.currency,
+		price = egg.price,
+		cardCount = 1,
+		luckMultiplier = egg.luckMultiplier,
+		capMultiplier = positive(egg.capMultiplier, 1),
+		portalChoice = false,
+		tier = egg.tier,
+		maxStage = nil,
+		age = egg.age,
+		slot = egg.slot,
+		kind = egg.kind,
+		unlockStep = egg.unlockStep,
+		allowSecret = egg.allowSecret == true,
+		pool = table.clone(egg.pool),
+		variantMultipliers = table.clone(egg.variantMultipliers),
 	}
 end
 
---- Alle Packs, sortiert nach order. Liest Economy bei jedem Aufruf neu (Preise live änderbar).
+--- Alle Eier als PackInfo, Reihenfolge wie Eggs.list (Trias_1 … Eiszeit_7).
 function Packs.list(): { PackInfo }
 	local result: { PackInfo } = {}
-	for index, def in Economy.packs do
-		table.insert(result, toInfo(def, index))
+	for index, egg in Eggs.list do
+		table.insert(result, toInfo(egg, index))
 	end
 	table.sort(result, function(a, b)
 		return a.order < b.order
@@ -147,44 +181,31 @@ function Packs.list(): { PackInfo }
 	return result
 end
 
---- Ein Pack oder nil.
+--- Ein Ei als PackInfo oder nil (nur Ei-Ids; alte Pack-IDs übersetzt Eggs.fromLegacyPack).
 function Packs.get(id: string): PackInfo?
 	if type(id) ~= "string" then
 		return nil
 	end
-	for index, def in Economy.packs do
-		if def.id == id then
-			return toInfo(def, index)
+	for index, egg in Eggs.list do
+		if egg.id == id then
+			return toInfo(egg, index)
 		end
 	end
 	return nil
 end
 
---- true, wenn das Pack einen festen Stufen-Pool hat (Münzen-Packs).
-function Packs.hasTierPool(pack: PackInfo): boolean
-	return not pack.portalChoice and pack.maxStage ~= nil and Worlds.isStage(pack.maxStage)
-end
-
---- true, wenn die Pack-Werte gültig sind (Währung bekannt, ganzzahliger Preis >= 0, 1..50 Karten, Faktoren >= 1,
---- Münzen-Packs mit gültiger Etappe maxStage).
+--- true, wenn die Ei-Werte gültig sind (Währung bekannt, ganzzahliger Preis >= 0, Faktoren >= 1, Pool nicht leer).
 function Packs.isValid(pack: PackInfo): boolean
 	local price = pack.price
-	local count = pack.cardCount
 	local mult = pack.luckMultiplier
 	local cap = pack.capMultiplier
 	local okCurrency = pack.currency == "Coins" or pack.currency == "Fossils"
-	local okPool = pack.portalChoice or pack.maxStage == nil or Worlds.isStage(pack.maxStage)
 	return okCurrency
-		and okPool
 		and type(price) == "number"
 		and price == price
 		and price >= 0
 		and price % 1 == 0
 		and price < 1e15
-		and type(count) == "number"
-		and count >= 1
-		and count <= 50
-		and count % 1 == 0
 		and type(mult) == "number"
 		and mult == mult
 		and mult >= 1
@@ -193,60 +214,46 @@ function Packs.isValid(pack: PackInfo): boolean
 		and cap == cap
 		and cap >= 1
 		and cap < 1000
+		and type(pack.pool) == "table"
+		and #pack.pool > 0
 end
 
---- Etappen des Stufen-Pools in Freischalt-Reihenfolge (Worlds.stageOrder bis einschliesslich maxStage).
---- Leere Liste für Packs ohne Stufen-Pool.
-function Packs.getPoolStages(pack: PackInfo): { string }
-	local result: { string } = {}
-	if not Packs.hasTierPool(pack) then
-		return result
-	end
-	for _, stageId in Worlds.stageOrder do
-		table.insert(result, stageId)
-		if stageId == pack.maxStage then
-			break
-		end
-	end
-	return result
-end
-
---- Arten im Stufen-Pool (Heim-Arten und geliehene der Etappen, ohne Doppelte, Reihenfolge wie Worlds).
---- Zeitlich limitierte Dinos filtert der Server (DrawService) selbst.
-function Packs.getPoolIds(pack: PackInfo): { string }
-	local result: { string } = {}
-	local seen: { [string]: boolean } = {}
-	for _, stageId in Packs.getPoolStages(pack) do
-		for _, dinoId in Worlds.getPool(stageId) do
-			if not seen[dinoId] then
-				seen[dinoId] = true
-				table.insert(result, dinoId)
-			end
-		end
-	end
-	return result
-end
-
---- Text zum Pool: "Trias I bis Jura II (36 Arten)" bzw. "Etappe deiner Wahl (nur offene)".
-function Packs.poolText(pack: PackInfo): string
-	local stages = Packs.getPoolStages(pack)
-	if #stages == 0 then
-		return Packs.texts.poolChoice
-	end
-	return fill(Packs.texts.poolRange, {
-		from = Worlds.stageName(stages[1]),
-		to = Worlds.stageName(stages[#stages]),
-		count = #Packs.getPoolIds(pack),
-	})
-end
-
---- Name der Währung eines Packs ("Münzen" / "Fossilien").
-function Packs.currencyName(pack: PackInfo): string
+--- Name der Währung eines Eis ("Münzen" / "Fossilien").
+function Packs.currencyName(pack: { currency: string }): string
 	return Packs.currencyNames[pack.currency] or pack.currency
 end
 
---- Deckel pro Karte für dieses Pack (Luck.rarityMaxProbability, für Economy.packCapRarities × capMultiplier).
-function Packs.getCaps(pack: PackInfo?): { [string]: number }
+--- Text, warum ein Ei gesperrt ist, oder nil (offen). progress = profile.ageProgress (fehlt: nur Trias_1 offen).
+function Packs.lockedText(eggId: string, progress: Eggs.Progress?): string?
+	local egg = Eggs.get(eggId)
+	if egg == nil or Eggs.isUnlockedIn(progress, eggId) then
+		return nil
+	end
+	if not Eggs.isAgeOpen(progress, egg.age) then
+		local index = Eggs.ageIndex(egg.age) or 1
+		return fill(Packs.texts.lockedAge, { prevAge = Eggs.ageOrder[math.max(index - 1, 1)] })
+	end
+	if egg.unlockStep >= Eggs.BOSS_STEP then
+		return fill(Packs.texts.lockedBoss, { age = egg.age })
+	end
+	return fill(Packs.texts.lockedTrainer, { step = egg.unlockStep, age = egg.age })
+end
+
+---------------------------------------------------------------------------
+-- Seltenheiten im Ei
+---------------------------------------------------------------------------
+
+--- true, wenn die Seltenheit in diesem Ei gewürfelt werden kann (Common immer): Rarities.isDrawable mit
+--- allowSecret des Eis (Felder `drawable`/`specialOnly`: Ungewöhnlich nie, Secret nur im Spezial-Ei).
+function Packs.isRarityAllowed(rarityId: string, pack: { allowSecret: boolean }?): boolean
+	if rarityId == "Common" then
+		return true
+	end
+	return Rarities.isDrawable(rarityId, pack ~= nil and pack.allowSecret == true)
+end
+
+--- Deckel pro Karte für dieses Ei (Luck.rarityMaxProbability, für Economy.packCapRarities × capMultiplier).
+function Packs.getCaps(pack: { capMultiplier: number }?): { [string]: number }
 	local factor = if pack then positive(pack.capMultiplier, 1) else 1
 	local raised: { [string]: boolean } = {}
 	for _, id in Economy.packCapRarities do
@@ -263,14 +270,15 @@ function Packs.getCaps(pack: PackInfo?): { [string]: number }
 end
 
 --[[
-	Wahrscheinlichkeit jeder Seltenheit (Summe = 1) für eine Pack-Karte: wie Luck.rarityProbabilities mit
-	Glück × luckMultiplier, aber mit den Pack-Deckeln (Packs.getCaps). pack = nil: wie Luck.rarityProbabilities.
-	Zweiter Rückgabewert: { [rarityId] = true } für Seltenheiten am (Pack-)Deckel (Anzeige "Höchstwert").
+	Wahrscheinlichkeit jeder Seltenheit (Summe = 1) für 1 Ei, VOR dem Rückgriff auf den Pool: Glück × luckMultiplier,
+	Deckel × capMultiplier (Packs.getCaps), nur erlaubte Seltenheiten (Packs.isRarityAllowed, sonst 0), Rest Common.
+	pack = nil: Standard-Ei mit Faktor 1 (ohne Secret).
+	Zweiter Rückgabewert: { [rarityId] = true } für Seltenheiten am (Ei-)Deckel (Anzeige "Höchstwert").
 ]]
-function Packs.rarityProbabilities(totalLuck: number, pack: PackInfo?): ({ [string]: number }, { [string]: boolean })
+function Packs.rarityProbabilities(totalLuck: number, pack: any?): ({ [string]: number }, { [string]: boolean })
 	local extra = if pack then math.max(Luck.finite(pack.luckMultiplier, 1), 1) else 1
 	local luck = Luck.finite(Luck.finite(totalLuck, 1) * extra, 1)
-	-- Pack-Faktoren dürfen über maxTotalLuck hinaus wirken, aber nie ins Unendliche (wie Luck.rarityProbabilities).
+	-- Ei-Faktoren dürfen über maxTotalLuck hinaus wirken, aber nie ins Unendliche (wie Luck.rarityProbabilities).
 	luck = math.clamp(luck, 1, Luck.maxTotalLuck * 100)
 	local caps = Packs.getCaps(pack)
 
@@ -279,15 +287,19 @@ function Packs.rarityProbabilities(totalLuck: number, pack: PackInfo?): ({ [stri
 	local sum = 0
 	for _, rarity in Rarities.list do
 		if rarity.id ~= "Common" then
-			local exponent = Luck.finite(Luck.rarityExponent[rarity.id], 1)
-			local cap = caps[rarity.id] or 1
-			local raw = (1 / rarity.oneIn) * luck ^ exponent
-			if raw >= cap then
-				capped[rarity.id] = true
+			if Packs.isRarityAllowed(rarity.id, pack) then
+				local exponent = Luck.finite(Luck.rarityExponent[rarity.id], 1)
+				local cap = caps[rarity.id] or 1
+				local raw = (1 / rarity.oneIn) * luck ^ exponent
+				if raw >= cap then
+					capped[rarity.id] = true
+				end
+				local p = math.max(Luck.finite(math.min(raw, cap), 0), 0)
+				result[rarity.id] = p
+				sum += p
+			else
+				result[rarity.id] = 0
 			end
-			local p = math.max(Luck.finite(math.min(raw, cap), 0), 0)
-			result[rarity.id] = p
-			sum += p
 		end
 	end
 	if sum > Luck.maxNonCommonShare then
@@ -301,15 +313,112 @@ function Packs.rarityProbabilities(totalLuck: number, pack: PackInfo?): ({ [stri
 	return result, capped
 end
 
---- Text mit Platzhaltern {name} füllen (für Packs.texts).
-Packs.fill = fill
+--- Pool je Seltenheit aus der Eier-Liste (Seltenheit aus Eggs.rarityPlan). Für die Anzeige ohne Server-Pool
+--- (MonetizationService/Odds). Der Server baut seinen Pool selbst (Seltenheit aus Shared.Data, Config/Limited).
+--- Nur Seltenheiten, die im Ei ziehbar sind (Packs.isRarityAllowed: Secret nur mit allowSecret, Ungewöhnlich nie).
+function Packs.defaultPool(pack: { pool: { string }, allowSecret: boolean }): PoolByRarity
+	local byRarity: PoolByRarity = {}
+	for _, rarity in Rarities.list do
+		byRarity[rarity.id] = {}
+	end
+	local seen: { [string]: boolean } = {}
+	for _, dinoId in pack.pool do
+		local rarityId = Eggs.rarityPlan[dinoId]
+		local list = if rarityId then byRarity[rarityId] else nil
+		if list and rarityId and not seen[dinoId] and Packs.isRarityAllowed(rarityId, pack) then
+			seen[dinoId] = true
+			table.insert(list, dinoId)
+		end
+	end
+	return byRarity
+end
 
---- Stufen-Name ("Stufe 3") oder nil für Spezial-Packs.
-function Packs.tierName(pack: PackInfo): string?
-	if pack.tier == nil then
+local function hasAny(pool: PoolByRarity?, rarityId: string): boolean
+	local list = if pool then pool[rarityId] else nil
+	return list ~= nil and #list > 0
+end
+
+--- Seltenheit, die im Ei wirklich kommt: die gewürfelte, sonst die nächste vorhandene DARUNTER, sonst die nächste
+--- DARÜBER. nil, wenn der Pool leer ist.
+function Packs.resolveRarity(pool: PoolByRarity?, rarityId: string): string?
+	local rarity = Rarities.get(rarityId)
+	if pool == nil or rarity == nil then
 		return nil
 	end
-	return fill(Packs.texts.tierName, { tier = pack.tier })
+	for order = rarity.order, 1, -1 do
+		local id = Rarities.list[order].id
+		if hasAny(pool, id) then
+			return id
+		end
+	end
+	for order = rarity.order + 1, #Rarities.list do
+		local id = Rarities.list[order].id
+		if hasAny(pool, id) then
+			return id
+		end
+	end
+	return nil
+end
+
+--[[
+	DIE Chancen-Formel der Eier (Server würfelt damit, Anzeige zeigt sie). Für 1 Ei:
+	  1. Packs.rarityProbabilities (Glück × luckMultiplier, Deckel × capMultiplier, nur erlaubte Seltenheiten)
+	  2. Rebirth-Traits (Traits.applyRarityChances; bonuses = Traits.forProfile(profile), nil = keine)
+	  3. Rückgriff auf den Pool (Packs.resolveRarity: darunter, sonst darüber)
+	poolByRarity = Server-Pool des Eis (nil: Packs.defaultPool). egg = EggInfo oder PackInfo.
+	Rückgabe: (effektive Chancen { [rarityId] = p } für alle 7 Seltenheiten, Summe 1 bzw. 0 bei leerem Pool;
+	{ [rarityId] = true } für Seltenheiten am Deckel, die im Ei vorkommen).
+]]
+function Packs.eggOdds(
+	totalLuck: number,
+	egg: any,
+	poolByRarity: PoolByRarity?,
+	bonuses: any?
+): ({ [string]: number }, { [string]: boolean })
+	local pool = poolByRarity or Packs.defaultPool(egg)
+	local raw, cappedRaw = Packs.rarityProbabilities(totalLuck, egg)
+	raw = Traits.applyRarityChances(raw, bonuses)
+	local effective: { [string]: number } = {}
+	for _, rarity in Rarities.list do
+		effective[rarity.id] = 0
+	end
+	for _, rarity in Rarities.list do
+		local p = math.max(Luck.finite(raw[rarity.id], 0), 0)
+		if p > 0 then
+			local target = Packs.resolveRarity(pool, rarity.id)
+			if target ~= nil then
+				effective[target] += p
+			end
+		end
+	end
+	local capped: { [string]: boolean } = {}
+	for id in cappedRaw do
+		if hasAny(pool, id) then
+			capped[id] = true
+		end
+	end
+	return effective, capped
+end
+
+--- Varianten-Faktoren für 1 Ei: Rebirth-Traits (Traits.variantMultipliers) × egg.variantMultipliers (Spezial-Ei).
+--- nil = feste Chancen. Variants deckelt jeden Faktor bei ×10.
+function Packs.variantMultipliers(egg: any, traitFactors: { [string]: number }?): { [string]: number }?
+	local own = if type(egg) == "table" and type(egg.variantMultipliers) == "table" then egg.variantMultipliers else nil
+	if (own == nil or next(own) == nil) and traitFactors == nil then
+		return nil
+	end
+	local result: { [string]: number } = {}
+	if traitFactors then
+		for id, value in traitFactors do
+			result[id] = positive(value, 1)
+		end
+	end
+	if own then
+		for id, value in own do
+			result[id] = (result[id] or 1) * positive(value, 1)
+		end
+	end
+	return result
 end
 
 return Packs

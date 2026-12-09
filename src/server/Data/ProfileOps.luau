@@ -1259,7 +1259,9 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	record.gifts = {}
 
 	table.clear(profile.worlds.unlocked)
-	table.insert(profile.worlds.unlocked, spec.startWorld) -- Start-Etappe (Worlds.startStage)
+	table.insert(profile.worlds.unlocked, spec.startWorld) -- Start-Zeitalter (Worlds.startStage = "Trias")
+	-- Eier statt Packs 09.12.2026: Trainer-/Boss-Fortschritt aller Zeitalter zurück (Eier wieder nur Trias_1).
+	profile.ageProgress = {}
 
 	profile.currency -= price
 	-- Münzen-Wirtschaft 08.12.2026 (Designer): Münzen auf 0. Fossilien bleiben (minus Preis).
@@ -1469,6 +1471,43 @@ end
 
 --- Schaltet Welten frei (hängt fehlende IDs an profile.worlds.unlocked an). `ids` hat der Aufrufer
 --- schon gegen Config/Worlds.luau geprüft. Rückgabe: (true) wenn mindestens eine neu ist, sonst (false, nil).
+--[[
+	Eier statt Packs 09.12.2026: Trainer-/Boss-Sieg in einem Zeitalter (AgeService.recordFightWin).
+	Setzt profile.ageProgress[age] = step, wenn step genau der nächste Kampf ist (bisheriger Stand + 1).
+	Ob das Zeitalter offen und bekannt ist, prüft der Aufrufer (Config/Eggs.luau nextFight).
+	Rückgabe: (true) oder (false, Code): "invalidArgument", "stale" (step ist nicht der nächste Kampf),
+	"limitReached" (zu viele Zeitalter).
+]]
+function ProfileOps.recordAgeFight(profile: Profile, age: any, step: any): (boolean, string?)
+	if not Util.isIdString(age, Config.MaxIdLength) then
+		return false, "invalidArgument"
+	end
+	if not Util.isInteger(step) or step < 1 or step > Config.MaxAgeStep then
+		return false, "invalidArgument"
+	end
+	local progress = profile.ageProgress
+	local current = progress[age]
+	local currentStep = if type(current) == "number" and current == current then math.floor(current) else 0
+	if step ~= currentStep + 1 then
+		return false, "stale"
+	end
+	if progress[age] == nil and Util.countKeys(progress) >= Config.MaxAges then
+		return false, "limitReached"
+	end
+	progress[age] = step
+	return true, nil
+end
+
+--- Eier statt Packs 09.12.2026: Fortschritt aller Zeitalter leeren (AgeService.resetRun ausserhalb des Rebirths).
+--- Rückgabe: (true) bei Änderung, (false, nil) wenn schon leer.
+function ProfileOps.resetAgeProgress(profile: Profile): (boolean, string?)
+	if next(profile.ageProgress) == nil then
+		return false, nil
+	end
+	profile.ageProgress = {}
+	return true, nil
+end
+
 function ProfileOps.unlockWorlds(profile: Profile, ids: any): (boolean, string?)
 	if type(ids) ~= "table" or not Util.isArray(ids) or #ids > Config.MaxWorlds then
 		return false, "invalidArgument"

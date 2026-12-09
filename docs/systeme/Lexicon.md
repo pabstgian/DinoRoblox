@@ -6,14 +6,29 @@ Das Lexikon ist das Sammelbuch: alle Dinos je mit allen 7 Varianten, Hybride mit
 
 ## Umfang (aus den Config-Dateien gezählt, nicht von Hand)
 
-| Kategorie (`category`) | Quelle | Einträge | Plätze (Dinos × 7, Hybride × 1) |
-|---|---|---|---|
-| `Trias` | `Config.Portals` (Trias) | 15 | 105 |
-| `Jura` | `Config.Portals` (Jura) | 31 | 217 |
-| `Kreide` | `Config.Portals` (Kreide) | 55 | 385 |
-| `Eiszeit` | `Config.Portals` (Eiszeit) | 23 | 161 |
-| `Hybrids` | `Config.Hybrids` | 50 | 50 |
-| **Gesamt** | | **174** | **918** |
+**Eier statt Packs (09.12.2026, Designer-Entscheid):** Gezählt werden die Arten mit Ei (`Config/Eggs.luau`) und
+die 50 Hybride. **Nachtrag 09.12.2026 (Entscheid des Nutzers):** Alle 124 Arten liegen in einem Ei, die Liste der
+Arten ohne Ei (`Eggs.retiredDinos`, "Ruheständler") ist leer. Die Regeln für Ruheständler unten bleiben als Haken,
+falls später eine Art ihr Ei verliert. 10 Arten sind in ein anderes Zeitalter umgezogen (`Eggs.movedDinos`), ihre
+Kategorie ist das neue Zeitalter.
+
+| Kategorie (`category`) | Quelle | zählende Einträge | Plätze (Dinos × 7, Hybride × 1) | Ruheständler (`retired`) |
+|---|---|---|---|---|
+| `Trias` | `Config.Portals` (Trias) | 19 | 133 | 0 |
+| `Jura` | `Config.Portals` (Jura) | 26 | 182 | 0 |
+| `Kreide` | `Config.Portals` (Kreide) | 50 | 350 | 0 |
+| `Eiszeit` | `Config.Portals` (Eiszeit) | 29 | 203 | 0 |
+| `Hybrids` | `Config.Hybrids` | 50 | 50 | – |
+| **Gesamt** | | **174** | **918** | **0** (Katalog: 174 Einträge) |
+
+**Ruheständler zählen nur, wenn man sie hat:** Ein Ruheständler mit irgendeiner gefundenen Variante zählt als
+Eintrag (gefunden und gesamt +1), und jede **gefundene** Variante zählt als Platz (gefunden und gesamt +1). Nicht
+gefundene Varianten eines Ruheständlers zählen nicht, denn er wird nie mehr gezogen. So bleiben 100 % mit den
+zählenden Einträgen erreichbar, und ein alter Fund senkt den Prozentwert nie. "Haben" heisst: im Lexikon eingetragen
+(das Lexikon schrumpft nie), nicht "jetzt im Inventar".
+
+Stand vor dem 09.12.2026: Trias 15, Jura 31, Kreide 55, Eiszeit 23 Dinos, alle zählend (174 Einträge, 918 Plätze).
+Das Folgende beschreibt die Plätze-Regel, die weiter gilt:
 
 918 = 124 Dinos × 7 Varianten (`None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`, Reihenfolge wie `Config.Variants.list`) + 50 Hybride × 1. Ein "Platz" ist eine Kombination aus Eintrag und Variante. Hybride haben nur den Platz `None`, weil das Labor sie immer ohne Variante erzeugt (Designregel). Bis zur Fehler-Runde vom 07.12.2026 zählten sie 7 Plätze (1218 gesamt); 300 Plätze blieben so für immer leer und 100 % waren unmöglich (`docs/balancing.md` 13.2, Befund 3). Steht in einem alten Profil eine andere Variante eines Hybrids, zählt sie als dieser eine Platz (`Catalog.computeMasks`). Ein Eintrag gilt als **entdeckt**, sobald irgendeine seiner Varianten gefunden ist.
 
@@ -38,7 +53,7 @@ Begründung: Zeitalter und Nummer genügen als Anreiz ("da fehlt noch was in der
 
 ## Katalog und Masken
 
-Reihenfolge der Einträge (`index` 1..174): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, Eiszeit, dann Hybride (Reihenfolge wie `Hybrids.luau`).
+Reihenfolge der Einträge (`index` 1..174): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, Eiszeit, dann Hybride (Reihenfolge wie `Hybrids.luau`), **dann die Ruheständler** (Reihenfolge wie `Dinos.luau`, `category` = ihr Zeitalter, `retired = true`; seit dem Nachtrag 09.12.2026 keine). So sind die Nummern der zählenden Einträge lückenlos: #001–#124 Arten mit Ei, #125–#174 Hybride. Die Kategorie-Felder `first`/`last`/`entries`/`slots` beschreiben nur den Block der zählenden Einträge; `retiredEntries` nennt die Ruheständler der Kategorie.
 
 Jeder Eintrag hat eine **Maske** (0..127, bei Hybriden nur 0 oder 1). Bit `k-1` gehört zur k-ten Variante in `catalog.variants` (`None` = Bit 0 = Wert 1, `Gold` = 2, `Diamond` = 4, `Shadow` = 8, `Neon` = 16, `Galaxy` = 32, `Rainbow` = 64).
 
@@ -58,16 +73,23 @@ Der Client kann **nichts** schreiben oder auswählen: Es gibt keinen Parameter, 
 
 ```lua
 {
-	version = 2,
+	version = 3,
 	variants = { "None", "Gold", "Diamond", "Shadow", "Neon", "Galaxy", "Rainbow" },
-	categories = { { id = "Trias", displayName = "Trias", first = 1, last = 15, entries = 15, slots = 105 }, ... },
-	entries = { { id = "Coelophysis", kind = "Dino", category = "Trias", portal = "Trias", slots = 7 }, ... }, -- Index = Position; Hybride: slots = 1
-	entryCount = 174,
-	slotCount = 918,
+	categories = { { id = "Trias", displayName = "Trias", first = 1, last = 19, entries = 19, slots = 133, retiredEntries = 0 }, ... },
+	entries = { { id = "Coelophysis", kind = "Dino", category = "Trias", portal = "Trias", slots = 7 }, ... }, -- Index = Position; Hybride: slots = 1; Ruheständler: retired = true
+	entryCount = 174,     -- alle Einträge inkl. Ruheständler (Länge der Masken)
+	slotCount = 918,      -- Plätze ohne Ruheständler
+	countedEntries = 174, -- zählende Einträge (Arten mit Ei + Hybride)
+	retiredCount = 0,     -- seit dem Nachtrag 09.12.2026
 }
 ```
 
-`kind`: `"Dino"`, `"Hybrid"`. `portal` nur bei Dino.
+`kind`: `"Dino"`, `"Hybrid"`. `portal` nur bei Dino. `retired = true` nur bei Arten ohne Ei (sonst fehlt das Feld).
+Version 3 (09.12.2026): Feld `retired`, Ruheständler am Ende, `retiredEntries`, `countedEntries`, `retiredCount`.
+
+**Client (Lexikon-Fenster):** Ruheständler (`entry.retired`) nur anzeigen, wenn gefunden (Maske ≠ 0); sonst
+erscheinen 20 Silhouetten, die man nie mehr ziehen kann. Fortschritt immer aus `progress` (Server) nehmen, nicht
+aus `slotCount`/`entryCount` des Katalogs.
 
 ### Sammlung (`GetCollection`) und Dekodieren
 
@@ -89,13 +111,13 @@ end
 
 ```lua
 {
-	total = { found = 12, total = 918, percent = 1.3, entriesFound = 9, entries = 174 },
+	total = { found = 12, total = 918, percent = 1.3, entriesFound = 9, entries = 174 }, -- + gefundene Ruheständler
 	categories = { Trias = Count, Jura = Count, Kreide = Count, Eiszeit = Count, Hybrids = Count },
-	variants = { None = { found = 9, total = 174, percent = 5.2 }, Gold = { found = 2, total = 124, ... }, ... }, -- total ohne Hybride ausser bei None
+	variants = { None = { found = 9, total = 174, percent = 5.1 }, Gold = { found = 2, total = 124, ... }, ... }, -- total ohne Hybride ausser bei None; gefundene Ruheständler-Varianten zählen dazu
 }
 ```
 
-`found/total` zählt Plätze (Eintrag × Variante), `entriesFound/entries` zählt entdeckte Einträge. `percent` hat eine Nachkommastelle und wird **abgerundet**: 100 steht nur bei vollständiger Sammlung.
+`found/total` zählt Plätze (Eintrag × Variante), `entriesFound/entries` zählt entdeckte Einträge. Gefundene Ruheständler erhöhen beide Seiten gleich (siehe Umfang). `percent` hat eine Nachkommastelle und wird **abgerundet**: 100 steht nur bei vollständiger Sammlung.
 
 ### Ereignis `NewEntry` ("Neu im Lexikon!")
 
@@ -119,7 +141,7 @@ Das Ereignis kommt beim ersten Fund von: Ziehen, Labor (Enthüllung), Handel, un
 
 | Funktion | Zweck |
 |---|---|
-| `LexiconService.getEntries(player): { EntryState }?` | alle 174 Einträge mit `found`, `mask`, `variants` (Vertrag aus `SCHNITTSTELLEN.md`), liest direkt aus dem Profil. `nil`, wenn das Profil nicht geladen ist. |
+| `LexiconService.getEntries(player): { EntryState }?` | alle 174 Einträge mit `found`, `mask`, `variants`, `retired` (Vertrag aus `SCHNITTSTELLEN.md`; `retired` seit 09.12.2026), liest direkt aus dem Profil. `nil`, wenn das Profil nicht geladen ist. |
 | `LexiconService.getProgress(player): Progress?` | Fortschritt gesamt, je Kategorie, je Variante |
 | `LexiconService.isFound(player, id, variant?): boolean` | ist der Eintrag (oder genau diese Variante) gefunden |
 | `LexiconService.getCatalog()` | der öffentliche Katalog |

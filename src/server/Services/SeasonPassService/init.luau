@@ -13,9 +13,15 @@
 	    SeasonPassService.grantPremiumFromPurchase(player): (boolean, boolean)  -- NUR aus ProcessReceipt
 	    SeasonPassService.getCurrentSeason(): SeasonInfo
 
+	Eier statt Packs 09.12.2026: Belohnungen vom Typ "Pack" sind Eier (SmallPack/BigPack/MegaPack -> Fossil-Ei 5 /
+	Fossil-Ei 6 / Spezial-Ei des höchsten offenen Zeitalters, Eggs.fromLegacyPack). SeasonPass.packRewardMode "Egg":
+	beim Abholen über ClaimTier/ClaimAll öffnet DrawService.grantPack das Ei (darf kurz warten, die Stufe ist dann
+	schon markiert); fehlt der Platz oder klappt es nicht, gibt es den Ei-Preis × Anzahl als Gutschrift. Beim
+	automatischen Abholen am Saisonende immer Gutschrift (wartet nie).
+
 	Sicherheit:
-	- Belohnungen nie doppelt: Data.claimSeasonTier markiert die Stufe, im selben Atemzug (ohne
-	  Warten) wird vergeben. Alles, was beim Vergeben scheitern könnte, wird VORHER geprüft.
+	- Belohnungen nie doppelt: Data.claimSeasonTier markiert die Stufe, erst danach wird vergeben. Alles, was beim
+	  Vergeben scheitern könnte, wird VORHER geprüft (Ei-Belohnung: Ersatz-Gutschrift, falls das Ei nicht geht).
 	- Der Client schickt nur "Stufe X der Spur Y abholen"; erreicht, Premium und Belohnung prüft
 	  der Server.
 
@@ -32,6 +38,9 @@ local ConfigFolder = Shared:WaitForChild("Config")
 local SeasonPass = require(ConfigFolder:WaitForChild("SeasonPass")) :: any
 local Monetization = require(ConfigFolder:WaitForChild("Monetization")) :: any
 local Economy = require(ConfigFolder:WaitForChild("Economy")) :: any
+-- Eier statt Packs 09.12.2026: Ei-Belohnungen (Eggs.fromLegacyPack), Art-Namen (Packs.texts.kindNames)
+local Eggs = require(ConfigFolder:WaitForChild("Eggs")) :: any
+local Packs = require(ConfigFolder:WaitForChild("Packs")) :: any
 local Luck = require(ConfigFolder:WaitForChild("Luck")) :: any
 local Net = require(Shared:WaitForChild("Net")) :: any
 local Data = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data")) :: any
@@ -48,6 +57,19 @@ local remotes: { [string]: any } = {}
 
 local function getMonetizationService(): any?
 	local module = script.Parent:FindFirstChild("MonetizationService")
+	if module == nil or not module:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, result = pcall(require, module)
+	if ok and type(result) == "table" then
+		return result
+	end
+	return nil
+end
+
+--- Eier statt Packs 09.12.2026: DrawService verzögert laden (Ei-Belohnungen öffnen). nil, wenn er fehlt.
+local function getDrawService(): any?
+	local module = script.Parent:FindFirstChild("DrawService")
 	if module == nil or not module:IsA("ModuleScript") then
 		return nil
 	end
@@ -111,33 +133,55 @@ local function positiveInt(value: any): number?
 	return nil
 end
 
---- Fossilien-Betrag einer Pack-Belohnung (Gutschrift des Pack-Preises).
-local function packCurrency(reward: any): number?
-	local pack = type(reward.packId) == "string" and Economy.getPack(reward.packId) or nil
-	if pack == nil then
+--[[
+	Eier statt Packs 09.12.2026: Ei einer Belohnung vom Typ "Pack". packId = Ei-Id oder alte Pack-ID
+	(SmallPack/BigPack/MegaPack -> Eggs.fromLegacyPack mit profile.ageProgress: Fossil-Ei 5 / 6 / Spezial-Ei des
+	höchsten offenen Zeitalters). nil = ungültig.
+]]
+local function rewardEgg(reward: any, profile: any): any?
+	if type(reward.packId) ~= "string" then
 		return nil
 	end
-	local count = positiveInt(reward.count) or 1
-	return pack.priceCurrency * count
+	local egg = Eggs.get(reward.packId)
+	if egg ~= nil then
+		return egg
+	end
+	local progress = if type(profile) == "table" and type(profile.ageProgress) == "table" then profile.ageProgress else nil
+	return Eggs.fromLegacyPack(reward.packId, progress)
 end
 
---- Text und Daten einer Belohnung für die UI.
-local function describeReward(reward: any?, seasonId: string): { [string]: any }?
+--- Ersatz-Gutschrift einer Ei-Belohnung: Preis des Eis × Anzahl in seiner Währung. (nil, nil) = ungültig.
+local function eggCredit(reward: any, profile: any): (number?, string?)
+	local egg = rewardEgg(reward, profile)
+	if egg == nil or type(egg.price) ~= "number" then
+		return nil, nil
+	end
+	return egg.price * (positiveInt(reward.count) or 1), egg.currency
+end
+
+--- Text und Daten einer Belohnung für die UI. profile = Spielstand (für Ei-Belohnungen: Zeitalter).
+local function describeReward(reward: any?, seasonId: string, profile: any?): { [string]: any }?
 	if reward == nil then
 		return nil
 	end
 	local currencyName = Economy.currency.displayName
 	local t = reward.type
 	local text = "?"
+	local egg = if t == "Pack" then rewardEgg(reward, profile) else nil
+	local creditAmount, creditCurrency = nil, nil
 	if t == "Currency" then
 		text = `{reward.amount or 0} {currencyName}`
 	elseif t == "LuckPotion" then
 		local minutes = math.floor(Luck.potion.durationSeconds / 60)
 		text = `{reward.count or 1}× Glückstrank ({minutes} Min.)`
 	elseif t == "Pack" then
-		local pack = type(reward.packId) == "string" and Economy.getPack(reward.packId) or nil
-		local name = if pack then pack.displayName else tostring(reward.packId)
-		text = `{reward.count or 1}× {name} (als {packCurrency(reward) or 0} {currencyName})`
+		creditAmount, creditCurrency = eggCredit(reward, profile)
+		local kindNames = Packs.texts.kindNames or {}
+		text = Packs.fill(SeasonPass.eggRewardTemplate or "{count}× {kind}: {name}", {
+			count = positiveInt(reward.count) or 1,
+			kind = if egg then (kindNames[egg.kind] or "Ei") else "Ei",
+			name = if egg then egg.displayName else tostring(reward.packId),
+		})
 	elseif t == "Trophy" then
 		text = "Saison-Trophäe"
 	elseif t == "InventorySlots" then
@@ -150,7 +194,13 @@ local function describeReward(reward: any?, seasonId: string): { [string]: any }
 		packId = reward.packId,
 		slots = reward.slots,
 		trophyId = if t == "Trophy" then trophyIdFor(reward, seasonId) else nil,
-		currencyAmount = if t == "Pack" then packCurrency(reward) else nil,
+		-- Ei-Belohnung: Ei im jetzigen Fortschritt, Ersatz-Gutschrift (falls das Ei nicht geöffnet werden kann)
+		eggId = if egg then egg.id else nil,
+		eggName = if egg then egg.displayName else nil,
+		eggKind = if egg then egg.kind else nil,
+		age = if egg then egg.age else nil,
+		currencyAmount = creditAmount,
+		currencyId = creditCurrency,
 		text = text,
 	}
 end
@@ -182,7 +232,8 @@ local function canGrant(profile: any, reward: any, seasonId: string): (boolean, 
 		end
 		return true, nil
 	elseif t == "Pack" then
-		if packCurrency(reward) == nil then
+		local amount, currency = eggCredit(reward, profile)
+		if amount == nil or (currency ~= "Fossils" and currency ~= "Coins") then
 			return false, "invalidReward"
 		end
 		return true, nil
@@ -210,8 +261,25 @@ local function canGrant(profile: any, reward: any, seasonId: string): (boolean, 
 	return false, "invalidReward"
 end
 
---- Vergibt eine Belohnung. Wartet nie. Vorher canGrant prüfen.
-local function grantReward(player: Player, reward: any, seasonId: string): boolean
+--- Eier statt Packs 09.12.2026: Ersatz-Gutschrift einer Ei-Belohnung (Fossilien bzw. Münzen). Wartet nie.
+local function grantEggCredit(player: Player, amount: number, currency: string?): boolean
+	if amount <= 0 then
+		return true
+	end
+	if currency == "Coins" then
+		local _, err = Data.addCoins(player, amount, "seasonPass")
+		return err == nil
+	end
+	local ok = Data.addCurrency(player, amount)
+	return ok == true
+end
+
+--[[
+	Vergibt eine Belohnung. Vorher canGrant prüfen. Wartet nie, AUSSER bei einer Ei-Belohnung mit
+	packRewardMode "Egg" und creditOnly ~= true (DrawService.grantPack fragt evtl. Gamepässe ab).
+	Rückgabe: (vergeben, Art "egg"/"credit"/nil).
+]]
+local function grantReward(player: Player, reward: any, seasonId: string, creditOnly: boolean?): (boolean, string?)
 	local t = reward.type
 	if t == "Currency" then
 		if reward.amount == 0 then
@@ -224,12 +292,26 @@ local function grantReward(player: Player, reward: any, seasonId: string): boole
 		local ok = Data.addPotionStock(player, getPotionId(), reward.count)
 		return ok == true
 	elseif t == "Pack" then
-		local amount = packCurrency(reward)
-		if amount == nil then
-			return false
+		local profile = Data.getProfile(player)
+		local egg = rewardEgg(reward, profile)
+		local amount, currency = eggCredit(reward, profile)
+		if egg == nil or amount == nil then
+			return false, nil
 		end
-		local ok = Data.addCurrency(player, amount)
-		return ok == true
+		local count = positiveInt(reward.count) or 1
+		if SeasonPass.packRewardMode == "Egg" and creditOnly ~= true and Data.getFreeSlots(player) >= count then
+			-- STUDIO-TEST: Premium-Stufe 10 abholen: Fossil-Ei 5 des höchsten offenen Zeitalters öffnet sich
+			-- (Draw.Result source "PackReward"); mit vollem Inventar kommt stattdessen der Ei-Preis als Fossilien.
+			local drawService = getDrawService()
+			if drawService and type(drawService.grantPack) == "function" then
+				local callOk, ok, code = pcall(drawService.grantPack, player, egg.id, nil, count)
+				if callOk and ok == true then
+					return true, "egg"
+				end
+				warn(`[SeasonPass] Ei {egg.id} für {player.Name} nicht geöffnet ({tostring(if callOk then code else ok)}), Gutschrift.`)
+			end
+		end
+		return grantEggCredit(player, amount :: number, currency), "credit"
 	elseif t == "Trophy" then
 		local _, err = Data.grantTrophy(player, trophyIdFor(reward, seasonId))
 		return err == nil -- (false, nil) = schon vorhanden, gilt als vergeben
@@ -258,10 +340,11 @@ local function grantReward(player: Player, reward: any, seasonId: string): boole
 end
 
 --[[
-	Holt eine Stufe ab. Wartet nie (alles in einem unteilbaren Schritt).
-	Rückgabe: (true, "ok", reward) oder (false, Fehlercode).
+	Holt eine Stufe ab. Wartet nie (alles in einem unteilbaren Schritt), ausser beim Öffnen einer Ei-Belohnung
+	(creditOnly ~= true, siehe grantReward; die Stufe ist dann schon markiert).
+	Rückgabe: (true, "ok", reward, Art "egg"/"credit"/nil) oder (false, Fehlercode).
 ]]
-local function claimTier(player: Player, track: string, tier: number): (boolean, string, any?)
+local function claimTier(player: Player, track: string, tier: number, creditOnly: boolean?): (boolean, string, any?, string?)
 	local profile = Data.getProfile(player)
 	if profile == nil then
 		return false, "notLoaded", nil
@@ -291,7 +374,8 @@ local function claimTier(player: Player, track: string, tier: number): (boolean,
 	if not claimed then
 		return false, claimErr or "claimFailed", nil
 	end
-	if not grantReward(player, reward, seasonId) then
+	local granted, grantedAs = grantReward(player, reward, seasonId, creditOnly)
+	if not granted then
 		-- Sollte dank canGrant nie passieren. Stufe wieder freigeben, damit nichts verloren geht.
 		Data.update(player, function(p)
 			local list = if track == "premium" then p.seasonPass.claimedPremium else p.seasonPass.claimedFree
@@ -303,11 +387,12 @@ local function claimTier(player: Player, track: string, tier: number): (boolean,
 		warn(`[SeasonPass] Belohnung {track}/{tier} für {player.Name} nicht vergeben, Stufe wieder freigegeben.`)
 		return false, "grantFailed", nil
 	end
-	return true, "ok", reward
+	return true, "ok", reward, grantedAs
 end
 
---- Alle erreichten, noch offenen Stufen abholen. Rückgabe: Liste { track, tier, reward }.
-local function claimAll(player: Player): { { track: string, tier: number, reward: any } }
+--- Alle erreichten, noch offenen Stufen abholen. Rückgabe: Liste { track, tier, reward, grantedAs }.
+--- creditOnly = true: Ei-Belohnungen als Gutschrift (Saisonende, wartet nie).
+local function claimAll(player: Player, creditOnly: boolean?): { { track: string, tier: number, reward: any, grantedAs: string? } }
 	local results = {}
 	local profile = Data.getProfile(player)
 	if profile == nil then
@@ -320,9 +405,9 @@ local function claimAll(player: Player): { { track: string, tier: number, reward
 		end
 		for tier = 1, reached do
 			if SeasonPass.getReward(track, tier) ~= nil then
-				local ok, _, reward = claimTier(player, track, tier)
+				local ok, _, reward, grantedAs = claimTier(player, track, tier, creditOnly)
 				if ok then
-					table.insert(results, { track = track, tier = tier, reward = reward })
+					table.insert(results, { track = track, tier = tier, reward = reward, grantedAs = grantedAs })
 				end
 			end
 		end
@@ -344,7 +429,8 @@ local function closeSeason(player: Player, profile: any)
 
 	local autoClaimed = 0
 	if SeasonPass.autoClaimOnSeasonEnd then
-		autoClaimed = #claimAll(player)
+		-- Eier statt Packs 09.12.2026: Ei-Belohnungen hier als Gutschrift (wartet nie, keine Enthüllung beim Beitritt)
+		autoClaimed = #claimAll(player, true)
 	end
 
 	Data.update(player, function(p)
@@ -544,8 +630,8 @@ local function buildState(player: Player): { [string]: any }?
 		table.insert(tiers, {
 			tier = t,
 			totalXp = SeasonPass.totalXpForTier(t),
-			free = describeReward(SeasonPass.getReward("free", t), seasonId),
-			premium = describeReward(SeasonPass.getReward("premium", t), seasonId),
+			free = describeReward(SeasonPass.getReward("free", t), seasonId, profile),
+			premium = describeReward(SeasonPass.getReward("premium", t), seasonId, profile),
 		})
 	end
 
@@ -665,9 +751,15 @@ local function onClaimTier(player: Player, track: any, tier: any): { [string]: a
 	SeasonPassService.ensureSeason(player)
 	local profile = Data.getProfile(player)
 	local seasonId = if profile then profile.seasonPass.seasonId else ""
-	local ok, code, reward = claimTier(player, track, tier)
+	local ok, code, reward, grantedAs = claimTier(player, track, tier)
 	pushState(player)
-	return reply(ok, code, { track = track, tier = tier, reward = describeReward(reward, seasonId) })
+	return reply(ok, code, {
+		track = track,
+		tier = tier,
+		reward = describeReward(reward, seasonId, Data.getProfile(player)),
+		-- Eier statt Packs 09.12.2026: "egg" = Ei geöffnet (Draw.Result folgt), "credit" = Gutschrift
+		grantedAs = grantedAs,
+	})
 end
 
 local function onClaimAll(player: Player): { [string]: any }
@@ -682,8 +774,14 @@ local function onClaimAll(player: Player): { [string]: any }
 	local seasonId = if profile then profile.seasonPass.seasonId else ""
 	local claimed = claimAll(player)
 	local list = {}
+	local current = Data.getProfile(player)
 	for _, entry in claimed do
-		table.insert(list, { track = entry.track, tier = entry.tier, reward = describeReward(entry.reward, seasonId) })
+		table.insert(list, {
+			track = entry.track,
+			tier = entry.tier,
+			reward = describeReward(entry.reward, seasonId, current),
+			grantedAs = entry.grantedAs,
+		})
 	end
 	pushState(player)
 	if #list == 0 then

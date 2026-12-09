@@ -16,8 +16,11 @@
 	Belohnungs-Typen (Reward.type):
 	  Currency   -> amount Zweitwährung
 	  LuckPotion -> count Glückstränke (je Luck.potion)
-	  Pack       -> packId (Economy.packs), count. Wird als Fossilien-Gutschrift in Höhe des
-	                Pack-Preises vergeben (packRewardMode), bis das Ziehen Packs direkt vergeben kann.
+	  Pack       -> packId, count. Eier statt Packs 09.12.2026: eine Ei-Belohnung. packId = alte Pack-ID
+	                (SmallPack / BigPack / MegaPack = Fossil-Ei Platz 5 / Fossil-Ei Platz 6 / Spezial-Ei des
+	                höchsten offenen Zeitalters, Eggs.fromLegacyPack mit dem Fortschritt des Spielers beim
+	                Abholen) oder eine Ei-Id ("Jura_5"). Vergabe nach packRewardMode (unten). Der Typ heisst
+	                weiter "Pack", damit gespeicherte Stände und der Client nicht brechen.
 	  Trophy     -> trophyId, permanente Trophäe (Park/Lexikon). Mit trophyPerSeason bekommt die
 	                ID die Saison angehängt ("SeasonFree_S1"), damit jede Saison eine eigene hat.
 	  InventorySlots -> slots, dauerhaft zusätzliche Inventarplätze
@@ -77,8 +80,16 @@ SeasonPass.schedule = {
 --- Optionale Anzeigenamen je Saison-Nummer. Ohne Eintrag: "Saison <n>".
 SeasonPass.seasonDisplayNames = {} :: { [number]: string }
 
---- Pack-Belohnungen: "Currency" = Gutschrift des Pack-Preises (Economy.packs[].priceCurrency × count).
-SeasonPass.packRewardMode = "Currency"
+--- Ei-Belohnungen (Typ "Pack"), Eier statt Packs 09.12.2026:
+---   "Egg"      = Ei(er) direkt öffnen (DrawService.grantPack, Ergebnis als Draw.Result mit source "PackReward").
+---                Fehlt der Platz für alle Eier oder klappt das Öffnen nicht, gibt es ersatzweise den Preis des
+---                Eis × count in seiner Währung (Fossilien). Beim automatischen Abholen am Saisonende immer Gutschrift.
+---   "Currency" = immer Gutschrift des Ei-Preises × count (wie früher mit den Pack-Preisen).
+--- OFFEN: Ei-Preise sind viel kleiner als die alten Pack-Preise (Trias-Fossil-Ei 20 statt Kleines Pack 250).
+SeasonPass.packRewardMode = "Egg"
+
+--- Anzeige der Ei-Belohnungen: Art des Eis (Packs.texts.kindNames) und Name, z. B. "1× Fossil-Ei: Bernstein-Ei".
+SeasonPass.eggRewardTemplate = "{count}× {kind}: {name}"
 
 --- Trophäen-IDs je Saison eindeutig machen ("<trophyId>_<seasonId>").
 SeasonPass.trophyPerSeason = true
@@ -125,6 +136,8 @@ SeasonPass.premium = {
 	default = { type = "Currency", amount = 75 },
 	overrides = {
 		[5] = { type = "LuckPotion", count = 1 },
+		-- Eier statt Packs 09.12.2026: SmallPack = Fossil-Ei (Platz 5), BigPack = Fossil-Ei (Platz 6),
+		-- MegaPack = Spezial-Ei, jeweils im höchsten offenen Zeitalter des Spielers (Eggs.fromLegacyPack)
 		[10] = { type = "Pack", packId = "SmallPack", count = 1 },
 		[12] = { type = "InventorySlots", slots = 10 },
 		[15] = { type = "LuckPotion", count = 2 },

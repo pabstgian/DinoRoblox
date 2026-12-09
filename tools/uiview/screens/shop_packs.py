@@ -9,7 +9,10 @@ from gui import U, off, sc, Inst
 from screens import hud, packdata
 from screens.shop import SETTINGS as SHOP_SETTINGS, TABS
 
-NAME = "shop_packs"
+# Eier statt Packs 09.12.2026: VERALTET. Den Pack-Reiter gibt es nicht mehr (Shop-Reiter "Eier", MenuController/EggShop.luau),
+# Config/Packs hat die Pack-Texte nicht mehr (packdata.groups bricht ab). Ohne NAME nicht mehr in der Bildschirm-Liste;
+# ein Nachbau des Eier-Reiters fehlt noch (offen).
+OLD_NAME = "shop_packs"
 TITLE = "Shop – Packs (Münzen)"
 DEVICES = ("pc", "phone")
 HUD = True

@@ -14,13 +14,14 @@ alles mit Wert (Preise, Besitz, Kosten, Rezepte, Team-Prüfung, Käufe) entschei
 | `src/client/UI/Theme.luau` | Farben (Seltenheit aus `Config.Rarities`, Variante aus `Config.Variants`), Schrift, Abstände, Ecken, Grössen, Ebenen |
 | `src/client/UI/Kit.luau` | Bausteine: Fenster, Knopf, Listen, Raster, Dino-Karte mit 3D-Vorschau, Tooltip, Toast, Dialog |
 | `src/client/UI/TeamSuggest.luau` | Fehler-Runde C: "stärkstes Team" (gemeinsam für Team-Fenster und Tutorial), siehe Abschnitt 5 |
-| `src/client/UI/WorldLock.luau` | Welten-Sperre (07.12.2026): liest die Spieler-Attribute `WorldsUnlocked`/`WorldLuck`, Texte "Ab X Glück" (HUD, Shop, Zieh-UI, Lobby) |
+| `src/client/UI/WorldLock.luau` | Zeitalter-Fortschritt (Eier statt Packs 09.12.2026): liest die Spieler-Attribute `AgeProgress`, `UnlockedEggs`, `Age`; Texte "Kreide · Trainer 2/3", "Erst nach dem Jura-Boss", "Besiege Trainer 2 in Jura"; Trainer-Namen aus `Config/Trainers.luau` (verzögert). Genutzt von HUD, Shop/Eier, Rebirth, Zieh-UI, Lobby, Kampf-Lobby |
+| `.../EggShop.luau` | Eier-Reiter des Shops (09.12.2026, Abschnitt 5b) |
 | `src/client/Controllers/MenuController/init.luau` | Controller: Fenster-Verwaltung, `closeAll`, Lobby-Zonen, Meldungen |
 | `.../Hud.luau` | HUD-Leiste (oben Währung/Glück/Plätze/Trank, unten Knöpfe), Tastenkürzel |
 | `.../State.luau`, `Remotes.luau`, `Util.luau` | Gemeinsamer Zustand (Inventar, Team, Begleiter, Glück, Käufe, Saison, Einstellungen), sicherer Remote-Zugriff, Hilfen |
 | `.../CardGrid.luau`, `DinoInfo.luau`, `DinoPanel.luau`, `Actions.luau`, `Purchase.luau` | Karten-Raster mit Wiederverwendung, Anzeige-Daten, Dino-Detail, Aktionen (Verkaufen u. a.), Kauf mit Chancen-Anzeige |
 | `.../Windows/*.luau` | Inventory, Team (mit Begleitern), Shop, SeasonPass, Trade, Lab, Lexicon, Leaderboards, Settings, Park, Rebirth |
-| `.../RebirthFx.luau` | Rebirth-Effekt (ScreenGui `RebirthFx`, DisplayOrder 18) und Banner "Neue Welt offen!" (`WorldUnlockFx`, 17) |
+| `.../RebirthFx.luau` | Rebirth-Effekt (ScreenGui `RebirthFx`, DisplayOrder 18) und Banner "Neues Zeitalter offen!" (`WorldUnlockFx`, 17) |
 
 Nicht Teil davon: Zieh-Oberfläche (DrawUIController, Agent 25) und Kampf-Oberfläche (BattleUIController, Agent 26).
 
@@ -75,7 +76,7 @@ Fenster layouten dann kompakter.
 
 **DisplayOrder:** Das Menü-ScreenGui `DinoMenus` hat DisplayOrder **10**. Regel für alle ScreenGuis in `src/client`
 (geprüft 07.12.2026): Menüs 10–19 (`DinoMenus` 10, `LobbyNotice` 12, Playtime 13, Tutorial 15, `WorldUnlockFx` 17,
-`RebirthFx` 18 aus `Config/Rebirth.luau` `ui`), Zieh-UI 20–29 (`DrawPortal` 20 … `DrawHud` 28),
+`RebirthFx` 18 aus `Config/Rebirth.luau` `ui`), Zieh-UI 20–29 (`DrawReveal` 22 … `DrawHud` 28; `DrawPortal` 20 entfällt seit 09.12.2026),
 Kampf-UI 30–39 (`BattleLobbyUI` 30, `BattleViewUI` 32, `BattlePopupUI` 35). Sonst verdecken die Menüs sie. `IgnoreGuiInset` bleibt false (die Roblox-Leiste oben wird nie überdeckt).
 Ausnahme Meldungen (Fehler-Runde B, 07.12.2026): `Kit.toast` liegt im eigenen ScreenGui `DinoToasts` mit DisplayOrder
 **100** (`Theme.toastDisplayOrder`), also über Zieh- und Kampf-UI. Die Ebene `Kit.getLayer("toasts")` gehört zu diesem
@@ -104,7 +105,7 @@ Der Grundstil sitzt zentral in `Theme.luau` und `Kit.luau`; alle Fenster ziehen 
 | Icons | `Config/UiIcons.luau`: `assetIds` (leer = Platzhalter für Bild-IDs) und `emoji` (Ersatz). `Theme.icon(name)`, `Theme.emoji(name)`, `Kit.icon` |
 | Seltenheit | Farben aus `Config.Rarities`; Karten mit Seltenheits-Verlauf, dicker Rahmen; ab Legendär Glanz (`Theme.rarityGlow`, `Kit.shine`: drehender Lichtstreifen am Rahmen), Secret Regenbogen |
 | Animation | `Kit.popIn`, `Kit.bounce`, `Kit.pulse` (z. B. "abholbar"), `Kit.confetti` (Konfetti + Funkeln, seltene Züge, Sieg) |
-| HUD | links senkrechte Leiste mit runden Menü-Knöpfen (`Kit.iconButton`), oben Pillen (`Kit.statPill`: Fossilien, Münzen, Glück, Rebirth, Plätze), rechts Spielzeit (bis 42 % Höhe) und Boosts (ab 45 %), unten Mitte nur Ziehen und Kampf |
+| HUD | links senkrechte Leiste mit runden Menü-Knöpfen (`Kit.iconButton`), oben Pillen (`Kit.statPill`: Fossilien, Münzen, Glück, Rebirth, Plätze), rechts Spielzeit (bis 42 % Höhe) und Boosts (ab 45 %), unten Mitte nur Eier und Kampf (plus Fortschritts-Pille) |
 | Weniger Text | grosse Zahlen, kurze Beschriftungen, Erklärungen in Tooltips |
 | Handy | alles über den Kit-UIScale; `IgnoreGuiInset` bleibt false (Roblox-Leiste und Safe-Area frei) |
 
@@ -135,7 +136,7 @@ Fenster-IDs und `args`:
 |---|---|
 | `Inventory` | `{ select = uid? }` |
 | `Team` | `{ tab = "team" \| "companions", pick = uid? }` (`"Companions"` ist ein Kürzel für den Begleiter-Reiter) |
-| `Shop` | `{ tab = "passes" \| "slots" \| "luck" \| "currency" \| "packs" }` |
+| `Shop` | `{ tab = "passes" \| "slots" \| "luck" \| "currency" \| "packs" }`; Eier (09.12.2026): `tab = "packs"` (Kürzel `"eggs"`, `"eier"`), `age = "Jura"?` (Zeitalter-Reiter), `egg = "Jura_3"?` (öffnet gleich den Dialog dieses Eis), `odds = true?` |
 | `SeasonPass`, `Trade`, `Lab`, `Settings` | – |
 | `Leaderboards` | `{ board = id? }` |
 | `Lexicon` | `{ category = id? }` |
@@ -160,7 +161,14 @@ Andere Controller werden verzögert und in `pcall` aufgerufen (`DrawUIController
 | `Lexicon` | Lexikon |
 | `VipLounge` | nur bei `info.denied` (kein Pass): Shop, Reiter Pässe. Besitzer werden vom Server hineingeschickt |
 
-Portale und Kampf-Arena meldet der Zieh- bzw. Kampf-Controller selbst an (ohne Handler gilt der Ersatz des LobbyControllers).
+Die Kampf-Arena meldet der Kampf-Controller selbst an (ohne Handler gilt der Ersatz des LobbyControllers). Portale der alten
+Lobby öffnen über den Ersatz `DrawUIController.open(PortalId)` den Eier-Reiter dieses Zeitalters (seit 09.12.2026).
+
+**Ei-Prompts der neuen Lobby (09.12.2026):** `ProximityPromptService.PromptTriggered` mit Prompt-Attribut
+`LobbyAction = "EggBuy"` und `PackId = <Ei-ID>` (MapService) öffnet `Shop` mit `{ tab = "packs", egg = PackId }`, also gleich den
+Dialog dieses Eis (Chancen, Inhalt, Preis). Gekauft wird erst mit «Öffnen» im Dialog (Chancen immer vor dem Kauf). Der
+LobbyController lässt Prompts mit `LobbyAction` liegen, darum hört der MenuController selbst (`init.luau`, `connectEggPrompts`).
+Neu offene Eier (Attribut `UnlockedEggs` wächst) melden einen Toast "🥚 Neu offen: …" (`watchEggUnlocks`).
 Am eigenen Park-Sockel löst `ParkController.SlotSelected(slotKey, uid?)` die Platz-Auswahl aus.
 
 ## 4. HUD
@@ -173,8 +181,10 @@ Aufbau seit der UI-Stil-Runde (08.12.2026, Roblox-Stil, `Hud.luau`; Bild `tools/
   ♻️ Rebirth "N · ×F" (nur ab 1 Rebirth, Tippen: Rebirth-Fenster), 📦 Plätze (rot, wenn voll), 🧪 Trank-Restzeit (nur wenn aktiv).
 - **Links, runde Menü-Knöpfe** (`Kit.iconButton`, 2 Spalten, 64 px, Handy 54): Inventar, Team, Shop, Labor, Lexikon,
   Rebirth, Optionen und ☰ "Mehr" (Auswahlfeld: Saison-Pass, Handel, Bestenlisten, Parks).
-- **Unten Mitte:** grosse Knöpfe 🎲 **Ziehen** (Auswahlfeld mit den Portalen, dann `DrawUIController.open(portalId)`;
-  gesperrte Portale mit "🔒 X 🍀") und 🥊 **Kampf** (`BattleUIController.open()`). Darüber leuchtet
+- **Unten Mitte:** grosse Knöpfe 🥚 **Eier** (Eier statt Packs 09.12.2026: Shop, Reiter Eier im aktuellen Zeitalter;
+  vorher 🎲 Ziehen mit Portal-Auswahl) und 🥊 **Kampf** (`BattleUIController.open()`). Darüber die Fortschritts-Pille
+  "⚔️ Kreide · Trainer 2/3" (`WorldLock.progressText`, Tooltip mit dem nächsten Kampf; Tippen:
+  `BattleUIController.openTrainer(Zeitalter)`). Darüber leuchtet
   **"♻️ Rebirth bereit!"** (pulsierender Rand, `Kit.pulse`, `Kit.shine`), nur solange das Spieler-Attribut `RebirthReady` gilt;
   Tippen öffnet das Rebirth-Fenster (Rebirth mit einem Druck).
 - **Rechts:** Spielzeit-Knopf (PlaytimeController, bis 0,42 der Höhe) und Boost-Pillen mit Restzeit (BoostHud, ab 0,45).
@@ -190,15 +200,15 @@ Alle Remotes sind in `docs/systeme/*.md` beschrieben. Der Client sendet nur Anfr
 |---|---|---|
 | Inventar | Raster, Suche, Filter (Seltenheit, Varianten, Hybride, Favoriten), Sortierung, Dino-Details (HP, Angriff, Verteidigung, Tempo, Spezial, Level, Seltenheit, Variante), Verkaufen (mit Vorschau), "Mehrfach verkaufen" (Preis in Münzen), Fossilisieren, Pet, Team, Favorit, Sperren | `Inventory.GetInventory/Update/Notice/PreviewSell/Sell/SellFiltered/SetLocked/SetFavorite`, `Leveling.PrepareFossilize/ConfirmFossilize`, `Companion.Equip/Unequip`, `Battle.SetTeam` |
 | Team | 3 Plätze (Reihenfolge = Kampf-Reihenfolge), Pfeile, X, Knopf "Vorschlag" (stärkstes Team); Reiter Begleiter mit freien Plätzen und Glück-Bonus | `Battle.GetState/SetTeam`, `Companion.GetState/Equip/Unequip/State` |
-| Shop | Reiter Pässe, Begleiter-Plätze, Glück (Glückstrank, Glück x2), Fossilien (Zweitwährung), Packs. Chancen vor jedem Kauf | `Monetization.GetStatus/StatusChanged/RequestPurchase/GetOddsForPurchase/UsePotion/PurchaseResult`, `Draw.GetOdds/BuyPack/Notice` |
+| Shop | Reiter Pässe, Begleiter-Plätze, Glück (Glückstrank, Glück x2), Fossilien (Zweitwährung), Eier (Abschnitt 5b). Chancen vor jedem Kauf | `Monetization.GetStatus/StatusChanged/RequestPurchase/GetOddsForPurchase/UsePotion/PurchaseResult`, `Draw.GetPacks/GetOdds/BuyPack/AutoOpenState/State` |
 | Saison-Pass | Stufen mit Gratis- und Premium-Spur, XP-Balken, Abholen, Alle abholen, Premium kaufen | `SeasonPass.GetState/ClaimTier/ClaimAll/State/XpGained`, `Monetization.RequestPurchase` |
 | Handel | Lobby (Spielerliste, Anfragen), Angebot, beide bestätigen, Countdown, Verlauf | `Trade.*` (siehe `Trade.md`; `revision` begleitet `SetReady` und `Confirm`) |
 | DNA-Labor | 2 Eltern wählen, Vorschau (entsteht ein Hybrid? Kosten, Warnungen), Fusion, Enthüllungs-Animation beim ersten Mal | `Lab.GetInfo/Preview/Fuse/Fused` |
-| Lexikon | Silhouetten für nicht Gefundene, Fortschritt, Kategorien, Filter, Detail mit 7 Varianten | `Lexicon.GetCatalog/GetCollection/NewEntry` |
+| Lexikon | Silhouetten für nicht Gefundene, Fortschritt, Kategorien, Filter, Detail mit 7 Varianten. Katalog-Format 3: Einträge mit `retired = true` nur, wenn gefunden (zurzeit gibt es keine) | `Lexicon.GetCatalog/GetCollection/NewEntry` |
 | Bestenlisten | Siege, Sammlung, Level; eigener Wert und Rang | `Leaderboard.GetBoards/Updated` |
 | Einstellungen | Ton (Regler Gesamt, Musik, Effekte), Menü-Grösse, 3D-Vorschau, Tooltips, Benachrichtigungen, Begleiter anzeigen, Siegesanimation, Kampf-Einladungen annehmen | `Battle.SetVictoryAnimation`, `Battle.SetInvitesEnabled` (Stand aus `Battle.GetState().invitesEnabled`; Rest nur lokal) |
 | Park | Park-Liste mit Besuchen und Rückkehr; Platz-Auswahl zum Ausstellen | `ParkController` (`getParkList`, `visit`, `returnToLobby`, `place`, `remove`, Signale `SlotSelected`, `Results`, `LocationChanged`) |
-| Rebirth | Stufe, Faktor jetzt/danach, Glück bis zum Deckel, Bedingungen, Welten/Etappen, Verlust (rot, Dinos und Münzen), Bleibt, Bekommst, ein Druck | `Rebirth.GetState/State/Request` (Abschnitt 5a) |
+| Rebirth | Stufe, Faktor jetzt/danach, Glück bis zum Deckel, Bedingungen, Zeitalter (Trainer 1–3, Boss), Verlust (rot, Dinos, Münzen, "Trainer, Boss und Eier fallen zurück, Start in Trias"), Bleibt, Bekommst, ein Druck | `Rebirth.GetState/State/Request` (Abschnitt 5a), Spieler-Attribut `AgeProgress` |
 
 Globale Meldungen (auch ohne offenes Fenster): `Inventory.Notice` und `Monetization.PurchaseResult` immer; Level-Aufstieg (`Leveling.LevelUp`),
 Lexikon (`Lexicon.NewEntry`) und Saison-Stufe (`SeasonPass.XpGained`) nur, wenn "Benachrichtigungen" an ist.
@@ -207,7 +217,7 @@ Eigenheiten:
 
 - **Chancen vor dem Kauf (Roblox-Regel):** Angebote mit `showsOdds` zeigen zuerst die Chancen (`GetOddsForPurchase`). Der Server verlangt das ausserdem (`oddsRequired`); der Client fängt die Antwort ab. Der Client meldet nie "gekauft".
 - **Fossilisieren** ist zweistufig: `PrepareFossilize` (Token) -> Dialog -> `ConfirmFossilize`.
-- **Packs** werden mit der Zweitwährung über `Draw.BuyPack(packId, portalId)` gekauft; die Enthüllung gehört zum Zieh-UI.
+- **Eier** (09.12.2026) werden über `Draw.BuyPack(eggId, count?)` gekauft (Münzen oder Fossilien, Preis vom Server); die Enthüllung gehört zum Zieh-UI (Abschnitt 5b).
 - **Lexikon:** Nicht gefundene Einträge zeigen nur Silhouette, `???`, Nummer und Zeitalter (keine ID, Seltenheit, Werte oder Eltern). Die Masken kommen als `buffer` (Ersatz: Tabelle).
 - **Einstellungen** gelten nur für die Sitzung (es gibt keinen Server-Speicher für Anzeige-Einstellungen). "Handelsanfragen annehmen" steht im Handelsfenster.
 - **Ton (Fehler-Runde C):** Abschnitt "Ton" mit drei `Kit.slider` (0..1, Schritt 5 %): "Gesamt" `masterVolume`, "Musik" `musicVolume`, "Effekte" `sfxVolume`. Speichern über `State.setSetting`; der SoundController hört auf `State.on("settings")`, die Änderung wirkt sofort. Standardwerte aus `Config/Sounds.defaultVolume` (1 / 0,5 / 0,9), nicht aus `State.DEFAULT_SETTINGS`. Siehe `docs/systeme/Sound.md`.
@@ -221,14 +231,14 @@ beim Start mit Wiederholung, danach `Rebirth.State`), das Fenster zeichnet bei j
 **Stand 08.12.2026 (mega fast-paced + UI-Stil-Runde):** Rebirth geht mit **einem Druck** über `Rebirth.Request`
 (Prepare/Confirm, Halten und Token entfallen; der Ablauf unten ist der alte Stand). Oben grosse Zahlen
 (♻️ Rebirths, Faktor jetzt → danach, 🍀 Deckel danach) und Glück-Balken; Bedingungen als Haken-Liste mit Balken;
-Welten als 4×3 Etappen-Felder (✔ / 🔒 Schwelle); roter Block "Das verlierst du" mit "🦖 N Dinos weg" und
+Welten als 4×3 Etappen-Felder (✔ / 🔒 Schwelle; seit 09.12.2026 Zeitalter mit T1–T3 und Boss, siehe unten); roter Block "Das verlierst du" mit "🦖 N Dinos weg" und
 "🪙 X Münzen weg" (`coins`/`coinsText`, nur wenn > 0); ein Knopf "♻️ Rebirth jetzt (×F)". Im HUD leuchtet
 "Rebirth bereit!" (Abschnitt 4).
 
 - Oben: "Rebirths: N · Rebirth-Faktor ×F", Untertitel, "Nach dem Rebirth: Faktor … , Glück-Deckel …", Balken erspieltes Glück
   (`earnedText / capText`, `luckWins / winsForCap` Glücks-Siege).
-- Links: **Bedingungen** (`conditions`: Haken, Text, Balken `progress`), Fossilien und Preis; **Welten** (Welten-Glück mit
-  Tooltip `Worlds.texts.luckHint`, jede Welt mit Schwelle und Offen/Gesperrt, `nextWorldText`).
+- Links: **Bedingungen** (`conditions`: Haken, Text, Balken `progress`), Fossilien und Preis; **Zeitalter** (seit 09.12.2026:
+  Fortschritt "⚔️ Kreide · Trainer 2/3", je Zeitalter 4 Felder T1 / T2 / T3 / Boss; vorher Welten mit Glücks-Schwellen).
 - Rechts (Handy: zuerst): **Das verlierst du** (rot: `dinoCount` und `loses`), Briefkasten-Hinweis (`mailboxDinos > 0`),
   **Das bleibt** (`keeps`), **Das bekommst du** (`gains`). Fehlen Listen, gelten die Texte aus `Config/Rebirth.luau`.
 - Unten: Status (`blockedText`, z. B. Kampf/Handel/Ziehung, oder "Alle Bedingungen erfüllt"), letzte Fehlermeldung (rot, 8 s),
@@ -244,7 +254,31 @@ Welten als 4×3 Etappen-Felder (✔ / 🔒 Schwelle); roter Block "Das verlierst
   `Rebirth.ui.effectSeconds`, Tippen beendet ihn ab 0,8 s, Sound `rebirthDone`, Trophäe falls `trophyName`);
   `Rebirth.WorldUnlocked` -> Toast "title body" sofort, Banner "Neue Welt offen!" (`WorldUnlockFx`, DisplayOrder 17, Farbe des
   Portals aus `Config/Lobby.portalLook`, Sound `worldUnlock`); im Kampf wartet das Banner bis Kampfende.
-- Shop, Packs: als Portal sind nur offene Welten wählbar (`UI/WorldLock`).
+- Eier statt Packs (09.12.2026): Die Welten-Liste (4 × 3 Etappen mit Glücks-Schwellen) ist ersetzt durch **Zeitalter**: 4 Zeilen
+  (Trias, Jura, Kreide, Eiszeit) × 4 Felder T1 / T2 / T3 / Boss mit ✔ besiegt, ⚔ nächster Kampf, 🔒 (Attribut `AgeProgress`
+  über `UI/WorldLock`). Im roten Verlust-Block steht "Trainer, Boss und Eier fallen zurück, Start in Trias". Das Banner nach
+  `Rebirth.WorldUnlocked` heisst "Neues Zeitalter offen!" (Ersatz-Titel in `RebirthFx.luau` `SETTINGS`, nicht mehr aus `Config/Worlds`).
+
+### 5b. Eier-Reiter im Shop (Eier statt Packs 09.12.2026, `EggShop.luau`)
+
+Ersetzt den Pack-Reiter (Reiter-ID bleibt `packs`, Name "Eier", Symbol 🥚). Daten: `Draw.GetPacks` (Liste mit 28 Eiern,
+`ages`, `tripleOpen`), `Draw.GetOdds(eggId)` (wenn Chancen fehlen), Spieler-Attribute `UnlockedEggs` / `AgeProgress` (über
+`UI/WorldLock`). Namen, Preise, Inhalt und Chancen kommen zur Laufzeit vom Server bzw. aus `Config/Eggs.luau`, nichts ist fest
+eingetragen. Fehlt die Server-Liste, zeigt der Reiter die Eier aus `Config/Eggs.luau` (ohne Chancen, Kaufen gesperrt).
+
+- Oben: Zeitalter-Chips (gesperrte mit 🔒, Tooltip "Erst nach dem …-Boss"), Fortschritt "⚔️ Jura · Trainer 2/3" und Knopf
+  "Trainer & Boss" (`BattleUIController.openTrainer(Zeitalter)`).
+- Raster mit den 7 Eiern des Zeitalters: Art (Münzen / Fossil / SPECIAL), Ei-Symbol in der Ei-Farbe, Name, "🍀 ×N · X Arten",
+  Preis mit Währung, "Dir fehlen …" bzw. "🔒 Besiege Trainer N in …" (Boss: "Besiege den Boss von …"). Spezial-Ei: goldener
+  Rahmen und Schild "SPECIAL" (der Name selbst enthält kein "Special"). Läuft Auto Open für ein Ei, trägt es "🔁 AUTO".
+- Tippen auf ein Ei öffnet den Dialog (immer, auch zum Kaufen): Zeitalter, Art, Preis und Kontostand; Chancen pro Ei (nur
+  Seltenheiten mit p > 0, nie Ungewöhnlich; `Rarities.drawable`), Deckel-Hinweis, **Inhalt** nach Seltenheit gruppiert
+  (bis 9 Arten je Ei, Liste scrollt), Varianten-Chancen. Knöpfe: «Öffnen · Preis» (×1), «×3» (nur mit Gamepass Triple Open,
+  sonst Kauf-Angebot), Schalter **Auto Open** (bindet Auto Open an dieses Ei, ohne Pass: Kauf-Angebot; gesperrtes Ei: Hinweis).
+  Gekauft wird nur mit sichtbaren Chancen.
+- Hinweise zum Kauf (zu wenig Geld, gesperrt, Inventar voll) zeigt der DrawUIController (`Draw.Notice`), nicht der Shop.
+- Neu laden: beim Öffnen, bei Änderung von `UnlockedEggs` / `AgeProgress` / `Age` (verzögert), Münzen und Fossilien nur neu
+  gezeichnet. Werte in `EggShop.luau` `SETTINGS` (Kachel-Grössen, Dialog-Breite, Farben je Zeitalter).
 
 ## 6. Antworten auf Fehler
 
@@ -269,7 +303,7 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 | Fenster vorab bauen | `Trade`, nach 2 s | `init.luau` `SETTINGS.preload` |
 | Lobby-Zonen anmelden | 20 Versuche alle 3 s | `init.luau` `SETTINGS.zoneAttempts/zoneRetrySeconds` |
 | Tastenkürzel | I, T, B, L, P, M | `Hud.luau` `SETTINGS.keys` |
-| HUD-Grössen (UI-Stil-Runde) | Pillen 40 hoch (Handy 32), Menü-Knöpfe 64 (Handy 54) in 2 Spalten, Ziehen/Kampf 180x64 (Handy 150x54), "Rebirth bereit!" 260x52 (Handy 220x44) | `Hud.luau` `SETTINGS` |
+| HUD-Grössen (UI-Stil-Runde) | Pillen 40 hoch (Handy 32), Menü-Knöpfe 64 (Handy 54) in 2 Spalten, Eier/Kampf 180x64 (Handy 150x54), Fortschritts-Pille 300 breit (Handy 250), "Rebirth bereit!" 260x52 (Handy 220x44) | `Hud.luau` `SETTINGS` |
 | Stil: Text-Outline, Knopf-Federn, Glanz, Konfetti | an, an, an (0,35 Umdrehungen/s), 60 Teile 2,2 s | `Kit.Settings.textOutline/buttonBounce/shine/shineSpeed/confettiCount/confettiSeconds` |
 | Stil: Pop-in, Hover/Press | 0,28 s ab 0,6; 1,06 / 0,93 | `Theme.anim.pop/popFrom/hoverScale/pressScale` |
 | Icons (Emoji, Platz für Bild-IDs) | siehe Datei | `Config/UiIcons.luau` (`emoji`, `assetIds`) |
@@ -299,11 +333,14 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 ## 9. Testliste für Studio
 
 1. Start: Output zeigt keine Fehler von `[Menü]` oder `[Kit]`; oben erscheinen die Pillen (Fossilien, Münzen, Glück, Plätze),
-   links die runden Menü-Knöpfe in 2 Spalten, unten Ziehen und Kampf (Abschnitt 4).
+   links die runden Menü-Knöpfe in 2 Spalten, unten Eier und Kampf mit Fortschritts-Pille (Abschnitt 4).
 2. Handy (Emulator 844x390) und PC (1920x1080): HUD, Fenster und Dialoge ohne Überlappung; Daumen-Knöpfe gross genug; Tooltip an Mausposition (PC) und bei langem Drücken (Handy).
 3. Inventar: Suche, Filter, Sortierung; Dino antippen -> Details mit 3D-Vorschau (dreht sich); Verkaufen mit Dialog, Fossilisieren (Level 999), Favorit, Sperren, als Begleiter, ins Team. "Mehrfach verkaufen" zeigt Vorschau.
 4. Team: 3 Plätze füllen, Pfeile und X, Reihenfolge nach Neuladen gleich; Handy-Layout (links Plätze, rechts Liste). Begleiter-Reiter: Ausrüsten/Ablegen, "Mehr Plätze" öffnet den Shop. Fehler-Runde C: "Vorschlag" setzt die drei stärksten Dinos; passt die Leiste mit dem neuen Knopf auf dem Handy?
-5. Shop: jeder Reiter; Kauf eines Zufalls-Angebots zeigt zuerst die Chancen; Glückstrank trinken; Packs mit Fossilien.
+5. Shop: jeder Reiter; Kauf eines Zufalls-Angebots zeigt zuerst die Chancen; Glückstrank trinken. Reiter Eier: Zeitalter
+   wechseln, gesperrtes Ei zeigt den Trainer-Hinweis, Dialog mit Chancen und Inhalt (Kreide-Ei mit 9 Arten: Liste scrollt),
+   «Öffnen» (Show), «×3» mit Triple Open, Auto Open an/aus; Spezial-Ei mit goldenem Rahmen und "SPECIAL". Ei-Prompt in der
+   neuen Lobby öffnet den Dialog des richtigen Eis. Nach einem Trainer-Sieg: Toast "🥚 Neu offen", Ei ohne Neuladen offen.
 6. Saison-Pass: Stufen scrollen, Belohnung abholen, "Alle abholen", Premium-Kauf, Badge am Menü-Knopf.
 7. Handel mit zwei Spielern (Studio "Start Server mit 2 Spielern"): Anfrage, Angebot, beide bestätigen, Countdown, Abschluss mit Zusammenfassung, Verlauf.
 8. Labor: Eltern wählen, Vorschau (Hybrid ja/nein, Kosten), Fusion; Enthüllung beim ersten Mal (Handy-Quer: nichts überlappt), "Neu im Lexikon".
@@ -312,7 +349,8 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 11. Lobby: jede Zone (Lab, Park, Trade, Shop, Leaderboards, Lexicon, VipLounge ohne Pass) öffnet das richtige Fenster.
 12. Zieh-UI öffnen schliesst die Menüs (`MenuController.closeAll()`); Kampf starten: HUD weg, Menüs zu (`InBattle`-Attribut vorhanden?).
 13. Leistung auf einem schwachen Handy: Inventar mit vielen Dinos blättern (Seiten, 3D-Aufbau ohne Ruckeln); sonst `Kit.Settings.use3D = false` oder kleinere `pageSizeTouch`.
-14. Rebirth (07.12.2026): Menü -> Rebirth: Bedingungen, Welten, roter Verlust-Block, Briefkasten-Hinweis; Handy-Layout untereinander.
+14. Rebirth (07.12.2026): Menü -> Rebirth: Bedingungen, Zeitalter (T1–T3, Boss), roter Verlust-Block mit "Trainer, Boss und Eier
+    fallen zurück", Briefkasten-Hinweis; Handy-Layout untereinander.
     Rebirth-Knopf nur bei erfüllten Bedingungen; Halten 2 s (Maus, Finger, Enter, Controller A), Loslassen setzt zurück;
     Doppelklick schickt nur ein Prepare. Token 30 s abwarten, dann halten: neues Prepare, Rebirth klappt. Effekt (18) über dem
     Menü, HUD zeigt "Rebirth 1 · ×1,5". Welt aufschalten: Toast + Banner (17), im Kampf erst danach.

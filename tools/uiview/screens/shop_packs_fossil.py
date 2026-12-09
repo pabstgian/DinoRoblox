@@ -6,7 +6,10 @@ scrollen: der obere Teil der Liste wird weggelassen.
 """
 from screens import shop_packs
 
-NAME = "shop_packs_fossil"
+# Eier statt Packs 09.12.2026: VERALTET. Den Pack-Reiter gibt es nicht mehr (Shop-Reiter "Eier", MenuController/EggShop.luau),
+# Config/Packs hat die Pack-Texte nicht mehr (packdata.groups bricht ab). Ohne NAME nicht mehr in der Bildschirm-Liste;
+# ein Nachbau des Eier-Reiters fehlt noch (offen).
+OLD_NAME = "shop_packs_fossil"
 TITLE = "Shop – Packs (Fossilien, gescrollt)"
 DEVICES = ("pc", "phone")
 HUD = True

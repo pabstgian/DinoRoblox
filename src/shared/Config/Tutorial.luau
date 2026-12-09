@@ -34,55 +34,68 @@ Tutorial.allowSkip = true
 	    Team    volles Kampf-Team (Config.Battle.teamSize, Standard 3)
 	    Battle  ein Kampf beendet (nicht abgebrochen) oder Kampfbilanz > 0
 	Eine neue id ohne Server-Prüfung zählt nur auf Meldung des Clients (Tutorial.Advance).
+
+	Eier statt Packs 09.12.2026: Dinos gibt es nur noch aus Eiern (kein Gratis-Ziehen am Portal). Draw und Team
+	zeigen auf den Eier-Shop (Lobby-Zone "Shop"), das erste Ei ist `egg` (Trias_1, mit dem Startgeld
+	Eggs.startCoins bezahlbar). Der Battle-Schritt zeigt auf Trainer 1 von Trias (`trainer`, Remote
+	Battle.StartTrainer). Jeder beendete Kampf zählt, auch die 1v1-Suche.
 ]]
 Tutorial.steps = {
 	{
 		id = "Draw",
-		--- Lobby-Zone für den Wegweiser-Pfeil (LobbyController.setGuide) und Portal für den Knopf.
-		zone = "Portal_Trias",
+		--- Lobby-Zone für den Wegweiser-Pfeil (LobbyController.setGuide). Eier statt Packs 09.12.2026: Eier-Shop.
+		zone = "Shop",
+		--- Zeitalter für den Knopf (DrawUIController.open(portal) = Eier-Reiter dieses Zeitalters).
 		portal = "Trias",
+		--- Eier statt Packs 09.12.2026: erstes Ei (Config/Eggs.luau), mit dem Startgeld bezahlbar.
+		egg = "Trias_1",
 		text = {
-			title = "Deine erste Karte",
-			body = "Willkommen! Folge dem gelben Pfeil zum Trias-Portal und zieh deine erste Karte.",
-			guideLabel = "Hier ziehst du deine erste Karte!",
-			action = "Portal öffnen",
-			chip = "Tipp auf «Ziehen» und hol dir deinen ersten Dino!",
+			title = "Dein erstes Ei",
+			body = "Willkommen! Folge dem gelben Pfeil zum Eier-Shop und öffne mit deinen Münzen dein erstes Ei.",
+			guideLabel = "Hier öffnest du dein erstes Ei!",
+			action = "Eier öffnen",
+			chip = "Wähle ein Ei und tipp auf «Öffnen»!",
 		},
 	},
 	{
 		id = "Team",
-		--- Solange zu wenige Dinos da sind, zeigt der Pfeil wieder zum Portal.
-		zone = "Portal_Trias",
+		--- Solange zu wenige Dinos da sind, zeigt der Pfeil wieder zum Eier-Shop (Eier statt Packs 09.12.2026).
+		zone = "Shop",
 		portal = "Trias",
+		egg = "Trias_1",
 		text = {
 			title = "Dein Team",
 			body = "Stell jetzt dein Team aus 3 Dinos zusammen. Die Reihenfolge ist die Reihenfolge im Kampf.",
-			needMoreOne = "Für ein Team brauchst du 3 Dinos. Zieh noch 1 Karte am Trias-Portal.",
-			needMoreMany = "Für ein Team brauchst du 3 Dinos. Zieh noch %d Karten am Trias-Portal.",
+			needMoreOne = "Für ein Team brauchst du 3 Dinos. Öffne noch 1 Ei.",
+			needMoreMany = "Für ein Team brauchst du 3 Dinos. Öffne noch %d Eier.",
 			progress = "%d / %d Dinos",
-			guideLabel = "Hier ziehst du weitere Karten!",
-			actionDraw = "Portal öffnen",
+			guideLabel = "Hier öffnest du weitere Eier!",
+			actionDraw = "Eier öffnen",
 			actionOpen = "Team öffnen",
 			actionSuggest = "Vorschlag übernehmen",
 			suggestDone = "Team gesetzt: deine stärksten Dinos.",
 			suggestFailed = "Das Team konnte nicht gesetzt werden.",
 			suggestTooFew = "Du hast noch zu wenige Dinos für ein Team.",
 			chip = "Wähle 3 Dinos für dein Team.",
-			chipDraw = "Zieh weitere Karten für dein Team.",
+			chipDraw = "Öffne weitere Eier für dein Team.",
 		},
 	},
 	{
 		id = "Battle",
 		zone = "Battle",
+		--- Eier statt Packs 09.12.2026: erster Kampf = Trainer 1 von Trias (Config/Trainers.luau,
+		--- Battle.StartTrainer(age, step); Client: BattleUIController.openTrainer(age)).
+		trainer = { age = "Trias", step = 1 },
 		text = {
 			title = "Dein erster Kampf",
-			body = "Geh zur Kampf-Arena und tipp auf «Gegner suchen». Im Kampf tippst du die leuchtenden Kreise im richtigen Moment.",
+			body = "Geh zur Kampf-Arena und tipp bei «Trainer 1» auf «Kämpfen». Im Kampf tippst du die leuchtenden Kreise im richtigen Moment.",
+			--- Nur, wenn der Spieler stattdessen die 1v1-Suche startet.
 			searching = "Gegner wird gesucht ... Gleich geht es los!",
 			teamMissing = "Dein Team ist nicht vollständig. Setz zuerst 3 Dinos ins Team.",
 			guideLabel = "Hier startest du deinen ersten Kampf!",
 			action = "Kampf öffnen",
 			actionTeam = "Team öffnen",
-			chip = "Tipp auf «Gegner suchen».",
+			chip = "Tipp bei «Trainer 1» auf «Kämpfen».",
 			--- Kurzer Hinweis beim Kampfbeginn (über der Kampf-Ansicht, ohne Knöpfe).
 			battleTip = "Tipp die leuchtenden Kreise im richtigen Moment. Blinkt der Gegner rot: BLOCK drücken!",
 		},
@@ -113,6 +126,8 @@ Tutorial.server = {
 
 --[[
 	Fairer erster Kampf (seit Fehler-Runde C in MatchmakingService angeschlossen):
+	Eier statt Packs 09.12.2026: gilt nur für die 1v1-Suche. Der Trainer-Kampf des Tutorials (Trias Trainer 1) hat
+	sein eigenes, leichtes Bot-Team und Können aus Config/Trainers.luau.
 	TutorialService.getFirstBattleSettings(player) liefert diese Werte, solange der Spieler beim Schritt
 	"Battle" ist und noch keinen Kampf beendet hat (nur der ERSTE Kampf). MatchmakingService: Bot schon nach
 	`botWaitSeconds` statt nach Config.Matchmaking.bot.waitSeconds, Bot-Team-Stärke x `strengthFactor`
@@ -192,7 +207,7 @@ Tutorial.text = {
 	skipNo = "Weiter lernen",
 	skipped = "Tutorial übersprungen. Viel Spass!",
 	doneTitle = "Geschafft!",
-	doneBody = "Du kennst jetzt das Wichtigste: Karten ziehen, Team bauen, kämpfen. Viel Spass beim Sammeln!",
+	doneBody = "Du kennst jetzt das Wichtigste: Eier öffnen, Team bauen, kämpfen. Besiege die Trainer, dann öffnen sich neue Eier!",
 	doneButton = "Los geht's",
 	notAvailable = "Das geht gerade nicht. Versuch es gleich nochmals.",
 }

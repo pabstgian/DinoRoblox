@@ -14,9 +14,11 @@
 	    base      = { RarityOdds },  -- reine Basis-Chancen (Glück 1, ohne jeden Bonus)
 	    current   = { RarityOdds },  -- Chancen mit dem Glück des Spielers jetzt
 	    withPurchase = { luck, rarities = { RarityOdds } }?   -- Chancen MIT dem gekauften Effekt
-	    packs     = { { id, displayName, cardCount, priceCurrency, luckMultiplier, capMultiplier, currency, rarities } }?
-	                 Welle B 08.12.2026: nur die Spezial-Packs gegen Fossilien (die Robux-Angebote mit Effekt "packs"
-	                 und der Saison-Pass geben Fossilien), Chancen mit den Pack-Deckeln (Packs.rarityProbabilities).
+	    packs     = { { id, displayName, cardCount, priceCurrency, luckMultiplier, capMultiplier, currency, rarities,
+	                    age, kind } }?
+	                 Eier statt Packs 09.12.2026: die Eier gegen Fossilien (Fossil-Eier und Spezial-Eier aller Zeitalter;
+	                 die Robux-Angebote mit Effekt "packs" und der Saison-Pass geben Fossilien bzw. Eier). Chancen pro Ei
+	                 mit Packs.eggOdds (gleiche Formel wie DrawService, Pool aus Eggs.luau, effektiv nach dem Rückgriff).
 	    variants  = { VariantOdds }, -- feste Varianten-Chancen pro Karte
 	    lines     = { string }?,     -- Shop-Ausbau 08.12.2026: zusätzliche Textzeilen (z. B. Spielzeit-Dinos)
 	}
@@ -33,7 +35,7 @@ local Rarities = require(ConfigFolder:WaitForChild("Rarities")) :: any
 local Variants = require(ConfigFolder:WaitForChild("Variants")) :: any
 local Luck = require(ConfigFolder:WaitForChild("Luck")) :: any
 local Economy = require(ConfigFolder:WaitForChild("Economy")) :: any
--- Welle B 08.12.2026: Pack-Chancen mit eigenem Deckel (capMultiplier), gleiche Formel wie DrawService
+-- Eier statt Packs 09.12.2026: Ei-Chancen (Packs.eggOdds), gleiche Formel wie DrawService
 local Packs = require(ConfigFolder:WaitForChild("Packs")) :: any
 -- Welle D 08.12.2026: Rebirth-Traits des Spielers (info.traitBonuses) ändern seine echten Chancen mit
 local Traits = require(ConfigFolder:WaitForChild("Traits")) :: any
@@ -123,14 +125,14 @@ function Odds.variantList(multipliers: { [string]: number }?): { RarityOdds }
 	return result
 end
 
---- Chancen pro Pack-Karte (Packs.rarityProbabilities: Glück × Pack-Faktor, Pack-Deckel). nil bei Fehlern.
+--- Chancen pro Ei (Packs.eggOdds: Glück × Ei-Faktor, Ei-Deckel, nur ziehbare Seltenheiten, Rebirth-Traits,
+--- Rückgriff auf den Pool aus Eggs.luau). nil bei Fehlern.
 local function packRarityList(currentLuck: number, pack: any, traitBonuses: any?): { RarityOdds }?
-	local ok, probabilities = pcall(Packs.rarityProbabilities, currentLuck, pack)
+	local ok, probabilities = pcall(Packs.eggOdds, currentLuck, pack, nil, traitBonuses)
 	if not ok or type(probabilities) ~= "table" then
-		warn(`[Monetization] Pack-Chancen konnten nicht berechnet werden: {tostring(probabilities)}`)
+		warn(`[Monetization] Ei-Chancen konnten nicht berechnet werden: {tostring(probabilities)}`)
 		return nil
 	end
-	probabilities = Traits.applyRarityChances(probabilities, traitBonuses)
 	local result: { RarityOdds } = {}
 	for _, rarity in Rarities.list do
 		local p = probabilities[rarity.id]
@@ -147,10 +149,9 @@ local function packRarityList(currentLuck: number, pack: any, traitBonuses: any?
 	return result
 end
 
---- Welle B 08.12.2026: nur Spezial-Packs gegen Fossilien (Robux-Angebote mit Effekt "packs" und der Saison-Pass
---- geben Fossilien; Münzen-Packs kosten nur erspielte Münzen). Pool-Hinweis: Spezial-Packs ziehen aus einer offenen
---- Etappe deiner Wahl; in jeder Etappe sind alle Seltenheiten vorhanden (geliehene Arten), die Chancen gelten also
---- in jeder Etappe gleich.
+--- Eier statt Packs 09.12.2026: nur Eier gegen Fossilien (Fossil-Eier, Spezial-Eier; Robux-Angebote mit Effekt
+--- "packs" und der Saison-Pass geben Fossilien bzw. Eier; Münzen-Eier kosten nur erspielte Münzen). Jedes Ei hat
+--- einen festen Pool, die Chancen gelten pro Ei.
 local function packList(currentLuck: number, traitBonuses: any?): { any }
 	local result = {}
 	for _, pack in Packs.list() do
@@ -164,6 +165,8 @@ local function packList(currentLuck: number, traitBonuses: any?): { any }
 				luckMultiplier = pack.luckMultiplier,
 				capMultiplier = pack.capMultiplier,
 				rarities = packRarityList(currentLuck, pack, traitBonuses),
+				age = pack.age,
+				kind = pack.kind,
 			})
 		end
 	end
@@ -183,7 +186,7 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		base = Odds.rarityList(1),
 		current = Odds.rarityList(currentLuck, nil, traitBonuses),
 		variants = Odds.variantList(Traits.variantMultipliers(traitBonuses)),
-		portalNote = "Die Seltenheits-Chancen gelten in allen Portalen gleich. Varianten-Chancen sind fest und werden von Glück nie verändert.",
+		portalNote = "Jedes Ei hat einen eigenen Glück-Faktor und Pool (Chancen im Eier-Fenster). Varianten-Chancen sind fest und werden von Glück nie verändert.",
 	}
 
 	local function withPurchase(luck: number?)
@@ -234,7 +237,7 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		result.note = `Meteor-Nuke: Du bekommst {info.minutes or 10} Minuten Max-Glück und die Trophäe "{info.trophyName or "Meteor"}". Alle anderen bekommen danach {multiplierText} Glück für {info.afterglowMinutes or 5} Minuten. Dinos werden nur kurz versteinert, niemand verliert etwas. So sähen deine Chancen mit Max-Glück aus:`
 		withPurchase(info.withLuck)
 	elseif effect == "moreDraws" then
-		result.note = "Dieses Angebot ändert die Chancen nicht. Du bekommst mehr oder schnellere Züge mit genau diesen Chancen pro Karte."
+		result.note = "Dieses Angebot ändert die Chancen nicht. Du öffnest Eier zu dritt, schneller oder automatisch, mit genau den Chancen des Eis."
 		result.withPurchase = { luck = currentLuck, rarities = result.current }
 	elseif effect == "companions" then
 		-- Welle A 08.12.2026: Pets geben nur Münzen, kein Glück. Statt companionLuck: Münzen/s je Seltenheit
@@ -252,7 +255,7 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		end
 		result.petCoins = petCoins
 	elseif effect == "packs" then
-		result.note = `Mit {Economy.currency.displayName} kaufst du Spezial-Packs (Etappe frei wählbar). Das sind die Chancen pro Karte in jedem Spezial-Pack mit deinem Glück jetzt:`
+		result.note = `Mit {Economy.currency.displayName} kaufst du Fossil-Eier und Spezial-Eier (je 1 Dino). Das sind die Chancen pro Ei mit deinem Glück jetzt (nur freigeschaltete Eier sind kaufbar):`
 		result.packs = packList(currentLuck, traitBonuses)
 	elseif effect == "playtime" then
 		-- Welle E 08.12.2026: keine Dino-Belohnungen mehr; Zufall nur im Gamepass der Sitzung
@@ -275,7 +278,7 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		result.note = "Neu würfeln: 3 neue Trait-Karten (ohne Traits am Höchstwert). Chance je Seltenheit pro Karte steht unten. Deine Dino-Chancen ändern sich dadurch nicht."
 		result.withPurchase = { luck = currentLuck, rarities = result.current }
 	elseif effect == "seasonPass" then
-		result.note = "Die Premium-Spur enthält Glückstränke und Packs (als Fossilien-Gutschrift). Chancen mit aktivem Glückstrank und pro Pack:"
+		result.note = "Die Premium-Spur enthält Glückstränke und Eier (Fossil-Ei und Spezial-Ei deines höchsten offenen Zeitalters). Chancen mit aktivem Glückstrank und pro Ei:"
 		if type(info.withLuck) == "number" then
 			withPurchase(info.withLuck)
 		else

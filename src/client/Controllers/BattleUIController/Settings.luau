@@ -153,6 +153,19 @@ Settings.icons = {
 	raid = "🦖",
 	team = "⚔️",
 	victory = "🎉",
+	trainer = "🧢", -- Eier statt Packs 09.12.2026: Reiter "Trainer"
+}
+
+---------------------------------------------------------------------------
+-- Reiter "Trainer" (Eier statt Packs 09.12.2026), OFFEN
+---------------------------------------------------------------------------
+Settings.trainer = {
+	--- Höhe einer Kampf-Zeile (Pixel) und Anteil des Knopfs rechts.
+	-- STUDIO-TEST: Team-Vorschau (3 Namen mit Level) auf dem Handy lesbar, Liste scrollt sauber?
+	rowHeight = 84,
+	buttonWidth = 0.3,
+	--- So lange (Sekunden) nach "Kämpfen" keinen zweiten Start senden (der Server prüft selbst).
+	startDebounceSeconds = 2,
 }
 
 ---------------------------------------------------------------------------
@@ -341,6 +354,17 @@ Settings.matchmaking = {
 ---------------------------------------------------------------------------
 Settings.texts = {
 	lobbyTitle = "Kampf",
+	-- Eier statt Packs 09.12.2026: Reiter "Trainer"
+	trainerTab = "Trainer",
+	trainerFight = "Kämpfen",
+	trainerDone = "Besiegt",
+	trainerLocked = "Gesperrt",
+	trainerReward = "Sieg:",
+	trainerInfo = "öffnet neue Eier",
+	trainerBossInfo = "öffnet das nächste Zeitalter",
+	trainerTeamUnknown = "Team noch unbekannt",
+	trainerStarting = "Trainer-Kampf wird gestartet …",
+	trainerAgain = "Weiter",
 	close = "Schliessen",
 	yourTeam = "Dein Team",
 	teamEmpty = "Leer",

@@ -10,12 +10,15 @@
 	  Links Mitte:  Menü-Knöpfe (Kit.iconButton, 2 Spalten): Inventar, Team, Shop, Labor, Lexikon, Rebirth, Optionen
 	                (Einstellungen) und ☰ "Mehr" -> Auswahlfeld mit Saison-Pass, Handel, Bestenlisten, Parks.
 	                2 Spalten statt einer langen Reihe: passt auf das Handy quer und bleibt unter dem Roblox-Chat.
-	  Unten Mitte:  grosse Knöpfe [🎲 Ziehen] [🥊 Kampf]; darüber leuchtet [♻️ Rebirth bereit!] (pulsiert, Glanz am Rand),
-	                nur solange das Spieler-Attribut RebirthReady true ist.
+	  Unten Mitte:  grosse Knöpfe [🥚 Eier] [🥊 Kampf]; darüber leuchtet [♻️ Rebirth bereit!] (pulsiert, Glanz am Rand),
+	                nur solange das Spieler-Attribut RebirthReady true ist; direkt über den Knöpfen der Fortschritt im
+	                Zeitalter ("⚔️ Kreide · Trainer 2/3", Tippen öffnet die Trainer-Liste).
 	  Rechts:       frei für Spielzeit (bis 0.42 der Höhe, PlaytimeController) und Boosts (ab 0.45, BoostHud.luau).
-	  Ziehen -> kleines Auswahlfeld mit den Portalen -> DrawUIController.open(portalId)
+	  Eier   -> Shop, Reiter "packs" (Eier des aktuellen Zeitalters, MenuController/EggShop.luau)
 	  Kampf  -> BattleUIController.open()
-	  Gesperrte Portale (Spieler-Attribut WorldsUnlocked, UI/WorldLock.luau) stehen im Auswahlfeld mit "🔒 X 🍀".
+	  Eier statt Packs 09.12.2026: Früher "🎲 Ziehen" mit Auswahlfeld der Portale (DrawUIController.open) und gesperrten
+	  Welten "🔒 X 🍀". Gratis-Ziehen und Glücks-Schwellen gibt es nicht mehr; der Fortschritt kommt aus den
+	  Spieler-Attributen AgeProgress/Age (UI/WorldLock.luau).
 
 	Alle Zahlen kommen aus State (Server-Schnappschüsse). Das HUD verschwindet im Kampf (Spieler-Attribut "InBattle",
 	das der BattleService setzt). Tastenkürzel am PC siehe SETTINGS.keys (nicht, solange ein Textfeld Fokus hat).
@@ -68,6 +71,9 @@ local SETTINGS = {
 	readyHeight = 52,
 	readyHeightCompact = 44,
 	popupWidth = 240,
+	--- Eier statt Packs 09.12.2026: Fortschritts-Zeile über den grossen Knöpfen (Breite PC / Handy quer).
+	progressWidth = 300,
+	progressWidthCompact = 250,
 	popupButtonHeight = 44,
 	--- Tastenkürzel am PC: Fenster-ID -> Taste.
 	keys = {
@@ -111,7 +117,8 @@ local SIDE_BUTTONS = {
 
 --- Grosse Knöpfe unten Mitte.
 local MAIN_BUTTONS = {
-	{ id = "Draw", text = "Ziehen", icon = "draw", style = "primary", action = "draw" },
+	-- Eier statt Packs 09.12.2026: id bleibt "Draw" (Badge, Name "Bar_Draw"), öffnet aber den Eier-Reiter des Shops
+	{ id = "Draw", text = "Eier", icon = "🥚", style = "primary", action = "eggs" },
 	{ id = "Battle", text = "Kampf", icon = "battle", style = "info", action = "battle" },
 }
 
@@ -312,7 +319,7 @@ function Hud.new(ctx)
 	}
 	local function luckTooltip(): string
 		local lines = {
-			"Dein Glück beim Ziehen. Es erhöht nur die Chance auf seltene Dinos. Alle Faktoren werden multipliziert.",
+			"Dein Glück beim Öffnen von Eiern. Es erhöht nur die Chance auf seltene Dinos. Alle Faktoren werden multipliziert.",
 		}
 		local luck = State.get("luck")
 		if type(luck) ~= "table" then
@@ -608,31 +615,11 @@ function Hud.new(ctx)
 	local function onBarAction(button, anchor)
 		if button.window then
 			ctx.open(button.window)
-		elseif button.action == "draw" then
-			local entries = {}
-			for _, portal in ctx.Config.Portals.list do
-				-- Gesperrte Welt: sichtbar, aber mit Schwelle (das Portal-Fenster zeigt die Sperre ausführlich)
-				local locked = WorldLock.isLocked(portal.id)
-				table.insert(entries, {
-					id = portal.id,
-					text = if locked
-						then `{portal.displayName or portal.id}  {WorldLock.lockedBadge(portal.id)}`
-						else portal.displayName or portal.id,
-					icon = if locked then nil else "draw",
-					style = if locked then "ghost" else "primary",
-				})
+		elseif button.action == "eggs" or button.action == "draw" then
+			-- Eier statt Packs 09.12.2026: Eier-Reiter des Shops im aktuellen Zeitalter (kein Portal-Auswahlfeld mehr)
+			if not ctx.open("Shop", { tab = "packs", age = WorldLock.currentAge() }) then
+				Kit.toast("Der Shop ist gerade nicht verfügbar.", "warning")
 			end
-			if #entries == 1 then
-				ctx.closeAll()
-				ctx.callController("DrawUIController", "open", entries[1].id)
-				return
-			end
-			openPopup("draw", anchor, entries, function(entry)
-				ctx.closeAll()
-				if not ctx.callController("DrawUIController", "open", entry.id) then
-					Kit.toast("Das Zieh-Fenster ist noch nicht verfügbar.", "warning")
-				end
-			end)
 		elseif button.action == "battle" then
 			ctx.closeAll()
 			if not ctx.callController("BattleUIController", "open") then
@@ -739,11 +726,48 @@ function Hud.new(ctx)
 	local stopReadyPulse: (() -> ())? = nil
 	local stopReadyShine: (() -> ())? = nil
 
+	-- Eier statt Packs 09.12.2026: Fortschritt im Zeitalter ("⚔️ Kreide · Trainer 2/3", UI/WorldLock.luau) über den
+	-- grossen Knöpfen. Ersetzt die alte Anzeige von Welt/Etappe und Glücks-Schwellen. Tippen: Trainer-Liste.
+	-- STUDIO-TEST: Lesbar über den Knöpfen, auch mit "Rebirth bereit!" darüber (Handy quer)?
+	local progressButton = Kit.new("TextButton", {
+		Name = "AgeProgress",
+		Size = UDim2.fromOffset(if compact then SETTINGS.progressWidthCompact else SETTINGS.progressWidth, if compact then 26 else 30),
+		LayoutOrder = 2,
+		BackgroundColor3 = Theme.colors.panelDark,
+		BackgroundTransparency = 0.15,
+		AutoButtonColor = false,
+		Text = "",
+		Font = Theme.font.title,
+		TextSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
+		TextColor3 = Theme.colors.text,
+		ZIndex = 2,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
+		textStroke = { color = Theme.colors.outline, thickness = 1.5 },
+		onClick = function()
+			if not ctx.callController("BattleUIController", "openTrainer", WorldLock.currentAge()) then
+				Kit.toast("Die Trainer-Liste ist gerade nicht verfügbar.", "warning")
+			end
+		end,
+	}, bottomArea)
+	Kit.bounce(progressButton)
+	local function refreshProgress()
+		progressButton.Text = `{Theme.emoji("battle")} {WorldLock.progressText()}`
+	end
+	Kit.tooltip(progressButton, function()
+		local age = WorldLock.currentAge()
+		local nextStep = WorldLock.nextFight(age)
+		if nextStep == nil then
+			return `{age}: alle Trainer und der Boss besiegt. Tippen öffnet die Trainer-Liste.`
+		end
+		return `Nächster Kampf: {WorldLock.fightLabel(age, nextStep, true)}. Trainer öffnen neue Eier, der Boss das nächste Zeitalter.`
+	end)
+
 	local bottomBar = Kit.new("Frame", {
 		Name = "BottomBar",
 		Size = UDim2.fromOffset(0, if compact then SETTINGS.mainHeightCompact else SETTINGS.mainHeight),
 		AutomaticSize = Enum.AutomaticSize.X,
-		LayoutOrder = 2,
+		LayoutOrder = 3,
 		ZIndex = 2,
 		list = { dir = "H", gap = SETTINGS.mainGap, va = "Center", ha = "Center" },
 	}, bottomArea)
@@ -882,6 +906,8 @@ function Hud.new(ctx)
 	refreshLuck()
 	refreshRebirth()
 	refreshReady()
+	refreshProgress()
+	WorldLock.onChanged(refreshProgress)
 
 	-- Kampf: HUD weg, Fenster zu
 	if SETTINGS.hideInBattle then

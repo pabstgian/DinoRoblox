@@ -16,7 +16,8 @@
 	Die Wirkung (Zahlen) steht in den jeweiligen Konfig-Modulen bzw. hier unten:
 	  Luck2x / Luck3x   -> Luck.gamepassMultipliers (höchster zählt)
 	  InventorySlots    -> Draw.inventory.gamepassExtraSlots
-	  TripleOpen/AutoOpen/FastOpen -> Draw.luau
+	  TripleOpen/AutoOpen/FastOpen -> Draw.luau, Packs.luau (Eier statt Packs 09.12.2026: 3 Eier pro Kauf,
+	                       Auto-Kauf eines Eis, kürzerer Kauf-Abstand)
 	  CompanionSlotsN   -> Companions.tiers (Pet-Plätze; Pets geben Münzen, Economy.coins.petIncome)
 	  DoubleFossils / DoubleXp / PlaytimeDouble / RebirthDiscount -> Monetization.passEffects
 	  Glückstränke      -> grant.potionId (Faktor: Luck.potionTiers), grant.seconds
@@ -125,7 +126,7 @@ local gamepasses: { GamepassDef } = {
 		key = "TripleOpen",
 		id = 0,
 		displayName = "Triple Open",
-		description = "Ziehe 3 Karten pro Zug.",
+		description = "Öffne 3 Eier auf einmal (3 × Preis).",
 		priceRobux = 399,
 		tab = "passes",
 		order = 20,
@@ -133,8 +134,8 @@ local gamepasses: { GamepassDef } = {
 	{
 		key = "AutoOpen",
 		id = 0,
-		displayName = "Auto-Ziehen",
-		description = "Zieht automatisch weiter, auch wenn du nichts tust.",
+		displayName = "Auto Open",
+		description = "Kauft dasselbe Ei automatisch immer wieder, bis Geld oder Platz fehlen.",
 		priceRobux = 299,
 		tab = "passes",
 		order = 22,
@@ -142,8 +143,8 @@ local gamepasses: { GamepassDef } = {
 	{
 		key = "FastOpen",
 		id = 0,
-		displayName = "Schnell ziehen",
-		description = "Ziehe jede Sekunde statt alle 3 Sekunden.",
+		displayName = "Fast Open",
+		description = "Kürzere Wartezeit zwischen zwei Ei-Käufen.",
 		priceRobux = 249,
 		tab = "passes",
 		order = 21,
@@ -474,11 +475,11 @@ Monetization.oddsConfirmWindowSeconds = 600
 ---   maxLuck        Chancen jetzt und mit Max-Glück (Deckel + ×2)
 ---   serverLuck     Chancen jetzt und mit Server-Glück (gilt für alle im Server)
 ---   meteorNuke     Chancen jetzt und mit Max-Glück (Käufer), Hinweis auf ×2 für alle anderen
----   moreDraws      gleiche Chancen, nur mehr bzw. schnellere Züge
+---   moreDraws      gleiche Chancen, nur mehr, schnellere bzw. automatische Ei-Käufe
 ---   companions     gleiche Chancen; Pets (Pet-Plätze) geben seit Welle A 08.12.2026 nur Münzen, kein Glück
----   packs          Chancen aller Packs (Zweitwährung kauft Packs mit Zufallsinhalt)
+---   packs          Chancen der Eier gegen Fossilien (Zweitwährung kauft Eier mit Zufallsinhalt)
 ---   playtime       Spielzeit-Belohnungen ×2: Zufalls-Dinos fester Seltenheit (Arten gleich verteilt)
----   seasonPass     Pack-Chancen und Chancen mit Glückstrank (Premium-Belohnungen)
+---   seasonPass     Ei-Chancen und Chancen mit Glückstrank (Premium-Belohnungen)
 Monetization.oddsEffects = {
 	Luck2x = "luckGamepass",
 	Luck3x = "luckGamepass",
@@ -643,13 +644,13 @@ Monetization.texts = {
 -- Shop-Ausbau 08.12.2026: Anzeige (Client). DisplayOrder-Regel: docs/SCHNITTSTELLEN.md.
 ---------------------------------------------------------------------------
 Monetization.ui = {
-	--- Reiter im Shop (Reihenfolge). "packs" = Packs gegen Fossilien (kein Robux).
+	--- Reiter im Shop (Reihenfolge). "packs" = Eier (Münzen und Fossilien, kein Robux; ID bleibt "packs").
 	tabs = {
 		{ id = "passes", text = "Gamepässe" },
 		{ id = "boosts", text = "Tränke & Boosts" },
 		{ id = "currency", text = "Fossilien" },
 		{ id = "server", text = "Server" },
-		{ id = "packs", text = "Packs" },
+		{ id = "packs", text = "Eier" },
 	},
 	--- Alte Reiter-IDs (andere Fenster öffnen den Shop noch so) -> neuer Reiter.
 	tabAliases = { slots = "passes", luck = "boosts" },

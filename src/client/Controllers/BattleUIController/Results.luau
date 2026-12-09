@@ -10,6 +10,8 @@
 	Aussehen (Roblox-Stil): Fenster springt auf, grosses "SIEG!" / "NIEDERLAGE" mit dickem Text-Rand ragt oben
 	aus dem Fenster, Belohnungen als Kacheln (Icon, grosse Zahl zählt hoch, ein Wort), Kampfwerte als kleine
 	Chips (Icon + Zahl), Knöpfe im Kit-Stil, bei Sieg Konfetti.
+	Eier statt Packs 09.12.2026: mode "Trainer" (oder Feld trainerId) = Trainer-Kampf. Der Knopf heisst dann "Weiter"
+	und öffnet die Kampf-Lobby auf dem Reiter "Trainer" (kein Matchmaking).
 	Knöpfe: Nochmal (gleicher Modus, nicht beim Freundeskampf), Kampf-Lobby, Schliessen.
 ]]
 
@@ -173,7 +175,9 @@ function Results:show(result: any)
 	if type(result) ~= "table" then
 		return
 	end
-	local modeKey = Config.Battle.resolveMode(result.mode) or "Ranked1v1"
+	-- Eier statt Packs 09.12.2026: Trainer-Kampf (mode "Trainer", evtl. nicht in Config.Battle.modes)
+	local isTrainer = result.mode == "Trainer" or type(result.trainerId) == "string"
+	local modeKey = if isTrainer then "Trainer" else (Config.Battle.resolveMode(result.mode) or "Ranked1v1")
 	local aborted = result.reason == Events.EndReason.Aborted or (result.winnerSide or 0) == 0
 	local won = result.won == true
 	local titleColor = if aborted then C.textDim elseif won then C.accent else C.bad
@@ -385,7 +389,7 @@ function Results:show(result: any)
 	local canAgain = modeKey ~= "Friendly"
 	local count = if canAgain then 3 else 2
 	if canAgain then
-		Util.button(T.again, {
+		Util.button(if modeKey == "Trainer" then T.trainerAgain else T.again, {
 			BackgroundColor3 = C.buttonGood,
 			Size = UDim2.new(1 / count, -6, 1, 0),
 			LayoutOrder = 1,

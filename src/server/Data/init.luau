@@ -59,7 +59,8 @@ Data.ProfileReleasing = Sessions.ProfileReleasing
 --- Fire(player, what): das Profil wurde geändert. `what` nennt den Bereich: "dinos", "currency",
 --- "team", "companions", "park", "lexicon", "battle", "seasonPass", "potions", "receipt",
 --- "settings", "tutorial", "stats", "trophies", "inventory", "trade", "update",
---- "rebirth", "worlds" (Rebirth/Welten 07.12.2026), "coins", "unlocks" (Münzen-Wirtschaft 08.12.2026).
+--- "rebirth", "worlds" (Rebirth/Welten 07.12.2026), "coins", "unlocks" (Münzen-Wirtschaft 08.12.2026),
+--- "ages" (Eier statt Packs 09.12.2026: profile.ageProgress, auch nach dem Rebirth).
 Data.ProfileChanged = Sessions.ProfileChanged
 --- Münzen-Wirtschaft 08.12.2026. Fire(player, newBalance, delta, reason): die Münzen haben sich geändert
 --- (delta < 0 = ausgegeben; Rebirth: auf 0). InventoryService schickt daraufhin `Inventory.Coins` an den Client.
@@ -786,7 +787,7 @@ function Data.rebirth(player: Player, spec: RebirthSpec): (boolean, string?, Reb
 	if not ok then
 		return false, err, nil
 	end
-	for _, what in { "dinos", "team", "companions", "park", "battle", "currency", "coins", "rebirth", "worlds", "stats", "trophies" } do
+	for _, what in { "dinos", "team", "companions", "park", "battle", "currency", "coins", "rebirth", "worlds", "ages", "stats", "trophies" } do
 		Sessions.touch(session, what)
 	end
 	-- Münzen-Wirtschaft 08.12.2026: Münzen sind jetzt 0
@@ -874,6 +875,19 @@ end
 --- Schaltet Welten frei (IDs aus Config/Worlds.luau, vom Aufrufer geprüft). Rückgabe: (neu, Fehlercode).
 function Data.unlockWorlds(player: Player, ids: { string }): (boolean, string?)
 	return mutate(player, "worlds", ProfileOps.unlockWorlds, ids)
+end
+
+--- Eier statt Packs 09.12.2026: Trainer-/Boss-Sieg im Zeitalter `age` speichern (profile.ageProgress[age] = step,
+--- nur wenn step der nächste Kampf ist; offen/bekannt prüft AgeService). Rückgabe: (true) oder (false, Code:
+--- "notLoaded", "invalidArgument", "stale", "limitReached"). ProfileChanged mit what = "ages". Wartet nie.
+function Data.recordAgeFight(player: Player, age: string, step: number): (boolean, string?)
+	return mutate(player, "ages", ProfileOps.recordAgeFight, age, step)
+end
+
+--- Eier statt Packs 09.12.2026: Fortschritt aller Zeitalter leeren (der Rebirth macht das selbst in Data.rebirth).
+--- Rückgabe: (true) bei Änderung, (false, nil) wenn schon leer, (false, "notLoaded"). Wartet nie.
+function Data.resetAgeProgress(player: Player): (boolean, string?)
+	return mutate(player, "ages", ProfileOps.resetAgeProgress)
 end
 
 ---------------------------------------------------------------------------

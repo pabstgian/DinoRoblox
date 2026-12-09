@@ -1,51 +1,58 @@
 --!strict
 --[[
-	DrawService (Agent 15) – Karten ziehen, Glück, Auto Open, Packs, Server-Ansagen.
+	DrawService (Agent 15; Neubau "Eier statt Packs" 09.12.2026) – Eier kaufen und öffnen, Glück, Auto Open,
+	Chancen-Anzeige, Server-Ansagen.
 
-	Der SERVER entscheidet alles: Cooldown, Seltenheit, Dino, Variante, Glück, Preis.
-	Der Client schickt nur Wünsche ("ziehe im Kreide-Portal") und zeigt Ergebnisse an.
+	Der SERVER entscheidet alles: Preis, Freischaltung, Kauf-Abstand, Seltenheit, Dino, Variante, Glück.
+	Der Client schickt nur Wünsche ("kaufe Ei Kreide_3") und zeigt Ergebnisse an.
 
-	Ablauf eines Zugs (performDraw):
-	  1. Eingaben prüfen (Portal, Profil geladen).
+	Eier statt Packs 09.12.2026 (Entscheide des Nutzers, Brief "Eier-Spiellogik"):
+	- Die 10 Packs und das Gratis-Ziehen am Portal sind entfallen. Es gibt 28 Eier (Config/Eggs.luau, Quelle der
+	  Wahrheit; Adapter und Chancen-Formel in Config/Packs.luau). 1 Ei = 1 Dino. Alle Eier kosten (Münzen oder
+	  Fossilien). Draw.RequestDraw bleibt als Remote bestehen, lehnt aber immer ab (Code "noFreeDraw").
+	- Kauf Draw.BuyPack(eggId, count?): count 1 oder 3 (Triple Open, nur mit Gamepass), Preis × count mit
+	  Trait-Rabatt, Platz für ALLE Eier, Kauf-Abstand Packs.purchaseCooldown (Fast Open kürzer). Unteilbar über
+	  Data.exchange (spendCoins bzw. spend).
+	- Freischaltung je Durchgang: Eggs.isUnlockedIn(profile.ageProgress, eggId) (Profilfeld von AgeService/Agent C;
+	  fehlt es, ist nur Trias_1 offen). Geprüft vor dem Warten UND im unteilbaren Teil (Rebirth dazwischen).
+	- Auto Open = Auto-Kauf DIESES Eis (Draw.SetAutoOpen(true, eggId)); mit Triple Open 3 auf einmal (weniger, wenn
+	  Geld oder Platz nur für 1–2 reichen). Stoppt mit Hinweis bei Geldmangel, vollem Inventar, gesperrtem Ei.
+	- Jedes geöffnete Ei zählt als Glücks-Zug (Data.addLuckDraws +1 je Ei, Luck.luckPerDraw) und stats.packsOpened
+	  +1 je Ei (Bestenliste); stats.totalDraws zählt die Dinos. Geschenkte Eier (grantPack) zählen genauso.
+	- Würfeln (Packs.eggOdds, gleiche Formel wie die Anzeige): Seltenheit mit Glück × egg.luckMultiplier, Deckel ×
+	  egg.capMultiplier, nur ziehbare Seltenheiten (Uncommon nie, Secret nur im Spezial-Ei), Rebirth-Traits; fehlt
+	  die Seltenheit im Ei: nächste darunter, sonst darüber. Dino gleich verteilt aus dem Pool dieser Seltenheit.
+	  Variante: eigener Wurf, feste Chancen × Rebirth-Traits × egg.variantMultipliers (Spezial-Ei), KEIN Glück.
+	  Zufall: Random.new() auf dem Server.
+	- Pools je Ei zur Laufzeit aus Eggs.list (Seltenheit der Art aus Shared.Data, GameData.getRarity), gefiltert
+	  nach Config/Limited.luau (Zeiträume, Zusatz-Eier `eggs`).
+	Die Etappen-/Portal-Zieh-Logik (Worlds-Etappen, resolvePortal, Portal-Pools, Stufen-Pools) ist entfernt.
+
+	Ablauf eines Kaufs (performEggOpen):
+	  1. Eingaben prüfen (Ei, Profil geladen, Ei offen).
 	  2. Gamepässe und Begleiter-Glück holen (darf warten).
-	  3. AB HIER OHNE WARTEN (unteilbar): Cooldown, freie Plätze, Glück, Würfeln,
-	     Data.addDinos, Cooldown weiterschalten. Zwei Anfragen können sich nicht überholen.
-	  4. Ergebnis an den Client, Ansage, bei Episch und seltener sofort speichern.
+	  3. AB HIER OHNE WARTEN (unteilbar): Ei offen, Kauf-Abstand, Preis, freie Plätze, Glück, Würfeln,
+	     Data.exchange, Kauf-Abstand weiterschalten, Zähler. Zwei Anfragen können sich nicht überholen.
+	  4. Ergebnis an den Client (Draw.Result), Ansage, bei Episch und seltener bzw. nach Ausgaben sofort speichern.
 
-	Würfeln: Seltenheit (mit Glück) -> Dino aus dem Portal-Pool dieser Seltenheit ->
-	Variante (unabhängig, feste Chancen, KEIN Glück). Zufall: Random.new() auf dem Server.
-
-	Öffentliche Funktionen (Vertrag docs/SCHNITTSTELLEN.md):
+	Öffentliche Funktionen (Vertrag docs/SCHNITTSTELLEN.md, docs/systeme/Draw.md):
 	  DrawService.getTotalLuck(player): number
 	  DrawService.getLuckBreakdown(player): { ... }
-	Zusätzlich:
-	  DrawService.getOdds(player, portalId)        Chancen-Tabelle (wie Remote GetOdds)
-	  DrawService.grantPack(player, packId, portalId?) Gratis-Pack (z. B. Saison-Pass), wartet
-	  DrawService.setEventActive(eventId, active)  Event-Glück an/aus (Luck.eventMultipliers)
+	  DrawService.getLuckInputs(player)             Eingaben für Luck.compute (MonetizationService), kann warten
+	  DrawService.getOdds(player, eggId)            EggView eines Eis (wie Remote GetOdds), kann warten
+	  DrawService.getPacks(player)                  Eier-Liste (wie Remote GetPacks), kann warten
+	  DrawService.grantPack(player, packId, portalId?, count?)  Gratis-Ei(er) (Saison-Pass), wartet evtl. kurz.
+	                                                packId = Ei-Id oder alte Pack-ID (SmallPack/BigPack/MegaPack ->
+	                                                Eggs.fromLegacyPack; portalId = Zeitalter, falls offen)
+	  DrawService.isEggUnlocked(player, eggId)      Ei in diesem Durchgang offen? Wartet nie.
+	  DrawService.isPortalUnlocked(player, id)      Ei-Id oder Zeitalter offen? (alter Name, wartet nie)
+	  DrawService.isDrawing(player)                 Kauf/Auto Open läuft gerade (RebirthService sperrt dann)
+	  DrawService.refreshPlayer(player)             Glück + Zieh-Zustand neu schicken
+	  DrawService.setEventActive(eventId, active)   Event-Glück an/aus (Luck.eventMultipliers)
 	  DrawService.stopAutoOpen(player), DrawService.isAutoOpenRunning(player)
 	  DrawService.getDinoName(dinoId)
-	  DrawService.refreshPlayer(player)            Glück + Zieh-Zustand neu schicken (fast-paced 07.12.2026)
-	  DrawService.isPortalUnlocked(player, portalId) Welt offen? (Rebirth/Welten 07.12.2026, Config/Worlds.luau)
-	  DrawService.isDrawing(player)                Zug/Pack/Auto Open läuft gerade (RebirthService sperrt dann)
-	Rebirth/Welten 07.12.2026: Ziehen, Auto Open und Packs nur an offenen Portalen (Code "portalLocked"),
-	Prüfung vor dem Warten UND im unteilbaren Teil (ein Rebirth dazwischen setzt die Welten zurück).
-	mega fast-paced 08.12.2026: Etappen. Jede Welt hat 3 Etappen mit eigenem Pool (Config/Worlds.luau stages,
-	Heim-Arten + geliehene). portalId darf eine Etappen-ID ("Jura_2") ODER eine Welt-ID sein; eine Welt-ID zieht
-	in der höchsten offenen Etappe dieser Welt (resolvePortal). Jeder Zug am Portal (manuell und Auto Open, nicht
-	Packs) zählt als Glücks-Zug (Data.addLuckDraws, +1 pro Zug; Luck.luckPerDraw). Result trägt portal (Welt),
-	stage und stageName. Chancen-Anzeige markiert Seltenheiten am Deckel (capped, "1 zu N (Höchstwert)").
-	fast-paced 07.12.2026: Gratis-Zeit-Boosts (PlaytimeService) wirken wie die Gamepässe "Luck2x"/"FastOpen"
-	(hasPassOrBoost), ohne zu stapeln. Doku: docs/systeme/PlaytimeRewards.md.
-	Shop-Ausbau 08.12.2026: Glück stapelt multiplikativ (Luck.compute, Reihenfolge Luck.stacking.order).
-	Der Gratis-Boost "2× Glück" ist dort ein EIGENER Faktor (stapelt mit dem Glück-Pass). Neu:
-	  DrawService.getLuckInputs(player)            Eingaben für Luck.compute (für die Chancen vor dem Kauf), kann warten
-	Glück-Pässe 2×/3× (höchster zählt), Trank-Stufen ×2/×5/×10 (höchste zählt), Max-Glück, Server-Glück
-	(MonetizationService.getServerLuck). Aufschlüsselung mit activeBoosts für die HUD-Leiste.
-	Welle B 08.12.2026 (10 Packs, Config/Packs.luau, Economy.packs): 7 Münzen-Packs (Stufe 1–7, fester Pool der Stufe
-	= Etappen bis maxStage, keine Portalwahl, Etappen-Sperre nur mit Packs.requireStageUnlocked) und 3 Spezial-Packs
-	gegen Fossilien (Etappe wählbar). Pack-Karten: Packs.rarityProbabilities (Glück × luckMultiplier, Deckel ×
-	capMultiplier). Kauf unteilbar über Data.exchange (spendCoins bzw. spend). stats.packsOpened +1 pro Pack.
-	Neu: Remote Draw.GetPacks (Function) mit der Shop-Liste (docs/systeme/Draw.md 6).
+	Glück (unverändert seit Shop-Ausbau 08.12.2026): Faktoren multiplikativ (Luck.compute, Luck.stacking.order),
+	Gratis-Zeit-Boosts (PlaytimeService) wirken wie die Gamepässe "Luck2x"/"FastOpen"/"AutoOpen" (hasPassOrBoost).
 
 	Remotes und Felder: docs/systeme/Draw.md.
 ]]
@@ -57,12 +64,12 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ConfigModule = Shared:WaitForChild("Config")
 local Config: any = require(ConfigModule :: ModuleScript)
+-- Eier statt Packs 09.12.2026: Eier (Quelle der Wahrheit) und Adapter mit der Chancen-Formel
+local Eggs: any = require(ConfigModule:WaitForChild("Eggs") :: ModuleScript)
 local Packs: any = require(ConfigModule:WaitForChild("Packs") :: ModuleScript)
 -- Zeitlich limitierte Dinos (Haken, Fehler-Runde B 07.12.2026). Liste ist leer = keine Wirkung.
 local Limited: any = require(ConfigModule:WaitForChild("Limited") :: ModuleScript)
--- Rebirth/Welten 07.12.2026: nur freigeschaltete Portale (profile.worlds.unlocked, Config/Worlds.luau).
-local Worlds: any = require(ConfigModule:WaitForChild("Worlds") :: ModuleScript)
--- Welle D 08.12.2026: Rebirth-Traits (Seltenheit/Varianten relativ, Pack-Rabatt), direkt laden.
+-- Welle D 08.12.2026: Rebirth-Traits (Seltenheit/Varianten relativ, Ei-Rabatt), direkt laden.
 local Traits: any = require(ConfigModule:WaitForChild("Traits") :: ModuleScript)
 -- fast-paced 07.12.2026: Zeit-Boosts aus den Spielzeit-Belohnungen (Config/PlaytimeRewards.luau, Trank-Eintrag
 -- boostPotionPrefix .. Gamepass-Schlüssel). Fehlt die Datei, gibt es keine Boosts.
@@ -87,11 +94,9 @@ local Luck = Config.Luck
 local MonetizationConfig = Config.Monetization -- Shop-Ausbau 08.12.2026: Texte der aktiven Boosts
 local Rarities = Config.Rarities
 local Variants = Config.Variants
-local Portals = Config.Portals
 local Draw = Config.Draw
 local Dinos = Config.Dinos
 local Hybrids = Config.Hybrids
-local Economy = Config.Economy
 
 local SYSTEM = "Draw"
 
@@ -102,30 +107,28 @@ local DrawService = {}
 ---------------------------------------------------------------------------
 
 type PlayerState = {
-	--- os.clock()-Zeit, ab der der nächste Zug erlaubt ist (minus Toleranz).
-	nextDrawAt: number,
-	--- os.clock()-Zeit, ab der der nächste Pack-Kauf erlaubt ist.
+	--- os.clock()-Zeit, ab der der nächste Ei-Kauf erlaubt ist (minus Packs.cooldownToleranceSeconds).
 	nextPackAt: number,
 	autoEnabled: boolean,
-	autoPortal: string?,
+	--- Eier statt Packs 09.12.2026: Ei, das Auto Open kauft.
+	autoEgg: string?,
 	--- Wird bei jedem Start/Stopp von Auto Open erhöht; alte Schleifen beenden sich daran.
 	autoToken: number,
 	lastLuckSignature: string?,
 	luckSending: boolean,
 	--- fast-paced 07.12.2026: zuletzt geschickter Boost-Zustand (State-Nachricht), Ablauf erkennen.
 	lastBoostSignature: string?,
-	--- Rebirth 07.12.2026: os.clock() des letzten Zugs/Packs (DrawService.isDrawing).
+	--- Rebirth 07.12.2026: os.clock() des letzten Kaufs (DrawService.isDrawing).
 	lastDrawActivity: number,
 }
 
 local states: { [Player]: PlayerState } = {}
 local passCache: { [Player]: { [string]: { value: boolean, at: number } } } = {}
 local activeEvents: { [string]: boolean } = {}
---- pools[portalId][rarityId] = { dinoId, ... }
-local pools: { [string]: { [string]: { string } } } = {}
---- Welle B 08.12.2026: Stufen-Pools der Münzen-Packs, packPools[packId][rarityId] = { dinoId, ... }.
---- Bewusst getrennt von `pools`: eine Pack-ID darf nie als Portal für Gratis-Züge gelten (resolvePortal).
-local packPools: { [string]: { [string]: { string } } } = {}
+--- Eier statt Packs 09.12.2026: eggPools[eggId][rarityId] = { dinoId, ... } (nach Limited gefiltert).
+local eggPools: { [string]: { [string]: { string } } } = {}
+--- Arten je Ei in Ei-Reihenfolge (langweilig -> krass, dann limitierte Zusatz-Arten), für die Anzeige.
+local eggPoolOrder: { [string]: { string } } = {}
 local remotes: { [string]: any } = {}
 
 local rng = Random.new()
@@ -185,8 +188,13 @@ function DrawService.getDinoName(dinoId: string): string
 	return dinoId
 end
 
---- Welle B 08.12.2026: Welt (Portal-ID) einer Art für die Anzeige, nil für Unbekannte und Hybride.
+--- Zeitalter einer Art für die Anzeige (Kartenrücken): Heim-Ei (Eggs.ageOf), sonst Config/Dinos portal.
+--- nil für Unbekannte und Hybride.
 local function cardWorld(dinoId: string): string?
+	local age = Eggs.ageOf(dinoId)
+	if age ~= nil then
+		return age
+	end
 	local def = Dinos.get(dinoId)
 	return if def then def.portal else nil
 end
@@ -203,44 +211,72 @@ local function notify(player: Player, code: string, values: { [string]: any }?)
 	})
 end
 
+--- Kopie einer Tabelle mit allen Untertabellen (Remote-Antworten: keine geteilten Verweise).
+local function deepCopy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local result = {}
+	for key, item in value do
+		result[key] = deepCopy(item)
+	end
+	return result
+end
+
 ---------------------------------------------------------------------------
--- Welten-Sperre (Rebirth/Welten 07.12.2026, Config/Worlds.luau)
+-- Freischaltung (Eier statt Packs 09.12.2026: Trainer/Boss je Zeitalter, profile.ageProgress)
 ---------------------------------------------------------------------------
 
---- So lange nach einem Zug/Pack gilt der Spieler als "zieht gerade" (Rebirth wird abgelehnt).
+--- So lange nach einem Kauf gilt der Spieler als "zieht gerade" (Rebirth wird abgelehnt).
 local DRAW_BUSY_SECONDS = 2
 
---- true, wenn das Portal für diesen Spieler offen ist. Wartet nie. Ohne geladenes Profil: false.
+--- Fortschritt des Durchgangs aus dem Profil (Agent C, profile.ageProgress). nil = fehlt (nur Trias_1 offen).
+local function progressOf(profile: any): { [string]: number }?
+	if type(profile) ~= "table" then
+		return nil
+	end
+	local progress = profile.ageProgress
+	return if type(progress) == "table" then progress else nil
+end
+
+--- true, wenn das Ei für diesen Spieler in diesem Durchgang offen ist. Wartet nie. Ohne Profil: false.
+function DrawService.isEggUnlocked(player: Player, eggId: string): boolean
+	local profile = PlayerData.getProfile(player)
+	if profile == nil or type(eggId) ~= "string" then
+		return false
+	end
+	return Eggs.isUnlockedIn(progressOf(profile), eggId)
+end
+
+--- Alter Name (Rebirth/Welten 07.12.2026), bleibt für andere Dienste: Ei-Id -> Ei offen?, Zeitalter-Id ->
+--- Zeitalter offen? Sonst false. Wartet nie.
 function DrawService.isPortalUnlocked(player: Player, portalId: string): boolean
+	if type(portalId) ~= "string" then
+		return false
+	end
 	local profile = PlayerData.getProfile(player)
 	if profile == nil then
 		return false
 	end
-	return Worlds.isUnlockedInProfile(profile, portalId)
-end
-
---- Anzeigename eines Portals oder einer Etappe ("Jura II").
-local function portalLabel(portalId: string): string
-	if Worlds.isStage(portalId) then
-		return Worlds.stageName(portalId)
+	local progress = progressOf(profile)
+	if Eggs.get(portalId) ~= nil then
+		return Eggs.isUnlockedIn(progress, portalId)
 	end
-	local def = Portals.get(portalId)
-	return if def then def.displayName else portalId
+	if Eggs.ageIndex(portalId) ~= nil then
+		return Eggs.isAgeOpen(progress, portalId)
+	end
+	return false
 end
 
---- Rebirth-Zahl des Spielers (Schwellen skalieren damit, mega fast-paced 08.12.2026).
-local function rebirthsOf(player: Player?): number
+--- Werte für die Meldung "eggLocked" ({egg}, {hint}).
+local function lockedValues(player: Player?, egg: any): { [string]: any }
 	local profile = if player then PlayerData.getProfile(player) else nil
-	local record = if type(profile) == "table" then profile.rebirth else nil
-	return if type(record) == "table" then math.max(math.floor(tonumber(record.count) or 0), 0) else 0
-end
-
---- Werte für die Meldung "portalLocked" ({portal}, {luck}). Schwelle mit der Rebirth-Zahl des Spielers.
-local function lockedValues(portalId: string, player: Player?): { [string]: any }
 	return {
-		portal = portalLabel(portalId),
-		luck = Luck.formatInteger(Worlds.getThreshold(portalId, rebirthsOf(player))),
-		portalId = portalId,
+		egg = egg.displayName,
+		eggId = egg.id,
+		age = egg.age,
+		unlockStep = egg.unlockStep,
+		hint = Packs.lockedText(egg.id, progressOf(profile)) or "",
 	}
 end
 
@@ -251,7 +287,7 @@ local function markDrawActivity(player: Player)
 	end
 end
 
---- true, solange ein Zug, ein Pack oder Auto Open läuft (für RebirthService). Wartet nie.
+--- true, solange ein Kauf oder Auto Open läuft (für RebirthService). Wartet nie.
 function DrawService.isDrawing(player: Player): boolean
 	local state = states[player]
 	if state == nil then
@@ -261,209 +297,95 @@ function DrawService.isDrawing(player: Player): boolean
 end
 
 ---------------------------------------------------------------------------
--- Kartenpools pro Portal und Seltenheit
+-- Pools je Ei und Seltenheit (Eier statt Packs 09.12.2026)
 ---------------------------------------------------------------------------
 
 local limitedSignature = ""
 
---- Baut die Pools aller Portale. Zeitlich limitierte Dinos (Config/Limited.luau) nur, solange ihr
---- Zeitraum läuft (Serverzeit os.time(), UTC).
-local function buildPools()
-	local now = os.time()
-	limitedSignature = Limited.signature(now)
-	for _, portal in Portals.list do
-		local byRarity: { [string]: { string } } = {}
-		for _, rarityId in Rarities.ids do
-			byRarity[rarityId] = {}
-		end
-		local seen: { [string]: boolean } = {}
-
-		local function add(id: string)
-			if seen[id] then
-				return
-			end
-			local rarity = GameData.getRarity(id)
-			if rarity == nil or byRarity[rarity] == nil then
-				warn(`[DrawService] Dino '{id}' (Portal {portal.id}) hat keine gültige Seltenheit – nicht im Pool.`)
-				return
-			end
-			seen[id] = true
-			table.insert(byRarity[rarity], id)
-		end
-
-		for _, id in portal.dinoIds do
-			if Limited.isAvailable(id, now) then
-				add(id)
-			end
-		end
-		-- Limitierte Dinos, die in ihrem Zeitraum zusätzlich in diesem Portal liegen
-		for id in Limited.dinos do
-			for _, extraPortal in Limited.extraPortals(id, now) do
-				if extraPortal == portal.id then
-					add(id)
-				end
-			end
-		end
-		-- Fehler-Runde C (docs/ABGLEICH.md V4): Fantasy-Dinos (Portals.fantasyDinoIds, Data.getFantasyPool)
-		-- entfernt. Mythisch und Secret sind echte Dinos aus dinoIds.
-
-		for rarityId, list in byRarity do
-			table.sort(list)
-			if #list == 0 then
-				warn(`[DrawService] Portal {portal.id} hat keine Dinos der Seltenheit {rarityId} – Zug fällt auf die nächsthäufigere Seltenheit zurück.`)
-			end
-		end
-		pools[portal.id] = byRarity
+--- Zusatz-Eier eines limitierten Dinos (Limited.extraEggs, nur im Zeitraum). Fehlt die Funktion: keine.
+local function limitedExtraEggs(dinoId: string, now: number): { string }
+	if type(Limited.extraEggs) ~= "function" then
+		return {}
 	end
-
-	-- mega fast-paced 08.12.2026: ein Pool pro Etappe (Heim-Arten + geliehene). Limitierte Dinos mit
-	-- Zusatz-Portal = Welt liegen in allen drei Etappen dieser Welt (oder nur in der genannten Etappe).
-	for _, stage in Worlds.stages do
-		local byRarity: { [string]: { string } } = {}
-		for _, rarityId in Rarities.ids do
-			byRarity[rarityId] = {}
-		end
-		local seen: { [string]: boolean } = {}
-		local function add(id: string)
-			if seen[id] then
-				return
-			end
-			local rarity = GameData.getRarity(id)
-			if rarity == nil or byRarity[rarity] == nil then
-				warn(`[DrawService] Dino '{id}' (Etappe {stage.id}) hat keine gültige Seltenheit – nicht im Pool.`)
-				return
-			end
-			seen[id] = true
-			table.insert(byRarity[rarity], id)
-		end
-		for _, id in Worlds.getPool(stage.id) do
-			if Limited.isAvailable(id, now) then
-				add(id)
-			end
-		end
-		for id in Limited.dinos do
-			for _, extraPortal in Limited.extraPortals(id, now) do
-				if extraPortal == stage.world or extraPortal == stage.id then
-					add(id)
-				end
-			end
-		end
-		for rarityId, list in byRarity do
-			table.sort(list)
-			if #list == 0 then
-				warn(`[DrawService] Etappe {stage.id} hat keine Dinos der Seltenheit {rarityId} – Zug fällt auf die nächsthäufigere Seltenheit zurück.`)
-			end
-		end
-		pools[stage.id] = byRarity
-	end
-
-	-- Welle B 08.12.2026: Stufen-Pools der Münzen-Packs = Vereinigung der Etappen-Pools bis maxStage (schon
-	-- nach Limited gefiltert). Limitierte Dinos mit Zusatz-Portal kommen über die Etappen-Pools mit.
-	table.clear(packPools)
-	for _, pack in Packs.list() do
-		if Packs.isValid(pack) and Packs.hasTierPool(pack) then
-			local byRarity: { [string]: { string } } = {}
-			for _, rarityId in Rarities.ids do
-				byRarity[rarityId] = {}
-			end
-			local seen: { [string]: boolean } = {}
-			for _, stageId in Packs.getPoolStages(pack) do
-				local stagePool = pools[stageId]
-				if stagePool then
-					for rarityId, list in stagePool do
-						local target = byRarity[rarityId]
-						if target then
-							for _, id in list do
-								if not seen[id] then
-									seen[id] = true
-									table.insert(target, id)
-								end
-							end
-						end
-					end
-				end
-			end
-			for _, list in byRarity do
-				table.sort(list)
-			end
-			packPools[pack.id] = byRarity
-		end
-	end
+	local ok, result = pcall(Limited.extraEggs, dinoId, now)
+	return if ok and type(result) == "table" then result else {}
 end
 
 --[[
-	mega fast-paced 08.12.2026: Welt-ID -> höchste offene Etappe dieser Welt (gesperrte Welt: ihre Etappe I, damit
-	die Sperr-Meldung kommt). Etappen-IDs und andere Portale (Event) bleiben. nil = kein Pool.
-	Wartet nie.
+	Baut die Pools aller Eier zur Laufzeit aus Eggs.list (nichts hart kodiert). Seltenheit der Art aus Shared.Data
+	(GameData.getRarity). Nicht ziehbare Seltenheiten (Uncommon) und Secret ausserhalb des Spezial-Eis kommen nicht
+	in den Pool (Warnung). Zeitlich limitierte Dinos (Config/Limited.luau) nur, solange ihr Zeitraum läuft
+	(Serverzeit os.time(), UTC); Zusatz-Eier `eggs` legen sie im Zeitraum zusätzlich in diese Eier.
 ]]
-local function resolvePortal(player: Player?, portalId: any): string?
-	if type(portalId) ~= "string" then
-		return nil
-	end
-	local id = portalId
-	if Worlds.enabled and not Worlds.isStage(id) and Worlds.indexOf(id) ~= nil then
-		local profile = if player then PlayerData.getProfile(player) else nil
-		local best = if profile then Worlds.bestStage(Worlds.unlockedInProfile(profile), id) else nil
-		id = best or Worlds.toStage(id) or id
-	end
-	if pools[id] == nil then
-		return nil
-	end
-	return id
-end
+local function buildPools()
+	local now = os.time()
+	limitedSignature = Limited.signature(now)
+	table.clear(eggPools)
+	table.clear(eggPoolOrder)
 
---- Dino aus einem Pool (Seltenheit -> Arten). Ist der Pool einer Seltenheit leer, die nächsthäufigere Seltenheit.
---- Rückgabe: (dinoId, tatsächliche Seltenheit) oder (nil, Seltenheit).
---- Welle B 08.12.2026: auch für die Stufen-Pools der Münzen-Packs.
-local function pickFromPool(byRarity: { [string]: { string } }?, rarityId: string): (string?, string)
-	local def = Rarities.get(rarityId)
-	if byRarity == nil or def == nil then
-		return nil, rarityId
-	end
-	for order = def.order, 1, -1 do
-		local id = Rarities.list[order].id
-		local list = byRarity[id]
-		if list and #list > 0 then
-			return list[rng:NextInteger(1, #list)], id
-		end
-	end
-	return nil, rarityId
-end
-
---- Dino aus dem Pool eines Portals bzw. einer Etappe (wie pickFromPool).
-local function pickDino(portalId: string, rarityId: string): (string?, string)
-	return pickFromPool(pools[portalId], rarityId)
-end
-
---- Chancen so, wie sie in einem Pool wirklich wirken (leere Pools fallen auf die nächsthäufigere
---- Seltenheit zurück). Für ehrliche Anzeige. Welle B 08.12.2026: Pool als Tabelle (auch Pack-Pools).
-local function effectiveFromPool(byRarity: { [string]: { string } }?, probabilities: { [string]: number }): { [string]: number }
-	local result: { [string]: number } = {}
-	for _, rarity in Rarities.list do
-		result[rarity.id] = 0
-	end
-	for index = #Rarities.list, 1, -1 do
-		local id = Rarities.list[index].id
-		local p = probabilities[id] or 0
-		local target = id
-		if byRarity then
-			for order = index, 1, -1 do
-				local candidate = Rarities.list[order].id
-				local list = byRarity[candidate]
-				if list and #list > 0 then
-					target = candidate
-					break
+	local extraByEgg: { [string]: { string } } = {}
+	for dinoId in Limited.dinos do
+		for _, eggId in limitedExtraEggs(dinoId, now) do
+			if type(eggId) == "string" and Eggs.get(eggId) ~= nil then
+				local list = extraByEgg[eggId]
+				if list == nil then
+					list = {}
+					extraByEgg[eggId] = list
 				end
+				table.insert(list, dinoId)
 			end
 		end
-		result[target] += p
 	end
-	return result
-end
 
---- Chancen so, wie sie im Portal (Etappe) wirklich wirken.
-local function effectiveProbabilities(portalId: string, probabilities: { [string]: number }): { [string]: number }
-	return effectiveFromPool(pools[portalId], probabilities)
+	for _, egg in Eggs.list do
+		local byRarity: { [string]: { string } } = {}
+		for _, rarityId in Rarities.ids do
+			byRarity[rarityId] = {}
+		end
+		local order: { string } = {}
+		local seen: { [string]: boolean } = {}
+
+		local function add(id: string)
+			if seen[id] then
+				return
+			end
+			seen[id] = true
+			local rarity = GameData.getRarity(id)
+			if rarity == nil or byRarity[rarity] == nil then
+				warn(`[DrawService] Dino '{id}' (Ei {egg.id}) hat keine gültige Seltenheit – nicht im Pool.`)
+				return
+			end
+			local planned = Eggs.rarityPlan[id]
+			if planned ~= nil and planned ~= rarity then
+				warn(`[DrawService] Dino '{id}' (Ei {egg.id}): Seltenheit {rarity} weicht von Eggs.rarityPlan ({planned}) ab.`)
+			end
+			if not Packs.isRarityAllowed(rarity, egg) then
+				warn(`[DrawService] Dino '{id}' (Ei {egg.id}): Seltenheit {rarity} ist in diesem Ei nicht ziehbar – nicht im Pool.`)
+				return
+			end
+			table.insert(byRarity[rarity], id)
+			table.insert(order, id)
+		end
+
+		for _, id in egg.pool do
+			if Limited.isAvailable(id, now) then
+				add(id)
+			end
+		end
+		for _, id in extraByEgg[egg.id] or {} do
+			add(id)
+		end
+
+		for _, list in byRarity do
+			table.sort(list)
+		end
+		if #order == 0 then
+			warn(`[DrawService] Ei {egg.id} hat gerade keine ziehbaren Dinos – Kauf nicht möglich.`)
+		else
+			eggPools[egg.id] = byRarity
+			eggPoolOrder[egg.id] = order
+		end
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -925,224 +847,149 @@ end
 -- Chancen-Anzeige (Roblox-Regel: Chancen vor dem Kauf sichtbar)
 ---------------------------------------------------------------------------
 
---- capped = true: Seltenheit liegt am Deckel (rarityMaxProbability), Anzeige "1 zu N (Höchstwert)".
-local function oddsEntry(p: number, capped: boolean?): { [string]: any }
-	local probability = math.clamp(finite(p, 0), 0, 1)
-	return {
-		probability = probability,
-		oneIn = if probability > 0 then 1 / probability else 0,
-		text = Luck.formatOneIn(probability, capped),
-		percent = Luck.formatPercent(probability),
-		capped = capped == true,
-	}
-end
-
---- Welle B 08.12.2026: ist ein Münzen-Pack wegen Packs.requireStageUnlocked gesperrt? (Standard: nie). Wartet nie.
-local function packStageLocked(pack: any, profile: any): boolean
-	if not Packs.requireStageUnlocked or pack.maxStage == nil or not Packs.hasTierPool(pack) then
-		return false
-	end
-	return profile == nil or not Worlds.isUnlockedInProfile(profile, pack.maxStage)
-end
-
 --[[
-	Welle B 08.12.2026: Pack-Liste für Shop und Chancen-Anzeige (Roblox-Regel: Chancen vor dem Kauf sichtbar).
-	Chancen pro Karte ehrlich: eigenes Glück × Pack-Faktor, Pack-Deckel (Packs.rarityProbabilities), Pool der Stufe
-	(Münzen-Packs) bzw. der Etappe portalId (Spezial-Packs; nil = Start-Etappe). Wartet nie.
-	balances (optional) = { coins, fossils } -> Feld canAfford; profile (optional) -> locked/lockedText.
-	Felder: docs/systeme/Draw.md Abschnitt 6.
+	Eier statt Packs 09.12.2026: EggView eines Eis (Vertrag Brief "Eier-Spiellogik", docs/systeme/Draw.md 6):
+	  { id, age, tier, slot, kind, displayName, currency, price (nach Rabatt), basePrice, unlocked, unlockStep,
+	    luckMultiplier, capMultiplier, cardCount = 1, odds = { [rarityId] = { p, oneIn, capped } },
+	    pool = { { dinoId, name, rarity } }, variants = { [variantId] = p } }
+	Zusätzlich: currencyName, allowSecret, lockedText (nil = offen), canAfford (nur mit balances).
+	odds = effektive Chancen nach dem Rückgriff (Packs.eggOdds, dieselbe Formel wie beim Würfeln), mit dem
+	eigenen Glück und den Rebirth-Traits. Wartet nie.
 ]]
-local function buildPackList(
+local function buildEggView(
+	egg: any,
 	totalLuck: number,
-	portalId: string?,
-	balances: { coins: number, fossils: number }?,
-	profile: any,
-	bonuses: any?
-): { { [string]: any } }
-	local result = {}
-	-- Welle D 08.12.2026: Rebirth-Traits (Seltenheit relativ, Pack-Rabatt). bonuses = Traits.forProfile(profile).
-	local discount = if bonuses then bonuses.packDiscount else 0
-	for _, pack in Packs.list() do
-		if Packs.isValid(pack) then
-			local tierPool = Packs.hasTierPool(pack)
-			local byRarity = if tierPool then packPools[pack.id] else pools[portalId or Worlds.startStage]
-			local raw, capped = Packs.rarityProbabilities(totalLuck, pack)
-			raw = Traits.applyRarityChances(raw, bonuses)
-			local packOdds = effectiveFromPool(byRarity, raw)
-			local price = Traits.discounted(pack.price, discount)
-			local packRarities = {}
-			for _, rarity in Rarities.list do
-				local entry = oddsEntry(packOdds[rarity.id], capped[rarity.id])
-				entry.id = rarity.id
-				entry.name = rarity.displayName
-				entry.order = rarity.order
-				entry.color = rarity.color
-				table.insert(packRarities, entry)
-			end
-			local balance = if balances == nil
-				then nil
-				elseif pack.currency == "Coins" then balances.coins
-				else balances.fossils
-			local locked = profile ~= nil and packStageLocked(pack, profile)
-			table.insert(result, {
-				id = pack.id,
-				name = pack.displayName,
-				description = pack.description,
-				order = pack.order,
-				-- Welle D 08.12.2026: Preis mit Trait-Rabatt (der Server verlangt genau diesen); priceBase = ohne
-				price = price,
-				priceText = Luck.formatInteger(price),
-				priceShort = Luck.formatLarge(price),
-				priceBase = pack.price,
-				discountPct = if price < pack.price then math.floor(discount * 100 + 0.5) else nil,
-				cardCount = pack.cardCount,
-				luckMultiplier = pack.luckMultiplier,
-				luckMultiplierText = Luck.formatMultiplier(pack.luckMultiplier),
-				portalChoice = pack.portalChoice,
-				rarities = packRarities,
-				-- Welle B 08.12.2026
-				kind = if pack.currency == "Coins" then "coins" else "fossils",
-				currency = pack.currency,
-				currencyName = Packs.currencyName(pack),
-				tier = pack.tier,
-				tierName = Packs.tierName(pack),
-				capMultiplier = pack.capMultiplier,
-				capMultiplierText = Luck.formatMultiplier(pack.capMultiplier),
-				capNote = if pack.capMultiplier > 1
-					then Packs.fill(Packs.texts.capNote, { cap = Luck.formatMultiplier(pack.capMultiplier) })
-					else nil,
-				poolText = Packs.poolText(pack),
-				poolStages = if tierPool then Packs.getPoolStages(pack) else nil,
-				maxStage = pack.maxStage,
-				canAfford = if balance ~= nil then balance >= price and not locked else nil,
-				locked = locked,
-				lockedText = if locked and pack.maxStage
-					then Packs.fill(Packs.texts.stageLocked, { stage = Worlds.stageName(pack.maxStage) })
-					else nil,
-			})
+	bonuses: any?,
+	progress: { [string]: number }?,
+	balances: { coins: number, fossils: number }?
+): { [string]: any }
+	local pool = eggPools[egg.id]
+	local odds: { [string]: any } = {}
+	if pool ~= nil then
+		local effective, capped = Packs.eggOdds(totalLuck, egg, pool, bonuses)
+		for _, rarity in Rarities.list do
+			local p = math.clamp(finite(effective[rarity.id], 0), 0, 1)
+			odds[rarity.id] = {
+				p = p,
+				oneIn = if p > 0 then 1 / p else 0,
+				capped = capped[rarity.id] == true,
+			}
+		end
+	else
+		for _, rarity in Rarities.list do
+			odds[rarity.id] = { p = 0, oneIn = 0, capped = false }
 		end
 	end
-	return result
-end
 
-local function buildOdds(portalId: string, totalLuck: number, bonuses: any?): { [string]: any }?
-	-- mega fast-paced 08.12.2026: Etappen-ID -> Portal ihrer Welt (Name, Farbe), Pool der Etappe
-	local portal = Portals.get(Worlds.worldOf(portalId))
-	local byRarity = pools[portalId]
-	if portal == nil or byRarity == nil then
-		return nil
-	end
-	local base = effectiveProbabilities(portalId, Luck.rarityProbabilities(1))
-	-- Welle D 08.12.2026: Rebirth-Traits heben Seltenheiten relativ an (nach dem Glück-Deckel)
-	local current = effectiveProbabilities(portalId, Traits.applyRarityChances(Luck.rarityProbabilities(totalLuck), bonuses))
-	local cappedNow = Luck.cappedRarities(totalLuck)
-
-	local rarities = {}
-	for _, rarity in Rarities.list do
-		local list = byRarity[rarity.id] or {}
-		local dinos = {}
-		for _, dinoId in list do
-			table.insert(dinos, { id = dinoId, name = DrawService.getDinoName(dinoId) })
-		end
-		local count = math.max(#list, 1)
-		table.insert(rarities, {
-			id = rarity.id,
-			name = rarity.displayName,
-			order = rarity.order,
-			color = rarity.color,
-			base = oddsEntry(base[rarity.id]),
-			current = oddsEntry(current[rarity.id], cappedNow[rarity.id]),
-			capped = cappedNow[rarity.id] == true,
-			-- Chance auf einen bestimmten Dino dieser Seltenheit (gleich verteilt im Pool)
-			perDinoBase = oddsEntry(base[rarity.id] / count),
-			perDinoCurrent = oddsEntry(current[rarity.id] / count),
-			dinos = dinos,
+	local poolList = {}
+	for _, dinoId in eggPoolOrder[egg.id] or {} do
+		table.insert(poolList, {
+			dinoId = dinoId,
+			name = DrawService.getDinoName(dinoId),
+			rarity = GameData.getRarity(dinoId),
 		})
 	end
 
-	local variantProbabilities = Variants.getProbabilities(Traits.variantMultipliers(bonuses))
-	local variants = {}
-	for _, variant in Variants.list do
-		local entry = oddsEntry(variantProbabilities[variant.id] or 0)
-		entry.id = variant.id
-		entry.name = variant.displayName
-		entry.order = variant.order
-		table.insert(variants, entry)
+	local variantFactors = Packs.variantMultipliers(egg, Traits.variantMultipliers(bonuses))
+	local variants: { [string]: number } = {}
+	for id, p in Variants.getProbabilities(variantFactors) do
+		variants[id] = p
 	end
 
-	-- Welle B 08.12.2026: gemeinsame Pack-Liste (Münzen-Packs mit Stufen-Pool, Spezial-Packs mit dieser Etappe)
-	local packs = buildPackList(totalLuck, portalId, nil, nil, bonuses)
-
-	local stageDef = Worlds.getStage(portalId)
+	local discount = if bonuses then bonuses.packDiscount else 0
+	local price = Traits.discounted(egg.price, discount)
+	local unlocked = Eggs.isUnlockedIn(progress, egg.id)
+	local balance = if balances == nil
+		then nil
+		elseif egg.currency == "Coins" then balances.coins
+		else balances.fossils
 	return {
-		portal = portal.id,
-		portalName = portal.displayName,
-		-- mega fast-paced 08.12.2026: Etappe (nil bei Portalen ausserhalb der Welten)
-		stage = if stageDef then stageDef.id else nil,
-		stageName = if stageDef then stageDef.name else nil,
-		stageNumber = if stageDef then stageDef.stage else nil,
-		stageBonus = if stageDef then Worlds.getStageBonus(stageDef.stage) else nil,
-		stageBonusText = if stageDef
-			then Worlds.fill(Worlds.texts.stageBonusText, {
-				bonus = Luck.formatMultiplier(Worlds.getStageBonus(stageDef.stage)),
-			})
-			else nil,
-		luck = totalLuck,
-		luckText = Luck.formatLuck(totalLuck),
-		rarities = rarities,
+		id = egg.id,
+		age = egg.age,
+		tier = egg.tier,
+		slot = egg.slot,
+		kind = egg.kind,
+		displayName = egg.displayName,
+		currency = egg.currency,
+		currencyName = Packs.currencyName(egg),
+		price = price,
+		basePrice = egg.price,
+		unlocked = unlocked,
+		unlockStep = egg.unlockStep,
+		lockedText = if unlocked then nil else Packs.lockedText(egg.id, progress),
+		luckMultiplier = egg.luckMultiplier,
+		capMultiplier = egg.capMultiplier,
+		cardCount = 1,
+		allowSecret = egg.allowSecret == true,
+		odds = odds,
+		pool = poolList,
 		variants = variants,
-		packs = packs,
-		currency = Economy.currency.displayName,
-		note = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest.",
+		canAfford = if balance ~= nil then balance >= price else nil,
 	}
 end
 
 --[[
-	Welle B 08.12.2026: Shop-Liste der Packs für einen Spieler (Remote Draw.GetPacks). Kann warten (Glück).
-	portalId (optional) = Etappe/Welt für die Chancen der Spezial-Packs; gesperrt oder nil: höchste offene Etappe
-	der Startwelt. Rückgabe nil ohne geladenes Profil. Felder: docs/systeme/Draw.md Abschnitt 6.
+	Eier statt Packs 09.12.2026: Eier-Liste für einen Spieler (Remote Draw.GetPacks). Kann warten (Glück, Pässe).
+	Rückgabe nil ohne geladenes Profil. Vertrag:
+	  { eggs = { EggView }, packs = (gleiche Liste), ages = { { id, open, step } }, currencyNames,
+	    tripleOpen = boolean, purchaseCooldownSeconds }
+	Zusätzlich: luck, luckText, coins, fossils, note.
 ]]
-function DrawService.getPacks(player: Player, portalId: string?): { [string]: any }?
+function DrawService.getPacks(player: Player): { [string]: any }?
+	if PlayerData.getProfile(player) == nil then
+		return nil
+	end
+	local total = DrawService.getTotalLuck(player)
+	local hasTriple = ownsPass(player, "TripleOpen")
+	local hasFast = hasPassOrBoost(player, "FastOpen")
+	-- nach dem Warten neu lesen (Rebirth/Kauf dazwischen)
 	local profile = PlayerData.getProfile(player)
 	if profile == nil then
 		return nil
 	end
-	local stage = resolvePortal(player, portalId)
-	if stage == nil or not DrawService.isPortalUnlocked(player, stage) then
-		stage = resolvePortal(player, Worlds.startWorld) or Worlds.startStage
-	end
-	local total = DrawService.getTotalLuck(player)
+	local progress = progressOf(profile)
+	local bonuses = Traits.forProfile(profile)
 	local coins = PlayerData.getCoins(player)
 	local fossils = PlayerData.getCurrency(player)
-	local current = PlayerData.getProfile(player) or profile
-	local list = buildPackList(total, stage, { coins = coins, fossils = fossils }, current, Traits.forProfile(current))
+	local balances = { coins = coins, fossils = fossils }
+	local eggs = {}
+	for _, egg in Eggs.list do
+		table.insert(eggs, buildEggView(egg, total, bonuses, progress, balances))
+	end
+	local ages = {}
+	for _, age in Eggs.ageOrder do
+		table.insert(ages, { id = age, open = Eggs.isAgeOpen(progress, age), step = Eggs.stepOf(progress, age) })
+	end
 	return {
-		packs = list,
-		stage = stage,
-		stageName = Worlds.stageName(stage :: string),
+		eggs = eggs,
+		-- gleiche Liste (eigene Kopie: Remote-Antworten ohne geteilte Verweise)
+		packs = deepCopy(eggs),
+		ages = ages,
+		currencyNames = { Coins = Packs.currencyNames.Coins, Fossils = Packs.currencyNames.Fossils },
+		tripleOpen = hasTriple,
+		purchaseCooldownSeconds = Packs.purchaseCooldown(hasFast),
 		luck = total,
 		luckText = Luck.formatLuck(total),
 		coins = coins,
 		fossils = fossils,
-		currencyNames = { Coins = Packs.currencyNames.Coins, Fossils = Packs.currencyNames.Fossils },
-		groups = {
-			{ id = "coins", title = Packs.texts.coinGroup, currency = "Coins" },
-			{ id = "fossils", title = Packs.texts.fossilGroup, currency = "Fossils" },
-		},
-		requireStageUnlocked = Packs.requireStageUnlocked == true,
-		purchaseCooldownSeconds = Packs.purchaseCooldownSeconds,
-		note = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest. Packs zählen nicht als Glücks-Zug.",
+		note = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest. Jedes Ei zählt als Glücks-Zug.",
 	}
 end
 
---- Chancen eines Portals mit dem Glück des Spielers und Basis-Chancen. Kann warten.
-function DrawService.getOdds(player: Player, portalId: string): { [string]: any }?
-	local resolved = resolvePortal(player, portalId)
-	if resolved == nil then
+--- EggView eines Eis mit dem Glück, dem Rabatt und dem Fortschritt des Spielers (Remote GetOdds). Kann warten.
+--- nil für unbekannte Eier oder ohne geladenes Profil.
+function DrawService.getOdds(player: Player, eggId: string): { [string]: any }?
+	local egg = Eggs.get(eggId)
+	if egg == nil or PlayerData.getProfile(player) == nil then
 		return nil
 	end
 	local total = DrawService.getTotalLuck(player)
-	return buildOdds(resolved, total, Traits.forProfile(PlayerData.getProfile(player)))
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return nil
+	end
+	local balances = { coins = PlayerData.getCoins(player), fossils = PlayerData.getCurrency(player) }
+	return buildEggView(egg, total, Traits.forProfile(profile), progressOf(profile), balances)
 end
 
 ---------------------------------------------------------------------------
@@ -1151,46 +998,26 @@ end
 
 type Card = { dinoId: string, rarity: string, variant: string, isNewSpecies: boolean }
 
---- Würfelt `count` Karten. Wartet nie. nil nur bei kaputter Konfiguration.
-local function rollCards(
-	portalId: string,
-	count: number,
-	totalLuck: number,
-	extraMultiplier: number?,
-	bonuses: any?
-): { Card }?
-	-- Welle D 08.12.2026: Rebirth-Traits (Seltenheit relativ, Varianten-Faktoren); bonuses = Traits.forProfile
-	local probabilities = Traits.applyRarityChances(Luck.rarityProbabilities(totalLuck, extraMultiplier), bonuses)
-	local variantFactors = Traits.variantMultipliers(bonuses)
+--[[
+	Eier statt Packs 09.12.2026: `count` Eier würfeln. Seltenheit mit Packs.eggOdds (Glück × luckMultiplier,
+	Ei-Deckel, nur erlaubte Seltenheiten, Rebirth-Traits, Rückgriff darunter/darüber) – dieselben Chancen, die
+	die Anzeige zeigt. Art gleich verteilt aus dem Pool dieser Seltenheit. Variante unabhängig (feste Chancen ×
+	Traits × egg.variantMultipliers, KEIN Glück). Wartet nie. nil nur bei kaputter Konfiguration.
+]]
+local function rollEggCards(egg: any, pool: { [string]: { string } }, count: number, totalLuck: number, bonuses: any?): { Card }?
+	local effective = Packs.eggOdds(totalLuck, egg, pool, bonuses)
+	local variantFactors = Packs.variantMultipliers(egg, Traits.variantMultipliers(bonuses))
 	local cards: { Card } = {}
 	for index = 1, count do
-		local rolled = Luck.pickRarity(probabilities, rng:NextNumber())
-		local dinoId, rarity = pickDino(portalId, rolled)
-		if dinoId == nil then
-			warn(`[DrawService] Kein Dino für {portalId}/{rolled} – Konfiguration prüfen.`)
+		local rolled = Luck.pickRarity(effective, rng:NextNumber())
+		-- Sicherung gegen Rundung (Common hat im Fossil-Ei die Chance 0): gleiche Rückgriff-Regel
+		local rarity = Packs.resolveRarity(pool, rolled)
+		local list = if rarity then pool[rarity] else nil
+		if rarity == nil or list == nil or #list == 0 then
+			warn(`[DrawService] Kein Dino für Ei {egg.id}/{rolled} – Konfiguration prüfen.`)
 			return nil
 		end
-		-- Variante: eigener Wurf, feste Chancen, Glück spielt KEINE Rolle (nur Rebirth-Traits)
-		local variant = Variants.pick(nextNumber, variantFactors)
-		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false }
-	end
-	return cards
-end
-
---- Welle B 08.12.2026: Pack-Karten würfeln. Seltenheit mit Packs.rarityProbabilities (Glück × Pack-Faktor,
---- Pack-Deckel), Art aus `byRarity` (Stufen-Pool oder Etappe), Variante unabhängig (feste Chancen, KEIN Glück).
---- Wartet nie. nil nur bei kaputter Konfiguration.
-local function rollPackCards(byRarity: { [string]: { string } }?, pack: any, totalLuck: number, bonuses: any?): { Card }?
-	local probabilities = Traits.applyRarityChances(Packs.rarityProbabilities(totalLuck, pack), bonuses)
-	local variantFactors = Traits.variantMultipliers(bonuses)
-	local cards: { Card } = {}
-	for index = 1, pack.cardCount do
-		local rolled = Luck.pickRarity(probabilities, rng:NextNumber())
-		local dinoId, rarity = pickFromPool(byRarity, rolled)
-		if dinoId == nil then
-			warn(`[DrawService] Kein Dino für Pack {pack.id}/{rolled} – Konfiguration prüfen.`)
-			return nil
-		end
+		local dinoId = list[rng:NextInteger(1, #list)]
 		local variant = Variants.pick(nextNumber, variantFactors)
 		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false }
 	end
@@ -1227,15 +1054,13 @@ local function saveSoon(player: Player)
 end
 
 type DeliverInfo = {
+	--- "Pack" (Kauf) | "Auto" (Auto Open) | "PackReward" (Geschenk, z. B. Saison-Pass)
 	source: string,
-	--- Etappe/Portal des Zugs. Welle B 08.12.2026: nil bei Münzen-Packs (Karten aus mehreren Welten).
-	portal: string?,
-	packId: string?,
+	egg: any,
 	cards: { Card },
 	uids: { string },
 	isNew: { boolean }?,
 	luck: number,
-	luckMultiplier: number,
 	cooldown: number?,
 	wanted: number,
 	alwaysSave: boolean,
@@ -1268,7 +1093,7 @@ local function deliver(player: Player, info: DeliverInfo)
 			-- neu im Lexikon: diese Art überhaupt zum ersten Mal
 			isNewSpecies = card.isNewSpecies,
 			announced = rarityDef ~= nil and rarityDef.serverAnnouncement == true,
-			-- Welle B 08.12.2026: Welt der Art (Kartenrücken), v. a. für Münzen-Packs ohne gemeinsames Portal
+			-- Zeitalter der Art (Heim-Ei, Kartenrücken)
 			portal = cardWorld(card.dinoId),
 		}
 		payloadCards[index] = entry
@@ -1286,52 +1111,86 @@ local function deliver(player: Player, info: DeliverInfo)
 	end
 
 	local state = states[player]
+	local egg = info.egg
 	if remotes.Result and player.Parent == Players then
-		local stageDef = if info.portal then Worlds.getStage(info.portal) else nil
-		local packInfo = if info.packId then Packs.get(info.packId) else nil
 		remotes.Result:FireClient(player, {
-			source = info.source, -- "Draw" | "Auto" | "Pack" | "PackReward"
-			-- mega fast-paced 08.12.2026: portal = Welt (wie bisher), stage/stageName = Etappe
-			-- Welle B 08.12.2026: bei Münzen-Packs portal = nil (Karten tragen ihre Welt in cards[i].portal)
-			-- STUDIO-TEST: Client-Enthüllung mit portal = nil (Münzen-Pack) prüfen, bevor der neue Shop live geht.
-			portal =if info.portal then Worlds.worldOf(info.portal) else nil,
-			stage = if stageDef then stageDef.id else nil,
-			stageName = if stageDef then stageDef.name else nil,
-			packId = info.packId,
-			packName = if packInfo then packInfo.displayName else nil,
-			packTier = if packInfo then packInfo.tier else nil,
-			packCurrency = if packInfo then packInfo.currency else nil,
+			source = info.source, -- "Pack" | "Auto" | "PackReward"
+			-- Eier statt Packs 09.12.2026: portal = Zeitalter des Eis (Hintergrund der Enthüllung), keine Etappe mehr
+			portal = egg.age,
+			stage = nil,
+			stageName = nil,
+			eggId = egg.id,
+			eggName = egg.displayName,
+			eggKind = egg.kind,
+			eggSlot = egg.slot,
+			age = egg.age,
+			count = #payloadCards,
+			-- alte Felder (packId = eggId)
+			packId = egg.id,
+			packName = egg.displayName,
+			packTier = egg.tier,
+			packCurrency = egg.currency,
 			cards = payloadCards,
 			luck = info.luck,
 			luckText = Luck.formatLuck(info.luck),
-			luckMultiplier = info.luckMultiplier,
+			luckMultiplier = egg.luckMultiplier,
 			cooldownSeconds = info.cooldown,
-			nextDrawIn = if state then math.max(state.nextDrawAt - os.clock(), 0) else 0,
+			nextDrawIn = if state then math.max(state.nextPackAt - os.clock(), 0) else 0,
 			freeSlots = PlayerData.getFreeSlots(player),
 			wanted = info.wanted,
 		})
 	end
 end
 
---[[
-	Ein Zug (Gratis-Zug, manuell oder Auto Open).
-	Rückgabe: (true) oder (false, Code). Codes: invalidPortal, notLoaded, left, stopped,
-	cooldown (+ Restzeit), inventoryFull, portalLocked (Rebirth/Welten 07.12.2026), failed.
-]]
-local function performDraw(player: Player, requestedPortal: any, source: string, autoToken: number?): (boolean, string?, number?)
-	-- mega fast-paced 08.12.2026: Welt-ID -> höchste offene Etappe
-	local portalId = resolvePortal(player, requestedPortal)
-	if portalId == nil then
-		return false, "invalidPortal", nil
+--- Werte für den Hinweis "insufficientFunds" in der Währung des Eis.
+local function fundsValues(egg: any, price: number): { [string]: any }
+	return { currency = Packs.currencyName(egg), price = Luck.formatInteger(price), currencyId = egg.currency }
+end
+
+--- Eier je Kauf aus der Anfrage: Triple Open (Draw.tripleOpenCardsPerDraw) oder 1. Geschenke: 1..Packs.maxEggsPerOpen.
+local function eggCount(requested: any, gift: boolean): number
+	if type(requested) ~= "number" or requested ~= requested then
+		return 1
 	end
+	local n = math.floor(requested)
+	if gift then
+		return math.clamp(n, 1, math.max(math.floor(finite(Packs.maxEggsPerOpen, 10)), 1))
+	end
+	return if n == Draw.tripleOpenCardsPerDraw then n else 1
+end
+
+--[[
+	Ei(er) öffnen. mode: "Buy" (Draw.BuyPack), "Auto" (Auto Open), "Gift" (grantPack: ohne Kosten, ohne Sperre und
+	ohne Kauf-Abstand). Rückgabe: (true) oder (false, Code, Werte für den Hinweis).
+	Codes: invalidEgg, left, notLoaded, eggLocked, noTriplePass, stopped, tooFast (+ retryIn), inventoryFull,
+	packFull (+ count), insufficientFunds (+ currency, price, currencyId), failed.
+]]
+local function performEggOpen(
+	player: Player,
+	eggId: any,
+	requestedCount: any,
+	mode: string,
+	autoToken: number?
+): (boolean, string?, { [string]: any }?)
+	local egg = Eggs.get(eggId)
+	if egg == nil then
+		return false, "invalidEgg", nil
+	end
+	local isGift = mode == "Gift"
+	local isAuto = mode == "Auto"
+	local count = eggCount(requestedCount, isGift)
 	if not isPresent(player) then
 		return false, "left", nil
 	end
 	if not PlayerData.isLoaded(player) then
 		return false, "notLoaded", nil
 	end
-	if not DrawService.isPortalUnlocked(player, portalId) then
-		return false, "portalLocked", nil
+	local pool = eggPools[egg.id]
+	if pool == nil then
+		return false, "invalidEgg", nil
+	end
+	if not isGift and not DrawService.isEggUnlocked(player, egg.id) then
+		return false, "eggLocked", lockedValues(player, egg)
 	end
 	markDrawActivity(player)
 
@@ -1340,6 +1199,12 @@ local function performDraw(player: Player, requestedPortal: any, source: string,
 	local hasFast = hasPassOrBoost(player, "FastOpen") -- fast-paced 07.12.2026: Gamepass oder Zeit-Boost
 	local luckPasses = getLuckPasses(player) -- Shop-Ausbau 08.12.2026 (Gratis-Boost: eigener Faktor)
 	local companionLuck = getCompanionLuck(player)
+	if mode == "Buy" and count > 1 and not hasTriple then
+		return false, "noTriplePass", nil
+	end
+	if isAuto then
+		count = Draw.getCardsPerDraw(hasTriple)
+	end
 
 	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
 	local state = states[player]
@@ -1352,261 +1217,138 @@ local function performDraw(player: Player, requestedPortal: any, source: string,
 	if not PlayerData.isLoaded(player) then
 		return false, "notLoaded", nil
 	end
-	-- Rebirth/Welten 07.12.2026: nochmal ohne Warten (ein Rebirth während der Pass-Abfrage setzt die Welten zurück)
-	if not DrawService.isPortalUnlocked(player, portalId) then
-		return false, "portalLocked", nil
+	-- nochmal ohne Warten (ein Rebirth während der Pass-Abfrage setzt den Fortschritt zurück)
+	if not isGift and not DrawService.isEggUnlocked(player, egg.id) then
+		return false, "eggLocked", lockedValues(player, egg)
 	end
-
-	local now = os.clock()
-	if now < state.nextDrawAt - Draw.cooldownToleranceSeconds then
-		return false, "cooldown", state.nextDrawAt - now
-	end
-
-	local free = PlayerData.getFreeSlots(player)
-	if free <= 0 then
-		return false, "inventoryFull", nil
-	end
-	local wanted = Draw.getCardsPerDraw(hasTriple)
-	local count = wanted
-	if count > free then
-		if not Draw.allowPartialDraw then
-			return false, "inventoryFull", nil
-		end
-		count = free
-	end
-
-	local breakdown = buildBreakdown(player, luckPasses, companionLuck)
-	if breakdown == nil then
-		return false, "notLoaded", nil
-	end
-	local cards = rollCards(portalId, count, breakdown.total, nil, Traits.forProfile(PlayerData.getProfile(player)))
-	if cards == nil then
-		return false, "failed", nil
-	end
-	markNewSpecies(player, cards)
-
-	local uids, err, isNew = PlayerData.addDinos(player, toSpecs(cards))
-	if uids == nil then
-		if err ~= "inventoryFull" and err ~= "notLoaded" then
-			warn(`[DrawService] addDinos für {player.Name} abgelehnt: {err}`)
-		end
-		return false, if err == "inventoryFull" or err == "notLoaded" then err else "failed", nil
-	end
-
-	-- Cooldown weiterschalten. Der Plan rückt immer um einen vollen Cooldown weiter, darum kann
-	-- die Toleranz nicht wiederholt ausgenutzt werden (höchstens einmal 0.15 s früher).
-	local cooldown = Draw.getCooldownSeconds(hasFast)
-	state.nextDrawAt = math.max(now, state.nextDrawAt) + cooldown
-	PlayerData.incrementStat(player, "totalDraws", #uids)
-	-- mega fast-paced 08.12.2026: ein Glücks-Zug pro Zug am Portal (Triple Open zählt einmal)
-	PlayerData.addLuckDraws(player, 1)
-	state.lastDrawActivity = os.clock() -- Rebirth 07.12.2026
-	-- ===== Ende unteilbar =====
-
-	deliver(player, {
-		source = source,
-		portal = portalId,
-		packId = nil,
-		cards = cards,
-		uids = uids,
-		isNew = isNew,
-		luck = breakdown.total,
-		luckMultiplier = 1,
-		cooldown = cooldown,
-		wanted = wanted,
-		alwaysSave = false,
-	})
-
-	if count < wanted then
-		notify(player, "partialDraw", { drawn = count, wanted = wanted, actions = "sell,buySlots" })
-	end
-	return true, nil, nil
-end
-
---- Welle B 08.12.2026: Werte für den Hinweis "insufficientFunds" in der Währung des Packs.
-local function fundsValues(pack: any, price: number): { [string]: any }
-	return { currency = Packs.currencyName(pack), price = Luck.formatInteger(price), currencyId = pack.currency }
-end
-
---[[
-	Pack öffnen. free = true: ohne Kosten und ohne Kauf-Cooldown (Belohnungen, z. B. Saison-Pass).
-	Rückgabe: (true) oder (false, Code, Werte für den Hinweis).
-	Welle B 08.12.2026: Münzen-Packs (Stufen-Pool, portalId wird ignoriert) zahlen mit Münzen (Data.exchange
-	spendCoins), Spezial-Packs mit Fossilien (spend) aus der gewählten offenen Etappe.
-]]
-local function performPackOpen(
-	player: Player,
-	packId: any,
-	portalId: any,
-	free: boolean
-): (boolean, string?, { [string]: any }?)
-	local pack = Packs.get(packId)
-	if pack == nil or not Packs.isValid(pack) then
-		return false, "invalidPack", nil
-	end
-	if not isPresent(player) then
-		return false, "left", nil
-	end
-	if not PlayerData.isLoaded(player) then
-		return false, "notLoaded", nil
-	end
-	local tierPool = Packs.hasTierPool(pack)
-	-- portal = Etappe des Zugs (Spezial-Packs) oder nil (Münzen-Packs: Pool der Stufe aus mehreren Welten)
-	local portal: string? = nil
-	if tierPool then
-		if packPools[pack.id] == nil then
-			return false, "invalidPack", nil
-		end
-		-- Hebel Packs.requireStageUnlocked (Standard aus: Packs sind die Abkürzung über die Etappen)
-		if packStageLocked(pack, PlayerData.getProfile(player)) then
-			return false, "portalLocked", lockedValues(pack.maxStage :: string, player)
-		end
-	elseif pack.portalChoice then
-		-- mega fast-paced 08.12.2026: Etappe oder Welt (= höchste offene Etappe)
-		local resolved = resolvePortal(player, portalId)
-		if resolved == nil then
-			return false, "invalidPortal", nil
-		end
-		-- Rebirth/Welten 07.12.2026: nur offene Portale
-		if not DrawService.isPortalUnlocked(player, resolved) then
-			return false, "portalLocked", lockedValues(resolved, player)
-		end
-		portal = resolved
-	else
-		-- Rebirth/Welten 07.12.2026: Zufallsportal nur aus den offenen Portalen des Spielers
-		-- (mega fast-paced 08.12.2026: je Welt die höchste offene Etappe)
-		local candidates: { string } = {}
-		for _, candidate in Packs.defaultPortals do
-			local resolved = resolvePortal(player, candidate)
-			if resolved ~= nil and DrawService.isPortalUnlocked(player, resolved) then
-				table.insert(candidates, resolved)
-			end
-		end
-		if #candidates == 0 then
-			return false, "invalidPortal", nil
-		end
-		portal = candidates[rng:NextInteger(1, #candidates)]
-	end
-	markDrawActivity(player)
-
-	-- Darf warten:
-	local luckPasses = getLuckPasses(player) -- Shop-Ausbau 08.12.2026 (Gratis-Boost: eigener Faktor)
-	local companionLuck = getCompanionLuck(player)
-
-	-- ===== AB HIER OHNE WARTEN (unteilbar) =====
-	local state = states[player]
-	if state == nil or player.Parent ~= Players then
-		return false, "left", nil
-	end
-	-- Rebirth/Welten 07.12.2026: nochmal ohne Warten (ein Rebirth während der Pass-Abfrage setzt die Welten zurück)
-	if portal ~= nil and not DrawService.isPortalUnlocked(player, portal) then
-		return false, "portalLocked", lockedValues(portal, player)
-	end
-	if tierPool and packStageLocked(pack, PlayerData.getProfile(player)) then
-		return false, "portalLocked", lockedValues(pack.maxStage :: string, player)
+	pool = eggPools[egg.id]
+	if pool == nil then
+		return false, "invalidEgg", nil
 	end
 	local now = os.clock()
-	if not free and now < state.nextPackAt then
-		return false, "tooFast", nil
+	if not isGift and now < state.nextPackAt - finite(Packs.cooldownToleranceSeconds, 0) then
+		return false, "tooFast", { retryIn = state.nextPackAt - now }
 	end
-	if PlayerData.getFreeSlots(player) < pack.cardCount then
-		return false, "packFull", { count = pack.cardCount }
-	end
-	-- Welle D 08.12.2026: Rebirth-Traits (Pack-Rabatt, Seltenheit, Varianten), serverseitig aus dem Profil
-	-- STUDIO-TEST: Trait Pack-Rabatt: Shop zeigt den gesenkten Preis, der Kauf zieht genau diesen ab.
+
+	-- Welle D 08.12.2026: Rebirth-Traits (Ei-Rabatt, Seltenheit, Varianten), serverseitig aus dem Profil
+	-- STUDIO-TEST: Trait-Rabatt: Eier-Fenster zeigt den gesenkten Preis, der Kauf zieht genau diesen × Anzahl ab.
 	local traitBonuses = Traits.forProfile(PlayerData.getProfile(player))
-	local price = if free then 0 else Traits.discounted(pack.price, traitBonuses.packDiscount)
-	local payCoins = pack.currency == "Coins"
+	local unitPrice = if isGift then 0 else Traits.discounted(egg.price, traitBonuses.packDiscount)
+	local payCoins = egg.currency == "Coins"
 	local balance = if payCoins then PlayerData.getCoins(player) else PlayerData.getCurrency(player)
+	local free = PlayerData.getFreeSlots(player)
+	if isAuto then
+		-- Auto Open mit Triple Open: so viele Eier, wie Geld und Platz zulassen (mindestens 1)
+		if free <= 0 then
+			return false, "inventoryFull", { actions = "sell,buySlots" }
+		end
+		local affordable = if unitPrice > 0 then math.floor(balance / unitPrice) else count
+		if affordable <= 0 then
+			return false, "insufficientFunds", fundsValues(egg, unitPrice)
+		end
+		count = math.max(math.min(count, free, affordable), 1)
+	end
+	if free < count then
+		return false, "packFull", { count = count, actions = "sell,buySlots" }
+	end
+	local price = unitPrice * count
 	if balance < price then
-		return false, "insufficientFunds", fundsValues(pack, price)
+		return false, "insufficientFunds", fundsValues(egg, price)
 	end
 
 	local breakdown = buildBreakdown(player, luckPasses, companionLuck)
 	if breakdown == nil then
 		return false, "notLoaded", nil
 	end
-	local byRarity = if tierPool then packPools[pack.id] else pools[portal :: string]
-	local cards = rollPackCards(byRarity, pack, breakdown.total, traitBonuses)
+	local cards = rollEggCards(egg, pool, count, breakdown.total, traitBonuses)
 	if cards == nil then
 		return false, "failed", nil
 	end
 	markNewSpecies(player, cards)
 
-	-- Währung weg + Karten dazu in EINEM Schritt (alles oder nichts)
+	-- Währung weg + Dinos dazu in EINEM Schritt (alles oder nichts)
 	local request: { [string]: any } = { add = toSpecs(cards) }
-	if payCoins then
-		request.spendCoins = price
-		request.reason = "pack"
-	else
-		request.spend = price
+	if price > 0 then
+		if payCoins then
+			request.spendCoins = price
+			request.reason = "egg"
+		else
+			request.spend = price
+		end
 	end
 	local ok, err, uids, isNew = PlayerData.exchange(player, request :: any)
 	if not ok or uids == nil then
 		if err == "insufficientFunds" or err == "insufficientCoins" then
-			return false, "insufficientFunds", fundsValues(pack, price)
+			return false, "insufficientFunds", fundsValues(egg, price)
 		elseif err == "inventoryFull" then
-			return false, "packFull", { count = pack.cardCount }
+			return false, "packFull", { count = count, actions = "sell,buySlots" }
 		elseif err ~= "notLoaded" then
-			warn(`[DrawService] Pack-Kauf für {player.Name} abgelehnt: {err}`)
+			warn(`[DrawService] Ei-Kauf {egg.id} für {player.Name} abgelehnt: {err}`)
 		end
 		return false, if err == "notLoaded" then err else "failed", nil
 	end
-	if not free then
-		state.nextPackAt = now + Packs.purchaseCooldownSeconds
+
+	-- Kauf-Abstand weiterschalten. Der Plan rückt immer um einen vollen Abstand weiter, darum kann die Toleranz
+	-- nicht wiederholt ausgenutzt werden. Geschenke lassen ihn unberührt.
+	local cooldown: number? = nil
+	if not isGift then
+		cooldown = Packs.purchaseCooldown(hasFast)
+		state.nextPackAt = math.max(now, state.nextPackAt) + (cooldown :: number)
 	end
 	PlayerData.incrementStat(player, "totalDraws", #uids)
-	-- Welle B 08.12.2026: Bestenliste "Meiste geöffnete Packs" (LeaderboardService liest stats.packsOpened).
-	-- Zählt jedes geöffnete Pack (gekauft und geschenkt). Packs zählen NICHT als Glücks-Zug.
-	PlayerData.incrementStat(player, "packsOpened", 1)
+	-- Bestenliste (LeaderboardService liest stats.packsOpened): +1 je Ei, gekauft und geschenkt
+	PlayerData.incrementStat(player, "packsOpened", #uids)
+	-- Eier statt Packs 09.12.2026: jedes Ei ist ein Glücks-Zug (Luck.luckPerDraw)
+	PlayerData.addLuckDraws(player, #uids)
 	state.lastDrawActivity = os.clock() -- Rebirth 07.12.2026
 	-- ===== Ende unteilbar =====
 
 	deliver(player, {
-		source = if free then "PackReward" else "Pack",
-		portal = portal,
-		packId = pack.id,
+		source = if isGift then "PackReward" elseif isAuto then "Auto" else "Pack",
+		egg = egg,
 		cards = cards,
 		uids = uids,
 		isNew = isNew,
 		luck = breakdown.total,
-		luckMultiplier = pack.luckMultiplier,
-		cooldown = nil,
-		wanted = pack.cardCount,
+		cooldown = cooldown,
+		wanted = count,
 		-- Währung wurde ausgegeben: immer gleich speichern
 		alwaysSave = price > 0,
 	})
 	return true, nil, nil
 end
 
---- Gratis-Pack vergeben (z. B. Saison-Pass-Belohnung, Agent 20). Wartet evtl. kurz.
---- portalId nil = zufälliges Portal. Rückgabe (true) oder (false, Code) – z. B. "packFull".
---- Rebirth/Welten 07.12.2026: zufälliges Portal nur aus den offenen Welten; ein gesperrtes portalId fällt
---- auf ein zufälliges offenes Portal zurück (die Belohnung geht nicht verloren).
-function DrawService.grantPack(player: Player, packId: string, portalId: string?): (boolean, string?)
-	local portal = resolvePortal(player, portalId)
-	if portal ~= nil and not DrawService.isPortalUnlocked(player, portal) then
-		portal = nil
+--[[
+	Gratis-Ei(er) vergeben (z. B. Saison-Pass). Wartet evtl. kurz (Gamepass-Abfrage). Ohne Kosten, ohne Kauf-Abstand,
+	auch wenn das Ei gesperrt ist (Belohnung). packId = Ei-Id oder alte Pack-ID (SmallPack/BigPack/MegaPack):
+	Eggs.fromLegacyPack mit dem Fortschritt des Spielers (Fossil-Ei 5 / 6 / Spezial-Ei des höchsten offenen
+	Zeitalters); portalId (optional) = Zeitalter für alte Pack-IDs, nur wenn es offen ist. count 1..Packs.maxEggsPerOpen.
+	Rückgabe (true) oder (false, Code) – z. B. "packFull", "invalidEgg", "notLoaded".
+]]
+function DrawService.grantPack(player: Player, packId: string, portalId: string?, count: number?): (boolean, string?)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		return false, "left"
 	end
-	if portal == nil then
-		local candidates: { string } = {}
-		for _, candidate in Packs.defaultPortals do
-			local resolved = resolvePortal(player, candidate)
-			if resolved ~= nil and DrawService.isPortalUnlocked(player, resolved) then
-				table.insert(candidates, resolved)
-			end
+	local progress = progressOf(PlayerData.getProfile(player))
+	local egg = Eggs.get(packId)
+	if egg == nil and type(packId) == "string" then
+		local slot = Eggs.legacyPackSlots[packId]
+		if slot ~= nil and type(portalId) == "string" and Eggs.isAgeOpen(progress, portalId) then
+			egg = Eggs.at(portalId, slot)
 		end
-		if #candidates == 0 then
-			candidates = { Worlds.startStage }
+		if egg == nil then
+			egg = Eggs.fromLegacyPack(packId, progress)
 		end
-		portal = candidates[rng:NextInteger(1, #candidates)]
 	end
-	local ok, code = performPackOpen(player, packId, portal, true)
+	if egg == nil then
+		return false, "invalidEgg"
+	end
+	local ok, code = performEggOpen(player, egg.id, count or 1, "Gift", nil)
 	return ok, code
 end
 
 ---------------------------------------------------------------------------
--- Auto Open
+-- Auto Open (Eier statt Packs 09.12.2026: Auto-Kauf eines Eis)
 ---------------------------------------------------------------------------
 
 local function buildState(player: Player): { [string]: any }?
@@ -1620,11 +1362,13 @@ local function buildState(player: Player): { [string]: any }?
 	end
 	-- fast-paced 07.12.2026: Boost-Zustand merken (die Glück-Prüfschleife erkennt daran Beginn/Ablauf)
 	state.lastBoostSignature = boostSignature(player)
+	local autoEgg = if state.autoEgg then Eggs.get(state.autoEgg) else nil
+	local perPurchase = Draw.getCardsPerDraw(hasTriple)
 	return {
 		hasTripleOpen = hasTriple,
 		hasFastOpen = hasFast,
 		hasAutoOpen = hasAuto,
-		-- Münzen-Wirtschaft 08.12.2026: true = Auto-Ziehen aus der Spielzeit (60 Min.) freigeschaltet, kein Gamepass
+		-- Münzen-Wirtschaft 08.12.2026: true = Auto Open aus der Spielzeit (60 Min.) freigeschaltet, kein Gamepass
 		autoOpenUnlocked = hasUnlock(player, "AutoOpen"),
 		hasLuck2x = hasLuck,
 		-- fast-paced 07.12.2026: Ablaufzeit der Gratis-Zeit-Boosts (Server-Unixzeit, 0 = keiner)
@@ -1632,11 +1376,15 @@ local function buildState(player: Player): { [string]: any }?
 		luck2xBoostExpiresAt = getBoostExpiry(player, "Luck2x"),
 		-- Welle E 08.12.2026: Ablaufzeit des Gratis-Auto-Open (Spielzeit 30 Min.), 0 = keiner
 		autoOpenBoostExpiresAt = getBoostExpiry(player, "AutoOpen"),
-		cardsPerDraw = Draw.getCardsPerDraw(hasTriple),
-		cooldownSeconds = Draw.getCooldownSeconds(hasFast),
-		nextDrawIn = math.max(state.nextDrawAt - os.clock(), 0),
+		-- Eier statt Packs 09.12.2026: Eier pro Kauf (Triple Open 3), Kauf-Abstand (Fast Open kürzer)
+		eggsPerPurchase = perPurchase,
+		cardsPerDraw = perPurchase,
+		cooldownSeconds = Packs.purchaseCooldown(hasFast),
+		nextDrawIn = math.max(state.nextPackAt - os.clock(), 0),
 		autoOpen = state.autoEnabled,
-		autoPortal = state.autoPortal,
+		autoEgg = state.autoEgg,
+		autoPortal = if autoEgg then autoEgg.age else nil,
+		freeDraw = false,
 		freeSlots = PlayerData.getFreeSlots(player),
 	}
 end
@@ -1651,28 +1399,33 @@ local function sendState(player: Player)
 	end
 end
 
-local function sendAutoState(player: Player, reason: string?)
+local function sendAutoState(player: Player, reason: string?, values: { [string]: any }?)
 	local state = states[player]
 	if state == nil or remotes.AutoOpenState == nil or player.Parent ~= Players then
 		return
 	end
+	local egg = if state.autoEgg then Eggs.get(state.autoEgg) else nil
+	local template = if reason then Draw.messages[reason] else nil
 	remotes.AutoOpenState:FireClient(player, {
 		enabled = state.autoEnabled,
-		portal = state.autoPortal,
+		eggId = state.autoEgg,
+		eggName = if egg then egg.displayName else nil,
+		portal = if egg then egg.age else nil,
 		reason = reason,
-		message = if reason then Draw.messages[reason] else nil,
+		message = if template then fill(template, values) else nil,
+		values = values,
 	})
 end
 
 --- Stoppt Auto Open (mit Grund für den Hinweis, oder nil = vom Spieler gestoppt). Wartet nie.
-local function stopAuto(player: Player, reason: string?)
+local function stopAuto(player: Player, reason: string?, values: { [string]: any }?)
 	local state = states[player]
 	if state == nil or not state.autoEnabled then
 		return
 	end
 	state.autoEnabled = false
 	state.autoToken += 1
-	sendAutoState(player, reason)
+	sendAutoState(player, reason, values)
 end
 
 local function autoLoop(player: Player, token: number)
@@ -1689,7 +1442,7 @@ local function autoLoop(player: Player, token: number)
 			return
 		end
 
-		local callOk, ok, code = pcall(performDraw, player, state.autoPortal, "Auto", token)
+		local callOk, ok, code, values = pcall(performEggOpen, player, state.autoEgg, nil, "Auto", token)
 
 		state = states[player]
 		if state == nil or state.autoToken ~= token or player.Parent ~= Players then
@@ -1701,16 +1454,23 @@ local function autoLoop(player: Player, token: number)
 			return
 		end
 		if not ok then
-			if code == "inventoryFull" then
+			if code == "insufficientFunds" then
+				-- STUDIO-TEST: Auto Open mit Geld für 2 Eier starten: 2 Käufe, dann Stopp mit autoStoppedFunds.
+				stopAuto(player, "autoStoppedFunds", values)
+				notify(player, "insufficientFunds", values)
+				return
+			elseif code == "inventoryFull" or code == "packFull" then
 				stopAuto(player, "autoStoppedFull")
 				notify(player, "inventoryFull", { actions = "sell,buySlots" })
 				return
-			elseif code == "portalLocked" then
-				-- Rebirth/Welten 07.12.2026: Welt nach einem Rebirth wieder gesperrt
-				stopAuto(player, "autoStoppedError")
-				notify(player, "portalLocked", lockedValues(state.autoPortal or "", player))
+			elseif code == "eggLocked" then
+				-- nach einem Rebirth ist das Ei wieder gesperrt
+				stopAuto(player, "autoStoppedLocked", values)
+				notify(player, "eggLocked", values)
 				return
-			elseif code ~= "cooldown" then
+			elseif code == "stopped" or code == "left" then
+				return
+			elseif code ~= "tooFast" then
 				stopAuto(player, "autoStoppedError")
 				return
 			end
@@ -1720,28 +1480,38 @@ local function autoLoop(player: Player, token: number)
 			return
 		end
 
-		task.wait(math.max(state.nextDrawAt - os.clock(), Draw.autoOpen.minWaitSeconds))
+		task.wait(math.max(state.nextPackAt - os.clock(), Draw.autoOpen.minWaitSeconds))
 	end
 end
 
-local function startAuto(player: Player, requestedPortal: any)
-	-- mega fast-paced 08.12.2026: Welt-ID -> höchste offene Etappe
-	local portalId = resolvePortal(player, requestedPortal)
-	if portalId == nil then
-		notify(player, "invalidPortal")
+local function startAuto(player: Player, requestedEgg: any)
+	local state = states[player]
+	if state == nil then
+		return
+	end
+	-- ohne Ei-Id: das zuletzt gewählte Ei
+	local egg = Eggs.get(if type(requestedEgg) == "string" then requestedEgg else (state.autoEgg or ""))
+	if egg == nil then
+		notify(player, "invalidEgg")
+		sendAutoState(player, nil)
 		return
 	end
 	if not PlayerData.isLoaded(player) then
 		notify(player, "notLoaded")
 		return
 	end
-	if not DrawService.isPortalUnlocked(player, portalId) then
-		notify(player, "portalLocked", lockedValues(portalId, player)) -- Rebirth/Welten 07.12.2026
+	if eggPools[egg.id] == nil then
+		notify(player, "invalidEgg")
+		sendAutoState(player, nil)
+		return
+	end
+	if not DrawService.isEggUnlocked(player, egg.id) then
+		notify(player, "eggLocked", lockedValues(player, egg))
 		sendAutoState(player, nil)
 		return
 	end
 	local owns = ownsPass(player, "AutoOpen") -- darf warten
-	local state = states[player]
+	state = states[player]
 	if state == nil or player.Parent ~= Players then
 		return
 	end
@@ -1755,9 +1525,9 @@ local function startAuto(player: Player, requestedPortal: any)
 		sendAutoState(player, nil)
 		return
 	end
-	state.autoPortal = portalId
+	state.autoEgg = egg.id
 	if state.autoEnabled then
-		-- läuft schon: nur das Portal wechseln
+		-- läuft schon: nur das Ei wechseln
 		sendAutoState(player, nil)
 		return
 	end
@@ -1812,10 +1582,9 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	states[player] = {
-		nextDrawAt = 0,
 		nextPackAt = 0,
 		autoEnabled = false,
-		autoPortal = nil,
+		autoEgg = nil,
 		autoToken = 0,
 		lastLuckSignature = nil,
 		luckSending = false,
@@ -1839,35 +1608,20 @@ end
 -- Remote-Handler
 ---------------------------------------------------------------------------
 
-local function handleDrawRequest(player: Player, portalId: any)
+--- Eier statt Packs 09.12.2026: Gratis-Ziehen gibt es nicht mehr. Die Remote bleibt (ältere Clients warten sonst)
+--- und lehnt immer mit "noFreeDraw" ab.
+local function handleDrawRequest(player: Player, _portalId: any)
 	if not Net.rateLimit(player, "Draw.RequestDraw", Draw.requestsPerSecond) then
 		return
 	end
 	if states[player] == nil then
 		return
 	end
-	local callOk, ok, code, retryIn = pcall(performDraw, player, portalId, "Draw", nil)
-	if not callOk then
-		warn(`[DrawService] Zug für {player.Name} fehlgeschlagen: {ok}`)
-		notify(player, "failed")
-		return
-	end
-	if ok or code == nil or code == "left" or code == "stopped" then
-		return
-	end
-	if code == "cooldown" then
-		notify(player, "cooldown", { retryIn = math.max(finite(retryIn, 0), 0) })
-	elseif code == "inventoryFull" then
-		notify(player, "inventoryFull", { actions = "sell,buySlots" })
-	elseif code == "portalLocked" then
-		local resolved = resolvePortal(player, portalId) or (if type(portalId) == "string" then portalId else "")
-		notify(player, code, lockedValues(resolved, player)) -- Rebirth/Welten 07.12.2026
-	else
-		notify(player, code)
-	end
+	notify(player, "noFreeDraw")
 end
 
-local function handleSetAutoOpen(player: Player, enabled: any, portalId: any)
+--- Draw.SetAutoOpen(enabled, eggId?): true = Auto-Kauf dieses Eis (läuft es schon: Ei wechseln), false = stoppen.
+local function handleSetAutoOpen(player: Player, enabled: any, eggId: any)
 	if not Net.rateLimit(player, "Draw.SetAutoOpen", 2) then
 		return
 	end
@@ -1875,26 +1629,27 @@ local function handleSetAutoOpen(player: Player, enabled: any, portalId: any)
 		return
 	end
 	if enabled then
-		startAuto(player, portalId)
+		startAuto(player, eggId)
 	else
 		stopAuto(player, nil)
 	end
 end
 
-local function handleBuyPack(player: Player, packId: any, portalId: any)
-	if not Net.rateLimit(player, "Draw.BuyPack", 2) then
+--- Draw.BuyPack(eggId, count?): count 1 (Standard) oder 3 (Triple Open).
+local function handleBuyPack(player: Player, eggId: any, count: any)
+	if not Net.rateLimit(player, "Draw.BuyPack", 4) then
 		notify(player, "tooFast")
 		return
 	end
-	if type(packId) ~= "string" or states[player] == nil then
+	if type(eggId) ~= "string" or states[player] == nil then
 		return
 	end
-	-- Welle E 08.12.2026: Pack-Kauf läuft -> Rebirth gesperrt (DrawService.isDrawing), auch während der Prüfungen
+	-- Welle E 08.12.2026: Kauf läuft -> Rebirth gesperrt (DrawService.isDrawing), auch während der Prüfungen
 	-- vor dem eigentlichen Öffnen (Sicherheit: kein Reset mitten im Kauf)
 	markDrawActivity(player)
-	local callOk, ok, code, values = pcall(performPackOpen, player, packId, portalId, false)
+	local callOk, ok, code, values = pcall(performEggOpen, player, eggId, count, "Buy", nil)
 	if not callOk then
-		warn(`[DrawService] Pack für {player.Name} fehlgeschlagen: {ok}`)
+		warn(`[DrawService] Ei-Kauf für {player.Name} fehlgeschlagen: {ok}`)
 		notify(player, "failed")
 		return
 	end
@@ -1904,23 +1659,22 @@ local function handleBuyPack(player: Player, packId: any, portalId: any)
 	notify(player, code, values)
 end
 
-local function handleGetOdds(player: Player, portalId: any): any
+local function handleGetOdds(player: Player, eggId: any): any
 	if not Net.rateLimit(player, "Draw.GetOdds", 4) then
 		return nil
 	end
-	if type(portalId) ~= "string" then
+	if type(eggId) ~= "string" then
 		return nil
 	end
-	return DrawService.getOdds(player, portalId)
+	return DrawService.getOdds(player, eggId)
 end
 
---- Welle B 08.12.2026: Shop-Liste aller Packs (Remote Draw.GetPacks). portalId optional: Etappe für die Chancen
---- der Spezial-Packs (Standard: höchste offene Etappe der Startwelt).
-local function handleGetPacks(player: Player, portalId: any): any
+--- Eier-Liste (Remote Draw.GetPacks). Argumente werden ignoriert.
+local function handleGetPacks(player: Player): any
 	if not Net.rateLimit(player, "Draw.GetPacks", 4) then
 		return nil
 	end
-	return DrawService.getPacks(player, if type(portalId) == "string" then portalId else nil)
+	return DrawService.getPacks(player)
 end
 
 local function handleGetLuck(player: Player): any
@@ -2012,7 +1766,7 @@ function DrawService:Start()
 		end
 	end)
 	PlayerData.ProfileChanged:Connect(function(player: Player, what: string)
-		-- mega fast-paced 08.12.2026: "rebirth" = Glücks-Züge (jeder Zug hebt das erspielte Glück)
+		-- mega fast-paced 08.12.2026: "rebirth" = Glücks-Züge (jedes Ei hebt das erspielte Glück)
 		-- Welle E 08.12.2026: "dinos" (Pet-Level ändert das Pet-Glück). Rebirth auffüllen ruft refreshPlayer selbst.
 		if what == "battle" or what == "potions" or what == "companions" or what == "rebirth" or what == "dinos" then
 			task.spawn(sendLuck, player, false)

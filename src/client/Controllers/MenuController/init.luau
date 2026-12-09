@@ -3,9 +3,14 @@
 	MenuController (Agent 28, Welle 3) – Menüs und gemeinsame UI-Bausteine.
 
 	Baut das HUD (Währung, Glück, Plätze, Knöpfe) und alle Menü-Fenster: Inventar, Team (mit Pets), Shop,
-	Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Einstellungen, Park und Rebirth (07.12.2026). Das Zieh-Fenster (DrawUIController)
-	und die Kampf-Oberfläche (BattleUIController) gehören anderen Controllern; die HUD-Knöpfe rufen sie
-	verzögert und in pcall auf.
+	Saison-Pass, Handel, DNA-Labor, Lexikon, Bestenlisten, Einstellungen, Park und Rebirth (07.12.2026). Die Zieh-Show
+	(DrawUIController) und die Kampf-Oberfläche (BattleUIController) gehören anderen Controllern; die HUD-Knöpfe rufen
+	sie verzögert und in pcall auf.
+
+	Eier statt Packs 09.12.2026: Gekauft wird im Eier-Reiter des Shops ("packs", MenuController/EggShop.luau). Ein
+	ProximityPrompt der neuen Lobby mit Attribut LobbyAction = "EggBuy" und PackId = Ei-ID (MapService, Map.md
+	"EggBuyPrompt") öffnet den Shop mit dem Ei-Fenster dieses Eis (Chancen, Inhalt, Kaufen). Geht ein Ei neu auf
+	(Spieler-Attribut UnlockedEggs, nach einem Trainer-/Boss-Sieg), kommt eine kurze Meldung.
 
 	Öffentlich (alles mit PUNKT aufrufen, nicht mit Doppelpunkt):
 	    MenuController.closeAll()               alle Menü-Fenster schliessen (Zieh-UI ruft das vor dem Öffnen)
@@ -18,7 +23,8 @@
 	Fenster-IDs und args:
 	    "Inventory"     { select = uid? }
 	    "Team"          { tab = "team" | "companions", pick = uid? }   ("Companions" ist ein Kürzel für den Pets-Reiter)
-	    "Shop"          { tab = "passes" | "slots" | "luck" | "currency" | "packs" }
+	    "Shop"          { tab = "passes" | "slots" | "luck" | "currency" | "packs", age = "Jura"?, egg = "Jura_5"? }
+	                    Eier 09.12.2026: "packs" = Eier-Reiter (age wählt das Zeitalter, egg öffnet das Ei-Fenster).
 	                    Shop-Ausbau 08.12.2026: Reiter aus Config/Monetization ui.tabs ("passes", "boosts", "currency",
 	                    "server", "packs"); "slots" und "luck" gehen über ui.tabAliases weiter.
 	    "SeasonPass", "Trade", "Lab", "Leaderboards" { board = id? }, "Settings"
@@ -36,6 +42,7 @@
 ]]
 
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local controllersFolder = script.Parent
@@ -45,7 +52,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Kit = require(UIFolder:WaitForChild("Kit") :: ModuleScript)
 local Theme = require(UIFolder:WaitForChild("Theme") :: ModuleScript)
 local TeamSuggest = require(UIFolder:WaitForChild("TeamSuggest") :: ModuleScript) -- Fehler-Runde C (Team-Vorschlag)
-local WorldLock = require(UIFolder:WaitForChild("WorldLock") :: ModuleScript) -- Welten-Sperre (07.12.2026)
+local WorldLock = require(UIFolder:WaitForChild("WorldLock") :: ModuleScript) -- Zeitalter-Sperre und Fortschritt (Eier 09.12.2026)
 local ConfigModule = require(Shared:WaitForChild("Config") :: ModuleScript)
 local Data = require(Shared:WaitForChild("Data") :: ModuleScript)
 
@@ -80,6 +87,9 @@ local SETTINGS = {
 	--- Dauer der Meldungen (Sekunden).
 	levelUpToastSeconds = 4,
 	tierToastSeconds = 5,
+	--- Eier statt Packs 09.12.2026: Attribut-Wert des Ei-Prompts (MapService, Map.md) und Dauer der Meldung "Neu offen".
+	eggPromptAction = "EggBuy",
+	eggUnlockToastSeconds = 5,
 }
 
 --- Gültige Fenster-IDs (Dateiname in Windows/).
@@ -503,7 +513,7 @@ local function listenGlobal()
 		if type(payload) ~= "table" then
 			return
 		end
-		local title = if type(payload.title) == "string" and payload.title ~= "" then payload.title else "Neue Welt offen!"
+		local title = if type(payload.title) == "string" and payload.title ~= "" then payload.title else "Neues Zeitalter offen!"
 		local body = if type(payload.body) == "string" then payload.body else ""
 		-- mega fast-paced 08.12.2026: Etappe II/III (payload.stage > 1) geht im Minutentakt auf. Sie bekommt nur das
 		-- kleinere Banner aus RebirthFx (mit payload.title/body), keine zusätzliche Meldung; im Kampf wartet das Banner,
@@ -602,6 +612,65 @@ local function registerZones()
 	end)
 end
 
+--- Eier statt Packs 09.12.2026: Ei-Prompt der neuen Lobby (LobbyAction "EggBuy", PackId = Ei-ID) öffnet das
+--- Ei-Fenster im Shop. Gekauft wird erst dort (Chancen vor dem Kauf). Der LobbyController lässt Prompts mit
+--- LobbyAction liegen, darum hört das Menü selbst.
+local function connectEggPrompts()
+	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt, player: Player)
+		if player ~= localPlayer or prompt:GetAttribute("LobbyAction") ~= SETTINGS.eggPromptAction then
+			return
+		end
+		local eggId = prompt:GetAttribute("PackId")
+		if type(eggId) ~= "string" or eggId == "" then
+			return
+		end
+		if not MenuController.open("Shop", { tab = "packs", egg = eggId }) and localPlayer:GetAttribute("InBattle") ~= true then
+			Kit.toast("Der Shop ist gerade nicht verfügbar.", "warning")
+		end
+	end)
+end
+
+--- Eier statt Packs 09.12.2026: Meldung, wenn ein Ei neu aufgeht (Attribut UnlockedEggs wächst). Nicht beim ersten
+--- Setzen (Laden) und nicht, wenn Eier wegfallen (Rebirth).
+-- STUDIO-TEST: Nach einem Trainer-Sieg genau eine Meldung "Neu offen: …" (und keine doppelte mit dem Kampf-Ergebnis)?
+local function watchEggUnlocks()
+	local known: { [string]: boolean }? = nil
+	local function read(): { [string]: boolean }?
+		local raw = localPlayer:GetAttribute(WorldLock.attributes.eggs)
+		if type(raw) ~= "string" then
+			return nil
+		end
+		local set = {}
+		for id in string.gmatch(raw, "[^,]+") do
+			set[id] = true
+		end
+		return set
+	end
+	known = read()
+	localPlayer:GetAttributeChangedSignal(WorldLock.attributes.eggs):Connect(function()
+		local now = read()
+		if now == nil then
+			return
+		end
+		local before = known
+		known = now
+		if before == nil then
+			return
+		end
+		local names = {}
+		for id in now do
+			if not before[id] then
+				local egg = WorldLock.Eggs.get(id)
+				table.insert(names, if egg then egg.displayName else id)
+			end
+		end
+		if #names > 0 then
+			table.sort(names)
+			Kit.toast(`🥚 Neu offen: {table.concat(names, ", ")}`, "success", SETTINGS.eggUnlockToastSeconds)
+		end
+	end)
+end
+
 --- Park: Platz-Auswahl, wenn der Spieler am eigenen Sockel E drückt oder tippt.
 local function connectPark()
 	task.spawn(function()
@@ -687,6 +756,8 @@ function MenuController:Start()
 	listenGlobal()
 	registerZones()
 	connectPark()
+	connectEggPrompts()
+	watchEggUnlocks()
 
 	-- Vorab bauen (nur kleine Fenster, die auf Server-Ereignisse hören müssen)
 	task.delay(SETTINGS.preloadDelaySeconds, function()

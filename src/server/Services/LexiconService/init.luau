@@ -5,6 +5,10 @@
 	Was der Dienst tut:
 	- Er liefert dem Client die Sammlung: einen festen Katalog (174 Einträge: 124 Dinos × 7 Varianten
 	  + 50 Hybride × 1 Platz, nur Variante None = 918 Plätze; Hybride haben nie eine Variante) und je Spieler eine kompakte Fund-Karte (1 Byte pro Eintrag, ein Bit pro Variante) samt Fortschritt in %.
+	  Eier statt Packs (09.12.2026): Gezählt werden die Arten mit Ei und die 50 Hybride. Seit dem Nachtrag
+	  09.12.2026 liegen alle 124 Arten in einem Ei (174 Einträge, 918 Plätze). Arten ohne Ei (Config/Eggs.luau
+	  retiredDinos, zurzeit keine) stünden am Ende des Katalogs (`retired = true`) und zählten nur, wenn der
+	  Spieler sie gefunden hat (Details: Catalog.luau, docs/systeme/Lexicon.md).
 	- Er merkt, wenn ein Spieler etwas Neues ins Lexikon bekommt (Ziehen, Labor, Handel ...), und schickt
 	  das Ereignis "Neu im Lexikon!" an genau diesen Client.
 
@@ -70,6 +74,8 @@ export type EntryState = {
 	found: boolean,
 	mask: number,
 	variants: { [string]: boolean },
+	--- Eier 09.12.2026: Art ohne Ei (zählt nur, wenn gefunden)
+	retired: boolean,
 }
 
 export type AddedEntry = {
@@ -262,6 +268,7 @@ function LexiconService.getEntries(player: Player): { EntryState }?
 			found = mask ~= 0,
 			mask = mask,
 			variants = variants,
+			retired = entry.retired,
 		}
 	end
 	return result
@@ -367,7 +374,9 @@ function LexiconService:Start()
 		ensureState(player)
 	end
 
-	print(`[Lexicon] bereit: {Catalog.entryCount} Einträge, {Catalog.slotCount} Plätze.`)
+	print(
+		`[Lexicon] bereit: {Catalog.countedEntries} Einträge, {Catalog.slotCount} Plätze (+ {Catalog.retiredCount} Ruheständler, zählen nur gefunden).`
+	)
 end
 
 return LexiconService

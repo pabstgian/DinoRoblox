@@ -10,6 +10,9 @@
 	Die Nummer (`#001`) ist `index`; die ID des Eintrags wird NIE angezeigt (nur für die Silhouette gebraucht).
 	Öffnen: ctx.open("Lexicon", { category = "Jura"? })
 	UI-Stil-Runde 08.12.2026: Fenster-Symbol, Prozent-Pille oben rechts, Reiter mit Symbol, Detail mit Wert-Chips.
+	Eier statt Packs 09.12.2026 (Katalog-Format 3, LexiconService/Catalog.luau): Arten ohne Ei (`entry.retired`, stehen
+	am Ende des Katalogs; zurzeit keine, Eggs.retiredDinos ist leer) zeigt die Liste nur, wenn sie gefunden sind. Hinweis für
+	nicht entdeckte Einträge nennt die Eier statt der Portale.
 ]]
 
 local SETTINGS = {
@@ -146,6 +149,10 @@ return function(ctx)
 		for index, entry in catalog.entries do
 			local found = entryFound(index)
 			local pass = currentCategory == "all" or entry.category == currentCategory
+			-- Eier 09.12.2026: Ruheständler (keine Art mehr in einem Ei) nur zeigen, wenn gefunden
+			if pass and entry.retired == true and not found then
+				pass = false
+			end
 			if pass and onlyFound and not found then
 				pass = false
 			end
@@ -280,7 +287,7 @@ return function(ctx)
 			})
 			Kit.label({
 				parent = info,
-				text = "Noch nicht entdeckt. Zieh Karten in den Portalen, erschaffe Hybride im DNA-Labor oder tausche mit anderen Spielern.",
+				text = "Noch nicht entdeckt. Öffne Eier im Shop, erschaffe Hybride im DNA-Labor oder tausche mit anderen Spielern.",
 				color = Theme.colors.textDim,
 				layoutOrder = nextOrder(),
 			})

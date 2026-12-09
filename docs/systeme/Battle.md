@@ -60,6 +60,10 @@ Jede RemoteFunction antwortet `{ ok = boolean, code = string?, message = string?
 | `Block` | `(battleId, pressTime)` | 4 |
 | `Super` | `(battleId)` | 2 |
 | `Forfeit` | `(battleId)` | 2 |
+| `StartTrainer` | `(age, step, uids?)` Trainer-/Boss-Kampf eines Zeitalters (Eier statt Packs 09.12.2026, Abschnitt 5.2). Antwort nur als `Notice` (Fehler oder `trainerStarted`), danach `Started` | 2 (`rateLimits.lobby`) |
+
+`StartTrainer` legt der BattleService selbst an (`Net.event("Battle", "StartTrainer")`), es steht nicht in
+`Shared.Battle.Events`.
 
 ### 2.3 RemoteFunctions
 
@@ -126,6 +130,7 @@ Jedes Ereignis ist ein Array, `e[1]` = Typ (`Events.Type`). **ref** = Seite × 1
 | 1v1 gegen Spieler | `Ranked1v1` (Alias `Ranked`) | `Matchmaking.Join("Ranked")` (Agent 24); Ersatz `Battle.JoinQueue` | ja |
 | Freundeskampf | `Friendly` (Alias `Friend`) | `Battle.InviteFriend` → `RespondInvite` | **keine** (Designer-Entscheid 6) |
 | Boss-Raid | `BossRaid` (Alias `Raid`) | `Battle.JoinRaid` (Warteraum 2–4 Spieler, Countdown 10 s ab 2 Spielern, bei 4 sofort) | ja (`bossRaid.rewards`) |
+| Trainer-Kampf | `Trainer` (Alias `Trainers`) | `Battle.StartTrainer(age, step, uids?)` (Eier statt Packs 09.12.2026) | ja, wie ein Bot-Sieg, plus Trainer-Belohnung (Abschnitt 5.2) |
 
 Im Raid stehen die Spieler auf Seite 1 (refs 11–14), der Boss auf Seite 2 (ref 21). Die Boss-Spezial trifft alle Spieler; jeder blockt selbst.
 
@@ -150,6 +155,43 @@ Werte in `Config.Battle`, Code in `BattleService.grantRewards` und `finishSessio
   erhöhen `profile.stats.rewardedWins` (Schlüssel aus `Config.Leaderboards.wins.statKey`). Fehlt der Zähler (alter
   Spielstand), wird er zuerst auf `battle.wins - 1` gesetzt. `battle.wins` zählt weiter alle Siege. Siehe
   `docs/systeme/Leaderboards.md`.
+
+### 5.2 Trainer-Kampf (Eier statt Packs 09.12.2026)
+
+Jedes Zeitalter hat 3 Trainer und 1 Boss (`src/shared/Config/Trainers.luau`, Kalibrierung und Ablauf:
+`docs/systeme/Trainer.md`). Der Gegner ist ein Bot mit festem Team (3 Dinos, ein Level je Kampf) und festem
+`skill`.
+
+Server-Prüfungen bei `StartTrainer(age, step, uids?)` (in dieser Reihenfolge, jede Absage als `Notice`):
+
+| Prüfung | Code |
+|---|---|
+| Rate-Limit | `rateLimited` |
+| `age` kein Zeitalter oder `step` kein Kampf | `trainerUnknown` |
+| Spielstand nicht geladen | `notLoaded` |
+| schon im Kampf | `alreadyInBattle` |
+| Handel offen (auch vorbereitet) | `trainerBusyTrade` |
+| Ei-Kauf oder Auto-Öffnen läuft (`DrawService.isDrawing`) | `trainerBusyDraw` |
+| Zeitalter gesperrt (Boss davor nicht besiegt) | `trainerAgeLocked` |
+| alle 4 Kämpfe schon besiegt | `trainerAllDone` |
+| `step ~= Eggs.nextFight(profile.ageProgress, age)` | `trainerNotNext` |
+| `uids` angegeben, aber ungültig (wie `SetTeam`) | Codes von `SetTeam` |
+| Team ungültig, Start fehlgeschlagen (`startBattle`) | Codes von `startBattle` |
+
+Erfolg: `Notice` mit Code `trainerStarted`, danach `Started` mit Feld `trainer = { age, step, id, kind, name }`.
+
+Ende:
+- **Sieg:** die normale Bot-Sieg-Belohnung (Glück, Serie, Siege, XP, Fossilien und Münzen, Tageslimit „bot“).
+  Danach `AgeService.recordFightWin(player, age, step)`. Nur wenn das klappt, gibt es die Trainer-Belohnung
+  (`reward.coins` über `Data.addCoins(…, "trainer")`, `reward.fossils` über `Data.addCurrency`). Sie gilt auch, wenn
+  das Tageslimit für Bot-Kämpfe erreicht ist. Weil der Fortschritt danach weiterzählt, gibt es sie nur einmal pro
+  Durchgang (bis zum nächsten Rebirth).
+- **Niederlage oder Abbruch:** kein Fortschritt, keine Trainer-Belohnung.
+- `Ended` hat dann `trainerId` und `rewards.trainer = { age, step, id, kind, name, recorded, coins, fossils }`;
+  `rewards.coins` und `rewards.currency` enthalten die Trainer-Belohnung schon. Meldung: `trainerWon`,
+  `trainerBossWon`, `trainerFinalBossWon` (Boss der Eiszeit) oder `trainerLost`.
+- **Ort:** wie jeder Kampf bisher. Nur wenn `Config/Map.luau` `arena.useForBattles = true` ist, ruft der Dienst die
+  Arena-Haken der Karte (`MapService/Regions/Arena`: `setArenaType`, `setFightActive`) für das Zeitalter des Trainers.
 
 ## 6. Siegesanimationen
 
@@ -253,3 +295,7 @@ Server: alle in `src/shared/Config/Battle.luau` (Abschnitte oben). Client: alle 
 13. Boss-Raid mit 2–4 Testspielern: Warteraum, Countdown, Boss gross auf der Gegenseite, Boss-Spezial trifft alle.
 14. Handy (Touch, Hochformat und Querformat): alle Knöpfe erreichbar, Kreise gross genug, keine Überlappung mit der Roblox-Leiste.
 15. Skripte neu laden während eines Kampfes (Spieler-Reset) → Kampf-Ansicht kommt über `GetState` zurück.
+16. Trainer-Kampf (Eier statt Packs): Trias Trainer 1 starten → Kampf gegen „Wanderin Mila“; Sieg → Attribut
+    `AgeProgress` zeigt `Trias:1`, Ei Trias 2 offen, Münzen +800. Trainer 3 vor Trainer 2 → `trainerNotNext`.
+    Während Auto-Öffnen → `trainerBusyDraw`. Niederlage → kein Fortschritt. Tageslimit Bot voll → Trainer-Belohnung
+    kommt trotzdem.

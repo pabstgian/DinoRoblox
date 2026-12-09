@@ -2,7 +2,7 @@
 --[[
 	DrawUIController/Reveal.luau – Bühne für das Aufdecken gezogener Karten (Agent 25).
 
-	Jedes Draw.Result (Gratis-Zug, Auto Open, Pack) kommt hier in eine Warteschlange. Die Bühne zeigt:
+	Jedes Draw.Result (Ei-Kauf, Auto Open, Geschenk) kommt hier in eine Warteschlange. Die Bühne zeigt:
 	  - 1 Karte: Karte in der Mitte, Show ihrer Seltenheit (RarityShow), dann Varianten-Effekt (VariantFx).
 	  - mehrere Karten (Triple Open, Packs): Karten verdeckt im Raster; gewöhnliche drehen sich am Platz,
 	    ab Settings.spotlightFromOrder (Selten) kommt die Karte für ihre Show in die Mitte und danach zurück.
@@ -15,7 +15,12 @@
 	  und wenn sich Ergebnisse stauen. Legendär und seltener laufen nie kürzer als Settings.speed.fastMinForEvent.
 
 	Der Server ist die Quelle: Die Karten sind schon gespeichert, bevor das Ergebnis hier ankommt. Die Bühne
-	zeigt nur an und schickt nie selbst etwas (ausser "Nochmal ziehen" über ctrl.requestDraw).
+	zeigt nur an und schickt nie selbst etwas (ausser "Nochmal öffnen" über ctrl.requestDraw).
+
+	Eier statt Packs 09.12.2026: Ein Ei-Kauf kommt als source "Pack" mit eggId (= packId) (Config/Eggs.luau). Die Leiste
+	zeigt "🥚 Ei-Name" (result.eggName bzw. packName, sonst Eggs.displayName); "Nochmal öffnen" kauft dasselbe Ei mit derselben
+	Anzahl nochmal (ctrl.requestDraw(eggId, count), Knopf-Zustand über ctrl.getDrawButtonState(eggId)). Gratis-Züge
+	(source "Draw") gibt es nicht mehr.
 
 	Reveal.init(screenParent, ctrl)   einmal
 	Reveal.push(result)               Ergebnis anzeigen (Auto Open unter Settings.autoBigRevealFromOrder:
@@ -26,6 +31,9 @@
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Eggs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript)
 
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
@@ -50,6 +58,8 @@ type Job = {
 	portal: string?,
 	--- mega fast-paced 08.12.2026: Etappe des Zugs (Draw.Result.stage, z. B. "Jura_2"); "Nochmal ziehen" zieht dort.
 	stage: string?,
+	--- Eier statt Packs 09.12.2026: Ei-ID eines Ei-Kaufs (packId), nur dann gibt es "Nochmal öffnen".
+	egg: string?,
 	maxOrder: number,
 }
 
@@ -98,6 +108,17 @@ local stepConnection: RBXScriptConnection? = nil
 local function usingGamepad(): boolean
 	local last = UserInputService:GetLastInputType()
 	return last.Name:sub(1, 7) == "Gamepad"
+end
+
+--- Eier statt Packs 09.12.2026: Ei-ID eines Ergebnisses (eggId, sonst altes Feld packId), nur bekannte Eier.
+local function eggIdOf(result: any): string?
+	for _, field in { "eggId", "packId" } do
+		local value = result[field]
+		if type(value) == "string" and Eggs.get(value) ~= nil then
+			return value
+		end
+	end
+	return nil
 end
 
 local function orderOf(card: any): number
@@ -347,7 +368,7 @@ local function build(parent: Instance)
 		LayoutOrder = 5,
 		Size = UDim2.new(0, 250, 0, 56),
 		AutoButtonColor = false,
-		Text = Gui.emoji("draw", "🎲") .. " Nochmal ziehen",
+		Text = "🥚 Nochmal öffnen",
 		TextSize = 22,
 		ZIndex = 10,
 		ClipsDescendants = true,
@@ -393,7 +414,8 @@ function Reveal.refreshBar()
 	ui.fastButton.BackgroundColor3 = if fastOn then C.good else C.locked
 	ui.skipButton.Visible = phase == "show"
 	ui.continueButton.Visible = phase == "done"
-	ui.againButton.Visible = phase == "done" and job ~= nil and job.source == "Draw" and job.portal ~= nil
+	-- Eier statt Packs 09.12.2026: nur nach einem eigenen Ei-Kauf (nicht Auto Open, nicht Geschenk)
+	ui.againButton.Visible = phase == "done" and job ~= nil and job.source == "Pack" and job.egg ~= nil
 	-- Weniger Text: Glück als Pille, Warnung nur bei fast vollem Inventar
 	local info = ""
 	local nearFull = false
@@ -403,7 +425,19 @@ function Reveal.refreshBar()
 		-- Welle C 08.12.2026: bei Packs den Pack-Namen zeigen (Münzen-Packs kommen mit portal = nil, jede Karte
 		-- trägt ihre Welt in card.portal; makeSlot/CardView nehmen dann die Welt der Karte für Rückseite und Rahmen).
 		-- STUDIO-TEST: Enthüllung eines Münzen-Packs (portal = nil) mit Karten aus mehreren Welten ansehen.
-		if (job.source == "Pack" or job.source == "PackReward") and type(job.result.packName) == "string" then
+		-- Eier statt Packs 09.12.2026: Ei-Name (auch bei Auto Open) mit 🥚
+		local eggInfo = if job.egg then Eggs.get(job.egg) else nil
+		if eggInfo ~= nil then
+			local name = eggInfo.displayName
+			for _, field in { "eggName", "packName" } do
+				local value = job.result[field]
+				if type(value) == "string" and value ~= "" then
+					name = value
+					break
+				end
+			end
+			table.insert(parts, "🥚 " .. name)
+		elseif (job.source == "Pack" or job.source == "PackReward") and type(job.result.packName) == "string" then
 			table.insert(parts, Gui.emoji("pack", "🎴") .. " " .. job.result.packName)
 		end
 		if type(job.result.luckText) == "string" then
@@ -426,11 +460,14 @@ local function updateAgainButton()
 		return
 	end
 	local job = current.job
-	local state = if job then call("getDrawButtonState", job.stage or job.portal) else nil
+	local state = if job then call("getDrawButtonState", job.egg) else nil
 	if type(state) ~= "table" then
 		return
 	end
-	button.Text = Gui.emoji("draw", "🎲") .. " " .. (state.againLabel or "Nochmal ziehen")
+	local icon = if type(state.againIcon) == "string" then state.againIcon else "🥚"
+	local count = if job then #job.cards else 1
+	local suffix = if count > 1 and state.enabled then ` ×{count}` else ""
+	button.Text = icon .. " " .. (state.againLabel or "Nochmal öffnen") .. suffix
 	button.BackgroundColor3 = if state.enabled then C.button else C.locked
 	ui.againFill.Size = UDim2.fromScale(math.clamp(1 - (state.progress or 1), 0, 1), 1)
 end
@@ -876,6 +913,7 @@ function Reveal.push(result: any): boolean
 		source = source,
 		portal = if type(result.portal) == "string" then result.portal else nil,
 		stage = if type(result.stage) == "string" then result.stage else nil,
+		egg = eggIdOf(result),
 		maxOrder = maxOrder,
 	}
 	if #queue >= Settings.maxQueuedReveals then
@@ -930,14 +968,14 @@ function Reveal.continue()
 	end
 end
 
---- "Nochmal ziehen" (nur nach einem Gratis-Zug). Das neue Ergebnis ersetzt das alte, sobald es da ist.
+--- "Nochmal öffnen" (nur nach einem Ei-Kauf): dasselbe Ei mit derselben Anzahl. Das neue Ergebnis ersetzt das alte,
+--- sobald es da ist. (Früher "Nochmal ziehen" nach einem Gratis-Zug am Portal.)
 function Reveal.again()
 	local job = current.job
-	if current.phase ~= "done" or job == nil or job.portal == nil then
+	if current.phase ~= "done" or job == nil or job.egg == nil then
 		return
 	end
-	-- mega fast-paced 08.12.2026: in derselben Etappe nochmal ziehen (Welt-ID allein = höchste offene Etappe)
-	call("requestDraw", job.stage or job.portal)
+	call("requestDraw", job.egg, #job.cards)
 end
 
 --- Hauptaktion (Leertaste, Enter, Controller A): überspringen bzw. nochmal ziehen.

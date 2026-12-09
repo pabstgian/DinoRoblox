@@ -13,6 +13,10 @@
 	                                 -- mega fast-paced 08.12.2026: dazu stageId, stage (1..3), name, worldName;
 	                                 -- Etappe II/III bekommt ein kleineres, kürzeres Banner (portalId = Welt)
 
+	Eier statt Packs 09.12.2026: Etappen und Glücks-Schwellen entfallen; ein neues Zeitalter geht nach dem Boss des
+	vorigen auf. Das Banner nimmt die Farbe aus payload.portalId bzw. payload.age (Lobby.portalLook) und die Ersatz-Titel
+	aus SETTINGS (nicht mehr aus Config/Worlds).
+
 	Nur Anzeige. Sounds: rebirthDone, worldUnlock (Config/Sounds.luau, SoundController).
 	Im Kampf (Attribut InBattle) wartet der Welten-Effekt, bis der Kampf vorbei ist (die Meldung kommt sofort).
 ]]
@@ -23,7 +27,6 @@ local TweenService = game:GetService("TweenService")
 
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local Rebirth = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
-local Worlds = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
 local LobbyConfig = require(ConfigFolder:WaitForChild("Lobby") :: ModuleScript)
 
 -- Offene Werte (Standard, leicht änderbar)
@@ -44,6 +47,9 @@ local SETTINGS = {
 	stageSeconds = 2.8,
 	stageWidth = 420,
 	stageHeight = 100,
+	--- Eier statt Packs 09.12.2026: Ersatz-Titel, wenn der Server keinen schickt (früher Config/Worlds.texts).
+	unlockedTitle = "Neues Zeitalter offen!",
+	stageUnlockedTitle = "Neu offen!",
 	--- Im Kampf höchstens so lange auf das Kampfende warten (Sekunden), sonst entfällt der Welten-Effekt.
 	maxBattleWaitSeconds = 300,
 	gold = Color3.fromRGB(255, 205, 80),
@@ -331,14 +337,14 @@ function RebirthFx.new(ctx)
 		local gui, root = makeGui("WorldUnlockFx", Rebirth.ui.worldEffectDisplayOrder)
 		worldGui = gui
 		-- portalId = Welt (auch bei Etappen, mega fast-paced 08.12.2026) -> Farbe des Lobby-Portals
-		local color = portalColor(payload.portalId)
+		local color = portalColor(payload.portalId or payload.age or payload.ageId)
 		-- mega fast-paced 08.12.2026: Etappe II/III kleiner und kürzer (Freischaltung beim Laden = grosses Banner)
 		local small = (tonumber(payload.stage) or 1) > 1 and payload.reason ~= "migration"
 		local seconds = if small then SETTINGS.stageSeconds else SETTINGS.worldSeconds
 		local width = if small then SETTINGS.stageWidth else SETTINGS.worldWidth
 		local height = if small then SETTINGS.stageHeight else SETTINGS.worldHeight
 		local titleSize = if small then 26 else 34
-		local defaultTitle = if small then Worlds.texts.stageUnlockedTitle else Worlds.texts.unlockedTitle
+		local defaultTitle = if small then SETTINGS.stageUnlockedTitle else SETTINGS.unlockedTitle
 
 		-- Rand-Schein in der Portal-Farbe (oben und unten), nur bei einer neuen Welt
 		for _, top in (if small then {} else { true, false }) do

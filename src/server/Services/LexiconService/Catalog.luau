@@ -5,7 +5,21 @@
 	Der Katalog entsteht beim Laden aus den Config-Dateien (keine Doppelpflege):
 	  1. Trias, Jura, Kreide, Eiszeit: die Dinos der Portale (Config.Portals.order, Reihenfolge wie dort)
 	  2. Hybrids: alle Hybride (Config.Hybrids, Reihenfolge wie dort)
+	  3. Ruheständler (Eier 09.12.2026): die Arten ohne Ei (Config/Eggs.luau Eggs.isRetired, Liste
+	     Eggs.retiredDinos) in der Reihenfolge von Config.Dinos, Kategorie = ihr Zeitalter (Dinos.luau `portal`),
+	     Feld `retired = true`. Sie stehen am ENDE des Katalogs, damit die Nummern der zählenden Einträge lückenlos
+	     bleiben (erst alle Arten mit Ei, dann die Hybride).
+	     Nachtrag 09.12.2026 (Entscheid des Nutzers): Alle 124 Arten liegen in einem Ei, Eggs.retiredDinos ist leer.
+	     Block 3 ist damit leer; er bleibt als Haken, falls später eine Art ihr Ei verliert.
 	(Fehler-Runde C, docs/ABGLEICH.md V4: die Fantasy-Kategorie ist entfernt, Mythisch/Secret sind echte Dinos.)
+
+	Zählen (Eier statt Packs, 09.12.2026, Designer-Entscheid): Die Gesamtzahl sind die Arten mit Ei (je
+	7 Varianten-Plätze) und die 50 Hybride (1 Platz). Seit dem Nachtrag (alle 124 Arten mit Ei):
+	174 Einträge, 918 Plätze, wie vor den Eiern. Ein Ruheständler zählt nur, wenn
+	man ihn hat (irgendeine Variante im Lexikon): dann zählt er als Eintrag, und seine GEFUNDENEN Varianten zählen
+	als Plätze (gefunden = gesamt, er wird nie mehr gezogen; so bleibt 100 % erreichbar und sinkt nie).
+	Kategorie-Felder first/last/entries/slots beschreiben nur den Block der zählenden Einträge (ohne Ruheständler);
+	retiredEntries = Ruheständler dieser Kategorie im Katalog.
 
 	Jeder Eintrag hat einen festen Index (1..N, in genau dieser Reihenfolge) und bis zu 7 Varianten-Plätze.
 	Der Zustand eines Eintrags ist eine Maske (0..127): Bit k-1 gehört zur k-ten Variante in
@@ -30,6 +44,8 @@ local function loadShared(...: string): any
 end
 
 local Config = loadShared("Shared", "Config")
+-- Eier statt Packs (09.12.2026): Eggs.isRetired (Eggs.luau lädt nichts, keine Kreis-Abhängigkeit)
+local Eggs = loadShared("Shared", "Config", "Eggs")
 
 export type Entry = {
 	index: number,
@@ -45,15 +61,20 @@ export type Entry = {
 	slots: number,
 	--- Bits der Varianten, die dieser Eintrag haben kann (Hybrid: nur None).
 	allowedMask: number,
+	--- Eier 09.12.2026: true = Art ohne Ei (zählt nur, wenn gefunden; steht am Ende des Katalogs).
+	retired: boolean,
 }
 
 export type Category = {
 	id: string,
 	displayName: string,
+	--- Bereich der zählenden Einträge (ohne Ruheständler)
 	first: number,
 	last: number,
 	entries: number,
 	slots: number,
+	--- Eier 09.12.2026: Ruheständler dieser Kategorie (am Ende des Katalogs)
+	retiredEntries: number,
 }
 
 export type Count = {
@@ -80,7 +101,9 @@ local Catalog = {}
 
 --- Version des Katalog-Formats (der Client kann damit einen Zwischenspeicher prüfen).
 --- 2: Hybride haben nur 1 Platz (Feld `slots` je Eintrag).
-Catalog.FORMAT_VERSION = 2
+--- 3 (Eier 09.12.2026): Feld `retired` je Eintrag, Ruheständler am Ende, Kategorie-Feld `retiredEntries`,
+---   Katalog-Felder `countedEntries` / `retiredCount`; slotCount ohne Ruheständler.
+Catalog.FORMAT_VERSION = 3
 
 ---------------------------------------------------------------------------
 -- Varianten und Bits
@@ -124,7 +147,7 @@ local byId: { [string]: Entry } = {}
 local categories: { Category } = {}
 local categoryById: { [string]: Category } = {}
 
-local function addEntry(id: string, kind: string, category: string, portal: string?, isHybrid: boolean)
+local function addEntry(id: string, kind: string, category: string, portal: string?, isHybrid: boolean, retired: boolean?)
 	if byId[id] then
 		warn(`[Lexicon] ID '{id}' kommt im Katalog doppelt vor und wird übersprungen.`)
 		return
@@ -138,6 +161,7 @@ local function addEntry(id: string, kind: string, category: string, portal: stri
 		isHybrid = isHybrid,
 		slots = if isHybrid then 1 else variantCount,
 		allowedMask = if isHybrid then hybridMask else fullMask,
+		retired = retired == true,
 	}
 	table.insert(entries, entry)
 	byId[id] = entry
@@ -151,6 +175,7 @@ local function openCategory(id: string, displayName: string): Category
 		last = #entries,
 		entries = 0,
 		slots = 0,
+		retiredEntries = 0,
 	}
 	table.insert(categories, category)
 	categoryById[id] = category
@@ -167,16 +192,24 @@ local function closeCategory(category: Category)
 	category.slots = slots
 end
 
--- 1. Die Portale (Reihenfolge Config.Portals.order)
+local function isRetired(dinoId: string): boolean
+	local ok, result = pcall(Eggs.isRetired, dinoId)
+	return ok and result == true
+end
+
+-- 1. Die Portale (Reihenfolge Config.Portals.order). Seit 09.12.2026 stehen dort nur Arten mit Ei (alle 124).
 for _, portalId in Config.Portals.order do
 	local portal = Config.Portals.byId[portalId]
 	if portal then
 		local category = openCategory(portal.id, portal.eraName)
 		for _, dinoId in portal.dinoIds do
-			if Config.Dinos.byId[dinoId] then
-				addEntry(dinoId, "Dino", portal.id, portal.id, false)
-			else
+			if Config.Dinos.byId[dinoId] == nil then
 				warn(`[Lexicon] Dino '{dinoId}' steht in Portals, aber nicht in Dinos und fehlt im Lexikon.`)
+			elseif isRetired(dinoId) then
+				-- kommt unten als Ruheständler (Block 3)
+				warn(`[Lexicon] Dino '{dinoId}' hat kein Ei, steht aber in Portals; zählt als Ruheständler.`)
+			else
+				addEntry(dinoId, "Dino", portal.id, portal.id, false)
 			end
 		end
 		closeCategory(category)
@@ -194,15 +227,39 @@ do
 	closeCategory(category)
 end
 
+-- 3. Ruheständler (Eier 09.12.2026): Arten ohne Ei am Ende, Kategorie = ihr Zeitalter. Zählen nur, wenn gefunden.
+local countedEntries = #entries
+for _, dino in Config.Dinos.list do
+	if byId[dino.id] == nil then
+		local category = categoryById[dino.portal]
+		if category == nil then
+			warn(`[Lexicon] Dino '{dino.id}': Zeitalter '{dino.portal}' fehlt in Portals.order, nicht im Lexikon.`)
+		elseif isRetired(dino.id) then
+			addEntry(dino.id, "Dino", dino.portal, dino.portal, false, true)
+			category.retiredEntries += 1
+		else
+			warn(`[Lexicon] Dino '{dino.id}' hat ein Ei, steht aber in keinem Portal (Portals.dinoIds); fehlt im Lexikon.`)
+		end
+	end
+end
+
 Catalog.entries = entries
 Catalog.byId = byId
 Catalog.categories = categories
 Catalog.categoryById = categoryById
+--- Alle Katalog-Einträge inkl. Ruheständler (Länge der Masken, 174).
 Catalog.entryCount = #entries
---- Alle Plätze: Dinos × Varianten + Hybride × 1 (z. B. 124 × 7 + 50 × 1 = 918).
+--- Zählende Einträge ohne Ruheständler (Eier 09.12.2026, Nachtrag: 124 Arten mit Ei + 50 Hybride = 174).
+Catalog.countedEntries = countedEntries
+--- Ruheständler im Katalog (Eggs.retiredDinos; seit dem Nachtrag 09.12.2026: 0).
+Catalog.retiredCount = #entries - countedEntries
+--- Feste Plätze ohne Ruheständler: Arten mit Ei × Varianten + Hybride × 1 (Nachtrag 09.12.2026:
+--- 124 × 7 + 50 × 1 = 918, wie vor den Eiern). Gefundene Ruheständler kommen je Spieler dazu (Catalog.computeProgress).
 local totalSlots = 0
 for _, entry in entries do
-	totalSlots += entry.slots
+	if not entry.retired then
+		totalSlots += entry.slots
+	end
 end
 Catalog.slotCount = totalSlots
 
@@ -256,30 +313,54 @@ local function percentOf(found: number, total: number): number
 end
 
 --- Fortschritt gesamt, je Kategorie und je Variante.
+--- Eier 09.12.2026: Ruheständler (entry.retired) zählen nur, wenn gefunden: dann +1 Eintrag (gefunden und gesamt)
+--- und je gefundener Variante +1 Platz (gefunden und gesamt). Nicht gefundene Ruheständler zählen gar nicht.
 function Catalog.computeProgress(masks: { number }): Progress
 	local totalFound = 0
+	local totalSlots = 0
 	local totalEntriesFound = 0
+	local totalEntries = 0
 	local categoryCounts: { [string]: Count } = {}
+	local rows: { [string]: { found: number, total: number, entriesFound: number, entries: number } } = {}
 
 	for _, category in categories do
-		local found = 0
-		local entriesFound = 0
-		for index = category.first, category.last do
+		rows[category.id] = { found = 0, total = 0, entriesFound = 0, entries = 0 }
+	end
+	for index, entry in entries do
+		local row = rows[entry.category]
+		if row then
 			local mask = masks[index] or 0
-			if mask ~= 0 then
-				entriesFound += 1
-				found += popcount[mask] or 0
+			local bits = if mask ~= 0 then popcount[mask] or 0 else 0
+			if entry.retired then
+				if mask ~= 0 then
+					row.found += bits
+					row.total += bits
+					row.entriesFound += 1
+					row.entries += 1
+				end
+			else
+				row.total += entry.slots
+				row.entries += 1
+				if mask ~= 0 then
+					row.found += bits
+					row.entriesFound += 1
+				end
 			end
 		end
+	end
+	for _, category in categories do
+		local row = rows[category.id]
 		categoryCounts[category.id] = {
-			found = found,
-			total = category.slots,
-			percent = percentOf(found, category.slots),
-			entriesFound = entriesFound,
-			entries = category.entries,
+			found = row.found,
+			total = row.total,
+			percent = percentOf(row.found, row.total),
+			entriesFound = row.entriesFound,
+			entries = row.entries,
 		}
-		totalFound += found
-		totalEntriesFound += entriesFound
+		totalFound += row.found
+		totalSlots += row.total
+		totalEntriesFound += row.entriesFound
+		totalEntries += row.entries
 	end
 
 	local variantCounts: { [string]: VariantCount } = {}
@@ -290,10 +371,14 @@ function Catalog.computeProgress(masks: { number }): Progress
 		for entryIndex, entry in entries do
 			-- Nur Einträge, die diese Variante haben können (Hybride nur bei None).
 			if bit32.btest(entry.allowedMask, bit) then
-				total += 1
 				local mask = masks[entryIndex] or 0
-				if mask ~= 0 and bit32.btest(mask, bit) then
-					found += 1
+				local has = mask ~= 0 and bit32.btest(mask, bit)
+				-- Ruheständler: nur gefundene Varianten zählen (Eier 09.12.2026)
+				if not entry.retired or has then
+					total += 1
+					if has then
+						found += 1
+					end
 				end
 			end
 		end
@@ -307,10 +392,10 @@ function Catalog.computeProgress(masks: { number }): Progress
 	return {
 		total = {
 			found = totalFound,
-			total = Catalog.slotCount,
-			percent = percentOf(totalFound, Catalog.slotCount),
+			total = totalSlots,
+			percent = percentOf(totalFound, totalSlots),
 			entriesFound = totalEntriesFound,
-			entries = #entries,
+			entries = totalEntries,
 		},
 		categories = categoryCounts,
 		variants = variantCounts,
@@ -335,6 +420,7 @@ local publicCatalog: any = nil
 
 --- Der Katalog, wie ihn der Client bekommt. Enthält bewusst NUR ID, Art, Kategorie und Zeitportal:
 --- keine Namen, keine Seltenheit, keine Werte (das sind die Details, die erst nach dem Fund gezeigt werden).
+--- Eier 09.12.2026: `retired = true` bei Arten ohne Ei (der Client zeigt sie nur, wenn gefunden).
 function Catalog.getPublic(): any
 	if publicCatalog then
 		return publicCatalog
@@ -348,6 +434,8 @@ function Catalog.getPublic(): any
 			portal = entry.portal,
 			--- Plätze des Eintrags: 1 = nur Variante None (Hybrid), sonst alle Varianten.
 			slots = entry.slots,
+			--- Eier 09.12.2026: Art ohne Ei (nur anzeigen und zählen, wenn gefunden), sonst nil
+			retired = if entry.retired then true else nil,
 		}
 	end
 	local publicCategories = {}
@@ -359,6 +447,7 @@ function Catalog.getPublic(): any
 			last = category.last,
 			entries = category.entries,
 			slots = category.slots,
+			retiredEntries = category.retiredEntries,
 		}
 	end
 	publicCatalog = {
@@ -366,8 +455,13 @@ function Catalog.getPublic(): any
 		variants = table.clone(variantIds),
 		categories = publicCategories,
 		entries = publicEntries,
+		--- alle Einträge inkl. Ruheständler (Länge der Masken)
 		entryCount = #entries,
+		--- Plätze ohne Ruheständler (gefundene Ruheständler kommen im Fortschritt dazu)
 		slotCount = Catalog.slotCount,
+		--- Eier 09.12.2026: zählende Einträge (ohne Ruheständler) und Anzahl Ruheständler
+		countedEntries = Catalog.countedEntries,
+		retiredCount = Catalog.retiredCount,
 	}
 	return publicCatalog
 end

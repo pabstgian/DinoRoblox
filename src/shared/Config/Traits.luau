@@ -21,7 +21,7 @@
 	Werte und Begründung: docs/balancing.md 21.
 
 	Eine zentrale Stelle für alle Wirkungen: Traits.getBonuses(traits) -> Bonuses. Die Dienste lesen nur daraus
-	(Kampf, Ziehen, Packs, Pets, Fossilien, Fusion, XP).
+	(Kampf, Ziehen/Eier, Pets, Fossilien, Fusion, XP).
 ]]
 
 local Rarities = require(script.Parent.Rarities)
@@ -83,7 +83,7 @@ export type TraitDef = {
 	  blockWindow    Block-Fenster +value Sekunden
 	  rarityChance   Chance der Seltenheit `rarity` relativ × (1 + value) (nach dem Glück-Deckel)
 	  variantChance  Chance der Variante `variant` relativ × (1 + value)
-	  packDiscount   alle Packs value günstiger
+	  packDiscount   alle Eier value günstiger (Name bleibt, Eier statt Packs 09.12.2026)
 	  petCoins       Pet-Einkommen (Münzen/s) × (1 + value)
 	  fossilsPerWin  Fossilien aus Siegen × (1 + value)
 	  fusionDiscount Fusion kostet value weniger Fossilien
@@ -109,7 +109,7 @@ Traits.caps = {
 	blockWindow = 0.2,
 	--- je Seltenheit/Variante relativ: höchstens +40 %
 	chancePct = 0.4,
-	--- Pack-Rabatt: höchstens 15 % (Verkaufswert eines Packs bleibt deutlich unter dem Preis)
+	--- Ei-Rabatt (packDiscount): höchstens 15 % (Verkaufswert eines Eis bleibt deutlich unter dem Preis)
 	packDiscount = 0.15,
 	--- Pet-Einkommen: höchstens +25 %
 	petCoins = 0.25,
@@ -353,7 +353,7 @@ Traits.list = {
 		value = 0.05,
 		max = 0.15,
 		name = "Schnäppchen",
-		text = "Alle Packs {value} günstiger",
+		text = "Alle Eier {value} günstiger",
 		icon = "pack",
 	},
 	{
@@ -1004,7 +1004,7 @@ function Traits.variantMultipliers(bonuses: Bonuses?): { [string]: number }?
 	return result
 end
 
---- Preis mit Rabatt (Packs, Fusion), auf ganze Zahl gerundet, nie unter 0.
+--- Preis mit Rabatt (Eier, Fusion), auf ganze Zahl gerundet, nie unter 0.
 function Traits.discounted(price: number, discount: number?): number
 	local p = math.max(finite(price, 0), 0)
 	local d = math.clamp(finite(discount, 0), 0, 0.9)

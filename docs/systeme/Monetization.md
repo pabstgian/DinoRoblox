@@ -186,12 +186,12 @@ Zufall beeinflussen (`Monetization.oddsEffects`):
 | `MaxLuck10` | `maxLuck` | Chancen jetzt und mit Max-Glück (Sieg-Glück voll + ×2) |
 | `ServerLuck2x`, `ServerLuck5x` | `serverLuck` | Chancen jetzt und mit Server-Glück (gilt für alle, endet mit dem Server) |
 | `MeteorNuke` | `meteorNuke` | Chancen jetzt und mit Max-Glück (Käufer); Hinweis auf ×2 für alle anderen |
-| `FossilsHuge/Giant`, `DoubleFossils` | `packs` | Chancen pro Karte in jedem Pack |
+| `FossilsHuge/Giant`, `DoubleFossils` | `packs` | Chancen pro Ei in jedem Fossil-Ei und Spezial-Ei (Eier statt Packs 09.12.2026) |
 | `PlaytimeDouble` | `playtime` | Zeilen `odds.lines`: je Dino-Belohnung Seltenheit und Zahl der möglichen Arten (gleich verteilt) |
-| `TripleOpen`, `AutoOpen`, `FastOpen` | `moreDraws` | gleiche Chancen; mehr/schnellere Karten mit genau diesen Chancen |
+| `TripleOpen`, `AutoOpen`, `FastOpen` | `moreDraws` | gleiche Chancen; 3 Eier pro Kauf, Auto-Kauf eines Eis bzw. kürzerer Kauf-Abstand |
 | `CompanionSlots5/10/20` | `companions` | gleiche Chancen + Münzen/s pro Pet-Seltenheit (`petCoins`, Welle A; vorher Glück pro Begleiter-Seltenheit) |
-| `FossilsSmall/Medium/Large` | `packs` | Chancen pro Karte in jedem Pack (Zweitwährung kauft Packs) |
-| `SeasonPassPremium` | `seasonPass` | Pack-Chancen + Chancen mit Glückstrank (Premium-Belohnungen) |
+| `FossilsSmall/Medium/Large` | `packs` | Chancen pro Ei in jedem Fossil-Ei und Spezial-Ei (Zweitwährung kauft Eier) |
+| `SeasonPassPremium` | `seasonPass` | Ei-Chancen + Chancen mit Glückstrank (Premium-Belohnungen) |
 | `InventorySlots`, `VipLounge`, `DoubleXp`, `RebirthDiscount`, `RebirthSkip` | – | kein Zufall |
 
 Jede Anzeige enthält zusätzlich die **reinen Basis-Chancen** (Glück 1), die Chancen mit dem **aktuellen Glück**
@@ -239,26 +239,30 @@ bringen keine Pass-XP.
 |---|---|---|---|---|
 | 1–4, 6–9, … (sonst) | | | – | 75 Fossilien |
 | 5 | 540 | 11 | 25 Fossilien | 1× Glückstrank |
-| 10 | 1'180 | 24 | 40 Fossilien | Kleines Pack (als 250 Fossilien) |
+| 10 | 1'180 | 24 | 40 Fossilien | Fossil-Ei (Platz 5) |
 | 12 | 1'464 | 30 | – | +10 Inventarplätze |
 | 15 | 1'920 | 39 | 40 Fossilien | 2× Glückstrank |
-| 20 | 2'760 | 56 | 60 Fossilien | 2× Kleines Pack (als 500 Fossilien) |
+| 20 | 2'760 | 56 | 60 Fossilien | 2× Fossil-Ei (Platz 5) |
 | 24 | 3'504 | 71 | – | +10 Inventarplätze |
-| 25 | 3'700 | 74 | 1× Glückstrank | Grosses Pack (als 1'200 Fossilien) |
+| 25 | 3'700 | 74 | 1× Glückstrank | Fossil-Ei (Platz 6) |
 | 30 | 4'740 | 95 | 60 Fossilien | 3× Glückstrank |
-| 35 | 5'880 | 118 | 80 Fossilien | Grosses Pack (als 1'200 Fossilien) |
+| 35 | 5'880 | 118 | 80 Fossilien | Fossil-Ei (Platz 6) |
 | 36 | 6'120 | 123 | – | +10 Inventarplätze |
-| 40 | 7'120 | 143 | 80 Fossilien | 2× Grosses Pack (als 2'400 Fossilien) |
+| 40 | 7'120 | 143 | 80 Fossilien | 2× Fossil-Ei (Platz 6) |
 | 45 | 8'460 | 170 | 100 Fossilien | 5× Glückstrank |
-| 50 | 9'900 | 198 | Trophäe `SeasonFree_<Saison>` | Mega-Pack (als 5'000 Fossilien) |
+| 50 | 9'900 | 198 | Trophäe `SeasonFree_<Saison>` | Spezial-Ei |
 
-Summe Gratis: 485 Fossilien, 1 Trank, 1 Trophäe. Summe Premium (zusätzlich): 2'775 + 10'550 = 13'325
-Fossilien, 11 Tränke, +30 Inventarplätze. Premium-Spieler holen beide Spuren ab.
+Summe Gratis: 485 Fossilien, 1 Trank, 1 Trophäe. Summe Premium (zusätzlich): 2'775 Fossilien, 4× Fossil-Ei
+(Platz 5), 4× Fossil-Ei (Platz 6), 1 Spezial-Ei, 11 Tränke, +30 Inventarplätze. Premium-Spieler holen beide
+Spuren ab.
 
-fast-paced 07.12.2026: Die Pack-Preise sind gesunken (250 / 1'200 / 5'000 statt 600 / 2'500 / 10'000). Die
-Gutschrift folgt automatisch dem Preis (`SeasonPassService`, `packCurrency`). In Packs gerechnet bleibt die
-Premium-Spur gleich viel wert, in Fossilien sinkt sie von 24'575 auf 13'325 (vorher 2'775 + 21'800). Offen
-(Designer): Pack-Belohnungen höher ansetzen oder echte Packs vergeben (`DrawService.grantPack`).
+Eier statt Packs 09.12.2026: Die Pack-Belohnungen (`packId` SmallPack / BigPack / MegaPack, Typ `Pack`) sind Eier:
+Fossil-Ei Platz 5 / Fossil-Ei Platz 6 / Spezial-Ei des **höchsten offenen Zeitalters** beim Abholen
+(`Eggs.fromLegacyPack`). `SeasonPass.packRewardMode = "Egg"`: das Ei öffnet sich sofort (`DrawService.grantPack`,
+`Draw.Result` mit `source = "PackReward"`); fehlt der Platz oder klappt es nicht, gibt es den Ei-Preis × Anzahl als
+Fossilien. Beim automatischen Abholen am Saisonende immer als Gutschrift. Offen (Designer): Ei-Preise sind viel
+kleiner als die alten Pack-Preise (Trias-Fossil-Ei 20 statt Kleines Pack 250); die Premium-Spur ist in Fossilien
+gerechnet deutlich weniger wert, je nach Zeitalter.
 
 Belohnungs-Typen:
 
@@ -266,7 +270,7 @@ Belohnungs-Typen:
 |---|---|
 | `Currency` | `Data.addCurrency` |
 | `LuckPotion` | `Data.addPotionStock(player, "LuckPotion", count)` → Vorrat; der Spieler aktiviert ihn über `Monetization.UsePotion` |
-| `Pack` | Gutschrift des Pack-Preises in Fossilien (`packRewardMode = "Currency"`), weil es keinen Vertrag gibt, mit dem das Ziehen ein Gratis-Pack vergibt |
+| `Pack` | Ei-Belohnung (09.12.2026): `packRewardMode = "Egg"` öffnet das Ei über `DrawService.grantPack` (darf kurz warten, die Stufe ist schon markiert), Ersatz-Gutschrift des Ei-Preises bei vollem Inventar; `"Currency"` = immer Gutschrift |
 | `Trophy` | `Data.grantTrophy(player, "<trophyId>_<seasonId>")` (je Saison eigene Trophäe) |
 | `InventorySlots` | `Data.addInventorySlots` + Merken in `profile.extra.SeasonPass.bonusInventorySlots` (geht beim Neuberechnen mit dem Gamepass nicht verloren) |
 
@@ -300,8 +304,10 @@ Alle über `Net` (`ReplicatedStorage.Remotes.<System>.<Name>`). Antworten der Re
 
 `status = { ready, serverTime, gamepasses = { {key, displayName, description, priceRobux, owned, pending, available, showsOdds, tab, order, needsConfirmation} }, products = { {key, displayName, description, priceRobux, currencyAmount?, available, showsOdds, owned?, tab, order, grantKind?, multiplier?, seconds?, blockedCode?, blockedText?, availableAt?} }, vip, seasonPassPremium, luckPotion = {id, expiresAt, stock, active, durationSeconds, multiplier}, currencyName, potions = { {id, multiplier, expiresAt, active} }, maxLuck = {expiresAt, active, multiplier}, rebirthSkips, boosts }`
 
-`odds = { key, displayName, effect, note, currentLuck, base, current, withPurchase? = {luck, rarities}, packs? = { {id, displayName, cardCount, priceCurrency, luckMultiplier, rarities} }, variants, petCoins? = { {id, displayName, coinsPerSecond} } (Welle A, ersetzt companionLuck), portalNote, lines? }`,
+`odds = { key, displayName, effect, note, currentLuck, base, current, withPurchase? = {luck, rarities}, packs? = { {id, displayName, cardCount = 1, priceCurrency, currency, luckMultiplier, capMultiplier, age, kind, rarities} }, variants, petCoins? = { {id, displayName, coinsPerSecond} } (Welle A, ersetzt companionLuck), portalNote, lines? }`,
 jede Chancen-Liste = `{ {id, displayName, probability (0..1), oneIn} }` von häufig nach selten.
+`packs` = Eier gegen Fossilien (Fossil-Eier, Spezial-Eier; Eier statt Packs 09.12.2026), Chancen pro Ei mit
+`Packs.eggOdds` (gleiche Formel wie DrawService).
 
 ### System `SeasonPass`
 
@@ -314,7 +320,9 @@ jede Chancen-Liste = `{ {id, displayName, probability (0..1), oneIn} }` von häu
 | `XpGained` | RemoteEvent | Server → Client | `{ amount, xp, tier, previousTier }` | nach `addSeasonXp` (für "Stufe erreicht!") |
 
 `state = { season = {id, index, displayName, startsAt, endsAt}, serverTime, xp, tier, tierCount, xpIntoTier, xpForNextTier, premium, premiumOffer = {key, priceRobux, displayName, available}, claimedFree, claimedPremium, claimable = {free, premium}, tiers = { {tier, totalXp, free = reward?, premium = reward?} }, xpPerWin }`,
-`reward = { type, amount?, count?, packId?, slots?, trophyId?, currencyAmount?, text }`.
+`reward = { type, amount?, count?, packId?, slots?, trophyId?, eggId?, eggName?, eggKind?, age?, currencyAmount?, currencyId?, text }`
+(Ei-Belohnung: Ei im jetzigen Fortschritt, `currencyAmount` = Ersatz-Gutschrift). `ClaimTier`/`ClaimAll` liefern je
+Belohnung zusätzlich `grantedAs = "egg" | "credit"`.
 
 Premium kaufen: `Monetization.RequestPurchase("SeasonPassPremium")`.
 
@@ -383,7 +391,7 @@ dieser Dienst automatisch diese ID.
 | Studio-Testmodus | aus | `Monetization.studioTest` |
 | Saison 1 Start | 01.12.2026 00:00 UTC (`1796083200`) | `SeasonPass.schedule` |
 | Saison-ID | `S<n>` | `SeasonPass.schedule.idPrefix` |
-| Pack-Belohnung | als Fossilien in Höhe des Pack-Preises | `SeasonPass.packRewardMode` |
+| Ei-Belohnung (früher Pack) | Ei direkt öffnen, Ersatz-Gutschrift des Ei-Preises bei vollem Inventar | `SeasonPass.packRewardMode` |
 | Trophäe je Saison | `SeasonFree_S1`, `SeasonFree_S2`, … | `SeasonPass.trophyPerSeason` |
 | Offene Belohnungen bei Saisonende | automatisch gutschreiben | `SeasonPass.autoClaimOnSeasonEnd` |
 | Inventarplätze in der Premium-Spur | +10 auf Stufe 12, 24, 36 | `SeasonPass.premium.overrides` |
@@ -458,8 +466,8 @@ Roblox verlangt im Kauf-Fenster immer den Preis aus dem Creator Hub).
 
 Wirkung eines Produkts: Feld `grant` (`kind` = `potion`, `maxLuck`, `rebirthSkip`, `serverLuck`, `meteorNuke`;
 ohne `grant`: `currencyAmount` bzw. Premium). Reiter und Reihenfolge: `tab`, `order`, `Monetization.ui.tabs`.
-Pack-Bündel (optional im Auftrag) gibt es noch nicht: ein Gratis-Pack (`DrawService.grantPack`) wartet und darf
-darum nicht in `ProcessReceipt` laufen (offen, siehe STAND).
+Ei-Bündel für Robux (früher Pack-Bündel, optional im Auftrag) gibt es noch nicht: ein Gratis-Ei
+(`DrawService.grantPack`) wartet und darf darum nicht in `ProcessReceipt` laufen (offen, siehe STAND).
 
 ### 11.2 Glück-Stapelung (Designer-Vorgabe: prozentual = multiplikativ)
 

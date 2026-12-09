@@ -13,6 +13,15 @@ Liest DinoStats/HybridStats/Balance/Rarities direkt aus den Luau-Dateien und pr�
 4. Hybride gegen ihre Eltern (gleiches Level): Faktor Kampfwert Hybrid / stärkerer Elternteil für alle 50.
    Designer-Entscheid 07.12.2026: jeder Hybrid ×1,5 bis ×2,0. Unter ×1,0 = Fehler, ausserhalb ×1,5–2,0 = Warnung.
 5. Referenzwerte für Data.getCombatRating (Luau), zum Vergleich in Studio.
+0. (Eier statt Packs, 09.12.2026) Seltenheiten und Zeitalter gegen Config/Eggs.luau:
+   - jede Art mit Ei hat in DinoStats genau die Seltenheit aus Eggs.rarityPlan, jede andere Art steht in
+     Eggs.retiredDinos (keine doppelt, keine fehlt);
+   - Zeitalter-Tag in DinoStats = Config/Dinos.luau `portal`; bei Eggs.movedDinos = neues Zeitalter;
+   - Portals.dinoIds = genau die Arten mit Ei im Zeitalter aus Dinos.luau (Ruheständler nicht in Portals);
+   - Hybrid-Seltenheit = Seltenheit des selteneren Elternteils (Regel HybridStats.luau); Zeitalter-Tags des Hybrids =
+     Zeitalter beider Eltern (Abweichung nur Warnung);
+   - Tabelle: Arten mit Ei je Zeitalter und Seltenheit (Ungewöhnlich muss 0 sein, Secret nur Spezial-Ei).
+   Fehlt Eggs.luau (älterer Stand), wird Abschnitt 0 übersprungen.
 
 Der Kampfwert ist dieselbe Formel wie Balance.getCombatRating / Data.getCombatRating in
 src/shared/Data/Balance.luau (Modell-Konstanten aus Balance.CombatRating und Balance.Battle, Rechen-Reihenfolge gleich,
@@ -27,7 +36,8 @@ damit beide dieselbe Zahl liefern):
     Kampfwert    = Kampfwert(1) × m³,  m = Level-Faktor × (1 + Varianten-Bonus) × Fossil-Faktor
 
 Aufruf: python -I tools/sim/audit.py
-(Markdown auf stdout, Rückgabewert 1 bei Parameter-Fehlern oder wenn ein Hybrid schwächer als ein Elternteil ist)
+(Markdown auf stdout, Rückgabewert 1 bei Parameter-Fehlern, wenn ein Hybrid schwächer als ein Elternteil ist oder
+Abschnitt 0 eine Abweichung findet)
 """
 
 from __future__ import annotations
@@ -41,6 +51,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from luau_values import LuauModule, load_config  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+
+#: Zeitalter in fester Reihenfolge (= Tags in DinoStats/HybridStats, Portals.order, Eggs.ageOrder).
+AGES = ("Trias", "Jura", "Kreide", "Eiszeit")
 
 PARAM_RULES = {
     "ArmorPierce": {"pct": lambda i: 0.35 + 0.05 * i},
@@ -130,6 +143,97 @@ def fmt(x: float, digits: int = 2) -> str:
     return f"{x:.{digits}f}".replace(".", ",")
 
 
+def egg_section(cfg: dict, w, rname: dict, order: list) -> int:
+    """Abschnitt 0 (Eier 09.12.2026): Seltenheiten/Zeitalter gegen Config/Eggs.luau. Rückgabe: Anzahl Fehler."""
+    eggs_path = ROOT / "src" / "shared" / "Config" / "Eggs.luau"
+    if not eggs_path.exists():
+        return 0
+    eggs = LuauModule(eggs_path)
+    plan = eggs.field("Eggs", "rarityPlan")
+    retired = list(eggs.field("Eggs", "retiredDinos"))
+    moved = eggs.field("Eggs", "movedDinos")
+    dinos = LuauModule(ROOT / "src" / "shared" / "Config" / "Dinos.luau").local("list")
+    portal_of = {d["id"]: d["portal"] for d in dinos}
+    ds, hs = cfg["dinoStats"], cfg["hybridStats"]
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    w("#### Seltenheiten und Zeitalter gegen Config/Eggs.luau (Eier statt Packs)")
+    w("")
+    for did in plan:
+        if did not in ds:
+            errors.append(f"{did}: in Eggs.rarityPlan, fehlt in DinoStats")
+        elif ds[did]["rarity"] != plan[did]:
+            errors.append(f"{did}: Seltenheit {ds[did]['rarity']}, Eggs.rarityPlan {plan[did]}")
+    for did in retired:
+        if did in plan:
+            errors.append(f"{did}: in Eggs.rarityPlan UND Eggs.retiredDinos")
+        if did not in ds:
+            errors.append(f"{did}: in Eggs.retiredDinos, fehlt in DinoStats")
+    for did in ds:
+        if did not in plan and did not in retired:
+            errors.append(f"{did}: weder in Eggs.rarityPlan noch in Eggs.retiredDinos")
+        tags = [t for t in ds[did]["tags"] if t in AGES]
+        want = portal_of.get(did)
+        if want is None:
+            errors.append(f"{did}: fehlt in Config/Dinos.luau")
+        elif tags != [want]:
+            errors.append(f"{did}: Zeitalter-Tags {tags}, Dinos.luau portal {want}")
+        if did in moved and want != moved[did]:
+            errors.append(f"{did}: Eggs.movedDinos {moved[did]}, Dinos.luau portal {want}")
+    for portal in cfg["portals"]:
+        got = list(portal["dinoIds"])
+        want = [d["id"] for d in dinos if d["portal"] == portal["id"] and d["id"] not in retired]
+        if sorted(got) != sorted(want):
+            extra = sorted(set(got) - set(want))
+            missing = sorted(set(want) - set(got))
+            errors.append(f"Portals {portal['id']}: zu viel {extra}, fehlt {missing}")
+    for h in cfg["hybrids"]:
+        hid = h["id"]
+        pa, pb = h["parents"]
+        if hid not in hs or pa not in ds or pb not in ds:
+            continue
+        rarer = max(ds[pa]["rarity"], ds[pb]["rarity"], key=order.index)
+        if hs[hid]["rarity"] != rarer:
+            errors.append(f"{hid}: Hybrid-Seltenheit {hs[hid]['rarity']}, seltenerer Elternteil {rarer}")
+        want_ages = sorted({t for p in (pa, pb) for t in ds[p]["tags"] if t in AGES}, key=AGES.index)
+        got_ages = [t for t in hs[hid]["tags"] if t in AGES]
+        if got_ages != want_ages:
+            warnings.append(f"{hid}: Zeitalter-Tags {got_ages}, Eltern {want_ages}")
+
+    # Verteilung der Arten mit Ei
+    w("Arten mit Ei je Zeitalter (Seltenheit aus DinoStats):")
+    w("")
+    w("| Zeitalter | " + " | ".join(rname[r] for r in order) + " | Summe | ohne Ei |")
+    w("|---|" + "---|" * (len(order) + 2))
+    col = {r: 0 for r in order}
+    for age in AGES:
+        ids = [d for d, a in portal_of.items() if a == age]
+        with_egg = [d for d in ids if d in plan and d in ds]
+        counts = {r: sum(1 for d in with_egg if ds[d]["rarity"] == r) for r in order}
+        for r in order:
+            col[r] += counts[r]
+        w(f"| {age} | " + " | ".join(str(counts[r]) for r in order)
+          + f" | {len(with_egg)} | {sum(1 for d in ids if d in retired)} |")
+    w("| Gesamt | " + " | ".join(str(col[r]) for r in order) + f" | {sum(col.values())} | {len(retired)} |")
+    w("")
+    if col.get("Uncommon", 0):
+        errors.append(f"{col['Uncommon']} Arten mit Ei sind Ungewöhnlich (zieht nie)")
+    if errors:
+        w(f"**FEHLER ({len(errors)}):**")
+        w("")
+        for e in errors:
+            w(f"- {e}")
+    else:
+        w(f"Keine Abweichung: {len(plan)} Arten mit Ei wie Eggs.rarityPlan, {len(retired)} ohne Ei, "
+          f"{len(moved)} umgezogen, Portals = Arten mit Ei, jeder Hybrid hat die Seltenheit des selteneren Elternteils.")
+    if warnings:
+        w("")
+        w(f"Warnung ({len(warnings)}): " + "; ".join(warnings) + ".")
+    w("")
+    return len(errors)
+
+
 def main() -> int:
     cfg = load_config(ROOT)
     model = _model()
@@ -144,6 +248,9 @@ def main() -> int:
     errors = 0
     out: list[str] = []
     w = out.append
+
+    # 0: Eier (09.12.2026)
+    errors += egg_section(cfg, w, rname, order)
 
     # 1 + 2: Spezials
     w("#### Spezial-Stärke und Effekt-Parameter je Seltenheit")
@@ -174,12 +281,14 @@ def main() -> int:
     # 3: Kampfwert
     rows = {k: combat_rating(cfg, k, model=model) for k in ds}
     hrows = {k: combat_rating(cfg, k, model=model) for k in hs}
-    med = {r: statistics.median([rows[k] for k in ds if ds[k]["rarity"] == r]) for r in order}
+    # Eier 09.12.2026: eine Seltenheit kann ohne Dinos sein (dann "–"); Ungewöhnlich haben nur noch Ruheständler.
+    med = {r: (statistics.median(v) if (v := [rows[k] for k in ds if ds[k]["rarity"] == r]) else None) for r in order}
     w("#### Kampfwert je Seltenheit (Median, Gewöhnlich = 1)")
     w("")
     w("| | " + " | ".join(rname[r] for r in order) + " |")
     w("|---|" + "---|" * len(order))
-    w("| Dinos | " + " | ".join(fmt(med[r] / med["Common"]) for r in order) + " |")
+    w("| Dinos | " + " | ".join(fmt(med[r] / med["Common"]) if med[r] else "–" for r in order) + " |")
+    w("| Anzahl Dinos | " + " | ".join(str(sum(1 for k in ds if ds[k]["rarity"] == r)) for r in order) + " |")
     hmed = {}
     for r in order:
         vals = [hrows[k] for k in hs if hs[k]["rarity"] == r]

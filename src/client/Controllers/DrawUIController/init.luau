@@ -1,36 +1,34 @@
 --!strict
 --[[
-	DrawUIController (Agent 25, Welle 3) – Zieh-UI der 4 Portale (Trias, Jura, Kreide, Eiszeit).
+	DrawUIController (Agent 25, Welle 3) – Zieh-Show, Ansagen und Auto Open der Eier.
 
-	Öffentlich:
-	    DrawUIController.open(portalId)      Portal-Fenster öffnen (oder auf ein anderes Portal wechseln)
-	    DrawUIController.close()             Fenster schliessen
-	    DrawUIController.isOpen(): boolean
-	    DrawUIController.showOdds(portalId)  Chancen-Anzeige eines Portals (auch ohne offenes Fenster)
+	Umbau "Eier statt Packs" (09.12.2026): Es gibt kein Gratis-Ziehen und kein Portal-Fenster mehr. Gezogen wird nur
+	über Eier (Config/Eggs.luau, 1 Ei = 1 Dino), gekauft im Eier-Reiter des Shops (MenuController/Windows/Shop.luau)
+	oder an einem Ei-Prompt der neuen Lobby (LobbyAction "EggBuy", MenuController). Dieser Controller zeigt weiter das
+	Aufdecken (Reveal), die Server-Ansagen (Banners), Hinweise (Hud) und den Auto-Open-Chip. Keine Zonen
+	"Portal_<id>" mehr (früher registerZones).
+
+	Öffentlich (Vertrag, docs/NEUBAU_BESTAND.md):
+	    DrawUIController.open(id)            öffnet den Eier-Reiter des Shops: Zeitalter ("Jura"), alte Etappe
+	                                         ("Jura_2") oder Ei ("Jura_5", dann gleich mit dem Ei-Fenster)
+	    DrawUIController.close()             schliesst die Chancen-Anzeige (kein eigenes Fenster mehr)
+	    DrawUIController.isOpen(): boolean   immer false (kein eigenes Vollbild-Fenster mehr)
+	    DrawUIController.showOdds(id)        Ei-Fenster mit Chancen (Ei-ID) bzw. Eier-Reiter (Zeitalter)
 	    DrawUIController.getLuck(): any?     letzte Glück-Aufschlüsselung vom Server (oder nil)
-	    DrawUIController.LuckChanged         Signal (:Connect(fn(breakdown))) – z. B. für eine Glücksanzeige im HUD
+	    DrawUIController.LuckChanged         Signal (:Connect(fn(breakdown)))
+	Neu (Eier):
+	    DrawUIController.getState(): table   Gamepässe, Auto Open (autoEgg), Inventar (für den Shop)
+	    DrawUIController.setAutoOpen(on, eggId?)   Auto-Kauf dieses Eis an/aus (ohne Pass: Kauf-Fenster)
 
-	Öffnen in der Welt: LobbyController.onZone("Portal_<id>", …) (Agent 27, verzögert geladen, pcall).
-	Vor dem Öffnen: MenuController.closeAll() (Agent 28, verzögert, pcall).
+	Remotes (System "Draw", Vertrag mit DrawService, Brief "Eier statt Packs"):
+	    Result (Karten, source "Pack"/"Auto"/"PackReward", packId = Ei-ID, packName), Notice, AutoOpenState, State,
+	    LuckUpdate, Announcement, SetAutoOpen(enabled, eggId?), BuyPack(eggId, count) (nur "Nochmal öffnen" in der
+	    Show), GetLuck, GetState. RequestDraw und GetOdds nutzt der Client nicht mehr.
+	Auto Open: Der Server meldet das Ei in AutoOpenState/State; gelesen werden (der Reihe nach) eggId, egg, autoEgg,
+	packId, autoPortal, portal (alter Server: Portal/Etappe).
 
-	Welten-System (07.12.2026): gesperrte Portale (Spieler-Attribut WorldsUnlocked, UI/WorldLock.luau) öffnen das
-	Fenster mit Sperre (Worlds.texts.lockedLong); Ziehen und Auto Open sind dort gesperrt (Server prüft trotzdem,
-	Draw.Notice "portalLocked"). Sound "portalLocked" (Config/Sounds.luau).
-
-	Etappen (mega fast-paced 08.12.2026): Jede Welt (Trias, Jura, Kreide, Eiszeit = Worlds.order) hat 3 Etappen
-	(I, II, III, Etappen-ID "Jura_2"). Das Fenster zeigt Reiter I / II / III (PortalWindow.setStages); gesperrte
-	Etappen zeigen "Ab X Glück" (Worlds.lockedText mit der Rebirth-Zahl) und lassen sich nicht wählen. Standard ist die
-	höchste offene Etappe (Worlds.bestStage); läuft Auto Open in einer Etappe dieser Welt, ist beim Öffnen diese
-	gewählt. ALLE Anfragen (RequestDraw, SetAutoOpen, GetOdds) gehen mit der gewählten ETAPPEN-ID (requestKey);
-	fehlt das Attribut WorldsUnlocked noch, mit der Welt-ID (der Server nimmt dann die höchste offene Etappe).
-	Portale ausserhalb von Worlds.order (Event-Portale) haben keine Reiter. Draw.State/AutoOpenState melden
-	autoPortal als Etappen-ID; Vergleiche mit dem Fenster laufen über isAutoAt (Welt-IDs eines alten Servers zählen
-	für die ganze Welt). Draw.Result: portal = Welt, stage = Etappe ("Nochmal ziehen" nimmt die Etappe).
-
-	Der Server entscheidet alles mit Wert (Cooldown, Karten, Glück, Gamepässe). Der Client sendet nur
-	Anfragen (Draw.RequestDraw, Draw.SetAutoOpen, Monetization.RequestPurchase) und zeigt an, was der
-	Server schickt. Ein Klick-Schutz (pending) verhindert Doppel-Anfragen; Spam beantwortet der Server
-	ohnehin nicht.
+	Der Server entscheidet alles mit Wert (Preis, Karten, Glück, Gamepässe). Der Client sendet nur Anfragen und zeigt
+	an, was der Server schickt.
 
 	TEILE
 	    Settings.luau     alle offenen Werte (Zeiten, Farben, Sounds, Grenzen)
@@ -39,11 +37,11 @@
 	    CardView.luau     Karte mit 3D-Dino (ViewportFrame, DinoBuilder), Werten und Umdrehen
 	    RarityShow.luau   die 7 Seltenheits-Animationen
 	    VariantFx.luau    Varianten-Effekt obendrauf (Gold, Diamant, Schatten, Neon, Galaxie, Regenbogen)
-	    Reveal.luau       Bühne: Warteschlange, Überspringen, Schnell-Modus, mehrere Karten
+	    Reveal.luau       Bühne: Warteschlange, Überspringen, Schnell-Modus, mehrere Karten, "Nochmal öffnen"
 	    Banners.luau      Server-Ansagen für alle, Secret-Strahl und Musik-Stopp
 	    Hud.luau          Hinweise (Toasts) und Auto-Open-Anzeige
-	    OddsPanel.luau    Chancen-Tabellen (Portal und vor Käufen)
-	    PortalWindow.luau das Portal-Fenster
+	    OddsPanel.luau    Chancen-Tabelle vor Gamepass-Käufen (Monetization "oddsRequired")
+	    PortalWindow.luau veraltet (09.12.2026), wird nicht mehr geladen
 
 	Doku: docs/systeme/DrawUI.md
 ]]
@@ -52,12 +50,11 @@ local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared:WaitForChild("Net") :: ModuleScript) :: any
 local Config: any = require(Shared:WaitForChild("Config") :: ModuleScript)
+local Eggs = require(Shared:WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript)
 
 local Settings = require(script:WaitForChild("Settings") :: ModuleScript)
 local Gui = require(script:WaitForChild("Gui") :: ModuleScript)
@@ -65,9 +62,7 @@ local Hud = require(script:WaitForChild("Hud") :: ModuleScript)
 local Banners = require(script:WaitForChild("Banners") :: ModuleScript)
 local Reveal = require(script:WaitForChild("Reveal") :: ModuleScript)
 local OddsPanel = require(script:WaitForChild("OddsPanel") :: ModuleScript)
-local PortalWindow = require(script:WaitForChild("PortalWindow") :: ModuleScript)
 local WorldLock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
-local Worlds = WorldLock.Worlds -- Config/Worlds.luau (Etappen, mega fast-paced 08.12.2026)
 
 local C = Settings.colors
 local DrawConfig = Config.Draw
@@ -85,8 +80,6 @@ DrawUIController.LuckChanged = Gui.signal()
 
 local remotes: { [string]: any } = {}
 local built = false
-local windowOpen = false
-local currentPortal: string? = nil
 
 local state = {
 	loaded = false,
@@ -96,41 +89,31 @@ local state = {
 	autoOpenUnlocked = false,
 	hasLuck2x = false,
 	cardsPerDraw = DrawConfig.cardsPerDraw :: number,
-	cooldownSeconds = DrawConfig.cooldownSeconds :: number,
 	autoOpen = false,
-	autoPortal = nil :: string?,
+	--- Ei, das Auto Open gerade kauft (alter Server: Portal/Etappe).
+	autoEgg = nil :: string?,
 	freeSlots = nil :: number?,
 	slots = nil :: number?,
 }
 
-local nextDrawAt = 0 -- os.clock(), ab wann der Server den nächsten Zug annimmt (Schätzung)
-local pendingUntil = 0 -- Klick-Schutz: bis dahin keine neue Anfrage (Antwort steht aus)
-local lastRequestPortal: string? = nil
-local queuedDraw: thread? = nil
-local cooldownRetries = 0 -- nachgeholte Klicks nach "cooldown" in Folge (höchstens 2)
+--- Kauf-Abstand (os.clock()): ab wann der Server den nächsten Ei-Kauf annimmt (Schätzung, nur für "Nochmal öffnen").
+local nextBuyAt = 0
+local buyCooldown = 1.5
+--- Klick-Schutz "Nochmal öffnen": bis dahin keine neue Anfrage (Antwort steht aus).
+local pendingUntil = 0
 local autoPendingUntil = 0
 local fastMode = Settings.fastModeDefault == true
 local luck: any = nil
 local lastAutoText: string? = nil
 local purchaseBusy = false
---- Etappen (mega fast-paced 08.12.2026): gewählte Etappe je Welt (nil = höchste offene, folgt neuen Etappen).
-local chosenStage: { [string]: string } = {}
---- Etappe (bzw. Portal), deren Chancen das Fenster gerade zeigt (Wechsel -> Chancen neu laden).
-local shownOddsKey: string? = nil
 
-type OddsEntry = { data: any, at: number, luckTotal: number? }
-local oddsCache: { [string]: OddsEntry } = {}
-local oddsFetching: { [string]: boolean } = {}
-local oddsScheduled: { [string]: boolean } = {}
-local oddsWanted: string? = nil -- Chancen-Anzeige öffnen, sobald diese Chancen da sind
-
-local windowStep: RBXScriptConnection? = nil
-
-local ACTION_DRAW = "DrawUI_Draw"
-local ACTION_CLOSE = "DrawUI_Close"
-local ACTION_ODDS = "DrawUI_Odds"
 local ACTION_PRIMARY = "DrawUI_RevealPrimary"
 local ACTION_SECONDARY = "DrawUI_RevealSecondary"
+
+--- Notice-Codes eines Ei-Kaufs, die "Verkaufen / Plätze kaufen" anbieten.
+local FULL_CODES = { inventoryFull = true, packFull = true, partialDraw = true }
+--- Notice-Codes einer Sperre (Ei oder Zeitalter): Sound "portalLocked".
+local LOCK_CODES = { eggLocked = true, portalLocked = true, ageLocked = true }
 
 ---------------------------------------------------------------------------
 -- Hilfen
@@ -140,24 +123,27 @@ local function inBattle(): boolean
 	return localPlayer:GetAttribute("InBattle") == true
 end
 
-local function usingGamepad(): boolean
-	return UserInputService:GetLastInputType().Name:sub(1, 7) == "Gamepad"
+--- Name eines Eis ("Knochenbrecher-Ei"), sonst Zeitalter/Portal, sonst die ID.
+local function eggName(id: string?): string
+	if id == nil then
+		return "Ei"
+	end
+	local egg = Eggs.get(id)
+	if egg ~= nil then
+		return egg.displayName
+	end
+	return WorldLock.portalName(id)
 end
 
-local function luckTotal(): number?
-	if type(luck) == "table" and type(luck.total) == "number" then
-		return luck.total
+--- Ei-ID aus einem Zustand des Servers (siehe Kopf: eggId, egg, autoEgg, packId, autoPortal, portal).
+local function autoKeyOf(s: any): string?
+	for _, field in { "eggId", "egg", "autoEgg", "packId", "autoPortal", "portal" } do
+		local value = s[field]
+		if type(value) == "string" and value ~= "" then
+			return value
+		end
 	end
 	return nil
-end
-
-local function portalName(portalId: string?): string
-	-- mega fast-paced 08.12.2026: Etappen-ID -> "Jura II" (z. B. autoPortal)
-	if portalId ~= nil and Worlds.isStage(portalId) then
-		return Worlds.stageName(portalId)
-	end
-	local portal = if portalId then Config.Portals.get(portalId) else nil
-	return if portal then portal.displayName else (portalId or "Portal")
 end
 
 --- Anderen Controller verzögert laden und eine Funktion aufrufen (pcall). Gibt true zurück, wenn es
@@ -190,74 +176,43 @@ local function playSound(key: string)
 	callController("SoundController", { "play" }, key)
 end
 
---- Welten-Sperre (nur Anzeige; der Server entscheidet).
-local function isLocked(portalId: string?): boolean
-	return WorldLock.isLocked(portalId)
-end
-
-local function lockedNotice(portalId: string): string
-	-- mega fast-paced 08.12.2026: Etappe II/III -> "Jura II ist noch gesperrt. Es öffnet sich ab X Glück."
-	-- (Worlds.texts.lockedNotice; die Draw-Vorlage "Das {portal} …" passt nur zu Portal-Namen).
-	-- Etappe I = die Welt selbst ("Das Jura-Portal ist noch gesperrt …").
-	if Worlds.isStage(portalId) then
-		local def = Worlds.getStage(portalId)
-		if def ~= nil and def.stage > 1 then
-			return WorldLock.lockedNotice(portalId)
+--- Eier-Reiter des Shops öffnen (MenuController). args: { age?, egg?, odds? }.
+local function openEggShop(args: { [string]: any }?): boolean
+	local merged: { [string]: any } = { tab = "packs" }
+	if args then
+		for key, value in args do
+			merged[key] = value
 		end
-		portalId = Worlds.worldOf(portalId)
 	end
-	local template = DrawConfig.messages and DrawConfig.messages.portalLocked
-	if type(template) == "string" and template ~= "" then
-		return WorldLock.Worlds.fill(template, {
-			portal = WorldLock.portalName(portalId),
-			luck = WorldLock.thresholdText(portalId),
-		})
-	end
-	return WorldLock.lockedNotice(portalId)
+	return callController("MenuController", { "open" }, "Shop", merged)
 end
 
---- true für ein Welt-Portal mit Etappen (Worlds.order). Event-Portale und Etappen-IDs: false.
-local function isWorldPortal(portalId: string?): boolean
-	return type(portalId) == "string" and table.find(Worlds.order, portalId) ~= nil
+--- Config/Packs (Agent B, Adapter über Eggs), verzögert und in pcall geladen. false = nicht ladbar.
+local packsConfig: any = nil
+local function getPacks(): any
+	if packsConfig == nil then
+		packsConfig = false
+		local module = Shared:WaitForChild("Config"):FindFirstChild("Packs")
+		if module ~= nil and module:IsA("ModuleScript") then
+			local ok, result = pcall(require, module)
+			if ok and type(result) == "table" then
+				packsConfig = result
+			end
+		end
+	end
+	return if packsConfig == false then nil else packsConfig
 end
 
---[[
-	Ziel aller Anfragen für ein Portal (mega fast-paced 08.12.2026):
-	  - Welt-Portal: gewählte Etappe (wenn offen), sonst die höchste offene; Welt gesperrt: die Welt-ID (Sperre zeigt
-	    den Portal-Namen). Fehlt das Attribut WorldsUnlocked noch: gewählte Etappe oder die Welt-ID (der Server nimmt
-	    dann die höchste offene Etappe).
-	  - Etappen-IDs und andere Portale bleiben, wie sie sind.
-]]
-local function requestKey(portalId: string?): string?
-	if portalId == nil or not isWorldPortal(portalId) then
-		return portalId
+--- Kauf-Abstand laut Config/Packs (Packs.purchaseCooldown), sonst Draw.State bzw. 1,5 s.
+local function purchaseCooldown(): number
+	local packs = getPacks()
+	if type(packs) == "table" and type(packs.purchaseCooldown) == "function" then
+		local ok, value = pcall(packs.purchaseCooldown, state.hasFastOpen)
+		if ok and type(value) == "number" and value > 0 then
+			return value
+		end
 	end
-	local world: string = portalId
-	local chosen = chosenStage[world]
-	local unlocked = WorldLock.unlocked()
-	if unlocked == nil and Worlds.enabled then
-		return chosen or world
-	end
-	if chosen ~= nil and Worlds.isUnlocked(unlocked, chosen) then
-		return chosen
-	end
-	return Worlds.bestStage(unlocked, world) or world
-end
-
---- true, wenn Auto Open gerade an `key` (Etappe oder Portal) läuft. Ein alter Server meldet die Welt-ID: dann zählt
---- jede Etappe dieser Welt.
-local function isAutoAt(key: string?): boolean
-	local auto = state.autoPortal
-	if not state.autoOpen or auto == nil or key == nil then
-		return false
-	end
-	if auto == key then
-		return true
-	end
-	if Worlds.isStage(auto) and Worlds.isStage(key) then
-		return false
-	end
-	return Worlds.worldOf(auto) == Worlds.worldOf(key)
+	return buyCooldown
 end
 
 local function getRemote(kind: string, system: string, name: string): any
@@ -276,35 +231,13 @@ end
 
 local ctrl = {}
 
--- Chancen laden (weiter unten, "Chancen"); hier schon bekannt, weil refreshWindow sie bei einem Etappen-Wechsel braucht.
-local fetchOdds: (portalId: string, force: boolean?) -> ()
-
-local function refreshWindow()
-	if not built then
-		return
-	end
-	PortalWindow.setStages(ctrl.getStageInfo(currentPortal))
-	PortalWindow.setLock(ctrl.getLockInfo(currentPortal))
-	PortalWindow.setPasses(ctrl.getState())
-	PortalWindow.setInventory(state.freeSlots, state.slots, state.cardsPerDraw)
-	Reveal.refreshBar()
-	-- mega fast-paced 08.12.2026: andere Etappe (Wahl, neue Etappe offen, Rebirth) -> Chancen dieser Etappe
-	local key = requestKey(currentPortal)
-	if windowOpen and key ~= nil and key ~= shownOddsKey then
-		shownOddsKey = key
-		local cached = oddsCache[key]
-		PortalWindow.setOdds(if cached then cached.data else nil)
-		fetchOdds(key, false)
-	end
-end
-
 local function updateAutoChip()
 	if not built then
 		return
 	end
-	if state.autoOpen and not windowOpen and not inBattle() then
+	if state.autoOpen and not inBattle() then
 		Hud.setAuto({
-			portalName = portalName(state.autoPortal),
+			portalName = eggName(state.autoEgg),
 			lastText = lastAutoText,
 			onStop = function()
 				ctrl.setAutoOpen(false, nil)
@@ -324,108 +257,19 @@ function ctrl.getState(): any
 		autoOpenUnlocked = state.autoOpenUnlocked,
 		hasLuck2x = state.hasLuck2x,
 		cardsPerDraw = state.cardsPerDraw,
-		cooldownSeconds = state.cooldownSeconds,
 		autoOpen = state.autoOpen,
-		autoPortal = state.autoPortal,
+		autoEgg = state.autoEgg,
+		--- veraltet: wie autoEgg (alte Leser)
+		autoPortal = state.autoEgg,
 		autoPending = os.clock() < autoPendingUntil,
-		-- mega fast-paced 08.12.2026: läuft Auto Open an der gewählten Etappe des Fensters? Name des Orts ("Jura II").
-		autoHere = isAutoAt(requestKey(currentPortal)),
-		autoName = if state.autoPortal then portalName(state.autoPortal) else nil,
+		autoName = if state.autoEgg then eggName(state.autoEgg) else nil,
 		freeSlots = state.freeSlots,
 		slots = state.slots,
 	}
 end
 
---[[
-	Etappen-Reiter für das Fenster (mega fast-paced 08.12.2026). nil = Portal ohne Etappen (Event-Portal).
-	{ title, world, bonusText?, stages = { { id, name, roman, stage, locked, lockedText?, selected, autoHere } } }
-]]
-function ctrl.getStageInfo(portalId: string?): any
-	if portalId == nil or not isWorldPortal(portalId) then
-		return nil
-	end
-	local world: string = portalId
-	local key = requestKey(world)
-	local list = {}
-	for _, def in Worlds.stagesOf(world) do
-		local locked = isLocked(def.id)
-		table.insert(list, {
-			id = def.id,
-			name = def.name,
-			roman = Worlds.romanNumerals[def.stage] or tostring(def.stage),
-			stage = def.stage,
-			locked = locked,
-			lockedText = if locked then WorldLock.lockedShort(def.id) else nil,
-			selected = def.id == key,
-			autoHere = state.autoOpen and isAutoAt(def.id) and Worlds.isStage(state.autoPortal),
-		})
-	end
-	-- Etappen-Bonus nur für II und III (Etappe I = Grundstärke)
-	local selected = if key then Worlds.getStage(key) else nil
-	local bonusText: string? = nil
-	if selected ~= nil and selected.stage > 1 then
-		bonusText = Worlds.fill(Worlds.texts.stageBonusText, {
-			bonus = Config.Luck.formatMultiplier(Worlds.getStageBonus(selected.stage)),
-		})
-	elseif selected ~= nil then
-		bonusText = "Etappe II und III: stärkere Dinos"
-	end
-	return {
-		title = Worlds.texts.stageChoice,
-		world = world,
-		bonusText = bonusText,
-		stages = list,
-	}
-end
-
---- Reiter angetippt: Etappe wählen (gesperrt -> Hinweis, keine Wahl).
-function ctrl.selectStage(stageId: string)
-	if not Worlds.isStage(stageId) then
-		return
-	end
-	local world = Worlds.worldOf(stageId)
-	if currentPortal ~= world then
-		return
-	end
-	if isLocked(stageId) then
-		ctrl.onLockedClicked(stageId)
-		return
-	end
-	if requestKey(world) == stageId then
-		return
-	end
-	-- Die höchste offene Etappe nicht fest merken: dann rückt die Wahl mit, wenn die nächste aufgeht.
-	local unlocked = WorldLock.unlocked()
-	local best = if unlocked ~= nil or not Worlds.enabled then Worlds.bestStage(unlocked, world) else nil
-	chosenStage[world] = if best == stageId then nil else stageId
-	refreshWindow()
-end
-
 function ctrl.getLuck(): any
 	return luck
-end
-
---- Sperre eines Portals für das Fenster: { locked, short, long, hint } oder nil (offen).
-function ctrl.getLockInfo(portalId: string?): any
-	if portalId == nil or not isLocked(portalId) then
-		return nil
-	end
-	local have = WorldLock.worldLuck()
-	if have == nil and type(luck) == "table" and type(luck.permanent) == "number" then
-		have = luck.permanent
-	end
-	return {
-		locked = true,
-		short = WorldLock.lockedShort(portalId),
-		long = WorldLock.lockedLong(portalId, have),
-		hint = WorldLock.Worlds.texts.luckHint,
-	}
-end
-
---- Klick auf die Sperre im Fenster (oder Ziehen-Versuch an einem gesperrten Portal).
-function ctrl.onLockedClicked(portalId: string)
-	playSound("portalLocked")
-	Hud.toast(lockedNotice(portalId), { color = C.bad })
 end
 
 function ctrl.hasFastOpen(): boolean
@@ -438,227 +282,122 @@ end
 
 function ctrl.setFastMode(on: boolean)
 	fastMode = on == true
-	refreshWindow()
+	Reveal.refreshBar()
 end
 
 function ctrl.close()
 	DrawUIController.close()
 end
 
-local function sendDraw(portalId: string)
-	local remote = remotes.RequestDraw
+--- Ei kaufen (nur "Nochmal öffnen" in der Show; der Shop schickt selbst). Der Server prüft alles.
+local function buyEgg(eggId: string, count: number)
+	local remote = remotes.BuyPack
 	if remote == nil then
-		Hud.toast("Verbindung zum Portal fehlt noch. Einen Moment bitte.")
+		Hud.toast("Verbindung zum Ei-Kauf fehlt noch. Einen Moment bitte.")
 		return
 	end
 	pendingUntil = os.clock() + Settings.pendingTimeoutSeconds
-	lastRequestPortal = portalId
-	remote:FireServer(portalId)
+	if count > 1 then
+		remote:FireServer(eggId, count)
+	else
+		remote:FireServer(eggId)
+	end
 end
 
---- Zug genau einmal senden, sobald der (geschätzte) Cooldown vorbei ist.
-local function queueDraw(portalId: string)
-	if queuedDraw ~= nil then
+--[[
+	"Nochmal öffnen" in der Show (Reveal.again): dasselbe Ei mit derselben Anzahl nochmal kaufen. Früher Gratis-Zug am
+	Portal. Kein Ei (alter Aufruf mit Portal/Zeitalter): Eier-Reiter öffnen.
+]]
+function ctrl.requestDraw(key: string?, count: number?)
+	local egg = if key then Eggs.get(key) else nil
+	if egg == nil then
+		Reveal.closeAll()
+		openEggShop({ age = WorldLock.ageOf(key) })
 		return
 	end
-	queuedDraw = task.delay(math.max(nextDrawAt - os.clock(), 0) + 0.03, function()
-		queuedDraw = nil
-		if os.clock() >= pendingUntil and not state.autoOpen then
-			sendDraw(portalId)
-		end
-	end)
-end
-
---- Gratis-Zug anfragen. Der Server prüft Cooldown, Inventar und Portal; hier nur Klick-Schutz.
---- mega fast-paced 08.12.2026: Welt-Portal -> gewählte Etappe (requestKey); Etappen-IDs gehen unverändert.
-function ctrl.requestDraw(portalId: string?)
-	local id = requestKey(portalId or currentPortal)
-	if id == nil or Config.Portals.get(Worlds.worldOf(id)) == nil then
-		return
-	end
-	if isLocked(id) then
-		ctrl.onLockedClicked(id)
+	if not WorldLock.isEggUnlocked(egg.id) then
+		playSound("portalLocked")
+		Hud.toast(WorldLock.eggLockText(egg.id, true), { color = C.bad })
 		return
 	end
 	if state.autoOpen then
-		Hud.toast("Auto Open läuft. Stoppe es, um selbst zu ziehen.")
+		Hud.toast("Auto Open läuft. Stoppe es, um selbst zu kaufen.")
 		return
 	end
 	local now = os.clock()
-	if now < pendingUntil or queuedDraw ~= nil then
+	if now < pendingUntil or now < nextBuyAt then
 		return
 	end
-	local remaining = nextDrawAt - now
-	if remaining > 0 then
-		if remaining <= Settings.cooldownRetryMaxSeconds then
-			queueDraw(id)
-		end
-		return
+	local wanted = math.clamp(math.floor(tonumber(count) or 1), 1, 3)
+	if wanted > 1 and not state.hasTripleOpen then
+		wanted = 1
 	end
-	sendDraw(id)
+	buyEgg(egg.id, wanted)
 end
 
---- Zustand des Ziehen-Knopfs (Fenster und "Nochmal ziehen" in der Show).
-function ctrl.getDrawButtonState(portalId: string?): any
+--- Zustand des Knopfs "Nochmal öffnen" (Reveal). key = Ei-ID.
+function ctrl.getDrawButtonState(key: string?): any
 	local now = os.clock()
-	local cooldown = math.max(state.cooldownSeconds or 1, 0.05)
-	local remaining = math.max(nextDrawAt - now, 0)
+	local cooldown = math.max(purchaseCooldown(), 0.05)
+	local remaining = math.max(nextBuyAt - now, 0)
 	local progress = math.clamp(1 - remaining / cooldown, 0, 1)
-	local per = state.cardsPerDraw or 1
-	local sub = `{per} {if per == 1 then "Karte" else "Karten"} · gratis · alle {Gui.formatSeconds(cooldown)}`
-	if remotes.RequestDraw == nil then
-		return { enabled = false, label = "LÄDT …", againLabel = "Lädt …", sub = "Verbindung zum Portal", progress = 0 }
+	if remotes.BuyPack == nil then
+		return { enabled = false, againLabel = "Lädt …", againIcon = "🥚", progress = 0 }
 	end
-	local shownPortal = requestKey(portalId or currentPortal)
-	if shownPortal ~= nil and isLocked(shownPortal) then
-		return {
-			enabled = false,
-			label = "GESPERRT",
-			againLabel = "Gesperrt",
-			sub = WorldLock.lockedShort(shownPortal),
-			progress = 1,
-		}
+	local egg = if key then Eggs.get(key) else nil
+	if egg ~= nil and not WorldLock.isEggUnlocked(egg.id) then
+		return { enabled = false, againLabel = "Gesperrt", againIcon = "🔒", progress = 1 }
 	end
 	if state.autoOpen then
-		return {
-			enabled = false,
-			label = "AUTO OPEN LÄUFT",
-			againLabel = "Auto Open läuft",
-			sub = "Stoppe Auto Open, um selbst zu ziehen.",
-			progress = 1,
-		}
+		return { enabled = false, againLabel = "Auto Open läuft", againIcon = "🥚", progress = 1 }
 	end
-	if now < pendingUntil or queuedDraw ~= nil then
-		return { enabled = false, label = "…", againLabel = "…", sub = sub, progress = progress }
+	if now < pendingUntil then
+		return { enabled = false, againLabel = "…", againIcon = "🥚", progress = progress }
 	end
 	if remaining > 0 then
 		return {
 			enabled = false,
-			label = "ZIEHEN",
 			againLabel = `Nochmal ({Gui.formatSeconds(remaining)})`,
-			sub = `Bereit in {Gui.formatSeconds(remaining)}`,
+			againIcon = "🥚",
 			progress = progress,
 			remaining = remaining,
 		}
 	end
-	return { enabled = true, label = "ZIEHEN", againLabel = "Nochmal ziehen", sub = sub, progress = 1 }
+	return { enabled = true, againLabel = "Nochmal öffnen", againIcon = "🥚", progress = 1 }
 end
 
-function ctrl.setAutoOpen(on: boolean, requested: string?)
+--- Auto Open (Auto-Kauf) eines Eis an/aus. Ohne Pass: Kauf-Fenster. Der Server prüft alles.
+function ctrl.setAutoOpen(on: boolean, eggId: string?)
 	if os.clock() < autoPendingUntil then
 		return
 	end
-	-- mega fast-paced 08.12.2026: Welt-Portal -> gewählte Etappe (der Server meldet sie als autoPortal zurück)
-	local portalId = requestKey(requested)
-	if on and portalId ~= nil and isLocked(portalId) then
-		ctrl.onLockedClicked(portalId)
-		return
-	end
-	if on and not state.hasAutoOpen then
-		ctrl.purchase("AutoOpen")
-		return
+	if on then
+		local egg = if eggId then Eggs.get(eggId) else nil
+		if egg == nil then
+			return
+		end
+		if not WorldLock.isEggUnlocked(egg.id) then
+			playSound("portalLocked")
+			Hud.toast(WorldLock.eggLockText(egg.id, true), { color = C.bad })
+			return
+		end
+		if not state.hasAutoOpen then
+			ctrl.purchase("AutoOpen")
+			return
+		end
 	end
 	local remote = remotes.SetAutoOpen
 	if remote == nil then
-		return
-	end
-	if on and portalId == nil then
+		Hud.toast("Auto Open ist gerade nicht verfügbar.")
 		return
 	end
 	autoPendingUntil = os.clock() + Settings.autoPendingSeconds
 	if on then
-		remote:FireServer(true, portalId)
+		remote:FireServer(true, eggId)
 	else
 		remote:FireServer(false)
 	end
-	refreshWindow()
-	task.delay(Settings.autoPendingSeconds + 0.05, refreshWindow)
-end
-
----------------------------------------------------------------------------
--- Chancen
----------------------------------------------------------------------------
-
---- Schlüssel einer Chancen-Antwort: Etappe (mega fast-paced 08.12.2026), sonst Portal. Wie OddsPanel.currentPortal().
-local function oddsKeyOf(odds: any): string?
-	if type(odds) ~= "table" then
-		return nil
-	end
-	if type(odds.stage) == "string" then
-		return odds.stage
-	end
-	return if type(odds.portal) == "string" then odds.portal else nil
-end
-
---- portalId = Schlüssel der Anfrage (Etappe, Portal oder Welt-ID ohne Attribut).
-local function applyOdds(portalId: string, odds: any)
-	if windowOpen and requestKey(currentPortal) == portalId then
-		PortalWindow.setOdds(odds)
-	end
-	local shown = OddsPanel.currentPortal()
-	if oddsWanted == portalId then
-		oddsWanted = nil
-		OddsPanel.showPortal(odds)
-	elseif shown ~= nil and (shown == portalId or shown == oddsKeyOf(odds)) then
-		OddsPanel.updatePortal(odds)
-	end
-end
-
--- fetchOdds ist oben (vor refreshWindow) deklariert.
-fetchOdds = function(portalId: string, force: boolean?)
-	local cached = oddsCache[portalId]
-	if cached then
-		applyOdds(portalId, cached.data)
-		local fresh = cached.luckTotal == luckTotal()
-		if fresh and not force then
-			return
-		end
-		local age = os.clock() - cached.at
-		if age < Settings.oddsRefreshSeconds then
-			if not oddsScheduled[portalId] then
-				oddsScheduled[portalId] = true
-				task.delay(Settings.oddsRefreshSeconds - age + 0.05, function()
-					oddsScheduled[portalId] = nil
-					fetchOdds(portalId, true)
-				end)
-			end
-			return
-		end
-	end
-	local remote = remotes.GetOdds
-	if remote == nil or oddsFetching[portalId] then
-		return
-	end
-	oddsFetching[portalId] = true
-	task.spawn(function()
-		local ok, odds = pcall(function()
-			return remote:InvokeServer(portalId)
-		end)
-		oddsFetching[portalId] = nil
-		if ok and type(odds) == "table" then
-			oddsCache[portalId] = { data = odds, at = os.clock(), luckTotal = luckTotal() }
-			applyOdds(portalId, odds)
-		elseif oddsWanted == portalId then
-			oddsWanted = nil
-			Hud.toast("Die Chancen konnten nicht geladen werden. Versuch es nochmal.")
-		end
-	end)
-end
-
-function ctrl.openOdds(portalId: string?)
-	-- mega fast-paced 08.12.2026: Welt-Portal -> Chancen der gewählten Etappe
-	local id = requestKey(portalId or currentPortal)
-	if id == nil then
-		return
-	end
-	local cached = oddsCache[id]
-	if cached then
-		OddsPanel.showPortal(cached.data)
-		fetchOdds(id, false)
-	else
-		oddsWanted = id
-		fetchOdds(id, true)
-	end
+	Reveal.refreshBar()
 end
 
 ---------------------------------------------------------------------------
@@ -726,12 +465,18 @@ function ctrl.buySlots()
 end
 
 function ctrl.openInventory()
-	DrawUIController.close()
 	Reveal.closeAll()
 	if not callController("MenuController", { "open", "openWindow" }, "Inventory") then
 		if not callController("MenuController", { "openInventory" }) then
 			Hud.toast("Das Inventar ist noch nicht verfügbar.")
 		end
+	end
+end
+
+function ctrl.openEggShop()
+	Reveal.closeAll()
+	if not openEggShop(nil) then
+		Hud.toast("Der Shop ist noch nicht verfügbar.")
 	end
 end
 
@@ -789,9 +534,6 @@ function ctrl.onRevealVisibleChanged(on: boolean)
 	else
 		ContextActionService:UnbindAction(ACTION_PRIMARY)
 		ContextActionService:UnbindAction(ACTION_SECONDARY)
-		if windowOpen and usingGamepad() then
-			GuiService.SelectedObject = PortalWindow.getDrawButton()
-		end
 	end
 end
 
@@ -806,26 +548,25 @@ local function applyState(s: any)
 	state.loaded = true
 	state.hasTripleOpen = s.hasTripleOpen == true
 	state.hasFastOpen = s.hasFastOpen == true
-	-- Münzen-Wirtschaft 08.12.2026: Auto-Ziehen aus der Spielzeit freigeschaltet (autoOpenUnlocked) gilt wie der
-	-- Gamepass (kein Kauf-Dialog mehr, Chip zeigt An/Aus). Der Server prüft beim SetAutoOpen selbst.
+	-- Münzen-Wirtschaft 08.12.2026: Auto Open aus der Spielzeit freigeschaltet (autoOpenUnlocked) gilt wie der
+	-- Gamepass (kein Kauf-Dialog). Der Server prüft beim SetAutoOpen selbst.
 	state.autoOpenUnlocked = s.autoOpenUnlocked == true
 	state.hasAutoOpen = s.hasAutoOpen == true or state.autoOpenUnlocked
 	state.hasLuck2x = s.hasLuck2x == true
 	if type(s.cardsPerDraw) == "number" then
 		state.cardsPerDraw = s.cardsPerDraw
 	end
-	if type(s.cooldownSeconds) == "number" then
-		state.cooldownSeconds = s.cooldownSeconds
-	end
-	if type(s.nextDrawIn) == "number" then
-		nextDrawAt = os.clock() + s.nextDrawIn
+	-- Eier statt Packs 09.12.2026: State meldet den Kauf-Abstand als cooldownSeconds (GetPacks: purchaseCooldownSeconds)
+	local cooldown = tonumber(s.purchaseCooldownSeconds) or tonumber(s.cooldownSeconds)
+	if cooldown ~= nil and cooldown > 0 then
+		buyCooldown = cooldown
 	end
 	state.autoOpen = s.autoOpen == true
-	state.autoPortal = if state.autoOpen and type(s.autoPortal) == "string" then s.autoPortal else nil
+	state.autoEgg = if state.autoOpen then autoKeyOf(s) else nil
 	if type(s.freeSlots) == "number" then
 		state.freeSlots = s.freeSlots
 	end
-	refreshWindow()
+	Reveal.refreshBar()
 	updateAutoChip()
 end
 
@@ -833,24 +574,8 @@ local function applyLuck(breakdown: any)
 	if type(breakdown) ~= "table" then
 		return
 	end
-	local before = luckTotal()
 	luck = breakdown
-	if built then
-		PortalWindow.setLuck(breakdown)
-	end
 	DrawUIController.LuckChanged:Fire(breakdown)
-	if before ~= luckTotal() then
-		-- Chancen hängen vom Glück ab: offene Anzeigen neu laden (gedrosselt)
-		-- mega fast-paced 08.12.2026: Schlüssel = gewählte Etappe (OddsPanel meldet ebenfalls die Etappe)
-		local key = requestKey(currentPortal)
-		if windowOpen and key then
-			fetchOdds(key, false)
-		end
-		local shown = OddsPanel.currentPortal()
-		if shown and shown ~= key then
-			fetchOdds(shown, false)
-		end
-	end
 end
 
 local function summary(cards: { any }): string?
@@ -866,7 +591,7 @@ local function summary(cards: { any }): string?
 	local variant = if type(best.variantName) == "string" and best.variant ~= "None" then `{best.variantName} ` else ""
 	local text = `{variant}{best.name or best.dinoId} ({best.rarityName or best.rarity})`
 	if #cards > 1 then
-		return `Zuletzt {#cards} Karten, beste: {text}`
+		return `Zuletzt {#cards} Dinos, bester: {text}`
 	end
 	return `Zuletzt: {text}`
 end
@@ -876,34 +601,25 @@ local function onResult(result: any)
 		return
 	end
 	local source = result.source
-	if source == "Draw" or source == "Auto" then
+	if source == "Pack" or source == "Auto" or source == "Draw" then
 		pendingUntil = 0
-		cooldownRetries = 0
-		if type(result.nextDrawIn) == "number" then
-			nextDrawAt = os.clock() + result.nextDrawIn
-		end
-	end
-	if type(result.cooldownSeconds) == "number" then
-		state.cooldownSeconds = result.cooldownSeconds
+		local wait = tonumber(result.nextDrawIn) or tonumber(result.nextBuyIn) or purchaseCooldown()
+		nextBuyAt = os.clock() + math.max(wait, 0)
 	end
 	if type(result.freeSlots) == "number" then
 		state.freeSlots = result.freeSlots
 	end
 	local cards = if type(result.cards) == "table" then result.cards else {}
-	if #cards > 0 then
-		PortalWindow.addFeed(cards)
-	end
 	if source == "Auto" then
 		lastAutoText = summary(cards)
 		updateAutoChip()
 	end
 	if not Reveal.push(result) then
-		-- keine Show (kleiner Auto-Zug, Stau): eigene Ansagen dieser Karten sofort freigeben
+		-- keine Show (kleiner Auto-Kauf, Stau): eigene Ansagen dieser Karten sofort freigeben
 		for _, card in cards do
 			Banners.onCardRevealed(card)
 		end
 	end
-	refreshWindow()
 end
 
 local function onNotice(notice: any)
@@ -911,34 +627,30 @@ local function onNotice(notice: any)
 		return
 	end
 	local code = tostring(notice.code or "failed")
-	local values = if type(notice.values) == "table" then notice.values else {}
 	local message = if type(notice.message) == "string" and notice.message ~= ""
 		then notice.message
 		else (DrawConfig.messages[code] or DrawConfig.messages.failed)
 	pendingUntil = 0
-	if code == "cooldown" then
-		-- kein Fehler: Zeit nachstellen und den Klick (wenn knapp) nachholen
+	if code == "cooldown" or code == "tooFast" then
+		-- kein echter Fehler: Kauf-Abstand nachstellen, keine Meldung (der Knopf zeigt die Restzeit)
+		local values = if type(notice.values) == "table" then notice.values else {}
 		local retryIn = tonumber(values.retryIn)
 		if retryIn then
-			nextDrawAt = os.clock() + retryIn
-			if
-				lastRequestPortal
-				and retryIn <= Settings.cooldownRetryMaxSeconds
-				and not state.autoOpen
-				and cooldownRetries < 2
-			then
-				cooldownRetries += 1
-				queueDraw(lastRequestPortal)
-				return
-			end
+			nextBuyAt = os.clock() + retryIn
 		end
-		Hud.toast(message)
+		if code == "tooFast" then
+			Hud.toast(message)
+		end
 		return
 	end
-	if code == "inventoryFull" or code == "partialDraw" then
+	if code == "noFreeDraw" then
+		-- Eier statt Packs 09.12.2026: Gratis-Ziehen gibt es nicht mehr (alter Knopf, Tutorial, Makro)
+		Hud.toast(message, { actions = { { text = "🥚 Eier öffnen", fn = ctrl.openEggShop } } })
+		return
+	end
+	if FULL_CODES[code] then
 		if code == "inventoryFull" then
 			state.freeSlots = 0
-			refreshWindow()
 		end
 		Hud.toast(message, {
 			color = C.bad,
@@ -949,11 +661,9 @@ local function onNotice(notice: any)
 		})
 		return
 	end
-	if code == "portalLocked" then
-		-- Server lehnt ein gesperrtes Portal ab (Ziehen, Auto Open, Pack)
+	if LOCK_CODES[code] then
 		playSound("portalLocked")
 		Hud.toast(message, { color = C.bad })
-		refreshWindow()
 		return
 	end
 	if code == "noAutoPass" then
@@ -965,7 +675,16 @@ local function onNotice(notice: any)
 		} } })
 		return
 	end
-	Hud.toast(message)
+	if code == "noTriplePass" then
+		Hud.toast(message, { actions = { {
+			text = "Triple Open holen",
+			fn = function()
+				ctrl.purchase("TripleOpen")
+			end,
+		} } })
+		return
+	end
+	Hud.toast(message, { color = if code == "insufficientFunds" then C.bad else nil })
 end
 
 local function onAutoState(s: any)
@@ -974,13 +693,9 @@ local function onAutoState(s: any)
 	end
 	autoPendingUntil = 0
 	state.autoOpen = s.enabled == true
-	state.autoPortal = if state.autoOpen and type(s.portal) == "string" then s.portal else nil
+	state.autoEgg = if state.autoOpen then autoKeyOf(s) else nil
 	if not state.autoOpen then
 		lastAutoText = nil
-		if queuedDraw then
-			pcall(task.cancel, queuedDraw)
-			queuedDraw = nil
-		end
 	end
 	if type(s.message) == "string" and s.message ~= "" then
 		if s.reason == "autoStoppedFull" then
@@ -995,7 +710,7 @@ local function onAutoState(s: any)
 			Hud.toast(s.message, { color = if s.reason then C.bad else nil })
 		end
 	end
-	refreshWindow()
+	Reveal.refreshBar()
 	updateAutoChip()
 end
 
@@ -1009,7 +724,6 @@ local function onInventory(snapshot: any)
 	if type(snapshot.slots) == "number" then
 		state.slots = snapshot.slots
 	end
-	refreshWindow()
 end
 
 ---------------------------------------------------------------------------
@@ -1045,11 +759,9 @@ local function connectDraw()
 		end)
 	end
 	remotes.SetAutoOpen = getRemote("event", "Draw", "SetAutoOpen")
-	remotes.GetOdds = getRemote("func", "Draw", "GetOdds")
+	remotes.BuyPack = getRemote("event", "Draw", "BuyPack")
 	remotes.GetLuck = getRemote("func", "Draw", "GetLuck")
 	remotes.GetState = getRemote("func", "Draw", "GetState")
-	remotes.RequestDraw = getRemote("event", "Draw", "RequestDraw")
-	refreshWindow()
 
 	-- Anfangszustand (State kommt beim Laden des Profils auch von selbst)
 	for _ = 1, 5 do
@@ -1068,10 +780,6 @@ local function connectDraw()
 	if okLuck then
 		applyLuck(breakdown)
 	end
-	local key = requestKey(currentPortal)
-	if windowOpen and key then
-		fetchOdds(key, true)
-	end
 end
 
 local function connectOthers()
@@ -1084,72 +792,6 @@ local function connectOthers()
 			update.OnClientEvent:Connect(onInventory)
 		end
 	end)
-end
-
-local function registerZones()
-	local folder = script.Parent
-	local module = if folder then folder:WaitForChild("LobbyController", Settings.lobbyControllerWaitSeconds) else nil
-	if module == nil or not module:IsA("ModuleScript") then
-		warn("[DrawUI] LobbyController nicht gefunden – Portale öffnen nur über DrawUIController.open().")
-		return
-	end
-	local ok, lobby = pcall(require, module :: ModuleScript)
-	if not ok or type(lobby) ~= "table" or type((lobby :: any).onZone) ~= "function" then
-		warn("[DrawUI] LobbyController.onZone fehlt – Portale öffnen nur über DrawUIController.open().")
-		return
-	end
-	for _, id in Config.Portals.order do
-		local portalId: string = id
-		local okZone, err = pcall((lobby :: any).onZone, Settings.zonePrefix .. portalId, function(_zoneName: string, zone: Model?, _info: any?)
-			local attribute = if zone then zone:GetAttribute("PortalId") else nil
-			DrawUIController.open(if type(attribute) == "string" then attribute else portalId)
-		end)
-		if not okZone then
-			warn(`[DrawUI] Anmeldung Zone {Settings.zonePrefix}{portalId} fehlgeschlagen: {err}`)
-		end
-	end
-end
-
----------------------------------------------------------------------------
--- Eingabe (Tastatur / Controller) im Fenster
----------------------------------------------------------------------------
-
-local function windowAction(actionName: string, inputState: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
-	if inputState ~= Enum.UserInputState.Begin or not windowOpen or Reveal.isVisible() then
-		return Enum.ContextActionResult.Pass
-	end
-	if actionName == ACTION_DRAW then
-		if OddsPanel.isOpen() then
-			return Enum.ContextActionResult.Pass
-		end
-		ctrl.requestDraw(currentPortal)
-	elseif actionName == ACTION_CLOSE then
-		if OddsPanel.isOpen() then
-			OddsPanel.hide()
-		else
-			DrawUIController.close()
-		end
-	elseif actionName == ACTION_ODDS then
-		if OddsPanel.isOpen() then
-			OddsPanel.hide()
-		else
-			ctrl.openOdds(currentPortal)
-		end
-	end
-	return Enum.ContextActionResult.Sink
-end
-
-local function bindWindow(on: boolean)
-	if on then
-		local priority = Enum.ContextActionPriority.High.Value
-		ContextActionService:BindActionAtPriority(ACTION_DRAW, windowAction, false, priority, Enum.KeyCode.ButtonX, Enum.KeyCode.Return)
-		ContextActionService:BindActionAtPriority(ACTION_CLOSE, windowAction, false, priority, Enum.KeyCode.ButtonB, Enum.KeyCode.Backspace)
-		ContextActionService:BindActionAtPriority(ACTION_ODDS, windowAction, false, priority, Enum.KeyCode.ButtonY)
-	else
-		ContextActionService:UnbindAction(ACTION_DRAW)
-		ContextActionService:UnbindAction(ACTION_CLOSE)
-		ContextActionService:UnbindAction(ACTION_ODDS)
-	end
 end
 
 ---------------------------------------------------------------------------
@@ -1171,7 +813,6 @@ local function ensureBuilt(): boolean
 	Hud.init(playerGui)
 	Banners.init(playerGui, ctrl)
 	Reveal.init(playerGui, ctrl)
-	PortalWindow.init(playerGui, ctrl)
 	local oddsScreen: ScreenGui = Gui.new("ScreenGui", {
 		Name = "DrawOdds",
 		DisplayOrder = Settings.displayOrder.odds,
@@ -1181,8 +822,6 @@ local function ensureBuilt(): boolean
 		Parent = playerGui,
 	})
 	OddsPanel.init(oddsScreen)
-	PortalWindow.setLuck(luck)
-	refreshWindow()
 	return true
 end
 
@@ -1190,108 +829,70 @@ end
 -- Öffentlich
 ---------------------------------------------------------------------------
 
-function DrawUIController.open(portalId: string)
-	-- mega fast-paced 08.12.2026: auch eine Etappen-ID ("Jura_2") öffnet das Fenster ihrer Welt mit dieser Etappe
-	local requestedStage: string? = nil
-	if type(portalId) == "string" and Worlds.isStage(portalId) then
-		requestedStage = portalId
-		portalId = Worlds.worldOf(portalId)
-	end
-	if type(portalId) ~= "string" or Config.Portals.get(portalId) == nil then
-		warn(`[DrawUI] Unbekanntes Portal: {portalId}`)
-		return
-	end
+--[[
+	Früher: Portal-Fenster öffnen. Jetzt: Eier-Reiter des Shops (MenuController) für das Zeitalter der ID. Eine Ei-ID
+	öffnet gleich das Ei-Fenster (Chancen, Inhalt, Kaufen). Rückgabe true, wenn der Shop aufging.
+]]
+function DrawUIController.open(id: string?): boolean
 	if inBattle() then
 		if built then
-			Hud.toast("Während eines Kampfes kannst du nicht ziehen.")
+			Hud.toast("Während eines Kampfes kannst du keine Eier öffnen.")
 		end
-		return
+		return false
 	end
-	if not ensureBuilt() then
-		return
+	local egg = if type(id) == "string" then Eggs.get(id) else nil
+	local age = if egg then egg.age else WorldLock.ageOf(id)
+	local opened = openEggShop({ age = age, egg = if egg then egg.id else nil })
+	if not opened and built then
+		Hud.toast("Der Shop ist noch nicht verfügbar.")
 	end
-	callController("MenuController", { "closeAll" })
-	local switched = currentPortal ~= portalId
-	-- Etappe: beim Öffnen (und beim Wechsel der Welt) wieder die höchste offene, ausser eine Etappe wurde verlangt
-	-- oder Auto Open läuft in einer Etappe dieser Welt (dann diese).
-	if requestedStage ~= nil then
-		chosenStage[portalId] = requestedStage
-	elseif switched or not windowOpen then
-		local auto = state.autoPortal
-		chosenStage[portalId] = if state.autoOpen and auto ~= nil and Worlds.isStage(auto) and Worlds.worldOf(auto) == portalId
-			then auto
-			else nil
-	end
-	currentPortal = portalId
-	PortalWindow.setPortal(portalId)
-	PortalWindow.setLuck(luck)
-	local key = requestKey(portalId) or portalId
-	shownOddsKey = key
-	if oddsCache[key] then
-		PortalWindow.setOdds(oddsCache[key].data)
-	end
-	refreshWindow()
-	if isLocked(portalId) then
-		playSound("portalLocked")
-	end
-	if not windowOpen then
-		windowOpen = true
-		PortalWindow.show(true)
-		bindWindow(true)
-		if windowStep == nil then
-			windowStep = RunService.RenderStepped:Connect(function(dt: number)
-				PortalWindow.update(dt)
-			end)
-		end
-	end
-	local shownOdds = OddsPanel.currentPortal()
-	if switched and shownOdds ~= nil and Worlds.worldOf(shownOdds) ~= portalId then
+	return opened
+end
+
+--- Kein eigenes Fenster mehr: schliesst nur die Chancen-Anzeige (Gamepass-Kauf).
+function DrawUIController.close()
+	if built and OddsPanel.isOpen() then
 		OddsPanel.hide()
 	end
-	fetchOdds(key, false)
-	updateAutoChip()
-	if usingGamepad() and not Reveal.isVisible() then
-		GuiService.SelectedObject = PortalWindow.getDrawButton()
-	end
 end
 
-function DrawUIController.close()
-	if not windowOpen then
-		return
-	end
-	windowOpen = false
-	PortalWindow.show(false)
-	bindWindow(false)
-	if windowStep then
-		windowStep:Disconnect()
-		windowStep = nil
-	end
-	local screen = PortalWindow.getScreen()
-	local selected = GuiService.SelectedObject
-	if screen and selected and selected:IsDescendantOf(screen) then
-		GuiService.SelectedObject = nil
-	end
-	updateAutoChip()
-end
-
+--- Immer false: die Zieh-UI hat kein eigenes Vollbild-Fenster mehr (Shop = MenuController).
 function DrawUIController.isOpen(): boolean
-	return windowOpen
+	return false
 end
 
---- Chancen-Anzeige eines Portals (z. B. aus einem Shop- oder Lexikon-Fenster).
-function DrawUIController.showOdds(portalId: string)
-	-- mega fast-paced 08.12.2026: Welt-ID (gewählte bzw. höchste offene Etappe) oder Etappen-ID
-	if type(portalId) ~= "string" or Config.Portals.get(Worlds.worldOf(portalId)) == nil then
+--- Ei-Fenster mit Chancen (Ei-ID) bzw. Eier-Reiter (Zeitalter).
+function DrawUIController.showOdds(id: string)
+	if type(id) ~= "string" then
 		return
 	end
-	if not ensureBuilt() then
-		return
-	end
-	ctrl.openOdds(portalId)
+	local egg = Eggs.get(id)
+	openEggShop({ age = if egg then egg.age else WorldLock.ageOf(id), egg = if egg then egg.id else nil, odds = true })
 end
 
 function DrawUIController.getLuck(): any
 	return luck
+end
+
+--- Zustand für andere Fenster (Shop): Gamepässe, Auto Open (autoEgg, autoName), Inventar.
+function DrawUIController.getState(): any
+	return ctrl.getState()
+end
+
+--- Auto Open (Auto-Kauf) eines Eis an/aus (Shop). Ohne Pass öffnet sich das Kauf-Fenster.
+function DrawUIController.setAutoOpen(on: boolean, eggId: string?)
+	if not ensureBuilt() then
+		return
+	end
+	ctrl.setAutoOpen(on == true, eggId)
+end
+
+--- Gamepass-Kauf über Monetization.RequestPurchase (mit Chancen-Pflicht, OddsPanel). Für den Shop.
+function DrawUIController.purchase(key: string)
+	if not ensureBuilt() then
+		return
+	end
+	ctrl.purchase(key)
 end
 
 ---------------------------------------------------------------------------
@@ -1309,20 +910,20 @@ function DrawUIController:Start()
 	end
 	task.spawn(connectDraw)
 	connectOthers()
-	task.spawn(registerZones)
 
 	local function onBattleChanged()
 		local on = inBattle()
 		if on then
-			DrawUIController.close()
 			OddsPanel.hide()
 		end
 		Reveal.setPaused(on)
 		updateAutoChip()
 	end
 	localPlayer:GetAttributeChangedSignal("InBattle"):Connect(onBattleChanged)
-	-- Welten-System: Welt geht auf oder Welten-Glück ändert sich -> Sperre im Fenster neu zeichnen
-	WorldLock.onChanged(refreshWindow)
+	-- Ei geht auf / Rebirth: Knopf "Nochmal öffnen" neu zeichnen
+	WorldLock.onChanged(function()
+		Reveal.refreshBar()
+	end)
 	if inBattle() then
 		onBattleChanged()
 	end

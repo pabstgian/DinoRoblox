@@ -9,6 +9,11 @@
 	    BattleUIController.close()       schliesst die Kampf-Lobby. Die Kampf-Ansicht bleibt bis zum Ende
 	                                     des Kampfes (verlassen nur über "Aufgeben").
 	    BattleUIController.isOpen()      true, solange Lobby oder Kampf-Ansicht sichtbar sind.
+	    BattleUIController.openTrainer(age?)  Eier statt Packs 09.12.2026: Kampf-Lobby auf dem Reiter "Trainer"
+	                                     (4 Kämpfe des Zeitalters; ohne age = Attribut Age bzw. höchstes offenes).
+	                                     "Kämpfen" sendet Battle.StartTrainer(age, step); Fehler kommen als
+	                                     Battle.Notice. Ergebnis "Nochmal" nach einem Trainer-Kampf (mode
+	                                     "Trainer") öffnet wieder diesen Reiter (kein Matchmaking).
 	Öffnen in der Welt: LobbyController.onZone("Battle", …) (Agent 27, verzögert, pcall).
 	Vor dem Öffnen: MenuController.closeAll() (Agent 28, verzögert, pcall).
 
@@ -101,8 +106,10 @@ local lobbyState = {
 	outgoingInvite = nil :: any,
 	victoryAnimation = nil :: string?,
 }
-local lastMode = "Ranked1v1"
+local lastMode = "Trainer" -- Eier statt Packs 09.12.2026: erster Reiter (vorher "Ranked1v1")
 local busy = false
+--- Eier statt Packs 09.12.2026: Zeitpunkt des letzten Battle.StartTrainer (gegen Doppelklicks).
+local trainerSentAt = -math.huge
 
 local inventoryByUid: { [string]: any } = {}
 local inventoryList: { any } = {}
@@ -1376,6 +1383,23 @@ local function closeView()
 	showNextInvite()
 end
 
+--- Eier statt Packs 09.12.2026: Trainer-Kampf starten (der Server prüft Reihenfolge, Team und Zeitalter).
+local function startTrainer(age: string, step: number)
+	if busy or view ~= nil or type(age) ~= "string" or type(step) ~= "number" then
+		return
+	end
+	local now = os.clock()
+	if now - trainerSentAt < Settings.trainer.startDebounceSeconds then
+		return
+	end
+	trainerSentAt = now
+	lastMode = "Trainer"
+	if lobby ~= nil then
+		lobby:setMessage(T.trainerStarting, C.good)
+	end
+	task.spawn(fire, "StartTrainer", age, step)
+end
+
 local function openLobby(mode: string?)
 	if lobby == nil or view ~= nil then
 		return
@@ -1501,7 +1525,10 @@ onStarted = function(info: any)
 		onAgain = function(modeKey: string)
 			closeView()
 			openLobby(modeKey)
-			task.spawn(joinMode, modeKey)
+			-- Eier statt Packs 09.12.2026: nach einem Trainer-Kampf nur die Liste zeigen (nächster Kampf wählbar)
+			if modeKey ~= "Trainer" then
+				task.spawn(joinMode, modeKey)
+			end
 		end,
 		onLobby = function()
 			closeView()
@@ -1661,12 +1688,21 @@ end
 -- Vertrag
 ---------------------------------------------------------------------------
 
---- Fenster "Kampf" öffnen. mode = "Ranked"/"Friend"/"Raid" oder Schlüssel aus Config.Battle.modes.
+--- Fenster "Kampf" öffnen. mode = "Ranked"/"Friend"/"Raid"/"Trainer" oder Schlüssel aus Config.Battle.modes.
 function BattleUIController.open(mode: string?)
 	if view ~= nil then
 		return
 	end
 	openLobby(mode)
+end
+
+--- Eier statt Packs 09.12.2026: Kampf-Lobby auf dem Reiter "Trainer" (age = Zeitalter-ID, nil = aktuelles).
+function BattleUIController.openTrainer(age: string?)
+	if view ~= nil or lobby == nil then
+		return
+	end
+	lobby:setTrainerAge(age)
+	openLobby("Trainer")
 end
 
 --- Kampf-Lobby schliessen (die Kampf-Ansicht bleibt bis zum Ende des Kampfes).
@@ -1707,6 +1743,7 @@ function BattleUIController:Init()
 		onClose = function()
 			BattleUIController.close()
 		end,
+		onStartTrainer = startTrainer,
 		onModeChanged = function(modeKey: string)
 			lastMode = modeKey
 			if lobby ~= nil then

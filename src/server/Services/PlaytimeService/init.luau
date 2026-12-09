@@ -28,8 +28,9 @@
 	  (profile.mailbox). Dinos, die wegen vollem Inventar nicht passen, ebenso. Gleichartige Einträge werden
 	  zusammengelegt (Dino je Seltenheit, Trank je ID, Boost je Gamepass, Währung). Das Abhol-Fach wird beim
 	  Beitritt und bei jedem Abholen ausgeliefert, soweit Platz ist.
-	- Belohnungsarten: "Dino" (zufällige Art der Seltenheit aus den OFFENEN Welten des Spielers (Rebirth/Welten
-	  07.12.2026, Config/Worlds.luau; die Art wird erst bei der Auslieferung gewählt), Variante None, Level 1, über
+	- Belohnungsarten: "Dino" (zufällige Art der Seltenheit aus den OFFENEN Zeitaltern des Spielers (Eier statt
+	  Packs 09.12.2026: Arten aller Eier eines offenen Zeitalters, Config/Eggs.luau; offen = Boss davor besiegt,
+	  profile.ageProgress; die Art wird erst bei der Auslieferung gewählt), Variante None, Level 1, über
 	  Data.addDino: Lexikon trägt der Spielstand selbst ein, Bestenlisten/Lexikon reagieren auf "dinos"),
 	  "Potion" (Data.addPotionTime, sofort aktiv), "Currency" (Data.addCurrency), "Boost" (Gamepass AUF ZEIT:
 	  Trank-Eintrag boostPotionPrefix .. passKey; DrawService wertet ihn wie den Gamepass).
@@ -67,8 +68,8 @@ local Config: any = require(ConfigFolder :: ModuleScript)
 -- Nicht in Config/init.luau eingetragen (Ordnerregel): direkt laden.
 local PlaytimeRewards: any = require(ConfigFolder:WaitForChild("PlaytimeRewards") :: ModuleScript)
 local Limited: any = require(ConfigFolder:WaitForChild("Limited") :: ModuleScript)
--- Rebirth/Welten 07.12.2026: Belohnungs-Dinos nur aus den offenen Welten des Spielers.
-local Worlds: any = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
+-- Eier statt Packs 09.12.2026: Belohnungs-Dinos nur aus den offenen Zeitaltern des Spielers (vorher Worlds-Etappen).
+local Eggs: any = require(ConfigFolder:WaitForChild("Eggs") :: ModuleScript)
 -- Welle B 08.12.2026: Wochen-Champion (Bestenlisten) liefert über das Abhol-Fach; Texte aus Config/Leaderboards.
 local LeaderboardsConfig: any = require(ConfigFolder:WaitForChild("Leaderboards") :: ModuleScript)
 local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
@@ -438,19 +439,12 @@ local function getSpeciesPool(): { [string]: { [string]: { string } } }
 			add(portalId, id)
 		end
 	end
-	-- mega fast-paced 08.12.2026: Pools der Etappen (Heim-Arten + geliehene), wie DrawService.buildPools.
-	-- Limitierte Dinos mit Zusatz-Portal = Welt liegen in allen Etappen dieser Welt.
-	for _, stage in Worlds.stages do
-		for _, id in Worlds.getPool(stage.id) do
+	-- Eier statt Packs 09.12.2026: Arten aller Eier eines Zeitalters (Schlüssel = Zeitalter-ID, wie das Portal).
+	-- Limitierte Dinos mit Zusatz-Portal = Zeitalter sind oben schon über Limited.extraPortals dabei.
+	for _, egg in Eggs.list do
+		for _, id in egg.pool do
 			if Limited.isAvailable(id, now) then
-				add(stage.id, id)
-			end
-		end
-		for id in Limited.dinos do
-			for _, portalId in Limited.extraPortals(id, now) do
-				if portalId == stage.world or portalId == stage.id then
-					add(stage.id, id)
-				end
+				add(egg.age, id)
 			end
 		end
 	end
@@ -464,7 +458,7 @@ local function getSpeciesPool(): { [string]: { [string]: { string } } }
 	return byPortal
 end
 
---- Zufällige Art der Seltenheit aus den offenen Welten des Spielers (Rebirth/Welten 07.12.2026).
+--- Zufällige Art der Seltenheit aus den offenen Zeitaltern des Spielers (Eier statt Packs 09.12.2026).
 --- Hat die Seltenheit dort keine Art: nächst häufigere Stufe.
 --- Rückgabe: (dinoId, tatsächliche Seltenheit) oder (nil, Seltenheit).
 --- Shop-Ausbau 08.12.2026 (Chancen-Anzeige): alle möglichen Arten für `rarityId` (gleiche Regel wie pickSpecies).
@@ -477,14 +471,23 @@ local function candidatesFor(player: Player, rarityId: string, allWorlds: boolea
 	end
 	local pool = getSpeciesPool()
 	local profile = Data.getProfile(player)
-	-- mega fast-paced 08.12.2026: offene ETAPPEN (Etappen-Pools); Arten aus den offenen Etappen.
-	local open: { string } = if allWorlds
-		then {}
-		elseif profile then Worlds.unlockedInProfile(profile)
-		else { Worlds.startStage }
-	-- Portale ausserhalb von Worlds.order (z. B. Event-Portal) gelten als offen. Mit allWorlds: alle Pools.
+	-- Eier statt Packs 09.12.2026: offene ZEITALTER (Eggs.isAgeOpen über profile.ageProgress); ohne Profil nur
+	-- das Start-Zeitalter.
+	local open: { string } = {}
+	if not allWorlds then
+		local progress = if profile and type(profile.ageProgress) == "table" then profile.ageProgress else nil
+		for _, age in Eggs.ageOrder do
+			if Eggs.isAgeOpen(progress, age) then
+				table.insert(open, age)
+			end
+		end
+		if #open == 0 then
+			table.insert(open, Eggs.ageOrder[1])
+		end
+	end
+	-- Portale ausserhalb der Zeitalter (z. B. Event-Portal) gelten als offen. Mit allWorlds: alle Pools.
 	for portalId in pool do
-		if (allWorlds or Worlds.indexOf(portalId) == nil) and table.find(open, portalId) == nil then
+		if (allWorlds or Eggs.ageIndex(portalId) == nil) and table.find(open, portalId) == nil then
 			table.insert(open, portalId)
 		end
 	end

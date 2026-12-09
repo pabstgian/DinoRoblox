@@ -113,6 +113,10 @@ Battle.modes = {
 	Ranked1v1 = { displayName = "1v1", rewards = true },
 	Friendly = { displayName = "Freundeskampf", rewards = false },
 	BossRaid = { displayName = "Boss-Raid", rewards = true },
+	-- Eier statt Packs 09.12.2026: Trainer- und Boss-Kampf eines Zeitalters (PvE, Config/Trainers.luau). Zählt wie
+	-- ein Bot-Kampf (Glück, Serie, Siege, Tageslimit "bot"); dazu beim Sieg die Trainer-Belohnung und der
+	-- Fortschritt (AgeService.recordFightWin). Remote Battle.StartTrainer, docs/systeme/Trainer.md.
+	Trainer = { displayName = "Trainer-Kampf", rewards = true },
 }
 
 --- (Agent 16) Namen aus docs/SCHNITTSTELLEN.md (BattleService.startBattle: mode = "Ranked"/"Friend"/"Raid")
@@ -121,6 +125,7 @@ Battle.modeAliases = {
 	Ranked = "Ranked1v1",
 	Friend = "Friendly",
 	Raid = "BossRaid",
+	Trainers = "Trainer",
 } :: { [string]: string }
 
 --- Ein Gegner gibt auf, verlässt den Kampf oder tippt nicht (AFK, siehe Battle.afk).
@@ -450,7 +455,7 @@ Battle.messages = {
 	invalidMode = "Diesen Kampfmodus gibt es nicht.",
 
 	-- Team-Prüfung beim Kampfstart
-	notEnoughDinos = "Du brauchst mindestens %d Dinos, um zu kämpfen. Ziehe zuerst Karten an einem Portal.",
+	notEnoughDinos = "Du brauchst mindestens %d Dinos, um zu kämpfen. Öffne zuerst Eier.", -- Eier statt Packs 09.12.2026
 	teamIncomplete = "Dein Team braucht genau %d Dinos. Stelle es in der Team-Auswahl zusammen.",
 	teamDinoMissing = "Ein Dino aus deinem Team gehört dir nicht mehr. Stelle dein Team neu zusammen.",
 	teamDinoInTrade = "Ein Dino aus deinem Team steckt gerade in einem Handel. Warte, bis der Handel abgeschlossen ist.",
@@ -509,6 +514,19 @@ Battle.messages = {
 	limitOpponent = "Heute hast du gegen diesen Gegner schon genug Belohnungen bekommen. Das Ergebnis zählt, bringt aber nichts mehr.",
 	limitBot = "Tageslimit für Belohnungen aus Bot-Kämpfen erreicht. Das Ergebnis zählt, bringt aber nichts mehr.",
 	limitRaid = "Tageslimit für Belohnungen aus Boss-Raids erreicht. Das Ergebnis zählt, bringt aber nichts mehr.",
+
+	-- Trainer-Kampf (Eier statt Packs 09.12.2026, Remote StartTrainer, Notice-Codes)
+	trainerUnknown = "Diesen Trainer gibt es nicht.",
+	trainerAgeLocked = "Dieses Zeitalter ist noch gesperrt. Besiege zuerst den Boss davor.",
+	trainerNotNext = "Besiege zuerst die Trainer davor.",
+	trainerAllDone = "Du hast alle Trainer und den Boss dieses Zeitalters besiegt.",
+	trainerBusyDraw = "Warte, bis dein Ei geöffnet ist. Stopp Auto-Öffnen, dann geht der Kampf.",
+	trainerBusyTrade = "Während eines Handels kannst du nicht kämpfen.",
+	trainerStarted = "Kampf gegen %s beginnt!",
+	trainerWon = "%s besiegt!",
+	trainerBossWon = "%s besiegt! Das nächste Zeitalter ist offen.",
+	trainerFinalBossWon = "%s besiegt! Du hast alle Zeitalter gemeistert.",
+	trainerLost = "%s war zu stark. Trainiere dein Team und versuch es nochmal.",
 
 	-- Siegesanimation
 	animationUnknown = "Diese Siegesanimation gibt es nicht.",

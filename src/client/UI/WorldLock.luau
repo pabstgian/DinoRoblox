@@ -1,30 +1,29 @@
 --!strict
 --[[
-	UI/WorldLock.luau – Welten-Sperre für die Anzeige im Client (Rebirth- und Welten-System, 07.12.2026).
+	UI/WorldLock.luau – Zeitalter-Sperre und Fortschritt für die Anzeige im Client.
 
-	Liest nur die Spieler-Attribute, die der Server (RebirthService) setzt, kein Remote:
-	    WorldsUnlocked  string, offene ETAPPEN "Trias_1,Trias_2,Jura_1" (Worlds.decode; alte Werte "Trias,Jura"
-	                    versteht decode auch)
-	    WorldLuck       number (Welten-Glück)
-	    Rebirths        number (Schwellen skalieren mit dem Rebirth, mega fast-paced 08.12.2026)
-	Der SERVER entscheidet (DrawService lehnt gesperrte Portale ab). Hier wird nur angezeigt.
+	Umbau "Eier statt Packs" (09.12.2026): Die Glücks-Schwellen und Etappen (I/II/III) der Welten entfallen. Ein
+	Zeitalter (Trias, Jura, Kreide, Eiszeit) ist offen, wenn es Trias ist oder der Boss des vorigen Zeitalters besiegt
+	ist; Eier gehen über die 3 Trainer und den Boss auf (Logik in Config/Eggs.luau). Dieses Modul liest nur die
+	Spieler-Attribute, die der Server setzt (AgeService), und schickt nichts:
+	    AgeProgress   Text "Trias:2,Jura:0,Kreide:0,Eiszeit:0" (0 nichts, 1..3 Trainer besiegt, 4 Boss besiegt)
+	    UnlockedEggs  Text "Trias_1,Trias_2" (Eggs.encodeUnlocked)
+	    Age           Zeitalter, in dem der Spieler steht (MapService; fehlt bei der alten Lobby)
+	    Rebirths      Zahl der Rebirths (nur für onChanged)
+	Der SERVER entscheidet (Kauf, Kampf, Reise). Fehlt AgeProgress (alter Server, Laden), gilt kein Zeitalter als
+	gesperrt: lieber offen zeigen, was der Server dann ablehnt, als etwas Offenes fälschlich sperren.
 
-	mega fast-paced 08.12.2026: Jede Welt hat 3 Etappen (I, II, III). Alle Funktionen nehmen eine Welt-ID ("Kreide",
-	= deren Etappe I, also das Lobby-Portal) ODER eine Etappen-ID ("Kreide_2"). Schwellen und "Ab X Glück" kommen
-	aus Worlds.getThreshold / Worlds.lockedText mit der Rebirth-Zahl des Spielers.
-
-	Fehlt das Attribut WorldsUnlocked (alter Server, Spielstand lädt noch), gilt NICHTS als gesperrt: lieber ein
-	Portal offen zeigen, das der Server dann ablehnt, als ein offenes Portal fälschlich sperren.
+	Der Name WorldLock bleibt (Verträge in docs/NEUBAU_BESTAND.md). Alle Funktionen nehmen eine Zeitalter-ID ("Jura"),
+	eine alte Etappen-ID ("Jura_2") oder eine Ei-ID ("Jura_5"); gezählt wird das Zeitalter davor.
 
 	    local WorldLock = require(Client.UI.WorldLock)
-	    WorldLock.isLocked("Kreide")           -- true / false (Welt = Etappe I)
-	    WorldLock.isLocked("Kreide_2")         -- Etappe II
-	    WorldLock.lockedShort("Kreide")         -- "Ab 550 Glück"
-	    WorldLock.lockedBadge("Kreide")         -- "🔒 550 🍀" (ganz kurz für Knöpfe, UI-Stil-Runde 08.12.2026)
-	    WorldLock.lockedLong("Kreide")          -- "Gesperrt. Das Kreide-Portal öffnet sich ab 550 Glück. Du hast 320."
-	    WorldLock.lockedNotice("Kreide")        -- "Das Kreide-Portal ist noch gesperrt. Es öffnet sich ab 550 Glück."
-	    WorldLock.bestStage("Kreide")           -- höchste offene Etappe ("Kreide_2") oder nil
-	    local off = WorldLock.onChanged(function() ... end)   -- WorldsUnlocked, WorldLuck oder Rebirths geändert
+	    WorldLock.isLocked("Kreide")            -- true, solange der Jura-Boss nicht besiegt ist
+	    WorldLock.lockedShort("Kreide")          -- "Erst nach dem Jura-Boss"
+	    WorldLock.lockedBadge("Kreide")          -- "🔒 Jura-Boss"
+	    WorldLock.progressText()                 -- "Kreide · Trainer 2/3" (aktuelles Zeitalter)
+	    WorldLock.isEggUnlocked("Kreide_3")      -- Attribut UnlockedEggs, sonst aus AgeProgress
+	    WorldLock.eggLockText("Kreide_3")        -- "Besiege Trainer 2 in Kreide"
+	    local off = WorldLock.onChanged(function() ... end)
 ]]
 
 local Players = game:GetService("Players")
@@ -32,61 +31,195 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ConfigFolder = Shared:WaitForChild("Config")
-local Worlds = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
+local Eggs = require(ConfigFolder:WaitForChild("Eggs") :: ModuleScript)
 local Luck = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
-local Portals = require(ConfigFolder:WaitForChild("Portals") :: ModuleScript)
 
 local WorldLock = {}
 
-WorldLock.Worlds = Worlds
+WorldLock.Eggs = Eggs
 
---- Spieler-Attribute (Vertrag mit dem RebirthService).
+--- Spieler-Attribute (Vertrag mit AgeService / MapService, Brief "Eier statt Packs").
 WorldLock.attributes = {
-	unlocked = "WorldsUnlocked",
-	luck = "WorldLuck",
+	progress = "AgeProgress",
+	eggs = Eggs.ATTRIBUTE,
+	age = "Age",
 	rebirths = "Rebirths",
 }
 
-local localPlayer = Players.LocalPlayer
+--- Texte (Platzhalter {age}, {prev}, {step}). Ersatz, falls Config/Trainers fehlt oder keinen Namen hat.
+WorldLock.texts = {
+	trainer = "Trainer {step}",
+	boss = "Boss",
+	lockedShort = "Erst nach dem {prev}-Boss",
+	lockedBadge = "🔒 {prev}-Boss",
+	lockedLong = "Gesperrt. {age} öffnet sich, wenn du den Boss von {prev} besiegst.",
+	lockedNotice = "{age} ist noch gesperrt. Besiege zuerst den Boss von {prev}.",
+	eggTrainer = "Besiege Trainer {step} in {age}",
+	eggBoss = "Besiege den Boss von {age}",
+	eggAge = "Erst nach dem {prev}-Boss",
+	progressTrainer = "{age} · Trainer {step}/3",
+	progressBoss = "{age} · Boss offen",
+	progressDone = "{age} · Boss besiegt",
+	progressLocked = "{age} · gesperrt",
+}
 
---- Rebirth-Zahl des Spielers (Attribut Rebirths, 0 solange es fehlt). Die Schwellen skalieren damit.
-function WorldLock.rebirths(): number
-	local value = if localPlayer then localPlayer:GetAttribute(WorldLock.attributes.rebirths) else nil
-	if type(value) == "number" and value == value and value > 0 then
-		return math.floor(value)
-	end
-	return 0
+--- Name des Moduls Config/Trainers (Agent C). Als Variable, damit der Aufruf dynamisch bleibt (Datei kann fehlen).
+local TRAINERS_MODULE = "Trainers"
+
+local localPlayer = Players.LocalPlayer
+local trainersCache: any = nil
+local trainersTried = false
+
+--- Text mit Platzhaltern füllen ("{age}").
+function WorldLock.fill(template: string, values: { [string]: any }): string
+	return (string.gsub(template, "{(%w+)}", function(key: string): string
+		local value = values[key]
+		return if value == nil then "{" .. key .. "}" else tostring(value)
+	end))
 end
 
---- Offene Etappen laut Attribut (bereinigt, Etappen-IDs) oder nil, solange der Server nichts gesetzt hat.
-function WorldLock.unlocked(): { string }?
-	local raw = if localPlayer then localPlayer:GetAttribute(WorldLock.attributes.unlocked) else nil
+--- Config/Trainers (verzögert, pcall). nil, solange die Datei fehlt.
+function WorldLock.trainers(): any
+	if trainersCache ~= nil or trainersTried then
+		return trainersCache
+	end
+	trainersTried = true
+	local module = ConfigFolder:FindFirstChild(TRAINERS_MODULE)
+	if module ~= nil and module:IsA("ModuleScript") then
+		local ok, result = pcall(require, module)
+		if ok and type(result) == "table" then
+			trainersCache = result
+		else
+			warn(`[WorldLock] Config/Trainers nicht geladen: {result}`)
+		end
+	end
+	return trainersCache
+end
+
+--- Kampf eines Zeitalters (Config/Trainers.get) oder nil.
+function WorldLock.fight(age: string, step: number): any
+	local trainers = WorldLock.trainers()
+	if trainers == nil or type(trainers.get) ~= "function" then
+		return nil
+	end
+	local ok, def = pcall(trainers.get, age, step)
+	return if ok and type(def) == "table" then def else nil
+end
+
+--- Kurzer Name eines Kampfs: "Trainer 2" / "Boss" (mit Name aus Config/Trainers: "Trainer 2: Name").
+function WorldLock.fightLabel(age: string?, step: number, withName: boolean?): string
+	local base = if step >= Eggs.BOSS_STEP then WorldLock.texts.boss else WorldLock.fill(WorldLock.texts.trainer, { step = step })
+	if withName and age ~= nil then
+		local def = WorldLock.fight(age, step)
+		if def and type(def.name) == "string" and def.name ~= "" then
+			return `{base}: {def.name}`
+		end
+	end
+	return base
+end
+
+--- Zeitalter-ID zu einer ID ("Jura", "Jura_2", "Jura_5") oder nil.
+function WorldLock.ageOf(id: string?): string?
+	if type(id) ~= "string" then
+		return nil
+	end
+	if Eggs.ageIndex(id) ~= nil then
+		return id
+	end
+	local head = string.match(id, "^([^_]+)_")
+	if head ~= nil and Eggs.ageIndex(head) ~= nil then
+		return head
+	end
+	return nil
+end
+
+--- Anzeigename eines Zeitalters (die IDs sind deutsch: "Trias", "Jura", "Kreide", "Eiszeit").
+function WorldLock.ageName(age: string?): string
+	return if type(age) == "string" then age else "?"
+end
+
+--- Vorheriges Zeitalter oder nil (Trias).
+function WorldLock.previousAge(age: string): string?
+	local index = Eggs.ageIndex(age)
+	return if index ~= nil and index > 1 then Eggs.ageOrder[index - 1] else nil
+end
+
+--- Liest "Trias:2,Jura:0" in eine Tabelle. Unbekannte Zeitalter und kaputte Werte fallen weg.
+function WorldLock.decodeProgress(raw: any): Eggs.Progress?
 	if type(raw) ~= "string" then
 		return nil
 	end
-	return Worlds.decode(raw)
+	local progress: Eggs.Progress = {}
+	for age, value in string.gmatch(raw, "([%a]+)%s*:%s*(%-?%d+)") do
+		if Eggs.ageIndex(age) ~= nil then
+			progress[age] = math.clamp(tonumber(value) or 0, 0, Eggs.BOSS_STEP)
+		end
+	end
+	return progress
 end
 
---- true, wenn das Portal (Welt = Etappe I) bzw. die Etappe laut Server gesperrt ist. Ohne Attribut oder mit
---- abgeschalteter Sperre: false.
-function WorldLock.isLocked(portalId: string?): boolean
-	if not Worlds.enabled or type(portalId) ~= "string" or not Worlds.isValid(portalId) then
-		return false
-	end
-	local list = WorldLock.unlocked()
-	if list == nil then
-		return false
-	end
-	return not Worlds.isUnlocked(list, portalId)
+--- Fortschritt laut Attribut AgeProgress oder nil, solange der Server nichts gesetzt hat.
+function WorldLock.progress(): Eggs.Progress?
+	local raw = if localPlayer then localPlayer:GetAttribute(WorldLock.attributes.progress) else nil
+	return WorldLock.decodeProgress(raw)
 end
 
---- Welten-Glück aus dem Attribut (nil, solange es fehlt).
-function WorldLock.worldLuck(): number?
-	local value = if localPlayer then localPlayer:GetAttribute(WorldLock.attributes.luck) else nil
-	if type(value) == "number" and value == value then
-		return value
+--- Fortschritt im Zeitalter: 0..4 (0 ohne Attribut).
+function WorldLock.step(age: string): number
+	return Eggs.stepOf(WorldLock.progress(), age)
+end
+
+--- true, wenn das Zeitalter offen ist (ohne Attribut: alles offen).
+function WorldLock.isAgeOpen(age: string): boolean
+	local progress = WorldLock.progress()
+	if progress == nil then
+		return true
 	end
-	return nil
+	return Eggs.isAgeOpen(progress, age)
+end
+
+--- true, wenn das Zeitalter (bzw. das Zeitalter der ID) laut Server gesperrt ist. Ohne Attribut: false.
+function WorldLock.isLocked(id: string?): boolean
+	local age = WorldLock.ageOf(id)
+	if age == nil then
+		return false
+	end
+	return not WorldLock.isAgeOpen(age)
+end
+
+--- Höchstes offenes Zeitalter (mindestens Trias).
+function WorldLock.highestOpenAge(): string
+	return Eggs.highestOpenAge(WorldLock.progress())
+end
+
+--- Aktuelles Zeitalter: Attribut Age (MapService), sonst das höchste offene.
+function WorldLock.currentAge(): string
+	local attr = if localPlayer then localPlayer:GetAttribute(WorldLock.attributes.age) else nil
+	if type(attr) == "string" and Eggs.ageIndex(attr) ~= nil then
+		return attr
+	end
+	return WorldLock.highestOpenAge()
+end
+
+--- Nächster offener Kampf im Zeitalter (1..3 Trainer, 4 Boss) oder nil (alles besiegt bzw. gesperrt).
+function WorldLock.nextFight(age: string): number?
+	local progress = WorldLock.progress() or {}
+	return Eggs.nextFight(progress, age)
+end
+
+--- "Kreide · Trainer 2/3" (Trainer besiegt), "Kreide · Boss offen", "Kreide · Boss besiegt".
+function WorldLock.progressText(age: string?): string
+	local id = WorldLock.ageOf(age) or WorldLock.currentAge()
+	if not WorldLock.isAgeOpen(id) then
+		return WorldLock.fill(WorldLock.texts.progressLocked, { age = id })
+	end
+	local step = WorldLock.step(id)
+	if step >= Eggs.BOSS_STEP then
+		return WorldLock.fill(WorldLock.texts.progressDone, { age = id })
+	elseif step >= Eggs.TRAINER_COUNT then
+		return WorldLock.fill(WorldLock.texts.progressBoss, { age = id })
+	end
+	return WorldLock.fill(WorldLock.texts.progressTrainer, { age = id, step = step })
 end
 
 --- Ganze Zahl mit Apostroph ("1'100"), wie überall im Spiel (Config/Luck.formatInteger).
@@ -94,71 +227,113 @@ function WorldLock.formatInteger(value: number): string
 	return Luck.formatInteger(math.floor(value))
 end
 
---- Anzeigename des Portals ("Kreide-Portal") bzw. der Etappe ("Kreide II").
-function WorldLock.portalName(portalId: string): string
-	if Worlds.isStage(portalId) then
-		return Worlds.stageName(portalId)
+--- Anzeigename (früher Portal/Etappe): Zeitalter der ID.
+function WorldLock.portalName(id: string): string
+	return WorldLock.ageName(WorldLock.ageOf(id) or id)
+end
+
+--- "Erst nach dem Jura-Boss" (gesperrtes Zeitalter); "" für offene oder unbekannte.
+function WorldLock.lockedShort(id: string): string
+	local age = WorldLock.ageOf(id)
+	local prev = if age then WorldLock.previousAge(age) else nil
+	if prev == nil then
+		return ""
 	end
-	local def = (Portals :: any).get(portalId)
-	return if def then def.displayName else portalId
+	return WorldLock.fill(WorldLock.texts.lockedShort, { age = age, prev = prev })
 end
 
---- Schwelle als Text ("550"), mit der Rebirth-Zahl des Spielers.
-function WorldLock.thresholdText(portalId: string): string
-	return Luck.formatInteger(Worlds.getThreshold(portalId, WorldLock.rebirths()))
-end
-
---- "Ab 550 Glück", mit der Rebirth-Zahl des Spielers.
-function WorldLock.lockedShort(portalId: string): string
-	return Worlds.lockedText(portalId, WorldLock.rebirths())
-end
-
---- Ganz kurz für Knöpfe und kleine Felder (UI-Stil-Runde 08.12.2026): "🔒 550 🍀" (Schwelle mit der Rebirth-Zahl
---- des Spielers). Den ganzen Satz liefern lockedShort / lockedLong.
-function WorldLock.lockedBadge(portalId: string): string
-	return `🔒 {WorldLock.thresholdText(portalId)} 🍀`
-end
-
---- Höchste offene Etappe einer Welt ("Kreide_2"), nil = Welt gesperrt oder Attribut fehlt noch.
-function WorldLock.bestStage(worldId: string): string?
-	local list = WorldLock.unlocked()
-	if list == nil and Worlds.enabled then
-		return nil
+--- Ganz kurz für Knöpfe: "🔒 Jura-Boss".
+function WorldLock.lockedBadge(id: string): string
+	local age = WorldLock.ageOf(id)
+	local prev = if age then WorldLock.previousAge(age) else nil
+	if prev == nil then
+		return "🔒"
 	end
-	return Worlds.bestStage(list, worldId)
+	return WorldLock.fill(WorldLock.texts.lockedBadge, { age = age, prev = prev })
 end
 
---- "Gesperrt. Das Kreide-Portal öffnet sich ab 550 Glück. Du hast 320." (`have` optional, sonst Attribut).
-function WorldLock.lockedLong(portalId: string, have: number?): string
-	local luck = have or WorldLock.worldLuck()
-	return Worlds.fill(Worlds.texts.lockedLong, {
-		portal = WorldLock.portalName(portalId),
-		luck = WorldLock.thresholdText(portalId),
-		have = if luck ~= nil then Luck.formatInteger(math.floor(luck)) else "–",
-	})
+--- "Gesperrt. Kreide öffnet sich, wenn du den Boss von Jura besiegst."
+function WorldLock.lockedLong(id: string, _have: number?): string
+	local age = WorldLock.ageOf(id)
+	local prev = if age then WorldLock.previousAge(age) else nil
+	if age == nil or prev == nil then
+		return ""
+	end
+	return WorldLock.fill(WorldLock.texts.lockedLong, { age = age, prev = prev })
 end
 
---- "Das Kreide-Portal ist noch gesperrt. Es öffnet sich ab 550 Glück."
-function WorldLock.lockedNotice(portalId: string): string
-	return Worlds.fill(Worlds.texts.lockedNotice, {
-		portal = WorldLock.portalName(portalId),
-		luck = WorldLock.thresholdText(portalId),
-	})
+--- "Kreide ist noch gesperrt. Besiege zuerst den Boss von Jura."
+function WorldLock.lockedNotice(id: string): string
+	local age = WorldLock.ageOf(id)
+	local prev = if age then WorldLock.previousAge(age) else nil
+	if age == nil or prev == nil then
+		return ""
+	end
+	return WorldLock.fill(WorldLock.texts.lockedNotice, { age = age, prev = prev })
 end
 
---- Meldet sich an, wenn sich WorldsUnlocked, WorldLuck oder Rebirths ändern (Rebirths: Schwellen und
---- "Ab X Glück" neu, mega fast-paced 08.12.2026). Rückgabe: Abmelden.
+--- true, wenn das Ei offen ist: Attribut UnlockedEggs, sonst aus AgeProgress, sonst nur das Start-Ei.
+function WorldLock.isEggUnlocked(eggId: string): boolean
+	local raw = if localPlayer then localPlayer:GetAttribute(WorldLock.attributes.eggs) else nil
+	if type(raw) == "string" then
+		return Eggs.isUnlocked(localPlayer, eggId)
+	end
+	local progress = WorldLock.progress()
+	if progress ~= nil then
+		return Eggs.isUnlockedIn(progress, eggId)
+	end
+	local info = Eggs.get(eggId)
+	return info ~= nil and info.unlockStep == 0 and Eggs.ageIndex(info.age) == 1
+end
+
+--- Was ein gesperrtes Ei öffnet: "Besiege Trainer 2 in Kreide", "Besiege den Boss von Kreide",
+--- "Erst nach dem Jura-Boss". "" für offene oder unbekannte Eier.
+function WorldLock.eggLockText(eggId: string, withName: boolean?): string
+	local info = Eggs.get(eggId)
+	if info == nil or WorldLock.isEggUnlocked(eggId) then
+		return ""
+	end
+	if not WorldLock.isAgeOpen(info.age) then
+		return WorldLock.fill(WorldLock.texts.eggAge, { age = info.age, prev = WorldLock.previousAge(info.age) or "?" })
+	end
+	local step = info.unlockStep
+	local text = if step >= Eggs.BOSS_STEP
+		then WorldLock.fill(WorldLock.texts.eggBoss, { age = info.age })
+		else WorldLock.fill(WorldLock.texts.eggTrainer, { age = info.age, step = step })
+	if withName then
+		local def = WorldLock.fight(info.age, step)
+		if def and type(def.name) == "string" and def.name ~= "" then
+			text ..= ` ({def.name})`
+		end
+	end
+	return text
+end
+
+--- Ganz kurz für Kacheln: "Trainer 2", "Boss", "Jura-Boss".
+function WorldLock.eggLockShort(eggId: string): string
+	local info = Eggs.get(eggId)
+	if info == nil then
+		return ""
+	end
+	if not WorldLock.isAgeOpen(info.age) then
+		return `{WorldLock.previousAge(info.age) or "?"}-Boss`
+	end
+	return WorldLock.fightLabel(info.age, info.unlockStep, false)
+end
+
+--- Meldet sich an, wenn sich AgeProgress, UnlockedEggs, Age oder Rebirths ändern. Rückgabe: Abmelden.
 function WorldLock.onChanged(callback: () -> ()): () -> ()
 	if localPlayer == nil then
 		return function() end
 	end
-	local a = localPlayer:GetAttributeChangedSignal(WorldLock.attributes.unlocked):Connect(callback)
-	local b = localPlayer:GetAttributeChangedSignal(WorldLock.attributes.luck):Connect(callback)
-	local c = localPlayer:GetAttributeChangedSignal(WorldLock.attributes.rebirths):Connect(callback)
+	local connections = {}
+	for _, name in { WorldLock.attributes.progress, WorldLock.attributes.eggs, WorldLock.attributes.age, WorldLock.attributes.rebirths } do
+		table.insert(connections, localPlayer:GetAttributeChangedSignal(name):Connect(callback))
+	end
 	return function()
-		a:Disconnect()
-		b:Disconnect()
-		c:Disconnect()
+		for _, connection in connections do
+			connection:Disconnect()
+		end
 	end
 end
 

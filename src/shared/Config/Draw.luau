@@ -1,31 +1,37 @@
 --!strict
 --[[
-	Draw.luau – Ziehen: Cooldowns, Triple/Auto/Fast Open, Inventar.
+	Draw.luau – Ziehen: Triple/Auto/Fast Open, Ansagen, Texte, Inventar.
 
-	Der SERVER prüft Cooldown, Inventarplatz und Gamepass-Besitz. Der Client zeigt an.
-	Chancen: siehe Rarities.luau, Variants.luau, Luck.luau.
+	Der SERVER prüft Kauf-Abstand, Inventarplatz und Gamepass-Besitz. Der Client zeigt an.
+	Chancen: siehe Packs.luau (Eier), Rarities.luau, Variants.luau, Luck.luau.
+
+	Eier statt Packs 09.12.2026: Es gibt KEIN Gratis-Ziehen mehr. Gezogen wird nur noch über Eier (Config/Eggs.luau,
+	1 Ei = 1 Dino). Triple Open = 3 Eier pro Kauf, Auto Open = dasselbe Ei automatisch immer wieder kaufen, Fast Open =
+	kürzerer Kauf-Abstand (Packs.purchaseCooldownSeconds / Packs.fastOpenCooldownSeconds). Die alten Zieh-Cooldowns
+	unten bleiben nur für Werkzeuge (tools/sim) stehen und wirken im Spiel nicht mehr.
 ]]
 
 local Draw = {}
 
---- Gratis-Zug alle N Sekunden (Standard).
+--- Veraltet (Eier statt Packs 09.12.2026): Gratis-Zug alle N Sekunden. Es gibt kein Gratis-Ziehen mehr; der Kauf-
+--- Abstand der Eier steht in Packs.purchaseCooldownSeconds. Bleibt für tools/sim.
 Draw.cooldownSeconds = 3
 
---- Fast Open (Gamepass): kürzerer Cooldown pro Zug.
+--- Veraltet (09.12.2026): Fast Open beim Gratis-Zug. Jetzt Packs.fastOpenCooldownSeconds. Bleibt für tools/sim.
 Draw.fastOpenCooldownSeconds = 1
 
---- Der Server akzeptiert Züge minimal früher (Netzwerk-Schwankung). Sekunden.
+--- Veraltet (09.12.2026): Toleranz des Gratis-Zugs. Jetzt Packs.cooldownToleranceSeconds.
 Draw.cooldownToleranceSeconds = 0.15
 
---- Karten pro Zug ohne Triple Open.
+--- Eier pro Kauf ohne Triple Open (1 Ei = 1 Dino).
 Draw.cardsPerDraw = 1
 
---- Triple Open (Gamepass): Karten pro Zug.
+--- Triple Open (Gamepass): Eier pro Kauf (3 × Preis). Auto Open kauft mit dem Pass ebenfalls 3 auf einmal.
 Draw.tripleOpenCardsPerDraw = 3
 
---- true: Sind weniger Plätze frei als Karten pro Zug (Triple Open), werden so viele Karten
---- gezogen, wie Platz haben (mit Hinweis). false: Zug wird abgelehnt. Bei 0 freien Plätzen
---- wird nie gezogen.
+--- Veraltet (09.12.2026): Teil-Zug beim Gratis-Ziehen. Ei-Käufe sind unteilbar: Ist nicht Platz für ALLE Eier
+--- eines Kaufs frei, wird nichts gekauft (Code packFull). Nur Auto Open kauft mit Triple Open weniger Eier, wenn
+--- Geld oder Platz nur für 1–2 reichen.
 Draw.allowPartialDraw = true
 
 --- Ab dieser Seltenheit wird nach dem Zug sofort gespeichert (task.spawn(Data.saveNow)).
@@ -43,13 +49,15 @@ Draw.requestsPerSecond = 5
 --- (z. B. Trank abgelaufen), und schickt dann ein Update.
 Draw.luckUpdateIntervalSeconds = 2
 
---- Auto Open (Gamepass): zieht automatisch weiter, auch wenn der Spieler nichts tut.
+--- Auto Open (Gamepass): kauft dasselbe Ei automatisch immer wieder, auch wenn der Spieler nichts tut.
+--- Stoppt mit Hinweis bei Geldmangel (autoStoppedFunds), vollem Inventar (autoStoppedFull), gesperrtem Ei
+--- (autoStoppedLocked, z. B. nach einem Rebirth) oder ohne Pass (autoStoppedPass).
 Draw.autoOpen = {
 	--- Läuft nur mit Gamepass "AutoOpen" (Monetization.luau).
 	requiresGamepass = true,
 	--- Auto Open stoppt mit Hinweis, sobald das Inventar voll ist.
 	stopWhenInventoryFull = true,
-	--- Kürzeste Pause zwischen zwei automatischen Zügen (Sekunden, Schutz).
+	--- Kürzeste Pause zwischen zwei automatischen Käufen (Sekunden, Schutz).
 	minWaitSeconds = 0.1,
 }
 
@@ -78,23 +86,34 @@ Draw.announcements = {
 }
 
 --- Texte, die der Ziehdienst an den Spieler schickt (Draw.Notice). {…} wird ersetzt.
+--- Eier statt Packs 09.12.2026: Codes und Werte in docs/systeme/Draw.md (Abschnitt Notice-Codes).
 Draw.messages = {
-	cooldown = "Kurz warten – das Portal lädt noch.",
+	--- Draw.RequestDraw (Gratis-Zug) gibt es nicht mehr: der Server lehnt immer damit ab.
+	noFreeDraw = "Ziehen geht jetzt über die Eier.",
 	inventoryFull = "Dein Inventar ist voll! Verkaufe Dinos oder hol dir mehr Plätze.",
-	partialDraw = "Inventar fast voll: nur {drawn} von {wanted} Karten gezogen.",
-	invalidPortal = "Dieses Portal gibt es nicht.",
-	--- Rebirth/Welten 07.12.2026: Portal noch gesperrt (Config/Worlds.luau). {portal} = Name, {luck} = Schwelle.
-	portalLocked = "{portal} ist noch gesperrt. Es öffnet sich ab {luck} Glück.", -- {portal} = Etappe, z. B. "Jura II" (mega fast-paced 08.12.2026)
 	notLoaded = "Dein Spielstand lädt noch. Einen Moment bitte.",
 	noAutoPass = "Für Auto Open brauchst du den Gamepass «Auto Open».",
+	--- Triple Open: 3 Eier auf einmal nur mit dem Gamepass.
+	noTriplePass = "Für 3 Eier auf einmal brauchst du den Gamepass «Triple Open».",
 	autoStoppedFull = "Auto Open gestoppt: Dein Inventar ist voll.",
 	autoStoppedPass = "Auto Open gestoppt: Gamepass fehlt.",
+	--- {currency} = "Münzen"/"Fossilien", {price} = Preis für 1 Ei.
+	autoStoppedFunds = "Auto Open gestoppt: Nicht genug {currency}.",
+	autoStoppedLocked = "Auto Open gestoppt: Dieses Ei ist gesperrt.",
 	autoStoppedError = "Auto Open gestoppt.",
-	invalidPack = "Dieses Pack gibt es nicht.",
+	invalidEgg = "Dieses Ei gibt es nicht.",
+	--- {egg} = Name des Eis, {hint} = was fehlt (Packs.lockedText), z. B. "Besiege Trainer 2 in Jura."
+	eggLocked = "{egg} ist noch gesperrt. {hint}",
+	--- {currency} = "Münzen"/"Fossilien", {price} = Gesamtpreis des Kaufs.
 	insufficientFunds = "Nicht genug {currency}: Du brauchst {price}.",
-	packFull = "Für dieses Pack brauchst du {count} freie Plätze.",
+	--- {count} = Eier des Kaufs (= nötige freie Plätze).
+	packFull = "Für {count} Ei(er) brauchst du {count} freie Plätze.",
 	tooFast = "Nicht so schnell!",
 	failed = "Das hat nicht geklappt. Versuch es nochmal.",
+	--- Veraltet (09.12.2026, keine Etappen-/Portal-Sperre und keine Packs mehr). Bleiben für ältere Client-Stände.
+	invalidPack = "Dieses Ei gibt es nicht.",
+	portalLocked = "{portal} ist noch gesperrt.",
+	cooldown = "Kurz warten.",
 } :: { [string]: string }
 
 
@@ -159,7 +178,7 @@ Draw.inventoryMessages = {
 	slotsLimit = "Mehr Plätze gehen nicht.",
 } :: { [string]: string }
 
---- Cooldown abhängig vom Besitz von Fast Open.
+--- Veraltet (09.12.2026): Gratis-Zug-Cooldown abhängig von Fast Open. Ei-Käufe: Packs.purchaseCooldown.
 function Draw.getCooldownSeconds(hasFastOpen: boolean): number
 	if hasFastOpen then
 		return Draw.fastOpenCooldownSeconds
@@ -167,7 +186,7 @@ function Draw.getCooldownSeconds(hasFastOpen: boolean): number
 	return Draw.cooldownSeconds
 end
 
---- Karten pro Zug abhängig vom Besitz von Triple Open.
+--- Eier pro Kauf abhängig vom Besitz von Triple Open (1 oder 3).
 function Draw.getCardsPerDraw(hasTripleOpen: boolean): number
 	if hasTripleOpen then
 		return Draw.tripleOpenCardsPerDraw

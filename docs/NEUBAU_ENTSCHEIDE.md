@@ -181,3 +181,55 @@ Bis zur Umstellung reicht als Übergang die Schwelle der ersten alten Etappe:
 **Glückswände woanders?** Nur die Map hat sie gebaut. Ausserhalb der Map nutzt kein Code eine Glückswand. Die
 **Schwellen** (`Worlds.getThreshold`) nutzen aber weiter `RebirthService`, `DrawService`, `UI/WorldLock.luau` und das
 Rebirth-Fenster. Sie bleiben als Bedingung für das Portal.
+
+## Eier statt Packs (Entscheide des Nutzers 09.12.2026)
+
+Vorschlag mit Liste aller Dinos je Ei freigegeben. Daten: `src/shared/Config/Eggs.luau` (Quelle der Wahrheit).
+Ersetzt die 10 Packs (7 Münzen-Packs, 3 Fossil-Packs) und das Gratis-Ziehen am Portal.
+
+### Eier
+- 4 Zeitalter × 7 Eier = 28 Eier auf der Eier-Tribüne. Ab Spielstart sind alle sichtbar, gesperrte zeigen "Locked".
+- Je Zeitalter: Platz 1–4 Münzen-Eier, 5–6 Fossil-Eier, 7 Spezial-Ei (Fossilien, goldener Rahmen, Schild "SPECIAL").
+- **1 Ei = 1 Dino.** Triple Open = 3 Eier auf einmal, Auto Open = dasselbe Ei immer wieder kaufen, Fast Open = kürzere
+  Wartezeit.
+- **Kein Gratis-Ziehen mehr.** Alle Eier kosten. Neue Spieler starten mit 300 Münzen (`Eggs.startCoins`). Jedes Ei
+  zählt als Glücks-Zug.
+- Dinos je Standard-Ei: Trias 3, Jura 4 (Jura_4: 5), Kreide 8, 9, 8, 9, 9, 6, Eiszeit 4, 4, 5, 5, 5, 5. Zusammen
+  120 Arten, keine doppelt. Zuerst waren es 100 (Kreide je 5). Nachtrag 09.12.2026: Der Nutzer hat entschieden,
+  auch die 20 übrigen Arten (Barosaurus und 19 aus der Kreide) in die Eier zu verteilen.
+  Langweilige Dinos liegen in günstigen Eiern, krasse in teuren. Jedes Ei hat einen Top-Dino: Münzen-Ei 1–2
+  Legendär, sonst Mythisch.
+- Umzüge: Dilophosaurus, Dimorphodon, Ichthyosaurus, Scelidosaurus (frühes Jura) nach Trias. Edmontosaurus,
+  Pachyrhinosaurus, Troodon, Yutyrannus, Cryolophosaurus, Elasmosaurus (Kälte-Funde) nach Eiszeit, weil die Eiszeit
+  nur 23 eigene Tiere hat. Jede der 124 Arten liegt in einem Ei, `Eggs.retiredDinos` ist leer. Hybride gibt es nur
+  aus der Fusion, nie aus Eiern.
+
+### Seltenheiten
+- In den Eiern ziehen Gewöhnlich, Selten, Episch, Legendär und Mythisch. Ungewöhnlich zieht nie mehr. Die ID bleibt
+  wegen alter Spielstände und Hybride.
+- **Secret gibt es nur im Spezial-Ei.** Die 4 Secret-Arten sind Shonisaurus, Brachiosaurus, T-Rex und Megalodon. Es
+  gibt sie nur dort. Zusammen 124 Arten: 120 in den Standard-Eiern und 4 Secret.
+- Jede Art hat die Seltenheit ihres Platzes im Ei (`Eggs.rarityPlan`). Die Werte passen sich der Seltenheit an.
+- **Gilt auch für Dinos, die Spieler schon haben** (Entscheid des Nutzers 09.12.2026). Spielstände speichern nur Art
+  und Variante, die Seltenheit kommt immer aus der Art. Damit ändern sich bei alten Dinos auch Verkaufspreis,
+  Pet-Einkommen, Grösse und Kampfwerte (Beispiele: Coelophysis Ungewöhnlich → Episch, Daspletosaurus Ungewöhnlich →
+  Legendär, Euoplocephalus Ungewöhnlich → Gewöhnlich). Keine Umwandlung der Spielstände nötig.
+- Ziehen: Seltenheit mit eigenem Glück × Glück-Faktor des Eis. Fehlt sie im Ei, gilt die nächste darunter, sonst
+  die nächste darüber. Fossil-Eier liefern so mindestens Selten, das Spezial-Ei mindestens Legendär.
+- Spezial-Ei: Varianten öfter (Gold und Shiny ×3, Rainbow, Shadow, Neon und Galaxy ×5).
+
+### Freischalten: Trainer und Boss
+- Je Zeitalter 3 Trainer und 1 Boss (PvE in der Arena, feste Teams).
+  - Ankunft im Zeitalter: Ei 1.
+  - Trainer 1: Ei 2.
+  - Trainer 2: Ei 3 und Fossil-Ei 5.
+  - Trainer 3: Ei 4 und Fossil-Ei 6.
+  - Boss: Spezial-Ei und Portal ins nächste Zeitalter.
+- Der Boss ersetzt die Glücks-Schwellen am Portal (`MapService.setAgeGate`). Eier früherer Zeitalter bleiben kaufbar.
+- Trainer gab es vorher nicht. Die Boss-Raids (Mehrspieler) bleiben unabhängig davon.
+
+### Rebirth
+- Trainer- und Boss-Siege und die Eier fallen beim Rebirth zurück. Jeder Durchgang startet neu in Trias.
+- Trainer werden mit Rebirths **nicht** stärker.
+- Rebirth ist in jedem Zeitalter möglich, schon in Trias. Die Bedingungen bleiben wie heute: Glück-Deckel und
+  Fossilien-Preis. Einen Boss braucht es nicht.

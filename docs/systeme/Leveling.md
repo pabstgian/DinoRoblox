@@ -57,10 +57,18 @@ Gesetzte Werte (fast-paced 07.12.2026): `baseXp = 10`, `growth = 0.12`, `exponen
 Wert = Basiswert × (1 + 0.005 × (Level − 1))       Level-Faktor (Balance.levelMultiplier; bis 07.12.2026 0.02)
                × (1 + Varianten-Bonus)              Gold 2 % … Rainbow 12 % (Balance.VariantStatBonus)
                × Fossil-Faktor                      1.10 wenn fossilisiert
+               × Ei-Faktor                          Bonus^(1/3) des Heim-Eis (Data.getStageStatFactor)
 ```
 
+- **Ei-Faktor** (Eier statt Packs, 09.12.2026; vorher Etappen-Faktor aus `Config/Worlds.luau` `stageBonus`, mega
+  fast-paced 08.12.2026): `Shared.Data.getStageStatFactor(id)` = `Eggs.statBonusOf(id)^(1/3)`
+  (`Config/Eggs.luau` `statBonusBySlot`: Ei-Platz 1–2 ×1, 3–4 ×1,1, Fossil-Ei 5–6 und Secret ×1,25; Arten ohne Ei
+  ×1). Im Kampfwert (∝ Faktor³) also ×1 / ×1,1 / ×1,25. Hybride: höchster Faktor ihrer Eltern.
+  `Leveling.getStats` rechnet ihn ein (Kampf, Anzeige), `Leveling.computeStats(…, stageFactor?)` nimmt ihn als
+  5. Parameter. `Data.getCombatRating` bleibt ohne diesen Faktor (Grund-Kampfwert der Art, wie `tools/sim/audit.py`).
+
 - Gilt für HP, Angriff, Verteidigung. Jeder Wert wird einzeln auf ganze Zahlen gerundet.
-- **Tempo** skaliert nicht mit Level und Variante (sonst fiele der Angriffstakt unter die Grenze von 0.8 s). Nur der Fossil-Faktor wirkt auch aufs Tempo (`fossilize.affectsSpeed = true`). Höchster Fall: Ichthyoraptor 177 × 1.10 = 195, unter der Grenze (Tempo 225 = 0.8 s).
+- **Tempo** skaliert nicht mit Level und Variante (sonst fiele der Angriffstakt unter die Grenze von 0.8 s). Nur der Fossil-Faktor wirkt auch aufs Tempo (`fossilize.affectsSpeed = true`). Höchster Fall (Stand 09.12.2026, nach der Seltenheits-Umrechnung der Eier): Dilophoraptor 157 × 1.10 = 173, unter der Grenze (Tempo 225 = 0.8 s). Vorher stand hier Ichthyoraptor 177.
 - Passive der Hybride sind **nicht** eingerechnet (Kampfsystem). `Balance.strengthValue` (Matchmaking) kennt den Fossil-Bonus nicht.
 
 Beispiel Tyrannosaurus rex (Basis HP 2060, Angriff 168, Verteidigung 143, Tempo 104; Werte von vor der Hochstufung zu Secret, Level-Faktor 0.005 seit 07.12.2026):

@@ -19,6 +19,8 @@
 
 	Ohne angemeldete Funktion gibt es einfache Ersatz-Aktionen (nur wenn der Controller existiert):
 	    Portal_* -> DrawUIController.open(portalId)    Battle -> BattleUIController.open()
+	                (Eier statt Packs 09.12.2026: öffnet den Eier-Reiter des Shops für dieses Zeitalter, kein Portal-Fenster
+	                und kein Gratis-Ziehen mehr; nur noch alte Lobby)
 	    Park -> ParkController.visit(eigene UserId)    sonst: Hinweis "noch nicht verfügbar"
 
 	Weitere Aufgaben:
@@ -27,8 +29,11 @@
 	  - Portal-Kugeln drehen (Tag LobbySwirl)
 	  - Wegweiser (Pfeil + Text) zum ersten Portal, solange das Spieler-Attribut `LobbyGuide` gesetzt ist
 	  - Server-Hinweise (Remote Lobby.Notice) als Toast anzeigen
-	  - gesperrte Portale (Welten-System 07.12.2026): Schleier, Schloss-Schild "Ab X Glück" (PortalLocks.luau,
-	    Spieler-Attribut WorldsUnlocked)
+	  - gesperrte Portale: Schleier, Schloss-Schild (PortalLocks.luau). Eier statt Packs 09.12.2026: Sperre und
+	    Fortschritt aus dem Spieler-Attribut AgeProgress ("Erst nach dem Jura-Boss", Leiste T1 T2 T3 Boss) statt
+	    WorldsUnlocked und Glücks-Schwellen
+	  - Prompts mit Attribut LobbyAction (neue Lobby, z. B. "EggBuy", "AgeTravel") lässt dieser Controller liegen;
+	    EggBuy hört der MenuController, AgeTravel der LobbyFxController
 
 	Werte: src/shared/Config/Lobby.luau (`client`, `text`, `guide`)
 ]]
@@ -596,7 +601,7 @@ function LobbyController:Start()
 
 	Boards.start(Net, Config)
 
-	-- Gesperrte Portale sichtbar machen (Attribut WorldsUnlocked)
+	-- Gesperrte Portale sichtbar machen (Attribut AgeProgress, Eier statt Packs 09.12.2026)
 	local okLocks, errLocks = pcall(PortalLocks.start)
 	if not okLocks then
 		warn(`[LobbyController] Portal-Sperre nicht gestartet: {errLocks}`)

@@ -45,6 +45,20 @@
 
 	Remotes: Namen in Shared.Battle.Events (Events.Remote, Events.RemoteFunction), Parameter dort im
 	Kopfkommentar. Alle Werte und Texte: Shared.Config.Battle.
+
+	TRAINER-KAMPF (Eier statt Packs 09.12.2026, docs/systeme/Trainer.md):
+	  Remote Battle.StartTrainer (RemoteEvent, hier angelegt, nicht in Shared.Battle.Events):
+	      (age: string, step: number, uids: { string }?)  uids optional = Team vorher setzen wie SetTeam;
+	      ohne uids gilt das gespeicherte Team (wie bei der 1v1-Suche).
+	  Prüft: Zeitalter bekannt und offen, step == Eggs.nextFight(profile.ageProgress, age), nicht im Kampf, kein
+	  Handel, keine Ziehung (DrawService.isDrawing), Team gültig. Startet Modus "Trainer" gegen den Bot aus
+	  Config/Trainers.luau (festes Team, skill). Fehler kommen als Notice { code, message } (Codes trainer*).
+	  Sieg: AgeService.recordFightWin, dann die Trainer-Belohnung (reward.coins/fossils), zusätzlich zur
+	  normalen Bot-Sieg-Belohnung (Glück, Serie, XP, Tageslimit "bot"). Ended.rewards.trainer = { age, step, id,
+	  kind, name, recorded, coins, fossils }, Ended.trainerId, Started.trainer = { age, step, id, kind, name }.
+	  Niederlage: kein Fortschritt.
+	  Kampf-Ort wie bisher. Nur wenn Map.arena.useForBattles = true: Arena-Haken der Karte
+	  (MapService/Regions/Arena setFightActive/setArenaType) für das Zeitalter des Trainers.
 ]]
 
 local Players = game:GetService("Players")
@@ -110,6 +124,13 @@ local SETTING_VICTORY_ANIMATION = "victoryAnimation"
 local MODE_RANKED = "Ranked1v1"
 local MODE_FRIENDLY = "Friendly"
 local MODE_RAID = "BossRaid"
+-- Eier statt Packs 09.12.2026: Trainer- und Boss-Kämpfe der Zeitalter (Config/Trainers.luau)
+local MODE_TRAINER = "Trainer"
+local REMOTE_START_TRAINER = "StartTrainer"
+
+-- Nicht in Config/init.luau eingetragen (Ordnerregel): direkt laden.
+local Eggs = require(Shared:WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript) :: any
+local Trainers = require(Shared:WaitForChild("Config"):WaitForChild("Trainers") :: ModuleScript) :: any
 
 local BattleService = {}
 
@@ -600,6 +621,8 @@ local function buildInfo(session: any, participant: any): { [string]: any }
 		you = participant.unit.ref,
 		yourSide = participant.side,
 		units = units,
+		-- Eier statt Packs 09.12.2026: nur im Modus "Trainer" ({ age, step, id, kind, name })
+		trainer = if session.trainer ~= nil then table.clone(session.trainer) else nil,
 	}
 end
 
@@ -955,6 +978,102 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	end
 end
 
+--[[
+	Eier statt Packs 09.12.2026: Trainer-/Boss-Sieg verbuchen (nur Modus "Trainer", nur echter Sieg).
+	Fortschritt über AgeService.recordFightWin (prüft nochmals step == nextFight). Nur wenn er gespeichert wurde,
+	gibt es die Trainer-Belohnung (einmal pro Durchgang). Sie gilt auch, wenn das Tageslimit für Bot-Kämpfe
+	erreicht ist (dann fehlt nur die normale Sieg-Belohnung). Wartet nie. Füllt rewards.trainer.
+]]
+local function grantTrainer(session: any, participant: any, rewards: { [string]: any })
+	local trainer = session.trainer
+	local player: Player = participant.player
+	local info: { [string]: any } = {
+		age = trainer.age,
+		step = trainer.step,
+		id = trainer.id,
+		kind = trainer.kind,
+		name = trainer.name,
+		recorded = false,
+		coins = 0,
+		fossils = 0,
+	}
+	rewards.trainer = info
+	local ageService = getService("AgeService")
+	if ageService == nil or type(ageService.recordFightWin) ~= "function" then
+		warn(`[Battle] AgeService fehlt: Trainer-Sieg von {player.Name} nicht gespeichert`)
+		return
+	end
+	local okCall, recorded, code = pcall(ageService.recordFightWin, player, trainer.age, trainer.step)
+	if not okCall or recorded ~= true then
+		warn(`[Battle] Trainer-Sieg {trainer.id} von {player.Name} nicht gespeichert: {tostring(if okCall then code else recorded)}`)
+		return
+	end
+	info.recorded = true
+	local fight = Trainers.get(trainer.age, trainer.step)
+	local reward = if fight ~= nil and type(fight.reward) == "table" then fight.reward else {}
+	local coins = if isFiniteNumber(reward.coins) then math.max(math.floor(reward.coins), 0) else 0
+	local fossils = if isFiniteNumber(reward.fossils) then math.max(math.floor(reward.fossils), 0) else 0
+	if coins > 0 then
+		local _, coinsErr = Data.addCoins(player, coins, "trainer")
+		if coinsErr == nil then
+			info.coins = coins
+			rewards.coins = (tonumber(rewards.coins) or 0) + coins
+		end
+	end
+	if fossils > 0 then
+		if Data.addCurrency(player, fossils) then
+			info.fossils = fossils
+			rewards.currency = (tonumber(rewards.currency) or 0) + fossils
+		end
+	end
+	if isPresent(player) then
+		task.spawn(function()
+			pcall(Data.saveNow, player)
+		end)
+	end
+end
+
+--[[
+	Eier statt Packs 09.12.2026: Arena-Haken der Karte für Trainer-Kämpfe. Nur wenn Config/Map.luau
+	arena.useForBattles = true (Standard false: der Kampf-Ort bleibt wie bisher). Ruft die öffentlichen Funktionen
+	von MapService/Regions/Arena (setFightActive, setArenaType) geschützt auf; fehlt etwas, passiert nichts.
+	Zählt laufende Kämpfe je Zeitalter, damit das Flutlicht erst nach dem letzten ausgeht.
+]]
+local arenaFights: { [string]: number } = {}
+local function arenaHook(ageId: any, on: boolean, arenaType: string?)
+	if type(ageId) ~= "string" then
+		return
+	end
+	local ok, err = pcall(function()
+		local mapModule = Shared:WaitForChild("Config"):FindFirstChild("Map")
+		if mapModule == nil or not mapModule:IsA("ModuleScript") then
+			return
+		end
+		local Map = (require :: any)(mapModule)
+		if type(Map) ~= "table" or type(Map.arena) ~= "table" or Map.arena.useForBattles ~= true then
+			return
+		end
+		local mapService = script.Parent:FindFirstChild("MapService")
+		local regions = if mapService then mapService:FindFirstChild("Regions") else nil
+		local arenaModule = if regions then regions:FindFirstChild("Arena") else nil
+		if arenaModule == nil or not arenaModule:IsA("ModuleScript") then
+			return
+		end
+		local Arena = (require :: any)(arenaModule)
+		local count = (arenaFights[ageId] or 0) + (if on then 1 else -1)
+		arenaFights[ageId] = if count > 0 then count else nil
+		if on and arenaType ~= nil and type(Arena.setArenaType) == "function" then
+			Arena.setArenaType(ageId, arenaType)
+		end
+		if type(Arena.setFightActive) == "function" and (on or count <= 0) then
+			Arena.setFightActive(ageId, on)
+		end
+	end)
+	if not ok then
+		warn(`[Battle] Arena-Haken ({ageId}) fehlgeschlagen: {tostring(err)}`)
+	end
+end
+
 --- Der Teilnehmer ist nicht mehr im Kampf: isInBattle = false, Attribut "InBattle" = false.
 local function release(session: any, participant: any)
 	participant.gone = true
@@ -993,6 +1112,13 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 			warn(`[Battle] Belohnung für {player.Name} fehlgeschlagen: {tostring(err)}`)
 		end
 	end
+	-- Eier statt Packs 09.12.2026: Trainer-/Boss-Sieg (Fortschritt und Trainer-Belohnung)
+	if won == true and session.trainer ~= nil and reason ~= EndReason.Aborted then
+		local okTrainer, errTrainer = pcall(grantTrainer, session, participant, rewards)
+		if not okTrainer then
+			warn(`[Battle] Trainer-Sieg von {player.Name} fehlgeschlagen: {tostring(errTrainer)}`)
+		end
+	end
 
 	local message: string? = nil
 	local opponent = opponentOf(session, participant)
@@ -1006,6 +1132,19 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 		message = text("opponentAfk")
 	elseif reason == EndReason.Forfeit and won == true then
 		message = text("opponentLeft")
+	end
+	-- Eier statt Packs 09.12.2026: Trainer-Kampf. Ein gespeicherter Sieg hat Vorrang (auch vor dem Tageslimit,
+	-- die Trainer-Belohnung gibt es trotzdem).
+	local trainer = session.trainer
+	if trainer ~= nil and reason ~= EndReason.Aborted then
+		local trainerInfo = rewards.trainer
+		if won == true and type(trainerInfo) == "table" and trainerInfo.recorded == true then
+			local lastAge = trainer.age == Eggs.ageOrder[#Eggs.ageOrder]
+			local key = if trainer.kind ~= "Boss" then "trainerWon" elseif lastAge then "trainerFinalBossWon" else "trainerBossWon"
+			message = text(key, trainer.name)
+		elseif won ~= true and message == nil then
+			message = text("trainerLost", trainer.name)
+		end
 	end
 
 	release(session, participant)
@@ -1023,6 +1162,8 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 		victoryAnimation = session.victoryAnimation,
 		rewards = rewards,
 		stats = table.clone(participant.unit.stats),
+		-- Eier statt Packs 09.12.2026: nur im Modus "Trainer" (Einzelheiten in rewards.trainer)
+		trainerId = if trainer ~= nil then trainer.id else nil,
 	})
 end
 
@@ -1034,6 +1175,9 @@ local function finishSession(session: any)
 	session.finished = true
 	sessions[session.id] = nil
 	flush(session) -- letzte Ereignisse vor dem Ergebnis
+	if session.trainer ~= nil and session.arenaHooked == true then
+		arenaHook(session.trainer.age, false, nil)
+	end
 
 	local battle = session.battle
 	local winnerSide: number = battle.winnerSide or 0
@@ -1344,6 +1488,17 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 		participantByPlayer = {},
 		finished = false,
 		victoryAnimation = nil,
+		-- Eier statt Packs 09.12.2026: { age, step, id, kind, name } nur im Modus "Trainer" (spec.trainer)
+		trainer = if modeKey == MODE_TRAINER and type(spec.trainer) == "table"
+			then {
+				age = spec.trainer.age,
+				step = spec.trainer.step,
+				id = spec.trainer.id,
+				kind = spec.trainer.kind,
+				name = spec.trainer.name,
+			}
+			else nil,
+		arenaHooked = false,
 	}
 	local okEngine, battle = pcall(Engine.new, {
 		mode = modeKey,
@@ -1423,6 +1578,11 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 	end
 	for _, participant in session.participants do
 		send(R.Started, participant.player, buildInfo(session, participant))
+	end
+
+	if session.trainer ~= nil then
+		session.arenaHooked = true
+		arenaHook(session.trainer.age, true, arena)
 	end
 
 	BattleService.BattleStarted:Fire(battleId, {
@@ -1720,6 +1880,88 @@ local function onSetTeam(player: Player, uids: any): { [string]: any }
 		teamCode = code,
 		teamMessage = message,
 	})
+end
+
+--[[
+	Eier statt Packs 09.12.2026: Remote StartTrainer(age, step, uids?) – Trainer-/Boss-Kampf eines Zeitalters.
+	Alle Absagen kommen als Notice { code, message }. Prüft alles ohne Warten, dann startBattle (prüft Team,
+	Kampf und Handel nochmals). Bot = Config/Trainers.luau (festes Team, skill, Name).
+]]
+local function onStartTrainer(player: Player, age: any, step: any, uids: any)
+	if not Net.rateLimit(player, "Battle." .. REMOTE_START_TRAINER, BattleConfig.rateLimits.lobby) then
+		notify(player, "rateLimited")
+		return
+	end
+	if type(age) ~= "string" or table.find(Eggs.ageOrder, age) == nil or type(step) ~= "number" or step ~= step then
+		notify(player, "trainerUnknown")
+		return
+	end
+	local fight = Trainers.get(age, math.floor(step))
+	if fight == nil or fight.step ~= step then
+		notify(player, "trainerUnknown")
+		return
+	end
+	local profile = Data.getProfile(player)
+	if profile == nil then
+		notify(player, "notLoaded")
+		return
+	end
+	if sessionByPlayer[player] ~= nil then
+		notify(player, "alreadyInBattle")
+		return
+	end
+	if isTradeBusy(player) or callService("TradeService", "isTrading", false, player) == true then
+		notify(player, "trainerBusyTrade")
+		return
+	end
+	if callService("DrawService", "isDrawing", false, player) == true then
+		notify(player, "trainerBusyDraw")
+		return
+	end
+	local progress = profile.ageProgress
+	if not Eggs.isAgeOpen(progress, age) then
+		notify(player, "trainerAgeLocked")
+		return
+	end
+	local nextStep = Eggs.nextFight(progress, age)
+	if nextStep == nil then
+		notify(player, "trainerAllDone")
+		return
+	end
+	if step ~= nextStep then
+		notify(player, "trainerNotNext")
+		return
+	end
+	-- Optional: Team vorher setzen (wie SetTeam). Ohne Angabe gilt das gespeicherte Team.
+	if uids ~= nil then
+		local teamResult = onSetTeam(player, uids)
+		if teamResult.ok ~= true then
+			notify(player, teamResult.code or "invalidArgument", teamResult.message)
+			return
+		end
+	end
+	local team: { any } = {}
+	for _, dino in fight.team do
+		table.insert(team, {
+			dinoId = dino.dinoId,
+			level = dino.level,
+			variant = dino.variant or "None",
+			fossilized = false,
+		})
+	end
+	local battleId, code, message = BattleService.startBattle({
+		mode = MODE_TRAINER,
+		sides = {
+			{ player },
+			{ { bot = true, name = fight.name, skill = fight.skill, team = team } },
+		},
+		trainer = { age = age, step = fight.step, id = fight.id, kind = fight.kind, name = fight.name },
+	})
+	if battleId == nil then
+		notify(player, code or "startFailed", message)
+		return
+	end
+	notify(player, "trainerStarted", text("trainerStarted", fight.name))
 end
 
 --- Remote JoinQueue: Die 1v1-Suche (versteckter Stärkewert, Bot nur als Ersatz) führt MatchmakingService.
@@ -2021,6 +2263,8 @@ function BattleService:Init()
 	for _, name in RF do
 		Net.func(SYSTEM, name)
 	end
+	-- Eier statt Packs 09.12.2026: Trainer-Kampf (nicht in Shared.Battle.Events, darum hier)
+	remotes[REMOTE_START_TRAINER] = Net.event(SYSTEM, REMOTE_START_TRAINER)
 	initialized = true
 end
 
@@ -2037,6 +2281,7 @@ function BattleService:Start()
 	bindEvent(R.Block, onBlock)
 	bindEvent(R.Super, onSuper)
 	bindEvent(R.Forfeit, onForfeit)
+	bindEvent(REMOTE_START_TRAINER, onStartTrainer) -- Eier statt Packs 09.12.2026
 
 	bindFunction(RF.GetState, "query", onGetState)
 	bindFunction(RF.SetTeam, "lobby", onSetTeam)

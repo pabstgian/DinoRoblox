@@ -24,6 +24,15 @@
 	- serverAnnouncement   true = Server-Ansage beim Ziehen
 	- announceName         Wort in der Server-Ansage (Akkusativ, Grossbuchstaben)
 	- drawAnimation        Kurzbeschreibung der Zieh-Animation (für Animations-Agenten)
+	- drawable             false = zieht nie (Eier statt Packs, 09.12.2026: Ungewöhnlich). Die ID bleibt gültig
+	                       (alte Spielstände, Hybride, Lexikon, Anzeige), sie kommt nur in keiner Zieh-Chance vor.
+	- specialOnly          true = zieht nur in Eiern mit allowSecret (Spezial-Ei, Config/Eggs.luau; 09.12.2026: Secret).
+	                       Ohne diesen Schalter ist die Chance 0.
+
+	Eier statt Packs (09.12.2026, Designer-Entscheid): In Eiern ziehen Gewöhnlich, Selten, Episch, Legendär,
+	Mythisch; Secret nur im Spezial-Ei; Ungewöhnlich nie. Rarities.ids / Rarities.list behalten alle 7 Einträge.
+	Selten hat jetzt die Grund-Chance 1 zu 5 (vorher 1 zu 20): Selten nimmt die alte Chance von Ungewöhnlich auf.
+	Prüfen, ob eine Seltenheit ziehen darf: Rarities.isDrawable(id, allowSecret).
 ]]
 
 export type RarityId = "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary" | "Mythic" | "Secret"
@@ -44,6 +53,10 @@ export type RarityDef = {
 	serverAnnouncement: boolean,
 	announceName: string,
 	drawAnimation: string,
+	--- false = zieht nie (Ungewöhnlich seit 09.12.2026)
+	drawable: boolean,
+	--- true = zieht nur mit allowSecret (Spezial-Ei; Secret seit 09.12.2026)
+	specialOnly: boolean,
 }
 
 local list: { RarityDef } = {
@@ -63,6 +76,8 @@ local list: { RarityDef } = {
 		serverAnnouncement = false,
 		announceName = "GEWÖHNLICHEN",
 		drawAnimation = "Die Karte dreht sich.",
+		drawable = true,
+		specialOnly = false,
 	},
 	{
 		id = "Uncommon",
@@ -80,12 +95,14 @@ local list: { RarityDef } = {
 		serverAnnouncement = false,
 		announceName = "UNGEWÖHNLICHEN",
 		drawAnimation = "Grünes Leuchten.",
+		drawable = false, -- Eier statt Packs 09.12.2026: zieht nie mehr
+		specialOnly = false,
 	},
 	{
 		id = "Rare",
 		displayName = "Selten",
 		order = 3,
-		oneIn = 20, -- fast-paced 07.12.2026: vorher 100
+		oneIn = 5, -- Eier 09.12.2026: vorher 20 (nimmt die Chance von Ungewöhnlich auf); fast-paced 07.12.2026: vorher 100
 		color = Color3.fromRGB(60, 140, 255),
 		rarityScore = 10,
 		sizeLabel = "GROSS",
@@ -97,6 +114,8 @@ local list: { RarityDef } = {
 		serverAnnouncement = false,
 		announceName = "SELTENEN",
 		drawAnimation = "Blauer Strahl mit Sound.",
+		drawable = true,
+		specialOnly = false,
 	},
 	{
 		id = "Epic",
@@ -114,6 +133,8 @@ local list: { RarityDef } = {
 		serverAnnouncement = false,
 		announceName = "EPISCHEN",
 		drawAnimation = "Der Bildschirm wird dunkel, lila Blitze.",
+		drawable = true,
+		specialOnly = false,
 	},
 	{
 		id = "Legendary",
@@ -131,6 +152,8 @@ local list: { RarityDef } = {
 		serverAnnouncement = true,
 		announceName = "LEGENDÄREN",
 		drawAnimation = "Goldstrahl, Kamerawackeln, Zeitlupe, Brüllen.",
+		drawable = true,
+		specialOnly = false,
 	},
 	{
 		id = "Mythic",
@@ -148,6 +171,8 @@ local list: { RarityDef } = {
 		serverAnnouncement = true,
 		announceName = "MYTHISCHEN",
 		drawAnimation = "Der Himmel wird rot, ein Meteor schlägt ein, der Dino steigt aus dem Krater.",
+		drawable = true,
+		specialOnly = false,
 	},
 	{
 		id = "Secret",
@@ -165,6 +190,8 @@ local list: { RarityDef } = {
 		serverAnnouncement = true,
 		announceName = "SECRET",
 		drawAnimation = "Die Musik stoppt, der ganze Server sieht einen Regenbogenstrahl.",
+		drawable = true,
+		specialOnly = true, -- nur im Spezial-Ei (Eggs allowSecret)
 	},
 }
 
@@ -194,15 +221,30 @@ function Rarities.isValidId(id: string): boolean
 	return byId[id] ~= nil
 end
 
+--- true, wenn die Seltenheit gezogen werden darf (Eier statt Packs, 09.12.2026): drawable und, bei specialOnly
+--- (Secret), nur mit allowSecret = true (Spezial-Ei). Unbekannte IDs: false.
+function Rarities.isDrawable(id: string, allowSecret: boolean?): boolean
+	local rarity = byId[id]
+	if rarity == nil or rarity.drawable ~= true then
+		return false
+	end
+	if rarity.specialOnly == true then
+		return allowSecret == true
+	end
+	return true
+end
+
 --- Basis-Wahrscheinlichkeiten pro Zug OHNE Glück (Summe = 1).
 --- Jede Seltenheit ausser Common hat genau die Chance 1/oneIn.
 --- Common ist der Rest. So stimmt jede angezeigte "1 zu N"-Chance
 --- (ausser Common) wirklich. Für Glück siehe Luck.rarityProbabilities().
+--- Eier 09.12.2026: nur ziehbare Seltenheiten ohne Secret (Rarities.isDrawable(id, false)); Ungewöhnlich und Secret
+--- fehlen in der Tabelle (Chance 0). Secret im Spezial-Ei: Luck.rarityProbabilities(luck, extra, true).
 function Rarities.getBaseProbabilities(): { [string]: number }
 	local result: { [string]: number } = {}
 	local sum = 0
 	for _, rarity in list do
-		if rarity.id ~= "Common" then
+		if rarity.id ~= "Common" and Rarities.isDrawable(rarity.id, false) then
 			local p = 1 / rarity.oneIn
 			result[rarity.id] = p
 			sum += p

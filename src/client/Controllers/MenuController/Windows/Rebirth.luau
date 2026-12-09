@@ -33,6 +33,11 @@
 	Deckel danach) und ein Glück-Balken; Bedingungen als Haken-Liste mit Balken; Etappen-Felder mit ✔ / 🔒 Schwelle;
 	Verlust rot und kurz; ein grosser Rebirth-Knopf. Erklärungen stehen in Tooltips. Farben nur aus Theme.
 
+	Eier statt Packs 09.12.2026: Die Welten-Liste (12 Etappen mit Glücks-Schwellen, Welten-Glück) ist ersetzt durch die
+	Zeitalter-Liste: 4 Zeilen (Trias, Jura, Kreide, Eiszeit) × 4 Felder (Trainer 1–3, Boss) mit ✔ besiegt, ⚔ nächster
+	Kampf, 🔒 gesperrt (Spieler-Attribut AgeProgress über ctx.WorldLock). Im roten Verlust-Feld steht dazu der Hinweis
+	SETTINGS.resetHint ("Trainer, Boss und Eier fallen zurück, Start in Trias").
+
 	Welle D 08.12.2026 (Rebirth-Traits, Config/Traits.luau): offenes Angebot (state.traitPending) als gelber Hinweis
 	unter der Übersicht mit Knopf "Trait wählen" (ctx.showTraitPick, MenuController/TraitPick.luau); links unter den
 	Welten die Übersicht "Deine Traits" (state.traits: Seltenheit als Marke, Name ×Stapel, Wirkung gesamt).
@@ -45,7 +50,7 @@ local localPlayer = Players.LocalPlayer
 
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local Rebirth = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
-local Worlds = require(ConfigFolder:WaitForChild("Worlds") :: ModuleScript)
+local Eggs = require(ConfigFolder:WaitForChild("Eggs") :: ModuleScript) -- Eier statt Packs 09.12.2026
 local Luck = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
 local Traits = require(ConfigFolder:WaitForChild("Traits") :: ModuleScript) -- Welle D 08.12.2026
 
@@ -73,6 +78,8 @@ local SETTINGS = {
 	stageRowHeight = 44,
 	worldNameWidth = 84,
 	stageGap = 6,
+	--- Eier statt Packs 09.12.2026: Hinweis im Verlust-Feld (der Fortschritt eines Durchgangs fällt beim Rebirth zurück).
+	resetHint = "Trainer, Boss und Eier fallen zurück, Start in Trias",
 	--- UI-Stil-Runde 08.12.2026: eigene Farben entfernt, alles aus Theme.colors (Verlust: danger, Etappe offen:
 	--- panelLight mit grünem Rand, gesperrt: slotEmpty).
 }
@@ -316,117 +323,84 @@ return function(ctx)
 		return row
 	end
 
-	--- Etappen-Liste vom Server (state.worlds, 12 Etappen) oder Ersatz aus Config/Worlds mit den Spieler-Attributen
-	--- (alter Server). Einträge: { id, name, world, stage, order, threshold, unlocked, lockedText }.
-	local function stageEntries(state): { any }
-		local list = {}
-		if type(state.worlds) == "table" then
-			for _, entry in state.worlds do
-				if type(entry) == "table" and type(entry.id) == "string" then
-					table.insert(list, entry)
-				end
-			end
-		end
-		if #list > 0 then
-			return list
-		end
-		local raw = localPlayer:GetAttribute("WorldsUnlocked")
-		local unlocked = if type(raw) == "string" then Worlds.decode(raw) else nil
-		local rebirths = tonumber(state.count) or 0
-		for index, id in Worlds.stageOrder do
-			local def = Worlds.getStage(id)
-			table.insert(list, {
-				id = id,
-				name = Worlds.stageName(id),
-				world = if def then def.world else id,
-				stage = if def then def.stage else 1,
-				order = index,
-				threshold = Worlds.getThreshold(id, rebirths),
-				unlocked = Worlds.isUnlocked(unlocked, id),
-				lockedText = Worlds.lockedText(id, rebirths),
-			})
-		end
-		return list
-	end
-
-	--- Ein Etappen-Feld (I, II, III) mit "Offen" bzw. "Ab X Glück".
-	local function stageCell(parent, entry, order: number, isNext: boolean, rebirths: number)
-		local unlocked = entry.unlocked == true
-		local stageNumber = math.clamp(math.floor(tonumber(entry.stage) or 1), 1, 3)
-		local roman = Worlds.romanNumerals[stageNumber] or tostring(stageNumber)
-		local name = textOr(entry.name, Worlds.stageName(tostring(entry.id)))
-		local locked = textOr(entry.lockedText, Worlds.lockedText(tostring(entry.id), rebirths))
+	--- Eier statt Packs 09.12.2026: ein Feld je Kampf (Trainer 1–3, Boss) mit ✔ besiegt, ⚔ nächster Kampf, 🔒.
+	local function fightCell(parent, age: string, step: number, order: number)
+		local WorldLock = ctx.WorldLock
+		local open = WorldLock.isAgeOpen(age)
+		local done = open and WorldLock.step(age) >= step
+		local isNext = open and WorldLock.nextFight(age) == step
+		local isBoss = step >= Eggs.BOSS_STEP
 		local cell = Kit.new("Frame", {
-			Name = "Stage_" .. tostring(entry.id),
-			Size = UDim2.new(1 / 3, -SETTINGS.stageGap * 2 / 3, 1, 0),
+			Name = "Fight_" .. step,
+			Size = UDim2.new(1 / 4, -SETTINGS.stageGap * 3 / 4, 1, 0),
 			LayoutOrder = order,
-			BackgroundColor3 = if unlocked then C.panelLight else C.slotEmpty,
+			BackgroundColor3 = if done then C.panelLight else C.slotEmpty,
 			BackgroundTransparency = 0,
 			corner = Theme.corner.s,
 			stroke = if isNext
 				then { color = C.luck, thickness = Theme.strokeWidth.button }
-				elseif unlocked then { color = C.success, thickness = Theme.strokeWidth.thin }
+				elseif done then { color = C.success, thickness = Theme.strokeWidth.thin }
 				else { color = C.stroke, thickness = 1.5 },
 		}, parent)
-		-- UI-Stil-Runde 08.12.2026: gesperrt kurz "🔒 820" (Schwelle), der lange Text steht im Tooltip.
-		local threshold = tonumber(entry.threshold)
-		local lockedShort = if threshold then `{Theme.emoji("lock")} {Luck.formatInteger(math.floor(threshold))}` else locked
 		Kit.new("TextLabel", {
-			Name = "Roman",
+			Name = "Label",
 			Position = UDim2.fromOffset(0, 2),
 			Size = UDim2.new(1, 0, 0, 18),
-			Text = roman,
+			Text = if isBoss then "Boss" else `T{step}`,
 			Font = Theme.font.title,
 			TextSize = Theme.textSize.body,
-			TextColor3 = if unlocked then C.text else C.textDim,
+			TextColor3 = if done or isNext then C.text else C.textDim,
 			TextXAlignment = Enum.TextXAlignment.Center,
 		}, cell)
 		local status = Kit.new("TextLabel", {
 			Name = "Status",
 			Position = UDim2.fromOffset(3, 20),
 			Size = UDim2.new(1, -6, 1, -22),
-			Text = if unlocked then `{Theme.emoji("check")} Offen` else lockedShort,
+			Text = if done then Theme.emoji("check") elseif isNext then `{Theme.emoji("battle")} Nächster` else Theme.emoji("lock"),
 			Font = Theme.font.bold,
 			TextSize = Theme.textSize.tiny + 1,
 			TextScaled = true,
-			TextColor3 = if unlocked then C.text elseif isNext then C.luck else C.textDim,
+			TextColor3 = if done then C.success elseif isNext then C.luck else C.textDim,
 			TextXAlignment = Enum.TextXAlignment.Center,
 		}, cell)
 		Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.tiny + 1, MinTextSize = 8 }, status)
-		Kit.tooltip(cell, if unlocked then `{name}: offen` else `{name}: {locked}`)
+		local label = WorldLock.fightLabel(age, step, true)
+		Kit.tooltip(
+			cell,
+			if done then `{age} – {label}: besiegt` elseif isNext then `{age} – {label}: dein nächster Kampf` else `{age} – {label}: noch gesperrt`
+		)
 		return cell
 	end
 
-	--- Eine Welt-Zeile: Name links, rechts die 3 Etappen-Felder.
-	local function worldRow(parent, worldId: string, entries: { any }, order: number, nextId: string?, rebirths: number)
-		local anyOpen = false
-		for _, entry in entries do
-			if entry.unlocked == true then
-				anyOpen = true
-				break
-			end
-		end
+	--- Eine Zeitalter-Zeile: Name links, rechts 4 Felder (Trainer 1–3, Boss).
+	local function ageRow(parent, age: string, order: number)
+		local open = ctx.WorldLock.isAgeOpen(age)
 		local row = Kit.new("Frame", {
-			Name = "World_" .. worldId,
+			Name = "Age_" .. age,
 			Size = UDim2.new(1, 0, 0, SETTINGS.stageRowHeight),
 			LayoutOrder = order,
 		}, parent)
-		Kit.new("TextLabel", {
+		local name = Kit.new("TextLabel", {
 			Size = UDim2.new(0, SETTINGS.worldNameWidth - 6, 1, 0),
-			Text = worldId,
+			Text = if open then age else `{Theme.emoji("lock")} {age}`,
 			Font = Theme.font.title,
 			TextSize = Theme.textSize.body,
-			TextColor3 = if anyOpen then C.text else C.textDim,
+			TextScaled = true,
+			TextColor3 = if open then C.text else C.textDim,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, row)
+		Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.body, MinTextSize = 10 }, name)
+		if not open then
+			Kit.tooltip(name, ctx.WorldLock.lockedLong(age))
+		end
 		local cells = Kit.new("Frame", {
-			Name = "Stages",
+			Name = "Fights",
 			Position = UDim2.fromOffset(SETTINGS.worldNameWidth, 0),
 			Size = UDim2.new(1, -SETTINGS.worldNameWidth, 1, 0),
 			list = { dir = "H", gap = SETTINGS.stageGap },
 		}, row)
-		for index, entry in entries do
-			stageCell(cells, entry, index, entry.id == nextId, rebirths)
+		for step = 1, Eggs.BOSS_STEP do
+			fightCell(cells, age, step, step)
 		end
 		return row
 	end
@@ -726,39 +700,21 @@ return function(ctx)
 			line(conditions, state.priceNote, 51, C.success, false, Theme.textSize.tiny + 1)
 		end
 
-		-- Links: Welten (mega fast-paced 08.12.2026: 4 Welten × 3 Etappen)
-		local worlds = panel(left, 2, { name = "Worlds", gap = 4 })
-		title(worlds, "🌍 Welten", 1)
-		local luckLine = line(
-			worlds,
-			`{Theme.emoji("luck")} {Worlds.texts.luckName}: {textOr(state.worldLuckText, Kit.fmt.int(tonumber(state.worldLuck) or 0))}`,
-			2,
-			C.luck,
-			true
+		-- Links: Zeitalter (Eier statt Packs 09.12.2026: ersetzt die Welten mit Etappen und Glücks-Schwellen)
+		local ages = panel(left, 2, { name = "Ages", gap = 4 })
+		title(ages, "🗺️ Zeitalter", 1)
+		line(ages, `{Theme.emoji("battle")} {ctx.WorldLock.progressText()}`, 2, C.luck, true)
+		for index, age in Eggs.ageOrder do
+			ageRow(ages, age, index + 2)
+		end
+		line(
+			ages,
+			"Trainer öffnen neue Eier, der Boss öffnet das nächste Zeitalter. Beim Rebirth fängt das wieder in Trias an.",
+			40,
+			C.textDim,
+			false,
+			Theme.textSize.small + 1
 		)
-		Kit.tooltip(luckLine, Worlds.texts.luckHint)
-		local byWorld: { [string]: { any } } = {}
-		for _, entry in stageEntries(state) do
-			local worldId = if type(entry.world) == "string" then entry.world else Worlds.worldOf(tostring(entry.id))
-			local group = byWorld[worldId]
-			if group == nil then
-				group = {}
-				byWorld[worldId] = group
-			end
-			table.insert(group, entry)
-		end
-		local nextId = if type(state.nextWorld) == "string" then state.nextWorld else nil
-		for index, worldId in Worlds.order do
-			local group = byWorld[worldId]
-			if group then
-				table.sort(group, function(a, b)
-					return (tonumber(a.stage) or 0) < (tonumber(b.stage) or 0)
-				end)
-				worldRow(worlds, worldId, group, index + 2, nextId, count)
-			end
-		end
-		line(worlds, textOr(state.nextWorldText, Worlds.texts.allOpen), 40, C.textDim, false, Theme.textSize.small + 1)
-		-- UI-Stil-Runde 08.12.2026: Worlds.texts.luckHint nur noch als Tooltip an der Welten-Glück-Zeile (oben).
 
 		-- Links: Deine Traits (Welle D 08.12.2026). Seltenste zuerst (Server sortiert).
 		if state.traitsEnabled ~= false then
@@ -814,6 +770,8 @@ return function(ctx)
 		title(lose, "⚠ Das verlierst du", 1, C.danger)
 		-- mega fast-paced 08.12.2026: kein zweiter Dialog mehr, darum die Warnung hier gross.
 		line(lose, Rebirth.texts.confirmWarning, 2, C.danger, true)
+		-- Eier statt Packs 09.12.2026: Fortschritt des Durchgangs (Trainer, Boss, Eier) fällt zurück
+		line(lose, `{Theme.emoji("battle")} {SETTINGS.resetHint}`, 5, C.danger, true, Theme.textSize.small + 1)
 		local dinoCount = tonumber(state.dinoCount)
 		if dinoCount ~= nil then
 			Kit.label({
@@ -841,7 +799,7 @@ return function(ctx)
 			})
 		end
 		for index, text in listOf(state.loses, Rebirth.texts.loses) do
-			line(lose, `{Theme.emoji("close")} {text}`, index + 4, C.text, false, Theme.textSize.small + 1)
+			line(lose, `{Theme.emoji("close")} {text}`, index + 5, C.text, false, Theme.textSize.small + 1)
 		end
 
 		-- Briefkasten und Gratis-Dinos (giftHint, mega fast-paced 08.12.2026)

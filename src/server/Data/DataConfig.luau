@@ -46,6 +46,25 @@ local function fromShared(fallback: any, ...: string): any
 	return node
 end
 
+--- Eier statt Packs 09.12.2026: Start-Münzen aus Shared.Config.Eggs (nicht in Config/init, darum direkt per
+--- FindFirstChild + pcall). Fehlt das Modul oder der Wert, gilt `fallback`.
+local function readStartCoins(fallback: number): number
+	local ok, value = pcall(function(): any
+		local shared = ReplicatedStorage:FindFirstChild("Shared")
+		local config = if shared then shared:FindFirstChild("Config") else nil
+		local module = if config then config:FindFirstChild("Eggs") else nil
+		if module and module:IsA("ModuleScript") then
+			local eggs = (require :: any)(module)
+			return if type(eggs) == "table" then eggs.startCoins else nil
+		end
+		return nil
+	end)
+	if ok and type(value) == "number" and value == value and value >= 0 and value < math.huge then
+		return math.floor(value)
+	end
+	return fallback
+end
+
 --- Erlaubte Varianten-IDs als Menge.
 local function readVariants(): { [string]: boolean }
 	local set: { [string]: boolean } = {}
@@ -173,6 +192,12 @@ local DataConfig = {
 	--- Wirkungen (profile.unlocks).
 	MaxCoins = 1e15,
 	MaxUnlocks = 32,
+	--- Eier statt Packs 09.12.2026: Münzen eines neuen Profils. Shared.Config: Eggs.startCoins
+	DefaultStartCoins = readStartCoins(300),
+	--- Eier statt Packs 09.12.2026: höchste Stufe je Zeitalter in profile.ageProgress (Eggs.BOSS_STEP) und
+	--- höchste Zahl Einträge (Zeitalter).
+	MaxAgeStep = 4,
+	MaxAges = 16,
 	--- Grösste Zahl, die noch als ganze Zahl gespeichert wird.
 	MaxSafeInteger = 9007199254740991,
 

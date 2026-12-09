@@ -6,7 +6,8 @@
 --
 -- Regeln (Designer-Entscheid 07.12.2026, "fast-paced": ein Hybrid ist VIEL stärker als seine Eltern):
 -- - Seltenheit = Seltenheit des selteneren Elternteils, auch Mythisch und Secret (vorher höchstens Legendär).
---   Stand: 20 Secret, 8 Mythisch, 1 Legendär, 17 Episch, 2 Selten, 2 Gewöhnlich.
+--   Stand 09.12.2026 (Eier): 20 Secret, 11 Mythisch, 16 Legendär, 1 Episch, 1 Selten, 1 Gewöhnlich
+--   (vorher 20 Secret, 8 Mythisch, 1 Legendär, 17 Episch, 2 Selten, 2 Gewöhnlich).
 -- - Vorlage = der Hybrid von Agent 2 (Durchschnitt der Eltern-Vorlagen mit shape, Kampfwert 1,10 × bzw. 1,05 ×
 --   eines normalen Dinos gleicher Seltenheit), bei neuer Seltenheit umgerechnet wie Dreadnokylus (docs/balancing.md 13.1):
 --   Angriff/Verteidigung × StatMultiplier-Verhältnis, HP × (StatMultiplier × HpRarityFactor)-Verhältnis,
@@ -19,6 +20,12 @@
 -- - Ergebnis (Kampfwert Balance.getCombatRating, StatBonus eingerechnet, gleiches Level): jeder Hybrid ×1,56–1,85
 --   seines stärkeren Elternteils, Median ×1,71. Prüfung: python -I tools/sim/audit.py (Abschnitt 4).
 -- Die Zeile "-- 07.12.2026: …" über jedem Hybrid nennt die Werte davor.
+-- Eier statt Packs (09.12.2026): Die Eltern haben jetzt die Seltenheit aus Config/Eggs.luau `Eggs.rarityPlan`
+--   (Data/DinoStats.luau). 20 Hybride bekamen dadurch nach der Regel oben eine höhere Seltenheit (seltenerer
+--   Elternteil) und wurden wie Dreadnokylus umgerechnet; die Zeile "-- 09.12.2026 (Eier): …" über dem Hybrid nennt
+--   die Werte davor. Zeitalter-Tags = Zeitalter beider Eltern; nach den Umzügen (Eggs.movedDinos) angepasst bei
+--   Dilophoraptor, Ichthyoraptor (Jura → Trias), Yutyraptor, Troodactyl (Kreide → Eiszeit) und Shonichthys (nur Trias).
+--   Ergebnis (audit.py Abschnitt 4): jeder Hybrid ×1,57–1,84 seines stärkeren Elternteils, Median ×1,71.
 
 local Types = require(script.Parent.Types)
 
@@ -129,17 +136,18 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 5. Velociraptor + Pteranodon: fliegt, sehr schnell, weicht oft aus
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 1890, A 137, V 114, T 150, power 3,2.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Velociraptor jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2200, A 160, V 133, T 150, power 3,2.
 	Raptoryx = {
-		rarity = "Epic",
-		hp = 2200,
-		attack = 160,
-		defense = 133,
-		speed = 150,
+		rarity = "Legendary",
+		hp = 2560,
+		attack = 176,
+		defense = 146,
+		speed = 153,
 		special = {
 			id = "Krallensturzflug",
 			name = "Krallensturzflug",
 			description = "Stürzt aus der Luft herab und trifft mit den Sichelkrallen.",
-			power = 3.2,
+			power = 3.5,
 			type = "Strike",
 			params = {},
 		},
@@ -155,17 +163,18 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 8. Carnotaurus + Velociraptor: greift immer zuerst an
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 1970, A 138, V 118, T 136, power 3,2.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Velociraptor jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2300, A 161, V 137, T 136, power 3,2.
 	Carnoraptor = {
-		rarity = "Epic",
-		hp = 2300,
-		attack = 161,
-		defense = 137,
-		speed = 136,
+		rarity = "Legendary",
+		hp = 2680,
+		attack = 177,
+		defense = 150,
+		speed = 139,
 		special = {
 			id = "Hornsprint",
 			name = "Hornsprint",
 			description = "Startet blitzartig und rammt den Gegner mit den Hörnern.",
-			power = 3.2,
+			power = 3.5,
 			type = "Strike",
 			params = {},
 		},
@@ -207,19 +216,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 10. Dilophosaurus + Velociraptor: Giftangriffe mit hohem Tempo
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2010, A 131, V 115, T 151, power 2,9.
+	-- 09.12.2026 (Eier): Episch → Mythisch (seltenerer Elternteil Dilophosaurus jetzt Mythisch), umgerechnet wie Dreadnokylus; vorher Episch, HP 2340, A 153, V 134, T 151, power 2,9, Bleed duration 5,5.
 	Dilophoraptor = {
-		rarity = "Epic",
-		hp = 2340,
-		attack = 153,
-		defense = 134,
-		speed = 151,
+		rarity = "Mythic",
+		hp = 3220,
+		attack = 185,
+		defense = 162,
+		speed = 157,
 		special = {
 			id = "Giftspritzer",
 			name = "Giftspritzer",
 			description = "Ein schneller Giftbiss, der den Gegner nach und nach schwächt.",
-			power = 2.9,
+			power = 3.6,
 			type = "Bleed",
-			params = { kind = "Poison", pctOfAttackPerSec = 0.06, duration = 5.5 },
+			params = { kind = "Poison", pctOfAttackPerSec = 0.06, duration = 6.5 },
 		},
 		passive = {
 			id = "Bleed",
@@ -229,21 +239,22 @@ local HybridStats: { [string]: Types.HybridStat } = {
 		},
 		fact = "Fantasie-Hybrid aus Dilophosaurus und Velociraptor, steht für: Giftangriffe mit hohem Tempo. Solche Mischwesen gab es in Wirklichkeit nie.",
 		diet = "Fleisch",
-		tags = { "Land", "Jura", "Kreide", "Fleischfresser" },
+		tags = { "Land", "Trias", "Kreide", "Fleischfresser" },
 	},
 	-- 21. Yutyrannus + Velociraptor: gefiedert, kältefest, schnell
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 1910, A 137, V 128, T 136, power 3,2.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Yutyrannus jetzt Legendär und Velociraptor jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2230, A 160, V 149, T 136, power 3,2.
 	Yutyraptor = {
-		rarity = "Epic",
-		hp = 2230,
-		attack = 160,
-		defense = 149,
-		speed = 136,
+		rarity = "Legendary",
+		hp = 2600,
+		attack = 176,
+		defense = 164,
+		speed = 139,
 		special = {
 			id = "Federsturm",
 			name = "Federsturm",
 			description = "Wirbelt mit aufgeplustertem Gefieder und trifft dreimal.",
-			power = 3.2,
+			power = 3.5,
 			type = "MultiHit",
 			params = { hits = 3 },
 		},
@@ -255,23 +266,24 @@ local HybridStats: { [string]: Types.HybridStat } = {
 		},
 		fact = "Fantasie-Hybrid aus Yutyrannus und Velociraptor, steht für: gefiedert, kältefest, schnell. Solche Mischwesen gab es in Wirklichkeit nie.",
 		diet = "Fleisch",
-		tags = { "Land", "Kreide", "Fleischfresser", "Riese" },
+		tags = { "Land", "Kreide", "Eiszeit", "Fleischfresser", "Riese" },
 	},
 	-- 27. Troodon + Pterodactylus: sieht gegnerische Spezials früher
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Gewöhnlich, HP 1260, A 103, V 89, T 126, power 1,8.
+	-- 09.12.2026 (Eier): Gewöhnlich → Selten (seltenerer Elternteil Troodon jetzt Selten und Pterodactylus jetzt Selten), umgerechnet wie Dreadnokylus; vorher Gewöhnlich, HP 1470, A 120, V 104, T 126, power 1,8, Shield pct 0,35.
 	Troodactyl = {
-		rarity = "Common",
-		hp = 1470,
-		attack = 120,
-		defense = 104,
-		speed = 126,
+		rarity = "Rare",
+		hp = 2030,
+		attack = 145,
+		defense = 126,
+		speed = 132,
 		special = {
 			id = "Vorahnung",
 			name = "Vorahnung",
 			description = "Ahnt den nächsten Angriff voraus und schützt sich.",
-			power = 1.8,
+			power = 2.4,
 			type = "Shield",
-			params = { pct = 0.35, duration = 3 },
+			params = { pct = 0.41, duration = 3 },
 		},
 		passive = {
 			id = "BlockBonus",
@@ -281,7 +293,7 @@ local HybridStats: { [string]: Types.HybridStat } = {
 		},
 		fact = "Fantasie-Hybrid aus Troodon und Pterodactylus, steht für: sieht gegnerische Spezials früher. Solche Mischwesen gab es in Wirklichkeit nie.",
 		diet = "Fleisch",
-		tags = { "Land", "Luft", "Jura", "Kreide", "Fleischfresser" },
+		tags = { "Land", "Luft", "Jura", "Eiszeit", "Fleischfresser" },
 	},
 	-- 31. Stegosaurus + Tyrannosaurus rex: Rückschaden
 	-- 07.12.2026: Legendär → Secret (seltenerer Elternteil), HP/A/V × 1,165 (Hybrid-Faktor); vorher Legendär, HP 2340, A 158, V 144, T 107, power 3,2, Bleed.duration 6.
@@ -311,19 +323,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 32. Ankylosaurus + Velociraptor: schneller Panzer mit Keulenschwanz
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 1900, A 124, V 134, T 117, power 2,7.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Ankylosaurus jetzt Legendär und Velociraptor jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2210, A 144, V 156, T 117, power 2,7, Stun duration 1,3.
 	Ankyraptor = {
-		rarity = "Epic",
-		hp = 2210,
-		attack = 144,
-		defense = 156,
-		speed = 117,
+		rarity = "Legendary",
+		hp = 2570,
+		attack = 158,
+		defense = 171,
+		speed = 120,
 		special = {
 			id = "Keulensprint",
 			name = "Keulensprint",
 			description = "Sprintet heran und schlägt mit dem Keulenschwanz zu, der Gegner ist kurz betäubt.",
-			power = 2.7,
+			power = 3,
 			type = "Stun",
-			params = { duration = 1.3 },
+			params = { duration = 1.4 },
 		},
 		passive = {
 			id = "StatBonus",
@@ -363,19 +376,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 34. Triceratops + Velociraptor: schnelle Hornattacke
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2200, A 127, V 131, T 126, power 2,9.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Triceratops jetzt Legendär und Velociraptor jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2560, A 148, V 153, T 126, power 2,9, ArmorPierce pct 0,5.
 	Triceraptor = {
-		rarity = "Epic",
-		hp = 2560,
-		attack = 148,
-		defense = 153,
-		speed = 126,
+		rarity = "Legendary",
+		hp = 2980,
+		attack = 162,
+		defense = 168,
+		speed = 129,
 		special = {
 			id = "Hornpfeil",
 			name = "Hornpfeil",
 			description = "Schiesst nach vorn und durchbohrt mit den Hörnern die Abwehr.",
-			power = 2.9,
+			power = 3.2,
 			type = "ArmorPierce",
-			params = { pct = 0.5 },
+			params = { pct = 0.55 },
 		},
 		passive = {
 			id = "PeriodicStrike",
@@ -415,19 +429,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 39. Therizinosaurus + Triceratops: hohe Verteidigung
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2140, A 133, V 134, T 96, power 2,7.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Therizinosaurus jetzt Legendär und Triceratops jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2490, A 155, V 156, T 96, power 2,7, Shield pct 0,44.
 	Therizitops = {
-		rarity = "Epic",
-		hp = 2490,
-		attack = 155,
-		defense = 156,
-		speed = 96,
+		rarity = "Legendary",
+		hp = 2900,
+		attack = 170,
+		defense = 171,
+		speed = 99,
 		special = {
 			id = "Klauenschild",
 			name = "Klauenschild",
 			description = "Kreuzt Klauen und Hörner vor dem Körper und nimmt kurz weniger Schaden.",
-			power = 2.7,
+			power = 3,
 			type = "Shield",
-			params = { pct = 0.44, duration = 3 },
+			params = { pct = 0.47, duration = 3 },
 		},
 		passive = {
 			id = "StatBonus",
@@ -649,19 +664,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 53. Tapejara + Velociraptor: senkt gegnerischen Angriff
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2010, A 137, V 115, T 136, power 2,8.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Velociraptor jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2340, A 160, V 134, T 136, power 2,8, Weaken pct 0,275.
 	Tapejaraptor = {
-		rarity = "Epic",
-		hp = 2340,
-		attack = 160,
-		defense = 134,
-		speed = 136,
+		rarity = "Legendary",
+		hp = 2730,
+		attack = 176,
+		defense = 147,
+		speed = 139,
 		special = {
 			id = "Kammblitz",
 			name = "Kammblitz",
 			description = "Blendet mit dem Kopfkamm und schwächt den Angriff des Gegners stark.",
-			power = 2.8,
+			power = 3.1,
 			type = "Weaken",
-			params = { stat = "attack", pct = 0.275, duration = 5 },
+			params = { stat = "attack", pct = 0.3, duration = 5 },
 		},
 		passive = {
 			id = "Weaken",
@@ -675,17 +691,18 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 56. Archaeopteryx + Deinonychus: Sprung- und Flugangriff
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Selten, HP 1840, A 124, V 100, T 131, power 2,9.
+	-- 09.12.2026 (Eier): Selten → Episch (seltenerer Elternteil Archaeopteryx jetzt Episch), umgerechnet wie Dreadnokylus; vorher Selten, HP 2140, A 144, V 117, T 131, power 2,9.
 	Archaeonychus = {
-		rarity = "Rare",
-		hp = 2140,
-		attack = 144,
-		defense = 117,
-		speed = 131,
+		rarity = "Epic",
+		hp = 2400,
+		attack = 158,
+		defense = 129,
+		speed = 134,
 		special = {
 			id = "UrvogelSprung",
 			name = "Urvogel-Sprung",
 			description = "Springt, flattert hoch und trifft zweimal von oben.",
-			power = 2.9,
+			power = 3.2,
 			type = "MultiHit",
 			params = { hits = 2 },
 		},
@@ -701,17 +718,18 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 57. Ichthyosaurus + Velociraptor: schnellster Schwimmer
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 1840, A 135, V 113, T 136, power 3,2.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Velociraptor jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2140, A 157, V 132, T 136, power 3,2.
 	Ichthyoraptor = {
-		rarity = "Epic",
-		hp = 2140,
-		attack = 157,
-		defense = 132,
-		speed = 136,
+		rarity = "Legendary",
+		hp = 2490,
+		attack = 172,
+		defense = 145,
+		speed = 139,
 		special = {
 			id = "Torpedo",
 			name = "Torpedo",
 			description = "Schiesst wie ein Torpedo auf den Gegner zu.",
-			power = 3.2,
+			power = 3.5,
 			type = "Strike",
 			params = {},
 		},
@@ -723,7 +741,7 @@ local HybridStats: { [string]: Types.HybridStat } = {
 		},
 		fact = "Fantasie-Hybrid aus Ichthyosaurus und Velociraptor, steht für: schnellster Schwimmer. Solche Mischwesen gab es in Wirklichkeit nie.",
 		diet = "Fleisch",
-		tags = { "Land", "Wasser", "Jura", "Kreide", "Fleischfresser" },
+		tags = { "Land", "Wasser", "Trias", "Kreide", "Fleischfresser" },
 	},
 	-- 58. Postosuchus + Tyrannosaurus rex: sehr starker erster Biss
 	-- 07.12.2026: Legendär → Secret (seltenerer Elternteil), HP/A/V × 1,165 (Hybrid-Faktor); vorher Legendär, HP 2160, A 170, V 143, T 101, power 3,2, Bleed.duration 6.
@@ -831,19 +849,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 62. Ankylosaurus + Triceratops: sehr hohe Verteidigung
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2280, A 121, V 154, T 95, power 2,7.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Ankylosaurus jetzt Legendär und Triceratops jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2660, A 141, V 179, T 95, power 2,7, Shield pct 0,44.
 	Ankylotops = {
-		rarity = "Epic",
-		hp = 2660,
-		attack = 141,
-		defense = 179,
-		speed = 95,
+		rarity = "Legendary",
+		hp = 3100,
+		attack = 155,
+		defense = 196,
+		speed = 98,
 		special = {
 			id = "Festungsramme",
 			name = "Festungsramme",
 			description = "Rammt den Gegner und verschanzt sich danach im Panzer.",
-			power = 2.7,
+			power = 3,
 			type = "Shield",
-			params = { pct = 0.44, duration = 3 },
+			params = { pct = 0.47, duration = 3 },
 		},
 		passive = {
 			id = "StatBonus",
@@ -886,19 +905,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 68. Pachycephalosaurus + Triceratops: betäubt oft
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2120, A 140, V 140, T 95, power 2,7.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Triceratops jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2470, A 163, V 163, T 95, power 2,7, Stun duration 1,3.
 	Pachytops = {
-		rarity = "Epic",
-		hp = 2470,
-		attack = 163,
-		defense = 163,
-		speed = 95,
+		rarity = "Legendary",
+		hp = 2880,
+		attack = 179,
+		defense = 179,
+		speed = 98,
 		special = {
 			id = "Hornschaedel",
 			name = "Hornschädel",
 			description = "Ein Stoss mit Hornschädel, der Gegner ist lange betäubt.",
-			power = 2.7,
+			power = 3,
 			type = "Stun",
-			params = { duration = 1.3 },
+			params = { duration = 1.4 },
 		},
 		passive = {
 			id = "Stun",
@@ -912,19 +932,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 70. Styracosaurus + Ankylosaurus: Stachelkragen und Keulenschwanz
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 1900, A 143, V 159, T 98, power 2,9.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Ankylosaurus jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2210, A 167, V 185, T 98, power 2,9, Bleed duration 5,5.
 	Styracokylus = {
-		rarity = "Epic",
-		hp = 2210,
-		attack = 167,
-		defense = 185,
-		speed = 98,
+		rarity = "Legendary",
+		hp = 2570,
+		attack = 183,
+		defense = 203,
+		speed = 101,
 		special = {
 			id = "Stachelkeule",
 			name = "Stachelkeule",
 			description = "Ein Hieb mit dem Keulenschwanz und ein Stoss mit dem Stachelkragen, der Gegner blutet.",
-			power = 2.9,
+			power = 3.2,
 			type = "Bleed",
-			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 5.5 },
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 6 },
 		},
 		passive = {
 			id = "Stun",
@@ -938,19 +959,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 74. Protoceratops + Velociraptor: stärker, wenn er angegriffen wird
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 1960, A 139, V 130, T 123, power 2,7.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Velociraptor jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2280, A 162, V 151, T 123, power 2,7, Buff pct 0,29.
 	Protoraptor = {
-		rarity = "Epic",
-		hp = 2280,
-		attack = 162,
-		defense = 151,
-		speed = 123,
+		rarity = "Legendary",
+		hp = 2660,
+		attack = 178,
+		defense = 166,
+		speed = 126,
 		special = {
 			id = "Gegenwehr",
 			name = "Gegenwehr",
 			description = "Wehrt sich mit aller Kraft und greift kurz deutlich stärker an.",
-			power = 2.7,
+			power = 3,
 			type = "Buff",
-			params = { stat = "attack", pct = 0.29, duration = 6 },
+			params = { stat = "attack", pct = 0.32, duration = 6 },
 		},
 		passive = {
 			id = "Stacking",
@@ -964,19 +986,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 76. Amargasaurus + Diplodocus: Rückschaden
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2300, A 131, V 140, T 99, power 2,9.
+	-- 09.12.2026 (Eier): Episch → Mythisch (seltenerer Elternteil Diplodocus jetzt Mythisch), umgerechnet wie Dreadnokylus; vorher Episch, HP 2680, A 153, V 163, T 99, power 2,9, Bleed duration 5,5.
 	Amargadocus = {
-		rarity = "Epic",
-		hp = 2680,
-		attack = 153,
-		defense = 163,
-		speed = 99,
+		rarity = "Mythic",
+		hp = 3690,
+		attack = 185,
+		defense = 197,
+		speed = 105,
 		special = {
 			id = "StachelhalsPeitsche",
 			name = "Stachelhals-Peitsche",
 			description = "Peitscht mit dem stacheligen Hals, der Gegner blutet.",
-			power = 2.9,
+			power = 3.6,
 			type = "Bleed",
-			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 5.5 },
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 6.5 },
 		},
 		passive = {
 			id = "Reflect",
@@ -1016,19 +1039,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 80. Saltasaurus + Ankylosaurus: gepanzerter Langhals
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2220, A 119, V 143, T 94, power 2,7.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Ankylosaurus jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2590, A 139, V 167, T 94, power 2,7, Shield pct 0,44.
 	Saltakylus = {
-		rarity = "Epic",
-		hp = 2590,
-		attack = 139,
-		defense = 167,
-		speed = 94,
+		rarity = "Legendary",
+		hp = 3020,
+		attack = 153,
+		defense = 183,
+		speed = 97,
 		special = {
 			id = "Panzerhals",
 			name = "Panzerhals",
 			description = "Zieht den gepanzerten Hals ein und nimmt kurz weniger Schaden.",
-			power = 2.7,
+			power = 3,
 			type = "Shield",
-			params = { pct = 0.44, duration = 3 },
+			params = { pct = 0.47, duration = 3 },
 		},
 		passive = {
 			id = "StatBonus",
@@ -1068,17 +1092,18 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 83. Deinocheirus + Therizinosaurus: Riesenklauen, hoher Schaden
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2240, A 137, V 138, T 93, power 3,2.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Therizinosaurus jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2610, A 160, V 161, T 93, power 3,2.
 	Deinotheri = {
-		rarity = "Epic",
-		hp = 2610,
-		attack = 160,
-		defense = 161,
-		speed = 93,
+		rarity = "Legendary",
+		hp = 3040,
+		attack = 176,
+		defense = 177,
+		speed = 96,
 		special = {
 			id = "Riesenklauen",
 			name = "Riesenklauen",
 			description = "Schlägt dreimal mit den riesigen Klauen zu.",
-			power = 3.2,
+			power = 3.5,
 			type = "MultiHit",
 			params = { hits = 3 },
 		},
@@ -1120,19 +1145,20 @@ local HybridStats: { [string]: Types.HybridStat } = {
 	},
 	-- 91. Tanystropheus + Plesiosaurus: Fernangriff
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Selten, HP 1760, A 128, V 127, T 106, power 2,6.
+	-- 09.12.2026 (Eier): Selten → Mythisch (seltenerer Elternteil Tanystropheus jetzt Mythisch), umgerechnet wie Dreadnokylus; vorher Selten, HP 2050, A 149, V 148, T 106, power 2,6, ArmorPierce pct 0,45.
 	Tanyplesio = {
-		rarity = "Rare",
-		hp = 2050,
-		attack = 149,
-		defense = 148,
-		speed = 106,
+		rarity = "Mythic",
+		hp = 3170,
+		attack = 198,
+		defense = 197,
+		speed = 115,
 		special = {
 			id = "Halsharpune",
 			name = "Halsharpune",
 			description = "Schiesst den langen Hals wie eine Harpune nach vorn.",
-			power = 2.6,
+			power = 3.6,
 			type = "ArmorPierce",
-			params = { pct = 0.45 },
+			params = { pct = 0.6 },
 		},
 		passive = {
 			id = "Ranged",
@@ -1168,23 +1194,24 @@ local HybridStats: { [string]: Types.HybridStat } = {
 		},
 		fact = "Fantasie-Hybrid aus Shonisaurus und Ichthyosaurus, steht für: viel HP. Solche Mischwesen gab es in Wirklichkeit nie.",
 		diet = "Fisch",
-		tags = { "Wasser", "Trias", "Jura", "Fleischfresser", "Riese" },
+		tags = { "Wasser", "Trias", "Fleischfresser", "Riese" },
 	},
 	-- 94. Desmatosuchus + Ankylosaurus: Rückschaden
 	-- 07.12.2026: HP/A/V × 1,165 (Hybrid-Faktor); vorher Episch, HP 2270, A 127, V 161, T 96, power 2,7.
+	-- 09.12.2026 (Eier): Episch → Legendär (seltenerer Elternteil Ankylosaurus jetzt Legendär), umgerechnet wie Dreadnokylus; vorher Episch, HP 2640, A 148, V 188, T 96, power 2,7, Shield pct 0,44.
 	Desmatokylus = {
-		rarity = "Epic",
-		hp = 2640,
-		attack = 148,
-		defense = 188,
-		speed = 96,
+		rarity = "Legendary",
+		hp = 3070,
+		attack = 162,
+		defense = 206,
+		speed = 99,
 		special = {
 			id = "Stachelpanzer",
 			name = "Stachelpanzer",
 			description = "Verschanzt sich im Stachelpanzer und nimmt kurz weniger Schaden.",
-			power = 2.7,
+			power = 3,
 			type = "Shield",
-			params = { pct = 0.44, duration = 3 },
+			params = { pct = 0.47, duration = 3 },
 		},
 		passive = {
 			id = "Reflect",

@@ -1,6 +1,10 @@
 # Tutorial: Neuer-Spieler-Weg
 
-Ein kurzer, geführter Ablauf für neue Spieler: erste Karte ziehen, Team aus 3 Dinos setzen, erster Kampf.
+Ein kurzer, geführter Ablauf für neue Spieler: erstes Ei öffnen, Team aus 3 Dinos setzen, erster Kampf.
+
+**Eier statt Packs (09.12.2026):** Es gibt kein Gratis-Ziehen mehr. Neue Spieler starten mit 300 Münzen, das Ei
+`Trias_1` kostet 100: drei Eier ergeben genau das erste Team. Der erste Kampf ist Trainer 1 von Trias
+(`Config/Trainers.luau`). Die Schritte unten sind darauf umgestellt.
 Danach erscheint er nie wieder. Das Tutorial vergibt nichts von Wert.
 
 **Stand:** von Hand gegengelesen, `rojo build` läuft, **nicht in Roblox Studio gelaufen** (kein Luau-Compiler).
@@ -25,9 +29,9 @@ Vorher (Befund): Der Wegweiser zeigte nur zum Trias-Portal, solange der Spieler 
 
 | Nr. | `id` | Ziel | Hinweis und Knöpfe | erledigt, wenn (Server prüft) |
 |---|---|---|---|---|
-| 1 | `Draw` | erste Karte ziehen | Pfeil zum Trias-Portal, Knopf «Portal öffnen» (`DrawUIController.open("Trias")`) | mindestens 1 Dino |
-| 2 | `Team` | Team aus 3 Dinos | Unter 3 Dinos: Balken «1 / 3 Dinos», Pfeil zum Portal, «Portal öffnen». Ab 3 Dinos: «Team öffnen» (`MenuController.open("Team", { tab = "team" })`) und «Vorschlag übernehmen» | volles Team (`Config.Battle.teamSize`) |
-| 3 | `Battle` | erster Kampf | Pfeil zur Kampf-Arena, «Kampf öffnen» (`BattleUIController.open()`). Während der Suche: «Gegner wird gesucht». Beim Kampfbeginn 7 s Hinweis zu Kreisen und BLOCK. Team unvollständig: «Team öffnen» | ein Kampf beendet (nicht abgebrochen) oder Kampfbilanz > 0 |
+| 1 | `Draw` | erstes Ei öffnen | Pfeil zum Eier-Shop (Zone `Shop`), Knopf «Eier öffnen» (`DrawUIController.open("Trias_1")`, öffnet den Dialog des Eis) | mindestens 1 Dino |
+| 2 | `Team` | Team aus 3 Dinos | Unter 3 Dinos: Balken «1 / 3 Dinos», Pfeil zum Eier-Shop, «Eier öffnen». Ab 3 Dinos: «Team öffnen» (`MenuController.open("Team", { tab = "team" })`) und «Vorschlag übernehmen» | volles Team (`Config.Battle.teamSize`) |
+| 3 | `Battle` | erster Kampf | Pfeil zur Kampf-Arena, «Kampf öffnen» (`BattleUIController.openTrainer("Trias")`, Reiter «Trainer»), dort «Kämpfen» bei Trainer 1. Startet der Spieler stattdessen die 1v1-Suche: «Gegner wird gesucht». Beim Kampfbeginn 7 s Hinweis zu Kreisen und BLOCK. Team unvollständig: «Team öffnen» | ein Kampf beendet (nicht abgebrochen) oder Kampfbilanz > 0 |
 | – | – | Abschluss | Tafel «Geschafft!», schliesst nach 20 s oder per Knopf | – |
 
 - **Überspringen:** Knopf oben in der Tafel, mit Rückfrage in der Tafel selbst («Weiter lernen» / «Ja, überspringen»).
@@ -159,7 +163,7 @@ ist der Bot gleich stark, aber mit Können 0,3. Geht das Bot-Team gar nicht, bau
 | Wert | Standard | Bedeutung |
 |---|---|---|
 | `enabled`, `allowSkip` | true, true | Tutorial an, Überspringen erlaubt |
-| `steps[*].zone`, `portal` | `Portal_Trias`/`Trias`, `Battle` | Ziel des Pfeils und des Knopfs |
+| `steps[*].zone`, `portal`, `egg`, `trainer` | `Shop`/`Trias`/`Trias_1`, `Battle`/`{ age = "Trias", step = 1 }` | Ziel des Pfeils und des Knopfs (`egg` vor `portal`; `trainer` öffnet den Trainer-Reiter) |
 | `server.rateLimits` | 1 / 2 / 0,5 pro s | GetState / Advance / Skip |
 | `firstBattle.*` | 5 s, 0,85, 0,3, true | fairer erster Kampf (Abschnitt 7) |
 | `timing.startDelaySeconds` | 3 | erste Abfrage nach dem Start |
@@ -174,14 +178,15 @@ ist der Bot gleich stark, aber mit Können 0,3. Geht das Bot-Team gar nicht, bau
 
 ## 9. Studio-Testliste
 
-1. Neues Konto: nach etwa 3 s erscheint die Tafel «Schritt 1 von 3», Pfeil und Text über dem Trias-Portal. Kein
-   doppelter Hinweis-Toast des LobbyControllers.
-2. «Portal öffnen» öffnet das Zieh-Fenster; dabei wird die Tafel zum Chip oben links. Eine Karte ziehen: nach der
+1. Neues Konto mit 300 Münzen: nach etwa 3 s erscheint die Tafel «Schritt 1 von 3», Pfeil und Text über dem
+   Eier-Shop. Kein doppelter Hinweis-Toast des LobbyControllers.
+2. «Eier öffnen» öffnet den Dialog von `Trias_1`; dabei wird die Tafel zum Chip oben links. Ein Ei öffnen: nach der
    Enthüllung Schritt 2, Rahmen leuchtet grün.
-3. Schritt 2 mit 1 bis 2 Dinos: Balken «1 / 3 Dinos», Pfeil zum Portal. Mit 3 Dinos: «Team öffnen» öffnet das
+3. Schritt 2 mit 1 bis 2 Dinos: Balken «1 / 3 Dinos», Pfeil zum Eier-Shop. Nach 3 Eiern sind die Münzen weg (300). Mit 3 Dinos: «Team öffnen» öffnet das
    Team-Fenster, «Vorschlag übernehmen» setzt die 3 stärksten (Team-Fenster zeigt sie nach dem Update).
-4. Schritt 3: Pfeil zur Kampf-Arena, «Kampf öffnen», «Gegner suchen». Nach 5 s Bot-Kampf (Abschnitt 7), kein echter
-   Gegner, auch wenn ein zweiter Spieler sucht. Zweiter Kampf: wieder normal (25 s, echte Gegner).
+4. Schritt 3: Pfeil zur Kampf-Arena, «Kampf öffnen» öffnet den Reiter «Trainer» von Trias, «Kämpfen» bei Trainer 1
+   startet den Trainer-Kampf (Eier 09.12.2026). Wer stattdessen «Gegner suchen» wählt: nach 5 s Bot-Kampf
+   (Abschnitt 7), kein echter Gegner, auch wenn ein zweiter Spieler sucht. Zweiter Kampf: wieder normal.
    Beim Kampfbeginn Hinweis oben Mitte, Kreise darunter lassen sich tippen.
 5. Kampfende: «Geschafft!» erscheint, sobald das Ergebnis-/Kampf-Fenster zu ist. Rejoin: kein Tutorial mehr.
 6. Überspringen: Rückfrage in der Tafel, «Ja, überspringen» blendet alles aus. Rejoin: kein Tutorial.

@@ -2,6 +2,10 @@
 --[[
 	DrawUIController/PortalWindow.luau – Portal-Fenster (Agent 25).
 
+	VERALTET (Eier statt Packs 09.12.2026): Es gibt kein Gratis-Ziehen und kein Portal-Fenster mehr. init.luau lädt
+	dieses Modul nicht mehr; gezogen wird über die Eier im Shop (MenuController/Windows/Shop.luau). Die Datei bleibt
+	nur als Vorlage liegen und kann gelöscht werden.
+
 	Ein Fenster für alle 4 Portale (Trias, Jura, Kreide, Eiszeit). Inhalt:
 	  - Kopf: Portal-Name, Zeitalter, Knopf "Chancen" (Roblox-Regel: immer gut erreichbar), Schliessen
 	  - Glück: Gesamtglück gross + jede Quelle einzeln (Basis, Siege, Serie, 2× Glück, Trank,

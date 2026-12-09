@@ -50,12 +50,19 @@
 	    G = Gesamtglück × Pack-Faktor (mindestens 1).
 	    Common bekommt den Rest (1 - Summe).
 
+	  - Eier statt Packs (09.12.2026, Designer-Entscheid): Nur ziehbare Seltenheiten bekommen eine Chance
+	    (Rarities.isDrawable). Ungewöhnlich (drawable = false) hat immer 0, Secret (specialOnly) nur mit dem
+	    dritten Parameter allowSecret = true (Spezial-Ei, Config/Eggs.luau allowSecret), sonst 0. Die Schlüssel
+	    stehen trotzdem mit 0 in der Tabelle (alte Leser rechnen ohne `or 0`). Selten: Grund-Chance 1 zu 5
+	    (Rarities.luau), Deckel 0,5 (vorher Ungewöhnlich 0,30 + Selten 0,25).
+
 	  - Bei Gesamtglück 1 ergeben sich genau die Basis-Chancen aus Rarities.luau.
 	  - fast-paced 07.12.2026: Legendär, Mythisch und Secret haben Exponent 1 (doppeltes Glück =
 	    doppelte Chance, bis zum Deckel). Ungewöhnlich bis Episch haben Exponenten kleiner als 1
 	    (2 ^ 0.7 = ×1,62 bei Episch) und erreichen ihre Deckel schnell.
-	  - Die Deckel (rarityMaxProbability) summieren sich auf 0,618 < 1. Darum ist die Summe aller
-	    Chancen nie grösser als 1 und Common behält immer mindestens ~38 %.
+	  - Die Deckel (rarityMaxProbability) summieren sich auf 0,567 < 1 (Eier 09.12.2026; vorher 0,618). Darum ist
+	    die Summe aller Chancen nie grösser als 1 und Common behält immer mindestens ~43 % (vorher ~38 %).
+	    Pack-/Ei-Deckel (capMultiplier) heben einzelne Deckel an; dann greift maxNonCommonShare.
 	  - maxNonCommonShare ist eine zusätzliche Sicherung (greift nur, wenn jemand die Deckel so
 	    ändert, dass ihre Summe über 0,9 liegt).
 
@@ -249,7 +256,8 @@ Luck.companionLuck = {
 -- Wirkung auf die Seltenheits-Chancen
 ---------------------------------------------------------------------------
 
---- Exponent pro Seltenheit (Common wird nicht verwendet, ist der Rest).
+--- Exponent pro Seltenheit (Common wird nicht verwendet, ist der Rest). Uncommon wird seit 09.12.2026 (Eier) nicht
+--- mehr gezogen; der Wert bleibt nur für alte Leser.
 --- Chance = Basis × Glück ^ Exponent. Kleiner Exponent = Glück wirkt schwächer.
 --- fast-paced 07.12.2026 (docs/balancing.md 15): Legendär, Mythisch und Secret haben Exponent 1, also
 --- "doppeltes Glück = doppelte Chance" (gut lesbar). Vorher Legendary 0.72, Mythic 0.8, Secret 0.7.
@@ -273,9 +281,11 @@ Luck.rarityExponent = {
 --- Balancing C2 08.12.2026 (Designer: Secret "ein wenig mehr accessible", docs/balancing.md 20): Deckel 0.00025 ->
 --- 1 / 3000. Wirkt erst bei hohem Glück (Rebirth-Lauf, Packs): erstes Secret mit Rebirth Kurz 6,9 -> 6,2 Std.,
 --- Secret nach 10 Std. 68 % -> 75 %; am Deckel etwa 1 Secret pro 5 Std. Gratis-Ziehen. Ohne Rebirth unverändert.
+--- Eier statt Packs 09.12.2026 (Designer-Entscheid): Uncommon 0.30 -> 0 (zieht nie mehr), Rare 0.25 -> 0.5 (Selten
+--- nimmt Ungewöhnlich auf: Grund-Chance 1 zu 5, Deckel ab ca. Glück 5). Summe 0,567 < maxNonCommonShare 0,9. OFFEN.
 Luck.rarityMaxProbability = {
-	Uncommon = 0.30,
-	Rare = 0.25,
+	Uncommon = 0, -- Eier 09.12.2026: vorher 0.30 (Ungewöhnlich zieht nie mehr, Rarities.drawable = false)
+	Rare = 0.5, -- Eier 09.12.2026: vorher 0.25
 	Epic = 0.05, -- höchstens 1 zu 20
 	Legendary = 0.007, -- höchstens 1 zu 143
 	Mythic = 0.01, -- höchstens 1 zu 100
@@ -653,8 +663,11 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 end
 
 --- Wahrscheinlichkeit jeder Seltenheit (Summe = 1) für ein Gesamtglück.
---- `extraMultiplier` ist optional (Pack-Faktor aus Packs.luau), wirkt wie mehr Glück.
-function Luck.rarityProbabilities(totalLuck: number, extraMultiplier: number?): { [string]: number }
+--- `extraMultiplier` ist optional (Pack-/Ei-Faktor luckMultiplier), wirkt wie mehr Glück.
+--- `allowSecret` ist optional (Eier 09.12.2026): true = Secret kann kommen (Spezial-Ei, Eggs allowSecret);
+--- nil/false = Secret 0. Nicht ziehbare Seltenheiten (Ungewöhnlich) sind immer 0 (Rarities.isDrawable).
+--- Alte Aufrufer mit zwei Parametern bleiben gültig (dann ohne Secret und ohne Ungewöhnlich).
+function Luck.rarityProbabilities(totalLuck: number, extraMultiplier: number?, allowSecret: boolean?): { [string]: number }
 	local extra = math.max(finite(extraMultiplier, 1), 0)
 	local luck = finite(finite(totalLuck, 1) * extra, 1)
 	-- Pack-Faktoren dürfen über maxTotalLuck hinaus wirken, aber nie ins Unendliche.
@@ -664,10 +677,13 @@ function Luck.rarityProbabilities(totalLuck: number, extraMultiplier: number?): 
 	local sum = 0
 	for _, rarity in Rarities.list do
 		if rarity.id ~= "Common" then
-			local exponent = finite(Luck.rarityExponent[rarity.id], 1)
-			local cap = math.clamp(finite(Luck.rarityMaxProbability[rarity.id], 1), 0, 1)
-			local p = math.min((1 / rarity.oneIn) * luck ^ exponent, cap)
-			p = math.max(finite(p, 0), 0)
+			local p = 0
+			if Rarities.isDrawable(rarity.id, allowSecret == true) then
+				local exponent = finite(Luck.rarityExponent[rarity.id], 1)
+				local cap = math.clamp(finite(Luck.rarityMaxProbability[rarity.id], 1), 0, 1)
+				p = math.min((1 / rarity.oneIn) * luck ^ exponent, cap)
+				p = math.max(finite(p, 0), 0)
+			end
 			result[rarity.id] = p
 			sum += p
 		end
@@ -796,13 +812,14 @@ end
 Luck.cappedSuffix = " (Höchstwert)"
 
 --- mega fast-paced 08.12.2026: Welche Seltenheiten sind bei diesem Glück an ihrem Deckel (rarityMaxProbability)?
---- { [rarityId] = true }. Gleiche Rechnung wie Luck.rarityProbabilities.
-function Luck.cappedRarities(totalLuck: number, extraMultiplier: number?): { [string]: boolean }
+--- { [rarityId] = true }. Gleiche Rechnung wie Luck.rarityProbabilities (Eier 09.12.2026: nur ziehbare Seltenheiten,
+--- Secret nur mit allowSecret = true).
+function Luck.cappedRarities(totalLuck: number, extraMultiplier: number?, allowSecret: boolean?): { [string]: boolean }
 	local extra = math.max(finite(extraMultiplier, 1), 0)
 	local luck = math.clamp(finite(finite(totalLuck, 1) * extra, 1), 1, Luck.maxTotalLuck * 100)
 	local result: { [string]: boolean } = {}
 	for _, rarity in Rarities.list do
-		if rarity.id ~= "Common" then
+		if rarity.id ~= "Common" and Rarities.isDrawable(rarity.id, allowSecret == true) then
 			local exponent = finite(Luck.rarityExponent[rarity.id], 1)
 			local cap = math.clamp(finite(Luck.rarityMaxProbability[rarity.id], 1), 0, 1)
 			if (1 / rarity.oneIn) * luck ^ exponent >= cap then

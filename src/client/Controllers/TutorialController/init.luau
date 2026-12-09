@@ -11,6 +11,10 @@
 	             (dieselbe Logik wie der Knopf "Vorschlag" im Team-Fenster)
 	  3. Battle  erster Kampf (Pfeil zur Kampf-Arena, Knopf "Kampf öffnen", kurzer Hinweis beim Kampfbeginn)
 	  Danach "Geschafft!" und nie wieder: der Server speichert `completed`. "Überspringen" geht jederzeit.
+	  Eier statt Packs 09.12.2026: Karten gibt es nur noch aus Eiern (kein Gratis-Ziehen am Portal). Draw und Team
+	  zeigen darum auf den Eier-Shop (Zone "Shop" statt "Portal_Trias", Knopf "Eier öffnen" = DrawUIController.open
+	  -> Eier-Reiter des Shops für das Zeitalter). Solange Config/Tutorial.luau noch Portal-Texte hat, ersetzt
+	  EGG_TEXTS sie hier (nur Texte, die "Portal", "Karte" oder "zieh" enthalten).
 
 	Der Client zeigt nur an. Fortschritt speichert und prüft der TutorialService (Server). Der Client erkennt
 	Fortschritt an vorhandenen Remotes und Attributen und meldet ihn mit Tutorial.Advance(step):
@@ -50,6 +54,51 @@ local SYSTEM = "Tutorial"
 local REASON_ABORTED = "Aborted"
 --- Controller mit Vollbild-Fenstern (isOpen): solange eines offen ist, nur der Chip.
 local WINDOW_CONTROLLERS = { "MenuController", "DrawUIController", "BattleUIController" }
+
+--- Eier statt Packs 09.12.2026: Ersatz-Texte für die Schritte Draw/Team (siehe Kopf) und Wegweiser-Zone.
+local EGG_TEXTS: { [string]: { [string]: string } } = {
+	Draw = {
+		title = "Dein erstes Ei",
+		body = "Willkommen! Folge dem gelben Pfeil zum Eier-Shop und öffne dein erstes Ei.",
+		guideLabel = "Hier öffnest du dein erstes Ei!",
+		action = "Eier öffnen",
+		chip = "Wähle ein Ei und tipp auf «Öffnen»!",
+	},
+	Team = {
+		needMoreOne = "Für ein Team brauchst du 3 Dinos. Öffne noch 1 Ei.",
+		needMoreMany = "Für ein Team brauchst du 3 Dinos. Öffne noch %d Eier.",
+		guideLabel = "Hier öffnest du weitere Eier!",
+		actionDraw = "Eier öffnen",
+		chipDraw = "Öffne weitere Eier für dein Team.",
+	},
+}
+local EGG_ZONE = "Shop"
+
+--- Texte eines Schritts; alte Portal-/Zieh-Texte durch EGG_TEXTS ersetzt.
+local function stepTexts(step: any): { [string]: any }
+	local base = if type(step.text) == "table" then step.text else {}
+	local eggTexts = EGG_TEXTS[step.id]
+	if eggTexts == nil then
+		return base
+	end
+	local merged = table.clone(base)
+	for key, text in eggTexts do
+		local old = base[key]
+		if type(old) ~= "string" or string.find(old, "Portal") or string.find(old, "Karte") or string.find(string.lower(old), "zieh") then
+			merged[key] = text
+		end
+	end
+	return merged
+end
+
+--- Wegweiser-Zone: "Portal_<Zeitalter>" gibt es fürs Ziehen nicht mehr -> Eier-Shop.
+local function stepZone(step: any): string?
+	local zone = step.zone
+	if type(zone) == "string" and string.sub(zone, 1, 7) == "Portal_" then
+		return EGG_ZONE
+	end
+	return zone
+end
 
 local TutorialController = {}
 
@@ -208,7 +257,7 @@ end
 local function textsOf(id: string): { [string]: any }
 	for _, step in Config.steps do
 		if step.id == id then
-			return step.text or {}
+			return stepTexts(step)
 		end
 	end
 	return {}
@@ -309,7 +358,7 @@ local function buildView(): View?
 	if step == nil then
 		return nil
 	end
-	local t = step.text or {}
+	local t = stepTexts(step)
 	local view: View = {
 		key = "",
 		stepText = string.format(Config.text.stepOf, index, stepCount()),
@@ -319,7 +368,7 @@ local function buildView(): View?
 		buttons = {},
 		canSkip = Config.allowSkip ~= false,
 		chip = t.chip,
-		guideZone = step.zone,
+		guideZone = stepZone(step),
 		guideLabel = t.guideLabel,
 		done = false,
 	}
@@ -856,7 +905,11 @@ end
 function runAction(action: string)
 	if action == "openPortal" then
 		local step = currentStep()
-		local portal = if step and type(step.portal) == "string" then step.portal else "Trias"
+		-- Eier 09.12.2026: Ei-Id (step.egg, öffnet den Ei-Dialog) vor Zeitalter (step.portal, öffnet den Eier-Reiter)
+		local portal = if step and type(step.egg) == "string"
+			then step.egg
+			elseif step and type(step.portal) == "string" then step.portal
+			else "Trias"
 		if not callController("DrawUIController", "open", false, portal) then
 			Kit.toast(Config.text.notAvailable, "warning")
 		end
@@ -866,7 +919,14 @@ function runAction(action: string)
 			Kit.toast(Config.text.notAvailable, "warning")
 		end
 	elseif action == "openBattle" then
-		if not callController("BattleUIController", "open", false) then
+		-- Eier 09.12.2026: Schritt mit `trainer` öffnet den Trainer-Reiter des Zeitalters (BattleUIController.openTrainer)
+		local step = currentStep()
+		local trainer = if step and type(step.trainer) == "table" then step.trainer else nil
+		if trainer and type(trainer.age) == "string" then
+			if not callController("BattleUIController", "openTrainer", false, trainer.age) then
+				Kit.toast(Config.text.notAvailable, "warning")
+			end
+		elseif not callController("BattleUIController", "open", false) then
 			Kit.toast(Config.text.notAvailable, "warning")
 		end
 	elseif action == "suggestTeam" then

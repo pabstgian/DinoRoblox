@@ -5,6 +5,32 @@ Designer-Entscheid 07.12.2026, umgebaut auf **mega fast-paced** (08.12.2026). Se
 `src/shared/Config/Worlds.luau`, `src/shared/Config/Luck.luau`. Zahlen und Simulation: `docs/balancing.md`
 Abschnitt 17 (vorher 16), Welle E: Abschnitt 22. Nichts davon ist in Studio getestet.
 
+## 00. Eier statt Packs (09.12.2026): Zeitalter statt Welten-Glück
+
+Gilt vor allen anderen Abschnitten. Wo unten von Welten, Etappen oder Glücks-Schwellen die Rede ist, ist das
+**veraltet**.
+
+- **Zeitalter öffnen sich über Trainer und Bosse**, nicht mehr über Glück. Jedes Zeitalter hat 3 Trainer und
+  1 Boss; der Boss öffnet das nächste Zeitalter. Fortschritt: `profile.ageProgress = { [Zeitalter] = 0..4 }`
+  (AgeService, `docs/systeme/Trainer.md`). Logik: `src/shared/Config/Eggs.luau` (`isAgeOpen`, `nextFight`).
+- **Rebirth-Bedingungen:** Glück-Deckel erreicht (Siege und Züge) und Fossilien-Preis bezahlbar. **Kein Zeitalter
+  nötig** (`Rebirth.requiredWorld = ""`): ein Rebirth geht in jedem Zeitalter. Wird `requiredWorld` wieder gesetzt
+  (z. B. `"Eiszeit"`), gilt „dieses Zeitalter ist offen" (`Eggs.isAgeOpen`); die Bedingung erscheint dann auch in
+  `State.conditions` (`id = "world"`), sonst fehlt sie dort.
+- **Beim Rebirth zurückgesetzt:** zusätzlich `profile.ageProgress = {}` (alle Trainer und Bosse wieder offen, nur
+  das erste Trias-Ei offen), im selben unteilbaren Schritt wie der Rest (`ProfileOps.rebirth`). Danach ruft der
+  RebirthService `AgeService.resetRun(player)`: Attribute `UnlockedEggs`, `AgeProgress`, `NextAgeOpen` neu und
+  Teleport nach Trias (`MapService.teleportToAge`, nur wenn die Karte läuft).
+- **Trainer-Belohnungen** gibt es pro Durchgang einmal, nach jedem Rebirth wieder.
+- **Münzen** fallen weiter auf 0 (Welle E). Neue Spielstände starten mit `Eggs.startCoins` = 300 Münzen.
+- **Vorschau** (`State.preview`, Zeile `zone`): höchstes offenes Zeitalter → „Trias".
+- **Veraltete Teile, nur noch Hülle:** `Worlds.luau` (Wrapper auf Eggs, keine Schwellen), `profile.worlds`
+  (wird nicht mehr nachgeführt), `checkWorlds` (setzt nur die Attribute), Remote `Rebirth.WorldUnlocked` (bleibt
+  angelegt, wird nicht mehr gesendet). Attribut `WorldsUnlocked` = offene Zeitalter (`"Trias,Jura"`),
+  `WorldLuck` = dauerhaftes Glück (nur Anzeige).
+- Texte: `Rebirth.texts.conditionWorld = "Zeitalter offen"`, `worldLocked`, `skipDone`, Zeile in `loses`
+  („Besiegte Trainer und Bosse …").
+
 ## 0. Welle E (08.12.2026): neue Rebirth-Regeln
 
 Designer-Entscheid (NEUBAU_ENTSCHEIDE.md), ersetzt „alle Dinos weg". Wo die Abschnitte unten etwas anderes sagen,
@@ -298,6 +324,12 @@ Etappen „Ab X Glück", Bonus-Text). Sound-Plätze `rebirthOpen`, `rebirthCharg
 Panel „Deine Traits“ (`docs/systeme/Traits.md`).
 
 ## 7. In Studio testen
+
+Eier statt Packs (09.12.2026), zuerst:
+- Rebirth mitten in Jura (Trias-Boss besiegt): geht, sobald Deckel und Preis erfüllt sind; danach `AgeProgress`
+  = `Trias:0,Jura:0,Kreide:0,Eiszeit:0`, `UnlockedEggs` = nur das erste Trias-Ei, Teleport nach Trias (Karte an),
+  Trainer-Belohnungen wieder abholbar.
+- `State.conditions` hat nur Deckel und Preis (keine Zeile „Zeitalter offen").
 
 1. Neuer Spieler: nur Trias I offen, Jura/Kreide/Eiszeit in der Lobby gesperrt mit „Ab X Glück". Ziehen an einer
    gesperrten Etappe wird abgelehnt (`portalLocked`), auch über einen manipulierten Client.

@@ -23,6 +23,9 @@
 	                   × Fossil-Faktor (fossilize.statMultiplier)
 	                   × Etappen-Faktor (mega fast-paced 08.12.2026, Data.getStageStatFactor: Bonus^(1/3) der
 	                     Heim-Etappe der Art, Config/Worlds.luau stageBonus; Leveling.getStats rechnet ihn ein)
+	                     Eier statt Packs (09.12.2026): jetzt Ei-Faktor = Eggs.statBonusOf(id)^(1/3) des Heim-Eis
+	                     (Config/Eggs.luau statBonusBySlot; Hybride: höchster Faktor der Eltern). Name und Aufruf
+	                     bleiben (Data.getStageStatFactor, Parameter stageFactor).
 	  Tempo skaliert nicht mit Level und Variante (nur mit dem Fossil-Faktor, wenn
 	  fossilize.affectsSpeed = true). Reine Funktion: Server (Kampf) und Client (UI) zeigen
 	  dieselben Zahlen.
@@ -209,7 +212,7 @@ function Leveling.computeStats(
 	local levelFactor: number = balance.levelMultiplier(sanitizeLevel(level))
 	local variantFactor: number = 1 + (balance.VariantStatBonus[variant or "None"] or 0)
 	local fossilFactor = if fossilized == true then Leveling.fossilize.statMultiplier else 1
-	-- mega fast-paced 08.12.2026: Etappen-Faktor (1, wenn nicht angegeben)
+	-- mega fast-paced 08.12.2026: Etappen-Faktor (1, wenn nicht angegeben); seit 09.12.2026 der Ei-Faktor (Eggs.statBonusOf)
 	local stage = if type(stageFactor) == "number" and stageFactor == stageFactor and stageFactor > 0
 		then stageFactor
 		else 1
@@ -223,7 +226,7 @@ function Leveling.computeStats(
 	}
 end
 
---- Kampfwerte eines Dinos (Dino oder Hybrid) inkl. Level, Variante, Fossil-Bonus und Etappen-Bonus
+--- Kampfwerte eines Dinos (Dino oder Hybrid) inkl. Level, Variante, Fossil-Bonus und Etappen-Bonus (seit 09.12.2026 Ei-Bonus)
 --- (mega fast-paced 08.12.2026). Passiv-Effekte der Hybride sind NICHT eingerechnet (die wertet das
 --- Kampfsystem aus). Unbekannte ID: nil.
 function Leveling.getStats(dino: DinoLike): Stats?

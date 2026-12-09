@@ -74,7 +74,8 @@ PlaytimeRewards.rewards = {
 --- Münzen-Wirtschaft 08.12.2026 (Designer): einmalige Meilensteine nach AKTIVER Spielzeit über ALLE Tage zusammen
 --- (profile.playtime.total, nicht pro Tag). Werden automatisch vergeben, sobald erreicht (kein Abholen nötig, nichts
 --- kann verloren gehen). Art "Unlock": dauerhafte Freischaltung `unlock` im Profil (profile.unlocks, KEIN
---- Gamepass-Besitz, bleibt beim Rebirth). "AutoOpen" schaltet die Auto-Ziehen-Wirkung frei (DrawService). OFFEN.
+--- Gamepass-Besitz, bleibt beim Rebirth). "AutoOpen" schaltet die Auto-Open-Wirkung frei (DrawService; seit
+--- 09.12.2026 = Auto-Kauf eines Eis). OFFEN.
 export type Milestone = {
 	id: string,
 	--- Aktive Spielminuten über alle Tage.
@@ -235,7 +236,8 @@ PlaytimeRewards.texts = {
 	-- Münzen-Wirtschaft 08.12.2026: Meilensteine über alle Tage (milestones)
 	milestoneNext = "{label} in {time}",
 	milestoneGot = "Freigeschaltet: {label}!",
-	autoOpenUnlocked = "Auto-Ziehen ist jetzt für immer frei. Schalte es im Portal-Fenster ein.",
+	-- Eier statt Packs 09.12.2026: Auto Open kauft ein Ei automatisch (kein Portal-Fenster mehr)
+	autoOpenUnlocked = "Auto Open ist jetzt für immer frei. Schalte es am Ei ein.",
 	-- Welle E 08.12.2026: Sitzung, Münzen, Sitzungs-Pass, Alle überspringen
 	sessionTitle = "Spielzeit in dieser Sitzung",
 	allDoneSession = "Alle Belohnungen dieser Sitzung abgeholt!",

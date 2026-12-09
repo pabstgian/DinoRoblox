@@ -33,6 +33,8 @@ Profile.DEFAULT_INVENTORY_SLOTS = 100 -- = Config.Draw.inventory.startSlots (bis
 Profile.DEFAULT_COMPANION_SLOTS = 3 -- = Config.Companions.freeSlots
 Profile.DEFAULT_VICTORY_ANIMATION = "RoarShockwave" -- = Config.Battle.defaultVictoryAnimationId
 Profile.DEFAULT_START_WORLD = "Trias" -- = Config.Worlds.startWorld (Rebirth/Welten 07.12.2026)
+--- Eier statt Packs 09.12.2026: Münzen eines neuen Profils (= Config/Eggs.luau startCoins; Server liest den Wert dort).
+Profile.DEFAULT_START_COINS = 300
 
 ---------------------------------------------------------------------------
 -- Typen
@@ -232,9 +234,11 @@ export type RebirthRecord = {
 }
 
 --- Freigeschaltete Welten (Portale, Config/Worlds.luau). Neu seit 07.12.2026.
+--- Eier statt Packs 09.12.2026: VERALTET. Offen ist ein Zeitalter jetzt über ageProgress (Boss besiegt,
+--- Config/Eggs.luau isAgeOpen). Das Feld bleibt für alte Leser; es enthält nur noch Zeitalter-IDs (Start "Trias"),
+--- alte Etappen-IDs ("Trias_2" …) fallen beim Laden weg.
 export type WorldsRecord = {
-	--- Offene Etappen-IDs ("Trias_1" … "Eiszeit_3", mega fast-paced 08.12.2026; Welt-IDs aus älteren Profilen
-	--- bedeuten Etappe I). Die Start-Etappe ist immer dabei. Ein Rebirth setzt auf { Worlds.startStage } zurück.
+	--- Offene Zeitalter-IDs (veraltet, siehe oben). Ein Rebirth setzt auf { Worlds.startStage } = { "Trias" } zurück.
 	unlocked: { string },
 }
 
@@ -300,7 +304,12 @@ export type Profile = {
 	--- Rebirth (RebirthService). Neu seit 07.12.2026.
 	rebirth: RebirthRecord,
 	--- Offene Welten (RebirthService schaltet frei, DrawService prüft). Neu seit 07.12.2026.
+	--- Eier statt Packs 09.12.2026: veraltet, siehe WorldsRecord und ageProgress.
 	worlds: WorldsRecord,
+	--- Eier statt Packs 09.12.2026 (AgeService, Config/Eggs.luau): Fortschritt je Zeitalter im laufenden Durchgang,
+	--- Zeitalter-ID -> 0..4 (0 nichts, 1..3 Trainer 1..3 besiegt, 4 Boss besiegt = nächstes Zeitalter offen).
+	--- Fehlende Zeitalter gelten als 0. Nur über Data.recordAgeFight ändern; der Rebirth leert die Tabelle.
+	ageProgress: { [string]: number },
 
 	--- Reserve für spätere Systeme (ein Unterschlüssel pro System, nur JSON-taugliche Werte).
 	--- Welle E 08.12.2026 in extra.Shop: slotUpgrades (gekaufte "Mehr Platz"-Stufen, Draw.inventory.slotUpgrade),
@@ -312,6 +321,8 @@ export type DefaultOverrides = {
 	inventorySlots: number?,
 	companionSlots: number?,
 	victoryAnimation: string?,
+	--- Eier statt Packs 09.12.2026: Start-Münzen (Server: Config/Eggs.luau startCoins).
+	startCoins: number?,
 }
 
 ---------------------------------------------------------------------------
@@ -358,7 +369,8 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 
 		currency = 0,
 		-- Münzen-Wirtschaft 08.12.2026: neue Felder mit Standardwert (reconcile ergänzt sie, keine neue Version).
-		coins = 0,
+		-- Eier statt Packs 09.12.2026: neue Profile starten mit Eggs.startCoins (kein Gratis-Ziehen mehr).
+		coins = custom.startCoins or Profile.DEFAULT_START_COINS,
 		unlocks = {},
 
 		seasonPass = {
@@ -429,6 +441,8 @@ function Profile.createDefault(now: number?, overrides: DefaultOverrides?): Prof
 		worlds = {
 			unlocked = { Profile.DEFAULT_START_WORLD },
 		},
+		-- Eier statt Packs 09.12.2026: neues Feld mit Standardwert (reconcile ergänzt es, keine neue Version).
+		ageProgress = {},
 
 		extra = {},
 	}

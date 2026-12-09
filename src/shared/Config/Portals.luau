@@ -7,13 +7,23 @@
 	Das Eiszeit-Portal (07.12.2026, Designer) enthält Tiere aus dem Känozoikum. Das sind
 	keine Dinosaurier, sie werden im Spiel aber wie Dinos behandelt.
 	Die IDs müssen mit Dinos.luau übereinstimmen (jeder Dino steht in genau einem Portal).
-	Neue Portale: hier eintragen, in Portals.order ergänzen, Dinos.luau (PortalId) und
-	Packs.defaultPortals anpassen. Alles andere (Ziehen, Lexikon, Chancen) liest diese Liste.
+
+	Eier statt Packs (09.12.2026, Designer-Entscheid): Gezogen wird aus Eiern (Config/Eggs.luau). Seitdem gilt:
+	- dinoIds = die Arten MIT Ei im Zeitalter ihres Eis (Eggs.ageOf, = Dinos.luau `portal`). Reihenfolge wie
+	  in Dinos.luau. Nachtrag 09.12.2026 (Entscheid des Nutzers): Alle 124 Arten liegen in einem Ei, also
+	  Trias 19, Jura 26, Kreide 50, Eiszeit 29. Die Liste der Arten ohne Ei (Eggs.retiredDinos) ist leer.
+	- Regel für später: Eine Art in Eggs.retiredDinos steht NICHT in dinoIds, nur in Dinos.luau (alte
+	  Spielstände bleiben gültig). Grund: Wer noch aus dinoIds zieht oder verschenkt (alte Portal-Pools,
+	  Spielzeit-Belohnungen), soll nie eine Art ohne Ei liefern.
+	- 10 Arten sind umgezogen (Eggs.movedDinos, Kommentar "umgezogen"). Im Eiszeit-Portal stehen damit auch
+	  6 Arten aus Jura/Kreide (Cryolophosaurus, Edmontosaurus, Pachyrhinosaurus, Troodon, Yutyrannus,
+	  Elasmosaurus); das ist eine Spiel-Entscheidung, kein Fakt über ihre Lebenszeit.
+	Neue Portale: hier eintragen, in Portals.order ergänzen und Dinos.luau (PortalId) anpassen. Alles andere (Ziehen, Lexikon, Chancen) liest diese Liste.
 
 	- displayName  Name des Portals im Spiel
 	- eraName      Name des Zeitalters (für Karten: "Zeitalter")
 	- eraText      Zeitspanne als Text (nur Anzeige, leicht änderbar)
-	- dinoIds      Kartenpool dieses Portals (Seltenheit aus Data/DinoStats)
+	- dinoIds      Kartenpool dieses Portals (Seltenheit aus Data/DinoStats); seit 09.12.2026 nur Arten mit Ei (alle 124)
 	Fehler-Runde C (docs/ABGLEICH.md V4): Feld fantasyDinoIds und getFantasyDinoIds entfernt (Fantasy-Dinos
 	gibt es nicht mehr). Zeitlich limitierte Dinos: Config/Limited.luau.
 ]]
@@ -41,6 +51,8 @@ local list: { PortalDef } = {
 			"Mussaurus",
 			"Staurikosaurus",
 			"Melanorosaurus",
+			"Dilophosaurus",  -- umgezogen 09.12.2026 (vorher Jura)
+			"Scelidosaurus",  -- umgezogen 09.12.2026 (vorher Jura)
 			"Postosuchus",  -- *
 			"Nothosaurus",  -- *
 			"Shonisaurus",  -- *
@@ -48,6 +60,8 @@ local list: { PortalDef } = {
 			"Desmatosuchus",  -- *
 			"Tanystropheus",  -- *
 			"Dimetrodon",  -- *
+			"Dimorphodon",  -- *, umgezogen 09.12.2026 (vorher Jura)
+			"Ichthyosaurus",  -- *, umgezogen 09.12.2026 (vorher Jura)
 		},
 	},
 	{
@@ -62,7 +76,6 @@ local list: { PortalDef } = {
 			"Diplodocus",
 			"Apatosaurus",
 			"Brontosaurus",
-			"Dilophosaurus",
 			"Ceratosaurus",
 			"Compsognathus",
 			"Archaeopteryx",
@@ -74,19 +87,15 @@ local list: { PortalDef } = {
 			"Monolophosaurus",
 			"Guanlong",
 			"Gigantspinosaurus",
-			"Scelidosaurus",
-			"Cryolophosaurus",
 			"Supersaurus",
 			"Barosaurus",
 			"Yangchuanosaurus",
 			"Sinraptor",
 			"Huayangosaurus",
-			"Dimorphodon",  -- *
 			"Rhamphorhynchus",  -- *
 			"Pterodactylus",  -- *
 			"Plesiosaurus",  -- *
 			"Liopleurodon",  -- *
-			"Ichthyosaurus",  -- *
 		},
 	},
 	{
@@ -111,18 +120,15 @@ local list: { PortalDef } = {
 			"Argentinosaurus",
 			"Gallimimus",
 			"Oviraptor",
-			"Troodon",
 			"Baryonyx",
 			"Suchomimus",
 			"Albertosaurus",
 			"Tarbosaurus",
 			"Acrocanthosaurus",
 			"Carcharodontosaurus",
-			"Edmontosaurus",
 			"Maiasaura",
 			"Corythosaurus",
 			"Styracosaurus",
-			"Pachyrhinosaurus",
 			"Protoceratops",
 			"Psittacosaurus",
 			"Euoplocephalus",
@@ -134,7 +140,6 @@ local list: { PortalDef } = {
 			"Amargasaurus",
 			"Stygimoloch",
 			"Deinocheirus",
-			"Yutyrannus",
 			"Nodosaurus",
 			"Torosaurus",
 			"Daspletosaurus",
@@ -145,15 +150,15 @@ local list: { PortalDef } = {
 			"Quetzalcoatlus",  -- *
 			"Tapejara",  -- *
 			"Mosasaurus",  -- *
-			"Elasmosaurus",  -- *
 			"Kronosaurus",  -- *
 			"Sarcosuchus",  -- *
 			"Deinosuchus",  -- *
-			"Beelzebufo",  -- * (Riesenfrosch, 07.12.2026)
+			"Beelzebufo",  -- *
 		},
 	},
 	{
 		-- Eiszeit-Portal (07.12.2026): Tiere aus dem Känozoikum, keine Dinosaurier (alle *).
+		-- Seit 09.12.2026 (Eier) zusätzlich 6 umgezogene Arten aus Jura/Kreide (am Ende der Liste).
 		-- Nicht alle lebten in der Eiszeit im engen Sinn (z. B. Titanoboa, Basilosaurus); der Name
 		-- ist der Spielname des Portals, das Zeitalter heisst Känozoikum (Erdneuzeit).
 		id = "Eiszeit",
@@ -184,6 +189,12 @@ local list: { PortalDef } = {
 			"Castoroides",  -- *
 			"Procoptodon",  -- *
 			"Kairuku",  -- *
+			"Cryolophosaurus",  -- umgezogen 09.12.2026 (vorher Jura)
+			"Edmontosaurus",  -- umgezogen 09.12.2026 (vorher Kreide)
+			"Pachyrhinosaurus",  -- umgezogen 09.12.2026 (vorher Kreide)
+			"Troodon",  -- umgezogen 09.12.2026 (vorher Kreide)
+			"Yutyrannus",  -- umgezogen 09.12.2026 (vorher Kreide)
+			"Elasmosaurus",  -- *, umgezogen 09.12.2026 (vorher Kreide)
 		},
 	},
 }

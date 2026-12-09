@@ -199,7 +199,7 @@ Lobby.text = {
 		Lab = { name = "DNA-Labor", action = "Hybride erschaffen", sub = "Zwei Dinos zu einem Hybriden" },
 		Park = { name = "Dino-Park", action = "Park betreten", sub = "Dein eigenes Museum" },
 		Trade = { name = "Handelsplatz", action = "Tauschen", sub = "Dinos mit Spielern tauschen" },
-		Shop = { name = "Shop", action = "Einkaufen", sub = "Packs, Fossilien und Pässe" },
+		Shop = { name = "Shop", action = "Einkaufen", sub = "Eier, Fossilien und Pässe" },
 		Lexicon = { name = "Dino-Lexikon", action = "Lexikon öffnen", sub = "Alle Dinos, Varianten und Hybride" },
 		VipLounge = { name = "VIP-Lounge", action = "Eintreten", sub = "Nur mit VIP-Pass" },
 	} :: { [string]: { name: string, action: string, sub: string } },

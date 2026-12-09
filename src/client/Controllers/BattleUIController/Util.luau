@@ -875,6 +875,10 @@ function Util.modeName(modeKey: string?): string
 	if key ~= nil then
 		return (Config.Battle.modes :: any)[key].displayName
 	end
+	-- Eier statt Packs 09.12.2026: Trainer-Kampf, auch ohne Eintrag in Config.Battle.modes
+	if modeKey == "Trainer" then
+		return T.trainerTab
+	end
 	return ""
 end
 

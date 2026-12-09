@@ -383,7 +383,8 @@ returnToLobby = function(player: Player, force: boolean, message: string?)
 			return
 		end
 	end
-	local target = Teleport.getLobbyCFrame(returnPosition[player])
+	-- Eier statt Packs 09.12.2026: Rückweg ins eigene Zeitalter (MapService), sonst LobbySpawn
+	local target = Teleport.getLobbyCFrame(returnPosition[player], player)
 	local ok, superseded = travel(player, target, nil)
 	if ok then
 		returnPosition[player] = nil

@@ -43,7 +43,24 @@ function Migrations.createDefault(now: number): ProfileTypes.Profile
 		inventorySlots = Config.DefaultInventorySlots,
 		companionSlots = Config.DefaultCompanionSlots,
 		victoryAnimation = Config.DefaultVictoryAnimation,
+		-- Eier statt Packs 09.12.2026: neue Profile starten mit Eggs.startCoins. Reconcile gibt diesen Wert auch
+		-- sehr alten Profilen ohne Feld coins (vor 08.12.2026); bestehende Münzen bleiben unberührt.
+		startCoins = Config.DefaultStartCoins,
 	})
+end
+
+--- Eier statt Packs 09.12.2026: Shared.Config.Eggs (nicht in Config/init) per FindFirstChild + pcall, wie Worlds.
+local function loadEggs(): any
+	local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+	local configFolder = if sharedFolder then sharedFolder:FindFirstChild("Config") else nil
+	local module = if configFolder then configFolder:FindFirstChild("Eggs") else nil
+	if module ~= nil and module:IsA("ModuleScript") then
+		local ok, loaded = pcall(require, module :: ModuleScript)
+		if ok and type(loaded) == "table" and type((loaded :: any).ageOrder) == "table" then
+			return loaded
+		end
+	end
+	return nil
 end
 
 local function clampInteger(value: any, minimum: number, maximum: number, fallback: number): number
@@ -381,6 +398,40 @@ local function sanitize(data: any, notes: { string })
 			table.insert(notes, `worlds.unlocked: bereinigt ({#cleaned} offen)`)
 		end
 		data.worlds.unlocked = cleaned
+	end
+
+	-- Eier statt Packs 09.12.2026: Fortschritt je Zeitalter (ältere Profile bekommen {} per reconcile; ihre alten
+	-- Etappen-Freischaltungen in worlds.unlocked verfallen, Worlds.normalize behält dort nur Zeitalter-IDs).
+	-- Nur bekannte Zeitalter (Eggs.ageOrder; fehlt Eggs, nur Format prüfen), ganze Zahl 0..MaxAgeStep.
+	-- Einträge mit 0 fallen weg (fehlend = 0).
+	do
+		local eggs = loadEggs()
+		local before = data.ageProgress
+		local cleaned: { [string]: number } = {}
+		local kept = 0
+		local total = 0
+		if type(before) == "table" then
+			for age, step in before do
+				total += 1
+				if
+					kept < Config.MaxAges
+					and Util.isIdString(age, Config.MaxIdLength)
+					and (eggs == nil or table.find(eggs.ageOrder, age) ~= nil)
+					and type(step) == "number"
+					and step == step
+				then
+					local value = clampInteger(step, 0, Config.MaxAgeStep, 0)
+					if value > 0 then
+						cleaned[age] = value
+						kept += 1
+					end
+				end
+			end
+		end
+		if type(before) ~= "table" or kept ~= total then
+			table.insert(notes, `ageProgress: bereinigt ({kept} Zeitalter mit Fortschritt)`)
+		end
+		data.ageProgress = cleaned
 	end
 end
 

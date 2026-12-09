@@ -69,7 +69,7 @@ function Actions.new(ctx)
 				then { `{dinoLabel(dino)} verkaufen?`, `Du bekommst dafür {Theme.emoji("coins")} {Kit.fmt.int(total)} {currencyName}.` }
 				else { `{dinoLabel(dino)} freigeben?`, `Dafür gibt es keine {currencyName}, aber du machst einen Platz frei.` }
 			if dino.variant and dino.variant ~= "None" then
-				table.insert(lines, `Achtung: Die Variante {Theme.variantName(dino.variant)} bekommst du nur durch Ziehen.`)
+				table.insert(lines, `Achtung: Die Variante {Theme.variantName(dino.variant)} bekommst du nur aus Eiern.`)
 			elseif (dino.rarityOrder or Theme.rarityOrder(dino.rarity)) >= SELL_WARN_RARITY_ORDER then
 				table.insert(lines, "Achtung: Das ist ein seltener Dino.")
 			end

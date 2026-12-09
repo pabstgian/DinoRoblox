@@ -49,15 +49,53 @@ function Data.getBaseStats(id: string): Types.Stats?
 end
 
 --[[
-	mega fast-paced 08.12.2026: Etappen-Bonus (Config/Worlds.luau stageBonus) als Faktor auf HP, Angriff und
-	Verteidigung = Bonus^(1/3) der Heim-Etappe der Art (Hybride: höchste Etappe ihrer Eltern). Etappe I ×1,
-	II ×1,1^(1/3), III ×1,25^(1/3); im Kampfwert (∝ Faktor³) also ×1 / ×1,1 / ×1,25.
-	Config wird erst beim ersten Aufruf geladen (keine Kreis-Abhängigkeit). Fehlt etwas: 1.
+	Stärke-Bonus der Art als Faktor auf HP, Angriff und Verteidigung (Name bleibt getStageStatFactor, damit die
+	Aufrufer gleich bleiben).
+
+	Eier statt Packs (09.12.2026, Designer-Entscheid): Der Bonus kommt aus dem Heim-Ei der Art,
+	Config/Eggs.luau `Eggs.statBonusOf(id)` (Platz 1–2 ×1, 3–4 ×1,1, Fossil-Ei 5–6 und Secret ×1,25; Arten ohne Ei ×1).
+	Faktor = Bonus^(1/3); im Kampfwert (∝ Faktor³) also ×1 / ×1,1 / ×1,25. Hybride: höchster Faktor ihrer Eltern
+	(Config.Hybrids.get(id).parents). Vorher (mega fast-paced 08.12.2026): Bonus der Heim-Etappe aus
+	Config/Worlds.luau stageBonus (Etappe I/II/III); Worlds wird hier nicht mehr gelesen.
+	Config wird erst beim ersten Aufruf geladen (Eggs.luau lädt nichts, Hybrids.luau lädt Data nicht; trotzdem
+	verzögert, damit Data beim Laden keine Config braucht). Fehlt etwas: 1.
 	Wirkt über Leveling.getStats (Kampf, Anzeige), BattleService/Fighters (Ersatzweg) und den Stärkewert im
 	Matchmaking. Data.getCombatRating bleibt der Grund-Kampfwert der Art (wie tools/sim/audit.py).
 ]]
-local stageModules: any = nil
+local bonusModules: any = nil
 local stageFactorCache: { [string]: number } = {}
+
+local function loadBonusModules(): any
+	if bonusModules ~= nil then
+		return bonusModules
+	end
+	bonusModules = false
+	local shared = (script :: Instance).Parent
+	local configFolder = if shared then shared:FindFirstChild("Config") else nil
+	local eggsModule = if configFolder then configFolder:FindFirstChild("Eggs") else nil
+	local hybridsModule = if configFolder then configFolder:FindFirstChild("Hybrids") else nil
+	if eggsModule ~= nil and eggsModule:IsA("ModuleScript") then
+		local okEggs, eggs = pcall(require, eggsModule :: ModuleScript)
+		local okHybrids, hybrids = false, nil
+		if hybridsModule ~= nil and hybridsModule:IsA("ModuleScript") then
+			okHybrids, hybrids = pcall(require, hybridsModule :: ModuleScript)
+		end
+		if okEggs and type(eggs) == "table" and type((eggs :: any).statBonusOf) == "function" then
+			bonusModules = { Eggs = eggs, Hybrids = if okHybrids then hybrids else nil }
+		end
+	end
+	return bonusModules
+end
+
+--- Faktor (Bonus^(1/3)) einer normalen Art aus ihrem Heim-Ei; 1 bei Fehlern oder Arten ohne Ei.
+local function eggFactorOf(eggs: any, dinoId: string): number
+	local ok, bonus = pcall(eggs.statBonusOf, dinoId)
+	if ok and type(bonus) == "number" and bonus == bonus and bonus > 0 and bonus < 1000 then
+		return bonus ^ (1 / 3)
+	end
+	return 1
+end
+
 function Data.getStageStatFactor(id: string): number
 	if type(id) ~= "string" then
 		return 1
@@ -66,39 +104,28 @@ function Data.getStageStatFactor(id: string): number
 	if cached ~= nil then
 		return cached
 	end
-	if stageModules == nil then
-		stageModules = false
-		local shared = (script :: Instance).Parent
-		local configFolder = if shared then shared:FindFirstChild("Config") else nil
-		local worldsModule = if configFolder then configFolder:FindFirstChild("Worlds") else nil
-		local hybridsModule = if configFolder then configFolder:FindFirstChild("Hybrids") else nil
-		if worldsModule ~= nil and worldsModule:IsA("ModuleScript") then
-			local okWorlds, worlds = pcall(require, worldsModule :: ModuleScript)
-			local okHybrids, hybrids = false, nil
-			if hybridsModule ~= nil and hybridsModule:IsA("ModuleScript") then
-				okHybrids, hybrids = pcall(require, hybridsModule :: ModuleScript)
+	local modules = loadBonusModules()
+	local factor = 1
+	if modules then
+		if HybridStats[id] ~= nil then
+			-- Hybrid: höchster Faktor der Eltern (wie vorher die höchste Eltern-Etappe)
+			local hybrids = modules.Hybrids
+			if type(hybrids) == "table" and type(hybrids.get) == "function" then
+				local okDef, def = pcall(hybrids.get, id)
+				if okDef and type(def) == "table" and type(def.parents) == "table" then
+					for _, parentId in def.parents do
+						if type(parentId) == "string" then
+							factor = math.max(factor, eggFactorOf(modules.Eggs, parentId))
+						end
+					end
+				end
 			end
-			if okWorlds and type(worlds) == "table" and type((worlds :: any).getHomeStage) == "function" then
-				stageModules = { Worlds = worlds, Hybrids = if okHybrids then hybrids else nil }
-			end
+		elseif DinoStats[id] ~= nil then
+			factor = eggFactorOf(modules.Eggs, id)
 		end
 	end
-	local factor = 1
-	if stageModules then
-		local parents: { string }? = nil
-		local hybrids = stageModules.Hybrids
-		if HybridStats[id] ~= nil and type(hybrids) == "table" and type(hybrids.get) == "function" then
-			local okDef, def = pcall(hybrids.get, id)
-			if okDef and type(def) == "table" and type(def.parents) == "table" then
-				parents = def.parents
-			end
-		end
-		local okFactor, value = pcall(function()
-			return stageModules.Worlds.getStageStatFactor(stageModules.Worlds.getHomeStage(id, parents))
-		end)
-		if okFactor and type(value) == "number" and value == value and value > 0 and value < 10 then
-			factor = value
-		end
+	if factor ~= factor or factor <= 0 or factor >= 10 then
+		factor = 1
 	end
 	stageFactorCache[id] = factor
 	return factor

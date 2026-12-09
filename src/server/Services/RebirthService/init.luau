@@ -6,18 +6,16 @@
 	Konfig: src/shared/Config/Rebirth.luau (Preis, Faktor, Trophäen, Texte) und src/shared/Config/Worlds.luau
 	(Welten, Etappen und Glück-Schwellen). Doku: docs/systeme/Rebirth.md.
 
-	Welten und Etappen (mega fast-paced 08.12.2026: 4 Welten × 3 Etappen):
-	- Welten-Glück = dauerhaftes Glück aus Luck.compute (`permanent`: (Basis + Siege + Züge + Begleiter) × Rebirth-
-	  Faktor, ohne Serie/Gamepass/Trank/Event; Worlds.countTemporaryBoosts).
-	- Schwellen skalieren mit dem Rebirth (Worlds.getThreshold(id, rebirths)).
-	- Geprüft wird beim Laden (bestehende Spielstände bekommen sofort alle erreichten Etappen, Grund "migration"),
-	  bei Data.ProfileChanged ("battle", "rebirth" = Züge, "companions", "dinos") und alle
-	  Worlds.checkIntervalSeconds.
-	- Freischalten über Data.unlockWorlds (unteilbar). DrawService lässt nur offene Etappen zu.
+	Zeitalter (Eier statt Packs 09.12.2026, ersetzt Welten und Etappen mit Glücks-Schwellen):
+	- Ein Zeitalter öffnet sich über Trainer und Boss (AgeService, profile.ageProgress, docs/systeme/Trainer.md),
+	  NICHT mehr über Glück. checkWorlds schaltet nichts mehr frei, es setzt nur die Attribute neu.
+	- Nach einem Rebirth ruft der Dienst AgeService.resetRun (Attribute neu, Teleport nach Trias). ageProgress
+	  leert Data.rebirth im selben unteilbaren Schritt.
+	- WorldsUnlocked (Attribut) = offene Zeitalter ("Trias,Jura"), WorldLuck = dauerhaftes Glück (nur Anzeige).
 
 	Rebirth (RebirthService.rebirth):
-	- Bedingungen: Rebirth.requiredWorld offen (Eiszeit III), Glück-Deckel erreicht (Siege und Züge,
-	  Luck.isCapReached), Preis bezahlbar.
+	- Bedingungen: Glück-Deckel erreicht (Siege und Züge, Luck.isCapReached), Preis bezahlbar. Eier statt Packs
+	  09.12.2026: KEIN Zeitalter nötig (Rebirth.requiredWorld = ""); ist es gesetzt, zählt Eggs.isAgeOpen.
 	- Abgelehnt während Kampf, Handel (auch vorbereitet) und Ziehung/Auto Open (klare Meldung).
 	- mega fast-paced 08.12.2026: EIN Druck. Remote Request führt sofort aus (kein Halten, kein zweiter Dialog,
 	  kein Token mehr). Schutz gegen Doppelklick/Spam: Rate-Limit 1/s, Sperre pro Spieler (busy), Mindestabstand
@@ -25,7 +23,7 @@
 	- Ausführung OHNE Warten: alle Prüfungen und Data.rebirth (ein unteilbarer ProfileOps-Schritt) laufen im selben
 	  Thread-Abschnitt. Scheitert etwas, ist nichts geändert. Danach sofort speichern (Data.saveNow im eigenen Thread).
 	- Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): ALLE Dinos und Hybride bleiben (Team, Pets, Park, Favoriten);
-	  nur ihr Level fällt auf 1 (XP 0). Münzen auf 0, Fossilien minus Preis, Zonen zurück auf Trias I. Das
+	  nur ihr Level fällt auf 1 (XP 0). Münzen auf 0, Fossilien minus Preis, Trainer/Bosse zurück (Trias). Das
 	  erspielte Glück beginnt mit dem Start-Glück (Luck.startLuckFor, Rebirth.luckBonus). Pet-, Team- und
 	  Inventar-Anzeigen rechnen über Data.ProfileChanged ("dinos", "companions", "team") neu.
 	- Briefkasten (profile.mailbox) bleibt. Keine Rückgabe von Gratis-Dinos mehr (sie sind ja noch da).
@@ -38,10 +36,10 @@
 	  RebirthService.canRebirth(player): (boolean, string?)         Code aus Rebirth.messages
 	  RebirthService.rebirth(player): (boolean, string?, { ... }?)  ohne Bestätigung (nur Server, z. B. Admin/Test)
 	  RebirthService.getState(player): { ... }?                     wie Remote Rebirth.State
-	  RebirthService.isPortalUnlocked(player, portalId): boolean
-	  RebirthService.getUnlockedPortals(player): { string }
-	  RebirthService.getWorldLuck(player): number
-	  RebirthService.checkWorlds(player)                            sofort prüfen (z. B. nach einem Sieg)
+	  RebirthService.isPortalUnlocked(player, portalId): boolean    Zeitalter offen (profile.ageProgress)
+	  RebirthService.getUnlockedPortals(player): { string }         offene Zeitalter
+	  RebirthService.getWorldLuck(player): number                   dauerhaftes Glück (nur Anzeige)
+	  RebirthService.checkWorlds(player)                            veraltet: Attribute und Zustand neu
 	  RebirthService.fillLuck(player): (boolean, string?)           Welle E: Glück bis zum Deckel (Kauf-Grant)
 	  RebirthService.canFill(player): (boolean, string?)            Welle E: ob Überspringen etwas bringt
 
@@ -55,9 +53,10 @@
 	- Wirkungen liest jeder Dienst selbst über Traits.forProfile(profile) (ProfileChanged "traits" nach der Wahl).
 
 	Remotes (System "Rebirth", über Shared.Net): State (S->C), GetState (Func), Request (Func, mega fast-paced
-	08.12.2026; ersetzt Prepare/Confirm), Done (S->C), WorldUnlocked (S->C), ChooseTrait (Func, Welle D),
+	08.12.2026; ersetzt Prepare/Confirm), Done (S->C), WorldUnlocked (S->C, seit 09.12.2026 nicht mehr gesendet),
+	ChooseTrait (Func, Welle D),
 	Skip (Func, Welle E: Robux-Kauf "Überspringen" starten), RerollTraits (Func, Welle E: Neu würfeln).
-	Spieler-Attribute: Rebirths, RebirthFactor, WorldsUnlocked (Etappen-IDs), WorldLuck, RebirthReady (Bedingungen
+	Spieler-Attribute: Rebirths, RebirthFactor, WorldsUnlocked (Zeitalter-IDs), WorldLuck, RebirthReady (Bedingungen
 	erfüllt, für den leuchtenden HUD-Knopf "Rebirth bereit!").
 ]]
 
@@ -734,22 +733,23 @@ local function buildState(player: Player): { [string]: any }?
 		else Worlds.texts.allOpen
 
 	local required = Rebirth.requiredWorld
-	local requiredThreshold = if type(required) == "string" and required ~= ""
-		then Worlds.getThreshold(required, e.count)
-		else 0
-	local worldProgress = if e.worldOk or requiredThreshold <= 0 then 1 else math.clamp(worldLuck / requiredThreshold, 0, 1)
+	-- Eier statt Packs 09.12.2026: keine Glücks-Schwelle mehr, ein Zeitalter ist offen oder nicht.
+	local worldProgress = if e.worldOk then 1 else 0
 	local priceProgress = if e.price <= 0 then 1 else math.clamp(e.currency / e.price, 0, 1)
 
-	local conditions = {
-		{
+	-- Eier statt Packs 09.12.2026: Zeitalter-Bedingung nur, wenn Rebirth.requiredWorld gesetzt ist (Standard "":
+	-- Rebirth in jedem Zeitalter). Offen heisst dann: Boss davor besiegt (keine Glücks-Schwelle mehr).
+	local conditions: { any } = {}
+	if type(required) == "string" and required ~= "" then
+		table.insert(conditions, {
 			id = "world",
 			label = Rebirth.texts.conditionWorld,
 			met = e.worldOk,
 			progress = worldProgress,
-			text = if e.worldOk
-				then "Offen"
-				else `{Luck.formatInteger(worldLuck)} / {Luck.formatInteger(requiredThreshold)} Glück`,
-		},
+			text = if e.worldOk then "Offen" else Worlds.texts.lockedShort,
+		})
+	end
+	for _, condition in {
 		{
 			id = "cap",
 			label = Rebirth.texts.conditionCap,
@@ -764,7 +764,9 @@ local function buildState(player: Player): { [string]: any }?
 			progress = priceProgress,
 			text = `{Luck.formatInteger(e.currency)} / {Luck.formatInteger(e.price)} {currencyName}`,
 		},
-	}
+	} do
+		table.insert(conditions, condition)
+	end
 
 	local nextFactorText = Luck.formatMultiplier(nextFactor)
 	local nextCapText = Luck.formatInteger(nextCap)
@@ -972,88 +974,19 @@ end
 -- Welten freischalten
 ---------------------------------------------------------------------------
 
---- Prüft, ob neue Etappen erreicht sind, und schaltet sie frei. reason: "luck" | "migration".
---- mega fast-paced 08.12.2026: Schwellen mit der Rebirth-Zahl; Meldung "Neue Welt offen!" für Etappe I,
---- "Neue Etappe offen!" für II und III.
-local function checkWorlds(player: Player, reason: string)
-	if not Worlds.enabled then
-		return
-	end
+--[[
+	Eier statt Packs 09.12.2026: VERALTET. Zeitalter öffnen sich nicht mehr über Glück, sondern über Trainer und
+	Bosse (AgeService, profile.ageProgress). Bleibt als Hülle für bestehende Aufrufe ("luck" | "migration"):
+	setzt nur die Rebirth-Attribute (WorldsUnlocked = offene Zeitalter, WorldLuck) neu und schaltet nichts frei.
+	Das Remote WorldUnlocked bleibt angelegt, wird aber nicht mehr gesendet (Meldungen schickt AgeService über
+	Age.State, Feld won).
+]]
+local function checkWorlds(player: Player, _reason: string)
 	local profile = Data.getProfile(player)
-	if profile == nil then
-		return
-	end
-	local worldLuck = computeWorldLuck(player, profile)
-	-- nach einer möglichen Wartezeit (countTemporaryBoosts) neu lesen
-	profile = Data.getProfile(player)
 	if profile == nil or player.Parent ~= Players then
 		return
 	end
-	local current = Worlds.unlockedInProfile(profile)
-	local rebirths = countOf(profile)
-	local newIds: { string } = {}
-	for _, id in Worlds.reachedBy(worldLuck, rebirths) do
-		if not Worlds.isUnlocked(current, id) then
-			table.insert(newIds, id)
-		end
-	end
-	if #newIds == 0 then
-		return
-	end
-	local ok, err = Data.unlockWorlds(player, newIds)
-	if not ok then
-		if err ~= nil then
-			warn(`[RebirthService] Welten für {player.Name} nicht freigeschaltet: {err}`)
-		end
-		return
-	end
-	local unlockedNow = Worlds.unlockedInProfile(Data.getProfile(player) or profile)
-	setAttributes(player, Data.getProfile(player) or profile, worldLuck)
-	if remotes.WorldUnlocked == nil then
-		return
-	end
-
-	local function payloadFor(id: string, title: string, body: string): { [string]: any }
-		local threshold = Worlds.getThreshold(id, rebirths)
-		local def = Worlds.getStage(id)
-		local worldId = Worlds.worldOf(id)
-		return {
-			-- portalId = Welt (Lobby-Portal), stageId = Etappe (mega fast-paced 08.12.2026)
-			portalId = worldId,
-			stageId = id,
-			stage = if def then def.stage else 1,
-			name = stageLabel(id),
-			worldName = portalName(worldId),
-			threshold = threshold,
-			thresholdText = Luck.formatInteger(threshold),
-			reason = reason,
-			title = title,
-			body = body,
-			unlocked = unlockedNow,
-		}
-	end
-
-	if reason == "migration" then
-		-- Bestehender Spielstand: EIN Hinweis mit allen offenen Etappen.
-		local names: { string } = {}
-		for _, id in unlockedNow do
-			table.insert(names, stageLabel(id))
-		end
-		local body = Worlds.fill(Worlds.texts.migratedBody, { list = table.concat(names, ", ") })
-		remotes.WorldUnlocked:FireClient(player, payloadFor(newIds[#newIds], Worlds.texts.unlockedTitle, body))
-	else
-		for _, id in newIds do
-			local def = Worlds.getStage(id)
-			if def == nil or def.stage == 1 then
-				local body = Worlds.fill(Worlds.texts.unlockedBody, { portal = portalName(Worlds.worldOf(id)) })
-				remotes.WorldUnlocked:FireClient(player, payloadFor(id, Worlds.texts.unlockedTitle, body))
-			else
-				local body = Worlds.fill(Worlds.texts.stageUnlockedBody, { stage = stageLabel(id) })
-				remotes.WorldUnlocked:FireClient(player, payloadFor(id, Worlds.texts.stageUnlockedTitle, body))
-			end
-		end
-	end
-	print(`[RebirthService] {player.Name}: Etappe(n) offen {table.concat(newIds, ", ")} ({reason}, Welten-Glück {math.floor(worldLuck)})`)
+	setAttributes(player, profile, computeWorldLuck(player, profile))
 end
 
 function RebirthService.checkWorlds(player: Player)
@@ -1151,12 +1084,13 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		local count = countOf(profile)
 		local newCount = count + 1
 		local trophyId, _ = Rebirth.trophyFor(newCount)
-		local required = Rebirth.requiredWorld
 		-- Shop-Ausbau 08.12.2026: echter Preis (Rabatt-Gamepass oder Rebirth-Skip), im selben Schritt verbraucht
 		local e = evaluate(profile, player)
-		local requiredStage = if Worlds.enabled and type(required) == "string" and required ~= ""
-			then Worlds.toStage(required)
-			else nil
+		-- Eier statt Packs 09.12.2026: Ob ein verlangtes Zeitalter (Rebirth.requiredWorld) offen ist, prüft
+		-- rejectReason/evaluate (e.worldOk über profile.ageProgress) direkt davor im selben Abschnitt ohne Warten.
+		-- profile.worlds.unlocked ist veraltet und wird nicht mehr nachgeführt, darum hier KEINE
+		-- Welten-Bedingung an ProfileOps.rebirth.
+		local requiredStage: string? = nil
 		local spec = {
 			expectedCount = count,
 			price = e.price,
@@ -1167,7 +1101,7 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 			luckPerWin = Luck.luckPerWin,
 			luckPerDraw = Luck.luckPerDraw,
 			requiredWorld = requiredStage,
-			startWorld = Worlds.startStage,
+			startWorld = Worlds.startStage, -- "Trias" (veraltetes Feld worlds.unlocked)
 			maxCount = Rebirth.maxCount,
 			trophyId = trophyId,
 			statKey = Rebirth.statKey,
@@ -1248,15 +1182,18 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 	if remotes.Done and player.Parent == Players then
 		remotes.Done:FireClient(player, donePayload)
 	end
+	-- Eier statt Packs 09.12.2026: Durchgang neu (Data.rebirth hat ageProgress im selben Schritt geleert):
+	-- Attribute UnlockedEggs/AgeProgress/NextAgeOpen neu und Teleport nach Trias (nur wenn die Karte läuft).
+	callService("AgeService", "resetRun", nil, player)
 	-- Glück und Zieh-Zustand neu an den Client (DrawService hört auch auf ProfileChanged "battle").
 	callService("DrawService", "refreshPlayer", nil, player)
 	task.spawn(sendState, player, true)
 	-- Welle E 08.12.2026: kein automatisches Abholen des Briefkastens mehr (es kommen keine Gratis-Dinos zurück).
-	-- Start-Glück öffnet sofort die ersten Etappen (z. B. Trias II): gleich prüfen, nicht erst beim nächsten Sieg.
+	-- Eier statt Packs 09.12.2026: Glück öffnet keine Zeitalter mehr; nur die Attribute nachführen.
 	task.defer(function()
 		local okWorlds, errWorlds = pcall(checkWorlds, player, "luck")
 		if not okWorlds then
-			warn(`[RebirthService] Etappen nach Rebirth {player.Name}: {errWorlds}`)
+			warn(`[RebirthService] Attribute nach Rebirth {player.Name}: {errWorlds}`)
 		end
 		sendState(player, false)
 	end)

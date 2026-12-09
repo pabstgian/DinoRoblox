@@ -9,10 +9,11 @@
 
 local Settings = {}
 
---- Zonen-Name der Lobby (Agent 27): "Portal_" .. portalId.
+--- Veraltet (Eier statt Packs 09.12.2026): Zonen-Name der Lobby "Portal_" .. portalId. Der Controller meldet keine
+--- Portal-Zonen mehr an (kein Portal-Fenster); bleibt für alte Leser stehen.
 Settings.zonePrefix = "Portal_"
 
---- So lange wartet der Controller beim Start auf das Modul LobbyController (Sekunden). Fehlt es, bleibt
+--- Veraltet (09.12.2026, siehe zonePrefix). So lange wartete der Controller beim Start auf das Modul LobbyController (Sekunden). Fehlt es, bleibt
 --- das Fenster über DrawUIController.open(portalId) erreichbar (LobbyController ruft das ohne Anmeldung
 --- ohnehin als Ersatz-Aktion auf).
 Settings.lobbyControllerWaitSeconds = 10
