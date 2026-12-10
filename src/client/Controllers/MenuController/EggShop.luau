@@ -240,7 +240,7 @@ function EggShop.new(ctx, hooks)
 	end
 
 	local function currencyEmoji(currency: string?): string
-		return if currency == "Coins" then "🪙" else "🦴"
+		return if currency == "Coins" then "💰" else "🦴"
 	end
 
 	local function currencyName(currency: string?): string

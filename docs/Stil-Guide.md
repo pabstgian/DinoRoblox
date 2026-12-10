@@ -14,20 +14,20 @@ Kurzfassung für alle, die UI bauen. Die Werte stehen in `src/client/UIStyle/The
 
 | Zweck | Theme | Wert |
 |---|---|---|
-| Tafel | `colors.panelTop` / `panelBottom` | #2A2F5B → #1F2347 |
-| Feld (Suchfeld, Raster) | `colors.field` / `fieldStroke` | #161A36 / #3B4380 |
-| Kontur überall | `colors.outline` | #14141F |
-| Text / Nebentext | `colors.text` / `textDim` | Weiss / #B9C0E8 |
+| Tafel | `colors.panelTop` / `panelBottom` | #5B3A29 → #3E2619 (Erd-Braun) |
+| Feld (Suchfeld, Raster) | `colors.field` / `fieldStroke` | #2A1810 / #8C6242 |
+| Kontur überall | `colors.outline` | #1A110B |
+| Text / Nebentext | `colors.text` / `textDim` | Weiss / #F0D9B5 (Knochen-Beige) |
 | Roter Punkt | `colors.badge` | #FF2D55 |
 
 **Familien** (Farbe der Kopfleiste, siehe `Theme.menuFamily`):
 
 | Familie | Farbe | Menüs |
 |---|---|---|
-| `collect` | blau | Inventar, Index, Fuser |
-| `economy` | gelb-orange | Store, Spielzeit |
-| `social` | grün | Handel |
-| `progress` | rot | Rebirth, Traits, Kampf |
+| `collect` | Blatt-Grün | Inventar, Index, Fuser |
+| `economy` | Bernstein | Store, Spielzeit |
+| `social` | Lagune (türkis) | Handel |
+| `progress` | Lava (orange-rot) | Rebirth, Traits, Kampf |
 
 **Buttons** (`Theme.buttons`):
 

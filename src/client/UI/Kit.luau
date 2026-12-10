@@ -526,11 +526,58 @@ end
 
 --- Hover/Drücken-Federung für einen beliebigen Knopf (UIScale "PressScale"). Auf dem Handy nur Drücken
 --- (MouseEnter feuert dort beim Tippen und MouseLeave oft nicht).
+--- Glanz-Sweep (links -> rechts) wie im neuen UIStyle-Kit. Nur für Knöpfe mit sichtbarer Fläche.
+local function addSweep(button: GuiButton): (() -> ())?
+	local visible = button.BackgroundTransparency < 0.6
+		or (button:IsA("ImageButton") and button.Image ~= "" and button.ImageTransparency < 0.6)
+	if not visible then
+		return nil
+	end
+	local overlay = Instance.new("Frame")
+	overlay.Name = "Sweep"
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.BackgroundColor3 = Color3.new(1, 1, 1)
+	overlay.BorderSizePixel = 0
+	overlay.Active = false
+	overlay.ZIndex = button.ZIndex + 5
+	local corner = button:FindFirstChildOfClass("UICorner")
+	if corner then
+		corner:Clone().Parent = overlay
+	end
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 20
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.315, 1),
+		NumberSequenceKeypoint.new(0.34, 0.6),
+		NumberSequenceKeypoint.new(0.365, 1),
+		NumberSequenceKeypoint.new(0.4, 1),
+		NumberSequenceKeypoint.new(0.5, 0.25),
+		NumberSequenceKeypoint.new(0.6, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	gradient.Offset = Vector2.new(-1, 0)
+	gradient.Parent = overlay
+	overlay.Parent = button
+	local playing: Tween? = nil
+	return function()
+		if playing then
+			playing:Cancel()
+		end
+		gradient.Offset = Vector2.new(-1, 0)
+		playing = TweenService:Create(gradient, TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+			Offset = Vector2.new(1, 0),
+		})
+		playing:Play()
+	end
+end
+
 function Kit.bounce(button: GuiButton, hoverScale: number?, pressScale: number?)
 	if not Kit.Settings.buttonBounce or button:GetAttribute("KitBounce") == true then
 		return
 	end
 	button:SetAttribute("KitBounce", true)
+	local sweep = addSweep(button)
 	local scale = motionScale(button)
 	local hover = false
 	local down = false
@@ -551,6 +598,9 @@ function Kit.bounce(button: GuiButton, hoverScale: number?, pressScale: number?)
 	end
 	button.MouseEnter:Connect(function()
 		hover = true
+		if sweep and not touch and button:GetAttribute("Disabled") ~= true then
+			sweep()
+		end
 		go()
 	end)
 	button.MouseLeave:Connect(function()
@@ -560,6 +610,9 @@ function Kit.bounce(button: GuiButton, hoverScale: number?, pressScale: number?)
 	end)
 	button.MouseButton1Down:Connect(function()
 		down = true
+		if sweep and touch and button:GetAttribute("Disabled") ~= true then
+			sweep()
+		end
 		go()
 	end)
 	button.MouseButton1Up:Connect(function()
@@ -1974,6 +2027,60 @@ end
 --- icon (Icon-Name aus Config/UiIcons oder Emoji vor dem Titel), color (Farbe des Titel-Bands, Standard Theme.colors.header).
 --- Der Inhalt kommt in `win.content` (Frame unter der Titelleiste, mit Rand 12). `win.headerRight` ist ein Frame
 --- rechts in der Titelleiste für kleine Knöpfe.
+--- Blätter- und Wurzel-Ecken (UIStyle Theme.decor) HINTER dem Fenster. Das Fenster schneidet ab (ClipsDescendants),
+--- darum liegt die Deko in einem Geschwister-Rahmen mit gleicher Grösse, gleicher Grössen-Grenze und gleichem Pop.
+local DecorTheme = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Theme") :: ModuleScript) :: any
+local function addWindowDecor(dim: GuiObject, frame: Frame, pop: UIScale, maxW: number, maxH: number)
+	local d = DecorTheme.decor
+	if not d or not d.enabled then
+		return
+	end
+	local box: Frame = Kit.new("Frame", {
+		Name = "WindowDecor",
+		AnchorPoint = frame.AnchorPoint,
+		Position = frame.Position,
+		Size = frame.Size,
+		ZIndex = 0,
+		Active = false,
+	}, dim)
+	Kit.new("UISizeConstraint", { MaxSize = Vector2.new(maxW, maxH) }, box)
+	local scale: UIScale = Kit.new("UIScale", { Scale = pop.Scale }, box)
+	pop:GetPropertyChangedSignal("Scale"):Connect(function()
+		scale.Scale = pop.Scale
+	end)
+	frame:GetPropertyChangedSignal("Size"):Connect(function()
+		box.Size = frame.Size
+	end)
+	local k = d.corner
+	local images = {}
+	for _, spot in {
+		{ "DecorTL", d.topLeft, Vector2.new(k, k), UDim2.fromScale(0, 0) },
+		{ "DecorTR", d.topRight, Vector2.new(1 - k, k), UDim2.fromScale(1, 0) },
+		{ "DecorBL", d.bottomLeft, Vector2.new(k, 1 - k), UDim2.fromScale(0, 1) },
+		{ "DecorBR", d.bottomRight, Vector2.new(1 - k, 1 - k), UDim2.fromScale(1, 1) },
+	} do
+		table.insert(images, Kit.new("ImageLabel", {
+			Name = spot[1],
+			Image = spot[2],
+			ImageTransparency = d.transparency,
+			BackgroundTransparency = 1,
+			AnchorPoint = spot[3],
+			Position = spot[4],
+			ZIndex = 0,
+		}, box))
+	end
+	-- Grösse wie im neuen Kit: kürzere Seite * scale, begrenzt (in Fenster-Pixeln, ohne Pop)
+	local function resize()
+		local abs = box.AbsoluteSize / math.max(scale.Scale, 0.01)
+		local s = math.clamp(math.min(abs.X, abs.Y) * d.scale, d.minSize, d.maxSize)
+		for _, img in images do
+			img.Size = UDim2.fromOffset(s, s)
+		end
+	end
+	box:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+	resize()
+end
+
 function Kit.window(opts: { [string]: any }): WindowHandle
 	local layer = Kit.getLayer(opts.layer or "windows")
 	local maxW: number = opts.width or Theme.sizes.windowMaxWidth
@@ -2004,6 +2111,7 @@ function Kit.window(opts: { [string]: any }): WindowHandle
 	}, dim)
 	Kit.new("UISizeConstraint", { MaxSize = Vector2.new(maxW, maxH) }, frame)
 	local pop: UIScale = Kit.new("UIScale", { Scale = 1 }, frame)
+	addWindowDecor(dim, frame, pop, maxW, maxH)
 
 	-- Titel-Band: oben runde Ecken (wie das Fenster), unten gerade (Füllstück), darunter eine dunkle Linie.
 	local bandColor: Color3 = opts.color or Theme.colors.header

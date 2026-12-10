@@ -60,7 +60,10 @@ local LobbyController = {}
 -- Zonen
 ---------------------------------------------------------------------------
 
+--- Je Zonen-Name das Modell, das dem Spieler am nächsten steht. Die neue Map (MapNeu) hat jede Zone einmal
+--- pro Zeitalter; `zoneLists` hält alle, `refreshZones` wählt daraus das nächste (siehe unten).
 local zones: { [string]: Model } = {}
+local zoneLists: { [string]: { Model } } = {}
 
 local function registerZone(inst: Instance)
 	if not inst:IsA("Model") then
@@ -68,7 +71,17 @@ local function registerZone(inst: Instance)
 	end
 	local name = inst:GetAttribute("Zone")
 	if type(name) == "string" then
-		zones[name] = inst
+		local list = zoneLists[name]
+		if list == nil then
+			list = {}
+			zoneLists[name] = list
+		end
+		if table.find(list, inst) == nil then
+			table.insert(list, inst)
+		end
+		if zones[name] == nil then
+			zones[name] = inst
+		end
 	end
 	-- Welten-Sperre (nur Portale mit Attribut PortalId)
 	local ok, err = pcall(PortalLocks.add, inst)
@@ -79,8 +92,17 @@ end
 
 local function unregisterZone(inst: Instance)
 	local name = inst:GetAttribute("Zone")
-	if type(name) == "string" and zones[name] == inst then
-		zones[name] = nil
+	if type(name) == "string" then
+		local list = zoneLists[name]
+		if list then
+			local index = table.find(list, inst)
+			if index then
+				table.remove(list, index)
+			end
+		end
+		if zones[name] == inst then
+			zones[name] = if list then list[1] else nil
+		end
 	end
 	pcall(PortalLocks.remove, inst)
 end
@@ -369,12 +391,40 @@ local function getRoot(): BasePart?
 	return nil
 end
 
+--- Wählt je Zonen-Name das nächste Modell (mehrere Zeitalter haben dieselben Zonen-Namen).
+local function refreshZones()
+	local root = getRoot()
+	if not root then
+		return
+	end
+	for name, list in zoneLists do
+		if #list > 1 then
+			local best: Model? = nil
+			local bestDistance = math.huge
+			for _, model in list do
+				local anchor = if model.Parent then anchorOf(model) else nil
+				if anchor then
+					local distance = (anchor.Position - root.Position).Magnitude
+					if distance < bestDistance then
+						best = model
+						bestDistance = distance
+					end
+				end
+			end
+			if best then
+				zones[name] = best
+			end
+		end
+	end
+end
+
 local function updateNearest()
 	local root = getRoot()
 	if not root then
 		setNearZone(nil)
 		return
 	end
+	refreshZones()
 	local best: string? = nil
 	local bestDistance: number = Config.client.hintDistance
 	for name, model in zones do
@@ -433,6 +483,7 @@ local function updateGuide()
 		removeGuide()
 		return
 	end
+	refreshZones()
 	local model = zones[target]
 	local anchor = if model then anchorOf(model) else nil
 	local root = getRoot()

@@ -191,6 +191,62 @@ local pools: { [string]: { { string } } } = {
 	},
 }
 
+--- Mindestens so viele Dinos je Ei (Designer, 09.12.2026: "pro Ei 5 oder mehr"). Fehlende kommen aus den anderen
+--- normalen Eiern des eigenen Zeitalters: zuerst aus den Nachbar-Eiern (kleinster Abstand des Platzes, damit die
+--- Stärke ähnlich bleibt), bei Gleichstand das billigere Ei zuerst. Es wird nichts entfernt, das Spezial-Ei
+--- (Platz 7) gibt nichts ab und bekommt nichts. Heim-Ei und Stärke-Bonus einer Art bleiben wie vorher: sie
+--- kommen aus `basePools` (Stand vor dem Auffüllen).
+Eggs.minPoolSize = 5
+
+local basePools: { [string]: { { string } } } = {}
+for age, tiers in pools do
+	local copy: { { string } } = {}
+	for slot, pool in tiers do
+		copy[slot] = table.clone(pool)
+	end
+	basePools[age] = copy
+end
+
+local function topUpPools(tiers: { { string } }, base: { { string } })
+	for slot, pool in tiers do
+		if Eggs.kindsPerTier[slot] ~= "Special" then
+			local have: { [string]: boolean } = {}
+			for _, id in pool do
+				have[id] = true
+			end
+			local cands: { { id: string, distance: number, slot: number, order: number } } = {}
+			for otherSlot, otherPool in base do
+				if otherSlot ~= slot and Eggs.kindsPerTier[otherSlot] ~= "Special" then
+					for order, id in otherPool do
+						if not have[id] then
+							have[id] = true
+							table.insert(cands, { id = id, distance = math.abs(otherSlot - slot), slot = otherSlot, order = order })
+						end
+					end
+				end
+			end
+			table.sort(cands, function(a, b)
+				if a.distance ~= b.distance then
+					return a.distance < b.distance
+				end
+				if a.slot ~= b.slot then
+					return a.slot < b.slot
+				end
+				return a.order < b.order
+			end)
+			local k = 1
+			while #pool < Eggs.minPoolSize and k <= #cands do
+				table.insert(pool, cands[k].id)
+				k += 1
+			end
+		end
+	end
+end
+
+for age, tiers in pools do
+	topUpPools(tiers, basePools[age])
+end
+
 --- Geplante Seltenheit je Art (Quelle für Data/DinoStats.luau; Check: tools/sim/progression.py).
 --- Seltenheit = Platz im Ei. Uncommon zieht nie mehr. Secret nur im Spezial-Ei.
 Eggs.rarityPlan = {
@@ -306,7 +362,8 @@ for tier, age in Eggs.ageOrder do
 		}
 		table.insert(Eggs.list, info)
 		Eggs.byId[info.id] = info
-		for _, dinoId in info.pool do
+		-- Heim-Ei aus dem Stand vor dem Auffüllen (basePools), damit aufgefüllte Arten ihr Ei behalten
+		for _, dinoId in basePools[age][slot] do
 			if not isSpecial then
 				homeEgg[dinoId] = info.id
 			elseif homeEgg[dinoId] == nil and Eggs.rarityPlan[dinoId] == "Secret" then

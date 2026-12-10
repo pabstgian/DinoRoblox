@@ -22,8 +22,9 @@
 	Daten: Config/Eggs.luau (welche Arten in welchem Ei, Preis, Art), Seltenheit aus Data/DinoStats
 	(Data.getRarity, Ersatz Eggs.rarityPlan), Name aus Config/Dinos. Der Client zeigt nur an.
 
-	ZIEH-CHANCEN: Die Prozente bleiben vorerst leer ("?%", Wunsch des Nutzers). Die EINZIGE Stelle, die später die
-	echten Werte liefert, ist `EggPreviewController.chanceOf(eggId, dinoId)` weiter unten.
+	ZIEH-CHANCEN (seit 10.12.2026 sichtbar): Grundchance pro Dino aus derselben Formel, mit der der Server würfelt
+	(Config/Packs.eggOdds mit Glück 1, Pool Packs.defaultPool, ohne Traits), geteilt durch die Arten dieser
+	Seltenheit im Ei. Einzige Stelle: `EggPreviewController.chanceOf(eggId, dinoId)` weiter unten.
 
 	    EggPreviewController.show(eggId)   Vorschau zeigen (auch für Tests ohne Map)
 	    EggPreviewController.hide()
@@ -41,6 +42,7 @@ local ConfigFolder = Shared:WaitForChild("Config")
 local Eggs = require(ConfigFolder:WaitForChild("Eggs") :: ModuleScript)
 local Dinos = require(ConfigFolder:WaitForChild("Dinos") :: ModuleScript)
 local Data = require(Shared:WaitForChild("Data") :: ModuleScript)
+local Packs = require(ConfigFolder:WaitForChild("Packs") :: ModuleScript)
 
 local Client = script.Parent.Parent
 local UIStyle = Client:WaitForChild("UIStyle")
@@ -92,7 +94,7 @@ local SETTINGS = {
 	marginTopCompact = 2,
 	bottomReserve = 70,
 	bottomReserveCompact = 96,
-	--- Text im Chancen-Feld, solange chanceOf nil liefert (Wunsch des Nutzers: vorerst leer).
+	--- Text im Chancen-Feld, wenn chanceOf nil liefert (Ei oder Dino unbekannt).
 	chancePlaceholder = "?%",
 	--- Kurz warten, bevor die Tafel nach PromptHidden verschwindet (Wechsel zum Nachbar-Ei ohne Flackern).
 	hideDelay = 0.15,
@@ -108,11 +110,39 @@ local SETTINGS = {
 ---------------------------------------------------------------------------
 
 --- Zieh-Chance eines Dinos in einem Ei als Anteil (0..1) oder nil (= Platzhalter "?%").
---- VORERST LEER (Wunsch des Nutzers, 09.12.2026). Später hier die echten Werte liefern, z. B. vom Server
---- (Draw.GetOdds(eggId) -> EggView.odds[rarity].p geteilt durch die Arten dieser Seltenheit) oder aus einer
---- Config-Tabelle. Alle Anzeigen der Vorschau gehen nur über diese Funktion.
-function EggPreviewController.chanceOf(_eggId: string, _dinoId: string): number?
-	return nil
+--- Grundchance (Glück 1, ohne Traits): Packs.eggOdds -> Chance der Seltenheit, geteilt durch die Arten dieser
+--- Seltenheit im Pool des Eis. Je Ei einmal gerechnet. Alle Anzeigen der Vorschau gehen nur über diese Funktion.
+local chanceCache: { [string]: { [string]: number } } = {}
+function EggPreviewController.chanceOf(eggId: string, dinoId: string): number?
+	local cached = chanceCache[eggId]
+	if cached == nil then
+		local egg = Eggs.get(eggId)
+		if egg == nil then
+			return nil
+		end
+		local ok, result = pcall(function()
+			local pool = Packs.defaultPool(egg)
+			local odds = Packs.eggOdds(1, egg, pool, nil)
+			local perDino: { [string]: number } = {}
+			for rarityId, list in pool do
+				local count = #list
+				local p = odds[rarityId] or 0
+				if count > 0 then
+					for _, id in list do
+						perDino[id] = p / count
+					end
+				end
+			end
+			return perDino
+		end)
+		if not ok then
+			warn(`[EggPreview] Chancen für {eggId} nicht berechnet: {result}`)
+			return nil
+		end
+		cached = result
+		chanceCache[eggId] = result
+	end
+	return cached[dinoId]
 end
 
 --- Text im Chancen-Feld ("12,5%", "0,04%", sonst Platzhalter).
@@ -128,8 +158,12 @@ local function chanceText(p: number?): string
 		text = string.format("%.1f", percent)
 	elseif percent >= 0.01 then
 		text = string.format("%.2f", percent)
-	else
+	elseif percent >= 0.001 then
 		text = string.format("%.3f", percent)
+	elseif p > 0 then
+		return "1/" .. Theme.abbreviate(1 / p) -- sehr selten (Mythisch, Secret): "1/150M"
+	else
+		return "0%"
 	end
 	return (string.gsub(text, "%.", ",")) .. "%"
 end

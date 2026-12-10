@@ -8,7 +8,7 @@
 	    Gloss    heller Glanzstreifen oben (weiss, 45 %)
 	    Content  Icon links + Text (LuckiestGuy, weiss mit Kontur)
 	    Sweep    Lichtstreifen beim Drüberfahren / Antippen
-	Hover +4 %, Drücken 94 %, Feder beim Loslassen (Fx.interactive). Klick-Sound über Base.sound("click");
+	Hover +7 % (Pop), Drücken 94 %, Feder beim Loslassen (Fx.interactive). Klick-Sound über Base.sound("click");
 	Attribut AutoClickSound = false, damit der SoundController nicht doppelt spielt.
 ]]
 
@@ -177,6 +177,19 @@ function Button.candy(opts: { [string]: any }): Candy
 		corner = radius,
 	}, button)
 	local bodyGradient = Base.gradient(body, colors)
+	-- Noppen wie in der Referenz (Kachel aus Theme.studs, ohne Bild: keine)
+	if Theme.studs.enabled and Theme.studs.image ~= "" and opts.studs ~= false then
+		Base.new("ImageLabel", {
+			Name = "Studs",
+			Size = UDim2.fromScale(1, 1),
+			Image = Theme.studs.image,
+			ImageTransparency = Theme.studs.buttonTransparency,
+			ScaleType = Enum.ScaleType.Tile,
+			TileSize = UDim2.fromOffset(Theme.studs.tile, Theme.studs.tile),
+			ZIndex = z + 1,
+			corner = radius,
+		}, body)
+	end
 	local inset = Theme.candy.glossInset
 	local gloss: Frame = Base.new("Frame", {
 		Name = "Gloss",
@@ -201,8 +214,8 @@ function Button.candy(opts: { [string]: any }): Candy
 	}, body)
 	local textSize = opts.textSize or math.floor(math.min(Theme.textSize.button, (size.Y - lip) * 0.5))
 	if opts.icon then
-		local iconSize = math.floor((size.Y - lip) * 0.66)
-		Button.icon(opts.icon, iconSize, content, { LayoutOrder = 1, ZIndex = z + 3 })
+		local iconSize = math.floor((size.Y - lip) * (opts.iconScale or 0.66))
+		Button.icon(opts.icon, iconSize, content, { LayoutOrder = 1, ZIndex = z + 3, Rotation = opts.iconRotation or 0 })
 	end
 	local label: TextLabel = Base.text({
 		Name = "Label",
@@ -318,15 +331,18 @@ function Button.close(opts: { [string]: any }): Candy
 	})
 end
 
---- Runder HUD-Knopf mit grossem Icon, kleinem Text darunter und rotem Punkt. opts wie candy + label.
+--- HUD-Kachel (Referenz: eckig, Noppen, grosses schräges Icon), kleiner Text darunter, roter Punkt.
+--- opts wie candy + label. round = true gibt den alten runden Knopf.
 function Button.round(opts: { [string]: any }): Candy
 	local s = opts.size or Theme.sizes.hudSideButton
 	local handle = Button.candy({
 		name = opts.name or "RoundButton",
 		icon = opts.icon,
+		iconScale = opts.iconScale or 0.9,
+		iconRotation = opts.iconRotation or -8,
 		color = opts.color or "info",
 		size = Vector2.new(s, s),
-		round = true,
+		round = opts.round == true,
 		position = opts.position,
 		anchor = opts.anchor,
 		parent = opts.parent,

@@ -61,10 +61,10 @@ local function rewardTiles(result: any): { any }
 	-- Trainer-Bonus zuerst (beim Trainer-Kampf die Hauptbelohnung; es passen 5 Kacheln, am Handy 6)
 	local trainer = rewards.trainer
 	if type(trainer) == "table" and trainer.recorded == true then
-		add("🪙", tonumber(trainer.coins) or 0, KT.trainerBonus, TC.coins)
+		add("💰", tonumber(trainer.coins) or 0, KT.trainerBonus, TC.coins)
 		add("🦴", tonumber(trainer.fossils) or 0, KT.trainerBonus, TC.fossils)
 	end
-	add("🪙", tonumber(rewards.coins) or 0, T.rewardCoinsShort, TC.coins)
+	add("💰", tonumber(rewards.coins) or 0, T.rewardCoinsShort, TC.coins)
 	add("🦴", tonumber(rewards.currency) or 0, T.rewardCurrencyShort, TC.fossils)
 	add("⭐", tonumber(rewards.xpPerDino) or 0, T.rewardXpShort, TC.level)
 	add("🎟️", tonumber(rewards.seasonXp) or 0, T.rewardSeasonShort, TC.accent)
@@ -298,6 +298,10 @@ function Results:show(result: any)
 end
 
 function Results:hide()
+	local panel = self.panel
+	if panel ~= nil and panel.isOpen() then
+		panel.hide()
+	end
 	local overlay = self.overlay
 	if overlay ~= nil then
 		self.overlay = nil

@@ -52,7 +52,8 @@ local Map = {}
 ---------------------------------------------------------------------------
 
 --- Hauptschalter. false = MapService baut nichts, die alte Lobby (LobbyService) bleibt allein.
-Map.enabled = false
+--- true (seit 09.12.2026): LobbyService baut die alte Lobby nicht mehr, MapService baut live (mode "auto").
+Map.enabled = true
 
 --- "auto": Steht die alte Lobby (Workspace.<preview.oldLobbyFolder>), baut MapService eine Vorschau daneben
 --- (versetzt, Verträge stumm). Sonst baut er live mit aktiven Verträgen.

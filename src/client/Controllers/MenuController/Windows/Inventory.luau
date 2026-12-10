@@ -753,7 +753,7 @@ return function(ctx)
 					local count = tonumber(preview.count) or 0
 					local total = tonumber(preview.total) or 0
 					previewLabel.Text = if total > 0
-						then `{NewKit.integer(count)} Dinos  →  🪙 +{NewKit.integer(total)}`
+						then `{NewKit.integer(count)} Dinos  →  💰 +{NewKit.integer(total)}`
 						else `{NewKit.integer(count)} Dinos (nur Platz, keine Münzen)`
 					dialog.setYesEnabled(count == #uids)
 					if count ~= #uids then

@@ -3,7 +3,7 @@
 Stand 08.12.2026. Auftrag: `referenzen/Map-Lobby-Arena_Prompt.md`. Vorlage: `referenzen/Referenzen/13_Main-Lobby-Arena.png`.
 Der Ordner `referenzen/` ist lokal und gitignored.
 
-Die neue Map ist **ausgeschaltet** (`Map.enabled = false`). Die alte Lobby von `LobbyService` läuft unverändert weiter.
+Die neue Map ist seit 09.12.2026 **eingeschaltet** (`Map.enabled = true`, `mode = "auto"`). `LobbyService` baut die alte Lobby dann nicht mehr (`newMapReplacesLobby`), setzt aber weiter Grundlicht, Hinweise und Wegweiser. Zurück zur alten Lobby: `Map.enabled = false`. In Studio noch nicht geprüft.
 Stufe A liefert graue Klötze, Masse, Verträge und die Reise-Logik zwischen den Zeitaltern. Stufe B liefert Optik,
 Materialien, Deko und Licht.
 
@@ -312,7 +312,7 @@ LuckiestGuy und Arial Rounded statt FredokaOne.
   `LobbyFxController` pro Spieler aus (`NextAgeOpen`).
 - **Spiellogik auf 4 Zeitalter umstellen:** Liste in `docs/NEUBAU_ENTSCHEIDE.md`. Bis dahin ist das Portal gesperrt
   (kein Haken).
-- **Umschalten:** `LobbyService` baut weiter die alte Lobby. Für den Live-Betrieb muss er abgeschaltet werden.
+- **Umschalten:** erledigt am 09.12.2026. Bei `Map.enabled = true` überspringt `LobbyService` den Bau der alten Lobby. Der `LobbyController` wählt je Zonen-Name das nächste Modell (jedes Zeitalter hat dieselben Zonen). Die VIP-Lounge und die Zonen `Portal_*` und `Lexicon` gibt es in der neuen Map nicht.
 - **Kampf-Umzug:** `useForBattles` und der Kampf-Client folgen später (Abschnitt 7).
 - **Leistung:** 4 Kopien mit je rund 4400 bis 4500 Teilen sind dauernd geladen. StreamingEnabled bzw. den
   Streaming-Radius prüfen. Die Kopien liegen 4000 Studs auseinander.

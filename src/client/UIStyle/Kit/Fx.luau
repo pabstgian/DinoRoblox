@@ -104,13 +104,20 @@ end
 function Fx.sweepSequence(): NumberSequence
 	local a = Theme.anim
 	local w = a.sweepWidth / 2
-	return NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.5 - w, 1),
-		NumberSequenceKeypoint.new(0.5, a.sweepTransparency),
-		NumberSequenceKeypoint.new(0.5 + w, 1),
-		NumberSequenceKeypoint.new(1, 1),
-	})
+	local trail = a.sweepTrail or 1
+	local points = { NumberSequenceKeypoint.new(0, 1) }
+	if trail < 1 then
+		-- schmaler zweiter Streifen vor dem Hauptstreifen (wirkt wie Glas)
+		local c = 0.5 - w - 0.06
+		table.insert(points, NumberSequenceKeypoint.new(c - 0.025, 1))
+		table.insert(points, NumberSequenceKeypoint.new(c, trail))
+		table.insert(points, NumberSequenceKeypoint.new(c + 0.025, 1))
+	end
+	table.insert(points, NumberSequenceKeypoint.new(0.5 - w, 1))
+	table.insert(points, NumberSequenceKeypoint.new(0.5, a.sweepTransparency))
+	table.insert(points, NumberSequenceKeypoint.new(0.5 + w, 1))
+	table.insert(points, NumberSequenceKeypoint.new(1, 1))
+	return NumberSequence.new(points)
 end
 
 --- Legt einen Sweep-Overlay in `target` an (volle Grösse, gleiche Ecken). Rückgabe: play(duration?).
@@ -149,7 +156,7 @@ end
 -- Hover, Drücken, Feder
 ---------------------------------------------------------------------------
 
---- Macht `button` lebendig: Hover = Sweep + Wachsen (+4 %), Drücken = 94 %, Loslassen = Feder.
+--- Macht `button` lebendig: Hover = Sweep + Pop (+7 %, Back) + Icon kippt, Drücken = 94 %, Loslassen = Feder.
 --- `visual` = das Objekt, das wächst (Standard: button). `play` = Sweep-Funktion (oder nil).
 --- Auf dem Handy: Sweep beim Antippen. Attribut Disabled = true: keine Bewegung.
 function Fx.interactive(button: GuiButton, visual: GuiObject?, play: ((number?) -> ())?)
@@ -161,6 +168,20 @@ function Fx.interactive(button: GuiButton, visual: GuiObject?, play: ((number?) 
 	local scale = Base.uiScale(visual or button, "Motion")
 	local hover = false
 	local down = false
+	-- Icon (falls vorhanden) kippt und wächst beim Drüberfahren
+	local icon = (visual or button):FindFirstChild("Icon", true)
+	local iconBase = if icon and icon:IsA("GuiObject") then icon.Rotation else 0
+	local iconScale = if icon and icon:IsA("GuiObject") then Base.uiScale(icon, "HoverPop") else nil
+	local function iconTo(on: boolean)
+		if not iconScale or not icon then
+			return
+		end
+		local info = if on
+			then TweenInfo.new(a.hoverPopTime or a.hoverTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			else TweenInfo.new(a.hoverTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(iconScale, info, { Scale = if on then a.iconHoverScale or 1 else 1 }):Play()
+		TweenService:Create(icon, info, { Rotation = if on then iconBase + (a.iconHoverTilt or 0) else iconBase }):Play()
+	end
 	local function go(time: number, style: Enum.EasingStyle)
 		local target = 1
 		if button:GetAttribute("Disabled") == true then
@@ -177,14 +198,18 @@ function Fx.interactive(button: GuiButton, visual: GuiObject?, play: ((number?) 
 			return -- Handy: MouseEnter kommt beim Tippen, MouseLeave oft nie
 		end
 		hover = true
-		if play and button:GetAttribute("Disabled") ~= true then
-			play()
+		if button:GetAttribute("Disabled") ~= true then
+			if play then
+				play()
+			end
+			iconTo(true)
 		end
-		go(a.hoverTime, Enum.EasingStyle.Quad)
+		go(a.hoverPopTime or a.hoverTime, Enum.EasingStyle.Back)
 	end)
 	button.MouseLeave:Connect(function()
 		hover = false
 		down = false
+		iconTo(false)
 		go(a.hoverTime, Enum.EasingStyle.Quad)
 	end)
 	button.MouseButton1Down:Connect(function()
@@ -283,6 +308,17 @@ function Fx.open(frame: GuiObject, dim: GuiObject?)
 		setBlur(true, a.openTime)
 	end
 	Base.sound("open")
+end
+
+--- Ein offenes Modal ohne Fx.close verlassen (Fenster direkt versteckt oder zerstört). Zählt den Blur-Zähler
+--- zurück; sonst bliebe die Welt nach dem Kampf dauerhaft unscharf.
+function Fx.release()
+	if openModals > 0 then
+		openModals -= 1
+		if openModals == 0 then
+			setBlur(false, Theme.anim.closeTime)
+		end
+	end
 end
 
 --- Schliesst `frame` (schneller als Öffnen). `onDone` nach dem Ausblenden.

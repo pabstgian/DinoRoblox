@@ -1,6 +1,10 @@
 --!strict
 --[[
 	UIStyle/Theme.luau – Stil-System «Sonniges Urzeittal» (Neubau Phase 1, 08.12.2026).
+	Neuer Look 10.12.2026 nach den Referenzbildern in UiPictures/, Palette «Urwald & Bernstein» (vom Spieler
+	gewählt): dunkelgrüne Tafeln ohne Noppen, knallige Kacheln in Türkis, Königsblau, Violett, Bernstein und
+	Koralle (je Icon die Farbe mit dem besten Kontrast), Blätter-/Wurzel-Ecken an Fenstern (Theme.decor),
+	fast eckige Formen, dicke schwarze Kontur, Icons aus dem Free Icon Pack (Config/UiIcons).
 
 	Die EINZIGE Quelle für Farben, Schriften, Konturen, Ecken, Abstände, Animationszeiten, Zahlen-Abkürzung und
 	Geräte-Skalierung des neuen UI. Kein Fenster und kein Agent erfindet eigene Farben: fehlt ein Wert, hier
@@ -40,21 +44,21 @@ end
 ---------------------------------------------------------------------------
 Theme.colors = {
 	-- Kontur aller Rahmen und Texte
-	outline = hex("#14141F"),
-	-- Tafel: Verlauf oben -> unten
-	panelTop = hex("#2A2F5B"),
-	panelBottom = hex("#1F2347"),
-	-- Innenfelder, Slots, Suchfeld und ihre innere Kontur
-	field = hex("#161A36"),
-	fieldStroke = hex("#3B4380"),
+	outline = hex("#0D0E12"),
+	-- Tafel: Verlauf oben -> unten (Schiefer wie Referenz "Backpack"/"Index")
+	panelTop = hex("#24453A"),
+	panelBottom = hex("#132A21"),
+	-- Innenfelder, Slots, Suchfeld und ihre innere Kontur (dunkle Kacheln mit hellgrauem Rand)
+	field = hex("#0E1F18"),
+	fieldStroke = hex("#3F6B57"),
 	-- Text: immer weiss mit Kontur
 	text = hex("#FFFFFF"),
-	textDim = hex("#B9C0E8"), -- Nebentext (Platzhalter im Suchfeld, Hinweise)
-	textOnLight = hex("#14141F"), -- nur auf sehr hellen Flächen ohne Kontur (selten)
+	textDim = hex("#BFDCCD"), -- Nebentext (Platzhalter im Suchfeld, Hinweise)
+	textOnLight = hex("#0D0E12"), -- nur auf sehr hellen Flächen ohne Kontur (selten)
 	-- Abdunkeln hinter offenen Menüs
-	dim = hex("#0A0C1C"),
+	dim = hex("#050A07"),
 	-- Interaktions-Akzent (Map-Regel: Bernstein, auch für UI-Hinweise "hier passiert etwas")
-	accent = hex("#FFB627"),
+	accent = hex("#FFC531"),
 	-- Glanz und Lichter
 	white = hex("#FFFFFF"),
 	-- Abzeichen: roter Punkt mit Zahl
@@ -70,10 +74,10 @@ Theme.colors = {
 	luck = hex("#7CF25A"),
 	-- Währungen
 	coins = hex("#FFD23F"),
-	fossils = hex("#E8D8B0"),
+	fossils = hex("#DDF3F7"),
 	robux = hex("#FFFFFF"),
 	-- Nicht gefundene Dinos (Index): Silhouette und Strahlen dahinter
-	silhouette = hex("#0C0D18"),
+	silhouette = hex("#0D0E12"),
 	rays = hex("#FFFFFF"),
 }
 
@@ -81,42 +85,50 @@ Theme.colors = {
 -- Kopfleisten-Familien (je Menüart eine Farbe)
 ---------------------------------------------------------------------------
 Theme.families = {
-	collect = pair("#4FC3FF", "#1E7BFF"), -- Sammeln: Inventar, Index, Fuser
-	economy = pair("#FFC531", "#FF8A00"), -- Wirtschaft: Store, Belohnungen
-	social = pair("#8CF03C", "#2FB52F"), -- Sozial: Handel
-	progress = pair("#FF5C7A", "#E0123C"), -- Fortschritt: Rebirth, Traits, Kampf
+	-- Palette «Urwald & Bernstein» (10.12.2026). Namen bleiben, damit bestehende Aufrufe weiter passen.
+	collect = pair("#7D97FF", "#3A4FE0"), -- Königsblau: Rebirth (rot-weisse Icons gut sichtbar)
+	economy = pair("#6EEBF0", "#1597A8"), -- Türkis: Store, Spielzeit-Belohnung
+	social = pair("#B98AFF", "#6B2FD6"), -- Violett: Handel, Team (orange/grüne Icons gut sichtbar)
+	progress = pair("#FF8273", "#E0363A"), -- Koralle: Kampf, Optionen
+	blue = pair("#7D97FF", "#3A4FE0"), -- Königsblau (wie collect)
+	purple = pair("#B98AFF", "#6B2FD6"), -- Violett: Fuser, Traits
+	green = pair("#9BE15A", "#3E9E25"), -- Blattgrün: Bestätigen-Nähe, Glück
+	amber = pair("#FFD24A", "#FF940E"), -- Bernstein: Index (blaues Buch gut sichtbar), Fortschritt
+	yellow = pair("#FFEC5C", "#F2B705"), -- Sonnengelb: Inventar (blauer Rucksack gut sichtbar)
 }
 
 --- Welche Familie hat welches Menü (Phase 2 hält sich daran).
 Theme.menuFamily = {
-	Inventory = "collect",
-	Index = "collect",
-	Fuser = "collect",
+	Inventory = "yellow", -- blauer Rucksack braucht Kontrast
+	Team = "social",
+	Index = "amber",
+	Fuser = "purple",
 	Store = "economy",
 	Playtime = "economy",
 	Trade = "social",
-	Rebirth = "progress",
-	Traits = "progress",
+	Rebirth = "collect",
+	Traits = "purple",
 	Battle = "progress",
+	Settings = "progress",
 }
 
 ---------------------------------------------------------------------------
 -- Button-Farben (Bonbon-Knöpfe)
 ---------------------------------------------------------------------------
 Theme.buttons = {
-	confirm = pair("#8CF03C", "#2FB52F"), -- Bestätigen, Kaufen, Abholen
-	deny = pair("#FF5C7A", "#E0123C"), -- Ablehnen, Schliessen, Verkaufen, Gesperrt
-	robux = pair("#C77DFF", "#7B2FF7"), -- mit Robux: Skip, Reroll, Kaufen
-	info = pair("#4FC3FF", "#1E7BFF"), -- Info, Zusatz (Mehr Platz)
-	inactive = pair("#B9BEC9", "#7D8494"), -- inaktiv, Timer läuft
-	amber = pair("#FFC531", "#FF8A00"), -- "Abgeholt" (Spielzeit), Hinweis-Knöpfe
+	confirm = pair("#D4FF3D", "#55CC12"), -- Limette (Referenz "Accept", "Claim"): Bestätigen, Kaufen, Abholen
+	deny = pair("#FF8273", "#E0363A"), -- Pink-Rot (Referenz "Decline", "Sell", X): Ablehnen, Schliessen
+	robux = pair("#B98AFF", "#6B2FD6"), -- Lila (Referenz "Skip"): alles mit Robux
+	info = pair("#7D97FF", "#3A4FE0"), -- Blau (Referenz "Extra Space"): Info, Zusatz
+	inactive = pair("#C3C6D0", "#7C8192"), -- Grau (Referenz Timer "23:59:59"): inaktiv, Timer läuft
+	amber = pair("#FFD24A", "#FF940E"), -- Orange-Gelb (Referenz "Claimed"): Abgeholt, Hinweise
 }
 
 --- Bonbon-Aufbau: Lippe = untere Farbe mal lipFactor; Glanzstreifen oben.
 Theme.candy = {
-	lipHeight = 5, -- dunkle Unterkante ("Lippe") in virtuellen Pixeln
+	lipHeight = 4, -- dunkle Unterkante ("Lippe") in virtuellen Pixeln
 	lipFactor = 0.62, -- Lippe = untere Verlaufsfarbe * Faktor
-	glossTransparency = 0.55, -- Glanzstreifen oben (weiss), Deckkraft 45 %
+	glossTransparency = 0.82, -- Glanzstreifen oben (weiss), dezent wie Referenz
 	glossHeight = 0.42, -- Anteil der Knopfhöhe
 	glossInset = 5, -- Abstand des Glanzstreifens vom Rand
 	iconGap = 6, -- Abstand Icon -> Text
@@ -206,7 +218,7 @@ Theme.variants = {
 -- Schriften
 ---------------------------------------------------------------------------
 Theme.fonts = {
-	title = Enum.Font.LuckiestGuy, -- Titel, Knopf-Beschriftung
+	title = Enum.Font.FredokaOne, -- Titel, Knopf-Beschriftung (Referenz: runde, fette Schrift)
 	text = Enum.Font.FredokaOne, -- Text
 	number = Enum.Font.FredokaOne, -- Zahlen
 }
@@ -221,7 +233,7 @@ Theme.textSize = {
 	huge = 48,
 }
 
---- Text-Kontur: Dicke je Schriftgrösse = clamp(size * factor, min, max). Immer #14141F.
+--- Text-Kontur: Dicke je Schriftgrösse = clamp(size * factor, min, max). Immer colors.outline.
 Theme.textStroke = {
 	factor = 0.12,
 	min = 1.5,
@@ -235,16 +247,16 @@ Theme.stroke = {
 	panel = 4, -- Tafeln
 	button = 3, -- Buttons
 	card = 3, -- Karten, Slots
-	field = 2, -- innere Kontur von Feldern (#3B4380)
+	field = 2, -- innere Kontur von Feldern (colors.fieldStroke)
 	badge = 2, -- roter Punkt
 }
 
 Theme.corner = {
-	panel = 18,
-	header = 14,
-	button = 12,
-	card = 12,
-	field = 10,
+	panel = 8,
+	header = 6,
+	button = 6,
+	card = 6,
+	field = 6,
 	badge = 999,
 	round = 999,
 }
@@ -258,14 +270,14 @@ Theme.spacing = {
 }
 
 Theme.sizes = {
-	headerHeight = 62, -- Kopfleiste der Tafel
+	headerHeight = 60, -- Kopfleiste der Tafel
 	headerHeightCompact = 50,
 	headerIcon = 84, -- grosses schräges Icon (ragt über den Rand)
 	headerIconCompact = 64,
 	headerIconTilt = -12, -- Grad
 	headerIconOverhang = 18, -- so weit ragt das Icon links und oben hinaus
-	closeButton = 46, -- roter X-Knopf (ragt über die Ecke)
-	closeOverhang = 10,
+	closeButton = 44, -- roter X-Knopf (Referenz: eckig, innen rechts in der Kopfleiste)
+	closeOverhang = -8, -- negativ = so weit innen (Referenz), positiv = ragt über die Ecke
 	buttonHeight = 52, -- Daumen: mindestens 44
 	buttonHeightSmall = 42,
 	footerOverhang = 0.55, -- Fuss-Knöpfe hängen zu diesem Anteil unter der Tafel
@@ -281,20 +293,38 @@ Theme.sizes = {
 	cardHeightCompact = 128,
 	cardGap = 10,
 	slot = 96,
-	hudSideButton = 66, -- runde Menü-Knöpfe links
+	hudSideButton = 66, -- Menü-Kacheln links (Referenz: eckige Kacheln 2 Spalten, Icon schräg)
 	hudSideButtonCompact = 54,
 	fightButtonWidth = 230,
 	fightButtonHeight = 74,
 }
 
---- Noppen-Muster der Tafeln (wie Klötzchen), etwa 8 % Deckkraft.
---- image: hochgeladene Kachel (weisse Noppe, 64×64). Leer = Ersatz aus Frames (gedeckelt, siehe Kit).
+--- Noppen-Muster der Tafeln, Knöpfe und Kacheln (Referenz: Raster kleiner Quadrate, hell und dunkel gemischt).
+--- image: Kachel 256×256 mit 8×8 Noppen, Weiss/Schwarz mit Alpha (tools/uiassets/prep.py). tile = Kachelgrösse.
+--- Blätter- und Wurzel-Ecken an Fenstern (Palette «Urwald & Bernstein», 10.12.2026). Bilder: tools/uiassets/decor.py
+--- (Blätter aus dem Free Icon Pack, Ranken/Wurzeln im gleichen Stil gezeichnet). Liegen HINTER der Tafel, damit
+--- nichts Bedienbares verdeckt wird; sichtbar ist der Teil ausserhalb der Kanten.
+Theme.decor = {
+	enabled = true,
+	topLeft = "rbxassetid://107704587551140",
+	topRight = "rbxassetid://139200977319964",
+	bottomLeft = "rbxassetid://88747573787761",
+	bottomRight = "rbxassetid://117123397900612",
+	corner = 0.322, -- Lage der Fensterecke im Bild (Anteil)
+	scale = 0.42, -- Bildgrösse = kürzere Fensterseite * scale ...
+	minSize = 150, -- ... aber mindestens / höchstens so viele virtuelle Pixel
+	maxSize = 270,
+	transparency = 0,
+}
+
 Theme.studs = {
-	image = "",
-	tile = 30, -- Abstand der Noppen
-	size = 14, -- Durchmesser einer Noppe
-	transparency = 0.92, -- 8 % Deckkraft
-	headerTransparency = 0.85, -- auf der Kopfleiste etwas deutlicher
+	enabled = false, -- Noppen-Muster aus (Wunsch 10.12.2026: kein Kachel-Stil); true = wieder an
+	image = "rbxassetid://90947853841147",
+	tile = 112, -- Kachel (8 Noppen) in virtuellen Pixeln, also 14 px je Noppe
+	size = 14, -- Durchmesser einer Noppe (nur Ersatz ohne Bild)
+	transparency = 0.62, -- Tafel-Körper: dezent
+	headerTransparency = 0.15, -- Kopfleiste: deutlich
+	buttonTransparency = 0.2, -- Knöpfe und HUD-Kacheln
 	fallbackMax = 360, -- höchstens so viele Ersatz-Noppen pro Tafel
 }
 
@@ -302,12 +332,16 @@ Theme.studs = {
 -- Bewegung und Gefühl
 ---------------------------------------------------------------------------
 Theme.anim = {
-	sweepTime = 0.35, -- Glanz-Sweep beim Drüberfahren
-	sweepWidth = 0.14, -- Breite des Lichtstreifens (Anteil)
+	sweepTime = 0.45, -- Glanz-Sweep beim Drüberfahren (links -> rechts)
+	sweepWidth = 0.2, -- Breite des Hauptstreifens (Anteil)
 	sweepAngle = 20, -- Schräge in Grad
-	sweepTransparency = 0.45, -- Lichtstreifen: 55 % Deckkraft in der Mitte
-	hoverScale = 1.04, -- +4 % beim Drüberfahren
-	hoverTime = 0.12,
+	sweepTransparency = 0.25, -- Hauptstreifen: 75 % Deckkraft in der Mitte
+	sweepTrail = 0.6, -- schmaler zweiter Streifen davor (Transparenz in der Mitte; 1 = aus)
+	hoverScale = 1.07, -- +7 % beim Drüberfahren (Pop mit Überschwingen)
+	hoverTime = 0.12, -- Zurück beim Verlassen
+	hoverPopTime = 0.22, -- Aufpoppen beim Drüberfahren (Back-Easing)
+	iconHoverTilt = 10, -- Icon kippt beim Drüberfahren um so viele Grad ...
+	iconHoverScale = 1.12, -- ... und wächst zusätzlich
 	pressScale = 0.94, -- Drücken: 94 %
 	pressTime = 0.07,
 	releaseTime = 0.28, -- Loslassen: Federeffekt (Back-Easing)

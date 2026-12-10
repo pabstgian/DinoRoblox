@@ -407,9 +407,36 @@ end
 -- Start
 ---------------------------------------------------------------------------
 
+--- true, wenn die neue Map (MapService, Config/Map.luau) die Lobby stellt. Dann baut dieser Dienst die alte
+--- Lobby nicht mehr: Spawn, Zonen und Tafeln kommen aus MapNeu. Hinweise, Wegweiser und Licht bleiben hier.
+local function newMapReplacesLobby(): boolean
+	local ok, map = pcall(function()
+		return require(Shared:WaitForChild("Config"):WaitForChild("Map") :: ModuleScript) :: any
+	end)
+	return ok and type(map) == "table" and map.enabled == true and map.mode ~= "preview"
+end
+
+--- Ersatz für buildLobby(), wenn die neue Map live ist: nur aufräumen und das Grundlicht setzen.
+--- Eine stehengebliebene alte Lobby muss weg, sonst baut MapService (mode "auto") nur eine Vorschau.
+local function prepareForNewMap()
+	local old = Workspace:FindFirstChild(Config.world.folderName)
+	if old then
+		old:Destroy()
+	end
+	removeTemplateParts()
+	step("Beleuchtung", function()
+		LightingSetup.apply(Config)
+	end)
+	print("[Lobby] Neue Map ist eingeschaltet (Config/Map.luau): alte Lobby wird nicht gebaut.")
+end
+
 function LobbyService:Init()
 	noticeRemote = Net.event("Lobby", "Notice")
-	buildLobby()
+	if newMapReplacesLobby() then
+		prepareForNewMap()
+	else
+		buildLobby()
+	end
 	-- Spieler, die schon vor dem Bau da waren
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)

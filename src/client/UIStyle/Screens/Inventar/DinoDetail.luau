@@ -170,7 +170,7 @@ function DinoDetail.new(ctx)
 			{ dino.fossilized, "🦴 Fossil", Theme.hex("#9C7A4A") },
 			{ info.kind == "Hybrid" or dino.isHybrid, "🧬 Hybrid", Theme.hex("#2E8FD8") },
 			{ dino.inTeam, "⚔️ Team", Theme.hex("#C8452F") },
-			{ dino.companion, "🪙 Pet", Theme.hex("#2FA52F") },
+			{ dino.companion, "💰 Pet", Theme.hex("#2FA52F") },
 			{ dino.inPark, "🌴 Park", Theme.hex("#2E9C6A") },
 			{ dino.inTrade, "🤝 Handel", Theme.hex("#C98A12") },
 			{ dino.locked, "🔒 Schutz", Theme.hex("#5A6075") },

@@ -28,3 +28,6 @@ referenzen/
 
 # Snapshot altes UI/Map (siehe git tag alt-ui-map)
 Alt/
+
+# Fremde Icon-/UI-Pakete und Referenz-Screenshots (Quelle fuer tools/uiassets): nicht ins oeffentliche Repo
+UiPictures/

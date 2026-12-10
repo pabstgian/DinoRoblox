@@ -90,7 +90,7 @@ return function(ctx)
 		name = "Team",
 		title = "Team",
 		icon = "team",
-		family = Theme.menuFamily.Inventory,
+		family = Theme.menuFamily.Team or Theme.menuFamily.Inventory,
 		size = SETTINGS.panelSize,
 		footer = {
 			{

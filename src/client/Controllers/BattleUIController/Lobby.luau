@@ -764,7 +764,7 @@ function Lobby:_trainerRow(list: Instance, age: string, step: number, canFight: 
 		local rewardText = ""
 		if reward ~= nil then
 			if (tonumber(reward.coins) or 0) > 0 then
-				rewardText ..= `🪙 {Kit.abbreviate(reward.coins)}  `
+				rewardText ..= `💰 {Kit.abbreviate(reward.coins)}  `
 			end
 			if (tonumber(reward.fossils) or 0) > 0 then
 				rewardText ..= `🦴 {Kit.abbreviate(reward.fossils)}`
