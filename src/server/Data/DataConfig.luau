@@ -101,6 +101,10 @@ local DataConfig = {
 	-- Auf echten Servern wird NIE ein Mock benutzt.
 	-----------------------------------------------------------------------
 	StudioMode = "auto",
+	--- 12.12.2026: Eigener Spielstand für Studio-Tests. Mit Studio-Zugriff auf API-Dienste speichert Studio echt,
+	--- aber unter "<Name><Suffix>" (z. B. DinoProfiles_v1_Studio): Test-Fortschritt bleibt zwischen Studio-Sitzungen
+	--- erhalten und berührt die Spielstände im Live-Spiel nie. "" = Studio benutzt dieselben Spielstände wie live.
+	StudioStoreSuffix = "_Studio",
 	--- Künstliche Verzögerung des Mocks in Sekunden (macht Wartezeiten wie beim echten Store sichtbar).
 	MockLatencySeconds = 0.05,
 	--- Anteil der Mock-Anfragen, die absichtlich fehlschlagen (0..1). Nur zum Testen der Fehlerpfade.

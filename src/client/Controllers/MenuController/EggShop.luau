@@ -26,6 +26,8 @@
 	Auto Open und Gamepässe: DrawUIController.getState() / setAutoOpen(on, eggId); Gamepass-Kauf über ctx.purchase.
 
 	    local eggs = EggShop.new(ctx, { isShown = fn() -> bool, rerender = fn(keepScroll) })
+	    eggs.openEgg(eggId?, age?) öffnet nur das Ei-Fenster (lädt Chancen frisch); ohne eggId das erste Ei des
+	                              Zeitalters. Seit 10.12.2026 der einzige Weg im Spiel: der Store hat keinen Eier-Reiter mehr.
 	    eggs.focus(args)          args aus Shop.open: { age?, egg? } (Ei-Prompt, DrawUIController.open)
 	    eggs.render(list, width)  Inhalt des Reiters in die Scroll-Liste bauen (width = Listenbreite)
 	    eggs.paint()              Knöpfe nach Kontostand / Auto Open neu setzen (ohne Neuaufbau)
@@ -98,6 +100,7 @@ function EggShop.new(ctx, hooks)
 	local tiles = {}
 	local dialog = nil -- offenes Ei-Fenster { eggId, sheet, refresh }
 	local reloadToken = 0
+	local afterLoad = {} -- Aufrufe, sobald Draw.GetPacks geantwortet hat (openEgg)
 
 	local function isShown(): boolean
 		return hooks.isShown() == true
@@ -321,6 +324,11 @@ function EggShop.new(ctx, hooks)
 			end
 			if isShown() then
 				hooks.rerender(true)
+			end
+			local waiting = afterLoad
+			afterLoad = {}
+			for _, fn in waiting do
+				task.spawn(fn)
 			end
 			if reloadQueued then
 				reloadQueued = false
@@ -639,7 +647,13 @@ function EggShop.new(ctx, hooks)
 		if unlocked then
 			entry.button.setText(priceShort(view))
 		else
-			entry.button.setText("🔒 " .. WorldLock.eggLockShort(view.id))
+			entry.button.setText("Locked")
+		end
+		-- Währungs-Icon nur zeigen, wenn das Ei offen ist (bei "Locked" ohne Icon)
+		local content = entry.button.label and entry.button.label.Parent
+		local icon = content and content:FindFirstChild("Icon")
+		if icon then
+			icon.Visible = unlocked
 		end
 		-- grün = leistbar; sonst grau (Klick öffnet trotzdem das Ei-Fenster)
 		entry.button.setColor(if affordable then "confirm" else "inactive")
@@ -915,6 +929,36 @@ function EggShop.new(ctx, hooks)
 	function handle.invalidate()
 		cache = nil
 		failed = false
+	end
+
+	--- Nur das Ei-Fenster öffnen (ohne Liste). eggId fehlt: erstes Ei von `age` bzw. vom aktuellen Zeitalter.
+	function handle.openEgg(eggId: string?, age: string?): boolean
+		local info = if type(eggId) == "string" then Eggs.get(eggId) else nil
+		if info == nil then
+			local wantedAge = if type(age) == "string" and Eggs.ageIndex(age) ~= nil then age else WorldLock.currentAge()
+			if Eggs.ageIndex(wantedAge) == nil then
+				wantedAge = Eggs.ageOrder[1]
+			end
+			info = Eggs.at(wantedAge, 1) or Eggs.forAge(wantedAge)[1]
+		end
+		if info == nil then
+			return false
+		end
+		selectedAge = info.age
+		local wanted = info.id
+		table.insert(afterLoad, function()
+			for _, view in eggsOfAge(info.age) do
+				if view.id == wanted then
+					openDialog(view)
+					return
+				end
+			end
+		end)
+		-- Chancen hängen am Glück: jedes Mal frisch holen
+		cache = nil
+		failed = false
+		load()
+		return true
 	end
 
 	function handle.render(list, width: number?)

@@ -388,6 +388,11 @@ Lobby.client = {
 	hintDistance = 26,
 	--- Sekunden zwischen zwei Abstandsprüfungen.
 	hintInterval = 0.2,
+	--- Zonen, die sich in der Nähe von selbst öffnen (ohne Taste): Radius zum Prompt-Anker in Studs, `enter` löst
+	--- einmal aus, erst nach `leave` wieder (10.12.2026: Kämpfen-Schild der Arena).
+	autoOpen = {
+		Battle = { enter = 12, leave = 20 },
+	} :: { [string]: { enter: number, leave: number } },
 	highlight = {
 		fillTransparency = 0.88,
 		fillPulse = 0.7,

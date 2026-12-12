@@ -19,6 +19,7 @@
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Net") :: ModuleScript) :: any
@@ -124,6 +125,78 @@ function Travel.start(d: Deps)
 		end
 	end
 
+	-- 12.12.2026 (Wunsch des Nutzers: in das Portal laufen statt "Reisen" drücken): gemeinsamer Weg für Prompt
+	-- und Hineinlaufen (Teil TravelTrigger, Tag AgeTravelTrigger). quiet = true: Hinweise höchstens alle 4 s.
+	local lastDenied: { [Player]: number } = {}
+	local function travelFrom(player: Player, model: Instance?, quiet: boolean)
+		local now = os.clock()
+		if now - (lastTravel[player] or 0) < cfg.agePortal.cooldownSeconds then
+			return
+		end
+		-- Ausgangs-Zeitalter = das des Portals (nicht das Attribut: der Spieler steht davor)
+		local fromAge = if model then model:GetAttribute("Age") else nil
+		if type(fromAge) ~= "string" then
+			return
+		end
+		local function deny(message: string, denied: boolean?)
+			if quiet and now - (lastDenied[player] or 0) < 4 then
+				return
+			end
+			lastDenied[player] = now
+			tell(player, message, denied)
+		end
+		if Teleport.isBusy(player) then
+			deny(cfg.text.ageBusy)
+			return
+		end
+		local ok, reason, target = Travel.canEnterNext(player, fromAge)
+		if not ok or not target then
+			deny(reason or "", true)
+			return
+		end
+		lastTravel[player] = now
+		if Travel.teleportToAge(player, target) then
+			local def = cfg.getAge(target)
+			tell(player, cfg.fill(cfg.text.ageWelcome, { age = if def then def.name else target }), false)
+		end
+	end
+
+	local function zoneOf(part: Instance): Instance?
+		local node = part.Parent
+		while node and node ~= workspace do
+			if type(node:GetAttribute("Age")) == "string" then
+				return node
+			end
+			node = node.Parent
+		end
+		return nil
+	end
+
+	local function hookTrigger(trigger: Instance)
+		if not trigger:IsA("BasePart") then
+			return
+		end
+		(trigger :: BasePart).Touched:Connect(function(hit: BasePart)
+			if hit.Name ~= "HumanoidRootPart" then
+				return
+			end
+			local character = hit.Parent
+			local player = if character then Players:GetPlayerFromCharacter(character) else nil
+			if not player then
+				return
+			end
+			local root = d.getRoot()
+			if not root or not trigger:IsDescendantOf(root) then
+				return
+			end
+			travelFrom(player, zoneOf(trigger), true)
+		end)
+	end
+	for _, trigger in CollectionService:GetTagged("AgeTravelTrigger") do
+		hookTrigger(trigger)
+	end
+	CollectionService:GetInstanceAddedSignal("AgeTravelTrigger"):Connect(hookTrigger)
+
 	local function onTriggered(prompt: ProximityPrompt, player: Player)
 		if prompt:GetAttribute("LobbyAction") ~= "AgeTravel" then
 			return
@@ -143,30 +216,7 @@ function Travel.start(d: Deps)
 		if not Net.rateLimit(player, "Map.Travel", 1) then
 			return
 		end
-		local now = os.clock()
-		if now - (lastTravel[player] or 0) < cfg.agePortal.cooldownSeconds then
-			return
-		end
-		-- Ausgangs-Zeitalter = das des Portals (nicht das Attribut: der Spieler steht davor)
-		local model = anchor.Parent
-		local fromAge = if model then model:GetAttribute("Age") else nil
-		if type(fromAge) ~= "string" then
-			return
-		end
-		if Teleport.isBusy(player) then
-			tell(player, cfg.text.ageBusy)
-			return
-		end
-		local ok, reason, target = Travel.canEnterNext(player, fromAge)
-		if not ok or not target then
-			tell(player, reason or "", true)
-			return
-		end
-		lastTravel[player] = now
-		if Travel.teleportToAge(player, target) then
-			local def = cfg.getAge(target)
-			tell(player, cfg.fill(cfg.text.ageWelcome, { age = if def then def.name else target }), false)
-		end
+		travelFrom(player, anchor.Parent, false)
 	end
 
 	local function onPlayer(player: Player)
@@ -181,6 +231,7 @@ function Travel.start(d: Deps)
 	Players.PlayerAdded:Connect(onPlayer)
 	Players.PlayerRemoving:Connect(function(player)
 		lastTravel[player] = nil
+		lastDenied[player] = nil
 	end)
 	ProximityPromptService.PromptTriggered:Connect(onTriggered)
 end

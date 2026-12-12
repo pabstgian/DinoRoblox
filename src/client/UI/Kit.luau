@@ -96,8 +96,8 @@ Kit.Settings = {
 	toastSeconds = 3.5,
 	--- Abstand der Meldungen vom oberen Rand (unter der HUD-Leiste mit Währung und Glück).
 	toastTop = 58,
-	--- Tooltips an/aus (Einstellungsfenster).
-	tooltips = true,
+	--- Tooltips an/aus. 12.12.2026: AUS, Hover zeigt keine Erklärung mehr (Knöpfe sind selbsterklärend).
+	tooltips = false,
 	--- Tooltip: Wartezeit am PC / langes Drücken auf dem Handy (Sekunden).
 	tooltipDelay = 0.35,
 	tooltipTouchHold = 0.4,
@@ -1810,7 +1810,7 @@ end
 --- STUDIO-TEST: Position mit UIScale (Handy 0.8, PC 1.0, 4K bis 1.4) und am Bildschirmrand prüfen.
 --- Tooltip unter (oder über) einem GuiObject zeigen. Text darf RichText enthalten (<b>, <font color=...>).
 function Kit.showTooltip(text: string, target: GuiObject)
-	if Kit.Settings.tooltips == false then
+	if Kit.Settings.tooltips ~= true then
 		return
 	end
 	ensureTooltip()

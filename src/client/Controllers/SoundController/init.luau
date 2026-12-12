@@ -255,6 +255,22 @@ function SoundController.play(key: string, opts: PlayOptions?): Sound?
 	end
 	sound.Ended:Connect(finish)
 	task.delay(tonumber(SFX.cleanupSeconds) or 20, finish)
+	-- 11.12.2026: Platz mit maxSeconds wird nach so vielen Sekunden ausgeblendet (fadeSeconds) und beendet
+	local maxSeconds = tonumber(entry.maxSeconds)
+	if maxSeconds ~= nil and maxSeconds > 0 then
+		local fade = math.max(tonumber(entry.fadeSeconds) or 0.5, 0)
+		task.delay(maxSeconds, function()
+			if done then
+				return
+			end
+			if fade > 0 then
+				TweenService:Create(sound, TweenInfo.new(fade), { Volume = 0 }):Play()
+				task.delay(fade, finish)
+			else
+				finish()
+			end
+		end)
+	end
 	sound:Play()
 	return sound
 end

@@ -12,6 +12,10 @@
 	Die Zahlen kommen aus Shared.Config.Leveling.getStats (gleiche Formel wie der Server) für Level 1.
 	Der Server hat die Karte schon gespeichert; hier wird nur angezeigt.
 
+	Ei-Kino 11.12.2026: CardView.new(card, { dinoOnly = true, eggColor = c, eggAccent = a }) zeigt KEINE Karte mehr.
+	Rückseite = gerendertes Ei (Blender-Bild, mit Ei-Farbe eingefärbt, view.eggImage / view.eggGlow für EggShow),
+	Vorderseite = nur der 3D-Dino (durchsichtiger ViewportFrame) mit Name, Seltenheits-Band, Variante und NEU-Schild.
+
 	    local view = CardView.new(cardPayload, { portal = "Kreide" })
 	    view.frame.Parent = holder
 	    view:flip(0.4)          -- wartet (im Sequenz-Thread aufrufen)
@@ -75,6 +79,9 @@ export type CardView = {
 	step: (self: CardView, dt: number) -> (),
 	setSpin: (self: CardView, on: boolean) -> (),
 	setZoom: (self: CardView, zoom: number) -> (),
+	setPose: (self: CardView, rise: number, zoom: number, angle: number) -> (),
+	setLabelsVisible: (self: CardView, on: boolean) -> (),
+	popLabels: (self: CardView) -> (),
 	setRise: (self: CardView, t: number) -> (),
 	destroy: (self: CardView) -> (),
 }
@@ -435,12 +442,174 @@ local function buildFront(frame: Frame, card: any): (Frame, ViewportFrame, Frame
 end
 
 ---------------------------------------------------------------------------
+-- Ei-Kino 11.12.2026: Ei statt Kartenrücken, Dino ohne Karte
+---------------------------------------------------------------------------
+
+--- Ei in 4 Riss-Stufen (2 x 2 Felder zu 512 px) und passendes Riss-Leuchten (gleiches Raster), gerendert in
+--- Blender in Graustufen: ImageColor3 färbt die Schale mit der Ei-Farbe, das Leuchten mit der Seltenheits-Farbe.
+CardView.EGG_STAGES = "rbxassetid://86502461578460"
+CardView.EGG_GLOW = "rbxassetid://130205192998488"
+CardView.EGG_CELL = 512
+
+local function buildEggBack(frame: Frame, eggColor: Color3, eggAccent: Color3?): (Frame, ImageLabel, ImageLabel)
+	local back: Frame = Gui.new("Frame", {
+		Name = "Back",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 5,
+		Parent = frame,
+	})
+	local egg: ImageLabel = Gui.new("ImageLabel", {
+		Name = "Egg",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.9, 0.9),
+		BackgroundTransparency = 1,
+		Image = CardView.EGG_STAGES,
+		ImageRectSize = Vector2.new(CardView.EGG_CELL, CardView.EGG_CELL),
+		ImageRectOffset = Vector2.zero,
+		ImageColor3 = Color3.new(1, 1, 1),
+		ScaleType = Enum.ScaleType.Fit,
+		ZIndex = 5,
+		Parent = back,
+	})
+	Gui.new("UIAspectRatioConstraint", { AspectRatio = 1, Parent = egg })
+	-- Ei-Farbe oben, Akzent unten (UIGradient färbt nur das Ei, nicht das Leuchten darüber)
+	local bottom = eggAccent or Gui.darken(eggColor, 0.25)
+	Gui.gradient(egg, ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Gui.lighten(eggColor, 0.1)),
+		ColorSequenceKeypoint.new(0.55, eggColor),
+		ColorSequenceKeypoint.new(1, eggColor:Lerp(bottom, 0.6)),
+	}), 90)
+	local glow: ImageLabel = Gui.new("ImageLabel", {
+		Name = "CrackGlow",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Image = CardView.EGG_GLOW,
+		ImageRectSize = Vector2.new(CardView.EGG_CELL, CardView.EGG_CELL),
+		ImageRectOffset = Vector2.zero,
+		ImageTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		ZIndex = 6,
+		Parent = egg,
+	})
+	return back, egg, glow
+end
+
+--- Vorderseite ohne Karte: grosser durchsichtiger 3D-Bereich, darunter Name und Seltenheits-Band.
+local function buildDinoFront(frame: Frame, card: any): (Frame, ViewportFrame, Frame, UIScale)
+	local color = rarityColor(card)
+	local isSecret = card.rarity == "Secret"
+	local front: Frame = Gui.new("Frame", {
+		Name = "Front",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 4,
+		Parent = frame,
+	})
+	-- 3D-Bereich grösser als der Platz (ragt seitlich und oben hinaus): der Dino wirkt grösser, Schwanz und Kopf
+	-- werden beim Drehen nicht abgeschnitten
+	local viewport: ViewportFrame = Gui.new("ViewportFrame", {
+		Name = "Preview",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, -0.06),
+		Size = UDim2.fromScale(1.5, 0.92),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Ambient = Settings.viewport.ambient,
+		LightColor = Settings.viewport.lightColor,
+		LightDirection = Settings.viewport.lightDirection,
+		Parent = front,
+	})
+	local variant = card.variant or "None"
+	if variant ~= "None" then
+		local vColor = variantColor(variant)
+		local vBadge = smallLabel(front, {
+			Name = "Variant",
+			Position = UDim2.fromScale(0.04, 0.02),
+			Size = UDim2.fromScale(0.4, 0.065),
+			Text = string.upper(card.variantName or variant),
+			TextColor3 = if variant == "Shadow" then Color3.fromRGB(220, 200, 255) else Color3.new(1, 1, 1),
+			Font = Settings.fontTitle,
+			BackgroundColor3 = if variant == "Shadow" then Color3.fromRGB(30, 22, 40) else vColor,
+			BackgroundTransparency = 0,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 3,
+		}, 22, 2)
+		Gui.corner(vBadge, Settings.corner.s)
+		Gui.stroke(vBadge, C.outline, 2, 0)
+		if variant == "Rainbow" then
+			vBadge.BackgroundColor3 = Color3.new(1, 1, 1)
+			Gui.gradient(vBadge, Gui.rainbowSequence(), 0)
+		end
+	end
+	if card.isNewSpecies or card.isNewEntry then
+		local isVariantEntry = (not card.isNewSpecies) and variant ~= "None"
+		local newBadge = smallLabel(front, {
+			Name = "New",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.fromScale(0.96, 0.02),
+			Size = UDim2.fromScale(if isVariantEntry then 0.42 else 0.22, 0.07),
+			Rotation = 6,
+			Text = if isVariantEntry then "NEUE VARIANTE" else "NEU!",
+			Font = Settings.fontTitle,
+			BackgroundColor3 = C.bad,
+			BackgroundTransparency = 0,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 3,
+		}, 24, 2)
+		Gui.corner(newBadge, Settings.corner.s)
+		Gui.stroke(newBadge, C.outline, 2, 0)
+	end
+	local nameText = card.name or card.dinoId or "?"
+	if type(card.sizeLabel) == "string" and card.sizeLabel ~= "" then
+		nameText = `{nameText}  ·  {card.sizeLabel}`
+	end
+	smallLabel(front, {
+		Name = "DinoName",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.79),
+		Size = UDim2.fromScale(1, 0.1),
+		Text = nameText,
+		Font = Settings.fontTitle,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		ZIndex = 3,
+	}, 46, 3)
+	local band: Frame = Gui.new("Frame", {
+		Name = "RarityBand",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.945),
+		Size = UDim2.fromScale(0.6, 0.085),
+		BackgroundColor3 = if isSecret then Color3.new(1, 1, 1) else color,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+		Parent = front,
+	})
+	Gui.round(band)
+	Gui.stroke(band, C.outline, 2.5, 0)
+	Gui.gradient(band, if isSecret then Gui.rainbowSequence() else Gui.buttonGradient(), if isSecret then 0 else 90)
+	smallLabel(band, {
+		Name = "Rarity",
+		Position = UDim2.fromScale(0.05, 0.08),
+		Size = UDim2.fromScale(0.9, 0.84),
+		Text = string.upper(card.rarityName or card.rarity or ""),
+		Font = Settings.fontTitle,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	}, 40, 2.5)
+	local bandScale: UIScale = Gui.new("UIScale", { Parent = band })
+	return front, viewport, band, bandScale
+end
+
+---------------------------------------------------------------------------
 -- Kamera
 ---------------------------------------------------------------------------
 
 --- Abstand, damit der ganze Dino bei jeder Drehung ins Bild passt (Ecken des Begrenzungsquaders).
-local function fitDistance(size: Vector3, aspect: number): number
+local function fitDistance(size: Vector3, aspect: number, viewDirection: Vector3?): number
 	local vs = Settings.viewport
+	local baseDirection = viewDirection or vs.viewDirection
 	local tanV = math.tan(math.rad(vs.fieldOfView / 2))
 	local tanH = tanV * math.max(aspect, 0.2)
 	local half = size / 2
@@ -454,7 +623,7 @@ local function fitDistance(size: Vector3, aspect: number): number
 	end
 	local best = 1
 	for step = 0, 7 do
-		local dir = (CFrame.Angles(0, math.rad(step * 45), 0) * vs.viewDirection).Unit
+		local dir = (CFrame.Angles(0, math.rad(step * 45), 0) * baseDirection).Unit
 		local forward = -dir
 		local right = forward:Cross(Vector3.yAxis).Unit
 		local up = right:Cross(forward)
@@ -471,8 +640,13 @@ local function fitDistance(size: Vector3, aspect: number): number
 	return best * vs.distanceFactor
 end
 
+local function viewDirectionOf(self: CardView): Vector3
+	local vs = Settings.viewport
+	return if self.dinoOnly and vs.hatchViewDirection then vs.hatchViewDirection else vs.viewDirection
+end
+
 local function updateCamera(self: CardView)
-	local dir = (CFrame.Angles(0, math.rad(self.angle), 0) * Settings.viewport.viewDirection).Unit
+	local dir = (CFrame.Angles(0, math.rad(self.angle), 0) * viewDirectionOf(self)).Unit
 	local lift = Vector3.new(0, (1 - self.rise) * self.height * 1.4, 0)
 	local target = self.center + lift
 	self.camera.CFrame = CFrame.lookAt(target + dir * self.distance * self.zoom, target)
@@ -488,7 +662,10 @@ local function refit(self: CardView)
 	local cf, size = model:GetBoundingBox()
 	self.center = cf.Position
 	self.height = size.Y
-	self.distance = fitDistance(size, aspect)
+	self.distance = fitDistance(size, aspect, viewDirectionOf(self))
+	if self.dinoOnly then
+		self.distance *= Settings.viewport.hatchDistanceFactor or 1
+	end
 	updateCamera(self)
 end
 
@@ -496,24 +673,36 @@ end
 -- Öffentlich
 ---------------------------------------------------------------------------
 
-function CardView.new(card: any, opts: { portal: string? }?): CardView
+function CardView.new(card: any, opts: { portal: string?, dinoOnly: boolean?, eggColor: Color3?, eggAccent: Color3? }?): CardView
 	local portalId = (opts and opts.portal) or card.portal
+	local dinoOnly = opts ~= nil and opts.dinoOnly == true
 
 	local frame: Frame = Gui.new("Frame", {
-		Name = "Card",
+		Name = if dinoOnly then "Hatch" else "Card",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = C.panelDark,
+		BackgroundTransparency = if dinoOnly then 1 else 0,
 		BorderSizePixel = 0,
 		ZIndex = 2,
 	})
 	Gui.corner(frame, Settings.corner.l)
-	-- Rahmen: hell auf der Rückseite, Seltenheits-Farbe auf der Vorderseite (setFaceUp)
-	local stroke = Gui.stroke(frame, Color3.fromRGB(230, 230, 240), 3, 0)
+	-- Rahmen: hell auf der Rückseite, Seltenheits-Farbe auf der Vorderseite (setFaceUp).
+	-- Ei-Kino: unsichtbar (bleibt da, weil RarityShow.aura/VariantFx ihn färben).
+	local stroke = Gui.stroke(frame, Color3.fromRGB(230, 230, 240), 3, if dinoOnly then 1 else 0)
 
-	local back = buildBack(frame, portalId)
-	local front, viewport, band, bandScale = buildFront(frame, card)
+	local back, front, viewport, band, bandScale
+	local eggImage: ImageLabel? = nil
+	local eggGlow: ImageLabel? = nil
+	if dinoOnly then
+		local fallback = (if portalId then Settings.portalColors[portalId] else nil) or Color3.fromRGB(236, 228, 210)
+		back, eggImage, eggGlow = buildEggBack(frame, (opts :: any).eggColor or fallback, (opts :: any).eggAccent)
+		front, viewport, band, bandScale = buildDinoFront(frame, card)
+	else
+		back = buildBack(frame, portalId)
+		front, viewport, band, bandScale = buildFront(frame, card)
+	end
 
 	local camera: Camera = Gui.new("Camera", {
 		FieldOfView = Settings.viewport.fieldOfView,
@@ -545,6 +734,9 @@ function CardView.new(card: any, opts: { portal: string? }?): CardView
 		tweens = {},
 		connections = {},
 		destroyed = false,
+		dinoOnly = dinoOnly,
+		eggImage = eggImage,
+		eggGlow = eggGlow,
 	}, CardView) :: any
 
 	-- Dino-Modell (schon jetzt bauen, damit das Aufdecken nicht ruckelt)
@@ -583,7 +775,7 @@ function CardView.new(card: any, opts: { portal: string? }?): CardView
 			return
 		end
 		stroke.Thickness = math.clamp(width * 0.018, 2, 7)
-		local factor = math.clamp(width / 320, 0.45, 1.3)
+		local factor = math.clamp(width / (if dinoOnly then 420 else 320), 0.45, 1.3)
 		for _, item in textOutlines do
 			item.stroke.Thickness = math.max(item.base * factor, 1)
 		end
@@ -650,6 +842,15 @@ function CardView.finish(self: CardView)
 	self.zoom = 1
 	self.zoomTarget = 1
 	self:setFaceUp(true)
+	if self.dinoOnly then
+		self:setLabelsVisible(true)
+		for _, descendant in self.front:GetDescendants() do
+			if descendant:IsA("UIScale") and descendant.Name == "PopScale" then
+				descendant.Scale = 1
+			end
+		end
+		self.bandScale.Scale = 1
+	end
 	updateCamera(self)
 end
 
@@ -660,6 +861,55 @@ end
 --- Kamera-Zoom (kleiner = näher). Wird weich angefahren.
 function CardView.setZoom(self: CardView, zoom: number)
 	self.zoomTarget = zoom
+end
+
+--- Kamera direkt setzen (Ei-Kino, Aufpoppen des Dinos): rise über 1 hebt den Dino im Bild an (Sprung), zoom ohne
+--- weiches Anfahren, angle in Grad.
+function CardView.setPose(self: CardView, rise: number, zoom: number, angle: number)
+	self.rise = rise
+	self.zoom = zoom
+	self.zoomTarget = zoom
+	self.angle = angle % 360
+	updateCamera(self)
+end
+
+--- Ei-Kino: Name, Seltenheits-Band und Abzeichen (Variante, NEU) der Vorderseite. Sie erscheinen erst nach den
+--- Schalen-Splittern (EggShow revealLabels), nicht schon dahinter.
+local LABEL_NAMES = { "DinoName", "RarityBand", "Variant", "New" }
+
+function CardView.setLabelsVisible(self: CardView, on: boolean)
+	for _, name in LABEL_NAMES do
+		local label = self.front:FindFirstChild(name)
+		if label and label:IsA("GuiObject") then
+			label.Visible = on
+		end
+	end
+end
+
+--- Labels einblenden mit knackigem Pop (von klein mit Überschwingen auf normal, leicht versetzt).
+function CardView.popLabels(self: CardView)
+	if self.destroyed then
+		return
+	end
+	self:setLabelsVisible(true)
+	for index, name in LABEL_NAMES do
+		local label = self.front:FindFirstChild(name)
+		if label and label:IsA("GuiObject") then
+			local scale: UIScale? = if name == "RarityBand" then self.bandScale else label:FindFirstChild("PopScale") :: UIScale?
+			if scale == nil then
+				scale = Gui.new("UIScale", { Name = "PopScale", Parent = label })
+			end
+			local s = scale :: UIScale
+			s.Scale = 0.2
+			local tween = TweenService:Create(
+				s,
+				TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, (index - 1) * 0.05),
+				{ Scale = 1 }
+			)
+			table.insert(self.tweens, tween)
+			tween:Play()
+		end
+	end
 end
 
 --- Aufsteigen aus dem Krater: 0 = Dino unter dem Bildrand, 1 = normal.

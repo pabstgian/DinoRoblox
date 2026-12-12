@@ -9,6 +9,9 @@
 	(Companions.petLuck, Summe gedeckelt mit maxPercent), DrawService gibt ihn als petLuckPercent an Luck.compute
 	(Faktor, Deckel Luck.stacking.caps.pets). Sie kämpfen nicht mit. Beschreibung: docs/systeme/Companions.md.
 
+	Seit 10.12.2026 (Companions.petsFromTeam): Pets = Kampf-Team. Die Pet-Liste folgt profile.team (syncFromTeam),
+	die Remotes Equip, Unequip und EquipBest antworten "teamOnly". Gamepässe "CompanionSlots*" bringen so nichts mehr.
+
 	Verträge (docs/SCHNITTSTELLEN.md):
 	    CompanionService.getCoinsPerSecond(player): number  -- Münzen/s aller Pets (gedeckelt), für UI/andere Dienste
 	    CompanionService.isEarning(player): boolean         -- false, solange der Spieler AFK ist
@@ -117,6 +120,7 @@ local ERROR_TEXT: { [string]: string } = {
 	nothing = "Du hast keine Dinos, die Pet sein können.", -- Welle E 08.12.2026 (EquipBest)
 	rateLimited = "Bitte warte kurz.",
 	error = "Das hat nicht geklappt. Versuche es nochmal.",
+	teamOnly = "Deine Pets sind jetzt dein Kampf-Team. Stelle dein Team zusammen.", -- 10.12.2026
 }
 
 ---------------------------------------------------------------------------
@@ -680,10 +684,47 @@ local function equipBest(player: Player, mode: any): (boolean, string?)
 	return applyList(player, chosen)
 end
 
+--[[
+	10.12.2026 (Wunsch des Nutzers): Pets = Kampf-Team (Companions.petsFromTeam). Die Pet-Liste folgt profile.team
+	(Reihenfolge des Teams, ohne Dinos im Handel, höchstens companionSlots). Alles andere (Einkommen, Glück,
+	Offline, Replikation an die Clients) bleibt unverändert und liest weiter profile.companions.
+	Aufruf nach Laden des Profils und bei ProfileChanged "team", "dinos", "trade". Wartet nie.
+]]
+local function petsFromTeam(): boolean
+	return CompanionsConfig.petsFromTeam == true
+end
+
+local function syncFromTeam(player: Player)
+	if not petsFromTeam() then
+		return
+	end
+	local profile = ProfileData.getProfile(player)
+	if profile == nil then
+		return
+	end
+	local list: { string } = {}
+	for _, uid in profile.team or {} do
+		local dino = profile.dinos[uid]
+		if dino ~= nil and dino.tradeId == nil and #list < profile.companionSlots and table.find(list, uid) == nil then
+			table.insert(list, uid)
+		end
+	end
+	if table.concat(list, ",") == table.concat(profile.companions, ",") then
+		return
+	end
+	local ok, code = ProfileData.setCompanions(player, list)
+	if not ok then
+		warn("[CompanionService] Pets aus dem Team nicht übernommen: " .. tostring(code))
+	end
+end
+
 --- Gemeinsamer Rahmen für alle Anfragen vom Client: Tempolimit, Fehlerschutz, Antworttext.
 local function handle(player: Player, key: string, action: () -> (boolean, string?)): (boolean, string?, string?)
 	if not Net.rateLimit(player, "Companion." .. key, CompanionsConfig.requestsPerSecond) then
 		return false, "rateLimited", ERROR_TEXT.rateLimited
+	end
+	if petsFromTeam() then
+		return false, "teamOnly", ERROR_TEXT.teamOnly
 	end
 	local ok, success, code = pcall(action)
 	if not ok then
@@ -989,6 +1030,7 @@ function CompanionService:Init()
 		if not okOffline then
 			warn("[CompanionService] Offline-Einkommen fehlgeschlagen: " .. tostring(errOffline))
 		end
+		syncFromTeam(player)
 		publish(player)
 		refreshSlots(player)
 		publish(player)
@@ -996,6 +1038,10 @@ function CompanionService:Init()
 
 	-- Pets, Dinos (Level, Verkauf, Handel) oder Plätze haben sich geändert.
 	ProfileData.ProfileChanged:Connect(function(player: Player, what: string)
+		-- Pets = Kampf-Team (10.12.2026): Team, Verkauf, Handel ändern die Pet-Liste (feuert dann "companions")
+		if what == "team" or what == "dinos" or what == "trade" then
+			syncFromTeam(player)
+		end
 		if what == "companions" or what == "dinos" or what == "trade" or what == "update" or what == "traits" then
 			publish(player)
 		elseif what == "rebirth" then
@@ -1027,6 +1073,7 @@ function CompanionService:Start()
 				if not okOffline then
 					warn("[CompanionService] Offline-Einkommen fehlgeschlagen: " .. tostring(errOffline))
 				end
+				syncFromTeam(player)
 				publish(player)
 				refreshSlots(player)
 				publish(player)

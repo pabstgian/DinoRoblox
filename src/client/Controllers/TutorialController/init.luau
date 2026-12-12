@@ -1028,7 +1028,9 @@ local function onSearchStatus(state: any)
 end
 
 local function onInBattleChanged()
-	local now = localPlayer:GetAttribute("InBattle") == true
+	-- 12.12.2026 (Wunsch des Nutzers: nach dem Sieg überlappte der Hinweis oben links die Reserve): der Server setzt
+	-- InBattle schon beim Kampfende zurück; die Kampf-Ansicht (Ergebnis) ist dann noch offen (BattleViewOpen, lokal).
+	local now = localPlayer:GetAttribute("InBattle") == true or localPlayer:GetAttribute("BattleViewOpen") == true
 	if now == inBattle then
 		return
 	end
@@ -1106,8 +1108,9 @@ function TutorialController:Start()
 		return
 	end
 	started = true
-	inBattle = localPlayer:GetAttribute("InBattle") == true
+	inBattle = localPlayer:GetAttribute("InBattle") == true or localPlayer:GetAttribute("BattleViewOpen") == true
 	localPlayer:GetAttributeChangedSignal("InBattle"):Connect(onInBattleChanged)
+	localPlayer:GetAttributeChangedSignal("BattleViewOpen"):Connect(onInBattleChanged)
 
 	listen(SYSTEM, "State", function(payload: any)
 		applyServerState(payload)

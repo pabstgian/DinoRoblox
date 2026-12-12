@@ -248,6 +248,10 @@ function Plan.make(config: any, layout: any, land: any, ageId: string, massif: a
 	local lob = layout.lobby
 	-- Eier-Tribüne (09.12.2026): Grundfläche = konvexer Umriss (tribuneOutline), nicht das Rechteck drumherum
 	local lobbyPolys = { ptsPoly(lob.outline), ptsPoly(lob.tribuneOutline), rectPoly(lob.nook) }
+	if lob.fuserNook then
+		-- Fusions-Nische ausserhalb der Ostmauer (11.12.2026)
+		table.insert(lobbyPolys, rectPoly(lob.fuserNook))
+	end
 	local arenaPoly = ptsPoly(layout.arena.polygon)
 	local playPolys = table.clone(lobbyPolys)
 	table.insert(playPolys, rectPoly(layout.arena.outer))

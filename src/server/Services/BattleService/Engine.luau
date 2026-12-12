@@ -180,6 +180,15 @@ local function effStat(battle: Battle, unit: Unit, fighter: Fighter, stat: strin
 	return math.max(fighter.base[stat] * (1 + bonus) * (1 - math.min(reduction, 0.9)), 1)
 end
 
+--- Pauschaler Schadensbonus aller Dinos (Battle.globalDamageMultiplier, 10.12.2026: ×1,30). Ungültig/fehlt = 1.
+local function globalDamageFactor(): number
+	local value = (BattleConfig :: any).globalDamageMultiplier
+	if type(value) ~= "number" or value ~= value or value <= 0 or value > 100 then
+		return 1
+	end
+	return value
+end
+
 --- Faktor der Raserei auf direkten Schaden.
 local function enrageFactor(battle: Battle): number
 	local over = battle.elapsed - battle.enrageStart
@@ -191,7 +200,7 @@ end
 
 --- Faktoren des Angreifers auf einen direkten Treffer (kind = "normal" | "special").
 local function outgoingFactor(battle: Battle, fighter: Fighter, target: Fighter, kind: string): number
-	local factor = BattleConfig.damageScale * enrageFactor(battle)
+	local factor = BattleConfig.damageScale * globalDamageFactor() * enrageFactor(battle)
 	if fighter.passiveType == "DamageBonus" and scopeMatches(fighter.passiveParams.scope, kind) then
 		factor *= 1 + fighter.passiveParams.pct
 	elseif fighter.passiveType == "TypeBonus" and hasAnyTag(target.spec.tags, fighter.passiveParams.vsTags) then
@@ -503,7 +512,11 @@ local function applyBleed(
 	params: { [string]: any }
 )
 	local duration = params.duration or 0
-	local perSecond = (params.pctOfAttackPerSec or 0) * effStat(battle, unit, fighter, "attack") * (1 - resist(target, "Bleed"))
+	-- 10.12.2026: +30 % Schaden für alle Dinos gilt auch für Blutung/Gift (globalDamageFactor)
+	local perSecond = (params.pctOfAttackPerSec or 0)
+		* effStat(battle, unit, fighter, "attack")
+		* (1 - resist(target, "Bleed"))
+		* globalDamageFactor()
 	if perSecond <= 0 or duration <= 0 then
 		return
 	end
@@ -887,8 +900,14 @@ local function resolveAction(battle: Battle, unit: Unit, action: Action, targets
 
 			local flags = 0
 			targetUnit.stats.specialsTaken += 1
-			if action.blocks[targetUnit.ref] == true then
-				damage *= 1 - blockReduction(target)
+			-- blocks[ref]: true = geblockt, "perfect" = perfekt geblockt (11.12.2026, ganzer Schaden weg)
+			local blocked = action.blocks[targetUnit.ref]
+			if blocked == true or blocked == "perfect" then
+				local reduction = blockReduction(target)
+				if blocked == "perfect" then
+					reduction = math.max(reduction, math.clamp(tonumber(BattleConfig.block.perfectReduction) or 1, 0, 1))
+				end
+				damage *= 1 - reduction
 				flags = bit32.bor(flags, HF.Blocked)
 				targetUnit.stats.blocks += 1
 			end
@@ -1708,12 +1727,15 @@ function Engine.block(battle: Battle, unit: Unit, pressTime: number, now: number
 		code = BC.TooEarly
 	elseif pressTime > to then
 		code = BC.TooLate
+	elseif math.abs(pressTime - best.impactAt) <= (tonumber(block.perfectSeconds) or 0) then
+		code = BC.Perfect
 	end
-	best.blocks[unit.ref] = code == BC.Ok
-	if code ~= BC.Ok then
+	local blocked = code == BC.Ok or code == BC.Perfect
+	best.blocks[unit.ref] = if code == BC.Perfect then "perfect" else blocked
+	if not blocked then
 		unit.stats.blockFails += 1
 	end
-	emitTo(battle, unit, { T.BlockResult, code == BC.Ok, code })
+	emitTo(battle, unit, { T.BlockResult, blocked, code })
 	return code, pressTime - best.impactAt
 end
 

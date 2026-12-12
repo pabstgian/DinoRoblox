@@ -740,7 +740,7 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 		if amount < 1 then
 			return 0, "failed"
 		end
-		local ok, success, err = pcall(Data.addCurrency, player, amount)
+		local ok, success, err = pcall(Data.addCurrency, player, amount, "playtime") -- Rebirth-Bonus +15 % pro Rebirth
 		if not ok or success ~= true then
 			warn(`[PlaytimeService] addCurrency({amount}) für {player.Name}: {if ok then tostring(err) else tostring(success)}`)
 			return 0, "failed"

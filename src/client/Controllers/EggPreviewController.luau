@@ -17,7 +17,8 @@
 	Die Tafel verdeckt die Kamera nicht: rechts am Rand, PC mittig, Handy oben rechts und über dem Sprung-Knopf
 	(Joystick links bleibt frei). Kein Abdunkeln, kein Blur, kein Menü: eigenes ScreenGui "EggPreview" im Menü-Band
 	(DisplayOrder 11, unter offenen Tafeln 16). Versteckt sich, solange ein Menü, das Zieh-Fenster oder ein Kampf
-	offen ist. Antippen einer Karte öffnet das Ei im Shop (wie der Prompt).
+	offen ist. Antippen einer Karte öffnet das Ei im Shop. Der Ei-Prompt selbst öffnet seit 10.12.2026 direkt 1 Ei
+	(E, MenuController); mit Triple Open hängt dieser Controller einen zweiten Prompt an (T = 3 Eier, Abschnitt Prompts).
 
 	Daten: Config/Eggs.luau (welche Arten in welchem Ei, Preis, Art), Seltenheit aus Data/DinoStats
 	(Data.getRarity, Ersatz Eggs.rarityPlan), Name aus Config/Dinos. Der Client zeigt nur an.
@@ -61,6 +62,12 @@ local SETTINGS = {
 	--- Prompt der Ei-Tribüne (Config/MapLook/Lobby `eggs.action` / `eggs.promptName`).
 	promptAction = "EggBuy",
 	promptName = "EggBuyPrompt",
+	--- 10.12.2026: zweiter Prompt für 3 Eier (nur mit Triple Open), MenuController SETTINGS.eggTripleAction.
+	tripleAction = "EggTriple",
+	tripleName = "EggTriplePrompt",
+	tripleText = "3 Eier öffnen",
+	tripleKey = Enum.KeyCode.T,
+	tripleGamepadKey = Enum.KeyCode.ButtonY,
 	--- Menü-Band 10–19, unter offenen Tafeln (Theme.displayOrder.menus = 16) und über dem HUD (10).
 	displayOrder = Theme.displayOrder.hud + 1,
 	--- Karten (PC / Handy quer) und Spalten. Handy: 4 bis 6 Spalten nach Anzahl Arten (bis 12 Arten in 2 Reihen).
@@ -848,6 +855,77 @@ end
 local activePrompt: ProximityPrompt? = nil
 local hideToken = 0
 
+--[[
+	Taste T = 3 Eier (10.12.2026, Wunsch des Nutzers): nur mit Triple Open (Gamepass oder Zeit-Boost, Stand vom
+	Server über DrawUIController.hasTripleOpen). Dann legt der Client neben den Ei-Prompt des nächsten Eis einen
+	eigenen, nur lokal sichtbaren Prompt (Taste T, Handy: antippen) mit LobbyAction "EggTriple"; ausgelöst kauft der
+	MenuController 3 Eier. Ohne Pass gibt es den Prompt nicht. Der Server prüft den Pass noch einmal (noTriplePass).
+]]
+local triplePrompt: ProximityPrompt? = nil
+local drawModule: any = nil
+
+local function drawController(): any
+	if drawModule == nil then
+		local module = script.Parent:FindFirstChild("DrawUIController")
+		local ok, result = false, nil
+		if module and module:IsA("ModuleScript") then
+			ok, result = pcall(require, module)
+		end
+		drawModule = if ok and type(result) == "table" then result else false
+	end
+	return if drawModule then drawModule else nil
+end
+
+local function hasTripleOpen(): boolean
+	local draw = drawController()
+	if draw == nil or type(draw.hasTripleOpen) ~= "function" then
+		return false
+	end
+	local ok, result = pcall(draw.hasTripleOpen)
+	return ok and result == true
+end
+
+local function removeTriple()
+	local old = triplePrompt
+	triplePrompt = nil
+	if old then
+		old:Destroy()
+	end
+end
+
+--- T-Prompt an den Ei-Prompt `prompt` hängen (oder entfernen, wenn kein Triple Open).
+local function placeTriple(prompt: ProximityPrompt)
+	if not hasTripleOpen() then
+		removeTriple()
+		return
+	end
+	local anchor = prompt.Parent
+	if anchor == nil then
+		removeTriple()
+		return
+	end
+	if triplePrompt and triplePrompt.Parent == anchor then
+		return
+	end
+	removeTriple()
+	local p = Instance.new("ProximityPrompt")
+	p.Name = SETTINGS.tripleName
+	p.ActionText = SETTINGS.tripleText
+	p.ObjectText = prompt.ObjectText
+	p.KeyboardKeyCode = SETTINGS.tripleKey
+	p.GamepadKeyCode = SETTINGS.tripleGamepadKey
+	p.MaxActivationDistance = prompt.MaxActivationDistance
+	p.RequiresLineOfSight = prompt.RequiresLineOfSight
+	p.HoldDuration = prompt.HoldDuration
+	p.Exclusivity = prompt.Exclusivity
+	p.Style = prompt.Style
+	p:SetAttribute("LobbyAction", SETTINGS.tripleAction)
+	p:SetAttribute("PackId", prompt:GetAttribute("PackId"))
+	p:SetAttribute("EggId", prompt:GetAttribute("EggId"))
+	p.Parent = anchor
+	triplePrompt = p
+end
+
 local function eggIdOf(prompt: ProximityPrompt): string?
 	local id = prompt:GetAttribute("EggId") or prompt:GetAttribute("PackId")
 	if type(id) ~= "string" then
@@ -871,6 +949,7 @@ local function onShown(prompt: ProximityPrompt)
 	end
 	activePrompt = prompt
 	hideToken += 1
+	placeTriple(prompt)
 	EggPreviewController.show(eggId)
 end
 
@@ -883,6 +962,7 @@ local function onHidden(prompt: ProximityPrompt)
 	local mine = hideToken
 	task.delay(SETTINGS.hideDelay, function()
 		if mine == hideToken and activePrompt == nil then
+			removeTriple()
 			EggPreviewController.hide()
 		end
 	end)
@@ -896,8 +976,13 @@ local function watch()
 		if prompt ~= nil then
 			if prompt.Parent == nil or not prompt.Enabled then
 				activePrompt = nil
+				removeTriple()
 				EggPreviewController.hide()
-			elseif currentEgg ~= nil then
+			else
+				-- Triple Open eben gekauft (oder abgelaufen): T-Prompt nachziehen
+				placeTriple(prompt)
+			end
+			if activePrompt ~= nil and currentEgg ~= nil then
 				local u = ui
 				if blocked() then
 					if shown and u then

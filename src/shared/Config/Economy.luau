@@ -33,8 +33,11 @@ Economy.currency = {
 --- schneller zum Rebirth"): ca. 13 Fossilien pro Minute im Mix, etwa so viel wie vorher mit Verkauf. Simulation:
 --- Rebirth-Durchgänge (Kurz) 12 / 10 / 12 / 20 / 16 / 20 / 25 / 31 / 42 / 44 Min. statt 15 / 16 / 19 / 22 / 27 / ...
 --- Begründung: docs/balancing.md 18.3. OFFEN.
-Economy.currencyPerWin = 100
-Economy.currencyPerLoss = 30
+--- 10.12.2026: Niederlage = 10 % des Siegs (vorher 30), "ein bisschen, aber lang nicht so viel".
+--- 11.12.2026 (Wunsch des Nutzers: "ein Match und dann 10-mal das Knochen-Ei öffnen ... viel weniger"): 100 / 10 -> 10 / 1.
+--- Ein Fossil-Ei (Trias 20) kostet jetzt etwa 2 Siege. Trainer-Belohnungen (Config/Trainers) bleiben.
+Economy.currencyPerWin = 10
+Economy.currencyPerLoss = 1
 
 --- XP, die JEDER Dino des Teams pro Kampf bekommt (Kurve: Leveling.luau).
 Economy.xpPerWin = 120
@@ -126,9 +129,10 @@ Economy.coins = {
 	--- raidLoss = Boss-Raid verloren. Ein Sieg ist etwa so viel wert wie 7 verkaufte Episch-Karten; eine Minute Kampf
 	--- (ca. 0,4 Kämpfe) bringt so etwa gleich viele Münzen wie eine Minute Ziehen und Verkaufen am Anfang eines
 	--- Durchgangs, dazu Glück, Fossilien und XP.
+	--- 10.12.2026: loss = 10 % von win (vorher 500 = 25 %); gilt auch für verlorene Trainer-Kämpfe.
 	battleReward = {
 		win = 2000,
-		loss = 500,
+		loss = 200,
 		raid = 5000,
 		raidLoss = 1000,
 	},
@@ -140,7 +144,7 @@ Economy.coins = {
 	--- (Simulation: Pets nach 1 Std. ca. 5'600/Min., Kampf 250/Min.). 0 = Kopplung aus. OFFEN.
 	battlePetSeconds = {
 		win = 180,
-		loss = 45,
+		loss = 18, -- 10.12.2026: 10 % von win (vorher 45)
 		raid = 450,
 		raidLoss = 90,
 	},

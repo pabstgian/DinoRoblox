@@ -9,12 +9,13 @@
 	nach hinten grösser werden (Map.eggs.disc). Die Felswand hinter und neben der Tribüne ist Terrain
 	(LandDetail/Massif: Höhenfeld und Felsbänder, Werte MapLook/Land.luau massif); hier stehen nur Teile:
 	  Vorplatz    Boden zwischen Platz-Hinterkante und Stufe 1 ("Forecourt")
-	  Stufen      je Bogen-Stück Fels-Körper ("Tier<k>", Vorderkante versetzt) und Deckplatte ("TierDeck<k>",
-	              Überstand je Stück), Felsbrocken an der Kante ("TierRock", ohne Kollision)
+	  Stufen      je Bogen-Stück Fels-Körper ("Tier<k>") und Deckplatte ("TierDeck<k>"), seit 10.12.2026 mit
+	              gerader Kante (Look edge/overhang) und ohne Felsbrocken ("TierRock", chunks.perTier = 0)
 	  Treppen     in den beiden Gängen je Stufe eine Treppe ("Stair<k>", Tritt höchstens 1 hoch, stepDepth tief,
 	              so viele Tritte wie die Stufe hoch ist), Podest = Vorderteil der Stufe
-	  Felsrippen  links und rechts jeder Treppe Sockel und Keil ("RibBase", "RibSlope"), innen eine Goldleiste
-	              ("RibGold", Rahmen der Spezial-Eier), aussen das Stufen-Schild ("TierSign", Name des Zeitalters)
+	  Rand        links und rechts jeder Treppe nur eine schmale, schlichte Leiste ("StairEdge", Look cheek: 0,35
+	              breit, folgt den Tritt-Kanten). Stufen-Schild ("TierSign", Name des Zeitalters) flach an der
+	              Stufen-Wand neben der äusseren Leiste. Bis 10.12.2026 Felsrippen (RibBase/RibSlope/RibRound/RibGold).
 	  Mitte       Kristalle neben den Spezial-Eiern der Stufen 1-3 ("Crystal"), oben die Grotte in der Felswand:
 	              Boden, dunkle Rückwand, Pfeiler, Zwickel, runder Bogen aus 5 Steinen mit Goldleiste, Dach,
 	              Kristalle, grosses Schild "Dino-Eier" ("ShopSign", MeshSlot "TribuneSign")
@@ -27,7 +28,7 @@
 	Zufall: Massif.hash01 (gleich wie Python). Masse: Config/Map.luau lobby.tribune und eggs, Lage:
 	Map.getLayout().tribune, Grotte: MapLook/Land.luau massif.grotto. Aussehen: Config/MapLook/Lobby.luau tribune.
 	Python-Port: tools/mapview/detail_lobby.py (tribune). Wer hier etwas ändert, ändert es dort mit.
-	STUDIO-TEST: Treppen ohne Springen begehbar (Tritt 1 hoch), Felsrippen nicht besteigbar, Grenze dicht.
+	STUDIO-TEST: Treppen ohne Springen begehbar (Tritt 1 hoch), oben quer über den Absatz ohne Engstelle, Grenze dicht.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -173,72 +174,147 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 		for _, angle in T.aisles do
 			for s = 1, steps do
 				local r0 = tier.front - (steps - s + 1) * sd
-				Blocks.part(
+				-- 12.12.2026 (Wunsch des Nutzers): Vorher war jede Stufe ein Klotz bis zur Vorderkante, alle Stufen
+				-- steckten ineinander (gleiche Seitenflächen = Flackern, Fels-Muster mitten in der Stufe abgeschnitten).
+				-- Jetzt: jede Stufe nur so tief wie ihr Tritt (sd), darauf eine helle Trittplatte mit kleinem Überstand.
+				-- Stufen-Körper mit eigener schlichter Stein-Textur ("Sim Stufe", falls vorhanden), etwas dunkler.
+				local capH = math.min(0.35, stepH * 0.3)
+				local body = Blocks.part(
 					ctx,
 					"Stair" .. k,
-					frame(angle, (r0 + tier.front) / 2, (base + base + s * stepH) / 2),
-					V3(sw, s * stepH, tier.front - r0),
-					stairCol,
+					frame(angle, r0 + sd / 2, base + (s * stepH - capH) / 2),
+					V3(sw, s * stepH - capH, sd),
+					stairCol:Lerp(Color3.new(0, 0, 0), 0.1),
 					Kit.solid(mat.stone, { shadow = false })
+				)
+				if game:GetService("MaterialService"):FindFirstChild("Sim Stufe", true) then
+					body.Material = Enum.Material.Plastic
+					body.MaterialVariant = "Sim Stufe"
+				end
+				local ov = 0.3 -- Überstand der Trittplatte nach vorne
+				Blocks.part(
+					ctx,
+					"StairTread" .. k,
+					frame(angle, r0 + sd / 2 - ov / 2, base + s * stepH - capH / 2),
+					V3(sw + 0.2, capH, sd + ov),
+					stairCol:Lerp(Color3.new(1, 1, 1), 0.28),
+					Kit.solid(Enum.Material.SmoothPlastic, { shadow = false })
 				)
 			end
 		end
 	end
 
-	-- Felsrippen: Wange links und rechts jeder Treppe (Sockel + Keil), Goldleiste innen (Rahmen der Spezial-Eier),
-	-- Stufen-Schild auf der äusseren Wange
+	-- Treppen-Rand (10.12.2026): links und rechts jeder Treppe nur eine schmale, schlichte Leiste direkt an der
+	-- Treppenkante (`cheek.width` breit, folgt der Linie der Tritt-Kanten, `cheek.lift` darüber): unten ein flacher
+	-- Streifen, darauf ein Keil bis zur Stufe. Vorher Felsrippen (Sockel, Keil, Walze, Kugeln) mit Goldleiste. Das
+	-- Stufen-Schild hängt flach an der Stufen-Wand neben der äusseren Leiste.
 	local chk = lt.cheek
-	local gs = lt.goldStrip
+	local cw: number = chk.width
+	local lift: number = chk.lift
+	local edgeCol: Color3 = chk.color
+	local edgeOpts = Kit.solid(mat.stone, { shadow = false })
 	local ts = lt.tierSign
 	for k, tier in T.tiers do
 		local base = tier.base
-		local _, _, run = stairOf(tier)
+		local _, stepH, run = stairOf(tier)
 		local r1 = tier.front
 		local r0 = r1 - run
 		local rm = (r0 + r1) / 2
-		local cw = r0 * math.sin(ah) - sw / 2
-		local riseTop = tier.rise + chk.above
 		local age = ageOf(k)
 		local ageCol = Tribune.ageColor(rc, if age then age.id else "")
 		for _, angle in T.aisles do
 			local inner = if angle < 0 then -1 else 1
 			for _, side in { -1, 1 } do
 				local lat = side * (sw / 2 + cw / 2)
-				local body = rock:Lerp(riser, 0.3 + 0.3 * rnd(k, trunc(angle * 100), side + 5))
-				Blocks.part(ctx, "RibBase", frame(angle, rm, base + chk.base / 2) * CFrame.new(lat, 0, 0), V3(cw, chk.base, run + 0.4), body, Kit.solid(rockMat))
-				Blocks.part(
-					ctx,
-					"RibSlope",
-					frame(angle, rm, base + chk.base + riseTop / 2) * CFrame.new(lat, 0, 0),
-					V3(cw, riseTop, run + 0.4),
-					body,
-					Kit.solid(rockMat, { wedge = true })
-				)
-				if side == inner then
-					local li = side * (sw / 2 + cw - gs[1] / 2 + 0.05)
-					local p0 = (frame(angle, r0, base + chk.base + gs[2] / 2) * CFrame.new(li, 0, 0)).Position
-					local p1 = (frame(angle, r1, base + chk.base + riseTop + gs[2] / 2) * CFrame.new(li, 0, 0)).Position
-					Kit.beam(ctx, "RibGold", p0, p1, gs[1], gs[2], gold, Kit.deco(metal))
-				else
+				local lowH = stepH + lift
+				Blocks.part(ctx, "StairEdge", frame(angle, rm, base + lowH / 2) * CFrame.new(lat, 0, 0), V3(cw, lowH, run), edgeCol, edgeOpts)
+				local slopeH = tier.rise - stepH
+				if slopeH > 0.05 then
+					Blocks.part(
+						ctx,
+						"StairEdge",
+						frame(angle, rm, base + lowH + slopeH / 2) * CFrame.new(lat, 0, 0),
+						V3(cw, slopeH, run),
+						edgeCol,
+						Kit.solid(mat.stone, { shadow = false, wedge = true })
+					)
+				end
+				if side ~= inner then
+					-- Holzschild (10.12.2026): dunkler Rahmen, helles Brett mit Schrift, zwei Nagelköpfe, zwei Risse,
+					-- leicht schief. Die Stufen-Wand besteht aus geraden Stücken (arcPiece): das Schild liegt flach auf
+					-- dem Stück, auf dem es hängt (vorher tangential am Treppen-Winkel, dadurch steckte die äussere
+					-- Hälfte bis ~1 Stud in der Wand).
+					local signW, signH = ts[1], ts[2]
+					local wd = lt.tierSignWood
+					local bd = wd.border
+					local lateral = sw / 2 + cw + 0.8 + bd + signW / 2
+					-- lokales +X von frame() zeigt zu kleineren Winkeln
+					local signAng = angle - side * lateral / r1
+					local seg = math.clamp(math.floor((signAng + theta) / (2 * theta / n)), 0, n - 1)
+					local am = -theta + (seg + 0.5) * 2 * theta / n
+					local along = -r1 * math.tan(signAng - am)
+					local backDepth = 0.25 -- Rahmen: Mitte +0.1, halbe Dicke 0.15
+					local tiltSign = if (k + (if side > 0 then 1 else 0)) % 2 == 0 then 1 else -1
+					local signCf = frame(am, r1 - backDepth - wd.gap, base + tier.rise / 2)
+						* CFrame.new(along, 0, 0)
+						* CFrame.Angles(0, 0, math.rad(wd.tilt * tiltSign))
+					Blocks.part(ctx, "TierSignFrame", signCf * CFrame.new(0, 0, 0.1), V3(signW + 2 * bd, signH + 2 * bd, 0.3), wd.frame, Kit.deco(Enum.Material.Wood))
 					local sign = Blocks.sign(
 						ctx,
 						"TierSign",
-						frame(angle, r0 - 0.25, base + chk.base - ts[2] / 2 - 0.6) * CFrame.new(lat, 0, 0),
-						V3(math.min(ts[1], cw + 2), ts[2], 0.3),
-						ageCol,
-						{ Kit.line(if age then age.name else ("Stufe " .. k), WHITE, nil, "LuckiestGuy") },
-						WHITE,
-						30
+						signCf * CFrame.new(0, 0, -0.1),
+						V3(signW, signH, 0.3),
+						wd.board,
+						{ Kit.line(if age then age.name else ("Stufe " .. k), wd.text, nil, "LuckiestGuy") },
+						wd.text,
+						40
 					)
+					sign.Material = Enum.Material.WoodPlanks
+					sign:SetAttribute("AgeColor", ageCol)
+					for _, d in sign:GetDescendants() do
+						if d:IsA("TextLabel") then
+							d.TextStrokeColor3 = wd.stroke
+						end
+					end
 					Kit.decoSign(sign)
+					for _, nx in { -1, 1 } do
+						Kit.ball(ctx, "TierSignNail", (signCf * CFrame.new(nx * (signW / 2 - 0.35), signH / 2 - 0.3, -0.27)).Position, 0.22, wd.nail, Kit.deco(Enum.Material.Metal))
+					end
+					-- Zwei Risse von den Kanten her (feiner Zickzack aus dünnen Streifen knapp vor dem Brett, einer mit
+					-- kurzer Abzweigung), je Schild gespiegelt
+					local mx = -tiltSign
+					local hw, hh = signW / 2, signH / 2
+					local ax, bx = -hw + 1.15, hw - 0.95
+					local cracks = {
+						{ { ax, hh }, { ax + 0.14, hh - 0.24 }, { ax - 0.04, hh - 0.47 }, { ax + 0.16, hh - 0.72 }, { ax + 0.07, hh - 0.93 } },
+						{ { ax - 0.04, hh - 0.47 }, { ax - 0.3, hh - 0.6 }, { ax - 0.42, hh - 0.78 } },
+						{ { bx, -hh }, { bx - 0.12, -hh + 0.22 }, { bx + 0.05, -hh + 0.43 }, { bx - 0.07, -hh + 0.62 } },
+					}
+					for _, pts in cracks do
+						for i = 1, #pts - 1 do
+							local x0, y0 = pts[i][1] * mx, pts[i][2]
+							local x1, y1 = pts[i + 1][1] * mx, pts[i + 1][2]
+							local len = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
+							Blocks.part(
+								ctx,
+								"TierSignCrack",
+								signCf * CFrame.new((x0 + x1) / 2, (y0 + y1) / 2, -0.265) * CFrame.Angles(0, 0, math.atan2(y1 - y0, x1 - x0)),
+								V3(len + wd.crackWidth, wd.crackWidth, 0.03),
+								wd.crack,
+								Kit.deco(Enum.Material.SmoothPlastic)
+							)
+						end
+					end
 				end
 			end
 		end
 	end
 
-	-- Kristalle am Spezial-Ei (beide Seiten, an den Rippen), nicht auf der obersten Stufe (dort die Grotte)
+	-- Kristalle am Spezial-Ei (beide Seiten), nicht auf der obersten Stufe (dort die Grotte)
 	local cr = lt.crystals
 	local eg = cfg.eggs
+	-- Q: Massstab der festen Studs-Werte unten (Lobby ÷ 1,5 seit 10.12.2026, MapLook/Lobby tribune.detail)
+	local Q: number = lt.detail or 1
 	for k, tier in T.tiers do
 		local s7 = T.slots[k][eg.specialSlot]
 		if s7 and k < nTiers then
@@ -246,8 +322,8 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 			for _, side in { -1, 1 } do
 				local edgeA = if side > 0 then a1 else a0
 				for j = 0, cr.count - 1 do
-					local r = s7.radius - 2 + j * 2.6
-					local latIn = 1.2 + (j % 2) * 1.1
+					local r = s7.radius - 2 * Q + j * 2.6 * Q
+					local latIn = (1.2 + (j % 2) * 1.1) * Q
 					local ang = edgeA - side * latIn / r
 					local hgt = lerp(cr.height[1], cr.height[2], rnd(k, j + side * 7, 12)) * s7.scale
 					local ccol: Color3 = cr.colors[((k + j) % #cr.colors) + 1]
@@ -269,17 +345,17 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	local rb = T.back
 	local rg = rb + gd / 2
 	Blocks.part(ctx, "GrottoFloor", frame(0, rg + 0.5, (floorY + top) / 2), V3(gw + 2, top - floorY, gd + 1), deckCol, Kit.solid(mat.stone))
-	Blocks.part(ctx, "GrottoBack", frame(0, rb + gd + 2, top + g.crown / 2 + 2), V3(gw + 8, g.crown + 4, 4), rock:Lerp(BLACK, 0.55), Kit.solid(rockMat))
+	Blocks.part(ctx, "GrottoBack", frame(0, rb + gd + 2 * Q, top + g.crown / 2 + 2 * Q), V3(gw + 8 * Q, g.crown + 4 * Q, 4 * Q), rock:Lerp(BLACK, 0.55), Kit.solid(rockMat))
 	local pw = g.pillar
 	for _, side in { -1, 1 } do
-		local lx = side * (gw / 2 + pw / 2 - 1)
-		Blocks.part(ctx, "GrottoPillar", frame(0, rb + gd / 2, top + g.spring / 2) * CFrame.new(lx, 0, 0), V3(pw, g.spring, gd + 4), rock, Kit.solid(rockMat))
+		local lx = side * (gw / 2 + pw / 2 - Q)
+		Blocks.part(ctx, "GrottoPillar", frame(0, rb + gd / 2, top + g.spring / 2) * CFrame.new(lx, 0, 0), V3(pw, g.spring, gd + 4 * Q), rock, Kit.solid(rockMat))
 		-- Zwickel über dem Pfeiler (hinter dem Bogen)
 		Blocks.part(
 			ctx,
 			"GrottoSpandrel",
-			frame(0, rb + 2.5, top + (g.spring + g.crown) / 2) * CFrame.new(side * (gw / 2 + pw / 2 - 3), 0, 0),
-			V3(pw + 6, g.crown - g.spring + 1, 5),
+			frame(0, rb + 2.5 * Q, top + (g.spring + g.crown) / 2) * CFrame.new(side * (gw / 2 + pw / 2 - 3 * Q), 0, 0),
+			V3(pw + 6 * Q, g.crown - g.spring + Q, 5 * Q),
 			rock,
 			Kit.solid(rockMat)
 		)
@@ -287,16 +363,16 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 		Blocks.part(
 			ctx,
 			"GrottoGold",
-			frame(0, rb - 1.1, top + g.spring / 2) * CFrame.new(side * (gw / 2 - 1 + g.frame / 2), 0, 0),
+			frame(0, rb - 1.1 * Q, top + g.spring / 2) * CFrame.new(side * (gw / 2 - Q + g.frame / 2), 0, 0),
 			V3(g.frame, g.spring, g.frame),
 			gold,
 			Kit.deco(metal)
 		)
 	end
 	-- Runder Bogen aus 5 Steinen mit Goldleiste innen (Halb-Ellipse vom Kämpfer zum Scheitel)
-	local ax, ay = gw / 2 - 1, g.crown - g.spring
+	local ax, ay = gw / 2 - Q, g.crown - g.spring
 	local nSeg = 5
-	local archT = 4.5
+	local archT = 4.5 * Q
 	for i = 0, nSeg - 1 do
 		local t0, t1 = math.pi * i / nSeg, math.pi * (i + 1) / nSeg
 		local p0x, p0y = -math.cos(t0) * ax, g.spring + math.sin(t0) * ay
@@ -309,28 +385,28 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 		local ang = math.atan2(p1y - p0y, p1x - p0x)
 		local mx, my = (p0x + p1x) / 2, (p0y + p1y) / 2
 		local vf = frame(0, rb - 0.2, top) * CFrame.new(-(mx + nx * archT / 2), my + ny * archT / 2, 0) * CFrame.Angles(0, 0, -ang)
-		Blocks.part(ctx, "GrottoArch", vf, V3(seg + 0.8, archT, 5), rock:Lerp(WHITE, 0.08), Kit.solid(rockMat))
-		local gf = frame(0, rb - 2.9, top) * CFrame.new(-(mx + nx * 0.4), my + ny * 0.4, 0) * CFrame.Angles(0, 0, -ang)
-		Blocks.part(ctx, "GrottoGold", gf, V3(seg + 0.4, g.frame, g.frame), gold, Kit.deco(metal))
+		Blocks.part(ctx, "GrottoArch", vf, V3(seg + 0.8 * Q, archT, 5 * Q), rock:Lerp(WHITE, 0.08), Kit.solid(rockMat))
+		local gf = frame(0, rb - 2.9 * Q, top) * CFrame.new(-(mx + nx * 0.4 * Q), my + ny * 0.4 * Q, 0) * CFrame.Angles(0, 0, -ang)
+		Blocks.part(ctx, "GrottoGold", gf, V3(seg + 0.4 * Q, g.frame, g.frame), gold, Kit.deco(metal))
 	end
-	Blocks.part(ctx, "GrottoRoof", frame(0, rb + gd / 2 + 1, top + g.crown + 3.5), V3(gw + 2 * pw + 6, 9, gd + 10), rock, Kit.solid(rockMat))
+	Blocks.part(ctx, "GrottoRoof", frame(0, rb + gd / 2 + Q, top + g.crown + 3.5 * Q), V3(gw + 2 * pw + 6 * Q, 9 * Q, gd + 10 * Q), rock, Kit.solid(rockMat))
 	for j = 0, g.crystals - 1 do
 		local side = if j % 2 == 0 then -1 else 1
-		local lx = side * (gw / 2 - 2.5 - rnd(j, 1, 15) * 3)
-		local r = rb + 6 + rnd(j, 2, 16) * (gd - 9)
-		local hgt = 5 + rnd(j, 3, 17) * 8
-		local y = top + (if j < 6 then hgt * 0.35 else g.spring - 2)
+		local lx = side * (gw / 2 - (2.5 + rnd(j, 1, 15) * 3) * Q)
+		local r = rb + 6 * Q + rnd(j, 2, 16) * (gd - 9 * Q)
+		local hgt = (5 + rnd(j, 3, 17) * 8) * Q
+		local y = top + (if j < 6 then hgt * 0.35 else g.spring - 2 * Q)
 		local tilt = if j < 6 then side * -22 else 160 + side * 15
 		local cf = frame(0, r, y) * CFrame.new(lx, 0, 0) * CFrame.Angles(math.rad((rnd(j, 4, 18) - 0.5) * 30), 0, math.rad(tilt))
 		Blocks.part(ctx, "GrottoCrystal", cf, V3(cr.width * 1.3, hgt, cr.width * 1.3), cr.colors[(j % #cr.colors) + 1], Kit.deco(NEON))
 	end
 	local sg = lt.sign
-	local sy = top + g.crown + 7 + lt.signLift + sg[2] / 2
-	Blocks.part(ctx, "SignBack", frame(0, rb - 2.6, sy), V3(sg[1] + 2, sg[2] + 2, 0.6), col.metalDark, Kit.deco(mat.metal))
+	local sy = top + g.crown + 7 * Q + lt.signLift + sg[2] / 2
+	Blocks.part(ctx, "SignBack", frame(0, rb - 2.6 * Q, sy), V3(sg[1] + 2 * Q, sg[2] + 2 * Q, 0.6), col.metalDark, Kit.deco(mat.metal))
 	local shopSign = Blocks.sign(
 		ctx,
 		"ShopSign",
-		frame(0, rb - 3.2, sy),
+		frame(0, rb - 3.2 * Q, sy),
 		V3(sg[1], sg[2], sg[3]),
 		cfg.stationColors.Shop,
 		{ Kit.line(Look.text.shopSign, WHITE, nil, "LuckiestGuy") },
@@ -354,15 +430,15 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	local mf = frame(aCoin, rb - 0.2, top)
 	Blocks.part(ctx, "MineHole", mf * CFrame.new(0, mh / 2, 0.3), V3(mw, mh, 1), Color3.fromRGB(18, 14, 12), Kit.deco(Enum.Material.SmoothPlastic))
 	for _, side in { -1, 1 } do
-		Blocks.part(ctx, "MineBeam", mf * CFrame.new(side * (mw / 2 + 0.6), mh / 2, -0.4), V3(1.4, mh + 0.6, 1.4), col.woodDark, Kit.solid(mat.wood))
+		Blocks.part(ctx, "MineBeam", mf * CFrame.new(side * (mw / 2 + 0.6 * Q), mh / 2, -0.4), V3(1.4 * Q, mh + 0.6 * Q, 1.4 * Q), col.woodDark, Kit.solid(mat.wood))
 	end
-	Blocks.part(ctx, "MineBeam", mf * CFrame.new(0, mh + 0.9, -0.4), V3(mw + 4, 1.6, 1.8), col.woodDark, Kit.solid(mat.wood))
+	Blocks.part(ctx, "MineBeam", mf * CFrame.new(0, mh + 0.9 * Q, -0.4), V3(mw + 4 * Q, 1.6 * Q, 1.8 * Q), col.woodDark, Kit.solid(mat.wood))
 	local ore: Color3 = lt.ore
 	for j = 0, 8 do
-		local u = (rnd(j, 5, 19) - 0.5) * (faceW - 8)
-		local v = mh + 4 + rnd(j, 6, 20) * (lt.oreField[2] - mh - 12)
-		if not (math.abs(u) < mw / 2 + 2 and v < mh + 4) then
-			local s = 1.4 + rnd(j, 7, 21) * 1.8
+		local u = (rnd(j, 5, 19) - 0.5) * (faceW - 8 * Q)
+		local v = mh + 4 * Q + rnd(j, 6, 20) * (lt.oreField[2] - mh - 12 * Q)
+		if not (math.abs(u) < mw / 2 + 2 * Q and v < mh + 4 * Q) then
+			local s = (1.4 + rnd(j, 7, 21) * 1.8) * Q
 			local cf = mf * CFrame.new(u, v, -0.2) * CFrame.Angles(rnd(j, 8, 22) * 3, rnd(j, 9, 23) * 3, 0)
 			Blocks.part(ctx, "GoldOre", cf, V3(s, s * 0.8, s), ore, Kit.deco(metal))
 		end
@@ -370,8 +446,8 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 
 	-- Skelett (Seitenansicht, Kopf zur Mitte) auf der Ausgrabungs-Fläche, Knochen halb im Fels
 	local bone: Color3 = lt.bone
-	local sf = frame(aFos, rb - 0.4, top + 15)
-	local S = 1.25
+	local sf = frame(aFos, rb - 0.4, top + 15 * Q)
+	local S = 1.25 * Q
 	-- { u0, v0, u1, v1, Dicke }: Schädel, Kiefer, Hals, Wirbelsäule und Schwanz, Rippen, Beine, Arm
 	local bones: { { number } } = {
 		{ -22, 30, -13, 31, 4.6 },
@@ -402,7 +478,7 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 		local p1 = (sf * CFrame.new(-b[3] * S, b[4] * S, -0.1)).Position
 		Kit.beam(ctx, "FossilBone", p0, p1, b[5] * S, b[5] * S * 0.7, bone, Kit.deco(Enum.Material.SmoothPlastic))
 	end
-	Blocks.part(ctx, "FossilEye", sf * CFrame.new(19.5 * S, 30.6 * S, -1.2), V3(1.6, 1.6, 0.4), Color3.fromRGB(40, 30, 26), Kit.deco(Enum.Material.SmoothPlastic))
+	Blocks.part(ctx, "FossilEye", sf * CFrame.new(19.5 * S, 30.6 * S, -1.2 * Q), V3(1.6 * Q, 1.6 * Q, 0.4), Color3.fromRGB(40, 30, 26), Kit.deco(Enum.Material.SmoothPlastic))
 
 	-- Ausgrabung an den Stufen: Knochen und Bernstein zwischen den Fossil-Eiern, Rippen in der Stufen-Wand
 	-- dahinter; Münzen-Seite: Gold-Brocken in der Stufen-Wand zwischen den Eiern
@@ -411,7 +487,7 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 		local row = T.slots[k]
 		local y = tier.top
 		local rwall = tier.back - 0.3
-		local sc = row[1].scale
+		local sc = row[1].scale * Q
 		local f5, f6 = row[5], row[6]
 		if f5 and f6 then
 			local am = (f5.angle + f6.angle) / 2

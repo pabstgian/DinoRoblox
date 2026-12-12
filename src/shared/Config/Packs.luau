@@ -96,8 +96,8 @@ Packs.currencyNames = {
 Packs.texts = {
 	--- Art des Eis.
 	kindNames = { Coins = "Ei", Fossils = "Fossil-Ei", Special = "Spezial-Ei" } :: { [string]: string },
-	--- Standard-Beschreibung. {luck} = "×25", {count} = Arten im Ei.
-	description = "{count} Arten. Glück {luck}.",
+	--- Standard-Beschreibung. {count} = Arten im Ei. (Feste Chancen 10.12.2026: kein Glück-Faktor mehr je Ei.)
+	description = "{count} Arten. Feste Chancen.",
 	--- Zusatz für das Spezial-Ei.
 	specialNote = "Nur hier gibt es das Secret dieses Zeitalters. Seltene Varianten öfter.",
 	--- Hinweis unter dem Glück-Faktor. {cap} = "×1,5" (Luck.formatMultiplier).
@@ -270,46 +270,83 @@ function Packs.getCaps(pack: { capMultiplier: number }?): { [string]: number }
 end
 
 --[[
-	Wahrscheinlichkeit jeder Seltenheit (Summe = 1) für 1 Ei, VOR dem Rückgriff auf den Pool: Glück × luckMultiplier,
-	Deckel × capMultiplier (Packs.getCaps), nur erlaubte Seltenheiten (Packs.isRarityAllowed, sonst 0), Rest Common.
-	pack = nil: Standard-Ei mit Faktor 1 (ohne Secret).
-	Zweiter Rückgabewert: { [rarityId] = true } für Seltenheiten am (Ei-)Deckel (Anzeige "Höchstwert").
+	Wahrscheinlichkeit jeder Seltenheit (Summe = 1) für 1 Ei, VOR dem Rückgriff auf den Pool.
+	Feste Chancen 10.12.2026 (Entscheid des Nutzers): Grundlage ist Eggs.fixedOdds[Platz]. Gratis-Glück (Siege, Serie,
+	Rebirth, Pets, Spielzeit) gibt es nicht mehr. `totalLuck` ist nur noch GEKAUFTES Glück (Luck.compute: Pass ×
+	Trank × Max-Glück × Server × Event, 1 = nichts gekauft, höchstens Luck.maxEggBoost).
+	Gekauftes Glück ×B: Legendär und besser (Luck.boostFromRarity; im Spezial-Ei ab Mythisch, die niedrigste Seltenheit
+	des Eis nie) werden B-mal so häufig, zusammen höchstens Luck.maxBoostedShare (sonst wirkt weniger als ×B, Anzeige
+	"Höchstwert"). Die übrigen Seltenheiten teilen sich den Rest im alten Verhältnis. Summe immer 1.
+	Nur erlaubte Seltenheiten (Packs.isRarityAllowed, sonst 0). pack = nil: Platz 1 ohne Secret.
+	Zweiter Rückgabewert: { [rarityId] = true } für Seltenheiten am Glück-Deckel (Luck.maxEggBoost erreicht).
 ]]
 function Packs.rarityProbabilities(totalLuck: number, pack: any?): ({ [string]: number }, { [string]: boolean })
-	local extra = if pack then math.max(Luck.finite(pack.luckMultiplier, 1), 1) else 1
-	local luck = Luck.finite(Luck.finite(totalLuck, 1) * extra, 1)
-	-- Ei-Faktoren dürfen über maxTotalLuck hinaus wirken, aber nie ins Unendliche (wie Luck.rarityProbabilities).
-	luck = math.clamp(luck, 1, Luck.maxTotalLuck * 100)
-	local caps = Packs.getCaps(pack)
+	local slot = if type(pack) == "table" and type(pack.slot) == "number" then pack.slot else 1
+	local base = Eggs.oddsForSlot(slot)
+	local maxBoost = math.max(Luck.finite(Luck.maxEggBoost, 1), 1)
+	local boost = math.clamp(Luck.finite(totalLuck, 1), 1, maxBoost)
+
+	-- Grund-Chancen auf erlaubte Seltenheiten (Summe auf 1 bringen, falls die Tabelle nicht genau 1 ergibt)
+	local probs: { [string]: number } = {}
+	local total = 0
+	for _, rarity in Rarities.list do
+		local p = 0
+		if Packs.isRarityAllowed(rarity.id, pack) then
+			p = math.max(Luck.finite(base[rarity.id], 0), 0)
+		end
+		probs[rarity.id] = p
+		total += p
+	end
+	if total <= 0 then
+		probs.Common = 1
+		total = 1
+	end
+
+	-- Verstärkt werden Legendär und besser (Luck.boostFromRarity), nie die niedrigste Seltenheit des Eis (Spezial-Ei:
+	-- Mythisch und Secret). Alle verstärkten Seltenheiten × B, zusammen höchstens Luck.maxBoostedShare (sonst B
+	-- kleiner). Die übrigen Seltenheiten teilen sich den Rest im gleichen Verhältnis wie vorher.
+	local startRarity = Rarities.get(if type(Luck.boostFromRarity) == "string" then Luck.boostFromRarity else "Legendary")
+	local startOrder = if startRarity then startRarity.order else #Rarities.list
+	local lowestOrder = #Rarities.list
+	for _, rarity in Rarities.list do
+		if probs[rarity.id] > 0 then
+			lowestOrder = math.min(lowestOrder, rarity.order)
+		end
+	end
+	startOrder = math.max(startOrder, lowestOrder + 1)
+
+	local boostedBase, restBase = 0, 0
+	for _, rarity in Rarities.list do
+		local p = probs[rarity.id] / total
+		probs[rarity.id] = p
+		if rarity.order >= startOrder then
+			boostedBase += p
+		else
+			restBase += p
+		end
+	end
+	local maxShare = math.clamp(Luck.finite(Luck.maxBoostedShare, 0.6), 0, 1)
+	local effective = boost
+	if boostedBase > 0 and boostedBase * effective > maxShare then
+		effective = math.max(maxShare / boostedBase, 1)
+	end
+	local boostedShare = math.min(boostedBase * effective, 1)
+	local restScale = if restBase > 0 then (1 - boostedShare) / restBase else 0
 
 	local result: { [string]: number } = {}
-	local capped: { [string]: boolean } = {}
-	local sum = 0
 	for _, rarity in Rarities.list do
-		if rarity.id ~= "Common" then
-			if Packs.isRarityAllowed(rarity.id, pack) then
-				local exponent = Luck.finite(Luck.rarityExponent[rarity.id], 1)
-				local cap = caps[rarity.id] or 1
-				local raw = (1 / rarity.oneIn) * luck ^ exponent
-				if raw >= cap then
-					capped[rarity.id] = true
-				end
-				local p = math.max(Luck.finite(math.min(raw, cap), 0), 0)
-				result[rarity.id] = p
-				sum += p
-			else
-				result[rarity.id] = 0
+		local p = probs[rarity.id]
+		result[rarity.id] = if rarity.order >= startOrder then p * effective else p * restScale
+	end
+
+	local capped: { [string]: boolean } = {}
+	if effective < boost - 1e-9 or (boost >= maxBoost and maxBoost > 1 and Luck.finite(totalLuck, 1) > maxBoost) then
+		for _, rarity in Rarities.list do
+			if rarity.order >= startOrder and result[rarity.id] > 0 then
+				capped[rarity.id] = true
 			end
 		end
 	end
-	if sum > Luck.maxNonCommonShare then
-		local scale = Luck.maxNonCommonShare / sum
-		for id, p in result do
-			result[id] = p * scale
-		end
-		sum = Luck.maxNonCommonShare
-	end
-	result.Common = math.max(1 - sum, 0)
 	return result, capped
 end
 
@@ -377,7 +414,10 @@ function Packs.eggOdds(
 ): ({ [string]: number }, { [string]: boolean })
 	local pool = poolByRarity or Packs.defaultPool(egg)
 	local raw, cappedRaw = Packs.rarityProbabilities(totalLuck, egg)
-	raw = Traits.applyRarityChances(raw, bonuses)
+	-- Feste Chancen 10.12.2026: Rebirth-Traits verschieben die Seltenheit NICHT mehr (Traits.rarityAffectsEggs).
+	if Traits.rarityAffectsEggs == true then
+		raw = Traits.applyRarityChances(raw, bonuses)
+	end
 	local effective: { [string]: number } = {}
 	for _, rarity in Rarities.list do
 		effective[rarity.id] = 0

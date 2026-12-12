@@ -64,10 +64,12 @@ local function boards(rc: Contracts.RegionCtx, st: Kit.Style, def: any, parent: 
 	local col, mat = st.col, st.mat
 	local color = cfg.stationColors.Leaderboards
 	local model, c = Kit.zoneFor(rc, def, parent)
-	local order: { string } = Leaderboards.order or {}
+	-- 10.12.2026: `show` wählt die Listen (sonst alle aus Leaderboards.order); rowsPerScreen 1 = eine Liste je Bildschirm
+	local order: { string } = if type(b.show) == "table" then b.show else Leaderboards.order or {}
 	local bw, bh = b.size[1], b.size[2]
 	local first = 1
-	local screenH = 2 * bh + 3 * b.gapY
+	local rowsPer: number = b.rowsPerScreen or 2
+	local screenH = rowsPer * bh + (rowsPer + 1) * b.gapY
 	local nScreens = #b.perScreen
 	local totalW = nScreens * b.screenWidth + (nScreens - 1) * b.screenGap + 4
 	Blocks.box(c, "BoardPlinth", V3(0, 0.4, 0.3), V3(totalW, 0.8, 5), col.stoneDark, Kit.solid(mat.stone))
@@ -94,20 +96,25 @@ local function boards(rc: Contracts.RegionCtx, st: Kit.Style, def: any, parent: 
 		local capY = midY + gh / 2 + fw
 		Blocks.box(c, "ScreenCap", V3(sx, capY + lb.capHeight / 2, 0.2), V3(gw + 2 * fw + 1.2, lb.capHeight, 3.2), col.metalDark, Kit.solid(mat.metal))
 		local title: string = lb.titles[((s - 1) % #lb.titles) + 1]
-		Blocks.sign(c, "ScreenTitle", CFrame.new(sx, capY + lb.capHeight + lb.signHeight / 2, 0.2), V3(b.screenWidth - 4, lb.signHeight, 0.4), color, {
+		local only = if b.titleFromBoard and #ids == 1 and Leaderboards.byId then Leaderboards.byId[ids[1]] else nil
+		if only and type(only.displayName) == "string" then
+			title = only.displayName
+		end
+		Blocks.sign(c, "ScreenTitle", CFrame.new(sx, capY + lb.capHeight + lb.signHeight / 2, 0.2), V3(if only then b.screenWidth - 0.4 else b.screenWidth - 4, lb.signHeight, 0.4), color, {
 			Kit.line(title, WHITE, nil, "LuckiestGuy"),
 		}, WHITE, 30)
 		for _, lx in { -1, 1 } do
 			Blocks.box(c, "ScreenLamp", V3(sx + lx * (b.screenWidth / 2 - 3), capY + 0.2, -1.8), V3(1.6, 0.8, 1.2), col.glow, Kit.deco(NEON))
 		end
 		local legH = midY - gh / 2 - fw
+		local legOffset = math.min(lb.legOffset, b.screenWidth / 2 - 1.2)
 		for _, lx in { -1, 1 } do
-			local x = sx + lx * lb.legOffset
+			local x = sx + lx * legOffset
 			Blocks.box(c, "ScreenLeg", V3(x, legH / 2, 0.3), V3(1.6, legH, 1.6), col.metalDark, Kit.solid(mat.metal))
 			Blocks.box(c, "ScreenFoot", V3(x, 1.0, 0.3), V3(3.2, 0.4, 3.2), col.metalDark, Kit.deco(mat.metal))
 		end
-		-- Tafeln (Vertrag): Raster mit ceil(n/2) Spalten, 2 Reihen
-		local cols = math.ceil(#ids / 2)
+		-- Tafeln (Vertrag): Raster mit ceil(n/rowsPer) Spalten, rowsPer Reihen
+		local cols = math.ceil(#ids / rowsPer)
 		for j, boardId in ids do
 			local r = (j - 1) // cols
 			local cc = (j - 1) % cols

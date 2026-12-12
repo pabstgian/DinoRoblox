@@ -46,17 +46,17 @@ Theme.colors = {
 	-- Kontur aller Rahmen und Texte
 	outline = hex("#0D0E12"),
 	-- Tafel: Verlauf oben -> unten (Schiefer wie Referenz "Backpack"/"Index")
-	panelTop = hex("#24453A"),
-	panelBottom = hex("#132A21"),
+	panelTop = hex("#D8F5E8"), -- 12.12.2026 Mint (Bild 03, Wunsch des Nutzers); davor #636D94, ursprünglich #2C3142
+	panelBottom = hex("#B5E6CF"), -- davor #4A5274, ursprünglich #1B1E29
 	-- Innenfelder, Slots, Suchfeld und ihre innere Kontur (dunkle Kacheln mit hellgrauem Rand)
-	field = hex("#0E1F18"),
-	fieldStroke = hex("#3F6B57"),
+	field = hex("#72B897"), -- davor #30364D, ursprünglich #151821
+	fieldStroke = hex("#5E9E80"), -- davor #8A94B8, ursprünglich #4A5168
 	-- Text: immer weiss mit Kontur
 	text = hex("#FFFFFF"),
-	textDim = hex("#BFDCCD"), -- Nebentext (Platzhalter im Suchfeld, Hinweise)
+	textDim = hex("#C6CBDA"), -- Nebentext (Platzhalter im Suchfeld, Hinweise)
 	textOnLight = hex("#0D0E12"), -- nur auf sehr hellen Flächen ohne Kontur (selten)
 	-- Abdunkeln hinter offenen Menüs
-	dim = hex("#050A07"),
+	dim = hex("#07080C"),
 	-- Interaktions-Akzent (Map-Regel: Bernstein, auch für UI-Hinweise "hier passiert etwas")
 	accent = hex("#FFC531"),
 	-- Glanz und Lichter
@@ -87,14 +87,14 @@ Theme.colors = {
 Theme.families = {
 	-- Palette «Urwald & Bernstein» (10.12.2026). Namen bleiben, damit bestehende Aufrufe weiter passen.
 	collect = pair("#7D97FF", "#3A4FE0"), -- Königsblau: Rebirth (rot-weisse Icons gut sichtbar)
-	economy = pair("#6EEBF0", "#1597A8"), -- Türkis: Store, Spielzeit-Belohnung
-	social = pair("#B98AFF", "#6B2FD6"), -- Violett: Handel, Team (orange/grüne Icons gut sichtbar)
+	economy = pair("#7D97FF", "#3A4FE0"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Türkis #6EEBF0/#1597A8:: Store, Spielzeit-Belohnung
+	social = pair("#7D97FF", "#3A4FE0"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Violett #B98AFF/#6B2FD6: Handel, Team (orange/grüne Icons gut sichtbar)
 	progress = pair("#FF8273", "#E0363A"), -- Koralle: Kampf, Optionen
 	blue = pair("#7D97FF", "#3A4FE0"), -- Königsblau (wie collect)
-	purple = pair("#B98AFF", "#6B2FD6"), -- Violett: Fuser, Traits
+	purple = pair("#7D97FF", "#3A4FE0"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Violett #B98AFF/#6B2FD6: Fuser, Traits
 	green = pair("#9BE15A", "#3E9E25"), -- Blattgrün: Bestätigen-Nähe, Glück
 	amber = pair("#FFD24A", "#FF940E"), -- Bernstein: Index (blaues Buch gut sichtbar), Fortschritt
-	yellow = pair("#FFEC5C", "#F2B705"), -- Sonnengelb: Inventar (blauer Rucksack gut sichtbar)
+	yellow = pair("#FFD24A", "#FF940E"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Sonnengelb #FFEC5C/#F2B705:: Inventar (blauer Rucksack gut sichtbar)
 }
 
 --- Welche Familie hat welches Menü (Phase 2 hält sich daran).
@@ -118,7 +118,7 @@ Theme.menuFamily = {
 Theme.buttons = {
 	confirm = pair("#D4FF3D", "#55CC12"), -- Limette (Referenz "Accept", "Claim"): Bestätigen, Kaufen, Abholen
 	deny = pair("#FF8273", "#E0363A"), -- Pink-Rot (Referenz "Decline", "Sell", X): Ablehnen, Schliessen
-	robux = pair("#B98AFF", "#6B2FD6"), -- Lila (Referenz "Skip"): alles mit Robux
+	robux = pair("#D4FF3D", "#55CC12"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Lila #B98AFF/#6B2FD6: (Referenz "Skip"): alles mit Robux
 	info = pair("#7D97FF", "#3A4FE0"), -- Blau (Referenz "Extra Space"): Info, Zusatz
 	inactive = pair("#C3C6D0", "#7C8192"), -- Grau (Referenz Timer "23:59:59"): inaktiv, Timer läuft
 	amber = pair("#FFD24A", "#FF940E"), -- Orange-Gelb (Referenz "Claimed"): Abgeholt, Hinweise
@@ -126,9 +126,12 @@ Theme.buttons = {
 
 --- Bonbon-Aufbau: Lippe = untere Farbe mal lipFactor; Glanzstreifen oben.
 Theme.candy = {
-	lipHeight = 4, -- dunkle Unterkante ("Lippe") in virtuellen Pixeln
-	lipFactor = 0.62, -- Lippe = untere Verlaufsfarbe * Faktor
-	glossTransparency = 0.82, -- Glanzstreifen oben (weiss), dezent wie Referenz
+	-- 10.12.2026 plastischer: dickere, dunklere Lippe, kräftigerer Glanz, Schatten unter dem Knopf
+	lipHeight = 6, -- dunkle Unterkante ("Lippe") in virtuellen Pixeln (vorher 4)
+	lipFactor = 0.52, -- Lippe = untere Verlaufsfarbe * Faktor (vorher 0.62)
+	glossTransparency = 0.72, -- Glanzstreifen oben (weiss), vorher 0.82
+	shadowOffset = 4, -- weicher Schatten so viele Pixel unter dem Knopf (0 = aus)
+	shadowTransparency = 0.6,
 	glossHeight = 0.42, -- Anteil der Knopfhöhe
 	glossInset = 5, -- Abstand des Glanzstreifens vom Rand
 	iconGap = 6, -- Abstand Icon -> Text

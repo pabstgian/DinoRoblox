@@ -15,11 +15,15 @@
 	               SpecialMesh Sphere), Muster je Art (Münzen-Ei 3 Tupfen, Fossil-Ei 2 Streifen + 1 Tupfen, Spezial-Ei
 	               leuchtendes Band + 2 Tupfen + Aura "EggAura", Licht und Funkeln)
 	  Spezial-Ei   goldener Rahmen: 2 Pfosten "EggFramePost", Schild "EggSpecialSign" ("SPECIAL")
-	  Preis        Schild "EggPrice" vor der Scheibe (Name, Preis aus Config/Eggs, sonst "?"), daneben Münze oder
-	               Fossil aus 2 Teilen ("EggPriceIcon")
-	  Schloss      Schild "EggLock" ("Locked") vor dem Ei, Bügel aus 3 Teilen ("EggShackle")
+	  Preis        Schild "EggPrice" vor der Scheibe (Name, Preis aus Config/Eggs, sonst "?"). Seit 10.12.2026 steht
+	               hinter der Zahl das UI-Icon der Währung (ImageLabel "PriceIcon", Config/UiIcons "coins" bzw.
+	               "currency" wie im HUD), statt der Münze/des Fossils aus Teilen daneben
+	  Schloss      Symbol auf dem Preisschild (linke Kante): Körper "EggLock", Schlüsselloch "EggLockHole", Bügel aus
+	               3 Teilen ("EggShackle"); bis 10.12.2026 ein Schild "Locked" vor dem Ei
 	  Kauf-Punkt   Marker "EggPrompt" (PackId, EggId) mit ProximityPrompt "EggBuyPrompt" (nur live, Attribute PackId,
-	               EggId, LobbyAction = "EggBuy")
+	               EggId, LobbyAction = "EggBuy"; E öffnet 1 Ei, MenuController)
+	  Kollision    unsichtbarer Zylinder "EggCollider" über Scheibe und Ei (seit 10.12.2026; Modell und Ei selbst
+	               ohne Kollision). Nur Roblox, nicht im Python-Port (unsichtbar).
 	Fertige Ei-Modelle (Ei + Nest + Scheibe aus einem Stück, assets/eggs/pc/<EggId>.glb, in Studio importiert):
 	Liegt unter ServerStorage/MapModels/Eggs ein Model (oder MeshPart) mit dem Namen der EggId, ersetzt eine Kopie
 	davon Scheibe, Nest und Ei ("EggRim", "EggDisc", "EggRimBit", "EggGoldRing", "EggNestBowl", "EggTwig" und das
@@ -43,6 +47,20 @@ local Contracts = require(script.Parent.Parent.Parent.Contracts)
 local Kit = require(script.Parent.Kit)
 
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
+
+--- Bild-ID eines UI-Icons (Config/UiIcons, gleiche Bilder wie im HUD), sonst nil.
+local uiIconIds: any = nil
+local function uiIcon(name: string): string?
+	if uiIconIds == nil then
+		local module = ConfigFolder:FindFirstChild("UiIcons")
+		local ok, result = pcall(function()
+			return if module ~= nil and module:IsA("ModuleScript") then (require :: any)(module) else nil
+		end)
+		uiIconIds = if ok and type(result) == "table" and type(result.assetIds) == "table" then result.assetIds else false
+	end
+	local id = if uiIconIds then uiIconIds[name] else nil
+	return if type(id) == "string" and id ~= "" then id else nil
+end
 
 local Look = Kit.Look
 local WHITE, BLACK = Kit.WHITE, Kit.BLACK
@@ -144,8 +162,16 @@ local function eggRadius(w: number, h: number, y: number): number
 	return w / 2 * math.sqrt(math.max(0, 1 - (y / (h / 2)) ^ 2))
 end
 
---- Farbe offen / gesperrt (gebaut wird gesperrt).
+--- Grauwert (Helligkeit wie das Auge sie sieht), damit gesperrte Teile keine Farbe mehr zeigen.
+local function grey(color: Color3): Color3
+	local l = color.R * 0.299 + color.G * 0.587 + color.B * 0.114
+	return Color3.new(l, l, l)
+end
+
+--- Farbe offen / gesperrt (gebaut wird gesperrt). Gesperrt immer ohne Farbe (10.12.2026, Wunsch des Nutzers:
+--- vorher behielten bunte Ei-Modelle halb abgedunkelt ihren Farbton, z. B. das Wasserfall-Ei grün).
 local function lockColor(part: BasePart, open: Color3, locked: Color3)
+	locked = grey(locked)
 	part:SetAttribute("OpenColor", open)
 	part:SetAttribute("LockedColor", locked)
 	part.Color = locked
@@ -370,45 +396,156 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 	eggModel.WorldPivot = c.origin * CFrame.new(0, cy, 0)
 	Kit.fx(eggModel, "Egg", { Phase = tier * 1.3 + d.slot * 0.7, EggId = d.id })
 
-	-- Preisschild vor der Scheibe (leicht nach hinten geneigt), daneben Münze oder Fossil
+	-- Preisschild vor der Scheibe (leicht nach hinten geneigt). Hinter der Zahl das UI-Icon der Währung
+	-- (10.12.2026, Auftrag des Nutzers: gleiche Münze / gleicher Knochen wie im HUD statt der 3D-Münze daneben).
 	local pw, ph = le.price[1] * k, le.price[2] * k
 	local tilt = math.rad(le.priceTilt)
 	local pz = -(s.footprint / 2 + 0.6 * k)
 	local signCf = CFrame.new(0, ph / 2 * math.cos(tilt) + 0.2, pz) * CFrame.Angles(tilt, 0, 0)
-	local priceSign = Blocks.sign(c, "EggPrice", signCf, V3(pw, ph, 0.25), col.screen, {
-		Kit.line(d.name, WHITE, 1, "FredokaOne"),
-		Kit.line(d.priceText, lc.priceText, 1.3, "LuckiestGuy"),
-	}, WHITE, 40)
+	local PPS = 40
+	local ps = le.priceStyle
+	local priceSign = Blocks.sign(c, "EggPrice", signCf, V3(pw, ph, 0.25), ps.panelBottom, {
+		Kit.line(d.name, ps.name, 1, "FredokaOne"),
+		Kit.line(d.priceText, ps.price, 1.3, "LuckiestGuy"),
+	}, WHITE, PPS)
 	Kit.decoSign(priceSign)
-	local iconD = le.priceIcon * k
-	local iconCf = signCf * CFrame.new(pw / 2 + iconD / 2 + 0.1, 0, 0)
-	local metal = Blocks.material(Look.materials.metal)
-	if d.currency == "Coins" then
-		Blocks.part(c, "EggPriceIcon", iconCf * CFrame.Angles(0, math.pi / 2, 0), V3(0.3, iconD, iconD), lc.coin, Kit.deco(metal, { shape = "Cylinder" }))
-		Blocks.part(c, "EggPriceIcon", iconCf * CFrame.Angles(0, math.pi / 2, 0), V3(0.4, iconD * 0.62, iconD * 0.62), lc.coin:Lerp(BLACK, 0.18), Kit.deco(metal, { shape = "Cylinder" }))
-	else
-		Blocks.part(c, "EggPriceIcon", iconCf * CFrame.Angles(0, math.pi / 2, 0), V3(0.3, iconD, iconD), lc.fossil, Kit.deco(Enum.Material.Slate, { shape = "Cylinder" }))
-		Kit.ball(c, "EggPriceIcon", (iconCf * CFrame.new(0, 0, -0.15)).Position, iconD * 0.5, lc.fossil:Lerp(BLACK, 0.35), Kit.deco(Enum.Material.Slate))
+	-- Schild im UI-Stil (10.12.2026, Wunsch des Nutzers: simpler, schöner, zum Stil): das Teil selbst unsichtbar,
+	-- die SurfaceGui zeichnet eine abgerundete Tafel wie die HUD-Fenster (Verlauf Urwald-Grün, dunkle Kontur,
+	-- dünne Bernstein-Linie innen). Name klein in Creme, Preis gross in Bernstein.
+	priceSign.Transparency = 1
+	do
+		local sg = priceSign:FindFirstChild("SignGui")
+		local inner = sg and sg:FindFirstChild("Holder")
+		if sg and inner then
+			local panel = Instance.new("Frame")
+			panel.Name = "Panel"
+			panel.AnchorPoint = Vector2.new(0.5, 0.5)
+			panel.Position = UDim2.fromScale(0.5, 0.5)
+			panel.Size = UDim2.new(1, -ps.inset * 2, 1, -ps.inset * 2)
+			panel.BackgroundColor3 = WHITE
+			panel.BorderSizePixel = 0
+			panel.Parent = sg
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(ps.corner, 0)
+			corner.Parent = panel
+			local gradient = Instance.new("UIGradient")
+			gradient.Rotation = 90
+			gradient.Color = ColorSequence.new(ps.panelTop, ps.panelBottom)
+			gradient.Parent = panel
+			local stroke = Instance.new("UIStroke")
+			stroke.Color = ps.outline
+			stroke.Thickness = ps.outlineWidth
+			stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			stroke.Parent = panel
+			local rim = Instance.new("Frame")
+			rim.Name = "Rim"
+			rim.BackgroundTransparency = 1
+			rim.AnchorPoint = Vector2.new(0.5, 0.5)
+			rim.Position = UDim2.fromScale(0.5, 0.5)
+			rim.Size = UDim2.new(1, -ps.rimInset * 2, 1, -ps.rimInset * 2)
+			rim.Parent = panel
+			local rimCorner = Instance.new("UICorner")
+			rimCorner.CornerRadius = UDim.new(ps.corner, 0)
+			rimCorner.Parent = rim
+			local rimStroke = Instance.new("UIStroke")
+			rimStroke.Color = ps.rim
+			rimStroke.Thickness = ps.rimWidth
+			rimStroke.Transparency = ps.rimTransparency
+			rimStroke.Parent = rim
+			inner.ZIndex = 2
+			inner.Parent = panel
+			-- seitlich mehr Luft, damit lange Namen nicht an der Bernstein-Linie kleben (Schrift skaliert kleiner)
+			local pad = inner:FindFirstChildOfClass("UIPadding")
+			if pad then
+				pad.PaddingLeft = UDim.new(ps.textPadX, 0)
+				pad.PaddingRight = UDim.new(ps.textPadX, 0)
+			end
+			for _, label in inner:GetDescendants() do
+				if label:IsA("TextLabel") then
+					label.TextStrokeColor3 = ps.outline
+					label.ZIndex = 2
+				end
+			end
+		end
+	end
+	local priceIcon = uiIcon(if d.currency == "Coins" then "coins" else "currency")
+	local gui = priceSign:FindFirstChild("SignGui")
+	local holder = gui and gui:FindFirstChild("Holder", true)
+	local priceLabel = holder and holder:FindFirstChild("Line2")
+	if priceIcon ~= nil and holder ~= nil and priceLabel ~= nil and priceLabel:IsA("TextLabel") then
+		-- Zeile 2 wird eine Reihe: Zahl (feste Schriftgrösse, Breite nach Text) + quadratisches Icon, mittig
+		local rowPx = ph * PPS * 0.84 * 1.3 / 2.3
+		local row = Instance.new("Frame")
+		row.Name = "PriceRow"
+		row.LayoutOrder = priceLabel.LayoutOrder
+		row.BackgroundTransparency = 1
+		row.Size = priceLabel.Size
+		local rowLayout = Instance.new("UIListLayout")
+		rowLayout.FillDirection = Enum.FillDirection.Horizontal
+		rowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		rowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		rowLayout.Padding = UDim.new(0, math.floor(rowPx * 0.12))
+		rowLayout.Parent = row
+		priceLabel.TextScaled = false
+		priceLabel.TextSize = math.floor(rowPx * 0.9)
+		priceLabel.AutomaticSize = Enum.AutomaticSize.X
+		priceLabel.Size = UDim2.new(0, 0, 1, 0)
+		priceLabel.LayoutOrder = 1
+		priceLabel.Parent = row
+		local image = Instance.new("ImageLabel")
+		image.Name = "PriceIcon"
+		image.LayoutOrder = 2
+		image.BackgroundTransparency = 1
+		image.Image = priceIcon
+		image.ScaleType = Enum.ScaleType.Fit
+		image.Size = UDim2.fromOffset(math.floor(rowPx * 1.05), math.floor(rowPx * 1.05))
+		image:SetAttribute("Currency", d.currency)
+		image.Parent = row
+		row.Parent = holder
 	end
 
-	-- Schloss "Locked" vor dem Ei (nur gesperrt sichtbar)
-	local lk, sh = le.lock, le.shackle
-	local lw, lh, ld = lk[1] * k, lk[2] * k, lk[3] * k
-	local ly = cy - eh * 0.1
-	local lz = -(ew / 2 + ld / 2 + 0.15 * k)
-	local lockSign = Blocks.sign(c, "EggLock", CFrame.new(0, ly, lz), V3(lw, lh, ld), lc.lockBody, {
-		Kit.line(Look.text.lockedSign, lc.lockText, nil, "LuckiestGuy"),
-	}, lc.lockText, 40)
-	Kit.decoSign(lockSign)
-	lockShow(lockSign, 1, 0)
-	local st2, sh2 = sh[1] * k, sh[2] * k
-	local sx = lw / 2 - 0.55 * k
-	for _, side in { -1, 1 } do
-		local post = Blocks.part(c, "EggShackle", CFrame.new(side * sx, ly + lh / 2 + sh2 / 2, lz), V3(st2, sh2, st2), lc.shackle, Kit.deco(metal))
-		lockShow(post, 1, 0)
+	-- Schloss auf dem Preisschild (10.12.2026): statt Körper, Schlüsselloch und Bügel aus Teilen nun das UI-Icon
+	-- "lock" als runde Plakette, Mitte genau auf der oberen Ecke der Tafel (deckt den Namen nicht ab; eigenes, fast
+	-- unsichtbares Teil, damit der Client es wie
+	-- bisher über LockedTransparency ein- und ausblendet: SurfaceGui nur, solange Transparenz < 1).
+	local lockIcon = uiIcon("lock")
+	local lb = le.lockBadge * k
+	local lockCf = signCf * CFrame.new(-pw / 2, ph / 2, -0.2)
+	local badge = Blocks.part(c, "EggLock", lockCf, V3(lb, lb, 0.05), ps.panelBottom, Kit.deco(plain))
+	local badgeGui = Instance.new("SurfaceGui")
+	badgeGui.Name = "LockGui"
+	badgeGui.Face = Enum.NormalId.Front
+	badgeGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	badgeGui.PixelsPerStud = PPS
+	badgeGui.LightInfluence = 0
+	badgeGui.Parent = badge
+	local disc = Instance.new("Frame")
+	disc.Name = "Disc"
+	disc.AnchorPoint = Vector2.new(0.5, 0.5)
+	disc.Position = UDim2.fromScale(0.5, 0.5)
+	disc.Size = UDim2.fromScale(0.9, 0.9)
+	disc.BackgroundColor3 = ps.lockDisc
+	disc.Parent = badgeGui
+	local discCorner = Instance.new("UICorner")
+	discCorner.CornerRadius = UDim.new(0.5, 0)
+	discCorner.Parent = disc
+	local discStroke = Instance.new("UIStroke")
+	discStroke.Color = ps.outline
+	discStroke.Thickness = ps.outlineWidth
+	discStroke.Parent = disc
+	if lockIcon then
+		local icon = Instance.new("ImageLabel")
+		icon.Name = "LockIcon"
+		icon.BackgroundTransparency = 1
+		icon.AnchorPoint = Vector2.new(0.5, 0.5)
+		icon.Position = UDim2.fromScale(0.5, 0.5)
+		icon.Size = UDim2.fromScale(0.72, 0.72)
+		icon.ScaleType = Enum.ScaleType.Fit
+		icon.Image = lockIcon
+		icon.Parent = disc
 	end
-	local bar = Blocks.part(c, "EggShackle", CFrame.new(0, ly + lh / 2 + sh2 + st2 / 2, lz), V3(2 * sx + st2, st2, st2), lc.shackle, Kit.deco(metal))
-	lockShow(bar, 1, 0)
+	lockShow(badge, 1, 0.999)
 
 	-- Kauf-Punkt (bleibt stehen, während das Ei schwebt)
 	local marker = Blocks.marker(c, "EggPrompt", CFrame.new(0, 3, pz - 1.2 * k))
@@ -459,6 +596,16 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 		eggModel:Destroy()
 		eggMesh.Parent = model
 	end
+
+	-- Kollision (10.12.2026, Wunsch des Nutzers: nicht durch Eier laufen): unsichtbarer Zylinder über Scheibe und Ei.
+	-- Modell und Ei selbst bleiben ohne Kollision (viele MeshParts, Ei dreht sich). CanQuery aus: Sichtlinie des
+	-- Kauf-Prompts und Klicks gehen durch.
+	local colliderH = math.max(if eggMesh then meshH else top, h) + le.colliderExtra * k
+	local collider = Kit.cylY(c, "EggCollider", 0, 0, colliderH, 0, D * le.colliderWidth, ground, Kit.solid(plain, { shadow = false }))
+	collider.Transparency = 1
+	collider.CanCollide = true
+	collider.CanQuery = false
+	collider.CanTouch = false
 
 	model.WorldPivot = c.origin
 	Kit.fx(model, "EggDisplay", { EggId = d.id })

@@ -22,6 +22,10 @@
 	Anzahl nochmal (ctrl.requestDraw(eggId, count), Knopf-Zustand über ctrl.getDrawButtonState(eggId)). Gratis-Züge
 	(source "Draw") gibt es nicht mehr.
 
+	Ei-Kino 11.12.2026: Es erscheint keine Karte mehr. Jeder Dino schlüpft aus einem Ei (CardView dinoOnly, Ei in der Farbe des
+	gekauften Eis) mit der Show seiner Seltenheit aus EggShow.luau; im Raster öffnen sich kleine Eier am Platz (EggShow.quick).
+	Jede Show endet spätestens nach Settings.maxShowSeconds (10 s).
+
 	Reveal.init(screenParent, ctrl)   einmal
 	Reveal.push(result)               Ergebnis anzeigen (Auto Open unter Settings.autoBigRevealFromOrder:
 	                                  nur Liste, Rückgabe false)
@@ -40,6 +44,7 @@ local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
 local Fx = require(script.Parent:WaitForChild("Fx") :: ModuleScript)
 local CardView = require(script.Parent:WaitForChild("CardView") :: ModuleScript)
 local RarityShow = require(script.Parent:WaitForChild("RarityShow") :: ModuleScript)
+local EggShow = require(script.Parent:WaitForChild("EggShow") :: ModuleScript)
 local VariantFx = require(script.Parent:WaitForChild("VariantFx") :: ModuleScript)
 
 local C = Settings.colors
@@ -178,10 +183,10 @@ local function layoutGrid()
 	for cols = 1, math.min(count, Settings.gridMaxPerRow) do
 		local rows = math.ceil(count / cols)
 		local cellH = (abs.Y - gap * (rows - 1)) / rows
-		local cellW = cellH * Settings.cardAspect
+		local cellW = cellH * Settings.hatchGridAspect
 		if cellW * cols + gap * (cols - 1) > abs.X then
 			cellW = (abs.X - gap * (cols - 1)) / cols
-			cellH = cellW / Settings.cardAspect
+			cellH = cellW / Settings.hatchGridAspect
 		end
 		if cellH > bestH + 0.5 then
 			bestCols, bestW, bestH = cols, cellW, cellH
@@ -254,18 +259,18 @@ local function build(parent: Instance)
 		Parent = root,
 	})
 	-- Grosse Karte in der Mitte (UI-Stil-Runde 08.12.2026): oben Platz für den Schriftzug (y 0.09),
-	-- unten für die Leiste.
+	-- unten für die Leiste. Ei-Kino 11.12.2026: quadratische Bühne für Ei und Dino (Settings.hatchAspect).
 	ui.spot = Gui.new("Frame", {
 		Name = "Spotlight",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 0.64),
+		Position = UDim2.fromScale(0.5, 0.47),
+		Size = UDim2.fromScale(1, 0.7),
 		BackgroundTransparency = 1,
 		ZIndex = 6,
 		Parent = root,
 	})
 	Gui.new("UIAspectRatioConstraint", {
-		AspectRatio = Settings.cardAspect,
+		AspectRatio = Settings.hatchAspect,
 		DominantAxis = Enum.DominantAxis.Height,
 		Parent = ui.spot,
 	})
@@ -522,8 +527,29 @@ end
 -- Karten
 ---------------------------------------------------------------------------
 
-local function makeSlot(card: any, portal: string?): Slot
-	local view = CardView.new(card, { portal = portal })
+--- Ei-Kino: Farbe und Akzent des Eis, aus dem der Dino schlüpft (gekauftes Ei, sonst Standard in CardView).
+local function eggColorsOf(eggId: string?): (Color3?, Color3?)
+	local egg = if eggId then Eggs.get(eggId) else nil
+	if type(egg) ~= "table" then
+		return nil, nil
+	end
+	local colorValue = if typeof(egg.color) == "Color3" then egg.color else nil
+	local accentValue = if typeof(egg.accent) == "Color3" then egg.accent else nil
+	return colorValue, accentValue
+end
+
+local function makeSlot(card: any, portal: string?, eggId: string?): Slot
+	local eggColor, eggAccent = eggColorsOf(eggId)
+	local view = CardView.new(card, { portal = portal, dinoOnly = true, eggColor = eggColor, eggAccent = eggAccent })
+	-- echtes Ei-Modell statt Ei-Bild (fehlt es, bleibt das Bild)
+	local okOdds, errOdds = pcall(EggShow.attachOdds, view, eggId)
+	if not okOdds then
+		warn(`[DrawUI] Chance {tostring(eggId)}: {errOdds}`)
+	end
+	local okEgg, errEgg = pcall(EggShow.attachEgg, view, eggId)
+	if not okEgg then
+		warn(`[DrawUI] Ei-Modell {tostring(eggId)}: {errEgg}`)
+	end
 	local holder: Frame = Gui.new("Frame", {
 		Name = "Holder",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -575,6 +601,7 @@ local function makeCtx(slot: Slot, job: Job, spotlight: boolean): any
 		holderScale = slot.holderScale,
 		view = slot.view,
 		card = slot.view.card,
+		eggColor = (eggColorsOf(job.egg)),
 		speed = speed,
 		spotlight = spotlight,
 		maid = maid,
@@ -625,6 +652,7 @@ local function finalize(ctx: any)
 	end
 	RarityShow.title(ctx)
 	RarityShow.aura(ctx)
+	EggShow.roundGlows(ctx.holderBack) -- Ei-Kino: runder Schein statt Karten-Rechteck
 	VariantFx.apply(ctx)
 	call("onCardRevealed", ctx.card)
 end
@@ -633,7 +661,8 @@ end
 local function runShow(ctx: any, kind: string)
 	current.activeCtx = ctx
 	local done = false
-	local fn = if kind == "full" then RarityShow.play else RarityShow.quick
+	-- Ei-Kino 11.12.2026: Ei-Shows statt Karten-Shows (RarityShow liefert weiter Titel und Schein)
+	local fn = if kind == "full" then EggShow.play else EggShow.quick
 	local thread = task.spawn(function()
 		local ok, err = pcall(fn, ctx)
 		if not ok then
@@ -641,7 +670,9 @@ local function runShow(ctx: any, kind: string)
 		end
 		done = true
 	end)
-	while not done and not ctx.skipped and not current.skipAll do
+	-- höchstens Settings.maxShowSeconds, dann wie Überspringen
+	local deadline = os.clock() + (Settings.maxShowSeconds or 10)
+	while not done and not ctx.skipped and not current.skipAll and os.clock() < deadline do
 		task.wait()
 	end
 	if not done then
@@ -716,7 +747,7 @@ local function dismiss()
 end
 
 local function playSingle(job: Job)
-	local slot = makeSlot(job.cards[1], job.portal)
+	local slot = makeSlot(job.cards[1], job.portal, job.egg)
 	table.insert(current.slots, slot)
 	slot.holder.Parent = ui.spot
 	popIn(slot, 0.3)
@@ -743,12 +774,13 @@ local function moveToCell(slot: Slot)
 		slot.ctx.spotlight = false
 		slot.view:setSpin(false)
 		RarityShow.aura(slot.ctx)
+		EggShow.roundGlows(slot.holderBack)
 	end
 end
 
 local function playMulti(job: Job)
 	for index, card in job.cards do
-		local slot = makeSlot(card, job.portal)
+		local slot = makeSlot(card, job.portal, job.egg)
 		local cell: Frame = Gui.new("Frame", {
 			Name = "Cell" .. index,
 			LayoutOrder = index,

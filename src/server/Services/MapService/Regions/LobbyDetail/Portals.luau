@@ -36,6 +36,8 @@ local NEON = Kit.NEON
 
 local Portals = {}
 
+local CollectionService = game:GetService("CollectionService")
+
 local V3 = Vector3.new
 
 --- Punkte eines Spiral-Arms (lokal x, y um die Mitte), von Radius r0 bis r1, Drehung `turn` Grad.
@@ -152,10 +154,19 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 			Kit.slot(dais, "AgePortalBase")
 		end
 	end
+	-- 12.12.2026 (Wunsch des Nutzers: Qualität wie die Fusions-Maschine, weniger grelles Leuchten): Riffelblech-Bänder
+	-- an den Stufen, Leucht-Ring als eingelassener Kristall (Glas) statt Neon-Scheibe, Nieten im Ring.
+	for i, d in r.base do
+		Kit.cylY(c, "DaisBand" .. tostring(i), 0, (i - 1) * step + 0.3, i * step - 0.3, 0, d + 0.35, metalCol:Lerp(BLACK, 0.35), Kit.deco(Enum.Material.DiamondPlate))
+	end
 	local gr = lp.glowRing
-	local glow = Kit.cylY(c, "BaseGlow", 0, baseTop, baseTop + 0.12, 0, gr[1], portalCol, Kit.deco(NEON))
-	Kit.fx(glow, "Pulse", { Phase = 0.4 })
+	Kit.cylY(c, "BaseGlow", 0, baseTop, baseTop + 0.12, 0, gr[1], portalCol:Lerp(BLACK, 0.2), Kit.deco(Enum.Material.Glass, { transparency = 0.15 }))
 	Kit.cylY(c, "BaseInner", 0, baseTop, baseTop + 0.25, 0, gr[2], col.stoneLight, Kit.solid(mat.stone, { shadow = false }))
+	for i = 0, 11 do
+		local a = math.rad(i * 30)
+		local rr = (gr[1] + gr[2]) / 4
+		Kit.ball(c, "BaseRivet", V3(math.cos(a) * rr, baseTop + 0.15, math.sin(a) * rr), 0.55, metalCol, Kit.deco(Enum.Material.Metal))
+	end
 
 	-- Rippen: Fuss mit Sporn, Stein-Stücke, Metall-Bänder, Leuchtsteine
 	local prof = ribProfile(r)
@@ -208,7 +219,12 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 				local dir = (s0.cf.LookVector + s1.cf.LookVector).Unit
 				local bw = math.max(s0.w, s1.w) + lp.band
 				local bh = math.max(s0.h, s1.h) + lp.band
-				Blocks.part(rctx, "RibBand", CFrame.lookAt(p, p + dir), V3(bw, bh, lp.bandLength), metalCol, Kit.deco(mat.metal))
+				local bandCf = CFrame.lookAt(p, p + dir)
+				Blocks.part(rctx, "RibBand", bandCf, V3(bw, bh, lp.bandLength), metalCol, Kit.deco(Enum.Material.DiamondPlate))
+				-- 12.12.2026: Nieten aussen und an den Seiten des Bands
+				for _, off in { V3(0, bh / 2, 0), V3(bw / 2, 0, 0), V3(-bw / 2, 0, 0) } do
+					Kit.ball(rctx, "BandRivet", (bandCf * CFrame.new(off)).Position, 0.45, metalCol:Lerp(WHITE, 0.25), Kit.deco(Enum.Material.Metal))
+				end
 			end
 		end
 		-- Leuchtsteine aussen und innen auf jedem runeEvery-ten Stück (nicht auf dem obersten)
@@ -216,7 +232,11 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 			if (i - 1) % lp.runeEvery == 0 then
 				local s = segs[i]
 				for _, side in { 1, -1 } do
-					local rune = Blocks.part(rctx, "RibRune", s.cf * CFrame.new(0, side * (s.h / 2 + rs[2] / 2 - 0.05), 0), V3(s.w * rs[1], rs[2], s.len * rs[3]), runeCol, Kit.deco(NEON))
+					-- 12.12.2026: Kristall (Glas) in Metall-Fassung mit kleinem Leucht-Kern statt flacher Neon-Platte
+					local runeCf = s.cf * CFrame.new(0, side * (s.h / 2 + rs[2] / 2 - 0.05), 0)
+					Blocks.part(rctx, "RibRuneSeat", runeCf * CFrame.new(0, -side * 0.08, 0), V3(s.w * rs[1] + 0.35, rs[2], s.len * rs[3] + 0.35), metalCol:Lerp(BLACK, 0.3), Kit.deco(Enum.Material.Metal))
+					Blocks.part(rctx, "RibRune", runeCf * CFrame.new(0, side * 0.12, 0), V3(s.w * rs[1], rs[2] + 0.1, s.len * rs[3]), runeCol:Lerp(BLACK, 0.15), Kit.deco(Enum.Material.Glass, { transparency = 0.2 }))
+					local rune = Blocks.part(rctx, "RibRuneCore", runeCf * CFrame.new(0, side * 0.12, 0), V3(s.w * rs[1] * 0.45, rs[2] * 0.6, s.len * rs[3] * 0.45), runeCol, Kit.deco(NEON, { transparency = 0.35 }))
 					Kit.fx(rune, "Pulse", { Phase = k * 0.5 + i * 0.3 })
 				end
 			end
@@ -233,7 +253,9 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 	Kit.cylY(c, "CrownCollar", 0, ap - cr.collarHeight, ap + 0.5, 0, cr.collar, metalCol, Kit.solid(mat.metal))
 	Kit.ball(c, "CrownCap", V3(0, ap + 0.5, 0), cr.cap, stoneCol, Kit.solid(mat.rock))
 	local gemY = ap + 0.5 + cr.cap / 2 - 0.4 + cr.gem / 2
-	local gem = Kit.ball(c, "CrownGem", V3(0, gemY, 0), cr.gem, portalCol, Kit.deco(NEON))
+	-- 12.12.2026: Juwel als Glas-Schale mit kleinerem Leucht-Kern
+	Kit.ball(c, "CrownGemShell", V3(0, gemY, 0), cr.gem + 0.5, portalCol:Lerp(BLACK, 0.1), Kit.deco(Enum.Material.Glass, { transparency = 0.25 }))
+	local gem = Kit.ball(c, "CrownGem", V3(0, gemY, 0), cr.gem * 0.6, portalCol, Kit.deco(NEON, { transparency = 0.2 }))
 	Kit.fx(gem, "Pulse", { Phase = 0.9 })
 	Kit.light(gem, portalCol, 20, 1)
 	Kit.cylY(c, "CrownSpike", 0, gemY + cr.gem / 2 - 0.3, gemY + cr.gem / 2 + cr.spikeLength, 0, cr.spike, metalCol, Kit.deco(mat.metal))
@@ -250,12 +272,19 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 		transparency = 0.4,
 	})
 	lockDim(plane)
+	-- 12.12.2026 (Wunsch des Nutzers: leuchtet zu komisch): Hülle als getöntes Glas statt Neon, Licht schwächer
+	plane.Material = Enum.Material.Glass
+	plane.Transparency = 0.12 -- 12.12.2026: weniger durchsichtig (Wunsch des Nutzers, vorher 0,5)
+	local planeLight = plane:FindFirstChildWhichIsA("Light")
+	if planeLight then
+		planeLight.Brightness *= 0.6
+	end
 	for i = 1, r.swirlCount do
 		lockDim(model:FindFirstChild("Swirl" .. tostring(i)))
 	end
 	-- Innenkugel ohne Neon (dunkler Schlund), halb durchsichtig: der helle Kern scheint durch
 	lockDim(Kit.ball(c, "SwirlInner", center, r.sphere * lp.inner, portalCol:Lerp(pc.deep, lp.innerDeep), Kit.deco(Enum.Material.SmoothPlastic, { transparency = lp.innerTransparency })))
-	local core = Kit.ball(c, "SwirlCore", center, r.sphere * lp.core, pc.core, Kit.deco(NEON))
+	local core = Kit.ball(c, "SwirlCore", center, r.sphere * lp.core * 0.75, pc.core:Lerp(portalCol, 0.35), Kit.deco(NEON, { transparency = 0.25 })) -- 12.12.2026: kleiner, getönt
 	lockDim(core)
 	Kit.emitter(core, "portalCore")
 	local arms = Kit.model(model, "SwirlArms")
@@ -269,7 +298,7 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 			local mid = (a + b) / 2
 			local w = lp.armWidth * (0.45 + 0.55 * math.sin(math.pi * (i - 0.5) / ns))
 			-- Band liegt flach auf der Kugel: lokal Y zeigt von der Mitte weg
-			local arm = Blocks.part(actx, "SwirlArm", CFrame.lookAt(mid, b, mid - center), V3(w, 0.3, (b - a).Magnitude), armCol, Kit.deco(NEON, { transparency = 0.15 }))
+			local arm = Blocks.part(actx, "SwirlArm", CFrame.lookAt(mid, b, mid - center), V3(w, 0.3, (b - a).Magnitude), armCol, Kit.deco(NEON, { transparency = 0.5 })) -- 12.12.2026: durchsichtiger (vorher 0,15)
 			lockDim(arm)
 		end
 	end
@@ -277,7 +306,7 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 	Kit.fx(arms, "Spin", { Speed = Look.fx.swirlSpeed, Axis = "Y" })
 	local fxPart = Kit.ball(c, "SwirlFx", center, r.sphere + lp.suckExtra, portalCol, { transparency = 1, collide = false, shadow = false })
 	Kit.emitter(fxPart, "portalSuck")
-	Kit.light(fxPart, portalCol, 40, 1.6)
+	Kit.light(fxPart, portalCol, 40, 0.9) -- 12.12.2026: schwächer (vorher 1,6)
 	sound(fxPart, "portalHum")
 
 	-- Sperre (LockVisual): rote Energie-Hülle, Projektor-Knoten mit Strahl, Schild
@@ -318,7 +347,16 @@ function Portals.agePortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, par
 	local prompt = anchor:FindFirstChild(cfg.prompt.name)
 	if prompt then
 		prompt:SetAttribute("LobbyAction", "AgeTravel")
+		-- 12.12.2026 (Wunsch des Nutzers): kein "Reisen"-Knopf mehr, man läuft in die Kugel (TravelTrigger unten)
+		if prompt:IsA("ProximityPrompt") then
+			prompt.Enabled = false
+		end
 	end
+	-- Unsichtbare Kugel in der Portal-Kugel: Hineinlaufen reist (MapService/Travel, Tag AgeTravelTrigger)
+	local trigger = Kit.ball(c, "TravelTrigger", center, r.sphere - 1, portalCol, { transparency = 1, collide = false, shadow = false })
+	trigger.CanTouch = true
+	trigger.CanQuery = false
+	CollectionService:AddTag(trigger, "AgeTravelTrigger")
 	Kit.fx(model, "Portal")
 end
 

@@ -52,7 +52,7 @@ local SETTINGS = {
 	--- Standard, falls der Server maxPerSide nicht schickt.
 	defaultMaxPerSide = 12,
 	--- Wunschgrösse der Tafel (Panel.fit verkleinert auf kleinen Bildschirmen).
-	panelSize = Vector2.new(1240, 660),
+	panelSize = Vector2.new(780, 500), -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
 	--- Handel: Abstand der Hälften (Platz für den Tausch-Pfeil), Kopfzeile je Seite (Avatar), Feld-Überschrift.
 	middleGap = 56,
 	middleGapCompact = 40,
@@ -66,8 +66,8 @@ local SETTINGS = {
 	swapSizeCompact = 44,
 	statusPill = Vector2.new(170, 34),
 	statusPillCompact = Vector2.new(112, 26),
-	footerWidth = 240,
-	footerWidthCompact = 200,
+	footerWidth = 190, -- 11.12.2026: Fenster wie Shop (780 x 500), zwei Knöpfe nebeneinander
+	footerWidthCompact = 170,
 	--- Lobby
 	lobbySplit = 0.55,
 	lobbyTitle = 30,
@@ -78,9 +78,9 @@ local SETTINGS = {
 	rowButtonCompact = Vector2.new(124, 36),
 	lobbyBottom = 52,
 	lobbyBottomCompact = 40,
-	toggleWidth = 250,
+	toggleWidth = 228, -- 11.12.2026: Fenster wie Shop (780 x 500), beide Knöpfe passen mit Abstand in die rechte Spalte
 	toggleWidthCompact = 180,
-	historyWidth = 170,
+	historyWidth = 158,
 	historyWidthCompact = 124,
 	--- Prüf-Fenster (beide bereit)
 	confirmWidth = 940,

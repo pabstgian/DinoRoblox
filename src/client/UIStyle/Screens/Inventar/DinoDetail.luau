@@ -65,7 +65,9 @@ local function pill(parent: Instance, text: string, color: Color3, order: number
 	return frame
 end
 
-function DinoDetail.new(ctx)
+--- opts (optional): onFeed(dino) = Knopf "Füttern" zeigen (12.12.2026, Inventar startet den Füttern-Modus).
+function DinoDetail.new(ctx, opts: { [string]: any }?)
+	local options = opts or {}
 	local S = DinoDetail.SETTINGS
 	local State = ctx.State
 	local DinoInfo = ctx.DinoInfo
@@ -351,6 +353,22 @@ function DinoDetail.new(ctx)
 				actions.sell(dino)
 			end,
 		})
+		-- 12.12.2026: Füttern – andere Dinos in diesen geben, er bekommt XP (Inventar-Auswahl-Modus)
+		if type(options.onFeed) == "function" then
+			local maxed = (tonumber(info.xpNeeded) or 0) <= 0
+			actionButton(buttons, {
+				name = "Feed",
+				text = "Füttern",
+				icon = "🍖",
+				color = "confirm",
+				order = 7,
+				allowed = not maxed and dino.inTrade ~= true,
+				reason = if maxed then `{name} ist schon auf dem höchsten Level.` else "Gerade nicht möglich (Handel).",
+				onClick = function()
+					options.onFeed(dino)
+				end,
+			})
+		end
 	end
 
 	handle.show = function(dino)

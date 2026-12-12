@@ -282,6 +282,10 @@ function Hud.new(ctx)
 	--- Glückszahl kurz: bis 999 wie überall (Config/Luck.formatLuck, "1,25"), darüber abgekürzt ("1,3K").
 	local function luckText(luck: any): string
 		local total = tonumber(luck.total)
+		-- Feste Chancen 10.12.2026: Glück ist nur noch gekauftes Glück, Anzeige als Faktor ("×1", "×2")
+		if LuckConfig.onlyPurchasedLuck == true and total then
+			return LuckConfig.formatMultiplier(total)
+		end
 		if total and total >= 1000 then
 			return Theme.abbreviate(total)
 		end
@@ -301,13 +305,13 @@ function Hud.new(ctx)
 
 	local function luckTooltip(): string
 		local lines = {
-			"Dein Glück beim Öffnen von Eiern. Es erhöht nur die Chance auf seltene Dinos. Alle Faktoren werden multipliziert.",
+			"Die Ei-Chancen sind fest. Nur gekauftes Glück (Glück-Pass, Glückstrank, Max-Glück, Server-Glück) erhöht die Chance auf seltene Dinos. Siege geben kein Glück.",
 		}
 		local luck = State.get("luck")
 		if type(luck) ~= "table" then
 			return lines[1]
 		end
-		if tonumber(luck.additive) then
+		if tonumber(luck.additive) and LuckConfig.onlyPurchasedLuck ~= true then
 			table.insert(lines, `Grundglück (Basis + Siege + Züge): {LuckConfig.formatLuck(tonumber(luck.additive))}`)
 		end
 		local stacking = if type(LuckConfig.stacking) == "table" then LuckConfig.stacking else {}
@@ -327,16 +331,16 @@ function Hud.new(ctx)
 			end
 		end
 		local streakCount = tonumber(luck.streakCount) or 0
-		if streakCount > 0 then
+		if streakCount > 0 and LuckConfig.onlyPurchasedLuck ~= true then
 			table.insert(lines, `Serie: {streakCount} Siege in Folge`)
 		end
 		local rebirths = localPlayer:GetAttribute("Rebirths")
 		if type(rebirths) == "number" and rebirths > 0 then
 			local factor = localPlayer:GetAttribute("RebirthFactor")
 			if type(factor) ~= "number" then
-				factor = RebirthConfig.getLuckFactor(rebirths)
+				factor = RebirthConfig.getCoinFactor(rebirths)
 			end
-			table.insert(lines, `Rebirths: {LuckConfig.formatInteger(rebirths)} ({factorText(factor)})`)
+			table.insert(lines, `Rebirths: {LuckConfig.formatInteger(rebirths)} (Münzen {factorText(factor)})`)
 		end
 		if BoostInfo.capped() then
 			table.insert(lines, BoostInfo.cappedText())
@@ -927,6 +931,49 @@ function Hud.new(ctx)
 		setReadyGlow(isReady)
 	end
 
+	--- 12.12.2026: Spielzeit-Belohnung bereit -> Knopf "Belohnung" wackelt alle 2 s und ein goldener Ring geht
+	--- immer wieder vom Knopf aus (gut sichtbar, auch ohne die Zahl im roten Punkt zu lesen).
+	local attention: { button: GuiObject, stops: { () -> () }, ring: Frame }? = nil
+	local function setPlaytimeAttention(button: GuiObject?, on: boolean)
+		local current = attention
+		if current ~= nil and (not on or current.button ~= button) then
+			attention = nil
+			for _, stop in current.stops do
+				pcall(stop)
+			end
+			current.ring:Destroy()
+			if current.button.Parent then
+				current.button.Rotation = 0
+			end
+		end
+		if not on or button == nil or attention ~= nil or button.Parent == nil then
+			return
+		end
+		local ring: Frame = UIKit.new("Frame", {
+			Name = "PlaytimeReadyRing",
+			AnchorPoint = button.AnchorPoint,
+			Position = button.Position,
+			Size = button.Size,
+			ZIndex = math.max(button.ZIndex - 1, 1),
+			corner = 18,
+		}, button.Parent)
+		local ringStroke = UIKit.new("UIStroke", { Thickness = 5, Color = C.luck }, ring)
+		local ringScale = UIKit.new("UIScale", { Name = "Ring" }, ring)
+		local stops: { () -> () } = {}
+		-- Ring: wächst von 1 auf 1,45 und verblasst, alle 1,2 s neu
+		table.insert(stops, UIKit.fx.animate(ring, function(now)
+			local t = (now % 1.2) / 1.2
+			ringScale.Scale = 1 + 0.45 * t
+			ringStroke.Transparency = 0.1 + 0.9 * t
+		end))
+		-- Wackeln: 0,6 s schütteln, dann 1,4 s Ruhe
+		table.insert(stops, UIKit.fx.animate(button, function(now)
+			local phase = now % 2
+			button.Rotation = if phase < 0.6 then math.sin(phase * math.pi * 8) * 10 * (1 - phase / 0.6) else 0
+		end))
+		attention = { button = button, stops = stops, ring = ring }
+	end
+
 	--- Spielzeit-Knopf: Countdown / "Abholen" als Beschriftung, Zahl im roten Punkt (PlaytimeController.summary).
 	local function refreshPlaytime()
 		if ui == nil then
@@ -951,6 +998,7 @@ function Hud.new(ctx)
 		end
 		local count = tonumber(summary.count) or 0
 		handle.setBadge("Playtime", if count > 0 then tostring(count) else nil)
+		setPlaytimeAttention(entry.handle and entry.handle.button, count > 0)
 		if caption then
 			caption.Text = if type(summary.text) == "string" and summary.text ~= "" then summary.text else "Belohnung"
 			caption.TextColor3 = if summary.state == "ready"

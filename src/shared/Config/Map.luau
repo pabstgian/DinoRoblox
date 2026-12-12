@@ -39,6 +39,16 @@
 	Eier-Tribüne 09.12.2026 (Auftrag des Nutzers): Die VIP-Loge entfällt. Statt Tribüne mit Eier-Shop steht hinter
 	der Platz-Hinterkante eine grosse Stufen-Tribüne (Ring-Ausschnitt, nach oben breiter): 4 Stufen = 4 Zeitalter,
 	je 7 Eier aus Config/Eggs.luau (Map.lobby.tribune, Map.eggs, getLayout().tribune).
+
+	Lobby kleiner 10.12.2026 (Auftrag des Nutzers): Platz 260 × 170 statt 320 × 210. Tribüne und Bergmassiv rücken
+	um 20 nach Süden mit, Stationen, Spawn, Bänke und Deko enger gesetzt (Map.lobby.plaza, Map.stations).
+
+	Lobby ÷ 1,5 10.12.2026 (Auftrag des Nutzers): Lobby und Eier-Tribüne um den Faktor 1,5 kleiner (Platz 174 × 114,
+	Tribüne, Eier, Stationen, Portal, Park-Portal, Bestenlisten, Deko in MapLook/Lobby, Fels nahe der Tribüne in
+	MapLook/Land). Die Kampfarena bleibt gleich gross: Ihre Nordkante ist fest (arena.northHalf = 90), die Glaswand
+	nur noch so breit wie die Platz-Vorderkante (120), daneben Arena-Mauer (Kanten GlassSideWest/-East).
+	Was zum Spieler passt, bleibt: Tritt 1 hoch, Mauerhöhe, Bänke, Prompt-Weiten. Treppen 12 breit, Tritt 1,5 tief,
+	damit oben zwischen zwei Treppen ein breiter Absatz bleibt.
 ]]
 
 local function hex(value: string): Color3
@@ -339,13 +349,16 @@ Map.lobby = {
 	--- `frontChamfer` abgeschrägt; die Vorderkante (Breite width - 2 × frontChamfer) ist die Glaswand.
 	--- Polish 09.12.2026: 320 × 210 (vorher 240 × 160). Die Glaswand bleibt 180 breit (Abschrägung 70), damit die
 	--- Arena ihre Form behält; sie rutscht nur um 25 nach Süden.
-	plaza = { width = 320, depth = 210, frontChamfer = 70 },
+	--- Lobby kleiner 10.12.2026 (Auftrag des Nutzers): 260 × 170 (Fläche -32 %). Glaswand bleibt 180 breit
+	--- (Abschrägung 40). Eier-Tribüne und Massiv rücken um 20 nach Süden (gleicher Abstand zur Platz-Hinterkante).
+	--- Lobby ÷ 1,5 (10.12.2026): 174 × 114, Abschrägung 27 (Glaswand 120 breit, vorher 260 × 170 / 40).
+	plaza = { width = 174, depth = 114, frontChamfer = 27 },
 	--- Niedrige Steinmauer rundherum (nicht an der Glaswand).
 	wall = { height = 4, thickness = 3 },
 	--- Unsichtbare Kartengrenze über der Mauer (Spieler bleiben auf Platz und Park-Nische).
 	boundary = { height = 40 },
 	--- Gemustertes Bodenfeld unter dem Zeitalter-Portal (Kantenlänge, Kachel). Grösser als der runde Portal-Sockel.
-	portalField = { size = 92, tile = 15 },
+	portalField = { size = 56, tile = 10 },
 	--[[
 		Eier-Tribüne (09.12.2026, ersetzt Tribüne mit Eier-Shop und VIP-Loge): Stufen-Tribüne hinter der
 		Platz-Hinterkante, wie ein Ausschnitt aus einem Amphitheater. Alle Stufen-Kanten sind Kreisbögen um `center`
@@ -353,7 +366,8 @@ Map.lobby = {
 		Stufe 1 (unten) = erstes Zeitalter (Trias), Stufe 4 (oben) = Eiszeit. Die Eier stehen hinten auf jeder Stufe
 		(Map.eggs), davor läuft man. Treppen in den zwei Gängen neben dem Spezial-Ei (auch vom Platz auf Stufe 1).
 		  center     Mittelpunkt der Bögen { x, z } (auf dem Platz). front = Radius der Vorderkante von Stufe 1
-		             (Design B: center.z - front = -139, Vorplatz bis zur Platz-Hinterkante -105)
+		             (Design B: center.z - front = -119, Vorplatz bis zur Platz-Hinterkante -85; vor dem
+		             10.12.2026 -139 und -105)
 		  halfAngle  halber Öffnungswinkel (Grad); die Vorder-Ecken der ersten Stufe ragen etwas auf den Platz
 		  depths     Tiefe je Stufe (Radius-Zuwachs, unten nach oben). rise = Höhe je Stufe (Stufe k liegt auf k × rise)
 		  segments   gerade Stücke je Bogen (Stufen mit Deckplatte und Zierband, Rückwand)
@@ -373,25 +387,34 @@ Map.lobby = {
 		  rise       Höhe je Stufe (Zahl = alle gleich, oder Liste unten nach oben)
 		  forecourt  Vorplatz zwischen Platz-Hinterkante und Stufe 1 (gleiche Höhe wie der Platz)
 		  backWall   { Abstand Felswand hinter der obersten Stufe, Höhe der Felsbank über der obersten Stufe }
+		Lobby ÷ 1,5 (10.12.2026): center, front, depths, rise, backWall um 1,5 kleiner (vorher center z 42, front 161,
+		depths 28/34/40/47, rise 10/12/14/16). Treppen 12 breit (vorher 16) und Tritt 1,5 tief (vorher 2): Der Absatz
+		oben zwischen Treppe k und k+1 (depths[k] minus Lauf der nächsten Treppe) ist so 7 / 9,5 / 10,5 tief.
+		STUDIO-TEST: Spieler läuft ohne Springen hoch und quer über jeden Absatz.
 	]]
 	tribune = {
-		center = { 0, 22 },
-		front = 161,
+		center = { 0, 28 },
+		front = 107,
 		halfAngle = 38,
-		depths = { 28, 34, 40, 47 },
-		rise = { 10, 12, 14, 16 },
+		depths = { 19, 23, 27, 31 },
+		rise = { 7, 8, 9, 11 },
 		segments = 16,
-		stairWidth = 16,
-		stepDepth = 2,
-		side = { 2, 6 },
-		backWall = { 3, 40 },
+		stairWidth = 12,
+		stepDepth = 1.5,
+		side = { 2, 4 },
+		backWall = { 2, 27 },
 		boundary = 40,
 	},
 	--- Park-Nische ausserhalb der Westmauer: Durchgang (z von, bis) und gepflasterte Nische (Tiefe nach Westen).
-	parkNook = { opening = { -14, 10 }, depth = 42, z = { -24, 20 } },
+	parkNook = { opening = { -9, 7 }, depth = 28, z = { -16, 13 } },
+	--- Fusions-Nische ausserhalb der Ostmauer (11.12.2026, Wunsch des Nutzers: Lobby hinter der Fusions-Maschine
+	--- grösser): ganz offen zum Platz (z von, bis = Breite der Öffnung), Tiefe nach Osten. Die Maschine steht zur
+	--- Hälfte darin (Config.Map stations, id "Fusion").
+	fuserNook = { depth = 26, z = { -30, 30 } },
 	--- Sitzbänke vor der Glaswand: Reihen (z), Mittelgang (halbe Breite), Bänke je Seite, Länge, Abstand, Masse.
-	--- Hinterste Reihe 18 vor der Glaswand (z = depth/2), damit man die Arena-Mitte sieht.
-	benches = { rows = { 87, 93, 99 }, aisleHalf = 12, perSide = 3, length = 20, gap = 4, depth = 2.5, height = 2.5 },
+	--- Hinterste Reihe 5 vor der Glaswand (z = depth/2), damit man die Arena-Mitte sieht. Lobby ÷ 1,5: Reihen,
+	--- Gang und Länge kleiner, Bank selbst (Tiefe, Höhe) gleich, Reihenabstand 5 (Platz zum Durchgehen).
+	benches = { rows = { 42, 47, 52 }, aisleHalf = 8, perSide = 3, length = 13, gap = 3, depth = 2.5, height = 2.5 },
 }
 
 --- Glaswand zwischen Lobby und Arena: steht auf der Platz-Vorderkante, oben bündig mit der Arena-Mauerkrone.
@@ -419,10 +442,14 @@ Map.glass = {
 	Tiefe der Grube: Die Mauer ragt nur 60 über den Lobby-Boden (Referenzbild: niedrige Arena-Mauern). Von der
 	hintersten Bank (Augen ~5,5 über dem Boden, 18 vor der Glaswand) sieht man den Sand ab ~130 Studs hinter dem
 	Glas, also die Arena-Mitte und die Kämpfer ganz. Darum stehen die Bänke dicht an der Glaswand (lobby.benches).
+	Lobby ÷ 1,5 (10.12.2026): Die Nordkante hängt nicht mehr an der Glaswand. Sie ist fest 2 × northHalf breit (wie
+	vorher die Glaswand), damit die Arena gleich gross bleibt. Die Glaswand (Platz-Vorderkante, 120) sitzt in der
+	Mitte der Nordkante, die Stücke links und rechts davon sind Arena-Mauer (Kanten GlassSideWest, GlassSideEast).
 ]]
 Map.arena = {
 	width = 400,
 	depth = 310,
+	northHalf = 90,
 	northChamferZ = 70,
 	southChamfer = 50,
 	--- Abstand Platz-Vorderkante -> Sandfläche (Glas- und Stützmauer-Dicke).
@@ -447,12 +474,34 @@ Map.arena = {
 	--- Startpunkte der beiden Kämpfer (Abstand in x um die Arena-Mitte).
 	fighterSpacing = 160,
 	--[[
-		Kampf-Ort. Heute laufen die Kämpfe client-seitig bei legacyOrigin (BattleUIController/Settings.luau
-		arena.origin). Erst wenn useForBattles = true, soll der Kampf-Client Map.getArenaOrigin(Zeitalter) nehmen
-		(Umstellung NICHT in Stufe A). Die Arena-Mitte liefert Map.getLayout().arena.center (lokal).
+		Kampf-Ort. Seit 10.12.2026 laufen ALLE Kämpfe in der Map-Arena (useForBattles = true): der Kampf-Client
+		nimmt Map.getArenaOrigin(Zeitalter) + Platz, alle anderen Spieler sehen den Kampf als Zuschauer am selben Ort
+		(BattleService "Spectate", Client BattleUIController/init.luau, Abschnitt Zuschauen), aus der Lobby durch die Glaswand.
+		false = alter Ort legacyOrigin (BattleUIController/Settings.luau arena.origin), ohne Zuschauer-Ort.
 	]]
-	useForBattles = false,
+	useForBattles = true,
 	legacyOrigin = { 0, 900, 9000 },
+	--[[
+		Kampfplätze { dx, dz } um die Arena-Mitte (Sandboden), je Zeitalter der Reihe nach belegt. -Z = Lobby-Seite.
+		10.12.2026 (Auftrag des Nutzers): der erste Kampf steht genau in der Mitte. Weitere Plätze nur daneben
+		(gleiche Höhe) oder dahinter, NIE zwischen Glaswand und Mitte, damit kein Kampf einen anderen verdeckt.
+		x höchstens ±80, damit die schräge Kamera des Kämpfers (von -X/+Z) nicht hinter der Mauer landet.
+		Ein Kampf braucht etwa 60 × 40 Studs.
+	]]
+	battleSlots = {
+		{ 0, 0 },
+		{ -80, 0 },
+		{ 80, 0 },
+		{ 0, 70 },
+		{ -80, 70 },
+		{ 80, 70 },
+	},
+	--[[
+		Sichtgasse (10.12.2026): Streifen von der Glaswand bis etwas hinter die Arena-Mitte, |dx| < viewLane.halfWidth,
+		dz < viewLane.behind. Dort setzt die Arena keine Steine und keine Zeitalter-Deko (ArenaDetail/Util.inViewLane),
+		damit die Zuschauer an der Glaswand die Kämpfe frei sehen.
+	]]
+	viewLane = { halfWidth = 120, behind = 40 },
 	--[[
 		Vorschlag Arena-Typen (Balance.Battle.arenaTypes): eine Arena, Boden wechselt je Kampf.
 		  Land    Sandboden wie gebaut.
@@ -484,15 +533,26 @@ Map.arena = {
 	Eier-Tribüne 09.12.2026: EggShop = Fuss der Eier-Tribüne (Mitte der Vorderkante, Zonen-Prompt davor). Grösse und
 	Lage der Tribüne rechnet getLayout() aus lobby.tribune (Grundfläche getLayout().lobby.tribuneOutline; size hier
 	nur der Prompt-Bereich am Fuss). Die VIP-Loge (VipLounge) entfällt.
+	Lobby kleiner 10.12.2026 (Platz 260 × 170): gleiche Anordnung, enger gesetzt. Fusions-Maschine 56 × 56
+	(Entwurfsgrösse von MapLook/Lobby fuser, vorher 68) bei (88, -30), Bestenlisten gespiegelt (-88, -30), Portal in
+	der Platzmitte (0, 0), Handels-Ecke weiter hinten an der Abschrägung, Kampf-Terminal und Bänke 20 näher.
+	Geprüft mit tools/mapview/layout.py check (keine Befunde, Abstand Fusion zu Tribüne und Portal je ~16).
+	Lobby ÷ 1,5 10.12.2026: alle Lagen, Grössen und Höhen um 1,5 kleiner (Platz 174 × 114), gleiche Anordnung.
 ]]
 Map.stations = {
-	{ id = "EggShop", region = "Lobby", zone = "Shop", kind = "Shop", pos = { 0, -105 }, size = { 24, 8 }, height = 42, face = 180 },
-	{ id = "Leaderboards", region = "Lobby", zone = "Leaderboards", kind = "Leaderboards", pos = { -112, -60 }, size = { 51, 2 }, height = 26, face = -120 },
-	{ id = "AgePortal", region = "Lobby", zone = "AgePortal", kind = "AgePortal", pos = { 0, -8 }, size = { 70, 70 }, height = 60, face = 0 },
-	{ id = "Fusion", region = "Fuser", zone = "Lab", kind = "Lab", pos = { 112, -60 }, size = { 68, 68 }, height = 42, face = 120 },
-	{ id = "ParkPortal", region = "Lobby", zone = "Park", kind = "Park", pos = { -190, -2 }, size = { 22, 6 }, height = 30, face = -90 },
-	{ id = "BattleTerminal", region = "Lobby", zone = "Battle", kind = "Battle", pos = { 0, 97 }, size = { 18, 6 }, height = 6, face = 0 },
-	{ id = "Trade", region = "Lobby", zone = "Trade", kind = "Trade", pos = { -116, 62 }, size = { 22, 14 }, height = 12, face = -45 },
+	{ id = "EggShop", region = "Lobby", zone = "Shop", kind = "Shop", pos = { 0, -57 }, size = { 16, 5 }, height = 28, face = 180 },
+	-- 10.12.2026: Bestenlisten in die hintere Ecke (Platz der Handels-Ecke), 4 Bildschirme mit je 1 Liste
+	{ id = "Leaderboards", region = "Lobby", zone = "Leaderboards", kind = "Leaderboards", pos = { -68, 32 }, size = { 40, 1.4 }, height = 20, face = -60 },
+	{ id = "AgePortal", region = "Lobby", zone = "AgePortal", kind = "AgePortal", pos = { 0, 0 }, size = { 47, 47 }, height = 46, face = 0 }, -- 12.12.2026: 40 -> 46 (höhere Krone)
+	-- 11.12.2026 (Wunsch des Nutzers): Fusions-Maschine weiter nach hinten (vom Spawn weg Richtung Glaswand, z -20 -> 2)
+	-- und grösser (37 -> 46, Höhe 28 -> 35; Innenmasse wachsen mit k = Breite/56). Blick genau zur Platzmitte (face 90).
+	-- Grundfläche x 37..83, z -21..25: frei von der rechten Wand (x 87) und vom Portal (Radius ~24). Vorher pos { 59, -20 }, face 120.
+	-- 11.12.2026 (2): Lobby nach hinten grösser (lobby.fuserNook, x 87..113), Maschine rückt hinein (Rückseite x 111),
+	-- steht ohne Podest und Treppe direkt am Boden, Modell HQ (Regions/Fuser). Vorher pos { 60, 2 }, size { 46, 46 }, height 35.
+	{ id = "Fusion", region = "Fuser", zone = "Lab", kind = "Lab", pos = { 87, 0 }, size = { 52, 48 }, height = 38, face = 90 },
+	{ id = "ParkPortal", region = "Lobby", zone = "Park", kind = "Park", pos = { -107, -1 }, size = { 15, 4 }, height = 20, face = -90 },
+	{ id = "BattleTerminal", region = "Lobby", zone = "Battle", kind = "Battle", pos = { 0, 51 }, size = { 12, 4 }, height = 6, face = 0 },
+	-- 10.12.2026: Handels-Ecke entfernt, Handel nur noch über den HUD-Knopf "Handel"
 }
 
 --- Spawn je Zeitalter: vor der Eier-Tribüne, Blick nach Süden (Portal, Glaswand, Arena).
@@ -504,9 +564,9 @@ Map.spawn = {
 	--- ausser beim Heim-Zeitalter.
 	ageTag = "AgeSpawn",
 	agePrefix = "AgeSpawn_",
-	pos = { 0, -80 },
+	pos = { 0, -40 },
 	face = 180,
-	size = { 12, 0.6, 12 },
+	size = { 8, 0.6, 8 },
 }
 
 --[[
@@ -535,18 +595,20 @@ Map.spawn = {
 	  fossilScale    Fossil-Ei: Scheibe, Nest und Ei so viel grösser als das Münzen-Ei der Stufe
 	  specialRecess  je Stufe: Spezial-Ei so weit nach hinten (oberste Stufe: in die Grotte der Felswand)
 ]]
+--- Lobby ÷ 1,5 (10.12.2026): disc, discHeight, specialFrame, back, specialRecess um 1,5 kleiner (vorher Ø 13 / 18 /
+--- 23 / 28). Gang-Feld breiter (aisle 2.0 statt 1.6), damit die Treppe (12 breit) mit Felsrippen in den Gang passt.
 Map.eggs = {
 	cells = { "margin", 1, 2, 3, 4, "aisle", 7, "aisle", 5, 6, "margin" },
-	cellWidth = { egg = 1, fossil = 2, special = 1.4, aisle = 1.6, margin = 0.15 },
+	cellWidth = { egg = 1, fossil = 2, special = 1.4, aisle = 2.0, margin = 0.15 },
 	fossilSlots = { 5, 6 },
 	specialSlot = 7,
-	disc = { 13, 18, 23, 28 },
-	discHeight = 1.2,
+	disc = { 8.7, 12, 15.3, 18.7 },
+	discHeight = 0.8,
 	specialScale = 1.3,
 	fossilScale = 1.3,
-	specialFrame = 0.8,
-	back = 2,
-	specialRecess = { 0, 0, 0, 18 },
+	specialFrame = 0.55,
+	back = 1.3,
+	specialRecess = { 0, 0, 0, 12 },
 }
 
 --[[
@@ -554,17 +616,22 @@ Map.eggs = {
 	(9): Tafel 1 die ersten perScreen[1], Tafel 2 den Rest, je als Raster mit `cols` Spalten. Jede Liste ist ein
 	eigenes Teil mit Tag LobbyBoard und BoardId (Vertrag, Boards.luau füllt es ohne Änderung).
 ]]
+--- Lobby ÷ 1,5 (10.12.2026): Masse um 1,5 kleiner, pixelsPerStud × 1,5 (gleiche Pixel-Fläche, Texte passen weiter).
+--- 10.12.2026: 4 Bildschirme mit je EINER Liste (`show`, von vorne gesehen rechts -> links), Titel oben = Name der Liste.
 Map.boards = {
-	size = { 7, 9.5 },
-	gapX = 0.6,
-	gapY = 0.6,
-	cols = 3,
-	perScreen = { 5, 4 },
-	screenWidth = 24,
-	screenGap = 3,
-	bottom = 5,
+	size = { 7, 9.4 },
+	gapX = 0.4,
+	gapY = 0.5,
+	cols = 1,
+	perScreen = { 1, 1, 1, 1 },
+	rowsPerScreen = 1,
+	titleFromBoard = true,
+	show = { "Rebirths", "RarestDino", "Coins", "Wins" },
+	screenWidth = 8,
+	screenGap = 1.2,
+	bottom = 3.3,
 	rows = 10,
-	pixelsPerStud = 40,
+	pixelsPerStud = 60,
 }
 
 --[[
@@ -584,36 +651,40 @@ Map.boards = {
 	  swirlCount / swirlSize  Kugeln mit Tag LobbySwirl; orbRadius = Abstand ihrer Bahn-Mitte von der Kugel-Mitte
 	  barrier      Sperre: rote Energie-Hülle um die Kugel (Durchmesser sphere + extra), Transparenz
 ]]
+--- Lobby ÷ 1,5 (10.12.2026): alle Masse um 1,5 kleiner (vorher Sockel 70 / 62 / 54, Spitze 52, Kugel 24); Stufe 1 hoch.
+--- 12.12.2026 (Wunsch des Nutzers: Portal etwas grösser, man läuft hinein): Sockel bleibt (Glaswand dahinter),
+--- Spitze 35 -> 40, Rippen 2,4 x 2 -> 2,8 x 2,3, Kugel 16 -> 20 und tiefer (Mitte 16 -> 13,4: unten knapp über der
+--- Platte, damit man hineinlaufen kann), Kugeln auf der Bahn 1,1 -> 1,3, Bahn 4,7 -> 6.
 Map.ring = {
-	base = { 70, 62, 54 },
+	base = { 47, 41, 36 },
 	baseStep = 1,
-	footRadius = 24,
-	apex = 52,
+	footRadius = 16,
+	apex = 40,
 	curve = { { 1.2, 0.4 }, { 0.42, 0.8 } },
 	ribs = 3,
 	ribYaw = 60,
 	ribSegments = 8,
-	ribSize = { 3.6, 3 },
+	ribSize = { 2.8, 2.3 },
 	ribTaper = 0.6,
-	sphere = 24,
-	sphereY = 24,
+	sphere = 20,
+	sphereY = 13.4,
 	swirlCount = 3,
-	swirlSize = 1.6,
-	orbRadius = 7,
-	barrier = { transparency = 0.45, extra = 3.5 },
+	swirlSize = 1.3,
+	orbRadius = 6,
+	barrier = { transparency = 0.45, extra = 2.3 },
 }
 
---- Park-Portal: kleineres, hochkant stehendes Oval (Breite, Höhe) mit Strudel-Fläche.
+--- Park-Portal: kleineres, hochkant stehendes Oval (Breite, Höhe) mit Strudel-Fläche. Lobby ÷ 1,5 (10.12.2026).
 Map.parkRing = {
-	width = 18,
-	height = 28,
-	thickness = 3.5,
-	depth = 4,
+	width = 12,
+	height = 19,
+	thickness = 2.3,
+	depth = 2.7,
 	segments = 14,
-	base = 1.5,
-	plane = { 10, 18 },
+	base = 1,
+	plane = { 6.7, 12 },
 	swirlCount = 3,
-	swirlSize = 1.2,
+	swirlSize = 0.8,
 }
 
 ---------------------------------------------------------------------------
@@ -712,6 +783,9 @@ Map.labels = {
 	size = { 260, 64 },
 	--- Abstand über der Platzhalter-Höhe.
 	above = 6,
+	--- Zonen ohne schwebenden Namen (10.12.2026, Auftrag des Nutzers: Schild "Dino-Eier-Shop" weg; die Eier und
+	--- ihre Preisschilder sprechen für sich).
+	hidden = { Shop = true },
 }
 
 ---------------------------------------------------------------------------
@@ -722,7 +796,7 @@ Map.labels = {
 Map.budgets = {
 	Backdrop = 1200, -- Stufe B (LAND 08.12.2026): Wald, Berge, Büsche; Terrain zählt nicht (MapLook/Land.luau budget)
 	Lobby = 1900, -- Stufe B (Lobby-Ausbau 08.12.2026): Lobby + Fuser zusammen höchstens 2200
-	Fuser = 300,
+	Fuser = 700, -- 11.12.2026: HQ-Modell (vorher 300)
 	Arena = 1800, -- Stufe B (ARENA 08.12.2026): Budget je Kopie, Python-Nachbau ca. 1417 Teile
 }
 
@@ -954,6 +1028,8 @@ function Map.getLayout(): any
 
 	local nk = lc.parkNook
 	local nook = rect(-hw - nk.depth, -hw, nk.z[1], nk.z[2])
+	local fk = lc.fuserNook
+	local fuserNook = if fk then rect(hw, hw + fk.depth, fk.z[1], fk.z[2]) else nil
 	local outline = {
 		{ x = -hw, z = -hd },
 		{ x = hw, z = -hd },
@@ -971,6 +1047,7 @@ function Map.getLayout(): any
 		tribuneGap = tribuneOutline[#tribuneOutline].x,
 		tribuneTop = tiers[nTiers].top,
 		nook = nook,
+		fuserNook = fuserNook,
 		opening = { zMin = nk.opening[1], zMax = nk.opening[2] },
 		area = polygonArea(outline),
 		floorY = 0,
@@ -979,12 +1056,15 @@ function Map.getLayout(): any
 	-- Glaswand und Arena
 	local a = Map.arena
 	local frontHalf = hw - ch
+	-- Nordkante der Arena fest (northHalf), unabhängig von der Platzbreite (Lobby ÷ 1,5, 10.12.2026). Polygon und
+	-- Namen bleiben 8 Ecken (ArenaDetail/Util zählt darauf); poly[1] -> poly[2] ist die ganze Nordkante.
+	local northHalf = math.max(a.northHalf or frontHalf, frontHalf)
 	local zN = hd + a.gap
 	local ax, zS = a.width / 2, hd + a.gap + a.depth
 	local sc = a.southChamfer
 	local poly = {
-		{ x = -frontHalf, z = zN },
-		{ x = frontHalf, z = zN },
+		{ x = -northHalf, z = zN },
+		{ x = northHalf, z = zN },
 		{ x = ax, z = zN + a.northChamferZ },
 		{ x = ax, z = zS - sc },
 		{ x = ax - sc, z = zS },
@@ -996,6 +1076,11 @@ function Map.getLayout(): any
 	local edges = {}
 	for i = 2, #poly do
 		table.insert(edges, edge(poly[i], poly[(i % #poly) + 1], names[i]))
+	end
+	-- Nordkante ausserhalb der Glaswand: Arena-Mauer (gleiche Richtung wie die Glas-Kante, innen = Süden)
+	if northHalf > frontHalf + 0.5 then
+		table.insert(edges, edge({ x = -northHalf, z = zN }, { x = -frontHalf, z = zN }, "GlassSideWest"))
+		table.insert(edges, edge({ x = frontHalf, z = zN }, { x = northHalf, z = zN }, "GlassSideEast"))
 	end
 	local wallTop = a.floorY + a.wallHeight
 	L.glass = { xMin = -frontHalf, xMax = frontHalf, z = hd, thickness = Map.glass.thickness, top = wallTop }

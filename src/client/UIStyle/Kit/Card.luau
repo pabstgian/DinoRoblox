@@ -28,6 +28,8 @@ local Base = require(script.Parent.Base)
 local Fx = require(script.Parent.Fx)
 local Button = require(script.Parent.Button)
 local Theme = require(script.Parent.Parent.Theme)
+-- 12.12.2026 (Wunsch des Nutzers): Varianten-Rahmen, Schimmer und 2D-Aura auf der Karte
+local VariantFrame = require(script.Parent.VariantFrame)
 
 local Card = {}
 
@@ -65,7 +67,7 @@ local function builder(): any
 	return if dinoBuilder == false then nil else dinoBuilder
 end
 
-type Job = { viewport: ViewportFrame, token: number, dinoId: string }
+type Job = { viewport: ViewportFrame, token: number, dinoId: string, variant: string }
 local queue: { Job } = {}
 local tokens: { [ViewportFrame]: number } = setmetatable({}, { __mode = "k" }) :: any
 local queueConnection: RBXScriptConnection? = nil
@@ -84,7 +86,8 @@ local function buildJob(job: Job)
 		return
 	end
 	local ok, model = pcall(DB.build, job.dinoId, {
-		variant = "None",
+		-- 12.12.2026 (Wunsch des Nutzers): Variante am ganzen Modell statt Bild-Tönung (vorher immer "None")
+		variant = job.variant,
 		scale = 1,
 		detail = "low",
 		animated = false,
@@ -135,10 +138,10 @@ local function processQueue()
 	end
 end
 
-local function requestModel(viewport: ViewportFrame, dinoId: string)
+local function requestModel(viewport: ViewportFrame, dinoId: string, variant: string)
 	local token = (tokens[viewport] or 0) + 1
 	tokens[viewport] = token
-	table.insert(queue, { viewport = viewport, token = token, dinoId = dinoId })
+	table.insert(queue, { viewport = viewport, token = token, dinoId = dinoId, variant = variant })
 	if queueConnection == nil then
 		queueConnection = RunService.Heartbeat:Connect(processQueue)
 	end
@@ -557,6 +560,17 @@ function Card.new(opts: { [string]: any }): CardHandle
 		if r then
 			table.insert(stops, Fx.spin(r, c.raysSpeed, button))
 		end
+		-- 12.12.2026 (Wunsch des Nutzers): Varianten-Rahmen aussen, Schimmer, 2D-Aura im Bild
+		if not item.silhouette and Theme.variant(item.variant) then
+			table.insert(stops, VariantFrame.apply({
+				owner = button,
+				card = button,
+				face = face,
+				image = imageArea,
+				variant = item.variant,
+				corner = radius,
+			}))
+		end
 	end
 
 	local function setEquipped(on: boolean)
@@ -594,15 +608,46 @@ function Card.new(opts: { [string]: any }): CardHandle
 			variantBadge.BackgroundColor3 = v.color
 			variantText.Text = v.symbol
 		end
-		question.Visible = silhouette
-		-- Bild: Tönung = Variante, Silhouette = schwarz
-		viewport.ImageColor3 = if silhouette then Theme.colors.silhouette elseif v then v.tint else Theme.colors.white
-		if v and v.id == "Rainbow" then
-			table.insert(stops, Fx.rainbowColor(viewport, "ImageColor3"))
+		-- 12.12.2026 (Wunsch des Nutzers): Abzeichen im Varianten-Verlauf
+		local badgeGradient = variantBadge:FindFirstChild("VariantGradient")
+		if badgeGradient then
+			badgeGradient:Destroy()
 		end
-		-- 3D-Modell nur neu bauen, wenn sich der Dino ändert (wiederverwendete Karte, gleicher Dino: behalten)
+		local badgeSequence = if v then VariantFrame.sequence(v.id) else nil
+		if badgeSequence then
+			variantBadge.BackgroundColor3 = Theme.colors.white
+			local g = Instance.new("UIGradient")
+			g.Name = "VariantGradient"
+			g.Rotation = 45
+			g.Color = badgeSequence
+			g.Parent = variantBadge
+		end
+		question.Visible = silhouette
+		-- Bild: Silhouette = schwarz. 12.12.2026 (Wunsch des Nutzers): Variante sitzt jetzt am Modell selbst
+		-- (DinoBuilder/VariantLook), keine Tönung mehr; Rainbow läuft über setHueShift
+		viewport.ImageColor3 = if silhouette then Theme.colors.silhouette else Theme.colors.white
+		local modelVariant = if v then v.id else "None"
+		if modelVariant == "Rainbow" then
+			local hueTimer = 0
+			table.insert(stops, Fx.animate(button, function(now: number, dt: number)
+				hueTimer += dt
+				if hueTimer < 0.05 then
+					return
+				end
+				hueTimer = 0
+				local DB = builder()
+				local m = viewport:FindFirstChildOfClass("Model")
+				if DB and m then
+					pcall(DB.setHueShift, m, (now * 0.2) % 1)
+				end
+			end))
+		end
+		-- 3D-Modell nur neu bauen, wenn sich Dino oder Variante ändern (wiederverwendete Karte: behalten)
 		local old = viewport:FindFirstChildOfClass("Model")
-		local keep = old ~= nil and old:GetAttribute("DinoId") == item.dinoId and tokens[viewport] ~= nil
+		local keep = old ~= nil
+			and old:GetAttribute("DinoId") == item.dinoId
+			and (old:GetAttribute("Variant") or "None") == modelVariant
+			and tokens[viewport] ~= nil
 		placeholder.TextTransparency = if silhouette then 0.6 else 0
 		if not keep then
 			placeholder.Visible = true
@@ -610,7 +655,7 @@ function Card.new(opts: { [string]: any }): CardHandle
 				old:Destroy()
 			end
 			if Base.Settings.use3D and item.dinoId then
-				requestModel(viewport, item.dinoId)
+				requestModel(viewport, item.dinoId, modelVariant)
 			end
 		end
 		setEquipped(item.equipped == true or item.selected == true)

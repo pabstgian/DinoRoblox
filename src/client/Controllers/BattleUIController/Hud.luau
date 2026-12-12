@@ -28,6 +28,7 @@
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Kit = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript) :: any
@@ -744,35 +745,20 @@ function Hud:_buildBottom()
 		ZIndex = 8,
 	}, superButton.button)
 
-	-- BLOCK unten rechts mit Zeit-Ring
+	-- 11.12.2026 (Wunsch des Nutzers): der alte BLOCK-Knopf unten rechts ist weg. Geblockt wird über die Block-Bubble
+	-- (erscheint bei der Vorwarnung) oder die Tasten aus Settings.keys.block. blockHolder ist nur noch ein
+	-- unsichtbarer Halter für den Ergebnis-Text direkt unter der Bubble; blockButton ein leerer Ersatz (setColor).
+	local BBL = Settings.block.bubble
 	local blockHolder: Frame = Kit.new("Frame", {
 		Name = "BlockHolder",
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -margin - 6, 1, -margin - 6),
-		Size = UDim2.fromOffset(blockSize, blockSize),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(BBL.x, 0, BBL.y, math.floor(BBL.maxPx * 0.5) + 18),
+		Size = UDim2.fromOffset(blockSize, 30),
+		BackgroundTransparency = 1,
 		ZIndex = 3,
 	}, root)
-	local block = Kit.button({
-		name = "Block",
-		text = KT.block,
-		color = "info",
-		round = true,
-		size = Vector2.new(blockSize, blockSize),
-		textSize = pick(18, 14),
-		parent = blockHolder,
-		zIndex = 4,
-		onClick = function()
-			self:pressBlock()
-		end,
-	})
-	-- Schild über der Schrift (Symbol und Text nebeneinander wären breiter als der runde Knopf)
-	Kit.icon("🛡️", math.floor(blockSize * 0.34), block.button, {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.24),
-		ZIndex = 9,
-	})
-	block.button:SetAttribute("AutoClickSound", false)
-	self.blockButton = block
+	local _ = blockSize
+	self.blockButton = { setColor = function(_color: string) end }
 	self.blockHolder = blockHolder
 	self.blockScale = Kit.new("UIScale", { Name = "Press" }, blockHolder)
 	local ring: Frame = Kit.new("Frame", {
@@ -791,10 +777,10 @@ function Hud:_buildBottom()
 		text = "",
 		font = "title",
 		size = pick(20, 15),
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, 0, 0, -10),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
 		Size = UDim2.fromOffset(260, 26),
-		align = "Right",
+		align = "Center",
 		Visible = false,
 		ZIndex = 9,
 	}, blockHolder)
@@ -819,7 +805,6 @@ function Hud:_buildBottom()
 			}, parentFrame)
 		end
 		if type(hints) == "table" then
-			hint(blockHolder, hints.block)
 			hint(superButton.button, hints.super)
 		end
 	end
@@ -1043,8 +1028,222 @@ function Hud:pressBlock()
 	if self.state.ended then
 		return
 	end
-	press(self.blockScale)
+	local bubble = self.blockBubble
+	press(if bubble ~= nil then bubble.scale else self.blockScale)
 	self.ctx.onBlock()
+end
+
+--[[
+	Block-Bubble (11.12.2026, Wunsch des Nutzers): bei der Vorwarnung erscheint in der Mitte eine rote Schild-Bubble
+	im Stil der Kombo-Kreise (Schatten, Lippe, Glanz, dunkle Kontur). Ein Ring schrumpft bis zum Einschlag auf die
+	Bubble: weiss = noch zu früh, grün = Block-Fenster (50 %), gold = perfekt (100 %, BattleConfig.block
+	.perfectSeconds). Antippen = Block (wie der BLOCK-Knopf und Q). Kein Gegenschlag.
+]]
+local function newInstance(className: string, props: { [string]: any }, parent: Instance?): any
+	local inst: any = Instance.new(className)
+	for key, value in props do
+		inst[key] = value
+	end
+	if parent ~= nil then
+		inst.Parent = parent
+	end
+	return inst
+end
+
+local function roundCorner(parent: Instance)
+	newInstance("UICorner", { CornerRadius = UDim.new(0.5, 0) }, parent)
+end
+
+local function shieldImage(): string?
+	local ok, icons = pcall(function()
+		local shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+		return require(shared:WaitForChild("Config"):WaitForChild("UiIcons") :: ModuleScript) :: any
+	end)
+	if ok and type(icons) == "table" then
+		local id = (icons :: any).assetIds and (icons :: any).assetIds.shield
+		if type(id) == "string" and string.sub(id, 1, 13) == "rbxassetid://" then
+			return id
+		end
+	end
+	return nil
+end
+
+--[[
+	Perfekt geblockt (11.12.2026): derselbe Funkel-Stern wie bei "Perfekt" in der Kombo (Settings.combo.fx.perfect,
+	bernstein-gold, ohne Schrift) einmal über der Bubble abspielen. Sprite-Sheet wie ComboView.flipbook.
+]]
+local function playPerfectSparkle(parent: Instance, position: UDim2, sizePx: number)
+	local combo = (Settings :: any).combo
+	local fx = combo and combo.fx and combo.fx.perfect
+	if type(fx) ~= "table" or type(fx.image) ~= "string" or fx.image == "" then
+		return
+	end
+	local frame, cols, frames, fps = fx.frame, fx.cols, fx.frames, fx.fps or 30
+	local image = newInstance("ImageLabel", {
+		Name = "BlockPerfectFx",
+		BackgroundTransparency = 1,
+		Image = fx.image,
+		ImageRectSize = Vector2.new(frame, frame),
+		ImageRectOffset = Vector2.zero,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position,
+		Size = UDim2.fromOffset(sizePx, sizePx),
+		ZIndex = 46,
+	}, parent)
+	local start = os.clock()
+	local connection: RBXScriptConnection
+	connection = RunService.RenderStepped:Connect(function()
+		local index = math.floor((os.clock() - start) * fps)
+		if index >= frames or image.Parent == nil then
+			connection:Disconnect()
+			image:Destroy()
+			return
+		end
+		image.ImageRectOffset = Vector2.new((index % cols) * frame, (index // cols) * frame)
+	end)
+end
+
+function Hud:_hideBlockBubble(result: string?)
+	local bubble = self.blockBubble
+	if bubble == nil then
+		return
+	end
+	self.blockBubble = nil
+	local BB = Settings.block.bubble
+	if result == nil then
+		bubble.holder:Destroy()
+		return
+	end
+	-- Ergebnis: perfekt / geblockt = kurz grösser und gold bzw. grün, verfehlt = grau zusammenfallen
+	local color = if result == "perfect" then KH.blockPerfect elseif result == "ok" then KH.blockWindow else TC.textDim
+	bubble.button.BackgroundColor3 = color
+	bubble.ringStroke.Color = color
+	if result == "perfect" then
+		local holder = bubble.holder
+		local fx = (Settings :: any).combo and (Settings :: any).combo.fx and (Settings :: any).combo.fx.perfect
+		local sizePx = holder.AbsoluteSize.X * (if fx ~= nil and type(fx.scale) == "number" then fx.scale else 1.6)
+		playPerfectSparkle(holder.Parent or self.numbers, holder.Position, sizePx)
+	end
+	if result == "fail" then
+		TweenService:Create(bubble.scale, TweenInfo.new(BB.popOut, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 }):Play()
+	else
+		tween(bubble.scale, BB.popOut, { Scale = 1.25 })
+	end
+	task.delay(BB.popOut + 0.05, function()
+		bubble.holder:Destroy()
+	end)
+end
+
+function Hud:_showBlockBubble()
+	self:_hideBlockBubble(nil)
+	local BB = Settings.block.bubble
+	-- 11.12.2026 (Nutzer: Block-Kreis lag unter den Angriffs-Kreisen): Die Bubble liegt in der Welt-Ebene
+	-- self.numbers (ScreenGui BattleViewUI, ZIndex 30) statt in der Kit-HUD (Band "battle", DisplayOrder 30). Die
+	-- Kombo-Kreise liegen in BattleViewUI (DisplayOrder 32, ZIndex 20), darum war die Bubble immer darunter.
+	-- Welt-Ebene = echte Pixel: minPx/maxPx mal Kit.getScale(). Lage rechts neben dem Kreis-Bereich (Settings.block.bubble).
+	local layer = self.numbers
+	local uiScale = Kit.getScale()
+	local height = layer.AbsoluteSize.Y
+	local size = math.floor(math.clamp(height * BB.scale, BB.minPx * uiScale, BB.maxPx * uiScale))
+	local outline = TC.outline or Color3.fromRGB(13, 14, 18)
+	local holder = newInstance("Frame", {
+		Name = "BlockBubble",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(BB.x, BB.y),
+		Size = UDim2.fromOffset(size, size),
+		BackgroundTransparency = 1,
+		ZIndex = 40,
+	}, layer)
+	local scale = newInstance("UIScale", { Scale = 0.3 }, holder)
+	-- Zeit-Ring (dunkle Kontur aussen, farbiger Ring)
+	local ring = newInstance("Frame", {
+		Name = "Ring",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(BB.ringScale, BB.ringScale),
+		BackgroundTransparency = 1,
+		ZIndex = 40,
+	}, holder)
+	roundCorner(ring)
+	local ringOutline = newInstance("Frame", {
+		Name = "RingOutline",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -2, 1, -2),
+		BackgroundTransparency = 1,
+		ZIndex = 40,
+	}, ring)
+	roundCorner(ringOutline)
+	newInstance("UIStroke", { Color = outline, Thickness = BB.ringThickness + 4 }, ringOutline)
+	local ringStroke = newInstance("UIStroke", { Color = TC.text, Thickness = BB.ringThickness }, ring)
+	-- Schatten und Lippe unter der Bubble
+	local shadow = newInstance("Frame", {
+		Name = "Shadow",
+		Size = UDim2.fromScale(1, 1),
+		Position = UDim2.fromOffset(0, BB.lip + 4),
+		BackgroundColor3 = outline,
+		BackgroundTransparency = 0.6,
+		ZIndex = 41,
+	}, holder)
+	roundCorner(shadow)
+	local lip = newInstance("Frame", {
+		Name = "Lip",
+		Size = UDim2.fromScale(1, 1),
+		Position = UDim2.fromOffset(0, BB.lip),
+		BackgroundColor3 = KH.block:Lerp(Color3.new(0, 0, 0), 1 - BB.lipFactor),
+		ZIndex = 42,
+	}, holder)
+	roundCorner(lip)
+	newInstance("UIStroke", { Color = outline, Thickness = 3 }, lip)
+	local button = newInstance("TextButton", {
+		Name = "Button",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = KH.block,
+		AutoButtonColor = false,
+		Text = "",
+		ZIndex = 43,
+	}, holder)
+	roundCorner(button)
+	newInstance("UIStroke", { Color = outline, Thickness = 4, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, button)
+	local gloss = newInstance("Frame", {
+		Name = "Gloss",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.24),
+		Size = UDim2.fromScale(0.62, 0.28),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = BB.glossTransparency,
+		ZIndex = 44,
+	}, button)
+	roundCorner(gloss)
+	local image = shieldImage()
+	if image ~= nil then
+		newInstance("ImageLabel", {
+			Name = "Icon",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.52),
+			Size = UDim2.fromScale(0.58, 0.58),
+			BackgroundTransparency = 1,
+			Image = image,
+			ScaleType = Enum.ScaleType.Fit,
+			ZIndex = 45,
+		}, button)
+	else
+		newInstance("TextLabel", {
+			Name = "Icon",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.52),
+			Size = UDim2.fromScale(0.6, 0.6),
+			BackgroundTransparency = 1,
+			Text = "🛡️",
+			TextScaled = true,
+			ZIndex = 45,
+		}, button)
+	end
+	button.MouseButton1Down:Connect(function()
+		self:pressBlock()
+	end)
+	tween(scale, BB.popIn, { Scale = 1 }, Enum.EasingStyle.Back)
+	self.blockBubble = { holder = holder, scale = scale, ring = ring, ringStroke = ringStroke, button = button }
 end
 
 --[[
@@ -1053,6 +1252,10 @@ end
 ]]
 function Hud:setBlockWarning(warning: any)
 	if warning == nil then
+		-- Bubble: Ergebnis aus blockResult (perfekt / geblockt), sonst verpasst (nur wenn eine Warnung lief)
+		local result = self.blockBubbleResult or (if self.warning ~= nil then "fail" else nil)
+		self.blockBubbleResult = nil
+		self:_hideBlockBubble(result)
 		self.warning = nil
 		self.edge.Visible = false
 		self.blockRing.Visible = false
@@ -1070,7 +1273,8 @@ function Hud:setBlockWarning(warning: any)
 		isSuper = warning.isSuper,
 	}
 	self.edge.Visible = true
-	self.blockRing.Visible = true
+	self.blockBubbleResult = nil
+	self:_showBlockBubble()
 	self:showSubBanner(T.blockWarning, KH.block, 0.8)
 	playSound("blockWarning")
 end
@@ -1078,9 +1282,16 @@ end
 function Hud:blockResult(success: boolean, code: number)
 	local text: string
 	local color: Color3
-	if success then
+	if success and code == BC.Perfect then
+		text, color = T.blockPerfect, KH.blockPerfect
+		self.blockBubbleResult = "perfect"
+		playSound("block")
+		-- Kampf-Sounds 11.12.2026: heller Klang zusätzlich zum Block (Config/Sounds blockPerfect)
+		playSound("blockPerfect")
+	elseif success then
 		text = string.format(T.blockOk, math.floor(BattleConfig.block.damageReduction * 100 + 0.5))
 		color = KH.blockWindow
+		self.blockBubbleResult = "ok"
 		playSound("block")
 	elseif code == BC.TooEarly then
 		text, color = T.blockTooEarly, KH.hpMid
@@ -1355,6 +1566,22 @@ function Hud:update(now: number)
 			self.blockRingStroke.Color = TC.textDim
 			mode = "late"
 		end
+		-- Block-Bubble: eigener Ring schliesst sich genauso, gold im Perfekt-Fenster
+		local bubble = self.blockBubble
+		if bubble ~= nil then
+			local bubbleSize = 1 + (Settings.block.bubble.ringScale - 1) * k
+			bubble.ring.Size = UDim2.fromScale(bubbleSize, bubbleSize)
+			local perfectSeconds = tonumber(BattleConfig.block.perfectSeconds) or 0
+			if mode == "window" and math.abs(now - warning.impactAt) <= perfectSeconds then
+				bubble.ringStroke.Color = KH.blockPerfect
+			elseif mode == "window" then
+				bubble.ringStroke.Color = KH.blockWindow
+			elseif mode == "warn" then
+				bubble.ringStroke.Color = TC.text
+			else
+				bubble.ringStroke.Color = TC.textDim
+			end
+		end
 		if mode ~= self.blockMode then
 			self.blockMode = mode
 			self.blockButton.setColor(if mode == "window" then "confirm" elseif mode == "warn" then "deny" else "info")
@@ -1394,6 +1621,12 @@ function Hud:setEnded()
 	self.forfeitButton.button.Visible = false
 	self.abilityBar.Visible = false
 	self.blockHolder.Visible = false
+	-- 12.12.2026 (Wunsch des Nutzers): Reserven oben links/rechts weg, sie überlappten den Siegesbildschirm
+	for _, child in self.root:GetChildren() do
+		if child:IsA("GuiObject") and (child.Name == "Reserve" or child.Name == "EnemyReserve") then
+			child.Visible = false
+		end
+	end
 	self.countdown.Visible = false
 	for _, plate in self.plates do
 		plate.frame.Visible = false

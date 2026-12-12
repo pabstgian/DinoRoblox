@@ -66,6 +66,11 @@ export type Fight = {
 	age: string?,
 }
 
+--- 12.12.2026: Trainer und Bosse 30 % schwächer. Faktor auf HP, Angriff und Verteidigung jedes Trainer-Dinos
+--- (nach Level, Variante und Ei-Bonus; Tempo bleibt). Der Kampfwert ist linear in diesen Werten, also ×0,7.
+--- Gilt im Kampf (BattleService.buildBotFighters, Feld statScale). 1.0 = aus.
+Trainers.statMultiplier = 0.7
+
 Trainers.fights = {
 	Trias = {
 		{ step = 1, id = "Trias_T1", kind = "Trainer", name = "Wanderin Mila",

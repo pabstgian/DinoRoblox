@@ -23,8 +23,8 @@ local Parts = require(UIStyle:WaitForChild("Screens"):WaitForChild("Store"):Wait
 local Style = UI.Theme
 
 local SETTINGS = {
-	windowWidth = 1040,
-	windowHeight = 600,
+	windowWidth = 780, -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
+	windowHeight = 500,
 	columnWidth = 124,
 	columnWidthCompact = 104,
 	columnGap = 10,

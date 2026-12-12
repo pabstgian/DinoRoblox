@@ -683,6 +683,40 @@ function Animations.describe(model: Model): { [string]: any }?
 	}
 end
 
+--[[
+	Prüfung ohne Warten (Angriffs-Labor in Studio, Angriffsanimationen 11.12.2026): spielt `name` auf `model` und
+	rechnet die Spur sofort in festen Schritten (dt, Standard 1/30 s) bis zum Ende durch. Rückgabe
+	{ ok, err?, length, impact, markers = { { name, t } } } (t = echte Sekunden ab Start). Danach Ruhepose.
+]]
+function Animations.simulate(model: Model, name: string, opts: PlayOptions?, dt: number?): { [string]: any }
+	local tr = Animations.play(model, name, opts)
+	local s = rigs[model]
+	if tr == nil or s == nil then
+		return { ok = false, err = "keine Spur (Modell ohne Gelenke?)", markers = {} }
+	end
+	local step = math.clamp(dt or 1 / 30, 1 / 240, 0.1)
+	local out: { [string]: any } = { ok = true, length = tr.duration, impact = tr.impactTime, markers = {} }
+	local seen: { [any]: boolean } = {}
+	local t = 0
+	while t < 30 and not tr.ended do
+		local ok, err = pcall(evaluate, s, step)
+		t += step
+		if not ok then
+			out.ok = false
+			out.err = tostring(err)
+			break
+		end
+		for _, m in tr.markers do
+			if m.fired and not seen[m] then
+				seen[m] = true
+				table.insert(out.markers, { name = m.name, t = t })
+			end
+		end
+	end
+	Animations.stop(model, nil)
+	return out
+end
+
 --- Anzahl gerade angemeldeter Modelle (Debug).
 function Animations.getActiveCount(): number
 	return rigCount

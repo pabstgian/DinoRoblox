@@ -128,26 +128,29 @@ DinoBuilder.JOINT_NAMES = {
 
 -- Varianten: nur Farbe/Material. Rollen ohne Eintrag in colors behalten ihre Grundfarbe.
 DinoBuilder.VariantStyles = {
+	-- 12.12.2026 (Wunsch des Nutzers): Gold heller und metallischer (vorher Metal 0.25, wirkte ocker)
 	Gold = {
-		material = Enum.Material.Metal,
-		reflectance = 0.25,
+		material = Enum.Material.Foil,
+		reflectance = 0.35,
 		colors = {
-			g = Color3.fromRGB(255, 196, 54),
-			gl = Color3.fromRGB(255, 225, 120),
-			gd = Color3.fromRGB(214, 150, 30),
-			gdd = Color3.fromRGB(160, 105, 20),
+			g = Color3.fromRGB(255, 205, 50),
+			gl = Color3.fromRGB(255, 236, 140),
+			gd = Color3.fromRGB(238, 168, 30),
+			gdd = Color3.fromRGB(190, 120, 15),
 			b = Color3.fromRGB(255, 232, 160),
 			bd = Color3.fromRGB(230, 190, 100),
 			w = Color3.fromRGB(255, 248, 215),
 		},
 		keep = { k = true, am = true, p = true, pd = true },
 	},
+	-- 12.12.2026 (Wunsch des Nutzers): Shiny hell-perlmutt statt blass durchsichtig (Glitzer: VariantLook)
 	Diamond = {
-		material = Enum.Material.Glass,
-		transparency = 0.25,
-		reflectance = 0.1,
-		tint = Color3.fromRGB(175, 238, 255),
-		tintAmount = 0.75,
+		material = Enum.Material.SmoothPlastic, -- Glas wirkt im ViewportFrame grau
+		transparency = 0,
+		reflectance = 0.25,
+		tint = Color3.fromRGB(240, 253, 255),
+		tintAmount = 0.9,
+		neonRoles = { gl = true }, -- helle Stellen glühen weiss-blau (Glanz)
 		keep = { k = true, am = true, p = true, pd = true },
 	},
 	Shadow = {
@@ -167,7 +170,7 @@ DinoBuilder.VariantStyles = {
 		neonRoles = { am = true },
 	},
 	Neon = {
-		darken = 0.3,
+		darken = 0.2, -- 12.12.2026 (Wunsch des Nutzers): dunkler Körper, Neon-Linien stechen mehr heraus (vorher 0.3)
 		neonRoles = { gd = true, gdd = true, am = true },
 		keep = { k = true, w = true, p = true, pd = true },
 	},
@@ -182,7 +185,8 @@ DinoBuilder.VariantStyles = {
 			w = Color3.fromRGB(240, 240, 255),
 			am = Color3.fromRGB(150, 230, 255),
 		},
-		neonRoles = { am = true },
+		-- 12.12.2026 (Wunsch des Nutzers): Nebel-Streifen leuchten (vorher nur das Maul)
+		neonRoles = { am = true, gl = true },
 	},
 	Rainbow = {
 		rainbow = true,
@@ -879,6 +883,17 @@ function DinoBuilder.applyVariant(model: Model, variantId: string)
 	if style and style.rainbow then
 		DinoBuilder.setHueShift(model, 0)
 	end
+	-- 12.12.2026 (Wunsch des Nutzers): Variante am ganzen Modell (Funkel-Punkte, Partikel-Aura, Licht, Umriss)
+	local lookModule = script.Parent:FindFirstChild("VariantLook")
+	if lookModule and lookModule:IsA("ModuleScript") then
+		local okLook, look = pcall(require, lookModule)
+		if okLook and type(look) == "table" and type(look.decorate) == "function" then
+			local okDecorate, err = pcall(look.decorate, model, variantId)
+			if not okDecorate then
+				warn("[DinoBuilder] VariantLook: " .. tostring(err))
+			end
+		end
+	end
 end
 
 --- Regenbogen-Hook: verschiebt den Farbton aller Teile (shift 0..1). Die Zieh-UI ruft das z.B. jede Frame
@@ -896,7 +911,8 @@ function DinoBuilder.setHueShift(model: Model, shift: number)
 		local _, s, v = toColor(palette[role]):ToHSV()
 		local t = part:GetAttribute("RainbowT")
 		local hue = ((if type(t) == "number" then t else 0) * 0.8 + shift) % 1
-		part.Color = Color3.fromHSV(hue, math.max(0.55, s), math.max(0.55, v))
+		-- 12.12.2026 (Wunsch des Nutzers): kräftiger Regenbogen (vorher min. 0.55 / 0.55)
+		part.Color = Color3.fromHSV(hue, math.max(0.8, s), math.max(0.92, v))
 	end)
 end
 

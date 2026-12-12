@@ -53,6 +53,8 @@ local ComboView = require(script:WaitForChild("ComboView") :: ModuleScript)
 local Lobby = require(script:WaitForChild("Lobby") :: ModuleScript)
 local Results = require(script:WaitForChild("Results") :: ModuleScript)
 local Flow = require(script:WaitForChild("Flow") :: ModuleScript)
+-- Angriffsanimationen 11.12.2026: Treffer-Anzeige auf den Einschlag der Animation legen
+local Strikes = require(script:WaitForChild("Strikes") :: ModuleScript)
 
 local Net = Util.loadShared("Net")
 local BattleShared = Util.loadShared("Battle")
@@ -162,8 +164,14 @@ local function callController(name: string, fnName: string, ...: any): (boolean,
 	return true, result
 end
 
+--- Zuschauen 10.12.2026: true, solange Ereignisse eines fremden Kampfs laufen (dann keine Kampf-Sounds).
+local spectating = false
+
 --- Sound über den SoundController (src/shared/Config/Sounds.luau). Fehlt er oder ist der Platz leer: still.
 local function playSound(key: string, opts: any?)
+	if spectating then
+		return
+	end
 	callController("SoundController", "play", key, opts)
 end
 
@@ -1033,7 +1041,32 @@ local function clearWarningFrom(v: any, ref: number)
 	v.arena:setWarning(ref, 0)
 end
 
+--[[
+	Angriffsanimationen 11.12.2026: Funktion für später (am Einschlag-Marker, Strikes.luau). Merkt sich, ob sie zu
+	einer Zuschauer-Arena gehört, und stellt beim Aufruf `spectating` (Töne stumm) passend ein.
+]]
+local function deferred(v: any, fn: () -> ()): () -> ()
+	local spectator = v ~= nil and v.spectator == true
+	return function()
+		local before = spectating
+		spectating = spectator
+		local ok, err = pcall(fn)
+		spectating = before
+		if not ok then
+			error(err, 0)
+		end
+	end
+end
+
 local handlers: { [number]: (v: any, e: { any }) -> () } = {}
+
+-- Kampf-Sounds 11.12.2026: Herzschlag-Schwelle (Config/Sounds.lowHpShare) und Status-Gruppen für statusBad/statusGood
+local LOW_HP_SHARE: number = (function()
+	local ok, cfg = pcall(require, game:GetService("ReplicatedStorage").Shared.Config.Sounds)
+	return if ok and type(cfg) == "table" and type(cfg.lowHpShare) == "number" then cfg.lowHpShare else 0.25
+end)()
+local BAD_STATUS = { [ST.Stun] = true, [ST.Slow] = true, [ST.WeakenAttack] = true, [ST.WeakenDefense] = true, [ST.Bleed] = true }
+local GOOD_STATUS = { [ST.Shield] = true, [ST.BuffAttack] = true, [ST.BuffDefense] = true, [ST.BuffSpeed] = true, [ST.Rage] = true, [ST.TeamBuff] = true }
 
 handlers[ET.Enter] = function(v, e)
 	local ref, dinoIndex, hp = e[2], e[3], e[4]
@@ -1050,6 +1083,7 @@ handlers[ET.Enter] = function(v, e)
 		dino.alive = true
 	end
 	clearFighterStatuses(unit)
+	playSound("dinoEnter")
 	if v.arena:hasActor(ref, dinoIndex) then
 		v.arena:play(ref, "Roar")
 	elseif dino ~= nil then
@@ -1068,35 +1102,44 @@ handlers[ET.Hit] = function(v, e)
 	if dino ~= nil and type(hpAfter) == "number" then
 		dino.hp = hpAfter
 	end
-	v.hud:damageNumber(targetRef, amount or 0, kind, flags)
-	if not Events.hasFlag(flags, HF.Dodged) then
-		if kind == HK.Normal then
-			if type(attackerRef) == "number" and attackerRef ~= 0 then
-				local clock = os.clock()
-				if clock - (v.lastAttack[attackerRef] or 0) > 0.25 then
-					v.lastAttack[attackerRef] = clock
-					v.arena:play(attackerRef, "Attack")
-				end
+	-- Angriffsanimationen 11.12.2026: Zahl, Hit-Reaktion und Töne erst am Einschlag-Marker des Angriffs
+	local function show()
+		v.hud:damageNumber(targetRef, amount or 0, kind, flags)
+		if Events.hasFlag(flags, HF.Dodged) then
+			playSound("dodge")
+		else
+			if Events.hasFlag(flags, HF.Crit) then
+				playSound("crit")
 			end
-			v.arena:play(targetRef, "Hit")
-			v.arena:flash(targetRef, C.text, 0.15)
-			-- P2-UI Kampf: leichtes Kamera-Wackeln bei jedem Treffer
-			v.arena:shake(Settings.arena.shakeHit, 0.18)
-			playSound("hit")
-		elseif kind == HK.Special or kind == HK.Super then
-			v.arena:play(targetRef, "Hit")
-			playSound("hitSpecial")
-			v.arena:flash(targetRef, if kind == HK.Super then C.damageSuper else C.damageSpecial, 0.35)
-			if Events.hasFlag(flags, HF.Blocked) then
-				v.arena:flash(targetRef, C.blockWindow, 0.4)
+			-- Herzschlag, wenn der eigene Dino unter LOW_HP_SHARE seiner Leben fällt (Abklingzeit im Sound-Platz)
+			if target.isYou and dino ~= nil and type(hpAfter) == "number" and hpAfter > 0 and hpAfter / math.max(dino.maxHp or 1, 1) < LOW_HP_SHARE then
+				playSound("lowHp")
 			end
-		elseif kind == HK.Dot then
-			v.arena:flash(targetRef, C.damageDot, 0.15)
-		elseif kind == HK.Reflect then
-			v.arena:flash(targetRef, C.damageReflect, 0.15)
 		end
+		if not Events.hasFlag(flags, HF.Dodged) then
+			if kind == HK.Normal then
+				-- Angriffs-Animation des Angreifers: Strikes.onHit (Angriffsanimationen 11.12.2026)
+				v.arena:play(targetRef, "Hit")
+				v.arena:flash(targetRef, C.text, 0.15)
+				-- P2-UI Kampf: leichtes Kamera-Wackeln bei jedem Treffer
+				v.arena:shake(Settings.arena.shakeHit, 0.18)
+				playSound("hit")
+			elseif kind == HK.Special or kind == HK.Super then
+				v.arena:play(targetRef, "Hit")
+				playSound("hitSpecial")
+				v.arena:flash(targetRef, if kind == HK.Super then C.damageSuper else C.damageSpecial, 0.35)
+				if Events.hasFlag(flags, HF.Blocked) then
+					v.arena:flash(targetRef, C.blockWindow, 0.4)
+				end
+			elseif kind == HK.Dot then
+				v.arena:flash(targetRef, C.damageDot, 0.15)
+			elseif kind == HK.Reflect then
+				v.arena:flash(targetRef, C.damageReflect, 0.15)
+			end
+		end
+		v.hud:refreshUnit(targetRef)
 	end
-	v.hud:refreshUnit(targetRef)
+	Strikes.onHit(v, attackerRef, targetRef, kind, flags, deferred(v, show))
 end
 
 handlers[ET.Heal] = function(v, e)
@@ -1112,6 +1155,7 @@ handlers[ET.Heal] = function(v, e)
 	if dinoIndex == unit.active and unit.onField then
 		v.hud:healNumber(ref, amount or 0)
 		v.arena:flash(ref, C.heal, 0.3)
+		playSound("heal")
 	end
 	v.hud:refreshUnit(ref)
 end
@@ -1131,6 +1175,11 @@ handlers[ET.Status] = function(v, e)
 		}
 		if statusId == ST.Stun then
 			v.arena:flash(ref, C.warn, 0.3)
+		end
+		if BAD_STATUS[statusId] then
+			playSound("statusBad")
+		elseif GOOD_STATUS[statusId] then
+			playSound("statusGood")
 		end
 	end
 	v.hud:refreshUnit(ref)
@@ -1153,10 +1202,16 @@ handlers[ET.KO] = function(v, e)
 	if unit.isYou then
 		v.combo:clear()
 	end
-	v.arena:knockOut(ref)
-	v.hud:addFeed(string.format(T.koFeed, Util.fighterName(dino), ownerText(unit)), if unit.side == v.state.yourSide then C.ally else C.enemy)
-	v.hud:showBanner(T.ko .. "!", C.bad, 1.0)
-	playSound("ko")
+	-- Angriffsanimationen 11.12.2026: eigener Angriff bricht ab; Umfallen erst nach dem letzten gezeigten Treffer
+	Strikes.cancel(v, ref)
+	Strikes.afterIncoming(v, ref, deferred(v, function()
+		if v.arena:hasActor(ref, dinoIndex) then
+			v.arena:knockOut(ref)
+		end
+		v.hud:addFeed(string.format(T.koFeed, Util.fighterName(dino), ownerText(unit)), if unit.side == v.state.yourSide then C.ally else C.enemy)
+		v.hud:showBanner(T.ko .. "!", C.bad, 1.0)
+		playSound("ko")
+	end))
 	if type(nextIndex) == "number" and nextIndex > 0 then
 		unit.active = nextIndex
 		unit.onField = false
@@ -1203,16 +1258,20 @@ handlers[ET.ComboStart] = function(v, e)
 	end
 	local previous = unit.pending
 	unit.pending = { isSuper = isSuper, impactAt = impactAt }
+	-- Angriffsanimationen 11.12.2026: Ausholen bis zum Einschlag (ersetzt "SuperWindup")
+	Strikes.onComboStart(v, ref, isSuper, impactAt)
 	if isSuper then
 		if previous == nil or not previous.isSuper then
 			local dino = unit.dinos[unit.active]
-			v.arena:play(ref, "SuperWindup")
 			v.arena:setGlow(ref, C.super)
 			v.hud:showBanner(T.superBanner, C.superFull, 1.2)
 			v.hud:specialPopup(ref, Util.specialName(dino) .. "!", C.superFull)
 			playSound("super")
 		end
 	else
+		if previous == nil then
+			playSound("specialWindup")
+		end
 		v.arena:setGlow(ref, C.chargeFull)
 	end
 	-- Einschlag verschoben: die neue Vorwarnung kommt vom Server.
@@ -1231,6 +1290,7 @@ handlers[ET.ComboCancel] = function(v, e)
 	unit.pending = nil
 	v.arena:setGlow(ref, nil)
 	clearWarningFrom(v, ref)
+	Strikes.cancel(v, ref) -- Angriffsanimationen: Ausholen stoppt, Effekte weg
 	if unit.isYou then
 		v.combo:clear()
 	end
@@ -1245,7 +1305,6 @@ handlers[ET.Special] = function(v, e)
 	end
 	unit.pending = nil
 	v.arena:setGlow(ref, nil)
-	v.arena:play(ref, if isSuper then "SuperHit" else "Special")
 	local dino = unit.dinos[unit.active]
 	if not isSuper then
 		v.hud:specialPopup(ref, Util.specialName(dino), C.damageSpecial)
@@ -1254,14 +1313,17 @@ handlers[ET.Special] = function(v, e)
 		local color = if comboPercent >= 90 then C.ratingPerfect elseif comboPercent >= 60 then C.ratingGood else C.ratingMissed
 		v.hud:showSubBanner(string.format(T.comboResult, comboPercent), color, 1.3)
 	end
-	for _, target in v.state.order do
-		if target.side ~= unit.side and target.onField and not target.defeated then
-			v.arena:impact(target.ref, if isSuper then C.damageSuper else C.damageSpecial, if isSuper then 1 else 0.6)
+	-- Angriffsanimationen 11.12.2026: Splitter, Wackeln und Zoom am Einschlag-Marker der Bubble-Attacke
+	Strikes.onSpecial(v, ref, isSuper, deferred(v, function()
+		for _, target in v.state.order do
+			if target.side ~= unit.side and target.onField and not target.defeated then
+				v.arena:impact(target.ref, if isSuper then C.damageSuper else C.damageSpecial, if isSuper then 1 else 0.6)
+			end
 		end
-	end
-	v.arena:shake(if isSuper then Settings.arena.shakeSuper else Settings.arena.shakeSpecial)
-	-- P2-UI Kampf: Kamera-Zoom zum Angreifer bei Spezial und Super
-	v.arena:zoom(ref, isSuper)
+		v.arena:shake(if isSuper then Settings.arena.shakeSuper else Settings.arena.shakeSpecial)
+		-- P2-UI Kampf: Kamera-Zoom zum Angreifer bei Spezial und Super
+		v.arena:zoom(ref, isSuper)
+	end))
 	clearWarningFrom(v, ref)
 	v.hud:refreshUnit(ref)
 end
@@ -1281,6 +1343,7 @@ handlers[ET.Left] = function(v, e)
 		dino.hp = 0
 	end
 	clearWarningFrom(v, ref)
+	Strikes.cancel(v, ref)
 	v.arena:knockOut(ref)
 	v.hud:addFeed(string.format(T.leftFeed, ownerText(unit)), C.textDim)
 	v.hud:refreshUnit(ref)
@@ -1288,6 +1351,7 @@ end
 
 handlers[ET.Enrage] = function(v, _e)
 	v.state.enrage = true
+	playSound("enrage", { pitch = 0.7 })
 	v.hud:showBanner(T.enrage, C.bad, 1.4)
 	v.hud:showSubBanner(T.enrageSub, C.bad, 1.6)
 	v.hud:addFeed(T.enrage, C.bad)
@@ -1309,6 +1373,8 @@ handlers[ET.Pattern] = function(v, e)
 		Util.rarityColor(if dino ~= nil then dino.rarity else nil),
 		Util.specialName(dino)
 	)
+	-- Angriffsanimationen 11.12.2026: Bubble-Attacke des eigenen Dinos schlägt zum Einschlag zu
+	Strikes.setImpact(v, v.state.you, tonumber(impactAt))
 end
 
 handlers[ET.Rating] = function(v, e)
@@ -1328,6 +1394,7 @@ handlers[ET.BlockWarning] = function(v, e)
 	v.warning = { attackerRef = attackerRef, impactAt = impactAt, isSuper = isSuper, blockBonus = blockBonus }
 	v.hud:setBlockWarning(v.warning)
 	v.arena:setWarning(attackerRef, math.max(impactAt - Rules.now(), 0.2) + 0.15)
+	Strikes.setImpact(v, attackerRef, impactAt) -- Angriffsanimationen: Einschlag des Gegners
 end
 
 handlers[ET.BlockResult] = function(v, e)
@@ -1435,6 +1502,7 @@ local function closeView()
 	pcall(function()
 		v.results:destroy()
 	end)
+	pcall(Strikes.flushAll, v) -- Angriffsanimationen
 	pcall(function()
 		v.arena:destroy()
 	end)
@@ -1445,6 +1513,8 @@ local function closeView()
 	v.bin.clean()
 	setPlayerList(true)
 	callController("MenuController", "setHudVisible", true)
+	-- 12.12.2026: lokales Attribut (nur dieser Client), damit das Tutorial erst nach dem Ergebnis-Fenster wieder erscheint
+	LocalPlayer:SetAttribute("BattleViewOpen", false)
 	showNextInvite()
 end
 
@@ -1551,6 +1621,7 @@ onStarted = function(info: any)
 	end
 	callController("MenuController", "closeAll")
 	callController("MenuController", "setHudVisible", false)
+	LocalPlayer:SetAttribute("BattleViewOpen", true) -- 12.12.2026 (siehe closeView)
 	resetWaiting()
 	hideInvitePopup()
 	lastMode = BattleConfig.resolveMode(info.mode) or lastMode
@@ -1578,8 +1649,9 @@ onStarted = function(info: any)
 		yourSide = state.yourSide,
 		yourRef = state.you,
 		lowQuality = Util.isTouch(),
-		-- P2-UI Kampf: Zeitalter für einen späteren Umzug in die Map-Arena (Settings.arenaOrigin)
-		age = if state.trainer ~= nil then state.trainer.age else nil,
+		-- Zuschauen 10.12.2026: Ort in der Map-Arena (Zeitalter und Platz vom Server, Settings.arenaOrigin)
+		age = if type(info.age) == "string" then info.age elseif state.trainer ~= nil then state.trainer.age else nil,
+		stage = info.stage,
 	})
 	v.arena:setUnits(state.order)
 	for _, unit in state.order do
@@ -1632,18 +1704,37 @@ onStarted = function(info: any)
 		end,
 	})
 	v.combo = ComboView.new(root, sendTap)
+	-- Kampf-Sounds 11.12.2026: Gong, sobald der Kampf beginnt (nach dem Countdown 3-2-1)
+	local battleIdForGong = info.battleId
+	task.delay(math.max(state.startAt - Rules.now(), 0), function()
+		if view ~= nil and view.battleId == battleIdForGong then
+			playSound("battleStart")
+		end
+	end)
 	v.results = Results.new(root, {
 		onAgain = function(modeKey: string)
 			closeView()
 			openLobby(modeKey)
-			-- Eier statt Packs 09.12.2026: nach einem Trainer-Kampf nur die Liste zeigen (nächster Kampf wählbar)
 			if modeKey ~= "Trainer" then
 				task.spawn(joinMode, modeKey)
+			else
+				-- 12.12.2026 (Wunsch des Nutzers): WEITER startet direkt den nächsten Trainer-Kampf. Ist keiner frei
+				-- (Zeitalter fertig/gesperrt), bleibt die Trainer-Liste offen wie bisher.
+				local okLock, WorldLock = pcall(function()
+					return require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript) :: any
+				end)
+				if okLock and WorldLock ~= nil and lobby ~= nil then
+					local age = lobby:_trainerAge()
+					local step = if WorldLock.isAgeOpen(age) then WorldLock.nextFight(age) else nil
+					if type(step) == "number" then
+						startTrainer(age, step)
+					end
+				end
 			end
 		end,
 		onLobby = function()
+			-- 12.12.2026 (Wunsch des Nutzers): LOBBY = zurück in die Welt, ohne dass das Kampf-Fenster offen bleibt
 			closeView()
-			openLobby(lastMode)
 		end,
 		onClose = function()
 			closeView()
@@ -1664,10 +1755,157 @@ onStarted = function(info: any)
 end
 
 ---------------------------------------------------------------------------
+-- Zuschauen (10.12.2026)
+---------------------------------------------------------------------------
+
+--[[
+	Fremde Kämpfe in der Map-Arena mitsehen (Server: BattleService "Spectate"). Jeder Kampf bekommt eine eigene
+	Arena im Zuschauer-Modus (Arena.new spectator = true: nur Dinos, Avatare und Effekte, Kamera bleibt beim Spieler)
+	am Platz, den der Server vergibt. Die Ereignisse laufen durch dieselben Handler wie der eigene Kampf; HUD und
+	Combo sind stumm (keine Anzeige, keine Sounds). Nur Kämpfe im eigenen Zeitalter (Spieler-Attribut "Age"),
+	höchstens Settings.spectate.maxBattles gleichzeitig. Nach dem Ende jubelt die Siegerseite, dann räumt es auf.
+]]
+local spectated: { [any]: any } = {}
+
+local function noop() end
+local MUTE = setmetatable({}, {
+	__index = function()
+		return noop
+	end,
+})
+
+local function closeSpectate(battleId: any)
+	local s = spectated[battleId]
+	if s == nil then
+		return
+	end
+	spectated[battleId] = nil
+	pcall(Strikes.flushAll, s) -- Angriffsanimationen
+	pcall(function()
+		s.arena:destroy()
+	end)
+end
+
+local function spectateCount(): number
+	local count = 0
+	for _ in spectated do
+		count += 1
+	end
+	return count
+end
+
+local function onSpectate(kind: any, a: any, b: any)
+	if kind == "start" then
+		local info = a
+		if type(info) ~= "table" or info.battleId == nil then
+			return
+		end
+		if view ~= nil and view.battleId == info.battleId then
+			return
+		end
+		closeSpectate(info.battleId)
+		local myAge = Players.LocalPlayer:GetAttribute("Age")
+		if type(myAge) == "string" and type(info.age) == "string" and myAge ~= info.age then
+			return
+		end
+		local limit = (Settings.spectate and Settings.spectate.maxBattles) or 6
+		if spectateCount() >= limit then
+			return
+		end
+		local state = buildState(info)
+		local ok, arena = pcall(Arena.new, {
+			arenaType = state.arena,
+			yourSide = 1,
+			yourRef = nil,
+			lowQuality = true,
+			age = info.age,
+			stage = info.stage,
+			spectator = true,
+		})
+		if not ok then
+			warn(`[BattleUI] Zuschauer-Arena: {tostring(arena)}`)
+			return
+		end
+		local s: any = {
+			battleId = info.battleId,
+			state = state,
+			arena = arena,
+			hud = MUTE,
+			combo = MUTE,
+			warning = nil,
+			lastAttack = {} :: { [number]: number },
+			spectator = true,
+		}
+		spectated[info.battleId] = s
+		arena:setUnits(state.order)
+		for _, unit in state.order do
+			if not unit.defeated then
+				local dino = unit.dinos[unit.active]
+				if type(dino) == "table" and dino.alive ~= false then
+					arena:spawn(unit.ref, unit.side, dino, unit.active)
+				end
+			end
+		end
+		local avatarSpecs = {}
+		for _, unit in state.order do
+			local dino = unit.dinos[unit.active] or unit.dinos[1]
+			local isBoss = type(dino) == "table" and type(dino.boss) == "table"
+				or (unit.side == 2 and state.trainer ~= nil and state.trainer.kind == "Boss")
+			table.insert(avatarSpecs, { ref = unit.ref, side = unit.side, userId = unit.userId, name = unit.name, boss = isBoss })
+		end
+		pcall(arena.setAvatars, arena, avatarSpecs)
+	elseif kind == "events" then
+		local s = spectated[a]
+		if s == nil or type(b) ~= "table" then
+			return
+		end
+		spectating = true
+		for _, e in b do
+			if type(e) == "table" then
+				local handler = handlers[e[1]]
+				if handler ~= nil then
+					pcall(handler, s, e)
+				end
+			end
+		end
+		spectating = false
+	elseif kind == "end" then
+		local s = spectated[a]
+		if s == nil then
+			return
+		end
+		local winnerSide = if type(b) == "table" then tonumber(b.winnerSide) else nil
+		if winnerSide ~= nil and winnerSide ~= 0 then
+			pcall(function()
+				s.arena:victory(s.arena:refsOfSide(winnerSide), nil)
+			end)
+		end
+		local seconds = (Settings.spectate and Settings.spectate.endSeconds) or 4
+		task.delay(seconds, function()
+			if spectated[a] == s then
+				closeSpectate(a)
+			end
+		end)
+	end
+end
+
+---------------------------------------------------------------------------
 -- Remotes verbinden
 ---------------------------------------------------------------------------
 
 local function connectBattleRemotes()
+	-- Zuschauen 10.12.2026
+	local spectateRemote = battleEvent("Spectate")
+	if spectateRemote ~= nil then
+		spectateRemote.OnClientEvent:Connect(function(kind: any, a: any, b: any)
+			local ok, err = pcall(onSpectate, kind, a, b)
+			spectating = false
+			if not ok then
+				warn(`[BattleUI] Zuschauen ({tostring(kind)}): {tostring(err)}`)
+			end
+		end)
+	end
+
 	local started = battleEvent(R.Started)
 	if started ~= nil then
 		started.OnClientEvent:Connect(onStarted)
@@ -1910,6 +2148,19 @@ function BattleUIController:Start()
 		end
 	end)
 
+	-- Angriffsanimationen 11.12.2026: Angriffs-Labor (Knopf "Angriffe"), nur in Roblox Studio
+	if RunService:IsStudio() then
+		task.spawn(function()
+			local okLab, lab = pcall(require, script:WaitForChild("AttackLab", 5) :: ModuleScript)
+			if okLab and type(lab) == "table" then
+				lab.mount({
+					isBusy = function(): boolean
+						return view ~= nil
+					end,
+				})
+			end
+		end)
+	end
 	connectInventory()
 	connectMatchmaking()
 	-- Läuft schon ein Kampf (z. B. nach einem Neuladen der Skripte)? Dann Kampf-Ansicht öffnen.

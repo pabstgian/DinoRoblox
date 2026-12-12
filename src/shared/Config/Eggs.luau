@@ -17,8 +17,8 @@
 	- Rebirth: Trainer-/Boss-Siege und Eier fallen zurück (jeder Durchgang neu ab Trias). Trainer werden dabei NICHT
 	  stärker. Rebirth ist in jedem Zeitalter möglich (nicht erst nach dem Eiszeit-Boss).
 
-	Ziehen (Server, DrawService): zuerst die Seltenheit (eigenes Gesamtglück × luckMultiplier des Eis, Deckel ×
-	capMultiplier wie früher bei den Packs), dann eine Art dieser Seltenheit aus dem Ei. Fehlt die gewürfelte
+	Ziehen (Server, DrawService): zuerst die Seltenheit (seit 10.12.2026 FESTE Chancen je Platz, Eggs.fixedOdds; nur
+	gekauftes Glück verschiebt sie, Packs.eggOdds), dann eine Art dieser Seltenheit aus dem Ei. Fehlt die gewürfelte
 	Seltenheit im Ei, gilt die nächste vorhandene DARUNTER, sonst die nächste DARÜBER (Fossil-Eier haben kein
 	Gewöhnlich, das Spezial-Ei liefert so mindestens Legendär). Varianten: feste Chancen, im Spezial-Ei ×
 	variantMultipliers. Die Seltenheit einer Art steht in Data/DinoStats.luau und muss Eggs.rarityPlan entsprechen.
@@ -99,14 +99,49 @@ Eggs.kindsPerTier = { "Coins", "Coins", "Coins", "Coins", "Fossils", "Fossils", 
 --- Freischalt-Schritt je Platz (siehe oben).
 Eggs.unlockStepBySlot = { 0, 1, 2, 3, 2, 3, 4 }
 
---- Glück-Faktor und Deckel-Faktor je Platz (Startwerte, Simulation stimmt nach; OFFEN).
+--- VERALTET seit 10.12.2026 (feste Chancen, Eggs.fixedOdds): Glück-Faktor und Deckel-Faktor je Platz. Bleiben nur
+--- für alte Leser (PackInfo.luckMultiplier/capMultiplier); die Chancen-Formel liest sie nicht mehr.
 Eggs.luckMultiplierBySlot = { 1, 2, 4, 8, 25, 60, 100 }
 Eggs.capMultiplierBySlot = { 1, 1, 1.5, 2, 3, 4, 5 }
+
+--[[
+	FESTE CHANCEN je Platz (Entscheid des Nutzers 10.12.2026: "Es sind fixe Chancen ... Die bleiben immer gleich.").
+	Gleich in allen 4 Zeitaltern. Siege, Serie, Rebirth, Pets und Spielzeit ändern sie NICHT mehr. Einzige Ausnahme:
+	gekauftes Glück (Glück-Pässe, Glückstränke, Max-Glück, Server-Glück; Luck.compute, Packs.eggOdds). Summe je Zeile 1.
+	Fehlt eine Seltenheit im Ei, geht ihr Anteil an die nächste vorhandene darunter (sonst darüber, Packs.resolveRarity):
+	Fossil-Eier haben keine gewöhnlichen Arten, ihr Gewöhnlich-Anteil wird zu Selten.
+	Varianten (Gold, Shiny, Rainbow, Shadow, Neon, Galaxy) sind davon NICHT betroffen (Variants, unverändert).
+
+	    Platz        Gew.   Selten  Episch  Legendär  Mythisch  Secret
+	    1 Münzen     70 %   25 %    4,5 %   0,45 %    0,05 %    –
+	    2 Münzen     60 %   30 %    8,5 %   1,3 %     0,2 %     –
+	    3 Münzen     50 %   34 %    13 %    2,5 %     0,5 %     –
+	    4 Münzen     40 %   36 %    19 %    4 %       1 %       –
+	    5 Fossil     30 %   38 %    23 %    7 %       2 %       –
+	    6 Fossil     20 %   38 %    28 %    10 %      4 %       –
+	    7 Spezial    –      –       –       80 %      19,9 %    0,1 %
+]]
+Eggs.fixedOdds = {
+	{ Common = 0.70, Rare = 0.25, Epic = 0.045, Legendary = 0.0045, Mythic = 0.0005, Secret = 0 },
+	{ Common = 0.60, Rare = 0.30, Epic = 0.085, Legendary = 0.013, Mythic = 0.002, Secret = 0 },
+	{ Common = 0.50, Rare = 0.34, Epic = 0.13, Legendary = 0.025, Mythic = 0.005, Secret = 0 },
+	{ Common = 0.40, Rare = 0.36, Epic = 0.19, Legendary = 0.04, Mythic = 0.01, Secret = 0 },
+	{ Common = 0.30, Rare = 0.38, Epic = 0.23, Legendary = 0.07, Mythic = 0.02, Secret = 0 },
+	{ Common = 0.20, Rare = 0.38, Epic = 0.28, Legendary = 0.10, Mythic = 0.04, Secret = 0 },
+	{ Common = 0, Rare = 0, Epic = 0, Legendary = 0.80, Mythic = 0.199, Secret = 0.001 },
+} :: { { [string]: number } }
+
+--- Feste Chancen eines Platzes (Kopie, fehlender Platz = Platz 1).
+function Eggs.oddsForSlot(slot: number): { [string]: number }
+	return table.clone(Eggs.fixedOdds[slot] or Eggs.fixedOdds[1])
+end
 
 --- Stärke-Bonus der Art nach ihrem Heim-Ei (Kampfwert-Faktor, ersetzt den Etappen-Bonus aus Worlds.stageBonus).
 --- Platz 1–2 ×1, 3–4 ×1,1, Fossil-Ei 5–6 ×1,25. Secret-Arten (nur Spezial-Ei) ×1,25. Wirkt wie früher als
 --- Bonus^(1/3) auf HP, Angriff und Verteidigung (Shared.Data.getStageStatFactor).
-Eggs.statBonusBySlot = { 1, 1, 1.1, 1.1, 1.25, 1.25, 1.25 }
+--- 11.12.2026 (Wunsch des Nutzers: "je krasser das Ei, nochmal viel stärker"): vorher { 1, 1, 1.1, 1.1, 1.25, 1.25, 1.25 }.
+--- Kampfwert-Faktor je Platz: 1 / 1,25 / 1,6 / 2 / Fossil 3 / 4 / Spezial 5 (auf die Werte wirkt Bonus^(1/3)).
+Eggs.statBonusBySlot = { 1, 1.25, 1.6, 2.0, 3.0, 4.0, 5.0 }
 
 --- Preise je Zeitalter und Platz 1..7 (Platz 1–4 Münzen, 5–7 Fossilien). Startwerte, OFFEN.
 Eggs.prices = {

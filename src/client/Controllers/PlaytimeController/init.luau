@@ -37,6 +37,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
+local TweenService = game:GetService("TweenService")
 
 local PlaytimeController = {}
 
@@ -269,6 +270,8 @@ end
 ---------------------------------------------------------------------------
 
 local current: any = nil
+--- 12.12.2026: Banner "Belohnung bereit!" (weiter unten gesetzt, open() braucht es schon vorher)
+local hideBanner: () -> ()
 local receivedAt = 0
 local claimRemote: any = nil
 local activityRemote: any = nil
@@ -894,6 +897,7 @@ function PlaytimeController.open(): boolean
 	if v == nil then
 		return false
 	end
+	hideBanner() -- 12.12.2026: Banner "Belohnung bereit!" weg, sobald die Tafel aufgeht
 	if not v.panel.isOpen() then
 		v.panel.open()
 		render()
@@ -980,6 +984,178 @@ local function toastAll(list: any, kind: string)
 	end
 end
 
+---------------------------------------------------------------------------
+-- Banner "Belohnung bereit!" (12.12.2026)
+---------------------------------------------------------------------------
+-- Gross, oben in der Mitte (Band "announce"), fällt mit Feder herein, pulsiert, Regenbogen-Rand. Knopf
+-- "ABHOLEN!" holt alles ab (Playtime.Claim("all")), ein Tipp auf das Banner öffnet die Tafel. Verschwindet nach
+-- BANNER.seconds, beim Abholen oder wenn die Tafel aufgeht.
+local BANNER = {
+	seconds = 15,
+	size = Vector2.new(560, 124),
+	sizeCompact = Vector2.new(430, 100),
+	top = 70,
+	pulseScale = 1.05,
+	pulseHalf = 0.45,
+}
+local banner: { frame: Frame, scale: UIScale, stops: { () -> () }, token: number }? = nil
+local bannerToken = 0
+
+function hideBanner()
+	local b = banner
+	banner = nil
+	if b == nil then
+		return
+	end
+	for _, stop in b.stops do
+		pcall(stop)
+	end
+	local frame = b.frame
+	local tween = TweenService:Create(
+		b.scale,
+		TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ Scale = 0 }
+	)
+	tween.Completed:Connect(function()
+		frame:Destroy()
+	end)
+	tween:Play()
+end
+
+local function showBanner(labels: { string })
+	hideBanner()
+	local ok, err = pcall(function()
+		local root = Kit.screen("announce")
+		local compact = Kit.isCompact()
+		local size = if compact then BANNER.sizeCompact else BANNER.size
+		local C = Theme.colors
+		local frame = Kit.new("TextButton", {
+			Name = "PlaytimeReadyBanner",
+			AutoButtonColor = false,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, BANNER.top),
+			Size = UDim2.fromOffset(size.X, size.Y),
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BackgroundTransparency = 0,
+			ZIndex = 50,
+			corner = 22,
+			stroke = { color = C.outline, thickness = 4 },
+			gradient = { top = Theme.families.amber.top, bottom = Theme.families.amber.bottom },
+		}, root)
+		local scale = Kit.new("UIScale", { Name = "Open", Scale = 0 }, frame)
+		local stops: { () -> () } = {}
+
+		-- Regenbogen-Rand aussen (zweiter Rahmen), damit das Banner sofort ins Auge springt
+		local ring = Kit.new("Frame", {
+			Name = "Glow",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.new(1, 14, 1, 14),
+			ZIndex = 49,
+			corner = 28,
+		}, frame)
+		local glowStroke = Kit.new("UIStroke", { Thickness = 6, Color = Color3.fromRGB(255, 255, 255) }, ring)
+		table.insert(stops, Kit.fx.rainbow(glowStroke, ring))
+
+		local iconSize = math.floor(size.Y * 0.78)
+		local icon = Kit.icon("gift", iconSize, frame, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 14, 0.5, 0),
+			ZIndex = 52,
+		})
+		-- Geschenk wackelt
+		table.insert(stops, Kit.fx.pulse(icon, "Rotation", -12, 12, 0.22))
+
+		local buttonW = if compact then 132 else 170
+		local textLeft = 14 + iconSize + 10
+		local textWidth = size.X - textLeft - buttonW - 26
+		local count = #labels
+		local body = if count > 1
+			then t("bannerBodyMany", { count = count })
+			else t("bannerBody", { label = labels[1] or "" })
+		Kit.text({
+			Name = "Title",
+			text = t("bannerTitle"),
+			font = "title",
+			size = if compact then Theme.textSize.large else Theme.textSize.title,
+			align = "Left",
+			Position = UDim2.new(0, textLeft, 0, 12),
+			Size = UDim2.new(0, textWidth, 0.5, -6),
+			TextScaled = true,
+			ZIndex = 52,
+		}, frame)
+		Kit.text({
+			Name = "Body",
+			text = body,
+			font = "title",
+			size = if compact then Theme.textSize.small else Theme.textSize.body,
+			align = "Left",
+			Position = UDim2.new(0, textLeft, 0.5, 2),
+			Size = UDim2.new(0, textWidth, 0.5, -16),
+			TextScaled = true,
+			TextWrapped = true,
+			ZIndex = 52,
+		}, frame)
+
+		local claimButton = Kit.button({
+			parent = frame,
+			name = "Claim",
+			text = t("bannerClaim"),
+			color = "confirm",
+			sound = "claim",
+			size = Vector2.new(buttonW, math.floor(size.Y * 0.56)),
+			textSize = if compact then 18 else 24,
+			anchor = Vector2.new(1, 0.5),
+			position = UDim2.new(1, -14, 0.5, 0),
+			zIndex = 53,
+			onClick = function()
+				hideBanner()
+				PlaytimeController.claim()
+			end,
+		})
+		local buttonPulse = Kit.new("UIScale", { Name = "Attention" }, claimButton.body)
+		table.insert(stops, Kit.fx.pulse(buttonPulse, "Scale", 1, 1.1, 0.35))
+
+		frame.Activated:Connect(function()
+			hideBanner()
+			PlaytimeController.open()
+		end)
+
+		bannerToken += 1
+		local token = bannerToken
+		banner = { frame = frame, scale = scale, stops = stops, token = token }
+
+		-- Hereinfallen mit Feder, danach sanftes Pulsieren
+		frame.Position = UDim2.new(0.5, 0, 0, -size.Y)
+		TweenService:Create(scale, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+			:Play()
+		local drop = TweenService:Create(
+			frame,
+			TweenInfo.new(0.55, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out),
+			{ Position = UDim2.new(0.5, 0, 0, BANNER.top) }
+		)
+		drop.Completed:Connect(function()
+			if banner ~= nil and banner.token == token then
+				table.insert(stops, Kit.fx.pulse(scale, "Scale", 1, BANNER.pulseScale, BANNER.pulseHalf))
+				pcall(claimButton.sweep)
+			end
+		end)
+		drop:Play()
+
+		task.delay(BANNER.seconds, function()
+			if banner ~= nil and banner.token == token then
+				hideBanner()
+			end
+		end)
+	end)
+	if not ok then
+		warn(`[Playtime] Banner fehlgeschlagen: {tostring(err)}`)
+		for _, label in labels do
+			toast(t("ready", { label = label }), "success", 8)
+		end
+	end
+end
+
 --- Neuer Stand vom Server (Playtime.State, GetState, Claim-Antwort).
 local function applyState(s: any)
 	if type(s) ~= "table" then
@@ -989,12 +1165,23 @@ local function applyState(s: any)
 	receivedAt = os.clock()
 	toastAll(s.messages, "info") -- neue Sitzung, Abhol-Fach, Auslieferung beim Beitreten
 	if type(s.newlyReady) == "table" and #s.newlyReady > 0 then
+		-- 12.12.2026: grosses Banner statt kleiner Meldung (vorher toast "Belohnung bereit: …")
+		local labels: { string } = {}
 		for _, label in s.newlyReady do
 			if type(label) == "string" then
-				toast(t("ready", { label = label }), "info", 5)
+				table.insert(labels, label)
 			end
 		end
+		if #labels > 0 and not PlaytimeController.isOpen() then
+			showBanner(labels)
+		end
 		playSound(sounds.ready)
+	elseif banner ~= nil then
+		-- Alles abgeholt (auch über die Tafel): Banner weg
+		local ready = (if s.enabled == true then tonumber(s.readyCount) or 0 else 0) + (tonumber(s.mailboxCount) or 0)
+		if ready <= 0 then
+			hideBanner()
+		end
 	end
 	render()
 end

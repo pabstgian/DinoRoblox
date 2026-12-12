@@ -87,6 +87,23 @@ local function loadBonusModules(): any
 	return bonusModules
 end
 
+--[[
+	Seltenheits-Sprung (11.12.2026, Wunsch des Nutzers: "der Sprung von Common zu Rare, Episch, Legendär, Mythisch soll
+	viel höher sein"): zusätzlicher Faktor auf HP, Angriff und Verteidigung je Seltenheit der Art (Hybride: ihre eigene
+	Seltenheit). Im Kampfwert (∝ Faktor³) zusammen mit Balance.StatMultiplier etwa: Selten ×4, Episch ×10,
+	Legendär ×25, Mythisch ×70 eines Gewöhnlichen (vorher ×2,6 / ×3,5 / ×5 / ×8,5). Wirkt wie der Ei-Bonus über
+	getStageStatFactor (Kampf, Anzeige, Trainer-Teams, Matchmaking).
+]]
+local RARITY_POWER: { [string]: number } = {
+	Common = 1,
+	Uncommon = 1.07,
+	Rare = 1.15,
+	Epic = 1.42,
+	Legendary = 1.71,
+	Mythic = 2.02,
+	Secret = 2.22,
+}
+
 --- Faktor (Bonus^(1/3)) einer normalen Art aus ihrem Heim-Ei; 1 bei Fehlern oder Arten ohne Ei.
 local function eggFactorOf(eggs: any, dinoId: string): number
 	local ok, bonus = pcall(eggs.statBonusOf, dinoId)
@@ -123,6 +140,12 @@ function Data.getStageStatFactor(id: string): number
 		elseif DinoStats[id] ~= nil then
 			factor = eggFactorOf(modules.Eggs, id)
 		end
+	end
+	-- 11.12.2026: Seltenheits-Sprung (RARITY_POWER oben)
+	local entry = DinoStats[id] or HybridStats[id]
+	local rarityPower = if entry ~= nil then RARITY_POWER[(entry :: any).rarity] else nil
+	if type(rarityPower) == "number" then
+		factor *= rarityPower
 	end
 	if factor ~= factor or factor <= 0 or factor >= 10 then
 		factor = 1

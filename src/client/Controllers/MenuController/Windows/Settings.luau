@@ -14,7 +14,7 @@
 	                          Standard: Config/Sounds.defaultVolume (Gesamt 1.0, Musik 0.5, Effekte 0.9).
 	  Menü-Grösse             Kit.Settings.targetHeight* (Zielhöhe = Standard / Faktor) + Kit.refreshLayout()
 	  3D-Vorschau in Karten   Kit.Settings.use3D (gilt für neu gebaute Karten; Liste neu öffnen)
-	  Tooltips                Kit.Settings.tooltips
+	  (Tooltips: 12.12.2026 entfernt, Kit.Settings.tooltips = false)
 	  Benachrichtigungen      State-Einstellung "notifications" (Meldungen der Menüs; Kampf und Ziehen haben eigene)
 	  Pets anzeigen           CompanionController.setEnabled / setShowOthers (falls der Controller da ist)
 	  Siegesanimation         Battle.SetVictoryAnimation (Server speichert pro Spieler)
@@ -304,20 +304,6 @@ return function(ctx)
 		onChanged = function(value)
 			State.setSetting("preview3D", value)
 			Kit.Settings.use3D = value
-		end,
-	})
-	Kit.toggle({
-		parent = displaySection,
-		label = "💬 Tooltips",
-		description = "Kurze Erklärung bei Maus darauf oder langem Drücken.",
-		value = State.getSetting("tooltips") ~= false,
-		layoutOrder = nextOrder(),
-		onChanged = function(value)
-			State.setSetting("tooltips", value)
-			Kit.Settings.tooltips = value
-			if not value then
-				Kit.hideTooltip()
-			end
 		end,
 	})
 

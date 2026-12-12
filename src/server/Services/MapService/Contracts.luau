@@ -125,16 +125,20 @@ function Contracts.finishZone(
 	end
 	local labelAnchor = Blocks.marker(ctx, "Label", CFrame.new(labelLocal))
 	local labels = cfg.labels
-	Blocks.billboard(
-		labelAnchor,
-		displayName,
-		subtitle,
-		color,
-		labels.maxDistance,
-		Vector2.new(labels.size[1], labels.size[2]),
-		Blocks.font(cfg.blockout.titleFont),
-		Blocks.font(cfg.blockout.textFont)
-	)
+	local zone = model:GetAttribute("Zone")
+	-- Map.labels.hidden: Zonen ohne schwebenden Namen (10.12.2026: Eier-Shop)
+	if not (type(labels.hidden) == "table" and type(zone) == "string" and labels.hidden[zone] == true) then
+		Blocks.billboard(
+			labelAnchor,
+			displayName,
+			subtitle,
+			color,
+			labels.maxDistance,
+			Vector2.new(labels.size[1], labels.size[2]),
+			Blocks.font(cfg.blockout.titleFont),
+			Blocks.font(cfg.blockout.textFont)
+		)
+	end
 	model.PrimaryPart = anchor
 	Contracts.tag(rc, model, "LobbyZone")
 	rc.zones[model:GetAttribute("Zone") :: string] = model

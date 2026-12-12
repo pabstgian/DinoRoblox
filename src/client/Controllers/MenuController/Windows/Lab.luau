@@ -31,7 +31,7 @@ local FuseFx = require(UIStyle:WaitForChild("Screens"):WaitForChild("Rebirth"):W
 
 -- Offene Werte (virtuelle Pixel, leicht änderbar). "Compact" = Handy quer (Kit.isCompact).
 local SETTINGS = {
-	size = Vector2.new(900, 540),
+	size = Vector2.new(780, 500), -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
 	--- Breite der linken Spalte (Bühne, Infos, Knopf).
 	stageWidth = 516,
 	stageWidthCompact = 352,

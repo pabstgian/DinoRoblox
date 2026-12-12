@@ -15,6 +15,10 @@
 	    Parts.line(...)       Textzeile in einer Liste
 	    Parts.oddsTable(...)  Chancen-Tabelle: Seltenheit in Seltenheitsfarbe, Spalten rechtsbündig
 	    Parts.robux(price)    "99" (Robux-Icon steht im Knopf)
+	    Parts.offerCard(opts) Store 10.12.2026: hohe Angebots-Karte wie die Vorlage des Spielers (Bild auf leuchtendem,
+	                          drehendem Strahlen-Hintergrund in Stufen-Farbe, rotes "LIMITED TIME ONLY", Stufen-Schild,
+	                          Name, grüner Robux-Knopf). Glitzer, schwebendes Bild und Glanz laufen von selbst.
+	    Parts.categoryTab(opts) Store 10.12.2026: Reiter-Kachel links (Icon + Name, Familienfarbe, Auswahl-Rahmen)
 ]]
 
 local Client = script.Parent.Parent.Parent.Parent
@@ -50,6 +54,31 @@ Parts.SETTINGS = {
 	sectionHeightCompact = 28,
 	pillHeight = 36,
 	pillHeightCompact = 30,
+	-- Store 10.12.2026: Karten und Reiter
+	cardWidth = 172,
+	cardHeight = 270,
+	cardWidthCompact = 140,
+	cardHeightCompact = 226,
+	cardCorner = 16,
+	cardArt = 0.56, -- Anteil der Kartenhöhe für das Bild
+	cardBob = 4, -- Pixel, die das Bild auf und ab schwebt
+	cardBobSeconds = 1.6,
+	cardRaysSpeed = 22, -- Grad pro Sekunde
+	cardShineEvery = 3.2, -- Sekunden zwischen zwei Glanz-Streifen (plus Zufall)
+	limitedColor = Color3.fromRGB(255, 38, 38),
+	limitedPulse = 0.06, -- Pulsieren der roten Schrift (Anteil Grösse)
+	tabWidth = 128,
+	tabHeight = 54,
+	tabWidthCompact = 104,
+	tabHeightCompact = 42,
+	--- Kartenfarben je Stufe (oben hell, unten satt). Namen wie Theme.rarities.
+	tierColors = {
+		Common = { top = Color3.fromRGB(255, 255, 255), bottom = Color3.fromRGB(176, 186, 200) },
+		Rare = { top = Color3.fromRGB(140, 222, 255), bottom = Color3.fromRGB(30, 118, 255) },
+		Epic = { top = Color3.fromRGB(232, 170, 255), bottom = Color3.fromRGB(132, 42, 226) },
+		Legendary = { top = Color3.fromRGB(255, 236, 128), bottom = Color3.fromRGB(255, 146, 0) },
+		Mythic = { top = Color3.fromRGB(255, 160, 184), bottom = Color3.fromRGB(226, 26, 78) },
+	} :: { [string]: any },
 }
 
 local SET = Parts.SETTINGS
@@ -645,6 +674,349 @@ function Parts.oddsTable(parent: Instance, rows: { any }, columns: { string }, o
 		end
 	end
 	return order + #rows + 1
+end
+
+---------------------------------------------------------------------------
+-- Store 10.12.2026: Angebots-Karte und Reiter-Kachel
+---------------------------------------------------------------------------
+
+--- Kleine Glitzer-Sterne, die im Bild aufblitzen (Transparenz pulsiert versetzt).
+local function sparkles(parent: GuiObject, z: number, count: number)
+	for i = 1, count do
+		local size = math.random(10, 18)
+		local star: TextLabel = Kit.text({
+			Name = "Sparkle" .. i,
+			text = "✦",
+			size = size,
+			color = Theme.colors.white,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(math.random(12, 88) / 100, math.random(14, 80) / 100),
+			Size = UDim2.fromOffset(size, size),
+			ZIndex = z,
+			textStroke = false,
+		}, parent)
+		Kit.fx.pulse(star, "TextTransparency", 0, 1, 0.7 + math.random() * 0.6, math.random() * 2)
+	end
+end
+
+--- Hohe Angebots-Karte. opts:
+---   parent, name, layoutOrder, width, height, tier ("Common" … "Mythic"), tierText (Schild unter dem Bild),
+---   icon (UiIcons-Name), badge ("×3", "+25K": Ecke oben rechts), title, subtitle (klein, 2 Zeilen),
+---   limitedText (rot oben; nil = keiner), price (Robux), onBuy(), onInfo() ("%"-Knopf oben links), zIndex.
+--- Rückgabe: { frame, buy, setState(mode, text?) } (mode wie Parts.banner: "buy" | "owned" | "free" | "pending" |
+---   "locked" | "timer" | "off"), setSubtitle(text)
+function Parts.offerCard(opts: { [string]: any }): any
+	local c = compact()
+	local w = opts.width or (if c then SET.cardWidthCompact else SET.cardWidth)
+	local h = opts.height or (if c then SET.cardHeightCompact else SET.cardHeight)
+	local z = opts.zIndex or 3
+	local colors = SET.tierColors[opts.tier or "Common"] or SET.tierColors.Common
+	local frame: Frame = Kit.new("Frame", {
+		Name = opts.name or "OfferCard",
+		Size = UDim2.fromOffset(w, h),
+		LayoutOrder = opts.layoutOrder or 0,
+		BackgroundColor3 = Theme.colors.panelTop,
+		BackgroundTransparency = 0,
+		ZIndex = z,
+		corner = SET.cardCorner,
+		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.panel },
+		gradient = { top = Theme.shade(Theme.colors.panelTop, 1.15), bottom = Theme.colors.field },
+	}, opts.parent)
+
+	-- Bild-Feld (CanvasGroup: runde Ecken schneiden Strahlen und Glanz sauber ab)
+	local artH = math.floor(h * SET.cardArt)
+	local art: CanvasGroup = Kit.new("CanvasGroup", {
+		Name = "Art",
+		Position = UDim2.fromOffset(6, 6),
+		Size = UDim2.new(1, -12, 0, artH),
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0,
+		ZIndex = z + 1,
+		corner = SET.cardCorner - 4,
+	}, frame)
+	-- Farbverlauf als eigenes Feld (ein UIGradient direkt an der CanvasGroup färbte auch Bild und Strahlen)
+	Kit.new("Frame", {
+		Name = "Bg",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0,
+		ZIndex = z + 1,
+		gradient = colors,
+	}, art)
+	-- Leuchten in der Mitte (weicher heller Fleck hinter dem Bild)
+	local glow: Frame = Kit.new("Frame", {
+		Name = "Glow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.54),
+		Size = UDim2.fromScale(0.9, 0.9),
+		SizeConstraint = Enum.SizeConstraint.RelativeXX,
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0.45,
+		ZIndex = z + 1,
+		corner = 999,
+	}, art)
+	Kit.new("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.5, 0.1),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, glow)
+	local rays = Kit.rays(art, opts.tier == "Mythic", z + 1)
+	rays.Position = UDim2.fromScale(0.5, 0.52)
+	rays.Size = UDim2.fromScale(1.5, 1.5)
+	Kit.fx.spin(rays, SET.cardRaysSpeed, rays)
+	sparkles(art, z + 3, if c then 3 else 4)
+
+	-- Bild (schwebt)
+	local iconSize = math.floor(math.min(artH * 0.62, (w - 12) * 0.62))
+	local icon = Kit.icon(opts.icon or "gift", iconSize, art, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.56),
+		ZIndex = z + 2,
+	})
+	local phase = math.random() * 2
+	Kit.fx.animate(icon, function(now)
+		local t = math.sin((now / SET.cardBobSeconds + phase) * math.pi)
+		icon.Position = UDim2.new(0.5, 0, 0.56, math.floor(t * SET.cardBob))
+		icon.Rotation = t * 3
+	end)
+	-- Glanz-Streifen von Zeit zu Zeit
+	local shine = Kit.fx.sweep(art, SET.cardCorner - 4, z + 4)
+	task.spawn(function()
+		task.wait(math.random() * SET.cardShineEvery)
+		while frame.Parent ~= nil do
+			if Kit.fx.isShown(frame) then
+				shine(0.9)
+			end
+			task.wait(SET.cardShineEvery + math.random() * 1.5)
+		end
+	end)
+
+	-- Rot: LIMITED TIME ONLY (weisse Kontur, pulsiert)
+	if opts.limitedText then
+		local limited: TextLabel = Kit.text({
+			Name = "Limited",
+			text = opts.limitedText,
+			font = "title",
+			size = if c then 12 else 14,
+			color = SET.limitedColor,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 6),
+			Size = UDim2.new(1, -16, 0, if c then 16 else 18),
+			TextScaled = true,
+			ZIndex = z + 6,
+			textStroke = false,
+		}, frame)
+		Kit.new("UIStroke", { Color = Theme.colors.white, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Round }, limited)
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = if c then 12 else 14
+		limit.Parent = limited
+		local scale = Instance.new("UIScale")
+		scale.Parent = limited
+		Kit.fx.pulse(scale, "Scale", 1 - SET.limitedPulse, 1 + SET.limitedPulse, 0.55)
+	end
+
+	-- Ecke oben rechts: Menge
+	if type(opts.badge) == "string" and opts.badge ~= "" then
+		local badge: TextLabel = Kit.text({
+			Name = "Badge",
+			text = opts.badge,
+			font = "title",
+			size = if c then 13 else 15,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -10, 0, if opts.limitedText then 28 else 10),
+			Size = UDim2.fromOffset(0, if c then 20 else 24),
+			AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundColor3 = Theme.colors.outline,
+			BackgroundTransparency = 0.25,
+			ZIndex = z + 6,
+			corner = Theme.corner.round,
+			pad = { l = 7, r = 7 },
+		}, frame)
+		badge.TextColor3 = Theme.colors.white
+	end
+
+	-- "%" oben links (Chancen)
+	if opts.onInfo then
+		local s = if c then 26 else 30
+		Kit.button({
+			name = "Odds",
+			text = "%",
+			color = "info",
+			round = true,
+			size = Vector2.new(s, s),
+			position = UDim2.fromOffset(10, if opts.limitedText then 28 else 10),
+			parent = frame,
+			zIndex = z + 6,
+			textSize = math.floor(s * 0.55),
+			onClick = opts.onInfo,
+		})
+	end
+
+	-- Stufen-Schild auf der Unterkante des Bildes
+	local tierStyle = Theme.rarity(opts.tier)
+	local pill: TextLabel = Kit.text({
+		Name = "Tier",
+		text = opts.tierText or tierStyle.name,
+		font = "title",
+		size = if c then 12 else 14,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, 6 + artH),
+		Size = UDim2.fromOffset(0, if c then 20 else 24),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0,
+		ZIndex = z + 6,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
+		gradient = { top = Theme.shade(colors.bottom, 1.15), bottom = Theme.shade(colors.bottom, 0.75) },
+		pad = { l = 12, r = 12 },
+	}, frame)
+	if opts.tier == "Mythic" then
+		Kit.fx.rainbow(pill:FindFirstChildOfClass("UIStroke") or pill, pill)
+	end
+
+	-- Name und Kurztext
+	local nameY = 6 + artH + (if c then 12 else 15)
+	local titleSize = if c then 15 else 18
+	local title: TextLabel = Kit.text({
+		Name = "Title",
+		text = opts.title or "",
+		font = "title",
+		size = titleSize,
+		Position = UDim2.fromOffset(6, nameY),
+		Size = UDim2.new(1, -12, 0, titleSize + 4),
+		TextScaled = true,
+		ZIndex = z + 2,
+	}, frame)
+	local titleLimit = Instance.new("UITextSizeConstraint")
+	titleLimit.MaxTextSize = titleSize
+	titleLimit.MinTextSize = 10
+	titleLimit.Parent = title
+	local btnH = if c then 34 else 40
+	local subSize = if c then 10 else 12
+	local subtitle: TextLabel = Kit.text({
+		Name = "Subtitle",
+		text = opts.subtitle or "",
+		size = subSize,
+		color = Theme.colors.textDim,
+		Position = UDim2.fromOffset(8, nameY + titleSize + 4),
+		Size = UDim2.new(1, -16, 1, -(nameY + titleSize + 4 + btnH + 12)),
+		TextWrapped = true,
+		TextScaled = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		ZIndex = z + 2,
+		textStroke = false,
+	}, frame)
+	local subLimit = Instance.new("UITextSizeConstraint")
+	subLimit.MaxTextSize = subSize
+	subLimit.MinTextSize = 7
+	subLimit.Parent = subtitle
+
+	-- Robux-Knopf unten
+	local buy = Kit.button({
+		name = "Buy",
+		text = Parts.robux(opts.price),
+		icon = "robux",
+		color = "confirm",
+		size = Vector2.new(w - 16, btnH),
+		anchor = Vector2.new(0.5, 1),
+		position = UDim2.new(0.5, 0, 1, -8),
+		parent = frame,
+		zIndex = z + 3,
+		sound = "click",
+		onClick = function()
+			if opts.onBuy then
+				opts.onBuy()
+			end
+		end,
+	})
+
+	local function setState(mode: string, text: string?)
+		if mode == "owned" or mode == "free" then
+			buy.setText(text or (if mode == "owned" then SET.ownedText else "Freigeschaltet"))
+			buy.setColor("amber")
+			buy.setEnabled(false)
+		elseif mode == "buy" then
+			buy.setColor("confirm")
+			buy.setText(text or Parts.robux(opts.price))
+			buy.setEnabled(true)
+		else
+			buy.setText(text or "–")
+			buy.setEnabled(false)
+		end
+	end
+
+	return {
+		frame = frame,
+		buy = buy,
+		setState = setState,
+		setSubtitle = function(text: string)
+			subtitle.Text = text
+		end,
+	}
+end
+
+--- Reiter-Kachel links. opts: parent, name, text, icon, color (Theme-Paar), layoutOrder, width, height, onClick().
+--- Rückgabe: { button (Candy), setSelected(on) }. Ausgewählt: weisser Rahmen und etwas grösser.
+function Parts.categoryTab(opts: { [string]: any }): any
+	local c = compact()
+	local w = opts.width or (if c then SET.tabWidthCompact else SET.tabWidth)
+	local h = opts.height or (if c then SET.tabHeightCompact else SET.tabHeight)
+	local holder: Frame = Kit.new("Frame", {
+		Name = opts.name or "Tab",
+		Size = UDim2.fromOffset(w, h),
+		LayoutOrder = opts.layoutOrder or 0,
+		ZIndex = 3,
+	}, opts.parent)
+	local candy = Kit.button({
+		name = "Button",
+		text = opts.text or "",
+		icon = opts.icon,
+		color = opts.color,
+		size = Vector2.new(w - 8, h - 6),
+		anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.fromScale(0.5, 0.5),
+		parent = holder,
+		zIndex = 4,
+		textSize = if c then 15 else 18,
+		onClick = opts.onClick,
+	})
+	local ring: Frame = Kit.new("Frame", {
+		Name = "Selected",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, 0, 1, 0),
+		ZIndex = 3,
+		Visible = false,
+		corner = Theme.corner.button + 3,
+		stroke = { color = Theme.colors.white, thickness = 3 },
+	}, holder)
+	local scale = Instance.new("UIScale")
+	scale.Parent = holder
+	return {
+		frame = holder,
+		button = candy,
+		setSelected = function(on: boolean)
+			ring.Visible = on
+			scale.Scale = if on then 1.04 else 0.96
+			local dim = candy.button:FindFirstChild("Dim")
+			if on and dim then
+				dim:Destroy()
+			elseif not on and dim == nil then
+				Kit.new("Frame", {
+					Name = "Dim",
+					Size = UDim2.fromScale(1, 1),
+					BackgroundColor3 = Theme.colors.outline,
+					BackgroundTransparency = 0.6,
+					ZIndex = 30,
+					Active = false,
+					corner = Theme.corner.button,
+				}, candy.button)
+			end
+		end,
+	}
 end
 
 return Parts

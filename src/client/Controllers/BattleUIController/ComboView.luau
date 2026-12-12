@@ -23,9 +23,13 @@
 	- Aussehen (UI-Stil-Runde 08.12.2026): kräftige Kreise in Seltenheitsfarbe mit Verlauf, dickem dunklem
 	  Rand und weissem Innenring, grosse Zahl mit Text-Rand; Bewertung gross mit dickem Rand.
 	  Nur Darstellung: Zeiten, Fenster und Tipp-Erkennung sind unverändert.
+	- 10.12.2026 (Auftrag des Nutzers): Bonbon-Look wie die neuen Knöpfe (Lippe, Schatten, Glanz, Ring mit
+	  Kontur, Settings.combo.candy) und VFX-Flipbooks (Settings.combo.fx): Erscheinen, Tippen, Perfekt.
 ]]
 
 local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local ContentProvider = game:GetService("ContentProvider")
 
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
@@ -41,6 +45,9 @@ local T = Settings.texts
 local ST = Settings.style
 
 type Circle = {
+	fadeFrames: { GuiObject },
+	fadeStrokes: { UIStroke },
+	diameter: number,
 	index: number,
 	x: number,
 	y: number,
@@ -88,6 +95,61 @@ local function touchLayout(): boolean
 	return touch
 end
 
+--[[
+	Flipbook (Sprite-Sheet, Settings.combo.fx) einmal abspielen: ImageLabel an (x, y) (Bildschirm-Anteile),
+	Kantenlänge sizePx, danach weg. Läuft über RenderStepped, räumt sich selbst auf.
+]]
+local function flipbook(parent: Instance, fx: any, x: number, y: number, sizePx: number, z: number)
+	if type(fx) ~= "table" or type(fx.image) ~= "string" or fx.image == "" then
+		return
+	end
+	local frame, cols, frames, fps = fx.frame, fx.cols, fx.frames, fx.fps or 30
+	local image: ImageLabel = Util.create("ImageLabel", {
+		Name = "ComboFx",
+		BackgroundTransparency = 1,
+		Image = fx.image,
+		ImageRectSize = Vector2.new(frame, frame),
+		ImageRectOffset = Vector2.zero,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(x, y),
+		Size = UDim2.fromOffset(sizePx, sizePx),
+		ZIndex = z,
+		Parent = parent,
+	})
+	local start = os.clock()
+	local connection: RBXScriptConnection
+	connection = RunService.RenderStepped:Connect(function()
+		local index = math.floor((os.clock() - start) * fps)
+		if index >= frames or image.Parent == nil then
+			connection:Disconnect()
+			image:Destroy()
+			return
+		end
+		image.ImageRectOffset = Vector2.new((index % cols) * frame, (index // cols) * frame)
+	end)
+end
+
+local fxPreloaded = false
+local function preloadFx()
+	if fxPreloaded then
+		return
+	end
+	fxPreloaded = true
+	local list = {}
+	for _, fx in (S.fx or {}) do
+		if type(fx) == "table" and type(fx.image) == "string" and fx.image ~= "" then
+			local image = Instance.new("ImageLabel")
+			image.Image = fx.image
+			table.insert(list, image)
+		end
+	end
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync(list)
+		end)
+	end)
+end
+
 local function areaRect(): { number }
 	local area = Settings.kampf.comboArea
 	return if touchLayout() then area.touch else area.pc
@@ -108,6 +170,7 @@ end
 function ComboView.new(parent: Instance, onTap: (number, number, number) -> ()): any
 	local self: any = setmetatable({}, ComboView)
 	self.onTap = onTap
+	preloadFx()
 	self.pattern = nil :: Pattern?
 	self.patternCount = 0
 
@@ -223,6 +286,29 @@ function ComboView:start(
 			Parent = self.root,
 		})
 		local scale: UIScale = Util.create("UIScale", { Scale = 1, Parent = holder })
+		-- Bonbon-Look (10.12.2026): Schatten und dunkle Lippe unter dem Kreis, Glanz oben (Settings.combo.candy).
+		local CA = S.candy or {}
+		local lipPx = math.max(math.floor(radius * (CA.lipShare or 0.14)), 3)
+		local shadow: Frame = Util.create("Frame", {
+			Name = "Shadow",
+			BackgroundColor3 = C.outline,
+			BackgroundTransparency = CA.shadowTransparency or 0.6,
+			Position = UDim2.fromOffset(0, lipPx + (CA.shadowOffset or 4)),
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = holder.ZIndex - 1,
+			Parent = holder,
+		})
+		Util.round(shadow)
+		local lip: Frame = Util.create("Frame", {
+			Name = "Lip",
+			BackgroundColor3 = Color3.new(color.R * (CA.lipFactor or 0.55), color.G * (CA.lipFactor or 0.55), color.B * (CA.lipFactor or 0.55)),
+			Position = UDim2.fromOffset(0, lipPx),
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = holder.ZIndex,
+			Parent = holder,
+		})
+		Util.round(lip)
+		local lipStroke = Util.stroke(lip, C.outline, ST.circleStroke)
 		-- Kreis: Seltenheitsfarbe mit Verlauf, dicker dunkler Rand, weisser Innenring, grosse Zahl mit Rand.
 		-- Die Tipp-Fläche ist wie bisher der ganze Kreis (TextButton, InputBegan unten).
 		-- STUDIO-TEST: Ein Tipp auf Zahl oder Innenring (Kinder, nicht Active) muss den Kreis treffen.
@@ -251,7 +337,18 @@ function ComboView:start(
 			Parent = button,
 		})
 		Util.round(inner)
-		local innerStroke = Util.stroke(inner, C.text, 3, 0.15)
+		local innerStroke = Util.stroke(inner, C.text, 3, 0.35)
+		local gloss: Frame = Util.create("Frame", {
+			Name = "Gloss",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = CA.glossTransparency or 0.6,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0.09),
+			Size = UDim2.fromScale(0.6, 0.3),
+			ZIndex = holder.ZIndex + 2,
+			Parent = button,
+		})
+		Util.round(gloss)
 		local number = Util.label(tostring(index), {
 			Name = "Number",
 			Font = Settings.fonts.number,
@@ -273,8 +370,24 @@ function ComboView:start(
 		})
 		Util.round(ring)
 		local ringStroke = Util.stroke(ring, C.text, S.ringThickness)
+		-- dunkle Kontur innen und aussen am Annäherungs-Ring (dickerer Rand eines etwas kleineren Kreises dahinter)
+		local outlinePx = CA.ringOutline or 4
+		local ringBack: Frame = Util.create("Frame", {
+			Name = "RingOutline",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.new(1, -outlinePx, 1, -outlinePx),
+			ZIndex = holder.ZIndex + 1,
+			Parent = ring,
+		})
+		Util.round(ringBack)
+		local ringOutline = Util.stroke(ringBack, C.outline, S.ringThickness + outlinePx, 0.1)
 
 		local circle: Circle = {
+			fadeFrames = { shadow, lip, gloss },
+			fadeStrokes = { lipStroke, ringOutline },
+			diameter = radius * 2,
 			index = index,
 			x = data.x,
 			y = data.y,
@@ -338,6 +451,16 @@ function ComboView:_tap(circle: Circle)
 		end
 	end
 	circle.state = "tapped"
+	-- VFX beim Tippen (Settings.combo.fx.tap), sofort, die Bewertung kommt später vom Server
+	if S.fx ~= nil and S.fx.tap ~= nil then
+		flipbook(self.root, S.fx.tap, circle.x, circle.y, circle.diameter * (S.fx.tap.scale or 2.4), 58)
+	end
+	for _, frame in circle.fadeFrames do
+		Util.tween(frame, S.popSeconds, { BackgroundTransparency = 1 })
+	end
+	for _, stroke in circle.fadeStrokes do
+		Util.tween(stroke, S.popSeconds, { Transparency = 1 })
+	end
 	Util.tween(circle.scale, S.popSeconds, { Scale = 1.35 })
 	Util.tween(circle.button, S.popSeconds, { BackgroundTransparency = 1 })
 	Util.tween(circle.borderStroke, S.popSeconds, { Transparency = 1 })
@@ -390,6 +513,10 @@ function ComboView:rating(patternId: number, circleIndex: number, ratingIndex: n
 	if ratingIndex == Rules.RATING_PERFECT then
 		text, bubbleColor = KT.perfect, KB.perfect
 		playSound("comboPerfect")
+		-- Perfekt: goldene Sternexplosion (Settings.combo.fx.perfect) hinter der Bewertungs-Blase
+		if S.fx ~= nil and S.fx.perfect ~= nil then
+			flipbook(self.root, S.fx.perfect, circle.x, circle.y, circle.diameter * (S.fx.perfect.scale or 3.6), 59)
+		end
 	elseif ratingIndex == Rules.RATING_GOOD then
 		text, bubbleColor = KT.good, KB.good
 		playSound("comboGood")
@@ -457,8 +584,14 @@ function ComboView:update(now: number)
 		if circle.state == "waiting" and now >= circle.appearAt then
 			circle.state = "active"
 			circle.holder.Visible = true
+			-- Kampf-Sounds 11.12.2026: leiser Ton beim Erscheinen (Config/Sounds comboAppear)
+			playSound("comboAppear")
 			circle.scale.Scale = 0.6
 			Util.tween(circle.scale, 0.12, { Scale = 1 }, Enum.EasingStyle.Back)
+			-- Erscheinen: goldener Ring-Ping (Settings.combo.fx.appear) hinter dem Kreis
+			if S.fx ~= nil and S.fx.appear ~= nil then
+				flipbook(self.root, S.fx.appear, circle.x, circle.y, circle.diameter * (S.fx.appear.scale or 2.2), circle.holder.ZIndex - 2)
+			end
 		end
 		if circle.state == "active" then
 			local remaining = circle.hitAt - now

@@ -14,11 +14,11 @@
 	  Fuss: "Mehr Platz" (blau, Preis in Fossilien), "Beste ausrüsten" (grün, Server wählt), "Verkaufen" (rot).
 	Karte antippen: Detail-Tafel (UIStyle/Screens/Inventar/DinoDetail) mit Team, Pet, Favorit, Schutz, Fossil, Verkaufen.
 
-	"Verkaufen" (mehrere): Seltenheiten wählen, "Je Art den besten behalten" (Standard an). Der Client wählt die uids
-	aus dem Schnappschuss (nur verkaufbare, ohne Varianten, Hybride, Fossile), der Server prüft jede (Inventory.Sell,
-	alles oder nichts). Der alte Filter keepLeveled ("Level über 1 behalten") ist ersetzt: Seit dem Rebirth-Umbau fallen
-	alle Dinos beim Rebirth auf Level 1, das Level sagt also nichts mehr über den Wert. "Je Art den besten behalten"
-	schützt stattdessen das beste Exemplar jeder Art (Lexikon, Labor-Zutaten, Team-Kandidaten).
+	12.12.2026: "Verkaufen" startet den AUSWAHL-MODUS: Dinos einzeln antippen (grüner Haken), Shift-Klick = Bereich,
+	Ctrl-Klick = einzeln, "Alle" = alle sichtbaren. Leiste unten mit Anzahl, Erlös und "Verkaufen (N)" (Bestätigung,
+	Warnung bei wertvollen). Derselbe Modus dient zum VERFÜTTERN (Knopf "Füttern" in der Detail-Tafel, Remote
+	Inventory.Feed, XP aus Config/Leveling.feed). Filter: Seltenheit und Variante (mit Anzahl), Hybride, Favoriten,
+	Zeitalter. Sortierung: Seltenste, Beste (Kampfwert), Level, Neueste. Der Server prüft jede uid.
 
 	Remotes: Inventory.GetInventory/Update/PreviewSell/Sell/SetLocked/SetFavorite/BuySlots, Companion.EquipBest
 	(docs/systeme/Inventory.md, Companions.md). Öffnen: ctx.open("Inventory", { select = uid? })
@@ -63,12 +63,53 @@ local SETTINGS = {
 	maxSellFallback = 500,
 }
 
+-- 12.12.2026: "Zeitalter" entfernt, "Beste" (Kampfwert) dazu. "Seltenste" = Seltenheit, dann Variante.
 local SORTS = {
-	{ id = "rarity", text = "Seltenheit" },
+	{ id = "rarity", text = "Seltenste" },
+	{ id = "best", text = "Beste" },
 	{ id = "level", text = "Level" },
-	{ id = "era", text = "Zeitalter" },
 	{ id = "new", text = "Neueste" },
 }
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+local ConfigFolder = SharedFolder:WaitForChild("Config")
+local VariantsConfig = require(ConfigFolder:WaitForChild("Variants"))
+local LevelingConfig = require(ConfigFolder:WaitForChild("Leveling"))
+local GameData = require(SharedFolder:WaitForChild("Data"))
+
+-- 12.12.2026: Varianten im Filter, von häufig nach selten (Config/Variants order: Gold 1 … Galaxy 6).
+local VARIANT_IDS: { string } = {}
+for _, def in VariantsConfig.list do
+	if def.id ~= "None" then
+		table.insert(VARIANT_IDS, def.id)
+	end
+end
+table.sort(VARIANT_IDS, function(a, b)
+	return (VariantsConfig.byId[a].order or 0) < (VariantsConfig.byId[b].order or 0)
+end)
+
+--- Kampfwert eines Dinos (Sortierung "Beste"), je uid + Level zwischengespeichert.
+local ratingCache: { [string]: number } = {}
+local function ratingOf(d): number
+	local key = `{d.uid}|{d.level}|{d.variant}|{d.fossilized}`
+	local cached = ratingCache[key]
+	if cached then
+		return cached
+	end
+	local ok, value = pcall(GameData.getCombatRating, d.dinoId, d.level, d.variant, d.fossilized == true)
+	local rating = if ok and type(value) == "number" then value else 0
+	ratingCache[key] = rating
+	return rating
+end
+
+local function ctrlDown(): boolean
+	return UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+end
+local function shiftDown(): boolean
+	return UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+end
 
 local OFF = { top = Theme.colors.fieldStroke, bottom = Theme.colors.field }
 
@@ -87,7 +128,8 @@ return function(ctx)
 	local search = ""
 	local rarityFilter: { [string]: boolean } = {}
 	local eraFilter: { [string]: boolean } = {}
-	local onlyVariants, onlyHybrids, onlyFavorites = false, false, false
+	local variantFilter: { [string]: boolean } = {} -- 12.12.2026: "None" = Normal, sonst Varianten-ID
+	local onlyHybrids, onlyFavorites = false, false
 	local sortIndex = 1
 	local handle = {}
 
@@ -101,6 +143,7 @@ return function(ctx)
 	local widths = if compact then SETTINGS.footerWidthsCompact else SETTINGS.footerWidths
 	local footerText = if compact then SETTINGS.footerTextCompact else nil
 	local buySlots, equipBest, openBulkSell -- unten definiert
+	local startFeed, cellState, onCardClick -- 12.12.2026: Auswahl-Modus, unten definiert
 	local panel = NewKit.panel({
 		name = "Inventory",
 		title = "Inventar",
@@ -149,7 +192,11 @@ return function(ctx)
 	local slotsButton = panel.buttons[1]
 	local body: Frame = panel.body
 	local infoLabel = panel.header:FindFirstChild("Info")
-	local detail = DinoDetail.new(ctx)
+	local detail = DinoDetail.new(ctx, {
+		onFeed = function(dino)
+			startFeed(dino)
+		end,
+	})
 
 	---------------------------------------------------------------------------
 	-- Liste filtern und sortieren
@@ -165,14 +212,14 @@ return function(ctx)
 
 	local function activeFilters(): number
 		local n = 0
-		for _, set in { rarityFilter, eraFilter } do
+		for _, set in { rarityFilter, variantFilter, eraFilter } do
 			for _, on in set do
 				if on then
 					n += 1
 				end
 			end
 		end
-		for _, on in { onlyVariants, onlyHybrids, onlyFavorites } do
+		for _, on in { onlyHybrids, onlyFavorites } do
 			if on then
 				n += 1
 			end
@@ -180,14 +227,17 @@ return function(ctx)
 		return n
 	end
 
+	--- 0 = keine Variante, sonst Seltenheit der Variante (Gold 1 … Galaxy 6, Config/Variants order).
 	local function variantRank(d): number
-		return if (d.variant or "None") ~= "None" then 1 else 0
+		local def = VariantsConfig.byId[d.variant or "None"]
+		return if def ~= nil and def.id ~= "None" then math.max(def.order or 1, 1) else 0
 	end
 
 	local function buildList(): { any }
 		local result = {}
 		local useRarity = anySet(rarityFilter)
 		local useEra = anySet(eraFilter)
+		local useVariant = anySet(variantFilter)
 		local needle = string.lower(search)
 		for _, dino in State.getDinos() do
 			local ok = true
@@ -200,7 +250,7 @@ return function(ctx)
 			if ok and useEra and not eraFilter[DinoCards.era(dino) or ""] then
 				ok = false
 			end
-			if ok and onlyVariants and variantRank(dino) == 0 then
+			if ok and useVariant and not variantFilter[dino.variant or "None"] then
 				ok = false
 			end
 			if ok and onlyHybrids and not dino.isHybrid then
@@ -221,10 +271,10 @@ return function(ctx)
 				if la ~= lb then
 					return la > lb
 				end
-			elseif sort == "era" then
-				local ea, eb = DinoCards.eraOrder(a), DinoCards.eraOrder(b)
-				if ea ~= eb then
-					return ea < eb
+			elseif sort == "best" then
+				local pa, pb = ratingOf(a), ratingOf(b)
+				if pa ~= pb then
+					return pa > pb
 				end
 			elseif sort == "new" then
 				local oa, ob = a.obtainedAt or 0, b.obtainedAt or 0
@@ -378,7 +428,10 @@ return function(ctx)
 			return DinoCards.cell({
 				parent = parent,
 				onClick = function(dino)
-					detail.show(State.getDino(dino.uid) or dino)
+					onCardClick(dino)
+				end,
+				state = function(dino)
+					return cellState(dino)
 				end,
 			})
 		end,
@@ -397,7 +450,7 @@ return function(ctx)
 		else Theme.sizes.headerHeight + Theme.spacing.m + barH + 6
 	-- endet über den Fuss-Knöpfen (die liegen über der Tafel)
 	local popH =
-		math.min(250, panel.size().Y - popTop - 12 - Theme.sizes.buttonHeight * (1 - Theme.sizes.footerOverhang))
+		math.min(340, panel.size().Y - popTop - 12 - Theme.sizes.buttonHeight * (1 - Theme.sizes.footerOverhang))
 	local catcher: TextButton = NewKit.new("TextButton", {
 		Name = "PopoverCatcher",
 		Text = "",
@@ -448,11 +501,27 @@ return function(ctx)
 			grid = { cell = chipSize, gap = 6 },
 		}, popover)
 	end
-	local function chip(parent: Instance, text: string, colorOn: any, order: number, get: () -> boolean, toggle: () -> ())
+	-- 12.12.2026: Marken zeigen die Anzahl passender Dinos ("Gold 3"), damit man sieht, was es gibt.
+	local counts: { [string]: number } = {}
+	local function chip(
+		parent: Instance,
+		text: string,
+		colorOn: any,
+		order: number,
+		get: () -> boolean,
+		toggle: () -> (),
+		countKey: string?
+	)
+		local function label(): string
+			if countKey == nil then
+				return text
+			end
+			return `{text} {counts[countKey] or 0}`
+		end
 		local candy
 		candy = NewKit.button({
 			parent = parent,
-			text = text,
+			text = label(),
 			color = if get() then colorOn else OFF,
 			size = chipSize,
 			textSize = Theme.textSize.small + 1,
@@ -468,20 +537,72 @@ return function(ctx)
 		})
 		table.insert(chips, function()
 			candy.setColor(if get() then colorOn else OFF)
+			candy.setText(label())
 		end)
 	end
 
+	local function updateCounts()
+		table.clear(counts)
+		for _, d in State.getDinos() do
+			local r = "r:" .. tostring(d.rarity)
+			local v = "v:" .. tostring(d.variant or "None")
+			counts[r] = (counts[r] or 0) + 1
+			counts[v] = (counts[v] or 0) + 1
+			if d.isHybrid then
+				counts.hybrid = (counts.hybrid or 0) + 1
+			end
+			if d.favorite then
+				counts.favorite = (counts.favorite or 0) + 1
+			end
+		end
+		for _, update in chips do
+			update()
+		end
+	end
+
+	-- 12.12.2026: Seltenheit und Variante je von selten nach häufig (seltenste oben links), Zeitalter am Schluss.
 	section("Seltenheit", 1)
 	local rarityRow = chipRow(2)
-	for i, id in Theme.rarityOrder do
-		chip(rarityRow, Theme.rarity(id).name, NewKit.tabColors(id), i, function()
+	for i = #Theme.rarityOrder, 1, -1 do
+		local id = Theme.rarityOrder[i]
+		chip(rarityRow, Theme.rarity(id).name, NewKit.tabColors(id), #Theme.rarityOrder - i + 1, function()
 			return rarityFilter[id] == true
 		end, function()
 			rarityFilter[id] = not rarityFilter[id]
-		end)
+		end, "r:" .. id)
 	end
-	section("Zeitalter", 3)
-	local eraRow = chipRow(4)
+	section("Variante", 3)
+	local variantRow = chipRow(4)
+	for i = #VARIANT_IDS, 1, -1 do
+		local id = VARIANT_IDS[i]
+		local style = Theme.variant(id)
+		local colors = if style then { top = style.tint, bottom = style.color } else Theme.buttons.robux
+		local name = if style then `{style.symbol} {style.name}` else id
+		chip(variantRow, name, colors, #VARIANT_IDS - i + 1, function()
+			return variantFilter[id] == true
+		end, function()
+			variantFilter[id] = not variantFilter[id]
+		end, "v:" .. id)
+	end
+	chip(variantRow, "Normal", Theme.buttons.inactive, #VARIANT_IDS + 1, function()
+		return variantFilter.None == true
+	end, function()
+		variantFilter.None = not variantFilter.None
+	end, "v:None")
+	section("Nur", 5)
+	local onlyRow = chipRow(6)
+	chip(onlyRow, "🧬 Hybride", Theme.buttons.info, 1, function()
+		return onlyHybrids
+	end, function()
+		onlyHybrids = not onlyHybrids
+	end, "hybrid")
+	chip(onlyRow, "⭐ Favoriten", Theme.buttons.amber, 2, function()
+		return onlyFavorites
+	end, function()
+		onlyFavorites = not onlyFavorites
+	end, "favorite")
+	section("Zeitalter", 7)
+	local eraRow = chipRow(8)
 	for i, era in DinoCards.ERAS do
 		chip(eraRow, era, Theme.buttons.amber, i, function()
 			return eraFilter[era] == true
@@ -489,23 +610,6 @@ return function(ctx)
 			eraFilter[era] = not eraFilter[era]
 		end)
 	end
-	section("Nur", 5)
-	local onlyRow = chipRow(6)
-	chip(onlyRow, "✨ Varianten", Theme.buttons.robux, 1, function()
-		return onlyVariants
-	end, function()
-		onlyVariants = not onlyVariants
-	end)
-	chip(onlyRow, "🧬 Hybride", Theme.buttons.info, 2, function()
-		return onlyHybrids
-	end, function()
-		onlyHybrids = not onlyHybrids
-	end)
-	chip(onlyRow, "⭐ Favoriten", Theme.buttons.amber, 3, function()
-		return onlyFavorites
-	end, function()
-		onlyFavorites = not onlyFavorites
-	end)
 	NewKit.button({
 		parent = onlyRow,
 		text = "Alle",
@@ -513,12 +617,13 @@ return function(ctx)
 		color = "deny",
 		size = chipSize,
 		textSize = Theme.textSize.small + 1,
-		layoutOrder = 4,
+		layoutOrder = 3,
 		zIndex = 22,
 		onClick = function()
 			table.clear(rarityFilter)
 			table.clear(eraFilter)
-			onlyVariants, onlyHybrids, onlyFavorites = false, false, false
+			table.clear(variantFilter)
+			onlyHybrids, onlyFavorites = false, false
 			for _, update in chips do
 				update()
 			end
@@ -583,6 +688,10 @@ return function(ctx)
 	refreshList = function(keepScroll: boolean?)
 		grid.setItems(buildList(), keepScroll)
 		updateHeader()
+		updateCounts()
+		if handle.pruneSelection then
+			handle.pruneSelection()
+		end
 		grid.setEmptyText(if #State.getDinos() == 0 then "Noch keine Dinos. Öffne Eier!" else "Keine Dinos gefunden.")
 	end
 
@@ -652,194 +761,412 @@ return function(ctx)
 		end)
 	end
 
-	--- Wert eines Exemplars innerhalb seiner Art (Variante, Fossil, Level).
-	local function keepScore(d): number
-		return variantRank(d) * 100000 + (if d.fossilized then 50000 else 0) + (d.level or 1) * 10 + (if d.favorite then 5 else 0)
+	---------------------------------------------------------------------------
+	-- Auswahl-Modus (12.12.2026): Verkaufen und Verfüttern
+	---------------------------------------------------------------------------
+	-- mode = nil (normal) | "sell" | "feed". Im Auswahl-Modus:
+	--   Klick oder Ctrl-Klick   Dino an/aus (grüne Fläche mit Haken oben rechts)
+	--   Shift-Klick             alle Dinos zwischen dem zuletzt angeklickten und diesem dazu (Ctrl+Shift genauso)
+	--   "Alle"                  alle sichtbaren (Filter gelten), die weg dürfen
+	-- Ausserhalb: Ctrl- oder Shift-Klick auf eine Karte startet den Verkaufs-Modus mit diesem Dino.
+	-- Geschützte Dinos (Team, Pet, Park, Favorit, gesperrt, Handel) sind dunkel mit Schloss und nicht wählbar.
+	-- Füttern: Knopf "Füttern" in der Detail-Tafel; der gefütterte Dino ist mit 🍖 markiert.
+	local mode: string? = nil
+	local feedTarget: string? = nil
+	local selected: { [string]: boolean } = {}
+	local anchorUid: string? = nil
+	local sellFooter = panel.buttons[3]
+	local selBarH = if compact then 50 else 60
+	local DinoInfo = ctx.DinoInfo
+
+	local function maxPerRequest(): number
+		local inventory = State.get("inventory")
+		return (if type(inventory) == "table" then tonumber(inventory.maxSellPerRequest) else nil) or SETTINGS.maxSellFallback
 	end
 
-	--- uids für den Mehrfach-Verkauf (nur Anzeige-Auswahl; der Server prüft jede uid).
-	local function bulkCandidates(chosen: { [string]: boolean }, keepBest: boolean): { string }
-		local dinos = State.getDinos()
-		local best: { [string]: any } = {}
-		if keepBest then
-			for _, d in dinos do
-				local b = best[d.dinoId]
-				if b == nil or keepScore(d) > keepScore(b) then
-					best[d.dinoId] = d
+	--- nil = darf gewählt werden, sonst Grund.
+	local function blockOf(d): string?
+		if mode == "feed" and d.uid == feedTarget then
+			return "target"
+		end
+		if d.sellable == false then
+			return d.blockReason or "locked"
+		end
+		return nil
+	end
+
+	local function selectedList(): { any }
+		local list = {}
+		for uid in selected do
+			local d = State.getDino(uid)
+			if d ~= nil and blockOf(d) == nil then
+				table.insert(list, d)
+			end
+		end
+		return list
+	end
+
+	-- Leiste unten (über dem Raster): Anzahl, Erlös bzw. XP, Alle, Abbrechen, Bestätigen
+	local selectBar: Frame = NewKit.new("Frame", {
+		Name = "SelectBar",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, selBarH),
+		BackgroundColor3 = Theme.colors.panelBottom,
+		BackgroundTransparency = 0,
+		Visible = false,
+		ZIndex = 8,
+		corner = Theme.corner.field,
+		stroke = { color = Theme.colors.check, thickness = 3 },
+	}, body)
+	local widthsBar = if compact then { all = 84, cancel = 112, go = 170 } else { all = 110, cancel = 150, go = 230 }
+	local buttonH = selBarH - 14
+	local infoLabel2: TextLabel = NewKit.text({
+		Name = "Info",
+		text = "",
+		font = "title",
+		size = if compact then Theme.textSize.body else Theme.textSize.large - 2,
+		align = "Left",
+		Position = UDim2.new(0, 12, 0, if compact then 4 else 6),
+		Size = UDim2.new(1, -(widthsBar.all + widthsBar.cancel + widthsBar.go + 40), 0, if compact then 24 else 28),
+		TextScaled = true,
+		ZIndex = 9,
+	}, selectBar)
+	NewKit.text({
+		Name = "Hint",
+		text = if compact
+			then "Tippen = wählen"
+			else "Klick = wählen  ·  Shift-Klick = Bereich  ·  Ctrl-Klick = einzeln",
+		size = Theme.textSize.small,
+		color = Theme.colors.textDim,
+		align = "Left",
+		Position = UDim2.new(0, 12, 1, if compact then -20 else -24),
+		Size = UDim2.new(1, -(widthsBar.all + widthsBar.cancel + widthsBar.go + 40), 0, 18),
+		TextScaled = true,
+		ZIndex = 9,
+	}, selectBar)
+
+	local updateBar, setMode -- unten
+	local goButton = NewKit.button({
+		parent = selectBar,
+		name = "Go",
+		text = "Verkaufen",
+		icon = "sell",
+		color = "deny",
+		size = Vector2.new(widthsBar.go, buttonH),
+		textSize = if compact then Theme.textSize.small + 2 else Theme.textSize.body + 1,
+		anchor = Vector2.new(1, 0.5),
+		position = UDim2.new(1, -8, 0.5, 0),
+		zIndex = 9,
+		onClick = function()
+			if mode == "sell" then
+				handle.confirmSell()
+			elseif mode == "feed" then
+				handle.confirmFeed()
+			end
+		end,
+	})
+	NewKit.button({
+		parent = selectBar,
+		name = "Cancel",
+		text = "Abbrechen",
+		color = "inactive",
+		size = Vector2.new(widthsBar.cancel, buttonH),
+		textSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
+		anchor = Vector2.new(1, 0.5),
+		position = UDim2.new(1, -(16 + widthsBar.go), 0.5, 0),
+		zIndex = 9,
+		onClick = function()
+			setMode(nil)
+		end,
+	})
+	NewKit.button({
+		parent = selectBar,
+		name = "All",
+		text = "Alle",
+		icon = "check",
+		color = "info",
+		size = Vector2.new(widthsBar.all, buttonH),
+		textSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
+		anchor = Vector2.new(1, 0.5),
+		position = UDim2.new(1, -(24 + widthsBar.go + widthsBar.cancel), 0.5, 0),
+		zIndex = 9,
+		onClick = function()
+			-- alle sichtbaren wählen; sind schon alle gewählt: keine
+			local items = grid.getItems()
+			local all = true
+			for _, d in items do
+				if blockOf(d) == nil and not selected[d.uid] then
+					all = false
+					break
 				end
 			end
-		end
-		local pool = {}
-		for _, d in dinos do
-			if
-				chosen[d.rarity]
-				and d.sellable ~= false
-				and variantRank(d) == 0
-				and not d.isHybrid
-				and not d.fossilized
-				and not (keepBest and best[d.dinoId] == d)
-			then
-				table.insert(pool, d)
+			for _, d in items do
+				if blockOf(d) == nil then
+					selected[d.uid] = if all then nil else true
+				end
 			end
+			grid.refreshStates()
+			updateBar()
+		end,
+	})
+
+	updateBar = function()
+		if mode == nil then
+			return
 		end
-		table.sort(pool, function(a, b)
-			if (a.rarityOrder or 0) ~= (b.rarityOrder or 0) then
-				return (a.rarityOrder or 0) < (b.rarityOrder or 0)
+		local list = selectedList()
+		local n = #list
+		if mode == "sell" then
+			local total = 0
+			for _, d in list do
+				total += tonumber(d.sellPrice) or 0
 			end
-			if (a.level or 1) ~= (b.level or 1) then
-				return (a.level or 1) < (b.level or 1)
+			infoLabel2.Text = if n == 0
+				then "Wähle Dinos zum Verkaufen"
+				else `{NewKit.integer(n)} gewählt  ·  💰 +{NewKit.integer(total)}`
+			goButton.setText(if n > 0 then `Verkaufen ({n})` else "Verkaufen")
+		else
+			local target = if feedTarget then State.getDino(feedTarget) else nil
+			local name = if target then DinoCards.name(target) else "?"
+			local xp = 0
+			for _, d in list do
+				xp += LevelingConfig.feedXp(d.rarity, d.variant, d.isHybrid == true, d.level, d.xp)
 			end
-			return tostring(a.uid) < tostring(b.uid)
-		end)
-		local inventory = State.get("inventory")
-		local max = (if type(inventory) == "table" then tonumber(inventory.maxSellPerRequest) else nil)
-			or SETTINGS.maxSellFallback
-		local uids = {}
-		for i = 1, math.min(#pool, max) do
-			table.insert(uids, pool[i].uid)
+			infoLabel2.Text = if n == 0
+				then `🍖 Futter für {name} wählen`
+				else `🍖 {NewKit.integer(n)} für {name}  ·  +{NewKit.integer(xp)} XP`
+			goButton.setText(if n > 0 then `Verfüttern ({n})` else "Verfüttern")
 		end
-		return uids
+		goButton.setEnabled(n > 0)
 	end
 
-	openBulkSell = function()
+	setMode = function(newMode: string?, target: string?)
+		mode = newMode
+		feedTarget = if newMode == "feed" then target else nil
+		table.clear(selected)
+		anchorUid = nil
 		togglePopover(false)
-		local chosen: { [string]: boolean } = {}
-		for _, id in SETTINGS.bulkDefaultRarities do
-			chosen[id] = true
+		selectBar.Visible = mode ~= nil
+		local extra = if mode ~= nil then selBarH + gapS else 0
+		field.Size = UDim2.new(1, 0, 1, -(fieldTop + extra))
+		if sellFooter then
+			sellFooter.setText(if mode == "sell" then "Fertig" else "Verkaufen")
 		end
-		local keepBest = SETTINGS.bulkKeepBest
-		local uids: { string } = {}
-		local token = 0
-		local previewLabel: TextLabel
-		local dialog
-		-- Masse (PC / Handy): Seltenheits-Knöpfe 4 pro Reihe, "Je Art ..." darunter, Vorschau unten
-		local bulkChip = if compact then SETTINGS.bulkChipCompact else SETTINGS.bulkChip
-		local rowsH = 2 * bulkChip.Y + 6
-		local keepGap = if compact then 6 else 8
-		local keepH = if compact then 36 else 40
-		local previewH = if compact then 26 else 30
-		local bulkLines: { any } = if compact
-			then {
-				{ text = "Sicher: Varianten, Hybride, Fossile, Team, Pets, Park, Favoriten, Gesperrte.", color = Theme.colors.textDim },
-			}
-			else {
-				"Wähle die Seltenheiten, die weg dürfen.",
-				{
-					text = "Sicher bleiben: Varianten, Hybride, Fossile, Team, Pets, Park, Favoriten, Gesperrte.",
-					color = Theme.colors.textDim,
-					size = Theme.textSize.small + 1,
-				},
-			}
+		if mode == "feed" then
+			goButton.setColor("confirm")
+		else
+			goButton.setColor("deny")
+		end
+		grid.refreshStates()
+		updateBar()
+	end
 
-		local function query()
-			token += 1
-			local mine = token
-			uids = bulkCandidates(chosen, keepBest)
-			dialog.setYesEnabled(false)
-			if #uids == 0 then
-				previewLabel.Text = "Keine passenden Dinos."
+	--- Zustand einer Karte im Auswahl-Modus (DinoCards.cell opts.state).
+	cellState = function(d)
+		if mode == nil then
+			return nil
+		end
+		if selected[d.uid] then
+			return { selected = true }
+		end
+		local reason = blockOf(d)
+		if reason == "target" then
+			return { dimmed = true, dimIcon = "🍖" }
+		elseif reason ~= nil then
+			return { dimmed = true, dimIcon = "lock" }
+		end
+		return nil
+	end
+
+	--- Klick auf eine Karte (normal: Detail; Auswahl-Modus: wählen).
+	onCardClick = function(dino)
+		local d = State.getDino(dino.uid) or dino
+		if mode == nil then
+			if not (ctrlDown() or shiftDown()) then
+				detail.show(d)
 				return
 			end
-			previewLabel.Text = `{NewKit.integer(#uids)} Dinos ...`
-			task.delay(SETTINGS.bulkPreviewDelay, function()
-				if mine ~= token or not dialog.isOpen() then
-					return
-				end
-				local ok, preview = Remotes.invoke("Inventory", "PreviewSell", "uids", uids)
-				if mine ~= token or not dialog.isOpen() then
-					return
-				end
-				if ok and type(preview) == "table" and (tonumber(preview.count) or 0) > 0 then
-					local count = tonumber(preview.count) or 0
-					local total = tonumber(preview.total) or 0
-					previewLabel.Text = if total > 0
-						then `{NewKit.integer(count)} Dinos  →  💰 +{NewKit.integer(total)}`
-						else `{NewKit.integer(count)} Dinos (nur Platz, keine Münzen)`
-					dialog.setYesEnabled(count == #uids)
-					if count ~= #uids then
-						previewLabel.Text ..= "  · Liste veraltet, bitte kurz warten"
-						task.spawn(State.refreshInventory)
-					end
-				elseif ok and type(preview) == "table" then
-					previewLabel.Text = "Keine passenden Dinos."
-				else
-					previewLabel.Text = "Die Vorschau ist gerade nicht möglich."
-				end
-			end)
+			setMode("sell")
 		end
+		local reason = blockOf(d)
+		if reason ~= nil then
+			if reason ~= "target" then
+				local sentence = if DinoInfo and DinoInfo.blockSentence
+					then DinoInfo.blockSentence(DinoCards.name(d), reason)
+					else "Dieser Dino ist geschützt."
+				toast(sentence, "warning")
+			end
+			return
+		end
+		if shiftDown() and anchorUid ~= nil and anchorUid ~= d.uid then
+			local items = grid.getItems()
+			local from, to
+			for i, item in items do
+				if item.uid == anchorUid then
+					from = i
+				end
+				if item.uid == d.uid then
+					to = i
+				end
+			end
+			if from and to then
+				for i = math.min(from, to), math.max(from, to) do
+					local item = items[i]
+					if blockOf(item) == nil then
+						selected[item.uid] = true
+					end
+				end
+			else
+				selected[d.uid] = true
+			end
+		else
+			selected[d.uid] = if selected[d.uid] then nil else true
+		end
+		anchorUid = d.uid
+		grid.refreshStates()
+		updateBar()
+	end
 
-		dialog = Dialog.open({
-			name = "BulkSell",
+	--- Dinos, die eine Warnung verdienen (Varianten, Hybride, ab Legendär, Level über 1).
+	local function valuableCount(list: { any }): number
+		local n = 0
+		for _, d in list do
+			local rank = table.find(Theme.rarityOrder, d.rarity) or 1
+			if variantRank(d) > 0 or d.isHybrid or d.fossilized or rank >= 5 then
+				n += 1
+			end
+		end
+		return n
+	end
+
+	handle.confirmSell = function()
+		local list = selectedList()
+		if #list == 0 then
+			return
+		end
+		local total = 0
+		local uids = {}
+		for _, d in list do
+			total += tonumber(d.sellPrice) or 0
+			table.insert(uids, d.uid)
+		end
+		local lines: { any } = {
+			if total > 0
+				then `{NewKit.integer(#uids)} Dinos verkaufen für 💰 {NewKit.integer(total)}?`
+				else `{NewKit.integer(#uids)} Dinos freigeben? (nur Platz, keine Münzen)`,
+		}
+		local valuable = valuableCount(list)
+		if valuable > 0 then
+			table.insert(lines, {
+				text = `Achtung: {valuable} wertvolle dabei (Variante, Hybrid, Fossil oder ab Legendär).`,
+				color = Theme.colors.badge,
+			})
+		end
+		Dialog.open({
+			name = "SellSelected",
 			title = "VERKAUFEN",
 			icon = "sell",
 			family = "progress",
-			width = 600,
-			lines = bulkLines,
-			textSize = if compact then Theme.textSize.small else nil,
-			height = rowsH + keepGap + keepH + (if compact then 4 else 8) + previewH,
-			yes = { text = "Verkaufen", color = "deny", icon = "sell", sound = "sell", enabled = false },
+			lines = lines,
+			yes = { text = "Verkaufen", color = "deny", icon = "sell", sound = "sell" },
 			no = { text = "Abbrechen", color = "info" },
 			onYes = function()
-				if #uids > 0 then
-					Remotes.fire("Inventory", "Sell", uids)
+				local max = maxPerRequest()
+				for first = 1, #uids, max do
+					local chunk = {}
+					for i = first, math.min(first + max - 1, #uids) do
+						table.insert(chunk, uids[i])
+					end
+					Remotes.fire("Inventory", "Sell", chunk)
 				end
-			end,
-			build = function(area)
-				local rows: Frame = NewKit.new("Frame", {
-					Name = "Rarities",
-					Size = UDim2.new(1, 0, 0, rowsH),
-					grid = { cell = bulkChip, gap = 6, ha = "Center" },
-				}, area)
-				for i, id in Theme.rarityOrder do
-					local candy
-					local colors = NewKit.tabColors(id)
-					candy = NewKit.button({
-						parent = rows,
-						text = Theme.rarity(id).name,
-						color = if chosen[id] then colors else OFF,
-						size = bulkChip,
-						textSize = if compact then Theme.textSize.small - 1 else Theme.textSize.small,
-						layoutOrder = i,
-						onClick = function()
-							chosen[id] = not chosen[id]
-							candy.setColor(if chosen[id] then colors else OFF)
-							query()
-						end,
-					})
-				end
-				local keepCandy
-				keepCandy = NewKit.button({
-					parent = area,
-					name = "KeepBest",
-					text = "Je Art den besten behalten",
-					color = if keepBest then "confirm" else OFF,
-					size = Vector2.new(if compact then 300 else 340, keepH),
-					textSize = Theme.textSize.small + 2,
-					anchor = Vector2.new(0.5, 0),
-					position = UDim2.new(0.5, 0, 0, rowsH + keepGap),
-					onClick = function()
-						keepBest = not keepBest
-						keepCandy.setColor(if keepBest then "confirm" else OFF)
-						keepCandy.setText(if keepBest then "✔ Je Art den besten behalten" else "Je Art den besten behalten")
-						query()
-					end,
-				})
-				if keepBest then
-					keepCandy.setText("✔ Je Art den besten behalten")
-				end
-				previewLabel = NewKit.text({
-					Name = "Preview",
-					text = "",
-					font = "title",
-					size = if compact then Theme.textSize.body + 1 else Theme.textSize.large - 2,
-					color = Theme.colors.coins,
-					AnchorPoint = Vector2.new(0.5, 1),
-					Position = UDim2.new(0.5, 0, 1, 0),
-					Size = UDim2.new(1, 0, 0, previewH),
-				}, area)
+				setMode(nil)
 			end,
 		})
-		query()
+	end
+
+	handle.confirmFeed = function()
+		local target = if feedTarget then State.getDino(feedTarget) else nil
+		if target == nil then
+			toast("Den Dino zum Füttern gibt es nicht mehr.", "warning")
+			setMode(nil)
+			return
+		end
+		local list = selectedList()
+		if #list == 0 then
+			return
+		end
+		if #list > maxPerRequest() then
+			toast(`Höchstens {maxPerRequest()} Dinos auf einmal.`, "warning")
+			return
+		end
+		local xp = 0
+		local uids = {}
+		for _, d in list do
+			xp += LevelingConfig.feedXp(d.rarity, d.variant, d.isHybrid == true, d.level, d.xp)
+			table.insert(uids, d.uid)
+		end
+		local name = DinoCards.name(target)
+		local lines: { any } = {
+			`{NewKit.integer(#uids)} Dinos an {name} verfüttern?`,
+			{ text = `+{NewKit.integer(xp)} XP für {name}. Die verfütterten Dinos sind danach weg.`, color = Theme.colors.textDim },
+		}
+		local valuable = valuableCount(list)
+		if valuable > 0 then
+			table.insert(lines, {
+				text = `Achtung: {valuable} wertvolle dabei (Variante, Hybrid, Fossil oder ab Legendär).`,
+				color = Theme.colors.badge,
+			})
+		end
+		local targetUid = feedTarget
+		Dialog.open({
+			name = "FeedSelected",
+			title = "VERFÜTTERN",
+			icon = "🍖",
+			family = "collect",
+			lines = lines,
+			yes = { text = "Verfüttern", color = "confirm", icon = "check", sound = "claim" },
+			no = { text = "Abbrechen", color = "info" },
+			onYes = function()
+				setMode(nil)
+				task.spawn(function()
+					local ok, result = Remotes.invoke("Inventory", "Feed", targetUid, uids)
+					if not ok then
+						toast("Verfüttern hat nicht geklappt. Versuch es nochmal.", "warning")
+					elseif type(result) == "table" and result.ok == true then
+						NewKit.sound("claim")
+					end
+					State.refreshInventory()
+				end)
+			end,
+		})
+	end
+
+	startFeed = function(dino)
+		detail.close()
+		setMode("feed", dino.uid)
+	end
+
+	openBulkSell = function()
+		setMode(if mode == "sell" then nil else "sell")
+	end
+
+	--- Nach einem Inventar-Update: verschwundene Dinos aus der Auswahl, Ziel weg = Modus aus.
+	handle.pruneSelection = function()
+		if mode == nil then
+			return
+		end
+		if mode == "feed" and (feedTarget == nil or State.getDino(feedTarget) == nil) then
+			setMode(nil)
+			return
+		end
+		for uid in table.clone(selected) do
+			if State.getDino(uid) == nil then
+				selected[uid] = nil
+			end
+		end
+		grid.refreshStates()
+		updateBar()
 	end
 
 	---------------------------------------------------------------------------
@@ -872,6 +1199,7 @@ return function(ctx)
 		end
 	end
 	handle.close = function()
+		setMode(nil)
 		togglePopover(false)
 		detail.close()
 		panel.close()

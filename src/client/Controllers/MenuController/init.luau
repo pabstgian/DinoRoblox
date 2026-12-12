@@ -9,7 +9,8 @@
 
 	Eier statt Packs 09.12.2026: Gekauft wird im Eier-Reiter des Shops ("packs", MenuController/EggShop.luau). Ein
 	ProximityPrompt der neuen Lobby mit Attribut LobbyAction = "EggBuy" und PackId = Ei-ID (MapService, Map.md
-	"EggBuyPrompt") öffnet den Shop mit dem Ei-Fenster dieses Eis (Chancen, Inhalt, Kaufen). Geht ein Ei neu auf
+	"EggBuyPrompt") öffnet seit 10.12.2026 direkt 1 Ei (E), der Prompt "EggTriple" 3 Eier (T, nur mit Triple Open;
+	vorher öffnete E den Shop mit dem Ei-Fenster). Geht ein Ei neu auf
 	(Spieler-Attribut UnlockedEggs, nach einem Trainer-/Boss-Sieg), kommt eine kurze Meldung.
 
 	Öffentlich (alles mit PUNKT aufrufen, nicht mit Doppelpunkt):
@@ -89,6 +90,8 @@ local SETTINGS = {
 	tierToastSeconds = 5,
 	--- Eier statt Packs 09.12.2026: Attribut-Wert des Ei-Prompts (MapService, Map.md) und Dauer der Meldung "Neu offen".
 	eggPromptAction = "EggBuy",
+	--- 10.12.2026: zweiter Ei-Prompt (Taste T, 3 Eier, nur mit Triple Open; EggPreviewController).
+	eggTripleAction = "EggTriple",
 	eggUnlockToastSeconds = 5,
 }
 
@@ -421,9 +424,11 @@ local function listenGlobal()
 		if type(info) ~= "table" or type(info.message) ~= "string" then
 			return
 		end
-		Kit.toast(info.message, if info.code == "sold" or info.code == "soldFree" then "success" else "warning")
+		-- 12.12.2026: "fed" (Verfüttern) zählt als Erfolg
+		local success = info.code == "sold" or info.code == "soldFree" or info.code == "fed"
+		Kit.toast(info.message, if success then "success" else "warning")
 		-- Sound (SoundController, Config/Sounds): verkauft / Fehler
-		controllerCall("SoundController", "play", if info.code == "sold" or info.code == "soldFree" then "sell" else "error")
+		controllerCall("SoundController", "play", if success then (if info.code == "fed" then "claim" else "sell") else "error")
 	end)
 	Remotes.listen("Monetization", "PurchaseResult", function(info)
 		if type(info) ~= "table" or type(info.message) ~= "string" or info.message == "" then
@@ -625,16 +630,30 @@ local function registerZones()
 	end)
 end
 
---- Eier statt Packs 09.12.2026: Ei-Prompt der neuen Lobby (LobbyAction "EggBuy", PackId = Ei-ID) öffnet das
---- Ei-Fenster im Shop. Gekauft wird erst dort (Chancen vor dem Kauf). Der LobbyController lässt Prompts mit
---- LobbyAction liegen, darum hört das Menü selbst.
+--[[
+	Ei-Prompts der neuen Lobby (LobbyAction "EggBuy", PackId = Ei-ID). Seit 10.12.2026 (Wunsch des Nutzers): E öffnet
+	direkt 1 Ei, der zweite Prompt "EggTriplePrompt" (Taste T, nur mit Triple Open, legt der EggPreviewController
+	an, LobbyAction "EggTriple") öffnet 3. Die Chancen stehen dabei rechts in der Ei-Vorschau. Das Ei-Fenster im Shop
+	öffnet sich über die Karten der Vorschau. Fehlt die Zieh-UI, wie früher das Ei-Fenster im Shop. Der
+	LobbyController lässt Prompts mit LobbyAction liegen, darum hört das Menü selbst.
+]]
 local function connectEggPrompts()
 	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt, player: Player)
-		if player ~= localPlayer or prompt:GetAttribute("LobbyAction") ~= SETTINGS.eggPromptAction then
+		if player ~= localPlayer then
+			return
+		end
+		local action = prompt:GetAttribute("LobbyAction")
+		local count = if action == SETTINGS.eggPromptAction then 1 elseif action == SETTINGS.eggTripleAction then 3 else 0
+		if count == 0 then
 			return
 		end
 		local eggId = prompt:GetAttribute("PackId")
 		if type(eggId) ~= "string" or eggId == "" then
+			return
+		end
+		local draw = getController("DrawUIController")
+		if draw ~= nil and type(draw.buyEgg) == "function" then
+			draw.buyEgg(eggId, count)
 			return
 		end
 		if not MenuController.open("Shop", { tab = "packs", egg = eggId }) and localPlayer:GetAttribute("InBattle") ~= true then

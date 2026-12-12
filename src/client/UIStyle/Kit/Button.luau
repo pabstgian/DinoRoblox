@@ -159,6 +159,20 @@ function Button.candy(opts: { [string]: any }): Candy
 	}, opts.parent)
 	button:SetAttribute("AutoClickSound", false)
 
+	-- 10.12.2026: Schatten unter dem Knopf, damit er aus der Fläche heraussticht
+	local shadowOffset = Theme.candy.shadowOffset or 0
+	if shadowOffset > 0 and opts.shadow ~= false then
+		Base.new("Frame", {
+			Name = "Shadow",
+			Position = UDim2.fromOffset(0, shadowOffset),
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Theme.colors.outline,
+			BackgroundTransparency = Theme.candy.shadowTransparency or 0.6,
+			ZIndex = z - 1,
+			corner = radius,
+		}, button)
+	end
+
 	local lipFrame: Frame = Base.new("Frame", {
 		Name = "Lip",
 		Size = UDim2.fromScale(1, 1),

@@ -81,6 +81,23 @@ UiIcons.assetIds = {
 	warning = "rbxassetid://94208807895255",
 	wheel = "rbxassetid://83468042521551",
 	xp = "rbxassetid://137619381003862",
+	-- Store 10.12.2026: Pack "Stylized Game Essentials" (tools/uiassets/store.py)
+	chestCrystal = "rbxassetid://123000074056066",
+	chestGold = "rbxassetid://90190623318551",
+	chestSilver = "rbxassetid://140198739583172",
+	chestWood = "rbxassetid://107119558169681",
+	coinStack = "rbxassetid://92714390850241",
+	eggBasic = "rbxassetid://81732365748770",
+	eggGolden = "rbxassetid://137153582951449",
+	eggHatch = "rbxassetid://133559441865812",
+	eggRare = "rbxassetid://98472759021227",
+	limitedOffer = "rbxassetid://116619401501328",
+	limitedStar = "rbxassetid://139244077356234",
+	luckBoost = "rbxassetid://82394411292575",
+	luckPotion = "rbxassetid://77235148284093",
+	moneyBag = "rbxassetid://103676020584466",
+	mysteryBox = "rbxassetid://88146887977420",
+	premiumPass = "rbxassetid://129906382930271",
 } :: { [string]: string }
 
 --- Ersatz-Emoji (Roblox zeigt Emoji in TextLabels farbig an).

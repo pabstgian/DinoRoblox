@@ -49,6 +49,7 @@ local Map = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Confi
 local Blocks = require(script.Blocks)
 local Contracts = require(script.Contracts)
 local Travel = require(script.Travel)
+local ZFix = require(script.ZFix) -- 12.12.2026 gegen Z-Fighting (Wunsch des Nutzers)
 
 local MapService = {}
 
@@ -285,6 +286,19 @@ function MapService:Init()
 	local ok, err = pcall(build)
 	if not ok then
 		warn(`[Map] Bau fehlgeschlagen: {err}`)
+	end
+	-- 12.12.2026 (Wunsch des Nutzers): deckungsgleiche Flächen trennen, damit nichts flackert
+	local built = root
+	if ok and built then
+		task.spawn(function()
+			local started = os.clock()
+			local okFix, first, changed, passes = pcall(ZFix.run, built)
+			if okFix then
+				print(string.format("[Map] Z-Fighting: %d Überlappungen, %d Teile angepasst, %d Durchgänge, %.0f ms", first, changed, passes, (os.clock() - started) * 1000))
+			else
+				warn(`[Map] ZFix fehlgeschlagen: {first}`)
+			end
+		end)
 	end
 end
 

@@ -176,6 +176,15 @@ Draw.inventoryMessages = {
 	slotsNoFunds = "Dafür brauchst du {price} {currency}.",
 	slotsDisabled = "Mehr Platz gibt es gerade nicht.",
 	slotsLimit = "Mehr Plätze gehen nicht.",
+	--- 12.12.2026: Verfüttern (Inventory.Feed)
+	fed = "{count} Dino(s) verfüttert: +{xp} XP für {name} (jetzt Level {level})!",
+	feedNothing = "Wähle zuerst Dinos zum Verfüttern.",
+	feedTargetMissing = "Den Dino, der gefüttert werden soll, gibt es nicht mehr.",
+	feedTargetMax = "{name} ist schon auf dem höchsten Level.",
+	feedTargetBusy = "{name} steckt gerade in einem Handel.",
+	feedSelf = "Ein Dino kann sich nicht selbst fressen.",
+	feedTrading = "Während eines Handels kannst du nichts verfüttern.",
+	feedBlocked = "{name} kann nicht verfüttert werden (Team, Pet, Park, Favorit oder gesperrt).",
 } :: { [string]: string }
 
 --- Veraltet (09.12.2026): Gratis-Zug-Cooldown abhängig von Fast Open. Ei-Käufe: Packs.purchaseCooldown.

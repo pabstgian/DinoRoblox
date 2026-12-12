@@ -27,6 +27,12 @@ local Workspace = game:GetService("Workspace")
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 local Anim = require(script.Parent:WaitForChild("Anim") :: ModuleScript)
+-- Angriffsanimationen 11.12.2026: Effekte der Angriffe (fehlt das Modul, laufen die Kämpfe ohne sie)
+local okAttackFx, AttackFx = pcall(require, script.Parent:WaitForChild("AttackFx", 5) :: ModuleScript)
+if not okAttackFx then
+	warn(`[BattleUI] AttackFx fehlt: {tostring(AttackFx)}`)
+	AttackFx = nil
+end
 
 local DinoBuilder = Util.loadShared("Modules", "DinoBuilder")
 local Config = Util.Config
@@ -250,6 +256,12 @@ local function makeMotion(name: string, actor: Actor, providerPlayed: boolean): 
 		return 0.55, function(t: number): CFrame
 			return CFrame.new(0, sine(t) * height * 0.15, -sine(t) * math.min(length * 0.4, A.gap * 0.8))
 		end, false
+	elseif name == "Dodge" then
+		-- Angriffsanimationen 11.12.2026: Ausweichen = Seitschritt mit leichter Neigung
+		return 0.36, function(t: number): CFrame
+			local k = sine(t)
+			return CFrame.new(k * width * 0.45, k * height * 0.05, k * 0.4) * CFrame.Angles(0, 0, -k * 0.12)
+		end, false
 	elseif name == "Hit" then
 		return 0.28, function(t: number): CFrame
 			local k = sine(t)
@@ -320,7 +332,10 @@ local PROVIDER_NAMES: { [string]: string } = {
 function Arena.new(params: { [string]: any }): any
 	local self: any = setmetatable({}, Arena)
 	-- P2-UI Kampf 09.12.2026: Ort über Settings.arenaOrigin (Umzug in die Map-Arena = nur Map.arena.useForBattles).
-	self.origin = Settings.arenaOrigin(params.age)
+	-- Zuschauen 10.12.2026: dazu der Platz (params.stage) in der Arena.
+	self.origin = Settings.arenaOrigin(params.age, params.stage)
+	-- Zuschauen 10.12.2026: spectator = true baut nur Dinos und Avatare, die Kamera bleibt beim Spieler.
+	self.spectator = params.spectator == true
 	self.avatars = {} :: { [number]: any }
 	self.avatarSpecs = {} :: { [number]: any }
 	self.zoomUntil = 0
@@ -338,25 +353,32 @@ function Arena.new(params: { [string]: any }): any
 	self.shakeUntil = 0
 	self.shakeMag = 0
 	self.lastViewport = Vector2.zero
+	-- Angriffsanimationen 11.12.2026: Arena-Typ (Effekte passen sich an) und Angriffs-Effekte
+	self.arenaType = params.arenaType or "Land"
+	self.fx = if AttackFx then AttackFx.new(self) else nil
 
 	local folder = Instance.new("Folder")
-	folder.Name = "BattleArena"
+	folder.Name = if self.spectator then "SpectateArena" else "BattleArena"
 	folder.Parent = Workspace
 	self.folder = folder
 	-- In der Map-Arena (Map.arena.useForBattles) stehen Boden und Kulisse schon. STUDIO-TEST beim Umzug.
-	if not Settings.useMapArena() then
+	if not Settings.useMapArena() and not self.spectator then
 		buildScenery(folder, self.origin, params.arenaType or "Land")
 	end
 
 	local camera = Workspace.CurrentCamera
 	self.camera = camera
-	self.savedCameraType = camera.CameraType
-	self.savedFov = camera.FieldOfView
-	camera.CameraType = Enum.CameraType.Scriptable
-	camera.FieldOfView = A.cameraFov
+	if not self.spectator then
+		self.savedCameraType = camera.CameraType
+		self.savedFov = camera.FieldOfView
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.FieldOfView = A.cameraFov
+	end
 	self:_fitCamera()
 	self.cameraCurrent = self.cameraTarget
-	camera.CFrame = self.cameraTarget
+	if not self.spectator then
+		camera.CFrame = self.cameraTarget
+	end
 
 	self.bin.add(RunService.RenderStepped:Connect(function(dt: number)
 		self:_update(dt)
@@ -487,6 +509,7 @@ function Arena:spawn(ref: number, side: number, dino: any, dinoIndex: number)
 		dying = false,
 		dirty = true,
 	}
+	(actor :: any).isBoss = isBoss -- Angriffsanimationen: Bosse spielen die oberste Stufe
 	self.actors[ref] = actor
 	actor.providerIdle = Anim.play(model, "Idle")
 	self:play(ref, "Enter")
@@ -666,6 +689,9 @@ function Arena:remove(ref: number)
 		return
 	end
 	self.actors[ref] = nil
+	if self.fx then
+		pcall(self.fx.cancel, self.fx, ref)
+	end
 	pcall(Anim.stop, actor.model, nil)
 	actor.model:Destroy()
 end
@@ -677,6 +703,9 @@ function Arena:knockOut(ref: number)
 		return
 	end
 	self.actors[ref] = nil
+	if self.fx then
+		pcall(self.fx.cancel, self.fx, ref) -- Angriffsanimationen: eigener Angriff bricht sauber ab
+	end
 	actor.dying = true
 	pcall(DinoBuilder.setNameplate, actor.model, false)
 	actor.glowColor = nil
@@ -725,6 +754,77 @@ function Arena:play(ref: number, name: string)
 		return
 	end
 	self:_playOn(actor, name)
+end
+
+--[[
+	Angriffsanimationen 11.12.2026: Angriff mit Spur ("Attack" = Normalangriff, "Special" = Bubble, "Super").
+	opts = { impactTime?, onMarker? }. Rückgabe: Spur aus Shared.Animations (Marker "Impact", "Impact2" …) oder nil
+	(kein Modell / kein Modul: dann die einfache Bewegung am Wurzelteil wie bisher). Mit Spur macht das Wurzelteil
+	einen Ausfallschritt, der genau auf den Einschlag-Markern sitzt.
+]]
+function Arena:playAttack(ref: number, clip: string, opts: any?): any?
+	local actor = self.actors[ref]
+	if actor == nil or actor.dying then
+		return nil
+	end
+	local o = opts or {}
+	local track = Anim.playTrack(actor.model, clip, { impactTime = o.impactTime, onMarker = o.onMarker })
+	if track == nil then
+		self:_playOn(actor, if clip == "Attack" then "Attack" elseif clip == "Super" then "SuperHit" else "Special")
+		return nil
+	end
+	local times = {}
+	local speed = tonumber(track.speed) or 1
+	local ni, ir = track.impact, track.impactReal
+	for _, m in track.markers or {} do
+		if type(m.name) == "string" and string.sub(m.name, 1, 6) == "Impact" then
+			local real = if ir and ni then (if m.t <= ni then m.t * ir / ni else ir + (m.t - ni) / speed) else m.t / speed
+			table.insert(times, real)
+		end
+	end
+	table.sort(times)
+	local duration = tonumber(track.duration) or 0
+	if #times > 0 and duration > 0.05 then
+		local size = actor.size
+		local reach = math.min(size.Z * 0.22, A.gap * 0.45) * (if clip == "Attack" then 1 elseif clip == "Super" then 1.8 else 1.4)
+		local first, last = times[1], times[#times]
+		local rise = math.max(math.min(0.16, first), 0.01)
+		local back = math.min(0.3, math.max(duration - last, 0.05))
+		actor.motion = {
+			fn = function(u: number): CFrame
+				local t = u * duration
+				local k
+				if t < first - rise then
+					k = 0
+				elseif t < first then
+					k = easeOut((t - first + rise) / rise)
+				elseif t <= last then
+					k = 1
+				else
+					k = 1 - easeOut(math.min((t - last) / back, 1))
+				end
+				return CFrame.new(0, 0, -k * reach)
+			end,
+			start = os.clock(),
+			duration = duration,
+			hold = false,
+		}
+		actor.dirty = true
+	end
+	return track
+end
+
+--- Angriffsanimationen 11.12.2026: laufenden Angriff abbrechen (Spezial abgebrochen, Dino verlässt das Feld).
+function Arena:stopAttack(ref: number)
+	local actor = self.actors[ref]
+	if actor == nil then
+		return
+	end
+	for _, name in { "Attack", "Special", "Super" } do
+		pcall(Anim.stop, actor.model, name)
+	end
+	actor.motion = nil
+	actor.dirty = true
 end
 
 --- Kurzes Aufleuchten (Treffer).
@@ -1257,6 +1357,10 @@ function Arena:_update(dt: number)
 	for _, actor in self.dyingActors do
 		self:_updateActor(actor, clock, dt)
 	end
+	if self.spectator then
+		self.camera = Workspace.CurrentCamera
+		return
+	end
 
 	local camera = Workspace.CurrentCamera
 	if camera ~= self.camera then
@@ -1323,6 +1427,9 @@ function Arena:destroy()
 		return
 	end
 	self.destroyed = true
+	if self.fx then
+		pcall(self.fx.destroy, self.fx) -- Angriffsanimationen: alle Effekte weg
+	end
 	self.bin.clean()
 	for _, actor in self.actors do
 		pcall(Anim.stop, actor.model, nil)
@@ -1333,6 +1440,9 @@ function Arena:destroy()
 	self.actors = {}
 	self.dyingActors = {}
 	self.folder:Destroy()
+	if self.spectator then
+		return
+	end
 
 	local camera = Workspace.CurrentCamera
 	local restoreType = self.savedCameraType

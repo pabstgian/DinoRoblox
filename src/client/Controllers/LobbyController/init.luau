@@ -357,6 +357,10 @@ local function setNearZone(name: string?)
 	if not name then
 		return
 	end
+	-- 12.12.2026 (Wunsch des Nutzers): Fusions-Maschine und Zeitalter-Portal leuchten in der Nähe nicht mehr auf
+	if name == "Lab" or name == "AgePortal" then
+		return
+	end
 	local model = zones[name]
 	if not model then
 		return
@@ -440,6 +444,35 @@ local function updateNearest()
 		end
 	end
 	setNearZone(best)
+end
+
+--- Auto-Öffnen (10.12.2026, Wunsch des Nutzers: nahe am Kämpfen-Schild der Arena öffnet sich das Kampf-Fenster
+--- von selbst, ohne Taste). Je Zone aus Config.client.autoOpen: beim Betreten des Radius `enter` einmal wie die
+--- Prompt auslösen; erst nach Verlassen über `leave` wieder scharf. Wer schon im Radius startet, löst nichts aus.
+local autoArmed: { [string]: boolean } = {}
+local function updateAutoOpen()
+	local root = getRoot()
+	local list = Config.client.autoOpen
+	if not root or type(list) ~= "table" then
+		return
+	end
+	for name, radius in list do
+		local model = zones[name]
+		local anchor = if model and model.Parent then anchorOf(model) else nil
+		if anchor then
+			local distance = (anchor.Position - root.Position).Magnitude
+			if distance <= radius.enter then
+				if autoArmed[name] == true then
+					dispatch(name, model, { auto = true })
+				end
+				autoArmed[name] = false
+			elseif distance >= radius.leave then
+				autoArmed[name] = true
+			elseif autoArmed[name] == nil then
+				autoArmed[name] = false
+			end
+		end
+	end
 end
 
 function LobbyController.getNearZone(): string?
@@ -646,6 +679,7 @@ function LobbyController:Start()
 		if elapsed >= Config.client.hintInterval then
 			elapsed = 0
 			updateNearest()
+			updateAutoOpen()
 			updateGuide()
 		end
 	end)

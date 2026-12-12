@@ -32,19 +32,19 @@ local Theme = {}
 ---------------------------------------------------------------------------
 Theme.colors = {
 	-- Flächen
-	overlay = Color3.fromRGB(5, 10, 7), -- Abdunkelung hinter Fenstern (mit Transparenz benutzen)
-	window = Color3.fromRGB(36, 69, 58), -- Fensterfläche (oben, Verlauf nach windowDark)
-	windowDark = Color3.fromRGB(19, 42, 33),
+	overlay = Color3.fromRGB(7, 8, 12), -- 11.12.2026 neutraler Schiefer (wie UIStyle/Theme) -- Abdunkelung hinter Fenstern (mit Transparenz benutzen)
+	window = Color3.fromRGB(216, 245, 232), -- 12.12.2026 Mint (Bild 03, Wunsch des Nutzers) (davor 99, 109, 148; ursprünglich 44, 49, 66) -- Fensterfläche (oben, Verlauf nach windowDark)
+	windowDark = Color3.fromRGB(181, 230, 207), -- davor 74, 82, 116
 	header = Color3.fromRGB(255, 210, 74), -- Titel-Band (Bernstein, Palette «Urwald & Bernstein»)
 	headerDark = Color3.fromRGB(255, 148, 14),
-	panel = Color3.fromRGB(30, 58, 48),
-	panelDark = Color3.fromRGB(14, 31, 24),
-	panelLight = Color3.fromRGB(63, 107, 87),
-	stroke = Color3.fromRGB(63, 107, 87), -- Rand von Feldern und Listen
+	panel = Color3.fromRGB(198, 238, 219), -- davor 88, 97, 133
+	panelDark = Color3.fromRGB(114, 184, 151), -- davor 48, 54, 77
+	panelLight = Color3.fromRGB(94, 158, 128), -- davor 138, 148, 184
+	stroke = Color3.fromRGB(94, 158, 128), -- davor 138, 148, 184; Rand von Feldern und Listen
 	outline = Color3.fromRGB(13, 14, 18), -- dicker Rand von Knöpfen, Fenstern und Schrift
 	-- Schrift
 	text = Color3.fromRGB(255, 255, 255),
-	textDim = Color3.fromRGB(191, 220, 205),
+	textDim = Color3.fromRGB(198, 203, 218),
 	textDark = Color3.fromRGB(13, 14, 18),
 	-- Knöpfe und Zustände
 	accent = Color3.fromRGB(255, 188, 30), -- Haupt-Knopf (gelb-orange)
@@ -60,8 +60,8 @@ Theme.colors = {
 	disabledText = Color3.fromRGB(214, 217, 226),
 	-- Dino-Silhouette (nicht gefundene Einträge) und leere Plätze
 	silhouette = Color3.fromRGB(10, 12, 18),
-	silhouetteBg = Color3.fromRGB(46, 84, 70),
-	slotEmpty = Color3.fromRGB(14, 31, 24),
+	silhouetteBg = Color3.fromRGB(181, 230, 207), -- davor 104, 114, 152
+	slotEmpty = Color3.fromRGB(114, 184, 151), -- davor 48, 54, 77
 	-- Währung und Glück
 	currency = Color3.fromRGB(255, 214, 72),
 	luck = Color3.fromRGB(96, 240, 120),

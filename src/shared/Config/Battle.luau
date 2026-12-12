@@ -18,8 +18,9 @@ local Battle = {}
 --- Dinos pro Team.
 Battle.teamSize = 3
 
---- Ziel-Kampfdauer in Sekunden (Balancing-Ziel, kein hartes Limit).
-Battle.targetDurationSeconds = { min = 60, max = 120 }
+--- Ziel-Kampfdauer in Sekunden (Balancing-Ziel, kein hartes Limit). 10.12.2026 (Auftrag des Nutzers: Kämpfe deutlich
+--- kürzer): 30–50 s, dafür damageScale 2.0 (Bot-Simulation 3 gegen 3, 24 Kämpfe: Mittel 70 s -> ~40 s).
+Battle.targetDurationSeconds = { min = 30, max = 50 }
 
 --- Normalangriff: Grundabstand in Sekunden (Tempo-Wert verkürzt ihn, Formel: Kampf-Agent).
 Battle.autoAttackIntervalSeconds = 1.8
@@ -32,6 +33,11 @@ Battle.block = {
 	warningSeconds = 1.0,
 	--- Wer richtig getimt blockt, bekommt so viel weniger Schaden (0.5 = 50 %).
 	damageReduction = 0.5,
+	--- 11.12.2026 (Wunsch des Nutzers, Block-Bubble): Perfekt geblockt = höchstens so weit vom Einschlag entfernt
+	--- (Sekunden, beide Richtungen, innerhalb des Block-Fensters). Dann so viel weniger Schaden (1 = 100 %).
+	--- Kein Gegenschlag.
+	perfectSeconds = 0.09,
+	perfectReduction = 1.0,
 	--- Zeitfenster um den Einschlag: Eingabe zählt zwischen (Einschlag - before) und (Einschlag + after).
 	windowBeforeSeconds = 0.35,
 	windowAfterSeconds = 0.10,
@@ -306,8 +312,15 @@ Battle.startCountdownSeconds = 3
 --- Pause nach einem K.O., bis der nächste Dino auf dem Feld steht (Zeit für die Animation).
 Battle.koSwapSeconds = 1.5
 
---- Globaler Faktor auf jeden direkten Schaden (Feinjustierung der Kampfdauer).
-Battle.damageScale = 1.0
+--- Globaler Faktor auf jeden direkten Schaden (Feinjustierung der Kampfdauer). 10.12.2026: 2.0 (vorher 1.0),
+--- zusammen mit globalDamageMultiplier ×1,30 also ×2,6 gegenüber früher. Gilt auch für Boss-Raids.
+Battle.damageScale = 2.0
+
+--- Pauschaler Schadensbonus für ALLE Dinos (10.12.2026, docs/design/Kombi_Stufen.md Teil 2): ×1,30 = +30 %.
+--- Wirkt multiplikativ auf jeden direkten Treffer (normal, Spezial, Super, also auch Kombo-Finisher) und auf
+--- Blutung/Gift. Nicht auf Reflexion (schon im erhaltenen Schaden enthalten), Heilung oder Schilde. Gilt für beide
+--- Seiten (Spieler, Bots, Trainer, Bosse). 1.0 = aus.
+Battle.globalDamageMultiplier = 1.30
 
 --- Zufällige Streuung jedes direkten Treffers (0.05 = ±5 %).
 Battle.damageVariance = 0.05

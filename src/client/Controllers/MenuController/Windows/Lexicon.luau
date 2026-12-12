@@ -32,7 +32,7 @@ local LexiconDetail =
 -- Offene Werte (virtuelle Pixel, leicht änderbar). "Compact" = Handy quer (Kit.isCompact).
 local SETTINGS = {
 	--- Tafel ohne Reiter. Die Breite wird so begrenzt, dass Tafel + Reiter auf den Bildschirm passen.
-	size = Vector2.new(820, 560),
+	size = Vector2.new(780, 500), -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
 	tabSize = Vector2.new(176, 46),
 	tabSizeCompact = Vector2.new(160, 32),
 	--- Karten im Raster: etwas grösser als im Inventar (wie die Referenz), Handy wie das Inventar (Theme).

@@ -63,10 +63,11 @@ PlaytimeRewards.enabled = true
 --- Kämpfen, ca. 13 pro Spielminute); mit 100 wäre der 2. Durchgang kürzer als der 1. (Simulation: 12 -> 10 Min.).
 PlaytimeRewards.rewards = {
 	{ minutes = 5, kind = "Coins", amount = 2500, petSeconds = 120, label = "Münzen" },
-	{ minutes = 10, kind = "Potion", potionId = "LuckPotion", seconds = 5 * 60, label = "Glückstrank (5 Min.)" },
+	-- Feste Chancen 10.12.2026 (Nutzer: nur gekauftes Glück wirkt): Gratis-Glückstränke 10/25 Min. -> Münzen
+	{ minutes = 10, kind = "Coins", amount = 5000, petSeconds = 200, label = "Münzen" },
 	{ minutes = 15, kind = "Currency", amount = 50, label = "50 Fossilien" },
 	{ minutes = 20, kind = "Coins", amount = 7500, petSeconds = 300, label = "Mehr Münzen" },
-	{ minutes = 25, kind = "Potion", potionId = "LuckPotion", seconds = 10 * 60, label = "Glückstrank (10 Min.)" },
+	{ minutes = 25, kind = "Coins", amount = 15000, petSeconds = 600, label = "Viele Münzen" },
 	{ minutes = 30, kind = "Boost", passKey = "TripleOpen", seconds = 30 * 60, label = "Triple Open gratis (30 Min.)" },
 	{ minutes = 60, kind = "SessionPass", big = true, label = "Zufälliger Gamepass (bis du den Server verlässt)" },
 } :: { Reward }
@@ -109,7 +110,8 @@ PlaytimeRewards.session = {
 ---                   gehört zum Lobby-Neubau).
 ---   fallbackAmount  Fossilien, wenn der Spieler alle Pässe aus dem Pool besitzt.
 PlaytimeRewards.sessionPass = {
-	pool = { "Luck2x", "Luck3x", "TripleOpen", "AutoOpen", "FastOpen", "DoubleFossils", "DoubleXp", "RebirthDiscount" },
+	-- Feste Chancen 10.12.2026: ohne Luck2x/Luck3x (Gratis-Glück gibt es nicht mehr)
+	pool = { "TripleOpen", "AutoOpen", "FastOpen", "DoubleFossils", "DoubleXp", "RebirthDiscount" },
 	fallbackAmount = 500,
 }
 
@@ -212,6 +214,11 @@ PlaytimeRewards.texts = {
 	claimCount = "Abholen ({count})",
 	mailbox = "Abhol-Fach: {count}",
 	ready = "Belohnung bereit: {label}",
+	--- 12.12.2026: grosses Banner oben, wenn eine Belohnung bereit wird (PlaytimeController, Band "announce").
+	bannerTitle = "BELOHNUNG BEREIT!",
+	bannerBody = "{label} wartet auf dich",
+	bannerBodyMany = "{count} Belohnungen warten auf dich",
+	bannerClaim = "ABHOLEN!",
 	gotDino = "{label}: {name}",
 	gotDinoNew = "{label}: {name} – neu im Lexikon!",
 	gotPotion = "{name}: +{minutes} Min.",

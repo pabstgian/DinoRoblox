@@ -50,6 +50,10 @@ function Plaza.ground(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	end
 	local nk = L.nook
 	Blocks.rect(ctx, "NookFloor", nk.xMin, nk.xMax, nk.zMin, nk.zMax, -thick, 0, col.plaza, o)
+	local fk = L.fuserNook
+	if fk then
+		Blocks.rect(ctx, "FuserNookFloor", fk.xMin, fk.xMax, fk.zMin, fk.zMax, -thick, 0, col.plaza, o)
+	end
 
 	-- Plattenband entlang des Umrisses
 	local pl = Look.plaza
@@ -76,7 +80,8 @@ function Plaza.ground(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	local fus = stations.Fusion
 	local fdef = Look.fuser
 	local fth = math.rad(fus.face)
-	local fusReach = fus.size[2] / 2 + fdef.steps * fdef.stepDepth
+	-- 11.12.2026: Maschine steht ohne Treppe am Boden, Weg beginnt an ihrer Vorderkante (Look.fuser.apron davor)
+	local fusReach = fus.size[2] / 2 + (fdef.apron or 0)
 	local paths = {
 		{ fx, p.zMin + band, 0, 1 },
 		{ fx, p.zMax - band, 0, -1 },
@@ -157,10 +162,25 @@ local function wallEdges(rc: Contracts.RegionCtx): { { number } }
 	local tw = L.tribuneGap
 	local op = L.opening
 	local nk = L.nook
-	return {
+	local fk = L.fuserNook
+	local east: { { number } } = if fk
+		then {
+			-- Fusions-Nische (11.12.2026): ganz offen zum Platz
+			{ p.xMax, p.zMin, p.xMax, fk.zMin },
+			{ p.xMax, fk.zMin, fk.xMax, fk.zMin },
+			{ fk.xMax, fk.zMin, fk.xMax, fk.zMax },
+			{ fk.xMax, fk.zMax, p.xMax, fk.zMax },
+			{ p.xMax, fk.zMax, p.xMax, p.zMax - ch },
+		}
+		else { { p.xMax, p.zMin, p.xMax, p.zMax - ch } }
+	local edges = {
 		{ p.xMin, p.zMin, -tw, p.zMin },
 		{ tw, p.zMin, p.xMax, p.zMin },
-		{ p.xMax, p.zMin, p.xMax, p.zMax - ch },
+	}
+	for _, e in east do
+		table.insert(edges, e)
+	end
+	for _, e in {
 		{ p.xMax, p.zMax - ch, p.xMax - ch, p.zMax },
 		{ p.xMin + ch, p.zMax, p.xMin, p.zMax - ch },
 		{ p.xMin, p.zMax - ch, p.xMin, op.zMax },
@@ -169,7 +189,10 @@ local function wallEdges(rc: Contracts.RegionCtx): { { number } }
 		{ nk.xMax, nk.zMax, nk.xMin, nk.zMax },
 		{ nk.xMin, nk.zMax, nk.xMin, nk.zMin },
 		{ nk.xMin, nk.zMin, nk.xMax, nk.zMin },
-	}
+	} do
+		table.insert(edges, e)
+	end
+	return edges
 end
 
 --- Mauer mit Abdeckplatte und Pfeilern, Kartengrenze.
@@ -185,6 +208,10 @@ function Plaza.walls(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	local seen: { [string]: boolean } = {}
 	local pilasters: { { number } } = {}
 	for _, e in wallEdges(rc) do
+		-- Kanten ohne Länge (z. B. Fusions-Nische endet genau an der Abschrägung) überspringen
+		if math.abs(e[3] - e[1]) + math.abs(e[4] - e[2]) < 0.5 then
+			continue
+		end
 		Blocks.along(ctx, "Wall", e[1], e[2], e[3], e[4], t / 2, t, 0, body, col.stone, Kit.solid(mat.stone), t)
 		local capW = t + 2 * lw.capOverhang
 		Blocks.along(ctx, "WallCap", e[1], e[2], e[3], e[4], t / 2, capW, body, w.height, col.cap, Kit.solid(mat.concrete), capW)

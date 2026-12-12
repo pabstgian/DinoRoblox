@@ -32,6 +32,8 @@ local Store = require(script.Store)
 local Trade = require(script.Trade)
 
 local ProfileTypes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Types"):WaitForChild("Profile"))
+-- Rebirth-Bonus 10.12.2026: Münz- und Fossil-Faktor (Rebirth.getCoinFactor/getFossilFactor) in addCoins/addCurrency
+local RebirthConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Rebirth"))
 
 type Profile = ProfileTypes.Profile
 type DinoInstance = ProfileTypes.DinoInstance
@@ -361,9 +363,27 @@ function Data.getCurrency(player: Player): number
 	return session.profile.currency
 end
 
---- Schreibt Währung gut (ganze Zahl >= 0).
-function Data.addCurrency(player: Player, amount: number): (boolean, string?)
-	return mutate(player, "currency", ProfileOps.addCurrency, amount)
+--- Rebirth-Stufe aus einer aktiven Sitzung (0 ohne Profil).
+local function rebirthCountOf(session: any): number
+	local record = if session then session.profile.rebirth else nil
+	return if type(record) == "table" then tonumber(record.count) or 0 else 0
+end
+
+--[[
+	Schreibt Währung (Fossilien) gut (ganze Zahl >= 0). Rebirth-Bonus 10.12.2026 (Entscheid des Nutzers): mit einem
+	Grund aus Rebirth.fossilFactorReasons (Kampf, Raid, Trainer, Spielzeit) × Fossil-Faktor der Rebirth-Stufe
+	(+15 % pro Rebirth), abgerundet. Rückgabe: (ok, Fehlercode?, gutgeschriebener Betrag).
+]]
+function Data.addCurrency(player: Player, amount: number, reason: string?): (boolean, string?, number)
+	local credit = amount
+	if RebirthConfig.fossilFactorApplies(reason) and type(amount) == "number" and amount == amount and amount > 0 then
+		local factor = RebirthConfig.getFossilFactor(rebirthCountOf(getActive(player)))
+		if factor > 1 and factor < math.huge then
+			credit = math.floor(amount * factor)
+		end
+	end
+	local ok, err = mutate(player, "currency", ProfileOps.addCurrency, credit)
+	return ok == true, err, if ok == true and type(credit) == "number" then credit else 0
 end
 
 --- Zieht Währung ab. Bei zu wenig Guthaben: (false, "insufficientFunds"), nichts wird geändert.
@@ -394,33 +414,42 @@ end
 
 --[[
 	Schreibt Münzen gut (wartet nie). `amount` >= 0, Bruchteile werden abgerundet. Höchststand Config.MaxCoins.
-	Rückgabe: (neuer Stand, Fehlercode?). Bei Fehler ("notLoaded", "invalidAmount") ist nichts geändert und der
-	erste Wert der unveränderte Stand (0 ohne Profil). Nie vom Client übernommene Beträge übergeben.
+	Rückgabe: (neuer Stand, Fehlercode?, gutgeschriebener Betrag mit Rebirth-Bonus). Bei Fehler ("notLoaded",
+	"invalidAmount") ist nichts geändert und der erste Wert der unveränderte Stand (0 ohne Profil). Nie vom Client
+	übernommene Beträge übergeben.
 
 	    local coins = Data.addCoins(player, 25, "pet")
 ]]
-function Data.addCoins(player: Player, amount: number, reason: string?): (number, string?)
+function Data.addCoins(player: Player, amount: number, reason: string?): (number, string?, number)
 	local session = getActive(player)
 	if session == nil then
-		return 0, "notLoaded"
+		return 0, "notLoaded", 0
 	end
 	local whole = readCoinAmount(amount)
 	if whole == nil then
-		return tonumber(session.profile.coins) or 0, "invalidAmount"
+		return tonumber(session.profile.coins) or 0, "invalidAmount", 0
 	end
 	if whole == 0 then
-		return tonumber(session.profile.coins) or 0, nil
+		return tonumber(session.profile.coins) or 0, nil, 0
+	end
+	-- Rebirth-Bonus 10.12.2026 (Nutzer: "25 % mehr Geld" pro Rebirth): Einkommen (Rebirth.coinFactorReasons)
+	-- × Münz-Faktor der Rebirth-Stufe, abgerundet.
+	if RebirthConfig.coinFactorApplies(reason) then
+		local factor = RebirthConfig.getCoinFactor(rebirthCountOf(session))
+		if factor > 1 then
+			whole = readCoinAmount(math.floor(whole * factor)) or whole
+		end
 	end
 	local before = tonumber(session.profile.coins) or 0
 	local ok, err, balance = ProfileOps.addCoins(session.profile, whole)
 	if not ok or balance == nil then
-		return before, err or "failed"
+		return before, err or "failed", 0
 	end
 	Sessions.touch(session, "coins")
 	if balance ~= before then
 		Data.CoinsChanged:Fire(player, balance, balance - before, readReason(reason))
 	end
-	return balance, nil
+	return balance, nil, math.max(balance - before, 0)
 end
 
 --[[

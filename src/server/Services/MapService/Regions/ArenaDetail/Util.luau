@@ -233,6 +233,16 @@ function Util.inside(K: Kit, x: number, z: number, margin: number): boolean
 end
 
 --- Zufallspunkt im Achteck (Abstand zur Mauer `margin`, zur Mitte mindestens `clear`). 30 Versuche, sonst Mitte.
+--- Liegt (x, z) in der Sichtgasse zwischen Glaswand und Kampf-Mitte (Map.arena.viewLane)? Dort keine Steine/Deko.
+function Util.inViewLane(K: Kit, x: number, z: number): boolean
+	local lane = K.a.viewLane
+	if type(lane) ~= "table" then
+		return false
+	end
+	local c = K.c
+	return math.abs(x - c.x) < (lane.halfWidth or 0) and z - c.z < (lane.behind or 0)
+end
+
 function Util.randomPoint(K: Kit, r: Rng, margin: number, clear: number): (number, number)
 	local inner = K.A.inner
 	local c = K.c
@@ -240,11 +250,12 @@ function Util.randomPoint(K: Kit, r: Rng, margin: number, clear: number): (numbe
 		local px = Util.range(r, inner.xMin, inner.xMax)
 		local pz = Util.range(r, inner.zMin, inner.zMax)
 		local dx, dz = px - c.x, pz - c.z
-		if Util.inside(K, px, pz, margin) and math.sqrt(dx * dx + dz * dz) >= clear then
+		if Util.inside(K, px, pz, margin) and math.sqrt(dx * dx + dz * dz) >= clear and not Util.inViewLane(K, px, pz) then
 			return px, pz
 		end
 	end
-	return c.x, c.z
+	-- kein Treffer: hinten an der Südmauer statt in der Mitte (Sichtgasse und Kampfplatz frei)
+	return c.x, inner.zMax - margin
 end
 
 ---------------------------------------------------------------------------

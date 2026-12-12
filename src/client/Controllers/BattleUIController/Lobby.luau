@@ -50,9 +50,9 @@ local MODE_ORDER = { TRAINER_MODE, "Ranked1v1", "Friendly", "BossRaid" }
 --- Reiter: Text, Farbe (Theme-Familie/Knopf) und Emoji je Modus.
 local TABS: { [string]: { text: string, color: string, icon: string } } = {
 	Trainer = { text = KT.tabTrainer, color = "economy", icon = "🏅" },
-	Ranked1v1 = { text = KT.tabRanked, color = "progress", icon = "⚔️" },
+	Ranked1v1 = { text = KT.tabRanked, color = "blue", icon = "⚔️" }, -- 12.12.2026 max. 4 Farben (vorher "progress")
 	Friendly = { text = KT.tabFriendly, color = "social", icon = "🤝" },
-	BossRaid = { text = KT.tabRaid, color = "robux", icon = "👹" },
+	BossRaid = { text = KT.tabRaid, color = "blue", icon = "👹" }, -- 12.12.2026 max. 4 Farben (vorher "robux")
 }
 
 local function resolveMode(modeKey: string): string?
@@ -712,7 +712,7 @@ function Lobby:_trainerRow(list: Instance, age: string, step: number, canFight: 
 		Name = "Fight_" .. step,
 		Size = UDim2.new(1, -4, 0, h),
 		LayoutOrder = step,
-		BackgroundColor3 = if isBoss then Color3.fromHex("#3A1F4F") else TC.field,
+		BackgroundColor3 = if isBoss then Color3.fromHex("#5A2328") else TC.field, -- 12.12.2026 Boss dunkelrot statt lila (max. 4 Farben)
 		BackgroundTransparency = 0,
 		ZIndex = 6,
 		corner = Theme.corner.field,
@@ -732,7 +732,7 @@ function Lobby:_trainerRow(list: Instance, age: string, step: number, canFight: 
 		ZIndex = 7,
 		corner = Theme.corner.round,
 		stroke = { color = TC.outline, thickness = 2 },
-		gradient = if isBoss then Theme.buttons.robux else Theme.buttons.amber,
+		gradient = if isBoss then Theme.buttons.deny else Theme.buttons.amber, -- 12.12.2026 vorher robux (lila)
 	}, row)
 	Kit.text({ text = if isBoss then "👑" else tostring(step), font = "title", size = math.floor(iconSize * 0.55), Size = UDim2.fromScale(1, 1), ZIndex = 8 }, icon)
 	local textX = iconSize + 14
@@ -761,13 +761,14 @@ function Lobby:_trainerRow(list: Instance, age: string, step: number, canFight: 
 			table.insert(parts, if dino.level ~= nil then `{name} {dino.level}` else name)
 		end
 		local reward = if type(fight) == "table" and type(fight.reward) == "table" then fight.reward else nil
-		local rewardText = ""
+		-- 11.12.2026: Belohnung mit den Bildern aus Config/UiIcons (Münzen, Knochen) statt Emoji
+		local rewardParts = {}
 		if reward ~= nil then
 			if (tonumber(reward.coins) or 0) > 0 then
-				rewardText ..= `💰 {Kit.abbreviate(reward.coins)}  `
+				table.insert(rewardParts, { "coins", tonumber(reward.coins) or 0, TC.coins })
 			end
 			if (tonumber(reward.fossils) or 0) > 0 then
-				rewardText ..= `🦴 {Kit.abbreviate(reward.fossils)}`
+				table.insert(rewardParts, { "currency", tonumber(reward.fossils) or 0, TC.fossils })
 			end
 		end
 		Kit.text({
@@ -781,18 +782,35 @@ function Lobby:_trainerRow(list: Instance, age: string, step: number, canFight: 
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			ZIndex = 7,
 		}, row)
-		Kit.text({
+		local rewardBox: Frame = Kit.new("Frame", {
 			Name = "Reward",
-			text = rewardText,
-			font = "number",
-			size = 14,
-			color = TC.coins,
-			align = "Right",
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -buttonW - 16, 0.5, 0),
-			Size = UDim2.new(0, 130, 0.5, -4),
+			Size = UDim2.new(0, 150, 0.5, -4),
+			BackgroundTransparency = 1,
 			ZIndex = 7,
 		}, row)
+		Kit.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Right,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 4),
+		}, rewardBox)
+		for index, part in rewardParts do
+			Kit.icon(part[1], 18, rewardBox, { LayoutOrder = index * 2 - 1, ZIndex = 7 })
+			Kit.text({
+				Name = "Value" .. index,
+				text = Kit.abbreviate(part[2]),
+				font = "number",
+				size = 14,
+				color = part[3],
+				align = "Left",
+				Size = UDim2.new(0, 44, 1, 0),
+				LayoutOrder = index * 2,
+				ZIndex = 7,
+			}, rewardBox)
+		end
 	end
 	if isNext then
 		Kit.button({
@@ -979,6 +997,8 @@ function Lobby:_renderMain(mode: string, waitingElsewhere: boolean, searchingThi
 	local text, color, enabled = KT.searchButton, "confirm", true
 	self.mainAction = nil :: any
 	if mode == TRAINER_MODE then
+		-- 12.12.2026 (Wunsch des Nutzers): kein zweiter "Kämpfen"-Knopf unten, die Kampf-Karte rechts hat ihn schon
+		visible = false
 		local age = self:_trainerAge()
 		local step = if WorldLock.isAgeOpen(age) then WorldLock.nextFight(age) else nil
 		if step ~= nil then

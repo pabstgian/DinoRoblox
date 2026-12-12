@@ -30,10 +30,12 @@ local DinoGrid = require(Screens.DinoGrid)
 
 local SETTINGS = {
 	teamSize = 3, -- Config.Battle.teamSize (nur Anzeige; der Server prüft)
-	panelSize = Vector2.new(1000, 640),
+	--- 12.12.2026: Tafel höher (640 -> 720) und Statuszeile schmaler (40 -> 32): die 3 Team-Karten links werden
+	--- auf dem PC ca. 20 % grösser (vorher ca. 117 × 144, jetzt ca. 142 × 175). Panel.fit verkleinert auf kleinen Bildschirmen.
+	panelSize = Vector2.new(1000, 720),
 	--- Breite der linken Spalte mit den Plätzen (PC), Statuszeile (PC / Handy)
-	leftWidth = 232,
-	statusHeight = 40,
+	leftWidth = 240,
+	statusHeight = 32,
 	statusHeightCompact = 18,
 	--- Knöpfe an den Plätzen (PC: Spalte rechts der Karte, Handy: Reihe darunter)
 	slotButton = 44,
