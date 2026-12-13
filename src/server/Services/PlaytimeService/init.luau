@@ -1658,6 +1658,83 @@ function PlaytimeService.addMailboxEntry(profile: any, entry: any): boolean
 	return mergeEntry(profile.mailbox, clean)
 end
 
+--[[
+	13.12.2026 (Index-Belohnung je Seltenheit, Gruppen-Board; Wunsch des Nutzers): vergibt eine Liste von Belohnungen
+	im Format von Config/PlaytimeRewards (kind = "Coins" | "Currency" | "Potion" | "Boost" | "Dino", ohne minutes;
+	"Dino" zusätzlich count?). Was nicht ausgeliefert werden kann (Inventar voll, Fehler), kommt ins Abhol-Fach.
+	Der Aufrufer merkt sich das Abholen VORHER selbst (Data.update), damit nichts doppelt vergeben wird.
+	Meldungen gehen wie bei den Spielzeit-Belohnungen an den Spieler (notify). Wartet nie.
+	Rückgabe: (true, Meldungen) oder (false, Fehlercode): "notLoaded" oder "invalid" (dann wurde nichts vergeben).
+]]
+function PlaytimeService.grantRewards(player: Player, list: any, label: string?): (boolean, any)
+	if getProfile(player) == nil then
+		return false, "notLoaded"
+	end
+	if type(list) ~= "table" or #list == 0 then
+		return false, "invalid"
+	end
+	local entries: { { [string]: any } } = {}
+	for index, raw in list do
+		if type(raw) ~= "table" then
+			return false, "invalid"
+		end
+		local spec = table.clone(raw)
+		spec.minutes = 1
+		spec.label = if type(label) == "string" then label else nil
+		local reward, why = checkReward(spec)
+		if reward == nil or reward.kind == "SessionPass" then
+			warn(`[PlaytimeService] grantRewards[{index}] ungültig: {why or "SessionPass nicht erlaubt"}`)
+			return false, "invalid"
+		end
+		local entry = rewardToEntry(reward, 1, player)
+		if entry.kind == "Dino" then
+			entry.count = math.clamp(math.floor(num(raw.count, 1)), 1, ENTRY_MAX_COUNT)
+		end
+		table.insert(entries, entry)
+	end
+	local messages: { string } = {}
+	local flags: Flags = { refreshDraw = false }
+	local leftover: { { [string]: any } } = {}
+	for _, entry in entries do
+		local delivered, _code = grantEntry(player, entry, label, messages, flags)
+		if entry.kind == "Dino" then
+			local left = math.max(math.floor(num(entry.count, 1)) - delivered, 0)
+			if left > 0 then
+				local rest = table.clone(entry)
+				rest.count = left
+				table.insert(leftover, rest)
+			end
+		elseif delivered <= 0 then
+			table.insert(leftover, entry)
+		end
+	end
+	if #leftover > 0 then
+		local stored = 0
+		Data.update(player, function(p: any)
+			if type(p.mailbox) ~= "table" then
+				p.mailbox = {}
+			end
+			for _, entry in leftover do
+				if mergeEntry(p.mailbox, entry) then
+					stored += 1
+				end
+			end
+		end)
+		if stored > 0 then
+			table.insert(messages, text("toMailbox", { label = label or text("mailboxLabel") }))
+		end
+		if stored < #leftover then
+			warn(`[PlaytimeService] grantRewards: {#leftover - stored} Eintrag/Einträge für {player.Name} passten nicht ins Abhol-Fach.`)
+		end
+	end
+	if flags.refreshDraw then
+		refreshDraw(player)
+	end
+	saveSoon(player)
+	PlaytimeService.notify(player, messages)
+	return true, messages
+end
+
 --- Welle B 08.12.2026: schickt den Stand (Abhol-Fach-Zahl) mit Meldungen an den Spieler. Hört der Client noch nicht
 --- zu, kommen die Meldungen mit der Antwort auf GetState. Wartet nie.
 function PlaytimeService.notify(player: Player, messages: { string }?)

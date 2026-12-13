@@ -67,3 +67,27 @@ Wochen-Leaderboards (Top 3 / Top 10 bekommen einen Exklusiv-Dino). Noch nichts d
 ### Empfehlung (grösster Effekt zuerst)
 4 Brut-Eier mit Timer · 1 Login-Serie · 2 Tagesquests · 8 Events zu festen Uhrzeiten (passt zu Meteor- und
 Riesenboss-Event oben) · 28 Benachrichtigungen. Brut-Eier und Benachrichtigungen ergänzen sich besonders gut.
+
+## Entscheide des Nutzers (13.12.2026)
+
+| Nr. | Idee | Entscheid |
+|---|---|---|
+| 1 | Login-Serie | **Bauen.** Im Belohnungen-Fenster (Knopf links): oben Spielzeit-Belohnungen, unten tägliche Belohnungen, gleicher Stil. Belohnungen vorerst selbst festlegen. |
+| 2 | Quests | Weglassen. |
+| 3 | Glücksrad | Weglassen (Login-Serie reicht). |
+| 4, 5 | Brut-Eier / Morgen-Ei | Weglassen. |
+| 9, 11 | Ei-Shop | Ja, wöchentlich neue Eier bzw. Limited Dinos (später). |
+| 10 | Glück am Wochenende | Notiert: z. B. 1,5× Glück am Wochenende. |
+| 12, 13 | Saison- und Live-Events | Später. |
+| 14 | Freundes-Bonus | Ja: +10 % Glück pro Freund im Server (später). |
+| 17 | Boss-Raids | Schon vorhanden. |
+| 19 | Leaderboard-Belohnungen | Exklusive Dinos schon da; Titel und Rahmen dazu. |
+| 20 | Ranked-Saisons mit Ligen | Ja (später). |
+| 21 | Tägliche Arena-Herausforderung | Nein. |
+| 22 | Index-Belohnungen | **Bauen:** Belohnung, wenn alle Dinos einer Seltenheitsstufe freigeschaltet sind. **Gebaut 13.12.2026:** pro Reiter im Index (Seltenheit und Hybride) Fortschritt, Knopf „Abholen“, roter Punkt am HUD-Knopf Index. Einmal pro Stufe (Spielstand `extra.IndexRewards`), Belohnungen steigend in `Config/IndexRewards.luau` (Münzen, Fossilien, Boosts, ab Legendär Dinos). Server: `IndexRewardService`, Vergabe über `PlaytimeService.grantRewards` (Abhol-Fach bei vollem Inventar). |
+| 24 | Fusion mit Wartezeit | Nein (Spieler warten nicht gern). |
+| 26 | Wöchentliche Updates | Ja, selbstverständlich. |
+| 27 | Dino-Meilensteine | Offen: Aussehen klären. |
+| 29 | Gruppe / Like | **Bauen:** Belohnung für Gruppenbeitritt. Likes lassen sich technisch nicht prüfen. **Gebaut 13.12.2026:** Board in der Nordwest-Ecke jeder Lobby (Vorlage `ServerStorage.GroupBoard`, nur in der Ortsdatei) mit Prompt „Belohnung abholen“. Server prüft die Mitgliedschaft (`IsInGroupAsync`), sonst Beitritts-Dialog von Roblox. Belohnung einmal: 2× Glück 15 Min. + 1 Episch-Dino. „Like das Spiel“ nur als Aufruf ohne Belohnung (Roblox-Regeln). **Offen:** Gruppen-ID in `Config/Group.luau` (`groupId`, zurzeit 0 = aus). |
+
+Eigene Events des Nutzers (Meteor-Dino, Riesenboss, Dino-Rennen, Knochen-Event) bleiben für später notiert.
