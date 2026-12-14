@@ -48,6 +48,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = script.Parent.Parent
 local ModelData = require(script.Parent.Parent.ModelData)
+local DinoArt = require(script.Parent.DinoArt)
 
 export type BuildOptions = {
 	variant: string?,
@@ -137,10 +138,10 @@ DinoBuilder.JOINT_NAMES = {
 
 -- Varianten: nur Farbe/Material. Rollen ohne Eintrag in colors behalten ihre Grundfarbe.
 DinoBuilder.VariantStyles = {
-	-- 12.12.2026 (Wunsch des Nutzers): Gold heller und metallischer (vorher Metal 0.25, wirkte ocker)
+	-- Glossy gold with distinct light and shadow planes in world and viewport lighting.
 	Gold = {
-		material = Enum.Material.Foil,
-		reflectance = 0.35,
+		material = Enum.Material.SmoothPlastic,
+		reflectance = 0.16,
 		colors = {
 			g = Color3.fromRGB(255, 205, 50),
 			gl = Color3.fromRGB(255, 236, 140),
@@ -349,7 +350,7 @@ local function buildModel(def: ModelData.ModelDef, detail: string, animated: boo
 	local shadowMin = settings.shadowMinVolume * scale * scale * scale
 	for _, row in def.parts do
 		local lod = row[5] :: number
-		if low and lod > 1 then
+		if not DinoArt.include(row[1], row[2], lod, low) then
 			continue
 		end
 		local shape = row[4] :: string
@@ -397,6 +398,8 @@ local function buildModel(def: ModelData.ModelDef, detail: string, animated: boo
 		end
 		table.insert(list, part)
 	end
+
+	DinoArt.finish(model, groups, jointCF, def, low, setupPart)
 
 	if animated then
 		-- 1) Träger je Gelenk = grösstes Teil der Gruppe, bekommt den Gelenk-Namen
@@ -935,7 +938,7 @@ local function forEachRolePart(model: Model, fn: (BasePart, string) -> ())
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local role = d:GetAttribute("Role")
-			if type(role) == "string" then
+			if type(role) == "string" and not d:GetAttribute("FaceInk") then
 				fn(d, role)
 			end
 		end
@@ -989,7 +992,7 @@ function DinoBuilder.applyVariant(model: Model, variantId: string)
 				mat = m
 			end
 		end
-		local color = base
+		local color = if style then base else DinoArt.color(role, base)
 		local transparency = 0
 		local reflectance = 0
 		if style then
