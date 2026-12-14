@@ -298,7 +298,7 @@ local function buildVs(root: ScreenGui, state: any, opts: { [string]: any }?): a
 	landscape(canvas, age)
 	for _,right in {false,true} do
 		local tint = panel("TeamLight", if right then .75 else .25, .5, .5, 1, 2, if right then enemyColor else V.ally)
-		Base.gradient(tint,{rotation=if right then 180 else 0,transparency=NumberSequence.new(.59,1)})
+		Base.gradient(tint,{rotation=if right then 180 else 0,transparency=NumberSequence.new(.76,1)})
 	end
 	local slash = panel("Seam",.5,.5,.009,1.5,4,ink)
 	slash.Rotation = math.min(9, 5 * size.X / math.max(1,size.Y))
@@ -308,7 +308,7 @@ local function buildVs(root: ScreenGui, state: any, opts: { [string]: any }?): a
 	end
 	for _,bottom in {false,true} do
 		local shade = panel("Shade",.5,if bottom then .89 else .11,1,.22,5,ink)
-		Base.gradient(shade,{rotation=if bottom then -90 else 90,transparency=NumberSequence.new(.04,1)})
+		Base.gradient(shade,{rotation=if bottom then -90 else 90,transparency=NumberSequence.new(if bottom then .04 else .41,1)})
 	end
 	label("Mode",vsTitle(state),.5,.052,.44,40,6,if boss then TC.accent else TC.white)
 	label("Arena",age .. "  ·  " .. Util.arenaName(state.arena),.5,.108,.42,21,6,Color3.fromHex("FFE595"))
