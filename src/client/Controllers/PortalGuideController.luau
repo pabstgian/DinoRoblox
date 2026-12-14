@@ -14,15 +14,15 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local Kit = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
 
 local Eggs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript) :: any
 
 local localPlayer = Players.LocalPlayer
 
 local SETTINGS = {
-	title = "Neues Zeitalter offen!",
-	body = "Lauf in das riesige Portal und reise nach %s.",
+	title = "%s freigeschaltet!",
+	body = "Lauf durch das riesige Portal, um dorthin zu reisen.",
 	arrowLabel = "Portal",
 	refreshSeconds = 0.5,
 }
@@ -31,9 +31,9 @@ local PortalGuideController = {}
 
 local arrow: any = nil
 local tutorial: any = nil
-local gui: ScreenGui? = nil
 local panel: Frame? = nil
-local bodyLabel: TextLabel? = nil
+local notice: any = nil
+local destination: string? = nil
 local shown = false
 
 local function loadModule(parent: Instance, name: string): any
@@ -90,56 +90,26 @@ local function build()
 	screen.Name = "PortalGuide"
 	screen.ResetOnSpawn = false
 	screen.DisplayOrder = 8
+	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screen.Parent = localPlayer:WaitForChild("PlayerGui")
-	gui = screen
-
-	local frame = Instance.new("Frame")
-	frame.Name = "Panel"
-	frame.AnchorPoint = Vector2.new(1, 0.5)
-	frame.Position = UDim2.new(1, -12, 0.48, 0)
-	frame.Size = UDim2.fromOffset(290, 96)
-	frame.BackgroundColor3 = Color3.fromRGB(214, 244, 226)
-	frame.Visible = false
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 12)
-	corner.Parent = frame
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(176, 92, 255)
-	stroke.Thickness = 3
-	stroke.Parent = frame
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 12)
-	pad.PaddingRight = UDim.new(0, 12)
-	pad.PaddingTop = UDim.new(0, 8)
-	pad.Parent = frame
-	frame.Parent = screen
-	panel = frame
-
-	local title = Instance.new("TextLabel")
-	title.BackgroundTransparency = 1
-	title.Size = UDim2.new(1, 0, 0, 28)
-	title.Font = Enum.Font.FredokaOne
-	title.TextSize = 22
-	title.TextColor3 = Color3.fromRGB(255, 255, 255)
-	title.TextStrokeTransparency = 0
-	title.TextStrokeColor3 = Color3.fromRGB(90, 40, 140)
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = "🌀 " .. SETTINGS.title
-	title.Parent = frame
-
-	local body = Instance.new("TextLabel")
-	body.BackgroundTransparency = 1
-	body.Position = UDim2.fromOffset(0, 30)
-	body.Size = UDim2.new(1, 0, 0, 52)
-	body.Font = Enum.Font.FredokaOne
-	body.TextSize = 17
-	body.TextColor3 = Color3.fromRGB(40, 50, 60)
-	body.TextWrapped = true
-	body.TextXAlignment = Enum.TextXAlignment.Left
-	body.TextYAlignment = Enum.TextYAlignment.Top
-	body.Text = ""
-	body.Parent = frame
-	bodyLabel = body
+	local holder: Frame = Kit.new("Frame", {
+		Name = "Panel", AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.48, 0), Visible = false,
+	}, screen)
+	local device = Kit.new("UIScale", { Name = "DeviceScale" }, holder)
+	local function layout()
+		local viewport = screen.AbsoluteSize
+		if viewport.X < 1 or viewport.Y < 1 then return end
+		local s = Kit.Theme.computeScale(viewport, Kit.isTouch())
+		local compact = Kit.Theme.isCompact(viewport / s)
+		local width = if compact then 258 else 306
+		holder.Size = UDim2.fromOffset(width, 116)
+		device.Scale = math.min(s, viewport.X * 0.85 / width)
+	end
+	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+	layout()
+	panel = holder
+	notice = Kit.notice(holder, 21, 17)
 end
 
 local function show(age: string)
@@ -147,17 +117,14 @@ local function show(age: string)
 	if frame == nil then
 		return
 	end
-	local body = bodyLabel
-	if body then
-		body.Text = string.format(SETTINGS.body, age)
+	if destination ~= age then
+		destination = age
+		notice.set(string.format(SETTINGS.title, age), SETTINGS.body, "trophy", Kit.Theme.families.blue)
 	end
 	if not shown then
 		shown = true
 		frame.Visible = true
-		local scale = frame:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
-		scale.Scale = 0.6
-		scale.Parent = frame
-		TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+		Kit.fx.pop(notice.card, 0.75, 0.25)
 		if arrow and type(arrow.setTarget) == "function" then
 			pcall(arrow.setTarget, "zone:AgePortal", SETTINGS.arrowLabel)
 		end

@@ -283,7 +283,15 @@ local function toast(text: any, color: Color3?)
 	if frame == nil or type(text) ~= "string" or text == "" then
 		return
 	end
-	-- Roblox-Stil (UI-Stil-Runde 08.12.2026): dunkle Pille mit dickem Rand, FredokaOne, springt auf.
+	-- Gleicher Meldungsstapel wie beim Freischalten und in den Menüs.
+	local kit = Util.getKit()
+	if kit and type(kit.toast) == "function" then
+		local kind = if color == C.bad then "error" elseif color == C.warn then "warning"
+			elseif color == C.good then "success" else "info"
+		kit.toast(text, kind, 3.5)
+		return
+	end
+	-- Ersatz, wenn UI/Kit nicht verfügbar ist.
 	local label = Util.label(text, {
 		Font = Settings.fonts.title,
 		BackgroundColor3 = C.panelDark,

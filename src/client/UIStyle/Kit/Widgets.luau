@@ -14,6 +14,60 @@ local Theme = require(script.Parent.Parent.Theme)
 
 local Widgets = {}
 
+-- Nicht interaktive Meldung im Stil der Tutorial-Tafel. Der Rand bleibt auch
+-- in einer CanvasGroup (Ansagen mit Ein- und Ausblenden) vollständig sichtbar.
+function Widgets.notice(parent: GuiObject, titleSize: number, bodySize: number)
+	local card = Base.new("Frame", {
+		Name = "Notice",
+		Position = UDim2.fromOffset(6, 10),
+		Size = UDim2.new(1, -12, 1, -16),
+		BackgroundColor3 = Theme.colors.white,
+		corner = Theme.corner.panel,
+		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.panel },
+		gradient = { top = Theme.colors.panelTop, bottom = Theme.colors.panelBottom },
+	}, parent)
+	local header = Base.new("Frame", {
+		Name = "Header",
+		Position = UDim2.fromOffset(7, 7),
+		Size = UDim2.new(1, -14, 0.45, -4),
+		BackgroundColor3 = Theme.colors.white,
+		corner = Theme.corner.header,
+		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
+	}, card)
+	local fill = Base.gradient(header, Theme.families.amber)
+	Base.new("Frame", {
+		Name = "Gloss", Position = UDim2.fromOffset(4, 3),
+		Size = UDim2.new(1, -8, 0.26, 0), corner = Theme.corner.header,
+		BackgroundColor3 = Theme.colors.white, BackgroundTransparency = Theme.candy.glossTransparency,
+	}, header)
+	local iconSize = titleSize + 26
+	local title = Base.text({
+		Name = "Title", font = "title", size = titleSize, TextScaled = true,
+		Position = UDim2.fromOffset(iconSize, 3),
+		Size = UDim2.new(1, -iconSize - 8, 1, -6), ZIndex = 2,
+	}, header)
+	Base.new("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = titleSize }, title)
+	local body = Base.text({
+		Name = "Body", size = bodySize, TextScaled = true, TextWrapped = true,
+		Position = UDim2.new(0, 10, 0.45, 8),
+		Size = UDim2.new(1, -20, 0.55, -13),
+	}, card)
+	Base.new("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = bodySize }, body)
+	local icon: GuiObject? = nil
+	local function set(heading: string, detail: string, image: string, family: Theme.Pair)
+		title.Text = heading
+		body.Text = detail
+		fill.Color = Theme.sequence(family)
+		if icon then icon:Destroy() end
+		icon = Button.icon(image, iconSize, header, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, -4, 0.5, 0),
+			Rotation = Theme.sizes.headerIconTilt, ZIndex = 3,
+		})
+	end
+	return { card = card, set = set }
+end
+
 ---------------------------------------------------------------------------
 -- Slot (Innenfeld, z. B. Team-Plätze, Fuser-Eingang)
 ---------------------------------------------------------------------------

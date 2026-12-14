@@ -14,8 +14,7 @@
 	                                 -- Etappe II/III bekommt ein kleineres, kürzeres Banner (portalId = Welt)
 
 	Eier statt Packs 09.12.2026: Etappen und Glücks-Schwellen entfallen; ein neues Zeitalter geht nach dem Boss des
-	vorigen auf. Das Banner nimmt die Farbe aus payload.portalId bzw. payload.age (Lobby.portalLook) und die Ersatz-Titel
-	aus SETTINGS (nicht mehr aus Config/Worlds).
+	vorigen auf. Das optionale Banner nutzt dieselbe Tafel wie die aktive PortalGuide-Anzeige.
 
 	Nur Anzeige. Sounds: rebirthDone, worldUnlock (Config/Sounds.luau, SoundController).
 	Im Kampf (Attribut InBattle) wartet der Welten-Effekt, bis der Kampf vorbei ist (die Meldung kommt sofort).
@@ -28,7 +27,7 @@ local TweenService = game:GetService("TweenService")
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local Rebirth = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
 local Luck = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript) -- Rebirth-Bonus 10.12.2026: Faktor-Text
-local LobbyConfig = require(ConfigFolder:WaitForChild("Lobby") :: ModuleScript)
+local UI = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
 
 -- Offene Werte (Standard, leicht änderbar)
 local SETTINGS = {
@@ -325,15 +324,6 @@ function RebirthFx.new(ctx)
 	---------------------------------------------------------------------------
 	-- Neue Welt (Banner)
 	---------------------------------------------------------------------------
-	local function portalColor(portalId: any): Color3
-		local looks = LobbyConfig.portalLook
-		local look = if type(looks) == "table" and type(portalId) == "string" then looks[portalId] else nil
-		if type(look) == "table" and typeof(look.color) == "Color3" then
-			return look.color
-		end
-		return Theme.colors.accent
-	end
-
 	local function showWorld(payload)
 		if worldGui then
 			worldGui:Destroy()
@@ -341,8 +331,6 @@ function RebirthFx.new(ctx)
 		end
 		local gui, root = makeGui("WorldUnlockFx", Rebirth.ui.worldEffectDisplayOrder)
 		worldGui = gui
-		-- portalId = Welt (auch bei Etappen, mega fast-paced 08.12.2026) -> Farbe des Lobby-Portals
-		local color = portalColor(payload.portalId or payload.age or payload.ageId)
 		-- mega fast-paced 08.12.2026: Etappe II/III kleiner und kürzer (Freischaltung beim Laden = grosses Banner)
 		local small = (tonumber(payload.stage) or 1) > 1 and payload.reason ~= "migration"
 		local seconds = if small then SETTINGS.stageSeconds else SETTINGS.worldSeconds
@@ -351,89 +339,22 @@ function RebirthFx.new(ctx)
 		local titleSize = if small then 26 else 34
 		local defaultTitle = if small then SETTINGS.stageUnlockedTitle else SETTINGS.unlockedTitle
 
-		-- Rand-Schein in der Portal-Farbe (oben und unten), nur bei einer neuen Welt
-		for _, top in (if small then {} else { true, false }) do
-			local edge = Kit.new("Frame", {
-				Name = "Edge",
-				AnchorPoint = Vector2.new(0, if top then 0 else 1),
-				Position = UDim2.fromScale(0, if top then 0 else 1),
-				Size = UDim2.new(1, 0, 0.22, 0),
-				BackgroundColor3 = color,
-				BackgroundTransparency = 1,
-			}, root)
-			Kit.new("UIGradient", {
-				Rotation = if top then 90 else -90,
-				Transparency = NumberSequence.new(0.35, 1),
-			}, edge)
-			tween(edge, 0.3, { BackgroundTransparency = 0 })
-			task.delay(SETTINGS.worldSeconds - 0.6, function()
-				if edge.Parent then
-					tween(edge, 0.6, { BackgroundTransparency = 1 })
-				end
-			end)
-		end
-
 		local banner = Kit.new("CanvasGroup", {
 			Name = "Banner",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.new(0.5, 0, SETTINGS.worldY, -60),
 			Size = UDim2.fromOffset(width, height),
-			BackgroundColor3 = Theme.colors.window:Lerp(color, 0.25),
-			BackgroundTransparency = 0.02,
+			BackgroundTransparency = 1,
 			GroupTransparency = 1,
-			corner = Theme.corner.l,
 		}, root)
-		Kit.new("UIStroke", { Color = color, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, banner)
-		Kit.new("UISizeConstraint", { MaxSize = Vector2.new(width, height) }, banner)
-		local title = Kit.new("TextLabel", {
-			Name = "Title",
-			Position = UDim2.fromOffset(16, if small then 8 else 12),
-			Size = UDim2.new(1, -32, 0, if small then 34 else 44),
-			Text = if type(payload.title) == "string" and payload.title ~= "" then payload.title else defaultTitle,
-			Font = Theme.font.black,
-			TextSize = titleSize,
-			TextScaled = true,
-			TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.55),
-			TextXAlignment = Enum.TextXAlignment.Center,
-		}, banner)
-		Kit.new("UITextSizeConstraint", { MaxTextSize = titleSize, MinTextSize = 16 }, title)
-		Kit.new("TextLabel", {
-			Name = "Body",
-			Position = UDim2.fromOffset(16, if small then 46 else 60),
-			Size = UDim2.new(1, -32, 1, if small then -52 else -70),
-			Text = if type(payload.body) == "string" then payload.body else "",
-			Font = Theme.font.bold,
-			TextSize = if small then 16 else 18,
-			TextWrapped = true,
-			TextColor3 = Theme.colors.text,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Top,
-		}, banner)
-		-- Glanz-Streifen läuft einmal über das Banner
-		local shine = Kit.new("Frame", {
-			Name = "Shine",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(-0.2, 0, 0.5, 0),
-			Size = UDim2.new(0, 60, 2, 0),
-			Rotation = 20,
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BackgroundTransparency = 0.6,
-			ZIndex = 3,
-		}, banner)
-		Kit.new("UIGradient", {
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.5, 0),
-				NumberSequenceKeypoint.new(1, 1),
-			}),
-		}, shine)
+		local notice = UI.notice(banner, titleSize, if small then 16 else 18)
+		notice.set(
+			if type(payload.title) == "string" and payload.title ~= "" then payload.title else defaultTitle,
+			if type(payload.body) == "string" then payload.body else "",
+			"trophy", UI.Theme.families.blue
+		)
 
 		tween(banner, 0.35, { GroupTransparency = 0, Position = UDim2.fromScale(0.5, SETTINGS.worldY) }, Enum.EasingStyle.Back)
-		task.delay(0.35, function()
-			if shine.Parent then
-				tween(shine, 0.9, { Position = UDim2.new(1.2, 0, 0.5, 0) }, Enum.EasingStyle.Sine)
-			end
-		end)
 		playSound("worldUnlock")
 
 		-- STUDIO-TEST: Lage des Banners (unter der HUD-Leiste und den Toasts?) auf Handy quer prüfen.

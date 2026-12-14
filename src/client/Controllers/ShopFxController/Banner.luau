@@ -21,7 +21,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Kit = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("Kit") :: ModuleScript)
+local Kit = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
 local Theme = Kit.Theme
 
 local Monetization = (function()
@@ -49,10 +49,10 @@ Banner.Settings = {
 	--- Ersatz, falls Config/Monetization.ui fehlt.
 	displayOrder = 40,
 	seconds = 6,
-	colors = {
-		serverLuck = { from = Color3.fromRGB(40, 150, 90), to = Color3.fromRGB(230, 190, 60), stroke = Color3.fromRGB(255, 232, 140) },
-		meteorNuke = { from = Color3.fromRGB(150, 40, 20), to = Color3.fromRGB(255, 130, 30), stroke = Color3.fromRGB(255, 200, 120) },
-		default = { from = Color3.fromRGB(62, 38, 25), to = Color3.fromRGB(140, 98, 66), stroke = Color3.fromRGB(240, 217, 181) },
+	styles = {
+		serverLuck = { family = Theme.families.green, icon = "luckBoost" },
+		meteorNuke = { family = Theme.families.progress, icon = "meteor" },
+		default = { family = Theme.families.blue, icon = "info" },
 	},
 }
 
@@ -142,49 +142,15 @@ local function build()
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, S.top, 0),
 		Size = UDim2.fromOffset(S.width, S.height),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 0,
+		BackgroundTransparency = 1,
 		GroupTransparency = 1,
 		Active = false,
 		Selectable = false,
 		Visible = false,
-		corner = Theme.corner.l,
 	}, gui)
 	ui.card = card
-	ui.gradient = Kit.new("UIGradient", { Rotation = 0 }, card)
-	ui.stroke = Kit.new("UIStroke", {
-		Thickness = 3,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		Color = Color3.new(1, 1, 1),
-	}, card)
 	ui.scale = Kit.new("UIScale", { Scale = 1 }, card)
-	ui.title = Kit.new("TextLabel", {
-		Name = "Title",
-		Position = UDim2.fromOffset(20, 14),
-		Size = UDim2.new(1, -40, 0, 54),
-		Text = "",
-		Font = Theme.font.black,
-		TextScaled = true,
-		TextColor3 = Color3.new(1, 1, 1),
-		TextStrokeTransparency = 0.4,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Active = false,
-	}, card)
-	Kit.new("UITextSizeConstraint", { MaxTextSize = 40, MinTextSize = 14 }, ui.title)
-	ui.subtitle = Kit.new("TextLabel", {
-		Name = "Subtitle",
-		Position = UDim2.fromOffset(20, 72),
-		Size = UDim2.new(1, -40, 0, 42),
-		Text = "",
-		Font = Theme.font.bold,
-		TextScaled = true,
-		TextWrapped = true,
-		TextColor3 = Color3.fromRGB(255, 248, 230),
-		TextStrokeTransparency = 0.6,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Active = false,
-	}, card)
-	Kit.new("UITextSizeConstraint", { MaxTextSize = 22, MinTextSize = 10 }, ui.subtitle)
+	ui.notice = Kit.notice(card, 32, 21)
 end
 
 --- Grösse und Lage je nach Bildschirm und Kampf.
@@ -204,13 +170,9 @@ end
 local function show(entry: any)
 	build()
 	local card = ui.card
-	local style = S.colors[entry.kind] or S.colors.default
+	local style = S.styles[entry.kind] or S.styles.default
 	local title, subtitle = texts(entry)
-	ui.title.Text = title
-	ui.subtitle.Text = subtitle
-	ui.subtitle.Visible = subtitle ~= ""
-	ui.gradient.Color = ColorSequence.new(style.from, style.to)
-	ui.stroke.Color = style.stroke
+	ui.notice.set(title, subtitle, style.icon, style.family)
 	layout()
 	card.Visible = true
 	card.GroupTransparency = 1

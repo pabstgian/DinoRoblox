@@ -73,6 +73,7 @@ Kit.grid = Grid.new
 Kit.scrollList = Grid.list
 
 -- Widgets
+Kit.notice = Widgets.notice
 Kit.slot = Widgets.slot
 Kit.tabs = Widgets.tabs
 Kit.tabColors = Widgets.tabColors
