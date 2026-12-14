@@ -3,13 +3,8 @@
 -- on the fracture plane so a reveal can split them without any position jump.
 local Eggs = require(script.Parent.Parent:WaitForChild("Config"):WaitForChild("Eggs"))
 local EggModel = {}
--- 14.12.2026 (Wunsch des Nutzers): keine Lego-Noppen-Textur mehr, nirgends. true = wieder an.
-local STUDS_ON = false
-local studs = "rbxassetid://125433956941261"
 local white = Color3.new(1,1,1)
 local gems = {Trias="FF7926",Jura="34DF83",Kreide="FF442A",Eiszeit="57DDFF"}
-local faces = {f=Enum.NormalId.Front,b=Enum.NormalId.Back,t=Enum.NormalId.Top,
-	l=Enum.NormalId.Left,r=Enum.NormalId.Right}
 -- BEGIN BLENDER EXPORT
 local pieces = {
 	Shell = {
@@ -149,8 +144,114 @@ local pieces = {
 }
 -- END BLENDER EXPORT
 
+-- Each key addresses a material group in assets/eggs/pc. The first two
+-- entries name the shell and accent used by the block-built fallback.
+-- Keep individual dark/mid/light planes, especially in the lava and ice eggs.
+local finishes = {
+	Trias_1 = {"cream","speck",cream="FFEDBF",cream2="EBA968",speck="914128",speck2="C66531",crack="542238"},
+	Trias_2 = {"ochre","ochre3",ochre="FC9229",ochre2="B74822",ochre3="FFCD47"},
+	Trias_3 = {"egg","scratch",egg="E54A2B",egg2="9B1F2C",egg3="FF7541",rimCrack="441739",scratch="FFB729",scratch2="FFF477"},
+	Trias_4 = {"egg","mouth2",egg="B62439",egg2="671533",egg3="E94236",mouth="FF651E",mouth2="FFE046"},
+	Trias_5 = {"amber","dino",amber="FFAA25",dino="682035",dino2="AF4628"},
+	Trias_6 = {"stone","spiral2",stone="94604E",stone2="513649",stone3="C48859",spiral="00BEB0",spiral2="6AFFF7"},
+	Trias_7 = {"gold","ruby",gold="FFA514",gold3="FFF257",ruby="FF1754",Crown_ruby="FF1754"},
+
+	Jura_1 = {"egg","leafP2",egg="27C756",hole="12263B",leafP="11734B",leafP2="9BF755",Eye_iris="FFAC18",Eye_shine="FFFFFF"},
+	Jura_2 = {"egg","purple2",egg="63CA33",egg2="269543",purple="862AC7",purple2="CA68FF",Vines_vine="1F7449"},
+	Jura_3 = {"egg","wave",egg="00B0C9",wave="7BFFF6",wave2="205AB1"},
+	Jura_4 = {"egg","spot",egg="BBEA42",spot="19714A",spot2="43A446",crack="17413F",Neck_neck="80D642",Neck_neck2="30A03E"},
+	Jura_5 = {"stone","print",stone="61637A",stone2="383954",stone3="928FA5",print="77FF38"},
+	Jura_6 = {"egg","egg3",egg="249F49",egg2="096342",egg3="74CF36",Plates_plate="FF953C",Plates_plateE="FFEE61",Plates_plateO="DB4B29"},
+	Jura_7 = {"em","vein",em="00B97F",em2="03615F",em3="56FFD0",vein="FFDC44",Crown_gem="56FFD0"},
+
+	Kreide_1 = {"egg","fl",egg="FF3982",egg2="FF87B3",fl="FFF7EA",flc="FFCC14",Blossom_flc="FFCE32"},
+	Kreide_2 = {"egg","crack2",egg="645473",egg2="39334D",egg3="957585",crack="FF421C",crack2="FFCF33"},
+	Kreide_3 = {"egg","crack",egg="FFCE78",egg2="C1683F",egg3="FFF2B2",crack="5A2A33",Head_frill="F45632",Head_frillE="FFA420"},
+	Kreide_4 = {"egg","crack",egg="382240",egg2="1A1430",egg3="573358",crack="FF5015",crack2="FFDD37"},
+	Kreide_5 = {"egg","xray",egg="341F63",egg2="180E38",egg3="522B8C",xray="FFE3FF",xray2="BE5BFF"},
+	Kreide_6 = {"egg","Crest_crest",egg="4930C2",egg2="291776",egg3="755BFE",Crest_crest="FF6A39",Crest_crest2="FFB536",Wings_wing="754BE9"},
+	Kreide_7 = {"gold","lava",gold="FFA320",gold3="FFEC72",lava="F53021",lava2="FF781E",Crown_ruby="FF224D"},
+
+	Eiszeit_1 = {"egg","flake",egg="E0F8FF",flake="28B2FF",flake2="2356C9",Snow_cap="FFFFFF"},
+	Eiszeit_2 = {"egg","frost",egg="3AACEE",frost="83FEFF",frost2="FFFFFF",Icicles_icicle="8DEBFF"},
+	Eiszeit_3 = {"fur","snow",fur="995335",fur2="552936",fur3="E38141",snow="F5FFFF",Fur_fur2="552936",Fur_fur3="E38141"},
+	Eiszeit_4 = {"egg","eye",egg="B4D5F3",eye="48FCFF",mouth="10132A",stripe="444E84",stripe2="222646"},
+	Eiszeit_5 = {"egg","IceBlock_blockE",egg="FFCB52",egg2="EB8533",IceBlock_block="70C5FF",IceBlock_blockE="BDFFFF"},
+	Eiszeit_6 = {"egg","dot",egg="1F195B",egg2="343897",dot="FFF7CC"},
+	Eiszeit_7 = {"gold","ice2",gold="FFB51B",gold3="FFF597",ice2="20B9F6",Crown_ice="48BCFF",Crown_ice2="7DF7FF",Crown_ice3="D1FFFF"},
+}
+
+-- Two tiny gloss facets fitted to exposed voxel faces. Coordinates in the
+-- original GLB grid (17 voxels/stud): left, bottom, depth, dx, second depth.
+-- The fifth ice egg is already encased in a separate translucent ice block.
+local standard = {-5,37,13,3,13}
+local crown = {-4,38,13,3,12}
+local high = {-3,38,13,3,12}
+local facets = {
+	Trias_1={6,34,13,3,11}, Trias_3={5,32,14,4,12},
+	Jura_2={-3,36,14,3,13}, Jura_4={-6,34,14,3,14},
+	Kreide_1=high, Kreide_3={-6,34,14,3,14}, Kreide_4=high,
+	Eiszeit_1={5,32,14,3,12}, Eiszeit_3=high, Eiszeit_4=high,
+}
+
+local shellTops = {Eiszeit_1=42, Jura_4=44, Kreide_3=44, Trias_1=44, Trias_7=48}
+local crownGold = {Crown_gold="FFB022",Crown_gold2="DF7324",Crown_gold3="FFE86A",CrownHorns_gold3="FFF067"}
+
+local function gloss(model, origin, x, y, z, width, tint)
+	local part = Instance.new("Part")
+	part.Name = "Egg_gloss"
+	part.Anchored,part.CanCollide,part.CanQuery,part.CanTouch = true,false,false,false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = tint
+	part.Size = Vector3.new(width*.97,width*.97,.5)/17
+	-- Roblox's import faces -Z. Embed each facet into the original front face.
+	part.CFrame = origin * CFrame.new(Vector3.new(-x-width/2,y+width/2,-z-.055)/17)
+	part.Parent = model
+end
+
+-- Called on copies before scaling. The shop and hatch share exactly the
+-- same finish. Lock colours are calculated afterwards by the shop.
+function EggModel.finish(model: Model, eggId: string)
+	local style = finishes[eggId]
+	if not style or model:FindFirstChild("Egg_gloss") then return end
+	local origin = model:GetPivot()
+	local shell
+	local lo = Vector3.new(math.huge, math.huge, math.huge)
+	local hi = -lo
+	for _,part in model:GetDescendants() do
+		if not part:IsA("BasePart") then continue end
+		local group = part.Name:match("^Egg_(.+)$")
+		local hex = style[group or part.Name] or crownGold[part.Name]
+		if hex then
+			part.Color = Color3.fromHex(hex)
+			part.Material = Enum.Material.SmoothPlastic
+			part.Reflectance = 0
+			if group then
+				local cf = origin:ToObjectSpace(part.CFrame)
+				if cf.UpVector.Y > .999 and cf.RightVector.X > .999 then
+					lo = lo:Min(cf.Position-part.Size*.5)
+					hi = hi:Max(cf.Position+part.Size*.5)
+				end
+				if group == style[1] then shell = part end
+			end
+		end
+	end
+	-- Replacement meshes can have another pivot or scale. Keep their own finish
+	-- free of detached pieces if they do not match the authored grid.
+	if not shell or eggId == "Eiszeit_5" then return end
+	local expected = Vector3.new(16, shellTops[eggId] or 49, 16) / 17
+	if (hi - expected).Magnitude > .01 or math.abs(lo.X + 16/17) > .01
+		or math.abs(lo.Z + 16/17) > .01 then return end
+	local a = facets[eggId] or (if eggId:sub(-1) == "7" then crown else standard)
+	gloss(model, origin, a[1],a[2],a[3],2, shell.Color:Lerp(white,.68))
+	gloss(model, origin, a[1]+a[4],a[2]+2,a[5],1, white)
+end
+
 local function paint(egg)
-	local base,accent = egg.color,egg.accent
+	local style = finishes[egg.id]
+	local base = if style then Color3.fromHex(style[style[1]]) else egg.color
+	local accent = if style then Color3.fromHex(style[style[2]]) else egg.accent
 	return {
 		Shell=base, Mid=base:Lerp(Color3.new(),.09), Shade=base:Lerp(Color3.new(),.24),
 		Light=base:Lerp(white,.16), Tip=base:Lerp(white,.32), Accent=accent,
@@ -161,17 +262,6 @@ local function paint(egg)
 	}
 end
 
-local function tile(part, face)
-	if not STUDS_ON then return end
-	local texture = Instance.new("Texture")
-	texture.Name = "Studs"
-	texture.Texture, texture.Face = studs, faces[face]
-	texture.StudsPerTileU,texture.StudsPerTileV = 1.04,1.04
-	texture.Transparency = .21
-	texture.Parent = part
-end
-
--- Default is the full reveal. The other contexts spend fewer textures on small faces.
 function EggModel.build(eggId: string?, context: string?): Model
 	local egg = Eggs.get(eggId or "Trias_1") or Eggs.get("Trias_1")
 	local palette = paint(egg)
@@ -183,7 +273,7 @@ function EggModel.build(eggId: string?, context: string?): Model
 	local function add(key)
 		for _,row in pieces[key] do
 			local part = Instance.new("Part")
-			local role,x,y,z,w,h,d,angle,mask = table.unpack(row)
+			local role,x,y,z,w,h,d,angle = table.unpack(row)
 			part.Name = role
 			part.Anchored,part.CanCollide,part.CanQuery,part.CanTouch = true,false,false,false
 			part.CastShadow = context=="World" and w>1
@@ -196,18 +286,6 @@ function EggModel.build(eggId: string?, context: string?): Model
 				local grey = .085+.53*(c.R*.299+c.G*.587+c.B*.114)
 				part:SetAttribute("OpenColor",c)
 				part:SetAttribute("LockedColor",Color3.new(grey,grey,grey):Lerp(c,.48))
-			end
-			if mask~="" then
-				if context=="World" then
-					if h>=.31 then
-						tile(part,mask:sub(1,1))
-						if x==0 then tile(part,"b") end
-					end
-				elseif context=="Icon" then
-					if x==0 and h>.3 then tile(part,"f") end
-				else
-					for face in mask:gmatch(".") do tile(part,face) end
-				end
 			end
 			part.Parent = if y>0 then top else bottom
 		end

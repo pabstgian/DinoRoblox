@@ -213,6 +213,7 @@ local function scaledModel(template: Instance, eggId: string, D: number): (Model
 		part.Parent = model
 		model.PrimaryPart = part :: BasePart
 	end
+	require(ReplicatedStorage.Shared.Modules.EggModel).finish(model, eggId)
 	model.Name = "EggModel_" .. eggId
 	local _, size = model:GetBoundingBox()
 	local base = math.max(size.X, size.Z)
@@ -248,14 +249,12 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 	local c = Blocks.sub(rc.blocks, model, frame)
 	local D, k = s.disc, s.scale
 	-- Fertiges Ei-Modell (falls importiert): vorher skalieren, damit der Rahmen des Spezial-Eis darüber passt
-	-- The client swaps this inexpensive far shell for the Blender model in view.
-	-- Imported GLBs remain untouched in ServerStorage as the legacy fallback.
 	local modules = ReplicatedStorage.Shared:FindFirstChild("Modules")
 	-- 14.12.2026 (Wunsch des Nutzers: "bei der Tribüne sieht man keine Eier"): Die "DetailedEggShell"-Hülle brauchte
 	-- ein Client-Skript, das im aktiven EggPreviewController fehlt (nur noch in ServerStorage.NoppenStand_20261214),
 	-- darum blieb die Tribüne leer. Jetzt stehen die echten Ei-Modelle da, die auch das Ei-Kino beim Öffnen zeigt
 	-- (ServerStorage/MapModels/Eggs, für den Client kopiert von EggModelService). Gesperrt sind sie grau (lockColor),
-	-- offen in ihren Farben. Nur wenn ein Modell fehlt: Noppen-Ei aus Shared/Modules/EggModel.
+	-- offen in ihren Farben. Nur wenn ein Modell fehlt: Block-Ei aus Shared/Modules/EggModel.
 	local template = modelTemplate(d.id)
 	local eggModuleScript = if template == nil and modules then modules:FindFirstChild("EggModel") else nil
 	local detailed = false

@@ -13,6 +13,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local EggModel = require(ReplicatedStorage.Shared.Modules.EggModel)
 local EggModelService = {}
 
 local FOLDER_NAME = "EggModels"
@@ -48,6 +49,7 @@ function EggModelService:Init()
 	for _, template in source:GetChildren() do
 		if template:IsA("Model") then
 			local copy = template:Clone()
+			EggModel.finish(copy, template.Name)
 			prepare(copy)
 			copy.Parent = folder
 			count += 1
