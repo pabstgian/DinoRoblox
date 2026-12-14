@@ -220,6 +220,11 @@ local function placeBoards()
 	local Map: any = require(Shared:WaitForChild("Config"):WaitForChild("Map") :: ModuleScript)
 	local folder = Workspace:FindFirstChild("GroupBoards") or Instance.new("Folder")
 	folder.Name = "GroupBoards"
+	-- 13.12.2026: Der Pivot der Vorlage liegt in der Mitte der Tafel (8 Studs über dem Fuss), nicht am Boden. Ohne
+	-- diesen Abstand steckte das Board halb im Boden. Abstand = Pivot bis Unterkante der Vorlage (Drehung um die
+	-- Hochachse ändert ihn nicht).
+	local templateBox, templateSize = template:GetBoundingBox()
+	local footLift = template:GetPivot().Position.Y - (templateBox.Position.Y - templateSize.Y / 2)
 	local angle = math.rad(tonumber(spec.face) or 0)
 	local dir = Vector3.new(math.sin(angle), 0, -math.cos(angle))
 	for _, age in Map.ages do
@@ -228,7 +233,21 @@ local function placeBoards()
 		pos = Vector3.new(pos.X, floorHeight(pos, dir) or pos.Y, pos.Z)
 		local board = template:Clone()
 		board.Name = "GroupBoard_" .. age.id
-		board:PivotTo(CFrame.lookAt(pos, pos + dir))
+		-- 13.12.2026 (Wunsch des Nutzers): Der Stein-Block "Stand" vor der Tafel soll weg sein. Er trägt den
+		-- ProximityPrompt, darum bleibt er als unsichtbarer Halter stehen (kein Zusammenstoss, kein Schatten).
+		local stand = board:FindFirstChild("Stand")
+		if stand and stand:IsA("BasePart") then
+			stand.Transparency = 1
+			stand.CanCollide = false
+			stand.CastShadow = false
+			for _, d in stand:GetDescendants() do
+				if d:IsA("Decal") or d:IsA("Texture") then
+					d.Transparency = 1
+				end
+			end
+		end
+		local pivot = pos + Vector3.new(0, footLift, 0)
+		board:PivotTo(CFrame.lookAt(pivot, pivot + dir))
 		board.Parent = folder
 	end
 	folder.Parent = Workspace

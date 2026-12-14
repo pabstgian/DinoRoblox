@@ -371,7 +371,20 @@ return function(ctx)
 			local result = controller.claim(id)
 			claiming = false
 			if type(result) == "table" then
-				toast(result.message or IndexRewards.texts.failed, if result.ok then "success" else "warning")
+				-- 13.12.2026: Belohnungs-Fenster im neuen Stil (Kit.reward) statt Meldung
+				local def = IndexRewards.byId[id]
+				local shown = result.ok == true
+					and def ~= nil
+					and type(Kit.reward) == "function"
+					and pcall(Kit.reward, {
+						title = "INDEX-BELOHNUNG!",
+						icon = "lexicon",
+						rewards = def.rewards,
+						text = result.message,
+					})
+				if not shown then
+					toast(result.message or IndexRewards.texts.failed, if result.ok then "success" else "warning")
+				end
 			end
 			refreshReward()
 		end)

@@ -142,11 +142,13 @@ Economy.coins = {
 	--- CompanionService.getCoinsPerSecond). Ein Kampf dauert ca. 150 s; ein Sieg zahlt 3 Min. Pet-Einkommen, also mehr
 	--- als die Pets in derselben Zeit. Ohne diese Kopplung wären Kampf-Münzen ab ca. 30 Min. bedeutungslos
 	--- (Simulation: Pets nach 1 Std. ca. 5'600/Min., Kampf 250/Min.). 0 = Kopplung aus. OFFEN.
+	--- 13.12.2026: Pet-Einkommen ×5 (petIncome.incomeMultiplier). Damit die Kampf-Münzen gleich bleiben, sind diese
+	--- Sekunden durch 5 geteilt (vorher win 180, loss 18, raid 450, raidLoss 90).
 	battlePetSeconds = {
-		win = 180,
-		loss = 18, -- 10.12.2026: 10 % von win (vorher 45)
-		raid = 450,
-		raidLoss = 90,
+		win = 36,
+		loss = 3.6, -- 10.12.2026: 10 % von win
+		raid = 90,
+		raidLoss = 18,
 	},
 
 	--- Haken für spätere Events: Faktor auf alle Münzen aus Verkauf und Kampf (1 = aus).
@@ -183,6 +185,9 @@ Economy.coins = {
 		} :: { [string]: number },
 		--- Hybride geben mehr (gleich wie beim Verkauf).
 		hybridMultiplier = 2,
+		--- 13.12.2026 (Wunsch des Nutzers: "das passive Einkommen von den Dinos fünffachen"): Faktor auf alle Werte
+		--- oben (Companions.getPetIncome; Server, Anzeige und Offline-Einkommen). Kampf-Münzen: siehe battlePetSeconds.
+		incomeMultiplier = 5,
 		--- Gutschrift alle tickSeconds Sekunden (Server). Höchstens maxElapsedSeconds pro Gutschrift (Deckel gegen
 		--- Ruckler und Zeitsprünge), höchstens maxPerSecond für alle Pets eines Spielers zusammen (Schutz gegen Konfig-Fehler).
 		tickSeconds = 5,

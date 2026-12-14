@@ -15,7 +15,8 @@
 	        Pass-Angebot (Shop) öffnen.
 	    LobbyController.getNearZone(): string?   nächste Zone in Hinweis-Reichweite (oder nil)
 	    LobbyController.notify(text)             kurzer Hinweis oben am Bildschirm (Toast)
-	    LobbyController.setGuide(zoneName?, label?)  Wegweiser zu einer Zone (Tutorial); nil = zurück zum Attribut
+	    LobbyController.setGuideHidden(hidden)       Wegweiser ganz aus (Tutorial mit eigenen Pfeilen, 13.12.2026)
+	    LobbyController.setGuide(zoneName?, label?)  Wegweiser zu einer Zone oder "Egg:<EggId>" (Tutorial); nil = zurück zum Attribut
 
 	Ohne angemeldete Funktion gibt es einfache Ersatz-Aktionen (nur wenn der Controller existiert):
 	    Portal_* -> DrawUIController.open(portalId)    Battle -> BattleUIController.open()
@@ -155,40 +156,34 @@ local function ensureToast(): (Frame, TextLabel)
 	local frame = Instance.new("Frame")
 	frame.Name = "Toast"
 	frame.AnchorPoint = Vector2.new(0.5, 0)
-	frame.Position = UDim2.new(0.5, 0, 0, 84)
+	frame.Position = UDim2.new(0.5, 0, 0.16, 0)
 	frame.Size = UDim2.new(0.9, 0, 0, 0)
 	frame.AutomaticSize = Enum.AutomaticSize.Y
-	frame.BackgroundColor3 = Color3.fromRGB(24, 26, 38)
-	frame.BackgroundTransparency = 0.12
+	frame.BackgroundTransparency = 1
 	frame.Visible = false
 	frame.Parent = gui
 
 	local limit = Instance.new("UISizeConstraint")
 	limit.MaxSize = Vector2.new(Config.client.toast.width, math.huge)
 	limit.Parent = frame
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 12)
-	corner.Parent = frame
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(255, 214, 120)
-	stroke.Thickness = 2
-	stroke.Parent = frame
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 12)
-	pad.PaddingBottom = UDim.new(0, 12)
-	pad.PaddingLeft = UDim.new(0, 16)
-	pad.PaddingRight = UDim.new(0, 16)
-	pad.Parent = frame
+	local scale = Instance.new("UIScale")
+	scale.Name = "Pop"
+	scale.Parent = frame
+	local style = require(script.Parent.Parent.UIStyle.Theme)
 
 	local label = Instance.new("TextLabel")
 	label.Name = "Text"
 	label.BackgroundTransparency = 1
 	label.Size = UDim2.new(1, 0, 0, 0)
 	label.AutomaticSize = Enum.AutomaticSize.Y
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 22
+	label.Font = style.fonts.text
+	label.TextSize = 24
 	label.TextWrapped = true
-	label.TextColor3 = Color3.fromRGB(245, 245, 250)
+	label.TextColor3 = style.colors.text
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = style.colors.outline
+	stroke.Thickness = 2.6
+	stroke.Parent = label
 	label.Parent = frame
 
 	toastFrame = frame
@@ -202,6 +197,9 @@ local function showToast(text: string)
 	local token = toastToken
 	label.Text = text
 	frame.Visible = true
+	local pop = frame:FindFirstChild("Pop") :: UIScale
+	pop.Scale = 0.84
+	TweenService:Create(pop, TweenInfo.new(0.19, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 	task.delay(Config.client.toast.seconds, function()
 		if token == toastToken then
 			frame.Visible = false
@@ -504,7 +502,61 @@ local function removeGuide()
 	end
 end
 
+--- 12.12.2026 (Tutorial: "geh zum ersten Ei"): Ziel "Egg:<EggId>" = Kauf-Punkt (Teil "EggPrompt" mit Attribut
+--- EggId) dieses Eis, das dem Spieler am nächsten steht (jedes Zeitalter hat eine Kopie der Eier-Tribüne).
+--- Fehlt er (noch nicht geladen), zeigt der Pfeil zum Eier-Shop (Zone EGG_FALLBACK_ZONE).
+local EGG_FALLBACK_ZONE = "Shop"
+local eggMarkers: { [string]: { BasePart } } = {}
+
+local function scanEggMarkers(eggId: string): { BasePart }
+	local list: { BasePart } = {}
+	local map = Workspace:FindFirstChild("MapNeu") or Workspace
+	for _, inst in map:GetDescendants() do
+		if inst.Name == "EggPrompt" and inst:IsA("BasePart") and inst:GetAttribute("EggId") == eggId then
+			table.insert(list, inst)
+		end
+	end
+	eggMarkers[eggId] = list
+	return list
+end
+
+local function eggAnchor(eggId: string, root: BasePart?): BasePart?
+	if root == nil then
+		return nil
+	end
+	local list = eggMarkers[eggId]
+	local stale = list == nil or #list == 0
+	if not stale then
+		for _, part in list :: { BasePart } do
+			if part.Parent == nil then
+				stale = true
+				break
+			end
+		end
+	end
+	if stale then
+		list = scanEggMarkers(eggId)
+	end
+	local best: BasePart? = nil
+	local bestDistance = math.huge
+	for _, part in list :: { BasePart } do
+		local distance = (part.Position - root.Position).Magnitude
+		if distance < bestDistance then
+			best = part
+			bestDistance = distance
+		end
+	end
+	return best
+end
+
+--- 13.12.2026: Tutorial zeigt eigene Pfeile (TutorialController/Arrow); solange aus, kein Wegweiser von hier.
+local guideHidden = false
+
 local function updateGuide()
+	if guideHidden then
+		removeGuide()
+		return
+	end
 	local target = player:GetAttribute(Config.guide.attribute)
 	local labelText: string = Config.text.guideLabel
 	local override = guideOverride
@@ -517,8 +569,17 @@ local function updateGuide()
 		return
 	end
 	refreshZones()
-	local model = zones[target]
-	local anchor = if model then anchorOf(model) else nil
+	local anchor: BasePart? = nil
+	if string.sub(target, 1, 4) == "Egg:" then
+		anchor = eggAnchor(string.sub(target, 5), getRoot())
+		if anchor == nil then
+			target = EGG_FALLBACK_ZONE
+		end
+	end
+	if anchor == nil then
+		local model = zones[target]
+		anchor = if model then anchorOf(model) else nil
+	end
 	local root = getRoot()
 	if not anchor or not root then
 		removeGuide()
@@ -587,10 +648,17 @@ local function updateGuide()
 end
 
 --[[
-	Tutorial (TutorialController): Wegweiser (Pfeil + Text) zur Zone `zoneName` zeigen, z. B. "Battle".
+	Tutorial (TutorialController): Wegweiser (Pfeil + Text) zur Zone `zoneName` zeigen, z. B. "Battle",
+	oder zu einem Ei: "Egg:Trias_1" (nächster Kauf-Punkt dieses Eis, 12.12.2026).
 	Hat Vorrang vor dem Spieler-Attribut `LobbyGuide`. `label` = Text über der Zone (Standard: Config.text.guideLabel).
 	setGuide(nil) gibt den Wegweiser wieder an das Attribut zurück.
 ]]
+--- 13.12.2026: Wegweiser ganz aus (true) oder wieder an (false). Das Tutorial hat eigene Pfeile am Boden.
+function LobbyController.setGuideHidden(hidden: boolean)
+	guideHidden = hidden == true
+	updateGuide()
+end
+
 function LobbyController.setGuide(zoneName: string?, label: string?)
 	if type(zoneName) == "string" and zoneName ~= "" then
 		guideOverride = { zone = zoneName, label = if type(label) == "string" then label else nil }

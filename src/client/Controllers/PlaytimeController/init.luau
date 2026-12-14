@@ -81,9 +81,24 @@ local REFRESH_SECONDS = math.max(tonumber(uiConfig.refreshSeconds) or 0.5, 0.1)
 ---------------------------------------------------------------------------
 local SETTINGS = {
 	--- Wunschgrösse der Tafel (Panel.fit verkleinert auf dem Handy).
-	panelSize = Vector2.new(1060, 600),
+	panelSize = Vector2.new(780, 500), -- 13.12.2026: gleich gross wie der Shop (Wunsch des Nutzers); davor 1060 × 620
+	--- 13.12.2026: senkrechte Reiter rechts neben der Tafel (wie der Index), Abstand und Höhe unter der Kopfleiste.
+	tabSize = Vector2.new(210, 62), -- 13.12.2026: grösser, damit man die Reiter sieht (vorher 176 × 46)
+	tabSizeCompact = Vector2.new(160, 40),
+	tabGap = 6,
+	tabTop = 6,
+	--- 13.12.2026 (Wunsch des Nutzers): Login-Serie unten im Fenster. Anteil an der Höhe des Inhalts, Höhe der
+	--- Abschnitts-Überschriften, Breite des grossen Feldes (Tag 7) im Verhältnis zu den kleinen.
+	dailyShare = 0.42,
+	sectionHeader = 34,
+	sectionHeaderCompact = 24,
+	--- 13.12.2026: Überschriften (Spielzeit / Täglich mit Serie) um so viel nach oben in den Rand geschoben;
+	--- beide Raster beginnen gleich hoch und sind gleich gross
+	sectionLift = 8,
+	sectionLiftCompact = 4,
+	dailyBigFactor = 1.5,
 	--- Breite des grossen Feldes rechts (PC / Handy quer).
-	bigWidth = 300,
+	bigWidth = 220, -- 13.12.2026: kleinere Tafel (vorher 300)
 	bigWidthCompact = 196,
 	--- Abstand zwischen den Feldern.
 	gap = 16,
@@ -253,6 +268,9 @@ local function rewardTexts(reward: any, s: any): (string, string)
 			return pass.name, "bis du den Server verlässt"
 		end
 		return "Gamepass", "zufällig, bis du gehst"
+	elseif kind == "Dino" then
+		-- 13.12.2026: Login-Serie (Dino einer Seltenheit)
+		return "1× Dino", tostring(reward.label or "")
 	end
 	return tostring(reward.label or kind), ""
 end
@@ -278,6 +296,12 @@ local activityRemote: any = nil
 local skipRemote: any = nil
 local claiming = false
 local skipping = false
+
+--- 13.12.2026: 1, wenn die Tagesbelohnung der Login-Serie abholbar ist, sonst 0.
+local function dailyReady(s: any): number
+	local d = if type(s) == "table" then s.daily else nil
+	return if type(d) == "table" and d.enabled == true and d.claimedToday ~= true then 1 else 0
+end
 
 --- Gezählte Sekunden der Sitzung jetzt (lokal weitergezählt).
 local function liveSeconds(s: any): number
@@ -327,7 +351,7 @@ local function buildTile(parent: Frame, reward: any, pair: any, size: Vector2, p
 	local w, h = size.X, size.Y
 	local radius = Theme.corner.card + 2
 	local frame: Frame = Kit.new("Frame", {
-		Name = "Tile_" .. tostring(reward.minutes),
+		Name = "Tile_" .. tostring(reward.key or reward.minutes),
 		Position = position,
 		Size = UDim2.fromOffset(w, h),
 		BackgroundColor3 = Theme.colors.white,
@@ -381,7 +405,7 @@ local function buildTile(parent: Frame, reward: any, pair: any, size: Vector2, p
 
 	local timeLabel: TextLabel = Kit.text({
 		Name = "Time",
-		text = `{reward.minutes} MIN`,
+		text = if type(reward.timeText) == "string" then reward.timeText else `{reward.minutes} MIN`,
 		font = "title",
 		size = timeSize,
 		Position = UDim2.fromOffset(0, timeTop),
@@ -391,7 +415,7 @@ local function buildTile(parent: Frame, reward: any, pair: any, size: Vector2, p
 
 	-- Icon gross wie in der Referenz; die Menge darf unten ein Stück darüber liegen.
 	local iconBottom = amountY + math.floor(amountSize * 0.4)
-	local wantIcon = if big then math.min(w * 0.62, h * 0.4) else h * 0.4
+	local wantIcon = if big then math.min(w * 0.62, h * 0.4) else math.min(h * 0.4, w * 0.8) -- 13.12.2026: nie breiter als das Feld
 	local iconSize = math.floor(math.max(16, math.min(wantIcon, iconBottom - timeBottom)))
 	local iconName = iconOf(reward)
 	local icon = Kit.icon(iconName, iconSize, frame, {
@@ -437,13 +461,18 @@ local function buildTile(parent: Frame, reward: any, pair: any, size: Vector2, p
 
 	--- Abholen, wenn dieses Feld bereit ist (Server prüft ohnehin).
 	local function claimThis()
+		if type(reward.onClaim) == "function" then
+			reward.onClaim() -- 13.12.2026: Felder der Login-Serie
+			return
+		end
 		local s = current
 		if type(s) ~= "table" or type(s.rewards) ~= "table" then
 			return
 		end
 		for _, entry in s.rewards do
 			if type(entry) == "table" and entry.minutes == reward.minutes and entry.status == "ready" then
-				claimWhat(reward.minutes, nil)
+				-- 13.12.2026: holt alles Bereite inkl. Abhol-Fach (die Fusszeile mit "Abholen (N)" gibt es nicht mehr)
+				claimWhat("all", nil)
 				return
 			end
 		end
@@ -512,6 +541,94 @@ local function buildTile(parent: Frame, reward: any, pair: any, size: Vector2, p
 	}
 end
 
+--- 13.12.2026 (Wunsch des Nutzers): Reiter rechts wie beim Index: "Spielzeit" oder "Täglich", getrennte Ansichten.
+local currentTab = "Playtime"
+local function applyTab()
+	local v: any = view
+	if v == nil then
+		return
+	end
+	local s = current
+	local dailyOn = type(s) == "table" and type(s.daily) == "table" and s.daily.enabled == true
+	local onDaily = dailyOn and currentTab == "Daily"
+	v.topHeader.Visible = not onDaily
+	v.grid.Visible = not onDaily
+	v.bottom.Visible = false -- 13.12.2026: Fusszeile entfernt (Wunsch des Nutzers: beide Reiter gleich gross)
+	v.daily.Visible = onDaily
+	if v.tabs then
+		v.tabs.frame.Visible = dailyOn
+	end
+	local skip = if type(s) == "table" and type(s.skipAll) == "table" then s.skipAll else nil
+	v.skip.button.Visible = not onDaily and skip ~= nil and skip.enabled == true
+end
+
+--- 13.12.2026 (Wunsch des Nutzers): Felder der Login-Serie unten im Fenster (gleicher Stil wie die Spielzeit-Felder,
+--- Tag 7 als grosses Regenbogen-Feld). Abholen: Playtime.Claim("daily").
+local function buildDailyTiles(v: any, size: Vector2, headerH: number, gap: number, lift: number)
+	for _, tile in v.dailyTiles do
+		tile.frame:Destroy()
+	end
+	table.clear(v.dailyTiles)
+	local s = current
+	local daily = if type(s) == "table" and type(s.daily) == "table" then s.daily else nil
+	local on = daily ~= nil and daily.enabled == true and type(daily.rewards) == "table"
+	v.daily.Visible = on
+	if not on then
+		return
+	end
+	local list = daily.rewards
+	-- wie bei der Spielzeit: kleine Felder in 2 Reihen, grosses Feld (Tag 7) rechts über beide Reihen
+	local compact = Kit.isCompact()
+	local rowH = size.Y - headerH + lift -- 13.12.2026: gleich hoch wie das Spielzeit-Raster (vorher - 4)
+	local smallCount, bigCount = 0, 0
+	for _, reward in list do
+		if reward.big == true then
+			bigCount += 1
+		else
+			smallCount += 1
+		end
+	end
+	local bigW = if bigCount > 0 then (if compact then SETTINGS.bigWidthCompact else SETTINGS.bigWidth) else 0
+	local columns = math.max(1, math.ceil(smallCount / 2))
+	local rows = if smallCount > columns then 2 else 1
+	local smallW = math.floor((size.X - bigW - (if bigCount > 0 then gap else 0) - (columns - 1) * gap) / columns)
+	local smallH = math.floor((rowH - (rows - 1) * gap) / rows)
+	local smallIndex, bigIndex = 0, 0
+	for index, reward in list do
+		local day = tonumber(reward.day) or index
+		local spec = table.clone(reward)
+		spec.key = "Day" .. day
+		spec.minutes = -day
+		spec.timeText = t("dailyDay", { day = day })
+		spec.onClaim = function()
+			local st = current
+			local d = if type(st) == "table" and type(st.daily) == "table" then st.daily else nil
+			if d and d.claimedToday ~= true and tonumber(d.day) == day then
+				claimWhat("daily", nil)
+			end
+		end
+		local tileSize: Vector2
+		local position: UDim2
+		if reward.big == true then
+			local bigH = math.floor((rowH - (bigCount - 1) * gap) / bigCount)
+			tileSize = Vector2.new(bigW, bigH)
+			position = UDim2.new(1, -bigW, 0, bigIndex * (bigH + gap))
+			bigIndex += 1
+		else
+			tileSize = Vector2.new(smallW, smallH)
+			position = UDim2.fromOffset((smallIndex % columns) * (smallW + gap), (smallIndex // columns) * (smallH + gap))
+			smallIndex += 1
+		end
+		local tile: any = buildTile(v.dailyGrid, spec, tilePair(index), tileSize, position, reward.big == true)
+		tile.day = day
+		table.insert(v.dailyTiles, tile)
+	end
+	v.dailyHeader.Size = UDim2.new(1, 0, 0, headerH)
+	v.dailyHeader.Position = UDim2.fromOffset(0, -lift)
+	v.dailyGrid.Position = UDim2.fromOffset(0, headerH - lift)
+	v.dailyGrid.Size = UDim2.fromOffset(size.X, rowH)
+end
+
 --- Felder neu bauen, wenn sich Liste oder Platz geändert haben.
 local function ensureTiles(v: View, rewards: { any })
 	local compact = Kit.isCompact()
@@ -524,6 +641,9 @@ local function ensureTiles(v: View, rewards: { any })
 	for _, reward in rewards do
 		table.insert(parts, `{reward.minutes}:{reward.kind}`)
 	end
+	-- 13.12.2026: Login-Serie (neu bauen, sobald ihre Liste da ist)
+	local dailyState = if type(current) == "table" and type(current.daily) == "table" then current.daily else nil
+	table.insert(parts, "d" .. tostring(if dailyState and type(dailyState.rewards) == "table" then #dailyState.rewards else 0))
 	local key = table.concat(parts, ",")
 	if key == v.tilesKey then
 		return
@@ -537,8 +657,18 @@ local function ensureTiles(v: View, rewards: { any })
 	local gap = if compact then SETTINGS.gapCompact else SETTINGS.gap
 	local bottomH = if compact then SETTINGS.bottomHeightCompact else SETTINGS.bottomHeight
 	local gridW = bodySize.X
-	local gridH = bodySize.Y - bottomH - gap
+	-- 13.12.2026: oben Spielzeit (Überschrift, Felder, Fusszeile), unten Login-Serie (Überschrift, 7 Felder)
+	-- 13.12.2026: Reiter rechts (Spielzeit / Täglich): beide Ansichten füllen den ganzen Inhalt, applyTab blendet um
+	local sectionH = if compact then SETTINGS.sectionHeaderCompact else SETTINGS.sectionHeader
+	local lift = if compact then SETTINGS.sectionLiftCompact else SETTINGS.sectionLift
+	local gridH = bodySize.Y - sectionH + lift -- 13.12.2026: ohne Fusszeile, Überschrift hochgeschoben (beide Reiter gleich gross)
+	v.topHeader.Size = UDim2.new(1, 0, 0, sectionH)
+	v.topHeader.Position = UDim2.fromOffset(0, -lift)
+	v.grid.Position = UDim2.fromOffset(0, sectionH - lift)
 	v.grid.Size = UDim2.fromOffset(gridW, gridH)
+	v.daily.Size = UDim2.new(1, 0, 1, 0)
+	buildDailyTiles(v, Vector2.new(gridW, bodySize.Y), sectionH, gap, lift)
+	applyTab()
 
 	local small, bigs = {}, {}
 	for _, reward in rewards do
@@ -656,7 +786,7 @@ end
 local function paintSkip(v: View, s: any)
 	local skip = if type(s.skipAll) == "table" then s.skipAll else nil
 	local enabled = skip ~= nil and skip.enabled == true
-	v.skip.button.Visible = enabled
+	v.skip.button.Visible = enabled and currentTab ~= "Daily" -- 13.12.2026: nur im Reiter "Spielzeit"
 	if not enabled then
 		return
 	end
@@ -666,6 +796,53 @@ local function paintSkip(v: View, s: any)
 	if not skipping then
 		v.skip.setEnabled(skip.available == true)
 	end
+end
+
+--- 13.12.2026: Login-Serie malen (Status-Knöpfe wie oben, Überschrift mit Serie und Countdown).
+local function paintDaily(v: any, s: any)
+	local daily = if type(s.daily) == "table" then s.daily else nil
+	if daily == nil or daily.enabled ~= true or not v.daily.Visible or type(daily.rewards) ~= "table" then
+		return
+	end
+	local nextIn = math.max((tonumber(daily.nextIn) or 0) - (os.clock() - receivedAt), 0)
+	local today = tonumber(daily.day) or 1
+	for _, tile in v.dailyTiles do
+		for _, reward in daily.rewards do
+			if type(reward) == "table" and tonumber(reward.day) == tile.day then
+				local amountText, nameText = rewardTexts(reward, s)
+				tile.amount.Text = amountText
+				tile.name.Text = nameText
+				local color, label
+				if reward.status == "claimed" then
+					color, label = "amber", t("statusClaimed")
+				elseif reward.status == "ready" then
+					color, label = "confirm", t("statusReady")
+				elseif daily.claimedToday == true and tile.day == today + 1 then
+					color, label = "inactive", duration(nextIn)
+				else
+					color, label = "deny", t("statusLocked")
+				end
+				if tile.statusKey ~= color then
+					tile.statusKey = color
+					tile.status.setColor(color)
+				end
+				tile.status.setText(label)
+				local claimed = reward.status == "claimed"
+				local icon: any = tile.icon
+				if icon:IsA("TextLabel") then
+					icon.TextTransparency = if claimed then 0.45 else 0
+				elseif icon:IsA("ImageLabel") then
+					icon.ImageTransparency = if claimed then 0.45 else 0
+				end
+				break
+			end
+		end
+	end
+	local streak = math.max(tonumber(daily.streak) or 0, 0)
+	v.dailyStreak.Text = if streak == 1 then t("dailyStreakOne") else t("dailyStreak", { days = streak })
+	v.dailyCountdown.Text = if daily.claimedToday == true
+		then t("dailyNewIn", { time = duration(nextIn) })
+		else t("dailyHint")
 end
 
 local function render()
@@ -682,7 +859,7 @@ local function render()
 	ensureTiles(v, rewards)
 	local seconds = liveSeconds(s)
 	local mailboxCount = tonumber(s.mailboxCount) or 0
-	local count = (tonumber(s.readyCount) or 0) + mailboxCount
+	local count = (tonumber(s.readyCount) or 0) + mailboxCount + dailyReady(s) -- 13.12.2026: + Login-Serie
 	for _, tile in v.tiles do
 		for _, reward in rewards do
 			if type(reward) == "table" and reward.minutes == tile.minutes then
@@ -693,13 +870,25 @@ local function render()
 	end
 	paintBottom(v, s, seconds, count, mailboxCount)
 	paintSkip(v, s)
+	paintDaily(v, s) -- 13.12.2026
+	local tabsHandle = (v :: any).tabs
+	if tabsHandle then
+		local playtimeReady = (tonumber(s.readyCount) or 0) + mailboxCount
+		local badges = (v :: any).tabBadges or {}
+		if badges.Playtime then
+			badges.Playtime.Visible = playtimeReady > 0
+		end
+		if badges.Daily then
+			badges.Daily.Visible = dailyReady(s) > 0
+		end
+	end
 end
 
 local function build(): View
 	local compact = Kit.isCompact()
 	local panel = Kit.panel({
 		name = "Playtime",
-		title = t("title"),
+		title = t("windowTitle"), -- 13.12.2026: 2-in-1 (Spielzeit + Login-Serie); vorher t("title")
 		icon = "gift",
 		family = Theme.menuFamily.Playtime or "economy",
 		size = SETTINGS.panelSize,
@@ -755,6 +944,74 @@ local function build(): View
 
 	-- Raster (oben) und Fusszeile (unten) im Inhalt
 	local grid: Frame = Kit.new("Frame", { Name = "Grid", ZIndex = 5 }, panel.body)
+	-- 13.12.2026 (Wunsch des Nutzers): 2-in-1-Fenster wie der Index: oben Spielzeit-Belohnungen, unten Login-Serie
+	local sectionH = if compact then SETTINGS.sectionHeaderCompact else SETTINGS.sectionHeader
+	local function sectionTitle(parent: Instance, name: string, label: string, iconName: string): Frame
+		local row: Frame = Kit.new("Frame", { Name = name, Size = UDim2.new(1, 0, 0, sectionH), ZIndex = 5 }, parent)
+		Kit.icon(iconName, sectionH - 4, row, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 2, 0.5, 0),
+			ZIndex = 6,
+		})
+		Kit.text({
+			Name = "Title",
+			text = label,
+			font = "title",
+			size = if compact then 16 else 22,
+			align = "Left",
+			Position = UDim2.fromOffset(sectionH + 6, 0),
+			Size = UDim2.new(0.4, 0, 1, 0),
+			ZIndex = 6,
+		}, row)
+		return row
+	end
+	local topHeader = sectionTitle(panel.body, "PlaytimeHeader", t("title"), "timer")
+	local daily: Frame = Kit.new("Frame", {
+		Name = "Daily",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 0),
+		Visible = false,
+		ZIndex = 5,
+	}, panel.body)
+	local dailyHeader = sectionTitle(daily, "DailyHeader", t("dailyTitle"), "gift")
+	local streakChip: Frame = Kit.new("Frame", {
+		Name = "Streak",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(if compact then 130 else 190, sectionH - 2),
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0,
+		ZIndex = 6,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
+		gradient = Theme.buttons.amber,
+	}, dailyHeader)
+	local dailyStreak: TextLabel = Kit.text({
+		Name = "Text",
+		text = "",
+		font = "title",
+		size = if compact then 13 else 18,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 7,
+	}, streakChip)
+	local dailyCountdown: TextLabel = Kit.text({
+		Name = "Countdown",
+		text = "",
+		font = "number",
+		size = if compact then 12 else 16,
+		align = "Right",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -4, 0.5, 0),
+		Size = UDim2.new(0.34, 0, 1, 0),
+		TextScaled = true,
+		ZIndex = 6,
+	}, dailyHeader)
+	local countdownLimit = Instance.new("UITextSizeConstraint")
+	countdownLimit.MaxTextSize = if compact then 12 else 16
+	countdownLimit.MinTextSize = 8
+	countdownLimit.Parent = dailyCountdown
+	local dailyGrid: Frame = Kit.new("Frame", { Name = "DailyGrid", ZIndex = 5 }, daily)
 	local bottomH = if compact then SETTINGS.bottomHeightCompact else SETTINGS.bottomHeight
 	local bottom: Frame = Kit.new("Frame", {
 		Name = "Bottom",
@@ -836,6 +1093,57 @@ local function build(): View
 	})
 	claimAll.button.Visible = false
 
+	-- 13.12.2026 (Wunsch des Nutzers): senkrechte Reiter rechts neben der Tafel (wie der Index)
+	local headerH = if compact then Theme.sizes.headerHeightCompact else Theme.sizes.headerHeight
+	local tabs = Kit.tabs({
+		parent = panel.holder,
+		items = {
+			{ id = "Playtime", text = t("tabPlaytime"), color = "economy", icon = "timer" },
+			{ id = "Daily", text = t("tabDaily"), color = "amber", icon = "gift" },
+		},
+		vertical = true,
+		size = if compact then SETTINGS.tabSizeCompact else SETTINGS.tabSize,
+		-- Rahmen ist 12 breiter als ein Reiter; der gewählte Reiter ragt 12 nach links (an die Tafel)
+		position = UDim2.new(1, SETTINGS.tabGap - 12, 0, headerH + SETTINGS.tabTop),
+		selected = currentTab,
+		onSelect = function(id: string)
+			currentTab = id
+			applyTab()
+			render()
+		end,
+	})
+
+	-- 13.12.2026: roter Punkt "!" am Reiter, wenn dort etwas abholbar ist (besser sichtbar als kleiner Text)
+	local tabBadges: { [string]: GuiObject } = {}
+	for _, id in { "Playtime", "Daily" } do
+		local tabButton = tabs.frame:FindFirstChild("Tab_" .. id, true)
+		if tabButton then
+			local badge: Frame = Kit.new("Frame", {
+				Name = "ReadyBadge",
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0, 6, 0, 6),
+				Size = UDim2.fromOffset(if compact then 22 else 28, if compact then 22 else 28),
+				BackgroundColor3 = Theme.colors.white,
+				BackgroundTransparency = 0,
+				Visible = false,
+				ZIndex = 20,
+				corner = Theme.corner.round,
+				stroke = { color = Theme.colors.outline, thickness = 2 },
+				gradient = Theme.buttons.deny,
+			}, tabButton)
+			Kit.text({
+				Name = "Text",
+				text = "!",
+				font = "title",
+				size = if compact then 14 else 18,
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 21,
+			}, badge)
+			Kit.fx.pulse(Kit.new("UIScale", { Name = "Pulse" }, badge), "Scale", 1, 1.15, 0.6)
+			tabBadges[id] = badge
+		end
+	end
+
 	local v: View = {
 		panel = panel,
 		skip = skip,
@@ -849,6 +1157,16 @@ local function build(): View
 		multiplier = multiplier,
 		mailbox = mailbox,
 		claimAll = claimAll,
+		-- 13.12.2026: Login-Serie
+		topHeader = topHeader,
+		daily = daily,
+		dailyHeader = dailyHeader,
+		dailyStreak = dailyStreak,
+		dailyCountdown = dailyCountdown,
+		dailyGrid = dailyGrid,
+		dailyTiles = {},
+		tabs = tabs,
+		tabBadges = tabBadges,
 	}
 	-- Neuer Platz (Drehen des Handys): render baut die Felder neu, wenn sich die Tafelgrösse geändert hat (tilesKey)
 	panel.onResize(function()
@@ -897,6 +1215,13 @@ function PlaytimeController.open(): boolean
 	if v == nil then
 		return false
 	end
+	-- 13.12.2026: nur die Tagesbelohnung ist bereit -> gleich den Reiter "Täglich" zeigen
+	local tabsHandle = (v :: any).tabs
+	if tabsHandle and not v.panel.isOpen() and type(s) == "table" and dailyReady(s) > 0 then
+		if (tonumber(s.readyCount) or 0) + (tonumber(s.mailboxCount) or 0) == 0 then
+			tabsHandle.select("Daily")
+		end
+	end
 	hideBanner() -- 12.12.2026: Banner "Belohnung bereit!" weg, sobald die Tafel aufgeht
 	if not v.panel.isOpen() then
 		v.panel.open()
@@ -930,7 +1255,7 @@ function PlaytimeController.summary(): { count: number, text: string, state: str
 		return { count = 0, text = "", state = "loading" }
 	end
 	local mailboxCount = tonumber(s.mailboxCount) or 0
-	local count = (if s.enabled == true then tonumber(s.readyCount) or 0 else 0) + mailboxCount
+	local count = (if s.enabled == true then tonumber(s.readyCount) or 0 else 0) + mailboxCount + dailyReady(s)
 	if count > 0 then
 		return { count = count, text = t("claim"), state = "ready" }
 	end
@@ -987,7 +1312,7 @@ end
 ---------------------------------------------------------------------------
 -- Banner "Belohnung bereit!" (12.12.2026)
 ---------------------------------------------------------------------------
--- Gross, oben in der Mitte (Band "announce"), fällt mit Feder herein, pulsiert, Regenbogen-Rand. Knopf
+-- Gross, oben in der Mitte (Band "hud", unter den Menüs), fällt mit Feder herein, pulsiert, Regenbogen-Rand. Knopf
 -- "ABHOLEN!" holt alles ab (Playtime.Claim("all")), ein Tipp auf das Banner öffnet die Tafel. Verschwindet nach
 -- BANNER.seconds, beim Abholen oder wenn die Tafel aufgeht.
 local BANNER = {
@@ -1000,6 +1325,28 @@ local BANNER = {
 }
 local banner: { frame: Frame, scale: UIScale, stops: { () -> () }, token: number }? = nil
 local bannerToken = 0
+--- 12.12.2026: Im Kampf kein Banner. Wird dort etwas bereit, merkt es sich die Texte und zeigt das Banner erst,
+--- wenn der Kampf UND der Ergebnis-Bildschirm vorbei sind (plus afterBattleDelay Sekunden).
+local pendingLabels: { string }? = nil
+local bannerLabels: { string }? = nil
+local afterBattleDelay = 1.5
+local afterBattleToken = 0
+
+--- true im Kampf oder solange die Kampf-Ansicht (mit Ergebnis-Bildschirm) offen ist.
+local function battleBusy(): boolean
+	if localPlayer:GetAttribute("InBattle") == true then
+		return true
+	end
+	local module = script.Parent:FindFirstChild("BattleUIController")
+	if module then
+		local ok, busy = pcall(function()
+			local controller = require(module :: ModuleScript)
+			return controller.isInBattleView ~= nil and controller.isInBattleView() == true
+		end)
+		return ok and busy == true
+	end
+	return false
+end
 
 function hideBanner()
 	local b = banner
@@ -1024,8 +1371,9 @@ end
 
 local function showBanner(labels: { string })
 	hideBanner()
+	bannerLabels = labels
 	local ok, err = pcall(function()
-		local root = Kit.screen("announce")
+		local root = Kit.screen("hud")
 		local compact = Kit.isCompact()
 		local size = if compact then BANNER.sizeCompact else BANNER.size
 		local C = Theme.colors
@@ -1172,14 +1520,28 @@ local function applyState(s: any)
 				table.insert(labels, label)
 			end
 		end
-		if #labels > 0 and not PlaytimeController.isOpen() then
-			showBanner(labels)
+		if #labels > 0 and battleBusy() then
+			-- 12.12.2026: im Kampf nur merken (kein Banner, kein Sound), nach dem Kampf zeigen
+			local merged = pendingLabels or {}
+			for _, label in labels do
+				if not table.find(merged, label) then
+					table.insert(merged, label)
+				end
+			end
+			pendingLabels = merged
+		else
+			if #labels > 0 and not PlaytimeController.isOpen() then
+				showBanner(labels)
+			end
+			playSound(sounds.ready)
 		end
-		playSound(sounds.ready)
-	elseif banner ~= nil then
+	elseif banner ~= nil or pendingLabels ~= nil then
 		-- Alles abgeholt (auch über die Tafel): Banner weg
-		local ready = (if s.enabled == true then tonumber(s.readyCount) or 0 else 0) + (tonumber(s.mailboxCount) or 0)
+		local ready = (if s.enabled == true then tonumber(s.readyCount) or 0 else 0)
+			+ (tonumber(s.mailboxCount) or 0)
+			+ dailyReady(s) -- 13.12.2026
 		if ready <= 0 then
+			pendingLabels = nil
 			hideBanner()
 		end
 	end
@@ -1212,7 +1574,14 @@ claimWhat = function(what: any, _tile: Tile?)
 			return
 		end
 		local granted = if type(response.granted) == "table" then response.granted else {}
-		toastAll(granted, "success")
+		-- 13.12.2026: Belohnungs-Fenster (Kit.reward: Strahlen, Icon, Menge, "Super!") statt kleiner Meldungen
+		local shown = false
+		if #granted > 0 and type(Kit.reward) == "function" then
+			shown = pcall(Kit.reward, { title = "BELOHNUNG!", icon = "gift", texts = granted })
+		end
+		if not shown then
+			toastAll(granted, "success")
+		end
 		if response.ok == true and #granted > 0 then
 			playSound(sounds.claim)
 			-- Feld federt kurz (Rückmeldung)
@@ -1221,6 +1590,14 @@ claimWhat = function(what: any, _tile: Tile?)
 				for _, tile in vv.tiles do
 					if what == "all" or tile.minutes == what then
 						Kit.fx.pop(tile.frame, 0.85)
+					end
+				end
+				-- 13.12.2026: Feld der Login-Serie federt
+				if what == "daily" or what == "all" then
+					for _, tile in vv.dailyTiles do
+						if tile.statusKey == "confirm" then
+							Kit.fx.pop(tile.frame, 0.85)
+						end
 					end
 				end
 			end
@@ -1360,11 +1737,38 @@ function PlaytimeController:Start()
 		end
 	end)
 
-	-- Kampf: Tafel zu
+	-- Kampf: Tafel zu. 12.12.2026: ein offenes Banner verschwindet und kommt nach dem Kampf wieder
+	-- (erst wenn auch der Ergebnis-Bildschirm zu ist).
 	localPlayer:GetAttributeChangedSignal("InBattle"):Connect(function()
+		afterBattleToken += 1
 		if localPlayer:GetAttribute("InBattle") == true then
 			PlaytimeController.close()
+			if banner ~= nil then
+				pendingLabels = bannerLabels or pendingLabels or {}
+				hideBanner()
+			end
+			return
 		end
+		local token = afterBattleToken
+		task.spawn(function()
+			while battleBusy() and token == afterBattleToken do
+				task.wait(0.5)
+			end
+			task.wait(afterBattleDelay)
+			if token ~= afterBattleToken or battleBusy() then
+				return
+			end
+			local labels = pendingLabels
+			pendingLabels = nil
+			local s = current
+			local ready = if type(s) == "table"
+				then (if s.enabled == true then tonumber(s.readyCount) or 0 else 0) + (tonumber(s.mailboxCount) or 0)
+				else 0
+			if labels ~= nil and #labels > 0 and ready > 0 and not PlaytimeController.isOpen() then
+				showBanner(labels)
+				playSound(sounds.ready)
+			end
+		end)
 	end)
 
 	task.spawn(function()

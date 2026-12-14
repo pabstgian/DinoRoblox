@@ -5,11 +5,11 @@
 	tools/uiview/neu/screens_kampf.py).
 
 	Aufbau: Kit.panel "KAMPF" im Kit-Band "battle" (eigene Abdunkelung, damit Verstecken für die Suche kein
-	Schliessen auslöst). Links Reiter (Trainer, Rangkampf, Freunde, Boss-Raid). Rechts oben DEIN TEAM: drei
-	grosse Plätze (Kit-Karten), "Beste wählen" und Siegesanimation. Darunter (Handy: daneben) der Inhalt des Reiters:
+	Schliessen auslöst). Links Reiter (Trainer, Rangkampf, Freunde, Boss-Raid). Rechts DEIN TEAM: drei
+	grosse Plätze (Kit-Karten), "Beste wählen" und Siegesanimation. Darüber oder darunter (Handy: daneben) der Inhalt des Reiters:
 	- Rangkampf: DEINE DINOS als Karten-Raster. Tippe einen Team-Platz, dann einen Dino (Server prüft: SetTeam).
 	  Fuss-Knopf GEGNER SUCHEN -> Ladebildschirm (Flow.search) bis zum Kampf oder Abbrechen.
-	- Trainer: Zeitalter-Knöpfe und die 4 Kämpfe (Trainer 1–3, Boss) mit Team-Vorschau und Belohnung. Kämpfen
+	- Trainer: Zeitleiste pro Zeitalter mit vier R15-Porträts (Trainer 1–3, Boss) mit Team-Vorschau und Belohnung. Kämpfen
 	  darf man nur gegen den nächsten (WorldLock.nextFight); Fuss-Knopf "KÄMPFEN: <Name>".
 	- Freunde: Spieler auf dem Server mit "Herausfordern"; offene Herausforderung mit Zeit und ZURÜCKZIEHEN.
 	- Boss-Raid: Infos, Mitspieler im Warteraum, Start-Zeit; RAID BEITRETEN / WARTERAUM VERLASSEN.
@@ -32,6 +32,8 @@ local Kit = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForC
 
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
+local TrainerRig = require(script.Parent:WaitForChild("TrainerRig") :: ModuleScript) :: any
+local Rivals = require(script.Parent:WaitForChild("Rivals") :: ModuleScript) :: any
 local Flow = require(script.Parent:WaitForChild("Flow") :: ModuleScript)
 
 local BattleShared = Util.loadShared("Battle")
@@ -142,7 +144,7 @@ function Lobby.new(_parent: Instance, ctx: any): any
 	})
 	self.panel = panel
 	self.mainButton = panel.buttons[1]
-	local body = panel.body
+	local body = Kit.new("Frame", { Name = "LobbyContent", ZIndex = 5 }, panel.body)
 
 	-- Reiter links
 	local tabItems = {}
@@ -263,12 +265,6 @@ function Lobby.new(_parent: Instance, ctx: any): any
 	-- Inhalt des Reiters
 	local content: Frame = Kit.new("Frame", {
 		Name = "Content",
-		Position = if compact
-			then UDim2.fromOffset(teamWidth + gap + 2, 0)
-			else UDim2.fromOffset(0, headingSize + 4 + cardH + gap),
-		Size = if compact
-			then UDim2.new(1, -teamWidth - gap - 2, 1, -KL.messageHeight)
-			else UDim2.new(1, 0, 1, -(headingSize + 4 + cardH + gap) - KL.messageHeight),
 		ZIndex = 5,
 	}, area)
 	self.content = content
@@ -284,6 +280,37 @@ function Lobby.new(_parent: Instance, ctx: any): any
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 6,
 	}, area)
+
+	-- Feste Grösse der Teamkarten berücksichtigen. Auf schmalen Handys steht das Team
+	-- unter der Route. Bei wenig Höhe bleiben die beiden Bereiche nebeneinander.
+	local fit = Kit.new("UIScale", {}, body)
+	local function layout(size: Vector2)
+		local rect = panel.body.Size
+		local w, h = size.X + rect.X.Offset, size.Y + rect.Y.Offset
+		local stacked = compact and h >= 370 and w < 790
+		local minW = if stacked then 524 elseif compact then 790 else 834
+		local minH = if stacked then 395 elseif compact then 200 else 440
+		local scale = math.min(1, w / minW, h / minH)
+		fit.Scale = scale
+		w, h = math.floor(w / scale), math.floor(h / scale)
+		body.Size = UDim2.fromOffset(w, h)
+		local areaW = w - tabsWidth - gap
+		local trainer = self.state.mode == TRAINER_MODE
+		local beside = compact and not stacked
+		local teamH = headingSize + 4 + cardH + (if stacked then gap + 34 else 0)
+		local left = if beside then teamWidth + gap + 2 else 0
+		local top = if beside then 0 else teamH + gap
+		local available = h - KL.messageHeight
+		team.Position = UDim2.fromOffset(if stacked then (areaW - teamWidth) / 2 else 0,
+			if trainer and not beside then available - teamH else 0)
+		content.Position = UDim2.fromOffset(left, if trainer then 0 else top)
+		content.Size = UDim2.fromOffset(areaW - left, available - top)
+	end
+	self.layout = layout
+	panel.onResize(function(size: Vector2)
+		layout(size)
+		if self.shown then self:render() end
+	end)
 
 	-- Ladebildschirm "Suche Gegner"
 	self.search = Flow.search({
@@ -634,214 +661,197 @@ function Lobby:_renderGrid()
 	end
 end
 
---- Breite der Inhaltsfläche in virtuellen Pixeln (aus der Tafelgrösse, wie Kit.panel sie rechnet).
-function Lobby:_contentWidth(): number
-	local pick = self.pick
-	local size = self.panel.size()
-	local pad = if self.compact then Theme.spacing.s else Theme.spacing.m
-	local gap = pick(KL.gap, KL.gapCompact)
-	local areaW = size.X - 2 * pad - 4 - (pick(KL.tabWidth, KL.tabWidthCompact) + 12) - gap
-	if self.compact then
-		return areaW - (3 * self.cardW + 2 * gap) - gap - 2
-	end
-	return areaW
+-- Der Briefkopf zeigt immer das gewählte Duell. Der Startknopf nennt unabhängig
+-- von der Vorschau den einzigen von WorldLock freigegebenen Gegner.
+local function line(parent: Instance, name: string, value: string, pos: UDim2, size: UDim2, cap: number, color: Color3): TextLabel
+	local label = Kit.text({
+		Name = name, text = value, font = "title", size = cap, color = color,
+		Position = pos, Size = size, TextScaled = true, TextWrapped = false, ZIndex = 12,
+	}, parent)
+	Kit.new("UITextSizeConstraint", { MinTextSize = 8, MaxTextSize = cap }, label)
+	return label
 end
 
---- Trainer: Zeitalter-Knöpfe, 4 Kämpfe.
-function Lobby:_renderTrainer(blocked: boolean)
-	local pick = self.pick
+local function preview(parent: Frame, age: string, step: number, small: boolean)
+	Kit.clear(parent)
+	local fight = WorldLock.fight(age, step) or {}
+	local reward = fight.reward or {}
+	local rewards = Kit.new("Frame", {
+		Name = "Rewards", Size = UDim2.fromScale(.47, .51), Position = UDim2.fromScale(.51, .01),
+		ZIndex = 10, list = { dir = "H", gap = 3, ha = "Right", va = "Center" },
+	}, parent)
+	for index, item in { { "coins", reward.coins, TC.coins }, { "currency", reward.fossils, TC.fossils } } do
+		if (tonumber(item[2]) or 0) > 0 then
+			Kit.icon(item[1], if small then 16 else 22, rewards, { LayoutOrder = index * 2, ZIndex = 12 })
+			local amount = line(rewards, "Amount", Kit.abbreviate(item[2]), UDim2.new(),
+				UDim2.new(0, if small then 43 else 60, 1, 0), if small then 14 else 19, item[3])
+			amount.TextXAlignment = Enum.TextXAlignment.Left
+			amount.LayoutOrder = index * 2 + 1
+		end
+	end
+	local title = line(parent, "Title", fight.name or WorldLock.fightLabel(age, step, false),
+		UDim2.fromScale(.02, .01), UDim2.fromScale(.49, .49), if small then 15 else 20, TC.text)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	local roster = {}
+	for _, member in fight.team or {} do
+		local level = if member.level then " " .. member.level else ""
+		table.insert(roster, Util.dinoName(member.dinoId) .. level)
+	end
+	local summary = if not WorldLock.isAgeOpen(age) then WorldLock.lockedNotice(age)
+		elseif #roster > 0 then table.concat(roster, "   ·   ") else T.trainerTeamUnknown
+	local team = line(parent, "Team", summary, UDim2.fromScale(.02, .5), UDim2.fromScale(.96, .45),
+		if small then 13 else 16, TC.textDim)
+	team.TextXAlignment = Enum.TextXAlignment.Left
+end
+
+function Lobby:_renderTrainer()
 	local content = self.content
+	local age = self:_trainerAge()
+	local order = WorldLock.Eggs.ageOrder
+	local steps = WorldLock.Eggs.BOSS_STEP
+	local done = WorldLock.step(age)
+	local current = if WorldLock.isAgeOpen(age) then WorldLock.nextFight(age) else nil
+	local width, height = content.Size.X.Offset, content.Size.Y.Offset
+	local key = { age, tostring(width), tostring(height) }
+	for _, id in order do
+		table.insert(key, if WorldLock.isAgeOpen(id) then tostring(WorldLock.step(id)) else "-")
+	end
+	-- Nicht bei jeder Team- oder Netzwerkänderung vier R15-Modelle neu klonen.
+	local signature = table.concat(key, "/")
+	if content:GetAttribute("RouteKey") == signature and content:FindFirstChild("Timeline") then return end
+	content:SetAttribute("RouteKey", signature)
 	Kit.clear(content)
 	self.gridCards = {}
 	self.gridKey = ""
-	local age = self:_trainerAge()
-	local chipH = pick(KL.ageChipHeight, KL.ageChipHeightCompact)
-	local ages: Frame = Kit.new("Frame", {
-		Name = "Ages",
-		Size = UDim2.new(1, 0, 0, chipH + 4),
-		ZIndex = 6,
-		list = { dir = "H", gap = pick(8, 4) },
+	local small = width < 560 or height < 230
+	local gap = if small then 7 else 12
+	local chipH = if small then 30 else 39
+	local chipW = math.floor((width + gap) / #order) - gap
+	local ages = Kit.new("Frame", {
+		Name = "Ages", Size = UDim2.new(1, 0, 0, chipH),
+		ZIndex = 6, list = { dir = "H", gap = gap },
 	}, content)
-	local order = WorldLock.Eggs.ageOrder
-	local chipGap = pick(8, 4)
-	local chipW = math.floor((self:_contentWidth() + chipGap) / #order) - chipGap
 	for index, id in order do
 		local open = WorldLock.isAgeOpen(id)
-		local active = id == age
 		Kit.button({
-			name = "Age_" .. id,
-			text = if open then WorldLock.ageName(id) else "🔒 " .. WorldLock.ageName(id),
-			color = if active then "amber" elseif open then "info" else "inactive",
-			size = Vector2.new(chipW, chipH),
-			textSize = pick(16, 12),
-			parent = ages,
-			layoutOrder = index,
+			name = "Age_" .. id, text = WorldLock.ageName(id),
+			icon = if not open then "lock" elseif WorldLock.step(id) >= steps then "check" else nil,
+			color = if id == age then "amber" elseif open then "info" else "inactive",
+			size = Vector2.new(chipW, chipH), textSize = if small then 13 else 19,
+			parent = ages, layoutOrder = index,
 			onClick = function()
-				if not active then
-					self.state.trainerAge = id
-					self:render()
-				end
+				self:setTrainerAge(id)
+				self:render()
 			end,
 		})
 	end
-	local rows: Frame = Kit.new("Frame", {
-		Name = "Rows",
-		Position = UDim2.fromOffset(0, chipH + pick(10, 6)),
-		Size = UDim2.new(1, 0, 1, -(chipH + pick(10, 6))),
-		ZIndex = 6,
-		list = { dir = "V", gap = pick(6, 4) },
-	}, content)
-	if not WorldLock.isAgeOpen(age) then
-		infoText(rows, WorldLock.lockedLong(age), pick(16, 12), 60, 1)
-		return
-	end
-	for step = 1, WorldLock.Eggs.BOSS_STEP do
-		self:_trainerRow(rows, age, step, not blocked)
-	end
-end
 
-function Lobby:_trainerRow(list: Instance, age: string, step: number, canFight: boolean)
-	local pick = self.pick
-	local compact = self.compact
-	local done = WorldLock.step(age) >= step
-	local isNext = WorldLock.nextFight(age) == step
-	local isBoss = step >= WorldLock.Eggs.BOSS_STEP
-	local fight = WorldLock.fight(age, step)
-	local h = pick(KL.trainerRowHeight, KL.trainerRowHeightCompact)
-	local row: Frame = Kit.new("Frame", {
-		Name = "Fight_" .. step,
-		Size = UDim2.new(1, -4, 0, h),
-		LayoutOrder = step,
-		BackgroundColor3 = if isBoss then Color3.fromHex("#5A2328") else TC.field, -- 12.12.2026 Boss dunkelrot statt lila (max. 4 Farben)
-		BackgroundTransparency = 0,
-		ZIndex = 6,
-		corner = Theme.corner.field,
-		stroke = {
-			color = if isNext then TC.accent elseif done then TC.check else TC.outline,
-			thickness = if isNext then Theme.stroke.button else Theme.stroke.field,
-		},
-	}, list)
-	local iconSize = h - pick(12, 8)
-	local icon: Frame = Kit.new("Frame", {
-		Name = "Icon",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 6, 0.5, 0),
-		Size = UDim2.fromOffset(iconSize, iconSize),
-		BackgroundColor3 = TC.white,
-		BackgroundTransparency = 0,
-		ZIndex = 7,
-		corner = Theme.corner.round,
-		stroke = { color = TC.outline, thickness = 2 },
-		gradient = if isBoss then Theme.buttons.deny else Theme.buttons.amber, -- 12.12.2026 vorher robux (lila)
-	}, row)
-	Kit.text({ text = if isBoss then "👑" else tostring(step), font = "title", size = math.floor(iconSize * 0.55), Size = UDim2.fromScale(1, 1), ZIndex = 8 }, icon)
-	local textX = iconSize + 14
-	local buttonW = pick(KL.fightButtonWidth, KL.fightButtonWidthCompact)
-	local label = if type(fight) == "table" and type(fight.name) == "string"
-		then (if isBoss then `{KT.boss} · {fight.name}` else `{string.format(KT.trainerStep, step)} · {fight.name}`)
-		else WorldLock.fightLabel(age, step, true)
-	Kit.text({
-		Name = "Title",
-		text = label,
-		font = "title",
-		size = pick(17, 13),
-		color = if isBoss then TC.accent elseif done or isNext then TC.text else TC.textDim,
-		align = "Left",
-		Position = UDim2.fromOffset(textX, if compact then 0 else 4),
-		Size = UDim2.new(1, -textX - buttonW - 12, if compact then 1 else 0.5, if compact then 0 else -4),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		ZIndex = 7,
-	}, row)
-	if not compact then
-		-- Team-Vorschau (Seltenheitsfarbe) und Belohnung
-		local parts = {}
-		local members = if type(fight) == "table" and type(fight.team) == "table" then fight.team else {}
-		for _, dino in members do
-			local name = Util.dinoName(dino.dinoId)
-			table.insert(parts, if dino.level ~= nil then `{name} {dino.level}` else name)
-		end
-		local reward = if type(fight) == "table" and type(fight.reward) == "table" then fight.reward else nil
-		-- 11.12.2026: Belohnung mit den Bildern aus Config/UiIcons (Münzen, Knochen) statt Emoji
-		local rewardParts = {}
-		if reward ~= nil then
-			if (tonumber(reward.coins) or 0) > 0 then
-				table.insert(rewardParts, { "coins", tonumber(reward.coins) or 0, TC.coins })
-			end
-			if (tonumber(reward.fossils) or 0) > 0 then
-				table.insert(rewardParts, { "currency", tonumber(reward.fossils) or 0, TC.fossils })
-			end
-		end
-		Kit.text({
-			Name = "Team",
-			text = if #parts > 0 then table.concat(parts, " · ") else T.trainerTeamUnknown,
-			size = 13,
-			color = TC.textDim,
-			align = "Left",
-			Position = UDim2.new(0, textX, 0.5, 0),
-			Size = UDim2.new(1, -textX - buttonW - 140, 0.5, -4),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			ZIndex = 7,
-		}, row)
-		local rewardBox: Frame = Kit.new("Frame", {
-			Name = "Reward",
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -buttonW - 16, 0.5, 0),
-			Size = UDim2.new(0, 150, 0.5, -4),
-			BackgroundTransparency = 1,
-			ZIndex = 7,
-		}, row)
-		Kit.new("UIListLayout", {
-			FillDirection = Enum.FillDirection.Horizontal,
-			HorizontalAlignment = Enum.HorizontalAlignment.Right,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Padding = UDim.new(0, 4),
-		}, rewardBox)
-		for index, part in rewardParts do
-			Kit.icon(part[1], 18, rewardBox, { LayoutOrder = index * 2 - 1, ZIndex = 7 })
-			Kit.text({
-				Name = "Value" .. index,
-				text = Kit.abbreviate(part[2]),
-				font = "number",
-				size = 14,
-				color = part[3],
-				align = "Left",
-				Size = UDim2.new(0, 44, 1, 0),
-				LayoutOrder = index * 2,
-				ZIndex = 7,
-			}, rewardBox)
-		end
+	local detailH = if small then 44 else 58
+	local detail = Kit.new("Frame", {
+		Name = "Opponent", BackgroundColor3 = TC.field, corner = Theme.corner.field,
+		stroke = { color = TC.outline, thickness = 2 }, ZIndex = 7,
+		Position = UDim2.new(0, 1, 1, -detailH), Size = UDim2.new(1, -2, 0, detailH),
+	}, content)
+	local trackH = height - chipH - detailH
+	local track = Kit.new("Frame", {
+		Name = "Timeline", Position = UDim2.fromOffset(0, chipH),
+		Size = UDim2.new(1, 0, 0, trackH), ZIndex = 6,
+	}, content)
+	local slot = width / steps
+	local captionH = if small then 19 else 26
+	local diameter = math.floor(math.min(slot * .71, trackH - captionH - (if small then 17 else 27), 122))
+	local mid = math.floor((trackH - captionH) / 2)
+	local selected = current or (if done >= steps then steps else 1)
+	local rings = {}
+	local function selectStep(step: number)
+		for i, ring in rings do ring.Visible = i == step end
+		preview(detail, age, step, small)
 	end
-	if isNext then
-		Kit.button({
-			name = "Fight",
-			text = KT.trainerFight,
-			color = if canFight then "confirm" else "inactive",
-			size = Vector2.new(buttonW, h - pick(12, 6)),
-			textSize = pick(18, 13),
-			anchor = Vector2.new(1, 0.5),
-			position = UDim2.new(1, -6, 0.5, 0),
-			parent = row,
-			zIndex = 8,
-			onClick = function()
-				if canFight and not self.state.busy then
-					self.ctx.onStartTrainer(age, step)
+
+	for step = 1, steps do
+		local fight = WorldLock.fight(age, step) or {}
+		local boss = step == steps
+		local cleared, active = step <= done, step == current
+		local x = (step - .5) / steps
+		local tone = if cleared then "confirm" elseif active then "amber" elseif boss then "deny" else "inactive"
+		if step > 1 then
+			local rail = Kit.new("Frame", {
+				Name = "Rail", AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(x, 0, 0, mid),
+				Size = UDim2.new(1 / steps, 0, 0, if small then 7 else 12), BackgroundColor3 = TC.white,
+				gradient = if done >= step - 1 then Theme.buttons.confirm else Theme.buttons.inactive,
+				stroke = { color = TC.outline, thickness = 2 }, ZIndex = 6,
+			}, track)
+			local arrow = if small then 9 else 14
+			for _, sign in { -1, 1 } do
+				Kit.new("Frame", {
+					Name = "Arrow", AnchorPoint = Vector2.new(.5, .5),
+					Position = UDim2.new(.5, 0, .5, sign * arrow * .25), Rotation = -sign * 45,
+					Size = UDim2.fromOffset(arrow, if small then 3 else 5),
+					BackgroundColor3 = TC.outline, corner = 2, ZIndex = 7,
+				}, rail)
+			end
+		end
+		local hit = Kit.new("TextButton", {
+			Name = "Fight_" .. step, Text = "", AutoButtonColor = false, textStroke = false,
+			Position = UDim2.fromScale((step - 1) / steps, 0), Size = UDim2.fromScale(1 / steps, 1),
+			ZIndex = 8,
+		}, track)
+		local disc = Kit.new("Frame", {
+			Name = "Medal", AnchorPoint = Vector2.new(.5, .5), Position = UDim2.new(.5, 0, 0, mid),
+			Size = UDim2.fromOffset(diameter, diameter), corner = Theme.corner.round, ZIndex = 9,
+			BackgroundColor3 = TC.white, gradient = Theme.buttons[tone],
+			stroke = { color = TC.outline, thickness = 3 },
+		}, hit)
+		rings[step] = Kit.new("Frame", {
+			Name = "Selected", Position = UDim2.fromOffset(-4, -4), Size = UDim2.new(1, 8, 1, 8),
+			stroke = { color = TC.accent, thickness = if small then 2 else 3 },
+			corner = Theme.corner.round, ZIndex = 10,
+		}, disc)
+		local inset = if small then 4 else 7
+		local portrait = Kit.new("Frame", {
+			Name = "Portrait", Position = UDim2.fromOffset(inset, inset),
+			Size = UDim2.new(1, -2 * inset, 1, -2 * inset), corner = Theme.corner.round,
+			BackgroundColor3 = TC.field, stroke = { color = TC.outline, thickness = 2 }, ZIndex = 10,
+		}, disc)
+		local name = fight.name or WorldLock.fightLabel(age, step, false)
+		local short = name:match("%S+$") or name
+		local initial = line(portrait, "Initial", short:sub(1, 1), UDim2.new(), UDim2.fromScale(1, 1), 22, TC.text)
+		if fight.id and Rivals[fight.id] then
+			TrainerRig.portrait(portrait, fight.id)
+			local viewport = portrait:FindFirstChildWhichIsA("ViewportFrame")
+			if viewport then
+				local function loaded()
+					if viewport.CurrentCamera then
+						initial.Visible = false
+						viewport.ImageTransparency = if cleared or active then 0 else .12
+					end
 				end
-			end,
-		})
-	else
-		Kit.text({
-			Name = "State",
-			text = if done then "✔ " .. T.trainerDone else "🔒 " .. T.trainerLocked,
-			font = "title",
-			size = pick(15, 12),
-			color = if done then TC.check else TC.textDim,
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -6, 0.5, 0),
-			Size = UDim2.new(0, buttonW, 1, 0),
-			ZIndex = 7,
-		}, row)
+				viewport:GetPropertyChangedSignal("CurrentCamera"):Connect(loaded)
+				loaded()
+			end
+		end
+		local badgeSize = if small then 19 else 28
+		local function badge(side: number, palette: string, w: number)
+			return Kit.new("Frame", {
+				Name = "Badge", AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(side, .83),
+				Size = UDim2.fromOffset(w, badgeSize), BackgroundColor3 = TC.white,
+				gradient = Theme.buttons[palette], corner = Theme.corner.round,
+				stroke = { color = TC.outline, thickness = 2 }, ZIndex = 12,
+			}, disc)
+		end
+		local number = badge(if boss then .26 else .12, if boss then "deny" else tone,
+			if boss then badgeSize * 2 else badgeSize)
+		line(number, "Step", if boss then "BOSS" else tostring(step), UDim2.new(), UDim2.fromScale(1, 1),
+			if small then 12 else 17, TC.text)
+		local status = badge(.88, tone, badgeSize)
+		Kit.icon(if cleared then "check" elseif active then "battle" else "lock", badgeSize - 4, status,
+			{ Position = UDim2.fromOffset(2, 2), ZIndex = 13 })
+		line(hit, "Name", short, UDim2.new(0, 2, 0, mid + diameter / 2 + (if small then 4 else 8)),
+			UDim2.new(1, -4, 0, captionH), if small then 15 else 22,
+			if active then TC.accent elseif cleared then TC.check else TC.text)
+		hit.Activated:Connect(function() selectStep(step) end)
 	end
+	selectStep(selected)
 end
 
 --- Freunde: Spieler auf dem Server.
@@ -997,14 +1007,13 @@ function Lobby:_renderMain(mode: string, waitingElsewhere: boolean, searchingThi
 	local text, color, enabled = KT.searchButton, "confirm", true
 	self.mainAction = nil :: any
 	if mode == TRAINER_MODE then
-		-- 12.12.2026 (Wunsch des Nutzers): kein zweiter "Kämpfen"-Knopf unten, die Kampf-Karte rechts hat ihn schon
-		visible = false
+		-- Die Route zeigt Vorschauen. Nur der Fussknopf startet den nächsten Kampf.
 		local age = self:_trainerAge()
 		local step = if WorldLock.isAgeOpen(age) then WorldLock.nextFight(age) else nil
 		if step ~= nil then
 			local fight = WorldLock.fight(age, step)
 			local name = if type(fight) == "table" and type(fight.name) == "string" then fight.name else WorldLock.fightLabel(age, step, false)
-			text = string.format(KT.trainerFooter, name)
+			text = string.format(KT.trainerFooter, name:match("%S+$") or name)
 			enabled = state.teamOk and not waitingElsewhere
 			self.mainAction = function()
 				self.ctx.onStartTrainer(age, step)
@@ -1050,7 +1059,7 @@ function Lobby:_renderMain(mode: string, waitingElsewhere: boolean, searchingThi
 	button.button.Visible = visible
 	button.setText(text)
 	local width = math.clamp((utf8.len(text) or #text) * KL.footerCharWidth + 56, KL.footerButtonWidth, KL.footerButtonMaxWidth)
-	button.button.Size = UDim2.fromOffset(width, Theme.sizes.buttonHeight)
+	button.button.Size = UDim2.fromOffset(math.min(width, self.panel.size().X - 16), Theme.sizes.buttonHeight)
 	button.setColor(color)
 	button.setEnabled(enabled and not state.busy)
 end
@@ -1069,6 +1078,7 @@ function Lobby:render()
 	local state = self.state
 	local mode = state.mode
 	self.timerLabels = {}
+	self.layout(self.panel.size())
 	self.tabs.select(mode)
 
 	local searchingThis = state.searching and (state.searchMode == nil or state.searchMode == mode)
@@ -1094,7 +1104,7 @@ function Lobby:render()
 	self.autoButton.setEnabled(not state.busy)
 
 	if mode == TRAINER_MODE then
-		self:_renderTrainer(state.searching or (state.raid ~= nil and state.raid.joined) or state.outgoingInvite ~= nil)
+		self:_renderTrainer()
 		local age = self:_trainerAge()
 		self.panel.setInfo(if WorldLock.isAgeOpen(age) then string.format(KT.trainerProgress, WorldLock.step(age)) else "")
 	elseif mode == "Ranked1v1" then

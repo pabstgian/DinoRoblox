@@ -280,6 +280,26 @@ local function lockedValues(player: Player?, egg: any): { [string]: any }
 	}
 end
 
+--- 13.12.2026 (Wunsch des Nutzers): Eier eines Zeitalters öffnet man nur, wenn man in diesem Zeitalter ist
+--- (Spieler-Attribut "Age", setzt MapService/Travel). Ohne Attribut (Karte läuft nicht): keine Sperre.
+--- 13.12.2026 (später): Eier früherer Zeitalter gehen auch ("im nächsten Zeitalter die Eier vom letzten auch
+--- öffnen können, die vom nächsten nicht"). Gesperrt sind nur Eier eines späteren Zeitalters.
+local function inEggAge(player: Player, egg: any): boolean
+	local current = player:GetAttribute("Age")
+	if type(current) ~= "string" then
+		return true
+	end
+	if current == egg.age then
+		return true
+	end
+	local currentIndex = Eggs.ageIndex(current)
+	local eggIndex = Eggs.ageIndex(egg.age)
+	if currentIndex == nil or eggIndex == nil then
+		return true
+	end
+	return eggIndex <= currentIndex
+end
+
 local function markDrawActivity(player: Player)
 	local state = states[player]
 	if state then
@@ -1037,10 +1057,11 @@ local function markNewSpecies(player: Player, cards: { Card })
 	end
 end
 
-local function toSpecs(cards: { Card }): { { [string]: any } }
+local function toSpecs(cards: { Card }, eggId: string?): { { [string]: any } }
 	local specs = {}
 	for index, card in cards do
-		specs[index] = { dinoId = card.dinoId, variant = card.variant }
+		-- 13.12.2026: Herkunfts-Ei merken (Stärke, Shared.Data.getDinoStatFactor)
+		specs[index] = { dinoId = card.dinoId, variant = card.variant, egg = eggId }
 	end
 	return specs
 end
@@ -1193,6 +1214,9 @@ local function performEggOpen(
 	if not isGift and not DrawService.isEggUnlocked(player, egg.id) then
 		return false, "eggLocked", lockedValues(player, egg)
 	end
+	if not isGift and not inEggAge(player, egg) then
+		return false, "wrongAge", { egg = egg.displayName, age = egg.age }
+	end
 	markDrawActivity(player)
 
 	-- Darf warten:
@@ -1268,7 +1292,7 @@ local function performEggOpen(
 	markNewSpecies(player, cards)
 
 	-- Währung weg + Dinos dazu in EINEM Schritt (alles oder nichts)
-	local request: { [string]: any } = { add = toSpecs(cards) }
+	local request: { [string]: any } = { add = toSpecs(cards, egg.id) }
 	if price > 0 then
 		if payCoins then
 			request.spendCoins = price
@@ -1469,6 +1493,11 @@ local function autoLoop(player: Player, token: number)
 				stopAuto(player, "autoStoppedLocked", values)
 				notify(player, "eggLocked", values)
 				return
+			elseif code == "wrongAge" then
+				-- 13.12.2026: in ein anderes Zeitalter gereist
+				stopAuto(player, "autoStoppedError")
+				notify(player, "wrongAge", values)
+				return
 			elseif code == "stopped" or code == "left" then
 				return
 			elseif code ~= "tooFast" then
@@ -1508,6 +1537,11 @@ local function startAuto(player: Player, requestedEgg: any)
 	end
 	if not DrawService.isEggUnlocked(player, egg.id) then
 		notify(player, "eggLocked", lockedValues(player, egg))
+		sendAutoState(player, nil)
+		return
+	end
+	if not inEggAge(player, egg) then
+		notify(player, "wrongAge", { egg = egg.displayName, age = egg.age })
 		sendAutoState(player, nil)
 		return
 	end

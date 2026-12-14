@@ -21,6 +21,8 @@
 	  Listen       Kit.grid(opts) Raster mit Kartenwiederverwendung, Kit.scrollList(opts)
 	  Widgets      Kit.slot, Kit.tabs (auch vertical = true), Kit.progress, Kit.currency, Kit.search,
 	               Kit.confirm ("Bist du sicher?")
+	Belohnung    Kit.reward(opts) Belohnungs-Fenster mit Strahlen, Icon, Menge, "Super!" (13.12.2026),
+	               Kit.rewardItem(text) Server-Text -> { icon, amount, label }
 	DisplayOrder: Kit.screen("hud" | "menus" | "dialogs") nach Theme.displayOrder (Bänder 10–19).
 ]]
 
@@ -31,6 +33,7 @@ local Panel = require(script.Panel)
 local Card = require(script.Card)
 local Grid = require(script.Grid)
 local Widgets = require(script.Widgets)
+local Reward = require(script.Reward)
 
 local Kit = {}
 
@@ -77,5 +80,9 @@ Kit.progress = Widgets.progress
 Kit.currency = Widgets.currency
 Kit.search = Widgets.search
 Kit.confirm = Widgets.confirm
+
+-- Belohnung (13.12.2026)
+Kit.reward = Reward.show
+Kit.rewardItem = Reward.item
 
 return Kit

@@ -176,6 +176,10 @@ local function buildDino(profile: Profile, spec: any, now: number): (DinoInstanc
 	if spec.fossilized ~= nil and type(spec.fossilized) ~= "boolean" then
 		return nil, "invalidArgument"
 	end
+	-- 13.12.2026: Herkunfts-Ei (z. B. "Trias_4"), optional
+	if spec.egg ~= nil and not Util.isIdString(spec.egg, Config.MaxIdLength) then
+		return nil, "invalidArgument"
+	end
 	local isHybrid = spec.isHybrid == true
 	if dinoIdValidator and not dinoIdValidator(dinoId, isHybrid) then
 		return nil, "unknownDinoId"
@@ -210,6 +214,7 @@ local function buildDino(profile: Profile, spec: any, now: number): (DinoInstanc
 		fossilized = spec.fossilized == true,
 		isHybrid = isHybrid,
 		obtainedAt = now,
+		egg = spec.egg,
 	}
 	return dino, nil
 end
@@ -1667,6 +1672,7 @@ function ProfileOps.exportTradeDinos(profile: Profile, tradeId: string): { any }
 				fossilized = dino.fossilized,
 				isHybrid = dino.isHybrid,
 				obtainedAt = dino.obtainedAt,
+				egg = dino.egg,
 			})
 		end
 	end
@@ -1725,6 +1731,7 @@ function ProfileOps.applyTrade(profile: Profile, tradeId: string, incoming: { an
 				fossilized = source.fossilized == true,
 				isHybrid = source.isHybrid == true,
 				obtainedAt = now,
+				egg = if Util.isIdString(source.egg, Config.MaxIdLength) then source.egg else nil, -- 13.12.2026
 				-- Sicherheit C2 08.12.2026: Herkunft "Handel". Getauschte Dinos zählen nicht für "Seltenster Dino"
 				-- und "Höchstes Dino-Level" (LeaderboardService/Scores.ownedBest): sonst reicht eine Gruppe einen
 				-- Secret-Dino herum und füllt die Wochen-Liste (Gleichstand = alle Wochen-Champion).

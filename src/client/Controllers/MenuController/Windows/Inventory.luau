@@ -36,7 +36,7 @@ local Dialog = require(Screens.Dialog)
 -- Offene Werte (Standard, leicht änderbar)
 local SETTINGS = {
 	--- Wunschgrösse der Tafel (virtuelle Pixel; Panel.fit verkleinert auf kleinen Bildschirmen).
-	panelSize = Vector2.new(1000, 640),
+	panelSize = Vector2.new(780, 500), -- 13.12.2026: gleich gross wie der Shop (Wunsch des Nutzers); vorher 1000 × 640
 	--- Wunschbreite einer Karte (PC / Handy). Das Raster rundet auf ganze Spalten und füllt die Breite.
 	cardWidth = 172,
 	cardWidthCompact = 100,
@@ -93,13 +93,19 @@ end)
 --- Kampfwert eines Dinos (Sortierung "Beste"), je uid + Level zwischengespeichert.
 local ratingCache: { [string]: number } = {}
 local function ratingOf(d): number
-	local key = `{d.uid}|{d.level}|{d.variant}|{d.fossilized}`
+	local key = `{d.uid}|{d.level}|{d.variant}|{d.fossilized}|{d.egg}`
 	local cached = ratingCache[key]
 	if cached then
 		return cached
 	end
 	local ok, value = pcall(GameData.getCombatRating, d.dinoId, d.level, d.variant, d.fossilized == true)
 	local rating = if ok and type(value) == "number" then value else 0
+	-- 12.12.2026: Ei- und Zeitalter-Bonus (Eggs.statBonusOf) mitrechnen: Faktor^(1/3) auf 3 Werte = Faktor³
+	-- 13.12.2026: mit Herkunfts-Ei (GameData.getDinoStatFactor)
+	local okFactor, factor = pcall(GameData.getDinoStatFactor or GameData.getStageStatFactor, d.dinoId, d.egg)
+	if okFactor and type(factor) == "number" and factor > 0 then
+		rating *= factor ^ 3
+	end
 	ratingCache[key] = rating
 	return rating
 end
@@ -305,7 +311,7 @@ return function(ctx)
 	local sortCandy, filterCandy
 	local barH = if compact then Theme.sizes.searchHeightCompact else Theme.sizes.searchHeight
 	local lip = Theme.candy.lipHeight
-	local gapS = Theme.spacing.s
+	local gapS = Theme.spacing.m + 2
 
 	local function onSearch(text: string)
 		search = text
@@ -329,19 +335,17 @@ return function(ctx)
 
 	local togglePopover -- unten
 	if compact then
-		-- Handy: Leiste in der Kopfleiste (zwischen Titel und "99/100"), nur Icons
+		-- Eigene Zeile auch im Querformat: Platz für lange Titel und Inventarstand.
 		local bar: Frame = NewKit.new("Frame", {
 			Name = "Toolbar",
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 196, 0.5, 0),
-			Size = UDim2.new(1, -196 - 168, 0, SETTINGS.iconButton),
+			Size = UDim2.new(1, 0, 0, SETTINGS.iconButton),
 			ZIndex = 7,
-		}, panel.header)
+		}, body)
 		local w = SETTINGS.iconButton
 		NewKit.search({
 			parent = bar,
 			height = barH,
-			size = UDim2.new(1, -2 * (w + 6), 0, barH),
+			size = UDim2.new(1, -2 * (w + gapS), 0, barH),
 			position = UDim2.new(0, 0, 0.5, -barH / 2),
 			placeholder = "Suchen ...",
 			onChanged = onSearch,
@@ -353,7 +357,7 @@ return function(ctx)
 			color = "info",
 			size = Vector2.new(w, w),
 			anchor = Vector2.new(1, 0.5),
-			position = UDim2.new(1, -(w + 6), 0.5, 0),
+			position = UDim2.new(1, -(w + gapS), 0.5, 0),
 			onClick = cycleSort,
 		})
 		filterCandy = NewKit.button({
@@ -407,7 +411,7 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	-- Raster
 	---------------------------------------------------------------------------
-	local fieldTop = if compact then 0 else barH + gapS
+	local fieldTop = (if compact then SETTINGS.iconButton else barH + lip) + gapS
 	local field: Frame = NewKit.new("Frame", {
 		Name = "Field",
 		Position = UDim2.fromOffset(0, fieldTop),
@@ -421,8 +425,11 @@ return function(ctx)
 		parent = field,
 		position = UDim2.fromOffset(2, 2),
 		size = UDim2.new(1, -4, 1, -4),
-		targetWidth = if compact then SETTINGS.cardWidthCompact else SETTINGS.cardWidth,
-		pad = gapS + 2,
+		targetWidth = function()
+			return if panel.compact() then SETTINGS.cardWidthCompact else SETTINGS.cardWidth
+		end,
+		gap = 20,
+		pad = 14,
 		emptyText = "Keine Dinos gefunden.",
 		makeCell = function(parent)
 			return DinoCards.cell({
@@ -444,13 +451,7 @@ return function(ctx)
 	-- Filter-Fenster
 	---------------------------------------------------------------------------
 	local chipSize = if compact then SETTINGS.chipCompact else SETTINGS.chip
-	local popW = 24 + 4 * chipSize.X + 3 * 6
-	local popTop = if compact
-		then Theme.sizes.headerHeightCompact + 4
-		else Theme.sizes.headerHeight + Theme.spacing.m + barH + 6
-	-- endet über den Fuss-Knöpfen (die liegen über der Tafel)
-	local popH =
-		math.min(340, panel.size().Y - popTop - 12 - Theme.sizes.buttonHeight * (1 - Theme.sizes.footerOverhang))
+	local popW = 36 + 4 * chipSize.X + 3 * 12
 	local catcher: TextButton = NewKit.new("TextButton", {
 		Name = "PopoverCatcher",
 		Text = "",
@@ -462,8 +463,6 @@ return function(ctx)
 	local popover: ScrollingFrame = NewKit.new("ScrollingFrame", {
 		Name = "FilterPopover",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -14, 0, popTop),
-		Size = UDim2.fromOffset(popW, popH),
 		BackgroundColor3 = Theme.colors.panelBottom,
 		BackgroundTransparency = 0,
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -473,9 +472,26 @@ return function(ctx)
 		Visible = false,
 		corner = Theme.corner.field,
 		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
-		list = { dir = "V", gap = 6 },
+		list = { dir = "V", gap = 10 },
 		pad = { l = 12, r = 12, t = 10, b = 12 },
 	}, panel.shell)
+	-- Schmale Fenster: Chips umbrechen lassen und die Fussleiste als Gruppe skalieren.
+	local footer = panel.footer
+	local fit = Instance.new("UIScale")
+	fit.Parent = footer
+	local wanted = widths.slots + widths.best + widths.sell + 2 * Theme.spacing.m + 12
+	footer.Size = UDim2.fromOffset(wanted, Theme.sizes.buttonHeight)
+	local function fitControls(size: Vector2)
+		-- Unter dem ersten Knopf ragt zusätzlich die Preismarke heraus.
+		panel.holder.Position = UDim2.new(.5, 0, .5, -14)
+		fit.Scale = math.clamp((size.X - 24) / wanted, .1, 1)
+		local top = (if panel.compact() then Theme.sizes.headerHeightCompact else Theme.sizes.headerHeight) + Theme.spacing.m + fieldTop
+		local free = size.Y - top - Theme.sizes.buttonHeight * (1 - Theme.sizes.footerOverhang) - 16
+		popover.Position = UDim2.new(1, -14, 0, top)
+		popover.Size = UDim2.fromOffset(math.min(popW, size.X - 28), math.max(42, math.min(340, free)))
+	end
+	fitControls(panel.size())
+	panel.onResize(fitControls)
 	local chips: { any } = {}
 
 	local function section(text: string, order: number)
@@ -498,7 +514,7 @@ return function(ctx)
 			AutomaticSize = Enum.AutomaticSize.Y,
 			LayoutOrder = order,
 			ZIndex = 21,
-			grid = { cell = chipSize, gap = 6 },
+			grid = { cell = chipSize, gap = 12 },
 		}, popover)
 	end
 	-- 12.12.2026: Marken zeigen die Anzahl passender Dinos ("Gold 3"), damit man sieht, was es gibt.
@@ -535,6 +551,11 @@ return function(ctx)
 				grid.scrollToTop()
 			end,
 		})
+		local caption = candy.label
+		caption.AutomaticSize = Enum.AutomaticSize.None
+		caption.Size = UDim2.new(1, -2, 1, -4)
+		caption.TextScaled = true
+		NewKit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.small + 1 }, caption)
 		table.insert(chips, function()
 			candy.setColor(if get() then colorOn else OFF)
 			candy.setText(label())
@@ -819,7 +840,7 @@ return function(ctx)
 		corner = Theme.corner.field,
 		stroke = { color = Theme.colors.check, thickness = 3 },
 	}, body)
-	local widthsBar = if compact then { all = 84, cancel = 112, go = 170 } else { all = 110, cancel = 150, go = 230 }
+	local widthsBar = if compact then { all = 84, cancel = 108, go = 174 } else { all = 94, cancel = 128, go = 205 }
 	local buttonH = selBarH - 14
 	local infoLabel2: TextLabel = NewKit.text({
 		Name = "Info",
@@ -828,7 +849,7 @@ return function(ctx)
 		size = if compact then Theme.textSize.body else Theme.textSize.large - 2,
 		align = "Left",
 		Position = UDim2.new(0, 12, 0, if compact then 4 else 6),
-		Size = UDim2.new(1, -(widthsBar.all + widthsBar.cancel + widthsBar.go + 40), 0, if compact then 24 else 28),
+		Size = UDim2.new(1, -(widthsBar.all + widthsBar.cancel + widthsBar.go + 54), 0, if compact then 24 else 28),
 		TextScaled = true,
 		ZIndex = 9,
 	}, selectBar)
@@ -841,7 +862,7 @@ return function(ctx)
 		color = Theme.colors.textDim,
 		align = "Left",
 		Position = UDim2.new(0, 12, 1, if compact then -20 else -24),
-		Size = UDim2.new(1, -(widthsBar.all + widthsBar.cancel + widthsBar.go + 40), 0, 18),
+		Size = UDim2.new(1, -(widthsBar.all + widthsBar.cancel + widthsBar.go + 54), 0, 18),
 		TextScaled = true,
 		ZIndex = 9,
 	}, selectBar)
@@ -874,7 +895,7 @@ return function(ctx)
 		size = Vector2.new(widthsBar.cancel, buttonH),
 		textSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
 		anchor = Vector2.new(1, 0.5),
-		position = UDim2.new(1, -(16 + widthsBar.go), 0.5, 0),
+		position = UDim2.new(1, -(22 + widthsBar.go), 0.5, 0),
 		zIndex = 9,
 		onClick = function()
 			setMode(nil)
@@ -889,7 +910,7 @@ return function(ctx)
 		size = Vector2.new(widthsBar.all, buttonH),
 		textSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
 		anchor = Vector2.new(1, 0.5),
-		position = UDim2.new(1, -(24 + widthsBar.go + widthsBar.cancel), 0.5, 0),
+		position = UDim2.new(1, -(36 + widthsBar.go + widthsBar.cancel), 0.5, 0),
 		zIndex = 9,
 		onClick = function()
 			-- alle sichtbaren wählen; sind schon alle gewählt: keine

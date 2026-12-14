@@ -1914,6 +1914,39 @@ local activeToasts: { CanvasGroup } = {}
 local lastToastText = ""
 local lastToastAt = 0
 
+--- 13.12.2026: Meldungen im Stil des neuen Kit (UIStyle/Theme, Palette Urwald & Bernstein, 4 Farben): Verlauf in der
+--- Farbe der Art, dunkle Kontur, Glanzstreifen, Icon links, weisse Schrift mit Kontur. Ohne UIStyle: alter Stil.
+local styleTheme: any = nil
+local styleButton: any = nil
+local function toastStyle(kind: string?): any
+	if styleTheme == nil then
+		local ok, theme, button = pcall(function()
+			local folder = script.Parent.Parent:WaitForChild("UIStyle", 2)
+			return require(folder:WaitForChild("Theme") :: ModuleScript),
+				require(folder:WaitForChild("Kit"):WaitForChild("Button") :: ModuleScript)
+		end)
+		styleTheme = if ok and type(theme) == "table" then theme else false
+		styleButton = if ok and type(button) == "table" then button else false
+	end
+	if styleTheme == false then
+		return nil
+	end
+	local T = styleTheme
+	local pairOf, icon
+	if kind == "success" then
+		pairOf, icon = T.families.green, "check"
+	elseif kind == "champion" then
+		pairOf, icon = T.families.amber, "trophy"
+	elseif kind == "warning" then
+		pairOf, icon = T.families.amber, "warning"
+	elseif kind == "error" or kind == "danger" then
+		pairOf, icon = T.buttons.deny, "warning"
+	else
+		pairOf, icon = T.families.blue, "info"
+	end
+	return { top = pairOf.top, bottom = pairOf.bottom, icon = icon, outline = T.colors.outline, font = T.fonts.title }
+end
+
 --- Kurze Meldung oben in der Mitte. kind: "info" (Standard), "success", "error", "warning".
 function Kit.toast(text: string, kind: string?, seconds: number?)
 	if text == "" then
@@ -1944,6 +1977,77 @@ function Kit.toast(text: string, kind: string?, seconds: number?)
 		if oldest then
 			oldest:Destroy()
 		end
+	end
+
+	local style = toastStyle(kind)
+	if style then
+		local toast: CanvasGroup = Kit.new("CanvasGroup", {
+			Name = "Toast",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			GroupTransparency = 1,
+			pad = 3, -- Platz für die Kontur (CanvasGroup schneidet ab)
+		}, container)
+		local body: Frame = Kit.new("Frame", {
+			Name = "Body",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0,
+			corner = 8,
+			stroke = { color = style.outline, thickness = 3 },
+		}, toast)
+		local gradient = Instance.new("UIGradient")
+		gradient.Rotation = 90
+		gradient.Color = ColorSequence.new(style.top, style.bottom)
+		gradient.Parent = body
+		Kit.new("Frame", {
+			Name = "Gloss",
+			Position = UDim2.fromOffset(6, 4),
+			Size = UDim2.new(1, -12, 0, 8),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0.72,
+			corner = 4,
+		}, body)
+		if styleButton then
+			pcall(styleButton.icon, style.icon, 30, body, {
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 10, 0.5, 0),
+				ZIndex = 3,
+			})
+		end
+		Kit.new("TextLabel", {
+			Name = "Text",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Text = text,
+			TextWrapped = true,
+			TextSize = Theme.textSize.body + 1,
+			Font = style.font,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 3,
+			textStroke = { color = style.outline },
+			pad = { l = 46, r = 16, t = 10, b = 10 },
+		}, body)
+		table.insert(activeToasts, toast)
+		TweenService:Create(toast, TweenInfo.new(Theme.anim.normal), { GroupTransparency = 0 }):Play()
+		Kit.popIn(toast, 0.75, Theme.anim.normal + 0.05)
+		task.delay(seconds or Kit.Settings.toastSeconds, function()
+			if toast.Parent == nil then
+				return
+			end
+			local tween = TweenService:Create(toast, TweenInfo.new(Theme.anim.slow), { GroupTransparency = 1 })
+			tween.Completed:Connect(function()
+				local index = table.find(activeToasts, toast)
+				if index then
+					table.remove(activeToasts, index)
+				end
+				toast:Destroy()
+			end)
+			tween:Play()
+		end)
+		return
 	end
 
 	local color = Theme.kindColor(kind)

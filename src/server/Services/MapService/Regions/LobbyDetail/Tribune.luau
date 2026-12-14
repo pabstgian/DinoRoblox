@@ -136,7 +136,9 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 		local a1 = a0 + 2 * theta / n
 		local rIn = math.min((cz + hd) / math.cos(a0), (cz + hd) / math.cos(a1)) - 0.6
 		if rIn < rFirst then
-			arcPiece("Forecourt", a0, a1, rIn, rFirst + 0.2, floorY, 0.15, deckCol, Kit.solid(mat.stone, { shadow = false }))
+			-- 14.12.2026 (Wunsch des Nutzers: blaue Zacken am Übergang zum Platz): Vorplatz im Pflaster des Platzes und
+			-- nur knapp darüber, so fallen die geraden Kanten der Bogen-Stücke nicht mehr auf
+			arcPiece("Forecourt", a0, a1, rIn, rFirst + 0.2, floorY, 0.04, col.plaza, Kit.solid(mat.plaza, { shadow = false }))
 		end
 	end
 

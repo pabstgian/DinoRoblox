@@ -321,7 +321,9 @@ function Companions.getPetIncome(rarityId: string?, variantId: string?, level: n
 	local variants = if type(cfg.variantMultiplier) == "table" then cfg.variantMultiplier else {}
 	local variant = math.max(finiteNumber(if variantId then variants[variantId] else nil, 1), 0)
 	local hybrid = if isHybrid == true then math.max(finiteNumber(cfg.hybridMultiplier, 1), 0) else 1
-	local value = base * levelFactor * variant * hybrid
+	-- 13.12.2026: allgemeiner Faktor (Economy.coins.petIncome.incomeMultiplier, 5)
+	local multiplier = math.max(finiteNumber(cfg.incomeMultiplier, 1), 0)
+	local value = base * levelFactor * variant * hybrid * multiplier
 	return math.max(finiteNumber(value, 0), 0)
 end
 

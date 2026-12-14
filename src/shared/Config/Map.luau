@@ -674,15 +674,16 @@ Map.ring = {
 	barrier = { transparency = 0.45, extra = 2.3 },
 }
 
---- Park-Portal: kleineres, hochkant stehendes Oval (Breite, Höhe) mit Strudel-Fläche. Lobby ÷ 1,5 (10.12.2026).
+--- Park-Portal: seit 14.12.2026 rund (Durchmesser width = height) mit runder Strudel-Scheibe (plane[1] =
+--- Durchmesser), Stil je Zeitalter (LobbyDetail/Portals.parkPortal). Vorher hochkant stehendes Oval 12 × 19.
 Map.parkRing = {
-	width = 12,
-	height = 19,
-	thickness = 2.3,
-	depth = 2.7,
-	segments = 14,
+	width = 14,
+	height = 14,
+	thickness = 2.2,
+	depth = 2.6,
+	segments = 24,
 	base = 1,
-	plane = { 6.7, 12 },
+	plane = { 9.4, 9.4 },
 	swirlCount = 3,
 	swirlSize = 0.8,
 }
@@ -806,7 +807,7 @@ Map.regionOrder = { "Backdrop", "Lobby", "Fuser", "Arena" }
 --- Freie Bereiche in WELT-Koordinaten (min, max): Die Map darf sie nie berühren (auch nicht als Vorschau).
 --- Der alte Kampf-Ort bleibt frei, bis die Kämpfe in die Arena umziehen (Map.arena.useForBattles).
 Map.keepOut = {
-	{ name = "Park", min = { 5850, -100, -150 }, max = { 7150, 300, 1550 } },
+	{ name = "Park", min = { 5700, -100, -300 }, max = { 9500, 400, 2150 } },
 	{ name = "Kampf-Arena (alt)", min = { -400, 600, 8500 }, max = { 400, 1300, 9500 } },
 }
 

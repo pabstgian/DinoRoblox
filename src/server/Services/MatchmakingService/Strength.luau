@@ -32,6 +32,7 @@ export type DinoLike = {
 	level: number?,
 	variant: string?,
 	fossilized: boolean?,
+	egg: string?, -- 13.12.2026: Herkunfts-Ei (GameData.getDinoStatFactor)
 }
 
 local function isFiniteNumber(value: any): boolean
@@ -84,7 +85,7 @@ function Strength.hybridFactor(dinoId: string): number
 end
 
 --- Stärke eines Dinos auf Level 1 (alles ausser dem Level-Faktor). nil = unbekannte Dino-ID.
-function Strength.baseOf(dinoId: string, variant: string?, fossilized: boolean?): number?
+function Strength.baseOf(dinoId: string, variant: string?, fossilized: boolean?, egg: string?): number?
 	if type(dinoId) ~= "string" then
 		return nil
 	end
@@ -96,7 +97,10 @@ function Strength.baseOf(dinoId: string, variant: string?, fossilized: boolean?)
 	local variantId = if type(variant) == "string" then variant else "None"
 	local isHybrid = kind == "Hybrid"
 	-- mega fast-paced 08.12.2026: Etappen-Bonus (Werte-Faktor wie im Kampf, Leveling.getStats)
-	local stageFactor = if type(GameData.getStageStatFactor) == "function" then GameData.getStageStatFactor(dinoId) else 1
+	local stageFactor = if type(GameData.getDinoStatFactor) == "function"
+		then GameData.getDinoStatFactor(dinoId, egg)
+		elseif type(GameData.getStageStatFactor) == "function" then GameData.getStageStatFactor(dinoId)
+		else 1
 	return Balance.strengthValue(rarity, 1, isHybrid, variantId, if isHybrid then Strength.hybridFactor(dinoId) else nil)
 		* Strength.fossilFactor(fossilized)
 		* stageFactor
@@ -108,7 +112,7 @@ function Strength.ofDino(dino: DinoLike): number
 	if type(dino) ~= "table" then
 		return 0
 	end
-	local base = Strength.baseOf(dino.dinoId, dino.variant, dino.fossilized)
+	local base = Strength.baseOf(dino.dinoId, dino.variant, dino.fossilized, dino.egg)
 	if base == nil then
 		return 0
 	end
@@ -138,6 +142,7 @@ function Strength.teamDinos(profile: any): { DinoLike }
 				level = dino.level,
 				variant = dino.variant,
 				fossilized = dino.fossilized == true,
+				egg = dino.egg,
 			})
 		end
 	end

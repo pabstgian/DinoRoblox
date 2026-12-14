@@ -134,6 +134,37 @@ Battle.modeAliases = {
 	Trainers = "Trainer",
 } :: { [string]: string }
 
+--[[
+	13.12.2026 (Wunsch des Nutzers): Freundeskampf gibt Münzen, abhängig vom Stärke-Unterschied der Teams.
+	Nur Münzen (kein Glück, keine XP, keine Fossilien, keine Serie: Schutz gegen Win-Trading bleibt). Server:
+	BattleService.grantFriendCoins, Stärke = versteckte Team-Stärke (MatchmakingService.getStrength).
+
+	    Verhältnis r = Stärke des Gegners / eigene Stärke   (r > 1: der Gegner ist stärker)
+	    skill = r ^ exponent
+	    Sieger:   Grundbetrag × clamp(skill, winMin, winMax)
+	    Verlierer: Grundbetrag × lossShare × clamp(skill, lossMin, lossMax)
+	Grundbetrag = normale Sieg-Münzen (Config.Economy.getBattleCoins("win", Pet-Münzen/s)) × baseMultiplier.
+
+	Beispiele (exponent 0.75, Grundbetrag 2'000):
+	    gleich stark (r = 1):        Sieger 2'000, Verlierer 600
+	    Gegner halb so stark (0,5):  Sieger 1'190, Verlierer 360 (du warst besser und hast verloren)
+	    Gegner doppelt so stark (2): Sieger 3'360, Verlierer 1'010
+	    Gegner 4× so stark:          Sieger 5'000 (Deckel), Verlierer 1'700
+	    Gegner 4× so schwach:        Sieger 710, Verlierer 210
+	Wer aufgibt, geht oder nicht tippt, bekommt nichts. Ein Sieg durch Aufgabe nur mit Battle.forfeitReward.
+	Tageslimit: dasselbe Paar-Limit wie im 1v1 (Battle.dailyLimits.perOpponent).
+]]
+Battle.friendCoins = {
+	enabled = true,
+	baseMultiplier = 1,
+	exponent = 0.75,
+	winMin = 0.25,
+	winMax = 2.5,
+	lossShare = 0.3,
+	lossMin = 0.25,
+	lossMax = 3,
+}
+
 --- Ein Gegner gibt auf, verlässt den Kampf oder tippt nicht (AFK, siehe Battle.afk).
 --- true: der Verbleibende gewinnt immer mit voller Belohnung.
 --- false: Belohnung nur, wenn Battle.forfeitReward erfüllt ist (Kampfdauer UND eigener Schaden).
@@ -533,6 +564,8 @@ Battle.messages = {
 	trainerAgeLocked = "Dieses Zeitalter ist noch gesperrt. Besiege zuerst den Boss davor.",
 	trainerNotNext = "Besiege zuerst die Trainer davor.",
 	trainerAllDone = "Du hast alle Trainer und den Boss dieses Zeitalters besiegt.",
+	--- 13.12.2026: Trainer eines anderen Zeitalters (%s = Zeitalter des Trainers)
+	trainerWrongAge = "Diesen Trainer kannst du nur in %s herausfordern. Geh durch das Portal dorthin.",
 	trainerBusyDraw = "Warte, bis dein Ei geöffnet ist. Stopp Auto-Öffnen, dann geht der Kampf.",
 	trainerBusyTrade = "Während eines Handels kannst du nicht kämpfen.",
 	trainerStarted = "Kampf gegen %s beginnt!",

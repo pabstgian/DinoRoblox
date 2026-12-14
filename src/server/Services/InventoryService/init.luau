@@ -462,6 +462,7 @@ function InventoryService.getInventory(player: Player): { [string]: any }?
 			isHybrid = dino.isHybrid == true,
 			fossilized = dino.fossilized == true,
 			obtainedAt = dino.obtainedAt,
+			egg = dino.egg, -- 13.12.2026: Herkunfts-Ei (Stärke-Anzeige)
 			locked = dino.locked == true,
 			favorite = usage.favorites[uid] == true,
 			inTrade = reason == "inTrade",

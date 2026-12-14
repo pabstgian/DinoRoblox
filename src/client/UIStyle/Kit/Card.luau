@@ -75,7 +75,8 @@ local queueConnection: RBXScriptConnection? = nil
 -- STUDIO-TEST: Blickrichtung/Abstand mit echten Modellen prüfen (Sauropoden und Raptoren ganz sichtbar)
 local CAMERA_DIRECTION = Vector3.new(-0.75, 0.35, -1).Unit
 local CAMERA_FOV = 30
-local CAMERA_FIT = 0.9
+--- 13.12.2026 (Wunsch des Nutzers: Dinos im Bild grösser): 0.9 -> 0.72, die Kamera steht näher am Dino
+local CAMERA_FIT = 0.72
 
 local function buildJob(job: Job)
 	if tokens[job.viewport] ~= job.token or not job.viewport:IsDescendantOf(game) then

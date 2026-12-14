@@ -152,10 +152,19 @@ local function battleTerminal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, 
 	for _, lx in { -1, 1 } do
 		Blocks.box(c, "DisplayLeg", V3(lx * 6, 5, 2.2), V3(0.8, 2, 0.8), col.metalDark, Kit.solid(mat.metal))
 	end
-	Blocks.sign(c, "Display", CFrame.new(0, 8.25, 2.2), V3(w - 4, 4.5, 0.6), col.screen, {
+	-- 13.12.2026 (Wunsch des Nutzers): Live-Fernseher statt zweitem "Kampfarena"-Schild. Der Bildschirm bleibt ein
+	-- Schild (Ersatz-Text, falls der Client nichts zeigt); der Client (ArenaTVController) legt darauf per Tag
+	-- "ArenaLiveTV" eine Mini-Arena im ViewportFrame und blendet das Schild aus.
+	local display = Blocks.sign(c, "Display", CFrame.new(0, 8.8, 2.2), V3(10, 5.6, 0.6), col.screen, {
 		Kit.line(string.upper(lt.battleTitle), color, 1.3, "LuckiestGuy"),
 		Kit.line(lt.battleSub, WHITE, 0.8),
 	}, WHITE, 24)
+	game:GetService("CollectionService"):AddTag(display, "ArenaLiveTV")
+	Blocks.box(c, "TVBezel", V3(0, 8.8, 2.45), V3(11, 6.6, 0.7), col.metalDark, Kit.solid(mat.metal))
+	Blocks.box(c, "TVTop", V3(0, 12.3, 2.4), V3(11.6, 0.4, 1.2), col.metalDark, Kit.solid(mat.metal))
+	Blocks.box(c, "TVStrip", V3(0, 5.75, 2.05), V3(9, 0.2, 0.1), color, Kit.deco(NEON))
+	local onAir = Kit.ball(c, "TVOnAir", V3(4.95, 11.75, 2.05), 0.45, Color3.fromRGB(255, 59, 59), Kit.deco(NEON))
+	Kit.fx(onAir, "Pulse", { Phase = 0.3 })
 	for _, lx in { -1, 1 } do
 		Blocks.box(c, "LampPillar", V3(lx * (w / 2 - 0.4), 0.6 + 2.5, 0), V3(1.2, 5, 1.2), col.metalDark, Kit.solid(mat.metal))
 		local cube = Blocks.box(c, "LampCube", V3(lx * (w / 2 - 0.4), 5.6 + 0.8, 0), V3(1.6, 1.6, 1.6), color, Kit.deco(NEON))

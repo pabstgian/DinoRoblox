@@ -1179,6 +1179,117 @@ local function buildTimeBoosts(player: Player): { { [string]: any } }
 	return list
 end
 
+---------------------------------------------------------------------------
+-- 13.12.2026 (Wunsch des Nutzers): Login-Serie (tägliche Belohnungen, PlaytimeRewards.daily)
+-- Ein Tag = UTC-Tag. Gespeichert in profile.playtime.loginDay (UTC-Tag der letzten Abholung) und
+-- profile.playtime.loginStreak (Serienlänge bis dahin). Ein ausgelassener Tag setzt die Serie auf Tag 1 zurück.
+---------------------------------------------------------------------------
+
+local DAILY: any = if type(PlaytimeRewards.daily) == "table" then PlaytimeRewards.daily else {}
+local dailyRewards: { any } = if type(DAILY.rewards) == "table" then DAILY.rewards else {}
+local DAILY_ON = DAILY.enabled ~= false and #dailyRewards > 0
+
+local function utcDay(): number
+	return os.time() // 86400
+end
+
+--- (Tag in der Reihe, der heute dran ist bzw. heute abgeholt wurde; heute schon abgeholt; Serienlänge inkl. heute)
+local function dailyInfo(profile: any): (number, boolean, number)
+	local playtime = if type(profile) == "table" then profile.playtime else nil
+	local last = if type(playtime) == "table" then math.floor(num(playtime.loginDay, 0)) else 0
+	local streak = if type(playtime) == "table" then math.max(math.floor(num(playtime.loginStreak, 0)), 0) else 0
+	local today = utcDay()
+	local n = 1
+	local claimed = false
+	if last == today and streak > 0 then
+		n = streak
+		claimed = true
+	elseif last == today - 1 then
+		n = streak + 1
+	end
+	return ((n - 1) % math.max(#dailyRewards, 1)) + 1, claimed, n
+end
+
+local function buildDaily(player: Player, profile: any): { [string]: any }
+	if not DAILY_ON then
+		return { enabled = false }
+	end
+	local pos, claimed, n = dailyInfo(profile)
+	local list = {}
+	for i, reward in dailyRewards do
+		local status = if i < pos or (i == pos and claimed) then "claimed" elseif i == pos then "ready" else "locked"
+		local display = rewardToEntry(reward, 1, player)
+		table.insert(list, {
+			day = i,
+			label = reward.label,
+			kind = reward.kind,
+			rarity = reward.rarity,
+			big = reward.big == true,
+			amount = display.amount,
+			seconds = display.seconds,
+			passKey = reward.passKey,
+			status = status,
+		})
+	end
+	return {
+		enabled = true,
+		day = pos,
+		claimedToday = claimed,
+		streak = if claimed then n else n - 1,
+		nextIn = math.max((utcDay() + 1) * 86400 - os.time(), 0),
+		rewards = list,
+	}
+end
+
+--- Tagesbelohnung vergeben und abhaken (wartet nie). Rückgabe: Fehlercode oder nil.
+local function claimDaily(player: Player, messages: { string }, flags: Flags): string?
+	local profile = getProfile(player)
+	if profile == nil then
+		return "notLoaded"
+	end
+	if not DAILY_ON then
+		return "disabled"
+	end
+	local pos, claimed, n = dailyInfo(profile)
+	if claimed then
+		return "dailyAlready"
+	end
+	local reward = dailyRewards[pos]
+	local today = utcDay()
+	local entry = rewardToEntry(reward, 1, player)
+	local function mark(p: any)
+		p.playtime.loginDay = today
+		p.playtime.loginStreak = n
+	end
+	if entry.kind == "Dino" and Data.getFreeSlots(player) < 1 then
+		-- Inventar voll: ins Abhol-Fach und abhaken in EINEM Schritt
+		local ok, applied = Data.update(player, function(p: any)
+			if num(p.playtime.loginDay, 0) == today then
+				return false
+			end
+			if not mergeEntry(p.mailbox, entry) then
+				return false
+			end
+			mark(p)
+			return true
+		end)
+		if not ok or applied ~= true then
+			return "mailboxFull"
+		end
+		table.insert(messages, text("toMailbox", { label = reward.label }))
+		return nil
+	end
+	local delivered, code = grantEntry(player, entry, reward.label, messages, flags)
+	if delivered <= 0 then
+		return code or "failed"
+	end
+	-- direkt nach dem Vergeben abhaken (kein Warten dazwischen)
+	Data.update(player, function(p: any)
+		mark(p)
+	end)
+	return nil
+end
+
 local function buildState(player: Player, st: PlayerState?): { [string]: any }
 	local profile = getProfile(player)
 	if profile == nil or st == nil or not st.ready then
@@ -1274,6 +1385,7 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 		skipAll = buildSkipAll(player, st, profile),
 		sessionPass = buildSessionPass(player),
 		timeBoosts = buildTimeBoosts(player), -- Phase 2 UI 09.12.2026: Boost-Leiste im HUD
+		daily = buildDaily(player, profile), -- 13.12.2026: Login-Serie
 		serverTime = os.time(),
 	}
 end
@@ -1453,7 +1565,7 @@ function PlaytimeService.claim(player: Player, what: any): { [string]: any }
 		return makeResult(false, "notLoaded", granted, nil)
 	end
 	local isNumber = type(what) == "number"
-	if not (isNumber and isInteger(what)) and what ~= "mailbox" and what ~= "all" then
+	if not (isNumber and isInteger(what)) and what ~= "mailbox" and what ~= "all" and what ~= "daily" then
 		return makeResult(false, "invalid", granted, buildState(player, st))
 	end
 
@@ -1472,6 +1584,25 @@ function PlaytimeService.claim(player: Player, what: any): { [string]: any }
 		end
 		if blocked then
 			problem = "inventoryFull"
+		end
+	end
+
+	-- 13.12.2026: Login-Serie: Tagesbelohnung mit "daily" und mit "all" (Knopf "Abholen (N)")
+	if what == "daily" or what == "all" then
+		local claimedToday = true
+		if DAILY_ON then
+			local _, done = dailyInfo(getProfile(player))
+			claimedToday = done
+		end
+		if DAILY_ON and not claimedToday then
+			local err = claimDaily(player, granted, flags)
+			if err == nil then
+				anyOk = true
+			else
+				problem = err
+			end
+		elseif what == "daily" then
+			problem = if DAILY_ON then "dailyAlready" else "disabled"
 		end
 	end
 
@@ -1922,6 +2053,13 @@ local function onProfileLoaded(player: Player)
 		saveSoon(player)
 	end
 	local newlyReady = collectNewlyReady(player, st)
+	-- 13.12.2026: Login-Serie: Tagesbelohnung bereit -> Banner beim Beitreten
+	if DAILY_ON then
+		local pos, claimedToday = dailyInfo(getProfile(player))
+		if not claimedToday then
+			table.insert(newlyReady, text("dailyReady", { day = pos }))
+		end
+	end
 	checkMilestones(player, st, messages) -- Münzen-Wirtschaft 08.12.2026
 	pushState(player, st, if #newlyReady > 0 then newlyReady else nil, if #messages > 0 then messages else nil)
 end

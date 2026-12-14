@@ -56,6 +56,16 @@ local function showResult(result)
 	if result.code == "notInGroup" then
 		return
 	end
+	-- 13.12.2026: Belohnungs-Fenster im neuen Stil (UIStyle Kit.reward) statt Meldung
+	if result.ok then
+		local shown = pcall(function()
+			local StyleKit = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript) :: any
+			StyleKit.reward({ title = "GRUPPEN-BELOHNUNG!", icon = "friend", rewards = Group.rewards, text = result.message })
+		end)
+		if shown then
+			return
+		end
+	end
 	toast(result.message, if result.ok then "success" elseif result.code == "alreadyClaimed" then "info" else "warning")
 end
 

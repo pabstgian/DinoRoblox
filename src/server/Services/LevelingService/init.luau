@@ -200,6 +200,7 @@ function LevelingService.getStats(dinoInstance: any): Stats
 		level = level,
 		variant = variant,
 		fossilized = fossilized,
+		egg = if type(dinoInstance.egg) == "string" then dinoInstance.egg else nil, -- 13.12.2026: Herkunfts-Ei
 	})
 	if stats == nil then
 		if not warnedUnknownIds[dinoId] then

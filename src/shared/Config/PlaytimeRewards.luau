@@ -265,6 +265,36 @@ PlaytimeRewards.texts = {
 	statusClaimed = "Abgeholt",
 	statusReady = "Abholen",
 	statusLocked = "Gesperrt",
+	-- 13.12.2026 (Wunsch des Nutzers): Login-Serie (tägliche Belohnungen)
+	windowTitle = "Belohnungen",
+	tabPlaytime = "Spielzeit",
+	tabDaily = "Täglich",
+	dailyTitle = "Tägliche Belohnungen",
+	dailyDay = "TAG {day}",
+	dailyStreak = "Serie: {days} Tage",
+	dailyStreakOne = "Serie: 1 Tag",
+	dailyNewIn = "Nächste Belohnung in {time}",
+	dailyHint = "Komm jeden Tag! Verpasst du einen Tag, beginnt die Serie wieder bei Tag 1.",
+	dailyReady = "Tägliche Belohnung (Tag {day})",
+	dailyAlready = "Heute schon abgeholt. Komm morgen wieder!",
+	dailyDone = "Morgen",
+}
+
+--- 13.12.2026 (Wunsch des Nutzers): Login-Serie. Eine Belohnung pro Tag (UTC-Tag, Wechsel um 01:00 Winterzeit
+--- Schweiz), 7 Tage im Kreis. Wer einen Tag auslässt, beginnt wieder bei Tag 1. Gleiche Arten (`kind`) wie oben, aber
+--- ohne `minutes`; der Gamepass "Spielzeit ×2" wirkt hier nicht. `big` = grosses Regenbogen-Feld (Tag 7).
+--- Belohnungen OFFEN (Platzhalter, vom Nutzer noch festzulegen). Fenster: oben Spielzeit, unten diese Reihe.
+PlaytimeRewards.daily = {
+	enabled = true,
+	rewards = {
+		{ kind = "Coins", amount = 5000, petSeconds = 300, label = "Münzen" },
+		{ kind = "Currency", amount = 75, label = "75 Fossilien" },
+		{ kind = "Boost", passKey = "TripleOpen", seconds = 30 * 60, label = "Triple Open gratis (30 Min.)" },
+		{ kind = "Coins", amount = 15000, petSeconds = 900, label = "Viele Münzen" },
+		{ kind = "Dino", rarity = "Rare", label = "Seltener Dino" },
+		{ kind = "Currency", amount = 200, label = "200 Fossilien" },
+		{ kind = "Dino", rarity = "Legendary", big = true, label = "Legendärer Dino" },
+	},
 }
 
 return PlaytimeRewards

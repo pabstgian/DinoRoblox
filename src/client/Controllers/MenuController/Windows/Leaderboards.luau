@@ -37,40 +37,35 @@ end)()
 
 -- Offene Werte (Standard, leicht änderbar)
 local SETTINGS = {
-	rowHeight = 40,
-	--- Mindestabstand zwischen zwei Abfragen beim Öffnen (Sekunden); der Server begrenzt auf 0,5/s.
+	rowHeight = 48,
 	minFetchGap = 4,
-	--- Wiederholung, wenn der Server nil liefert oder die Listen noch nicht bereit sind (Sekunden).
 	retrySeconds = { 3, 6, 12 },
-	--- UI-Stil-Runde 08.12.2026: Farben der Plätze 1-3 als Theme-Schlüssel (Gold, Silber, Bronze) und Medaillen.
-	rankColorKeys = { "currency", "textDim", "accentDark" },
-	rankMedals = { "🥇", "🥈", "🥉" },
-	--- Welle C 08.12.2026: Kopf-Kasten (feste Höhe, damit die Liste darunter nicht überlappt).
-	headerHeight = 90,
-	headerHeightCompact = 86,
-	--- Umschalter Allzeit/Woche in der Titelleiste.
-	modeChipWidth = 132,
-	modeChipWidthCompact = 112,
-	modeChipHeight = 36,
-	--- Countdown: Takt (Sekunden).
 	tickSeconds = 1,
-	--- Breite der Wert-Spalte (PC / Handy).
-	valueWidth = 320,
-	valueWidthCompact = 240,
 }
 
---- Symbol im Reiter je Liste (Config/UiIcons-Name oder Emoji; unbekannte Listen: ohne Symbol).
-local BOARD_ICONS = {
-	Wins = "trophy",
-	RarestDino = "💎",
-	Coins = "coins",
-	WinRate = "perfect",
-	Battles = "battle",
-	Packs = "pack",
-	Collection = "lexicon",
-	Level = "star",
-	Rebirths = "rebirth",
+local UI = require(script.Parent.Parent.Parent.Parent.UIStyle.Kit)
+local Style = UI.Theme
+local C = Style.colors
+local MEDALS = { Color3.fromHex("FFCE38"), Color3.fromHex("B4D3F4"), Color3.fromHex("ED9155") }
+local ICONS = {
+	Wins = "trophy", RarestDino = "diamond", Coins = "coins", WinRate = "perfect",
+	Battles = "battle", Packs = "pack", Collection = "lexicon", Level = "star", Rebirths = "rebirth",
 }
+local SHORT = {
+	Wins = "Siege", RarestDino = "Seltenheit", Coins = "Münzen", WinRate = "Siegquote",
+	Battles = "Kämpfe", Packs = "Packs", Collection = "Sammlung", Level = "Dino-Level", Rebirths = "Rebirths",
+}
+
+-- Skalierbare Einzelzeilen mit festen Spaltengrenzen.
+local function line(parent, name, text, pos, size, cap, align, color)
+	local label = UI.text({
+		Name = name, text = text, size = cap, color = color or C.text, align = align or "Left",
+		Position = pos, Size = size, TextScaled = true, TextWrapped = false,
+		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 6,
+	}, parent)
+	UI.new("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = cap }, label)
+	return label
+end
 
 --- Anzeigenamen, falls der Server keinen displayName mitschickt.
 local FALLBACK_NAMES = {
@@ -119,14 +114,14 @@ return function(ctx)
 	local Util = ctx.Util
 
 	local localPlayer = Players.LocalPlayer
-	local compact = Kit.isCompact()
+
 
 	local payload = nil
 	local currentBoard: string? = nil
 	local mode = "all" -- "all" | "week" (Welle C 08.12.2026)
 	local lastFetch = -1000
 	local fetching = false
-	local tabs = nil
+	local tabs = {}
 	local tabsBuiltFor = ""
 	local infoLabel = nil
 	local infoTip = ""
@@ -138,10 +133,9 @@ return function(ctx)
 	local modeChips = {}
 	local tickToken = 0
 
-	local win = Kit.window({
-		title = "Bestenlisten",
-		icon = "leaderboards",
-		name = "Leaderboards",
+	local win = UI.panel({
+		title = "Bestenlisten", icon = "trophy", name = "Leaderboards",
+		family = "collect", size = Vector2.new(860, 572),
 	})
 	local handle = {}
 
@@ -205,46 +199,46 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	local function rebuildTabs()
 		local order = boardOrder()
+		if #order == 0 and LeaderboardsConfig then order = LeaderboardsConfig.order end
+		if not table.find(order, currentBoard) then currentBoard = order[1] end
 		local signature = table.concat(order, ",")
-		if signature == tabsBuiltFor then
-			return
+		if signature ~= tabsBuiltFor then
+			UI.clear(tabsHolder)
+			table.clear(tabs)
+			tabsBuiltFor = signature
+			for i, id in order do
+				local button = UI.new("TextButton", {
+					Name = id, LayoutOrder = i, Size = UDim2.new(1, 0, 0, 42), Text = "", textStroke = false,
+					BackgroundColor3 = C.field, corner = 8, stroke = {color = C.outline, thickness = 2},
+				}, tabsHolder)
+				local icon = ICONS[id]
+				if icon then
+					UI.icon(icon, 27, button, {Position = UDim2.new(0,8,.5,0), AnchorPoint = Vector2.new(0,.5), Rotation = -7, ZIndex = 4})
+				end
+				local inset = if icon then 42 else 11
+				local label = line(button, "Caption", SHORT[id] or boardName(id),
+					UDim2.new(0,inset,.5,-13), UDim2.new(1,-inset-8,0,26), 19)
+				tabs[id] = {button = button, label = label}
+				button.Activated:Connect(function()
+					if currentBoard == id then return end
+					UI.sound("click")
+					currentBoard = id
+					list.CanvasPosition = Vector2.zero
+					handle.render()
+				end)
+			end
 		end
-		tabsBuiltFor = signature
-		if tabs then
-			tabs.frame:Destroy()
-			tabs = nil
+		for id, tab in tabs do
+			local active = currentBoard == id
+			tab.button.BackgroundColor3 = if active then C.level else C.field
+			tab.label.TextColor3 = if active then C.white else C.textDim
+			tab.button.AutoButtonColor = not active
 		end
-		if #order == 0 then
-			return
-		end
-		if currentBoard == nil or table.find(order, currentBoard) == nil then
-			currentBoard = order[1]
-		end
-		local items = {}
-		for _, id in order do
-			table.insert(items, { id = id, text = boardName(id), icon = BOARD_ICONS[id] })
-		end
-		tabs = Kit.tabs({
-			parent = tabsHolder,
-			items = items,
-			selected = currentBoard,
-			onSelect = function(id)
-				currentBoard = id
-				handle.render()
-			end,
-		})
 	end
 
-	--- Umschalter Allzeit/Woche einfärben (Woche grau, wenn nicht verfügbar).
 	local function paintModeChips()
-		local available = weeklyAvailable()
 		for id, chip in modeChips do
-			chip.set(id == mode)
-			if id == "week" and not available then
-				chip.frame.BackgroundColor3 = Theme.colors.disabled
-				chip.frame.BackgroundTransparency = 0
-				chip.frame.TextColor3 = Theme.colors.disabledText
-			end
+			chip.setColor(if id == mode then "amber" elseif id == "week" and not weeklyAvailable() then "inactive" else "info")
 		end
 	end
 
@@ -255,14 +249,14 @@ return function(ctx)
 			newMode = "all"
 		end
 		mode = newMode
-		paintModeChips()
+		list.CanvasPosition = Vector2.zero
 		handle.render()
 	end
 
 	local function setStatus(text: string?, color: Color3?)
 		if text and text ~= "" then
 			statusLabel.Text = text
-			statusLabel.TextColor3 = color or Theme.colors.textDim
+			statusLabel.TextColor3 = color or C.textDim
 			statusLabel.Visible = true
 		else
 			statusLabel.Visible = false
@@ -271,7 +265,7 @@ return function(ctx)
 
 	--- Kopfzeile der Wochen-Ansicht: "📅 Woche vom … · endet in …" (läuft jede Sekunde).
 	local function updateCountdown()
-		if mode ~= "week" or infoLabel == nil then
+		if mode ~= "week" or infoLabel == nil or not payload or payload.enabled == false then
 			return
 		end
 		local w = weekly()
@@ -281,7 +275,7 @@ return function(ctx)
 		local label = if type(w.label) == "string" then w.label else "Diese Woche"
 		local left = Util.secondsUntil(tonumber(w.endsAt))
 		local timeText = if left > 0 then fill(TEXTS.endsIn, { time = Kit.fmt.longDuration(left) }) else TEXTS.closing
-		infoLabel.Text = `📅 {label} · {timeText}`
+		infoLabel.Text = `{label} · {timeText}`
 	end
 
 	---------------------------------------------------------------------------
@@ -292,72 +286,32 @@ return function(ctx)
 		local isMe = localPlayer ~= nil and entry.userId == localPlayer.UserId
 		local rank = tonumber(entry.rank) or index
 		local rewarded = opts.rewardPlaces ~= nil and rank <= opts.rewardPlaces
-		local background = if isMe then Theme.colors.accentDark elseif rewarded then Theme.colors.currency else Theme.colors.panel
-		local row = Kit.new("Frame", {
+		local medal = MEDALS[rank]
+		local accent = if isMe then C.luck elseif rewarded then C.coins else medal
+		local row = UI.new("Frame", {
 			Name = (opts.prefix or "Row_") .. tostring(rank),
 			Size = UDim2.new(1, 0, 0, SETTINGS.rowHeight),
 			LayoutOrder = (opts.orderBase or 0) + index,
-			BackgroundColor3 = background,
-			BackgroundTransparency = if isMe then 0.25 elseif rewarded then 0.72 else (if index % 2 == 0 then 0.35 else 0.1),
-			corner = Theme.corner.s + 2,
-			stroke = if isMe
-				then { color = Theme.colors.accent, thickness = 1.5 }
-				elseif rewarded then { color = Theme.colors.currency, thickness = 1.5 }
-				else nil,
+			BackgroundColor3 = if accent then C.field:Lerp(accent, .14) elseif index%2 == 0 then C.panelBottom else C.field,
+			corner = 9, stroke = {color = if isMe then C.luck else C.outline, thickness = 2},
 		}, list)
-		local rankKey = SETTINGS.rankColorKeys[rank]
-		local rankColor = if rankKey then Theme.colors[rankKey] else Theme.colors.textDim
-		local medal = SETTINGS.rankMedals[rank]
-		Kit.new("TextLabel", {
-			Name = "Rank",
-			Position = UDim2.fromOffset(10, 0),
-			Size = UDim2.fromOffset(58, SETTINGS.rowHeight),
-			Text = if medal then `{medal} {rank}` else "#" .. tostring(rank),
-			TextSize = if rank <= 3 then Theme.textSize.large else Theme.textSize.body,
-			Font = if rank <= 3 then Theme.font.black else Theme.font.bold,
-			TextColor3 = rankColor,
+		local badge = UI.new("Frame", {
+			Name = "Place", Size = UDim2.fromOffset(46, 32), Position = UDim2.fromOffset(8, 8),
+			BackgroundColor3 = medal or C.panelTop, corner = 7,
+			stroke = { color = C.outline, thickness = 2 },
+			gradient = {top = C.white, bottom = Color3.fromRGB(196, 196, 203)},
 		}, row)
-		-- Welle C 08.12.2026: breiter für Texte wie "Secret · Rainbow · Hybrid" (sonst sehr klein bzw. umgebrochen)
-		local valueWidth = if compact then SETTINGS.valueWidthCompact else SETTINGS.valueWidth
-		local trophyWidth = if rewarded then 30 else 0
-		local nameX = 72 + (if rewarded then trophyWidth + 4 else 0)
-		Kit.new("TextLabel", {
-			Name = "Name",
-			Position = UDim2.fromOffset(nameX, 0),
-			Size = UDim2.new(1, -(nameX + valueWidth + 18), 1, 0),
-			Text = tostring(entry.name or "Unbekannt"),
-			TextSize = Theme.textSize.body,
-			Font = if isMe then Theme.font.bold else Theme.font.regular,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, row)
+		line(badge, "Rank", `#{rank}`, UDim2.fromOffset(3,0), UDim2.new(1,-6,1,0), 19, "Center")
+		local start = if rewarded then 96 else 66
 		if rewarded then
-			-- Wochen-Ansicht: Plätze mit Belohnung (Pokal direkt vor dem Namen)
-			local trophy = Kit.new("TextLabel", {
-				Name = "Trophy",
-				AnchorPoint = Vector2.new(0, 0.5),
-				Position = UDim2.new(0, 72, 0.5, 0),
-				Size = UDim2.fromOffset(trophyWidth, trophyWidth),
-				Text = Theme.emoji("trophy"),
-				TextScaled = true,
-				TextXAlignment = Enum.TextXAlignment.Center,
-			}, row)
+			local trophy = UI.icon("trophy", 24, row, {Position=UDim2.fromOffset(62,12)})
 			Kit.tooltip(trophy, fill(TEXTS.championTip, { places = opts.rewardPlaces }))
 		end
-		-- Welle C 08.12.2026: Text ("Secret · Rainbow", "87,5 %") statt Zahl; lange Texte verkleinern sich.
-		local value = Kit.new("TextLabel", {
-			Name = "Value",
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -12, 0, 0),
-			Size = UDim2.fromOffset(valueWidth, SETTINGS.rowHeight),
-			Text = valueText(boardId, board, entry.value, entry.display),
-			TextSize = Theme.textSize.large,
-			TextScaled = true,
-			Font = Theme.font.number,
-			TextColor3 = Theme.colors.currency,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			pad = { t = 7, b = 7 },
-		}, row)
-		Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.large, MinTextSize = 12 }, value)
+		local name = line(row, "Player", tostring(entry.name or "Unbekannt"), UDim2.fromOffset(start,0),
+			UDim2.new(.57,-start-6,1,0), 20, "Left", if isMe then C.luck else C.white)
+		Kit.tooltip(name, tostring(entry.name or "Unbekannt"))
+		line(row, "Value", valueText(boardId, board, entry.value, entry.display), UDim2.fromScale(.57,0),
+			UDim2.new(.43,-14,1,0), 21, "Right", if isMe then C.luck else medal or C.coins)
 	end
 
 	--- Abschnitts-Titel in der Liste (z. B. "Gewinner der Vorwoche").
@@ -386,14 +340,14 @@ return function(ctx)
 		if type(last.label) == "string" and last.label ~= "" then
 			title ..= ` · {last.label}`
 		end
-		sectionLabel(title, orderBase, Theme.colors.currency)
+		sectionLabel(title, orderBase, C.coins)
 		local winners = last.boards[boardId]
 		if type(winners) ~= "table" or #winners == 0 then
 			local none = Kit.label({
 				parent = list,
 				text = TEXTS.noLastWinners,
 				textSize = Theme.textSize.small + 1,
-				color = Theme.colors.textDim,
+				color = C.textDim,
 				layoutOrder = orderBase + 1,
 			})
 			none.Name = "NoWinners"
@@ -413,7 +367,8 @@ return function(ctx)
 		if list == nil then
 			return
 		end
-		Kit.clear(list)
+		UI.clear(list)
+		rebuildTabs()
 		emptyLabel.Visible = false
 		infoTip = ""
 		if payload == nil then
@@ -424,16 +379,16 @@ return function(ctx)
 			setStatus(nil)
 			return
 		end
-		rebuildTabs()
 		if mode == "week" and not weeklyAvailable() then
 			mode = "all"
 		end
 		paintModeChips()
 		if payload.enabled == false then
-			infoLabel.Text = ""
+			infoLabel.Text = if currentBoard then boardName(currentBoard) else "Bestenlisten"
 			meLabel.Text = ""
-			local reason = if type(payload.reason) == "string" and payload.reason ~= "" then `\n{payload.reason}` else ""
-			emptyLabel.Text = "Die Bestenlisten sind im Moment ausgeschaltet." .. reason
+			emptyLabel.Text = if game:GetService("RunService"):IsStudio()
+				then "Die Rangliste ist im Studio deaktiviert."
+				else "Die Rangliste ist gerade nicht verfügbar."
 			emptyLabel.Visible = true
 			setStatus(nil)
 			return
@@ -477,24 +432,24 @@ return function(ctx)
 		if mode == "week" then
 			rewardPlaces = tonumber(w.rewardPlaces) or 3
 			updateCountdown()
-			infoLabel.TextColor3 = Theme.colors.text
-			infoLabel.Font = Theme.font.bold
+			infoLabel.TextColor3 = C.white
+			infoLabel.Font = Style.fonts.text
 			local rewardText = if type(w.rewardText) == "string" and w.rewardText ~= "" then w.rewardText else "Wochen-Champion"
 			if payload.ready == false then
 				setStatus("Die Listen werden gerade zum ersten Mal berechnet. Schau gleich noch einmal vorbei.", Theme.colors.warning)
 			else
-				setStatus(`{Theme.emoji("trophy")} {fill(TEXTS.reward, { places = rewardPlaces, reward = rewardText })}`, Theme.colors.currency)
+				setStatus(`{Theme.emoji("trophy")} {fill(TEXTS.reward, { places = rewardPlaces, reward = rewardText })}`, C.coins)
 			end
 		else
-			infoLabel.Text = infoTip
-			infoLabel.TextColor3 = Theme.colors.textDim
-			infoLabel.Font = Theme.font.regular
+			infoLabel.Text = boardName(id)
+			infoLabel.TextColor3 = C.text
+			infoLabel.Font = Style.fonts.text
 			if payload.ready == false then
 				setStatus("Die Listen werden gerade zum ersten Mal berechnet. Schau gleich noch einmal vorbei.", Theme.colors.warning)
 			elseif payload.stale then
 				setStatus(`Die Liste ist nicht ganz aktuell (Stand {Util.agoText(payload.updatedAt)}).`, Theme.colors.warning)
 			else
-				setStatus(`Stand: {Util.agoText(payload.updatedAt)}`, Theme.colors.textDim)
+				setStatus(`Stand: {Util.agoText(payload.updatedAt)}`, C.textDim)
 			end
 		end
 
@@ -513,7 +468,7 @@ return function(ctx)
 				local hint = Kit.label({
 					parent = list,
 					text = TEXTS.emptyWeek,
-					color = Theme.colors.textDim,
+					color = C.textDim,
 					bold = true,
 					align = "Center",
 					layoutOrder = 1,
@@ -572,102 +527,57 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	-- Aufbau
 	---------------------------------------------------------------------------
-	local content = win.content
-	tabsHolder = Kit.new("Frame", {
-		Name = "TabsHolder",
-		Size = UDim2.new(1, 0, 0, Theme.sizes.tabHeight),
-		list = { dir = "V", gap = 0 },
-	}, content)
-
-	-- Welle C 08.12.2026: Umschalter Allzeit / Woche in der Titelleiste
-	local chipWidth = if compact then SETTINGS.modeChipWidthCompact else SETTINGS.modeChipWidth
-	for index, item in { { id = "all", text = `🏆 {TEXTS.modeAll}` }, { id = "week", text = `📅 {TEXTS.modeWeek}` } } do
-		local itemId = item.id
-		modeChips[itemId] = Kit.chip({
-			parent = win.headerRight,
-			text = item.text,
-			selected = itemId == mode,
-			width = chipWidth,
-			height = SETTINGS.modeChipHeight,
-			layoutOrder = index,
-			onToggle = function()
-				if itemId ~= mode then
-					setMode(itemId)
-				else
-					paintModeChips()
-				end
-			end,
+	local body = win.body
+	local title = win.header:FindFirstChild("Title")
+	if title then
+		title.TextScaled = true
+		UI.new("UITextSizeConstraint", {MaxTextSize = 34}, title)
+	end
+	local switch = UI.new("Frame", {
+		Name = "Period", AnchorPoint = Vector2.new(1,.5), Position = UDim2.new(1,-57,.5,0),
+		Size = UDim2.fromOffset(214,40), ZIndex = 9,
+	}, win.header)
+	for i, item in { {"all",TEXTS.modeAll}, {"week",TEXTS.modeWeek} } do
+		modeChips[item[1]] = UI.button({
+			parent = switch, name = item[1], text = item[2], size = Vector2.new(101,36),
+			position = UDim2.fromOffset((i-1)*112,2), textSize = 18,
+			color = if i == 1 then "amber" else "info",
+			onClick = function() setMode(item[1]) end,
 		})
 	end
-
-	local top = Theme.sizes.tabHeight + 6
-	-- Feste Höhe (Beschreibung bzw. Woche + Countdown, "Dein Wert", Stand bzw. Belohnung), damit die Liste
-	-- darunter nicht überlappt.
-	local headerHeight = if compact then SETTINGS.headerHeightCompact else SETTINGS.headerHeight
-	local header = Kit.new("Frame", {
-		Name = "Header",
-		Position = UDim2.fromOffset(0, top),
-		Size = UDim2.new(1, 0, 0, headerHeight),
-		BackgroundColor3 = Theme.colors.panelDark,
-		BackgroundTransparency = 0,
-		corner = Theme.corner.m,
-		pad = { l = 10, r = 10, t = 8, b = 8 },
-		list = { dir = "V", gap = 3 },
-		ClipsDescendants = true,
+	tabsHolder = UI.new("ScrollingFrame", {
+		Name = "Categories", Size = UDim2.new(.235,0,1,0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 4, pad = {l=3,r=9,t=3,b=6}, list = {dir="V",gap=7},
+	}, body)
+	local content = UI.new("Frame", {
+		Name = "Standings", Position = UDim2.new(.235,6,0,0), Size = UDim2.new(.765,-6,1,0),
+		BackgroundColor3 = C.field, BackgroundTransparency = .38, corner = 12,
+		stroke = {color = C.outline, thickness = 2},
+	}, body)
+	infoLabel = line(content, "Board", "", UDim2.fromOffset(14,4), UDim2.new(1,-28,0,28), 23)
+	Kit.tooltip(infoLabel, function() return if infoTip ~= "" then infoTip else nil end)
+	statusLabel = line(content, "Status", "", UDim2.fromOffset(14,32), UDim2.new(1,-28,0,21), 15)
+	list = UI.new("ScrollingFrame", {
+		Name = "Rows", Position = UDim2.fromOffset(7,57), Size = UDim2.new(1,-14,1,-107),
+		ScrollBarThickness = 6, AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		pad = {l=4,r=10,t=3,b=6}, list = {dir="V",gap=6},
 	}, content)
-	infoLabel = Kit.label({
-		parent = header,
-		text = "",
-		textSize = Theme.textSize.small + 1,
-		color = Theme.colors.textDim,
-		size = UDim2.new(1, 0, 0, 20),
-		truncate = true,
-		layoutOrder = 1,
-	})
-	-- Voller Text der Beschreibung (die Zeile ist gekürzt)
-	Kit.tooltip(infoLabel, function()
-		return if infoTip ~= "" then infoTip else nil
+	meLabel = line(content, "Personal", "", UDim2.new(0,10,1,-44), UDim2.new(1,-20,0,36), 18, "Center", C.luck)
+	emptyLabel = UI.text({
+		Name = "Empty", Position = UDim2.fromScale(.07,.52), Size = UDim2.fromScale(.86,.22),
+		TextScaled = true, TextWrapped = true, color = C.textDim, size = 20,
+	}, content)
+	UI.new("UITextSizeConstraint", {MaxTextSize = 20}, emptyLabel)
+	local trophy = UI.icon("trophy", 52, content, {Name = "EmptyCup", AnchorPoint = Vector2.new(.5,1),
+		Position = UDim2.fromScale(.5,.51), Rotation = -9, Visible = false})
+	emptyLabel:GetPropertyChangedSignal("Visible"):Connect(function()
+		trophy.Visible = emptyLabel.Visible
 	end)
-	meLabel = Kit.label({
-		parent = header,
-		text = "",
-		bold = true,
-		color = Theme.colors.accent,
-		wrap = false,
-		truncate = true,
-		layoutOrder = 2,
-	})
-	statusLabel = Kit.label({
-		parent = header,
-		text = "",
-		textSize = Theme.textSize.small,
-		color = Theme.colors.textDim,
-		wrap = false,
-		truncate = true,
-		bold = true,
-		layoutOrder = 3,
-	})
-
-	local listTop = top + headerHeight + 6
-	list = Kit.scrollList({
-		parent = content,
-		position = UDim2.fromOffset(0, listTop),
-		size = UDim2.new(1, 0, 1, -listTop),
-		gap = 4,
-		pad = { r = 6, b = 4 },
-	})
-	emptyLabel = Kit.new("TextLabel", {
-		Name = "Empty",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.62, 0),
-		Size = UDim2.new(0.8, 0, 0, 80),
-		Text = "",
-		TextColor3 = Theme.colors.textDim,
-		TextSize = Theme.textSize.large,
-		TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Visible = false,
-	}, content)
+	win.onResize(function(size)
+		local chipScale = switch:FindFirstChildOfClass("UIScale") or UI.new("UIScale",{},switch)
+		chipScale.Scale = math.clamp((size.X * .41 - 60)/214,.55,1)
+		if title then title.Size = UDim2.new(1,-(title.Position.X.Offset + 69 + math.ceil(chipScale.Scale*214)),1,-2) end
+	end)
 
 	Remotes.listen("Leaderboard", "Updated", function(update)
 		if type(update) ~= "table" then
@@ -682,14 +592,12 @@ return function(ctx)
 	handle.open = function(args)
 		if args and type(args.board) == "string" then
 			currentBoard = args.board
-			if tabs then
-				tabs.select(currentBoard, true)
-			end
 		end
 		if args and (args.mode == "all" or args.mode == "week") then
 			mode = args.mode
 		end
 		win.open()
+		list.CanvasPosition = Vector2.zero
 		if payload == nil or os.clock() - lastFetch > SETTINGS.minFetchGap then
 			fetch(1)
 		end

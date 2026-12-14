@@ -128,8 +128,9 @@ function Widgets.tabs(opts: { [string]: any }): TabsHandle
 			local on = id == selected
 			local colors = Widgets.tabColors(t.spec.color)
 			t.candy.setColor(if on then colors else { top = Theme.shade(colors.top, 0.72), bottom = Theme.shade(colors.bottom, 0.72) })
-			-- gewählter Tab ragt heraus (senkrecht nach links, waagrecht nach oben)
-			local grow = if on then 12 else 0
+			-- gewählter Tab ragt heraus (senkrecht nach links, waagrecht nach oben); opts.grow = 0: alle gleich gross
+			-- (13.12.2026, Team-Kopfleiste: Wunsch des Nutzers)
+			local grow = if on then (if opts.grow ~= nil then opts.grow else 12) else 0
 			t.candy.button.Size = if vertical
 				then UDim2.fromOffset(tabSize.X - 12 + grow, tabSize.Y)
 				else UDim2.fromOffset(tabSize.X, tabSize.Y - 8 + grow)

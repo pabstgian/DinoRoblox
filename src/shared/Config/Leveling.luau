@@ -48,6 +48,7 @@ export type DinoLike = {
 	level: number,
 	variant: string?,
 	fossilized: boolean?,
+	egg: string?, -- 13.12.2026: Herkunfts-Ei (Shared.Data.getDinoStatFactor)
 }
 
 local Leveling = {}
@@ -287,7 +288,11 @@ function Leveling.getStats(dino: DinoLike): Stats?
 	if base == nil then
 		return nil
 	end
-	local stageFactor = if type(data.getStageStatFactor) == "function" then data.getStageStatFactor(dino.dinoId) else 1
+	-- 13.12.2026: mit Herkunfts-Ei (Data.getDinoStatFactor)
+	local stageFactor = if type(data.getDinoStatFactor) == "function"
+		then data.getDinoStatFactor(dino.dinoId, dino.egg)
+		elseif type(data.getStageStatFactor) == "function" then data.getStageStatFactor(dino.dinoId)
+		else 1
 	return Leveling.computeStats(base, dino.level, dino.fossilized, dino.variant, stageFactor)
 end
 

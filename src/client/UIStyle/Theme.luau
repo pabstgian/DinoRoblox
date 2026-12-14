@@ -88,7 +88,7 @@ Theme.families = {
 	-- Palette «Urwald & Bernstein» (10.12.2026). Namen bleiben, damit bestehende Aufrufe weiter passen.
 	collect = pair("#7D97FF", "#3A4FE0"), -- Königsblau: Rebirth (rot-weisse Icons gut sichtbar)
 	economy = pair("#7D97FF", "#3A4FE0"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Türkis #6EEBF0/#1597A8:: Store, Spielzeit-Belohnung
-	social = pair("#7D97FF", "#3A4FE0"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Violett #B98AFF/#6B2FD6: Handel, Team (orange/grüne Icons gut sichtbar)
+	social = pair("#B98AFF", "#6B2FD6"), -- 13.12.2026 wieder leicht lila (Wunsch des Nutzers: Team und Handel wie früher); 12.12.2026 kurz Blau #7D97FF/#3A4FE0, max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Violett #B98AFF/#6B2FD6: Handel, Team (orange/grüne Icons gut sichtbar)
 	progress = pair("#FF8273", "#E0363A"), -- Koralle: Kampf, Optionen
 	blue = pair("#7D97FF", "#3A4FE0"), -- Königsblau (wie collect)
 	purple = pair("#7D97FF", "#3A4FE0"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Violett #B98AFF/#6B2FD6: Fuser, Traits

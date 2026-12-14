@@ -11,6 +11,7 @@
 	prüft das Team (Besitz, Handel, Doppelte, Grösse).
 
 	Reihenfolge (stärkster zuerst; Platz 1 kämpft zuerst):
+	    0. höherer Kampfwert (12.12.2026, TeamSuggest.power)
 	    1. höhere Seltenheit (rarityOrder aus dem Inventar-Schnappschuss Inventory.GetInventory / Update)
 	    2. höheres Level
 	    3. uid (fest, damit gleiche Dinos immer gleich gewählt werden)
@@ -30,8 +31,53 @@ function TeamSuggest.isCandidate(dino: any): boolean
 	return type(dino) == "table" and type(dino.uid) == "string" and dino.inTrade ~= true
 end
 
+--[[
+	12.12.2026: Seit dem Zeitalter-Faktor (Config/Eggs.luau ageStatBonus) ist ein Jura-Episch oft stärker als ein
+	Trias-Legendär. Darum zuerst nach Kampfwert (Shared.Data.getCombatRating × getStageStatFactor³, wie im Kampf),
+	erst bei Gleichstand nach Seltenheit, Level, uid. Ohne Shared.Data (Fehler): die alte Reihenfolge.
+]]
+local GameData: any = nil
+do
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local shared = ReplicatedStorage:FindFirstChild("Shared")
+	local dataModule = if shared then shared:FindFirstChild("Data") else nil
+	if dataModule and dataModule:IsA("ModuleScript") then
+		local ok, result = pcall(require, dataModule)
+		if ok and type(result) == "table" then
+			GameData = result
+		end
+	end
+end
+
+local powerCache: { [string]: number } = {}
+
+--- Kampfwert eines Dinos aus dem Inventar-Schnappschuss (0 bei Fehlern).
+function TeamSuggest.power(dino: any): number
+	if GameData == nil or type(dino.dinoId) ~= "string" then
+		return 0
+	end
+	local key = `{dino.dinoId}|{dino.level}|{dino.variant}|{dino.fossilized}|{dino.egg}`
+	local cached = powerCache[key]
+	if cached then
+		return cached
+	end
+	local okRating, rating = pcall(GameData.getCombatRating, dino.dinoId, tonumber(dino.level) or 1, dino.variant, dino.fossilized == true)
+	-- 13.12.2026: mit Herkunfts-Ei (GameData.getDinoStatFactor)
+	local okFactor, factor = pcall(GameData.getDinoStatFactor or GameData.getStageStatFactor, dino.dinoId, dino.egg)
+	local value = if okRating and type(rating) == "number" then rating else 0
+	if okFactor and type(factor) == "number" and factor > 0 then
+		value *= factor ^ 3
+	end
+	powerCache[key] = value
+	return value
+end
+
 --- Vergleich "a ist stärker als b" (für table.sort).
 function TeamSuggest.stronger(a: any, b: any): boolean
+	local powerA, powerB = TeamSuggest.power(a), TeamSuggest.power(b)
+	if powerA ~= powerB then
+		return powerA > powerB
+	end
 	local rarityA, rarityB = tonumber(a.rarityOrder) or 0, tonumber(b.rarityOrder) or 0
 	if rarityA ~= rarityB then
 		return rarityA > rarityB

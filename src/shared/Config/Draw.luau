@@ -104,6 +104,8 @@ Draw.messages = {
 	invalidEgg = "Dieses Ei gibt es nicht.",
 	--- {egg} = Name des Eis, {hint} = was fehlt (Packs.lockedText), z. B. "Besiege Trainer 2 in Jura."
 	eggLocked = "{egg} ist noch gesperrt. {hint}",
+	--- 13.12.2026: Ei eines anderen Zeitalters ({egg}, {age} = Zeitalter des Eis)
+	wrongAge = "{egg} kannst du erst in {age} öffnen. Geh durch das Portal dorthin.", -- 13.12.2026: nur noch spätere Zeitalter gesperrt
 	--- {currency} = "Münzen"/"Fossilien", {price} = Gesamtpreis des Kaufs.
 	insufficientFunds = "Nicht genug {currency}: Du brauchst {price}.",
 	--- {count} = Eier des Kaufs (= nötige freie Plätze).
@@ -122,7 +124,9 @@ Draw.messages = {
 --- Bei 50 war das Inventar beim Dauerziehen alle 1,8 Min. voll. Bestehende Profile wachsen beim nächsten
 --- Beitritt auf den neuen Wert (MonetizationService setzt das Ziel, Data.setInventorySlots schrumpft nie).
 Draw.inventory = {
-	startSlots = 100,
+	--- 13.12.2026 (Wunsch des Nutzers): Inventar-Limit 1000 (vorher 100). Bestehende Profile hebt
+	--- MonetizationService.refreshEffects beim nächsten Beitritt an (Plätze schrumpfen nie).
+	startSlots = 1000,
 	--- Zusätzliche Plätze durch den Gamepass "Mehr Inventarplätze".
 	gamepassExtraSlots = 150,
 	--- Höchstens so viele Dinos pro Verkaufs-Anfrage (InventoryService).

@@ -16,14 +16,67 @@
 	Stufen (Prompt "Abstufung nach Seltenheit"): 1 Gewöhnlich/Ungewöhnlich, 2 Selten/Episch, 3 Legendär,
 	4 Mythisch, 5 Secret und Bosse. Hybride: Bewegung nach ihrer Seltenheit, Effekt mindestens 4 (Auftrag
 	11.12.2026: "Jeder Hybrid soll einen eigenen extrem speziellen VFX kriegen").
-	Super: Rezept-Feld `super`; fehlt es, spielt Super die Bubble-Attacke (Auftrag: vorerst gleich).
+	Trainer-Kreaturen übernehmen das Rezept von attackFrom mit eigenen Farben und zusätzlichem Super-Effekt.
 ]]
 
 local Recipes = require(script.Parent:WaitForChild("AttackRecipes") :: ModuleScript)
 
+local CreatureStats = require(script.Parent.Parent:WaitForChild("Data"):WaitForChild("CreatureStats") :: ModuleScript)
+
+-- Nur visuelle Verstärkung der Trainer-Super. Bewegung, Treffer und Grundeffekte
+-- kommen aus attackFrom. Keine zweite Kopie der 48 Choreografien pflegen.
+local FINISH = {
+	-- Trias
+	GlutPlateosaurus = "flames", UrzeitWolf = "claw", VulkanEchse = "spikeBurst",
+	SandRaptor = "dust", FeuerFlugsaurier = "feathers", AscheCoelophysis = "smoke",
+	KnochenRaptor = "bite", FeuerRaptor = "flames", GlutDilophosaurus = "burst",
+	UrzeitHerrerasaurus = "bite", LavahornDinosaurier = "explosion", Ignathor = "crack",
+	-- Jura
+	StachelRaptor = "leaves", SumpfRauisuchier = "splash", GiftSalamander = "mist",
+	Dornenechse = "leaves", PanzerAmphibie = "geyser", SchildkroetenDino = "wave",
+	SteinPanzerechse = "crack", Brontar = "burst", PanzerStegosaurus = "crack",
+	Spharion = "roarWave", Gorath = "claw", Terragorn = "spikeBurst",
+	-- Kreide
+	BlitzRaptor = "chain", GiftCeratops = "mist", SchattenRaptor = "sigil",
+	FelsTriceratops = "spikeBurst", EisenAnkylosaurus = "sparks:3", Magmarok = "flames",
+	DonnerPteranodon = "storm", Mammorok = "dust", StachelTriceratops = "shock",
+	Ignarok = "explosion", Hydragon = "leaves", NachtSpinosaurus = "chain",
+	-- Eiszeit
+	FrostBison = "frost", EisNashorn = "spikeBurst", Eiswolf = "mist",
+	KristallEchse = "sparkles", FrostSaebelzahntiger = "bite", Frostgar = "frost",
+	PanzerMammut = "mist", Schneeraptor = "frost", EisGolem = "shock",
+	Chimorax = "storm", FrostDrache = "roarWave", Mammutrex = "crack",
+} :: { [string]: string }
+
+-- Einmal beim Laden auflösen. Eigene Rezepte haben Vorrang. Die Originale
+-- bleiben unverändert, auch wenn derselbe Dino auf der Spielerseite kämpft.
+local resolved: { [string]: any } = table.clone(Recipes.list)
+local sourceIds: { [string]: string } = {}
+for id, creature in CreatureStats.list do
+	if not resolved[id] then
+		local rec = CreatureStats.attackRecipe(id, Recipes.list)
+		if rec and rec.bubble then
+			sourceIds[id] = creature.attackFrom
+			if not rec.super then
+				local super = table.clone(rec.bubble)
+				super.fx = table.clone(rec.bubble.fx or {})
+				super.scale = (rec.bubble.scale or 1) * 1.15
+				local accent = FINISH[id]
+				if accent and not table.find(super.fx, accent) then
+					table.insert(super.fx, accent)
+				end
+				rec.super = super
+			end
+			resolved[id] = rec
+		else
+			warn(`[Attacks] Fehlendes Rezept für {id} ({creature.attackFrom})`)
+		end
+	end
+end
+
 local Attacks = {}
 
-Attacks.RECIPES = Recipes.list
+Attacks.RECIPES = resolved
 Attacks.HYBRID = Recipes.hybrids
 
 --- Seltenheit -> Stufe.
@@ -103,7 +156,7 @@ function Attacks.rarity(id: string?): string?
 	end
 	local data = getData()
 	if data and type(data.getRarity) == "function" then
-		local ok, r = pcall(data.getRarity, id)
+		local ok, r = pcall(data.getRarity, sourceIds[id] or id)
 		if ok and type(r) == "string" then
 			return r
 		end
@@ -112,7 +165,7 @@ function Attacks.rarity(id: string?): string?
 end
 
 function Attacks.isHybrid(id: string?): boolean
-	return type(id) == "string" and Attacks.HYBRID[id] == true
+	return type(id) == "string" and Attacks.HYBRID[sourceIds[id] or id] == true
 end
 
 --- Bewegungs-Stufe 1..5 (Bosse 5).
@@ -138,15 +191,15 @@ local FALLBACK = {
 	bubble = { move = "bite", roar = true, source = "mouth", color = "white", fx = { "orb", "bolt", "star", "ring" } },
 }
 
---- Rezept einer Art/eines Hybrids (nie nil: Ersatz, damit ein fehlender Eintrag nichts kaputt macht).
+--- Rezept einer Art, eines Hybrids oder einer Trainer-Kreatur (nie nil: Ersatz, damit ein fehlender Eintrag nichts kaputt macht).
 function Attacks.get(id: string?): { [string]: any }
-	local rec = if type(id) == "string" then Recipes.list[id] else nil
+	local rec = if type(id) == "string" then resolved[id] else nil
 	return rec or FALLBACK
 end
 
 --- true, wenn es für die Id ein eigenes Rezept gibt.
 function Attacks.has(id: string?): boolean
-	return type(id) == "string" and Recipes.list[id] ~= nil
+	return type(id) == "string" and resolved[id] ~= nil
 end
 
 --- Teil-Rezept für einen Clip: "Attack" = normal, "Special" = bubble, "Super" = super oder bubble.
@@ -165,7 +218,7 @@ end
 --- Alle Ids mit Rezept, sortiert (Testansicht, Doku).
 function Attacks.ids(): { string }
 	local out = {}
-	for id in Recipes.list do
+	for id in resolved do
 		table.insert(out, id)
 	end
 	table.sort(out)

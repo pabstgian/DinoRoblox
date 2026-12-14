@@ -134,6 +134,17 @@ eigenen Hinweis-Toast nicht.
 
 Öffentlich: `TutorialController.isActive()`, `TutorialController.getStep()` (`"Draw"`, `"Team"`, `"Battle"` oder nil).
 
+### Stand 13.12.2026 (Anzeige und Pfeile)
+
+- Anzeige im neuen UI-Stil: `TutorialController/View.luau` (UIStyle/Kit, Farben Blau/Grün/Bernstein/Rot, Bilder aus
+  `Config/UiIcons`). Der Controller baut weiter mit `buildView` auf, was zu sehen ist, und übergibt es an `View`
+  (Tafel rechts mit "Schritt x von 4" und Punkten, Chip, Kampf-Tipp, Dialog "Überspringen?", Abschluss-Fenster mit
+  "2× GLÜCK für 15 Minuten").
+- Pfeile (`TutorialController/Arrow.luau`): Türkis statt Gelb (auf dem Sandboden gut sichtbar). Feste Wege aus
+  `Config.Tutorial.arrow.routes` statt PathfindingService: zum ersten Ei über die linke Treppe auf die Tribüne und
+  dann nach links; zum Kampf-Terminal die Treppe runter und gerade links am Portal vorbei. Die Punkte gelten für
+  die Lobby bei Z = 0 und werden je `lobbyStride` (4000) verschoben. Spitzen liegen per Raycast auf dem Boden.
+
 ## 7. Fairer erster Kampf (seit Fehler-Runde C angeschlossen)
 
 Ohne Tutorial gilt der normale 1v1-Ablauf: Suche, nach 25 s ein Bot mit ±5 % der Team-Stärke und Können 0,35 bis 0,7

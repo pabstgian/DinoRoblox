@@ -365,59 +365,169 @@ end
 ---------------------------------------------------------------------------
 
 function Portals.parkPortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, parent: Instance)
+	--[[
+		Park-Portal (14.12.2026, Wunsch des Nutzers: rund, schön, im Stil des Spiels). Kleiner Bruder des
+		Zeitalter-Portals, aus denselben Bauteilen:
+		  Sockel: zwei runde Stufen mit Riffelblech-Bändern, eingelassener Kristall-Ring (Glas) mit Nieten.
+		  Ring: Stein-Segmente (Farbe col.ring, Material rock) wie die Rippen, Metall-Bänder (Riffelblech) mit Nieten
+		  alle 45°, dazwischen Kristalle (Glas) in Metall-Fassung mit kleinem Leucht-Kern, vorn und hinten.
+		  Innen ein dunkler Metall-Rand, unten eine Stein-Wiege mit Spornen, oben eine Krone mit Juwel.
+		  Scheibe: getöntes Glas (kein grelles Neon), dunklere Innenscheibe, kleiner Kern, 2 durchsichtige Arme.
+		Zeitalter-Farben aus dem Theme (portal, portalGlow). Kleine Akzente: Jura Moos an der Wiege, Eiszeit Schnee
+		auf Krone und Wiege.
+	]]
 	local cfg = rc.config
 	local pr = cfg.parkRing
 	local lp = Look.parkPortal
+	local pc = Look.portal.colors
 	local col, mat = st.col, st.mat
-	local color = cfg.stationColors.Park
-	local water = col.water
+	local ageId: string = rc.age and rc.age.id or "Trias"
+	local portalCol: Color3 = col.portal or cfg.stationColors.Park
+	local runeCol: Color3 = col.portalGlow or portalCol
+	local stoneCol: Color3 = col.ring or col.stone
+	local metalCol: Color3 = col.metal:Lerp(pc.band, 0.6)
+	local darkMetal = metalCol:Lerp(BLACK, 0.35)
 	local model, c = Kit.zoneFor(rc, def, parent)
-	Blocks.box(c, "Base", V3(0, pr.base / 2, 0), V3(pr.width + 6, pr.base, pr.depth + 2), col.stone, Kit.solid(mat.stone))
-	local stp = lp.step
-	Blocks.box(c, "BaseStep", V3(0, stp[2] / 2, -(pr.depth + 2) / 2 - stp[3] / 2), V3(stp[1], stp[2], stp[3]), col.stoneLight, Kit.solid(mat.stone))
-	local centerY = pr.base + pr.height / 2
-	local ra = pr.width / 2 - pr.thickness / 2
-	local rb = pr.height / 2 - pr.thickness / 2
-	local ringCol = col.stone:Lerp(col.foliage, 0.18)
+
+	-- Sockel: zwei runde Stufen, Riffelblech-Bänder, Kristall-Ring mit Nieten
+	local step = 0.8
+	local steps = { pr.width + 7, pr.width + 3.5 }
+	local shades = { col.stoneLight, col.stone:Lerp(WHITE, 0.15) }
+	for i, d in steps do
+		Kit.cylY(c, "Dais" .. tostring(i), 0, (i - 1) * step, i * step, 0, d, shades[i], Kit.solid(mat.stone))
+		Kit.cylY(c, "DaisBand" .. tostring(i), 0, (i - 1) * step + 0.25, i * step - 0.25, 0, d + 0.3, darkMetal, Kit.deco(Enum.Material.DiamondPlate))
+	end
+	local baseTop = #steps * step
+	local g1, g2 = steps[2] - 1.2, steps[2] - 2.6
+	Kit.cylY(c, "BaseGlow", 0, baseTop, baseTop + 0.1, 0, g1, portalCol:Lerp(BLACK, 0.2), Kit.deco(Enum.Material.Glass, { transparency = 0.15 }))
+	Kit.cylY(c, "BaseInner", 0, baseTop, baseTop + 0.2, 0, g2, col.stoneLight, Kit.solid(mat.stone, { shadow = false }))
+	for i = 0, 9 do
+		local a = math.rad(i * 36 + 18)
+		local rr = (g1 + g2) / 4
+		Kit.ball(c, "BaseRivet", V3(math.cos(a) * rr, baseTop + 0.12, math.sin(a) * rr), 0.45, metalCol, Kit.deco(Enum.Material.Metal))
+	end
+
+	-- Ring aus Stein-Segmenten (lokal X = radial, Y = Tiefe, Z = entlang des Rings)
+	local R = pr.width / 2
+	local thick, depth = pr.thickness, pr.depth
+	local ra = R - thick / 2
+	local centerY = baseTop + R + 1.2
+	local n = 16
 	local ringModel = Kit.model(model, "PortalRing", "ParkPortalRing")
 	local rctx = Blocks.sub(c, ringModel)
-	Blocks.ring(rctx, "Ring", centerY, ra, rb, pr.thickness, pr.depth, pr.segments, ringCol, Kit.solid(mat.rock))
-	local lip = lp.lipThickness
-	local ia = pr.width / 2 - pr.thickness + lip / 2 - 0.2
-	local ib = pr.height / 2 - pr.thickness + lip / 2 - 0.2
-	Blocks.ring(rctx, "RingLip", centerY, ia, ib, lip, pr.depth + 0.8, pr.segments, ringCol:Lerp(BLACK, 0.3), Kit.deco(mat.rock))
-	local oa, ob = pr.width / 2, pr.height / 2
-	for _, m in lp.moss do
-		local a = math.rad(m[1])
-		Kit.ball(rctx, "Moss", V3(math.cos(a) * oa, centerY + math.sin(a) * ob, -0.6), m[2], col.foliage, Kit.deco(mat.foliage))
+	local function at(a: number, r: number?): Vector3
+		local rr = r or ra
+		return V3(math.cos(a) * rr, centerY + math.sin(a) * rr, 0)
 	end
-	for i, deg in lp.stones do
-		local a = math.rad(deg)
-		local stone = Blocks.part(rctx, "GlowStone", CFrame.new(math.cos(a) * ra, centerY + math.sin(a) * rb, -(pr.depth / 2 + 0.2)) * CFrame.Angles(0, 0, a), V3(1.6, 1.2, 0.5), color, Kit.deco(NEON))
-		Kit.fx(stone, "Pulse", { Phase = i * 0.5 })
+	local segLen = 2 * math.pi * ra / n
+	for i = 0, n - 1 do
+		local a0, a1 = i * 2 * math.pi / n, (i + 1) * 2 * math.pi / n
+		local p0, p1 = at(a0), at(a1)
+		local mid = (p0 + p1) / 2
+		local cf = CFrame.lookAt(mid, p1, V3(0, 0, 1))
+		Blocks.part(rctx, "Ring", cf, V3(thick, depth, segLen + 0.35), stoneCol, Kit.solid(mat.rock))
+		-- Kristalle in der Mitte jedes zweiten Segments (zwischen den Bändern), vorn und hinten
+		if i % 2 == 1 and not (i == 11 or i == 12) then
+			for _, side in { 1, -1 } do
+				-- Raute (45° gedreht) wie ein geschliffener Kristall
+				local q = math.min(thick * 0.5, segLen * 0.42)
+				local seatCf = cf * CFrame.new(0, side * (depth / 2 + 0.1), 0) * CFrame.Angles(0, math.rad(45), 0)
+				Blocks.part(rctx, "RingRuneSeat", seatCf, V3(q + 0.35, 0.25, q + 0.35), darkMetal, Kit.deco(Enum.Material.Metal))
+				Blocks.part(rctx, "RingRune", seatCf * CFrame.new(0, side * 0.12, 0), V3(q, 0.3, q), runeCol:Lerp(BLACK, 0.15), Kit.deco(Enum.Material.Glass, { transparency = 0.2 }))
+				local core = Blocks.part(rctx, "RingRuneCore", seatCf * CFrame.new(0, side * 0.16, 0), V3(q * 0.4, 0.24, q * 0.4), runeCol, Kit.deco(NEON, { transparency = 0.4 }))
+				Kit.fx(core, "Pulse", { Phase = i * 0.35 })
+			end
+		end
 	end
-	Contracts.portalCore(rc, c, water, {
-		shape = "rect",
-		width = pr.plane[1],
-		height = pr.plane[2],
+	-- Metall-Bänder mit Nieten alle 45° (nicht unten an der Wiege)
+	for j = 0, 7 do
+		local a = j * math.pi / 4
+		if j ~= 6 then
+			local p = at(a)
+			local tangent = V3(-math.sin(a), math.cos(a), 0)
+			local bandCf = CFrame.lookAt(p, p + tangent, V3(0, 0, 1))
+			local bw, bh = thick + 0.4, depth + 0.4
+			Blocks.part(rctx, "RingBand", bandCf, V3(bw, bh, 0.9), metalCol, Kit.deco(Enum.Material.DiamondPlate))
+			for _, off in { V3(bw * 0.25, bh / 2, 0), V3(-bw * 0.25, bh / 2, 0), V3(bw * 0.25, -bh / 2, 0), V3(-bw * 0.25, -bh / 2, 0), V3(bw / 2, 0, 0) } do
+				Kit.ball(rctx, "BandRivet", (bandCf * CFrame.new(off)).Position, 0.38, metalCol:Lerp(WHITE, 0.25), Kit.deco(Enum.Material.Metal))
+			end
+		end
+	end
+	-- dunkler Metall-Rand innen und feiner Kristall-Saum
+	local lipR = ra - thick / 2 - 0.15
+	Blocks.ring(rctx, "RingLip", centerY, lipR, lipR, 0.5, depth - 0.3, 24, darkMetal, Kit.deco(Enum.Material.DiamondPlate))
+	Blocks.ring(rctx, "RingGlow", centerY, lipR - 0.35, lipR - 0.35, 0.22, depth - 0.8, 24, runeCol:Lerp(BLACK, 0.1), Kit.deco(Enum.Material.Glass, { transparency = 0.25 }))
+
+	-- Stein-Wiege unten mit zwei Spornen und Metall-Band
+	local bottom = centerY - R
+	local cradleH = bottom - baseTop + thick * 0.6
+	Blocks.part(c, "Cradle", CFrame.new(0, baseTop + cradleH / 2, 0), V3(5.2, cradleH, depth + 0.9), col.stoneDark, Kit.solid(mat.stone))
+	Blocks.part(c, "CradleBand", CFrame.new(0, baseTop + cradleH * 0.55, 0), V3(5.5, 0.7, depth + 1.2), metalCol, Kit.deco(Enum.Material.DiamondPlate))
+	for _, sx in { 1, -1 } do
+		Kit.wedge(c, "CradleSpur", CFrame.new(sx * 3.6, baseTop + 1.1, 0) * CFrame.Angles(0, sx * math.pi / 2, 0), V3(depth + 0.6, 2.2, 2), col.stoneDark, Kit.solid(mat.stone))
+	end
+
+	-- Krone oben: Kragen, Kappe, Juwel (Glas-Schale, kleiner Leucht-Kern) mit Licht
+	local top = centerY + R
+	Kit.cylY(c, "CrownCollar", 0, top - 0.6, top + 0.4, 0, depth + 0.6, metalCol, Kit.solid(mat.metal))
+	Kit.ball(c, "CrownCap", V3(0, top + 0.5, 0), 2.4, stoneCol, Kit.solid(mat.rock))
+	local gemY = top + 1.9
+	Kit.ball(c, "CrownGemShell", V3(0, gemY, 0), 1.7, portalCol:Lerp(BLACK, 0.1), Kit.deco(Enum.Material.Glass, { transparency = 0.25 }))
+	local gem = Kit.ball(c, "CrownGem", V3(0, gemY, 0), 0.9, portalCol, Kit.deco(NEON, { transparency = 0.2 }))
+	Kit.fx(gem, "Pulse", { Phase = 0.9 })
+	Kit.light(gem, portalCol, 14, 0.8)
+	Kit.cylY(c, "CrownSpike", 0, gemY + 0.6, gemY + 1.6, 0, 0.35, metalCol, Kit.deco(mat.metal))
+
+	-- Akzente je Zeitalter (dezent)
+	if ageId == "Jura" then
+		for _, m in { { -2.4, 1.1 }, { 2.3, 0.9 }, { -1.2, 0.7 } } do
+			Kit.ball(c, "Moss", V3(m[1], baseTop + cradleH - 0.2, -((depth + 0.9) / 2 - 0.2)), m[2] * 1.6, col.foliage, Kit.deco(mat.foliage))
+		end
+	elseif ageId == "Eiszeit" then
+		Kit.ball(c, "SnowCap", V3(0, top + 1.05, 0), 2.1, WHITE, Kit.deco(Enum.Material.Snow))
+		Blocks.part(c, "CradleSnow", CFrame.new(0, baseTop + cradleH + 0.1, 0), V3(5.4, 0.35, depth + 1.1), WHITE, Kit.deco(Enum.Material.Snow))
+	end
+
+	-- Scheibe: getöntes Glas wie die Zeitalter-Kugel, dunklere Innenscheibe, kleiner Kern, 2 Arme
+	local D = pr.plane[1]
+	local plane = Contracts.portalCore(rc, c, portalCol, {
+		shape = "disk",
+		width = D,
+		height = D,
 		centerY = centerY,
 		swirlCount = pr.swirlCount,
 		swirlSize = pr.swirlSize,
+		transparency = 0.4,
 	})
-	Blocks.box(c, "PlaneInner", V3(0, centerY, -0.4), V3(pr.plane[1] * 0.7, pr.plane[2] * 0.78, 0.3), water:Lerp(WHITE, 0.4), Kit.deco(NEON, { transparency = 0.4 }))
+	plane.Material = Enum.Material.Glass
+	plane.Transparency = 0.15
+	local planeLight = plane:FindFirstChildWhichIsA("Light")
+	if planeLight then
+		planeLight.Brightness *= 0.6
+	end
+	local diskY = CFrame.Angles(0, math.pi / 2, 0)
+	local innerOpts = Kit.deco(Enum.Material.SmoothPlastic, { transparency = lp.innerTransparency or 0.35 })
+	innerOpts.shape = "Cylinder"
+	Blocks.part(c, "PlaneInner", CFrame.new(0, centerY, -0.35) * diskY, V3(0.2, D * 0.72, D * 0.72), portalCol:Lerp(pc.deep, 0.45), innerOpts)
+	local coreOpts = Kit.deco(NEON, { transparency = 0.45 })
+	coreOpts.shape = "Cylinder"
+	Blocks.part(c, "PlaneCore", CFrame.new(0, centerY, -0.45) * diskY, V3(0.2, D * 0.14, D * 0.14), portalCol:Lerp(WHITE, 0.45), coreOpts)
 	local arms = Kit.model(model, "SwirlArms")
 	local actx = Blocks.sub(c, arms)
-	local na, ns = math.floor(lp.arms), math.floor(lp.armSegments)
+	-- weiche Spiral-Arme: viele kurze Stücke, getönt, durchsichtig
+	local na, ns = math.max(2, math.floor(lp.arms)), 18
+	local armCol = portalCol:Lerp(WHITE, 0.4)
 	for k = 0, na - 1 do
-		local pts = armPoints(na, ns, 0.8, pr.plane[1] / 2 - 0.6, 160, k)
+		local pts = armPoints(na, ns, 0.8, D / 2 - 0.7, 220, k)
 		for i = 1, ns do
 			local a, b = pts[i], pts[i + 1]
-			Kit.beam(actx, "SwirlArm", V3(a.X, centerY + a.Y, -0.7), V3(b.X, centerY + b.Y, -0.7), 0.7, 0.2, water:Lerp(WHITE, 0.7), Kit.deco(NEON, { transparency = 0.2 }))
+			local w = 0.6 * (0.35 + 0.65 * math.sin(math.pi * (i - 0.5) / ns))
+			Kit.beam(actx, "SwirlArm", V3(a.X, centerY + a.Y, -0.55), V3(b.X, centerY + b.Y, -0.55), w, 0.12, armCol, Kit.deco(NEON, { transparency = 0.6 }))
 		end
 	end
 	arms.WorldPivot = c.origin * CFrame.new(0, centerY, 0)
 	Kit.fx(arms, "Spin", { Speed = Look.fx.parkSwirlSpeed })
-	local fxPart = Blocks.box(c, "SwirlFx", V3(0, centerY, 0), V3(pr.plane[1] - 1, pr.plane[2] - 2, 0.5), water, { transparency = 1, collide = false, shadow = false })
+	local fxPart = Blocks.box(c, "SwirlFx", V3(0, centerY, 0), V3(D - 1, D - 1, 0.5), portalCol, { transparency = 1, collide = false, shadow = false })
 	Kit.emitter(fxPart, "parkDrift")
 	Contracts.finishZone(rc, model, c, V3(0, 3, -6), V3(0, def.height + cfg.labels.above, 0))
 

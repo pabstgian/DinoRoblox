@@ -194,6 +194,9 @@ Settings.disableCharacterControls = true
 Settings.arena = {
 	--- STUDIO-TEST: Ort der Arena. Muss frei sein (nicht in der Lobby, nicht unter FallenPartsDestroyHeight).
 	origin = Vector3.new(0, 900, 9000),
+	--- 13.12.2026: private Arena (Trainer, Bosse, Raids, Bot-Kämpfe, weitere Spieler-Kämpfe) = lokale Kopie der
+	--- Hauptarena, um diesen Abstand verschoben (PrivateArena.luau). Weit östlich: frei von Map, Park und altem Ort.
+	privateOffset = Vector3.new(20000, 0, 0),
 	platformSize = Vector3.new(200, 4, 110),
 	--- Abstand zwischen den beiden Dinos (Schnauze zu Schnauze).
 	gap = 7,
@@ -232,6 +235,13 @@ Settings.arena = {
 	cameraBottomReserveCompact = 0.18,
 	cameraCompactHeight = 520,
 	cameraSmoothing = 5,
+	--- 13.12.2026: Kamera bleibt in der Arena (Arena:_fitCamera). Verdeckt eine Mauer die Sicht, wird die Kamera in
+	--- Schritten von cameraPitchStepDeg steiler (höchstens cameraMaxPitchDeg); reicht das nicht, rückt sie bis
+	--- cameraWallPadding Studs vor das Hindernis und öffnet den Sichtwinkel (höchstens cameraMaxFov).
+	cameraMaxPitchDeg = 62,
+	cameraPitchStepDeg = 6,
+	cameraWallPadding = 3,
+	cameraMaxFov = 90,
 	--- Zoom bei Spezial/Super: Sichtwinkel kurz enger und Blick zum Angreifer (Arena:zoom).
 	zoomFovSpecial = 34,
 	zoomFovSuper = 28,
@@ -878,6 +888,7 @@ Settings.kampf = {
 		trainerStep = "Trainer %d",
 		boss = "BOSS",
 		trainerFight = "KÄMPFEN",
+		trainerReplay = "NOCHMAL", -- 13.12.2026: besiegten Kampf wiederholen
 		trainerFooter = "KÄMPFEN: %s",
 		trainerAllDone = "Alles besiegt",
 		trainerProgress = "%d/4 besiegt",
@@ -970,10 +981,14 @@ function Settings.useMapArena(): boolean
 end
 
 --- Kampf-Ort. stage = { x, z } Platz um die Arena-Mitte (vom Server, Map.arena.battleSlots; 10.12.2026).
-function Settings.arenaOrigin(age: string?, stage: any?): Vector3
+function Settings.arenaOrigin(age: string?, stage: any?, private: boolean?): Vector3
 	if Settings.useMapArena() then
 		local ok, origin = pcall(loadMap().getArenaOrigin, age)
 		if ok and typeof(origin) == "Vector3" then
+			-- 13.12.2026: private Arena = Kopie der Hauptarena, verschoben (PrivateArena.luau)
+			if private == true then
+				return origin + Settings.arena.privateOffset
+			end
 			if type(stage) == "table" then
 				origin += Vector3.new(tonumber(stage.x) or 0, 0, tonumber(stage.z) or 0)
 			end

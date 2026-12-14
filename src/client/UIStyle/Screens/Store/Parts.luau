@@ -58,18 +58,18 @@ Parts.SETTINGS = {
 	cardWidth = 172,
 	cardHeight = 270,
 	cardWidthCompact = 140,
-	cardHeightCompact = 226,
+	cardHeightCompact = 202,
 	cardCorner = 16,
-	cardArt = 0.56, -- Anteil der Kartenhöhe für das Bild
+	cardArt = 0.445, -- Anteil der Kartenhöhe für das Bild
 	cardBob = 4, -- Pixel, die das Bild auf und ab schwebt
 	cardBobSeconds = 1.6,
 	cardRaysSpeed = 22, -- Grad pro Sekunde
 	cardShineEvery = 3.2, -- Sekunden zwischen zwei Glanz-Streifen (plus Zufall)
 	limitedColor = Color3.fromRGB(255, 38, 38),
 	limitedPulse = 0.06, -- Pulsieren der roten Schrift (Anteil Grösse)
-	tabWidth = 128,
+	tabWidth = 144,
 	tabHeight = 54,
-	tabWidthCompact = 104,
+	tabWidthCompact = 122,
 	tabHeightCompact = 42,
 	--- Kartenfarben je Stufe (oben hell, unten satt). Namen wie Theme.rarities.
 	tierColors = {
@@ -82,6 +82,17 @@ Parts.SETTINGS = {
 }
 
 local SET = Parts.SETTINGS
+
+-- Reserve the icon before fitting translations, prices and countdowns.
+local function fitButton(candy: any)
+	local label: TextLabel = candy.label
+	local icon = label.Parent and label.Parent:FindFirstChild("Icon")
+	local reserved = if icon and icon:IsA("GuiObject") then icon.Size.X.Offset + Theme.candy.iconGap else 0
+	label.AutomaticSize = Enum.AutomaticSize.None
+	label.Size = UDim2.new(1, -reserved, 1, -4)
+	label.TextScaled = true
+	Kit.new("UITextSizeConstraint", { MaxTextSize = label.TextSize }, label)
+end
 
 local function compact(): boolean
 	return Kit.isCompact()
@@ -146,6 +157,12 @@ function Parts.pill(opts: { [string]: any }): any
 		ZIndex = (opts.zIndex or 2) + 1,
 		TextColor3 = opts.textColor or Theme.colors.text,
 	}, frame)
+	if opts.width then
+		label.AutomaticSize = Enum.AutomaticSize.None
+		label.Size = UDim2.new(1, -(if icon then math.floor(h * .78) + 5 else 0), 1, -4)
+		label.TextScaled = true
+		Kit.new("UITextSizeConstraint", { MaxTextSize = math.floor(h * .5) }, label)
+	end
 	return {
 		frame = frame,
 		label = label,
@@ -296,8 +313,9 @@ function Parts.banner(opts: { [string]: any }): any
 	Kit.new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0, 1) }, gloss)
 
 	-- Bilder links (mehrere mit "+")
-	local boxSize = h - 28
 	local items: { any } = opts.items or { { icon = opts.icon or "gift" } }
+	local reserve = (if c then SET.buyWidthCompact else SET.buyWidth) + (if opts.onInfo then 62 else 0)
+	local boxSize = math.clamp(math.floor((width - reserve - 200 - #items * 8) / math.max(1, #items * 1.3)), 26, h - 28)
 	local row: Frame = Kit.new("Frame", {
 		Name = "Items",
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -343,6 +361,7 @@ function Parts.banner(opts: { [string]: any }): any
 			end
 		end,
 	})
+	fitButton(buy)
 	local rightUsed = buyW + 14
 	local info = nil
 	if opts.onInfo then
@@ -429,6 +448,8 @@ function Parts.banner(opts: { [string]: any }): any
 		TextColor3 = opts.effectColor or Theme.colors.text,
 		Visible = (opts.effect or "") ~= "",
 	}, column)
+	effect.TextScaled = true
+	Kit.new("UITextSizeConstraint", { MaxTextSize = effectSize }, effect)
 	local subtitle: TextLabel = Kit.text({
 		Name = "Subtitle",
 		text = opts.subtitle or "",
@@ -452,7 +473,7 @@ function Parts.banner(opts: { [string]: any }): any
 		local sign: Frame = Kit.new("Frame", {
 			Name = "Sign",
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0, textX + 60, 0, 4),
+			Position = UDim2.new(0, math.max(66, textX / 2), 0, 4),
 			Size = UDim2.fromOffset(if c then 96 else 120, if c then 24 else 30),
 			Rotation = -6,
 			BackgroundColor3 = Theme.colors.white,
@@ -724,7 +745,7 @@ function Parts.offerCard(opts: { [string]: any }): any
 	}, opts.parent)
 
 	-- Bild-Feld (CanvasGroup: runde Ecken schneiden Strahlen und Glanz sauber ab)
-	local artH = math.floor(h * SET.cardArt)
+	local artH = math.floor(h * (if c then .39 else SET.cardArt))
 	local art: CanvasGroup = Kit.new("CanvasGroup", {
 		Name = "Art",
 		Position = UDim2.fromOffset(6, 6),
@@ -769,16 +790,19 @@ function Parts.offerCard(opts: { [string]: any }): any
 	sparkles(art, z + 3, if c then 3 else 4)
 
 	-- Bild (schwebt)
-	local iconSize = math.floor(math.min(artH * 0.62, (w - 12) * 0.62))
+	local top = if opts.onInfo or opts.badge then (if c then 32 else 36) else 4
+	local bottom = if c then 14 else 16
+	local iconY = (top + artH - bottom) / 2
+	local iconSize = math.max(32, math.floor(math.min(artH - top - bottom - SET.cardBob * 2, w - 26)))
 	local icon = Kit.icon(opts.icon or "gift", iconSize, art, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.56),
+		Position = UDim2.new(.5, 0, 0, iconY),
 		ZIndex = z + 2,
 	})
 	local phase = math.random() * 2
 	Kit.fx.animate(icon, function(now)
 		local t = math.sin((now / SET.cardBobSeconds + phase) * math.pi)
-		icon.Position = UDim2.new(0.5, 0, 0.56, math.floor(t * SET.cardBob))
+		icon.Position = UDim2.new(.5, 0, 0, iconY + math.floor(t * SET.cardBob))
 		icon.Rotation = t * 3
 	end)
 	-- Glanz-Streifen von Zeit zu Zeit
@@ -878,7 +902,7 @@ function Parts.offerCard(opts: { [string]: any }): any
 	end
 
 	-- Name und Kurztext
-	local nameY = 6 + artH + (if c then 12 else 15)
+	local nameY = 6 + artH + (if c then 15 else 18)
 	local titleSize = if c then 15 else 18
 	local title: TextLabel = Kit.text({
 		Name = "Title",
@@ -901,8 +925,8 @@ function Parts.offerCard(opts: { [string]: any }): any
 		text = opts.subtitle or "",
 		size = subSize,
 		color = Theme.colors.textDim,
-		Position = UDim2.fromOffset(8, nameY + titleSize + 4),
-		Size = UDim2.new(1, -16, 1, -(nameY + titleSize + 4 + btnH + 12)),
+		Position = UDim2.fromOffset(8, nameY + titleSize + 7),
+		Size = UDim2.new(1, -16, 1, -(nameY + titleSize + 7 + btnH + 15)),
 		TextWrapped = true,
 		TextScaled = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
@@ -983,6 +1007,7 @@ function Parts.categoryTab(opts: { [string]: any }): any
 		textSize = if c then 15 else 18,
 		onClick = opts.onClick,
 	})
+	fitButton(candy)
 	local ring: Frame = Kit.new("Frame", {
 		Name = "Selected",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1000,7 +1025,7 @@ function Parts.categoryTab(opts: { [string]: any }): any
 		button = candy,
 		setSelected = function(on: boolean)
 			ring.Visible = on
-			scale.Scale = if on then 1.04 else 0.96
+			scale.Scale = if on then 1 else 0.96
 			local dim = candy.button:FindFirstChild("Dim")
 			if on and dim then
 				dim:Destroy()

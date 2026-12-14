@@ -428,7 +428,18 @@ function FreeDinoController.claim()
 				setState(result.state)
 			end
 			if result.ok then
-				OldKit.toast((string.gsub(T.done, "{name}", dinoName())), "success")
+				-- 13.12.2026: Belohnungs-Fenster im neuen Stil (Kit.reward) statt Meldung
+				local done = (string.gsub(T.done, "{name}", dinoName()))
+				local shown = type(UI.reward) == "function"
+					and pcall(UI.reward, {
+						title = "GRATIS-DINO!",
+						icon = "dino",
+						items = { { icon = "dino", amount = dinoName(), label = "LIMITED" } },
+						text = done,
+					})
+				if not shown then
+					OldKit.toast(done, "success")
+				end
 			else
 				OldKit.toast(result.message or T.failed, "warning")
 			end

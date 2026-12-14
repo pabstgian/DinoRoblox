@@ -39,6 +39,7 @@
 	Python-Port: tools/mapview/detail_lobby.py (egg_displays).
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -247,7 +248,17 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 	local c = Blocks.sub(rc.blocks, model, frame)
 	local D, k = s.disc, s.scale
 	-- Fertiges Ei-Modell (falls importiert): vorher skalieren, damit der Rahmen des Spezial-Eis darüber passt
+	-- The client swaps this inexpensive far shell for the Blender model in view.
+	-- Imported GLBs remain untouched in ServerStorage as the legacy fallback.
+	local modules = ReplicatedStorage.Shared:FindFirstChild("Modules")
+	-- 14.12.2026 (Wunsch des Nutzers: "bei der Tribüne sieht man keine Eier"): Die "DetailedEggShell"-Hülle brauchte
+	-- ein Client-Skript, das im aktiven EggPreviewController fehlt (nur noch in ServerStorage.NoppenStand_20261214),
+	-- darum blieb die Tribüne leer. Jetzt stehen die echten Ei-Modelle da, die auch das Ei-Kino beim Öffnen zeigt
+	-- (ServerStorage/MapModels/Eggs, für den Client kopiert von EggModelService). Gesperrt sind sie grau (lockColor),
+	-- offen in ihren Farben. Nur wenn ein Modell fehlt: Noppen-Ei aus Shared/Modules/EggModel.
 	local template = modelTemplate(d.id)
+	local eggModuleScript = if template == nil and modules then modules:FindFirstChild("EggModel") else nil
+	local detailed = false
 	local eggMesh: Model?, meshH, meshOffset = nil, 0, CFrame.identity
 	if template then
 		local ok, m, h, off = pcall(scaledModel, template, d.id, D)
@@ -394,6 +405,53 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 		end
 	end
 	eggModel.WorldPivot = c.origin * CFrame.new(0, cy, 0)
+	-- Ei aus Shared/Modules/EggModel statt der einfachen Schale (14.12.2026, siehe oben)
+	if eggModuleScript and eggModuleScript:IsA("ModuleScript") then
+		local ok, built = pcall(function()
+			local EM = (require :: any)(eggModuleScript)
+			local m = EM.build(d.id, "World")
+			local _, size = m:GetBoundingBox()
+			if size.Y > 0.01 then
+				m:ScaleTo(m:GetScale() * eh * 1.05 / size.Y)
+			end
+			local bbCf = m:GetBoundingBox()
+			m:PivotTo(c.origin * CFrame.new(0, cy, 0) * bbCf:ToObjectSpace(m:GetPivot()).Rotation)
+			local bb2 = m:GetBoundingBox()
+			m:PivotTo(m:GetPivot() + ((c.origin * CFrame.new(0, cy, 0)).Position - bb2.Position))
+			return m
+		end)
+		if ok and built then
+			local biggest: BasePart? = nil
+			for _, inst in built:GetDescendants() do
+				if inst:IsA("BasePart") then
+					local locked = inst:GetAttribute("LockedColor")
+					if typeof(locked) == "Color3" then
+						inst.Color = locked
+					end
+					if biggest == nil or inst.Size.Magnitude > (biggest :: BasePart).Size.Magnitude then
+						biggest = inst
+					end
+				end
+			end
+			-- Licht und Funkeln (Spezial-Ei) von der Schale an das Modell, dann Schale und Muster weg
+			if biggest then
+				for _, inst in shell:GetChildren() do
+					if inst:IsA("Light") or inst:IsA("ParticleEmitter") then
+						inst.Parent = biggest
+					end
+				end
+			end
+			for _, inst in eggModel:GetChildren() do
+				if inst:IsA("BasePart") and (inst.Name == "EggShell" or inst.Name == "EggSpot" or inst.Name == "EggBand") then
+					inst:Destroy()
+				end
+			end
+			built.Name = "EggBody"
+			built.Parent = eggModel
+		elseif not ok then
+			warn(`[Map] Ei {d.id}: EggModel nicht gebaut: {built}`)
+		end
+	end
 	Kit.fx(eggModel, "Egg", { Phase = tier * 1.3 + d.slot * 0.7, EggId = d.id })
 
 	-- Preisschild vor der Scheibe (leicht nach hinten geneigt). Hinter der Zahl das UI-Icon der Währung
@@ -609,6 +667,10 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 
 	model.WorldPivot = c.origin
 	Kit.fx(model, "EggDisplay", { EggId = d.id })
+	if detailed then
+		eggModel:SetAttribute("ShellHeight", eh)
+		CollectionService:AddTag(eggModel, "DetailedEggShell")
+	end
 end
 
 --- Alle Eier der Tribüne (Stufe k = Map.ages[k]) in den Ordner "EggDisplays" unter `parent`.

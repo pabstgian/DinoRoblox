@@ -428,7 +428,7 @@ local function listenGlobal()
 		local success = info.code == "sold" or info.code == "soldFree" or info.code == "fed"
 		Kit.toast(info.message, if success then "success" else "warning")
 		-- Sound (SoundController, Config/Sounds): verkauft / Fehler
-		controllerCall("SoundController", "play", if success then (if info.code == "fed" then "claim" else "sell") else "error")
+		controllerCall("SoundController", "play", if success then (if info.code == "fed" then "levelUp" else "sell") else "error")
 	end)
 	Remotes.listen("Monetization", "PurchaseResult", function(info)
 		if type(info) ~= "table" or type(info.message) ~= "string" or info.message == "" then
@@ -446,7 +446,24 @@ local function listenGlobal()
 			return
 		end
 		if type(payload.message) == "string" and payload.message ~= "" then
-			Kit.toast(payload.message, "success", 8)
+			-- 13.12.2026: Belohnungs-Fenster im neuen Stil (UIStyle Kit.reward) statt Meldung
+			local amount = tonumber(payload.amount)
+			local shown = false
+			if amount and amount > 0 then
+				shown = pcall(function()
+					local StyleKit = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript) :: any
+					StyleKit.reward({
+						title = "WILLKOMMEN ZURÜCK!",
+						icon = "coins",
+						items = { { icon = "coins", amount = "+" .. Kit.fmt.int(amount), label = "Münzen" } },
+						text = "Deine Pets haben für dich gesammelt.",
+						sound = "none",
+					})
+				end)
+			end
+			if not shown then
+				Kit.toast(payload.message, "success", 8)
+			end
 			controllerCall("SoundController", "play", "reward")
 		end
 	end)

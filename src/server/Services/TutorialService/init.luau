@@ -6,25 +6,30 @@
 	Der Fortschritt steht im Spielstand (profile.tutorial, nur über die Data-API geändert):
 	    step       Anzahl erledigter Schritte (0 .. #Config.Tutorial.steps)
 	    completed  true = fertig oder übersprungen. Danach ändert der Dienst nichts mehr (Abschluss einmalig).
-	    flags      "finished" | "skipped" | "autoCompleted" (Config.Tutorial.flags)
+	    flags      "finished" | "skipped" | "autoCompleted" | "rewardGranted" (Config.Tutorial.flags)
+
+	Ablauf seit 13.12.2026 (Wunsch des Nutzers): Walk (zum ersten Ei laufen), Eggs (3 Eier öffnen), Team (3 Dinos
+	ins Team), Battle (ersten Kampf GEWINNEN). Bei "finished" vergibt der Dienst genau einmal die Startbelohnung
+	(Config.Tutorial.reward: Glückstrank-Zeit über Data.addPotionTime, Flag "rewardGranted"). Überspringen und alte
+	Spielstände ("autoCompleted") bekommen sie nicht.
 
 	Der Client erkennt Fortschritt (Zieh-Ergebnis, Team, Kampfende) und meldet ihn (Advance). Der Server prüft
 	jede Meldung am Spielstand:
 	    - gültige Schritt-Nummer: ganze Zahl, 1 .. Anzahl Schritte
 	    - nur vorwärts: grösser als der gespeicherte Schritt
-	    - Bedingung erfüllt: Draw = mindestens 1 Dino, Team = volles Team, Battle = Kampf beendet
+	    - Bedingung erfüllt: Walk = Figur beim Ei (Server misst den Abstand) oder schon Eier geöffnet,
+	      Eggs = stats.totalDraws >= count, Team = volles Team, Battle = ein Kampf gewonnen
 	    - nach dem Abschluss nichts mehr
 	Zusätzlich holt der Server den Stand selbst nach (Spielstand geladen, Dinos/Team/Kampf geändert, Kampf
 	beendet). So stimmt der Fortschritt auch, wenn eine Meldung des Clients fehlt, und alte Spielstände mit
 	Kampferfahrung bekommen das Tutorial nie zu sehen ("autoCompleted").
-	Das Tutorial vergibt nichts von Wert.
-
 	REMOTES (System "Tutorial", über Shared.Net)
 	    GetState  RemoteFunction  Client -> Server  ()              -> State
 	    Advance   RemoteEvent     Client -> Server  (step: number)  Antwort als State (mit code)
 	    Skip      RemoteEvent     Client -> Server  ()              Antwort als State (mit code)
 	    State     RemoteEvent     Server -> Client  (State)         nach jeder Änderung, solange das Tutorial läuft
-	    State = { ok, code?, enabled, step, stepCount, completed, skipped, dinoCount, teamCount, teamSize }
+	    State = { ok, code?, enabled, step, stepCount, completed, skipped, dinoCount, teamCount, teamSize,
+	              eggsOpened, eggsNeeded, wins, rewardGranted }
 
 	VERTRAG FÜR ANDERE DIENSTE (mit Punkt aufrufen, wartet nie)
 	    TutorialService.getState(player): State?
@@ -54,6 +59,10 @@ local FLAGS = TutorialConfig.flags or {}
 local FLAG_SKIPPED: string = FLAGS.skipped or "skipped"
 local FLAG_FINISHED: string = FLAGS.finished or "finished"
 local FLAG_AUTO: string = FLAGS.autoCompleted or "autoCompleted"
+local FLAG_REWARD: string = FLAGS.rewardGranted or "rewardGranted"
+
+--- Schritt Walk: so nah (Studs) muss die Figur am Kauf-Punkt des Eis stehen.
+local WALK_RADIUS: number = (TutorialConfig.server and tonumber(TutorialConfig.server.walkRadius)) or 24
 
 local RATE = (TutorialConfig.server and TutorialConfig.server.rateLimits) or {}
 local RATE_GET_STATE: number = RATE.getState or 1
@@ -67,8 +76,11 @@ local TutorialService = {}
 ---------------------------------------------------------------------------
 
 local stateRemote: RemoteEvent? = nil
+local grantReward: (player: Player) -> ()
 --- Spieler hat in dieser Sitzung einen Kampf beendet (BattleService.BattleEnded, nicht abgebrochen).
 local battleSeen: { [Player]: boolean } = {}
+--- 13.12.2026: Spieler hat in dieser Sitzung einen Kampf gewonnen (Schritt Battle).
+local battleWon: { [Player]: boolean } = {}
 --- Nachholen ist schon eingeplant (task.defer), damit viele Änderungen hintereinander nur einmal rechnen.
 local catchUpQueued: { [Player]: boolean } = {}
 --- Zuletzt gesendeter Stand (Kurzform), damit gleiche Stände nicht doppelt geschickt werden.
@@ -127,6 +139,71 @@ local function teamCountOf(profile: any): number
 	return if type(profile.team) == "table" then #profile.team else 0
 end
 
+--- Siege laut Kampfbilanz (13.12.2026: Schritt Battle verlangt einen Sieg).
+local function winsOf(profile: any): number
+	local battle = profile.battle
+	return if type(battle) == "table" then tonumber(battle.wins) or 0 else 0
+end
+
+--- Geöffnete Eier (jedes Ei gibt einen Dino, auch Triple Open; DrawService zählt stats.totalDraws).
+local function eggsOpenedOf(profile: any): number
+	local stats = profile.stats
+	return if type(stats) == "table" then tonumber(stats.totalDraws) or 0 else 0
+end
+
+local function stepOf(id: string): any?
+	for _, step in TutorialConfig.steps do
+		if step.id == id then
+			return step
+		end
+	end
+	return nil
+end
+
+--- Schritt Eggs: so viele Eier (Config step.count, Standard 3).
+local function eggsNeeded(): number
+	local step = stepOf("Eggs")
+	local count = if step then tonumber(step.count) else nil
+	return if count ~= nil and count >= 1 then math.floor(count) else 3
+end
+
+--- Kauf-Punkte (Teil "EggPrompt", Attribut EggId) je Ei; jedes Zeitalter hat eine Kopie der Eier-Tribüne.
+local eggMarkers: { [string]: { BasePart } } = {}
+
+local function markersOf(eggId: string): { BasePart }
+	local list = eggMarkers[eggId]
+	if list ~= nil and #list > 0 and list[1].Parent ~= nil then
+		return list
+	end
+	local found: { BasePart } = {}
+	local map = workspace:FindFirstChild("MapNeu") or workspace
+	for _, inst in map:GetDescendants() do
+		if inst.Name == "EggPrompt" and inst:IsA("BasePart") and inst:GetAttribute("EggId") == eggId then
+			table.insert(found, inst)
+		end
+	end
+	eggMarkers[eggId] = found
+	return found
+end
+
+--- true, wenn die Figur höchstens WALK_RADIUS (waagrecht) vom Kauf-Punkt des Tutorial-Eis entfernt steht.
+local function nearTutorialEgg(player: Player): boolean
+	local step = stepOf("Walk")
+	local eggId = if step and type(step.egg) == "string" then step.egg else nil
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if eggId == nil or root == nil or not root:IsA("BasePart") then
+		return false
+	end
+	for _, marker in markersOf(eggId) do
+		local offset = marker.Position - root.Position
+		if Vector3.new(offset.X, 0, offset.Z).Magnitude <= WALK_RADIUS and math.abs(offset.Y) <= WALK_RADIUS then
+			return true
+		end
+	end
+	return false
+end
+
 local function battlesOf(profile: any): number
 	local battle = profile.battle
 	if type(battle) ~= "table" then
@@ -140,14 +217,20 @@ end
 ---------------------------------------------------------------------------
 
 local CONDITIONS: { [string]: (player: Player, profile: any) -> boolean } = {
-	Draw = function(player: Player, _profile: any): boolean
-		return Data.getDinoCount(player) >= 1
+	-- 13.12.2026: zum ersten Ei laufen. Alte Spielstände mit geöffneten Eiern oder Kämpfen gelten als dort gewesen.
+	Walk = function(player: Player, profile: any): boolean
+		return eggsOpenedOf(profile) >= 1 or battlesOf(profile) >= 1 or nearTutorialEgg(player)
+	end,
+	-- 13.12.2026: `count` Eier öffnen (stats.totalDraws).
+	Eggs = function(_player: Player, profile: any): boolean
+		return eggsOpenedOf(profile) >= eggsNeeded()
 	end,
 	Team = function(_player: Player, profile: any): boolean
 		return teamCountOf(profile) >= getTeamSize()
 	end,
+	-- 13.12.2026: ein Kampf GEWONNEN (vorher reichte ein beendeter Kampf).
 	Battle = function(player: Player, profile: any): boolean
-		return battleSeen[player] == true or battlesOf(profile) >= 1
+		return battleWon[player] == true or winsOf(profile) >= 1
 	end,
 }
 
@@ -187,6 +270,10 @@ local function buildState(player: Player, code: string?): { [string]: any }
 			dinoCount = 0,
 			teamCount = 0,
 			teamSize = getTeamSize(),
+			eggsOpened = 0,
+			eggsNeeded = eggsNeeded(),
+			wins = 0,
+			rewardGranted = false,
 		}
 	end
 	local flags = if type(tutorial.flags) == "table" then tutorial.flags else {}
@@ -201,7 +288,16 @@ local function buildState(player: Player, code: string?): { [string]: any }
 		dinoCount = Data.getDinoCount(player),
 		teamCount = teamCountOf(profile),
 		teamSize = getTeamSize(),
+		eggsOpened = eggsOpenedOf(profile),
+		eggsNeeded = eggsNeeded(),
+		wins = winsOf(profile),
+		rewardGranted = flags[FLAG_REWARD] == true,
 	}
+end
+
+--- Kurzform eines Stands: gleiche Stände werden nicht doppelt geschickt.
+local function stateKey(state: { [string]: any }): string
+	return `{state.step}|{state.completed}|{state.dinoCount}|{state.teamCount}|{state.eggsOpened}|{state.wins}|{state.rewardGranted}`
 end
 
 --- Schickt den Stand an den Spieler. force = false: nur, wenn er sich seit dem letzten Senden geändert hat.
@@ -210,7 +306,7 @@ local function send(player: Player, state: { [string]: any }, force: boolean)
 	if remote == nil or player.Parent == nil then
 		return
 	end
-	local key = `{state.step}|{state.completed}|{state.dinoCount}|{state.teamCount}`
+	local key = stateKey(state)
 	if not force and lastSent[player] == key then
 		return
 	end
@@ -221,6 +317,37 @@ end
 ---------------------------------------------------------------------------
 -- Fortschritt ändern (nur hier, nur über die Data-API)
 ---------------------------------------------------------------------------
+
+--[[
+	13.12.2026: Startbelohnung (Config.Tutorial.reward), genau einmal pro Spieler (Flag "rewardGranted").
+	Glückstrank-Zeit im Spielstand (Data.addPotionTime): zählt wie ein gekaufter Glückstrank, verlängert einen
+	laufenden Trank. Das Flag wird erst nach der Gutschrift gesetzt.
+]]
+grantReward = function(player: Player)
+	local reward = TutorialConfig.reward
+	if type(reward) ~= "table" or reward.enabled == false then
+		return
+	end
+	local tutorial = tutorialOf(Data.getProfile(player))
+	local flags = if tutorial and type(tutorial.flags) == "table" then tutorial.flags else nil
+	if flags == nil or flags[FLAG_REWARD] == true then
+		return
+	end
+	local potionId = reward.potionId
+	local seconds = tonumber(reward.seconds)
+	if type(potionId) ~= "string" or seconds == nil or seconds <= 0 then
+		return
+	end
+	local _, err = Data.addPotionTime(player, potionId, seconds)
+	if err ~= nil then
+		warn(`[Tutorial] Belohnung für {player.Name} nicht vergeben: {tostring(err)}`)
+		return
+	end
+	local ok, flagErr = Data.setTutorialFlag(player, FLAG_REWARD, true)
+	if not ok then
+		warn(`[Tutorial] Flag {FLAG_REWARD} für {player.Name} nicht gesetzt: {tostring(flagErr)}`)
+	end
+end
 
 --- Schliesst das Tutorial ab, genau einmal. Rückgabe: true, wenn es jetzt abgeschlossen wurde.
 local function complete(player: Player, flag: string): boolean
@@ -236,6 +363,9 @@ local function complete(player: Player, flag: string): boolean
 	local flagOk, flagErr = Data.setTutorialFlag(player, flag, true)
 	if not flagOk then
 		warn(`[Tutorial] Flag {flag} für {player.Name} nicht gesetzt: {tostring(flagErr)}`)
+	end
+	if flag == FLAG_FINISHED then
+		grantReward(player)
 	end
 	return true
 end
@@ -353,22 +483,30 @@ end
 ]]
 function TutorialService.getFirstBattleSettings(player: Player): { [string]: any }?
 	local settings = TutorialConfig.firstBattle
-	if type(settings) ~= "table" or settings.enabled == false or not TutorialService.isActive(player) then
+	if type(settings) ~= "table" or settings.enabled == false or not TutorialService.isFirstBattle(player) then
 		return nil
+	end
+	return table.clone(settings)
+end
+
+--[[
+	13.12.2026: true, solange der Spieler beim Schritt "Battle" ist und noch keinen Kampf beendet hat (der ERSTE
+	Kampf, siehe oben). BattleService schaltet damit das Kampf-Training ein (Config.Tutorial.battleCoach).
+]]
+function TutorialService.isFirstBattle(player: Player): boolean
+	if not TutorialService.isActive(player) then
+		return false
 	end
 	local battleIndex = stepIndexOf("Battle")
 	local profile = Data.getProfile(player)
 	local tutorial = tutorialOf(profile)
 	if battleIndex == nil or tutorial == nil then
-		return nil
+		return false
 	end
 	if currentStepOf(tutorial) ~= battleIndex - 1 then
-		return nil
+		return false
 	end
-	if battleSeen[player] == true or battlesOf(profile) > 0 then
-		return nil
-	end
-	return table.clone(settings)
+	return battleSeen[player] ~= true and battlesOf(profile) <= 0
 end
 
 ---------------------------------------------------------------------------
@@ -383,7 +521,7 @@ local function onGetState(player: Player): any
 		catchUp(player)
 		local state = buildState(player, nil)
 		if state.ok then
-			lastSent[player] = `{state.step}|{state.completed}|{state.dinoCount}|{state.teamCount}`
+			lastSent[player] = stateKey(state)
 		end
 		return state
 	end)
@@ -448,7 +586,7 @@ local function onProfileLoaded(player: Player)
 end
 
 --- Bereiche aus Data.ProfileChanged, nach denen sich ein Schritt erfüllt haben kann.
-local WATCHED: { [string]: boolean } = { dinos = true, team = true, battle = true, update = true, trade = true }
+local WATCHED: { [string]: boolean } = { dinos = true, team = true, battle = true, update = true, trade = true, stats = true }
 
 local function onProfileChanged(player: Player, what: string)
 	if not WATCHED[what] then
@@ -470,6 +608,9 @@ local function onBattleEnded(_battleId: any, result: any)
 		local player = if type(entry) == "table" then entry.player else nil
 		if typeof(player) == "Instance" and player:IsA("Player") and player.Parent ~= nil then
 			battleSeen[player] = true
+			if entry.won == true then
+				battleWon[player] = true
+			end
 			scheduleCatchUp(player)
 		end
 	end
@@ -516,6 +657,7 @@ function TutorialService:Init()
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		battleSeen[player] = nil
+		battleWon[player] = nil
 		catchUpQueued[player] = nil
 		lastSent[player] = nil
 	end)

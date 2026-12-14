@@ -49,6 +49,7 @@ type Screen = { gui: ScreenGui, root: Frame, scale: UIScale }
 
 local screens: { [string]: Screen } = {}
 local currentScale = 1
+local menuScale = 1
 local viewport = Vector2.new(1280, 720)
 local viewportListeners: { (Vector2) -> () } = {}
 
@@ -57,7 +58,10 @@ local function applyScale(screen: Screen)
 	if size.X < 1 or size.Y < 1 then
 		return
 	end
-	local s = Theme.computeScale(size, Base.isTouch())
+	local base = Theme.computeScale(size, Base.isTouch())
+	-- Den Platz für Menüs mit festen Bedienelementen beim Vergrössern erhalten.
+	local limit = math.max(base, math.min(size.X / 660, size.Y / 360))
+	local s = math.min(base * menuScale, limit)
 	screen.scale.Scale = s
 	screen.root.Size = UDim2.fromScale(1 / s, 1 / s)
 	local changed = math.abs(s - currentScale) > 1e-4 or (size / s - viewport).Magnitude > 0.5
@@ -106,6 +110,15 @@ function Base.screen(band: string): Frame
 	end)
 	applyScale(screen)
 	return root
+end
+
+function Base.setMenuScale(value: number)
+	menuScale = math.clamp(value, 0.8, 1.3)
+	for _, screen in screens do
+		if screen.gui.Parent then
+			applyScale(screen)
+		end
+	end
 end
 
 --- Aktueller UIScale-Faktor.

@@ -364,7 +364,7 @@ local function buildGui()
 	local screen: ScreenGui = make("ScreenGui", {
 		Name = "AttackLab",
 		ResetOnSpawn = false,
-		DisplayOrder = 60,
+		DisplayOrder = 12,
 		IgnoreGuiInset = true,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	})
@@ -643,6 +643,7 @@ local function buildGui()
 			return
 		end
 		panel.Visible = not panel.Visible
+		screen.DisplayOrder = if panel.Visible then 60 else 12
 		hideHud(panel.Visible)
 		if not panel.Visible then
 			closeArena()

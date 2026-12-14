@@ -51,6 +51,7 @@ local Eggs: any = require(ConfigFolder:WaitForChild("Eggs") :: ModuleScript)
 local Trainers: any = require(ConfigFolder:WaitForChild("Trainers") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
+local CreatureStats: any = require((Shared:WaitForChild("Data") :: Instance):WaitForChild("CreatureStats") :: ModuleScript)
 -- Spielstand-Dienst. Startet sich beim ersten require selbst.
 local Data: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
 
@@ -142,7 +143,7 @@ local function fightView(fight: any, step: number, nextStep: number?, open: bool
 		skill = fight.skill,
 		level = level,
 		team = team,
-		reward = { coins = fight.reward.coins or 0, fossils = fight.reward.fossils or 0 },
+		reward = { coins = Trainers.rewardCoins(fight), fossils = fight.reward.fossils or 0 }, -- 13.12.2026: Münzen ×0,6
 		done = step >= fight.step,
 		available = open and nextStep == fight.step,
 		locked = not open or (nextStep ~= nil and fight.step > nextStep),
@@ -335,7 +336,15 @@ local function validateTrainers()
 				warn(`[AgeService] {fight.id}: {#fight.team} Dinos statt {teamSize}`)
 			end
 			for _, dino in fight.team do
-				if GameData.DinoStats[dino.dinoId] == nil then
+				local creature = CreatureStats.get(dino.dinoId)
+				if creature ~= nil then
+					-- 12.12.2026: Kreatur (nur Gegner, in keinem Ei): Zeitalter steht in CreatureStats
+					if creature.age ~= age then
+						warn(`[AgeService] {fight.id}: Kreatur {dino.dinoId} gehört zu {creature.age}, nicht {age}`)
+					elseif GameData.DinoStats[creature.statsFrom] == nil or GameData.DinoStats[creature.attackFrom] == nil then
+						warn(`[AgeService] {fight.id}: Kreatur {dino.dinoId} verweist auf unbekannten Dino`)
+					end
+				elseif GameData.DinoStats[dino.dinoId] == nil then
 					warn(`[AgeService] {fight.id}: unbekannter Dino {dino.dinoId}`)
 				elseif Eggs.ageOf(dino.dinoId) ~= age then
 					warn(`[AgeService] {fight.id}: {dino.dinoId} liegt in keinem Ei von {age} (Eggs.luau geändert?)`)

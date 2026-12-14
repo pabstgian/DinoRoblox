@@ -120,7 +120,7 @@ local SIDE_BUTTONS = {
 	{ id = "Inventory", label = "Inventar", icon = "inventory", color = "yellow", window = "Inventory" },
 	{ id = "Team", label = "Team", icon = "team", color = "social", window = "Team" },
 	{ id = "Lexicon", label = "Index", icon = "lexicon", color = "amber", window = "Lexicon" },
-	{ id = "Trade", label = "Handel", icon = "trade", color = "purple", window = "Trade" },
+	{ id = "Trade", label = "Handel", icon = "trade", color = "social", window = "Trade" }, -- 13.12.2026 lila wie Team (vorher "purple")
 	{ id = "Rebirth", label = "Rebirth", icon = "rebirth", color = "collect", window = "Rebirth" },
 	{ id = "Playtime", label = "Belohnung", icon = "gift", color = "economy", action = "playtime" },
 	{ id = "Settings", label = "Optionen", icon = "settings", color = "progress", window = "Settings" },
@@ -933,7 +933,9 @@ function Hud.new(ctx)
 
 	--- 12.12.2026: Spielzeit-Belohnung bereit -> Knopf "Belohnung" wackelt alle 2 s und ein goldener Ring geht
 	--- immer wieder vom Knopf aus (gut sichtbar, auch ohne die Zahl im roten Punkt zu lesen).
-	local attention: { button: GuiObject, stops: { () -> () }, ring: Frame }? = nil
+	-- 14.12.2026 (Wunsch des Nutzers): kein grüner Ring mehr um den Knopf (er sass als Viereck neben dem runden
+	-- Knopf). Es bleibt das Wackeln; die Zahl im roten Punkt zeigt, dass etwas bereit ist.
+	local attention: { button: GuiObject, stops: { () -> () } }? = nil
 	local function setPlaytimeAttention(button: GuiObject?, on: boolean)
 		local current = attention
 		if current ~= nil and (not on or current.button ~= button) then
@@ -941,7 +943,6 @@ function Hud.new(ctx)
 			for _, stop in current.stops do
 				pcall(stop)
 			end
-			current.ring:Destroy()
 			if current.button.Parent then
 				current.button.Rotation = 0
 			end
@@ -949,29 +950,13 @@ function Hud.new(ctx)
 		if not on or button == nil or attention ~= nil or button.Parent == nil then
 			return
 		end
-		local ring: Frame = UIKit.new("Frame", {
-			Name = "PlaytimeReadyRing",
-			AnchorPoint = button.AnchorPoint,
-			Position = button.Position,
-			Size = button.Size,
-			ZIndex = math.max(button.ZIndex - 1, 1),
-			corner = 18,
-		}, button.Parent)
-		local ringStroke = UIKit.new("UIStroke", { Thickness = 5, Color = C.luck }, ring)
-		local ringScale = UIKit.new("UIScale", { Name = "Ring" }, ring)
 		local stops: { () -> () } = {}
-		-- Ring: wächst von 1 auf 1,45 und verblasst, alle 1,2 s neu
-		table.insert(stops, UIKit.fx.animate(ring, function(now)
-			local t = (now % 1.2) / 1.2
-			ringScale.Scale = 1 + 0.45 * t
-			ringStroke.Transparency = 0.1 + 0.9 * t
-		end))
 		-- Wackeln: 0,6 s schütteln, dann 1,4 s Ruhe
 		table.insert(stops, UIKit.fx.animate(button, function(now)
 			local phase = now % 2
 			button.Rotation = if phase < 0.6 then math.sin(phase * math.pi * 8) * 10 * (1 - phase / 0.6) else 0
 		end))
-		attention = { button = button, stops = stops, ring = ring }
+		attention = { button = button, stops = stops }
 	end
 
 	--- Spielzeit-Knopf: Countdown / "Abholen" als Beschriftung, Zahl im roten Punkt (PlaytimeController.summary).

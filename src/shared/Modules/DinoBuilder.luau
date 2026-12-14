@@ -99,9 +99,18 @@ DinoBuilder.Settings = {
 		enabled = true,
 		--- Ab dieser Distanz (Studs) ausgeblendet.
 		maxDistance = 70,
-		--- Abstand über der Modell-Oberkante in Studs.
-		margin = 1.2,
-		width = 200,
+		--- Abstand über der Modell-Oberkante in Studs (13.12.2026: 1.2 -> 0.5, Wunsch: "nicht zu hoch").
+		margin = 0.8,
+		width = 220,
+		--- 13.12.2026: Schild im UI-Stil (Wunsch des Nutzers: "schön lesbar, wie unser Stil"): kein dunkler Kasten
+		--- mehr, sondern weisser Name mit dunkler Kontur (Schrift wie die UI) und darunter eine farbige Pille in der
+		--- Farbe der Seltenheit (Seltenheit · Variante · Lv). Grössen in Pixeln.
+		styled = true,
+		styleFont = Enum.Font.FredokaOne,
+		outline = Color3.fromRGB(13, 14, 18),
+		nameSize = 22,
+		tagSize = 14,
+		sizeLabelSize = 15,
 		lineHeight = 18,
 		textSize = 14,
 		font = Enum.Font.GothamMedium,
@@ -679,6 +688,127 @@ function DinoBuilder.updateNameplateOffset(model: Model)
 	end
 end
 
+--- 13.12.2026: Teile des Schilds (Grössen-Label, Name, Farbe, Zeile "Seltenheit · Variante · Lv") ohne RichText.
+local function nameplateParts(dinoId: string, info: { rarity: string?, variant: string?, level: number?, fossil: boolean? })
+	local cfg = getConfig()
+	local np = DinoBuilder.Settings.nameplate
+	local rarityDef: any = nil
+	if info.rarity and cfg and cfg.Rarities and cfg.Rarities.get then
+		rarityDef = cfg.Rarities.get(info.rarity)
+	end
+	local sizeLabel = nil
+	if np.showSizeLabel and rarityDef and type(rarityDef.sizeLabel) == "string" and rarityDef.sizeLabel ~= "" then
+		sizeLabel = rarityDef.sizeLabel
+	end
+	local name = displayNameOf(dinoId)
+	if info.fossil == true and np.fossilSuffix ~= "" then
+		name ..= np.fossilSuffix
+	end
+	local parts: { string } = {}
+	if rarityDef then
+		table.insert(parts, tostring(rarityDef.displayName or info.rarity))
+	elseif info.rarity then
+		table.insert(parts, info.rarity)
+	end
+	local variant = info.variant
+	if variant and variant ~= "None" then
+		local vdef = cfg and cfg.Variants and cfg.Variants.get and cfg.Variants.get(variant)
+		table.insert(parts, if vdef and vdef.displayName then vdef.displayName else variant)
+	end
+	if info.level then
+		table.insert(parts, `Lv {info.level}`)
+	end
+	return {
+		sizeLabel = sizeLabel,
+		name = name,
+		color = if rarityDef and rarityDef.color then rarityDef.color else Color3.fromRGB(120, 130, 145),
+		detail = if #parts > 0 then table.concat(parts, " · ") else nil,
+	}
+end
+
+--- 13.12.2026: baut den Inhalt des Schilds im UI-Stil neu auf (Name gross mit Kontur, farbige Pille darunter).
+local function buildStyledNameplate(gui: BillboardGui, p: any)
+	local np = DinoBuilder.Settings.nameplate
+	gui:ClearAllChildren()
+	local function stroke(parent: Instance, thickness: number, border: boolean?)
+		local st = Instance.new("UIStroke")
+		st.Color = np.outline
+		st.Thickness = thickness
+		st.LineJoinMode = Enum.LineJoinMode.Round
+		if border then
+			st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		end
+		st.Parent = parent
+	end
+	local function label(name: string, text: string, size: number, color: Color3, order: number, thickness: number)
+		local l = Instance.new("TextLabel")
+		l.Name = name
+		l.BackgroundTransparency = 1
+		l.Font = np.styleFont
+		l.TextSize = size
+		l.TextColor3 = color
+		l.Text = text
+		l.Size = UDim2.new(1, 0, 0, size + 4)
+		l.LayoutOrder = order
+		stroke(l, thickness)
+		l.Parent = gui
+		return l
+	end
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Vertical
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 1)
+	layout.Parent = gui
+	local h = 0
+	if p.sizeLabel then
+		label("SizeLabel", p.sizeLabel, np.sizeLabelSize, p.color, 1, 1.5)
+		h += np.sizeLabelSize + 5
+	end
+	label("Name", p.name, np.nameSize, Color3.new(1, 1, 1), 2, 2.5)
+	h += np.nameSize + 5
+	if p.detail then
+		local pillH = np.tagSize + 8
+		-- Breite aus der Textbreite (AutomaticSize schnitt den Text in der BillboardGui ab)
+		local okSize, textSize = pcall(function()
+			return game:GetService("TextService"):GetTextSize(p.detail, np.tagSize, np.styleFont, Vector2.new(1000, 100))
+		end)
+		local textW = if okSize then textSize.X else #p.detail * np.tagSize * 0.55
+		local pill = Instance.new("Frame")
+		pill.Name = "Tag"
+		pill.LayoutOrder = 3
+		pill.Size = UDim2.fromOffset(math.ceil(textW) + 24, pillH)
+		pill.BackgroundColor3 = p.color
+		pill.BorderSizePixel = 0
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = pill
+		stroke(pill, 2, true)
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = 90
+		grad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(175, 175, 175))
+		grad.Parent = pill
+		local padding = Instance.new("UIPadding")
+		padding.PaddingLeft = UDim.new(0, 8)
+		padding.PaddingRight = UDim.new(0, 8)
+		padding.Parent = pill
+		local t = Instance.new("TextLabel")
+		t.Name = "Text"
+		t.BackgroundTransparency = 1
+		t.Size = UDim2.fromScale(1, 1)
+		t.Font = np.styleFont
+		t.TextSize = np.tagSize
+		t.TextColor3 = Color3.new(1, 1, 1)
+		t.Text = p.detail
+		stroke(t, 1.5)
+		t.Parent = pill
+		pill.Parent = gui
+		h += pillH + 3
+	end
+	gui.Size = UDim2.fromOffset(math.max(np.width, (gui:FindFirstChild("Tag") and gui.Tag.Size.X.Offset or 0) + 8), h + 4)
+end
+
 --- Schreibt den Text des Grössenschilds neu aus den Attributen (Level, Fossil, Variant, Rarity).
 function DinoBuilder.updateNameplate(model: Model)
 	local gui = model:FindFirstChild("Nameplate")
@@ -686,6 +816,20 @@ function DinoBuilder.updateNameplate(model: Model)
 		return
 	end
 	local np = DinoBuilder.Settings.nameplate
+	if np.styled then
+		local dinoId = model:GetAttribute("DinoId")
+		local level = model:GetAttribute("Level")
+		local rarity = model:GetAttribute("Rarity")
+		local variant = model:GetAttribute("Variant")
+		buildStyledNameplate(gui, nameplateParts(if type(dinoId) == "string" then dinoId else model.Name, {
+			rarity = if type(rarity) == "string" then rarity else nil,
+			variant = if type(variant) == "string" then variant else nil,
+			level = if type(level) == "number" then level else nil,
+			fossil = model:GetAttribute("Fossil") == true,
+		}))
+		DinoBuilder.updateNameplateOffset(model)
+		return
+	end
 	local dinoId = model:GetAttribute("DinoId")
 	local level = model:GetAttribute("Level")
 	local rarity = model:GetAttribute("Rarity")
@@ -725,6 +869,11 @@ function DinoBuilder.setNameplate(model: Model, enabled: boolean)
 	gui.MaxDistance = np.maxDistance
 	gui.Active = false
 	gui.Adornee = model.PrimaryPart
+	if np.styled then
+		gui.Parent = model
+		DinoBuilder.updateNameplate(model)
+		return
+	end
 	local label = Instance.new("TextLabel")
 	label.Name = "Text"
 	label.Size = UDim2.fromScale(1, 1)

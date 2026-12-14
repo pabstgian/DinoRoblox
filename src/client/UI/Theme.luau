@@ -3,7 +3,7 @@
 	UI/Theme.luau – gemeinsames Aussehen aller Menüs (Agent 28, UI-Stil-Runde 08.12.2026: Roblox-Stil).
 
 	Stil: kräftige Farben, dicke dunkle Ränder, leichter Farbverlauf, runde Ecken, fette verspielte Schrift
-	(FredokaOne für Titel und grosse Zahlen, GothamBold für Text), Texte mit dunklem Rand.
+	(FredokaOne für Titel, Zahlen und Text), Texte mit dunklem Rand.
 	Farben (Seltenheit aus Config.Rarities, Variante aus Config.Variants), Schrift, Abstände, Ecken, Grössen.
 	Alle Zahlen sind "virtuelle Pixel": Kit skaliert das ganze Menü mit einem UIScale (Handy grösser als PC),
 	damit Knöpfe auf dem Handy gross genug für den Daumen sind.
@@ -25,6 +25,7 @@ local Rarities = require(ConfigFolder:WaitForChild("Rarities") :: ModuleScript)
 local Variants = require(ConfigFolder:WaitForChild("Variants") :: ModuleScript)
 local UiIcons = require(ConfigFolder:WaitForChild("UiIcons") :: ModuleScript)
 
+local Style = require(script.Parent.Parent.UIStyle.Theme)
 local Theme = {}
 
 ---------------------------------------------------------------------------
@@ -33,15 +34,15 @@ local Theme = {}
 Theme.colors = {
 	-- Flächen
 	overlay = Color3.fromRGB(7, 8, 12), -- 11.12.2026 neutraler Schiefer (wie UIStyle/Theme) -- Abdunkelung hinter Fenstern (mit Transparenz benutzen)
-	window = Color3.fromRGB(216, 245, 232), -- 12.12.2026 Mint (Bild 03, Wunsch des Nutzers) (davor 99, 109, 148; ursprünglich 44, 49, 66) -- Fensterfläche (oben, Verlauf nach windowDark)
-	windowDark = Color3.fromRGB(181, 230, 207), -- davor 74, 82, 116
+	window = Style.colors.panelTop,
+	windowDark = Style.colors.panelBottom,
 	header = Color3.fromRGB(255, 210, 74), -- Titel-Band (Bernstein, Palette «Urwald & Bernstein»)
 	headerDark = Color3.fromRGB(255, 148, 14),
-	panel = Color3.fromRGB(198, 238, 219), -- davor 88, 97, 133
-	panelDark = Color3.fromRGB(114, 184, 151), -- davor 48, 54, 77
-	panelLight = Color3.fromRGB(94, 158, 128), -- davor 138, 148, 184
-	stroke = Color3.fromRGB(94, 158, 128), -- davor 138, 148, 184; Rand von Feldern und Listen
-	outline = Color3.fromRGB(13, 14, 18), -- dicker Rand von Knöpfen, Fenstern und Schrift
+	panel = Style.colors.panelTop,
+	panelDark = Style.colors.field,
+	panelLight = Style.colors.fieldStroke,
+	stroke = Style.colors.fieldStroke,
+	outline = Style.colors.outline,
 	-- Schrift
 	text = Color3.fromRGB(255, 255, 255),
 	textDim = Color3.fromRGB(198, 203, 218),
@@ -60,8 +61,8 @@ Theme.colors = {
 	disabledText = Color3.fromRGB(214, 217, 226),
 	-- Dino-Silhouette (nicht gefundene Einträge) und leere Plätze
 	silhouette = Color3.fromRGB(10, 12, 18),
-	silhouetteBg = Color3.fromRGB(181, 230, 207), -- davor 104, 114, 152
-	slotEmpty = Color3.fromRGB(114, 184, 151), -- davor 48, 54, 77
+	silhouetteBg = Style.colors.panelBottom,
+	slotEmpty = Style.colors.field,
 	-- Währung und Glück
 	currency = Color3.fromRGB(255, 214, 72),
 	luck = Color3.fromRGB(96, 240, 120),
@@ -82,11 +83,11 @@ Theme.colors = {
 }
 
 ---------------------------------------------------------------------------
--- Schrift: ein Font für Titel und grosse Zahlen (FredokaOne), einer für Text (Gotham, fett)
+-- Schrift: wie die neuen Menüs, mit leichterer Schrift für längere Hinweise
 ---------------------------------------------------------------------------
 Theme.font = {
-	regular = Enum.Font.GothamBold, -- normaler Text (fett, Roblox-Stil)
-	bold = Enum.Font.GothamBold,
+	regular = Style.fonts.text, -- normaler Text (fett, Roblox-Stil)
+	bold = Style.fonts.text,
 	black = Enum.Font.FredokaOne, -- Titel, Zahlen, Knopf-Beschriftung gross
 	title = Enum.Font.FredokaOne,
 	number = Enum.Font.FredokaOne,

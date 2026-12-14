@@ -47,6 +47,8 @@ local RunService = game:GetService("RunService")
 
 local Settings = require(script:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script:WaitForChild("Util") :: ModuleScript)
+local Showdown = require(script:WaitForChild("Showdown") :: ModuleScript)
+local Rivals = require(script:WaitForChild("Rivals") :: ModuleScript)
 local Arena = require(script:WaitForChild("Arena") :: ModuleScript)
 local Hud = require(script:WaitForChild("Hud") :: ModuleScript)
 local ComboView = require(script:WaitForChild("ComboView") :: ModuleScript)
@@ -55,6 +57,8 @@ local Results = require(script:WaitForChild("Results") :: ModuleScript)
 local Flow = require(script:WaitForChild("Flow") :: ModuleScript)
 -- Angriffsanimationen 11.12.2026: Treffer-Anzeige auf den Einschlag der Animation legen
 local Strikes = require(script:WaitForChild("Strikes") :: ModuleScript)
+-- 13.12.2026: Kampf-Training im ersten Kampf (Battle.Started coach = true)
+local Coach = require(script:WaitForChild("Coach") :: ModuleScript) :: any
 
 local Net = Util.loadShared("Net")
 local BattleShared = Util.loadShared("Battle")
@@ -746,11 +750,16 @@ local function inviteFriend(userId: number)
 			toName = if target ~= nil then target.DisplayName else "?",
 			expiresAt = tonumber(result.expiresAt) or (Rules.now() + BattleConfig.friendInvite.timeoutSeconds),
 		}
-		if lobby ~= nil then
+		if lobby ~= nil and lobby:isVisible() then
 			lobby:setMessage(result.message, C.good)
+		else
+			-- 13.12.2026: Herausfordern in der Lobby (ChallengeController), Fenster zu: Rückmeldung als Toast
+			toast(result.message, C.good)
 		end
-	elseif lobby ~= nil then
+	elseif lobby ~= nil and lobby:isVisible() then
 		lobby:setMessage(result.message, C.bad)
+	else
+		toast(result.message, C.warn)
 	end
 	setBusy(false)
 	pushLobby()
@@ -987,6 +996,9 @@ local function sendBlock()
 	if v == nil or v.ended then
 		return
 	end
+	if v.coach ~= nil then
+		v.coach:onBlockPressed()
+	end
 	fire(R.Block, v.battleId, Rules.now())
 end
 
@@ -1119,6 +1131,7 @@ handlers[ET.Hit] = function(v, e)
 		if not Events.hasFlag(flags, HF.Dodged) then
 			if kind == HK.Normal then
 				-- Angriffs-Animation des Angreifers: Strikes.onHit (Angriffsanimationen 11.12.2026)
+				v.arena:contact(targetRef, if Events.hasFlag(flags, HF.Crit) then 2 else 1, C.damageSpecial)
 				v.arena:play(targetRef, "Hit")
 				v.arena:flash(targetRef, C.text, 0.15)
 				-- P2-UI Kampf: leichtes Kamera-Wackeln bei jedem Treffer
@@ -1127,6 +1140,9 @@ handlers[ET.Hit] = function(v, e)
 			elseif kind == HK.Special or kind == HK.Super then
 				v.arena:play(targetRef, "Hit")
 				playSound("hitSpecial")
+				local blocked = Events.hasFlag(flags, HF.Blocked)
+				v.arena:contact(targetRef, if blocked then 2 elseif kind == HK.Super then 4 else 3,
+					if blocked then C.blockWindow elseif kind == HK.Super then C.damageSuper else C.damageSpecial)
 				v.arena:flash(targetRef, if kind == HK.Super then C.damageSuper else C.damageSpecial, 0.35)
 				if Events.hasFlag(flags, HF.Blocked) then
 					v.arena:flash(targetRef, C.blockWindow, 0.4)
@@ -1186,6 +1202,10 @@ handlers[ET.Status] = function(v, e)
 end
 
 handlers[ET.KO] = function(v, e)
+	if v.showdown then
+		if e[2] == v.showdown.ref then v.showdown:cancel() end
+		v.showdown:cue(if e[2] == v.showdown.ref then "behind" else "lead")
+	end
 	local ref, dinoIndex, nextIndex, enterAt = e[2], e[3], e[4], e[5]
 	local unit = unitOf(v, ref)
 	if unit == nil then
@@ -1247,6 +1267,9 @@ handlers[ET.Super] = function(v, e)
 		v.hud:showSubBanner(T.superReady, C.superFull, 1.2)
 		playSound("superReady")
 	end
+	if unit.isYou and v.coach ~= nil then
+		v.coach:onSuper(unit.super, maxCharge)
+	end
 	v.hud:refreshUnit(ref)
 end
 
@@ -1260,12 +1283,21 @@ handlers[ET.ComboStart] = function(v, e)
 	unit.pending = { isSuper = isSuper, impactAt = impactAt }
 	-- Angriffsanimationen 11.12.2026: Ausholen bis zum Einschlag (ersetzt "SuperWindup")
 	Strikes.onComboStart(v, ref, isSuper, impactAt)
+	if isSuper and unit.isYou and v.coach ~= nil then
+		v.coach:onSuperUsed(Rules.now())
+	end
 	if isSuper then
 		if previous == nil or not previous.isSuper then
 			local dino = unit.dinos[unit.active]
 			v.arena:setGlow(ref, C.super)
-			v.hud:showBanner(T.superBanner, C.superFull, 1.2)
-			v.hud:specialPopup(ref, Util.specialName(dino) .. "!", C.superFull)
+			local cut = v.showdown and ref == v.showdown.ref and type(impactAt) == "number"
+				and v.arena.avatars[ref] and v.showdown:ultimate(Rules.now(), impactAt)
+			if cut then
+				v.arena:command(ref)
+			else
+				v.hud:showBanner(T.superBanner, C.superFull, 1.2)
+				v.hud:specialPopup(ref, Util.specialName(dino) .. "!", C.superFull)
+			end
 			playSound("super")
 		end
 	else
@@ -1282,6 +1314,7 @@ handlers[ET.ComboStart] = function(v, e)
 end
 
 handlers[ET.ComboCancel] = function(v, e)
+	if v.showdown and v.showdown.ref == e[2] then v.showdown:cancel() end
 	local ref = e[2]
 	local unit = unitOf(v, ref)
 	if unit == nil then
@@ -1375,12 +1408,18 @@ handlers[ET.Pattern] = function(v, e)
 	)
 	-- Angriffsanimationen 11.12.2026: Bubble-Attacke des eigenen Dinos schlägt zum Einschlag zu
 	Strikes.setImpact(v, v.state.you, tonumber(impactAt))
+	if v.coach ~= nil then
+		v.coach:onPattern()
+	end
 end
 
 handlers[ET.Rating] = function(v, e)
 	local patternId, circleIndex, ratingIndex = e[2], e[3], e[4]
 	if type(patternId) == "number" and type(circleIndex) == "number" and type(ratingIndex) == "number" then
 		v.combo:rating(patternId, circleIndex, ratingIndex)
+		if v.coach ~= nil then
+			v.coach:onRating(Rules.now())
+		end
 	end
 end
 
@@ -1395,16 +1434,28 @@ handlers[ET.BlockWarning] = function(v, e)
 	v.hud:setBlockWarning(v.warning)
 	v.arena:setWarning(attackerRef, math.max(impactAt - Rules.now(), 0.2) + 0.15)
 	Strikes.setImpact(v, attackerRef, impactAt) -- Angriffsanimationen: Einschlag des Gegners
+	if v.coach ~= nil then
+		v.coach:onBlockWarning(Rules.now(), impactAt)
+	end
 end
 
 handlers[ET.BlockResult] = function(v, e)
 	local success, code = e[2] == true, tonumber(e[3]) or BC.Locked
 	v.hud:blockResult(success, code)
+	if success and v.showdown then
+		v.showdown:cue("guard")
+		if type(e[4]) == "number" and e[4] > 0 and unitOf(v, v.state.you).super < BattleConfig.super.maxCharge then
+			v.hud:showSubBanner(string.format("+%d SUPER", math.round(e[4])), C.superFull, 0.8)
+		end
+	end
 	if code ~= BC.Whiff and code ~= BC.Locked then
 		v.warning = nil
 	end
 	if success then
 		v.arena:flash(v.state.you, C.blockWindow, 0.45)
+	end
+	if v.coach ~= nil and code ~= BC.Whiff and code ~= BC.Locked then
+		v.coach:onBlockResult(Rules.now(), success)
 	end
 end
 
@@ -1493,6 +1544,10 @@ local function closeView()
 	view = nil
 	bindActions(false)
 	setControls(true)
+	if v.coach ~= nil then
+		pcall(v.coach.destroy, v.coach)
+		v.coach = nil
+	end
 	pcall(function()
 		v.combo:destroy()
 	end)
@@ -1567,6 +1622,10 @@ local function onEnded(result: any)
 	end
 	v.hud:setEnded()
 	bindActions(false)
+	if v.coach ~= nil then
+		pcall(v.coach.destroy, v.coach)
+		v.coach = nil
+	end
 
 	local winnerSide = tonumber(result.winnerSide) or 0
 	local refs = {}
@@ -1652,6 +1711,8 @@ onStarted = function(info: any)
 		-- Zuschauen 10.12.2026: Ort in der Map-Arena (Zeitalter und Platz vom Server, Settings.arenaOrigin)
 		age = if type(info.age) == "string" then info.age elseif state.trainer ~= nil then state.trainer.age else nil,
 		stage = info.stage,
+		-- 13.12.2026: private Arena (Trainer, Bosse, Raids, Bot-Kämpfe, weitere Spieler-Kämpfe; BattleService)
+		private = info.private == true,
 	})
 	v.arena:setUnits(state.order)
 	for _, unit in state.order do
@@ -1662,13 +1723,21 @@ onStarted = function(info: any)
 			end
 		end
 	end
-	-- P2-UI Kampf: Avatare hinter den Dinos (Spieler: Charakter-Kopie, Bots und Trainer: Klötzchen-Figur)
+	-- P2-UI Kampf: Avatare hinter den Dinos (Spieler: Charakter-Kopie, Trainer: R15)
 	local avatarSpecs = {}
+	for _, unit in state.order do
+		if state.trainer and unit.side ~= state.yourSide and Rivals[state.trainer.id] then
+			unit.trainerId = state.trainer.id
+			v.showdown = Showdown.new(root, state, unit.ref)
+			v.arena.showdown = v.showdown
+			break
+		end
+	end
 	for _, unit in state.order do
 		local dino = unit.dinos[unit.active] or unit.dinos[1]
 		local isBoss = type(dino) == "table" and type(dino.boss) == "table"
 			or (unit.side ~= state.yourSide and state.trainer ~= nil and state.trainer.kind == "Boss")
-		table.insert(avatarSpecs, { ref = unit.ref, side = unit.side, userId = unit.userId, name = unit.name, boss = isBoss })
+		table.insert(avatarSpecs, { ref = unit.ref, side = unit.side, userId = unit.userId, name = unit.name, boss = isBoss, trainerId = unit.trainerId })
 	end
 	pcall(v.arena.setAvatars, v.arena, avatarSpecs)
 
@@ -1744,11 +1813,24 @@ onStarted = function(info: any)
 		local now = Rules.now()
 		v.hud:update(now)
 		v.combo:update(now)
+		if v.showdown then v.showdown:update(v, now) end
+		if v.coach ~= nil then
+			v.coach:update(now)
+		end
 		if v.vs ~= nil then
 			v.vs.update(now)
 		end
 	end))
 
+	-- 13.12.2026: Kampf-Training im ersten Kampf (Server: TutorialService.isFirstBattle)
+	if info.coach == true then
+		local ok, coach = pcall(Coach.new, tonumber(state.startAt) or Rules.now())
+		if ok then
+			v.coach = coach
+		else
+			warn(`[BattleUI] Kampf-Training: {tostring(coach)}`)
+		end
+	end
 	view = v
 	bindActions(true)
 	setControls(false)
@@ -2062,6 +2144,18 @@ function BattleUIController.close()
 	if lobby ~= nil then
 		lobby:hide()
 	end
+end
+
+--- Spieler herausfordern (Freundeskampf), wie der Knopf "Herausfordern" im Kampf-Menü. Für ChallengeController
+--- (in der Lobby zu jemandem hinlaufen und Taste drücken). Rückmeldung als Toast, wenn das Menü zu ist.
+function BattleUIController.challenge(userId: number)
+	inviteFriend(userId)
+end
+
+--- Läuft gerade eine eigene Herausforderung (wartet auf Antwort)? Liefert die UserId des Ziels oder nil.
+function BattleUIController.outgoingChallenge(): number?
+	local invite = lobbyState.outgoingInvite
+	return if invite ~= nil then invite.toUserId else nil
 end
 
 function BattleUIController.isOpen(): boolean

@@ -64,7 +64,13 @@ local function rewardTiles(result: any): { any }
 		add("coins", tonumber(trainer.coins) or 0, KT.trainerBonus, TC.coins)
 		add("currency", tonumber(trainer.fossils) or 0, KT.trainerBonus, TC.fossils)
 	end
-	add("coins", tonumber(rewards.coins) or 0, T.rewardCoinsShort, TC.coins)
+	-- 13.12.2026: Freundeskampf zeigt den Stärke-Faktor (Server: rewards.friendFactor, Config.Battle.friendCoins)
+	local friendFactor = tonumber(rewards.friendFactor)
+	local coinLabel = T.rewardCoinsShort
+	if friendFactor ~= nil and friendFactor > 0 then
+		coinLabel = string.format("%s ×%s", T.rewardCoinsShort, (string.gsub(string.format("%.2f", friendFactor), "%.?0+$", "")))
+	end
+	add("coins", tonumber(rewards.coins) or 0, coinLabel, TC.coins)
 	add("currency", tonumber(rewards.currency) or 0, T.rewardCurrencyShort, TC.fossils)
 	add("⭐", tonumber(rewards.xpPerDino) or 0, T.rewardXpShort, TC.level)
 	add("season", tonumber(rewards.seasonXp) or 0, T.rewardSeasonShort, TC.accent)

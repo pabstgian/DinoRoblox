@@ -391,7 +391,7 @@ Lobby.client = {
 	--- Zonen, die sich in der Nähe von selbst öffnen (ohne Taste): Radius zum Prompt-Anker in Studs, `enter` löst
 	--- einmal aus, erst nach `leave` wieder (10.12.2026: Kämpfen-Schild der Arena).
 	autoOpen = {
-		Battle = { enter = 12, leave = 20 },
+		Battle = { enter = 6, leave = 11 }, -- 14.12.2026 kleiner (vorher 12 / 20), Wunsch des Nutzers
 	} :: { [string]: { enter: number, leave: number } },
 	highlight = {
 		fillTransparency = 0.88,

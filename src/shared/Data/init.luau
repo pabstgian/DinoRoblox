@@ -53,8 +53,8 @@ end
 	Aufrufer gleich bleiben).
 
 	Eier statt Packs (09.12.2026, Designer-Entscheid): Der Bonus kommt aus dem Heim-Ei der Art,
-	Config/Eggs.luau `Eggs.statBonusOf(id)` (Platz 1–2 ×1, 3–4 ×1,1, Fossil-Ei 5–6 und Secret ×1,25; Arten ohne Ei ×1).
-	Faktor = Bonus^(1/3); im Kampfwert (∝ Faktor³) also ×1 / ×1,1 / ×1,25. Hybride: höchster Faktor ihrer Eltern
+	Config/Eggs.luau `Eggs.statBonusOf(id)` (Ei-Platz × Zeitalter, siehe dort; Arten ohne Ei ×1).
+	Faktor = Bonus^(1/3); im Kampfwert (∝ Faktor³) also ×Bonus. Hybride: höchster Faktor ihrer Eltern
 	(Config.Hybrids.get(id).parents). Vorher (mega fast-paced 08.12.2026): Bonus der Heim-Etappe aus
 	Config/Worlds.luau stageBonus (Etappe I/II/III); Worlds wird hier nicht mehr gelesen.
 	Config wird erst beim ersten Aufruf geladen (Eggs.luau lädt nichts, Hybrids.luau lädt Data nicht; trotzdem
@@ -107,7 +107,7 @@ local RARITY_POWER: { [string]: number } = {
 --- Faktor (Bonus^(1/3)) einer normalen Art aus ihrem Heim-Ei; 1 bei Fehlern oder Arten ohne Ei.
 local function eggFactorOf(eggs: any, dinoId: string): number
 	local ok, bonus = pcall(eggs.statBonusOf, dinoId)
-	if ok and type(bonus) == "number" and bonus == bonus and bonus > 0 and bonus < 1000 then
+	if ok and type(bonus) == "number" and bonus == bonus and bonus > 0 and bonus < 100000 then -- 12.12.2026: Deckel 1000 -> 100000 (Zeitalter-Faktor bis ×103 × Spezial ×8)
 		return bonus ^ (1 / 3)
 	end
 	return 1
@@ -147,11 +147,54 @@ function Data.getStageStatFactor(id: string): number
 	if type(rarityPower) == "number" then
 		factor *= rarityPower
 	end
-	if factor ~= factor or factor <= 0 or factor >= 10 then
+	-- 12.12.2026: Deckel 10 -> 1000. Mit Zeitalter-Faktor (bis ×103) und Seltenheits-Sprung erreicht ein Mythischer aus
+	-- dem besten Eiszeit-Ei ~16; mit Deckel 10 wäre er auf Faktor 1 zurückgefallen (schwächster statt stärkster).
+	if factor ~= factor or factor <= 0 or factor >= 1000 then
 		factor = 1
 	end
 	stageFactorCache[id] = factor
 	return factor
+end
+
+--[[
+	Herkunfts-Ei (13.12.2026, Wunsch des Nutzers: "im gleichen Zeitalter soll ein Episch aus dem besseren Ei besser
+	sein als aus dem schlechteren Ei; Gewöhnliche sind bei beiden Eiern gleich stark"). Ein Ei enthält auch Arten aus
+	dem Ei davor (Auffüllen), die bisher nur den Bonus ihres Heim-Eis hatten. Gezogene Dinos merken sich ihr Ei
+	(DinoInstance.egg); ab Selten gilt der grössere Bonus aus Heim-Ei und Herkunfts-Ei (Eggs.eggBonusOf), als
+	(Bonus-Verhältnis)^(1/3) auf HP, Angriff und Verteidigung wie getStageStatFactor. Ohne egg (alte Dinos, Hybride,
+	Trainer, Bots): wie getStageStatFactor.
+]]
+local eggFactorCache: { [string]: number } = {}
+
+function Data.getDinoStatFactor(id: string, eggId: string?): number
+	local factor = Data.getStageStatFactor(id)
+	if type(eggId) ~= "string" or type(id) ~= "string" or HybridStats[id] ~= nil then
+		return factor
+	end
+	local entry = DinoStats[id]
+	if entry == nil or (entry :: any).rarity == "Common" then
+		return factor
+	end
+	local key = id .. "|" .. eggId
+	local cached = eggFactorCache[key]
+	if cached ~= nil then
+		return cached
+	end
+	local result = factor
+	local modules = loadBonusModules()
+	local eggs = if modules then modules.Eggs else nil
+	if eggs and type(eggs.eggBonusOf) == "function" then
+		local okHome, home = pcall(eggs.statBonusOf, id)
+		local okSource, source = pcall(eggs.eggBonusOf, eggId)
+		if okHome and okSource and type(home) == "number" and type(source) == "number" and home > 0 and source > home and source < 100000 then
+			result = factor * (source / home) ^ (1 / 3)
+		end
+	end
+	if result ~= result or result <= 0 or result >= 1000 then
+		result = factor
+	end
+	eggFactorCache[key] = result
+	return result
 end
 
 -- Kampfwerte auf einem bestimmten Level.

@@ -133,6 +133,10 @@ local function warnOnce(id: string, message: string)
 	warn(`[Monetization] {message}`)
 end
 
+--- 13.12.2026: Team-Test (DevConsoleService erkennt ihn und ruft enableDevTest). Dort ist RunService:IsStudio() auf
+--- dem Server false; die Test-Konsole soll trotzdem Pässe und Produkte geben können.
+local devTestServer = false
+
 local function isStudioTest(): boolean
 	return RunService:IsStudio() and Monetization.studioTest.enabled == true
 end
@@ -207,7 +211,11 @@ local function ownsPassRaw(player: Player, key: string): boolean
 	if state == nil then
 		return false
 	end
-	if isStudioTest() and (Monetization.studioTest.ownedPasses[key] == true or state.simulated[key] == true) then
+	-- 13.12.2026: simuliert gegebene Pässe (Test-Konsole, devGrant) zählen in Studio immer, auch ohne studioTest.enabled
+	if (isStudioTest() and Monetization.studioTest.ownedPasses[key] == true) or (RunService:IsStudio() and state.simulated[key] == true) then
+		return true
+	end
+	if devTestServer and state.simulated[key] == true then
 		return true
 	end
 	if pass.id == 0 then
@@ -251,7 +259,11 @@ local function ownsConfirmed(player: Player, key: string): boolean
 	if pass == nil or state == nil then
 		return false
 	end
-	if isStudioTest() and (Monetization.studioTest.ownedPasses[key] == true or state.simulated[key] == true) then
+	-- 13.12.2026: simuliert gegebene Pässe (Test-Konsole, devGrant) zählen in Studio immer, auch ohne studioTest.enabled
+	if (isStudioTest() and Monetization.studioTest.ownedPasses[key] == true) or (RunService:IsStudio() and state.simulated[key] == true) then
+		return true
+	end
+	if devTestServer and state.simulated[key] == true then
 		return true
 	end
 	return pass.id ~= 0 and state.confirmed[key] == true and state.owned[key] == true
@@ -1905,11 +1917,9 @@ local function validKey(key: any): boolean
 	return type(key) == "string" and #key > 0 and #key <= 64
 end
 
---- Studio-Test: Kauf ohne Roblox simulieren (nur RunService:IsStudio() + studioTest.enabled).
-local function simulatePurchase(player: Player, key: string)
-	if not isStudioTest() then
-		return
-	end
+--- Studio-Test: Kauf ohne Roblox simulieren. Prüft NICHT selbst, ob Studio läuft (Aufrufer: simulatePurchase,
+--- MonetizationService.devGrant). Rückgabe: true, wenn es den Schlüssel gibt und die Gutschrift lief.
+local function simulateGrant(player: Player, key: string): boolean
 	local pass = Monetization.gamepassByKey[key]
 	if pass then
 		local state = states[player]
@@ -1927,8 +1937,9 @@ local function simulatePurchase(player: Player, key: string)
 				message = `Studio-Test: {pass.displayName} simuliert gekauft.`,
 			})
 			pushStatus(player)
+			return true
 		end
-		return
+		return false
 	end
 	local product = Monetization.productByKey[key]
 	if product then
@@ -1940,8 +1951,53 @@ local function simulatePurchase(player: Player, key: string)
 				success = false,
 				message = "Studio-Test: Gutschrift fehlgeschlagen.",
 			})
+			return false
 		end
+		return true
 	end
+	return false
+end
+
+--- Studio-Test: Kauf ohne Roblox simulieren (nur RunService:IsStudio() + studioTest.enabled).
+local function simulatePurchase(player: Player, key: string)
+	if not isStudioTest() then
+		return
+	end
+	simulateGrant(player, key)
+end
+
+--[[
+	13.12.2026 Test-Konsole (DevConsoleService, Wunsch des Nutzers): Gamepass oder Dev-Product geben wie ein Kauf,
+	ohne Robux. NUR in Roblox Studio (RunService:IsStudio()), unabhängig von studioTest.enabled; im Live-Spiel
+	immer false. Gamepass gilt bis zum Verlassen (wie simuliert gekauft), Produkte laufen über den normalen
+	Beleg-Weg (wirken wie gekauft und werden gespeichert, Studio-Spielstand).
+]]
+--- Team-Test freischalten (nur DevConsoleService, nachdem es den Team-Test erkannt hat).
+function MonetizationService.enableDevTest()
+	devTestServer = true
+end
+
+function MonetizationService.devGrant(player: Player, key: string): boolean
+	if not (RunService:IsStudio() or devTestServer) or not validKey(key) then
+		return false
+	end
+	return simulateGrant(player, key)
+end
+
+--- 13.12.2026 Test-Konsole: simulierten Gamepass wieder wegnehmen (nur Studio). Echte Käufe bleiben.
+function MonetizationService.devRevokePass(player: Player, key: string): boolean
+	if not (RunService:IsStudio() or devTestServer) or not validKey(key) then
+		return false
+	end
+	local state = states[player]
+	if state == nil or state.simulated[key] ~= true then
+		return false
+	end
+	state.simulated[key] = nil
+	MonetizationService.refreshEffects(player)
+	MonetizationService.PassChanged:Fire(player, key)
+	pushStatus(player)
+	return true
 end
 
 --[[

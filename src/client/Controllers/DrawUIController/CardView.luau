@@ -513,91 +513,51 @@ local function buildDinoFront(frame: Frame, card: any): (Frame, ViewportFrame, F
 	local viewport: ViewportFrame = Gui.new("ViewportFrame", {
 		Name = "Preview",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, -0.06),
-		Size = UDim2.fromScale(1.5, 0.92),
+		Position = UDim2.fromScale(0.5, .245),
+		Size = UDim2.fromScale(1, .63),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Ambient = Settings.viewport.ambient,
+		Ambient = Color3.fromRGB(194,192,212),
 		LightColor = Settings.viewport.lightColor,
-		LightDirection = Settings.viewport.lightDirection,
+		LightDirection = Vector3.new(.35,-.92,.5),
 		Parent = front,
 	})
 	local variant = card.variant or "None"
-	if variant ~= "None" then
-		local vColor = variantColor(variant)
-		local vBadge = smallLabel(front, {
-			Name = "Variant",
-			Position = UDim2.fromScale(0.04, 0.02),
-			Size = UDim2.fromScale(0.4, 0.065),
-			Text = string.upper(card.variantName or variant),
-			TextColor3 = if variant == "Shadow" then Color3.fromRGB(220, 200, 255) else Color3.new(1, 1, 1),
-			Font = Settings.fontTitle,
-			BackgroundColor3 = if variant == "Shadow" then Color3.fromRGB(30, 22, 40) else vColor,
-			BackgroundTransparency = 0,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			ZIndex = 3,
-		}, 22, 2)
-		Gui.corner(vBadge, Settings.corner.s)
-		Gui.stroke(vBadge, C.outline, 2, 0)
-		if variant == "Rainbow" then
-			vBadge.BackgroundColor3 = Color3.new(1, 1, 1)
-			Gui.gradient(vBadge, Gui.rainbowSequence(), 0)
-		end
-	end
-	if card.isNewSpecies or card.isNewEntry then
-		local isVariantEntry = (not card.isNewSpecies) and variant ~= "None"
-		local newBadge = smallLabel(front, {
-			Name = "New",
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.fromScale(0.96, 0.02),
-			Size = UDim2.fromScale(if isVariantEntry then 0.42 else 0.22, 0.07),
-			Rotation = 6,
-			Text = if isVariantEntry then "NEUE VARIANTE" else "NEU!",
-			Font = Settings.fontTitle,
-			BackgroundColor3 = C.bad,
-			BackgroundTransparency = 0,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			ZIndex = 3,
-		}, 24, 2)
-		Gui.corner(newBadge, Settings.corner.s)
-		Gui.stroke(newBadge, C.outline, 2, 0)
+	-- Keep the lettering on three fixed baselines, even with a new variant.
+	local function headline(parent: Instance, name: string, text: string, y: number, h: number, hue: Color3, limit: number, ink: number): TextLabel
+		local label = smallLabel(parent, {
+			Name = name, AnchorPoint = Vector2.new(.5,.5),
+			Position = UDim2.fromScale(.5,y), Size = UDim2.fromScale(.97,h),
+			Text = text, TextColor3 = hue,
+			TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 4,
+		},limit,ink)
+		label.FontFace = Font.new("rbxasset://fonts/families/Nunito.json", Enum.FontWeight.Heavy)
+		Gui.outline(label,ink,Color3.fromHex("090912"))
+		return label
 	end
 	local nameText = card.name or card.dinoId or "?"
-	if type(card.sizeLabel) == "string" and card.sizeLabel ~= "" then
-		nameText = `{nameText}  ·  {card.sizeLabel}`
-	end
-	smallLabel(front, {
-		Name = "DinoName",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.79),
-		Size = UDim2.fromScale(1, 0.1),
-		Text = nameText,
-		Font = Settings.fontTitle,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		ZIndex = 3,
-	}, 46, 3)
-	local band: Frame = Gui.new("Frame", {
-		Name = "RarityBand",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.945),
-		Size = UDim2.fromScale(0.6, 0.085),
-		BackgroundColor3 = if isSecret then Color3.new(1, 1, 1) else color,
-		BackgroundTransparency = 0,
-		BorderSizePixel = 0,
-		ZIndex = 3,
-		Parent = front,
+	headline(front,"DinoName",nameText,.075,.122,Color3.new(1,1,1),64,4.6)
+	local band = Gui.new("Frame",{
+		Name = "RarityBand", AnchorPoint = Vector2.new(.5,.5),
+		Position = UDim2.fromScale(.5,.19), Size = UDim2.fromScale(.95,.076),
+		BackgroundTransparency = 1, ZIndex = 3, Parent = front,
 	})
-	Gui.round(band)
-	Gui.stroke(band, C.outline, 2.5, 0)
-	Gui.gradient(band, if isSecret then Gui.rainbowSequence() else Gui.buttonGradient(), if isSecret then 0 else 90)
-	smallLabel(band, {
-		Name = "Rarity",
-		Position = UDim2.fromScale(0.05, 0.08),
-		Size = UDim2.fromScale(0.9, 0.84),
-		Text = string.upper(card.rarityName or card.rarity or ""),
-		Font = Settings.fontTitle,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	}, 40, 2.5)
+	local subtitle = card.rarityName or card.rarity or ""
+	local rarity = headline(band,"Rarity",subtitle,.5,1,color:Lerp(Color3.new(1,1,1),.2),38,2.9)
+	if variant ~= "None" then
+		local v = Config.Variants.get(variant)
+		local tag = card.variantName or (v and v.displayName) or variant
+		local hue = if variant == "Shadow" then Color3.fromRGB(214,181,255) else variantColor(variant):Lerp(Color3.new(1,1,1),.12)
+		rarity.RichText = true
+		rarity.Text = `<font color="#{hue:ToHex()}">{tag}</font>  ·  {subtitle}`
+	end
+	if isSecret then
+		rarity.TextColor3 = Color3.new(1,1,1)
+		Gui.gradient(rarity, Gui.rainbowSequence(),0)
+	end
+	local isNew = card.isNewSpecies or card.isNewEntry
+	local odds = headline(front,"Odds",if isNew then "NEU!" else "",.935,.079,Color3.fromHex("86FF8C"),36,2.8)
+	odds.RichText = true
 	local bandScale: UIScale = Gui.new("UIScale", { Parent = band })
 	return front, viewport, band, bandScale
 end
@@ -606,7 +566,6 @@ end
 -- Kamera
 ---------------------------------------------------------------------------
 
---- Abstand, damit der ganze Dino bei jeder Drehung ins Bild passt (Ecken des Begrenzungsquaders).
 local function fitDistance(size: Vector3, aspect: number, viewDirection: Vector3?): number
 	local vs = Settings.viewport
 	local baseDirection = viewDirection or vs.viewDirection
@@ -645,6 +604,28 @@ local function viewDirectionOf(self: CardView): Vector3
 	return if self.dinoOnly and vs.hatchViewDirection then vs.hatchViewDirection else vs.viewDirection
 end
 
+-- The viewport can be square, narrow in the multi-open grid, or wide in
+-- the spotlight. Fit the projected silhouette instead of the entire turntable.
+local function fitHatch(self: CardView, dir: Vector3, aspect: number): number
+	local model = self.model :: Model
+	local up = Vector3.yAxis
+	local right = up:Cross(dir).Unit
+	up = dir:Cross(right)
+	local tanV = math.tan(math.rad(self.camera.FieldOfView * .5))
+	local tanH = tanV * math.max(aspect, .25)
+	local need = .1
+	for _, part in model:GetDescendants() do
+		if not part:IsA("BasePart") or part.Transparency >= 1 then continue end
+		local cf, half = part.CFrame, part.Size * .5
+		local rel = cf.Position - self.center
+		for _, normal in {dir+right/tanH, dir-right/tanH, dir+up/tanV, dir-up/tanV} do
+			local q = cf:VectorToObjectSpace(normal)
+			need = math.max(need, normal:Dot(rel) + math.abs(q.X)*half.X + math.abs(q.Y)*half.Y + math.abs(q.Z)*half.Z)
+		end
+	end
+	return need
+end
+
 local function updateCamera(self: CardView)
 	local dir = (CFrame.Angles(0, math.rad(self.angle), 0) * viewDirectionOf(self)).Unit
 	local lift = Vector3.new(0, (1 - self.rise) * self.height * 1.4, 0)
@@ -659,12 +640,21 @@ local function refit(self: CardView)
 	end
 	local abs = self.viewport.AbsoluteSize
 	local aspect = if abs.Y > 1 then abs.X / abs.Y else 1.3
+	local state = self :: any
+	if self.dinoOnly and state.lastAspect and math.abs(state.lastAspect - aspect) < .015 then return end
+	state.lastAspect = aspect
 	local cf, size = model:GetBoundingBox()
 	self.center = cf.Position
 	self.height = size.Y
-	self.distance = fitDistance(size, aspect, viewDirectionOf(self))
 	if self.dinoOnly then
-		self.distance *= Settings.viewport.hatchDistanceFactor or 1
+		local need = 0
+		for _, degrees in {-18, 0, 18} do
+			local dir = (CFrame.Angles(0,math.rad(degrees),0) * viewDirectionOf(self)).Unit
+			need = math.max(need, fitHatch(self, dir, aspect))
+		end
+		self.distance = need * 1.09
+	else
+		self.distance = fitDistance(size, aspect, viewDirectionOf(self))
 	end
 	updateCamera(self)
 end
@@ -673,7 +663,7 @@ end
 -- Öffentlich
 ---------------------------------------------------------------------------
 
-function CardView.new(card: any, opts: { portal: string?, dinoOnly: boolean?, eggColor: Color3?, eggAccent: Color3? }?): CardView
+function CardView.new(card: any, opts: { fullDetail: boolean?, portal: string?, dinoOnly: boolean?, eggColor: Color3?, eggAccent: Color3? }?): CardView
 	local portalId = (opts and opts.portal) or card.portal
 	local dinoOnly = opts ~= nil and opts.dinoOnly == true
 
@@ -742,7 +732,7 @@ function CardView.new(card: any, opts: { portal: string?, dinoOnly: boolean?, eg
 	-- Dino-Modell (schon jetzt bauen, damit das Aufdecken nicht ruckelt)
 	local ok, model = pcall(function()
 		return DinoBuilder.build(card.dinoId, {
-			detail = "low",
+			detail = if opts and opts.fullDetail then "full" else "low",
 			variant = card.variant or "None",
 			animated = false,
 			scale = 1,
@@ -844,6 +834,7 @@ function CardView.finish(self: CardView)
 	self:setFaceUp(true)
 	if self.dinoOnly then
 		self:setLabelsVisible(true)
+		self.angle = 0
 		for _, descendant in self.front:GetDescendants() do
 			if descendant:IsA("UIScale") and descendant.Name == "PopScale" then
 				descendant.Scale = 1
@@ -856,6 +847,7 @@ end
 
 function CardView.setSpin(self: CardView, on: boolean)
 	self.spin = on
+	if self.dinoOnly and not on then self:setPose(1,1,0) end
 end
 
 --- Kamera-Zoom (kleiner = näher). Wird weich angefahren.
@@ -875,7 +867,7 @@ end
 
 --- Ei-Kino: Name, Seltenheits-Band und Abzeichen (Variante, NEU) der Vorderseite. Sie erscheinen erst nach den
 --- Schalen-Splittern (EggShow revealLabels), nicht schon dahinter.
-local LABEL_NAMES = { "DinoName", "RarityBand", "Variant", "New" }
+local LABEL_NAMES = { "DinoName", "RarityBand", "Odds", "Variant", "New" }
 
 function CardView.setLabelsVisible(self: CardView, on: boolean)
 	for _, name in LABEL_NAMES do
@@ -900,10 +892,10 @@ function CardView.popLabels(self: CardView)
 				scale = Gui.new("UIScale", { Name = "PopScale", Parent = label })
 			end
 			local s = scale :: UIScale
-			s.Scale = 0.2
+			s.Scale = 0.62
 			local tween = TweenService:Create(
 				s,
-				TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, (index - 1) * 0.05),
+				TweenInfo.new(0.23, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, (index - 1) * 0.045),
 				{ Scale = 1 }
 			)
 			table.insert(self.tweens, tween)
@@ -924,7 +916,16 @@ function CardView.step(self: CardView, dt: number)
 	end
 	local changed = false
 	if self.spin then
-		self.angle = (self.angle + Settings.viewport.spinDegreesPerSecond * dt) % 360
+		if self.dinoOnly then
+			-- Hold the face in view after the landing.
+			local state = self :: any
+			state.idle = (state.idle or 0) + dt
+			local t = state.idle
+			self.angle = 17 * math.sin(t * .83)
+			self.rise = 1 + .012 * math.sin(t * 2.6)
+		else
+			self.angle = (self.angle + Settings.viewport.spinDegreesPerSecond * dt) % 360
+		end
 		changed = true
 	end
 	if math.abs(self.zoom - self.zoomTarget) > 0.001 then

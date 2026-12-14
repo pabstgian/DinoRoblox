@@ -20,7 +20,7 @@
 	- Vor appearAt ist ein Kreis unsichtbar und nimmt keinen Tipp an (ein Tipp vor dem Erscheinen
 	  zählt beim Server als unmöglich).
 	- PC/Konsole: tapNext() tippt den nächsten sichtbaren Kreis an (Leertaste/F/A-Knopf).
-	- Aussehen (UI-Stil-Runde 08.12.2026): kräftige Kreise in Seltenheitsfarbe mit Verlauf, dickem dunklem
+	- Aussehen (UI-Stil-Runde 08.12.2026): kräftige Kreise in Violett mit Verlauf, dickem dunklem
 	  Rand und weissem Innenring, grosse Zahl mit Text-Rand; Bewertung gross mit dickem Rand.
 	  Nur Darstellung: Zeiten, Fenster und Tipp-Erkennung sind unverändert.
 	- 10.12.2026 (Auftrag des Nutzers): Bonbon-Look wie die neuen Knöpfe (Lippe, Schatten, Glanz, Ring mit
@@ -31,6 +31,8 @@ local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local ContentProvider = game:GetService("ContentProvider")
 
+local Look = require(script.Parent:WaitForChild("BattleLook") :: ModuleScript)
+local Feedback = require(script.Parent:WaitForChild("BattleFeedback") :: ModuleScript)
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 
@@ -136,7 +138,8 @@ local function preloadFx()
 	end
 	fxPreloaded = true
 	local list = {}
-	for _, fx in (S.fx or {}) do
+	for key, fx in (S.fx or {}) do
+		if key ~= "tap" and key ~= "appear" then continue end
 		if type(fx) == "table" and type(fx.image) == "string" and fx.image ~= "" then
 			local image = Instance.new("ImageLabel")
 			image.Image = fx.image
@@ -203,6 +206,8 @@ function ComboView.new(parent: Instance, onTap: (number, number, number) -> ()):
 		outline = 3.5,
 		Parent = root,
 	}, Settings.textSize.heading + 6)
+	Look.type(self.title,4)
+	self.title.TextColor3 = Color3.new(1,1,1)
 	self.titleScale = Util.create("UIScale", { Parent = self.title })
 	self.hint = Util.label(T.comboHint, {
 		Name = "Hint",
@@ -235,17 +240,8 @@ local function playSound(key: string)
 	end
 end
 
-local function ratingColor(ratingIndex: number): Color3
-	if ratingIndex == Rules.RATING_PERFECT then
-		return C.ratingPerfect
-	elseif ratingIndex == Rules.RATING_GOOD then
-		return C.ratingGood
-	end
-	return C.ratingMissed
-end
-
 --[[
-	Neues Muster (Ereignis Pattern). color = Farbe der Kreise (Seltenheit des eigenen Dinos),
+	Neues Muster (Ereignis Pattern). color = Seltenheitsfarbe (für die Schnittstelle beibehalten),
 	specialName = Name der Spezialfähigkeit für die Überschrift.
 ]]
 function ComboView:start(
@@ -271,6 +267,8 @@ function ComboView:start(
 	local layout = Rules.getLayout()
 	local radius = math.max(math.floor(layout.circleRadius * math.min(viewport.X, viewport.Y)), 22)
 
+	-- Common rarity can be grey. Keep the active target vivid on every arena.
+	color = Color3.fromHex("AB42FF")
 	local circles: { Circle } = {}
 	local count = #list
 	for index, data in list do
@@ -309,7 +307,7 @@ function ComboView:start(
 		})
 		Util.round(lip)
 		local lipStroke = Util.stroke(lip, C.outline, ST.circleStroke)
-		-- Kreis: Seltenheitsfarbe mit Verlauf, dicker dunkler Rand, weisser Innenring, grosse Zahl mit Rand.
+		-- Kreis: Violett mit Verlauf, dicker dunkler Rand, weisser Innenring, grosse Zahl mit Rand.
 		-- Die Tipp-Fläche ist wie bisher der ganze Kreis (TextButton, InputBegan unten).
 		-- STUDIO-TEST: Ein Tipp auf Zahl oder Innenring (Kinder, nicht Active) muss den Kreis treffen.
 		local button: TextButton = Util.create("TextButton", {
@@ -326,7 +324,10 @@ function ComboView:start(
 		-- Fehler-Runde C: kein allgemeiner Klick-Sound (SoundController-Haken), Kreise haben eigene Sounds.
 		button:SetAttribute("AutoClickSound", false)
 		local borderStroke = Util.stroke(button, C.outline, ST.circleStroke)
-		Util.gradient(button, "button")
+		button.BackgroundColor3 = Color3.new(1,1,1)
+		local face = Instance.new("UIGradient")
+		face.Color = ColorSequence.new(Color3.fromHex("D87BFF"), Color3.fromHex("730CD6"))
+		face.Rotation,face.Parent = 90,button
 		local inner: Frame = Util.create("Frame", {
 			Name = "Inner",
 			BackgroundTransparency = 1,
@@ -337,11 +338,11 @@ function ComboView:start(
 			Parent = button,
 		})
 		Util.round(inner)
-		local innerStroke = Util.stroke(inner, C.text, 3, 0.35)
+		local innerStroke = Util.stroke(inner, C.text, 2, 0.72)
 		local gloss: Frame = Util.create("Frame", {
 			Name = "Gloss",
 			BackgroundColor3 = Color3.new(1, 1, 1),
-			BackgroundTransparency = CA.glossTransparency or 0.6,
+			BackgroundTransparency = 0.84,
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.fromScale(0.5, 0.09),
 			Size = UDim2.fromScale(0.6, 0.3),
@@ -359,6 +360,8 @@ function ComboView:start(
 			outline = 3.5,
 			Parent = button,
 		}, 60)
+		Look.type(number,math.clamp(radius*.095,3,6))
+		borderStroke.Color = Color3.fromHex("100C18")
 		local ring: Frame = Util.create("Frame", {
 			Name = "Ring",
 			BackgroundTransparency = 1,
@@ -426,7 +429,7 @@ function ComboView:start(
 			+ BattleConfig.netcode.maxBackdateSeconds,
 	}
 	self.patternCount += 1
-	self.title.Text = `{Util.icon("special")} {specialName}`
+	self.title.Text = specialName
 	self.title.Visible = true
 	self.titleScale.Scale = 0.5
 	Util.tween(self.titleScale, 0.22, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -500,77 +503,18 @@ function ComboView:rating(patternId: number, circleIndex: number, ratingIndex: n
 	if circle == nil then
 		return
 	end
+	if circle.rating ~= nil then return end
 	circle.rating = ratingIndex
 	if circle.state == "active" or circle.state == "waiting" then
 		circle.state = "gone"
 		circle.holder.Visible = false
 	end
-	-- P2-UI Kampf 09.12.2026: Bewertung als Blase (Pille mit Farbe, dickem Rand und Glanz) statt nur Text.
-	-- Texte Settings.kampf.texts.perfect/good/missed, Farben Settings.kampf.bubble.
-	local KB = Settings.kampf.bubble
-	local KT = Settings.kampf.texts
-	local text, bubbleColor
-	if ratingIndex == Rules.RATING_PERFECT then
-		text, bubbleColor = KT.perfect, KB.perfect
-		playSound("comboPerfect")
-		-- Perfekt: goldene Sternexplosion (Settings.combo.fx.perfect) hinter der Bewertungs-Blase
-		if S.fx ~= nil and S.fx.perfect ~= nil then
-			flipbook(self.root, S.fx.perfect, circle.x, circle.y, circle.diameter * (S.fx.perfect.scale or 3.6), 59)
-		end
-	elseif ratingIndex == Rules.RATING_GOOD then
-		text, bubbleColor = KT.good, KB.good
-		playSound("comboGood")
-	else
-		text, bubbleColor = KT.missed, KB.missed
-		playSound("comboMiss")
-	end
-	local viewport = if Workspace.CurrentCamera ~= nil then Workspace.CurrentCamera.ViewportSize else Vector2.new(1280, 720)
-	local k = math.clamp(math.min(viewport.X, viewport.Y) / 760, 0.7, 1.6)
-	local bubble: Frame = Util.create("Frame", {
-		Name = "Rating",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(circle.x, circle.y),
-		Size = UDim2.fromOffset(KB.width, KB.height),
-		BackgroundColor3 = bubbleColor,
-		ZIndex = 60,
-		Parent = self.root,
-	})
-	Util.round(bubble)
-	Util.stroke(bubble, C.outline, 3)
-	Util.create("UIGradient", {
-		Rotation = 90,
-		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 200)),
-		Parent = bubble,
-	})
-	local gloss = Util.create("Frame", {
-		Name = "Gloss",
-		Position = UDim2.new(0, 8, 0, 3),
-		Size = UDim2.new(1, -16, 0.38, 0),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 0.55,
-		ZIndex = 61,
-		Parent = bubble,
-	})
-	Util.round(gloss)
-	local label = Util.label(text, {
-		Name = "Text",
-		Font = Settings.fonts.title,
-		TextColor3 = Color3.new(1, 1, 1),
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 62,
-		outline = 2.5,
-		Parent = bubble,
-	}, KB.textSize)
-	local scale: UIScale = Util.create("UIScale", { Scale = 0.6 * k, Parent = bubble })
-	Util.tween(scale, 0.15, { Scale = (if ratingIndex == Rules.RATING_PERFECT then 1.2 else 1.05) * k }, Enum.EasingStyle.Back)
-	Util.tween(bubble, S.ratingShowSeconds, {
-		Position = UDim2.fromScale(circle.x, circle.y - 0.07),
-		BackgroundTransparency = 1,
-	}, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0.25)
-	Util.fadeText(label, S.ratingShowSeconds, 1, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0.25)
-	task.delay(S.ratingShowSeconds + 0.3, function()
-		bubble:Destroy()
-	end)
+	local labels = Settings.kampf.texts
+	local perfect = ratingIndex == Rules.RATING_PERFECT
+	local good = ratingIndex == Rules.RATING_GOOD
+	playSound(if perfect then "comboPerfect" elseif good then "comboGood" else "comboMiss")
+	Feedback.rating(self.root, circle, if perfect then labels.perfect elseif good then labels.good else labels.missed,
+		if perfect then 2 elseif good then 1 else 0)
 end
 
 --- Jede Frame: Kreise einblenden, Ringe schliessen, Kreise ablaufen lassen.

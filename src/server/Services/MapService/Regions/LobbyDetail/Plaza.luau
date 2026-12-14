@@ -64,7 +64,19 @@ function Plaza.ground(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	local n = #outline
 	for i = 1, n do
 		local a, b = outline[i], outline[(i % n) + 1]
-		Blocks.along(ctx, "PlazaBorder", a.x, a.z, b.x, b.z, -band / 2, band, 0, hts.border, col.border, ov)
+		local tw = L.tribuneGap
+		if tw and math.abs(a.z - p.zMin) < 0.01 and math.abs(b.z - p.zMin) < 0.01 then
+			-- 14.12.2026: Hinterkante ohne Plattenband vor der Tribüne (es schaute als blaue Zacken unter dem Vorplatz hervor)
+			local x0, x1 = math.min(a.x, b.x), math.max(a.x, b.x)
+			if x0 < -tw then
+				Blocks.along(ctx, "PlazaBorder", x0, a.z, math.min(-tw, x1), a.z, -band / 2, band, 0, hts.border, col.border, ov)
+			end
+			if x1 > tw then
+				Blocks.along(ctx, "PlazaBorder", math.max(tw, x0), a.z, x1, a.z, -band / 2, band, 0, hts.border, col.border, ov)
+			end
+		else
+			Blocks.along(ctx, "PlazaBorder", a.x, a.z, b.x, b.z, -band / 2, band, 0, hts.border, col.border, ov)
+		end
 	end
 
 	-- Wege: Tribünen-Treppe -> Feld, Glaswand -> Feld, Park-Durchgang -> Feld, Fusions-Treppe -> Feld.

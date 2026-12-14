@@ -306,6 +306,20 @@ local function buyEgg(eggId: string, count: number)
 	end
 end
 
+local function showEggLock(egg: Eggs.EggInfo)
+	if WorldLock.isAgeOpen(egg.age) then
+		local fight = WorldLock.fight(egg.age, egg.unlockStep)
+		if fight and type(fight.name) == "string" and fight.name ~= "" then
+			Hud.toast(fight.name, {
+				locked = true,
+				detail = `{egg.age} · {WorldLock.fightLabel(egg.age, egg.unlockStep, false)}`,
+			})
+			return
+		end
+	end
+	Hud.toast(WorldLock.eggLockText(egg.id, true), { locked = true })
+end
+
 --[[
 	"Nochmal öffnen" in der Show (Reveal.again): dasselbe Ei mit derselben Anzahl nochmal kaufen. Früher Gratis-Zug am
 	Portal. Kein Ei (alter Aufruf mit Portal/Zeitalter): Eier-Reiter öffnen.
@@ -319,7 +333,7 @@ function ctrl.requestDraw(key: string?, count: number?)
 	end
 	if not WorldLock.isEggUnlocked(egg.id) then
 		playSound("portalLocked")
-		Hud.toast(WorldLock.eggLockText(egg.id, true), { color = C.bad })
+		showEggLock(egg)
 		return
 	end
 	if state.autoOpen then
@@ -380,7 +394,7 @@ function ctrl.setAutoOpen(on: boolean, eggId: string?)
 		end
 		if not WorldLock.isEggUnlocked(egg.id) then
 			playSound("portalLocked")
-			Hud.toast(WorldLock.eggLockText(egg.id, true), { color = C.bad })
+			showEggLock(egg)
 			return
 		end
 		if not state.hasAutoOpen then
@@ -653,6 +667,10 @@ local function onNotice(notice: any)
 	if FULL_CODES[code] then
 		if code == "inventoryFull" then
 			state.freeSlots = 0
+			-- Die beiden Knöpfe erklären die Optionen bereits. Eigene Servertexte bleiben erhalten.
+			if message == DrawConfig.messages.inventoryFull then
+				message = "Dein Inventar ist voll!"
+			end
 		end
 		Hud.toast(message, {
 			color = C.bad,
@@ -665,7 +683,7 @@ local function onNotice(notice: any)
 	end
 	if LOCK_CODES[code] then
 		playSound("portalLocked")
-		Hud.toast(message, { color = C.bad })
+		Hud.toast(message, { locked = true })
 		return
 	end
 	if code == "noAutoPass" then
