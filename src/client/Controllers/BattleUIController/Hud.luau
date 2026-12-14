@@ -37,8 +37,6 @@ local Feedback = require(script.Parent:WaitForChild("BattleFeedback") :: ModuleS
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 local Portrait = require(script.Parent:WaitForChild("Portrait") :: ModuleScript)
--- 14.12.2026 (Wunsch des Nutzers): Lobby-Bild oben links, auch wenn die Arena nicht neben der Lobby liegt
-local LobbyPip = require(script.Parent:WaitForChild("LobbyPip") :: ModuleScript)
 
 local BattleShared = Util.loadShared("Battle")
 local Rules = BattleShared.Rules
@@ -363,11 +361,6 @@ function Hud.new(parent: Instance, ctx: any): any
 		for i = 1, 2 do
 			self.reserve[i] = Portrait.new(column, { size = pick(KH.reserveSize, KH.reserveSizeCompact), layoutOrder = i, zIndex = 3 })
 		end
-		-- 14.12.2026: Lobby-Bild rechts neben der Reserve, oben links
-		self.lobbyPip = LobbyPip.new(root, {
-			position = UDim2.fromOffset(margin + pick(KH.reserveSize, KH.reserveSizeCompact) + 24, margin),
-			size = Vector2.new(pick(260, 190), pick(156, 114)),
-		})
 		-- Mitspieler (Boss-Raid): kleine Zeilen unter der Reserve
 		self.mateRows = {} :: { [number]: any }
 		for index, mate in mates do
