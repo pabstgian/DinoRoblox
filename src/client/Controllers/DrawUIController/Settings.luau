@@ -161,9 +161,9 @@ Settings.banners = {
 	--- Eigene Ansage erst nach der eigenen Show zeigen, höchstens so lange zurückhalten (Sekunden)
 	ownHoldMaxSeconds = 30,
 	width = 560,
-	height = 64,
+	height = 92,
 	battleWidth = 300,
-	battleHeight = 44,
+	battleHeight = 56,
 }
 
 --- Secret: Regenbogenstrahl in der Welt und Musik-Stopp (für alle Spieler auf dem Server).

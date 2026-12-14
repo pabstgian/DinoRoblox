@@ -16,11 +16,11 @@ local Widgets = {}
 
 -- Nicht interaktive Meldung im Stil der Tutorial-Tafel. Der Rand bleibt auch
 -- in einer CanvasGroup (Ansagen mit Ein- und Ausblenden) vollständig sichtbar.
-function Widgets.notice(parent: GuiObject, titleSize: number, bodySize: number)
+function Widgets.notice(parent: GuiObject, titleSize: number, bodySize: number, compact: boolean?)
 	local card = Base.new("Frame", {
 		Name = "Notice",
-		Position = UDim2.fromOffset(6, 10),
-		Size = UDim2.new(1, -12, 1, -16),
+		Position = UDim2.fromOffset(6, if compact then 4 else 10),
+		Size = UDim2.new(1, -12, 1, if compact then -8 else -16),
 		BackgroundColor3 = Theme.colors.white,
 		corner = Theme.corner.panel,
 		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.panel },
@@ -28,8 +28,8 @@ function Widgets.notice(parent: GuiObject, titleSize: number, bodySize: number)
 	}, parent)
 	local header = Base.new("Frame", {
 		Name = "Header",
-		Position = UDim2.fromOffset(7, 7),
-		Size = UDim2.new(1, -14, 0.45, -4),
+		Position = UDim2.fromOffset(7, if compact then 4 else 7),
+		Size = UDim2.new(1, -14, 0.45, if compact then 0 else -4),
 		BackgroundColor3 = Theme.colors.white,
 		corner = Theme.corner.header,
 		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
@@ -40,7 +40,7 @@ function Widgets.notice(parent: GuiObject, titleSize: number, bodySize: number)
 		Size = UDim2.new(1, -8, 0.26, 0), corner = Theme.corner.header,
 		BackgroundColor3 = Theme.colors.white, BackgroundTransparency = Theme.candy.glossTransparency,
 	}, header)
-	local iconSize = titleSize + 26
+	local iconSize = titleSize + (if compact then 12 else 26)
 	local title = Base.text({
 		Name = "Title", font = "title", size = titleSize, TextScaled = true,
 		Position = UDim2.fromOffset(iconSize, 3),
@@ -49,8 +49,8 @@ function Widgets.notice(parent: GuiObject, titleSize: number, bodySize: number)
 	Base.new("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = titleSize }, title)
 	local body = Base.text({
 		Name = "Body", size = bodySize, TextScaled = true, TextWrapped = true,
-		Position = UDim2.new(0, 10, 0.45, 8),
-		Size = UDim2.new(1, -20, 0.55, -13),
+		Position = UDim2.new(0, 10, 0.45, if compact then 5 else 8),
+		Size = UDim2.new(1, -20, 0.55, if compact then -7 else -13),
 	}, card)
 	Base.new("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = bodySize }, body)
 	local icon: GuiObject? = nil
@@ -65,7 +65,7 @@ function Widgets.notice(parent: GuiObject, titleSize: number, bodySize: number)
 			Rotation = Theme.sizes.headerIconTilt, ZIndex = 3,
 		})
 	end
-	return { card = card, set = set }
+	return { card = card, set = set, fill = fill }
 end
 
 ---------------------------------------------------------------------------
