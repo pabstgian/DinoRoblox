@@ -78,6 +78,82 @@ function Fuser.getModel(ageId: string): Model?
 	return models[ageId]
 end
 
+-- Lokale Druckmotive auf den ebenen Teilen. Sie folgen der Beleuchtung, ohne
+-- eine Textur im Katalog oder eine Änderung der globalen Materialien zu brauchen.
+local function printFace(part: BasePart, color: Color3, shade: Color3): Frame
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "LabPrint"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 36
+	gui.LightInfluence = .22
+	gui.MaxDistance = 155
+	gui.Active = false
+	gui.ClipsDescendants = true
+	gui.Parent = part
+	local panel = Instance.new("Frame")
+	panel.Size = UDim2.fromScale(1,1)
+	panel.BackgroundColor3 = WHITE
+	panel.BorderSizePixel = 0
+	panel.Parent = gui
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, color:Lerp(WHITE,.54)),
+		ColorSequenceKeypoint.new(.09, color),
+		ColorSequenceKeypoint.new(.64, color:Lerp(shade,.12)),
+		ColorSequenceKeypoint.new(.65, color:Lerp(shade,.38)),
+		ColorSequenceKeypoint.new(1, shade),
+	})
+	gradient.Parent = panel
+	return panel
+end
+
+local function stripe(panel: Frame, x: number, y: number, w: number, h: number, tilt: number, color: Color3, alpha: number)
+	local bar = Instance.new("Frame")
+	bar.AnchorPoint = Vector2.new(.5,.5)
+	bar.Position = UDim2.fromScale(x,y)
+	bar.Size = UDim2.fromScale(w,h)
+	bar.BorderSizePixel = 0
+	bar.Rotation = tilt
+	bar.BackgroundTransparency = alpha
+	bar.BackgroundColor3 = color
+	bar.Parent = panel
+end
+
+local function scope(screen: BasePart, tint: Color3)
+	local panel = printFace(screen, Color3.fromHex("172F60"),Color3.fromHex("080D29"))
+	for i=1,9 do
+		stripe(panel,i/10,.5,.008,1,0,tint,.8)
+	end
+	for i,h in { .22,.35,.19,.5,.8,.46,.25,.58,.31,.18,.4,.24 } do
+		stripe(panel,(i-.5)/12,.5,.047,h,0,tint,0)
+	end
+	stripe(panel,.24,.5,.16,1.8,25,WHITE,.86)
+end
+
+-- Eigene Sim-Oberflächen der Map, mit glattem Ersatz für lokale Rojo-Builds.
+local function applyFinishes(model: Model)
+	local materials = game:GetService("MaterialService")
+	local floor = materials:FindFirstChild("Sim Concrete",true)
+	local enamel = materials:FindFirstChild("Sim Stufe",true)
+	for _,piece in model:GetDescendants() do
+		if not piece:IsA("BasePart") or piece.Material ~= Enum.Material.SmoothPlastic then continue end
+		local name = piece.Name
+		local variant = nil
+		if name == "BasePlate" or name == "BaseCorner" or name == "BaseInlay" or name == "FusionPadPlate" then
+			variant = floor
+		elseif name == "CeramicTile" or name == "TankFoot" or name == "TankRim" or name == "HousingSpine"
+			or name == "StrutBrace" or name == "Console" or name == "ReactorPanel" or name == "CoreCap" then
+			variant = enamel
+		end
+		if variant and variant:IsA("MaterialVariant") then
+			piece.Material = variant.BaseMaterial
+			piece.MaterialVariant = variant.Name
+		end
+	end
+end
+
 function Fuser.build(rc: Contracts.RegionCtx)
 	local cfg = rc.config
 	local def: any = nil
@@ -90,8 +166,6 @@ function Fuser.build(rc: Contracts.RegionCtx)
 		warn("[Map] Station der Fusions-Maschine fehlt in Config/Map.luau.")
 		return
 	end
-	local st = Kit.style(rc)
-	local mat = st.mat
 	local lf = Look.fuser
 	local fc = lf.colors
 	local CYAN = Color3.fromHex("27E8F6")
@@ -107,7 +181,6 @@ function Fuser.build(rc: Contracts.RegionCtx)
 	local kv = h / 38
 	local B = lf.base or 0.8
 	local MD, MT = Color3.fromHex("172549"), Color3.fromHex("E2F2FF")
-	local METAL, PLATE = mat.metal, mat.plate
 	local SMOOTH = Enum.Material.SmoothPlastic
 	local YELLOW = Color3.fromRGB(255, 197, 49)
 	local BLACKISH = Color3.fromRGB(32, 32, 38)
@@ -123,19 +196,19 @@ function Fuser.build(rc: Contracts.RegionCtx)
 		end
 	end
 	-------------------------------------------------------------------
-	-- Bodenplatte (Achteck, direkt am Boden), Riffelblech, Leuchtkanten, Warnstreifen
+	-- Bodenplatte (Achteck, direkt am Boden), Sim-Beton, Leuchtkanten, Warnstreifen
 	-------------------------------------------------------------------
 	local ch = 8 * k
 	local baseCol = MD:Lerp(BLUE, 0.35)
-	Blocks.box(c, "BasePlate", V3(0, B / 2, 0), V3(w, B, dd - 2 * ch), baseCol, Kit.solid(PLATE))
-	Blocks.box(c, "BasePlate", V3(0, B / 2 - .01, 0), V3(w - 2 * ch, B, dd), baseCol, Kit.solid(PLATE))
+	Blocks.box(c, "BasePlate", V3(0, B / 2, 0), V3(w, B, dd - 2 * ch), baseCol, Kit.solid(SMOOTH))
+	Blocks.box(c, "BasePlate", V3(0, B / 2 - .01, 0), V3(w - 2 * ch, B, dd), baseCol, Kit.solid(SMOOTH))
 	for _, sx in { -1, 1 } do
 		for _, sz in { -1, 1 } do
-			Blocks.box(c, "BaseCorner", V3(sx * (w / 2 - ch), B / 2 - .02, sz * (dd / 2 - ch)), V3(ch * math.sqrt(2), B, ch * math.sqrt(2)), baseCol, Kit.solid(PLATE, { yaw = 45 }))
+			Blocks.box(c, "BaseCorner", V3(sx * (w / 2 - ch), B / 2 - .02, sz * (dd / 2 - ch)), V3(ch * math.sqrt(2), B, ch * math.sqrt(2)), baseCol, Kit.solid(SMOOTH, { yaw = 45 }))
 		end
 	end
 	local inner = w - 2 * ch - 2
-	Blocks.box(c, "BaseInlay", V3(0, B + 0.06, 1), V3(inner, 0.12, dd - 2 * ch - 4), panelCol, Kit.deco(PLATE))
+	Blocks.box(c, "BaseInlay", V3(0, B + 0.06, 1), V3(inner, 0.12, dd - 2 * ch - 4), panelCol, Kit.deco(SMOOTH))
 	local trimFront = Blocks.box(c, "BaseTrim", V3(0, B - 0.25, -dd / 2 - 0.1), V3(w - 2 * ch, 0.35, 0.25), color, Kit.deco(NEON))
 	Kit.fx(trimFront, "Pulse")
 	for _, sx in { -1, 1 } do
@@ -158,32 +231,36 @@ function Fuser.build(rc: Contracts.RegionCtx)
 		for i = 0, 11 do
 			local angle = math.pi * i / 6
 			local cf = CFrame.new(0,y,0) * CFrame.Angles(0,angle,0) * CFrame.new(0,0,-radius*k)
-			Blocks.part(c,"CeramicTile",cf,V3(4.1*k,1.52,1),tint,Kit.deco(PLATE))
-			Blocks.part(c,"TileInset",cf*CFrame.new(0,0,-.54),V3(2.5*k,.5,.12),MD,Kit.deco(METAL))
+			Blocks.part(c,"CeramicTile",cf,V3(4.1*k,1.52,1),tint,Kit.deco(SMOOTH))
+			Blocks.part(c,"TileInset",cf*CFrame.new(0,0,-.54),V3(2.5*k,.5,.12),MD,Kit.deco(SMOOTH))
 			Blocks.part(c,"TileLamp",cf*CFrame.new(0,0,-.62),V3(1.8*k,.23,.08),GOLD,Kit.deco(NEON))
 		end
 	end
 
 	-- Dunkler Hintergrund mit Lamellen, die die Energie optisch einrahmen.
-	local wall = Blocks.box(c,"Housing",V3(0, B+13,12*k),V3(25*k,26,4*k),MD,Kit.solid(METAL))
+	local wall = Blocks.box(c,"Housing",V3(0, B+13,12*k),V3(25*k,26,4*k),MD,Kit.solid(SMOOTH))
 	Kit.slot(wall,"FuserHousing")
 	for i=1,9 do
-		Blocks.box(c,"ReactorPanel",V3(0,B+i*2.6,9.8*k),V3(20*k,2.4,.35),panelCol,Kit.deco(PLATE))
+		local slat = Blocks.box(c,"ReactorPanel",V3(0,B+i*2.6,9.8*k),V3(20*k,2.4,.35),panelCol,Kit.deco(SMOOTH))
+		local panel = printFace(slat,Color3.fromHex("254380"),Color3.fromHex("111D4F"))
+		for col=0,8 do
+			stripe(panel,(col+(i%2)*.5)/8,.5,.068,.57,45,Color3.fromHex("6DA7FF"),.79)
+		end
 	end
 	for _,s in {-1,1} do
 		local x = 11.3*k*s
-		Blocks.box(c,"HousingSpine",V3(x,B+13,9.8*k),V3(2*k,26,2),MT,Kit.solid(METAL))
+		Blocks.box(c,"HousingSpine",V3(x,B+13,9.8*k),V3(2*k,26,2),MT,Kit.solid(SMOOTH))
 		Blocks.box(c,"SpineLight",V3(x,B+13,9.8*k-1.1),V3(.5,24,.25),if s<0 then CYAN else PINK,Kit.deco(NEON))
 	end
 
 	-- Kammer mit freien Sichtachsen. Eine unsichtbare Kollisionshülle hält
 	-- Figuren vom Rotor fern, ohne durchsichtige Teile im Inneren auszublenden.
-	local coreBase = deck("CoreBase",B,1.4,25,MD,PLATE)
+	local coreBase = deck("CoreBase",B,1.4,25,MD,SMOOTH)
 	Kit.slot(coreBase,"FuserCore")
 	deck("Seal",B+1.4,.5,23.8,GOLD,NEON)
-	deck("CoreBase",B+1.9,2,22.5,BLUE,METAL)
+	deck("CoreBase",B+1.9,2,22.5,BLUE,SMOOTH)
 	armorRing(B+2.9,11.25,MT)
-	deck("CoreCollar",B+3.9,.7,21,MD,METAL)
+	deck("CoreCollar",B+3.9,.7,21,MD,SMOOTH)
 	local energy = deck("Energy",B+4.6,.4,18.8,MINT,NEON)
 	Kit.role(energy,"Core")
 	Kit.light(energy,MINT,19,1.05)
@@ -196,12 +273,18 @@ function Fuser.build(rc: Contracts.RegionCtx)
 		local x = 9.45*k*s
 		local y = (floorY+top)/2
 		local tint = if s<0 then CYAN else PINK
-		Blocks.box(c,"CoreStrut",V3(x,y,0),V3(2.35,top-floorY,3.8),MD,Kit.solid(METAL))
+		Blocks.box(c,"CoreStrut",V3(x,y,0),V3(2.35,top-floorY,3.8),MD,Kit.solid(SMOOTH))
 		Blocks.box(c,"StrutRail",V3(x,y,-2),V3(1.35,top-floorY-.8,.4),tint,Kit.deco(NEON))
 		for _,yy in {floorY+2.2,top-2.2} do
-			Blocks.box(c,"StrutBrace",V3(x,yy,0),V3(3.35,4.4,5),MT,Kit.deco(PLATE))
+			local brace = Blocks.box(c,"StrutBrace",V3(x,yy,0),V3(3.35,4.4,5),MT,Kit.deco(SMOOTH))
+			local panel = printFace(brace,MT,Color3.fromHex("7CA6E2"))
+			stripe(panel,.26,.5,.19,1.6,27,WHITE,.36)
+			stripe(panel,.44,.5,.05,1.6,27,WHITE,.23)
+			for _,endY in {.09,.91} do
+				stripe(panel,.5,endY,.85,.05,0,BLUE,.3)
+			end
 			Blocks.box(c,"StrutTrim",V3(x,yy,-2.55),V3(3.35,.85,.2),BLUE,Kit.deco(SMOOTH))
-			Kit.cylZ(c,"HexBolt",x,yy,-2.85,-2.6,.8,GOLD,Kit.deco(METAL))
+			Kit.cylZ(c,"HexBolt",x,yy,-2.85,-2.6,.8,GOLD,Kit.deco(SMOOTH))
 		end
 	end
 
@@ -233,17 +316,17 @@ function Fuser.build(rc: Contracts.RegionCtx)
 
 	-- Dach mit goldener Einfassung und leuchtendem Fusionszeichen.
 	deck("CapGlow",top,.6,18.8,MINT,NEON)
-	deck("CapSeal",top+.6,.7,21,MD,METAL)
-	deck("CoreCap",top+1.3,2,22.5,BLUE,METAL)
+	deck("CapSeal",top+.6,.7,21,MD,SMOOTH)
+	deck("CoreCap",top+1.3,2,22.5,BLUE,SMOOTH)
 	armorRing(top+2.3,11.25,MT)
 	deck("CapTrim",top+3.3,.65,22.7,GOLD,SMOOTH)
-	deck("CoreCap",top+3.95,1.1,20,MD,PLATE)
+	deck("CoreCap",top+3.95,1.1,20,MD,SMOOTH)
 	Kit.ellipsoid(c,"ReactorDome",CFrame.new(0,top+5,0),V3(17*k,5,17*k),BLUE,Kit.solid(SMOOTH))
 	local tip = deck("SparkPort",top+7,.7,6,GOLD,NEON)
 	Kit.role(tip,"Spark")
 	Kit.emitter(tip,"fuserSparks")
 	local badgeY = top+3.4
-	Kit.cylZ(c,"Medallion",0,badgeY,-11.9,-9,8,MD,Kit.deco(METAL))
+	Kit.cylZ(c,"Medallion",0,badgeY,-11.9,-9,8,MD,Kit.deco(SMOOTH))
 	Kit.cylZ(c,"GoldRim",0,badgeY,-12.2,-11.9,7.2,GOLD,Kit.deco(SMOOTH))
 	Kit.cylZ(c,"Badge",0,badgeY,-12.35,-12.2,6,BLUE,Kit.deco(SMOOTH))
 	for _,s in {-1,1} do
@@ -263,9 +346,9 @@ function Fuser.build(rc: Contracts.RegionCtx)
 		local function drum(name: string, y: number, height: number, d: number, cc: Color3, material: Enum.Material)
 			return Kit.cylY(c,name,x,y,y+height,tz,d*k,cc,Kit.solid(material))
 		end
-		local base = drum("TankBase",B,1.4,13.6,MD,PLATE)
+		local base = drum("TankBase",B,1.4,13.6,MD,SMOOTH)
 		Kit.slot(base,"FuserTank")
-		drum("TankFoot",B+1.4,2.3,12.4,MT,PLATE)
+		drum("TankFoot",B+1.4,2.3,12.4,MT,SMOOTH)
 		drum("TankBand",B+3.7,.5,12.6,tint,NEON)
 		drum("TankSeal",B+4.2,.9,12.2,paint,SMOOTH)
 		Kit.cylY(c,"TankShell",x,B+5.1,tankTop,tz,11.5*k,tint,Kit.solid(SMOOTH,{transparency=.8,shadow=false}))
@@ -274,14 +357,32 @@ function Fuser.build(rc: Contracts.RegionCtx)
 		Kit.emitter(liquid,"fuserBubbles")
 		drum("LiquidSurface",tankTop-2,.48,10.7,tint,NEON)
 		for _,dir in {-1,1} do
-			Kit.cylY(c,"TankRail",x+dir*5.4*k,B+5.1,tankTop,tz-1.3,1,MD,Kit.solid(METAL))
+			Kit.cylY(c,"TankRail",x+dir*5.4*k,B+5.1,tankTop,tz-1.3,1,MD,Kit.solid(SMOOTH))
 		end
 		for i=1,5 do
 			local y = B+5.2+i*1.92
 			Blocks.box(c,"Gauge",V3(x,y,tz-5.8*k),V3(if i%2==1 then 3 else 1.6,.34,.16),WHITE,Kit.deco(SMOOTH))
 		end
 		drum("TankCap",tankTop,.85,12.4,paint,SMOOTH)
-		drum("TankRim",tankTop+.85,1.7,12.6,MT,PLATE)
+		drum("TankRim",tankTop+.85,1.7,12.6,MT,SMOOTH)
+		-- Lackstreifen auf beiden Manschetten, tangential um die Behälter.
+		for _,y in {B+2.55,tankTop+1.7} do
+			local radius = if y<tankTop then 6.2*k else 6.3*k
+			for i=-5,5 do
+				local frame = CFrame.new(x,y,tz)*CFrame.Angles(0,i*.265,0)*CFrame.new(0,0,-radius-.035)
+				Blocks.part(c,"CandyStripe",frame*CFrame.Angles(0,0,s*.42),V3(.79,1.48,.09),
+					paint:Lerp(tint,.48),Kit.deco(SMOOTH))
+			end
+		end
+		-- Zweiteiliger Glanzstreifen auf der Rundung des Behälters.
+		for _,dir in {-1,1} do
+			local frame = CFrame.new(x,0,tz)*CFrame.Angles(0,dir*.62,0)*CFrame.new(0,0,-5.78*k)
+			for _,spec in {{.7,2.7,.47},{3.95,5.2,.23}} do
+				local from,len,width = spec[1],spec[2],spec[3]
+				Blocks.part(c,"BottleShine",frame*CFrame.new(0,tankTop-from-len*.5,0),
+					V3(width,len,.08),WHITE,Kit.deco(SMOOTH,{transparency=.32,shadow=false}))
+			end
+		end
 		drum("TankTrim",tankTop+2.55,.65,11.8,GOLD,SMOOTH)
 		Kit.ellipsoid(c,"TankDome",CFrame.new(x,tankTop+3.2,tz),V3(10*k,4.4,10*k),paint,Kit.solid(SMOOTH))
 
@@ -296,18 +397,18 @@ function Fuser.build(rc: Contracts.RegionCtx)
 		Kit.ball(c,"PipeJoint",d,4.05,paint,Kit.deco(SMOOTH))
 		for i,point in {a:Lerp(b,.28),b:Lerp(d,.32),b:Lerp(d,.73)} do
 			local dir = if i==1 then Vector3.yAxis else (d-b).Unit
-			Kit.cylBetween(c,"PipeClamp",point-dir*.68,point+dir*.68,4.35,MD,Kit.deco(METAL))
+			Kit.cylBetween(c,"PipeClamp",point-dir*.68,point+dir*.68,4.35,MD,Kit.deco(SMOOTH))
 			local ring = Kit.cylBetween(c,"PipeRing",point-dir*.32,point+dir*.32,4.47,tint,Kit.deco(NEON))
 			Kit.role(ring,"PipeRing")
 			ring:SetAttribute("Phase",i*.8)
 		end
-		local vent = Kit.cylY(c,"SteamVent",s*10,B+26,B+27,12*k,3.2,MT,Kit.deco(PLATE))
+		local vent = Kit.cylY(c,"SteamVent",s*10,B+26,B+27,12*k,3.2,MT,Kit.deco(SMOOTH))
 		Kit.role(vent,"Steam")
 		Kit.emitter(vent,"fuserSteam")
 
 		-- Vordere Einspeisung: schwebender Energiekristall, farblich wie der Tank.
 		local px,pz = s*17*k,-14*k
-		Kit.cylY(c,"PodBase",px,B,B+1.4,pz,6.5,MD,Kit.solid(PLATE))
+		Kit.cylY(c,"PodBase",px,B,B+1.4,pz,6.5,MD,Kit.solid(SMOOTH))
 		Kit.cylY(c,"PodRim",px,B+1.4,B+2.2,pz,6,MT,Kit.solid(SMOOTH))
 		Kit.cylY(c,"PodGlow",px,B+2.2,B+2.5,pz,5,tint,Kit.deco(NEON))
 		local gem = Blocks.part(c,"Catalyst",CFrame.new(px,B+5,pz)*CFrame.Angles(math.rad(35),0,math.rad(45)),
@@ -323,18 +424,22 @@ function Fuser.build(rc: Contracts.RegionCtx)
 	local buttons = { RED, GREEN, YELLOW }
 	for _, side in { -1, 1 } do
 		local x, z = side * 8 * k, -17 * k
-		Blocks.box(c, "ConsoleFoot", V3(x, B + 0.2, z), V3(7.6, 0.4, 3.6), MD, Kit.deco(PLATE))
-		local console = Blocks.box(c, "Console", V3(x, B + 1.7, z), V3(7, 3, 3), BLUE, Kit.solid(METAL))
+		Blocks.box(c, "ConsoleFoot", V3(x, B + 0.2, z), V3(7.6, 0.4, 3.6), MD, Kit.deco(SMOOTH))
+		local console = Blocks.box(c, "Console", V3(x, B + 1.7, z), V3(7, 3, 3), BLUE, Kit.solid(SMOOTH))
 		Kit.slot(console, "FuserConsole")
-		Kit.wedge(c, "ConsoleTop", CFrame.new(x, B + 3.8, z), V3(7, 1.2, 3), MD, Kit.solid(METAL))
+		local front = printFace(console,BLUE,MD)
+		stripe(front,.31,.5,.15,2,26,WHITE,.84)
+		stripe(front,.44,.5,.043,2,26,WHITE,.79)
+		Kit.wedge(c, "ConsoleTop", CFrame.new(x, B + 3.8, z), V3(7, 1.2, 3), MD, Kit.solid(SMOOTH))
 		local alpha = math.atan2(1.2, 3)
 		local function onSlope(dx: number, along: number, out: number, size: Vector3, cc: Color3, name: string)
 			local cf = CFrame.new(x + dx, B + 3.8, z) * CFrame.Angles(math.pi / 2 - alpha, 0, 0)
 			return Blocks.part(c, name, cf * CFrame.new(0, along, -out), size, cc, Kit.deco(NEON))
 		end
 		local bez = onSlope(0, 0.35, 0.08, V3(5.8, 1.9, 0.1), BLACKISH, "ScreenBezel")
-		bez.Material = METAL
+		bez.Material = SMOOTH
 		local screen = onSlope(0, 0.35, 0.15, V3(5.2, 1.5, 0.06), if side<0 then CYAN else PINK, "ConsoleScreen")
+		scope(screen,if side<0 then CYAN else PINK)
 		Kit.fx(screen, "Pulse", { Phase = if side < 0 then 0.3 else 1.0 })
 		for i = 0, 5 do
 			local key = onSlope(-2.5 + i * 1.0, -1.0, 0.1, V3(0.7, 0.45, 0.12), if i % 2 == 0 then Kit.WHITE else fc.ring, "ConsoleKey")
@@ -344,17 +449,17 @@ function Fuser.build(rc: Contracts.RegionCtx)
 			Kit.cylZ(c, "ConsoleButton", x - 2.6 + (i - 1) * 1.0, B + 1.8, z - 1.65, z - 1.45, 0.6, bc, Kit.deco(NEON))
 		end
 		for i = 0, 2 do
-			Blocks.box(c, "ConsoleVent", V3(x - 2.6 + 1.0, B + 0.9 + i * 0.35, z - 1.53), V3(3, 0.12, 0.08), BLACKISH, Kit.deco(METAL))
+			Blocks.box(c, "ConsoleVent", V3(x - 2.6 + 1.0, B + 0.9 + i * 0.35, z - 1.53), V3(3, 0.12, 0.08), BLACKISH, Kit.deco(SMOOTH))
 		end
-		Kit.cylZ(c, "GaugeRim", x + 1.8, B + 1.9, z - 1.68, z - 1.5, 2.1, MT, Kit.deco(METAL))
+		Kit.cylZ(c, "GaugeRim", x + 1.8, B + 1.9, z - 1.68, z - 1.5, 2.1, MT, Kit.deco(SMOOTH))
 		Kit.cylZ(c, "GaugeDial", x + 1.8, B + 1.9, z - 1.72, z - 1.52, 1.8, WHITE, Kit.deco(SMOOTH))
 		local needle = Blocks.box(c, "GaugeNeedle", V3(x + 1.8, B + 1.9 + 0.35, z - 1.8), V3(0.15, 0.8, 0.1), RED, Kit.deco(SMOOTH))
 		Kit.role(needle, "Needle")
 		-- Drehpunkt = Mitte der Anzeige (0.35 unter der Nadel-Mitte, lokal)
 		needle:SetAttribute("PivotOffset", 0.35)
-		Kit.cylBetween(c, "Lever", V3(x + 2.8, B + 4.4, z + 0.5), V3(x + 2.8, B + 6, z), 0.3, MT, Kit.deco(METAL))
+		Kit.cylBetween(c, "Lever", V3(x + 2.8, B + 4.4, z + 0.5), V3(x + 2.8, B + 6, z), 0.3, MT, Kit.deco(SMOOTH))
 		Kit.ball(c, "LeverKnob", V3(x + 2.8, B + 6.1, z - 0.05), 0.8, RED, Kit.deco(SMOOTH))
-		Kit.cylY(c, "Antenna", x - side * 3, B + 4.4, B + 7.4, z + 1.1, 0.2, MD, Kit.deco(METAL))
+		Kit.cylY(c, "Antenna", x - side * 3, B + 4.4, B + 7.4, z + 1.1, 0.2, MD, Kit.deco(SMOOTH))
 		local at = Kit.ball(c, "AntennaTip", V3(x - side * 3, B + 7.5, z + 1.1), 0.5, GREEN, Kit.deco(NEON))
 		Kit.fx(at, "Pulse", { Phase = if side < 0 then 0.1 else 0.8 })
 		-- Bodenkabel Pult -> Kern
@@ -370,7 +475,7 @@ function Fuser.build(rc: Contracts.RegionCtx)
 	local padZ = -dd / 2 + 4.6
 	local pad = Kit.cylY(c, "FusionPad", 0, B, B + 0.2, padZ, 5.4, color, Kit.deco(NEON))
 	Kit.fx(pad, "Pulse", { Phase = 0.6 })
-	Kit.cylY(c, "FusionPadPlate", 0, B, B + 0.26, padZ, 4.4, MT, Kit.deco(PLATE))
+	Kit.cylY(c, "FusionPadPlate", 0, B, B + 0.26, padZ, 4.4, MT, Kit.deco(SMOOTH))
 	for _, lx in { -1, 1 } do
 		Blocks.box(c, "FloorLight", V3(lx * 1.6, B + 0.14, (padZ + 2.7 + cz - 12 * k) / 2), V3(0.4, 0.1, math.max(1, cz - 12 * k - padZ - 2.7)), color, Kit.deco(NEON))
 	end
@@ -386,6 +491,7 @@ function Fuser.build(rc: Contracts.RegionCtx)
 	-- Die Beschriftung bleibt oberhalb der Kuppel und der Partikelquelle.
 	Contracts.finishZone(rc, model, c, V3(0, 3, -(dd / 2 + 5)), V3(0, h + cfg.labels.above + 2, -4))
 	model:SetAttribute("Working", false)
+	applyFinishes(model)
 	Kit.fx(model, "Fuser")
 	models[rc.age.id] = model
 end
