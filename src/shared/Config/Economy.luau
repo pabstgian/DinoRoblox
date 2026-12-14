@@ -154,10 +154,10 @@ Economy.coins = {
 	--- Haken für spätere Events: Faktor auf alle Münzen aus Verkauf und Kampf (1 = aus).
 	eventMultiplier = 1,
 
-	--- Drei gewöhnliche Pets auf Level 1 verdienen zusammen den Listenpreis ihres Eis in 430 aktiven Sekunden.
+	--- Drei gewöhnliche Pets auf Level 1 verdienen zusammen den Listenpreis ihres Eis in 20 aktiven Sekunden.
 	--- In aktuellen Eiern folgen auf Common direkt Rare, Epic und Legendary. Uncommon ist nur für Altbestände.
 	petIncome = {
-		secondsPerEgg = 430,
+		secondsPerEgg = 20,
 		referenceTeamSize = 3,
 		rarityFactor = {
 			Common = 1,
