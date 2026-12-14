@@ -39,6 +39,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local EggModel = require(Shared:WaitForChild("Modules"):WaitForChild("EggModel") :: ModuleScript)
 local ConfigFolder = Shared:WaitForChild("Config")
 local Eggs = require(ConfigFolder:WaitForChild("Eggs") :: ModuleScript)
 local Dinos = require(ConfigFolder:WaitForChild("Dinos") :: ModuleScript)
@@ -816,6 +817,7 @@ function EggPreviewController.show(eggId: string)
 	end
 	local u = getUi()
 	local same = shown and currentEgg == eggId
+	if not same then EggModel.preload(eggId) end
 	currentEgg = eggId
 	if not fill(u, eggId) then
 		return

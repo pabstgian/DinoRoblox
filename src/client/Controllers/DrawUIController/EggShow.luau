@@ -7,25 +7,10 @@
 	Riss-Licht, Zittern und Schein zusammen steigen lässt. Nach dem Bruch liegt nichts Deckendes mehr vor dem Dino
 	(Effekte hinter ihm oder am Rand). Ab Legendär kommt der Dino erst als Silhouette vor Gegenlicht.
 
-	Es erscheint keine Karte mehr. Seit 11.12.2026 (2. Runde) ist das Ei das echte Ei-Modell des gekauften Eis
-	(ReplicatedStorage/EggModels/<EggId>, kopiert von EggModelService) in einem ViewportFrame (EggShow.attachEgg, von
-	Reveal beim Anlegen des Platzes): das Ei wackelt im Nest (Sockel, Nest und Funkeln bleiben stehen), bekommt
-	wenige grosse Risse, die langsam wachsen (3 Stufen, leuchtend in der Seltenheits-Farbe, bei Gewöhnlich dunkel),
-	und zerspringt in 3D-Würfel in den Farben des Eis. Danach poppt der Dino auf: winzig, wird mit Überschwingen gross,
-	springt im Bogen, dreht sich (ab Selten) und landet mit Staub; je seltener, desto grösser und länger.
-	Fehlt ein Modell, läuft die alte Variante (Blender-Ei-Bild, Riss-Stufen, Splitter-Sprite).
-	Dazu VFX-Sprite-Sheets (aus dem Ordner "Roblox Vfx", in Graustufen und eingefärbt):
-
-	| Seltenheit   | Ablauf                                                                                  | Dauer* |
-	|--------------|-----------------------------------------------------------------------------------------|--------|
-	| Gewöhnlich   | kurz wackeln, Riss, Splitter, Dino                                                      | ~1,3 s |
-	| Ungewöhnlich | 2 Risse mit grünem Leuchten, grüner Ausbruch                                            | ~2 s   |
-	| Selten       | Lichtsäule unter dem Ei, 3 Risse, blauer Ausbruch, Druckwelle                           | ~3 s   |
-	| Episch       | Bildschirm dunkel, Blitze schlagen ins Ei (je ein Riss), Flammen-Aura, Ausbruch          | ~4 s   |
-	| Legendär     | Goldstrahlen + Lichtsäule, Ei schwebt, Zeitlupe mit Speed-Linien und Kamera-Zoom, Brüllen | ~5,5 s |
-	| Mythisch     | Himmel rot, Meteor schlägt ins Ei, Aura, Schockring, Dino steigt aus dem Krater          | ~7 s   |
-	| Secret       | Musik stoppt, Hyperraum-Sprung mit 3 Zoom-Stössen ("wusch wusch wusch"), Supernova       | ~8,5 s |
-	* normales Tempo. Reveal bricht jede Show spätestens nach Settings.maxShowSeconds (10 s) ab; Überspringen geht immer.
+	Das Ei wird ohne Verkaufsständer eingerahmt. Die Kamera berücksichtigt auch Hörner, Kronen und Flügel.
+	HatchLight führt zwei Lichtschweife um die Schale und färbt die Bühne beim Bruch nach Seltenheit.
+	Bei fehlendem oder noch ladendem Mesh springt das zweiteilige Blockmodell ein. Die Bewegungen beider
+	Varianten verwenden denselben Drehpunkt wie die Risse. Reveal bestimmt das Tempo und das Überspringen.
 
 	Die Seltenheit steht schon fest (der Server hat den Dino gespeichert, bevor das Ergebnis kommt). Die Show zeigt nur an
 	und hat keinen Einfluss auf Chancen.
@@ -43,6 +28,7 @@ local RarityShow = require(script.Parent:WaitForChild("RarityShow") :: ModuleScr
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local EggCracks = require(script.Parent:WaitForChild("EggCracks") :: ModuleScript)
 
+local EggModel = require(ReplicatedStorage.Shared.Modules.EggModel)
 local HatchLight = require(script.Parent:WaitForChild("HatchLight") :: ModuleScript)
 local EggShow = {}
 
@@ -285,11 +271,6 @@ type Egg3D = {
 	broken: boolean,
 }
 
-local function isBasePart(name: string): boolean
-	local prefix = name:match("^([^_]+)_") or name
-	return prefix == "Platform" or prefix == "Rim" or prefix == "Nest" or prefix == "Deco" or prefix:sub(1, 2) == "Fx"
-end
-
 local function bounds(parts: { BasePart }): (Vector3, Vector3)
 	local lo = Vector3.new(math.huge, math.huge, math.huge)
 	local hi = -lo
@@ -444,29 +425,20 @@ function EggShow.attachOdds(view: any, eggId: string?): boolean
 	return true
 end
 
-function EggShow.attachEgg(view: any, eggId: string?): boolean
+function EggShow.attachEgg(view: any, eggId: string?, useFallback: boolean?): boolean
 	if view.egg3d ~= nil or eggId == nil or view.back == nil then
 		return false
 	end
-	-- Use the same Blender shell as the shop. Older places may only have templates.
-	-- 14.12.2026 (Wunsch des Nutzers): zuerst das fertige Ei-Modell (ReplicatedStorage/EggModels, MeshParts);
-	-- das Noppen-Ei aus Shared/Modules/EggModel nur noch als Ersatz, wenn das Modell fehlt.
 	local folder = ReplicatedStorage:FindFirstChild("EggModels")
 	local template = folder and folder:FindFirstChild(eggId)
-	local model: Model
-	if template and template:IsA("Model") then
-		model = template:Clone()
-	else
-		local builder = ReplicatedStorage.Shared.Modules:FindFirstChild("EggModel")
-		if builder == nil or not builder:IsA("ModuleScript") then return false end
-		model = require(builder).build(eggId)
-	end
+	local model = if not useFallback and template and template:IsA("Model")
+		then template:Clone() else EggModel.build(eggId)
 	model:PivotTo(CFrame.identity)
 	local shellRoles: {[string]: boolean} = { Shade=true, Mid=true, Shell=true, Light=true, Tip=true }
 	local group: { BasePart }, shell: { BasePart } = {}, {}
 	for _, descendant in model:GetDescendants() do
 		if descendant:IsA("BasePart") then
-			if isBasePart(descendant.Name) then
+			if EggModel.isDisplayPart(descendant.Name) then
 				descendant:Destroy() -- Display stand and static particles belong to the shop.
 			else
 				table.insert(group, descendant)

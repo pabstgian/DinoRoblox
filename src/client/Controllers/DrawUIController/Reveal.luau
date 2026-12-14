@@ -37,6 +37,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local EggModel = require(ReplicatedStorage.Shared.Modules.EggModel)
 local Eggs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript)
 
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
@@ -66,6 +67,7 @@ type Job = {
 	stage: string?,
 	--- Eier statt Packs 09.12.2026: Ei-ID eines Ei-Kaufs (packId), nur dann gibt es "Nochmal öffnen".
 	egg: string?,
+	useFallback: boolean?,
 	maxOrder: number,
 }
 
@@ -611,7 +613,7 @@ local function makeSlot(card: any, portal: string?, eggId: string?): Slot
 	if not okOdds then
 		warn(`[DrawUI] Chance {tostring(eggId)}: {errOdds}`)
 	end
-	local okEgg, errEgg = pcall(EggShow.attachEgg, view, eggId)
+	local okEgg, errEgg = pcall(EggShow.attachEgg, view, eggId, current.job and current.job.useFallback)
 	if not okEgg then
 		warn(`[DrawUI] Ei-Modell {tostring(eggId)}: {errEgg}`)
 	end
@@ -938,6 +940,16 @@ local function playJob(job: Job)
 	Reveal.refreshBar()
 	selectDefaultButton()
 
+	-- One choice for the whole batch, even if the meshes finish loading mid-show.
+	if job.egg then
+		local state = EggModel.preload(job.egg)
+		local deadline = os.clock() + .18
+		while state and not state.done and not current.skipAll and os.clock() < deadline do
+			task.wait()
+		end
+		job.useFallback = not (state and state.ready)
+	end
+
 	if #job.cards == 1 then
 		playSingle(job)
 	else
@@ -1043,6 +1055,7 @@ function Reveal.push(result: any): boolean
 			return false
 		end
 	end
+	if job.egg then EggModel.preload(job.egg) end
 	table.insert(queue, job)
 	ensureRunner()
 	return true

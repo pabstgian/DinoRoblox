@@ -248,6 +248,41 @@ function EggModel.finish(model: Model, eggId: string)
 	gloss(model, origin, a[1]+a[4],a[2]+2,a[5],1, white)
 end
 
+-- Warm only the shell in front of this player. A slow or failed download
+-- must never leave just a shadow and two floating gloss pixels on screen.
+local pending = {}
+function EggModel.isDisplayPart(name: string): boolean
+	local prefix = name:match("^([^_]+)_") or name
+	return prefix == "Platform" or prefix == "Rim" or prefix == "Nest"
+		or prefix == "Deco" or prefix:sub(1, 2) == "Fx"
+end
+
+function EggModel.preload(eggId: string)
+	local folder = game:GetService("ReplicatedStorage"):FindFirstChild("EggModels")
+	local template = folder and folder:FindFirstChild(eggId)
+	if not template then return nil end
+	local state = pending[eggId]
+	if state and state.template == template and os.clock() < state.expires then return state end
+	state = {template=template, ready=false, done=false, expires=os.clock()+30}
+	pending[eggId] = state
+	task.spawn(function()
+		local assets = {}
+		for _,v in template:GetDescendants() do
+			if v:IsA("MeshPart") and not EggModel.isDisplayPart(v.Name) then table.insert(assets,v) end
+		end
+		local failed = false
+		local ok = pcall(function()
+			game:GetService("ContentProvider"):PreloadAsync(assets, function(_,status)
+				if status ~= Enum.AssetFetchStatus.Success then failed = true end
+			end)
+		end)
+		state.ready = ok and not failed
+		state.done = true
+		if not state.ready then state.expires = os.clock()+3 end
+	end)
+	return state
+end
+
 local function paint(egg)
 	local style = finishes[egg.id]
 	local base = if style then Color3.fromHex(style[style[1]]) else egg.color
