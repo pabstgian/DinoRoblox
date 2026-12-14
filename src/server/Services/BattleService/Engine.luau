@@ -42,6 +42,10 @@ local BattleShared = requireChild(Shared, "Battle")
 local Combo = (require :: any)(script.Parent:WaitForChild("Combo"))
 
 local BattleConfig = Config.Battle
+-- Trainer duels: both teams open hot and get one comeback on their final entry.
+local OPENING_CHARGE = 0.4
+local BLOCK_CHARGE = 0.15
+local COMMAND_SECONDS = 0.85
 local Balance = GameData.Balance
 local Rules = BattleShared.Rules
 local Events = BattleShared.Events
@@ -180,6 +184,15 @@ local function effStat(battle: Battle, unit: Unit, fighter: Fighter, stat: strin
 	return math.max(fighter.base[stat] * (1 + bonus) * (1 - math.min(reduction, 0.9)), 1)
 end
 
+--- Pauschaler Schadensbonus aller Dinos (Battle.globalDamageMultiplier, 10.12.2026: ×1,30). Ungültig/fehlt = 1.
+local function globalDamageFactor(): number
+	local value = (BattleConfig :: any).globalDamageMultiplier
+	if type(value) ~= "number" or value ~= value or value <= 0 or value > 100 then
+		return 1
+	end
+	return value
+end
+
 --- Faktor der Raserei auf direkten Schaden.
 local function enrageFactor(battle: Battle): number
 	local over = battle.elapsed - battle.enrageStart
@@ -191,7 +204,7 @@ end
 
 --- Faktoren des Angreifers auf einen direkten Treffer (kind = "normal" | "special").
 local function outgoingFactor(battle: Battle, fighter: Fighter, target: Fighter, kind: string): number
-	local factor = BattleConfig.damageScale * enrageFactor(battle)
+	local factor = BattleConfig.damageScale * globalDamageFactor() * enrageFactor(battle)
 	if fighter.passiveType == "DamageBonus" and scopeMatches(fighter.passiveParams.scope, kind) then
 		factor *= 1 + fighter.passiveParams.pct
 	elseif fighter.passiveType == "TypeBonus" and hasAnyTag(target.spec.tags, fighter.passiveParams.vsTags) then
@@ -503,7 +516,11 @@ local function applyBleed(
 	params: { [string]: any }
 )
 	local duration = params.duration or 0
-	local perSecond = (params.pctOfAttackPerSec or 0) * effStat(battle, unit, fighter, "attack") * (1 - resist(target, "Bleed"))
+	-- 10.12.2026: +30 % Schaden für alle Dinos gilt auch für Blutung/Gift (globalDamageFactor)
+	local perSecond = (params.pctOfAttackPerSec or 0)
+		* effStat(battle, unit, fighter, "attack")
+		* (1 - resist(target, "Bleed"))
+		* globalDamageFactor()
 	if perSecond <= 0 or duration <= 0 then
 		return
 	end
@@ -736,7 +753,8 @@ local function registerRating(battle: Battle, unit: Unit, action: Action, index:
 		unit.stats.missed += 1
 	end
 
-	local gain = Rules.superCharge(rating)
+	-- 13.12.2026: Kampf-Training im ersten Kampf lädt schneller (Engine.setSuperGain, Config.Tutorial.battleCoach)
+	local gain = Rules.superCharge(rating) * (tonumber(unit.superGain) or 1)
 	local maxCharge = BattleConfig.super.maxCharge
 	if gain > 0 and unit.super < maxCharge then
 		unit.super = math.min(maxCharge, unit.super + gain)
@@ -887,8 +905,14 @@ local function resolveAction(battle: Battle, unit: Unit, action: Action, targets
 
 			local flags = 0
 			targetUnit.stats.specialsTaken += 1
-			if action.blocks[targetUnit.ref] == true then
-				damage *= 1 - blockReduction(target)
+			-- blocks[ref]: true = geblockt, "perfect" = perfekt geblockt (11.12.2026, ganzer Schaden weg)
+			local blocked = action.blocks[targetUnit.ref]
+			if blocked == true or blocked == "perfect" then
+				local reduction = blockReduction(target)
+				if blocked == "perfect" then
+					reduction = math.max(reduction, math.clamp(tonumber(BattleConfig.block.perfectReduction) or 1, 0, 1))
+				end
+				damage *= 1 - reduction
 				flags = bit32.bor(flags, HF.Blocked)
 				targetUnit.stats.blocks += 1
 			end
@@ -1088,7 +1112,8 @@ local function startSuper(battle: Battle, unit: Unit, fighter: Fighter)
 		kind = "super",
 		id = battle.nextActionId,
 		fighter = fighter,
-		impactAt = battle.now + BattleConfig.super.windupSeconds,
+		impactAt = battle.now + BattleConfig.super.windupSeconds
+			+ (if battle.mode == "Trainer" and unit.controller.kind ~= "player" then COMMAND_SECONDS else 0),
 		complete = true,
 		warned = {},
 		blocks = {},
@@ -1116,6 +1141,18 @@ end
 local function autoSuper(battle: Battle, unit: Unit)
 	if unit.defeated or unit.super < BattleConfig.super.maxCharge then
 		unit.superFireAt = nil
+		unit.superQueued = nil
+		return
+	end
+	-- 13.12.2026 (Wunsch des Nutzers: "Super lässt sich manchmal nicht benutzen"): Ein Klick, während der Dino
+	-- gerade seine Spezial-Kombo macht, betäubt ist oder eingewechselt wird, ist gemerkt (Engine.useSuper). Die
+	-- Super startet, sobald es wieder geht.
+	if unit.superQueued then
+		local queuedFighter = canUseSuper(battle, unit)
+		if queuedFighter ~= nil then
+			unit.superQueued = nil
+			startSuper(battle, unit, queuedFighter)
+		end
 		return
 	end
 	if unit.superFireAt == nil then
@@ -1151,6 +1188,10 @@ local function enterFighter(battle: Battle, unit: Unit)
 	fighter.attackProgress = 0
 	fighter.firstHitPending = true
 	emit(battle, { T.Enter, unit.ref, fighter.index, fighter.hp })
+	if battle.mode == "Trainer" and fighter.index > 1 and fighter.index == #unit.fighters then
+		unit.super = BattleConfig.super.maxCharge
+		emit(battle, { T.Super, unit.ref, unit.super })
+	end
 
 	local params = fighter.passiveParams
 	if fighter.passiveType == "TeamBuff" and not unit.teamBuffSources[fighter.spec.dinoId] then
@@ -1448,7 +1489,7 @@ function Engine.new(params: { [string]: any }): Battle
 				enterAt = nil,
 				defeated = false,
 				left = false,
-				super = 0,
+				super = if params.mode == "Trainer" then BattleConfig.super.maxCharge * OPENING_CHARGE else 0,
 				superFireAt = nil,
 				pending = nil,
 				teamBuff = { attack = 0, defense = 0 },
@@ -1456,6 +1497,7 @@ function Engine.new(params: { [string]: any }): Battle
 				targetCursor = 0,
 				blockLockedUntil = 0,
 				ratingCap = nil,
+				superGain = 1,
 				stats = { perfect = 0, good = 0, missed = 0, blocks = 0, blockFails = 0, specialsTaken = 0, damage = 0 },
 				-- Welle D 08.12.2026: Rebirth-Traits der Einheit (unitSpec.traits, BattleService rechnet Deckel)
 				traitComboWindow = 0,
@@ -1708,12 +1750,26 @@ function Engine.block(battle: Battle, unit: Unit, pressTime: number, now: number
 		code = BC.TooEarly
 	elseif pressTime > to then
 		code = BC.TooLate
+	elseif math.abs(pressTime - best.impactAt) <= (tonumber(block.perfectSeconds) or 0) then
+		code = BC.Perfect
 	end
-	best.blocks[unit.ref] = code == BC.Ok
-	if code ~= BC.Ok then
+	local blocked = code == BC.Ok or code == BC.Perfect
+	best.blocks[unit.ref] = if code == BC.Perfect then "perfect" else blocked
+	if not blocked then
 		unit.stats.blockFails += 1
 	end
-	emitTo(battle, unit, { T.BlockResult, code == BC.Ok, code })
+	if battle.mode == "Trainer" and blocked then
+		local max = BattleConfig.super.maxCharge
+		local gain = max * BLOCK_CHARGE * (if code == BC.Perfect then 2 else 1)
+		local before = unit.super
+		unit.super = math.min(max, before + gain)
+		if unit.super > before then
+			emit(battle, { T.Super, unit.ref, unit.super })
+		end
+		emitTo(battle, unit, { T.BlockResult, true, code, unit.super - before })
+	else
+		emitTo(battle, unit, { T.BlockResult, blocked, code })
+	end
 	return code, pressTime - best.impactAt
 end
 
@@ -1722,8 +1778,17 @@ function Engine.useSuper(battle: Battle, unit: Unit, now: number): boolean
 	battle.now = now
 	local fighter = canUseSuper(battle, unit)
 	if fighter == nil then
+		-- 13.12.2026: Leiste voll, aber gerade blockiert (eigene Spezial-Kombo, Betäubung, Wechsel): merken,
+		-- autoSuper löst aus, sobald es geht (statt den Klick zu verwerfen)
+		local pendingIsSuper = unit.pending ~= nil and unit.pending.kind == "super"
+		if battle.started and not battle.ended and not unit.defeated and not pendingIsSuper
+			and unit.super >= BattleConfig.super.maxCharge then
+			unit.superQueued = true
+			return true
+		end
 		return false
 	end
+	unit.superQueued = nil
 	startSuper(battle, unit, fighter)
 	return true
 end
@@ -1762,6 +1827,11 @@ end
 --- Makro-Schutz: ab jetzt zählt jeder Kreis dieser Einheit höchstens als `ratingIndex` (nil = keine Grenze).
 function Engine.setRatingCap(unit: Unit, ratingIndex: number?)
 	unit.ratingCap = ratingIndex
+end
+
+--- 13.12.2026: Faktor auf die Super-Ladung pro bewertetem Kreis (1 = normal, gedeckelt 1..10).
+function Engine.setSuperGain(unit: Unit, factor: number)
+	unit.superGain = if type(factor) == "number" and factor == factor then math.clamp(factor, 1, 10) else 1
 end
 
 --- Zustand aller Einheiten für die Start-Nachricht und für einen Abgleich nach Verbindungsproblemen.

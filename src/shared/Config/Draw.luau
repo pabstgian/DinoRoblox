@@ -104,6 +104,8 @@ Draw.messages = {
 	invalidEgg = "Dieses Ei gibt es nicht.",
 	--- {egg} = Name des Eis, {hint} = was fehlt (Packs.lockedText), z. B. "Besiege Trainer 2 in Jura."
 	eggLocked = "{egg} ist noch gesperrt. {hint}",
+	--- 13.12.2026: Ei eines anderen Zeitalters ({egg}, {age} = Zeitalter des Eis)
+	wrongAge = "{egg} kannst du erst in {age} öffnen. Geh durch das Portal dorthin.", -- 13.12.2026: nur noch spätere Zeitalter gesperrt
 	--- {currency} = "Münzen"/"Fossilien", {price} = Gesamtpreis des Kaufs.
 	insufficientFunds = "Nicht genug {currency}: Du brauchst {price}.",
 	--- {count} = Eier des Kaufs (= nötige freie Plätze).
@@ -122,7 +124,9 @@ Draw.messages = {
 --- Bei 50 war das Inventar beim Dauerziehen alle 1,8 Min. voll. Bestehende Profile wachsen beim nächsten
 --- Beitritt auf den neuen Wert (MonetizationService setzt das Ziel, Data.setInventorySlots schrumpft nie).
 Draw.inventory = {
-	startSlots = 100,
+	--- 13.12.2026 (Wunsch des Nutzers): Inventar-Limit 1000 (vorher 100). Bestehende Profile hebt
+	--- MonetizationService.refreshEffects beim nächsten Beitritt an (Plätze schrumpfen nie).
+	startSlots = 1000,
 	--- Zusätzliche Plätze durch den Gamepass "Mehr Inventarplätze".
 	gamepassExtraSlots = 150,
 	--- Höchstens so viele Dinos pro Verkaufs-Anfrage (InventoryService).
@@ -176,6 +180,15 @@ Draw.inventoryMessages = {
 	slotsNoFunds = "Dafür brauchst du {price} {currency}.",
 	slotsDisabled = "Mehr Platz gibt es gerade nicht.",
 	slotsLimit = "Mehr Plätze gehen nicht.",
+	--- 12.12.2026: Verfüttern (Inventory.Feed)
+	fed = "{count} Dino(s) verfüttert: +{xp} XP für {name} (jetzt Level {level})!",
+	feedNothing = "Wähle zuerst Dinos zum Verfüttern.",
+	feedTargetMissing = "Den Dino, der gefüttert werden soll, gibt es nicht mehr.",
+	feedTargetMax = "{name} ist schon auf dem höchsten Level.",
+	feedTargetBusy = "{name} steckt gerade in einem Handel.",
+	feedSelf = "Ein Dino kann sich nicht selbst fressen.",
+	feedTrading = "Während eines Handels kannst du nichts verfüttern.",
+	feedBlocked = "{name} kann nicht verfüttert werden (Team, Pet, Park, Favorit oder gesperrt).",
 } :: { [string]: string }
 
 --- Veraltet (09.12.2026): Gratis-Zug-Cooldown abhängig von Fast Open. Ei-Käufe: Packs.purchaseCooldown.

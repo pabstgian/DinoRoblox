@@ -75,11 +75,12 @@ Land.terrain = {
 		width = 10,
 		lines = {
 			-- West: aus der Park-Nische in den Wald
-			{ { -204, -2 }, { -205, 8 }, { -262, -14 }, { -330, -62 }, { -420, -86 }, { -520, -70 } },
+			-- (Lobby kleiner 10.12.2026: Anfänge an Park-Nische und Ostmauer um 30 nach innen)
+			{ { -174, -2 }, { -175, 8 }, { -262, -14 }, { -330, -62 }, { -420, -86 }, { -520, -70 } },
 			-- Ost: an der Fusions-Maschine vorbei in den Wald
-			{ { 162, -44 }, { 176, -60 }, { 244, -48 }, { 318, -82 }, { 410, -76 }, { 520, -112 } },
+			{ { 132, -44 }, { 146, -60 }, { 244, -48 }, { 318, -82 }, { 410, -76 }, { 520, -112 } },
 			-- Ring um die Arena (Süden), mit Abzweig nach Süden
-			{ { -205, 8 }, { -262, 64 }, { -290, 160 }, { -296, 300 }, { -286, 440 }, { -220, 500 }, { -100, 520 }, { 0, 524 }, { 100, 520 }, { 220, 500 }, { 286, 440 }, { 296, 300 }, { 290, 160 }, { 262, 64 }, { 244, -48 } },
+			{ { -175, 8 }, { -262, 64 }, { -290, 160 }, { -296, 300 }, { -286, 440 }, { -220, 500 }, { -100, 520 }, { 0, 524 }, { 100, 520 }, { 220, 500 }, { 286, 440 }, { 296, 300 }, { 290, 160 }, { 262, 64 }, { 244, -48 } },
 			{ { 0, 524 }, { 24, 600 }, { -14, 690 }, { 10, 790 } },
 		},
 	},
@@ -311,8 +312,8 @@ Land.mountains = {
 					{ 0.4, 0.14, 0.52, 0 },
 				},
 				list = {
-					{ -320, -300, 118, 150 },
-					{ 335, -268, 102, 140 },
+					{ -320, -280, 118, 150 },
+					{ 335, -248, 102, 140 },
 				},
 			},
 			lava = {
@@ -322,7 +323,7 @@ Land.mountains = {
 				flowLength = 0.55,
 				flowWidth = 0.05,
 				lightRange = 120,
-				lightBrightness = 3,
+				lightBrightness = 2.2, -- 14.12.2026 gedämpft (vorher 3)
 				smoke = hex("#4A4240"),
 				smokeRate = 2,
 				smokeLifetime = { 8, 12 },
@@ -357,33 +358,37 @@ Land.mountains = {
 Land.massif = {
 	enabled = true,
 	cell = 8,
-	extent = { -600, 600, -780 },
+	--- Lobby kleiner 10.12.2026: Massiv um 20 nach Süden (wie die Tribüne), alle z-Werte unten +20. Die Fälle
+	--- stehen jetzt knapp ausserhalb der Platz-Ecken (Platz nur noch x ±130): Bucht und Fälle bei |x| 135..169.
+	--- Lobby ÷ 1,5 10.12.2026: Fels nahe an Tribüne und Platz mitverkleinert (rim, cliff.jump, wing, grotto,
+	--- strata.backHeight und cutFaces, falls). Gipfel, Grate und Ausdehnung bleiben (ferne Kulisse).
+	extent = { -600, 600, -760 },
 	replaceRing = { 300, 60 },
 	--- Rand-Höhe über der Stufe an den Seiten, über der Mauer am Platz; Felswand-Profil (Sprung A, Abfall L, Steigung).
-	rim = 6,
+	rim = 4,
 	plazaRim = 4,
-	cliff = { jump = 64, falloff = 11, slope = 0.62, cap = 150 },
+	cliff = { jump = 43, falloff = 11, slope = 0.62, cap = 150 },
 	--- Begrenzung nahe am Rand: h <= Rand + limit.jump × (1 - e^(-d / limit.falloff)) + limit.slope × d.
 	limit = { jump = 100, falloff = 15, slope = 1.4 },
 	--- Ausserhalb der Tribüne folgt der Fuss des Massivs der Linie `wing` (je Seite gespiegelt, { |x|, z, Höhe der
 	--- Felsbänder }), mit Bucht für das Becken des Falls; dahinter weicht er nach Norden zurück (edge.slope je Stud).
-	wing = { { 104, -105, 16 }, { 114, -105, 28 }, { 121, -124, 66 }, { 155, -124, 76 }, { 161, -105, 54 }, { 214, -105, 46 },
-		{ 254, -138, 36 }, { 284, -178, 22 } },
+	wing = { { 69, -57, 11 }, { 85, -57, 19 }, { 90, -69, 44 }, { 113, -69, 51 }, { 117, -57, 36 }, { 143, -57, 31 },
+		{ 169, -79, 24 }, { 189, -105, 15 } },
 	edge = { slope = 0.55 },
 	--- Ausblenden an den Enden (|x| ab fade[1], ganz weg bei fade[2]).
 	fade = { 430, 600 },
 	peaks = {
-		{ 0, -500, 400, 300 },
-		{ -250, -440, 300, 230 },
-		{ 255, -455, 320, 230 },
-		{ -150, -300, 175, 120 },
-		{ 155, -305, 185, 120 },
-		{ -400, -330, 205, 170 },
-		{ 410, -350, 215, 170 },
-		{ -430, -560, 280, 210 },
-		{ 440, -580, 260, 210 },
-		{ -90, -640, 300, 220 },
-		{ 120, -660, 320, 220 },
+		{ 0, -480, 400, 300 },
+		{ -250, -420, 300, 230 },
+		{ 255, -435, 320, 230 },
+		{ -150, -280, 175, 120 },
+		{ 155, -285, 185, 120 },
+		{ -400, -310, 205, 170 },
+		{ 410, -330, 215, 170 },
+		{ -430, -540, 280, 210 },
+		{ 440, -560, 260, 210 },
+		{ -90, -620, 300, 220 },
+		{ 120, -640, 320, 220 },
 	},
 	ridges = {
 		{ 1, 2, 70 },
@@ -406,7 +411,7 @@ Land.massif = {
 	bands = 13,
 	snowLine = { 215, 35 },
 	--- Grotte des Spezial-Eis: Nische in der Felswand hinter der obersten Stufe { Breite, Tiefe }.
-	grotto = { 50, 44 },
+	grotto = { 33, 29 },
 	--[[
 		Felsbänder (Terrain:FillBlock, gedrehte Blöcke): senkrechte Wand rund um die Tribüne (hinter der obersten
 		Stufe, an den Seiten) und am Fuss des Massivs neben dem Platz (Linie wing). Je Säule (Breite column) liegen
@@ -427,8 +432,8 @@ Land.massif = {
 		overhang = { 0.12, 3 },
 		depth = 32,
 		jitter = { 1.2, 5, 2 },
-		backHeight = 78,
-		cutFaces = { { 2, 3, 40, 5 }, { 5, 6, 60, 5 } },
+		backHeight = 52,
+		cutFaces = { { 2, 3, 27, 5 }, { 5, 6, 40, 5 } },
 		--- Weitere Felsbänder weiter oben im Massiv (Ringe um die Tribüne): { Abstand hinter der Tribüne, Höhe der
 		--- Oberkante, halber Winkel in Grad, Wellung (Studs) }. Enden flacher (taper Anteil des Winkels).
 		rings = { { 52, 172, 46, 10 }, { 118, 232, 54, 16 } },
@@ -443,11 +448,11 @@ Land.massif = {
 	--- Becken davor (Radius pool); oben im Massiv eine Rinne (gully { Tiefe, Breite, Länge }).
 	falls = {
 		list = {
-			{ -138, -124, 13 },
-			{ 138, -124, 13 },
+			{ -101, -69, 9 },
+			{ 101, -69, 9 },
 		},
-		pool = 11,
-		gully = { 8, 12, 90 },
+		pool = 7.3,
+		gully = { 5.3, 8, 60 },
 		-- Gischt am Fuss der Wasserfälle (ParticleEmitter, nur Luau; zählt nicht als Teil)
 		mist = {
 			rate = 6,
@@ -513,7 +518,7 @@ Land.atmosphere = {
 			sky = { sunAngularSize = 24 },
 			clouds = { cover = 0.3, density = 0.35, color = hex("#FFE8D2") },
 			color = { brightness = 0.02, contrast = 0.1, saturation = 0.06, tint = hex("#FFF0E0") },
-			bloom = { intensity = 0.35, size = 24, threshold = 1.15 },
+			bloom = { intensity = 0.21, size = 22, threshold = 1.25 }, -- 14.12.2026 gedämpft (vorher 0.35/24/1.15)
 			sunRays = { intensity = 0.08, spread = 0.6 },
 			water = { color = hex("#4FC8C0"), transparency = 0.35, reflectance = 0.6 },
 			weather = {
@@ -545,7 +550,7 @@ Land.atmosphere = {
 			sky = { sunAngularSize = 20 },
 			clouds = { cover = 0.62, density = 0.6, color = hex("#FFFFFF") },
 			color = { brightness = 0.02, contrast = 0.08, saturation = 0.12, tint = hex("#F4FFF2") },
-			bloom = { intensity = 0.3, size = 22, threshold = 1.2 },
+			bloom = { intensity = 0.18, size = 20, threshold = 1.3 }, -- 14.12.2026 gedämpft (vorher 0.3/22/1.2)
 			sunRays = { intensity = 0.06, spread = 0.5 },
 			water = { color = hex("#39C4FF"), transparency = 0.3, reflectance = 0.5 },
 			weather = {
@@ -577,7 +582,7 @@ Land.atmosphere = {
 			sky = { sunAngularSize = 26 },
 			clouds = { cover = 0.72, density = 0.55, color = hex("#C8A096") },
 			color = { brightness = 0, contrast = 0.14, saturation = 0.16, tint = hex("#FFE0CA") },
-			bloom = { intensity = 0.5, size = 28, threshold = 1 },
+			bloom = { intensity = 0.3, size = 24, threshold = 1.1 }, -- 14.12.2026 gedämpft (vorher 0.5/28/1)
 			sunRays = { intensity = 0.12, spread = 0.8 },
 			water = { color = hex("#3AA8B0"), transparency = 0.35, reflectance = 0.5 },
 			weather = {
@@ -620,7 +625,7 @@ Land.atmosphere = {
 			sky = { sunAngularSize = 18 },
 			clouds = { cover = 0.78, density = 0.62, color = hex("#EEF4FF") },
 			color = { brightness = 0, contrast = 0.08, saturation = -0.08, tint = hex("#E8F2FF") },
-			bloom = { intensity = 0.38, size = 24, threshold = 1 },
+			bloom = { intensity = 0.23, size = 22, threshold = 1.1 }, -- 14.12.2026 gedämpft (vorher 0.38/24/1)
 			sunRays = { intensity = 0.05, spread = 0.55 },
 			water = { color = hex("#8FD8F8"), transparency = 0.3, reflectance = 0.6 },
 			weather = {

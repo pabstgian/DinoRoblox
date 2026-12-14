@@ -39,6 +39,14 @@ local SETTINGS = {
 
 --- Stat-Marken: Emoji + grosse Zahl in der Stat-Farbe (Tooltip: Name des Stats). Rückgabe: Frame (bricht um).
 --- stats = { hp, attack, defense, speed } (fehlende Werte werden ausgelassen).
+--- 10.12.2026: Pets = Kampf-Team (Config/Companions petsFromTeam): kein eigenes Pet-Ausrüsten mehr.
+local PETS_FROM_TEAM = (function(): boolean
+	local ok, companions = pcall(function()
+		return require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Companions") :: ModuleScript) :: any
+	end)
+	return ok and type(companions) == "table" and companions.petsFromTeam == true
+end)()
+
 function DinoPanel.statChips(ctx, parent, stats, layoutOrder: number?)
 	local Kit = ctx.Kit
 	local Theme = ctx.Theme
@@ -292,16 +300,18 @@ function DinoPanel.new(ctx, opts)
 			})
 		end
 
-		actionButton({
-			text = if dino.companion then "Ablegen" else "Pet",
-			icon = "coins",
-			style = if dino.companion then "secondary" else "success",
-			order = nextOrder(),
-			tip = if dino.companion then "Pet ablegen" else "Als Pet ausrüsten (folgt dir, bringt Münzen)",
-			onClick = function()
-				actions.toggleCompanion(dino)
-			end,
-		})
+		if not PETS_FROM_TEAM then
+			actionButton({
+				text = if dino.companion then "Ablegen" else "Pet",
+				icon = "coins",
+				style = if dino.companion then "secondary" else "success",
+				order = nextOrder(),
+				tip = if dino.companion then "Pet ablegen" else "Als Pet ausrüsten (folgt dir, bringt Münzen)",
+				onClick = function()
+					actions.toggleCompanion(dino)
+				end,
+			})
+		end
 
 		actionButton({
 			text = if dino.favorite then "Kein Fav" else "Favorit",

@@ -211,6 +211,8 @@ Events.BlockCode = {
 	Whiff = 4,
 	--- Zu schnell hintereinander gedrückt oder gesperrt.
 	Locked = 5,
+	--- 11.12.2026: genau zum Einschlag (Config.Battle.block.perfectSeconds), Schaden × (1 - perfectReduction).
+	Perfect = 6,
 }
 
 --- Gründe für das Kampfende.

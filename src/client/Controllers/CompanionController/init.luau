@@ -9,7 +9,7 @@
 	Fehler-Runde B (07.12.2026):
 	  - ",F" = fossilisiert: Modell 5 % grösser (DinoBuilder.scaleFor mit fossil).
 	  - Ändert sich Level oder Fossil eines Begleiters, wächst das Modell sanft (DinoBuilder.tweenScale).
-	  - Grössenschild über dem Kopf (DinoBuilder-Option nameplate), abschaltbar über NAMEPLATE unten.
+	  - Kompaktes Schild über dem Kopf (CoinFx), abschaltbar über NAMEPLATE unten.
 
 	Hört auf das Spieler-Attribut "InBattle" (boolean, setzt BattleService): ist es true, sind die
 	Begleiter dieses Spielers ausgeblendet.
@@ -28,8 +28,8 @@
 	CompanionController.setAnimProvider(provider) (siehe ProceduralAnim.luau).
 
 	Welle A 08.12.2026: Begleiter heissen im Spiel "Pets" und bringen Münzen. Über jedem EIGENEN Pet steht
-	"+X Münzen/s" (gleiche Formel wie der Server: Config.Companions.getPetIncome), bei jeder Gutschrift
-	(Remote Companion.Income) steigen "+N" auf (CoinFx.luau). Spieler-Attribut "PetCoinsPerSecond" = 0 bei
+	"+X/s" (gleiche Formel wie der Server: Config.Companions.getPetIncome), bei jeder Gutschrift
+	(Remote Companion.Income) ersetzt „+N“ kurz die Rate (CoinFx.luau). Spieler-Attribut "PetCoinsPerSecond" = 0 bei
 	vorhandenen Pets heisst: der Server zahlt gerade nichts (AFK) -> Schild "Pausiert". Nur Anzeige.
 ]]
 
@@ -258,20 +258,19 @@ local function isOwn(e: Entity): boolean
 	return LocalPlayer ~= nil and e.ownerUserId == LocalPlayer.UserId
 end
 
---- Schild "+X Münzen/s" über einem eigenen Pet setzen (oder "Pausiert").
-local function refreshOwnLabel(e: Entity)
+local function refreshLabel(e: Entity)
 	local model = e.model
-	if model == nil or not isOwn(e) then
+	if not model or not NAMEPLATE or not DinoBuilder.Settings.nameplate.enabled then
 		return
 	end
-	if INCOME.enabled ~= true or INCOME.rateLabel ~= true then
-		CoinFx.clear(model)
-		return
+	local def = Config.Dinos.get(e.id) or Config.Hybrids.get(e.id)
+	local rate: string? = nil
+	if isOwn(e) and INCOME.enabled and INCOME.rateLabel then
+		rate = if ownEarning then "+" .. Config.Companions.formatRate(entityRate(e)) .. "/s"
+			else tostring(INCOME.pausedText or "Pausiert")
 	end
-	local text = if ownEarning
-		then "+" .. Config.Companions.formatRate(entityRate(e)) .. " Münzen/s"
-		else tostring(INCOME.pausedText or "Pausiert")
-	CoinFx.setRate(model, e.unit.Y * e.scale, text, not ownEarning)
+	CoinFx.update(model, e.unit.Y * e.scale, if def then def.displayName else e.id,
+		Config.Rarities.get(e.rarity), e.variant, e.level, e.fossil, rate, not ownEarning)
 end
 
 local function refreshOwnLabels()
@@ -280,7 +279,7 @@ local function refreshOwnLabels()
 		return
 	end
 	for _, e in owner.entities do
-		refreshOwnLabel(e)
+		refreshLabel(e)
 	end
 end
 
@@ -299,7 +298,7 @@ local function readEarning()
 	end
 end
 
---- Schwebende "+N" über den eigenen sichtbaren Pets nach einer Gutschrift (Anteil nach ihrer Rate).
+--- Kurzes "+N" über den eigenen sichtbaren Pets nach einer Gutschrift (Anteil nach ihrer Rate).
 local function onIncome(payload: any)
 	if INCOME.enabled ~= true or INCOME.floating ~= true or type(payload) ~= "table" then
 		return
@@ -343,8 +342,7 @@ local function onIncome(payload: any)
 		local share = math.floor(amount * entityRate(e) / total + 0.5)
 		local model = e.model
 		if share >= 1 and model ~= nil then
-			local top = model:GetPivot().Position + Vector3.new(0, e.unit.Y * e.scale, 0)
-			CoinFx.float(top, "+" .. Config.Companions.formatRate(share))
+			CoinFx.credit(model, "+" .. Config.Companions.formatRate(share))
 		end
 	end
 end
@@ -434,6 +432,59 @@ local function releaseModel(e: Entity)
 	poolPut(poolKey(e), model)
 end
 
+local shinyColors: { [string]: Color3 } = {
+	g = Color3.fromRGB(138, 201, 226), gl = Color3.fromRGB(195, 237, 249),
+	gd = Color3.fromRGB(69, 152, 195), gdd = Color3.fromRGB(54, 98, 157),
+	b = Color3.fromRGB(209, 230, 241), bd = Color3.fromRGB(142, 179, 207),
+}
+
+-- Nur einmal beim Bau. Mehrere Begleiter teilen sich wenige Studs Boden,
+-- deshalb keine überlappenden Lichtquellen oder grossen additiven Flächen.
+local function softenCompanion(model: Model, variant: string)
+	if variant == "None" then return end
+	local fx = model:FindFirstChild("VariantLook")
+	if fx then
+		for _, obj in fx:GetDescendants() do
+			if obj:IsA("PointLight") then
+				obj:Destroy()
+			elseif obj:IsA("ParticleEmitter") then
+				local haze = obj.Name:find("Aura") or obj.Name:find("Glow") or obj.Name:find("Nebula")
+				obj.Rate *= if haze then .08 else .24
+				obj.LightEmission = math.min(obj.LightEmission, if haze then .08 else .3)
+				local keys = {}
+				for _, key in obj.Transparency.Keypoints do
+					local opacity = (1 - key.Value) * (if haze then .18 else .56)
+					table.insert(keys, NumberSequenceKeypoint.new(key.Time, 1 - opacity))
+				end
+				obj.Transparency = NumberSequence.new(keys)
+			elseif obj:IsA("BasePart") and obj.Name == "Speck" then
+				obj.Material = Enum.Material.SmoothPlastic
+				obj.Transparency = .28
+			end
+		end
+	end
+	local hl = model:FindFirstChild("VariantLookHighlight")
+	if hl and hl:IsA("Highlight") then
+		hl.FillTransparency = math.max(.94, hl.FillTransparency)
+		hl.OutlineTransparency = .53
+	end
+	-- Eisblau mit unterscheidbaren Rücken-, Flanken- und Bauchtönen.
+	for _, part in model:GetDescendants() do
+		if not part:IsA("BasePart") or part:GetAttribute("FaceInk") then continue end
+		local role = part:GetAttribute("Role")
+		if not role then continue end
+		if variant == "Diamond" and role ~= "am" and role ~= "k" and role ~= "p" and role ~= "pd" then
+			local shade = shinyColors[role]
+			if shade then part.Color = shade end
+			part.Material = Enum.Material.SmoothPlastic
+			part.Reflectance = .035
+			part.Transparency = 0
+		elseif part.Material == Enum.Material.Neon and role ~= "am" then
+			part.Material = Enum.Material.SmoothPlastic
+		end
+	end
+end
+
 local failedIds: { [string]: boolean } = {}
 
 --- Holt ein Modell aus dem Pool oder baut es. Gibt zurück, ob sich die Grösse (Formation) geändert hat.
@@ -454,7 +505,6 @@ local function createModel(e: Entity): boolean
 		model:SetAttribute("Level", e.level)
 		model:SetAttribute("Fossil", e.fossil)
 		model:SetAttribute("OwnerUserId", e.ownerUserId)
-		DinoBuilder.setNameplate(model, NAMEPLATE)
 	else
 		local ok, built = pcall(DinoBuilder.build, e.id, {
 			variant = e.variant,
@@ -463,7 +513,7 @@ local function createModel(e: Entity): boolean
 			rarity = e.rarity,
 			fossil = e.fossil,
 			ownerUserId = e.ownerUserId,
-			nameplate = NAMEPLATE,
+			nameplate = false,
 			detail = "low",
 			animated = true,
 			anchored = true,
@@ -475,6 +525,7 @@ local function createModel(e: Entity): boolean
 			return false
 		end
 		model = built :: Model
+		softenCompanion(model, e.variant)
 	end
 
 	local layoutChanged = false
@@ -499,7 +550,7 @@ local function createModel(e: Entity): boolean
 	e.needsSnap = true
 	e.appliedPos = Vector3.new(1e9, 1e9, 1e9) -- erzwingt das erste PivotTo
 	attachAnim(e, model)
-	refreshOwnLabel(e) -- Welle A: "+X Münzen/s" über eigenen Pets
+	refreshLabel(e)
 	-- Erst in die Welt hängen, wenn es zum ersten Mal positioniert ist (siehe updateEntity).
 	return layoutChanged
 end
@@ -607,7 +658,6 @@ local function syncOwner(owner: Owner)
 				if model ~= nil then
 					model:SetAttribute("Level", info.level)
 					model:SetAttribute("Fossil", info.fossil)
-					DinoBuilder.updateNameplate(model)
 				end
 				local scale = computeScale(match.unit, info.level, match.rarity, match.id, info.fossil)
 				if math.abs(scale - match.scale) > 1e-3 then
@@ -628,6 +678,7 @@ local function syncOwner(owner: Owner)
 						end
 					end
 				end
+				if not isOwn(match) then refreshLabel(match) end
 			end
 			table.insert(new, match)
 		else
@@ -1075,6 +1126,7 @@ local function onFrame(rawDt: number)
 	for _, owner in activeOwners do
 		stepOwner(owner, dt, now)
 	end
+	CoinFx.layout(activeOwners, now)
 end
 
 ---------------------------------------------------------------------------

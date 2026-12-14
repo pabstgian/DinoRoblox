@@ -39,7 +39,7 @@ local Theme = require(UIStyle:WaitForChild("Theme") :: ModuleScript)
 
 -- Offene Werte (virtuelle Pixel, leicht änderbar). "Compact" = Handy quer (Kit.isCompact).
 local SETTINGS = {
-	size = Vector2.new(660, 470),
+	size = Vector2.new(780, 500), -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
 	--- Vorher -> Nachher (Reihenfolge = Anzeige). id = Zeile aus state.preview (RebirthService.buildPreview),
 	--- icon = UiIcons-Name, color = Kachelfarbe (Theme.buttons). Nach dem Rebirth weniger ("down") = "deny".
 	rows = {

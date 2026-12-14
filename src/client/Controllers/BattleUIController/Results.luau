@@ -61,16 +61,22 @@ local function rewardTiles(result: any): { any }
 	-- Trainer-Bonus zuerst (beim Trainer-Kampf die Hauptbelohnung; es passen 5 Kacheln, am Handy 6)
 	local trainer = rewards.trainer
 	if type(trainer) == "table" and trainer.recorded == true then
-		add("🪙", tonumber(trainer.coins) or 0, KT.trainerBonus, TC.coins)
-		add("🦴", tonumber(trainer.fossils) or 0, KT.trainerBonus, TC.fossils)
+		add("coins", tonumber(trainer.coins) or 0, KT.trainerBonus, TC.coins)
+		add("currency", tonumber(trainer.fossils) or 0, KT.trainerBonus, TC.fossils)
 	end
-	add("🪙", tonumber(rewards.coins) or 0, T.rewardCoinsShort, TC.coins)
-	add("🦴", tonumber(rewards.currency) or 0, T.rewardCurrencyShort, TC.fossils)
+	-- 13.12.2026: Freundeskampf zeigt den Stärke-Faktor (Server: rewards.friendFactor, Config.Battle.friendCoins)
+	local friendFactor = tonumber(rewards.friendFactor)
+	local coinLabel = T.rewardCoinsShort
+	if friendFactor ~= nil and friendFactor > 0 then
+		coinLabel = string.format("%s ×%s", T.rewardCoinsShort, (string.gsub(string.format("%.2f", friendFactor), "%.?0+$", "")))
+	end
+	add("coins", tonumber(rewards.coins) or 0, coinLabel, TC.coins)
+	add("currency", tonumber(rewards.currency) or 0, T.rewardCurrencyShort, TC.fossils)
 	add("⭐", tonumber(rewards.xpPerDino) or 0, T.rewardXpShort, TC.level)
-	add("🎟️", tonumber(rewards.seasonXp) or 0, T.rewardSeasonShort, TC.accent)
+	add("season", tonumber(rewards.seasonXp) or 0, T.rewardSeasonShort, TC.accent)
 	if rewards.countsForLuck == true then
 		local luck = tonumber(rewards.luck) or 0
-		table.insert(tiles, { icon = "🍀", value = luck, text = T.rewardLuckShort, color = TC.luck, prefix = "+", check = luck <= 0 })
+		table.insert(tiles, { icon = "rebirth", value = luck, text = T.rewardLuckShort, color = TC.luck, prefix = "+", check = luck <= 0 })
 	end
 	if result.won == true and (tonumber(rewards.winStreak) or 0) > 1 then
 		table.insert(tiles, { icon = "🔥", value = tonumber(rewards.winStreak) or 0, text = (string.gsub(T.rewardStreakShort, "%s*%%d", "")), color = TC.damage, prefix = "×" })
@@ -114,7 +120,7 @@ function Results:show(result: any)
 	local panel = Kit.panel({
 		name = "Ergebnis",
 		title = if aborted then KT.resultAborted elseif won then KT.resultWin else KT.resultLoss,
-		icon = if aborted then "⏹️" elseif won then "🏆" else "💀",
+		icon = if aborted then "pause" elseif won then "trophy" else "ko", -- 11.12.2026 Bilder aus Config/UiIcons statt Emoji
 		family = if aborted then "collect" elseif won then "social" else "progress",
 		size = Vector2.new(KR.width, KR.height),
 		parent = holder,
@@ -122,11 +128,12 @@ function Results:show(result: any)
 			self.ctx.onClose()
 		end,
 		footer = {
-			{ text = if isTrainer then KT.next else KT.again, color = "confirm", size = Vector2.new(buttonW, buttonH), onClick = function()
-				self.ctx.onAgain(modeKey)
-			end },
+			-- 12.12.2026 (Wunsch des Nutzers): LOBBY links, WEITER rechts
 			{ text = KT.lobby, color = "info", size = Vector2.new(buttonW - 20, buttonH), onClick = function()
 				self.ctx.onLobby()
+			end },
+			{ text = if isTrainer then KT.next else KT.again, color = "confirm", size = Vector2.new(buttonW, buttonH), onClick = function()
+				self.ctx.onAgain(modeKey)
 			end },
 		},
 	})
@@ -298,6 +305,10 @@ function Results:show(result: any)
 end
 
 function Results:hide()
+	local panel = self.panel
+	if panel ~= nil and panel.isOpen() then
+		panel.hide()
+	end
 	local overlay = self.overlay
 	if overlay ~= nil then
 		self.overlay = nil

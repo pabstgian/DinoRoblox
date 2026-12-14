@@ -71,7 +71,7 @@ Settings.colors = {
 	hpMid = Color3.fromRGB(255, 200, 30),
 	hpLow = Color3.fromRGB(245, 50, 50),
 	hpTrail = Color3.fromRGB(255, 244, 196),
-	barBack = Color3.fromRGB(16, 22, 52),
+	barBack = Color3.fromRGB(34, 20, 13),
 	charge = Color3.fromRGB(30, 170, 255),
 	chargeFull = Color3.fromRGB(120, 230, 255),
 	super = Color3.fromRGB(226, 56, 236),
@@ -132,7 +132,7 @@ Settings.style = {
 Settings.icons = {
 	luck = "🍀",
 	currency = "🦴",
-	coins = "🪙", -- Münzen-Wirtschaft 08.12.2026 (UiIcons.emoji.coins)
+	coins = "💰", -- Münzen-Wirtschaft 08.12.2026 (UiIcons.emoji.coins)
 	xp = "⭐",
 	season = "🎟️",
 	trophy = "🏆",
@@ -194,6 +194,9 @@ Settings.disableCharacterControls = true
 Settings.arena = {
 	--- STUDIO-TEST: Ort der Arena. Muss frei sein (nicht in der Lobby, nicht unter FallenPartsDestroyHeight).
 	origin = Vector3.new(0, 900, 9000),
+	--- 13.12.2026: private Arena (Trainer, Bosse, Raids, Bot-Kämpfe, weitere Spieler-Kämpfe) = lokale Kopie der
+	--- Hauptarena, um diesen Abstand verschoben (PrivateArena.luau). Weit östlich: frei von Map, Park und altem Ort.
+	privateOffset = Vector3.new(20000, 0, 0),
 	platformSize = Vector3.new(200, 4, 110),
 	--- Abstand zwischen den beiden Dinos (Schnauze zu Schnauze).
 	gap = 7,
@@ -201,8 +204,8 @@ Settings.arena = {
 	laneSpacing = 13,
 	--- Grössen der Modelle in der Arena (DinoBuilder.scaleFor, begrenzt).
 	scaleMin = 0.9,
-	scaleMax = 2.1,
-	bossScaleMax = 3.6,
+	scaleMax = 8, -- 12.12.2026 (Wunsch des Nutzers): riesige Dinos in der Arena, vorher 2,1
+	bossScaleMax = 8, -- vorher 3,6
 	--- Grössenschild über dem Kopf (Name, Seltenheit, Variante, Level; DinoBuilder-Option nameplate).
 	--- false = aus. STUDIO-TEST: verdeckt es die Kampf-HUD oder die Kombo-Kreise?
 	-- P2-UI Kampf 09.12.2026: aus. Name, Level und HP stehen jetzt als HUD-Schild über dem Dino (Hud.luau).
@@ -232,6 +235,13 @@ Settings.arena = {
 	cameraBottomReserveCompact = 0.18,
 	cameraCompactHeight = 520,
 	cameraSmoothing = 5,
+	--- 13.12.2026: Kamera bleibt in der Arena (Arena:_fitCamera). Verdeckt eine Mauer die Sicht, wird die Kamera in
+	--- Schritten von cameraPitchStepDeg steiler (höchstens cameraMaxPitchDeg); reicht das nicht, rückt sie bis
+	--- cameraWallPadding Studs vor das Hindernis und öffnet den Sichtwinkel (höchstens cameraMaxFov).
+	cameraMaxPitchDeg = 62,
+	cameraPitchStepDeg = 6,
+	cameraWallPadding = 3,
+	cameraMaxFov = 90,
 	--- Zoom bei Spezial/Super: Sichtwinkel kurz enger und Blick zum Angreifer (Arena:zoom).
 	zoomFovSpecial = 34,
 	zoomFovSuper = 28,
@@ -303,6 +313,26 @@ Settings.combo = {
 	lingerAfterImpactSeconds = 0.8,
 	--- Hinweis "Tippe die Kreise …" bei den ersten N Mustern pro Sitzung.
 	hintPatterns = 3,
+	--[[
+		Bonbon-Look der Kreise (10.12.2026, wie UIStyle Theme.candy): dunkle Lippe unten (lipFactor × Farbe,
+		lipShare × Radius hoch), Schatten darunter, Glanz oben, Annäherungs-Ring mit dunkler Kontur.
+	]]
+	candy = { lipShare = 0.14, lipFactor = 0.55, shadowOffset = 4, shadowTransparency = 0.6, glossTransparency = 0.6, ringOutline = 4 },
+	--[[
+		VFX der Kreise (10.12.2026, Auftrag des Nutzers). Flipbooks aus VFX/ (Nutzer-Paket, siehe docs/VFX.md),
+		zugeschnitten zu Sprite-Sheets (frame × frame Pixel je Bild, cols Bilder je Zeile, fps), scale = Grösse
+		× Kreis-Durchmesser.
+		  appear   map-ping (goldener Ring mit Raute) beim Erscheinen eines Kreises
+		  tap      anime-impact-frame-green (Speedlines + grüner Treffer-Stern) sofort beim Tippen
+		  perfect  awakening-burst, auf Gold umgefärbt (Energie sammelt sich, Sternexplosion) bei "Perfekt"
+	]]
+	fx = {
+		appear = { image = "rbxassetid://115965786201863", frame = 160, cols = 6, frames = 20, fps = 32, scale = 2.2 },
+		tap = { image = "rbxassetid://78183457011047", frame = 256, cols = 4, frames = 7, fps = 24, scale = 2.4 },
+		-- 11.12.2026: kleiner, ruhiger Funkel-Stern mit Ringen (perfect-hit, ohne Schrift, bernstein-gold) statt der
+		-- grossen Gold-Explosion (Nutzer: zu gross, störend)
+		perfect = { image = "rbxassetid://104767998070391", frame = 128, cols = 4, frames = 8, fps = 24, scale = 1.6 },
+	},
 }
 
 ---------------------------------------------------------------------------
@@ -318,6 +348,26 @@ Settings.block = {
 	--- Roter Bildschirmrand während der Vorwarnung.
 	edgeThickness = 26,
 	resultSeconds = 1.1,
+	--- 11.12.2026 (Wunsch des Nutzers): Block-Bubble in der Mitte (Stil der Kombo-Kreise). Grösse = Anteil der
+	--- Bildschirmhöhe (begrenzt), Lage (Anteil), Ring startet so gross (× Bubble) und schliesst sich beim Einschlag,
+	--- Ringdicke, Lippe unten (Pixel), Einblenden / Ausblenden (Sekunden).
+	--- 11.12.2026 (Nutzer: nicht unter/zwischen den Angriffs-Kreisen): Lage rechts neben dem Kombo-Bereich
+	--- (kampf.comboArea endet bei x 0.78 PC / 0.76 Handy), etwas unter der Mitte (Daumen). Vorher Mitte (0.5, 0.45).
+	--- Der alte BLOCK-Knopf unten rechts ist entfernt; der Ergebnis-Text steht unter der Bubble.
+	bubble = {
+		scale = 0.2,
+		minPx = 96,
+		maxPx = 170,
+		x = 0.9,
+		y = 0.58,
+		ringScale = 2.2,
+		ringThickness = 6,
+		lip = 7,
+		popIn = 0.22,
+		popOut = 0.18,
+		lipFactor = 0.55,
+		glossTransparency = 0.6,
+	},
 }
 
 Settings.superButtonScale = 0.19
@@ -403,7 +453,7 @@ Settings.texts = {
 	searchStart = "Gegner suchen",
 	searchCancel = "Suche abbrechen",
 	searching = "Suche nach einem Gegner … %s",
-	rankedInfo = "Gegner mit ähnlicher Stärke. Siege bringen 🍀 Glück, 🦴 Fossilien und ⭐ XP.",
+	rankedInfo = "Gegner mit ähnlicher Stärke. Siege bringen 💰 Münzen, 🦴 Fossilien, ⭐ XP und 🔁 Rebirth-Punkte.",
 	friendInfo = "Fordere einen Spieler auf dem Server heraus. Ohne Belohnung.",
 	friendNoPlayers = "Gerade ist niemand sonst auf dem Server.",
 	friendChallenge = "Herausfordern",
@@ -449,6 +499,7 @@ Settings.texts = {
 	superBanner = "SUPER!",
 	blockWarning = "BLOCKEN!",
 	blockOk = "Geblockt! −%d %%",
+	blockPerfect = "PERFEKT GEBLOCKT!",
 	blockTooEarly = "Zu früh!",
 	blockTooLate = "Zu spät!",
 	blockWhiff = "Kein Angriff – kurz gesperrt",
@@ -469,7 +520,7 @@ Settings.texts = {
 	rewardCurrency = "+%s %s",
 	rewardXp = "+%s XP pro Dino",
 	rewardSeasonXp = "+%s Saison-Pass-XP",
-	rewardLuck = "Zählt für dein Glück",
+	rewardLuck = "Zählt für deinen Rebirth",
 	rewardStreak = "Siegesserie: %d",
 	rewardNone = "Keine Belohnung",
 	rewardNoneFriendly = "Freundeskampf: keine Belohnung",
@@ -479,7 +530,7 @@ Settings.texts = {
 	rewardCoinsShort = "Münzen", -- Münzen-Wirtschaft 08.12.2026
 	rewardXpShort = "XP / Dino",
 	rewardSeasonShort = "Pass-XP",
-	rewardLuckShort = "Glück",
+	rewardLuckShort = "Rebirth-Punkte", -- Feste Chancen 10.12.2026: Siege geben kein Glück mehr, nur Rebirth-Punkte
 	rewardStreakShort = "Serie %d",
 	statsTitle = "Deine Kampfwerte",
 	statPerfect = "Perfekt",
@@ -672,8 +723,8 @@ end
 Settings.kampf = {
 	--- Fenster "Kampf" (Kit.panel, Familie progress = rot)
 	lobby = {
-		width = 940,
-		height = 590,
+		width = 780, -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
+		height = 500,
 		tabWidth = 158,
 		tabWidthCompact = 144,
 		tabHeight = 46,
@@ -772,6 +823,7 @@ Settings.kampf = {
 		superFull = Color3.fromHex("#FFE14D"),
 		block = Color3.fromHex("#FF4D6D"),
 		blockWindow = Color3.fromHex("#5BE05B"),
+		blockPerfect = Color3.fromHex("#FFD23F"),
 		ko = Color3.fromHex("#5A5F78"),
 	},
 	--- Bewertungs-Blasen der Kombo-Kreise
@@ -836,6 +888,7 @@ Settings.kampf = {
 		trainerStep = "Trainer %d",
 		boss = "BOSS",
 		trainerFight = "KÄMPFEN",
+		trainerReplay = "NOCHMAL", -- 13.12.2026: besiegten Kampf wiederholen
 		trainerFooter = "KÄMPFEN: %s",
 		trainerAllDone = "Alles besiegt",
 		trainerProgress = "%d/4 besiegt",
@@ -882,7 +935,7 @@ Settings.kampf = {
 		"Ist die Super-Leiste voll, leuchtet der grosse Knopf. Ein Tipp, und dein Dino schlägt hart zu.",
 		"Höheres Level und seltenere Dinos sind stärker. Füttere dein Team mit Siegen.",
 		"Trainer öffnen neue Eier, der Boss öffnet das nächste Zeitalter.",
-		"Siegesserien bringen mehr Glück. Gib nicht auf!",
+		"Jeder Sieg bringt Rebirth-Punkte. Gib nicht auf!",
 	},
 }
 
@@ -927,10 +980,18 @@ function Settings.useMapArena(): boolean
 	return map ~= nil and type(map.arena) == "table" and map.arena.useForBattles == true and type(map.getArenaOrigin) == "function"
 end
 
-function Settings.arenaOrigin(age: string?): Vector3
+--- Kampf-Ort. stage = { x, z } Platz um die Arena-Mitte (vom Server, Map.arena.battleSlots; 10.12.2026).
+function Settings.arenaOrigin(age: string?, stage: any?, private: boolean?): Vector3
 	if Settings.useMapArena() then
 		local ok, origin = pcall(loadMap().getArenaOrigin, age)
 		if ok and typeof(origin) == "Vector3" then
+			-- 13.12.2026: private Arena = Kopie der Hauptarena, verschoben (PrivateArena.luau)
+			if private == true then
+				return origin + Settings.arena.privateOffset
+			end
+			if type(stage) == "table" then
+				origin += Vector3.new(tonumber(stage.x) or 0, 0, tonumber(stage.z) or 0)
+			end
 			return origin
 		end
 	end

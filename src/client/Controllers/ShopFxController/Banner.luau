@@ -52,7 +52,7 @@ Banner.Settings = {
 	colors = {
 		serverLuck = { from = Color3.fromRGB(40, 150, 90), to = Color3.fromRGB(230, 190, 60), stroke = Color3.fromRGB(255, 232, 140) },
 		meteorNuke = { from = Color3.fromRGB(150, 40, 20), to = Color3.fromRGB(255, 130, 30), stroke = Color3.fromRGB(255, 200, 120) },
-		default = { from = Color3.fromRGB(40, 60, 120), to = Color3.fromRGB(90, 120, 220), stroke = Color3.fromRGB(180, 200, 255) },
+		default = { from = Color3.fromRGB(62, 38, 25), to = Color3.fromRGB(140, 98, 66), stroke = Color3.fromRGB(240, 217, 181) },
 	},
 }
 

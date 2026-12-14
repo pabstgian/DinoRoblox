@@ -34,6 +34,14 @@ do
 		GameData = result
 	end
 end
+-- 12.12.2026: Kreaturen der Trainer-Teams (Shared/Data/CreatureStats.luau): Name und abgeschaute Spezial
+local CreatureStats: any = nil
+do
+	local ok, result = pcall(loadShared, "Data", "CreatureStats")
+	if ok then
+		CreatureStats = result
+	end
+end
 
 local C = Settings.colors
 local T = Settings.texts
@@ -793,6 +801,10 @@ function Util.dinoName(dinoId: string?): string
 	if hybrid ~= nil then
 		return hybrid.displayName
 	end
+	local creature = if CreatureStats ~= nil then CreatureStats.get(dinoId) else nil
+	if creature ~= nil then
+		return creature.displayName
+	end
 	return dinoId
 end
 
@@ -862,6 +874,12 @@ function Util.specialName(dino: any): string
 	end
 	if GameData ~= nil and type(dino.id) == "string" and type(GameData.getSpecial) == "function" then
 		local ok, special = pcall(GameData.getSpecial, dino.id)
+		if ok and type(special) == "table" and type(special.name) == "string" then
+			return special.name
+		end
+	end
+	if CreatureStats ~= nil and GameData ~= nil and type(dino.id) == "string" then
+		local ok, special = pcall(CreatureStats.special, dino.id, GameData.DinoStats, GameData.Balance)
 		if ok and type(special) == "table" and type(special.name) == "string" then
 			return special.name
 		end

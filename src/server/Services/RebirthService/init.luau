@@ -403,7 +403,7 @@ local function setAttributes(player: Player, profile: any, worldLuck: number?, r
 	end
 	local count = countOf(profile)
 	player:SetAttribute("Rebirths", count)
-	player:SetAttribute("RebirthFactor", Rebirth.getLuckFactor(count))
+	player:SetAttribute("RebirthFactor", Rebirth.getCoinFactor(count))
 	player:SetAttribute("WorldsUnlocked", Worlds.encode(Worlds.unlockedInProfile(profile)))
 	if worldLuck ~= nil then
 		player:SetAttribute("WorldLuck", math.floor(worldLuck))
@@ -519,7 +519,7 @@ local function evaluate(profile: any, player: Player?): Evaluation
 		rebirthSkips = skips,
 		useSkip = useSkip,
 		count = count,
-		factor = Rebirth.getLuckFactor(count),
+		factor = Rebirth.getCoinFactor(count),
 		cap = Luck.capFor(count),
 		earned = Luck.getEarnedLuck(luckWins, count, luckDraws),
 		startLuck = Luck.startLuckFor(count),
@@ -577,14 +577,14 @@ end
 -- Zustand für den Client (Remote Rebirth.State)
 ---------------------------------------------------------------------------
 
-local function fillGains(factorText: string, capText: string, startText: string?): { string }
+local function fillGains(factorText: string, capText: string, startText: string?, fossilText: string?): { string }
 	local list: { string } = {}
 	for _, line in Rebirth.texts.gains do
 		-- Welle E 08.12.2026: Zeile mit {start} nur, wenn es Start-Glück gibt
 		if string.find(line, "{start}", 1, true) ~= nil and startText == nil then
 			continue
 		end
-		table.insert(list, Rebirth.fill(line, { factor = factorText, cap = capText, start = startText or "" }))
+		table.insert(list, Rebirth.fill(line, { factor = factorText, cap = capText, start = startText or "", fossilFactor = fossilText or "" }))
 	end
 	return list
 end
@@ -623,14 +623,19 @@ end
 ]]
 local function buildPreview(player: Player, profile: any, e: Evaluation, worldLuck: number, traitTotal: number): { { [string]: any } }
 	local nextCount = e.count + 1
-	local nextFactor = Rebirth.getLuckFactor(nextCount)
+	local nextFactor = Rebirth.getCoinFactor(nextCount)
 	local nextCap = Luck.capFor(nextCount)
 	local nextStart = Luck.startLuckFor(nextCount)
-	local afterBase = (Luck.baseLuck + nextStart) * nextFactor
 	local rows: { { [string]: any } } = {}
-	table.insert(rows, previewRow("luckBase", worldLuck, afterBase, Luck.formatLuck(worldLuck), Luck.formatLuck(afterBase)))
+	-- Feste Chancen 10.12.2026: keine Glück-Zeilen mehr (Glück-Basis, Start-Glück, Pet-Glück); Faktor = Münz-Faktor
 	table.insert(rows, previewRow("factor", e.factor, nextFactor, Luck.formatMultiplier(e.factor), Luck.formatMultiplier(nextFactor)))
-	table.insert(rows, previewRow("startLuck", e.startLuck, nextStart, Luck.formatInteger(e.startLuck), Luck.formatInteger(nextStart)))
+	-- Rebirth-Bonus 10.12.2026: +15 % Fossilien pro Rebirth
+	local fossilNow = Rebirth.getFossilFactor(e.count)
+	local fossilNext = Rebirth.getFossilFactor(nextCount)
+	table.insert(rows, previewRow("fossilFactor", fossilNow, fossilNext, Luck.formatMultiplier(fossilNow), Luck.formatMultiplier(fossilNext)))
+	if nextStart > 0 then
+		table.insert(rows, previewRow("startLuck", e.startLuck, nextStart, Luck.formatInteger(e.startLuck), Luck.formatInteger(nextStart)))
+	end
 	table.insert(rows, previewRow("cap", e.cap, nextCap, Luck.formatInteger(e.cap), Luck.formatInteger(nextCap)))
 	local coins = math.max(math.floor(finite(profile.coins, 0)), 0)
 	table.insert(rows, previewRow("coins", coins, 0, Luck.formatInteger(coins), "0"))
@@ -647,9 +652,7 @@ local function buildPreview(player: Player, profile: any, e: Evaluation, worldLu
 		local coinsNow = finite(pets.coinsNow, 0)
 		local coinsAfter = finite(pets.coinsAfter, 0)
 		table.insert(rows, previewRow("petCoins", coinsNow, coinsAfter, Luck.formatLarge(coinsNow), Luck.formatLarge(coinsAfter)))
-		local luckNow = finite(pets.luckNow, 0)
-		local luckAfter = finite(pets.luckAfter, 0)
-		table.insert(rows, previewRow("petLuck", luckNow, luckAfter, tostring(pets.luckNowText or luckNow), tostring(pets.luckAfterText or luckAfter)))
+
 	end
 	if Traits.enabled then
 		table.insert(rows, previewRow("traits", traitTotal, traitTotal + 1, tostring(traitTotal), tostring(traitTotal + 1)))
@@ -701,7 +704,7 @@ local function buildState(player: Player): { [string]: any }?
 	local worldLuck = computeWorldLuck(player, profile)
 	local unlocked = Worlds.unlockedInProfile(profile)
 	local currencyName = Economy.currency.displayName
-	local nextFactor = Rebirth.getLuckFactor(e.count + 1)
+	local nextFactor = Rebirth.getCoinFactor(e.count + 1)
 	local nextCap = Luck.capFor(e.count + 1)
 	local reason = rejectReason(player, profile)
 
@@ -755,7 +758,7 @@ local function buildState(player: Player): { [string]: any }?
 			label = Rebirth.texts.conditionCap,
 			met = e.capOk,
 			progress = if e.cap <= 0 then 1 else math.clamp(e.earned / e.cap, 0, 1),
-			text = `{Luck.formatInteger(e.earned)} / {Luck.formatInteger(e.cap)} Glück (aus Siegen und Zügen)`,
+			text = `{Luck.formatInteger(e.earned)} / {Luck.formatInteger(e.cap)} Punkte (aus Siegen und Eiern)`,
 		},
 		{
 			id = "price",
@@ -842,7 +845,9 @@ local function buildState(player: Player): { [string]: any }?
 		giftHint = if giftCount > 0 then Rebirth.fill(Rebirth.texts.giftHint, { count = giftCount }) else nil,
 		loses = table.clone(Rebirth.texts.loses),
 		keeps = table.clone(Rebirth.texts.keeps),
-		gains = fillGains(nextFactorText, nextCapText, nextStartText),
+		gains = fillGains(nextFactorText, nextCapText, nextStartText, Luck.formatMultiplier(Rebirth.getFossilFactor(e.count + 1))),
+		fossilFactor = Rebirth.getFossilFactor(e.count),
+		nextFossilFactor = Rebirth.getFossilFactor(e.count + 1),
 		-- Welle E 08.12.2026: Start-Glück (jetzt / nach dem nächsten Rebirth), Vorschau, Fortschritt, Bestätigung, Überspringen
 		startLuck = e.startLuck,
 		startLuckText = Luck.formatInteger(e.startLuck),
@@ -1157,7 +1162,7 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		callService("MatchmakingService", "leave", nil, player)
 	end
 
-	local factor = Rebirth.getLuckFactor(newCount)
+	local factor = Rebirth.getCoinFactor(newCount)
 	local cap = Luck.capFor(newCount)
 	local factorText = Luck.formatMultiplier(factor)
 	local capText = Luck.formatInteger(cap)
@@ -1170,7 +1175,12 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		trophyId = if result.trophyNew then trophyId else nil,
 		trophyName = if result.trophyNew then trophyName else nil,
 		title = Rebirth.fill(Rebirth.texts.doneTitle, { count = newCount }),
-		body = Rebirth.fill(Rebirth.texts.doneBody, { factor = factorText, cap = capText }),
+		body = Rebirth.fill(Rebirth.texts.doneBody, {
+			factor = factorText,
+			fossilFactor = Luck.formatMultiplier(Rebirth.getFossilFactor(newCount)),
+			cap = capText,
+		}),
+		fossilFactor = Rebirth.getFossilFactor(newCount),
 		-- Welle D 08.12.2026: Client öffnet nach dem Effekt die Trait-Wahl (Karten kommen mit Rebirth.State)
 		traitPending = finite(result.traitOffer, 0) > 0,
 		-- Welle E 08.12.2026: Dinos bleiben (Level 1), Start-Glück

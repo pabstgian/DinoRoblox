@@ -25,13 +25,15 @@
 	  Fälle       Wasser (Glass) oder Lava (Neon) als Teile, Eis als Terrain (Ice); Becken davor, Schaum, Gischt.
 	Teile (Bäume, Fälle) zählen im Backdrop-Budget, Terrain nicht. Spieler betreten das Massiv nicht (Kulisse).
 	STUDIO-TEST: Bauzeit je Zeitalter (Voxel-Blöcke), Kanten an Tribüne und Platz, Prüfwerte unten.
-	Prüfwerte Python (massif.py, Stand 09.12.2026, gleich in allen Zeitaltern; Massif.selfTest gibt sie im Studio aus):
-	  h(0,-400) = 233.729   h(-150,-300) = 167.360   h(200,-250) = 129.126   h(0,-330) = 50.500 frei
-	  h(-300,-200) = 51.001   Raster 151 × 85 (cell 8)   Dreiecke 20432, davon ledge 7601
-	  strata 682   block1 = -194.75 55.25 -240.81 | 18.82 8.50 32.00 | band
-	               block2 = -196.54 64.96 -243.23 | 18.82 10.90 32.00 | cliff
-	               block3 = -197.81 78.13 -244.94 | 18.82 15.44 32.00 | cliff
-	  trees 18 (erster 253.33 147.03 -590.33)   ledgeTrees 16 (erster 59.24 124.36 -306.21)
+	Prüfwerte Python (massif.py, Stand 10.12.2026 nach "Lobby kleiner": Tribüne und Massiv 20 weiter südlich, gleich
+	in allen Zeitaltern; Massif.selfTest gibt sie im Studio aus):
+	  h(0,-400) = 267.430   h(-150,-300) = 171.864   h(200,-250) = 144.666   h(0,-330) = 170.098
+	  h(-300,-200) = 78.712   Raster 151 × 85 (cell 8)   ledge 7501
+	  strata 681   block1 = -194.75 55.25 -220.81 | 18.82 8.50 32.00 | band
+	               block2 = -196.54 64.96 -223.23 | 18.82 10.90 32.00 | cliff
+	               block3 = -197.81 78.13 -224.94 | 18.82 15.44 32.00 | cliff
+	  trees 18 (erster -266.67 151.81 -591.67)   ledgeTrees 16 (erster 89.98 98.82 -270.22)
+	  (Vorher, 09.12.2026: h(0,-400) = 233.729, h(0,-330) = 50.500 frei, strata 682, block1 z -240.81.)
 	Ändern sich Tribüne (Map.getLayout) oder Land.massif, ändern sich die Werte: neu rechnen mit massif.py.
 ]]
 

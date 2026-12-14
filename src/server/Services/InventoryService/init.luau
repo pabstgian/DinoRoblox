@@ -462,6 +462,7 @@ function InventoryService.getInventory(player: Player): { [string]: any }?
 			isHybrid = dino.isHybrid == true,
 			fossilized = dino.fossilized == true,
 			obtainedAt = dino.obtainedAt,
+			egg = dino.egg, -- 13.12.2026: Herkunfts-Ei (Stärke-Anzeige)
 			locked = dino.locked == true,
 			favorite = usage.favorites[uid] == true,
 			inTrade = reason == "inTrade",
@@ -732,6 +733,139 @@ local function handlePreviewSell(player: Player, mode: any, argument: any): any
 	}
 end
 
+---------------------------------------------------------------------------
+-- Verfüttern (12.12.2026): Dinos `uids` verschwinden, der Dino `targetUid` bekommt XP (Config.Leveling.feed)
+---------------------------------------------------------------------------
+
+--- XP, die die Dinos `uids` beim Verfüttern bringen (ohne Prüfung).
+local function feedXpOf(profile: any, uids: { string }): number
+	local total = 0
+	for _, uid in uids do
+		local dino = profile.dinos[uid]
+		if dino ~= nil then
+			total += Config.Leveling.feedXp(getRarityId(dino.dinoId), dino.variant, dino.isHybrid == true, dino.level, dino.xp)
+		end
+	end
+	return math.min(total, Config.Leveling.feed.maxXpPerFeed)
+end
+
+--[[
+	Prüft alles, entfernt die Futter-Dinos (Data.exchange, je Paket) und gibt dem Ziel die XP
+	(LevelingService.addXp mit Deckel maxXpPerFeed). Wartet nie.
+	Rückgabe: (true, nil, { count, xp, level, name }) oder (false, Code, Werte?).
+]]
+local function feedUids(player: Player, targetUid: string, uids: { string }): (boolean, string?, { [string]: any }?)
+	if #uids == 0 then
+		return false, "feedNothing", nil
+	end
+	if not PlayerData.isLoaded(player) then
+		return false, "notLoaded", nil
+	end
+	if PlayerData.isTradeBusy(player) then
+		return false, "feedTrading", nil
+	end
+	local profile = PlayerData.getProfile(player)
+	if profile == nil then
+		return false, "notLoaded", nil
+	end
+	local target = profile.dinos[targetUid]
+	if target == nil then
+		return false, "feedTargetMissing", nil
+	end
+	local targetName = getDinoName(target.dinoId)
+	local usage = getUsage(player, profile)
+	if target.tradeId ~= nil or isOfferedInTrade(player, usage, targetUid) then
+		return false, "feedTargetBusy", { name = targetName }
+	end
+	if (target.level or 1) >= Config.Leveling.maxLevel then
+		return false, "feedTargetMax", { name = targetName }
+	end
+	for _, uid in uids do
+		if uid == targetUid then
+			return false, "feedSelf", nil
+		end
+		local dino = profile.dinos[uid]
+		if dino == nil then
+			return false, "notOwned", nil
+		end
+		if getBlockReason(player, dino, usage) ~= nil then
+			return false, "feedBlocked", { name = getDinoName(dino.dinoId) }
+		end
+	end
+	local leveling = getService("LevelingService")
+	if leveling == nil or type(leveling.addXp) ~= "function" then
+		return false, "failed", nil
+	end
+	-- Futter entfernen (je Paket ein Data.exchange). XP zählen nur für Pakete, die wirklich weg sind
+	-- (XP des Pakets vor dem Entfernen gerechnet, danach steht der Dino nicht mehr im Profil).
+	local eaten = 0
+	local xp = 0
+	for first = 1, #uids, EXCHANGE_CHUNK do
+		local chunk: { string } = {}
+		for index = first, math.min(first + EXCHANGE_CHUNK - 1, #uids) do
+			table.insert(chunk, uids[index])
+		end
+		local chunkXp = feedXpOf(profile, chunk)
+		local ok, err = PlayerData.exchange(player, { remove = chunk, reason = "feed" })
+		if not ok then
+			warn(`[InventoryService] Verfüttern für {player.Name} abgelehnt: {err}`)
+			if eaten == 0 then
+				return false, if err == "notLoaded" then err else "failed", nil
+			end
+			break
+		end
+		eaten += #chunk
+		xp += chunkXp
+	end
+	xp = math.min(xp, Config.Leveling.feed.maxXpPerFeed)
+
+	local level, _, code = leveling.addXp(player, targetUid, math.max(xp, 1), Config.Leveling.feed.maxXpPerFeed)
+	if code ~= nil and code ~= "maxLevel" then
+		warn(`[InventoryService] Verfüttern: XP für {player.Name} nicht gutgeschrieben ({code})`)
+	end
+	return true, nil, { count = eaten, xp = xp, level = level, name = targetName }
+end
+
+--- Remote Inventory.Feed(targetUid, uids) -> { ok, code, message, count?, xp?, level? }. Dazu ein Notice.
+local function handleFeed(player: Player, targetUid: any, uidList: any): any
+	local function answer(ok: boolean, code: string, values: { [string]: any }?): any
+		notify(player, code, values)
+		local template = Draw.inventoryMessages[code] or Draw.inventoryMessages.failed
+		local merged = values or {}
+		return {
+			ok = ok,
+			code = code,
+			message = fill(template, merged),
+			count = merged.count,
+			xp = merged.xp,
+			level = merged.level,
+		}
+	end
+	if not Net.rateLimit(player, "Inventory.Feed", Draw.inventory.requestsPerSecond) then
+		return answer(false, "tooFast", nil)
+	end
+	if type(targetUid) ~= "string" or #targetUid == 0 or #targetUid > MAX_UID_LENGTH then
+		return answer(false, "feedTargetMissing", nil)
+	end
+	local uids, err = readUidList(uidList)
+	if uids == nil then
+		return answer(false, if err == "nothingToSell" then "feedNothing" else (err or "failed"), nil)
+	end
+	local callOk, ok, code, values = pcall(feedUids, player, targetUid, uids)
+	if not callOk then
+		warn(`[InventoryService] Verfüttern fehlgeschlagen: {ok}`)
+		return answer(false, "failed", nil)
+	end
+	if ok then
+		local shown = table.clone(values or {})
+		shown.xp = Luck.formatInteger(shown.xp or 0)
+		local result = answer(true, "fed", shown)
+		result.xp = values and values.xp
+		return result
+	end
+	return answer(false, code or "failed", values)
+end
+
 local function handleSetLocked(player: Player, uid: any, locked: any)
 	if not allow(player, "SetLocked") then
 		return
@@ -851,6 +985,7 @@ function InventoryService:Init()
 	remotes.GetInventory = Net.func(SYSTEM, "GetInventory")
 	remotes.Coins = Net.event(SYSTEM, "Coins") -- Münzen-Wirtschaft 08.12.2026: Server -> Client
 	remotes.BuySlots = Net.func(SYSTEM, "BuySlots") -- Welle E 08.12.2026: "Mehr Platz" für Fossilien
+	remotes.Feed = Net.func(SYSTEM, "Feed") -- 12.12.2026: Dinos verfüttern (XP für einen anderen Dino)
 end
 
 --- Münzen-Wirtschaft 08.12.2026: neuer Münzstand an den Client (leichtes Event statt ganzem Inventar, weil die Pets
@@ -874,6 +1009,14 @@ function InventoryService:Start()
 	remotes.SetLocked.OnServerEvent:Connect(handleSetLocked)
 	remotes.SetFavorite.OnServerEvent:Connect(handleSetFavorite)
 	remotes.PreviewSell.OnServerInvoke = handlePreviewSell
+	remotes.Feed.OnServerInvoke = function(player: Player, targetUid: any, uidList: any): any
+		local ok, result = pcall(handleFeed, player, targetUid, uidList)
+		if not ok then
+			warn(`[InventoryService] Feed für {player.Name}: {result}`)
+			return { ok = false, code = "failed", message = Draw.inventoryMessages.failed }
+		end
+		return result
+	end
 	remotes.GetInventory.OnServerInvoke = handleGetInventory
 	remotes.BuySlots.OnServerInvoke = function(player: Player): any
 		local ok, result = pcall(handleBuySlots, player)

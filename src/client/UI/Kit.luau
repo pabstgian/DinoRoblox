@@ -96,8 +96,8 @@ Kit.Settings = {
 	toastSeconds = 3.5,
 	--- Abstand der Meldungen vom oberen Rand (unter der HUD-Leiste mit Währung und Glück).
 	toastTop = 58,
-	--- Tooltips an/aus (Einstellungsfenster).
-	tooltips = true,
+	--- Tooltips an/aus. 12.12.2026: AUS, Hover zeigt keine Erklärung mehr (Knöpfe sind selbsterklärend).
+	tooltips = false,
 	--- Tooltip: Wartezeit am PC / langes Drücken auf dem Handy (Sekunden).
 	tooltipDelay = 0.35,
 	tooltipTouchHold = 0.4,
@@ -526,11 +526,58 @@ end
 
 --- Hover/Drücken-Federung für einen beliebigen Knopf (UIScale "PressScale"). Auf dem Handy nur Drücken
 --- (MouseEnter feuert dort beim Tippen und MouseLeave oft nicht).
+--- Glanz-Sweep (links -> rechts) wie im neuen UIStyle-Kit. Nur für Knöpfe mit sichtbarer Fläche.
+local function addSweep(button: GuiButton): (() -> ())?
+	local visible = button.BackgroundTransparency < 0.6
+		or (button:IsA("ImageButton") and button.Image ~= "" and button.ImageTransparency < 0.6)
+	if not visible then
+		return nil
+	end
+	local overlay = Instance.new("Frame")
+	overlay.Name = "Sweep"
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.BackgroundColor3 = Color3.new(1, 1, 1)
+	overlay.BorderSizePixel = 0
+	overlay.Active = false
+	overlay.ZIndex = button.ZIndex + 5
+	local corner = button:FindFirstChildOfClass("UICorner")
+	if corner then
+		corner:Clone().Parent = overlay
+	end
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 20
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.315, 1),
+		NumberSequenceKeypoint.new(0.34, 0.6),
+		NumberSequenceKeypoint.new(0.365, 1),
+		NumberSequenceKeypoint.new(0.4, 1),
+		NumberSequenceKeypoint.new(0.5, 0.25),
+		NumberSequenceKeypoint.new(0.6, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	gradient.Offset = Vector2.new(-1, 0)
+	gradient.Parent = overlay
+	overlay.Parent = button
+	local playing: Tween? = nil
+	return function()
+		if playing then
+			playing:Cancel()
+		end
+		gradient.Offset = Vector2.new(-1, 0)
+		playing = TweenService:Create(gradient, TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+			Offset = Vector2.new(1, 0),
+		})
+		playing:Play()
+	end
+end
+
 function Kit.bounce(button: GuiButton, hoverScale: number?, pressScale: number?)
 	if not Kit.Settings.buttonBounce or button:GetAttribute("KitBounce") == true then
 		return
 	end
 	button:SetAttribute("KitBounce", true)
+	local sweep = addSweep(button)
 	local scale = motionScale(button)
 	local hover = false
 	local down = false
@@ -551,6 +598,9 @@ function Kit.bounce(button: GuiButton, hoverScale: number?, pressScale: number?)
 	end
 	button.MouseEnter:Connect(function()
 		hover = true
+		if sweep and not touch and button:GetAttribute("Disabled") ~= true then
+			sweep()
+		end
 		go()
 	end)
 	button.MouseLeave:Connect(function()
@@ -560,6 +610,9 @@ function Kit.bounce(button: GuiButton, hoverScale: number?, pressScale: number?)
 	end)
 	button.MouseButton1Down:Connect(function()
 		down = true
+		if sweep and touch and button:GetAttribute("Disabled") ~= true then
+			sweep()
+		end
 		go()
 	end)
 	button.MouseButton1Up:Connect(function()
@@ -1757,7 +1810,7 @@ end
 --- STUDIO-TEST: Position mit UIScale (Handy 0.8, PC 1.0, 4K bis 1.4) und am Bildschirmrand prüfen.
 --- Tooltip unter (oder über) einem GuiObject zeigen. Text darf RichText enthalten (<b>, <font color=...>).
 function Kit.showTooltip(text: string, target: GuiObject)
-	if Kit.Settings.tooltips == false then
+	if Kit.Settings.tooltips ~= true then
 		return
 	end
 	ensureTooltip()
@@ -1861,6 +1914,39 @@ local activeToasts: { CanvasGroup } = {}
 local lastToastText = ""
 local lastToastAt = 0
 
+--- 13.12.2026: Meldungen im Stil des neuen Kit (UIStyle/Theme, Palette Urwald & Bernstein, 4 Farben): Verlauf in der
+--- Farbe der Art, dunkle Kontur, Glanzstreifen, Icon links, weisse Schrift mit Kontur. Ohne UIStyle: alter Stil.
+local styleTheme: any = nil
+local styleButton: any = nil
+local function toastStyle(kind: string?): any
+	if styleTheme == nil then
+		local ok, theme, button = pcall(function()
+			local folder = script.Parent.Parent:WaitForChild("UIStyle", 2)
+			return require(folder:WaitForChild("Theme") :: ModuleScript),
+				require(folder:WaitForChild("Kit"):WaitForChild("Button") :: ModuleScript)
+		end)
+		styleTheme = if ok and type(theme) == "table" then theme else false
+		styleButton = if ok and type(button) == "table" then button else false
+	end
+	if styleTheme == false then
+		return nil
+	end
+	local T = styleTheme
+	local pairOf, icon
+	if kind == "success" then
+		pairOf, icon = T.families.green, "check"
+	elseif kind == "champion" then
+		pairOf, icon = T.families.amber, "trophy"
+	elseif kind == "warning" then
+		pairOf, icon = T.families.amber, "warning"
+	elseif kind == "error" or kind == "danger" then
+		pairOf, icon = T.buttons.deny, "warning"
+	else
+		pairOf, icon = T.families.blue, "info"
+	end
+	return { top = pairOf.top, bottom = pairOf.bottom, icon = icon, outline = T.colors.outline, font = T.fonts.title }
+end
+
 --- Kurze Meldung oben in der Mitte. kind: "info" (Standard), "success", "error", "warning".
 function Kit.toast(text: string, kind: string?, seconds: number?)
 	if text == "" then
@@ -1891,6 +1977,77 @@ function Kit.toast(text: string, kind: string?, seconds: number?)
 		if oldest then
 			oldest:Destroy()
 		end
+	end
+
+	local style = toastStyle(kind)
+	if style then
+		local toast: CanvasGroup = Kit.new("CanvasGroup", {
+			Name = "Toast",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			GroupTransparency = 1,
+			pad = 3, -- Platz für die Kontur (CanvasGroup schneidet ab)
+		}, container)
+		local body: Frame = Kit.new("Frame", {
+			Name = "Body",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0,
+			corner = 8,
+			stroke = { color = style.outline, thickness = 3 },
+		}, toast)
+		local gradient = Instance.new("UIGradient")
+		gradient.Rotation = 90
+		gradient.Color = ColorSequence.new(style.top, style.bottom)
+		gradient.Parent = body
+		Kit.new("Frame", {
+			Name = "Gloss",
+			Position = UDim2.fromOffset(6, 4),
+			Size = UDim2.new(1, -12, 0, 8),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0.72,
+			corner = 4,
+		}, body)
+		if styleButton then
+			pcall(styleButton.icon, style.icon, 30, body, {
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 10, 0.5, 0),
+				ZIndex = 3,
+			})
+		end
+		Kit.new("TextLabel", {
+			Name = "Text",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Text = text,
+			TextWrapped = true,
+			TextSize = Theme.textSize.body + 1,
+			Font = style.font,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 3,
+			textStroke = { color = style.outline },
+			pad = { l = 46, r = 16, t = 10, b = 10 },
+		}, body)
+		table.insert(activeToasts, toast)
+		TweenService:Create(toast, TweenInfo.new(Theme.anim.normal), { GroupTransparency = 0 }):Play()
+		Kit.popIn(toast, 0.75, Theme.anim.normal + 0.05)
+		task.delay(seconds or Kit.Settings.toastSeconds, function()
+			if toast.Parent == nil then
+				return
+			end
+			local tween = TweenService:Create(toast, TweenInfo.new(Theme.anim.slow), { GroupTransparency = 1 })
+			tween.Completed:Connect(function()
+				local index = table.find(activeToasts, toast)
+				if index then
+					table.remove(activeToasts, index)
+				end
+				toast:Destroy()
+			end)
+			tween:Play()
+		end)
+		return
 	end
 
 	local color = Theme.kindColor(kind)
@@ -1974,6 +2131,60 @@ end
 --- icon (Icon-Name aus Config/UiIcons oder Emoji vor dem Titel), color (Farbe des Titel-Bands, Standard Theme.colors.header).
 --- Der Inhalt kommt in `win.content` (Frame unter der Titelleiste, mit Rand 12). `win.headerRight` ist ein Frame
 --- rechts in der Titelleiste für kleine Knöpfe.
+--- Blätter- und Wurzel-Ecken (UIStyle Theme.decor) HINTER dem Fenster. Das Fenster schneidet ab (ClipsDescendants),
+--- darum liegt die Deko in einem Geschwister-Rahmen mit gleicher Grösse, gleicher Grössen-Grenze und gleichem Pop.
+local DecorTheme = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Theme") :: ModuleScript) :: any
+local function addWindowDecor(dim: GuiObject, frame: Frame, pop: UIScale, maxW: number, maxH: number)
+	local d = DecorTheme.decor
+	if not d or not d.enabled then
+		return
+	end
+	local box: Frame = Kit.new("Frame", {
+		Name = "WindowDecor",
+		AnchorPoint = frame.AnchorPoint,
+		Position = frame.Position,
+		Size = frame.Size,
+		ZIndex = 0,
+		Active = false,
+	}, dim)
+	Kit.new("UISizeConstraint", { MaxSize = Vector2.new(maxW, maxH) }, box)
+	local scale: UIScale = Kit.new("UIScale", { Scale = pop.Scale }, box)
+	pop:GetPropertyChangedSignal("Scale"):Connect(function()
+		scale.Scale = pop.Scale
+	end)
+	frame:GetPropertyChangedSignal("Size"):Connect(function()
+		box.Size = frame.Size
+	end)
+	local k = d.corner
+	local images = {}
+	for _, spot in {
+		{ "DecorTL", d.topLeft, Vector2.new(k, k), UDim2.fromScale(0, 0) },
+		{ "DecorTR", d.topRight, Vector2.new(1 - k, k), UDim2.fromScale(1, 0) },
+		{ "DecorBL", d.bottomLeft, Vector2.new(k, 1 - k), UDim2.fromScale(0, 1) },
+		{ "DecorBR", d.bottomRight, Vector2.new(1 - k, 1 - k), UDim2.fromScale(1, 1) },
+	} do
+		table.insert(images, Kit.new("ImageLabel", {
+			Name = spot[1],
+			Image = spot[2],
+			ImageTransparency = d.transparency,
+			BackgroundTransparency = 1,
+			AnchorPoint = spot[3],
+			Position = spot[4],
+			ZIndex = 0,
+		}, box))
+	end
+	-- Grösse wie im neuen Kit: kürzere Seite * scale, begrenzt (in Fenster-Pixeln, ohne Pop)
+	local function resize()
+		local abs = box.AbsoluteSize / math.max(scale.Scale, 0.01)
+		local s = math.clamp(math.min(abs.X, abs.Y) * d.scale, d.minSize, d.maxSize)
+		for _, img in images do
+			img.Size = UDim2.fromOffset(s, s)
+		end
+	end
+	box:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+	resize()
+end
+
 function Kit.window(opts: { [string]: any }): WindowHandle
 	local layer = Kit.getLayer(opts.layer or "windows")
 	local maxW: number = opts.width or Theme.sizes.windowMaxWidth
@@ -2004,6 +2215,7 @@ function Kit.window(opts: { [string]: any }): WindowHandle
 	}, dim)
 	Kit.new("UISizeConstraint", { MaxSize = Vector2.new(maxW, maxH) }, frame)
 	local pop: UIScale = Kit.new("UIScale", { Scale = 1 }, frame)
+	addWindowDecor(dim, frame, pop, maxW, maxH)
 
 	-- Titel-Band: oben runde Ecken (wie das Fenster), unten gerade (Füllstück), darunter eine dunkle Linie.
 	local bandColor: Color3 = opts.color or Theme.colors.header

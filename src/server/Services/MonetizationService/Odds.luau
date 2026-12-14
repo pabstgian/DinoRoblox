@@ -152,10 +152,11 @@ end
 --- Eier statt Packs 09.12.2026: nur Eier gegen Fossilien (Fossil-Eier, Spezial-Eier; Robux-Angebote mit Effekt
 --- "packs" und der Saison-Pass geben Fossilien bzw. Eier; Münzen-Eier kosten nur erspielte Münzen). Jedes Ei hat
 --- einen festen Pool, die Chancen gelten pro Ei.
-local function packList(currentLuck: number, traitBonuses: any?): { any }
+local function packList(currentLuck: number, traitBonuses: any?, onlyIds: { string }?): { any }
 	local result = {}
 	for _, pack in Packs.list() do
-		if pack.currency == "Fossils" and Packs.isValid(pack) then
+		local wanted = if onlyIds then table.find(onlyIds, pack.id) ~= nil else pack.currency == "Fossils"
+		if wanted and Packs.isValid(pack) then
 			table.insert(result, {
 				id = pack.id,
 				displayName = pack.displayName,
@@ -257,6 +258,12 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 	elseif effect == "packs" then
 		result.note = `Mit {Economy.currency.displayName} kaufst du Fossil-Eier und Spezial-Eier (je 1 Dino). Das sind die Chancen pro Ei mit deinem Glück jetzt (nur freigeschaltete Eier sind kaufbar):`
 		result.packs = packList(currentLuck, traitBonuses)
+	elseif effect == "robuxEggs" then
+		-- Store 10.12.2026: Robux-Eier und Packs mit Eiern (Fossil-Ei 6 bzw. Spezial-Ei 7 des höchsten Zeitalters)
+		result.note = "Du bekommst Eier deines höchsten offenen Zeitalters (je Ei 1 Dino, sie öffnen sich nach dem Kauf von selbst). Chancen pro Ei mit deinem Glück jetzt:"
+		local ids = (info :: any).eggIds
+		result.packs = packList(currentLuck, traitBonuses, if type(ids) == "table" and #ids > 0 then ids else nil)
+		result.withPurchase = { luck = currentLuck, rarities = result.current }
 	elseif effect == "playtime" then
 		-- Welle E 08.12.2026: keine Dino-Belohnungen mehr; Zufall nur im Gamepass der Sitzung
 		result.note = "Spielzeit-Belohnungen ×2: Münzen, Fossilien und Trank-/Boost-Zeit zählen doppelt. Der Gamepass nach 60 Min. ist zufällig (alle Pässe aus der Liste, die du noch nicht hast, gleich wahrscheinlich):"

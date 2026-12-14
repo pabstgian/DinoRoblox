@@ -3,7 +3,12 @@
 	ParkService – Dino-Park / Museum (Agent 22).
 
 	Jeder Spieler im Server bekommt beim Beitritt eine eigene Parzelle (Config/Park.luau) und stellt
-	dort bis zu 60 seiner Dinos aus. Andere Spieler können den Park besuchen.
+	dort bis zu Config.Park.slotCount (10) seiner Dinos aus. Andere Spieler können den Park besuchen.
+
+	Neubau 13.12.2026 (Wunsch des Nutzers): grosses Natur-Gehege mit Elektrozaun; man kommt vor dem Tor an
+	(Ankunftskreis), wählt am Terminal die ausgestellten Dinos (SetDisplay, ganze Liste) und die Dinos laufen frei
+	im Park herum (Client: ParkController/Scenery + Wander). Plätze über slotCount (früher bis "p60") werden beim
+	Öffnen geräumt, die Dinos sind dann wieder frei.
 
 	Aufteilung:
 	- SERVER: hält die Wahrheit (Spielstand `profile.park.placements`), baut nur die leichte Hülle der
@@ -13,7 +18,7 @@
 	  Grund und Zahlen: docs/systeme/Park.md.
 
 	Remotes (System "Park"), Details in docs/systeme/Park.md:
-	  Client -> Server: Place(uid, slotKey), Remove(slotKey), Visit(userId), Return()
+	  Client -> Server: Place(uid, slotKey), Remove(slotKey), SetDisplay({ uid }), Visit(userId), Return()
 	  Client -> Server (RemoteFunction): GetState(), GetParkList()
 	  Server -> Client: PlotOpened, PlotClosed, SlotChanged, MyState, Location, Result
 
@@ -24,6 +29,7 @@
 	  ParkService.getPlacedCount(player): number
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -31,8 +37,9 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Data = require(ServerScriptService.Server.Data)
 local Net = require(ReplicatedStorage.Shared.Net)
 local ParkConfig = require(ReplicatedStorage.Shared.Config.Park)
-local PlotBuilder = require(script.PlotBuilder)
+local PlotBuilder = require(script.PlotBuilder) -- baut auch das Gelände (script.Land)
 local Teleport = require(script.Teleport)
+local Tycoon = require(script.Tycoon) -- Park zum Ausbauen (14.12.2026): Kauf-Felder, Stufen, Kapazität
 
 ---------------------------------------------------------------------------
 -- Typen und Zustand
@@ -107,6 +114,8 @@ local ERROR_TEXT: { [string]: string } = {
 	noPlot = "Du hast gerade keinen Park.",
 	slotTaken = "Dieser Platz ist schon belegt.",
 	empty = "Auf diesem Platz steht kein Dino.",
+	tooMany = "So viele Dinos passen nicht in deinen Park.",
+	duplicate = "Ein Dino kann nur einmal ausgestellt werden.",
 }
 
 local function errorText(code: string?): string
@@ -179,8 +188,13 @@ local function buildSnapshot(player: Player): Snapshot?
 	for slotKey, placement in profile.park.placements do
 		local slotIndex = ParkConfig.slotIndex(slotKey)
 		local dino = profile.dinos[placement.uid]
+		if slotIndex ~= nil and slotIndex > Tycoon.capacity(player) then
+			-- 14.12.2026: Platz über der Dino-Zahl des Parks (Park zum Ausbauen): räumen, der Dino ist frei
+			slotIndex = nil
+		end
 		if slotIndex == nil then
-			-- Platz ausserhalb des Parks (z. B. Konfiguration verkleinert): nicht anzeigen, Daten nicht anfassen
+			-- 13.12.2026: Platz ausserhalb des Parks (früher bis "p60", jetzt slotCount): räumen, der Dino ist frei
+			table.insert(snap.broken, slotKey)
 			continue
 		end
 		if dino == nil then
@@ -240,7 +254,7 @@ local function syncPlot(plot: Plot)
 
 	if not mapsEqual(plot.uids, snap.uids) then
 		plot.uids = snap.uids
-		R.MyState:FireClient(plot.player, plot.index, plot.uids, ParkConfig.slotCount)
+		R.MyState:FireClient(plot.player, plot.index, plot.uids, Tycoon.capacity(plot.player))
 	end
 	if #snap.broken > 0 then
 		healBroken(plot.player, snap.broken)
@@ -310,7 +324,13 @@ local function openPlot(plot: Plot)
 	plot.score = snap.score
 	plot.count = snap.count
 	R.PlotOpened:FireAllClients(plot.index, plot.userId, plot.name, plot.rev, plot.slots)
-	R.MyState:FireClient(plot.player, plot.index, plot.uids, ParkConfig.slotCount)
+	R.MyState:FireClient(plot.player, plot.index, plot.uids, Tycoon.capacity(plot.player))
+	if plot.model then
+		local okT, errT = pcall(Tycoon.open, plot.player, plot.model, plot.index)
+		if not okT then
+			warn(`[ParkService] Ausbau Parzelle {plot.index}: {errT}`)
+		end
+	end
 	if #snap.broken > 0 then
 		healBroken(plot.player, snap.broken)
 	end
@@ -329,6 +349,7 @@ local function releasePlot(player: Player)
 	end
 	plotOf[player] = nil
 	plots[plot.index] = nil
+	Tycoon.close(player)
 	if plot.opened then
 		R.PlotClosed:FireAllClients(plot.index)
 	end
@@ -442,6 +463,7 @@ local function visit(player: Player, targetUserId: any)
 	end
 	R.Location:FireClient(player, "Park", plot.userId, plot.name, plot.index)
 	notify(player, "Visit", true, string.format(ParkConfig.text.signTitle, plot.name))
+	-- 13.12.2026: Ankunft vor dem Tor; nur informativ (Terminal und Rückkehr-Portal stehen am Vorplatz)
 end
 
 local function onCharacterAdded(player: Player)
@@ -531,6 +553,100 @@ local function handleRemove(player: Player, slotKey: any)
 	notify(player, "Remove", true, "Der Dino ist wieder im Inventar.", key)
 end
 
+--[[
+	13.12.2026: Ganze Auswahl am Terminal auf einmal setzen (Reihenfolge = Platz 1, 2, ...). Prüft alles vorher:
+	Liste, Länge <= slotCount, keine doppelten, alle Dinos gehören dem Spieler und stecken in keinem Handel.
+]]
+local function handleSetDisplay(player: Player, list: any)
+	if type(list) ~= "table" or #list > 64 then
+		notify(player, "SetDisplay", false, errorText("invalidArgument"))
+		return
+	end
+	local count = 0
+	for _ in list do
+		count += 1
+	end
+	if count ~= #list then
+		notify(player, "SetDisplay", false, errorText("invalidArgument"))
+		return
+	end
+	if #list > Tycoon.capacity(player) then
+		notify(player, "SetDisplay", false, errorText("tooMany"))
+		return
+	end
+	local plot = plotOf[player]
+	if not plot or not plot.opened then
+		notify(player, "SetDisplay", false, errorText("noPlot"))
+		return
+	end
+	local profile = Data.getProfile(player)
+	if not profile then
+		notify(player, "SetDisplay", false, errorText("notLoaded"))
+		return
+	end
+	local seen: { [string]: boolean } = {}
+	for _, uid in list do
+		if type(uid) ~= "string" or #uid < 1 or #uid > 64 then
+			notify(player, "SetDisplay", false, errorText("invalidArgument"))
+			return
+		end
+		if seen[uid] then
+			notify(player, "SetDisplay", false, errorText("duplicate"))
+			return
+		end
+		seen[uid] = true
+		local dino = profile.dinos[uid]
+		if dino == nil then
+			notify(player, "SetDisplay", false, errorText("notOwned"))
+			return
+		end
+		if dino.tradeId ~= nil then
+			notify(player, "SetDisplay", false, errorText("inTrade"))
+			return
+		end
+	end
+	-- Schon genau so? Dann nichts schreiben.
+	local same = true
+	local placed = 0
+	for _ in profile.park.placements do
+		placed += 1
+	end
+	if placed ~= #list then
+		same = false
+	else
+		for i, uid in list do
+			local current = profile.park.placements[ParkConfig.slotKey(i)]
+			if not current or current.uid ~= uid then
+				same = false
+				break
+			end
+		end
+	end
+	if same then
+		notify(player, "SetDisplay", true, "")
+		return
+	end
+	local okClear, clearCode = Data.clearPark(player)
+	if not okClear then
+		notify(player, "SetDisplay", false, errorText(clearCode))
+		return
+	end
+	for i, uid in list do
+		local ok, code = Data.setParkPlacement(player, ParkConfig.slotKey(i), { uid = uid })
+		if not ok then
+			scheduleSync(player)
+			notify(player, "SetDisplay", false, errorText(code))
+			return
+		end
+	end
+	scheduleSync(player)
+	local text = if #list == 0
+		then "Dein Park ist jetzt leer."
+		elseif #list == 1 then "1 Dino läuft jetzt in deinem Park."
+		else `{#list} Dinos laufen jetzt in deinem Park.`
+	notify(player, "SetDisplay", true, text)
+end
+
 ---------------------------------------------------------------------------
 -- Abfragen
 ---------------------------------------------------------------------------
@@ -554,7 +670,7 @@ local function buildState(player: Player): any
 	local mine = plotOf[player]
 	return {
 		plots = list,
-		slotCount = ParkConfig.slotCount,
+		slotCount = Tycoon.capacity(player),
 		myPlotIndex = if mine then mine.index else nil,
 		myPlacements = if mine then mine.uids else {},
 	}
@@ -643,6 +759,7 @@ function ParkService:Init()
 	R.Result = Net.event("Park", "Result")
 	R.Place = Net.event("Park", "Place")
 	R.Remove = Net.event("Park", "Remove")
+	R.SetDisplay = Net.event("Park", "SetDisplay")
 	R.Visit = Net.event("Park", "Visit")
 	R.Return = Net.event("Park", "Return")
 	R.GetState = Net.func("Park", "GetState")
@@ -650,6 +767,13 @@ function ParkService:Init()
 end
 
 function ParkService:Start()
+	-- Ausbau gekauft: neue Dino-Zahl an den Besitzer
+	Tycoon.setChangedCallback(function(player: Player)
+		local plot = plotOf[player]
+		if plot and plot.opened then
+			R.MyState:FireClient(player, plot.index, plot.uids, Tycoon.capacity(player))
+		end
+	end)
 	if ParkConfig.slotCount > (Data.Config :: any).MaxParkPlacements then
 		warn("[ParkService] Config.Park.slotCount ist grösser als Data.Config.MaxParkPlacements – Plätze darüber lassen sich nicht speichern.")
 	end
@@ -665,6 +789,11 @@ function ParkService:Start()
 			handleRemove(player, slotKey)
 		end
 	end)
+	R.SetDisplay.OnServerEvent:Connect(function(player: Player, list: any)
+		if Net.rateLimit(player, "ParkEdit", limits.edit) then
+			handleSetDisplay(player, list)
+		end
+	end)
 	R.Visit.OnServerEvent:Connect(function(player: Player, targetUserId: any)
 		if Net.rateLimit(player, "ParkTravel", limits.visit) then
 			visit(player, targetUserId)
@@ -674,6 +803,37 @@ function ParkService:Start()
 		if Net.rateLimit(player, "ParkTravel", limits.visit) then
 			returnToLobby(player, false, nil)
 		end
+	end)
+
+	-- 14.12.2026 (Wunsch des Nutzers): Durchspringen des Park-Portals in der Lobby reist auf den Ankunftskreis des
+	-- eigenen Parks. Teil "ParkTravelTrigger" (MapService LobbyDetail/Portals.parkPortal, Tag ParkTravelTrigger).
+	-- Nur aus der Lobby (location nil); Sperrzeit gegen mehrfaches Auslösen durch mehrere Körperteile.
+	local TRIGGER_COOLDOWN = 3
+	local triggerUntil: { [Player]: number } = {}
+	local function hookTrigger(trigger: Instance)
+		if not trigger:IsA("BasePart") then
+			return
+		end
+		trigger.Touched:Connect(function(hit: BasePart)
+			local character = hit:FindFirstAncestorOfClass("Model")
+			local player = if character then Players:GetPlayerFromCharacter(character) else nil
+			if player == nil or location[player] ~= nil then
+				return
+			end
+			local now = os.clock()
+			if (triggerUntil[player] or 0) > now then
+				return
+			end
+			triggerUntil[player] = now + TRIGGER_COOLDOWN
+			task.spawn(visit, player, player.UserId)
+		end)
+	end
+	for _, trigger in CollectionService:GetTagged("ParkTravelTrigger") do
+		hookTrigger(trigger)
+	end
+	CollectionService:GetInstanceAddedSignal("ParkTravelTrigger"):Connect(hookTrigger)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		triggerUntil[player] = nil
 	end)
 	R.GetState.OnServerInvoke = function(player: Player): any
 		if not Net.rateLimit(player, "ParkState", limits.state) then

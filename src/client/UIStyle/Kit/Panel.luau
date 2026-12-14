@@ -29,9 +29,42 @@ local Panel = {}
 -- Noppen-Muster
 ---------------------------------------------------------------------------
 
+--- Blätter- und Wurzel-Ecken (Theme.decor) hinter einer Tafel `holder` der Grösse `size`. Legt die vier Bilder einmal
+--- an und passt bei jedem Aufruf Grösse an. ZIndex 1 = hinter der Tafel (Geschwister mit ZIndex >= 2).
+function Panel.decor(holder: GuiObject, size: Vector2)
+	local d = Theme.decor
+	if not d or not d.enabled then
+		return
+	end
+	local s = math.clamp(math.min(size.X, size.Y) * d.scale, d.minSize, d.maxSize)
+	local k = d.corner
+	local spots = {
+		{ "DecorTL", d.topLeft, Vector2.new(k, k), UDim2.fromScale(0, 0) },
+		{ "DecorTR", d.topRight, Vector2.new(1 - k, k), UDim2.fromScale(1, 0) },
+		{ "DecorBL", d.bottomLeft, Vector2.new(k, 1 - k), UDim2.fromScale(0, 1) },
+		{ "DecorBR", d.bottomRight, Vector2.new(1 - k, 1 - k), UDim2.fromScale(1, 1) },
+	}
+	for _, spot in spots do
+		local name, image, anchor, pos = spot[1], spot[2], spot[3], spot[4]
+		local img = holder:FindFirstChild(name) :: ImageLabel?
+		if not img then
+			img = Base.new("ImageLabel", {
+				Name = name,
+				Image = image,
+				ImageTransparency = d.transparency,
+				AnchorPoint = anchor,
+				Position = pos,
+				ZIndex = 1,
+				Active = false,
+			}, holder)
+		end
+		(img :: ImageLabel).Size = UDim2.fromOffset(s, s)
+	end
+end
+
 --- Füllt `parent` (Grösse w × h) mit dem Noppen-Muster. Hochgeladene Kachel (Theme.studs.image) oder Ersatz
 --- aus runden Frames (höchstens Theme.studs.fallbackMax). Rückgabe: Container.
-function Panel.studs(parent: GuiObject, w: number, h: number, transparency: number?, zIndex: number?): Frame
+function Panel.studs(parent: GuiObject, w: number, h: number, transparency: number?, zIndex: number?, radius: number?): Frame
 	local s = Theme.studs
 	local old = parent:FindFirstChild("Studs")
 	if old then
@@ -42,6 +75,9 @@ function Panel.studs(parent: GuiObject, w: number, h: number, transparency: numb
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = zIndex or 1,
 	}, parent)
+	if not s.enabled then
+		return container
+	end
 	local t = transparency or s.transparency
 	if s.image ~= "" then
 		Base.new("ImageLabel", {
@@ -52,6 +88,7 @@ function Panel.studs(parent: GuiObject, w: number, h: number, transparency: numb
 			ScaleType = Enum.ScaleType.Tile,
 			TileSize = UDim2.fromOffset(s.tile, s.tile),
 			ZIndex = zIndex or 1,
+			corner = radius or Theme.corner.panel,
 		}, container)
 		return container
 	end
@@ -102,6 +139,7 @@ export type PanelHandle = {
 	setInfo: (text: string) -> (),
 	open: () -> (),
 	close: () -> (),
+	hide: () -> (),
 	isOpen: () -> boolean,
 	onResize: (fn: (Vector2) -> ()) -> (),
 	destroy: () -> (),
@@ -258,6 +296,7 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 		squareGradient.Color = ColorSequence.new(family.top:Lerp(family.bottom, fromT), family.bottom)
 		Panel.studs(header, size.X, headerH, Theme.studs.headerTransparency, 4)
 		Panel.studs(shell, size.X, size.Y, Theme.studs.transparency, 2)
+		Panel.decor(holder, size)
 		-- Icon (schräg, ragt links oben hinaus)
 		if icon then
 			icon:Destroy()
@@ -363,6 +402,22 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 			Fx.close(holder, dim)
 			if opts.onClose then
 				task.spawn(opts.onClose)
+			end
+		end,
+		--- Sofort ausblenden, ohne onClose und ohne Abklingen. Gibt den Blur-Zähler frei (Fx.release).
+		hide = function()
+			if not isOpen then
+				holder.Visible = false
+				if dim then
+					dim.Visible = false
+				end
+				return
+			end
+			isOpen = false
+			Fx.release()
+			holder.Visible = false
+			if dim then
+				dim.Visible = false
 			end
 		end,
 		isOpen = function()

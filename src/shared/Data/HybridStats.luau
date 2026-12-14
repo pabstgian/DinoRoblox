@@ -26,6 +26,10 @@
 --   die Werte davor. Zeitalter-Tags = Zeitalter beider Eltern; nach den Umzügen (Eggs.movedDinos) angepasst bei
 --   Dilophoraptor, Ichthyoraptor (Jura → Trias), Yutyraptor, Troodactyl (Kreide → Eiszeit) und Shonichthys (nur Trias).
 --   Ergebnis (audit.py Abschnitt 4): jeder Hybrid ×1,57–1,84 seines stärkeren Elternteils, Median ×1,71.
+-- Hybride 51-100 (14.12.2026): Eltern aus den 77 Dinos, die vorher nie Elternteil waren. Werte nach denselben Regeln:
+--   Eltern auf die Hybrid-Seltenheit umgerechnet und gemittelt, dann HP × k und Angriff/Verteidigung × √k × 1,08 so,
+--   dass der Kampfwert ×1,59–1,81 des stärkeren Elternteils ist (Ziel je Hybrid 1,60–1,80); special.power und
+--   Effekt-Parameter nach Seltenheit wie oben. Ergebnis für alle 100: ×1,57–1,84, Median ×1,70 (audit.py).
 
 local Types = require(script.Parent.Types)
 
@@ -1352,6 +1356,1306 @@ local HybridStats: { [string]: Types.HybridStat } = {
 		fact = "Fantasie-Hybrid aus Brachiosaurus und Tyrannosaurus rex, steht für: riesige HP und starker Biss. Solche Mischwesen gab es in Wirklichkeit nie.",
 		diet = "Allesfresser",
 		tags = { "Land", "Jura", "Kreide", "Riese" },
+	},
+	-- 51. Megalosaurus + Suchomimus: robuster Allrounder
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,76 gegen den stärkeren Elternteil.
+	Megalosuchus = {
+		rarity = "Epic",
+		hp = 2190,
+		attack = 151,
+		defense = 143,
+		speed = 110,
+		special = {
+			id = "Flussjagd",
+			name = "Flussjagd",
+			description = "Schnappt mit der Krokodilschnauze dreimal aus dem Wasser zu.",
+			power = 3.2,
+			type = "MultiHit",
+			params = { hits = 3 },
+		},
+		passive = {
+			id = "StatBonus",
+			type = "StatBonus",
+			description = "Robuster Allrounder: HP, Angriff und Verteidigung +10 %.",
+			params = { stats = { hp = 0.1, attack = 0.1, defense = 0.1 } },
+		},
+		fact = "Fantasie-Hybrid aus Megalosaurus und Suchomimus, steht für: robuster Allrounder. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Wasser", "Jura", "Kreide", "Fleischfresser", "Riese" },
+	},
+	-- 52. Daspletosaurus + Gorgosaurus: Chance auf Doppelbiss
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,6 gegen den stärkeren Elternteil.
+	Daspletogorgo = {
+		rarity = "Legendary",
+		hp = 2600,
+		attack = 187,
+		defense = 151,
+		speed = 116,
+		special = {
+			id = "Tyrannenstoss",
+			name = "Tyrannenstoss",
+			description = "Zwei Tyrannenkiefer schlagen mit voller Wucht zu.",
+			power = 3.5,
+			type = "Strike",
+			params = {},
+		},
+		passive = {
+			id = "MultiHit",
+			type = "MultiHit",
+			description = "35 % Chance auf Doppelbiss: zwei Treffer mit je 75 % Schaden.",
+			params = { scope = "normal", hits = 2, multEach = 0.75, chance = 0.35 },
+		},
+		fact = "Fantasie-Hybrid aus Daspletosaurus und Gorgosaurus, steht für: Chance auf Doppelbiss. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Kreide", "Fleischfresser", "Riese" },
+	},
+	-- 53. Sinraptor + Monolophosaurus: senkt das gegnerische Tempo
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,77 gegen den stärkeren Elternteil.
+	Sinolophus = {
+		rarity = "Epic",
+		hp = 2450,
+		attack = 163,
+		defense = 146,
+		speed = 124,
+		special = {
+			id = "Kammramme",
+			name = "Kammramme",
+			description = "Ein Stoss mit dem Knochenkamm, der Gegner wird langsamer.",
+			power = 2.8,
+			type = "Slow",
+			params = { pct = 0.325, duration = 4 },
+		},
+		passive = {
+			id = "Slow",
+			type = "Slow",
+			description = "Solange er auf dem Feld steht, ist das Tempo des Gegners um 12 % gesenkt.",
+			params = { trigger = "aura", pct = 0.12 },
+		},
+		fact = "Fantasie-Hybrid aus Sinraptor und Monolophosaurus, steht für: senkt das gegnerische Tempo. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Jura", "Fleischfresser" },
+	},
+	-- 54. Albertosaurus + Utahraptor: Bonus für jeden Fleischfresser im Team
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,74 gegen den stärkeren Elternteil.
+	Albertoraptor = {
+		rarity = "Legendary",
+		hp = 2890,
+		attack = 180,
+		defense = 155,
+		speed = 118,
+		special = {
+			id = "Sichelhetze",
+			name = "Sichelhetze",
+			description = "Jagt den Gegner und reisst mit der Sichelkralle tiefe Wunden.",
+			power = 3.2,
+			type = "Bleed",
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 6 },
+		},
+		passive = {
+			id = "TeamSynergy",
+			type = "TeamSynergy",
+			description = "Für jeden anderen Fleischfresser im Team: Angriff +6 % und Tempo +6 %.",
+			params = { requireTags = { "Fleischfresser" }, perMember = { attack = 0.06, speed = 0.06 }, maxMembers = 2 },
+		},
+		fact = "Fantasie-Hybrid aus Albertosaurus und Utahraptor, steht für: Bonus für jeden Fleischfresser im Team. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Kreide", "Fleischfresser", "Riese" },
+	},
+	-- 55. Corythosaurus + Parasaurolophus: Team-Angriff und -Verteidigung
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Selten umgerechnet, HP/A/V auf Faktor ×1,68 gegen den stärkeren Elternteil.
+	Coryparasaur = {
+		rarity = "Rare",
+		hp = 2220,
+		attack = 144,
+		defense = 146,
+		speed = 104,
+		special = {
+			id = "Chorgesang",
+			name = "Chorgesang",
+			description = "Ruft durch beide Hohlkämme und greift kurz deutlich stärker an.",
+			power = 2.4,
+			type = "Buff",
+			params = { stat = "attack", pct = 0.26, duration = 6 },
+		},
+		passive = {
+			id = "TeamBuff",
+			type = "TeamBuff",
+			description = "Sein Ruf beim Betreten des Feldes: Angriff und Verteidigung des ganzen Teams +8 %.",
+			params = { stats = { attack = 0.08, defense = 0.08 } },
+		},
+		fact = "Fantasie-Hybrid aus Corythosaurus und Parasaurolophus, steht für: Team-Angriff und -Verteidigung. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Kreide" },
+	},
+	-- 56. Supersaurus + Camarasaurus: regeneriert HP im Kampf
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,68 gegen den stärkeren Elternteil.
+	Supercamarus = {
+		rarity = "Legendary",
+		hp = 3610,
+		attack = 166,
+		defense = 176,
+		speed = 93,
+		special = {
+			id = "Riesenruhe",
+			name = "Riesenruhe",
+			description = "Stampft auf, sammelt Kraft und heilt sich dabei.",
+			power = 2.9,
+			type = "Heal",
+			params = { pctMaxHp = 0.16 },
+		},
+		passive = {
+			id = "Regen",
+			type = "Regen",
+			description = "Heilt alle 3 Sekunden 2 % seiner max. HP.",
+			params = { pctMaxHpPerTick = 0.02, interval = 3 },
+		},
+		fact = "Fantasie-Hybrid aus Supersaurus und Camarasaurus, steht für: regeneriert HP im Kampf. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Jura", "Riese" },
+	},
+	-- 57. Maiasaura + Edmontosaurus: heilt das Team bei einem K.O.
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Selten umgerechnet, HP/A/V auf Faktor ×1,73 gegen den stärkeren Elternteil.
+	Maiamontus = {
+		rarity = "Rare",
+		hp = 2640,
+		attack = 128,
+		defense = 165,
+		speed = 90,
+		special = {
+			id = "Nestwache",
+			name = "Nestwache",
+			description = "Stellt sich schützend vor das Nest und nimmt kurz weniger Schaden.",
+			power = 2.4,
+			type = "Shield",
+			params = { pct = 0.41, duration = 3 },
+		},
+		passive = {
+			id = "OnKOHeal",
+			type = "OnKOHeal",
+			description = "Schlägt er einen Gegner K.O., heilen er und sein ganzes Team 20 % ihrer max. HP.",
+			params = { trigger = "enemyKO", pctMaxHp = 0.2 },
+		},
+		fact = "Fantasie-Hybrid aus Maiasaura und Edmontosaurus, steht für: heilt das Team bei einem K.O.. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Kreide", "Eiszeit", "Riese" },
+	},
+	-- 58. Huayangosaurus + Kentrosaurus: Rückschaden
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Selten umgerechnet, HP/A/V auf Faktor ×1,69 gegen den stärkeren Elternteil.
+	Huayangokentrus = {
+		rarity = "Rare",
+		hp = 1980,
+		attack = 158,
+		defense = 139,
+		speed = 102,
+		special = {
+			id = "Stachelreihe",
+			name = "Stachelreihe",
+			description = "Ein Schwung mit Stachelschwanz und Schulterdornen, der Gegner blutet.",
+			power = 2.6,
+			type = "Bleed",
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 5 },
+		},
+		passive = {
+			id = "Reflect",
+			type = "Reflect",
+			description = "Wirft 15 % des erlittenen Schadens auf den Angreifer zurück.",
+			params = { trigger = "any", pct = 0.15 },
+		},
+		fact = "Fantasie-Hybrid aus Huayangosaurus und Kentrosaurus, steht für: Rückschaden. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Jura" },
+	},
+	-- 59. Mussaurus + Melanorosaurus: HP steigt alle 10 Sekunden
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Gewöhnlich umgerechnet, HP/A/V auf Faktor ×1,77 gegen den stärkeren Elternteil.
+	Mussanorus = {
+		rarity = "Common",
+		hp = 1870,
+		attack = 114,
+		defense = 121,
+		speed = 90,
+		special = {
+			id = "Herdenschild",
+			name = "Herdenschild",
+			description = "Drängt sich an die Herde und nimmt kurz weniger Schaden.",
+			power = 1.8,
+			type = "Shield",
+			params = { pct = 0.35, duration = 3 },
+		},
+		passive = {
+			id = "Regen",
+			type = "Regen",
+			description = "Alle 10 Sekunden heilt er 5 % seiner max. HP.",
+			params = { pctMaxHpPerTick = 0.05, interval = 10 },
+		},
+		fact = "Fantasie-Hybrid aus Mussaurus und Melanorosaurus, steht für: HP steigt alle 10 Sekunden. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Trias" },
+	},
+	-- 60. Rhamphorhynchus + Utahraptor: hohe Ausweichchance
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,75 gegen den stärkeren Elternteil.
+	Rhamphoraptor = {
+		rarity = "Legendary",
+		hp = 2830,
+		attack = 179,
+		defense = 154,
+		speed = 118,
+		special = {
+			id = "Gleitkrallen",
+			name = "Gleitkrallen",
+			description = "Gleitet heran und schlägt dreimal mit Krallen und Schnabel zu.",
+			power = 3.5,
+			type = "MultiHit",
+			params = { hits = 3 },
+		},
+		passive = {
+			id = "Dodge",
+			type = "Dodge",
+			description = "Gleitet und weicht 25 % aller normalen Angriffe aus.",
+			params = { chance = 0.25 },
+		},
+		fact = "Fantasie-Hybrid aus Rhamphorhynchus und Utahraptor, steht für: hohe Ausweichchance. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Luft", "Jura", "Kreide", "Fleischfresser" },
+	},
+	-- 61. Basilosaurus + Megalodon: Meeres-Titan, heilt sich in Wasser-Arenen
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Secret umgerechnet, HP/A/V auf Faktor ×1,77 gegen den stärkeren Elternteil.
+	Basilodon = {
+		rarity = "Secret",
+		hp = 3610,
+		attack = 230,
+		defense = 183,
+		speed = 124,
+		special = {
+			id = "Abgrundrachen",
+			name = "Abgrundrachen",
+			description = "Schiesst aus der Tiefe und schnappt mit Haizähnen und Walkiefer zu.",
+			power = 4.3,
+			type = "Strike",
+			params = {},
+		},
+		passive = {
+			id = "Regen",
+			type = "Regen",
+			description = "In Wasser-Arenen heilt er jede Sekunde 2 % seiner max. HP.",
+			params = { arenas = { "Wasser" }, pctMaxHpPerTick = 0.02, interval = 1 },
+		},
+		fact = "Fantasie-Hybrid aus Basilosaurus und Megalodon, steht für: Meeres-Titan, heilt sich in Wasser-Arenen. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Wasser", "Eiszeit", "Fleischfresser", "Riese" },
+	},
+	-- 62. Brontosaurus + Mammoth: Stosszahn-Riese mit riesigen HP
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Mythisch umgerechnet, HP/A/V auf Faktor ×1,78 gegen den stärkeren Elternteil.
+	Brontomammoth = {
+		rarity = "Mythic",
+		hp = 4110,
+		attack = 169,
+		defense = 192,
+		speed = 95,
+		special = {
+			id = "StosszahnBeben",
+			name = "Stosszahn-Beben",
+			description = "Stampft mit Riesenbeinen und schlägt mit den Stosszähnen zu, der Gegner ist kurz betäubt.",
+			power = 3.4,
+			type = "Stun",
+			params = { duration = 1.5 },
+		},
+		passive = {
+			id = "StatBonus",
+			type = "StatBonus",
+			description = "Riesige HP: +20 %.",
+			params = { stats = { hp = 0.2 } },
+		},
+		fact = "Fantasie-Hybrid aus Brontosaurus und Mammoth, steht für: Stosszahn-Riese mit riesigen HP. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Jura", "Eiszeit", "Riese" },
+	},
+	-- 63. Carcharodontosaurus + Sabertooth: Säbelbiss, mehr Schaden bei normalen Angriffen
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Mythisch umgerechnet, HP/A/V auf Faktor ×1,68 gegen den stärkeren Elternteil.
+	Carcharosaber = {
+		rarity = "Mythic",
+		hp = 3120,
+		attack = 217,
+		defense = 179,
+		speed = 104,
+		special = {
+			id = "Saebelhauer",
+			name = "Säbelhauer",
+			description = "Die Säbelzähne dringen tief durch jede Abwehr.",
+			power = 3.6,
+			type = "ArmorPierce",
+			params = { pct = 0.6 },
+		},
+		passive = {
+			id = "DamageBonus",
+			type = "DamageBonus",
+			description = "Säbelbiss: normale Angriffe machen 25 % mehr Schaden.",
+			params = { scope = "normal", pct = 0.25 },
+		},
+		fact = "Fantasie-Hybrid aus Carcharodontosaurus und Sabertooth, steht für: Säbelbiss, mehr Schaden bei normalen Angriffen. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Kreide", "Eiszeit", "Fleischfresser", "Riese" },
+	},
+	-- 64. Allosaurus + Direwolf: Rudeljäger, greift immer zuerst an
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Mythisch umgerechnet, HP/A/V auf Faktor ×1,66 gegen den stärkeren Elternteil.
+	Allowolf = {
+		rarity = "Mythic",
+		hp = 3440,
+		attack = 183,
+		defense = 175,
+		speed = 128,
+		special = {
+			id = "Rudelhatz",
+			name = "Rudelhatz",
+			description = "Hetzt wie ein Wolfsrudel heran und beisst dreimal zu.",
+			power = 3.9,
+			type = "MultiHit",
+			params = { hits = 3 },
+		},
+		passive = {
+			id = "FirstHitBonus",
+			type = "FirstHitBonus",
+			description = "Greift nach dem Betreten des Feldes immer zuerst an, der erste Treffer macht 25 % mehr Schaden.",
+			params = { mult = 1.25, alwaysFirst = true },
+		},
+		fact = "Fantasie-Hybrid aus Allosaurus und Direwolf, steht für: Rudeljäger, greift immer zuerst an. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Jura", "Eiszeit", "Fleischfresser", "Riese" },
+	},
+	-- 65. Elasmosaurus + Titanoboa: Würgegriff aus dem Wasser, verlangsamt
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Mythisch umgerechnet, HP/A/V auf Faktor ×1,75 gegen den stärkeren Elternteil.
+	Elasmoboa = {
+		rarity = "Mythic",
+		hp = 3430,
+		attack = 196,
+		defense = 188,
+		speed = 113,
+		special = {
+			id = "Wuergewelle",
+			name = "Würgewelle",
+			description = "Schlingt den langen Körper um den Gegner, der stark verlangsamt wird.",
+			power = 3.5,
+			type = "Slow",
+			params = { pct = 0.375, duration = 4 },
+		},
+		passive = {
+			id = "Slow",
+			type = "Slow",
+			description = "Jeder normale Angriff verlangsamt den Gegner 2 Sekunden um 10 %.",
+			params = { trigger = "onHit", chance = 1, pct = 0.1, duration = 2 },
+		},
+		fact = "Fantasie-Hybrid aus Elasmosaurus und Titanoboa, steht für: Würgegriff aus dem Wasser, verlangsamt. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fisch",
+		tags = { "Land", "Wasser", "Eiszeit", "Fleischfresser", "Riese" },
+	},
+	-- 66. Beelzebufo + Megalania: Giftbiss, Blutung über Zeit
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,61 gegen den stärkeren Elternteil.
+	Beelzelania = {
+		rarity = "Epic",
+		hp = 2210,
+		attack = 182,
+		defense = 145,
+		speed = 100,
+		special = {
+			id = "Giftsprung",
+			name = "Giftsprung",
+			description = "Springt den Gegner an, Froschgift und Waranbiss wirken lange nach.",
+			power = 2.9,
+			type = "Bleed",
+			params = { kind = "Poison", pctOfAttackPerSec = 0.06, duration = 5.5 },
+		},
+		passive = {
+			id = "Bleed",
+			type = "Bleed",
+			description = "35 % Chance, dass ein normaler Angriff den Gegner vergiftet.",
+			params = { trigger = "onHit", chance = 0.35, kind = "Poison", pctOfAttackPerSec = 0.05, duration = 3 },
+		},
+		fact = "Fantasie-Hybrid aus Beelzebufo und Megalania, steht für: Giftbiss, Blutung über Zeit. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Kreide", "Eiszeit", "Fleischfresser" },
+	},
+	-- 67. Dimorphodon + Argentavis: Sturzflug, erster Treffer doppelt
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,65 gegen den stärkeren Elternteil.
+	Dimorphavis = {
+		rarity = "Legendary",
+		hp = 2770,
+		attack = 170,
+		defense = 142,
+		speed = 140,
+		special = {
+			id = "Greifensturz",
+			name = "Greifensturz",
+			description = "Stürzt mit angelegten Flügeln herab und schlägt mit dem Schnabel zu.",
+			power = 3.5,
+			type = "Strike",
+			params = {},
+		},
+		passive = {
+			id = "FirstHitBonus",
+			type = "FirstHitBonus",
+			description = "Sein erster normaler Angriff nach dem Betreten des Feldes macht doppelten Schaden.",
+			params = { mult = 2 },
+		},
+		fact = "Fantasie-Hybrid aus Dimorphodon und Argentavis, steht für: Sturzflug, erster Treffer doppelt. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Luft", "Trias", "Eiszeit", "Fleischfresser", "Riese" },
+	},
+	-- 68. Nothosaurus + Kairuku: schnellster Schwimmer, Bonus in Wasser-Arenen
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,6 gegen den stärkeren Elternteil.
+	Nothoruku = {
+		rarity = "Legendary",
+		hp = 2770,
+		attack = 168,
+		defense = 152,
+		speed = 125,
+		special = {
+			id = "Eistorpedo",
+			name = "Eistorpedo",
+			description = "Schiesst wie ein Torpedo durchs Wasser und schnappt zweimal zu.",
+			power = 3.5,
+			type = "MultiHit",
+			params = { hits = 2 },
+		},
+		passive = {
+			id = "ArenaBonus",
+			type = "ArenaBonus",
+			description = "In Wasser-Arenen: Tempo +25 % und Angriff +10 %.",
+			params = { arenas = { "Wasser" }, stats = { speed = 0.25, attack = 0.1 } },
+		},
+		fact = "Fantasie-Hybrid aus Nothosaurus und Kairuku, steht für: schnellster Schwimmer, Bonus in Wasser-Arenen. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fisch",
+		tags = { "Land", "Wasser", "Trias", "Eiszeit", "Fleischfresser" },
+	},
+	-- 69. Psittacosaurus + Dodo: zäher Schnabel, Krits gegen ihn schwächer
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Gewöhnlich umgerechnet, HP/A/V auf Faktor ×1,8 gegen den stärkeren Elternteil.
+	Psittadodo = {
+		rarity = "Common",
+		hp = 1720,
+		attack = 123,
+		defense = 110,
+		speed = 114,
+		special = {
+			id = "Kropfpause",
+			name = "Kropfpause",
+			description = "Pickt ein paar Steine auf, frisst und heilt sich.",
+			power = 1.7,
+			type = "Heal",
+			params = { pctMaxHp = 0.1 },
+		},
+		passive = {
+			id = "Resist",
+			type = "Resist",
+			description = "Zäher Schnabel: kritische Treffer gegen ihn machen nur halb so viel Extraschaden.",
+			params = { kinds = { "Crit" }, pct = 0.5 },
+		},
+		fact = "Fantasie-Hybrid aus Psittacosaurus und Dodo, steht für: zäher Schnabel, Krits gegen ihn schwächer. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Kreide", "Eiszeit" },
+	},
+	-- 70. Eoraptor + Procoptodon: Sprungtritte, sehr schnell
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Gewöhnlich umgerechnet, HP/A/V auf Faktor ×1,77 gegen den stärkeren Elternteil.
+	Eocoptodon = {
+		rarity = "Common",
+		hp = 1470,
+		attack = 118,
+		defense = 95,
+		speed = 124,
+		special = {
+			id = "Doppeltritt",
+			name = "Doppeltritt",
+			description = "Springt hoch und tritt zweimal mit den Hinterbeinen zu.",
+			power = 2.3,
+			type = "MultiHit",
+			params = { hits = 2 },
+		},
+		passive = {
+			id = "StatBonus",
+			type = "StatBonus",
+			description = "Tempo +20 %.",
+			params = { stats = { speed = 0.2 } },
+		},
+		fact = "Fantasie-Hybrid aus Eoraptor und Procoptodon, steht für: Sprungtritte, sehr schnell. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Trias", "Eiszeit" },
+	},
+	-- 71. Stygimoloch + Gigantopithecus: Brustklopfen und Kopfstoss betäuben
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,74 gegen den stärkeren Elternteil.
+	Stygipithecus = {
+		rarity = "Legendary",
+		hp = 2650,
+		attack = 192,
+		defense = 170,
+		speed = 110,
+		special = {
+			id = "Brustklopfen",
+			name = "Brustklopfen",
+			description = "Trommelt auf die Brust und rammt mit dem Stachelschädel, der Gegner ist kurz betäubt.",
+			power = 3,
+			type = "Stun",
+			params = { duration = 1.4 },
+		},
+		passive = {
+			id = "Stun",
+			type = "Stun",
+			description = "20 % Chance, dass ein normaler Angriff den Gegner 0,8 Sekunden betäubt.",
+			params = { trigger = "onHit", chance = 0.2, duration = 0.8 },
+		},
+		fact = "Fantasie-Hybrid aus Stygimoloch und Gigantopithecus, steht für: Brustklopfen und Kopfstoss betäuben. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Kreide", "Eiszeit" },
+	},
+	-- 72. Apatosaurus + Megatherium: Riesenkrallen und Langhals, viel HP
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,76 gegen den stärkeren Elternteil.
+	Apatotherium = {
+		rarity = "Legendary",
+		hp = 3570,
+		attack = 149,
+		defense = 164,
+		speed = 89,
+		special = {
+			id = "Krallenhals",
+			name = "Krallenhals",
+			description = "Richtet sich auf und schlägt mit Hals und Riesenkrallen zu.",
+			power = 3.5,
+			type = "Strike",
+			params = {},
+		},
+		passive = {
+			id = "StatBonus",
+			type = "StatBonus",
+			description = "HP +15 % und Verteidigung +10 %.",
+			params = { stats = { hp = 0.15, defense = 0.1 } },
+		},
+		fact = "Fantasie-Hybrid aus Apatosaurus und Megatherium, steht für: Riesenkrallen und Langhals, viel HP. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Jura", "Eiszeit", "Riese" },
+	},
+	-- 73. Ouranosaurus + Chalicotherium: Rückensegel und Hakenklauen, mehr Tempo
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Selten umgerechnet, HP/A/V auf Faktor ×1,76 gegen den stärkeren Elternteil.
+	Ouranotherium = {
+		rarity = "Rare",
+		hp = 2190,
+		attack = 131,
+		defense = 125,
+		speed = 112,
+		special = {
+			id = "Segelsonne",
+			name = "Segelsonne",
+			description = "Wärmt das Rückensegel in der Sonne und wird kurz schneller.",
+			power = 2.4,
+			type = "Buff",
+			params = { stat = "speed", pct = 0.26, duration = 6 },
+		},
+		passive = {
+			id = "StatBonus",
+			type = "StatBonus",
+			description = "Tempo +15 % und Angriff +10 %.",
+			params = { stats = { speed = 0.15, attack = 0.1 } },
+		},
+		fact = "Fantasie-Hybrid aus Ouranosaurus und Chalicotherium, steht für: Rückensegel und Hakenklauen, mehr Tempo. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Kreide", "Eiszeit" },
+	},
+	-- 74. Woolly Rhino + Pachyrhinosaurus: kältefest, Hornstoss betäubt
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,64 gegen den stärkeren Elternteil.
+	Woollyrhinosaurus = {
+		rarity = "Epic",
+		hp = 2780,
+		attack = 144,
+		defense = 186,
+		speed = 92,
+		special = {
+			id = "Frosthorn",
+			name = "Frosthorn",
+			description = "Ein Stoss mit Fellhorn und Nasenpolster, der Gegner ist kurz betäubt.",
+			power = 2.7,
+			type = "Stun",
+			params = { duration = 1.3 },
+		},
+		passive = {
+			id = "Resist",
+			type = "Resist",
+			description = "Kältefest: Kann nicht verlangsamt werden.",
+			params = { kinds = { "Slow" }, pct = 1 },
+		},
+		fact = "Fantasie-Hybrid aus Woolly Rhino und Pachyrhinosaurus, steht für: kältefest, Hornstoss betäubt. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Eiszeit" },
+	},
+	-- 75. Kosmoceratops + Megaloceros: Prunkkragen mit Geweih, Spezial lädt schneller
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,71 gegen den stärkeren Elternteil.
+	Kosmoceros = {
+		rarity = "Epic",
+		hp = 2420,
+		attack = 162,
+		defense = 156,
+		speed = 109,
+		special = {
+			id = "Geweihkrone",
+			name = "Geweihkrone",
+			description = "Stösst mit Geweih und Prunkkragen durch die Abwehr.",
+			power = 2.9,
+			type = "ArmorPierce",
+			params = { pct = 0.5 },
+		},
+		passive = {
+			id = "ChargeSpeed",
+			type = "ChargeSpeed",
+			description = "Seine Spezialfähigkeit lädt 25 % schneller.",
+			params = { pct = 0.25 },
+		},
+		fact = "Fantasie-Hybrid aus Kosmoceratops und Megaloceros, steht für: Prunkkragen mit Geweih, Spezial lädt schneller. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Kreide", "Eiszeit" },
+	},
+	-- 76. Mapusaurus + Andrewsarchus: Riesenkiefer, Biss senkt Verteidigung
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,69 gegen den stärkeren Elternteil.
+	Mapusarchus = {
+		rarity = "Epic",
+		hp = 2410,
+		attack = 169,
+		defense = 149,
+		speed = 103,
+		special = {
+			id = "Kieferbruch",
+			name = "Kieferbruch",
+			description = "Ein Riesenbiss, der die Verteidigung des Gegners schwächt.",
+			power = 2.8,
+			type = "Weaken",
+			params = { stat = "defense", pct = 0.275, duration = 5 },
+		},
+		passive = {
+			id = "Weaken",
+			type = "Weaken",
+			description = "Solange er auf dem Feld steht, ist die Verteidigung des Gegners um 12 % gesenkt.",
+			params = { trigger = "aura", stat = "defense", pct = 0.12 },
+		},
+		fact = "Fantasie-Hybrid aus Mapusaurus und Andrewsarchus, steht für: Riesenkiefer, Biss senkt Verteidigung. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Kreide", "Eiszeit", "Riese" },
+	},
+	-- 77. Thylacoleo + Coelophysis: schnelle Mehrfachtreffer mit Krallen
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,6 gegen den stärkeren Elternteil.
+	Thylacophysis = {
+		rarity = "Epic",
+		hp = 2270,
+		attack = 166,
+		defense = 136,
+		speed = 117,
+		special = {
+			id = "Krallenwirbel",
+			name = "Krallenwirbel",
+			description = "Wirbelt um den Gegner und trifft viermal mit Krallen und Kiefer.",
+			power = 3.2,
+			type = "MultiHit",
+			params = { hits = 4 },
+		},
+		passive = {
+			id = "MultiHit",
+			type = "MultiHit",
+			description = "Jeder normale Angriff trifft zweimal mit je 60 % Schaden.",
+			params = { scope = "normal", hits = 2, multEach = 0.6, chance = 1 },
+		},
+		fact = "Fantasie-Hybrid aus Thylacoleo und Coelophysis, steht für: schnelle Mehrfachtreffer mit Krallen. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Trias", "Eiszeit", "Fleischfresser" },
+	},
+	-- 78. Pachyrhinosaurus + Daeodon: stärker, wenn er angegriffen wird
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Selten umgerechnet, HP/A/V auf Faktor ×1,77 gegen den stärkeren Elternteil.
+	Pachyrhinodon = {
+		rarity = "Rare",
+		hp = 2590,
+		attack = 136,
+		defense = 159,
+		speed = 95,
+		special = {
+			id = "Wuehlstoss",
+			name = "Wühlstoss",
+			description = "Wühlt sich in Rage und greift kurz deutlich stärker an.",
+			power = 2.4,
+			type = "Buff",
+			params = { stat = "attack", pct = 0.26, duration = 6 },
+		},
+		passive = {
+			id = "Stacking",
+			type = "Stacking",
+			description = "Jeder erlittene Treffer erhöht seinen Angriff um 3 % (bis zu 10-mal).",
+			params = { trigger = "onHitTaken", stats = { attack = 0.03 }, maxStacks = 10 },
+		},
+		fact = "Fantasie-Hybrid aus Pachyrhinosaurus und Daeodon, steht für: stärker, wenn er angegriffen wird. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Eiszeit" },
+	},
+	-- 79. Acrocanthosaurus + Dire Bear: Bärenkraft, wird bei wenig HP stärker
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,7 gegen den stärkeren Elternteil.
+	Acrobear = {
+		rarity = "Legendary",
+		hp = 2780,
+		attack = 185,
+		defense = 170,
+		speed = 106,
+		special = {
+			id = "Baerenumarmung",
+			name = "Bärenumarmung",
+			description = "Packt den Gegner mit den Pranken und beisst zu, der Gegner ist kurz betäubt.",
+			power = 3,
+			type = "Stun",
+			params = { duration = 1.4 },
+		},
+		passive = {
+			id = "LowHpRage",
+			type = "LowHpRage",
+			description = "Unter 35 % HP: Angriff +30 % und Tempo +10 %.",
+			params = { hpThreshold = 0.35, stats = { attack = 0.3, speed = 0.1 } },
+		},
+		fact = "Fantasie-Hybrid aus Acrocanthosaurus und Dire Bear, steht für: Bärenkraft, wird bei wenig HP stärker. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Kreide", "Eiszeit", "Riese" },
+	},
+	-- 80. Euoplocephalus + Doedicurus: Keulenschwanz, sehr hohe Verteidigung
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Selten umgerechnet, HP/A/V auf Faktor ×1,59 gegen den stärkeren Elternteil.
+	Euoplocurus = {
+		rarity = "Rare",
+		hp = 2220,
+		attack = 129,
+		defense = 153,
+		speed = 90,
+		special = {
+			id = "Panzerkugel",
+			name = "Panzerkugel",
+			description = "Zieht sich unter den Kuppelpanzer zurück und nimmt kurz weniger Schaden.",
+			power = 2.4,
+			type = "Shield",
+			params = { pct = 0.41, duration = 3 },
+		},
+		passive = {
+			id = "StatBonus",
+			type = "StatBonus",
+			description = "Verteidigung +25 %.",
+			params = { stats = { defense = 0.25 } },
+		},
+		fact = "Fantasie-Hybrid aus Euoplocephalus und Doedicurus, steht für: Keulenschwanz, sehr hohe Verteidigung. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Kreide", "Eiszeit" },
+	},
+	-- 81. Nodosaurus + Castoroides: Biber-Panzer, Blocken wirkt stärker
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Gewöhnlich umgerechnet, HP/A/V auf Faktor ×1,62 gegen den stärkeren Elternteil.
+	Nodocastor = {
+		rarity = "Common",
+		hp = 1840,
+		attack = 105,
+		defense = 139,
+		speed = 83,
+		special = {
+			id = "Biberdamm",
+			name = "Biberdamm",
+			description = "Baut sich aus dem Panzer einen Damm und nimmt kurz weniger Schaden.",
+			power = 1.8,
+			type = "Shield",
+			params = { pct = 0.35, duration = 3 },
+		},
+		passive = {
+			id = "BlockBonus",
+			type = "BlockBonus",
+			description = "Blocken hält 70 % statt 50 % des Schadens ab.",
+			params = { blockReduction = 0.7 },
+		},
+		fact = "Fantasie-Hybrid aus Nodosaurus und Castoroides, steht für: Biber-Panzer, Blocken wirkt stärker. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Wasser", "Kreide", "Eiszeit" },
+	},
+	-- 82. Torosaurus + Gigantspinosaurus: Riesenkragen und Schulterstacheln, Rückschaden
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Selten umgerechnet, HP/A/V auf Faktor ×1,62 gegen den stärkeren Elternteil.
+	Torospinus = {
+		rarity = "Rare",
+		hp = 2410,
+		attack = 129,
+		defense = 162,
+		speed = 92,
+		special = {
+			id = "Dornenkragen",
+			name = "Dornenkragen",
+			description = "Rammt mit Riesenkragen und Schulterstacheln, der Gegner blutet.",
+			power = 2.6,
+			type = "Bleed",
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 5 },
+		},
+		passive = {
+			id = "Reflect",
+			type = "Reflect",
+			description = "Wirft 20 % des Schadens aus normalen Angriffen auf den Angreifer zurück.",
+			params = { trigger = "normal", pct = 0.2 },
+		},
+		fact = "Fantasie-Hybrid aus Torosaurus und Gigantspinosaurus, steht für: Riesenkragen und Schulterstacheln, Rückschaden. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Jura", "Kreide", "Riese" },
+	},
+	-- 83. Scelidosaurus + Liliensternus: Schuppenpanzer, Verteidigung steigt im Kampf
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,63 gegen den stärkeren Elternteil.
+	Scelidostern = {
+		rarity = "Legendary",
+		hp = 3200,
+		attack = 166,
+		defense = 185,
+		speed = 104,
+		special = {
+			id = "Schuppenwall",
+			name = "Schuppenwall",
+			description = "Stellt die Schuppenplatten auf und nimmt kurz weniger Schaden.",
+			power = 3,
+			type = "Shield",
+			params = { pct = 0.47, duration = 3 },
+		},
+		passive = {
+			id = "Stacking",
+			type = "Stacking",
+			description = "Alle 5 Sekunden steigt seine Verteidigung um 4 % (bis zu 10-mal).",
+			params = { trigger = "time", interval = 5, stats = { defense = 0.04 }, maxStacks = 10 },
+		},
+		fact = "Fantasie-Hybrid aus Scelidosaurus und Liliensternus, steht für: Schuppenpanzer, Verteidigung steigt im Kampf. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Trias" },
+	},
+	-- 84. Ceratosaurus + Cryolophosaurus: Hornkamm, ignoriert einen Teil der Verteidigung
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,65 gegen den stärkeren Elternteil.
+	Ceratolophus = {
+		rarity = "Legendary",
+		hp = 2890,
+		attack = 171,
+		defense = 171,
+		speed = 112,
+		special = {
+			id = "HornkammStoss",
+			name = "Hornkamm-Stoss",
+			description = "Stösst mit Nasenhorn und Eiskamm genau in die Lücke der Abwehr.",
+			power = 3.2,
+			type = "ArmorPierce",
+			params = { pct = 0.55 },
+		},
+		passive = {
+			id = "ArmorPierce",
+			type = "ArmorPierce",
+			description = "Normale Angriffe ignorieren 30 % der gegnerischen Verteidigung.",
+			params = { scope = "normal", pct = 0.3 },
+		},
+		fact = "Fantasie-Hybrid aus Ceratosaurus und Cryolophosaurus, steht für: Hornkamm, ignoriert einen Teil der Verteidigung. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Jura", "Eiszeit", "Fleischfresser" },
+	},
+	-- 85. Yangchuanosaurus + Guanlong: Kombo-Muster leichter zu treffen
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,66 gegen den stärkeren Elternteil.
+	Yanglong = {
+		rarity = "Epic",
+		hp = 2310,
+		attack = 161,
+		defense = 137,
+		speed = 115,
+		special = {
+			id = "Kammhatz",
+			name = "Kammhatz",
+			description = "Hetzt mit leuchtendem Kamm heran und beisst dreimal zu.",
+			power = 3.2,
+			type = "MultiHit",
+			params = { hits = 3 },
+		},
+		passive = {
+			id = "ComboAssist",
+			type = "ComboAssist",
+			description = "Die Kombo-Kreise sind 30 % leichter zu treffen.",
+			params = { windowPct = 0.3 },
+		},
+		fact = "Fantasie-Hybrid aus Yangchuanosaurus und Guanlong, steht für: Kombo-Muster leichter zu treffen. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Jura", "Fleischfresser" },
+	},
+	-- 86. Majungasaurus + Beelzebufo: Giftschleim senkt gegnerischen Angriff
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,81 gegen den stärkeren Elternteil.
+	Majungabufo = {
+		rarity = "Epic",
+		hp = 2570,
+		attack = 174,
+		defense = 151,
+		speed = 103,
+		special = {
+			id = "Giftschleim",
+			name = "Giftschleim",
+			description = "Spuckt zähen Giftschleim, der Angriff des Gegners sinkt.",
+			power = 2.8,
+			type = "Weaken",
+			params = { stat = "attack", pct = 0.275, duration = 5 },
+		},
+		passive = {
+			id = "Weaken",
+			type = "Weaken",
+			description = "Solange er auf dem Feld steht, ist der Angriff des Gegners um 12 % gesenkt.",
+			params = { trigger = "aura", stat = "attack", pct = 0.12 },
+		},
+		fact = "Fantasie-Hybrid aus Majungasaurus und Beelzebufo, steht für: Giftschleim senkt gegnerischen Angriff. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Kreide", "Fleischfresser" },
+	},
+	-- 87. Argentinosaurus + Paraceratherium: riesige HP, sehr langsam
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,65 gegen den stärkeren Elternteil.
+	Argentitherium = {
+		rarity = "Legendary",
+		hp = 3340,
+		attack = 151,
+		defense = 160,
+		speed = 92,
+		special = {
+			id = "Titanenschritt",
+			name = "Titanenschritt",
+			description = "Ein Schritt, der die Erde beben lässt, der Gegner ist kurz betäubt.",
+			power = 3,
+			type = "Stun",
+			params = { duration = 1.4 },
+		},
+		passive = {
+			id = "StatBonus",
+			type = "StatBonus",
+			description = "HP +30 %, dafür Tempo -10 %.",
+			params = { stats = { hp = 0.3, speed = -0.1 } },
+		},
+		fact = "Fantasie-Hybrid aus Argentinosaurus und Paraceratherium, steht für: riesige HP, sehr langsam. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Kreide", "Eiszeit", "Riese" },
+	},
+	-- 88. Barosaurus + Titanoboa: Würgehals stiehlt Spezial-Energie
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Mythisch umgerechnet, HP/A/V auf Faktor ×1,77 gegen den stärkeren Elternteil.
+	Baroboa = {
+		rarity = "Mythic",
+		hp = 3720,
+		attack = 189,
+		defense = 192,
+		speed = 106,
+		special = {
+			id = "Wuergehals",
+			name = "Würgehals",
+			description = "Schlingt den Hals um den Gegner und raubt ihm Spezial-Energie.",
+			power = 3.5,
+			type = "EnergySteal",
+			params = { pct = 0.45 },
+		},
+		passive = {
+			id = "EnergySteal",
+			type = "EnergySteal",
+			description = "Jeder normale Angriff stiehlt 8 % der gegnerischen Spezial-Ladung.",
+			params = { trigger = "onHit", pct = 0.08 },
+		},
+		fact = "Fantasie-Hybrid aus Barosaurus und Titanoboa, steht für: Würgehals stiehlt Spezial-Energie. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Wasser", "Jura", "Eiszeit", "Riese" },
+	},
+	-- 89. Torvosaurus + Thylacoleo: Pranke betäubt manchmal
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,63 gegen den stärkeren Elternteil.
+	Torvoleo = {
+		rarity = "Legendary",
+		hp = 2600,
+		attack = 203,
+		defense = 161,
+		speed = 101,
+		special = {
+			id = "Loewenpranke",
+			name = "Löwenpranke",
+			description = "Schlägt mit der Daumenpranke zu und beisst nach, der Gegner ist kurz betäubt.",
+			power = 3,
+			type = "Stun",
+			params = { duration = 1.4 },
+		},
+		passive = {
+			id = "Stun",
+			type = "Stun",
+			description = "20 % Chance, dass ein normaler Angriff den Gegner 0,8 Sekunden betäubt.",
+			params = { trigger = "onHit", chance = 0.2, duration = 0.8 },
+		},
+		fact = "Fantasie-Hybrid aus Torvosaurus und Thylacoleo, steht für: Pranke betäubt manchmal. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Jura", "Eiszeit", "Fleischfresser", "Riese" },
+	},
+	-- 90. Tarbosaurus + Megaloceros: Geweih-Tyrann, erster Treffer doppelt
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,67 gegen den stärkeren Elternteil.
+	Tarboceros = {
+		rarity = "Legendary",
+		hp = 2830,
+		attack = 184,
+		defense = 162,
+		speed = 105,
+		special = {
+			id = "Geweihbiss",
+			name = "Geweihbiss",
+			description = "Senkt das Riesengeweih, rammt und beisst mit dem Tyrannenkiefer zu.",
+			power = 3.5,
+			type = "Strike",
+			params = {},
+		},
+		passive = {
+			id = "FirstHitBonus",
+			type = "FirstHitBonus",
+			description = "Sein erster normaler Angriff nach dem Betreten des Feldes macht doppelten Schaden.",
+			params = { mult = 2 },
+		},
+		fact = "Fantasie-Hybrid aus Tarbosaurus und Megaloceros, steht für: Geweih-Tyrann, erster Treffer doppelt. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Kreide", "Eiszeit", "Riese" },
+	},
+	-- 91. Herrerasaurus + Megalania: stark gegen Trias-Dinos
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,64 gegen den stärkeren Elternteil.
+	Herreralania = {
+		rarity = "Legendary",
+		hp = 2560,
+		attack = 197,
+		defense = 159,
+		speed = 102,
+		special = {
+			id = "Urwaranbiss",
+			name = "Urwaranbiss",
+			description = "Ein giftiger Waranbiss, der den Gegner nach und nach schwächt.",
+			power = 3.2,
+			type = "Bleed",
+			params = { kind = "Poison", pctOfAttackPerSec = 0.06, duration = 6 },
+		},
+		passive = {
+			id = "TypeBonus",
+			type = "TypeBonus",
+			description = "Macht 30 % mehr Schaden gegen Trias-Dinos.",
+			params = { vsTags = { "Trias" }, damagePct = 0.3 },
+		},
+		fact = "Fantasie-Hybrid aus Herrerasaurus und Megalania, steht für: stark gegen Trias-Dinos. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Trias", "Eiszeit", "Fleischfresser" },
+	},
+	-- 92. Eudimorphodon + Staurikosaurus: schnell, höhere Krit-Chance
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Selten umgerechnet, HP/A/V auf Faktor ×1,78 gegen den stärkeren Elternteil.
+	Eudistaurus = {
+		rarity = "Rare",
+		hp = 2150,
+		attack = 148,
+		defense = 122,
+		speed = 130,
+		special = {
+			id = "Flatterbiss",
+			name = "Flatterbiss",
+			description = "Flattert hoch und schnappt zweimal mit dem Zackengebiss zu.",
+			power = 2.9,
+			type = "MultiHit",
+			params = { hits = 2 },
+		},
+		passive = {
+			id = "Crit",
+			type = "Crit",
+			description = "Kritische Treffer sind um 20 Prozentpunkte wahrscheinlicher.",
+			params = { chanceBonus = 0.2 },
+		},
+		fact = "Fantasie-Hybrid aus Eudimorphodon und Staurikosaurus, steht für: schnell, höhere Krit-Chance. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Luft", "Trias", "Fleischfresser" },
+	},
+	-- 93. Sabertooth + Megalodon: Zähne von Hai und Säbelkatze, Bisse bluten
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Secret umgerechnet, HP/A/V auf Faktor ×1,79 gegen den stärkeren Elternteil.
+	Saberdon = {
+		rarity = "Secret",
+		hp = 3420,
+		attack = 253,
+		defense = 197,
+		speed = 108,
+		special = {
+			id = "Saebelhai",
+			name = "Säbelhai",
+			description = "Hai-Kiefer und Säbelzähne beissen zugleich, der Gegner blutet lange.",
+			power = 4,
+			type = "Bleed",
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 7 },
+		},
+		passive = {
+			id = "Bleed",
+			type = "Bleed",
+			description = "35 % Chance, dass ein normaler Angriff den Gegner bluten lässt.",
+			params = { trigger = "onHit", chance = 0.35, kind = "Bleed", pctOfAttackPerSec = 0.05, duration = 3 },
+		},
+		fact = "Fantasie-Hybrid aus Sabertooth und Megalodon, steht für: Zähne von Hai und Säbelkatze, Bisse bluten. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Wasser", "Eiszeit", "Fleischfresser", "Riese" },
+	},
+	-- 94. Allosaurus + Kentrosaurus: Schulterstacheln, Rückschaden bei Bissen
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Mythisch umgerechnet, HP/A/V auf Faktor ×1,65 gegen den stärkeren Elternteil.
+	Allokentrus = {
+		rarity = "Mythic",
+		hp = 3220,
+		attack = 205,
+		defense = 182,
+		speed = 111,
+		special = {
+			id = "Dornenbiss",
+			name = "Dornenbiss",
+			description = "Ein Biss mit Stachelschwanz-Nachschlag, der Gegner blutet.",
+			power = 3.6,
+			type = "Bleed",
+			params = { kind = "Bleed", pctOfAttackPerSec = 0.06, duration = 6.5 },
+		},
+		passive = {
+			id = "Reflect",
+			type = "Reflect",
+			description = "Wirft 20 % des Schadens aus normalen Angriffen auf den Angreifer zurück.",
+			params = { trigger = "normal", pct = 0.2 },
+		},
+		fact = "Fantasie-Hybrid aus Allosaurus und Kentrosaurus, steht für: Schulterstacheln, Rückschaden bei Bissen. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Jura", "Riese" },
+	},
+	-- 95. Procoptodon + Gigantopithecus: Box-Kombo, oft zwei Treffer pro Angriff
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,62 gegen den stärkeren Elternteil.
+	Procopithecus = {
+		rarity = "Legendary",
+		hp = 2650,
+		attack = 171,
+		defense = 154,
+		speed = 126,
+		special = {
+			id = "BoxKombo",
+			name = "Box-Kombo",
+			description = "Boxt mit beiden Fäusten und tritt nach: drei Treffer.",
+			power = 3.5,
+			type = "MultiHit",
+			params = { hits = 3 },
+		},
+		passive = {
+			id = "MultiHit",
+			type = "MultiHit",
+			description = "35 % Chance auf Doppelschlag: zwei Treffer mit je 75 % Schaden.",
+			params = { scope = "normal", hits = 2, multEach = 0.75, chance = 0.35 },
+		},
+		fact = "Fantasie-Hybrid aus Procoptodon und Gigantopithecus, steht für: Box-Kombo, oft zwei Treffer pro Angriff. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Eiszeit" },
+	},
+	-- 96. Doedicurus + Megatherium: Panzer-Faultier, Verteidigung steigt bei Treffern
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,68 gegen den stärkeren Elternteil.
+	Doeditherium = {
+		rarity = "Legendary",
+		hp = 3620,
+		attack = 159,
+		defense = 182,
+		speed = 94,
+		special = {
+			id = "Panzerruecken",
+			name = "Panzerrücken",
+			description = "Dreht den Rückenpanzer zum Gegner und nimmt kurz weniger Schaden.",
+			power = 3,
+			type = "Shield",
+			params = { pct = 0.47, duration = 3 },
+		},
+		passive = {
+			id = "Stacking",
+			type = "Stacking",
+			description = "Jeder erlittene Treffer erhöht seine Verteidigung um 4 % (bis zu 10-mal).",
+			params = { trigger = "onHitTaken", stats = { defense = 0.04 }, maxStacks = 10 },
+		},
+		fact = "Fantasie-Hybrid aus Doedicurus und Megatherium, steht für: Panzer-Faultier, Verteidigung steigt bei Treffern. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Pflanzen",
+		tags = { "Land", "Eiszeit", "Riese" },
+	},
+	-- 97. Elasmosaurus + Rhamphorhynchus: Fernangriff aus der Luft
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,65 gegen den stärkeren Elternteil.
+	Elasmorhynchus = {
+		rarity = "Epic",
+		hp = 2540,
+		attack = 156,
+		defense = 144,
+		speed = 120,
+		special = {
+			id = "Fischspeer",
+			name = "Fischspeer",
+			description = "Stösst mit dem langen Hals von oben herab durch die Abwehr.",
+			power = 2.9,
+			type = "ArmorPierce",
+			params = { pct = 0.5 },
+		},
+		passive = {
+			id = "Ranged",
+			type = "Ranged",
+			description = "Fernangriff: greift beim Betreten des Feldes sofort an, seine Angriffe lösen keinen Rückschaden aus.",
+			params = { openingHitMult = 1, ignoresReflect = true },
+		},
+		fact = "Fantasie-Hybrid aus Elasmosaurus und Rhamphorhynchus, steht für: Fernangriff aus der Luft. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fisch",
+		tags = { "Wasser", "Luft", "Jura", "Eiszeit", "Fleischfresser", "Riese" },
+	},
+	-- 98. Edmontosaurus + Gorgosaurus: zäher Jäger, Effekte wirken schwächer
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Episch umgerechnet, HP/A/V auf Faktor ×1,76 gegen den stärkeren Elternteil.
+	Edmontogorgo = {
+		rarity = "Epic",
+		hp = 2690,
+		attack = 150,
+		defense = 158,
+		speed = 113,
+		special = {
+			id = "Schnabelhieb",
+			name = "Schnabelhieb",
+			description = "Ein harter Hieb mit dem Entenschnabel, gefolgt von einem Biss.",
+			power = 3.2,
+			type = "Strike",
+			params = {},
+		},
+		passive = {
+			id = "Resist",
+			type = "Resist",
+			description = "Zäh: Verlangsamung, Betäubung und Blutung wirken nur halb so stark.",
+			params = { kinds = { "Slow", "Stun", "Bleed" }, pct = 0.5 },
+		},
+		fact = "Fantasie-Hybrid aus Edmontosaurus und Gorgosaurus, steht für: zäher Jäger, Effekte wirken schwächer. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Kreide", "Eiszeit", "Riese" },
+	},
+	-- 99. Coelophysis + Liliensternus: extrem schnell, wenig HP
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Legendär umgerechnet, HP/A/V auf Faktor ×1,66 gegen den stärkeren Elternteil.
+	Coelosternus = {
+		rarity = "Legendary",
+		hp = 2940,
+		attack = 166,
+		defense = 159,
+		speed = 123,
+		special = {
+			id = "DoppelkammHatz",
+			name = "Doppelkamm-Hatz",
+			description = "Rast mit beiden Kämmen voran und schnappt dreimal zu.",
+			power = 3.5,
+			type = "MultiHit",
+			params = { hits = 3 },
+		},
+		passive = {
+			id = "StatBonus",
+			type = "StatBonus",
+			description = "Tempo +25 %, dafür HP -10 %.",
+			params = { stats = { speed = 0.25, hp = -0.1 } },
+		},
+		fact = "Fantasie-Hybrid aus Coelophysis und Liliensternus, steht für: extrem schnell, wenig HP. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Fleisch",
+		tags = { "Land", "Trias", "Fleischfresser" },
+	},
+	-- 100. Dodo + Eoraptor: flinker Picker, weicht oft aus
+	-- 14.12.2026: neu (Hybride 51-100). Vorlage = Mittel beider Eltern auf Gewöhnlich umgerechnet, HP/A/V auf Faktor ×1,79 gegen den stärkeren Elternteil.
+	Dodoraptor = {
+		rarity = "Common",
+		hp = 1610,
+		attack = 117,
+		defense = 105,
+		speed = 113,
+		special = {
+			id = "Pickwirbel",
+			name = "Pickwirbel",
+			description = "Wuselt um den Gegner und pickt zweimal zu.",
+			power = 2.3,
+			type = "MultiHit",
+			params = { hits = 2 },
+		},
+		passive = {
+			id = "Dodge",
+			type = "Dodge",
+			description = "Klein und flink: weicht 25 % aller normalen Angriffe aus.",
+			params = { chance = 0.25 },
+		},
+		fact = "Fantasie-Hybrid aus Dodo und Eoraptor, steht für: flinker Picker, weicht oft aus. Solche Mischwesen gab es in Wirklichkeit nie.",
+		diet = "Allesfresser",
+		tags = { "Land", "Trias", "Eiszeit" },
 	},
 }
 

@@ -29,7 +29,7 @@ Profile.TEAM_SIZE = 3
 
 --- Standardwerte für neue Profile. Der Server überschreibt sie beim Anlegen mit den
 --- Werten aus Shared.Config (siehe src/server/Data/DataConfig.luau), falls vorhanden.
-Profile.DEFAULT_INVENTORY_SLOTS = 100 -- = Config.Draw.inventory.startSlots (bis 07.12.2026: 50)
+Profile.DEFAULT_INVENTORY_SLOTS = 1000 -- = Config.Draw.inventory.startSlots (13.12.2026: 1000, davor 100, bis 07.12.2026: 50)
 Profile.DEFAULT_COMPANION_SLOTS = 3 -- = Config.Companions.freeSlots
 Profile.DEFAULT_VICTORY_ANIMATION = "RoarShockwave" -- = Config.Battle.defaultVictoryAnimationId
 Profile.DEFAULT_START_WORLD = "Trias" -- = Config.Worlds.startWorld (Rebirth/Welten 07.12.2026)
@@ -67,6 +67,9 @@ export type DinoInstance = {
 	--- Zählt nicht für die Bestenlisten "Seltenster Dino" und "Höchstes Dino-Level". nil = selbst erhalten.
 	--- Neues optionales Feld ohne Schema-Version (fehlt = nil).
 	traded: boolean?,
+	--- 13.12.2026: Ei, aus dem der Dino gezogen wurde (z. B. "Trias_4"); bestimmt mit Shared.Data.getDinoStatFactor
+	--- die Stärke (besseres Ei = stärker, ausser Gewöhnlich). nil = alter Dino, Hybrid, Belohnung.
+	egg: string?,
 }
 
 --- Ein vorbereiteter, noch nicht abgeschlossener Handel (siehe docs/speichern.md).

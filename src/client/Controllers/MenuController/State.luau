@@ -55,7 +55,7 @@ local DEFAULT_SETTINGS = {
 	showOtherCompanions = true,
 	menuScale = 1,
 	victoryAnimation = "", -- "" = unbekannt (Server-Standard)
-	tooltips = true,
+	tooltips = false, -- 12.12.2026: Tooltips aus (Kit.Settings.tooltips)
 }
 
 local values: { [string]: any } = {}

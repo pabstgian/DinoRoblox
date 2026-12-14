@@ -17,7 +17,12 @@
 	  - Jeder Platz in `Sounds.list` hat ein Feld `id`. Format: "rbxassetid://123456789" (Text).
 	    Eine reine Zahl (123456789 oder "123456789") geht auch.
 	  - Leer ("", 0 oder nil) = stumm: der Platz spielt nichts, ohne Fehler und ohne Warnung.
-	  - Alle Plätze sind absichtlich leer: es gibt noch keine Asset-IDs. Nichts erfinden.
+	  - Kampf-Plätze seit 11.12.2026 aus dem Creator Store (Wunsch des Nutzers): bevorzugt Pro Sound Effects und
+	    APM Music (von Roblox lizenziert, frei für jedes Spiel), sonst freie Uploads ohne erkennbare Spiel-/Film-Rips.
+	    Ausgewählt nach Name und Beschreibung, NICHT angehört: bitte im Studio anhören und bei Bedarf tauschen.
+	  - Lobby-, Menü- und Zieh-UI-Plätze seit 11.12.2026 ebenso aus dem Creator Store (gleiche Regeln, ebenfalls NICHT
+	    angehört). Quelle steht beim Platz in Klammern.
+	  - Noch leer: rebirthCharge (wird im Code noch nirgends abgespielt). Nichts erfinden.
 	  - Nur Audio verwenden, das das Spiel abspielen darf (eigener Upload der Gruppe/des Besitzers oder
 	    freigegeben im Creator Store). Private, fremde Audio-Assets spielt Roblox nicht ab.
 	  - `volume` = Grundlautstärke dieses Platzes (0..1, darf etwas über 1 gehen). Sie wird mit der
@@ -41,6 +46,9 @@ export type Entry = {
 	cooldown: number?,
 	--- Effekte: zufällige Tonhöhe ± diesen Anteil (0.08 = ±8 %), damit Wiederholungen nicht gleich klingen.
 	pitchVariation: number?,
+	--- Effekte: nach so vielen Sekunden abbrechen (kürzt lange Sounds), mit Ausblenden über fadeSeconds (Standard 0.5).
+	maxSeconds: number?,
+	fadeSeconds: number?,
 }
 
 local Sounds = {}
@@ -116,6 +124,9 @@ Sounds.preload = true
 	  - Attribut "Disabled" = true (gesperrter Kit-Knopf).
 	enabled = false: nur noch die Kit-Knöpfe klicken (wie vor der Fehler-Runde C).
 ]]
+--- Herzschlag (Platz lowHp), sobald der eigene Dino unter diesem Anteil seiner Leben fällt.
+Sounds.lowHpShare = 0.25
+
 Sounds.autoClick = {
 	enabled = true,
 	attribute = "AutoClickSound",
@@ -127,65 +138,86 @@ Sounds.autoClick = {
 
 Sounds.list = {
 	-- Musik -------------------------------------------------------------
-	lobbyMusic = { id = "", group = "music", volume = 0.5, looped = true }, -- Lobby, Menüs, Portale
-	battleMusic = { id = "", group = "music", volume = 0.5, looped = true }, -- solange InBattle = true
+	lobbyMusic = { id = "", group = "music", volume = 0.3, looped = true }, -- Lobby, Menüs, Portale. 11.12.2026: APM "Natural Planet" raus (Nutzer); neue leise Musik aus den eigenen Varianten
+	battleMusic = { id = "rbxassetid://1839465913", group = "music", volume = 0.5, looped = true }, -- solange InBattle = true (APM "Battle Action")
 
 	-- Menü --------------------------------------------------------------
-	click = { id = "", volume = 0.4, cooldown = 0.05 }, -- jeder Knopf (UI/Kit selbst, alle anderen über Sounds.autoClick)
-	purchase = { id = "", volume = 0.7 }, -- Kauf erfolgreich (Monetization.PurchaseResult)
-	error = { id = "", volume = 0.5, cooldown = 0.3 }, -- Fehler / Kauf fehlgeschlagen / Hinweis "geht nicht"
-	levelUp = { id = "", volume = 0.7, cooldown = 0.5 }, -- Level-Aufstieg eines Dinos (Leveling.LevelUp)
-	fossilize = { id = "", volume = 0.7 }, -- Dino fossilisiert
-	sell = { id = "", volume = 0.6, cooldown = 0.2 }, -- Dino verkauft (Inventory.Notice "sold")
+	click = { id = "rbxassetid://110948579458469", volume = 0.4, cooldown = 0.05 }, -- jeder Knopf (UI/Kit selbst, alle anderen über Sounds.autoClick) (ui_click_2)
+	purchase = { id = "rbxassetid://4841058426", volume = 0.7 }, -- Kauf erfolgreich (Monetization.PurchaseResult) (CashRegister)
+	error = { id = "rbxassetid://9119592127", volume = 0.3, cooldown = 0.3, maxSeconds = 0.4, fadeSeconds = 0.1 }, -- Fehler / Kauf fehlgeschlagen / Hinweis "geht nicht" (PSE Static Rough 17, kurzes Brummen)
+	levelUp = { id = "rbxassetid://72113358333237", volume = 0.7, cooldown = 0.5 }, -- Level-Aufstieg eines Dinos (Leveling.LevelUp) (W18_Level_Up_Fanfare)
+	fossilize = { id = "rbxassetid://9118693444", volume = 0.7 }, -- Dino fossilisiert (PSE Rocks Tumble 1)
+	sell = { id = "rbxassetid://134810204798705", volume = 0.6, cooldown = 0.2 }, -- Dino verkauft (Inventory.Notice "sold") (Cash Register)
 	-- Spielzeit-Belohnungen (PlaytimeController, fast-paced 07.12.2026)
-	playtimeReady = { id = "", group = "sfx", volume = 0.6, cooldown = 1 }, -- Belohnung ist bereit
-	playtimeClaim = { id = "", group = "sfx", volume = 0.7, cooldown = 0.3 }, -- Belohnung abgeholt
+	playtimeReady = { id = "rbxassetid://3270235822", group = "sfx", volume = 0.6, cooldown = 1 }, -- Belohnung ist bereit (Tischglocke "Elevator Bell")
+	playtimeClaim = { id = "rbxassetid://9113849492", group = "sfx", volume = 0.7, cooldown = 0.3 }, -- Belohnung abgeholt (PSE Coins Or Keys Jingle 6, wie reward)
 	-- Rebirth und Welten (07.12.2026, MenuController/Windows/Rebirth.luau, MenuController/RebirthFx.luau, Zieh-UI)
-	rebirthOpen = { id = "", volume = 0.6, cooldown = 0.5 }, -- Rebirth-Fenster öffnet sich
-	rebirthCharge = { id = "", volume = 0.7, cooldown = 0.2 }, -- Bestätigung: Knopf wird gehalten (Aufladen, stoppt beim Loslassen)
-	rebirthDone = { id = "", volume = 0.9 }, -- Rebirth ausgeführt (Vollbild-Effekt, Rebirth.Done)
-	worldUnlock = { id = "", volume = 0.8, cooldown = 1 }, -- neue Welt offen (Rebirth.WorldUnlocked)
-	portalLocked = { id = "", volume = 0.5, cooldown = 0.5 }, -- gesperrtes Portal benutzt (Portal-Fenster, Draw.Notice portalLocked)
+	rebirthOpen = { id = "rbxassetid://1846631123", volume = 0.6, cooldown = 0.5 }, -- Rebirth-Fenster öffnet sich (APM "Effect Cue 6")
+	rebirthCharge = { id = "", volume = 0.7, cooldown = 0.2 }, -- Bestätigung: Knopf wird gehalten (Aufladen, stoppt beim Loslassen); noch nirgends abgespielt
+	rebirthDone = { id = "rbxassetid://9042409054", volume = 0.9 }, -- Rebirth ausgeführt (Vollbild-Effekt, Rebirth.Done) (APM "Day Of The Election" Fanfare Sting 2)
+	worldUnlock = { id = "rbxassetid://9048749902", volume = 0.8, cooldown = 1 }, -- neue Welt offen (Rebirth.WorldUnlocked) (APM "Daily Affirmation" Mnemonic 1)
+	portalLocked = { id = "rbxassetid://9118900629", volume = 0.5, cooldown = 0.5, maxSeconds = 1.2, fadeSeconds = 0.3 }, -- gesperrtes Portal benutzt (Portal-Fenster, Draw.Notice portalLocked) (PSE Security Gate 2, Gitter rattelt)
 	-- Shop und Server-Käufe (Shop-Ausbau 08.12.2026, Config/Monetization.sounds)
-	shopOpen = { id = "", volume = 0.5, cooldown = 0.5 }, -- Shop-Fenster öffnet sich
-	serverLuckAnnounce = { id = "", volume = 0.8, cooldown = 2 }, -- Banner "X hat Server-Glück gekauft!" (alle im Server)
-	meteorFall = { id = "", volume = 0.9 }, -- Meteor im Anflug (Pfeifen, alle im Server)
-	meteorImpact = { id = "", volume = 1 }, -- Meteor-Einschlag (Explosion, Kamera wackelt)
-	dinoPetrify = { id = "", volume = 0.6, cooldown = 1 }, -- Dinos werden zu Stein / fallen um
-	dinoRevive = { id = "", volume = 0.6, cooldown = 1 }, -- Dinos stehen wieder auf
-	boostStart = { id = "", volume = 0.6, cooldown = 0.5 }, -- eigener Boost beginnt (Trank, Max-Glück, Server-Glück)
-	boostEnd = { id = "", volume = 0.5, cooldown = 0.5 }, -- eigener Boost ist abgelaufen
+	shopOpen = { id = "rbxassetid://135981601111209", volume = 0.5, cooldown = 0.5 }, -- Shop-Fenster öffnet sich (Music_Box_C5)
+	serverLuckAnnounce = { id = "rbxassetid://1844278029", volume = 0.8, cooldown = 2 }, -- Banner "X hat Server-Glück gekauft!" (alle im Server) (APM "Cartoon Time 3" Link 2)
+	meteorFall = { id = "rbxassetid://116150406781332", volume = 0.9 }, -- Meteor im Anflug (Pfeifen, alle im Server) (Falling whistle sound effect)
+	meteorImpact = { id = "rbxassetid://9114362615", volume = 1 }, -- Meteor-Einschlag (Explosion, Kamera wackelt) (PSE Explosions 1)
+	dinoPetrify = { id = "rbxassetid://9118692384", volume = 0.6, cooldown = 1 }, -- Dinos werden zu Stein / fallen um (PSE Rocks Movement 5)
+	dinoRevive = { id = "rbxassetid://87372297282566", volume = 0.6, cooldown = 1 }, -- Dinos stehen wieder auf (Magic Spell 3)
+	boostStart = { id = "rbxassetid://114147296286287", volume = 0.6, cooldown = 0.5 }, -- eigener Boost beginnt (Trank, Max-Glück, Server-Glück) (Se_spell_03)
+	boostEnd = { id = "rbxassetid://131378858942073", volume = 0.5, cooldown = 0.5 }, -- eigener Boost ist abgelaufen (NightVision_Off)
 
-	-- Kampf -------------------------------------------------------------
-	hit = { id = "", volume = 0.45, cooldown = 0.07, pitchVariation = 0.08 }, -- normaler Treffer
-	hitSpecial = { id = "", volume = 0.7, cooldown = 0.1, pitchVariation = 0.05 }, -- Spezial-/Super-Einschlag
-	ko = { id = "", volume = 0.7, cooldown = 0.2 }, -- Dino K.O.
-	block = { id = "", volume = 0.7 }, -- Block gelungen
-	blockFail = { id = "", volume = 0.5 }, -- Block zu früh / zu spät
-	blockWarning = { id = "", volume = 0.6, cooldown = 0.3 }, -- Vorwarnung: gleich kommt eine Spezial (blocken!)
-	comboPerfect = { id = "", volume = 0.6, pitchVariation = 0.03 }, -- Kombo-Kreis "Perfekt"
-	comboGood = { id = "", volume = 0.5, pitchVariation = 0.03 }, -- Kombo-Kreis "Gut"
-	comboMiss = { id = "", volume = 0.4 }, -- Kombo-Kreis "Verpasst"
-	superReady = { id = "", volume = 0.6, cooldown = 1 }, -- eigene Super-Leiste voll
-	super = { id = "", volume = 0.8, cooldown = 0.5 }, -- Super wird ausgelöst
-	victory = { id = "", volume = 0.8 }, -- Sieg
-	defeat = { id = "", volume = 0.7 }, -- Niederlage
-	reward = { id = "", volume = 0.6 }, -- Ergebnisbildschirm mit Belohnung
+	-- Kampf (IDs 11.12.2026, Quelle in Klammern; PSE = Pro Sound Effects) --------------------------------
+	hit = { id = "rbxassetid://9113572282", volume = 0.45, cooldown = 0.07, pitchVariation = 0.08 }, -- normaler Treffer (PSE Boxing Hits 10)
+	hitSpecial = { id = "rbxassetid://9114360785", volume = 0.7, cooldown = 0.1, pitchVariation = 0.05 }, -- Spezial-/Super-Einschlag (PSE Explosion Impacts 1)
+	ko = { id = "rbxassetid://9114360994", volume = 0.8, cooldown = 0.2 }, -- Dino K.O. (PSE Explosion Impacts 2, dumpf)
+	block = { id = "rbxassetid://9125819216", volume = 0.7 }, -- Block gelungen (PSE Robot Impact Metal Clangs)
+	blockFail = { id = "rbxassetid://9117197322", volume = 0.45 }, -- Block zu früh / zu spät (PSE Pan Drop, scheppert)
+	blockWarning = { id = "rbxassetid://90279464325430", volume = 0.6, cooldown = 0.3 }, -- Vorwarnung: gleich kommt eine Spezial (alarm_beep_warning_01)
+	comboPerfect = { id = "rbxassetid://18913132985", volume = 0.6, pitchVariation = 0.03 }, -- Kombo-Kreis "Perfekt" (Coin Ting SFX)
+	comboGood = { id = "rbxassetid://97138601950493", volume = 0.5, pitchVariation = 0.03 }, -- Kombo-Kreis "Gut" (Hitsound 7)
+	comboMiss = { id = "rbxassetid://9126283272", volume = 0.4 }, -- Kombo-Kreis "Verpasst" (PSE Wood Swish Ruler Whoosh 13)
+	superReady = { id = "rbxassetid://137923550884440", volume = 0.6, cooldown = 1 }, -- eigene Super-Leiste voll (Complete_Epic)
+	super = { id = "rbxassetid://9125959352", volume = 0.8, cooldown = 0.5 }, -- Super wird ausgelöst (PSE Slowed Whip Swishes Whomping Whoosh)
+	victory = { id = "rbxassetid://1837769150", volume = 0.8 }, -- Sieg (APM "High Score" sting)
+	defeat = { id = "rbxassetid://9044413402", volume = 0.6, maxSeconds = 3, fadeSeconds = 0.6 }, -- Niederlage (APM "Depths of Grief" Sting B, 10,4 s; seit 11.12.2026 auf 3 s gekürzt, vor der Lobby-Musik)
+	reward = { id = "rbxassetid://9113849492", volume = 0.6 }, -- Ergebnisbildschirm mit Belohnung (PSE Coins Or Keys Jingle 6)
+	-- Kampf, neue Plätze 11.12.2026 (BattleUIController, Hud, ComboView) ------------------------------
+	battleStart = { id = "rbxassetid://9114630450", volume = 0.5, cooldown = 2 }, -- Kampfbeginn nach dem Countdown (PSE Gong Hit Resonant Trail 3)
+	dinoEnter = { id = "rbxassetid://9113980319", volume = 0.5, cooldown = 0.4, pitchVariation = 0.1 }, -- Dino kommt ins Feld (PSE Creature Roar Growl 1, 3,1 s; Growl 4 war nur 0,1 s)
+	blockPerfect = { id = "rbxassetid://85343009717356", volume = 0.7 }, -- "Perfekt geblockt" zusätzlich zu block (VC spin chime 4)
+	crit = { id = "rbxassetid://9113520887", volume = 0.7, cooldown = 0.1, pitchVariation = 0.06 }, -- kritischer Treffer, zusätzlich zu hit (PSE Body Hit Rubber Glove 7)
+	dodge = { id = "rbxassetid://9126283592", volume = 0.5, cooldown = 0.1, pitchVariation = 0.08 }, -- Angriff ausgewichen (PSE Wood Swish Ruler Whoosh 17)
+	heal = { id = "rbxassetid://77566342592571", volume = 0.5, cooldown = 0.3 }, -- Heilung (magical UI)
+	statusBad = { id = "rbxassetid://9125498766", volume = 0.45, cooldown = 0.4 }, -- Gift, Brand, Blutung, Betäubung, Schwächung (PSE Bubbling Liquid Gurgle)
+	statusGood = { id = "rbxassetid://133457364311560", volume = 0.5, cooldown = 0.4 }, -- Schild, Stärkung, Wut, Team-Bonus (Upgradee)
+	enrage = { id = "rbxassetid://9113980319", volume = 0.8, cooldown = 2 }, -- Boss wird wütend (gleiches Brüllen, BattleUIController spielt es mit pitch 0.7 tiefer)
+	specialWindup = { id = "rbxassetid://9120718279", volume = 0.55, cooldown = 0.3 }, -- Ausholen vor einer Spezial (PSE Whoosh Fast Swish By 1)
+	comboAppear = { id = "rbxassetid://112438902160302", volume = 0.3, cooldown = 0.05, pitchVariation = 0.04 }, -- Kombo-Kreis erscheint (MIDI Vibraphone C5, MIT)
+	lowHp = { id = "rbxassetid://92237781283224", volume = 0.5, cooldown = 5 }, -- eigener Dino unter lowHpShare Leben (heartbeat sfx fixed)
 
 	-- Zieh-UI (DrawUIController, gleiche Schlüssel wie früher in DrawUIController/Settings.luau) -----
-	flip = { id = "" }, -- Karte dreht sich
-	uncommon = { id = "" }, -- Ungewöhnlich: Leuchten
-	rareBeam = { id = "" }, -- Selten: "Blauer Strahl mit Sound"
-	epicThunder = { id = "" }, -- Episch: Donner
-	legendaryRoar = { id = "" }, -- Legendär: "Brüllen"
-	legendaryChoir = { id = "" }, -- Legendär: Chor / Goldstrahl
-	mythicRumble = { id = "" }, -- Mythisch: Grollen, Himmel wird rot
-	mythicImpact = { id = "" }, -- Mythisch: Meteor-Einschlag
-	secretRise = { id = "" }, -- Secret: Regenbogen steigt auf (nach der Stille)
-	variant = { id = "" }, -- Variante (Gold, Diamond, Shadow, Neon)
-	variantRare = { id = "" }, -- seltene Variante (ab Episch)
-	announce = { id = "" }, -- Server-Ansage (Banner)
-	announceSecret = { id = "" }, -- Server-Ansage Secret
+	flip = { id = "rbxassetid://86421556030596" }, -- Karte dreht sich (UnoSfx_Play, Kenney CC0)
+	-- Ei-Kino 11.12.2026 (DrawUIController/EggShow): Creator Store, nicht probegehört
+	eggCrack = { id = "rbxassetid://9113959343", volume = 0.8, pitchVariation = 0.08 }, -- Riss im Ei (PSE Crack Egg Crunchy 11)
+	eggHatch = { id = "rbxassetid://9113959542", volume = 1, maxSeconds = 1.2, fadeSeconds = 0.3 }, -- Schale zerspringt (PSE Crack Egg Crunchy 13)
+	whoosh = { id = "rbxassetid://9125648149", volume = 0.8, pitchVariation = 0.06 }, -- Kamera-Zoom "wusch" (PSE Magic Zoom Up Sharp Tubular Whoosh 8)
+	-- Ei-Kino 2. Runde (Stufen-System EggShow.TIERS): Creator Store, nicht probegehört
+	eggImpact = { id = "rbxassetid://100622884640901", volume = 1, maxSeconds = 1.6, fadeSeconds = 0.5 }, -- Aufplatzen: Bass-Schlag mit Grollen ("soft explosion then a rumble 5", Zelgraz)
+	eggSparkle = { id = "rbxassetid://138190748214493", volume = 0.6, pitchVariation = 0.05 }, -- Funkeln nach dem Aufplatzen ("gold magic", Duckzrulz55)
+	bannerPop = { id = "rbxassetid://72264591133889", volume = 0.7, pitchVariation = 0.04 }, -- Name und Seltenheits-Band poppen auf ("ui-pop-sound", BIushney)
+	uncommon = { id = "rbxassetid://72644163309528" }, -- Ungewöhnlich: Leuchten (Glockenspiel C6)
+	rareBeam = { id = "rbxassetid://6465177026" }, -- Selten: "Blauer Strahl mit Sound" (ShieldActivate)
+	epicThunder = { id = "rbxassetid://95410087861011" }, -- Episch: Donner (heavy thunder, no copyright)
+	legendaryRoar = { id = "rbxassetid://9113980319" }, -- Legendär: "Brüllen" (PSE Creature Roar Growl 1, wie dinoEnter)
+	legendaryChoir = { id = "rbxassetid://93480931522119" }, -- Legendär: Chor / Goldstrahl (Heaven Choir 2)
+	mythicRumble = { id = "rbxassetid://9113223222" }, -- Mythisch: Grollen, Himmel wird rot (PSE Avalanche Rumble 15)
+	mythicImpact = { id = "rbxassetid://9114362615" }, -- Mythisch: Meteor-Einschlag (PSE Explosions 1, wie meteorImpact)
+	secretRise = { id = "rbxassetid://140436627117394" }, -- Secret: Regenbogen steigt auf (nach der Stille) (holy2)
+	variant = { id = "rbxassetid://3199238931" }, -- Variante (Gold, Diamond, Shadow, Neon) (Pick_up_gem)
+	variantRare = { id = "rbxassetid://98423348931022" }, -- seltene Variante (ab Episch) (StackyAssets Crystal Grow)
+	announce = { id = "rbxassetid://1839881844" }, -- Server-Ansage (Banner) (APM "Spinning Around" b)
+	announceSecret = { id = "rbxassetid://9042410252" }, -- Server-Ansage Secret (APM "Global Bulletin" Sting 6)
 } :: { [string]: Entry }
 
 ---------------------------------------------------------------------------

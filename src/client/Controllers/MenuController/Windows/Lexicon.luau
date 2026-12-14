@@ -3,7 +3,7 @@
 	Windows/Lexicon.luau – Lexikon (Index) im Stil «Sonniges Urzeittal» (Phase 2 UI, 09.12.2026, Agent REBIRTH).
 
 	Nach Referenz 07_Index (nur Aufbau übernommen):
-	  - Tafel mit blauer Kopfleiste (Theme.menuFamily.Index = "collect"), Buch-Icon schräg, rechts "47/174 gefunden"
+	  - Tafel mit blauer Kopfleiste (Theme.menuFamily.Index = "collect"), Buch-Icon schräg, rechts "47/224 gefunden"
 	    (progress.total.entriesFound / entries vom Server).
 	  - Rechts NEBEN der Tafel eine senkrechte Reiter-Spalte (Kit.tabs vertical): je Seltenheit ein Reiter in ihrer
 	    Farbe (nur Seltenheiten, die im Katalog vorkommen: Gewöhnlich, Selten, Episch, Legendär, Mythisch, Secret)
@@ -28,11 +28,15 @@ local Kit = require(UIStyle:WaitForChild("Kit") :: ModuleScript)
 local Theme = require(UIStyle:WaitForChild("Theme") :: ModuleScript)
 local LexiconDetail =
 	require(UIStyle:WaitForChild("Screens"):WaitForChild("Rebirth"):WaitForChild("LexiconDetail") :: ModuleScript)
+-- 13.12.2026 Index-Belohnung je Seltenheit (Config/IndexRewards, Controllers/IndexRewardController)
+local IndexRewards = require(
+	game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("IndexRewards") :: ModuleScript
+)
 
 -- Offene Werte (virtuelle Pixel, leicht änderbar). "Compact" = Handy quer (Kit.isCompact).
 local SETTINGS = {
 	--- Tafel ohne Reiter. Die Breite wird so begrenzt, dass Tafel + Reiter auf den Bildschirm passen.
-	size = Vector2.new(820, 560),
+	size = Vector2.new(780, 500), -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
 	tabSize = Vector2.new(176, 46),
 	tabSizeCompact = Vector2.new(160, 32),
 	--- Karten im Raster: etwas grösser als im Inventar (wie die Referenz), Handy wie das Inventar (Theme).
@@ -48,6 +52,13 @@ local SETTINGS = {
 	retrySeconds = { 2.5, 5, 10 },
 	loadingText = "Lade Lexikon ...",
 	failedText = "Das Lexikon konnte nicht geladen werden. Bitte öffne es später noch einmal.",
+	--- 13.12.2026 Index-Belohnung je Stufe: Knopf "Abholen" rechts neben dem Balken, darunter die Belohnung.
+	rewardRowHeight = 38,
+	rewardRowHeightCompact = 30,
+	rewardButtonWidth = 150,
+	rewardButtonWidthCompact = 118,
+	rewardLineHeight = 24,
+	rewardLineHeightCompact = 18,
 }
 
 --- Farbe des Hybrid-Reiters: aus der Neon-Variante (DNA-Grün), damit keine neue Farbe nötig ist.
@@ -82,6 +93,13 @@ return function(ctx)
 	local wantedTab: string? = nil
 	local tabOrder: { any } = {} -- { id, text, color }
 	local tabIndices: { [string]: { number } } = {}
+	-- 13.12.2026 Index-Belohnung je Stufe
+	local rewardButton = nil
+	local rewardLine = nil
+	local rewardLineHeight = SETTINGS.rewardLineHeight
+	local tabBadges: { [string]: any } = {}
+	local claiming = false
+	local rewardConnected = false
 
 	---------------------------------------------------------------------------
 	-- Daten
@@ -222,6 +240,156 @@ return function(ctx)
 		return items
 	end
 
+	---------------------------------------------------------------------------
+	-- 13.12.2026 Index-Belohnung je Stufe (alle Dinos einer Seltenheit gefunden -> Belohnung, einmal pro Stufe).
+	-- Der Server entscheidet (IndexRewardService); Stand und Abholen über Controllers/IndexRewardController.
+	---------------------------------------------------------------------------
+	local function rewardController()
+		local getController = ctx.getController
+		return if type(getController) == "function" then getController("IndexRewardController") else nil
+	end
+
+	local function rewardTiers(): { [string]: any }
+		local controller = rewardController()
+		local state = if controller then controller.getState() else nil
+		return if type(state) == "table" and type(state.tiers) == "table" then state.tiers else {}
+	end
+
+	local function toast(text: string?, kind: string?)
+		if type(text) == "string" and text ~= "" and OldKit and type(OldKit.toast) == "function" then
+			OldKit.toast(text, kind or "info")
+		end
+	end
+
+	--- Roter Punkt "!" am Reiter, solange die Belohnung abholbar ist.
+	local function setTabBadge(id: string, on: boolean)
+		local badge = tabBadges[id]
+		if badge == nil then
+			local button = if on and tabs then tabs.frame:FindFirstChild("Tab_" .. id) else nil
+			if button == nil then
+				return
+			end
+			badge = Kit.badge(button, 0)
+			tabBadges[id] = badge
+		end
+		badge.set(if on then 1 else 0)
+		local label = badge.frame:FindFirstChild("Count")
+		if on and label then
+			label.Text = "!"
+		end
+	end
+
+	local function refreshReward()
+		if rewardButton == nil then
+			return
+		end
+		local tiers = rewardTiers()
+		for _, tab in tabOrder do
+			local t = tiers[tab.id]
+			setTabBadge(
+				tab.id,
+				type(t) == "table" and t.complete == true and t.claimed ~= true and IndexRewards.byId[tab.id] ~= nil
+			)
+		end
+		local def = IndexRewards.byId[currentTab or ""]
+		local visible = IndexRewards.enabled == true and def ~= nil and catalog ~= nil
+		rewardButton.button.Visible = visible
+		rewardLine.Visible = visible
+		if not visible then
+			return
+		end
+		-- Belohnungs-Zeile: "Belohnung:" + Icon und Text je Belohnung
+		Kit.clear(rewardLine)
+		local size = rewardLineHeight
+		local textSize = math.floor(size * 0.75)
+		Kit.text({
+			Name = "Prefix",
+			text = IndexRewards.texts.rewardPrefix,
+			size = textSize,
+			color = Theme.colors.textDim,
+			Size = UDim2.fromOffset(0, size),
+			AutomaticSize = Enum.AutomaticSize.X,
+			LayoutOrder = 0,
+		}, rewardLine)
+		for i, reward in def.rewards do
+			local chip = Kit.new("Frame", {
+				Name = "Reward" .. i,
+				Size = UDim2.fromOffset(0, size),
+				AutomaticSize = Enum.AutomaticSize.X,
+				LayoutOrder = i,
+				list = { dir = "H", gap = 4, va = "Center" },
+			}, rewardLine)
+			if reward.icon then
+				Kit.icon(reward.icon, size, chip, { LayoutOrder = 1 })
+			end
+			Kit.text({
+				Name = "Text",
+				text = reward.text,
+				size = textSize,
+				Size = UDim2.fromOffset(0, size),
+				AutomaticSize = Enum.AutomaticSize.X,
+				LayoutOrder = 2,
+			}, chip)
+		end
+		-- Knopf: abholbar (grün, Glanz), abgeholt (bernstein), sonst gesperrt (grau)
+		local t = tiers[currentTab or ""]
+		local found, total = tabCount(currentTab or "")
+		local claimed = type(t) == "table" and t.claimed == true
+		local complete = if type(t) == "table" then t.complete == true else (total > 0 and found >= total)
+		if claimed then
+			rewardButton.setColor("amber")
+			rewardButton.setEnabled(true)
+			rewardButton.setText(IndexRewards.texts.claimed)
+		elseif complete then
+			rewardButton.setColor("confirm")
+			rewardButton.setEnabled(not claiming)
+			rewardButton.setText(IndexRewards.texts.claim)
+			rewardButton.sweep()
+		else
+			rewardButton.setEnabled(false)
+			rewardButton.setText(IndexRewards.texts.locked)
+		end
+	end
+
+	local function claimCurrent()
+		local id = currentTab
+		local controller = rewardController()
+		if claiming or controller == nil or id == nil or IndexRewards.byId[id] == nil then
+			return
+		end
+		local t = rewardTiers()[id]
+		if type(t) == "table" and t.claimed == true then
+			toast(IndexRewards.texts.alreadyClaimed, "info")
+			return
+		elseif type(t) ~= "table" or t.complete ~= true then
+			toast(IndexRewards.texts.notComplete, "warning")
+			return
+		end
+		claiming = true
+		rewardButton.setEnabled(false)
+		task.spawn(function()
+			local result = controller.claim(id)
+			claiming = false
+			if type(result) == "table" then
+				-- 13.12.2026: Belohnungs-Fenster im neuen Stil (Kit.reward) statt Meldung
+				local def = IndexRewards.byId[id]
+				local shown = result.ok == true
+					and def ~= nil
+					and type(Kit.reward) == "function"
+					and pcall(Kit.reward, {
+						title = "INDEX-BELOHNUNG!",
+						icon = "lexicon",
+						rewards = def.rewards,
+						text = result.message,
+					})
+				if not shown then
+					toast(result.message or IndexRewards.texts.failed, if result.ok then "success" else "warning")
+				end
+			end
+			refreshReward()
+		end)
+	end
+
 	local function refresh()
 		if panel == nil then
 			return
@@ -254,6 +422,7 @@ return function(ctx)
 		setBarColor(tabColor(currentTab or ""))
 		bar.set(f, math.max(t, 1), `{tabText(currentTab or "")}: {f}/{t} gefunden`)
 		grid.setItems(buildItems())
+		refreshReward()
 	end
 
 	local function buildTabs()
@@ -423,16 +592,39 @@ return function(ctx)
 
 		local body = panel.body
 		local barH = if compact then SETTINGS.progressHeightCompact else Theme.sizes.progressHeight
+		-- 13.12.2026 Index-Belohnung: Zeile mit Balken + Knopf "Abholen", darunter die Belohnung der Stufe
+		local rowH = if compact then SETTINGS.rewardRowHeightCompact else SETTINGS.rewardRowHeight
+		local buttonW = if compact then SETTINGS.rewardButtonWidthCompact else SETTINGS.rewardButtonWidth
+		rewardLineHeight = if compact then SETTINGS.rewardLineHeightCompact else SETTINGS.rewardLineHeight
 		bar = Kit.progress({
 			name = "TabProgress",
 			parent = body,
-			size = UDim2.new(1, -8, 0, barH),
-			position = UDim2.fromOffset(4, 2),
+			size = UDim2.new(1, -(buttonW + 16), 0, barH),
+			position = UDim2.fromOffset(4, 2 + math.floor((rowH - barH) / 2)),
 			value = 0,
 			max = 1,
 			text = "",
 		})
-		local fieldTop = barH + (if compact then 6 else 10)
+		rewardButton = Kit.button({
+			name = "ClaimReward",
+			parent = body,
+			text = IndexRewards.texts.locked,
+			icon = "gift",
+			color = "confirm",
+			size = Vector2.new(buttonW, rowH),
+			anchor = Vector2.new(1, 0),
+			position = UDim2.new(1, -4, 0, 0),
+			sound = "claim",
+			onClick = claimCurrent,
+		})
+		rewardButton.setEnabled(false)
+		rewardLine = Kit.new("Frame", {
+			Name = "RewardLine",
+			Position = UDim2.fromOffset(6, rowH + 4),
+			Size = UDim2.new(1, -12, 0, rewardLineHeight),
+			list = { dir = "H", gap = 12, va = "Center" },
+		}, body)
+		local fieldTop = rowH + rewardLineHeight + (if compact then 8 else 12)
 		local field = Kit.new("Frame", {
 			Name = "Field",
 			Position = UDim2.fromOffset(0, fieldTop),
@@ -510,6 +702,19 @@ return function(ctx)
 		wantedTab = nil
 		panel.open()
 		refresh()
+		-- 13.12.2026 Index-Belohnung: Stand frisch holen (setzt Knopf und Reiter-Punkte)
+		local controller = rewardController()
+		if controller then
+			if not rewardConnected and type(controller.onChanged) == "function" then
+				rewardConnected = true
+				controller.onChanged(function()
+					if handle.isOpen() then
+						refreshReward()
+					end
+				end)
+			end
+			task.spawn(controller.refresh)
+		end
 		if catalog == nil or progress == nil then
 			load(1)
 		else

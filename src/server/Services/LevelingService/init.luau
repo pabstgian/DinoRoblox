@@ -200,6 +200,7 @@ function LevelingService.getStats(dinoInstance: any): Stats
 		level = level,
 		variant = variant,
 		fossilized = fossilized,
+		egg = if type(dinoInstance.egg) == "string" then dinoInstance.egg else nil, -- 13.12.2026: Herkunfts-Ei
 	})
 	if stats == nil then
 		if not warnedUnknownIds[dinoId] then
@@ -288,14 +289,19 @@ end
 	Leveling.maxXpPerCall begrenzt. Der Dino muss im Profil des Spielers liegen: fremde oder
 	gelöschte uids ändern nichts.
 ]]
-function LevelingService.addXp(player: Player, uid: string, amount: number): (number, boolean, string?)
+--- 12.12.2026: `maxAmount` (optional, nur Server) hebt den Deckel an, z. B. Verfüttern (Leveling.feed.maxXpPerFeed).
+function LevelingService.addXp(player: Player, uid: string, amount: number, maxAmount: number?): (number, boolean, string?)
 	if not isPlayer(player) or not isValidUid(uid) then
 		return 0, false, "invalidArgument"
 	end
 	if type(amount) ~= "number" or amount ~= amount or amount == math.huge or amount == -math.huge then
 		return 0, false, "invalidAmount"
 	end
-	local gained = math.floor(math.min(amount, Leveling.maxXpPerCall))
+	local cap = Leveling.maxXpPerCall
+	if type(maxAmount) == "number" and maxAmount == maxAmount and maxAmount > cap then
+		cap = math.min(maxAmount, Leveling.feed.maxXpPerFeed)
+	end
+	local gained = math.floor(math.min(amount, cap))
 	if gained < 1 then
 		return 0, false, "invalidAmount"
 	end

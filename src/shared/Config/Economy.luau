@@ -33,8 +33,11 @@ Economy.currency = {
 --- schneller zum Rebirth"): ca. 13 Fossilien pro Minute im Mix, etwa so viel wie vorher mit Verkauf. Simulation:
 --- Rebirth-Durchgänge (Kurz) 12 / 10 / 12 / 20 / 16 / 20 / 25 / 31 / 42 / 44 Min. statt 15 / 16 / 19 / 22 / 27 / ...
 --- Begründung: docs/balancing.md 18.3. OFFEN.
-Economy.currencyPerWin = 100
-Economy.currencyPerLoss = 30
+--- 10.12.2026: Niederlage = 10 % des Siegs (vorher 30), "ein bisschen, aber lang nicht so viel".
+--- 11.12.2026 (Wunsch des Nutzers: "ein Match und dann 10-mal das Knochen-Ei öffnen ... viel weniger"): 100 / 10 -> 10 / 1.
+--- Ein Fossil-Ei (Trias 20) kostet jetzt etwa 2 Siege. Trainer-Belohnungen (Config/Trainers) bleiben.
+Economy.currencyPerWin = 10
+Economy.currencyPerLoss = 1
 
 --- XP, die JEDER Dino des Teams pro Kampf bekommt (Kurve: Leveling.luau).
 Economy.xpPerWin = 120
@@ -126,9 +129,10 @@ Economy.coins = {
 	--- raidLoss = Boss-Raid verloren. Ein Sieg ist etwa so viel wert wie 7 verkaufte Episch-Karten; eine Minute Kampf
 	--- (ca. 0,4 Kämpfe) bringt so etwa gleich viele Münzen wie eine Minute Ziehen und Verkaufen am Anfang eines
 	--- Durchgangs, dazu Glück, Fossilien und XP.
+	--- 10.12.2026: loss = 10 % von win (vorher 500 = 25 %); gilt auch für verlorene Trainer-Kämpfe.
 	battleReward = {
 		win = 2000,
-		loss = 500,
+		loss = 200,
 		raid = 5000,
 		raidLoss = 1000,
 	},
@@ -138,11 +142,13 @@ Economy.coins = {
 	--- CompanionService.getCoinsPerSecond). Ein Kampf dauert ca. 150 s; ein Sieg zahlt 3 Min. Pet-Einkommen, also mehr
 	--- als die Pets in derselben Zeit. Ohne diese Kopplung wären Kampf-Münzen ab ca. 30 Min. bedeutungslos
 	--- (Simulation: Pets nach 1 Std. ca. 5'600/Min., Kampf 250/Min.). 0 = Kopplung aus. OFFEN.
+	--- 13.12.2026: Pet-Einkommen ×5 (petIncome.incomeMultiplier). Damit die Kampf-Münzen gleich bleiben, sind diese
+	--- Sekunden durch 5 geteilt (vorher win 180, loss 18, raid 450, raidLoss 90).
 	battlePetSeconds = {
-		win = 180,
-		loss = 45,
-		raid = 450,
-		raidLoss = 90,
+		win = 36,
+		loss = 3.6, -- 10.12.2026: 10 % von win
+		raid = 90,
+		raidLoss = 18,
 	},
 
 	--- Haken für spätere Events: Faktor auf alle Münzen aus Verkauf und Kampf (1 = aus).
@@ -179,6 +185,9 @@ Economy.coins = {
 		} :: { [string]: number },
 		--- Hybride geben mehr (gleich wie beim Verkauf).
 		hybridMultiplier = 2,
+		--- 13.12.2026 (Wunsch des Nutzers: "das passive Einkommen von den Dinos fünffachen"): Faktor auf alle Werte
+		--- oben (Companions.getPetIncome; Server, Anzeige und Offline-Einkommen). Kampf-Münzen: siehe battlePetSeconds.
+		incomeMultiplier = 5,
 		--- Gutschrift alle tickSeconds Sekunden (Server). Höchstens maxElapsedSeconds pro Gutschrift (Deckel gegen
 		--- Ruckler und Zeitsprünge), höchstens maxPerSecond für alle Pets eines Spielers zusammen (Schutz gegen Konfig-Fehler).
 		tickSeconds = 5,

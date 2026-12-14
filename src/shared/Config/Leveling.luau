@@ -48,6 +48,7 @@ export type DinoLike = {
 	level: number,
 	variant: string?,
 	fossilized: boolean?,
+	egg: string?, -- 13.12.2026: Herkunfts-Ei (Shared.Data.getDinoStatFactor)
 }
 
 local Leveling = {}
@@ -58,6 +59,10 @@ Leveling.startLevel = 1
 --- Obergrenze für XP in einem einzelnen addXp-Aufruf (Schutz vor Rechenfehlern anderer Dienste).
 --- Der grösste Standardwert ist der Boss-Raid mit 150 XP.
 Leveling.maxXpPerCall = 5000
+
+--- 12.12.2026: Allgemeiner XP-Faktor für Dinos (×1,5 = +50 %, stärkeres Leveling). Wirkt auf die Dino-XP jedes
+--- Kampfs (BattleService, multiplikativ mit Event, Gamepass und Rebirth-Trait), nicht auf Season-Pass-XP. 1.0 = aus.
+Leveling.xpMultiplier = 1.5
 
 --- XP-Kurve (OFFEN, Standardwerte).
 --- fast-paced 07.12.2026 (docs/balancing.md 15): base 25 -> 10, growth 0.15 -> 0.12, exponent 1.3 -> 1.34.
@@ -129,6 +134,54 @@ function Leveling.totalXpToReach(level: number): number
 		total += Leveling.xpForLevel(n)
 	end
 	return total
+end
+
+--[[
+	12.12.2026: VERFÜTTERN – überzählige Dinos in einen anderen Dino geben, der bekommt XP (Inventar, Auswahl-Modus).
+	XP eines verfütterten Dinos = xpByRarity[Seltenheit] × Varianten-Faktor × (Hybrid: hybridMultiplier)
+	                             + keepXpShare × seine bisher gesammelten XP (alle Level zusammen).
+	Zum Vergleich: ein Kampf-Sieg gibt 180 XP (120 × 1,5), Level 1 -> 100 braucht 3'365 XP.
+	Der verfütterte Dino ist weg (wie verkauft, gleiche Schutz-Regeln: nicht Team, Pet, Park, Favorit, gesperrt, Handel).
+]]
+Leveling.feed = {
+	xpByRarity = {
+		Common = 15,
+		Uncommon = 40,
+		Rare = 120,
+		Epic = 400,
+		Legendary = 1500,
+		Mythic = 6000,
+		Secret = 30000,
+	} :: { [string]: number },
+	variantMultiplier = {
+		None = 1,
+		Gold = 2,
+		Diamond = 3,
+		Rainbow = 5,
+		Shadow = 8,
+		Neon = 12,
+		Galaxy = 20,
+	} :: { [string]: number },
+	hybridMultiplier = 1.5,
+	keepXpShare = 0.5,
+	--- Höchstens so viele XP pro Fütterung (Schutz vor Rechenfehlern; Level 999 braucht ca. 545'000 XP gesamt).
+	maxXpPerFeed = 2000000,
+}
+
+--- XP, die ein Dino beim Verfüttern bringt (ganze Zahl >= 0). Client (Vorschau) und Server rechnen gleich.
+function Leveling.feedXp(rarity: string?, variant: string?, isHybrid: boolean?, level: number?, xp: number?): number
+	local cfg = Leveling.feed
+	local base = cfg.xpByRarity[rarity or "Common"] or cfg.xpByRarity.Common
+	local mult = cfg.variantMultiplier[variant or "None"] or 1
+	if isHybrid == true then
+		mult *= cfg.hybridMultiplier
+	end
+	local collected = Leveling.totalXpToReach(level or 1) + math.max(tonumber(xp) or 0, 0)
+	local total = base * mult + cfg.keepXpShare * collected
+	if total ~= total or total < 0 then
+		return 0
+	end
+	return math.floor(math.min(total, cfg.maxXpPerFeed))
 end
 
 --- Level und Rest-XP aus einer Gesamt-XP-Zahl. Gibt (level, xpIntoLevel) zurück.
@@ -235,7 +288,11 @@ function Leveling.getStats(dino: DinoLike): Stats?
 	if base == nil then
 		return nil
 	end
-	local stageFactor = if type(data.getStageStatFactor) == "function" then data.getStageStatFactor(dino.dinoId) else 1
+	-- 13.12.2026: mit Herkunfts-Ei (Data.getDinoStatFactor)
+	local stageFactor = if type(data.getDinoStatFactor) == "function"
+		then data.getDinoStatFactor(dino.dinoId, dino.egg)
+		elseif type(data.getStageStatFactor) == "function" then data.getStageStatFactor(dino.dinoId)
+		else 1
 	return Leveling.computeStats(base, dino.level, dino.fossilized, dino.variant, stageFactor)
 end
 

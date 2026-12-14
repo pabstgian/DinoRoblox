@@ -20,8 +20,8 @@
 
 	Fairness:
 	- Jede Kombination (Dino-ID + Variante) zählt einmal. 50 Kopien desselben Gewöhnlichen bringen nichts.
-	- Es gibt nur 124 Dinos × 7 Varianten + 50 Hybride × 1 (Hybride haben nie eine Variante, also 918
-	  Kombinationen), die Summe ist also nach oben begrenzt, und alle
+	- Es gibt nur 124 Dinos × 7 Varianten + 100 Hybride × 1 (Hybride haben nie eine Variante, also 968
+	  Kombinationen, seit 14.12.2026; vorher 50 Hybride, 918), die Summe ist also nach oben begrenzt, und alle
 	  Gewöhnlich- und Ungewöhnlich-Dinos zusammen (alle Varianten) machen weniger als 1 % der Maximalsumme aus.
 	- Es zählt der aktuelle Besitz (Inventar), nicht das Lexikon: Verkaufte oder fusionierte Karten zählen nicht mehr.
 	- Optional (collection.topN > 0): nur die N wertvollsten verschiedenen Karten zählen.

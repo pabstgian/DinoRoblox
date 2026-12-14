@@ -24,6 +24,8 @@ local BattleShared = requireChild(Shared, "Battle")
 
 local Rules = BattleShared.Rules
 local Balance = GameData.Balance
+-- 12.12.2026: 48 Kreaturen als Trainer-Gegner (Shared/Data/CreatureStats.luau)
+local CreatureStats = requireChild(Shared:WaitForChild("Data"), "CreatureStats")
 
 local Fighters = {}
 
@@ -74,14 +76,16 @@ local function validStats(stats: any): boolean
 end
 
 --- Eigene Berechnung (Ersatz, falls LevelingService fehlt).
-local function fallbackStats(dinoId: string, level: number, variant: string, fossilized: boolean): Stats?
+local function fallbackStats(dinoId: string, level: number, variant: string, fossilized: boolean, egg: string?): Stats?
 	local stats = GameData.getStatsAtLevel(dinoId, level)
 	if stats == nil then
 		return nil
 	end
 	local factor = 1 + (Balance.VariantStatBonus[variant] or 0)
 	-- mega fast-paced 08.12.2026: Etappen-Bonus wie Leveling.getStats
-	if type(GameData.getStageStatFactor) == "function" then
+	if type(GameData.getDinoStatFactor) == "function" then
+		factor *= GameData.getDinoStatFactor(dinoId, egg) -- 13.12.2026: mit Herkunfts-Ei
+	elseif type(GameData.getStageStatFactor) == "function" then
 		factor *= GameData.getStageStatFactor(dinoId)
 	end
 	if fossilized then
@@ -102,6 +106,7 @@ function Fighters.getStats(dino: any): Stats?
 	local level: number = if isFiniteNumber(dino.level) then math.clamp(math.floor(dino.level), 1, Balance.Level.max) else 1
 	local variant: string = if type(dino.variant) == "string" then dino.variant else "None"
 	local fossilized = dino.fossilized == true
+	local egg: string? = if type(dino.egg) == "string" then dino.egg else nil
 
 	if GameData.getKind(dinoId) == nil then
 		return nil
@@ -115,12 +120,13 @@ function Fighters.getStats(dino: any): Stats?
 			variant = variant,
 			fossilized = fossilized,
 			isHybrid = dino.isHybrid == true,
+			egg = egg,
 		})
 		if ok and validStats(stats) then
 			return { hp = stats.hp, attack = stats.attack, defense = stats.defense, speed = stats.speed }
 		end
 	end
-	return fallbackStats(dinoId, level, variant, fossilized)
+	return fallbackStats(dinoId, level, variant, fossilized, egg)
 end
 
 --[[
@@ -132,6 +138,10 @@ function Fighters.fromDino(dino: any): FighterSpec?
 		return nil
 	end
 	local dinoId: string = dino.dinoId
+	local creature = CreatureStats.get(dinoId)
+	if creature ~= nil then
+		return Fighters.fromCreature(dino, creature)
+	end
 	local kind = GameData.getKind(dinoId)
 	if kind == nil then
 		return nil
@@ -162,6 +172,47 @@ function Fighters.fromDino(dino: any): FighterSpec?
 		},
 		passive = if passive then { id = passive.id, params = passive.params or {} } else nil,
 		tags = GameData.getTags(dinoId) or {},
+		combo = Rules.getComboSpec(rarity),
+		boss = nil,
+	}
+end
+
+--[[
+	Kämpfer-Vorgabe einer Kreatur (nur Trainer-Gegner, 12.12.2026). Werte, Seltenheit und Combo kommen vom Dino, dessen
+	Platz sie im Team übernimmt (statsFrom): Stärke jedes Kampfs bleibt gleich. Die Spezial ist von attackFrom
+	abgeschaut (CreatureStats.special). dinoId bleibt die Kreatur, damit der Client ihr Modell und ihren Namen zeigt.
+]]
+function Fighters.fromCreature(dino: any, creature: any): FighterSpec?
+	local statsId: string = creature.statsFrom
+	local stats = Fighters.getStats({
+		dinoId = statsId,
+		level = dino.level,
+		variant = dino.variant,
+		fossilized = dino.fossilized,
+	})
+	local special = CreatureStats.special(dino.dinoId, GameData.DinoStats, Balance)
+	local rarity = GameData.getRarity(statsId)
+	if stats == nil or special == nil or rarity == nil then
+		return nil
+	end
+	return {
+		uid = nil,
+		dinoId = dino.dinoId,
+		variant = if type(dino.variant) == "string" then dino.variant else "None",
+		level = if isFiniteNumber(dino.level) then math.clamp(math.floor(dino.level), 1, Balance.Level.max) else 1,
+		isHybrid = false,
+		fossilized = dino.fossilized == true,
+		rarity = rarity,
+		stats = stats,
+		special = {
+			id = special.id,
+			name = special.name,
+			power = special.power,
+			type = special.type,
+			params = special.params or {},
+		},
+		passive = nil,
+		tags = table.clone(creature.tags),
 		combo = Rules.getComboSpec(rarity),
 		boss = nil,
 	}

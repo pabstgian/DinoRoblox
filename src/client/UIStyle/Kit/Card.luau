@@ -11,6 +11,7 @@
 	  Level     oben links ("Lv 12"), Variante oben rechts (Abzeichen), Werte (Schwert/Herz) unter dem Bild
 	  Name, Seltenheit (in Seltenheitsfarbe; Secret Regenbogen), grüner Haken (ausgerüstet)
 	  Effekte   Selten fester Glanz, Episch Glanz-Sweep, Legendär Gold-Puls, Mythisch Funken, Secret Strahlen+Glitzer
+	  Hybrid    14.12.2026: Band „🧬 HYBRID“ unten am Bild und DNA-Rahmen innen (item.hybrid, sonst aus der Id)
 
 	Leistung: Karten werden wiederverwendet (card.set(item)), 3D-Modelle kommen über eine Warteschlange mit
 	Zeitbudget pro Frame (DinoBuilder hält die Vorlagen), Dauer-Effekte laufen nur für sichtbare Karten.
@@ -28,6 +29,8 @@ local Base = require(script.Parent.Base)
 local Fx = require(script.Parent.Fx)
 local Button = require(script.Parent.Button)
 local Theme = require(script.Parent.Parent.Theme)
+-- 12.12.2026 (Wunsch des Nutzers): Varianten-Rahmen, Schimmer und 2D-Aura auf der Karte
+local VariantFrame = require(script.Parent.VariantFrame)
 
 local Card = {}
 
@@ -44,6 +47,7 @@ export type Item = {
 	selected: boolean?,
 	silhouette: boolean?,
 	rays: boolean?,
+	hybrid: boolean?, -- nil = aus der Dino-Id bestimmen (Config.Hybrids)
 }
 
 ---------------------------------------------------------------------------
@@ -65,7 +69,7 @@ local function builder(): any
 	return if dinoBuilder == false then nil else dinoBuilder
 end
 
-type Job = { viewport: ViewportFrame, token: number, dinoId: string }
+type Job = { viewport: ViewportFrame, token: number, dinoId: string, variant: string }
 local queue: { Job } = {}
 local tokens: { [ViewportFrame]: number } = setmetatable({}, { __mode = "k" }) :: any
 local queueConnection: RBXScriptConnection? = nil
@@ -73,7 +77,54 @@ local queueConnection: RBXScriptConnection? = nil
 -- STUDIO-TEST: Blickrichtung/Abstand mit echten Modellen prüfen (Sauropoden und Raptoren ganz sichtbar)
 local CAMERA_DIRECTION = Vector3.new(-0.75, 0.35, -1).Unit
 local CAMERA_FOV = 30
-local CAMERA_FIT = 0.9
+--- 13.12.2026 (Wunsch des Nutzers: Dinos im Bild grösser): 0.9 -> 0.72, die Kamera steht näher am Dino
+local CAMERA_FIT = 0.72
+
+--- 14.12.2026 (Wunsch des Nutzers): Hybride auf einen Blick erkennbar. Band „🧬 HYBRID“ unten am Bild und ein
+--- DNA-Rahmen (Cyan/Violett im Wechsel) innerhalb des Seltenheits-Rands. Seltenheit (Kartenfarbe, Innenrand, Text)
+--- und Variante (Rahmen aussen, Abzeichen oben rechts) bleiben unverändert lesbar.
+local HYBRID = {
+	text = "🧬 HYBRID",
+	colorA = Color3.fromRGB(53, 214, 232), -- Cyan
+	colorB = Color3.fromRGB(155, 92, 246), -- Violett
+	ringInset = 8, -- DNA-Rahmen: Abstand vom Kartenrand (px)
+	ringThickness = 3,
+	ringSpeed = 45, -- Grad pro Sekunde: die Streifen wandern um die Karte
+	stripes = 6, -- Farbwechsel im Rahmen
+	bandWidth = 80, -- Band: höchstens so breit, sonst 86 % der Bildbreite
+	bandHeight = 18,
+	bandDrop = 3, -- so weit ragt das Band unter das Bild
+	textSize = 12, -- feste Grösse: wächst und schrumpft mit der Karte (UIScale), wie die Level-Zahl
+}
+
+--- Helix-Streifen für den DNA-Rahmen: Cyan und Violett im Wechsel.
+local function hybridStripes(): ColorSequence
+	local keys = {}
+	local n = HYBRID.stripes * 2
+	for i = 0, n do
+		table.insert(keys, ColorSequenceKeypoint.new(i / n, if i % 2 == 0 then HYBRID.colorA else HYBRID.colorB))
+	end
+	return ColorSequence.new(keys)
+end
+
+local hybridsModule: any = nil
+--- true, wenn die Id ein Hybrid ist (Config.Hybrids, erst beim ersten Bedarf geladen).
+local function isHybridId(dinoId: string?): boolean
+	if type(dinoId) ~= "string" then
+		return false
+	end
+	if hybridsModule == nil then
+		local shared = ReplicatedStorage:FindFirstChild("Shared")
+		local config = shared and shared:FindFirstChild("Config")
+		local module = config and config:FindFirstChild("Hybrids")
+		if not (module and module:IsA("ModuleScript")) then
+			return false -- noch nicht repliziert: beim nächsten Mal erneut versuchen
+		end
+		local ok, result = pcall(require, module)
+		hybridsModule = if ok and type(result) == "table" then result else false
+	end
+	return hybridsModule ~= false and hybridsModule.isValidId(dinoId) == true
+end
 
 local function buildJob(job: Job)
 	if tokens[job.viewport] ~= job.token or not job.viewport:IsDescendantOf(game) then
@@ -84,7 +135,8 @@ local function buildJob(job: Job)
 		return
 	end
 	local ok, model = pcall(DB.build, job.dinoId, {
-		variant = "None",
+		-- 12.12.2026 (Wunsch des Nutzers): Variante am ganzen Modell statt Bild-Tönung (vorher immer "None")
+		variant = job.variant,
 		scale = 1,
 		detail = "low",
 		animated = false,
@@ -135,10 +187,10 @@ local function processQueue()
 	end
 end
 
-local function requestModel(viewport: ViewportFrame, dinoId: string)
+local function requestModel(viewport: ViewportFrame, dinoId: string, variant: string)
 	local token = (tokens[viewport] or 0) + 1
 	tokens[viewport] = token
-	table.insert(queue, { viewport = viewport, token = token, dinoId = dinoId })
+	table.insert(queue, { viewport = viewport, token = token, dinoId = dinoId, variant = variant })
 	if queueConnection == nil then
 		queueConnection = RunService.Heartbeat:Connect(processQueue)
 	end
@@ -255,6 +307,21 @@ function Card.new(opts: { [string]: any }): CardHandle
 		corner = radius - 3,
 	}, face)
 	local innerStroke = Base.stroke(inner, { color = Theme.colors.white, thickness = c.innerStroke, transparency = 0.15 })
+	-- 14.12.2026: DNA-Rahmen der Hybride, innerhalb des Seltenheits-Rands (der bleibt sichtbar)
+	local hybridRing: Frame = Base.new("Frame", {
+		Name = "HybridRing",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -HYBRID.ringInset * 2, 1, -HYBRID.ringInset * 2),
+		ZIndex = 3,
+		corner = math.max(radius - HYBRID.ringInset, 2),
+		Visible = false,
+	}, face)
+	local hybridRingStroke = Base.stroke(hybridRing, { color = Theme.colors.white, thickness = HYBRID.ringThickness })
+	local hybridRingGradient = Instance.new("UIGradient")
+	hybridRingGradient.Name = "Dna"
+	hybridRingGradient.Color = hybridStripes()
+	hybridRingGradient.Parent = hybridRingStroke
 
 	local gloss: Frame = Base.new("Frame", {
 		Name = "Gloss",
@@ -314,6 +381,33 @@ function Card.new(opts: { [string]: any }): CardHandle
 		ZIndex = 7,
 		Visible = false,
 	}, imageArea)
+	-- 14.12.2026: Hybrid-Band unten am Bild (wandert bei flachen Karten mit dem Bild mit)
+	local hybridBand: Frame = Base.new("Frame", {
+		Name = "HybridBand",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, HYBRID.bandDrop),
+		Size = UDim2.new(0.86, 0, 0, HYBRID.bandHeight),
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0,
+		ZIndex = 9,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
+		Visible = false,
+	}, imageArea)
+	local bandLimit = Instance.new("UISizeConstraint")
+	bandLimit.MaxSize = Vector2.new(HYBRID.bandWidth, HYBRID.bandHeight)
+	bandLimit.Parent = hybridBand
+	local bandGradient = Instance.new("UIGradient")
+	bandGradient.Color = ColorSequence.new(HYBRID.colorA, HYBRID.colorB)
+	bandGradient.Parent = hybridBand
+	Base.text({
+		Name = "Text",
+		text = HYBRID.text,
+		font = "number",
+		size = HYBRID.textSize,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 10,
+	}, hybridBand)
 
 	-- Ecken: Level, Variante
 	local levelPill: Frame = Base.new("Frame", {
@@ -557,6 +651,26 @@ function Card.new(opts: { [string]: any }): CardHandle
 		if r then
 			table.insert(stops, Fx.spin(r, c.raysSpeed, button))
 		end
+		-- 14.12.2026: DNA-Rahmen der Hybride – Streifen wandern langsam um die Karte
+		if hybridRing.Visible then
+			table.insert(
+				stops,
+				Fx.animate(button, function(now)
+					hybridRingGradient.Rotation = (now * HYBRID.ringSpeed) % 360
+				end)
+			)
+		end
+		-- 12.12.2026 (Wunsch des Nutzers): Varianten-Rahmen aussen, Schimmer, 2D-Aura im Bild
+		if not item.silhouette and Theme.variant(item.variant) then
+			table.insert(stops, VariantFrame.apply({
+				owner = button,
+				card = button,
+				face = face,
+				image = imageArea,
+				variant = item.variant,
+				corner = radius,
+			}))
+		end
 	end
 
 	local function setEquipped(on: boolean)
@@ -594,15 +708,50 @@ function Card.new(opts: { [string]: any }): CardHandle
 			variantBadge.BackgroundColor3 = v.color
 			variantText.Text = v.symbol
 		end
-		question.Visible = silhouette
-		-- Bild: Tönung = Variante, Silhouette = schwarz
-		viewport.ImageColor3 = if silhouette then Theme.colors.silhouette elseif v then v.tint else Theme.colors.white
-		if v and v.id == "Rainbow" then
-			table.insert(stops, Fx.rainbowColor(viewport, "ImageColor3"))
+		-- 12.12.2026 (Wunsch des Nutzers): Abzeichen im Varianten-Verlauf
+		local badgeGradient = variantBadge:FindFirstChild("VariantGradient")
+		if badgeGradient then
+			badgeGradient:Destroy()
 		end
-		-- 3D-Modell nur neu bauen, wenn sich der Dino ändert (wiederverwendete Karte, gleicher Dino: behalten)
+		local badgeSequence = if v then VariantFrame.sequence(v.id) else nil
+		if badgeSequence then
+			variantBadge.BackgroundColor3 = Theme.colors.white
+			local g = Instance.new("UIGradient")
+			g.Name = "VariantGradient"
+			g.Rotation = 45
+			g.Color = badgeSequence
+			g.Parent = variantBadge
+		end
+		question.Visible = silhouette
+		-- 14.12.2026: Hybrid-Kennzeichen (Seltenheit und Variante bleiben unverändert)
+		local hybrid = not silhouette and (if item.hybrid ~= nil then item.hybrid == true else isHybridId(item.dinoId))
+		hybridBand.Visible = hybrid
+		hybridRing.Visible = hybrid
+		-- Bild: Silhouette = schwarz. 12.12.2026 (Wunsch des Nutzers): Variante sitzt jetzt am Modell selbst
+		-- (DinoBuilder/VariantLook), keine Tönung mehr; Rainbow läuft über setHueShift
+		viewport.ImageColor3 = if silhouette then Theme.colors.silhouette else Theme.colors.white
+		local modelVariant = if v then v.id else "None"
+		if modelVariant == "Rainbow" then
+			local hueTimer = 0
+			table.insert(stops, Fx.animate(button, function(now: number, dt: number)
+				hueTimer += dt
+				if hueTimer < 0.05 then
+					return
+				end
+				hueTimer = 0
+				local DB = builder()
+				local m = viewport:FindFirstChildOfClass("Model")
+				if DB and m then
+					pcall(DB.setHueShift, m, (now * 0.2) % 1)
+				end
+			end))
+		end
+		-- 3D-Modell nur neu bauen, wenn sich Dino oder Variante ändern (wiederverwendete Karte: behalten)
 		local old = viewport:FindFirstChildOfClass("Model")
-		local keep = old ~= nil and old:GetAttribute("DinoId") == item.dinoId and tokens[viewport] ~= nil
+		local keep = old ~= nil
+			and old:GetAttribute("DinoId") == item.dinoId
+			and (old:GetAttribute("Variant") or "None") == modelVariant
+			and tokens[viewport] ~= nil
 		placeholder.TextTransparency = if silhouette then 0.6 else 0
 		if not keep then
 			placeholder.Visible = true
@@ -610,7 +759,7 @@ function Card.new(opts: { [string]: any }): CardHandle
 				old:Destroy()
 			end
 			if Base.Settings.use3D and item.dinoId then
-				requestModel(viewport, item.dinoId)
+				requestModel(viewport, item.dinoId, modelVariant)
 			end
 		end
 		setEquipped(item.equipped == true or item.selected == true)

@@ -74,6 +74,21 @@ function Anim.play(model: Model, name: string, opts: any?): boolean
 	return result ~= nil and result ~= false
 end
 
+--- Angriffsanimationen 11.12.2026: wie Anim.play, gibt aber die Spur zurück (Marker "Impact" …, impactTime)
+--- oder nil (kein Modul, Modell ohne Gelenke, Fehler).
+function Anim.playTrack(model: Model, name: string, opts: any?): any?
+	local p = getProvider()
+	if p == nil then
+		return nil
+	end
+	local ok, result = pcall(p.play, model, name, opts)
+	if not ok then
+		warnOnce("play:" .. name, `[BattleUI] Animations.play("{name}") fehlgeschlagen: {tostring(result)}`)
+		return nil
+	end
+	return if type(result) == "table" then result else nil
+end
+
 function Anim.stop(model: Model, name: string?)
 	local p = getProvider()
 	if p == nil or type(p.stop) ~= "function" then

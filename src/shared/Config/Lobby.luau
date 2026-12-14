@@ -359,7 +359,7 @@ Lobby.lighting = {
 		glare = 0.2,
 		haze = 1.4,
 	},
-	bloom = { enabled = true, intensity = 0.3, size = 22, threshold = 1.1 },
+	bloom = { enabled = true, intensity = 0.18, size = 20, threshold = 1.2 }, -- 14.12.2026 gedämpft (vorher 0.3/22/1.1)
 	colorCorrection = { enabled = true, saturation = 0.12, contrast = 0.06 },
 	--- Namen der angelegten Objekte in Lighting (werden beim Neubau ersetzt).
 	names = { atmosphere = "LobbyAtmosphere", bloom = "LobbyBloom", color = "LobbyColor" },
@@ -388,6 +388,11 @@ Lobby.client = {
 	hintDistance = 26,
 	--- Sekunden zwischen zwei Abstandsprüfungen.
 	hintInterval = 0.2,
+	--- Zonen, die sich in der Nähe von selbst öffnen (ohne Taste): Radius zum Prompt-Anker in Studs, `enter` löst
+	--- einmal aus, erst nach `leave` wieder (10.12.2026: Kämpfen-Schild der Arena).
+	autoOpen = {
+		Battle = { enter = 6, leave = 11 }, -- 14.12.2026 kleiner (vorher 12 / 20), Wunsch des Nutzers
+	} :: { [string]: { enter: number, leave: number } },
 	highlight = {
 		fillTransparency = 0.88,
 		fillPulse = 0.7,

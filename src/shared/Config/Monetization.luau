@@ -57,6 +57,10 @@ export type GamepassDef = {
 	order: number?,
 	--- Shop-Ausbau 08.12.2026: Wirkung erst, wenn Roblox den Besitz bestätigt (ownsPassConfirmed).
 	needsConfirmation: boolean?,
+	--- Store 10.12.2026: Bild der Karte (Config/UiIcons-Name) und Kartenfarbe ("Common" | "Rare" | "Epic" |
+	--- "Legendary" | "Mythic"; fehlt sie, gilt die Preis-Stufe, siehe Monetization.ui.tierByPrice)
+	icon: string?,
+	tier: string?,
 }
 
 --[[
@@ -70,6 +74,16 @@ export type GamepassDef = {
 	  { kind = "playtimeSkipAll" }                 Welle E: alle Spielzeit-Belohnungen der Sitzung sofort bereit
 	  { kind = "traitReroll" }                     Welle E: offenes Trait-Angebot neu würfeln (sonst Guthaben)
 	  fehlt grant: currencyAmount = Fossilien, "SeasonPassPremium" = Premium (wie bisher)
+	Store 10.12.2026 (alles gegen Robux):
+	  { kind = "coins", times }                    Münzen = times × Preis des Münzen-Eis 4 im höchsten offenen
+	                                               Zeitalter (Monetization.coinsEggSlot): wächst mit dem Spiel mit
+	  { kind = "eggs", pack, count }               count Eier öffnen: pack = "BigPack" (Fossil-Ei 6) oder "MegaPack"
+	                                               (Spezial-Ei 7) des höchsten offenen Zeitalters (Eggs.legacyPackSlots).
+	                                               Gutschrift als Ei-Guthaben (extra.Shop.eggCredits), geöffnet wird
+	                                               gleich danach bzw. beim nächsten Beitritt (Platz im Inventar nötig)
+	  { kind = "bundle", coins?, fossils?, potion? = { potionId, seconds }, maxLuck? = seconds,
+	    eggs? = { pack, count } }                  Pack (Starter/Advanced/Premium): alles zusammen. coins wie "coins"
+	                                               (times). oncePerPlayer = nur einmal pro Spieler (extra.Shop.bought)
 ]]
 export type ProductDef = {
 	key: string,
@@ -81,6 +95,10 @@ export type ProductDef = {
 	tab: string?,
 	order: number?,
 	grant: { [string]: any }?,
+	--- Store 10.12.2026: Bild, Kartenfarbe (wie GamepassDef), nur einmal pro Spieler kaufbar
+	icon: string?,
+	tier: string?,
+	oncePerPlayer: boolean?,
 }
 
 local gamepasses: { GamepassDef } = {
@@ -271,7 +289,7 @@ local products: { ProductDef } = {
 		key = "MaxLuck10",
 		id = 0,
 		displayName = "Max-Glück (10 Min.)",
-		description = "10 Minuten lang zählt dein Glück aus Siegen als voll (Deckel deiner Stufe), dazu ×2.",
+		description = "10 Minuten lang ×2 Glück beim Öffnen von Eiern (stapelt mit Pass und Trank).",
 		priceRobux = 399,
 		tab = "boosts",
 		order = 20,
@@ -282,7 +300,7 @@ local products: { ProductDef } = {
 		key = "RebirthSkip",
 		id = 0,
 		displayName = "Rebirth ohne Fossilien",
-		description = "Dein nächster Rebirth kostet keine Fossilien. Die Bedingungen bleiben (Eiszeit offen, Glück-Deckel).",
+		description = "Dein nächster Rebirth kostet keine Fossilien. Die Rebirth-Punkte brauchst du trotzdem.",
 		priceRobux = 299,
 		tab = "boosts",
 		order = 40,
@@ -293,7 +311,7 @@ local products: { ProductDef } = {
 		key = "RebirthFill",
 		id = 0,
 		displayName = "Rebirth überspringen",
-		description = "Füllt dein Glück sofort bis zum Deckel. Damit öffnen sich alle Zonen bis Eiszeit III. Der Fossilien-Preis bleibt.",
+		description = "Füllt deine Rebirth-Punkte sofort auf. Der Fossilien-Preis bleibt.",
 		priceRobux = 99,
 		tab = "rebirth",
 		order = 10,
@@ -406,6 +424,173 @@ local products: { ProductDef } = {
 		order = 20,
 		grant = { kind = "meteorNuke" },
 	},
+	---------------------------------------------------------------------------
+	-- Store 10.12.2026 (Wunsch Spieler): Packs, Limited-Eier, Eier und Münzen gegen Robux
+	---------------------------------------------------------------------------
+	{
+		key = "StarterPack",
+		id = 0,
+		displayName = "Starter Pack",
+		description = "10× Münzen-Ei-Preis, 1'500 Fossilien, Glückstrank ×2 (30 Min.) und 1 Fossil-Ei. Nur einmal!",
+		priceRobux = 99,
+		tab = "bundles",
+		order = 10,
+		icon = "chestWood",
+		tier = "Rare",
+		oncePerPlayer = true,
+		grant = { kind = "bundle", coins = 10, fossils = 1500, potion = { potionId = "LuckPotion", seconds = 1800 }, eggs = { pack = "BigPack", count = 1 } },
+	},
+	{
+		key = "AdvancedPack",
+		id = 0,
+		displayName = "Advanced Pack",
+		description = "40× Münzen-Ei-Preis, 8'000 Fossilien, Glückstrank ×5 (15 Min.) und 1 Limited-Ei.",
+		priceRobux = 449,
+		tab = "bundles",
+		order = 20,
+		icon = "chestSilver",
+		tier = "Epic",
+		grant = { kind = "bundle", coins = 40, fossils = 8000, potion = { potionId = "LuckPotionX5", seconds = 900 }, eggs = { pack = "MegaPack", count = 1 } },
+	},
+	{
+		key = "PremiumPack",
+		id = 0,
+		displayName = "Premium Pack",
+		description = "150× Münzen-Ei-Preis, 30'000 Fossilien, Glückstrank ×10 (15 Min.), 10 Min. Max-Glück und 3 Limited-Eier.",
+		priceRobux = 1299,
+		tab = "bundles",
+		order = 30,
+		icon = "chestCrystal",
+		tier = "Legendary",
+		grant = {
+			kind = "bundle",
+			coins = 150,
+			fossils = 30000,
+			potion = { potionId = "LuckPotionX10", seconds = 900 },
+			maxLuck = 600,
+			eggs = { pack = "MegaPack", count = 3 },
+		},
+	},
+	{
+		key = "LimitedEgg1",
+		id = 0,
+		displayName = "Limited-Ei",
+		description = "1 Spezial-Ei deines höchsten Zeitalters: die krassesten Dinos, Secret möglich, mehr Varianten.",
+		priceRobux = 149,
+		tab = "limited",
+		order = 10,
+		icon = "eggGolden",
+		tier = "Epic",
+		grant = { kind = "eggs", pack = "MegaPack", count = 1 },
+	},
+	{
+		key = "LimitedEgg3",
+		id = 0,
+		displayName = "3 Limited-Eier",
+		description = "3 Spezial-Eier deines höchsten Zeitalters auf einmal.",
+		priceRobux = 399,
+		tab = "limited",
+		order = 20,
+		icon = "eggGolden",
+		tier = "Legendary",
+		grant = { kind = "eggs", pack = "MegaPack", count = 3 },
+	},
+	{
+		key = "LimitedEgg10",
+		id = 0,
+		displayName = "10 Limited-Eier",
+		description = "10 Spezial-Eier deines höchsten Zeitalters auf einmal.",
+		priceRobux = 1199,
+		tab = "limited",
+		order = 30,
+		icon = "limitedStar",
+		tier = "Mythic",
+		grant = { kind = "eggs", pack = "MegaPack", count = 10 },
+	},
+	{
+		key = "FossilEgg1",
+		id = 0,
+		displayName = "Fossil-Ei",
+		description = "1 Fossil-Ei (Platz 6) deines höchsten Zeitalters.",
+		priceRobux = 39,
+		tab = "eggs",
+		order = 10,
+		icon = "eggBasic",
+		tier = "Common",
+		grant = { kind = "eggs", pack = "BigPack", count = 1 },
+	},
+	{
+		key = "FossilEgg3",
+		id = 0,
+		displayName = "3 Fossil-Eier",
+		description = "3 Fossil-Eier (Platz 6) deines höchsten Zeitalters.",
+		priceRobux = 99,
+		tab = "eggs",
+		order = 20,
+		icon = "eggRare",
+		tier = "Rare",
+		grant = { kind = "eggs", pack = "BigPack", count = 3 },
+	},
+	{
+		key = "FossilEgg10",
+		id = 0,
+		displayName = "10 Fossil-Eier",
+		description = "10 Fossil-Eier (Platz 6) deines höchsten Zeitalters.",
+		priceRobux = 299,
+		tab = "eggs",
+		order = 30,
+		icon = "eggHatch",
+		tier = "Epic",
+		grant = { kind = "eggs", pack = "BigPack", count = 10 },
+	},
+	{
+		key = "CoinsSmall",
+		id = 0,
+		displayName = "Münz-Häufchen",
+		description = "3× der Preis des teuersten Münzen-Eis deines Zeitalters.",
+		priceRobux = 49,
+		tab = "coins",
+		order = 10,
+		icon = "coins",
+		tier = "Common",
+		grant = { kind = "coins", times = 3 },
+	},
+	{
+		key = "CoinsMedium",
+		id = 0,
+		displayName = "Münz-Stapel",
+		description = "10× der Preis des teuersten Münzen-Eis deines Zeitalters.",
+		priceRobux = 149,
+		tab = "coins",
+		order = 20,
+		icon = "coinStack",
+		tier = "Rare",
+		grant = { kind = "coins", times = 10 },
+	},
+	{
+		key = "CoinsLarge",
+		id = 0,
+		displayName = "Geldsack",
+		description = "30× der Preis des teuersten Münzen-Eis deines Zeitalters.",
+		priceRobux = 399,
+		tab = "coins",
+		order = 30,
+		icon = "moneyBag",
+		tier = "Epic",
+		grant = { kind = "coins", times = 30 },
+	},
+	{
+		key = "CoinsHuge",
+		id = 0,
+		displayName = "Schatztruhe",
+		description = "90× der Preis des teuersten Münzen-Eis deines Zeitalters.",
+		priceRobux = 999,
+		tab = "coins",
+		order = 40,
+		icon = "chestGold",
+		tier = "Legendary",
+		grant = { kind = "coins", times = 90 },
+	},
 	{
 		-- Premium-Spur des Saison-Passes. Pro Saison einmal kaufbar.
 		key = "SeasonPassPremium",
@@ -511,7 +696,31 @@ Monetization.oddsEffects = {
 	PlaytimeSkipAll = "playtimeSkip",
 	-- Welle E 08.12.2026: Glück bis zum Deckel ändert die Chancen (vorher/nachher zeigen)
 	RebirthFill = "rebirthFill",
+	-- Store 10.12.2026: Robux-Eier und Packs mit Eiern (Chancen pro Ei vor dem Kauf)
+	StarterPack = "robuxEggs",
+	AdvancedPack = "robuxEggs",
+	PremiumPack = "robuxEggs",
+	LimitedEgg1 = "robuxEggs",
+	LimitedEgg3 = "robuxEggs",
+	LimitedEgg10 = "robuxEggs",
+	FossilEgg1 = "robuxEggs",
+	FossilEgg3 = "robuxEggs",
+	FossilEgg10 = "robuxEggs",
 } :: { [string]: string }
+
+--- Store 10.12.2026: Münzen-Angebote (grant.kind "coins", Packs mit coins) = times × Preis dieses Münzen-Eis (Platz)
+--- im höchsten offenen Zeitalter des Spielers (Eggs.prices). Trias 5'000, Jura 80'000, Kreide 1 Mio., Eiszeit 10 Mio.
+Monetization.coinsEggSlot = 4
+
+--- Store 10.12.2026: Robux-Eier (grant.kind "eggs" und Packs) werden als Guthaben gemerkt und dann geöffnet.
+---   maxPerOpen   so viele Eier pro Öffnen-Schritt (Packs.maxEggsPerOpen ist die obere Grenze)
+---   retrySeconds nächster Versuch, wenn das Öffnen nicht ging (z. B. Inventar voll)
+---   maxRetries   so oft pro Sitzung; danach erst beim nächsten Beitritt wieder
+Monetization.eggCredits = {
+	maxPerOpen = 10,
+	retrySeconds = 30,
+	maxRetries = 20,
+}
 
 ---------------------------------------------------------------------------
 -- Shop-Ausbau 08.12.2026: Wirkungen der neuen Gamepässe
@@ -626,9 +835,9 @@ Monetization.texts = {
 	rebirthSkipNote = "Rebirth-Skip: kein Fossilien-Preis ({count} übrig)",
 	rebirthDiscountNote = "Rebirth −{percent} % aktiv (statt {price})",
 	-- Welle E 08.12.2026
-	rebirthFillDone = "Glück aufgefüllt! Dein Glück steht am Deckel, die Zonen öffnen sich.",
-	rebirthFillNotNeeded = "Dein Glück ist schon am Deckel.",
-	rebirthFillStored = "Dein Glück war schon am Deckel: \"Überspringen\" ist gespeichert ({count}) und wirkt beim nächsten Druck gratis.",
+	rebirthFillDone = "Rebirth-Punkte aufgefüllt!",
+	rebirthFillNotNeeded = "Deine Rebirth-Punkte sind schon voll.",
+	rebirthFillStored = "Deine Rebirth-Punkte waren schon voll: \"Überspringen\" ist gespeichert ({count}) und wirkt beim nächsten Druck gratis.",
 	rebirthFillFull = "Du hast schon {count} \"Überspringen\" gespeichert.",
 	playtimeSkipAllRefund = "Alle Belohnungen waren schon bereit. Dafür bekommst du {amount} {currency}.",
 	playtimeSkipAllDone = "Alle Spielzeit-Belohnungen dieser Sitzung sind bereit!",
@@ -637,6 +846,13 @@ Monetization.texts = {
 	traitRerollStored = "Kein Trait-Angebot offen: beim nächsten Angebot würfelst du damit gratis neu ({count} gespeichert).",
 	traitRerollNoOffer = "Du hast gerade kein Trait-Angebot.",
 	traitRerollFull = "Du hast schon {count} Trait-Rerolls gespeichert.",
+	-- Store 10.12.2026
+	coinsDone = "{amount} Münzen gutgeschrieben!",
+	eggsDone = "{count} {egg} gutgeschrieben! Sie öffnen sich gleich.",
+	eggsWaiting = "Du hast noch {count} gekaufte Eier. Mach Platz im Inventar, dann öffnen sie sich.",
+	bundleDone = "{name} gutgeschrieben!",
+	oncePerPlayer = "Dieses Angebot gibt es nur einmal pro Spieler.",
+	paidRandomRestricted = "In deinem Land sind Robux-Eier nicht erlaubt.",
 	sessionPassOwned = "Gilt bis du den Server verlässt (Spielzeit-Belohnung). Kaufen macht ihn dauerhaft.",
 }
 
@@ -644,16 +860,30 @@ Monetization.texts = {
 -- Shop-Ausbau 08.12.2026: Anzeige (Client). DisplayOrder-Regel: docs/SCHNITTSTELLEN.md.
 ---------------------------------------------------------------------------
 Monetization.ui = {
-	--- Reiter im Shop (Reihenfolge). "packs" = Eier (Münzen und Fossilien, kein Robux; ID bleibt "packs").
+	--- Reiter im Shop links (Reihenfolge, Store 10.12.2026: alles gegen Robux). color = Theme.families-Name (Kachel,
+	--- Kontrast zum Icon), icon = Config/UiIcons-Name. "packs" bleibt das Kürzel der Ei-Prompts in der Welt (öffnet nur
+	--- das Ei-Fenster, MenuController/EggShop.openEgg).
 	tabs = {
-		{ id = "passes", text = "Gamepässe" },
-		{ id = "boosts", text = "Tränke & Boosts" },
-		{ id = "currency", text = "Fossilien" },
-		{ id = "server", text = "Server" },
-		{ id = "packs", text = "Eier" },
+		{ id = "bundles", text = "Packs", icon = "chestGold", color = "social" },
+		{ id = "limited", text = "Limited", icon = "limitedStar", color = "progress" },
+		{ id = "eggs", text = "Eier", icon = "eggRare", color = "amber" },
+		{ id = "boosts", text = "Boosts", icon = "luckPotion", color = "collect" },
+		{ id = "currency", text = "Knochen", icon = "currency", color = "economy" },
+		{ id = "coins", text = "Münzen", icon = "coinStack", color = "green" },
+		{ id = "passes", text = "Pässe", icon = "premiumPass", color = "yellow" },
 	},
 	--- Alte Reiter-IDs (andere Fenster öffnen den Shop noch so) -> neuer Reiter.
-	tabAliases = { slots = "passes", luck = "boosts" },
+	tabAliases = { slots = "passes", luck = "boosts", server = "boosts", starter = "bundles", eier = "eggs" },
+	--- Kartenfarbe nach Preis, wenn ein Angebot kein `tier` hat (bis einschliesslich Robux).
+	tierByPrice = {
+		{ maxRobux = 79, tier = "Common" },
+		{ maxRobux = 199, tier = "Rare" },
+		{ maxRobux = 499, tier = "Epic" },
+		{ maxRobux = 1499, tier = "Legendary" },
+		{ maxRobux = math.huge, tier = "Mythic" },
+	},
+	--- Roter Hinweis auf jeder Store-Karte (Wunsch Spieler 10.12.2026).
+	limitedText = "LIMITED TIME ONLY",
 	--- Leiste "aktive Boosts" mit Restzeit (eigenes ScreenGui im Menü-Band 10–19).
 	boostHudDisplayOrder = 14,
 	--- Server-Ansagen als grosses Banner (eigenes Band "Ansagen" 40–49, über Kampf-UI, unter Toasts 100).

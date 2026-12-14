@@ -142,6 +142,10 @@ local function sanitize(data: any, notes: { string })
 		if dino.locked ~= true then
 			dino.locked = nil
 		end
+		-- 13.12.2026: Herkunfts-Ei (Text wie "Trias_4" oder nil)
+		if dino.egg ~= nil and (type(dino.egg) ~= "string" or #dino.egg > Config.MaxIdLength) then
+			dino.egg = nil
+		end
 		-- Sicherheit C2 08.12.2026: Herkunft "Handel" (nur true oder nil)
 		if dino.traded ~= true then
 			dino.traded = nil

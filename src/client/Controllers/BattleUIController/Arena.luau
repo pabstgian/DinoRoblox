@@ -24,9 +24,21 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local TrainerRig = require(script.Parent:WaitForChild("TrainerRig") :: ModuleScript)
+local Look = require(script.Parent:WaitForChild("BattleLook") :: ModuleScript)
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 local Anim = require(script.Parent:WaitForChild("Anim") :: ModuleScript)
+-- Politur 14.12.2026: Angriffs-Uhr (Zeitlupe/Pause im Angriffs-Labor; im Spiel Tempo 1) für Bewegung und Wackeln
+local FxClock = require(
+	game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Animations"):WaitForChild("Clock") :: ModuleScript
+) :: any
+-- Angriffsanimationen 11.12.2026: Effekte der Angriffe (fehlt das Modul, laufen die Kämpfe ohne sie)
+local okAttackFx, AttackFx = pcall(require, script.Parent:WaitForChild("AttackFx", 5) :: ModuleScript)
+if not okAttackFx then
+	warn(`[BattleUI] AttackFx fehlt: {tostring(AttackFx)}`)
+	AttackFx = nil
+end
 
 local DinoBuilder = Util.loadShared("Modules", "DinoBuilder")
 local Config = Util.Config
@@ -250,6 +262,12 @@ local function makeMotion(name: string, actor: Actor, providerPlayed: boolean): 
 		return 0.55, function(t: number): CFrame
 			return CFrame.new(0, sine(t) * height * 0.15, -sine(t) * math.min(length * 0.4, A.gap * 0.8))
 		end, false
+	elseif name == "Dodge" then
+		-- Angriffsanimationen 11.12.2026: Ausweichen = Seitschritt mit leichter Neigung
+		return 0.36, function(t: number): CFrame
+			local k = sine(t)
+			return CFrame.new(k * width * 0.45, k * height * 0.05, k * 0.4) * CFrame.Angles(0, 0, -k * 0.12)
+		end, false
 	elseif name == "Hit" then
 		return 0.28, function(t: number): CFrame
 			local k = sine(t)
@@ -317,10 +335,31 @@ local PROVIDER_NAMES: { [string]: string } = {
 --[[
 	params = { arenaType: string, yourSide: number, yourRef: number?, lowQuality: boolean }
 ]]
+--- Private Arena bereitstellen (13.12.2026). false = keine Kopie möglich.
+function Arena:_ensurePrivate(age: string?): boolean
+	local ok, result = pcall(function()
+		local PrivateArena = require(script.Parent:WaitForChild("PrivateArena", 5) :: ModuleScript) :: any
+		return PrivateArena.ensure(age)
+	end)
+	if not ok then
+		warn(`[BattleUI] Private Arena: {tostring(result)}`)
+		return false
+	end
+	return result == true
+end
+
 function Arena.new(params: { [string]: any }): any
 	local self: any = setmetatable({}, Arena)
 	-- P2-UI Kampf 09.12.2026: Ort über Settings.arenaOrigin (Umzug in die Map-Arena = nur Map.arena.useForBattles).
-	self.origin = Settings.arenaOrigin(params.age)
+	-- Zuschauen 10.12.2026: dazu der Platz (params.stage) in der Arena.
+	self.origin = Settings.arenaOrigin(params.age, params.stage, params.private == true)
+	-- 13.12.2026: private Arena (Trainer, Bosse, Raids, ...): lokale Kopie der Hauptarena bereitstellen. Fehlt die
+	-- Hauptarena, läuft der Kampf am normalen Platz (nur ohne Zuschauer).
+	if params.private == true and not self:_ensurePrivate(params.age) then
+		self.origin = Settings.arenaOrigin(params.age, params.stage)
+	end
+	-- Zuschauen 10.12.2026: spectator = true baut nur Dinos und Avatare, die Kamera bleibt beim Spieler.
+	self.spectator = params.spectator == true
 	self.avatars = {} :: { [number]: any }
 	self.avatarSpecs = {} :: { [number]: any }
 	self.zoomUntil = 0
@@ -338,25 +377,35 @@ function Arena.new(params: { [string]: any }): any
 	self.shakeUntil = 0
 	self.shakeMag = 0
 	self.lastViewport = Vector2.zero
+	-- Angriffsanimationen 11.12.2026: Arena-Typ (Effekte passen sich an) und Angriffs-Effekte
+	self.arenaType = params.arenaType or "Land"
+	self.fx = if AttackFx then AttackFx.new(self) else nil
 
 	local folder = Instance.new("Folder")
-	folder.Name = "BattleArena"
+	folder.Name = if self.spectator then "SpectateArena" else "BattleArena"
 	folder.Parent = Workspace
 	self.folder = folder
 	-- In der Map-Arena (Map.arena.useForBattles) stehen Boden und Kulisse schon. STUDIO-TEST beim Umzug.
-	if not Settings.useMapArena() then
+	if not Settings.useMapArena() and not self.spectator then
 		buildScenery(folder, self.origin, params.arenaType or "Land")
 	end
 
+	if not self.spectator then
+		Look.arena(folder, params.age, params.private, self.bin)
+	end
 	local camera = Workspace.CurrentCamera
 	self.camera = camera
-	self.savedCameraType = camera.CameraType
-	self.savedFov = camera.FieldOfView
-	camera.CameraType = Enum.CameraType.Scriptable
-	camera.FieldOfView = A.cameraFov
+	if not self.spectator then
+		self.savedCameraType = camera.CameraType
+		self.savedFov = camera.FieldOfView
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.FieldOfView = A.cameraFov
+	end
 	self:_fitCamera()
 	self.cameraCurrent = self.cameraTarget
-	camera.CFrame = self.cameraTarget
+	if not self.spectator then
+		camera.CFrame = self.cameraTarget
+	end
 
 	self.bin.add(RunService.RenderStepped:Connect(function(dt: number)
 		self:_update(dt)
@@ -487,7 +536,12 @@ function Arena:spawn(ref: number, side: number, dino: any, dinoIndex: number)
 		dying = false,
 		dirty = true,
 	}
+	(actor :: any).isBoss = isBoss -- Angriffsanimationen: Bosse spielen die oberste Stufe
 	self.actors[ref] = actor
+	if not self.spectator then
+		local data: any = actor
+		data.footprint = Look.fighter(model, size, self.lowQuality)
+	end
 	actor.providerIdle = Anim.play(model, "Idle")
 	self:play(ref, "Enter")
 	self:_placeAvatar(ref)
@@ -498,7 +552,7 @@ end
 -- Avatare hinter den Dinos (P2-UI Kampf 09.12.2026)
 ---------------------------------------------------------------------------
 
---- Klötzchen-Figur für Bots und Trainer (kein Asset nötig). spec = { name, boss? }. Outfit: Settings.outfitOf.
+--- Klötzchen-Figur für Bots (kein Asset nötig). spec = { name, boss? }. Outfit: Settings.outfitOf.
 local function buildBlockAvatar(spec: any): Model
 	local K = Settings.kampf.avatar
 	local outfit = Settings.outfitOf(spec.name)
@@ -587,7 +641,7 @@ end
 
 --[[
 	Avatare der Einheiten. specs = { { ref, side, userId?, name, boss? } }. Echte Spieler auf diesem Server:
-	Kopie ihres Charakters; Bots und Trainer: Klötzchen-Figur mit Outfit nach Name (immer gleich).
+	Kopie ihres Charakters; Trainer: R15, Bots: Klötzchen-Figur mit Outfit nach Name (immer gleich).
 ]]
 function Arena:setAvatars(specs: { any })
 	if A.avatars == false then
@@ -596,7 +650,15 @@ function Arena:setAvatars(specs: { any })
 	for _, spec in specs do
 		if type(spec) == "table" and type(spec.ref) == "number" then
 			self.avatarSpecs[spec.ref] = spec
-			self:_placeAvatar(spec.ref)
+			if spec.trainerId then
+				TrainerRig.whenReady(self.folder, function()
+					if self.destroyed then return end
+					self:_placeAvatar(spec.ref)
+					self:_fitCamera()
+				end)
+			else
+				self:_placeAvatar(spec.ref)
+			end
 		end
 	end
 	self:_fitCamera()
@@ -610,7 +672,10 @@ function Arena:_placeAvatar(ref: number)
 	local avatar = self.avatars[ref]
 	if avatar == nil then
 		local model: Model? = nil
-		if type(spec.userId) == "number" and spec.userId > 0 then
+		if spec.trainerId then
+			model = TrainerRig.build(spec.trainerId)
+			if not model then return end
+		elseif type(spec.userId) == "number" and spec.userId > 0 then
 			model = cloneCharacter(spec.userId)
 		end
 		if model == nil then
@@ -625,6 +690,11 @@ function Arena:_placeAvatar(ref: number)
 		end)
 		built.Parent = self.folder
 		avatar = { model = built, height = built:GetExtentsSize().Y }
+		if spec.trainerId then
+			avatar.pose = TrainerRig.animator(built, spec.trainerId)
+			local foot = built:FindFirstChild("LeftFoot") :: BasePart
+			avatar.floor = built:GetPivot().Y - foot.Position.Y + foot.Size.Y * 0.5
+		end
 		self.avatars[ref] = avatar
 	end
 	-- hinter dem Dino (weg vom Gegner) und zur Seite; im Boss-Raid (mehrere Reihen) nur nach hinten
@@ -638,8 +708,8 @@ function Arena:_placeAvatar(ref: number)
 	if lane.count <= 1 then
 		z += (if own then -1 else 1) * A.avatarSide
 	end
-	local position = self.origin + Vector3.new(x, avatar.height * 0.5, z)
-	local target = self.origin + Vector3.new(-dir * 10, avatar.height * 0.5, z * 0.5)
+	local position = self.origin + Vector3.new(x, avatar.floor or avatar.height * 0.5, z)
+	local target = self.origin + Vector3.new(-dir * 10, avatar.floor or avatar.height * 0.5, z * 0.5)
 	avatar.model:PivotTo(CFrame.lookAt(position, target))
 end
 
@@ -666,6 +736,9 @@ function Arena:remove(ref: number)
 		return
 	end
 	self.actors[ref] = nil
+	if self.fx then
+		pcall(self.fx.cancel, self.fx, ref)
+	end
 	pcall(Anim.stop, actor.model, nil)
 	actor.model:Destroy()
 end
@@ -677,6 +750,9 @@ function Arena:knockOut(ref: number)
 		return
 	end
 	self.actors[ref] = nil
+	if self.fx then
+		pcall(self.fx.cancel, self.fx, ref) -- Angriffsanimationen: eigener Angriff bricht sauber ab
+	end
 	actor.dying = true
 	pcall(DinoBuilder.setNameplate, actor.model, false)
 	actor.glowColor = nil
@@ -712,7 +788,7 @@ function Arena:_playOn(actor: Actor, name: string)
 	end
 	local duration, fn, hold = makeMotion(name, actor, providerPlayed)
 	if duration ~= nil and fn ~= nil then
-		actor.motion = { fn = fn, start = os.clock(), duration = duration, hold = hold }
+		actor.motion = { fn = fn, start = FxClock.now(), duration = duration, hold = hold }
 		actor.dirty = true
 	end
 end
@@ -725,6 +801,77 @@ function Arena:play(ref: number, name: string)
 		return
 	end
 	self:_playOn(actor, name)
+end
+
+--[[
+	Angriffsanimationen 11.12.2026: Angriff mit Spur ("Attack" = Normalangriff, "Special" = Bubble, "Super").
+	opts = { impactTime?, onMarker? }. Rückgabe: Spur aus Shared.Animations (Marker "Impact", "Impact2" …) oder nil
+	(kein Modell / kein Modul: dann die einfache Bewegung am Wurzelteil wie bisher). Mit Spur macht das Wurzelteil
+	einen Ausfallschritt, der genau auf den Einschlag-Markern sitzt.
+]]
+function Arena:playAttack(ref: number, clip: string, opts: any?): any?
+	local actor = self.actors[ref]
+	if actor == nil or actor.dying then
+		return nil
+	end
+	local o = opts or {}
+	local track = Anim.playTrack(actor.model, clip, { impactTime = o.impactTime, onMarker = o.onMarker })
+	if track == nil then
+		self:_playOn(actor, if clip == "Attack" then "Attack" elseif clip == "Super" then "SuperHit" else "Special")
+		return nil
+	end
+	local times = {}
+	local speed = tonumber(track.speed) or 1
+	local ni, ir = track.impact, track.impactReal
+	for _, m in track.markers or {} do
+		if type(m.name) == "string" and string.sub(m.name, 1, 6) == "Impact" then
+			local real = if ir and ni then (if m.t <= ni then m.t * ir / ni else ir + (m.t - ni) / speed) else m.t / speed
+			table.insert(times, real)
+		end
+	end
+	table.sort(times)
+	local duration = tonumber(track.duration) or 0
+	if #times > 0 and duration > 0.05 then
+		local size = actor.size
+		local reach = math.min(size.Z * 0.22, A.gap * 0.45) * (if clip == "Attack" then 1 elseif clip == "Super" then 1.8 else 1.4)
+		local first, last = times[1], times[#times]
+		local rise = math.max(math.min(0.16, first), 0.01)
+		local back = math.min(0.3, math.max(duration - last, 0.05))
+		actor.motion = {
+			fn = function(u: number): CFrame
+				local t = u * duration
+				local k
+				if t < first - rise then
+					k = 0
+				elseif t < first then
+					k = easeOut((t - first + rise) / rise)
+				elseif t <= last then
+					k = 1
+				else
+					k = 1 - easeOut(math.min((t - last) / back, 1))
+				end
+				return CFrame.new(0, 0, -k * reach)
+			end,
+			start = FxClock.now(),
+			duration = duration,
+			hold = false,
+		}
+		actor.dirty = true
+	end
+	return track
+end
+
+--- Angriffsanimationen 11.12.2026: laufenden Angriff abbrechen (Spezial abgebrochen, Dino verlässt das Feld).
+function Arena:stopAttack(ref: number)
+	local actor = self.actors[ref]
+	if actor == nil then
+		return
+	end
+	for _, name in { "Attack", "Special", "Super" } do
+		pcall(Anim.stop, actor.model, name)
+	end
+	actor.motion = nil
+	actor.dirty = true
 end
 
 --- Kurzes Aufleuchten (Treffer).
@@ -756,9 +903,41 @@ end
 
 function Arena:shake(magnitude: number, seconds: number?)
 	local duration = seconds or A.shakeSeconds
-	self.shakeMag = math.max(magnitude, if os.clock() < self.shakeUntil then self.shakeMag else 0)
-	self.shakeUntil = os.clock() + duration
+	local now = FxClock.now()
+	self.shakeMag = math.max(magnitude, if now < self.shakeUntil then self.shakeMag else 0)
+	self.shakeUntil = now + duration
 	self.shakeDuration = duration
+end
+
+--[[
+	Politur 14.12.2026: Rückstoss des getroffenen Dinos nach Wucht (power 0.5 = leicht … 3 = Super/Krit).
+	Schnell zurück, langsamer wieder vor; ersetzt die kurze Bewegung von "Hit" (die Animation selbst läuft weiter).
+]]
+function Arena:recoil(ref: number, power: number)
+	local actor = self.actors[ref]
+	if actor == nil or actor.dying then
+		return
+	end
+	local p = math.clamp(power, 0.3, 3)
+	local dist = (0.5 + 0.55 * p) * math.clamp(actor.size.Z / 10, 0.7, 2)
+	local tilt = 0.035 * p
+	actor.motion = {
+		fn = function(u: number): CFrame
+			-- 22 % der Zeit zurück (bremst aus), der Rest weich wieder vor
+			local k
+			if u < 0.22 then
+				k = 1 - (1 - u / 0.22) ^ 2
+			else
+				local r = (u - 0.22) / 0.78
+				k = 1 - r * r * (3 - 2 * r)
+			end
+			return CFrame.new(0, 0, k * dist) * CFrame.Angles(-k * tilt, 0, 0)
+		end,
+		start = FxClock.now(),
+		duration = 0.3 + 0.07 * p,
+		hold = false,
+	}
+	actor.dirty = true
 end
 
 ---------------------------------------------------------------------------
@@ -1146,7 +1325,18 @@ function Arena:_fitCamera()
 		local p = actor.basePivot.Position - self.origin
 		maxH = math.max(maxH, actor.size.Y)
 		maxX = math.max(maxX, math.abs(p.X))
-		addBox(Vector3.new(p.X, 0, p.Z), Vector3.new(actor.size.Z * 0.5, 0, actor.size.X * 0.5), actor.size.Y)
+		-- 14.12.2026 (Wunsch des Nutzers: bei ganz grossen Dinos etwas näher): sehr lange Dinos zählen nur mit dem
+		-- vorderen Teil (Kopf und Rumpf zur Mitte hin), das Schwanzende darf aus dem Bild ragen. Normale unverändert.
+		local length = actor.size.Z
+		local bigLength: number = A.cameraBigLength or 34
+		if length > bigLength then
+			local kept = bigLength + (length - bigLength) * (A.cameraBigKeep or 0.45)
+			local toMiddle = if p.X > 0 then -1 else 1
+			local front = p.X + toMiddle * length * 0.5
+			addBox(Vector3.new(front - toMiddle * kept * 0.5, 0, p.Z), Vector3.new(kept * 0.5, 0, actor.size.X * 0.5), actor.size.Y)
+		else
+			addBox(Vector3.new(p.X, 0, p.Z), Vector3.new(actor.size.Z * 0.5, 0, actor.size.X * 0.5), actor.size.Y)
+		end
 	end
 	for _, avatar in self.avatars do
 		local p = avatar.model:GetPivot().Position - self.origin
@@ -1155,10 +1345,6 @@ function Arena:_fitCamera()
 	if #points == 0 then
 		addBox(Vector3.zero, Vector3.new(10, 0, 4), 6)
 	end
-	local yaw, pitch = math.rad(A.cameraYawDeg or 0), math.rad(A.cameraPitchDeg)
-	local forward = Vector3.new(math.cos(yaw) * math.cos(pitch), -math.sin(pitch), -math.sin(yaw) * math.cos(pitch))
-	local right = Vector3.new(math.sin(yaw), 0, math.cos(yaw))
-	local up = right:Cross(forward).Unit
 	local focusLocal = Vector3.new(maxX * (A.cameraFocusShift or 0), maxH * A.cameraFocusHeight, 0)
 	local tanV = math.tan(math.rad(A.cameraFov) * 0.5)
 	local tanH = tanV * aspect
@@ -1169,28 +1355,105 @@ function Arena:_fitCamera()
 	local band = math.max(1 - topReserve - bottomReserve, 0.4)
 	local tanBand = tanV * band
 	local m = A.cameraMargin
-	local distance = A.cameraMinDistance
-	for _, point in points do
-		local rel = point - focusLocal
-		local x, y, z = rel:Dot(right), rel:Dot(up), rel:Dot(forward)
-		distance = math.max(distance, math.abs(x) * m / tanH - z, math.abs(y) * m / tanBand - z)
-	end
-	distance = math.clamp(distance, A.cameraMinDistance, A.cameraMaxDistance)
 	local focus = self.origin + focusLocal
 	self.cameraFocus = focus
-	-- Mitte des Streifens liegt bei (bottom - top) in Bildschirm-Koordinaten (-1 unten .. 1 oben): Kamera parallel
-	-- verschieben, damit der Blickpunkt dort erscheint (Blickrichtung bleibt). STUDIO-TEST: Lage am Handy.
-	local lift = -(bottomReserve - topReserve) * distance * tanV
-	local eye = focus - forward * distance + up * lift
+
+	--- Kamera für einen Neigungswinkel: (Augenpunkt, Blickrichtung, Abstand).
+	local function solve(pitchDeg: number): (Vector3, Vector3, number)
+		local yaw, pitch = math.rad(A.cameraYawDeg or 0), math.rad(pitchDeg)
+		local forward = Vector3.new(math.cos(yaw) * math.cos(pitch), -math.sin(pitch), -math.sin(yaw) * math.cos(pitch))
+		local right = Vector3.new(math.sin(yaw), 0, math.cos(yaw))
+		local up = right:Cross(forward).Unit
+		local distance = A.cameraMinDistance
+		for _, point in points do
+			local rel = point - focusLocal
+			local x, y, z = rel:Dot(right), rel:Dot(up), rel:Dot(forward)
+			distance = math.max(distance, math.abs(x) * m / tanH - z, math.abs(y) * m / tanBand - z)
+		end
+		distance = math.clamp(distance, A.cameraMinDistance, A.cameraMaxDistance)
+		-- Mitte des Streifens liegt bei (bottom - top) in Bildschirm-Koordinaten (-1 unten .. 1 oben): Kamera parallel
+		-- verschieben, damit der Blickpunkt dort erscheint (Blickrichtung bleibt). STUDIO-TEST: Lage am Handy.
+		local lift = -(bottomReserve - topReserve) * distance * tanV
+		return focus - forward * distance + up * lift, forward, distance
+	end
+
+	--[[
+		13.12.2026 (Wunsch des Nutzers: "die Kamera darf nicht aus der Arena heraus sein, sonst sieht man die Dinos
+		nicht"): grosse Dinos und Bosse brauchen viel Abstand, dann stand die Kamera auf manchen Kampfplätzen hinter
+		der Arena-Mauer. Jetzt: freie Sicht vom Blickpunkt zur Kamera prüfen (Strahl, ohne Kampf-Modelle, Figuren und
+		durchsichtige Teile). Verdeckt: Kamera steiler stellen (bis cameraMaxPitchDeg, über die Mauer hinweg). Reicht
+		auch das nicht: Kamera vor das Hindernis ziehen und den Sichtwinkel so weit öffnen, dass alles im Bild bleibt.
+	]]
+	local basePitch: number = A.cameraPitchDeg
+	local maxPitch: number = math.max(A.cameraMaxPitchDeg or 62, basePitch)
+	local pitchStep: number = A.cameraPitchStepDeg or 6
+	local eye, forward, distance = solve(basePitch)
+	local fov: number = A.cameraFov
+	local blocked = self:_cameraBlocked(focus, eye)
+	if blocked ~= nil then
+		local pitchDeg = basePitch
+		while blocked ~= nil and pitchDeg < maxPitch do
+			pitchDeg = math.min(pitchDeg + pitchStep, maxPitch)
+			eye, forward, distance = solve(pitchDeg)
+			blocked = self:_cameraBlocked(focus, eye)
+		end
+		if blocked ~= nil then
+			local free = math.max(blocked - (A.cameraWallPadding or 3), A.cameraMinDistance * 0.5)
+			local scale = free / math.max((eye - focus).Magnitude, 0.01)
+			eye = focus + (eye - focus) * scale
+			-- gleicher Bildausschnitt aus kürzerem Abstand: tan(fov'/2) = tan(fov/2) / scale
+			fov = math.min(math.deg(2 * math.atan(math.tan(math.rad(A.cameraFov) * 0.5) / scale)), A.cameraMaxFov or 90)
+		end
+	end
+	self.cameraFov = fov
 	self.cameraTarget = CFrame.lookAt(eye, eye + forward)
 	self.lastViewport = viewport
+	self.lastFitDistance = distance
+end
+
+--- Abstand (Studs) vom Blickpunkt bis zum ersten sichtbaren Hindernis Richtung Kamera, oder nil (freie Sicht).
+--- Kampf-Modelle (self.folder), Spieler-Figuren und durchsichtige Teile (Glaswand, Sperren) zählen nicht.
+function Arena:_cameraBlocked(focus: Vector3, eye: Vector3): number?
+	local exclude: { Instance } = { self.folder }
+	-- andere Kämpfe und Zuschauer-Ansichten (eigene Ordner im Workspace) verdecken nicht
+	for _, child in Workspace:GetChildren() do
+		if child.Name == "BattleArena" or child.Name == "SpectateArena" or child.Name == "TutorialArrow" then
+			table.insert(exclude, child)
+		end
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(exclude, player.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local travelled = 0
+	local from = focus
+	for _ = 1, 12 do
+		params.FilterDescendantsInstances = exclude
+		local hit = Workspace:Raycast(from, eye - from, params)
+		if hit == nil then
+			return nil
+		end
+		local part = hit.Instance
+		if part:IsA("BasePart") and (part.Transparency >= 0.5 or part.Size.Magnitude < 3) then
+			table.insert(exclude, part)
+			-- weiter ab hier (gleicher Strahl)
+			travelled += (hit.Position - from).Magnitude
+			from = hit.Position
+		else
+			return travelled + (hit.Position - from).Magnitude
+		end
+	end
+	return nil
 end
 
 function Arena:_updateActor(actor: Actor, clock: number, dt: number)
 	local offset = actor.holdOffset
 	local motion = actor.motion
 	if motion ~= nil then
-		local t = (clock - motion.start) / motion.duration
+		local t = (FxClock.now() - motion.start) / motion.duration
 		if t >= 1 then
 			actor.motion = nil
 			if motion.hold then
@@ -1210,6 +1473,11 @@ function Arena:_updateActor(actor: Actor, clock: number, dt: number)
 	if actor.dirty then
 		actor.dirty = motion ~= nil
 		actor.root.CFrame = actor.basePivot * offset
+		local footprint = (actor :: any).footprint
+		if footprint then
+			local pos = actor.root.Position
+			footprint.CFrame = actor.basePivot.Rotation + Vector3.new(pos.X, actor.basePivot.Y+.07, pos.Z)
+		end
 	end
 
 	local highlight = actor.highlight
@@ -1233,8 +1501,13 @@ function Arena:_updateActor(actor: Actor, clock: number, dt: number)
 		highlight.OutlineColor = actor.glowColor
 		highlight.FillTransparency = 0.8 + 0.1 * math.sin(clock * 7)
 		highlight.OutlineTransparency = 0.1
-	elseif highlight.Enabled then
+	elseif actor.dying or self.lowQuality then
 		highlight.Enabled = false
+	else
+		highlight.Enabled = true
+		highlight.FillTransparency = 1
+		highlight.OutlineColor = Look.outline
+		highlight.OutlineTransparency = .18
 	end
 
 	if actor.rainbow then
@@ -1246,22 +1519,67 @@ function Arena:_updateActor(actor: Actor, clock: number, dt: number)
 	end
 end
 
+function Arena:command(ref: number)
+	local avatar = self.avatars[ref]
+	if avatar and self.showdown then
+		avatar.commandAt = os.clock()
+		self.showdown:charge(avatar)
+	end
+end
+
+-- Short directional kick, distinct spark and ground beats at the actual contact marker.
+function Arena:contact(ref: number, power: number, color: Color3)
+	local actor = self.actors[ref]
+	if not actor or self.destroyed then return end
+	local now = os.clock()
+	if self.kick and now - self.kick.at < 0.1 and power <= self.kick.power then return end
+	local pos = actor.root.Position
+	local sign = if pos.X > self.origin.X then 1 else -1
+	self.kick = { at = now, power = power, sign = sign }
+	local center = pos + Vector3.new(-sign * actor.size.Z * 0.28, actor.size.Y * 0.48, 0)
+	if power < 3 then
+		self:_burstAt(center, if power == 1 then Color3.new(1,1,1) else color, power * 3, 2 + power)
+	else
+		self:_shockwave(pos + Vector3.yAxis * 0.2, color, power * 2.6, 0.26)
+		if power == 4 then
+			task.delay(0.13, function()
+				if self.destroyed then return end
+				self:_shockwave(pos + Vector3.yAxis * 0.35, Color3.new(1,1,1), 15, 0.34)
+				self:_burstAt(center, color, 12, 11)
+			end)
+		end
+	end
+end
+
 function Arena:_update(dt: number)
 	if self.destroyed then
 		return
 	end
 	local clock = os.clock()
+	for _, avatar in self.avatars do
+		if avatar.pose and clock >= (avatar.nextPose or 0) then
+			local t = clock - (avatar.commandAt or -10)
+			local wind = math.sin(math.pi * math.clamp(t / 0.6, 0, 1))
+			local send = math.clamp((t - 0.43) * 5, 0, 1) * math.clamp((2.95 - t) * 3, 0, 1)
+			avatar.pose(clock, wind, send)
+			avatar.nextPose = clock + (if t < 2.7 then 1/40 else 1/15)
+		end
+	end
 	for _, actor in self.actors do
 		self:_updateActor(actor, clock, dt)
 	end
 	for _, actor in self.dyingActors do
 		self:_updateActor(actor, clock, dt)
 	end
+	if self.spectator then
+		self.camera = Workspace.CurrentCamera
+		return
+	end
 
 	local camera = Workspace.CurrentCamera
 	if camera ~= self.camera then
 		self.camera = camera
-		camera.FieldOfView = A.cameraFov
+		camera.FieldOfView = self.cameraFov or A.cameraFov
 	end
 	if camera.CameraType ~= Enum.CameraType.Scriptable then
 		camera.CameraType = Enum.CameraType.Scriptable
@@ -1272,25 +1590,47 @@ function Arena:_update(dt: number)
 	local alpha = 1 - math.exp(-dt * A.cameraSmoothing)
 	-- Zoom bei Spezial/Super: enger Sichtwinkel und Blick ein Stück zum Angreifer, danach weich zurück
 	local target = self.cameraTarget
-	local fov = A.cameraFov
+	-- 13.12.2026: Sichtwinkel aus _fitCamera (weiter, wenn die Kamera vor eine Mauer gezogen wurde)
+	local fov = self.cameraFov or A.cameraFov
 	if clock < self.zoomUntil then
 		local zoomActor = if self.zoomRef ~= nil then self.actors[self.zoomRef] else nil
-		fov = self.zoomFov
+		fov = self.zoomFov * ((self.cameraFov or A.cameraFov) / A.cameraFov)
 		if zoomActor ~= nil and self.cameraFocus ~= nil then
 			local towards = zoomActor.root.Position + Vector3.new(0, zoomActor.size.Y * 0.4, 0)
 			local focus = self.cameraFocus:Lerp(towards, A.zoomPull)
 			target = CFrame.lookAt(target.Position:Lerp(towards, A.zoomPull * 0.5), focus)
 		end
 	end
-	camera.FieldOfView += (fov - camera.FieldOfView) * math.min(alpha * 2, 1)
+	if self.inShot then
+		camera.FieldOfView = fov
+	else
+		camera.FieldOfView += (fov - camera.FieldOfView) * math.min(alpha * 2, 1)
+	end
 	self.cameraCurrent = self.cameraCurrent:Lerp(target, alpha)
 	local shake = CFrame.identity
-	if clock < self.shakeUntil then
-		local k = (self.shakeUntil - clock) / math.max(self.shakeDuration or A.shakeSeconds, 0.01)
-		local m = self.shakeMag * k
-		shake = CFrame.new((math.random() * 2 - 1) * m, (math.random() * 2 - 1) * m, 0)
+	local fxNow = FxClock.now()
+	if fxNow < self.shakeUntil then
+		-- Politur 14.12.2026: weiches Wackeln (Rauschen statt Zufall je Bild), klingt quadratisch aus
+		local k = (self.shakeUntil - fxNow) / math.max(self.shakeDuration or A.shakeSeconds, 0.01)
+		local m = self.shakeMag * k * k * 1.6
+		local f = fxNow * 26
+		shake = CFrame.new(math.noise(f, 1.7) * 2 * m, math.noise(3.1, f) * 2 * m, 0) * CFrame.Angles(0, 0, math.noise(f, 9.3) * m * 0.02)
 	end
-	camera.CFrame = self.cameraCurrent * shake
+	local kick = self.kick
+	if kick then
+		local t = (clock - kick.at) / (0.13 + kick.power * 0.055)
+		if t < 1 then
+			local k = kick.power * (1-t)^2
+			shake *= CFrame.new(kick.sign*k*.14, k*.045, -k*.5) * CFrame.Angles(0,0,kick.sign*k*.009)
+		else
+			self.kick = nil
+		end
+	end
+	self.inShot = self.showdown and self.showdown:direct(self, clock)
+	if not self.inShot then
+		camera.CFrame = self.cameraCurrent * shake
+		camera.Focus = CFrame.new(self.cameraFocus)
+	end
 end
 
 --- Bildschirmpunkt über dem Dino einer Einheit (für Schadenszahlen). heightFactor 1 = Oberkante.
@@ -1323,6 +1663,9 @@ function Arena:destroy()
 		return
 	end
 	self.destroyed = true
+	if self.fx then
+		pcall(self.fx.destroy, self.fx) -- Angriffsanimationen: alle Effekte weg
+	end
 	self.bin.clean()
 	for _, actor in self.actors do
 		pcall(Anim.stop, actor.model, nil)
@@ -1333,6 +1676,9 @@ function Arena:destroy()
 	self.actors = {}
 	self.dyingActors = {}
 	self.folder:Destroy()
+	if self.spectator then
+		return
+	end
 
 	local camera = Workspace.CurrentCamera
 	local restoreType = self.savedCameraType

@@ -27,6 +27,7 @@ local TweenService = game:GetService("TweenService")
 
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local Rebirth = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
+local Luck = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript) -- Rebirth-Bonus 10.12.2026: Faktor-Text
 local LobbyConfig = require(ConfigFolder:WaitForChild("Lobby") :: ModuleScript)
 
 -- Offene Werte (Standard, leicht änderbar)
@@ -218,7 +219,11 @@ function RebirthFx.new(ctx)
 			else Rebirth.fill(Rebirth.texts.doneTitle, { count = if count then tostring(count) else "" })
 		local bodyText = if type(payload.body) == "string" and payload.body ~= ""
 			then payload.body
-			else Rebirth.fill(Rebirth.texts.doneBody, { factor = payload.factorText or "", cap = payload.capText or "" })
+			else Rebirth.fill(Rebirth.texts.doneBody, {
+				factor = payload.factorText or "",
+				fossilFactor = if type(payload.fossilFactor) == "number" then Luck.formatMultiplier(payload.fossilFactor) else "",
+				cap = payload.capText or "",
+			})
 		local title = Kit.new("TextLabel", {
 			Name = "Title",
 			AnchorPoint = Vector2.new(0.5, 0.5),

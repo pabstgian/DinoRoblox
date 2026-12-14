@@ -3,34 +3,31 @@
 	TutorialController – Neuer-Spieler-Weg auf dem Client. Doku: docs/systeme/Tutorial.md.
 	Werte und Texte: src/shared/Config/Tutorial.luau (direkt per require).
 
-	ABLAUF (Schritte aus Config.Tutorial.steps)
-	  1. Draw    erste Karte am Trias-Portal ziehen (Pfeil zum Portal, Knopf "Portal öffnen")
-	  2. Team    Team aus 3 Dinos setzen. Zu wenige Dinos: weiter ziehen (Fortschrittsbalken, Pfeil zum Portal).
-	             Sonst Knöpfe "Team öffnen" (MenuController) und "Vorschlag übernehmen" (die 3 stärksten Dinos
-	             über Battle.SetTeam; der Server prüft das Team wie immer). Auswahl: UI/TeamSuggest.luau
-	             (dieselbe Logik wie der Knopf "Vorschlag" im Team-Fenster)
-	  3. Battle  erster Kampf (Pfeil zur Kampf-Arena, Knopf "Kampf öffnen", kurzer Hinweis beim Kampfbeginn)
-	  Danach "Geschafft!" und nie wieder: der Server speichert `completed`. "Überspringen" geht jederzeit.
-	  Eier statt Packs 09.12.2026: Karten gibt es nur noch aus Eiern (kein Gratis-Ziehen am Portal). Draw und Team
-	  zeigen darum auf den Eier-Shop (Zone "Shop" statt "Portal_Trias", Knopf "Eier öffnen" = DrawUIController.open
-	  -> Eier-Reiter des Shops für das Zeitalter). Solange Config/Tutorial.luau noch Portal-Texte hat, ersetzt
-	  EGG_TEXTS sie hier (nur Texte, die "Portal", "Karte" oder "zieh" enthalten).
+	ABLAUF (Schritte aus Config.Tutorial.steps, neu 13.12.2026, Wunsch des Nutzers)
+	  1. Walk    zum ersten Ei laufen (Pfeil am Boden + schwebender Pfeil über dem Ei, Abstand in der Tafel)
+	  2. Eggs    3 Eier öffnen (Zähler, Knopf "Ei öffnen" = DrawUIController.open(EggId))
+	  3. Team    3 Dinos ins Team: "Team öffnen" (MenuController) oder "Vorschlag" (die 3 stärksten über
+	             Battle.SetTeam; Auswahl UI/TeamSuggest.luau). Zu wenige Dinos: Knopf "Ei öffnen"
+	  4. Battle  zum Kampf-Terminal laufen (Pfeil) und den ersten Kampf GEWINNEN (Niederlage: Text "lost")
+	  Danach Fenster "Du hast das Tutorial geschafft!" mit der Startbelohnung (Server: Config.Tutorial.reward).
+	  Überspringen geht jederzeit (ohne Belohnung). Pfeile: TutorialController/Arrow.luau; der Wegweiser des
+	  LobbyController ist so lange aus (setGuideHidden).
 
 	Der Client zeigt nur an. Fortschritt speichert und prüft der TutorialService (Server). Der Client erkennt
 	Fortschritt an vorhandenen Remotes und Attributen und meldet ihn mit Tutorial.Advance(step):
-	    Draw.Result (erste Karte), Inventory.Update (Anzahl Dinos, inTeam), Battle.Ended (Kampf vorbei),
+	    Draw.Result (Eier geöffnet), Inventory.Update (Anzahl Dinos, inTeam), Battle.Ended (Sieg/Niederlage),
 	    Spieler-Attribut "InBattle", Matchmaking.Status / Battle.QueueState (Suche läuft), Battle.Started.
 	Eigene Remotes (System "Tutorial"): GetState, Advance, Skip, State. Keine Remotes auf dem Client angelegt.
 
-	Andere Controller nur verzögert und mit pcall: LobbyController.setGuide (Wegweiser-Pfeil),
+	Andere Controller nur verzögert und mit pcall: LobbyController.setGuideHidden (Wegweiser aus),
 	DrawUIController.open/isOpen, MenuController.open/isOpen, BattleUIController.open/isOpen, SoundController.play.
-	UI-Bausteine: UI/Kit.luau und UI/Theme.luau (nur benutzt). Eigenes ScreenGui "DinoTutorial"
+	Anzeige: TutorialController/View.luau (neuer UI-Stil, UIStyle/Kit, 13.12.2026); Meldungen UI/Kit.toast. Eigenes ScreenGui "DinoTutorial"
 	(DisplayOrder 15: über den Menüs, unter Zieh- und Kampf-UI). Ist ein Fenster offen, wird die Tafel zu einem
 	kleinen, nicht klickbaren Hinweis (Chip); im Kampf ist alles ausgeblendet ausser dem Kampf-Hinweis.
 
 	ÖFFENTLICH (mit Punkt)
 	    TutorialController.isActive(): boolean   läuft das Tutorial gerade?
-	    TutorialController.getStep(): string?    id des aktuellen Schritts ("Draw", "Team", "Battle") oder nil
+	    TutorialController.getStep(): string?    id des aktuellen Schritts ("Walk", "Eggs", "Team", "Battle") oder nil
 ]]
 
 local Players = game:GetService("Players")
@@ -46,6 +43,7 @@ local Config = require(Shared:WaitForChild("Config"):WaitForChild("Tutorial") ::
 local Kit = require(UIFolder:WaitForChild("Kit") :: ModuleScript) :: any
 local Theme = require(UIFolder:WaitForChild("Theme") :: ModuleScript) :: any
 local TeamSuggest = require(UIFolder:WaitForChild("TeamSuggest") :: ModuleScript) :: any
+local Arrow = require(script:WaitForChild("Arrow") :: ModuleScript) :: any
 
 local localPlayer = Players.LocalPlayer
 
@@ -55,50 +53,38 @@ local REASON_ABORTED = "Aborted"
 --- Controller mit Vollbild-Fenstern (isOpen): solange eines offen ist, nur der Chip.
 local WINDOW_CONTROLLERS = { "MenuController", "DrawUIController", "BattleUIController" }
 
---- Eier statt Packs 09.12.2026: Ersatz-Texte für die Schritte Draw/Team (siehe Kopf) und Wegweiser-Zone.
-local EGG_TEXTS: { [string]: { [string]: string } } = {
-	Draw = {
-		title = "Dein erstes Ei",
-		body = "Willkommen! Folge dem gelben Pfeil zum Eier-Shop und öffne dein erstes Ei.",
-		guideLabel = "Hier öffnest du dein erstes Ei!",
-		action = "Eier öffnen",
-		chip = "Wähle ein Ei und tipp auf «Öffnen»!",
-	},
-	Team = {
-		needMoreOne = "Für ein Team brauchst du 3 Dinos. Öffne noch 1 Ei.",
-		needMoreMany = "Für ein Team brauchst du 3 Dinos. Öffne noch %d Eier.",
-		guideLabel = "Hier öffnest du weitere Eier!",
-		actionDraw = "Eier öffnen",
-		chipDraw = "Öffne weitere Eier für dein Team.",
-	},
-}
-local EGG_ZONE = "Shop"
-
---- Texte eines Schritts; alte Portal-/Zieh-Texte durch EGG_TEXTS ersetzt.
+--- Texte eines Schritts.
 local function stepTexts(step: any): { [string]: any }
-	local base = if type(step.text) == "table" then step.text else {}
-	local eggTexts = EGG_TEXTS[step.id]
-	if eggTexts == nil then
-		return base
-	end
-	local merged = table.clone(base)
-	for key, text in eggTexts do
-		local old = base[key]
-		if type(old) ~= "string" or string.find(old, "Portal") or string.find(old, "Karte") or string.find(string.lower(old), "zieh") then
-			merged[key] = text
-		end
-	end
-	return merged
+	return if type(step.text) == "table" then step.text else {}
 end
 
---- Wegweiser-Zone: "Portal_<Zeitalter>" gibt es fürs Ziehen nicht mehr -> Eier-Shop.
-local function stepZone(step: any): string?
-	local zone = step.zone
-	if type(zone) == "string" and string.sub(zone, 1, 7) == "Portal_" then
-		return EGG_ZONE
+--- Pfeil-Ziel eines Schritts (Arrow.setTarget): target "egg" -> "egg:<EggId>", "zone:<Name>" bleibt, sonst nil.
+local function stepTarget(step: any): string?
+	local target = step.target
+	if target == "egg" and type(step.egg) == "string" then
+		return `egg:{step.egg}`
 	end
-	return zone
+	if type(target) == "string" and string.sub(target, 1, 5) == "zone:" then
+		return target
+	end
+	return nil
 end
+
+--- Startbelohnung (Config.Tutorial.reward) oder nil.
+local function rewardConfig(): any?
+	local reward = Config.reward
+	if type(reward) ~= "table" or reward.enabled == false then
+		return nil
+	end
+	return reward
+end
+
+local function rewardMinutes(reward: any): number
+	return math.floor((tonumber(reward.seconds) or 0) / 60 + 0.5)
+end
+
+--- Schritt Walk: so nah gilt als "angekommen" (etwas enger als die Server-Prüfung, damit sie sicher passt).
+local WALK_RADIUS: number = ((Config.server and tonumber(Config.server.walkRadius)) or 24) * 0.8
 
 local TutorialController = {}
 
@@ -114,8 +100,14 @@ local teamCount = 0
 local teamSize = 3
 --- Letzter Inventar-Schnappschuss (für den Team-Vorschlag).
 local lastInventory: any = nil
-local drewCard = false
-local battleFinished = false
+--- 13.12.2026: geöffnete Eier (Server: stats.totalDraws) und wie viele es braucht.
+local eggsOpened = 0
+local eggsNeeded = 3
+local battleWon = false
+--- Letzter Kampf verloren (Text "lost" im Schritt Battle).
+local battleLost = false
+--- Abstand zum Pfeil-Ziel (Studs) beim letzten Takt.
+local targetDistance: number? = nil
 local searching = false
 local inBattle = false
 local windowOpen = false
@@ -126,6 +118,8 @@ local dismissed = false
 local wasActive = false
 local doneVisible = false
 local doneShownAt: number? = nil
+--- Server hat die Startbelohnung vergeben (State.rewardGranted).
+local rewardGranted = false
 local suggesting = false
 local advanceSentAt: { [number]: number } = {}
 
@@ -224,15 +218,17 @@ local function anyWindowOpen(): boolean
 	return false
 end
 
---- Wegweiser in der Welt (LobbyController.setGuide). nil = zurück zum Standard (Attribut LobbyGuide).
+--- Pfeile in der Welt (TutorialController/Arrow). Solange ein Ziel gesetzt ist, ist der Wegweiser des
+--- LobbyController aus (zwei Pfeile wären verwirrend). nil = Pfeile weg, Wegweiser wieder normal.
 local guideKey: string? = nil
-local function setGuide(zone: string?, label: string?)
-	local key = if zone then `{zone}|{label or ""}` else ""
+local function setGuide(target: string?, label: string?)
+	local key = if target then `{target}|{label or ""}` else ""
 	if key == guideKey then
 		return
 	end
 	guideKey = key
-	callController("LobbyController", "setGuide", false, zone, label)
+	Arrow.setTarget(target, label)
+	callController("LobbyController", "setGuideHidden", true, target ~= nil)
 end
 
 ---------------------------------------------------------------------------
@@ -302,12 +298,16 @@ local function checkProgress()
 		return
 	end
 	local done = false
-	if step.id == "Draw" then
-		done = drewCard or dinoCount >= 1
+	if step.id == "Walk" then
+		-- der Server misst selbst nach; schon geöffnete Eier zählen auch
+		local distance = targetDistance
+		done = eggsOpened >= 1 or (distance ~= nil and distance <= WALK_RADIUS)
+	elseif step.id == "Eggs" then
+		done = eggsOpened >= eggsNeeded
 	elseif step.id == "Team" then
 		done = teamCount >= teamSize
 	elseif step.id == "Battle" then
-		done = battleFinished
+		done = battleWon
 	end
 	if done then
 		requestAdvance(index)
@@ -332,7 +332,20 @@ type View = {
 	guideZone: string?,
 	guideLabel: string?,
 	done: boolean,
+	family: string?,
+	icon: string?,
+	reward: string?,
 }
+
+--- Ei des Tutorials (erster Schritt mit `egg`), Standard "Trias_1".
+local function eggOfSteps(): string
+	for _, step in Config.steps do
+		if type(step.egg) == "string" then
+			return step.egg
+		end
+	end
+	return "Trias_1"
+end
 
 local function buildView(): View?
 	if doneVisible then
@@ -348,6 +361,9 @@ local function buildView(): View?
 			guideZone = nil,
 			guideLabel = nil,
 			done = true,
+			family = "green",
+			icon = nil,
+			reward = nil,
 		}
 	end
 	if not isActive() then
@@ -361,6 +377,7 @@ local function buildView(): View?
 	local t = stepTexts(step)
 	local view: View = {
 		key = "",
+		-- 13.12.2026: nur "Schritt 1 von 4" (mit "TUTORIAL" davor lief der Text in den Knopf Überspringen)
 		stepText = string.format(Config.text.stepOf, index, stepCount()),
 		title = t.title or "",
 		body = t.body or "",
@@ -368,28 +385,57 @@ local function buildView(): View?
 		buttons = {},
 		canSkip = Config.allowSkip ~= false,
 		chip = t.chip,
-		guideZone = stepZone(step),
+		guideZone = stepTarget(step),
 		guideLabel = t.guideLabel,
 		done = false,
+		family = if type(step.family) == "string" then step.family else nil,
+		icon = if type(step.icon) == "string" then step.icon else nil,
+		reward = nil,
 	}
+	local reward = rewardConfig()
+	if reward and type(Config.text.rewardHint) == "string" then
+		view.reward = string.format(Config.text.rewardHint, tostring(reward.multiplierText or ""), rewardMinutes(reward))
+	end
 
-	if step.id == "Draw" then
-		view.buttons = { { text = t.action, style = "primary", action = "openPortal" } }
+	if step.id == "Walk" then
+		local distance = targetDistance
+		if distance ~= nil and type(Config.text.distance) == "string" then
+			view.progress = {
+				value = math.clamp(1 - distance / 120, 0.05, 1),
+				text = string.format(Config.text.distance, math.floor(distance / 2 + 0.5) * 2),
+			}
+		end
+	elseif step.id == "Eggs" then
+		local have = math.min(eggsOpened, eggsNeeded)
+		if type(t.progress) == "string" then
+			view.progress = { value = have / eggsNeeded, text = string.format(t.progress, have, eggsNeeded) }
+		end
+		if type(t.chip) == "string" and string.find(t.chip, "%%d") then
+			view.chip = string.format(t.chip, have, eggsNeeded)
+		end
+		if t.action then
+			view.buttons = { { text = t.action, style = "primary", action = "openPortal" } }
+		end
 	elseif step.id == "Team" then
 		if dinoCount < teamSize then
 			local missing = teamSize - dinoCount
-			view.body = if missing == 1 then t.needMoreOne else string.format(t.needMoreMany, missing)
-			view.progress = {
-				value = dinoCount / teamSize,
-				text = string.format(t.progress, dinoCount, teamSize),
-			}
-			view.chip = t.chipDraw
-			view.buttons = { { text = t.actionDraw, style = "primary", action = "openPortal" } }
+			view.body = if type(t.needMore) == "string" then string.format(t.needMore, missing) else view.body
+			-- Kein Knopf "Ei öffnen" (14.12.2026): er öffnete das alte Portal-Fenster. Der Pfeil zeigt zum Ei.
+			if type(t.actionEgg) == "string" then
+				view.buttons = { { text = t.actionEgg, style = "primary", action = "openPortal" } }
+			end
+			-- Pfeil wieder zum ersten Ei
+			view.guideZone = `egg:{eggOfSteps()}`
 		else
-			view.guideZone = nil
 			view.buttons = {
 				{ text = t.actionOpen, style = "primary", action = "openTeam" },
 				{ text = t.actionSuggest, style = "secondary", action = "suggestTeam" },
+			}
+		end
+		if type(t.progress) == "string" then
+			view.progress = {
+				value = math.min(teamCount, teamSize) / teamSize,
+				text = string.format(t.progress, math.min(teamCount, teamSize), teamSize),
 			}
 		end
 	elseif step.id == "Battle" then
@@ -402,6 +448,9 @@ local function buildView(): View?
 			view.body = t.searching
 			view.chip = t.searching
 		else
+			if battleLost and type(t.lost) == "string" then
+				view.body = t.lost
+			end
 			view.buttons = { { text = t.action, style = "primary", action = "openBattle" } }
 		end
 	end
@@ -416,7 +465,7 @@ local function buildView(): View?
 		}
 	end
 
-	local keyParts = { tostring(index), view.body, if view.progress then view.progress.text else "", tostring(view.canSkip) }
+	local keyParts = { tostring(index), view.body, if view.progress then view.progress.text else "", tostring(view.canSkip), view.reward or "" }
 	for _, button in view.buttons do
 		table.insert(keyParts, button.action)
 	end
@@ -425,345 +474,93 @@ local function buildView(): View?
 end
 
 ---------------------------------------------------------------------------
--- Anzeige: Bausteine (UI/Kit, UI/Theme)
+-- Anzeige: neuer UI-Stil (TutorialController/View.luau, UIStyle/Kit; 13.12.2026, Wunsch des Nutzers)
 ---------------------------------------------------------------------------
+--[[
+	Die Tafel rechts, der Chip, der Kampf-Tipp, "Überspringen?" und das Abschluss-Fenster kommen aus View.luau
+	(Farben Blau/Grün/Bernstein/Rot, Bilder nur aus Config/UiIcons). buildView oben bleibt, wie es ist; hier wird
+	nur übersetzt: Knopf-Stil -> Bonbon-Farbe, Aktion -> Icon.
+]]
 
-type Panel = {
-	frame: Frame,
-	stroke: UIStroke?,
-	header: Frame,
-	step: TextLabel,
-	skip: TextButton,
-	title: TextLabel,
-	body: TextLabel,
-	progress: any,
-	buttons: Frame,
+local View = require(script:WaitForChild("View") :: ModuleScript) :: any
+View.onAction(function(action: string)
+	runAction(action)
+end)
+
+--- Knopf-Stil aus buildView -> Farbe von UIStyle/Kit.button.
+local STYLE_COLOR: { [string]: string } = {
+	primary = "confirm",
+	success = "confirm",
+	secondary = "info",
+	danger = "deny",
+	ghost = "inactive",
 }
 
-local gui: ScreenGui? = nil
-local root: Frame? = nil
-local panel: Panel? = nil
-local chipFrame: Frame? = nil
-local chipLabel: TextLabel? = nil
-local tipFrame: Frame? = nil
-local tipLabel: TextLabel? = nil
-local renderedKey: string? = nil
-local tipToken = 0
-
---- Eigenes ScreenGui mit derselben Skalierung wie die Menüs (virtuelle Pixel, Kit.getScale).
-local function ensureGui(): Frame
-	local existing = root
-	local screenGui = gui
-	if existing and screenGui and screenGui.Parent then
-		return existing
-	end
-	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	local screen = Instance.new("ScreenGui")
-	screen.Name = "DinoTutorial"
-	screen.ResetOnSpawn = false
-	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	screen.DisplayOrder = Config.ui.displayOrder
-	screen.Parent = playerGui
-
-	local frame: Frame = Kit.new("Frame", { Name = "Root", Size = UDim2.fromScale(1, 1) }, screen)
-	local scale = Instance.new("UIScale")
-	scale.Parent = frame
-
-	-- STUDIO-TEST: Skalierung wie das Menü (Handy grösser), Tafel bleibt im Bild.
-	local function rescale()
-		local factor: number = tonumber(Kit.getScale()) or 1
-		if factor <= 0 then
-			factor = 1
-		end
-		scale.Scale = factor
-		frame.Size = UDim2.fromScale(1 / factor, 1 / factor)
-	end
-	pcall(Kit.getGui) -- legt das Menü-ScreenGui an; erst dann stimmt Kit.getScale()
-	rescale()
-	Kit.onViewportChanged(function()
-		rescale()
-	end)
-
-	gui = screen
-	root = frame
-	panel = nil
-	chipFrame = nil
-	chipLabel = nil
-	tipFrame = nil
-	tipLabel = nil
-	renderedKey = nil
-	return frame
-end
-
-local function panelWidth(): number
-	return if Kit.isCompact() then Config.ui.panelWidthCompact else Config.ui.panelWidth
-end
-
-local function ensurePanel(): Panel
-	local existing = panel
-	if existing and existing.frame.Parent then
-		return existing
-	end
-	local parent = ensureGui()
-	local ui = Config.ui
-	local frame: Frame = Kit.new("Frame", {
-		Name = "Panel",
-		AnchorPoint = ui.panelAnchor,
-		Position = ui.panelPosition,
-		Size = UDim2.fromOffset(panelWidth(), 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = Theme.colors.window,
-		BackgroundTransparency = 0.04,
-		Active = true,
-		Visible = false,
-		corner = Theme.corner.l,
-		stroke = { color = Theme.colors.accent, thickness = 2 },
-		pad = Theme.spacing.m,
-		list = { dir = "V", gap = Theme.spacing.s },
-	}, parent)
-
-	local headerHeight: number = Theme.sizes.buttonHeightSmall
-	local header: Frame = Kit.new("Frame", {
-		Name = "Header",
-		Size = UDim2.new(1, 0, 0, headerHeight),
-		LayoutOrder = 1,
-	}, frame)
-	local stepLabel: TextLabel = Kit.label({
-		parent = header,
-		name = "Step",
-		text = "",
-		textSize = Theme.textSize.small,
-		color = Theme.colors.accent,
-		bold = true,
-		wrap = false,
-		size = UDim2.new(1, -118, 1, 0),
-	})
-	local skip: TextButton = Kit.button({
-		parent = header,
-		name = "Skip",
-		text = Config.text.skip,
-		style = "ghost",
-		size = UDim2.fromOffset(112, headerHeight),
-		position = UDim2.fromScale(1, 0),
-		anchor = Vector2.new(1, 0),
-		textSize = Theme.textSize.small,
-		onClick = function()
-			runAction("skip")
-		end,
-	})
-	local title: TextLabel = Kit.label({
-		parent = frame,
-		name = "Title",
-		text = "",
-		textSize = Theme.textSize.large,
-		bold = true,
-		layoutOrder = 2,
-	})
-	local body: TextLabel = Kit.label({
-		parent = frame,
-		name = "Body",
-		text = "",
-		textSize = Theme.textSize.body,
-		color = Theme.colors.text,
-		layoutOrder = 3,
-	})
-	local progress = Kit.progress({
-		parent = frame,
-		value = 0,
-		text = "",
-		color = Theme.colors.success,
-		layoutOrder = 4,
-	})
-	progress.frame.Visible = false
-	local buttons: Frame = Kit.new("Frame", {
-		Name = "Buttons",
-		Size = UDim2.new(1, 0, 0, Theme.sizes.buttonHeight),
-		LayoutOrder = 5,
-		list = { dir = "H", gap = Theme.spacing.s },
-	}, frame)
-
-	local created: Panel = {
-		frame = frame,
-		stroke = frame:FindFirstChildOfClass("UIStroke"),
-		header = header,
-		step = stepLabel,
-		skip = skip,
-		title = title,
-		body = body,
-		progress = progress,
-		buttons = buttons,
-	}
-	panel = created
-	renderedKey = nil
-	return created
-end
+--- Icon je Aktion (Config/UiIcons).
+local ACTION_ICON: { [string]: string } = {
+	openPortal = "eggHatch",
+	openTeam = "team",
+	openBattle = "battle",
+	skipYes = "skip",
+	closeDone = "check",
+}
 
 local function renderPanel(view: View)
-	local p = ensurePanel()
-	p.frame.Size = UDim2.fromOffset(panelWidth(), 0)
-	p.frame.Visible = true
-	if view.key == renderedKey then
-		return
-	end
-	renderedKey = view.key
-
-	p.header.Visible = view.stepText ~= "" or view.canSkip
-	p.step.Text = view.stepText
-	p.skip.Visible = view.canSkip
-	p.title.Text = view.title
-	p.body.Text = view.body
-	local progress = view.progress
-	if progress then
-		p.progress.frame.Visible = true
-		p.progress.set(progress.value, progress.text)
-	else
-		p.progress.frame.Visible = false
-	end
-
-	Kit.clear(p.buttons)
-	local count = #view.buttons
-	p.buttons.Visible = count > 0
-	local gap: number = Theme.spacing.s
-	for index, button in view.buttons do
-		local action = button.action
-		Kit.button({
-			parent = p.buttons,
-			name = action,
+	local buttons = {}
+	for _, button in view.buttons do
+		table.insert(buttons, {
 			text = button.text,
-			style = button.style,
-			size = UDim2.new(1 / count, -gap * (count - 1) / count, 1, 0),
-			textSize = Theme.textSize.small + 1,
-			layoutOrder = index,
-			onClick = function()
-				runAction(action)
-			end,
+			color = STYLE_COLOR[button.style] or "confirm",
+			icon = ACTION_ICON[button.action],
+			action = button.action,
 		})
 	end
-end
-
---- Kurz-Hinweis, solange ein Fenster offen ist. Nicht klickbar (Active = false).
-local function ensureChip(): (Frame, TextLabel)
-	local existingFrame = chipFrame
-	local existingLabel = chipLabel
-	if existingFrame and existingLabel and existingFrame.Parent then
-		return existingFrame, existingLabel
-	end
-	local parent = ensureGui()
-	local ui = Config.ui
-	local frame: Frame = Kit.new("Frame", {
-		Name = "Chip",
-		AnchorPoint = ui.chipAnchor,
-		Position = ui.chipPosition,
-		Size = UDim2.fromOffset(0, 0),
-		AutomaticSize = Enum.AutomaticSize.XY,
-		BackgroundColor3 = Theme.colors.panelDark,
-		BackgroundTransparency = 0.08,
-		Visible = false,
-		corner = Theme.corner.m,
-		stroke = { color = Theme.colors.accent, thickness = 1.5 },
-		pad = { l = 12, r = 12, t = 6, b = 6 },
-	}, parent)
-	-- STUDIO-TEST: Text bricht bei chipMaxWidth um (AutomaticSize + UISizeConstraint).
-	local label: TextLabel = Kit.new("TextLabel", {
-		Name = "Text",
-		Size = UDim2.fromOffset(0, 0),
-		AutomaticSize = Enum.AutomaticSize.XY,
-		Text = "",
-		TextWrapped = true,
-		TextSize = Theme.textSize.small + 1,
-		Font = Theme.font.bold,
-		TextColor3 = Theme.colors.text,
-	}, frame)
-	Kit.new("UISizeConstraint", { MaxSize = Vector2.new(ui.chipMaxWidth, 200) }, label)
-	chipFrame = frame
-	chipLabel = label
-	return frame, label
-end
-
---- Hinweis beim Kampfbeginn (über der Kampf-Ansicht, nicht klickbar).
-local function ensureTip(): (Frame, TextLabel)
-	local existingFrame = tipFrame
-	local existingLabel = tipLabel
-	if existingFrame and existingLabel and existingFrame.Parent then
-		return existingFrame, existingLabel
-	end
-	local parent = ensureGui()
-	local ui = Config.ui
-	local frame: Frame = Kit.new("Frame", {
-		Name = "BattleTip",
-		AnchorPoint = ui.tipAnchor,
-		Position = ui.tipPosition,
-		Size = UDim2.fromOffset(ui.tipWidth, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = Theme.colors.panelDark,
-		BackgroundTransparency = 0.12,
-		Visible = false,
-		corner = Theme.corner.m,
-		stroke = { color = Theme.colors.warning, thickness = 2 },
-		pad = { l = 14, r = 14, t = 10, b = 10 },
-	}, parent)
-	local label: TextLabel = Kit.label({
-		parent = frame,
-		name = "Text",
-		text = "",
-		textSize = Theme.textSize.body,
-		bold = true,
-		align = "Center",
+	local progress = view.progress
+	View.render({
+		key = `{view.family or ""}|{view.title}|{view.key}`,
+		stepIndex = currentIndex(),
+		stepCount = stepCount(),
+		family = view.family or "amber",
+		icon = view.icon or "egg",
+		title = view.title,
+		body = view.body,
+		progress = if progress then { value = progress.value, max = 1, text = progress.text } else nil,
+		buttons = buttons,
+		canSkip = view.canSkip,
+		rewardHint = view.reward,
 	})
-	tipFrame = frame
-	tipLabel = label
-	return frame, label
+	View.setPanelVisible(true)
 end
 
 local function hideTip()
-	tipToken += 1
-	if tipFrame then
-		tipFrame.Visible = false
-	end
-	local screenGui = gui
-	if screenGui then
-		screenGui.DisplayOrder = Config.ui.displayOrder
-	end
+	View.hideTip()
 end
 
 local function showBattleTip(text: string)
-	local frame, label = ensureTip()
-	label.Text = text
-	frame.Visible = true
-	local screenGui = gui
-	if screenGui then
-		-- STUDIO-TEST: über der Kampf-Ansicht (Config.Tutorial.ui.battleTipDisplayOrder); verdeckt keine
-		-- Kombo-Kreise und fängt keine Eingaben (Frame und TextLabel mit Active = false).
-		screenGui.DisplayOrder = Config.ui.battleTipDisplayOrder
+	View.showTip(text)
+end
+
+--- Tafel leuchtet kurz grün und springt (Schritt geschafft).
+local function flashPanel()
+	View.flash()
+end
+
+--- Abschluss-Fenster in der Mitte (View.showDone): "Du hast das Tutorial geschafft!" mit der Startbelohnung.
+local function showDone()
+	if View.isDoneOpen() then
+		return
 	end
-	tipToken += 1
-	local token = tipToken
-	task.delay(Config.timing.battleTipSeconds, function()
-		if token == tipToken then
-			hideTip()
-		end
+	local reward = rewardConfig()
+	View.showDone({
+		rewardGranted = reward ~= nil and rewardGranted,
+		rewardSeconds = if reward then tonumber(reward.seconds) or 0 else 0,
+	}, function()
+		runAction("closeDone")
 	end)
 end
 
---- Rahmen der Tafel leuchtet kurz grün (Schritt geschafft).
-local function flashPanel()
-	local p = panel
-	local stroke = if p then p.stroke else nil
-	if stroke == nil then
-		return
-	end
-	stroke.Color = Theme.colors.success
-	TweenService:Create(stroke, TweenInfo.new(Config.timing.flashSeconds), { Color = Theme.colors.accent }):Play()
-end
-
 local function hideAll()
-	local p = panel
-	if p then
-		p.frame.Visible = false
-	end
-	if chipFrame then
-		chipFrame.Visible = false
-	end
+	View.hideAll()
 end
 
 function refresh()
@@ -772,11 +569,21 @@ function refresh()
 	end
 	local view = buildView()
 
-	-- Pfeil in der Welt (LobbyController); im Kampf und ohne Tutorial zurück zum Standard.
-	if view ~= nil and not view.done and not inBattle then
+	-- Pfeile in der Welt (Arrow); im Kampf ausgeblendet, ohne Tutorial weg.
+	if view ~= nil and not view.done then
 		setGuide(view.guideZone, view.guideLabel)
 	else
 		setGuide(nil, nil)
+	end
+	Arrow.setVisible(not inBattle)
+
+	if view ~= nil and view.done then
+		View.setPanelVisible(false)
+		View.showChip(nil)
+		if not inBattle then
+			showDone()
+		end
+		return
 	end
 
 	if view == nil then
@@ -785,35 +592,18 @@ function refresh()
 	end
 
 	if inBattle or windowOpen then
-		local p = panel
-		if p then
-			p.frame.Visible = false
-		end
+		View.setPanelVisible(false)
 		local chipText = view.chip
-		if not inBattle and not view.done and not confirmingSkip and type(chipText) == "string" and chipText ~= "" then
-			local frame, label = ensureChip()
-			label.Text = chipText
-			frame.Visible = true
-		elseif chipFrame then
-			chipFrame.Visible = false
+		if not inBattle and not confirmingSkip and type(chipText) == "string" and chipText ~= "" then
+			View.showChip(chipText, view.family, view.icon)
+		else
+			View.showChip(nil)
 		end
 		return
 	end
 
-	if chipFrame then
-		chipFrame.Visible = false
-	end
+	View.showChip(nil)
 	renderPanel(view)
-
-	if view.done and doneShownAt == nil then
-		doneShownAt = os.clock()
-		task.delay(Config.timing.doneAutoHideSeconds, function()
-			if doneVisible then
-				doneVisible = false
-				refresh()
-			end
-		end)
-	end
 end
 
 ---------------------------------------------------------------------------
@@ -905,11 +695,8 @@ end
 function runAction(action: string)
 	if action == "openPortal" then
 		local step = currentStep()
-		-- Eier 09.12.2026: Ei-Id (step.egg, öffnet den Ei-Dialog) vor Zeitalter (step.portal, öffnet den Eier-Reiter)
-		local portal = if step and type(step.egg) == "string"
-			then step.egg
-			elseif step and type(step.portal) == "string" then step.portal
-			else "Trias"
+		-- Ei-Id (step.egg, öffnet den Ei-Dialog), sonst das Ei des Tutorials
+		local portal = if step and type(step.egg) == "string" then step.egg else eggOfSteps()
 		if not callController("DrawUIController", "open", false, portal) then
 			Kit.toast(Config.text.notAvailable, "warning")
 		end
@@ -932,8 +719,10 @@ function runAction(action: string)
 	elseif action == "suggestTeam" then
 		suggestTeam()
 	elseif action == "skip" then
-		confirmingSkip = true
-		refresh()
+		-- 13.12.2026: Rückfrage als Dialog im neuen Stil (View.confirmSkip)
+		View.confirmSkip(function()
+			runAction("skipYes")
+		end)
 	elseif action == "skipNo" then
 		confirmingSkip = false
 		refresh()
@@ -985,6 +774,16 @@ local function applyServerState(payload: any): boolean
 	if type(payload.teamSize) == "number" and payload.teamSize >= 1 then
 		teamSize = payload.teamSize
 	end
+	if type(payload.eggsOpened) == "number" then
+		eggsOpened = payload.eggsOpened
+	end
+	if type(payload.eggsNeeded) == "number" and payload.eggsNeeded >= 1 then
+		eggsNeeded = payload.eggsNeeded
+	end
+	if type(payload.wins) == "number" and payload.wins > 0 then
+		battleWon = true
+	end
+	rewardGranted = payload.rewardGranted == true
 	if previous == nil then
 		wasActive = payload.completed ~= true and payload.enabled ~= false
 	elseif payload.completed == true and previous.completed ~= true then
@@ -1000,16 +799,23 @@ local function applyServerState(payload: any): boolean
 end
 
 local function onDrawResult(result: any)
+	-- jedes Ei gibt einen Dino; der Server schickt den genauen Stand (stats.totalDraws) gleich hinterher
 	if type(result) == "table" and type(result.cards) == "table" and #result.cards > 0 then
-		drewCard = true
+		eggsOpened += #result.cards
 		checkProgress()
+		refresh()
 	end
 end
 
 local function onBattleEnded(result: any)
 	searching = false
 	if type(result) == "table" and result.reason ~= REASON_ABORTED then
-		battleFinished = true
+		if result.won == true then
+			battleWon = true
+			battleLost = false
+		else
+			battleLost = true
+		end
 	end
 	checkProgress()
 	refresh()
@@ -1028,7 +834,9 @@ local function onSearchStatus(state: any)
 end
 
 local function onInBattleChanged()
-	local now = localPlayer:GetAttribute("InBattle") == true
+	-- 12.12.2026 (Wunsch des Nutzers: nach dem Sieg überlappte der Hinweis oben links die Reserve): der Server setzt
+	-- InBattle schon beim Kampfende zurück; die Kampf-Ansicht (Ergebnis) ist dann noch offen (BattleViewOpen, lokal).
+	local now = localPlayer:GetAttribute("InBattle") == true or localPlayer:GetAttribute("BattleViewOpen") == true
 	if now == inBattle then
 		return
 	end
@@ -1084,6 +892,14 @@ local function pollLoop()
 				windowOpen = open
 				refresh()
 			end
+			local distance = if isActive() then Arrow.distance() else nil
+			if distance ~= targetDistance then
+				targetDistance = distance
+				local step = currentStep()
+				if step and step.id == "Walk" then
+					refresh()
+				end
+			end
 			checkProgress()
 		end
 	end
@@ -1106,8 +922,9 @@ function TutorialController:Start()
 		return
 	end
 	started = true
-	inBattle = localPlayer:GetAttribute("InBattle") == true
+	inBattle = localPlayer:GetAttribute("InBattle") == true or localPlayer:GetAttribute("BattleViewOpen") == true
 	localPlayer:GetAttributeChangedSignal("InBattle"):Connect(onInBattleChanged)
+	localPlayer:GetAttributeChangedSignal("BattleViewOpen"):Connect(onInBattleChanged)
 
 	listen(SYSTEM, "State", function(payload: any)
 		applyServerState(payload)

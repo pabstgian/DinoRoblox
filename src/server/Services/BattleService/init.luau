@@ -131,6 +131,8 @@ local REMOTE_START_TRAINER = "StartTrainer"
 -- Nicht in Config/init.luau eingetragen (Ordnerregel): direkt laden.
 local Eggs = require(Shared:WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript) :: any
 local Trainers = require(Shared:WaitForChild("Config"):WaitForChild("Trainers") :: ModuleScript) :: any
+-- 13.12.2026: Kampf-Training im ersten Kampf (Config.Tutorial.battleCoach)
+local TutorialConfig = require(Shared:WaitForChild("Config"):WaitForChild("Tutorial") :: ModuleScript) :: any
 
 local BattleService = {}
 
@@ -469,6 +471,15 @@ local function buildBotFighters(description: any, reference: { any }?, rng: Rand
 			if spec == nil then
 				return nil
 			end
+			-- 12.12.2026: Stärke-Faktor des Bots (Trainer: Trainers.statMultiplier) auf HP, Angriff, Verteidigung
+			local scale = description.statScale
+			-- 13.12.2026: Deckel 10 -> 1000 (Rebirth- und Zeitalter-Scaling der Trainer, Trainers.statScaleFor)
+			if isFiniteNumber(scale) and scale > 0 and scale <= 1000 and scale ~= 1 then
+				local stats = spec.stats
+				stats.hp = math.max(1, math.floor(stats.hp * scale + 0.5))
+				stats.attack = math.max(1, math.floor(stats.attack * scale + 0.5))
+				stats.defense = math.max(0, math.floor(stats.defense * scale + 0.5))
+			end
 			fighters[index] = spec
 		end
 	elseif reference ~= nil then
@@ -598,6 +609,152 @@ end
 -- Kampf-Sitzung: Nachrichten
 ---------------------------------------------------------------------------
 
+--[[
+	Zuschauen (10.12.2026): Alle Kämpfe laufen in der Map-Arena (Config/Map.luau arena.useForBattles), jeder auf
+	einem eigenen Platz (arena.battleSlots, je Zeitalter). Alle anderen Spieler bekommen den öffentlichen Ablauf
+	(dieselben Ereignisse wie die Teilnehmer, ohne private wie Tipp-Muster) über das Remote "Spectate" und bauen den
+	Kampf am selben Ort nach (Client: BattleUIController/init.luau, Abschnitt Zuschauen). So sieht man jeden Kampf aus der Lobby
+	durch die Glaswand.
+	  Spectate("start", info)          info wie "Started" (ohne you), dazu age und stage = { x, z }
+	  Spectate("events", battleId, list)
+	  Spectate("end", battleId, { winnerSide })
+]]
+local REMOTE_SPECTATE = "Spectate"
+local mapConfigCache: any = nil
+local function mapConfig(): any
+	if mapConfigCache == nil then
+		local ok, result = pcall(function()
+			local module = Shared:WaitForChild("Config"):FindFirstChild("Map")
+			return if module ~= nil and module:IsA("ModuleScript") then (require :: any)(module) else nil
+		end)
+		mapConfigCache = if ok and type(result) == "table" then result else false
+	end
+	return if mapConfigCache == false then nil else mapConfigCache
+end
+
+--- Belegte Plätze je Zeitalter: usedSlots[age][index] = battleId.
+local usedSlots: { [string]: { [number]: number } } = {}
+
+--- Kampf zwischen echten Spielern auf beiden Seiten (kein Trainer, kein Raid, kein Bot)?
+local function isPlayerVersusPlayer(session: any): boolean
+	if session.trainer ~= nil or session.mode == MODE_RAID or session.mode == MODE_TRAINER then
+		return false
+	end
+	local sides: { [number]: boolean } = {}
+	for _, participant in session.participants do
+		if participant.side ~= nil then
+			sides[participant.side] = true
+		end
+	end
+	return sides[1] == true and sides[2] == true
+end
+
+--- Zeitalter und Platz für einen neuen Kampf (Trainer: sein Zeitalter, sonst das des ersten Spielers).
+local function claimStage(session: any, battleId: number)
+	local Map = mapConfig()
+	local age: string? = if session.trainer ~= nil then session.trainer.age else nil
+	if age == nil then
+		for _, participant in session.participants do
+			local attr = participant.player:GetAttribute("Age")
+			if type(attr) == "string" then
+				age = attr
+				break
+			end
+		end
+	end
+	if age == nil and Map ~= nil and type(Map.ages) == "table" and Map.ages[1] ~= nil then
+		age = Map.ages[1].id
+	end
+	session.age = age or "Trias"
+	local used = usedSlots[session.age]
+	if used == nil then
+		used = {}
+		usedSlots[session.age] = used
+	end
+	-- 13.12.2026 (Wunsch des Nutzers): In der Hauptarena (Mitte, Platz 1) läuft nur EIN Kampf Spieler gegen
+	-- Spieler, und alle sehen zu. Trainer, Bosse, Raids, Kämpfe gegen Bots und jeder weitere Spieler-Kampf
+	-- laufen in einer PRIVATEN Arena: nur die Teilnehmer sehen sie (Client: lokale Kopie der Arena weit weg,
+	-- BattleUIController/PrivateArena.luau), kein Zuschauen. Map.arena.battleSlots wird dafür nicht mehr gebraucht.
+	session.stage = { x = 0, z = 0 }
+	if isPlayerVersusPlayer(session) and used[1] == nil then
+		used[1] = battleId
+		session.stageIndex = 1
+		session.private = false
+	else
+		session.stageIndex = nil
+		session.private = true
+	end
+end
+
+local function releaseStage(session: any)
+	local used = if session.age ~= nil then usedSlots[session.age] else nil
+	if used ~= nil and session.stageIndex ~= nil and used[session.stageIndex] == session.id then
+		used[session.stageIndex] = nil
+	end
+end
+
+--- Zuschauer-Sicht: wie buildInfo, aber ohne eigene Einheit.
+local function buildSpectatorInfo(session: any): { [string]: any }
+	local battle = session.battle
+	local units = Engine.snapshot(battle)
+	for _, entry in units do
+		local unit = battle.unitByRef[entry.ref]
+		local controller = unit.controller
+		entry.side = unit.side
+		entry.slot = unit.slot
+		entry.name = controller.name
+		entry.isYou = false
+		if controller.kind == "player" then
+			entry.userId = controller.userId
+		end
+	end
+	return {
+		battleId = session.id,
+		mode = session.mode,
+		arena = session.arena,
+		startAt = session.startAt,
+		yourSide = 1,
+		units = units,
+		trainer = if session.trainer ~= nil then table.clone(session.trainer) else nil,
+		age = session.age,
+		stage = session.stage,
+	}
+end
+
+local function isParticipant(session: any, player: Player): boolean
+	local participant = session.participantByPlayer[player]
+	return participant ~= nil and not participant.gone
+end
+
+--- Schickt eine Zuschauer-Nachricht an alle Spieler, die nicht selbst in diesem Kampf sind.
+local function spectateAll(session: any, ...: any)
+	local remote = remotes[REMOTE_SPECTATE]
+	if remote == nil or session.private == true then
+		return
+	end
+	for _, player in Players:GetPlayers() do
+		if not isParticipant(session, player) then
+			remote:FireClient(player, ...)
+		end
+	end
+end
+
+--- Ein Spieler kommt dazu (oder ist mit seinem Kampf fertig): alle laufenden Kämpfe als Zuschauer zeigen.
+local function spectateRunning(player: Player)
+	local remote = remotes[REMOTE_SPECTATE]
+	if remote == nil or not isPresent(player) then
+		return
+	end
+	for _, session in sessions do
+		if not session.finished and session.battle ~= nil and session.private ~= true and not isParticipant(session, player) then
+			local ok, info = pcall(buildSpectatorInfo, session)
+			if ok then
+				remote:FireClient(player, "start", info)
+			end
+		end
+	end
+end
+
 --- Inhalt der Nachricht "Started" (und von GetState) aus Sicht eines Teilnehmers.
 local function buildInfo(session: any, participant: any): { [string]: any }
 	local battle = session.battle
@@ -623,6 +780,13 @@ local function buildInfo(session: any, participant: any): { [string]: any }
 		units = units,
 		-- Eier statt Packs 09.12.2026: nur im Modus "Trainer" ({ age, step, id, kind, name })
 		trainer = if session.trainer ~= nil then table.clone(session.trainer) else nil,
+		-- Zuschauen 10.12.2026: Ort in der Map-Arena (Zeitalter und Platz { x, z } um die Arena-Mitte)
+		age = session.age,
+		stage = session.stage,
+		-- 13.12.2026: private Arena (nur die Teilnehmer, siehe claimStage)
+		private = session.private == true,
+		-- 13.12.2026: Kampf-Training im ersten Kampf (Client: BattleUIController/Coach)
+		coach = participant.coach == true,
 	}
 end
 
@@ -637,6 +801,12 @@ local function flush(session: any)
 				remote:FireClient(participant.player, session.id, outbox)
 			end
 		end
+	end
+	-- Zuschauen 10.12.2026: öffentliche Ereignisse an alle anderen
+	local public = session.spectatorOutbox
+	if public ~= nil and #public > 0 then
+		session.spectatorOutbox = {}
+		spectateAll(session, "events", session.id, public)
 	end
 end
 
@@ -902,6 +1072,15 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 			xp = Config.Economy.xpPerLoss
 			seasonXp = Config.SeasonPass.xpPerLoss
 			coins = Config.Economy.getBattleCoins("loss", petRate)
+			-- 13.12.2026: Niederlage gegen Trainer oder Boss = Trainers.lossCoinShare (50 %) der Sieg-Münzen
+			if session.mode == MODE_TRAINER then
+				local share = Trainers.lossCoinShare
+				local trainerCoins = Trainers.coinMultiplier
+				if isFiniteNumber(share) and share >= 0 and share <= 1 then
+					local factor = if isFiniteNumber(trainerCoins) and trainerCoins >= 0 and trainerCoins <= 10 then trainerCoins else 1
+					coins = math.max(coins, Config.Economy.getBattleCoins("win", petRate) * factor * share)
+				end
+			end
 		end
 	end
 
@@ -919,12 +1098,36 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	local traitBonuses = Traits.forProfile(Data.getProfile(player))
 	local traitFossils = if won then 1 + traitBonuses.fossilsPerWinPct else 1
 	local traitXp = 1 + traitBonuses.xpPct
+	-- 12.12.2026: allgemeiner XP-Faktor für Dinos (Config.Leveling.xpMultiplier, +50 %)
+	local globalXp = Config.Leveling.xpMultiplier
+	if type(globalXp) ~= "number" or globalXp ~= globalXp or globalXp <= 0 or globalXp > 100 then
+		globalXp = 1
+	end
+
+	-- 13.12.2026: Sieg gegen Trainer oder Boss gibt weniger Münzen (Config/Trainers.coinMultiplier, 0,6)
+	if won and session.mode == MODE_TRAINER then
+		local trainerCoins = Trainers.coinMultiplier
+		if isFiniteNumber(trainerCoins) and trainerCoins >= 0 and trainerCoins <= 10 then
+			coins *= trainerCoins
+		end
+	end
+	-- 14.12.2026 (Wunsch des Nutzers): Wiederholung = 80 %, Niederlage = 50 % der Einmal-Münzen dieses Trainers
+	-- (Trainers.replayRewardShare / lossRewardShare), zusätzlich und nur in belohnten Kämpfen. Der erste Sieg
+	-- bekommt die volle Einmal-Belohnung weiterhin in grantTrainer.
+	if eligible and session.mode == MODE_TRAINER and type(session.trainer) == "table" then
+		local t = session.trainer
+		local share = if won then (if t.replay == true then Trainers.replayRewardShare else nil) else Trainers.lossRewardShare
+		local fight = Trainers.get(t.age, t.step)
+		if fight ~= nil and isFiniteNumber(share) and share > 0 and share <= 1 then
+			coins += Trainers.rewardCoins(fight) * share
+		end
+	end
 
 	-- Hook für spätere Events (Config.Battle.eventRewardMultipliers).
 	currency = math.floor(
 		currency * BattleConfig.getRewardMultiplier("currency") * passMultiplier("fossils") * traitFossils + 0.5
 	)
-	xp = math.floor(xp * BattleConfig.getRewardMultiplier("xp") * passMultiplier("xp") * traitXp + 0.5)
+	xp = math.floor(xp * BattleConfig.getRewardMultiplier("xp") * passMultiplier("xp") * traitXp * globalXp + 0.5)
 	seasonXp = math.floor(seasonXp * BattleConfig.getRewardMultiplier("seasonXp") + 0.5)
 	-- Münzen: Event-Haken Economy.coins.eventMultiplier und Config.Battle.eventRewardMultipliers ("coins")
 	local coinEvent = Config.Economy.coins and Config.Economy.coins.eventMultiplier
@@ -933,18 +1136,16 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	end
 	coins = math.floor(coins * coinEvent * BattleConfig.getRewardMultiplier("coins") + 0.5)
 
+	-- Rebirth-Bonus 10.12.2026: Data rechnet +25 % Münzen / +15 % Fossilien pro Rebirth ein; angezeigt wird der
+	-- wirklich gutgeschriebene Betrag (dritter Rückgabewert).
 	if currency > 0 then
-		local okCurrency = Data.addCurrency(player, currency)
-		if not okCurrency then
-			currency = 0
-		end
+		local okCurrency, _, creditedFossils = Data.addCurrency(player, currency, if isRaid then "raid" else "battle")
+		currency = if okCurrency then creditedFossils else 0
 	end
 	-- STUDIO-TEST: Sieg ohne Pets = 2'000, mit Pets mindestens 180 s × Pet-Münzen/s; Freundeskampf/Aufgabe = 0.
 	if coins > 0 then
-		local _, coinsErr = Data.addCoins(player, coins, if isRaid then "raid" else "battle")
-		if coinsErr ~= nil then
-			coins = 0
-		end
+		local _, coinsErr, creditedCoins = Data.addCoins(player, coins, if isRaid then "raid" else "battle")
+		coins = if coinsErr == nil then creditedCoins else 0
 	end
 	if xp > 0 then
 		for _, uid in participant.uids do
@@ -979,6 +1180,77 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 end
 
 --[[
+	13.12.2026 (Wunsch des Nutzers): Münzen im Freundeskampf nach dem Stärke-Unterschied (Config.Battle.friendCoins).
+	Nur Münzen; Bilanz, Glück, XP und Serie bleiben wie bisher unberührt (Modus rewards = false). Wartet nicht.
+	Füllt rewards.coins und rewards.friendFactor (Faktor für die Anzeige).
+]]
+local function grantFriendCoins(session: any, participant: any, won: boolean, reason: string, rewards: { [string]: any })
+	local rule: any = BattleConfig.friendCoins
+	if type(rule) ~= "table" or rule.enabled == false then
+		return
+	end
+	local player: Player = participant.player
+	if not Data.isLoaded(player) then
+		return
+	end
+	local opponent = opponentOf(session, participant)
+	if opponent == nil then
+		return
+	end
+	-- Wer aufgibt, geht oder nicht tippt: nichts. Sieg durch Aufgabe des Gegners nur mit Mindestdauer und Schaden.
+	if won then
+		local byForfeit = reason == EndReason.Forfeit or opponent.afk == true
+		if byForfeit and not forfeitWinRewarded(session, participant) then
+			rewards.noReward = "opponentLeftNoReward"
+			return
+		end
+	elseif participant.forfeited or participant.afk == true then
+		return
+	end
+	-- Gleiches Tageslimit pro Gegner wie im 1v1
+	local limits = BattleConfig.dailyLimits
+	if type(limits) == "table" and not claimDailyReward(player, "pairs", tostring(opponent.userId), limits.perOpponent) then
+		rewards.noReward = "limitOpponent"
+		return
+	end
+
+	local function number(value: any, fallback: number): number
+		return if isFiniteNumber(value) then value else fallback
+	end
+	local own = number(callService("MatchmakingService", "getStrength", 0, player), 0)
+	local other = number(callService("MatchmakingService", "getStrength", 0, opponent.player), 0)
+	local ratio = if own > 0 and other > 0 then other / own else 1
+	local skill = ratio ^ number(rule.exponent, 0.75)
+	local factor: number
+	if won then
+		factor = math.clamp(skill, number(rule.winMin, 0.25), number(rule.winMax, 2.5))
+	else
+		factor = number(rule.lossShare, 0.3) * math.clamp(skill, number(rule.lossMin, 0.25), number(rule.lossMax, 3))
+	end
+
+	local petRate = number(callService("CompanionService", "getCoinsPerSecond", 0, player), 0)
+	if petRate < 0 then
+		petRate = 0
+	end
+	local base = Config.Economy.getBattleCoins("win", petRate) * number(rule.baseMultiplier, 1)
+	local coinEvent = Config.Economy.coins and Config.Economy.coins.eventMultiplier
+	if not isFiniteNumber(coinEvent) or coinEvent < 0 or coinEvent > 1000 then
+		coinEvent = 1
+	end
+	local coins = math.floor(base * factor * coinEvent * BattleConfig.getRewardMultiplier("coins") + 0.5)
+	if coins <= 0 then
+		return
+	end
+	local _, coinsErr, creditedCoins = Data.addCoins(player, coins, "battle") -- wie Kampf-Münzen (Rebirth-Bonus)
+	if coinsErr ~= nil then
+		return
+	end
+	rewards.granted = true
+	rewards.coins = creditedCoins
+	rewards.friendFactor = math.floor(factor * 100 + 0.5) / 100
+end
+
+--[[
 	Eier statt Packs 09.12.2026: Trainer-/Boss-Sieg verbuchen (nur Modus "Trainer", nur echter Sieg).
 	Fortschritt über AgeService.recordFightWin (prüft nochmals step == nextFight). Nur wenn er gespeichert wurde,
 	gibt es die Trainer-Belohnung (einmal pro Durchgang). Sie gilt auch, wenn das Tageslimit für Bot-Kämpfe
@@ -998,6 +1270,11 @@ local function grantTrainer(session: any, participant: any, rewards: { [string]:
 		fossils = 0,
 	}
 	rewards.trainer = info
+	-- 13.12.2026: Wiederholung eines besiegten Kampfs – kein Fortschritt, keine Einmal-Belohnung
+	if trainer.replay == true then
+		info.replay = true
+		return
+	end
 	local ageService = getService("AgeService")
 	if ageService == nil or type(ageService.recordFightWin) ~= "function" then
 		warn(`[Battle] AgeService fehlt: Trainer-Sieg von {player.Name} nicht gespeichert`)
@@ -1011,19 +1288,21 @@ local function grantTrainer(session: any, participant: any, rewards: { [string]:
 	info.recorded = true
 	local fight = Trainers.get(trainer.age, trainer.step)
 	local reward = if fight ~= nil and type(fight.reward) == "table" then fight.reward else {}
-	local coins = if isFiniteNumber(reward.coins) then math.max(math.floor(reward.coins), 0) else 0
+	-- 13.12.2026: Trainer-Münzen ×Trainers.coinMultiplier (40 % weniger)
+	local coins = if fight ~= nil then Trainers.rewardCoins(fight) else 0
 	local fossils = if isFiniteNumber(reward.fossils) then math.max(math.floor(reward.fossils), 0) else 0
 	if coins > 0 then
-		local _, coinsErr = Data.addCoins(player, coins, "trainer")
+		local _, coinsErr, creditedCoins = Data.addCoins(player, coins, "trainer")
 		if coinsErr == nil then
-			info.coins = coins
-			rewards.coins = (tonumber(rewards.coins) or 0) + coins
+			info.coins = creditedCoins
+			rewards.coins = (tonumber(rewards.coins) or 0) + creditedCoins
 		end
 	end
 	if fossils > 0 then
-		if Data.addCurrency(player, fossils) then
-			info.fossils = fossils
-			rewards.currency = (tonumber(rewards.currency) or 0) + fossils
+		local okFossils, _, creditedFossils = Data.addCurrency(player, fossils, "trainer")
+		if okFossils then
+			info.fossils = creditedFossils
+			rewards.currency = (tonumber(rewards.currency) or 0) + creditedFossils
 		end
 	end
 	if isPresent(player) then
@@ -1082,6 +1361,8 @@ local function release(session: any, participant: any)
 		sessionByPlayer[player] = nil
 	end
 	setInBattle(player, false)
+	-- Zuschauen 10.12.2026: andere laufende Kämpfe ab jetzt mitsehen
+	task.defer(spectateRunning, player)
 end
 
 --[[
@@ -1106,6 +1387,13 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 		countsForLuck = false,
 		winStreak = 0,
 	}
+	-- 13.12.2026: Freundeskampf gibt Münzen nach Stärke-Unterschied (grantFriendCoins)
+	if won ~= nil and session.mode == MODE_FRIENDLY and reason ~= EndReason.Aborted then
+		local okFriend, errFriend = pcall(grantFriendCoins, session, participant, won, reason, rewards)
+		if not okFriend then
+			warn(`[Battle] Freundeskampf-Münzen für {player.Name} fehlgeschlagen: {tostring(errFriend)}`)
+		end
+	end
 	if won ~= nil and session.modeDef.rewards == true then
 		local ok, err = pcall(grantRewards, session, participant, won, reason, rewards)
 		if not ok then
@@ -1175,8 +1463,8 @@ local function finishSession(session: any)
 	session.finished = true
 	sessions[session.id] = nil
 	flush(session) -- letzte Ereignisse vor dem Ergebnis
-	if session.trainer ~= nil and session.arenaHooked == true then
-		arenaHook(session.trainer.age, false, nil)
+	if session.age ~= nil and session.arenaHooked == true then
+		arenaHook(session.age, false, nil)
 	end
 
 	local battle = session.battle
@@ -1196,8 +1484,13 @@ local function finishSession(session: any)
 			end
 		end
 		if session.mode ~= MODE_RAID then
-			local winnerActive, otherActive = false, false
+			-- 10.12.2026: Nur umdrehen, wenn auf der Siegerseite ein SPIELER steht. Ein Bot/Trainer ist kein
+			-- Teilnehmer und tippt nie; vorher galt er als "untätig", und wer gegen den Trainer verlor, gewann.
+			local winnerHuman, winnerActive, otherActive = false, false, false
 			for _, participant in session.participants do
+				if participant.side == winnerSide then
+					winnerHuman = true
+				end
 				if not participant.forfeited then
 					if participant.side == winnerSide then
 						winnerActive = true
@@ -1206,7 +1499,7 @@ local function finishSession(session: any)
 					end
 				end
 			end
-			if not winnerActive and otherActive then
+			if winnerHuman and not winnerActive and otherActive then
 				winnerSide = 3 - winnerSide
 				battle.winnerSide = winnerSide
 			end
@@ -1237,6 +1530,9 @@ local function finishSession(session: any)
 	for _, participant in session.participants do
 		settle(session, participant, outcomes[participant], reason)
 	end
+	-- Zuschauen 10.12.2026: Ende an alle anderen, Platz freigeben
+	spectateAll(session, "end", session.id, { winnerSide = winnerSide })
+	releaseStage(session)
 
 	BattleService.BattleEnded:Fire(session.id, {
 		battleId = session.id,
@@ -1496,9 +1792,16 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 				id = spec.trainer.id,
 				kind = spec.trainer.kind,
 				name = spec.trainer.name,
+				-- 13.12.2026: Wiederholung eines besiegten Kampfs (onStartTrainer) – keine Einmal-Belohnung
+				replay = spec.trainer.replay == true,
 			}
 			else nil,
 		arenaHooked = false,
+		-- Zuschauen 10.12.2026: öffentliche Ereignisse für alle anderen, Ort in der Map-Arena (claimStage)
+		spectatorOutbox = {},
+		age = nil :: string?,
+		stage = nil :: any,
+		stageIndex = nil :: number?,
 	}
 	local okEngine, battle = pcall(Engine.new, {
 		mode = modeKey,
@@ -1510,6 +1813,8 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 					table.insert(participant.outbox, event)
 				end
 			end
+			-- Zuschauen 10.12.2026: öffentliche Ereignisse auch für die Zuschauer
+			table.insert(session.spectatorOutbox, event)
 		end,
 		emitPrivate = function(unit: any, event: { any })
 			local participant = session.participantByRef[unit.ref]
@@ -1557,6 +1862,15 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 			session.participantByRef[unit.ref] = participant
 			session.participantByPlayer[player] = participant
 
+			-- 13.12.2026 (Wunsch des Nutzers): erster Kampf im Tutorial = Kampf-Training. Super lädt schneller,
+			-- der Client zeigt Angriff, Blocken und Super Schritt für Schritt (Battle.Started coach = true).
+			local coachConfig = TutorialConfig.battleCoach
+			if modeKey == MODE_TRAINER and type(coachConfig) == "table" and coachConfig.enabled ~= false
+				and callService("TutorialService", "isFirstBattle", false, player) == true then
+				participant.coach = true
+				Engine.setSuperGain(unit, tonumber(coachConfig.superChargeMultiplier) or 1)
+			end
+
 			local flagEnd = flaggedUntil[player.UserId]
 			if flagEnd ~= nil then
 				if flagEnd > os.clock() then
@@ -1576,13 +1890,20 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 	for _, participant in session.participants do
 		leaveWaiting(participant.player)
 	end
+	-- Zuschauen 10.12.2026: Platz in der Map-Arena, dann Teilnehmer und Zuschauer informieren
+	claimStage(session, battleId)
 	for _, participant in session.participants do
 		send(R.Started, participant.player, buildInfo(session, participant))
 	end
+	local okSpectate, spectateInfo = pcall(buildSpectatorInfo, session)
+	if okSpectate then
+		spectateAll(session, "start", spectateInfo)
+	end
 
-	if session.trainer ~= nil then
+	-- Zuschauen 10.12.2026: Flutlicht für jeden Kampf in der Arena (vorher nur Trainer)
+	if session.age ~= nil and session.private ~= true then
 		session.arenaHooked = true
-		arenaHook(session.trainer.age, true, arena)
+		arenaHook(session.age, true, arena)
 	end
 
 	BattleService.BattleStarted:Fire(battleId, {
@@ -1923,13 +2244,21 @@ local function onStartTrainer(player: Player, age: any, step: any, uids: any)
 		notify(player, "trainerAgeLocked")
 		return
 	end
+	-- 13.12.2026 (Wunsch des Nutzers: "alle Trainer und alle Bosse nochmal besiegen können"): besiegte Kämpfe
+	-- dürfen wiederholt werden (replay). Gesperrt bleibt nur, was nach dem nächsten offenen Kampf kommt.
+	-- Eine Wiederholung zählt nicht als Fortschritt und gibt keine Einmal-Belohnung (grantTrainer), nur die
+	-- normale Sieg-Belohnung des Kampfs.
 	local nextStep = Eggs.nextFight(progress, age)
-	if nextStep == nil then
-		notify(player, "trainerAllDone")
+	local replay = Eggs.stepOf(progress, age) >= step
+	if not replay and step ~= nextStep then
+		notify(player, "trainerNotNext")
 		return
 	end
-	if step ~= nextStep then
-		notify(player, "trainerNotNext")
+	-- 13.12.2026 (Wunsch des Nutzers): Trainer und Bosse eines Zeitalters nur, wenn man in diesem Zeitalter ist
+	-- (Spieler-Attribut "Age", MapService/Travel). Ohne Attribut (Karte läuft nicht): keine Sperre.
+	local currentAge = player:GetAttribute("Age")
+	if type(currentAge) == "string" and currentAge ~= age then
+		notify(player, "trainerWrongAge", string.format(BattleConfig.getMessage("trainerWrongAge"), age))
 		return
 	end
 	-- Optional: Team vorher setzen (wie SetTeam). Ohne Angabe gilt das gespeicherte Team.
@@ -1949,13 +2278,16 @@ local function onStartTrainer(player: Player, age: any, step: any, uids: any)
 			fossilized = false,
 		})
 	end
+	-- 13.12.2026: Trainer werden je Zeitalter und mit jedem Rebirth stärker (Config/Trainers.statScaleFor)
+	local rebirths = if type(profile.rebirth) == "table" then profile.rebirth.count else 0
+	local statScale = Trainers.statScaleFor(age, rebirths)
 	local battleId, code, message = BattleService.startBattle({
 		mode = MODE_TRAINER,
 		sides = {
 			{ player },
-			{ { bot = true, name = fight.name, skill = fight.skill, team = team } },
+			{ { bot = true, name = fight.name, skill = fight.skill, team = team, statScale = statScale } },
 		},
-		trainer = { age = age, step = fight.step, id = fight.id, kind = fight.kind, name = fight.name },
+		trainer = { age = age, step = fight.step, id = fight.id, kind = fight.kind, name = fight.name, replay = replay },
 	})
 	if battleId == nil then
 		notify(player, code or "startFailed", message)
@@ -2265,6 +2597,8 @@ function BattleService:Init()
 	end
 	-- Eier statt Packs 09.12.2026: Trainer-Kampf (nicht in Shared.Battle.Events, darum hier)
 	remotes[REMOTE_START_TRAINER] = Net.event(SYSTEM, REMOTE_START_TRAINER)
+	-- Zuschauen 10.12.2026: Kämpfe in der Arena für alle anderen (Client: BattleUIController/init.luau, Abschnitt Zuschauen)
+	remotes[REMOTE_SPECTATE] = Net.event(SYSTEM, REMOTE_SPECTATE)
 	initialized = true
 end
 
@@ -2305,6 +2639,8 @@ function BattleService:Start()
 		if sessionByPlayer[player] == nil then
 			setInBattle(player, false)
 		end
+		-- Zuschauen 10.12.2026: laufende Kämpfe gleich zeigen (der Client puffert, bis er bereit ist)
+		task.delay(3, spectateRunning, player)
 	end)
 	Players.PlayerRemoving:Connect(handlePlayerGone)
 	Data.ProfileReleasing:Connect(function(player: Player)

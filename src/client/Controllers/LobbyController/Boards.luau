@@ -19,6 +19,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Style = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Theme") :: ModuleScript)
 local Boards = {}
 
 type RowLabels = { rank: TextLabel, name: TextLabel, value: TextLabel }
@@ -89,7 +90,9 @@ local function render(binding: Binding, payload: any)
 	local rows = binding.rows
 
 	local function clearRows()
+		binding.footer.Text = ""
 		for _, row in rows do
+			if row.rank.Parent and row.rank.Parent:IsA("GuiObject") then row.rank.Parent.Visible = false end
 			row.rank.Text = ""
 			row.name.Text = ""
 			row.value.Text = ""
@@ -128,6 +131,7 @@ local function render(binding: Binding, payload: any)
 		binding.status.Visible = false
 		for i, row in rows do
 			local entry = entries[i]
+			if row.rank.Parent and row.rank.Parent:IsA("GuiObject") then row.rank.Parent.Visible = true end
 			if type(entry) == "table" then
 				local rank = if type(entry.rank) == "number" then entry.rank else i
 				row.rank.Text = "#" .. tostring(rank)
@@ -136,7 +140,7 @@ local function render(binding: Binding, payload: any)
 				row.name.TextColor3 = if entry.userId == myId then b.selfColor else b.textColor
 				-- Welle C 08.12.2026: `display` statt Punktzahl/Promille (Seltenster Dino, Siegquote)
 				row.value.Text = valueText(binding.id, entry.value, entry.display, unit, false)
-				row.value.TextColor3 = if entry.userId == myId then b.selfColor else b.textColor
+				row.value.TextColor3 = if entry.userId == myId then b.selfColor else Style.colors.coins
 			else
 				row.rank.Text = "-"
 				row.rank.TextColor3 = b.mutedColor
@@ -197,6 +201,85 @@ local function widenValueColumn(boardId: string, root: Instance, rows: { RowLabe
 	end
 end
 
+-- Dasselbe Farbschema wie im Fenster. Der Server liefert weiterhin nur das Gerüst.
+local function decorate(root: Instance, rows: { RowLabels }, footer: TextLabel, status: TextLabel)
+	if not root:IsA("Frame") or root:FindFirstChild("StandingsGradient") then return end
+	local colors = Style.colors
+	local function shade(frame: GuiObject, top: Color3, bottom: Color3)
+		frame.BackgroundColor3 = colors.white
+		frame.BackgroundTransparency = 0
+		local g = Instance.new("UIGradient")
+		g.Name = "StandingsGradient"
+		g.Color = ColorSequence.new(top, bottom)
+		g.Rotation = 90
+		g.Parent = frame
+	end
+	local function style(label: TextLabel, cap: number, outline: number)
+		label.Font = Style.fonts.text
+		label.TextColor3 = colors.white
+		label.TextScaled = true
+		local limit = label:FindFirstChildOfClass("UITextSizeConstraint") or Instance.new("UITextSizeConstraint")
+		limit.MinTextSize = 8
+		limit.MaxTextSize = cap
+		limit.Parent = label
+		label.TextStrokeTransparency = 1
+		local border = Instance.new("UIStroke")
+		border.Thickness = outline
+		border.Color = colors.outline
+		border.Parent = label
+	end
+	shade(root, colors.panelTop, colors.panelBottom)
+	local title = root:FindFirstChild("Title")
+	if title and title:IsA("TextLabel") then
+		title.BackgroundTransparency = 1
+		title.ZIndex = 4
+		title.Size = UDim2.fromScale(.94,.103)
+		title.Position = UDim2.fromScale(.03,0)
+		style(title, 38, 3.5)
+		local bar = Instance.new("ImageLabel")
+		bar.Name = "Studs"
+		bar.Image = Style.studs.image
+		bar.ImageTransparency = Style.studs.headerTransparency
+		bar.ScaleType = Enum.ScaleType.Tile
+		bar.TileSize = UDim2.fromOffset(58,58)
+		bar.Size = UDim2.fromScale(1,.105)
+		bar.BorderSizePixel = 0
+		shade(bar, Style.families.collect.top, Style.families.collect.bottom)
+		bar.Parent = root
+	end
+	local header = root:FindFirstChild("Header")
+	if header then
+		for _, item in header:GetChildren() do
+			if item:IsA("TextLabel") then
+				style(item, 18, 1.5)
+				item.TextColor3 = colors.textDim
+			end
+		end
+	end
+	for i, row in rows do
+		local band = row.rank.Parent
+		if band and band:IsA("Frame") then
+			band.BackgroundColor3 = if i%2 == 1 then colors.field else colors.panelBottom
+			band.BackgroundTransparency = .09
+			band.Size = UDim2.fromScale(.96,.70/#rows)
+			band.Position = UDim2.fromScale(.02,.154 + (i-1)*.765/#rows)
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(.16, 0)
+			corner.Parent = band
+		end
+		for _, label in {row.rank,row.name,row.value} do
+			style(label, 23, 1.8)
+		end
+	end
+	style(footer, 20, 1.7)
+	footer.TextColor3 = colors.coins
+	footer.Position = UDim2.fromScale(.04,.92)
+	footer.Size = UDim2.fromScale(.92,.08)
+	style(status, 26, 2.4)
+	status.Size = UDim2.fromScale(.84,.25)
+	status.Position = UDim2.fromScale(.08,.41)
+end
+
 local function bind(part: BasePart)
 	if bindings[part] then
 		return
@@ -230,7 +313,8 @@ local function bind(part: BasePart)
 		if bindings[part] or part.Parent == nil then
 			return
 		end
-		widenValueColumn(id, root, rows) -- Welle C 08.12.2026
+		widenValueColumn(id, root, rows)
+		decorate(root, rows, footer, status)
 		local binding: Binding = { part = part, id = id, rows = rows, footer = footer, status = status }
 		bindings[part] = binding
 		render(binding, lastPayload)

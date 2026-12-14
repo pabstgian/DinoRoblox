@@ -64,10 +64,12 @@ local function boards(rc: Contracts.RegionCtx, st: Kit.Style, def: any, parent: 
 	local col, mat = st.col, st.mat
 	local color = cfg.stationColors.Leaderboards
 	local model, c = Kit.zoneFor(rc, def, parent)
-	local order: { string } = Leaderboards.order or {}
+	-- 10.12.2026: `show` wählt die Listen (sonst alle aus Leaderboards.order); rowsPerScreen 1 = eine Liste je Bildschirm
+	local order: { string } = if type(b.show) == "table" then b.show else Leaderboards.order or {}
 	local bw, bh = b.size[1], b.size[2]
 	local first = 1
-	local screenH = 2 * bh + 3 * b.gapY
+	local rowsPer: number = b.rowsPerScreen or 2
+	local screenH = rowsPer * bh + (rowsPer + 1) * b.gapY
 	local nScreens = #b.perScreen
 	local totalW = nScreens * b.screenWidth + (nScreens - 1) * b.screenGap + 4
 	Blocks.box(c, "BoardPlinth", V3(0, 0.4, 0.3), V3(totalW, 0.8, 5), col.stoneDark, Kit.solid(mat.stone))
@@ -94,20 +96,25 @@ local function boards(rc: Contracts.RegionCtx, st: Kit.Style, def: any, parent: 
 		local capY = midY + gh / 2 + fw
 		Blocks.box(c, "ScreenCap", V3(sx, capY + lb.capHeight / 2, 0.2), V3(gw + 2 * fw + 1.2, lb.capHeight, 3.2), col.metalDark, Kit.solid(mat.metal))
 		local title: string = lb.titles[((s - 1) % #lb.titles) + 1]
-		Blocks.sign(c, "ScreenTitle", CFrame.new(sx, capY + lb.capHeight + lb.signHeight / 2, 0.2), V3(b.screenWidth - 4, lb.signHeight, 0.4), color, {
+		local only = if b.titleFromBoard and #ids == 1 and Leaderboards.byId then Leaderboards.byId[ids[1]] else nil
+		if only and type(only.displayName) == "string" then
+			title = only.displayName
+		end
+		Blocks.sign(c, "ScreenTitle", CFrame.new(sx, capY + lb.capHeight + lb.signHeight / 2, 0.2), V3(if only then b.screenWidth - 0.4 else b.screenWidth - 4, lb.signHeight, 0.4), color, {
 			Kit.line(title, WHITE, nil, "LuckiestGuy"),
 		}, WHITE, 30)
 		for _, lx in { -1, 1 } do
 			Blocks.box(c, "ScreenLamp", V3(sx + lx * (b.screenWidth / 2 - 3), capY + 0.2, -1.8), V3(1.6, 0.8, 1.2), col.glow, Kit.deco(NEON))
 		end
 		local legH = midY - gh / 2 - fw
+		local legOffset = math.min(lb.legOffset, b.screenWidth / 2 - 1.2)
 		for _, lx in { -1, 1 } do
-			local x = sx + lx * lb.legOffset
+			local x = sx + lx * legOffset
 			Blocks.box(c, "ScreenLeg", V3(x, legH / 2, 0.3), V3(1.6, legH, 1.6), col.metalDark, Kit.solid(mat.metal))
 			Blocks.box(c, "ScreenFoot", V3(x, 1.0, 0.3), V3(3.2, 0.4, 3.2), col.metalDark, Kit.deco(mat.metal))
 		end
-		-- Tafeln (Vertrag): Raster mit ceil(n/2) Spalten, 2 Reihen
-		local cols = math.ceil(#ids / 2)
+		-- Tafeln (Vertrag): Raster mit ceil(n/rowsPer) Spalten, rowsPer Reihen
+		local cols = math.ceil(#ids / rowsPer)
 		for j, boardId in ids do
 			local r = (j - 1) // cols
 			local cc = (j - 1) % cols
@@ -145,10 +152,19 @@ local function battleTerminal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, 
 	for _, lx in { -1, 1 } do
 		Blocks.box(c, "DisplayLeg", V3(lx * 6, 5, 2.2), V3(0.8, 2, 0.8), col.metalDark, Kit.solid(mat.metal))
 	end
-	Blocks.sign(c, "Display", CFrame.new(0, 8.25, 2.2), V3(w - 4, 4.5, 0.6), col.screen, {
+	-- 13.12.2026 (Wunsch des Nutzers): Live-Fernseher statt zweitem "Kampfarena"-Schild. Der Bildschirm bleibt ein
+	-- Schild (Ersatz-Text, falls der Client nichts zeigt); der Client (ArenaTVController) legt darauf per Tag
+	-- "ArenaLiveTV" eine Mini-Arena im ViewportFrame und blendet das Schild aus.
+	local display = Blocks.sign(c, "Display", CFrame.new(0, 8.8, 2.2), V3(10, 5.6, 0.6), col.screen, {
 		Kit.line(string.upper(lt.battleTitle), color, 1.3, "LuckiestGuy"),
 		Kit.line(lt.battleSub, WHITE, 0.8),
 	}, WHITE, 24)
+	game:GetService("CollectionService"):AddTag(display, "ArenaLiveTV")
+	Blocks.box(c, "TVBezel", V3(0, 8.8, 2.45), V3(11, 6.6, 0.7), col.metalDark, Kit.solid(mat.metal))
+	Blocks.box(c, "TVTop", V3(0, 12.3, 2.4), V3(11.6, 0.4, 1.2), col.metalDark, Kit.solid(mat.metal))
+	Blocks.box(c, "TVStrip", V3(0, 5.75, 2.05), V3(9, 0.2, 0.1), color, Kit.deco(NEON))
+	local onAir = Kit.ball(c, "TVOnAir", V3(4.95, 11.75, 2.05), 0.45, Color3.fromRGB(255, 59, 59), Kit.deco(NEON))
+	Kit.fx(onAir, "Pulse", { Phase = 0.3 })
 	for _, lx in { -1, 1 } do
 		Blocks.box(c, "LampPillar", V3(lx * (w / 2 - 0.4), 0.6 + 2.5, 0), V3(1.2, 5, 1.2), col.metalDark, Kit.solid(mat.metal))
 		local cube = Blocks.box(c, "LampCube", V3(lx * (w / 2 - 0.4), 5.6 + 0.8, 0), V3(1.6, 1.6, 1.6), color, Kit.deco(NEON))

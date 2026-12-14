@@ -100,7 +100,16 @@ end
 
 -- Offener Wert (Empfehlung): Varianten sind laut Prompt Teil des Stärkewerts. Vorschlag: kleiner Bonus auf
 -- HP/Angriff/Verteidigung. Wenn Varianten rein optisch bleiben sollen, alle Werte auf 0 setzen.
-Balance.VariantStatBonus = { None = 0, Gold = 0.02, Diamond = 0.04, Rainbow = 0.06, Shadow = 0.08, Neon = 0.10, Galaxy = 0.12 } :: { [string]: number }
+-- 11.12.2026 (Wunsch des Nutzers): Varianten deutlich stärker. Faktor auf HP/Angriff/Verteidigung = 1 + Bonus:
+-- Gold ×1,5, Shiny (id Diamond) ×2, Rainbow ×2,5, Shadow ×3, Neon ×4, Galaxy ×5. Vorher +2 % bis +12 %.
+-- Wirkt überall mit: Leveling.computeStats (Kampfwerte), getCombatRating (× m³), strengthValue (Matchmaking),
+-- BattleService.Fighters (Ersatzwerte). Tempo bleibt unverändert.
+-- 13.12.2026 (Wunsch des Nutzers: "Rainbow, Gold, Shadow und so weiter ein bisschen schwächer"): jeder Bonus × 0,8.
+-- Werte-Faktor jetzt Gold ×1,4, Shiny ×1,8, Rainbow ×2,2, Shadow ×2,6, Neon ×3,4, Galaxy ×4,2 (Kampfwert ∝ Faktor³:
+-- Galaxy ×74 statt ×125, Gold ×2,7 statt ×3,4).
+-- 13.12.2026 (später, "nochmal 20 % schwächer"): jeder Bonus nochmals × 0,8. Werte-Faktor jetzt Gold ×1,32,
+-- Shiny ×1,64, Rainbow ×1,96, Shadow ×2,28, Neon ×2,92, Galaxy ×3,56 (Kampfwert: Galaxy ×45, Gold ×2,3).
+Balance.VariantStatBonus = { None = 0, Gold = 0.32, Diamond = 0.64, Rainbow = 0.96, Shadow = 1.28, Neon = 1.92, Galaxy = 2.56 } :: { [string]: number }
 
 -- Hybrid-Faktor im Stärkewert, nur noch ERSATZ: Seit 07.12.2026 bekommt jeder Hybrid seinen eigenen Faktor aus dem
 -- Kampfwert (Balance.hybridStrengthFactor, ×1,17–1,23). 1.2 = Median dieser Faktoren (vorher fest 1.04, als

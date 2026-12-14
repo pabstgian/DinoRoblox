@@ -1,27 +1,34 @@
 --!strict
 --[[
-	Park.luau – Dino-Park / Museum: Grundstücke, Plätze, Anzeige, Leistung (Agent 22).
+	Park.luau – Dino-Park: Gelände, Gehege, Terminal, ausgestellte Dinos, Leistung (Agent 22; Neubau 13.12.2026).
 
-	Alle Werte sind OFFENE Standardwerte und hier zentral änderbar. Das Modul wird von Server
-	(ParkService) und Client (ParkController) benutzt. Die Geometrie ist rein berechnet:
-	Platz-Nummer -> Position. Server und Client kommen so ohne Datenübertragung auf dieselben Orte.
+	13.12.2026 (Wunsch des Nutzers): Der Park ist ein grosses, quadratisches Natur-Gehege (4-fache Fläche der alten
+	Parzelle 200 × 148) mit hohem Elektrozaun, Tor, Gras, Bäumen, Büschen, Teichen, Sandbänken und Felsen. Vor dem Tor
+	liegt der Ankunftskreis (Park-Portal), daneben das Terminal (bis zu `slotCount` = 10 Dinos ausstellen) und ein
+	kleines Portal zurück in die Lobby. Die ausgestellten Dinos laufen frei und zufällig im Park herum.
 
-	Aufbau einer Parzelle (lokale Koordinaten, Mitte = (0, 0, 0), Boden = Y 0, Eingang bei +Z):
+	Wer was baut:
+	- SERVER (ParkService/PlotBuilder + Land): Terrain (Gras, Teiche, Sand, Weg, Hügel, Felsbrocken) einmal je Parzelle,
+	  dazu nur unsichtbare Sperrwände am Zaun. Wenige Teile, darum keine Last für alle Clients (Streaming ist aus).
+	- CLIENT (ParkController/Scenery + Wander): Zaun, Tor, Pflanzen, Felsen, Terminal und die laufenden Dinos, nur für
+	  Parks in der Nähe des Spielers.
+
+	Die ganze Landschaft ist hier BERECHNET (Park.getLandscape, fester Zufalls-Startwert): Server und Client kommen ohne
+	Datenübertragung auf dieselben Teiche, Wege, Bäume und Laufpunkte.
+
+	Lokale Koordinaten einer Parzelle (Mitte = (0, 0, 0), Boden = Y 0, Tor bei +Z):
 
 	        -Z (hinten)
-	   +----------------------------+
-	   | p51 p52 ...          p60   |   Reihe 6 (hinten)
-	   |  ...                       |
-	   | p1  p2  ...          p10   |   Reihe 1 (vorn, nahe am Eingang)
-	   |                            |
-	   |            Weg             |
-	   +-----------[ Tor ]----------+
-	        +Z (vorn / Eingang)
+	   +---------------------------+
+	   |  Bäume  ~Teich~   Felsen   |
+	   |     Weg-Schleife    ~Teich~|
+	   |  ~Teich~     Hügel         |
+	   +-----------[ Tor ]---------+   Zaun bei ±size/2
+	        Terminal (o)  Portal
+	          +Z (vorn)
 
-	Platz-Schlüssel im Spielstand: "p1" .. "p60" (Config.Park.slotKey).
-	Die Plätze sind fest; x/z/rotation im Spielstand werden vom Park nicht benutzt.
-
-	Weltlage: Alle Parzellen liegen in einem Raster weit weg von der Lobby (`world.origin`).
+	Platz-Schlüssel im Spielstand: "p1" .. "p10" (Park.slotKey). Ältere Plätze darüber (früher bis "p60") räumt der
+	ParkService beim Öffnen des Parks, die Dinos sind dann wieder frei.
 ]]
 
 local Park = {}
@@ -31,122 +38,162 @@ local Park = {}
 ---------------------------------------------------------------------------
 
 Park.world = {
-	--- Mitte von Parzelle 1 auf Bodenhöhe. Weit neben der Lobby (die Lobby baut Agent 27 um (0,0,0)).
+	--- Mitte von Parzelle 1 auf Bodenhöhe. Weit neben der Lobby (Map.keepOut "Park" hält den Bereich frei).
 	origin = Vector3.new(6000, 0, 0),
 	--- Parzellen pro Reihe im Raster.
-	columns = 5,
+	columns = 8,
 	--- Höchstens so viele Spieler haben gleichzeitig einen Park (>= Spieler pro Server).
 	maxPlots = 40,
-	--- Abstand der Parzellen-Mitten (X, Z). Muss grösser als Parzellengrösse + Lücke sein.
-	pitch = Vector2.new(250, 200),
+	--- Abstand der Parzellen-Mitten (X, Z): Gehege + Vorplatz + Waldstreifen dazwischen.
+	pitch = Vector2.new(460, 460),
 	--- Ordner im Workspace, in dem der Server die Parzellen anlegt.
 	folderName = "Parks",
 }
 
+--- Kantenlänge des quadratischen Geheges (Zaun bis Zaun). 13.12.2026: 4-fache Fläche der alten Parzelle
+--- (200 × 148 = 29'600) -> Quadrat mit 344 (118'336).
+Park.size = 344
+Park.plotWidth = Park.size
+Park.plotDepth = Park.size
+
+--- Wie viele Dinos ein Spieler ausstellen kann (Plätze "p1" .. "p<slotCount>", Wunsch des Nutzers 13.12.2026: 10).
+--- Muss <= Data.Config.MaxParkPlacements (60) sein.
+Park.slotCount = 10
+
 ---------------------------------------------------------------------------
--- Aufbau einer Parzelle
+-- Gehege (Elektrozaun und Tor)
 ---------------------------------------------------------------------------
 
-Park.layout = {
-	slotColumns = 10,
-	slotRows = 6,
-	--- Kantenlänge eines Platzes (Studs).
-	cell = 18,
-	sideMargin = 10,
-	backMargin = 10,
-	--- Tiefe des Weges zwischen vorderster Reihe und Eingang.
-	frontAisle = 30,
-	--- Breite des Tores.
-	entranceWidth = 20,
-	--- Sichtbarer Zaun.
-	fenceHeight = 5,
-	fenceThickness = 1,
-	--- Unsichtbare Sperrwand über dem Zaun (verhindert Drüberspringen).
-	barrierHeight = 40,
+Park.fence = {
+	height = 22,
+	--- Zaunfelder je Seite (Pfosten = Felder + 1). Vorn fehlen die Felder im Tor.
+	segmentsPerSide = 24,
+	postSize = 1.6,
+	--- Betonsockel der Pfosten (Breite, Höhe).
+	footSize = Vector2.new(3.4, 2.2),
+	--- Höhen der Stromleitungen über dem Boden.
+	wireHeights = { 9, 14, 19 },
+	wireThickness = 0.35,
+	--- Höhen der Querstreben (Metall).
+	railHeights = { 1.2, 21.4 },
+	--- Warnschild an jedem n-ten Pfosten (aussen und innen lesbar).
+	signEvery = 4,
+	--- Breite der Tor-Öffnung (frei begehbar) und Grösse der Tor-Pfeiler.
+	gateWidth = 30,
+	gatePillar = Vector3.new(7, 34, 7),
+	--- Unsichtbare Sperrwand am Zaun (Server), höher als der Zaun: kein Drüberspringen.
+	barrierHeight = 70,
+	barrierThickness = 2,
 }
 
---- Anzahl Plätze pro Park. Muss <= Data.Config.MaxParkPlacements (60) sein.
-Park.slotCount = Park.layout.slotColumns * Park.layout.slotRows
-
---- Breite (X) und Tiefe (Z) einer Parzelle.
-Park.plotWidth = Park.layout.slotColumns * Park.layout.cell + 2 * Park.layout.sideMargin
-Park.plotDepth = Park.layout.slotRows * Park.layout.cell + Park.layout.backMargin + Park.layout.frontAisle
-
----------------------------------------------------------------------------
--- Sockel und Anzeige
----------------------------------------------------------------------------
-
-Park.pad = {
-	--- Kantenlänge des Sockels (kleiner als `layout.cell`, damit Platz zwischen den Dinos bleibt).
-	size = 14,
-	heightEmpty = 0.4,
-	heightOccupied = 1.2,
-	--- Farbstreifen oben auf dem Sockel in der Farbe der Seltenheit.
-	trimHeight = 0.3,
-	trimInset = 1.5,
-	emptyColor = Color3.fromRGB(120, 128, 138),
-	occupiedColor = Color3.fromRGB(86, 92, 104),
-	--- Ab dieser Seltenheits-Reihenfolge (Rarities.order) leuchtet der Farbstreifen (Neon).
-	trimNeonFromOrder = 5,
+--- Vorplatz vor dem Tor (lokale Positionen, +Z = aussen).
+Park.front = {
+	--- Ankunftskreis (Park-Portal kommt hier an), Abstand vor dem Zaun.
+	spawnDistance = 34,
+	spawnRadius = 7,
+	--- Terminal (links vom Weg) und Rückkehr-Portal (rechts); beide schauen zu `faceTarget` (vor dem Tor).
+	terminal = Vector3.new(-22, 0, 26),
+	returnPortal = Vector3.new(24, 0, 36),
+	faceTarget = Vector3.new(0, 0, 30),
+	--- Gepflasterter Platz vor dem Tor (halbe Breite, Tiefe ab dem Zaun).
+	plazaHalfWidth = 44,
+	plazaDepth = 56,
 }
+
+---------------------------------------------------------------------------
+-- Ausgestellte Dinos
+---------------------------------------------------------------------------
 
 Park.display = {
-	--- Park-Massstab = (Seltenheit × Level-Wachstum) × baseScale. Die Dinos sind im Park kleiner als im Kampf.
-	baseScale = 0.45,
-	--- Grösste erlaubte Länge/Breite und Höhe eines Dinos im Park (Studs). Grössere werden verkleinert,
-	--- damit nichts in den Nachbarplatz ragt.
-	maxFootprint = 16,
-	maxHeight = 26,
-	--- Blickrichtung der Dinos (Drehung um Y). Modelle schauen nach -Z; pi = zum Eingang (+Z).
-	facing = math.pi,
+	--- Park-Massstab = natürlicher Massstab (DinoBuilder.scaleFor) × baseScale, gedeckelt durch maxFootprint/maxHeight.
+	baseScale = 0.9,
+	maxFootprint = 30,
+	maxHeight = 30,
 	--- Abstand der Schilder über dem Kopf.
 	signMargin = 2.5,
+}
+
+Park.wander = {
+	--- Laufgeschwindigkeit in Studs/s: base + Länge × perLength, begrenzt auf [min, max].
+	speedBase = 5,
+	speedPerLength = 0.12,
+	speedMin = 5,
+	speedMax = 13,
+	--- Pause zwischen zwei Wegen (Sekunden, zufällig dazwischen).
+	idleMin = 2,
+	idleMax = 7,
+	--- Nächstes Ziel: Abstand (Studs) und Versuche.
+	hopMin = 25,
+	hopMax = 95,
+	tries = 10,
+	--- Drehgeschwindigkeit (je höher, desto schneller).
+	turnSharpness = 6,
+	--- Abstand der Laufpunkte im Raster und Mindestabstände zu Hindernissen.
+	gridStep = 11,
+	fenceInset = 14,
+	pondMargin = 7,
+	treeMargin = 4.5,
+	rockMargin = 2.5,
+	--- Weg vom Tor und Vorplatz bleiben frei von Dinos bis zu dieser Tiefe hinter dem Zaun.
+	gateClear = 26,
 }
 
 ---------------------------------------------------------------------------
 -- Leistung (nur Client)
 ---------------------------------------------------------------------------
 
---- Dino-Modelle baut jeder Client selbst (detail "low", nicht animiert). Pro Client gelten diese Grenzen.
 Park.render = {
 	desktop = {
-		--- Höchstens so viele Dinos gleichzeitig sichtbar (die nächsten zuerst). ~133 Teile pro Dino.
-		maxDinos = 60,
-		--- Dinos näher als das werden gebaut, weiter weg entfernt (plus `hysteresis`).
-		dinoDistance = 130,
-		--- Schilder (BillboardGui) sind nur so nah sichtbar.
-		signDistance = 60,
-		--- Interaktion (nur eigener Park): Abstand zum Platz.
-		promptDistance = 16,
-		--- Sekunden zwischen zwei Auswahl-Durchläufen (Abstand zum Spieler prüfen).
+		--- Zaun, Pflanzen und Terminal eines Parks werden gebaut, wenn der Spieler näher als das am Gehege ist.
+		sceneryDistance = 380,
+		--- Höchstens so viele Parks gleichzeitig mit Kulisse.
+		maxSceneries = 2,
+		--- Dichte der Pflanzen (1 = alle aus Park.getLandscape).
+		density = 1,
+		--- Bau-Budget je Frame (Sekunden) für die Kulisse.
+		sceneryBudget = 0.006,
+		--- Höchstens so viele laufende Dinos gleichzeitig (die nächsten Parks zuerst).
+		maxDinos = 30,
+		dinoDistance = 320,
+		signDistance = 90,
+		promptDistance = 12,
 		tickInterval = 0.3,
-		--- Modelle werden nacheinander gebaut: alle `buildInterval` Sekunden höchstens `buildsPerStep`
-		--- Stück, pro Durchgang höchstens `buildBudget` Sekunden (mindestens eines).
+		--- Dino-Modelle: alle `buildInterval` Sekunden höchstens `buildsPerStep`, Zeitbudget `buildBudget`.
 		buildInterval = 0,
 		buildsPerStep = 2,
-		buildBudget = 0.004,
-		--- Schatten der Park-Dinos.
+		buildBudget = 0.006,
 		castShadow = true,
+		--- Funken und Flackern am Zaun.
+		sparks = true,
 	},
 	mobile = {
-		maxDinos = 20,
-		dinoDistance = 80,
-		signDistance = 40,
-		promptDistance = 16,
+		sceneryDistance = 300,
+		maxSceneries = 1,
+		density = 0.6,
+		sceneryBudget = 0.004,
+		maxDinos = 12,
+		dinoDistance = 220,
+		signDistance = 60,
+		promptDistance = 12,
 		tickInterval = 0.4,
 		buildInterval = 0.05,
 		buildsPerStep = 1,
 		buildBudget = 0.003,
 		castShadow = false,
+		sparks = false,
 	},
-	--- Abstand, um den ein schon gebautes Dino weiter entfernt sein darf, bevor es entfernt wird.
-	hysteresis = 15,
+	--- Abstand, um den ein gebauter Park/Dino weiter weg sein darf, bevor er entfernt wird.
+	hysteresis = 40,
 	--- Regenbogen-Dinos: Farbwechsel so oft pro Sekunde, für höchstens so viele Modelle.
 	rainbowHz = 5,
 	rainbowMax = 6,
 }
 
 export type RenderSettings = {
+	sceneryDistance: number,
+	maxSceneries: number,
+	density: number,
+	sceneryBudget: number,
 	maxDinos: number,
 	dinoDistance: number,
 	signDistance: number,
@@ -156,6 +203,7 @@ export type RenderSettings = {
 	buildsPerStep: number,
 	buildBudget: number,
 	castShadow: boolean,
+	sparks: boolean,
 }
 
 --- Einstellungen für Handy/Tablet (nur Touch) oder PC/Konsole.
@@ -167,15 +215,16 @@ end
 -- Regeln
 ---------------------------------------------------------------------------
 
---- false: ein belegter Platz muss erst geräumt werden. true: ein neuer Dino ersetzt den alten.
-Park.allowReplace = false
+--- false: ein belegter Platz muss erst geräumt werden (Place). true: ein neuer Dino ersetzt den alten.
+--- Das Terminal setzt die ganze Liste auf einmal (SetDisplay) und braucht das nicht.
+Park.allowReplace = true
 
 --- Sekunden, die der Server Änderungen sammelt, bevor er sie an alle Clients sendet.
 Park.syncDelay = 0.15
 
 --- Anfragen pro Sekunde und Spieler (Net.rateLimit; Burst = das Doppelte).
 Park.rateLimits = {
-	edit = 5, -- Platzieren und Entfernen zusammen
+	edit = 5, -- Platzieren, Entfernen und ganze Auswahl (SetDisplay) zusammen
 	visit = 1, -- Park besuchen / zurück
 	list = 1, -- Park-Liste
 	state = 0.5, -- Gesamtzustand
@@ -184,15 +233,12 @@ Park.rateLimits = {
 Park.visit = {
 	--- Höhe über dem Boden, auf der der Charakter erscheint.
 	teleportHeight = 3.5,
-	--- Abstand vom Tor nach innen (Studs).
-	entryInset = 8,
 	--- Sekunden, die der Server maximal auf das Streaming des Zielortes wartet.
 	streamTimeout = 5,
 }
 
---- Rückweg in die Lobby. Reihenfolge der Suche: Teil mit diesem Tag, Teil mit diesem Namen, gemerkte
---- Position vor dem Besuch, irgendein SpawnLocation, Ersatzposition.
---- Agent 27 (Lobby): dem Spawn-Teil der Lobby den Tag "LobbySpawn" geben.
+--- Rückweg in die Lobby. Reihenfolge der Suche: Spawn des Zeitalters (MapService), Teil mit diesem Tag, Teil mit
+--- diesem Namen, gemerkte Position vor dem Besuch, irgendein SpawnLocation, Ersatzposition.
 Park.lobby = {
 	spawnTag = "LobbySpawn",
 	spawnName = "LobbySpawn",
@@ -200,21 +246,46 @@ Park.lobby = {
 }
 
 Park.colors = {
-	floor = Color3.fromRGB(104, 160, 88),
-	path = Color3.fromRGB(206, 190, 148),
-	fence = Color3.fromRGB(128, 94, 62),
-	pillar = Color3.fromRGB(96, 70, 48),
-	beam = Color3.fromRGB(70, 48, 30),
+	steel = Color3.fromRGB(78, 86, 94),
+	steelDark = Color3.fromRGB(46, 52, 58),
+	concrete = Color3.fromRGB(150, 150, 142),
+	mesh = Color3.fromRGB(60, 68, 74),
+	wire = Color3.fromRGB(70, 255, 170),
+	wireDim = Color3.fromRGB(30, 140, 95),
+	spark = Color3.fromRGB(190, 255, 230),
+	warnYellow = Color3.fromRGB(255, 204, 0),
+	warnBlack = Color3.fromRGB(25, 25, 25),
+	gateLight = Color3.fromRGB(255, 170, 40),
+	spawn = Color3.fromRGB(70, 190, 255),
+	terminal = Color3.fromRGB(52, 60, 70),
+	screen = Color3.fromRGB(70, 255, 170),
 	signText = Color3.fromRGB(255, 240, 205),
+	trunk = Color3.fromRGB(110, 78, 50),
+	palmTrunk = Color3.fromRGB(150, 116, 74),
+	leaf = Color3.fromRGB(62, 140, 52),
+	leafLight = Color3.fromRGB(96, 168, 62),
+	leafDark = Color3.fromRGB(40, 104, 44),
+	fern = Color3.fromRGB(70, 150, 60),
+	rock = Color3.fromRGB(128, 128, 120),
+	rockDark = Color3.fromRGB(98, 100, 96),
 }
+
+--- Park-Terminal öffnet sich von selbst (14.12.2026, Wunsch des Nutzers): waagrechter Abstand zum Terminal in Studs.
+--- `enter` löst einmal aus, erst nach Entfernen über `leave` wieder.
+Park.terminalAutoOpen = { enter = 6, leave = 11 }
 
 Park.text = {
 	--- %s = Anzeigename des Besitzers.
-	signTitle = "Park von %s",
-	--- Schild-Zeilen (Client).
-	slotName = "Gehege %d",
-	actionPlace = "Dino ausstellen",
-	actionChange = "Dino wechseln",
+	signTitle = "Dino-Park von %s",
+	gateTitle = "DINO-PARK",
+	warning = "HOCHSPANNUNG",
+	warningSub = "Nicht berühren!",
+	terminalTitle = "PARK-TERMINAL",
+	terminalAction = "Dinos ausstellen",
+	terminalObject = "Park-Terminal",
+	terminalVisitor = "Nur der Besitzer kann hier Dinos ausstellen.",
+	returnAction = "Zurück zur Lobby",
+	returnObject = "Portal",
 }
 
 ---------------------------------------------------------------------------
@@ -231,7 +302,7 @@ function Park.slotKey(slotIndex: number): string
 	return slotKeys[slotIndex] or ("p" .. tostring(slotIndex))
 end
 
---- Nummer eines Platz-Schlüssels (nur die genaue Schreibweise "p1".."p60"), sonst nil.
+--- Nummer eines Platz-Schlüssels (nur die genaue Schreibweise "p1".."p<slotCount>"), sonst nil.
 function Park.slotIndex(key: any): number?
 	if type(key) ~= "string" or #key > 8 then
 		return nil
@@ -251,9 +322,9 @@ end
 -- Geometrie
 ---------------------------------------------------------------------------
 
---- Breite (X) und Tiefe (Z) einer Parzelle.
+--- Breite (X) und Tiefe (Z) des Geheges.
 function Park.getPlotSize(): Vector2
-	return Vector2.new(Park.plotWidth, Park.plotDepth)
+	return Vector2.new(Park.size, Park.size)
 end
 
 --- Mitte einer Parzelle auf Bodenhöhe (Nummer 1..world.maxPlots), ohne Drehung.
@@ -265,32 +336,31 @@ function Park.getPlotCFrame(plotIndex: number): CFrame
 	return CFrame.new(w.origin + Vector3.new(col * w.pitch.X, 0, row * w.pitch.Y))
 end
 
---- Lokale Position (in der Parzelle) der Mitte eines Platzes auf Bodenhöhe.
-function Park.getSlotLocalPosition(slotIndex: number): Vector3
-	local l = Park.layout
-	local i = slotIndex - 1
-	local col = i % l.slotColumns
-	local row = math.floor(i / l.slotColumns)
-	local x = (col - (l.slotColumns - 1) / 2) * l.cell
-	local frontEdge = Park.plotDepth / 2 - l.frontAisle
-	local z = frontEdge - (row + 0.5) * l.cell
-	return Vector3.new(x, 0, z)
-end
-
---- Mitte eines Platzes in der Welt, auf Bodenhöhe, ohne Drehung.
-function Park.getSlotCFrame(plotIndex: number, slotIndex: number): CFrame
-	return Park.getPlotCFrame(plotIndex) * CFrame.new(Park.getSlotLocalPosition(slotIndex))
-end
-
---- Ankunftspunkt eines Besuchers (hinter dem Tor, Blick in den Park), auf Bodenhöhe.
+--- Ankunftspunkt (Mitte des Ankunftskreises vor dem Tor, Blick zum Tor), auf Bodenhöhe.
 function Park.getEntryCFrame(plotIndex: number): CFrame
-	local pos = Vector3.new(0, 0, Park.plotDepth / 2 - Park.visit.entryInset)
+	local pos = Vector3.new(0, 0, Park.size / 2 + Park.front.spawnDistance)
 	return Park.getPlotCFrame(plotIndex) * CFrame.lookAt(pos, pos + Vector3.new(0, 0, -1))
 end
 
---- Grösse im Park aus natürlichem Massstab (Seltenheit × Level, siehe DinoBuilder.scaleFor) und
---- Modellgrösse bei Massstab 1 (ModelDef.size, {x, y, z}). Wird bei Bedarf verkleinert, damit das
---- Tier auf seinen Platz passt.
+local function frontCFrame(plotIndex: number, at: Vector3): CFrame
+	local f = Park.front
+	local pos = Vector3.new(at.X, 0, Park.size / 2 + at.Z)
+	local target = Vector3.new(f.faceTarget.X, 0, Park.size / 2 + f.faceTarget.Z)
+	return Park.getPlotCFrame(plotIndex) * CFrame.lookAt(pos, target)
+end
+
+--- Lage des Terminals (Fuss auf Bodenhöhe; -Z des CFrames zeigt zum Betrachter vor dem Bildschirm).
+function Park.getTerminalCFrame(plotIndex: number): CFrame
+	return frontCFrame(plotIndex, Park.front.terminal)
+end
+
+--- Lage des Rückkehr-Portals (Fuss auf Bodenhöhe, Blick zum Vorplatz).
+function Park.getReturnCFrame(plotIndex: number): CFrame
+	return frontCFrame(plotIndex, Park.front.returnPortal)
+end
+
+--- Grösse im Park aus natürlichem Massstab (Seltenheit × Level, DinoBuilder.scaleFor) und Modellgrösse bei
+--- Massstab 1 (ModelDef.size, {x, y, z}). Sehr grosse Tiere werden verkleinert.
 function Park.getDisplayScale(naturalScale: number, size: { number }?): number
 	local d = Park.display
 	local s = naturalScale * d.baseScale
@@ -305,6 +375,316 @@ function Park.getDisplayScale(naturalScale: number, size: { number }?): number
 		end
 	end
 	return math.max(s, 0.05)
+end
+
+---------------------------------------------------------------------------
+-- Landschaft (berechnet, für alle Parzellen gleich)
+---------------------------------------------------------------------------
+
+export type Circle = { x: number, z: number, r: number }
+export type Plant = { x: number, z: number, kind: string, size: number, yaw: number, tint: number }
+export type Landscape = {
+	ponds: { Circle },
+	sandbars: { { x: number, z: number, len: number, width: number, yaw: number } },
+	paths: { { Vector2 } },
+	hills: { { x: number, z: number, r: number, h: number } },
+	boulders: { Circle },
+	trees: { Plant },
+	bushes: { Plant },
+	rocks: { Plant },
+	outerTrees: { Plant },
+	walk: { Vector2 },
+	obstacles: { Circle },
+}
+
+--- Teiche (Mitte x, z, Radius), Sandbänke, Weg, Hügel und Felsbrocken (Terrain) von Hand gesetzt;
+--- Bäume, Büsche, Felsen und Laufpunkte werden daraus berechnet.
+Park.landscapeSpec = {
+	seed = 1313,
+	ponds = {
+		-- 13.12.2026: grössere Seen
+		{ x = -80, z = -45, r = 40 },
+		{ x = 96, z = 38, r = 32 },
+		{ x = -78, z = 108, r = 22 },
+		{ x = 62, z = -118, r = 24 },
+	},
+	sandbars = {
+		{ x = -40, z = -82, len = 44, width = 13, yaw = 20 },
+		{ x = 126, z = 70, len = 32, width = 11, yaw = -35 },
+		{ x = -116, z = -110, len = 28, width = 10, yaw = 70 },
+		{ x = 28, z = -146, len = 26, width = 9, yaw = 10 },
+		{ x = -40, z = 130, len = 22, width = 9, yaw = -20 },
+	},
+	paths = {
+		{ Vector2.new(0, 200), Vector2.new(0, 120), Vector2.new(20, 70), Vector2.new(15, 10) },
+		{
+			Vector2.new(15, 10),
+			Vector2.new(-25, -18),
+			Vector2.new(-16, -100),
+			Vector2.new(40, -78),
+			Vector2.new(56, -20),
+			Vector2.new(15, 10),
+		},
+	},
+	pathWidth = 9,
+	hills = {
+		{ x = 132, z = -122, r = 42, h = 9 },
+		{ x = -132, z = 40, r = 36, h = 8 },
+		{ x = 122, z = 132, r = 30, h = 6 },
+		{ x = -136, z = -150, r = 28, h = 6 },
+		{ x = 20, z = -40, r = 26, h = 3 },
+	},
+	boulders = {
+		{ x = -140, z = -10, r = 5 },
+		{ x = -118, z = -76, r = 6 },
+		{ x = 140, z = 0, r = 5 },
+		{ x = 76, z = -94, r = 4 },
+		{ x = -94, z = 128, r = 4 },
+		{ x = 140, z = -150, r = 7 },
+		{ x = -150, z = 70, r = 6 },
+	},
+	--- Anzahl (vor `density`) und Grössen.
+	treeCount = 85,
+	bushCount = 150,
+	rockCount = 40,
+	outerTreeCount = 90,
+	--- Anteil der Baumarten (Rest = Laubbaum).
+	palmShare = 0.4,
+	pineShare = 0.12,
+}
+
+local landscapeCache: Landscape? = nil
+
+local function distToSegment(px: number, pz: number, a: Vector2, b: Vector2): number
+	local abx, abz = b.X - a.X, b.Y - a.Y
+	local len2 = abx * abx + abz * abz
+	local t = if len2 > 0 then math.clamp(((px - a.X) * abx + (pz - a.Y) * abz) / len2, 0, 1) else 0
+	local cx, cz = a.X + abx * t, a.Y + abz * t
+	return math.sqrt((px - cx) ^ 2 + (pz - cz) ^ 2)
+end
+
+--- Abstand zum nächsten Weg (Studs).
+function Park.distToPath(x: number, z: number): number
+	local best = math.huge
+	for _, line in Park.landscapeSpec.paths do
+		for i = 1, #line - 1 do
+			best = math.min(best, distToSegment(x, z, line[i], line[i + 1]))
+		end
+	end
+	return best
+end
+
+local function inCircles(x: number, z: number, list: { Circle }, margin: number): boolean
+	for _, c in list do
+		local r = c.r + margin
+		if (x - c.x) ^ 2 + (z - c.z) ^ 2 < r * r then
+			return true
+		end
+	end
+	return false
+end
+
+--- Die Landschaft (gecacht). Alle Werte lokal zur Parzellen-Mitte.
+function Park.getLandscape(): Landscape
+	if landscapeCache then
+		return landscapeCache
+	end
+	local spec = Park.landscapeSpec
+	local rng = Random.new(spec.seed)
+	local half = Park.size / 2
+	local w = Park.wander
+
+	local ponds: { Circle } = {}
+	for _, p in spec.ponds do
+		table.insert(ponds, { x = p.x, z = p.z, r = p.r })
+	end
+	local boulders: { Circle } = {}
+	for _, b in spec.boulders do
+		table.insert(boulders, { x = b.x, z = b.z, r = b.r })
+	end
+
+	local taken: { Circle } = {}
+	local function free(x: number, z: number, r: number): boolean
+		if inCircles(x, z, ponds, r + 5) or inCircles(x, z, boulders, r + 2) or inCircles(x, z, taken, r) then
+			return false
+		end
+		if Park.distToPath(x, z) < spec.pathWidth / 2 + r + 1 then
+			return false
+		end
+		-- Vorplatz hinter dem Tor frei lassen
+		if math.abs(x) < 22 and z > half - 40 then
+			return false
+		end
+		return true
+	end
+
+	--- `foot` = Platzbedarf (Radius) je Grösseneinheit.
+	local function scatter(count: number, inset: number, minR: number, maxR: number, foot: number, pick: (number) -> string): { Plant }
+		local out: { Plant } = {}
+		local attempts = 0
+		while #out < count and attempts < count * 30 do
+			attempts += 1
+			local x = rng:NextNumber(-half + inset, half - inset)
+			local z = rng:NextNumber(-half + inset, half - inset)
+			local size = rng:NextNumber(minR, maxR)
+			if free(x, z, size * foot) then
+				table.insert(out, {
+					x = x,
+					z = z,
+					kind = pick(rng:NextNumber()),
+					size = size,
+					yaw = rng:NextNumber(0, math.pi * 2),
+					tint = rng:NextNumber(),
+				})
+				table.insert(taken, { x = x, z = z, r = size * foot })
+			end
+		end
+		return out
+	end
+
+	local trees = scatter(spec.treeCount, 12, 0.8, 1.35, 6, function(v)
+		if v < spec.palmShare then
+			return "palm"
+		elseif v < spec.palmShare + spec.pineShare then
+			return "pine"
+		end
+		return "broad"
+	end)
+	local rocks = scatter(spec.rockCount, 10, 1.2, 3.4, 1.2, function(v)
+		return if v < 0.5 then "boulder" else "flat"
+	end)
+	-- Felsen am Teichrand (am Sand), damit die Ufer lebendig wirken
+	for _, p in ponds do
+		for _ = 1, 3 do
+			local a = rng:NextNumber(0, math.pi * 2)
+			local d = p.r + rng:NextNumber(2, 5)
+			table.insert(rocks, {
+				x = p.x + math.cos(a) * d,
+				z = p.z + math.sin(a) * d,
+				kind = "boulder",
+				size = rng:NextNumber(1.4, 2.8),
+				yaw = rng:NextNumber(0, math.pi * 2),
+				tint = rng:NextNumber(),
+			})
+		end
+	end
+	local bushes = scatter(spec.bushCount, 8, 0.7, 1.4, 2.2, function(v)
+		if v < 0.45 then
+			return "fern"
+		elseif v < 0.8 then
+			return "bush"
+		end
+		return "grass"
+	end)
+
+	-- Waldstreifen ausserhalb des Zauns (Seiten und hinten, vorn nur neben dem Vorplatz)
+	local outerTrees: { Plant } = {}
+	local outer = Park.world.pitch.X / 2
+	local tries = 0
+	while #outerTrees < spec.outerTreeCount and tries < spec.outerTreeCount * 20 do
+		tries += 1
+		local x = rng:NextNumber(-outer, outer)
+		local z = rng:NextNumber(-outer, outer)
+		local insideFence = math.abs(x) < half + 10 and math.abs(z) < half + 10
+		local nearPlaza = math.abs(x) < Park.front.plazaHalfWidth + 16 and z > half - 5
+		if not insideFence and not nearPlaza then
+			local v = rng:NextNumber()
+			table.insert(outerTrees, {
+				x = x,
+				z = z,
+				kind = if v < 0.35 then "palm" elseif v < 0.6 then "pine" else "broad",
+				size = rng:NextNumber(1.0, 1.6),
+				yaw = rng:NextNumber(0, math.pi * 2),
+				tint = rng:NextNumber(),
+			})
+		end
+	end
+
+	-- Hindernisse für die Dinos
+	local obstacles: { Circle } = {}
+	for _, t in trees do
+		table.insert(obstacles, { x = t.x, z = t.z, r = w.treeMargin })
+	end
+	for _, r in rocks do
+		table.insert(obstacles, { x = r.x, z = r.z, r = r.size + w.rockMargin })
+	end
+	for _, b in boulders do
+		table.insert(obstacles, { x = b.x, z = b.z, r = b.r + w.rockMargin })
+	end
+	for _, p in ponds do
+		table.insert(obstacles, { x = p.x, z = p.z, r = p.r + w.pondMargin })
+	end
+
+	-- Laufpunkte: Raster mit etwas Versatz, ohne Hindernisse, Zaunrand und Tor-Bereich
+	local walk: { Vector2 } = {}
+	local limit = half - w.fenceInset
+	local step = w.gridStep
+	local x = -limit
+	while x <= limit do
+		local z = -limit
+		while z <= limit do
+			local px = x + rng:NextNumber(-step * 0.3, step * 0.3)
+			local pz = z + rng:NextNumber(-step * 0.3, step * 0.3)
+			local nearGate = math.abs(px) < Park.fence.gateWidth and pz > half - w.gateClear
+			if not nearGate and not inCircles(px, pz, obstacles, 0) then
+				table.insert(walk, Vector2.new(px, pz))
+			end
+			z += step
+		end
+		x += step
+	end
+
+	local hills = {}
+	for _, h in spec.hills do
+		table.insert(hills, { x = h.x, z = h.z, r = h.r, h = h.h })
+	end
+	local sandbars = {}
+	for _, s in spec.sandbars do
+		table.insert(sandbars, { x = s.x, z = s.z, len = s.len, width = s.width, yaw = math.rad(s.yaw) })
+	end
+
+	local result: Landscape = {
+		ponds = ponds,
+		sandbars = sandbars,
+		paths = spec.paths,
+		hills = hills,
+		boulders = boulders,
+		trees = trees,
+		bushes = bushes,
+		rocks = rocks,
+		outerTrees = outerTrees,
+		walk = walk,
+		obstacles = obstacles,
+	}
+	landscapeCache = result
+	return result
+end
+
+--- true, wenn die gerade Strecke a -> b keinen Teich, Baum oder Felsen schneidet und im Zaun bleibt.
+function Park.isSegmentClear(a: Vector2, b: Vector2): boolean
+	local land = Park.getLandscape()
+	local limit = Park.size / 2 - Park.wander.fenceInset + 2
+	if math.abs(b.X) > limit or math.abs(b.Y) > limit then
+		return false
+	end
+	for _, c in land.obstacles do
+		if distToSegment(c.x, c.z, a, b) < c.r then
+			return false
+		end
+	end
+	return true
+end
+
+--- Ungefähre Bodenhöhe (Hügel) an einer lokalen Stelle; der Client misst zusätzlich per Raycast.
+function Park.groundHeight(x: number, z: number): number
+	local y = 0
+	for _, h in Park.landscapeSpec.hills do
+		local d2 = (x - h.x) ^ 2 + (z - h.z) ^ 2
+		if d2 < h.r * h.r then
+			y = math.max(y, math.sqrt(h.r * h.r - d2) + h.h - h.r)
+		end
+	end
+	return y
 end
 
 ---------------------------------------------------------------------------

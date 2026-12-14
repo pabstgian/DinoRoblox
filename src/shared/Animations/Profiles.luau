@@ -551,6 +551,106 @@ Profiles.SPECIALS = {
 		neckAction = 0.7,
 		attack = "strike",
 	},
+
+	-- Hybride 51-100 (14.12.2026): Gelenke wie beim Säuger-/Sonder-Elternteil, darum dessen Werte übernommen
+	-- (Gelenk-Gruppen mit tools/modelgen verglichen). Alle anderen laufen mit ihrem Bauplan.
+	-- STUDIO-TEST: Haltung beim Aufrichten (rearUp) und Gangart im Play-Test ansehen.
+	Apatotherium = {
+		-- Riesenfaultier mit Apato-Hals: langsam, richtet sich auf; langer Hals nickt wenig
+		gait = "biped",
+		stepHz = 0.8,
+		hindSwing = 0.3,
+		hindKnee = 0.4,
+		armSwing = 0.25,
+		attack = "armSwipe",
+		special = "rearSwipe",
+		roarStyle = "rear",
+		rearUp = 0.7,
+		neckNod = 0.012,
+		neckIdle = 0.015,
+		neckAction = 0.4,
+	},
+	Doeditherium = {
+		-- Panzer-Faultier mit Keulenschwanz: Krallenhieb, Spezial = Keulenschlag
+		gait = "biped",
+		stepHz = 0.8,
+		hindSwing = 0.3,
+		hindKnee = 0.4,
+		armSwing = 0.25,
+		attack = "armSwipe",
+		special = "spinTail",
+		roarStyle = "rear",
+		rearUp = 0.6,
+	},
+	Stygipithecus = {
+		-- Knöchelgang wie Gigantopithecus, Kuppel-Kopfstoss als Spezial
+		gait = "knuckle",
+		stepHz = 1.2,
+		hindSwing = 0.4,
+		armSwing = 0.42,
+		lean = 0.12,
+		attack = "smash",
+		special = "headbuttCharge",
+		roarStyle = "chestBeat",
+		rearUp = 0.4,
+	},
+	Procopithecus = {
+		-- hüpft wie Procoptodon, boxt mit den Affenarmen
+		gait = "hop",
+		stepHz = 1.1,
+		strideK = 5.5,
+		hindSwing = 0.6,
+		hindKnee = 0.8,
+		hopHeight = 0.22,
+		attack = "smash",
+		special = "doubleKick",
+		roarStyle = "chestBeat",
+		rearUp = 0.5,
+	},
+	Eocoptodon = {
+		-- Känguru mit Raptor-Kopf: hüpft schneller als Procoptodon
+		gait = "hop",
+		stepHz = 1.3,
+		strideK = 5.5,
+		hindSwing = 0.6,
+		hindKnee = 0.8,
+		hopHeight = 0.22,
+		attack = "kick",
+		special = "doubleKick",
+		rearUp = 0.5,
+	},
+	Ouranotherium = { stepHz = 1.0, frontLag = PI / 2, attack = "frontSwipe", special = "rearSwipe", roarStyle = "rear", rearUp = 0.8 }, -- wie Chalicotherium
+	Mapusarchus = { stepHz = 1.4, frontLag = PI, attack = "bite", special = "roarBite", jawClose = 0.15 }, -- wie Andrewsarchus
+	Pachyrhinodon = { stepHz = 1.5, frontLag = PI, attack = "charge", special = "chargeRam", jawClose = 0.15 }, -- wie Daeodon
+	Woollyrhinosaurus = { stepHz = 1.3, frontLag = PI, attack = "charge", special = "chargeRam" }, -- wie WoollyRhino
+	Kosmoceros = { stepHz = 1.4, frontLag = PI, attack = "charge", special = "chargeRam", tailWag = 0.05 }, -- wie Megaloceros
+	Saberdon = { stepHz = 1.7, frontLag = PI, pitch = 0.04, attack = "pounce", special = "leapSlash", jawRoar = 0.8, jawBite = 0.7, jawClose = 0.15, tailWag = 0.3 }, -- Säbelkatze, Hai-Schwanz pendelt
+	Allowolf = { stepHz = 1.9, frontLag = PI, pitch = 0.04, attack = "bite", special = "leapSlash", tailWag = 0.25, jawClose = 0.2 }, -- Wolf mit Allo-Kiefer
+	Acrobear = { stepHz = 1.2, frontLag = PI, attack = "frontSwipe", special = "rearSwipe", roarStyle = "rear", rearUp = 1.0, jawClose = 0.15 }, -- wie DireBear
+	Nodocastor = { attack = "bite", special = "tailSlap", jawClose = 0.1 }, -- wie Castoroides
+	Brontomammoth = { attack = "charge", special = "rearStomp", neckNod = 0.04, neckAction = 0.8 }, -- wie Mammoth
+	Argentitherium = { neckNod = 0.03 }, -- wie Paraceratherium
+	Baroboa = { neckNod = 0.008, neckIdle = 0.012, look = 0.07, neckAction = 0.5, attack = "strike", roarStyle = "hiss" }, -- Barosaurus-Hals, Schlangenkopf stösst zu
+	Elasmoboa = {
+		-- Boa mit Flossen (Bauplan Other, keine Beine): schwimmt mit Flossen-Flug, Schlangenleib schlängelt mit
+		swimStyle = "flipper",
+		flipperAmp = 0.5,
+		tailWag = 0.3,
+		tailWagIdle = 0.12,
+		tailLag = 0.9,
+		neckAction = 0.7,
+		attack = "strike",
+		special = "coilStrike",
+		roarStyle = "hiss",
+		jawRoar = 0.8,
+		jawBite = 0.8,
+	},
+	Elasmorhynchus = { swimStyle = "flipper", flipperAmp = 0.55, tailWag = 0.08, tailWagIdle = 0.04, attack = "strike", neckAction = 0.7 }, -- Flügel an den Vorderflossen schlagen mit
+	Basilodon = { swimStyle = "whale", tailWag = 0.3, attack = "shakeBite" }, -- Wal-Leib, Hai-Biss
+	Majungabufo = { gait = "hop", stepHz = 1.2, strideK = 5, hindSwing = 0.55, hindKnee = 0.6, hopHeight = 0.3, attack = "bite", special = "lunge", tailWag = 0 }, -- Frosch-Sprünge
+	Dodoraptor = { gait = "biped", airborne = false, wingFlapIdle = 0.05, stepHz = 2.2, roll = 0.07, headBob = 0.08, wingSpread = false, attack = "peck", special = "pounce" }, -- wie Dodo, flinker
+	Psittadodo = { gait = "biped", airborne = false, wingFlapIdle = 0.05, stepHz = 2.0, roll = 0.07, headBob = 0.08, wingSpread = false, attack = "peck", special = "pounce" }, -- wie Dodo
+	Nothoruku = { gait = "biped", airborne = false, wingFlapIdle = 0.05, stepHz = 2.2, hindSwing = 0.28, hindKnee = 0.4, roll = 0.14, wingSpread = false, attack = "peck", special = "pounce" }, -- wie Kairuku
 }
 
 local function copyInto(dst: Profile, src: { [string]: any }?)

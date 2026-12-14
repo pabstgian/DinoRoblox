@@ -22,6 +22,10 @@
 	Anzahl nochmal (ctrl.requestDraw(eggId, count), Knopf-Zustand über ctrl.getDrawButtonState(eggId)). Gratis-Züge
 	(source "Draw") gibt es nicht mehr.
 
+	Ei-Kino 11.12.2026: Es erscheint keine Karte mehr. Jeder Dino schlüpft aus einem Ei (CardView dinoOnly, Ei in der Farbe des
+	gekauften Eis) mit der Show seiner Seltenheit aus EggShow.luau; im Raster öffnen sich kleine Eier am Platz (EggShow.quick).
+	Jede Show endet spätestens nach Settings.maxShowSeconds (10 s).
+
 	Reveal.init(screenParent, ctrl)   einmal
 	Reveal.push(result)               Ergebnis anzeigen (Auto Open unter Settings.autoBigRevealFromOrder:
 	                                  nur Liste, Rückgabe false)
@@ -40,10 +44,11 @@ local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
 local Fx = require(script.Parent:WaitForChild("Fx") :: ModuleScript)
 local CardView = require(script.Parent:WaitForChild("CardView") :: ModuleScript)
 local RarityShow = require(script.Parent:WaitForChild("RarityShow") :: ModuleScript)
+local EggShow = require(script.Parent:WaitForChild("EggShow") :: ModuleScript)
 local VariantFx = require(script.Parent:WaitForChild("VariantFx") :: ModuleScript)
 
 local C = Settings.colors
-local BASE_DIM = RarityShow.BASE_DIM
+local BASE_DIM = .56
 
 local Reveal = {}
 
@@ -178,10 +183,10 @@ local function layoutGrid()
 	for cols = 1, math.min(count, Settings.gridMaxPerRow) do
 		local rows = math.ceil(count / cols)
 		local cellH = (abs.Y - gap * (rows - 1)) / rows
-		local cellW = cellH * Settings.cardAspect
+		local cellW = cellH * Settings.hatchGridAspect
 		if cellW * cols + gap * (cols - 1) > abs.X then
 			cellW = (abs.X - gap * (cols - 1)) / cols
-			cellH = cellW / Settings.cardAspect
+			cellH = cellW / Settings.hatchGridAspect
 		end
 		if cellH > bestH + 0.5 then
 			bestCols, bestW, bestH = cols, cellW, cellH
@@ -190,6 +195,40 @@ local function layoutGrid()
 	layout.FillDirectionMaxCells = bestCols
 	layout.CellSize = UDim2.fromOffset(math.max(bestW, 10), math.max(bestH, 10))
 	layout.CellPadding = UDim2.fromOffset(gap, gap)
+end
+
+-- Decoration stays inside the existing buttons. Keep focus, cooldown and purchase handlers intact.
+local function candy(button: TextButton)
+	local ink = Color3.fromHex("090810")
+	Gui.stroke(button,ink,3)
+	local studs = Gui.new("ImageLabel",{
+		Name = "Studs", Size = UDim2.fromScale(1,1), BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(68,68),
+		Image = "rbxassetid://125433956941261", ImageTransparency = 1, -- 14.12.2026: Noppen aus (Wunsch des Nutzers), vorher .68
+		ZIndex = 10, Parent = button,
+	})
+	Gui.corner(studs,Settings.corner.m)
+	local rim = Gui.new("Frame", {
+		BackgroundTransparency = 1, Position = UDim2.fromOffset(3,3),
+		Size = UDim2.new(1,-6,1,-9), ZIndex = 11, Parent = button,
+	})
+	Gui.corner(rim,Settings.corner.m-2)
+	Gui.stroke(rim,Color3.new(1,1,1),2,.55)
+	local caption = Gui.label({
+		Name = "Caption", AnchorPoint = Vector2.new(.5,.5),
+		Position = UDim2.fromScale(.5,.48), Size = UDim2.fromScale(.89,.7),
+		Text = button.Text, TextScaled = true, TextWrapped = false, Font = Enum.Font.FredokaOne,
+		TextColor3 = Color3.new(1,1,1), TextXAlignment = Enum.TextXAlignment.Center,
+		ZIndex = 13, Parent = button,
+	})
+	caption.FontFace = Font.new("rbxasset://fonts/families/Nunito.json",Enum.FontWeight.Heavy)
+	Gui.textSize(caption,26,10)
+	Gui.outline(caption,3,ink)
+	button.TextTransparency = 1
+	button.TextStrokeTransparency = 1
+	button:GetPropertyChangedSignal("Text"):Connect(function()
+		caption.Text = button.Text
+	end)
 end
 
 local function build(parent: Instance)
@@ -254,18 +293,18 @@ local function build(parent: Instance)
 		Parent = root,
 	})
 	-- Grosse Karte in der Mitte (UI-Stil-Runde 08.12.2026): oben Platz für den Schriftzug (y 0.09),
-	-- unten für die Leiste.
+	-- unten für die Leiste. Ei-Kino 11.12.2026: quadratische Bühne für Ei und Dino (Settings.hatchAspect).
 	ui.spot = Gui.new("Frame", {
 		Name = "Spotlight",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 0.64),
+		Position = UDim2.fromScale(0.5, 0.46),
+		Size = UDim2.fromScale(.96, 0.745),
 		BackgroundTransparency = 1,
 		ZIndex = 6,
 		Parent = root,
 	})
 	Gui.new("UIAspectRatioConstraint", {
-		AspectRatio = Settings.cardAspect,
+		AspectRatio = Settings.hatchAspect,
 		DominantAxis = Enum.DominantAxis.Height,
 		Parent = ui.spot,
 	})
@@ -292,8 +331,8 @@ local function build(parent: Instance)
 	-- Leiste unten (Roblox-Stil: grosse Knöpfe mit Icon, Glück als Pille)
 	local bar: Frame = Gui.new("Frame", {
 		Name = "Bar",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -16),
+		AnchorPoint = Vector2.new(0.5, .5),
+		Position = UDim2.fromScale(.5,.926),
 		Size = UDim2.new(0.96, 0, 0, 64),
 		BackgroundTransparency = 1,
 		ZIndex = 10,
@@ -315,14 +354,15 @@ local function build(parent: Instance)
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Font = Settings.fontTitle,
 		BackgroundColor3 = C.panelDark,
-		BackgroundTransparency = 0.15,
+		BackgroundTransparency = 1,
 		Visible = false,
 		ZIndex = 10,
 		Parent = bar,
 	})
 	Gui.round(ui.info)
-	Gui.stroke(ui.info, C.outline, Settings.strokeWidth.button, 0)
+	Gui.outline(ui.info, 2.5, Color3.new(0,0,0))
 	Gui.new("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), Parent = ui.info })
+	ui.info.FontFace = Font.new("rbxasset://fonts/families/Nunito.json",Enum.FontWeight.Heavy)
 	ui.info.TextStrokeColor3 = C.outline
 	ui.info.TextStrokeTransparency = 0.1
 	ui.fastButton = Gui.button({
@@ -344,7 +384,7 @@ local function build(parent: Instance)
 		Size = UDim2.new(0, 210, 0, 52),
 		BackgroundColor3 = C.secondary,
 		AutoButtonColor = false,
-		Text = "⏩ Überspringen",
+		Text = "Überspringen",
 		ZIndex = 10,
 		Parent = bar,
 	}, function()
@@ -356,7 +396,7 @@ local function build(parent: Instance)
 		Size = UDim2.new(0, 170, 0, 56),
 		BackgroundColor3 = C.info,
 		AutoButtonColor = false,
-		Text = "✔ Weiter",
+		Text = "Weiter",
 		TextSize = 22,
 		ZIndex = 10,
 		Parent = bar,
@@ -368,7 +408,7 @@ local function build(parent: Instance)
 		LayoutOrder = 5,
 		Size = UDim2.new(0, 250, 0, 56),
 		AutoButtonColor = false,
-		Text = "🥚 Nochmal öffnen",
+		Text = "Nochmal öffnen",
 		TextSize = 22,
 		ZIndex = 10,
 		ClipsDescendants = true,
@@ -388,10 +428,17 @@ local function build(parent: Instance)
 	})
 	Gui.corner(ui.againFill, Settings.corner.m)
 
+	ui.skipButton.BackgroundColor3 = Color3.fromHex("FF4264")
+	ui.continueButton.BackgroundColor3 = Color3.fromHex("27ADFF")
+	for _, button in { ui.skipButton,ui.continueButton,ui.againButton,ui.fastButton } do
+		candy(button)
+	end
 	ui.uiScale = Gui.new("UIScale", { Parent = bar })
 	local function rescale()
 		local abs = screen.AbsoluteSize
-		ui.uiScale.Scale = math.clamp(math.min(abs.X / 900, abs.Y / 520), 0.6, 1.2)
+		local compact = abs.X < 780
+		ui.info.Visible = ui.info.Text ~= "" and not compact
+		ui.uiScale.Scale = math.clamp(math.min(abs.X / (if compact then 612 else 960), abs.Y / 510), .45, 1.3)
 	end
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
 	rescale()
@@ -436,7 +483,7 @@ function Reveal.refreshBar()
 					break
 				end
 			end
-			table.insert(parts, "🥚 " .. name)
+			table.insert(parts, name)
 		elseif (job.source == "Pack" or job.source == "PackReward") and type(job.result.packName) == "string" then
 			table.insert(parts, Gui.emoji("pack", "🎴") .. " " .. job.result.packName)
 		end
@@ -450,7 +497,7 @@ function Reveal.refreshBar()
 		info = table.concat(parts, "   ")
 	end
 	ui.info.Text = info
-	ui.info.Visible = info ~= ""
+	ui.info.Visible = info ~= "" and ui.screen.AbsoluteSize.X >= 780
 	ui.info.TextColor3 = if nearFull then C.warning else C.text
 end
 
@@ -464,11 +511,10 @@ local function updateAgainButton()
 	if type(state) ~= "table" then
 		return
 	end
-	local icon = if type(state.againIcon) == "string" then state.againIcon else "🥚"
 	local count = if job then #job.cards else 1
 	local suffix = if count > 1 and state.enabled then ` ×{count}` else ""
-	button.Text = icon .. " " .. (state.againLabel or "Nochmal öffnen") .. suffix
-	button.BackgroundColor3 = if state.enabled then C.button else C.locked
+	button.Text = (state.againLabel or "Nochmal öffnen") .. suffix
+	button.BackgroundColor3 = if state.enabled then Color3.fromHex("58DF3F") else C.locked
 	ui.againFill.Size = UDim2.fromScale(math.clamp(1 - (state.progress or 1), 0, 1), 1)
 end
 
@@ -489,6 +535,20 @@ end
 -- Sichtbarkeit
 ---------------------------------------------------------------------------
 
+-- The avatar is directly behind the hatch. Hide it on this client and restore
+-- the original modifiers even when a reveal is skipped or interrupted.
+local hiddenLayers: {Frame} = {}
+local masked: {[BasePart]:number} = {}
+local function maskCharacter()
+	local character = game:GetService("Players").LocalPlayer.Character
+	if not character then return end
+	for _,v in character:GetDescendants() do
+		if v:IsA("BasePart") then
+			masked[v]=v.LocalTransparencyModifier
+			v.LocalTransparencyModifier=1
+		end
+	end
+end
 local function setVisible(on: boolean)
 	if visible == on then
 		return
@@ -496,6 +556,16 @@ local function setVisible(on: boolean)
 	visible = on
 	ui.screen.Enabled = on
 	if on then
+		maskCharacter()
+		-- Keep the real park behind the hatch. Preserve the previous menu and scroll state.
+		for _,name in {"UIStyle_hud","UIStyle_menus","DinoTutorial","EggPreview"} do
+			local screen = ui.screen.Parent:FindFirstChild(name)
+			local root = screen and screen:FindFirstChild("Root")
+			if root and root:IsA("Frame") and root.Visible then
+				root.Visible = false
+				table.insert(hiddenLayers,root)
+			end
+		end
 		ui.bg.BackgroundTransparency = 1
 		Gui.tween(ui.bg, 0.25, { BackgroundTransparency = BASE_DIM })
 		if stepConnection == nil then
@@ -507,6 +577,14 @@ local function setVisible(on: boolean)
 			end)
 		end
 	else
+		for _, layer in hiddenLayers do
+			if layer.Parent then layer.Visible = true end
+		end
+		table.clear(hiddenLayers)
+		for v,prior in masked do
+			if v.Parent and v.LocalTransparencyModifier==1 then v.LocalTransparencyModifier=prior end
+		end
+		table.clear(masked)
 		if stepConnection then
 			stepConnection:Disconnect()
 			stepConnection = nil
@@ -522,8 +600,33 @@ end
 -- Karten
 ---------------------------------------------------------------------------
 
-local function makeSlot(card: any, portal: string?): Slot
-	local view = CardView.new(card, { portal = portal })
+--- Ei-Kino: Farbe und Akzent des Eis, aus dem der Dino schlüpft (gekauftes Ei, sonst Standard in CardView).
+local function eggColorsOf(eggId: string?): (Color3?, Color3?)
+	local egg = if eggId then Eggs.get(eggId) else nil
+	if type(egg) ~= "table" then
+		return nil, nil
+	end
+	local colorValue = if typeof(egg.color) == "Color3" then egg.color else nil
+	local accentValue = if typeof(egg.accent) == "Color3" then egg.accent else nil
+	return colorValue, accentValue
+end
+
+local function makeSlot(card: any, portal: string?, eggId: string?): Slot
+	local eggColor, eggAccent = eggColorsOf(eggId)
+	local view = CardView.new(card, { portal = portal, fullDetail = current.job ~= nil and #current.job.cards == 1, dinoOnly = true, eggColor = eggColor, eggAccent = eggAccent })
+	-- echtes Ei-Modell statt Ei-Bild (fehlt es, bleibt das Bild)
+	local okOdds, errOdds = pcall(EggShow.attachOdds, view, eggId)
+	if not okOdds then
+		warn(`[DrawUI] Chance {tostring(eggId)}: {errOdds}`)
+	end
+	local okEgg, errEgg = pcall(EggShow.attachEgg, view, eggId)
+	if not okEgg then
+		warn(`[DrawUI] Ei-Modell {tostring(eggId)}: {errEgg}`)
+	end
+	-- Widen only individual reveals. Multi-open cells must keep their own bounds.
+	if current.job and #current.job.cards == 1 then
+		view.viewport.Size = UDim2.fromScale(1.32, .63)
+	end
 	local holder: Frame = Gui.new("Frame", {
 		Name = "Holder",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -559,9 +662,10 @@ local function speedFor(job: Job, card: any): number
 	return speed
 end
 
-local function makeCtx(slot: Slot, job: Job, spotlight: boolean): any
+--- speedCap (14.12.2026): Obergrenze für das Tempo, z. B. Kurzfassung einer grossen Show im Mehrfach-Öffnen
+local function makeCtx(slot: Slot, job: Job, spotlight: boolean, speedCap: number?): any
 	local maid = Gui.maid()
-	local speed = speedFor(job, slot.view.card)
+	local speed = math.min(speedFor(job, slot.view.card), speedCap or 1)
 	local ctx: { [string]: any } = {
 		root = ui.root,
 		bg = ui.bg,
@@ -575,6 +679,7 @@ local function makeCtx(slot: Slot, job: Job, spotlight: boolean): any
 		holderScale = slot.holderScale,
 		view = slot.view,
 		card = slot.view.card,
+		eggColor = (eggColorsOf(job.egg)),
 		speed = speed,
 		spotlight = spotlight,
 		maid = maid,
@@ -625,7 +730,13 @@ local function finalize(ctx: any)
 	end
 	RarityShow.title(ctx)
 	RarityShow.aura(ctx)
-	VariantFx.apply(ctx)
+	EggShow.roundGlows(ctx.holderBack) -- Ei-Kino: runder Schein statt Karten-Rechteck
+	pcall(EggShow.backplate, ctx) -- heller Schein hinter dem Dino (Kontrast), auch nach Überspringen
+	if ctx.view.dinoOnly then
+		EggShow.variantFinish(ctx)
+	else
+		VariantFx.apply(ctx)
+	end
 	call("onCardRevealed", ctx.card)
 end
 
@@ -633,7 +744,8 @@ end
 local function runShow(ctx: any, kind: string)
 	current.activeCtx = ctx
 	local done = false
-	local fn = if kind == "full" then RarityShow.play else RarityShow.quick
+	-- Ei-Kino 11.12.2026: Ei-Shows statt Karten-Shows (RarityShow liefert weiter Titel und Schein)
+	local fn = if kind == "full" then EggShow.play else EggShow.quick
 	local thread = task.spawn(function()
 		local ok, err = pcall(fn, ctx)
 		if not ok then
@@ -641,7 +753,9 @@ local function runShow(ctx: any, kind: string)
 		end
 		done = true
 	end)
-	while not done and not ctx.skipped and not current.skipAll do
+	-- höchstens Settings.maxShowSeconds, dann wie Überspringen
+	local deadline = os.clock() + (Settings.maxShowSeconds or 10)
+	while not done and not ctx.skipped and not current.skipAll and os.clock() < deadline do
 		task.wait()
 	end
 	if not done then
@@ -716,11 +830,11 @@ local function dismiss()
 end
 
 local function playSingle(job: Job)
-	local slot = makeSlot(job.cards[1], job.portal)
+	local slot = makeSlot(job.cards[1], job.portal, job.egg)
 	table.insert(current.slots, slot)
 	slot.holder.Parent = ui.spot
-	popIn(slot, 0.3)
-	task.wait(0.15)
+	popIn(slot, .22)
+	task.wait(.10)
 	local ctx = makeCtx(slot, job, true)
 	runShow(ctx, "full")
 end
@@ -743,12 +857,13 @@ local function moveToCell(slot: Slot)
 		slot.ctx.spotlight = false
 		slot.view:setSpin(false)
 		RarityShow.aura(slot.ctx)
+		EggShow.roundGlows(slot.holderBack)
 	end
 end
 
 local function playMulti(job: Job)
 	for index, card in job.cards do
-		local slot = makeSlot(card, job.portal)
+		local slot = makeSlot(card, job.portal, job.egg)
 		local cell: Frame = Gui.new("Frame", {
 			Name = "Cell" .. index,
 			LayoutOrder = index,
@@ -778,6 +893,8 @@ local function playMulti(job: Job)
 		return a < b
 	end)
 
+	-- 14.12.2026: nur das seltenste Ei (das letzte) bekommt die Show in voller Länge, andere grosse laufen als Kurzfassung
+	local last = order[#order]
 	for _, index in order do
 		local slot = current.slots[index]
 		if current.skipAll then
@@ -787,7 +904,7 @@ local function playMulti(job: Job)
 		local big = orderOf(card) >= Settings.spotlightFromOrder
 		if big then
 			moveToSpot(slot)
-			local ctx = makeCtx(slot, job, true)
+			local ctx = makeCtx(slot, job, true, if index ~= last then Settings.multiShortSpeed or 0.45 else nil)
 			runShow(ctx, "full")
 			current.holdSkip = false
 			waitUntil(Settings.spotlightHoldSeconds * (if ctx.speed < 1 then 0.6 else 1), function()
@@ -890,6 +1007,7 @@ end
 
 function Reveal.init(screenParent: Instance, controller: any)
 	ctrl = controller
+	EggShow.warm()
 	build(screenParent)
 end
 
@@ -940,7 +1058,7 @@ end
 function Reveal.tap()
 	if current.phase == "show" then
 		Reveal.skip()
-	elseif current.phase == "done" and #queue > 0 then
+	elseif current.phase == "done" then
 		current.advance = true
 	end
 end

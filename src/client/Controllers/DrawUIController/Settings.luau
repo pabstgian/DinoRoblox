@@ -93,6 +93,9 @@ Settings.viewport = {
 	spinDegreesPerSecond = 28,
 	--- Blickrichtung (vorne-links-oben). Der Dino schaut nach -Z.
 	viewDirection = Vector3.new(-0.75, 0.32, -1),
+	--- Ei-Kino (Dino ohne Karte): Kamera fast auf Höhe des Dinos, leicht von unten (wirkt mächtiger), und näher dran.
+	hatchViewDirection = Vector3.new(-0.75, 0.04, -1),
+	hatchDistanceFactor = 0.9,
 	--- Abstand-Faktor (> 1 = weiter weg). -- STUDIO-TEST: Rahmen prüfen
 	distanceFactor = 1.05,
 	ambient = Color3.fromRGB(170, 170, 180),
@@ -105,6 +108,13 @@ Settings.viewport = {
 
 --- Karten-Seitenverhältnis (Breite / Höhe).
 Settings.cardAspect = 0.68
+
+--- Ei-Kino 11.12.2026 (EggShow): keine Karte mehr, das Ei schlüpft und der Dino erscheint direkt.
+--- Seitenverhältnis der Bühne in der Mitte und der Felder im Raster (Breite / Höhe).
+Settings.hatchAspect = 1
+Settings.hatchGridAspect = 0.85
+--- Jede Show endet spätestens nach so vielen Sekunden (danach sofort Endzustand wie beim Überspringen).
+Settings.maxShowSeconds = 10
 
 --- Sounds der Seltenheiten und Varianten. Die IDs stehen NICHT mehr hier, sondern zentral in
 --- src/shared/Config/Sounds.luau (Abschnitt "Zieh-UI", gleiche Schlüssel: flip, uncommon, rareBeam,
@@ -208,18 +218,18 @@ Settings.colors = {
 	buttonText = Color3.fromRGB(30, 20, 5),
 	locked = Color3.fromRGB(90, 95, 115),
 	-- UI-Stil-Runde 08.12.2026 (Roblox-Stil): weitere Farben aus Theme (Ersatzwerte = Theme-Werte, falls Theme fehlt)
-	outline = Color3.fromRGB(12, 16, 38), -- dicker dunkler Rand von Knöpfen, Karten und Schrift
-	panelDark = Color3.fromRGB(22, 46, 112),
-	header = Color3.fromRGB(60, 160, 255),
-	headerDark = Color3.fromRGB(34, 112, 230),
-	windowDark = Color3.fromRGB(30, 62, 150),
+	outline = Color3.fromRGB(13, 14, 18), -- 11.12.2026 an UIStyle angeglichen (vorher Blau) -- dicker dunkler Rand von Knöpfen, Karten und Schrift
+	panelDark = Color3.fromRGB(181, 230, 207), -- 12.12.2026 Mint (Bild 03, Wunsch des Nutzers), davor 74, 82, 116
+	header = Color3.fromRGB(255, 210, 74),
+	headerDark = Color3.fromRGB(255, 148, 14),
+	windowDark = Color3.fromRGB(181, 230, 207), -- davor 74, 82, 116
 	accentDark = Color3.fromRGB(232, 128, 14),
-	secondary = Color3.fromRGB(92, 110, 186),
+	secondary = Color3.fromRGB(124, 129, 146),
 	warning = Color3.fromRGB(255, 208, 40),
 	info = Color3.fromRGB(40, 156, 255),
 	purple = Color3.fromRGB(164, 88, 255),
 	disabledText = Color3.fromRGB(206, 210, 222),
-	textDark = Color3.fromRGB(16, 20, 36),
+	textDark = Color3.fromRGB(13, 14, 18),
 	currency = Color3.fromRGB(255, 214, 72),
 	luck = Color3.fromRGB(96, 240, 120),
 }

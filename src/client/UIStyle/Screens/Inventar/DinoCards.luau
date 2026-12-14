@@ -11,6 +11,7 @@
 	  Flags     kleine Marken links unter dem Level (⚔ Team, ⭐ Favorit, 🔒 Schutz, 🦴 Fossil)
 	  Selected  grüner Schleier, dazu der grüne Haken der Karte (Handel: im Angebot, Team: im Team, Pets: ausgerüstet)
 	  Dimmed    dunkler Schleier mit Grund-Icon (z. B. im Handel nicht erlaubt)
+	  Hybrid    14.12.2026: Band „🧬 HYBRID“ und DNA-Rahmen (Kit.card, item.hybrid = DinoCards.isHybrid)
 	Der grüne Haken ohne Schleier = als Pet ausgerüstet (Inventar).
 
 	Bild: vorbereiteter Platz (ImageLabel "DinoImage", Attribut DinoImageSlot = true). Steht in
@@ -39,6 +40,7 @@ local ConfigFolder = Shared:WaitForChild("Config")
 local Leveling = require(ConfigFolder:WaitForChild("Leveling") :: ModuleScript)
 local Dinos = require(ConfigFolder:WaitForChild("Dinos") :: ModuleScript)
 local UiIcons = require(ConfigFolder:WaitForChild("UiIcons") :: ModuleScript)
+local Hybrids = require(ConfigFolder:WaitForChild("Hybrids") :: ModuleScript)
 
 local DinoCards = {}
 
@@ -57,11 +59,15 @@ DinoCards.SETTINGS = {
 	selectedStroke = 4,
 	dimTransparency = 0.35,
 	--- Marken links (Grösse, Abstand vom Rand).
-	flagSize = 17,
-	flagTop = 28,
+	flagSize = 13,
+	flagTop = 29,
 }
 
 DinoCards.BASE = Vector2.new(Theme.sizes.cardWidth, Theme.sizes.cardHeight)
+--- 13.12.2026 (Wunsch des Nutzers, Team-Fenster Variante B): flache Karte, Bild links, Name/Seltenheit/Werte rechts.
+--- DinoCards.cell({ wide = true, ... }); Höhe = Breite × DinoCards.WIDE_ASPECT.
+DinoCards.WIDE_BASE = Vector2.new(240, 110)
+DinoCards.WIDE_ASPECT = DinoCards.WIDE_BASE.Y / DinoCards.WIDE_BASE.X
 DinoCards.ASPECT = Theme.sizes.cardHeight / Theme.sizes.cardWidth
 
 --- Zeitalter (Config/Portals) in Anzeige-Reihenfolge.
@@ -95,6 +101,14 @@ function DinoCards.era(dino: any): string?
 	return if def and type(def.portal) == "string" then def.portal else nil
 end
 
+--- 14.12.2026: true für Hybride (Inventar-Eintrag mit isHybrid oder Hybrid-Id, auch Handels-DinoView).
+function DinoCards.isHybrid(dino: any): boolean
+	if dino.isHybrid == true then
+		return true
+	end
+	return type(dino.dinoId) == "string" and Hybrids.isValidId(dino.dinoId) == true
+end
+
 --- Sortier-Rang des Zeitalters (unbekannt zuletzt).
 function DinoCards.eraOrder(dino: any): number
 	return ERA_ORDER[DinoCards.era(dino) or ""] or 9
@@ -108,7 +122,7 @@ function DinoCards.stats(dino: any): any
 	if type(dino.dinoId) ~= "string" then
 		return nil
 	end
-	local key = `{dino.dinoId}|{dino.level or 1}|{dino.variant or "None"}|{dino.fossilized == true}`
+	local key = `{dino.dinoId}|{dino.level or 1}|{dino.variant or "None"}|{dino.fossilized == true}|{dino.egg}`
 	local hit = statCache[key]
 	if hit == nil then
 		local ok, s = pcall(Leveling.getStats, {
@@ -116,6 +130,7 @@ function DinoCards.stats(dino: any): any
 			level = dino.level or 1,
 			variant = dino.variant or "None",
 			fossilized = dino.fossilized == true,
+			egg = dino.egg, -- 13.12.2026: Herkunfts-Ei
 		})
 		hit = if ok and type(s) == "table" then { attack = tonumber(s.attack) or 0, hp = tonumber(s.hp) or 0 } else false
 		if statCount >= DinoCards.SETTINGS.statCacheMax then
@@ -154,6 +169,7 @@ function DinoCards.toItem(dino: any, use3D: boolean, showEquipped: boolean): { [
 		damage = if s then s.attack else nil,
 		health = if s then s.hp else nil,
 		equipped = showEquipped and (dino.companion == true or dino.isCompanion == true),
+		hybrid = DinoCards.isHybrid(dino), -- 14.12.2026: Band und DNA-Rahmen (Kit.card)
 	}
 end
 
@@ -235,7 +251,8 @@ end
 --- showEquipped (true), flags (true), single (Detail: 3D auch auf schwachen Handys), zIndex, width.
 function DinoCards.cell(opts: { [string]: any })
 	local S = DinoCards.SETTINGS
-	local base = DinoCards.BASE
+	local wide = opts.wide == true
+	local base = if wide then DinoCards.WIDE_BASE else DinoCards.BASE
 	local container: Frame = Kit.new("Frame", {
 		Name = "Cell",
 		Size = UDim2.fromOffset(base.X, base.Y),
@@ -250,6 +267,7 @@ function DinoCards.cell(opts: { [string]: any })
 	local cardKey: string? = nil
 	local card = Kit.card({
 		parent = container,
+		size = if wide then base else nil,
 		onClick = function()
 			if current ~= nil and opts.onClick then
 				opts.onClick(current)
@@ -260,6 +278,60 @@ function DinoCards.cell(opts: { [string]: any })
 	local face = button:FindFirstChild("Face")
 	local imageArea = face and face:FindFirstChild("ImageArea")
 	local placeholder = imageArea and imageArea:FindFirstChild("Placeholder")
+
+	-- 13.12.2026: flache Karte – Bild links, Text und Werte in der rechten Hälfte
+	local function placeWide(name: string, anchor: Vector2, pos: UDim2, size: UDim2)
+		local child = face and face:FindFirstChild(name)
+		if child and child:IsA("GuiObject") then
+			child.AnchorPoint = anchor
+			child.Position = pos
+			child.Size = size
+		end
+	end
+	local function layoutWide()
+		if not wide then
+			return
+		end
+		placeWide("ImageArea", Vector2.new(0, 0.5), UDim2.fromScale(0.03, 0.55), UDim2.fromScale(0.42, 0.82))
+		placeWide("Rays", Vector2.new(0.5, 0.5), UDim2.fromScale(0.24, 0.55), UDim2.fromScale(0.46, 1))
+		-- Name etwas tiefer und schmaler: oben rechts sitzt der rote X-Knopf des Team-Platzes
+		placeWide("DinoName", Vector2.new(0.5, 0), UDim2.fromScale(0.68, 0.24), UDim2.fromScale(0.46, 0.22))
+		placeWide("Rarity", Vector2.new(0.5, 0), UDim2.fromScale(0.68, 0.47), UDim2.fromScale(0.46, 0.16))
+		placeWide("Stats", Vector2.new(0.5, 0), UDim2.fromScale(0.68, 0.67), UDim2.fromScale(0.46, 0.19))
+	end
+	layoutWide()
+
+	-- Der Haken bleibt in der Karte. Zahlen, Marken und Name erhalten getrennte Flächen.
+	if face and not opts.wide then
+		local check = button:FindFirstChild("Check")
+		if check and check:IsA("Frame") then
+			check.Size = UDim2.fromOffset(18, 18)
+			check.Position = UDim2.new(1, -16, 0, 41)
+			local mark = check:FindFirstChild("Mark")
+			if mark and mark:IsA("TextLabel") then mark.TextSize = 12 end
+		end
+		local area = face:FindFirstChild("ImageArea")
+		if area and area:IsA("Frame") then
+			area.Position = UDim2.fromScale(.5, .18)
+			area.Size = UDim2.fromScale(.82, .385)
+		end
+		local stats = face:FindFirstChild("Stats")
+		if stats then
+			for _, group in stats:GetChildren() do
+				if group:IsA("Frame") then
+					group.AutomaticSize = Enum.AutomaticSize.None
+					group.Size = UDim2.new(.5, -5, 1, 0)
+					local value = group:FindFirstChild("Value")
+					if value and value:IsA("TextLabel") then
+						value.AutomaticSize = Enum.AutomaticSize.None
+						value.Size = UDim2.new(1, -16, 1, 0)
+						value.TextScaled = true
+						Kit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.tiny }, value)
+					end
+				end
+			end
+		end
+	end
 
 	-- vorbereiteter Bild-Platz (hochgeladenes Dino-Bild statt 3D)
 	local slotImage: ImageLabel? = nil
@@ -358,10 +430,12 @@ function DinoCards.cell(opts: { [string]: any })
 			tostring(item.health),
 			tostring(item.equipped),
 			tostring(image),
+			tostring(item.hybrid),
 		}, "|")
 		if key ~= cardKey then
 			cardKey = key
 			card.set(item)
+			layoutWide() -- Strahlen (Rays) entstehen erst beim Setzen
 			local img = slotImage
 			if img then
 				img.Visible = image ~= nil

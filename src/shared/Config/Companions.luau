@@ -28,6 +28,11 @@ local Economy = require(script.Parent.Economy)
 
 local Companions = {}
 
+--- 10.12.2026 (Wunsch des Nutzers): Pets = Kampf-Team. Die Team-Dinos (Battle.teamSize = 3) laufen dem Spieler
+--- nach und zählen als Pets (Münzen, Glück, Offline-Einkommen). Eigenes Ausrüsten gibt es nicht mehr, der Reiter
+--- "Pets" im Team-Fenster ist weg. false = altes System (Pets frei wählbar).
+Companions.petsFromTeam = true
+
 Companions.freeSlots = 3
 
 export type SlotTier = { slots: number, gamepassKey: string }
@@ -160,9 +165,10 @@ Companions.visual = {
 	-- Grösse eines Begleiters: DinoBuilder.scaleFor(level, rarity) × sizeFactor, begrenzt.
 	sizeFactor = 0.35,
 	minScale = 0.2,
-	maxScale = 1.0,
-	maxLength = 9, -- längste Seite (Nase bis Schwanzspitze) höchstens so lang
-	maxHeight = 8,
+	-- 12.12.2026 (Wunsch des Nutzers: keine Begrenzung in der Lobby): ohne Deckel, vorher 1,0 / 9 / 8
+	maxScale = math.huge,
+	maxLength = math.huge, -- längste Seite (Nase bis Schwanzspitze)
+	maxHeight = math.huge,
 
 	-- Formation hinter dem Spieler (Spieler schaut nach -Z, hinten = +Z)
 	columns = 3, -- Begleiter pro Reihe
@@ -315,7 +321,9 @@ function Companions.getPetIncome(rarityId: string?, variantId: string?, level: n
 	local variants = if type(cfg.variantMultiplier) == "table" then cfg.variantMultiplier else {}
 	local variant = math.max(finiteNumber(if variantId then variants[variantId] else nil, 1), 0)
 	local hybrid = if isHybrid == true then math.max(finiteNumber(cfg.hybridMultiplier, 1), 0) else 1
-	local value = base * levelFactor * variant * hybrid
+	-- 13.12.2026: allgemeiner Faktor (Economy.coins.petIncome.incomeMultiplier, 5)
+	local multiplier = math.max(finiteNumber(cfg.incomeMultiplier, 1), 0)
+	local value = base * levelFactor * variant * hybrid * multiplier
 	return math.max(finiteNumber(value, 0), 0)
 end
 

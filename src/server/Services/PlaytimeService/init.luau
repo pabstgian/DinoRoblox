@@ -740,7 +740,7 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 		if amount < 1 then
 			return 0, "failed"
 		end
-		local ok, success, err = pcall(Data.addCurrency, player, amount)
+		local ok, success, err = pcall(Data.addCurrency, player, amount, "playtime") -- Rebirth-Bonus +15 % pro Rebirth
 		if not ok or success ~= true then
 			warn(`[PlaytimeService] addCurrency({amount}) für {player.Name}: {if ok then tostring(err) else tostring(success)}`)
 			return 0, "failed"
@@ -1179,6 +1179,117 @@ local function buildTimeBoosts(player: Player): { { [string]: any } }
 	return list
 end
 
+---------------------------------------------------------------------------
+-- 13.12.2026 (Wunsch des Nutzers): Login-Serie (tägliche Belohnungen, PlaytimeRewards.daily)
+-- Ein Tag = UTC-Tag. Gespeichert in profile.playtime.loginDay (UTC-Tag der letzten Abholung) und
+-- profile.playtime.loginStreak (Serienlänge bis dahin). Ein ausgelassener Tag setzt die Serie auf Tag 1 zurück.
+---------------------------------------------------------------------------
+
+local DAILY: any = if type(PlaytimeRewards.daily) == "table" then PlaytimeRewards.daily else {}
+local dailyRewards: { any } = if type(DAILY.rewards) == "table" then DAILY.rewards else {}
+local DAILY_ON = DAILY.enabled ~= false and #dailyRewards > 0
+
+local function utcDay(): number
+	return os.time() // 86400
+end
+
+--- (Tag in der Reihe, der heute dran ist bzw. heute abgeholt wurde; heute schon abgeholt; Serienlänge inkl. heute)
+local function dailyInfo(profile: any): (number, boolean, number)
+	local playtime = if type(profile) == "table" then profile.playtime else nil
+	local last = if type(playtime) == "table" then math.floor(num(playtime.loginDay, 0)) else 0
+	local streak = if type(playtime) == "table" then math.max(math.floor(num(playtime.loginStreak, 0)), 0) else 0
+	local today = utcDay()
+	local n = 1
+	local claimed = false
+	if last == today and streak > 0 then
+		n = streak
+		claimed = true
+	elseif last == today - 1 then
+		n = streak + 1
+	end
+	return ((n - 1) % math.max(#dailyRewards, 1)) + 1, claimed, n
+end
+
+local function buildDaily(player: Player, profile: any): { [string]: any }
+	if not DAILY_ON then
+		return { enabled = false }
+	end
+	local pos, claimed, n = dailyInfo(profile)
+	local list = {}
+	for i, reward in dailyRewards do
+		local status = if i < pos or (i == pos and claimed) then "claimed" elseif i == pos then "ready" else "locked"
+		local display = rewardToEntry(reward, 1, player)
+		table.insert(list, {
+			day = i,
+			label = reward.label,
+			kind = reward.kind,
+			rarity = reward.rarity,
+			big = reward.big == true,
+			amount = display.amount,
+			seconds = display.seconds,
+			passKey = reward.passKey,
+			status = status,
+		})
+	end
+	return {
+		enabled = true,
+		day = pos,
+		claimedToday = claimed,
+		streak = if claimed then n else n - 1,
+		nextIn = math.max((utcDay() + 1) * 86400 - os.time(), 0),
+		rewards = list,
+	}
+end
+
+--- Tagesbelohnung vergeben und abhaken (wartet nie). Rückgabe: Fehlercode oder nil.
+local function claimDaily(player: Player, messages: { string }, flags: Flags): string?
+	local profile = getProfile(player)
+	if profile == nil then
+		return "notLoaded"
+	end
+	if not DAILY_ON then
+		return "disabled"
+	end
+	local pos, claimed, n = dailyInfo(profile)
+	if claimed then
+		return "dailyAlready"
+	end
+	local reward = dailyRewards[pos]
+	local today = utcDay()
+	local entry = rewardToEntry(reward, 1, player)
+	local function mark(p: any)
+		p.playtime.loginDay = today
+		p.playtime.loginStreak = n
+	end
+	if entry.kind == "Dino" and Data.getFreeSlots(player) < 1 then
+		-- Inventar voll: ins Abhol-Fach und abhaken in EINEM Schritt
+		local ok, applied = Data.update(player, function(p: any)
+			if num(p.playtime.loginDay, 0) == today then
+				return false
+			end
+			if not mergeEntry(p.mailbox, entry) then
+				return false
+			end
+			mark(p)
+			return true
+		end)
+		if not ok or applied ~= true then
+			return "mailboxFull"
+		end
+		table.insert(messages, text("toMailbox", { label = reward.label }))
+		return nil
+	end
+	local delivered, code = grantEntry(player, entry, reward.label, messages, flags)
+	if delivered <= 0 then
+		return code or "failed"
+	end
+	-- direkt nach dem Vergeben abhaken (kein Warten dazwischen)
+	Data.update(player, function(p: any)
+		mark(p)
+	end)
+	return nil
+end
+
 local function buildState(player: Player, st: PlayerState?): { [string]: any }
 	local profile = getProfile(player)
 	if profile == nil or st == nil or not st.ready then
@@ -1274,6 +1385,7 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 		skipAll = buildSkipAll(player, st, profile),
 		sessionPass = buildSessionPass(player),
 		timeBoosts = buildTimeBoosts(player), -- Phase 2 UI 09.12.2026: Boost-Leiste im HUD
+		daily = buildDaily(player, profile), -- 13.12.2026: Login-Serie
 		serverTime = os.time(),
 	}
 end
@@ -1453,7 +1565,7 @@ function PlaytimeService.claim(player: Player, what: any): { [string]: any }
 		return makeResult(false, "notLoaded", granted, nil)
 	end
 	local isNumber = type(what) == "number"
-	if not (isNumber and isInteger(what)) and what ~= "mailbox" and what ~= "all" then
+	if not (isNumber and isInteger(what)) and what ~= "mailbox" and what ~= "all" and what ~= "daily" then
 		return makeResult(false, "invalid", granted, buildState(player, st))
 	end
 
@@ -1472,6 +1584,25 @@ function PlaytimeService.claim(player: Player, what: any): { [string]: any }
 		end
 		if blocked then
 			problem = "inventoryFull"
+		end
+	end
+
+	-- 13.12.2026: Login-Serie: Tagesbelohnung mit "daily" und mit "all" (Knopf "Abholen (N)")
+	if what == "daily" or what == "all" then
+		local claimedToday = true
+		if DAILY_ON then
+			local _, done = dailyInfo(getProfile(player))
+			claimedToday = done
+		end
+		if DAILY_ON and not claimedToday then
+			local err = claimDaily(player, granted, flags)
+			if err == nil then
+				anyOk = true
+			else
+				problem = err
+			end
+		elseif what == "daily" then
+			problem = if DAILY_ON then "dailyAlready" else "disabled"
 		end
 	end
 
@@ -1656,6 +1787,83 @@ function PlaytimeService.addMailboxEntry(profile: any, entry: any): boolean
 		profile.mailbox = {}
 	end
 	return mergeEntry(profile.mailbox, clean)
+end
+
+--[[
+	13.12.2026 (Index-Belohnung je Seltenheit, Gruppen-Board; Wunsch des Nutzers): vergibt eine Liste von Belohnungen
+	im Format von Config/PlaytimeRewards (kind = "Coins" | "Currency" | "Potion" | "Boost" | "Dino", ohne minutes;
+	"Dino" zusätzlich count?). Was nicht ausgeliefert werden kann (Inventar voll, Fehler), kommt ins Abhol-Fach.
+	Der Aufrufer merkt sich das Abholen VORHER selbst (Data.update), damit nichts doppelt vergeben wird.
+	Meldungen gehen wie bei den Spielzeit-Belohnungen an den Spieler (notify). Wartet nie.
+	Rückgabe: (true, Meldungen) oder (false, Fehlercode): "notLoaded" oder "invalid" (dann wurde nichts vergeben).
+]]
+function PlaytimeService.grantRewards(player: Player, list: any, label: string?): (boolean, any)
+	if getProfile(player) == nil then
+		return false, "notLoaded"
+	end
+	if type(list) ~= "table" or #list == 0 then
+		return false, "invalid"
+	end
+	local entries: { { [string]: any } } = {}
+	for index, raw in list do
+		if type(raw) ~= "table" then
+			return false, "invalid"
+		end
+		local spec = table.clone(raw)
+		spec.minutes = 1
+		spec.label = if type(label) == "string" then label else nil
+		local reward, why = checkReward(spec)
+		if reward == nil or reward.kind == "SessionPass" then
+			warn(`[PlaytimeService] grantRewards[{index}] ungültig: {why or "SessionPass nicht erlaubt"}`)
+			return false, "invalid"
+		end
+		local entry = rewardToEntry(reward, 1, player)
+		if entry.kind == "Dino" then
+			entry.count = math.clamp(math.floor(num(raw.count, 1)), 1, ENTRY_MAX_COUNT)
+		end
+		table.insert(entries, entry)
+	end
+	local messages: { string } = {}
+	local flags: Flags = { refreshDraw = false }
+	local leftover: { { [string]: any } } = {}
+	for _, entry in entries do
+		local delivered, _code = grantEntry(player, entry, label, messages, flags)
+		if entry.kind == "Dino" then
+			local left = math.max(math.floor(num(entry.count, 1)) - delivered, 0)
+			if left > 0 then
+				local rest = table.clone(entry)
+				rest.count = left
+				table.insert(leftover, rest)
+			end
+		elseif delivered <= 0 then
+			table.insert(leftover, entry)
+		end
+	end
+	if #leftover > 0 then
+		local stored = 0
+		Data.update(player, function(p: any)
+			if type(p.mailbox) ~= "table" then
+				p.mailbox = {}
+			end
+			for _, entry in leftover do
+				if mergeEntry(p.mailbox, entry) then
+					stored += 1
+				end
+			end
+		end)
+		if stored > 0 then
+			table.insert(messages, text("toMailbox", { label = label or text("mailboxLabel") }))
+		end
+		if stored < #leftover then
+			warn(`[PlaytimeService] grantRewards: {#leftover - stored} Eintrag/Einträge für {player.Name} passten nicht ins Abhol-Fach.`)
+		end
+	end
+	if flags.refreshDraw then
+		refreshDraw(player)
+	end
+	saveSoon(player)
+	PlaytimeService.notify(player, messages)
+	return true, messages
 end
 
 --- Welle B 08.12.2026: schickt den Stand (Abhol-Fach-Zahl) mit Meldungen an den Spieler. Hört der Client noch nicht
@@ -1845,6 +2053,13 @@ local function onProfileLoaded(player: Player)
 		saveSoon(player)
 	end
 	local newlyReady = collectNewlyReady(player, st)
+	-- 13.12.2026: Login-Serie: Tagesbelohnung bereit -> Banner beim Beitreten
+	if DAILY_ON then
+		local pos, claimedToday = dailyInfo(getProfile(player))
+		if not claimedToday then
+			table.insert(newlyReady, text("dailyReady", { day = pos }))
+		end
+	end
 	checkMilestones(player, st, messages) -- Münzen-Wirtschaft 08.12.2026
 	pushState(player, st, if #newlyReady > 0 then newlyReady else nil, if #messages > 0 then messages else nil)
 end

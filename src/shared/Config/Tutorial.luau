@@ -1,18 +1,25 @@
 --!strict
 --[[
-	Tutorial.luau – Neuer-Spieler-Weg: Schritte, Texte, Zeiten, Anzeige.
+	Tutorial.luau – Neuer-Spieler-Weg: Schritte, Texte, Zeiten, Anzeige, Belohnung.
 
 	Nicht in Config/init.luau eingetragen (Konfliktregel), direkt laden:
 	    local Tutorial = require(ReplicatedStorage.Shared.Config.Tutorial)
 
 	Benutzt von:
-	    Server: src/server/Services/TutorialService (prüft und speichert den Fortschritt)
-	    Client: src/client/Controllers/TutorialController (zeigt Hinweise, Pfeile, Knöpfe)
+	    Server: src/server/Services/TutorialService (prüft und speichert den Fortschritt, vergibt die Belohnung)
+	    Client: src/client/Controllers/TutorialController (Tafel, Pfeil am Boden, Abschluss-Fenster)
 	Doku: docs/systeme/Tutorial.md
 
 	Fortschritt im Spielstand (profile.tutorial): step = Anzahl erledigter Schritte (0 .. #steps),
 	completed = fertig oder übersprungen (danach nie wieder anzeigen), flags = siehe `flags`.
-	Das Tutorial vergibt nichts von Wert.
+
+	Neuer Ablauf 13.12.2026 (Wunsch des Nutzers):
+	    1. Walk    zum ersten Ei laufen (Pfeil am Boden + schwebender Pfeil über dem Ei)
+	    2. Eggs    3 Eier öffnen
+	    3. Team    Kampf-Team mit 3 Dinos füllen
+	    4. Battle  zum Kampf-Terminal laufen (Pfeil) und den ersten Kampf GEWINNEN
+	    Danach Fenster "Du hast das Tutorial geschafft!" mit Startbelohnung 2× Glück für 15 Minuten (`reward`).
+	Überspringen gibt keine Belohnung.
 
 	Alle Zahlen sind offene Standardwerte.
 ]]
@@ -22,7 +29,7 @@ local Tutorial = {}
 --- Hauptschalter. false: der Client zeigt nichts, der Server meldet `enabled = false`.
 Tutorial.enabled = true
 
---- Darf der Spieler das Tutorial überspringen? (Knopf "Überspringen")
+--- Darf der Spieler das Tutorial überspringen? (Knopf "Überspringen", dann ohne Belohnung)
 Tutorial.allowSkip = true
 
 ---------------------------------------------------------------------------
@@ -30,75 +37,139 @@ Tutorial.allowSkip = true
 ---------------------------------------------------------------------------
 --[[
 	`id` bestimmt die Prüfung auf dem Server (TutorialService, CONDITIONS) und die Anzeige im Client:
-	    Draw    mindestens 1 Dino im Inventar
+	    Walk    Spieler stand beim Ei `egg` (Server prüft den Abstand zum Kauf-Punkt "EggPrompt", höchstens
+	            Tutorial.server.walkRadius) oder hat schon ein Ei geöffnet bzw. gekämpft (alter Spielstand)
+	    Eggs    mindestens `count` Eier geöffnet (profile.stats.totalDraws, jedes Ei zählt, auch Triple Open)
 	    Team    volles Kampf-Team (Config.Battle.teamSize, Standard 3)
-	    Battle  ein Kampf beendet (nicht abgebrochen) oder Kampfbilanz > 0
+	    Battle  ein Kampf GEWONNEN (BattleService.BattleEnded mit won = true, oder Kampfbilanz: Siege > 0)
 	Eine neue id ohne Server-Prüfung zählt nur auf Meldung des Clients (Tutorial.Advance).
 
-	Eier statt Packs 09.12.2026: Dinos gibt es nur noch aus Eiern (kein Gratis-Ziehen am Portal). Draw und Team
-	zeigen auf den Eier-Shop (Lobby-Zone "Shop"), das erste Ei ist `egg` (Trias_1, mit dem Startgeld
-	Eggs.startCoins bezahlbar). Der Battle-Schritt zeigt auf Trainer 1 von Trias (`trainer`, Remote
-	Battle.StartTrainer). Jeder beendete Kampf zählt, auch die 1v1-Suche.
+	`family` = Farbe der Tafel (UIStyle/Theme.families, 4 Farben Blau/Grün/Bernstein/Rot), `icon` = Bild aus
+	Config/UiIcons. `target` = wohin der Pfeil am Boden zeigt: "egg" (Kauf-Punkt des Eis `egg`) oder "zone:<Name>"
+	(Lobby-Zone, z. B. Kampf-Terminal "Battle"). Ohne `target` kein Pfeil.
 ]]
 Tutorial.steps = {
 	{
-		id = "Draw",
-		--- Lobby-Zone für den Wegweiser-Pfeil (LobbyController.setGuide). Eier statt Packs 09.12.2026: Eier-Shop.
-		zone = "Shop",
-		--- Zeitalter für den Knopf (DrawUIController.open(portal) = Eier-Reiter dieses Zeitalters).
-		portal = "Trias",
-		--- Eier statt Packs 09.12.2026: erstes Ei (Config/Eggs.luau), mit dem Startgeld bezahlbar.
+		id = "Walk",
+		family = "green",
+		icon = "egg",
+		target = "egg",
+		--- Erstes Ei (Config/Eggs.luau), mit dem Startgeld bezahlbar. Der Pfeil zeigt zum nächsten Kauf-Punkt dieses Eis.
 		egg = "Trias_1",
 		text = {
-			title = "Dein erstes Ei",
-			body = "Willkommen! Folge dem gelben Pfeil zum Eier-Shop und öffne mit deinen Münzen dein erstes Ei.",
-			guideLabel = "Hier öffnest du dein erstes Ei!",
-			action = "Eier öffnen",
-			chip = "Wähle ein Ei und tipp auf «Öffnen»!",
+			title = "Lauf zum ersten Ei",
+			body = "Willkommen! Folge dem leuchtenden Pfeil am Boden zum ersten Ei.",
+			guideLabel = "Dein erstes Ei",
+			chip = "Folge dem Pfeil zum ersten Ei!",
+		},
+	},
+	{
+		id = "Eggs",
+		family = "amber",
+		icon = "eggHatch",
+		target = "egg",
+		egg = "Trias_1",
+		--- So viele Eier muss der Spieler öffnen.
+		count = 3,
+		text = {
+			title = "Öffne 3 Eier",
+			body = "Drück beim Ei auf «Öffnen» (PC: Taste E). Jedes Ei schenkt dir einen Dino.",
+			progress = "Eier geöffnet %d/%d",
+			guideLabel = "Hier Eier öffnen",
+			-- Kein Knopf "Ei öffnen" mehr (14.12.2026, Wunsch des Nutzers): er öffnete das alte Portal-Fenster.
+			-- Eier öffnet man direkt am Ei auf der Tribüne.
+			chip = "Öffne Eier: %d/%d",
 		},
 	},
 	{
 		id = "Team",
-		--- Solange zu wenige Dinos da sind, zeigt der Pfeil wieder zum Eier-Shop (Eier statt Packs 09.12.2026).
-		zone = "Shop",
-		portal = "Trias",
-		egg = "Trias_1",
+		family = "blue",
+		icon = "team",
 		text = {
-			title = "Dein Team",
-			body = "Stell jetzt dein Team aus 3 Dinos zusammen. Die Reihenfolge ist die Reihenfolge im Kampf.",
-			needMoreOne = "Für ein Team brauchst du 3 Dinos. Öffne noch 1 Ei.",
-			needMoreMany = "Für ein Team brauchst du 3 Dinos. Öffne noch %d Eier.",
-			progress = "%d / %d Dinos",
-			guideLabel = "Hier öffnest du weitere Eier!",
-			actionDraw = "Eier öffnen",
+			title = "Stell dein Team auf",
+			body = "Setz 3 Dinos in dein Kampf-Team. Die Reihenfolge ist die Reihenfolge im Kampf.",
+			needMore = "Für ein Team brauchst du 3 Dinos. Öffne noch %d Ei(er).",
+			progress = "Im Team %d/%d",
 			actionOpen = "Team öffnen",
-			actionSuggest = "Vorschlag übernehmen",
+			actionSuggest = "Vorschlag",
 			suggestDone = "Team gesetzt: deine stärksten Dinos.",
 			suggestFailed = "Das Team konnte nicht gesetzt werden.",
 			suggestTooFew = "Du hast noch zu wenige Dinos für ein Team.",
-			chip = "Wähle 3 Dinos für dein Team.",
-			chipDraw = "Öffne weitere Eier für dein Team.",
+			chip = "Setz 3 Dinos in dein Team.",
 		},
 	},
 	{
 		id = "Battle",
-		zone = "Battle",
-		--- Eier statt Packs 09.12.2026: erster Kampf = Trainer 1 von Trias (Config/Trainers.luau,
-		--- Battle.StartTrainer(age, step); Client: BattleUIController.openTrainer(age)).
+		family = "progress",
+		icon = "battle",
+		target = "zone:Battle",
+		--- Erster Kampf = Trainer 1 von Trias (Config/Trainers.luau, Battle.StartTrainer(age, step);
+		--- Client: BattleUIController.openTrainer(age)). Beim Kampf-Terminal öffnet sich das Kampf-Fenster von selbst.
 		trainer = { age = "Trias", step = 1 },
 		text = {
-			title = "Dein erster Kampf",
-			body = "Geh zur Kampf-Arena und tipp bei «Trainer 1» auf «Kämpfen». Im Kampf tippst du die leuchtenden Kreise im richtigen Moment.",
+			title = "Gewinn deinen ersten Kampf",
+			body = "Lauf zum Kampf-Terminal und tipp bei «Trainer 1» auf «Kämpfen». Gewinne den Kampf!",
+			lost = "Knapp! Versuch es gleich nochmal, Trainer 1 wartet auf dich.",
 			--- Nur, wenn der Spieler stattdessen die 1v1-Suche startet.
 			searching = "Gegner wird gesucht ... Gleich geht es los!",
 			teamMissing = "Dein Team ist nicht vollständig. Setz zuerst 3 Dinos ins Team.",
-			guideLabel = "Hier startest du deinen ersten Kampf!",
+			guideLabel = "Kampf-Terminal",
 			action = "Kampf öffnen",
 			actionTeam = "Team öffnen",
 			chip = "Tipp bei «Trainer 1» auf «Kämpfen».",
-			--- Kurzer Hinweis beim Kampfbeginn (über der Kampf-Ansicht, ohne Knöpfe).
-			battleTip = "Tipp die leuchtenden Kreise im richtigen Moment. Blinkt der Gegner rot: BLOCK drücken!",
+			--- Kurzer Hinweis beim Kampfbeginn. 13.12.2026: aus, im ersten Kampf erklärt jetzt der Kampf-Trainer
+			--- (Tutorial.battleCoach) Angriff, Blocken und Super Schritt für Schritt.
+			battleTip = "",
 		},
+	},
+}
+
+---------------------------------------------------------------------------
+-- Kampf-Trainer im ersten Kampf (13.12.2026, Wunsch des Nutzers)
+---------------------------------------------------------------------------
+--[[
+	"Im Kampf noch zeigen, wie alles funktioniert": erst die normale Attacke (Kreise 1, 2, 3 … im richtigen Moment
+	tippen), dann Blocken (Taste Q), dann die Super (Taste R). Im ersten Kampf lädt die Super schneller.
+
+	Server (BattleService.startBattle): gilt für einen Trainer-Kampf, solange der Spieler beim Tutorial-Schritt
+	"Battle" ist und noch keinen Kampf beendet hat (TutorialService.isFirstBattle). Dann lädt seine Super-Leiste
+	× superChargeMultiplier (Engine.setSuperGain), und Battle.Started meldet coach = true.
+	Client (BattleUIController/Coach.luau): Tafel rechts in der Kampf-Ansicht mit den drei Lektionen nacheinander.
+	  attack  bis attackRatings Kreise bewertet sind (egal wie gut)
+	  block   bis der Spieler einmal geblockt hat oder eine Vorwarnung vorbei ist; kommt blockWaitSeconds lang
+	          keine Vorwarnung, geht es trotzdem weiter
+	  super   wartet, bis die Leiste voll ist, dann "Jetzt drücken"; fertig, sobald die Super ausgelöst ist
+	Danach kurz text.done, dann verschwindet die Tafel.
+]]
+Tutorial.battleCoach = {
+	enabled = true,
+	--- Ladetempo der Super im ersten Kampf (1 = normal; Perfekt gibt sonst 10, Gut 5 von 100).
+	superChargeMultiplier = 3,
+	attackRatings = 3,
+	blockWaitSeconds = 20,
+	--- Nach dem Ende einer Vorwarnung so lange warten, bevor die nächste Lektion kommt (Ergebnis lesen).
+	afterBlockSeconds = 1.6,
+	--- Lob nach einer Lektion und Schluss-Text so lange zeigen.
+	praiseSeconds = 1.4,
+	doneSeconds = 3.5,
+	text = {
+		header = "KAMPF-TRAINING",
+		stepOf = "%d/3",
+		attackTitle = "Angriff",
+		attackBody = "Kreise mit 1, 2, 3 … erscheinen. Tippe jeden Kreis, wenn der Ring ihn berührt!",
+		attackKeys = "PC: Klick oder Leertaste",
+		attackProgress = "Kreise %d/%d",
+		blockTitle = "Blocken",
+		blockBody = "Leuchtet der Gegner rot, kommt seine Spezial-Attacke. Drück dann BLOCK!",
+		blockNow = "JETZT BLOCKEN!",
+		blockKeys = "PC: Taste Q",
+		superTitle = "Super",
+		superBody = "Gute Treffer füllen deine Super-Leiste. Ist sie voll, drück SUPER!",
+		superNow = "Deine Super ist voll! Drück SUPER!",
+		superKeys = "PC: Taste R",
+		praise = "Gut gemacht!",
+		blockMissed = "Fast! Beim nächsten Mal genau beim Einschlag.",
+		done = "Super! Jetzt gewinn den Kampf!",
 	},
 }
 
@@ -110,6 +181,26 @@ Tutorial.flags = {
 	finished = "finished",
 	--- Alter Spielstand: alle Schritte waren schon erfüllt (z. B. Kampfbilanz > 0), kein Tutorial gezeigt.
 	autoCompleted = "autoCompleted",
+	--- 13.12.2026: Startbelohnung vergeben (genau einmal pro Spieler).
+	rewardGranted = "rewardGranted",
+}
+
+---------------------------------------------------------------------------
+-- Belohnung (13.12.2026, Wunsch des Nutzers: "2× Glück für die nächsten 15 Minuten, dann will man auch spielen")
+---------------------------------------------------------------------------
+--[[
+	Nur der Server vergibt sie, genau einmal (Flag `rewardGranted`), nur bei "finished" (nicht beim Überspringen und
+	nicht bei alten Spielständen "autoCompleted"). Sie ist ein Glückstrank-Eintrag im Spielstand
+	(profile.potions[potionId].expiresAt, Data.addPotionTime): zählt in Luck.compute wie ein Glückstrank ×2 (auch mit
+	Luck.onlyPurchasedLuck), läuft ein Trank schon, verlängert sich die Zeit. Das HUD zeigt dann "×2" beim Glück.
+]]
+Tutorial.reward = {
+	enabled = true,
+	--- Trank-ID im Spielstand (Config/Luck.luau potion.potionIds bzw. potionTiers; "LuckPotion" = ×2).
+	potionId = "LuckPotion",
+	seconds = 15 * 60,
+	--- Nur Anzeige (der Faktor kommt aus Config/Luck.luau).
+	multiplierText = "2×",
 }
 
 ---------------------------------------------------------------------------
@@ -122,12 +213,14 @@ Tutorial.server = {
 		advance = 2,
 		skip = 0.5,
 	},
+	--- Schritt Walk: so nah (Studs) muss die Figur am Kauf-Punkt des Eis stehen (Server-Prüfung).
+	walkRadius = 24,
 }
 
 --[[
 	Fairer erster Kampf (seit Fehler-Runde C in MatchmakingService angeschlossen):
-	Eier statt Packs 09.12.2026: gilt nur für die 1v1-Suche. Der Trainer-Kampf des Tutorials (Trias Trainer 1) hat
-	sein eigenes, leichtes Bot-Team und Können aus Config/Trainers.luau.
+	Gilt nur für die 1v1-Suche. Der Trainer-Kampf des Tutorials (Trias Trainer 1) hat sein eigenes, leichtes
+	Bot-Team und Können aus Config/Trainers.luau.
 	TutorialService.getFirstBattleSettings(player) liefert diese Werte, solange der Spieler beim Schritt
 	"Battle" ist und noch keinen Kampf beendet hat (nur der ERSTE Kampf). MatchmakingService: Bot schon nach
 	`botWaitSeconds` statt nach Config.Matchmaking.bot.waitSeconds, Bot-Team-Stärke x `strengthFactor`
@@ -157,35 +250,94 @@ Tutorial.timing = {
 	advanceRetrySeconds = 2,
 	--- Hinweis beim Kampfbeginn so lange zeigen.
 	battleTipSeconds = 7,
-	--- Abschluss-Fenster schliesst sich nach so vielen Sekunden (ab dem Erscheinen) von selbst.
-	doneAutoHideSeconds = 20,
-	--- Aufleuchten des Rahmens nach einem geschafften Schritt.
+	--- Aufleuchten der Tafel nach einem geschafften Schritt.
 	flashSeconds = 1.2,
 }
 
 ---------------------------------------------------------------------------
--- Client: Anzeige (virtuelle Pixel wie UI/Kit, skaliert mit Kit.getScale)
+-- Client: Anzeige (virtuelle Pixel wie UIStyle/Kit, skaliert mit Kit.getScale)
 ---------------------------------------------------------------------------
 Tutorial.ui = {
-	--- DisplayOrder des Tutorial-ScreenGui: über den Menüs (10), unter Zieh-UI (20) und Kampf-UI (30).
-	--- Regel für alle ScreenGuis: Menüs 10–19, Zieh-UI 20–29, Kampf-UI 30–39.
+	--- DisplayOrder des Tutorial-ScreenGui: über dem HUD (10), unter den offenen Menüs (16), Zieh-UI (20), Kampf (30).
 	displayOrder = 15,
 	--- Beim Hinweis zum Kampfbeginn kurz über der Kampf-Ansicht (32), unter den Kampf-Popups (35).
-	--- Fehler-Runde 07.12.2026: 35 -> 34 (Kampf-Ebenen jetzt Lobby 30, Kampf 32, Popups 35; vorher 20/30/45).
 	battleTipDisplayOrder = 34,
-	-- STUDIO-TEST: Lage der Tafel rechts mittig; darf HUD-Leisten, Sprung-Knopf (Handy) und Fenster nicht verdecken.
+	-- Lage der Tafel rechts mittig; darf HUD-Leisten, Sprung-Knopf (Handy) und Fenster nicht verdecken.
 	panelAnchor = Vector2.new(1, 0.5),
-	panelPosition = UDim2.new(1, -12, 0.45, 0),
+	panelPosition = UDim2.new(1, -16, 0.45, 0),
 	panelWidth = 300,
 	panelWidthCompact = 250,
-	-- STUDIO-TEST: Kurz-Hinweis (Chip) oben links, solange ein Fenster offen ist; nicht klickbar.
+	-- Kurz-Hinweis (Chip) oben links, solange ein Fenster offen ist; nicht klickbar.
 	chipAnchor = Vector2.new(0, 0),
 	chipPosition = UDim2.new(0, 12, 0, 8),
 	chipMaxWidth = 340,
-	-- STUDIO-TEST: Kampf-Hinweis oben Mitte, darf die Kombo-Kreise nicht verdecken (nicht klickbar).
+	-- Kampf-Hinweis oben Mitte, darf die Kombo-Kreise nicht verdecken (nicht klickbar).
 	tipAnchor = Vector2.new(0.5, 0),
 	tipPosition = UDim2.new(0.5, 0, 0.16, 0),
 	tipWidth = 460,
+	--- Abschluss-Fenster (klein, in der Mitte).
+	doneSize = Vector2.new(460, 320),
+}
+
+---------------------------------------------------------------------------
+-- Client: Pfeil am Boden und schwebender Pfeil über dem Ziel (13.12.2026)
+---------------------------------------------------------------------------
+Tutorial.arrow = {
+	--- Farbe der Pfeile. 13.12.2026 (Wunsch des Nutzers): Türkis statt Gelb, auf dem sandfarbenen Boden gut sichtbar.
+	color = Color3.fromRGB(40, 205, 255),
+	--- Abstand der Pfeil-Spitzen auf dem Weg (Studs) und höchstens so viele.
+	spacing = 4,
+	maxChevrons = 60,
+	--- Grösse einer Pfeil-Spitze (Schenkel-Länge, Breite) in Studs.
+	chevronLength = 2.6,
+	chevronWidth = 0.6,
+	--[[
+		Feste Wege je Ziel (statt Pathfinding, 13.12.2026, Wunsch des Nutzers): Punkte auf Bodenhöhe für die Lobby bei
+		Z = 0; die anderen Lobbys liegen je lobbyStride Studs weiter (Z -4000, -8000, ...). Der Pfeil steigt dort ein,
+		wo der Rest am kürzesten ist, und läuft dann die Punkte ab bis zum Ziel. Platz y 0, Ei-Tribüne (TierDeck1) y 7,
+		Treppe links (Stair1) von z -66 (unten) bis z -78 (oben). Das Portal in der Mitte wird links (x -26) umgangen.
+	]]
+	lobbyStride = 4000,
+	routes = {
+		-- zum ersten Ei: Platz -> Treppe hoch -> auf der Tribüne nach links rüber
+		["egg:Trias_1"] = {
+			Vector3.new(-10, 0, 40),
+			Vector3.new(-26, 0, 22),
+			Vector3.new(-26, 0, -36),
+			Vector3.new(-16, 0.2, -59),
+			Vector3.new(-16, 0.2, -65.5),
+			Vector3.new(-17.3, 7, -78),
+			Vector3.new(-24, 7, -80.5),
+			Vector3.new(-34, 7, -78.5),
+			Vector3.new(-44, 7, -75),
+			Vector3.new(-54, 7, -70.5),
+		},
+		-- zum Kampf-Terminal: von der Tribüne die Treppe runter, dann gerade links am Portal vorbei
+		["zone:Battle"] = {
+			Vector3.new(-54, 7, -70.5),
+			Vector3.new(-44, 7, -75),
+			Vector3.new(-34, 7, -78.5),
+			Vector3.new(-24, 7, -80.5),
+			Vector3.new(-17.3, 7, -78),
+			Vector3.new(-16, 0.2, -65.5),
+			Vector3.new(-16, 0.2, -59),
+			Vector3.new(-26, 0, -36),
+			Vector3.new(-26, 0, 22),
+			Vector3.new(-10, 0, 40),
+		},
+	},
+	--- Lauflicht: Wellen pro Sekunde, Versatz je Spitze.
+	waveSpeed = 2.2,
+	waveStep = 0.28,
+	--- Weg neu berechnen, wenn die Figur so weit gelaufen ist oder spätestens nach so vielen Sekunden.
+	recomputeDistance = 6,
+	recomputeSeconds = 2,
+	--- Unter dieser Entfernung zum Ziel nur noch der schwebende Pfeil (kein Weg am Boden).
+	hidePathDistance = 10,
+	--- Schwebender Pfeil: Höhe über dem Ziel, Auf-und-ab (Studs) und Tempo.
+	beaconHeight = 9,
+	beaconBob = 1.2,
+	beaconBobSpeed = 2.4,
 }
 
 ---------------------------------------------------------------------------
@@ -200,14 +352,22 @@ Tutorial.sounds = {
 -- Client: allgemeine Texte
 ---------------------------------------------------------------------------
 Tutorial.text = {
+	header = "TUTORIAL",
 	stepOf = "Schritt %d von %d",
 	skip = "Überspringen",
-	skipConfirm = "Tutorial wirklich überspringen? Es kommt danach nicht wieder.",
-	skipYes = "Ja, überspringen",
+	skipConfirm = "Tutorial wirklich überspringen? Dann gibt es keine Startbelohnung, und es kommt nicht wieder.",
+	skipYes = "Überspringen",
 	skipNo = "Weiter lernen",
 	skipped = "Tutorial übersprungen. Viel Spass!",
-	doneTitle = "Geschafft!",
-	doneBody = "Du kennst jetzt das Wichtigste: Eier öffnen, Team bauen, kämpfen. Besiege die Trainer, dann öffnen sich neue Eier!",
+	--- Hinweis auf die Belohnung unten in der Tafel. %s = Faktor ("2×"), %d = Minuten.
+	rewardHint = "Belohnung: %s Glück für %d Min.",
+	distance = "%d m",
+	doneTitle = "GESCHAFFT!",
+	doneHeadline = "Du hast das Tutorial geschafft!",
+	doneBody = "Deine Startbelohnung läuft ab jetzt:",
+	doneReward = "%s GLÜCK",
+	doneRewardSub = "für %d Minuten",
+	doneNoReward = "Besiege die Trainer, dann öffnen sich neue Eier!",
 	doneButton = "Los geht's",
 	notAvailable = "Das geht gerade nicht. Versuch es gleich nochmals.",
 }

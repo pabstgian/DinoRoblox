@@ -106,7 +106,12 @@ function Store.init()
 		logWarn("Spieleinstellungen > Sicherheit den Studio-Zugriff auf API-Dienste einschalten.")
 		logWarn("==========================================================================")
 	elseif isStudio then
-		logWarn("Studio benutzt die ECHTEN DataStores dieses Spiels (Änderungen bleiben gespeichert).")
+		local suffix = Config.StudioStoreSuffix
+		if type(suffix) == "string" and suffix ~= "" then
+			logWarn(`Studio speichert echt, in eigenen Test-Spielständen ("{Config.ProfileStoreName}{suffix}"). Live bleibt unberührt.`)
+		else
+			logWarn("Studio benutzt die ECHTEN DataStores dieses Spiels (Änderungen bleiben gespeichert).")
+		end
 	else
 		logInfo("DataStores bereit.")
 	end
@@ -137,8 +142,14 @@ local function getHandle(storeName: string): any
 	if usingMock then
 		handle = MockDataStore.new(storeName)
 	else
+		-- 12.12.2026: in Studio eigener Speicher (DataConfig.StudioStoreSuffix), live bleibt unberührt
+		local realName = storeName
+		local suffix = Config.StudioStoreSuffix
+		if RunService:IsStudio() and type(suffix) == "string" and suffix ~= "" then
+			realName ..= suffix
+		end
 		-- Kann werfen (z. B. Spiel nicht veröffentlicht); der Aufrufer fängt das im pcall.
-		handle = DataStoreService:GetDataStore(storeName)
+		handle = DataStoreService:GetDataStore(realName)
 	end
 	handles[storeName] = handle
 	return handle

@@ -40,7 +40,7 @@ Lab.result = {
 ---------------------------------------------------------------------------
 
 --- Faktor auf die Fusionskosten (Haken für spätere Events, z. B. 0.5 = halber Preis).
-Lab.costMultiplier = 1
+Lab.costMultiplier = 0.7 -- 14.12.2026 (Wunsch des Nutzers): Fusion 30 % billiger (vorher 1)
 
 --- Fusionskosten in Zweitwährung (ganze Zahl >= 0) für zwei Eltern-Seltenheiten.
 --- fast-paced 07.12.2026: Preis nach der Seltenheit des SELTENEREN Elternteils (Economy.fusionCostByRarity),

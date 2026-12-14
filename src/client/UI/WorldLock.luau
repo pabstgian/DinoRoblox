@@ -207,6 +207,15 @@ function WorldLock.nextFight(age: string): number?
 	return Eggs.nextFight(progress, age)
 end
 
+--- Anteil 0..1 im Zeitalter (3 Trainer + Boss = 4 Schritte), für den Fortschrittsbalken im HUD. Gesperrt: 0.
+function WorldLock.progressFraction(age: string?): number
+	local id = WorldLock.ageOf(age) or WorldLock.currentAge()
+	if not WorldLock.isAgeOpen(id) then
+		return 0
+	end
+	return math.clamp(WorldLock.step(id) / Eggs.BOSS_STEP, 0, 1)
+end
+
 --- "Kreide · Trainer 2/3" (Trainer besiegt), "Kreide · Boss offen", "Kreide · Boss besiegt".
 function WorldLock.progressText(age: string?): string
 	local id = WorldLock.ageOf(age) or WorldLock.currentAge()

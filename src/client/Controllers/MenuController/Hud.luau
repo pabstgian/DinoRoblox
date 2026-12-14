@@ -54,12 +54,12 @@ local SETTINGS = {
 	--- Menü-Knöpfe (rund). Handy: 52 (>= Theme.device.minTouchTarget).
 	sideButton = Theme.sizes.hudSideButton,
 	sideButtonCompact = 52,
-	sideColumns = 2, -- PC: 2 Spalten × 4 Reihen, links Mitte
-	sideColumnsTouch = 4, -- Touch: 4 Spalten × 2 Reihen, oben links unter Glück/Währungen
-	sideGapX = 14,
-	sideGapXCompact = 12,
-	sideGapY = 24, -- Platz für die Beschriftung unter dem Knopf
-	sideGapYCompact = 16,
+	sideColumns = 2, -- PC: 2 Spalten × 5 Reihen, links Mitte (Referenz: Kacheln 2 Spalten)
+	sideColumnsTouch = 5, -- Touch: 5 Spalten × 2 Reihen, oben links unter Glück/Währungen
+	sideGapX = 10,
+	sideGapXCompact = 8,
+	sideGapY = 20, -- Platz für die Beschriftung unter der Kachel
+	sideGapYCompact = 14,
 	--- Währungen und Glück
 	currencyWidth = 160,
 	currencyWidthCompact = 116,
@@ -74,8 +74,8 @@ local SETTINGS = {
 	fightWidthCompact = 190,
 	fightHeight = Theme.sizes.fightButtonHeight,
 	fightHeightCompact = 60,
-	progressWidth = 300,
-	progressWidthCompact = 240,
+	progressWidth = 340, -- Zeitalter-Fortschrittsbalken über KÄMPFEN
+	progressWidthCompact = 260,
 	progressHeight = 34,
 	progressHeightCompact = 28,
 	readyWidth = 270,
@@ -96,7 +96,6 @@ local SETTINGS = {
 		Shop = Enum.KeyCode.B,
 		Lexicon = Enum.KeyCode.L,
 		SeasonPass = Enum.KeyCode.P,
-		Menu = Enum.KeyCode.M,
 	},
 	--- Das HUD ausblenden, solange das Spieler-Attribut "InBattle" true ist.
 	hideInBattle = true,
@@ -113,25 +112,25 @@ local SETTINGS = {
 	tickSeconds = 0.5,
 }
 
---- Menü-Knöpfe (Reihenfolge = Anordnung). color = Theme.families- oder Theme.buttons-Schlüssel.
+--- Menü-Kacheln (Reihenfolge = Anordnung). color = Theme.families- oder Theme.buttons-Schlüssel.
+--- 10.12.2026: Kachelfarbe kontrastiert mit dem Icon (Inventar gelb, weil der Rucksack blau ist).
+--- 10.12.2026: ohne "Fuser" (nur an der Fusions-Maschine, Zone "Lab") und ohne "Mehr".
 local SIDE_BUTTONS = {
 	{ id = "Shop", label = "Store", icon = "shop", color = "economy", window = "Shop" },
-	{ id = "Inventory", label = "Inventar", icon = "inventory", color = "collect", window = "Inventory" },
-	{ id = "Team", label = "Team", icon = "team", color = "robux", window = "Team" },
-	{ id = "Lexicon", label = "Index", icon = "lexicon", color = "collect", window = "Lexicon" },
-	{ id = "Trade", label = "Handel", icon = "trade", color = "social", window = "Trade" },
-	{ id = "Rebirth", label = "Rebirth", icon = "rebirth", color = "progress", window = "Rebirth" },
+	{ id = "Inventory", label = "Inventar", icon = "inventory", color = "yellow", window = "Inventory" },
+	{ id = "Team", label = "Team", icon = "team", color = "social", window = "Team" },
+	{ id = "Lexicon", label = "Index", icon = "lexicon", color = "amber", window = "Lexicon" },
+	{ id = "Trade", label = "Handel", icon = "trade", color = "social", window = "Trade" }, -- 13.12.2026 lila wie Team (vorher "purple")
+	{ id = "Rebirth", label = "Rebirth", icon = "rebirth", color = "collect", window = "Rebirth" },
 	{ id = "Playtime", label = "Belohnung", icon = "gift", color = "economy", action = "playtime" },
-	{ id = "Menu", label = "Mehr", icon = "menu", color = "info", action = "menu" },
+	{ id = "Settings", label = "Optionen", icon = "settings", color = "progress", window = "Settings" },
 }
 
 --- Auswahlfeld des Knopfs "Mehr". Ein Punkt an einem dieser Fenster zeigt auch einen Punkt am Knopf "Mehr".
 local MENU_ENTRIES = {
 	{ id = "SeasonPass", text = "Saison-Pass", icon = "season" },
-	{ id = "Lab", text = "Fuser", icon = "lab" }, -- Phase 2 UI: Anzeige "Fuser" (Fenster-ID bleibt "Lab")
 	{ id = "Leaderboards", text = "Bestenlisten", icon = "leaderboards" },
 	{ id = "Park", text = "Parks", icon = "park" },
-	{ id = "Settings", text = "Optionen", icon = "settings" },
 }
 
 --- Shop-Ausbau 08.12.2026: Namen der Glück-Faktoren im Tooltip (Reihenfolge `order` der Aufschlüsselung).
@@ -283,6 +282,10 @@ function Hud.new(ctx)
 	--- Glückszahl kurz: bis 999 wie überall (Config/Luck.formatLuck, "1,25"), darüber abgekürzt ("1,3K").
 	local function luckText(luck: any): string
 		local total = tonumber(luck.total)
+		-- Feste Chancen 10.12.2026: Glück ist nur noch gekauftes Glück, Anzeige als Faktor ("×1", "×2")
+		if LuckConfig.onlyPurchasedLuck == true and total then
+			return LuckConfig.formatMultiplier(total)
+		end
 		if total and total >= 1000 then
 			return Theme.abbreviate(total)
 		end
@@ -302,13 +305,13 @@ function Hud.new(ctx)
 
 	local function luckTooltip(): string
 		local lines = {
-			"Dein Glück beim Öffnen von Eiern. Es erhöht nur die Chance auf seltene Dinos. Alle Faktoren werden multipliziert.",
+			"Die Ei-Chancen sind fest. Nur gekauftes Glück (Glück-Pass, Glückstrank, Max-Glück, Server-Glück) erhöht die Chance auf seltene Dinos. Siege geben kein Glück.",
 		}
 		local luck = State.get("luck")
 		if type(luck) ~= "table" then
 			return lines[1]
 		end
-		if tonumber(luck.additive) then
+		if tonumber(luck.additive) and LuckConfig.onlyPurchasedLuck ~= true then
 			table.insert(lines, `Grundglück (Basis + Siege + Züge): {LuckConfig.formatLuck(tonumber(luck.additive))}`)
 		end
 		local stacking = if type(LuckConfig.stacking) == "table" then LuckConfig.stacking else {}
@@ -328,16 +331,16 @@ function Hud.new(ctx)
 			end
 		end
 		local streakCount = tonumber(luck.streakCount) or 0
-		if streakCount > 0 then
+		if streakCount > 0 and LuckConfig.onlyPurchasedLuck ~= true then
 			table.insert(lines, `Serie: {streakCount} Siege in Folge`)
 		end
 		local rebirths = localPlayer:GetAttribute("Rebirths")
 		if type(rebirths) == "number" and rebirths > 0 then
 			local factor = localPlayer:GetAttribute("RebirthFactor")
 			if type(factor) ~= "number" then
-				factor = RebirthConfig.getLuckFactor(rebirths)
+				factor = RebirthConfig.getCoinFactor(rebirths)
 			end
-			table.insert(lines, `Rebirths: {LuckConfig.formatInteger(rebirths)} ({factorText(factor)})`)
+			table.insert(lines, `Rebirths: {LuckConfig.formatInteger(rebirths)} (Münzen {factorText(factor)})`)
 		end
 		if BoostInfo.capped() then
 			table.insert(lines, BoostInfo.cappedText())
@@ -510,10 +513,11 @@ function Hud.new(ctx)
 			BackgroundColor3 = C.white,
 			BackgroundTransparency = 0,
 			ZIndex = 2,
-			corner = Theme.corner.round,
+			corner = Theme.corner.button,
 			stroke = { color = C.outline, thickness = Theme.stroke.button },
-			gradient = { top = C.panelTop, bottom = C.field },
+			gradient = Theme.families.progress, -- Glück = Koralle (grünes Kleeblatt gut sichtbar)
 		}, parent)
+		UIKit.studs(frame, m.luckW, h, Theme.studs.buttonTransparency, 2, Theme.corner.button)
 		UIKit.icon("luck", math.floor(h * 1.25), frame, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.new(0, h * 0.3, 0.5, 0),
@@ -526,7 +530,7 @@ function Hud.new(ctx)
 			font = "title",
 			size = math.floor(h * 0.58),
 			align = "Left",
-			color = C.luck,
+			color = C.text,
 			Position = UDim2.fromOffset(h * 0.95, -math.floor(h * 0.1)),
 			Size = UDim2.new(1, -h * 0.95 - h * 1.25, 1, 0),
 			TextTruncate = Enum.TextTruncate.AtEnd,
@@ -550,7 +554,7 @@ function Hud.new(ctx)
 			BackgroundColor3 = C.white,
 			BackgroundTransparency = 0,
 			ZIndex = 4,
-			corner = Theme.corner.round,
+			corner = Theme.corner.button,
 			stroke = { color = C.outline, thickness = 2 },
 		}, frame)
 		local streakGradient = Instance.new("UIGradient")
@@ -589,6 +593,7 @@ function Hud.new(ctx)
 			parent = parent,
 			name = name,
 			icon = icon,
+			fill = if icon == "coins" then "collect" else "social", -- Münzen Königsblau, Fossilien Violett
 			value = 0,
 			size = Vector2.new(m.currencyW, m.currencyH),
 			anchor = anchor,
@@ -752,6 +757,8 @@ function Hud.new(ctx)
 		badgeViews.Battle = makeBadge(fight.button)
 		tooltip(fight.button, "Kampf: Trainer und Boss deines Zeitalters")
 
+		-- Zeitalter-Fortschrittsbalken (Referenz: dunkle Schiene, orange Füllung mit Noppen, Text mittig,
+		-- Icon ragt links über den Rand). 3 Trainer + Boss = 4 Abschnitte (Striche).
 		local progressBottom = margin + m.fightH + SETTINGS.bottomGap
 		local progress: TextButton = UIKit.new("TextButton", {
 			Name = "AgeProgress",
@@ -760,26 +767,49 @@ function Hud.new(ctx)
 			AnchorPoint = Vector2.new(0.5, 1),
 			Position = UDim2.new(0.5, 0, 1, -progressBottom),
 			Size = UDim2.fromOffset(m.progressW, m.progressH),
-			BackgroundColor3 = C.white,
+			BackgroundColor3 = C.field,
 			BackgroundTransparency = 0,
 			ZIndex = 2,
-			corner = Theme.corner.round,
+			corner = Theme.corner.button,
 			stroke = { color = C.outline, thickness = Theme.stroke.button },
-			gradient = { top = C.panelTop, bottom = C.field },
 			textStroke = false,
-			list = { dir = "H", gap = 6, ha = "Center", va = "Center" },
-			pad = { l = 10, r = 10 },
 		}, container)
-		UIKit.icon("battle", math.floor(m.progressH * 0.8), progress, { LayoutOrder = 1, ZIndex = 3 })
+		local fill: Frame = UIKit.new("Frame", {
+			Name = "Fill",
+			Position = UDim2.fromOffset(3, 3),
+			Size = UDim2.new(0, 0, 1, -6),
+			BackgroundColor3 = C.white,
+			BackgroundTransparency = 0,
+			ZIndex = 3,
+			corner = math.max(2, Theme.corner.button - 2),
+			gradient = Theme.buttons.amber,
+		}, progress)
+		UIKit.studs(fill, m.progressW, m.progressH, Theme.studs.buttonTransparency, 3, Theme.corner.button - 2)
+		for i = 1, 3 do
+			UIKit.new("Frame", {
+				Name = "Tick" .. i,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(i / 4, 0, 0.5, 0),
+				Size = UDim2.new(0, 2, 1, -8),
+				BackgroundColor3 = C.outline,
+				BackgroundTransparency = 0.35,
+				ZIndex = 4,
+			}, progress)
+		end
+		UIKit.icon("battle", math.floor(m.progressH * 1.35), progress, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0, 2, 0.5, -2),
+			Rotation = -12,
+			ZIndex = 6,
+		})
+		made.progressFill = fill
 		made.progressLabel = UIKit.text({
 			Name = "Label",
 			text = "",
 			font = "title",
 			size = math.floor(m.progressH * 0.52),
-			Size = UDim2.new(0, 0, 1, 0),
-			AutomaticSize = Enum.AutomaticSize.X,
-			LayoutOrder = 2,
-			ZIndex = 3,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 5,
 		}, progress)
 		UIKit.fx.interactive(progress, progress, nil)
 		progress.Activated:Connect(function()
@@ -872,6 +902,9 @@ function Hud.new(ctx)
 	local function refreshProgress()
 		if ui then
 			ui.progressLabel.Text = WorldLock.progressText()
+			local fraction = WorldLock.progressFraction()
+			ui.progressFill.Size = UDim2.new(fraction, if fraction > 0 then -6 * fraction else 0, 1, -6)
+			ui.progressFill.Visible = fraction > 0
 		end
 	end
 
@@ -898,6 +931,34 @@ function Hud.new(ctx)
 		setReadyGlow(isReady)
 	end
 
+	--- 12.12.2026: Spielzeit-Belohnung bereit -> Knopf "Belohnung" wackelt alle 2 s und ein goldener Ring geht
+	--- immer wieder vom Knopf aus (gut sichtbar, auch ohne die Zahl im roten Punkt zu lesen).
+	-- 14.12.2026 (Wunsch des Nutzers): kein grüner Ring mehr um den Knopf (er sass als Viereck neben dem runden
+	-- Knopf). Es bleibt das Wackeln; die Zahl im roten Punkt zeigt, dass etwas bereit ist.
+	local attention: { button: GuiObject, stops: { () -> () } }? = nil
+	local function setPlaytimeAttention(button: GuiObject?, on: boolean)
+		local current = attention
+		if current ~= nil and (not on or current.button ~= button) then
+			attention = nil
+			for _, stop in current.stops do
+				pcall(stop)
+			end
+			if current.button.Parent then
+				current.button.Rotation = 0
+			end
+		end
+		if not on or button == nil or attention ~= nil or button.Parent == nil then
+			return
+		end
+		local stops: { () -> () } = {}
+		-- Wackeln: 0,6 s schütteln, dann 1,4 s Ruhe
+		table.insert(stops, UIKit.fx.animate(button, function(now)
+			local phase = now % 2
+			button.Rotation = if phase < 0.6 then math.sin(phase * math.pi * 8) * 10 * (1 - phase / 0.6) else 0
+		end))
+		attention = { button = button, stops = stops }
+	end
+
 	--- Spielzeit-Knopf: Countdown / "Abholen" als Beschriftung, Zahl im roten Punkt (PlaytimeController.summary).
 	local function refreshPlaytime()
 		if ui == nil then
@@ -922,6 +983,7 @@ function Hud.new(ctx)
 		end
 		local count = tonumber(summary.count) or 0
 		handle.setBadge("Playtime", if count > 0 then tostring(count) else nil)
+		setPlaytimeAttention(entry.handle and entry.handle.button, count > 0)
 		if caption then
 			caption.Text = if type(summary.text) == "string" and summary.text ~= "" then summary.text else "Belohnung"
 			caption.TextColor3 = if summary.state == "ready"

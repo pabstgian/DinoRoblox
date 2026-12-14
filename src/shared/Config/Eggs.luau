@@ -17,10 +17,10 @@
 	- Rebirth: Trainer-/Boss-Siege und Eier fallen zurück (jeder Durchgang neu ab Trias). Trainer werden dabei NICHT
 	  stärker. Rebirth ist in jedem Zeitalter möglich (nicht erst nach dem Eiszeit-Boss).
 
-	Ziehen (Server, DrawService): zuerst die Seltenheit (eigenes Gesamtglück × luckMultiplier des Eis, Deckel ×
-	capMultiplier wie früher bei den Packs), dann eine Art dieser Seltenheit aus dem Ei. Fehlt die gewürfelte
+	Ziehen (Server, DrawService): zuerst die Seltenheit (seit 10.12.2026 FESTE Chancen je Platz, Eggs.fixedOdds; nur
+	gekauftes Glück verschiebt sie, Packs.eggOdds), dann eine Art dieser Seltenheit aus dem Ei. Fehlt die gewürfelte
 	Seltenheit im Ei, gilt die nächste vorhandene DARUNTER, sonst die nächste DARÜBER (Fossil-Eier haben kein
-	Gewöhnlich, das Spezial-Ei liefert so mindestens Legendär). Varianten: feste Chancen, im Spezial-Ei ×
+	Gewöhnlich; das Spezial-Ei liefert seit 13.12.2026 mindestens Episch). Varianten: feste Chancen, im Spezial-Ei ×
 	variantMultipliers. Die Seltenheit einer Art steht in Data/DinoStats.luau und muss Eggs.rarityPlan entsprechen.
 
 	Freischalten (Fortschritt je Durchgang, Profil): progress[Zeitalter] = 0..4 (0 = nichts, 1..3 = Trainer 1..3
@@ -99,14 +99,72 @@ Eggs.kindsPerTier = { "Coins", "Coins", "Coins", "Coins", "Fossils", "Fossils", 
 --- Freischalt-Schritt je Platz (siehe oben).
 Eggs.unlockStepBySlot = { 0, 1, 2, 3, 2, 3, 4 }
 
---- Glück-Faktor und Deckel-Faktor je Platz (Startwerte, Simulation stimmt nach; OFFEN).
+--- VERALTET seit 10.12.2026 (feste Chancen, Eggs.fixedOdds): Glück-Faktor und Deckel-Faktor je Platz. Bleiben nur
+--- für alte Leser (PackInfo.luckMultiplier/capMultiplier); die Chancen-Formel liest sie nicht mehr.
 Eggs.luckMultiplierBySlot = { 1, 2, 4, 8, 25, 60, 100 }
 Eggs.capMultiplierBySlot = { 1, 1, 1.5, 2, 3, 4, 5 }
 
+--[[
+	FESTE CHANCEN je Platz (Entscheid des Nutzers 10.12.2026: "Es sind fixe Chancen ... Die bleiben immer gleich.").
+	Gleich in allen 4 Zeitaltern. Siege, Serie, Rebirth, Pets und Spielzeit ändern sie NICHT mehr. Einzige Ausnahme:
+	gekauftes Glück (Glück-Pässe, Glückstränke, Max-Glück, Server-Glück; Luck.compute, Packs.eggOdds). Summe je Zeile 1.
+	Fehlt eine Seltenheit im Ei, geht ihr Anteil an die nächste vorhandene darunter (sonst darüber, Packs.resolveRarity):
+	Fossil-Eier haben keine gewöhnlichen Arten, ihr Gewöhnlich-Anteil wird zu Selten.
+	Varianten (Gold, Shiny, Rainbow, Shadow, Neon, Galaxy) sind davon NICHT betroffen (Variants, unverändert).
+
+	    Platz        Gew.   Selten  Episch  Legendär  Mythisch  Secret
+	    1 Münzen     70 %   25 %    4,5 %   0,45 %    0,05 %    –
+	    2 Münzen     60 %   30 %    8,5 %   1,3 %     0,2 %     –
+	    3 Münzen     50 %   34 %    13 %    2,5 %     0,5 %     –
+	    4 Münzen     40 %   36 %    19 %    4 %       1 %       –
+	    5 Fossil     30 %   45,5 %  18 %    5 %       1,5 %     –
+	    6 Fossil     20 %   47,5 %  22 %    7,5 %     3 %       –
+	    7 Spezial    –      –       55 %    35 %      9,9 %     0,1 %
+	13.12.2026 (Wunsch des Nutzers): Fossil-Eier etwas seltener Episch/Legendär/Mythisch (vorher 5: 23/7/2 %,
+	6: 28/10/4 %, der Rest geht zu Selten). Spezial-Ei: schlechteste Seltenheit Episch statt Legendär (vorher
+	Legendär 80 %, Mythisch 19,9 %); dafür bekommt es die epischen Arten seines Zeitalters (unten bei den Pools).
+]]
+Eggs.fixedOdds = {
+	{ Common = 0.70, Rare = 0.25, Epic = 0.045, Legendary = 0.0045, Mythic = 0.0005, Secret = 0 },
+	{ Common = 0.60, Rare = 0.30, Epic = 0.085, Legendary = 0.013, Mythic = 0.002, Secret = 0 },
+	{ Common = 0.50, Rare = 0.34, Epic = 0.13, Legendary = 0.025, Mythic = 0.005, Secret = 0 },
+	{ Common = 0.40, Rare = 0.36, Epic = 0.19, Legendary = 0.04, Mythic = 0.01, Secret = 0 },
+	{ Common = 0.30, Rare = 0.455, Epic = 0.18, Legendary = 0.05, Mythic = 0.015, Secret = 0 },
+	{ Common = 0.20, Rare = 0.475, Epic = 0.22, Legendary = 0.075, Mythic = 0.03, Secret = 0 },
+	{ Common = 0, Rare = 0, Epic = 0.55, Legendary = 0.35, Mythic = 0.099, Secret = 0.001 },
+} :: { { [string]: number } }
+
+--- Feste Chancen eines Platzes (Kopie, fehlender Platz = Platz 1).
+function Eggs.oddsForSlot(slot: number): { [string]: number }
+	return table.clone(Eggs.fixedOdds[slot] or Eggs.fixedOdds[1])
+end
+
 --- Stärke-Bonus der Art nach ihrem Heim-Ei (Kampfwert-Faktor, ersetzt den Etappen-Bonus aus Worlds.stageBonus).
---- Platz 1–2 ×1, 3–4 ×1,1, Fossil-Ei 5–6 ×1,25. Secret-Arten (nur Spezial-Ei) ×1,25. Wirkt wie früher als
---- Bonus^(1/3) auf HP, Angriff und Verteidigung (Shared.Data.getStageStatFactor).
-Eggs.statBonusBySlot = { 1, 1, 1.1, 1.1, 1.25, 1.25, 1.25 }
+--- Secret-Arten (nur Spezial-Ei) haben den Spezial-Platz. Wirkt als Bonus^(1/3) auf HP, Angriff und Verteidigung
+--- (Shared.Data.getStageStatFactor).
+--- Verlauf: 09.12.2026 { 1, 1, 1.1, 1.1, 1.25, 1.25, 1.25 }; 11.12.2026 ("je krasser das Ei, nochmal viel stärker",
+--- nur in Studio geändert) { 1, 1.25, 1.6, 2, 3, 4, 5 }; 12.12.2026 ("ein 300er-Ei ist fast gleich stark wie ein
+--- 80000er-Ei, der Unterschied soll grösser sein"): Münz-Eier 1 / 1,7 / 2,9 / 5, Fossil-Eier 3,5 / 6, Spezial 8.
+--- Ein Gewöhnlicher aus dem teuersten Münz-Ei ist damit 5× so stark wie einer aus dem billigsten (Werte je ×1,7).
+Eggs.statBonusBySlot = { 1, 1.7, 2.9, 5, 3.5, 6, 8 }
+
+--[[
+	12.12.2026 (Designer-Wunsch): ZEITALTER-FAKTOR. Dinos eines späteren Zeitalters sind bei gleicher Seltenheit und
+	gleichem Level deutlich stärker, damit man die alten Pets nach und nach ersetzt. Faktor auf den Kampfwert,
+	zusätzlich zum Ei-Platz (statBonusOf = statBonusBySlot[Platz] × ageStatBonus[Zeitalter]); im Kampf wirkt er wie
+	der Ei-Bonus als Faktor^(1/3) auf HP, Angriff und Verteidigung. Gilt für Spieler-Dinos, Hybride (höchster Faktor
+	der Eltern), Trainer und Bosse (ihre Arten stammen aus dem eigenen Zeitalter) und den Stärkewert im Matchmaking.
+	Kalibrierung (docs/systeme/Trainer.md 6.5, mit dem Seltenheits-Sprung aus Shared/Data RARITY_POWER): Trainer 1
+	eines neuen Zeitalters = 3 × Boss davor (13.12.2026, mit Trainers.ageScale; die alten Pets schaffen ihn nur mit viel
+	Leveln), ab Trainer 2 geht es praktisch nur mit den neuen Pets. Schritt je Zeitalter gleichmässig ×12,5.
+]]
+--- 13.12.2026 ("Trainer und Bosse im neuen Zeitalter noch viel stärker, Scaling, Ei-Dinos auch stärker"):
+--- vorher { 1, 6, 29, 220 } (Trainer 1 ≈ 1,1 × Boss davor), dann { 1, 11, 96, 1300 }.
+--- 13.12.2026 (später, "von Zeitalter zu Zeitalter immer 2,5 × stärker"): je Zeitalter genau ×12,5. Ein Dino aus
+--- dem billigsten Ei des neuen Zeitalters (Platz 1, ×1) ist damit immer 2,5 × so stark wie aus dem besten Münz-Ei des
+--- alten (Platz 4, ×5): 12,5 / 5 = 2,5. Gleicher Platz: ×12,5 je Zeitalter. Trainer: zusätzlich Trainers.ageScale.
+--- 14.12.2026: wird unten aus den Preisen berechnet (nach Eggs.prices); vorher { 1, 12.5, 156.25, 1953.125 }.
+Eggs.ageStatBonus = {} :: { [string]: number }
 
 --- Preise je Zeitalter und Platz 1..7 (Platz 1–4 Münzen, 5–7 Fossilien). Startwerte, OFFEN.
 Eggs.prices = {
@@ -115,6 +173,59 @@ Eggs.prices = {
 	Kreide = { 50000, 150000, 400000, 1000000, 150, 400, 1500 },
 	Eiszeit = { 500000, 1500000, 4000000, 10000000, 400, 1000, 4000 },
 } :: { [string]: { number } }
+
+--[[
+	14.12.2026 (Wunsch des Nutzers: "Exponential Scaling. Ein Episch aus dem 3000er-Ei soll nicht stärker sein als ein
+	Selten aus dem 30'000er-Ei"): Ei-Bonus (Kampfwert-Faktor) der Münz-Eier wächst mit dem Preis:
+	    Bonus = (Preis / Preis von Platz 1) ^ statPriceExponent
+	0,65: 10-facher Preis = Kampfwert ×4,5 (jeder Wert ×1,65). Gemessen (Studio, 14.12.2026) braucht der stärkste
+	Episch gegen den schwächsten Selten im ganzen Spiel ×4,2 (Basiswerte ×2,2, Seltenheits-Sprung ×1,9).
+	Fossil- und Spezial-Eier behalten ihren Platz zwischen den Münz-Eiern: Bonus = Bonus(Platz 4) ^ (log alt / log 5)
+	mit den alten Werten 3,5 / 6 / 8 bei 5 für Platz 4.
+	Zeitalter-Faktor wie bisher: billigstes Ei des neuen Zeitalters = 2,5 × teuerstes Münz-Ei des alten.
+	Vorher: statBonusBySlot { 1, 1.7, 2.9, 5, 3.5, 6, 8 } in jedem Zeitalter, ageStatBonus { 1, 12.5, 156.25, 1953.125 }.
+]]
+Eggs.statPriceExponent = 0.65
+Eggs.ageStepOverBestCoinEgg = 2.5
+
+local OLD_TOP_BONUS = 5
+local FOSSIL_SHARE: { [number]: number } = {
+	[5] = math.log(3.5) / math.log(OLD_TOP_BONUS),
+	[6] = math.log(6) / math.log(OLD_TOP_BONUS),
+	[7] = math.log(8) / math.log(OLD_TOP_BONUS),
+}
+
+--- Ei-Bonus je Zeitalter und Platz 1..7 (ohne Zeitalter-Faktor).
+Eggs.slotStatBonus = {} :: { [string]: { number } }
+for age, prices in Eggs.prices do
+	local first = prices[1]
+	local bonus: { number } = {}
+	for slot = 1, 4 do
+		bonus[slot] = (prices[slot] / first) ^ Eggs.statPriceExponent
+	end
+	for slot = 5, 7 do
+		bonus[slot] = bonus[4] ^ FOSSIL_SHARE[slot]
+	end
+	Eggs.slotStatBonus[age] = bonus
+end
+
+do
+	local running = 1
+	for index, age in Eggs.ageOrder do
+		if index > 1 then
+			local previous = Eggs.slotStatBonus[Eggs.ageOrder[index - 1]]
+			running *= Eggs.ageStepOverBestCoinEgg * (if previous then previous[4] else OLD_TOP_BONUS)
+		end
+		Eggs.ageStatBonus[age] = running
+	end
+end
+
+--- Bonus eines Ei-Platzes inkl. Zeitalter-Faktor.
+local function slotBonusOf(info: any): number
+	local byAge = Eggs.slotStatBonus[info.age]
+	local slotBonus = if byAge then byAge[info.slot] else nil
+	return (slotBonus or Eggs.statBonusBySlot[info.slot] or 1) * (Eggs.ageStatBonus[info.age] or 1)
+end
 
 --- Namen der Eier (vom Nutzer freigegeben 09.12.2026, docs/Eier_Forma_Prompts.md). Platz 1..7.
 Eggs.names = {
@@ -190,6 +301,62 @@ local pools: { [string]: { { string } } } = {
 		{ "Megalodon", "Mammoth", "Sabertooth", "Titanoboa", "DireBear", "Paraceratherium", "Argentavis" },
 	},
 }
+
+--- Mindestens so viele Dinos je Ei (Designer, 09.12.2026: "pro Ei 5 oder mehr"). Fehlende kommen aus den anderen
+--- normalen Eiern des eigenen Zeitalters: zuerst aus den Nachbar-Eiern (kleinster Abstand des Platzes, damit die
+--- Stärke ähnlich bleibt), bei Gleichstand das billigere Ei zuerst. Es wird nichts entfernt, das Spezial-Ei
+--- (Platz 7) gibt nichts ab und bekommt nichts. Heim-Ei und Stärke-Bonus einer Art bleiben wie vorher: sie
+--- kommen aus `basePools` (Stand vor dem Auffüllen).
+Eggs.minPoolSize = 5
+
+local basePools: { [string]: { { string } } } = {}
+for age, tiers in pools do
+	local copy: { { string } } = {}
+	for slot, pool in tiers do
+		copy[slot] = table.clone(pool)
+	end
+	basePools[age] = copy
+end
+
+local function topUpPools(tiers: { { string } }, base: { { string } })
+	for slot, pool in tiers do
+		if Eggs.kindsPerTier[slot] ~= "Special" then
+			local have: { [string]: boolean } = {}
+			for _, id in pool do
+				have[id] = true
+			end
+			local cands: { { id: string, distance: number, slot: number, order: number } } = {}
+			for otherSlot, otherPool in base do
+				if otherSlot ~= slot and Eggs.kindsPerTier[otherSlot] ~= "Special" then
+					for order, id in otherPool do
+						if not have[id] then
+							have[id] = true
+							table.insert(cands, { id = id, distance = math.abs(otherSlot - slot), slot = otherSlot, order = order })
+						end
+					end
+				end
+			end
+			table.sort(cands, function(a, b)
+				if a.distance ~= b.distance then
+					return a.distance < b.distance
+				end
+				if a.slot ~= b.slot then
+					return a.slot < b.slot
+				end
+				return a.order < b.order
+			end)
+			local k = 1
+			while #pool < Eggs.minPoolSize and k <= #cands do
+				table.insert(pool, cands[k].id)
+				k += 1
+			end
+		end
+	end
+end
+
+for age, tiers in pools do
+	topUpPools(tiers, basePools[age])
+end
 
 --- Geplante Seltenheit je Art (Quelle für Data/DinoStats.luau; Check: tools/sim/progression.py).
 --- Seltenheit = Platz im Ei. Uncommon zieht nie mehr. Secret nur im Spezial-Ei.
@@ -273,6 +440,31 @@ local palette: { [string]: { { string } } } = {
 	},
 }
 
+--- 13.12.2026 (Wunsch des Nutzers): Das Spezial-Ei liefert mindestens Episch (vorher Legendär). Dafür bekommt es alle
+--- epischen Arten seines Zeitalters aus den normalen Eiern dazu. Heim-Ei und Stärke-Bonus dieser Arten bleiben beim
+--- normalen Ei (homeEgg unten nimmt im Spezial-Ei nur Secret-Arten).
+for age, tiers in pools do
+	for slot, kind in Eggs.kindsPerTier do
+		if kind == "Special" and tiers[slot] ~= nil then
+			local pool = tiers[slot]
+			local have: { [string]: boolean } = {}
+			for _, id in pool do
+				have[id] = true
+			end
+			for otherSlot, basePool in basePools[age] do
+				if Eggs.kindsPerTier[otherSlot] ~= "Special" then
+					for _, id in basePool do
+						if not have[id] and Eggs.rarityPlan[id] == "Epic" then
+							have[id] = true
+							table.insert(pool, id)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
 local kindNames: { [EggKind]: string } = { Coins = "Ei", Fossils = "Fossil-Ei", Special = "Spezial-Ei" }
 
 --- Alle Eier, Stufe für Stufe, Platz für Platz. Id: "<Zeitalter>_<Platz>", z. B. "Trias_1", "Eiszeit_7".
@@ -306,7 +498,8 @@ for tier, age in Eggs.ageOrder do
 		}
 		table.insert(Eggs.list, info)
 		Eggs.byId[info.id] = info
-		for _, dinoId in info.pool do
+		-- Heim-Ei aus dem Stand vor dem Auffüllen (basePools), damit aufgefüllte Arten ihr Ei behalten
+		for _, dinoId in basePools[age][slot] do
 			if not isSpecial then
 				homeEgg[dinoId] = info.id
 			elseif homeEgg[dinoId] == nil and Eggs.rarityPlan[dinoId] == "Secret" then
@@ -356,11 +549,26 @@ function Eggs.ageOf(dinoId: string): string?
 	return if info then info.age else nil
 end
 
---- Stärke-Bonus (Kampfwert-Faktor) einer Art nach ihrem Heim-Ei; 1 für Arten ohne Ei.
+--- Stärke-Bonus (Kampfwert-Faktor) einer Art nach ihrem Heim-Ei: Ei-Platz × Zeitalter (ageStatBonus,
+--- 12.12.2026); 1 für Arten ohne Ei.
 function Eggs.statBonusOf(dinoId: string): number
 	local id = homeEgg[dinoId]
 	local info = if id then Eggs.byId[id] else nil
-	return if info then Eggs.statBonusBySlot[info.slot] or 1 else 1
+	if info == nil then
+		return 1
+	end
+	return slotBonusOf(info)
+end
+
+--- 13.12.2026 (Wunsch des Nutzers: "ein Episch aus dem besseren Ei soll besser sein als aus dem schlechteren Ei"):
+--- Bonus eines Ei-Platzes (statBonusBySlot × ageStatBonus) oder nil. Shared.Data.getDinoStatFactor nimmt für
+--- gezogene Dinos (Feld egg) den grösseren Wert aus Heim-Ei und Herkunfts-Ei (ausser Gewöhnlich).
+function Eggs.eggBonusOf(eggId: string?): number?
+	local info = if type(eggId) == "string" then Eggs.byId[eggId] else nil
+	if info == nil then
+		return nil
+	end
+	return slotBonusOf(info)
 end
 
 --- true, wenn die Art in keinem Ei mehr liegt.

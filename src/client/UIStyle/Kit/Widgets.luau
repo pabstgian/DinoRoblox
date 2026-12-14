@@ -128,8 +128,9 @@ function Widgets.tabs(opts: { [string]: any }): TabsHandle
 			local on = id == selected
 			local colors = Widgets.tabColors(t.spec.color)
 			t.candy.setColor(if on then colors else { top = Theme.shade(colors.top, 0.72), bottom = Theme.shade(colors.bottom, 0.72) })
-			-- gewählter Tab ragt heraus (senkrecht nach links, waagrecht nach oben)
-			local grow = if on then 12 else 0
+			-- gewählter Tab ragt heraus (senkrecht nach links, waagrecht nach oben); opts.grow = 0: alle gleich gross
+			-- (13.12.2026, Team-Kopfleiste: Wunsch des Nutzers)
+			local grow = if on then (if opts.grow ~= nil then opts.grow else 12) else 0
 			t.candy.button.Size = if vertical
 				then UDim2.fromOffset(tabSize.X - 12 + grow, tabSize.Y)
 				else UDim2.fromOffset(tabSize.X, tabSize.Y - 8 + grow)
@@ -211,7 +212,7 @@ function Widgets.progress(opts: { [string]: any }): ProgressHandle
 		LayoutOrder = opts.layoutOrder or 0,
 		BackgroundColor3 = Theme.colors.field,
 		BackgroundTransparency = 0,
-		corner = Theme.corner.round,
+		corner = Theme.corner.button,
 		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
 	}, opts.parent)
 	local fill: Frame = Base.new("Frame", {
@@ -219,19 +220,22 @@ function Widgets.progress(opts: { [string]: any }): ProgressHandle
 		Size = UDim2.fromScale(0, 1),
 		BackgroundColor3 = Theme.colors.white,
 		BackgroundTransparency = 0,
-		corner = Theme.corner.round,
+		corner = Theme.corner.button,
 		gradient = colors,
 		ZIndex = 2,
 	}, frame)
-	Base.new("Frame", {
-		Name = "Gloss",
-		Position = UDim2.new(0, 4, 0, 3),
-		Size = UDim2.new(1, -8, 0.35, 0),
-		BackgroundColor3 = Theme.colors.white,
-		BackgroundTransparency = Theme.candy.glossTransparency,
-		corner = Theme.corner.round,
-		ZIndex = 3,
-	}, fill)
+	if Theme.studs.enabled and Theme.studs.image ~= "" then
+		Base.new("ImageLabel", {
+			Name = "Studs",
+			Size = UDim2.fromScale(1, 1),
+			Image = Theme.studs.image,
+			ImageTransparency = Theme.studs.buttonTransparency,
+			ScaleType = Enum.ScaleType.Tile,
+			TileSize = UDim2.fromOffset(Theme.studs.tile, Theme.studs.tile),
+			ZIndex = 3,
+			corner = Theme.corner.button,
+		}, fill)
+	end
 	local label: TextLabel = Base.text({
 		Name = "Text",
 		font = "number",
@@ -257,7 +261,8 @@ end
 export type CurrencyHandle = { frame: Frame, set: (value: number) -> () }
 
 --- Währung als Pille: grosses Icon links (ragt hinaus), abgekürzte Zahl. opts: parent, icon ("coins"|"currency"|
---- "luck"|...), value, size (Vector2), position, anchor, layoutOrder, color (Zahlfarbe), suffix (z. B. "x1,5").
+--- "luck"|...), value, size (Vector2), position, anchor, layoutOrder, color (Zahlfarbe), suffix (z. B. "x1,5"),
+--- fill (Theme.buttons-/families-Name oder Paar: farbiger Balken mit Noppen wie Referenz; ohne: dunkel).
 function Widgets.currency(opts: { [string]: any }): CurrencyHandle
 	local size: Vector2 = opts.size or Vector2.new(170, 40)
 	local frame: Frame = Base.new("Frame", {
@@ -268,10 +273,22 @@ function Widgets.currency(opts: { [string]: any }): CurrencyHandle
 		LayoutOrder = opts.layoutOrder or 0,
 		BackgroundColor3 = Theme.colors.white,
 		BackgroundTransparency = 0,
-		corner = Theme.corner.round,
+		corner = Theme.corner.button,
 		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
-		gradient = { top = Theme.colors.panelTop, bottom = Theme.colors.field },
+		gradient = if opts.fill then Widgets.tabColors(opts.fill) else { top = Theme.colors.panelTop, bottom = Theme.colors.field },
 	}, opts.parent)
+	if Theme.studs.enabled and Theme.studs.image ~= "" then
+		Base.new("ImageLabel", {
+			Name = "Studs",
+			Size = UDim2.fromScale(1, 1),
+			Image = Theme.studs.image,
+			ImageTransparency = if opts.fill then Theme.studs.buttonTransparency else Theme.studs.transparency,
+			ScaleType = Enum.ScaleType.Tile,
+			TileSize = UDim2.fromOffset(Theme.studs.tile, Theme.studs.tile),
+			ZIndex = 2,
+			corner = Theme.corner.button,
+		}, frame)
+	end
 	local iconSize = math.floor(size.Y * 1.15)
 	Button.icon(opts.icon or "coins", iconSize, frame, {
 		AnchorPoint = Vector2.new(0.5, 0.5),

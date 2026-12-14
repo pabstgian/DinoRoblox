@@ -19,6 +19,8 @@
 	Neu (Eier):
 	    DrawUIController.getState(): table   Gamepässe, Auto Open (autoEgg), Inventar (für den Shop)
 	    DrawUIController.setAutoOpen(on, eggId?)   Auto-Kauf dieses Eis an/aus (ohne Pass: Kauf-Fenster)
+	    DrawUIController.buyEgg(eggId, count?)     Ei direkt öffnen (Tribüne: E = 1, T = 3), 10.12.2026
+	    DrawUIController.hasTripleOpen(): boolean  Triple Open vorhanden (Server-Stand)
 
 	Remotes (System "Draw", Vertrag mit DrawService, Brief "Eier statt Packs"):
 	    Result (Karten, source "Pack"/"Auto"/"PackReward", packId = Ei-ID, packName), Notice, AutoOpenState, State,
@@ -304,6 +306,20 @@ local function buyEgg(eggId: string, count: number)
 	end
 end
 
+local function showEggLock(egg: Eggs.EggInfo)
+	if WorldLock.isAgeOpen(egg.age) then
+		local fight = WorldLock.fight(egg.age, egg.unlockStep)
+		if fight and type(fight.name) == "string" and fight.name ~= "" then
+			Hud.toast(fight.name, {
+				locked = true,
+				detail = `{egg.age} · {WorldLock.fightLabel(egg.age, egg.unlockStep, false)}`,
+			})
+			return
+		end
+	end
+	Hud.toast(WorldLock.eggLockText(egg.id, true), { locked = true })
+end
+
 --[[
 	"Nochmal öffnen" in der Show (Reveal.again): dasselbe Ei mit derselben Anzahl nochmal kaufen. Früher Gratis-Zug am
 	Portal. Kein Ei (alter Aufruf mit Portal/Zeitalter): Eier-Reiter öffnen.
@@ -317,7 +333,7 @@ function ctrl.requestDraw(key: string?, count: number?)
 	end
 	if not WorldLock.isEggUnlocked(egg.id) then
 		playSound("portalLocked")
-		Hud.toast(WorldLock.eggLockText(egg.id, true), { color = C.bad })
+		showEggLock(egg)
 		return
 	end
 	if state.autoOpen then
@@ -378,7 +394,7 @@ function ctrl.setAutoOpen(on: boolean, eggId: string?)
 		end
 		if not WorldLock.isEggUnlocked(egg.id) then
 			playSound("portalLocked")
-			Hud.toast(WorldLock.eggLockText(egg.id, true), { color = C.bad })
+			showEggLock(egg)
 			return
 		end
 		if not state.hasAutoOpen then
@@ -651,6 +667,10 @@ local function onNotice(notice: any)
 	if FULL_CODES[code] then
 		if code == "inventoryFull" then
 			state.freeSlots = 0
+			-- Die beiden Knöpfe erklären die Optionen bereits. Eigene Servertexte bleiben erhalten.
+			if message == DrawConfig.messages.inventoryFull then
+				message = "Dein Inventar ist voll!"
+			end
 		end
 		Hud.toast(message, {
 			color = C.bad,
@@ -663,7 +683,7 @@ local function onNotice(notice: any)
 	end
 	if LOCK_CODES[code] then
 		playSound("portalLocked")
-		Hud.toast(message, { color = C.bad })
+		Hud.toast(message, { locked = true })
 		return
 	end
 	if code == "noAutoPass" then
@@ -877,6 +897,28 @@ end
 --- Zustand für andere Fenster (Shop): Gamepässe, Auto Open (autoEgg, autoName), Inventar.
 function DrawUIController.getState(): any
 	return ctrl.getState()
+end
+
+--[[
+	Ei direkt öffnen (10.12.2026, Ei-Prompt der Tribüne: E = 1, T = 3). Gleiche Prüfungen wie "Nochmal öffnen"
+	(gesperrt, Auto Open, Kauf-Abstand, 3 nur mit Triple Open); der Server prüft alles noch einmal (Draw.BuyPack).
+]]
+function DrawUIController.buyEgg(eggId: string, count: number?)
+	if inBattle() then
+		if built then
+			Hud.toast("Während eines Kampfes kannst du keine Eier öffnen.")
+		end
+		return
+	end
+	if type(eggId) ~= "string" or Eggs.get(eggId) == nil or not ensureBuilt() then
+		return
+	end
+	ctrl.requestDraw(eggId, count or 1)
+end
+
+--- Hat der Spieler Triple Open (Gamepass oder Zeit-Boost)? Stand vom Server (Draw-Zustand).
+function DrawUIController.hasTripleOpen(): boolean
+	return state.hasTripleOpen == true
 end
 
 --- Auto Open (Auto-Kauf) eines Eis an/aus (Shop). Ohne Pass öffnet sich das Kauf-Fenster.

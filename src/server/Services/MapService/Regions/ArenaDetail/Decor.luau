@@ -30,7 +30,7 @@ function Decor.point(K: Util.Kit, rng: Util.Rng, margin: number, clear: number, 
 		local px = Util.range(rng, inner.xMin, inner.xMax)
 		local pz = Util.range(rng, inner.zMin, inner.zMax)
 		local dx, dz = px - c.x, pz - c.z
-		if Util.inside(K, px, pz, margin) and math.sqrt(dx * dx + dz * dz) >= clear and Util.clearOfMarks(K, px, pz, pad) then
+		if Util.inside(K, px, pz, margin) and math.sqrt(dx * dx + dz * dz) >= clear and Util.clearOfMarks(K, px, pz, pad) and not Util.inViewLane(K, px, pz) then
 			return px, pz
 		end
 	end

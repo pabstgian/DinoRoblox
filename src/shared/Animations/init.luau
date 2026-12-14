@@ -34,6 +34,8 @@ local Profiles = require(script:WaitForChild("Profiles") :: ModuleScript)
 local Rig = require(script:WaitForChild("Rig") :: ModuleScript)
 local Locomotion = require(script:WaitForChild("Locomotion") :: ModuleScript)
 local Actions = require(script:WaitForChild("Actions") :: ModuleScript)
+-- Angriffs-Labor 14.12.2026: gemeinsame Uhr (Zeitlupe/Pause im Labor, im Spiel immer Tempo 1)
+local Clock = require(script:WaitForChild("Clock") :: ModuleScript)
 
 type State = Rig.State
 
@@ -112,6 +114,8 @@ local rigCount = 0
 local noJoints: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local connection: RBXScriptConnection? = nil
 local removeList: { Model } = {}
+-- Hit-Stop: Modell steht bis zu dieser Uhrzeit still (Clock.now())
+local holds: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 local warned: { [string]: boolean } = {}
 local function warnOnce(key: string, text: string)
@@ -274,9 +278,9 @@ local function updateLod(s: State, now: number)
 	end
 end
 
-local function onStep(rawDt: number)
-	local dt = math.min(rawDt, Config.maxDelta)
+local function stepAll(dt: number)
 	local now = os.clock()
+	local clockNow = Clock.now()
 	for model, s in rigs do
 		if model.Parent == nil then
 			-- im Pool / noch nicht eingehängt: nicht rechnen
@@ -287,6 +291,14 @@ local function onStep(rawDt: number)
 			continue
 		end
 		s.orphan = 0
+		local holdUntil = holds[model]
+		if holdUntil ~= nil then
+			if clockNow < holdUntil then
+				-- Hit-Stop: Pose steht kurz still
+				continue
+			end
+			holds[model] = nil
+		end
 		if now >= s.nextLod then
 			updateLod(s, now)
 		end
@@ -314,6 +326,18 @@ local function onStep(rawDt: number)
 		table.clear(removeList)
 	end
 end
+
+local function onStep(rawDt: number)
+	-- Uhr: Tempo (Labor-Zeitlupe), bei Pause steht alles (Bild für Bild über Clock.advance)
+	local dt = Clock.scaleDt(math.min(rawDt, Config.maxDelta))
+	if dt <= 0 then
+		return
+	end
+	stepAll(dt)
+end
+Clock.onManual(function(dt: number)
+	stepAll(math.min(dt, Config.maxDelta))
+end)
 
 local function ensureDriver()
 	if connection then
@@ -682,6 +706,53 @@ function Animations.describe(model: Model): { [string]: any }?
 		tracks = names,
 	}
 end
+
+--[[
+	Prüfung ohne Warten (Angriffs-Labor in Studio, Angriffsanimationen 11.12.2026): spielt `name` auf `model` und
+	rechnet die Spur sofort in festen Schritten (dt, Standard 1/30 s) bis zum Ende durch. Rückgabe
+	{ ok, err?, length, impact, markers = { { name, t } } } (t = echte Sekunden ab Start). Danach Ruhepose.
+]]
+function Animations.simulate(model: Model, name: string, opts: PlayOptions?, dt: number?): { [string]: any }
+	local tr = Animations.play(model, name, opts)
+	local s = rigs[model]
+	if tr == nil or s == nil then
+		return { ok = false, err = "keine Spur (Modell ohne Gelenke?)", markers = {} }
+	end
+	local step = math.clamp(dt or 1 / 30, 1 / 240, 0.1)
+	local out: { [string]: any } = { ok = true, length = tr.duration, impact = tr.impactTime, markers = {} }
+	local seen: { [any]: boolean } = {}
+	local t = 0
+	while t < 30 and not tr.ended do
+		local ok, err = pcall(evaluate, s, step)
+		t += step
+		if not ok then
+			out.ok = false
+			out.err = tostring(err)
+			break
+		end
+		for _, m in tr.markers do
+			if m.fired and not seen[m] then
+				seen[m] = true
+				table.insert(out.markers, { name = m.name, t = t })
+			end
+		end
+	end
+	Animations.stop(model, nil)
+	return out
+end
+
+--[[
+	Angriffs-Labor 14.12.2026: Hit-Stop. Das Modell bleibt `seconds` Uhr-Sekunden in seiner Pose stehen (Marker und
+	Spuren laufen danach weiter, nichts geht verloren).
+]]
+function Animations.hold(model: Model, seconds: number)
+	if typeof(model) == "Instance" and seconds > 0 then
+		holds[model] = math.max(holds[model] or 0, Clock.now() + seconds)
+	end
+end
+
+--- Gemeinsame Uhr (Clock.luau): Effekte, Timing und Labor rechnen damit.
+Animations.Clock = Clock
 
 --- Anzahl gerade angemeldeter Modelle (Debug).
 function Animations.getActiveCount(): number

@@ -139,7 +139,9 @@ function RarityShow.title(ctx: any)
 	end
 	ctx.titleShown = true
 	local isSecret = ctx.card.rarity == "Secret"
-	Fx.bigText(ctx.titleLayer, text, color(ctx), 0.09, if isSecret then Gui.rainbowSequence() else nil)
+	if not ctx.view.dinoOnly then
+		Fx.bigText(ctx.titleLayer, text, color(ctx), 0.09, if isSecret then Gui.rainbowSequence() else nil)
+	end
 	confetti(ctx)
 end
 

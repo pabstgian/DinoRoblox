@@ -204,10 +204,8 @@ function Flow.search(ctx: any): any
 			stopAnim = nil
 		end
 		overlay.Visible = false
-		if panel.isOpen() then
-			-- onClose nicht auslösen (Abbrechen nur über den Knopf): Tafel direkt verstecken
-			panel.holder.Visible = false
-		end
+		-- onClose nicht auslösen (Abbrechen nur über den Knopf): Tafel sofort verstecken, Blur freigeben
+		panel.hide()
 	end
 	function handle.isVisible(): boolean
 		return visible
@@ -239,6 +237,9 @@ end
 
 --- Noppen im Hintergrund wie die Kit-Tafeln (leicht, damit die Fläche nicht leer wirkt).
 local function studs(stage: Frame)
+	if not Theme.studs.enabled then
+		return
+	end
 	local vp = Kit.getViewport()
 	local tile = 46
 	local box: Frame = Kit.new("Frame", { Name = "Studs", Size = UDim2.fromScale(1, 1), ZIndex = 17 }, stage)

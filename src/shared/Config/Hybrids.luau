@@ -1,6 +1,7 @@
 --!strict
 --[[
-	Hybrids.luau – die 50 Hybride des DNA-Labors (Auswahl der 50 auffälligsten aus den 100 des Prompts).
+	Hybrids.luau – die 100 Hybride des DNA-Labors: 1-50 die auffälligsten aus den 100 des Prompts,
+	51-100 neu seit 14.12.2026 (Eltern nur aus Dinos, die in 1-50 nie Elternteil sind).
 
 	Keine Stats (die schreibt Agent 2 nach src/shared/Data/HybridStats.luau).
 
@@ -80,6 +81,58 @@ local list: { HybridDef } = {
 	{ id = "Microspinus", displayName = "Microspinus", parents = { "Microraptor", "Spinosaurus" }, strength = "fliegender Spino" }, -- 48
 	{ id = "Quetzamosa", displayName = "Quetzamosa", parents = { "Quetzalcoatlus", "Mosasaurus" }, strength = "Bonus in Luft und Wasser" }, -- 49
 	{ id = "Brachirex", displayName = "Brachirex", parents = { "Brachiosaurus", "TyrannosaurusRex" }, strength = "riesige HP und starker Biss" }, -- 50
+	-- 51-100: neu 14.12.2026 (Auftrag des Nutzers: 50 weitere Hybride im selben Stil, nur aus Dinos, die vorher
+	-- nie Elternteil waren; Namen und Stärken von 51-60 aus docs/KI-Prompt_Dino-Spiel.md).
+	{ id = "Megalosuchus", displayName = "Megalosuchus", parents = { "Megalosaurus", "Suchomimus" }, strength = "robuster Allrounder" }, -- 51
+	{ id = "Daspletogorgo", displayName = "Daspletogorgo", parents = { "Daspletosaurus", "Gorgosaurus" }, strength = "Chance auf Doppelbiss" }, -- 52
+	{ id = "Sinolophus", displayName = "Sinolophus", parents = { "Sinraptor", "Monolophosaurus" }, strength = "senkt das gegnerische Tempo" }, -- 53
+	{ id = "Albertoraptor", displayName = "Albertoraptor", parents = { "Albertosaurus", "Utahraptor" }, strength = "Bonus für jeden Fleischfresser im Team" }, -- 54
+	{ id = "Coryparasaur", displayName = "Coryparasaur", parents = { "Corythosaurus", "Parasaurolophus" }, strength = "Team-Angriff und -Verteidigung" }, -- 55
+	{ id = "Supercamarus", displayName = "Supercamarus", parents = { "Supersaurus", "Camarasaurus" }, strength = "regeneriert HP im Kampf" }, -- 56
+	{ id = "Maiamontus", displayName = "Maiamontus", parents = { "Maiasaura", "Edmontosaurus" }, strength = "heilt das Team bei einem K.O." }, -- 57
+	{ id = "Huayangokentrus", displayName = "Huayangokentrus", parents = { "Huayangosaurus", "Kentrosaurus" }, strength = "Rückschaden" }, -- 58
+	{ id = "Mussanorus", displayName = "Mussanorus", parents = { "Mussaurus", "Melanorosaurus" }, strength = "HP steigt alle 10 Sekunden" }, -- 59
+	{ id = "Rhamphoraptor", displayName = "Rhamphoraptor", parents = { "Rhamphorhynchus", "Utahraptor" }, strength = "hohe Ausweichchance" }, -- 60
+	{ id = "Basilodon", displayName = "Basilodon", parents = { "Basilosaurus", "Megalodon" }, strength = "Meeres-Titan, heilt sich in Wasser-Arenen" }, -- 61
+	{ id = "Brontomammoth", displayName = "Brontomammoth", parents = { "Brontosaurus", "Mammoth" }, strength = "Stosszahn-Riese mit riesigen HP" }, -- 62
+	{ id = "Carcharosaber", displayName = "Carcharosaber", parents = { "Carcharodontosaurus", "Sabertooth" }, strength = "Säbelbiss, mehr Schaden bei normalen Angriffen" }, -- 63
+	{ id = "Allowolf", displayName = "Allowolf", parents = { "Allosaurus", "Direwolf" }, strength = "Rudeljäger, greift immer zuerst an" }, -- 64
+	{ id = "Elasmoboa", displayName = "Elasmoboa", parents = { "Elasmosaurus", "Titanoboa" }, strength = "Würgegriff aus dem Wasser, verlangsamt" }, -- 65
+	{ id = "Beelzelania", displayName = "Beelzelania", parents = { "Beelzebufo", "Megalania" }, strength = "Giftbiss, Blutung über Zeit" }, -- 66
+	{ id = "Dimorphavis", displayName = "Dimorphavis", parents = { "Dimorphodon", "Argentavis" }, strength = "Sturzflug, erster Treffer doppelt" }, -- 67
+	{ id = "Nothoruku", displayName = "Nothoruku", parents = { "Nothosaurus", "Kairuku" }, strength = "schnellster Schwimmer, Bonus in Wasser-Arenen" }, -- 68
+	{ id = "Psittadodo", displayName = "Psittadodo", parents = { "Psittacosaurus", "Dodo" }, strength = "zäher Schnabel, Krits gegen ihn schwächer" }, -- 69
+	{ id = "Eocoptodon", displayName = "Eocoptodon", parents = { "Eoraptor", "Procoptodon" }, strength = "Sprungtritte, sehr schnell" }, -- 70
+	{ id = "Stygipithecus", displayName = "Stygipithecus", parents = { "Stygimoloch", "Gigantopithecus" }, strength = "Brustklopfen und Kopfstoss betäuben" }, -- 71
+	{ id = "Apatotherium", displayName = "Apatotherium", parents = { "Apatosaurus", "Megatherium" }, strength = "Riesenkrallen und Langhals, viel HP" }, -- 72
+	{ id = "Ouranotherium", displayName = "Ouranotherium", parents = { "Ouranosaurus", "Chalicotherium" }, strength = "Rückensegel und Hakenklauen, mehr Tempo" }, -- 73
+	{ id = "Woollyrhinosaurus", displayName = "Woollyrhinosaurus", parents = { "WoollyRhino", "Pachyrhinosaurus" }, strength = "kältefest, Hornstoss betäubt" }, -- 74
+	{ id = "Kosmoceros", displayName = "Kosmoceros", parents = { "Kosmoceratops", "Megaloceros" }, strength = "Prunkkragen mit Geweih, Spezial lädt schneller" }, -- 75
+	{ id = "Mapusarchus", displayName = "Mapusarchus", parents = { "Mapusaurus", "Andrewsarchus" }, strength = "Riesenkiefer, Biss senkt Verteidigung" }, -- 76
+	{ id = "Thylacophysis", displayName = "Thylacophysis", parents = { "Thylacoleo", "Coelophysis" }, strength = "schnelle Mehrfachtreffer mit Krallen" }, -- 77
+	{ id = "Pachyrhinodon", displayName = "Pachyrhinodon", parents = { "Pachyrhinosaurus", "Daeodon" }, strength = "stärker, wenn er angegriffen wird" }, -- 78
+	{ id = "Acrobear", displayName = "Acrobear", parents = { "Acrocanthosaurus", "DireBear" }, strength = "Bärenkraft, wird bei wenig HP stärker" }, -- 79
+	{ id = "Euoplocurus", displayName = "Euoplocurus", parents = { "Euoplocephalus", "Doedicurus" }, strength = "Keulenschwanz, sehr hohe Verteidigung" }, -- 80
+	{ id = "Nodocastor", displayName = "Nodocastor", parents = { "Nodosaurus", "Castoroides" }, strength = "Biber-Panzer, Blocken wirkt stärker" }, -- 81
+	{ id = "Torospinus", displayName = "Torospinus", parents = { "Torosaurus", "Gigantspinosaurus" }, strength = "Riesenkragen und Schulterstacheln, Rückschaden" }, -- 82
+	{ id = "Scelidostern", displayName = "Scelidostern", parents = { "Scelidosaurus", "Liliensternus" }, strength = "Schuppenpanzer, Verteidigung steigt im Kampf" }, -- 83
+	{ id = "Ceratolophus", displayName = "Ceratolophus", parents = { "Ceratosaurus", "Cryolophosaurus" }, strength = "Hornkamm, ignoriert einen Teil der Verteidigung" }, -- 84
+	{ id = "Yanglong", displayName = "Yanglong", parents = { "Yangchuanosaurus", "Guanlong" }, strength = "Kombo-Muster leichter zu treffen" }, -- 85
+	{ id = "Majungabufo", displayName = "Majungabufo", parents = { "Majungasaurus", "Beelzebufo" }, strength = "Giftschleim senkt gegnerischen Angriff" }, -- 86
+	{ id = "Argentitherium", displayName = "Argentitherium", parents = { "Argentinosaurus", "Paraceratherium" }, strength = "riesige HP, sehr langsam" }, -- 87
+	{ id = "Baroboa", displayName = "Baroboa", parents = { "Barosaurus", "Titanoboa" }, strength = "Würgehals stiehlt Spezial-Energie" }, -- 88
+	{ id = "Torvoleo", displayName = "Torvoleo", parents = { "Torvosaurus", "Thylacoleo" }, strength = "Pranke betäubt manchmal" }, -- 89
+	{ id = "Tarboceros", displayName = "Tarboceros", parents = { "Tarbosaurus", "Megaloceros" }, strength = "Geweih-Tyrann, erster Treffer doppelt" }, -- 90
+	{ id = "Herreralania", displayName = "Herreralania", parents = { "Herrerasaurus", "Megalania" }, strength = "stark gegen Trias-Dinos" }, -- 91
+	{ id = "Eudistaurus", displayName = "Eudistaurus", parents = { "Eudimorphodon", "Staurikosaurus" }, strength = "schnell, höhere Krit-Chance" }, -- 92
+	{ id = "Saberdon", displayName = "Saberdon", parents = { "Sabertooth", "Megalodon" }, strength = "Zähne von Hai und Säbelkatze, Bisse bluten" }, -- 93
+	{ id = "Allokentrus", displayName = "Allokentrus", parents = { "Allosaurus", "Kentrosaurus" }, strength = "Schulterstacheln, Rückschaden bei Bissen" }, -- 94
+	{ id = "Procopithecus", displayName = "Procopithecus", parents = { "Procoptodon", "Gigantopithecus" }, strength = "Box-Kombo, oft zwei Treffer pro Angriff" }, -- 95
+	{ id = "Doeditherium", displayName = "Doeditherium", parents = { "Doedicurus", "Megatherium" }, strength = "Panzer-Faultier, Verteidigung steigt bei Treffern" }, -- 96
+	{ id = "Elasmorhynchus", displayName = "Elasmorhynchus", parents = { "Elasmosaurus", "Rhamphorhynchus" }, strength = "Fernangriff aus der Luft" }, -- 97
+	{ id = "Edmontogorgo", displayName = "Edmontogorgo", parents = { "Edmontosaurus", "Gorgosaurus" }, strength = "zäher Jäger, Effekte wirken schwächer" }, -- 98
+	{ id = "Coelosternus", displayName = "Coelosternus", parents = { "Coelophysis", "Liliensternus" }, strength = "extrem schnell, wenig HP" }, -- 99
+	{ id = "Dodoraptor", displayName = "Dodoraptor", parents = { "Dodo", "Eoraptor" }, strength = "flinker Picker, weicht oft aus" }, -- 100
 }
 
 local byId: { [string]: HybridDef } = {}

@@ -14,7 +14,7 @@
 	                          Standard: Config/Sounds.defaultVolume (Gesamt 1.0, Musik 0.5, Effekte 0.9).
 	  Menü-Grösse             Kit.Settings.targetHeight* (Zielhöhe = Standard / Faktor) + Kit.refreshLayout()
 	  3D-Vorschau in Karten   Kit.Settings.use3D (gilt für neu gebaute Karten; Liste neu öffnen)
-	  Tooltips                Kit.Settings.tooltips
+	  (Tooltips: 12.12.2026 entfernt, Kit.Settings.tooltips = false)
 	  Benachrichtigungen      State-Einstellung "notifications" (Meldungen der Menüs; Kampf und Ziehen haben eigene)
 	  Pets anzeigen           CompanionController.setEnabled / setShowOthers (falls der Controller da ist)
 	  Siegesanimation         Battle.SetVictoryAnimation (Server speichert pro Spieler)
@@ -41,9 +41,9 @@ local SETTINGS = {
 
 --- Lautstärke-Regler in dieser Reihenfolge (kind wie SoundController.setVolume / Config/Sounds.settingsKeys).
 local VOLUME_ROWS = {
-	{ kind = "master", label = "🔊 Gesamt" },
-	{ kind = "music", label = "🎵 Musik" },
-	{ kind = "sfx", label = "💥 Effekte" },
+	{ kind = "master", label = "Gesamt" },
+	{ kind = "music", label = "Musik" },
+	{ kind = "sfx", label = "Effekte" },
 }
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -61,7 +61,8 @@ end
 
 return function(ctx)
 	local Kit = ctx.Kit
-	local Theme = ctx.Theme
+	local UI = require(script.Parent.Parent.Parent.Parent.UIStyle.Kit)
+	local C = UI.Theme.colors
 	local State = ctx.State
 	local Remotes = ctx.Remotes
 	local Util = ctx.Util
@@ -71,11 +72,12 @@ return function(ctx)
 	local basePc = Kit.Settings.targetHeightPc
 	local baseTouch = Kit.Settings.targetHeightTouch
 
-	local win = Kit.window({
+	local win = UI.panel({
 		title = "Einstellungen",
 		icon = "settings",
 		name = "Settings",
-		width = 640,
+		family = "social",
+		size = Vector2.new(660, 510),
 	})
 	local handle = {}
 
@@ -124,6 +126,7 @@ return function(ctx)
 		Kit.Settings.targetHeightPc = basePc / scale
 		Kit.Settings.targetHeightTouch = baseTouch / scale
 		Kit.refreshLayout()
+		require(script.Parent.Parent.Parent.Parent.UIStyle.Kit.Base).setMenuScale(scale)
 	end
 
 	local function applyCompanions()
@@ -211,51 +214,106 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	-- Aufbau
 	---------------------------------------------------------------------------
-	local list = Kit.scrollList({
-		parent = win.content,
-		size = UDim2.fromScale(1, 1),
-		gap = 8,
-		pad = { r = 8, b = 8 },
-	})
+	local pages, tabs = {}, {}
+	local function selectPage(index)
+		for i, page in pages do
+			page.Visible = i == index
+			tabs[i].setColor(if page.Visible then "amber" else "inactive")
+		end
+	end
+
+	local function section(title)
+		local index = #pages + 1
+		local tab = UI.button({
+			name = title, parent = win.body, text = title, textSize = 19,
+			size = Vector2.new(132, 46), position = UDim2.new((index - 1) / 4, 5, 0, 5),
+			color = "inactive", onClick = function() selectPage(index) end,
+		})
+		tab.button.Size = UDim2.new(0.25, -10, 0, 46)
+		tabs[index] = tab
+		local page = UI.new("ScrollingFrame", {
+			Name = title .. "Page", Position = UDim2.fromOffset(0, 62),
+			Size = UDim2.new(1, 0, 1, -62), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollBarThickness = 5, Visible = false,
+			pad = { l = 6, r = 10, t = 5, b = 10 }, list = { dir = "V", gap = 10 },
+		}, win.body)
+		pages[index] = page
+		return page
+	end
+
 	local order = 0
 	local function nextOrder()
 		order += 1
 		return order
 	end
 
-	Kit.label({
-		parent = list,
-		text = "Gilt für diese Sitzung. Beim nächsten Start gelten wieder die Standardwerte.",
-		textSize = Theme.textSize.small + 1,
-		color = Theme.colors.textDim,
-		layoutOrder = nextOrder(),
-	})
+	local function caption(parent, text)
+		return UI.text({
+			text = text, size = 16, color = C.textDim, LayoutOrder = nextOrder(),
+			Size = UDim2.new(1, 0, 0, 24), textStroke = 1.5,
+		}, parent)
+	end
 
-	--- UI-Stil-Runde 08.12.2026: Abschnitt = Überschrift mit Symbol + Panel mit Rand (Regler und Schalter darin).
-	local function section(icon: string, title: string): Frame
-		Kit.header(list, `{icon} {title}`, nextOrder())
-		return Kit.new("Frame", {
-			Name = "Section",
-			Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = nextOrder(),
-			-- dunkler als die Zeilen (Kit.toggle/Kit.slider sind selbst Panels in Theme.colors.panel)
-			BackgroundColor3 = Theme.colors.panelDark,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.m,
-			stroke = { color = Theme.colors.stroke },
-			pad = 10,
-			list = { dir = "V", gap = 8 },
-		}, list)
+	local function slider(opts)
+		local handle = Kit.slider(opts)
+		local row = handle.frame
+		row.Size = UDim2.new(1, 0, 0, 84)
+		row.BackgroundColor3 = C.panelTop
+		local bar = row.Bar
+		bar.BackgroundColor3 = C.field
+		bar.Position = UDim2.new(0.5, 0, 1, -16)
+		bar.Size = UDim2.new(1, -46, 0, 18)
+		for _, child in row:GetChildren() do
+			if child:IsA("TextLabel") then
+				local right = child.TextXAlignment == Enum.TextXAlignment.Right
+				child.Position = UDim2.new(if right then 1 else 0, if right then -17 else 17, 0, 11)
+				child.TextSize = 21
+				child.TextColor3 = if right then C.coins else C.text
+			end
+		end
+		return handle
+	end
+
+	local function switch(opts)
+		local row = UI.new("Frame", {
+			Name = "Option", Size = UDim2.new(1, 0, 0, 82), LayoutOrder = opts.layoutOrder,
+			BackgroundColor3 = C.panelTop, corner = 10, stroke = { color = C.fieldStroke, thickness = 2 },
+		}, opts.parent)
+		local function line(text, y, height, size, color)
+			local label = UI.text({
+				text = text, align = "Left", color = color, TextScaled = true, TextWrapped = true,
+				Size = UDim2.new(1, -134, 0, height), Position = UDim2.fromOffset(14, y),
+				textStroke = 1.6,
+			}, row)
+			UI.new("UITextSizeConstraint", { MaxTextSize = size }, label)
+		end
+		line(opts.label, 8, 26, 21, C.text)
+		line(opts.description, 34, 39, 16, C.textDim)
+		local enabled, button
+		local function set(value)
+			enabled = value
+			button.setText(if value then "An" else "Aus")
+			button.setColor(if value then "confirm" else "deny")
+		end
+		button = UI.button({
+			name = "Toggle", parent = row, text = "An", size = Vector2.new(86, 44),
+			position = UDim2.new(1, -14, 0.5, 0), anchor = Vector2.new(1, 0.5),
+			onClick = function()
+				set(not enabled)
+				opts.onChanged(enabled)
+			end,
+		})
+		set(opts.value)
+		return { set = set }
 	end
 
 	-- Fehler-Runde C: Lautstärke. Wirkt live über den SoundController (State.on("settings")).
 	-- STUDIO-TEST: Regler ziehen, während Musik läuft (Musik leiser/lauter ohne Verzögerung); Effekte 0 = stumm,
 	-- auch die Zieh-UI-Sounds (SoundService.DrawUISounds hängen an der Effekt-Gruppe).
-	local soundSection = section(Theme.emoji("sound"), "Ton")
+	local soundSection = section("Ton")
 	for _, row in VOLUME_ROWS do
 		local kind = row.kind
-		volumeSliders[kind] = Kit.slider({
+		volumeSliders[kind] = slider({
 			parent = soundSection,
 			label = row.label,
 			min = 0,
@@ -272,10 +330,12 @@ return function(ctx)
 		})
 	end
 
-	local displaySection = section("🖥️", "Anzeige")
-	Kit.slider({
+	caption(soundSection, "Die Lautstärke gilt für diese Sitzung.")
+
+	local displaySection = section("Anzeige")
+	slider({
 		parent = displaySection,
-		label = "🔍 Menü-Grösse",
+		label = "Menü-Grösse",
 		min = SETTINGS.scaleMin,
 		max = SETTINGS.scaleMax,
 		step = SETTINGS.scaleStep,
@@ -295,47 +355,36 @@ return function(ctx)
 			end)
 		end,
 	})
-	Kit.toggle({
+	switch({
 		parent = displaySection,
-		label = "🦖 3D-Vorschau in Karten",
-		description = "Aus: Karten ohne 3D, schneller auf schwachen Handys. Gilt für neu geöffnete Listen.",
+		label = "3D-Vorschau in Karten",
+		description = "Zeigt bewegliche Dinos beim nächsten Öffnen der Karten.",
 		value = State.getSetting("preview3D") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
 			State.setSetting("preview3D", value)
 			Kit.Settings.use3D = value
-		end,
-	})
-	Kit.toggle({
-		parent = displaySection,
-		label = "💬 Tooltips",
-		description = "Kurze Erklärung bei Maus darauf oder langem Drücken.",
-		value = State.getSetting("tooltips") ~= false,
-		layoutOrder = nextOrder(),
-		onChanged = function(value)
-			State.setSetting("tooltips", value)
-			Kit.Settings.tooltips = value
-			if not value then
-				Kit.hideTooltip()
-			end
+			UI.Settings.use3D = value
 		end,
 	})
 
-	local notifySection = section("🔔", "Meldungen und Pets")
-	Kit.toggle({
+	caption(displaySection, "Die Grösse passt sich dem Bildschirm an.")
+
+	local notifySection = section("Spiel")
+	switch({
 		parent = notifySection,
-		label = "🔔 Benachrichtigungen",
-		description = "Level-Aufstieg, Lexikon-Eintrag, Handelsanfrage ...",
+		label = "Benachrichtigungen",
+		description = "Zeigt neue Level, Lexikon-Einträge und Handelsanfragen.",
 		value = State.getSetting("notifications") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
 			State.setSetting("notifications", value)
 		end,
 	})
-	Kit.toggle({
+	switch({
 		parent = notifySection,
-		label = "🦕 Pets anzeigen",
-		description = "Aus: keine Pet-Dinos in der Welt (auch nicht deine eigenen).",
+		label = "Pets anzeigen",
+		description = "Blendet alle Begleiter in der Welt ein.",
 		value = State.getSetting("showOwnCompanions") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -343,10 +392,10 @@ return function(ctx)
 			applyCompanions()
 		end,
 	})
-	Kit.toggle({
+	switch({
 		parent = notifySection,
-		label = "👥 Pets anderer Spieler",
-		description = "Aus: nur deine eigenen. Spart Leistung in vollen Servern.",
+		label = "Pets anderer Spieler",
+		description = "Schalte fremde Begleiter auf vollen Servern aus.",
 		value = State.getSetting("showOtherCompanions") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -355,59 +404,48 @@ return function(ctx)
 		end,
 	})
 
-	local battleSection = section(Theme.emoji("battle"), "Kampf")
-	Kit.label({
-		parent = battleSection,
-		text = `{Theme.emoji("trophy")} Siegesanimation (wenn du gewinnst)`,
-		textSize = Theme.textSize.small + 1,
-		color = Theme.colors.textDim,
-		layoutOrder = nextOrder(),
-	})
-	local victoryRow = Kit.new("Frame", {
-		Name = "VictoryRow",
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		LayoutOrder = nextOrder(),
-		list = { dir = "H", gap = 6, wrap = true },
+	local battleSection = section("Kampf")
+	UI.text({
+		text = "Siegesanimation", size = 22, align = "Left",
+		Size = UDim2.new(1, 0, 0, 27), LayoutOrder = nextOrder(),
 	}, battleSection)
+	local shortNames = {
+		RoarShockwave = "Brüllen", StompDust = "Stampfen", BoneFireworks = "Feuerwerk",
+		Meteor = "Meteor", CrownDrop = "Krone", VictoryDance = "Siegestanz",
+	}
 	local current = State.getSetting("victoryAnimation")
+	local row
 	for index, def in BattleConfig.victoryAnimations do
-		local chip = Kit.chip({
-			parent = victoryRow,
-			text = def.displayName,
-			color = Theme.colors.accent,
-			selected = current == def.id,
-			layoutOrder = index,
-			onToggle = function()
-				chooseVictory(def.id)
-			end,
+		local col = (index - 1) % 3
+		if col == 0 then
+			row = UI.new("Frame", {
+				Name = "VictoryRow", Size = UDim2.new(1, 0, 0, 45), LayoutOrder = nextOrder(),
+			}, battleSection)
+		end
+		local chip = UI.button({
+			name = def.id, parent = row, text = shortNames[def.id] or def.displayName,
+			color = if current == def.id then "confirm" else "inactive",
+			position = UDim2.new(col / 3, 5, 0, 0), size = Vector2.new(140, 45),
+			textSize = 18, onClick = function() chooseVictory(def.id) end,
 		})
-		victoryChips[def.id] = chip
+		chip.button.Size = UDim2.new(1 / 3, -10, 1, 0)
+		victoryChips[def.id] = { set = function(selected)
+			chip.setColor(if selected then "confirm" else "inactive")
+		end }
 	end
-	victoryInfo = Kit.label({
+	victoryInfo = caption(battleSection, "")
+	invitesToggle = switch({
 		parent = battleSection,
-		text = "",
-		textSize = Theme.textSize.small,
-		color = Theme.colors.textDim,
-		layoutOrder = nextOrder(),
-	})
-	invitesToggle = Kit.toggle({
-		parent = battleSection,
-		label = "📨 Kampf-Einladungen annehmen",
-		description = "Aus: Niemand kann dich zum Freundeskampf herausfordern. Wird gespeichert.",
+		label = "Kampf-Einladungen annehmen",
+		description = "Erlaubt Herausforderungen von Freunden. Wird gespeichert.",
 		value = true,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
 			setInvites(value)
 		end,
 	})
-	Kit.label({
-		parent = battleSection,
-		text = `{Theme.emoji("trade")} Handelsanfragen schaltest du im Handelsfenster aus.`,
-		textSize = Theme.textSize.small + 1,
-		color = Theme.colors.textDim,
-		layoutOrder = nextOrder(),
-	})
+	caption(battleSection, "Handelsanfragen verwaltest du im Handel.")
+	selectPage(1)
 
 	handle.open = function()
 		win.open()

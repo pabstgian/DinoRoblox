@@ -3,9 +3,9 @@
 	LexiconService – Dino-Lexikon (Sammelbuch), Server-Seite.
 
 	Was der Dienst tut:
-	- Er liefert dem Client die Sammlung: einen festen Katalog (174 Einträge: 124 Dinos × 7 Varianten
-	  + 50 Hybride × 1 Platz, nur Variante None = 918 Plätze; Hybride haben nie eine Variante) und je Spieler eine kompakte Fund-Karte (1 Byte pro Eintrag, ein Bit pro Variante) samt Fortschritt in %.
-	  Eier statt Packs (09.12.2026): Gezählt werden die Arten mit Ei und die 50 Hybride. Seit dem Nachtrag
+	- Er liefert dem Client die Sammlung: einen festen Katalog (224 Einträge: 124 Dinos × 7 Varianten
+	  + 100 Hybride × 1 Platz, nur Variante None = 968 Plätze, Stand 14.12.2026; Hybride haben nie eine Variante) und je Spieler eine kompakte Fund-Karte (1 Byte pro Eintrag, ein Bit pro Variante) samt Fortschritt in %.
+	  Eier statt Packs (09.12.2026): Gezählt werden die Arten mit Ei und die Hybride (50, seit 14.12.2026 100). Seit dem Nachtrag
 	  09.12.2026 liegen alle 124 Arten in einem Ei (174 Einträge, 918 Plätze). Arten ohne Ei (Config/Eggs.luau
 	  retiredDinos, zurzeit keine) stünden am Ende des Katalogs (`retired = true`) und zählten nur, wenn der
 	  Spieler sie gefunden hat (Details: Catalog.luau, docs/systeme/Lexicon.md).

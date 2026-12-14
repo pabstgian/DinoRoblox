@@ -65,7 +65,9 @@ local function pill(parent: Instance, text: string, color: Color3, order: number
 	return frame
 end
 
-function DinoDetail.new(ctx)
+--- opts (optional): onFeed(dino) = Knopf "Füttern" zeigen (12.12.2026, Inventar startet den Füttern-Modus).
+function DinoDetail.new(ctx, opts: { [string]: any }?)
+	local options = opts or {}
 	local S = DinoDetail.SETTINGS
 	local State = ctx.State
 	local DinoInfo = ctx.DinoInfo
@@ -94,13 +96,29 @@ function DinoDetail.new(ctx)
 		position = UDim2.fromOffset(cardW + Theme.spacing.l, 0),
 		size = UDim2.new(1, -(cardW + Theme.spacing.l), 1, 0),
 		gap = Theme.spacing.s,
-		pad = { l = 2, r = 10, t = 2, b = 6 },
+		pad = { l = 10, r = 12, t = 8, b = 10 }, -- 14.12.2026: Rand links/oben, damit Knopf-Rand nicht abgeschnitten wird
 	})
 	right.ScrollingDirection = Enum.ScrollingDirection.Y
 	local listLayout = right:FindFirstChildOfClass("UIListLayout")
 	if listLayout then
 		listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	end
+
+	-- Die Vorschau passt sich der tatsächlich verfügbaren Höhe an.
+	local function fitDetail(size: Vector2)
+		local tiny = panel.compact()
+		local pad = if tiny then Theme.spacing.s else Theme.spacing.m
+		local header = if tiny then Theme.sizes.headerHeightCompact else Theme.sizes.headerHeight
+		local width = math.min(if tiny then S.cardWidthCompact else S.cardWidth,
+			math.floor((size.Y - header - 2 * pad - 16) / DinoCards.ASPECT), math.floor(size.X * .32))
+		cell.setWidth(width)
+		cell.button.Position = UDim2.fromOffset(4, 6)
+		local left = width + Theme.spacing.l + 8
+		right.Position = UDim2.fromOffset(left, 0)
+		right.Size = UDim2.new(1, -left, 1, 0)
+	end
+	panel.onResize(fitDetail)
+	fitDetail(panel.size())
 
 	local handle: any = {}
 
@@ -113,7 +131,7 @@ function DinoDetail.new(ctx)
 	--- Knopf im Raster rechts. color = Name oder Paar; allowed = false: grau, Klick zeigt `reason`.
 	local function actionButton(parent: Instance, spec: { [string]: any })
 		local size = if compact then S.buttonSizeCompact else S.buttonSize
-		Kit.button({
+		local action = Kit.button({
 			parent = parent,
 			name = spec.name,
 			text = spec.text,
@@ -131,6 +149,11 @@ function DinoDetail.new(ctx)
 				spec.onClick()
 			end,
 		})
+		local label = action.label
+		label.AutomaticSize = Enum.AutomaticSize.None
+		label.Size = UDim2.new(1, -(if spec.icon then math.ceil((size.Y - Theme.candy.lipHeight) * .66) + Theme.candy.iconGap else 0), 1, -6)
+		label.TextScaled = true
+		Kit.new("UITextSizeConstraint", { MaxTextSize = label.TextSize }, label)
 	end
 
 	local function render(dino)
@@ -170,7 +193,7 @@ function DinoDetail.new(ctx)
 			{ dino.fossilized, "🦴 Fossil", Theme.hex("#9C7A4A") },
 			{ info.kind == "Hybrid" or dino.isHybrid, "🧬 Hybrid", Theme.hex("#2E8FD8") },
 			{ dino.inTeam, "⚔️ Team", Theme.hex("#C8452F") },
-			{ dino.companion, "🪙 Pet", Theme.hex("#2FA52F") },
+			{ dino.companion, "💰 Pet", Theme.hex("#2FA52F") },
 			{ dino.inPark, "🌴 Park", Theme.hex("#2E9C6A") },
 			{ dino.inTrade, "🤝 Handel", Theme.hex("#C98A12") },
 			{ dino.locked, "🔒 Schutz", Theme.hex("#5A6075") },
@@ -213,10 +236,13 @@ function DinoDetail.new(ctx)
 		-- Werte
 		local statsRow: Frame = Kit.new("Frame", {
 			Name = "Stats",
+			AutomaticSize = Enum.AutomaticSize.Y,
 			Size = UDim2.new(1, 0, 0, S.chipHeight),
 			LayoutOrder = nextOrder(),
 			list = { dir = "H", gap = 6, va = "Center" },
 		}, right)
+		local statsLayout = statsRow:FindFirstChildOfClass("UIListLayout")
+		if statsLayout then statsLayout.Wraps = true end
 		local stats = info.stats or {}
 		for i, stat in STAT_ORDER do
 			local value = tonumber(stats[stat])
@@ -274,7 +300,7 @@ function DinoDetail.new(ctx)
 			Size = UDim2.new(1, 0, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			LayoutOrder = nextOrder(),
-			grid = { cell = size, gap = Theme.spacing.s },
+			grid = { cell = size, gap = Theme.spacing.m },
 		}, right)
 		local team = State.get("team") or {}
 		local inTeam = dino.inTeam == true or table.find(team, dino.uid) ~= nil

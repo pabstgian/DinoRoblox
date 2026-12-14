@@ -17,13 +17,15 @@
 	Die Tafel verdeckt die Kamera nicht: rechts am Rand, PC mittig, Handy oben rechts und über dem Sprung-Knopf
 	(Joystick links bleibt frei). Kein Abdunkeln, kein Blur, kein Menü: eigenes ScreenGui "EggPreview" im Menü-Band
 	(DisplayOrder 11, unter offenen Tafeln 16). Versteckt sich, solange ein Menü, das Zieh-Fenster oder ein Kampf
-	offen ist. Antippen einer Karte öffnet das Ei im Shop (wie der Prompt).
+	offen ist. Antippen einer Karte öffnet das Ei im Shop. Der Ei-Prompt selbst öffnet seit 10.12.2026 direkt 1 Ei
+	(E, MenuController); mit Triple Open hängt dieser Controller einen zweiten Prompt an (T = 3 Eier, Abschnitt Prompts).
 
 	Daten: Config/Eggs.luau (welche Arten in welchem Ei, Preis, Art), Seltenheit aus Data/DinoStats
 	(Data.getRarity, Ersatz Eggs.rarityPlan), Name aus Config/Dinos. Der Client zeigt nur an.
 
-	ZIEH-CHANCEN: Die Prozente bleiben vorerst leer ("?%", Wunsch des Nutzers). Die EINZIGE Stelle, die später die
-	echten Werte liefert, ist `EggPreviewController.chanceOf(eggId, dinoId)` weiter unten.
+	ZIEH-CHANCEN (seit 10.12.2026 sichtbar): Grundchance pro Dino aus derselben Formel, mit der der Server würfelt
+	(Config/Packs.eggOdds mit Glück 1, Pool Packs.defaultPool, ohne Traits), geteilt durch die Arten dieser
+	Seltenheit im Ei. Einzige Stelle: `EggPreviewController.chanceOf(eggId, dinoId)` weiter unten.
 
 	    EggPreviewController.show(eggId)   Vorschau zeigen (auch für Tests ohne Map)
 	    EggPreviewController.hide()
@@ -41,6 +43,7 @@ local ConfigFolder = Shared:WaitForChild("Config")
 local Eggs = require(ConfigFolder:WaitForChild("Eggs") :: ModuleScript)
 local Dinos = require(ConfigFolder:WaitForChild("Dinos") :: ModuleScript)
 local Data = require(Shared:WaitForChild("Data") :: ModuleScript)
+local Packs = require(ConfigFolder:WaitForChild("Packs") :: ModuleScript)
 
 local Client = script.Parent.Parent
 local UIStyle = Client:WaitForChild("UIStyle")
@@ -59,6 +62,12 @@ local SETTINGS = {
 	--- Prompt der Ei-Tribüne (Config/MapLook/Lobby `eggs.action` / `eggs.promptName`).
 	promptAction = "EggBuy",
 	promptName = "EggBuyPrompt",
+	--- 10.12.2026: zweiter Prompt für 3 Eier (nur mit Triple Open), MenuController SETTINGS.eggTripleAction.
+	tripleAction = "EggTriple",
+	tripleName = "EggTriplePrompt",
+	tripleText = "3 Eier öffnen",
+	tripleKey = Enum.KeyCode.T,
+	tripleGamepadKey = Enum.KeyCode.ButtonY,
 	--- Menü-Band 10–19, unter offenen Tafeln (Theme.displayOrder.menus = 16) und über dem HUD (10).
 	displayOrder = Theme.displayOrder.hud + 1,
 	--- Karten (PC / Handy quer) und Spalten. Handy: 4 bis 6 Spalten nach Anzahl Arten (bis 12 Arten in 2 Reihen).
@@ -92,7 +101,7 @@ local SETTINGS = {
 	marginTopCompact = 2,
 	bottomReserve = 70,
 	bottomReserveCompact = 96,
-	--- Text im Chancen-Feld, solange chanceOf nil liefert (Wunsch des Nutzers: vorerst leer).
+	--- Text im Chancen-Feld, wenn chanceOf nil liefert (Ei oder Dino unbekannt).
 	chancePlaceholder = "?%",
 	--- Kurz warten, bevor die Tafel nach PromptHidden verschwindet (Wechsel zum Nachbar-Ei ohne Flackern).
 	hideDelay = 0.15,
@@ -108,11 +117,39 @@ local SETTINGS = {
 ---------------------------------------------------------------------------
 
 --- Zieh-Chance eines Dinos in einem Ei als Anteil (0..1) oder nil (= Platzhalter "?%").
---- VORERST LEER (Wunsch des Nutzers, 09.12.2026). Später hier die echten Werte liefern, z. B. vom Server
---- (Draw.GetOdds(eggId) -> EggView.odds[rarity].p geteilt durch die Arten dieser Seltenheit) oder aus einer
---- Config-Tabelle. Alle Anzeigen der Vorschau gehen nur über diese Funktion.
-function EggPreviewController.chanceOf(_eggId: string, _dinoId: string): number?
-	return nil
+--- Grundchance (Glück 1, ohne Traits): Packs.eggOdds -> Chance der Seltenheit, geteilt durch die Arten dieser
+--- Seltenheit im Pool des Eis. Je Ei einmal gerechnet. Alle Anzeigen der Vorschau gehen nur über diese Funktion.
+local chanceCache: { [string]: { [string]: number } } = {}
+function EggPreviewController.chanceOf(eggId: string, dinoId: string): number?
+	local cached = chanceCache[eggId]
+	if cached == nil then
+		local egg = Eggs.get(eggId)
+		if egg == nil then
+			return nil
+		end
+		local ok, result = pcall(function()
+			local pool = Packs.defaultPool(egg)
+			local odds = Packs.eggOdds(1, egg, pool, nil)
+			local perDino: { [string]: number } = {}
+			for rarityId, list in pool do
+				local count = #list
+				local p = odds[rarityId] or 0
+				if count > 0 then
+					for _, id in list do
+						perDino[id] = p / count
+					end
+				end
+			end
+			return perDino
+		end)
+		if not ok then
+			warn(`[EggPreview] Chancen für {eggId} nicht berechnet: {result}`)
+			return nil
+		end
+		cached = result
+		chanceCache[eggId] = result
+	end
+	return cached[dinoId]
 end
 
 --- Text im Chancen-Feld ("12,5%", "0,04%", sonst Platzhalter).
@@ -128,8 +165,12 @@ local function chanceText(p: number?): string
 		text = string.format("%.1f", percent)
 	elseif percent >= 0.01 then
 		text = string.format("%.2f", percent)
-	else
+	elseif percent >= 0.001 then
 		text = string.format("%.3f", percent)
+	elseif p > 0 then
+		return "1/" .. Theme.abbreviate(1 / p) -- sehr selten (Mythisch, Secret): "1/150M"
+	else
+		return "0%"
 	end
 	return (string.gsub(text, "%.", ",")) .. "%"
 end
@@ -814,6 +855,77 @@ end
 local activePrompt: ProximityPrompt? = nil
 local hideToken = 0
 
+--[[
+	Taste T = 3 Eier (10.12.2026, Wunsch des Nutzers): nur mit Triple Open (Gamepass oder Zeit-Boost, Stand vom
+	Server über DrawUIController.hasTripleOpen). Dann legt der Client neben den Ei-Prompt des nächsten Eis einen
+	eigenen, nur lokal sichtbaren Prompt (Taste T, Handy: antippen) mit LobbyAction "EggTriple"; ausgelöst kauft der
+	MenuController 3 Eier. Ohne Pass gibt es den Prompt nicht. Der Server prüft den Pass noch einmal (noTriplePass).
+]]
+local triplePrompt: ProximityPrompt? = nil
+local drawModule: any = nil
+
+local function drawController(): any
+	if drawModule == nil then
+		local module = script.Parent:FindFirstChild("DrawUIController")
+		local ok, result = false, nil
+		if module and module:IsA("ModuleScript") then
+			ok, result = pcall(require, module)
+		end
+		drawModule = if ok and type(result) == "table" then result else false
+	end
+	return if drawModule then drawModule else nil
+end
+
+local function hasTripleOpen(): boolean
+	local draw = drawController()
+	if draw == nil or type(draw.hasTripleOpen) ~= "function" then
+		return false
+	end
+	local ok, result = pcall(draw.hasTripleOpen)
+	return ok and result == true
+end
+
+local function removeTriple()
+	local old = triplePrompt
+	triplePrompt = nil
+	if old then
+		old:Destroy()
+	end
+end
+
+--- T-Prompt an den Ei-Prompt `prompt` hängen (oder entfernen, wenn kein Triple Open).
+local function placeTriple(prompt: ProximityPrompt)
+	if not hasTripleOpen() then
+		removeTriple()
+		return
+	end
+	local anchor = prompt.Parent
+	if anchor == nil then
+		removeTriple()
+		return
+	end
+	if triplePrompt and triplePrompt.Parent == anchor then
+		return
+	end
+	removeTriple()
+	local p = Instance.new("ProximityPrompt")
+	p.Name = SETTINGS.tripleName
+	p.ActionText = SETTINGS.tripleText
+	p.ObjectText = prompt.ObjectText
+	p.KeyboardKeyCode = SETTINGS.tripleKey
+	p.GamepadKeyCode = SETTINGS.tripleGamepadKey
+	p.MaxActivationDistance = prompt.MaxActivationDistance
+	p.RequiresLineOfSight = prompt.RequiresLineOfSight
+	p.HoldDuration = prompt.HoldDuration
+	p.Exclusivity = prompt.Exclusivity
+	p.Style = prompt.Style
+	p:SetAttribute("LobbyAction", SETTINGS.tripleAction)
+	p:SetAttribute("PackId", prompt:GetAttribute("PackId"))
+	p:SetAttribute("EggId", prompt:GetAttribute("EggId"))
+	p.Parent = anchor
+	triplePrompt = p
+end
+
 local function eggIdOf(prompt: ProximityPrompt): string?
 	local id = prompt:GetAttribute("EggId") or prompt:GetAttribute("PackId")
 	if type(id) ~= "string" then
@@ -837,6 +949,7 @@ local function onShown(prompt: ProximityPrompt)
 	end
 	activePrompt = prompt
 	hideToken += 1
+	placeTriple(prompt)
 	EggPreviewController.show(eggId)
 end
 
@@ -849,6 +962,7 @@ local function onHidden(prompt: ProximityPrompt)
 	local mine = hideToken
 	task.delay(SETTINGS.hideDelay, function()
 		if mine == hideToken and activePrompt == nil then
+			removeTriple()
 			EggPreviewController.hide()
 		end
 	end)
@@ -862,8 +976,13 @@ local function watch()
 		if prompt ~= nil then
 			if prompt.Parent == nil or not prompt.Enabled then
 				activePrompt = nil
+				removeTriple()
 				EggPreviewController.hide()
-			elseif currentEgg ~= nil then
+			else
+				-- Triple Open eben gekauft (oder abgelaufen): T-Prompt nachziehen
+				placeTriple(prompt)
+			end
+			if activePrompt ~= nil and currentEgg ~= nil then
 				local u = ui
 				if blocked() then
 					if shown and u then

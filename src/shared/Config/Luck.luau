@@ -92,7 +92,9 @@ Luck.baseLuck = 1
 --- Schnitt 500 Glück, gleich viel Ziehen ca. 470: Kämpfen ist für das Glück jetzt mindestens gleichauf und bringt
 --- dazu Münzen, Fossilien, XP und die Serie. Ein Sieg ist am Anfang 2/3 des Deckels (1'500), nach 9 Rebirths
 --- (Deckel 7'500) noch 13 %. OFFEN, Standard.
-Luck.luckPerWin = 1000
+--- Feste Chancen 10.12.2026: zählt nur noch als REBIRTH-PUNKTE (kein Glück mehr). Nutzer: "Es sollte schwieriger sein,
+--- Rebirths zu bekommen." 1'000 -> 250 (ein Sieg ist am Anfang 4 % statt 2/3 des Bedarfs). OFFEN.
+Luck.luckPerWin = 250
 
 --- mega fast-paced 08.12.2026 (Designer: "Das Glück pro Sieg und pro Zug so wählen, dass die Kurve passt"):
 --- Glück pro ZUG am Portal (Gratis-Zug, Auto Open; ein Zug zählt einmal, auch mit Triple Open). Packs zählen
@@ -104,7 +106,9 @@ Luck.luckPerDraw = 10
 --- Gelesen wird der Deckel immer über Luck.capFor(rebirths); dieser Wert ist capFor(0).
 --- fast-paced 07.12.2026: 5'000 -> 1'500. mega fast-paced 08.12.2026: bleibt 1'500, wird jetzt aber vor allem
 --- über Züge erreicht (1. Rebirth nach ca. 14 Min., docs/balancing.md 17). OFFEN, Standard.
-Luck.maxEarnedLuck = 1500
+--- Feste Chancen 10.12.2026: Bedarf an Rebirth-Punkten bei 0 Rebirths, 1'500 -> 6'000 (z. B. 15 Siege + 225 Eier oder
+--- 24 Siege allein oder 600 Eier allein). Der erste Rebirth dauert so etwa 3- bis 4-mal so lange. OFFEN.
+Luck.maxEarnedLuck = 6000
 
 --- Rebirth: so stark wächst der Deckel pro Rebirth, PROZENTUAL (mega fast-paced 08.12.2026, Designer:
 --- "der Deckel wächst ebenfalls prozentual"): capFor(r) = maxEarnedLuck × min((1 + capPerRebirth) ^ r, capMaxFactor).
@@ -130,6 +134,23 @@ Luck.petLuckCountsForWorlds = false
 
 --- Obergrenze für das Gesamtglück (Schutz; Pack-Faktoren wirken zusätzlich).
 Luck.maxTotalLuck = 1000000
+
+--[[
+	Feste Chancen 10.12.2026 (Entscheid des Nutzers): "Wenn du gewinnst, bekommst du kein Glück mehr. Es sind fixe
+	Chancen." Einzige Ausnahme (Nutzer-Entscheid): GEKAUFTES Glück (Glück-Pässe 2×/3×, Glückstränke, Max-Glück,
+	Server-Glück; dazu der Event-Haken). Gratis-Glück fällt weg: Siege, Züge, Serie, Rebirth-Faktor, Pet-Glück und
+	der Gratis-Boost aus der Spielzeit. Siege und geöffnete Eier zählen nur noch als Rebirth-Punkte (luckPerWin,
+	luckPerDraw, capFor: Namen bleiben, Bedeutung "Rebirth-Punkte").
+	onlyPurchasedLuck  true = Luck.compute gibt als `total` nur das gekaufte Glück zurück.
+	maxEggBoost        höchstens so viel gekauftes Glück wirkt auf die Ei-Chancen (Legendär und besser × B,
+	                   Packs.rarityProbabilities). Alles gekauft: 3 × 10 × 2 × 5 = 300, gedeckelt auf 30. OFFEN.
+]]
+Luck.onlyPurchasedLuck = true
+Luck.maxEggBoost = 30
+--- Gekauftes Glück ×B macht Seltenheiten ab boostFromRarity (Legendär und besser; im Spezial-Ei ab Mythisch) B-mal so
+--- häufig. Zusammen höchstens maxBoostedShare pro Ei (sonst wirkt weniger als ×B). Der Rest verteilt sich wie vorher. OFFEN.
+Luck.boostFromRarity = "Legendary"
+Luck.maxBoostedShare = 0.6
 
 ---------------------------------------------------------------------------
 -- Serien-Glück: Siege in Folge. Eine Niederlage setzt die Serie zurück.
@@ -627,6 +648,20 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 
 	local total = finite(additive * boostProduct, Luck.baseLuck)
 	total = math.clamp(total, 1, Luck.maxTotalLuck)
+	-- Feste Chancen 10.12.2026 (Entscheid des Nutzers): Gratis-Glück (erspielt, Serie, Rebirth, Pets, Spielzeit)
+	-- zählt NICHT mehr. Gesamtglück = nur gekauftes Glück (Pass × Trank × Max-Glück × Server × Event), 1 = nichts
+	-- gekauft, höchstens Luck.maxEggBoost. Die Felder oben bleiben für alte Leser (Rebirth-Fortschritt).
+	if Luck.onlyPurchasedLuck == true then
+		local purchased = gamepass * potion * maxLuck * server * event
+		total = math.clamp(finite(purchased, 1), 1, math.max(finite(Luck.maxEggBoost, 1), 1))
+		boostProduct = total
+		-- Gratis-Faktoren in der Aufschlüsselung als ×1 melden (HUD zeigt sie dann nicht mehr)
+		streak = 1
+		factor = 1
+		pets = 1
+		petPercent = 0
+		playtimeBoost = 1
+	end
 
 	return {
 		base = Luck.baseLuck,

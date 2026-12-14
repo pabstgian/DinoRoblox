@@ -23,8 +23,8 @@ local Parts = require(UIStyle:WaitForChild("Screens"):WaitForChild("Store"):Wait
 local Style = UI.Theme
 
 local SETTINGS = {
-	windowWidth = 1040,
-	windowHeight = 600,
+	windowWidth = 780, -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
+	windowHeight = 500,
 	columnWidth = 124,
 	columnWidthCompact = 104,
 	columnGap = 10,
@@ -118,6 +118,14 @@ return function(ctx)
 		return offer
 	end
 
+	--- 13.12.2026: Belohnungs-Fenster im neuen Stil (UI.reward). false = nicht gezeigt (dann Meldung).
+	local function showRewards(texts: { string }): boolean
+		if #texts == 0 or type(UI.reward) ~= "function" then
+			return false
+		end
+		return (pcall(UI.reward, { title = "SAISON-PASS!", icon = "season", texts = texts }))
+	end
+
 	local function claim(track: string, tier: number)
 		if claiming then
 			return
@@ -129,7 +137,9 @@ return function(ctx)
 			if ok and type(response) == "table" and (response.ok == true or response.code == "ok") then
 				local reward = response.reward
 				local text = if type(reward) == "table" and reward.text then reward.text else "Belohnung abgeholt."
-				Kit.toast(`Abgeholt: {text}`, "success")
+				if not showRewards({ text }) then
+					Kit.toast(`Abgeholt: {text}`, "success")
+				end
 			else
 				Kit.toast(Util.messageOf(response, "Die Belohnung kann gerade nicht abgeholt werden."), "warning")
 			end
@@ -147,7 +157,16 @@ return function(ctx)
 			claiming = false
 			if ok and type(response) == "table" then
 				local count = if type(response.claimed) == "table" then #response.claimed else 0
-				if count > 0 then
+				local texts: { string } = {}
+				for _, entry in (if count > 0 then response.claimed else {}) do
+					local reward = if type(entry) == "table" then entry.reward else nil
+					if type(reward) == "table" and type(reward.text) == "string" then
+						table.insert(texts, reward.text)
+					end
+				end
+				if count > 0 and showRewards(texts) then
+					-- Fenster zeigt die Belohnungen
+				elseif count > 0 then
 					Kit.toast(`{count} Belohnungen abgeholt.`, "success")
 				else
 					Kit.toast("Es gibt nichts zum Abholen.", "info")

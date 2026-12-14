@@ -31,6 +31,10 @@ local Traits = {}
 --- false = keine Angebote mehr (gewählte Traits wirken weiter). Rebirth wartet dann nicht auf eine Wahl.
 Traits.enabled = true
 
+--- Feste Chancen 10.12.2026 (Entscheid des Nutzers): false = Traits mit effect "rarityChance" wirken nicht mehr auf die
+--- Ei-Chancen (Packs.eggOdds) und werden nicht mehr angeboten (offer = false). Varianten-Traits wirken weiter.
+Traits.rarityAffectsEggs = false
+
 --- Karten pro Angebot.
 Traits.offerSize = 3
 
@@ -309,7 +313,7 @@ Traits.list = {
 		id = "LuckLegendary",
 		tier = "Epic",
 		weight = 1,
-		offer = true,
+		offer = false, -- Feste Chancen 10.12.2026: Seltenheit nicht mehr verschiebbar
 		effect = "rarityChance",
 		rarity = "Legendary",
 		value = 0.03,
@@ -322,7 +326,7 @@ Traits.list = {
 		id = "LuckMythic",
 		tier = "Epic",
 		weight = 1,
-		offer = true,
+		offer = false, -- Feste Chancen 10.12.2026: Seltenheit nicht mehr verschiebbar
 		effect = "rarityChance",
 		rarity = "Mythic",
 		value = 0.02,
@@ -335,7 +339,7 @@ Traits.list = {
 		id = "LuckSecret",
 		tier = "Epic",
 		weight = 1,
-		offer = true,
+		offer = false, -- Feste Chancen 10.12.2026: Seltenheit nicht mehr verschiebbar
 		effect = "rarityChance",
 		rarity = "Secret",
 		value = 0.01,

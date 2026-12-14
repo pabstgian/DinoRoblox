@@ -193,7 +193,7 @@ ArenaLook.decor = {
 		--- Lava-Becken: dx, dz, Durchmesser (Rand = Kruste).
 		pools = { { -158, 108, 16 }, { 158, -70, 12 }, { 72, 128, 10 } },
 		poolRim = 3,
-		light = { range = 26, brightness = 1.4 },
+		light = { range = 26, brightness = 1.05 }, -- 14.12.2026 gedämpft (vorher 1.4)
 		--- Basalt-Säulen am Mauerfuss: Kanten, Gruppen, Säulen je Gruppe, Durchmesser, Höhe.
 		columns = {
 			edges = { "NorthEast", "SouthEast", "South", "SouthWest", "NorthWest" },

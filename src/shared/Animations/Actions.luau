@@ -15,6 +15,9 @@
 local Config = require(script.Parent.Config)
 local Rig = require(script.Parent.Rig)
 local Locomotion = require(script.Parent.Locomotion)
+-- Angriffsanimationen 11.12.2026: eigene Choreografie je Dino (Rezepte in AttackRecipes.luau)
+local Choreo = require(script.Parent.Choreo)
+local Attacks = require(script.Parent.Attacks)
 
 type State = Rig.State
 
@@ -438,6 +441,14 @@ end
 
 Actions.STYLES = STYLES
 
+-- Angriffsanimationen 11.12.2026: neue Grundbewegungen (gore, rake, tailWhip, neckSlam, dive, coil, trample,
+-- hop, bodySlam, snap, flipperSlap, headSwing, clamp, wingBuffet, scoop, ram) aus Choreo.luau
+for name, fn in Choreo.NEW_STYLES do
+	if STYLES[name] == nil then
+		STYLES[name] = fn
+	end
+end
+
 --- Spezial-Bewegungen = Stil + Extras.
 --- roar: brüllt beim Ausholen; shake: Kopfschütteln nach dem Treffer; paw: scharrt beim Ausholen;
 --- spin: Rumpf dreht mit; roll: Rumpf rollt nach dem Treffer; double: zweiter Schlag (Marker "Impact2").
@@ -490,6 +501,45 @@ local function superImpact(): number
 	return battleSuperImpact or Config.clips.Super.impact
 end
 
+-------------------------------------------------------------------------------- Rezepte (Angriffsanimationen 11.12.2026)
+local CHOREO_ENV = { STYLES = STYLES, roarPose = roarPose }
+
+--[[
+	Rezept-Teil und Zeitplan eines Kampf-Clips ("Attack", "Special", "Super") für ein Modell, nil ohne eigenes
+	Rezept (dann gilt der Stil aus dem Profil wie bisher). Gesucht mit DinoId, sonst ModelId. Je Modell gemerkt.
+]]
+local function choreoOf(s: State?, name: string): (any?, any?)
+	if s == nil or (name ~= "Attack" and name ~= "Special" and name ~= "Super") then
+		return nil, nil
+	end
+	local st: any = s
+	local cache = st.choreo
+	if cache == nil then
+		cache = {}
+		st.choreo = cache
+	end
+	local entry = cache[name]
+	if entry == nil then
+		local id: string? = st.dinoId
+		if not Attacks.has(id) then
+			local mid = st.model:GetAttribute("ModelId")
+			id = if type(mid) == "string" and Attacks.has(mid) then mid else nil
+		end
+		local part = if id then Attacks.part(id, name) else nil
+		if part then
+			entry = { part = part, plan = Choreo.plan(part, name, superImpact()) }
+		else
+			entry = false
+		end
+		cache[name] = entry
+	end
+	if entry == false then
+		return nil, nil
+	end
+	return entry.part, entry.plan
+end
+Actions.choreoOf = choreoOf
+
 --- Siegesanimationen (IDs wie Config.Battle.victoryAnimations). intro = einmalig, loop = danach wiederholt.
 Actions.VICTORY = {
 	RoarShockwave = { intro = 2.4, loop = 3.0, markers = { { 0.65, "Shockwave" } } },
@@ -527,6 +577,16 @@ function Actions.timing(name: string, s: State?, opts: { [string]: any }?): Timi
 		markers = {},
 		loopMarkers = nil,
 	}
+	-- Angriffsanimationen 11.12.2026: eigenes Rezept -> Länge, Einschlag und alle Treffer-Marker aus dem Plan
+	local cPart, cPlan = choreoOf(s, name)
+	if cPart and cPlan then
+		t.length = cPlan.length
+		t.impact = cPlan.impact
+		for _, m in cPlan.markers do
+			table.insert(t.markers, { t = m.t, name = m.name })
+		end
+		return t
+	end
 	if name == "Super" then
 		local I = superImpact()
 		t.impact = I
@@ -615,6 +675,11 @@ local function tremble(s: State, w: number, v: number, t: number)
 end
 
 function Actions.attack(s: State, track: any, t: number, w: number)
+	local cPart, cPlan = choreoOf(s, "Attack")
+	if cPart and cPlan then
+		Choreo.run(CHOREO_ENV, s, cPart, cPlan, "Attack", t, w, track.amp)
+		return
+	end
 	local L, I = track.length, track.impact or track.length * 0.45
 	local a, b = strikeEnv(t, L, I, 0.25)
 	local fn = STYLES[s.P.attack] or STYLES.bite
@@ -622,6 +687,11 @@ function Actions.attack(s: State, track: any, t: number, w: number)
 end
 
 function Actions.special(s: State, track: any, t: number, w: number)
+	local cPart, cPlan = choreoOf(s, "Special")
+	if cPart and cPlan then
+		Choreo.run(CHOREO_ENV, s, cPart, cPlan, "Special", t, w, track.amp)
+		return
+	end
 	local L, I = track.length, track.impact or track.length * 0.6
 	local def = specialDef(s.P.special, s.P.attack)
 	local a, b = strikeEnv(t, L, I, if def.double then 0.5 else 0.3)
@@ -630,6 +700,12 @@ function Actions.special(s: State, track: any, t: number, w: number)
 end
 
 function Actions.super(s: State, track: any, t: number, w: number)
+	-- Angriffsanimationen 11.12.2026: Super spielt vorerst die Bubble-Attacke (Rezept-Feld super hängt später ein)
+	local cPart, cPlan = choreoOf(s, "Super")
+	if cPart and cPlan then
+		Choreo.run(CHOREO_ENV, s, cPart, cPlan, "Super", t, w, track.amp)
+		return
+	end
 	local L, I = track.length, track.impact or track.length * 0.65
 	local def = specialDef(s.P.super or s.P.special, s.P.attack)
 	local a, b = strikeEnv(t, L, I, 0.5)
