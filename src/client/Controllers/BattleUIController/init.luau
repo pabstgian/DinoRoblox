@@ -1745,6 +1745,8 @@ onStarted = function(info: any)
 	local showVs = state.startAt - Rules.now() > 0.8
 	if showVs then
 		local ok, vs = pcall(Flow.vs, state, {
+			arena = v.arena,
+			age = info.age,
 			onClosed = function()
 				-- VS blendet aus: Schilder über den Dinos wieder zeigen
 				v.vs = nil

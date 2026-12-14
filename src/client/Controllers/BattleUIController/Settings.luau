@@ -768,16 +768,6 @@ Settings.kampf = {
 	},
 	--- VS-Bildschirm vor dem Kampf (Countdown 3-2-1 aus Started.startAt)
 	vs = {
-		avatarSize = 132,
-		avatarSizeCompact = 64,
-		cardWidth = 104,
-		cardHeight = 128,
-		cardWidthCompact = 76,
-		cardHeightCompact = 94,
-		vsSize = 120,
-		vsSizeCompact = 70,
-		countdownSize = 96,
-		countdownSizeCompact = 60,
 		holdAfterStart = 0.6,
 		ally = Color3.fromHex("#1E7BFF"),
 		allyDark = Color3.fromHex("#0E3A8C"),
