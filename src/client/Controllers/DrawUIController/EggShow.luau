@@ -8,7 +8,7 @@
 	(Effekte hinter ihm oder am Rand). Ab Legendär kommt der Dino erst als Silhouette vor Gegenlicht.
 
 	Das Ei wird ohne Verkaufsständer eingerahmt. Die Kamera berücksichtigt auch Hörner, Kronen und Flügel.
-	HatchLight führt zwei Lichtschweife um die Schale und färbt die Bühne beim Bruch nach Seltenheit.
+	HatchLight führt zwei Lichtschweife um die Schale und färbt die Funken beim Bruch nach Seltenheit.
 	Bei fehlendem oder noch ladendem Mesh springt das zweiteilige Blockmodell ein. Die Bewegungen beider
 	Varianten verwenden denselben Drehpunkt wie die Risse. Reveal bestimmt das Tempo und das Überspringen.
 
@@ -1177,9 +1177,6 @@ local function pop(ctx: any, p: { seconds: number, from: number, jump: number, s
 end
 
 ---------------------------------------------------------------------------
--- Bühne: Hintergrund der vollen Show (bleibt stehen, bis Reveal das Ergebnis schliesst und FxBack/Sky leert)
----------------------------------------------------------------------------
-
 --- Weiches Radial-Licht (weiß, eingefärbt).
 EggShow.RADIAL = "rbxassetid://123953802071786"
 local function setStage(ctx: any, stage: number)
@@ -1315,34 +1312,6 @@ local function tint(ctx: any, c: Color3, quiet: boolean?)
 		twinkle = 9,
 		alpha = 0.9,
 	})
-end
-
---- Kino-Balken oben und unten (Mythisch, Secret). Rückgabe: Funktion, die sie wieder hinausfährt.
-local function letterbox(ctx: any, height: number): () -> ()
-	local bars: { Frame } = {}
-	for index = 1, 2 do
-		local top = index == 1
-		local bar: Frame = Gui.new("Frame", {
-			Name = "Letterbox",
-			AnchorPoint = Vector2.new(0.5, if top then 1 else 0),
-			Position = UDim2.fromScale(0.5, if top then 0 else 1),
-			Size = UDim2.fromScale(1.3, height + 0.15),
-			BackgroundColor3 = Color3.new(0, 0, 0),
-			BorderSizePixel = 0,
-			ZIndex = 40,
-			Parent = ctx.fxFront,
-		})
-		ctx.maid:give(bar)
-		ctx.tween(bar, 0.5, { Position = UDim2.fromScale(0.5, if top then height else 1 - height) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		bars[index] = bar
-	end
-	return function()
-		for index, bar in bars do
-			if bar.Parent then
-				ctx.tween(bar, 0.45, { Position = UDim2.fromScale(0.5, if index == 1 then 0 else 1) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-			end
-		end
-	end
 end
 
 --- Runde Lichtscheibe (weich) in einem Halter, sofort sichtbar.
@@ -1509,7 +1478,6 @@ end
 type HatchOpts = {
 	burst: string?,
 	burstColor: Color3?,
-	--- 11.12.2026: läuft beim Aufbrechen (z. B. roter Himmel der Mythisch-Show)
 	burstSize: number?,
 	flash: number?,
 	wave: number?,
@@ -1551,7 +1519,6 @@ local function hatch(ctx: any, c: Color3, o: HatchOpts)
 	end
 	HatchLight.burst(ctx)
 	if not o.silent then
-		HatchLight.reveal(ctx)
 		if o.reveal ~= "none" then
 			EggShow.backplate(ctx)
 		end
@@ -1561,7 +1528,7 @@ local function hatch(ctx: any, c: Color3, o: HatchOpts)
 	end
 	local flashAlpha = math.min(o.flash or tier.flash, .15)
 	if flashAlpha > 0 then
-		Fx.flash(ctx.fxFront, Gui.lighten(c, 0.7), 0.22 * speed, flashAlpha)
+		HatchLight.flash(ctx, Gui.lighten(c, 0.7), 0.22 * speed, flashAlpha)
 	end
 	if tier.impactFrame and not o.silent then
 		-- Licht-Burst aus dem Ei, hinter dem Dino
@@ -1770,7 +1737,7 @@ local function showEpic(ctx: any)
 		at(0.95 + strike * 0.8, function()
 			local x0 = rng:NextNumber(0.1, 0.9)
 			Fx.lightning(ctx.fxFront, Vector2.new(x0, 0), Vector2.new(0.5 + rng:NextNumber(-0.04, 0.04), 0.47), c, 0.35, 4 + strike * 2)
-			Fx.flash(ctx.fxFront, c, 0.3, 0.12)
+			HatchLight.flash(ctx, c, 0.3, 0.12)
 			Gui.playSound("epicThunder", 0.28, 0.9 + strike * 0.05)
 			ctx.maid:give(Fx.shake(ctx.root, 5 + strike * 2, 0.25))
 			crack(ctx, "branch", 0.45, 0.7 + strike * 0.1)
@@ -1822,7 +1789,8 @@ local function showLegendary(ctx: any)
 		tint(ctx, c)
 		crack(ctx, "branch", 0.6, 0.8)
 		Gui.playSound("legendaryChoir", .35)
-		rays = ctx.maid:give(Fx.rays(ctx.fxBack, c, 10, 40, 0.45))
+		rays = ctx.maid:give(Fx.rays(ctx.holderBack, c, 10, 40, 0.45))
+		rays.Size = UDim2.fromScale(1.2,1.2)
 		beam = ctx.maid:give(sprite(ctx.fxBack, "beam", {
 			size = 1.3,
 			anchor = Vector2.new(0.5, 1),
@@ -1855,8 +1823,8 @@ local function showLegendary(ctx: any)
 		-- kurze Zeitlupe: Speed-Linien, Kamera fährt ans Ei, der Riss um die Bruchkante wächst langsam
 		Gui.playSound("whoosh", 0.9, 0.8)
 		ctx.setTimeScale(0.35)
-		lines = ctx.maid:give(sprite(ctx.fxFront, "warp", {
-			size = 1.9,
+		lines = ctx.maid:give(sprite(ctx.holderFront, "warp", {
+			size = 1.25,
 			color = Gui.lighten(c, 0.4),
 			transparency = 0.35,
 			speed = ctx.speed,
@@ -1913,13 +1881,12 @@ local function showLegendary(ctx: any)
 end
 
 ---------------------------------------------------------------------------
--- 6 Mythisch (Bruch bei 6,3 s): Kino-Balken, Grollen, Glut, Meteor schlägt ins Ei, Himmel rot;
+-- 6 Mythisch (Bruch bei 6,3 s): Grollen, Glut, Meteor schlägt ins Ei;
 -- der Dino steigt als Silhouette vor hellem Glutlicht auf, dann stampft er (Funken, Ring)
 ---------------------------------------------------------------------------
 local function showMythic(ctx: any)
 	local c = color(ctx)
 	local tier = tierOf(ctx)
-	local closeBars = letterbox(ctx, 0.085)
 	local embers: thread? = nil
 	local glut = Color3.fromRGB(255, 190, 110)
 	local beats: { { any } } = {}
@@ -1956,7 +1923,7 @@ local function showMythic(ctx: any)
 	at(4.3, function()
 		-- Einschlag (vor dem Bruch): Blitz, Ring, Impact-Bild, grosser Riss
 		Gui.playSound("mythicImpact", .48)
-		Fx.flash(ctx.fxFront, Color3.fromRGB(255, 240, 220), 0.3 * ctx.speed, 0.16)
+		HatchLight.flash(ctx, Color3.fromRGB(255, 240, 220), 0.3 * ctx.speed, 0.16)
 		Fx.shockwave(ctx.fxFront, Color3.fromRGB(255, 120, 40), 0.9 * ctx.speed, 2.6, Vector2.new(0.5, 0.47))
 		sprite(ctx.fxFront, "impact", { size = 0.8, color = Color3.fromRGB(255, 170, 120), speed = ctx.speed, first = 1 })
 		ctx.maid:give(Fx.shake(ctx.root, 14, 0.8))
@@ -2009,21 +1976,19 @@ local function showMythic(ctx: any)
 		if embers then
 			pcall(task.cancel, embers)
 		end
-		closeBars()
 	end)
 	at(9.0, function() end)
 	timeline(ctx, { { 0, 0.1 }, { 1.6, 0.25 }, { 2.0, 0.5 }, { 4.3, 0.7 }, { 4.5, 0.85 }, { 6.3, 1 } }, beats)
 end
 
 ---------------------------------------------------------------------------
--- 7 Secret (Bruch bei 6,4 s): Stille, Kino-Balken, Regenbogen-Licht in den Rissen, Hyperraum mit 3 Zoom-Stössen;
+-- 7 Secret (Bruch bei 6,4 s): Stille, Regenbogen-Licht in den Rissen, Hyperraum mit 3 Zoom-Stössen;
 -- nach dem Bruch rast der Dino als schimmernde Silhouette aus der Tiefe heran, schwebt, wird vom Licht enthüllt,
 -- dreht sich in der Luft und schlägt ein (Regenbogen-Ring, Strahlen, Konfetti)
 ---------------------------------------------------------------------------
 local function showSecret(ctx: any)
 	local tier = tierOf(ctx)
 	local view = ctx.view
-	local closeBars = letterbox(ctx, 0.1)
 	local scale = 0.8
 	local beats: { { any } } = {}
 	local function at(t: number, fn: () -> ())
@@ -2049,8 +2014,8 @@ local function showSecret(ctx: any)
 	at(1.9, function()
 		-- Hyperraum: Sterne rasen vorbei
 		Gui.playSound("secretRise", .4)
-		ctx.maid:give(sprite(ctx.fxBack, "warp", {
-			size = 2,
+		ctx.maid:give(sprite(ctx.holderBack, "warp", {
+			size = 1.25,
 			speed = ctx.speed,
 			loop = true,
 			first = 0,
@@ -2067,7 +2032,7 @@ local function showSecret(ctx: any)
 			scale += 0.17
 			Gui.playSound("whoosh", 1, 0.85 + push * 0.12)
 			ctx.tween(ctx.holderScale, 0.22, { Scale = scale }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			Fx.flash(ctx.fxFront, rainbow(push / 3), 0.25 * ctx.speed, 0.12)
+			HatchLight.flash(ctx, rainbow(push / 3), 0.25 * ctx.speed, 0.12)
 			ctx.maid:give(Fx.shake(ctx.root, 6 + push * 3, 0.25))
 			crack(ctx, "branch", 0.5, 0.75 + push * 0.08)
 			Fx.emit(ctx.fxFront, {
@@ -2090,10 +2055,10 @@ local function showSecret(ctx: any)
 	at(5.2, function() charge(ctx, tier, WHITE, 1.2) end)
 	at(6.4, function()
 		-- Bruch: kurzer, halber Blitz (0,22 s), Ring und Speed-Linien HINTER dem Dino
-		Fx.flash(ctx.fxFront, WHITE, 0.22 * ctx.speed, 0.16)
+		HatchLight.flash(ctx, WHITE, 0.22 * ctx.speed, 0.16)
 		Gui.playSound("mythicImpact", .48, 1.15)
-		local lines = ctx.maid:give(sprite(ctx.fxBack, "warp", {
-			size = 2.6,
+		local lines = ctx.maid:give(sprite(ctx.holderBack, "warp", {
+			size = 1.25,
 			speed = ctx.speed * 0.55,
 			loop = true,
 			first = 0,
@@ -2123,9 +2088,10 @@ local function showSecret(ctx: any)
 					RarityShow.title(ctx)
 					ctx.maid:give(Fx.shake(ctx.root, 12, 0.4))
 					Fx.shockwave(ctx.fxBack, WHITE, 0.8 * ctx.speed, 2.6, Vector2.new(0.5, STAGE_GROUND_Y))
-					ctx.maid:give(Fx.rays(ctx.fxBack, WHITE, 14, 30, 0.45, function(index: number, time: number): Color3
+					local rays = ctx.maid:give(Fx.rays(ctx.holderBack, WHITE, 14, 30, 0.45, function(index: number, time: number): Color3
 						return Color3.fromHSV((index / 14 + time * 0.3) % 1, 0.75, 1)
 					end))
+					rays.Size = UDim2.fromScale(1.3,1.3)
 					Fx.emit(ctx.fxBack, {
 						count = 60,
 						color = function()
@@ -2143,9 +2109,6 @@ local function showSecret(ctx: any)
 				end)
 			end)
 		end)
-	end)
-	at(8.7, function()
-		closeBars()
 	end)
 	at(9.5, function() end)
 	timeline(ctx, { { 0, 0 }, { 1.1, 0.2 }, { 2.0, 0.4 }, { 3.6, 0.6 }, { 5.2, 0.75 }, { 6.4, 1 } }, beats)

@@ -50,7 +50,6 @@ local EggShow = require(script.Parent:WaitForChild("EggShow") :: ModuleScript)
 local VariantFx = require(script.Parent:WaitForChild("VariantFx") :: ModuleScript)
 
 local C = Settings.colors
-local BASE_DIM = .56
 
 local Reveal = {}
 
@@ -560,8 +559,6 @@ local function setVisible(on: boolean)
 				table.insert(hiddenLayers,root)
 			end
 		end
-		ui.bg.BackgroundTransparency = 1
-		Gui.tween(ui.bg, 0.25, { BackgroundTransparency = BASE_DIM })
 		if stepConnection == nil then
 			stepConnection = RunService.RenderStepped:Connect(function(dt: number)
 				for _, slot in current.slots do
@@ -720,11 +717,6 @@ local function finalize(ctx: any)
 	ctx.holder.Visible = true
 	ctx.holderScale.Scale = 1
 	ctx.view:setSpin(ctx.spotlight)
-	if ctx.skipped then
-		if not ctx.hatched then HatchLight.reveal(ctx) end
-		local target = if orderOf(ctx.card) >= 4 then BASE_DIM - 0.1 else BASE_DIM
-		Gui.tween(ui.bg, 0.25, { BackgroundTransparency = target })
-	end
 	RarityShow.title(ctx)
 	HatchLight.aura(ctx)
 	pcall(EggShow.backplate, ctx) -- heller Schein hinter dem Dino (Kontrast), auch nach Überspringen
@@ -819,7 +811,7 @@ local function dismiss()
 	ui.sky.BackgroundTransparency = 1
 	ui.sky.BackgroundColor3 = Color3.new(1, 1, 1)
 	ui.grid.Visible = true
-	ui.bg.BackgroundTransparency = BASE_DIM
+	ui.bg.BackgroundTransparency = 1
 	Fx.timeScale = 1
 	current.job = nil
 	current.phase = "idle"
@@ -935,7 +927,6 @@ local function playJob(job: Job)
 	current.holdSkip = false
 	current.advance = false
 	closeRequested = false
-	HatchLight.prepare(ui.fxBack, (eggColorsOf(job.egg)))
 	setVisible(true)
 	Reveal.refreshBar()
 	selectDefaultButton()
