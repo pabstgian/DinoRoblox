@@ -143,7 +143,7 @@ function Fuser.build(rc: Contracts.RegionCtx)
 		Kit.fx(side, "Pulse", { Phase = 0.5 })
 		-- Abschrägung vorne
 		local cx, cz = sx * (w / 2 - ch / 2), -dd / 2 + ch / 2
-		Blocks.box(c, "BaseTrim", V3(cx + sx * 0.07, B - 0.25, cz - 0.07), V3(ch * math.sqrt(2), 0.35, 0.25), color, Kit.deco(NEON, { yaw = sx * 45 }))
+		Blocks.box(c, "BaseTrim", V3(cx + sx * 0.07, B - 0.25, cz - 0.07), V3(ch * math.sqrt(2), 0.35, 0.25), color, Kit.deco(NEON, { yaw = -sx * 45 }))
 	end
 	hazard("BaseHazard", -(w / 2 - ch), w / 2 - ch, -dd / 2 + 1.2, B + 0.07, 1.6, 14)
 
