@@ -1110,7 +1110,33 @@ function Blocks.ring(ctx: any, big: string?)
 	end
 end
 
--- ground-slam: helle Staubfontäne, Staubwolken und Kiesel, die im Bogen wegspringen.
+-- Kantige Splitter in gleichmässigen Sektoren. Die Flugbahn endet wieder am
+-- Boden, auch in Zeitlupe. Kein Gestein auf Wasser- oder Luftschauplätzen.
+local function kickUp(ctx: any, p: Vector3, s: number, heavy: boolean)
+	if ctx.q == 0 or ctx.arenaType == "Wasser" or ctx.arenaType == "Luft" then
+		return
+	end
+	local n = ctx.n(if heavy then 9 else 5)
+	local phase = rand() * TWO_PI
+	for i = 1, n do
+		local a = phase + (i + 0.35 * rand()) * TWO_PI / n
+		local out = V3(math.cos(a), 0, math.sin(a))
+		local size = (0.24 + rand() * 0.34) * s
+		local lift = if heavy then 0.43 else 0.31
+		local life = lift * (0.9 + rand() * 0.32)
+		local tint = if i % 3 == 0 then ctx.c1:Lerp(WHITE, 0.28) else Color3.fromRGB(116, 77, 62):Lerp(Color3.fromRGB(243, 183, 116), rand())
+		local chip = part(ctx, {
+			Name = "ImpactChip", Size = V3(1.22, 0.8, 1) * size,
+			CFrame = CF(p + out * (1.05 * s) + Vector3.yAxis * size) * CFrame.Angles(0.25, -a, 0.3),
+			Color = tint, Life = life + 0.06,
+		})
+		local gravity = 54 * s
+		local velocity = out * ((5.5 + rand() * 4) * s) + Vector3.yAxis * (gravity * life * 0.5)
+		Kit.toss(chip, velocity, life, gravity)
+	end
+end
+
+-- ground-slam: helle Staubfontäne, Staubwolken und Splitter.
 function Blocks.dust(ctx: any)
 	local s = ctx.s
 	local p = ctx.ground()
@@ -1130,13 +1156,7 @@ function Blocks.dust(ctx: any)
 		SpreadAngle = Vector2.new(85, 15),
 		Drag = 3,
 	})
-	if ctx.q >= 1 then
-		for _ = 1, ctx.n(8) do
-			local pebble = part(ctx, { Shape = Enum.PartType.Ball, Size = V3(0.4, 0.4, 0.4) * s, CFrame = CF(p + V3(0, 0.5, 0)), Color = Color3.fromRGB(110, 95, 80), Material = Enum.Material.Slate, Life = 1 })
-			local d = randDir(0.2)
-			Kit.toss(pebble, V3(d.X * 7 * s, (8 + rand() * 6) * s, d.Z * 7 * s), 0.6, 44 * s)
-		end
-	end
+	kickUp(ctx, p, s, true)
 end
 
 -- fireball (Explosion): weisser Blitz in der Mitte, Farbball dehnt sich weich aus, Funken fliegen im Bogen,
@@ -1209,26 +1229,64 @@ function Blocks.spikeBurst(ctx: any)
 	Blocks.dust(ctx)
 end
 
--- katana-combo: gebogene Klingen ziehen durchs Ziel (n Schnitte in wechselnder Richtung). Jede Klinge wird vom
--- Ansatz zur Spitze dünner, hat einen hellen Kern und verblasst von hinten nach vorn.
+-- Die Kampf-Kamera steht schräg über der Arena. Dünne Bögen in Laufrichtung
+-- verschwinden im Körper oder kippen beim Seitenwechsel auf die Kante. Wir
+-- legen die Schnitte auf die sichtbare Seite, bei jedem Treffer neu.
+local function impactPlane(ctx: any, pos: Vector3): CFrame
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return CFrame.lookAt(pos, pos - ctx.dir)
+	end
+	local cf = camera.CFrame
+	local toward = cf.Position - pos
+	local depth = math.min(ctx.tgtHeight * 0.38, toward.Magnitude * 0.12)
+	if depth > 0.001 then
+		pos += toward.Unit * depth
+	end
+	return CF(pos) * cf.Rotation
+end
+
+-- Der breite Ansatz zieht der Spitze hinterher. Ein schmaler farbiger Grat
+-- bleibt noch kurz stehen, wenn die weisse Klinge schon vorbeigezogen ist.
+local function cut(ctx: any, frame: CFrame, radius: number, span: number, width: number, tint: Color3, heavy: boolean)
+	local pivot = frame * CF(-radius, 0, 0)
+	local sweep = span * 0.52
+	local start = pivot * CFrame.Angles(0, 0, sweep)
+	local blade = Kit.arc(ctx, start, radius, span, -span, width, tint, {
+		mode = "blade", life = 0.55, glow = if heavy then ctx.q >= 1 else ctx.q == 2,
+	})
+	local speed = if heavy then 0.105 else 0.077
+	Kit.setWidth(blade, 0.18)
+	Kit.animate(blade.part, speed, function(e: number, k: number)
+		Kit.setWidth(blade, math.min(0.18 + k * 2.6, 1))
+		blade.part.CFrame = pivot * CFrame.Angles(0, 0, sweep * (1 - e))
+	end, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, function()
+		Kit.wipe(blade, if heavy then 0.23 else 0.16)
+	end)
+	if heavy and ctx.q >= 1 then
+		local edge = Kit.arc(ctx, pivot, radius + width * 0.52, span * 0.83, -span * 0.95,
+			width * 0.19, ctx.c2, { mode = "moon", glow = false, core = false })
+		Kit.wipe(edge, 0.29)
+	end
+end
+
+-- katana-combo: zwei gegenläufige Schrägschnitte, dann ein breiter Querschlag.
 function Blocks.slash(ctx: any, count: string?)
 	local s = ctx.s
 	local n = math.clamp(math.floor(tonumber(count) or 2), 1, 5)
+	local angles = { -0.83, 0.83, 1.66, -0.52, 1.23 }
 	for i = 1, n do
-		ctx.later((i - 1) * 0.07, function()
-			local c = ctx.tgt()
-			-- die Mitte des Bogens geht durchs Ziel (der Kreismittelpunkt liegt daneben)
-			local radius = 3.4 * s
-			local cf = CFrame.lookAt(c, c - ctx.dir) * CFrame.Angles(0, 0, (i * 1.9) + rand() * 0.6) * CF(-radius, 0, 0)
-			local span = PI * 0.62
-			local blade = Kit.arc(ctx, cf, radius, -span * 0.5, span * 0.5, 0.8 * s, if i % 2 == 0 then ctx.c1:Lerp(WHITE, 0.6) else ctx.c1, { mode = "blade", life = 0.6 })
-			Kit.setWidth(blade, 0)
-			Kit.animate(blade.part, 0.12, function(e: number, k: number)
-				Kit.setWidth(blade, math.min(k / 0.35, 1))
-				blade.part.CFrame = cf * CFrame.Angles(0, 0, -0.45 + e * 0.45)
-			end, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, function()
-				Kit.wipe(blade, 0.2)
-			end)
+		ctx.later((i - 1) * 0.077, function()
+			local cf = impactPlane(ctx, ctx.tgt() - ctx.dir * (ctx.tgtReach * 0.24))
+			local last = i == n
+			local tint = if i % 2 == 0 then ctx.c1:Lerp(ctx.c2, 0.72) else ctx.c1
+			cut(ctx, cf * CFrame.Angles(0, 0, angles[i]), 3.75 * s, 0.94, (if last then 1 else 0.76) * s, tint, true)
+			if last then
+				Kit.star(ctx, cf.Position, 3.2 * s, tint, { life = 0.24, spin = 125 })
+				if ctx.q >= 1 then
+					Kit.sparks(ctx, cf.Position, 11, tint, { color2 = ctx.c2, speed = 16 * s, size = 0.4 * s, life = 0.36, gravity = 17 * s })
+				end
+			end
 		end)
 	end
 end
@@ -1364,42 +1422,64 @@ end
 
 -------------------------------------------------------------------------------- MINI (Normalangriff)
 
--- Biss-Spuren: zwei runde Zahnbögen schnappen am Ziel zu, ein kurzer Lichtpunkt beim Zubeissen.
+-- Zwei gebogene Kiefer mit versetzten, keilförmigen Zähnen. Die Positionen
+-- der Zähne folgen dem Bogen, und beim Zuschnappen blitzt die Naht kurz auf.
 function Blocks.bite(ctx: any)
 	local s, c = mini(ctx)
-	local tint = ctx.c1:Lerp(WHITE, 0.65)
+	local plane = impactPlane(ctx, c) * CFrame.Angles(0, 0, -0.16)
+	local tint = if ctx.c1 == WHITE then Color3.fromRGB(255, 145, 57) else ctx.c1
+	local count = if ctx.q == 0 then 2 elseif ctx.q == 1 then 3 else 4
 	for side = -1, 1, 2 do
-		local open = c + V3(0, side * 0.9 * s, 0)
-		-- oberer Bogen wölbt sich nach oben, unterer nach unten; die Enden treffen sich beim Zubeissen
-		local turn = CFrame.Angles(0, 0, if side > 0 then PI * 0.5 else -PI * 0.5)
-		local cf = CFrame.lookAt(open, open - ctx.dir) * turn
-		local jaw = Kit.arc(ctx, cf, 1.1 * s, -PI * 0.4, PI * 0.4, 0.34 * s, tint, { mode = "moon", life = 0.5, glow = ctx.q >= 2 })
-		local shut = CFrame.lookAt(c - V3(0, side * 0.2 * s, 0), c - V3(0, side * 0.2 * s, 0) - ctx.dir) * turn
-		tween(jaw.part, 0.09, { CFrame = shut }, Enum.EasingStyle.Quad, Enum.EasingDirection.In, function()
-			Kit.streakOut(jaw, 0.12)
+		local function pose(gap: number): CFrame
+			return plane * CF(0, side * (gap - 1.2) * s, 0) * CFrame.Angles(0, 0, side * PI * 0.5)
+		end
+		local closed = pose(0)
+		local open = pose(0.83)
+		local jaw = Kit.arc(ctx, open, 2 * s, -0.78, 0.78, 0.37 * s, tint, { mode = "moon", life = 0.42, glow = ctx.q == 2 })
+		local teeth = {}
+		for i = 1, count do
+			local angle = ((i - 0.5) / count - 0.5) * 1.34 + 0.045
+			local length = (0.77 - math.abs(angle) * 0.41) * s
+			-- Der Keil hat die Spitze bei -Z. Im lokalen Raum des Bogens
+			-- weist sie nach innen (-X); rechts und links spiegeln sich.
+			local base = CFrame.Angles(0, 0, angle) * CF(2 * s - length * 0.5, 0, 0)
+			local offset = base * CFrame.fromMatrix(Vector3.zero, Vector3.zAxis, -Vector3.yAxis, Vector3.xAxis)
+			local tooth = part(ctx, {
+				Class = "WedgePart", Name = "Fang", CFrame = open * offset,
+				Size = V3(0.14 * s, 0.34 * s, length), Color = tint:Lerp(WHITE, 0.8),
+				Life = 0.36,
+			})
+			table.insert(teeth, { part = tooth, offset = offset })
+		end
+		Kit.animate(jaw.part, 0.24, function(_, k: number)
+			local close = math.min(k * 3, 1)
+			local fade = math.clamp((k - 0.4) / 0.6, 0, 1)
+			local cf = open:Lerp(closed, close * close) + plane.UpVector * (side * fade * fade * 0.42 * s)
+			jaw.part.CFrame = cf
+			Kit.setWidth(jaw, 1 - fade)
+			for _, tooth in teeth do
+				tooth.part.CFrame = cf * tooth.offset
+				tooth.part.Transparency = fade
+			end
 		end)
 	end
 	ctx.later(0.08, function()
-		Kit.flash(ctx, c, 1.5 * s, ctx.c1, 0.12)
+		Kit.flash(ctx, plane.Position, 2.3 * s, tint, 0.13)
+		if ctx.q >= 1 then
+			Kit.sparks(ctx, plane.Position, 7, tint, { speed = 10 * s, life = 0.27, size = 0.35 * s, gravity = 15 * s })
+		end
 	end)
 end
 
--- Kratzer: drei leicht gebogene Risse quer über das Ziel, oben breit, unten spitz.
+-- Kratzer: drei versetzte, parallele Schnitte, der mittlere ist am längsten.
 function Blocks.claw(ctx: any)
 	local s, c = mini(ctx)
-	local side = ctx.dir:Cross(Vector3.yAxis)
-	local radius = 3.4 * s
+	local plane = impactPlane(ctx, c) * CFrame.Angles(0, 0, 0.52)
+	local tint = if ctx.c1 == WHITE then Color3.fromRGB(255, 88, 86) else ctx.c1
 	for i = -1, 1 do
-		ctx.later((i + 1) * 0.03, function()
-			local at = c + side * i * 0.6 * s - ctx.dir * 0.3
-			local cf = CFrame.lookAt(at, at - ctx.dir) * CF(-radius, 0, 0)
-			local mark = Kit.arc(ctx, cf, radius, 0.42, -0.42, 0.3 * s, ctx.c1, { mode = "blade", life = 0.5, glow = ctx.q >= 2 })
-			Kit.setWidth(mark, 0)
-			Kit.animate(mark.part, 0.05, function(e: number)
-				Kit.setWidth(mark, e)
-			end, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, function()
-				Kit.wipe(mark, 0.2)
-			end)
+		ctx.later((i + 1) * 0.024, function()
+			local cf = plane * CF(i * 0.55 * s, -i * 0.18 * s, 0)
+			cut(ctx, cf, 3.4 * s, if i == 0 then 0.56 else 0.44, 0.415 * s, tint, false)
 		end)
 	end
 end
@@ -1408,6 +1488,7 @@ end
 function Blocks.thud(ctx: any)
 	local s = mini(ctx)
 	local p = ctx.ground()
+	kickUp(ctx, p, s * 0.84, false)
 	local ring, st = hoop(ctx, CF(p + V3(0, 0.15, 0)), 1 * s, ctx.c1, 0.12, 0.15, 0.6)
 	growHoop(ring, st, 0.3, 5 * s)
 	if ctx.q >= 1 then
