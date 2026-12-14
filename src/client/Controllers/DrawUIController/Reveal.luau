@@ -44,6 +44,7 @@ local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
 local Fx = require(script.Parent:WaitForChild("Fx") :: ModuleScript)
 local CardView = require(script.Parent:WaitForChild("CardView") :: ModuleScript)
 local RarityShow = require(script.Parent:WaitForChild("RarityShow") :: ModuleScript)
+local HatchLight = require(script.Parent:WaitForChild("HatchLight") :: ModuleScript)
 local EggShow = require(script.Parent:WaitForChild("EggShow") :: ModuleScript)
 local VariantFx = require(script.Parent:WaitForChild("VariantFx") :: ModuleScript)
 
@@ -283,15 +284,6 @@ local function build(parent: Instance)
 		Parent = ui.grid,
 	})
 	ui.grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutGrid)
-	ui.spotDim = Gui.new("Frame", {
-		Name = "SpotDim",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = C.outline,
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ZIndex = 5,
-		Parent = root,
-	})
 	-- Grosse Karte in der Mitte (UI-Stil-Runde 08.12.2026): oben Platz für den Schriftzug (y 0.09),
 	-- unten für die Leiste. Ei-Kino 11.12.2026: quadratische Bühne für Ei und Dino (Settings.hatchAspect).
 	ui.spot = Gui.new("Frame", {
@@ -665,7 +657,9 @@ end
 --- speedCap (14.12.2026): Obergrenze für das Tempo, z. B. Kurzfassung einer grossen Show im Mehrfach-Öffnen
 local function makeCtx(slot: Slot, job: Job, spotlight: boolean, speedCap: number?): any
 	local maid = Gui.maid()
-	local speed = math.min(speedFor(job, slot.view.card), speedCap or 1)
+	-- Compress normal openings while preserving the fast/auto timing limits.
+	local pace = if not spotlight then .88 elseif orderOf(slot.view.card) >= 5 then .66 else .58
+	local speed = math.min(speedFor(job, slot.view.card), speedCap or 1, pace)
 	local ctx: { [string]: any } = {
 		root = ui.root,
 		bg = ui.bg,
@@ -725,12 +719,12 @@ local function finalize(ctx: any)
 	ctx.holderScale.Scale = 1
 	ctx.view:setSpin(ctx.spotlight)
 	if ctx.skipped then
+		if not ctx.hatched then HatchLight.reveal(ctx) end
 		local target = if orderOf(ctx.card) >= 4 then BASE_DIM - 0.1 else BASE_DIM
 		Gui.tween(ui.bg, 0.25, { BackgroundTransparency = target })
 	end
 	RarityShow.title(ctx)
-	RarityShow.aura(ctx)
-	EggShow.roundGlows(ctx.holderBack) -- Ei-Kino: runder Schein statt Karten-Rechteck
+	HatchLight.aura(ctx)
 	pcall(EggShow.backplate, ctx) -- heller Schein hinter dem Dino (Kontrast), auch nach Überspringen
 	if ctx.view.dinoOnly then
 		EggShow.variantFinish(ctx)
@@ -822,7 +816,7 @@ local function dismiss()
 	clearChildren(ui.sky)
 	ui.sky.BackgroundTransparency = 1
 	ui.sky.BackgroundColor3 = Color3.new(1, 1, 1)
-	ui.spotDim.BackgroundTransparency = 1
+	ui.grid.Visible = true
 	ui.bg.BackgroundTransparency = BASE_DIM
 	Fx.timeScale = 1
 	current.job = nil
@@ -841,7 +835,7 @@ end
 
 local function moveToSpot(slot: Slot)
 	slot.holder.Parent = ui.spot
-	Gui.tween(ui.spotDim, 0.2, { BackgroundTransparency = 0.45 })
+	ui.grid.Visible = false
 	slot.holderScale.Scale = 0.6
 	Gui.tween(slot.holderScale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
 end
@@ -850,14 +844,13 @@ local function moveToCell(slot: Slot)
 	if slot.cell then
 		slot.holder.Parent = slot.cell
 	end
-	Gui.tween(ui.spotDim, 0.2, { BackgroundTransparency = 1 })
+	ui.grid.Visible = true
 	-- Schein neu in Raster-Grösse
 	clearChildren(slot.holderBack)
 	if slot.ctx then
 		slot.ctx.spotlight = false
 		slot.view:setSpin(false)
-		RarityShow.aura(slot.ctx)
-		EggShow.roundGlows(slot.holderBack)
+		HatchLight.aura(slot.ctx)
 	end
 end
 
@@ -907,7 +900,7 @@ local function playMulti(job: Job)
 			local ctx = makeCtx(slot, job, true, if index ~= last then Settings.multiShortSpeed or 0.45 else nil)
 			runShow(ctx, "full")
 			current.holdSkip = false
-			waitUntil(Settings.spotlightHoldSeconds * (if ctx.speed < 1 then 0.6 else 1), function()
+			waitUntil(Settings.spotlightHoldSeconds * (if ctx.speed < .58 then 0.6 else 1), function()
 				return current.holdSkip or current.skipAll
 			end)
 			clearChildren(ui.titleLayer)
@@ -930,7 +923,7 @@ local function playMulti(job: Job)
 		end
 	end
 	clearChildren(ui.titleLayer)
-	ui.spotDim.BackgroundTransparency = 1
+	ui.grid.Visible = true
 end
 
 local function playJob(job: Job)
@@ -940,6 +933,7 @@ local function playJob(job: Job)
 	current.holdSkip = false
 	current.advance = false
 	closeRequested = false
+	HatchLight.prepare(ui.fxBack, (eggColorsOf(job.egg)))
 	setVisible(true)
 	Reveal.refreshBar()
 	selectDefaultButton()

@@ -35,7 +35,6 @@
 	ctx wie in RarityShow (tween/wait/animate rechnen mit ctx.speed, maid räumt auf), dazu ctx.eggColor.
 ]]
 
-local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
@@ -44,12 +43,12 @@ local RarityShow = require(script.Parent:WaitForChild("RarityShow") :: ModuleScr
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local EggCracks = require(script.Parent:WaitForChild("EggCracks") :: ModuleScript)
 
+local HatchLight = require(script.Parent:WaitForChild("HatchLight") :: ModuleScript)
 local EggShow = {}
 
 local rng = Random.new()
 local WHITE = Color3.new(1, 1, 1)
 local DEFAULT_EGG = Color3.fromRGB(236, 228, 210)
-local BASE_DIM = .56
 
 -- Short, preloaded voices. A sound that loads late must not fire on the next egg.
 local audio = game:GetService("SoundService")
@@ -147,34 +146,13 @@ local function color(ctx: any): Color3
 	if rarity == "Secret" then
 		return WHITE
 	end
-	return Gui.rarityColor(rarity, Color3.fromRGB(200, 205, 215))
+	return HatchLight.tint(ctx)
 end
 
 local function rainbow(offset: number): Color3
 	return Color3.fromHSV((os.clock() * 0.45 + offset) % 1, 0.7, 1)
 end
 
-local function dim(ctx: any, transparency: number, seconds: number)
-	ctx.tween(ctx.bg, seconds, { BackgroundTransparency = transparency })
-end
-
---- Ohne Karte wirkt der eckige Karten-Schein (Fx.glow, abgerundete Rechtecke) wie Klötze: alle Schein-Ebenen in
---- `layer` rund bzw. oval machen. Auch für RarityShow.aura (Reveal ruft das nach dem Endzustand auf).
-function EggShow.roundGlows(layer: Instance)
-	for _, descendant in layer:GetDescendants() do
-		if descendant:IsA("UICorner") and descendant.Parent and descendant.Parent.Parent and descendant.Parent.Parent.Name == "Glow" then
-			descendant.CornerRadius = UDim.new(0.5, 0)
-		end
-	end
-end
-
-local function glow(parent: GuiObject, c: Color3, scale: number, pulse: number?): Frame
-	local holder = Fx.glow(parent, c, scale, pulse)
-	EggShow.roundGlows(holder.Parent :: Instance)
-	return holder
-end
-
----------------------------------------------------------------------------
 -- Sprite-Sheets abspielen
 ---------------------------------------------------------------------------
 
@@ -283,7 +261,6 @@ type Egg3D = {
 	camera: Camera,
 	model: Model,
 	group: { BasePart }, -- Ei mit Figur (wackelt, zerspringt)
-	base: { BasePart }, -- Sockel, Nest, Funkeln (bleiben stehen, blenden beim Schlüpfen aus)
 	homes: { [BasePart]: CFrame },
 	pivot: Vector3, -- Drehpunkt unten in der Mitte des Eis
 	center: Vector3,
@@ -310,7 +287,7 @@ type Egg3D = {
 
 local function isBasePart(name: string): boolean
 	local prefix = name:match("^([^_]+)_") or name
-	return prefix == "Platform" or prefix == "Rim" or prefix == "Nest" or prefix:sub(1, 2) == "Fx"
+	return prefix == "Platform" or prefix == "Rim" or prefix == "Nest" or prefix == "Deco" or prefix:sub(1, 2) == "Fx"
 end
 
 local function bounds(parts: { BasePart }): (Vector3, Vector3)
@@ -351,45 +328,54 @@ local function project(camera: Camera, p: Vector3): Vector2
 	return Vector2.new(0.5 + o.X / (depth * t) * 0.5, 0.5 - o.Y / (depth * t) * 0.5)
 end
 
---- Lage des Eis anwenden: Neigung (tilt + kick, Grad) um den Drehpunkt unten, Anheben (lift, Studs). Die Riss-Bilder
---- drehen und verschieben sich im Bild genauso (Kamera schaut längs Z, Drehung um Z = Drehung im Bild).
+-- Pivot in the same space as the impact points from EggCracks. Keep the
+-- rounded base in contact while rocking, then pitch into the jump.
+local function shellPose(egg: Egg3D): (CFrame, Vector3)
+	local roll = math.rad(egg.tilt + egg.kick)
+	local height = egg.size.Y
+	local air = math.clamp(egg.lift / math.max(height, .001), 0, .3)
+	local pitch = .48 * egg.squash - air * .65
+	local yaw = .46 * roll
+	local contact = height * .32 * (1 - math.cos(roll))
+	local lift = Vector3.new(0, egg.lift + contact, 0)
+	local tilt = CFrame.new(egg.pivot + lift) * CFrame.Angles(pitch, yaw, roll)
+	local sy = 1 + egg.squash
+	local sx = 1 / math.sqrt(sy)
+	return tilt, Vector3.new(sx, sy, sx)
+end
+
 local function applyPose(egg: Egg3D)
-	local degrees = egg.tilt + egg.kick
-	local angle = math.rad(degrees)
-	local turn = CFrame.new(egg.pivot + Vector3.new(0, egg.lift, 0)) * CFrame.Angles(0, 0, angle) * CFrame.new(-egg.pivot)
-	-- Squash & Stretch um den Drehpunkt: Volumen etwa gleich (breiter, wenn flacher)
-	local sq = egg.squash
-	local sx, sy = 1 - sq * 0.5, 1 + sq
-	local resize = sq ~= egg.appliedSquash
+	local pose, scale = shellPose(egg)
+	local resize = egg.squash ~= egg.appliedSquash
 	for part, home in egg.homes do
-		if sq == 0 then
-			part.CFrame = turn * home
-		else
-			local rel3 = home.Position - egg.pivot
-			part.CFrame = turn * (CFrame.new(egg.pivot + Vector3.new(rel3.X * sx, rel3.Y * sy, rel3.Z * sx)) * home.Rotation)
-		end
-		if resize then
-			part.Size = egg.sizes[part] * Vector3.new(sx, sy, sx)
-		end
+		part.CFrame = pose * CFrame.new((home.Position - egg.pivot) * scale) * home.Rotation
+		if resize then part.Size = egg.sizes[part] * scale end
 	end
-	egg.appliedSquash = sq
-	local pivot = egg.pivot2d - Vector2.new(0, egg.lift * egg.perStud)
-	local rel = Vector2.new(egg.rect.x, egg.rect.y) - egg.pivot2d
-	rel = Vector2.new(rel.X * sx, rel.Y * sy)
-	local cs, sn = math.cos(angle), math.sin(angle)
-	local centre = pivot + Vector2.new(rel.X * cs - rel.Y * sn, rel.X * sn + rel.Y * cs)
-	local position = UDim2.fromScale(centre.X, centre.Y)
+	egg.appliedSquash = egg.squash
+
+	-- Project a point on the front surface so the crack layer follows the
+	-- exact same kick, including perspective when the egg leans forward.
+	local front = egg.center - Vector3.zAxis * (egg.size.Z * .4)
+	local offset = project(egg.camera, pose * ((front - egg.pivot) * scale)) - project(egg.camera, front)
+	local position = UDim2.fromScale(egg.rect.x + offset.X, egg.rect.y + offset.Y)
 	for _, list in { egg.cracks, egg.glows } do
 		for _, label in list do
 			label.Position = position
-			label.Rotation = degrees
+			label.Rotation = egg.tilt + egg.kick
 			if resize then
 				local base = egg.labelSizes[label]
-				label.Size = UDim2.fromScale(base.X * sx, base.Y * sy)
+				label.Size = UDim2.fromScale(base.X * scale.X, base.Y * scale.Y)
 			end
 		end
 	end
 	egg.light.Position = position
+	local shadow = egg.box:FindFirstChild("Shadow")
+	if shadow and shadow:IsA("ImageLabel") then
+		local air = math.clamp(egg.lift / math.max(egg.size.Y * .22, .001), 0, 1)
+		shadow.Position = UDim2.fromScale(egg.pivot2d.X + offset.X * .35, egg.pivot2d.Y)
+		shadow.Size = UDim2.fromScale(egg.rect.w * (1.5 - .46 * air) * scale.X, egg.rect.h * (.28 - .07 * air))
+		shadow.ImageTransparency = .35 + .43 * air
+	end
 end
 
 --- Baut das 3D-Ei in die Rückseite der Ansicht (statt des Ei-Bilds). false, wenn es kein Modell gibt.
@@ -477,11 +463,11 @@ function EggShow.attachEgg(view: any, eggId: string?): boolean
 	end
 	model:PivotTo(CFrame.identity)
 	local shellRoles: {[string]: boolean} = { Shade=true, Mid=true, Shell=true, Light=true, Tip=true }
-	local group: { BasePart }, base: { BasePart }, shell: { BasePart } = {}, {}, {}
+	local group: { BasePart }, shell: { BasePart } = {}, {}
 	for _, descendant in model:GetDescendants() do
 		if descendant:IsA("BasePart") then
 			if isBasePart(descendant.Name) then
-				table.insert(base, descendant)
+				descendant:Destroy() -- Display stand and static particles belong to the shop.
 			else
 				table.insert(group, descendant)
 				if descendant.Name:match("^Egg_") or shellRoles[descendant.Name] then
@@ -494,16 +480,6 @@ function EggShow.attachEgg(view: any, eggId: string?): boolean
 		model:Destroy()
 		return false
 	end
-	-- Ei-Kino ohne Sockel, Rand, Nest und Boden-Staub (nur das Ei mit Figur und Funkeln)
-	local kept: { BasePart } = {}
-	for _, part in base do
-		if part.Name:match("^Fx") and not part.Name:match("^FxDust") then
-			table.insert(kept, part)
-		else
-			part:Destroy()
-		end
-	end
-	base = kept
 	if #shell == 0 then
 		shell = group
 	end
@@ -523,8 +499,8 @@ function EggShow.attachEgg(view: any, eggId: string?): boolean
 		Name = "Viewport",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
-		Ambient = vs.ambient,
-		LightColor = vs.lightColor,
+		Ambient = Color3.fromRGB(196,192,216),
+		LightColor = Color3.fromRGB(255,241,212),
 		LightDirection = vs.lightDirection,
 		ZIndex = 5,
 		Parent = box,
@@ -533,12 +509,13 @@ function EggShow.attachEgg(view: any, eggId: string?): boolean
 	viewport.CurrentCamera = camera
 	model.Parent = viewport
 
-	-- Kamera von vorn (-Z), leicht von oben, auf die Schale ausgerichtet (mit Rand für Figur; weit verteilte Deko und
-	-- Funkeln dürfen in den grösseren Bereich hinausragen, sonst wäre das Ei bei manchen Modellen winzig)
-	local shellLo0, shellHi0 = bounds(shell)
-	local shellMid, shellHalf = (shellLo0 + shellHi0) / 2, (shellHi0 - shellLo0) / 2
-	local allLo, allHi = shellMid - shellHalf * 1.45, shellMid + shellHalf * 1.45
-	local target = (allLo + allHi) / 2
+	-- Fit the actual silhouette, including crowns and horns, with space to recoil.
+	-- Keep the projected fracture map registered to the shell alone.
+	local groupLo, groupHi = bounds(group)
+	local shellLo, shellHi = bounds(shell)
+	local target = (groupLo + groupHi) / 2
+	local padding = (groupHi - groupLo) * .12
+	local allLo, allHi = groupLo - padding, groupHi + padding
 	local forward = Vector3.new(0, -math.sin(EGG_PITCH), math.cos(EGG_PITCH))
 	local basis = CFrame.lookAt(Vector3.zero, forward)
 	local tanHalf = math.tan(math.rad(EGG_FOV / 2))
@@ -552,8 +529,6 @@ function EggShow.attachEgg(view: any, eggId: string?): boolean
 	camera.FieldOfView = math.deg(2 * math.atan(EGG_BREAK_SCALE * tanHalf))
 
 	-- Ei im Bild: Riss-Bereich aus der Schale (Egg_*), Drehpunkt unten in der Mitte der Figur
-	local groupLo, groupHi = bounds(group)
-	local shellLo, shellHi = bounds(shell)
 	local pmin, pmax = Vector2.new(math.huge, math.huge), Vector2.new(-math.huge, -math.huge)
 	for _, corner in corners(shellLo, shellHi) do
 		local p = project(camera, corner)
@@ -641,7 +616,6 @@ function EggShow.attachEgg(view: any, eggId: string?): boolean
 		camera = camera,
 		model = model,
 		group = group,
-		base = base,
 		homes = homes,
 		pivot = pivot,
 		center = (groupLo + groupHi) / 2,
@@ -671,137 +645,134 @@ function EggShow.attachEgg(view: any, eggId: string?): boolean
 	return true
 end
 
---- Ruck beim Knacken: Ausschlag, der schnell abklingt.
-local function kick(egg: Egg3D, degrees: number)
+-- One spring per egg. A second knock carries the existing displacement
+-- through the next impulse. The mixer remains the only writer of part poses.
+local function kick(egg: Egg3D, degrees: number, speed: number)
 	egg.kickId += 1
-	local id = egg.kickId
+	local id, initial = egg.kickId, egg.kick
 	local t = 0
 	Fx.addUpdater(function(_dt: number, sdt: number): boolean
-		if egg.kickId ~= id or egg.broken or egg.box.Parent == nil then
-			return false
-		end
-		t += sdt
-		if t > 0.6 then
+		if egg.kickId ~= id or egg.broken or egg.box.Parent == nil then return false end
+		t += sdt / math.max(speed, .2)
+		if t >= .5 then
 			egg.kick = 0
-			applyPose(egg)
 			return false
 		end
-		egg.kick = degrees * math.exp(-7 * t) * math.cos(t * 26)
-		applyPose(egg)
+		egg.kick = (initial * math.cos(28 * t) + degrees * 1.48 * math.sin(28 * t)) * math.exp(-9 * t)
 		return true
 	end)
 end
 
---- Würfel aus dem Ei (Farben des Eis): fliegen nach aussen und nach hinten (weg von der Kamera, nichts fliegt vor den
---- Dino), fallen, drehen sich, blenden aus. lifeSeconds = Lebensdauer (Standard 0,6 s).
-local function debris(egg: Egg3D, count: number, sizeMin: number, sizeMax: number, power: number, origin: Vector3?, spread: number?, lifeSeconds: number?)
-	local h = math.max(egg.size.Y, 0.5)
-	local from = origin or egg.center
-	local spreadK = spread or 1
+-- Thin plates launch from around the shell. Small splinters come from
+-- the individual impact points on the moving surface. Analytic trajectories
+-- keep the arcs consistent at low frame rates, fast opening and hitstop.
+local function debris(egg: Egg3D, count: number, power: number, speed: number, origin: Vector3?)
+	local pose, scale = shellPose(egg)
+	local h = math.max(egg.size.Y, .1)
 	local pieces = {}
-	for _ = 1, count do
-		local s = h * rng:NextNumber(sizeMin, sizeMax)
+	local phase = rng:NextNumber(0, math.pi * 2)
+	for i = 1, count do
+		local angle = phase + (i + rng:NextNumber(-.25, .25)) * 2 * math.pi / count
+		local x, y = math.cos(angle), math.sin(angle)
+		local plate = not origin and i % 3 ~= 0
+		local size = h * (if origin then rng:NextNumber(.022, .055)
+			elseif plate then rng:NextNumber(.105, .215) else rng:NextNumber(.045, .09))
 		local part = Instance.new("Part")
+		part.Name = "ShellShard"
 		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CastShadow = false
+		part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = false, false, false, false
 		part.Material = Enum.Material.SmoothPlastic
-		part.Size = Vector3.new(s, s, s)
+		part.Shape = if plate or i % 2 == 1 then Enum.PartType.Wedge else Enum.PartType.Block
+		part.Size = Vector3.new(.24 * size, size, size * rng:NextNumber(.65, 1.3))
 		part.Color = egg.colors[rng:NextInteger(1, #egg.colors)]
-		local offset = Vector3.new(
-			rng:NextNumber(-0.45, 0.45) * egg.size.X,
-			rng:NextNumber(-0.35, 0.45) * h,
-			rng:NextNumber(-0.45, 0.45) * egg.size.Z
-		) * spreadK
-		local direction = offset + Vector3.new(0, h * 0.3, 0)
-		if direction.Magnitude < 0.001 then
-			direction = Vector3.yAxis
-		end
-		local velocity = direction.Unit * h * power * rng:NextNumber(0.6, 1.2) + Vector3.new(0, 0, h * power * rng:NextNumber(0.05, 0.5))
-		part.CFrame = CFrame.new(from + offset) * CFrame.Angles(rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28))
+		local start = origin or (egg.center + Vector3.new(x * egg.size.X * .37, y * h * .35, -egg.size.Z * .19))
+		local rotation = CFrame.Angles(0, math.pi * .5 + rng:NextNumber(-.45, .45), 0) * CFrame.Angles(angle, 0, 0)
+		local initial = pose * CFrame.new((start - egg.pivot) * scale) * rotation
+		part.CFrame = initial
 		part.Parent = egg.viewport
+		local side = if x < 0 then -1 else 1
+		local direction = if origin then Vector3.new(x, .36 + y * .6, -.32)
+			else Vector3.new(.59 * x + .3 * side, .48 + .52 * y, rng:NextNumber(.05, .45))
 		table.insert(pieces, {
-			part = part,
-			velocity = velocity,
-			spin = Vector3.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)),
+			part = part, start = initial,
+			velocity = direction * (h * power * rng:NextNumber(.78, 1.12)),
+			spin = Vector3.new(rng:NextNumber(-9, 9), rng:NextNumber(-5, 5), side * rng:NextNumber(5, 12)),
+			life = if origin then rng:NextNumber(.24, .4) else rng:NextNumber(.46, .64),
 		})
 	end
-	local life = lifeSeconds or 0.6
-	local gravity = h * 9
 	local t = 0
 	Fx.addUpdater(function(_dt: number, sdt: number): boolean
-		if egg.viewport.Parent == nil then
-			return false
-		end
-		t += sdt
-		local fade = math.clamp((t - life * 0.55) / (life * 0.45), 0, 1)
-		for _, piece in pieces do
-			piece.velocity -= Vector3.new(0, gravity * sdt, 0)
-			local spin = piece.spin * sdt
-			piece.part.CFrame = (piece.part.CFrame + piece.velocity * sdt) * CFrame.Angles(spin.X, spin.Y, spin.Z)
-			piece.part.Transparency = fade
-		end
-		if t >= life then
-			for _, piece in pieces do
+		if egg.viewport.Parent == nil then return false end
+		t += sdt / math.max(speed, .2)
+		local fall = Vector3.yAxis * (h * 5 * t * t)
+		for i = #pieces, 1, -1 do
+			local piece = pieces[i]
+			local a = t / piece.life
+			if a >= 1 then
 				piece.part:Destroy()
+				table.remove(pieces, i)
+			else
+				local spin = piece.spin * t
+				piece.part.CFrame = (piece.start + piece.velocity * t - fall) * CFrame.Angles(spin.X, spin.Y, spin.Z)
+				piece.part.Transparency = math.max(0, (a - .53) / .47)
 			end
-			return false
 		end
-		return true
+		return #pieces > 0
 	end)
 end
 
---- Ei zerspringt: Box vor die Rückseite in den Halter (die Rückseite verschwindet mit setFaceUp), grösser, Figur weg,
---- Würfel fliegen, Sockel und Nest blenden aus.
+-- Split the two-piece rig around its posed centres. Imported Blender eggs
+-- have meshes grouped by colour instead of halves, so break those into
+-- coloured shell plates and let the crown and decorations tumble separately.
 local function breakEgg(ctx: any, egg: Egg3D, count: number, power: number)
-	if egg.broken then
-		return
-	end
+	if egg.broken then return end
 	egg.broken = true
 	local box = egg.box
 	box.Parent = ctx.holderBack
 	box.ZIndex = 4
 	for _, list in { egg.cracks, egg.glows } do
-		for _, label in list do
-			label:Destroy()
-		end
+		for _, label in list do label:Destroy() end
 	end
 	local top, bottom = egg.model:FindFirstChild("Top"), egg.model:FindFirstChild("Bottom")
-	if top and top:IsA("Model") and bottom and bottom:IsA("Model") then
-		-- Split the actual shell. Two ballistic arcs uncover the face first, then the feet.
-		local height = egg.size.Y
-		local originA, originB = top:GetPivot(), bottom:GetPivot()
-		local elapsed = 0
-		Fx.addUpdater(function(_dt: number, sdt: number): boolean
-			if box.Parent == nil then return false end
-			elapsed += sdt / math.max(ctx.speed, .2)
-			local t = math.min(elapsed / .52, 1)
-			local gravity = 2.34 * t * t
-			top:PivotTo(CFrame.new(-1.12*t*height, (2.14*t-gravity)*height, -.1*t*height)
-				* originA * CFrame.Angles(.4*t, -.75*t, -2.6*t))
-			bottom:PivotTo(CFrame.new(.97*t*height, (.88*t-gravity)*height, .16*t*height)
-				* originB * CFrame.Angles(-.34*t, .33*t, 1.83*t))
-			egg.viewport.ImageTransparency = math.clamp((t-.47)/.53,0,1)
-			return t < 1
-		end)
-		debris(egg, math.ceil(count*.55), .032, .096, power*.83)
-	else
-		for _, part in egg.group do part.Transparency = 1 end
-		debris(egg, count, 0.07, 0.2, power)
+	local height = egg.size.Y
+	local pose, scale = shellPose(egg)
+	local centre = pose * ((egg.center - egg.pivot) * scale)
+	local split = top and top:IsA("Model") and bottom and bottom:IsA("Model")
+	local fragments = {}
+	for _, part in egg.group do
+		local origin = part.CFrame
+		local upper = if split and top then part:IsDescendantOf(top) else origin.Y >= centre.Y
+		if not split and (part.Name:match("^Egg_") or part.Size.Y > height * .68) then
+			part.Transparency = 1
+		else
+			local pivot = centre + Vector3.yAxis * (if upper then .21 * height else -.21 * height)
+			table.insert(fragments, { part = part, pivot = pivot, localPose = origin - pivot, upper = upper })
+		end
 	end
-	for _, part in egg.base do
-		ctx.tween(part, 0.3, { Transparency = 1 })
-	end
+	local elapsed = 0
+	local side = if egg.tilt + egg.kick < 0 then 1 else -1
+	Fx.addUpdater(function(_dt: number, sdt: number): boolean
+		if box.Parent == nil then return false end
+		elapsed += sdt / math.max(ctx.speed, .2)
+		local t = math.min(elapsed / .56, 1)
+		local gravity = 2.46 * t * t
+		local rise = CFrame.new(height * Vector3.new(1.36 * side * t, 2.19 * t - gravity, .12 * t))
+			* CFrame.Angles(.78 * t, -.86 * t, -side * 3.45 * t)
+		local drop = CFrame.new(height * Vector3.new(-1.14 * side * t, .68 * t - gravity, .26 * t))
+			* CFrame.Angles(-.49 * t, .38 * t, side * 2.58 * t)
+		for _, item in fragments do
+			item.part.CFrame = CFrame.new(item.pivot) * (if item.upper then rise else drop) * item.localPose
+		end
+		egg.viewport.ImageTransparency = math.clamp((t - .52) / .48, 0, 1)
+		return t < 1
+	end)
+	debris(egg, if split then math.ceil(count * .55) else count, power, ctx.speed)
 	local shadow = box:FindFirstChild("Shadow")
-	if shadow then
-		ctx.tween(shadow, 0.3, { ImageTransparency = 1 })
-	end
+	if shadow then ctx.tween(shadow, .3, { ImageTransparency = 1 }) end
+	ctx.tween(egg.light, .28, { ImageTransparency = 1 })
 	ctx.maid:give(box)
 	task.delay(1.2 * ctx.speed, function()
-		if box.Parent then
-			box:Destroy()
-		end
+		if box.Parent then box:Destroy() end
 	end)
 end
 
@@ -1239,167 +1210,6 @@ end
 
 --- Weiches Radial-Licht (weiß, eingefärbt).
 EggShow.RADIAL = "rbxassetid://123953802071786"
---- Vignette (schwarz, Mitte durchsichtig) für Kontrast.
-EggShow.VIGNETTE = "rbxassetid://106556655752285"
-
---- Je Seltenheit: sky = Transparenz des Farbverlaufs (kleiner = deckender, nil = eigener Himmel der Show),
---- light = Grösse des Lichtkegels, motes = Funken je Takt, rays = Anzahl Strahlen-Balken, wisps = Nebelschwaden.
-local STAGES = {
-	{ sky = 0.45, light = 1.5, motes = 1, rays = 0, wisps = false },
-	{ sky = 0.32, light = 1.7, motes = 1, rays = 0, wisps = false },
-	{ sky = 0.2, light = 1.9, motes = 2, rays = 7, wisps = false },
-	{ sky = 0.12, light = 2.1, motes = 2, rays = 0, wisps = true },
-	{ sky = 0.15, light = 2.3, motes = 3, rays = 0, wisps = true },
-	{ sky = nil, light = 2.3, motes = 2, rays = 0, wisps = true },
-}
---- 11.12.2026 (Wunsch des Nutzers): neutrale Wartebühne bis zum Aufbrechen, damit der Hintergrund die Seltenheit
---- nicht vorher verrät. Die echte Bühne (Farbe der Seltenheit) baut hatch() beim Bruch.
-local NEUTRAL_STAGE = { sky = 0.4, light = 1.5, motes = 1, rays = 0, wisps = false }
-local NEUTRAL_COLOR = Color3.fromRGB(190, 182, 166)
-
-local function radial(parent: GuiObject, name: string, c: Color3, size: Vector2, y: number, transparency: number, zIndex: number): ImageLabel
-	local image: ImageLabel = Gui.new("ImageLabel", {
-		Name = name,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, y),
-		Size = UDim2.fromScale(size.Y * size.X / size.Y, size.Y),
-		BackgroundTransparency = 1,
-		Image = EggShow.RADIAL,
-		ImageColor3 = c,
-		ImageTransparency = 1,
-		ZIndex = zIndex,
-		Parent = parent,
-	})
-	Gui.new("UIAspectRatioConstraint", { AspectRatio = size.X / size.Y, DominantAxis = Enum.DominantAxis.Height, Parent = image })
-	Gui.tween(image, 0.5, { ImageTransparency = transparency })
-	return image
-end
-
---- Baut die Bühne der Seltenheit (einmal je Ergebnis; eine seltenere ersetzt eine schwächere).
-local function buildStage(ctx: any, neutral: boolean?)
-	local order = if neutral then 0 else math.clamp(tonumber(ctx.card.rarityOrder) or 1, 1, 7)
-	local config = if neutral then NEUTRAL_STAGE else STAGES[order]
-	local old = ctx.fxBack:FindFirstChild("Stage")
-	if config == nil then
-		-- Secret: eigene Bühne (Stille, Hyperraum, Regenbogen); die neutrale Wartebühne und ihr Himmel gehen weg
-		if old and (old:GetAttribute("Order") or 0) == 0 then
-			old:Destroy()
-			for _, child in ctx.sky:GetChildren() do
-				if child:IsA("UIGradient") then
-					child:Destroy()
-				end
-			end
-		end
-		return
-	end
-	if old then
-		if (old:GetAttribute("Order") or 0) >= order then
-			return
-		end
-		old:Destroy()
-	end
-	local c = if neutral then NEUTRAL_COLOR else color(ctx)
-	local stage: Frame = Gui.new("Frame", {
-		Name = "Stage",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		ZIndex = 0,
-		Parent = ctx.fxBack,
-	})
-	stage:SetAttribute("Order", order)
-	-- Kontrast: Welt dahinter leicht abgedunkelt (nur lokal, verschwindet mit der Bühne), Vignette an den Rändern
-	local grade: ColorCorrectionEffect = Gui.new("ColorCorrectionEffect", {
-		Name = "DrawUIStageGrade",
-		Saturation = 0,
-		Brightness = 0,
-		Parent = Lighting,
-	})
-	Gui.tween(grade, 0.5, { Saturation = .09, Brightness = -.04 })
-	Fx.addUpdater(function(): boolean
-		if stage.Parent == nil then
-			grade:Destroy()
-			return false
-		end
-		return true
-	end)
-	local vignette: ImageLabel = Gui.new("ImageLabel", {
-		Name = "Vignette",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1.15, 1.15),
-		BackgroundTransparency = 1,
-		Image = EggShow.VIGNETTE,
-		ImageTransparency = 1,
-		ScaleType = Enum.ScaleType.Stretch,
-		ZIndex = 0,
-		Parent = stage,
-	})
-	Gui.tween(vignette, 0.5, { ImageTransparency = .57 })
-	-- Himmel: Farbverlauf in der Seltenheits-Farbe, dunkel oben und unten
-	if config.sky then
-		local sky: Frame = ctx.sky
-		for _, child in sky:GetChildren() do
-			if child:IsA("UIGradient") then
-				child:Destroy()
-			end
-		end
-		sky.BackgroundColor3 = WHITE
-		Gui.gradient(sky, ColorSequence.new({
-			ColorSequenceKeypoint.new(0, c:Lerp(Color3.new(0, 0, 0), 0.92)),
-			ColorSequenceKeypoint.new(0.5, c:Lerp(Color3.new(0, 0, 0), 0.68)),
-			ColorSequenceKeypoint.new(1, c:Lerp(Color3.new(0, 0, 0), 0.88)),
-		}), 90)
-		Gui.tween(sky, 0.5, { BackgroundTransparency = .8 + .18 * config.sky })
-	end
-	-- Lichtkegel hinter dem Ei (atmet langsam) und Bodenschein unter dem Nest
-	-- Mythisch: Licht warm-hell statt rot, damit der Dino vor dem roten Himmel absticht
-	local lightColor = if order == 6 then Gui.lighten(c, 0.55) else c
-	local light = radial(stage, "Light", lightColor, Vector2.new(config.light, config.light), STAGE_CENTER_Y, 0.69, 1)
-	local core = radial(stage, "LightCore", Gui.lighten(c, 0.6), Vector2.new(config.light * 0.45, config.light * 0.45), STAGE_CENTER_Y, 0.61, 2)
-	radial(stage, "Ground", Gui.lighten(c, 0.2), Vector2.new(1.1, 0.22), STAGE_GROUND_Y, 0.61, 2)
-	local time = 0
-	Fx.addUpdater(function(dt: number): boolean
-		if light.Parent == nil then
-			return false
-		end
-		time += dt
-		local breathe = 1 + math.sin(time * 1.6) * 0.04
-		light.Size = UDim2.fromScale(config.light * breathe, config.light * breathe)
-		core.Size = UDim2.fromScale(config.light * 0.45 / breathe, config.light * 0.45 / breathe)
-		return true
-	end)
-	-- aufsteigende Funken über den ganzen Bildschirm
-	Fx.loopEmit(stage, 0.14, {
-		count = config.motes,
-		color = function()
-			return Gui.lighten(c, rng:NextNumber(0.2, 0.7))
-		end,
-		area = { 0.03, 0.85, 0.97, 1.02 },
-		angle = { -100, -80 },
-		speed = { 0.04, 0.12 },
-		life = { 2.5, 4.5 },
-		size = { 0.004, 0.011 },
-		shape = "diamond",
-		twinkle = 5,
-		alpha = 0.85,
-	})
-	if not neutral and order <= 3 then
-		local rays = Fx.rays(stage, Gui.lighten(c,.62), math.max(config.rays,7), 9, .155)
-		rays.Size = UDim2.fromScale(1.18,1.18)
-		rays.Position = UDim2.fromScale(0.5, STAGE_CENTER_Y)
-	end
-	if config.wisps then
-		sprite(stage, "wisps", {
-			size = 1.5,
-			position = UDim2.fromScale(0.5, STAGE_CENTER_Y),
-			color = c,
-			transparency = 0.5,
-			loop = true,
-			zIndex = 1,
-		})
-	end
-end
-
 local function setStage(ctx: any, stage: number)
 	local egg: ImageLabel? = ctx.view.eggImage
 	local glow: ImageLabel? = ctx.view.eggGlow
@@ -1412,32 +1222,31 @@ local function setStage(ctx: any, stage: number)
 	end
 end
 
---- Etwas bewegt sich im Ei (läuft im Hintergrund): ein Stoss von innen, dann schaukelt es gedämpft aus. Jedes Mal
---- etwas anders (Seite und Tempo zufällig).
+-- Rounded beats give even the quick grid opening a readable wind-up,
+-- a strong lean, a smaller counter-swing and a final settle.
+local function pulse(t: number, centre: number, width: number): number
+	local u = math.clamp(1 - math.abs(t - centre) / width, 0, 1)
+	return u * u * (3 - 2 * u)
+end
+
 local function stir(ctx: any, seconds: number, degrees: number)
-	local side = if rng:NextNumber() < 0.5 then -1 else 1
-	local hz = rng:NextNumber(1.7, 2.3)
+	local side = if rng:NextNumber() < .5 then -1 else 1
 	local egg = mixer(ctx)
-	if egg == nil then
-		local image: ImageLabel? = ctx.view.eggImage
-		if image then
-			run(ctx, seconds, function(a: number)
-				if not ctx.view.faceUp then
-					image.Rotation = side * degrees * math.sin(a * seconds * hz * math.pi * 2) * math.exp(-2.6 * a) * (1 - a * a)
-				end
-			end)
-		end
-		return
-	end
-	local ch = egg.ch
+	local image: ImageLabel? = ctx.view.eggImage
+	local peak = rng:NextNumber(.29, .35)
 	run(ctx, seconds, function(a: number)
-		local decay = math.exp(-2.6 * a) * math.min(a / 0.08, 1) * (1 - a * a)
-		ch.stirTilt = side * degrees * math.sin(a * seconds * hz * math.pi * 2) * decay
-		ch.stirSquash = -0.04 * math.max(0, 1 - a / 0.14)
+		local wind = pulse(a, .115, .115)
+		local tilt = side * degrees * (-.36 * wind + 1.66 * pulse(a, peak, .21)
+			- .87 * pulse(a, .59, .19) + .36 * pulse(a, .82, .18))
+		if egg then
+			egg.ch.stirTilt = tilt
+			egg.ch.stirSquash = -.075 * wind + .045 * pulse(a, peak, .18) - .032 * pulse(a, .55, .13)
+		elseif image and not ctx.view.faceUp then
+			image.Rotation = tilt
+		end
 	end)
 end
 
---- Das Ei hüpft einmal (läuft im Hintergrund): kurz ducken, Sprung im Bogen, weiche Landung.
 local function hop(ctx: any, seconds: number, degrees: number)
 	local egg = mixer(ctx)
 	if egg == nil then
@@ -1445,16 +1254,15 @@ local function hop(ctx: any, seconds: number, degrees: number)
 		return
 	end
 	local ch = egg.ch
-	local side = if rng:NextNumber() < 0.5 then -1 else 1
+	local side = if rng:NextNumber() < .5 then -1 else 1
 	run(ctx, seconds, function(alpha: number)
-		local a = math.clamp((alpha - .15) / .67, 0, 1)
+		local a = math.clamp((alpha - .16) / .62, 0, 1)
 		local air = 4 * a * (1 - a)
-		local squash = math.max(0, 1 - math.abs(alpha - .105) / .105) + .65 * math.max(0, 1 - math.abs(alpha - .846) / .12)
-		ch.hopSquash = -.09 * squash + air * .035
-		ch.hopLift = air * math.min(.115, degrees * .009)
-		ch.hopTilt = side * degrees * (air - .26 * squash)
-	end, function()
-		ch.hopSquash, ch.hopLift, ch.hopTilt = 0, 0, 0
+		local crouch = pulse(alpha, .105, .105)
+		local land = pulse(alpha, .825, .105)
+		ch.hopSquash = -.135 * crouch + .085 * pulse(alpha, .24, .14) - .115 * land + .033 * pulse(alpha, .94, .06)
+		ch.hopLift = air * math.min(.22, .075 + degrees * .011)
+		ch.hopTilt = side * degrees * (air * (1.55 - 1.36 * a) - .39 * crouch - .47 * land)
 	end)
 end
 
@@ -1464,7 +1272,7 @@ end
 local function crack(ctx: any, kind: string, seconds: number, strength: number?): number
 	local power = strength or 1
 	local loud = if ctx.spotlight then .5 else .3
-	local egg3d: Egg3D? = ctx.view.egg3d
+	local egg3d: Egg3D? = mixer(ctx)
 	if egg3d then
 		if egg3d.broken then
 			return 0
@@ -1475,8 +1283,9 @@ local function crack(ctx: any, kind: string, seconds: number, strength: number?)
 			end
 			local f = force * power
 			cue(ctx, "shell", loud * (0.4 + 0.6 * f), rng:NextNumber(0.95, 1.55) - 0.3 * f, 0.1 + 0.08 * f)
-			kick(egg3d, (if rng:NextNumber() < 0.5 then -1 else 1) * (1.5 + 6.5 * f))
-			debris(egg3d, if f > 0.7 then 3 else 1, 0.018, 0.04, 1.1, Vector3.new(x, y, z), 0.12, 0.5)
+			local side = if x < egg3d.center.X then -1 else 1
+			kick(egg3d, side * (2 + 7 * f), ctx.speed)
+			debris(egg3d, if f > .7 then 3 else 1, .82 + .5 * f, ctx.speed, Vector3.new(x, y, z))
 		end)
 	end
 	-- altes Ei-Bild: nächste der 3 Riss-Stufen
@@ -1523,7 +1332,6 @@ local function tint(ctx: any, c: Color3, quiet: boolean?)
 		return
 	end
 	cue(ctx, "note", .3, 1.12, .4)
-	ctx.maid:give(glow(ctx.holderBack, c, 1.25, 0.4))
 	Fx.emit(ctx.holderBack, {
 		count = 12,
 		color = Gui.lighten(c, 0.35),
@@ -1730,7 +1538,6 @@ type HatchOpts = {
 	burst: string?,
 	burstColor: Color3?,
 	--- 11.12.2026: läuft beim Aufbrechen (z. B. roter Himmel der Mythisch-Show)
-	onOpen: (() -> ())?,
 	burstSize: number?,
 	flash: number?,
 	wave: number?,
@@ -1756,7 +1563,7 @@ local function hatch(ctx: any, c: Color3, o: HatchOpts)
 		cue(ctx, "pop", .48, .78, .24)
 		if order >= 4 then cue(ctx, "thump", .42, .78, .30) end
 		ctx.maid:give(task.delay(.07 * speed, function()
-			cue(ctx, "note", .34, 1.0, .31)
+			cue(ctx, "note", .31, 1.0, .45)
 		end))
 	end
 	local egg3d: Egg3D? = view.egg3d
@@ -1770,18 +1577,9 @@ local function hatch(ctx: any, c: Color3, o: HatchOpts)
 			zIndex = 4,
 		})
 	end
-	-- 11.12.2026 (Wunsch des Nutzers): Farbe der Seltenheit erst jetzt, beim Aufbrechen (vorher neutrale Bühne)
+	HatchLight.burst(ctx)
 	if not o.silent then
-		local okStage, errStage = pcall(buildStage, ctx)
-		if not okStage then
-			warn(`[DrawUI] Bühne: {errStage}`)
-		end
-		if o.onOpen then
-			local okOpen, errOpen = pcall(o.onOpen)
-			if not okOpen then
-				warn(`[DrawUI] Öffnen: {errOpen}`)
-			end
-		end
+		HatchLight.reveal(ctx)
 		if o.reveal ~= "none" then
 			EggShow.backplate(ctx)
 		end
@@ -1789,7 +1587,7 @@ local function hatch(ctx: any, c: Color3, o: HatchOpts)
 	if o.burst then
 		sprite(ctx.fxBack, o.burst, { size = o.burstSize or 1, color = o.burstColor, speed = speed, zIndex = 2 })
 	end
-	local flashAlpha = math.min(o.flash or tier.flash, .29)
+	local flashAlpha = math.min(o.flash or tier.flash, .15)
 	if flashAlpha > 0 then
 		Fx.flash(ctx.fxFront, Gui.lighten(c, 0.7), 0.22 * speed, flashAlpha)
 	end
@@ -1831,8 +1629,13 @@ local function hatch(ctx: any, c: Color3, o: HatchOpts)
 	end
 	if not o.silent then
 		impactParticles(ctx, c, tier)
-		if tier.sparkle then
-			ctx.maid:give(task.delay(.16 * speed, function() cue(ctx, "note", .28, 1.26, .30) end))
+		ctx.maid:give(task.delay(.21 * speed, function()
+			cue(ctx, "note", .23, if order >= 3 then 1.26 else 1.5, .37)
+		end))
+		if tier.sparkle and order >= 3 then
+			ctx.maid:give(task.delay(.38 * speed, function()
+				cue(ctx, "note", .2, if order >= 5 then 2 else 1.5, .46)
+			end))
 		end
 	end
 	ctx.tween(ctx.holderScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -1930,7 +1733,6 @@ local function showRare(ctx: any)
 	local function at(t: number, fn: () -> ())
 		table.insert(beats, { t, fn })
 	end
-	at(0, function() dim(ctx, .68, .26) end)
 	at(0.1, function() stir(ctx, 0.6, 5) end)
 	at(near(0.65), function() crack(ctx, "hair", 0.55, 0.6) end)
 	at(1.3, function() stir(ctx, 0.5, 7) end)
@@ -1963,7 +1765,6 @@ local function showRare(ctx: any)
 		if beam then
 			ctx.tween(beam, 0.5, { ImageTransparency = 1 })
 		end
-		dim(ctx, BASE_DIM, 0.5)
 	end)
 	at(5.3, function() end)
 	timeline(ctx, { { 0, 0 }, { 1.6, 0.2 }, { 1.9, 0.5 }, { 3.1, 0.7 }, { 3.9, 1 } }, beats)
@@ -1980,7 +1781,6 @@ local function showEpic(ctx: any)
 	local function at(t: number, fn: () -> ())
 		table.insert(beats, { t, fn })
 	end
-	at(0, function() dim(ctx, .55, .35) end)
 	at(0.2, function() stir(ctx, 0.6, 5) end)
 	at(near(0.75), function() crack(ctx, "hair", 0.55, 0.6) end)
 	at(1.35, function()
@@ -1998,7 +1798,7 @@ local function showEpic(ctx: any)
 		at(0.95 + strike * 0.8, function()
 			local x0 = rng:NextNumber(0.1, 0.9)
 			Fx.lightning(ctx.fxFront, Vector2.new(x0, 0), Vector2.new(0.5 + rng:NextNumber(-0.04, 0.04), 0.47), c, 0.35, 4 + strike * 2)
-			Fx.flash(ctx.fxFront, c, 0.3, 0.3)
+			Fx.flash(ctx.fxFront, c, 0.3, 0.12)
 			Gui.playSound("epicThunder", 0.28, 0.9 + strike * 0.05)
 			ctx.maid:give(Fx.shake(ctx.root, 5 + strike * 2, 0.25))
 			crack(ctx, "branch", 0.45, 0.7 + strike * 0.1)
@@ -2015,7 +1815,6 @@ local function showEpic(ctx: any)
 	at(4.9, function()
 		hatch(ctx, c, { burst = "burst_pink", burstSize = 1.35, flash = 0.95, wave = 1.8, shake = 10 })
 		delayedTitle(ctx)
-		dim(ctx, BASE_DIM - 0.1, 0.6)
 	end)
 	at(6.3, function() end)
 	timeline(ctx, { { 0, 0 }, { 1.3, 0.2 }, { 1.6, 0.5 }, { 3.4, 0.75 }, { 4.9, 1 } }, beats)
@@ -2036,7 +1835,6 @@ local function showLegendary(ctx: any)
 	local function at(t: number, fn: () -> ())
 		table.insert(beats, { t, fn })
 	end
-	at(0, function() dim(ctx, .53, .4) end)
 	at(0.1, function() stir(ctx, 0.6, 5) end)
 	at(0.5, function()
 		-- Ei hebt ab
@@ -2137,7 +1935,6 @@ local function showLegendary(ctx: any)
 		if rays then
 			ctx.tween(rays, 0.6, { Size = UDim2.fromScale(1.4, 1.4) })
 		end
-		dim(ctx, BASE_DIM - 0.1, 0.6)
 	end)
 	at(7.8, function() end)
 	timeline(ctx, { { 0, 0 }, { 1.5, 0.2 }, { 1.9, 0.5 }, { 3.5, 0.65 }, { 4.7, 0.8 }, { 5.7, 1 } }, beats)
@@ -2152,34 +1949,12 @@ local function showMythic(ctx: any)
 	local tier = tierOf(ctx)
 	local closeBars = letterbox(ctx, 0.085)
 	local embers: thread? = nil
-	-- 11.12.2026 (Wunsch des Nutzers): roter Himmel und Rot-Filter erst beim Aufbrechen (onOpen in hatch)
-	local function openMythicSky()
-		for _, child in ctx.sky:GetChildren() do
-			if child:IsA("UIGradient") then
-				child:Destroy()
-			end
-		end
-		ctx.sky.BackgroundColor3 = WHITE
-		Gui.gradient(ctx.sky, ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(60, 0, 0)),
-			ColorSequenceKeypoint.new(0.6, Color3.fromRGB(190, 30, 15)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 110, 30)),
-		}), 90)
-		ctx.tween(ctx.sky, 0.4, { BackgroundTransparency = 0.05 })
-	end
-	local filter: ColorCorrectionEffect = ctx.maid:give(Gui.new("ColorCorrectionEffect", {
-		Name = "DrawUIMythicSky",
-		TintColor = WHITE,
-		Saturation = 0,
-		Parent = Lighting,
-	}))
 	local glut = Color3.fromRGB(255, 190, 110)
 	local beats: { { any } } = {}
 	local function at(t: number, fn: () -> ())
 		table.insert(beats, { t, fn })
 	end
 	at(0, function()
-		dim(ctx, 0.6, 1.0)
 		Gui.playSound("mythicRumble", .38)
 		ctx.maid:give(Fx.shake(ctx.root, 3, 2.6 * ctx.speed, false))
 		embers = ctx.maid:give(Fx.loopEmit(ctx.fxBack, 0.06, {
@@ -2209,7 +1984,7 @@ local function showMythic(ctx: any)
 	at(4.3, function()
 		-- Einschlag (vor dem Bruch): Blitz, Ring, Impact-Bild, grosser Riss
 		Gui.playSound("mythicImpact", .48)
-		Fx.flash(ctx.fxFront, Color3.fromRGB(255, 240, 220), 0.3 * ctx.speed, 0.6)
+		Fx.flash(ctx.fxFront, Color3.fromRGB(255, 240, 220), 0.3 * ctx.speed, 0.16)
 		Fx.shockwave(ctx.fxFront, Color3.fromRGB(255, 120, 40), 0.9 * ctx.speed, 2.6, Vector2.new(0.5, 0.47))
 		sprite(ctx.fxFront, "impact", { size = 0.8, color = Color3.fromRGB(255, 170, 120), speed = ctx.speed, first = 1 })
 		ctx.maid:give(Fx.shake(ctx.root, 14, 0.8))
@@ -2234,10 +2009,6 @@ local function showMythic(ctx: any)
 			wave = 2.2,
 			shake = 13,
 			reveal = "none",
-			onOpen = function()
-				openMythicSky()
-				ctx.tween(filter, 0.4, { TintColor = Color3.fromRGB(255, 120, 110), Saturation = 0.2 })
-			end,
 		})
 		silhouetteIn(ctx, glut, { hold = 0.7, sweep = 0.3, from = 1.15, rise = true }, function(angle: number)
 			-- Stampfen: kurzer Sprung, harte Landung, Funken zur Seite, Ring am Boden
@@ -2266,10 +2037,6 @@ local function showMythic(ctx: any)
 		if embers then
 			pcall(task.cancel, embers)
 		end
-		ctx.tween(filter, 1.2, { TintColor = Color3.fromRGB(255, 225, 220), Saturation = 0 })
-		-- Kontrast: roter Himmel tritt zurück, damit Dino und Band nicht im Rot untergehen
-		ctx.tween(ctx.sky, 1.2, { BackgroundTransparency = 0.6, BackgroundColor3 = Color3.fromRGB(80, 70, 70) })
-		dim(ctx, 0.12, 1.0)
 		closeBars()
 	end)
 	at(9.0, function() end)
@@ -2292,7 +2059,6 @@ local function showSecret(ctx: any)
 	end
 	at(0, function()
 		ctx.stopMusic()
-		dim(ctx, 0, 0.35)
 		ctx.tween(ctx.holderScale, 0.5, { Scale = 0.8 })
 		stir(ctx, 0.9, 3)
 	end)
@@ -2329,7 +2095,7 @@ local function showSecret(ctx: any)
 			scale += 0.17
 			Gui.playSound("whoosh", 1, 0.85 + push * 0.12)
 			ctx.tween(ctx.holderScale, 0.22, { Scale = scale }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			Fx.flash(ctx.fxFront, rainbow(push / 3), 0.25 * ctx.speed, 0.4)
+			Fx.flash(ctx.fxFront, rainbow(push / 3), 0.25 * ctx.speed, 0.12)
 			ctx.maid:give(Fx.shake(ctx.root, 6 + push * 3, 0.25))
 			crack(ctx, "branch", 0.5, 0.75 + push * 0.08)
 			Fx.emit(ctx.fxFront, {
@@ -2352,7 +2118,7 @@ local function showSecret(ctx: any)
 	at(5.2, function() charge(ctx, tier, WHITE, 1.2) end)
 	at(6.4, function()
 		-- Bruch: kurzer, halber Blitz (0,22 s), Ring und Speed-Linien HINTER dem Dino
-		Fx.flash(ctx.fxFront, WHITE, 0.22 * ctx.speed, 0.5)
+		Fx.flash(ctx.fxFront, WHITE, 0.22 * ctx.speed, 0.16)
 		Gui.playSound("mythicImpact", .48, 1.15)
 		local lines = ctx.maid:give(sprite(ctx.fxBack, "warp", {
 			size = 2.6,
@@ -2374,19 +2140,6 @@ local function showSecret(ctx: any)
 			end
 		end)
 		hatch(ctx, WHITE, { flash = 0, wave = 2.8, shake = 13, reveal = "none" })
-		-- Regenbogen-Himmel
-		ctx.sky.BackgroundColor3 = WHITE
-		local skyGradient: UIGradient = Gui.gradient(ctx.sky, Gui.rainbowSequence(), 45)
-		ctx.tween(ctx.sky, 1.0, { BackgroundTransparency = 0.8 })
-		local spinTime = 0
-		Fx.addUpdater(function(_dt: number, sdt: number): boolean
-			if skyGradient.Parent == nil then
-				return false
-			end
-			spinTime += sdt
-			skyGradient.Rotation = (45 + spinTime * 40) % 360
-			return true
-		end)
 		silhouetteIn(ctx, WHITE, { hold = 1.0, sweep = 0.45, from = 6, hover = 0.1, rainbow = true }, function(angle: number)
 			-- Drehung im Schweben, dann Einschlag
 			cue(ctx, "air", .34, 1.1, .4)
@@ -2420,7 +2173,6 @@ local function showSecret(ctx: any)
 		end)
 	end)
 	at(8.7, function()
-		dim(ctx, 0.2, 0.8)
 		closeBars()
 	end)
 	at(9.5, function() end)
@@ -2440,16 +2192,13 @@ local SHOWS: { [string]: (any) -> () } = {
 --- Volle Ei-Show der Seltenheit (Bildmitte). Im Sequenz-Thread aufrufen.
 function EggShow.play(ctx: any)
 	local fn = SHOWS[ctx.card.rarity] or showCommon
-	-- 11.12.2026: erst neutral, die Farbe der Seltenheit kommt beim Aufbrechen (hatch)
-	local ok, err = pcall(buildStage, ctx, true)
-	if not ok then
-		warn(`[DrawUI] Bühne: {err}`)
-	end
+	HatchLight.charge(ctx)
 	fn(ctx)
 end
 
 --- Kurzes Öffnen am Platz (Raster, etwa 1 s): regen, Haarriss, Riss um die Bruchkante, Bruch, Dino.
 function EggShow.quick(ctx: any)
+	HatchLight.charge(ctx)
 	local c = color(ctx)
 	local order = tonumber(ctx.card.rarityOrder) or 1
 	ctx.heatMax = if order >= 2 then 0.9 else 0.3
@@ -2467,9 +2216,7 @@ function EggShow.quick(ctx: any)
 	end)
 	at(0.6, function()
 		hatch(ctx, c, { flash = 0, wave = 0, silent = true, pieces = 10, power = 2.2, pop = QUICK_POP })
-		if order >= 2 then
-			Fx.flash(ctx.holderBack, c, 0.35 * ctx.speed, 0.6)
-		end
+		cue(ctx, "note", .17, 1 + order*.09, .28)
 	end)
 	at(1.03, function() end)
 	timeline(ctx, { { 0, 0.2 }, { 0.6, 1 } }, beats)
