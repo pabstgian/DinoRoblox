@@ -154,13 +154,21 @@ Economy.coins = {
 	--- Haken für spätere Events: Faktor auf alle Münzen aus Verkauf und Kampf (1 = aus).
 	eventMultiplier = 1,
 
-	--- Pets (Welle A 08.12.2026, Pets-Agent A2; Formel: Config/Companions.luau getPetIncome, Gutschrift:
-	--- CompanionService). Münzen pro Sekunde je ausgerüstetem Pet, nur bei aktiver Spielzeit (nicht AFK):
-	---     baseByRarity[Seltenheit] × min(1 + perLevel × (Level − 1), maxLevelFactor) × variantMultiplier × (Hybrid: hybridMultiplier)
-	--- Gestaffelt wie der Verkauf: ein Pet verdient seinen eigenen Verkaufspreis in 10 s (Gewöhnlich) bis 400 s
-	--- (Secret). 3 frühe Pets (Gewöhnlich bis Selten) bringen ca. 2–5 Münzen/s, also rund ein Drittel bis die Hälfte
-	--- dessen, was eine Minute Kampf oder Ziehen bringt (ca. 8/s); sie laufen beim Kämpfen und Ziehen mit. Alle Werte OFFEN.
+	--- Drei gewöhnliche Pets auf Level 1 verdienen zusammen den Listenpreis ihres Eis in 430 aktiven Sekunden.
+	--- In aktuellen Eiern folgen auf Common direkt Rare, Epic und Legendary. Uncommon ist nur für Altbestände.
 	petIncome = {
+		secondsPerEgg = 430,
+		referenceTeamSize = 3,
+		rarityFactor = {
+			Common = 1,
+			Uncommon = 1.025,
+			Rare = 1.05,
+			Epic = 1.10,
+			Legendary = 1.15,
+			Mythic = 1.20,
+			Secret = 1.25,
+		} :: { [string]: number },
+		--- Nur für alte Arten ohne Herkunfts- oder Heim-Ei.
 		baseByRarity = {
 			Common = 0.5,
 			Uncommon = 1,
@@ -185,8 +193,7 @@ Economy.coins = {
 		} :: { [string]: number },
 		--- Hybride geben mehr (gleich wie beim Verkauf).
 		hybridMultiplier = 2,
-		--- 13.12.2026 (Wunsch des Nutzers: "das passive Einkommen von den Dinos fünffachen"): Faktor auf alle Werte
-		--- oben (Companions.getPetIncome; Server, Anzeige und Offline-Einkommen). Kampf-Münzen: siehe battlePetSeconds.
+		--- Alter ×5-Faktor nur für denselben Altbestand. Für Eier gilt secondsPerEgg.
 		incomeMultiplier = 5,
 		--- Gutschrift alle tickSeconds Sekunden (Server). Höchstens maxElapsedSeconds pro Gutschrift (Deckel gegen
 		--- Ruckler und Zeitsprünge), höchstens maxPerSecond für alle Pets eines Spielers zusammen (Schutz gegen Konfig-Fehler).

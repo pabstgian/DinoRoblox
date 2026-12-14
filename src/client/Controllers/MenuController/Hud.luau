@@ -40,6 +40,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local RebirthConfig = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
+local Companions = require(ConfigFolder:WaitForChild("Companions") :: ModuleScript)
 local LuckConfig = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
 local WorldLock = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
 local BoostInfo = require(script.Parent:WaitForChild("BoostInfo") :: ModuleScript) -- Shop-Ausbau 08.12.2026
@@ -666,7 +667,7 @@ function Hud.new(ctx)
 			if paused then
 				return "Münzen · deine Pets pausieren (AFK)"
 			end
-			return `Münzen · deine Pets: +{Theme.abbreviate(rate)} pro Sekunde`
+			return `Münzen · deine Pets: +{Companions.formatRate(rate)} pro Sekunde`
 		end)
 		-- Pets geben Münzen: kleine Marke "+X/s" oben rechts an den Münzen (grau bei AFK, weg bei 0)
 		made.petRate = UIKit.new("Frame", {
@@ -873,7 +874,7 @@ function Hud.new(ctx)
 		end
 		local rate, paused = petRate()
 		ui.petRate.Visible = rate > 0
-		ui.petRateText.Text = `+{Theme.abbreviate(rate)}/s`
+		ui.petRateText.Text = `+{if rate < 1000 then Companions.formatRate(rate) else Theme.abbreviate(rate)}/s`
 		ui.petRateGradient.Color = Theme.sequence(if paused then Theme.buttons.inactive else Theme.buttons.confirm)
 	end
 

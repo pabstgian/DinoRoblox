@@ -21,6 +21,7 @@
 
 local Players = game:GetService("Players")
 
+local Companions = require(game:GetService("ReplicatedStorage").Shared.Config.Companions)
 local UIStyle = script.Parent.Parent.Parent.Parent.UIStyle
 local NewKit = require(UIStyle.Kit)
 local Theme = require(UIStyle.Theme)
@@ -779,7 +780,7 @@ return function(ctx)
 			petIncomeLabel.Text = "Pausiert"
 			petIncomeLabel.TextColor3 = Theme.colors.textDim
 		else
-			petIncomeLabel.Text = `+{NewKit.abbreviate(rate)}/s`
+			petIncomeLabel.Text = `+{if rate < 1000 then Companions.formatRate(rate) else NewKit.abbreviate(rate)}/s`
 			petIncomeLabel.TextColor3 = Theme.colors.coins
 		end
 	end

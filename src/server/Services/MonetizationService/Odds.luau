@@ -241,9 +241,10 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 		result.note = "Dieses Angebot ändert die Chancen nicht. Du öffnest Eier zu dritt, schneller oder automatisch, mit genau den Chancen des Eis."
 		result.withPurchase = { luck = currentLuck, rarities = result.current }
 	elseif effect == "companions" then
-		-- Welle A 08.12.2026: Pets geben nur Münzen, kein Glück. Statt companionLuck: Münzen/s je Seltenheit
-		-- (Level 1, ohne Variante, kein Hybrid), Feld petCoins.
-		result.note = "Mehr Pet-Plätze ändern deine Chancen nicht. Jedes ausgerüstete Pet bringt dir Münzen pro Sekunde, solange du spielst (je seltener, höher im Level, mit Variante oder als Hybrid, desto mehr)."
+		-- Die Tabelle zeigt ein konkretes Beispiel, da die Rate vom Ei abhängt.
+		local Eggs = require(ConfigFolder:WaitForChild("Eggs"))
+		local example = Eggs.list[1]
+		result.note = `Die Münzrate richtet sich nach dem Herkunfts-Ei, der Seltenheit, dem Level und der Variante. Beispielwerte für {example.displayName} auf Level 1 ohne Variante.`
 		result.withPurchase = { luck = currentLuck, rarities = result.current }
 		local Companions = require(ConfigFolder:WaitForChild("Companions")) :: any
 		local petCoins = {}
@@ -251,7 +252,7 @@ function Odds.build(key: string, effect: string, info: OddsInfo): { [string]: an
 			table.insert(petCoins, {
 				id = rarity.id,
 				displayName = rarity.displayName,
-				coinsPerSecond = Companions.getPetIncome(rarity.id, "None", 1, false),
+				coinsPerSecond = Companions.getPetIncome(rarity.id, "None", 1, false, example.id, nil),
 			})
 		end
 		result.petCoins = petCoins

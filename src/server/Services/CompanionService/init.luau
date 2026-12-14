@@ -5,7 +5,7 @@
 	Pets laufen dem Spieler in der Lobby nach (Darstellung: Client, CompanionController) und geben
 	Münzen pro Sekunde, aber nur bei aktiver Spielzeit. Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): Pets geben
 	Münzen UND Glück. Jede Art hat ein Profil (Config.Companions.petProfiles: Schatzsucher/Jäger/Allrounder/
-	Glücksbringer, nach Kampf-Rolle oder Override), das Münzen und Glück gewichtet. Pet-Glück ist ein Prozentwert
+	Glücksbringer, nach Kampf-Rolle oder Override), das nur das Glück gewichtet. Pet-Glück ist ein Prozentwert
 	(Companions.petLuck, Summe gedeckelt mit maxPercent), DrawService gibt ihn als petLuckPercent an Luck.compute
 	(Faktor, Deckel Luck.stacking.caps.pets). Sie kämpfen nicht mit. Beschreibung: docs/systeme/Companions.md.
 
@@ -34,7 +34,7 @@
 	  Abwesenheit zählt höchstens einmal, auch bei Server-Wechsel und Rejoin (Münzen und Stempel stehen im selben
 	  Spielstand). Zeit <= 0 (Uhr eines anderen Servers, Stempel aus der Zukunft) = nichts.
 	- Rate = min(gemerkte Rate, Rate jetzt aus dem Profil): nichts lässt sich über einen Rebirth retten (Welle E:
-	  Pets bleiben beim Rebirth, aber auf Level 1, also mit der kleineren Rate). Rate mit Pet-Profil (Münzen-Faktor).
+	  Pets bleiben beim Rebirth, aber auf Level 1, also mit der kleineren Rate).
 	  Gutschrift auf die Münzen des laufenden Durchgangs. Pet-Glück wirkt offline nicht (nur beim Ziehen).
 	- Client: Remote Income mit offline = true und message ("Willkommen zurück! ..."), verzögert.
 
@@ -87,6 +87,7 @@ end
 local ProfileData = loadModule(ServerScriptService, "Server", "Data")
 -- Welle D 08.12.2026: Rebirth-Trait "Münzen" (Pet-Einkommen), direkt laden (nicht in Config/init.luau).
 local Traits = loadModule(ReplicatedStorage, "Shared", "Config", "Traits")
+local Rebirth = loadModule(ReplicatedStorage, "Shared", "Config", "Rebirth")
 
 local CompanionsConfig = Config.Companions
 
@@ -192,7 +193,9 @@ local function valuesOf(dino: any, levelOverride: number?): (number, number)
 		dino.variant,
 		levelOverride or dino.level,
 		dino.isHybrid == true,
-		profileIdOf(dino)
+		profileIdOf(dino),
+		dino.egg,
+		dino.dinoId
 	)
 end
 
@@ -315,16 +318,15 @@ local function refreshSlots(player: Player): number
 	return profile.companionSlots
 end
 
---- Text für alle Clients: "DinoId,Variante,Level[,F];..." (nur ausgerüstete, höchstens Slots viele).
---- ",F" am Ende = fossilisiert (Modell 5 % grösser, Fehler-Runde B 07.12.2026). Alte Clients lesen nur 3 Felder.
-local function buildPublicText(profile: any): string
+--- Das fünfte Feld liefert die berechnete Rate inklusive Traits. Alte Clients lesen nur die ersten vier.
+local function buildPublicText(profile: any, perPet: { number }): string
 	local parts: { string } = {}
 	local count = math.min(#profile.companions, profile.companionSlots)
 	for i = 1, count do
 		local dino = profile.dinos[profile.companions[i]]
 		if dino ~= nil then
-			local fossil = if dino.fossilized == true then ",F" else ""
-			parts[#parts + 1] = `{dino.dinoId},{dino.variant},{dino.level}{fossil}`
+			local fossil = if dino.fossilized == true then "F" else ""
+			parts[#parts + 1] = `{dino.dinoId},{dino.variant},{dino.level},{fossil},{perPet[#parts + 1]}`
 		end
 	end
 	return table.concat(parts, ";")
@@ -363,9 +365,17 @@ local function isActiveNow(player: Player): boolean
 	return st == nil or st.active
 end
 
+-- Nur für die Anzeige. Data.addCoins wendet diesen Faktor bei der Auszahlung selbst an.
+local function displayFactor(rebirths: number): number
+	return if Rebirth.coinFactorApplies(COIN_REASON) then Rebirth.getCoinFactor(rebirths) else 1
+end
+
 local function buildState(player: Player, profile: any): { [string]: any }
 	local total, perPet, uids, luckTotal, perLuck = computeIncome(profile)
 	local rebirths = rebirthsOf(profile)
+	local factor = displayFactor(rebirths)
+	total *= factor
+	for i, rate in perPet do perPet[i] = rate * factor end
 	local nextBonus = CompanionsConfig.getNextRebirthBonus(rebirths)
 	-- Welle E 08.12.2026: Profil je Pet (Reihenfolge wie uids)
 	local profiles: { { [string]: any } } = {}
@@ -407,11 +417,11 @@ local function publish(player: Player)
 	if profile == nil then
 		return
 	end
-	local text = buildPublicText(profile)
+	local state = buildState(player, profile)
+	local text = buildPublicText(profile, state.petIncome)
 	if player:GetAttribute(ATTRIBUTE) ~= text then
 		player:SetAttribute(ATTRIBUTE, text)
 	end
-	local state = buildState(player, profile)
 	local shownRate = if state.earning then state.coinsPerSecond else 0
 	if player:GetAttribute(ATTR_RATE) ~= shownRate then
 		player:SetAttribute(ATTR_RATE, shownRate)
@@ -468,8 +478,8 @@ function CompanionService.getRebirthPreview(player: Player): { [string]: any }?
 	local coinsNow, _, _, luckNow = computeIncome(profile)
 	local coinsAfter, _, _, luckAfter = computeIncome(profile, 1)
 	return {
-		coinsNow = coinsNow,
-		coinsAfter = coinsAfter,
+		coinsNow = coinsNow * displayFactor(rebirthsOf(profile)),
+		coinsAfter = coinsAfter * displayFactor(rebirthsOf(profile) + 1),
 		luckNow = luckNow,
 		luckAfter = luckAfter,
 		luckNowText = CompanionsConfig.formatLuckPercent(luckNow),
@@ -772,14 +782,14 @@ local function creditCoins(player: Player, amount: number, reason: string): (num
 		end
 		return 0, nil
 	end
-	local ok, balance, err = pcall(addCoins, player, amount, reason)
+	local ok, balance, err, credited = pcall(addCoins, player, amount, reason)
 	if not ok or err ~= nil or type(balance) ~= "number" then
 		if not ok then
 			warn("[CompanionService] Data.addCoins fehlgeschlagen: " .. tostring(balance))
 		end
 		return 0, nil
 	end
-	return amount, balance
+	return credited or amount, balance
 end
 
 --- Ein Takt für einen Spieler: alle tickSeconds AFK prüfen und gutschreiben. Wartet nie.
@@ -813,8 +823,8 @@ local function tickIncome(player: Player, now: number)
 	-- Deckel: nie mehr als maxElapsedSeconds auf einmal (Server-Ruckler, Zeitsprung).
 	local seconds = math.min(elapsed, math.max(incomeNumber("maxElapsedSeconds", 15), 1))
 	local amount = rate * seconds + st.carry
-	local whole = math.floor(amount)
-	st.carry = math.clamp(amount - whole, 0, 0.999)
+	local whole = math.floor(amount + 1e-9)
+	st.carry = math.max(amount - whole, 0)
 	if whole <= 0 then
 		return
 	end

@@ -28,7 +28,7 @@
 	CompanionController.setAnimProvider(provider) (siehe ProceduralAnim.luau).
 
 	Welle A 08.12.2026: Begleiter heissen im Spiel "Pets" und bringen Münzen. Über jedem EIGENEN Pet steht
-	"+X/s" (gleiche Formel wie der Server: Config.Companions.getPetIncome), bei jeder Gutschrift
+	"+X/s" (Rate des Servers), bei jeder Gutschrift
 	(Remote Companion.Income) ersetzt „+N“ kurz die Rate (CoinFx.luau). Spieler-Attribut "PetCoinsPerSecond" = 0 bei
 	vorhandenen Pets heisst: der Server zahlt gerade nichts (AFK) -> Schild "Pausiert". Nur Anzeige.
 ]]
@@ -107,7 +107,7 @@ type Entity = {
 	fossil: boolean,
 	ownerUserId: number,
 	rarity: string,
-	hybrid: boolean, -- Welle A: Hybride bringen mehr Münzen (Anzeige)
+	rate: number,
 	unit: Vector3, -- Grösse bei Massstab 1 (X Breite, Y Höhe, Z Länge)
 	scale: number,
 	width: number,
@@ -241,19 +241,6 @@ end
 -- Münzen-Anzeige (Welle A 08.12.2026, nur eigene Pets)
 ---------------------------------------------------------------------------
 
-local function isHybridId(dinoId: string): boolean
-	if DinoData ~= nil and type(DinoData.getKind) == "function" then
-		local ok, kind = pcall(DinoData.getKind, dinoId)
-		return ok and kind == "Hybrid"
-	end
-	return false
-end
-
---- Münzen/s eines Pets (gleiche Formel wie der Server, nur zur Anzeige).
-local function entityRate(e: Entity): number
-	return Config.Companions.getPetIncome(e.rarity, e.variant, e.level, e.hybrid)
-end
-
 local function isOwn(e: Entity): boolean
 	return LocalPlayer ~= nil and e.ownerUserId == LocalPlayer.UserId
 end
@@ -266,7 +253,7 @@ local function refreshLabel(e: Entity)
 	local def = Config.Dinos.get(e.id) or Config.Hybrids.get(e.id)
 	local rate: string? = nil
 	if isOwn(e) and INCOME.enabled and INCOME.rateLabel then
-		rate = if ownEarning then "+" .. Config.Companions.formatRate(entityRate(e)) .. "/s"
+		rate = if ownEarning then "+" .. Config.Companions.formatRate(e.rate) .. "/s"
 			else tostring(INCOME.pausedText or "Pausiert")
 	end
 	CoinFx.update(model, e.unit.Y * e.scale, if def then def.displayName else e.id,
@@ -318,7 +305,7 @@ local function onIncome(payload: any)
 	local total = 0
 	local shown: { Entity } = {}
 	for i, e in owner.entities do
-		local rate = entityRate(e)
+		local rate = e.rate
 		total += rate
 		if i <= owner.showCount and e.model ~= nil and rate > 0 then
 			table.insert(shown, e)
@@ -334,12 +321,12 @@ local function onIncome(payload: any)
 		return
 	end
 	table.sort(shown, function(a: Entity, b: Entity): boolean
-		return entityRate(a) > entityRate(b)
+		return a.rate > b.rate
 	end)
 	local limit = math.max(math.floor(tonumber(INCOME.maxFloatsPerCredit) or 6), 1)
 	for i = 1, math.min(#shown, limit) do
 		local e = shown[i]
-		local share = math.floor(amount * entityRate(e) / total + 0.5)
+		local share = math.floor(amount * e.rate / total + 0.5)
 		local model = e.model
 		if share >= 1 and model ~= nil then
 			CoinFx.credit(model, "+" .. Config.Companions.formatRate(share))
@@ -347,7 +334,7 @@ local function onIncome(payload: any)
 	end
 end
 
-type ListInfo = { id: string, variant: string, level: number, fossil: boolean }
+type ListInfo = { id: string, variant: string, level: number, fossil: boolean, rate: number }
 
 local function parseList(text: string): { ListInfo }
 	local out: { ListInfo } = {}
@@ -366,7 +353,7 @@ local function parseList(text: string): { ListInfo }
 				variant = "None"
 			end
 			local level = math.clamp(math.floor(tonumber(fields[3]) or 1), 1, Config.Leveling.maxLevel)
-			table.insert(out, { id = id, variant = variant, level = level, fossil = fields[4] == "F" })
+			table.insert(out, { id = id, variant = variant, level = level, fossil = fields[4] == "F", rate = tonumber(fields[5]) or 0 })
 		end
 	end
 	return out
@@ -570,7 +557,7 @@ local function newEntity(info: ListInfo, ownerUserId: number): Entity
 		fossil = info.fossil,
 		ownerUserId = ownerUserId,
 		rarity = rarity,
-		hybrid = isHybridId(info.id),
+		rate = info.rate,
 		unit = unit,
 		scale = scale,
 		width = unit.X * scale,
@@ -651,6 +638,7 @@ local function syncOwner(owner: Owner)
 		end
 		if match ~= nil then
 			used[match] = true
+			match.rate = info.rate
 			if match.level ~= info.level or match.fossil ~= info.fossil then
 				match.level = info.level
 				match.fossil = info.fossil

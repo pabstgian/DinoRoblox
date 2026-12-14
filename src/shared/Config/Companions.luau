@@ -5,7 +5,7 @@
 	Welle A 08.12.2026 (Designer-Entscheid): Die ausgerüsteten Dinos heissen im Spiel "Pets" (vorher
 	"Begleiter"; Code-Namen wie Companion/companions bleiben). Pets laufen dem Spieler in der Lobby nach und
 	geben Münzen pro Sekunde. Sie kämpfen nicht mit. Welle E 08.12.2026: Pets geben wieder auch Glück (als
-	Faktor), das Verhältnis Münzen : Glück hängt vom Profil der Art ab (petProfiles, unten).
+	Faktor). Das Profil der Art ändert nur das Glück.
 
 	Plätze: 3 gratis. Die Gamepass-Stufen sind GESAMTE Platz-Zahlen (nicht zusätzlich): wer die Stufe 10
 	hat, hat 10 Plätze. Die höchste besessene Stufe zählt. gamepassKey verweist auf Monetization.gamepasses.
@@ -14,9 +14,8 @@
 
 	Münzen je Pet und Sekunde (Werte: Economy.coins.petIncome, Formel: Companions.getPetIncome):
 
-	    Münzen/s = baseByRarity[Seltenheit] × Level-Faktor × variantMultiplier[Variante] × (Hybrid ? hybridMultiplier : 1)
+	    Münzen/s = Ei-Münzwert / (secondsPerEgg × referenceTeamSize) × Seltenheits-Faktor × Level-Faktor × variantMultiplier[Variante] × (Hybrid ? hybridMultiplier : 1)
 	    Level-Faktor = min(1 + perLevel × (Level - 1), maxLevelFactor)
-	    Welle E 08.12.2026: dazu × Profil.coins (getPetValues).
 
 	Gutschrift nur auf dem Server (CompanionService), nur bei aktiver Spielzeit (nicht AFK), alle
 	petIncome.tickSeconds, mit Zeitstempel und Deckel. Doku: docs/systeme/Companions.md (Pets).
@@ -25,6 +24,8 @@
 ]]
 
 local Economy = require(script.Parent.Economy)
+local Eggs = require(script.Parent.Eggs)
+local Hybrids = require(script.Parent.Hybrids)
 
 local Companions = {}
 
@@ -55,16 +56,8 @@ Companions.rebirthBonusSlots = {
 } :: { RebirthSlotBonus }
 
 --[[
-	Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md "Pets geben Münzen UND Glück, das Verhältnis ist je nach Pet
-	verschieden"). Jede Art hat ein PROFIL. Es verteilt die Stärke eines Pets auf Münzen und Glück:
-
-	    Münzen/s = getPetIncome(...)  × Profil.coins        (Economy.coins.petIncome, wie bisher)
-	    Glück %  = getPetLuckBase(...) × Profil.luck        (petLuck unten)
-
-	Profil der Art: petProfileOverrides[dinoId], sonst petProfileByRole[Rolle aus Shared/Data/DinoStats], sonst
-	(Hybride, Arten ohne Rolle) stabil per Hash der ID aus petProfileHashList. Die Summe coins + luck ist bei allen
-	Profilen 2: kein Profil ist insgesamt besser, nur anders verteilt. Rollen sind etwa gleich häufig (31 Balanced,
-	29 Damage, 31 Speed, 33 Tank).
+	Das Profil ändert nur das Glück. Bei gleichem Ei und gleicher Seltenheit verdienen alle Rollen gleich viel.
+	Das Feld coins bleibt für ältere Anzeigen bei 1.
 	Das Glück aller ausgerüsteten Pets wird addiert, höchstens petLuck.maxPercent, und wirkt als FAKTOR
 	× (1 + Prozent / 100) in Luck.compute (Deckel Luck.stacking.caps.pets).
 	"Beste ausrüsten" (Remote Companion.EquipBest): Gesamtwert = Anteil an allen eigenen Pet-Münzen + Anteil am
@@ -73,13 +66,13 @@ Companions.rebirthBonusSlots = {
 export type PetProfile = { name: string, coins: number, luck: number }
 
 Companions.petProfiles = {
-	Hoard = { name = "Schatzsucher", coins = 1.5, luck = 0.5 },
-	Hunter = { name = "Jäger", coins = 1.2, luck = 0.8 },
+	Hoard = { name = "Schatzsucher", coins = 1, luck = 0.5 },
+	Hunter = { name = "Jäger", coins = 1, luck = 0.8 },
 	Balanced = { name = "Allrounder", coins = 1, luck = 1 },
-	Charm = { name = "Glücksbringer", coins = 0.6, luck = 1.4 },
+	Charm = { name = "Glücksbringer", coins = 1, luck = 1.4 },
 } :: { [string]: PetProfile }
 
---- Rolle (DinoStats.role) -> Profil. Tanks sammeln Münzen, flinke Arten bringen Glück.
+--- Rolle (DinoStats.role) -> Profil. Flinke Arten bringen mehr Glück.
 Companions.petProfileByRole = {
 	Tank = "Hoard",
 	Damage = "Hunter",
@@ -301,14 +294,45 @@ function Companions.getPetIncomeConfig(): { [string]: any }?
 	return coins.petIncome
 end
 
---- Münzen pro Sekunde EINES Pets (Formel oben). Unbekannte Seltenheit oder fehlende Werte: 0.
---- Der Server rechnet damit (CompanionService); der Client nur zur Anzeige.
-function Companions.getPetIncome(rarityId: string?, variantId: string?, level: number?, isHybrid: boolean?): number
+-- Fossil- und Spezial-Eier kosten keine Münzen. Die Preis-Kurve aus Eggs in die andere Richtung
+-- lesen, damit ihr Münzwert innerhalb des Zeitalters dieselbe Rangfolge wie ihr Kampfbonus hat.
+local function eggValue(egg: Eggs.EggInfo): number
+	if egg.currency == "Coins" then
+		return egg.price
+	end
+	local bonus = Eggs.slotStatBonus[egg.age][egg.slot]
+	return Eggs.prices[egg.age][1] * bonus ^ (1 / Eggs.statPriceExponent)
+end
+
+-- Dieselbe Art kann aus mehreren Eiern kommen. Nur bei alten Spielständen fehlt die Herkunft.
+local function originValue(eggId: string?, dinoId: string?, isHybrid: boolean?): number?
+	local source = if eggId then Eggs.get(eggId) else nil
+	if source then return eggValue(source) end
+	if not dinoId then return nil end
+	local hybrid = if isHybrid then Hybrids.get(dinoId) else nil
+	if hybrid then
+		local best = 0
+		for _, parent in hybrid.parents do
+			local id = Eggs.homeEggOf(parent)
+			if id then best = math.max(best, eggValue(Eggs.byId[id])) end
+		end
+		return if best > 0 then best else nil
+	end
+	local id = Eggs.homeEggOf(dinoId)
+	return if id then eggValue(Eggs.byId[id]) else nil
+end
+
+--- Basis je Pet ohne Rundung. CompanionService überträgt Bruchteile auf die nächste Gutschrift.
+function Companions.getPetIncome(
+	rarityId: string?, variantId: string?, level: number?, isHybrid: boolean?, eggId: string?, dinoId: string?
+): number
 	local cfg = Companions.getPetIncomeConfig()
-	if cfg == nil or rarityId == nil or type(cfg.baseByRarity) ~= "table" then
+	if cfg == nil or rarityId == nil then
 		return 0
 	end
-	local base = math.max(finiteNumber(cfg.baseByRarity[rarityId], 0), 0)
+	local price = originValue(eggId, dinoId, isHybrid)
+	local base = if price then price * finiteNumber(cfg.rarityFactor[rarityId], 0) / (cfg.secondsPerEgg * cfg.referenceTeamSize)
+		else finiteNumber(cfg.baseByRarity[rarityId], 0) * finiteNumber(cfg.incomeMultiplier, 1)
 	if base <= 0 then
 		return 0
 	end
@@ -321,9 +345,7 @@ function Companions.getPetIncome(rarityId: string?, variantId: string?, level: n
 	local variants = if type(cfg.variantMultiplier) == "table" then cfg.variantMultiplier else {}
 	local variant = math.max(finiteNumber(if variantId then variants[variantId] else nil, 1), 0)
 	local hybrid = if isHybrid == true then math.max(finiteNumber(cfg.hybridMultiplier, 1), 0) else 1
-	-- 13.12.2026: allgemeiner Faktor (Economy.coins.petIncome.incomeMultiplier, 5)
-	local multiplier = math.max(finiteNumber(cfg.incomeMultiplier, 1), 0)
-	local value = base * levelFactor * variant * hybrid * multiplier
+	local value = base * levelFactor * variant * hybrid
 	return math.max(finiteNumber(value, 0), 0)
 end
 
@@ -403,10 +425,12 @@ function Companions.getPetValues(
 	variantId: string?,
 	level: number?,
 	isHybrid: boolean?,
-	profileId: string?
+	profileId: string?,
+	eggId: string?,
+	dinoId: string?
 ): (number, number)
 	local profile = Companions.getPetProfile(profileId)
-	local coins = Companions.getPetIncome(rarityId, variantId, level, isHybrid) * math.max(finiteNumber(profile.coins, 1), 0)
+	local coins = Companions.getPetIncome(rarityId, variantId, level, isHybrid, eggId, dinoId)
 	local luck = Companions.getPetLuckBase(rarityId, variantId, level, isHybrid) * math.max(finiteNumber(profile.luck, 1), 0)
 	return math.max(finiteNumber(coins, 0), 0), math.max(finiteNumber(luck, 0), 0)
 end
@@ -442,9 +466,12 @@ function Companions.capPetIncome(total: number): number
 	return value
 end
 
---- Anzeige "1,5" / "12" / "1'234" für Münzen pro Sekunde (eine Nachkommastelle unter 10).
+--- Anzeige "1,5" / "12" / "1'234" für Münzen pro Sekunde (auch für kleine Start-Eier).
 function Companions.formatRate(perSecond: number): string
 	local value = math.max(finiteNumber(perSecond, 0), 0)
+	if value > 0 and value < 1 then
+		return (string.gsub(string.format("%.2f", value), "%.", ","))
+	end
 	if value < 10 then
 		local rounded = math.floor(value * 10 + 0.5) / 10
 		if rounded == math.floor(rounded) then
