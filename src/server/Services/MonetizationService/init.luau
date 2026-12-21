@@ -616,8 +616,12 @@ local function nextEggCredit(player: Player): (string?, number)
 		return nil, 0
 	end
 	for pack, count in credits do
-		if type(pack) == "string" and type(count) == "number" and count >= 1 and Eggs.legacyPackSlots[pack] ~= nil then
-			return pack, math.floor(count)
+		if type(pack) == "string" and type(count) == "number" and count >= 1 then
+			-- Coin gifts have no legacy pack alias. grantPack accepts canonical egg IDs too.
+			local egg = Eggs.get(pack)
+			if Eggs.legacyPackSlots[pack] ~= nil or (egg and egg.kind == "Coins") then
+				return pack, math.floor(count)
+			end
 		end
 	end
 	return nil, 0
@@ -684,6 +688,35 @@ local function redeemEggCredits(player: Player)
 		end
 		redeeming[player] = nil
 	end)
+end
+
+-- Server-only raid gifts. Reuse the saved queue, including inventory retries and rejoin.
+function MonetizationService.queueFreeEggs(player: Player, kind: string, count: number, delay: number?): boolean
+	if not isPlayer(player) or player.Parent ~= Players or type(count) ~= "number" or count < 1 or count % 1 ~= 0 then
+		return false
+	end
+	if delay ~= nil and (type(delay) ~= "number" or not (delay >= 0 and delay < math.huge)) then
+		return false
+	end
+	local pack: string? = nil
+	if kind == "Special" then
+		pack = "MegaPack"
+	elseif kind == "Coin" then
+		local profile = Data.getProfile(player)
+		if not profile then return false end
+		local best = -1
+		for _, egg in Eggs.list do
+			if egg.kind == "Coins" and Eggs.isUnlockedIn(profile.ageProgress, egg.id) then
+				local score = Eggs.eggBonusOf(egg.id) or 0
+				if score > best then
+					pack, best = egg.id, score
+				end
+			end
+		end
+	end
+	if not pack or not addEggCredits(player, pack, count) then return false end
+	task.delay(delay or 0, redeemEggCredits, player)
+	return true
 end
 
 --- Zusätzliche Inventarplätze aus dem Saison-Pass (SeasonPassService führt sie in extra.SeasonPass).

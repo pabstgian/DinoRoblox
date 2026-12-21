@@ -333,6 +333,39 @@ return function(ctx)
 	caption(soundSection, "Die Lautstärke gilt für diese Sitzung.")
 
 	local displaySection = section("Anzeige")
+	-- This older Rojo checkout lacks the dedicated mode selector and its
+	-- Settings controls. Keep those in charge wherever they are present.
+	local refreshGraphics = nil
+	if not script.Parent.Parent.Parent:FindFirstChild("ModeSelectController") then
+		local device = require(ReplicatedStorage.Shared.Modules.DeviceMode)
+		caption(displaySection, "Grafikmodus")
+		local row = UI.new("Frame", {
+			Name = "GraphicsMode", Size = UDim2.new(1, 0, 0, 50), LayoutOrder = nextOrder(),
+		}, displaySection)
+		local options = {}
+		refreshGraphics = function()
+			local mode = device.get()
+			local selected = if device.hasExplicitChoice() then mode else "auto"
+			options.auto.setText(if mode == "phone" then "Auto (Mobile)" else "Auto (PC)")
+			for id, button in options do
+				button.setColor(if id == selected then "confirm" else "inactive")
+			end
+		end
+		for index, id in { "auto", "pc", "phone" } do
+			local button = UI.button({
+				name = id, parent = row, text = if id == "auto" then "Auto" elseif id == "pc" then "PC" else "Mobile",
+				color = "inactive", textSize = 18, position = UDim2.new((index - 1) / 3, 5, 0, 0),
+				size = Vector2.new(140, 44),
+				onClick = function()
+					if id == "auto" then device.useAutomatic() else device.set(id) end
+					refreshGraphics()
+				end,
+			})
+			button.button.Size = UDim2.new(1 / 3, -10, 1, -6)
+			options[id] = button
+		end
+		refreshGraphics()
+	end
 	slider({
 		parent = displaySection,
 		label = "Menü-Grösse",
@@ -448,6 +481,7 @@ return function(ctx)
 	selectPage(1)
 
 	handle.open = function()
+		if refreshGraphics then refreshGraphics() end
 		win.open()
 		-- STUDIO-TEST: Der Controller kann nach dem ersten Öffnen erst später laden; Wirkung hier erneut setzen.
 		applyCompanions()

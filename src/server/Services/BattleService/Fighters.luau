@@ -221,7 +221,7 @@ end
 --[[
 	Boss-Vorgabe. Die Werte richten sich nach dem Durchschnitt aller Spieler-Kämpfer:
 	    HP          = Ø HP × hpFactor × (1 + (Spieler - 1) × hpPerExtraPlayer)
-	    Angriff     = Ø Angriff × attackFactor
+	    Angriff     = Ø Angriff × attackFactor × (1 + (Spieler - 2) × attackPerExtraPlayer)
 	    Verteidigung = Ø Verteidigung × defenseFactor
 ]]
 function Fighters.boss(bossDef: any, playerFighters: { FighterSpec }, playerCount: number): FighterSpec
@@ -238,7 +238,12 @@ function Fighters.boss(bossDef: any, playerFighters: { FighterSpec }, playerCoun
 	end
 
 	local raid = Config.Battle.bossRaid
-	local hpScale = 1 + math.max(playerCount - 1, 0) * raid.hpPerExtraPlayer
+	assert(playerCount >= raid.minPlayers and playerCount <= raid.maxPlayers and playerCount % 1 == 0, "Invalid raid party size")
+	local hpScale = 1 + (playerCount - 1) * raid.hpPerExtraPlayer
+	local extra = playerCount - raid.minPlayers
+	local baseAttack = math.max(1, math.round(sumAttack / count * bossDef.attackFactor))
+	-- Keep the increase visible even for an unusually low-stat starter team.
+	local attackBonus = math.max(extra, math.round(baseAttack * extra * raid.attackPerExtraPlayer))
 	local comboBase = Rules.getComboSpec("Legendary")
 
 	return {
@@ -251,7 +256,7 @@ function Fighters.boss(bossDef: any, playerFighters: { FighterSpec }, playerCoun
 		rarity = "Legendary",
 		stats = {
 			hp = math.max(1, math.floor(sumHp / count * bossDef.hpFactor * hpScale + 0.5)),
-			attack = math.max(1, math.floor(sumAttack / count * bossDef.attackFactor + 0.5)),
+			attack = baseAttack + attackBonus,
 			defense = math.max(1, math.floor(sumDefense / count * bossDef.defenseFactor + 0.5)),
 			speed = bossDef.speed,
 		},

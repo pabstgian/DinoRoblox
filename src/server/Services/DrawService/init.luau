@@ -1515,6 +1515,7 @@ local function autoLoop(player: Player, token: number)
 end
 
 local function startAuto(player: Player, requestedEgg: any)
+	if player:GetAttribute("InBossRaid") then return end
 	local state = states[player]
 	if state == nil then
 		return
@@ -1672,6 +1673,7 @@ end
 
 --- Draw.BuyPack(eggId, count?): count 1 (Standard) oder 3 (Triple Open).
 local function handleBuyPack(player: Player, eggId: any, count: any)
+	if player:GetAttribute("InBossRaid") then return end
 	if not Net.rateLimit(player, "Draw.BuyPack", 4) then
 		notify(player, "tooFast")
 		return

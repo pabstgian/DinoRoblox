@@ -450,6 +450,7 @@ function Hud.new(parent: Instance, ctx: any): any
 	self.timer.TextSize = pick(38,28)
 	Look.type(self.timer,4)
 	Look.type(self.subtitle,2)
+	self.modeCaption = self.subtitle.Text
 	local forfeitSize = pick(46, 40)
 	self.forfeitButton = Kit.button({
 		name = "Forfeit",
@@ -1236,6 +1237,32 @@ function Hud:_showBlockBubble()
 	self.blockBubble = { holder = holder, scale = scale, ring = ring, ringStroke = ringStroke, button = button }
 end
 
+-- A normal hit identifies one player on contact. A special telegraphs the
+-- whole party before impact. Reuse the timer caption, leaving taps and the
+-- server's actual block window untouched.
+function Hud:raidTarget(ref: number, targetRef: number?, area: boolean)
+	if self.state.mode ~= "BossRaid" or not self.enemy or self.enemy.ref ~= ref then return end
+	if targetRef == nil then
+		self.raidArea = false
+		self.focusUntil = nil
+		self.subtitle.Text = self.modeCaption
+		self.subtitle.TextColor3 = TC.textDim
+	elseif self.ended or self.enemy.defeated then
+		return
+	elseif area then
+		self.raidArea = true
+		self.focusUntil = nil
+		self.subtitle.Text = "AREA ATTACK · ALL PLAYERS"
+		self.subtitle.TextColor3 = KH.block
+	elseif not self.raidArea then
+		local target = self.state.units[targetRef]
+		if not target or target.side ~= self.state.yourSide then return end
+		self.focusUntil = Rules.now() + 1
+		self.subtitle.Text = if target.isYou then "BOSS TARGET · YOU" else `BOSS TARGET · {target.name}`
+		self.subtitle.TextColor3 = if target.isYou then KH.block else TC.accent
+	end
+end
+
 --[[
 	Block-Vorwarnung (Ereignis BlockWarning). warning = { attackerRef, impactAt, isSuper, blockBonus? } oder nil.
 	Block-Fenster: Rules.blockWindow(impactAt, blockBonus).
@@ -1265,7 +1292,7 @@ function Hud:setBlockWarning(warning: any)
 	self.edge.Visible = true
 	self.blockBubbleResult = nil
 	self:_showBlockBubble()
-	self:showSubBanner(T.blockWarning, KH.block, 0.8)
+	self:showSubBanner(if self.raidArea then `ALL PLAYERS · {T.blockWarning}` else T.blockWarning, KH.block, 0.8)
 	playSound("blockWarning")
 end
 
@@ -1405,6 +1432,9 @@ end
 
 function Hud:update(now: number)
 	local state = self.state
+	if (self.focusUntil and now >= self.focusUntil) or (self.raidArea and self.enemy.defeated) then
+		self:raidTarget(self.enemy.ref, nil, false)
+	end
 
 	-- Countdown (nur ohne VS-Bildschirm) und Kampfzeit
 	if now < state.startAt then
@@ -1560,6 +1590,7 @@ end
 --- Kampf vorbei: Eingabeknöpfe und Schilder aus.
 function Hud:setEnded()
 	self.ended = true
+	if self.raidArea or self.focusUntil then self:raidTarget(self.enemy.ref, nil, false) end
 	self:setBlockWarning(nil)
 	if self.confirm ~= nil then
 		local panel = self.confirm

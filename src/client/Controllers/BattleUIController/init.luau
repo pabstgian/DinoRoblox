@@ -670,6 +670,10 @@ end
 
 --- Suche (1v1) oder Raid-Warteraum betreten.
 local function joinMode(modeKey: string)
+	if modeKey == "BossRaid" then
+		require(script.Parent.RaidController).open()
+		return
+	end
 	if busy or view ~= nil then
 		return
 	end
@@ -1124,6 +1128,9 @@ handlers[ET.Hit] = function(v, e)
 	end
 	-- Angriffsanimationen 11.12.2026: Zahl, Hit-Reaktion und Töne erst am Einschlag-Marker des Angriffs
 	local function show()
+		if kind == HK.Normal and attackerRef == v.raidBossRef then
+			v.hud:raidTarget(attackerRef, targetRef, false)
+		end
 		v.hud:damageNumber(targetRef, amount or 0, kind, flags)
 		if Events.hasFlag(flags, HF.Dodged) then
 			playSound("dodge")
@@ -1289,6 +1296,7 @@ handlers[ET.ComboStart] = function(v, e)
 	end
 	local previous = unit.pending
 	unit.pending = { isSuper = isSuper, impactAt = impactAt }
+	if ref == v.raidBossRef then v.hud:raidTarget(ref, 0, true) end
 	-- Angriffsanimationen 11.12.2026: Ausholen bis zum Einschlag (ersetzt "SuperWindup")
 	Strikes.onComboStart(v, ref, isSuper, impactAt)
 	if isSuper and unit.isYou and v.coach ~= nil then
@@ -1329,6 +1337,7 @@ handlers[ET.ComboCancel] = function(v, e)
 		return
 	end
 	unit.pending = nil
+	if ref == v.raidBossRef then v.hud:raidTarget(ref, nil, false) end
 	v.arena:setGlow(ref, nil)
 	clearWarningFrom(v, ref)
 	Strikes.cancel(v, ref) -- Angriffsanimationen: Ausholen stoppt, Effekte weg
@@ -1345,6 +1354,7 @@ handlers[ET.Special] = function(v, e)
 		return
 	end
 	unit.pending = nil
+	if ref == v.raidBossRef then v.hud:raidTarget(ref, nil, false) end
 	v.arena:setGlow(ref, nil)
 	local dino = unit.dinos[unit.active]
 	if not isSuper then
@@ -1356,6 +1366,9 @@ handlers[ET.Special] = function(v, e)
 	end
 	-- Angriffsanimationen 11.12.2026: Splitter, Wackeln und Zoom am Einschlag-Marker der Bubble-Attacke
 	Strikes.onSpecial(v, ref, isSuper, deferred(v, function()
+		if v.raidScene then
+			pcall(v.raidScene.impact, v.raidScene, ref, isSuper)
+		end
 		for _, target in v.state.order do
 			if target.side ~= unit.side and target.onField and not target.defeated then
 				v.arena:impact(target.ref, if isSuper then C.damageSuper else C.damageSpecial, if isSuper then 1 else 0.6)
@@ -1477,6 +1490,9 @@ local function onEvents(battleId: any, list: any)
 			local handler = handlers[e[1]]
 			if handler ~= nil then
 				local ok, err = pcall(handler, v, e)
+				if ok and v.raidScene then
+					ok, err = pcall(v.raidScene.event, v.raidScene, e)
+				end
 				if not ok and not warnedHandlers[e[1]] then
 					warnedHandlers[e[1]] = true
 					warn(`[BattleUI] Ereignis {tostring(e[1])} fehlgeschlagen: {tostring(err)}`)
@@ -1644,6 +1660,9 @@ local function onEnded(result: any)
 			end
 		end
 	end
+	if v.raidScene then
+		pcall(v.raidScene.finish, v.raidScene, result)
+	end
 	v.arena:victory(refs, result.victoryAnimation)
 	local aborted = winnerSide == 0 or result.reason == Events.EndReason.Aborted
 	-- Kampf-Musik ausblenden; die Lobby-Musik setzt der SoundController nach dem Kampf wieder ein.
@@ -1750,7 +1769,25 @@ onStarted = function(info: any)
 	pcall(v.arena.setAvatars, v.arena, avatarSpecs)
 
 	-- P2-UI Kampf: VS-Bildschirm mit Countdown 3-2-1, solange der Start noch kommt (sonst direkt die HUD)
-	local showVs = state.startAt - Rules.now() > 0.8
+	if state.mode == "BossRaid" then
+		for _, unit in state.order do
+			local dino = unit.dinos[unit.active] or unit.dinos[1]
+			if unit.side ~= state.yourSide and dino and dino.boss then
+				v.raidBossRef = unit.ref
+				-- The intro shares the regular countdown. Never hold up player input.
+				local ok, scene = pcall(function()
+					return require(script.Parent.Parent.Raids.Scene).attach(v, dino.boss.id)
+				end)
+				if ok then
+					v.raidScene = scene
+				else
+					warn("[BattleUI] Raid intro unavailable", scene)
+				end
+				break
+			end
+		end
+	end
+	local showVs = state.startAt - Rules.now() > 0.8 and not v.raidScene
 	if showVs then
 		local ok, vs = pcall(Flow.vs, state, {
 			arena = v.arena,
@@ -2173,6 +2210,11 @@ function BattleUIController.isOpen(): boolean
 end
 
 --- true, solange die Kampf-Ansicht offen ist (für andere Controller, z. B. Menüs ausblenden).
+-- Presentation only. Read the same actors and contact cues as the battle camera.
+function BattleUIController.crowdViews(): (any, { [any]: any }, any)
+	return view, spectated, C
+end
+
 function BattleUIController.isInBattleView(): boolean
 	return view ~= nil
 end

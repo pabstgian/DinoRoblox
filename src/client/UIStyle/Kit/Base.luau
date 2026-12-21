@@ -10,6 +10,7 @@
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+local DeviceMode = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("DeviceMode") :: ModuleScript)
 
 local Theme = require(script.Parent.Parent.Theme)
 
@@ -40,9 +41,13 @@ Base.Settings = {
 -- Gerät und Skalierung
 ---------------------------------------------------------------------------
 
---- true auf Handy/Tablet ohne Tastatur.
+--- Input affordances such as the joystick's safe area always use real hardware.
 function Base.isTouch(): boolean
 	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+end
+
+function Base.isMobile(): boolean
+	return DeviceMode.isPhone()
 end
 
 type Screen = { gui: ScreenGui, root: Frame, scale: UIScale }
@@ -58,7 +63,7 @@ local function applyScale(screen: Screen)
 	if size.X < 1 or size.Y < 1 then
 		return
 	end
-	local base = Theme.computeScale(size, Base.isTouch())
+	local base = Theme.computeScale(size, Base.isMobile())
 	-- Den Platz für Menüs mit festen Bedienelementen beim Vergrössern erhalten.
 	local limit = math.max(base, math.min(size.X / 660, size.Y / 360))
 	local s = math.min(base * menuScale, limit)
@@ -120,6 +125,10 @@ function Base.setMenuScale(value: number)
 		end
 	end
 end
+
+DeviceMode.onChanged(function()
+	Base.setMenuScale(menuScale)
+end)
 
 --- Aktueller UIScale-Faktor.
 function Base.getScale(): number

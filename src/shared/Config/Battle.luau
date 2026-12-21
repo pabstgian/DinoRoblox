@@ -212,7 +212,7 @@ export type BossDef = {
 	--- Modell-Vorlage (Dino-ID) und Vergrösserung für die Anzeige.
 	modelDinoId: string,
 	modelScale: number,
-	--- HP = Durchschnitts-HP der Spieler-Dinos × hpFactor × (1 + (Spieler - 1) × hpPerExtraPlayer).
+	--- HP per player, relative to the mean HP of all allied dinosaurs.
 	hpFactor: number,
 	attackFactor: number,
 	defenseFactor: number,
@@ -225,15 +225,16 @@ export type BossDef = {
 	skill: number,
 }
 
---- Boss-Raid (Belohnungen und Spielerzahl OFFEN, Standard).
---- (Agent 16) Die Boss-Werte richten sich nach dem Durchschnitt aller teilnehmenden Dinos (so ist
---- der Raid auf jedem Level gleich schwer): Wert = Durchschnitt × Faktor.
+--- The normal attack rotates between active players. The native raid unit
+--- has aoeSpecial enabled so each player can block its special separately.
 Battle.bossRaid = {
 	minPlayers = 2,
 	maxPlayers = 4,
-	--- Boss-HP wird mit (1 + (Spieler - 1) × hpPerExtraPlayer) multipliziert.
-	hpPerExtraPlayer = 0.75,
-	targetDurationSeconds = { min = 90, max = 180 },
+	--- Scale health with party DPS and compensate for focused hits being
+	--- shared among more players. The power bonus starts at three players.
+	hpPerExtraPlayer = 1,
+	attackPerExtraPlayer = 0.10,
+	targetDurationSeconds = { min = 55, max = 90 },
 	--- Belohnung pro Teilnehmer bei Sieg.
 	--- Fehler-Runde 07.12.2026 (docs/balancing.md 13.2, Befund 8): xpPerDino 150 -> 120, seasonPassXp 100 -> 60.
 	--- Vorher schlug der Raid das 1v1 bei allen Belohnungen ausser der Serie (1v1: 120 XP, 50 Pass-XP).
@@ -255,67 +256,67 @@ Battle.bossRaid = {
 	lobbyCountdownSeconds = 10,
 	bosses = {
 		{
-			id = "TitanRex",
-			displayName = "Titan-Rex",
+			id = "CinderKing",
+			displayName = "Cinder King",
 			modelDinoId = "TyrannosaurusRex",
 			modelScale = 4,
-			hpFactor = 5.0,
-			attackFactor = 1.1,
-			defenseFactor = 1.0,
-			speed = 82,
+			hpFactor = 4.6,
+			attackFactor = 0.97,
+			defenseFactor = 0.95,
+			speed = 88,
 			tags = { "Land", "Kreide", "Fleischfresser", "Riese" },
 			special = {
-				id = "TitanBruellen",
-				name = "Titanen-Brüllen",
-				description = "Ein Brüllen, das alle Gegner gleichzeitig trifft.",
-				power = 2.6,
+				id = "CalderaBurst",
+				name = "Caldera Burst",
+				description = "A volcanic blast hits every active dinosaur.",
+				power = 2.55,
 				type = "Strike",
 				params = {},
 			},
 			chargeSeconds = 8,
-			skill = 0.6,
+			skill = 0.52,
 		},
 		{
-			id = "KolossSpino",
-			displayName = "Koloss-Spino",
+			id = "Frostveil",
+			displayName = "Frostveil",
 			modelDinoId = "Spinosaurus",
 			modelScale = 4,
-			hpFactor = 4.6,
-			attackFactor = 1.1,
-			defenseFactor = 1.05,
-			speed = 86,
+			hpFactor = 4.70,
+			attackFactor = 0.98,
+			defenseFactor = 1.00,
+			speed = 89,
 			tags = { "Land", "Wasser", "Kreide", "Fleischfresser", "Riese" },
 			special = {
-				id = "Flutwelle",
-				name = "Flutwelle",
-				description = "Eine Welle trifft alle Gegner und bremst sie.",
-				power = 2.3,
+				id = "GlacialCollapse",
+				name = "Glacial Collapse",
+				description = "Shattering ice hits the party and slows attacks for four seconds.",
+				power = 2.40,
 				type = "Slow",
 				params = { pct = 0.25, duration = 4 },
 			},
-			chargeSeconds = 8,
-			skill = 0.6,
+			chargeSeconds = 8.2,
+			skill = 0.60,
 		},
 		{
-			id = "UrzeitMosa",
-			displayName = "Urzeit-Mosa",
-			modelDinoId = "Mosasaurus",
+			id = "Stormhorn",
+			displayName = "Stormhorn",
+			modelDinoId = "Triceratops",
 			modelScale = 4,
-			hpFactor = 4.8,
-			attackFactor = 1.15,
-			defenseFactor = 0.95,
-			speed = 80,
-			tags = { "Wasser", "Kreide", "Fleischfresser", "Riese" },
+			hpFactor = 4.90,
+			attackFactor = 1.00,
+			defenseFactor = 1.02,
+			speed = 90,
+			tags = { "Land", "Kreide", "Riese" },
 			special = {
-				id = "Tiefenbiss",
-				name = "Tiefenbiss",
-				description = "Ein Biss aus der Tiefe, nach dem alle Gegner weiter bluten.",
-				power = 2.3,
-				type = "Bleed",
-				params = { kind = "Bleed", pctOfAttackPerSec = 0.05, duration = 4 },
+				id = "TempestNova",
+				name = "Tempest Nova",
+				description = "A lightning surge strikes and briefly stuns the whole party.",
+				power = 2.35,
+				type = "Stun",
+				params = { duration = 0.70 },
 			},
-			chargeSeconds = 8,
-			skill = 0.6,
+			chargeSeconds = 7.9,
+			skill = 0.62,
 		},
 	} :: { BossDef },
 }

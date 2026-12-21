@@ -71,6 +71,13 @@ local function rewardTiles(result: any): { any }
 		coinLabel = string.format("%s ×%s", T.rewardCoinsShort, (string.gsub(string.format("%.2f", friendFactor), "%.?0+$", "")))
 	end
 	add("coins", tonumber(rewards.coins) or 0, coinLabel, TC.coins)
+	if result.mode == "BossRaid" then
+		-- Use the credited count, including a zero if the server converted
+		-- eggs to coins. The nested raid receipt describes the same grant.
+		local eggs = tonumber(rewards.eggs) or 0
+		local kind = if rewards.eggId == "Special" then "Special " elseif rewards.eggId == "Coin" then "Coin " else ""
+		add("egg", eggs, kind .. (if eggs == 1 then "Egg" else "Eggs"), TC.accent)
+	end
 	add("currency", tonumber(rewards.currency) or 0, T.rewardCurrencyShort, TC.fossils)
 	add("⭐", tonumber(rewards.xpPerDino) or 0, T.rewardXpShort, TC.level)
 	add("season", tonumber(rewards.seasonXp) or 0, T.rewardSeasonShort, TC.accent)
@@ -151,6 +158,22 @@ function Results:show(result: any)
 	if type(result.message) == "string" and result.message ~= "" then
 		subtitle = result.message
 	end
+	if modeKey == "BossRaid" and won and type(result.rewards) == "table" then
+		local rewards = result.rewards
+		local receipt = rewards.raid
+		local issue = if type(receipt) == "table" then receipt.error or rewards.noReward else rewards.noReward
+		if issue == "dailyLimit" or issue == "limitRaid" then
+			subtitle = "Daily reward limit reached"
+		elseif issue == "eggQueue" then
+			subtitle = "Egg delivery unconfirmed"
+		elseif issue == "duplicate" then
+			subtitle = "Rewards already credited"
+		elseif issue then
+			subtitle = "Rewards unavailable"
+		elseif rewards.repeatWin ~= nil then
+			subtitle = if rewards.repeatWin then "Repeat win" else "First win today"
+		end
+	end
 	Kit.text({
 		Name = "Subtitle",
 		text = `{Util.modeName(modeKey)} · {subtitle} · ⏱ {Util.formatTime(tonumber(result.duration) or 0)}`,
@@ -173,14 +196,16 @@ function Results:show(result: any)
 		ZIndex = 6,
 	}, stack)
 	local tiles = rewardTiles(result)
-	local tileW = if compact then KR.tileWidthCompact else KR.tileWidth
+	-- Six actual raid awards fit in the existing compact row, including luck.
+	local compactRow = compact or (modeKey == "BossRaid" and #tiles > 5)
+	local tileW = if compactRow then KR.tileWidthCompact else KR.tileWidth
 	local tileH = if compact then KR.tileHeightCompact else KR.tileHeight
 	local row: Frame = Kit.new("Frame", {
 		Name = "Rewards",
 		Size = UDim2.new(1, 0, 0, tileH + 4),
 		LayoutOrder = 3,
 		ZIndex = 6,
-		list = { dir = "H", gap = if compact then 6 else 10, ha = "Center", va = "Center" },
+		list = { dir = "H", gap = if compactRow then 6 else 10, ha = "Center", va = "Center" },
 	}, stack)
 	if #tiles == 0 then
 		local modeDef = (Config.Battle.modes :: any)[modeKey]
@@ -194,7 +219,7 @@ function Results:show(result: any)
 	end
 	local counters = {}
 	for index, tile in tiles do
-		if index > (if compact then 6 else 5) then
+		if index > (if compactRow then 6 else 5) then
 			break
 		end
 		local frame: Frame = Kit.new("Frame", {
@@ -225,7 +250,7 @@ function Results:show(result: any)
 		Kit.text({
 			Name = "Label",
 			text = tile.text,
-			size = if compact then 10 else 13,
+			size = if compactRow then 10 else 13,
 			color = TC.textDim,
 			Position = UDim2.fromScale(0, 0.74),
 			Size = UDim2.new(1, 0, 0.22, 0),
