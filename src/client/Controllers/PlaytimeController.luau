@@ -1319,20 +1319,20 @@ end
 ---------------------------------------------------------------------------
 -- Banner "Belohnung bereit!" (12.12.2026)
 ---------------------------------------------------------------------------
--- Gross, oben in der Mitte (Band "hud", unter den Menüs), fällt mit Feder herein, pulsiert, Regenbogen-Rand. Knopf
+-- 22.12.2026 (Wunsch des Nutzers, Entwurf A "Schatztruhe"): runde goldene Leiste, links ragt eine leuchtende Goldtruhe
+-- heraus und hüpft leicht. Oben in der Mitte (Band "hud", unter den Menüs), fällt mit Feder herein. Knopf
 -- "ABHOLEN!" holt alles ab (Playtime.Claim("all")), ein Tipp auf das Banner öffnet die Tafel. Verschwindet nach
 -- BANNER.seconds, beim Abholen oder wenn die Tafel aufgeht.
 local BANNER = {
 	seconds = 8, -- 19.12.2026 (Wunsch des Nutzers: kürzer): vorher 15
-	size = Vector2.new(420, 90), -- 16.12.2026 (Wunsch des Nutzers: kleiner, höher): vorher 560 × 124
-	-- 15.12.2026 (Wunsch des Nutzers: auf dem Handy viel zu gross): 430 × 100 -> 330 × 72, weiter oben
-	sizeCompact = Vector2.new(280, 60), -- 16.12.2026: vorher 330 × 72
-	top = 4, -- 16.12.2026: vorher 70
-	buttonW = 128,
-	topCompact = 2, -- 15.12.2026: Nutzer will es "viel höher" (vorher 70)
-	buttonWCompact = 104,
-	pulseScale = 1.05,
-	pulseHalf = 0.45,
+	size = Vector2.new(396, 74), -- nur die Leiste, die Truhe ragt links heraus
+	sizeCompact = Vector2.new(272, 54),
+	chest = 1.3, -- Grösse der Truhe im Verhältnis zur Leistenhöhe
+	chestOut = 0.42, -- so weit ragt sie links heraus (Anteil der Leistenhöhe)
+	top = 14, -- Platz für die Truhe über der Leiste
+	topCompact = 10,
+	buttonW = 108,
+	buttonWCompact = 88,
 	scale = (require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("NoticeScale") :: ModuleScript) :: any) :: number, -- 19.12.2026 (Wunsch des Nutzers): etwas kleiner
 }
 local banner: { frame: Frame, scale: UIScale, stops: { () -> () }, token: number }? = nil
@@ -1462,46 +1462,76 @@ local function showBanner(labels: { string })
 		local TopLift = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("TopLift") :: ModuleScript) :: any
 		top += 4 - TopLift.get() / math.max(Kit.getScale(), 0.1)
 		local C = Theme.colors
+		-- Leiste etwas nach rechts, damit Truhe und Leiste zusammen in der Mitte stehen
+		local shift = math.floor(size.Y * BANNER.chestOut / 2)
 		local frame = Kit.new("TextButton", {
 			Name = "PlaytimeReadyBanner",
 			AutoButtonColor = false,
 			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, top),
+			Position = UDim2.new(0.5, shift, 0, top),
 			Size = UDim2.fromOffset(size.X, size.Y),
-			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-			BackgroundTransparency = 0,
 			ZIndex = 50,
-			corner = 22,
-			stroke = { color = C.outline, thickness = 4 },
-			gradient = { top = Theme.families.amber.top, bottom = Theme.families.amber.bottom },
+			textStroke = false,
 		}, root)
 		local scale = Kit.new("UIScale", { Name = "Open", Scale = 0 }, frame)
 		local stops: { () -> () } = {}
 
-		-- Regenbogen-Rand aussen (zweiter Rahmen), damit das Banner sofort ins Auge springt
-		local ring = Kit.new("Frame", {
+		Kit.new("Frame", {
+			Name = "Shadow",
+			Position = UDim2.fromOffset(-4, 3),
+			Size = UDim2.new(1, 8, 1, 6),
+			BackgroundColor3 = C.outline,
+			BackgroundTransparency = 0.6,
+			ZIndex = 49,
+			corner = Theme.corner.round,
+		}, frame)
+		Kit.new("Frame", {
+			Name = "Bar",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = C.white,
+			ZIndex = 50,
+			corner = Theme.corner.round,
+			stroke = { color = C.outline, thickness = 4 },
+			gradient = { top = Theme.families.amber.top, bottom = Theme.families.amber.bottom },
+		}, frame)
+		Kit.new("Frame", {
+			Name = "Rim",
+			Position = UDim2.fromOffset(3, 3),
+			Size = UDim2.new(1, -6, 1, -6),
+			ZIndex = 51,
+			corner = Theme.corner.round,
+			stroke = { color = Color3.fromRGB(255, 246, 184), thickness = 2 },
+		}, frame)
+
+		-- Truhe mit Lichtschein, hüpft alle 1,6 s
+		local iconSize = math.floor(size.Y * BANNER.chest)
+		local chestX = iconSize / 2 - math.floor(size.Y * BANNER.chestOut)
+		local light = Kit.new("ImageLabel", {
 			Name = "Glow",
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.new(1, 14, 1, 14),
-			ZIndex = 49,
-			corner = 28,
-		}, frame)
-		local glowStroke = Kit.new("UIStroke", { Thickness = 6, Color = Color3.fromRGB(255, 255, 255) }, ring)
-		table.insert(stops, Kit.fx.rainbow(glowStroke, ring))
-
-		local iconSize = math.floor(size.Y * 0.78)
-		local icon = Kit.icon("gift", iconSize, frame, {
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 14, 0.5, 0),
+			Position = UDim2.new(0, chestX, 0.5, 0),
+			Size = UDim2.fromOffset(iconSize * 1.7, iconSize * 1.7),
+			Image = "rbxassetid://123953802071786", -- weicher Lichtkreis wie EggShow.RADIAL
+			ImageColor3 = Color3.fromRGB(255, 240, 140),
+			ImageTransparency = 0.25,
 			ZIndex = 52,
+		}, frame)
+		table.insert(stops, Kit.fx.pulse(light, "ImageTransparency", 0.15, 0.45, 0.8))
+		local icon = Kit.icon("chestGold", iconSize, frame, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0, chestX, 0.5, -2),
+			ZIndex = 53,
 		})
-		-- Geschenk wackelt
-		table.insert(stops, Kit.fx.pulse(icon, "Rotation", -12, 12, 0.22))
+		table.insert(stops, Kit.fx.animate(icon, function(now)
+			local phase = (now % 1.6) / 0.5
+			local hop = if phase < 1 then math.sin(phase * math.pi) else 0
+			icon.Position = UDim2.new(0, chestX, 0.5, -2 - hop * size.Y * 0.1)
+			icon.Rotation = if phase < 1 then math.sin(phase * math.pi * 2) * 6 else 0
+		end))
 
 		local buttonW = if compact then BANNER.buttonWCompact else BANNER.buttonW
-		local textLeft = 14 + iconSize + 10
-		local textWidth = size.X - textLeft - buttonW - 26
+		local textLeft = math.floor(chestX + iconSize / 2) + 8
+		local textWidth = size.X - textLeft - buttonW - 22
 		local count = #labels
 		local body = if count > 1
 			then t("bannerBodyMany", { count = count })
@@ -1512,11 +1542,11 @@ local function showBanner(labels: { string })
 			font = "title",
 			size = if compact then Theme.textSize.large else Theme.textSize.title,
 			align = "Left",
-			Position = UDim2.new(0, textLeft, 0, if compact then 7 else 12),
+			Position = UDim2.new(0, textLeft, 0, if compact then 7 else 10),
 			Size = UDim2.new(0, textWidth, 0.5, if compact then -4 else -6),
 			ZIndex = 52,
 		}, frame)
-		fitBannerText(titleLabel, textWidth, size.Y * 0.5 - (if compact then 4 else 6), if compact then 2 else 1, 34)
+		fitBannerText(titleLabel, textWidth, size.Y * 0.5 - (if compact then 4 else 6), 1, 26)
 		local bodyLabel = Kit.text({
 			Name = "Body",
 			text = body,
@@ -1524,10 +1554,10 @@ local function showBanner(labels: { string })
 			size = if compact then Theme.textSize.small else Theme.textSize.body,
 			align = "Left",
 			Position = UDim2.new(0, textLeft, 0.5, 2),
-			Size = UDim2.new(0, textWidth, 0.5, if compact then -9 else -16),
+			Size = UDim2.new(0, textWidth, 0.5, if compact then -8 else -12),
 			ZIndex = 52,
 		}, frame)
-		fitBannerText(bodyLabel, textWidth, size.Y * 0.5 - (if compact then 9 else 16), 3, 20)
+		fitBannerText(bodyLabel, textWidth, size.Y * 0.5 - (if compact then 8 else 12), 2, 17)
 
 		local claimButton = Kit.button({
 			parent = frame,
@@ -1535,10 +1565,11 @@ local function showBanner(labels: { string })
 			text = t("bannerClaim"),
 			color = "confirm",
 			sound = "claim",
-			size = Vector2.new(buttonW, math.floor(size.Y * 0.56)),
+			size = Vector2.new(buttonW, math.floor(size.Y * 0.62)),
+			round = true,
 			textSize = if compact then 14 else 19,
 			anchor = Vector2.new(1, 0.5),
-			position = UDim2.new(1, -14, 0.5, 0),
+			position = UDim2.new(1, -12, 0.5, 0),
 			zIndex = 53,
 			onClick = function()
 				hideBanner()
@@ -1546,7 +1577,7 @@ local function showBanner(labels: { string })
 			end,
 		})
 		local buttonPulse = Kit.new("UIScale", { Name = "Attention" }, claimButton.body)
-		table.insert(stops, Kit.fx.pulse(buttonPulse, "Scale", 1, 1.1, 0.35))
+		table.insert(stops, Kit.fx.pulse(buttonPulse, "Scale", 1, 1.05, 0.6))
 
 		frame.Activated:Connect(function()
 			hideBanner()
@@ -1558,19 +1589,16 @@ local function showBanner(labels: { string })
 		banner = { frame = frame, scale = scale, stops = stops, token = token }
 
 		-- Hereinfallen mit Feder, danach sanftes Pulsieren
-		frame.Position = UDim2.new(0.5, 0, 0, -size.Y)
+		frame.Position = UDim2.new(0.5, shift, 0, -size.Y)
 		TweenService:Create(scale, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = BANNER.scale })
 			:Play()
 		local drop = TweenService:Create(
 			frame,
 			TweenInfo.new(0.55, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out),
-			{ Position = UDim2.new(0.5, 0, 0, top) }
+			{ Position = UDim2.new(0.5, shift, 0, top) }
 		)
 		drop.Completed:Connect(function()
 			if banner ~= nil and banner.token == token then
-				-- 19.12.2026: nur noch der Regenbogen-Rand pulsiert, Tafel und Text stehen still (vorher die ganze Tafel)
-				local ringScale = Kit.new("UIScale", { Name = "RingPulse" }, ring)
-				table.insert(stops, Kit.fx.pulse(ringScale, "Scale", 1, BANNER.pulseScale, BANNER.pulseHalf))
 				pcall(claimButton.sweep)
 			end
 		end)

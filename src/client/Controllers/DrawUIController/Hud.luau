@@ -53,7 +53,6 @@ function Hud.init(parent: Instance)
 		icon = "eggHatch",
 		title = "Auto Open",
 		text = "",
-		color = Style.colors.textDim,
 		actionWidth = 98,
 	})
 	chip.Name = "AutoOpen"
@@ -160,7 +159,7 @@ function Hud.toast(text: string, opts: ToastOptions?)
 	if options.detail then
 		-- Nur der Trainername erhält im Sperrhinweis eine besondere Farbe.
 		local name = text:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
-		title = `Defeat <font color="#{family.top:ToHex()}">{name}!</font>`
+		title = `Defeat <font color="#FFF27A">{name}!</font>`
 	end
 	local body = ToastStyles.notice(frame, {
 		width = WIDTH,
@@ -169,10 +168,8 @@ function Hud.toast(text: string, opts: ToastOptions?)
 		title = title,
 		richTitle = title ~= nil,
 		text = options.detail or text,
-		color = if title then Style.colors.textDim elseif options.color == C.bad or options.color == C.good
-			then Style.colors.text else options.color,
-		seconds = seconds,
-		actionHeight = if #actions > 0 then 60 else nil,
+		actionHeight = if #actions > 0 then 54 else nil,
+		minWidth = if #actions > 1 then WIDTH elseif #actions == 1 then 300 else nil,
 	})
 	frame.Size = body.Size
 	body.Name = "Message"
@@ -182,21 +179,21 @@ function Hud.toast(text: string, opts: ToastOptions?)
 		local row: Frame = Gui.new("Frame", {
 			Name = "Actions",
 			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.new(0.5, 0, 1, -11),
+			Position = UDim2.new(0.5, 0, 1, -8),
 			ZIndex = 4,
-			Size = UDim2.new(1, -20, 0, 56),
+			Size = UDim2.new(1, -20, 0, 52),
 			BackgroundTransparency = 1,
-			Parent = body,
+			Parent = body:FindFirstChild("Bar") or body, -- in der Mitte der Leiste, nicht der ganzen Meldung mit Icon
 		})
 		Gui.list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
 		for index, action in actions do
 			Button.candy({
 				parent = row,
 				layoutOrder = index,
-				size = Vector2.new(if #actions == 1 then 240 else 184, 46),
+				size = Vector2.new(if #actions == 1 then 230 else 170, 46),
 				text = action.text,
 				textSize = 20,
-				color = if index == 1 then "amber" else "confirm",
+				color = if index > 1 then "confirm" elseif options.locked then "info" else "amber", -- Knopf nie in der Farbe der Leiste
 				onClick = function()
 					frame:Destroy()
 					action.fn()

@@ -1,8 +1,9 @@
 --!strict
 -- UI/ToastStyles: gemeinsame Karten für Spielmeldungen, Ei-Hinweise und Auto Open.
 -- Kit und DrawHud steuern jeweils Stapel, Einblenden und Aufräumen.
+-- 22.12.2026 (Wunsch des Nutzers, Entwurf A "Bunte Leiste"): runde Leiste in der Farbe der Meldung, nur so breit wie ihr
+-- Text, das Icon ragt links heraus (kein Viereck, kein Info-Zeichen, kein Zeitbalken). Passt zur Anzeige "REWARD READY!".
 
-local TweenService = game:GetService("TweenService")
 local TextService = game:GetService("TextService")
 
 local UIStyle = script.Parent.Parent:WaitForChild("UIStyle")
@@ -15,8 +16,8 @@ local C = Style.colors
 local ToastStyles = {}
 
 ToastStyles.Settings = {
-	--- Breite (virtuelle Pixel, Kit skaliert mit UIScale) normal / festlich.
-	width = 380,
+	--- Grösste Breite (virtuelle Pixel, Kit skaliert mit UIScale) normal / festlich.
+	width = 420,
 	widthFestive = 430,
 	--- Festliche Meldungen bleiben mindestens so lange (Sekunden).
 	festiveMinSeconds = 3, -- 19.12.2026: vorher 4.5
@@ -84,7 +85,7 @@ function ToastStyles.classify(text: string, kind: string?): Info
 		end
 		return { family = FAMILY.green, icon = "check", festive = false, bad = false, warn = false }
 	end
-	return { family = FAMILY.blue, icon = "info", festive = false, bad = false, warn = false }
+	return { family = FAMILY.blue, icon = "dino", festive = false, bad = false, warn = false } -- Dino-Spur statt "i"
 end
 
 --- Emoji und Zeichen am Anfang weg (das Icon steht schon links).
@@ -105,100 +106,30 @@ local function plain(text: string): string
 end
 
 ---------------------------------------------------------------------------
--- Die Karte hat feste, vorab gemessene Abmessungen. So bleiben die Zeilen
+-- Die Leiste hat feste, vorab gemessene Abmessungen. So bleiben die Zeilen
 -- während des Pop-ins und bei wechselndem Text im Auto-Modus an ihrem Platz.
 ---------------------------------------------------------------------------
 
 export type Notice = {
-	width: number,
+	width: number, -- grösste Breite; mit actionWidth immer genau so breit
 	family: Family,
 	icon: string,
 	text: string,
 	title: string?,
 	richTitle: boolean?,
-	color: Color3?,
-	seconds: number?,
-	festive: boolean?,
-	alternate: boolean?,
 	actionHeight: number?,
 	actionWidth: number?,
+	minWidth: number?, -- kleinste Breite der Leiste (Platz für Knöpfe)
 }
 
-local function studs(parent: Frame, radius: number, transparency: number)
-	local pattern = Style.studs
-	if pattern.enabled then
-		Base.new("ImageLabel", {
-			Name = "Studs",
-			Size = UDim2.fromScale(1, 1),
-			Image = pattern.image,
-			ScaleType = Enum.ScaleType.Tile,
-			TileSize = UDim2.fromOffset(pattern.tile, pattern.tile),
-			ImageTransparency = transparency,
-			corner = radius,
-		}, parent)
-	end
-end
+local PAD = 7 -- Luft im CanvasGroup für Kontur, Schatten und Icon
 
-local function emblem(parent: Frame, opts: Notice, side: number, y: number)
-	local radius = if opts.alternate then Style.corner.round else Style.corner.card
-	local tile = Base.new("Frame", {
-		Name = "Emblem",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.fromOffset(10, y),
-		Size = UDim2.fromOffset(side, side),
-		BackgroundColor3 = C.white,
-		corner = radius,
-		stroke = C.outline,
-		gradient = opts.family,
-		ZIndex = 2,
-	}, parent)
-	studs(tile, radius, Style.studs.buttonTransparency)
-	Base.new("Frame", {
-		Name = "Highlight",
-		Position = UDim2.fromOffset(2, 2),
-		Size = UDim2.new(1, -4, 1, -4),
-		corner = radius - 2,
-		stroke = { color = C.white, thickness = 1.5, transparency = 0.5 },
-	}, tile)
-	Button.icon(opts.icon, side - 6, tile, {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Rotation = if opts.festive then -9 else 0,
-		ZIndex = 3,
-	})
-	if opts.festive and opts.icon ~= "star" then
-		Button.icon("star", 20, tile, {
-			Name = "Sparkle",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(1, -3, 0, 4),
-			Rotation = 15,
-			ZIndex = 4,
-		})
-	end
-end
-
-local function timer(parent: Frame, family: Family, x: number, y: number, width: number, seconds: number)
-	local track = Base.new("Frame", {
-		Name = "Timer",
-		Position = UDim2.fromOffset(x, y),
-		Size = UDim2.fromOffset(width, 4),
-		BackgroundColor3 = C.outline,
-		corner = 2,
-		ZIndex = 2,
-	}, parent)
-	local fill = Base.new("Frame", {
-		Name = "Remaining",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = C.white,
-		gradient = { color = ColorSequence.new(family.bottom, family.top), rotation = 0 },
-		corner = 2,
-		ZIndex = 3,
-	}, track)
-	TweenService:Create(fill, TweenInfo.new(seconds, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(0, 1) }):Play()
+local function measure(text: string, size: number, font: Enum.Font, width: number): Vector2
+	return TextService:GetTextSize(text, size, font, Vector2.new(width, 1000))
 end
 
 local function line(parent: Frame, name: string, text: string, pos: Vector2, size: Vector2,
-	fontSize: number, color: Color3, rich: boolean): TextLabel
+	fontSize: number, rich: boolean, fit: boolean): TextLabel
 	local title = name == "Title"
 	local label: TextLabel = Base.new("TextLabel", {
 		Name = name,
@@ -207,75 +138,89 @@ local function line(parent: Frame, name: string, text: string, pos: Vector2, siz
 		Font = if title then S.titleFont else S.textFont,
 		TextSize = fontSize,
 		Text = text,
-		TextColor3 = color,
+		TextColor3 = C.white,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		TextScaled = true,
+		TextScaled = fit,
 		TextWrapped = not title,
 		RichText = rich,
-		ZIndex = 3,
+		ZIndex = 5,
 	}, parent)
-	Base.new("UITextSizeConstraint", { MinTextSize = 9, MaxTextSize = fontSize }, label)
+	if fit then
+		Base.new("UITextSizeConstraint", { MinTextSize = 9, MaxTextSize = fontSize }, label)
+	end
 	return label
 end
 
 function ToastStyles.notice(parent: Instance, opts: Notice): (CanvasGroup, TextLabel?, TextLabel)
 	local family = opts.family
-	local side = if opts.festive then 56 elseif opts.title then 48 else 42
-	local x = side + 24
-	local width = opts.width - 8 - x - 16 - (opts.actionWidth or 0)
-	local titleHeight = if opts.title then 26 else 0
+	local iconSize = if opts.title then 64 else 52
+	local barX = PAD + math.floor(iconSize * 0.38)
+	local textX = math.floor(iconSize * 0.72)
+	local fixed = opts.actionWidth ~= nil
+	local maxWidth = opts.width - barX - PAD - textX - 20 - (opts.actionWidth or 0)
+
 	local bodySize = if opts.title then S.bodySizeFestive else S.textSize
-	local bodyHeight = if opts.actionWidth then 36 else 24
-	if not opts.actionWidth then
-		local bounds = TextService:GetTextSize(opts.text, bodySize, S.textFont, Vector2.new(width - 8, 1000))
-		bodyHeight = math.clamp(math.ceil(bounds.Y) + 5, bodyHeight, bodySize * 4 + 6)
+	local bounds = measure(opts.text, bodySize, S.textFont, maxWidth - 8)
+	local bodyHeight = if fixed then 34 else math.clamp(math.ceil(bounds.Y) + 4, 22, bodySize * 4 + 6)
+	local titleWidth, titleHeight = 0, 0
+	if opts.title then
+		local shown = if opts.richTitle then string.gsub(opts.title, "<.->", "") else opts.title
+		titleWidth = measure(shown, S.titleSize, S.titleFont, 10000).X
+		titleHeight = 26
 	end
-	local textHeight = bodyHeight + titleHeight
-	local timerHeight = if opts.seconds then 8 else 0
-	local contentHeight = math.max(side + 18, textHeight + 16 + timerHeight)
-	local height = contentHeight + (opts.actionHeight or 0)
+	local textWidth = if fixed then maxWidth else math.min(maxWidth, math.ceil(math.max(bounds.X, titleWidth)) + 8)
+	textWidth = math.min(maxWidth, math.max(textWidth, (opts.minWidth or 0) - textX - 20))
+	local textHeight = titleHeight + bodyHeight
+	local rowHeight = math.max(if opts.title then 58 else 46, textHeight + 12)
+	local barHeight = rowHeight + (opts.actionHeight or 0)
+	local barWidth = textX + textWidth + 20 + (opts.actionWidth or 0)
+	local radius = math.min(math.floor(barHeight / 2), 29)
+
 	local group: CanvasGroup = Base.new("CanvasGroup", {
 		Name = "Toast",
-		Size = UDim2.fromOffset(opts.width, height + 8),
+		Size = UDim2.fromOffset(barX + barWidth + PAD, barHeight + PAD * 2),
 		GroupTransparency = 1,
 	}, parent)
-	-- Innenliegende Farbkontur, vier Pixel Luft für die Aussenkontur im CanvasGroup.
-	local rim = Base.new("Frame", {
-		Name = "Rim",
-		Position = UDim2.fromOffset(4, 4),
-		Size = UDim2.new(1, -8, 1, -8),
-		BackgroundColor3 = C.white,
-		corner = Style.corner.header,
-		stroke = { color = C.outline, thickness = 3 },
-		gradient = {
-			top = C.fieldStroke:Lerp(family.top, if opts.festive or opts.alternate then 0.95 else 0.48),
-			bottom = C.field:Lerp(family.bottom, if opts.festive or opts.alternate then 0.9 else 0.38),
-		},
+	Base.new("Frame", {
+		Name = "Shadow",
+		Position = UDim2.fromOffset(barX - 3, PAD + 3),
+		Size = UDim2.fromOffset(barWidth + 6, barHeight + 4),
+		BackgroundColor3 = C.outline,
+		BackgroundTransparency = 0.6,
+		corner = radius + 2,
 	}, group)
-	local panel = Base.new("Frame", {
-		Name = "Panel",
-		Position = UDim2.fromOffset(2, 2),
-		Size = UDim2.new(1, -4, 1, -4),
+	local bar: Frame = Base.new("Frame", {
+		Name = "Bar",
+		Position = UDim2.fromOffset(barX, PAD),
+		Size = UDim2.fromOffset(barWidth, barHeight),
 		BackgroundColor3 = C.white,
-		corner = Style.corner.card,
-		gradient = {
-			top = C.panelTop:Lerp(family.bottom, if opts.alternate then 0.42 else 0.16),
-			bottom = C.panelBottom,
-		},
-	}, rim)
-	studs(panel, Style.corner.card, Style.studs.transparency)
-	emblem(rim, opts, side, contentHeight / 2)
-	local y = math.floor((contentHeight - textHeight - timerHeight) / 2)
+		corner = radius,
+		stroke = { color = C.outline, thickness = 3.5 },
+		gradient = { top = family.top, bottom = family.bottom },
+		ZIndex = 2,
+	}, group)
+	Base.new("Frame", {
+		Name = "Light",
+		Position = UDim2.fromOffset(3, 3),
+		Size = UDim2.new(1, -6, 1, -6),
+		corner = radius - 3,
+		stroke = { color = family.top:Lerp(C.white, 0.65), thickness = 1.8 },
+	}, bar)
+	Button.icon(opts.icon, iconSize, group, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(barX + math.floor(iconSize * 0.12), PAD + rowHeight / 2 - 1),
+		Rotation = -6,
+		ZIndex = 4,
+	})
+
+	local y = math.floor((rowHeight - textHeight) / 2)
 	local title: TextLabel? = nil
 	if opts.title then
-		title = line(rim, "Title", opts.title, Vector2.new(x, y), Vector2.new(width, titleHeight),
-			S.titleSize, if opts.richTitle then C.text else family.top, opts.richTitle == true)
+		title = line(bar, "Title", opts.title, Vector2.new(textX, y), Vector2.new(textWidth, titleHeight),
+			S.titleSize, opts.richTitle == true, fixed or titleWidth > maxWidth - 4)
 	end
-	local body = line(rim, "Text", opts.text, Vector2.new(x, y + titleHeight), Vector2.new(width, bodyHeight),
-		bodySize, opts.color or C.text, false)
-	if opts.seconds then
-		timer(rim, family, x, contentHeight - 12, width, opts.seconds)
-	end
+	local body = line(bar, "Text", opts.text, Vector2.new(textX, y + titleHeight), Vector2.new(textWidth, bodyHeight),
+		bodySize, false, fixed or bounds.Y > bodySize * 4 + 6)
 	return group, title, body
 end
 
@@ -293,9 +238,6 @@ function ToastStyles.build(style: string, container: Instance, text: string, kin
 		icon = info.icon,
 		title = info.title,
 		text = if info.title and plain(body) == plain(info.title) then "Keep it up!" else body,
-		seconds = duration,
-		festive = info.festive,
-		alternate = style == "B",
 	})
 	return group, duration
 end

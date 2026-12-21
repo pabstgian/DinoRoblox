@@ -219,8 +219,8 @@ PlaytimeRewards.texts = {
 	ready = "Reward ready: {label}",
 	--- 12.12.2026: grosses Banner oben, wenn eine Belohnung bereit wird (PlaytimeController, Band "announce").
 	bannerTitle = "REWARD READY!",
-	bannerBody = "{label} is waiting for you",
-	bannerBodyMany = "{count} rewards are waiting for you",
+	bannerBody = "{label}",
+	bannerBodyMany = "{count} rewards for you",
 	bannerClaim = "CLAIM!",
 	gotDino = "{label}: {name}",
 	gotDinoNew = "{label}: {name} – new in the index!",
@@ -279,7 +279,7 @@ PlaytimeRewards.texts = {
 	dailyStreakOne = "Streak: 1 day",
 	dailyNewIn = "Next reward in {time}",
 	dailyHint = "Come back every day! If you miss a day, the streak starts again at day 1.",
-	dailyReady = "Daily reward (day {day})",
+	dailyReady = "Daily reward · Day {day}",
 	dailyAlready = "Already claimed today. Come back tomorrow!",
 	dailyDone = "Morgen",
 }
