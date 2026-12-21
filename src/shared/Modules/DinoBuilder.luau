@@ -193,14 +193,15 @@ DinoBuilder.VariantStyles = {
 	},
 	Galaxy = {
 		colors = {
-			g = Color3.fromRGB(30, 18, 82),
-			gl = Color3.fromRGB(90, 46, 160),
-			gd = Color3.fromRGB(16, 10, 52),
-			gdd = Color3.fromRGB(8, 5, 30),
-			b = Color3.fromRGB(64, 50, 128),
-			bd = Color3.fromRGB(46, 34, 100),
+			-- 21.12.2026 (Wunsch des Nutzers: klar anders als Shadow): Weltall-Blau, Magenta-Nebel und Cyan statt Violett
+			g = Color3.fromRGB(26, 38, 128),
+			gl = Color3.fromRGB(48, 88, 206),
+			gd = Color3.fromRGB(104, 32, 156),
+			gdd = Color3.fromRGB(12, 10, 50),
+			b = Color3.fromRGB(160, 74, 206),
+			bd = Color3.fromRGB(106, 42, 166),
 			w = Color3.fromRGB(240, 240, 255),
-			am = Color3.fromRGB(150, 230, 255),
+			am = Color3.fromRGB(120, 240, 255),
 		},
 		-- 12.12.2026 (Wunsch des Nutzers): Nebel-Streifen leuchten (vorher nur das Maul)
 		neonRoles = { am = true, gl = true },

@@ -64,6 +64,7 @@ export type State = {
 	-- Laufzeit (von init.luau/Locomotion gepflegt)
 	tracks: { any },
 	moveSpeed: number?,
+	steer: number?, -- Kurve (rad, + = links): Hals, Kopf und Schwanz biegen sich mit (Animations.setSteer)
 	walkW: number,
 	walkAmp: number,
 	walkPhase: number,

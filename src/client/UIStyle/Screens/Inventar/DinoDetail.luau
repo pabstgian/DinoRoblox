@@ -19,6 +19,8 @@ local Kit = require(UIStyle.Kit)
 local Theme = require(UIStyle.Theme)
 local DinoCards = require(script.Parent.DinoCards)
 
+local Christmas = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Christmas"))
+
 local DinoDetail = {}
 
 --- Offene Werte.
@@ -199,9 +201,9 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 			{ dino.inTeam, "⚔️ Team", Theme.hex("#C8452F") },
 			{ dino.companion, "💰 Pet", Theme.hex("#2FA52F") },
 			{ dino.inPark, "🌴 Park", Theme.hex("#2E9C6A") },
-			{ dino.inTrade, "🤝 Handel", Theme.hex("#C98A12") },
-			{ dino.vault, "🔒 Ab " .. tostring(dino.vault), Theme.hex("#5A6075") },
-			{ dino.locked, "🔒 Schutz", Theme.hex("#5A6075") },
+			{ dino.inTrade, "🤝 Trade", Theme.hex("#C98A12") },
+			{ dino.vault, "🔒 From " .. tostring(dino.vault), Theme.hex("#5A6075") },
+			{ dino.locked, "🔒 Protected", Theme.hex("#5A6075") },
 			{ dino.favorite, "⭐ Favorite", Theme.hex("#C99A12") },
 		}
 		for i, e in extras do
@@ -290,6 +292,21 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 				text = text,
 				size = Theme.textSize.small + 1,
 				color = Theme.colors.textDim,
+				align = "Left",
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				TextWrapped = true,
+				LayoutOrder = nextOrder(),
+			}, right)
+		end
+
+		-- 21.12.2026: Weihnachts-Dinos wachsen mit dem Spieler
+		if Christmas.growing[dino.dinoId] then
+			Kit.text({
+				Name = "Grows",
+				text = "🎄 " .. Christmas.growText,
+				size = Theme.textSize.small + 1,
+				color = Theme.hex("#FFD75E"),
 				align = "Left",
 				Size = UDim2.new(1, 0, 0, 0),
 				AutomaticSize = Enum.AutomaticSize.Y,

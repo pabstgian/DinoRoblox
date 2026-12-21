@@ -340,13 +340,6 @@ local function knockOut(battle: Battle, unit: Unit, fighter: Fighter, killerUnit
 		emit(battle, { T.ComboCancel, unit.ref })
 	end
 
-	-- A queued test activation belongs to the outgoing fighter, not its replacement.
-	if fighter.superBeforeTest ~= nil then
-		unit.superQueued, unit.superFireAt = nil, nil
-		unit.super = fighter.superBeforeTest
-		emit(battle, { T.Super, unit.ref, unit.super })
-	end
-
 	local nextIndex = 0
 	for index = unit.active + 1, #unit.fighters do
 		if unit.fighters[index].alive then
@@ -750,10 +743,6 @@ local function normalAttack(battle: Battle, unit: Unit, fighter: Fighter, target
 		if rng:NextNumber() < critChance then
 			damage *= 1 + critExtra
 			hitFlags = bit32.bor(hitFlags, HF.Crit)
-		end
-		-- Cap after crits and buffs, before the target's shield. Specials use their own path.
-		if fighter.testNormalDamageCap then
-			damage = math.min(damage, fighter.testNormalDamageCap)
 		end
 		total += dealDamage(battle, unit, fighter, targetUnit, target, damage, HK.Normal, hitFlags)
 	end
@@ -1190,7 +1179,7 @@ end
 local function startSuper(battle: Battle, unit: Unit, fighter: Fighter)
 	-- A solo finishing scene would preempt the rest of the party and erase the boss HP.
 	local cinematic = battle.mode ~= "BossRaid" and fighter.spec.rarity == "Godly"
-	unit.super = if fighter.superBeforeTest ~= nil then BattleConfig.super.maxCharge else 0
+	unit.super = 0
 	unit.superFireAt = nil
 	if fighter.spec.superSpecial ~= nil then
 		fighter.spec.special = fighter.spec.superSpecial
@@ -1288,14 +1277,7 @@ local function enterFighter(battle: Battle, unit: Unit)
 	fighter.attackProgress = 0
 	fighter.firstHitPending = true
 	emit(battle, { T.Enter, unit.ref, fighter.index, fighter.hp })
-	-- Apply the test charge on entry, including replacements. Keep the team's meter separate.
-	local testReady = battle.mode ~= "BossRaid" and BattleConfig.super.testGodlyAlwaysReady and unit.controller.kind == "player"
-		and (fighter.spec.dinoId == "Aureon" or fighter.spec.dinoId == "Malgrath")
-	if testReady then
-		fighter.superBeforeTest = unit.super
-		fighter.testNormalDamageCap = BattleConfig.super.testGodlyNormalDamageCap
-	end
-	if testReady or (battle.mode == "Trainer" and fighter.index > 1 and fighter.index == #unit.fighters) then
+	if battle.mode == "Trainer" and fighter.index > 1 and fighter.index == #unit.fighters then
 		unit.super = BattleConfig.super.maxCharge
 		emit(battle, { T.Super, unit.ref, unit.super })
 	end

@@ -270,6 +270,9 @@ local function evaluate(s: State, dt: number)
 	if s.P.extras then
 		Locomotion.extras(s, dt, baseFactor) -- Zusatzgelenke der Drachen (21.12.2026)
 	end
+	if s.steer ~= nil then
+		Locomotion.steer(s)
+	end
 	Rig.apply(s)
 end
 
@@ -682,6 +685,22 @@ function Animations.setMoveSpeed(model: Model, studsPerSecond: number?)
 	local s = rigs[model]
 	if s then
 		s.moveSpeed = studsPerSecond
+	end
+end
+
+--- Kurve in Radiant (+ = links, 0 = geradeaus): der ganze Körper biegt sich mit. Legt kein Modell neu an.
+--- Freier Flug (Drachen-Park, 21.12.2026): "Walk" schlägt dann kräftig mit den Flügeln und legt die Beine nach hinten an.
+function Animations.setFlying(model: Model, on: boolean)
+	local s = rigs[model]
+	if s then
+		(s :: any).flying = on or nil
+	end
+end
+
+function Animations.setSteer(model: Model, angle: number)
+	local s = rigs[model]
+	if s then
+		s.steer = angle
 	end
 end
 

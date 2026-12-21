@@ -1479,6 +1479,9 @@ local function performEggOpen(
 	local cooldown: number? = nil
 	if not isGift then
 		cooldown = Packs.purchaseCooldown(hasFast)
+		if isAuto then
+			cooldown = math.min(cooldown :: number, finite(Draw.autoOpen.intervalSeconds, 1)) -- 21.12.2026
+		end
 		state.nextPackAt = math.max(now, state.nextPackAt) + (cooldown :: number)
 	end
 	-- Testöffnungen geben echte Dinos, aber keine Ranglistenpunkte oder dauerhaftes Extra-Glück.
@@ -1863,7 +1866,7 @@ end
 --[==[
 	21.12.2026 Weihnachts-Ei: count Eier öffnen (normale Enthüllung, Varianten wie jedes andere Ei). Feste Chancen aus
 	Christmas.rollEgg, Glück ändert daran nichts. Die Dinos kommen in den Tresor (paid) und überleben den Rebirth.
-	Herkunfts-Ei (Stärke): "highest" = Spezial-Ei des höchsten offenen Zeitalters, sonst die feste Ei-Id (Santa Rex).
+	Herkunfts-Ei (Stärke): "highest" = Spezial-Ei des höchsten offenen Zeitalters, sonst eine feste Ei-Id. Danach wachsen sie mit (ProfileOps).
 	Kostet hier nichts; Bezahlen und Zurückgeben macht der Aufrufer (ChristmasService.openEggs).
 	Rückgabe (true) oder (false, Code): "inventoryFull", "notReady", "failed".
 ]==]
@@ -2316,7 +2319,11 @@ end
 
 --- Draw.SetAutoOpen(enabled, eggId?): true = Auto-Kauf dieses Eis (läuft es schon: Ei wechseln), false = stoppen.
 local function handleSetAutoOpen(player: Player, enabled: any, eggId: any)
-	if not Net.rateLimit(player, "Draw.SetAutoOpen", 2) then
+	if not Net.rateLimit(player, "Draw.SetAutoOpen", 4) then
+		-- 21.12.2026: der Knopf schaltet sofort um; bei zu schnellem Klicken den echten Zustand zurückmelden
+		if states[player] ~= nil then
+			sendAutoState(player, nil)
+		end
 		return
 	end
 	if type(enabled) ~= "boolean" or states[player] == nil then

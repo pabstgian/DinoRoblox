@@ -93,9 +93,6 @@ Battle.super = {
 	-- Godly Supers finish the match after the cutscene and arena impact.
 	godlySceneSeconds = 27,
 	godlyLastStandHp = 0.25,
-	-- Temporary playtest. Set false to restore normal charging and remove the hit cap.
-	testGodlyAlwaysReady = true,
-	testGodlyNormalDamageCap = 100,
 	--- (Agent 16) 0 = nie automatisch. > 0: so viele Sekunden nach "Leiste voll" löst der Server selbst aus.
 	autoFireSeconds = 0,
 }
@@ -355,10 +352,11 @@ Battle.eventBosses = {
 		modelScale = 4,
 		event = true,
 		hpFactor = 6, -- nur Ersatz, siehe fightSeconds
-		attackFactor = 0.85,
+		-- 21.12.2026 (Wunsch des Nutzers: noch ein bisschen stärker): vorher 0.85, 88, 0.7 und skill 0.52
+		attackFactor = 0.97,
 		defenseFactor = 1,
-		fightSeconds = 88,
-		soloAttack = 0.7,
+		fightSeconds = 102,
+		soloAttack = 0.77,
 		speed = 88,
 		enrageSeconds = 130,
 		tags = { "Land", "Kreide", "Fleischfresser", "Riese" },
@@ -377,7 +375,7 @@ Battle.eventBosses = {
 		},
 		superSpecial = { id = "SleighRide", name = "Sleigh Ride", power = 1.4, type = "Strike", params = {} },
 		chargeSeconds = 8,
-		skill = 0.52,
+		skill = 0.57,
 	},
 } :: { [string]: any }
 

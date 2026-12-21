@@ -28,8 +28,9 @@ ChristmasRides.list = {
 	{
 		id = "Sleigh", icon = "🛷", label = "Sleigh",
 		key = Enum.KeyCode.V, gamepad = Enum.KeyCode.DPadUp,
-		--- Tempo in Studs/s (Laufen 16, Sprint 26), Anfahren (Studs/s je Sekunde), Drehen (Grad/s)
-		speed = 46, accel = 26, turn = 150,
+		--- Tempo in Studs/s (Laufen 16, Sprint 26), Anfahren (Studs/s je Sekunde), Drehen (höchstens Grad/s), ease = so
+		--- schnell kommt er in die Kurve hinein und wieder heraus (klein = träge und weich)
+		speed = 46, accel = 26, turn = 130, ease = 4,
 		--- so viel höher sitzt der Reiter, und so weit liegt der Sitz hinter der Modellmitte
 		raise = 0.1, seat = 0.35,
 		--- Gespann (Wunsch des Nutzers): 4 Rentier-Raptoren in zwei Paaren. forward = so weit vor dem Schlitten (erstes Paar)
@@ -40,21 +41,21 @@ ChristmasRides.list = {
 	{
 		id = "Reindeer", icon = "🦌", label = "Reindeer",
 		key = Enum.KeyCode.G, gamepad = Enum.KeyCode.DPadRight,
-		speed = 34, accel = 40, turn = 420,
+		speed = 34, accel = 40, turn = 235, ease = 6,
 		raise = 1.25, seat = -0.9,
 	},
 	{
 		-- Drachen-Schlitten: Modell und Flug kommen aus Shared/Modules/DragonSleigh (andere Sitzung)
 		id = "DragonSleigh", icon = "🐉", label = "Sleigh", module = "DragonSleigh",
-		--- true = noch nicht fahrbereit: kein Verkauf ("Coming soon"), kein Fahr-Knopf. Zeile löschen, sobald er fährt.
-		soon = true,
+
 		key = Enum.KeyCode.V, gamepad = Enum.KeyCode.DPadUp,
-		speed = 50, accel = 26, turn = 150,
+		speed = 50, accel = 26, turn = 125, ease = 3.5,
 		raise = 0.1, seat = 0.35,
 		world = "dragon", reach = 24,
-		--- Flug (Shared/Modules/DragonFlight): Höhe über dem Platz von low bis high, start beim Aufsteigen, climb = Studs/s
-		--- beim Steigen und Sinken. Grenzen der Inseln: Config/RideBounds.
-		fly = { low = 6, high = 14, start = 8, climb = 11 },
+		--- Flug (Shared/Modules/DragonFlight): high = Decke über dem Platz, low = so viel Luft bleibt immer unter den Kufen
+		--- (über Boden, Tribüne, Eiern, Bäumen), start = Höhe beim Aufsteigen, climb = Studs/s mit den Tasten, auto = so
+		--- schnell hebt er sich von selbst über Hindernisse. Rand der Inseln: Config/RideBounds.
+		fly = { low = 5, high = 80, start = 9, climb = 18, auto = 36 },
 	},
 }
 ChristmasRides.byId = {} :: { [string]: any }

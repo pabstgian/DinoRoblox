@@ -673,7 +673,7 @@ function Eggs.savedAgeIndex(dino: any): number?
 end
 
 function Eggs.vaultAge(dino: any, progress: Progress?): string?
-	-- 21.12.2026: Kronarok (Bestenlisten-Preis) ist nie gesperrt, Santa Rex (Weihnachts-Ei, immer Eiszeit_7) auch nicht
+	-- 21.12.2026: Kronarok (Bestenlisten-Preis) ist nie gesperrt, Santa Rex (Weihnachts-Ei, wächst mit) auch nicht
 	if type(dino) == "table" and (dino.dinoId == "Kronarok" or dino.dinoId == "SantaRex") then
 		return nil
 	end

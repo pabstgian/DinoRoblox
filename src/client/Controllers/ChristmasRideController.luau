@@ -7,7 +7,10 @@
 
 	Der Server (ChristmasItemsService) setzt das Spieler-Attribut "XmasRide". Jeder Client baut dazu das Modell und stellt es
 	jedes Bild unter die Figur (keine Physik, keine Kollision). Die eigene Figur lenkt man wie immer (Tastatur, Stick, Handy,
-	Gamepad): sie fährt langsam an, dreht weich und wird in engen Kurven langsamer.
+	Gamepad): sie fährt langsam an, fährt immer dorthin, wo sie hinschaut (weiche Bögen statt seitwärts), und wird in engen
+	Kurven langsamer. Treppen und Stufen gehen ohne Abbremsen (drive).
+
+	Haltung des Reiters (Hände an den Zügeln, Körper geht mit): Shared/Modules/RidePose, für alle nahen Reiter.
 
 	Auf- und Absteigen: V / Steuerkreuz oben = Schlitten, G / Steuerkreuz rechts = Rentier, Knöpfe im HUD
 	(ChristmasHudController) und "Ride" im Weihnachts-Shop.
@@ -27,6 +30,7 @@ local Rides = require(Shared:WaitForChild("Config"):WaitForChild("ChristmasRides
 local Christmas = require(Shared.Config:WaitForChild("Christmas"))
 local Models = require(Shared:WaitForChild("Modules"):WaitForChild("ChristmasModels"))
 local DragonFlight = require(Shared.Modules:WaitForChild("DragonFlight"))
+local RidePose = require(Shared.Modules:WaitForChild("RidePose"))
 local DeviceMode = require(Shared.Modules:WaitForChild("DeviceMode"))
 local Animations = require(Shared:WaitForChild("Animations"))
 local Net = require(Shared:WaitForChild("Net"))
@@ -84,6 +88,11 @@ local function snowEmitter(parent, position, rate, spread)
 end
 
 local function dropModel(ride)
+	if ride.pose then
+		ride.pose:release()
+		ride.pose = nil
+	end
+	ride.saddle = nil
 	for _, deer in ride.team do
 		if deer.fine then
 			pcall(Animations.detach, deer.model)
@@ -161,6 +170,13 @@ local function buildModel(ride, level)
 		Animations.attach(model, {})
 		Animations.play(model, "Idle")
 		ride.walking = false
+		-- der Rumpf trägt den Sattel: seine Bewegung geht auf den Reiter über (RidePose)
+		for _, j in model:GetDescendants() do
+			if j:IsA("Motor6D") and j.Name == "Body" then
+				ride.saddle = j
+				break
+			end
+		end
 		if level == "full" then
 			ride.emitters = { snowEmitter(model.PrimaryPart, Vector3.new(0, 0.2, 0.6), if phone then 7 else 14, 50) }
 		end
@@ -184,6 +200,29 @@ local function removeRide(player)
 	end
 end
 
+--- Boden an einer Stelle (von knapp über der Figur nach unten), nil = keiner
+local function floorAt(ride, position, up)
+	rayParams.FilterDescendantsInstances = { ride.humanoid.Parent, folder }
+	local hit = Workspace:Raycast(position + Vector3.new(0, up, 0), Vector3.new(0, -up - 5, 0), rayParams)
+	return if hit and hit.Normal.Y > 0.5 then hit.Position else nil
+end
+
+--- Richtung nach oben am Hang: Boden vor und hinter der Figur, so liegt das Gefährt auch auf Treppen schön an.
+local function slopeAt(ride, ground, flat)
+	local front, back = floorAt(ride, ground + flat * 2.3, 4), floorAt(ride, ground - flat * 2.3, 4)
+	ride.grounded = front ~= nil or back ~= nil
+	if front and back then
+		local along = front - back
+		if math.abs(along.Y) < 4.6 then
+			return flat:Cross(Vector3.yAxis):Cross(along.Unit).Unit
+		end
+	end
+	return Vector3.yAxis
+end
+
+--- Rentier: Drehpunkt auf Sattelhöhe, damit der Reiter am Hang und in der Kurve im Sattel bleibt
+local SADDLE = 3.3
+
 --- Modell unter die Figur stellen: Bodenneigung, leichtes Wippen, in Kurven neigen.
 local function place(ride, dt, now)
 	local root, humanoid = ride.root, ride.humanoid
@@ -197,26 +236,34 @@ local function place(ride, dt, now)
 	-- Boden (selten, nur nah)
 	if ride.level == "full" and now >= ride.nextRay then
 		ride.nextRay = now + 0.12
-		rayParams.FilterDescendantsInstances = { humanoid.Parent, folder }
-		local hit = Workspace:Raycast(ground + Vector3.new(0, 2, 0), Vector3.new(0, -4.5, 0), rayParams)
-		ride.normal = if hit and hit.Normal.Y > 0.6 then hit.Normal else Vector3.yAxis
-		ride.grounded = hit ~= nil
+		ride.normal = if def.fly then Vector3.yAxis else slopeAt(ride, ground, flat)
 	end
 	local k = 1 - math.exp(-10 * dt)
-	ride.up = ride.up:Lerp(ride.normal, k).Unit
+	ride.up = ride.up:Lerp(ride.normal, 1 - math.exp(-8 * dt)).Unit
 	-- Drehung je Sekunde -> Neigung
 	local yaw = math.atan2(-flat.X, -flat.Z)
 	local turn = (yaw - ride.yaw + math.pi) % (2 * math.pi) - math.pi
 	ride.yaw = yaw
-	local roll = math.clamp(turn / math.max(dt, 1e-3) * speed * 0.0016, -0.2, 0.2)
-	ride.roll += (roll - ride.roll) * k
+	-- Drehung (rad/s), geglättet: alles Weitere in der Kurve hängt daran
+	ride.rate += (math.clamp(turn / math.max(dt, 1e-3), -5, 5) - ride.rate) * k
+	local most = if def.fly then 0.3 else 0.24
+	local roll = math.clamp(ride.rate * speed * (if def.fly then 0.0032 else 0.0022), -most, most)
+	ride.roll += (roll - ride.roll) * (1 - math.exp(-6 * dt))
+	ride.pitch += ((if def.fly then math.clamp(velocity.Y * 0.013, -0.2, 0.2) else 0) - ride.pitch) * (1 - math.exp(-5 * dt))
 	local bob = if def.id == "Sleigh" and speed > 4 then math.sin(now * 13) * 0.05 else 0
 	local info = nil
 	if ride.custom then
-		info = { speed = speed, turn = turn / math.max(dt, 1e-3), ground = ground, player = ride.player, own = ride.player == localPlayer }
+		info = { speed = speed, turn = ride.rate, ground = ground, player = ride.player, own = ride.player == localPlayer }
 		bob = if ride.custom.step then ride.custom.step(ride.model, dt, now, info) or 0 else 0
 	end
-	local target = CFrame.lookAt(ground, ground + flat, ride.up) * CFrame.Angles(0, 0, ride.roll) * CFrame.new(0, bob, -def.seat)
+	local target
+	if def.id == "Reindeer" then
+		local up = Vector3.yAxis:Lerp(ride.up, 0.65).Unit
+		local saddle = ground + Vector3.new(0, SADDLE, 0)
+		target = CFrame.lookAt(saddle, saddle + (flat - up * flat:Dot(up)), up) * CFrame.Angles(0, 0, ride.roll) * CFrame.new(0, bob - SADDLE, -def.seat)
+	else
+		target = CFrame.lookAt(ground, ground + (flat - ride.up * flat:Dot(ride.up)), ride.up) * CFrame.Angles(ride.pitch, 0, ride.roll) * CFrame.new(0, bob, -def.seat)
+	end
 	ride.model.PrimaryPart.CFrame = target
 	if info and ride.custom.follow then
 		ride.custom.follow(ride.model, dt, now, info)
@@ -224,18 +271,20 @@ local function place(ride, dt, now)
 
 	-- Gespann: jedes Paar hängt am vorderen, in Kurven zieht es nach innen voraus
 	if #ride.team > 0 then
-		local wish = math.clamp(turn / math.max(dt, 1e-3) * 0.14, -0.34, 0.34)
-		ride.bend += (wish - ride.bend) * (1 - math.exp(-5 * dt))
+		-- das vordere Paar geht zuerst in die Kurve, das hintere folgt
+		local wish = math.clamp(ride.rate * 0.2, -0.4, 0.4)
+		ride.bend += (wish - ride.bend) * (1 - math.exp(-6 * dt))
 		local spot, level = ground, ground.Y
 		for i, pair in def.team do
-			local dir = CFrame.Angles(0, yaw + ride.bend * i, 0).LookVector
-			local before = spot
-			spot += dir * pair.forward
 			local info = ride.pairs[i]
 			if info == nil then
-				info = { y = 0, goal = 0, next = 0 }
+				info = { y = 0, goal = 0, next = 0, bend = 0 }
 				ride.pairs[i] = info
 			end
+			info.bend += (wish * i - info.bend) * (1 - math.exp(-(3 + 2 * i) * dt))
+			local dir = CFrame.Angles(0, yaw + info.bend, 0).LookVector
+			local before = spot
+			spot += dir * pair.forward
 			if ride.level == "full" and now >= info.next then
 				info.next = now + 0.12
 				rayParams.FilterDescendantsInstances = { humanoid.Parent, folder }
@@ -249,7 +298,7 @@ local function place(ride, dt, now)
 			for _, deer in ride.team do
 				if deer.pair == i and deer.model.PrimaryPart then
 					local hop = if speed > 4 then math.abs(math.sin(now * 9 + deer.phase)) * 0.16 else 0
-					deer.model.PrimaryPart.CFrame = CFrame.new(spot) * line.Rotation * CFrame.new(deer.side * pair.side, hop, 0)
+					deer.model.PrimaryPart.CFrame = CFrame.new(spot) * line.Rotation * CFrame.new(deer.side * pair.side, hop, 0) * CFrame.Angles(0, ride.bend * 0.25, ride.roll * 0.8)
 				end
 			end
 		end
@@ -261,9 +310,10 @@ local function place(ride, dt, now)
 					Animations.play(deer.model, if walking then "Walk" else "Idle")
 				end
 				Animations.setMoveSpeed(deer.model, speed)
+				Animations.setSteer(deer.model, ride.bend * 1.2)
 			else
 				deer.phase += dt * math.min(speed * 0.42, 15)
-				Models.trot(deer.model, deer.phase, math.clamp(speed / 18, 0, 1))
+				Models.trot(deer.model, deer.phase, math.clamp(speed / 18, 0, 1), ride.bend)
 			end
 		end
 	end
@@ -282,6 +332,8 @@ local function place(ride, dt, now)
 			Animations.play(ride.model, if walking then "Walk" else "Idle")
 		end
 		Animations.setMoveSpeed(ride.model, speed)
+		ride.bend += (math.clamp(ride.rate * 0.17, -0.55, 0.55) - ride.bend) * (1 - math.exp(-7 * dt))
+		Animations.setSteer(ride.model, ride.bend)
 	end
 	-- Glöckchen: nur beim eigenen Anfahren nach einer Pause, kurz und leise
 	if driving and driving.ride == ride then
@@ -294,9 +346,80 @@ local function place(ride, dt, now)
 	end
 end
 
+--- Leinen vom Zaumzeug in die Hände, dazwischen das Stück, das die Hände verbindet
+local function addReins(ride)
+	local left, right = ride.pose.hands[-1], ride.pose.hands[1]
+	local function line(from, to, sag, width)
+		if from == nil or to == nil then
+			return
+		end
+		local beam = Instance.new("Beam")
+		beam.Attachment0, beam.Attachment1 = from, to
+		beam.Width0, beam.Width1 = width, width
+		beam.CurveSize0, beam.CurveSize1 = sag, 0
+		beam.Color = ColorSequence.new(Color3.fromHex("#7A1A1A"))
+		beam.LightInfluence = 1
+		beam.FaceCamera = true
+		beam.Segments = if sag > 0 then 8 else 1
+		beam.Parent = ride.model.PrimaryPart
+	end
+	line(ride.model:FindFirstChild("ReinL", true), left, 0.45, 0.13)
+	line(ride.model:FindFirstChild("ReinR", true), right, 0.45, 0.13)
+	line(left, right, 0, 0.13)
+end
+
+--- Haltung der Reiter, nach dem Animator (PreSimulation)
+local function poseAll(dt)
+	for _, ride in rides do
+		if ride.model and ride.level == "full" and ride.root.Parent and ride.humanoid.Health > 0 then
+			local own = ride.id == "Reindeer"
+			if ride.pose == nil then
+				ride.pose = RidePose.new(ride.humanoid.Parent, ride.humanoid, ride.root, own)
+				if own then
+					addReins(ride)
+				end
+			end
+			local bob, pitch = 0, ride.pitch
+			if ride.saddle then
+				local saddle = ride.saddle.Transform
+				bob = saddle.Position.Y
+				pitch = saddle:ToOrientation() * 0.6
+			end
+			local velocity = ride.root.AssemblyLinearVelocity
+			ride.pose:step(dt, { bob = bob, pitch = pitch, roll = ride.roll, steer = ride.bend, speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude })
+		end
+	end
+end
+
 ---------------------------------------------------------------------------
 -- Eigene Fahrt
 ---------------------------------------------------------------------------
+local DRIVE_STEP = "ChristmasRideDrive"
+local controls = nil
+
+--- Wunschrichtung in der Welt (Tastatur, Stick, Handy), Länge 0 = keine Eingabe. Direkt aus den Roblox-Steuerungen, weil
+--- die Figur selbst nicht dorthin läuft, sondern dorthin, wo sie hinschaut (drive).
+local function wishDirection(d)
+	if controls == nil then
+		local ok, found = pcall(function()
+			return require(localPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule", 2)):GetControls()
+		end)
+		controls = if ok and found then found else false
+	end
+	local wish = d.humanoid.MoveDirection
+	if controls then
+		wish = controls:GetMoveVector()
+		local active = controls.activeController
+		local camera = Workspace.CurrentCamera
+		if camera and not (active and active.IsMoveVectorCameraRelative and not active:IsMoveVectorCameraRelative()) then
+			local _, yaw = camera.CFrame:ToOrientation()
+			wish = CFrame.Angles(0, yaw, 0) * wish
+		end
+	end
+	wish = Vector3.new(wish.X, 0, wish.Z)
+	return if wish.Magnitude > 0.1 then wish.Unit else Vector3.zero
+end
+
 local function stopDriving()
 	local d = driving
 	driving = nil
@@ -307,6 +430,7 @@ local function stopDriving()
 		d.track:Stop(0.15)
 		d.track:Destroy()
 	end
+	RunService:UnbindFromRenderStep(DRIVE_STEP)
 	d.align:Destroy()
 	d.attachment:Destroy()
 	if d.flight then
@@ -314,9 +438,12 @@ local function stopDriving()
 	end
 	if d.humanoid.Parent then
 		d.humanoid.AutoRotate = true
+		d.humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, d.climbing)
 		d.humanoid.WalkSpeed = StarterPlayer.CharacterWalkSpeed
 	end
 end
+
+local drive
 
 local function startDriving(ride)
 	stopDriving()
@@ -328,13 +455,16 @@ local function startDriving(ride)
 	align.Mode = Enum.OrientationAlignmentMode.OneAttachment
 	align.Attachment0 = attachment
 	align.MaxTorque = 1e7
-	align.MaxAngularVelocity = math.rad(ride.def.turn)
-	align.Responsiveness = 30
+	align.MaxAngularVelocity = 30
+	align.Responsiveness = 90
 	local look = root.CFrame.LookVector
 	local yaw = math.atan2(-look.X, -look.Z)
 	align.CFrame = CFrame.Angles(0, yaw, 0)
 	align.Parent = root
 	humanoid.AutoRotate = false
+	-- an steilen Treppen nicht ins Klettern fallen (das ist sehr langsam)
+	local climbing = humanoid:GetStateEnabled(Enum.HumanoidStateType.Climbing)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
 	local track = nil
 	local animator = humanoid:FindFirstChildOfClass("Animator")
 	if animator then
@@ -348,7 +478,14 @@ local function startDriving(ride)
 			track:Play(0.15)
 		end
 	end
-	driving = { ride = ride, humanoid = humanoid, root = root, attachment = attachment, align = align, track = track, speed = StarterPlayer.CharacterWalkSpeed, nextLook = 0, limit = math.huge }
+	driving = { ride = ride, humanoid = humanoid, root = root, attachment = attachment, align = align, track = track, speed = 0, nextLook = 0, limit = math.huge,
+		heading = yaw, spin = 0, climbing = climbing, nextStep = 0, rise = 0 }
+	-- gleich nach der Roblox-Steuerung (Input), damit unsere Richtung gilt
+	RunService:BindToRenderStep(DRIVE_STEP, Enum.RenderPriority.Input.Value + 1, function(dt)
+		if driving then
+			drive(driving, math.min(dt, 0.1))
+		end
+	end)
 	if ride.def.fly then
 		driving.flight = DragonFlight.start(root, ride.def, folder, DeviceMode.isPhone())
 		-- Tasten einmal je Sitzung zeigen (am Handy gibt es Knöpfe)
@@ -363,34 +500,84 @@ local function startDriving(ride)
 	bells(0.25)
 end
 
-local function drive(d, dt)
-	local def = d.ride.def
-	local move = d.humanoid.MoveDirection
-	local goal = StarterPlayer.CharacterWalkSpeed
-	if move.Magnitude > 0.1 then
-		d.align.CFrame = CFrame.Angles(0, math.atan2(-move.X, -move.Z), 0)
-		-- quer zur Fahrt-Richtung langsamer, geradeaus voll
-		local facing = math.max(d.root.CFrame.LookVector:Dot(move.Unit), 0)
-		goal = def.speed * (0.45 + 0.55 * facing)
-		-- vor Wänden bremsen, damit das Gespann nicht hineinläuft
-		if def.reach then
-			local now = os.clock()
+local function wrap(angle)
+	return (angle + math.pi) % (2 * math.pi) - math.pi
+end
+
+function drive(d, dt)
+	local def, root = d.ride.def, d.root
+	local now = os.clock()
+	local wish = wishDirection(d)
+	local moving = wish.Magnitude > 0
+
+	-- Lenken: die Drehung schwillt an und ab, statt sofort umzuspringen
+	local look = root.CFrame.LookVector
+	local yaw = math.atan2(-look.X, -look.Z)
+	if math.abs(wrap(yaw - d.heading)) > 1 then
+		d.heading, d.spin = yaw, 0 -- von aussen gedreht (Teleport)
+	end
+	local top = math.rad(def.turn)
+	local ramp = top * def.ease
+	local off = if moving then wrap(math.atan2(-wish.X, -wish.Z) - d.heading) else 0
+	local want = math.sign(off) * math.min(top, math.abs(off) * def.ease * 1.6, math.sqrt(1.5 * ramp * math.abs(off)))
+	d.spin += math.clamp(want - d.spin, -ramp * dt, ramp * dt)
+	d.heading = wrap(d.heading + d.spin * dt)
+	d.align.CFrame = CFrame.Angles(0, d.heading, 0)
+	local forward = Vector3.new(-math.sin(d.heading), 0, -math.cos(d.heading))
+
+	-- Tempo: geradeaus voll, je mehr er noch drehen muss, desto langsamer; ohne Eingabe kurz ausrollen
+	local goal = 0
+	if moving then
+		goal = def.speed * (0.38 + 0.62 * math.max(math.cos(off), 0))
+		if d.speed < 10 then
+			d.speed = 10
+		end
+		-- vor Wänden bremsen, damit das Gespann nicht hineinläuft. Treppen sind keine Wand: dort steigt der Boden schon davor.
+		if def.reach and not d.flight then
 			if now >= d.nextLook then
 				d.nextLook = now + 0.1
 				rayParams.FilterDescendantsInstances = { d.humanoid.Parent, folder }
-				local hit = Workspace:Raycast(d.root.Position, d.root.CFrame.LookVector * def.reach, rayParams)
+				local hit = Workspace:Raycast(root.Position, forward * def.reach, rayParams)
 				local model = hit and hit.Instance:FindFirstAncestorOfClass("Model")
 				local wall = hit ~= nil and math.abs(hit.Normal.Y) < 0.4 and not (model and model:FindFirstChildOfClass("Humanoid"))
+				if wall then
+					local before = floorAt(d.ride, hit.Position - forward * math.min(2, hit.Distance * 0.5), 1)
+					local feet = root.Position.Y - d.humanoid.HipHeight - root.Size.Y / 2
+					wall = before == nil or before.Y - feet < 1.4
+				end
 				d.limit = if wall then math.max((hit.Distance - 9) * 3.2, 10) else math.huge
 			end
 			goal = math.min(goal, d.limit)
 		end
 	end
-	local change = def.accel * dt * (if goal < d.speed then 3 else 1)
+	local change = def.accel * dt * (if goal < d.speed then 2.6 else 1)
 	d.speed += math.clamp(goal - d.speed, -change, change)
-	d.humanoid.WalkSpeed = d.speed
+	d.humanoid.WalkSpeed = math.max(d.speed, 1)
+
 	if d.flight then
-		d.flight:step(dt, move.Magnitude > 0.1, d.speed)
+		localPlayer:Move(Vector3.zero, false)
+		d.flight:step(dt, moving, d.speed)
+		return
+	end
+	localPlayer:Move(if d.speed > 2 then forward else Vector3.zero, false)
+
+	-- Stufen: den Schwung mit nach oben nehmen, sonst bleibt die Figur an jeder Kante hängen
+	if d.speed > 6 then
+		if now >= d.nextStep then
+			d.nextStep = now + 0.05
+			local feet = root.Position.Y - d.humanoid.HipHeight - root.Size.Y / 2
+			local ahead = floorAt(d.ride, root.Position + forward * 2.6, 2)
+			d.rise = if ahead then ahead.Y - feet else 0
+		end
+		if d.rise > 0.45 and d.rise < 3.6 then
+			local velocity = root.AssemblyLinearVelocity
+			local up = math.min(d.rise / 2.6 * d.speed, 34)
+			local soft = 1 - math.exp(-16 * dt)
+			local level = Vector3.new(velocity.X, 0, velocity.Z):Lerp(forward * d.speed, soft)
+			root.AssemblyLinearVelocity = level + Vector3.new(0, if velocity.Y < up then velocity.Y + (up - velocity.Y) * soft else velocity.Y, 0)
+		end
+	else
+		d.rise = 0
 	end
 end
 
@@ -433,7 +620,7 @@ local function sync(player)
 	ride = {
 		player = player, id = id, def = def, humanoid = humanoid, root = root, model = nil, emitters = {}, level = nil,
 		up = Vector3.yAxis, normal = Vector3.yAxis, yaw = 0, roll = 0, nextRay = 0, lastMove = os.clock(), moving = false,
-		team = {}, pairs = {}, bend = 0,
+		team = {}, pairs = {}, bend = 0, rate = 0, pitch = 0,
 	}
 	rides[player] = ride
 	if player == localPlayer then
@@ -449,9 +636,6 @@ local function step(dt)
 		elseif ride.model then
 			place(ride, dt, now)
 		end
-	end
-	if driving then
-		drive(driving, dt)
 	end
 end
 
@@ -544,6 +728,7 @@ function ChristmasRideController:Start()
 		end)
 	end
 	RunService.RenderStepped:Connect(step)
+	RunService.PreSimulation:Connect(poseAll)
 	-- Modelle bauen und nach Abstand wechseln, höchstens eines je Durchgang
 	while true do
 		for _, player in Players:GetPlayers() do

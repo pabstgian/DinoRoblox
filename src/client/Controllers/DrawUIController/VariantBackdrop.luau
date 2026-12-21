@@ -65,12 +65,12 @@ local LOOKS: { [string]: Look } = {
 		glow = rgb(60, 255, 190),
 	},
 	Galaxy = {
-		tint = rgb(130, 95, 255),
-		sky = { rgb(6, 5, 34), rgb(62, 26, 128), rgb(14, 10, 60) },
+		tint = rgb(90, 130, 255), -- 21.12.2026: blauer (vorher violett wie Shadow)
+		sky = { rgb(4, 8, 40), rgb(28, 44, 150), rgb(70, 14, 96) },
 		skyAlpha = 0.02,
-		rays = { rgb(130, 95, 255), rgb(255, 120, 220), rgb(90, 170, 255) },
+		rays = { rgb(90, 130, 255), rgb(255, 100, 215), rgb(90, 225, 255) },
 		raySpeed = 7,
-		glow = rgb(180, 130, 255),
+		glow = rgb(120, 160, 255),
 	},
 }
 

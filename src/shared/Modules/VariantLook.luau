@@ -77,7 +77,8 @@ VariantLook.colors = {
 	Rainbow = { main = rgb(255, 90, 170), light = rgb(255, 255, 255), dark = rgb(120, 40, 160), glow = rgb(255, 255, 255) },
 	Shadow = { main = rgb(150, 70, 255), light = rgb(210, 170, 255), dark = rgb(8, 5, 14), glow = rgb(140, 60, 255) },
 	Neon = { main = rgb(0, 255, 170), light = rgb(190, 255, 235), dark = rgb(0, 90, 70), glow = rgb(0, 255, 170), alt = rgb(255, 50, 210) },
-	Galaxy = { main = rgb(130, 80, 255), light = rgb(225, 205, 255), dark = rgb(16, 8, 48), glow = rgb(150, 100, 255), alt = rgb(60, 140, 255) },
+	-- 21.12.2026: blau/cyan/pink statt violett (Shadow ist violett)
+	Galaxy = { main = rgb(84, 110, 255), light = rgb(200, 225, 255), dark = rgb(8, 12, 52), glow = rgb(90, 130, 255), alt = rgb(255, 90, 215) },
 } :: { [string]: { [string]: Color3 } }
 
 local DEFAULT_ORDER: { [string]: number } = { Gold = 1, Diamond = 2, Rainbow = 3, Shadow = 4, Neon = 5, Galaxy = 6 }
@@ -257,29 +258,38 @@ local RECIPES: { [string]: { Recipe } } = {
 			spread = 180, lightEmission = 1, lightInfluence = 0, rotation = { 0, 360 } },
 	},
 	Galaxy = {
-		-- Nebel in Lila/Blau/Pink um den Körper
-		{ name = "GalaxyNebula", on = "body", texture = TEX.smoke, color = seq(rgb(120, 60, 255), rgb(60, 120, 255), rgb(255, 80, 220)),
-			size = { 2, 4, 6 }, transparency = { 1, 0.45, 1 }, rate = 18, life = { 2, 3 }, speed = { 0.3, 0.9 },
-			spread = 180, lightEmission = 0.9, lightInfluence = 0, rotation = { 0, 360 }, rotSpeed = { -50, 50 } },
+		-- 21.12.2026 (Wunsch des Nutzers): mehr Weltall, viel mehr Teilchen, aber weniger grelles Licht (Arena war zu hell).
+		-- Drei Nebelwolken in Blau, Magenta und Cyan, dahinter; keine Flammen mehr (die hat Shadow).
+		{ name = "GalaxyNebulaBlue", on = "body", texture = TEX.smoke, color = seq(rgb(40, 70, 230), rgb(70, 130, 255)),
+			size = { 2, 4, 5.6 }, transparency = { 1, 0.66, 1 }, rate = 5, life = { 2.2, 3.2 }, speed = { 0.3, 0.9 },
+			spread = 180, lightEmission = 0.25, lightInfluence = 0, rotation = { 0, 360 }, rotSpeed = { -50, 50 }, zOffset = -1 },
+		{ name = "GalaxyNebulaPink", on = "body", texture = TEX.smoke, color = seq(rgb(230, 50, 200), rgb(150, 40, 220)),
+			size = { 1.8, 3.4, 4.8 }, transparency = { 1, 0.68, 1 }, rate = 4, life = { 2.2, 3.2 }, speed = { 0.3, 0.9 },
+			spread = 180, lightEmission = 0.25, lightInfluence = 0, rotation = { 0, 360 }, rotSpeed = { -50, 50 }, zOffset = -1.3 },
+		{ name = "GalaxyNebulaCyan", on = "body", texture = TEX.smoke, color = seq(rgb(40, 200, 255), rgb(40, 110, 230)),
+			size = { 1.4, 2.8, 4 }, transparency = { 1, 0.72, 1 }, rate = 3, life = { 2, 2.8 }, speed = { 0.4, 1 },
+			spread = 180, lightEmission = 0.25, lightInfluence = 0, rotation = { 0, 360 }, rotSpeed = { -50, 50 }, zOffset = -1 },
 		{ name = "GalaxyGlow", on = "body", texture = TEX.glow, color = seq(C.Galaxy.glow, C.Galaxy.alt),
-			size = { 3, 4.6, 5.6 }, transparency = { 1, 0.6, 1 }, rate = 9, life = { 1.4, 2 }, speed = { 0.2, 0.5 },
-			lightEmission = 1, lightInfluence = 0, zOffset = -2 },
-		-- Sterne, die überall funkeln
-		{ name = "GalaxyStars", on = "body", texture = TEX.sparkles, color = seq(rgb(255, 255, 255), rgb(200, 220, 255), rgb(255, 200, 250)),
-			size = { 0, 0.6, 0 }, transparency = { 0, 0, 0.1 }, rate = 60, life = { 0.6, 1.2 }, speed = { 0, 0.6 },
-			spread = 180, lightEmission = 1, lightInfluence = 0, rotation = { 0, 360 } },
+			size = { 2.6, 4, 5 }, transparency = { 1, 0.88, 1 }, rate = 4, life = { 1.4, 2 }, speed = { 0.2, 0.5 },
+			lightEmission = 0.4, lightInfluence = 0, zOffset = -2 },
+		-- Sternenfeld: viele kleine Sterne und einzelne grosse, die aufblitzen
+		{ name = "GalaxyStars", on = "body", texture = TEX.sparkles, color = seq(rgb(255, 255, 255), rgb(170, 220, 255), rgb(255, 180, 240)),
+			size = { 0, 0.5, 0 }, transparency = { 0, 0, 0.1 }, rate = 85, life = { 0.7, 1.4 }, speed = { 0, 0.7 },
+			spread = 180, lightEmission = 0.8, lightInfluence = 0, rotation = { 0, 360 } },
+		{ name = "GalaxyBigStars", on = "body", texture = TEX.sparkles, color = seq(rgb(255, 255, 255), rgb(130, 220, 255)),
+			size = { 0, 1.5, 0 }, transparency = { 0, 0, 0.2 }, rate = 7, life = { 0.5, 0.9 }, speed = { 0, 0.3 },
+			spread = 180, lightEmission = 0.8, lightInfluence = 0, rotation = { 0, 360 }, rotSpeed = { -60, 60 }, zOffset = 0.5 },
 		-- Sternschnuppen
-		{ name = "GalaxyComets", on = "body", texture = TEX.sparks, color = seq(rgb(255, 255, 255), rgb(170, 140, 255)),
-			size = { 0.35, 0.15, 0 }, transparency = { 0, 0, 0.5 }, rate = 10, life = { 0.4, 0.7 }, speed = { 9, 14 },
-			spread = 180, lightEmission = 1, lightInfluence = 0, squash = -2.5 },
-		-- kosmischer Strom vom Boden
-		{ name = "GalaxyRise", on = "floor", texture = TEX.glow, color = seq(rgb(200, 170, 255), C.Galaxy.glow, C.Galaxy.alt),
-			size = { 0.5, 0.8, 0.1 }, transparency = { 0.2, 0.1, 1 }, rate = 26, life = { 1, 1.6 }, speed = { 3, 6 },
-			lightEmission = 1, lightInfluence = 0, squash = -1.4, rotSpeed = { -120, 120 } },
-		-- kosmische Flammen (blau-violett) am Körper
-		{ name = "GalaxyFlames", on = "body", texture = TEX.flame, flipbook = true, color = seq(rgb(120, 170, 255), rgb(170, 90, 255), rgb(255, 120, 230)),
-			size = { 1.3, 1.8, 0.9 }, transparency = { 0.3, 0, 1 }, rate = 14, life = { 0.6, 1 }, speed = { 0.8, 1.6 },
-			lightEmission = 0.7, lightInfluence = 0 },
+		{ name = "GalaxyComets", on = "body", texture = TEX.sparks, color = seq(rgb(255, 255, 255), rgb(90, 200, 255), rgb(255, 110, 220)),
+			size = { 0.45, 0.25, 0 }, transparency = { 0, 0, 0.5 }, rate = 14, life = { 0.5, 0.9 }, speed = { 8, 13 },
+			spread = 180, lightEmission = 0.9, lightInfluence = 0, squash = -2.8 },
+		-- Sternenstaub vom Boden und Nebel zu den Füssen
+		{ name = "GalaxyRise", on = "floor", texture = TEX.sparkles, color = seq(rgb(120, 230, 255), rgb(120, 140, 255), rgb(255, 110, 220)),
+			size = { 0.35, 0.5, 0 }, transparency = { 0.1, 0, 0.6 }, rate = 34, life = { 1.2, 2 }, speed = { 2, 4.5 },
+			lightEmission = 0.8, lightInfluence = 0, rotation = { 0, 360 }, rotSpeed = { -120, 120 } },
+		{ name = "GalaxyFloorNebula", on = "floor", texture = TEX.smoke, color = seq(rgb(50, 60, 220), rgb(210, 50, 200)),
+			size = { 1.6, 3, 4.2 }, transparency = { 1, 0.7, 1 }, rate = 5, life = { 1.8, 2.8 }, speed = { 0.4, 1 },
+			spread = 70, lightEmission = 0.2, lightInfluence = 0, rotation = { 0, 360 }, rotSpeed = { -30, 30 } },
 	},
 }
 VariantLook.RECIPES = RECIPES
@@ -292,7 +302,7 @@ local HIGHLIGHTS: { [string]: { fill: Color3, fillT: number, outline: Color3, ou
 	Rainbow = { fill = rgb(255, 255, 255), fillT = 0.88, outline = rgb(255, 80, 160), outlineT = 0 },
 	Shadow = { fill = rgb(0, 0, 0), fillT = 0.55, outline = rgb(130, 60, 200), outlineT = 0.35 },
 	Neon = { fill = rgb(0, 255, 170), fillT = 0.7, outline = rgb(0, 255, 170), outlineT = 0 },
-	Galaxy = { fill = rgb(40, 20, 130), fillT = 0.62, outline = rgb(200, 150, 255), outlineT = 0 },
+	Galaxy = { fill = rgb(30, 40, 150), fillT = 0.82, outline = rgb(110, 200, 255), outlineT = 0.1 },
 }
 VariantLook.HIGHLIGHTS = HIGHLIGHTS
 
@@ -302,14 +312,14 @@ local LIGHTS: { [string]: { color: Color3, brightness: number, range: number } }
 	Rainbow = { color = rgb(255, 160, 220), brightness = 2, range = 12 },
 	Shadow = { color = rgb(150, 60, 255), brightness = 0.6, range = 8 },
 	Neon = { color = rgb(0, 255, 170), brightness = 3, range = 14 },
-	Galaxy = { color = rgb(140, 90, 255), brightness = 3, range = 15 },
+	Galaxy = { color = rgb(90, 130, 255), brightness = 0.6, range = 10 }, -- 21.12.2026: vorher 3 / 15, in der Arena zu hell
 }
 
 --- Funkel-Punkte auf dem Körper (echte Teile, auch im ViewportFrame sichtbar).
 local SPECKS: { [string]: { count: number, size: number, colors: { Color3 } } } = {
 	Gold = { count = 14, size = 0.1, colors = { rgb(255, 250, 220), rgb(255, 230, 130) } },
 	Diamond = { count = 24, size = 0.11, colors = { rgb(255, 255, 255), rgb(210, 250, 255) } },
-	Galaxy = { count = 48, size = 0.095, colors = { rgb(255, 255, 255), rgb(255, 255, 255), rgb(190, 215, 255), rgb(255, 190, 245) } },
+	Galaxy = { count = 68, size = 0.1, colors = { rgb(255, 255, 255), rgb(255, 255, 255), rgb(120, 230, 255), rgb(255, 130, 225) } },
 	Shadow = { count = 8, size = 0.06, colors = { rgb(190, 110, 255) } },
 }
 
@@ -500,6 +510,100 @@ local function addSpecks(model: Model, folder: Instance, variantId: string, k: n
 	end
 end
 
+--- 21.12.2026 (Wunsch des Nutzers: "mehr Galaxy"): zwei schräge Umlaufbahnen mit Lichtspur um den Dino. Jede Bahn ist ein
+--- winziges unsichtbares Teil in der Mitte (vergrössert die Modell-Box nicht), das VariantLook.step dreht; am Rand laufen
+--- zwei "Planeten" mit Schweif und Sternenstaub. Nur in der Welt sichtbar (Trails und Partikel fehlen im ViewportFrame).
+local ORBITS = {
+	{ tilt = CFrame.Angles(math.rad(16), 0, math.rad(12)), speed = 1.7, colors = { rgb(150, 240, 255), rgb(70, 120, 255), rgb(150, 50, 230) } },
+	{ tilt = CFrame.Angles(math.rad(-20), 0, math.rad(-24)), speed = -1.25, colors = { rgb(255, 180, 240), rgb(240, 70, 210), rgb(70, 80, 240) } },
+}
+
+local function addOrbits(folder: Instance, cf: CFrame, size: Vector3, root: BasePart?, k: number)
+	if root == nil then
+		return
+	end
+	local radius = math.min((size.X + size.Z) / 4 * 1.15, size.Y * 1.25)
+	for i, orbit in ORBITS do
+		local disc = Instance.new("Part")
+		disc.Name = "GalaxyOrbit"
+		disc.Size = Vector3.new(0.2, 0.2, 0.2)
+		disc.Transparency = 1
+		disc.CanCollide = false
+		disc.CanTouch = false
+		disc.CanQuery = false
+		disc.CastShadow = false
+		disc.Massless = true
+		disc.Anchored = false
+		disc.CFrame = cf * orbit.tilt
+		local weld = Instance.new("Weld")
+		weld.Name = "Orbit"
+		weld.Part0 = root
+		weld.Part1 = disc
+		weld.C0 = root.CFrame:ToObjectSpace(disc.CFrame)
+		weld:SetAttribute("Base", weld.C0.Rotation)
+		weld:SetAttribute("Speed", orbit.speed)
+		weld.Parent = disc
+		for side = 0, 1 do
+			local dir = CFrame.Angles(0, side * math.pi, 0)
+			local r = radius * (if i == 1 then 1 else 0.86)
+			local inner = Instance.new("Attachment")
+			inner.CFrame = dir * CFrame.new(r - 0.16 * k, 0, 0)
+			inner.Parent = disc
+			local outer = Instance.new("Attachment")
+			outer.CFrame = dir * CFrame.new(r + 0.16 * k, 0, 0)
+			outer.Parent = disc
+			local trail = Instance.new("Trail")
+			trail.Name = "GalaxyTrail"
+			trail.Attachment0 = inner
+			trail.Attachment1 = outer
+			trail.Color = seq(table.unpack(orbit.colors))
+			trail.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.1),
+				NumberSequenceKeypoint.new(0.6, 0.55),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			trail.WidthScale = NumberSequence.new(1, 0.15)
+			trail.Lifetime = 1.1
+			trail.MinLength = 0.05
+			trail.FaceCamera = true
+			trail.LightEmission = 0.6
+			trail.LightInfluence = 0
+			trail.Parent = disc
+			local planet = Instance.new("ParticleEmitter")
+			planet.Name = "GalaxyPlanet"
+			planet.Texture = TEX.glow
+			planet.Color = ColorSequence.new(orbit.colors[1])
+			planet.Size = NumberSequence.new(0.9 * k)
+			planet.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 0.25),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			planet.Rate = 9
+			planet.Lifetime = NumberRange.new(0.35)
+			planet.Speed = NumberRange.new(0)
+			planet.LightEmission = 0.8
+			planet.LightInfluence = 0
+			planet.LockedToPart = true
+			planet.Parent = inner
+			local dust = Instance.new("ParticleEmitter")
+			dust.Name = "GalaxyDust"
+			dust.Texture = TEX.sparkles
+			dust.Color = seq(rgb(255, 255, 255), orbit.colors[2])
+			dust.Size = NumberSequence.new(0.45 * k, 0)
+			dust.Rate = 16
+			dust.Lifetime = NumberRange.new(0.6, 1.1)
+			dust.Speed = NumberRange.new(0.1 * k, 0.6 * k)
+			dust.SpreadAngle = Vector2.new(180, 180)
+			dust.Rotation = NumberRange.new(0, 360)
+			dust.LightEmission = 0.8
+			dust.LightInfluence = 0
+			dust.Parent = inner
+		end
+		disc.Parent = folder
+	end
+end
+
 --- Varianten-Look auf ein fertiges Dino-Modell legen (nach Farbe/Material). None entfernt alles.
 function VariantLook.decorate(model: Model, variantId: string)
 	clear(model)
@@ -528,6 +632,9 @@ function VariantLook.decorate(model: Model, variantId: string)
 	local floor = fxPart("AuraFloor", cf * CFrame.new(0, -size.Y / 2 + 0.05, 0), floorSize, root, folder)
 	for _, recipe in RECIPES[variantId] do
 		emitter(recipe, if recipe.on == "floor" then floor else body, k, strength)
+	end
+	if variantId == "Galaxy" then
+		addOrbits(folder, cf, size, root, k)
 	end
 	local light = LIGHTS[variantId]
 	if light then
@@ -590,7 +697,7 @@ function VariantLook.setAura(model: Model, on: boolean)
 		return
 	end
 	for _, d in folder:GetDescendants() do
-		if d:IsA("ParticleEmitter") or d:IsA("PointLight") then
+		if d:IsA("ParticleEmitter") or d:IsA("PointLight") or d:IsA("Trail") then
 			d.Enabled = on
 		end
 	end
@@ -598,6 +705,21 @@ end
 
 --- Animation pro Frame für Highlight-Farben (Controller, nur Welt-Modelle). t = os.clock().
 function VariantLook.step(model: Model, variantId: string, t: number)
+	if variantId == "Galaxy" then -- Umlaufbahnen drehen (Position aus C0 behalten, damit Model:ScaleTo stimmt)
+		local folder = model:FindFirstChild(VariantLook.FOLDER)
+		if folder then
+			for _, disc in folder:GetChildren() do
+				local weld = if disc.Name == "GalaxyOrbit" then disc:FindFirstChild("Orbit") else nil
+				if weld and weld:IsA("Weld") then
+					local base = weld:GetAttribute("Base")
+					local speed = weld:GetAttribute("Speed")
+					if typeof(base) == "CFrame" and type(speed) == "number" then
+						weld.C0 = CFrame.new(weld.C0.Position) * base * CFrame.Angles(0, (t * speed) % (2 * math.pi), 0)
+					end
+				end
+			end
+		end
+	end
 	local hl = model:FindFirstChild(VariantLook.HIGHLIGHT)
 	if not (hl and hl:IsA("Highlight") and hl.Enabled) then
 		return
@@ -612,7 +734,7 @@ function VariantLook.step(model: Model, variantId: string, t: number)
 	elseif variantId == "Shadow" then
 		hl.OutlineTransparency = 0.35 + 0.25 * (0.5 + 0.5 * math.sin(t * 3))
 	elseif variantId == "Galaxy" then
-		hl.OutlineColor = rgb(200, 150, 255):Lerp(rgb(110, 180, 255), 0.5 + 0.5 * math.sin(t * 1.7))
+		hl.OutlineColor = rgb(110, 200, 255):Lerp(rgb(255, 110, 230), 0.5 + 0.5 * math.sin(t * 1.7))
 	elseif variantId == "Gold" or variantId == "Diamond" then
 		hl.OutlineTransparency = 0.05 + 0.3 * (0.5 + 0.5 * math.sin(t * 2.4))
 	end
@@ -631,6 +753,7 @@ local shinyColors: { [string]: Color3 } = {
 function VariantLook.soften(model: Model, variant: string)
 	if variant == "None" then return end
 	local shiny = variant == "Diamond"
+	local galaxy = variant == "Galaxy" -- 21.12.2026 (Wunsch des Nutzers): auch in der Lobby klar als Galaxy erkennbar
 	local fx = model:FindFirstChild("VariantLook")
 	if fx then
 		for _, obj in fx:GetDescendants() do
@@ -641,6 +764,15 @@ function VariantLook.soften(model: Model, variant: string)
 				else
 					obj:Destroy()
 				end
+			elseif galaxy and obj:IsA("ParticleEmitter") then
+				local cloud = obj.Name:find("Nebula") or obj.Name:find("Glow")
+				obj.Rate *= if cloud then .5 else .6
+				obj.LightEmission = math.min(obj.LightEmission, if cloud then .15 else .7)
+				local keys = {}
+				for _, key in obj.Transparency.Keypoints do
+					table.insert(keys, NumberSequenceKeypoint.new(key.Time, 1 - (1 - key.Value) * (if cloud then .6 else .85)))
+				end
+				obj.Transparency = NumberSequence.new(keys)
 			elseif obj:IsA("ParticleEmitter") then
 				local haze = obj.Name:find("Aura") or obj.Name:find("Glow") or obj.Name:find("Nebula")
 				obj.Rate *= if haze then .08 elseif shiny then .88 else .24
@@ -659,7 +791,7 @@ function VariantLook.soften(model: Model, variant: string)
 				end
 				obj.Transparency = NumberSequence.new(keys)
 			elseif obj:IsA("BasePart") and obj.Name == "Speck" then
-				if not shiny then
+				if not shiny and not galaxy then
 					obj.Material = Enum.Material.SmoothPlastic
 					obj.Transparency = .28
 				end
@@ -672,7 +804,7 @@ function VariantLook.soften(model: Model, variant: string)
 			hl.FillColor = Color3.fromRGB(235, 245, 249)
 		end
 		hl.FillTransparency = if shiny then .84 else math.max(.94, hl.FillTransparency)
-		hl.OutlineTransparency = .53
+		hl.OutlineTransparency = if galaxy then .35 else .53
 	end
 	-- Eisblau mit unterscheidbaren Rücken-, Flanken- und Bauchtönen.
 	for _, part in model:GetDescendants() do

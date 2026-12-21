@@ -219,16 +219,20 @@ local function reply(player: Player, ok: boolean, message: string, extra: { [str
 end
 
 --- Belohnungs-Liste (PlaytimeService). Nur nach dem Bezahlen/Merken aufrufen.
-local function grantList(player: Player, list: any, label: string): boolean
+--- Zweite Rückgabe: Texte mit den genauen Mengen ("+7,500 coins", "+5,000 Fossils"), nil bei Fehler.
+local function grantList(player: Player, list: any, label: string): (boolean, { string }?)
 	if list == nil or #list == 0 then
-		return true
+		return true, {}
 	end
 	local playtime = service("PlaytimeService")
 	if playtime == nil then
 		return false
 	end
-	local called, ok = pcall(playtime.grantRewards, player, list, label, true)
-	return called and ok == true
+	local called, ok, messages = pcall(playtime.grantRewards, player, list, label, true)
+	if not (called and ok == true) then
+		return false, nil
+	end
+	return true, if type(messages) == "table" then messages else {}
 end
 
 local function buy(player: Player, id: any): any
@@ -331,14 +335,34 @@ local function claimDaily(player: Player): any
 	if not (ok and claimed) then
 		return reply(player, false, T.dailyDone)
 	end
-	if not grantList(player, reward.rewards, "Daily gift") then
+	local granted, messages = grantList(player, reward.rewards, "Daily gift")
+	if not granted then
 		warn(`[Christmas] Tages-Geschenk {index} für {player.Name}: Zusatz nicht vergeben`)
 	end
-	if (reward.eggs or 0) > 0 then
-		task.defer(openEggs, player)
+	-- 21.12.2026 (Wunsch des Nutzers): zuerst das Belohnungs-Fenster mit den genauen Mengen, das Ei öffnet sich erst beim
+	-- Klick darauf (Remote OpenEggs). Kommt der Klick nie, öffnet der Server nach einer Minute selbst.
+	local eggs = reward.eggs or 0
+	local texts: { string } = {}
+	if (reward.presents or 0) > 0 then
+		table.insert(texts, `+{reward.presents} Presents`)
+	end
+	for _, message in messages or {} do
+		table.insert(texts, message)
+	end
+	if eggs > 0 then
+		table.insert(texts, `{eggs}x Christmas Egg{if eggs > 1 then "s" else ""}`)
+		task.delay(60, openEggs, player)
 	end
 	push(player)
-	return reply(player, true, reward.text, { reward = { index = index, text = reward.text, big = reward.big == true } })
+	return reply(player, true, reward.text, {
+		reward = { index = index, text = reward.text, texts = texts, eggs = eggs, big = reward.big == true },
+	})
+end
+
+--- Offene Weihnachts-Eier jetzt öffnen (Knopf "Open egg!" im Belohnungs-Fenster).
+local function openPending(player: Player): any
+	task.spawn(openEggs, player)
+	return { ok = true }
 end
 
 local function handler(name: string, perSecond: number, fn: (Player, ...any) -> any)
@@ -400,6 +424,8 @@ function ChristmasService:Init()
 	remotes.GetState.OnServerInvoke = handler("GetState", 2, buildState)
 	remotes.Buy.OnServerInvoke = handler("Buy", 3, buy)
 	remotes.ClaimDaily.OnServerInvoke = handler("ClaimDaily", 1, claimDaily)
+	remotes.OpenEggs = Net.func("Christmas", "OpenEggs")
+	remotes.OpenEggs.OnServerInvoke = handler("OpenEggs", 1, openPending)
 end
 
 function ChristmasService:Start()

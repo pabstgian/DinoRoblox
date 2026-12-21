@@ -642,7 +642,6 @@ end
 	Eigener Knopf neben Öffnen, nur am Ei der Tribüne (nicht am Meteor-Ei, nicht an gesperrten Eiern):
 	  "AUTO: AUS" (blau)        antippen startet Auto Open für DIESES Ei (DrawUIController.setAutoOpen(true, eggId))
 	  "AUTO: AN"  (grün)       antippen stoppt sofort
-	  "AUTO …"    (grau)       wartet auf den Server (nicht klickbar)
 	  "🔒 AUTO OPEN" (gold)    kein Gamepass / keine Freischaltung: Kauf-Fenster wie im Shop (DrawUIController.purchase)
 	Läuft Auto Open an einem anderen Ei, steht hier AUS; antippen wechselt auf dieses Ei. Der Server prüft alles
 	(Pass oder Freischaltung, Geld, Inventar, Abstand zum Ei: Config.Draw.autoOpen.maxEggDistance) und stoppt Auto
@@ -733,8 +732,8 @@ refreshAuto = function()
 	local handle = ensureAutoButton(u, icon)
 	handle.button.Visible = true
 	local text, color, enabled = "AUTO: OFF", "info", true
-	if s == nil or s.loaded ~= true or s.autoPending == true then
-		text, color, enabled = "AUTO …", "inactive", false
+	if s == nil or s.loaded ~= true then
+		text, color, enabled = "AUTO: OFF", "info", true -- 21.12.2026: immer AUS, nie ein Warte-Knopf
 	elseif s.hasAutoOpen ~= true then
 		text, color, enabled = "AUTO OPEN", "amber", true
 	elseif s.autoOpen == true and s.autoEgg == currentEgg then

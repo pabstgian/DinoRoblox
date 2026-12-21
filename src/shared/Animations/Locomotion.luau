@@ -30,6 +30,10 @@ local ARMS_AS_LEGS = { "ArmUpperL", "ArmUpperR", "ArmLowerL", "ArmLowerR", "Hand
 local FLIP_FRONT = { "FlipperFrontL", "FlipperFrontR", "", "", "", "" }
 local FLIP_BACK = { "FlipperBackL", "FlipperBackR", "", "", "", "" }
 
+--- Freier Flug im Drachen-Park (21.12.2026, Wunsch des Nutzers): Animations.setFlying. Schläge je Sekunde, Ausschlag der
+--- Flügel, Beine nach hinten an den Körper gelegt (nicht hängend).
+local FLIGHT = { hz = 1.9, lift = 0.1, wing = 0.52, tip = 0.38, leg = -1.3, shin = -0.25, foot = 0.4 }
+
 local BY_LENGTH: { [string]: boolean } = { fly = true, swim = true, slither = true }
 
 -------------------------------------------------------------------------------- Takt
@@ -59,7 +63,22 @@ function Locomotion.advance(s: State, dt: number)
 	s.walkAmp = amp
 	s.walkPhase = (s.walkPhase + dt * hz * TWO_PI) % TWO_PI
 	local flapHz = (P.wingIdleHz + (P.wingHz - P.wingIdleHz) * s.walkW) * s.tempo
+	if (s :: any).flying then
+		flapHz = FLIGHT.hz * math.clamp(s.tempo, 0.8, 1.25) -- 21.12.2026: kräftiger Flügelschlag im Drachen-Park
+	end
 	s.flapPhase = (s.flapPhase + dt * flapHz * TWO_PI) % TWO_PI
+end
+
+--- Kurve: Hals und Kopf schauen hinein, der Schwanz folgt aussen nach, der Rumpf legt sich leicht hinein.
+function Locomotion.steer(s: State)
+	local a = s.steer
+	if a == nil or abs(a) < 1e-3 then
+		return
+	end
+	rot(s, "Body", 1, 0, a * 0.1, a * 0.14)
+	chain(s, s.neck, 1, 0, a * 0.8, 0)
+	rot(s, "Head", 1, 0, a * 0.35, a * 0.12)
+	chain(s, s.tail, 1, 0, -a * 1.2, 0)
 end
 
 -------------------------------------------------------------------------------- Bausteine
@@ -406,7 +425,40 @@ WALKS.none = function(s, w)
 	rot(s, "Body", w, 0, 0.04 * amp * sin(p), 0)
 end
 
+local function flight(s: State, w: number)
+	local fp = s.flapPhase
+	if s.gait == "slither" or s.gait == "swim" then
+		WALKS[s.gait](s, w) -- Schlangen- und Flossen-Drachen gleiten in Wellen durch die Luft
+	else
+		local tt = s.time * TWO_PI
+		wave(s, s.tail, w, 2, 0.12, tt * 0.45, 0.6)
+		chain(s, s.neck, w, -0.05, 0.05 * sin(tt * 0.3), 0)
+		rot(s, "Head", w, 0.05 - 0.03 * sin(fp), 0, 0)
+		move(s, "Body", w, 0, 0.035 * s.height * cos(fp), 0)
+	end
+	if s.hasWings then
+		local k = if s.wingsDown then 0.5 else 1
+		local a, b = k * (FLIGHT.lift + FLIGHT.wing * sin(fp)), k * (FLIGHT.lift * 0.5 + FLIGHT.tip * sin(fp - 0.9))
+		rot(s, "WingL", w, 0, 0, -a)
+		rot(s, "WingR", w, 0, 0, a)
+		rot(s, "WingTipL", w, 0, 0, -b)
+		rot(s, "WingTipR", w, 0, 0, b)
+	end
+	for _, side in { "L", "R" } do
+		for _, leg in { "Leg", "Front" } do
+			rot(s, leg .. "Upper" .. side, w, FLIGHT.leg, 0, 0)
+			rot(s, leg .. "Lower" .. side, w, FLIGHT.shin, 0, 0)
+		end
+		rot(s, "Foot" .. side, w, FLIGHT.foot, 0, 0)
+		rot(s, "FrontFoot" .. side, w, FLIGHT.foot, 0, 0)
+	end
+end
+
 function Locomotion.walk(s: State, _track: any, _t: number, w: number)
+	if (s :: any).flying then
+		flight(s, w)
+		return
+	end
 	local fn = WALKS[s.gait] or WALKS.biped
 	fn(s, w)
 	-- 21.12.2026: Boden-Drachen schlagen auch beim Laufen ruhig mit den Flügeln (Profil-Feld wingBeatWalk)

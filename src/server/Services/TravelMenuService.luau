@@ -191,7 +191,11 @@ function TravelMenuService.buildSign(place: any, frame: CFrame, parent: Instance
 	part(model, "Rahmen", V3(9.6, 4.6, 0.5), ground * CFrame.new(0, 5.5, 0), gold, smooth, true)
 	local board = part(model, "Tafel", V3(9, 4, 0.8), ground * CFrame.new(0, 5.5, 0), navy, smooth)
 	face(board, Enum.NormalId.Front)
-	face(board, Enum.NormalId.Back)
+	-- 21.12.2026 (Wunsch des Nutzers): Rückseite = festes Holzschild ohne Text, man kann nicht hindurchgehen
+	part(model, "Rueckwand", V3(9.7, 4.7, 0.3), ground * CFrame.new(0, 5.5, 0.4), wood:Lerp(Color3.new(), 0.35), wooden, true)
+	for i, tone in { 0, 0.14, 0.05, 0.18, 0.08 } do
+		part(model, "Brett", V3(9.7, 0.88, 0.3), ground * CFrame.new(0, 3.62 + (i - 1) * 0.94, 0.62), wood:Lerp(Color3.fromHex("#B07A45"), tone * 2.2), wooden, true)
+	end
 
 	local ringCf = ground * CFrame.new(0, 0, -s.ring)
 	local flat = CFrame.Angles(0, 0, math.pi / 2)

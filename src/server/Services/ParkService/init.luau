@@ -557,7 +557,9 @@ local function visit(player: Player, targetUserId: any, theme: any)
 	end
 	local target = Players:GetPlayerByUserId(targetUserId)
 	if not ParkThemes.isOpen(id, player) then
-		notify(player, "Visit", false, ParkThemes.themes[id].lockedText)
+		-- Unsichtbare Parks (SeaRelease) nie beim Namen nennen
+		local known = ParkThemes.isVisible(id)
+		notify(player, "Visit", false, if known then ParkThemes.themes[id].lockedText else "This park is not open right now.")
 		return
 	end
 	if target == player and id ~= "dino" and busyReason(player) == nil then

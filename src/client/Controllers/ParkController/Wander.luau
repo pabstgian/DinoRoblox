@@ -24,7 +24,7 @@
 	Fressen (21.12.2026, Wunsch des Nutzers): ab und zu läuft ein Dino zu seinem Futter der Park-Deko
 	(ParkTycoon.getDecor): Fleischfresser (Tag "Fleischfresser") zu den Fleischstücken, alle anderen zu Grasbüscheln und
 	Büschen; Riesen, deren Maul nicht bis zum Boden reicht (Brachiosaurus), zu den Blättern der Bäume. Er bleibt davor stehen, senkt nur Hals und Kopf und bewegt leicht das Maul (Animation "Eat"). Das Futter
-	bleibt liegen. Fliegende und schwimmende Dinos fressen nicht.
+	bleibt liegen. Fliegende und schwimmende Dinos fressen nicht, Drachen im Drachen-Park auch nicht (sie fliegen dauernd).
 
 	Fest (21.12.2026, Wunsch des Nutzers): jeder Dino hat 3-5 unsichtbare Blöcke (addBody), man läuft nicht mehr durch
 	ihn. Steht der Spieler im Weg, bleibt der Dino stehen und sucht sich ein anderes Ziel (inTheWay). Steckt der Spieler
@@ -51,14 +51,15 @@ local EAT_CHANCE = { plant = 0.4, meat = 0.75 } -- Anteil der neuen Ziele, die e
 local EAT_TIME = { 5, 9 } -- Sekunden Kauen
 local EAT_RANGE = { plant = 70, meat = 130 } -- Futter höchstens so weit weg suchen
 
---- Zusatz-Parks (21.12.2026): Drachen kreisen ruhig über der Insel und landen zwischendurch, Meeresdinos schwimmen
---- frei durch den ganzen Unterwasser-Park. Höhen über dem Boden in Studs, Tempo in Studs/s, Zeiten in Sekunden.
-local FLY = { alt = { 24, 46 }, radius = { 34, 72 }, speed = { 11, 17 }, air = { 45, 90 }, ground = { 14, 30 } }
+--- Zusatz-Parks (21.12.2026): Meeresdinos schwimmen frei durch den ganzen Unterwasser-Park. Drachen fliegen dauernd über der
+--- Insel und landen nicht (Wunsch des Nutzers): Bögen links und rechts herum, alt[2] = Grenze nach oben.
+--- Höhen über dem Boden in Studs, Tempo in Studs/s, Zeiten in Sekunden (air = bis zum nächsten Bogen und neuer Höhe).
+local FLY = { alt = { 18, 55 }, radius = { 38, 105 }, speed = { 20, 32 }, air = { 7, 16 }, climb = 11, sink = 9, bank = 0.36 }
 local DIVE = { alt = { 13, 40 }, speed = { 7, 13 }, turn = 1.1, margin = 24 }
 
 --- Zustand in der Luft / im freien Wasser.
 type Air = {
-	mode: string, -- "ground" | "circle" | "land" | "dive"
+	mode: string, -- "ground" (nur vor dem ersten Start) | "circle" | "dive"
 	left: number, -- Sekunden bis zum nächsten Wechsel
 	h: number, -- Höhe über dem Boden
 	want: number,
@@ -610,7 +611,7 @@ function Wander.new(plotIndex: number, ownerUserId: number, parent: Instance, se
 			air = if dive or fly
 				then {
 					mode = if dive then "dive" else "ground",
-					left = if dive then 0 else rng:NextNumber(0, 6),
+					left = if dive then 0 else rng:NextNumber(0, 1.5),
 					h = if dive then rng:NextNumber(DIVE.alt[1], DIVE.alt[2]) else 0,
 					want = 20,
 					center = p,
@@ -694,6 +695,11 @@ function Wander.new(plotIndex: number, ownerUserId: number, parent: Instance, se
 		return (TycoonConfig :: any).islandInset(tState.area, p.X, p.Y) > margin
 	end
 
+	--- Neue Flughöhe: öfter unten über den Bäumen, seltener ganz oben (Wunsch des Nutzers 21.12.2026).
+	local function newHeight(): number
+		return FLY.alt[1] + (FLY.alt[2] - FLY.alt[1]) * rng:NextNumber() ^ 1.5
+	end
+
 	--- Kreis so legen, dass der Drache von seinem Platz aus ohne Sprung hineinfliegt.
 	local function takeOff(d: Dino, a: Air): boolean
 		for _ = 1, 14 do
@@ -708,13 +714,37 @@ function Wander.new(plotIndex: number, ownerUserId: number, parent: Instance, se
 			if ok then
 				a.mode, a.center, a.radius, a.angle = "circle", c, r, at
 				a.spin = if rng:NextNumber() < 0.5 then -1 else 1
-				a.want = rng:NextNumber(FLY.alt[1], FLY.alt[2])
+				a.want = newHeight()
 				a.speed = rng:NextNumber(FLY.speed[1], FLY.speed[2])
 				a.left = rng:NextNumber(FLY.air[1], FLY.air[2])
 				return true
 			end
 		end
 		return false
+	end
+
+	--- Nächster Bogen aus dem Flug heraus: gleiche Flugrichtung, neuer Radius, gleich oder anders herum, neue Höhe.
+	local function nextArc(d: Dino, a: Air)
+		a.want = newHeight()
+		a.left = rng:NextNumber(FLY.air[1], FLY.air[2])
+		local out = Vector2.new(math.cos(a.angle), math.sin(a.angle))
+		for _ = 1, 16 do
+			local r = rng:NextNumber(FLY.radius[1], FLY.radius[2])
+			local side = if rng:NextNumber() < 0.5 then -1 else 1
+			local c = d.pos - out * (r * side)
+			local ok = true
+			for i = 0, 7 do
+				local t = i * math.pi / 4
+				ok = ok and airOk(c + Vector2.new(math.cos(t), math.sin(t)) * r, 4)
+			end
+			if ok then
+				a.center, a.radius, a.spin = c, r, a.spin * side
+				if side < 0 then
+					a.angle += math.pi
+				end
+				return
+			end
+		end
 	end
 
 	--- Ein Schritt in der Luft oder im freien Wasser: setzt d.pos, d.yaw, a.h. Rückgabe: Neigung (Nicken, Rollen).
@@ -727,30 +757,10 @@ function Wander.new(plotIndex: number, ownerUserId: number, parent: Instance, se
 			d.pos = a.center + Vector2.new(math.cos(a.angle), math.sin(a.angle)) * a.radius
 			local dir = Vector2.new(-math.sin(a.angle), math.cos(a.angle)) * a.spin
 			d.yaw = lerpAngle(d.yaw, math.atan2(-dir.X, -dir.Y), 1 - math.exp(-3 * dt))
-			a.h += math.clamp((a.want - a.h) * 0.6, -6, 7) * dt
-			turn = a.spin * 0.22
+			a.h += math.clamp((a.want - a.h) * 0.6, -FLY.sink, FLY.climb) * dt
+			turn = a.spin * FLY.bank
 			if a.left <= 0 then
-				local p = randomPoint()
-				if (p - d.pos).Magnitude > 45 then
-					a.mode, a.from, a.to, a.h0 = "land", d.pos, p, a.h
-				end
-			end
-		elseif a.mode == "land" then
-			local delta = a.to - d.pos
-			local dist = delta.Magnitude
-			if dist < 0.6 then
-				a.mode, a.h = "ground", 0
-				a.left = rng:NextNumber(FLY.ground[1], FLY.ground[2])
-				d.target = nil
-				d.wait = rng:NextNumber(W.idleMin, W.idleMax)
-			else
-				local dir = delta / dist
-				local stepLen = math.min(dist, math.max(3, a.speed * math.min(1, dist / 14 + 0.25)) * dt)
-				d.pos += dir * stepLen
-				d.yaw = lerpAngle(d.yaw, math.atan2(-dir.X, -dir.Y), 1 - math.exp(-3 * dt))
-				local t = math.clamp(dist / math.max(1, (a.to - a.from).Magnitude), 0, 1)
-				local goal = a.h0 * t * t * (3 - 2 * t)
-				a.h += (goal - a.h) * (1 - math.exp(-4 * dt))
+				nextArc(d, a)
 			end
 		else -- "dive"
 			a.left -= dt
@@ -802,6 +812,7 @@ function Wander.new(plotIndex: number, ownerUserId: number, parent: Instance, se
 			pitch, roll = moveAir(d, air, dt)
 			play(d, "Walk")
 			if Animations then
+				pcall(Animations.setFlying, model, air.mode == "circle")
 				pcall(Animations.setMoveSpeed, model, if air.mode == "dive" then air.speed * W.swimCadence else 3)
 			end
 		elseif target == nil and d.eatT > 0 then

@@ -408,6 +408,7 @@ return function(ctx)
 			table.insert(rows, { id = d.rarity, name = d.name, values = { percentText(d.percent) } })
 		end
 		Parts.oddsTable(sheet.list, rows, { "Chance" }, 2)
+		Parts.line(sheet.list, "Christmas dinos grow with you: their power always matches the newest world you opened. After a rebirth they start small and grow again.", 50)
 	end
 
 	---------------------------------------------------------------------------
@@ -474,8 +475,12 @@ return function(ctx)
 		-- Dinos mit Chancen
 		local x0 = eggW + 12
 		fitText({
-			Name = "Text", text = "5 limited dinos! Secret: Santa Rex", font = "title", align = "Left", Position = UDim2.fromOffset(x0 + 2, 13), Size = UDim2.new(1, -x0 - 116, 0, 24), ZIndex = 6, textStroke = 2,
-		}, hero, 20)
+			Name = "Text", text = "5 limited dinos! Secret: Santa Rex", font = "title", align = "Left", Position = UDim2.fromOffset(x0 + 2, 7), Size = UDim2.new(1, -x0 - 116, 0, 21), ZIndex = 6, textStroke = 2,
+		}, hero, 19)
+		fitText({
+			Name = "Grow", text = if compact then "They grow with you!" else "They grow with you: stronger in every new world!", font = "title", align = "Left", color = GOLD,
+			Position = UDim2.fromOffset(x0 + 2, 28), Size = UDim2.new(1, -x0 - 116, 0, 17), ZIndex = 6, textStroke = 1.8,
+		}, hero, 15)
 		UI.button({
 			parent = hero, name = "Odds", text = "Odds", color = "info", size = Vector2.new(88, 30), anchor = Vector2.new(1, 0),
 			position = UDim2.new(1, -12, 0, 11), zIndex = 8, textSize = 17, onClick = showOdds,

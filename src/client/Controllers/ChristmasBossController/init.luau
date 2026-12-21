@@ -167,6 +167,9 @@ local function place(look: string?)
 		view.frame.Visible = big
 		view.mini.Visible = small
 		gui.Enabled = big or small
+		if big or small then
+			Plate.paint(view)
+		end
 		view.join.Visible = look == "big"
 		view.close.Visible = look == "big"
 		view.info.Visible = look == "big";

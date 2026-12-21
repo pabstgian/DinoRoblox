@@ -110,7 +110,9 @@ function RideVeil:update(area, pos, dt)
 			local b = c.border
 			goal = math.clamp(1 - b.d / V.distance, 0, 1) ^ 0.9 * 0.9
 			local spot = pos - b.n * (b.d + 2)
-			c.part.CFrame = CFrame.lookAt(Vector3.new(spot.X, area.origin.Y + V.height / 2 - 1, spot.Z), Vector3.new(spot.X, area.origin.Y + V.height / 2 - 1, spot.Z) + b.n)
+			-- steht auf dem Boden, weiter oben steigt er mit
+			local at = Vector3.new(spot.X, math.max(area.origin.Y + V.height / 2 - 1, pos.Y), spot.Z)
+			c.part.CFrame = CFrame.lookAt(at, at + b.n)
 		end
 		c.strength += (goal - c.strength) * (1 - math.exp(-6 * dt))
 		if c.strength < 0.015 then

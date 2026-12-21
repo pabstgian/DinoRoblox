@@ -130,6 +130,7 @@ local ORDER: { Section } = {
 			{ "blockWarning", "Vorwarnung: gleich kommt eine Spezial" },
 			{ "comboPerfect", "Kombo-Kreis «Perfekt»" },
 			{ "comboGood", "Kombo-Kreis «Gut»" },
+			{ "presentPickup", "Geschenk eingesammelt" },
 			{ "comboMiss", "Kombo-Kreis «Verpasst»" },
 			{ "superReady", "Eigene Super-Leiste ist voll" },
 			{ "super", "Super wird ausgelöst" },

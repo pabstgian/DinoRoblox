@@ -273,7 +273,7 @@ function ctrl.getState(): any
 		autoEgg = state.autoEgg,
 		--- veraltet: wie autoEgg (alte Leser)
 		autoPortal = state.autoEgg,
-		autoPending = os.clock() < autoPendingUntil,
+		autoPending = false, -- 21.12.2026: kein Warte-Zustand mehr, der Knopf schaltet sofort um (setAutoOpen)
 		autoName = if state.autoEgg then eggName(state.autoEgg) else nil,
 		freeSlots = state.freeSlots,
 		slots = state.slots,
@@ -394,8 +394,8 @@ end
 
 --- Auto Open (Auto-Kauf) eines Eis an/aus. Ohne Pass: Kauf-Fenster. Der Server prüft alles.
 function ctrl.setAutoOpen(on: boolean, eggId: string?)
-	if os.clock() < autoPendingUntil then
-		return
+	if os.clock() < autoPendingUntil and state.autoOpen == on and (not on or state.autoEgg == eggId) then
+		return -- schon unterwegs
 	end
 	if on then
 		local egg = if eggId then Eggs.get(eggId) else nil
@@ -417,14 +417,32 @@ function ctrl.setAutoOpen(on: boolean, eggId: string?)
 		Hud.toast("Auto Open is not available right now.")
 		return
 	end
-	autoPendingUntil = os.clock() + Settings.autoPendingSeconds
+	local mark = os.clock() + Settings.autoPendingSeconds
+	autoPendingUntil = mark
 	if on then
 		remote:FireServer(true, eggId)
 	else
 		remote:FireServer(false)
 	end
+	-- 21.12.2026 (Wunsch des Nutzers): sofort AN bzw. AUS zeigen; die Antwort des Servers (onAutoState) korrigiert das
+	state.autoOpen = on
+	state.autoEgg = if on then eggId else nil
+	if not on then
+		lastAutoText = nil
+	end
 	Reveal.refreshBar()
-	DrawUIController.AutoChanged:Fire()
+	updateAutoChip()
+	if on then
+		task.delay(4, function()
+			if autoPendingUntil == mark and state.autoOpen then -- keine Antwort: läuft nicht
+				autoPendingUntil = 0
+				state.autoOpen = false
+				state.autoEgg = nil
+				Reveal.refreshBar()
+				updateAutoChip()
+			end
+		end)
+	end
 end
 
 ---------------------------------------------------------------------------

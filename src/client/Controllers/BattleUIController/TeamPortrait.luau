@@ -152,10 +152,18 @@ function TeamPortrait.mount(parent, unit, mirrored, arena, accent)
 		for i = 1, count do
 			if not view.Parent then return end
 			local dino = unit.dinos[i]
-			local ok, model = pcall(DinoBuilder.build, dino.id, {
-				variant = dino.variant, fossil = dino.fossil, detail = "low",
-				scale = 1, animated = true, anchored = true, castShadow = false,
-			})
+			-- Raid- und Weihnachts-Bosse mit ihrem eigenen Aussehen statt dem gewöhnlichen Dino
+			local bossId = type(dino.boss) == "table" and dino.boss.id
+			local ok, model = false, nil
+			if bossId then
+				ok, model = pcall(function() return require(script.Parent.Parent.Parent.Raids.Boss).build(bossId, 10) end)
+			end
+			if not ok then
+				ok, model = pcall(DinoBuilder.build, dino.id, {
+					variant = dino.variant, fossil = dino.fossil, detail = "low",
+					scale = 1, animated = true, anchored = true, castShadow = false,
+				})
+			end
 			if ok then
 				if not view.Parent then model:Destroy() return end
 				model:RemoveTag(DinoBuilder.Settings.tag)

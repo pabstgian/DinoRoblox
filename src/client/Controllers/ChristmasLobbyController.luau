@@ -297,14 +297,31 @@ local function claim()
 		claiming = false
 		refreshDaily()
 		local reward = if type(result.reward) == "table" then result.reward else {}
-		local texts = string.split(tostring(reward.text or ""), " + ")
+		-- 21.12.2026 (Wunsch des Nutzers): Fenster mit den genauen Mengen zuerst; ein Ei öffnet sich erst beim Klick
+		local texts = if type(reward.texts) == "table" and #reward.texts > 0 then reward.texts else string.split(tostring(reward.text or ""), " + ")
+		local eggs = tonumber(reward.eggs) or 0
+		local function openEggs()
+			task.spawn(pcall, function()
+				Net.func("Christmas", "OpenEggs"):InvokeServer()
+			end)
+		end
 		local shown = pcall(function()
 			local kit = require((script.Parent :: any).Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript) :: any
-			kit.reward({ title = if reward.big then "BIG GIFT!" else `DAY {reward.index or today} GIFT!`, icon = "gift", texts = texts })
+			kit.reward({
+				title = if reward.big then "BIG GIFT!" else `DAY {reward.index or today} GIFT!`,
+				icon = "gift",
+				texts = texts,
+				buttonText = if eggs > 1 then "Open eggs!" elseif eggs == 1 then "Open egg!" else nil,
+				autoClose = if eggs > 0 then 0 else nil,
+				onClose = if eggs > 0 then openEggs else nil,
+			})
 		end)
 		if not shown then
 			sound("reward", 0.8)
 			notify(tostring(reward.text or ""))
+			if eggs > 0 then
+				openEggs()
+			end
 		end
 	end)
 end
@@ -724,7 +741,7 @@ local function onGone(info: any)
 		local golden = f.data.golden == true
 		local root = rootPart()
 		pickupText((if root then root.Position else f.data.position) + V3(0, 3.2, 0), tonumber(info.amount) or 1, golden)
-		sound("comboPerfect", if golden then 1 else 0.7, if golden then 0.95 else 1.2)
+		sound("presentPickup", if golden then 1 else 0.7, if golden then 0.95 else 1.2)
 		if golden then
 			sound("bannerPop", 0.9, 1)
 		end

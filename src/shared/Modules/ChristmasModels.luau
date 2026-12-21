@@ -7,8 +7,8 @@
 	Schatten. Der Aufrufer versetzt mit model:PivotTo(...) oder hängt mit ChristmasModels.weld(model) alles an Root (dann bewegt root.CFrame das ganze Modell).
 
 	    ChristmasModels.sleigh({ low = false, rider = false })   rider = Platz für die Beine (keine Geschenke vorne)
-	    ChristmasModels.reindeer(animated?, team?)   Rentier-Raptor zum Reiten (braucht DinoBuilder). team = vor dem Schlitten:
-	        bunte Lichter im Geweih
+	    ChristmasModels.reindeer(animated?, team?)   Rentier-Raptor zum Reiten (braucht DinoBuilder), mit Zaumzeug für die
+	        Zügel (Attachments "ReinL", "ReinR"). team = vor dem Schlitten: bunte Lichter im Geweih, kein Zaumzeug
 	    ChristmasModels.reindeerLite()   derselbe aus wenigen Teilen (Handy, andere Spieler), schon an Root gehängt.
 	        ChristmasModels.trot(model, Schritt, Stärke) bewegt Beine und Schwanz
 	    ChristmasModels.tree(height, low)    ChristmasModels.snowman()    ChristmasModels.present(size, Farbe, Band)
@@ -177,6 +177,18 @@ function ChristmasModels.reindeer(animated: boolean?, team: boolean?): Model
 			end
 		end
 		ball(g, at(0, 3.06, -4.66), 0.36, hex("#FF2B2B"), true)
+		if not team then
+			-- Zaumzeug: Nasenriemen, Backenriemen und zwei Goldringe. Daran hängen die Zügel ("ReinL", "ReinR"; Client).
+			box(g, at(0, 2.9, -4.0), V(0.37, 0.3, 0.12), C.dred)
+			for _, k in { -1, 1 } do
+				rod(g, V(k * 0.2, 2.84, -4.0), V(k * 0.31, 2.74, -3.3), 0.07, C.dred)
+				local ring = ball(g, at(k * 0.32, 2.74, -3.84), 0.17, C.gold)
+				local spot = Instance.new("Attachment")
+				spot.Name = if k < 0 then "ReinL" else "ReinR"
+				spot.Axis = Vector3.new(0, -1, 0)
+				spot.Parent = ring
+			end
+		end
 	end)
 	on("Neck", function(g)
 		box(g, at(0, 2.42, -2.72) * A(rad(38), 0, 0), V(0.66, 0.68, 0.22), C.red)
@@ -271,8 +283,8 @@ function ChristmasModels.reindeerLite(): Model
 	return m
 end
 
---- Laufen: step zählt Schritte (2 Pi = beide Beine einmal), amount 0 = steht, 1 = Galopp.
-function ChristmasModels.trot(model: Model, step: number, amount: number)
+--- Laufen: step zählt Schritte (2 Pi = beide Beine einmal), amount 0 = steht, 1 = Galopp. steer = Kurve (rad, + = links).
+function ChristmasModels.trot(model: Model, step: number, amount: number, steer: number?)
 	local root = model.PrimaryPart
 	if root == nil then
 		return
@@ -285,7 +297,7 @@ function ChristmasModels.trot(model: Model, step: number, amount: number)
 	end
 	local tail = root:FindFirstChild("Tail") :: Weld?
 	if tail then
-		tail.C0 = CFrame.new(tail.C0.Position) * A(0, math.sin(step * 0.5) * 0.12 * (0.4 + amount), 0)
+		tail.C0 = CFrame.new(tail.C0.Position) * A(0, math.sin(step * 0.5) * 0.12 * (0.4 + amount) - (steer or 0) * 0.8, 0)
 	end
 end
 

@@ -177,6 +177,7 @@ Sounds.list = {
 	blockFail = { id = "rbxassetid://126978446770170", volume = 0.45 }, -- Block zu früh / zu spät (PSE Pan Drop, scheppert) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 9117197322
 	blockWarning = { id = "rbxassetid://90279464325430", volume = 0.6, cooldown = 0.3 }, -- Vorwarnung: gleich kommt eine Spezial (alarm_beep_warning_01)
 	comboPerfect = { id = "rbxassetid://18913132985", volume = 0.6, pitchVariation = 0.03 }, -- Kombo-Kreis "Perfekt" (Coin Ting SFX)
+	presentPickup = { id = "rbxassetid://18913132985", volume = 0.6, pitchVariation = 0.03, maxSeconds = 0.2, fadeSeconds = 0.12 }, -- Geschenk eingesammelt: gleiches Ding wie comboPerfect, vor dem Nachton ausgeblendet
 	comboGood = { id = "rbxassetid://90935539711491", volume = 0.5, pitchVariation = 0.03 }, -- Kombo-Kreis "Gut" (Hitsound 7) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 97138601950493
 	comboMiss = { id = "rbxassetid://9126283272", volume = 0.4 }, -- Kombo-Kreis "Verpasst" (PSE Wood Swish Ruler Whoosh 13)
 	superReady = { id = "rbxassetid://137923550884440", volume = 0.6, cooldown = 1 }, -- eigene Super-Leiste voll (Complete_Epic)

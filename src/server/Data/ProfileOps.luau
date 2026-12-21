@@ -26,6 +26,7 @@ local Util = require(script.Parent.Util)
 local ProfileTypes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Types"):WaitForChild("Profile"))
 local Eggs = require(ReplicatedStorage.Shared.Config.Eggs) :: any
 local Dragons = require(ReplicatedStorage.Shared.Config.Dragons) :: any
+local Christmas = require(ReplicatedStorage.Shared.Config.Christmas) :: any
 
 type Profile = ProfileTypes.Profile
 type DinoInstance = ProfileTypes.DinoInstance
@@ -263,9 +264,21 @@ local function buildDino(profile: Profile, spec: any, now: number, godlyGrant: b
 	return dino, nil
 end
 
+--- 21.12.2026 (Wunsch des Nutzers): Weihnachts-Dinos wachsen mit dem Spieler. Ihr Herkunfts-Ei (Stärke) ist immer das
+--- Spezial-Ei des höchsten offenen Dino-Zeitalters. Rückgabe: Anzahl geänderter Dinos.
+local function growEggOf(profile: Profile): string
+	return Eggs.highestOpenAge(profile.ageProgress) .. "_7"
+end
+local function growChristmasDinos(profile: Profile): number
+	return Christmas.growDinos(profile.dinos, growEggOf(profile))
+end
+
 --- Trägt einen fertigen Dino ein. Rückgabe: true, wenn das Lexikon dadurch einen neuen Eintrag bekam.
 local function insertDino(profile: Profile, dino: DinoInstance): boolean
 	local count = ProfileOps.getDinoCount(profile)
+	if Christmas.growing[dino.dinoId] then
+		dino.egg = growEggOf(profile)
+	end
 	profile.dinos[dino.uid] = dino
 	dinoCounts[profile] = count + 1
 	local highest = profile.stats.highestLevel or 0
@@ -1557,6 +1570,7 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	table.insert(profile.worlds.unlocked, spec.startWorld) -- Start-Zeitalter (Worlds.startStage = "Trias")
 	-- Eier statt Packs 09.12.2026: Trainer-/Boss-Fortschritt aller Zeitalter zurück (Eier wieder nur Trias_1).
 	profile.ageProgress = {}
+	growChristmasDinos(profile) -- 21.12.2026: Weihnachts-Dinos beginnen wieder klein
 
 	profile.currency -= price
 	-- Münzen-Wirtschaft 08.12.2026 (Designer): Münzen auf 0. Fossilien bleiben (minus Preis).
@@ -1775,7 +1789,8 @@ end
 	"limitReached" (zu viele Zeitalter).
 ]]
 --- dragon (20.12.2026): derselbe Ablauf für die Drachenwelt, gespeichert in profile.extra.DragonProgress.
-function ProfileOps.recordAgeFight(profile: Profile, age: any, step: any, dragon: any): (boolean, string?)
+--- Dritte Rückgabe (21.12.2026): so viele Weihnachts-Dinos wurden dabei stärker (neues Zeitalter offen).
+function ProfileOps.recordAgeFight(profile: Profile, age: any, step: any, dragon: any): (boolean, string?, number?)
 	if not Util.isIdString(age, Config.MaxIdLength) then
 		return false, "invalidArgument"
 	end
@@ -1799,7 +1814,7 @@ function ProfileOps.recordAgeFight(profile: Profile, age: any, step: any, dragon
 		return false, "limitReached"
 	end
 	progress[age] = step
-	return true, nil
+	return true, nil, growChristmasDinos(profile)
 end
 
 --- Eier statt Packs 09.12.2026: Fortschritt aller Zeitalter leeren (AgeService.resetRun ausserhalb des Rebirths).
@@ -1809,6 +1824,7 @@ function ProfileOps.resetAgeProgress(profile: Profile): (boolean, string?)
 		return false, nil
 	end
 	profile.ageProgress = {}
+	growChristmasDinos(profile)
 	return true, nil
 end
 

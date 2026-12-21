@@ -94,9 +94,10 @@ local STYLES: { [string]: Style } = {
 		colors = { rgb(0, 255, 170), rgb(255, 50, 210), rgb(200, 255, 240) },
 	},
 	Galaxy = {
-		border = seq({ rgb(90, 40, 200), rgb(60, 140, 255), rgb(230, 80, 220), rgb(130, 80, 255), rgb(90, 40, 200) }),
-		mode = "spin", speed = 90, shimmer = rgb(80, 40, 190), particle = "star",
-		colors = { rgb(255, 255, 255), rgb(200, 220, 255), rgb(255, 200, 250) },
+		-- 21.12.2026: blau/cyan/pink, damit man Galaxy nicht mit Shadow (violett) verwechselt
+		border = seq({ rgb(40, 60, 230), rgb(90, 225, 255), rgb(255, 80, 215), rgb(60, 90, 255), rgb(40, 60, 230) }),
+		mode = "spin", speed = 110, shimmer = rgb(60, 90, 255), particle = "star",
+		colors = { rgb(255, 255, 255), rgb(130, 230, 255), rgb(255, 150, 235) },
 	},
 }
 VariantFrame.STYLES = STYLES

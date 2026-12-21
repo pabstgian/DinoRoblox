@@ -33,7 +33,7 @@ local BUSY = { "InBattle", "InBossRaid", Machine.attributes.trip }
 local ChristmasItemsService = {}
 
 type Ride = { id: string, humanoid: Humanoid, root: BasePart, raise: number, last: Vector3, at: number, strikes: number, died: RBXScriptConnection,
-	out: number, pulling: boolean, pulls: { number }, safe: Vector3, area: any }
+	out: number, pulling: boolean, pulls: { number }, safe: Vector3 }
 local riding: { [Player]: Ride } = {}
 local blocked: { [Player]: number } = {}
 
@@ -104,7 +104,7 @@ function ChristmasItemsService.mount(player: Player, id: any): (boolean, string?
 	humanoid.HipHeight += def.raise
 	riding[player] = {
 		id = def.id, humanoid = humanoid, root = root, raise = def.raise, last = root.Position, at = os.clock(), strikes = 0,
-		out = 0, pulling = false, pulls = {}, safe = root.Position, area = area,
+		out = 0, pulling = false, pulls = {}, safe = root.Position,
 		died = humanoid.Died:Connect(function()
 			ChristmasItemsService.dismount(player)
 		end),
@@ -124,7 +124,7 @@ function ChristmasItemsService.judge(step: number, height: number, dt: number, s
 	return "ok", 0
 end
 
---- Ausserhalb der Grenzen (Config/RideBounds)? Fliegend: Rand, Sperrzonen, Höhe. Boden-Schlitten: auf einem Dach.
+--- Ausserhalb der Grenzen (Config/RideBounds)? Fliegend: Rand und Höhe. Boden-Schlitten: auf einem Dach.
 function ChristmasItemsService.outside(def: any, position: Vector3, feetY: number): boolean
 	local area = Bounds.areaAt(position)
 	if def.fly then
@@ -138,7 +138,7 @@ function ChristmasItemsService.outside(def: any, position: Vector3, feetY: numbe
 end
 
 --- Sanft zurück auf die Insel holen; passiert das immer wieder, absteigen.
-local function pullBack(player: Player, ride: Ride, def: any, now: number)
+local function pullBack(player: Player, ride: Ride, now: number)
 	ride.out = 0
 	ride.pulling = true
 	table.insert(ride.pulls, now)
@@ -147,7 +147,7 @@ local function pullBack(player: Player, ride: Ride, def: any, now: number)
 	end
 	local root = ride.root
 	local from = root.CFrame
-	local goal = if def.fly and ride.area then Bounds.nearest(ride.area, root.Position, def.fly.start + 3) else ride.safe
+	local goal = ride.safe
 	task.spawn(function()
 		local steps = 10
 		for i = 1, steps do
@@ -187,12 +187,11 @@ local function check(player: Player, ride: Ride, now: number)
 	elseif ChristmasItemsService.outside(def, position, position.Y - ride.humanoid.HipHeight - ride.root.Size.Y / 2) then
 		ride.out += 1
 		if ride.out >= G.checks then
-			pullBack(player, ride, def, now)
+			pullBack(player, ride, now)
 		end
 	else
 		ride.out = 0
 		ride.safe = position
-		ride.area = Bounds.areaAt(position) or ride.area
 	end
 end
 

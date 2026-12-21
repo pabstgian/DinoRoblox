@@ -4,7 +4,7 @@
 	NICHT in Config/init eingetragen, direkt laden.
 
 	Schalter: enabled = false nimmt das ganze Event aus dem Spiel. Sonst läuft es von startAt bis endAt (Unix-Sekunden, UTC).
-	startAt = 0: ab sofort, also ab der Veröffentlichung. Der Server setzt Workspace-Attribut "ChristmasActive"
+	startAt = 0: ab sofort, also ab der Veröffentlichung. In Studio läuft es immer (zum Testen). Der Server setzt Workspace-Attribut "ChristmasActive"
 	(ChristmasService); Clients und Karte richten sich NUR danach (Christmas.isActive()).
 
 	Spielstand: profile.extra.Christmas = { year, presents, total, owned = { [id] = true }, eggs, daily = { day, count } }.
@@ -14,12 +14,13 @@
 ]]
 
 local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
 
 local Christmas = {}
 
 Christmas.enabled = true
 Christmas.year = 2026
-Christmas.startAt = 0
+Christmas.startAt = 1798214400 -- 25.12.2026 16:00 UTC (17:00 Schweizer Zeit); gleich wie das Event bei Roblox
 Christmas.endAt = 1799625600 -- 11.01.2027 00:00 UTC (letzter Tag: 10. Januar)
 Christmas.activeAttribute = "ChristmasActive"
 Christmas.presentsAttribute = "Presents"
@@ -28,7 +29,7 @@ Christmas.ownedPrefix = "Xmas_"
 --- Zeitplan (Server). Clients nehmen Christmas.isActive().
 function Christmas.scheduled(now: number?): boolean
 	local t = now or os.time()
-	return Christmas.enabled and t >= Christmas.startAt and t < Christmas.endAt
+	return Christmas.enabled and (t >= Christmas.startAt or RunService:IsStudio()) and t < Christmas.endAt
 end
 
 --- Läuft das Event gerade? (Workspace-Attribut vom Server)
@@ -74,9 +75,29 @@ Christmas.egg = {
 		{ id = "XmasAnky", name = "Snowman Ankylosaurus", rarity = "Epic", percent = 32, strength = "highest" },
 		{ id = "XmasLongneck", name = "Snowman Longneck", rarity = "Legendary", percent = 17, strength = "highest" },
 		{ id = "XmasTrike", name = "Icicle Triceratops", rarity = "Mythic", percent = 7.5, strength = "highest" },
-		{ id = "SantaRex", name = "Santa Rex", rarity = "Secret", percent = 1.5, strength = "Eiszeit_7" },
+		{ id = "SantaRex", name = "Santa Rex", rarity = "Secret", percent = 1.5, strength = "highest" },
 	},
 }
+
+--- 21.12.2026 (Wunsch des Nutzers): Alle fünf Weihnachts-Dinos wachsen mit. Ihr Herkunfts-Ei (Stärke) ist immer das
+--- Spezial-Ei des höchsten offenen Zeitalters. Der Spielstand stellt es nach (Server/Data: ProfileOps, Migrations).
+Christmas.growing = {} :: { [string]: boolean }
+for _, entry in Christmas.egg.dinos do
+	Christmas.growing[entry.id] = true
+end
+Christmas.growText = "Grows with you: stronger in every new world!"
+
+--- Setzt eggId bei allen Weihnachts-Dinos einer Dino-Liste. Rückgabe: Anzahl geänderter Dinos.
+function Christmas.growDinos(dinos: any, eggId: string): number
+	local changed = 0
+	for _, dino in dinos do
+		if type(dino) == "table" and Christmas.growing[dino.dinoId] and dino.egg ~= eggId then
+			dino.egg = eggId
+			changed += 1
+		end
+	end
+	return changed
+end
 
 --- roll in [0, 1) -> Eintrag aus egg.dinos
 function Christmas.rollEgg(roll: number): any
@@ -123,11 +144,12 @@ end
 ---------------------------------------------------------------------------
 Christmas.daily = {
 	{ text = "100 presents + 2x Luck 15 min", presents = 100, rewards = { { kind = "Potion", potionId = "LuckPotion", seconds = 900 } } },
-	{ text = "150 presents + coins", presents = 150, rewards = { { kind = "Coins", amount = 7500, petSeconds = 1200 } } },
+	-- 21.12.2026 (Wunsch des Nutzers): 1'000 Fossilien dazu; die genaue Münz-Menge nennt der Server beim Abholen
+	{ text = "150 presents + 7,500 or more coins + 1,000 fossils", presents = 150, rewards = { { kind = "Coins", amount = 7500, petSeconds = 1200 }, { kind = "Currency", amount = 1000 } } },
 	{ text = "200 presents + Money Potion 30 min", presents = 200, rewards = { { kind = "Potion", potionId = "CoinPotion", seconds = 1800 } } },
 	{ text = "1 Christmas Egg", presents = 0, eggs = 1 },
 	{ text = "300 presents + 2x Luck 60 min", presents = 300, rewards = { { kind = "Potion", potionId = "LuckPotion", seconds = 3600 } } },
-	{ text = "400 presents + 150 fossils", presents = 400, rewards = { { kind = "Currency", amount = 150 } } },
+	{ text = "400 presents + 5,000 fossils", presents = 400, rewards = { { kind = "Currency", amount = 5000 } } }, -- 21.12.2026 (Wunsch des Nutzers): vorher 150
 	{ text = "700 presents + 3 Christmas Eggs", presents = 700, eggs = 3, big = true },
 }
 

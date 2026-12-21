@@ -500,6 +500,16 @@ local function sanitize(data: any, notes: { string })
 			table.insert(notes, `ageProgress: bereinigt ({kept} Zeitalter mit Fortschritt)`)
 		end
 		data.ageProgress = cleaned
+		-- 21.12.2026 (Wunsch des Nutzers): Weihnachts-Dinos wachsen mit (Config/Christmas.growDinos)
+		if eggs ~= nil and type(eggs.highestOpenAge) == "function" then
+			local ok, err = pcall(function()
+				local christmas = require(ReplicatedStorage.Shared.Config.Christmas) :: any
+				christmas.growDinos(data.dinos, eggs.highestOpenAge(cleaned) .. "_7")
+			end)
+			if not ok then
+				table.insert(notes, `Weihnachts-Dinos: {tostring(err)}`)
+			end
+		end
 	end
 end
 

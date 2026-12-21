@@ -57,6 +57,9 @@ Draw.autoOpen = {
 	requiresGamepass = true,
 	--- Auto Open stoppt mit Hinweis, sobald das Inventar voll ist.
 	stopWhenInventoryFull = true,
+	--- 21.12.2026 (Wunsch des Nutzers): höchstens so lange von Ei zu Ei (Sekunden), auch ohne Fast Open. Fast Open bleibt
+	--- schneller (Packs.fastOpenCooldownSeconds). Beim Einschalten kommt das erste Ei sofort.
+	intervalSeconds = 1,
 	--- Kürzeste Pause zwischen zwei automatischen Käufen (Sekunden, Schutz).
 	minWaitSeconds = 0.1,
 	--- 16.12.2026 (Wunsch des Nutzers): Auto Open läuft nur, solange der Spieler beim Ei steht. Weiter weg als so

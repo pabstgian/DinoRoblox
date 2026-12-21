@@ -1013,7 +1013,12 @@ end
 --- "notLoaded", "invalidArgument", "stale", "limitReached"). ProfileChanged mit what = "ages". Wartet nie.
 function Data.recordAgeFight(player: Player, age: string, step: number, dragon: boolean?): (boolean, string?)
 	-- dragon (20.12.2026): Fortschritt der Drachenwelt (profile.extra.DragonProgress)
-	return mutate(player, "ages", ProfileOps.recordAgeFight, age, step, dragon)
+	local ok, err, grown = mutate(player, "ages", ProfileOps.recordAgeFight, age, step, dragon)
+	local session = if ok and type(grown) == "number" and grown > 0 then getActive(player) else nil
+	if session ~= nil then -- 21.12.2026: Weihnachts-Dinos sind mitgewachsen (Inventar, Pets, Bestenlisten neu rechnen)
+		Sessions.touch(session, "dinos")
+	end
+	return ok, err
 end
 
 --- Eier statt Packs 09.12.2026: Fortschritt aller Zeitalter leeren (der Rebirth macht das selbst in Data.rebirth).

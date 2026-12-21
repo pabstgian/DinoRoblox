@@ -89,11 +89,76 @@ local function badge(parent: Instance, d: number): Frame
 	outline(ring, 3)
 	local inner = box(ring, "Face", 5, 5, d - 10, d - 10, C.white, math.floor(d / 2), 6)
 	gradient(inner, { top = frost, bottom = Theme.families.blue.top })
-	new("TextLabel", { Name = "Rex", BackgroundTransparency = 1, Size = UDim2.fromScale(0.74, 0.74), Position = UDim2.fromScale(0.13, 0.25),
-		Text = "🦖", TextScaled = true, Font = Enum.Font.GothamBold, TextColor3 = C.white, ZIndex = 7 }, ring)
-	new("TextLabel", { Name = "Hat", BackgroundTransparency = 1, Size = UDim2.fromScale(0.62, 0.62), Position = UDim2.fromScale(0.4, -0.2),
-		Text = "🎅", TextScaled = true, Font = Enum.Font.GothamBold, TextColor3 = C.white, Rotation = 14, ZIndex = 8 }, ring)
+	-- Kopf des Bosses, etwas grösser als der Ring: Mütze und Eisgeweih schauen heraus (gefüllt von Plate.paint)
+	local picture = new("ViewportFrame", {
+		Name = "Picture", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.43),
+		Size = UDim2.fromScale(1.34, 1.34), Ambient = Color3.fromRGB(176, 180, 196), LightColor = Color3.fromRGB(255, 246, 230),
+		LightDirection = Vector3.new(0.5, -0.9, 0.9), ZIndex = 8,
+	}, ring)
+	local camera = new("Camera", { FieldOfView = 20 }, picture)
+	local center = Vector3.new(0, 4.4, -3.4)
+	camera.CFrame = CFrame.lookAt(center + Vector3.new(-0.62, 0.1, -1).Unit * 17, center)
+	picture.CurrentCamera = camera
 	return ring
+end
+
+--- Kopf von Santa Claus Rex als starres Modell (Länge 10 Studs, vorne = -Z), nur Kopf, Kiefer und Hals.
+local function headModel(): Model
+	local Boss: any = require(script.Parent.Parent.Parent:WaitForChild("Raids"):WaitForChild("Boss") :: ModuleScript)
+	local full: Model = Boss.build("SantaClausRex", 10)
+	full:PivotTo(CFrame.identity)
+	local holder: { [Instance]: Instance } = {}
+	local jointName: { [Instance]: string } = {}
+	for _, item in full:GetDescendants() do
+		if item:IsA("Motor6D") and item.Part1 then
+			jointName[item.Part1] = item.Name
+		elseif item:IsA("Weld") and item.Part1 and item.Part0 then
+			holder[item.Part1] = item.Part0
+		end
+	end
+	local keep = { Head = true, Jaw = true, Neck = true, Neck2 = true }
+	local head = Instance.new("Model")
+	head.Name = "BossHead"
+	for _, item in full:GetDescendants() do
+		if item:IsA("BasePart") and item.Transparency < 0.95 then
+			local at: Instance? = item
+			for _ = 1, 6 do
+				if at == nil or jointName[at] then
+					break
+				end
+				at = holder[at]
+			end
+			if at and keep[jointName[at]] then
+				local copy = item:Clone()
+				for _, child in copy:GetChildren() do
+					if child:IsA("BasePart") or child:IsA("JointInstance") or child:IsA("Attachment") then
+						child:Destroy()
+					end
+				end
+				copy.Anchored = true
+				copy.Parent = head
+			end
+		end
+	end
+	full:Destroy()
+	return head
+end
+
+--- Bild des Bosses einsetzen (einmal, beim ersten Zeigen; gebaut wird nebenbei).
+function Plate.paint(view: any)
+	if view.painted then
+		return
+	end
+	view.painted = true
+	task.spawn(function()
+		local ok, head = pcall(headModel)
+		if not ok then
+			warn("[ChristmasBoss] Bild: " .. tostring(head))
+			return
+		end
+		head:Clone().Parent = view.miniFace.Picture
+		head.Parent = view.face.Picture
+	end)
 end
 
 local function meter(parent: Instance, x: number, y: number, w: number, h: number): Frame
@@ -147,7 +212,7 @@ function Plate.build(gui: Instance): any
 
 	return {
 		frame = frame, scale = scale, title = title, sub = sub, fill = fill, join = join, pulse = pulse, info = info, close = close,
-		mini = mini, miniScale = miniScale, miniTitle = miniTitle, miniTime = miniTime, miniFill = miniFill, miniJoin = miniJoin,
+		face = face, miniFace = miniFace, mini = mini, miniScale = miniScale, miniTitle = miniTitle, miniTime = miniTime, miniFill = miniFill, miniJoin = miniJoin,
 	}
 end
 

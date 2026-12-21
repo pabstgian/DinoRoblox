@@ -474,7 +474,9 @@ local TUCK = { LegUpperL = -48, LegUpperR = -48, LegLowerL = -22, LegLowerR = -2
 local TAIL = { Tail1 = 1, Tail2 = 2, Tail3 = 3, Tail4 = 4, Tail5 = 5 }
 
 --- Flugpose und Flügelschlag. Rückgabe: Auf und Ab des Körpers (Studs), das der Aufrufer auf den Drachen gibt.
-function DragonSleigh.flap(model, state, dt, amount)
+--- steer = Kurve in Radiant (+ = links): Hals schaut hinein, Schwanz schwingt nach.
+function DragonSleigh.flap(model, state, dt, amount, steer)
+	steer = steer or 0
 	if state.motors == nil then
 		state.motors = {}
 		for _, d in model:GetDescendants() do
@@ -506,11 +508,11 @@ function DragonSleigh.flap(model, state, dt, amount)
 	local reach = rad(-9 - 8 * amount) + math.sin(phase - 0.6) * rad(2.2)
 	for _, name in { "Neck", "Neck2", "Neck3" } do
 		if M[name] then
-			M[name].Transform = A(reach, math.sin(phase * 0.31) * rad(3), 0)
+			M[name].Transform = A(reach, math.sin(phase * 0.31) * rad(3) + steer * 0.38, 0)
 		end
 	end
 	if M.Head then
-		M.Head.Transform = A(-reach * 2.7, 0, 0)
+		M.Head.Transform = A(-reach * 2.7, steer * 0.35, 0)
 	end
 	if M.Jaw then
 		M.Jaw.Transform = A(rad(-3) + math.sin(phase * 0.23) * rad(3), 0, 0)
@@ -520,7 +522,7 @@ function DragonSleigh.flap(model, state, dt, amount)
 	end
 	for name, i in TAIL do
 		if M[name] then
-			M[name].Transform = A(rad(5) + math.sin(phase - 0.5 * i) * rad(3), math.sin(phase * 0.42 - 0.7 * i) * rad(7), 0)
+			M[name].Transform = A(rad(5) + math.sin(phase - 0.5 * i) * rad(3), math.sin(phase * 0.42 - 0.7 * i) * rad(7) - steer * 0.3, 0)
 		end
 	end
 	return math.sin(phase - 1.9) * 0.22
@@ -658,14 +660,19 @@ function DragonSleigh.follow(model, dt, now, info)
 	local TEAM = DragonSleigh.TEAM
 	local rise = if team.y then (info.ground.Y - team.y) / math.max(dt, 1e-3) else 0
 	team.y = info.ground.Y
-	team.bend += (math.clamp(info.turn * 0.12, -0.3, 0.3) - team.bend) * k
+	-- zwei Stufen: die Drachen ziehen in die Kurve, Hals und Schwanz folgen weich
+	team.bend += (math.clamp(info.turn * 0.2, -0.42, 0.42) - team.bend) * k
+	team.steer = (team.steer or 0) + (team.bend - (team.steer or 0)) * (1 - math.exp(-7 * dt))
 	team.amount += (math.clamp(info.speed / 40 + math.max(rise, 0) / 14, 0, 1) - team.amount) * k
 	team.pitch += (math.clamp(rise * 0.03, -0.3, 0.3) - team.pitch) * k
 	local base = model.PrimaryPart.CFrame * A(0, team.bend, 0)
 	for _, d in team.dragons do
-		local dip = DragonSleigh.flap(d.model, d.flap, dt, team.amount)
+		-- der innere Drache schlägt ruhiger und taucht ab, der äussere holt aus und steigt
+		local outer = d.side * team.bend
+		local dip = DragonSleigh.flap(d.model, d.flap, dt, math.clamp(team.amount + outer * 0.6, 0, 1), team.steer)
 		local sway = math.sin(now * 0.9 + d.side) * 0.25
-		d.model.PrimaryPart.CFrame = base * at(d.side * TEAM.side + sway, TEAM.lift + dip + team.pitch * 4, -TEAM.forward) * A(team.pitch, 0, team.bend * 0.7)
+		d.model.PrimaryPart.CFrame = base * at(d.side * TEAM.side + sway, TEAM.lift + dip + team.pitch * 4 + outer * 1.8, -TEAM.forward - outer * 1.6)
+			* A(team.pitch, team.steer * 0.35, team.bend * 0.95)
 	end
 	for _, update in team.reins do
 		update(now)

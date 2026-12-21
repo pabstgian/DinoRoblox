@@ -80,7 +80,7 @@ Settings.autoBigRevealFromOrder = 4
 Settings.hold = {
 	manual = nil :: number?, -- manueller Zug: wartet auf "Weiter" / "Nochmal"
 	fastLow = 1.2, -- Schnell-Modus, Gewöhnlich bis Selten
-	auto = 4, -- grosse Show aus Auto Open
+	auto = 1, -- grosse Show aus Auto Open (21.12.2026, Wunsch des Nutzers: nach einer Sekunde weiter, vorher 4)
 	pack = nil :: number?,
 }
 

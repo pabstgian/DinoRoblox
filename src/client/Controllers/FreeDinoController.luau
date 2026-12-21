@@ -84,7 +84,7 @@ local function buildModel(viewport: ViewportFrame): boolean
 		return false
 	end
 	local ok, model = pcall(DB.build, FreeDino.dinoId, {
-		variant = "None",
+		variant = FreeDino.variant or "None", -- 21.12.2026: nach dem Abholen steht der echte Shadow-Dino im Fenster
 		scale = 1,
 		detail = "low",
 		animated = false,
@@ -533,7 +533,23 @@ function FreeDinoController.claim()
 			if result.ok then
 				-- 13.12.2026: Belohnungs-Fenster im neuen Stil (Kit.reward) statt Meldung
 				local done = (string.gsub(T.done, "{name}", dinoName()))
-				local shown = type(UI.reward) == "function"
+				-- 21.12.2026 (Wunsch des Nutzers): grosses Bild mit dem brüllenden Giganotosaurus; sonst das alte Fenster
+				FreeDinoController.close()
+				local okReveal, revealed = pcall(function()
+					local reveal = require(Client:WaitForChild("UIStyle"):WaitForChild("DinoReveal") :: ModuleScript) :: any
+					return reveal.show({
+						dinoId = FreeDino.dinoId,
+						variant = FreeDino.variant,
+						title = "FREE DINO!",
+						name = dinoName(),
+						tags = { T.limited, string.upper(tostring(FreeDino.variant)) },
+						buttonText = "AWESOME!",
+					})
+				end)
+				if not okReveal then
+					warn(`[FreeDino] Bild: {revealed}`)
+				end
+				local shown = (okReveal and revealed == true) or type(UI.reward) == "function"
 					and pcall(UI.reward, {
 						title = "FREE DINO!",
 						icon = "dino",

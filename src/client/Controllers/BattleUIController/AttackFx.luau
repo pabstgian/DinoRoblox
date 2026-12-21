@@ -250,7 +250,7 @@ local VARIANT_COLORS: { [string]: { any } } = {
 	Diamond = { Color3.fromRGB(140, 230, 255), Color3.fromRGB(255, 255, 255) },
 	Shadow = { Color3.fromRGB(28, 6, 48), Color3.fromRGB(165, 70, 255), true },
 	Neon = { Color3.fromRGB(0, 255, 170), Color3.fromRGB(255, 40, 210) },
-	Galaxy = { Color3.fromRGB(125, 70, 255), Color3.fromRGB(255, 110, 225) },
+	Galaxy = { Color3.fromRGB(70, 125, 255), Color3.fromRGB(255, 110, 225) }, -- 21.12.2026: blau statt violett
 }
 
 local function variantOf(actor: any): string?

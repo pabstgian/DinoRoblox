@@ -251,7 +251,7 @@ function ParkThemeSkyController.zoneAt(pos: Vector3): string?
 		if id ~= "dino" and o then
 			local rows = math.ceil(ParkThemes.perTheme / w.columns)
 			local p = pos - o
-			if p.X > -REACH and p.X < (w.columns - 1) * w.pitch + REACH and p.Z > -REACH and p.Z < (rows - 1) * w.pitch + REACH and p.Y > -400 and p.Y < 900 then
+			if p.X > -REACH and p.X < (w.columns - 1) * w.pitch.X + REACH and p.Z > -REACH and p.Z < (rows - 1) * w.pitch.Y + REACH and p.Y > -400 and p.Y < 900 then
 				return id
 			end
 		end
