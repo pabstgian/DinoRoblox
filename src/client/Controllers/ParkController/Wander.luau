@@ -188,6 +188,55 @@ local Wander = {}
 local SLICES = 5
 local NEAR_PLAYER = 45 -- so nah bewegen sich Dinos auch ausserhalb des Bildes (sonst stünde der feste Körper falsch)
 
+--- Leviafrost ragt sonst in Bögen aus einer Eisscholle. Im Flug (Wunsch des Nutzers 21.12.2026) ist die Scholle weg,
+--- dafür verbinden diese Stücke seine Bögen unten. { Mitte, Länge, Dicke } in Studs bei Massstab 1.
+local FLOE_LINKS = {
+	{ Vector3.new(0.02, 0.5, -1.42), 2.9, 1.8 }, -- Hals – vorderer Bogen
+	{ Vector3.new(0.09, 0.5, 3.55), 2.2, 1.6 }, -- vorderer – hinterer Bogen
+	{ Vector3.new(0.12, 0.45, 7.37), 2.1, 1.2 }, -- hinterer Bogen – Schwanz
+}
+
+local function dropFloe(model: Model, scale: number)
+	local root = model.PrimaryPart
+	local body = model:FindFirstChild("Body")
+	if model:GetAttribute("ModelId") ~= "Leviafrost" or root == nil or body == nil or not body:IsA("BasePart") then
+		return
+	end
+	for _, p in model:GetChildren() do
+		if p:IsA("BasePart") and p ~= body and (p.Name:match("^ei%d") or p.Name:match("^za%d")) then
+			p:Destroy()
+		end
+	end
+	body.Transparency = 1 -- trägt die Gelenke, darum nur unsichtbar
+	body.CastShadow = false
+	local function link(like: string, cf: CFrame, size: Vector3)
+		local source = model:FindFirstChild(like)
+		if source == nil or not source:IsA("BasePart") then
+			return
+		end
+		local part = source:Clone()
+		for _, child in part:GetChildren() do
+			if child:IsA("JointInstance") then
+				child:Destroy()
+			end
+		end
+		part.Name = "Link"
+		part.Size = size * scale
+		part.CFrame = root.CFrame * (cf.Rotation + cf.Position * scale)
+		local weld = Instance.new("Weld")
+		weld.Part0, weld.Part1 = body, part
+		weld.C0 = body.CFrame:ToObjectSpace(part.CFrame)
+		weld.Parent = part
+		part.Parent = model
+	end
+	for _, l in FLOE_LINKS do
+		local at, long, w = l[1] :: Vector3, l[2] :: number, l[3] :: number
+		link("na1", CFrame.new(at), Vector3.new(w, w * 0.72, long))
+		link("nb1", CFrame.new(at), Vector3.new(w * 0.72, w, long))
+		link("nu1", CFrame.new(at - Vector3.yAxis * w * 0.5), Vector3.new(w * 0.56, 0.168, long * 0.8))
+	end
+end
+
 --- Feste Körper: das Modell der Länge nach in Scheiben geteilt, je Scheibe ein Block um alle sichtbaren Teile.
 local function addBody(model: Model, flying: boolean): ({ BasePart }, number)
 	local root = model.PrimaryPart
@@ -518,6 +567,9 @@ function Wander.new(plotIndex: number, ownerUserId: number, parent: Instance, se
 		end
 		local model = result :: Model
 		VariantLook.soften(model, e.v) -- 21.12.2026: gleicher Varianten-Look wie in der Lobby
+		if d.air and d.air.mode ~= "dive" then
+			dropFloe(model, scale)
+		end
 		local plan = model:GetAttribute("BodyPlan")
 		d.hover = if type(plan) == "string" and not d.swim then (hoverByPlan[plan] or 0) else 0
 		d.height = model:GetExtentsSize().Y
