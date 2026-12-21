@@ -17,7 +17,7 @@ Roblox: DinoBuilder.build("<DinoId>", {...}) baut daraus zur Laufzeit ein Model 
 | Ordner (Python) | Ausgabe (Luau) | Inhalt |
 |---|---|---|
 | `tools/modelgen/dinos/` | `src/shared/ModelData/Dinos/` | die 100 Dinos (ID = wissenschaftlicher Name, PascalCase) |
-| `tools/modelgen/hybrids/` | `src/shared/ModelData/Hybrids/` | die 50 Hybride (ID = Hybridname, z.B. `Rexatops`) |
+| `tools/modelgen/hybrids/` | `src/shared/ModelData/Hybrids/` | die 100 Hybride (ID = Hybridname, z.B. `Rexatops`) |
 | `tools/modelgen/fantasy/` | `src/shared/ModelData/Fantasy/` | derzeit leer: Fantasy-Dinos entfernt (07.12.2026), siehe Abschnitt 11 |
 | `tools/modelgen/templates/` | – (nur Prüfung/Vorschau) | Bauplan-Vorlagen `Tpl*` zum Kopieren |
 | `tools/modelgen/lib/` | – | die Bibliothek (**nicht ändern**, siehe Abschnitt 12) |

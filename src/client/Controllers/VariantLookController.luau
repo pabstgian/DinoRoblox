@@ -23,8 +23,16 @@ local VariantLook: any = nil
 local tracked: { [Model]: boolean } = {}
 local lit: { [Model]: string } = {}
 local cullTimer = 0
+local stepTimer = 0
 
 local CULL_SECONDS = 0.3
+-- 20.12.2026: Handy-Modus: jedes Highlight ist ein eigener Bild-Durchgang, Auren sind teure Partikel
+local PHONE_HIGHLIGHTS = 5
+local PHONE_AURA_FACTOR = 0.6
+local DeviceMode = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("DeviceMode") :: ModuleScript) :: any
+-- 17.12.2026 (Wunsch des Nutzers: Performance ohne Qualitätsverlust): Funkel-Tweens erst so weit weg pausieren
+-- (andere Zeitalter liegen 4000 Studs entfernt), in Sichtweite laufen sie wie bisher.
+local SPECK_PAUSE_DISTANCE = 1000
 
 local function hasForeignHighlight(model: Model): boolean
 	for _, child in model:GetChildren() do
@@ -64,15 +72,25 @@ local function cull()
 	end)
 	table.clear(lit)
 	local shown = 0
+	local phone = DeviceMode.isPhone()
+	local maxHighlights = if phone then math.min(PHONE_HIGHLIGHTS, VariantLook.maxHighlights) else VariantLook.maxHighlights
+	local auraDistance = VariantLook.auraDistance * (if phone then PHONE_AURA_FACTOR else 1)
 	for _, entry in list do
 		local model = entry.model
-		local near = entry.dist <= VariantLook.auraDistance
+		local near = entry.dist <= auraDistance
+		local specksOn = entry.dist <= SPECK_PAUSE_DISTANCE -- 17.12.2026
+		if model:GetAttribute("VariantSpecksOn") ~= specksOn and type(VariantLook.setSpecks) == "function" then
+			-- false = einige Tweens noch in ihrer Verzögerung: Attribut nicht setzen, beim nächsten Durchlauf erneut
+			if VariantLook.setSpecks(model, specksOn) ~= false then
+				model:SetAttribute("VariantSpecksOn", specksOn)
+			end
+		end
 		local auraOn = model:GetAttribute("VariantAuraOn")
 		if auraOn ~= near then
 			VariantLook.setAura(model, near)
 			model:SetAttribute("VariantAuraOn", near)
 		end
-		local want = near and shown < VariantLook.maxHighlights and not hasForeignHighlight(model)
+		local want = near and shown < maxHighlights and not hasForeignHighlight(model)
 		setHighlight(model, want)
 		if want then
 			shown += 1
@@ -115,6 +133,12 @@ function VariantLookController:Start()
 			cullTimer = 0
 			cull()
 		end
+		-- 19.12.2026: Farbwechsel der Highlights 30-mal je Sekunde, mehr sieht man nicht
+		stepTimer += dt
+		if stepTimer < 1 / 31 then
+			return
+		end
+		stepTimer = 0
 		local t = os.clock()
 		for model, variant in lit do
 			VariantLook.step(model, variant, t)

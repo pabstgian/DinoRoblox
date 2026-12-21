@@ -73,9 +73,9 @@ export type RatingDef = {
 }
 
 Battle.ratings = {
-	{ id = "Perfect", displayName = "Perfekt", windowSeconds = 0.12, damageFactor = 1.0, superCharge = 10 },
-	{ id = "Good", displayName = "Gut", windowSeconds = 0.30, damageFactor = 0.65, superCharge = 5 },
-	{ id = "Missed", displayName = "Verpasst", windowSeconds = math.huge, damageFactor = 0.25, superCharge = 0 },
+	{ id = "Perfect", displayName = "Perfect", windowSeconds = 0.12, damageFactor = 1.0, superCharge = 10 },
+	{ id = "Good", displayName = "Good", windowSeconds = 0.30, damageFactor = 0.65, superCharge = 5 },
+	{ id = "Missed", displayName = "Missed", windowSeconds = math.huge, damageFactor = 0.25, superCharge = 0 },
 } :: { RatingDef }
 
 --- Super-Leiste.
@@ -90,6 +90,12 @@ Battle.super = {
 	--- (Remote "Super"). windupSeconds = Zeit vom Auslösen bis zum Einschlag (Animation; muss
 	--- mindestens so lang sein wie die längste Block-Vorwarnung).
 	windupSeconds = 1.8,
+	-- Godly Supers finish the match after the cutscene and arena impact.
+	godlySceneSeconds = 27,
+	godlyLastStandHp = 0.25,
+	-- Temporary playtest. Set false to restore normal charging and remove the hit cap.
+	testGodlyAlwaysReady = true,
+	testGodlyNormalDamageCap = 100,
 	--- (Agent 16) 0 = nie automatisch. > 0: so viele Sekunden nach "Leiste voll" löst der Server selbst aus.
 	autoFireSeconds = 0,
 }
@@ -100,12 +106,12 @@ Battle.super = {
 export type VictoryAnimationDef = { id: string, displayName: string }
 
 Battle.victoryAnimations = {
-	{ id = "RoarShockwave", displayName = "Brüllen mit Schockwelle" },
-	{ id = "StompDust", displayName = "Stampfen mit Staubwolke" },
-	{ id = "BoneFireworks", displayName = "Knochen-Feuerwerk" },
-	{ id = "Meteor", displayName = "Meteor im Hintergrund" },
-	{ id = "CrownDrop", displayName = "Krone fällt auf den Kopf" },
-	{ id = "VictoryDance", displayName = "Siegestanz" },
+	{ id = "RoarShockwave", displayName = "Roar with Shockwave" },
+	{ id = "StompDust", displayName = "Stomp with Dust Cloud" },
+	{ id = "BoneFireworks", displayName = "Bone Fireworks" },
+	{ id = "Meteor", displayName = "Meteor in the Background" },
+	{ id = "CrownDrop", displayName = "Crown falls on the head" },
+	{ id = "VictoryDance", displayName = "Victory Dance" },
 } :: { VictoryAnimationDef }
 
 Battle.defaultVictoryAnimationId = "RoarShockwave"
@@ -117,12 +123,12 @@ Battle.defaultVictoryAnimationId = "RoarShockwave"
 ---------------------------------------------------------------------------
 Battle.modes = {
 	Ranked1v1 = { displayName = "1v1", rewards = true },
-	Friendly = { displayName = "Freundeskampf", rewards = false },
-	BossRaid = { displayName = "Boss-Raid", rewards = true },
+	Friendly = { displayName = "Friendly battle", rewards = false },
+	BossRaid = { displayName = "Boss Raid", rewards = true },
 	-- Eier statt Packs 09.12.2026: Trainer- und Boss-Kampf eines Zeitalters (PvE, Config/Trainers.luau). Zählt wie
 	-- ein Bot-Kampf (Glück, Serie, Siege, Tageslimit "bot"); dazu beim Sieg die Trainer-Belohnung und der
 	-- Fortschritt (AgeService.recordFightWin). Remote Battle.StartTrainer, docs/systeme/Trainer.md.
-	Trainer = { displayName = "Trainer-Kampf", rewards = true },
+	Trainer = { displayName = "Trainer Battle", rewards = true },
 }
 
 --- (Agent 16) Namen aus docs/SCHNITTSTELLEN.md (BattleService.startBattle: mode = "Ranked"/"Friend"/"Raid")
@@ -183,7 +189,8 @@ Battle.forfeitReward = {
 
 --- "Kein Tippen" zählt wie Aufgabe (neu seit 07.12.2026, OFFEN).
 --- Wer im ganzen Kampf weniger als minInputs Eingaben hatte (angenommene Tipps, Blocks, Super),
---- gilt am Ende als aufgegeben: Niederlage, keine Belohnung. Gilt erst, wenn der Kampf mindestens
+--- gilt bei einer Niederlage als aufgegeben: keine Belohnung (seit 19.12.2026 zählt ein Sieg ohne Tippen als Sieg,
+--- ausser im Boss-Raid mit mehreren Spielern). Gilt erst, wenn der Kampf mindestens
 --- minBattleSeconds lief (sonst hatte der Spieler keine Zeit zu tippen, z.B. Gegner sofort weg).
 --- Im Boss-Raid verhindert das, dass jemand untätig mitgezogen wird.
 -- STUDIO-TEST: prüfen, ob in 20 s sicher Kreise zum Tippen erscheinen (sonst minBattleSeconds erhöhen).
@@ -266,8 +273,8 @@ Battle.bossRaid = {
 			tags = { "Land", "Kreide", "Fleischfresser", "Riese" },
 			special = {
 				id = "TitanBruellen",
-				name = "Titanen-Brüllen",
-				description = "Ein Brüllen, das alle Gegner gleichzeitig trifft.",
+				name = "Titan Roar",
+				description = "A roar that hits all opponents at once.",
 				power = 2.6,
 				type = "Strike",
 				params = {},
@@ -277,7 +284,7 @@ Battle.bossRaid = {
 		},
 		{
 			id = "KolossSpino",
-			displayName = "Koloss-Spino",
+			displayName = "Colossus Spino",
 			modelDinoId = "Spinosaurus",
 			modelScale = 4,
 			hpFactor = 4.6,
@@ -287,8 +294,8 @@ Battle.bossRaid = {
 			tags = { "Land", "Wasser", "Kreide", "Fleischfresser", "Riese" },
 			special = {
 				id = "Flutwelle",
-				name = "Flutwelle",
-				description = "Eine Welle trifft alle Gegner und bremst sie.",
+				name = "Tidal Wave",
+				description = "A wave hits all opponents and slows them.",
 				power = 2.3,
 				type = "Slow",
 				params = { pct = 0.25, duration = 4 },
@@ -298,7 +305,7 @@ Battle.bossRaid = {
 		},
 		{
 			id = "UrzeitMosa",
-			displayName = "Urzeit-Mosa",
+			displayName = "Primeval Mosa",
 			modelDinoId = "Mosasaurus",
 			modelScale = 4,
 			hpFactor = 4.8,
@@ -308,8 +315,8 @@ Battle.bossRaid = {
 			tags = { "Wasser", "Kreide", "Fleischfresser", "Riese" },
 			special = {
 				id = "Tiefenbiss",
-				name = "Tiefenbiss",
-				description = "Ein Biss aus der Tiefe, nach dem alle Gegner weiter bluten.",
+				name = "Deep Bite",
+				description = "A bite from the deep that leaves all opponents bleeding.",
 				power = 2.3,
 				type = "Bleed",
 				params = { kind = "Bleed", pctOfAttackPerSec = 0.05, duration = 4 },
@@ -490,93 +497,94 @@ end
 ---------------------------------------------------------------------------
 Battle.messages = {
 	-- Allgemein
-	unknown = "Das hat nicht geklappt. Bitte versuche es erneut.",
-	rateLimited = "Nicht so schnell! Bitte warte einen Moment.",
-	invalidArgument = "Ungültige Anfrage.",
-	internalError = "Es ist ein Fehler aufgetreten. Bitte versuche es erneut.",
-	notLoaded = "Dein Spielstand ist noch nicht geladen. Bitte warte einen Moment.",
-	playerLeft = "Der Spieler ist nicht mehr auf dem Server.",
-	invalidMode = "Diesen Kampfmodus gibt es nicht.",
+	unknown = "That didn't work. Please try again.",
+	rateLimited = "Not so fast! Please wait a moment.",
+	invalidArgument = "Invalid request.",
+	internalError = "Something went wrong. Please try again.",
+	notLoaded = "Your save is not loaded yet. Please wait a moment.",
+	playerLeft = "The player is no longer on the server.",
+	invalidMode = "This battle mode does not exist.",
 
 	-- Team-Prüfung beim Kampfstart
-	notEnoughDinos = "Du brauchst mindestens %d Dinos, um zu kämpfen. Öffne zuerst Eier.", -- Eier statt Packs 09.12.2026
-	teamIncomplete = "Dein Team braucht genau %d Dinos. Stelle es in der Team-Auswahl zusammen.",
-	teamDinoMissing = "Ein Dino aus deinem Team gehört dir nicht mehr. Stelle dein Team neu zusammen.",
-	teamDinoInTrade = "Ein Dino aus deinem Team steckt gerade in einem Handel. Warte, bis der Handel abgeschlossen ist.",
-	teamDinoInvalid = "Ein Dino aus deinem Team kann nicht kämpfen. Stelle dein Team neu zusammen.",
-	teamDuplicate = "Ein Dino darf nur einmal im Team stehen.",
-	tradeBusy = "Dein Handel wird gerade abgeschlossen. Versuche es gleich noch einmal.",
+	notEnoughDinos = "You need at least %d dinos to fight. Open eggs first.", -- Eier statt Packs 09.12.2026
+	teamIncomplete = "Your team needs exactly %d dinos. Build it in the team selection.",
+	teamDinoMissing = "A dino in your team no longer belongs to you. Build your team again.",
+	teamDinoVaulted = "This dino is in the vault until its era is open again.",
+	teamDinoInTrade = "A dino in your team is in a trade right now. Wait until the trade is done.",
+	teamDinoInvalid = "A dino in your team can't fight. Build your team again.",
+	teamDuplicate = "A dino can only be in the team once.",
+	tradeBusy = "Your trade is being finished. Try again in a moment.",
 
 	-- Team-Auswahl
-	teamTooMany = "Ein Team hat höchstens %d Dinos.",
-	teamNotOwned = "Diesen Dino besitzt du nicht.",
-	teamLockedInBattle = "Im Kampf kannst du dein Team nicht ändern.",
-	teamLockedInTrade = "Während eines Handels kannst du dein Team nicht ändern.",
-	teamSaved = "Team gespeichert.",
+	teamTooMany = "A team has at most %d dinos.",
+	teamNotOwned = "You don't own this dino.",
+	teamLockedInBattle = "You can't change your team during a battle.",
+	teamLockedInTrade = "You can't change your team during a trade.",
+	teamSaved = "Team saved.",
 
 	-- Kampfstart / Suche
-	alreadyInBattle = "Du bist schon in einem Kampf.",
-	alreadyQueued = "Du suchst schon nach einem Gegner.",
-	notQueued = "Du suchst gerade keinen Gegner.",
-	queueDisabled = "Die Gegnersuche ist gerade nicht verfügbar.",
-	queueJoined = "Gegner wird gesucht …",
-	queueLeft = "Suche abgebrochen.",
-	queueCooldown = "Du hast gerade aufgegeben. Warte noch %d Sekunden.",
-	startFailed = "Der Kampf konnte nicht gestartet werden.",
+	alreadyInBattle = "You are already in a battle.",
+	alreadyQueued = "You are already looking for an opponent.",
+	notQueued = "You are not looking for an opponent right now.",
+	queueDisabled = "Matchmaking is not available right now.",
+	queueJoined = "Looking for an opponent …",
+	queueLeft = "Search cancelled.",
+	queueCooldown = "You just gave up. Wait %d more seconds.",
+	startFailed = "The battle could not be started.",
 
 	-- Freundeskampf
-	inviteSelf = "Du kannst dich nicht selbst herausfordern.",
-	inviteTargetNotFound = "Dieser Spieler ist nicht mehr auf dem Server.",
-	inviteTargetBusy = "%s ist gerade im Kampf.",
-	inviteAlreadySent = "Du hast schon eine offene Herausforderung.",
-	inviteSent = "Herausforderung an %s geschickt.",
-	inviteNotFound = "Diese Herausforderung gibt es nicht mehr.",
-	inviteDeclined = "%s hat deine Herausforderung abgelehnt.",
-	inviteExpired = "Die Herausforderung ist abgelaufen.",
-	inviteCancelled = "Die Herausforderung wurde zurückgezogen.",
-	inviteBlocked = "Warte kurz, bevor du %s wieder herausforderst.",
-	invitesDisabled = "%s nimmt gerade keine Herausforderungen an.",
-	invitesOn = "Du nimmst wieder Herausforderungen an.",
-	invitesOff = "Du nimmst keine Herausforderungen mehr an.",
+	inviteSelf = "You can't challenge yourself.",
+	inviteTargetNotFound = "This player is no longer on the server.",
+	inviteTargetBusy = "%s is in a battle right now.",
+	inviteAlreadySent = "You already have an open challenge.",
+	inviteSent = "Challenge sent to %s.",
+	inviteNotFound = "This challenge no longer exists.",
+	inviteDeclined = "%s declined your challenge.",
+	inviteExpired = "The challenge has expired.",
+	inviteCancelled = "The challenge was withdrawn.",
+	inviteBlocked = "Wait a moment before you challenge %s again.",
+	invitesDisabled = "%s is not accepting challenges right now.",
+	invitesOn = "You accept challenges again.",
+	invitesOff = "You no longer accept challenges.",
 
 	-- Boss-Raid
-	raidJoined = "Du bist im Raid-Warteraum.",
-	raidLeft = "Du hast den Raid-Warteraum verlassen.",
-	raidFull = "Der Raid-Warteraum ist voll.",
-	raidAlreadyJoined = "Du bist schon im Raid-Warteraum.",
-	raidNotJoined = "Du bist nicht im Raid-Warteraum.",
-	raidPlayerCount = "Ein Boss-Raid braucht %d bis %d Spieler.",
-	raidNoBoss = "Diesen Boss gibt es nicht.",
+	raidJoined = "You are in the raid waiting room.",
+	raidLeft = "You left the raid waiting room.",
+	raidFull = "The raid waiting room is full.",
+	raidAlreadyJoined = "You are already in the raid waiting room.",
+	raidNotJoined = "You are not in the raid waiting room.",
+	raidPlayerCount = "A boss raid needs %d to %d players.",
+	raidNoBoss = "This boss does not exist.",
 
 	-- Kampfende
-	opponentLeft = "Dein Gegner hat den Kampf verlassen. Du gewinnst!",
-	aborted = "Der Kampf wurde abgebrochen. Es wurde nichts gewertet.",
+	opponentLeft = "Your opponent left the battle. You win!",
+	aborted = "The battle was cancelled. Nothing was counted.",
 	-- Keine Belohnung (Sieg zählt trotzdem), siehe Battle.forfeitReward / Battle.afk / Battle.dailyLimits
-	opponentLeftNoReward = "Dein Gegner hat aufgegeben. Der Sieg zählt, aber für eine Belohnung war der Kampf zu kurz oder du hast keinen Schaden gemacht.",
-	afkLoss = "Du hast im Kampf nicht getippt. Das zählt wie Aufgeben.",
-	opponentAfk = "Dein Gegner hat nicht getippt. Du gewinnst!",
-	limitOpponent = "Heute hast du gegen diesen Gegner schon genug Belohnungen bekommen. Das Ergebnis zählt, bringt aber nichts mehr.",
-	limitBot = "Tageslimit für Belohnungen aus Bot-Kämpfen erreicht. Das Ergebnis zählt, bringt aber nichts mehr.",
-	limitRaid = "Tageslimit für Belohnungen aus Boss-Raids erreicht. Das Ergebnis zählt, bringt aber nichts mehr.",
+	opponentLeftNoReward = "Your opponent gave up. The win counts, but the battle was too short for a reward or you dealt no damage.",
+	afkLoss = "You didn't tap during the battle. That counts as giving up.",
+	opponentAfk = "Your opponent didn't tap. You win!",
+	limitOpponent = "You already got enough rewards against this opponent today. The result counts but brings nothing more.",
+	limitBot = "Daily limit for rewards from bot battles reached. The result counts but brings nothing more.",
+	limitRaid = "Daily limit for rewards from boss raids reached. The result counts but brings nothing more.",
 
 	-- Trainer-Kampf (Eier statt Packs 09.12.2026, Remote StartTrainer, Notice-Codes)
-	trainerUnknown = "Diesen Trainer gibt es nicht.",
-	trainerAgeLocked = "Dieses Zeitalter ist noch gesperrt. Besiege zuerst den Boss davor.",
-	trainerNotNext = "Besiege zuerst die Trainer davor.",
-	trainerAllDone = "Du hast alle Trainer und den Boss dieses Zeitalters besiegt.",
+	trainerUnknown = "This trainer does not exist.",
+	trainerAgeLocked = "This era is still locked. Defeat the boss before it first.",
+	trainerNotNext = "Defeat the trainers before this one first.",
+	trainerAllDone = "You have defeated all trainers and the boss of this era.",
 	--- 13.12.2026: Trainer eines anderen Zeitalters (%s = Zeitalter des Trainers)
-	trainerWrongAge = "Diesen Trainer kannst du nur in %s herausfordern. Geh durch das Portal dorthin.",
-	trainerBusyDraw = "Warte, bis dein Ei geöffnet ist. Stopp Auto-Öffnen, dann geht der Kampf.",
-	trainerBusyTrade = "Während eines Handels kannst du nicht kämpfen.",
-	trainerStarted = "Kampf gegen %s beginnt!",
-	trainerWon = "%s besiegt!",
-	trainerBossWon = "%s besiegt! Das nächste Zeitalter ist offen.",
-	trainerFinalBossWon = "%s besiegt! Du hast alle Zeitalter gemeistert.",
-	trainerLost = "%s war zu stark. Trainiere dein Team und versuch es nochmal.",
+	trainerWrongAge = "You can only challenge this trainer in %s. Go through the portal to get there.",
+	trainerBusyDraw = "Wait until your egg is open. Stop Auto Open, then you can fight.",
+	trainerBusyTrade = "You can't fight during a trade.",
+	trainerStarted = "Battle against %s begins!",
+	trainerWon = "%s defeated!",
+	trainerBossWon = "%s defeated! The next era is open.",
+	trainerFinalBossWon = "%s defeated! You have mastered all eras.",
+	trainerLost = "%s was too strong. Train your team and try again.",
 
 	-- Siegesanimation
-	animationUnknown = "Diese Siegesanimation gibt es nicht.",
-	animationSaved = "Siegesanimation gespeichert.",
+	animationUnknown = "This victory animation does not exist.",
+	animationSaved = "Victory animation saved.",
 } :: { [string]: string }
 
 --- Text zu einem Fehlercode (unbekannter Code: allgemeiner Text). Zusätzliche Werte füllen %s / %d.

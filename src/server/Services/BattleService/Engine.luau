@@ -57,6 +57,9 @@ local ST = Events.Status
 local BC = Events.BlockCode
 
 local EPSILON = 1e-6
+-- 18.12.2026 Zeitfessel: Nach dem Spezial-Einschlag hält der Dino sein Ziel fest. So lange greifen
+-- beide nicht an und starten keine Spezial (Sekunden; passt zu SpecialFx: Festhalten 1,5 s + Rückweg).
+local SPECIAL_HOLD: { [string]: number } = { Chronodon = 1.95 }
 local STAT_KEYS = { "attack", "defense", "speed" }
 
 type Fighter = { [string]: any }
@@ -212,6 +215,15 @@ local function outgoingFactor(battle: Battle, fighter: Fighter, target: Fighter,
 	end
 	-- Welle D 08.12.2026: Rebirth-Trait "Schaden" (Fleischfresser, Kreide-Team; BattleService rechnet Deckel)
 	factor *= 1 + (fighter.traitDamage or 0)
+	-- 15.12.2026: Schadensfaktor je Kampfart aus dem Trainer-Team (spec.damageScale = { normal, special }, z. B. Eiszeit-Boss)
+	local spec = fighter.spec
+	local scale = if type(spec) == "table" then spec.damageScale else nil
+	if type(scale) == "table" then
+		local k = tonumber(scale[kind])
+		if k and k == k and k > 0 and k <= 10 then
+			factor *= k
+		end
+	end
 	local variance = BattleConfig.damageVariance
 	if variance > 0 then
 		factor *= 1 + (battle.rng:NextNumber() * 2 - 1) * variance
@@ -328,6 +340,13 @@ local function knockOut(battle: Battle, unit: Unit, fighter: Fighter, killerUnit
 		emit(battle, { T.ComboCancel, unit.ref })
 	end
 
+	-- A queued test activation belongs to the outgoing fighter, not its replacement.
+	if fighter.superBeforeTest ~= nil then
+		unit.superQueued, unit.superFireAt = nil, nil
+		unit.super = fighter.superBeforeTest
+		emit(battle, { T.Super, unit.ref, unit.super })
+	end
+
 	local nextIndex = 0
 	for index = unit.active + 1, #unit.fighters do
 		if unit.fighters[index].alive then
@@ -414,6 +433,13 @@ local function dealDamage(
 	if target.hp <= 0 then
 		knockOut(battle, targetUnit, target, sourceUnit, sourceFighter)
 		return amount
+	end
+
+	-- One last stand per fighter. Charge the button, leaving activation to the player.
+	if target.spec.rarity == "Godly" and not target.lastStand and target.hp <= target.maxHp * BattleConfig.super.godlyLastStandHp then
+		target.lastStand = true
+		targetUnit.super = BattleConfig.super.maxCharge
+		emit(battle, { T.Super, targetUnit.ref, targetUnit.super })
 	end
 
 	-- LowHpRage: unter der Schwelle gelten die Boni bis zum K.O.
@@ -521,6 +547,13 @@ local function applyBleed(
 		* effStat(battle, unit, fighter, "attack")
 		* (1 - resist(target, "Bleed"))
 		* globalDamageFactor()
+	-- 19.12.2026: Faktor auf Blutung/Gift aus dem Trainer-Team (spec.damageScale.dot, z. B. Eiszeit Trainer 2)
+	local dotScale = if type(fighter.spec) == "table" and type((fighter.spec :: any).damageScale) == "table"
+		then tonumber((fighter.spec :: any).damageScale.dot)
+		else nil
+	if dotScale and dotScale == dotScale and dotScale > 0 and dotScale <= 10 then
+		perSecond *= dotScale
+	end
 	if perSecond <= 0 or duration <= 0 then
 		return
 	end
@@ -717,6 +750,10 @@ local function normalAttack(battle: Battle, unit: Unit, fighter: Fighter, target
 		if rng:NextNumber() < critChance then
 			damage *= 1 + critExtra
 			hitFlags = bit32.bor(hitFlags, HF.Crit)
+		end
+		-- Cap after crits and buffs, before the target's shield. Specials use their own path.
+		if fighter.testNormalDamageCap then
+			damage = math.min(damage, fighter.testNormalDamageCap)
 		end
 		total += dealDamage(battle, unit, fighter, targetUnit, target, damage, HK.Normal, hitFlags)
 	end
@@ -951,6 +988,12 @@ local function resolveAction(battle: Battle, unit: Unit, action: Action, targets
 			end
 			if target.alive and fighter.alive then
 				applySpecialDebuff(battle, unit, fighter, targetUnit, target, special)
+				-- 18.12.2026 Zeitfessel: Festhalten, niemand von beiden greift an (SPECIAL_HOLD)
+				local holdSeconds = SPECIAL_HOLD[fighter.spec.dinoId]
+				if holdSeconds ~= nil then
+					fighter.hold = math.max(fighter.hold or 0, holdSeconds)
+					target.hold = math.max(target.hold or 0, holdSeconds)
+				end
 			end
 		end
 	end
@@ -968,6 +1011,31 @@ local function resolveAction(battle: Battle, unit: Unit, action: Action, targets
 	end
 end
 
+-- Only an accepted Godly Super can finish a match this way. Bench fighters
+-- cannot swap in. Only the active fighter contributes to damage stats.
+local function verdict(battle: Battle, caster: Unit)
+	caster.pending = nil
+	battle.cinematicUnit = nil
+	emit(battle, { T.Special, caster.ref, 100, true })
+	for _, target in battle.sides[3 - caster.side].units do
+		if not target.defeated then
+			local fighter = target.fighters[target.active]
+			local amount = fighter.hp
+			target.stats.specialsTaken += 1
+			caster.stats.damage += amount
+			target.superQueued, target.superFireAt = nil, nil
+			for _, other in target.fighters do
+				if other ~= fighter then
+					other.alive, other.onField, other.hp = false, false, 0
+				end
+			end
+			emit(battle, { T.Hit, caster.ref, target.ref, amount, 0, HK.Super, 0 })
+			knockOut(battle, target, fighter, caster, caster.fighters[caster.active])
+		end
+	end
+	endBattle(battle, caster.side, Events.EndReason.KO)
+end
+
 --- Laufende Spezial/Super einer Einheit: Tipps, verfallene Kreise, Vorwarnung, Einschlag.
 local function processPending(battle: Battle, unit: Unit)
 	local action: Action? = unit.pending
@@ -976,6 +1044,10 @@ local function processPending(battle: Battle, unit: Unit)
 	end
 	local now: number = battle.now
 	local isSuper = action.kind == "super"
+	if action.cinematic then
+		if now >= action.impactAt then verdict(battle, unit) end
+		return
+	end
 
 	if not isSuper and not action.complete then
 		local circles = action.circles
@@ -1105,21 +1177,26 @@ end
 
 --- Super auslösen (intern, nach allen Prüfungen in Engine.useSuper).
 local function startSuper(battle: Battle, unit: Unit, fighter: Fighter)
-	unit.super = 0
+	unit.super = if fighter.superBeforeTest ~= nil then BattleConfig.super.maxCharge else 0
 	unit.superFireAt = nil
 	battle.nextActionId += 1
 	local action: Action = {
 		kind = "super",
 		id = battle.nextActionId,
 		fighter = fighter,
+		cinematic = fighter.spec.rarity == "Godly",
 		impactAt = battle.now + BattleConfig.super.windupSeconds
+			+ (if fighter.spec.rarity == "Godly" then BattleConfig.super.godlySceneSeconds else 0)
 			+ (if battle.mode == "Trainer" and unit.controller.kind ~= "player" then COMMAND_SECONDS else 0),
 		complete = true,
 		warned = {},
 		blocks = {},
 	}
 	unit.pending = action
-	emit(battle, { T.Super, unit.ref, 0 })
+	if action.cinematic then
+		battle.cinematicUnit = unit
+	end
+	emit(battle, { T.Super, unit.ref, unit.super })
 	emit(battle, { T.ComboStart, unit.ref, true, action.impactAt })
 end
 
@@ -1133,6 +1210,13 @@ local function canUseSuper(battle: Battle, unit: Unit): Fighter?
 	local fighter = fieldFighter(unit)
 	if fighter == nil or fighter.stun > 0 then
 		return nil
+	end
+	if battle.cinematicUnit then return nil end
+	if fighter.spec.rarity == "Godly" then
+		-- Never cover another live pattern, block prompt or incoming switch.
+		for _, other in battle.units do
+			if other.pending or other.enterAt then return nil end
+		end
 	end
 	return fighter
 end
@@ -1188,7 +1272,14 @@ local function enterFighter(battle: Battle, unit: Unit)
 	fighter.attackProgress = 0
 	fighter.firstHitPending = true
 	emit(battle, { T.Enter, unit.ref, fighter.index, fighter.hp })
-	if battle.mode == "Trainer" and fighter.index > 1 and fighter.index == #unit.fighters then
+	-- Apply the test charge on entry, including replacements. Keep the team's meter separate.
+	local testReady = BattleConfig.super.testGodlyAlwaysReady and unit.controller.kind == "player"
+		and (fighter.spec.dinoId == "Aureon" or fighter.spec.dinoId == "Malgrath")
+	if testReady then
+		fighter.superBeforeTest = unit.super
+		fighter.testNormalDamageCap = BattleConfig.super.testGodlyNormalDamageCap
+	end
+	if testReady or (battle.mode == "Trainer" and fighter.index > 1 and fighter.index == #unit.fighters) then
 		unit.super = BattleConfig.super.maxCharge
 		emit(battle, { T.Super, unit.ref, unit.super })
 	end
@@ -1216,6 +1307,9 @@ end
 
 --- Zustände eines Feld-Dinos um dt weiterlaufen lassen.
 local function tickFighter(battle: Battle, unit: Unit, fighter: Fighter, dt: number)
+	if (fighter.hold or 0) > 0 then
+		fighter.hold = math.max(0, fighter.hold - dt)
+	end
 	-- Betäubung, danach Immunität.
 	if fighter.stun > 0 then
 		fighter.stun -= dt
@@ -1312,7 +1406,7 @@ end
 
 --- Angriffstakt eines Feld-Dinos.
 local function attackPhase(battle: Battle, unit: Unit, fighter: Fighter, dt: number)
-	if fighter.stun > 0 or fighter.openingPending ~= nil then
+	if fighter.stun > 0 or fighter.openingPending ~= nil or (fighter.hold or 0) > 0 then
 		return
 	end
 	if pickTarget(battle, unit, false) == nil then
@@ -1337,7 +1431,7 @@ local function chargePhase(battle: Battle, unit: Unit, fighter: Fighter, dt: num
 	if rate > 0 then
 		fighter.charge = math.min(1, fighter.charge + rate * dt)
 	end
-	if fighter.charge >= 1 - EPSILON and unit.pending == nil and fighter.stun <= 0 then
+	if fighter.charge >= 1 - EPSILON and unit.pending == nil and fighter.stun <= 0 and (fighter.hold or 0) <= 0 then
 		fighter.charge = 1
 		startCombo(battle, unit, fighter)
 	end
@@ -1380,6 +1474,7 @@ local function newFighter(spec: { [string]: any }, index: number): Fighter
 		charge = 0,
 		stun = 0,
 		stunImmune = 0,
+		hold = 0, -- 18.12.2026 Zeitfessel (SPECIAL_HOLD)
 		buffs = {},
 		weakens = {},
 		slow = nil,
@@ -1547,6 +1642,17 @@ function Engine.step(battle: Battle, dt: number, now: number)
 		return
 	end
 	battle.now = now
+	-- The presentation owns no damage logic. Advance just the authoritative
+	-- finish, never ordinary attacks, timers or status ticks during the scene.
+	local caster = battle.cinematicUnit
+	if caster then
+		if caster.pending and caster.pending.cinematic and not caster.defeated then
+			processPending(battle, caster)
+			if not caster.pending then battle.cinematicUnit = nil end
+			return
+		end
+		battle.cinematicUnit = nil
+	end
 	battle.elapsed += dt
 
 	-- 1. Einwechseln
@@ -1594,6 +1700,18 @@ function Engine.step(battle: Battle, dt: number, now: number)
 		end
 	end
 
+	-- Let existing patterns finish if a full Godly super is queued.
+	local queuedScene = false
+	for _, u in order do
+		if u.superQueued and u.super >= BattleConfig.super.maxCharge then
+			local actor = fieldFighter(u)
+			if actor and actor.spec.rarity == "Godly" then
+				queuedScene = true
+				break
+			end
+		end
+	end
+
 	-- 4. Normale Angriffe und Ladung
 	for _, unit in order do
 		local fighter = fieldFighter(unit)
@@ -1604,7 +1722,7 @@ function Engine.step(battle: Battle, dt: number, now: number)
 			end
 		end
 		fighter = fieldFighter(unit) -- kann durch Rückschaden K.O. gegangen sein
-		if fighter ~= nil then
+		if fighter ~= nil and not queuedScene then
 			chargePhase(battle, unit, fighter, dt)
 		end
 	end
@@ -1618,6 +1736,7 @@ function Engine.step(battle: Battle, dt: number, now: number)
 			end
 		end
 		autoSuper(battle, unit)
+		if battle.cinematicUnit then return end
 	end
 
 	-- 6. Ladebalken-Abgleich
@@ -1797,6 +1916,7 @@ end
 function Engine.removeUnit(battle: Battle, unit: Unit, now: number)
 	battle.now = now
 	unit.left = true
+	if battle.cinematicUnit == unit then battle.cinematicUnit = nil end
 	if battle.ended or unit.defeated then
 		return
 	end

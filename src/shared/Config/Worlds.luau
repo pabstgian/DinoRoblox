@@ -83,30 +83,30 @@ Worlds.checkIntervalSeconds = 5
 --- {luck}/{have} übergeben, schaden nicht (Platzhalter fehlen einfach).
 Worlds.texts = {
 	--- Kurzschild über einem gesperrten Portal.
-	lockedShort = "Boss besiegen",
+	lockedShort = "Defeat boss",
 	--- Ausführlich (Portal-Fenster, Tooltip).
-	lockedLong = "Gesperrt. {portal} öffnet sich, wenn du den Boss des Zeitalters davor besiegst.",
+	lockedLong = "Locked. {portal} opens when you defeat the boss of the era before it.",
 	--- Meldung, wenn jemand ein gesperrtes Portal benutzen will (Server-Antwort).
-	lockedNotice = "{portal} ist noch gesperrt. Besiege zuerst den Boss des Zeitalters davor.",
+	lockedNotice = "{portal} is still locked. Defeat the boss of the era before it first.",
 	--- Meldung und Effekt, wenn ein Zeitalter aufgeht.
-	unlockedTitle = "Neues Zeitalter offen!",
-	unlockedBody = "{portal} ist offen. Dort warten neue Eier und neue Trainer.",
+	unlockedTitle = "New era open!",
+	unlockedBody = "{portal} is open. New eggs and new trainers are waiting there.",
 	--- Meldung, wenn im Zeitalter ein weiteres Ei aufgeht (nach einem Trainer-Sieg).
-	stageUnlockedTitle = "Neues Ei offen!",
-	stageUnlockedBody = "{stage} ist offen: neue, stärkere Dinos.",
+	stageUnlockedTitle = "New egg open!",
+	stageUnlockedBody = "{stage} is open: new, stronger dinos.",
 	--- Bestehender Spielstand: beim ersten Laden nach der Umstellung.
-	migratedBody = "Neu: Zeitalter öffnen sich über Trainer und Bosse. Offen für dich: {list}.",
+	migratedBody = "New: Eras open through trainers and bosses. Open for you: {list}.",
 	--- Name des Glücks-Werts in der Anzeige (veraltet, Glück öffnet nichts mehr).
-	luckName = "Glück",
-	luckHint = "Zeitalter öffnen sich über Trainer-Kämpfe: Besiege die 3 Trainer und den Boss eines Zeitalters.",
+	luckName = "Luck",
+	luckHint = "Eras open through trainer battles: defeat the 3 trainers and the boss of an era.",
 	--- Alle Zeitalter offen.
-	allOpen = "Alle Zeitalter sind offen.",
+	allOpen = "All eras are open.",
 	--- Nächstes Zeitalter.
-	nextWorld = "Nächstes Zeitalter: {portal} (Boss besiegen)",
+	nextWorld = "Next era: {portal} (defeat boss)",
 	--- Auswahl im Portal-Fenster.
-	stageChoice = "Zeitalter wählen",
+	stageChoice = "Choose era",
 	--- Bonus-Hinweis. {bonus} = "×1,1".
-	stageBonusText = "Dinos dieses Eis: {bonus} Stärke",
+	stageBonusText = "Dinos from this egg: {bonus} power",
 }
 
 ---------------------------------------------------------------------------

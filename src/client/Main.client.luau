@@ -30,8 +30,40 @@ table.sort(children, function(a, b)
 	return a.Name < b.Name
 end)
 
+-- 19.12.2026: Laden und Starten auf mehrere Bilder verteilen (am Handy sonst ein langer Hänger beim Beitritt).
+-- Reihenfolge bleibt gleich: erst alle require, dann alle Init, dann alle Start.
+local FRAME_BUDGET = 0.03
+local sliceStart = os.clock()
+local function breathe()
+	if os.clock() - sliceStart > FRAME_BUDGET then
+		task.wait()
+		sliceStart = os.clock()
+	end
+end
+
+-- 20.12.2026: Startbildschirm (Handy/PC) zuerst zeigen, der Rest lädt dahinter. "Loaded" (0..1) füllt den Ladebalken.
+local totalSteps = math.max(1, #children * 2)
+local steps = 0
+local function stepDone()
+	steps += 1
+	script.Parent:SetAttribute("Loaded", math.min(0.99, steps / totalSteps))
+end
+local startScreen = controllersFolder:FindFirstChild("ModeSelectController")
+if startScreen and startScreen:IsA("ModuleScript") then
+	local ok, err = pcall(function()
+		(require(startScreen) :: any):Init()
+	end)
+	if not ok then
+		warn(`[Client] Startbildschirm fehlgeschlagen: {err}`)
+	end
+	task.wait()
+	sliceStart = os.clock()
+end
+
 for _, child in children do
+	stepDone()
 	if child:IsA("ModuleScript") then
+		breathe()
 		local ok, result = pcall(require, child)
 		if ok then
 			table.insert(loaded, { name = child.Name, controller = result })
@@ -53,7 +85,9 @@ end
 
 for _, entry in loaded do
 	local controller = entry.controller
+	stepDone()
 	if type(controller) == "table" and type(controller.Start) == "function" then
+		breathe()
 		task.spawn(function()
 			local ok, err = pcall(controller.Start, controller)
 			if not ok then
@@ -63,4 +97,5 @@ for _, entry in loaded do
 	end
 end
 
+script.Parent:SetAttribute("Loaded", 1)
 print(`[Client] {#loaded} Controller geladen.`)

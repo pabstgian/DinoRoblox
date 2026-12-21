@@ -24,6 +24,8 @@ local Config = require(script.Parent.DataConfig)
 local Util = require(script.Parent.Util)
 
 local ProfileTypes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Types"):WaitForChild("Profile"))
+local Eggs = require(ReplicatedStorage.Shared.Config.Eggs) :: any
+local Dragons = require(ReplicatedStorage.Shared.Config.Dragons) :: any
 
 type Profile = ProfileTypes.Profile
 type DinoInstance = ProfileTypes.DinoInstance
@@ -36,6 +38,7 @@ export type DinoSpec = {
 	xp: number?, -- Standard 0
 	isHybrid: boolean?, -- Standard false
 	fossilized: boolean?, -- Standard false
+	paid: boolean?, -- mit Robux geöffnet
 }
 
 --- Auftrag für ProfileOps.exchange (alles oder nichts).
@@ -64,8 +67,24 @@ local ProfileOps = {}
 
 local dinoIdValidator: ((dinoId: string, isHybrid: boolean) -> boolean)? = nil
 
+-- Einmaliges, kontogebundenes Geschenk. Die Empfänger-ID kommt nur von der
+-- geladenen Server-Sitzung, niemals aus DinoSpec, Handel oder einem Remote.
+local GODLY_RECIPIENT = 1970751260 -- CrosseKrabbe11
+local GODLY_PAIR = { "Aureon", "Malgrath" }
+-- 20.12.2026 Kronarok: Bestenlisten-Belohnung (LeaderboardService/Weekly.luau), kontogebunden wie die Godlys:
+-- kommt gesperrt ins Inventar, der Schutz lässt sich nicht lösen, nie handelbar.
+local BOUND_REWARD = { "Kronarok" }
+
+local function mayCollect(dinoId: string, isHybrid: boolean, godlyGrant: boolean?): boolean
+	if table.find(GODLY_PAIR, dinoId) then
+		return godlyGrant == true and not isHybrid
+	end
+	local validate = dinoIdValidator
+	return validate == nil or validate(dinoId, isHybrid)
+end
+
 --- Setzt eine Zusatzprüfung für Dino-IDs (z. B. gegen die Listen in Shared.Config/Shared.Data).
---- Ohne Prüfer wird nur das Format geprüft (Buchstaben, Ziffern, Unterstrich).
+--- Unveröffentlichte Dinos bleiben auch ohne zusätzlichen Prüfer gesperrt.
 function ProfileOps.setDinoIdValidator(validator: ((dinoId: string, isHybrid: boolean) -> boolean)?)
 	dinoIdValidator = validator
 end
@@ -161,7 +180,7 @@ local function markLexiconRaw(profile: Profile, dinoId: string, variant: string,
 end
 
 --- Baut aus einer Beschreibung einen fertigen Dino (mit neuer uid) oder liefert einen Fehlercode.
-local function buildDino(profile: Profile, spec: any, now: number): (DinoInstance?, string?)
+local function buildDino(profile: Profile, spec: any, now: number, godlyGrant: boolean?): (DinoInstance?, string?)
 	if type(spec) ~= "table" then
 		return nil, "invalidArgument"
 	end
@@ -181,7 +200,7 @@ local function buildDino(profile: Profile, spec: any, now: number): (DinoInstanc
 		return nil, "invalidArgument"
 	end
 	local isHybrid = spec.isHybrid == true
-	if dinoIdValidator and not dinoIdValidator(dinoId, isHybrid) then
+	if not mayCollect(dinoId, isHybrid, godlyGrant) then
 		return nil, "unknownDinoId"
 	end
 
@@ -215,6 +234,7 @@ local function buildDino(profile: Profile, spec: any, now: number): (DinoInstanc
 		isHybrid = isHybrid,
 		obtainedAt = now,
 		egg = spec.egg,
+		paid = if spec.paid == true then true else nil,
 	}
 	return dino, nil
 end
@@ -229,6 +249,46 @@ local function insertDino(profile: Profile, dino: DinoInstance): boolean
 		profile.stats.highestLevel = dino.level
 	end
 	return markLexiconRaw(profile, dino.dinoId, dino.variant, dino.isHybrid)
+end
+
+--- Nur für das einmalige Geschenk und die freigeschaltete Test-Konsole.
+--- Ergänzt fehlende Godlys gemeinsam, auch bei vollem Inventar. Kein Beleg für Test-Vergaben.
+function ProfileOps.grantMissingGodlies(profile: Profile, now: number, revealed: {string}?): number?
+	local owned: { [string]: boolean } = {}
+	for _, dino in profile.dinos do
+		if table.find(GODLY_PAIR, dino.dinoId) then
+			owned[dino.dinoId] = true
+		end
+	end
+	local gifts: { DinoInstance } = {}
+	for _, id in GODLY_PAIR do
+		if not owned[id] then
+			local gift, err = buildDino(profile, { dinoId = id }, now, true)
+			if gift == nil then
+				warn(`[Data] Godly-Geschenk {id}: {err}`)
+				return nil
+			end
+			gift.locked = true
+			table.insert(gifts, gift)
+		end
+	end
+	for _, gift in gifts do
+		insertDino(profile, gift)
+		if revealed then table.insert(revealed, gift.dinoId) end
+	end
+	return #gifts
+end
+
+--- Einmaliges Geschenk beim Laden vor ProfileLoaded.
+function ProfileOps.grantGodlyPair(profile: Profile, userId: number, now: number, revealed: {string}?): boolean
+	if userId ~= GODLY_RECIPIENT or profile.extra.GodlyPairGrantedAt ~= nil then
+		return false
+	end
+	if ProfileOps.grantMissingGodlies(profile, now, revealed) == nil then
+		return false
+	end
+	profile.extra.GodlyPairGrantedAt = now
+	return true
 end
 
 --- Löscht einen Dino samt aller Verweise (Team, Begleiter, Park). Ohne Prüfung.
@@ -248,6 +308,11 @@ local function deleteDino(profile: Profile, uid: string)
 	dinoCounts[profile] = count - 1
 end
 
+--- 15.12.2026: liegt der Dino im Tresor (Robux-Dino, Zeitalter noch zu)?
+local function vaulted(profile: any, dino: any): boolean
+	return Eggs.vaultAge(dino, profile.ageProgress) ~= nil
+end
+
 local function checkRemovable(profile: Profile, uid: any, allowLocked: boolean): (boolean, string?)
 	if type(uid) ~= "string" then
 		return false, "invalidArgument"
@@ -258,6 +323,9 @@ local function checkRemovable(profile: Profile, uid: any, allowLocked: boolean):
 	end
 	if dino.tradeId ~= nil then
 		return false, "inTrade"
+	end
+	if vaulted(profile, dino) then
+		return false, "vaultLocked"
 	end
 	if dino.locked == true and not allowLocked then
 		return false, "locked"
@@ -344,7 +412,8 @@ end
 --- Welle B 08.12.2026 (Bestenliste "Meiste Münzen"): zählt gutgeschriebene Münzen in stats.coinsEarned mit.
 --- Ausgeben und Rebirth senken den Zähler nie. Nur wenn Platz für die Statistik ist (MaxStats).
 local function countCoinsEarned(profile: Profile, added: number)
-	if added <= 0 or type(profile.stats) ~= "table" then
+	-- 21.12.2026: Dragon Scales sind keine Münzen
+	if added <= 0 or type(profile.stats) ~= "table" or Dragons.inWallet(profile) then
 		return
 	end
 	local earned = profile.stats.coinsEarned
@@ -477,6 +546,9 @@ function ProfileOps.setDinoLocked(profile: Profile, uid: any, locked: any): (boo
 	if dino.tradeId ~= nil then
 		return false, "inTrade"
 	end
+	if not locked and (table.find(GODLY_PAIR, dino.dinoId) or table.find(BOUND_REWARD, dino.dinoId)) then
+		return false, "locked"
+	end
 	dino.locked = if locked then true else nil
 	return true, nil
 end
@@ -492,6 +564,9 @@ function ProfileOps.fossilizeDino(profile: Profile, uid: any, now: number): (boo
 	end
 	if dino.tradeId ~= nil then
 		return false, "inTrade"
+	end
+	if vaulted(profile, dino) then
+		return false, "vaultLocked"
 	end
 	if dino.fossilized then
 		return false, "alreadyFossilized"
@@ -537,6 +612,47 @@ function ProfileOps.addInventorySlots(profile: Profile, amount: any): (boolean, 
 	end
 	profile.inventorySlots = math.min(profile.inventorySlots + amount, Config.MaxInventorySlots)
 	return true, nil
+end
+
+---------------------------------------------------------------------------
+-- Zwei Konten: Dino-Welt und Drachenwelt (21.12.2026, Config/Dragons.inWallet)
+---------------------------------------------------------------------------
+
+local function walletAmount(value: any, max: number): number
+	local n = tonumber(value) or 0
+	return if n == n then math.clamp(math.floor(n), 0, max) else 0
+end
+
+--- Aktives Konto wechseln: true = Scales und Crystals, false = Münzen und Fossilien. Rückgabe: true, wenn gewechselt.
+--- Beim ersten Mal gibt es Start-Scales im gleichen Verhältnis wie die Start-Münzen (reicht für die ersten Eier).
+function ProfileOps.switchWallet(profile: Profile, on: boolean): boolean
+	if Dragons.inWallet(profile) == on then
+		return false
+	end
+	local extra: any = profile.extra
+	local other = extra.DragonWallet
+	local coins, currency = ProfileTypes.DEFAULT_START_COINS * Dragons.coinFactor, 0
+	if type(other) == "table" then
+		coins, currency = other.coins, other.currency
+	end
+	extra.DragonWallet = {
+		on = on,
+		coins = walletAmount(profile.coins, Config.MaxCoins),
+		currency = walletAmount(profile.currency, Config.MaxCurrency),
+	}
+	profile.coins = walletAmount(coins, Config.MaxCoins)
+	profile.currency = walletAmount(currency, Config.MaxCurrency)
+	return true
+end
+
+--- Führt eine Operation auf dem Konto der Welt `dragon` aus (nil = aktives Konto). `operation` darf nicht warten.
+function ProfileOps.onWallet(profile: Profile, dragon: boolean?, operation: (...any) -> ...any, ...: any): ...any
+	if dragon == nil or not ProfileOps.switchWallet(profile, dragon) then
+		return operation(profile, ...)
+	end
+	local results = table.pack(operation(profile, ...))
+	ProfileOps.switchWallet(profile, not dragon)
+	return table.unpack(results, 1, results.n)
 end
 
 ---------------------------------------------------------------------------
@@ -631,6 +747,9 @@ local function checkOwnedList(profile: Profile, uids: any, maxLength: number): (
 		if dino.tradeId ~= nil then
 			return false, "inTrade"
 		end
+		if vaulted(profile, dino) then
+			return false, "vaultLocked"
+		end
 	end
 	return true, nil
 end
@@ -692,6 +811,9 @@ function ProfileOps.setParkPlacement(profile: Profile, slotKey: any, placement: 
 	if dino.tradeId ~= nil then
 		return false, "inTrade"
 	end
+	if vaulted(profile, dino) then
+		return false, "vaultLocked"
+	end
 	for _, field in { "x", "z", "rotation" } do
 		local value = placement[field]
 		if value ~= nil and not Util.isFiniteNumber(value) then
@@ -745,7 +867,7 @@ function ProfileOps.markLexicon(profile: Profile, dinoId: any, variant: any, isH
 	if type(isHybrid) ~= "boolean" then
 		return false, "invalidArgument"
 	end
-	if dinoIdValidator and not dinoIdValidator(dinoId, isHybrid) then
+	if not mayCollect(dinoId, isHybrid) then
 		return false, "unknownDinoId"
 	end
 	return markLexiconRaw(profile, dinoId, variant, isHybrid), nil
@@ -832,7 +954,9 @@ end
 --- Markiert eine Stufe als eingelöst. Schlägt fehl, wenn sie schon eingelöst ist
 --- ("alreadyClaimed") oder die Premium-Spur nicht freigeschaltet ist ("notPremium").
 --- Ob genug Pass-XP da sind, prüft der Aufrufer (er kennt die XP-Tabelle).
-function ProfileOps.claimSeasonTier(profile: Profile, track: any, tier: any): (boolean, string?)
+--- 16.12.2026 (Wunsch des Nutzers): premiumOverride = true, wenn der Server Premium anders bestätigt hat
+--- (VIP oder Sitzungs-Premium aus der Spielzeit-Belohnung). Abgeholtes bleibt so gespeichert.
+function ProfileOps.claimSeasonTier(profile: Profile, track: any, tier: any, premiumOverride: any?): (boolean, string?)
 	if track ~= "free" and track ~= "premium" then
 		return false, "invalidArgument"
 	end
@@ -840,7 +964,7 @@ function ProfileOps.claimSeasonTier(profile: Profile, track: any, tier: any): (b
 		return false, "invalidArgument"
 	end
 	local seasonPass = profile.seasonPass
-	if track == "premium" and not seasonPass.premium then
+	if track == "premium" and not seasonPass.premium and premiumOverride ~= true then
 		return false, "notPremium"
 	end
 	local claimed = if track == "premium" then seasonPass.claimedPremium else seasonPass.claimedFree
@@ -855,12 +979,22 @@ end
 -- Tränke
 ---------------------------------------------------------------------------
 
-local function getOrCreatePotion(profile: Profile, potionId: any): (ProfileTypes.Potion?, string?)
+local function getOrCreatePotion(profile: Profile, potionId: any, now: number?): (ProfileTypes.Potion?, string?)
 	if not Util.isIdString(potionId, Config.MaxIdLength) then
 		return nil, "invalidArgument"
 	end
 	local potion = profile.potions[potionId]
 	if potion == nil then
+		-- 16.12.2026 (Geld-/Knochen-Trank): voll? Einen abgelaufenen Eintrag ohne Vorrat entfernen (wirkt nicht mehr,
+		-- Ablaufzeit in der Vergangenheit = gleich wie nie aktiv), damit ein neuer Trank-Typ Platz hat.
+		if type(now) == "number" and Util.countKeys(profile.potions) >= Config.MaxPotionTypes then
+			for id, entry in profile.potions do
+				if entry.expiresAt <= now and entry.stock <= 0 then
+					profile.potions[id] = nil
+					break
+				end
+			end
+		end
 		if Util.countKeys(profile.potions) >= Config.MaxPotionTypes then
 			return nil, "limitReached"
 		end
@@ -881,7 +1015,7 @@ function ProfileOps.addPotionTime(profile: Profile, potionId: any, seconds: any,
 	if not Util.isInteger(seconds) or seconds < 1 or seconds > Config.MaxPotionSeconds then
 		return nil, "invalidAmount"
 	end
-	local potion, err = getOrCreatePotion(profile, potionId)
+	local potion, err = getOrCreatePotion(profile, potionId, now)
 	if potion == nil then
 		return nil, err
 	end
@@ -1133,6 +1267,31 @@ export type RebirthResult = {
 }
 
 --[[
+	19.12.2026 (Wunsch des Nutzers: "falls du welche speichern willst, geh jetzt zum Park"): Welche Dinos überstehen
+	den nächsten Rebirth? uid -> Grund. Muss VOR dem Zurücksetzen von ageProgress und park.placements laufen.
+	  "paid"  Robux-Dino (Tresor)      "gift"  einmaliges Godly-Geschenk
+	  "park"  steht gerade im Park, oder wurde so gerettet und liegt noch im Tresor (kann dann nicht in den Park)
+	Gerettete Dinos bekommen dino.saved = true: gesperrt, bis ihr Zeitalter wieder offen ist (Eggs.vaultAge).
+]]
+function ProfileOps.rebirthKeeps(profile: Profile): { [string]: string }
+	local parked: { [string]: boolean } = {}
+	for _, placement in profile.park.placements do
+		parked[placement.uid] = true
+	end
+	local result: { [string]: string } = {}
+	for uid, dino in profile.dinos do
+		if dino.paid == true then
+			result[uid] = "paid"
+		elseif profile.extra.GodlyPairGrantedAt ~= nil and table.find(GODLY_PAIR, dino.dinoId) ~= nil then
+			result[uid] = "gift"
+		elseif parked[uid] or ((dino :: any).saved == true and vaulted(profile, dino)) then
+			result[uid] = "park"
+		end
+	end
+	return result
+end
+
+--[[
 	Rebirth des ganzen Kontos in EINEM Schritt (erst alles prüfen, dann alles ändern, wartet nie).
 	Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): ALLE Dinos und Hybride BLEIBEN (Inventar, Team, Pets, Park,
 	Favoriten, Sperren, fossilisiert bleibt fossilisiert); nur ihr Level geht auf 1 und ihre XP auf 0.
@@ -1226,7 +1385,9 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	if spec.requiredWorld ~= nil and table.find(profile.worlds.unlocked, spec.requiredWorld) == nil then
 		return false, "worldLocked", nil
 	end
-	if profile.currency < price then
+	-- 21.12.2026: bezahlt wird immer mit Fossilien, nie mit Crystals
+	local _, fossils = Dragons.balanceOf(profile, false)
+	if fossils < price then
 		return false, "insufficientFunds", nil
 	end
 
@@ -1245,17 +1406,56 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	-- Welle E 08.12.2026: keine Rückgabe von Gratis-Dinos mehr (sie bleiben ja im Inventar).
 
 	-- ===== Ab hier nur noch Zuweisungen (nichts kann mehr scheitern) =====
-	local kept = ProfileOps.getDinoCount(profile)
+	ProfileOps.switchWallet(profile, false)
+	local removedDinos = ProfileOps.getDinoCount(profile)
 	local coinsLost = tonumber(profile.coins) or 0
 	-- Welle E 08.12.2026: Dinos bleiben, nur Level 1 und XP 0. Team, Pets, Park, Favoriten und Sperren
 	-- bleiben unverändert (Verweise auf dieselben uids).
-	local levelReset = 0
-	for _, dino in profile.dinos do
-		if (tonumber(dino.level) or 1) > 1 or (tonumber(dino.xp) or 0) > 0 then
-			levelReset += 1
+	-- 15.12.2026 (Wunsch des Nutzers): voller Reset. Weg: alle Dinos/Hybride, Team, Pets, Park samt Ausbau,
+	-- Favoriten, Münzen. Bleibt: Lexikon, Trophäen, Traits, Fossilien, Tränke, Käufe, Statistiken.
+	-- Tresor und das einmalige Godly-Geschenk bleiben auf Level 1.
+	-- 19.12.2026 (Wunsch des Nutzers): Dinos im Park bleiben auch, siehe ProfileOps.rebirthKeeps.
+	local kept = 0
+	local keeps = ProfileOps.rebirthKeeps(profile)
+	for uid, dino in profile.dinos do
+		local why = keeps[uid]
+		if why ~= nil then
+			dino.level = 1
+			dino.xp = 0
+			if why == "park" then
+				(dino :: any).saved = true
+			end
+			kept += 1
+		else
+			profile.dinos[uid] = nil
 		end
-		dino.level = 1
-		dino.xp = 0
+	end
+	ProfileOps.recount(profile) -- sonst zählt das Inventar die alten Dinos weiter
+	table.clear(profile.team)
+	table.clear(profile.companions)
+	table.clear(profile.park.placements)
+	if type(profile.extra) == "table" then
+		local extra: any = profile.extra
+		extra.ParkTycoon = nil
+		extra.DrawPity = 0
+		extra.DragonProgress = nil -- 20.12.2026: Drachenwelt beginnt wie die Dino-Zeitalter neu
+		if type(extra.DragonWallet) == "table" then -- Scales wie die Münzen neu, Crystals bleiben wie die Fossilien
+			extra.DragonWallet.coins = ProfileTypes.DEFAULT_START_COINS * Dragons.coinFactor
+		end
+		if type(extra.Inventory) == "table" then
+			local old = extra.Inventory.favorites
+			local favorites = {}
+			if type(old) == "table" then
+				for key, value in old do
+					if type(key) == "string" and profile.dinos[key] then
+						favorites[key] = value
+					elseif type(value) == "string" and profile.dinos[value] then
+						table.insert(favorites, value)
+					end
+				end
+			end
+			extra.Inventory.favorites = favorites
+		end
 	end
 
 	profile.battle.luckWins = 0
@@ -1270,7 +1470,8 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 
 	profile.currency -= price
 	-- Münzen-Wirtschaft 08.12.2026 (Designer): Münzen auf 0. Fossilien bleiben (minus Preis).
-	profile.coins = 0
+	-- Startmünzen wie ein neuer Spieler, damit man wieder Eier kaufen kann
+	profile.coins = ProfileTypes.DEFAULT_START_COINS
 	record.count = newCount
 	record.lastAt = now
 	record.spent = math.min(record.spent + price, Config.MaxSafeInteger)
@@ -1294,9 +1495,9 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 		count = newCount,
 		price = price,
 		coinsLost = coinsLost,
-		removed = 0,
+		removed = removedDinos - kept,
 		kept = kept,
-		levelReset = levelReset,
+		levelReset = 0,
 		trophyNew = trophyId ~= nil,
 		giftsReturned = 0,
 		giftsLost = 0,
@@ -1483,14 +1684,22 @@ end
 	Rückgabe: (true) oder (false, Code): "invalidArgument", "stale" (step ist nicht der nächste Kampf),
 	"limitReached" (zu viele Zeitalter).
 ]]
-function ProfileOps.recordAgeFight(profile: Profile, age: any, step: any): (boolean, string?)
+--- dragon (20.12.2026): derselbe Ablauf für die Drachenwelt, gespeichert in profile.extra.DragonProgress.
+function ProfileOps.recordAgeFight(profile: Profile, age: any, step: any, dragon: any): (boolean, string?)
 	if not Util.isIdString(age, Config.MaxIdLength) then
 		return false, "invalidArgument"
 	end
 	if not Util.isInteger(step) or step < 1 or step > Config.MaxAgeStep then
 		return false, "invalidArgument"
 	end
-	local progress = profile.ageProgress
+	local progress: { [string]: number } = profile.ageProgress
+	if dragon == true then
+		local extra: any = profile.extra
+		if type(extra.DragonProgress) ~= "table" then
+			extra.DragonProgress = {}
+		end
+		progress = extra.DragonProgress
+	end
 	local current = progress[age]
 	local currentStep = if type(current) == "number" and current == current then math.floor(current) else 0
 	if step ~= currentStep + 1 then
@@ -1604,8 +1813,11 @@ function ProfileOps.checkTradeOffer(profile: Profile, uids: any): (boolean, stri
 		if dino.tradeId ~= nil then
 			return false, "inTrade"
 		end
-		if dino.locked == true then
+		if dino.locked == true or table.find(GODLY_PAIR, dino.dinoId) or table.find(BOUND_REWARD, dino.dinoId) then
 			return false, "locked"
+		end
+		if vaulted(profile, dino) then
+			return false, "vaultLocked"
 		end
 	end
 	if Util.countKeys(profile.pendingTrades) >= Config.MaxPendingTrades then
@@ -1673,6 +1885,7 @@ function ProfileOps.exportTradeDinos(profile: Profile, tradeId: string): { any }
 				isHybrid = dino.isHybrid,
 				obtainedAt = dino.obtainedAt,
 				egg = dino.egg,
+				paid = dino.paid,
 			})
 		end
 	end
@@ -1736,6 +1949,7 @@ function ProfileOps.applyTrade(profile: Profile, tradeId: string, incoming: { an
 				-- und "Höchstes Dino-Level" (LeaderboardService/Scores.ownedBest): sonst reicht eine Gruppe einen
 				-- Secret-Dino herum und füllt die Wochen-Liste (Gleichstand = alle Wochen-Champion).
 				traded = true,
+				paid = if source.paid == true then true else nil,
 			}
 			insertDino(profile, dino)
 		end

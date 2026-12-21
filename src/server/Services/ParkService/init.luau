@@ -29,6 +29,7 @@
 	  ParkService.getPlacedCount(player): number
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -36,6 +37,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Data = require(ServerScriptService.Server.Data)
 local Net = require(ReplicatedStorage.Shared.Net)
 local ParkConfig = require(ReplicatedStorage.Shared.Config.Park)
+local LeaderboardsConfig = require(ReplicatedStorage.Shared.Config.Leaderboards) -- Park-Wert = Bestenliste "Bester Park"
 local PlotBuilder = require(script.PlotBuilder) -- baut auch das Gelände (script.Land)
 local Teleport = require(script.Teleport)
 local Tycoon = require(script.Tycoon) -- Park zum Ausbauen (14.12.2026): Kauf-Felder, Stufen, Kapazität
@@ -105,20 +107,21 @@ local function notify(player: Player, action: string, ok: boolean, message: stri
 end
 
 local ERROR_TEXT: { [string]: string } = {
-	notLoaded = "Dein Spielstand ist noch nicht geladen.",
-	notOwned = "Diesen Dino besitzt du nicht.",
-	inTrade = "Dieser Dino steckt gerade in einem Handel.",
-	limitReached = "Dein Park ist voll.",
-	invalidArgument = "Ungültige Anfrage.",
-	noPlot = "Du hast gerade keinen Park.",
-	slotTaken = "Dieser Platz ist schon belegt.",
-	empty = "Auf diesem Platz steht kein Dino.",
-	tooMany = "So viele Dinos passen nicht in deinen Park.",
-	duplicate = "Ein Dino kann nur einmal ausgestellt werden.",
+	notLoaded = "Your save is not loaded yet.",
+	notOwned = "You don't own this dino.",
+	inTrade = "This dino is in a trade right now.",
+	vaultLocked = "This dino is in the vault.",
+	limitReached = "Your park is full.",
+	invalidArgument = "Invalid request.",
+	noPlot = "You don't have a park right now.",
+	slotTaken = "This spot is already taken.",
+	empty = "There is no dino on this spot.",
+	tooMany = "That many dinos don't fit in your park.",
+	duplicate = "A dino can only be displayed once.",
 }
 
 local function errorText(code: string?): string
-	return ERROR_TEXT[code or ""] or "Das hat nicht geklappt."
+	return ERROR_TEXT[code or ""] or "That didn't work."
 end
 
 local function displayNameOf(player: Player): string
@@ -151,10 +154,10 @@ end
 --- Text, warum der Spieler gerade nicht reisen darf, oder nil.
 local function busyReason(player: Player): string?
 	if askService("BattleService", "isInBattle", player) then
-		return "Im Kampf kannst du den Park nicht wechseln."
+		return "You can't switch parks during a battle."
 	end
 	if askService("TradeService", "isTrading", player) then
-		return "Während eines Handels kannst du den Park nicht wechseln."
+		return "You can't switch parks during a trade."
 	end
 	return nil
 end
@@ -209,7 +212,7 @@ local function buildSnapshot(player: Player): Snapshot?
 		}
 		snap.uids[slotKey] = placement.uid
 		snap.count += 1
-		snap.score += ParkConfig.getRarityScore(dino.dinoId)
+		snap.score += LeaderboardsConfig.parkDinoValue(ParkConfig.getRarityScore(dino.dinoId), dino.variant, dino.level)
 	end
 	return snap
 end
@@ -360,7 +363,7 @@ local function releasePlot(player: Player)
 		end
 	end
 	for _, visitor in visitors do
-		task.spawn(returnToLobby, visitor, true, "Der Besitzer hat den Park verlassen.")
+		task.spawn(returnToLobby, visitor, true, "The owner left the park.")
 	end
 	if plot.model then
 		plot.model:Destroy()
@@ -393,7 +396,7 @@ returnToLobby = function(player: Player, force: boolean, message: string?)
 		return
 	end
 	if location[player] == nil then
-		notify(player, "Return", false, "Du bist schon in der Lobby.")
+		notify(player, "Return", false, "You are already in the lobby.")
 		return
 	end
 	if not force then
@@ -404,14 +407,15 @@ returnToLobby = function(player: Player, force: boolean, message: string?)
 		end
 	end
 	-- Eier statt Packs 09.12.2026: Rückweg ins eigene Zeitalter (MapService), sonst LobbySpawn
+	Teleport.prepareReturn(player) -- 15.12.2026: zurück ins höchste offene Zeitalter
 	local target = Teleport.getLobbyCFrame(returnPosition[player], player)
 	local ok, superseded = travel(player, target, nil)
 	if ok then
 		returnPosition[player] = nil
 		R.Location:FireClient(player, "Lobby")
-		notify(player, "Return", true, message or "Du bist zurück in der Lobby.")
+		notify(player, "Return", true, message or "You are back in the lobby.")
 	elseif not superseded then
-		notify(player, "Return", false, "Die Reise ist gerade nicht möglich.")
+		notify(player, "Return", false, "Traveling is not possible right now.")
 	end
 end
 
@@ -427,7 +431,7 @@ local function visit(player: Player, targetUserId: any)
 	local target = Players:GetPlayerByUserId(targetUserId)
 	local plot: Plot? = if target then plotOf[target] else nil
 	if not plot or not plot.opened then
-		notify(player, "Visit", false, "Dieser Park ist gerade nicht geöffnet.")
+		notify(player, "Visit", false, "This park is not open right now.")
 		return
 	end
 	local reason = busyReason(player)
@@ -436,7 +440,7 @@ local function visit(player: Player, targetUserId: any)
 		return
 	end
 	if not Teleport.canTravel(player) then
-		notify(player, "Visit", false, "Du kannst gerade nicht reisen.")
+		notify(player, "Visit", false, "You can't travel right now.")
 		return
 	end
 	-- Position vor dem ersten Besuch merken (Rückweg, falls die Lobby keinen Spawn mit Tag hat)
@@ -451,13 +455,13 @@ local function visit(player: Player, targetUserId: any)
 	local ok, superseded = travel(player, entry, newLocation)
 	if not ok then
 		if not superseded then
-			notify(player, "Visit", false, "Die Reise ist gerade nicht möglich.")
+			notify(player, "Visit", false, "Traveling is not possible right now.")
 		end
 		return
 	end
 	-- Der Besitzer ist während der Reise gegangen: gleich zurück
 	if plots[plot.index] ~= plot then
-		returnToLobby(player, true, "Der Besitzer hat den Park verlassen.")
+		returnToLobby(player, true, "The owner left the park.")
 		return
 	end
 	R.Location:FireClient(player, "Park", plot.userId, plot.name, plot.index)
@@ -506,7 +510,7 @@ local function handlePlace(player: Player, uid: any, slotKey: any)
 	end
 	local current = profile.park.placements[key]
 	if current and current.uid == uid then
-		notify(player, "Place", true, "Dieser Dino steht schon dort.", key)
+		notify(player, "Place", true, "This dino is already there.", key)
 		return
 	end
 	if current and not ParkConfig.allowReplace then
@@ -523,7 +527,7 @@ local function handlePlace(player: Player, uid: any, slotKey: any)
 		player,
 		"Place",
 		true,
-		`{ParkConfig.getDisplayName(dino.dinoId)} steht jetzt im Park.`,
+		`{ParkConfig.getDisplayName(dino.dinoId)} is now in the park.`,
 		key
 	)
 end
@@ -549,7 +553,7 @@ local function handleRemove(player: Player, slotKey: any)
 		return
 	end
 	scheduleSync(player)
-	notify(player, "Remove", true, "Der Dino ist wieder im Inventar.", key)
+	notify(player, "Remove", true, "The dino is back in your inventory.", key)
 end
 
 --[[
@@ -640,9 +644,9 @@ local function handleSetDisplay(player: Player, list: any)
 	end
 	scheduleSync(player)
 	local text = if #list == 0
-		then "Dein Park ist jetzt leer."
-		elseif #list == 1 then "1 Dino läuft jetzt in deinem Park."
-		else `{#list} Dinos laufen jetzt in deinem Park.`
+		then "Your park is now empty."
+		elseif #list == 1 then "1 dino now walks around in your park."
+		else `{#list} dinos now walk around in your park.`
 	notify(player, "SetDisplay", true, text)
 end
 
@@ -675,8 +679,84 @@ local function buildState(player: Player): any
 	}
 end
 
+---------------------------------------------------------------------------
+-- Daumen hoch (16.12.2026): nur Besucher, pro Besucher und Park einmal am Tag
+-- Spielstand: extra.ParkLikes = { total = n, given = { ["<userId>"] = Tagesnummer } }
+---------------------------------------------------------------------------
+
+local function today(): number
+	return math.floor(os.time() / 86400)
+end
+
+local function likesOf(profile: any): number
+	local extra = if type(profile) == "table" then profile.extra else nil
+	local likes = if type(extra) == "table" then extra.ParkLikes else nil
+	return if type(likes) == "table" then tonumber(likes.total) or 0 else 0
+end
+
+local function likedToday(profile: any, ownerUserId: number): boolean
+	local extra = if type(profile) == "table" then profile.extra else nil
+	local likes = if type(extra) == "table" then extra.ParkLikes else nil
+	local given = if type(likes) == "table" then likes.given else nil
+	return type(given) == "table" and given[tostring(ownerUserId)] == today()
+end
+
+--- Legt extra.ParkLikes an (nur innerhalb von Data.update).
+local function likesRecord(profile: any): any
+	local likes = profile.extra.ParkLikes
+	if type(likes) ~= "table" then
+		likes = { total = 0, given = {} }
+		profile.extra.ParkLikes = likes
+	end
+	if type(likes.given) ~= "table" then
+		likes.given = {}
+	end
+	return likes
+end
+
+local function handleLike(player: Player, targetUserId: any)
+	local here = location[player]
+	if type(targetUserId) ~= "number" or not here or here.ownerUserId ~= targetUserId or targetUserId == player.UserId then
+		notify(player, "Like", false, "Visit another player's park first.")
+		return
+	end
+	local target = Players:GetPlayerByUserId(targetUserId)
+	local mine = Data.getProfile(player)
+	if not target or not mine or not Data.getProfile(target) then
+		notify(player, "Like", false, "This park is not open right now.")
+		return
+	end
+	if likedToday(mine, targetUserId) then
+		notify(player, "Like", false, "You already gave this park a thumbs up today.")
+		return
+	end
+	local ok = Data.update(player, function(profile: any)
+		local likes = likesRecord(profile)
+		local day = today()
+		for key, givenDay in likes.given do
+			if givenDay ~= day then
+				likes.given[key] = nil
+			end
+		end
+		likes.given[tostring(targetUserId)] = day
+	end)
+	if not ok then
+		notify(player, "Like", false, errorText("notLoaded"))
+		return
+	end
+	local total = 0
+	Data.update(target, function(profile: any)
+		local likes = likesRecord(profile)
+		likes.total = (tonumber(likes.total) or 0) + 1
+		total = likes.total
+	end)
+	notify(player, "Like", true, "Thumbs up given!")
+	R.Liked:FireClient(target, displayNameOf(player), total)
+end
+
 local function buildParkList(viewer: Player): { any }
 	local list: { any } = {}
+	local viewerProfile = Data.getProfile(viewer)
 	for _, plot in plots do
 		if plot.opened then
 			local profile = Data.getProfile(plot.player)
@@ -687,6 +767,8 @@ local function buildParkList(viewer: Player): { any }
 				parkScore = plot.score,
 				dinoCount = plot.count,
 				rarityScore = if profile then (profile.stats.rarityScore or 0) else 0,
+				likes = likesOf(profile),
+				likedToday = likedToday(viewerProfile, plot.userId),
 				isSelf = plot.player == viewer,
 			})
 		end
@@ -761,6 +843,8 @@ function ParkService:Init()
 	R.SetDisplay = Net.event("Park", "SetDisplay")
 	R.Visit = Net.event("Park", "Visit")
 	R.Return = Net.event("Park", "Return")
+	R.Like = Net.event("Park", "Like")
+	R.Liked = Net.event("Park", "Liked")
 	R.GetState = Net.func("Park", "GetState")
 	R.GetParkList = Net.func("Park", "GetParkList")
 end
@@ -798,10 +882,46 @@ function ParkService:Start()
 			visit(player, targetUserId)
 		end
 	end)
+	R.Like.OnServerEvent:Connect(function(player: Player, targetUserId: any)
+		if Net.rateLimit(player, "ParkLike", limits.visit) then
+			handleLike(player, targetUserId)
+		end
+	end)
 	R.Return.OnServerEvent:Connect(function(player: Player)
 		if Net.rateLimit(player, "ParkTravel", limits.visit) then
 			returnToLobby(player, false, nil)
 		end
+	end)
+
+	-- 14.12.2026 (Wunsch des Nutzers): Durchspringen des Park-Portals in der Lobby reist auf den Ankunftskreis des
+	-- eigenen Parks. Teil "ParkTravelTrigger" (MapService LobbyDetail/Portals.parkPortal, Tag ParkTravelTrigger).
+	-- Nur aus der Lobby (location nil); Sperrzeit gegen mehrfaches Auslösen durch mehrere Körperteile.
+	local TRIGGER_COOLDOWN = 3
+	local triggerUntil: { [Player]: number } = {}
+	local function hookTrigger(trigger: Instance)
+		if not trigger:IsA("BasePart") then
+			return
+		end
+		trigger.Touched:Connect(function(hit: BasePart)
+			local character = hit:FindFirstAncestorOfClass("Model")
+			local player = if character then Players:GetPlayerFromCharacter(character) else nil
+			if player == nil or location[player] ~= nil then
+				return
+			end
+			local now = os.clock()
+			if (triggerUntil[player] or 0) > now then
+				return
+			end
+			triggerUntil[player] = now + TRIGGER_COOLDOWN
+			task.spawn(visit, player, player.UserId)
+		end)
+	end
+	for _, trigger in CollectionService:GetTagged("ParkTravelTrigger") do
+		hookTrigger(trigger)
+	end
+	CollectionService:GetInstanceAddedSignal("ParkTravelTrigger"):Connect(hookTrigger)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		triggerUntil[player] = nil
 	end)
 	R.GetState.OnServerInvoke = function(player: Player): any
 		if not Net.rateLimit(player, "ParkState", limits.state) then
@@ -828,6 +948,21 @@ function ParkService:Start()
 	for _, player in Players:GetPlayers() do
 		task.spawn(onPlayerAdded, player)
 	end
+end
+
+--- 19.12.2026: so viele Dinos passen gerade in den Park (Rebirth-Warnung).
+function ParkService.getCapacity(player: Player): number
+	return Tycoon.capacity(player)
+end
+
+--- 20.12.2026: "+5 Park-Plätze" gekauft (MonetizationService).
+function ParkService.capacityChanged(player: Player)
+	Tycoon.capacityChanged(player)
+end
+
+--- 15.12.2026: Rebirth setzt den Park-Ausbau zurück.
+function ParkService.resetTycoon(player: Player)
+	Tycoon.reset(player)
 end
 
 return ParkService

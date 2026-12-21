@@ -12,7 +12,7 @@
 	13.12.2026 (Wunsch des Nutzers): feste Wege aus Config `arrow.routes` statt PathfindingService (die Treppe zur
 	Ei-Tribüne hoch, dann rüber; gerade zum Kampf-Terminal), ohne Weg eine gerade Linie. Neu berechnet alle
 	recomputeSeconds oder nach recomputeDistance Studs. Pfeil-Spitzen im Abstand `spacing` auf dem Boden (Raycast),
-	mit Lauflicht. Unter `hidePathDistance` nur noch der schwebende Pfeil. Farbe Türkis (auf Sand gut sichtbar).
+	mit ruhigem Farbverlauf. Unter `hidePathDistance` nur noch der schwebende Pfeil. Farbe Türkis (auf Sand gut sichtbar).
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -27,6 +27,7 @@ local ParkConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild
 local PARK_MIN_X: number = ParkConfig.world.origin.X - ParkConfig.world.pitch.X / 2
 
 local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
 local A = Config.arrow or {}
 
 local COLOR: Color3 = A.color or Color3.fromRGB(255, 197, 49)
@@ -45,7 +46,7 @@ local BEACON_BOB_SPEED: number = A.beaconBobSpeed or 2.4
 --- Pfeil-Spitzen erst ab so vielen Studs vor der Figur (nicht unter den Füssen).
 local START_OFFSET = 3
 --- Spitzen so hoch über dem Weg (gegen Z-Fighting mit dem Boden).
-local LIFT = 0.18
+local LIFT = 0.095
 
 local Arrow = {}
 
@@ -54,18 +55,18 @@ local label: string? = nil
 local visible = true
 
 local folder: Folder? = nil
-type Chevron = { left: BasePart, right: BasePart }
+type Chevron = { model: Model, left: BasePart, right: BasePart, stem: BasePart }
 local chevrons: { Chevron } = {}
 local beacon: Model? = nil
 local beaconLabel: TextLabel? = nil
 local beaconBase: Vector3? = nil
 
 local points: { Vector3 } = {}
-local computing = false
 local computedAt = -math.huge
 local computedFrom: Vector3? = nil
 local computedFor: string? = nil
 local heartbeat: RBXScriptConnection? = nil
+local render: RBXScriptConnection? = nil
 
 ---------------------------------------------------------------------------
 -- Ziel finden
@@ -78,35 +79,71 @@ local function getRoot(): BasePart?
 end
 
 local eggCache: { [string]: { BasePart } } = {}
+local eggScannedAt = -math.huge
 
 local function eggMarkers(eggId: string): { BasePart }
 	local list = eggCache[eggId]
 	if list ~= nil and #list > 0 and list[1].Parent ~= nil then
 		return list
 	end
-	local found: { BasePart } = {}
+	-- 19.12.2026: step() läuft jedes Bild. Die Karte (rund 48'000 Teile) höchstens alle 2 s durchsuchen, dann gleich
+	-- für alle Eier.
+	if os.clock() - eggScannedAt < 2 then
+		return {}
+	end
+	eggScannedAt = os.clock()
+	table.clear(eggCache)
 	local map = Workspace:FindFirstChild("MapNeu") or Workspace
 	for _, inst in map:GetDescendants() do
-		if inst.Name == "EggPrompt" and inst:IsA("BasePart") and inst:GetAttribute("EggId") == eggId then
-			table.insert(found, inst)
+		if inst.Name == "EggPrompt" and inst:IsA("BasePart") then
+			local id = inst:GetAttribute("EggId")
+			if type(id) == "string" then
+				local markers = eggCache[id]
+				if markers == nil then
+					markers = {}
+					eggCache[id] = markers
+				end
+				table.insert(markers, inst)
+			end
 		end
 	end
-	eggCache[eggId] = found
-	return found
+	return eggCache[eggId] or {}
 end
 
+local zoneCache: { [string]: { at: number, list: { BasePart } } } = {}
+
 local function zoneAnchors(name: string): { BasePart }
+	-- 19.12.2026: Ergebnis eine Sekunde behalten statt jedes Bild alle Zonen zu durchsuchen
+	local cached = zoneCache[name]
+	if cached and os.clock() - cached.at < 1 then
+		local valid = #cached.list > 0
+		for _, part in cached.list do
+			if part.Parent == nil then
+				valid = false
+				break
+			end
+		end
+		if valid then
+			return cached.list
+		end
+	end
 	local found: { BasePart } = {}
 	for _, inst in CollectionService:GetTagged("LobbyZone") do
 		if inst:IsA("Model") and inst:GetAttribute("Zone") == name then
+			-- 14.12.2026 (Wunsch des Nutzers): Zeitalter-Portal -> in die Kugel führen (TravelTrigger), nicht
+			-- zum Anker vor dem Sockel. Man reist durch Hineinlaufen.
+			local trigger = inst:FindFirstChild("TravelTrigger", true)
 			local anchor = inst:FindFirstChild("PromptAnchor")
-			if anchor and anchor:IsA("BasePart") then
+			if trigger and trigger:IsA("BasePart") then
+				table.insert(found, trigger)
+			elseif anchor and anchor:IsA("BasePart") then
 				table.insert(found, anchor)
 			elseif inst.PrimaryPart then
 				table.insert(found, inst.PrimaryPart)
 			end
 		end
 	end
+	zoneCache[name] = { at = os.clock(), list = found }
 	return found
 end
 
@@ -138,24 +175,66 @@ local function targetPart(root: BasePart): BasePart?
 	return best
 end
 
+--- Zielpunkt eines Ziel-Teils: bei der Portal-Kugel (TravelTrigger) deren Unterseite, dort läuft man hinein.
+local function goalOf(part: BasePart): Vector3
+	if part.Name == "TravelTrigger" then
+		return part.Position - Vector3.new(0, part.Size.Y / 2, 0)
+	end
+	return part.Position
+end
+
 ---------------------------------------------------------------------------
 -- Teile (lokal, ohne Kollision)
 ---------------------------------------------------------------------------
 
-local function neonPart(name: string, size: Vector3, parent: Instance): Part
-	local part = Instance.new("Part")
+-- The same layered silhouette works upright over the target and flat on the ground.
+-- Local origin is the tip. +Y runs up the shaft and -Z faces the viewer.
+local INK = Color3.fromHex("07132D")
+local BLUE = Color3.fromHex("0866CF")
+-- Keep the inlays legible in the meteor lighting without washing out the
+-- contrast between facets. The pulse interpolates inside this same range.
+local function accent(color: Color3): Color3
+	return Color3.new(color.R * 0.64, color.G * 0.64, color.B * 0.64)
+end
+local CYAN = accent(COLOR)
+local ICE = accent(Color3.fromHex("C9FCFF"))
+local LIGHT = CYAN:Lerp(ICE, 0.34)
+local TRAIL_HEIGHT = math.min(CHEVRON_LENGTH * 0.87, SPACING * 0.6)
+local TRAIL_HEAD = TRAIL_HEIGHT * 0.67
+local TRAIL_HALF = TRAIL_HEIGHT * 0.59
+local TRAIL_STEM = math.min(CHEVRON_WIDTH * 1.85, TRAIL_HALF)
+
+local function piece(parent: Model, name: string, size: Vector3, cf: CFrame, color: Color3, wedge: boolean?): BasePart
+	local part: BasePart = if wedge then Instance.new("WedgePart") else Instance.new("Part")
 	part.Name = name
 	part.Anchored = true
 	part.CanCollide = false
 	part.CanQuery = false
 	part.CanTouch = false
 	part.CastShadow = false
-	part.Material = Enum.Material.Neon
-	part.Color = COLOR
+	local lit = name:sub(1, 4) == "Face" or name:sub(-5) == "Gloss" or name == "Amber" or name == "Gold"
+	part.Material = if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Color = color
 	part.Size = size
-	part.Transparency = 1
+	part.CFrame = cf
 	part.Parent = parent
 	return part
+end
+
+-- Two right triangles meet exactly along the ridge, without crossing at the tip.
+local function layer(model: Model, name: string, z: number, depth: number, tip: number, shoulder: number,
+	top: number, half: number, width: number, left: Color3, right: Color3): (BasePart, BasePart, BasePart)
+	local function wing(side: number, color: Color3): BasePart
+		local center = Vector3.new(side * half / 2, (tip + shoulder) / 2, z)
+		local cf = CFrame.fromMatrix(center, -Vector3.zAxis * side, -Vector3.yAxis, -Vector3.xAxis * side)
+		return piece(model, name .. (if side < 0 then "Left" else "Right"),
+			Vector3.new(depth, shoulder - tip, half), cf, color, true)
+	end
+	local stem = piece(model, name .. "Stem", Vector3.new(width, top - shoulder, depth),
+		CFrame.new(0, (top + shoulder) / 2, z), left)
+	return stem, wing(-1, left), wing(1, right)
 end
 
 local function ensureFolder(): Folder
@@ -179,20 +258,23 @@ local function chevronAt(index: number): Chevron
 		return existing
 	end
 	local parent = ensureFolder()
-	local size = Vector3.new(CHEVRON_WIDTH, 0.12, CHEVRON_LENGTH)
-	local created: Chevron = {
-		left = neonPart(`Chevron{index}L`, size, parent),
-		right = neonPart(`Chevron{index}R`, size, parent),
-	}
+	local model = Instance.new("Model")
+	model.Name = `Step{index}`
+	layer(model, "Edge", 0, 0.075, 0, TRAIL_HEAD, TRAIL_HEIGHT, TRAIL_HALF, TRAIL_STEM, INK, INK)
+	local stem, left, right = layer(model, "Face", -0.06, 0.055, 0.24, TRAIL_HEAD - 0.14,
+		TRAIL_HEIGHT - 0.14, TRAIL_HALF - 0.33, TRAIL_STEM - 0.28, LIGHT, CYAN)
+	stem.Color = CYAN
+	model.WorldPivot = CFrame.identity
+	local created: Chevron = { model = model, left = left, right = right, stem = stem }
 	chevrons[index] = created
+	model.Parent = parent
 	return created
 end
 
 local function hideChevrons(from: number)
 	for index = from, #chevrons do
-		local c = chevrons[index]
-		c.left.Transparency = 1
-		c.right.Transparency = 1
+		local model = chevrons[index].model
+		if model.Parent then model.Parent = nil end
 	end
 end
 
@@ -204,19 +286,23 @@ local function ensureBeacon(): Model
 	local parent = ensureFolder()
 	local model = Instance.new("Model")
 	model.Name = "Beacon"
-	-- Pfeil nach unten: Schaft und zwei schräge Schenkel (Spitze unten)
-	local shaft = neonPart("Shaft", Vector3.new(0.7, 3, 0.7), model)
-	shaft.Transparency = 0
-	local legL = neonPart("HeadL", Vector3.new(0.7, 2.4, 0.7), model)
-	legL.Transparency = 0
-	local legR = neonPart("HeadR", Vector3.new(0.7, 2.4, 0.7), model)
-	legR.Transparency = 0
-	model.PrimaryPart = shaft
+	local shaft = layer(model, "Edge", 0, 0.68, 0, 2.12, 4.22, 1.97, 1.82, INK, INK)
+	layer(model, "Bevel", -0.38, 0.12, 0.26, 1.96, 4.05, 1.59, 1.48, BLUE, BLUE)
+	layer(model, "Face", -0.48, 0.10, 0.54, 1.95, 4.02, 1.43, 1.42, LIGHT, CYAN)
+	-- Edge catches and a recessed gold diamond on the stem.
+	piece(model, "TopGloss", Vector3.new(1.34, 0.14, 0.045), CFrame.new(0, 3.94, -0.54), ICE)
+	piece(model, "EdgeGloss", Vector3.new(0.12, 0.87, 0.045), CFrame.new(0.63, 3.43, -0.54), ICE)
+	local diamond = CFrame.new(0, 2.75, -0.575) * CFrame.Angles(0, 0, math.pi / 4)
+	piece(model, "Socket", Vector3.new(0.85, 0.85, 0.10), diamond, INK)
+	piece(model, "Amber", Vector3.new(0.63, 0.63, 0.08),
+		diamond * CFrame.new(0, 0, -0.08), accent(Color3.fromHex("FFA223")))
+	piece(model, "Gold", Vector3.new(0.51, 0.51, 0.045),
+		diamond * CFrame.new(0.045, 0.045, -0.13), accent(Color3.fromHex("FFE560")))
 
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "Label"
-	gui.Size = UDim2.fromOffset(260, 56)
-	gui.StudsOffset = Vector3.new(0, 3.6, 0)
+	gui.Size = UDim2.fromOffset(150, 24)
+	gui.StudsOffset = Vector3.new(0, 2.35, 0)
 	gui.AlwaysOnTop = true
 	gui.LightInfluence = 0
 	gui.MaxDistance = 400
@@ -227,34 +313,61 @@ local function ensureBeacon(): Model
 	text.Font = Enum.Font.FredokaOne
 	text.TextScaled = true
 	text.TextColor3 = Color3.new(1, 1, 1)
-	text.TextStrokeColor3 = Color3.fromRGB(10, 60, 110)
-	text.TextStrokeTransparency = 0
-	text.Text = ""
+	text.Text = label or ""
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = INK
+	stroke.Thickness = 2.5
+	stroke.Parent = text
 	text.Parent = gui
 	gui.Parent = shaft
-
+	model.WorldPivot = CFrame.identity
 	model.Parent = parent
 	beacon = model
 	beaconLabel = text
 	return model
 end
 
+--- 19.12.2026 (Wunsch des Nutzers): steht am Portal die Zeitmaschine (Attribut TimeMachine = "open")? Dann die Seite
+--- der Figur: -1 vorn (Spawn), 1 hinten. Sie hat nur vorn und hinten einen Eingang. Sonst nil.
+local function machineSide(part: BasePart): number?
+	if part.Name ~= "TravelTrigger" or localPlayer:GetAttribute("TimeMachine") ~= "open" then
+		return nil
+	end
+	local root = getRoot()
+	return if root and root.Position.Z > part.Position.Z then 1 else -1
+end
+
+-- Egg prompts are several studs in front of their displays. Keep routing to the
+-- walkable marker, but point at the real egg on that stand, including lobby copies.
+local function beaconTip(part: BasePart, goal: Vector3): Vector3
+	local stand = part.Parent
+	if part.Name == "EggPrompt" and stand then
+		local collider = stand:FindFirstChild("EggCollider")
+		if collider and collider:IsA("BasePart") then
+			-- EggCollider is a cylinder rotated upright, its length is local X.
+			return collider.Position + Vector3.yAxis * (collider.Size.X / 2 + 0.35)
+		end
+	end
+	-- 19.12.2026 Zeitmaschine: im Tunnel wäre der Pfeil verdeckt, darum vor die Öffnung auf der Seite der Figur
+	local side = machineSide(part)
+	if side then
+		return part.Position + Vector3.new(0, 1.5, side * 15)
+	end
+	return goal + Vector3.yAxis * (BEACON_HEIGHT - 3.2)
+end
+
 local function placeBeacon(base: Vector3, t: number)
+	local camera = Workspace.CurrentCamera
+	if not camera then return end
 	local model = ensureBeacon()
-	local bob = math.sin(t * BEACON_BOB_SPEED * math.pi) * BEACON_BOB
-	local top = base + Vector3.new(0, BEACON_HEIGHT + bob, 0)
-	local spin = CFrame.Angles(0, t * 1.5, 0)
-	local shaft = model:FindFirstChild("Shaft") :: BasePart
-	local legL = model:FindFirstChild("HeadL") :: BasePart
-	local legR = model:FindFirstChild("HeadR") :: BasePart
-	-- Spitze bei top - 3.2, Schenkel 40° schräg nach oben, Schaft darüber
-	local tip = CFrame.new(top - Vector3.new(0, 3.2, 0)) * spin
-	shaft.CFrame = tip * CFrame.new(0, 2.6, 0)
-	legL.CFrame = tip * CFrame.Angles(0, 0, math.rad(40)) * CFrame.new(0, 1.1, 0)
-	legR.CFrame = tip * CFrame.Angles(0, 0, math.rad(-40)) * CFrame.new(0, 1.1, 0)
-	local labelText = beaconLabel
-	if labelText then
-		labelText.Text = label or ""
+	local bob = math.sin(t * BEACON_BOB_SPEED) * math.min(0.32, BEACON_BOB)
+	local tip = base + Vector3.yAxis * bob
+	-- Follow the final camera orientation. A slight yaw reveals the bevel even
+	-- when the player looks at the marker straight on.
+	model:PivotTo(CFrame.new(tip) * camera.CFrame.Rotation * CFrame.Angles(0, math.pi + 0.14, 0))
+	local text = beaconLabel
+	if text and text.Text ~= (label or "") then
+		text.Text = label or ""
 	end
 end
 
@@ -331,6 +444,18 @@ local function buildRoute(feet: Vector3, goal: Vector3): { Vector3 }
 	local goalFloor = groundAt(goal, 1) or (goal - Vector3.new(0, 3, 0))
 	local route = if target then ROUTES[target :: string] else nil
 	if route == nil or #route == 0 then
+		-- Zeitmaschine: von der Seite her erst vor den Eingang, dann gerade hinein
+		local part = targetPart(getRoot() :: BasePart)
+		local side = if part then machineSide(part) else nil
+		if side then
+			local away = feet - goal
+			if math.abs(away.X) > math.max(5, math.abs(away.Z) * 0.22) then
+				local gate = groundAt(Vector3.new(goal.X, feet.Y, goal.Z + side * 27), 6)
+				if gate then
+					return { feet, gate, goalFloor }
+				end
+			end
+		end
 		return { feet, goalFloor }
 	end
 	local shift = Vector3.new(0, 0, math.floor(goal.Z / LOBBY_STRIDE + 0.5) * LOBBY_STRIDE)
@@ -370,7 +495,31 @@ local function buildRoute(feet: Vector3, goal: Vector3): { Vector3 }
 end
 
 --- Gelegte Spitzen (von der Figur zum Ziel) und wo die Figur beim Legen stand.
-local placed: { CFrame } = {}
+type Placement = { frame: CFrame, scale: number, slot: number }
+local placed: { Placement } = {}
+local lastWave = -math.huge
+
+-- Follow the ground plane, including pitched ramps. Snap to each stair tread's
+-- centerline and shorten the arrow there so neither end clips through a riser.
+local function onGround(p: Vector3, flat: Vector3, slot: number): Placement?
+	local hit = Workspace:Raycast(p + Vector3.yAxis * 5, -Vector3.yAxis * 13, rayParams)
+	if not hit or math.abs(hit.Position.Y - p.Y) >= 6 or hit.Normal.Y < 0.55 then
+		return nil
+	end
+	local scale = 1
+	local up = hit.Normal
+	local pos = hit.Position
+	local part = hit.Instance
+	if part.Name:match("^StairTread") then
+		local localPos = part.CFrame:PointToObjectSpace(pos)
+		pos -= part.CFrame.ZVector * localPos.Z
+		scale = math.clamp((part.Size.Z - 0.54) / TRAIL_HEIGHT, 0.42, 1)
+	end
+	local right = flat:Cross(up).Unit
+	local back = right:Cross(up)
+	local frame = CFrame.fromMatrix(pos + up * LIFT, right, back, -up)
+	return { frame = frame * CFrame.new(0, -TRAIL_HEIGHT * scale / 2, 0), scale = scale, slot = slot }
+end
 local placedFrom: Vector3? = nil
 
 --- Spitzen alle SPACING Studs, gemessen vom Ziel aus (stehen still), ab START_OFFSET vor der Figur.
@@ -399,31 +548,40 @@ local function layoutPath(feet: Vector3)
 		local span = lengths[segment] - lengths[segment - 1]
 		local alpha = if span > 0.01 then (at - lengths[segment - 1]) / span else 0
 		local p = a:Lerp(b, math.clamp(alpha, 0, 1))
-		local hit = groundAt(p, 5)
-		local y = if hit and math.abs(hit.Y - p.Y) < 6 then hit.Y else p.Y
-		local position = Vector3.new(p.X, y + LIFT, p.Z)
 		local flat = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
-		if flat.Magnitude < 0.01 then
-			flat = Vector3.new(0, 0, -1)
+		local mark = if flat.Magnitude > 0.01 then onGround(p, flat, k) else nil
+		if mark then
+			local prev = placed[#placed]
+			if not prev or (mark.frame.Position - prev.frame.Position).Magnitude > SPACING * 0.62 then
+				table.insert(placed, mark)
+			end
 		end
-		table.insert(placed, CFrame.lookAt(position, position + flat.Unit))
 		k -= 1
 	end
-end
-
---- Spitzen zeigen, mit Lauflicht Richtung Ziel.
-local function drawChevrons(t: number)
-	for index, frame in placed do
+	-- Move only when the path changes; the pulse never shifts the geometry.
+	for index, mark in placed do
 		local c = chevronAt(index)
-		-- Spitze vorne: Schenkel je 40° nach hinten geöffnet
-		c.left.CFrame = frame * CFrame.Angles(0, math.rad(40), 0) * CFrame.new(0, 0, CHEVRON_LENGTH / 2)
-		c.right.CFrame = frame * CFrame.Angles(0, math.rad(-40), 0) * CFrame.new(0, 0, CHEVRON_LENGTH / 2)
-		local wave = (math.sin((t * WAVE_SPEED - index * WAVE_STEP) * 2 * math.pi) + 1) / 2
-		local transparency = 0.35 - 0.35 * wave
-		c.left.Transparency = transparency
-		c.right.Transparency = transparency
+		if c.model:GetScale() ~= mark.scale then c.model:ScaleTo(mark.scale) end
+		c.model:PivotTo(mark.frame)
+		c.model.Parent = folder
 	end
 	hideChevrons(#placed + 1)
+	lastWave = -math.huge
+end
+
+-- The phase is measured from the goal so passing a marker never resets
+-- the downstream wave. No alpha blinking or animated height changes.
+local function drawChevrons(t: number)
+	if t - lastWave < 1 / 24 then return end
+	lastWave = t
+	for index, mark in placed do
+		local c = chevrons[index]
+		local phase = (t * WAVE_SPEED * 0.3 + mark.slot * WAVE_STEP * 0.65) * 2 * math.pi
+		local pulse = ((math.sin(phase) + 1) * 0.5) ^ 3
+		c.left.Color = LIGHT:Lerp(ICE, pulse * 0.48)
+		c.right.Color = CYAN:Lerp(ICE, pulse * 0.32)
+		c.stem.Color = CYAN:Lerp(ICE, pulse * 0.32)
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -431,6 +589,8 @@ end
 ---------------------------------------------------------------------------
 
 local function clearAll()
+	beaconBase = nil
+	placedFrom = nil
 	hideChevrons(1)
 	hideBeacon()
 end
@@ -458,13 +618,13 @@ local function step()
 		return
 	end
 	local t = os.clock()
-	local goal = part.Position
-	beaconBase = goal
-	placeBeacon(goal, t)
+	local goal = goalOf(part)
+	beaconBase = beaconTip(part, goal)
 
 	local offset = goal - root.Position
 	local flatDistance = Vector3.new(offset.X, 0, offset.Z).Magnitude
 	if flatDistance < HIDE_PATH_DISTANCE then
+		placedFrom = nil
 		hideChevrons(1)
 		return
 	end
@@ -494,11 +654,18 @@ local function ensureRunning()
 	if heartbeat ~= nil then
 		return
 	end
-	heartbeat = RunService.Heartbeat:Connect(function()
-		local ok, err = pcall(step)
-		if not ok then
-			warn(`[Tutorial] Pfeil: {tostring(err)}`)
+	render = RunService.PreRender:Connect(function()
+		local base = beaconBase
+		if base and not playerGui:GetAttribute("DinosaurrEggPreview") then
+			placeBeacon(base, os.clock())
+		elseif beacon then
+			hideBeacon()
 		end
+	end)
+	heartbeat = RunService.Heartbeat:Connect(function()
+		xpcall(step, function(err)
+			warn(`[Tutorial] Arrow: {tostring(err)}`)
+		end)
 	end)
 end
 
@@ -508,6 +675,8 @@ local function stopRunning()
 		connection:Disconnect()
 	end
 	heartbeat = nil
+	if render then render:Disconnect() end
+	render = nil
 	clearAll()
 	points = {}
 	computedFor = nil
@@ -523,6 +692,7 @@ function Arrow.setTarget(newTarget: string?, newLabel: string?)
 		return
 	end
 	if newTarget ~= target then
+		clearAll()
 		points = {}
 		computedFor = nil
 	end
@@ -551,7 +721,7 @@ function Arrow.distance(): number?
 	if root == nil or part == nil then
 		return nil
 	end
-	local offset = part.Position - root.Position
+	local offset = goalOf(part) - root.Position
 	return Vector3.new(offset.X, 0, offset.Z).Magnitude
 end
 

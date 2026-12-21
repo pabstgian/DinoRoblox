@@ -1,27 +1,7 @@
 --!nonstrict
---[[
-	Windows/Lexicon.luau – Lexikon (Index) im Stil «Sonniges Urzeittal» (Phase 2 UI, 09.12.2026, Agent REBIRTH).
-
-	Nach Referenz 07_Index (nur Aufbau übernommen):
-	  - Tafel mit blauer Kopfleiste (Theme.menuFamily.Index = "collect"), Buch-Icon schräg, rechts "47/174 gefunden"
-	    (progress.total.entriesFound / entries vom Server).
-	  - Rechts NEBEN der Tafel eine senkrechte Reiter-Spalte (Kit.tabs vertical): je Seltenheit ein Reiter in ihrer
-	    Farbe (nur Seltenheiten, die im Katalog vorkommen: Gewöhnlich, Selten, Episch, Legendär, Mythisch, Secret)
-	    und "Hybride". PC: Fortschritt "12/28" klein im Reiter.
-	  - Oben im Inhalt ein Balken in der Reiterfarbe ("Episch: 12/28 gefunden"), darunter das Raster (Kit.grid,
-	    Kit.card wiederverwendet). Gefunden: Bild + Name mit weissen Strahlen dahinter. Nicht gefunden: dunkle
-	    Silhouette mit "?", Name "???", Strahlen.
-	  - Klick auf eine Karte: Detail-Tafel (UIStyle/Screens/Rebirth/LexiconDetail.luau, Band "dialogs").
-	Hinweis zur Geheimhaltung: Die Reiter verraten die Seltenheit auch nicht gefundener Einträge (Wunsch des
-	Neubau-Prompts "Tabs je Seltenheit"). Name, Werte, Eltern und Fakt bleiben verborgen (docs/systeme/Lexicon.md).
-
-	Daten (nur lesen, der Server entscheidet): Lexicon.GetCatalog (einmal), Lexicon.GetCollection (Masken als buffer,
-	1 Byte je Eintrag), Lexicon.NewEntry (Bits setzen). Seltenheit und Namen aus den geteilten Modulen (Shared.Data,
-	Config.Dinos/Hybrids). Ruheständler (entry.retired) nur, wenn gefunden.
-	Öffnen: ctx.open("Lexicon", { category = "Epic" | "Hybrids" | ... }) (category = Reiter-ID; Zeitalter-IDs von
-	früher werden ignoriert). API: open, close, isOpen.
-	Bild ohne Studio: tools/uiview/neu/screens_rebirth.py (lexikon, lexikon_detail).
-]]
+-- Die Leiste filtert nach Seltenheit, der Atlas links nach Zeitalter.
+-- Die Sammelbelohnung zählt immer das ganze Seltenheits-Set, auch bei aktivem Zeitalter.
+-- Entdeckungen, Varianten und Freigaben kommen ausschliesslich vom Server.
 
 local UIStyle = script.Parent.Parent.Parent.Parent:WaitForChild("UIStyle")
 local Kit = require(UIStyle:WaitForChild("Kit") :: ModuleScript)
@@ -33,33 +13,51 @@ local IndexRewards = require(
 	game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("IndexRewards") :: ModuleScript
 )
 
--- Offene Werte (virtuelle Pixel, leicht änderbar). "Compact" = Handy quer (Kit.isCompact).
 local SETTINGS = {
-	--- Tafel ohne Reiter. Die Breite wird so begrenzt, dass Tafel + Reiter auf den Bildschirm passen.
-	size = Vector2.new(780, 500), -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
-	tabSize = Vector2.new(176, 46),
-	tabSizeCompact = Vector2.new(160, 32),
-	--- Karten im Raster: etwas grösser als im Inventar (wie die Referenz), Handy wie das Inventar (Theme).
-	cell = Vector2.new(144, 176),
-	--- Abstand Tafel -> Reiter und Abstand der Reiter unter der Kopfleiste.
-	tabGap = 6,
-	tabTop = 6,
-	--- Fortschritt im Reiter nur am PC (auf dem Handy zu eng, dort steht er im Balken oben).
-	tabProgressCompact = false,
-	progressHeightCompact = 22,
-	hybridTab = { id = "Hybrids", text = "Hybride" },
-	--- Wiederholung, falls der Server die Anfrage wegen Tempolimit mit nil beantwortet (Sekunden).
+	size = Vector2.new(780, 500),
+	hybridTab = { id = "Hybrids", text = "Hybrids" },
 	retrySeconds = { 2.5, 5, 10 },
-	loadingText = "Lade Lexikon ...",
-	failedText = "Das Lexikon konnte nicht geladen werden. Bitte öffne es später noch einmal.",
-	--- 13.12.2026 Index-Belohnung je Stufe: Knopf "Abholen" rechts neben dem Balken, darunter die Belohnung.
-	rewardRowHeight = 38,
-	rewardRowHeightCompact = 30,
-	rewardButtonWidth = 150,
-	rewardButtonWidthCompact = 118,
-	rewardLineHeight = 24,
-	rewardLineHeightCompact = 18,
+	loadingText = "Loading index …",
+	failedText = "The index could not be loaded. Please open it again later.",
 }
+
+local C = Theme.colors
+local ALL = "All"
+local ERAS = {
+	[ALL] = { "lexicon", "blue" },
+	Trias = { "eggBasic", "amber" },
+	Jura = { "park", "green" },
+	Kreide = { "meteor", "progress" },
+	Eiszeit = { "diamond", "blue" },
+	Hybrids = { "dna", "social" },
+}
+
+-- Die Höhe begrenzt die Schrift auch bei abweichendem UIScale.
+local function caption(parent, name, text, y, height, color)
+	return Kit.text({
+		Name = name,
+		text = text,
+		font = "title",
+		color = color or C.text,
+		TextScaled = true,
+		textStroke = math.clamp(height * 0.1, 1.3, 2.4),
+		Position = UDim2.fromOffset(4, y),
+		Size = UDim2.new(1, -8, 0, height),
+		ZIndex = 5,
+	}, parent)
+end
+
+local function inset(parent, name, x, y, w, h)
+	return Kit.new("Frame", {
+		Name = name,
+		Position = UDim2.fromOffset(x, y),
+		Size = UDim2.fromOffset(w, h),
+		BackgroundColor3 = C.white,
+		gradient = { top = C.field, bottom = Theme.shade(C.field, 0.66) },
+		corner = Theme.corner.card,
+		stroke = { color = C.outline, thickness = Theme.stroke.field },
+	}, parent)
+end
 
 --- Farbe des Hybrid-Reiters: aus der Neon-Variante (DNA-Grün), damit keine neue Farbe nötig ist.
 local HYBRID_COLORS = {
@@ -75,31 +73,25 @@ return function(ctx)
 	local HybridsConfig = ctx.Config.Hybrids
 
 	local handle = {}
-	local panel = nil
-	local tabs = nil
-	local grid = nil
-	local bar = nil
-	local statusLabel = nil
-	local detail = nil
-	local compact = false
-	local tabSize = SETTINGS.tabSize
-
+	local panel, grid, bar, detail, statusLabel
+	local layoutSize, compact
+	local tabs, atlas, rail, preview, rewardBox, rewardButton, rewardLine, rewardTitle
+	local detailButton
+	local selectedIndex: number? = nil
+	local era = ALL
+	local filter = ALL
 	local catalog = nil
 	local masks: { [number]: number } = {}
 	local progress = nil
 	local loading = false
 	local failed = false
-	local currentTab: string? = nil
+	local currentTab: string? = nil -- Belohnungsstufe zum aktuell gezeigten Dino
 	local wantedTab: string? = nil
-	local tabOrder: { any } = {} -- { id, text, color }
+	local tabOrder: { any } = {}
 	local tabIndices: { [string]: { number } } = {}
-	-- 13.12.2026 Index-Belohnung je Stufe
-	local rewardButton = nil
-	local rewardLine = nil
-	local rewardLineHeight = SETTINGS.rewardLineHeight
-	local tabBadges: { [string]: any } = {}
 	local claiming = false
 	local rewardConnected = false
+	local refresh, showDetail
 
 	---------------------------------------------------------------------------
 	-- Daten
@@ -137,7 +129,7 @@ return function(ctx)
 	end
 
 	-- STUDIO-TEST: `buffer` über RemoteFunction (laut Roblox unterstützt, hier nie in Studio gelaufen); Tabelle als Ersatz.
-	local function decodeMasks(raw, entryCount: number)
+	local function decodeMasks(raw: any, entryCount: number)
 		local result: { [number]: number } = {}
 		if typeof(raw) == "buffer" then
 			local length = buffer.len(raw)
@@ -207,43 +199,6 @@ return function(ctx)
 		end
 	end
 
-	---------------------------------------------------------------------------
-	-- Anzeigen
-	---------------------------------------------------------------------------
-	local function setBarColor(color: any)
-		local fill = bar.frame:FindFirstChild("Fill")
-		local gradient = fill and fill:FindFirstChildOfClass("UIGradient")
-		if gradient then
-			gradient.Color = Theme.sequence(Kit.tabColors(color))
-		end
-	end
-
-	local function buildItems(): { any }
-		local items = {}
-		for _, index in tabIndices[currentTab or ""] or {} do
-			if counts(index) then
-				local entry = catalog.entries[index]
-				local found = isFound(index)
-				table.insert(items, {
-					uid = entry.id,
-					dinoId = entry.id,
-					name = if found then dinoName(entry.id) else nil,
-					rarity = rarityOf(entry),
-					rays = true,
-					silhouette = not found,
-					index = index,
-					entry = entry,
-					found = found,
-				})
-			end
-		end
-		return items
-	end
-
-	---------------------------------------------------------------------------
-	-- 13.12.2026 Index-Belohnung je Stufe (alle Dinos einer Seltenheit gefunden -> Belohnung, einmal pro Stufe).
-	-- Der Server entscheidet (IndexRewardService); Stand und Abholen über Controllers/IndexRewardController.
-	---------------------------------------------------------------------------
 	local function rewardController()
 		local getController = ctx.getController
 		return if type(getController) == "function" then getController("IndexRewardController") else nil
@@ -261,79 +216,64 @@ return function(ctx)
 		end
 	end
 
-	--- Roter Punkt "!" am Reiter, solange die Belohnung abholbar ist.
-	local function setTabBadge(id: string, on: boolean)
-		local badge = tabBadges[id]
-		if badge == nil then
-			local button = if on and tabs then tabs.frame:FindFirstChild("Tab_" .. id) else nil
-			if button == nil then
-				return
-			end
-			badge = Kit.badge(button, 0)
-			tabBadges[id] = badge
-		end
-		badge.set(if on then 1 else 0)
-		local label = badge.frame:FindFirstChild("Count")
-		if on and label then
-			label.Text = "!"
-		end
-	end
-
 	local function refreshReward()
-		if rewardButton == nil then
+		if not rewardButton then
 			return
 		end
 		local tiers = rewardTiers()
-		for _, tab in tabOrder do
-			local t = tiers[tab.id]
-			setTabBadge(
-				tab.id,
-				type(t) == "table" and t.complete == true and t.claimed ~= true and IndexRewards.byId[tab.id] ~= nil
-			)
+		for id, button in tabs do
+			local t = tiers[id]
+			button.Ready.Visible = IndexRewards.enabled == true and IndexRewards.byId[id] ~= nil
+				and type(t) == "table" and t.complete == true and t.claimed ~= true
 		end
 		local def = IndexRewards.byId[currentTab or ""]
 		local visible = IndexRewards.enabled == true and def ~= nil and catalog ~= nil
+		local item = preview.get()
+		rewardBox.Visible = visible or item ~= nil
 		rewardButton.button.Visible = visible
-		rewardLine.Visible = visible
+		detailButton.button.Visible = not visible
+		Kit.clear(rewardLine)
 		if not visible then
+			if item then
+				rewardTitle.Text = string.format("#%03d  ·  %s", item.index, categoryName(item.entry.category))
+				rewardTitle.TextColor3 = Theme.rarityTextColor(item.rarity)
+				local slotCount = item.entry.slots or #(catalog.variants or { "None" })
+				local collected = 0
+				for slot = 1, slotCount do
+					if bit32.btest(masks[item.index] or 0, bit32.lshift(1, slot - 1)) then
+						collected += 1
+					end
+				end
+				caption(rewardLine, "Variants", "Varianten  " .. collected .. "/" .. slotCount,
+					(rewardLine.Size.Y.Offset - 18) / 2, 18)
+			end
 			return
 		end
-		-- Belohnungs-Zeile: "Belohnung:" + Icon und Text je Belohnung
-		Kit.clear(rewardLine)
-		local size = rewardLineHeight
-		local textSize = math.floor(size * 0.75)
-		Kit.text({
-			Name = "Prefix",
-			text = IndexRewards.texts.rewardPrefix,
-			size = textSize,
-			color = Theme.colors.textDim,
-			Size = UDim2.fromOffset(0, size),
-			AutomaticSize = Enum.AutomaticSize.X,
-			LayoutOrder = 0,
-		}, rewardLine)
+		local found, total = tabCount(currentTab)
+		rewardTitle.Text = tabText(currentTab) .. "   " .. found .. "/" .. total
+		rewardTitle.TextColor3 = if currentTab == SETTINGS.hybridTab.id
+			then HYBRID_COLORS.top else Theme.rarityTextColor(currentTab)
+		local n = #def.rewards
+		local rowHeight = math.min(if compact then 21 else 28, math.floor(rewardLine.Size.Y.Offset / math.max(n, 1)))
+		local start = math.floor((rewardLine.Size.Y.Offset - n * rowHeight) / 2)
 		for i, reward in def.rewards do
-			local chip = Kit.new("Frame", {
+			local line = Kit.new("Frame", {
 				Name = "Reward" .. i,
-				Size = UDim2.fromOffset(0, size),
-				AutomaticSize = Enum.AutomaticSize.X,
-				LayoutOrder = i,
-				list = { dir = "H", gap = 4, va = "Center" },
+				Position = UDim2.fromOffset(0, start + (i - 1) * rowHeight),
+				Size = UDim2.new(1, 0, 0, rowHeight),
 			}, rewardLine)
+			local iconSize = rowHeight - 1
 			if reward.icon then
-				Kit.icon(reward.icon, size, chip, { LayoutOrder = 1 })
+				Kit.icon(reward.icon, iconSize, line)
 			end
-			Kit.text({
-				Name = "Text",
-				text = reward.text,
-				size = textSize,
-				Size = UDim2.fromOffset(0, size),
-				AutomaticSize = Enum.AutomaticSize.X,
-				LayoutOrder = 2,
-			}, chip)
+			local textH = math.min(rowHeight - 2, if compact then 15 else 18)
+			local label = caption(line, "Value", reward.text, (rowHeight - textH) / 2, textH)
+			label.TextXAlignment = Enum.TextXAlignment.Left
+			label.Position = UDim2.new(0, iconSize + 6, 0.5, -textH / 2)
+			label.Size = UDim2.new(1, -iconSize - 6, 0, textH)
 		end
 		-- Knopf: abholbar (grün, Glanz), abgeholt (bernstein), sonst gesperrt (grau)
 		local t = tiers[currentTab or ""]
-		local found, total = tabCount(currentTab or "")
 		local claimed = type(t) == "table" and t.claimed == true
 		local complete = if type(t) == "table" then t.complete == true else (total > 0 and found >= total)
 		if claimed then
@@ -377,7 +317,7 @@ return function(ctx)
 					and def ~= nil
 					and type(Kit.reward) == "function"
 					and pcall(Kit.reward, {
-						title = "INDEX-BELOHNUNG!",
+						title = "INDEX REWARD!",
 						icon = "lexicon",
 						rewards = def.rewards,
 						text = result.message,
@@ -390,82 +330,178 @@ return function(ctx)
 		end)
 	end
 
-	local function refresh()
-		if panel == nil then
+	-- Das Raster bleibt virtualisiert. Im rechten Steckbrief steht nur ein zusätzliches Modell.
+	local function focus(item)
+		currentTab = if item then tabOfEntry(item.entry) else filter
+		preview.set(item)
+		refreshReward()
+	end
+
+	local function filterItems()
+		local groups = {}
+		local candidates = {}
+		for index, entry in catalog.entries do
+			if counts(index) and (filter == ALL or tabOfEntry(entry) == filter) then
+				local key = entry.category
+				local group = groups[key]
+				if not group then
+					group = { found = 0, total = 0 }
+					groups[key] = group
+				end
+				group.total += 1
+				if isFound(index) then
+					group.found += 1
+				end
+				table.insert(candidates, index)
+			end
+		end
+		if not groups[era] then
+			era = ALL
+		end
+		local items = {}
+		local focusItem, firstFound
+		local n = 0
+		for _, index in candidates do
+			local entry = catalog.entries[index]
+			if era == ALL or era == entry.category then
+				local found = isFound(index)
+				local item = {
+					uid = entry.id, dinoId = entry.id, index = index, entry = entry,
+					found = found, rarity = rarityOf(entry), silhouette = not found,
+					name = if found then dinoName(entry.id) else nil,
+				}
+				table.insert(items, item)
+				if selectedIndex == index then
+					focusItem = item
+				end
+				if found then
+					n += 1
+					firstFound = firstFound or item
+				end
+			end
+		end
+		return items, n, groups, focusItem or firstFound or items[1]
+	end
+
+	refresh = function()
+		if not grid then
+			if statusLabel then
+				statusLabel.Text = if failed then SETTINGS.failedText else SETTINGS.loadingText
+			end
 			return
 		end
-		if catalog == nil or tabs == nil then
-			statusLabel.Visible = true
+		statusLabel.Visible = catalog == nil or failed
+		if statusLabel.Visible then
 			statusLabel.Text = if failed then SETTINGS.failedText else SETTINGS.loadingText
-			bar.set(0, 1, "")
-			grid.setItems({})
 			return
 		end
-		statusLabel.Visible = false
-		-- Kopfzeile: gefundene Einträge (Server), sonst selbst gezählt
-		local total = progress and progress.total
+		local items, found, groups, active = filterItems()
 		local foundAll, totalAll = 0, 0
 		for _, tab in tabOrder do
 			local f, t = tabCount(tab.id)
 			foundAll += f
 			totalAll += t
-			if not compact or SETTINGS.tabProgressCompact then
-				tabs.setProgress(tab.id, `{f}/{t}`)
-			end
 		end
+		local total = progress and progress.total
 		if type(total) == "table" and total.entries then
 			foundAll, totalAll = tonumber(total.entriesFound) or foundAll, tonumber(total.entries) or totalAll
 		end
-		panel.setInfo(`{Kit.integer(foundAll)}/{Kit.integer(totalAll)} gefunden`)
-		-- Balken des Reiters
-		local f, t = tabCount(currentTab or "")
-		setBarColor(tabColor(currentTab or ""))
-		bar.set(f, math.max(t, 1), `{tabText(currentTab or "")}: {f}/{t} gefunden`)
-		grid.setItems(buildItems())
-		refreshReward()
-	end
-
-	local function buildTabs()
-		if tabs or panel == nil or catalog == nil then
-			return
+		panel.setInfo(Kit.integer(foundAll) .. "/" .. Kit.integer(totalAll) .. " found")
+		for id, button in tabs do
+			local selected = id == filter
+			button.Outline.Color = if selected then C.white else C.outline
+			button.BackgroundColor3 = if selected then C.white else C.field
+			button.UIGradient.Enabled = selected
+			button.Caption.TextColor3 = if selected or id == ALL then C.text
+				elseif id == SETTINGS.hybridTab.id then HYBRID_COLORS.top else Theme.rarityTextColor(id)
 		end
-		indexCatalog()
-		if #tabOrder == 0 then
-			return
-		end
-		currentTab = tabOrder[1].id
-		if wantedTab and tabIndices[wantedTab] then
-			currentTab = wantedTab
-		end
-		local items = {}
-		for _, tab in tabOrder do
-			table.insert(items, {
-				id = tab.id,
-				text = tab.text,
-				color = tab.color,
-				progress = if not compact or SETTINGS.tabProgressCompact then "" else nil,
-			})
-		end
-		local headerH = if compact then Theme.sizes.headerHeightCompact else Theme.sizes.headerHeight
-		tabs = Kit.tabs({
-			parent = panel.holder,
-			items = items,
-			vertical = true,
-			size = tabSize,
-			-- Rahmen ist 12 breiter als ein Reiter; der gewählte Reiter ragt 12 nach links (an die Tafel)
-			position = UDim2.new(1, SETTINGS.tabGap - 12, 0, headerH + SETTINGS.tabTop),
-			selected = currentTab,
-			onSelect = function(id: string)
-				currentTab = id
-				if grid then
-					grid.scrollToTop()
+		for id, button in atlas do
+			local group = groups[id]
+			local selected = id == era
+			button.Outline.Color = if selected then C.white else C.outline
+			button.Outline.Thickness = if selected then 3 else 1.5
+			button.BackgroundColor3 = if selected then C.white else C.textDim:Lerp(C.field, 0.32)
+			if id ~= ALL then
+				button.Count.Text = if group then group.found .. "/" .. group.total else "–"
+				button.Active = group ~= nil
+				button.Selectable = group ~= nil
+				button.UIGradient.Enabled = group ~= nil
+				if not group then
+					button.BackgroundColor3 = C.field
 				end
-				refresh()
-			end,
-		})
+			end
+		end
+		local title = if era ~= ALL then categoryName(era) elseif filter ~= ALL then tabText(filter) else "All dinos"
+		bar.set(found, math.max(#items, 1), title .. "   " .. found .. "/" .. #items)
+		grid.setItems(items)
+		focus(active)
 	end
 
-	local function showDetail(item)
+	local function choose(id, isEra)
+		if isEra then
+			era = id
+		else
+			filter, era = id, ALL
+			rail.CanvasPosition = Vector2.zero
+		end
+		selectedIndex = nil
+		grid.scrollToTop()
+		refresh()
+	end
+
+	local function selector(parent, id, text, color, x, y, w, h, isEra)
+		local button = Kit.new("TextButton", {
+			Name = (if isEra then "Era_" else "Tab_") .. id,
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(w, h),
+			BackgroundColor3 = C.white,
+			corner = Theme.corner.button,
+			stroke = { color = C.outline, thickness = 2 },
+			gradient = color,
+			textStroke = false,
+		}, parent)
+		button:SetAttribute("AutoClickSound", false)
+		local titleH = if compact then 15 else 18
+		local titleTop = (h - titleH) / 2
+		if isEra then
+			local iconSize = math.min(h - 6, if compact then 28 else 40)
+			local icon = (ERAS[id] or ERAS[ALL])[1]
+			Kit.icon(icon, iconSize, button, {
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 4, 0.5, 0),
+				Rotation = -6,
+			})
+			local hasCount = id ~= ALL
+			local insetX = iconSize + 7
+			local title = caption(button, "Caption", text, 0, titleH)
+			title.Position = UDim2.new(0, insetX, 0, if hasCount then titleTop - 7 else titleTop)
+			title.Size = UDim2.new(1, -insetX - 5, 0, titleH)
+			if hasCount then
+				local count = caption(button, "Count", "", 0, 13)
+				count.Position = UDim2.new(0, insetX, 0, titleTop + titleH - 6)
+				count.Size = UDim2.new(1, -insetX - 5, 0, 13)
+			end
+		else
+			caption(button, "Caption", text, titleTop, titleH)
+			local ready = Kit.new("Frame", {
+				Name = "Ready", Visible = false, ZIndex = 8,
+				Position = UDim2.new(1, -12, 0, -5),
+				Size = UDim2.fromOffset(17, 17),
+				BackgroundColor3 = C.badge, corner = 999, stroke = { color = C.outline, thickness = 2 },
+			}, button)
+			caption(ready, "Mark", "!", 2, 13)
+		end
+		Kit.fx.interactive(button)
+		button.Activated:Connect(function()
+			if button.Active then
+				Kit.sound("click")
+				choose(id, isEra)
+			end
+		end)
+		return button
+	end
+
+	showDetail = function(item)
 		if detail == nil then
 			detail = LexiconDetail.new()
 		end
@@ -506,6 +542,166 @@ return function(ctx)
 		detail.show(info)
 	end
 
+	-- Das Raster wird nur bei einer echten Grössenänderung neu angelegt, nicht beim Öffnen.
+	local function layout()
+		local dimensions = panel.body.Size
+		local size = panel.size()
+		local w = math.floor(size.X * dimensions.X.Scale + dimensions.X.Offset)
+		local h = math.floor(size.Y * dimensions.Y.Scale + dimensions.Y.Offset)
+		local nextSize = Vector2.new(w, h)
+		if layoutSize == nextSize and compact == Kit.isCompact() then
+			return
+		end
+		compact = Kit.isCompact()
+		layoutSize = nextSize
+		if grid then
+			grid.destroy()
+			preview.destroy()
+			grid, preview, rewardButton = nil, nil, nil
+		end
+		local body = panel.body
+		Kit.clear(body)
+		statusLabel = Kit.text({
+			Name = "Status", text = SETTINGS.loadingText,
+			size = if compact then 16 else 22, TextWrapped = true,
+			Size = UDim2.fromScale(1, 1), ZIndex = 20,
+			BackgroundColor3 = C.field, BackgroundTransparency = 0.08,
+			corner = Theme.corner.card,
+		}, body)
+		if not catalog then
+			layoutSize = nil
+			return
+		end
+
+		local gap = if compact then 8 else 11
+		local filterH = if compact then 33 else 40
+		local top = filterH + gap
+		local height = h - top
+		local sideW = math.min(if compact then 178 else 200, math.floor(w * 0.29))
+		local railW = math.min(if compact then 109 else 127, math.floor(w * 0.18))
+		local middleW = w - railW - sideW - gap * 2
+		local barH = if compact then 26 else 36
+		local fieldH = height - gap - barH
+		local field = inset(body, "Field", railW + gap, top, middleW, fieldH)
+		local pad = if compact then 6 else 8
+		local tileGap = if compact then 6 else 9
+		local cols = math.clamp(math.floor((middleW - pad * 2 - 9 + tileGap) / (76 + tileGap)), 2, 5)
+		local tileW = math.floor((middleW - pad * 2 - 11 - tileGap * (cols - 1)) / cols)
+		local rows = math.max(1, math.floor((fieldH - 2 * pad + tileGap) / (tileW * 0.79 + tileGap)))
+		local tileH = math.min(math.floor(tileW * 1.2), math.floor((fieldH - 2 * pad + tileGap) / rows) - tileGap)
+		local cell = Vector2.new(tileW, tileH)
+
+		tabs = {}
+		local tabCountWithAll = #tabOrder + 1
+		local spacing = if compact then 5 else 7
+		local unit = (w + spacing) / tabCountWithAll
+		for i = 0, tabCountWithAll - 1 do
+			local tab = if i == 0 then nil else tabOrder[i]
+			local id = if tab then tab.id else ALL
+			local text = if tab then tab.text else "All"
+			local color = if tab then Kit.tabColors(tab.color) else Theme.families.blue
+			local x = math.floor(i * unit)
+			tabs[id] = selector(body, id, text, color, x, 0, math.floor((i + 1) * unit) - spacing - x, filterH, false)
+		end
+
+		rail = Kit.new("ScrollingFrame", {
+			Name = "Eras",
+			Position = UDim2.fromOffset(-3, top - 3),
+			Size = UDim2.fromOffset(railW + 8, height + 6),
+			ScrollBarThickness = 2, ScrollBarImageColor3 = C.textDim,
+			ElasticBehavior = Enum.ElasticBehavior.Never,
+		}, body)
+		atlas = {}
+		local categories = catalog.categories or {}
+		local rowCount = #categories + 1
+		local stride = math.max(46, (height + gap) / rowCount)
+		rail.CanvasSize = UDim2.fromOffset(0, math.ceil(stride * rowCount - gap) + 6)
+		for i = 0, rowCount - 1 do
+			local category = if i == 0 then nil else categories[i]
+			local id = if category then category.id else ALL
+			local text = if category then category.displayName or id else "Total"
+			local color = Theme.families[(ERAS[id] or ERAS[ALL])[2]]
+			atlas[id] = selector(rail, id, text, color, 3, 3 + math.floor(i * stride),
+				railW, math.floor(stride - gap), true)
+		end
+
+		bar = Kit.progress({
+			name = "TabProgress", parent = body,
+			size = UDim2.fromOffset(middleW, barH),
+			position = UDim2.fromOffset(railW + gap, h - barH),
+			value = 0, max = 1, text = "",
+		})
+		local rightX = w - sideW
+		local claimH = if compact then 35 else 46
+		local rewardH = if compact then 119 else 166
+		local previewH = math.max(60, height - rewardH - gap)
+		preview = Kit.card({
+			parent = body, size = Vector2.new(sideW, previewH), index = true,
+			position = UDim2.fromOffset(rightX, top), onClick = showDetail,
+		})
+		preview.button.Name = "Preview"
+
+		local rewardTop = top + previewH + gap
+		local available = h - rewardTop
+		rewardBox = inset(body, "TierReward", rightX, rewardTop, sideW, available)
+		local headingH = if compact then 16 else 21
+		rewardTitle = caption(rewardBox, "Tier", "", 4, headingH)
+		rewardLine = Kit.new("Frame", {
+			Name = "RewardLine",
+			Position = UDim2.fromOffset(10, 5 + headingH),
+			Size = UDim2.new(1, -20, 0, available - headingH - claimH - 17),
+		}, rewardBox)
+		rewardButton = Kit.button({
+			name = "ClaimReward", parent = rewardBox, text = IndexRewards.texts.locked,
+			icon = "gift", color = "confirm", size = Vector2.new(sideW - 16, claimH),
+			textSize = if compact then 15 else 19,
+			anchor = Vector2.new(0.5, 1), position = UDim2.new(0.5, 0, 1, -7),
+			sound = "claim", onClick = claimCurrent,
+		})
+		rewardButton.setEnabled(false)
+		detailButton = Kit.button({
+			name = "OpenDetails", parent = rewardBox, text = "Details",
+			icon = "lexicon", color = "info", size = Vector2.new(sideW - 16, claimH),
+			textSize = if compact then 15 else 19,
+			anchor = Vector2.new(0.5, 1), position = UDim2.new(0.5, 0, 1, -7),
+			onClick = function()
+				local item = preview.get()
+				if item then
+					showDetail(item)
+				end
+			end,
+		})
+		grid = Kit.grid({
+			parent = field, cell = cell, gap = tileGap, pad = pad, emptyText = "",
+			makeCell = function(parent)
+				return Kit.card({
+					parent = parent, size = cell, index = true,
+					onClick = function(item)
+						selectedIndex = item.index
+						focus(item)
+						showDetail(item)
+					end,
+				})
+			end,
+		})
+		refresh()
+	end
+
+	local function build()
+		Kit.screen("menus")
+		panel = Kit.panel({
+			name = "Lexicon", title = "Index", icon = "lexicon",
+			family = Theme.menuFamily.Index, size = SETTINGS.size, info = "",
+			onClose = function()
+				if detail then
+					detail.close()
+				end
+			end,
+		})
+		panel.onResize(layout)
+		layout()
+	end
+
 	---------------------------------------------------------------------------
 	-- Laden
 	---------------------------------------------------------------------------
@@ -533,7 +729,12 @@ return function(ctx)
 				local ok, response = Remotes.invoke("Lexicon", "GetCatalog")
 				if ok and type(response) == "table" and type(response.entries) == "table" then
 					catalog = response
-					buildTabs()
+					indexCatalog()
+					if wantedTab and tabIndices[wantedTab] then
+						filter, era = wantedTab, ALL
+					end
+					wantedTab = nil
+					layout()
 				end
 			end
 			if catalog ~= nil then
@@ -560,108 +761,6 @@ return function(ctx)
 				end
 			end
 		end)
-	end
-
-	---------------------------------------------------------------------------
-	-- Aufbau (beim ersten Öffnen, dann ist die Bildschirmgrösse bekannt)
-	---------------------------------------------------------------------------
-	local function build()
-		Kit.screen("menus")
-		compact = Kit.isCompact()
-		tabSize = if compact then SETTINGS.tabSizeCompact else SETTINGS.tabSize
-		-- Tafel + Abstand + Reiter müssen nebeneinander passen (Rand und Icon-Überstand wie Panel.fit)
-		local vp = Kit.getViewport()
-		local room = vp.X - 2 * (Theme.device.margin + Theme.sizes.headerIconOverhang) - SETTINGS.tabGap - tabSize.X
-		local want = Vector2.new(math.min(SETTINGS.size.X, math.floor(room)), SETTINGS.size.Y)
-		panel = Kit.panel({
-			name = "Lexicon",
-			title = "Lexikon",
-			icon = "lexicon",
-			family = Theme.menuFamily.Index,
-			size = want,
-			info = "",
-			onClose = function()
-				if detail then
-					detail.close()
-				end
-			end,
-		})
-		-- Tafel und Reiter zusammen mittig
-		panel.holder.Position = UDim2.new(0.5, -(SETTINGS.tabGap + tabSize.X) / 2, 0.5, 0)
-		-- STUDIO-TEST: Bildschirm drehen/Fenstergrösse ändern, während das Lexikon offen ist (Breite bleibt vom Aufbau)
-
-		local body = panel.body
-		local barH = if compact then SETTINGS.progressHeightCompact else Theme.sizes.progressHeight
-		-- 13.12.2026 Index-Belohnung: Zeile mit Balken + Knopf "Abholen", darunter die Belohnung der Stufe
-		local rowH = if compact then SETTINGS.rewardRowHeightCompact else SETTINGS.rewardRowHeight
-		local buttonW = if compact then SETTINGS.rewardButtonWidthCompact else SETTINGS.rewardButtonWidth
-		rewardLineHeight = if compact then SETTINGS.rewardLineHeightCompact else SETTINGS.rewardLineHeight
-		bar = Kit.progress({
-			name = "TabProgress",
-			parent = body,
-			size = UDim2.new(1, -(buttonW + 16), 0, barH),
-			position = UDim2.fromOffset(4, 2 + math.floor((rowH - barH) / 2)),
-			value = 0,
-			max = 1,
-			text = "",
-		})
-		rewardButton = Kit.button({
-			name = "ClaimReward",
-			parent = body,
-			text = IndexRewards.texts.locked,
-			icon = "gift",
-			color = "confirm",
-			size = Vector2.new(buttonW, rowH),
-			anchor = Vector2.new(1, 0),
-			position = UDim2.new(1, -4, 0, 0),
-			sound = "claim",
-			onClick = claimCurrent,
-		})
-		rewardButton.setEnabled(false)
-		rewardLine = Kit.new("Frame", {
-			Name = "RewardLine",
-			Position = UDim2.fromOffset(6, rowH + 4),
-			Size = UDim2.new(1, -12, 0, rewardLineHeight),
-			list = { dir = "H", gap = 12, va = "Center" },
-		}, body)
-		local fieldTop = rowH + rewardLineHeight + (if compact then 8 else 12)
-		local field = Kit.new("Frame", {
-			Name = "Field",
-			Position = UDim2.fromOffset(0, fieldTop),
-			Size = UDim2.new(1, 0, 1, -fieldTop),
-			BackgroundColor3 = Theme.colors.field,
-			BackgroundTransparency = 0.15,
-			corner = Theme.corner.field,
-			stroke = { color = Theme.colors.fieldStroke, thickness = Theme.stroke.field },
-		}, body)
-		local cell = if compact then Vector2.new(Theme.sizes.cardWidthCompact, Theme.sizes.cardHeightCompact) else SETTINGS.cell
-		grid = Kit.grid({
-			parent = field,
-			size = UDim2.new(1, -4, 1, -4),
-			position = UDim2.fromOffset(2, 2),
-			cell = cell,
-			pad = Theme.spacing.s + 2,
-			emptyText = "",
-			makeCell = function(parent: Instance)
-				return Kit.card({
-					parent = parent,
-					size = cell,
-					onClick = showDetail,
-				})
-			end,
-		})
-		statusLabel = Kit.text({
-			Name = "Status",
-			text = SETTINGS.loadingText,
-			size = Theme.textSize.large,
-			color = Theme.colors.textDim,
-			Size = UDim2.new(1, -24, 0, 80),
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			TextWrapped = true,
-			ZIndex = 5,
-		}, field)
-		buildTabs()
 	end
 
 	-- Neu-Einträge: Masken aktuell halten (idempotent, Bits setzen).
@@ -695,11 +794,12 @@ return function(ctx)
 		if panel == nil then
 			build()
 		end
-		if tabs and wantedTab and tabIndices[wantedTab] then
-			tabs.select(wantedTab)
-			currentTab = wantedTab
+		if catalog and wantedTab and tabIndices[wantedTab] then
+			choose(wantedTab, false)
 		end
-		wantedTab = nil
+		if catalog then
+			wantedTab = nil
+		end
 		panel.open()
 		refresh()
 		-- 13.12.2026 Index-Belohnung: Stand frisch holen (setzt Knopf und Reiter-Punkte)

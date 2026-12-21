@@ -95,24 +95,25 @@ Packs.currencyNames = {
 --- Texte für Spieler.
 Packs.texts = {
 	--- Art des Eis.
-	kindNames = { Coins = "Ei", Fossils = "Fossil-Ei", Special = "Spezial-Ei" } :: { [string]: string },
+	kindNames = { Coins = "Egg", Fossils = "Fossil Egg", Special = "Special Egg" } :: { [string]: string },
 	--- Standard-Beschreibung. {count} = Arten im Ei. (Feste Chancen 10.12.2026: kein Glück-Faktor mehr je Ei.)
-	description = "{count} Arten. Feste Chancen.",
+	description = "{count} species. Fixed odds.",
 	--- Zusatz für das Spezial-Ei.
-	specialNote = "Nur hier gibt es das Secret dieses Zeitalters. Seltene Varianten öfter.",
+	specialNote = "You only get this era's Secret here. Rare variants more often.",
 	--- Hinweis unter dem Glück-Faktor. {cap} = "×1,5" (Luck.formatMultiplier).
-	capNote = "Höchstwerte {cap}: Legendär, Mythisch und Secret können in diesem Ei öfter kommen.",
+	capNote = "Peak values {cap}: Legendary, Mythic and Secret can appear more often in this egg.",
 	--- Gesperrt: Zeitalter noch zu. {prevAge} = Zeitalter davor.
-	lockedAge = "Besiege zuerst den Boss von {prevAge}.",
+	lockedAge = "Defeat the boss of {prevAge} first.",
 	--- Gesperrt: Trainer fehlt. {step} = 1..3, {age} = Zeitalter.
-	lockedTrainer = "Besiege Trainer {step} in {age}.",
+	lockedTrainer = "Defeat trainer {step} in {age}.",
 	--- Gesperrt: Boss fehlt.
-	lockedBoss = "Besiege den Boss von {age}.",
+	lockedBoss = "Defeat the boss of {age}.",
 }
 
 local function fill(template: string, values: { [string]: any }): string
 	return (string.gsub(template, "{(%w+)}", function(key: string): string
 		local value = values[key]
+		if key == "age" or key == "prev" then value = require(game:GetService("ReplicatedStorage").Shared.Config.AgeNames).of(value) end
 		return if value == nil then "{" .. key .. "}" else tostring(value)
 	end))
 end
@@ -274,15 +275,17 @@ end
 	Feste Chancen 10.12.2026 (Entscheid des Nutzers): Grundlage ist Eggs.fixedOdds[Platz]. Gratis-Glück (Siege, Serie,
 	Rebirth, Pets, Spielzeit) gibt es nicht mehr. `totalLuck` ist nur noch GEKAUFTES Glück (Luck.compute: Pass ×
 	Trank × Max-Glück × Server × Event, 1 = nichts gekauft, höchstens Luck.maxEggBoost).
-	Gekauftes Glück ×B: Legendär und besser (Luck.boostFromRarity; im Spezial-Ei ab Mythisch, die niedrigste Seltenheit
-	des Eis nie) werden B-mal so häufig, zusammen höchstens Luck.maxBoostedShare (sonst wirkt weniger als ×B, Anzeige
-	"Höchstwert"). Die übrigen Seltenheiten teilen sich den Rest im alten Verhältnis. Summe immer 1.
+	Gekauftes Glück ×B: Legendär und besser (Luck.boostFromRarity; die niedrigste Seltenheit des Eis nie) werden
+	B ^ Luck.eggBoostExponent-mal so häufig (16.12.2026, abnehmender Ertrag; vorher B-mal), zusammen höchstens
+	Luck.maxBoostedShare (sonst wirkt weniger, Anzeige "Höchstwert"). Die übrigen Seltenheiten teilen sich den Rest im alten Verhältnis. Summe immer 1.
 	Nur erlaubte Seltenheiten (Packs.isRarityAllowed, sonst 0). pack = nil: Platz 1 ohne Secret.
 	Zweiter Rückgabewert: { [rarityId] = true } für Seltenheiten am Glück-Deckel (Luck.maxEggBoost erreicht).
 ]]
 function Packs.rarityProbabilities(totalLuck: number, pack: any?): ({ [string]: number }, { [string]: boolean })
 	local slot = if type(pack) == "table" and type(pack.slot) == "number" then pack.slot else 1
-	local base = Eggs.oddsForSlot(slot)
+	-- 16.12.2026: Zeitalter mitgeben (Eggs.fixedOddsByAge: Münz-Eier Trias/Jura/Kreide mit eigenen Grundchancen)
+	local age = if type(pack) == "table" and type(pack.age) == "string" then pack.age else nil
+	local base = Eggs.oddsForSlot(slot, age)
 	local maxBoost = math.max(Luck.finite(Luck.maxEggBoost, 1), 1)
 	local boost = math.clamp(Luck.finite(totalLuck, 1), 1, maxBoost)
 
@@ -326,7 +329,10 @@ function Packs.rarityProbabilities(totalLuck: number, pack: any?): ({ [string]: 
 		end
 	end
 	local maxShare = math.clamp(Luck.finite(Luck.maxBoostedShare, 0.6), 0, 1)
-	local effective = boost
+	-- 16.12.2026 (Wunsch des Nutzers): abnehmender Ertrag, Glück ×B wirkt als B ^ Luck.eggBoostExponent (vorher linear ×B)
+	local exponent = math.clamp(Luck.finite(Luck.eggBoostExponent, 1), 0, 1)
+	local power = boost ^ exponent
+	local effective = power
 	if boostedBase > 0 and boostedBase * effective > maxShare then
 		effective = math.max(maxShare / boostedBase, 1)
 	end
@@ -340,7 +346,7 @@ function Packs.rarityProbabilities(totalLuck: number, pack: any?): ({ [string]: 
 	end
 
 	local capped: { [string]: boolean } = {}
-	if effective < boost - 1e-9 or (boost >= maxBoost and maxBoost > 1 and Luck.finite(totalLuck, 1) > maxBoost) then
+	if effective < power - 1e-9 or (boost >= maxBoost and maxBoost > 1 and Luck.finite(totalLuck, 1) > maxBoost) then
 		for _, rarity in Rarities.list do
 			if rarity.order >= startOrder and result[rarity.id] > 0 then
 				capped[rarity.id] = true

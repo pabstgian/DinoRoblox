@@ -30,6 +30,45 @@ local ParkConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild
 local TycoonConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("ParkTycoon") :: ModuleScript)
 local TycoonScenery = require(script.Parent:WaitForChild("Tycoon") :: ModuleScript)
 local TYC = TycoonConfig.enabled
+local ParkKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkKit") :: ModuleScript)
+local KulisseModule = require(script.Parent:WaitForChild("Kulisse") :: ModuleScript)
+
+--- Lobby-Modelle (Zeitportal, Laterne, Bank, ...) aus ReplicatedStorage.ParkModels (kopiert von ParkService/Tycoon).
+local function lobbyModel(name: string): Model?
+	local root = ReplicatedStorage:FindFirstChild("ParkModels")
+	local m = root and root:FindFirstChild(name)
+	return if m and m:IsA("Model") then m:Clone() else nil
+end
+
+--- Stellt ein Modell mit der Unterkante seiner sichtbaren Teile auf cf (minus sink), verankert.
+local function standOn(m: Model, cf: CFrame, scale: number, sink: number, collide: boolean): Model
+	if scale ~= 1 then
+		m:ScaleTo(scale)
+	end
+	m:PivotTo(cf)
+	local low = math.huge
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = collide and d.Transparency < 1
+			d.CanTouch = false
+			if d.Transparency < 1 then
+				local s = d.Size / 2
+				for _, cx in { -1, 1 } do
+					for _, cy in { -1, 1 } do
+						for _, cz in { -1, 1 } do
+							low = math.min(low, (d.CFrame * Vector3.new(s.X * cx, s.Y * cy, s.Z * cz)).Y)
+						end
+					end
+				end
+			end
+		end
+	end
+	if low < math.huge then
+		m:PivotTo(cf + Vector3.new(0, cf.Position.Y - low - sink, 0))
+	end
+	return m
+end
 
 local C = table.clone(ParkConfig.colors)
 C.steel = Color3.fromRGB(98, 59, 40)
@@ -221,9 +260,12 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 	local wires: { { part: BasePart, dimUntil: number } } = {}
 	local wirePoints: { CFrame } = {}
 	local beacons: { { part: BasePart, phase: number } } = {}
-	local spawnRing: BasePart? = nil
+	local portalCF: CFrame? = nil -- Rückkehr-Portal: hindurchlaufen bringt zurück in die Lobby
+	local portalArmed = false
+	local portalNext = 0
 	local swirl: BasePart? = nil
 	local swirlBase: CFrame? = nil
+	local spinners: { { part: BasePart, base: CFrame, speed: number } } = {}
 	local pressSign: BillboardGui? = nil
 	-- Auto-Öffnen am Terminal (14.12.2026): Anker und Zustand (true = beim nächsten Betreten öffnen)
 	local terminalAnchor: Attachment? = nil
@@ -606,7 +648,7 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 				stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 				stroke.Parent = frame
 				label(frame, ParkConfig.text.gateTitle, UDim2.fromScale(0.05, 0.06), UDim2.fromScale(0.9, 0.56), C.warnYellow, Enum.Font.FredokaOne)
-				label(frame, "von " .. opts.ownerName, UDim2.fromScale(0.1, 0.62), UDim2.fromScale(0.8, 0.3), C.signText, Enum.Font.FredokaOne)
+				label(frame, "of " .. opts.ownerName, UDim2.fromScale(0.1, 0.62), UDim2.fromScale(0.8, 0.3), C.signText, Enum.Font.FredokaOne)
 			end)
 		end
 		-- Offene Torflügel (nach innen geschwenkt), Gitter, Rahmen, Leuchtstreifen, Warn-Pfeile
@@ -647,43 +689,57 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 	---------------------------------------------------------------------------
 
 	add(function()
-		part(frontFolder, Vector3.new(front.plazaHalfWidth*2,.42,front.plazaDepth),
-			W(0,ground(0,half+front.plazaDepth/2)-.06,half+front.plazaDepth/2),Color3.fromRGB(150,152,156),M.Cobblestone,{name="Plaza"}) -- 14.12.2026: graues Pflaster (Wunsch des Nutzers)
-		local sz = half + front.spawnDistance
-		local gy = ground(0, sz)
-		local r = front.spawnRadius
-		part(frontFolder, Vector3.new(0.4, 2 * r + 1.4, 2 * r + 1.4), W(0, gy + 0.2, sz) * CFrame.Angles(0, 0, math.rad(90)), C.steelDark, M.Metal, {
-			name = "SpawnRim",
-			shape = Enum.PartType.Cylinder,
-			collide = true,
-		})
-		local ring = part(frontFolder, Vector3.new(0.5, 2 * r, 2 * r), W(0, gy + 0.3, sz) * CFrame.Angles(0, 0, math.rad(90)), C.spawn, M.SmoothPlastic, {
-			name = "SpawnRing",
-			shape = Enum.PartType.Cylinder,
-			transparency = 0.1,
-		})
-		part(frontFolder, Vector3.new(0.6, 2 * r - 2.4, 2 * r - 2.4), W(0, gy + 0.35, sz) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(28, 60, 96), M.SmoothPlastic, {
-			name = "SpawnCore",
-			shape = Enum.PartType.Cylinder,
-		})
-		local light = Instance.new("PointLight")
-		light.Color = C.spawn
-		light.Range = 18
-		light.Brightness = .28
-		light.Parent = ring
-		spawnRing = ring
-		-- Laternen an den Ecken des Vorplatzes
+		-- 20.12.2026 (Wunsch des Nutzers: Vorplatz im Lobby-Stil): heller Sandstein mit dunklem Rand, Goldkante und
+		-- Plattenmuster statt grauem Pflaster.
+		local pz = half + front.plazaDepth / 2
+		local py = ground(0, pz) - .06
+		local pw = front.plazaHalfWidth * 2
+		part(frontFolder, Vector3.new(pw, .42, front.plazaDepth), W(0, py, pz), Color3.fromRGB(138, 125, 104), M.SmoothPlastic, { name = "Plaza", collide = true })
+		part(frontFolder, Vector3.new(pw - 3, .5, front.plazaDepth - 3), W(0, py + .05, pz), Color3.fromRGB(232, 169, 54), M.SmoothPlastic, { name = "PlazaGold" })
+		part(frontFolder, Vector3.new(pw - 4.2, .56, front.plazaDepth - 4.2), W(0, py + .08, pz), Color3.fromRGB(201, 185, 154), M.SmoothPlastic, { name = "PlazaStone", collide = true })
+		local tilesX = math.floor((pw - 6) / 8)
+		local tilesZ = math.floor((front.plazaDepth - 6) / 8)
+		for ix = 0, tilesX - 1 do
+			for iz = 0, tilesZ - 1 do
+				if (ix + iz) % 2 == 0 then
+					local tx = -((tilesX - 1) * 8) / 2 + ix * 8
+					local tz = pz - ((tilesZ - 1) * 8) / 2 + iz * 8
+					part(frontFolder, Vector3.new(7.6, .1, 7.6), W(tx, py + .38, tz), Color3.fromRGB(214, 199, 168), M.SmoothPlastic, { name = "PlazaTile" })
+				end
+			end
+		end
+		-- 21.12.2026 (Wunsch des Nutzers): keine sichtbare Spawnplatte mehr, man kommt direkt auf dem Pflaster an.
+		-- Laternen, Bänke, Pflanzkübel und Feuerschalen der Lobby am Rand des Vorplatzes (20.12.2026)
+		local deckY = py + .43
+		local function deco(name: string, x: number, z: number, yaw: number, scale: number)
+			local m = lobbyModel(name)
+			if m then
+				standOn(m, W(x, deckY, z) * CFrame.Angles(0, yaw, 0), scale, 0.05, true).Parent = frontFolder
+				return true
+			end
+			return false
+		end
 		for _, lx in { -front.plazaHalfWidth + 4, front.plazaHalfWidth - 4 } do
 			for _, lz in { half + 10, half + front.plazaDepth - 8 } do
-				local ly = ground(lx, lz)
-				part(frontFolder, Vector3.new(0.8, 12, 0.8), W(lx, ly + 6, lz), C.steelDark, M.Metal, { name = "LampPole", collide = true })
-				local head = part(frontFolder, Vector3.new(1.8, 1.4, 1.8), W(lx, ly + 12.4, lz), Color3.fromRGB(255, 236, 190), M.Neon, { name = "Lamp" })
-				local pl = Instance.new("PointLight")
-				pl.Color = Color3.fromRGB(255, 226, 170)
-				pl.Range = 24
-				pl.Brightness = .42
-				pl.Parent = head
+				if not deco("Laterne", lx, lz, if lx < 0 then math.pi / 2 else -math.pi / 2, 1.25) then
+					local ly = ground(lx, lz)
+					part(frontFolder, Vector3.new(0.8, 12, 0.8), W(lx, ly + 6, lz), C.steelDark, M.Metal, { name = "LampPole", collide = true })
+					local head = part(frontFolder, Vector3.new(1.8, 1.4, 1.8), W(lx, ly + 12.4, lz), Color3.fromRGB(255, 236, 190), M.Neon, { name = "Lamp" })
+					local pl = Instance.new("PointLight")
+					pl.Color = Color3.fromRGB(255, 226, 170)
+					pl.Range = 24
+					pl.Brightness = .42
+					pl.Parent = head
+				end
 			end
+		end
+		local backZ = half + front.plazaDepth - 4
+		for _, sx in { -1, 1 } do
+			deco("Bank", sx * 44, backZ, math.pi, 1)
+			deco("Pflanzkuebel", sx * 52, backZ, 0, 1)
+			deco("Pflanzkuebel", sx * 36, backZ, 0, 1)
+			deco("Laterne", sx * 14, half + 3, 0, 1.15)
+			deco("Feuerschale", sx * (front.plazaHalfWidth - 4), half + front.plazaDepth / 2, 0, 1)
 		end
 	end)
 
@@ -695,29 +751,18 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		local lp = base:PointToObjectSpace(cf0.Position)
 		local gy = ground(lp.X, lp.Z)
 		local cf = cf0 + Vector3.new(0, gy, 0)
-		local model = Instance.new("Model")
+		-- 20.12.2026 (Wunsch des Nutzers: Terminal als schönes 3D-Modell im Stil von Portal und Zeitmaschine):
+		-- Bausatz "Terminal" aus Shared/ParkKit (Blender-Entwurf). Vorderseite des Bausatzes (+Z) zur Park-Seite.
+		local model = ParkKit.build("Terminal", cf * CFrame.Angles(0, math.pi, 0), frontFolder, { collide = true, shadow = true })
 		model.Name = "Terminal"
-		model.Parent = frontFolder
-		part(model, Vector3.new(9, 0.8, 5), cf * CFrame.new(0, 0.4, 0.6), C.steelDark, M.DiamondPlate, { name = "Plinth", collide = true })
-		part(model, Vector3.new(9.2, 0.2, 0.4), cf * CFrame.new(0, 0.7, -1.8), C.warnYellow, M.SmoothPlastic, { name = "PlinthTrim" })
-		part(model, Vector3.new(3, 4, 1.4), cf * CFrame.new(0, 2.8, 1.2), C.terminal, M.Metal, { name = "Column", collide = true, shadow = true })
-		local headCF = cf * CFrame.new(0, 7.4, 0.4)
-		local housing = part(model, Vector3.new(9, 6, 1), headCF, C.terminal, M.Metal, { name = "Housing", collide = true, shadow = true })
-		local screen = part(model, Vector3.new(8.2, 5.2, 0.1), headCF * CFrame.new(0, 0, -0.55), Color3.fromRGB(10, 26, 22), M.SmoothPlastic, {
-			name = "Screen",
-		})
-		part(model, Vector3.new(9, 0.18, 0.2), headCF * CFrame.new(0, 3.05, -0.5), C.screen, M.Neon, { name = "ScreenGlow" })
-		part(model, Vector3.new(9.4, 0.5, 1.6), headCF * CFrame.new(0, 3.25, 0), C.steelDark, M.Metal, { name = "Roof" })
-		local tip = part(model, Vector3.new(0.6, 0.6, 0.6), headCF * CFrame.new(4.2, 3.8, 0), C.screen, M.Neon, {
-			name = "Lamp",
-		})
-		table.insert(beacons, { part = tip, phase = -1 })
+		local screen = model:FindFirstChild("Screen") :: BasePart
+		local housing = model:FindFirstChild("Stufe") :: BasePart
 		local glow = Instance.new("PointLight")
 		glow.Color = C.screen
 		glow.Range = 12
 		glow.Brightness = .3
 		glow.Parent = screen
-		surfaceText(screen, Enum.NormalId.Front, 40, function(gui)
+		surfaceText(screen, Enum.NormalId.Back, 40, function(gui)
 			local frame = Instance.new("Frame")
 			frame.Size = UDim2.fromScale(1, 1)
 			frame.BackgroundColor3 = Color3.new(1,1,1)
@@ -727,8 +772,8 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 			grad.Color = ColorSequence.new(Color3.fromRGB(68, 206, 255), Color3.fromRGB(15, 104, 226))
 			grad.Rotation = 90
 			grad.Parent = frame
-			label(frame, "DINO-PARK", UDim2.fromScale(0.06, 0.06), UDim2.fromScale(0.88, 0.29), Color3.fromRGB(255, 235, 65), Enum.Font.FredokaOne)
-			label(frame, if opts.isMine then "Deine Dinos im Park" else "Park von " .. opts.ownerName, UDim2.fromScale(0.05, 0.37), UDim2.fromScale(0.9, 0.17), Color3.new(1,1,1), Enum.Font.FredokaOne)
+			label(frame, "DINO PARK", UDim2.fromScale(0.06, 0.06), UDim2.fromScale(0.88, 0.29), Color3.fromRGB(255, 235, 65), Enum.Font.FredokaOne)
+			label(frame, if opts.isMine then "Your dinos in the park" else "Park of " .. opts.ownerName, UDim2.fromScale(0.05, 0.37), UDim2.fromScale(0.9, 0.17), Color3.new(1,1,1), Enum.Font.FredokaOne)
 			countLabel = label(frame, "", UDim2.fromScale(0.1, 0.58), UDim2.fromScale(0.8, 0.33), Color3.new(1, 1, 1), Enum.Font.FredokaOne)
 		end)
 		if pendingCount and countLabel then
@@ -737,17 +782,18 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		if opts.isMine then
 			local anchor = Instance.new("Attachment")
 			anchor.Name = "PromptAnchor"
-			anchor.Position = Vector3.new(0, -0.9, -0.68) -- 7.4 - 0.9 = 6.5 über dem Boden
+			-- 19.12.2026: vorher 6.5 über dem Boden, dort lag der Hinweis im Bildschirm. Jetzt darunter und weiter vorn.
+			anchor.Position = Vector3.new(0, 2.6, 4) -- 21.12.2026: 3 über dem Boden, vor dem Pult des neuen Bausatzes
 			anchor.Parent = housing
 			terminalAnchor = anchor
 			local sign = Instance.new("BillboardGui")
 			sign.Name = "PressHint"
-			sign.Size = UDim2.fromOffset(230, 64)
-			sign.StudsOffsetWorldSpace = Vector3.new(0, 7, 0)
+			sign.Size = UDim2.fromOffset(160, 45)
+			sign.StudsOffsetWorldSpace = Vector3.new(0, 17.2, 0)
 			sign.MaxDistance = 90
 			sign.LightInfluence = 0
 			sign.Adornee = anchor
-			local box = label(sign, "Dinos ausstellen", UDim2.fromScale(0, 0), UDim2.fromScale(1, 0.62), Color3.new(1,1,1), Enum.Font.FredokaOne, Color3.new(1,1,1))
+			local box = label(sign, "Display dinos", UDim2.fromScale(0, 0), UDim2.fromScale(1, 0.62), Color3.new(1,1,1), Enum.Font.FredokaOne, Color3.new(1,1,1))
 			local gloss = Instance.new("UIGradient")
 			gloss.Color = ColorSequence.new(Color3.fromRGB(180,255,60),Color3.fromRGB(60,187,14))
 			gloss.Rotation = 90
@@ -799,6 +845,74 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		local lp = base:PointToObjectSpace(cf0.Position)
 		local gy = ground(lp.X, lp.Z)
 		local cf = cf0 + Vector3.new(0, gy, 0)
+		-- 20.12.2026 (Wunsch des Nutzers: Portal schwebte, Lobby-Stil): das Zeitportal der Lobby, verkleinert, mit der
+		-- Unterkante seiner sichtbaren Teile 0.5 im Boden, auf einem runden Sockel. Fehlt das Modell: alter Ring.
+		local zp = lobbyModel("ZeitPortal")
+		if zp then
+			zp.Name = "ReturnPortal"
+			for _, hide in { "Jura", "Kreide", "Eiszeit", "Drache", "DracheHaut" } do
+				for _, d in zp:GetDescendants() do
+					if d.Name == hide and d:IsA("BasePart") then
+						d:Destroy()
+					end
+				end
+			end
+			-- 21.12.2026 (Wunsch des Nutzers): kein rundes Pad mehr, das Portal steht auf dem Pflaster. Gemessen wird an
+			-- den Füssen (Teile "Teil"), nicht an den schwebenden Splittern (die liegen tiefer, darum schwebte es).
+			-- 21.12.2026 (Wunsch des Nutzers): um 180 Grad gedreht, vorher zeigte es verkehrt herum.
+			local pcf = cf * CFrame.new(0, .37, 0)
+			standOn(zp, pcf, 0.5, 0, false)
+			local low = math.huge
+			for _, d in zp:GetDescendants() do
+				if d:IsA("BasePart") and d.Name == "Teil" then
+					local c, s = d.CFrame, d.Size
+					low = math.min(low, c.Position.Y - (math.abs(c.RightVector.Y) * s.X + math.abs(c.UpVector.Y) * s.Y + math.abs(c.LookVector.Y) * s.Z) / 2)
+				end
+			end
+			if low < math.huge then
+				zp:PivotTo(zp:GetPivot() + Vector3.new(0, pcf.Position.Y - low - 0.08, 0))
+			end
+			zp.Parent = frontFolder
+			-- Unsichtbare, einfache Kollision: links und rechts fest, die Mitte ist frei zum Durchlaufen (flache Stufen).
+			for _, sx in { -1, 1 } do
+				part(frontFolder, Vector3.new(4.4, 12, 4), pcf * CFrame.new(sx * 7.4, 6, 0), C.spawn, M.SmoothPlastic, { name = "PortalSeite", transparency = 1, collide = true })
+			end
+			part(frontFolder, Vector3.new(6, 0.5, 13), pcf * CFrame.new(0, 0.25, 0), C.spawn, M.SmoothPlastic, { name = "PortalStufe", transparency = 1, collide = true })
+			part(frontFolder, Vector3.new(6, 1, 8), pcf * CFrame.new(0, 0.5, 0), C.spawn, M.SmoothPlastic, { name = "PortalStufe", transparency = 1, collide = true })
+			portalCF = pcf
+			local click = Instance.new("ClickDetector")
+			click.MaxActivationDistance = 24
+			click.MouseClick:Connect(function()
+				opts.onReturn()
+			end)
+			click.Parent = zp
+			local front = zp:FindFirstChild("StrudelAH") :: BasePart?
+			for _, n in { "StrudelAH", "StrudelAV", "StrudelBH", "StrudelBV", "Trichter" } do
+				local sp = zp:FindFirstChild(n)
+				if sp and sp:IsA("BasePart") then
+					sp.CanCollide = false
+					table.insert(spinners, { part = sp, base = sp.CFrame, speed = if n:find("B") then -1.1 else 0.8 })
+				end
+			end
+			if front then
+				local pl = Instance.new("PointLight")
+				pl.Color = C.spawn
+				pl.Range = 20
+				pl.Brightness = .35
+				pl.Parent = front
+				local prompt = Instance.new("ProximityPrompt")
+				prompt.ActionText = ParkConfig.text.returnAction
+				prompt.ObjectText = ParkConfig.text.returnObject
+				prompt.HoldDuration = 0
+				prompt.MaxActivationDistance = S.promptDistance + 4
+				prompt.RequiresLineOfSight = false
+				prompt.Parent = front
+				prompt.Triggered:Connect(function()
+					opts.onReturn()
+				end)
+			end
+			return
+		end
 		local model = Instance.new("Model")
 		model.Name = "ReturnPortal"
 		model.Parent = frontFolder
@@ -1210,8 +1324,9 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		end)
 	end
 	skipAdd = false
-	for _, t in land.outerTrees do
-		if keep() and math.abs(t.x) < half + 25 and t.z > -half - 25 then
+	for _, t in if TYC then {} else land.outerTrees do -- 20.12.2026: mit Tycoon pflanzt Kulisse den Wald
+		-- 15.12.2026: nicht im grossen Dino-See und seinem Strand (ParkTycoon.bigLake)
+		if keep() and math.abs(t.x) < half + 25 and t.z > -half - 25 and not (TYC and TycoonConfig.inBigLake(t.x, t.z, TycoonConfig.bigLake.beach + 5)) then
 			add(function()
 				tree(natureFolder, t)
 			end)
@@ -1225,7 +1340,8 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 	local self: any = {}
 	self.plotIndex = plotIndex
 	self.folder = folder
-	local tycoon = if TYC then TycoonScenery.new(plotIndex, folder, opts.isMine) else nil
+	local tycoon = if TYC then TycoonScenery.new(plotIndex, folder, opts.isMine, S.density < 0.9) else nil
+	local kulisse = if TYC then KulisseModule.build(plotIndex, folder, S.density < 0.9) else nil
 	local capTimer = 0
 
 	local function animate(dt: number)
@@ -1267,14 +1383,14 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		end
 		-- Schild "Dinos ausstellen" über dem Terminal wippt
 		if pressSign then
-			pressSign.StudsOffsetWorldSpace = Vector3.new(0, 7 + 0.4 * math.sin(clock * 3), 0)
+			pressSign.StudsOffsetWorldSpace = Vector3.new(0, 17.2 + 0.4 * math.sin(clock * 3), 0)
 		end
-		-- Ankunftskreis pulsiert, Strudel dreht sich
-		if spawnRing then
-			spawnRing.Transparency = 0.1 + 0.25 * (0.5 + 0.5 * math.sin(clock * 3))
-		end
+		-- Strudel dreht sich
 		if swirl and swirlBase then
 			swirl.CFrame = swirlBase * CFrame.Angles(clock * 1.5, 0, 0)
+		end
+		for _, sp in spinners do
+			sp.part.CFrame = sp.base * CFrame.Angles(0, 0, clock * sp.speed)
 		end
 	end
 
@@ -1306,6 +1422,22 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		end
 		-- Auto-Öffnen am eigenen Terminal: beim Betreten des kleinen Radius einmal öffnen, erst nach dem
 		-- Verlassen (leave) wieder. Wer schon im Radius steht, wenn der Park gebaut wird, löst nichts aus.
+		-- Durch das Rückkehr-Portal laufen (21.12.2026): erst scharf, wenn man einmal ausserhalb war; höchstens alle 3 s.
+		if portalCF and focus then
+			local character = Players.LocalPlayer.Character
+			local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+			if root and root:IsA("BasePart") then
+				local rel = portalCF:PointToObjectSpace(root.Position)
+				local ax, az = math.abs(rel.X), math.abs(rel.Z)
+				if ax > 7 or az > 7 then
+					portalArmed = true
+				elseif portalArmed and ax < 4.6 and az < 1.8 and rel.Y > -2 and rel.Y < 12 and os.clock() >= portalNext then
+					portalArmed = false
+					portalNext = os.clock() + 3
+					task.spawn(opts.onReturn)
+				end
+			end
+		end
 		local tAnchor = terminalAnchor
 		local auto = (ParkConfig :: any).terminalAutoOpen
 		if opts.isMine and tAnchor and tAnchor.Parent and auto then
@@ -1355,6 +1487,9 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		alive = false
 		if tycoon then
 			tycoon.destroy()
+		end
+		if kulisse then
+			kulisse.destroy()
 		end
 		table.clear(queue)
 		for _,group in cliffs do

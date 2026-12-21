@@ -18,11 +18,53 @@ local TweenService = game:GetService("TweenService")
 
 local ParkConfig = require(ReplicatedStorage.Shared.Config.Park)
 local T = require(ReplicatedStorage.Shared.Config.ParkTycoon)
+local ParkKit = require(ReplicatedStorage.Shared.ParkKit)
 local Data = require(script.Parent.Parent.Parent.Data)
 
 local Tycoon = {}
 
 export type State = T.State
+
+--- 20.12.2026 (Park im Lobby-Stil): Clients sehen ServerStorage nicht. Darum kommen die neuesten Baum-Modelle
+--- (volle und "_Mid"-Fassung), die Berg-Ketten und die Lobby-Modelle (Zeitportal, Laterne, Bank, Kübel, Banner,
+--- Feuerschale) einmal nach ReplicatedStorage.ParkModels. Bau: ParkController/Tycoon, Kulisse und Scenery.
+do
+	local ok, err = pcall(function()
+		if ReplicatedStorage:FindFirstChild("ParkModels") then
+			return
+		end
+		local mm = game:GetService("ServerStorage"):FindFirstChild("MapModels")
+		if mm == nil then
+			return
+		end
+		local out = Instance.new("Folder")
+		out.Name = "ParkModels"
+		local trees, lod, hero = mm:FindFirstChild("Trees"), nil, mm:FindFirstChild("Hero")
+		lod = trees and trees:FindFirstChild("LOD")
+		for _, n in { "Baum_Rund", "Baum_Hoch", "Baum_Urzeit", "Baum_Herbst", "Baum_Schnee", "Baum_Rund_Schnee", "Baum_Urzeit_Schnee" } do
+			local src = trees and trees:FindFirstChild(n)
+			if src then
+				src:Clone().Parent = out
+			end
+			for _, suffix in { "_Mid", "_Far" } do
+				local low = lod and lod:FindFirstChild(n .. suffix)
+				if low then
+					low:Clone().Parent = out
+				end
+			end
+		end
+		for _, n in { "Kette1", "Kette2", "Kette3", "ZeitPortal", "Laterne", "Bank", "Pflanzkuebel", "Banner", "Feuerschale" } do
+			local src = hero and hero:FindFirstChild(n)
+			if src then
+				src:Clone().Parent = out
+			end
+		end
+		out.Parent = ReplicatedStorage
+	end)
+	if not ok then
+		warn("[ParkService/Tycoon] ParkModels: " .. tostring(err))
+	end
+end
 
 local M = Enum.Material
 local states: { [Player]: State } = {}
@@ -46,7 +88,7 @@ end)
 local function readState(player: Player): State
 	local profile = Data.getProfile(player)
 	local raw = profile and (profile :: any).extra and (profile :: any).extra.ParkTycoon
-	return T.sanitize(raw)
+	return T.sanitize(raw) -- rechnet alte Stände (ohne v) auf 7 Parkstufen um (T.migrate)
 end
 
 function Tycoon.getState(player: Player): State
@@ -58,7 +100,7 @@ function Tycoon.capacity(player: Player): number
 	if not T.enabled then
 		return ParkConfig.slotCount
 	end
-	return T.capacity(Tycoon.getState(player))
+	return T.capacity(Tycoon.getState(player), T.bonusOf(Data.getProfile(player)))
 end
 
 ---------------------------------------------------------------------------
@@ -69,13 +111,293 @@ local function key(state: State): string
 	return `{state.area}/{state.water}/{state.ice}`
 end
 
---- Baut das ganze Terrain der Parzelle nach `state` neu. Darf warten.
-function Tycoon.buildTerrain(plotIndex: number, state: State)
-	local k = key(state)
-	if terrainState[plotIndex] == k then
+--- Grosser Dino-See (15.12.2026, Wunsch des Nutzers): Becken mit gewelltem Ufer und sanftem Strand statt
+--- senkrechter Wände (Config/ParkTycoon bigLake). Schreibt die Voxel direkt (Terrain:WriteVoxelChannels):
+--- Wiese -> heller Strand (Limestone; Sand ist an diesem Ort orange) -> Kies an der Wasserlinie -> heller Grund im
+--- Flachwasser -> Sand -> Erde/Schlamm in der Tiefe.
+--- Wird vor den anderen Seen und Becken gebaut (die halten Abstand, ParkTycoon getLakes).
+local function smooth01(t: number): number
+	t = math.clamp(t, 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function buildBigLake(base: CFrame)
+	local L = T.bigLake
+	if not L then
 		return
 	end
-	terrainState[plotIndex] = k
+	local terrain = Workspace.Terrain
+	local reach = L.r + 6 + L.beach + 6
+	local lo = base * Vector3.new(L.x - reach, L.water - L.depth - 8, L.z - reach)
+	local hi = base * Vector3.new(L.x + reach, 8, L.z + reach)
+	local region = Region3.new(lo, hi):ExpandToGrid(4)
+	local ch = terrain:ReadVoxelChannels(region, 4, { "SolidMaterial", "SolidOccupancy", "LiquidOccupancy" })
+	local mats, occ, liq = ch.SolidMaterial, ch.SolidOccupancy, ch.LiquidOccupancy
+	local size = ch.Size
+	local corner = region.CFrame.Position - region.Size / 2
+	local inv = base:Inverse()
+	-- Festes Terrain erscheint 2 Studs über dem Feldwert (Wiese: Feld 0 -> sichtbar T.groundY = 2), Wasser genau auf
+	-- dem Feldwert. Ufer-Feldhöhe so, dass der Strand genau an der Wasserlinie ins Wasser läuft.
+	local shoreS = L.water - T.groundY
+	local function noise(x: number, z: number, s: number, seed: number): number
+		return math.noise(x / s, z / s, seed)
+	end
+	for ix = 1, size.X do
+		for iz = 1, size.Z do
+			local lp = inv * Vector3.new(corner.X + (ix - 0.5) * 4, 0, corner.Z + (iz - 0.5) * 4)
+			local x, z = lp.X, lp.Z
+			-- t > 0: an Land (Abstand zur Wasserlinie), t < 0: im Wasser
+			local t = -T.lakeInset(x, z) + noise(x, z, 9, 7.3) * 1.5
+			if t < L.beach + 4 then
+				local s: number
+				local mat: Enum.Material
+				local n = noise(x, z, 7, 3.1)
+				if t >= L.beach then
+					-- Übergang zur Wiese
+					s = 0
+					mat = M.LeafyGrass
+				elseif t >= 0 then
+					-- Strand: fällt sanft von der Wiese zum Wasser ab
+					local u = t / L.beach
+					s = shoreS * (1 - smooth01(u)) + noise(x, z, 5, 9.7) * 0.5 * u * (1 - u)
+					if u > 0.55 + n * 0.3 then
+						mat = M.LeafyGrass
+					elseif u < 0.12 + n * 0.2 then
+						mat = if n > 0.1 then M.Pebble else M.Limestone
+					else
+						mat = M.Limestone
+					end
+				else
+					-- Seegrund: flaches Ufer, dann tiefer
+					local v = math.clamp(-t / (L.r * 0.6), 0, 1)
+					s = shoreS - 0.6 - (L.depth - 0.6) * smooth01(v)
+					mat = if v < 0.2 + n * 0.15 then M.Limestone elseif v < 0.42 + n * 0.2 then M.Sand elseif n > 0.15 then M.Ground else M.Mud
+				end
+				for iy = 1, size.Y do
+					local bottom = corner.Y + (iy - 1) * 4 - base.Position.Y
+					local o = math.clamp((s - bottom) / 4, 0, 1)
+					occ[ix][iy][iz] = o
+					mats[ix][iy][iz] = if o > 0 then mat else M.Air
+					liq[ix][iy][iz] = if t < 1.5 and bottom < L.water then math.clamp((L.water - bottom) / 4, 0, 1) else 0
+				end
+			end
+		end
+	end
+	terrain:WriteVoxelChannels(region, 4, { SolidMaterial = mats, SolidOccupancy = occ, LiquidOccupancy = liq })
+	-- Findlinge halb im Strand (nicht am Steg)
+	local rng = Random.new(4242)
+	local dockAngle = math.atan2(L.dockDir.Y, L.dockDir.X)
+	for i = 1, 9 do
+		local a = i / 9 * math.pi * 2 + rng:NextNumber(-0.2, 0.2)
+		if math.abs((a - dockAngle + math.pi) % (2 * math.pi) - math.pi) > 0.45 then
+			local rr = T.lakeRadius(a) + rng:NextNumber(1, 5)
+			local bx, bz = L.x + math.cos(a) * rr, L.z + math.sin(a) * rr
+			local r = rng:NextNumber(1.8, 3.4)
+			terrain:FillBall((base * CFrame.new(bx, L.water - r * 0.3, bz)).Position, r, if i % 3 == 0 then M.Slate else M.Rock)
+			if i % 2 == 0 then
+				terrain:FillBall((base * CFrame.new(bx + r, L.water - r * 0.45, bz - r * 0.6)).Position, r * 0.6, M.Rock)
+			end
+		end
+	end
+end
+
+--- Hügel rund um den Park (20.12.2026, Wunsch des Nutzers: ruhiger Hintergrund statt flacher Wiese, Berge sanft
+--- und tief). Flach bis 40 Studs vor dem Zaun bzw. hinter dem Vorplatz, dann sanft ansteigend bis ~46 Studs vor der
+--- Bergkette (Client: ParkController/Kulisse). Am Rand der Rasterzelle wieder flach (Nachbar-Parks).
+--- Nur Spalten ausserhalb des flachen Bereichs werden geschrieben (Lesen-Ändern-Schreiben je Kachel).
+local HILL = T.hill
+local hillHeight = T.hillHeight
+
+local function buildHills(base: CFrame)
+	local terrain = Workspace.Terrain
+	local tile = 64
+	local R = HILL.reach
+	local top = HILL.height + 16
+	for tx = -R, R - 1, tile do
+		for tz = -R, R - 1, tile do
+			local any = hillHeight(tx + tile / 2, tz + tile / 2) > 0
+			for _, cx in { tx, tx + tile } do
+				for _, cz in { tz, tz + tile } do
+					if hillHeight(cx, cz) > 0 then
+						any = true
+					end
+				end
+			end
+			if any then
+				local lo = base * Vector3.new(tx, -8, tz)
+				local hi = base * Vector3.new(tx + tile, top, tz + tile)
+				local region = Region3.new(lo, hi):ExpandToGrid(4)
+				local ch = terrain:ReadVoxelChannels(region, 4, { "SolidMaterial", "SolidOccupancy", "LiquidOccupancy" })
+				local mats, occ, liq = ch.SolidMaterial, ch.SolidOccupancy, ch.LiquidOccupancy
+				local size = ch.Size
+				local corner = region.CFrame.Position - region.Size / 2
+				local changed = false
+				for ix = 1, size.X do
+					for iz = 1, size.Z do
+						local x = corner.X + (ix - 0.5) * 4 - base.Position.X
+						local z = corner.Z + (iz - 0.5) * 4 - base.Position.Z
+						local h = hillHeight(x, z)
+						if h > 0 then
+							changed = true
+							local n = math.noise(x / 40, z / 40, 9.1)
+							local mat = if h > 34 and n > 0.2 then M.Rock
+								elseif n > 0.3 then M.Grass
+								elseif n < -0.42 then M.Ground
+								else M.LeafyGrass
+							for iy = 1, size.Y do
+								local bottom = corner.Y + (iy - 1) * 4 - base.Position.Y
+								local o = math.clamp((h - bottom) / 4, 0, 1)
+								occ[ix][iy][iz] = o
+								mats[ix][iy][iz] = if o > 0 then mat else M.Air
+								liq[ix][iy][iz] = 0
+							end
+						end
+					end
+				end
+				if changed then
+					terrain:WriteVoxelChannels(region, 4, { SolidMaterial = mats, SolidOccupancy = occ, LiquidOccupancy = liq })
+				end
+				task.wait()
+			end
+		end
+	end
+end
+
+--- Kleiner See mit gewelltem Ufer und Strand (20.12.2026). Gefroren (im Schnee): Eisfläche knapp unter der Wiese,
+--- Gletscher-Rand, Schnee-Ufer, kein Wasser.
+local function buildSmallLake(base: CFrame, l: T.Lake, frozen: boolean)
+	local terrain = Workspace.Terrain
+	local beach = 6
+	local waterY = -1 -- sichtbarer Wasserspiegel
+	local depth = math.clamp(l.r * 0.28, 3, 7)
+	local reach = l.r * 1.25 + beach + 4
+	local region = Region3.new(base * Vector3.new(l.x - reach, -16, l.z - reach), base * Vector3.new(l.x + reach, 8, l.z + reach)):ExpandToGrid(4)
+	local ch = terrain:ReadVoxelChannels(region, 4, { "SolidMaterial", "SolidOccupancy", "LiquidOccupancy" })
+	local mats, occ, liq = ch.SolidMaterial, ch.SolidOccupancy, ch.LiquidOccupancy
+	local size = ch.Size
+	local corner = region.CFrame.Position - region.Size / 2
+	local shoreS = waterY - T.groundY
+	for ix = 1, size.X do
+		for iz = 1, size.Z do
+			local x = corner.X + (ix - 0.5) * 4 - base.Position.X
+			local z = corner.Z + (iz - 0.5) * 4 - base.Position.Z
+			local dx, dz = x - l.x, z - l.z
+			local t = math.sqrt(dx * dx + dz * dz) - T.lakeEdge(l, math.atan2(dz, dx)) -- > 0 an Land
+			if t < beach + 2 then
+				local n = math.noise(x / 7, z / 7, 3.3)
+				local s: number
+				local mat: Enum.Material
+				local water = false
+				if t >= beach then
+					s, mat = 0, if frozen then M.Snow else M.LeafyGrass
+				elseif t >= 0 then
+					local u = t / beach
+					s = shoreS * (1 - smooth01(u))
+					if frozen then
+						mat = if u < 0.35 then M.Glacier else M.Snow
+					else
+						mat = if u > 0.6 + n * 0.25 then M.LeafyGrass elseif u < 0.15 + n * 0.15 and n > 0.1 then M.Pebble else M.Limestone
+					end
+				else
+					local v = math.clamp(-t / (l.r * 0.55), 0, 1)
+					if frozen then
+						s = shoreS + 0.6
+						mat = if -t < 2.5 + n * 1.5 then M.Glacier else M.Ice
+					else
+						s = shoreS - 0.6 - (depth - 0.6) * smooth01(v)
+						mat = if v < 0.25 + n * 0.15 then M.Limestone elseif v < 0.5 then M.Sand else M.Ground
+						water = true
+					end
+				end
+				for iy = 1, size.Y do
+					local bottom = corner.Y + (iy - 1) * 4 - base.Position.Y
+					local o = math.clamp((s - bottom) / 4, 0, 1)
+					occ[ix][iy][iz] = o
+					mats[ix][iy][iz] = if o > 0 then mat else M.Air
+					liq[ix][iy][iz] = if water and t < 1 and bottom < waterY then math.clamp((waterY - bottom) / 4, 0, 1) else 0
+				end
+			end
+		end
+	end
+	terrain:WriteVoxelChannels(region, 4, { SolidMaterial = mats, SolidOccupancy = occ, LiquidOccupancy = liq })
+end
+
+--- Schnee der Eis-Ecke als weiche, ausfransende Fläche (20.12.2026, Wunsch des Nutzers: keine gerade Kante).
+--- Färbt nur Wiese/Erde um (Wege, Strände, Pflaster, Eis bleiben).
+local SNOWABLE = { [M.Grass] = true, [M.LeafyGrass] = true, [M.Ground] = true, [M.Mud] = true }
+local function paintSnow(base: CFrame, iz: T.IceZone)
+	local terrain = Workspace.Terrain
+	local m = 30
+	local region = Region3.new(base * Vector3.new(iz.x0 - m, -8, iz.z0 - m), base * Vector3.new(iz.x1 + m, 8, iz.z1 + m)):ExpandToGrid(4)
+	local ch = terrain:ReadVoxelChannels(region, 4, { "SolidMaterial", "SolidOccupancy" })
+	local mats = ch.SolidMaterial
+	local size = ch.Size
+	local corner = region.CFrame.Position - region.Size / 2
+	for ix = 1, size.X do
+		for jz = 1, size.Z do
+			local x = corner.X + (ix - 0.5) * 4 - base.Position.X
+			local z = corner.Z + (jz - 0.5) * 4 - base.Position.Z
+			local dither = math.noise(x / 5.3, z / 5.3, 6.6) * 0.07
+			if T.snowMask(iz, x, z) + dither < 1 then
+				local col = mats[ix]
+				for iy = 1, size.Y do
+					if SNOWABLE[col[iy][jz]] then
+						col[iy][jz] = M.Snow
+					end
+				end
+			end
+		end
+	end
+	terrain:WriteVoxelChannels(region, 4, { SolidMaterial = mats, SolidOccupancy = ch.SolidOccupancy })
+end
+
+type Rect = { x0: number, x1: number, z0: number, z1: number }
+
+local function rectAround(x: number, z: number, r: number): Rect
+	return { x0 = x - r, x1 = x + r, z0 = z - r, z1 = z + r }
+end
+
+local function overlaps(a: Rect, b: Rect): boolean
+	return a.x0 < b.x1 and b.x0 < a.x1 and a.z0 < b.z1 and b.z0 < a.z1
+end
+
+--- Schnittfläche zweier Rechtecke (nil = keine).
+local function intersect(a: Rect, b: Rect): Rect?
+	if not overlaps(a, b) then
+		return nil
+	end
+	return { x0 = math.max(a.x0, b.x0), x1 = math.min(a.x1, b.x1), z0 = math.max(a.z0, b.z0), z1 = math.min(a.z1, b.z1) }
+end
+
+--- Bereiche, in denen Wasserbecken, Fels und Eis-Ecke dieses Stands Terrain verändern (mit Rand).
+local function waterRects(state: State): { Rect }
+	local wz = T.waterZone(state)
+	if wz == nil then
+		return {}
+	end
+	local list = { rectAround(wz.x, wz.z, wz.r + 9) }
+	if wz.cliff then
+		table.insert(list, rectAround(wz.cliff.X, wz.cliff.Y, 28))
+	end
+	return list
+end
+
+local function iceRects(state: State): { Rect }
+	local iz = T.iceZone(state)
+	if iz == nil then
+		return {}
+	end
+	return { { x0 = iz.x0 - 30, x1 = iz.x1 + 30, z0 = iz.z0 - 30, z1 = iz.z1 + 30 } } -- 20.12.2026: Schneerand franst aus
+end
+
+local builtState: { [number]: State } = {}
+
+--- Baut das Terrain der Parzelle nach `state`. Darf warten.
+--- 20.12.2026 (Wunsch des Nutzers: Ausbauten ruckeln am Handy): `prev` = Stand, der schon im Gelände steht. Dann
+--- werden nur die Bereiche geräumt und neu gefüllt, die sich ändern, und was davon berührt wird. Jede
+--- Terrain-Änderung geht an alle Geräte und muss dort neu gezeichnet werden. Ohne `prev` (erster Aufbau) oder wenn
+--- die Fläche schrumpft (Rebirth, neuer Besitzer): alles neu.
+local function buildPlotTerrain(plotIndex: number, state: State, prev: State?)
 	local terrain = Workspace.Terrain
 	local base = ParkConfig.getPlotCFrame(plotIndex)
 	local half = ParkConfig.size / 2
@@ -90,48 +412,132 @@ function Tycoon.buildTerrain(plotIndex: number, state: State)
 		terrain:FillBall((base * CFrame.new(cx, cy, cz)).Position, r, material)
 	end
 
-	-- Alles über dem Boden räumen (alte Stufen), Grundplatte neu
-	local extent = cell + 120
-	block(0, 40, 0, ParkConfig.size + 40, 80, ParkConfig.size + 40, M.Air)
-	block(0, -8, 0, extent, 16, extent, M.LeafyGrass)
-	task.wait()
+	local x0, x1, z0, z1 = T.rect(state.area)
+	local area: Rect = { x0 = x0, x1 = x1, z0 = z0, z1 = z1 }
+	-- Dunklere Rasenflecken ausserhalb der Fläche (gleiche Zufallsfolge wie immer; `rng` geht danach an die Eis-Ecke)
+	local rng = Random.new(plotIndex * 13 + 5)
+	local flecks: { { x: number, z: number, r: number } } = {}
+	for _ = 1, 18 do
+		local fx, fz, fr = rng:NextNumber(-half, half), rng:NextNumber(-half, half), rng:NextNumber(3, 7)
+		table.insert(flecks, { x = fx, z = fz, r = fr })
+	end
+
+	-- `touched`: alle Bereiche, die in diesem Lauf verändert werden
+	local touched: { Rect } = {}
+	local full = prev == nil or prev.area > state.area
+	if prev and not full then
+		if prev.area ~= state.area or prev.water ~= state.water then
+			for _, list in { waterRects(prev), waterRects(state) } do
+				table.move(list, 1, #list, #touched + 1, touched)
+			end
+		end
+		if prev.area ~= state.area or prev.ice ~= state.ice then
+			for _, list in { iceRects(prev), iceRects(state) } do
+				table.move(list, 1, #list, #touched + 1, touched)
+			end
+		end
+		for _, l in T.getLakes() do
+			if T.lakeVisible(prev, l) ~= T.lakeVisible(state, l) or T.lakeFrozen(prev, l) ~= T.lakeFrozen(state, l) then
+				table.insert(touched, rectAround(l.x, l.z, l.r * 1.25 + 8))
+			end
+		end
+		if prev.area ~= state.area then
+			for _, f in flecks do
+				local covered = intersect(rectAround(f.x, f.z, f.r + 2), area)
+				if covered then
+					table.insert(touched, covered)
+				end
+			end
+		end
+		-- Räumen: Luft über dem Boden, darunter wieder Wiese
+		for i, r in table.clone(touched) do
+			local w, d = r.x1 - r.x0, r.z1 - r.z0
+			local cx, cz = (r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2
+			block(cx, 24, cz, w, 48, d, M.Air)
+			block(cx, -8, cz, w, 16, d, M.LeafyGrass)
+			if i % 3 == 0 then
+				task.wait()
+			end
+		end
+	else
+		-- Alles über dem Boden räumen (alte Stufen), Grundplatte neu
+		local extent = cell + 120
+		block(0, 40, 0, ParkConfig.size + 40, 80, ParkConfig.size + 40, M.Air)
+		block(0, -8, 0, extent, 16, extent, M.LeafyGrass)
+		task.wait()
+		buildHills(base) -- 20.12.2026: Tal mit sanften Hügeln rund um den Park
+	end
+	--- true, wenn der Bereich neu gefüllt werden muss. Was neu gefüllt wird, zählt für alles Spätere als berührt.
+	local function needs(r: Rect): boolean
+		if full then
+			return true
+		end
+		for _, t in touched do
+			if overlaps(t, r) then
+				table.insert(touched, r)
+				return true
+			end
+		end
+		return false
+	end
+	local function needsAny(list: { Rect }): boolean
+		local hit = false
+		for _, r in list do
+			hit = needs(r) or hit
+		end
+		return hit
+	end
+
 	-- Ausserhalb der Fläche: grüne Wiese (Wunsch des Nutzers 14.12.2026: keine Erde), etwas dunkler als die
 	-- gekaufte Fläche. Farben dieses Ortes: Grass = Olivgrün, LeafyGrass = sattes Grün.
-	block(0, -2, 0, ParkConfig.size + 8, 4, ParkConfig.size + 8, M.LeafyGrass)
-	local rng = Random.new(plotIndex * 13 + 5)
-	for _ = 1, 18 do
-		disc(rng:NextNumber(-half, half), rng:NextNumber(-half, half), rng:NextNumber(3, 7), M.Grass)
+	for _, f in flecks do
+		local box = rectAround(f.x, f.z, f.r + 2)
+		local covered = intersect(box, area)
+		local inside = covered ~= nil
+			and covered.x0 == box.x0
+			and covered.x1 == box.x1
+			and covered.z0 == box.z0
+			and covered.z1 == box.z1
+		if not inside and needs(box) then
+			disc(f.x, f.z, f.r, M.Grass)
+			if covered then
+				block((covered.x0 + covered.x1) / 2, -2, (covered.z0 + covered.z1) / 2, covered.x1 - covered.x0, 4, covered.z1 - covered.z0, M.LeafyGrass)
+			end
+		end
 	end
-	task.wait()
-
-	-- Gekaufte Fläche: Gras mit Rasenflecken und weichem Rand
-	local x0, x1, z0, z1 = T.rect(state.area)
-	local w, d = x1 - x0, z1 - z0
-	local cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
-	block(cx, -2, cz, w, 4, d, M.LeafyGrass)
 	-- Weg vom Tor
-	block(0, -2, T.front - 12, 9, 4, 24, M.Sand)
+	if needs({ x0 = -4.5, x1 = 4.5, z0 = T.front - 24, z1 = T.front }) then
+		block(0, -2, T.front - 12, 9, 4, 24, M.Sand)
+	end
 	-- Vorplatz und Ankunftskreis (wie Land.luau)
 	local f = ParkConfig.front
-	block(0, -2, half + f.plazaDepth / 2 - 2, f.plazaHalfWidth * 2, 4, f.plazaDepth, M.Pavement)
-	disc(0, half + f.spawnDistance, f.spawnRadius + 4, M.Slate)
-	task.wait()
+	if needs({ x0 = -f.plazaHalfWidth, x1 = f.plazaHalfWidth, z0 = half - 2, z1 = half + f.plazaDepth - 2 }) then
+		block(0, -2, half + f.plazaDepth / 2 - 2, f.plazaHalfWidth * 2, 4, f.plazaDepth, M.Pavement)
+		disc(0, half + f.spawnDistance, f.spawnRadius + 4, M.Slate)
+	end
+	if full then
+		task.wait()
+	end
+
+	-- Grosser Dino-See (15.12.2026): immer da, vor den anderen Seen
+	local L = T.bigLake
+	if L and needs(rectAround(L.x, L.z, L.r + L.beach + 12)) then
+		buildBigLake(base)
+		task.wait()
+	end
 
 	-- Seen der Parkfläche (gross und klein)
+	-- 20.12.2026: feste Seen über den ganzen Park, gewelltes Ufer; im Schnee gefroren
 	for _, l in T.getLakes() do
-		if T.lakeVisible(state, l) then
-			local c = base * CFrame.new(l.x, 0, l.z)
-			disc(l.x, l.z, l.r + 4, M.Sand)
-			terrain:FillCylinder(c * CFrame.new(0, -8, 0), 16, l.r + 2, M.Sand)
-			terrain:FillCylinder(c * CFrame.new(0, 3, 0), 22, l.r, M.Air)
-			terrain:FillCylinder(c * CFrame.new(0, -3.5, 0), 5, l.r, M.Water)
+		if T.lakeVisible(state, l) and needs(rectAround(l.x, l.z, l.r * 1.25 + 8)) then
+			buildSmallLake(base, l, T.lakeFrozen(state, l))
 			task.wait()
 		end
 	end
 
 	-- Wasserbecken: hintere linke Ecke, Fels des Wasserfalls in der Ecke am Rand
 	local wz = T.waterZone(state)
-	if wz then
+	if wz and needsAny(waterRects(state)) then
 		local r = wz.r
 		local c = base * CFrame.new(wz.x, 0, wz.z)
 		disc(wz.x, wz.z, r + 5, M.Sand)
@@ -167,21 +573,20 @@ function Tycoon.buildTerrain(plotIndex: number, state: State)
 
 	-- Eiszeit-Ecke: hintere rechte Ecke, ganzer Boden Schnee, gefrorener See, Höhle, Gletscher
 	local iz = T.iceZone(state)
-	if iz then
-		local w, d = iz.x1 - iz.x0, iz.z1 - iz.z0
-		local cxI, czI = (iz.x0 + iz.x1) / 2, (iz.z0 + iz.z1) / 2
-		block(cxI, -2, czI, w + 4, 4, d + 4, M.Snow)
-		-- weicher Rand: Schneeflecken über die Kante
-		for i = 1, 14 do
-			local t = i / 14
-			disc(iz.x0 + rng:NextNumber(-3, 3), iz.z0 + d * t, rng:NextNumber(3, 6), M.Snow)
-			disc(iz.x0 + w * t, iz.z1 + rng:NextNumber(-3, 3), rng:NextNumber(3, 6), M.Snow)
-		end
-		-- Schneewehen
-		for i = 1, 6 + state.ice * 2 do
+	if iz and needsAny(iceRects(state)) then
+		-- 20.12.2026: weiche, ausfransende Schneefläche statt Rechteck (T.snowMask)
+		paintSnow(base, iz)
+		-- Schneewehen (nur wo Schnee liegt, nicht auf Seen)
+		for i = 1, 6 + state.ice * 3 do
 			local x = rng:NextNumber(iz.x0 + 4, iz.x1 - 4)
 			local z = rng:NextNumber(iz.z0 + 4, iz.z1 - 4)
-			if iz.lakeR <= 0 or (x - iz.lakeX) ^ 2 + (z - iz.lakeZ) ^ 2 > (iz.lakeR + 6) ^ 2 then
+			local onLake = false
+			for _, l in T.getLakes() do
+				if T.lakeVisible(state, l) and (x - l.x) ^ 2 + (z - l.z) ^ 2 < (l.r * 1.2 + 8) ^ 2 then
+					onLake = true
+				end
+			end
+			if not onLake and T.snowMask(iz, x, z) < 0.85 and (iz.lakeR <= 0 or (x - iz.lakeX) ^ 2 + (z - iz.lakeZ) ^ 2 > (iz.lakeR + 6) ^ 2) then
 				ball(x, -1.5, z, rng:NextNumber(3, 6), M.Snow)
 			end
 		end
@@ -217,6 +622,34 @@ function Tycoon.buildTerrain(plotIndex: number, state: State)
 			task.wait()
 		end
 	end
+end
+
+local wanted: { [number]: State } = {}
+local building: { [number]: boolean } = {}
+
+--- Bringt das Terrain der Parzelle auf den Stand `state`. Läuft schon ein Aufbau, übernimmt der den neuesten Stand
+--- gleich danach (nie zwei Aufbauten derselben Parzelle zur gleichen Zeit).
+function Tycoon.buildTerrain(plotIndex: number, state: State)
+	wanted[plotIndex] = state
+	if building[plotIndex] then
+		return
+	end
+	building[plotIndex] = true
+	while true do
+		local goal = wanted[plotIndex]
+		if terrainState[plotIndex] == key(goal) then
+			break
+		end
+		local ok, err = pcall(buildPlotTerrain, plotIndex, goal, builtState[plotIndex])
+		terrainState[plotIndex] = key(goal)
+		if ok then
+			builtState[plotIndex] = table.clone(goal)
+		else
+			builtState[plotIndex] = nil :: any -- halb gebaut: beim nächsten Mal alles neu
+			warn(`[ParkService] Ausbau-Terrain Parzelle {plotIndex}: {err}`)
+		end
+	end
+	building[plotIndex] = nil :: any
 end
 
 ---------------------------------------------------------------------------
@@ -270,7 +703,16 @@ local function textLabel(parent: Instance, name: string, pos: UDim2, size: UDim2
 	return l
 end
 
-type Pad = { line: string, model: Model, ring: BasePart, core: BasePart, title: TextLabel, stage: TextLabel, price: TextLabel, note: TextLabel, flashUntil: number }
+type Pad = { line: string, model: Model, parts: { [string]: BasePart }, ring: BasePart, core: BasePart, title: TextLabel, stage: TextLabel, price: TextLabel, note: TextLabel, flashUntil: number }
+
+--- 21.12.2026 (Wunsch des Nutzers): alle Pads einfach grün; grau, solange die Stufe noch gesperrt ist.
+local PAD_GREEN = { Rand = Color3.fromRGB(60, 143, 53), Deck = Color3.fromRGB(99, 207, 76), Kreis = Color3.fromRGB(139, 232, 112), Mitte = Color3.fromRGB(99, 207, 76) }
+local PAD_LOCKED = { Rand = Color3.fromRGB(92, 98, 94), Deck = Color3.fromRGB(140, 148, 142), Kreis = Color3.fromRGB(166, 174, 168), Mitte = Color3.fromRGB(140, 148, 142) }
+local function paintPad(pad: Pad, set: { [string]: Color3 })
+	for name, p in pad.parts do
+		p.Color = set[name]
+	end
+end
 
 local pads: { [Player]: { [string]: Pad } } = {}
 
@@ -280,12 +722,11 @@ local function setPadText(player: Player, pad: Pad)
 	local n, stage = T.nextStage(pad.line, state)
 	pad.title.Text = info.title
 	if n == nil or stage == nil then
-		pad.stage.Text = "Alles gekauft"
+		pad.stage.Text = "All bought"
 		pad.price.Text = "MAX"
 		pad.price.TextColor3 = Color3.fromRGB(255, 225, 90)
 		pad.note.Text = ""
-		pad.core.Color = info.dark
-		pad.ring.Color = Color3.fromRGB(255, 210, 80)
+		paintPad(pad, PAD_GREEN)
 		return
 	end
 	local needs = T.needs(pad.line, n)
@@ -294,18 +735,16 @@ local function setPadText(player: Player, pad: Pad)
 	if pad.line == "area" then
 		extra = ` · {T.area[n].dinos} Dinos`
 	end
-	pad.stage.Text = `Stufe {n}: {stage.name}{extra}`
-	pad.price.Text = `{T.formatNumber(stage.price)} Münzen`
+	pad.stage.Text = `Stage {n}: {stage.name}{extra}`
+	pad.price.Text = `{T.formatNumber(stage.price)} coins`
 	if locked then
 		pad.price.TextColor3 = Color3.fromRGB(190, 190, 190)
-		pad.note.Text = `Erst Park Stufe {needs}`
-		pad.core.Color = Color3.fromRGB(90, 96, 100)
-		pad.ring.Color = Color3.fromRGB(140, 146, 150)
+		pad.note.Text = `Park level {needs} first`
+		paintPad(pad, PAD_LOCKED)
 	else
 		pad.price.TextColor3 = Color3.fromRGB(255, 225, 90)
-		pad.note.Text = "Drauflaufen zum Kaufen"
-		pad.core.Color = info.dark
-		pad.ring.Color = info.color
+		pad.note.Text = "Step on to buy"
+		paintPad(pad, PAD_GREEN)
 	end
 end
 
@@ -360,11 +799,20 @@ local function writeAttributes(player: Player)
 		model:SetAttribute("Tycoon_fence", state.fence)
 		model:SetAttribute("Tycoon_water", state.water)
 		model:SetAttribute("Tycoon_ice", state.ice)
-		model:SetAttribute("Tycoon_cap", T.capacity(state))
+		model:SetAttribute("Tycoon_rock", state.rock)
+		model:SetAttribute("Tycoon_cap", Tycoon.capacity(player))
 	end
 end
 
 local onChanged: ((player: Player) -> ())? = nil
+
+--- 20.12.2026: Plätze mit Robux gekauft (MonetizationService -> ParkService.capacityChanged).
+function Tycoon.capacityChanged(player: Player)
+	writeAttributes(player)
+	if onChanged then
+		onChanged(player)
+	end
+end
 
 --- Wird nach jedem Kauf aufgerufen (ParkService: Kapazität an die Clients).
 function Tycoon.setChangedCallback(fn: (player: Player) -> ())
@@ -391,6 +839,11 @@ function Tycoon.apply(player: Player, state: State)
 	end
 end
 
+--- 15.12.2026: Ausbau beim Rebirth zurücksetzen (das Profil hat extra.ParkTycoon schon gelöscht).
+function Tycoon.reset(player: Player)
+	Tycoon.apply(player, T.sanitize(nil))
+end
+
 local function purchase(player: Player, pad: Pad)
 	if busy[player] then
 		return
@@ -401,7 +854,7 @@ local function purchase(player: Player, pad: Pad)
 		return
 	end
 	if T.needs(pad.line, n) > state.area then
-		flash(pad, `Erst Park Stufe {T.needs(pad.line, n)} kaufen`, Color3.fromRGB(255, 170, 120))
+		flash(pad, `Buy park level {T.needs(pad.line, n)} first`, Color3.fromRGB(255, 170, 120))
 		playSound(pad.core, errorSound)
 		return
 	end
@@ -414,9 +867,9 @@ local function purchase(player: Player, pad: Pad)
 		busy[player] = false
 		if err == "insufficientCoins" then
 			local have = Data.getCoins(player) or 0
-			flash(pad, `Dir fehlen {T.formatNumber(stage.price - have)} Münzen`, Color3.fromRGB(255, 120, 110))
+			flash(pad, `You need {T.formatNumber(stage.price - have)} more coins`, Color3.fromRGB(255, 120, 110))
 		else
-			flash(pad, "Geht gerade nicht", Color3.fromRGB(255, 120, 110))
+			flash(pad, "Not possible right now", Color3.fromRGB(255, 120, 110))
 		end
 		playSound(pad.core, errorSound)
 		return
@@ -433,7 +886,7 @@ local function purchase(player: Player, pad: Pad)
 			error("Stufe passt nicht")
 		end
 		(cur :: any)[line] = n
-		extra.ParkTycoon = { area = cur.area, fence = cur.fence, water = cur.water, ice = cur.ice }
+		extra.ParkTycoon = { v = 2, area = cur.area, fence = cur.fence, water = cur.water, ice = cur.ice, rock = cur.rock }
 		return true
 	end)
 	if not saved then
@@ -441,18 +894,18 @@ local function purchase(player: Player, pad: Pad)
 			Data.addCoins(player, stage.price, "parkTycoonRefund")
 		end
 		busy[player] = false
-		flash(pad, "Fehler beim Speichern", Color3.fromRGB(255, 120, 110))
+		flash(pad, "Error while saving", Color3.fromRGB(255, 120, 110))
 		return
 	end
 	local newState = table.clone(state);
 	(newState :: any)[line] = n
 	Tycoon.apply(player, newState)
-	flash(pad, `Gekauft: {stage.name}!`, Color3.fromRGB(150, 255, 140))
+	flash(pad, `Bought: {stage.name}!`, Color3.fromRGB(150, 255, 140))
 	playSound(pad.core, purchaseSound)
 	-- Kurzer Puls auf dem Feld
 	local ring = pad.ring
 	local size0 = ring.Size
-	ring.Size = size0 + Vector3.new(0, 3, 3)
+	ring.Size = size0 + Vector3.new(0, 1.6, 1.6)
 	TweenService:Create(ring, TweenInfo.new(0.5, Enum.EasingStyle.Back), { Size = size0 }):Play()
 	task.wait(0.6)
 	busy[player] = false
@@ -463,58 +916,32 @@ local function buildPad(player: Player, model: Model, plotIndex: number, line: s
 	local pos = T.pads[line]
 	local info = T.info[line]
 	local r = T.padRadius
-	local cf = base * CFrame.new(pos.X, T.groundY + 0.15, pos.Y)
+	-- 21.12.2026 (Wunsch des Nutzers): einfache runde grüne Pads und schlichte, kleinere Schilder (Shared/ParkKit).
+	local cf = base * CFrame.new(pos.X, T.groundY - 0.1, pos.Y)
 	local holder = Instance.new("Model")
 	holder.Name = "BuyPad_" .. line
 	holder:SetAttribute("Line", line)
-	cylinder(holder, "Base", r + 1.1, 0.5, cf * CFrame.new(0, 0.2, 0), Color3.fromRGB(70, 74, 78), M.Slate)
-	local ring = cylinder(holder, "Ring", r + 0.5, 0.7, cf * CFrame.new(0, 0.35, 0), info.color, M.Neon)
-	local core = cylinder(holder, "Core", r - 0.4, 0.8, cf * CFrame.new(0, 0.42, 0), info.dark, M.SmoothPlastic)
-	-- Kleiner Sockel mit Symbol-Licht
-	local light = Instance.new("PointLight")
-	light.Color = info.color
-	light.Range = 12
-	light.Brightness = 0.6
-	light.Parent = ring
-	-- Unsichtbarer Auslöser (hoch, damit Füsse ihn sicher treffen)
+	local padModel = ParkKit.build("Pad", cf, holder, { collide = true })
+	local signModel = ParkKit.build("PadSign", cf * CFrame.new(0, 0, -r - 1), holder, { collide = true })
+	local parts: { [string]: BasePart } = {}
+	for name in PAD_GREEN do
+		parts[name] = padModel:FindFirstChild(name) :: BasePart
+	end
+	local ring, core = parts.Rand, parts.Mitte
+	-- Unsichtbarer Auslöser (hoch, damit Füsse ihn sicher treffen; das Pad ist 0.7 hoch)
 	local trigger = newPart(holder, {
 		Name = "Trigger",
 		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(4, (r - 0.6) * 2, (r - 0.6) * 2),
-		CFrame = cf * CFrame.new(0, 2.4, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Size = Vector3.new(4.5, (r - 0.3) * 2, (r - 0.3) * 2),
+		CFrame = cf * CFrame.new(0, 2.6, 0) * CFrame.Angles(0, 0, math.rad(90)),
 		Transparency = 1,
 		CanTouch = true,
 	})
-	-- Grosses Schild hinter dem Feld (zwei Pfosten, Tafel schaut zum Spawn), gut lesbar auch von weitem
-	local boardW, boardH = 11, 5.6
-	local boardCF = cf * CFrame.new(0, 5.2 + boardH / 2, -r - 1.2) * CFrame.Angles(0, math.pi, 0)
-	for _, sx in { -1, 1 } do
-		newPart(holder, {
-			Name = "SignPost",
-			Size = Vector3.new(0.6, 5.2 + boardH, 0.6),
-			CFrame = cf * CFrame.new(sx * (boardW / 2 - 0.6), (5.2 + boardH) / 2, -r - 1.2),
-			Color = Color3.fromRGB(60, 64, 70),
-			Material = M.Metal,
-			CanCollide = true,
-		})
-	end
-	local board = newPart(holder, {
-		Name = "SignBoard",
-		Size = Vector3.new(boardW, boardH, 0.4),
-		CFrame = boardCF,
-		Color = Color3.fromRGB(24, 34, 30),
-		Material = M.SmoothPlastic,
-	})
-	newPart(holder, {
-		Name = "SignTrim",
-		Size = Vector3.new(boardW + 0.4, 0.35, 0.5),
-		CFrame = boardCF * CFrame.new(0, boardH / 2 + 0.1, 0),
-		Color = info.color,
-		Material = M.Neon,
-	})
+	-- Text auf der Tafel des Schilds (Tafel schaut zum Spawn = lokale +Z-Seite = Fläche "Back")
+	local board = signModel:FindFirstChild("Panel") :: BasePart
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "Label"
-	gui.Face = Enum.NormalId.Front
+	gui.Face = Enum.NormalId.Back
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = 40
 	gui.LightInfluence = 0
@@ -522,23 +949,15 @@ local function buildPad(player: Player, model: Model, plotIndex: number, line: s
 	gui.Adornee = board
 	local frame = Instance.new("Frame")
 	frame.Size = UDim2.fromScale(1, 1)
-	frame.BackgroundColor3 = Color3.fromRGB(24, 34, 30)
-	frame.BackgroundTransparency = 0.18
+	frame.BackgroundTransparency = 1
 	frame.Parent = gui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 14)
-	corner.Parent = frame
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3
-	stroke.Color = info.color
-	stroke.Parent = frame
 	local title = textLabel(frame, "Title", UDim2.fromScale(0.05, 0.04), UDim2.fromScale(0.9, 0.27), info.color, 2)
-	local stageL = textLabel(frame, "Stage", UDim2.fromScale(0.05, 0.33), UDim2.fromScale(0.9, 0.2), Color3.new(1, 1, 1))
+	local stageL = textLabel(frame, "Stage", UDim2.fromScale(0.05, 0.33), UDim2.fromScale(0.9, 0.2), Color3.new(1, 1, 1), 1.5)
 	local price = textLabel(frame, "Price", UDim2.fromScale(0.05, 0.54), UDim2.fromScale(0.9, 0.25), Color3.fromRGB(255, 225, 90), 2)
-	local note = textLabel(frame, "Note", UDim2.fromScale(0.05, 0.8), UDim2.fromScale(0.9, 0.16), Color3.new(1, 1, 1))
+	local note = textLabel(frame, "Note", UDim2.fromScale(0.05, 0.8), UDim2.fromScale(0.9, 0.16), Color3.new(1, 1, 1), 1.5)
 	gui.Parent = holder
 	holder.Parent = model
-	local pad: Pad = { line = line, model = holder, ring = ring, core = core, title = title, stage = stageL, price = price, note = note, flashUntil = 0 }
+	local pad: Pad = { line = line, model = holder, parts = parts, ring = ring, core = core, title = title, stage = stageL, price = price, note = note, flashUntil = 0 }
 	trigger.Touched:Connect(function(hit: BasePart)
 		local character = hit.Parent
 		if character == nil or Players:GetPlayerFromCharacter(character) ~= player then
@@ -561,6 +980,9 @@ if game:GetService("RunService"):IsStudio() then
 	hook.Name = "ParkTycoonTest"
 	hook.Event:Connect(function(player: Player, raw: any)
 		if models[player] then
+			if type(raw) == "table" then
+				raw.v = 2 -- Test-Stand ist schon im neuen Format (7 Parkstufen)
+			end
 			Tycoon.apply(player, T.sanitize(raw))
 		end
 	end)

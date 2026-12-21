@@ -31,6 +31,8 @@ export type DinoStat = {
 	bodyPlan: string,
 	diet: string, -- "Fleisch" | "Pflanzen" | "Fisch" | "Allesfresser"
 	tags: { string },
+	--- 18.12.2026: Limited-Dino aus dem Shop-Paket (Config/Limited.luau, LimitedService); in keinem Ei, nie in Bot-Teams
+	limited: boolean?,
 }
 
 export type HybridStat = {

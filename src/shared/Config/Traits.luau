@@ -137,7 +137,7 @@ Traits.list = {
 		value = 0,
 		max = 0,
 		name = "Dino-Bonus",
-		text = "{value} {stat} für {dino}",
+		text = "{value} {stat} for {dino}",
 		icon = "dino",
 	},
 	-- B: Typ- und Zeitalter-Boni
@@ -151,7 +151,7 @@ Traits.list = {
 		max = 0.25,
 		filter = { tag = "Fleischfresser" },
 		name = "Fleischfresser",
-		text = "{value} Schaden für Fleischfresser",
+		text = "{value} damage for carnivores",
 		icon = "damage",
 	},
 	{
@@ -165,22 +165,24 @@ Traits.list = {
 		max = 0.25,
 		filter = { notTag = "Fleischfresser" },
 		name = "Pflanzenfresser",
-		text = "{value} Verteidigung für Pflanzenfresser",
+		text = "{value} defense for herbivores",
 		icon = "defense",
 	},
 	{
+		-- 19.12.2026 (Wunsch des Nutzers): Tempo bringt im Kampf nichts, keine Tempo-Karten mehr. Nicht mehr im Angebot;
+		-- wer den Trait schon hat (oder noch offen im Angebot), bekommt Angriff statt Tempo.
 		id = "Flyer",
 		tier = "Common",
 		weight = 1,
-		offer = true,
+		offer = false,
 		effect = "stat",
-		stats = { "speed" },
+		stats = { "attack" },
 		value = 0.10,
 		max = 0.30,
 		filter = { tag = "Luft" },
-		name = "Flieger",
-		text = "{value} Tempo für Flieger",
-		icon = "speed",
+		name = "Flyers",
+		text = "{value} attack for flyers",
+		icon = "damage",
 	},
 	{
 		id = "Aquatic",
@@ -192,8 +194,8 @@ Traits.list = {
 		value = 0.10,
 		max = 0.30,
 		filter = { tag = "Wasser" },
-		name = "Wasser-Dinos",
-		text = "{value} HP für Wasser-Dinos",
+		name = "Water Dinos",
+		text = "{value} HP for water dinos",
 		icon = "hp",
 	},
 	{
@@ -207,8 +209,8 @@ Traits.list = {
 		max = 0.25,
 		filter = { tag = "Trias" },
 		team = { tag = "Trias", min = 2 },
-		name = "Trias-Rudel",
-		text = "{value} HP, Angriff und Verteidigung für Trias-Dinos (ab 2 Trias-Dinos im Team)",
+		name = "Triassic Pack",
+		text = "{value} HP, attack and defense for Triassic dinos (from 2 Triassic dinos in the team)",
 		icon = "dino",
 	},
 	{
@@ -221,8 +223,8 @@ Traits.list = {
 		max = 0.25,
 		filter = { tag = "Kreide" },
 		team = { tag = "Kreide", min = 2 },
-		name = "Kreide-Rudel",
-		text = "{value} Schaden für Kreide-Dinos (ab 2 Kreide-Dinos im Team)",
+		name = "Cretaceous Pack",
+		text = "{value} damage for Cretaceous dinos (from 2 Cretaceous dinos in the team)",
 		icon = "damage",
 	},
 	-- G: Lexikon-Belohnungen. Das Spiel hat noch KEINE Lexikon-Belohnungen (docs/systeme/Lexicon.md): darum nicht im
@@ -235,8 +237,8 @@ Traits.list = {
 		effect = "lexiconReward",
 		value = 0.10,
 		max = 0.50,
-		name = "Sammler",
-		text = "{value} Lexikon-Belohnungen",
+		name = "Collector",
+		text = "{value} index rewards",
 		icon = "lexicon",
 	},
 
@@ -251,8 +253,8 @@ Traits.list = {
 		value = 0.05,
 		max = 0.25,
 		filter = { hybrid = true },
-		name = "Hybrid-Kraft",
-		text = "{value} Stärke für Hybride (HP, Angriff, Verteidigung)",
+		name = "Hybrid Power",
+		text = "{value} power for hybrids (HP, attack, defense)",
 		icon = "hybrid",
 	},
 	{
@@ -264,8 +266,8 @@ Traits.list = {
 		value = 0.03,
 		max = 0.12,
 		filter = { hybrid = true },
-		name = "Hybrid-Krit",
-		text = "{value} Krit-Chance für Hybride",
+		name = "Hybrid Crit",
+		text = "{value} crit chance for hybrids",
 		icon = "perfect",
 	},
 	{
@@ -277,8 +279,8 @@ Traits.list = {
 		value = 0.05,
 		max = 0.25,
 		filter = { hybrid = true },
-		name = "Hybrid-Ladung",
-		text = "Spezialfähigkeit von Hybriden lädt {value} schneller",
+		name = "Hybrid Charge",
+		text = "Hybrids' special ability charges {value} faster",
 		icon = "special",
 	},
 
@@ -292,8 +294,8 @@ Traits.list = {
 		variant = "Gold",
 		value = 0.08,
 		max = 0.40,
-		name = "Goldgräber",
-		text = "{value} Chance auf Gold (relativ)",
+		name = "Gold Digger",
+		text = "{value} chance of Gold (relative)",
 		icon = "luck",
 	},
 	{
@@ -305,8 +307,8 @@ Traits.list = {
 		variant = "Shadow",
 		value = 0.05,
 		max = 0.25,
-		name = "Schattenjäger",
-		text = "{value} Chance auf Shadow (relativ)",
+		name = "Shadow Hunter",
+		text = "{value} chance of Shadow (relative)",
 		icon = "luck",
 	},
 	{
@@ -318,8 +320,8 @@ Traits.list = {
 		rarity = "Legendary",
 		value = 0.03,
 		max = 0.15,
-		name = "Legenden-Spürsinn",
-		text = "{value} Chance auf Legendär (relativ)",
+		name = "Legend Sense",
+		text = "{value} chance of Legendary (relative)",
 		icon = "luck",
 	},
 	{
@@ -331,8 +333,8 @@ Traits.list = {
 		rarity = "Mythic",
 		value = 0.02,
 		max = 0.10,
-		name = "Mythen-Spürsinn",
-		text = "{value} Chance auf Mythisch (relativ)",
+		name = "Myth Sense",
+		text = "{value} chance of Mythic (relative)",
 		icon = "luck",
 	},
 	{
@@ -344,8 +346,8 @@ Traits.list = {
 		rarity = "Secret",
 		value = 0.01,
 		max = 0.05,
-		name = "Geheimnis-Spürsinn",
-		text = "{value} Chance auf Secret (relativ)",
+		name = "Secret Sense",
+		text = "{value} chance of Secret (relative)",
 		icon = "luck",
 	},
 	{
@@ -356,8 +358,8 @@ Traits.list = {
 		effect = "packDiscount",
 		value = 0.05,
 		max = 0.15,
-		name = "Schnäppchen",
-		text = "Alle Eier {value} günstiger",
+		name = "Bargain",
+		text = "All eggs {value} cheaper",
 		icon = "pack",
 	},
 	{
@@ -368,8 +370,8 @@ Traits.list = {
 		effect = "petCoins",
 		value = 0.05,
 		max = 0.25,
-		name = "Pet-Fleiss",
-		text = "{value} Münzen von deinen Pets",
+		name = "Busy Pets",
+		text = "{value} coins from your pets",
 		icon = "coins",
 	},
 	{
@@ -380,8 +382,8 @@ Traits.list = {
 		effect = "koHeal",
 		value = 0.05,
 		max = 0.15,
-		name = "Zweiter Atem",
-		text = "Nach einem gegnerischen K.O. heilt dein Dino {value} seiner max. HP",
+		name = "Second Wind",
+		text = "After knocking out an enemy, your dino heals {value} of its max HP",
 		icon = "hp",
 	},
 
@@ -394,8 +396,8 @@ Traits.list = {
 		effect = "comboWindow",
 		value = 0.2,
 		max = 0.4,
-		name = "Kombo-Meister",
-		text = "Kombo-Fenster {value}",
+		name = "Combo Master",
+		text = "Combo window {value}",
 		icon = "perfect",
 	},
 	{
@@ -406,8 +408,8 @@ Traits.list = {
 		effect = "fossilsPerWin",
 		value = 0.10,
 		max = 0.50,
-		name = "Fossilien-Jäger",
-		text = "Fossilien pro Sieg {value}",
+		name = "Fossil Hunter",
+		text = "Fossils per win {value}",
 		icon = "currency",
 	},
 	{
@@ -418,8 +420,8 @@ Traits.list = {
 		effect = "blockWindow",
 		value = 0.1,
 		max = 0.2,
-		name = "Block-Meister",
-		text = "Block-Fenster {value}",
+		name = "Block Master",
+		text = "Block window {value}",
 		icon = "shield",
 	},
 	{
@@ -430,8 +432,8 @@ Traits.list = {
 		effect = "fusionDiscount",
 		value = 0.10,
 		max = 0.30,
-		name = "Labor-Profi",
-		text = "Hybrid-Fusion kostet {value} weniger Fossilien",
+		name = "Lab Pro",
+		text = "Hybrid fusion costs {value} fewer fossils",
 		icon = "dna",
 	},
 	{
@@ -443,7 +445,7 @@ Traits.list = {
 		value = 0.10,
 		max = 0.50,
 		name = "Trainer",
-		text = "XP {value} für alle Dinos",
+		text = "XP {value} for all dinos",
 		icon = "xp",
 	},
 } :: { TraitDef }
@@ -473,7 +475,7 @@ Traits.species = {
 	byRole = {
 		Tank = { stats = { "hp" }, share = 1 },
 		Damage = { stats = { "attack" }, share = 1 },
-		Speed = { stats = { "speed" }, share = 1 },
+		Speed = { stats = { "attack" }, share = 1 }, -- 19.12.2026: vorher "speed" (Wunsch des Nutzers)
 		Balanced = { stats = { "hp", "attack", "defense" }, share = 0.4 },
 	},
 	overrides = {} :: { [string]: { stats: { string }, pct: number } },
@@ -485,17 +487,17 @@ Traits.species = {
 --- Anzeige-Namen der Kampfwerte (Deutsch).
 Traits.statNames = {
 	hp = "HP",
-	attack = "Angriff",
+	attack = "Attack",
 	defense = "Verteidigung",
 	speed = "Tempo",
 }
 
 --- Seltenheit der Traits (Anzeige). Farben: Theme.rarityColor(tier) im Client.
 Traits.tierNames = {
-	Common = "Gewöhnlich",
-	Rare = "Selten",
-	Epic = "Episch",
-	Legendary = "Legendär",
+	Common = "Common",
+	Rare = "Rare",
+	Epic = "Epic",
+	Legendary = "Legendary",
 }
 
 --- Client-Anzeige. Menüs 10–19: Trait-Wahl 16 (über Menüs/Boost-Leiste, unter Welten-Effekt 17 und Rebirth-Effekt 18,
@@ -507,27 +509,27 @@ Traits.ui = {
 }
 
 Traits.texts = {
-	pickTitle = "Wähle deinen Trait",
-	pickSubtitle = "Er bleibt für immer, auch nach jedem weiteren Rebirth.",
-	pickButton = "Wählen",
-	laterButton = "Später",
-	pendingHint = "Du hast einen Trait zur Wahl offen. Erst danach geht der nächste Rebirth.",
-	pendingButton = "Trait wählen",
-	ownedTitle = "Deine Traits",
-	ownedEmpty = "Noch keine Traits. Beim nächsten Rebirth wählst du deinen ersten.",
+	pickTitle = "Choose your trait",
+	pickSubtitle = "It stays forever, even after every further rebirth.",
+	pickButton = "Choose",
+	laterButton = "Later",
+	pendingHint = "You have a trait to choose. Only then can you do the next rebirth.",
+	pendingButton = "Choose trait",
+	ownedTitle = "Your Traits",
+	ownedEmpty = "No traits yet. At your next rebirth you choose your first one.",
 	stackText = "×{stacks}",
-	cappedText = "(Höchstwert)",
-	ownedNow = "Hast du: {value}",
-	pickedToast = "Neuer Trait: {name} ({text})",
-	gainLine = "1 Trait aus 3 zur Wahl (bleibt für immer)",
-	keepLine = "Deine Traits (Rebirth-Boni)",
+	cappedText = "(Max)",
+	ownedNow = "You have: {value}",
+	pickedToast = "New trait: {name} ({text})",
+	gainLine = "Choose 1 of 3 traits (stays forever)",
+	keepLine = "Your traits (rebirth bonuses)",
 	--- Welle E 08.12.2026: Stufe einer Karte (Payload `level` = Stapel nach der Wahl bzw. jetzt).
-	levelText = "Stufe {level}",
-	levelUpText = "Stufe {from} -> {to}",
+	levelText = "Level {level}",
+	levelUpText = "Level {from} -> {to}",
 	--- Welle E 08.12.2026: Neu würfeln mit Robux (Produkt TraitReroll, Preis aus Monetization).
-	rerollButton = "Neu würfeln",
+	rerollButton = "Reroll",
 	rerollPrice = "{price} R$",
-	rerollStoredHint = "Gespeichert: {count}x Neu würfeln",
+	rerollStoredHint = "Saved: {count}x reroll",
 }
 
 --- Welle E 08.12.2026: Neu würfeln. useStored = ein gespeichertes Guthaben (extra.Shop.traitRerolls)
@@ -539,15 +541,15 @@ Traits.reroll = {
 }
 
 Traits.messages = {
-	traitPending = "Wähle zuerst deinen Trait (Rebirth-Fenster).",
-	noOffer = "Gerade ist keine Wahl offen.",
-	invalidChoice = "Diese Wahl gibt es nicht mehr. Bitte nochmal.",
-	notLoaded = "Dein Spielstand ist noch nicht geladen.",
-	tooFast = "Bitte warte kurz.",
-	failed = "Das hat nicht geklappt. Versuche es nochmal.",
+	traitPending = "Choose your trait first (rebirth window).",
+	noOffer = "There is no choice open right now.",
+	invalidChoice = "This choice no longer exists. Please try again.",
+	notLoaded = "Your save is not loaded yet.",
+	tooFast = "Please wait a moment.",
+	failed = "That didn't work. Try again.",
 	--- Welle E 08.12.2026
-	rerolled = "Neue Auswahl!",
-	rerollDisabled = "Neu würfeln gibt es gerade nicht.",
+	rerolled = "New selection!",
+	rerollDisabled = "Rerolling is not available right now.",
 }
 
 ---------------------------------------------------------------------------
@@ -669,8 +671,8 @@ function Traits.get(id: string): TraitDef?
 		table.insert(statText, Traits.statNames[key] or key)
 	end
 	local joined = if #statText >= 3
-		then table.concat(statText, ", ", 1, #statText - 1) .. " und " .. statText[#statText]
-		else table.concat(statText, " und ")
+		then table.concat(statText, ", ", 1, #statText - 1) .. " and " .. statText[#statText]
+		else table.concat(statText, " and ")
 	local def: TraitDef = {
 		id = id,
 		tier = base.tier,
@@ -682,7 +684,12 @@ function Traits.get(id: string): TraitDef?
 		filter = { species = dinoId },
 		stats = stats,
 		name = `{base.name}: {dinoName}`,
-		text = (string.gsub(string.gsub(base.text, "{dino}", dinoName), "{stat}", joined)),
+		-- Ersatz als Funktion: "%" im Namen oder in den Werten bricht string.gsub sonst ab (15.12.2026)
+		text = (string.gsub(string.gsub(base.text, "{dino}", function(): string
+			return dinoName
+		end), "{stat}", function(): string
+			return joined
+		end)),
 		icon = base.icon,
 	}
 	speciesDefs[id] = def
@@ -726,7 +733,12 @@ function Traits.describe(id: string, total: number?): string
 		return id
 	end
 	local value = if total ~= nil then total else def.value
-	return (string.gsub(def.text, "{value}", Traits.formatValue(def, value)))
+	-- 15.12.2026 (Rebirth-Bug): Ersatz als Funktion, sonst bricht das "%" in "+25 %" string.gsub ab
+	-- ("invalid use of '%' in replacement string") und der Rebirth-Zustand mit Trait-Angebot fällt aus.
+	local formatted = Traits.formatValue(def, value)
+	return (string.gsub(def.text, "{value}", function(): string
+		return formatted
+	end))
 end
 
 function Traits.tierName(tier: string): string

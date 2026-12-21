@@ -20,6 +20,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Aura = require(script.Parent.Parent.Aura)
 local Fx = require(script.Parent.Fx)
 
 local VariantFrame = {}
@@ -220,28 +221,20 @@ function VariantFrame.apply(opts: { [string]: any }): () -> ()
 			Name = "VariantAura",
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
-			ZIndex = if style.particle == "smoke" then 5 else 7,
+			ZIndex = 5, -- Effekte hinter dem Modell, Augen und Konturen bleiben frei
 		}, image)
 		table.insert(made, layer)
-		local count = 5 + tier * 2
+		local count = if style.particle == "smoke" then 4 else math.min(4 + tier, 8)
 		for i = 1, count do
 			local colors = style.colors
 			local color = if #colors > 0 then colors[(i % #colors) + 1] else Color3.fromHSV((i / count) % 1, 0.8, 1)
 			local obj: GuiObject
 			local size: number
 			if style.particle == "smoke" then
-				size = 0.22 + (i % 3) * 0.06
-				obj = new("Frame", {
-					Name = "Bit",
-					AnchorPoint = Vector2.new(0.5, 0.5),
-					Size = UDim2.fromScale(size, size),
-					SizeConstraint = Enum.SizeConstraint.RelativeXX,
-					BackgroundColor3 = color,
-					BackgroundTransparency = 0.4,
-					BorderSizePixel = 0,
-					ZIndex = 5,
-				}, layer)
-				new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, obj)
+				size = 0.41 + (i % 3) * 0.07
+				obj = Aura.glow(layer, color:Lerp(style.shimmer, 0.6), 0.30, 5)
+				obj.SizeConstraint = Enum.SizeConstraint.RelativeXX
+				obj.Size = UDim2.fromScale(size, size)
 			elseif style.particle == "spark" then
 				size = 0.06
 				obj = new("Frame", {
@@ -254,19 +247,10 @@ function VariantFrame.apply(opts: { [string]: any }): () -> ()
 				}, layer)
 				new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, obj)
 			else
-				size = if style.particle == "star" then 0.06 + (i % 3) * 0.025 else 0.1 + (i % 3) * 0.04
-				obj = new("TextLabel", {
-					Name = "Bit",
-					AnchorPoint = Vector2.new(0.5, 0.5),
-					Size = UDim2.fromScale(size, size),
-					SizeConstraint = Enum.SizeConstraint.RelativeXX,
-					BackgroundTransparency = 1,
-					Text = if style.particle == "star" and i % 2 == 0 then "•" else "✦",
-					TextScaled = true,
-					TextColor3 = color,
-					Font = Enum.Font.GothamBold,
-					ZIndex = 7,
-				}, layer)
+				-- Helle Sterne mit einigen kleineren Diamanten. Die Mitte bleibt dem Dino.
+				size = if i % 3 == 1 then 0.11 else 0.04
+				obj = Aura.glint(layer, Vector3.new(0.5, 0.5, size), color, 7)
+				obj.SizeConstraint = Enum.SizeConstraint.RelativeXX
 			end
 			table.insert(bits, { obj = obj, x = ((i * 0.618) % 1) * 0.84 + 0.08, phase = (i * 0.37) % 1, speed = 0.35 + (i % 4) * 0.08, size = size })
 		end
@@ -308,7 +292,7 @@ function VariantFrame.apply(opts: { [string]: any }): () -> ()
 				obj.Position = UDim2.fromScale(b.x + math.sin(now + i) * 0.04, 1.02 - t * 0.9)
 				local s = b.size * (0.6 + t * 0.9)
 				obj.Size = UDim2.fromScale(s, s)
-				obj.BackgroundTransparency = 0.25 + 0.75 * t
+				obj.BackgroundTransparency = 1 - 0.34 * math.sin(t * math.pi)
 			elseif style.particle == "spark" then
 				-- Funken schiessen hoch
 				obj.Position = UDim2.fromScale(b.x, 1 - t * 1.1)
@@ -316,13 +300,16 @@ function VariantFrame.apply(opts: { [string]: any }): () -> ()
 			else
 				-- Glitzer/Sterne: an fester Stelle funkeln (Galaxy) oder langsam steigen
 				local y = if style.particle == "star" then ((b.phase * 1.7) % 0.9) + 0.05 else 0.95 - t * 0.85
-				obj.Position = UDim2.fromScale(b.x, y)
+				local edge = if b.x < 0.5 then b.x * 0.43 else 1 - (1 - b.x) * 0.43
+				obj.Position = UDim2.fromScale(edge, y)
 				local tw = math.sin(t * math.pi)
-				local label = obj :: TextLabel
-				label.TextTransparency = 1 - tw
-				label.Rotation = t * 90
-				if rainbowBits then
-					label.TextColor3 = Color3.fromHSV((now * 0.3 + i * 0.13) % 1, 0.8, 1)
+				local size = b.size * tw
+				obj.Size = UDim2.fromScale(size, size)
+				if b.size < 0.1 then
+					obj.BackgroundTransparency = 1 - tw
+					if rainbowBits then
+						obj.BackgroundColor3 = Color3.fromHSV((now * 0.3 + i * 0.13) % 1, 0.8, 1)
+					end
 				end
 			end
 		end

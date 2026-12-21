@@ -10,7 +10,9 @@
 	  BoardStrip, BoardCrown, BoardSide, BoardBack   Leuchtleisten, Krone mit Titel, Seitenflächen in Zeitalter-Farbe
 	Attribute an ArenaScreen: ArenaScreen = true, ScreenSlot = "Main", ScreenMode = "Idle" ("Live", "Replay").
 	Später schreibt der Kampf/die Wiederholung die Texte (Left, Right, Status) und setzt ScreenMode.
-	Werte: Config/MapLook/Arena.luau board. Python-Nachbau: tools/mapview/detail_arena.py build_board.
+	Ausbau 19.12.2026 (Upscale, 13 Teile): BoardFrame (Rahmen um den Bildschirm), BoardCorner (Ecken), BoardGable
+	(Schultern neben der Krone), BoardCrest (Leiste über dem Titel), BoardFin (Spitzen auf den Seitenflächen).
+	Werte: Config/MapLook/Arena.luau board. Python-Nachbau (Stand vor dem Ausbau): detail_arena.py build_board.
 ]]
 
 local Blocks = require(script.Parent.Parent.Parent.Blocks)
@@ -154,6 +156,25 @@ function Board.build(K: Util.Kit, ctx: Blocks.Ctx): BasePart
 			shadow = true,
 		})
 	end
+	-- Ausbau: Rahmen liegt auf dem Rand des Gehäuses, der Bildschirm (W - 2 * inset) bleibt frei
+	local frameColor = Util.tone(K.banner, -0.12)
+	for _, yy in { bot + 0.3, bot + H - 0.3 } do
+		Util.part(c, "BoardFrame", CFrame.new(x0, yy, zb - 0.6), V3(W - 2, 2.6, 1.4), frameColor)
+	end
+	for _, side in { -1, 1 } do
+		local fx = x0 + side * (W / 2 + 0.3)
+		Util.part(c, "BoardFrame", CFrame.new(fx, yc, zb - 0.6), V3(2.8, H - 3, 1.2), frameColor)
+		for _, yy in { bot + 0.4, bot + H - 0.4 } do
+			Util.part(c, "BoardCorner", CFrame.new(fx, yy, zb - 0.8), V3(5, 5, 2.2), K.trim)
+		end
+		Util.part(c, "BoardGable", Util.fromAxes(V3(x0 + side * 27.5, bot + H + 2 + 3, zb + dep / 2), V3(0, 0, side), V3(0, 1, 0)), V3(1.8, 6, 11), Util.tone(K.banner, -0.2), {
+			shape = "Wedge",
+		})
+		Util.part(c, "BoardFin", Util.fromAxes(V3(x0 + side * (W / 2 + 4.5), yc + H * 0.35 + 3.5, zb + dep / 2), V3(0, 0, side), V3(0, 1, 0)), V3(dep + 1, 7, 5), K.trim, {
+			shape = "Wedge",
+		})
+	end
+	Util.part(c, "BoardCrest", CFrame.new(x0, bot + H + 2 + 7.5, zb + dep / 2), V3(46, 1.2, 3), K.trim)
 	Util.part(c, "BoardBack", CFrame.new(x0, yc, zb + dep + 0.2), V3(W, H, 0.4), Util.tone(K.banner, -0.2))
 	return screen
 end

@@ -33,10 +33,10 @@ local FuseFx = require(UIStyle:WaitForChild("Screens"):WaitForChild("Rebirth"):W
 local SETTINGS = {
 	size = Vector2.new(780, 500), -- 11.12.2026: gleich gross wie der Shop (Wunsch des Nutzers)
 	--- Breite der linken Spalte (Bühne, Infos, Knopf).
-	stageWidth = 516,
+	stageWidth = 470, -- 15.12.2026: vorher 516 (Platz für 2 Spalten in der Liste)
 	stageWidthCompact = 352,
 	--- Karten der Bühne (Eltern und Hybrid gleich gross, der Hybrid hat Strahlen).
-	card = Vector2.new(140, 174),
+	card = Vector2.new(124, 154), -- 15.12.2026: vorher 140 x 174
 	cardCompact = Vector2.new(88, 110),
 	glyphWidth = 30,
 	glyphWidthCompact = 24,
@@ -46,32 +46,53 @@ local SETTINGS = {
 	columnGapCompact = 8,
 	listTitleHeight = 26,
 	listTitleHeightCompact = 20,
+	--- 16.12.2026 (Wunsch des Nutzers): kleine Leiste "Benötigt:" über der Liste (Bild + Name der Partner-Arten)
+	needHeight = 98, -- 16.12.2026 (Wunsch des Nutzers): grösser (vorher 74 / 56)
+	needHeightCompact = 72,
+	needCard = Vector2.new(58, 70),
+	needCardCompact = Vector2.new(40, 48),
+	needItemWidth = 92, -- Bild oben, Name darunter
+	needItemWidthCompact = 68,
+	needMax = 6,
 	buttonSize = Vector2.new(220, 52),
 	buttonSizeCompact = Vector2.new(170, 44),
 	pillSpace = 13,
+	--- 19.12.2026 (Wunsch des Nutzers): Sortier-Knopf in der Kopfleiste
+	sortSize = Vector2.new(168, 42),
+	sortSizeCompact = Vector2.new(134, 36),
 	--- Wartezeit nach einer Inventar-Änderung, bevor die Vorschau neu gefragt wird.
 	previewDelay = 0.4,
 	texts = {
 		title = "Hybrid-Fuser",
-		buy = "Kaufen",
-		consumes = "Beide Dinos werden verbraucht",
-		pickFirst = "Wähle deinen ersten Dino",
-		pickPartner = "Wähle einen Partner",
-		listFirst = "Deine Dinos",
-		listPartner = "Passt zu %s",
-		checking = "Der Fuser prüft ...",
-		noHybrid = "Diese zwei ergeben keinen Hybriden.",
-		unreachable = "Der Fuser ist gerade nicht erreichbar.",
-		emptyFirst = "Du hast noch keinen Dino, der zu einem Hybriden passt. Öffne Eier im Shop!",
+		buy = "Buy",
+		consumes = "Both dinos will be used up",
+		pickFirst = "Choose your first dino",
+		pickPartner = "Choose a partner",
+		listFirst = "Your Dinos",
+		listPartner = "Matches %s",
+		sortRarity = "Rarest",
+		sortStrength = "Strongest",
+		checking = "The Fuser is checking ...",
+		noHybrid = "These two don't make a hybrid.",
+		unreachable = "The Fuser can't be reached right now.",
+		emptyFirst = "You don't have a dino that fits a hybrid yet. Open eggs in the shop!",
 		--- Nennt nur die Zahl der fehlenden Arten, keine Namen (Rezepte zeigt erst die Vorschau, docs/systeme/Lab.md).
-		noPartner = "Kein passender Partner im Inventar. %s passt zu %s, die du noch nicht hast. Öffne Eier und sammle weiter!",
-		noPartnerShort = "Kein passender Partner im Inventar.",
+		-- 15.12.2026 (Wunsch des Nutzers): Partner mit Namen nennen (vorher nur die Zahl der Arten)
+		-- 15.12.2026 (Wunsch des Nutzers): kurz "<Dino> benötigt" plus Karte des fehlenden Partners in der Liste
+		needed = "%s needed",
+		needLabel = "Needed:",
+		needs = "Needed: %s",
+		needsOne = "%s needed",
+		noPartnerShort = "No matching partner in your inventory.",
+		-- 16.12.2026 (Wunsch des Nutzers): ohne passenden Partner bleibt die Liste leer und nennt, was fehlt
+		noPartner = "You don't have a %s.",
+		nameOr = " or ",
 		hidden = "???",
-		have = "Du hast",
-		confirmTitle = "BIST DU SICHER?",
-		confirmYes = "Ja, fusionieren",
-		changed = "Ein Dino hat sich geändert. Bitte prüfe die Vorschau noch einmal.",
-		hybridsCannot = "Hybride können nicht noch einmal fusioniert werden.",
+		have = "You have",
+		confirmTitle = "ARE YOU SURE?",
+		confirmYes = "Yes, fuse",
+		changed = "A dino has changed. Please check the preview again.",
+		hybridsCannot = "Hybrids can't be fused again.",
 	},
 }
 
@@ -101,6 +122,7 @@ return function(ctx)
 	local places = {} -- [1], [2], [3] = { holder, slot, card }
 	local nameLabel, lineLabel, haveLabel, buyButton
 	local listTitle, grid, hintLabel
+	local needStrip, needRow, listField, listTitleH, needH -- 16.12.2026
 
 	---------------------------------------------------------------------------
 	-- Hilfen
@@ -144,6 +166,79 @@ return function(ctx)
 			partners[p[1]][p[2]] = def
 			partners[p[2]][p[1]] = def
 		end
+	end
+
+	--- 15.12.2026: Namen der Partner-Arten eines Dinos (eigene zuerst), höchstens 6, Rest als "+N".
+	local function partnerText(dino): (string?, number)
+		local list = partners[dino.dinoId]
+		if list == nil then
+			return nil, 0
+		end
+		local owned: { [string]: boolean } = {}
+		for _, d in State.getDinos() do
+			if not d.isHybrid and d.uid ~= dino.uid then
+				owned[d.dinoId] = true
+			end
+		end
+		local entries = {}
+		for other in list do
+			table.insert(entries, { name = dinoName(other), has = owned[other] == true })
+		end
+		table.sort(entries, function(x, y)
+			if x.has ~= y.has then
+				return x.has
+			end
+			return x.name < y.name
+		end)
+		local parts = {}
+		for index, entry in entries do
+			if index > 6 then
+				table.insert(parts, `+{#entries - 6}`)
+				break
+			end
+			table.insert(parts, entry.name)
+		end
+		return table.concat(parts, ", "), #entries
+	end
+
+	local gameData = nil
+	local function loadGameData()
+		if gameData == nil then
+			local ok, result = pcall(function()
+				return require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Data") :: ModuleScript)
+			end)
+			gameData = if ok and type(result) == "table" then result else false
+		end
+	end
+
+	--- 19.12.2026 (Wunsch des Nutzers): Liste nach Seltenheit oder nach Stärke sortieren (Knopf in der Kopfleiste).
+	--- Stärke = Kampfwert wie die Sortierung "Beste" im Inventar (Windows/Inventory ratingOf).
+	local sortByStrength = false
+	local ratings: { [string]: number } = {}
+	local function strengthOf(d): number
+		local key = `{d.uid}|{d.level}|{d.variant}|{d.fossilized}|{d.egg}`
+		local cached = ratings[key]
+		if cached then
+			return cached
+		end
+		loadGameData()
+		local rating = 0
+		if gameData then
+			local ok, value = pcall(gameData.getCombatRating, d.dinoId, d.level, d.variant, d.fossilized == true)
+			rating = if ok and type(value) == "number" then value else 0
+			local okFactor, factor = pcall(gameData.getDinoStatFactor or gameData.getStageStatFactor, d.dinoId, d.egg)
+			if okFactor and type(factor) == "number" and factor > 0 then
+				rating *= factor ^ 3
+			end
+		end
+		ratings[key] = rating
+		return rating
+	end
+
+	local function rarityOf(id: string): string
+		loadGameData()
+		local rarity = gameData and type(gameData.getRarity) == "function" and gameData.getRarity(id)
+		return if type(rarity) == "string" then rarity else "Common"
 	end
 
 	local function canPair(a, b): boolean
@@ -286,7 +381,7 @@ return function(ctx)
 			})
 			render()
 		else
-			toast(`{tostring(result.hybrid.name or "Hybrid")} ist fertig!`, "success")
+			toast(`{tostring(result.hybrid.name or "Hybrid")} is ready!`, "success")
 		end
 	end
 
@@ -354,7 +449,7 @@ return function(ctx)
 			title = T.confirmTitle,
 			text = table.concat(high, " "),
 			loses = loses,
-			keeps = { if discovered then tostring(hybrid.name or "Hybrid") else "Neuer Hybrid" },
+			keeps = { if discovered then tostring(hybrid.name or "Hybrid") else "New hybrid" },
 			yesText = T.confirmYes,
 			yesColor = "confirm",
 			family = Theme.menuFamily.Fuser,
@@ -404,12 +499,16 @@ return function(ctx)
 					table.insert(list, { dino = d, has = has })
 				end
 			end
+			-- 15.12.2026 (Wunsch des Nutzers): höchste Seltenheit immer oben, dann mit Partner im Inventar, dann Level
 			Util.sortStable(list, function(x, y)
-				if x.has ~= y.has then
-					return x.has
+				if sortByStrength and strengthOf(x.dino) ~= strengthOf(y.dino) then
+					return strengthOf(x.dino) > strengthOf(y.dino)
 				end
 				if (x.dino.rarityOrder or 0) ~= (y.dino.rarityOrder or 0) then
 					return (x.dino.rarityOrder or 0) > (y.dino.rarityOrder or 0)
+				end
+				if x.has ~= y.has then
+					return x.has
 				end
 				return (x.dino.level or 1) > (y.dino.level or 1)
 			end)
@@ -426,6 +525,9 @@ return function(ctx)
 			end
 		end
 		Util.sortStable(list, function(x, y)
+			if sortByStrength and strengthOf(x) ~= strengthOf(y) then
+				return strengthOf(x) > strengthOf(y)
+			end
 			if (x.rarityOrder or 0) ~= (y.rarityOrder or 0) then
 				return (x.rarityOrder or 0) > (y.rarityOrder or 0)
 			end
@@ -436,16 +538,121 @@ return function(ctx)
 			table.insert(items, cardItem(d, d.uid == slotUids[2]))
 		end
 		if #list == 0 then
-			local missing = 0
-			for _ in partners[a.dinoId] or {} do
-				missing += 1
+			-- 16.12.2026 (Wunsch des Nutzers): nur Dinos zeigen, die wirklich passen. Gibt es keinen, steht in der
+			-- Liste, welche Art(en) fehlen ("Du hast keinen Velociraptor."); Bilder dazu in der Leiste "Benötigt:".
+			local names = {}
+			for other in partners[a.dinoId] or {} do
+				table.insert(names, dinoName(other))
 			end
-			if missing == 0 then
-				return items, T.noPartnerShort
+			table.sort(names)
+			if #names > 4 then
+				local rest = #names - 4
+				names = { names[1], names[2], names[3], names[4] }
+				table.insert(names, `{rest} weitere`)
 			end
-			return items, string.format(T.noPartner, nameOf(a), if missing == 1 then "1 Art" else `{missing} Arten`)
+			local text = if #names > 0 then string.format(T.noPartner, table.concat(names, T.nameOr)) else T.noPartnerShort
+			return items, text
 		end
 		return items, nil
+	end
+
+	--- 16.12.2026: Leiste "Benötigt:" mit kleinem Bild und Namen jeder Partner-Art von Dino 1 (eigene grün).
+	local needKey: string? = nil
+	local function renderNeed(a)
+		if needStrip == nil then
+			return
+		end
+		local ids = {}
+		local list = if a then partners[a.dinoId] else nil
+		if list then
+			for other in list do
+				table.insert(ids, other)
+			end
+		end
+		local owned: { [string]: boolean } = {}
+		if a then
+			for _, d in State.getDinos() do
+				if not d.isHybrid and d.uid ~= a.uid then
+					owned[d.dinoId] = true
+				end
+			end
+		end
+		table.sort(ids, function(x, y)
+			if (owned[x] == true) ~= (owned[y] == true) then
+				return owned[x] ~= true -- fehlende zuerst
+			end
+			return dinoName(x) < dinoName(y)
+		end)
+		local show = #ids > 0
+		needStrip.Visible = show
+		local top = listTitleH + 4 + (if show then needH + 4 else 0)
+		listField.Position = UDim2.fromOffset(0, top)
+		listField.Size = UDim2.new(1, 0, 1, -top)
+		local parts = {}
+		for _, id in ids do
+			table.insert(parts, id .. (if owned[id] then "+" else "-"))
+		end
+		local key = table.concat(parts, ",")
+		if key == needKey then
+			return
+		end
+		needKey = key
+		for _, child in needRow:GetChildren() do
+			if not child:IsA("UIListLayout") then
+				child:Destroy()
+			end
+		end
+		local size = if compact then SETTINGS.needCardCompact else SETTINGS.needCard
+		for index, id in ids do
+			if index > SETTINGS.needMax then
+				Kit.text({
+					Name = "More",
+					text = `+{#ids - SETTINGS.needMax}`,
+					font = "title",
+					size = if compact then Theme.textSize.small else Theme.textSize.body,
+					Size = UDim2.fromOffset(34, size.Y),
+					LayoutOrder = index,
+				}, needRow)
+				break
+			end
+			local itemW = if compact then SETTINGS.needItemWidthCompact else SETTINGS.needItemWidth
+			local nameH = if compact then 14 else 18
+			local item = Kit.new("Frame", {
+				Name = "Need_" .. id,
+				Size = UDim2.fromOffset(itemW, size.Y + 2 + nameH),
+				LayoutOrder = index,
+			}, needRow)
+			local cardHolder = Kit.new("Frame", {
+				Name = "CardHolder",
+				AnchorPoint = Vector2.new(0.5, 0),
+				Position = UDim2.fromScale(0.5, 0),
+				Size = UDim2.fromOffset(size.X, size.Y),
+			}, item)
+			local card = Kit.card({ parent = cardHolder, size = size })
+			card.set({ uid = "need:" .. id, dinoId = id, name = "", rarity = rarityOf(id), variant = "None" })
+			card.button.Active = false
+			card.button.AutoButtonColor = false
+			-- so klein nur das Bild: Texte in der Mini-Karte (Seltenheit, Level) ausblenden
+			for _, d in card.button:GetDescendants() do
+				if d:IsA("TextLabel") then
+					d.Visible = false
+				end
+			end
+			local nameLabel = Kit.text({
+				Name = "Name",
+				text = dinoName(id),
+				font = "title",
+				size = if compact then Theme.textSize.tiny or Theme.textSize.small else Theme.textSize.small,
+				color = if owned[id] then Color3.fromRGB(150, 235, 90) else Theme.colors.text, -- grün = hast du schon
+				Position = UDim2.fromOffset(0, size.Y + 2),
+				Size = UDim2.new(1, 0, 0, nameH),
+				TextScaled = true,
+			}, item)
+			local limit = Instance.new("UITextSizeConstraint")
+			limit.MaxTextSize = if compact then 14 else 18
+			limit.MinTextSize = 7
+			limit.Parent = nameLabel
+		end
 	end
 
 	render = function()
@@ -487,6 +694,12 @@ return function(ctx)
 				title = T.pickFirst
 			else
 				title = T.pickPartner
+				-- 15.12.2026: welche Dinos man für eine Fusion mit diesem braucht
+				local names, count = partnerText(a)
+				if names then
+					line = string.format(if count == 1 then T.needsOne else T.needs, names)
+					lineColor = Theme.colors.text
+				end
 			end
 		end
 		if preview then
@@ -523,10 +736,20 @@ return function(ctx)
 
 		-- Liste
 		local items, hint = listItems()
+		pcall(renderNeed, a)
 		grid.setItems(items)
 		hintLabel.Text = hint or ""
 		hintLabel.Visible = hint ~= nil and #items <= 1
+		local fits = false
 		if a then
+			for _, d in State.getDinos() do
+				if canPair(a, d) then
+					fits = true
+					break
+				end
+			end
+		end
+		if a then -- 16.12.2026: Liste zeigt nach Dino 1 nur passende Partner (oder den Hinweis, was fehlt)
 			listTitle.Text = string.format(T.listPartner, nameOf(a))
 		else
 			listTitle.Text = T.listFirst
@@ -550,6 +773,26 @@ return function(ctx)
 				slotUids = { nil, nil }
 				preview = nil
 				previewError = nil
+			end,
+		})
+		-- Sortier-Knopf rechts in der Kopfleiste, links vom X
+		local sortButton
+		sortButton = Kit.button({
+			parent = panel.header,
+			name = "Sort",
+			text = T.sortRarity,
+			icon = "sort",
+			color = "info",
+			size = if compact then SETTINGS.sortSizeCompact else SETTINGS.sortSize,
+			anchor = Vector2.new(1, 0.5),
+			position = UDim2.new(1, -(Theme.sizes.closeButton - Theme.sizes.closeOverhang + Theme.spacing.m), 0.5, 0),
+			textSize = if compact then 15 else 18,
+			zIndex = 7,
+			onClick = function()
+				sortByStrength = not sortByStrength
+				sortButton.setText(if sortByStrength then T.sortStrength else T.sortRarity)
+				grid.scrollToTop()
+				render()
 			end,
 		})
 		local body = panel.body
@@ -689,6 +932,45 @@ return function(ctx)
 			Size = UDim2.new(1, -8, 0, titleH),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, right)
+		listTitleH = titleH
+		needH = if compact then SETTINGS.needHeightCompact else SETTINGS.needHeight
+		needStrip = Kit.new("Frame", {
+			Name = "Needed",
+			Position = UDim2.fromOffset(0, titleH + 4),
+			Size = UDim2.new(1, 0, 0, needH),
+			BackgroundColor3 = Theme.colors.field,
+			BackgroundTransparency = 0.15,
+			corner = Theme.corner.field,
+			stroke = { color = Theme.colors.fieldStroke, thickness = Theme.stroke.field },
+			Visible = false,
+		}, right)
+		local needLabelW = if compact then 62 else 84
+		Kit.text({
+			Name = "Label",
+			text = T.needLabel,
+			font = "title",
+			size = if compact then Theme.textSize.small else Theme.textSize.body,
+			align = "Left",
+			Position = UDim2.fromOffset(8, 0),
+			Size = UDim2.new(0, needLabelW, 1, 0),
+		}, needStrip)
+		needRow = Instance.new("ScrollingFrame")
+		needRow.Name = "Row"
+		needRow.BackgroundTransparency = 1
+		needRow.BorderSizePixel = 0
+		needRow.Position = UDim2.fromOffset(needLabelW + 10, 0)
+		needRow.Size = UDim2.new(1, -(needLabelW + 14), 1, 0)
+		needRow.CanvasSize = UDim2.new()
+		needRow.AutomaticCanvasSize = Enum.AutomaticSize.X
+		needRow.ScrollingDirection = Enum.ScrollingDirection.X
+		needRow.ScrollBarThickness = 4
+		needRow.Parent = needStrip
+		local rowLayout = Instance.new("UIListLayout")
+		rowLayout.FillDirection = Enum.FillDirection.Horizontal
+		rowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		rowLayout.Padding = UDim.new(0, 4)
+		rowLayout.Parent = needRow
 		local field = Kit.new("Frame", {
 			Name = "Field",
 			Position = UDim2.fromOffset(0, titleH + 4),
@@ -698,9 +980,17 @@ return function(ctx)
 			corner = Theme.corner.field,
 			stroke = { color = Theme.colors.fieldStroke, thickness = Theme.stroke.field },
 		}, right)
-		local cell = if compact
+		listField = field
+		local baseCell = if compact
 			then Vector2.new(Theme.sizes.cardWidthCompact, Theme.sizes.cardHeightCompact)
 			else Vector2.new(Theme.sizes.cardWidth, Theme.sizes.cardHeight)
+		-- 15.12.2026 (Wunsch des Nutzers): immer 2 Spalten nebeneinander. Breite der Liste = Tafel - Ränder - Bühne;
+		-- im Raster: 4 Rand, 8 Scrollbalken, 2 x Innenabstand (spacing.s) und 1 Lücke (cardGap).
+		local bodyPad = if compact then Theme.spacing.s else Theme.spacing.m
+		local fieldW = panel.size().X - 2 * bodyPad - 4 - stageW - gap
+		local cellW = math.floor((fieldW - 4 - 8 - 2 * Theme.spacing.s - Theme.sizes.cardGap) / 2)
+		cellW = math.clamp(cellW, 64, baseCell.X)
+		local cell = Vector2.new(cellW, math.floor(cellW * baseCell.Y / baseCell.X))
 		grid = Kit.grid({
 			parent = field,
 			size = UDim2.new(1, -4, 1, -4),

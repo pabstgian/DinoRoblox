@@ -550,7 +550,9 @@ Map.stations = {
 	-- 11.12.2026 (2): Lobby nach hinten grösser (lobby.fuserNook, x 87..113), Maschine rückt hinein (Rückseite x 111),
 	-- steht ohne Podest und Treppe direkt am Boden, Modell HQ (Regions/Fuser). Vorher pos { 60, 2 }, size { 46, 46 }, height 35.
 	{ id = "Fusion", region = "Fuser", zone = "Lab", kind = "Lab", pos = { 87, 0 }, size = { 52, 48 }, height = 38, face = 90 },
-	{ id = "ParkPortal", region = "Lobby", zone = "Park", kind = "Park", pos = { -107, -1 }, size = { 15, 4 }, height = 20, face = -90 },
+	-- 14.12.2026 (Wunsch des Nutzers: Park-Portal etwas grösser, Map.parkRing 14 -> 16): 1 nach vorn (x -107 -> -106),
+	-- damit der grössere Sockel hinten nicht weiter in die Nische ragt; Zone 15 -> 17, Höhe 20 -> 22.
+	{ id = "ParkPortal", region = "Lobby", zone = "Park", kind = "Park", pos = { -106, -1 }, size = { 17, 4 }, height = 22, face = -90 },
 	{ id = "BattleTerminal", region = "Lobby", zone = "Battle", kind = "Battle", pos = { 0, 51 }, size = { 12, 4 }, height = 6, face = 0 },
 	-- 10.12.2026: Handels-Ecke entfernt, Handel nur noch über den HUD-Knopf "Handel"
 }
@@ -623,10 +625,10 @@ Map.boards = {
 	gapX = 0.4,
 	gapY = 0.5,
 	cols = 1,
-	perScreen = { 1, 1, 1, 1 },
+	perScreen = { 1, 1, 1, 1, 1 },
 	rowsPerScreen = 1,
 	titleFromBoard = true,
-	show = { "Rebirths", "RarestDino", "Coins", "Wins" },
+	show = { "Rank1v1", "Rebirths", "RarestDino", "Coins", "Wins" }, -- 20.12.2026: Rank1v1 statt Park
 	screenWidth = 8,
 	screenGap = 1.2,
 	bottom = 3.3,
@@ -676,14 +678,17 @@ Map.ring = {
 
 --- Park-Portal: seit 14.12.2026 rund (Durchmesser width = height) mit runder Strudel-Scheibe (plane[1] =
 --- Durchmesser), Stil je Zeitalter (LobbyDetail/Portals.parkPortal). Vorher hochkant stehendes Oval 12 × 19.
+--- 14.12.2026 (Wunsch des Nutzers: etwas grösser, Durchspringen reist in den Park): Durchmesser 14 -> 16, Ring
+--- 2,2 x 2,6 -> 2,5 x 2,9, Scheibe 9,4 -> 10,7. In der Scheibe liegt der unsichtbare Teil "ParkTravelTrigger"
+--- (Tag ParkTravelTrigger, ParkService): wer hindurchspringt, landet auf dem Ankunftskreis des eigenen Parks.
 Map.parkRing = {
-	width = 14,
-	height = 14,
-	thickness = 2.2,
-	depth = 2.6,
+	width = 16,
+	height = 16,
+	thickness = 2.5,
+	depth = 2.9,
 	segments = 24,
 	base = 1,
-	plane = { 9.4, 9.4 },
+	plane = { 10.7, 10.7 },
 	swirlCount = 3,
 	swirlSize = 0.8,
 }
@@ -750,23 +755,23 @@ Map.backdrop = {
 Map.text = {
 	--- Zonen der Lobby: Name (Schild, Prompt) und Aktion (Prompt).
 	zones = {
-		Shop = { name = "Dino-Eier-Shop", action = "Eier ansehen" },
-		Leaderboards = { name = "Bestenlisten", action = "Ansehen" },
-		AgePortal = { name = "Portal Zeitalter", action = "Reisen" },
-		Lab = { name = "Fusions-Maschine", action = "Dinos fusionieren" },
-		Park = { name = "Portal zu den Parks", action = "Park betreten" },
-		Battle = { name = "Kampfarena", action = "Kämpfen" },
-		Trade = { name = "Handels-Ecke", action = "Tauschen" },
+		Shop = { name = "Dino Egg Shop", action = "View eggs" },
+		Leaderboards = { name = "Leaderboards", action = "Ansehen" },
+		AgePortal = { name = "Era Portal", action = "Reisen" },
+		Lab = { name = "Fusion Machine", action = "Fuse dinos" },
+		Park = { name = "Portal to the Parks", action = "Enter park" },
+		Battle = { name = "Battle Arena", action = "Fight" },
+		Trade = { name = "Trade Corner", action = "Tauschen" },
 	},
-	agePortalNext = "nach {age}",
-	agePortalLast = "letztes Zeitalter",
-	ageLocked = "Das Portal nach {age} ist noch gesperrt.",
-	ageLast = "Das ist das letzte Zeitalter. Mit einem Rebirth geht es zurück nach {first}.",
-	ageWelcome = "Willkommen in {age}!",
-	ageBusy = "Im Kampf oder Handel geht das nicht.",
-	lockedSign = "Gesperrt",
-	boardsLoading = "Lade Bestenliste ...",
-	boardsNote = "Wird alle 5 Minuten aktualisiert",
+	agePortalNext = "to {age}",
+	agePortalLast = "last era",
+	ageLocked = "The portal to {age} is still locked.",
+	ageLast = "This is the last era. A rebirth takes you back to {first}.",
+	ageWelcome = "Welcome to {age}!",
+	ageBusy = "You can't do that during a battle or trade.",
+	lockedSign = "Locked",
+	boardsLoading = "Loading leaderboard ...",
+	boardsNote = "Updated every 5 minutes",
 }
 
 --- ProximityPrompt jeder Zone (wie Config/Lobby.luau `prompt`, eigene Kopie, damit die alte Datei wegfallen kann).
@@ -781,7 +786,7 @@ Map.prompt = {
 Map.labels = {
 	--- Sichtweite: ganzer Platz (Diagonale ~380) und von den Bänken bis zur Tribüne.
 	maxDistance = 380,
-	size = { 260, 64 },
+	size = { 182, 45 },
 	--- Abstand über der Platzhalter-Höhe.
 	above = 6,
 	--- Zonen ohne schwebenden Namen (10.12.2026, Auftrag des Nutzers: Schild "Dino-Eier-Shop" weg; die Eier und
@@ -795,7 +800,7 @@ Map.labels = {
 
 --- Teile-Budget je Bau-Modul und Zeitalter (Richtwert Handy). MapService meldet Überschreitungen im Log.
 Map.budgets = {
-	Backdrop = 1200, -- Stufe B (LAND 08.12.2026): Wald, Berge, Büsche; Terrain zählt nicht (MapLook/Land.luau budget)
+	Backdrop = 1600, -- 17.12.2026: mehr Voxel-Bäume (Performance freigegeben); vorher 1200, Stufe B (LAND 08.12.2026): Wald, Berge, Büsche; Terrain zählt nicht (MapLook/Land.luau budget)
 	Lobby = 1900, -- Stufe B (Lobby-Ausbau 08.12.2026): Lobby + Fuser zusammen höchstens 2200
 	Fuser = 700, -- 11.12.2026: HQ-Modell (vorher 300)
 	Arena = 1800, -- Stufe B (ARENA 08.12.2026): Budget je Kopie, Python-Nachbau ca. 1417 Teile
@@ -808,7 +813,7 @@ Map.regionOrder = { "Backdrop", "Lobby", "Fuser", "Arena" }
 --- Der alte Kampf-Ort bleibt frei, bis die Kämpfe in die Arena umziehen (Map.arena.useForBattles).
 Map.keepOut = {
 	{ name = "Park", min = { 5700, -100, -300 }, max = { 9500, 400, 2150 } },
-	{ name = "Kampf-Arena (alt)", min = { -400, 600, 8500 }, max = { 400, 1300, 9500 } },
+	{ name = "Battle Arena (old)", min = { -400, 600, 8500 }, max = { 400, 1300, 9500 } },
 }
 
 ---------------------------------------------------------------------------
@@ -1264,6 +1269,8 @@ function Map.fill(template: string, values: { [string]: any }?): string
 	local map = values or {}
 	return (string.gsub(template, "{(%w+)}", function(key: string): string
 		local value = map[key]
+		-- 20.12.2026: Zeitalter-IDs als englische Namen anzeigen (Config.AgeNames)
+		if key == "age" or key == "prev" or key == "first" then value = require(script.Parent.AgeNames).of(value) end
 		if value == nil then
 			return "{" .. key .. "}"
 		end

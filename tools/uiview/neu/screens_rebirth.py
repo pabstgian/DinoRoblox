@@ -425,10 +425,12 @@ def build_lexikon_detail(ctx):
 
 # ============================================================================ Hybrid-Fuser
 # SETTINGS aus Windows/Lab.luau und Screens/Rebirth/FuseFx.luau (von Hand gespiegelt)
-FU = {"size": (900, 540), "stageWidth": 516, "stageWidthCompact": 352, "card": (140, 174), "cardCompact": (88, 110),
+# 16.12.2026: Werte an Studio angeglichen (780×500, Bühne 470, Karten 124×154) + Leiste "Benötigt:"
+FU = {"size": (780, 500), "stageWidth": 470, "stageWidthCompact": 352, "card": (124, 154), "cardCompact": (88, 110),
       "glyphWidth": 30, "glyphWidthCompact": 24, "stagePad": 10, "stagePadCompact": 6, "columnGap": 12,
       "columnGapCompact": 8, "listTitleHeight": 26, "listTitleHeightCompact": 20, "buttonSize": (220, 52),
       "buttonSizeCompact": (170, 44), "pillSpace": 13, "hintNames": 4,
+      "needHeight": 74, "needHeightCompact": 56, "needCard": (42, 50), "needCardCompact": (30, 36), "needMax": 6,
       "texts": {"title": "Hybrid-Fuser", "buy": "Kaufen", "consumes": "Beide Dinos werden verbraucht",
                 "pickFirst": "Wähle deinen ersten Dino", "pickPartner": "Wähle einen Partner",
                 "listFirst": "Deine Dinos", "listPartner": "Passt zu %s", "hidden": "???", "have": "Du hast",
@@ -482,6 +484,10 @@ def _partners():
     return p
 
 
+def partners_of(dino_id):
+    return list(_partners().get(dino_id, {}))
+
+
 def _sort(rows, key):
     return sorted(rows, key=key)  # Python-sort ist stabil wie Util.sortStable
 
@@ -503,10 +509,10 @@ def fuser_list(inv, uid_a, uid_b):
     lst = _sort(lst, lambda d: (-d["rarityOrder"], -d["level"]))
     items = [dict(a, selected=True)] + [dict(d, selected=d["uid"] == uid_b) for d in lst]
     if not lst:
-        missing = len(partners.get(a["dinoId"], {}))
-        if not missing:
-            return items, "Kein passender Partner im Inventar."
-        return items, FU["texts"]["noPartner"] % (a["name"], "1 Art" if missing == 1 else f"{missing} Arten")
+        # 16.12.2026: kein Partner -> trotzdem die eigenen Dinos (Leiste "Benötigt:" zeigt die fehlenden Arten)
+        others = [d for d in inv if d["uid"] != a["uid"] and not d["isHybrid"]]
+        others = _sort(others, lambda d: (-d["rarityOrder"], -d["level"]))
+        items += [dict(d, selected=d["uid"] == uid_b) for d in others]
     return items, None
 
 
@@ -582,10 +588,48 @@ def fuser_window(kit, root, inv, uid_a=None, uid_b=None, preview=None, balance=1
     kit.text({"Name": "ListTitle", "text": tx["listPartner"] % a["name"] if a else tx["listFirst"], "font": "title",
               "size": T["textSize"]["body"] if compact else T["textSize"]["large"] - 4, "align": "Left",
               "Position": off(4, 0), "Size": U(1, -8, 0, title_h)}, right)
-    field = kit.new("Frame", {"Name": "Field", "Position": off(0, title_h + 4), "Size": U(1, 0, 1, -(title_h + 4)),
+    # 16.12.2026: Leiste "Benötigt:" (kleines Bild + Name je Partner-Art von Dino 1, eigene grün)
+    top = title_h + 4
+    if a is not None and partners_of(a["dinoId"]):
+        names = _species()[0]
+        owned = {d["dinoId"] for d in inv if d["uid"] != a["uid"] and not d["isHybrid"]}
+        ids = sorted(partners_of(a["dinoId"]), key=lambda i: (i in owned, names.get(i, i)))
+        need_h = FU["needHeightCompact"] if compact else FU["needHeight"]
+        ncard = FU["needCardCompact"] if compact else FU["needCard"]
+        strip = kit.new("Frame", {"Name": "Needed", "Position": off(0, top), "Size": U(1, 0, 0, need_h),
+                                  "BackgroundColor3": C["field"], "BackgroundTransparency": 0.15,
+                                  "corner": T["corner"]["field"],
+                                  "stroke": {"color": C["fieldStroke"], "thickness": T["stroke"]["field"]}}, right)
+        label_w = 62 if compact else 84
+        kit.text({"Name": "Label", "text": "Benötigt:", "font": "title",
+                  "size": T["textSize"]["small"] if compact else T["textSize"]["body"], "align": "Left",
+                  "Position": off(8, 0), "Size": U(0, label_w, 1, 0)}, strip)
+        x = label_w + 10
+        fs = T["textSize"]["tiny"] if compact else T["textSize"]["small"]
+        for idx, did in enumerate(ids):
+            if idx >= FU["needMax"]:
+                kit.text({"Name": "More", "text": f"+{len(ids) - FU['needMax']}", "font": "title", "size": fs,
+                          "Position": off(x, 0), "Size": U(0, 34, 1, 0)}, strip)
+                break
+            item_w = 54 if compact else 70
+            name_h = 12 if compact else 15
+            yy = (need_h - (ncard[1] + 2 + name_h)) // 2
+            item = {"dinoId": did, "name": "", "rarity": _species()[1].get(did, "Common"), "variant": "None"}
+            kit.card({"parent": strip, "size": ncard, "item": item,
+                      "position": off(x + (item_w - ncard[0]) // 2, yy), "image": assets.dino_image(did)})
+            name = names.get(did, did)
+            nl = kit.text({"Name": "Name", "text": name, "font": "title", "size": name_h,
+                           "color": (150, 235, 90) if did in owned else C["text"],
+                           "Position": off(x, yy + ncard[1] + 2), "Size": U(0, item_w, 0, name_h),
+                           "TextScaled": True}, strip)
+            neu.G.Inst("UITextSizeConstraint", {"MaxTextSize": name_h, "MinTextSize": 7}, nl)
+            x += item_w + 4
+        top += need_h + 4
+    field = kit.new("Frame", {"Name": "Field", "Position": off(0, top), "Size": U(1, 0, 1, -top),
                               "BackgroundColor3": C["field"], "BackgroundTransparency": 0.15,
                               "corner": T["corner"]["field"],
                               "stroke": {"color": C["fieldStroke"], "thickness": T["stroke"]["field"]}}, right)
+    title_h = top - 4  # für die Feldhöhe unten
     cell = (S["cardWidthCompact"], S["cardHeightCompact"]) if compact else (S["cardWidth"], S["cardHeight"])
     items, hint = fuser_list(inv, uid_a, uid_b)
 

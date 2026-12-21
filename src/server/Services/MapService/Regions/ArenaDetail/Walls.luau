@@ -13,8 +13,14 @@
 	  Gate*        Einlass-Tore in der West- und Ostmauer (Tür, Sturz, Gitterstäbe, Bänder, Lampe)
 	  Buttress     Strebepfeiler aussen an den Schrägen (dort stehen keine Tribünen)
 	Dazu WallPlinth (Sockel innen, auch unter der Glaswand) und GlassBase (Stützmauer unter der Glaswand).
-	Python-Nachbau: tools/mapview/detail_arena.py build_walls.
+	Ausbau 19.12.2026 (Upscale, rund 190 Teile): Gesims unter der Krone und Kante darauf (beide Name WallJoint, damit
+	PrivateArena.closeGlassGap sie über der Glaswand weiterführt; sie stehen NACH den alten Fugen, weil wallStyle die
+	erste Fuge abliest), WallPlinthStep, WallPillarCap (Kopf und Zinne), WallPillarBase, BannerHem (Saum) und BannerMark
+	(drei Krallenspuren, eigenes Zeichen), Tore mit GateJamb, GateJambCap, GateArch, GateTympanum, GateMark, GateSeam,
+	GateKick und GateStud. Python-Nachbau (Stand vor dem Ausbau): tools/mapview/detail_arena.py build_walls.
 ]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Blocks = require(script.Parent.Parent.Parent.Blocks)
 local Util = require(script.Parent.Util)
@@ -36,6 +42,29 @@ function Walls.gatePanel(K: Util.Kit, e: Util.Edge): number?
 	local n, seg = Walls.panels(K, e)
 	local s = (K.c.x - e.a.x) * e.dx + (K.c.z - e.a.z) * e.dz
 	return math.max(0, math.min(n - 1, math.floor(s / seg)))
+end
+
+--[=[
+	Material der Ausbau-Teile. Haupt-Welten: `main`. Drachenwelten bauen glatt (SmoothPlastic), dort legt SkyMaterials die
+	Textur nach Teilnamen auf; die neuen Namen stehen nicht in dieser Liste, darum hier gleich das Material der Klasse
+	("wall", "trim", "wood", "planks") aus MapLook.SkyWorld.materials.
+]=]
+function Walls.material(K: Util.Kit, class: string, main: string): string
+	if main ~= "SmoothPlastic" then
+		return main
+	end
+	local ok, value = pcall(function()
+		local sky = require(ReplicatedStorage.Shared.Config.MapLook.SkyWorld :: any) :: any
+		return sky.materials.themes[K.age][class]
+	end)
+	return if ok and type(value) == "string" then value else main
+end
+
+--- Zeichen der Arena: drei schräge Krallenspuren, Mitte = cf (lokal -Z nach vorne), Höhe h.
+function Walls.claws(ctx: Blocks.Ctx, name: string, cf: CFrame, h: number, color: Color3)
+	for i, v in { { -0.3, -0.04, 0.78 }, { 0, 0.04, 1 }, { 0.3, -0.02, 0.66 } } do
+		Util.part(ctx, name, cf * CFrame.new(v[1] * h, v[2] * h, -0.02 * i) * CFrame.Angles(0, 0, math.rad(-16)), V3(h * 0.15, h * v[3], 0.3), color)
+	end
 end
 
 function Walls.build(K: Util.Kit, ctx: Blocks.Ctx)
@@ -138,6 +167,32 @@ function Walls.build(K: Util.Kit, ctx: Blocks.Ctx)
 		material = mc,
 	})
 
+	-- Ausbau: Gesims, Kante der Krone, zweite Sockel-Stufe, Kopf und Fuss der Pfeiler
+	-- glatter, heller Stein gegen die grobe Mauer ("Plastic": SkyMaterials fasst nur SmoothPlastic an)
+	local smooth = "Plastic"
+	local capColor = Util.tone(conc, 0.2)
+	local baseColor = Util.tone(conc, -0.3)
+	for _, e in edges do
+		local ax, az, bx, bz = e.a.x, e.a.z, e.b.x, e.b.z
+		Util.strip(ctx, "WallJoint", ax, az, bx, bz, -0.4, 1, top - cap - 1.5, top - cap + 0.1, Util.tone(conc, -0.2), nil, { material = smooth })
+		Util.strip(ctx, "WallJoint", ax, az, bx, bz, -0.45, 1.9, top - 0.6, top + 1.45, Util.tone(conc, 0.3), nil, { material = smooth })
+	end
+	for _, e in K.polyEdges do
+		Util.strip(ctx, "WallPlinthStep", e.a.x, e.a.z, e.b.x, e.b.z, -0.65, 1.7, y + w.plinthHeight - 0.1, y + w.plinthHeight + 1.7, Util.tone(conc, 0.12), nil, {
+			material = smooth,
+		})
+	end
+	for _, e in edges do
+		local n, seg = Walls.panels(K, e)
+		local gate = Walls.gatePanel(K, e)
+		for k = 0, n - 1 do
+			Util.part(ctx, "WallPillarCap", Util.edgeCf(e, k * seg, top - 1.1, -1.15), V3(w.pillarWidth + 1.6, 9, 4.3), capColor, { material = smooth })
+			if gate == nil or (k ~= gate and k ~= gate + 1) then
+				Util.part(ctx, "WallPillarBase", Util.edgeCf(e, k * seg, y + 3.2, -1.7), V3(w.pillarWidth + 1.5, 6.4, 3.7), baseColor, { material = smooth })
+			end
+		end
+	end
+
 	-- Zaun auf der Krone
 	local fz = w.fence
 	local fh = fz.height
@@ -177,15 +232,16 @@ function Walls.build(K: Util.Kit, ctx: Blocks.Ctx)
 			end
 			local F = Util.edgeCf(e, (i + 0.5) * seg, 0, 0)
 			Util.part(ctx, "BannerRod", F * CFrame.new(0, bt + 0.6, -0.9), V3(bw + 2, 0.8, 0.8), metal, { material = "Metal", shape = "Cylinder" })
-			Util.part(ctx, "Banner", F * CFrame.new(0, (bt + bb) / 2, -0.5), V3(bw, bt - bb, 0.3), K.banner, { material = "Fabric", mesh = "Banner" })
-			Util.part(ctx, "BannerTrim", F * CFrame.new(0, bb + 2 + bn.trim / 2, -0.55), V3(bw + 0.1, bn.trim, 0.4), K.trim, { material = "Fabric" })
-			-- Spitze unten: zwei Keile (Dreieck in der Banner-Ebene)
-			Util.part(ctx, "BannerTip", F * Util.fromAxes(V3(-bw / 4, bb - p / 2, -0.5), V3(0, 0, 1), V3(0, -1, 0)), V3(0.3, p, bw / 2), K.banner, {
-				material = "Fabric",
+			Util.part(ctx, "Banner", F * CFrame.new(0, (bt + bb) / 2, -0.5), V3(bw, bt - bb, 0.3), K.banner, { mesh = "Banner" })
+			Util.part(ctx, "BannerTrim", F * CFrame.new(0, bb + 2 + bn.trim / 2, -0.55), V3(bw + 0.1, bn.trim, 0.4), K.trim)
+			-- Saum ringsum (grössere Fläche dahinter) und Zeichen; Namen mit "Banner" am Anfang (PrivateArena.addBanners)
+			Util.part(ctx, "BannerHem", F * CFrame.new(0, (bt + bb) / 2, -0.35), V3(bw + 1.5, bt - bb + 0.4, 0.25), K.trim)
+			Walls.claws(ctx, "BannerMark", F * CFrame.new(0, (bt + bb) / 2 + 2.5, -0.72), 12, K.trim)
+			-- Spitze unten: zwei Keile (Dreieck in der Banner-Ebene), in der Farbe des Saums
+			Util.part(ctx, "BannerTip", F * Util.fromAxes(V3(-bw / 4, bb - p / 2, -0.5), V3(0, 0, 1), V3(0, -1, 0)), V3(0.3, p, bw / 2), K.trim, {
 				shape = "Wedge",
 			})
-			Util.part(ctx, "BannerTip", F * Util.fromAxes(V3(bw / 4, bb - p / 2, -0.5), V3(0, 0, -1), V3(0, -1, 0)), V3(0.3, p, bw / 2), K.banner, {
-				material = "Fabric",
+			Util.part(ctx, "BannerTip", F * Util.fromAxes(V3(bw / 4, bb - p / 2, -0.5), V3(0, 0, -1), V3(0, -1, 0)), V3(0.3, p, bw / 2), K.trim, {
 				shape = "Wedge",
 			})
 		end
@@ -218,6 +274,37 @@ function Walls.build(K: Util.Kit, ctx: Blocks.Ctx)
 		end
 		local lamp = Util.part(ctx, "GateLamp", F * CFrame.new(0, y + gh + gt.lintel + 1.6, -0.9), V3(6, gt.lamp, 1), K.trim, { material = "Neon" })
 		lamp:SetAttribute("GateLamp", true)
+
+		-- Ausbau: Gewände über den Pfeilern, Bogen aus Keilsteinen mit Schlussstein, Bogenfeld mit Zeichen, Beschläge
+		local stone = Util.tone(conc, 0.2)
+		local gy = y + gh + gt.lintel
+		local dark = Util.tone(K.banner, -0.45)
+		for _, side in { -1, 1 } do
+			local jx = side * seg / 2
+			Util.part(ctx, "GateJamb", F * CFrame.new(jx, (y + gy) / 2, -2), V3(w.pillarWidth + 1.4, gy - y, 4.4), stone, { material = smooth, shadow = true })
+			Util.part(ctx, "GateJambCap", F * CFrame.new(jx, gy + 1.5, -2.2), V3(w.pillarWidth + 2.8, 3.2, 5.4), Util.tone(conc, 0.36), { material = smooth })
+		end
+		Util.part(ctx, "GateTympanum", F * CFrame.new(0, gy, -0.1) * CFrame.Angles(0, math.pi / 2, 0), V3(0.8, 23, 23), dark, { shape = "Cylinder" })
+		for k = 0, 6 do
+			local key = k == 3
+			local a = math.rad(90 - 180 / 14 - k * 180 / 7)
+			Util.part(
+				ctx,
+				"GateArch",
+				F * CFrame.new(0, gy, if key then -1.5 elseif k % 2 == 0 then -1.05 else -1.25) * CFrame.Angles(0, 0, a) * CFrame.new(0, if key then 12.8 else 12.4, 0),
+				V3(if key then 4.2 else 6.2, if key then 5.2 else 3.6, if key then 3.6 else 2.7),
+				if key then K.trim elseif k % 2 == 0 then Util.tone(conc, 0.36) else Util.tone(conc, 0.16),
+				{ material = smooth }
+			)
+		end
+		Walls.claws(ctx, "GateMark", F * CFrame.new(0, gy + 6, -0.6), 7, K.trim)
+		Util.part(ctx, "GateSeam", F * CFrame.new(0, y + gh / 2, -1.5), V3(1.8, gh, 1), Util.tone(metal, 0.1), { material = "Metal" })
+		Util.part(ctx, "GateKick", F * CFrame.new(0, y + 4.6, -1.6), V3(gw2 - 1.4, 5.6, 0.5), Util.tone(metal, 0.12), { material = "DiamondPlate" })
+		for _, b in { 1, 2 } do
+			for _, side in { -1, 1 } do
+				Util.part(ctx, "GateStud", F * CFrame.new(side * gw2 * 0.3, y + gh * b / 3, -1.9), V3(2.4, 2.4, 0.8), K.trim, { material = "Metal" })
+			end
+		end
 	end
 
 	-- Aussenseite der Schrägen: Strebepfeiler (Keile, hoch an der Mauer) und Fugen

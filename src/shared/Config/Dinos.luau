@@ -175,6 +175,27 @@ for _, dino in list do
 	byId[dino.id] = dino
 end
 
+-- Battle and preview lookups only. Do not add these to portal, collection or random pools.
+byId.Aureon = { id = "Aureon", displayName = "Aureon", portal = "Kreide", isDinosaur = true }
+byId.Malgrath = { id = "Malgrath", displayName = "Malgrath", portal = "Kreide", isDinosaur = true }
+-- 18.12.2026 Secret-Ei-Dinos (nur aus den 5 Robux-Secret-Eiern, Config/SecretEggs.luau): nicht in list/Portalen/Eiern.
+byId.Sternschwinge = { id = "Sternschwinge", displayName = "Sternschwinge", portal = "Eiszeit", isDinosaur = false }
+byId.Solarphoenix = { id = "Solarphoenix", displayName = "Solar Phoenix", portal = "Eiszeit", isDinosaur = true }
+byId.Korallviathan = { id = "Korallviathan", displayName = "Korallviathan", portal = "Eiszeit", isDinosaur = false }
+byId.Chronodon = { id = "Chronodon", displayName = "Chronodon", portal = "Eiszeit", isDinosaur = true }
+byId.Aurorasaurus = { id = "Aurorasaurus", displayName = "Aurorasaurus", portal = "Eiszeit", isDinosaur = true }
+-- 18.12.2026 Limited-Dinos (nur Shop-Paket, Config/Limited.luau): wie Godly nur hier, nicht in list/Portalen/Eiern.
+byId.Mechatyrann = { id = "Mechatyrann", displayName = "Mechatyrann", portal = "Kreide", isDinosaur = true }
+byId.Phantomraptor = { id = "Phantomraptor", displayName = "Phantomraptor", portal = "Kreide", isDinosaur = true }
+byId.Myzelosaurus = { id = "Myzelosaurus", displayName = "Myzelosaurus", portal = "Jura", isDinosaur = true }
+byId.Bluetenhorn = { id = "Bluetenhorn", displayName = "Blossomhorn", portal = "Kreide", isDinosaur = true }
+byId.Runenpanzer = { id = "Runenpanzer", displayName = "Runenpanzer", portal = "Kreide", isDinosaur = true }
+-- 20.12.2026 Kronarok: nur Bestenlisten-Belohnung (Wochen-Top-3, LeaderboardService/Weekly.luau). Nicht in list/Portalen/Eiern.
+byId.Kronarok = { id = "Kronarok", displayName = "Kronarok", portal = "Kreide", isDinosaur = true }
+
+-- 20.12.2026: Drachen der Drachenwelt, sobald Config/Dragons.live = true ist (nur hier, nicht in list)
+;(require :: any)(script.Parent:WaitForChild("Dragons")).extendDinos(byId)
+
 local Dinos = {}
 
 Dinos.list = list

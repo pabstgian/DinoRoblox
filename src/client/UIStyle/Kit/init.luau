@@ -62,6 +62,7 @@ Kit.button = Button.candy
 Kit.closeButton = Button.close
 Kit.roundButton = Button.round
 Kit.badge = Button.badge
+Kit.textBadge = Button.textBadge
 Kit.icon = Button.icon
 
 -- Tafel, Karten, Listen
@@ -73,6 +74,7 @@ Kit.grid = Grid.new
 Kit.scrollList = Grid.list
 
 -- Widgets
+Kit.notice = Widgets.notice
 Kit.slot = Widgets.slot
 Kit.tabs = Widgets.tabs
 Kit.tabColors = Widgets.tabColors

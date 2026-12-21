@@ -85,7 +85,7 @@ local function bundle(rarityId: string)
 	end
 	local namesText = table.concat(names, ", ")
 	if count > #names then
-		namesText ..= fill(settings.bundleMoreTemplate or " und {count} weitere", { count = count - #names })
+		namesText ..= fill(settings.bundleMoreTemplate or " and {count} more", { count = count - #names })
 	end
 	local plural = (settings.pluralNames and settings.pluralNames[rarityId]) or template.rarityAnnounceName
 

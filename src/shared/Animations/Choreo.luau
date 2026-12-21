@@ -130,6 +130,19 @@ local curSide = 1
 
 local NEW: { [string]: (State, number, number, number, number, number) -> () } = {}
 
+-- Open the wing fan and lift the horns, then drive down as the volley lands.
+NEW.solarDive = function(s, w, a, b, _t, k)
+	move(s, "Body", w, 0, (0.15*a - 0.13*b)*s.hipH*k, (0.036*a - 0.076*b)*s.length*k)
+	pitchBody(s, w, (0.1*a - 0.09*b)*k)
+	neck(s, w, (0.17*a - 0.15*b)*k, 0, 0)
+	rot(s, "Head", w, (0.13*a - 0.16*b)*k, 0, 0)
+	fronts(s, w, (.32*a - .22*b)*k)
+	legs(s, w, (-.09*a + .13*b)*k)
+	spread(s, w, -.54*a + .08*b)
+	tail(s, w, (.11*a - .12*b)*k, 0, 0)
+	jaw(s, w, .13*a + .28*b)
+end
+
 --- Hornstoss: Kopf tief, dann nach oben reissen (Hörner, Stosszähne, Geweih).
 NEW.gore = function(s, w, a, b, _t, k)
 	move(s, "Body", w, 0, -0.04 * a * s.hipH * k, (0.05 * a - 0.12 * b) * s.length * k)

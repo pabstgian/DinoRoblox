@@ -90,7 +90,7 @@ Abkürzungen in der Spalte Fundstelle (alle Pfade unter `src/`, Zeilennummern vo
 | Nr | Anforderung | Status | Fundstelle | Hinweis |
 | --- | --- | --- | --- | --- |
 | 39 | 2 Dinos zu einem Hybriden, sichtbare Mischung, in einem Bereich stärker | umgesetzt | `Svc/LabService/init.luau:107-196`, `GData/HybridStats.luau`, `shared/ModelData/Hybrids/` | Passive und Spezialfähigkeiten wirken in der Engine (`Svc/BattleService/Engine.luau:120-195`). Nicht einzeln für alle 50 geprüft. |
-| 40 | 100 Hybride | Designer | `Cfg/Hybrids.luau:3,99` | Nur 50 Hybride (Auswahl der 50 auffälligsten). |
+| 40 | 100 Hybride | Designer | `Cfg/Hybrids.luau:3,99` | Nur 50 Hybride (Auswahl der 50 auffälligsten). 14.12.2026: 100 Hybride (51–100 neu, andere Eltern als im Prompt). |
 | 41 | Hybrid-Namen zentral änderbar | umgesetzt | `Cfg/Hybrids.luau:7-96` | Ein Eintrag pro Hybrid mit `displayName`. |
 | 42 | Fusion verbraucht beide Eltern und kostet Zweitwährung | umgesetzt | `Svc/LabService/init.luau:160`, `Cfg/Economy.luau:35` | Kosten 250 Fossilien. Entscheid 3 offen: bei 2 pro Sieg sind das rund 125 Siege (`docs/STAND.md`). |
 | 43 | Erste Fusion: Enthüllungs-Animation und Lexikon-Eintrag | umgesetzt | `Svc/LabService/init.luau:158,194-196`, `Menü/Windows/Lab.luau:370-398` | `firstTime` löst `playReveal` aus. |

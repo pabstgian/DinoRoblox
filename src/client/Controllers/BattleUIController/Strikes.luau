@@ -28,6 +28,13 @@
 
 local Players = game:GetService("Players")
 
+-- Angriffs-Uhr (14.12.2026): Fristen und Einschlag-Zeiten laufen mit der Uhr der Animationen, damit Zeitlupe und
+-- Pause im Angriffs-Labor keine Treffer vorzeitig auslösen. Im Spiel läuft sie mit Tempo 1.
+local Clock = require(
+	game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Animations"):WaitForChild("Clock") :: ModuleScript
+) :: any
+
+local GodlyScene = require(script.Parent:WaitForChild("GodlyScene") :: ModuleScript)
 local Strikes = {}
 
 local DEADLINE = 1.3 -- Sekunden nach dem geplanten Einschlag: spätestens dann wird alles gezeigt
@@ -261,7 +268,7 @@ end
 local function armDeadline(v: any, s: any, seconds: number)
 	s.deadlineToken = (s.deadlineToken or 0) + 1
 	local token = s.deadlineToken
-	task.delay(seconds, function()
+	Clock.delay(seconds, function()
 		if not s.done and s.deadlineToken == token then
 			finish(v, s)
 		end
@@ -381,7 +388,7 @@ end
 --- Startet (oder startet neu) das Ausholen der Bubble-Attacke mit Einschlag in `impactIn` Sekunden.
 local function playBubble(v: any, s: any, impactIn: number)
 	impactIn = math.max(impactIn, 0.12)
-	s.impactClock = os.clock() + impactIn
+	s.impactClock = Clock.now() + impactIn
 	s.fired = 0
 	s.impacted = false
 	table.clear(s.fxDone)
@@ -402,7 +409,7 @@ local function playBubble(v: any, s: any, impactIn: number)
 	if track == nil then
 		-- kein Modell oder kein Animations-Modul: Einschlag per Zeit
 		s.markers = 1
-		task.delay(impactIn, function()
+		Clock.delay(impactIn, function()
 			if not s.done and s.track == nil then
 				onMarker(v, s, "Impact")
 			end
@@ -445,7 +452,27 @@ function Strikes.onComboStart(v: any, ref: number, isSuper: boolean, impactAt: a
 	s.provisional = not known
 	st.bubble[ref] = s
 	if known then
-		playBubble(v, s, impactAt - now() + lag())
+		local remaining = impactAt - now() + lag()
+		if isSuper and GodlyScene.start(v, ref, remaining) then
+			s.impactClock = Clock.now() + remaining
+			local arena = v.arena
+			-- The lab can be paused or slowed. A live battle follows server time,
+			-- even if frames are dropped while the cinematic loads.
+			local function release()
+				if v.arena == arena and not s.done and not s.track and s.fired == 0 then
+					GodlyScene.stop(v, ref)
+					local left = if v.ids then s.impactClock - Clock.now() else impactAt - now() + lag()
+					playBubble(v, s, math.max(left, 0.12))
+				end
+			end
+			if v.ids then
+				Clock.delay(remaining - GodlyScene.release, release)
+			else
+				task.delay(math.max(0, impactAt - now() + lag() - GodlyScene.release), release)
+			end
+		else
+			playBubble(v, s, remaining)
+		end
 	else
 		-- Pattern/BlockWarning im selben Paket liefern den Einschlag gleich nach; sonst vorläufig lang ausholen
 		task.defer(function()
@@ -466,7 +493,7 @@ function Strikes.setImpact(v: any, ref: any, impactAt: any)
 		return
 	end
 	local impactIn = impactAt - now() + lag()
-	if s.impactClock ~= nil and not s.provisional and math.abs((s.impactClock - os.clock()) - impactIn) < 0.08 then
+	if s.impactClock ~= nil and not s.provisional and math.abs((s.impactClock - Clock.now()) - impactIn) < 0.08 then
 		return
 	end
 	s.provisional = false
@@ -489,7 +516,7 @@ function Strikes.onSpecial(v: any, ref: number, isSuper: boolean, visual: (() ->
 		s = newStrike("bubble", ref, isSuper)
 		st.bubble[ref] = s
 		playBubble(v, s, RELEASE)
-	elseif s.fired == 0 and (s.impactClock == nil or s.impactClock - os.clock() > 0.35) then
+	elseif s.fired == 0 and (s.impactClock == nil or s.impactClock - Clock.now() > 0.35) then
 		s.provisional = false
 		playBubble(v, s, RELEASE)
 	end
@@ -506,6 +533,7 @@ end
 
 --- Bricht die Angriffe eines Dinos ab (ComboCancel, Verlassen, K.O.): offene Treffer sofort, Effekte weg.
 function Strikes.cancel(v: any, ref: number)
+	GodlyScene.stop(v, ref)
 	local st = stateOf(v)
 	local b = st.bubble[ref]
 	if b ~= nil then
@@ -527,6 +555,7 @@ end
 
 --- Ansicht schliesst: alles vergessen (nichts wird mehr angezeigt, laufende Fristen gehen ins Leere).
 function Strikes.flushAll(v: any)
+	GodlyScene.stop(v)
 	local st = stateOf(v)
 	for _, kind in { "normal", "bubble" } do
 		for ref, s in st[kind] do

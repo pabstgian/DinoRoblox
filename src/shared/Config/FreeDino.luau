@@ -2,8 +2,8 @@
 --[[
 	FreeDino.luau – Gratis-Limited-Dino (10.12.2026).
 
-	Jeder Spieler kann EINMAL einen Limited-Dino gratis abholen, sobald er Welt `ageGoal` erreicht hat
-	(Eggs.highestOpenAge, Standard 4 = Eiszeit) ODER `rebirthGoal` Rebirths gemacht hat.
+	Jeder Spieler kann EINMAL einen Limited-Dino gratis abholen, sobald er `rebirthGoal` Rebirths gemacht ODER Welt
+	`ageGoal` erreicht hat (Eggs.highestOpenAge). nil = diese Bedingung gibt es nicht.
 
 	Server: Services/FreeDinoService (Remotes FreeDino.GetState / Claim / State, merkt in profile.extra.FreeDino).
 	Client: Controllers/FreeDinoController (Knopf rechts im HUD + Regenbogen-Fenster).
@@ -17,26 +17,27 @@ FreeDino.enabled = true
 FreeDino.dinoId = "Giganotosaurus"
 FreeDino.variant = "Shadow"
 FreeDino.level = 1
---- Bedingungen (eine reicht): Welt-Nummer (1 Trias … 4 Eiszeit) oder Anzahl Rebirths.
-FreeDino.ageGoal = 4
-FreeDino.rebirthGoal = 1
+--- Bedingung. 20.12.2026 Wunsch des Nutzers: nur 2 Rebirths, die Welt zählt nicht mehr (vorher Welt 5, die es noch
+--- nicht gibt; davor Welt 4 oder 1 Rebirth). Wer das Ziel ändert, passt auch `requirement` und `notYet` an.
+FreeDino.ageGoal = nil :: number?
+FreeDino.rebirthGoal = 2 :: number?
 
 FreeDino.texts = {
-	title = "Gratis Dino",
-	headline = "Dein Dino wartet auf dich!",
+	title = "Free Dino",
+	headline = "Your dino is waiting for you!",
 	limited = "LIMITED",
-	requirement = "Erreiche Welt 4 (Eiszeit) oder mach 1 Rebirth",
+	requirement = "Do 2 rebirths",
 	worldProgress = "Welt {value}/{max}",
 	rebirthProgress = "Rebirth {value}/{max}",
 	claim = "KOSTENLOS",
 	claimed = "Abgeholt",
-	locked = "Noch gesperrt",
-	hudButton = "GRATIS",
-	done = "{name} gehört jetzt dir!",
-	notYet = "Erreiche zuerst Welt 4 oder mach 1 Rebirth.",
-	alreadyClaimed = "Diesen Dino hast du schon abgeholt.",
-	inventoryFull = "Dein Inventar ist voll. Mach zuerst Platz.",
-	failed = "Das hat nicht geklappt. Versuch es gleich noch einmal.",
+	locked = "Still locked",
+	hudButton = "FREE",
+	done = "{name} is now yours!",
+	notYet = "Do 2 rebirths first.",
+	alreadyClaimed = "You already claimed this dino.",
+	inventoryFull = "Your inventory is full. Make space first.",
+	failed = "That didn't work. Try again in a moment.",
 }
 
 return FreeDino

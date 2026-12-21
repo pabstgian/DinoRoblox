@@ -9,10 +9,8 @@
 	  - je Zeitalter 7 Ei-Kacheln: Band (Münzen/Fossil/SPECIAL), runder "%"-Knopf, Ei-Kreis in den Ei-Farben, Name,
 	    Glück ×, Arten, Preis-Knopf in der richtigen Währung, "Dir fehlen …" bzw. was das Ei öffnet
 	    (WorldLock.eggLockShort/eggLockText). Spezial-Ei mit Goldrand. Läuft Auto Open, trägt die Kachel "AUTO".
-	  - Klick auf Preis oder "%" öffnet das Ei-Fenster (Parts.sheet, Band "dialogs"): Chancen pro Ei mit dem eigenen
-	    Glück (vor dem Kauf), Inhalt als Dino-Karten (Kit.card, nach Seltenheit), Varianten (Spezial-Ei), unten
-	    "Öffnen" ×1, ×3 (nur mit Triple Open, sonst Kauf-Angebot) und Auto Open (ohne Pass: Kauf-Angebot).
-	    Gesperrte Eier zeigen Chancen und Inhalt, aber keinen Kauf.
+	  - EggDetails shows the selected species, current odds, and egg controls in one menu.
+        Discovery comes from the same lifetime Index as the stand. Prices and rolls stay server-owned.
 	Eier kosten Münzen oder Fossilien (kein Robux). Der Server prüft alles (Draw.BuyPack).
 
 	Remotes (Vertrag mit DrawService, Brief "Eier statt Packs"):
@@ -26,7 +24,7 @@
 	Auto Open und Gamepässe: DrawUIController.getState() / setAutoOpen(on, eggId); Gamepass-Kauf über ctx.purchase.
 
 	    local eggs = EggShop.new(ctx, { isShown = fn() -> bool, rerender = fn(keepScroll) })
-	    eggs.openEgg(eggId?, age?) öffnet nur das Ei-Fenster (lädt Chancen frisch); ohne eggId das erste Ei des
+	    eggs.openEgg(eggId?, age?, dinoId?) öffnet nur das Ei-Fenster (lädt Chancen frisch); ohne eggId das erste Ei des
 	                              Zeitalters. Seit 10.12.2026 der einzige Weg im Spiel: der Store hat keinen Eier-Reiter mehr.
 	    eggs.focus(args)          args aus Shop.open: { age?, egg? } (Ei-Prompt, DrawUIController.open)
 	    eggs.render(list, width)  Inhalt des Reiters in die Scroll-Liste bauen (width = Listenbreite)
@@ -45,6 +43,7 @@ local Client = script.Parent.Parent.Parent
 local UIStyle = Client:WaitForChild("UIStyle")
 local UI = require(UIStyle:WaitForChild("Kit") :: ModuleScript)
 local Parts = require(UIStyle:WaitForChild("Screens"):WaitForChild("Store"):WaitForChild("Parts") :: ModuleScript)
+local EggDetails = require(script.Parent:WaitForChild("EggDetails") :: ModuleScript)
 local Style = UI.Theme
 
 local localPlayer = Players.LocalPlayer
@@ -65,15 +64,10 @@ local SETTINGS = {
 	ageButton = Vector2.new(130, 42),
 	ageButtonCompact = Vector2.new(104, 36),
 	ageColors = { Trias = "amber", Jura = "confirm", Kreide = "info", Eiszeit = "robux" },
-	--- Ei-Fenster (Parts.sheet) und die Inhalts-Karten darin.
-	dialogWidth = 680,
-	dialogHeight = 540,
-	contentCard = Vector2.new(96, 118),
-	contentCardCompact = Vector2.new(76, 94),
 	--- Band oben links und Text im Ei-Fenster.
-	kindTags = { Coins = "MÜNZEN", Fossils = "FOSSIL", Special = "SPECIAL" },
+	kindTags = { Coins = "COINS", Fossils = "FOSSIL", Special = "SPECIAL" },
 	kindColors = { Coins = "confirm", Fossils = "info", Special = "amber" },
-	kindNames = { Coins = "Münzen-Ei", Fossils = "Fossil-Ei", Special = "Spezial-Ei" },
+	kindNames = { Coins = "Coin Egg", Fossils = "Fossil Egg", Special = "Special Egg" },
 	--- Nach einer Änderung von AgeProgress/UnlockedEggs so lange warten, dann neu laden (Sekunden, bündelt Änderungen).
 	reloadDelaySeconds = 0.4,
 	--- Gamepass-Schlüssel (Config/Monetization).
@@ -99,6 +93,7 @@ function EggShop.new(ctx, hooks)
 	local pendingEgg: string? = nil -- Ei-Fenster öffnen, sobald die Liste da ist
 	local tiles = {}
 	local dialog = nil -- offenes Ei-Fenster { eggId, sheet, refresh }
+	local awaiting = nil -- unique identity invalidates a late reply after closing or switching
 	local reloadToken = 0
 	local afterLoad = {} -- Aufrufe, sobald Draw.GetPacks geantwortet hat (openEgg)
 
@@ -125,10 +120,7 @@ function EggShop.new(ctx, hooks)
 	end
 
 	local function hasTriple(): boolean
-		if cache and cache.tripleOpen ~= nil then
-			return cache.tripleOpen == true
-		end
-		return drawState().hasTripleOpen == true
+		return (cache and cache.tripleOpen == true) or drawState().hasTripleOpen == true
 	end
 
 	--- EggView vom Server, ergänzt um fehlende Felder aus Config/Eggs (alter Server, Laden).
@@ -243,17 +235,17 @@ function EggShop.new(ctx, hooks)
 	end
 
 	local function currencyEmoji(currency: string?): string
-		return if currency == "Coins" then "💰" else "🦴"
+		return if currency == "Coins" then (require(ConfigFolder.UiIcons) :: any).emoji.coins else (require(ConfigFolder.UiIcons) :: any).emoji.currency
 	end
 
 	local function currencyName(currency: string?): string
+		if currency == "Coins" then -- 21.12.2026: in der Drachenwelt "Dragon Scales"
+			local _, name = State.getCoins()
+			return name
+		end
 		local names = cache and cache.currencyNames
 		if type(names) == "table" and type(names[currency]) == "string" then
 			return names[currency]
-		end
-		if currency == "Coins" then
-			local _, name = State.getCoins()
-			return name
 		end
 		local _, name = State.getCurrency()
 		return name
@@ -349,140 +341,49 @@ function EggShop.new(ctx, hooks)
 	-- Ei-Fenster (Chancen, Inhalt, Kaufen, Auto Open)
 	---------------------------------------------------------------------------
 
-	--- Chancen-Zeilen für Parts.oddsTable: Seltenheit, Prozent, "1 zu N" (✨ = Höchstwert greift).
-	local function oddsRowsOf(view)
-		local rows = {}
-		for key, entry in view.odds do
-			local rarityId = if type(entry) == "table" and type(entry.id) == "string" then entry.id else key
+	-- The server rolls a rarity, then picks uniformly within that rarity.
+	-- This is intentionally the current player's odds, unlike the stand's base rates.
+	local function ratesFor(view, contents)
+		local byRarity, rows, variants = {}, {}, {}
+		for key, entry in view.odds or {} do
+			local id = if type(entry) == "table" and type(entry.id) == "string" then entry.id else key
 			local p = if type(entry) == "table" then tonumber(entry.p or entry.probability) else tonumber(entry)
-			local def = if type(rarityId) == "string" and Rarities then Rarities.byId[rarityId] else nil
-			local drawable = def == nil or def.drawable ~= false
-			if type(rarityId) == "string" and p and p > 0 and drawable then
-				local oneInValue = if type(entry) == "table" then tonumber(entry.oneIn) else nil
-				local oneIn = if oneInValue and oneInValue > 0 then `1 zu {Kit.fmt.int(math.floor(oneInValue + 0.5))}` else Kit.fmt.oneIn(p)
-				local capped = type(entry) == "table" and entry.capped == true
+			local def = if type(id) == "string" and Rarities then Rarities.byId[id] else nil
+			if type(id) == "string" and p and p > 0 and (not def or def.drawable ~= false) then
+				byRarity[id] = p
 				table.insert(rows, {
-					id = rarityId,
-					name = Style.rarity(rarityId).name,
-					values = { Kit.fmt.percent(p), if capped then `{oneIn} ✨` else oneIn },
-					highlight = if capped then 2 else nil,
+					id = id, name = Style.rarity(id).name, p = p,
+					oneIn = Kit.fmt.oneIn(p), capped = type(entry) == "table" and entry.capped == true,
 				})
 			end
 		end
 		table.sort(rows, function(a, b)
 			return Style.rarity(a.id).order < Style.rarity(b.id).order
 		end)
-		return rows
-	end
-
-	--- Inhalt als Dino-Karten (Raster, wächst mit).
-	local function contentGrid(list, view, order: number)
-		local size = if compact() then SETTINGS.contentCardCompact else SETTINGS.contentCard
-		local grid: Frame = UI.new("Frame", {
-			Name = "Contents",
-			Size = UDim2.new(1, -4, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = order,
-			grid = { cell = size, gap = 8, ha = "Center" },
-			pad = { t = 10, b = 10 },
-		}, list)
-		for index, entry in contentsOf(view) do
-			local card = UI.card({
-				parent = grid,
-				size = size,
-				layoutOrder = index,
-				item = { uid = view.id .. "_" .. entry.dinoId, dinoId = entry.dinoId, name = entry.name, rarity = entry.rarity },
-			})
-			Parts.fitRarity(card)
-		end
-	end
-
-	local function variantLines(list, view, order: number): number
-		if type(view.variants) ~= "table" then
-			return order
-		end
-		local rows = {}
-		for variantId, p in view.variants do
-			local probability = tonumber(if type(p) == "table" then p.p else p)
-			if variantId ~= "None" and probability and probability > 0 then
-				table.insert(rows, { id = variantId, p = probability })
-			end
-		end
-		if #rows == 0 then
-			return order
-		end
-		table.sort(rows, function(a, b)
-			return a.p > b.p
-		end)
-		Parts.line(list, "Varianten (pro Ei)", order, { title = true, color = Style.colors.accent, size = 20 })
-		order += 1
-		for _, row in rows do
-			local v = Style.variant(row.id)
-			Parts.line(list, `{v and v.symbol or "•"} {v and v.name or row.id}: {Kit.fmt.oneIn(row.p)}`, order, {
-				color = if v then v.color:Lerp(Style.colors.white, 0.35) else nil,
-			})
-			order += 1
-		end
-		return order
-	end
-
-	local function fillDialog(list, view, unlocked: boolean)
-		UI.clear(list)
-		local order = 1
-		local price = tonumber(view.price) or 0
-		local balance = balanceOf(view.currency)
-		Parts.line(list, `{view.age} · {SETTINGS.kindNames[view.kind] or "Ei"} · 1 Dino pro Ei`, order, { color = Style.colors.textDim })
-		order += 1
-		Parts.line(
-			list,
-			`Preis: {currencyEmoji(view.currency)} {Kit.fmt.int(price)} {currencyName(view.currency)}  ·  Du hast {Kit.fmt.large(balance)}`,
-			order,
-			{ size = Style.textSize.body + 1 }
-		)
-		order += 1
-		if not unlocked then
-			Parts.line(list, `🔒 {WorldLock.eggLockText(view.id, true)}`, order, { color = Style.buttons.deny.top, title = true, size = 20 })
-			order += 1
-		elseif balance < price then
-			Parts.line(list, `Dir fehlen {currencyEmoji(view.currency)} {Kit.fmt.large(price - balance)}`, order, {
-				color = Style.buttons.deny.top,
-			})
-			order += 1
-		end
-		local luckText = if cache and type(cache.luckText) == "string" then cache.luckText else nil
-		Parts.line(
-			list,
-			if luckText
-				then `🍀 Dein Glück: {luckText}  ·  Ei {Kit.fmt.mult(view.luckMultiplier or 1)}`
-				else `🍀 Glück dieses Eis: {Kit.fmt.mult(view.luckMultiplier or 1)}`,
-			order,
-			{ color = Style.colors.luck, title = true, size = 20 }
-		)
-		order += 1
-		Parts.line(list, "Chance pro Ei (mit deinem Glück)", order, { color = Style.colors.accent, title = true, size = 22 })
-		order += 1
-		if type(view.odds) == "table" then
-			order = Parts.oddsTable(list, oddsRowsOf(view), { "Chance", "1 zu …" }, order)
-			if (tonumber(view.capMultiplier) or 1) > 1 then
-				Parts.line(list, `✨ Höchstwerte {Kit.fmt.mult(view.capMultiplier)}: seltene Dinos können hier öfter kommen.`, order, {
-					color = Style.colors.accent,
-					size = Style.textSize.small + 1,
+		for id, entry in view.variants or {} do
+			local p = tonumber(if type(entry) == "table" then entry.p else entry)
+			if p and p > 0 then
+				local style = Style.variant(id)
+				table.insert(variants, {
+					id = id, p = p, oneIn = Kit.fmt.oneIn(p),
+					name = if style then style.name elseif id == "None" then "Normal" else id,
+					color = if style then style.color:Lerp(Style.colors.white, 0.35) else Style.colors.textDim,
 				})
-				order += 1
 			end
-		else
-			Parts.line(list, "Chancen werden geladen …", order, { color = Style.colors.textDim })
-			order += 1
 		end
-		local contents = contentsOf(view)
-		Parts.line(list, `Inhalt ({#contents} Arten)`, order, { color = Style.colors.accent, title = true, size = 22 })
-		order += 1
-		contentGrid(list, view, order)
-		order += 1
-		variantLines(list, view, order)
+		table.sort(variants, function(a, b) return a.p > b.p end)
+		local counts = {}
+		for _, item in contents do
+			counts[item.rarity] = (counts[item.rarity] or 0) + 1
+		end
+		for _, item in contents do
+			item.p = if #rows > 0 then (byRarity[item.rarity] or 0) / counts[item.rarity] else nil
+		end
+		return rows, variants
 	end
 
 	local function closeDialog()
+		awaiting = nil
 		if dialog then
 			local old = dialog
 			dialog = nil
@@ -506,133 +407,105 @@ function EggShop.new(ctx, hooks)
 		end
 	end
 
-	local function openDialog(view)
+	local function openDialog(view, dinoId: string?)
 		closeDialog()
-		local state = { view = view, unlocked = isUnlocked(view) }
-		local entry = { eggId = view.id }
-
+		local contents = contentsOf(view)
+		local entry = { eggId = view.id, luck = cache and cache.luck, luckText = cache and cache.luckText }
+		local available, updating, failedOdds = false, false, false
+		local revision = 0
 		local function canBuy(count: number): boolean
-			local v = state.view
-			return state.unlocked and type(v.odds) == "table" and balanceOf(v.currency) >= (tonumber(v.price) or 0) * count
+			return dialog == entry and available and not updating and isUnlocked(view)
+				and balanceOf(view.currency) >= view.price * count
 		end
-
-		local footer = {
-			{
-				name = "Open",
-				text = "Öffnen " .. priceShort(view),
-				icon = currencyIcon(view.currency),
-				color = "confirm",
-				size = Vector2.new(if compact() then 170 else 210, Style.sizes.buttonHeight),
-				onClick = function(sheet)
-					if canBuy(1) then
-						dialog = nil
-						sheet.close()
-						buy(state.view, 1)
-					end
-				end,
-			},
-			{
-				name = "Triple",
-				text = if hasTriple() then "×3 " .. priceShort(view, 3) else "×3 🔒",
-				color = if hasTriple() then "confirm" else "robux",
-				size = Vector2.new(if compact() then 130 else 170, Style.sizes.buttonHeight),
-				onClick = function(sheet)
-					if not hasTriple() then
-						buyPass(SETTINGS.triplePassKey, "Triple Open")
-					elseif canBuy(3) then
-						dialog = nil
-						sheet.close()
-						buy(state.view, 3)
-					end
-				end,
-			},
-			{
-				name = "Auto",
-				text = "Auto",
-				icon = "rebirth",
-				color = "info",
-				size = Vector2.new(if compact() then 120 else 150, Style.sizes.buttonHeight),
-				onClick = function(sheet)
-					local s = drawState()
-					if s.hasAutoOpen ~= true then
-						buyPass(SETTINGS.autoPassKey, "Auto Open")
-						return
-					end
-					local on = not isAutoHere(state.view)
-					if on and not state.unlocked then
-						Kit.toast(WorldLock.eggLockText(state.view.id, true), "warning")
-						return
-					end
-					ctx.callController("DrawUIController", "setAutoOpen", on, state.view.id)
-					if on then
-						Kit.toast(`Auto Open: {state.view.displayName}`, "info", 2)
-						dialog = nil
-						sheet.close()
-					end
-				end,
-			},
-		}
-		local sheet = Parts.sheet({
-			name = "Egg",
-			title = view.displayName,
-			icon = "🥚",
-			family = if view.kind == "Special" then "progress" else "economy",
-			size = Vector2.new(SETTINGS.dialogWidth, SETTINGS.dialogHeight),
-			footer = footer,
-			onClose = function()
-				if dialog == entry then
-					dialog = nil
+		local sheet = EggDetails.new({
+			view = view, contents = contents, dinoId = dinoId, currencyIcon = currencyIcon(view.currency),
+			onOpen = function(count)
+				if dialog ~= entry or not isUnlocked(view) then return end
+				if count == 3 and not hasTriple() then
+					buyPass(SETTINGS.triplePassKey, "Triple Open")
+				elseif canBuy(count) then
+					closeDialog()
+					buy(view, count)
 				end
+			end,
+			onAuto = function()
+				if dialog ~= entry then return end
+				local on = not isAutoHere(view)
+				if on and not isUnlocked(view) then
+					Kit.toast(WorldLock.eggLockText(view.id, true), "warning")
+				elseif drawState().hasAutoOpen ~= true then
+					buyPass(SETTINGS.autoPassKey, "Auto Open")
+				elseif not on or (available and not updating) then
+					ctx.callController("DrawUIController", "setAutoOpen", on, view.id)
+					if on then
+						Kit.toast(`Auto Open: {view.displayName}`, "info", 2)
+						closeDialog()
+					end
+				end
+			end,
+			onClose = function()
+				if dialog == entry then dialog = nil end
 			end,
 		})
 		entry.sheet = sheet
-
 		entry.refresh = function()
-			state.unlocked = isUnlocked(state.view)
-			local buttons = sheet.buttons
-			local open, triple, auto = buttons[1], buttons[2], buttons[3]
-			if open then
-				open.setText(if state.unlocked then "Öffnen " .. priceShort(state.view) else "🔒 Gesperrt")
-				open.setEnabled(canBuy(1))
+			local unlocked = isUnlocked(view)
+			local balance = balanceOf(view.currency)
+			local message
+			if not unlocked then
+				message = WorldLock.eggLockText(view.id, true)
+			elseif failedOdds then
+				message = "Odds missing. Please open again."
+			elseif updating or not available then
+				message = "Loading odds …"
+			elseif balance < view.price then
+				message = `You need {Kit.fmt.large(view.price - balance)} more {currencyName(view.currency)}`
 			end
-			if triple and hasTriple() then
-				triple.setText("×3 " .. priceShort(state.view, 3))
-				triple.setEnabled(canBuy(3))
-			end
-			if auto then
-				local s = drawState()
-				if s.hasAutoOpen ~= true then
-					auto.setText("Auto 🔒")
-					auto.setColor("robux")
-				else
-					local here = isAutoHere(state.view)
-					auto.setText(if here then "Auto: an" else "Auto")
-					auto.setColor(if here then "confirm" else "info")
-				end
-			end
-			fillDialog(sheet.list, state.view, state.unlocked)
+			sheet.update({
+				balance = Kit.fmt.large(balance), price = priceShort(view), triplePrice = priceShort(view, 3),
+				unlocked = unlocked, single = canBuy(1), triple = canBuy(3), hasTriple = hasTriple(),
+				hasAuto = drawState().hasAutoOpen == true, active = isAutoHere(view), ready = available and not updating,
+				message = message, age = view.age, kind = SETTINGS.kindNames[view.kind],
+				luck = entry.luckText,
+			})
 		end
-		dialog = entry
-		entry.refresh()
-
-		-- Chancen fehlen (alter Server, Ersatz-Liste): einzeln holen; bis dahin kein Kauf
-		if type(view.odds) ~= "table" then
-			task.spawn(function()
+		local function setRates()
+			local rows, variants = ratesFor(view, contents)
+			available = #rows > 0
+			sheet.setOdds(rows, variants)
+		end
+		entry.requestOdds = function(breakdown)
+			if breakdown then
+				if entry.luck == breakdown.total and not failedOdds then return end
+				entry.luck, entry.luckText = breakdown.total, breakdown.totalText
+			end
+			revision += 1
+			local mine = revision
+			updating, failedOdds = true, false
+			entry.refresh()
+			task.delay(if breakdown then SETTINGS.reloadDelaySeconds else 0, function()
+				if dialog ~= entry or revision ~= mine then return end
 				local fresh = fetchOdds(view.id)
-				if dialog ~= entry then
-					return
-				end
-				if fresh and type(fresh.odds) == "table" then
-					state.view = fresh
-					entry.refresh()
+				if dialog ~= entry or revision ~= mine then return end
+				updating = false
+				if fresh then
+					view = fresh
+					setRates()
 				else
-					UI.clear(sheet.list)
-					Parts.line(sheet.list, "Die Chancen konnten nicht geladen werden. Ohne Chancen kein Kauf. Versuch es gleich nochmal.", 1, {
-						color = Style.colors.accent,
-					})
+					-- Never present an expired quote as the player's current luck.
+					available = false
+					for _, item in contents do item.p = nil end
+					sheet.setOdds({}, {})
 				end
+				failedOdds = not available
+				entry.refresh()
 			end)
 		end
+		dialog = entry
+		setRates()
+		entry.refresh()
+		sheet.open()
+		if not available then entry.requestOdds(nil) end
 	end
 
 	---------------------------------------------------------------------------
@@ -661,7 +534,7 @@ function EggShop.new(ctx, hooks)
 			entry.missing.Text = WorldLock.eggLockText(view.id)
 			entry.missing.TextColor3 = Style.buttons.deny.top
 		elseif not affordable then
-			entry.missing.Text = `Dir fehlen {currencyEmoji(view.currency)} {Kit.fmt.large(price - balance)}`
+			entry.missing.Text = `You need {currencyEmoji(view.currency)} more {Kit.fmt.large(price - balance)}`
 			entry.missing.TextColor3 = Style.buttons.deny.top
 		else
 			entry.missing.Text = ""
@@ -704,7 +577,7 @@ function EggShop.new(ctx, hooks)
 		}, frame)
 		local tagText = UI.text({
 			Name = "Text",
-			text = SETTINGS.kindTags[view.kind] or "EI",
+			text = if view.kind == "Fossils" and (require(ConfigFolder.Dragons) :: any).isActive(game:GetService("Players").LocalPlayer) then "CRYSTAL" else SETTINGS.kindTags[view.kind] or "EGG",
 			font = "title",
 			size = Style.textSize.small,
 			Size = UDim2.new(1, -8, 1, 0),
@@ -783,7 +656,7 @@ function EggShop.new(ctx, hooks)
 		local count = #contentsOf(view)
 		UI.text({
 			Name = "Info",
-			text = `🍀 {Kit.fmt.mult(view.luckMultiplier or 1)} · {count} Arten`,
+			text = `🍀 {Kit.fmt.mult(view.luckMultiplier or 1)} · {count} species`,
 			size = Style.textSize.small + 1,
 			Position = UDim2.fromOffset(8, y),
 			Size = UDim2.new(1, -16, 0, 18),
@@ -793,7 +666,7 @@ function EggShop.new(ctx, hooks)
 		local capMultiplier = tonumber(view.capMultiplier) or 1
 		UI.text({
 			Name = "Cap",
-			text = if special then "✨ Secret möglich" elseif capMultiplier > 1 then `✨ Höchstwerte {Kit.fmt.mult(capMultiplier)}` else "",
+			text = if special then "✨ Secret possible" elseif capMultiplier > 1 then `✨ Peak values {Kit.fmt.mult(capMultiplier)}` else "",
 			size = Style.textSize.small,
 			color = Style.colors.accent,
 			Position = UDim2.fromOffset(8, y),
@@ -895,7 +768,7 @@ function EggShop.new(ctx, hooks)
 		progressLimit.Parent = progress
 		UI.button({
 			name = "Trainer",
-			text = "Trainer & Boss",
+			text = "Trainers & Boss",
 			icon = "battle",
 			color = "deny",
 			size = Vector2.new(if c then 170 else 210, size.Y),
@@ -905,7 +778,7 @@ function EggShop.new(ctx, hooks)
 			onClick = function()
 				local opened = ctx.callController("BattleUIController", "openTrainer", age)
 				if not opened then
-					Kit.toast("Die Kampf-Arena ist gerade nicht erreichbar.", "warning")
+					Kit.toast("The battle arena can't be reached right now.", "warning")
 				end
 			end,
 		})
@@ -931,8 +804,12 @@ function EggShop.new(ctx, hooks)
 		failed = false
 	end
 
+	function handle.isOpen(): boolean
+		return awaiting ~= nil or dialog ~= nil
+	end
+
 	--- Nur das Ei-Fenster öffnen (ohne Liste). eggId fehlt: erstes Ei von `age` bzw. vom aktuellen Zeitalter.
-	function handle.openEgg(eggId: string?, age: string?): boolean
+	function handle.openEgg(eggId: string?, age: string?, dinoId: string?): boolean
 		local info = if type(eggId) == "string" then Eggs.get(eggId) else nil
 		if info == nil then
 			local wantedAge = if type(age) == "string" and Eggs.ageIndex(age) ~= nil then age else WorldLock.currentAge()
@@ -944,15 +821,20 @@ function EggShop.new(ctx, hooks)
 		if info == nil then
 			return false
 		end
+		closeDialog()
 		selectedAge = info.age
-		local wanted = info.id
+		local request = {}
+		awaiting = request
 		table.insert(afterLoad, function()
+			if awaiting ~= request then return end
+			awaiting = nil
 			for _, view in eggsOfAge(info.age) do
-				if view.id == wanted then
-					openDialog(view)
+				if view.id == info.id then
+					openDialog(view, dinoId)
 					return
 				end
 			end
+			openDialog(localView(info), dinoId)
 		end)
 		-- Chancen hängen am Glück: jedes Mal frisch holen
 		cache = nil
@@ -970,16 +852,18 @@ function EggShop.new(ctx, hooks)
 		local age = currentAge()
 		header(list, age)
 		local luckText = if cache and type(cache.luckText) == "string" then cache.luckText else nil
+		local _, coinName = State.getCoins()
+		coinName = if coinName == "Coins" then "coins" else coinName
 		Parts.line(
 			list,
 			if luckText
-				then `🍀 Dein Glück: {luckText}   ·   1 Ei = 1 Dino. Eier kosten Münzen oder Fossilien, kein Robux.`
-				else "🥚 1 Ei = 1 Dino. Eier kosten Münzen oder Fossilien, kein Robux.",
+				then `🍀 Your luck: {luckText}   ·   1 egg = 1 dino. Eggs cost {coinName} or fossils, no Robux.`
+				else `🥚 1 egg = 1 dino. Eggs cost {coinName} or fossils, no Robux.`,
 			1,
 			{ color = Style.colors.textDim, size = Style.textSize.small + 1 }
 		)
 		if cache == nil and failed then
-			Parts.line(list, "Die Eier konnten gerade nicht vom Server geladen werden. Chancen holt das Ei-Fenster einzeln.", 2, {
+			Parts.line(list, "The eggs could not be loaded from the server. The egg window loads the odds one by one.", 2, {
 				color = Style.colors.accent,
 				size = Style.textSize.small,
 			})
@@ -1033,7 +917,23 @@ function EggShop.new(ctx, hooks)
 	Remotes.listen("Draw", "State", function()
 		task.delay(0.1, handle.paint)
 	end)
+	Remotes.listen("Draw", "LuckUpdate", function(breakdown)
+		if dialog and type(breakdown) == "table" and type(breakdown.total) == "number" then
+			dialog.requestOdds(breakdown)
+		end
+	end)
+	-- 20.12.2026: Drachenwelt betreten oder verlassen = andere Preise und Inhalte, Liste neu laden
+	game:GetService("Players").LocalPlayer:GetAttributeChangedSignal("InDrachenwelt"):Connect(function()
+		task.delay(SETTINGS.reloadDelaySeconds, function()
+			if isShown() then
+				load()
+			else
+				cache = nil
+			end
+		end)
+	end)
 	WorldLock.onChanged(function()
+		if dialog then dialog.refresh() end
 		reloadToken += 1
 		local mine = reloadToken
 		task.delay(SETTINGS.reloadDelaySeconds, function()

@@ -10,8 +10,13 @@ Wochen-Leaderboards (Top 3 / Top 10 bekommen einen Exklusiv-Dino). Noch nichts d
 - **Riesenboss-Event:** Alle können beitreten und gemeinsam gegen einen Riesenboss kämpfen. Wer mitkämpft, erhält nach
   dem Sieg eine Extra-Belohnung.
 - **Dino-Rennen:** Mit dem schnellsten Dino gegen andere Spieler antreten.
+- **Rennwelt:** Eine Welt, in der man statt gegen Trainer gegen Rivalen Rennen gewinnen muss; ein Sieg zählt wie ein
+  Trainer-Sieg, am Ende ein Boss-Rennen. Der Dino läuft von selbst, man tippt zum Springen und für einen Schub. Das
+  Tempo im Rennen muss extra festgelegt werden (Ei-Boni und Zeitalter ändern den Tempo-Wert nicht). Kann dieselbe
+  Strecke nutzen wie das Dino-Rennen.
 - **Knochen-Event:** Knochen fallen vom Himmel und können eingesammelt werden. Im zeitlich begrenzten Event-Shop gibt
   es exklusive Dinos, Luck-Booster, Coin-Booster, Dino-EP-Booster, Event-Eier und Entwicklungsmaterial für Dinos.
+  **Wird irgendwann gemacht:** Bei diesem Event kann man den Dino **Skelettinus** freischalten.
 
 ## 30 Vorschläge
 

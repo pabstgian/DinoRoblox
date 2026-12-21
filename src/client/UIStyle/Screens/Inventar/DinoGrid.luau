@@ -72,7 +72,7 @@ function DinoGrid.new(opts: { [string]: any })
 	}, scroll)
 	local empty: TextLabel = Kit.text({
 		Name = "Empty",
-		text = opts.emptyText or "Hier ist noch nichts.",
+		text = opts.emptyText or "There is nothing here yet.",
 		size = Theme.textSize.body + 1,
 		color = Theme.colors.textDim,
 		Position = UDim2.fromOffset(10, 16),

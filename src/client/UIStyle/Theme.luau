@@ -1,10 +1,8 @@
 --!strict
 --[[
 	UIStyle/Theme.luau – Stil-System «Sonniges Urzeittal» (Neubau Phase 1, 08.12.2026).
-	Neuer Look 10.12.2026 nach den Referenzbildern in UiPictures/, Palette «Urwald & Bernstein» (vom Spieler
-	gewählt): dunkelgrüne Tafeln ohne Noppen, knallige Kacheln in Türkis, Königsblau, Violett, Bernstein und
-	Koralle (je Icon die Farbe mit dem besten Kontrast), Blätter-/Wurzel-Ecken an Fenstern (Theme.decor),
-	fast eckige Formen, dicke schwarze Kontur, Icons aus dem Free Icon Pack (Config/UiIcons).
+	Stil der Menüs: helle mintgrüne Flächen (19.12.2026, davor dunkles Blaugrau), leuchtende Kopfleisten mit feiner
+	Noppenstruktur, helle Innenkanten und eine klare, dunkle Kontur.
 
 	Die EINZIGE Quelle für Farben, Schriften, Konturen, Ecken, Abstände, Animationszeiten, Zahlen-Abkürzung und
 	Geräte-Skalierung des neuen UI. Kein Fenster und kein Agent erfindet eigene Farben: fehlt ein Wert, hier
@@ -25,7 +23,7 @@
 
 local Theme = {}
 
-Theme.name = "Sonniges Urzeittal"
+Theme.name = "Sunny Primeval Valley"
 
 --- "#RRGGBB" -> Color3.
 local function hex(value: string): Color3
@@ -43,20 +41,22 @@ end
 -- UI-Farben (Auftrag "Stil-System", Tabelle UI-Farben)
 ---------------------------------------------------------------------------
 Theme.colors = {
-	-- Kontur aller Rahmen und Texte
-	outline = hex("#0D0E12"),
-	-- Tafel: Verlauf oben -> unten (Schiefer wie Referenz "Backpack"/"Index")
-	panelTop = hex("#D8F5E8"), -- 12.12.2026 Mint (Bild 03, Wunsch des Nutzers); davor #636D94, ursprünglich #2C3142
-	panelBottom = hex("#B5E6CF"), -- davor #4A5274, ursprünglich #1B1E29
-	-- Innenfelder, Slots, Suchfeld und ihre innere Kontur (dunkle Kacheln mit hellgrauem Rand)
-	field = hex("#72B897"), -- davor #30364D, ursprünglich #151821
-	fieldStroke = hex("#5E9E80"), -- davor #8A94B8, ursprünglich #4A5168
-	-- Text: immer weiss mit Kontur
+	-- Tafel, eingesetzte Flächen und Konturen
+	outline = hex("#0C0C18"),
+	-- 19.12.2026 (Wunsch des Nutzers): wieder helles Mint wie am 12.12.; davor Dunkelblau #24283E / #131521
+	panelTop = hex("#D8F5E8"),
+	panelBottom = hex("#B5E6CF"),
+	seasonTop = hex("#66203B"),
+	seasonBottom = hex("#31192F"),
+	field = hex("#72B897"), -- davor #17192B
+	fieldStroke = hex("#5E9E80"), -- davor #505675
+	-- Leere Schiene hinter Fortschritts-Balken (Füllung muss sich abheben)
+	trackTop = hex("#2F6B50"),
+	trackBottom = hex("#4B8C6E"),
 	text = hex("#FFFFFF"),
-	textDim = hex("#C6CBDA"), -- Nebentext (Platzhalter im Suchfeld, Hinweise)
-	textOnLight = hex("#0D0E12"), -- nur auf sehr hellen Flächen ohne Kontur (selten)
-	-- Abdunkeln hinter offenen Menüs
-	dim = hex("#07080C"),
+	textDim = hex("#E6F3EC"), -- davor #C7D0EC
+	textOnLight = hex("#101426"),
+	dim = hex("#06140F"), -- davor #07091B
 	-- Interaktions-Akzent (Map-Regel: Bernstein, auch für UI-Hinweise "hier passiert etwas")
 	accent = hex("#FFC531"),
 	-- Glanz und Lichter
@@ -76,32 +76,31 @@ Theme.colors = {
 	coins = hex("#FFD23F"),
 	fossils = hex("#DDF3F7"),
 	robux = hex("#FFFFFF"),
-	-- Nicht gefundene Dinos (Index): Silhouette und Strahlen dahinter
+	-- Silhouette für noch unbekannte Dinos
 	silhouette = hex("#0D0E12"),
-	rays = hex("#FFFFFF"),
 }
 
 ---------------------------------------------------------------------------
 -- Kopfleisten-Familien (je Menüart eine Farbe)
 ---------------------------------------------------------------------------
 Theme.families = {
-	-- Palette «Urwald & Bernstein» (10.12.2026). Namen bleiben, damit bestehende Aufrufe weiter passen.
-	collect = pair("#7D97FF", "#3A4FE0"), -- Königsblau: Rebirth (rot-weisse Icons gut sichtbar)
-	economy = pair("#7D97FF", "#3A4FE0"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Türkis #6EEBF0/#1597A8:: Store, Spielzeit-Belohnung
-	social = pair("#B98AFF", "#6B2FD6"), -- 13.12.2026 wieder leicht lila (Wunsch des Nutzers: Team und Handel wie früher); 12.12.2026 kurz Blau #7D97FF/#3A4FE0, max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Violett #B98AFF/#6B2FD6: Handel, Team (orange/grüne Icons gut sichtbar)
-	progress = pair("#FF8273", "#E0363A"), -- Koralle: Kampf, Optionen
-	blue = pair("#7D97FF", "#3A4FE0"), -- Königsblau (wie collect)
-	purple = pair("#7D97FF", "#3A4FE0"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Violett #B98AFF/#6B2FD6: Fuser, Traits
-	green = pair("#9BE15A", "#3E9E25"), -- Blattgrün: Bestätigen-Nähe, Glück
-	amber = pair("#FFD24A", "#FF940E"), -- Bernstein: Index (blaues Buch gut sichtbar), Fortschritt
-	yellow = pair("#FFD24A", "#FF940E"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Sonnengelb #FFEC5C/#F2B705:: Inventar (blauer Rucksack gut sichtbar)
+	collect = pair("#57D7FF", "#2573E7"),
+	economy = pair("#52CFFF", "#255BDB"),
+	social = pair("#BF89FF", "#7630E5"),
+	progress = pair("#FF9160", "#ED2E48"),
+	blue = pair("#52D4FF", "#2477EC"),
+	purple = pair("#9F82FF", "#5341E2"),
+	green = pair("#96ED51", "#2BA44C"),
+	amber = pair("#FFE55A", "#FF901F"),
+	yellow = pair("#FFE35E", "#FF9624"),
+	season = pair("#FF963E", "#ED214C"),
 }
 
 --- Welche Familie hat welches Menü (Phase 2 hält sich daran).
 Theme.menuFamily = {
 	Inventory = "yellow", -- blauer Rucksack braucht Kontrast
 	Team = "social",
-	Index = "amber",
+	Index = "blue",
 	Fuser = "purple",
 	Store = "economy",
 	Playtime = "economy",
@@ -116,25 +115,24 @@ Theme.menuFamily = {
 -- Button-Farben (Bonbon-Knöpfe)
 ---------------------------------------------------------------------------
 Theme.buttons = {
-	confirm = pair("#D4FF3D", "#55CC12"), -- Limette (Referenz "Accept", "Claim"): Bestätigen, Kaufen, Abholen
-	deny = pair("#FF8273", "#E0363A"), -- Pink-Rot (Referenz "Decline", "Sell", X): Ablehnen, Schliessen
-	robux = pair("#D4FF3D", "#55CC12"), -- 12.12.2026 max. 4 Farben (Blau/Grün/Bernstein/Rot), Wunsch des Nutzers; vorher Lila #B98AFF/#6B2FD6: (Referenz "Skip"): alles mit Robux
-	info = pair("#7D97FF", "#3A4FE0"), -- Blau (Referenz "Extra Space"): Info, Zusatz
-	inactive = pair("#C3C6D0", "#7C8192"), -- Grau (Referenz Timer "23:59:59"): inaktiv, Timer läuft
-	amber = pair("#FFD24A", "#FF940E"), -- Orange-Gelb (Referenz "Claimed"): Abgeholt, Hinweise
+	confirm = pair("#C9FF4B", "#50CE1B"),
+	deny = pair("#FF7760", "#F42839"),
+	robux = pair("#D7FF35", "#7DDD0C"),
+	info = pair("#5BDBFF", "#2681F3"),
+	inactive = pair("#969EB4", "#535973"),
+	amber = pair("#FFE758", "#FF901B"),
 }
 
 --- Bonbon-Aufbau: Lippe = untere Farbe mal lipFactor; Glanzstreifen oben.
 Theme.candy = {
-	-- 10.12.2026 plastischer: dickere, dunklere Lippe, kräftigerer Glanz, Schatten unter dem Knopf
-	lipHeight = 6, -- dunkle Unterkante ("Lippe") in virtuellen Pixeln (vorher 4)
-	lipFactor = 0.52, -- Lippe = untere Verlaufsfarbe * Faktor (vorher 0.62)
-	glossTransparency = 0.72, -- Glanzstreifen oben (weiss), vorher 0.82
-	shadowOffset = 4, -- weicher Schatten so viele Pixel unter dem Knopf (0 = aus)
-	shadowTransparency = 0.6,
-	glossHeight = 0.42, -- Anteil der Knopfhöhe
-	glossInset = 5, -- Abstand des Glanzstreifens vom Rand
-	iconGap = 6, -- Abstand Icon -> Text
+	lipHeight = 4,
+	lipFactor = 0.65,
+	glossTransparency = 0.76,
+	shadowOffset = 3,
+	shadowTransparency = 0.63,
+	glossHeight = 0.44,
+	glossInset = 2,
+	iconGap = 6,
 }
 
 ---------------------------------------------------------------------------
@@ -153,17 +151,18 @@ local function rarity(id: string, name: string, order: number, color: string, ef
 end
 
 Theme.rarities = {
-	Common = rarity("Common", "Gewöhnlich", 1, "#C4CAD3", "none"),
-	Uncommon = rarity("Uncommon", "Ungewöhnlich", 2, "#5BE05B", "none"),
-	Rare = rarity("Rare", "Selten", 3, "#3FA9FF", "gloss"),
-	Epic = rarity("Epic", "Episch", 4, "#B05CFF", "sweep"),
-	Legendary = rarity("Legendary", "Legendär", 5, "#FFB020", "goldPulse"),
-	Mythic = rarity("Mythic", "Mythisch", 6, "#FF3D6E", "redSparks"),
+	Common = rarity("Common", "Common", 1, "#C4CAD3", "none"),
+	Uncommon = rarity("Uncommon", "Uncommon", 2, "#5BE05B", "none"),
+	Rare = rarity("Rare", "Rare", 3, "#3FA9FF", "gloss"),
+	Epic = rarity("Epic", "Epic", 4, "#B05CFF", "sweep"),
+	Legendary = rarity("Legendary", "Legendary", 5, "#FFB020", "goldPulse"),
+	Mythic = rarity("Mythic", "Mythic", 6, "#FF3D6E", "redSparks"),
 	Secret = rarity("Secret", "Secret", 7, "#0F0F14", "rainbow"),
+	Godly = rarity("Godly", "Godly", 8, "#FFE28C", "goldPulse"),
 } :: { [string]: RarityStyle }
 
 --- Reihenfolge von häufig nach selten.
-Theme.rarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Secret" }
+Theme.rarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Secret", "Godly" }
 
 --- Trait-Seltenheiten nutzen dieselben Farben (Common = Gewöhnlich, Rare = Selten, Epic = Episch,
 --- Legendär = Legendär). Schlüssel = Trait-Seltenheit, Wert = Seltenheits-ID oben.
@@ -177,6 +176,7 @@ Theme.traitRarities = {
 --- Kartenfläche: Seltenheitsfarbe Richtung Tafel gemischt (oben heller, unten dunkler), damit Name und
 --- Seltenheits-Text (aufgehellt, siehe rarityTextLighten) darauf lesbar bleiben.
 Theme.card = {
+	base = hex("#131521"), -- dunkler Grund der Karten (unabhängig von der Tafelfarbe)
 	bgTopMix = 0.25, -- Anteil Tafelfarbe oben
 	bgBottomMix = 0.62, -- Anteil Tafelfarbe unten
 	innerStroke = 2, -- heller Innenrand in Seltenheitsfarbe
@@ -192,10 +192,6 @@ Theme.card = {
 	auraMax = 0.8, -- Aura-Transparenz (schwach)
 	sparks = 5, -- Mythisch: Funken pro Karte
 	sparkTime = 1.4, -- Sekunden je Funken-Aufstieg
-	raysCount = 6, -- Secret/Index: Balken hinter dem Bild (je Balken 2 Strahlen)
-	raysTransparency = 0.55, -- Strahlen in der Mitte
-	raysSpeed = 25, -- Grad pro Sekunde
-	glitter = 6, -- Secret: Glitzer-Sterne
 	rainbowSpeed = 0.25, -- Regenbogen-Umläufe pro Sekunde (Rand)
 }
 
@@ -238,9 +234,9 @@ Theme.textSize = {
 
 --- Text-Kontur: Dicke je Schriftgrösse = clamp(size * factor, min, max). Immer colors.outline.
 Theme.textStroke = {
-	factor = 0.12,
-	min = 1.5,
-	max = 4,
+	factor = 0.107,
+	min = 1.35,
+	max = 3.6,
 }
 
 ---------------------------------------------------------------------------
@@ -248,18 +244,18 @@ Theme.textStroke = {
 ---------------------------------------------------------------------------
 Theme.stroke = {
 	panel = 4, -- Tafeln
-	button = 3, -- Buttons
+	button = 2.25, -- Buttons
 	card = 3, -- Karten, Slots
 	field = 2, -- innere Kontur von Feldern (colors.fieldStroke)
 	badge = 2, -- roter Punkt
 }
 
 Theme.corner = {
-	panel = 8,
-	header = 6,
-	button = 6,
-	card = 6,
-	field = 6,
+	panel = 16,
+	header = 12,
+	button = 9,
+	card = 10,
+	field = 10,
 	badge = 999,
 	round = 999,
 }
@@ -314,20 +310,20 @@ Theme.decor = {
 	bottomLeft = "rbxassetid://88747573787761",
 	bottomRight = "rbxassetid://117123397900612",
 	corner = 0.322, -- Lage der Fensterecke im Bild (Anteil)
-	scale = 0.42, -- Bildgrösse = kürzere Fensterseite * scale ...
-	minSize = 150, -- ... aber mindestens / höchstens so viele virtuelle Pixel
-	maxSize = 270,
+	scale = 0.32, -- Bildgrösse = kürzere Fensterseite * scale ...
+	minSize = 92, -- ... aber mindestens / höchstens so viele virtuelle Pixel
+	maxSize = 175,
 	transparency = 0,
 }
 
 Theme.studs = {
-	enabled = false, -- Noppen-Muster aus (Wunsch 10.12.2026: kein Kachel-Stil); true = wieder an
+	enabled = false, -- Textur aufbewahren, Oberfläche vorerst glatt lassen.
 	image = "rbxassetid://90947853841147",
 	tile = 112, -- Kachel (8 Noppen) in virtuellen Pixeln, also 14 px je Noppe
 	size = 14, -- Durchmesser einer Noppe (nur Ersatz ohne Bild)
-	transparency = 0.62, -- Tafel-Körper: dezent
-	headerTransparency = 0.15, -- Kopfleiste: deutlich
-	buttonTransparency = 0.2, -- Knöpfe und HUD-Kacheln
+	transparency = 0.91, -- Tafel-Körper: dezent
+	headerTransparency = 0.43, -- Kopfleiste: deutlich
+	buttonTransparency = 0.60, -- Knöpfe und HUD-Kacheln
 	fallbackMax = 360, -- höchstens so viele Ersatz-Noppen pro Tafel
 }
 
@@ -340,7 +336,7 @@ Theme.anim = {
 	sweepAngle = 20, -- Schräge in Grad
 	sweepTransparency = 0.25, -- Hauptstreifen: 75 % Deckkraft in der Mitte
 	sweepTrail = 0.6, -- schmaler zweiter Streifen davor (Transparenz in der Mitte; 1 = aus)
-	hoverScale = 1.07, -- +7 % beim Drüberfahren (Pop mit Überschwingen)
+	hoverScale = 1.045, -- +4,5 % beim Drüberfahren (Pop mit Überschwingen)
 	hoverTime = 0.12, -- Zurück beim Verlassen
 	hoverPopTime = 0.22, -- Aufpoppen beim Drüberfahren (Back-Easing)
 	iconHoverTilt = 10, -- Icon kippt beim Drüberfahren um so viele Grad ...
@@ -352,8 +348,8 @@ Theme.anim = {
 	openTime = 0.32,
 	closeTo = 0.9, -- Schliessen ist schneller als Öffnen
 	closeTime = 0.16,
-	dimTransparency = 0.45, -- Abdunkeln hinter offenem Menü
-	blurSize = 14, -- Unschärfe der Welt hinter offenem Menü
+	dimTransparency = 0.59, -- Abdunkeln hinter offenem Menü
+	blurSize = 21, -- Unschärfe der Welt hinter offenem Menü
 	badgePop = 0.25,
 }
 
@@ -393,7 +389,11 @@ Theme.device = {
 	pcMaxScale = 1.6,
 	touchTargetHeight = 360,
 	touchMinScale = 0.7,
-	touchMaxScale = 1.3,
+	-- 15.12.2026 (Wunsch des Nutzers): iPad genau wie Handy. Vorher 1.3: auf dem iPad blieb die virtuelle Fläche
+	-- viel grösser (alles wirkte klein). Jetzt gilt auch dort Bildschirmhöhe / 360, aber höchstens Breite /
+	-- touchTargetWidth: das iPad (4:3) bleibt so mindestens so breit wie ein Handy quer und nichts überlappt.
+	touchTargetWidth = 760,
+	touchMaxScale = 3.2,
 	-- virtuelle Grösse, unter der Fenster kompakt werden (Handy quer)
 	compactWidth = 900,
 	compactHeight = 470,
@@ -410,7 +410,8 @@ function Theme.computeScale(screen: Vector2, touch: boolean): number
 		return 1
 	end
 	if touch then
-		return math.clamp(screen.Y / d.touchTargetHeight, d.touchMinScale, d.touchMaxScale)
+		local s = math.min(screen.Y / d.touchTargetHeight, screen.X / d.touchTargetWidth)
+		return math.clamp(s, d.touchMinScale, d.touchMaxScale)
 	end
 	return math.clamp(screen.Y / d.pcTargetHeight, d.pcMinScale, d.pcMaxScale)
 end
@@ -467,8 +468,8 @@ function Theme.cardColors(id: string?): Pair
 	end
 	local base = Theme.rarityColor(id)
 	return {
-		top = base:Lerp(Theme.colors.panelBottom, Theme.card.bgTopMix),
-		bottom = base:Lerp(Theme.colors.panelBottom, Theme.card.bgBottomMix),
+		top = base:Lerp(Theme.card.base, Theme.card.bgTopMix),
+		bottom = base:Lerp(Theme.card.base, Theme.card.bgBottomMix),
 	}
 end
 

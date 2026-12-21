@@ -14,8 +14,9 @@
 	(Fehler-Runde C, docs/ABGLEICH.md V4: die Fantasy-Kategorie ist entfernt, Mythisch/Secret sind echte Dinos.)
 
 	Zählen (Eier statt Packs, 09.12.2026, Designer-Entscheid): Die Gesamtzahl sind die Arten mit Ei (je
-	7 Varianten-Plätze) und die 50 Hybride (1 Platz). Seit dem Nachtrag (alle 124 Arten mit Ei):
-	174 Einträge, 918 Plätze, wie vor den Eiern. Ein Ruheständler zählt nur, wenn
+	7 Varianten-Plätze) und die Hybride (1 Platz). Seit dem Nachtrag (alle 124 Arten mit Ei):
+	174 Einträge, 918 Plätze, wie vor den Eiern; seit den Hybriden 51-100 (14.12.2026) 224 Einträge, 968 Plätze;
+	seit 101-150 (19.12.2026) 274 Einträge, 1018 Plätze. Ein Ruheständler zählt nur, wenn
 	man ihn hat (irgendeine Variante im Lexikon): dann zählt er als Eintrag, und seine GEFUNDENEN Varianten zählen
 	als Plätze (gefunden = gesamt, er wird nie mehr gezogen; so bleibt 100 % erreichbar und sinkt nie).
 	Kategorie-Felder first/last/entries/slots beschreiben nur den Block der zählenden Einträge (ohne Ruheständler);
@@ -220,7 +221,7 @@ end
 
 -- 2. Hybride
 do
-	local category = openCategory("Hybrids", "Hybride")
+	local category = openCategory("Hybrids", "Hybrids")
 	for _, hybrid in Config.Hybrids.list do
 		addEntry(hybrid.id, "Hybrid", "Hybrids", nil, true)
 	end
@@ -247,14 +248,14 @@ Catalog.entries = entries
 Catalog.byId = byId
 Catalog.categories = categories
 Catalog.categoryById = categoryById
---- Alle Katalog-Einträge inkl. Ruheständler (Länge der Masken, 174).
+--- Alle Katalog-Einträge inkl. Ruheständler (Länge der Masken, 274 seit 19.12.2026).
 Catalog.entryCount = #entries
---- Zählende Einträge ohne Ruheständler (Eier 09.12.2026, Nachtrag: 124 Arten mit Ei + 50 Hybride = 174).
+--- Zählende Einträge ohne Ruheständler (Eier 09.12.2026, Nachtrag: 124 Arten mit Ei + 150 Hybride = 274, seit 19.12.2026).
 Catalog.countedEntries = countedEntries
 --- Ruheständler im Katalog (Eggs.retiredDinos; seit dem Nachtrag 09.12.2026: 0).
 Catalog.retiredCount = #entries - countedEntries
 --- Feste Plätze ohne Ruheständler: Arten mit Ei × Varianten + Hybride × 1 (Nachtrag 09.12.2026:
---- 124 × 7 + 50 × 1 = 918, wie vor den Eiern). Gefundene Ruheständler kommen je Spieler dazu (Catalog.computeProgress).
+--- 124 × 7 + 50 × 1 = 918, wie vor den Eiern; seit 19.12.2026 mit 150 Hybriden 124 × 7 + 150 × 1 = 1018). Gefundene Ruheständler kommen je Spieler dazu (Catalog.computeProgress).
 local totalSlots = 0
 for _, entry in entries do
 	if not entry.retired then

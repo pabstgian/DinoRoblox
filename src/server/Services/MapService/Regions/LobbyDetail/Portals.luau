@@ -529,6 +529,16 @@ function Portals.parkPortal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, pa
 	Kit.fx(arms, "Spin", { Speed = Look.fx.parkSwirlSpeed })
 	local fxPart = Blocks.box(c, "SwirlFx", V3(0, centerY, 0), V3(D - 1, D - 1, 0.5), portalCol, { transparency = 1, collide = false, shadow = false })
 	Kit.emitter(fxPart, "parkDrift")
+	-- 14.12.2026 (Wunsch des Nutzers): unsichtbare Scheibe in der Öffnung. Durchspringen reist auf den Ankunftskreis
+	-- des eigenen Parks (ParkService, Tag ParkTravelTrigger). Etwas kleiner als die Öffnung und dünner als der Ring:
+	-- Wer nur davor steht oder am Ring entlangläuft, berührt sie nicht.
+	local triggerOpts: any = { transparency = 1, collide = false, shadow = false }
+	triggerOpts.shape = "Cylinder"
+	local tripD = 2 * lipR - 0.4
+	local trip = Blocks.part(c, "ParkTravelTrigger", CFrame.new(0, centerY, 0) * diskY, V3(math.max(depth - 0.6, 1), tripD, tripD), portalCol, triggerOpts)
+	trip.CanTouch = true
+	trip.CanQuery = false
+	CollectionService:AddTag(trip, "ParkTravelTrigger")
 	Contracts.finishZone(rc, model, c, V3(0, 3, -6), V3(0, def.height + cfg.labels.above, 0))
 
 	-- Wegweiser an der Durchgangs-Öffnung (Map-Rahmen, ausserhalb des Zonen-Models)

@@ -770,6 +770,10 @@ function Util.formatNumber(value: number): string
 	if value ~= value then
 		return "0"
 	end
+	-- 20.12.2026: Drachenwelt, ab 1 Milliarde kurz ("1,25B"), sonst passt die Zahl nicht in Balken und Treffer
+	if math.abs(value) >= 1e9 then
+		return (require(game:GetService("ReplicatedStorage").Shared.Config.Luck) :: any).formatStat(value)
+	end
 	local digits = tostring(math.floor(math.abs(value) + 0.5))
 	local grouped = string.gsub(string.reverse(digits), "(%d%d%d)", "%1'")
 	local out = string.reverse(grouped)

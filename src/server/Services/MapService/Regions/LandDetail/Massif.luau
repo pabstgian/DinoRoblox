@@ -124,9 +124,17 @@ end
 ]]
 function Massif.new(config: any, layout: any, land: any, ageId: string): any
 	local cfg = land.massif
+	local capped = land.kulisse and (require(script.Parent.Kulisse) :: any).available(land, ageId)
+	if capped then
+		-- 19.12.2026: hinter der Felswand steht der Blender-Berg (LandDetail/Kulisse): keine oberen Ringe, Fels gekappt
+		cfg = table.clone(cfg)
+		cfg.strata = table.clone(cfg.strata)
+		cfg.strata.rings = {}
+	end
 	local T = layout.tribune
 	local M: any = { config = config, layout = layout, land = land, ageId = ageId, cfg = cfg, T = T }
 	M.cx, M.cz = T.center.x, T.center.z
+	M.cap = if capped then land.kulisse.massifCap else nil
 	M.theta = T.halfAngle
 	M.fronts, M.backs, M.tops = {}, {}, {}
 	for k, t in T.tiers do
@@ -400,6 +408,10 @@ function Massif.height(M: any, x: number, z: number): (number, boolean)
 	local fa = cfg.fade
 	local k = 1 - smoothstep(fa[1], fa[2], math.abs(x))
 	h = M.gy + (h - M.gy) * k
+	local top = M.cap
+	if top then
+		h = math.min(h, top.near + (top.far - top.near) * smoothstep(top.r0, top.r1, rho) + (hash01(trunc(x), trunc(z), M.seed + 9) - 0.5) * 5)
+	end
 	row[z] = { h, false }
 	return h, false
 end
@@ -569,7 +581,9 @@ function Massif.treeSpots(M: any): { { number } }
 	local cands = {}
 	for _, l in M.ledges do
 		local x, y, z, ny = l[1], l[2], l[3], l[4]
-		if not (ny < 0.9 or y < tc.minHeight or y > snow - tc.snowGap) then
+		-- M.cap: Blick auf das Tor der Festung frei lassen (LandDetail/Kulisse)
+		local gate = M.cap ~= nil and math.abs(x) < 92 and z < -150
+		if not (gate or ny < 0.9 or y < tc.minHeight or y > snow - tc.snowGap) then
 			table.insert(cands, { hash01(trunc(x), trunc(z), tc.seed), x, y, z })
 		end
 	end
@@ -880,7 +894,8 @@ function Massif.strataTreeSpots(M: any): { { number } }
 	local cands = {}
 	for _, l in M.strataLedges do
 		local x, y, z = l[1], l[2], l[3]
-		if y < snow - 30 then
+		local _, phi = M:polar(x, z)
+		if y < snow - 30 and not (M.cap ~= nil and math.abs(phi) <= M.theta + 0.1) then
 			local _, free = M:height(x, z)
 			if not free then
 				table.insert(cands, { hash01(trunc(x), trunc(z), 97), x, y, z })

@@ -111,7 +111,7 @@ function VipBuilder.build(ctx: Build.Ctx, def: any, info: any, config: any, rng:
 
 	Build.sign(ctx, "BackSign", V3(0, 5.5, 12.2), V3(14, 3, 0.4), rgb(36, 20, 54), {
 		{ text = "VIP", color = gold, weight = 2 },
-		{ text = "Danke für deine Unterstützung!", color = rgb(235, 225, 250), weight = 1, font = Enum.Font.GothamBold },
+		{ text = "Thank you for your support!", color = rgb(235, 225, 250), weight = 1, font = Enum.Font.GothamBold },
 	}, { pixelsPerStud = 30 })
 
 	-- Austritt: Fläche mit Prompt-Anker

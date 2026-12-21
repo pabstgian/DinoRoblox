@@ -151,6 +151,9 @@ Offen aus Runde 2:
 | 34 | Prozedurale Animationen | `src/shared/Animations/` | `docs/systeme/Animations.md` |
 
 - Hybride: zuerst 100 gebaut, dann auf die **50 auffälligsten** gekürzt (`Config/Hybrids.luau`, `Data/HybridStats.luau`, Commit `091afac`). Damit 174 Lexikon-Einträge (124 + 50).
+- **Hybride 51–100 (14.12.2026):** 50 neue Hybride aus den 77 Dinos, die vorher nie Elternteil waren (Config, Werte,
+  Modelle in `tools/modelgen/hybrids/`, Bubble-Attacken in `Animations/AttackRecipes.luau`). Damit 100 Hybride und
+  224 Lexikon-Einträge (968 Plätze). Prüfung der Angriffe: `tools/hybrids/check_attacks.py`.
 
 ## Fleischfresser-Archetypen und Hybride radikal neu (07.12.2026)
 

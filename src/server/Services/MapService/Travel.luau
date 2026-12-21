@@ -40,6 +40,13 @@ local deps: Deps? = nil
 local gate: Gate? = nil
 local lastTravel: { [Player]: number } = {}
 
+-- 17.12.2026 Zeitmaschine (TimeMachineService): Haken vor dem Hineinlaufen ins Portal.
+-- true = erledigt (Travel reist nicht), false = wie bisher.
+local touchHook: ((player: Player, zone: Instance?) -> boolean)? = nil
+function Travel.setTouchHook(fn: ((player: Player, zone: Instance?) -> boolean)?)
+	touchHook = fn
+end
+
 --- Haken der Spiellogik setzen (nil = zurück zu agePortal.openWithoutGate).
 function Travel.setGate(fn: Gate?)
 	gate = fn
@@ -111,6 +118,22 @@ function Travel.teleportToAge(player: Player, ageId: string): boolean
 		return Teleport.to(player, target)
 	end
 	-- Ohne Figur: die nächste Figur erscheint am neuen RespawnLocation.
+	return true
+end
+
+--- 15.12.2026 (Wunsch des Nutzers): Zeitalter setzen OHNE zu teleportieren (Heim-Zeitalter, RespawnLocation, Attribut).
+--- Für den Rückweg aus dem Park und das Anmelden: die Figur wird vom Aufrufer versetzt.
+function Travel.setAge(player: Player, ageId: string): boolean
+	if not deps then
+		return false
+	end
+	local spawn = deps.getSpawn(ageId)
+	if not spawn then
+		return false
+	end
+	player.RespawnLocation = spawn
+	player:SetAttribute("Age", ageId)
+	Travel.refresh(player)
 	return true
 end
 
@@ -189,7 +212,15 @@ function Travel.start(d: Deps)
 			if not root or not trigger:IsDescendantOf(root) then
 				return
 			end
-			travelFrom(player, zoneOf(trigger), true)
+			-- 17.12.2026 Zeitmaschine (TimeMachineService): erst den Haken fragen
+			local zone = zoneOf(trigger)
+			if touchHook then
+				local okHook, handled = pcall(touchHook, player, zone)
+				if okHook and handled == true then
+					return
+				end
+			end
+			travelFrom(player, zone, true)
 		end)
 	end
 	for _, trigger in CollectionService:GetTagged("AgeTravelTrigger") do

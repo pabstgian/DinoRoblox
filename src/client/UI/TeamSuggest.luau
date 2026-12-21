@@ -28,7 +28,7 @@ TeamSuggest.defaultTeamSize = 3
 
 --- true, wenn der Dino für einen Vorschlag in Frage kommt.
 function TeamSuggest.isCandidate(dino: any): boolean
-	return type(dino) == "table" and type(dino.uid) == "string" and dino.inTrade ~= true
+	return type(dino) == "table" and type(dino.uid) == "string" and dino.inTrade ~= true and dino.vault == nil
 end
 
 --[[

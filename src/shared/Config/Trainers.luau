@@ -86,7 +86,8 @@ Trainers.ageScale = { Trias = 1, Jura = 1.32, Kreide = 1.39, Eiszeit = 2.29 } ::
 --- 13.12.2026 ("nach jedem Rebirth müssen die Trainer und Bosse mehr scalen"): Faktor auf den Kampfwert je Rebirth
 --- (×1,5, also etwas mehr als das Glück, das je Rebirth ×1,25 wächst): 1 Rebirth ×1,5, 5 ×7,6, 10 ×58. Ab
 --- rebirthScaleMaxCount Rebirths wächst er nicht mehr (sonst laufen die Werte über alle Grenzen).
-Trainers.rebirthScale = 1.5
+--- 15.12.2026 (Wunsch des Nutzers): Trainer in jedem Durchgang gleich stark, Faktor 1 (vorher 1.5).
+Trainers.rebirthScale = 1
 Trainers.rebirthScaleMaxCount = 30
 
 --- 13.12.2026 ("Wenn man die Trainer besiegt, sollte man 40 % weniger Geld bekommen"): Faktor auf alle Münzen
@@ -96,20 +97,49 @@ Trainers.rebirthScaleMaxCount = 30
 --- 13.12.2026 (später, Wunsch des Nutzers: "man bekommt wieder 40 % mehr Coins"): Kürzung zurückgenommen, 0.6 -> 1.0
 Trainers.coinMultiplier = 1.0
 
+--- 15.12.2026 (Wunsch des Nutzers: "in den ersten 3 Arenen viel zu wenig Gold, 50 % mehr"): zusätzlicher Faktor je
+--- Zeitalter auf dieselben Münzen wie coinMultiplier (Einmal-Belohnung, Sieg-, Niederlage-, Wiederholungs-Münzen
+--- gegen Trainer/Boss). Fehlt ein Zeitalter, gilt 1.
+Trainers.ageCoinMultiplier = {
+	Trias = 1.5,
+	Jura = 1.5,
+	Kreide = 1.5,
+}
+
+--- coinMultiplier × ageCoinMultiplier[age] (age nil = nur coinMultiplier).
+function Trainers.coinMultiplierFor(age: string?): number
+	local ageFactor = if age then Trainers.ageCoinMultiplier[age] else nil
+	if type(ageFactor) ~= "number" or ageFactor ~= ageFactor or ageFactor < 0 or ageFactor > 10 then
+		ageFactor = 1
+	end
+	return Trainers.coinMultiplier * ageFactor
+end
+
 --- 13.12.2026 (Wunsch des Nutzers: "wenn man gegen einen Boss oder Trainer verliert, 50 % vom Max-Gewinn und
 --- nicht 10"): Niederlage gegen Trainer oder Boss = dieser Anteil der Sieg-Münzen desselben Kampfs (normale
 --- Sieg-Münzen × coinMultiplier, ohne die Einmal-Belohnung). Sonst gilt Economy.coins "loss" (10 % eines Siegs).
 --- Aufgeben oder nicht tippen gibt weiterhin nichts.
 Trainers.lossCoinShare = 0.5
 
---- Münzen der Einmal-Belohnung eines Kampfs nach Trainers.coinMultiplier (ganze Zahl, nie negativ).
+--- 14.12.2026 (Wunsch des Nutzers): Wiederholung eines besiegten Trainers/Bosses = 80 % seiner Einmal-Münzen
+--- (Trainers.rewardCoins), Niederlage gegen Trainer oder Boss = 50 % davon. Beides zusätzlich zu den normalen
+--- Kampf-Münzen und nur in belohnten Kämpfen (Tageslimit; Aufgeben gibt nichts). Fossilien nur beim ersten Sieg.
+--- Gleicher Tag: Münzen ab Jura ×2 (vorher Jura 20k/60k/160k/250k, Kreide 300k/800k/2M/2,5M, Eiszeit 3M/8M/20M/25M).
+Trainers.replayRewardShare = 0.8
+Trainers.lossRewardShare = 0.5
+
+--- 19.12.2026 (Wunsch des Nutzers: Belohnung für Sieg und Niederlage 30 % weniger): Faktor nur auf die Einmal-Münzen (damit
+--- auch Wiederholung und Niederlage). Die normalen Kampf-Münzen sind schon in Economy.coins gesenkt.
+Trainers.rewardCoinFactor = 0.7
+
+--- Münzen der Einmal-Belohnung eines Kampfs nach Trainers.coinMultiplier und rewardCoinFactor (ganze Zahl, nie negativ).
 function Trainers.rewardCoins(fight: any): number
 	local reward = if type(fight) == "table" then fight.reward else nil
 	local coins = if type(reward) == "table" then reward.coins else nil
 	if type(coins) ~= "number" or coins ~= coins or coins <= 0 or coins == math.huge then
 		return 0
 	end
-	return math.max(math.floor(coins * Trainers.coinMultiplier + 0.5), 0)
+	return math.max(math.floor(coins * Trainers.coinMultiplierFor(fight.age) * Trainers.rewardCoinFactor + 0.5), 0)
 end
 
 --[[
@@ -124,126 +154,138 @@ function Trainers.statScaleFor(age: string, rebirths: number?): number
 	return Trainers.statMultiplier * combat ^ (1 / 3)
 end
 
+-- 19.12.2026 (Wunsch des Nutzers: "Trainer 1 allgemein besser blocken und Kombos besser treffen"): Können (skill) von Trainer 1
+-- in jedem Zeitalter höher: Trias 0.05 -> 0.25, Jura 0.3 -> 0.65, Kreide 0.45 -> 0.75, Eiszeit 0.6 -> 0.85. Werte der Dinos gleich.
 Trainers.fights = {
 	Trias = {
-		{ step = 1, id = "Trias_T1", kind = "Trainer", name = "Wanderin Mila",
+		{ step = 1, id = "Trias_T1", kind = "Trainer", name = "Hiker Mila",
 			team = {
-				{ dinoId = "GlutPlateosaurus", level = 1, variant = "None" },
-				{ dinoId = "UrzeitWolf", level = 1, variant = "None" },
-				{ dinoId = "VulkanEchse", level = 1, variant = "None" },
+				{ dinoId = "GlutPlateosaurus", level = 1, variant = "None", statScale = 0.960228 },
+				{ dinoId = "UrzeitWolf", level = 1, variant = "None", statScale = 0.960228 },
+				{ dinoId = "VulkanEchse", level = 1, variant = "None", statScale = 0.960228 },
 			},
-			skill = 0.05, reward = { coins = 800, fossils = 0 } },
-		{ step = 2, id = "Trias_T2", kind = "Trainer", name = "Knochensucher Theo",
+			skill = 0.25, reward = { coins = 800, fossils = 0 } },
+		{ step = 2, id = "Trias_T2", kind = "Trainer", name = "Bone Seeker Theo",
 			team = {
-				{ dinoId = "SandRaptor", level = 15, variant = "None" },
-				{ dinoId = "FeuerFlugsaurier", level = 15, variant = "None" },
-				{ dinoId = "AscheCoelophysis", level = 15, variant = "None" },
+				{ dinoId = "SandRaptor", level = 15, variant = "None", statScale = 0.940437 },
+				{ dinoId = "FeuerFlugsaurier", level = 15, variant = "None", statScale = 0.940437 },
+				{ dinoId = "AscheCoelophysis", level = 15, variant = "None", statScale = 0.940437 },
 			},
 			skill = 0.15, reward = { coins = 3000, fossils = 20 } },
-		{ step = 3, id = "Trias_T3", kind = "Trainer", name = "Fährtenleserin Jola",
+		{ step = 3, id = "Trias_T3", kind = "Trainer", name = "Tracker Jola",
 			team = {
-				{ dinoId = "KnochenRaptor", level = 20, variant = "None" },
-				{ dinoId = "FeuerRaptor", level = 20, variant = "None" },
-				{ dinoId = "GlutDilophosaurus", level = 20, variant = "None" },
+				{ dinoId = "KnochenRaptor", level = 20, variant = "None", statScale = 1.1447 },
+				{ dinoId = "FeuerRaptor", level = 20, variant = "None", statScale = 1.1447 },
+				{ dinoId = "GlutDilophosaurus", level = 20, variant = "None", statScale = 1.1447 },
 			},
 			skill = 0.25, reward = { coins = 10000, fossils = 50 } },
-		{ step = 4, id = "Trias_Boss", kind = "Boss", name = "Sandfürst Raskor",
+		{ step = 4, id = "Trias_Boss", kind = "Boss", name = "Sand Lord Raskor",
 			team = {
-				{ dinoId = "UrzeitHerrerasaurus", level = 25, variant = "None" },
-				{ dinoId = "LavahornDinosaurier", level = 25, variant = "None" },
-				{ dinoId = "Ignathor", level = 25, variant = "None" },
+				{ dinoId = "UrzeitHerrerasaurus", level = 25, variant = "None", statScale = 1.1447 },
+				{ dinoId = "LavahornDinosaurier", level = 25, variant = "None", statScale = 1.1447 },
+				-- 15.12.2026 (Wunsch des Nutzers): letzter Dino des Trias-Bosses 5 % schwächer (HP, Angriff, Verteidigung
+				-- ×0.95, zusätzlich zu statScaleFor). Feld statScale je Dino: BattleService.buildBotFighters.
+				{ dinoId = "Ignathor", level = 25, variant = "None", statScale = 1.0875 } -- 15.12.2026: Boss ×1,5 Kampfwert (0,95 × 1,5^(1/3)),
 			},
 			skill = 0.35, reward = { coins = 15000, fossils = 250 } },
 	},
 	Jura = {
-		{ step = 1, id = "Jura_T1", kind = "Trainer", name = "Farnläufer Nils",
+		{ step = 1, id = "Jura_T1", kind = "Trainer", name = "Fern Runner Nils",
 			team = {
-				{ dinoId = "StachelRaptor", level = 75, variant = "None" },
-				{ dinoId = "SumpfRauisuchier", level = 75, variant = "None" },
-				{ dinoId = "GiftSalamander", level = 75, variant = "None" },
+				{ dinoId = "StachelRaptor", level = 75, variant = "None", statScale = 0.82234 },
+				{ dinoId = "SumpfRauisuchier", level = 75, variant = "None", statScale = 0.82234 },
+				{ dinoId = "GiftSalamander", level = 75, variant = "None", statScale = 0.82234 },
 			},
-			skill = 0.3, reward = { coins = 20000, fossils = 0 } },
-		{ step = 2, id = "Jura_T2", kind = "Trainer", name = "Waldhüterin Brina",
+			skill = 0.65, reward = { coins = 40000, fossils = 0 } },
+		{ step = 2, id = "Jura_T2", kind = "Trainer", name = "Forest Keeper Brina",
 			team = {
-				{ dinoId = "Dornenechse", level = 85, variant = "None" },
-				{ dinoId = "PanzerAmphibie", level = 85, variant = "None" },
-				{ dinoId = "SchildkroetenDino", level = 85, variant = "None" },
+				{ dinoId = "Dornenechse", level = 85, variant = "None", statScale = 0.757986 },
+				{ dinoId = "PanzerAmphibie", level = 85, variant = "None", statScale = 0.757986 },
+				{ dinoId = "SchildkroetenDino", level = 85, variant = "None", statScale = 0.757986 },
 			},
-			skill = 0.35, reward = { coins = 60000, fossils = 60 } },
-		{ step = 3, id = "Jura_T3", kind = "Trainer", name = "Kletterer Tamo",
+			skill = 0.35, reward = { coins = 120000, fossils = 60 } },
+		-- 19.12.2026 (Wunsch des Nutzers: Trainer 3 war etwa so stark wie der Boss): Trainer 3 -5 % (1.1447 -> 1.0875), Boss +5 %
+		-- (1.1447 -> 1.2019) auf HP, Angriff und Verteidigung. Boss jetzt 1,5 x Kampfwert von Trainer 3 (vorher 1,13 x).
+		{ step = 3, id = "Jura_T3", kind = "Trainer", name = "Climber Tamo",
 			team = {
-				{ dinoId = "SteinPanzerechse", level = 85, variant = "None" },
-				{ dinoId = "Brontar", level = 85, variant = "None" },
-				{ dinoId = "PanzerStegosaurus", level = 85, variant = "None" },
+				{ dinoId = "SteinPanzerechse", level = 85, variant = "None", statScale = 1.0875 },
+				{ dinoId = "Brontar", level = 85, variant = "None", statScale = 1.0875 },
+				{ dinoId = "PanzerStegosaurus", level = 85, variant = "None", statScale = 1.0875 },
 			},
-			skill = 0.4, reward = { coins = 160000, fossils = 150 } },
-		{ step = 4, id = "Jura_Boss", kind = "Boss", name = "Urwaldkönigin Selvara",
+			skill = 0.4, reward = { coins = 320000, fossils = 150 } },
+		{ step = 4, id = "Jura_Boss", kind = "Boss", name = "Jungle Queen Selvara",
 			team = {
-				{ dinoId = "Spharion", level = 85, variant = "None" },
-				{ dinoId = "Gorath", level = 85, variant = "None" },
-				{ dinoId = "Terragorn", level = 85, variant = "None" },
+				{ dinoId = "Spharion", level = 85, variant = "None", statScale = 1.2019 },
+				{ dinoId = "Gorath", level = 85, variant = "None", statScale = 1.2019 },
+				{ dinoId = "Terragorn", level = 85, variant = "None", statScale = 1.2019 },
 			},
-			skill = 0.45, reward = { coins = 250000, fossils = 600 } },
+			skill = 0.45, reward = { coins = 500000, fossils = 600 } },
 	},
 	Kreide = {
-		{ step = 1, id = "Kreide_T1", kind = "Trainer", name = "Klippenspringer Odo",
+		{ step = 1, id = "Kreide_T1", kind = "Trainer", name = "Cliff Jumper Odo",
 			team = {
-				{ dinoId = "BlitzRaptor", level = 165, variant = "None" },
-				{ dinoId = "GiftCeratops", level = 165, variant = "None" },
-				{ dinoId = "SchattenRaptor", level = 165, variant = "None" },
+				{ dinoId = "BlitzRaptor", level = 165, variant = "None", statScale = 0.697836 },
+				{ dinoId = "GiftCeratops", level = 165, variant = "None", statScale = 0.697836 },
+				{ dinoId = "SchattenRaptor", level = 165, variant = "None", statScale = 0.697836 },
 			},
-			skill = 0.45, reward = { coins = 300000, fossils = 0 } },
-		{ step = 2, id = "Kreide_T2", kind = "Trainer", name = "Sumpfjägerin Wanja",
+			skill = 0.75, reward = { coins = 600000, fossils = 0 } },
+		{ step = 2, id = "Kreide_T2", kind = "Trainer", name = "Swamp Hunter Wanja",
 			team = {
-				{ dinoId = "FelsTriceratops", level = 170, variant = "None" },
-				{ dinoId = "EisenAnkylosaurus", level = 170, variant = "None" },
-				{ dinoId = "Magmarok", level = 170, variant = "None" },
+				{ dinoId = "FelsTriceratops", level = 170, variant = "None", statScale = 0.660537 },
+				{ dinoId = "EisenAnkylosaurus", level = 170, variant = "None", statScale = 0.660537 },
+				{ dinoId = "Magmarok", level = 170, variant = "None", statScale = 0.660537 },
 			},
-			skill = 0.5, reward = { coins = 800000, fossils = 150 } },
-		{ step = 3, id = "Kreide_T3", kind = "Trainer", name = "Hornreiter Ferro",
+			skill = 0.5, reward = { coins = 1600000, fossils = 150 } },
+		{ step = 3, id = "Kreide_T3", kind = "Trainer", name = "Horn Rider Ferro",
 			team = {
-				{ dinoId = "DonnerPteranodon", level = 175, variant = "None" },
-				{ dinoId = "Mammorok", level = 175, variant = "None" },
-				{ dinoId = "StachelTriceratops", level = 175, variant = "None" },
+				{ dinoId = "DonnerPteranodon", level = 175, variant = "None", statScale = 1.1447 },
+				{ dinoId = "Mammorok", level = 175, variant = "None", statScale = 1.1447 },
+				{ dinoId = "StachelTriceratops", level = 175, variant = "None", statScale = 1.1447 },
 			},
-			skill = 0.55, reward = { coins = 2000000, fossils = 400 } },
-		{ step = 4, id = "Kreide_Boss", kind = "Boss", name = "Kreidekaiser Dravon",
+			skill = 0.55, reward = { coins = 4000000, fossils = 400 } },
+		{ step = 4, id = "Kreide_Boss", kind = "Boss", name = "Chalk Emperor Dravon",
 			team = {
-				{ dinoId = "Ignarok", level = 175, variant = "None" },
-				{ dinoId = "Hydragon", level = 175, variant = "None" },
-				{ dinoId = "NachtSpinosaurus", level = 175, variant = "None" },
+				{ dinoId = "Ignarok", level = 175, variant = "None", statScale = 1.1447 },
+				{ dinoId = "Hydragon", level = 175, variant = "None", statScale = 1.1447 },
+				{ dinoId = "NachtSpinosaurus", level = 175, variant = "None", statScale = 1.1447 },
 			},
-			skill = 0.6, reward = { coins = 2500000, fossils = 1500 } },
+			skill = 0.6, reward = { coins = 5000000, fossils = 1500 } },
 	},
 	Eiszeit = {
-		{ step = 1, id = "Eiszeit_T1", kind = "Trainer", name = "Schneeläuferin Kaja",
+		{ step = 1, id = "Eiszeit_T1", kind = "Trainer", name = "Snow Runner Kaja",
 			team = {
-				{ dinoId = "FrostBison", level = 265, variant = "None" },
-				{ dinoId = "EisNashorn", level = 265, variant = "None" },
-				{ dinoId = "Eiswolf", level = 265, variant = "None" },
+				{ dinoId = "FrostBison", level = 265, variant = "None", statScale = 0.600761 },
+				{ dinoId = "EisNashorn", level = 265, variant = "None", statScale = 0.600761 },
+				{ dinoId = "Eiswolf", level = 265, variant = "None", statScale = 0.600761 },
 			},
-			skill = 0.6, reward = { coins = 3000000, fossils = 0 } },
-		{ step = 2, id = "Eiszeit_T2", kind = "Trainer", name = "Fellhändler Bjarn",
+			skill = 0.85, reward = { coins = 6000000, fossils = 0 } },
+		-- 15.12.2026 (Wunsch des Nutzers): Eiszeit Trainer 2 +5 % (0.558381 -> ×1,05), Trainer 3 −15 % (1.1447 -> ×0,85)
+		{ step = 2, id = "Eiszeit_T2", kind = "Trainer", name = "Fur Trader Bjarn",
 			team = {
-				{ dinoId = "KristallEchse", level = 275, variant = "None" },
-				{ dinoId = "FrostSaebelzahntiger", level = 275, variant = "None" },
-				{ dinoId = "Frostgar", level = 275, variant = "None" },
+				-- 19.12.2026 (Wunsch des Nutzers: "passiver Schaden von Trainer 2 Eiszeit viel zu stark"): automatischer
+				-- Schaden (normale Angriffe) und Blutung -35 %, Spezial und HP gleich. Faktor dot: Engine applyBleed.
+				{ dinoId = "KristallEchse", level = 275, variant = "None", statScale = 0.586300, damageScale = { normal = 0.65, special = 1, dot = 0.65 } },
+				{ dinoId = "FrostSaebelzahntiger", level = 275, variant = "None", statScale = 0.586300, damageScale = { normal = 0.65, special = 1, dot = 0.65 } },
+				{ dinoId = "Frostgar", level = 275, variant = "None", statScale = 0.586300, damageScale = { normal = 0.65, special = 1, dot = 0.65 } },
 			},
-			skill = 0.65, reward = { coins = 8000000, fossils = 400 } },
-		{ step = 3, id = "Eiszeit_T3", kind = "Trainer", name = "Gletscherwächterin Runa",
+			skill = 0.65, reward = { coins = 16000000, fossils = 400 } },
+		{ step = 3, id = "Eiszeit_T3", kind = "Trainer", name = "Glacier Guardian Runa",
 			team = {
-				{ dinoId = "PanzerMammut", level = 285, variant = "None" },
-				{ dinoId = "Schneeraptor", level = 285, variant = "None" },
-				{ dinoId = "EisGolem", level = 285, variant = "None" },
+				{ dinoId = "PanzerMammut", level = 285, variant = "None", statScale = 0.924345 },
+				{ dinoId = "Schneeraptor", level = 285, variant = "None", statScale = 0.924345 },
+				{ dinoId = "EisGolem", level = 285, variant = "None", statScale = 0.924345 },
 			},
-			skill = 0.7, reward = { coins = 20000000, fossils = 1000 } },
-		{ step = 4, id = "Eiszeit_Boss", kind = "Boss", name = "Frostherr Hrimor",
+			skill = 0.7, reward = { coins = 40000000, fossils = 1000 } },
+		{ step = 4, id = "Eiszeit_Boss", kind = "Boss", name = "Frost Lord Hrimor",
 			team = {
-				{ dinoId = "Chimorax", level = 285, variant = "None" },
-				{ dinoId = "FrostDrache", level = 285, variant = "None" },
-				{ dinoId = "Mammutrex", level = 285, variant = "None" },
+				-- 15.12.2026 (Wunsch des Nutzers, zu stark gegen goldene Mythische): HP -30 %, normaler Schaden -30 %,
+				-- Spezial-Schaden -10 % (hpScale/damageScale zusätzlich zu statScale, BattleService.buildBotFighters)
+				-- 19.12.2026 (Wunsch des Nutzers: "ein wenig stärker"): HP und normaler Schaden +10 % (0.7 -> 0.77), Spezial +8 % (0.9 -> 0.97)
+				{ dinoId = "Chimorax", level = 285, variant = "None", statScale = 1.1447, hpScale = 0.77, damageScale = { normal = 0.77, special = 0.97 } },
+				{ dinoId = "FrostDrache", level = 285, variant = "None", statScale = 1.1447, hpScale = 0.77, damageScale = { normal = 0.77, special = 0.97 } },
+				{ dinoId = "Mammutrex", level = 285, variant = "None", statScale = 1.1447, hpScale = 0.77, damageScale = { normal = 0.77, special = 0.97 } },
 			},
-			skill = 0.75, reward = { coins = 25000000, fossils = 4000 } },
+			skill = 0.75, reward = { coins = 50000000, fossils = 4000 } },
 	},
 } :: { [string]: { Fight } }
 
@@ -252,12 +294,12 @@ Trainers.texts = {
 	trainerLabel = "Trainer {step}",
 	bossLabel = "Boss",
 	--- Kurzer Hinweis am gesperrten Portal ins nächste Zeitalter (MapService-Haken, AgeService).
-	gateLocked = "Besiege zuerst {name}, den Boss von {age}.",
-	gateNotLoaded = "Dein Spielstand lädt noch.",
-	wonTitle = "{name} besiegt!",
-	bossWonBody = "{age} ist geschafft. Das nächste Zeitalter ist offen.",
-	trainerWonBody = "Neue Eier sind offen.",
-	allDone = "Alle Trainer und Bosse von {age} sind besiegt.",
+	gateLocked = "Defeat {name}, the boss of {age}, first.",
+	gateNotLoaded = "Your save is still loading.",
+	wonTitle = "{name} defeated!",
+	bossWonBody = "{age} is complete. The next era is open.",
+	trainerWonBody = "New eggs are open.",
+	allDone = "All trainers and bosses of {age} are defeated.",
 }
 
 ---------------------------------------------------------------------------
@@ -315,6 +357,7 @@ function Trainers.fill(template: string, values: { [string]: any }?): string
 	local map = values or {}
 	return (string.gsub(template, "{(%w+)}", function(key: string): string
 		local value = map[key]
+		if key == "age" or key == "prev" then value = require(game:GetService("ReplicatedStorage").Shared.Config.AgeNames).of(value) end
 		if value == nil then
 			return "{" .. key .. "}"
 		end

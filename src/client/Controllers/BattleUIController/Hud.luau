@@ -106,8 +106,14 @@ end
 	Leiste im Kit-Stil: dunkles Feld, dicker Rand, runde Enden, Füllung mit Verlauf und Glanz, Text mittig.
 	Rückgabe { frame, set(fraction, text?), setColor(color) }.
 ]]
-local ink = Color3.fromHex("0B0912")
-local violet = { top = Color3.fromHex("D979FF"), bottom = Color3.fromHex("7711DC") }
+local violet = Theme.families.social
+-- Die Lichtkante steckt im Verlauf. Auch bei fast leerem Balken kann nichts überstehen.
+local fillShading = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, TC.white),
+	ColorSequenceKeypoint.new(0.45, Color3.fromRGB(242, 249, 255)),
+	ColorSequenceKeypoint.new(0.47, Color3.fromRGB(218, 229, 246)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 197, 219)),
+})
 local function bar(parent: Instance, props: { [string]: any }): any
 	local frame: Frame = Kit.new("Frame", {
 		Name = props.name or "Bar",
@@ -115,11 +121,11 @@ local function bar(parent: Instance, props: { [string]: any }): any
 		Position = props.position,
 		AnchorPoint = props.anchor,
 		LayoutOrder = props.layoutOrder or 0,
-		BackgroundColor3 = TC.field,
+		BackgroundColor3 = TC.panelBottom,
 		BackgroundTransparency = 0,
 		ZIndex = props.zIndex or 2,
 		corner = Theme.corner.round,
-		stroke = { color = TC.outline, thickness = props.stroke or Theme.stroke.field + 1 },
+		stroke = { color = TC.outline, thickness = props.stroke or Theme.stroke.field },
 	}, parent)
 	local z = frame.ZIndex
 	local fill: Frame = Kit.new("Frame", {
@@ -130,31 +136,31 @@ local function bar(parent: Instance, props: { [string]: any }): any
 		ZIndex = z + 1,
 		corner = Theme.corner.round,
 	}, frame)
-	Kit.new("UIGradient", {
-		Rotation = 90,
-		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 190)),
-	}, fill)
-	Kit.new("Frame", {
-		Name = "Gloss",
-		Position = UDim2.new(0, 4, 0, 2),
-		Size = UDim2.new(1, -8, 0.35, 0),
-		BackgroundColor3 = TC.white,
-		BackgroundTransparency = Theme.candy.glossTransparency,
-		ZIndex = z + 2,
-		corner = Theme.corner.round,
-	}, fill)
-	local label = Kit.text({
-		Name = "Text",
-		text = "",
-		font = "number",
-		size = props.textSize or 13,
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = z + 3,
-	}, frame)
-	frame.BackgroundColor3 = Color3.fromHex("221B39")
-	local stroke = frame:FindFirstChildOfClass("UIStroke")
-	if stroke then stroke.Color = ink end
-	Look.type(label, 2)
+	Kit.new("UIGradient", { Rotation = 90, Color = fillShading }, fill)
+	-- Die dünnen Ladeleisten über den Dinos und bei Mitspielern brauchen keine Textebene.
+	local label: TextLabel? = nil
+	if props.textSize then
+		local inset = if props.icon then props.textSize + 8 else 4
+		if props.icon then
+			Kit.icon(props.icon, props.textSize + 3, frame, {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0, inset * 0.58, 0.5, 0),
+				ZIndex = z + 2,
+			})
+		end
+		label = Kit.text({
+			Name = "Text",
+			text = "",
+			font = "number",
+			size = props.textSize,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.new(1, -2 * inset, 0, props.textSize + 1),
+			TextScaled = true,
+			textStroke = 1.7,
+			ZIndex = z + 3,
+		}, frame)
+	end
 	local trail = if props.name == "Hp" then Feedback.health(frame, fill) else nil
 	local handle = { frame = frame, fill = fill, label = label }
 	function handle.set(fraction: number, text: string?)
@@ -162,7 +168,7 @@ local function bar(parent: Instance, props: { [string]: any }): any
 		if trail then trail(f) end
 		fill.Visible = f > 0.002
 		fill.Size = UDim2.fromScale(f, 1)
-		if text ~= nil then
+		if label and text ~= nil and label.Text ~= text then
 			label.Text = text
 		end
 	end
@@ -233,15 +239,12 @@ function Hud.avatar(parent: Instance, unit: any, size: number, props: { [string]
 			}, face)
 		end
 		if unit.boss == true then
-			Kit.text({
+			Kit.icon("crown", math.floor(size * 0.48), frame, {
 				Name = "Crown",
-				text = "👑",
-				size = math.floor(size * 0.36),
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.12),
-				Size = UDim2.fromScale(0.6, 0.36),
 				ZIndex = frame.ZIndex + 3,
-			}, frame)
+			})
 		elseif outfit.cap then
 			Kit.new("Frame", {
 				Name = "Cap",
@@ -351,6 +354,7 @@ function Hud.new(parent: Instance, ctx: any): any
 		Kit.text({
 			Name = "Label",
 			text = KT.reserve,
+			Visible = #own.dinos > 1,
 			font = "title",
 			size = pick(14, 11),
 			align = "Left",
@@ -391,7 +395,6 @@ function Hud.new(parent: Instance, ctx: any): any
 				position = UDim2.new(0, 6, 0.56, 0),
 				zIndex = 4,
 				stroke = 1.5,
-				textSize = 1,
 			})
 			self.mateRows[mate.ref] = hp
 		end
@@ -423,12 +426,22 @@ function Hud.new(parent: Instance, ctx: any): any
 		corner = Theme.corner.round,
 		stroke = { color = TC.outline, thickness = Theme.stroke.button },
 	}, root)
+	Look.panel(top, TC.panelTop, TC.panelBottom, Theme.corner.header)
+	Kit.icon("timer", pick(33, 27), top, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, pick(8, 12), 0.5, 0),
+		Rotation = -9,
+		ZIndex = 4,
+	})
 	self.timer = Kit.text({
 		Name = "Timer",
 		text = "0:00",
 		font = "number",
-		size = pick(28, 22),
-		Size = UDim2.fromScale(1, 1),
+		size = pick(30, 25),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -6, 0.5, 0),
+		Size = UDim2.new(1, -49, 0, pick(30, 25)),
+		TextScaled = true,
 		ZIndex = 4,
 	}, top)
 	local modeName = if type(state.trainer) == "table"
@@ -440,16 +453,13 @@ function Hud.new(parent: Instance, ctx: any): any
 		size = pick(14, 11),
 		color = TC.textDim,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 1, 4),
-		Size = UDim2.fromOffset(300, pick(18, 14)),
+		Position = UDim2.new(0.5, 0, 1, 5),
+		Size = UDim2.fromOffset(pick(310, 232), pick(16, 13)),
+		TextScaled = true,
 		ZIndex = 4,
 	}, top)
-	top.BackgroundTransparency = 1
-	local timerStroke = top:FindFirstChildOfClass("UIStroke")
-	if timerStroke then timerStroke.Enabled = false end
-	self.timer.TextSize = pick(38,28)
-	Look.type(self.timer,4)
-	Look.type(self.subtitle,2)
+	Look.type(self.timer, pick(3, 2.5))
+	Look.type(self.subtitle, pick(2, 1.7))
 	local forfeitSize = pick(46, 40)
 	self.forfeitButton = Kit.button({
 		name = "Forfeit",
@@ -548,7 +558,7 @@ function Hud:_chip(unit: any, mirrored: boolean, position: UDim2): any
 	local pick = self.pick
 	local h = pick(KH.chipHeight, KH.chipHeightCompact)
 	local w = pick(KH.chipWidth, KH.chipWidthCompact)
-	local sideColor = if unit.side == self.state.yourSide then Color3.fromHex("52CFFF") else Color3.fromHex("FF626B")
+	local sideColor = if unit.side == self.state.yourSide then Theme.families.blue else Theme.families.progress
 	local chip: Frame = Kit.new("Frame", {
 		Name = if mirrored then "EnemyChip" else "OwnChip",
 		AnchorPoint = Vector2.new(if mirrored then 1 else 0, 0),
@@ -557,26 +567,23 @@ function Hud:_chip(unit: any, mirrored: boolean, position: UDim2): any
 		BackgroundColor3 = TC.white,
 		BackgroundTransparency = 0,
 		ZIndex = 2,
-		corner = Theme.corner.round,
-		stroke = { color = TC.outline, thickness = Theme.stroke.button },
-		gradient = { top = TC.panelTop, bottom = TC.panelBottom },
 	}, self.root)
-	Look.panel(chip, sideColor, if mirrored then Color3.fromHex("BD0737") else Color3.fromHex("1556DE"), 13)
+	Look.panel(chip, sideColor.top, sideColor.bottom, Theme.corner.header)
 	local avatarSize = h + pick(10, 6)
 	Hud.avatar(chip, unit, avatarSize, {
 		AnchorPoint = Vector2.new(if mirrored then 1 else 0, 0.5),
 		Position = UDim2.new(if mirrored then 1 else 0, if mirrored then 6 else -6, 0.5, 0),
 		ZIndex = 4,
 	})
-	local textX = avatarSize - 2
+	local textX = avatarSize + 2
 	local name = Kit.text({
 		Name = "Name",
 		text = if unit.isYou then (Players.LocalPlayer.DisplayName) else tostring(unit.name or "?"),
 		font = "title",
-		size = pick(18, 14),
+		size = pick(19, 15),
 		align = if mirrored then "Right" else "Left",
-		Position = UDim2.new(if mirrored then 0 else 0, if mirrored then 10 else textX, 0, 3),
-		Size = UDim2.new(1, -textX - 12, 0.52, 0),
+		Position = UDim2.fromOffset(if mirrored then 10 else textX, 3),
+		Size = UDim2.new(1, -textX - 10, 0.48, 0),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 5,
 	}, chip)
@@ -589,13 +596,12 @@ function Hud:_chip(unit: any, mirrored: boolean, position: UDim2): any
 			else TC.textDim,
 		align = if mirrored then "Right" else "Left",
 		Position = UDim2.new(0, if mirrored then 10 else textX, 0.52, 0),
-		Size = UDim2.new(1, -textX - 12, 0.42, 0),
-		TextTruncate = Enum.TextTruncate.AtEnd,
+		Size = UDim2.new(1, -textX - 10, 0.34, 0),
+		TextScaled = true,
 		ZIndex = 5,
 	}, chip)
-	Look.type(name,2.5)
-	Look.type(sub,2)
-	sub.TextColor3 = Color3.fromHex("FFF6CB")
+	Look.type(name, pick(2.3, 1.9))
+	Look.type(sub, pick(1.8, 1.5))
 	return { frame = chip, name = name, sub = sub, baseSub = sub.Text }
 end
 
@@ -612,35 +618,39 @@ function Hud:_plate(unit: any): any
 	local scale = Kit.new("UIScale", { Scale = Kit.getScale() }, frame)
 	local level = Kit.new("Frame", {
 		Name = "Level",
-		Size = UDim2.fromOffset(30, 30),
-		Position = UDim2.fromOffset(0, 0),
-		BackgroundColor3 = if own then KH.ally else KH.enemy,
+		Size = UDim2.fromOffset(25, 25),
+		Position = UDim2.fromOffset(0, -1),
+		BackgroundColor3 = TC.white,
 		BackgroundTransparency = 0,
+		gradient = if own then Theme.families.blue else Theme.families.progress,
 		ZIndex = 7,
 		corner = Theme.corner.round,
 		stroke = { color = TC.outline, thickness = 2.5 },
 	}, frame)
-	local levelText = Kit.text({ text = "1", font = "number", size = 15, Size = UDim2.fromScale(1, 1), ZIndex = 8 }, level)
+	local levelText = Kit.text({
+		text = "1", font = "number", size = 15, TextScaled = true,
+		Position = UDim2.fromOffset(2, 4), Size = UDim2.new(1, -4, 1, -8), ZIndex = 8,
+	}, level)
 	local name = Kit.text({
 		Name = "Name",
 		text = "",
 		font = "title",
-		size = 17,
+		size = 19,
 		align = "Left",
-		Position = UDim2.fromOffset(34, 2),
-		Size = UDim2.new(1, -34, 0, 24),
+		Position = UDim2.fromOffset(32, 0),
+		Size = UDim2.new(1, -32, 0, 23),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 7,
 	}, frame)
-	Look.type(name, 2.7)
-	Look.type(levelText, 2)
-	name.TextSize = 19
+	Look.type(name, 2.25)
+	Look.type(levelText, 1.65)
 	local hp = bar(frame, {
 		name = "Hp",
 		size = UDim2.new(1, 0, 0, KH.plateHpHeight),
 		position = UDim2.fromOffset(0, 30),
 		zIndex = 6,
-		textSize = 13,
+		icon = "hp",
+		textSize = 14,
 		stroke = 2.5,
 	})
 	local charge = bar(frame, {
@@ -649,7 +659,6 @@ function Hud:_plate(unit: any): any
 		position = UDim2.new(0.15, 0, 0, 30 + KH.plateHpHeight + 3),
 		zIndex = 6,
 		color = KH.charge,
-		textSize = 1,
 		stroke = 1.5,
 	})
 	local status = Kit.text({
@@ -657,8 +666,9 @@ function Hud:_plate(unit: any): any
 		text = "",
 		size = 12,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0, -2),
-		Size = UDim2.new(1, 40, 0, 16),
+		Position = UDim2.new(0.5, 0, 0, -5),
+		Size = UDim2.new(1, 4, 0, 13),
+		TextScaled = true,
 		ZIndex = 7,
 	}, frame)
 	return { frame = frame, scale = scale, level = levelText, name = name, hp = hp, charge = charge, status = status, statusKey = "" }
@@ -681,11 +691,8 @@ function Hud:_buildBottom()
 		BackgroundColor3 = TC.white,
 		BackgroundTransparency = 0,
 		ZIndex = 3,
-		corner = Theme.corner.panel,
-		stroke = { color = TC.outline, thickness = Theme.stroke.panel },
-		gradient = { top = TC.panelTop, bottom = TC.panelBottom },
 	}, root)
-	Look.panel(abilityBar, Color3.fromHex("42588F"), Color3.fromHex("1C1C40"), 15)
+	Look.panel(abilityBar, TC.panelTop, TC.panelBottom, Theme.corner.panel)
 	self.abilityBar = abilityBar
 	local portraitSize = barH - 14
 	self.activePortrait = Portrait.new(abilityBar, {
@@ -694,7 +701,8 @@ function Hud:_buildBottom()
 		zIndex = 4,
 	})
 	local left = portraitSize + 18
-	local right = superSize * 0.62
+	local right = superSize * 0.81
+	local levelWidth = pick(70, 56)
 	self.activeName = Kit.text({
 		Name = "ActiveName",
 		text = "",
@@ -702,26 +710,40 @@ function Hud:_buildBottom()
 		size = pick(17, 14),
 		align = "Left",
 		Position = UDim2.fromOffset(left, pick(5, 3)),
-		Size = UDim2.new(1, -left - right, 0, pick(20, 16)),
+		Size = UDim2.new(1, -left - right - levelWidth, 0, pick(20, 16)),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		ZIndex = 4,
 	}, abilityBar)
-	Look.type(self.activeName,2.4)
-	local barHeight = pick(20, 16)
+	Look.type(self.activeName, pick(2, 1.6))
+	self.activeLevel = Kit.text({
+		Name = "ActiveLevel",
+		text = "",
+		font = "number",
+		color = TC.level,
+		align = "Right",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -right, 0, pick(7, 5)),
+		Size = UDim2.fromOffset(levelWidth - 4, pick(16, 13)),
+		TextScaled = true,
+		ZIndex = 4,
+	}, abilityBar)
+	local barHeight = pick(19, 15)
 	self.specialBar = bar(abilityBar, {
 		name = "Special",
 		size = UDim2.new(1, -left - right, 0, barHeight),
-		position = UDim2.fromOffset(left, pick(28, 21)),
+		position = UDim2.fromOffset(left, pick(28, 22)),
 		color = KH.charge,
-		textSize = pick(13, 11),
+		icon = "special",
+		textSize = pick(14, 11),
 		zIndex = 4,
 	})
 	self.superBar = bar(abilityBar, {
 		name = "Super",
 		size = UDim2.new(1, -left - right, 0, barHeight),
-		position = UDim2.fromOffset(left, pick(28, 21) + barHeight + pick(6, 4)),
-		color = KH.super,
-		textSize = pick(13, 11),
+		position = UDim2.fromOffset(left, pick(28, 22) + barHeight + pick(6, 5)),
+		color = violet.top,
+		icon = "star",
+		textSize = pick(14, 11),
 		zIndex = 4,
 	})
 
@@ -729,7 +751,7 @@ function Hud:_buildBottom()
 	local superButton = Kit.button({
 		name = "Super",
 		text = KT.super,
-		color = "inactive",
+		color = violet,
 		round = true,
 		size = Vector2.new(superSize, superSize),
 		anchor = Vector2.new(0.5, 0.5),
@@ -743,9 +765,18 @@ function Hud:_buildBottom()
 	})
 	superButton.button:SetAttribute("AutoClickSound", false)
 	self.superButton = superButton
-	Look.type(superButton.label, 3)
-	Look.tile(superButton.body,.65,66)
-	superButton.setColor(violet)
+	Look.type(superButton.label, pick(2.6, 2))
+	-- Das Motiv und die Beschriftung teilen dieselbe Druck- und Pulsbewegung.
+	local content = superButton.body:FindFirstChild("Content")
+	if content and content:IsA("Frame") then
+		content.Position = UDim2.fromScale(0, 0.19)
+		Kit.icon("star", math.floor(superSize * 0.44), superButton.body, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.33),
+			Rotation = -10,
+			ZIndex = 9,
+		})
+	end
 	self.superScale = Kit.new("UIScale", { Name = "Pulse" }, superButton.button)
 	self.superGlow = Kit.new("UIStroke", {
 		Name = "Glow",
@@ -774,7 +805,7 @@ function Hud:_buildBottom()
 	}, ping)
 	self.superCallout = Kit.text({
 		Name = "Callout",
-		text = "JETZT!",
+		text = "NOW!",
 		font = "title",
 		size = pick(22, 16),
 		color = KH.superFull,
@@ -819,17 +850,21 @@ function Hud:_buildBottom()
 			if type(text) ~= "string" or text == "" then
 				return
 			end
-			Kit.text({
+			local key = Kit.text({
 				Name = "KeyHint",
 				text = text,
 				font = "number",
-				size = 12,
-				color = TC.textDim,
-				AnchorPoint = Vector2.new(0.5, 1),
-				Position = UDim2.new(0.5, 0, 0, -4),
-				Size = UDim2.fromOffset(120, 14),
-				ZIndex = 9,
+				size = pick(16, 13),
+				color = TC.white,
+				BackgroundColor3 = TC.field,
+				BackgroundTransparency = 0,
+				corner = 6,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.88, 0.9),
+				Size = UDim2.fromOffset(pick(28, 22), pick(25, 21)),
+				ZIndex = 11,
 			}, parentFrame)
+			Look.rim(key, 0.53)
 		end
 		if type(hints) == "table" then
 			hint(superButton.button, hints.super)
@@ -930,7 +965,7 @@ function Hud:refreshUnit(ref: number)
 	local plate = self.plates[ref]
 	if plate ~= nil then
 		plate.hp.set(fraction, if unit.defeated then T.ko else Util.formatNumber(hp))
-		plate.hp.setColor(if fraction>.5 then Color3.fromHex("45FC50") elseif fraction>.25 then Color3.fromHex("FFCE29") else Color3.fromHex("FF364D"))
+		plate.hp.setColor(hpColor(fraction))
 		plate.name.Text = Util.fighterName(dino)
 		plate.name.TextColor3 = rarityColor(dino.rarity)
 		plate.level.Text = tostring(dino.level or 1)
@@ -957,13 +992,14 @@ function Hud:refreshUnit(ref: number)
 	if unit == self.own then
 		self.activePortrait.set(dino)
 		self.activePortrait.setKo(unit.defeated)
-		self.activeName.Text = `{Util.fighterName(dino)}  {string.format(T.level, dino.level or 1)}`
+		self.activeName.Text = Util.fighterName(dino)
+		self.activeLevel.Text = string.format(T.level, dino.level or 1)
 		self.activeName.TextColor3 = rarityColor(dino.rarity)
 		self:_refreshSuper(unit)
 	end
 	local chip = if unit == self.own then self.ownChip elseif unit == self.enemy then self.enemyChip else nil
 	if chip ~= nil and unit.left then
-		chip.sub.Text = chip.baseSub .. " (weg)"
+		chip.sub.Text = chip.baseSub .. " (gone)"
 	end
 end
 
@@ -976,7 +1012,7 @@ function Hud:_refreshSuper(unit: any)
 	local ready = value >= maxCharge and not unit.defeated and not superRunning
 	local fraction = value / maxCharge
 	self.superBar.set(fraction, if value >= maxCharge then KT.superReady else `{KT.super} {math.floor(fraction * 100 + 0.5)}%`)
-	self.superBar.setColor(if value >= maxCharge then KH.superFull else Color3.fromHex("C35AFF"))
+	self.superBar.setColor(if value >= maxCharge then KH.superFull else violet.top)
 	if ready ~= self.superReady then
 		self.superButton.setColor(if ready then "amber" else violet)
 		self.superGlow.Thickness = if ready then 5 else 0
@@ -1438,7 +1474,7 @@ function Hud:update(now: number)
 	local scale = Kit.getScale()
 	for ref, plate in self.plates do
 		local unit = state.units[ref]
-		local point = if unit ~= nil and not unit.defeated and not self.ended then self.ctx.screenPoint(ref, 1.02) else nil
+		local point = if unit ~= nil and not unit.defeated and not unit.benched and not self.ended then self.ctx.screenPoint(ref, 1.02) else nil
 		if point ~= nil and unit ~= nil then
 			plate.frame.Visible = true
 			-- Keep the heads clear when the two fighters lunge towards each other.
@@ -1533,11 +1569,11 @@ function Hud:update(now: number)
 	end
 	local superShow = self.superReady and not self.superPending and not self.state.ended
 	if superShow then
-		self.superScale.Scale = 1 + 0.12 * math.sin(now * 8)
+		self.superScale.Scale = 1 + 0.065 * math.sin(now * 8)
 		self.superGlow.Transparency = 0.1 + 0.4 * (0.5 + 0.5 * math.sin(now * 8))
 		-- 13.12.2026: Ring läuft alle 0,8 s nach aussen und verblasst; "JETZT!" hüpft
 		local phase = (now / 0.8) % 1
-		self.superPing.Size = UDim2.fromScale(1 + 0.8 * phase, 1 + 0.8 * phase)
+		self.superPing.Size = UDim2.fromScale(1 + 0.38 * phase, 1 + 0.38 * phase)
 		self.superPingStroke.Transparency = phase
 		self.superCallout.Position = UDim2.new(0.5, 0, 0, -8 - math.floor(8 * math.abs(math.sin(now * 5))))
 	end

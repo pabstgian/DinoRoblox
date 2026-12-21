@@ -48,6 +48,10 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = script.Parent.Parent
 local ModelData = require(script.Parent.Parent.ModelData)
+local DinoArt = require(script.Parent.DinoArt)
+local DinoFits = require(script.Parent.DinoFits)
+local DinoSkin = require(script.Parent.DinoSkin)
+local DinoIvory = require(script.Parent.DinoIvory)
 
 export type BuildOptions = {
 	variant: string?,
@@ -101,16 +105,17 @@ DinoBuilder.Settings = {
 		maxDistance = 70,
 		--- Abstand über der Modell-Oberkante in Studs (13.12.2026: 1.2 -> 0.5, Wunsch: "nicht zu hoch").
 		margin = 0.8,
-		width = 220,
+		--- 19.12.2026 (Wunsch des Nutzers: Schild kleiner, verdeckte den Dino): vorher 220, Schrift 22 / 14 / 15.
+		width = 150,
 		--- 13.12.2026: Schild im UI-Stil (Wunsch des Nutzers: "schön lesbar, wie unser Stil"): kein dunkler Kasten
 		--- mehr, sondern weisser Name mit dunkler Kontur (Schrift wie die UI) und darunter eine farbige Pille in der
 		--- Farbe der Seltenheit (Seltenheit · Variante · Lv). Grössen in Pixeln.
 		styled = true,
 		styleFont = Enum.Font.FredokaOne,
 		outline = Color3.fromRGB(13, 14, 18),
-		nameSize = 22,
-		tagSize = 14,
-		sizeLabelSize = 15,
+		nameSize = 15,
+		tagSize = 10,
+		sizeLabelSize = 10,
 		lineHeight = 18,
 		textSize = 14,
 		font = Enum.Font.GothamMedium,
@@ -118,7 +123,7 @@ DinoBuilder.Settings = {
 		background = Color3.fromRGB(18, 22, 30),
 		backgroundTransparency = 0.25,
 		--- Grössen-Label der Seltenheit (Config.Rarities.sizeLabel, z.B. "RIESIG") als erste Zeile.
-		showSizeLabel = true,
+		showSizeLabel = false, -- 19.12.2026: aus, damit das Schild klein bleibt
 		--- Text hinter dem Namen eines fossilisierten Dinos (leer = nichts).
 		fossilSuffix = " · Fossil",
 	},
@@ -137,18 +142,21 @@ DinoBuilder.JOINT_NAMES = {
 
 -- Varianten: nur Farbe/Material. Rollen ohne Eintrag in colors behalten ihre Grundfarbe.
 DinoBuilder.VariantStyles = {
-	-- 12.12.2026 (Wunsch des Nutzers): Gold heller und metallischer (vorher Metal 0.25, wirkte ocker)
+	-- Glossy gold with distinct light and shadow planes in world and viewport lighting.
 	Gold = {
-		material = Enum.Material.Foil,
-		reflectance = 0.35,
+		material = Enum.Material.SmoothPlastic,
+		-- 16.12.2026 (Wunsch des Nutzers: Gold auf dem gelben Boden fast unsichtbar, "Helligkeit runter"):
+		-- dunkleres, satteres Gold, weniger Glanz. Vorher g 255/205/50, gl 255/236/140, gd 238/168/30, gdd 190/120/15,
+		-- b 255/232/160, bd 230/190/100, w 255/248/215, reflectance 0.16.
+		reflectance = 0.08,
 		colors = {
-			g = Color3.fromRGB(255, 205, 50),
-			gl = Color3.fromRGB(255, 236, 140),
-			gd = Color3.fromRGB(238, 168, 30),
-			gdd = Color3.fromRGB(190, 120, 15),
-			b = Color3.fromRGB(255, 232, 160),
-			bd = Color3.fromRGB(230, 190, 100),
-			w = Color3.fromRGB(255, 248, 215),
+			g = Color3.fromRGB(222, 158, 28),
+			gl = Color3.fromRGB(240, 196, 84),
+			gd = Color3.fromRGB(190, 122, 16),
+			gdd = Color3.fromRGB(140, 82, 10),
+			b = Color3.fromRGB(236, 196, 112),
+			bd = Color3.fromRGB(196, 150, 70),
+			w = Color3.fromRGB(246, 228, 180),
 		},
 		keep = { k = true, am = true, p = true, pd = true },
 	},
@@ -273,6 +281,16 @@ local warned: { [string]: boolean } = {}
 
 -- Gibt die ID zurück, deren Daten gebaut werden, und ob es ein Ersatz ist.
 local function resolveId(id: string): (string, boolean)
+	-- 20.12.2026: Drachen haben ihr eigenes Modell (Config/Dragons, Spalte model), bis dahin das ihrer Dino-Art
+	local Dragons = (require :: any)(((script.Parent :: Instance).Parent :: Instance):WaitForChild("Config"):WaitForChild("Dragons"))
+	local dragonDino = Dragons.dinoOf(id)
+	if dragonDino ~= nil then
+		local own = Dragons.modelOf(id)
+		if own ~= nil and ModelData.has(own) then
+			return own, false
+		end
+		id = dragonDino
+	end
 	if ModelData.has(id) then
 		return id, false
 	end
@@ -321,8 +339,10 @@ end
 local function buildModel(def: ModelData.ModelDef, detail: string, animated: boolean, scale: number, castShadow: boolean): Model
 	local settings = DinoBuilder.Settings
 	local model = Instance.new("Model")
+	local textured = DinoSkin.includes(def.id)
 	model.Name = def.id
 	local low = detail == "low"
+	local supports = if low then DinoFits.supports[def.id] else nil
 	local palette = def.palette
 
 	local root = Instance.new("Part")
@@ -349,7 +369,7 @@ local function buildModel(def: ModelData.ModelDef, detail: string, animated: boo
 	local shadowMin = settings.shadowMinVolume * scale * scale * scale
 	for _, row in def.parts do
 		local lod = row[5] :: number
-		if low and lod > 1 then
+		if not (supports and supports[row[1] :: string]) and not DinoArt.include(row[1], row[2], lod, low) then
 			continue
 		end
 		local shape = row[4] :: string
@@ -389,6 +409,7 @@ local function buildModel(def: ModelData.ModelDef, detail: string, animated: boo
 		end
 		part.CastShadow = castShadow and (sz.X * sz.Y * sz.Z) >= shadowMin
 		part:SetAttribute("Role", role)
+		if textured then DinoIvory.mark(part, def.id, role, jointName) end
 		part.Parent = model
 		local list = groups[jointName]
 		if not list then
@@ -397,6 +418,10 @@ local function buildModel(def: ModelData.ModelDef, detail: string, animated: boo
 		end
 		table.insert(list, part)
 	end
+
+	DinoArt.finish(model, groups, jointCF, def, low, setupPart, supports and supports.faceDetails)
+	DinoFits.apply(model, def.id, scale)
+	if textured then DinoSkin.finish(def, groups, low, scale) end
 
 	if animated then
 		-- 1) Träger je Gelenk = grösstes Teil der Gruppe, bekommt den Gelenk-Namen
@@ -533,6 +558,33 @@ function DinoBuilder.build(dinoId: string, opts: BuildOptions?): Model
 		root.Anchored = if o.anchored == nil then true else o.anchored
 	end
 	DinoBuilder.applyVariant(model, o.variant or "None")
+	if animated and detail == "full" and (dinoId == "Aureon" or dinoId == "Malgrath") then
+		local angel = dinoId == "Aureon"
+		for _, name in { "WingTipL", "WingTipR" } do
+			local wing = model:FindFirstChild(name)
+			if wing and wing:IsA("BasePart") then
+				local sparks = Instance.new("ParticleEmitter")
+				sparks.Name = if angel then "Starlight" else "Cinders"
+				sparks.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+				sparks.Color = if angel then ColorSequence.new(Color3.fromRGB(139, 252, 255), Color3.fromRGB(255, 212, 91))
+					else ColorSequence.new(Color3.fromRGB(255, 167, 59), Color3.fromRGB(255, 22, 12))
+				sparks.Rate = if angel then 8 else 13
+				sparks.LightEmission = 1
+				sparks.LightInfluence = 0
+				sparks.Lifetime = NumberRange.new(0.6, 1.3)
+				sparks.Speed = NumberRange.new(0.3 * scale, 0.8 * scale)
+				sparks.SpreadAngle = Vector2.new(145, 145)
+				sparks.Acceleration = Vector3.new(0, (if angel then -1.6 else 3.6) * scale, 0)
+				sparks.RotSpeed = NumberRange.new(-120, 120)
+				sparks.Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0),
+					NumberSequenceKeypoint.new(0.27, scale * (if angel then 0.55 else 0.38)),
+					NumberSequenceKeypoint.new(1, 0),
+				})
+				sparks.Parent = wing
+			end
+		end
+	end
 	if o.nameplate == true then
 		DinoBuilder.setNameplate(model, true)
 	end
@@ -544,6 +596,21 @@ function DinoBuilder.build(dinoId: string, opts: BuildOptions?): Model
 	end
 	if o.parent then
 		model.Parent = o.parent
+	end
+	-- 18.12.2026: Limited-Dinos (Shop-Paket) tragen ihre Aura aus Shared.Modules.SpecialFx (nur Client, volle Details)
+	-- 18.12.2026: auch die 5 Secret-Ei-Dinos (Config/SecretEggs) tragen ihre Aura
+	if animated and detail == "full" and RunService:IsClient() and (DinoBuilder.isLimited(dinoId) or DinoBuilder.SECRET_EGG_AURA[dinoId] == true) then
+		local okFx, SpecialFx = pcall(require, (script.Parent :: Instance):FindFirstChild("SpecialFx") :: ModuleScript)
+		if okFx and type(SpecialFx) == "table" then
+			local okAura, handle = pcall(SpecialFx.aura, model, dinoId)
+			if okAura and handle then
+				model.Destroying:Once(function()
+					pcall(handle.Destroy)
+				end)
+			else
+				warn("[DinoBuilder] Limited-Aura " .. dinoId .. ": " .. tostring(handle))
+			end
+		end
 	end
 	return model
 end
@@ -612,6 +679,37 @@ function DinoBuilder.tweenScale(model: Model, scale: number, seconds: number?, o
 end
 
 -------------------------------------------------------------------------------- Grössenschild
+--- 18.12.2026: Limited-Dinos aus dem Shop-Paket (Config/Limited.luau) zeigen das Schild "LIMITED".
+--- 18.12.2026 Secret-Ei-Dinos mit Aura aus Shared.Modules.SpecialFx (kein LIMITED-Schild).
+DinoBuilder.SECRET_EGG_AURA = { Sternschwinge = true, Solarphoenix = true, Korallviathan = true, Chronodon = true, Aurorasaurus = true }
+-- 20.12.2026: Kronarok (Bestenlisten-Belohnung) trägt die Kronen-Aura aus SpecialFx (kein LIMITED-Schild)
+DinoBuilder.SECRET_EGG_AURA.Kronarok = true
+-- 21.12.2026: die 5 Drachen aus den Secret-Eiern (Auren in Modules/DragonAuras; die Limited-Drachen laufen über isLimited)
+for _, dino in { "Sternschwinge", "Solarphoenix", "Korallviathan", "Chronodon", "Aurorasaurus" } do
+	DinoBuilder.SECRET_EGG_AURA["Dragon_" .. dino] = true
+end
+DinoBuilder.LIMITED_LABEL = "LIMITED"
+DinoBuilder.LIMITED_COLOR = Color3.fromRGB(255, 64, 160)
+local limitedConfig: any = nil
+function DinoBuilder.isLimited(dinoId: string?): boolean
+	if type(dinoId) ~= "string" then
+		return false
+	end
+	if limitedConfig == nil then
+		limitedConfig = false
+		local shared = (script.Parent :: Instance).Parent
+		local config = if shared then shared:FindFirstChild("Config") else nil
+		local m = if config then config:FindFirstChild("Limited") else nil
+		if m and m:IsA("ModuleScript") then
+			local ok, result = pcall(require, m)
+			if ok and type(result) == "table" and type(result.isShopDino) == "function" then
+				limitedConfig = result
+			end
+		end
+	end
+	return limitedConfig ~= false and limitedConfig.isShopDino(dinoId) == true
+end
+
 local function displayNameOf(dinoId: string): string
 	local cfg = getConfig()
 	if cfg then
@@ -643,7 +741,9 @@ function DinoBuilder.nameplateText(dinoId: string, info: { rarity: string?, vari
 	local color = if rarityDef and rarityDef.color then rarityDef.color else Color3.new(1, 1, 1)
 	local colorHex = hexOf(color)
 	local lines: { string } = {}
-	if np.showSizeLabel and rarityDef and type(rarityDef.sizeLabel) == "string" and rarityDef.sizeLabel ~= "" then
+	if np.showSizeLabel and DinoBuilder.isLimited(dinoId) then
+		table.insert(lines, `<b><font color="{hexOf(DinoBuilder.LIMITED_COLOR)}">{DinoBuilder.LIMITED_LABEL}</font></b>`)
+	elseif np.showSizeLabel and rarityDef and type(rarityDef.sizeLabel) == "string" and rarityDef.sizeLabel ~= "" then
 		table.insert(lines, `<b><font color="{colorHex}">{rarityDef.sizeLabel}</font></b>`)
 	end
 	local name = displayNameOf(dinoId)
@@ -699,6 +799,9 @@ local function nameplateParts(dinoId: string, info: { rarity: string?, variant: 
 	local sizeLabel = nil
 	if np.showSizeLabel and rarityDef and type(rarityDef.sizeLabel) == "string" and rarityDef.sizeLabel ~= "" then
 		sizeLabel = rarityDef.sizeLabel
+	end
+	if np.showSizeLabel and DinoBuilder.isLimited(dinoId) then
+		sizeLabel = DinoBuilder.LIMITED_LABEL -- 18.12.2026: Limited-Dino (Shop-Paket)
 	end
 	local name = displayNameOf(dinoId)
 	if info.fossil == true and np.fossilSuffix ~= "" then
@@ -869,6 +972,7 @@ function DinoBuilder.setNameplate(model: Model, enabled: boolean)
 	gui.MaxDistance = np.maxDistance
 	gui.Active = false
 	gui.Adornee = model.PrimaryPart
+	gui.SizeOffset = Vector2.new(0, 0.5) -- 19.12.2026: Unterkante am Ankerpunkt, sonst hängt das halbe Schild im Dino
 	if np.styled then
 		gui.Parent = model
 		DinoBuilder.updateNameplate(model)
@@ -935,7 +1039,7 @@ local function forEachRolePart(model: Model, fn: (BasePart, string) -> ())
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			local role = d:GetAttribute("Role")
-			if type(role) == "string" then
+			if type(role) == "string" and not d:GetAttribute("FaceInk") then
 				fn(d, role)
 			end
 		end
@@ -989,7 +1093,7 @@ function DinoBuilder.applyVariant(model: Model, variantId: string)
 				mat = m
 			end
 		end
-		local color = base
+		local color = if style then base else (part:GetAttribute("SkinColor") :: Color3?) or DinoArt.color(role, base)
 		local transparency = 0
 		local reflectance = 0
 		if style then
@@ -1021,6 +1125,13 @@ function DinoBuilder.applyVariant(model: Model, variantId: string)
 			if style.rainbow then
 				local rel = pivot:PointToObjectSpace(part.Position)
 				part:SetAttribute("RainbowT", math.clamp(0.5 - rel.Z / length, 0, 1))
+			end
+		end
+		if not style or (style.keep and style.keep[role]) then
+			local finish = part:GetAttribute("IvoryFinish")
+			if type(finish) == "number" and mat ~= Enum.Material.Neon then
+				color, reflectance = DinoIvory.polish(finish, color)
+				mat = Enum.Material.Marble
 			end
 		end
 		part.Color = color

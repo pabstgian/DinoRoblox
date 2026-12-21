@@ -23,6 +23,7 @@ local LandTerrain = require(script.Parent.LandDetail.Terrain)
 local Mountains = require(script.Parent.LandDetail.Mountains)
 local Trees = require(script.Parent.LandDetail.Trees)
 local Massif = require(script.Parent.LandDetail.Massif)
+local Kulisse = require(script.Parent.LandDetail.Kulisse)
 
 local Land =
 	require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("MapLook"):WaitForChild("Land") :: ModuleScript) :: any
@@ -79,7 +80,19 @@ function Backdrop.build(rc: Contracts.RegionCtx)
 	local atmo = Land.atmosphere.ages[ageId]
 	local haze: Color3 = if atmo then atmo.atmosphere.color else Color3.fromRGB(200, 196, 190)
 	local mountains = folderIn(rc.folder, "Mountains")
-	Mountains.build(plan, Land, rc.theme, Blocks.sub(rc.blocks, mountains), haze)
+	local hasKulisse = Kulisse.available(Land, ageId)
+	local kulisseParts = 0
+	if hasKulisse then
+		-- 19.12.2026: Blender-Berge statt der Würfel-Berge
+		local ok, err = pcall(function()
+			kulisseParts = Kulisse.build(Land, ageId, rc.blocks, folderIn(rc.folder, "Kulisse"), rc.origin) -- Name liest SkyWorldSkyController
+		end)
+		if not ok then
+			warn(`[Map] {ageId}/Backdrop: Kulisse fehlgeschlagen: {err}`)
+		end
+	else
+		Mountains.build(plan, Land, rc.theme, Blocks.sub(rc.blocks, mountains), haze)
+	end
 	local used = Blocks.count(rc.blocks) - n0
 
 	local allowed = Land.budget - Land.budgetReserve - used
@@ -89,6 +102,7 @@ function Backdrop.build(rc: Contracts.RegionCtx)
 	rc.folder:SetAttribute("Trees", counts.trees)
 	rc.folder:SetAttribute("TreesDropped", counts.dropped)
 	rc.folder:SetAttribute("MountainParts", used)
+	rc.folder:SetAttribute("KulisseParts", kulisseParts)
 	if n > Land.budget then
 		warn(`[Map] {ageId}/Backdrop: {n} Teile, Budget {Land.budget} (Config/MapLook/Land.luau budget).`)
 	end

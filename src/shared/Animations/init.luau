@@ -34,6 +34,10 @@ local Profiles = require(script:WaitForChild("Profiles") :: ModuleScript)
 local Rig = require(script:WaitForChild("Rig") :: ModuleScript)
 local Locomotion = require(script:WaitForChild("Locomotion") :: ModuleScript)
 local Actions = require(script:WaitForChild("Actions") :: ModuleScript)
+-- Angriffs-Labor 14.12.2026: gemeinsame Uhr (Zeitlupe/Pause im Labor, im Spiel immer Tempo 1)
+local Clock = require(script:WaitForChild("Clock") :: ModuleScript)
+-- 19.12.2026: Modelle ausserhalb des Kamerabilds nicht rechnen (nur Idle/Walk)
+local ViewCull = require((script.Parent :: Instance):WaitForChild("Modules"):WaitForChild("ViewCull") :: ModuleScript)
 
 type State = Rig.State
 
@@ -52,6 +56,7 @@ export type PlayOptions = {
 	onMarker: ((marker: string) -> ())?,
 	onEnded: (() -> ())?,
 	-- nur beim ersten play/attach eines Modells:
+	foodHeight: number?, -- Eat: Höhe des Futters über dem Boden (Studs)
 	bodyPlan: string?, -- Bauplan statt Attribut "BodyPlan"
 	profile: { [string]: any }?, -- einzelne Profil-Werte überschreiben (siehe Profiles.luau)
 }
@@ -97,6 +102,7 @@ type ClipDef = { kind: string, fn: (State, any, number, number) -> () }
 local CLIPS: { [string]: ClipDef } = {
 	Idle = { kind = "base", fn = Locomotion.idle },
 	Walk = { kind = "base", fn = Locomotion.walk },
+	Eat = { kind = "base", fn = Locomotion.eat }, -- 21.12.2026: Kopf am Boden, leichtes Kauen (Park)
 	Attack = { kind = "action", fn = Actions.attack },
 	Special = { kind = "action", fn = Actions.special },
 	Super = { kind = "action", fn = Actions.super },
@@ -112,6 +118,8 @@ local rigCount = 0
 local noJoints: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local connection: RBXScriptConnection? = nil
 local removeList: { Model } = {}
+-- Hit-Stop: Modell steht bis zu dieser Uhrzeit still (Clock.now())
+local holds: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 local warned: { [string]: boolean } = {}
 local function warnOnce(key: string, text: string)
@@ -119,6 +127,41 @@ local function warnOnce(key: string, text: string)
 		warned[key] = true
 		warn("[Animations] " .. text)
 	end
+end
+
+-- Modelle in Workspace (von updateLod gepflegt); nur bei ihnen gilt der Sicht-Test, nie in ViewportFrames
+local inWorld: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+--- true: steht in der Welt, spielt nur Idle/Walk und liegt ganz ausserhalb des Bildes. Angriffe, Treffer und K.O.
+--- rechnen immer weiter (Marker steuern Schaden und Effekte).
+local function isHidden(model: Model, s: State): boolean
+	if not inWorld[model] or #s.tracks == 0 then
+		return false
+	end
+	for _, tr: Track in s.tracks do
+		if tr.kind ~= "base" then
+			return false
+		end
+	end
+	return not ViewCull.isVisible(model:GetPivot().Position, ViewCull.radiusOf(model))
+end
+
+--- Handy-Modus (20.12.2026): Mindestabstand zwischen zwei Posen für Modelle, die nur stehen oder gehen. Angriffe,
+--- Treffer und K.O. rechnen weiter jedes Bild.
+local PHONE_NEAR_DISTANCE = 45
+local phoneIntervals: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+local function phoneInterval(model: Model, s: State): number
+	local interval = phoneIntervals[model]
+	if interval == nil then
+		return 0
+	end
+	for _, tr: Track in s.tracks do
+		if tr.kind ~= "base" then
+			return 0
+		end
+	end
+	return interval
 end
 
 -------------------------------------------------------------------------------- Spuren
@@ -224,6 +267,9 @@ local function evaluate(s: State, dt: number)
 			tr.fn(s, tr, tr.t, w)
 		end
 	end
+	if s.P.extras then
+		Locomotion.extras(s, dt, baseFactor) -- Zusatzgelenke der Drachen (21.12.2026)
+	end
 	Rig.apply(s)
 end
 
@@ -262,9 +308,12 @@ local function updateLod(s: State, now: number)
 	local camera = Workspace.CurrentCamera
 	if camera == nil or not model:IsDescendantOf(Workspace) then
 		s.lodInterval = 0 -- z.B. ViewportFrame/WorldModel: immer volle Rate
+		inWorld[model] = nil
 		return
 	end
+	inWorld[model] = if RunService:IsClient() then true else nil
 	local d = (camera.CFrame.Position - model:GetPivot().Position).Magnitude
+	phoneIntervals[model] = if ViewCull.isPhone() then (if d > PHONE_NEAR_DISTANCE then 1 / 16 else 1 / 31) else nil
 	if d > lod.farDistance then
 		s.lodInterval = lod.farInterval
 	elseif d > lod.midDistance then
@@ -274,9 +323,9 @@ local function updateLod(s: State, now: number)
 	end
 end
 
-local function onStep(rawDt: number)
-	local dt = math.min(rawDt, Config.maxDelta)
+local function stepAll(dt: number)
 	local now = os.clock()
+	local clockNow = Clock.now()
 	for model, s in rigs do
 		if model.Parent == nil then
 			-- im Pool / noch nicht eingehängt: nicht rechnen
@@ -287,11 +336,22 @@ local function onStep(rawDt: number)
 			continue
 		end
 		s.orphan = 0
+		local holdUntil = holds[model]
+		if holdUntil ~= nil then
+			if clockNow < holdUntil then
+				-- Hit-Stop: Pose steht kurz still
+				continue
+			end
+			holds[model] = nil
+		end
 		if now >= s.nextLod then
 			updateLod(s, now)
 		end
 		s.acc += dt
-		local interval = math.max(s.updateInterval, s.lodInterval)
+		if isHidden(model, s) then
+			continue -- die Zeit läuft in s.acc weiter: kommt es ins Bild, wird sofort gerechnet
+		end
+		local interval = math.max(s.updateInterval, s.lodInterval, phoneInterval(model, s))
 		if s.acc + 1e-4 >= interval then
 			local stepDt = math.min(s.acc, Config.maxDelta * 3)
 			s.acc = 0
@@ -314,6 +374,18 @@ local function onStep(rawDt: number)
 		table.clear(removeList)
 	end
 end
+
+local function onStep(rawDt: number)
+	-- Uhr: Tempo (Labor-Zeitlupe), bei Pause steht alles (Bild für Bild über Clock.advance)
+	local dt = Clock.scaleDt(math.min(rawDt, Config.maxDelta))
+	if dt <= 0 then
+		return
+	end
+	stepAll(dt)
+end
+Clock.onManual(function(dt: number)
+	stepAll(math.min(dt, Config.maxDelta))
+end)
 
 local function ensureDriver()
 	if connection then
@@ -613,6 +685,16 @@ function Animations.setMoveSpeed(model: Model, studsPerSecond: number?)
 	end
 end
 
+--- Fressen: wie weit vor der Körpermitte das Maul am Boden ankommt (Studs), dazu die erreichte Maul-Höhe.
+function Animations.eatReach(model: Model, foodHeight: number): (number?, number?)
+	local s = getRig(model, nil)
+	if s == nil then
+		return nil, nil
+	end
+	local pose = Locomotion.eatPose(s, foodHeight)
+	return pose.reach, pose.tip
+end
+
 --- Mindest-Abstand zwischen zwei Neuberechnungen dieses Modells (0 = jede Frame). Zusätzlich zum Abstands-LOD.
 function Animations.setUpdateInterval(model: Model, seconds: number)
 	local s = rigs[model]
@@ -716,6 +798,19 @@ function Animations.simulate(model: Model, name: string, opts: PlayOptions?, dt:
 	Animations.stop(model, nil)
 	return out
 end
+
+--[[
+	Angriffs-Labor 14.12.2026: Hit-Stop. Das Modell bleibt `seconds` Uhr-Sekunden in seiner Pose stehen (Marker und
+	Spuren laufen danach weiter, nichts geht verloren).
+]]
+function Animations.hold(model: Model, seconds: number)
+	if typeof(model) == "Instance" and seconds > 0 then
+		holds[model] = math.max(holds[model] or 0, Clock.now() + seconds)
+	end
+end
+
+--- Gemeinsame Uhr (Clock.luau): Effekte, Timing und Labor rechnen damit.
+Animations.Clock = Clock
 
 --- Anzahl gerade angemeldeter Modelle (Debug).
 function Animations.getActiveCount(): number

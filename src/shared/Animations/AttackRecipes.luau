@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Animations/AttackRecipes.luau – Angriffs-Rezepte aller 124 Arten und 50 Hybride (Angriffsanimationen 11.12.2026).
+	Animations/AttackRecipes.luau – Angriffs-Rezepte aller 124 Arten und 100 Hybride (Angriffsanimationen 11.12.2026).
 
 	Je Eintrag:
 	  normal  Normalangriff (Bewegung, Felder in Choreo.luau) + fx = kleine Effekte am Ziel je Treffer-Marker
@@ -39,11 +39,11 @@ R.Liliensternus = {
 	bubble = { move = { "hop", "pounce" }, hits = 2, jump = 1, source = "claw", color = "amber", color2 = "white", fx = { "warp", "blades:2", "slash:2", "ring" } },
 }
 R.Mussaurus = {
-	normal = { move = "headbutt", tempo = 1.1, follow = "settle", fx = { "thud" } },
+	normal = { move = "headbutt", tempo = 1.1, follow = "settle", fx = { "push" } },
 	bubble = { move = "headbutt", source = "head", color = "leaf", fx = { "star", "leaves" } },
 }
 R.Staurikosaurus = {
-	normal = { move = "snap", tempo = 1.6, tilt = 0.12, follow = "shake", fx = { "bite" } },
+	normal = { move = "snap", tempo = 1.6, tilt = 0.12, follow = "shake", fx = { "claw" } },
 	bubble = { move = "lunge", source = "mouth", color = "white", fx = { "sparks:3" } },
 }
 R.Melanorosaurus = {
@@ -145,7 +145,7 @@ R.Kentrosaurus = {
 	bubble = { move = "tailWhip", spin = 1, source = "tail", color = "ruby", color2 = "bone", fx = { "blades:3", "slash:2" } },
 }
 R.Camarasaurus = {
-	normal = { move = "neckSlam", tempo = 0.85, follow = "settle", fx = { "thud" } },
+	normal = { move = "neckSlam", tempo = 0.85, follow = "settle", fx = { "drop" } },
 	bubble = { move = "stomp", source = "mouth", color = "jungle", fx = { "leaves", "ring" } },
 }
 R.Mamenchisaurus = {
@@ -157,11 +157,11 @@ R.Monolophosaurus = {
 	bubble = { move = "ram", reach = 1.2, source = "head", color = "sun", color2 = "amber", fx = { "warp", "star", "dust" } },
 }
 R.Guanlong = {
-	normal = { move = "bite", tempo = 1.25, tilt = 0.2, follow = "settle", fx = { "bite" } },
+	normal = { move = "bite", tempo = 1.25, tilt = 0.2, follow = "settle", fx = { "sweep:down" } },
 	bubble = { move = "snap", source = "head", color = "gold", fx = { "sparks:2", "star" } },
 }
 R.Gigantspinosaurus = {
-	normal = { move = "ram", tempo = 1.0, follow = "settle", fx = { "thud" } },
+	normal = { move = "ram", tempo = 1.0, follow = "settle", fx = { "jab:2" } },
 	bubble = { move = "ram", source = "back", color = "steel", fx = { "spikeBurst" } },
 }
 R.Supersaurus = {
@@ -181,7 +181,7 @@ R.Sinraptor = {
 	bubble = { move = "pounce", jump = 0.5, source = "mouth", color = "crimson", fx = { "sigil", "missiles:3", "slash:2" } },
 }
 R.Huayangosaurus = {
-	normal = { move = "tailSwing", tempo = 1.1, follow = "tailFlick", fx = { "spark" } },
+	normal = { move = "tailSwing", tempo = 1.1, follow = "tailFlick", fx = { "sweep:r" } },
 	bubble = { move = "tailSwing", source = "tail", color = "bone", fx = { "slash:2" } },
 }
 R.Rhamphorhynchus = {
@@ -202,6 +202,46 @@ R.Liopleurodon = {
 }
 
 ---------------------------------------------------------------------------------------------------- Kreide
+R.Aureon = {
+	normal = { move = { "gore", "wingBuffet", "trample" }, hits = 3, reach = 1.1, rear = 0.25, follow = "proud", color = "gold", color2 = "cyan", fx = { "spark" } },
+	-- The volley and impact are directed by AureonFx on the actual attack markers.
+	bubble = { move = "solarDive", rear = .38, jump = .2, reach = .7, source = "horn", color = "gold", color2 = "cyan", fx = {} },
+	super = { move = "solarDive", rear = .61, jump = .44, reach = .96, source = "horn", color = "sun", color2 = "cyan", fx = {} },
+}
+R.Malgrath = {
+	normal = { move = { "bite", "rake", "shakeBite" }, hits = 3, tempo = 1.28, jump = 0.3, reach = 1.2, follow = "roar", fx = { "bite", "claw" } },
+	bubble = { move = { "pounce", "clamp", "shakeBite" }, hits = 3, roar = true, jump = 0.7, source = "mouth", color = "crimson", color2 = "lava", fx = { "warp", "slash:3", "breath:fire", "explosion", "crack", "flames" } },
+	super = { move = "shakeBite", roar = true, rear = 0.55, jump = 0.86, reach = 1.5, source = "mouth", color = "lava", color2 = "crimson", scale = 1.3, fx = { "suck", "roarWave", "beam:void", "slash:4", "frame", "explosion", "spikeBurst", "crack", "flames" } },
+}
+-- 18.12.2026 Limited-Dinos (Shop-Paket): Bewegung aus Shared.Modules.SpecialFx.RECIPES; die Effekte spielt SpecialFx
+-- (BattleUIController.AttackFx), darum fx = {} beim Spezialangriff.
+R.Mechatyrann = {
+	normal = { move = { "bite", "shakeBite" }, hits = 2, reach = 0.5, follow = "shake", fx = { "bite", "spark" } },
+	bubble = { move = "strike", hits = 1, roar = true, windup = 1.2, source = "mouth", color = "storm", color2 = "white", fx = {} },
+}
+R.Phantomraptor = {
+	normal = { move = { "pounce", "rake", "rake" }, hits = 3, jump = 1, reach = 1, tempo = 1.2, follow = "hop", fx = { "claw" } },
+	bubble = { move = { "pounce", "rake" }, hits = 2, jump = 1, reach = 1, gap = 0.25, source = "claw", color = "venom", color2 = "white", fx = {} },
+}
+R.Myzelosaurus = {
+	normal = { move = { "stomp", "neckSlam" }, hits = 2, rear = 0.6, tempo = 0.9, follow = "stomp", fx = { "dust", "ring" } },
+	bubble = { move = "bodySlam", hits = 1, rear = 1, roar = true, source = "foot", color = "earth", color2 = "gold", fx = {} },
+}
+R.Bluetenhorn = {
+	normal = { move = { "gore", "gore" }, hits = 2, reach = 0.8, follow = "stomp", fx = { "leaves", "spark" } },
+	bubble = { move = "gore", hits = 1, rear = 0.4, roar = true, source = "horn", color = "rose", color2 = "white", fx = {} },
+}
+R.Runenpanzer = {
+	normal = { move = { "tailWhip", "tailSwing" }, hits = 2, spin = 1, power = 1.4, follow = "tailFlick", fx = { "thud", "spark" } },
+	bubble = { move = "tailWhip", hits = 1, spin = 1, power = 1.4, source = "tail", color = "frost", color2 = "white", fx = {} },
+}
+-- 20.12.2026 Kronarok (Bestenlisten-Belohnung): Kronenschlag = Krallen-Krallen-Biss. Effekte aus den Bausteinen (Stufe 5),
+-- Super mit Sog, Rahmen und Stachel-Ausbruch.
+R.Kronarok = {
+	normal = { move = { "rake", "bite", "shakeBite" }, hits = 3, reach = 1.1, jump = 0.3, roarMid = true, follow = "roar", fx = { "claw", "bite" } },
+	bubble = { move = { "pounce", "rake", "shakeBite" }, hits = 3, roar = true, jump = 0.6, reach = 1.1, source = "mouth", color = "gold", color2 = "void", fx = { "aura", "roarWave", "slash:3", "beam:energy", "explosion", "bigRing", "sparks:2" } },
+	super = { move = "shakeBite", roar = true, rear = 0.55, jump = 0.8, reach = 1.4, source = "mouth", color = "gold", color2 = "arcane", scale = 1.3, fx = { "aura", "suck", "roarWave", "beam:energy", "slash:4", "frame", "explosion", "spikeBurst", "bigRing", "crack" } },
+}
 R.TyrannosaurusRex = {
 	normal = { move = { "bite", "bite", "shakeBite", "bite" }, hits = 4, reach = 1.2, jump = 0.3, roar = true, roarMid = true, follow = "roar", fx = { "bite", "dust" } },
 	bubble = { move = "bite", hits = 2, roar = true, rear = 0.3, source = "mouth", color = "gold", color2 = "fire", fx = { "aura", "roarWave", "beam:energy", "frame", "explosion", "bigRing", "flames" } },
@@ -239,7 +279,7 @@ R.Carnotaurus = {
 	bubble = { move = "ram", reach = 1.6, source = "head", color = "crimson", color2 = "sand", fx = { "warp", "quake", "star" } },
 }
 R.Iguanodon = {
-	normal = { move = "armSwipe", tempo = 1.0, follow = "settle", fx = { "claw" } },
+	normal = { move = "armSwipe", tempo = 1.0, follow = "settle", fx = { "jab" } },
 	bubble = { move = "armSwipe", source = "claw", color = "leaf", fx = { "tracer", "spark" } },
 }
 R.Deinonychus = {
@@ -259,11 +299,11 @@ R.Argentinosaurus = {
 	bubble = { move = "bodySlam", rear = 1, source = "foot", color = "earth", color2 = "rock", fx = { "quake", "spikes", "dust", "smoke" } },
 }
 R.Gallimimus = {
-	normal = { move = "hop", tempo = 1.3, tilt = 0.3, follow = "settle", fx = { "thud" } },
+	normal = { move = "hop", tempo = 1.3, tilt = 0.3, follow = "settle", fx = { "steps:2" } },
 	bubble = { move = "hop", source = "foot", color = "wind", fx = { "warp", "thud" } },
 }
 R.Oviraptor = {
-	normal = { move = "peck", tempo = 1.3, tilt = 0.2, follow = "settle", fx = { "spark" } },
+	normal = { move = "peck", tempo = 1.3, tilt = 0.2, follow = "settle", fx = { "peck" } },
 	bubble = { move = "peck", source = "mouth", color = "arcane", fx = { "suck", "spark" } },
 }
 R.Baryonyx = {
@@ -291,7 +331,7 @@ R.Carcharodontosaurus = {
 	bubble = { move = "bite", hits = 3, roar = true, source = "mouth", color = "ruby", color2 = "white", fx = { "suck", "missiles:5", "slash:3", "explosion", "smoke" } },
 }
 R.Maiasaura = {
-	normal = { move = "headSwing", tempo = 0.95, follow = "settle", fx = { "thud" } },
+	normal = { move = "headSwing", tempo = 0.95, follow = "settle", fx = { "sweep:l" } },
 	bubble = { move = "stomp", source = "body", color = "leaf", fx = { "ring", "thud" } },
 }
 R.Corythosaurus = {
@@ -303,15 +343,15 @@ R.Styracosaurus = {
 	bubble = { move = "ram", reach = 1.3, source = "horn", color = "ember", color2 = "sand", fx = { "warp", "spikeBurst" } },
 }
 R.Protoceratops = {
-	normal = { move = "snap", tempo = 1.15, follow = "recoil", fx = { "bite" } },
+	normal = { move = "snap", tempo = 1.15, follow = "recoil", fx = { "leaves" } },
 	bubble = { move = "bite", source = "mouth", color = "sand", fx = { "bite", "dust" } },
 }
 R.Psittacosaurus = {
-	normal = { move = "peck", tempo = 1.35, follow = "hop", fx = { "bite" } },
+	normal = { move = "peck", tempo = 1.35, follow = "hop", fx = { "peck:2" } },
 	bubble = { move = "peck", source = "mouth", color = "leaf", fx = { "sparks:3" } },
 }
 R.Euoplocephalus = {
-	normal = { move = "tailSwing", tempo = 0.9, follow = "settle", fx = { "thud" } },
+	normal = { move = "tailSwing", tempo = 0.9, follow = "settle", fx = { "chip" } },
 	bubble = { move = "tailSwing", source = "tail", color = "rock", fx = { "dust" } },
 }
 R.Microraptor = {
@@ -323,7 +363,7 @@ R.Dreadnoughtus = {
 	bubble = { move = "bodySlam", rear = 0.6, source = "foot", color = "gold", color2 = "earth", fx = { "quake", "dust" } },
 }
 R.Saltasaurus = {
-	normal = { move = "trample", tempo = 1.1, follow = "settle", fx = { "thud" } },
+	normal = { move = "trample", tempo = 1.1, follow = "settle", fx = { "steps:3" } },
 	bubble = { move = "trample", source = "foot", color = "sand", fx = { "spikeBurst" } },
 }
 R.Majungasaurus = {
@@ -347,7 +387,7 @@ R.Deinocheirus = {
 	bubble = { move = "rearSwipe", rear = 0.6, source = "claw", color = "earth", color2 = "leaf", fx = { "orb", "slash:3", "dust" } },
 }
 R.Nodosaurus = {
-	normal = { move = "ram", tempo = 0.8, follow = "recoil", fx = { "thud" } },
+	normal = { move = "ram", tempo = 0.8, follow = "recoil", fx = { "spark" } },
 	bubble = { move = "bodySlam", source = "body", color = "moss", fx = { "ring", "dust" } },
 }
 R.Torosaurus = {
@@ -367,7 +407,7 @@ R.Mapusaurus = {
 	bubble = { move = "shakeBite", source = "mouth", color = "crimson", color2 = "ruby", fx = { "sigil", "slash:3", "smoke" } },
 }
 R.Kosmoceratops = {
-	normal = { move = "gore", tempo = 1.2, follow = "settle", fx = { "spark" } },
+	normal = { move = "gore", tempo = 1.2, follow = "settle", fx = { "jab:3" } },
 	bubble = { move = "headSwing", source = "horn", color = "rose", fx = { "sparks:3", "star" } },
 }
 R.Pteranodon = {
@@ -485,11 +525,11 @@ R.Dodo = {
 	bubble = { move = "peck", source = "mouth", color = "rose", fx = { "feathers", "star" } },
 }
 R.Castoroides = {
-	normal = { move = "tailSlap", tempo = 1.0, follow = "settle", fx = { "thud" } },
+	normal = { move = "tailSlap", tempo = 1.0, follow = "settle", fx = { "ripple:3" } },
 	bubble = { move = "tailSlap", source = "tail", color = "earth", fx = { "splash" } },
 }
 R.Procoptodon = {
-	normal = { move = "kick", tempo = 1.1, follow = "hop", fx = { "thud" } },
+	normal = { move = "kick", tempo = 1.1, follow = "hop", fx = { "sweep:up" } },
 	bubble = { move = "kick", jump = 0.5, source = "foot", color = "sand", fx = { "star", "dust" } },
 }
 R.Kairuku = {
@@ -725,6 +765,208 @@ R.Brachirex = {
 	bubble = { move = { "neckSlam", "bite" }, hits = 2, rear = 1, roar = true, source = "mouth", color = "gold", color2 = "crimson", fx = { "aura", "roarWave", "meteor", "beam:energy", "frame", "burst", "quake", "flames" } },
 }
 
+-- Hybride 51-100 (14.12.2026): Bewegung mischt beide Eltern, Effekt-Folge je Hybrid eigen, Stufe mindestens 4.
+R.Megalosuchus = {
+	normal = { move = { "clamp", "bite", "snap", "bite" }, hits = 4, reach = 0.9, roarMid = true, follow = "settle", fx = { "bite", "bubbles" } },
+	bubble = { move = { "clamp", "bite" }, hits = 2, roar = true, source = "mouth", color = "amber", color2 = "water", fx = { "roarWave", "suck", "crack", "wave", "splash", "sparks:3", "mist" } },
+}
+R.Daspletogorgo = {
+	normal = { move = { "pounce", "bite", "bite", "clamp" }, hits = 4, jump = 0.4, roarMid = true, follow = "roar", fx = { "bite", "dust" } },
+	bubble = { move = { "pounce", "bite", "shakeBite" }, hits = 3, jump = 0.6, roar = true, source = "mouth", color = "shadow", color2 = "ember", fx = { "suck", "warp", "missiles:4", "bolt", "frame", "explosion", "slash:2", "smoke" } },
+}
+R.Sinolophus = {
+	normal = { move = { "headbutt", "bite", "rake" }, hits = 3, reach = 0.7, follow = "shake", fx = { "thud", "bite" } },
+	bubble = { move = { "ram", "pounce" }, hits = 2, reach = 1.3, jump = 0.5, source = "head", color = "sun", color2 = "crimson", fx = { "sigil", "warp", "missiles:3", "tracer", "star", "dust", "glow" } },
+}
+R.Albertoraptor = {
+	normal = { move = { "pounce", "rake", "bite", "snap" }, hits = 4, jump = 0.5, tempo = 1.15, follow = "shake", fx = { "claw", "bite" } },
+	bubble = { move = { "rake", "bite", "rake" }, hits = 3, rear = 0.4, roar = true, source = "claw", color = "amber", color2 = "crimson", fx = { "roarWave", "sigil", "blades:3", "frame", "slash:4", "sparks:2", "flames" } },
+}
+R.Coryparasaur = {
+	normal = { move = { "headSwing", "stomp", "headSwing" }, hits = 3, tilt = 0.2, follow = "proud", fx = { "thud", "ring" } },
+	bubble = { move = { "stomp", "headSwing" }, hits = 2, roar = true, source = "head", color = "arcane", color2 = "gold", fx = { "roarWave", "aura", "chain", "ring", "star", "bigRing", "sparkles" } },
+}
+R.Supercamarus = {
+	normal = { move = { "tailWhip", "neckSlam", "stomp" }, hits = 3, rear = 0.4, tempo = 0.85, follow = "tailFlick", fx = { "thud", "leaves" } },
+	bubble = { move = { "tailWhip", "stomp" }, hits = 2, rear = 0.5, source = "tail", color = "jungle", color2 = "sand", fx = { "orb", "aura", "crack", "quake", "ring", "dust", "leaves" } },
+}
+R.Maiamontus = {
+	normal = { move = { "headSwing", "tailSwing", "stomp" }, hits = 3, follow = "settle", fx = { "thud", "leaves" } },
+	bubble = { move = { "stomp", "headSwing" }, hits = 2, source = "body", color = "leaf", color2 = "jungle", fx = { "aura", "orb", "wave", "ring", "burst", "leaves", "glow" } },
+}
+R.Huayangokentrus = {
+	normal = { move = { "tailSwing", "tailWhip", "tailSwing" }, hits = 3, spin = 1, follow = "tailFlick", fx = { "spark", "slash:1" } },
+	bubble = { move = { "tailWhip", "tailSwing" }, hits = 2, spin = 1, source = "tail", color = "bone", color2 = "ruby", fx = { "embers", "warp", "blades:4", "spikes", "spikeBurst", "slash:3", "sparkles" } },
+}
+R.Mussanorus = {
+	normal = { move = { "headbutt", "stomp", "headbutt" }, hits = 3, tempo = 0.95, follow = "settle", fx = { "thud", "dust" } },
+	bubble = { move = { "headbutt", "stomp" }, hits = 2, rear = 0.5, source = "head", color = "leaf", color2 = "earth", fx = { "orb", "rail", "quake", "star", "ring", "dust", "leaves" } },
+}
+R.Rhamphoraptor = {
+	normal = { move = { "dive", "rake", "pounce" }, hits = 3, jump = 0.7, tempo = 1.2, follow = "proud", fx = { "claw", "feathers" } },
+	bubble = { move = { "dive", "rake", "rake" }, hits = 3, jump = 1, source = "tail", color = "cyan", color2 = "crimson", fx = { "warp", "rail", "tracer", "blades:3", "slash:3", "sparks:3", "feathers" } },
+}
+R.Basilodon = {
+	normal = { move = { "breachBite", "tailSlap", "shakeBite", "clamp" }, hits = 4, jump = 0.6, roarMid = true, follow = "shake", fx = { "bite", "splash" } },
+	bubble = { move = { "breachBite", "tailSlap", "bite" }, hits = 3, jump = 1, roar = true, source = "mouth", color = "deep", color2 = "gold", fx = { "aura", "suck", "wave", "comet", "frame", "geyser", "slash:4", "sparkles" } },
+}
+R.Brontomammoth = {
+	normal = { move = { "gore", "stomp", "trample", "bodySlam" }, hits = 4, rear = 0.7, roarMid = true, follow = "roar", fx = { "thud", "dust" } },
+	bubble = { move = { "bodySlam", "gore" }, hits = 2, rear = 1, roar = true, source = "foot", color = "frost", color2 = "volt", fx = { "storm", "frost", "quake", "chain", "frame", "nova", "shock", "mist" } },
+}
+R.Carcharosaber = {
+	normal = { move = { "pounce", "clamp", "bite", "shakeBite" }, hits = 4, jump = 0.5, roarMid = true, follow = "roar", fx = { "bite", "claw" } },
+	bubble = { move = { "pounce", "bite" }, hits = 3, jump = 0.8, roar = true, source = "mouth", color = "ruby", color2 = "ice", fx = { "frost", "suck", "missiles:5", "blades:3", "frame", "slash:5", "explosion", "mist" } },
+}
+R.Allowolf = {
+	normal = { move = { "pounce", "bite", "bite", "shakeBite" }, hits = 4, jump = 0.5, tempo = 1.2, roarMid = true, follow = "shake", fx = { "bite", "slash:1" } },
+	bubble = { move = { "pounce", "bite", "rake" }, hits = 3, jump = 0.9, roar = true, source = "mouth", color = "storm", color2 = "crimson", fx = { "roarWave", "frost", "beam:laser", "missiles:4", "frame", "slash:3", "burst", "smoke" } },
+}
+R.Elasmoboa = {
+	normal = { move = { "coil", "strike", "strike", "flipperSlap" }, hits = 4, rear = 0.4, tilt = 0.25, roarMid = true, follow = "tailFlick", fx = { "bite", "bubbles" } },
+	bubble = { move = { "coil", "strike" }, hits = 3, roar = true, source = "mouth", color = "void", color2 = "teal", fx = { "sigil", "suck", "spiral", "wave", "frame", "geyser", "shock", "mist" } },
+}
+R.Beelzelania = {
+	normal = { move = { "hop", "clamp", "lunge" }, hits = 3, jump = 0.5, twist = 0.2, follow = "tailFlick", fx = { "bite", "splash" } },
+	bubble = { move = { "hop", "clamp" }, hits = 2, jump = 1, source = "mouth", color = "toxic", color2 = "lava", fx = { "warp", "embers", "breath:poison", "missiles:3", "explosion", "splash", "smoke" } },
+}
+R.Dimorphavis = {
+	normal = { move = { "wingBuffet", "dive", "peck" }, hits = 3, jump = 0.6, follow = "proud", fx = { "feathers", "bite" } },
+	bubble = { move = { "wingGust", "dive" }, hits = 2, jump = 1, roar = true, source = "mouth", color = "arcane", color2 = "wind", fx = { "roarWave", "warp", "blades:4", "comet", "star", "burst", "feathers" } },
+}
+R.Nothoruku = {
+	normal = { move = { "dive", "lunge", "snap" }, hits = 3, jump = 0.5, tempo = 1.2, follow = "tailFlick", fx = { "bite", "bubbles" } },
+	bubble = { move = { "dive", "clamp" }, hits = 2, jump = 0.9, source = "mouth", color = "water", color2 = "ice", fx = { "frost", "orb", "comet", "wave", "splash", "nova", "bubbles" } },
+}
+R.Psittadodo = {
+	normal = { move = { "peck", "peck", "headSwing" }, hits = 3, tempo = 1.4, follow = "hop", fx = { "feathers", "bite" } },
+	bubble = { move = { "peck", "hop" }, hits = 2, source = "mouth", color = "rose", color2 = "leaf", fx = { "orb", "warp", "missiles:3", "star", "sparks:4", "feathers", "sparkles" } },
+}
+R.Eocoptodon = {
+	normal = { move = { "kick", "snap", "kick" }, hits = 3, jump = 0.4, tempo = 1.3, follow = "hop", fx = { "thud", "bite" } },
+	bubble = { move = { "hop", "kick", "kick" }, hits = 3, jump = 0.8, source = "foot", color = "sun", color2 = "sand", fx = { "warp", "rail", "tracer", "star", "shock", "dust", "glow" } },
+}
+R.Stygipithecus = {
+	normal = { move = { "smash", "headbutt", "smash" }, hits = 3, rear = 0.4, follow = "roar", fx = { "thud", "spark" } },
+	bubble = { move = { "smash", "ram" }, hits = 2, rear = 0.6, reach = 1.3, roar = true, source = "head", color = "void", color2 = "sun", fx = { "roarWave", "embers", "bolt", "quake", "star", "spikeBurst", "shock", "dust" } },
+}
+R.Apatotherium = {
+	normal = { move = { "armSwipe", "neckSlam", "rearSwipe" }, hits = 3, rear = 0.8, tempo = 0.85, follow = "proud", fx = { "claw", "ring" } },
+	bubble = { move = { "rearSwipe", "neckSlam" }, hits = 2, rear = 1, source = "claw", color = "moss", color2 = "ice", fx = { "orb", "warp", "blades:3", "quake", "slash:4", "dust", "smoke" } },
+}
+R.Ouranotherium = {
+	normal = { move = { "frontSwipe", "ram", "rearSwipe" }, hits = 3, rear = 0.5, follow = "settle", fx = { "claw", "thud" } },
+	bubble = { move = { "ram", "rearSwipe" }, hits = 2, reach = 1.2, rear = 0.7, source = "back", color = "sun", color2 = "steel", fx = { "embers", "rail", "blades:2", "spikes", "star", "slash:2", "glow" } },
+}
+R.Woollyrhinosaurus = {
+	normal = { move = { "ram", "gore", "trample" }, hits = 3, reach = 1, follow = "stomp", fx = { "thud", "spark" } },
+	bubble = { move = { "ram", "gore" }, hits = 2, reach = 1.5, source = "horn", color = "frost", color2 = "steel", fx = { "frost", "warp", "spikes", "crack", "nova", "spikeBurst", "mist" } },
+}
+R.Kosmoceros = {
+	normal = { move = { "gore", "headSwing", "gore" }, hits = 3, tilt = 0.25, follow = "proud", fx = { "spark", "star" } },
+	bubble = { move = { "headSwing", "gore" }, hits = 2, rear = 0.4, source = "horn", color = "rose", color2 = "leaf", fx = { "sigil", "aura", "blades:3", "missiles:2", "star", "sparks:3", "sparkles" } },
+}
+R.Mapusarchus = {
+	normal = { move = { "clamp", "shakeBite", "bite" }, hits = 3, tilt = 0.2, follow = "shake", fx = { "bite", "claw" } },
+	bubble = { move = { "clamp", "shakeBite" }, hits = 2, roar = true, source = "mouth", color = "shadow", color2 = "crimson", fx = { "suck", "sigil", "beam:void", "slash:3", "burst", "star", "smoke" } },
+}
+R.Thylacophysis = {
+	normal = { move = { "pounce", "snap", "rake", "snap" }, hits = 4, jump = 0.5, tempo = 1.3, follow = "hop", fx = { "claw", "bite" } },
+	bubble = { move = { "pounce", "rake", "rake" }, hits = 3, jump = 0.9, source = "claw", color = "amber", color2 = "rose", fx = { "warp", "orb", "blades:2", "slash:4", "claw", "sparks:2", "sparkles" } },
+}
+R.Pachyrhinodon = {
+	normal = { move = { "ram", "bite", "gore" }, hits = 3, reach = 0.9, follow = "shake", fx = { "thud", "bite" } },
+	bubble = { move = { "ram", "bite" }, hits = 2, reach = 1.3, source = "horn", color = "lava", color2 = "frost", fx = { "embers", "warp", "crack", "star", "explosion", "thud", "smoke" } },
+}
+R.Acrobear = {
+	normal = { move = { "rake", "bite", "frontSwipe", "clamp" }, hits = 4, rear = 0.6, roarMid = true, follow = "roar", fx = { "claw", "bite" } },
+	bubble = { move = { "frontSwipe", "clamp" }, hits = 2, rear = 1, roar = true, source = "front", color = "ice", color2 = "earth", fx = { "roarWave", "frost", "chain", "quake", "nova", "shock", "dust", "glow" } },
+}
+R.Euoplocurus = {
+	normal = { move = { "tailSwing", "scoop", "tailSwing" }, hits = 3, tempo = 0.9, follow = "tailFlick", fx = { "thud", "dust" } },
+	bubble = { move = { "tailWhip", "tailSwing" }, hits = 2, spin = 1, source = "tail", color = "rock", color2 = "frost", fx = { "warp", "frost", "crack", "shock", "spikeBurst", "dust", "smoke" } },
+}
+R.Nodocastor = {
+	normal = { move = { "ram", "tailSlap", "bite" }, hits = 3, tempo = 0.9, follow = "recoil", fx = { "thud", "splash" } },
+	bubble = { move = { "tailSlap", "bodySlam" }, hits = 2, source = "tail", color = "earth", color2 = "moss", fx = { "orb", "rail", "wave", "ring", "splash", "thud", "mist" } },
+}
+R.Torospinus = {
+	normal = { move = { "gore", "ram", "headSwing" }, hits = 3, reach = 0.9, follow = "stomp", fx = { "thud", "spark" } },
+	bubble = { move = { "ram", "gore" }, hits = 2, reach = 1.4, source = "horn", color = "sun", color2 = "steel", fx = { "warp", "storm", "spikes", "shock", "spikeBurst", "slash:2", "glow" } },
+}
+R.Scelidostern = {
+	normal = { move = { "pounce", "tailSwing", "bite" }, hits = 3, jump = 0.5, follow = "recoil", fx = { "claw", "thud" } },
+	bubble = { move = { "hop", "pounce", "tailSwing" }, hits = 3, jump = 1, source = "claw", color = "moss", color2 = "amber", fx = { "warp", "aura", "blades:2", "spikes", "ring", "slash:2", "leaves" } },
+}
+R.Ceratolophus = {
+	normal = { move = { "gore", "bite", "headSwing" }, hits = 3, reach = 1, follow = "recoil", fx = { "spark", "bite" } },
+	bubble = { move = { "gore", "bite" }, hits = 2, roar = true, source = "horn", color = "ice", color2 = "ember", fx = { "frost", "rail", "breath:frost", "bolt", "sparks:3", "nova", "explosion" } },
+}
+R.Yanglong = {
+	normal = { move = { "bite", "tailSwing", "snap" }, hits = 3, tilt = 0.2, follow = "tailFlick", fx = { "bite", "thud" } },
+	bubble = { move = { "tailWhip", "snap" }, hits = 2, spin = 1, source = "head", color = "gold", color2 = "earth", fx = { "warp", "sigil", "quake", "tracer", "star", "sparks:2", "shock" } },
+}
+R.Majungabufo = {
+	normal = { move = { "hop", "bite", "headbutt" }, hits = 3, jump = 0.6, follow = "hop", fx = { "bite", "thud" } },
+	bubble = { move = { "hop", "bite" }, hits = 2, jump = 1, source = "mouth", color = "teal", color2 = "toxic", fx = { "warp", "suck", "breath:poison", "tracer", "star", "burst", "splash" } },
+}
+R.Argentitherium = {
+	normal = { move = { "stomp", "trample", "bodySlam" }, hits = 3, rear = 0.8, tempo = 0.75, follow = "stomp", fx = { "dust", "ring" } },
+	bubble = { move = { "bodySlam", "trample" }, hits = 2, rear = 1, source = "foot", color = "sand", color2 = "rock", fx = { "aura", "quake", "crack", "spikes", "nova", "dust", "smoke" } },
+}
+R.Baroboa = {
+	normal = { move = { "neckSlam", "coil", "strike" }, hits = 3, rear = 0.4, tilt = 0.2, roarMid = true, follow = "shake", fx = { "bite", "leaves" } },
+	bubble = { move = { "coil", "neckSlam" }, hits = 2, roar = true, source = "mouth", color = "jungle", color2 = "void", fx = { "sigil", "orb", "spiral", "chain", "frame", "ring", "leaves", "smoke" } },
+}
+R.Torvoleo = {
+	normal = { move = { "rake", "bite", "pounce", "shakeBite" }, hits = 4, jump = 0.5, roarMid = true, follow = "shake", fx = { "claw", "bite" } },
+	bubble = { move = { "pounce", "clamp" }, hits = 2, jump = 0.9, roar = true, source = "claw", color = "lava", color2 = "bone", fx = { "embers", "warp", "breath:fire", "frame", "slash:3", "star", "claw", "flames" } },
+}
+R.Tarboceros = {
+	normal = { move = { "gore", "bite", "headSwing", "shakeBite" }, hits = 4, reach = 1, tilt = 0.2, roarMid = true, follow = "recoil", fx = { "spark", "bite" } },
+	bubble = { move = { "gore", "bite" }, hits = 2, rear = 0.4, roar = true, source = "horn", color = "sand", color2 = "leaf", fx = { "roarWave", "sigil", "blades:2", "crack", "frame", "spikeBurst", "dust" } },
+}
+R.Herreralania = {
+	normal = { move = { "lunge", "bite", "shakeBite" }, hits = 3, twist = 0.2, follow = "tailFlick", fx = { "bite", "claw" } },
+	bubble = { move = { "lunge", "clamp" }, hits = 2, roar = true, source = "mouth", color = "crimson", color2 = "toxic", fx = { "roarWave", "embers", "breath:poison", "slash:2", "frame", "star", "smoke" } },
+}
+R.Eudistaurus = {
+	normal = { move = { "peck", "snap", "dive" }, hits = 3, tempo = 1.5, follow = "hop", fx = { "bite", "feathers" } },
+	bubble = { move = { "dive", "lunge" }, hits = 2, jump = 0.6, source = "mouth", color = "cyan", color2 = "white", fx = { "warp", "rail", "tracer", "sparks:4", "splash", "star", "sparkles" } },
+}
+R.Saberdon = {
+	normal = { move = { "pounce", "breachBite", "shakeBite", "bite" }, hits = 4, jump = 0.6, twist = 0.3, roarMid = true, follow = "roar", fx = { "bite", "splash" } },
+	bubble = { move = { "pounce", "breachBite", "bite" }, hits = 3, jump = 1, roar = true, source = "mouth", color = "deep", color2 = "ice", fx = { "aura", "frost", "wave", "missiles:6", "frame", "geyser", "slash:5", "mist" } },
+}
+R.Allokentrus = {
+	normal = { move = { "bite", "tailWhip", "bite", "shakeBite" }, hits = 4, spin = 1, roarMid = true, follow = "tailFlick", fx = { "bite", "slash:1" } },
+	bubble = { move = { "bite", "tailWhip" }, hits = 3, spin = 1, roar = true, source = "back", color = "crimson", color2 = "bone", fx = { "roarWave", "rail", "blades:5", "beam:laser", "frame", "spikeBurst", "slash:2", "explosion" } },
+}
+R.Procopithecus = {
+	normal = { move = { "smash", "kick", "smash", "kick" }, hits = 4, jump = 0.4, rear = 0.3, follow = "hop", fx = { "thud", "dust" } },
+	bubble = { move = { "kick", "smash" }, hits = 3, jump = 0.7, roar = true, source = "claw", color = "sun", color2 = "sand", fx = { "embers", "warp", "bolt", "quake", "star", "shock", "burst", "dust" } },
+}
+R.Doeditherium = {
+	normal = { move = { "armSwipe", "tailSwing", "rearSwipe" }, hits = 3, rear = 0.6, tempo = 0.85, follow = "tailFlick", fx = { "claw", "thud" } },
+	bubble = { move = { "rearSwipe", "tailWhip" }, hits = 2, rear = 0.9, spin = 1, source = "tail", color = "rock", color2 = "earth", fx = { "orb", "embers", "crack", "blades:3", "shock", "slash:3", "dust" } },
+}
+R.Elasmorhynchus = {
+	normal = { move = { "dive", "strike", "strike" }, hits = 3, jump = 0.5, tilt = 0.3, follow = "tailFlick", fx = { "bite", "splash" } },
+	bubble = { move = { "dive", "strike" }, hits = 3, jump = 0.9, source = "mouth", color = "teal", color2 = "wind", fx = { "rail", "warp", "missiles:4", "tracer", "splash", "sparks:2", "mist" } },
+}
+R.Edmontogorgo = {
+	normal = { move = { "snap", "headSwing", "bite" }, hits = 3, reach = 0.9, tempo = 1.15, follow = "settle", fx = { "bite", "leaves" } },
+	bubble = { move = { "pounce", "bite" }, hits = 2, jump = 0.5, source = "mouth", color = "ember", color2 = "jungle", fx = { "warp", "embers", "missiles:3", "crack", "burst", "leaves", "flames" } },
+}
+R.Coelosternus = {
+	normal = { move = { "snap", "pounce", "snap", "bite" }, hits = 4, jump = 0.5, tempo = 1.45, follow = "hop", fx = { "bite", "claw" } },
+	bubble = { move = { "hop", "pounce", "rake" }, hits = 3, jump = 1, source = "claw", color = "rose", color2 = "amber", fx = { "warp", "rail", "blades:3", "tracer", "slash:3", "ring", "sparks:3" } },
+}
+R.Dodoraptor = {
+	normal = { move = { "peck", "snap", "peck" }, hits = 3, tempo = 1.5, tilt = 0.25, follow = "hop", fx = { "feathers", "bite" } },
+	bubble = { move = { "hop", "peck", "peck" }, hits = 3, jump = 0.5, source = "mouth", color = "sun", color2 = "rose", fx = { "warp", "missiles:2", "tracer", "star", "feathers", "sparks:2", "rainbow" } },
+}
+
 --- Hybrid-Ids (Effekt-Stufe mindestens 4, siehe Attacks.fxTier).
 local hybrids: { [string]: boolean } = {}
 for _, id in {
@@ -735,10 +977,24 @@ for _, id in {
 	"Styracokylus", "Protoraptor", "Amargadocus", "Mamenchibrachio", "Saltakylus", "Gallovi", "Deinotheri",
 	"Plateobrachio", "Tanyplesio", "Shonichthys", "Desmatokylus", "Dimetrorex", "Compsorex", "Microspinus", "Quetzamosa",
 	"Brachirex",
+	-- 51-100 (14.12.2026)
+	"Megalosuchus", "Daspletogorgo", "Sinolophus", "Albertoraptor", "Coryparasaur", "Supercamarus", "Maiamontus",
+	"Huayangokentrus", "Mussanorus", "Rhamphoraptor", "Basilodon", "Brontomammoth", "Carcharosaber", "Allowolf",
+	"Elasmoboa", "Beelzelania", "Dimorphavis", "Nothoruku", "Psittadodo", "Eocoptodon", "Stygipithecus", "Apatotherium",
+	"Ouranotherium", "Woollyrhinosaurus", "Kosmoceros", "Mapusarchus", "Thylacophysis", "Pachyrhinodon", "Acrobear",
+	"Euoplocurus", "Nodocastor", "Torospinus", "Scelidostern", "Ceratolophus", "Yanglong", "Majungabufo",
+	"Argentitherium", "Baroboa", "Torvoleo", "Tarboceros", "Herreralania", "Eudistaurus", "Saberdon", "Allokentrus",
+	"Procopithecus", "Doeditherium", "Elasmorhynchus", "Edmontogorgo", "Coelosternus", "Dodoraptor",
 } do
 	hybrids[id] = true
 end
 
+-- 18.12.2026 Secret-Ei-Dinos (aus Shared.Modules.SpecialFx.RECIPES)
+R.Sternschwinge = { bubble = { color = "wind", color2 = "white", fx = {}, hits = 1, jump = 0.8, move = "wingGust", roar = true, source = "wing" }, normal = { follow = "proud", fx = { "feathers", "bite" }, hits = 2, jump = 0.6, move = { "dive", "peck" }, tempo = 1.1 } }
+R.Solarphoenix = { bubble = { color = "fire", color2 = "gold", fx = {}, hits = 1, jump = 0.7, move = "wingGust", roar = true, source = "mouth" }, normal = { follow = "proud", fx = { "flames" }, hits = 2, jump = 0.5, move = { "peck", "wingBuffet" } } }
+R.Korallviathan = { bubble = { color = "water", color2 = "teal", fx = {}, hits = 1, jump = 0.7, move = "breachBite", roar = true, source = "mouth" }, normal = { follow = "tailFlick", fx = { "bite", "splash" }, hits = 2, jump = 0.4, move = { "breachBite", "bite" } } }
+R.Chronodon = { bubble = { color = "gold", color2 = "white", fx = {}, hits = 1, move = "tailSlap", power = 1.3, source = "tail", windup = 1.3 }, normal = { follow = "tailFlick", fx = { "thud", "spark" }, hits = 2, move = { "tailWhip", "tailSwing" }, power = 1.3, spin = 1 } }
+R.Aurorasaurus = { bubble = { color = "frost", color2 = "white", fx = {}, hits = 1, move = "bite", rear = 0.4, roar = true, source = "mouth" }, normal = { follow = "shake", fx = { "bite", "frost" }, hits = 2, move = { "bite", "shakeBite" }, reach = 0.6 } }
 return {
 	list = R,
 	hybrids = hybrids,

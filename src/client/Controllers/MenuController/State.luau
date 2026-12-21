@@ -45,7 +45,7 @@ local SETTINGS = {
 	minRefreshGap = 1.2,
 }
 
---- Einstellungen dieser Sitzung (es gibt keinen Server-Speicher dafür, siehe docs/systeme/Menus.md).
+--- Standard-Einstellungen. 20.12.2026: gespeichert über Controllers/SettingsSaveController.
 --- Lautstärke (Fehler-Runde C): "masterVolume", "musicVolume", "sfxVolume" (0..1) fehlen hier absichtlich.
 --- Solange der Spieler nichts einstellt, gilt Config/Sounds.defaultVolume (SoundController liest beides).
 local DEFAULT_SETTINGS = {
@@ -111,15 +111,16 @@ end
 function State.getCurrency(): (number, string)
 	local inventory = values.inventory
 	if type(inventory) == "table" then
-		return tonumber(inventory.currency) or 0, tostring(inventory.currencyName or "Fossilien")
+		return tonumber(inventory.currency) or 0, tostring(inventory.currencyName or "Fossils")
 	end
-	return 0, "Fossilien"
+	return 0, "Fossils"
 end
 
 --- Münzen-Wirtschaft 08.12.2026: Münzen (Menge, Name).
-local coinsName = "Münzen"
+local coinsName = "Coins"
 function State.getCoins(): (number, string)
-	return tonumber(values.coins) or 0, coinsName
+	local Dragons = require(game:GetService("ReplicatedStorage").Shared.Config.Dragons) :: any
+	return tonumber(values.coins) or 0, Dragons.coinName(game:GetService("Players").LocalPlayer, coinsName)
 end
 
 --- Übernimmt einen Münzstand vom Server (Inventory.Coins oder Schnappschuss). "coins" (Zahl) meldet nur echte
@@ -466,7 +467,7 @@ function State.start()
 		lastRefresh.monetization = nil
 		return State.refreshMonetization()
 	end)
-	retry("Saison-Pass", function()
+	retry("Season Pass", function()
 		lastRefresh.season = nil
 		return State.refreshSeason()
 	end)

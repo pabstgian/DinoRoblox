@@ -63,7 +63,7 @@ local function build()
 		icon = "🧰",
 		family = "economy",
 		size = Vector2.new(1040, 640),
-		info = "Sonniges Urzeittal",
+		info = "Sunny Primeval Valley",
 	})
 	local list = Kit.scrollList({ parent = panel.body, gap = 2, pad = { l = 2, r = 10, t = 2, b = 8 } })
 	local listLayout = list:FindFirstChildOfClass("UIListLayout")
@@ -74,13 +74,13 @@ local function build()
 	-- 1) Buttons in allen Farben
 	local buttons = section(list, 1, "Buttons", Theme.sizes.buttonHeight + 16)
 	local h = Theme.sizes.buttonHeight
-	Kit.button({ parent = buttons, layoutOrder = 1, text = "Kaufen", icon = "check", color = "confirm", size = Vector2.new(170, h) })
-	Kit.button({ parent = buttons, layoutOrder = 2, text = "Verkaufen", icon = "sell", color = "deny", size = Vector2.new(190, h) })
+	Kit.button({ parent = buttons, layoutOrder = 1, text = "Buy", icon = "check", color = "confirm", size = Vector2.new(170, h) })
+	Kit.button({ parent = buttons, layoutOrder = 2, text = "Sell", icon = "sell", color = "deny", size = Vector2.new(190, h) })
 	Kit.button({ parent = buttons, layoutOrder = 3, text = "Reroll R$40", icon = "🎲", color = "robux", size = Vector2.new(210, h) })
 	Kit.button({
 		parent = buttons,
 		layoutOrder = 4,
-		text = "Mehr Platz",
+		text = "More Space",
 		icon = "slots",
 		color = "info",
 		size = Vector2.new(200, h),
@@ -112,7 +112,7 @@ local function build()
 		vertical = true,
 		size = Vector2.new(150, 40),
 		items = {
-			{ id = "Common", text = "Gewöhnlich", color = "Common" },
+			{ id = "Common", text = "Common", color = "Common" },
 			{ id = "Epic", text = "Episch", color = "Epic", progress = "3/12" },
 			{ id = "Secret", text = "Secret", color = "Secret" },
 		},
@@ -131,11 +131,11 @@ end
 --- Öffnet das Bestätigungsfenster als Beispiel (Rebirth-Text).
 function Baukasten.confirm()
 	Kit.confirm({
-		title = "BIST DU SICHER?",
+		title = "ARE YOU SURE?",
 		text = "Rebirth setzt deinen Fortschritt zurück.",
-		loses = { "Münzen", "Glück (mit Bonus)", "Zonen (zurück zu Trias I)" },
-		keeps = { "Dinos und Hybride", "Fossilien", "Traits und Käufe" },
-		yesText = "Ja, Rebirth",
+		loses = { "Coins", "Glück (mit Bonus)", "Zonen (zurück zu Trias I)" },
+		keeps = { "Dinos und Hybride", "Fossils", "Traits und Käufe" },
+		yesText = "Yes, rebirth",
 		icon = "rebirth",
 	})
 end

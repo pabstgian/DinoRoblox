@@ -51,7 +51,7 @@ local COLORS = {
 
 local TITLES = {
 	Epic = "EPISCH!",
-	Legendary = "LEGENDÄR!",
+	Legendary = "LEGENDARY!",
 	Mythic = "MYTHISCH!",
 	Secret = "SECRET!",
 }

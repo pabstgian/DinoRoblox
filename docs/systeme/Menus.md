@@ -231,7 +231,7 @@ Alle Remotes sind in `docs/systeme/*.md` beschrieben. Der Client sendet nur Anfr
 | Saison-Pass | Phase 2 UI (09.12.2026): Tafel im neuen Stil, oben Saison, Stufe, Restzeit, XP-Balken, violetter Knopf "Premium" (Robux), grüner "Alle abholen" mit Zähler; Stufen-Spalten mit Gratis- und Premium-Feld (Goldrand), "Abholen" | `SeasonPass.GetState/ClaimTier/ClaimAll/State/XpGained`, `Monetization.RequestPurchase` |
 | Handel | Phase 2 UI (09.12.2026, Abschnitt 5f): Lobby (Spielerliste mit Avatar, Anfragen, Verlauf); im Handel zwei Hälften (Avatar, Anzeigename, @Name, Inventar-Raster, Gewählte grün mit Haken), Tausch-Kreis in der Mitte, «Annehmen» / «Ablehnen», Prüf-Fenster mit beiden Seiten gross, Countdown | `Trade.*` (siehe `Trade.md`; `revision` begleitet `SetReady` und `Confirm`; neu `GetPartnerDinos`, nur lesen) |
 | Hybrid-Fuser (Fenster `Lab`) | Phase 2 UI (09.12.2026, Abschnitt 5d): Bühne [Dino 1] + [Partner] = [Hybrid], Liste filtert nur passende Partner, Hybrid als Silhouette bis entdeckt, "Beide Dinos werden verbraucht", Fossilien-Preis, grüner Knopf "Kaufen", Fusions-Animation `FuseFx` | `Lab.GetInfo/Preview/Fuse/Fused` |
-| Lexikon | Phase 2 UI (09.12.2026, Abschnitt 5c): Reiter je Seltenheit + "Hybride" rechts neben der Tafel, "47/174 gefunden" in der Kopfleiste, Fortschritt je Reiter, gefunden = Bild + Name, nicht gefunden = Silhouette mit "?" und Strahlen, Detail mit Varianten. Katalog-Format 3: Einträge mit `retired = true` nur, wenn gefunden (zurzeit gibt es keine) | `Lexicon.GetCatalog/GetCollection/NewEntry` |
+| Lexikon | Phase 2 UI (09.12.2026, Abschnitt 5c): Reiter je Seltenheit + "Hybride" rechts neben der Tafel, "47/224 gefunden" in der Kopfleiste, Fortschritt je Reiter, gefunden = Bild + Name, nicht gefunden = Silhouette mit "?" und Strahlen, Detail mit Varianten. Katalog-Format 3: Einträge mit `retired = true` nur, wenn gefunden (zurzeit gibt es keine) | `Lexicon.GetCatalog/GetCollection/NewEntry` |
 | Bestenlisten | Siege, Sammlung, Level; eigener Wert und Rang | `Leaderboard.GetBoards/Updated` |
 | Einstellungen | Ton (Regler Gesamt, Musik, Effekte), Menü-Grösse, 3D-Vorschau, Tooltips, Benachrichtigungen, Begleiter anzeigen, Siegesanimation, Kampf-Einladungen annehmen | `Battle.SetVictoryAnimation`, `Battle.SetInvitesEnabled` (Stand aus `Battle.GetState().invitesEnabled`; Rest nur lokal) |
 | Park | Park-Liste mit Besuchen und Rückkehr; Platz-Auswahl zum Ausstellen | `ParkController` (`getParkList`, `visit`, `returnToLobby`, `place`, `remove`, Signale `SlotSelected`, `Results`, `LocationChanged`) |
@@ -356,7 +356,7 @@ Dateien: `Windows/Shop.luau`, `EggShop.luau`, `Purchase.luau`, `Windows/SeasonPa
 
 ### 5c. Lexikon (Phase 2 UI 09.12.2026, `Windows/Lexicon.luau`, `UIStyle/Screens/Rebirth/LexiconDetail.luau`)
 
-- Tafel "Lexikon" (Familie `collect`, blau), rechts in der Kopfleiste "x/174 gefunden" (`progress.total.entriesFound/entries`).
+- Tafel "Lexikon" (Familie `collect`, blau), rechts in der Kopfleiste "x/224 gefunden" (`progress.total.entriesFound/entries`).
 - Rechts neben der Tafel senkrechte Reiter (`Kit.tabs`, vertical): je Seltenheit, die im Katalog vorkommt (Gewöhnlich, Selten,
   Episch, Legendär, Mythisch, Secret), plus "Hybride" (Farbe aus der Neon-Variante). PC: "gefunden/gesamt" klein im Reiter.
   Tafel und Reiter stehen zusammen mittig; die Tafelbreite wird beim Aufbau so begrenzt, dass beides auf den Bildschirm passt.
@@ -504,7 +504,7 @@ Fehlt ein Dienst oder antwortet er mit `nil` (zu viele Anfragen), zeigt das Fens
 8. Hybrid-Fuser (09.12.2026): Dino 1 wählen -> Liste zeigt nur passende Partner (oder den Hinweis); Partner wählen -> Vorschau
    (Silhouette bei neuem Hybrid, Preis in der Pille, "Kaufen" grün); Dino im Team -> Bestätigung; Fusion: Eltern fliegen
    zusammen, Hybrid-Karte, "Neu im Lexikon!", Tippen schliesst (Handy quer: nichts überlappt). Startpunkte der Eltern stimmen?
-9. Lexikon (09.12.2026): Reiter rechts neben der Tafel (Handy quer: passt alles?), "x/174 gefunden", Balken je Reiter,
+9. Lexikon (09.12.2026): Reiter rechts neben der Tafel (Handy quer: passt alles?), "x/224 gefunden", Balken je Reiter,
    Silhouetten mit "?" und Strahlen, Detail mit Varianten-Chips; Masken-`buffer` kommt an (sonst Hinweis im Output).
 10. Bestenlisten, Park (Liste, Besuchen, Zurück, Platz-Auswahl am Sockel), Einstellungen (Menü-Grösse, 3D aus, Begleiter ausblenden, Siegesanimation, Ton-Regler wirken sofort).
 11. Lobby: jede Zone (Lab, Park, Trade, Shop, Leaderboards, Lexicon, VipLounge ohne Pass) öffnet das richtige Fenster.

@@ -14,6 +14,60 @@ local Theme = require(script.Parent.Parent.Theme)
 
 local Widgets = {}
 
+-- Nicht interaktive Meldung im Stil der Tutorial-Tafel. Der Rand bleibt auch
+-- in einer CanvasGroup (Ansagen mit Ein- und Ausblenden) vollständig sichtbar.
+function Widgets.notice(parent: GuiObject, titleSize: number, bodySize: number, compact: boolean?)
+	local card = Base.new("Frame", {
+		Name = "Notice",
+		Position = UDim2.fromOffset(6, if compact then 4 else 10),
+		Size = UDim2.new(1, -12, 1, if compact then -8 else -16),
+		BackgroundColor3 = Theme.colors.white,
+		corner = Theme.corner.panel,
+		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.panel },
+		gradient = { top = Theme.colors.panelTop, bottom = Theme.colors.panelBottom },
+	}, parent)
+	local header = Base.new("Frame", {
+		Name = "Header",
+		Position = UDim2.fromOffset(7, if compact then 4 else 7),
+		Size = UDim2.new(1, -14, 0.45, if compact then 0 else -4),
+		BackgroundColor3 = Theme.colors.white,
+		corner = Theme.corner.header,
+		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
+	}, card)
+	local fill = Base.gradient(header, Theme.families.amber)
+	Base.new("Frame", {
+		Name = "Gloss", Position = UDim2.fromOffset(4, 3),
+		Size = UDim2.new(1, -8, 0.26, 0), corner = Theme.corner.header,
+		BackgroundColor3 = Theme.colors.white, BackgroundTransparency = Theme.candy.glossTransparency,
+	}, header)
+	local iconSize = titleSize + (if compact then 12 else 26)
+	local title = Base.text({
+		Name = "Title", font = "title", size = titleSize, TextScaled = true,
+		Position = UDim2.fromOffset(iconSize, 3),
+		Size = UDim2.new(1, -iconSize - 8, 1, -6), ZIndex = 2,
+	}, header)
+	Base.new("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = titleSize }, title)
+	local body = Base.text({
+		Name = "Body", size = bodySize, TextScaled = true, TextWrapped = true,
+		Position = UDim2.new(0, 10, 0.45, if compact then 5 else 8),
+		Size = UDim2.new(1, -20, 0.55, if compact then -7 else -13),
+	}, card)
+	Base.new("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = bodySize }, body)
+	local icon: GuiObject? = nil
+	local function set(heading: string, detail: string, image: string, family: Theme.Pair)
+		title.Text = heading
+		body.Text = detail
+		fill.Color = Theme.sequence(family)
+		if icon then icon:Destroy() end
+		icon = Button.icon(image, iconSize, header, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, -4, 0.5, 0),
+			Rotation = Theme.sizes.headerIconTilt, ZIndex = 3,
+		})
+	end
+	return { card = card, set = set, fill = fill }
+end
+
 ---------------------------------------------------------------------------
 -- Slot (Innenfeld, z. B. Team-Plätze, Fuser-Eingang)
 ---------------------------------------------------------------------------
@@ -127,12 +181,16 @@ function Widgets.tabs(opts: { [string]: any }): TabsHandle
 		for id, t in tabs do
 			local on = id == selected
 			local colors = Widgets.tabColors(t.spec.color)
-			t.candy.setColor(if on then colors else { top = Theme.shade(colors.top, 0.72), bottom = Theme.shade(colors.bottom, 0.72) })
-			-- gewählter Tab ragt heraus (senkrecht nach links, waagrecht nach oben); opts.grow = 0: alle gleich gross
-			-- (13.12.2026, Team-Kopfleiste: Wunsch des Nutzers)
-			local grow = if on then (if opts.grow ~= nil then opts.grow else 12) else 0
+			t.candy.setColor(if on then colors else { top = Theme.colors.panelTop, bottom = Theme.colors.field })
+			t.candy.label.TextColor3 = if on then Theme.colors.text else Theme.colors.textDim
+			local icon = t.candy.body:FindFirstChild("Icon", true)
+			if icon and icon:IsA("ImageLabel") then
+				icon.ImageTransparency = if on then 0 else 0.27
+			end
+			-- Der Auswahlwechsel verändert die Breite bzw. Höhe nur bei explizitem grow.
+			local grow = if on then opts.grow or 0 else 0
 			t.candy.button.Size = if vertical
-				then UDim2.fromOffset(tabSize.X - 12 + grow, tabSize.Y)
+				then UDim2.fromOffset(tabSize.X - 4 + grow, tabSize.Y)
 				else UDim2.fromOffset(tabSize.X, tabSize.Y - 8 + grow)
 		end
 	end
@@ -162,6 +220,11 @@ function Widgets.tabs(opts: { [string]: any }): TabsHandle
 				select(spec.id)
 			end,
 		})
+		local icon = candy.body:FindFirstChild("Icon", true)
+		local reserved = if icon and icon:IsA("GuiObject") then icon.Size.X.Offset + Theme.candy.iconGap else 0
+		candy.label.AutomaticSize = Enum.AutomaticSize.None
+		candy.label.Size = UDim2.new(1, -reserved, 0, math.min(candy.label.TextSize, tabSize.Y - 13))
+		candy.label.TextScaled = true
 		tabs[spec.id] = { candy = candy, spec = spec }
 		if spec.progress then
 			progress[spec.id] = Base.text({
@@ -210,20 +273,26 @@ function Widgets.progress(opts: { [string]: any }): ProgressHandle
 		Position = opts.position,
 		AnchorPoint = opts.anchor,
 		LayoutOrder = opts.layoutOrder or 0,
-		BackgroundColor3 = Theme.colors.field,
-		BackgroundTransparency = 0,
-		corner = Theme.corner.button,
-		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
+		BackgroundColor3 = Theme.colors.white,
+		gradient = { top = Theme.colors.trackTop, bottom = Theme.colors.trackBottom },
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.field },
 	}, opts.parent)
 	local fill: Frame = Base.new("Frame", {
 		Name = "Fill",
 		Size = UDim2.fromScale(0, 1),
 		BackgroundColor3 = Theme.colors.white,
 		BackgroundTransparency = 0,
-		corner = Theme.corner.button,
+		corner = Theme.corner.round,
 		gradient = colors,
 		ZIndex = 2,
 	}, frame)
+	Base.new("UIStroke", {
+		BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+		Color = Theme.colors.white,
+		Transparency = 0.55,
+		Thickness = 1.5,
+	}, fill)
 	if Theme.studs.enabled and Theme.studs.image ~= "" then
 		Base.new("ImageLabel", {
 			Name = "Studs",
@@ -233,14 +302,17 @@ function Widgets.progress(opts: { [string]: any }): ProgressHandle
 			ScaleType = Enum.ScaleType.Tile,
 			TileSize = UDim2.fromOffset(Theme.studs.tile, Theme.studs.tile),
 			ZIndex = 3,
-			corner = Theme.corner.button,
+			corner = Theme.corner.round,
 		}, fill)
 	end
 	local label: TextLabel = Base.text({
 		Name = "Text",
 		font = "number",
 		size = math.floor(Theme.sizes.progressHeight * 0.62),
-		Size = UDim2.fromScale(1, 1),
+		Size = UDim2.new(1, -8, 0.8, 0),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		TextScaled = true,
 		ZIndex = 4,
 	}, frame)
 	local function set(value: number, max: number, text: string?)
@@ -334,7 +406,7 @@ function Widgets.search(opts: { [string]: any }): SearchHandle
 		Name = "Box",
 		Position = UDim2.fromOffset(12, 0),
 		Size = UDim2.new(1, -h - 16, 1, 0),
-		PlaceholderText = opts.placeholder or "Suchen ...",
+		PlaceholderText = opts.placeholder or "Search ...",
 		PlaceholderColor3 = Theme.colors.textDim,
 		Font = Theme.fonts.text,
 		TextSize = math.floor(h * 0.5),
@@ -390,7 +462,7 @@ function Widgets.confirm(opts: { [string]: any }): any
 	end
 	panel = Panel.new({
 		name = "Confirm",
-		title = opts.title or "BIST DU SICHER?",
+		title = opts.title or "ARE YOU SURE?",
 		icon = opts.icon or "⚠️",
 		family = opts.family or "progress",
 		band = "dialogs",
@@ -398,7 +470,7 @@ function Widgets.confirm(opts: { [string]: any }): any
 		closeOnDim = false,
 		footer = {
 			{
-				text = opts.yesText or "Ja",
+				text = opts.yesText or "Yes",
 				icon = "check",
 				color = opts.yesColor or "confirm",
 				size = Vector2.new(200, Theme.sizes.buttonHeight),
@@ -407,7 +479,7 @@ function Widgets.confirm(opts: { [string]: any }): any
 				end,
 			},
 			{
-				text = opts.noText or "Abbrechen",
+				text = opts.noText or "Cancel",
 				color = "deny",
 				size = Vector2.new(200, Theme.sizes.buttonHeight),
 				onClick = function()
@@ -462,8 +534,8 @@ function Widgets.confirm(opts: { [string]: any }): any
 				}, col)
 			end
 		end
-		column("Verlierst du", opts.loses or {}, Theme.buttons.deny, 0)
-		column("Behältst du", opts.keeps or {}, Theme.buttons.confirm, 0.5)
+		column("You lose", opts.loses or {}, Theme.buttons.deny, 0)
+		column("You keep", opts.keeps or {}, Theme.buttons.confirm, 0.5)
 	end
 	panel.open()
 	return panel

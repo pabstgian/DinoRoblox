@@ -4,6 +4,12 @@
 
 	REGEL: Glück wirkt NUR auf die Seltenheit, NIE auf die Variante (siehe Variants.luau).
 
+	20.12.2026 (Wunsch des Nutzers, gilt vor allem Älteren weiter unten): Glück wird nur noch ADDIERT, nichts wird
+	multipliziert, und es gibt keine Obergrenze ×30 mehr. Gesamtglück = Rebirth + Glück-Pass + alle aktiven Tränke
+	(×2, ×5, ×10 zählen zusammen) + Max-Glück + Server-Glück + Event, mindestens 1, dazu +0,1 mit Freunden im Server.
+	Beispiel: 2 Rebirths (×3) und ein ×2-Trank = ×5. Nur gleiche Pässe/Server-Glück: der höhere Wert zählt.
+	Rechnung: Luck.addFactors und Luck.compute (onlyPurchasedLuck).
+
 	Glückszahl (Gesamtglück, wird in der UI angezeigt). Shop-Ausbau 08.12.2026, Designer-Vorgabe:
 	Glück stapelt sich PROZENTUAL, also multiplikativ. Alle Faktoren werden miteinander multipliziert,
 	nie addiert. Reihenfolge = Luck.stacking.order:
@@ -108,13 +114,26 @@ Luck.luckPerDraw = 10
 --- über Züge erreicht (1. Rebirth nach ca. 14 Min., docs/balancing.md 17). OFFEN, Standard.
 --- Feste Chancen 10.12.2026: Bedarf an Rebirth-Punkten bei 0 Rebirths, 1'500 -> 6'000 (z. B. 15 Siege + 225 Eier oder
 --- 24 Siege allein oder 600 Eier allein). Der erste Rebirth dauert so etwa 3- bis 4-mal so lange. OFFEN.
-Luck.maxEarnedLuck = 6000
+-- 15.12.2026 (Wunsch des Nutzers): Rebirth-Bedarf durch 3 (vorher 6000); danach 2000 -> 2500 (= capTable[1])
+Luck.maxEarnedLuck = 2500
 
 --- Rebirth: so stark wächst der Deckel pro Rebirth, PROZENTUAL (mega fast-paced 08.12.2026, Designer:
 --- "der Deckel wächst ebenfalls prozentual"): capFor(r) = maxEarnedLuck × min((1 + capPerRebirth) ^ r, capMaxFactor).
 --- Vorher linear +25 % von 1'500 pro Rebirth. Weil F das Tempo nicht mehr erhöht, bestimmt der Deckel die Länge
 --- eines Durchgangs: 0,2 = jeder Durchgang ca. 20 % länger (15 / 18 / 22 / 26 / 31 ... Min.). OFFEN, Standard.
-Luck.capPerRebirth = 0.2
+-- 15.12.2026 (Wunsch des Nutzers): fester Aufschlag statt Prozent (capStepPerRebirth), darum 0.2 -> 0.
+Luck.capPerRebirth = 0
+
+--- 15.12.2026 (Wunsch des Nutzers "2000 -> 2500 -> ..."): so viele Rebirth-Punkte braucht jeder weitere Rebirth
+--- MEHR (fester Aufschlag): capFor(r) = (maxEarnedLuck + capStepPerRebirth × r) × Prozent-Teil oben.
+--- 500 = 2'000 / 2'500 / 3'000 / 3'500 ... Hier zentral ändern. 0 = kein fester Aufschlag.
+Luck.capStepPerRebirth = 500
+
+--- 15.12.2026 (Wunsch des Nutzers, vor dem Veröffentlichen): feste Rebirth-Punkte je Rebirth. Eintrag i = Bedarf für den
+--- i-ten Rebirth (bei i-1 Rebirths): 1. Rebirth 2'500, 2. 4'000, 3. 6'000, 4. 8'000, 5. 10'000. Danach jeder weitere
+--- capTableStepAfter mehr (11. Rebirth: 10'000 + 6 × 2'000 ...). Leer = alte Formel (maxEarnedLuck + capStepPerRebirth).
+Luck.capTable = { 2500, 4000, 6000, 8000, 10000 }
+Luck.capTableStepAfter = 2000
 
 --- Höchster Deckel-Faktor (mega fast-paced 08.12.2026): Ab hier wächst der Deckel nicht mehr, ein Durchgang dauert
 --- dann höchstens ca. 15 Min. × capMaxFactor (Designer: Abstand wächst bis zu einem Deckel von ca. 60–90 Min.).
@@ -146,11 +165,20 @@ Luck.maxTotalLuck = 1000000
 	                   Packs.rarityProbabilities). Alles gekauft: 3 × 10 × 2 × 5 = 300, gedeckelt auf 30. OFFEN.
 ]]
 Luck.onlyPurchasedLuck = true
-Luck.maxEggBoost = 30
+Luck.maxEggBoost = 1000000 -- 20.12.2026 (Wunsch des Nutzers): keine Obergrenze mehr (vorher 30), nur noch Rechenschutz
 --- Gekauftes Glück ×B macht Seltenheiten ab boostFromRarity (Legendär und besser; im Spezial-Ei ab Mythisch) B-mal so
 --- häufig. Zusammen höchstens maxBoostedShare pro Ei (sonst wirkt weniger als ×B). Der Rest verteilt sich wie vorher. OFFEN.
 Luck.boostFromRarity = "Legendary"
-Luck.maxBoostedShare = 0.6
+--- 16.12.2026 (Wunsch des Nutzers: Rebirth und Glück sollen sich lohnen, aber mit ×8 Glück kommen die krassen Dinos zu
+--- oft): vorher 0.6. Legendär und besser zusammen höchstens 40 % pro Ei.
+--- 20.12.2026 (Wunsch des Nutzers): Deckel von 40 % auf 50 %.
+Luck.maxBoostedShare = 0.5
+--- 16.12.2026 (Wunsch des Nutzers, gleicher Anlass): abnehmender Ertrag. Gekauftes Glück und Rebirth-Glück ×B wirken auf
+--- die Ei-Chancen als B ^ eggBoostExponent: ×2 -> ×1,8, ×8 -> ×5,86, ×30 -> ×18 (Deckel maxBoostedShare greift vorher).
+--- 1 = linear wie vorher (×8 -> ×8). Die angezeigte Glückszahl bleibt B; die Chancen-Anzeigen rechnen mit derselben
+--- Formel (Packs.rarityProbabilities). OFFEN.
+--- 20.12.2026 (Wunsch des Nutzers): 0.85 -> 0.9. Jetzt ×2 -> ×1,87, ×5 -> ×4,26, ×10 -> ×7,94.
+Luck.eggBoostExponent = 0.9
 
 ---------------------------------------------------------------------------
 -- Serien-Glück: Siege in Folge. Eine Niederlage setzt die Serie zurück.
@@ -230,6 +258,9 @@ Luck.maxLuck = {
 	Beispiel alles gekauft und aktiv: 3 × 2 × 10 × 2 × 5 = ×600 auf das Grundglück; ab Glück ~150'000 liegt auch
 	Secret am Deckel (1 zu 3'000, ab ~50'000), Mythisch schon ab ~30'000 (1 zu 100). OFFEN, Standardwerte.
 ]]
+--- 20.12.2026 (Wunsch des Nutzers): mindestens ein Freund im selben Server = +10 % (zählt als +0,1 dazu).
+Luck.friendMultiplier = 1.1
+
 Luck.stacking = {
 	order = {
 		"base",
@@ -243,6 +274,7 @@ Luck.stacking = {
 		"maxLuck",
 		"server",
 		"event",
+		"friends", -- 20.12.2026: Freund im selben Server (Luck.friendMultiplier)
 	},
 	caps = {
 		-- Welle E 08.12.2026: alle Pets zusammen höchstens ×2 (+100 %). Der Wert in Prozent steht in
@@ -250,10 +282,11 @@ Luck.stacking = {
 		pets = 2,
 		gamepass = 3,
 		playtimeBoost = 2,
-		potion = 10,
+		potion = 17, -- 20.12.2026: Summe aller Trank-Stufen (2 + 5 + 10)
 		maxLuck = 2,
 		server = 5,
 		event = 10,
+		friends = 1.1,
 	} :: { [string]: number },
 	maxBoostProduct = 0,
 }
@@ -342,12 +375,26 @@ Luck.finite = finite
 
 --- Deckel für das erspielte Glück bei `rebirths` Rebirths. capFor(0) = Luck.maxEarnedLuck.
 --- mega fast-paced 08.12.2026: prozentual, maxEarnedLuck × min((1 + capPerRebirth) ^ r, capMaxFactor), ganzzahlig.
+--- 15.12.2026: plus fester Aufschlag pro Rebirth (capStepPerRebirth): (maxEarnedLuck + step × r) × Prozent-Teil.
 function Luck.capFor(rebirths: number?): number
 	local count = math.max(math.floor(finite(rebirths, 0)), 0)
+	-- 15.12.2026: feste Tabelle (Luck.capTable), danach fester Aufschlag capTableStepAfter
+	local table_ = Luck.capTable
+	if type(table_) == "table" and #table_ > 0 then
+		local n = #table_
+		if count < n then
+			return math.floor(finite(table_[count + 1], Luck.maxEarnedLuck))
+		end
+		local last = finite(table_[n], Luck.maxEarnedLuck)
+		local after = math.max(finite(Luck.capTableStepAfter, 0), 0)
+		return math.floor(math.min(last + after * (count - n + 1), 1e15) + 0.5)
+	end
 	local perRebirth = math.max(finite(Luck.capPerRebirth, 0), 0)
 	local maxFactor = math.max(finite(Luck.capMaxFactor, math.huge), 1)
 	local factor = math.min((1 + perRebirth) ^ count, maxFactor)
-	return math.floor(Luck.maxEarnedLuck * finite(factor, 1) + 0.5)
+	local step = math.max(finite(Luck.capStepPerRebirth, 0), 0)
+	local base = Luck.maxEarnedLuck + step * count
+	return math.floor(math.min(base * finite(factor, 1), 1e15) + 0.5)
 end
 
 --- Rebirth-Faktor nach `rebirths` Rebirths (Config/Rebirth.luau, getLuckFactor). Faktor im Produkt von
@@ -467,6 +514,8 @@ export type LuckInputs = {
 	hasLuckGamepass: boolean?,
 	potionActive: boolean?,
 	activeEventIds: { string }?,
+	--- 20.12.2026: Freund im selben Server = Luck.friendMultiplier, sonst 1.
+	friendMultiplier: number?,
 	--- Shop-Ausbau 08.12.2026 (alle optional, alte Aufrufer bleiben gültig):
 	--- Faktor des höchsten Glück-Gamepasses (2/3). Hat Vorrang vor hasLuckGamepass.
 	gamepassMultiplier: number?,
@@ -492,6 +541,7 @@ export type LuckBreakdown = {
 	gamepass: number, -- Multiplikator
 	potion: number, -- Multiplikator
 	event: number, -- Multiplikator
+	friends: number, -- 20.12.2026: 1.1 mit Freund im Server, sonst 1
 	total: number, -- Gesamtglück
 	--- Rebirth (07.12.2026): Anzahl, Faktor F, Deckel der Stufe, Begleiter-Glück ohne F,
 	--- dauerhaftes Glück (Welten-Glück, Config/Worlds.luau).
@@ -543,23 +593,52 @@ function Luck.getGamepassMultiplier(owned: { [string]: boolean }?): number
 	return capFactor("gamepass", best)
 end
 
---- Höchste aktive Trank-Stufe. expiries = { [potionId] = Ablaufzeit (Server-Unixzeit) }, now = os.time().
---- Rückgabe: (Faktor, Ablaufzeit dieser Stufe, Trank-ID) oder (1, 0, nil).
-function Luck.getPotionTier(expiries: { [string]: number }, now: number): (number, number, string?)
-	local best, bestExpiry, bestId = 1, 0, nil
-	local function consider(id: string, multiplier: number)
-		local expiry = finite(expiries[id], 0)
-		if expiry > now and (multiplier > best or (multiplier == best and expiry > bestExpiry)) then
-			best, bestExpiry, bestId = multiplier, expiry, id
+--- Alle gerade aktiven Trank-Stufen, stärkste zuerst. expiries = { [potionId] = Ablaufzeit (Server-Unixzeit) },
+--- now = os.time(). Die alten IDs in Luck.potion.potionIds sind derselbe ×2-Trank und zählen einmal.
+function Luck.getActivePotions(expiries: { [string]: number }, now: number): { { id: string, multiplier: number, expiresAt: number } }
+	local list = {}
+	for _, tier in Luck.potionTiers do
+		local ids = if table.find(Luck.potion.potionIds, tier.id) then Luck.potion.potionIds else { tier.id }
+		local expiry = 0
+		for _, id in ids do
+			expiry = math.max(expiry, finite(expiries[id], 0))
+		end
+		if expiry > now then
+			table.insert(list, { id = tier.id, multiplier = finite(tier.multiplier, 1), expiresAt = expiry })
 		end
 	end
-	for _, id in Luck.potion.potionIds do
-		consider(id, finite(Luck.potion.multiplier, 1))
+	table.sort(list, function(a, b)
+		return a.multiplier > b.multiplier
+	end)
+	return list
+end
+
+--- 20.12.2026 (Wunsch des Nutzers): verschiedene Tränke zählen zusammen (×2 und ×5 = ×7).
+--- Rückgabe: (Summe, früheste Ablaufzeit der aktiven Tränke, ID des stärksten) oder (1, 0, nil).
+function Luck.getPotionTier(expiries: { [string]: number }, now: number): (number, number, string?)
+	local active = Luck.getActivePotions(expiries, now)
+	if #active == 0 then
+		return 1, 0, nil
 	end
-	for _, tier in Luck.potionTiers do
-		consider(tier.id, finite(tier.multiplier, 1))
+	local sum, expiry = 0, math.huge
+	for _, potion in active do
+		sum += potion.multiplier
+		expiry = math.min(expiry, potion.expiresAt)
 	end
-	return capFactor("potion", best), bestExpiry, bestId
+	return capFactor("potion", sum), expiry, active[1].id
+end
+
+--- 20.12.2026 (Wunsch des Nutzers): Glück wird addiert. Faktoren von 1 (nichts aktiv) zählen nicht mit; ist gar
+--- nichts aktiv, ist das Ergebnis 1.
+function Luck.addFactors(factors: { number }): number
+	local sum = 0
+	for _, value in factors do
+		local v = finite(value, 1)
+		if v > 1 then
+			sum += v
+		end
+	end
+	return math.max(sum, 1)
 end
 
 --- Alle Trank-IDs, die Glück geben (Stufen, alte Ersatz-IDs und Max-Glück), ohne Doppelte.
@@ -633,6 +712,7 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		end
 	end
 	event = capFactor("event", event)
+	local friends = capFactor("friends", inputs.friendMultiplier)
 
 	-- Gekaufte/zeitweise Faktoren. Optionaler Deckel maxBoostProduct (Standard 0 = aus, der Deckel pro Karte
 	-- läuft über rarityMaxProbability).
@@ -652,12 +732,12 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 	-- zählt NICHT mehr. Gesamtglück = nur gekauftes Glück (Pass × Trank × Max-Glück × Server × Event), 1 = nichts
 	-- gekauft, höchstens Luck.maxEggBoost. Die Felder oben bleiben für alte Leser (Rebirth-Fortschritt).
 	if Luck.onlyPurchasedLuck == true then
-		local purchased = gamepass * potion * maxLuck * server * event
-		total = math.clamp(finite(purchased, 1), 1, math.max(finite(Luck.maxEggBoost, 1), 1))
+		-- 15.12.2026: Rebirth-Glück zählt. 20.12.2026 (Wunsch des Nutzers): alles addieren, nichts multiplizieren.
+		local sum = Luck.addFactors({ factor, gamepass, potion, maxLuck, server, event }) + (friends - 1)
+		total = math.clamp(finite(sum, 1), 1, math.max(finite(Luck.maxEggBoost, 1), 1))
 		boostProduct = total
 		-- Gratis-Faktoren in der Aufschlüsselung als ×1 melden (HUD zeigt sie dann nicht mehr)
 		streak = 1
-		factor = 1
 		pets = 1
 		petPercent = 0
 		playtimeBoost = 1
@@ -672,6 +752,7 @@ function Luck.compute(inputs: LuckInputs): LuckBreakdown
 		gamepass = gamepass,
 		potion = potion,
 		event = event,
+		friends = friends,
 		total = total,
 		rebirths = rebirths,
 		rebirth = factor,
@@ -756,6 +837,25 @@ end
 ---------------------------------------------------------------------------
 
 --- Ganze Zahl mit Apostroph-Trennung: 3000000 -> "3'000'000".
+--- 20.12.2026: Kampfwerte (HP, Angriff, Schaden). Unter 1 Milliarde die ganze Zahl, darüber kurz: "1,25B", "51,0B".
+function Luck.formatStat(value: number): string
+	local n = math.abs(tonumber(value) or 0)
+	if n ~= n or n < 1e9 or n == math.huge then
+		return Luck.formatInteger(value)
+	end
+	local suffixes = { "B", "T", "Qa", "Qi" }
+	local index = 1
+	n /= 1e9
+	while n >= 1000 and index < #suffixes do
+		n /= 1000
+		index += 1
+	end
+	local digits = if n < 10 then 2 elseif n < 100 then 1 else 0
+	local scale = 10 ^ digits
+	local text = string.gsub(string.format(`%.{digits}f`, math.floor(n * scale + 1e-6) / scale), "%.", ",")
+	return (if value < 0 then "-" else "") .. text .. suffixes[index]
+end
+
 function Luck.formatInteger(value: number): string
 	local n = finite(value, 0)
 	local text = string.format("%.0f", n)
@@ -844,7 +944,7 @@ function Luck.formatOneIn(probability: number, capped: boolean?): string
 end
 
 --- Zusatz für "1 zu N" am Seltenheits-Deckel (mega fast-paced 08.12.2026).
-Luck.cappedSuffix = " (Höchstwert)"
+Luck.cappedSuffix = " (max)"
 
 --- mega fast-paced 08.12.2026: Welche Seltenheiten sind bei diesem Glück an ihrem Deckel (rarityMaxProbability)?
 --- { [rarityId] = true }. Gleiche Rechnung wie Luck.rarityProbabilities (Eier 09.12.2026: nur ziehbare Seltenheiten,

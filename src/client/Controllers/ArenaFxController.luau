@@ -112,7 +112,9 @@ local function applyOne(d: Instance, on: boolean, fade: number)
 	if d:IsA("BasePart") then
 		if d.Name == "FloodLamp" then
 			d.Material = if on then Enum.Material.Neon else Enum.Material.Glass
-			d.Color = if on then LAMP_ON else LAMP_OFF
+			-- 15.12.2026 (Wunsch des Nutzers: Lampen zu grell): Neon-Farbe gedämpft (wie MapService dimGlow 0.75)
+			local h, s, v = LAMP_ON:ToHSV()
+			d.Color = if on then Color3.fromHSV(h, s, v * 0.75) else LAMP_OFF
 		end
 	elseif d:IsA("SpotLight") then
 		local target = d:GetAttribute("OnBrightness")

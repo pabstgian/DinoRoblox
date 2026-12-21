@@ -270,7 +270,7 @@ Look.eggs = {
 	action = "EggBuy",
 	--- 10.12.2026: E öffnet direkt 1 Ei (vorher "Kaufen" = Shop-Fenster). T = 3 Eier (nur mit Triple Open) ist ein
 	--- zweiter Prompt, den der Client selbst anlegt (EggPreviewController, Text dort).
-	actionText = "1 Ei öffnen",
+	actionText = "Open 1 egg",
 	promptDistance = 8,
 	--- Unsichtbarer fester Zylinder je Ei ("EggCollider", 10.12.2026: nicht durch Eier laufen): Durchmesser =
 	--- Scheibe × colliderWidth, Höhe = Ei-Oberkante + colliderExtra (× Massstab).
@@ -286,7 +286,7 @@ Look.boards = {
 	frame = 0.7,
 	capHeight = 0.8,
 	signHeight = 1.7,
-	titles = { "Bestenlisten", "Rekorde" },
+	titles = { "Leaderboards", "Rekorde" },
 	legOffset = 6,
 }
 
@@ -359,7 +359,8 @@ Look.parkPortal = {
 	arms = 2,
 	armSegments = 3,
 	--- Wegweiser an der Durchgangs-Öffnung (Map-Rahmen x, z, Blick in Grad).
-	signpost = { -104, -12, -90 },
+	--- 14.12.2026: z -12 -> -13.5, Abstand zum grösseren Sockel des Park-Portals (Map.parkRing 16).
+	signpost = { -104, -13.5, -90 },
 }
 
 ---------------------------------------------------------------------------
@@ -610,22 +611,22 @@ Look.sounds = {
 ---------------------------------------------------------------------------
 
 Look.text = {
-	shopSign = "Dino-Eier",
+	shopSign = "Dino Eggs",
 	--- Eier-Tribüne: Schild am Spezial-Ei, Schloss, Preis-Platzhalter (falls Config/Eggs keinen Preis liefert).
 	specialSign = "SPECIAL",
 	lockedSign = "Locked",
 	priceUnknown = "?",
-	battleTitle = "Kampfarena",
-	battleSub = "Kämpfe live ansehen",
-	battleDesk = "Kämpfen",
-	tradeSign = "Handels-Ecke",
-	parkSign = "Zu den Parks",
-	portalNext = "Nächstes Zeitalter",
+	battleTitle = "Battle Arena",
+	battleSub = "Watch battles live",
+	battleDesk = "Fight",
+	tradeSign = "Trade Corner",
+	parkSign = "To the Parks",
+	portalNext = "Next Era",
 	portalLast = "Letztes Zeitalter",
-	lockTitle = "Gesperrt",
+	lockTitle = "Locked",
 	--- {age} = nächstes Zeitalter. Der Client ersetzt die Zeile durch das Spieler-Attribut NextAgeHint, falls gesetzt.
-	lockHint = "Erfülle die Anforderung für {age}",
-	lastHint = "Rebirth bringt dich zurück nach {first}",
+	lockHint = "Complete the requirement for {age}",
+	lastHint = "Rebirth takes you back to {first}",
 }
 
 return Look

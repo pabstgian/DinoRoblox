@@ -119,28 +119,28 @@ Lobby.portalLook = {
 		stone = rgb(198, 100, 62),
 		stoneDark = rgb(150, 66, 42),
 		ground = rgb(226, 196, 140),
-		tagline = "Die ersten Dinos",
+		tagline = "The first dinos",
 	},
 	Jura = {
 		color = rgb(76, 190, 96),
 		stone = rgb(96, 120, 78),
 		stoneDark = rgb(62, 86, 54),
 		ground = rgb(86, 138, 70),
-		tagline = "Zeitalter der Riesen",
+		tagline = "Era of the giants",
 	},
 	Kreide = {
 		color = rgb(72, 140, 230),
 		stone = rgb(232, 232, 224),
 		stoneDark = rgb(166, 176, 192),
 		ground = rgb(214, 218, 200),
-		tagline = "Die letzten Könige",
+		tagline = "The last kings",
 	},
 	Eiszeit = {
 		color = rgb(150, 226, 250),
 		stone = rgb(176, 224, 244),
 		stoneDark = rgb(120, 170, 206),
 		ground = rgb(244, 247, 250),
-		tagline = "Giganten aus Eis und Fell",
+		tagline = "Giants of ice and fur",
 	},
 }
 
@@ -192,35 +192,35 @@ Lobby.zones = {
 --- Texte der Stationen (Deutsch). `name` = Anzeigename, `action` = Text am Prompt, `sub` = Untertitel
 --- auf dem Schild. Für Portale kommen Name und Zeitspanne aus Config/Portals.luau (`action` gilt für alle).
 Lobby.text = {
-	portalAction = "Karten ziehen",
+	portalAction = "Draw cards",
 	zones = {
-		Battle = { name = "Kampf-Arena", action = "Kämpfen", sub = "1v1 · Freundeskampf · Boss-Raid" },
-		Leaderboards = { name = "Bestenlisten", action = "Ansehen", sub = "9 Bestenlisten · Top 3 der Woche gewinnen einen Legendären" },
-		Lab = { name = "DNA-Labor", action = "Hybride erschaffen", sub = "Zwei Dinos zu einem Hybriden" },
-		Park = { name = "Dino-Park", action = "Park betreten", sub = "Dein eigenes Museum" },
-		Trade = { name = "Handelsplatz", action = "Tauschen", sub = "Dinos mit Spielern tauschen" },
-		Shop = { name = "Shop", action = "Einkaufen", sub = "Eier, Fossilien und Pässe" },
-		Lexicon = { name = "Dino-Lexikon", action = "Lexikon öffnen", sub = "Alle Dinos, Varianten und Hybride" },
-		VipLounge = { name = "VIP-Lounge", action = "Eintreten", sub = "Nur mit VIP-Pass" },
+		Battle = { name = "Battle Arena", action = "Fight", sub = "1v1 · Freundeskampf · Boss-Raid" },
+		Leaderboards = { name = "Leaderboards", action = "Ansehen", sub = "The top 3 of the week win a prize dino" },
+		Lab = { name = "DNA Lab", action = "Create hybrids", sub = "Two dinos become one hybrid" },
+		Park = { name = "Dino Park", action = "Enter park", sub = "Your own museum" },
+		Trade = { name = "Trading Post", action = "Tauschen", sub = "Trade dinos with players" },
+		Shop = { name = "Shop", action = "Einkaufen", sub = "Eggs, fossils and passes" },
+		Lexicon = { name = "Dino Index", action = "Open index", sub = "All dinos, variants and hybrids" },
+		VipLounge = { name = "VIP Lounge", action = "Eintreten", sub = "VIP pass only" },
 	} :: { [string]: { name: string, action: string, sub: string } },
-	vipExitAction = "Lounge verlassen",
-	vipExitObject = "VIP-Lounge",
+	vipExitAction = "Leave lounge",
+	vipExitObject = "VIP Lounge",
 	-- Meldungen (Server -> Client, Toast)
-	vipDenied = "Die VIP-Lounge ist nur mit dem VIP-Pass offen. Du findest ihn im Shop.",
-	vipChecking = "Deine Pässe werden noch geprüft. Versuch es gleich noch einmal.",
-	vipBusy = "Im Kampf oder Handel geht das nicht.",
-	vipWelcome = "Willkommen in der VIP-Lounge!",
-	vipLeft = "Du bist wieder in der Lobby.",
+	vipDenied = "The VIP lounge is only open with the VIP pass. You can find it in the shop.",
+	vipChecking = "Your passes are still being checked. Try again in a moment.",
+	vipBusy = "You can't do that during a battle or trade.",
+	vipWelcome = "Welcome to the VIP lounge!",
+	vipLeft = "You are back in the lobby.",
 	-- Client
-	noHandler = "Dieses Fenster ist noch nicht verfügbar.",
-	guideNotice = "Neu hier? Geh zum Trias-Portal und zieh deine erste Karte!",
-	guideLabel = "Hier ziehst du deine erste Karte!",
-	boardsLoading = "Lade Bestenliste ...",
-	boardsOff = "Bestenlisten sind gerade nicht verfügbar.",
-	boardsEmpty = "Noch keine Einträge.",
-	boardsYou = "Du: %s",
-	boardsYouRank = "Du: Platz %d · %s",
-	boardsNote = "Wird alle 5 Minuten aktualisiert",
+	noHandler = "This window is not available yet.",
+	guideNotice = "New here? Go to the Triassic portal and draw your first card!",
+	guideLabel = "Draw your first card here!",
+	boardsLoading = "Loading leaderboard ...",
+	boardsOff = "Leaderboards are not available right now.",
+	boardsEmpty = "No entries yet.",
+	boardsYou = "You: %s",
+	boardsYouRank = "You: place %d · %s",
+	boardsNote = "Updated every 5 minutes",
 }
 
 --- ProximityPrompt jeder Station (Server baut sie, Client hört auf PromptTriggered).
@@ -238,7 +238,7 @@ Lobby.prompt = {
 --- Schwebende Namen (BillboardGui) über den Stationen.
 Lobby.labels = {
 	maxDistance = 160,
-	size = Vector2.new(260, 64),
+	size = Vector2.new(182, 45),
 }
 
 ---------------------------------------------------------------------------
@@ -272,6 +272,7 @@ Lobby.boards = {
 		WinRate = rgb(70, 170, 240),
 		Battles = rgb(224, 72, 60),
 		Packs = rgb(90, 210, 200),
+		Rank1v1 = rgb(120, 110, 255), -- 20.12.2026 ersetzt "Bester Park"
 	} :: { [string]: Color3 },
 	background = rgb(22, 24, 34),
 	rowA = rgb(34, 37, 50),
@@ -359,7 +360,7 @@ Lobby.lighting = {
 		glare = 0.2,
 		haze = 1.4,
 	},
-	bloom = { enabled = true, intensity = 0.3, size = 22, threshold = 1.1 },
+	bloom = { enabled = true, intensity = 0.18, size = 20, threshold = 1.2 }, -- 14.12.2026 gedämpft (vorher 0.3/22/1.1)
 	colorCorrection = { enabled = true, saturation = 0.12, contrast = 0.06 },
 	--- Namen der angelegten Objekte in Lighting (werden beim Neubau ersetzt).
 	names = { atmosphere = "LobbyAtmosphere", bloom = "LobbyBloom", color = "LobbyColor" },
@@ -399,7 +400,7 @@ Lobby.client = {
 		outlineTransparency = 0,
 		pulseSeconds = 0.8,
 	},
-	toast = { seconds = 4.5, width = 520 },
+	toast = { seconds = 3, width = 520 }, -- 19.12.2026: vorher 4.5
 	swirl = {
 		--- Nur Kugeln näher als das an der Kamera werden bewegt.
 		distance = 220,

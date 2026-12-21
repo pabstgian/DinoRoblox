@@ -10,7 +10,7 @@
 	- Rangkampf: DEINE DINOS als Karten-Raster. Tippe einen Team-Platz, dann einen Dino (Server prüft: SetTeam).
 	  Fuss-Knopf GEGNER SUCHEN -> Ladebildschirm (Flow.search) bis zum Kampf oder Abbrechen.
 	- Trainer: Zeitleiste pro Zeitalter mit vier R15-Porträts (Trainer 1–3, Boss) mit Team-Vorschau und Belohnung. Kämpfen
-	  darf man nur gegen den nächsten (WorldLock.nextFight); Fuss-Knopf "KÄMPFEN: <Name>".
+	  darf man gegen den nächsten Gegner und alle bereits besiegten Gegner.
 	- Freunde: Spieler auf dem Server mit "Herausfordern"; offene Herausforderung mit Zeit und ZURÜCKZIEHEN.
 	- Boss-Raid: Infos, Mitspieler im Warteraum, Start-Zeit; RAID BEITRETEN / WARTERAUM VERLASSEN.
 	Meldungen (setMessage) stehen unten rechts im Fenster.
@@ -35,6 +35,8 @@ local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 local TrainerRig = require(script.Parent:WaitForChild("TrainerRig") :: ModuleScript) :: any
 local Rivals = require(script.Parent:WaitForChild("Rivals") :: ModuleScript) :: any
 local Flow = require(script.Parent:WaitForChild("Flow") :: ModuleScript)
+-- 20.12.2026: eigener Rang im 1 gegen 1 (Attribut "RankPoints" vom BattleService)
+local LeaderboardsConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Leaderboards") :: ModuleScript) :: any
 
 local BattleShared = Util.loadShared("Battle")
 local Rules = BattleShared.Rules
@@ -127,11 +129,13 @@ function Lobby.new(_parent: Instance, ctx: any): any
 	self.holder = holder
 
 	local panel = Kit.panel({
-		name = "Kampf",
+		name = "Battle",
 		title = KT.title,
 		icon = "battle",
 		family = "progress",
-		size = Vector2.new(KL.width, KL.height),
+		-- 15.12.2026 (Wunsch des Nutzers, Handy): breiter und enger am Rand, damit alles grösser wird
+		size = Vector2.new(pick(KL.width, KL.widthCompact), KL.height),
+		margin = if compact then KL.marginCompact else nil,
 		parent = holder,
 		onClose = function()
 			ctx.onClose()
@@ -352,11 +356,18 @@ function Lobby:show()
 	self:render()
 end
 
+--- 15.12.2026: true, wenn das Layout (Handy/PC) nicht mehr zum Bildschirm passt (init.luau baut dann neu).
+function Lobby:needsRebuild(): boolean
+	return Kit.isCompact() ~= self.compact
+end
+
 function Lobby:hide()
 	if not self.shown then
 		return
 	end
 	self.shown = false
+	-- 15.12.2026 (Wunsch des Nutzers): beim nächsten Öffnen wieder das neueste Zeitalter zeigen
+	self.state.trainerAge = nil
 	self.search.hide()
 	if self.panel.isOpen() then
 		self.panel.close()
@@ -396,7 +407,8 @@ function Lobby:_trainerAge(): string
 	if type(chosen) == "string" then
 		return chosen
 	end
-	return WorldLock.currentAge()
+	-- 15.12.2026 (Wunsch des Nutzers): neuestes offenes Zeitalter statt der Welt, in der man steht
+	return WorldLock.highestOpenAge()
 end
 
 --- Teile des Zustands ersetzen und neu zeichnen.
@@ -614,7 +626,7 @@ function Lobby:_renderGrid()
 	end
 	local keyParts = {}
 	for _, dino in inventory do
-		if type(dino) == "table" and dino.inTrade ~= true then
+		if type(dino) == "table" and dino.inTrade ~= true and dino.vault == nil then
 			table.insert(keyParts, `{dino.uid}:{dino.level}`)
 		end
 	end
@@ -631,7 +643,7 @@ function Lobby:_renderGrid()
 		end
 		local order = 0
 		for _, dino in inventory do
-			if type(dino) == "table" and type(dino.uid) == "string" and dino.inTrade ~= true then
+			if type(dino) == "table" and type(dino.uid) == "string" and dino.inTrade ~= true and dino.vault == nil then
 				order += 1
 				local uid = dino.uid
 				self.gridCards[uid] = Kit.card({
@@ -661,8 +673,7 @@ function Lobby:_renderGrid()
 	end
 end
 
--- Der Briefkopf zeigt immer das gewählte Duell. Der Startknopf nennt unabhängig
--- von der Vorschau den einzigen von WorldLock freigegebenen Gegner.
+-- Vorschau und Startknopf beziehen sich auf dasselbe Porträt.
 local function line(parent: Instance, name: string, value: string, pos: UDim2, size: UDim2, cap: number, color: Color3): TextLabel
 	local label = Kit.text({
 		Name = name, text = value, font = "title", size = cap, color = color,
@@ -676,11 +687,24 @@ local function preview(parent: Frame, age: string, step: number, small: boolean)
 	Kit.clear(parent)
 	local fight = WorldLock.fight(age, step) or {}
 	local reward = fight.reward or {}
+	local trainers = WorldLock.trainers()
+	local replay = step <= WorldLock.step(age)
+	local coins = if trainers then trainers.rewardCoins(fight) else 0
+	if replay and trainers then
+		coins = math.floor(coins * trainers.replayRewardShare + 0.5)
+	end
+	local fossils = if replay then 0 else reward.fossils
+	-- 20.12.2026: Belohnungen der Drachenwelt (Config/Dragons, gleiche Faktoren wie der Server)
+	local Dragons = require(game:GetService("ReplicatedStorage").Shared.Config.Dragons) :: any
+	if Dragons.isActive(Players.LocalPlayer) then
+		coins *= Dragons.coinFactor
+		fossils = (tonumber(fossils) or 0) * Dragons.fossilFactor
+	end
 	local rewards = Kit.new("Frame", {
 		Name = "Rewards", Size = UDim2.fromScale(.47, .51), Position = UDim2.fromScale(.51, .01),
 		ZIndex = 10, list = { dir = "H", gap = 3, ha = "Right", va = "Center" },
 	}, parent)
-	for index, item in { { "coins", reward.coins, TC.coins }, { "currency", reward.fossils, TC.fossils } } do
+	for index, item in { { "coins", coins, TC.coins }, { "currency", fossils, TC.fossils } } do
 		if (tonumber(item[2]) or 0) > 0 then
 			Kit.icon(item[1], if small then 16 else 22, rewards, { LayoutOrder = index * 2, ZIndex = 12 })
 			local amount = line(rewards, "Amount", Kit.abbreviate(item[2]), UDim2.new(),
@@ -725,7 +749,9 @@ function Lobby:_renderTrainer()
 	self.gridKey = ""
 	local small = width < 560 or height < 230
 	local gap = if small then 7 else 12
-	local chipH = if small then 30 else 39
+	-- 15.12.2026 (Wunsch des Nutzers): Zeitalter-Knöpfe am Handy grösser (vorher 30 hoch, Schrift 13)
+	local chipH = if self.compact then 36 elseif small then 30 else 39
+	local chipText = if self.compact then 16 elseif small then 13 else 19
 	local chipW = math.floor((width + gap) / #order) - gap
 	local ages = Kit.new("Frame", {
 		Name = "Ages", Size = UDim2.new(1, 0, 0, chipH),
@@ -737,7 +763,7 @@ function Lobby:_renderTrainer()
 			name = "Age_" .. id, text = WorldLock.ageName(id),
 			icon = if not open then "lock" elseif WorldLock.step(id) >= steps then "check" else nil,
 			color = if id == age then "amber" elseif open then "info" else "inactive",
-			size = Vector2.new(chipW, chipH), textSize = if small then 13 else 19,
+			size = Vector2.new(chipW, chipH), textSize = chipText,
 			parent = ages, layoutOrder = index,
 			onClick = function()
 				self:setTrainerAge(id)
@@ -762,8 +788,14 @@ function Lobby:_renderTrainer()
 	local diameter = math.floor(math.min(slot * .71, trackH - captionH - (if small then 17 else 27), 122))
 	local mid = math.floor((trackH - captionH) / 2)
 	local selected = current or (if done >= steps then steps else 1)
+	-- Bei einer Änderung der Fenstergrösse die Auswahl behalten, nach einem Sieg weitergehen.
+	local previous = self.trainerSelection
+	if previous and previous.age == age and previous.done == done and previous.current == current then
+		selected = previous.step
+	end
 	local rings = {}
 	local function selectStep(step: number)
+		self.trainerSelection = { age = age, step = step, done = done, current = current }
 		for i, ring in rings do ring.Visible = i == step end
 		preview(detail, age, step, small)
 	end
@@ -804,9 +836,19 @@ function Lobby:_renderTrainer()
 		}, hit)
 		rings[step] = Kit.new("Frame", {
 			Name = "Selected", Position = UDim2.fromOffset(-4, -4), Size = UDim2.new(1, 8, 1, 8),
-			stroke = { color = TC.accent, thickness = if small then 2 else 3 },
+			stroke = { color = TC.accent, thickness = if small then 3 else 5 },
 			corner = Theme.corner.round, ZIndex = 10,
 		}, disc)
+		-- 14.12.2026 (Wunsch des Nutzers): gewählter Trainer deutlicher -> weicher Schein aus zwei Ringen.
+		local glow = if small then 4 else 7
+		for layer, transparency in { .45, .75 } do
+			local grow = glow * layer
+			Kit.new("Frame", {
+				Name = "Glow", Position = UDim2.fromOffset(-grow, -grow), Size = UDim2.new(1, 2 * grow, 1, 2 * grow),
+				stroke = { color = TC.accent, thickness = glow, transparency = transparency },
+				corner = Theme.corner.round, ZIndex = 10,
+			}, rings[step])
+		end
 		local inset = if small then 4 else 7
 		local portrait = Kit.new("Frame", {
 			Name = "Portrait", Position = UDim2.fromOffset(inset, inset),
@@ -849,7 +891,10 @@ function Lobby:_renderTrainer()
 		line(hit, "Name", short, UDim2.new(0, 2, 0, mid + diameter / 2 + (if small then 4 else 8)),
 			UDim2.new(1, -4, 0, captionH), if small then 15 else 22,
 			if active then TC.accent elseif cleared then TC.check else TC.text)
-		hit.Activated:Connect(function() selectStep(step) end)
+		hit.Activated:Connect(function()
+			selectStep(step)
+			self:render()
+		end)
 	end
 	selectStep(selected)
 end
@@ -1007,19 +1052,22 @@ function Lobby:_renderMain(mode: string, waitingElsewhere: boolean, searchingThi
 	local text, color, enabled = KT.searchButton, "confirm", true
 	self.mainAction = nil :: any
 	if mode == TRAINER_MODE then
-		-- Die Route zeigt Vorschauen. Nur der Fussknopf startet den nächsten Kampf.
 		local age = self:_trainerAge()
-		local step = if WorldLock.isAgeOpen(age) then WorldLock.nextFight(age) else nil
-		if step ~= nil then
+		local step = self.trainerSelection.step
+		local replay = step <= WorldLock.step(age)
+		if not WorldLock.isAgeOpen(age) then
+			text, color, enabled = KT.trainerLockedAge, "inactive", false
+		elseif not replay and step ~= WorldLock.nextFight(age) then
+			text, color, enabled = T.trainerLocked, "inactive", false
+		else
 			local fight = WorldLock.fight(age, step)
 			local name = if type(fight) == "table" and type(fight.name) == "string" then fight.name else WorldLock.fightLabel(age, step, false)
-			text = string.format(KT.trainerFooter, name:match("%S+$") or name)
+			local short = name:match("%S+$") or name
+			text = if replay then KT.trainerReplay .. ": " .. short else string.format(KT.trainerFooter, short)
 			enabled = state.teamOk and not waitingElsewhere
 			self.mainAction = function()
 				self.ctx.onStartTrainer(age, step)
 			end
-		else
-			text, color, enabled = (if WorldLock.isAgeOpen(age) then KT.trainerAllDone else KT.trainerLockedAge), "inactive", false
 		end
 	elseif mode == "Ranked1v1" then
 		if searchingThis then
@@ -1109,7 +1157,8 @@ function Lobby:render()
 		self.panel.setInfo(if WorldLock.isAgeOpen(age) then string.format(KT.trainerProgress, WorldLock.step(age)) else "")
 	elseif mode == "Ranked1v1" then
 		self:_renderGrid()
-		self.panel.setInfo("")
+		local points = tonumber(Players.LocalPlayer:GetAttribute("RankPoints")) or 0
+		self.panel.setInfo("Your rank: " .. LeaderboardsConfig.formatRank(points))
 	elseif mode == "Friendly" then
 		self:_renderFriendly(state.teamOk and not waitingElsewhere)
 		self.panel.setInfo("")

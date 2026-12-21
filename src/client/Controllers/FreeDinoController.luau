@@ -2,14 +2,15 @@
 --[[
 	FreeDinoController – Gratis-Limited-Dino (10.12.2026, Config/FreeDino, Server: FreeDinoService).
 
-	Knopf "GRATIS" rechts im HUD (Regenbogen-Rand, Dino-Schatten), solange der Dino nicht abgeholt ist.
-	Fenster im Regenbogen-Stil: "Dein Dino wartet auf dich!", schwarzer Dino-Schatten auf drehenden
-	Regenbogen-Strahlen, Schild "LIMITED", Bedingung mit Fortschrittsbalken (Welt x/4, Rebirth x/1) und
+	Knopf "GRATIS-DINO" rechts im HUD, solange der Dino nicht abgeholt ist.
+	Fenster im Regenbogen-Stil: "Dein Dino wartet auf dich!", schwarzer Dino-Schatten vor einem
+	mehrfarbigen Lichtschein, Schild "LIMITED", Bedingung mit Fortschrittsbalken (Welt x/4, Rebirth x/1) und
 	grüner Knopf "KOSTENLOS" (gesperrt, bis eine Bedingung erfüllt ist). Der Server prüft alles selbst.
 	Ist die Bedingung erfüllt und der Dino noch nicht abgeholt, öffnet sich das Fenster einmal pro Sitzung von selbst.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
+local player = game:GetService("Players").LocalPlayer
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -20,20 +21,29 @@ local Client = script.Parent.Parent
 local UI: any = require(Client:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
 local OldKit: any = require(Client:WaitForChild("UI"):WaitForChild("Kit") :: ModuleScript)
 local Style = UI.Theme
+local Aura = require(Client.UIStyle.Aura)
 
 local SETTINGS = {
 	windowSize = Vector2.new(460, 470),
-	hudButtonSize = Vector2.new(118, 54),
+	--- Handy (kompakt, 15.12.2026 Wunsch des Nutzers: Fenster auf S25/iPhone 17 verbuggt): breit statt hoch,
+	--- Bild links, Text/Balken/Knopf rechts (470 hoch passt nicht in die Handy-Höhe).
+	windowSizeCompact = Vector2.new(640, 330),
+	claimSizeCompact = Vector2.new(220, 46),
+	hudButtonSize = Vector2.new(154, 48),
 	--- Platz des HUD-Knopfs (rechter Rand, Anteil der Bildschirmhöhe)
 	hudAnchorY = 0.27,
+	--- Handy (Touch, 15.12.2026 Wunsch des Nutzers): etwas höher, Tutorial-Tafel liegt darunter (Config/Tutorial)
+	hudAnchorYTouch = 30, -- virtueller Abstand vom oberen sicheren Bildschirmrand
 	hudMarginRight = 16,
 	artHeight = 190,
 	silhouetteSize = 170,
-	raySpeed = 25,
 	--- Blick der Kamera auf den Dino (von der Seite, leicht von oben) und Bildfüllung
 	cameraDirection = Vector3.new(-1, 0.22, -0.32).Unit,
 	cameraFov = 30,
 	cameraFit = 0.6,
+	--- Seitenverhältnis (Breite/Höhe), für das cameraFit gilt. Schmalere Bilder (Handy: fast quadratisch)
+	--- rücken die Kamera weiter weg, damit der lange Dino seitlich nicht abgeschnitten wird (15.12.2026).
+	cameraRefAspect = 2.1,
 	autoOpenDelay = 3,
 }
 
@@ -96,7 +106,14 @@ local function buildModel(viewport: ViewportFrame): boolean
 	local box, size = model:GetBoundingBox()
 	local radius = math.max(size.Magnitude / 2, 0.5)
 	local distance = radius / math.sin(math.rad(SETTINGS.cameraFov / 2)) * SETTINGS.cameraFit
-	camera.CFrame = CFrame.lookAt(box.Position + SETTINGS.cameraDirection * distance, box.Position)
+	local function fit()
+		local abs = viewport.AbsoluteSize
+		local aspect = if abs.Y > 1 then abs.X / abs.Y else SETTINGS.cameraRefAspect
+		local factor = math.max(1, SETTINGS.cameraRefAspect / math.max(aspect, 0.1))
+		camera.CFrame = CFrame.lookAt(box.Position + SETTINGS.cameraDirection * distance * factor, box.Position)
+	end
+	viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
 	return true
 end
 
@@ -104,12 +121,16 @@ end
 -- Fenster
 ---------------------------------------------------------------------------
 local function buildWindow()
+	-- 15.12.2026: Handy-Layout. Auch nach Bildschirmhöhe, weil isCompact() beim ersten Öffnen noch false sein kann
+	-- (Test S25: altes Layout gebaut, ABHOLEN-Knopf unten abgeschnitten).
+	local vp = UI.getViewport()
+	local compact = UI.isCompact() or vp.Y < 520
 	local panel = UI.panel({
 		name = "FreeDino",
 		title = T.title,
 		icon = "gift",
 		family = "progress",
-		size = SETTINGS.windowSize,
+		size = if compact then SETTINGS.windowSizeCompact else SETTINGS.windowSize,
 	})
 	-- Regenbogen-Stil: Rand und Kopfleiste laufen im Regenbogen
 	local shellStroke = panel.shell:FindFirstChildOfClass("UIStroke")
@@ -135,28 +156,42 @@ local function buildWindow()
 	end
 
 	local body = panel.body
+	-- 15.12.2026: Handy = zwei Spalten (artParent links, body rechts), sonst alles untereinander
+	local artParent: Instance = body
+	if compact then
+		UI.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 10),
+		}, body)
+		artParent = UI.new("Frame", { Name = "Left", Size = UDim2.new(0.46, -5, 1, -8), LayoutOrder = 1 }, body)
+		body = UI.new("Frame", { Name = "Right", Size = UDim2.new(0.54, -5, 1, -8), LayoutOrder = 2 }, body)
+	end
 	UI.new("UIListLayout", {
 		FillDirection = Enum.FillDirection.Vertical,
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = if compact then Enum.VerticalAlignment.Center else Enum.VerticalAlignment.Top,
 		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 8),
+		Padding = UDim.new(0, if compact then 6 else 8),
 	}, body)
 
 	local headline = UI.text({
 		Name = "Headline",
 		text = T.headline,
 		font = "title",
-		size = 28,
-		Size = UDim2.new(1, -16, 0, 34),
+		size = if compact then 22 else 28,
+		Size = UDim2.new(1, -16, 0, if compact then 56 else 34),
+		TextWrapped = compact,
 		LayoutOrder = 1,
 		ZIndex = 4,
 	}, body)
 	UI.fx.rainbowColor(headline, "TextColor3")
 
-	-- Bild: Regenbogen-Strahlen, schwarzer Schatten, LIMITED-Schild
+	-- Ruhiger Farbverlauf hinter der Silhouette, darüber einzelne Lichtpunkte.
 	local art: Frame = UI.new("Frame", {
 		Name = "Art",
-		Size = UDim2.new(1, -24, 0, SETTINGS.artHeight),
+		Size = if compact then UDim2.fromScale(1, 1) else UDim2.new(1, -24, 0, SETTINGS.artHeight),
 		BackgroundColor3 = Style.colors.white,
 		BackgroundTransparency = 0,
 		ClipsDescendants = true,
@@ -164,20 +199,23 @@ local function buildWindow()
 		ZIndex = 3,
 		corner = Style.corner.field,
 		stroke = { color = Style.colors.outline, thickness = Style.stroke.field },
-	}, body)
+	}, artParent)
 	local bg = Instance.new("UIGradient")
 	bg.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 236, 140)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 150, 220)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 190, 255)),
+		ColorSequenceKeypoint.new(0, Color3.fromHex("8874EA")),
+		ColorSequenceKeypoint.new(0.48, Color3.fromHex("5369C0")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("24264F")),
 	})
-	bg.Rotation = 45
+	bg.Rotation = 100
 	bg.Parent = art
-	UI.fx.spin(bg, 20, art)
-	local rays = UI.rays(art, true, 4)
-	rays.Position = UDim2.fromScale(0.5, 0.5)
-	rays.Size = UDim2.fromScale(1.3, 1.3)
-	UI.fx.spin(rays, SETTINGS.raySpeed, art)
+	local light = UI.rays(art, true, 4, Color3.fromHex("FFE792"), 5)
+	light.SizeConstraint = Enum.SizeConstraint.RelativeXY
+	light.Position = UDim2.fromScale(0.5, 0.5)
+	light.Size = UDim2.fromScale(1.04, 1.14)
+	local shadow = Aura.glow(art, Style.colors.outline, 0.5, 5)
+	shadow.Name = "Shadow"
+	shadow.Position = UDim2.fromScale(0.5, 0.918)
+	shadow.Size = UDim2.fromScale(0.52, 0.13)
 	-- Schwarzer Schatten: echtes Dino-Modell im ViewportFrame, ganz schwarz eingefärbt (ImageColor3)
 	local silhouette: GuiObject = UI.new("ViewportFrame", {
 		Name = "Silhouette",
@@ -206,7 +244,9 @@ local function buildWindow()
 	end
 	local base = silhouette.Position
 	UI.fx.animate(silhouette, function(now)
-		silhouette.Position = base + UDim2.fromOffset(0, math.sin(now * 2) * 5)
+		local bob = math.sin(now * 1.8)
+		silhouette.Position = base + UDim2.fromOffset(0, bob * 3.5)
+		shadow.BackgroundTransparency = 0.54 - bob * 0.08
 	end)
 	local question = UI.text({
 		Name = "Question",
@@ -253,8 +293,8 @@ local function buildWindow()
 	UI.text({
 		Name = "Requirement",
 		text = T.requirement,
-		size = 17,
-		Size = UDim2.new(1, -24, 0, 22),
+		size = if compact then 15 else 17,
+		Size = UDim2.new(1, -24, 0, if compact then 38 else 22),
 		TextWrapped = true,
 		LayoutOrder = 3,
 		ZIndex = 4,
@@ -265,24 +305,31 @@ local function buildWindow()
 		LayoutOrder = 4,
 		ZIndex = 4,
 	}, body)
-	local worldBar = UI.progress({
-		parent = bars,
-		name = "World",
-		color = "confirm",
-		size = UDim2.new(0.62, -4, 1, 0),
-		value = 1,
-		max = FreeDino.ageGoal,
-	})
-	local rebirthBar = UI.progress({
-		parent = bars,
-		name = "Rebirth",
-		color = "amber",
-		size = UDim2.new(0.38, -4, 1, 0),
-		position = UDim2.fromScale(1, 0),
-		anchor = Vector2.new(1, 0),
-		value = 0,
-		max = FreeDino.rebirthGoal,
-	})
+	-- Je Ziel ein Balken; gibt es nur eins, geht er über die ganze Breite (nil = dieses Ziel gibt es nicht)
+	local rebirthGoal: number? = FreeDino.rebirthGoal
+	local ageGoal: number? = FreeDino.ageGoal
+	local worldBar = if ageGoal
+		then UI.progress({
+			parent = bars,
+			name = "World",
+			color = "confirm",
+			size = if rebirthGoal then UDim2.new(0.62, -4, 1, 0) else UDim2.fromScale(1, 1),
+			value = 1,
+			max = ageGoal,
+		})
+		else nil
+	local rebirthBar = if rebirthGoal
+		then UI.progress({
+			parent = bars,
+			name = "Rebirth",
+			color = "amber",
+			size = if ageGoal then UDim2.new(0.38, -4, 1, 0) else UDim2.fromScale(1, 1),
+			position = UDim2.fromScale(1, 0),
+			anchor = Vector2.new(1, 0),
+			value = 0,
+			max = rebirthGoal,
+		})
+		else nil
 
 	local claimButton
 	claimButton = UI.button({
@@ -291,7 +338,7 @@ local function buildWindow()
 		icon = "gift",
 		color = "confirm",
 		sound = "claim",
-		size = Vector2.new(260, 56),
+		size = if compact then SETTINGS.claimSizeCompact else Vector2.new(260, 56),
 		layoutOrder = 5,
 		parent = body,
 		onClick = function()
@@ -303,8 +350,12 @@ local function buildWindow()
 		local s = state or {}
 		local age = tonumber(s.age) or 1
 		local rebirths = tonumber(s.rebirths) or 0
-		worldBar.set(math.min(age, FreeDino.ageGoal), FreeDino.ageGoal, fill(T.worldProgress, math.min(age, FreeDino.ageGoal), FreeDino.ageGoal))
-		rebirthBar.set(math.min(rebirths, FreeDino.rebirthGoal), FreeDino.rebirthGoal, fill(T.rebirthProgress, math.min(rebirths, FreeDino.rebirthGoal), FreeDino.rebirthGoal))
+		if worldBar and ageGoal then
+			worldBar.set(math.min(age, ageGoal), ageGoal, fill(T.worldProgress, math.min(age, ageGoal), ageGoal))
+		end
+		if rebirthBar and rebirthGoal then
+			rebirthBar.set(math.min(rebirths, rebirthGoal), rebirthGoal, fill(T.rebirthProgress, math.min(rebirths, rebirthGoal), rebirthGoal))
+		end
 		if s.claimed then
 			claimButton.setText(T.claimed)
 			claimButton.setColor("amber")
@@ -339,26 +390,76 @@ local function buildHudButton()
 	local root = UI.screen("hud")
 	local button = UI.button({
 		name = "FreeDinoButton",
-		text = T.hudButton,
+		text = if T.hudButton == "FREE" then "FREE DINO" else T.hudButton,
 		icon = "gift",
-		color = "robux",
+		iconScale = 0.8,
+		iconRotation = -7,
+		color = "confirm",
+		textSize = 18,
 		size = SETTINGS.hudButtonSize,
 		anchor = Vector2.new(1, 0.5),
-		position = UDim2.new(1, -SETTINGS.hudMarginRight, SETTINGS.hudAnchorY, 0),
 		parent = root,
 		onClick = function()
 			FreeDinoController.open()
 		end,
 	})
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Thickness = 4
-	stroke.Color = Color3.new(1, 1, 1)
-	stroke.Parent = button.body
-	UI.fx.rainbow(stroke, button.button)
-	local scale = Instance.new("UIScale")
-	scale.Parent = button.button
-	UI.fx.pulse(scale, "Scale", 0.96, 1.06, 0.7)
+	local function place()
+		local touch = UI.isTouch()
+		button.button.Position = UDim2.new(1, -SETTINGS.hudMarginRight,
+			if touch then 0 else SETTINGS.hudAnchorY, if touch then SETTINGS.hudAnchorYTouch else 0)
+	end
+	button.label.AutomaticSize = Enum.AutomaticSize.None
+	button.label.Size = UDim2.fromOffset(98, 18)
+	button.label.TextScaled = true
+	UI.onViewport(place)
+	place()
+	-- Wunsch des Nutzers 20.12.2026: kleiner Regenbogen-Rand, der leuchtet und sich dreht
+	do
+		local rim = Instance.new("Frame")
+		rim.Name = "RainbowRim"
+		rim.BackgroundTransparency = 1
+		rim.Size = UDim2.new(1, 4, 1, 4)
+		rim.Position = UDim2.fromOffset(-2, -2)
+		rim.ZIndex = button.button.ZIndex + 5
+		rim.Active = false
+		local corner = button.button:FindFirstChildOfClass("UICorner")
+		local rc = Instance.new("UICorner")
+		rc.CornerRadius = if corner then corner.CornerRadius else UDim.new(0, 12)
+		rc.Parent = rim
+		local stroke = Instance.new("UIStroke")
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Thickness = 3
+		stroke.Color = Color3.new(1, 1, 1)
+		stroke.Parent = rim
+		local grad = Instance.new("UIGradient")
+		grad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 70, 70)),
+			ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 170, 40)),
+			ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 240, 60)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(70, 230, 100)),
+			ColorSequenceKeypoint.new(0.67, Color3.fromRGB(60, 170, 255)),
+			ColorSequenceKeypoint.new(0.83, Color3.fromRGB(170, 90, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 70, 70)),
+		})
+		grad.Parent = stroke
+		rim.Parent = button.button
+		local RunService = game:GetService("RunService")
+		local conn
+		local function watch()
+			if button.button.Visible and conn == nil then
+				conn = RunService.RenderStepped:Connect(function()
+					local t = os.clock()
+					grad.Rotation = (t * 120) % 360
+					stroke.Transparency = 0.15 * (0.5 + 0.5 * math.sin(t * 4))
+				end)
+			elseif not button.button.Visible and conn then
+				conn:Disconnect()
+				conn = nil
+			end
+		end
+		button.button:GetPropertyChangedSignal("Visible"):Connect(watch)
+		watch()
+	end
 	button.button.Visible = false
 	return button
 end
@@ -368,6 +469,8 @@ local function refreshHud()
 		return
 	end
 	hud.button.Visible = state ~= nil and state.enabled == true and state.claimed ~= true
+		and not player.PlayerGui:GetAttribute("DinosaurrEggPreview")
+		and not player:GetAttribute("InBattle") and not player:GetAttribute("BattleViewOpen")
 	hud.setBadge(if state and state.eligible and not state.claimed then 1 else 0)
 end
 
@@ -432,7 +535,7 @@ function FreeDinoController.claim()
 				local done = (string.gsub(T.done, "{name}", dinoName()))
 				local shown = type(UI.reward) == "function"
 					and pcall(UI.reward, {
-						title = "GRATIS-DINO!",
+						title = "FREE DINO!",
 						icon = "dino",
 						items = { { icon = "dino", amount = dinoName(), label = "LIMITED" } },
 						text = done,
@@ -466,6 +569,9 @@ function FreeDinoController:Start()
 		return
 	end
 	hud = buildHudButton()
+	player.PlayerGui:GetAttributeChangedSignal("DinosaurrEggPreview"):Connect(refreshHud)
+	player:GetAttributeChangedSignal("InBattle"):Connect(refreshHud)
+	player:GetAttributeChangedSignal("BattleViewOpen"):Connect(refreshHud)
 	remotes.State.OnClientEvent:Connect(setState)
 	local got, initial = pcall(function()
 		return remotes.GetState:InvokeServer()

@@ -62,14 +62,15 @@ PlaytimeRewards.enabled = true
 --- Fossilien bei 15 Min.: 50 statt 100. Der Rebirth-Preis in Fossilien bestimmt das Tempo (Fossilien nur aus
 --- Kämpfen, ca. 13 pro Spielminute); mit 100 wäre der 2. Durchgang kürzer als der 1. (Simulation: 12 -> 10 Min.).
 PlaytimeRewards.rewards = {
-	{ minutes = 5, kind = "Coins", amount = 2500, petSeconds = 120, label = "Münzen" },
+	{ minutes = 5, kind = "Coins", amount = 1250, petSeconds = 60, label = "Coins" },
+	-- 19.12.2026 (Wunsch des Nutzers): alle Mengen halbiert (Münzen, Fossilien, Triple Open 30 -> 15 Min.)
 	-- Feste Chancen 10.12.2026 (Nutzer: nur gekauftes Glück wirkt): Gratis-Glückstränke 10/25 Min. -> Münzen
-	{ minutes = 10, kind = "Coins", amount = 5000, petSeconds = 200, label = "Münzen" },
-	{ minutes = 15, kind = "Currency", amount = 50, label = "50 Fossilien" },
-	{ minutes = 20, kind = "Coins", amount = 7500, petSeconds = 300, label = "Mehr Münzen" },
-	{ minutes = 25, kind = "Coins", amount = 15000, petSeconds = 600, label = "Viele Münzen" },
-	{ minutes = 30, kind = "Boost", passKey = "TripleOpen", seconds = 30 * 60, label = "Triple Open gratis (30 Min.)" },
-	{ minutes = 60, kind = "SessionPass", big = true, label = "Zufälliger Gamepass (bis du den Server verlässt)" },
+	{ minutes = 10, kind = "Coins", amount = 2500, petSeconds = 100, label = "Coins" },
+	{ minutes = 15, kind = "Currency", amount = 25, label = "25 fossils" },
+	{ minutes = 20, kind = "Coins", amount = 3750, petSeconds = 150, label = "More coins" },
+	{ minutes = 25, kind = "Coins", amount = 7500, petSeconds = 300, label = "Lots of coins" },
+	{ minutes = 30, kind = "Boost", passKey = "TripleOpen", seconds = 15 * 60, label = "Triple Open free (15 min)" },
+	{ minutes = 60, kind = "SessionPass", big = true, label = "Random game pass (until you leave the server)" },
 } :: { Reward }
 
 --- Münzen-Wirtschaft 08.12.2026 (Designer): einmalige Meilensteine nach AKTIVER Spielzeit über ALLE Tage zusammen
@@ -111,8 +112,10 @@ PlaytimeRewards.session = {
 ---   fallbackAmount  Fossilien, wenn der Spieler alle Pässe aus dem Pool besitzt.
 PlaytimeRewards.sessionPass = {
 	-- Feste Chancen 10.12.2026: ohne Luck2x/Luck3x (Gratis-Glück gibt es nicht mehr)
-	pool = { "TripleOpen", "AutoOpen", "FastOpen", "DoubleFossils", "DoubleXp", "RebirthDiscount" },
-	fallbackAmount = 500,
+	-- 16.12.2026 (Wunsch des Nutzers): + "SeasonPassPremium" = Saison-Pass Premium bis Sitzungsende
+	-- (Abgeholtes bleibt, offene Premium-Stufen sind danach wieder gesperrt; SeasonPassService)
+	pool = { "TripleOpen", "AutoOpen", "FastOpen", "DoubleFossils", "DoubleXp", "SeasonPassPremium" }, -- 20.12.2026: ohne "RebirthDiscount" (gestrichen)
+	fallbackAmount = 250,
 }
 
 --- Welle E 08.12.2026: "Alle überspringen" (Robux, Produkt Monetization "PlaytimeSkipAll", Platzhalter-ID 0). Setzt die
@@ -199,84 +202,84 @@ PlaytimeRewards.sounds = {
 
 --- Texte (Deutsch). {Platzhalter} füllt der Server bzw. die Leiste.
 PlaytimeRewards.texts = {
-	title = "Spielzeit-Belohnungen",
-	next = "Nächste: {label}",
+	title = "Playtime Rewards",
+	next = "Next: {label}",
 	nextIn = "in {time}",
-	nextReady = "gleich bereit …",
-	paused = "Pausiert – beweg dich!",
+	nextReady = "ready soon …",
+	paused = "Paused – move!",
 	-- Welle E 08.12.2026: pro Sitzung, kein Tageswechsel mehr. newDayIn leer, damit die alte Leiste keinen
 	-- falschen Countdown zeigt (State.dayEndsIn fällt weg); allDone wie allDoneSession.
-	allDone = "Alle Belohnungen dieser Sitzung abgeholt!",
+	allDone = "All rewards of this session claimed!",
 	newDayIn = "",
 	--- {done} = verdiente Belohnungen des Tages (abgeholt + bereit), {total} = alle.
 	progress = "{done} / {total}",
-	claim = "Abholen",
-	claimCount = "Abholen ({count})",
+	claim = "Claim",
+	claimCount = "Claim ({count})",
 	mailbox = "Abhol-Fach: {count}",
-	ready = "Belohnung bereit: {label}",
+	ready = "Reward ready: {label}",
 	--- 12.12.2026: grosses Banner oben, wenn eine Belohnung bereit wird (PlaytimeController, Band "announce").
-	bannerTitle = "BELOHNUNG BEREIT!",
-	bannerBody = "{label} wartet auf dich",
-	bannerBodyMany = "{count} Belohnungen warten auf dich",
-	bannerClaim = "ABHOLEN!",
+	bannerTitle = "REWARD READY!",
+	bannerBody = "{label} is waiting for you",
+	bannerBodyMany = "{count} rewards are waiting for you",
+	bannerClaim = "CLAIM!",
 	gotDino = "{label}: {name}",
-	gotDinoNew = "{label}: {name} – neu im Lexikon!",
-	gotPotion = "{name}: +{minutes} Min.",
-	gotBoost = "{name} gratis: +{minutes} Min.",
-	gotBoostOwned = "{name}: +{minutes} Min. (Gamepass schon aktiv)",
+	gotDinoNew = "{label}: {name} – new in the index!",
+	gotPotion = "{name}: +{minutes} min",
+	gotBoost = "{name} free: +{minutes} min",
+	gotBoostOwned = "{name}: +{minutes} min (game pass already active)",
 	gotCurrency = "+{amount} {currency}",
 	--- Name eines Glückstranks in Meldungen (andere Trank-IDs: die ID selbst).
-	potionName = "Glückstrank",
-	mailboxLabel = "Abhol-Fach",
-	toMailbox = "Inventar voll: {label} liegt im Abhol-Fach.",
-	movedToMailbox = "Nicht abgeholte Belohnungen von gestern liegen im Abhol-Fach.",
-	newDay = "Neuer Tag: Spielzeit-Belohnungen starten neu.",
-	mailboxFull = "Inventar und Abhol-Fach sind voll. Mach Platz im Inventar.",
-	inventoryFull = "Inventar voll. Mach Platz, dann kannst du das Abhol-Fach leeren.",
-	notReady = "Diese Belohnung ist noch nicht bereit.",
-	alreadyClaimed = "Schon abgeholt.",
-	nothing = "Gerade nichts zum Abholen.",
-	failed = "Abholen fehlgeschlagen. Bitte später nochmal.",
-	notLoaded = "Spielstand lädt noch …",
-	disabled = "Spielzeit-Belohnungen sind gerade aus.",
-	tooFast = "Nicht so schnell.",
-	invalid = "Ungültige Anfrage.",
+	potionName = "Luck Potion",
+	mailboxLabel = "Mailbox",
+	toMailbox = "Inventory full: {label} is in the mailbox.",
+	movedToMailbox = "Unclaimed rewards from yesterday are in the mailbox.",
+	newDay = "New day: playtime rewards start again.",
+	mailboxFull = "Inventory and mailbox are full. Make space in your inventory.",
+	inventoryFull = "Inventory full. Make space, then you can empty the mailbox.",
+	notReady = "This reward is not ready yet.",
+	alreadyClaimed = "Already claimed.",
+	nothing = "Nothing to claim right now.",
+	failed = "Claiming failed. Please try again later.",
+	notLoaded = "Save is still loading …",
+	disabled = "Playtime rewards are off right now.",
+	tooFast = "Not so fast.",
+	invalid = "Invalid request.",
 	-- Münzen-Wirtschaft 08.12.2026: Meilensteine über alle Tage (milestones)
 	milestoneNext = "{label} in {time}",
 	milestoneGot = "Freigeschaltet: {label}!",
 	-- Eier statt Packs 09.12.2026: Auto Open kauft ein Ei automatisch (kein Portal-Fenster mehr)
-	autoOpenUnlocked = "Auto Open ist jetzt für immer frei. Schalte es am Ei ein.",
+	autoOpenUnlocked = "Auto Open is now unlocked forever. Turn it on at the egg.",
 	-- Welle E 08.12.2026: Sitzung, Münzen, Sitzungs-Pass, Alle überspringen
-	sessionTitle = "Spielzeit in dieser Sitzung",
-	allDoneSession = "Alle Belohnungen dieser Sitzung abgeholt!",
-	newSession = "Neue Sitzung: Spielzeit-Belohnungen starten neu.",
-	movedToMailboxSession = "Nicht abgeholte Belohnungen der letzten Sitzung liegen im Abhol-Fach.",
-	gotCoins = "+{amount} Münzen",
-	gotSessionPass = "{name} gratis, bis du den Server verlässt!",
-	gotSessionPassFallback = "Du hast schon alle Pässe! Dafür: +{amount} {currency}",
+	sessionTitle = "Playtime in this session",
+	allDoneSession = "All rewards of this session claimed!",
+	newSession = "New session: playtime rewards start again.",
+	movedToMailboxSession = "Unclaimed rewards from the last session are in the mailbox.",
+	gotCoins = "+{amount} coins",
+	gotSessionPass = "{name} free until you leave the server!",
+	gotSessionPassFallback = "You already have all passes! Instead: +{amount} {currency}",
 	sessionPassActive = "{name} (Sitzung)",
-	sessionPassLost = "Der Sitzungs-Pass gilt nur auf dem Server, auf dem du ihn holst.",
-	skipAllLabel = "Alle überspringen",
+	sessionPassLost = "The session pass only works on the server where you claim it.",
+	skipAllLabel = "Skip all",
 	skipAllPrice = "{price} R$",
-	skipAllDone = "Alle Spielzeit-Belohnungen dieser Sitzung sind bereit!",
-	skipAllNotNeeded = "Alle Belohnungen dieser Sitzung sind schon bereit.",
-	skipAllDisabled = "Alle überspringen ist gerade nicht verfügbar.",
+	skipAllDone = "All playtime rewards of this session are ready!",
+	skipAllNotNeeded = "All rewards of this session are already ready.",
+	skipAllDisabled = "Skip all is not available right now.",
 	--- Status der Felder (Referenz: Abgeholt orange, Abholen grün, Countdown grau, Gesperrt rot)
 	statusClaimed = "Abgeholt",
-	statusReady = "Abholen",
-	statusLocked = "Gesperrt",
+	statusReady = "Claim",
+	statusLocked = "Locked",
 	-- 13.12.2026 (Wunsch des Nutzers): Login-Serie (tägliche Belohnungen)
-	windowTitle = "Belohnungen",
+	windowTitle = "Rewards",
 	tabPlaytime = "Spielzeit",
-	tabDaily = "Täglich",
-	dailyTitle = "Tägliche Belohnungen",
+	tabDaily = "Daily",
+	dailyTitle = "Daily Rewards",
 	dailyDay = "TAG {day}",
-	dailyStreak = "Serie: {days} Tage",
-	dailyStreakOne = "Serie: 1 Tag",
-	dailyNewIn = "Nächste Belohnung in {time}",
-	dailyHint = "Komm jeden Tag! Verpasst du einen Tag, beginnt die Serie wieder bei Tag 1.",
-	dailyReady = "Tägliche Belohnung (Tag {day})",
-	dailyAlready = "Heute schon abgeholt. Komm morgen wieder!",
+	dailyStreak = "Streak: {days} days",
+	dailyStreakOne = "Streak: 1 day",
+	dailyNewIn = "Next reward in {time}",
+	dailyHint = "Come back every day! If you miss a day, the streak starts again at day 1.",
+	dailyReady = "Daily reward (day {day})",
+	dailyAlready = "Already claimed today. Come back tomorrow!",
 	dailyDone = "Morgen",
 }
 
@@ -287,13 +290,13 @@ PlaytimeRewards.texts = {
 PlaytimeRewards.daily = {
 	enabled = true,
 	rewards = {
-		{ kind = "Coins", amount = 5000, petSeconds = 300, label = "Münzen" },
-		{ kind = "Currency", amount = 75, label = "75 Fossilien" },
-		{ kind = "Boost", passKey = "TripleOpen", seconds = 30 * 60, label = "Triple Open gratis (30 Min.)" },
-		{ kind = "Coins", amount = 15000, petSeconds = 900, label = "Viele Münzen" },
-		{ kind = "Dino", rarity = "Rare", label = "Seltener Dino" },
-		{ kind = "Currency", amount = 200, label = "200 Fossilien" },
-		{ kind = "Dino", rarity = "Legendary", big = true, label = "Legendärer Dino" },
+		{ kind = "Coins", amount = 5000, petSeconds = 300, label = "Coins" },
+		{ kind = "Currency", amount = 75, label = "75 fossils" },
+		{ kind = "Boost", passKey = "TripleOpen", seconds = 30 * 60, label = "Triple Open free (30 min)" },
+		{ kind = "Coins", amount = 15000, petSeconds = 900, label = "Lots of coins" },
+		{ kind = "Dino", rarity = "Rare", label = "Rare dino" },
+		{ kind = "Currency", amount = 200, label = "200 fossils" },
+		{ kind = "Dino", rarity = "Legendary", big = true, label = "Legendary dino" },
 	},
 }
 

@@ -34,6 +34,7 @@
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Config = require(script.Parent.DataConfig)
 local Migrations = require(script.Parent.Migrations)
@@ -59,6 +60,8 @@ export type Session = {
 	savedVersion: number,
 	--- true, solange ein Schreibvorgang läuft.
 	saveBusy: boolean,
+	--- The test console holds off new profile users until reset fails or the player leaves.
+	resetting: boolean?,
 	--- Anzahl laufender Handel, an denen diese Sitzung beteiligt ist.
 	tradeBusy: number,
 	--- Spieler ging, während noch geladen wurde.
@@ -169,6 +172,8 @@ local function writeSession(session: Session, release: boolean): (boolean, strin
 		logWarn(`Profil {session.userId}: Momentaufnahme fehlgeschlagen, es wird nicht gespeichert`)
 		return false, "error"
 	end
+	-- 21.12.2026: gespeichert wird immer das Dino-Konto in coins/currency (Config/Dragons.inWallet)
+	ProfileOps.switchWallet(snapshot :: any, false)
 
 	if ProfileOps.getDinoCount(session.profile) >= Config.SizeCheckMinDinos then
 		local okSize, encoded = pcall(function(): string
@@ -536,14 +541,23 @@ local function loadSession(session: Session)
 				return
 			end
 
+			local revealed: {string} = {}
+			local gifted = ProfileOps.grantGodlyPair(loadedData, userId, os.time(), revealed)
+			-- In Studio können Testprofile bei jedem Start neu entstehen. Nur im Spiel automatisch vorführen.
+			if #revealed > 0 and not RunService:IsStudio() then
+				session.player:SetAttribute("GodlyHatchGift", table.concat(revealed, ","))
+			end
+			if gifted then
+				session.version += 1
+			end
 			session.state = "active"
 			session.lastSaveClock = os.clock()
 			session.nextAutosaveClock = os.clock() + Config.AutosaveInterval + math.random() * Config.AutosaveJitter
 			logInfo(`Profil {userId} ({session.player.Name}) geladen.`)
 			Sessions.ProfileLoaded:Fire(session.player, session.profile)
 
-			-- Beim Laden geklärte Handel sofort festschreiben.
-			if next(session.journalDone) ~= nil then
+			-- Beim Laden erhaltene Geschenke und geklärte Handel sofort festschreiben.
+			if gifted or next(session.journalDone) ~= nil then
 				task.spawn(saveSession, session, true, false)
 			end
 			return
@@ -708,7 +722,7 @@ end
 --- Sitzung des Spielers, wenn das Profil geladen ist und Änderungen erlaubt sind. Sonst nil.
 function Sessions.getActive(player: Player): Session?
 	local session = sessionsByPlayer[player]
-	if session ~= nil and session.state == "active" and not session.finalized then
+	if session ~= nil and session.state == "active" and not session.finalized and not session.resetting then
 		return session
 	end
 	return nil
@@ -734,6 +748,40 @@ end
 --- Speichert die Sitzung. Siehe saveSession. Wartet, bis geschrieben ist.
 function Sessions.save(session: Session, critical: boolean): boolean
 	return saveSession(session, critical, false)
+end
+
+--- Only the authorized server-side test console calls this. Never expose a target user ID.
+--- Keep the old profile intact while writing a detached replacement under the same session lock.
+--- On success the console disconnects the tester. Until then, no service can write stale state back.
+function Sessions.resetForTest(player: Player): (boolean, string?)
+	local session = Sessions.getActive(player)
+	if not session or shuttingDown or session.saveBusy or session.tradeBusy > 0 or next(session.profile.pendingTrades) then
+		return false, "busy"
+	end
+
+	local fresh = Migrations.createDefault(os.time())
+	-- A replayed purchase receipt must never grant a second copy after a reset.
+	fresh.receipts = table.clone(session.profile.receipts)
+	local candidate = table.clone(session)
+	candidate.profile = fresh
+	candidate.version += 1
+
+	session.resetting = true
+	session.saveBusy = true
+	local ok, saved, outcome = pcall(writeSession, candidate, false)
+	session.saveBusy = false
+	if not ok or not saved then
+		session.resetting = nil
+		if outcome == "lockLost" then
+			handleLockLost(session)
+		end
+		return false, "saveFailed"
+	end
+	session.profile = fresh
+	session.version = candidate.version
+	session.savedVersion = candidate.savedVersion
+	session.lastSaveClock = candidate.lastSaveClock
+	return true, nil
 end
 
 return Sessions

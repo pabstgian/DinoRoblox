@@ -177,7 +177,7 @@ local function ensureToast(): (Frame, TextLabel)
 	label.Size = UDim2.new(1, 0, 0, 0)
 	label.AutomaticSize = Enum.AutomaticSize.Y
 	label.Font = style.fonts.text
-	label.TextSize = 24
+	label.TextSize = math.round(24 * ((require(script.Parent.Parent.UI.NoticeScale) :: any) :: number))
 	label.TextWrapped = true
 	label.TextColor3 = style.colors.text
 	local stroke = Instance.new("UIStroke")
@@ -196,6 +196,20 @@ local function showToast(text: string)
 	toastToken += 1
 	local token = toastToken
 	label.Text = text
+	-- 19.12.2026 (Wunsch des Nutzers: Meldungen höher; vorher fest bei 16 % der Höhe): ganz oben, aber unter einer
+	-- sichtbaren Ansage und unter dem Meldungsstapel (UI/Kit, ToastContainer).
+	local playerGui = player:WaitForChild("PlayerGui")
+	local inset = game:GetService("GuiService"):GetGuiInset().Y
+	local y = inset - (require(script.Parent.Parent.UI.TopLift) :: any).get() + 6
+	local toasts = playerGui:FindFirstChild("DinoToasts")
+	local stack = if toasts then toasts:FindFirstChild("ToastContainer", true) else nil
+	if stack and stack:IsA("GuiObject") and stack.AbsoluteSize.Y > 1 then
+		y = math.max(y, stack.AbsolutePosition.Y + stack.AbsoluteSize.Y + inset + 6)
+	elseif playerGui:GetAttribute("DinosaurrMeteorHeadline") or playerGui:GetAttribute("DinosaurrAnnouncementActive")
+		or playerGui:GetAttribute("DinosaurrPortalGuide") then
+		y = math.max(y, (tonumber(playerGui:GetAttribute("DinosaurrMeteorInset")) or 60) + inset + 6)
+	end
+	frame.Position = UDim2.new(0.5, 0, 0, y)
 	frame.Visible = true
 	local pop = frame:FindFirstChild("Pop") :: UIScale
 	pop.Scale = 0.84
@@ -507,17 +521,26 @@ end
 --- Fehlt er (noch nicht geladen), zeigt der Pfeil zum Eier-Shop (Zone EGG_FALLBACK_ZONE).
 local EGG_FALLBACK_ZONE = "Shop"
 local eggMarkers: { [string]: { BasePart } } = {}
+local eggsScannedAt = -math.huge
 
 local function scanEggMarkers(eggId: string): { BasePart }
-	local list: { BasePart } = {}
+	-- 19.12.2026: ganze Karte höchstens alle 3 s durchsuchen, dann gleich für alle Eier
+	if os.clock() - eggsScannedAt < 3 then
+		return {}
+	end
+	eggsScannedAt = os.clock()
+	table.clear(eggMarkers)
 	local map = Workspace:FindFirstChild("MapNeu") or Workspace
 	for _, inst in map:GetDescendants() do
-		if inst.Name == "EggPrompt" and inst:IsA("BasePart") and inst:GetAttribute("EggId") == eggId then
-			table.insert(list, inst)
+		if inst.Name == "EggPrompt" and inst:IsA("BasePart") then
+			local id = inst:GetAttribute("EggId")
+			if type(id) == "string" then
+				eggMarkers[id] = eggMarkers[id] or {}
+				table.insert(eggMarkers[id], inst)
+			end
 		end
 	end
-	eggMarkers[eggId] = list
-	return list
+	return eggMarkers[eggId] or {}
 end
 
 local function eggAnchor(eggId: string, root: BasePart?): BasePart?
@@ -620,7 +643,7 @@ local function updateGuide()
 
 	local board = Instance.new("BillboardGui")
 	board.Name = "LobbyGuideLabel"
-	board.Size = UDim2.fromOffset(300, 64)
+	board.Size = UDim2.fromOffset(210, 45)
 	board.StudsOffset = Vector3.new(0, 10, 0)
 	board.AlwaysOnTop = true
 	board.LightInfluence = 0

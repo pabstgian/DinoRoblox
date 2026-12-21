@@ -28,7 +28,7 @@ local Land = {}
 --- Teile-Budget je Zeitalter-Kopie (Bäume, Berge, Vulkane, Büsche, Marker). Terrain zählt nicht.
 --- Passt der Wald nicht hinein, fallen gleichmässig verteilt ferne Bäume weg (dann mittlere), bis Budget minus
 --- `budgetReserve` erreicht ist (Reserve für Lichter, Rauch und Marker).
-Land.budget = 1200
+Land.budget = 1600 -- 17.12.2026: mehr Bäume (Nutzerwunsch), von Performance freigegeben (Fern-Bäume 1 Part, statisch)
 Land.budgetReserve = 20
 
 ---------------------------------------------------------------------------
@@ -323,7 +323,7 @@ Land.mountains = {
 				flowLength = 0.55,
 				flowWidth = 0.05,
 				lightRange = 120,
-				lightBrightness = 3,
+				lightBrightness = 2.2, -- 14.12.2026 gedämpft (vorher 3)
 				smoke = hex("#4A4240"),
 				smokeRate = 2,
 				smokeLifetime = { 8, 12 },
@@ -480,6 +480,31 @@ Land.massif = {
 	Zeitalter lokal aus.
 	Sky: keine eigenen Bild-Assets; die Himmelsfarbe kommt aus Atmosphere (color = Horizont, decay = sonnenabgewandt).
 ]]
+--[=[
+	Kulisse (19.12.2026, Wunsch des Nutzers: schöne Berge und eine Festung hinter der Tribüne, nur in den Dino-Welten):
+	Blender-Modelle aus ServerStorage.MapModels.Hero. Bau: LandDetail/Kulisse. Fehlt ein Modell, bleiben die alten Berge.
+	berg, festung: Nullpunkt = Mitte des Lobby-Platzes, um lift angehoben (Oberkante Fels hinter der Tribüne etwa 87).
+	ketten: { Nr, Richtung in Grad (0 = Tribüne, 90 = Osten), Abstand, Grösse, Höhe } rund um center.
+	massifCap: Terrain-Fels höchstens so hoch: near bis Radius r0 hinter der Tribüne, dann auf far bei r1 abfallend.
+]=]
+Land.kulisse = {
+	enabled = true,
+	lift = 40,
+	center = { 0, 130 },
+	massifCap = { near = 92, far = 26, r0 = 226, r1 = 300 },
+	ages = {
+		Trias = { berg = "BergTempel", festung = "FestungTempel", ramp = "rbxassetid://127052929807004" },
+		Jura = { berg = "BergKristall", festung = "FestungKristall", ramp = "rbxassetid://125864115220650" },
+		Kreide = { berg = "BergFeuer", festung = "FestungFeuer", ramp = "rbxassetid://112313836158573" },
+		Eiszeit = { berg = "BergEis", festung = "FestungEis", ramp = "rbxassetid://124907409706706" },
+	},
+	ketten = {
+		{ 1, -62, 930, 1.1, 60 }, { 2, 60, 950, 1.15, 60 }, { 3, -100, 1150, 1.45, 80 }, { 1, 97, 1180, 1.5, 80 },
+		{ 2, -38, 1250, 1.7, 90 }, { 3, 36, 1280, 1.7, 90 }, { 1, -140, 1250, 1.5, 80 }, { 2, 180, 1300, 1.7, 90 },
+		{ 3, 140, 1250, 1.55, 80 }, { 2, -165, 1080, 1.0, 50 }, { 3, 162, 1100, 1.0, 50 },
+	},
+}
+
 Land.atmosphere = {
 	enabled = true,
 	transitionSeconds = 2.5,
@@ -518,7 +543,7 @@ Land.atmosphere = {
 			sky = { sunAngularSize = 24 },
 			clouds = { cover = 0.3, density = 0.35, color = hex("#FFE8D2") },
 			color = { brightness = 0.02, contrast = 0.1, saturation = 0.06, tint = hex("#FFF0E0") },
-			bloom = { intensity = 0.35, size = 24, threshold = 1.15 },
+			bloom = { intensity = 0.21, size = 22, threshold = 1.25 }, -- 14.12.2026 gedämpft (vorher 0.35/24/1.15)
 			sunRays = { intensity = 0.08, spread = 0.6 },
 			water = { color = hex("#4FC8C0"), transparency = 0.35, reflectance = 0.6 },
 			weather = {
@@ -550,7 +575,7 @@ Land.atmosphere = {
 			sky = { sunAngularSize = 20 },
 			clouds = { cover = 0.62, density = 0.6, color = hex("#FFFFFF") },
 			color = { brightness = 0.02, contrast = 0.08, saturation = 0.12, tint = hex("#F4FFF2") },
-			bloom = { intensity = 0.3, size = 22, threshold = 1.2 },
+			bloom = { intensity = 0.18, size = 20, threshold = 1.3 }, -- 14.12.2026 gedämpft (vorher 0.3/22/1.2)
 			sunRays = { intensity = 0.06, spread = 0.5 },
 			water = { color = hex("#39C4FF"), transparency = 0.3, reflectance = 0.5 },
 			weather = {
@@ -582,7 +607,7 @@ Land.atmosphere = {
 			sky = { sunAngularSize = 26 },
 			clouds = { cover = 0.72, density = 0.55, color = hex("#C8A096") },
 			color = { brightness = 0, contrast = 0.14, saturation = 0.16, tint = hex("#FFE0CA") },
-			bloom = { intensity = 0.5, size = 28, threshold = 1 },
+			bloom = { intensity = 0.3, size = 24, threshold = 1.1 }, -- 14.12.2026 gedämpft (vorher 0.5/28/1)
 			sunRays = { intensity = 0.12, spread = 0.8 },
 			water = { color = hex("#3AA8B0"), transparency = 0.35, reflectance = 0.5 },
 			weather = {
@@ -625,7 +650,7 @@ Land.atmosphere = {
 			sky = { sunAngularSize = 18 },
 			clouds = { cover = 0.78, density = 0.62, color = hex("#EEF4FF") },
 			color = { brightness = 0, contrast = 0.08, saturation = -0.08, tint = hex("#E8F2FF") },
-			bloom = { intensity = 0.38, size = 24, threshold = 1 },
+			bloom = { intensity = 0.23, size = 22, threshold = 1.1 }, -- 14.12.2026 gedämpft (vorher 0.38/24/1)
 			sunRays = { intensity = 0.05, spread = 0.55 },
 			water = { color = hex("#8FD8F8"), transparency = 0.3, reflectance = 0.6 },
 			weather = {

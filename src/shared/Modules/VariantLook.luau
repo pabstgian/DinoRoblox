@@ -173,11 +173,11 @@ local C = VariantLook.colors
 local RECIPES: { [string]: { Recipe } } = {
 	Gold = {
 		{ name = "GoldAura", on = "body", texture = TEX.glow, color = seq(C.Gold.glow, rgb(255, 170, 30)),
-			size = { 2.2, 3.4, 4.2 }, transparency = { 1, 0.72, 1 }, rate = 7, life = { 1.2, 1.8 }, speed = { 0.4, 1 },
-			lightEmission = 1, lightInfluence = 0, accel = 0.6, zOffset = -1 },
+			size = { 2.2, 3.4, 4.2 }, transparency = { 1, 0.86, 1 }, rate = 5, life = { 1.2, 1.8 }, speed = { 0.4, 1 },
+			lightEmission = 0.3, lightInfluence = 0, accel = 0.6, zOffset = -1 }, -- 16.12.2026: schwächer (vorher 0.72, 7, 1)
 		{ name = "GoldSparkle", on = "body", texture = TEX.sparkles, color = seq(rgb(255, 250, 210), C.Gold.main),
-			size = { 0.2, 0.55, 0 }, transparency = { 0, 0, 0.3 }, rate = 26, life = { 0.7, 1.3 }, speed = { 0.8, 2 },
-			spread = 180, lightEmission = 1, lightInfluence = 0, rotSpeed = { -180, 180 }, accel = 0.8 },
+			size = { 0.2, 0.55, 0 }, transparency = { 0, 0, 0.3 }, rate = 14, life = { 0.7, 1.3 }, speed = { 0.8, 2 },
+			spread = 180, lightEmission = 0.5, lightInfluence = 0, rotSpeed = { -180, 180 }, accel = 0.8 },
 		{ name = "GoldRise", on = "floor", texture = TEX.sparkles, color = seq(C.Gold.main, rgb(255, 245, 190)),
 			size = { 0.35, 0.25, 0 }, transparency = { 0.1, 0, 1 }, rate = 14, life = { 1.2, 1.8 }, speed = { 2.5, 4.5 },
 			lightEmission = 1, lightInfluence = 0, squash = -0.8 },
@@ -215,8 +215,8 @@ local RECIPES: { [string]: { Recipe } } = {
 			spread = 180, lightEmission = 0, lightInfluence = 0, rotation = { 0, 360 }, rotSpeed = { -40, 40 }, accel = 0.7 },
 		-- violettes Glühen dahinter
 		{ name = "ShadowGlow", on = "body", texture = TEX.glow, color = seq(C.Shadow.glow, rgb(90, 20, 200)),
-			size = { 2.4, 3.8, 4.6 }, transparency = { 1, 0.7, 1 }, rate = 8, life = { 1.2, 1.8 }, speed = { 0.2, 0.6 },
-			lightEmission = 1, lightInfluence = 0, zOffset = -2 },
+			size = { 1.8, 2.8, 3.4 }, transparency = { 1, 0.88, 1 }, rate = 5, life = { 1.2, 1.8 }, speed = { 0.2, 0.6 },
+			lightEmission = 0.5, lightInfluence = 0, zOffset = -2 },
 		-- violette Glut-Funken, die aufsteigen
 		{ name = "ShadowEmbers", on = "body", texture = TEX.sparks, color = seq(rgb(200, 120, 255), rgb(120, 30, 220)),
 			size = { 0.35, 0.25, 0 }, transparency = { 0, 0, 0.4 }, rate = 24, life = { 1, 1.8 }, speed = { 1.5, 3 },
@@ -227,11 +227,11 @@ local RECIPES: { [string]: { Recipe } } = {
 			spread = 70, lightEmission = 0, lightInfluence = 0, rotation = { 0, 360 }, rotSpeed = { -30, 30 } },
 		-- kleine lila Flammen am ganzen Körper und am Boden
 		{ name = "ShadowFlames", on = "body", texture = TEX.flame, flipbook = true, color = seq(rgb(190, 110, 255), rgb(110, 30, 230)),
-			size = { 1.4, 1.9, 1 }, transparency = { 0.3, 0, 1 }, rate = 16, life = { 0.6, 1 }, speed = { 0.8, 1.6 },
-			lightEmission = 0.6, lightInfluence = 0 },
+			size = { 1.1, 1.5, 0.8 }, transparency = { 0.5, 0.3, 1 }, rate = 9, life = { 0.6, 1 }, speed = { 0.8, 1.6 },
+			lightEmission = 0.15, lightInfluence = 0 },
 		{ name = "ShadowFloorFlames", on = "floor", texture = TEX.flame, flipbook = true, color = seq(rgb(170, 80, 255), rgb(80, 10, 200)),
-			size = { 1.8, 2.4, 1.2 }, transparency = { 0.25, 0, 1 }, rate = 12, life = { 0.7, 1.1 }, speed = { 0.6, 1.2 },
-			lightEmission = 0.6, lightInfluence = 0 },
+			size = { 1.3, 1.8, 0.9 }, transparency = { 0.5, 0.3, 1 }, rate = 7, life = { 0.7, 1.1 }, speed = { 0.6, 1.2 },
+			lightEmission = 0.15, lightInfluence = 0 },
 	},
 	Neon = {
 		{ name = "NeonAura", on = "body", texture = TEX.glow, color = seq(C.Neon.main, C.Neon.alt, C.Neon.main),
@@ -286,20 +286,21 @@ VariantLook.RECIPES = RECIPES
 
 --- Highlight je Variante (Umriss + leichte Füllung). Rainbow/Neon/Galaxy animiert der Controller.
 local HIGHLIGHTS: { [string]: { fill: Color3, fillT: number, outline: Color3, outlineT: number } } = {
-	Gold = { fill = rgb(255, 210, 60), fillT = 0.82, outline = rgb(255, 225, 110), outlineT = 0.15 },
+	-- 16.12.2026: dunkler Bernstein-Umriss statt hellgelb, damit Gold sich vom gelben Boden abhebt; kaum Füllung
+	Gold = { fill = rgb(255, 210, 60), fillT = 0.94, outline = rgb(120, 70, 10), outlineT = 0.2 },
 	Diamond = { fill = rgb(230, 250, 255), fillT = 0.78, outline = rgb(255, 255, 255), outlineT = 0.05 },
 	Rainbow = { fill = rgb(255, 255, 255), fillT = 0.88, outline = rgb(255, 80, 160), outlineT = 0 },
-	Shadow = { fill = rgb(0, 0, 0), fillT = 0.55, outline = rgb(170, 80, 255), outlineT = 0 },
+	Shadow = { fill = rgb(0, 0, 0), fillT = 0.55, outline = rgb(130, 60, 200), outlineT = 0.35 },
 	Neon = { fill = rgb(0, 255, 170), fillT = 0.7, outline = rgb(0, 255, 170), outlineT = 0 },
 	Galaxy = { fill = rgb(40, 20, 130), fillT = 0.62, outline = rgb(200, 150, 255), outlineT = 0 },
 }
 VariantLook.HIGHLIGHTS = HIGHLIGHTS
 
 local LIGHTS: { [string]: { color: Color3, brightness: number, range: number } } = {
-	Gold = { color = rgb(255, 200, 80), brightness = 1.6, range = 11 },
+	Gold = { color = rgb(255, 200, 80), brightness = 0.6, range = 8 }, -- 16.12.2026: vorher 1.6 / 11
 	Diamond = { color = rgb(200, 240, 255), brightness = 1.6, range = 11 },
 	Rainbow = { color = rgb(255, 160, 220), brightness = 2, range = 12 },
-	Shadow = { color = rgb(150, 60, 255), brightness = 2.2, range = 12 },
+	Shadow = { color = rgb(150, 60, 255), brightness = 0.6, range = 8 },
 	Neon = { color = rgb(0, 255, 170), brightness = 3, range = 14 },
 	Galaxy = { color = rgb(140, 90, 255), brightness = 3, range = 15 },
 }
@@ -315,7 +316,12 @@ local SPECKS: { [string]: { count: number, size: number, colors: { Color3 } } } 
 ---------------------------------------------------------------------------
 -- Bauen
 ---------------------------------------------------------------------------
+-- 17.12.2026 (Performance): Funkel-Tweens je Modell. Feste Schlüssel (schwache Instanz-Schlüssel verlieren in Roblox
+-- Einträge); aufgeräumt bei clear() und Destroying des Modells.
+local speckTweens: { [Model]: { Tween } } = {}
+
 local function clear(model: Model)
+	speckTweens[model] = nil -- 17.12.2026
 	local folder = model:FindFirstChild(VariantLook.FOLDER)
 	if folder then
 		folder:Destroy()
@@ -478,7 +484,18 @@ local function addSpecks(model: Model, folder: Instance, variantId: string, k: n
 			-- funkeln: Grösse pulsiert (läuft in der Engine, kein Skript pro Frame)
 			local info = TweenInfo.new(rng:NextNumber(0.35, 0.9), Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true, rng:NextNumber(0, 1.2))
 			local small = d * 0.15
-			TweenService:Create(speck, info, { Size = Vector3.new(small, small, small) }):Play()
+			local tween = TweenService:Create(speck, info, { Size = Vector3.new(small, small, small) })
+			tween:Play()
+			-- 17.12.2026 (Performance): merken, damit VariantLook.setSpecks sie weit weg von der Kamera pausieren kann
+			local list = speckTweens[model]
+			if list == nil then
+				list = {}
+				speckTweens[model] = list
+				model.Destroying:Once(function()
+					speckTweens[model] = nil
+				end)
+			end
+			table.insert(list :: { Tween }, tween)
 		end
 	end
 end
@@ -542,6 +559,30 @@ function VariantLook.decorate(model: Model, variantId: string)
 	end)
 end
 
+--- 17.12.2026 (Wunsch des Nutzers: Performance ohne Qualitätsverlust): Funkel-Tweens eines Modells pausieren
+--- (on = false) oder weiterlaufen lassen. Der Controller pausiert nur sehr weit weg von der Kamera (unsichtbar).
+--- Gibt false zurück, solange noch Tweens in ihrer Verzögerung stecken (Pause wirkt dort nicht): dann später erneut rufen.
+function VariantLook.setSpecks(model: Model, on: boolean): boolean
+	local list = speckTweens[model]
+	if list == nil then
+		return true
+	end
+	local done = true
+	for _, tween in list do
+		local state = tween.PlaybackState
+		if on then
+			if state == Enum.PlaybackState.Paused then
+				tween:Play()
+			end
+		elseif state == Enum.PlaybackState.Playing then
+			tween:Pause()
+		elseif state == Enum.PlaybackState.Delayed then
+			done = false
+		end
+	end
+	return done
+end
+
 --- Schaltet Aura (Partikel + Licht) eines Modells an/aus (Controller: Abstand, Leistung).
 function VariantLook.setAura(model: Model, on: boolean)
 	local folder = model:FindFirstChild(VariantLook.FOLDER)
@@ -569,7 +610,7 @@ function VariantLook.step(model: Model, variantId: string, t: number)
 		hl.OutlineColor = C.Neon.main:Lerp(C.Neon.alt, 0.5 + 0.5 * math.sin(t * 1.3))
 		hl.FillTransparency = 0.55 + 0.3 * w
 	elseif variantId == "Shadow" then
-		hl.OutlineTransparency = 0.1 + 0.25 * (0.5 + 0.5 * math.sin(t * 3))
+		hl.OutlineTransparency = 0.35 + 0.25 * (0.5 + 0.5 * math.sin(t * 3))
 	elseif variantId == "Galaxy" then
 		hl.OutlineColor = rgb(200, 150, 255):Lerp(rgb(110, 180, 255), 0.5 + 0.5 * math.sin(t * 1.7))
 	elseif variantId == "Gold" or variantId == "Diamond" then

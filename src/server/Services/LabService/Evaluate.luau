@@ -21,6 +21,7 @@ local ServerRoot = ServerScriptService:WaitForChild("Server")
 local Config = require(Shared:WaitForChild("Config") :: ModuleScript)
 local LabConfig = require(Shared:WaitForChild("Config"):WaitForChild("Lab") :: ModuleScript)
 -- Welle D 08.12.2026: Rebirth-Trait "Fusion günstiger" (nicht in Config/init.luau, direkt laden)
+local Dragons: any = require(Shared:WaitForChild("Config"):WaitForChild("Dragons") :: ModuleScript)
 local Traits = require(Shared:WaitForChild("Config"):WaitForChild("Traits") :: ModuleScript) :: any
 local StatsData = require(Shared:WaitForChild("Data") :: ModuleScript)
 local ProfileTypes = require(Shared:WaitForChild("Types"):WaitForChild("Profile") :: ModuleScript)
@@ -210,6 +211,26 @@ local function resultLevel(a: DinoInstance, b: DinoInstance): number
 		level = LabConfig.result.level
 	end
 	return math.clamp(math.floor(level), 1, Config.Leveling.maxLevel)
+end
+
+--- 15.12.2026 (Wunsch des Nutzers): Die Variante wird vererbt. Der Hybrid bekommt zu je 50 % die Variante von
+--- Elternteil A oder B (zwei Regenbogen = 100 % Regenbogen, Regenbogen + normal = 50/50, Regenbogen + Gold = 50/50).
+local function parentVariant(dino: DinoInstance): string
+	return if Config.Variants.isValidId(dino.variant) then dino.variant else "None"
+end
+
+local function variantLabel(variantId: string): string
+	return if variantId == "None" then "normal" else variantName(variantId)
+end
+
+local function variantChances(a: string, b: string): ({ Payload }, string)
+	if a == b then
+		return { { id = a, name = variantLabel(a), percent = 100 } }, `100 % {variantLabel(a)}`
+	end
+	return {
+		{ id = a, name = variantLabel(a), percent = 50 },
+		{ id = b, name = variantLabel(b), percent = 50 },
+	}, `50 % {variantLabel(a)}, 50 % {variantLabel(b)}`
 end
 
 local function resultVariant(): string
@@ -441,7 +462,9 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 	local rarityB = StatsData.getRarity(dinoB.dinoId)
 	local costRarity = if hybridStat ~= nil then hybridStat.rarity else Config.Economy.rarerRarity(rarityA, rarityB)
 	-- Welle D 08.12.2026: Rebirth-Trait "Fusion günstiger" (aus dem Profil, gedeckelt; Vorschau-Schlüssel enthält ihn)
-	local cost = Traits.discounted(LabConfig.getCost(costRarity, costRarity), Traits.forProfile(profile).fusionDiscount)
+	-- 21.12.2026: in der Drachenwelt Crystals (× Dragons.fossilFactor)
+	local worldFactor = Dragons.scaled(player, 1, "Fossils")
+	local cost = Traits.discounted(LabConfig.getCost(costRarity, costRarity) * worldFactor, Traits.forProfile(profile).fusionDiscount)
 	local balance = profile.currency
 	local missing = math.max(0, cost - balance)
 	if missing > 0 then
@@ -461,9 +484,13 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 	local spec: Payload? = nil
 	local previewKey: string? = nil
 	local level = 1
+	local variantA, variantB = "None", "None"
 	if hybridDef ~= nil and hybridStat ~= nil then
 		level = resultLevel(dinoA, dinoB)
-		local variantId = resultVariant()
+		variantA, variantB = parentVariant(dinoA), parentVariant(dinoB)
+		-- Vorschau: bei gleicher Variante sicher diese, sonst die Standard-Variante (gewürfelt wird beim Fusionieren)
+		local variantId = if variantA == variantB then variantA else resultVariant()
+		local chances, chanceText = variantChances(variantA, variantB)
 		local previewDino: DinoInstance = {
 			uid = "preview",
 			dinoId = hybridDef.id,
@@ -493,6 +520,9 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 			discovered = Evaluate.isDiscovered(profile, hybridDef.id),
 			--- Stärke-Vergleich Eltern gegen Hybrid (nil, wenn ein Kampfwert fehlt).
 			comparison = buildComparison(hybridDef.id, level, variantId, parentDinos),
+			--- 15.12.2026: Chancen der Variante (Liste { id, name, percent }) und Satz dazu
+			variantChances = chances,
+			variantText = LabConfig.format(T.variantChance, { chances = chanceText }),
 		}
 		spec = {
 			dinoId = hybridDef.id,
@@ -506,17 +536,30 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 
 		local levelFrom = LabConfig.warnings.levelFrom
 		local rarityFromOrder = rarityOrder(LabConfig.warnings.rarityFrom)
+		-- 15.12.2026: Variante wird vererbt -> ein klarer Satz mit den Chancen, ganz vorne (auch in der Bestätigung)
+		if variantA ~= "None" or variantB ~= "None" then
+			table.insert(warnings, 1, {
+				code = "variantChance",
+				severity = "high",
+				text = LabConfig.format(T.variantChance, { chances = select(2, variantChances(variantA, variantB)) }),
+			})
+		end
 		for _, dino in parentDinos do
 			local parentName = nameOf(dino.dinoId)
-			if dino.variant ~= "None" then
+			-- 19.12.2026: Dinos aus Team und Park sind erlaubt; die Fusion nimmt sie dort heraus (ProfileOps.deleteDino)
+			local places: { string } = {}
+			if isInList(profile.team, dino.uid) or isInList(profile.companions, dino.uid) then
+				table.insert(places, T.placeTeam)
+			end
+			if isInPark(profile, dino.uid) then
+				table.insert(places, T.placePark)
+			end
+			if #places > 0 then
 				table.insert(warnings, {
-					code = "variantLost",
+					code = "leavesPlaces",
 					severity = "high",
 					uid = dino.uid,
-					text = LabConfig.format(
-						T.variantLost,
-						{ name = parentName, variant = variantName(dino.variant) }
-					),
+					text = LabConfig.format(T.leavesPlaces, { name = parentName, places = table.concat(places, " and ") }),
 				})
 			end
 			if dino.fossilized then
@@ -593,7 +636,13 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 		previewKey = previewKey,
 		spec = if canFuse then spec else nil,
 		cost = cost,
+		--- 15.12.2026: die beiden möglichen Varianten (LabService würfelt beim Fusionieren)
+		variantOptions = if canFuse then { variantA, variantB } else nil,
 	}
 end
+
+--- 15.12.2026: für LabService (Ergebnis nach dem Würfeln der Variante)
+Evaluate.variantName = variantName
+Evaluate.statsOf = statsOf
 
 return Evaluate

@@ -41,6 +41,15 @@ Settings.maxScale = 1.3
 Settings.pendingTimeoutSeconds = 2.5
 --- Auto-Open-Knopf nach einem Klick so lange gesperrt (Sekunden), bis der Server-Zustand kommt.
 Settings.autoPendingSeconds = 1.5
+--- 16.12.2026 (Wunsch des Nutzers, Doppel-Öffnen): "Nochmal öffnen" nimmt erst so lange nach dem Ende der Show und
+--- nach dem letzten Weiter-/Überspringen-Druck (Klick, Leertaste, Enter, A) einen Klick an (Sekunden). Wer schnell
+--- weiterklickt, kauft so nie aus Versehen das nächste Ei.
+Settings.againArmSeconds = 0.7 -- 19.12.2026: vorher 0.9 (Knopf reagierte zu spät)
+--- 16.12.2026: Ei-Prompt (E = 1 Ei, T = 3 Eier) ist während der Enthüllung aus und so lange danach gesperrt (Sekunden).
+Settings.promptGraceSeconds = 0.6
+--- 16.12.2026: Auto Open stoppt sofort, wenn der Spieler vom Ei weggeht: Prüfabstand (Sekunden). Grenze in Studs:
+--- Config.Draw.autoOpen.maxEggDistance (der Server prüft dieselbe Grenze).
+Settings.autoAwayCheckSeconds = 0.25
 --- Klick kurz vor Ende des Cooldowns (bzw. Server meldet "cooldown" mit so wenig Restzeit): der Zug
 --- wird gemerkt und genau einmal gesendet, sobald der Cooldown vorbei ist (Sekunden). 0 = aus.
 Settings.cooldownRetryMaxSeconds = 0.5
@@ -157,13 +166,16 @@ Settings.banners = {
 	--- höchstens so viele warten, ältere fallen weg (der Server bündelt ohnehin)
 	maxQueued = 10,
 	--- Anzeigedauer, falls der Server keine schickt (Sekunden)
-	defaultSeconds = 6,
+	defaultSeconds = 4,
 	--- Eigene Ansage erst nach der eigenen Show zeigen, höchstens so lange zurückhalten (Sekunden)
 	ownHoldMaxSeconds = 30,
-	width = 560,
-	height = 64,
-	battleWidth = 300,
-	battleHeight = 44,
+	--- 19.12.2026 (Wunsch des Nutzers: "viel zu gross auf Handy und PC"): vorher 560 × 92, im Kampf 300
+	width = 330,
+	height = 56,
+	--- Handy: zusätzlich dieser Faktor
+	phoneScale = 0.8,
+	battleWidth = 230,
+	battleHeight = 56,
 }
 
 --- Secret: Regenbogenstrahl in der Welt und Musik-Stopp (für alle Spieler auf dem Server).
@@ -182,8 +194,8 @@ Settings.secret = {
 
 --- Kleine Hinweise (Toasts).
 Settings.toast = {
-	seconds = 3.5,
-	actionSeconds = 7,
+	seconds = 2.5, -- 19.12.2026 (Wunsch des Nutzers: kürzer): vorher 3.5
+	actionSeconds = 5, -- vorher 7
 	maxVisible = 3,
 	--- Gleicher Text innerhalb dieser Zeit wird nicht doppelt gezeigt.
 	dedupeSeconds = 1.5,
@@ -206,8 +218,8 @@ Settings.portalColors = {
 --- Allgemeine Farben der Oberfläche.
 Settings.colors = {
 	background = Color3.fromRGB(18, 20, 28),
-	panel = Color3.fromRGB(30, 33, 45),
-	panelLight = Color3.fromRGB(44, 48, 64),
+	panel = Color3.fromRGB(216, 245, 232), -- 19.12.2026 Mint (davor 30, 33, 45)
+	panelLight = Color3.fromRGB(114, 184, 151), -- davor 44, 48, 64
 	stroke = Color3.fromRGB(70, 76, 98),
 	text = Color3.fromRGB(240, 242, 248),
 	muted = Color3.fromRGB(160, 166, 185),

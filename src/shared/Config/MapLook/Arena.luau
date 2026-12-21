@@ -193,7 +193,7 @@ ArenaLook.decor = {
 		--- Lava-Becken: dx, dz, Durchmesser (Rand = Kruste).
 		pools = { { -158, 108, 16 }, { 158, -70, 12 }, { 72, 128, 10 } },
 		poolRim = 3,
-		light = { range = 26, brightness = 1.4 },
+		light = { range = 26, brightness = 1.05 }, -- 14.12.2026 gedämpft (vorher 1.4)
 		--- Basalt-Säulen am Mauerfuss: Kanten, Gruppen, Säulen je Gruppe, Durchmesser, Höhe.
 		columns = {
 			edges = { "NorthEast", "SouthEast", "South", "SouthWest", "NorthWest" },
@@ -356,11 +356,11 @@ ArenaLook.board = {
 	screenInset = 2,
 	pixelsPerStud = 12,
 	--- Platzhalter-Texte (keine Daten-Anbindung). Attribut ScreenMode: "Idle", "Live" oder "Replay".
-	title = "KAMPFARENA",
+	title = "BATTLE ARENA",
 	left = "Dino A",
 	right = "Dino B",
 	vs = "VS",
-	modeText = { Idle = "Nächster Kampf gleich", Live = "LIVE", Replay = "WIEDERHOLUNG" },
+	modeText = { Idle = "Next battle soon", Live = "LIVE", Replay = "WIEDERHOLUNG" },
 	background = hex("#14141F"),
 	housing = hex("#1F2347"),
 }

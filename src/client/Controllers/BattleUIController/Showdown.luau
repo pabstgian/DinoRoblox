@@ -213,17 +213,28 @@ function Showdown:update(v,now)
 	local point,visible = cam:WorldToViewportPoint(hat)
 	if not visible then return end
 	local size = cam.ViewportSize
-	local fontSize = math.clamp(math.round(size.Y*(if cutting then .046 else .032)),15,if cutting then 31 else 22)
-	local maxWidth = math.min(280,math.floor(size.X*.42))
+	-- 19.12.2026 (Wunsch des Nutzers): Auf dem Handy war die Blase viel zu gross. Kleine Bildschirme: kleinere Schrift,
+	-- schmalere Blase, weniger Rand. Tablet und PC bleiben gleich.
+	local phone = math.min(size.X,size.Y) < 500
+	local fontSize = if phone then (if cutting then 13 else 11)
+		else math.clamp(math.round(size.Y*(if cutting then .046 else .032)),15,if cutting then 31 else 22)
+	local maxWidth = if phone then math.min(150,math.floor(size.X*.3)) else math.min(280,math.floor(size.X*.42))
 	if self.label.Text ~= line or self.label.TextSize ~= fontSize or self.maxWidth ~= maxWidth then
 		self.maxWidth = maxWidth
 		local bounds = TextService:GetTextSize(line,fontSize,self.label.Font,Vector2.new(maxWidth,200))
 		self.label.Text,self.label.TextSize = line,fontSize
-		self.bubble.Size = UDim2.fromOffset(bounds.X+34,bounds.Y+20)
+		self.bubble.Size = UDim2.fromOffset(bounds.X+(if phone then 18 else 34),bounds.Y+(if phone then 10 else 20))
+		self.label.Size = if phone then UDim2.new(1,-10,1,-4) else UDim2.new(1,-20,1,-8)
+		self.label.Position = if phone then UDim2.fromOffset(5,2) else UDim2.fromOffset(10,4)
+		self.bubble.UICorner.CornerRadius = UDim.new(0,if phone then 9 else 15)
+		self.bubble.UIStroke.Thickness = if phone then 1.5 else 2.5
+		for _, part in self.bubble:GetChildren() do
+			if part.Name == "Tail" then part.Size = if phone then UDim2.fromOffset(9,9) else UDim2.fromOffset(16,16) end
+		end
 	end
 	local half = self.bubble.Size.X.Offset*.5+5
 	local x = math.clamp(point.X,half,math.max(half,size.X-half))
-	self.bubble.Position = UDim2.fromOffset(x,math.max(self.bubble.Size.Y.Offset+5,point.Y-15))
+	self.bubble.Position = UDim2.fromOffset(x,math.max(self.bubble.Size.Y.Offset+5,point.Y-(if phone then 9 else 15)))
 	self.bubble.Visible = true
 end
 

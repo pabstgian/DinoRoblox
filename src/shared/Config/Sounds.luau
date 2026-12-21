@@ -138,8 +138,8 @@ Sounds.autoClick = {
 
 Sounds.list = {
 	-- Musik -------------------------------------------------------------
-	lobbyMusic = { id = "", group = "music", volume = 0.3, looped = true }, -- Lobby, Menüs, Portale. 11.12.2026: APM "Natural Planet" raus (Nutzer); neue leise Musik aus den eigenen Varianten
-	battleMusic = { id = "rbxassetid://1839465913", group = "music", volume = 0.5, looped = true }, -- solange InBattle = true (APM "Battle Action")
+	lobbyMusic = { id = "rbxassetid://120778222364515", group = "music", volume = 0.1, looped = true }, -- Lobby, Menüs, Portale. 20.12.2026: "Ruhiger Urwald" (eigenes Lied, Schleife 36 s), vom Nutzer ausgewählt
+	battleMusic = { id = "rbxassetid://96444865274930", group = "music", volume = 0.5, looped = true }, -- solange InBattle = true (APM "Battle Action") -- 21.12.2026: eigener Upload (ElevenLabs), vorher 1839465913
 
 	-- Menü --------------------------------------------------------------
 	click = { id = "rbxassetid://110948579458469", volume = 0.4, cooldown = 0.05 }, -- jeder Knopf (UI/Kit selbst, alle anderen über Sounds.autoClick) (ui_click_2)
@@ -149,17 +149,19 @@ Sounds.list = {
 	fossilize = { id = "rbxassetid://9118693444", volume = 0.7 }, -- Dino fossilisiert (PSE Rocks Tumble 1)
 	sell = { id = "rbxassetid://134810204798705", volume = 0.6, cooldown = 0.2 }, -- Dino verkauft (Inventory.Notice "sold") (Cash Register)
 	-- Spielzeit-Belohnungen (PlaytimeController, fast-paced 07.12.2026)
-	playtimeReady = { id = "rbxassetid://3270235822", group = "sfx", volume = 0.6, cooldown = 1 }, -- Belohnung ist bereit (Tischglocke "Elevator Bell")
+	playtimeReady = { id = "rbxassetid://79262913351811", group = "sfx", volume = 0.6, cooldown = 1 }, -- Belohnung ist bereit (Tischglocke "Elevator Bell") -- 21.12.2026: eigener Upload (ElevenLabs), vorher 3270235822
 	playtimeClaim = { id = "rbxassetid://9113849492", group = "sfx", volume = 0.7, cooldown = 0.3 }, -- Belohnung abgeholt (PSE Coins Or Keys Jingle 6, wie reward)
 	-- Rebirth und Welten (07.12.2026, MenuController/Windows/Rebirth.luau, MenuController/RebirthFx.luau, Zieh-UI)
-	rebirthOpen = { id = "rbxassetid://1846631123", volume = 0.6, cooldown = 0.5 }, -- Rebirth-Fenster öffnet sich (APM "Effect Cue 6")
+	-- 15.12.2026 (Wunsch des Nutzers: beim Öffnen kam eine riesige Musik): aus. Vorher rbxassetid://1846631123 (APM "Effect Cue 6")
+	rebirthOpen = { id = "", volume = 0.6, cooldown = 0.5 }, -- Rebirth-Fenster öffnet sich
 	rebirthCharge = { id = "", volume = 0.7, cooldown = 0.2 }, -- Bestätigung: Knopf wird gehalten (Aufladen, stoppt beim Loslassen); noch nirgends abgespielt
 	rebirthDone = { id = "rbxassetid://9042409054", volume = 0.9 }, -- Rebirth ausgeführt (Vollbild-Effekt, Rebirth.Done) (APM "Day Of The Election" Fanfare Sting 2)
-	worldUnlock = { id = "rbxassetid://9048749902", volume = 0.8, cooldown = 1 }, -- neue Welt offen (Rebirth.WorldUnlocked) (APM "Daily Affirmation" Mnemonic 1)
-	portalLocked = { id = "rbxassetid://9118900629", volume = 0.5, cooldown = 0.5, maxSeconds = 1.2, fadeSeconds = 0.3 }, -- gesperrtes Portal benutzt (Portal-Fenster, Draw.Notice portalLocked) (PSE Security Gate 2, Gitter rattelt)
+	worldUnlock = { id = "rbxassetid://123596991076436", volume = 0.8, cooldown = 1 }, -- neue Welt offen (Rebirth.WorldUnlocked) (APM "Daily Affirmation" Mnemonic 1) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 9048749902
+	portalLocked = { id = "rbxassetid://97634084041935", volume = 0.5, cooldown = 0.5, maxSeconds = 1.2, fadeSeconds = 0.3 }, -- gesperrtes Portal benutzt (Portal-Fenster, Draw.Notice portalLocked) (PSE Security Gate 2, Gitter rattelt) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 9118900629
 	-- Shop und Server-Käufe (Shop-Ausbau 08.12.2026, Config/Monetization.sounds)
-	shopOpen = { id = "rbxassetid://135981601111209", volume = 0.5, cooldown = 0.5 }, -- Shop-Fenster öffnet sich (Music_Box_C5)
-	serverLuckAnnounce = { id = "rbxassetid://1844278029", volume = 0.8, cooldown = 2 }, -- Banner "X hat Server-Glück gekauft!" (alle im Server) (APM "Cartoon Time 3" Link 2)
+	shopOpen = { id = "rbxassetid://98282044698482", volume = 0.5, cooldown = 0.5 }, -- Shop-Fenster öffnet sich (Music_Box_C5) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 135981601111209
+	-- 16.12.2026: statt APM "Cartoon Time 3" (rbxassetid://1844278029) der kurze Pop
+	serverLuckAnnounce = { id = "rbxassetid://72264591133889", volume = 0.7, cooldown = 2 }, -- Banner "X hat Server-Glück gekauft!" (alle im Server) (APM "Cartoon Time 3" Link 2)
 	meteorFall = { id = "rbxassetid://116150406781332", volume = 0.9 }, -- Meteor im Anflug (Pfeifen, alle im Server) (Falling whistle sound effect)
 	meteorImpact = { id = "rbxassetid://9114362615", volume = 1 }, -- Meteor-Einschlag (Explosion, Kamera wackelt) (PSE Explosions 1)
 	dinoPetrify = { id = "rbxassetid://9118692384", volume = 0.6, cooldown = 1 }, -- Dinos werden zu Stein / fallen um (PSE Rocks Movement 5)
@@ -170,12 +172,12 @@ Sounds.list = {
 	-- Kampf (IDs 11.12.2026, Quelle in Klammern; PSE = Pro Sound Effects) --------------------------------
 	hit = { id = "rbxassetid://9113572282", volume = 0.45, cooldown = 0.07, pitchVariation = 0.08 }, -- normaler Treffer (PSE Boxing Hits 10)
 	hitSpecial = { id = "rbxassetid://9114360785", volume = 0.7, cooldown = 0.1, pitchVariation = 0.05 }, -- Spezial-/Super-Einschlag (PSE Explosion Impacts 1)
-	ko = { id = "rbxassetid://9114360994", volume = 0.8, cooldown = 0.2 }, -- Dino K.O. (PSE Explosion Impacts 2, dumpf)
+	ko = { id = "rbxassetid://106497612204397", volume = 0.8, cooldown = 0.2 }, -- Dino K.O. (PSE Explosion Impacts 2, dumpf) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 9114360994
 	block = { id = "rbxassetid://9125819216", volume = 0.7 }, -- Block gelungen (PSE Robot Impact Metal Clangs)
-	blockFail = { id = "rbxassetid://9117197322", volume = 0.45 }, -- Block zu früh / zu spät (PSE Pan Drop, scheppert)
+	blockFail = { id = "rbxassetid://126978446770170", volume = 0.45 }, -- Block zu früh / zu spät (PSE Pan Drop, scheppert) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 9117197322
 	blockWarning = { id = "rbxassetid://90279464325430", volume = 0.6, cooldown = 0.3 }, -- Vorwarnung: gleich kommt eine Spezial (alarm_beep_warning_01)
 	comboPerfect = { id = "rbxassetid://18913132985", volume = 0.6, pitchVariation = 0.03 }, -- Kombo-Kreis "Perfekt" (Coin Ting SFX)
-	comboGood = { id = "rbxassetid://97138601950493", volume = 0.5, pitchVariation = 0.03 }, -- Kombo-Kreis "Gut" (Hitsound 7)
+	comboGood = { id = "rbxassetid://90935539711491", volume = 0.5, pitchVariation = 0.03 }, -- Kombo-Kreis "Gut" (Hitsound 7) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 97138601950493
 	comboMiss = { id = "rbxassetid://9126283272", volume = 0.4 }, -- Kombo-Kreis "Verpasst" (PSE Wood Swish Ruler Whoosh 13)
 	superReady = { id = "rbxassetid://137923550884440", volume = 0.6, cooldown = 1 }, -- eigene Super-Leiste voll (Complete_Epic)
 	super = { id = "rbxassetid://9125959352", volume = 0.8, cooldown = 0.5 }, -- Super wird ausgelöst (PSE Slowed Whip Swishes Whomping Whoosh)
@@ -216,7 +218,9 @@ Sounds.list = {
 	secretRise = { id = "rbxassetid://140436627117394" }, -- Secret: Regenbogen steigt auf (nach der Stille) (holy2)
 	variant = { id = "rbxassetid://3199238931" }, -- Variante (Gold, Diamond, Shadow, Neon) (Pick_up_gem)
 	variantRare = { id = "rbxassetid://98423348931022" }, -- seltene Variante (ab Episch) (StackyAssets Crystal Grow)
-	announce = { id = "rbxassetid://1839881844" }, -- Server-Ansage (Banner) (APM "Spinning Around" b)
+	-- 16.12.2026 (Wunsch des Nutzers: "hässliche Musik" bei legendär/mythisch und beim Meteor-Ei): statt APM-Musik
+	-- "Spinning Around" (rbxassetid://1839881844) nur noch der kurze Pop wie bannerPop
+	announce = { id = "rbxassetid://72264591133889", volume = 0.6 }, -- Server-Ansage (Banner) ("ui-pop-sound", BIushney)
 	announceSecret = { id = "rbxassetid://9042410252" }, -- Server-Ansage Secret (APM "Global Bulletin" Sting 6)
 } :: { [string]: Entry }
 

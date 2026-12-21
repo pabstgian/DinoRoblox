@@ -40,31 +40,37 @@ Group.board = {
 	pos = { -66, -38 },
 	face = 112,
 	floorY = 0,
+	--- 19.12.2026: eigene Lage je Zeitalter (in der Eiszeit steht am üblichen Platz das Zelt).
+	ages = { Eiszeit = { pos = { -74, -13 }, face = 98 } },
 }
 
---- Belohnung (Format wie Config/IndexRewards.luau). Vorschlag des Nutzers: "Luck-Booster oder noch ein Ei".
---- 2× Glück 15 Min. ist der Zeit-Boost der Spielzeit-Belohnungen (Trank-Eintrag Boost_Luck2x); dazu ein Dino wie
---- aus einem Gratis-Ei.
+--- Belohnung (Format wie Config/IndexRewards.luau).
+--- 20.12.2026 (Wunsch des Nutzers): prozentual, damit sie auch spät im Spiel etwas bringt. GroupRewardService rechnet
+--- beim Abholen: Münzen = der grösste Wert aus amount, percent % des Münzstands und eggs × Preis des letzten Münz-Eis im
+--- höchsten offenen Zeitalter. Fossilien = der grössere Wert aus amount und percent % des Stands.
+--- Der Trank ist ein echter ×2-Trank (der Zeit-Boost "Luck2x" wirkt seit dem 10.12. nicht mehr auf die Eier).
+--- Ändert sich etwas, auch die Texte auf dem Board anpassen (ServerStorage.GroupBoard).
 Group.rewards = {
-	{ kind = "Boost", passKey = "Luck2x", seconds = 15 * 60, text = "2× Glück 15 Min.", icon = "luckBoost" },
-	{ kind = "Dino", rarity = "Epic", count = 1, text = "1 Episch-Dino (Gratis-Ei)", icon = "egg" },
+	{ kind = "Potion", potionId = "LuckPotion", seconds = 15 * 60, text = "2× Luck 15 min", icon = "luckPotion" },
+	{ kind = "Coins", amount = 5000, percent = 25, eggs = 3, text = "{amount} coins", icon = "coins" },
+	{ kind = "Currency", amount = 75, percent = 25, text = "{amount} fossils", icon = "currency" },
 }
 
 Group.texts = {
-	boardTitle = "Tritt der Gruppe bei!",
-	boardSubtitle = "Hol dir diese Belohnung:",
-	boardLike = "Gefällt dir das Spiel? Gib ihm ein 👍",
-	boardHint = "Geh zum Board und drück E",
-	promptAction = "Belohnung abholen",
-	promptObject = "Gruppen-Belohnung",
-	promptClaimed = "Schon abgeholt",
-	label = "Gruppen-Belohnung",
-	done = "Danke fürs Beitreten! Deine Gruppen-Belohnung ist da.",
-	notInGroup = "Tritt zuerst der Gruppe bei, dann bekommst du die Belohnung.",
-	stillNotInGroup = "Noch nicht als Mitglied erkannt. Versuch es gleich nochmal (oder tritt dem Server neu bei).",
-	alreadyClaimed = "Die Gruppen-Belohnung hast du schon abgeholt.",
-	notReady = "Die Gruppen-Belohnung kommt bald.",
-	failed = "Das hat nicht geklappt. Versuch es gleich noch einmal.",
+	boardTitle = "Join the group!",
+	boardSubtitle = "Get this reward:",
+	boardLike = "Do you like the game? Give it a 👍",
+	boardHint = "Go to the board and press E",
+	promptAction = "Claim reward",
+	promptObject = "Group Reward",
+	promptClaimed = "Already claimed",
+	label = "Group Reward",
+	done = "Thanks for joining! Your group reward is here.",
+	notInGroup = "Join the group first, then you get the reward.",
+	stillNotInGroup = "Not recognized as a member yet. Try again in a moment (or rejoin the server).",
+	alreadyClaimed = "You already claimed the group reward.",
+	notReady = "The group reward is coming soon.",
+	failed = "That didn't work. Try again in a moment.",
 }
 
 return Group

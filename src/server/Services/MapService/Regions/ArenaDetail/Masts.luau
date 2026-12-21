@@ -16,7 +16,9 @@
 	  MastHead: MastIndex                Reihenfolge beim Anflackern (1..4)
 	Roblox begrenzt SpotLight.Range auf 60. Die Köpfe stehen höher, darum kommt das Licht auf dem Sand von den
 	FloodFill-Ankern; der Kegel vom Kopf ist ein Beam. STUDIO-TEST: Helligkeit und Kegel bei Nacht prüfen.
-	Python-Nachbau: tools/mapview/detail_arena.py build_masts.
+	Ausbau 19.12.2026 (Upscale, 8 Teile je Mast): MastSpine (zwei Holme neben dem Rohr), MastTie (Querriegel), MastStrut
+	(Streben zur Plattform), MastFrame (Rahmen hinter dem Kopf in Banner-Farbe), MastVisor (Blende über den Lampen).
+	Python-Nachbau (Stand vor dem Ausbau): tools/mapview/detail_arena.py build_masts.
 ]]
 
 local Blocks = require(script.Parent.Parent.Parent.Blocks)
@@ -137,6 +139,20 @@ function Masts.build(K: Util.Kit, ctx: Blocks.Ctx)
 				Util.part(mc, "FloodLamp", headCf * CFrame.new(lx, ly, -hz / 2 - 0.4), V3(ls, ls, 0.8), lampOff, { material = "Glass" })
 			end
 		end
+		-- Ausbau: Gitter-Holme über der Mauerkrone, Streben, Rahmen und Blende am Kopf
+		local base = CFrame.new(px, 0, pz) * CFrame.Angles(0, yaw, 0)
+		local ya, yb = sp - 8, H - 11 - ph / 2
+		for _, side in { -1, 1 } do
+			Util.part(mc, "MastSpine", base * CFrame.new(side * 2.7, (ya + yb) / 2, 0), V3(1.2, yb - ya, 1.6), Util.tone(metal, -0.12), { material = "Metal" })
+			local p, q = V3(side * 2.7, yb - 9, 0), V3(side * (pw / 2 - 1), yb, 0)
+			local d = q - p
+			Util.part(mc, "MastStrut", base * CFrame.new((p + q) / 2) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X)), V3(d.Magnitude, 0.9, 0.9), metal, { material = "Metal" })
+		end
+		for _, share in { 0.42, 0.72 } do
+			Util.part(mc, "MastTie", base * CFrame.new(0, ya + (yb - ya) * share, 0), V3(7.4, 1.4, 2.8), K.trim)
+		end
+		Util.part(mc, "MastFrame", headCf * CFrame.new(0, 0, hz / 2 + 0.3), V3(hx + 2.2, hy + 2.2, 0.8), K.banner)
+		Util.part(mc, "MastVisor", headCf * CFrame.new(0, hy / 2 + 0.65, -1.4), V3(hx + 2.8, 0.8, hz + 3), Util.tone(metal, -0.4), { material = "Metal" })
 		spot(head, "FloodSpot", Enum.NormalId.Front, lampOn, light.range, light.angle, light.brightness)
 
 		-- Füll-Licht über dem Sand und Licht-Kegel vom Kopf zum Zielpunkt

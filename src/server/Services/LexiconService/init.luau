@@ -3,9 +3,9 @@
 	LexiconService – Dino-Lexikon (Sammelbuch), Server-Seite.
 
 	Was der Dienst tut:
-	- Er liefert dem Client die Sammlung: einen festen Katalog (174 Einträge: 124 Dinos × 7 Varianten
-	  + 50 Hybride × 1 Platz, nur Variante None = 918 Plätze; Hybride haben nie eine Variante) und je Spieler eine kompakte Fund-Karte (1 Byte pro Eintrag, ein Bit pro Variante) samt Fortschritt in %.
-	  Eier statt Packs (09.12.2026): Gezählt werden die Arten mit Ei und die 50 Hybride. Seit dem Nachtrag
+	- Er liefert dem Client die Sammlung: einen festen Katalog (274 Einträge: 124 Dinos × 7 Varianten
+	  + 150 Hybride × 1 Platz, nur Variante None = 1018 Plätze, Stand 19.12.2026; Hybride haben nie eine Variante) und je Spieler eine kompakte Fund-Karte (1 Byte pro Eintrag, ein Bit pro Variante) samt Fortschritt in %.
+	  Eier statt Packs (09.12.2026): Gezählt werden die Arten mit Ei und die Hybride (50, seit 14.12.2026 100, seit 19.12.2026 150). Seit dem Nachtrag
 	  09.12.2026 liegen alle 124 Arten in einem Ei (174 Einträge, 918 Plätze). Arten ohne Ei (Config/Eggs.luau
 	  retiredDinos, zurzeit keine) stünden am Ende des Katalogs (`retired = true`) und zählten nur, wenn der
 	  Spieler sie gefunden hat (Details: Catalog.luau, docs/systeme/Lexicon.md).
@@ -50,7 +50,7 @@ local Catalog = require(script.Catalog)
 
 local SETTINGS = {
 	--- Text der Meldung beim Neu-Eintrag.
-	message = "Neu im Lexikon!",
+	message = "New in the index!",
 	--- Änderungen des Profils werden so lange gesammelt (Sekunden), dann wird einmal verglichen.
 	--- Dreifach-Ziehen und Handel ergeben so ein einziges Ereignis.
 	checkDelaySeconds = 0.25,
@@ -317,7 +317,18 @@ function LexiconService.getSnapshot(player: Player): any?
 	if not state then
 		return nil
 	end
+	-- 20.12.2026: gefundene Drachen (Ei-Vorschau der Drachenwelt); sie zählen nicht zum Lexikon-Fortschritt
+	local dragons: { string } = {}
+	local Dragons = require(game:GetService("ReplicatedStorage").Shared.Config.Dragons) :: any
+	if Dragons.live then
+		for id in profile.lexicon.dinos do
+			if Dragons.dinoOf(id) ~= nil then
+				table.insert(dragons, id)
+			end
+		end
+	end
 	return {
+		dragons = dragons,
 		masks = Catalog.encode(state.masks),
 		progress = Catalog.computeProgress(state.masks),
 	}

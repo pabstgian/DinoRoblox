@@ -22,8 +22,7 @@
 	Andere Controller nur verzögert und mit pcall: LobbyController.setGuideHidden (Wegweiser aus),
 	DrawUIController.open/isOpen, MenuController.open/isOpen, BattleUIController.open/isOpen, SoundController.play.
 	Anzeige: TutorialController/View.luau (neuer UI-Stil, UIStyle/Kit, 13.12.2026); Meldungen UI/Kit.toast. Eigenes ScreenGui "DinoTutorial"
-	(DisplayOrder 15: über den Menüs, unter Zieh- und Kampf-UI). Ist ein Fenster offen, wird die Tafel zu einem
-	kleinen, nicht klickbaren Hinweis (Chip); im Kampf ist alles ausgeblendet ausser dem Kampf-Hinweis.
+	(DisplayOrder 15: über dem HUD, unter Menüs). Bei offenen Fenstern ruht die Tafel, im Kampf bleibt nur der Kampf-Hinweis.
 
 	ÖFFENTLICH (mit Punkt)
 	    TutorialController.isActive(): boolean   läuft das Tutorial gerade?
@@ -50,7 +49,7 @@ local localPlayer = Players.LocalPlayer
 local SYSTEM = "Tutorial"
 --- Shared.Battle.Events.EndReason.Aborted: abgebrochene Kämpfe zählen nicht.
 local REASON_ABORTED = "Aborted"
---- Controller mit Vollbild-Fenstern (isOpen): solange eines offen ist, nur der Chip.
+--- Controller mit Vollbild-Fenstern (isOpen): solange eines offen ist, ruht die Tafel.
 local WINDOW_CONTROLLERS = { "MenuController", "DrawUIController", "BattleUIController" }
 
 --- Texte eines Schritts.
@@ -322,13 +321,11 @@ type Button = { text: string, style: string, action: string }
 
 type View = {
 	key: string,
-	stepText: string,
 	title: string,
 	body: string,
 	progress: { value: number, text: string }?,
 	buttons: { Button },
 	canSkip: boolean,
-	chip: string?,
 	guideZone: string?,
 	guideLabel: string?,
 	done: boolean,
@@ -351,13 +348,11 @@ local function buildView(): View?
 	if doneVisible then
 		return {
 			key = "done",
-			stepText = "",
 			title = Config.text.doneTitle,
 			body = Config.text.doneBody,
 			progress = nil,
 			buttons = { { text = Config.text.doneButton, style = "success", action = "closeDone" } },
 			canSkip = false,
-			chip = nil,
 			guideZone = nil,
 			guideLabel = nil,
 			done = true,
@@ -377,14 +372,11 @@ local function buildView(): View?
 	local t = stepTexts(step)
 	local view: View = {
 		key = "",
-		-- 13.12.2026: nur "Schritt 1 von 4" (mit "TUTORIAL" davor lief der Text in den Knopf Überspringen)
-		stepText = string.format(Config.text.stepOf, index, stepCount()),
 		title = t.title or "",
 		body = t.body or "",
 		progress = nil,
 		buttons = {},
 		canSkip = Config.allowSkip ~= false,
-		chip = t.chip,
 		guideZone = stepTarget(step),
 		guideLabel = t.guideLabel,
 		done = false,
@@ -409,9 +401,6 @@ local function buildView(): View?
 		local have = math.min(eggsOpened, eggsNeeded)
 		if type(t.progress) == "string" then
 			view.progress = { value = have / eggsNeeded, text = string.format(t.progress, have, eggsNeeded) }
-		end
-		if type(t.chip) == "string" and string.find(t.chip, "%%d") then
-			view.chip = string.format(t.chip, have, eggsNeeded)
 		end
 		if t.action then
 			view.buttons = { { text = t.action, style = "primary", action = "openPortal" } }
@@ -442,17 +431,20 @@ local function buildView(): View?
 		if teamCount < teamSize then
 			view.body = t.teamMissing
 			view.guideZone = nil
-			view.chip = nil
 			view.buttons = { { text = t.actionTeam, style = "primary", action = "openTeam" } }
 		elseif searching then
 			view.body = t.searching
-			view.chip = t.searching
 		else
 			if battleLost and type(t.lost) == "string" then
 				view.body = t.lost
 			end
 			view.buttons = { { text = t.action, style = "primary", action = "openBattle" } }
 		end
+	elseif step.id == "Park" then
+		view.buttons = {
+			{ text = t.action, style = "primary", action = "openParkTerminal" },
+			{ text = t.actionVisit, style = "secondary", action = "visitPark" },
+		}
 	end
 
 	if confirmingSkip then
@@ -477,7 +469,7 @@ end
 -- Anzeige: neuer UI-Stil (TutorialController/View.luau, UIStyle/Kit; 13.12.2026, Wunsch des Nutzers)
 ---------------------------------------------------------------------------
 --[[
-	Die Tafel rechts, der Chip, der Kampf-Tipp, "Überspringen?" und das Abschluss-Fenster kommen aus View.luau
+	Die Tafel rechts, der Kampf-Tipp, "Überspringen?" und das Abschluss-Fenster kommen aus View.luau
 	(Farben Blau/Grün/Bernstein/Rot, Bilder nur aus Config/UiIcons). buildView oben bleibt, wie es ist; hier wird
 	nur übersetzt: Knopf-Stil -> Bonbon-Farbe, Aktion -> Icon.
 ]]
@@ -501,9 +493,14 @@ local ACTION_ICON: { [string]: string } = {
 	openPortal = "eggHatch",
 	openTeam = "team",
 	openBattle = "battle",
+	openParkTerminal = "park",
+	visitPark = "park",
 	skipYes = "skip",
 	closeDone = "check",
 }
+
+--- 19.12.2026: nur die eigene Tafel wegräumen. Nach dem Tutorial nutzt der PortalGuideController dieselbe Tafel.
+local panelShown = false
 
 local function renderPanel(view: View)
 	local buttons = {}
@@ -529,6 +526,7 @@ local function renderPanel(view: View)
 		canSkip = view.canSkip,
 		rewardHint = view.reward,
 	})
+	panelShown = true
 	View.setPanelVisible(true)
 end
 
@@ -560,7 +558,11 @@ local function showDone()
 end
 
 local function hideAll()
-	View.hideAll()
+	if panelShown then
+		panelShown = false
+		View.setPanelVisible(false)
+	end
+	View.hideTip()
 end
 
 function refresh()
@@ -579,7 +581,6 @@ function refresh()
 
 	if view ~= nil and view.done then
 		View.setPanelVisible(false)
-		View.showChip(nil)
 		if not inBattle then
 			showDone()
 		end
@@ -593,16 +594,9 @@ function refresh()
 
 	if inBattle or windowOpen then
 		View.setPanelVisible(false)
-		local chipText = view.chip
-		if not inBattle and not confirmingSkip and type(chipText) == "string" and chipText ~= "" then
-			View.showChip(chipText, view.family, view.icon)
-		else
-			View.showChip(nil)
-		end
 		return
 	end
 
-	View.showChip(nil)
 	renderPanel(view)
 end
 
@@ -714,6 +708,15 @@ function runAction(action: string)
 				Kit.toast(Config.text.notAvailable, "warning")
 			end
 		elseif not callController("BattleUIController", "open", false) then
+			Kit.toast(Config.text.notAvailable, "warning")
+		end
+	elseif action == "openParkTerminal" then
+		local called, result = callController("MenuController", "open", false, "Park", { slot = "terminal" })
+		if not called or result == false then
+			Kit.toast(Config.text.notAvailable, "warning")
+		end
+	elseif action == "visitPark" then
+		if not callController("ParkController", "visit", false, localPlayer.UserId) then
 			Kit.toast(Config.text.notAvailable, "warning")
 		end
 	elseif action == "suggestTeam" then
@@ -883,7 +886,7 @@ local function pollLoop()
 	while true do
 		task.wait(Config.timing.pollSeconds)
 		if server ~= nil and not isActive() and not doneVisible then
-			refresh() -- räumt Tafel, Chip und Wegweiser weg
+			refresh() -- räumt Tafel und Wegweiser weg
 			break
 		end
 		if isActive() or doneVisible then

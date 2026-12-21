@@ -135,6 +135,7 @@ local shuttingDown = false
 local started = false
 
 local battleService: any = nil
+local monetizationService: any = nil -- 21.12.2026: Länder-Regel fürs Tauschen
 
 local remoteRequestReceived: RemoteEvent
 local remoteRequestClosed: RemoteEvent
@@ -147,7 +148,7 @@ local remoteNotice: RemoteEvent
 ---------------------------------------------------------------------------
 
 local function text(code: string, ...: any): string
-	local template = MESSAGES[code] or MESSAGES.unknown or "Das hat nicht geklappt."
+	local template = MESSAGES[code] or MESSAGES.unknown or "That didn't work."
 	if select("#", ...) > 0 then
 		local ok, formatted = pcall(string.format, template, ...)
 		if ok then
@@ -158,7 +159,7 @@ local function text(code: string, ...: any): string
 end
 
 local function execText(code: string): string
-	return MESSAGES["exec_" .. code] or MESSAGES.exec_failed or "Der Handel ist fehlgeschlagen."
+	return MESSAGES["exec_" .. code] or MESSAGES.exec_failed or "The trade failed."
 end
 
 local function success(extra: Reply?): Reply
@@ -223,6 +224,33 @@ local function resolveBattleService()
 	end
 end
 
+--- 21.12.2026: Lädt den MonetizationService (fragt PolicyService.IsPaidItemTradingAllowed ab). Nur beim Start.
+local function resolveMonetizationService()
+	local ok, result = pcall(function(): any
+		return (require :: any)(script.Parent:FindFirstChild("MonetizationService"))
+	end)
+	if ok and type(result) == "table" then
+		monetizationService = result
+	else
+		warn("[Trade] MonetizationService nicht gefunden: Tauschen bleibt gesperrt (Länder-Regel nicht prüfbar).")
+	end
+end
+
+--- Darf der Spieler in seinem Land/Alter tauschen? Fehlercode oder nil. Unbekannt = noch nicht.
+local function regionProblem(player: Player): string?
+	local service = monetizationService
+	if type(service) ~= "table" or type(service.isTradingAllowed) ~= "function" then
+		return "tradeChecking"
+	end
+	local ok, allowed = pcall(service.isTradingAllowed, player)
+	if ok and allowed == true then
+		return nil
+	elseif ok and allowed == false then
+		return "tradeNotAllowed"
+	end
+	return "tradeChecking"
+end
+
 local function requestsEnabled(player: Player): boolean
 	return Data.getSetting(player, TradeConfig.settingKey) ~= false
 end
@@ -252,6 +280,9 @@ local function dinoProblem(profile: any, uid: string): string?
 		return "dinoInTrade"
 	end
 	if dino.locked == true then
+		return "dinoLocked"
+	end
+	if require(game:GetService("ReplicatedStorage").Shared.Config.Eggs).vaultAge(dino, profile.ageProgress) then
 		return "dinoLocked"
 	end
 	if TradeConfig.blockCompanionDinos and DinoView.isCompanion(profile, uid) then
@@ -900,6 +931,10 @@ local function startProblem(player: Player): string?
 	if not Data.isLoaded(player) then
 		return "notLoaded"
 	end
+	local region = regionProblem(player)
+	if region ~= nil then
+		return region
+	end
 	if sessionByPlayer[player] ~= nil then
 		return "alreadyTrading"
 	end
@@ -923,8 +958,8 @@ local function startProblemAsTarget(target: Player): string?
 		return "targetTrading"
 	elseif problem == "inBattle" then
 		return "targetInBattle"
-	elseif problem == "tradePending" then
-		return "targetBusy"
+	elseif problem == "tradePending" or problem == "tradeNotAllowed" or problem == "tradeChecking" then
+		return "targetBusy" -- Grund (Land/Alter) nicht an andere verraten
 	end
 	return problem
 end
@@ -1680,6 +1715,7 @@ function TradeService:Start()
 		TradeService:Init()
 	end
 	resolveBattleService()
+	resolveMonetizationService()
 
 	bindFunction("SendRequest", onSendRequest)
 	bindFunction("CancelRequest", onCancelRequest)

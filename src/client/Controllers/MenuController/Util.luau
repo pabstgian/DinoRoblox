@@ -43,7 +43,7 @@ function Util.messageOf(response: any, fallback: string?): string
 			return message
 		end
 	end
-	return fallback or "Das hat nicht geklappt. Bitte versuche es noch einmal."
+	return fallback or "That didn't work. Please try again."
 end
 
 --- true, wenn die Server-Antwort `ok = true` hat.
@@ -92,17 +92,17 @@ end
 --- "vor 3 Min." aus einer Unix-Zeit (os.time-Sekunden des Servers).
 function Util.agoText(unixTime: number?): string
 	if unixTime == nil or unixTime <= 0 then
-		return "noch nie"
+		return "never"
 	end
 	local diff = math.max(0, workspace:GetServerTimeNow() - unixTime)
 	if diff < 60 then
-		return "gerade eben"
+		return "just now"
 	elseif diff < 3600 then
-		return `vor {math.floor(diff / 60)} Min.`
+		return `{math.floor(diff / 60)} min ago`
 	elseif diff < 86400 then
-		return `vor {math.floor(diff / 3600)} Std.`
+		return `{math.floor(diff / 3600)} h ago`
 	end
-	return `vor {math.floor(diff / 86400)} T.`
+	return `{math.floor(diff / 86400)} d ago`
 end
 
 --- Ist `uid` in einer Server-Liste "geholt" (Liste von Zahlen, Liste von Strings oder Tabelle mit Schlüssel)?

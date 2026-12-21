@@ -1,0 +1,153 @@
+# Dino-Platz | Name | Grösse 1-10 | Körperform | Details | Normaler Angriff | Super
+@ Tempel 1: Moos-Ei
+Melanorosaurus C|Mosling|2|Drachenbaby auf 4 Beinen mit kurzem Hals, erhobenem Kopf und zwei grossen Blattflügeln|Flügel wie Seerosenblätter an Zweigarmen, Mooskamm, Farnschwanz, kleines Nasenhorn|Kopfnuss|Moosrolle: wickelt sich in seine Blattflügel ein und überrollt den Gegner
+Eudimorphodon R|Rankwing|3|schlanker Flugdrache mit langem Rumpf, grosses Flügelpaar an der Schulter, kleines an der Hüfte|Blatthäute mit Fingern, Blattkamm, eingerollter Rankenschwanz mit Knospe, rosa Augen|Blattschnitt im Vorbeiflug|Rankenkäfig: Ranken schiessen hoch und drücken zu
+Herrerasaurus L|Verdrakon|7|klassischer Drache, 4 Beine und 2 breite Flügel|kleine Tempelruine auf dem Rücken, Säulen als Stacheln|Säulenhieb mit dem Schwanz|Tempelsturz: Säulen regnen vom Himmel
+@ Tempel 2: Fels-Ei
+Mussaurus C|Pebblit|2|gedrungener, tief geduckter Vierbeiner mit breiten Gleitflügeln|Rückenkamm aus Pflastersteinen, spitze Steinhörner, Kieselkeule am Schwanz|Steinspucke|Panzerkreisel: dreht sich mit Steinkamm und Kieselkeule als Kreisel durch den Gegner
+Coelophysis E|Gorgolith|5|Wasserspeier-Drache auf 2 Beinen, geduckt vor dem Absprung, langer Bogenhals|halb geöffnete Steinschwingen mit Glutadern, Widderhörner, Klauenarme, Keilschwanz|Sturzflug mit den Klauen|Versteinerungsblick: Strahl lässt den Gegner zu Stein werden
+Liliensternus L|Monolithar|8|schwerer Steindrache auf 4 Beinen, hohe Brust, mächtige Vorderpranken|leuchtende Runenkerne in den Handgelenken, Steinfinger-Schwingen mit Runenbahnen, Rune auf der Brust|Doppelpranke|Runenbeben: Runen leuchten auf und der Boden explodiert
+@ Tempel 3: Schlangen-Ei
+Staurikosaurus C|Slithik|3|kleiner Lindwurm: aufgerichteter Schlangenleib mit 2 Klauenarmen und 2 Schwingen|leuchtendes Augenmuster auf den Flügeln, kleiner Zackenkragen, Klingenschwanz|Giftbiss|Kragenblitz: Kragen und Augenflügel klappen auf und blenden
+Desmatosuchus E|Plumazol|5|gefiederte Schlange mit 2 bunten Vogelflügeln|Federkrone, Goldringe am Körper|Federpfeile|Federsturm: Wirbel aus goldenen Federn
+Dilophosaurus M|Ouroborox|7|Ring: beisst sich in den eigenen Schwanz|drehende Goldschuppen, Edelstein-Auge|Radrolle|Ewiger Kreis: das Rad umkreist den Gegner und zieht sich zu
+@ Tempel 4: Masken-Ei
+Eoraptor C|Maskrit|3|flinker Zweibeiner mit S-Hals, langen Greifarmen und halb offenen Flügeln|kleine bemalte Holzmaske über Stirn und Schnauze, Federbusch, türkise Flughaut, Pfeilschwanz|Maskenstoss|Grusel-Maske: die Maske wächst riesig und erschreckt
+Plateosaurus L|Templargon|7|sitzender Wächterdrache, aufrechte Brust, 4 Beine, 2 grosse halb offene Flügel|Bronzerüstung mit Tempelmuster, Kinnbart, Brustschild|Schildstoss|Wächterlicht: die Rüstung leuchtet auf und ein Goldstrahl bricht aus dem Brustschild
+Postosuchus M|Personax|8|schlanker Wyvern, 2 Beine, Flügel als Arme|4 schwebende Masken kreisen um ihn|Maskenwurf mit Rückkehr|Maskentanz: 4 Doppelgänger greifen von allen Seiten an
+@ Tempel 5: Jade-Ei
+Dimorphodon R|Jadefin|4|langer fliegender Koi-Drache in S-Linie mit Schleierflügeln und 4 kleinen Krallenbeinen|Jade- und Orangeschuppen, geteilter Schleierschwanz, kurze Barteln|Flossenklatscher|Koi-Sprung: springt durch einen Wasserring und kracht herunter
+Ichthyosaurus E|Leojade|6|Wächterdrache mit langem S-Hals und wehender Jademähne|runde Wolkenschwingen mit Goldfingern, lange Goldhörner, Glocke am Hals, kleine Goldperle unter der Pranke|Prankenhieb|Wächtergebrüll: sichtbare Schallwellen aus Jade
+Dimetrodon M|Jadelong|9|sehr langer, schwebender Körper mit 4 kurzen Beinen|Bart, Geweih, leuchtende Perle|Perlenschuss|Drachentanz: kreist hoch und stürzt als Jadestrahl herab
+@ Tempel 6: Hydra-Ei
+Scelidosaurus R|Twinscale|4|flinker Drache mit 2 geschwungenen Hälsen, 2 Brusthälften und 2 Schwänzen|linke Hälfte grün, rechte gold, Farben greifen als Zacken ineinander, weite gepfeilte Flügel|Doppelbiss|Streit der Köpfe: beide spucken und treffen gemeinsam
+Nothosaurus L|Trihydron|7|breiter Sumpfkörper mit 3 langen Hälsen|Schwimmhäute, Schilf auf dem Rücken|Dreifach-Schnapper|Gift-Fontänen: 3 Giftsäulen steigen auf
+Tanystropheus M|Septahydra|9|7 gestaffelte Hälse wie ein Fächer, runder mächtiger Leib, langer Schwanz|jeder Kopf mit anderem Horn, Goldhalsbänder, Goldzacken auf dem Rücken|Wellenbiss von links nach rechts|Siebenfach-Atem: 7 Farbstrahlen werden zu einem
+@ Tempel 7: Sonnenkaiser-Ei
+Shonisaurus S|Solkaiser|10|majestätischer Drache auf 4 Beinen, langer Schwanenhals, riesige goldene Sonnenschwingen|roter Sonnenring hinter dem Kopf, vorne Gold und hinten weisser Stein mit Glutnaht, Sonnenherz|Sonnenspeer|Zenit: die Sonnenscheibe steigt auf und verbrennt die Arena mit Licht
+@ Kristall 1: Splitter-Ei
+Huayangosaurus C|Shardling|2|sitzendes Drachenbaby, Rücken voller Kristallstacheln, Babyflügel|türkise Spitzen, zwei gebogene Kristallhörner|Stachelstupser|Splitterschuss: alle Stacheln fliegen weg und wachsen nach
+Monolophosaurus R|Splintail|4|Skorpionform mit hochgebogenem Schwanz|Kristallstachel, Scherenhände|Schwanzstich|Kristallgift: im Gegner wachsen kurz Kristalle und zerplatzen
+Sinraptor E|Razorquartz|5|sprungbereiter Zweibeiner-Drache mit Kristallschwingen und kurzen Klingenarmen|Quarzklinge an jedem Flügelfinger, Schwanzschneide mit Citrinkante|Kreuzschnitt|Tausend Schnitte: schnelle Klingenserie mit Schlussblitz
+Ceratosaurus L|Shatterhorn|7|bulliger Vierbeiner-Drache mit breiten Schwingen und einem gigantischen Kristallhorn|leuchtende Risse in runden Schulterplatten, Splitterkeule am Schwanz|Hornramme|Scherbenfront: beim Aufprall bricht eine Kristallwand hervor
+@ Kristall 2: Geoden-Ei
+Gigantspinosaurus C|Quartzling|3|Drachenbaby auf 4 Beinen mit viel zu grossen Flügeln|Kristallhörnchen, violette Kristalle am Rücken|Kopfstupser|Kristallniesen: niest eine Wolke aus Splittern
+Compsognathus R|Cavernip|3|kleiner Höhlen-Wyvern mit weiten Schwingen und Lauschohren|lange gebogene Hörner, Kristallfüsse, hängt kopfüber|Sturzbiss|Echo-Ruf: Schallringe prallen mehrfach zurück
+Yangchuanosaurus E|Druzark|6|bulliger Zweibeiner, nach vorne gebeugt, massige Brust, breite Schwingen|leuchtende Geode in der Brust, gekrümmte Kristallkrallen, Stierhörner|Bärenhieb|Brustkanone: die Geode lädt sich auf und schiesst
+Brontosaurus L|Amethron|8|Langhals-Koloss mit Säulenbeinen|Amethyst-Reihe vom Kopf bis zum Schwanz|Halspeitsche|Amethystwald: grosse Kristalle wachsen aus dem Boden
+@ Kristall 3: Prisma-Ei
+Guanlong C|Glimdrake|3|kleiner fliegender Drache mit langem Schwanz und runden Flügeln|Regenbogenränder an den Flügeln|Flügelstreifer|Regenbogenrutsche: gleitet auf einem Farbband durch den Gegner
+Rhamphorhynchus R|Spectrill|4|Schmetterling mit 2 riesigen Glasflügeln|Flügel wie bunte Kirchenfenster|Glitzerstaub|Farbenflimmer: 6 Farbblitze aus den Flügeln
+Plesiosaurus E|Prismwing|5|schlanker Wyvern, 2 Beine, Flügel aus grossen Glasprismen|Lichtstrahlen in den Flügeln, Dreieckskamm|Prismenschnitt|Lichtbrechung: ein Strahl springt über alle Prismen der Flügel
+Liopleurodon M|Iridrax|8|Prunk-Wyvern auf 2 Beinen mit zwei riesigen Fächerschwingen|jede Prachtfeder der Flügel endet in einem Kristallauge, Augenfächer am Drachenschwanz|Federklingen|Tausend Augen: die Schwingen fächern sich auf, jedes Auge schiesst
+@ Kristall 4: Mondstein-Ei
+Camarasaurus C|Lunapup|3|junger Monddrache auf 4 hellen Tatzen, erhobener Hals, gezackte Flügel|kleine Mondsichel auf der Stirn, lange weisse Hörner, Leuchtschwanz|Zwicker|Mondheuler: ein kleiner Mond fällt herunter
+Barosaurus R|Crescenta|4|Körper als schwebende Sichel gebogen|silberne Schneide am Rücken|Sichelwurf mit dem Körper|Halbmond-Schnitt: grosser Lichtbogen
+Mamenchisaurus E|Noctilune|5|Eule mit rundem Gesicht, dreht den Kopf ganz herum|Mondaugen, lautlose Federn|Krallengriff|Neumond: alles wird dunkel, dann der Sturzangriff
+Supersaurus L|Selendrake|8|grosser stolzer Drache auf 4 Beinen, Flügel wie zwei Mondsicheln|Silberschuppen, Sichelhörner, Mondkrater auf der Brust|Sichelflügel|Gezeitenwelle: der Mond zieht eine Silberwelle heran
+Diplodocus M|Eclipsar|8|breiter Wyvern in Schwarz und Silber|ein Mond und eine Sonne kreisen um ihn|Mondschleuder|Finsternis: Mond und Sonne treffen sich über dem Gegner
+@ Kristall 5: Opal-Ei
+Pterodactylus R|Opalisk|4|schleichender Kletterdrache mit Fächerflügeln und Rollschwanz|Flügelfelder in Rosa, Gelb und Mint, wechselt die Farbe, Augen drehen einzeln|Zungenschuss|Farbwechsel: verschwindet und greift von hinten an
+Archaeopteryx E|Opaline|5|Schwan mit langem S-Hals|Opalfedern, Schleppe|Flügelschlag|Schwanentanz: Pirouette mit Opalwellen
+Torvosaurus L|Opalgor|7|mächtiger Panzerdrache auf 4 Beinen, hoher S-Hals, weit ausgebreitete Schwingen|Feueropale zwischen perlweissen Panzerplatten und in der Flughaut, Opalkeule am Schwanz|Panzerstampfer|Opalader: eine leuchtende Ader reisst zum Gegner auf
+Allosaurus M|Kaleidra|8|stolz schreitender Vierbeiner mit hohem Hals und grossen Schwingen|Kaleidoskop-Mosaik in der Flügelhaut, Kristalllanze am Schwanzende|Schwanzlanze|Kaleidoskop: 8 gespiegelte Lanzen stechen zusammen zu
+@ Kristall 6: Sternen-Ei
+Kentrosaurus R|Starwhelp|3|junger Drache im Sprung, 4 Beine und 2 Flügel|Sternenhimmel auf den Flügeln, Stern an der Schwanzspitze|Sternenschwanz|Sternschnuppe: fällt mit langem Schweif herunter
+Megalosaurus E|Cometail|5|Pfeilform mit kleinen Deltaflügeln|sehr langer Leuchtschweif|Durchschuss|Kometenschleife: fliegt aus der Arena und kommt brennend zurück
+Apatosaurus L|Constellar|7|Himmelsdrache im Absprung, Vorderpranken angezogen, spitze Schwingen|Lichtlinien und Sterne auf Flanken und Flügelfingern, kleines Sterngeweih|Geweihstoss|Sternbild: Linien verbinden sich um den Gegner und zünden
+Stegosaurus M|Nebulon|9|Weltraumdrache im Schwebeflug, riesige Schwingen, langer Schlangenschwanz|Spiralgalaxie in jeder Flügelhaut, Nebelfahne am Schwanz|Nebelpranke|Schwarzes Loch: saugt an und schleudert weg
+@ Kristall 7: Kristallkönig-Ei
+Brachiosaurus S|Crystarion|10|gewaltiger Vierbeiner mit langem Hals und 4 Kristallschwingen|Flügelfinger aus Kristallschwertern, Kristallkrone, Goldkragen, Schwanz endet als Zepter|Zepterschlag mit dem Schwanz|Königsurteil: 12 Kristallschwerter stürzen im Kreis herab
+@ Feuer 1: Glut-Ei
+Saltasaurus C|Emberchick|2|Küken mit Stummelflügeln|Glutflaum, Eierschale auf dem Kopf|Glutpicker|Heisser Hüpfer: hüpft 3-mal mit Flammenring
+Oviraptor C|Cindercub|2|kleiner Drache auf 4 Beinen im Sprung, Flügel hoch|glühende Pfoten, spitze Hörner, Flammenquaste|Pfotenwischer|Funkenknäuel: rollt einen Feuerball vor sich her
+Maiasaura C|Flamling|2|sitzendes Feuerdrachen-Baby, 4 Beine, goldene Flughäute|Flammenkamm von der Stirn bis zum Nacken, heller Bauch, Pfeilschwanz|Glutbiss|Stichflamme: spuckt eine viel zu grosse Flamme und fällt um
+Psittacosaurus C|Sparkdrake|2|kleiner Drache auf 2 Beinen mit kurzen Armen, Flügel mit Blitzrand|gezackte Blitzhörner und Blitzschwanz|Funkenpatscher|Knallfunke: klatscht in die Hände, es knallt wie Feuerwerk
+Corythosaurus R|Lanternis|4|Festdrache auf 2 Beinen mit Hals, Taille und gefächerten Flügeln|leuchtende Laterne um die Brust, Geweih, lange Barteln, Quaste am Schwanz|Bauchstoss|Laternenfest: viele kleine Lampions steigen auf und platzen
+Ouranosaurus R|Torchback|4|langer Drache auf 4 Beinen mit gesenkten, weiten Flügeln|Reihe brennender Fackeln auf dem Rücken, schwarze Streifen|Fackelhieb|Fackelzug: Feuerlinie läuft zum Gegner
+Pachycephalosaurus E|Stokehorn|5|bulliger Kohledrache, halb aufgebäumt auf den Hinterbeinen, S-Hals, weite Eisenflügel|Ofengitter mit Glut in der Brust, Messinghörner im Stierbogen nach hinten, Schwanz mit Schürhaken|Dampframme|Kesseldruck: der Brustofen lädt Dampf auf, dann rast er dreimal durch
+Velociraptor L|Pyrostrix|6|hoher Drache auf 2 langen Beinen mit langem Hals und Flammenschwingen|brennende Beine, Feuerkamm, Flammenbusch am Schwanz|Sprungtritt|Feuerspur: läuft im Kreis, bis ein Feuerwirbel entsteht
+@ Feuer 2: Asche-Ei
+Gallimimus C|Ashling|2|kleiner grauer Wyvern, Flügel als Arme|Glutaugen-Muster auf den Flügeln|Aschepuder|Aschewirbel: umschwirrt den Gegner und platzt in Asche
+Nodosaurus C|Sootling|2|kleiner, nach vorne gebeugter Drache auf 2 Beinen mit breiten Flügeln|Russpanzer-Ringe mit hellen Glutfugen, Widderhörner|Russschubs|Kohlekugel: rollt sich ein und hüpft wie ein Flipperball
+Parasaurolophus R|Smokrill|4|aufgerichteter Schlangendrache mit grauen Rauchschwingen|Glutplatten am Hals, Schwanz läuft in hellen Rauch aus|Rauchbiss|Erstickender Nebel: hüllt ein und beisst aus dem Rauch
+Suchomimus R|Cinderbeak|4|langer, flach gleitender Flugdrache mit 2 Krallenbeinen|roter Hals, weisser Aschekragen, Hakenzahn, zerfranste Flügel|Hakenbiss|Sturzflug: kreist und stürzt dreimal
+Beelzebufo E|Cindermaw|5|bulliger Drache auf 4 Beinen mit Riesenmaul und zerfransten Flügeln|Glut im Rachen, Hauer im Unterkiefer, Ascheplatten, Stachelkamm|Riesenbiss|Grosser Schluck: saugt den Gegner ein und spuckt ihn brennend aus
+Baryonyx E|Pompeior|5|schleichender Aschedrache auf 4 Beinen mit steinernen Schwingen|leuchtende Glutrisse in Körper und Flügeln, helle Knochenmaske|Bröselkralle|Erwachen: die Risse glühen auf und Aschesplitter fliegen
+Deinocheirus E|Fumadrake|6|kräftiger Drache auf 4 Beinen mit breiten Flügeln|rauchende Schlote als Rückenstacheln|Rauchprankenhieb|Vulkanschlote: Aschebomben aus allen Rückenschloten
+Utahraptor L|Phoenash|7|Feuervogel mit sehr langen Schweiffedern|zerfällt beim Landen kurz zu Asche|Federpeitsche|Wiedergeburt: wird zu Asche und explodiert als Feuervogel
+Therizinosaurus L|Grimsoot|7|schwebender Sensenmann mit Kapuze, ohne Beine|2 Sichelarme, Rauchmantel|Sensenschnitt|Letzte Glut: taucht hinter dem Gegner auf und mäht
+@ Feuer 3: Magma-Ei
+Protoceratops C|Magmalet|2|kleiner, tief geduckter Drache auf 4 Beinen mit hochgestellten Flügeln|Lavastreifen an der Seite, kleines Nasenhorn, Glutspitze am Schwanz|Krallenkratzer|Untergrund: taucht ab und schiesst unter dem Gegner hoch
+Kosmoceratops C|Slagback|3|breiter, flacher Drache auf 4 gespreizten Beinen mit breiten Flügeln|glühende Lavabrocken auf dem Rücken, dicker Schwanz|Schwanzklatscher|Lavaschütteln: schüttelt sich, Lavabrocken fliegen im Bogen
+Torosaurus R|Moltusk|5|Drache mit hohen Schultern, abfallendem Rücken und breiten, fast waagrechten Segelflügeln|2 grosse geschwungene Hauer mit glühenden Spitzen, kleines Nasenhorn|Hauerheber|Lavadusche: speit einen Lavastrahl von oben
+Styracosaurus R|Calderon|5|kräftiger olivgrüner Drache auf 4 Beinen mit langem Hals und Schwanz, breite runde Flügel in Ziegelrot|kleiner Lavakrater zwischen den Schulterblättern, Hornkranz|Kopfstoss|Ausbruch: duckt sich und der Krater bricht aus
+Stygimoloch E|Fissuron|6|langer geduckter Spaltendrache auf 4 Krallenbeinen, schmale gezackte Flügel|Lavaplatten bis zur Schwanzspitze, glühende Risse in Haut und Flügeln|Spaltenbiss|Spaltenlauf: sein Weg reisst den Boden auf
+Carnotaurus E|Basaltor|6|breiter, geduckt lauernder Drache mit weit gestellten Beinen und kantigen Plattenflügeln|3 sechseckige Basaltsäulen auf dem Rücken, glühende Flügelfinger, Unterkiefer mit 2 Hauern|Kieferklemme|Säulenstoss: Basaltsäulen schiessen aus dem Boden hoch
+Triceratops L|Vulkarion|8|laufender Berg auf 4 dicken Beinen|Vulkangipfel mit Rauch, Lavabäche|Bergstampfer|Magmaregen: Felsbrocken fallen auf die ganze Arena
+Giganotosaurus M|Moltenarch|9|gewaltiger Lavadrache auf 4 Beinen, langer Hals, riesige Schwingen, 3 Lavaschwänze|schwarze Basalthörner, glühende Brustplatten, Glutrisse an den Flanken|Schwanzpeitsche|Lavagriff: Lavaarme kommen aus dem Boden und schlagen zu
+@ Feuer 4: Flammenflügel-Ei
+Iguanodon C|Flarelet|2|kleiner schwebender Flugdrache mit Leuchtbauch und grossen Flügeln|langer dünner Schwanz mit leuchtender Glutlaterne|Glutbauchstoss|Überladung: der Bauch leuchtet immer heller und knallt
+Euoplocephalus C|Snapwing|2|frecher kleiner Wyvern mit übergrossem Kopf|riesige Zähne, Flammenohren|Flatterbiss|Beissrausch: 5 schnelle Bisse
+Amargasaurus R|Blazeglide|4|flacher Gleitdrache, Flügel als riesige Raute von Kopf bis Schwanz|Glutmuster auf der Flughaut, 2 Feuerbänder am Schwanz|Bänderschlag|Windfang: steigt auf und stürzt als brennende Raute herab
+Majungasaurus R|Pyrohawk|4|schneller Wyvern mit schmalen spitzen Sichelflügeln|Streifen aus Glut, Hakenkrallen|Krallenschlag im Flug|Jagdsturz: senkrecht mit Überschall-Ring
+Mapusaurus E|Dualflare|5|Wyvern mit 2 langen Schwänzen|ein Schwanz blau, einer orange brennend|Schwanzschere|Zwillingsflamme: beide Feuer verdrehen sich zu einem Strahl
+Dreadnoughtus E|Scorchsail|6|hoher Vierbeiner mit langem S-Hals, weiten Flügeln und halbhohem Rückensegel|Segelrand und Flügelspitzen brennen, Schwanz mit Flammenspitze|Segelschnitt|Feuerbö: das Segel wirft eine Flammenwand
+Acrocanthosaurus L|Wyvernox|7|schwerer Kampf-Wyvern mit Stachelkeule am Schwanz|Narben, zerrissene Flügel, Kinnhörner|Keulenschlag|Sturzflug-Inferno: Feuerstrahl beim Überflug
+Ankylosaurus L|Serafyr|7|fliegende Schlange mit 6 kleinen Flügeln in Paaren|Flammenkranz um den Kopf|Flügelsalve|Feuerspirale: windet sich um den Gegner hoch
+Spinosaurus M|Helionox|9|fast nur Flügel: riesige Spannweite, dünner Körper|Sonnenmuster, Licht scheint durch die Flughaut|Hitzewelle|Sonnenwende: die Flügel schliessen sich um den Gegner und glühen
+@ Feuer 5: Obsidian-Ei
+Albertosaurus R|Shadefang|4|schlanker Windhund|spiegelnd schwarz, rote Augenstreifen|Hetzbiss|Schattenlauf: 3 Schattenbilder treffen nacheinander
+Deinonychus R|Glassclaw|4|geduckter Räuber auf 2 Beinen mit überlangen Glasklauen und Scherbenflügeln|rosa Obsidianklauen, Scherbenkamm, Gabelschwanz|Klauenriss|Glasregen: wirft die Klauen als Scherben
+Gorgosaurus E|Bladeback|5|Vierbeiner mit gewölbtem Rücken und hohen Flügeln, deren Finger Stahlklingen sind|dunkle Sägezähne mit glühenden Schneiden auf dem Rücken, Stirnklinge, Sichel am Schwanz|Rückenschneide|Sägerad: überschlägt sich als Säge
+Kronosaurus E|Nightfin|6|flacher, gleitender Drache mit gespreizten Beinen und breiten Schwingen|leuchtende Rückenflosse, Kiemenstreifen, Sichelschwanz|Bodenbiss|Tiefenjäger: nur die Flosse ist zu sehen, dann der Sprung
+Sarcosuchus E|Obsidile|6|sehr langer, flacher Drache mit Obsidianflügeln|Glasschuppen, Zähne aussen am Maul|Seitenschnapper|Todesrolle: packt zu und dreht sich
+Daspletosaurus L|Vulknight|7|aufrechter Ritter in Rüstung|Visierhelm, Schild am Arm, Lanzenschwanz|Schildschlag|Lanzenritt: Anlauf mit brennender Lanze
+Tarbosaurus L|Doublemaw|7|Kopf vorne und zweites Maul am Schwanzende|beide Mäuler glühen unterschiedlich|Biss von beiden Seiten|Kreuzfeuer: vorne Feuer, hinten Lava
+Deinosuchus L|Blackgate|8|Festungsdrache auf 4 Beinen mit breitem Kiefer und grossen Schwingen|Fallgitter-Zähne, Zinnen auf Kopf und Rücken, Mauersteine an den Flanken|Torschlag|Verschlossen: ein Obsidiantor schnappt um den Gegner zu
+Mosasaurus M|Obsidianth|9|Seeschlange, die in Bögen durch Lava taucht|Glasplatten, Lavamähne|Bogenschlag|Lavameer: die Arena wird zu Lava, er taucht riesig auf
+@ Feuer 6: Widderhorn-Ei
+Microraptor R|Lambflare|3|stehender Drache auf 4 Beinen mit weisser Wollmähne und grossen Flügeln|gebogene Widderhörner, Fackelschwanz|Bockstoss|Wollbrand: die Wolle fängt Feuer und fliegt weg
+Tapejara R|Capriflam|4|stolzer Drache auf 4 Beinen, eine Vorderpranke erhoben, Flammenflügel|weit nach hinten gebogene Gluthörner, kleiner Bart|Prankenkick|Felssprung: springt 3 Säulen hoch und stampft
+Pteranodon E|Spiralhorn|5|schlanker Jagddrache im Absprung, tiefe Brust, schmale Taille, lange Schwingen|2 glühende Bohrhörner, Schwanz endet im dritten Bohrer|Hornstich|Doppelbohrer: schiesst als Bohrer durch den Gegner
+Argentinosaurus L|Ramgoroth|8|schreitender Drachenkoloss mit hohem Bogenhals und riesigen zerrissenen Flügeln|Widderhörner mit Vulkanrissen, Feuermähne, Felshammer am Schwanz|Hornhammer|Donnerstoss: Aufprall mit riesiger Schockwelle
+Quetzalcoatlus L|Pyrocerion|7|stolzer Hirsch mit brennendem Geweih|Geweih wie ein Feuerbaum|Geweihfeger|Waldbrand: Feuerbäume wachsen um den Gegner
+Carcharodontosaurus M|Cornukhan|9|geduckter Kriegsdrache auf 4 Beinen, Kopf zum Rammen gesenkt, hohe Schwingen|mächtige nach vorne gebogene Hörner mit Goldringen, Axtblatt am Schwanz|Axtschwanz|Labyrinth: Feuerwände schliessen ein, dann der Rammstoss
+@ Feuer 7: Infernokaiser-Ei
+TyrannosaurusRex S|Infernarch|10|Kaiserdrache auf 4 Beinen mit langem Hals und riesigen Flammenschwingen|kleine Sonne zwischen den goldenen Kronenhörnern, Goldplatten, Flammenschwanz|Flammenpranke|Weltenbrand: die kleine Sonne wächst und stürzt auf den Gegner
+@ Eis 1: Schneeflaum-Ei
+Dodo C|Frostling|2|flauschiges weisses Drachenbaby mit Stummelflügeln|Flaumkragen, Eiszapfen-Hörnchen|Schneeballwurf|Lawinchen: rollt sich ein und wird immer grösser
+Chalicotherium R|Snowbun|3|weisser Schneedrache in Sprunghaltung, Brust hoch, kräftige Hinterbeine|grosse Eisblütenflügel aus fünf Blättern, breite gebogene Ohrflossen, Schneeflocke am Schwanz|Doppelkick|Tiefschnee-Sprung: springt aus dem Bild und landet mit Schneeberg
+Megaloceros E|Yetidrake|5|zottiger Schneedrache auf vier Beinen mit hohen Schultern und langen Vorderbeinen|weisser Zottelpelz auf blauer Haut, goldene Hörner, runde Lederflügel|Schwinger|Eisbrockenwurf: reisst einen Eisblock aus dem Boden
+Direwolf L|Fenrimor|7|schlanker Frostdrache auf hohen Läufen mit 3 gefächerten Schwänzen|Frostmähne, gepfeilte Flügel mit Eis-Schwungfedern|Kehlbiss|Rudelruf: 3 Eisdrachen jagen durch den Gegner
+@ Eis 2: Frostflügel-Ei
+Castoroides C|Humfrost|1|kleiner Schwirrdrache in Flughaltung, runder Kopf mit kurzer Schnauze|breite Eisfederflügel, kleine Eisspitze auf der Nase, lange Hörner nach hinten|Eisspitzen-Stupser|Schwirrsturm: 10 Stiche in einer Sekunde
+Doedicurus R|Frostmite|4|gepanzerter Vierbeiner mit gebogenem Hals und grossen Eisflügeln|türkise Schulterdeckel mit Reifrand, kleines Gabelhorn auf der Nase, Gabelschwanz|Gabelheber|Deckelsturm: Schulterdeckel klappen auf, Eisnadeln fliegen
+Megalania E|Cranivor|5|eleganter Wyvern auf zwei kräftigen Beinen, langer S-Hals|Fächerschwingen mit Frostband und spitzen Klingen, roter Scheitelkamm|Schnappstoss|Eisfächer: die Flügel werfen messerscharfe Fächer
+Gigantopithecus L|Borealyx|7|Federdrache mit kräftigem Löwenkörper|Eisfederschwingen, Federkragen, goldenes Nasenhorn|Krallengriff|Sturmflügel: Schneetornado, darin der Sturzangriff
+@ Eis 3: Reif-Ei
+Kairuku C|Rimewaddle|2|kugelbäuchiges Drachenbaby im Watschelgang auf zwei Beinen|weisser Schuppenbauch, Rückenzacken, runde Hautflügel|Flügelklaps|Bauchrutscher: rutscht quer durch die Arena
+Daeodon R|Rimeboar|4|bulliger Rammdrache mit breiter Brust und stolz gebogenem Hals|zwei schlanke Eishauer am Kiefer, Kamm aus Reifborsten, grosse Flügel mit Borstenfingern|Hauerstoss|Schneepflug: schiebt eine Schneewand vor sich her
+Thylacoleo E|Frostlynx|5|geduckter Schleichdrache mit grossen angehobenen Schwingen|Sichelhörner nach hinten, Backenbart, Eissichel am Schwanz, Pfoten hinterlassen Frost|Klingenschwanz|Glatteis: gleitet lautlos und schneidet im Zickzack
+Megatherium L|Hoarfang|7|schwerer Reifdrache auf vier Beinen mit hohen Schultern|mächtige Vorderpranken mit Eiszapfenkrallen, bereifter Rücken, Schneckenhörner, zerschlissene Flügel|Zeitlupen-Hieb|Winterschlaf: schläft kurz ein, wacht auf und schlägt gewaltig zu
+Mammoth M|Rimelord|9|Eiszeit-Drachenkönig auf vier Beinen mit langem Hals|riesige Stosszähne am Kiefer, Goldkrone, Reifmähne, Eiskeule am Schwanz|Stosszahnschwung|Eiszeit-Marsch: jeder Schritt lässt Eissäulen wachsen
+@ Eis 4: Gletscher-Ei
+Procoptodon C|Glaciling|3|stämmiger kleiner Eisdrache auf 4 Beinen mit breiten Hautflügeln|Reihe aus Eisblöcken auf dem Rücken, zwei Eishörner, kleines Nasenhorn|Hornstupser|Eisrutsche: schlittert auf dem Bauch durch den Gegner
+Edmontosaurus R|Slidewyrm|4|Robbe mit langem Hals|Kufen am Bauch|Schwanzklatscher|Bobbahn: Eiskanal entsteht, er rast hindurch
+WoollyRhino E|Crevator|6|aufgerichteter Grabdrache mit breiter Plattenbrust|Schaufelklauen aus Eis, weite Kupferflügel, kurzes Nasenhorn, Doppelpickel am Schwanz|Schaufelschlag|Gletscherspalte: der Boden bricht unter dem Gegner auf
+DireBear L|Bergarok|8|mächtiger Gletscherdrache auf vier Beinen mit gehobenem Hals|Gipfelkamm aus Eisbergen auf dem Rücken, Flügel aus Eisglas, Stierhörner, Eiskeule|Eispranke|Kalbung: der Hauptgipfel bricht ab und stürzt
+Sabertooth M|Glacierion|9|langer Koloss mit 4 mächtigen Säbelbeinen|Körper ist ein Gletscher, Säbelzähne|Säbelschritt|Eisstrom: ein Gletscher schiebt sich über die Arena
+@ Eis 5: Tiefeis-Ei
+Pachyrhinosaurus R|Abyssling|4|schwebender Tiefseedrache mit schlankem Aal-Leib, Hals und grossen Flossenflügeln|Leuchtangel vor der Schnauze, dunkelblau, Nadelzähne, kleine Vorderklauen|Lichtköder|Verschluckte Dunkelheit: nur das Licht bleibt, dann der Biss
+Andrewsarchus E|Coralwyrm|5|Seedrache mit langem Hals, 4 Flossenbeinen und Fächerschwanz|Korallengeweih in Rot, Flossenkamm|Flossenhieb|Druckwelle: ein Brüllen unter Wasser, die Blasenwelle trifft
+Cryolophosaurus E|Veilwing|5|eleganter Flugdrache mit sehr langen Schleierflügeln|durchscheinende Rosa-Violett-Schleier, leuchtende Bänder am Schwanz|Schleierstreich|Kälteschock: die Schleier umwickeln den Gegner und vereisen
+Argentavis L|Narwyrm|7|Narwal mit Drehhorn und 2 Flügelflossen|Horn mit Runen, Eisschollen am Rücken|Hornfechten|Eisbrecher: bricht unter dem Gegner durchs Eis
+Titanoboa M|Leviafrost|9|Riesen-Seeschlange, nur Teile ragen heraus|3 Rückenkämme, Tiefsee-Leuchtaugen|Körperwelle|Verschlingender Strudel: Eiswirbel, dann der Riesenbiss
+@ Eis 6: Nordlicht-Ei
+Troodon R|Auroret|4|verspielter Nordlicht-Drache, Brust tief, Kopf neugierig hoch|schlanker Schwanz mit Leuchtfächer, runde Flügel in Mint und Flieder|Schwanzwedler|Nordlichtfeuer: 5 Lichter fliegen im Bogen
+Elasmosaurus E|Ribbonar|6|hauchdünnes Lichtband mit Kopf|weht wie eine Fahne|Bandhieb|Schleifenfessel: bindet sich um den Gegner und zieht zu
+Yutyrannus L|Boreastor|7|Sturmdrache auf zwei Beinen, zum Abflug nach vorne geneigt|Flügel mit leuchtenden Blitz-Fingern, Blitzhörner, Wolkenmähne, kleine Trommeln an den Schultern|Trommelschlag|Gewitterfront: jeder Trommelschlag ein Blitz
+Paraceratherium L|Skystrider|8|eleganter Himmelsdrache mit S-Hals und riesigen Schleierflügeln|Sterne auf Hals und Flanken, Leuchtgeweih, langer Schwanz mit Schleierflosse|Beintritt von oben|Himmelsleiter: Lichtsäulen fallen Schritt für Schritt
+Basilosaurus M|Auroravel|9|schwebender Himmelsdrache mit S-Hals, langen Eishörnern und sehr langem Schwanz|riesige Flügel aus leuchtendem Nordlicht-Vorhang, Sterne an Hals und Flanken, Nordlicht-Fluke, singt|Schwanzflosse|Nordlicht-Gesang: Lichtvorhänge schneiden durch die Arena
+@ Eis 7: Frostkaiser-Ei
+Megalodon S|Glaciakhan|10|Frostkaiser: vorne Drachenleib, hinten langer Haischwanz, 4 Eisflügel|Eiskrone, gefrorener Mantel, Dreizack|Dreizackstoss|Absoluter Nullpunkt: alles friert ein, die Zeit steht, dann zerspringt das Eis

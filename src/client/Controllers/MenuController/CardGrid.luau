@@ -72,7 +72,7 @@ function CardGrid.new(ctx: any, opts: { [string]: any }): Grid
 	local emptyLabel: TextLabel = Kit.new("TextLabel", {
 		Name = "Empty",
 		Size = UDim2.new(1, 0, 1, -NAV_HEIGHT),
-		Text = opts.emptyText or "Nichts gefunden.",
+		Text = opts.emptyText or "Nothing found.",
 		TextColor3 = Theme.colors.textDim,
 		TextSize = Theme.textSize.large,
 		Font = Theme.font.title,

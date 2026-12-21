@@ -57,6 +57,101 @@ end
 -- Bestenlisten
 ---------------------------------------------------------------------------
 
+--[[
+	Preis-Schild über den Tafeln (16.12.2026, Wunsch des Nutzers). Hier nur das Gerüst:
+	  "RewardSign"     unsichtbare Fläche (Tag "RewardSign", Vorderseite lokal -Z); Tafel im Spiel-Stil,
+	                   Preis und Countdown baut der Client (LobbyController/Boards.luau)
+	  "RewardPedestal" Sockel oben auf dem Schild, Marker "RewardDinoSpot" (Tag "RewardDinoSpot"): dort stellt der
+	                   Client den Preis-Dino hin (Config/Leaderboards.weekly.showcase)
+	`bottom` = Unterkante des Schilds; Rückgabe = Oberkante inkl. Dino.
+
+	16.12.2026 (Wunsch des Nutzers: "richtiges Schild, Holzstil"): echtes Holzschild statt Metall-Haltern.
+	  Rückwand aus Planken, dicker Rahmen aus Balken (steht vor der Schrift vor, wirft Schatten), Eck-Klötze mit
+	  Messing-Nägeln, Kopfleiste oben (darauf der Sockel), zwei Holzpfosten hinten mit Füssen.
+	Die Fläche "RewardSign" bleibt gleich gross (36 × 11); der Rahmen liegt aussen herum.
+]]
+local function rewardSign(rc: Contracts.RegionCtx, c: Blocks.Ctx, st: Kit.Style, bottom: number): number
+	local col, mat = st.col, st.mat
+	local width, height, z = 36, 11, 1.2
+	local fw = 1.0 -- Rahmenbalken (Breite)
+	local frameZ, frameD = 1.3, 1.4 -- Rahmen von z 0.6 bis 2.0: 0.5 vor der Schrift (z 1.1)
+	local capH, capD = 0.9, 3.4 -- Kopfleiste
+	local face = Blocks.part(c, "RewardSign", CFrame.new(0, bottom + height / 2, z), V3(width, height, 0.2), col.metalDark, { shadow = false, collide = false })
+	face.Transparency = 1
+	face:SetAttribute("SignWidth", width)
+	face:SetAttribute("SignHeight", height)
+	Contracts.tag(rc, face, "RewardSign")
+	-- 20.12.2026 (Wunsch des Nutzers: "im Blender ein schönes Modell"): Blender-Modell statt Bauteilen, wenn die
+	-- Vorlage ServerStorage.MapModels.Hero.Preisschild da ist (tools/blender/preisschild, Asset 85234585202258).
+	-- Pivot der Vorlage = Unterkante Mitte der Fläche, Fläche bei z = 1.2. Holzrahmen mit Goldleiste, Giebel mit
+	-- Krone, Balkon mit rundem Sockel (Mitte z = -0.8, Oberkante 17.6 über der Unterkante); Leuchtring und Marker
+	-- bleiben Bauteile. Fehlt die Vorlage, baut der alte Code unten das Holzgerüst aus Teilen.
+	local mapModels = game:GetService("ServerStorage"):FindFirstChild("MapModels")
+	local heroes = if mapModels then mapModels:FindFirstChild("Hero") else nil
+	local template = if heroes then heroes:FindFirstChild("Preisschild") else nil
+	if template and template:IsA("Model") then
+		local sign = template:Clone()
+		sign.Name = "RewardSignModel"
+		sign:PivotTo(c.origin * CFrame.new(0, bottom, 0))
+		sign.Parent = c.parent
+		local deckTop = bottom + 17.6
+		local pz = -0.8
+		local glow = Kit.cylY(c, "RewardPedestalGlow", 0, deckTop, deckTop + 0.25, pz, 7.9, Color3.fromRGB(120, 230, 255), Kit.deco(NEON))
+		Kit.fx(glow, "Pulse", { Phase = 0.3 })
+		local dinoSpot = Blocks.marker(c, "RewardDinoSpot", CFrame.new(0, deckTop + 0.25, pz))
+		Contracts.tag(rc, dinoSpot, "RewardDinoSpot")
+		local showH = if Leaderboards.weekly and Leaderboards.weekly.showcase then Leaderboards.weekly.showcase.height or 11 else 11
+		return deckTop + 0.25 + showH
+	end
+	local y0, y1 = bottom, bottom + height
+	local midY = (y0 + y1) / 2
+	-- Rückwand: waagrechte Planken, abwechselnd heller und dunkler (von hinten sichtbar)
+	local planks = 5
+	local plankDark = col.wood:Lerp(col.woodDark, 0.45)
+	for i = 1, planks do
+		local ph = height / planks
+		Blocks.box(c, "RewardPlank", V3(0, y0 + (i - 0.5) * ph, 1.6), V3(width + 0.2, ph - 0.06, 0.6), if i % 2 == 0 then col.wood else plankDark, Kit.solid(mat.planks))
+	end
+	-- Rahmen aus Balken
+	local outerW = width + 2 * fw
+	Blocks.box(c, "RewardFrame", V3(0, y1 + fw / 2, frameZ), V3(outerW, fw, frameD), col.woodDark, Kit.solid(mat.wood))
+	Blocks.box(c, "RewardFrame", V3(0, y0 - fw / 2, frameZ), V3(outerW, fw, frameD), col.woodDark, Kit.solid(mat.wood))
+	for _, lx in { -1, 1 } do
+		Blocks.box(c, "RewardFrame", V3(lx * (width / 2 + fw / 2), midY, frameZ), V3(fw, height, frameD), col.woodDark, Kit.solid(mat.wood))
+	end
+	-- Eck-Klötze mit Messing-Nagel
+	for _, lx in { -1, 1 } do
+		for _, cy in { y0 - fw / 2, y1 + fw / 2 } do
+			local cx = lx * (width / 2 + fw / 2)
+			Blocks.box(c, "RewardCorner", V3(cx, cy, frameZ - 0.05), V3(fw + 0.5, fw + 0.5, frameD + 0.2), col.wood, Kit.solid(mat.wood))
+			Kit.cylZ(c, "RewardNail", cx, cy, frameZ - frameD / 2 - 0.3, frameZ - frameD / 2 - 0.1, 0.7, col.gold, Kit.deco(mat.metal))
+		end
+	end
+	-- Kopfleiste über dem Rahmen (trägt den Sockel), vorne eine dunkle Zierleiste
+	local capY0 = y1 + fw
+	local top = capY0 + capH
+	Blocks.box(c, "RewardCap", V3(0, capY0 + capH / 2, frameZ), V3(outerW + 2.4, capH, capD), col.woodLight, Kit.solid(mat.planks))
+	Blocks.box(c, "RewardCapTrim", V3(0, capY0 + 0.15, frameZ - capD / 2 - 0.1), V3(outerW + 2.0, 0.3, 0.3), col.woodDark, Kit.deco(mat.wood))
+	for _, lx in { -1, 1 } do
+		Kit.ball(c, "RewardFinial", V3(lx * (outerW / 2 + 0.6), top + 0.45, frameZ), 1.1, col.wood, Kit.deco(mat.wood))
+	end
+	-- Holzpfosten hinter dem Schild (statt Metall-Haltern), mit Fuss
+	for _, lx in { -1, 1 } do
+		local px = lx * (width / 2 - 4)
+		Blocks.box(c, "RewardPost", V3(px, (y0 - 1.4 + capY0) / 2, 2.5), V3(1.4, capY0 - (y0 - 1.4), 1.4), col.woodDark, Kit.solid(mat.wood))
+		Blocks.box(c, "RewardPostFoot", V3(px, y0 - 0.9, 1.4), V3(1.8, 1.0, 3.0), col.wood, Kit.solid(mat.planks))
+	end
+	-- Sockel für den Dino (oben auf der Kopfleiste): Holzscheibe mit Leuchtring
+	local pedestal = Kit.cylY(c, "RewardPedestal", 0, top, top + 0.9, z + 0.2, 14, col.woodDark, Kit.solid(mat.wood))
+	pedestal.CanCollide = false
+	local ring = Kit.cylY(c, "RewardPedestalGlow", 0, top + 0.9, top + 1.15, z + 0.2, 14.6, Color3.fromRGB(120, 230, 255), Kit.deco(NEON))
+	Kit.fx(ring, "Pulse", { Phase = 0.3 })
+	local spot = Blocks.marker(c, "RewardDinoSpot", CFrame.new(0, top + 1.15, z + 0.2))
+	Contracts.tag(rc, spot, "RewardDinoSpot")
+	local dinoHeight = if Leaderboards.weekly and Leaderboards.weekly.showcase then Leaderboards.weekly.showcase.height or 11 else 11
+	return top + 1.15 + dinoHeight
+end
+
 local function boards(rc: Contracts.RegionCtx, st: Kit.Style, def: any, parent: Instance)
 	local cfg = rc.config
 	local b = cfg.boards
@@ -124,7 +219,9 @@ local function boards(rc: Contracts.RegionCtx, st: Kit.Style, def: any, parent: 
 			Contracts.board(rc, c, boardId, Leaderboards.byId and Leaderboards.byId[boardId], CFrame.new(x, y, -0.7), V3(bw, bh, 0.4))
 		end
 	end
-	Contracts.finishZone(rc, model, c, V3(0, 3, -6), V3(0, def.height + cfg.labels.above, 0))
+	local screenTop = b.bottom + screenH + 1.2 / 2 + fw + lb.capHeight + lb.signHeight
+	local signTop = rewardSign(rc, c, st, screenTop + 1.2)
+	Contracts.finishZone(rc, model, c, V3(0, 3, -6), V3(0, signTop + 5, 0))
 end
 
 ---------------------------------------------------------------------------

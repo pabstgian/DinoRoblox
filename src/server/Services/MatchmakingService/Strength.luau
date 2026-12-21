@@ -84,6 +84,8 @@ function Strength.hybridFactor(dinoId: string): number
 	return Balance.HybridStrengthFactor
 end
 
+local Dragons = (require :: any)(game:GetService("ReplicatedStorage").Shared.Config:WaitForChild("Dragons"))
+
 --- Stärke eines Dinos auf Level 1 (alles ausser dem Level-Faktor). nil = unbekannte Dino-ID.
 function Strength.baseOf(dinoId: string, variant: string?, fossilized: boolean?, egg: string?): number?
 	if type(dinoId) ~= "string" then
@@ -104,6 +106,7 @@ function Strength.baseOf(dinoId: string, variant: string?, fossilized: boolean?,
 	return Balance.strengthValue(rarity, 1, isHybrid, variantId, if isHybrid then Strength.hybridFactor(dinoId) else nil)
 		* Strength.fossilFactor(fossilized)
 		* stageFactor
+		* Dragons.powerOf(dinoId) -- 20.12.2026: Drachen (Config/Dragons) sind um diesen Faktor stärker als ihre Dino-Art
 end
 
 --- Stärke eines Dinos. Unbekannte Dino-ID: 0 (zählt nicht; ein solches Team besteht die

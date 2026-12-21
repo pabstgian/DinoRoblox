@@ -16,6 +16,9 @@
 	    DrawUIController.showOdds(id)        Ei-Fenster mit Chancen (Ei-ID) bzw. Eier-Reiter (Zeitalter)
 	    DrawUIController.getLuck(): any?     letzte Glück-Aufschlüsselung vom Server (oder nil)
 	    DrawUIController.LuckChanged         Signal (:Connect(fn(breakdown)))
+	    DrawUIController.AutoChanged         Signal: Auto-Open-Zustand neu (16.12.2026, Knopf am Ei im EggPreviewController)
+	16.12.2026 (Wunsch des Nutzers): Während die Enthüllung offen ist, steht die Figur still (Abschnitt
+	"Bewegungssperre") und der Ei-Prompt öffnet nichts. Auto Open stoppt, sobald man vom Ei weggeht.
 	Neu (Eier):
 	    DrawUIController.getState(): table   Gamepässe, Auto Open (autoEgg), Inventar (für den Shop)
 	    DrawUIController.setAutoOpen(on, eggId?)   Auto-Kauf dieses Eis an/aus (ohne Pass: Kauf-Fenster)
@@ -51,6 +54,7 @@
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -75,6 +79,8 @@ local DrawUIController = {}
 
 --- Signal: neue Glück-Aufschlüsselung vom Server (Draw.LuckUpdate / GetLuck).
 DrawUIController.LuckChanged = Gui.signal()
+--- 16.12.2026: Signal: Auto-Open-Zustand geändert (Server-Antwort, Klick, Wartezeit). Ohne Argumente.
+DrawUIController.AutoChanged = Gui.signal()
 
 ---------------------------------------------------------------------------
 -- Zustand (nur Anzeige; die Wahrheit liegt beim Server)
@@ -128,11 +134,13 @@ end
 --- Name eines Eis ("Knochenbrecher-Ei"), sonst Zeitalter/Portal, sonst die ID.
 local function eggName(id: string?): string
 	if id == nil then
-		return "Ei"
+		return "Egg"
 	end
 	local egg = Eggs.get(id)
 	if egg ~= nil then
-		return egg.displayName
+		-- in einer Drachen-Arena heisst das Ei wie auf dem Schild (Config/DragonEggs)
+		local DragonEggs = require(Shared.Config.DragonEggs) :: any
+		return DragonEggs.displayName(localPlayer:GetAttribute("InDrachenwelt"), id) or egg.displayName
 	end
 	return WorldLock.portalName(id)
 end
@@ -234,6 +242,8 @@ end
 local ctrl = {}
 
 local function updateAutoChip()
+	-- 16.12.2026: Auto-Open-Knopf am Ei (EggPreviewController) neu zeichnen
+	DrawUIController.AutoChanged:Fire()
 	if not built then
 		return
 	end
@@ -295,7 +305,7 @@ end
 local function buyEgg(eggId: string, count: number)
 	local remote = remotes.BuyPack
 	if remote == nil then
-		Hud.toast("Verbindung zum Ei-Kauf fehlt noch. Einen Moment bitte.")
+		Hud.toast("The egg shop is not connected yet. One moment please.")
 		return
 	end
 	pendingUntil = os.clock() + Settings.pendingTimeoutSeconds
@@ -312,7 +322,7 @@ local function showEggLock(egg: Eggs.EggInfo)
 		if fight and type(fight.name) == "string" and fight.name ~= "" then
 			Hud.toast(fight.name, {
 				locked = true,
-				detail = `{egg.age} · {WorldLock.fightLabel(egg.age, egg.unlockStep, false)}`,
+				detail = `{require(game:GetService("ReplicatedStorage").Shared.Config.AgeNames).of(egg.age)} · {WorldLock.fightLabel(egg.age, egg.unlockStep, false)}`,
 			})
 			return
 		end
@@ -337,7 +347,7 @@ function ctrl.requestDraw(key: string?, count: number?)
 		return
 	end
 	if state.autoOpen then
-		Hud.toast("Auto Open läuft. Stoppe es, um selbst zu kaufen.")
+		Hud.toast("Auto Open is running. Stop it to buy yourself.")
 		return
 	end
 	local now = os.clock()
@@ -358,14 +368,14 @@ function ctrl.getDrawButtonState(key: string?): any
 	local remaining = math.max(nextBuyAt - now, 0)
 	local progress = math.clamp(1 - remaining / cooldown, 0, 1)
 	if remotes.BuyPack == nil then
-		return { enabled = false, againLabel = "Lädt …", againIcon = "🥚", progress = 0 }
+		return { enabled = false, againLabel = "Loading …", againIcon = "🥚", progress = 0 }
 	end
 	local egg = if key then Eggs.get(key) else nil
 	if egg ~= nil and not WorldLock.isEggUnlocked(egg.id) then
-		return { enabled = false, againLabel = "Gesperrt", againIcon = "🔒", progress = 1 }
+		return { enabled = false, againLabel = "Locked", againIcon = "🔒", progress = 1 }
 	end
 	if state.autoOpen then
-		return { enabled = false, againLabel = "Auto Open läuft", againIcon = "🥚", progress = 1 }
+		return { enabled = false, againLabel = "Auto Open is running", againIcon = "🥚", progress = 1 }
 	end
 	if now < pendingUntil then
 		return { enabled = false, againLabel = "…", againIcon = "🥚", progress = progress }
@@ -373,13 +383,13 @@ function ctrl.getDrawButtonState(key: string?): any
 	if remaining > 0 then
 		return {
 			enabled = false,
-			againLabel = `Nochmal ({Gui.formatSeconds(remaining)})`,
+			againLabel = `Again ({Gui.formatSeconds(remaining)})`,
 			againIcon = "🥚",
 			progress = progress,
 			remaining = remaining,
 		}
 	end
-	return { enabled = true, againLabel = "Nochmal öffnen", againIcon = "🥚", progress = 1 }
+	return { enabled = true, againLabel = "Open again", againIcon = "🥚", progress = 1 }
 end
 
 --- Auto Open (Auto-Kauf) eines Eis an/aus. Ohne Pass: Kauf-Fenster. Der Server prüft alles.
@@ -404,7 +414,7 @@ function ctrl.setAutoOpen(on: boolean, eggId: string?)
 	end
 	local remote = remotes.SetAutoOpen
 	if remote == nil then
-		Hud.toast("Auto Open ist gerade nicht verfügbar.")
+		Hud.toast("Auto Open is not available right now.")
 		return
 	end
 	autoPendingUntil = os.clock() + Settings.autoPendingSeconds
@@ -414,6 +424,7 @@ function ctrl.setAutoOpen(on: boolean, eggId: string?)
 		remote:FireServer(false)
 	end
 	Reveal.refreshBar()
+	DrawUIController.AutoChanged:Fire()
 end
 
 ---------------------------------------------------------------------------
@@ -421,19 +432,19 @@ end
 ---------------------------------------------------------------------------
 
 local PURCHASE_TEXT: { [string]: string } = {
-	alreadyOwned = "Das hast du schon!",
-	notConfigured = "Dieser Kauf ist noch nicht verfügbar.",
-	unknownKey = "Diesen Kauf gibt es nicht.",
-	notLoaded = "Dein Spielstand lädt noch. Einen Moment bitte.",
-	notReady = "Einen Moment bitte, dann nochmal versuchen.",
-	promptFailed = "Das Kauf-Fenster konnte nicht geöffnet werden.",
-	rateLimited = "Nicht so schnell!",
+	alreadyOwned = "You already have this!",
+	notConfigured = "This purchase is not available yet.",
+	unknownKey = "This purchase does not exist.",
+	notLoaded = "Your save is still loading. One moment please.",
+	notReady = "One moment please, then try again.",
+	promptFailed = "The purchase window could not be opened.",
+	rateLimited = "Not so fast!",
 }
 
 local function invokePurchase(key: string, confirmedOdds: boolean)
 	local remote = remotes.RequestPurchase
 	if remote == nil then
-		Hud.toast("Käufe sind gerade nicht verfügbar.")
+		Hud.toast("Purchases are not available right now.")
 		return
 	end
 	if purchaseBusy then
@@ -446,7 +457,7 @@ local function invokePurchase(key: string, confirmedOdds: boolean)
 		end)
 		purchaseBusy = false
 		if not ok or type(response) ~= "table" then
-			Hud.toast("Das hat nicht geklappt. Versuch es nochmal.")
+			Hud.toast("That didn't work. Try again.")
 			return
 		end
 		local code = response.code
@@ -454,7 +465,7 @@ local function invokePurchase(key: string, confirmedOdds: boolean)
 			return -- Roblox-Kauffenster ist offen; neuer Besitz kommt über Draw.State
 		end
 		if code == "simulated" then
-			Hud.toast(if type(response.message) == "string" then response.message else "Kauf (Studio-Test) ausgeführt.", { color = C.good })
+			Hud.toast(if type(response.message) == "string" then response.message else "Purchase (Studio test) done.", { color = C.good })
 			return
 		end
 		if code == "oddsRequired" and type(response.odds) == "table" and not confirmedOdds then
@@ -467,7 +478,7 @@ local function invokePurchase(key: string, confirmedOdds: boolean)
 		end
 		local text = if type(response.message) == "string" and response.message ~= ""
 			then response.message
-			else PURCHASE_TEXT[tostring(code)] or "Das hat nicht geklappt. Versuch es nochmal."
+			else PURCHASE_TEXT[tostring(code)] or "That didn't work. Try again."
 		Hud.toast(text)
 	end)
 end
@@ -477,14 +488,14 @@ function ctrl.purchase(key: string)
 end
 
 function ctrl.buySlots()
-	ctrl.purchase("InventorySlots")
+	ctrl.purchase("InventoryPlus") -- 20.12.2026: +500 Plätze, mehrmals kaufbar
 end
 
 function ctrl.openInventory()
 	Reveal.closeAll()
 	if not callController("MenuController", { "open", "openWindow" }, "Inventory") then
 		if not callController("MenuController", { "openInventory" }) then
-			Hud.toast("Das Inventar ist noch nicht verfügbar.")
+			Hud.toast("The inventory is not available yet.")
 		end
 	end
 end
@@ -492,7 +503,7 @@ end
 function ctrl.openEggShop()
 	Reveal.closeAll()
 	if not openEggShop(nil) then
-		Hud.toast("Der Shop ist noch nicht verfügbar.")
+		Hud.toast("The shop is not available yet.")
 	end
 end
 
@@ -506,6 +517,81 @@ end
 
 function ctrl.onCardRevealed(card: any)
 	Banners.onCardRevealed(card)
+end
+
+---------------------------------------------------------------------------
+-- Bewegungssperre während der Enthüllung (16.12.2026, Wunsch des Nutzers)
+---------------------------------------------------------------------------
+--[[
+	Solange die Bühne (Reveal) offen ist, kann die Figur weder laufen noch springen. Gleicher Weg wie im Kampf
+	(BattleUIController.setControls): Steuerung des PlayerModule aus (Tastatur, Controller, Handy-Stick und
+	Sprung-Knopf), Figur sofort anhalten. Dazu sind alle ProximityPrompts aus (der Ei-Prompt E/T kann kein weiteres
+	Ei kaufen) und bleiben nach dem Schliessen noch Settings.promptGraceSeconds für Ei-Käufe gesperrt.
+	Freigabe: sobald die Bühne zu ist (auch nach Fehler, "Weiter", closeAll, Kampf-Pause), beim Tod (die neue Figur
+	wird nur wieder gesperrt, wenn die Show noch läuft) und über die Prüfschleife in Start (Sperre ohne offene Bühne
+	= sofort lösen). Im Kampf gibt nur der Kampf die Steuerung frei (BattleUIController).
+]]
+local moveLocked = false
+local promptsWereEnabled: boolean? = nil
+local promptBlockedUntil = 0
+
+local function playerControls(): any
+	local playerScripts = localPlayer:FindFirstChild("PlayerScripts")
+	local module = if playerScripts then playerScripts:FindFirstChild("PlayerModule") else nil
+	if module == nil or not module:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, controls = pcall(function()
+		return (require :: any)(module):GetControls()
+	end)
+	return if ok then controls else nil
+end
+
+local function applyControls(enabled: boolean)
+	local controls = playerControls()
+	if controls == nil then
+		return
+	end
+	pcall(function()
+		if enabled then
+			controls:Enable()
+		else
+			controls:Disable()
+		end
+	end)
+end
+
+local function haltCharacter()
+	local character = localPlayer.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid then
+		humanoid:Move(Vector3.zero)
+		humanoid.Jump = false
+	end
+end
+
+local function setMoveLock(on: boolean)
+	if on == moveLocked then
+		return
+	end
+	moveLocked = on
+	if on then
+		applyControls(false)
+		haltCharacter()
+		if promptsWereEnabled == nil then
+			promptsWereEnabled = ProximityPromptService.Enabled
+			ProximityPromptService.Enabled = false
+		end
+	else
+		promptBlockedUntil = os.clock() + Settings.promptGraceSeconds
+		if promptsWereEnabled ~= nil then
+			ProximityPromptService.Enabled = promptsWereEnabled
+			promptsWereEnabled = nil
+		end
+		if not inBattle() then
+			applyControls(true)
+		end
+	end
 end
 
 local function overlayAction(actionName: string, inputState: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
@@ -529,6 +615,7 @@ local function overlayAction(actionName: string, inputState: Enum.UserInputState
 end
 
 function ctrl.onRevealVisibleChanged(on: boolean)
+	setMoveLock(on) -- 16.12.2026: Figur steht still, solange die Bühne offen ist
 	if on then
 		ContextActionService:BindActionAtPriority(
 			ACTION_PRIMARY,
@@ -607,9 +694,9 @@ local function summary(cards: { any }): string?
 	local variant = if type(best.variantName) == "string" and best.variant ~= "None" then `{best.variantName} ` else ""
 	local text = `{variant}{best.name or best.dinoId} ({best.rarityName or best.rarity})`
 	if #cards > 1 then
-		return `Zuletzt {#cards} Dinos, bester: {text}`
+		return `Last: {#cards} dinos, best: {text}`
 	end
-	return `Zuletzt: {text}`
+	return `Last: {text}`
 end
 
 local function onResult(result: any)
@@ -661,7 +748,7 @@ local function onNotice(notice: any)
 	end
 	if code == "noFreeDraw" then
 		-- Eier statt Packs 09.12.2026: Gratis-Ziehen gibt es nicht mehr (alter Knopf, Tutorial, Makro)
-		Hud.toast(message, { actions = { { text = "🥚 Eier öffnen", fn = ctrl.openEggShop } } })
+		Hud.toast(message, { actions = { { text = "🥚 Open eggs", fn = ctrl.openEggShop } } })
 		return
 	end
 	if FULL_CODES[code] then
@@ -669,14 +756,14 @@ local function onNotice(notice: any)
 			state.freeSlots = 0
 			-- Die beiden Knöpfe erklären die Optionen bereits. Eigene Servertexte bleiben erhalten.
 			if message == DrawConfig.messages.inventoryFull then
-				message = "Dein Inventar ist voll!"
+				message = "Your inventory is full!"
 			end
 		end
 		Hud.toast(message, {
 			color = C.bad,
 			actions = {
-				{ text = "Verkaufen", fn = ctrl.openInventory },
-				{ text = "Plätze kaufen", fn = ctrl.buySlots },
+				{ text = "Sell", fn = ctrl.openInventory },
+				{ text = "Buy slots", fn = ctrl.buySlots },
 			},
 		})
 		return
@@ -688,7 +775,7 @@ local function onNotice(notice: any)
 	end
 	if code == "noAutoPass" then
 		Hud.toast(message, { actions = { {
-			text = "Auto Open holen",
+			text = "Get Auto Open",
 			fn = function()
 				ctrl.purchase("AutoOpen")
 			end,
@@ -697,7 +784,7 @@ local function onNotice(notice: any)
 	end
 	if code == "noTriplePass" then
 		Hud.toast(message, { actions = { {
-			text = "Triple Open holen",
+			text = "Get Triple Open",
 			fn = function()
 				ctrl.purchase("TripleOpen")
 			end,
@@ -722,8 +809,8 @@ local function onAutoState(s: any)
 			Hud.toast(s.message, {
 				color = C.bad,
 				actions = {
-					{ text = "Verkaufen", fn = ctrl.openInventory },
-					{ text = "Plätze kaufen", fn = ctrl.buySlots },
+					{ text = "Sell", fn = ctrl.openInventory },
+					{ text = "Buy slots", fn = ctrl.buySlots },
 				},
 			})
 		else
@@ -856,7 +943,7 @@ end
 function DrawUIController.open(id: string?): boolean
 	if inBattle() then
 		if built then
-			Hud.toast("Während eines Kampfes kannst du keine Eier öffnen.")
+			Hud.toast("You can't open eggs during a battle.")
 		end
 		return false
 	end
@@ -864,7 +951,7 @@ function DrawUIController.open(id: string?): boolean
 	local age = if egg then egg.age else WorldLock.ageOf(id)
 	local opened = openEggShop({ age = age, egg = if egg then egg.id else nil })
 	if not opened and built then
-		Hud.toast("Der Shop ist noch nicht verfügbar.")
+		Hud.toast("The shop is not available yet.")
 	end
 	return opened
 end
@@ -906,14 +993,25 @@ end
 function DrawUIController.buyEgg(eggId: string, count: number?)
 	if inBattle() then
 		if built then
-			Hud.toast("Während eines Kampfes kannst du keine Eier öffnen.")
+			Hud.toast("You can't open eggs during a battle.")
 		end
 		return
 	end
 	if type(eggId) ~= "string" or Eggs.get(eggId) == nil or not ensureBuilt() then
 		return
 	end
+	-- 16.12.2026 (Wunsch des Nutzers, Doppel-Öffnen): Solange die Enthüllung offen ist und kurz danach öffnet der
+	-- Ei-Prompt nichts. Früher kaufte E während der Show (oder beim Weiterdrücken) schon das nächste Ei, sobald der
+	-- Kauf-Abstand (1,5 s) um war.
+	if Reveal.isVisible() or os.clock() < promptBlockedUntil then
+		return
+	end
 	ctrl.requestDraw(eggId, count or 1)
+end
+
+--- 19.12.2026: true, solange ein Ei gekauft wird, sich öffnet oder eine Show wartet ("Neu im Lexikon" wartet darauf).
+function DrawUIController.isRevealBusy(): boolean
+	return built and (Reveal.isBusy() or os.clock() < pendingUntil)
 end
 
 --- Hat der Spieler Triple Open (Gamepass oder Zeit-Boost)? Stand vom Server (Draw-Zustand).
@@ -969,6 +1067,113 @@ function DrawUIController:Start()
 	if inBattle() then
 		onBattleChanged()
 	end
+
+	-- Profile loading may have already completed before the client subscribed.
+	local giftShown = false
+	local function showGift()
+		local ids = localPlayer:GetAttribute("GodlyHatchGift")
+		if giftShown or type(ids) ~= "string" or ids == "" then return end
+		giftShown = true
+		task.spawn(function()
+			if not game:IsLoaded() then game.Loaded:Wait() end
+			local character = localPlayer.Character or localPlayer.CharacterAdded:Wait()
+			character:WaitForChild("HumanoidRootPart", 10)
+			task.wait(1.5)
+			while not workspace.CurrentCamera or workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable do
+				task.wait(.25)
+			end
+			for _, id in string.split(ids, ",") do Reveal.godly(id, false) end
+		end)
+	end
+	localPlayer:GetAttributeChangedSignal("GodlyHatchGift"):Connect(showGift)
+	showGift()
+
+	-- 16.12.2026 (Wunsch des Nutzers): Bewegungssperre nie hängen lassen. Tod: frei; neue Figur während einer
+	-- laufenden Show: wieder sperren. Prüfschleife: Sperre ohne offene Bühne sofort lösen.
+	local function watchCharacter(character: Model)
+		if moveLocked then
+			if Reveal.isVisible() then
+				applyControls(false) -- neue Figur: Steuerung sicher wieder aus
+			else
+				setMoveLock(false)
+			end
+		end
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		if humanoid and humanoid:IsA("Humanoid") then
+			humanoid.Died:Connect(function()
+				if moveLocked then
+					applyControls(true)
+				end
+			end)
+		end
+	end
+	localPlayer.CharacterAdded:Connect(watchCharacter)
+	if localPlayer.Character then
+		task.spawn(watchCharacter, localPlayer.Character)
+	end
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			if moveLocked and not Reveal.isVisible() then
+				setMoveLock(false)
+			end
+		end
+	end)
+
+	-- 16.12.2026 (Wunsch des Nutzers): Auto Open stoppt sofort, wenn der Spieler vom Ei weggeht (weiter als
+	-- Config.Draw.autoOpen.maxEggDistance vom Kauf-Punkt). Der Server prüft dasselbe vor jedem Kauf.
+	local anchors: { [string]: { BasePart } } = {}
+	local scannedAt = -math.huge
+	local function anchorsOf(eggId: string): { BasePart }
+		local list = anchors[eggId]
+		local valid = list ~= nil and #list > 0
+		if valid then
+			for _, part in list :: { BasePart } do
+				if not part:IsDescendantOf(workspace) then
+					valid = false
+					break
+				end
+			end
+		end
+		if not valid and os.clock() - scannedAt >= 10 then
+			scannedAt = os.clock()
+			table.clear(anchors)
+			for _, inst in workspace:QueryDescendants("ProximityPrompt") do -- 20.12.2026: ohne Hänger bei Auto Open
+				if inst:IsA("ProximityPrompt") and inst:GetAttribute("LobbyAction") == "EggBuy" then
+					local id = inst:GetAttribute("PackId") or inst:GetAttribute("EggId")
+					local parent = inst.Parent
+					if type(id) == "string" and parent ~= nil and parent:IsA("BasePart") then
+						anchors[id] = anchors[id] or {}
+						table.insert(anchors[id], parent)
+					end
+				end
+			end
+			list = anchors[eggId]
+		end
+		return list or {}
+	end
+	task.spawn(function()
+		while true do
+			task.wait(Settings.autoAwayCheckSeconds)
+			local eggId = state.autoEgg
+			if state.autoOpen and eggId ~= nil and os.clock() >= autoPendingUntil then
+				local character = localPlayer.Character
+				local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+				local list = anchorsOf(eggId)
+				if root and root:IsA("BasePart") and #list > 0 then
+					local best = math.huge
+					for _, part in list do
+						best = math.min(best, (part.Position - root.Position).Magnitude)
+					end
+					local limit = tonumber(DrawConfig.autoOpen and DrawConfig.autoOpen.maxEggDistance) or 20
+					if best > limit then
+						Hud.toast(DrawConfig.messages.autoStoppedAway or "Auto Open stopped.", { color = C.bad })
+						ctrl.setAutoOpen(false, nil)
+					end
+				end
+			end
+		end
+	end)
 end
 
 return DrawUIController

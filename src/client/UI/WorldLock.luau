@@ -20,7 +20,7 @@
 	    WorldLock.isLocked("Kreide")            -- true, solange der Jura-Boss nicht besiegt ist
 	    WorldLock.lockedShort("Kreide")          -- "Erst nach dem Jura-Boss"
 	    WorldLock.lockedBadge("Kreide")          -- "🔒 Jura-Boss"
-	    WorldLock.progressText()                 -- "Kreide · Trainer 2/3" (aktuelles Zeitalter)
+	    WorldLock.progressText()                 -- "Kreide · Trainer 2" (aktuelles Zeitalter, nächster Kampf)
 	    WorldLock.isEggUnlocked("Kreide_3")      -- Attribut UnlockedEggs, sonst aus AgeProgress
 	    WorldLock.eggLockText("Kreide_3")        -- "Besiege Trainer 2 in Kreide"
 	    local off = WorldLock.onChanged(function() ... end)
@@ -50,17 +50,17 @@ WorldLock.attributes = {
 WorldLock.texts = {
 	trainer = "Trainer {step}",
 	boss = "Boss",
-	lockedShort = "Erst nach dem {prev}-Boss",
+	lockedShort = "After the {prev} boss",
 	lockedBadge = "🔒 {prev}-Boss",
-	lockedLong = "Gesperrt. {age} öffnet sich, wenn du den Boss von {prev} besiegst.",
-	lockedNotice = "{age} ist noch gesperrt. Besiege zuerst den Boss von {prev}.",
-	eggTrainer = "Besiege Trainer {step} in {age}",
-	eggBoss = "Besiege den Boss von {age}",
-	eggAge = "Erst nach dem {prev}-Boss",
-	progressTrainer = "{age} · Trainer {step}/3",
-	progressBoss = "{age} · Boss offen",
-	progressDone = "{age} · Boss besiegt",
-	progressLocked = "{age} · gesperrt",
+	lockedLong = "Locked. {age} opens when you defeat the boss of {prev}.",
+	lockedNotice = "{age} is still locked. Defeat the boss of {prev} first.",
+	eggTrainer = "Defeat trainer {step} in {age}",
+	eggBoss = "Defeat the boss of {age}",
+	eggAge = "After the {prev} boss",
+	progressTrainer = "{age} · Trainer {step}",
+	progressBoss = "{age} · boss open",
+	progressDone = "{age} · boss defeated",
+	progressLocked = "{age} · locked",
 }
 
 --- Name des Moduls Config/Trainers (Agent C). Als Variable, damit der Aufruf dynamisch bleibt (Datei kann fehlen).
@@ -74,6 +74,7 @@ local trainersTried = false
 function WorldLock.fill(template: string, values: { [string]: any }): string
 	return (string.gsub(template, "{(%w+)}", function(key: string): string
 		local value = values[key]
+		if key == "age" or key == "prev" then value = require(game:GetService("ReplicatedStorage").Shared.Config.AgeNames).of(value) end
 		return if value == nil then "{" .. key .. "}" else tostring(value)
 	end))
 end
@@ -216,7 +217,8 @@ function WorldLock.progressFraction(age: string?): number
 	return math.clamp(WorldLock.step(id) / Eggs.BOSS_STEP, 0, 1)
 end
 
---- "Kreide · Trainer 2/3" (Trainer besiegt), "Kreide · Boss offen", "Kreide · Boss besiegt".
+--- "Kreide · Trainer 2" (nächster Trainer), "Kreide · Boss offen", "Kreide · Boss besiegt".
+--- 19.12.2026 (Wunsch des Nutzers: "nur Trainer 2, nicht Trainer 2 von 3"): vorher Zahl der besiegten Trainer mit "/3".
 function WorldLock.progressText(age: string?): string
 	local id = WorldLock.ageOf(age) or WorldLock.currentAge()
 	if not WorldLock.isAgeOpen(id) then
@@ -228,7 +230,16 @@ function WorldLock.progressText(age: string?): string
 	elseif step >= Eggs.TRAINER_COUNT then
 		return WorldLock.fill(WorldLock.texts.progressBoss, { age = id })
 	end
-	return WorldLock.fill(WorldLock.texts.progressTrainer, { age = id, step = step })
+	return WorldLock.fill(WorldLock.texts.progressTrainer, { age = id, step = step + 1 })
+end
+
+--- Nur "Trainer 2" / "Boss" / "Boss besiegt" für die Leiste über KÄMPFEN (19.12.2026, Wunsch des Nutzers).
+function WorldLock.progressShort(): string
+	local step = WorldLock.step(WorldLock.currentAge())
+	if step >= Eggs.BOSS_STEP then
+		return "Boss defeated"
+	end
+	return WorldLock.fightLabel(nil, step + 1, false)
 end
 
 --- Ganze Zahl mit Apostroph ("1'100"), wie überall im Spiel (Config/Luck.formatInteger).
@@ -325,7 +336,7 @@ function WorldLock.eggLockShort(eggId: string): string
 		return ""
 	end
 	if not WorldLock.isAgeOpen(info.age) then
-		return `{WorldLock.previousAge(info.age) or "?"}-Boss`
+		return `{require(game:GetService("ReplicatedStorage").Shared.Config.AgeNames).of(WorldLock.previousAge(info.age) or "?")} boss`
 	end
 	return WorldLock.fightLabel(info.age, info.unlockStep, false)
 end

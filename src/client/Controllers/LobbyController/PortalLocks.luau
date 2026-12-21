@@ -86,7 +86,7 @@ local SETTINGS = {
 	-- STUDIO-TEST: Grösse und Lesbarkeit vom Platz aus (ca. 100 Studs entfernt), AlwaysOnTop über Spielern ok?
 	-- STUDIO-TEST: Nach einigen Rebirths sind die Schwellen 5-6-stellig ("Ab 12'000 Glück"): Zeile "Short" noch
 	-- lesbar (TextScaled)? Nach einem Rebirth springen die Schilder auf die neuen Schwellen?
-	billboardSize = UDim2.fromScale(13, 8),
+	billboardSize = UDim2.fromScale(9.1, 5.6),
 	billboardOffset = Vector3.new(0, 1, 0),
 	billboardMaxDistance = 240,
 	-- UI-Stil-Runde 08.12.2026: Farben aus Theme (Schild, Rand, Schloss-Kreis, Schwellen-Pille, Text)
@@ -105,7 +105,7 @@ local SETTINGS = {
 	--- Portalfläche, Abstand nach vorn, Sichtweite, Farben).
 	-- STUDIO-TEST: Leiste vom Platz aus lesbar, verdeckt sie Spieler im Portal nicht zu sehr? Vorn = -Z des Teils "Plane"
 	-- (wie PortalBuilder: Schild EraSign liegt bei z = -2.75); stimmt das bei allen vier Portalen?
-	stripSize = UDim2.fromScale(15, 3), -- lobbyview 08.12.2026: 12 x 2.4 war vom Spawn (99 Studs) kaum lesbar
+	stripSize = UDim2.fromScale(10.5, 2.1), -- lobbyview 08.12.2026: 12 x 2.4 war vom Spawn (99 Studs) kaum lesbar
 	stripHeight = 3,
 	stripForward = 1.2,
 	stripMaxDistance = 160,
@@ -283,7 +283,7 @@ local function buildBillboard(entry: Entry, adornee: BasePart): BillboardGui
 	signGradient.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(170, 175, 195))
 	signGradient.Parent = sign
 	buildLock(board)
-	textLabel(board, "Locked", "GESPERRT", 0.37, 0.17, SETTINGS.textColor, themeTitleFont)
+	textLabel(board, "Locked", "LOCKED", 0.37, 0.17, SETTINGS.textColor, themeTitleFont)
 	-- Schwelle als gelbe Pille ("Ab 550 Glück"), weisse Titelschrift mit Rand
 	local pill = Instance.new("Frame")
 	pill.Name = "ShortPill"

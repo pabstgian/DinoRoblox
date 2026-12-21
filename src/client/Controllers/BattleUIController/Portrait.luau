@@ -39,24 +39,41 @@ local function builder(): any
 		if module and module:IsA("ModuleScript") then
 			local ok, result = pcall(require, module)
 			dinoBuilder = if ok then result else false
-		else
-			dinoBuilder = false
-		end
+		end -- fehlt das Modul noch, beim nächsten Mal erneut versuchen
 	end
 	return if dinoBuilder == false then nil else dinoBuilder
 end
 
-type Job = { viewport: ViewportFrame, token: number, dinoId: string, placeholder: GuiObject }
+type Job = { viewport: ViewportFrame, token: number, dinoId: string, placeholder: GuiObject, tries: number? }
 local queue: { Job } = {}
 local tokens: { [ViewportFrame]: number } = setmetatable({}, { __mode = "k" }) :: any
 local connection: RBXScriptConnection? = nil
 
+local startQueue: () -> ()
+
+--- 19.12.2026 (Nutzer: nach dem Rebirth blieb ein Dino-Bild beim Platzhalter): klappt ein Bau nicht (Karte gerade
+--- ausgehängt, Modul noch nicht da, Fehler), wird er später wiederholt, solange die Karte noch diesen Dino will.
+local MAX_TRIES = 12
+local function retryLater(job: Job)
+	job.tries = (job.tries or 0) + 1
+	if (job.tries :: number) > MAX_TRIES then
+		return
+	end
+	task.delay(math.min(0.25 * (job.tries :: number), 2), function()
+		if tokens[job.viewport] == job.token then
+			table.insert(queue, job)
+			startQueue()
+		end
+	end)
+end
+
 local function buildJob(job: Job)
-	if tokens[job.viewport] ~= job.token or not job.viewport:IsDescendantOf(game) then
+	if tokens[job.viewport] ~= job.token then
 		return
 	end
 	local DB = builder()
-	if DB == nil then
+	if DB == nil or not job.viewport:IsDescendantOf(game) then
+		retryLater(job)
 		return
 	end
 	local ok, model = pcall(DB.build, job.dinoId, {
@@ -68,6 +85,7 @@ local function buildJob(job: Job)
 		castShadow = false,
 	})
 	if not ok or typeof(model) ~= "Instance" then
+		retryLater(job)
 		return
 	end
 	pcall(function()
@@ -100,13 +118,17 @@ local function process()
 	end
 end
 
+startQueue = function()
+	if connection == nil then
+		connection = RunService.Heartbeat:Connect(process)
+	end
+end
+
 local function request(viewport: ViewportFrame, dinoId: string, placeholder: GuiObject)
 	local token = (tokens[viewport] or 0) + 1
 	tokens[viewport] = token
 	table.insert(queue, { viewport = viewport, token = token, dinoId = dinoId, placeholder = placeholder })
-	if connection == nil then
-		connection = RunService.Heartbeat:Connect(process)
-	end
+	startQueue()
 end
 
 --- Farbpaar (oben, unten) einer Seltenheit wie die Kit-Karten.

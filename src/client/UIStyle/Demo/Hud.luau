@@ -22,17 +22,17 @@ Hud.sample = {
 	coins = 12500,
 	fossils = 350,
 	boosts = {
-		{ icon = "potion", text = "4:32", label = "Glückstrank" },
+		{ icon = "potion", text = "4:32", label = "Luck Potion" },
 		{ icon = "boost", text = "12:05", label = "Server-Boost" },
 		{ icon = "draw", text = "28:10", label = "Auto Open" },
 	},
 	menu = {
 		{ id = "Store", icon = "shop", label = "Store", family = "economy", badge = 0 },
-		{ id = "Inventory", icon = "inventory", label = "Inventar", family = "collect", badge = 3 },
+		{ id = "Inventory", icon = "inventory", label = "Inventory", family = "collect", badge = 3 },
 		{ id = "Index", icon = "lexicon", label = "Index", family = "collect", badge = 0 },
-		{ id = "Trade", icon = "trade", label = "Handel", family = "social", badge = 1 },
+		{ id = "Trade", icon = "trade", label = "Trade", family = "social", badge = 1 },
 		{ id = "Rebirth", icon = "rebirth", label = "Rebirth", family = "progress", badge = 0 },
-		{ id = "Playtime", icon = "gift", label = "Belohnung", family = "economy", badge = 2 },
+		{ id = "Playtime", icon = "gift", label = "Reward", family = "economy", badge = 2 },
 	},
 }
 
@@ -114,7 +114,7 @@ local function build()
 	}, luck)
 	Kit.text({
 		Name = "Caption",
-		text = "Glück",
+		text = "Luck",
 		font = "text",
 		size = Theme.textSize.tiny,
 		align = "Left",
@@ -172,7 +172,7 @@ local function build()
 	Kit.button({
 		parent = holder,
 		name = "Fight",
-		text = "KÄMPFEN",
+		text = "FIGHT",
 		icon = "battle",
 		color = "deny",
 		size = Vector2.new(m.fightW, m.fightH),

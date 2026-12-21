@@ -267,7 +267,7 @@ function Tribune.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 						signCf * CFrame.new(0, 0, -0.1),
 						V3(signW, signH, 0.3),
 						wd.board,
-						{ Kit.line(if age then age.name else ("Stufe " .. k), wd.text, nil, "LuckiestGuy") },
+						{ Kit.line(if age then require(game:GetService("ReplicatedStorage").Shared.Config.AgeNames).of(age.name) else ("Level " .. k), wd.text, nil, "LuckiestGuy") },
 						wd.text,
 						40
 					)

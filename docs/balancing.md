@@ -5,7 +5,7 @@ Agent 2 (Stats & Fakten). Daten in `src/shared/Data/`:
 | Datei | Inhalt |
 |---|---|
 | `DinoStats.luau` | 124 Dinos (100 aus dem Prompt + 24 Eiszeit-/Känozoikum-Tiere, Abschnitt 4a): Seltenheit, Rolle, HP/Angriff/Verteidigung/Tempo (Level 1), Spezialfähigkeit, echter Fakt, bodyPlan, Ernährung, Tags |
-| `HybridStats.luau` | 50 Hybride (Auswahl aus den 100 des Prompts): Seltenheit, Werte, Spezialfähigkeit, Passiv (maschinenlesbar), Fantasie-Text, Ernährung, Tags |
+| `HybridStats.luau` | 100 Hybride (1–50 Auswahl aus den 100 des Prompts, 51–100 neu seit 14.12.2026): Seltenheit, Werte, Spezialfähigkeit, Passiv (maschinenlesbar), Fantasie-Text, Ernährung, Tags |
 | `SpecialTypes.luau` | Katalog aller 31 Effekt-Typen (Spezial und Passiv) mit Parametern |
 | `Balance.luau` | Regeln und Zahlen, nach denen die Werte erzeugt wurden, plus Level-Skalierung, Stärkewert-Vorschlag und Kampf-Empfehlungen |
 | `Types.luau` | gemeinsame Luau-Typen |
@@ -796,6 +796,7 @@ Münzen für Packs insgesamt im Lauf: 86'268'035'054.
 - **Normal:** Lexikon nach 90 Tagen 122 von 124 Arten, Hybride 32,3 von 50.
 - **Hardcore:** Lexikon nach 90 Tagen 124 von 124 Arten, Hybride 36,5 von 50.
 - **Lexikon:** Hybride haben nie eine Variante (Labor setzt `None`) und zählen darum nur einen Platz. 124 × 7 + 50 = 918 Plätze, 100 % ist erreichbar.
+- **Nachtrag 14.12.2026 (Hybride 51–100):** Die Zahlen dieses Abschnitts sind vom Stand mit 50 Hybriden. Jetzt 124 × 7 + 100 = 968 Plätze; 124 Arten plus 100 Hybride (224) passen mit Gamepass (250 Plätze) knapp gleichzeitig hinein. Die Simulation ist nicht neu gelaufen.
 
 Chancen bei typischen Glückswerten (ohne Serie, Pack-Faktor 1):
 

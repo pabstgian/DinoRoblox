@@ -1,39 +1,31 @@
 --!strict
 --[[
-	SeasonPass.luau – Saison-Pass mit Gratis-Spur und Premium-Spur.
+	SeasonPass.luau – Saison-Pass mit Gratis-Spur (unten) und Premium-Spur (oben).
 
-	Die Gratis-Spur ist BEWUSST SCHWACH. Die guten Belohnungen liegen in der
-	Premium-Spur (gekauft über Monetization.products.SeasonPassPremium).
-
-	Aufbau:
-	- tierCount Stufen. Stufe n braucht xpForTier(n) Pass-XP:
-	      xpForTier(n) = baseXp + growth × (n - 1)
-	- Pass-XP gibt es pro Kampf (xpPerWin / xpPerLoss).
-	- Jede Spur hat eine Standard-Belohnung (default, oder nil = nichts) und
-	  Ausnahmen (overrides) für bestimmte Stufen. getReward(track, tier) liefert
-	  die Belohnung der Stufe.
+	Umbau 16.12.2026 (Wunsch des Nutzers):
+	- 50 Stufen, jeden KALENDERMONAT (UTC) eine neue Saison. Saison 1 = Dezember 2026, Saison 2 = Januar 2027 ...
+	  (Kalendermonat statt fester 30 Tage: Saisonstart immer am 1. um 00:00 UTC, Namen und Monat passen immer
+	  zusammen, kein Wegdriften. Die alte ID "S1" (56-Tage-Plan, Start ebenfalls 01.12.2026) bleibt gültig.)
+	- Pass-XP: Sieg = xpPerWin, Niederlage = lossXpShare (50 %) davon. Bot-Kämpfe zählen, Freundeskämpfe nicht
+	  (Config.Battle.modes.Friendly gibt keine Belohnung). Raids wie bisher (Config.Battle.bossRaid.rewards.seasonPassXp).
+	- Premium gilt für die laufende Saison: Kauf (Dev-Product "SeasonPassPremium", im Spielstand), VIP (Gamepass
+	  "VipLounge", jede Saison) oder Spielzeit-Belohnung (Sitzungs-Pass "SeasonPassPremium", nur bis Sitzungsende;
+	  Abgeholtes bleibt, offene Premium-Stufen sind danach wieder gesperrt).
+	- Belohnungen pro Stufe in `rewards` (unten): [Stufe] = { free = Reward, premium = Reward }.
 
 	Belohnungs-Typen (Reward.type):
-	  Currency   -> amount Zweitwährung
-	  LuckPotion -> count Glückstränke (je Luck.potion)
-	  Pack       -> packId, count. Eier statt Packs 09.12.2026: eine Ei-Belohnung. packId = alte Pack-ID
-	                (SmallPack / BigPack / MegaPack = Fossil-Ei Platz 5 / Fossil-Ei Platz 6 / Spezial-Ei des
-	                höchsten offenen Zeitalters, Eggs.fromLegacyPack mit dem Fortschritt des Spielers beim
-	                Abholen) oder eine Ei-Id ("Jura_5"). Vergabe nach packRewardMode (unten). Der Typ heisst
-	                weiter "Pack", damit gespeicherte Stände und der Client nicht brechen.
-	  Trophy     -> trophyId, permanente Trophäe (Park/Lexikon). Mit trophyPerSeason bekommt die
-	                ID die Saison angehängt ("SeasonFree_S1"), damit jede Saison eine eigene hat.
-	  InventorySlots -> slots, dauerhaft zusätzliche Inventarplätze
+	  Currency    -> amount Zweitwährung (Fossilien/Knochen)
+	  LuckPotion  -> count Glückstränke ×2 in den Vorrat (Luck.potion, der Spieler trinkt selbst)
+	  PotionTime  -> potionId, seconds: Trank sofort aktiv (z. B. LuckPotionX5 15 Min.; Luck.potionTiers)
+	  PassEgg     -> eggKind ("Coin" | "Fossil" | "Special" | "Hybrid" | "Premium"), count: echtes Ei öffnen
+	                 (DrawService.grantPassEgg, höchstes offenes Ei der Art, normale Enthüllung). Inventar voll:
+	                 nichts vergeben, Stufe bleibt abholbar.
+	  Pack / Trophy / InventorySlots -> alte Typen (bleiben lesbar, werden in der neuen Tabelle nicht benutzt)
 
-	Saison-Wechsel: neue Saison = Pass-Fortschritt zurücksetzen (Logik: SeasonPassService).
-	Saisons laufen automatisch nacheinander: Saison n beginnt bei
-	    schedule.firstSeasonStartUnix + (n - 1) × seasonLengthDays Tage
-	und hat die ID schedule.idPrefix .. n ("S1", "S2", ...). Die IDs stehen im Spielstand:
-	firstSeasonStartUnix, seasonLengthDays und idPrefix nach dem Start NICHT mehr ändern
-	(sonst springen alle Spieler in eine andere Saison).
+	Saison-IDs stehen im Spielstand: schedule.firstYear/firstMonth und idPrefix NICHT mehr ändern.
 ]]
 
-export type RewardType = "Currency" | "LuckPotion" | "Pack" | "Trophy" | "InventorySlots"
+export type RewardType = "Currency" | "LuckPotion" | "PotionTime" | "PassEgg" | "Pack" | "Trophy" | "InventorySlots"
 
 export type Reward = {
 	type: RewardType,
@@ -42,12 +34,16 @@ export type Reward = {
 	packId: string?,
 	trophyId: string?,
 	slots: number?,
+	eggKind: string?,
+	potionId: string?,
+	seconds: number?,
 }
 
 export type SeasonInfo = {
 	index: number,
 	id: string,
 	displayName: string,
+	monthName: string,
 	startsAt: number, -- Server-Unixzeit (UTC)
 	endsAt: number, -- Server-Unixzeit (UTC), exklusiv
 }
@@ -60,98 +56,179 @@ export type Track = {
 
 local SeasonPass = {}
 
---- Länge der Saison (OFFEN, Standard 8 Wochen).
-SeasonPass.seasonLengthDays = 56
-
 SeasonPass.rewardTypes = {
 	Currency = "Currency",
 	LuckPotion = "LuckPotion",
+	PotionTime = "PotionTime",
+	PassEgg = "PassEgg",
 	Pack = "Pack",
 	Trophy = "Trophy",
 	InventorySlots = "InventorySlots",
 }
 
---- Saison-Kalender (OFFEN, Standard). Saison 1 beginnt am 01.12.2026 00:00 UTC.
+--- 16.12.2026 (Wunsch des Nutzers): Saison = Kalendermonat (UTC). Saison 1 = Dezember 2026.
 SeasonPass.schedule = {
-	firstSeasonStartUnix = 1796083200, -- 2026-12-01T00:00:00Z
+	mode = "calendarMonth",
+	firstYear = 2026,
+	firstMonth = 12,
 	idPrefix = "S",
 }
 
---- Optionale Anzeigenamen je Saison-Nummer. Ohne Eintrag: "Saison <n>".
-SeasonPass.seasonDisplayNames = {} :: { [number]: string }
+--- Nur noch für alte Leser (früher feste Länge). Ungefähre Monatslänge.
+SeasonPass.seasonLengthDays = 30
 
---- Ei-Belohnungen (Typ "Pack"), Eier statt Packs 09.12.2026:
----   "Egg"      = Ei(er) direkt öffnen (DrawService.grantPack, Ergebnis als Draw.Result mit source "PackReward").
----                Fehlt der Platz für alle Eier oder klappt das Öffnen nicht, gibt es ersatzweise den Preis des
----                Eis × count in seiner Währung (Fossilien). Beim automatischen Abholen am Saisonende immer Gutschrift.
----   "Currency" = immer Gutschrift des Ei-Preises × count (wie früher mit den Pack-Preisen).
---- OFFEN: Ei-Preise sind viel kleiner als die alten Pack-Preise (Trias-Fossil-Ei 20 statt Kleines Pack 250).
+--- 16.12.2026 (Wunsch des Nutzers): Anzeigenamen je Saison-Nummer. Ohne Eintrag: "Saison <n>".
+SeasonPass.seasonDisplayNames = {
+	[1] = "Season 1",
+	[2] = "Season 2",
+	[3] = "Season 3",
+	[4] = "Season 4",
+	[5] = "Season 5",
+	[6] = "Season 6",
+	[7] = "Season 7",
+	[8] = "Season 8",
+	[9] = "Season 9",
+	[10] = "Season 10",
+	[11] = "Season 11",
+	[12] = "Season 12",
+} :: { [number]: string }
+
+SeasonPass.monthNames = {
+	"Januar", "Februar", "March", "April", "Mai", "Juni",
+	"Juli", "August", "September", "Oktober", "November", "Dezember",
+}
+
+--- Alte Ei-Belohnungen (Typ "Pack"): "Egg" = Ei öffnen, sonst Gutschrift. Neue Tabelle benutzt PassEgg.
 SeasonPass.packRewardMode = "Egg"
-
---- Anzeige der Ei-Belohnungen: Art des Eis (Packs.texts.kindNames) und Name, z. B. "1× Fossil-Ei: Bernstein-Ei".
 SeasonPass.eggRewardTemplate = "{count}× {kind}: {name}"
-
---- Trophäen-IDs je Saison eindeutig machen ("<trophyId>_<seasonId>").
 SeasonPass.trophyPerSeason = true
 
---- Beim Saisonwechsel erreichte, aber nicht abgeholte Belohnungen der alten Saison automatisch
---- gutschreiben (Spieler verlieren nichts, was sie schon verdient haben).
+--- Beim Saisonwechsel erreichte, nicht abgeholte Belohnungen der alten Saison automatisch gutschreiben.
+--- 16.12.2026: Ei-Belohnungen (PassEgg) kommen dabei als Ei-Guthaben in extra.SeasonPass.pendingEggs und
+--- öffnen sich mit "Alle abholen" in der neuen Saison (die Enthüllung braucht einen Spieler, der zuschaut).
 SeasonPass.autoClaimOnSeasonEnd = true
 
 SeasonPass.tierCount = 50
 
---- Pass-XP pro Kampf (OFFEN, Standard).
+--- 16.12.2026 (Wunsch des Nutzers): Pass-XP pro Kampf. Niederlage = lossXpShare des Sieges (50 %).
 SeasonPass.xpPerWin = 50
-SeasonPass.xpPerLoss = 15
+SeasonPass.lossXpShare = 0.5
+SeasonPass.xpPerLoss = math.floor(SeasonPass.xpPerWin * SeasonPass.lossXpShare + 0.5)
 
 --- XP pro Stufe: baseXp + growth × (Stufe - 1).
---- Fehler-Runde 07.12.2026: growth 10 -> 4 (docs/balancing.md 13.2, Befund 7). Gesamt 17'250 -> 9'900 Pass-XP;
---- bei 10 erreichte ein Gelegenheitsspieler (30 Min./Tag) nur Stufe 38 von 50 und verpasste die Premium-Höhepunkte.
+--- 16.12.2026: Monatssaison (30 statt 56 Tage) -> 75 + 2 × (n - 1), gesamt 6'200 Pass-XP (vorher 9'900),
+--- also ca. 124 Siege oder 248 Niederlagen pro Monat bis Stufe 50.
+--- 16.12.2026 (Wunsch des Nutzers "etwas günstiger", dann "Zwischending"): baseXp 75 -> 62, gesamt 5'550 Pass-XP
+--- (-10 %), Stufe 1 nach 2 Siegen, Stufe 5 nach 7, Stufe 10 nach 15, Stufe 30 nach 55, Stufe 50 nach 111 Siegen.
 SeasonPass.xpPerTier = {
-	baseXp = 100,
-	growth = 4,
+	baseXp = 62,
+	growth = 2,
 }
 
---- Gratis-Spur: bewusst schwach (kleine Fossilien-Beträge alle 5 Stufen, ein Trank, eine Trophäe).
-SeasonPass.free = {
-	displayName = "Gratis",
-	default = nil,
-	overrides = {
-		[5] = { type = "Currency", amount = 25 },
-		[10] = { type = "Currency", amount = 40 },
-		[15] = { type = "Currency", amount = 40 },
-		[20] = { type = "Currency", amount = 60 },
-		[25] = { type = "LuckPotion", count = 1 },
-		[30] = { type = "Currency", amount = 60 },
-		[35] = { type = "Currency", amount = 80 },
-		[40] = { type = "Currency", amount = 80 },
-		[45] = { type = "Currency", amount = 100 },
-		[50] = { type = "Trophy", trophyId = "SeasonFree" },
-	},
-} :: Track
+--- 16.12.2026 (Wunsch des Nutzers): VIP (Gamepass "VipLounge", Config/Monetization) – Premium in jeder Saison
+--- plus xpBonus auf jede Pass-XP-Gutschrift aus Kämpfen.
+SeasonPass.vip = {
+	passKey = "VipLounge",
+	xpBonus = 0.25,
+}
 
---- Premium-Spur: jede Stufe etwas, alle 5 Stufen ein Trank, grössere Preise bei Meilensteinen.
-SeasonPass.premium = {
-	displayName = "Premium",
-	default = { type = "Currency", amount = 75 },
-	overrides = {
-		[5] = { type = "LuckPotion", count = 1 },
-		-- Eier statt Packs 09.12.2026: SmallPack = Fossil-Ei (Platz 5), BigPack = Fossil-Ei (Platz 6),
-		-- MegaPack = Spezial-Ei, jeweils im höchsten offenen Zeitalter des Spielers (Eggs.fromLegacyPack)
-		[10] = { type = "Pack", packId = "SmallPack", count = 1 },
-		[12] = { type = "InventorySlots", slots = 10 },
-		[15] = { type = "LuckPotion", count = 2 },
-		[20] = { type = "Pack", packId = "SmallPack", count = 2 },
-		[24] = { type = "InventorySlots", slots = 10 },
-		[25] = { type = "Pack", packId = "BigPack", count = 1 },
-		[30] = { type = "LuckPotion", count = 3 },
-		[35] = { type = "Pack", packId = "BigPack", count = 1 },
-		[36] = { type = "InventorySlots", slots = 10 },
-		[40] = { type = "Pack", packId = "BigPack", count = 2 },
-		[45] = { type = "LuckPotion", count = 5 },
-		[50] = { type = "Pack", packId = "MegaPack", count = 1 },
-	},
-} :: Track
+--- 16.12.2026 (Wunsch des Nutzers): Robux-Skip (Dev-Product "SeasonPassSkip", Platzhalter-ID 0): genau eine
+--- Stufe weiter. Ist die letzte Stufe schon erreicht, wenn der Kauf ankommt: refundFossils als Ausgleich.
+SeasonPass.skip = {
+	productKey = "SeasonPassSkip",
+	refundFossils = 1000,
+}
+
+--- Premium-Kauf (Dev-Product, pro Saison) und Spielzeit-Premium (Sitzungs-Pass, Config/PlaytimeRewards.sessionPass.pool).
+SeasonPass.premiumKey = "SeasonPassPremium"
+
+--- 16.12.2026: Ei-Arten der Pass-Eier (Vertrag DrawService.grantPassEgg / getPassEggPreview, EggModel.buildPassEgg).
+--- name = Anzeige, falls der DrawService (noch) keine Vorschau liefert; icon = Ersatz-Bild (Config/UiIcons).
+SeasonPass.eggKinds = {
+	Coin = { name = "Coin Egg", icon = "eggBasic", color = "coins" },
+	Fossil = { name = "Bone Egg", icon = "egg", color = "fossils" },
+	Special = { name = "Special Egg", icon = "special", color = "accent" },
+	Hybrid = { name = "Hybrid Egg", icon = "hybrid", color = "level" },
+	Premium = { name = "Premium Egg", icon = "eggGolden", color = "level" },
+} :: { [string]: { name: string, icon: string, color: string } }
+
+--- Höchstens so viele Eier pro Stufe (Schutz; Inventar braucht so viele freie Plätze).
+SeasonPass.maxEggsPerTier = 5
+
+---------------------------------------------------------------------------
+-- 16.12.2026 (Wunsch des Nutzers): 50 Stufen. Gratis bewusst schwächer, Premium deutlich stärker.
+-- Münz-Ei, Knochen-Ei (Fossil), Spezial-Ei, Hybrid-Ei (nur im Pass), Premium-Ei.
+-- Glückstrank = ×2 30 Min. in den Vorrat; Trank ×5/×10 = sofort aktiv.
+---------------------------------------------------------------------------
+local function egg(kind: string, count: number): Reward
+	return { type = "PassEgg", eggKind = kind, count = count }
+end
+local function bones(amount: number): Reward
+	return { type = "Currency", amount = amount }
+end
+local function potions(count: number): Reward
+	return { type = "LuckPotion", count = count }
+end
+local function boost(potionId: string, minutes: number): Reward
+	return { type = "PotionTime", potionId = potionId, seconds = minutes * 60 }
+end
+
+SeasonPass.rewards = {
+	[1] = { free = egg("Coin", 1), premium = egg("Coin", 2) },
+	[2] = { free = bones(50), premium = bones(200) },
+	[3] = { free = potions(1), premium = egg("Fossil", 1) },
+	[4] = { free = egg("Coin", 1), premium = potions(2) },
+	[5] = { free = egg("Fossil", 1), premium = egg("Premium", 1) },
+	[6] = { free = bones(75), premium = egg("Coin", 3) },
+	[7] = { free = egg("Coin", 1), premium = bones(300) },
+	[8] = { free = potions(1), premium = egg("Special", 1) },
+	[9] = { free = bones(100), premium = egg("Fossil", 2) },
+	[10] = { free = egg("Fossil", 1), premium = egg("Hybrid", 1) },
+	[11] = { free = egg("Coin", 1), premium = boost("LuckPotionX5", 15) },
+	[12] = { free = bones(100), premium = egg("Coin", 3) },
+	[13] = { free = potions(1), premium = bones(400) },
+	[14] = { free = egg("Coin", 1), premium = egg("Fossil", 2) },
+	[15] = { free = egg("Fossil", 1), premium = egg("Premium", 1) },
+	[16] = { free = bones(125), premium = potions(3) },
+	[17] = { free = egg("Coin", 1), premium = egg("Coin", 4) },
+	[18] = { free = potions(1), premium = egg("Special", 1) },
+	[19] = { free = bones(150), premium = bones(500) },
+	[20] = { free = egg("Special", 1), premium = egg("Premium", 1) },
+	[21] = { free = egg("Coin", 1), premium = egg("Fossil", 3) },
+	[22] = { free = bones(150), premium = potions(3) },
+	[23] = { free = potions(1), premium = egg("Coin", 4) },
+	[24] = { free = egg("Coin", 2), premium = bones(600) },
+	[25] = { free = egg("Fossil", 2), premium = egg("Hybrid", 1) },
+	[26] = { free = bones(175), premium = boost("LuckPotionX5", 15) },
+	[27] = { free = egg("Coin", 2), premium = egg("Fossil", 3) },
+	[28] = { free = potions(1), premium = egg("Special", 2) },
+	[29] = { free = bones(200), premium = egg("Coin", 5) },
+	[30] = { free = egg("Fossil", 2), premium = egg("Premium", 1) },
+	[31] = { free = egg("Coin", 2), premium = bones(700) },
+	[32] = { free = bones(200), premium = potions(4) },
+	[33] = { free = potions(2), premium = egg("Fossil", 3) },
+	[34] = { free = egg("Coin", 2), premium = egg("Coin", 5) },
+	[35] = { free = egg("Fossil", 2), premium = egg("Premium", 2) },
+	[36] = { free = bones(250), premium = bones(800) },
+	[37] = { free = egg("Coin", 2), premium = boost("LuckPotionX10", 15) },
+	[38] = { free = potions(2), premium = egg("Special", 2) },
+	[39] = { free = bones(250), premium = egg("Fossil", 4) },
+	[40] = { free = egg("Special", 1), premium = egg("Hybrid", 1) },
+	[41] = { free = egg("Coin", 3), premium = egg("Coin", 5) },
+	[42] = { free = bones(300), premium = bones(1000) },
+	[43] = { free = potions(2), premium = potions(5) },
+	[44] = { free = egg("Fossil", 2), premium = egg("Fossil", 4) },
+	[45] = { free = egg("Fossil", 3), premium = egg("Premium", 2) },
+	[46] = { free = bones(300), premium = egg("Special", 3) },
+	[47] = { free = egg("Coin", 3), premium = bones(1200) },
+	[48] = { free = potions(3), premium = boost("LuckPotionX10", 30) },
+	[49] = { free = bones(400), premium = egg("Premium", 3) },
+	[50] = { free = egg("Hybrid", 1), premium = egg("Hybrid", 2) },
+} :: { [number]: { free: Reward?, premium: Reward? } }
+
+--- Alte Spuren (nur noch Anzeigename; Belohnungen kommen aus `rewards`).
+SeasonPass.free = { displayName = "Free", default = nil, overrides = {} } :: Track
+SeasonPass.premium = { displayName = "Premium", default = nil, overrides = {} } :: Track
 
 --- Benötigte Pass-XP für Stufe `tier` (1-basiert).
 function SeasonPass.xpForTier(tier: number): number
@@ -180,14 +257,30 @@ function SeasonPass.tierForXp(xp: number): number
 	return SeasonPass.tierCount
 end
 
+--- Unixzeit (UTC) des 1. eines Monats 00:00 (ohne os.time: das rechnet in der Ortszeit des Rechners).
+local function monthStartUnix(year: number, month: number): number
+	local y = if month <= 2 then year - 1 else year
+	local era = y // 400
+	local yoe = y - era * 400
+	local mp = (month + 9) % 12
+	local doy = (153 * mp + 2) // 5
+	local doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+	local days = era * 146097 + doe - 719468
+	return days * 86400
+end
+SeasonPass.monthStartUnix = monthStartUnix
+
+--- Jahr und Monat der Saison `index` (1-basiert).
+local function yearMonthOf(index: number): (number, number)
+	local zero = (SeasonPass.schedule.firstMonth - 1) + (index - 1)
+	return SeasonPass.schedule.firstYear + zero // 12, zero % 12 + 1
+end
+
 --- Saison-Nummer (1-basiert) zur Server-Unixzeit `now`. Vor dem Start von Saison 1 gilt Saison 1.
 function SeasonPass.getSeasonIndex(now: number): number
-	local length = SeasonPass.seasonLengthDays * 86400
-	local elapsed = now - SeasonPass.schedule.firstSeasonStartUnix
-	if elapsed < 0 then
-		return 1
-	end
-	return math.floor(elapsed / length) + 1
+	local t = os.date("!*t", math.floor(now)) :: any
+	local index = (t.year - SeasonPass.schedule.firstYear) * 12 + (t.month - SeasonPass.schedule.firstMonth) + 1
+	return math.max(index, 1)
 end
 
 --- Saison-ID zu einer Saison-Nummer ("S1", "S2", ...).
@@ -208,16 +301,17 @@ function SeasonPass.parseSeasonIndex(seasonId: string): number?
 	return n
 end
 
---- Saison zu einer Saison-Nummer (Start, Ende, Name).
+--- Saison zu einer Saison-Nummer (Start, Ende, Name, Monat).
 function SeasonPass.getSeasonByIndex(index: number): SeasonInfo
-	local length = SeasonPass.seasonLengthDays * 86400
-	local startsAt = SeasonPass.schedule.firstSeasonStartUnix + (index - 1) * length
+	local year, month = yearMonthOf(index)
+	local nextYear, nextMonth = yearMonthOf(index + 1)
 	return {
 		index = index,
 		id = SeasonPass.getSeasonId(index),
-		displayName = SeasonPass.seasonDisplayNames[index] or `Saison {index}`,
-		startsAt = startsAt,
-		endsAt = startsAt + length,
+		displayName = SeasonPass.seasonDisplayNames[index] or `Season {index}`,
+		monthName = `{SeasonPass.monthNames[month]} {year}`,
+		startsAt = monthStartUnix(year, month),
+		endsAt = monthStartUnix(nextYear, nextMonth),
 	}
 end
 
@@ -228,6 +322,10 @@ end
 
 --- Belohnung einer Stufe. `trackId` = "free" oder "premium". nil = keine Belohnung.
 function SeasonPass.getReward(trackId: string, tier: number): Reward?
+	local row = SeasonPass.rewards[tier]
+	if row ~= nil then
+		return if trackId == "premium" then row.premium else row.free
+	end
 	local track: Track = if trackId == "premium" then SeasonPass.premium else SeasonPass.free
 	return track.overrides[tier] or track.default
 end

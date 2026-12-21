@@ -8,21 +8,30 @@
 	  - im nächsten Zeitalter noch kein Trainer besiegt ist (Attribut AgeProgress, AgeService),
 	  - das grosse Tutorial fertig ist (TutorialController.isActive() = false) und man nicht kämpft.
 	Dann: Pfeil am Boden und über dem Portal (TutorialController/Arrow, Ziel "zone:AgePortal") und eine kleine Tafel.
+	19.12.2026 (Wunsch des Nutzers): steht die Zeitmaschine (Attribut TimeMachine = "open": 3 Rebirths und Eiszeit-Boss),
+	sagt die Tutorial-Tafel rechts kurz "Nächste Welt offen!", mit Pfeilen am Boden zur Zeitmaschine. Weg, sobald man
+	einmal in der Drachenwelt war (bis zum nächsten Öffnen bzw. Beitritt). Texte: Config/TimeMachine guide*.
+
 	Wer durch das Portal reist, ist im neuen Zeitalter (dort ist dessen Portal noch zu): Hinweis weg. Nach jedem
 	weiteren Boss kommt er wieder, bis man im neuen Zeitalter den ersten Trainer besiegt.
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local Kit = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
 
 local Eggs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript) :: any
 
+local TimeMachine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("TimeMachine") :: ModuleScript) :: any
+
 local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+local Theme = Kit.Theme
+local NOTICE_SCALE: number = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("NoticeScale") :: ModuleScript) :: any
 
 local SETTINGS = {
-	title = "Neues Zeitalter offen!",
-	body = "Lauf in das riesige Portal und reise nach %s.",
+	title = "%s unlocked!",
+	body = "Walk through the giant portal to travel there.",
 	arrowLabel = "Portal",
 	refreshSeconds = 0.5,
 }
@@ -31,10 +40,15 @@ local PortalGuideController = {}
 
 local arrow: any = nil
 local tutorial: any = nil
-local gui: ScreenGui? = nil
 local panel: Frame? = nil
-local bodyLabel: TextLabel? = nil
+local headline: TextLabel? = nil
+local notice: Frame? = nil
+local destination: string? = nil
 local shown = false
+local tutorialView: any = nil
+local machineShown = false
+--- true, sobald der Spieler seit dem Öffnen der Zeitmaschine in der Drachenwelt war (Hinweis erledigt).
+local machineUsed = false
 
 local function loadModule(parent: Instance, name: string): any
 	local module = parent:FindFirstChild(name)
@@ -90,74 +104,111 @@ local function build()
 	screen.Name = "PortalGuide"
 	screen.ResetOnSpawn = false
 	screen.DisplayOrder = 8
-	screen.Parent = localPlayer:WaitForChild("PlayerGui")
-	gui = screen
-
-	local frame = Instance.new("Frame")
-	frame.Name = "Panel"
-	frame.AnchorPoint = Vector2.new(1, 0.5)
-	frame.Position = UDim2.new(1, -12, 0.48, 0)
-	frame.Size = UDim2.fromOffset(290, 96)
-	frame.BackgroundColor3 = Color3.fromRGB(214, 244, 226)
-	frame.Visible = false
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 12)
-	corner.Parent = frame
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(176, 92, 255)
-	stroke.Thickness = 3
-	stroke.Parent = frame
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 12)
-	pad.PaddingRight = UDim.new(0, 12)
-	pad.PaddingTop = UDim.new(0, 8)
-	pad.Parent = frame
-	frame.Parent = screen
-	panel = frame
-
-	local title = Instance.new("TextLabel")
-	title.BackgroundTransparency = 1
-	title.Size = UDim2.new(1, 0, 0, 28)
-	title.Font = Enum.Font.FredokaOne
-	title.TextSize = 22
-	title.TextColor3 = Color3.fromRGB(255, 255, 255)
-	title.TextStrokeTransparency = 0
-	title.TextStrokeColor3 = Color3.fromRGB(90, 40, 140)
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = "🌀 " .. SETTINGS.title
-	title.Parent = frame
-
-	local body = Instance.new("TextLabel")
-	body.BackgroundTransparency = 1
-	body.Position = UDim2.fromOffset(0, 30)
-	body.Size = UDim2.new(1, 0, 0, 52)
-	body.Font = Enum.Font.FredokaOne
-	body.TextSize = 17
-	body.TextColor3 = Color3.fromRGB(40, 50, 60)
-	body.TextWrapped = true
-	body.TextXAlignment = Enum.TextXAlignment.Left
-	body.TextYAlignment = Enum.TextYAlignment.Top
-	body.Text = ""
-	body.Parent = frame
-	bodyLabel = body
+	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	-- Der Wegweiser teilt sich die obere Mitte mit Warnungen. Der Pfeil bleibt unabhängig.
+	local function updateVisibility()
+		screen.Enabled = playerGui:GetAttribute("DinosaurrOverlayQuiet") ~= true
+			and playerGui:GetAttribute("DinosaurrMeteorHeadline") ~= true
+			and playerGui:GetAttribute("DinosaurrAnnouncementActive") ~= true
+			and playerGui:GetAttribute("DinosaurrDrawInset") == nil
+			and playerGui:GetAttribute("DinosaurrEggPreview") ~= true
+		playerGui:SetAttribute("DinosaurrPortalGuide", screen.Enabled and shown)
+	end
+	for _, attr in { "DinosaurrOverlayQuiet", "DinosaurrMeteorHeadline", "DinosaurrEggPreview",
+		"DinosaurrAnnouncementActive", "DinosaurrDrawInset" } do
+		playerGui:GetAttributeChangedSignal(attr):Connect(updateVisibility)
+	end
+	updateVisibility()
+	screen.Parent = playerGui
+	local holder: Frame = Kit.new("Frame", {
+		Name = "Panel", AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 10), Visible = false,
+	}, screen)
+	holder:GetPropertyChangedSignal("Visible"):Connect(updateVisibility)
+	local device = Kit.new("UIScale", { Name = "DeviceScale" }, holder)
+	local card: Frame = Kit.new("Frame", {
+		Name = "Portal", AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Theme.colors.white, corner = 14,
+		stroke = { color = Theme.colors.outline, thickness = 3 },
+		gradient = { top = Theme.colors.panelTop, bottom = Theme.colors.panelBottom },
+	}, holder)
+	Kit.new("UIShadow", {
+		Color = Theme.colors.dim, Transparency = 0.44,
+		Offset = UDim2.fromOffset(0, 4), BlurRadius = UDim.new(0, 9),
+	}, card)
+	Kit.new("UIStroke", {
+		BorderStrokePosition = Enum.BorderStrokePosition.Inner, Color = Theme.colors.white,
+		Thickness = 1.5, Transparency = 0.8,
+	}, card)
+	local header: Frame = Kit.new("Frame", {
+		Name = "Header", Size = UDim2.fromScale(1, 0.42), ZIndex = 2,
+		BackgroundColor3 = Theme.colors.white, corner = 14, gradient = Theme.families.blue,
+	}, card)
+	local corners = header:FindFirstChildOfClass("UICorner") :: UICorner
+	corners.BottomLeftRadius = UDim.new()
+	corners.BottomRightRadius = UDim.new()
+	Kit.studs(header, 310, 38, Theme.studs.headerTransparency, 1, 14)
+	Kit.new("Frame", {
+		Name = "Separator", Position = UDim2.new(0, 0, 1, -1),
+		Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = Theme.colors.outline, ZIndex = 2,
+	}, header)
+	local title: TextLabel = Kit.text({
+		Name = "Destination", font = "title", size = 21, TextScaled = true, TextWrapped = false,
+		Position = UDim2.new(0.19, 0, 0, 4), Size = UDim2.new(0.81, -8, 1, -9),
+		textStroke = 2, ZIndex = 3,
+	}, header)
+	Kit.new("UITextSizeConstraint", { MaxTextSize = 22 }, title)
+	local body = Kit.text({
+		Name = "Instruction", text = SETTINGS.body, size = 16,
+		Position = UDim2.new(0.19, 0, 0.42, 3), Size = UDim2.new(0.81, -8, 0.58, -8),
+		TextScaled = true, TextWrapped = true, textStroke = 1.5, ZIndex = 3,
+	}, card)
+	Kit.new("UITextSizeConstraint", { MaxTextSize = 17 }, body)
+	local medal = Kit.new("Frame", {
+		Name = "Medal", AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.065, 0.5), Size = UDim2.fromScale(0.22, 0.78),
+		BackgroundColor3 = Theme.colors.white, corner = Theme.corner.round,
+		gradient = Theme.families.amber, stroke = { color = Theme.colors.outline, thickness = 3 }, ZIndex = 4,
+	}, card)
+	Kit.new("UIStroke", {
+		BorderStrokePosition = Enum.BorderStrokePosition.Inner, Color = Theme.colors.white,
+		Thickness = 2, Transparency = 0.42,
+	}, medal)
+	Kit.icon("trophy", 52, medal, {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.88, 0.88), Rotation = -10, ZIndex = 5,
+	})
+	local function layout()
+		local viewport = screen.AbsoluteSize
+		if viewport.X < 1 or viewport.Y < 1 then return end
+		local s = Theme.computeScale(viewport, Kit.isTouch())
+		local compact = Theme.isCompact(viewport / s)
+		local width = if compact then 250 else 316
+		holder.Size = UDim2.fromOffset(width, if compact then 72 else 90)
+		device.Scale = math.min(s, viewport.X * 0.82 / width) * NOTICE_SCALE
+		-- 19.12.2026: in die freie Mitte der Roblox-Leiste (UI/TopLift)
+		local TopLift = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("TopLift") :: ModuleScript) :: any
+		holder.Position = UDim2.new(0.5, 0, 0, 10 - TopLift.get())
+	end
+	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+	layout()
+	panel, notice, headline = holder, card, title
 end
 
 local function show(age: string)
-	local frame = panel
-	if frame == nil then
+	local frame, card, title = panel, notice, headline
+	if not frame or not card or not title then
 		return
 	end
-	local body = bodyLabel
-	if body then
-		body.Text = string.format(SETTINGS.body, age)
+	if destination ~= age then
+		destination = age
+		title.Text = string.format(SETTINGS.title, age)
 	end
 	if not shown then
 		shown = true
 		frame.Visible = true
-		local scale = frame:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
-		scale.Scale = 0.6
-		scale.Parent = frame
-		TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+		Kit.fx.pop(card, 0.75, 0.25)
 		if arrow and type(arrow.setTarget) == "function" then
 			pcall(arrow.setTarget, "zone:AgePortal", SETTINGS.arrowLabel)
 		end
@@ -178,19 +229,103 @@ local function hide()
 	end
 end
 
+--- 19.12.2026: Soll der Hinweis zur Zeitmaschine stehen?
+local function machineWanted(): boolean
+	if localPlayer:GetAttribute(TimeMachine.attributes.state) ~= "open" then
+		machineUsed = false
+		return false
+	end
+	if localPlayer:GetAttribute(TimeMachine.attributes.world) ~= nil then
+		machineUsed = true
+	end
+	if machineUsed or localPlayer:GetAttribute("InBattle") == true or localPlayer:GetAttribute("BattleViewOpen") == true then
+		return false
+	end
+	return not (tutorial and type(tutorial.isActive) == "function" and tutorial.isActive())
+end
+
+local function setLobbyGuideHidden(hidden: boolean)
+	local lobby = loadModule(script.Parent, "LobbyController")
+	if lobby and type(lobby.setGuideHidden) == "function" then
+		pcall(lobby.setGuideHidden, hidden)
+	end
+end
+
+local function showMachine()
+	local text = TimeMachine.text
+	if not machineShown then
+		machineShown = true
+		setLobbyGuideHidden(true)
+	end
+	if arrow and type(arrow.setTarget) == "function" then
+		pcall(arrow.setTarget, "zone:AgePortal", text.guideLabel)
+	end
+	local distance = if arrow and type(arrow.distance) == "function" then arrow.distance() else nil
+	-- im Park oder weit weg (andere Welt): keine Tafel
+	local near = distance ~= nil and distance < 700
+	if tutorialView then
+		if near then
+			local meters = math.floor((distance :: number) / 2 + 0.5) * 2
+			tutorialView.render({
+				key = `TimeMachine|{meters}`,
+				stepIndex = 1,
+				stepCount = 1,
+				stepText = text.guideStep,
+				family = "amber",
+				icon = "special",
+				title = text.guideTitle,
+				body = text.guideBody,
+				progress = { value = math.clamp(1 - (distance :: number) / 120, 0.05, 1), max = 1, text = `{meters} m` },
+				buttons = {},
+				canSkip = false,
+				rewardHint = nil,
+			})
+		end
+		tutorialView.setPanelVisible(near)
+	end
+end
+
+local function hideMachine()
+	if not machineShown then
+		return
+	end
+	machineShown = false
+	if tutorial and type(tutorial.isActive) == "function" and tutorial.isActive() then
+		return -- das grosse Tutorial benutzt Tafel und Pfeil selbst
+	end
+	if tutorialView then
+		tutorialView.setPanelVisible(false)
+	end
+	if arrow and type(arrow.setTarget) == "function" then
+		pcall(arrow.setTarget, nil)
+	end
+	setLobbyGuideHidden(false)
+end
+
 function PortalGuideController:Start()
 	local controllers = script.Parent
 	local tutorialFolder = controllers:FindFirstChild("TutorialController")
 	tutorial = loadModule(controllers, "TutorialController")
 	arrow = if tutorialFolder then loadModule(tutorialFolder, "Arrow") else nil
+	tutorialView = if tutorialFolder then loadModule(tutorialFolder, "View") else nil
 	build()
 	task.spawn(function()
 		while true do
-			local ok, age = pcall(targetAge)
-			if ok and age ~= nil then
-				show(age)
-			else
+			local okMachine, wanted = pcall(machineWanted)
+			if okMachine and wanted then
 				hide()
+				local okShow, err = pcall(showMachine)
+				if not okShow then
+					warn(`[PortalGuide] Zeitmaschine: {err}`)
+				end
+			else
+				hideMachine()
+				local ok, age = pcall(targetAge)
+				if ok and age ~= nil and localPlayer:GetAttribute(TimeMachine.attributes.state) ~= "open" then
+					show(age)
+				else
+					hide()
+				end
 			end
 			task.wait(SETTINGS.refreshSeconds)
 		end

@@ -39,9 +39,9 @@ export type PortalDef = {
 local list: { PortalDef } = {
 	{
 		id = "Trias",
-		displayName = "Trias-Portal",
+		displayName = "Triassic Portal",
 		eraName = "Trias",
-		eraText = "vor ca. 252 bis 201 Mio. Jahren",
+		eraText = "about 252 to 201 million years ago",
 		dinoIds = {
 			"Coelophysis",
 			"Herrerasaurus",
@@ -66,9 +66,9 @@ local list: { PortalDef } = {
 	},
 	{
 		id = "Jura",
-		displayName = "Jura-Portal",
+		displayName = "Jurassic Portal",
 		eraName = "Jura",
-		eraText = "vor ca. 201 bis 145 Mio. Jahren",
+		eraText = "about 201 to 145 million years ago",
 		dinoIds = {
 			"Brachiosaurus",
 			"Stegosaurus",
@@ -100,9 +100,9 @@ local list: { PortalDef } = {
 	},
 	{
 		id = "Kreide",
-		displayName = "Kreide-Portal",
+		displayName = "Cretaceous Portal",
 		eraName = "Kreide",
-		eraText = "vor ca. 145 bis 66 Mio. Jahren",
+		eraText = "about 145 to 66 million years ago",
 		dinoIds = {
 			"TyrannosaurusRex",
 			"Triceratops",
@@ -162,9 +162,9 @@ local list: { PortalDef } = {
 		-- Nicht alle lebten in der Eiszeit im engen Sinn (z. B. Titanoboa, Basilosaurus); der Name
 		-- ist der Spielname des Portals, das Zeitalter heisst Känozoikum (Erdneuzeit).
 		id = "Eiszeit",
-		displayName = "Eiszeit-Portal",
-		eraName = "Känozoikum",
-		eraText = "vor ca. 66 Mio. Jahren bis vor wenigen Jahrhunderten",
+		displayName = "Ice Age Portal",
+		eraName = "Cenozoic",
+		eraText = "from about 66 million years ago to a few centuries ago",
 		dinoIds = {
 			"Megalodon",  -- *
 			"Titanoboa",  -- *

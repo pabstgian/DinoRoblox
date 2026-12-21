@@ -33,8 +33,8 @@ LexiconDetail.Settings = {
 	chip = Vector2.new(76, 30),
 	chipCompact = Vector2.new(70, 26),
 	chipGap = 6,
-	hiddenText = "Noch nicht entdeckt. Öffne Eier im Shop, erschaffe Hybride im Fuser oder tausche mit anderen Spielern.",
-	statsTitle = "Werte auf Level 1",
+	hiddenText = "Not discovered yet. Open eggs in the shop, create hybrids in the Fuser or trade with other players.",
+	statsTitle = "Stats at level 1",
 	--- Reihenfolge und Icons der Werte (Config/UiIcons).
 	stats = { { key = "hp", icon = "hp" }, { key = "attack", icon = "attack" }, { key = "defense", icon = "defense" }, { key = "speed", icon = "speed" } },
 }
@@ -191,7 +191,7 @@ function LexiconDetail.new()
 		end
 		Kit.text({
 			Name = "VariantsTitle",
-			text = `Varianten {have}/{#variants}`,
+			text = `Variants {have}/{#variants}`,
 			font = "title",
 			size = Theme.textSize.body,
 			align = "Left",

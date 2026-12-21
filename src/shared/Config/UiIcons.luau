@@ -87,6 +87,12 @@ UiIcons.assetIds = {
 	chestSilver = "rbxassetid://140198739583172",
 	chestWood = "rbxassetid://107119558169681",
 	coinStack = "rbxassetid://92714390850241",
+	-- 21.12.2026: coinPile = Münze, die im Shop immer Münze bleibt (andere Schreibweise derselben ID, damit der
+	-- DragonCurrencyController sie nicht tauscht). dragonScales = Währung der Drachenwelt (tools/uiassets/waehrung.py).
+	coinPile = "http://www.roblox.com/asset/?id=140052729387639",
+	fossilSkull = "http://www.roblox.com/asset/?id=124247822370429", -- Schädel, der immer Schädel bleibt
+	dragonScales = "rbxassetid://126343365558732",
+	dragonCrystals = "rbxassetid://72694112707153", -- 21.12.2026: Zweitwährung der Drachenwelt
 	eggBasic = "rbxassetid://81732365748770",
 	eggGolden = "rbxassetid://137153582951449",
 	eggHatch = "rbxassetid://133559441865812",
@@ -95,6 +101,9 @@ UiIcons.assetIds = {
 	limitedStar = "rbxassetid://139244077356234",
 	luckBoost = "rbxassetid://82394411292575",
 	luckPotion = "rbxassetid://77235148284093",
+	-- 19.12.2026: gleiche Flasche, ×5 blau, ×10 feuerfarben. Bis die eingefärbten Bilder hochgeladen sind: grüne Flasche.
+	luckPotion5 = "rbxassetid://121191620316817",
+	luckPotion10 = "rbxassetid://93295593705905",
 	moneyBag = "rbxassetid://103676020584466",
 	mysteryBox = "rbxassetid://88146887977420",
 	premiumPass = "rbxassetid://129906382930271",

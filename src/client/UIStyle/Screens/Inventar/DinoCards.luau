@@ -11,6 +11,7 @@
 	  Flags     kleine Marken links unter dem Level (⚔ Team, ⭐ Favorit, 🔒 Schutz, 🦴 Fossil)
 	  Selected  grüner Schleier, dazu der grüne Haken der Karte (Handel: im Angebot, Team: im Team, Pets: ausgerüstet)
 	  Dimmed    dunkler Schleier mit Grund-Icon (z. B. im Handel nicht erlaubt)
+	  Hybrid    14.12.2026: Band „🧬 HYBRID“ und DNA-Rahmen (Kit.card, item.hybrid = DinoCards.isHybrid)
 	Der grüne Haken ohne Schleier = als Pet ausgerüstet (Inventar).
 
 	Bild: vorbereiteter Platz (ImageLabel "DinoImage", Attribut DinoImageSlot = true). Steht in
@@ -39,6 +40,7 @@ local ConfigFolder = Shared:WaitForChild("Config")
 local Leveling = require(ConfigFolder:WaitForChild("Leveling") :: ModuleScript)
 local Dinos = require(ConfigFolder:WaitForChild("Dinos") :: ModuleScript)
 local UiIcons = require(ConfigFolder:WaitForChild("UiIcons") :: ModuleScript)
+local Hybrids = require(ConfigFolder:WaitForChild("Hybrids") :: ModuleScript)
 
 local DinoCards = {}
 
@@ -49,7 +51,9 @@ DinoCards.SETTINGS = {
 	perfSeconds = 2.5,
 	--- Unter so vielen Bildern pro Sekunde gilt das Handy als schwach: Raster-Karten ohne 3D (Platzhalter/Bild).
 	--- STUDIO-TEST: auf einem schwachen und einem guten Handy prüfen (falsche Treffer beim Öffnen?).
-	lowFps = 32,
+	--- 19.12.2026 (Wunsch des Nutzers: keine Platzhalter-Dinos mehr): 0 = nie abschalten, immer echte Dinos. Die Karten
+	--- bauen ihre Modelle ohnehin nacheinander mit Zeitbudget (Kit.card).
+	lowFps = 0,
 	--- Werte-Ablage (Leveling.getStats je Art/Level/Variante/Fossil): ab so vielen Einträgen geleert.
 	statCacheMax = 3000,
 	--- Schleier "gewählt" (grün) und "nicht möglich" (dunkel), Transparenz.
@@ -99,6 +103,15 @@ function DinoCards.era(dino: any): string?
 	return if def and type(def.portal) == "string" then def.portal else nil
 end
 
+--- 14.12.2026: true für Hybride (Inventar-Eintrag mit isHybrid oder Hybrid-Id, auch Handels-DinoView).
+function DinoCards.isHybrid(dino: any): boolean
+	if dino.isHybrid == true then
+		return true
+	end
+	return type(dino.dinoId) == "string"
+		and (Hybrids.isValidId(dino.dinoId) == true or (require(ConfigFolder:WaitForChild("Dragons") :: ModuleScript) :: any).kindOf(dino.dinoId) == "Hybrid")
+end
+
 --- Sortier-Rang des Zeitalters (unbekannt zuletzt).
 function DinoCards.eraOrder(dino: any): number
 	return ERA_ORDER[DinoCards.era(dino) or ""] or 9
@@ -121,6 +134,7 @@ function DinoCards.stats(dino: any): any
 			variant = dino.variant or "None",
 			fossilized = dino.fossilized == true,
 			egg = dino.egg, -- 13.12.2026: Herkunfts-Ei
+			playerOwned = true, -- 15.12.2026: +5 % auch auf den Inventar-Karten
 		})
 		hit = if ok and type(s) == "table" then { attack = tonumber(s.attack) or 0, hp = tonumber(s.hp) or 0 } else false
 		if statCount >= DinoCards.SETTINGS.statCacheMax then
@@ -146,6 +160,20 @@ function DinoCards.imageFor(dinoId: string?): string?
 	return nil
 end
 
+--- 18.12.2026: true bei Limited-Dinos aus dem Shop-Paket (Config/Limited.luau).
+local limitedModule: any = nil
+function DinoCards.isLimited(dino: any): boolean
+	if limitedModule == nil then
+		local m = ConfigFolder:FindFirstChild("Limited")
+		local ok, result = false, nil
+		if m then
+			ok, result = pcall(require, m)
+		end
+		limitedModule = if ok and type(result) == "table" and type(result.isShopDino) == "function" then result else false
+	end
+	return limitedModule ~= false and type(dino) == "table" and limitedModule.isShopDino(dino.dinoId) == true
+end
+
 --- Kit-Karten-Item aus einem Dino. use3D = false: kein 3D-Modell (Platzhalter). showEquipped: Haken = Pet.
 function DinoCards.toItem(dino: any, use3D: boolean, showEquipped: boolean): { [string]: any }
 	local s = DinoCards.stats(dino)
@@ -159,6 +187,8 @@ function DinoCards.toItem(dino: any, use3D: boolean, showEquipped: boolean): { [
 		damage = if s then s.attack else nil,
 		health = if s then s.hp else nil,
 		equipped = showEquipped and (dino.companion == true or dino.isCompanion == true),
+		hybrid = DinoCards.isHybrid(dino), -- 14.12.2026: Band und DNA-Rahmen (Kit.card)
+		limited = DinoCards.isLimited(dino), -- 18.12.2026: Schild "LIMITED" (Kit.card)
 	}
 end
 
@@ -200,7 +230,7 @@ end
 
 --- Misst auf Touch-Geräten kurz die Bildrate (nach dem Öffnen eines Rasters). Einmal schwach = für die Sitzung.
 function DinoCards.measure()
-	if lowPerformance or measuring or not Kit.isTouch() then
+	if DinoCards.SETTINGS.lowFps <= 0 or lowPerformance or measuring or not Kit.isTouch() then
 		return
 	end
 	measuring = true
@@ -237,7 +267,8 @@ local function glyph(name: string): string
 end
 
 --- Eine Raster-Zelle mit Karte. opts: parent, onClick(dino), state(dino) -> { selected, dimmed, dimIcon },
---- showEquipped (true), flags (true), single (Detail: 3D auch auf schwachen Handys), zIndex, width.
+--- showEquipped (true), flags (true), single (Detail: 3D auch auf schwachen Handys), zIndex, width,
+--- frameOf() -> Rahmen-Id (Handel: Rahmen des Partners; ohne frameOf gilt der eigene Rahmen, UIStyle/Kit/CardFrame).
 function DinoCards.cell(opts: { [string]: any })
 	local S = DinoCards.SETTINGS
 	local wide = opts.wide == true
@@ -301,8 +332,10 @@ function DinoCards.cell(opts: { [string]: any })
 		end
 		local area = face:FindFirstChild("ImageArea")
 		if area and area:IsA("Frame") then
-			area.Position = UDim2.fromScale(.5, .18)
-			area.Size = UDim2.fromScale(.82, .385)
+			-- 18.12.2026 (Wunsch des Nutzers: "mache die dinos im inventar auf der karte grösser"): Bildfeld höher
+			-- und breiter (vorher .18 / .82 x .385); füllt jetzt den Platz vom oberen Rand bis über die Werte.
+			area.Position = UDim2.fromScale(.5, .06)
+			area.Size = UDim2.fromScale(.9, .52)
 		end
 		local stats = face:FindFirstChild("Stats")
 		if stats then
@@ -380,6 +413,17 @@ function DinoCards.cell(opts: { [string]: any })
 		textStroke = false,
 	}, dimFrame)
 
+	-- 15.12.2026 Tresor: Schloss und "Ab <Zeitalter>" auf gesperrten Robux-Dinos
+	local vaultLabel: TextLabel = Kit.text({
+		Name = "Vault",
+		text = "",
+		size = 15,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.6),
+		Size = UDim2.new(1, -6, 0, 20),
+		ZIndex = 15,
+	}, dimFrame)
+
 	local function applyState()
 		local dino = current
 		if dino == nil then
@@ -387,7 +431,8 @@ function DinoCards.cell(opts: { [string]: any })
 		end
 		local st = (if opts.state then opts.state(dino) else nil) or {}
 		selectedFrame.Visible = st.selected == true
-		dimFrame.Visible = st.dimmed == true
+		dimFrame.Visible = st.dimmed == true or dino.vault ~= nil
+		vaultLabel.Text = if dino.vault then `From {dino.vault}` else ""
 		dimIcon.Text = glyph(st.dimIcon or "lock")
 		local showFlags = opts.flags ~= false
 		flagIcons.team.Visible = showFlags and dino.inTeam == true
@@ -408,7 +453,11 @@ function DinoCards.cell(opts: { [string]: any })
 		local image = DinoCards.imageFor(dino.dinoId)
 		local use3D = image == nil and DinoCards.use3D(opts.single == true)
 		local item = DinoCards.toItem(dino, use3D, opts.showEquipped ~= false)
+		if opts.frameOf then
+			item.frame = opts.frameOf() or false
+		end
 		local key = table.concat({
+			tostring(item.frame),
 			tostring(dino.uid),
 			tostring(item.dinoId),
 			item.name,
@@ -419,6 +468,7 @@ function DinoCards.cell(opts: { [string]: any })
 			tostring(item.health),
 			tostring(item.equipped),
 			tostring(image),
+			tostring(item.hybrid),
 		}, "|")
 		if key ~= cardKey then
 			cardKey = key

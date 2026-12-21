@@ -37,6 +37,10 @@ local Config = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local Map = require(Config:WaitForChild("Map") :: ModuleScript) :: any
 local Land = require(Config:WaitForChild("MapLook"):WaitForChild("Land") :: ModuleScript) :: any
 
+local DeviceMode = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("DeviceMode") :: ModuleScript) :: any
+-- 20.12.2026: Handy-Modus: so viel vom Wetter (Schnee, Asche, Pollen)
+local PHONE_WEATHER = 0.35
+
 local AgeAtmosphereController = {}
 
 type Props = { [string]: any }
@@ -246,7 +250,7 @@ local function emitter(spec: any): ParticleEmitter
 	local e = Instance.new("ParticleEmitter")
 	e.Name = "AgeWeatherEmitter"
 	e.Color = ColorSequence.new(spec.color or Color3.new(1, 1, 1))
-	e.Rate = spec.rate or 10
+	e.Rate = (spec.rate or 10) * (if DeviceMode.isPhone() then PHONE_WEATHER else 1)
 	e.Lifetime = range(spec.lifetime, 6)
 	e.Speed = range(spec.speed, 2)
 	local s = spec.size or { 0.5, 1 }
@@ -363,6 +367,12 @@ function AgeAtmosphereController:Start()
 	if not at or at.enabled ~= true then
 		return
 	end
+	DeviceMode.onChanged(function()
+		local look = if current then at.ages[current] else nil
+		if look then
+			setWeather(look.weather)
+		end
+	end)
 	task.spawn(function()
 		while true do
 			local root = Workspace:FindFirstChild(Map.folderName)

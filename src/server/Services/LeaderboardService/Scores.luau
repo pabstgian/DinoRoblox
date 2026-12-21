@@ -15,13 +15,14 @@
 	  Collection  Summe der Kartenwerte aller VERSCHIEDENEN Karten im Besitz (siehe unten)
 	  Level       profile.stats.highestLevel
 	  Rebirths    profile.rebirth.count
+	  Rank1v1     Rang 1 gegen 1 (20.12.2026): momentane Rangpunkte stats.rankPoints (Woche: "current")
 
 	Kartenwert = Rarities.rarityScore(Seltenheit des Dinos) × Leaderboards.collection.variantFactor(Variante)
 
 	Fairness:
 	- Jede Kombination (Dino-ID + Variante) zählt einmal. 50 Kopien desselben Gewöhnlichen bringen nichts.
-	- Es gibt nur 124 Dinos × 7 Varianten + 50 Hybride × 1 (Hybride haben nie eine Variante, also 918
-	  Kombinationen), die Summe ist also nach oben begrenzt, und alle
+	- Es gibt nur 124 Dinos × 7 Varianten + 150 Hybride × 1 (Hybride haben nie eine Variante, also 1018
+	  Kombinationen, seit 19.12.2026; vorher 100 Hybride, 968), die Summe ist also nach oben begrenzt, und alle
 	  Gewöhnlich- und Ungewöhnlich-Dinos zusammen (alle Varianten) machen weniger als 1 % der Maximalsumme aus.
 	- Es zählt der aktuelle Besitz (Inventar), nicht das Lexikon: Verkaufte oder fusionierte Karten zählen nicht mehr.
 	- Optional (collection.topN > 0): nur die N wertvollsten verschiedenen Karten zählen.
@@ -45,6 +46,8 @@ end
 local Rarities = loadShared("Shared", "Config", "Rarities")
 local Settings = loadShared("Shared", "Config", "Leaderboards")
 local GameData = loadShared("Shared", "Data")
+local ParkConfig = loadShared("Shared", "Config", "Park")
+local ParkTycoon = loadShared("Shared", "Config", "ParkTycoon")
 
 local Scores = {}
 
@@ -201,7 +204,7 @@ function Scores.ownedBest(profile: any): (number, number)
 	local level = 0
 	for _, dino in dinos do
 		if type(dino) == "table" and type(dino.dinoId) == "string" and dino.traded ~= true then
-			local score = Settings.rarestScore(GameData.getRarity(dino.dinoId), dino.variant, dino.isHybrid == true)
+			local score = Settings.rarestScore(GameData.getRarity(dino.dinoId), dino.variant, dino.isHybrid == true, dino.dinoId, dino.egg)
 			if score > best then
 				best = score
 			end
@@ -211,6 +214,29 @@ function Scores.ownedBest(profile: any): (number, number)
 		end
 	end
 	return Scores.sanitize(best), Scores.sanitize(level)
+end
+
+--- 16.12.2026 "Bester Park": Summe der ausgestellten Dinos, nur Plätze innerhalb der Park-Kapazität.
+function Scores.parkValue(profile: any): number
+	local park = profile.park
+	if type(park) ~= "table" or type(park.placements) ~= "table" or type(profile.dinos) ~= "table" then
+		return 0
+	end
+	local capacity = ParkConfig.slotCount
+	if ParkTycoon.enabled then
+		local extra = profile.extra
+		local raw = if type(extra) == "table" then extra.ParkTycoon else nil
+		capacity = ParkTycoon.capacity(ParkTycoon.sanitize(raw), ParkTycoon.bonusOf(profile))
+	end
+	local sum = 0
+	for slotKey, placement in park.placements do
+		local index = ParkConfig.slotIndex(slotKey)
+		local dino = if type(placement) == "table" then profile.dinos[placement.uid] else nil
+		if index ~= nil and index <= capacity and type(dino) == "table" then
+			sum += Settings.parkDinoValue(ParkConfig.getRarityScore(dino.dinoId), dino.variant, dino.level)
+		end
+	end
+	return Scores.sanitize(sum)
 end
 
 export type Snapshot = {
@@ -227,7 +253,7 @@ export type Snapshot = {
 function Scores.snapshot(profile: any): Snapshot
 	local ownedRarest, ownedLevel = Scores.ownedBest(profile)
 	local wins, battles = Scores.battleCounts(profile)
-	local rarest = math.max(Scores.sanitize(statOf(profile, Settings.rarest.bestStatKey)), ownedRarest)
+	local rarest = math.max(Scores.sanitize(Settings.upgradeRarest(statOf(profile, Settings.rarest.bestStatKey))), ownedRarest)
 	return {
 		values = {
 			Wins = Scores.winsValue(profile),
@@ -239,6 +265,8 @@ function Scores.snapshot(profile: any): Snapshot
 			Collection = Scores.collectionValue(profile),
 			Level = Scores.sanitize(statOf(profile, "highestLevel")),
 			Rebirths = Scores.rebirthsValue(profile),
+			-- 20.12.2026: "Rang 1 gegen 1" (momentane Punkte) ersetzt "Bester Park" (Scores.parkValue bleibt ungenutzt)
+			Rank1v1 = Scores.sanitize(statOf(profile, Settings.rank.statKey)),
 		},
 		current = {
 			RarestDino = ownedRarest,
@@ -306,7 +334,11 @@ function Scores.readWeek(raw: any): WeekRecord?
 		end
 		return result
 	end
-	return { week = math.floor(raw.week), base = numbers(raw.base), peak = numbers(raw.peak), written = numbers(raw.written) }
+	local peak = numbers(raw.peak)
+	if peak.RarestDino then
+		peak.RarestDino = Scores.sanitize(Settings.upgradeRarest(peak.RarestDino)) -- 19.12.2026: alte Punktzahl umrechnen
+	end
+	return { week = math.floor(raw.week), base = numbers(raw.base), peak = peak, written = numbers(raw.written) }
 end
 
 --[[

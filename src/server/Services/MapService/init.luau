@@ -98,6 +98,46 @@ local function loadRegion(name: string): any
 	return result
 end
 
+--[[
+	15.12.2026 (Wunsch des Nutzers: "Lampen und Kristalle leuchten viel zu grell"): nach dem Bau eines Zeitalters
+	alle Neon-Teile dunkler färben (Neon leuchtet so hell wie seine Farbe) und alle Lichter schwächer stellen.
+	GLOW.neon = Anteil der Helligkeit (1 = unverändert), GLOW.light = Faktor auf Brightness der Lichter.
+]]
+local GLOW = { neon = 0.75, light = 0.7 } -- 15.12.2026: erst 0.62 / 0.55, dann "ein wenig heller" (Nutzer)
+
+-- 19.12.2026: Merker, die nur der Bau braucht. Danach weg: weniger Daten beim Beitritt, weniger Speicher am Handy.
+-- (Kein Skript im Spiel liest sie von der fertigen Karte; ZFixSkip bleibt, das braucht ZFix nach dem Bau.)
+local BUILD_ATTRIBUTES = { "MeshSlot", "Farbe", "Voxel", "Teile" }
+
+-- Läuft genau einmal je Zeitalter, darum ohne Merker an den Teilen
+local function dimGlow(root: Instance)
+	for index, d in root:GetDescendants() do
+		for _, key in BUILD_ATTRIBUTES do
+			if d:GetAttribute(key) ~= nil then
+				d:SetAttribute(key, nil)
+			end
+		end
+		if d:IsA("BasePart") then
+			if d.Material == Enum.Material.Neon then
+				local h, s, v = d.Color:ToHSV()
+				d.Color = Color3.fromHSV(h, s, v * GLOW.neon)
+			end
+		elseif d:IsA("Light") then
+			d.Brightness *= GLOW.light
+			-- Client-Effekte (ArenaFx Flutlicht, LobbyFx) lesen ihre Helligkeit aus diesen Attributen
+			for _, key in { "OnBrightness", "BaseBrightness" } do
+				local value = d:GetAttribute(key)
+				if type(value) == "number" then
+					d:SetAttribute(key, value * GLOW.light)
+				end
+			end
+		end
+		if index % 4000 == 0 then
+			task.wait()
+		end
+	end
+end
+
 local function buildAge(parent: Folder, age: any, ageIndex: number, live: boolean, layout: any, modules: { [string]: any }, material: Enum.Material): number
 	local origin = Map.getAgeOrigin(age.id, not live)
 	local originCf = CFrame.new(origin)
@@ -138,14 +178,38 @@ local function buildAge(parent: Folder, age: any, ageIndex: number, live: boolea
 				warn(`[Map] {age.id}/{name} fehlgeschlagen: {err}`)
 			end
 		end
+		-- 19.12.2026: Qualitäts-Ausbau je Welt (Kind-Modul Upscale)
+		local okUp, errUp = pcall(function()
+			(require(script.Upscale) :: any).applyMain(rc, name, counter)
+		end)
+		if not okUp then
+			warn(`[Map] {age.id}/{name} Upscale fehlgeschlagen: {errUp}`)
+		end
+		-- 19.12.2026 (Wunsch des Nutzers): Arena-Mitte ohne Leuchten, flach und rund
+		local arenaCenter = store.points.ArenaCenter
+		if name == "Arena" and arenaCenter then
+			local okCalm, calmed = pcall(function(): number
+				local sand = (regionFolder:FindFirstChild("Sand", true) :: any) :: BasePart
+				return (require(script.ArenaCalm) :: any).apply(regionFolder, age.id, arenaCenter.Position, sand.Position.Y + sand.Size.Y / 2)
+			end)
+			if okCalm then
+				counter.n += calmed
+			else
+				warn(`[Map] {age.id} ArenaCalm fehlgeschlagen: {calmed}`)
+			end
+		end
 		regionFolder:SetAttribute("PartCount", counter.n)
 		total += counter.n
+		-- 15.12.2026: kurz abgeben, sonst bricht Roblox den Bau ab ("Script timeout", ganze Map > 10 s am Stück).
+		-- Der Ordner hängt noch nicht in Workspace; Figuren laden erst nach dem Bau (holdCharacters unten).
+		task.wait()
 		local budget = Map.budgets[name]
 		if type(budget) == "number" and counter.n > budget then
 			warn(`[Map] {age.id}/{name}: {counter.n} Teile, Budget {budget} (Config/Map.luau budgets).`)
 		end
 	end
 	ageFolder:SetAttribute("PartCount", total)
+	dimGlow(ageFolder)
 	return total
 end
 
@@ -263,6 +327,13 @@ function MapService.teleportToAge(player: Player, ageId: string): boolean
 	return Travel.teleportToAge(player, ageId)
 end
 
+function MapService.setAge(player: Player, ageId: string): boolean
+	if mode ~= "live" then
+		return false
+	end
+	return Travel.setAge(player, ageId)
+end
+
 function MapService.setAgeGate(fn: Travel.Gate?)
 	Travel.setGate(fn)
 end
@@ -279,13 +350,45 @@ end
 -- Start
 ---------------------------------------------------------------------------
 
+--- 15.12.2026: Der Bau gibt zwischendurch ab (task.wait). Damit niemand ins Leere fällt, laden Figuren erst,
+--- wenn die Map steht und der Spawn gesetzt ist (releaseCharacters in Start bzw. bei einem Fehler).
+local heldCharacters = false
+
+local function holdCharacters()
+	if Players.CharacterAutoLoads then
+		heldCharacters = true
+		Players.CharacterAutoLoads = false
+	end
+end
+
+local function releaseCharacters()
+	if not heldCharacters then
+		return
+	end
+	heldCharacters = false
+	Players.CharacterAutoLoads = true
+	for _, player in Players:GetPlayers() do
+		if player.Character == nil then
+			task.spawn(function()
+				pcall(player.LoadCharacter, player)
+			end)
+		end
+	end
+end
+
 function MapService:Init()
 	if not Map.enabled then
 		return
 	end
+	holdCharacters()
+	-- Sicherheitsnetz: falls Start() ausfällt, laden die Figuren spätestens nach 60 s trotzdem
+	task.delay(60, releaseCharacters)
 	local ok, err = pcall(build)
 	if not ok then
 		warn(`[Map] Bau fehlgeschlagen: {err}`)
+	end
+	if not ok or root == nil or mode ~= "live" then
+		releaseCharacters()
 	end
 	-- 12.12.2026 (Wunsch des Nutzers): deckungsgleiche Flächen trennen, damit nichts flackert
 	local built = root
@@ -320,6 +423,7 @@ function MapService:Start()
 		onPlayerAdded(player)
 	end
 	Players.PlayerAdded:Connect(onPlayerAdded)
+	releaseCharacters()
 end
 
 return MapService

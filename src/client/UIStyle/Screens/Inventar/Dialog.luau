@@ -115,7 +115,7 @@ function Dialog.open(opts: { [string]: any })
 	local footer = {}
 	if opts.yes then
 		table.insert(footer, {
-			text = opts.yes.text or "Ja",
+			text = opts.yes.text or "Yes",
 			icon = if opts.yes.icon == false then nil else (opts.yes.icon or "check"),
 			color = opts.yes.color or "confirm",
 			size = Vector2.new(opts.yes.width or S.buttonWidth, sz.buttonHeight),
@@ -136,7 +136,7 @@ function Dialog.open(opts: { [string]: any })
 	end
 	if opts.no then
 		table.insert(footer, {
-			text = opts.no.text or "Abbrechen",
+			text = opts.no.text or "Cancel",
 			icon = opts.no.icon,
 			color = opts.no.color or "deny",
 			size = Vector2.new(opts.no.width or S.buttonWidth, sz.buttonHeight),
@@ -248,7 +248,7 @@ end
 --- Kurzer Hinweis mit einem OK-Knopf.
 function Dialog.alert(opts: { [string]: any })
 	return Dialog.open({
-		title = opts.title or "HINWEIS",
+		title = opts.title or "NOTE",
 		icon = opts.icon or "⚠️",
 		family = opts.family or "collect",
 		width = opts.width,

@@ -56,7 +56,9 @@ local function stateOf(player: Player)
 		dinoId = FreeDino.dinoId,
 		variant = FreeDino.variant,
 		claimed = claimedOf(profile) ~= nil,
-		eligible = age >= FreeDino.ageGoal or rebirths >= FreeDino.rebirthGoal,
+		-- 20.12.2026: ageGoal oder rebirthGoal nil = diese Bedingung gibt es nicht
+		eligible = (FreeDino.ageGoal ~= nil and age >= FreeDino.ageGoal)
+			or (FreeDino.rebirthGoal ~= nil and rebirths >= FreeDino.rebirthGoal),
 		age = age,
 		ageGoal = FreeDino.ageGoal,
 		rebirths = rebirths,

@@ -14,6 +14,7 @@ local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Aura = require(script.Parent.Parent.Aura)
 local Base = require(script.Parent.Base)
 local Theme = Base.Theme
 
@@ -246,6 +247,7 @@ end
 -- Öffnen und Schliessen mit Abdunkeln und Blur
 ---------------------------------------------------------------------------
 local openModals = 0
+local DeviceMode = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("DeviceMode") :: ModuleScript) :: any
 local blur: BlurEffect? = nil
 
 local function getBlur(): BlurEffect
@@ -256,20 +258,45 @@ local function getBlur(): BlurEffect
 	local created = Instance.new("BlurEffect")
 	created.Name = "UIStyleBlur"
 	created.Size = 0
+	created.Enabled = false -- 19.12.2026: nur an, solange ein Fenster offen ist (spart am Handy einen Bild-Durchgang)
+	created.Archivable = false -- nie im Place speichern (Vorschau im Edit-Modus)
 	created.Parent = Lighting
 	blur = created
 	return created
 end
 
+-- 19.12.2026: Aus Vorschauen gespeicherte Reste (Grösse 21, immer an) machten die ganze Welt unscharf
+if RunService:IsRunning() then
+	for _, child in Lighting:GetChildren() do
+		if child:IsA("BlurEffect") and child.Name == "UIStyleBlur" then
+			child:Destroy()
+		end
+	end
+end
+
+local blurToken = 0
+
 local function setBlur(on: boolean, time: number)
 	-- STUDIO-TEST: Blur nur auf der Welt (Roblox blurt keine GUIs); auf schwachen Handys ggf. Theme.anim.blurSize = 0
-	if Theme.anim.blurSize <= 0 then
-		return
+	if Theme.anim.blurSize <= 0 or (on and DeviceMode.isPhone()) then
+		return -- 20.12.2026: im Handy-Modus kein Weichzeichner hinter Fenstern (ganzer Bild-Durchgang)
 	end
 	local b = getBlur()
+	blurToken += 1
+	local token = blurToken
+	if on then
+		b.Enabled = true
+	end
 	TweenService:Create(b, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Size = if on then Theme.anim.blurSize else 0,
 	}):Play()
+	if not on then
+		task.delay(time + 0.05, function()
+			if blurToken == token then
+				b.Enabled = false
+			end
+		end)
+	end
 end
 
 --- Abdunkel-Fläche im Root eines Bandes (deckt per Offset auch die Roblox-Leiste ab). ZIndex unter der Tafel.
@@ -355,6 +382,19 @@ end
 ---------------------------------------------------------------------------
 -- Dauer-Effekte
 ---------------------------------------------------------------------------
+
+-- Sanftes Licht. Die einzelnen Kacheln funkeln zeitversetzt und pausieren mit ihrem Fenster.
+local phase = 0
+function Fx.aura(parent: GuiObject, options: Aura.Options): Frame
+	local holder, update = Aura.build(parent, options)
+	phase = (phase + 0.73) % 7
+	local seconds = phase
+	Fx.animate(holder, function(_, dt)
+		seconds += dt
+		update(seconds)
+	end)
+	return holder
+end
 
 --- Pulsiert eine Zahl-Eigenschaft zwischen `a` und `b` (Sinus). `half` = halbe Periode in Sekunden.
 function Fx.pulse(obj: Instance, prop: string, a: number, b: number, half: number, phase: number?): () -> ()

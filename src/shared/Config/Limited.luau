@@ -36,12 +36,44 @@ export type Entry = {
 	eggs: { string }?,
 	--- veraltet (09.12.2026), siehe oben
 	portals: { string }?,
+	--- 18.12.2026: true = Limited-Dino aus dem Shop-Paket (LimitedService.grantRandom). Liegt in keinem Ei.
+	shop: boolean?,
 }
+
+local Dragons = require(script.Parent:WaitForChild("Dragons") :: ModuleScript) :: any
 
 local Limited = {}
 
---- [dinoId] = Entry. LEER = keine Wirkung (Standard, es gibt keine Events).
-Limited.dinos = {} :: { [string]: Entry }
+--- [dinoId] = Entry.
+--- 18.12.2026 (Auftrag des Nutzers): die 5 Limited-Dinos des Shop-Pakets. Ohne Zeitraum und ohne `eggs`: DrawService
+--- legt sie in kein Ei (sie stehen in keinem Ei-Pool). Erhalt nur über ServerScriptService.Server.Services.
+--- LimitedService.grantRandom (Shop-Paket). Stärke: siehe Kopf von LimitedService.
+Limited.dinos = {
+	Mechatyrann = { shop = true },
+	Phantomraptor = { shop = true },
+	Myzelosaurus = { shop = true },
+	Bluetenhorn = { shop = true },
+	Runenpanzer = { shop = true },
+} :: { [string]: Entry }
+
+--- 18.12.2026: true, wenn die Art ein Limited-Dino aus dem Shop-Paket ist (Schild "LIMITED", nur LimitedService).
+function Limited.isShopDino(dinoId: string?): boolean
+	-- 21.12.2026: auch die Limited-Drachen (Config/Dragons.extraSlots)
+	local entry = if type(dinoId) == "string" then Limited.dinos[Dragons.sourceOf(dinoId)] else nil
+	return entry ~= nil and entry.shop == true
+end
+
+--- 18.12.2026: alle Limited-Dinos des Shop-Pakets (sortiert).
+function Limited.shopDinos(): { string }
+	local ids: { string } = {}
+	for dinoId, entry in Limited.dinos do
+		if entry.shop == true then
+			table.insert(ids, dinoId)
+		end
+	end
+	table.sort(ids)
+	return ids
+end
 
 --- So oft prüft DrawService, ob sich der Pool wegen eines Zeitraums ändert (Sekunden).
 Limited.checkSeconds = 30

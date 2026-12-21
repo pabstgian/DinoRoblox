@@ -20,11 +20,11 @@
 	  Titel "WÄHLE DEINEN TRAIT!" (gold, LuckiestGuy), darunter "Belohnung für Rebirth N · gehört dir für immer",
 	  oben rechts der rote X-Knopf (= "Später": das Angebot bleibt offen, Rebirth-Fenster "Trait wählen").
 	  Drei grosse Karten in der Farbe ihrer Seltenheit (Theme.traitRarity: Gewöhnlich grau, Selten blau, Episch lila,
-	  Legendär gold) mit Noppen-Muster:
+	  Legendär gold):
 	    oben links "LV n" (goldene Pille, Stufe nach der Wahl), oben rechts die Seltenheit (Pille)
-	    Bildfeld: helle Fläche mit Strahlen, Maskottchen (3D-T-Rex im ViewportFrame, Attribut "MascotSlot" für ein
+	    Bildfeld: weicher Lichtschein, Maskottchen (3D-T-Rex im ViewportFrame, Attribut "MascotSlot" für ein
 	              späteres eigenes Bild) und das Trait-Icon als Requisit
-	    Namensband (ragt seitlich hinaus), dunkles Feld mit der Wirkung (+ "Hast du: …"), unten 3 Sterne
+	    Eingerücktes Namensband, dunkles Feld mit der Wirkung (+ "Hast du: …"), unten 3 Sterne
 	    (gefüllt nach Seltenheit). Episch: Glanz-Sweep, Legendär: pulsierende Aura.
 	  Die ganze Karte ist der Knopf: Tippen wählt (Rebirth.ChooseTrait(index, id)). Erfolg: die Karte wächst, die
 	  anderen fliegen weg, Glitzer, dann zu. Unten Mitte "Neu würfeln" (Robux, Welle E: Rebirth.RerollTraits; mit
@@ -37,6 +37,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local CollectionService = game:GetService("CollectionService")
+local Aura = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Aura") :: ModuleScript)
 
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local Traits = require(ConfigFolder:WaitForChild("Traits") :: ModuleScript)
@@ -48,7 +49,7 @@ local SETTINGS = {
 	cardWidth = 330,
 	cardHeight = 440,
 	cardGap = 32,
-	cardGapCompact = 14,
+	cardGapCompact = 20,
 	cardRatio = 0.75,
 	--- Titel und Untertitel
 	titleSize = 54,
@@ -66,8 +67,6 @@ local SETTINGS = {
 	busyTimeoutSeconds = 15,
 	--- Maskottchen im Bildfeld (Dino-ID für DinoBuilder). Später eigenes Bild über das Attribut "MascotSlot".
 	mascotDino = "TyrannosaurusRex",
-	--- Strahlen im Bildfeld: Grad pro Sekunde.
-	raysSpeed = 18,
 	--- Sterne je Seltenheit (gefüllt von 3).
 	stars = { Common = 1, Rare = 2, Epic = 3, Legendary = 3 },
 	--- Gewählt: so lange läuft die Freude-Animation, bevor die Wahl zugeht (Sekunden).
@@ -221,7 +220,9 @@ function TraitPick.new(ctx)
 		local color: Color3 = style.color
 		local s = w / SETTINGS.cardWidth
 		local compact = w < 220
-		local pad = math.max(6, math.floor(10 * s))
+		local pad = math.clamp(math.round(w * 0.045), 7, 13)
+		local gap = math.clamp(math.round(h * 0.026), 6, 11)
+		local border = if compact then 2 else 3
 		local radius = math.floor(16 * s) + 2
 
 		local button: TextButton = UIKit.new("TextButton", {
@@ -240,7 +241,7 @@ function TraitPick.new(ctx)
 
 		-- Legendär: Aura hinter der Karte (pulsiert)
 		if style.effect == "goldPulse" then
-			local aura = Theme.card.auraSize
+			local aura = math.min(Theme.card.auraSize, gap)
 			local glow: Frame = UIKit.new("Frame", {
 				Name = "Aura",
 				AnchorPoint = Vector2.new(0.5, 0.5),
@@ -254,7 +255,7 @@ function TraitPick.new(ctx)
 			UIKit.fx.pulse(glow, "BackgroundTransparency", Theme.card.auraMin, Theme.card.auraMax, Theme.card.pulseTime)
 		end
 
-		-- Kartenfläche: Seltenheitsfarbe (oben heller, unten dunkler), Kontur, Noppen, heller Innenrand
+		-- Kartenfläche: Seltenheitsfarbe (oben heller, unten dunkler), Kontur, heller Innenrand
 		local face: Frame = UIKit.new("Frame", {
 			Name = "Face",
 			Size = UDim2.fromScale(1, 1),
@@ -262,7 +263,7 @@ function TraitPick.new(ctx)
 			BackgroundTransparency = 0,
 			ZIndex = 3,
 			corner = radius,
-			stroke = { color = C.outline, thickness = 4 },
+			stroke = { color = C.outline, thickness = border + 1 },
 			gradient = { top = Theme.shade(color, 1.12), bottom = Theme.shade(color, 0.68) },
 		}, button)
 		UIKit.studs(face, w, h, 0.88, 3)
@@ -273,21 +274,22 @@ function TraitPick.new(ctx)
 			Size = UDim2.new(1, -7, 1, -7),
 			ZIndex = 4,
 			corner = radius - 3,
-			stroke = { color = C.white, thickness = 2, transparency = 0.55 },
+			stroke = { color = C.white, thickness = if compact then 1 else 2, transparency = 0.55 },
 		}, face)
 
 		-- Oben: "LV n" (gold) und Seltenheit
-		local rowH = math.max(22, math.floor(40 * s))
+		local rowH = math.max(20, math.round(h * 0.094))
 		local innerW = w - 2 * pad
+		local levelW = math.floor((innerW - gap) * 0.36)
 		local lv: Frame = UIKit.new("Frame", {
 			Name = "Level",
 			Position = UDim2.fromOffset(pad, pad),
-			Size = UDim2.fromOffset(math.floor(innerW * 0.36), rowH),
+			Size = UDim2.fromOffset(levelW, rowH),
 			BackgroundColor3 = C.white,
 			BackgroundTransparency = 0,
 			ZIndex = 6,
 			corner = Theme.corner.round,
-			stroke = { color = C.outline, thickness = 3 },
+			stroke = { color = C.outline, thickness = border },
 			gradient = LEVEL_PAIR,
 		}, face)
 		local level = tonumber(card.level) or ((tonumber(card.stacks) or 0) + 1)
@@ -303,12 +305,12 @@ function TraitPick.new(ctx)
 			Name = "Tier",
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -pad, 0, pad),
-			Size = UDim2.fromOffset(math.floor(innerW * 0.58), rowH),
+			Size = UDim2.fromOffset(innerW - levelW - gap, rowH),
 			BackgroundColor3 = C.white,
 			BackgroundTransparency = 0,
 			ZIndex = 6,
 			corner = Theme.corner.round,
-			stroke = { color = C.outline, thickness = 3 },
+			stroke = { color = C.outline, thickness = border },
 			gradient = { top = Theme.shade(color, 0.95), bottom = Theme.shade(color, 0.62) },
 		}, face)
 		local tierText: TextLabel = UIKit.text({
@@ -326,9 +328,9 @@ function TraitPick.new(ctx)
 		tierLimit.MinTextSize = 9
 		tierLimit.Parent = tierText
 
-		-- Bildfeld: helle Fläche, Strahlen, Maskottchen, Trait-Icon
-		local imageY = pad + rowH + math.floor(pad * 0.7)
-		local imageH = math.floor(h * 0.4)
+		-- Das Licht greift die Seltenheitsfarbe auf und lässt Platz für das Trait-Icon.
+		local imageY = pad + rowH + gap
+		local imageH = math.floor(h * 0.34)
 		local image: Frame = UIKit.new("Frame", {
 			Name = "Image",
 			Position = UDim2.fromOffset(pad, imageY),
@@ -338,13 +340,18 @@ function TraitPick.new(ctx)
 			ClipsDescendants = true,
 			ZIndex = 5,
 			corner = math.max(8, radius - 4),
-			stroke = { color = C.outline, thickness = 3 },
-			gradient = { top = color:Lerp(C.white, 0.82), bottom = color:Lerp(C.white, 0.55) },
+			stroke = { color = C.outline, thickness = border },
+			gradient = { top = color:Lerp(C.white, 0.32), bottom = color:Lerp(C.field, 0.46) },
 		}, face)
 		image:SetAttribute("MascotSlot", true) -- STUDIO-TEST: späteres Maskottchen-Bild hier einsetzen
-		local rays = UIKit.rays(image, false, 5)
-		rays.Position = UDim2.fromScale(0.5, 0.5)
-		UIKit.fx.spin(rays, SETTINGS.raysSpeed, button)
+		local light = UIKit.rays(image, false, 5, color:Lerp(C.white, 0.7), if compact then 2 else 3)
+		light.SizeConstraint = Enum.SizeConstraint.RelativeXY
+		light.Position = UDim2.fromScale(0.47, 0.5)
+		light.Size = UDim2.fromScale(1, 1.15)
+		local shadow = Aura.glow(image, C.outline, 0.36, 5)
+		shadow.Name = "Shadow"
+		shadow.Position = UDim2.fromScale(0.5, 0.913)
+		shadow.Size = UDim2.fromScale(0.54, 0.13)
 		local viewport: ViewportFrame = UIKit.new("ViewportFrame", {
 			Name = "Mascot",
 			Size = UDim2.fromScale(1, 1),
@@ -368,22 +375,21 @@ function TraitPick.new(ctx)
 			ZIndex = 8,
 		})
 
-		-- Namensband (ragt seitlich hinaus)
-		local bannerY = imageY + imageH + math.floor(pad * 0.5)
-		local bannerH = math.max(28, math.floor(h * 0.125))
-		local overhang = math.max(4, math.floor(7 * s))
+		-- Eingerücktes Namensband
+		local bannerY = imageY + imageH + gap
+		local bannerH = math.max(24, math.round(h * 0.114))
 		local banner: Frame = UIKit.new("Frame", {
 			Name = "Banner",
-			Position = UDim2.fromOffset(-overhang, bannerY),
-			Size = UDim2.new(1, overhang * 2, 0, bannerH),
+			Position = UDim2.fromOffset(pad, bannerY),
+			Size = UDim2.fromOffset(innerW, bannerH),
 			BackgroundColor3 = C.white,
 			BackgroundTransparency = 0,
 			ZIndex = 8,
 			corner = math.max(8, radius - 6),
-			stroke = { color = C.outline, thickness = 3 },
+			stroke = { color = C.outline, thickness = border },
 			gradient = { top = Theme.shade(color, 1.02), bottom = Theme.shade(color, 0.7) },
 		}, face)
-		UIKit.studs(banner, w + overhang * 2, bannerH, 0.86, 8)
+		UIKit.studs(banner, innerW, bannerH, 0.86, 8)
 		local nameLabel: TextLabel = UIKit.text({
 			Name = "Name",
 			text = textOr(card.name, card.id),
@@ -400,9 +406,10 @@ function TraitPick.new(ctx)
 		nameLimit.Parent = nameLabel
 
 		-- Wirkung (dunkles Feld) und "Hast du: …"
-		local boxY = bannerY + bannerH + math.floor(pad * 0.6)
-		local starSize = math.max(18, math.floor(28 * s))
-		local boxH = h - boxY - math.floor(starSize * 0.55) - 2
+		local boxY = bannerY + bannerH + gap
+		local starSize = math.clamp(math.round(h * 0.07), 15, 28)
+		local starY = h - gap - starSize / 2
+		local boxH = h - boxY - starSize - 2 * gap
 		local box: Frame = UIKit.new("Frame", {
 			Name = "Effect",
 			Position = UDim2.fromOffset(pad, boxY),
@@ -412,23 +419,23 @@ function TraitPick.new(ctx)
 			ZIndex = 5,
 			corner = math.max(8, radius - 6),
 			stroke = { color = C.outline, thickness = 2 },
-			pad = { l = 6, r = 6, t = 4, b = 4 },
+			pad = { l = 6, r = 6, t = 3, b = 3 },
 			list = { dir = "V", gap = 2, ha = "Center", va = "Center" },
 		}, face)
 		local owned = type(card.ownedText) == "string" and card.ownedText ~= ""
-		local effectSize = if compact then 13 else math.floor(19 * s)
+		local effectSize = math.clamp(math.round(21 * s), 13, 21)
 		local effect: TextLabel = UIKit.text({
 			Name = "Text",
 			text = textOr(card.text, ""),
 			font = "text",
 			size = effectSize,
-			Size = UDim2.new(1, 0, if owned then 0.66 else 1, 0),
-			-- feste Grösse mit Umbruch (Trait-Texte haben höchstens etwa 50 Zeichen = 2 Zeilen)
+			Size = if owned then UDim2.new(1, 0, 0.68, -2) else UDim2.fromScale(1, 1),
 			TextWrapped = true,
+			TextScaled = true,
 			LayoutOrder = 1,
 			ZIndex = 6,
 		}, box)
-		local _ = effect
+		UIKit.new("UITextSizeConstraint", { MaxTextSize = effectSize, MinTextSize = 8 }, effect)
 		if owned then
 			local ownedLabel: TextLabel = UIKit.text({
 				Name = "Owned",
@@ -436,7 +443,7 @@ function TraitPick.new(ctx)
 				font = "text",
 				size = math.max(10, effectSize - 4),
 				color = C.textDim,
-				Size = UDim2.new(1, 0, 0.3, 0),
+				Size = UDim2.new(1, 0, 0.32, 0),
 				TextScaled = true,
 				LayoutOrder = 2,
 				ZIndex = 6,
@@ -447,7 +454,7 @@ function TraitPick.new(ctx)
 			ownedLimit.Parent = ownedLabel
 		end
 
-		-- 3 Sterne auf der Unterkante (gefüllt nach Seltenheit)
+		-- Die Sternreihe bleibt innerhalb der Karte.
 		local filled = SETTINGS.stars[card.tier] or 1
 		for i = 1, 3 do
 			UIKit.text({
@@ -457,7 +464,7 @@ function TraitPick.new(ctx)
 				size = starSize,
 				color = if i <= filled then C.level else Theme.shade(color, 0.45),
 				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(({ 0.17, 0.5, 0.83 })[i], 0, 1, -2),
+				Position = UDim2.new(0.5, (i - 2) * math.round(starSize * 1.55), 0, starY),
 				Size = UDim2.fromOffset(starSize, starSize),
 				ZIndex = 10,
 			}, face)
@@ -511,7 +518,7 @@ function TraitPick.new(ctx)
 		button.setColor(if stored > 0 then "confirm" else "robux")
 		if rerollPrice then
 			if stored > 0 then
-				rerollPrice.Text = `gratis ×{stored}`
+				rerollPrice.Text = `free ×{stored}`
 			else
 				local price = tonumber(r.price) or 0
 				rerollPrice.Text = if price > 0 then `R$ {Theme.integer(price)}` else "R$"
@@ -538,16 +545,20 @@ function TraitPick.new(ctx)
 		local subSize = if compact then SETTINGS.subtitleSizeCompact else SETTINGS.subtitleSize
 		local rerollSize = if compact then SETTINGS.rerollSizeCompact else SETTINGS.rerollSize
 		local gap = if compact then SETTINGS.cardGapCompact else SETTINGS.cardGap
-		local afterTitle = if compact then 4 else 10
-		local afterCards = if compact then 12 else 30
-		local fixed = titleSize + 2 + subSize + afterTitle + afterCards + rerollSize.Y
+		local titleH = titleSize + 2
+		local subH = subSize + 2
+		local headerH = titleH + subH + (if compact then 14 else 22)
+		local afterCards = if compact then 16 else 30
+		local reroll = rerollState()
+		local footerH = if reroll and reroll.enabled == true then afterCards + rerollSize.Y else 0
+		local fixed = headerH + footerH
 		local n = math.max(#list, 1)
-		local cardH = math.min(SETTINGS.cardHeight, vp.Y - fixed - 2 * (if compact then 6 else margin))
+		local cardH = math.min(SETTINGS.cardHeight, vp.Y - fixed - 2 * margin)
 		local cardW = math.min(SETTINGS.cardWidth, math.floor((vp.X - 2 * margin - (n - 1) * gap) / n))
 		cardW = math.min(cardW, math.floor(cardH * SETTINGS.cardRatio))
-		cardH = math.min(cardH, math.floor(cardW / SETTINGS.cardRatio * 1.0))
+		cardH = math.min(cardH, math.max(210, math.floor(cardW / SETTINGS.cardRatio)))
 		local total = fixed + cardH
-		local top = math.floor(math.max(if compact then 4 else margin, (vp.Y - total) / 2))
+		local top = math.floor(math.max(margin, (vp.Y - total) / 2))
 
 		-- Titel und Untertitel
 		UIKit.text({
@@ -559,12 +570,12 @@ function TraitPick.new(ctx)
 			textStroke = math.max(3, math.floor(titleSize * 0.09)),
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.new(0.5, 0, 0, top),
-			Size = UDim2.new(1, -2 * (Theme.sizes.closeButton + margin), 0, titleSize + 2),
+			Size = UDim2.new(1, -2 * (Theme.sizes.closeButton + margin), 0, titleH),
 			ZIndex = 3,
 		}, content)
 		local rebirths = tonumber(localPlayer:GetAttribute("Rebirths"))
 		local subtitle = if rebirths and rebirths > 0
-			then `Belohnung für Rebirth {rebirths} · gehört dir für immer`
+			then `Reward for rebirth {rebirths} · yours forever`
 			else Traits.texts.pickSubtitle
 		UIKit.text({
 			Name = "Subtitle",
@@ -572,8 +583,8 @@ function TraitPick.new(ctx)
 			font = "text",
 			size = subSize,
 			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, top + titleSize + 2),
-			Size = UDim2.new(1, -2 * (Theme.sizes.closeButton + margin), 0, subSize + 2),
+			Position = UDim2.new(0.5, 0, 0, top + titleH),
+			Size = UDim2.new(1, -2 * (Theme.sizes.closeButton + margin), 0, subH),
 			ZIndex = 3,
 		}, content)
 
@@ -589,7 +600,7 @@ function TraitPick.new(ctx)
 		})
 
 		-- Karten
-		local cardsTop = top + titleSize + 2 + subSize + afterTitle
+		local cardsTop = top + headerH
 		local rowW = n * cardW + (n - 1) * gap
 		for index, card in list do
 			local x = -rowW / 2 + (index - 1) * (cardW + gap) + cardW / 2
@@ -739,7 +750,13 @@ function TraitPick.new(ctx)
 			end
 			playSound("flip")
 		else
-			paintReroll()
+			local reroll = rerollState()
+			local enabled = reroll ~= nil and reroll.enabled == true
+			if rerollButton and rerollButton.button.Visible ~= enabled then
+				render(false)
+			else
+				paintReroll()
+			end
 		end
 	end
 
@@ -791,7 +808,7 @@ function TraitPick.new(ctx)
 			local angle = (i / 10) * math.pi * 2
 			local spark: TextLabel = UIKit.text({
 				Name = "Glitter",
-				text = if i % 2 == 0 then "✦" else "★",
+				text = "★",
 				font = "title",
 				size = 26 + (i % 3) * 6,
 				color = if i % 3 == 0 then C.white else C.level,
@@ -850,7 +867,7 @@ function TraitPick.new(ctx)
 			setBusy(false)
 			local text = if ok and type(result) == "table"
 				then textOr(result.message, Traits.messages.failed)
-				else "Keine Antwort vom Server. Bitte nochmal."
+				else "No answer from the server. Please try again."
 			toast(text, "warning", 5)
 			playSound("error")
 			-- Neuer Stand (z. B. ersetztes Angebot) kommt mit State "rebirth" -> refresh()
@@ -945,13 +962,13 @@ function TraitPick.new(ctx)
 						holder.Visible = open
 					end
 				else
-					toast("Die Chancen konnten nicht geladen werden. Bitte versuche es noch einmal.", "warning", 5)
+					toast("The odds could not be loaded. Please try again.", "warning", 5)
 				end
 			elseif code == "prompted" or (result.ok == true and code == nil) then
 				-- Roblox-Kauffenster offen; nach dem Kauf kommt das neue Angebot mit State "rebirth" (refresh)
-				toast("Das Kauffenster von Roblox wurde geöffnet.", "info", 4)
+				toast("The Roblox purchase window was opened.", "info", 4)
 			elseif code == "simulated" then
-				toast("Kauf simuliert (nur Studio-Test).", "info", 4)
+				toast("Purchase simulated (Studio test only).", "info", 4)
 				task.spawn(State.refreshRebirth)
 			elseif result.ok ~= true then
 				toast(textOr(result.message, Traits.messages.failed), "warning", 5)

@@ -9,11 +9,11 @@ local studs = if STUDS_ON then "rbxassetid://125433956941261" else nil
 local shade = "rbxasset://textures/ui/LuaApp/graphic/Auth/CharacterShadow.png"
 
 function Look.tile(frame,alpha,pitch)
+	if not STUDS_ON then return end
 	local img = Instance.new("ImageLabel")
 	img.Name = "Studs"
 	img.BackgroundTransparency = 1
 	img.Image = studs or ""
-	img.Visible = STUDS_ON
 	img.ImageTransparency = alpha
 	img.ScaleType = Enum.ScaleType.Tile
 	img.TileSize = UDim2.fromOffset(pitch,pitch)
@@ -25,24 +25,27 @@ function Look.tile(frame,alpha,pitch)
 	return img
 end
 
+-- Die Innenkante folgt direkt den Rundungen der Fläche, ohne einen zweiten Rahmen.
+function Look.rim(frame,transparency)
+	local edge = Instance.new("UIStroke")
+	edge.Name = "Bevel"
+	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	edge.BorderStrokePosition = Enum.BorderStrokePosition.Inner
+	edge.Thickness,edge.Color,edge.Transparency = 1.75,white,transparency
+	edge.ZIndex = 2
+	edge.Parent = frame
+end
+
 function Look.panel(f,top,bottom,radius)
 	f.BackgroundColor3 = white
 	local g = f:FindFirstChildOfClass("UIGradient") or Instance.new("UIGradient")
 	g.Rotation,g.Color,g.Parent = 90,ColorSequence.new(top,bottom),f
 	local stroke = f:FindFirstChildOfClass("UIStroke") or Instance.new("UIStroke")
-	stroke.Color,stroke.Thickness,stroke.Parent = ink,3,f
+	stroke.Color,stroke.Thickness,stroke.Parent = ink,2.5,f
 	local corner = f:FindFirstChildOfClass("UICorner") or Instance.new("UICorner")
 	corner.CornerRadius,corner.Parent = UDim.new(0,radius),f
 	Look.tile(f,.60,66)
-	local rim = Instance.new("Frame")
-	rim.Name = "Bevel"
-	rim.BackgroundTransparency = 1
-	rim.Size,rim.Position = UDim2.new(1,-5,1,-7),UDim2.fromOffset(2,2)
-	rim.ZIndex = f.ZIndex
-	Instance.new("UICorner",rim).CornerRadius = UDim.new(0,radius-2)
-	local edge = Instance.new("UIStroke",rim)
-	edge.Thickness,edge.Color,edge.Transparency = 2,white,.56
-	rim.Parent = f
+	Look.rim(f, .72)
 end
 
 function Look.type(label,thickness)
@@ -50,6 +53,7 @@ function Look.type(label,thickness)
 	label.TextStrokeTransparency = 1
 	local border = label:FindFirstChildOfClass("UIStroke") or Instance.new("UIStroke")
 	border.Name = "TextOutline"
+	border.LineJoinMode = Enum.LineJoinMode.Round
 	border.Color,border.Thickness,border.Parent = ink,thickness,label
 end
 

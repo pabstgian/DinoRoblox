@@ -1,17 +1,7 @@
 --!strict
---[[
-	DrawUIController/Hud.luau – kleine Hinweise der Zieh-UI (Agent 25).
+-- DrawUIController/Hud: Ei-Hinweise und Auto Open teilen sich den freien
+-- Platz unter den Ansagen. Stopp bleibt immer vor temporären Hinweisen.
 
-	  Hud.toast(text, opts?)   Hinweis oberhalb der Spielfeldmitte (Draw.Notice, Kauf-Antworten), optional mit Knöpfen
-	                           (z. B. «Verkaufen», «Plätze kaufen» bei vollem Inventar).
-	  Hud.setAuto(info?)       Anzeige "Auto Open läuft" unten links mit Stopp-Knopf, solange das
-	                           Portal-Fenster zu ist. info = nil blendet sie aus.
-
-	Hinweise als frei stehende HUD-Schrift. Die zweite Zeile zeigt bei gesperrten Eiern
-	das Zeitalter und den Kampf. Aktionsknöpfe liegen direkt unter dem Hinweis.
-]]
-
-local GuiService = game:GetService("GuiService")
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
 
@@ -19,6 +9,10 @@ local UIStyle = script.Parent.Parent.Parent:WaitForChild("UIStyle")
 local Style = require(UIStyle:WaitForChild("Theme") :: ModuleScript)
 local Button = require(UIStyle:WaitForChild("Kit"):WaitForChild("Button") :: ModuleScript)
 
+local TopLift = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("TopLift") :: ModuleScript) :: any
+local NOTICE_SCALE: number = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("NoticeScale") :: ModuleScript) :: any
+local ToastStyles = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("ToastStyles") :: ModuleScript)
+local WIDTH = 426
 local C = Settings.colors
 local T = Settings.toast
 
@@ -40,119 +34,78 @@ function Hud.init(parent: Instance)
 		Parent = parent,
 	})
 	ui.screen = screen
+
+	ui.playerGui = parent
 	local list: Frame = Gui.new("Frame", {
 		Name = "Toasts",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.15),
-		Size = UDim2.fromOffset(560, 0),
+		Size = UDim2.fromOffset(WIDTH, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		Parent = screen,
 	})
-	Gui.list(list, Enum.FillDirection.Vertical, 6, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Top)
+	Gui.list(list, Enum.FillDirection.Vertical, 4, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Top)
 	ui.list = list
 
-	local chip: Frame = Gui.new("Frame", {
-		Name = "AutoOpen",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 12, 1, -96),
-		Size = UDim2.fromOffset(310, 72),
-		BackgroundColor3 = C.panelDark,
-		BackgroundTransparency = 0.05,
-		BorderSizePixel = 0,
-		Visible = false,
-		Parent = screen,
+	local chip, title, summary = ToastStyles.notice(list, {
+		width = WIDTH,
+		family = Style.families.green,
+		icon = "eggHatch",
+		title = "Auto Open",
+		text = "",
+		color = Style.colors.textDim,
+		actionWidth = 98,
 	})
-	Gui.corner(chip, Settings.corner.l)
-	Gui.stroke(chip, C.good, Settings.strokeWidth.button, 0)
-	Gui.gradient(chip, Gui.buttonGradient(), 90)
-	local chipIcon: Frame = Gui.new("Frame", {
-		Name = "Icon",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(50, 50),
-		BackgroundColor3 = C.good,
-		BorderSizePixel = 0,
-		Parent = chip,
-	})
-	Gui.round(chipIcon)
-	Gui.stroke(chipIcon, C.outline, 2.5, 0)
-	Gui.gradient(chipIcon, Gui.buttonGradient(), 90)
-	local chipEmoji = Gui.label({
-		Size = UDim2.fromScale(1, 1),
-		Text = "🔁",
-		TextScaled = true,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Settings.fontTitle,
-		Parent = chipIcon,
-	})
-	Gui.textSize(chipEmoji, 30, 10)
-	ui.chipTitle = Gui.label({
-		Position = UDim2.fromOffset(70, 8),
-		Size = UDim2.new(1, -172, 0, 26),
-		Text = "Auto Open",
-		TextColor3 = C.good,
-		TextSize = 20,
-		TextScaled = true,
-		Font = Settings.fontTitle,
-		Parent = chip,
-	})
-	Gui.textSize(ui.chipTitle, 20, 10)
-	Gui.outline(ui.chipTitle, 2)
-	ui.chipText = Gui.label({
-		Position = UDim2.fromOffset(70, 36),
-		Size = UDim2.new(1, -172, 0, 28),
-		Text = "",
-		TextColor3 = C.muted,
-		TextSize = 13,
-		TextScaled = true,
-		Font = Settings.fontRegular,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		Parent = chip,
-	})
-	Gui.textSize(ui.chipText, 14, 8)
-	ui.chipStop = Gui.button({
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0),
-		Size = UDim2.fromOffset(92, 50),
-		Text = "Stopp",
-		TextSize = 20,
-		BackgroundColor3 = C.bad,
-		AutoButtonColor = false,
-		Parent = chip,
-	}, function()
-		local fn = ui.onStop
-		if type(fn) == "function" then
-			fn()
-		end
-	end)
+	chip.Name = "AutoOpen"
+	chip.GroupTransparency = 0
+	chip.Visible = false
 	ui.chip = chip
+	ui.chipTitle = title
+	ui.chipText = summary
+	ui.chipStop = Button.candy({
+		name = "Stop",
+		parent = chip,
+		anchor = Vector2.new(1, 0.5),
+		position = UDim2.new(1, -16, 0.5, -1),
+		size = Vector2.new(88, 44),
+		text = "Stop",
+		textSize = 20,
+		color = "deny",
+		zIndex = 5,
+		onClick = function()
+			local fn = ui.onStop
+			if type(fn) == "function" then
+				fn()
+			end
+		end,
+	}).button
 
 	local scale: UIScale = Gui.new("UIScale", { Parent = list })
-	local chipScale: UIScale = Gui.new("UIScale", { Parent = chip })
 	local function rescale()
 		local abs = screen.AbsoluteSize
-		local s = math.clamp(math.min(abs.X / 900, abs.Y / 560), 0.6, 1.1)
-		local width = list.Size.X.Offset
-		local size = math.clamp(abs.Y / 670, 0.72, 1.2)
-		local bar = GuiService.TopbarInset
-		if Style.isCompact(abs) and bar.Width > 0 and bar.Height > 0 then
-			-- Im Querformat sind beide Seiten mit HUD und Tutorial belegt.
-			-- Nur den freien Bereich neben den Roblox-Knöpfen benutzen.
-			scale.Scale = math.min(size, math.max(0.1, (bar.Width - 12) / width))
-			local half = width * scale.Scale / 2
-			local x = math.clamp(abs.X / 2, bar.Min.X + half, math.max(bar.Min.X + half, bar.Max.X - half))
-			list.Position = UDim2.fromOffset(x, bar.Min.Y - GuiService:GetGuiInset().Y + 3)
-		else
-			scale.Scale = math.min(size, math.max(0.1, (abs.X - 28) / width))
-			list.Position = UDim2.fromScale(0.5, 0.15)
-		end
-		chipScale.Scale = s
+		if abs.X <= 0 or abs.Y <= 0 then return end
+		-- Im Querformat links und rechts Raum für HUD und Tutorial lassen.
+		local available = if abs.X > abs.Y then abs.X * 0.49 else abs.X - 24
+		scale.Scale = math.min(math.max(0.1, available / WIDTH), math.clamp(abs.Y / 700, 0.73, 1.12)) * NOTICE_SCALE
+		local meteor = parent:GetAttribute("DinosaurrMeteorHeadline")
+		local lift = TopLift.get() -- 19.12.2026: in die freie Mitte der Roblox-Leiste
+		local top = if meteor then (tonumber(parent:GetAttribute("DinosaurrMeteorInset")) or 90)
+			elseif parent:GetAttribute("DinosaurrAnnouncementActive") then 100 - lift else 4 - lift
+		list.Position = UDim2.new(0.5, 0, 0, top)
 	end
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
-	local barChanged = GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(rescale)
+	for _, attr in { "DinosaurrMeteorHeadline", "DinosaurrMeteorInset", "DinosaurrAnnouncementActive" } do
+		local connection = parent:GetAttributeChangedSignal(attr):Connect(rescale)
+		screen.Destroying:Once(function() connection:Disconnect() end)
+	end
+	-- OverlayFocus setzt den allgemeinen Meldungsstapel direkt unter diese Karten.
+	list:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		local height = list.AbsoluteSize.Y
+		parent:SetAttribute("DinosaurrDrawInset", if height > 0 then math.ceil(height) + 6 else nil)
+	end)
 	screen.Destroying:Once(function()
-		barChanged:Disconnect()
+		parent:SetAttribute("DinosaurrAutoOpen", nil)
+		parent:SetAttribute("DinosaurrDrawInset", nil)
 	end)
 	rescale()
 end
@@ -186,64 +139,52 @@ function Hud.toast(text: string, opts: ToastOptions?)
 		children[1]:Destroy()
 	end
 	toastCount += 1
+
+	local seconds = options.seconds or (if #actions > 0 then T.actionSeconds else T.seconds)
 	local frame: Frame = Gui.new("Frame", {
 		Name = "Toast",
 		LayoutOrder = toastCount,
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		Parent = ui.list,
 	})
 	frame:SetAttribute("Message", text)
 	frame:SetAttribute("ShownAt", os.clock())
 	frame:SetAttribute("Locked", options.locked == true)
-	-- Der Platz im Stapel bleibt während der Animation stabil.
-	local body: CanvasGroup = Gui.new("CanvasGroup", {
-		Name = "Message",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 8),
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		GroupTransparency = 1,
-		BackgroundTransparency = 1,
-		Parent = frame,
-	})
-	Gui.padding(body, 12, 8)
-	Gui.list(body, Enum.FillDirection.Vertical, 6, Enum.HorizontalAlignment.Center)
-	local function line(message: string, order: number, size: number, color: Color3, rich: boolean)
-		local label = Gui.label({
-			Name = if order == 1 then "Title" else "Detail",
-			LayoutOrder = order,
-			Size = UDim2.fromScale(1, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			Font = Style.fonts.text,
-			Text = message,
-			RichText = rich,
-			TextSize = size,
-			TextColor3 = color,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			Parent = body,
-		})
-		Gui.outline(label, size * Style.textStroke.factor, Style.colors.outline)
-	end
-	local color = if options.locked then Style.colors.accent
-		elseif options.color == C.bad then Style.families.progress.top
-		elseif options.color == C.good then Style.colors.luck
-		else options.color or Style.colors.text
-	local detail = options.detail
-	if detail then
-		-- Nur Namen aus der Trainer-Konfiguration erhalten RichText.
+	local family = if options.locked then Style.families.amber
+		elseif options.color == C.bad then Style.buttons.deny
+		elseif options.color == C.good then Style.families.green
+		else Style.families.blue
+	local icon = if options.locked then "lock" elseif options.color == C.bad then "warning"
+		elseif options.color == C.good then "check" else "eggHatch"
+	local title: string? = nil
+	if options.detail then
+		-- Nur der Trainername erhält im Sperrhinweis eine besondere Farbe.
 		local name = text:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
-		line(`Besiege <font color="#{color:ToHex()}">{name}!</font>`, 1, 30, Style.colors.text, true)
-		line(detail, 2, 21, Style.colors.text, false)
-	else
-		line(text, 1, 26, color, false)
+		title = `Defeat <font color="#{family.top:ToHex()}">{name}!</font>`
 	end
+	local body = ToastStyles.notice(frame, {
+		width = WIDTH,
+		family = family,
+		icon = icon,
+		title = title,
+		richTitle = title ~= nil,
+		text = options.detail or text,
+		color = if title then Style.colors.textDim elseif options.color == C.bad or options.color == C.good
+			then Style.colors.text else options.color,
+		seconds = seconds,
+		actionHeight = if #actions > 0 then 60 else nil,
+	})
+	frame.Size = body.Size
+	body.Name = "Message"
+	body.AnchorPoint = Vector2.new(0.5, 0)
+	body.Position = UDim2.new(0.5, 0, 0, 8)
 	if #actions > 0 then
 		local row: Frame = Gui.new("Frame", {
 			Name = "Actions",
-			LayoutOrder = 3,
-			Size = UDim2.new(1, -20, 0, 62),
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -11),
+			ZIndex = 4,
+			Size = UDim2.new(1, -20, 0, 56),
 			BackgroundTransparency = 1,
 			Parent = body,
 		})
@@ -252,7 +193,7 @@ function Hud.toast(text: string, opts: ToastOptions?)
 			Button.candy({
 				parent = row,
 				layoutOrder = index,
-				size = Vector2.new(if #actions == 1 then 232 else 190, 46),
+				size = Vector2.new(if #actions == 1 then 240 else 184, 46),
 				text = action.text,
 				textSize = 20,
 				color = if index == 1 then "amber" else "confirm",
@@ -264,7 +205,6 @@ function Hud.toast(text: string, opts: ToastOptions?)
 		end
 	end
 	Gui.tween(body, 0.16, { GroupTransparency = 0, Position = UDim2.fromScale(0.5, 0) }, Enum.EasingStyle.Quart)
-	local seconds = options.seconds or (if #actions > 0 then T.actionSeconds else T.seconds)
 	task.delay(seconds, function()
 		if frame.Parent then
 			local tween = Gui.tween(body, 0.18, { GroupTransparency = 1, Position = UDim2.new(0.5, 0, 0, -6) })
@@ -282,6 +222,7 @@ function Hud.setAuto(info: AutoInfo?)
 	if ui.chip == nil then
 		return
 	end
+	ui.playerGui:SetAttribute("DinosaurrAutoOpen", if info then true else nil)
 	if info == nil then
 		ui.chip.Visible = false
 		ui.onStop = nil
@@ -289,8 +230,8 @@ function Hud.setAuto(info: AutoInfo?)
 	end
 	ui.chip.Visible = true
 	ui.onStop = info.onStop
-	ui.chipTitle.Text = `Auto Open · {info.portalName}`
-	ui.chipText.Text = info.lastText or "Zieht automatisch weiter …"
+	ui.chipTitle.Text = `Auto Open ·  {info.portalName}`
+	ui.chipText.Text = info.lastText or "Keeps opening automatically …"
 end
 
 return Hud

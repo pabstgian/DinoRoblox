@@ -131,6 +131,7 @@ local REMOTE_START_TRAINER = "StartTrainer"
 -- Nicht in Config/init.luau eingetragen (Ordnerregel): direkt laden.
 local Eggs = require(Shared:WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript) :: any
 local Trainers = require(Shared:WaitForChild("Config"):WaitForChild("Trainers") :: ModuleScript) :: any
+local Dragons = require(Shared:WaitForChild("Config"):WaitForChild("Dragons") :: ModuleScript) :: any
 -- 13.12.2026: Kampf-Training im ersten Kampf (Config.Tutorial.battleCoach)
 local TutorialConfig = require(Shared:WaitForChild("Config"):WaitForChild("Tutorial") :: ModuleScript) :: any
 
@@ -340,6 +341,16 @@ local function checkTeam(player: Player): ({ string }?, { any }?, string?, strin
 			return nil, nil, "teamDinoInTrade", text("teamDinoInTrade")
 		end
 		local spec = Fighters.fromDino(dino)
+		-- 15.12.2026: Spieler-Dinos aus Jura/Kreide/Eiszeit +5 % (nur Spieler-Team, nicht Trainer/Bots)
+		if spec ~= nil and type(GameData.getPlayerBoost) == "function" then
+			local boost = GameData.getPlayerBoost(spec.dinoId)
+			if boost ~= 1 then
+				local stats = spec.stats
+				stats.hp = math.floor(stats.hp * boost + 0.5)
+				stats.attack = math.floor(stats.attack * boost + 0.5)
+				stats.defense = math.floor(stats.defense * boost + 0.5)
+			end
+		end
 		if spec == nil then
 			return nil, nil, "teamDinoInvalid", text("teamDinoInvalid")
 		end
@@ -407,6 +418,9 @@ local function getDinoPool(rarityId: string): { string }
 	if pools == nil then
 		local built: { [string]: { string } } = {}
 		for dinoId, entry in GameData.DinoStats do
+			if entry.limited == true then
+				continue -- 18.12.2026: Limited-Dinos (Shop) nie in Bot-Teams
+			end
 			local list = built[entry.rarity]
 			if list == nil then
 				list = {}
@@ -433,6 +447,9 @@ local function botFighterLike(playerSpec: any, rng: Random): any
 	local pool = getDinoPool(playerSpec.rarity)
 	if #pool > 0 then
 		dinoId = pool[rng:NextInteger(1, #pool)]
+		if Dragons.dinoOf(playerSpec.dinoId) ~= nil then
+			dinoId = Dragons.idFor(dinoId) or playerSpec.dinoId -- 20.12.2026: gegen Drachen treten Drachen an
+		end
 	end
 	local spec = Fighters.fromDino({
 		dinoId = dinoId,
@@ -473,12 +490,30 @@ local function buildBotFighters(description: any, reference: { any }?, rng: Rand
 			end
 			-- 12.12.2026: Stärke-Faktor des Bots (Trainer: Trainers.statMultiplier) auf HP, Angriff, Verteidigung
 			local scale = description.statScale
+			-- 15.12.2026: zusätzlicher Faktor je Dino (Trainers-Team: Feld statScale, z. B. Trias-Boss Ignathor 0.95)
+			local own = dino.statScale
+			if isFiniteNumber(own) and own > 0 and own <= 10 then
+				scale = (if isFiniteNumber(scale) then scale else 1) * own
+			end
 			-- 13.12.2026: Deckel 10 -> 1000 (Rebirth- und Zeitalter-Scaling der Trainer, Trainers.statScaleFor)
-			if isFiniteNumber(scale) and scale > 0 and scale <= 1000 and scale ~= 1 then
+			-- 20.12.2026: Deckel 1000 -> 1e6 (Trainer der Drachenwelt: × Dragons.powerFactor, rund 10'600)
+			if isFiniteNumber(scale) and scale > 0 and scale <= 1e6 and scale ~= 1 then
 				local stats = spec.stats
 				stats.hp = math.max(1, math.floor(stats.hp * scale + 0.5))
 				stats.attack = math.max(1, math.floor(stats.attack * scale + 0.5))
 				stats.defense = math.max(0, math.floor(stats.defense * scale + 0.5))
+			end
+			-- 15.12.2026: getrennte Faktoren je Dino (Trainers-Team): hpScale nur auf HP, damageScale { normal, special }
+			-- auf den Schaden der normalen Angriffe bzw. der Spezial (Engine outgoingFactor)
+			if isFiniteNumber(dino.hpScale) and dino.hpScale > 0 and dino.hpScale <= 10 then
+				spec.stats.hp = math.max(1, math.floor(spec.stats.hp * dino.hpScale + 0.5))
+			end
+			if type(dino.damageScale) == "table" then
+				spec.damageScale = {
+					normal = tonumber(dino.damageScale.normal) or 1,
+					special = tonumber(dino.damageScale.special) or 1,
+					dot = tonumber(dino.damageScale.dot) or 1, -- 19.12.2026: Blutung/Gift (Engine applyBleed)
+				}
 			end
 			fighters[index] = spec
 		end
@@ -960,6 +995,43 @@ local function countLeaderboardBattle(player: Player, rewarded: boolean)
 end
 
 --[[
+	20.12.2026 (Wunsch des Nutzers): Rangpunkte im gewerteten 1 gegen 1 (Config/Leaderboards.rank) für die
+	Bestenliste "Rang 1 gegen 1". Sieg +30 nur mit Belohnung (gleiche Regel wie "Meiste Siege"),
+	Niederlage -25 immer (sonst schützt Aufgeben den Rang), nie unter 0. Höchststand in stats.bestRankPoints.
+	Attribut "RankPoints" am Spieler: Kampf-Fenster und Schild über dem Namen (RankTagController).
+	Der Matchmaking-Wert bleibt verborgen.
+]]
+local function pushRankPoints(player: Player)
+	local rankConfig = LeaderboardsConfig.rank
+	if type(rankConfig) == "table" and Data.isLoaded(player) then
+		player:SetAttribute("RankPoints", Data.getStat(player, rankConfig.statKey))
+	end
+end
+
+local function countRankPoints(player: Player, won: boolean, eligible: boolean, rewards: { [string]: any })
+	local rankConfig = LeaderboardsConfig.rank
+	if type(rankConfig) ~= "table" or type(LeaderboardsConfig.rankAfter) ~= "function" then
+		return
+	end
+	if won and not eligible then
+		return
+	end
+	local before = Data.getStat(player, rankConfig.statKey)
+	local after = LeaderboardsConfig.rankAfter(before, won)
+	local okSet, setErr = Data.setStat(player, rankConfig.statKey, after)
+	if not okSet then
+		warn(`[Battle] Rangpunkte für {player.Name} nicht gesetzt: {tostring(setErr)}`)
+		return
+	end
+	if after > Data.getStat(player, rankConfig.bestStatKey) then
+		Data.setStatMax(player, rankConfig.bestStatKey, after)
+	end
+	rewards.rankPoints = after
+	rewards.rankDelta = after - math.floor(math.max(before, 0))
+	player:SetAttribute("RankPoints", after)
+end
+
+--[[
 	Verbucht Ergebnis und Belohnung eines Teilnehmers. Rechnet nichts selbst aus:
 	- Siege, Serie, Glücks-Siege: Data.recordBattleResult (das Glück liest DrawService daraus)
 	- Zweitwährung: Data.addCurrency mit dem Betrag aus Config.Economy / Config.Battle.bossRaid
@@ -1038,6 +1110,10 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	if options.countsForRecord ~= false then
 		countLeaderboardBattle(player, eligible)
 	end
+	-- 20.12.2026: Rangpunkte nur im gewerteten 1 gegen 1
+	if session.mode == MODE_RANKED and options.countsForRecord ~= false then
+		countRankPoints(player, won, eligible, rewards)
+	end
 
 	-- 3. Belohnung
 	-- Münzen-Wirtschaft 08.12.2026: dazu Münzen (Economy.coins.battleReward), gleiche Sperren wie Fossilien/XP
@@ -1075,12 +1151,22 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 			-- 13.12.2026: Niederlage gegen Trainer oder Boss = Trainers.lossCoinShare (50 %) der Sieg-Münzen
 			if session.mode == MODE_TRAINER then
 				local share = Trainers.lossCoinShare
-				local trainerCoins = Trainers.coinMultiplier
+				-- 15.12.2026: + Faktor je Zeitalter (Trainers.ageCoinMultiplier, erste 3 Arenen ×1,5)
+				local trainerCoins = Trainers.coinMultiplierFor(if type(session.trainer) == "table" then session.trainer.age else nil)
 				if isFiniteNumber(share) and share >= 0 and share <= 1 then
 					local factor = if isFiniteNumber(trainerCoins) and trainerCoins >= 0 and trainerCoins <= 10 then trainerCoins else 1
 					coins = math.max(coins, Config.Economy.getBattleCoins("win", petRate) * factor * share)
 				end
 			end
+		end
+	end
+
+	-- 21.12.2026: Drachenwelt = eigenes Konto. Fossilien und Grund-Münzen im Verhältnis der Drachen-Preise.
+	if Dragons.isActive(player) then
+		currency *= Dragons.fossilFactor
+		if coins > 0 then
+			local kind = if isRaid then (if won then "raid" else "raidLoss") elseif won then "win" else "loss"
+			coins = math.max(coins, Config.Economy.getBattleCoins(kind, 0) * Dragons.coinFactor)
 		end
 	end
 
@@ -1106,9 +1192,32 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 
 	-- 13.12.2026: Sieg gegen Trainer oder Boss gibt weniger Münzen (Config/Trainers.coinMultiplier, 0,6)
 	if won and session.mode == MODE_TRAINER then
-		local trainerCoins = Trainers.coinMultiplier
+		-- 15.12.2026: + Faktor je Zeitalter (Trainers.ageCoinMultiplier, erste 3 Arenen ×1,5)
+		local trainerCoins = Trainers.coinMultiplierFor(if type(session.trainer) == "table" then session.trainer.age else nil)
 		if isFiniteNumber(trainerCoins) and trainerCoins >= 0 and trainerCoins <= 10 then
 			coins *= trainerCoins
+		end
+	end
+	-- 14.12.2026 (Wunsch des Nutzers): Wiederholung = 80 %, Niederlage = 50 % der Einmal-Münzen dieses Trainers
+	-- (Trainers.replayRewardShare / lossRewardShare), zusätzlich und nur in belohnten Kämpfen. Der erste Sieg
+	-- bekommt die volle Einmal-Belohnung weiterhin in grantTrainer.
+	if eligible and session.mode == MODE_TRAINER and type(session.trainer) == "table" then
+		local t = session.trainer
+		local share = if won then (if t.replay == true then Trainers.replayRewardShare else nil) else Trainers.lossRewardShare
+		local fight = Trainers.get(t.age, t.step)
+		if fight ~= nil and isFiniteNumber(share) and share > 0 and share <= 1 then
+			coins += Trainers.rewardCoins(fight) * share * (if t.dragon == true then Dragons.coinFactor else 1)
+		end
+	end
+
+	-- 19.12.2026 (Wunsch des Nutzers): Rangkampf gibt mehr Fossilien, je höher das höchste offene Zeitalter ist
+	-- (Config.Economy.rankedFossilMultiplier). Aus dem Profil, nie vom Client.
+	if currency > 0 and session.mode == MODE_RANKED then
+		local rankedProfile = Data.getProfile(player)
+		local okAge, openAge = pcall(Eggs.highestOpenAge, Dragons.progressFor(player, rankedProfile))
+		local rankedFactor = if okAge then (Config.Economy.rankedFossilMultiplier or {})[openAge] else nil
+		if isFiniteNumber(rankedFactor) and rankedFactor >= 1 and rankedFactor <= 100 then
+			currency *= rankedFactor
 		end
 	end
 
@@ -1116,6 +1225,16 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 	currency = math.floor(
 		currency * BattleConfig.getRewardMultiplier("currency") * passMultiplier("fossils") * traitFossils + 0.5
 	)
+	-- 15.12.2026: Arena-Bonus auf Dino-XP (Config.Leveling.arenaXpBonus)
+	local xpAge: any = if session.trainer ~= nil then session.trainer.age else nil
+	if xpAge == nil then
+		local ageState = callService("AgeService", "getState", nil, player)
+		xpAge = if type(ageState) == "table" then ageState.currentAge else nil
+	end
+	local arenaBonus = if type(xpAge) == "string" then (Config.Leveling.arenaXpBonus or {})[xpAge] else nil
+	if type(arenaBonus) == "number" and arenaBonus > 0 and arenaBonus <= 10 then
+		globalXp *= arenaBonus
+	end
 	xp = math.floor(xp * BattleConfig.getRewardMultiplier("xp") * passMultiplier("xp") * traitXp * globalXp + 0.5)
 	seasonXp = math.floor(seasonXp * BattleConfig.getRewardMultiplier("seasonXp") + 0.5)
 	-- Münzen: Event-Haken Economy.coins.eventMultiplier und Config.Battle.eventRewardMultipliers ("coins")
@@ -1221,7 +1340,11 @@ local function grantFriendCoins(session: any, participant: any, won: boolean, re
 	if petRate < 0 then
 		petRate = 0
 	end
-	local base = Config.Economy.getBattleCoins("win", petRate) * number(rule.baseMultiplier, 1)
+	local winCoins = Config.Economy.getBattleCoins("win", petRate)
+	if Dragons.isActive(player) then -- 21.12.2026: Scales
+		winCoins = math.max(winCoins, Config.Economy.getBattleCoins("win", 0) * Dragons.coinFactor)
+	end
+	local base = winCoins * number(rule.baseMultiplier, 1)
 	local coinEvent = Config.Economy.coins and Config.Economy.coins.eventMultiplier
 	if not isFiniteNumber(coinEvent) or coinEvent < 0 or coinEvent > 1000 then
 		coinEvent = 1
@@ -1259,6 +1382,10 @@ local function grantTrainer(session: any, participant: any, rewards: { [string]:
 		fossils = 0,
 	}
 	rewards.trainer = info
+	-- 15.12.2026 (Wunsch des Nutzers): nach jedem Boss 10 Min. 2x Glück, gratis
+	if trainer.kind == "Boss" then
+		pcall(Data.addPotionTime, player, "MaxLuck", 600)
+	end
 	-- 13.12.2026: Wiederholung eines besiegten Kampfs – kein Fortschritt, keine Einmal-Belohnung
 	if trainer.replay == true then
 		info.replay = true
@@ -1269,7 +1396,7 @@ local function grantTrainer(session: any, participant: any, rewards: { [string]:
 		warn(`[Battle] AgeService fehlt: Trainer-Sieg von {player.Name} nicht gespeichert`)
 		return
 	end
-	local okCall, recorded, code = pcall(ageService.recordFightWin, player, trainer.age, trainer.step)
+	local okCall, recorded, code = pcall(ageService.recordFightWin, player, trainer.age, trainer.step, trainer.dragon == true)
 	if not okCall or recorded ~= true then
 		warn(`[Battle] Trainer-Sieg {trainer.id} von {player.Name} nicht gespeichert: {tostring(if okCall then code else recorded)}`)
 		return
@@ -1280,15 +1407,19 @@ local function grantTrainer(session: any, participant: any, rewards: { [string]:
 	-- 13.12.2026: Trainer-Münzen ×Trainers.coinMultiplier (40 % weniger)
 	local coins = if fight ~= nil then Trainers.rewardCoins(fight) else 0
 	local fossils = if isFiniteNumber(reward.fossils) then math.max(math.floor(reward.fossils), 0) else 0
+	if trainer.dragon == true then
+		coins *= Dragons.coinFactor
+		fossils *= Dragons.fossilFactor
+	end
 	if coins > 0 then
-		local _, coinsErr, creditedCoins = Data.addCoins(player, coins, "trainer")
+		local _, coinsErr, creditedCoins = Data.addCoins(player, coins, "trainer", trainer.dragon == true)
 		if coinsErr == nil then
 			info.coins = creditedCoins
 			rewards.coins = (tonumber(rewards.coins) or 0) + creditedCoins
 		end
 	end
 	if fossils > 0 then
-		local okFossils, _, creditedFossils = Data.addCurrency(player, fossils, "trainer")
+		local okFossils, _, creditedFossils = Data.addCurrency(player, fossils, "trainer", trainer.dragon == true)
 		if okFossils then
 			info.fossils = creditedFossils
 			rewards.currency = (tonumber(rewards.currency) or 0) + creditedFossils
@@ -1461,13 +1592,17 @@ local function finishSession(session: any)
 	local reason: string = battle.endReason or EndReason.Aborted
 
 	-- Fehler-Runde 07.12.2026: "Kein Tippen" zählt wie Aufgabe (Config.Battle.afk). Normalangriffe laufen
-	-- von selbst, darum kann auch ein untätiger Spieler gewinnen. Er bekommt die Niederlage ohne Belohnung.
+	-- von selbst, darum kann auch ein untätiger Spieler gewinnen. Bis 19.12.2026 bekam er dann die Niederlage.
 	-- Im 1v1 gewinnt dann der Gegner, falls der getippt hat (wie bei Aufgabe: Config.Battle.forfeitReward).
 	local afkRule = BattleConfig.afk
 	if type(afkRule) == "table" and winnerSide ~= 0 and (tonumber(battle.elapsed) or 0) >= (tonumber(afkRule.minBattleSeconds) or 0) then
 		local minInputs = tonumber(afkRule.minInputs) or 1
 		for _, participant in session.participants do
-			if not participant.settled and not participant.forfeited and (participant.inputs or 0) < minInputs then
+			-- 19.12.2026 (Wunsch des Nutzers): Wer gewinnt, gewinnt auch ohne Tippen, mit Belohnung. "Kein Tippen" zählt nur
+			-- noch bei einer Niederlage als Aufgabe. Ausnahme Boss-Raid mit mehreren Spielern: untätig mitziehen lassen
+			-- zählt weiter nicht.
+			local idleWin = participant.side == winnerSide and (session.mode ~= MODE_RAID or #session.participants <= 1)
+			if not idleWin and not participant.settled and not participant.forfeited and (participant.inputs or 0) < minInputs then
 				participant.afk = true
 				participant.forfeited = true
 			end
@@ -1783,6 +1918,7 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 				name = spec.trainer.name,
 				-- 13.12.2026: Wiederholung eines besiegten Kampfs (onStartTrainer) – keine Einmal-Belohnung
 				replay = spec.trainer.replay == true,
+				dragon = spec.trainer.dragon == true, -- 20.12.2026: Trainer der Drachenwelt
 			}
 			else nil,
 		arenaHooked = false,
@@ -1855,7 +1991,7 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 			-- der Client zeigt Angriff, Blocken und Super Schritt für Schritt (Battle.Started coach = true).
 			local coachConfig = TutorialConfig.battleCoach
 			if modeKey == MODE_TRAINER and type(coachConfig) == "table" and coachConfig.enabled ~= false
-				and callService("TutorialService", "isFirstBattle", false, player) == true then
+				and callService("TutorialService", "needsBattleCoach", false, player) == true then -- 19.12.2026: auch nach «Überspringen»
 				participant.coach = true
 				Engine.setSuperGain(unit, tonumber(coachConfig.superChargeMultiplier) or 1)
 			end
@@ -2139,6 +2275,7 @@ local TEAM_ERROR_CODES: { [string]: string } = {
 	notLoaded = "notLoaded",
 	notOwned = "teamNotOwned",
 	inTrade = "teamDinoInTrade",
+	vaultLocked = "teamDinoVaulted",
 	duplicate = "teamDuplicate",
 	tooMany = "teamTooMany",
 }
@@ -2228,7 +2365,10 @@ local function onStartTrainer(player: Player, age: any, step: any, uids: any)
 		notify(player, "trainerBusyDraw")
 		return
 	end
-	local progress = profile.ageProgress
+	-- 20.12.2026 (Wunsch des Nutzers): Drachenwelt = dieselben Kämpfe, im Verhältnis gleich stark (× Dragons.powerFactor),
+	-- mit eigenem Fortschritt. Wirkt nur mit Config/Dragons.live.
+	local dragon = Dragons.isActive(player)
+	local progress = Dragons.progressFor(player, profile)
 	if not Eggs.isAgeOpen(progress, age) then
 		notify(player, "trainerAgeLocked")
 		return
@@ -2265,18 +2405,21 @@ local function onStartTrainer(player: Player, age: any, step: any, uids: any)
 			level = dino.level,
 			variant = dino.variant or "None",
 			fossilized = false,
+			statScale = dino.statScale, -- 15.12.2026: Faktor je Dino (Trainers.fights)
+			hpScale = dino.hpScale,
+			damageScale = dino.damageScale,
 		})
 	end
 	-- 13.12.2026: Trainer werden je Zeitalter und mit jedem Rebirth stärker (Config/Trainers.statScaleFor)
 	local rebirths = if type(profile.rebirth) == "table" then profile.rebirth.count else 0
-	local statScale = Trainers.statScaleFor(age, rebirths)
+	local statScale = Trainers.statScaleFor(age, rebirths) * (if dragon then Dragons.powerFactor else 1)
 	local battleId, code, message = BattleService.startBattle({
 		mode = MODE_TRAINER,
 		sides = {
 			{ player },
 			{ { bot = true, name = fight.name, skill = fight.skill, team = team, statScale = statScale } },
 		},
-		trainer = { age = age, step = fight.step, id = fight.id, kind = fight.kind, name = fight.name, replay = replay },
+		trainer = { age = age, step = fight.step, id = fight.id, kind = fight.kind, name = fight.name, replay = replay, dragon = dragon },
 	})
 	if battleId == nil then
 		notify(player, code or "startFailed", message)
@@ -2632,6 +2775,11 @@ function BattleService:Start()
 		task.delay(3, spectateRunning, player)
 	end)
 	Players.PlayerRemoving:Connect(handlePlayerGone)
+	-- 20.12.2026: Rangpunkte fürs Kampf-Fenster (Attribut "RankPoints")
+	Data.ProfileLoaded:Connect(pushRankPoints)
+	for _, player in Players:GetPlayers() do
+		task.spawn(pushRankPoints, player)
+	end
 	Data.ProfileReleasing:Connect(function(player: Player)
 		handlePlayerGone(player)
 	end)

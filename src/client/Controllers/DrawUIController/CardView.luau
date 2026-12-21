@@ -32,6 +32,7 @@ local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config: any = require(Shared:WaitForChild("Config") :: ModuleScript)
+local Animations = require(Shared:WaitForChild("Animations") :: ModuleScript)
 local DinoBuilder: any = require(Shared:WaitForChild("Modules"):WaitForChild("DinoBuilder") :: ModuleScript)
 local GameData: any = nil
 do
@@ -111,6 +112,8 @@ local function statsFor(card: any): { [string]: number }?
 			level = 1,
 			variant = card.variant,
 			fossilized = false,
+			playerOwned = true,
+			egg = card.egg, -- 15.12.2026: Ei-Bonus auch auf der Zieh-Karte
 		})
 	end)
 	if ok and type(stats) == "table" then
@@ -209,7 +212,7 @@ local function buildBack(frame: Frame, portalId: string?): Frame
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.fromScale(0.5, 0.94),
 		Size = UDim2.fromScale(0.8, 0.08),
-		Text = if portal then string.upper(portal.displayName) else "DINO-KARTE",
+		Text = if portal then string.upper(portal.displayName) else "DINO CARD",
 		Font = Settings.fontTitle,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	}, 28, 2)
@@ -342,7 +345,7 @@ local function buildFront(frame: Frame, card: any): (Frame, ViewportFrame, Frame
 			Position = UDim2.fromScale(0.94, 0.12),
 			Size = UDim2.fromScale(if isVariantEntry then 0.42 else 0.24, 0.065),
 			Rotation = 6,
-			Text = if isVariantEntry then "NEUE VARIANTE" else "NEU!",
+			Text = if isVariantEntry then "NEW VARIANT" else "NEW!",
 			TextStrokeColor3 = C.outline,
 			TextStrokeTransparency = 0.1,
 			Font = Settings.fontTitle,
@@ -394,7 +397,7 @@ local function buildFront(frame: Frame, card: any): (Frame, ViewportFrame, Frame
 		if value == nil then
 			return "–"
 		end
-		return Luck.formatInteger(value)
+		return (Luck :: any).formatStat(value)
 	end
 	statCell(grid, 1, "hp", num(stats and stats.hp))
 	statCell(grid, 2, "attack", num(stats and stats.attack))
@@ -536,14 +539,15 @@ local function buildDinoFront(frame: Frame, card: any): (Frame, ViewportFrame, F
 		return label
 	end
 	local nameText = card.name or card.dinoId or "?"
-	headline(front,"DinoName",nameText,.075,.122,Color3.new(1,1,1),64,4.6)
+	local name = headline(front,"DinoName",nameText,.075,.128,Color3.new(1,1,1),68,4.6)
+	Gui.gradient(name,ColorSequence.new(Color3.new(1,1,1),color:Lerp(Color3.new(1,1,1),.63)),90)
 	local band = Gui.new("Frame",{
 		Name = "RarityBand", AnchorPoint = Vector2.new(.5,.5),
 		Position = UDim2.fromScale(.5,.19), Size = UDim2.fromScale(.95,.076),
 		BackgroundTransparency = 1, ZIndex = 3, Parent = front,
 	})
 	local subtitle = card.rarityName or card.rarity or ""
-	local rarity = headline(band,"Rarity",subtitle,.5,1,color:Lerp(Color3.new(1,1,1),.2),38,2.9)
+	local rarity = headline(band,"Rarity",subtitle,.5,1,color:Lerp(Color3.new(1,1,1),.47),38,2.9)
 	if variant ~= "None" then
 		local v = Config.Variants.get(variant)
 		local tag = card.variantName or (v and v.displayName) or variant
@@ -556,7 +560,7 @@ local function buildDinoFront(frame: Frame, card: any): (Frame, ViewportFrame, F
 		Gui.gradient(rarity, Gui.rainbowSequence(),0)
 	end
 	local isNew = card.isNewSpecies or card.isNewEntry
-	local odds = headline(front,"Odds",if isNew then "NEU!" else "",.935,.079,Color3.fromHex("86FF8C"),36,2.8)
+	local odds = headline(front,"Odds",if isNew then "NEW!" else "",.935,.079,Color3.fromHex("86FF8C"),36,2.8)
 	odds.RichText = true
 	local bandScale: UIScale = Gui.new("UIScale", { Parent = band })
 	return front, viewport, band, bandScale
@@ -734,14 +738,21 @@ function CardView.new(card: any, opts: { fullDetail: boolean?, portal: string?, 
 		return DinoBuilder.build(card.dinoId, {
 			detail = if opts and opts.fullDetail then "full" else "low",
 			variant = card.variant or "None",
-			animated = false,
+			animated = dinoOnly,
 			scale = 1,
 			castShadow = false,
 		})
 	end)
 	if ok and typeof(model) == "Instance" then
 		self.model = model :: Model
-		;(model :: Model).Parent = viewport
+		local parent: Instance = viewport
+		if dinoOnly then
+			local world = Instance.new("WorldModel")
+			world.Parent = viewport
+			parent = world
+			self.model:RemoveTag(DinoBuilder.Settings.tag)
+		end
+		self.model.Parent = parent
 	else
 		warn(`[DrawUI] Modell für {tostring(card.dinoId)} nicht gebaut: {tostring(model)}`)
 		smallLabel(viewport, {
@@ -786,6 +797,9 @@ function CardView.setFaceUp(self: CardView, up: boolean)
 	if up then
 		self.stroke.Color = rarityColor(self.card)
 		if not wasUp and not self.destroyed then
+			if self.dinoOnly and self.model then
+				Animations.play(self.model,"Idle")
+			end
 			-- Seltenheits-Band springt auf ("Stempel")
 			self.bandScale.Scale = 0.3
 			local tween = TweenService:Create(
@@ -936,7 +950,7 @@ function CardView.step(self: CardView, dt: number)
 		updateCamera(self)
 	end
 	local model = self.model
-	if model and self.card.variant == "Rainbow" then
+	if model and self.card.variant == "Rainbow" and not (self :: any).variantHidden then
 		-- STUDIO-TEST: Kosten von setHueShift bei 20 Hz auf dem Handy prüfen (sonst rainbowHz senken)
 		self.rainbowTimer += dt
 		if self.rainbowTimer >= 1 / Settings.viewport.rainbowHz then

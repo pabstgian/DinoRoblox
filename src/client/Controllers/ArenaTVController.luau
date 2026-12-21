@@ -131,10 +131,10 @@ local S = {
 	dark = Color3.fromRGB(18, 22, 30),
 
 	ticker = {
-		"LIVE AUS DER KAMPFARENA",
-		"{a} gegen {b} · Kampf läuft",
-		"Stell dein Team aus 3 Dinos auf und kämpf am Terminal mit!",
-		"Trainer warten in der Arena · Siege bringen Belohnungen",
+		"LIVE FROM THE BATTLE ARENA",
+		"{a} vs {b} · Battle in progress",
+		"Build a team of 3 dinos and join the fight at the terminal!",
+		"Trainers are waiting in the arena · Wins bring rewards",
 	},
 	tickerSpeed = 60, -- Pixel pro Sekunde
 }
@@ -553,7 +553,7 @@ local function buildOverlay(tv: TV)
 	-- Lauftext unten
 	local bar = new("Frame", { Name = "Ticker", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = S.dark, BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = 5 }, overlay)
 	local tag = new("Frame", { Name = "Tag", Size = UDim2.new(0, 120, 1, 0), BackgroundColor3 = S.battle, BorderSizePixel = 0, ZIndex = 6 }, bar)
-	label(tag, { Size = UDim2.fromScale(1, 1), Text = "KAMPFARENA", Font = Enum.Font.LuckiestGuy, TextSize = 17, ZIndex = 7 })
+	label(tag, { Size = UDim2.fromScale(1, 1), Text = "BATTLE ARENA", Font = Enum.Font.LuckiestGuy, TextSize = 17, ZIndex = 7 })
 	tv.tickerClip = new("Frame", { Name = "Clip", Position = UDim2.fromOffset(128, 0), Size = UDim2.new(1, -134, 1, 0), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 6 }, bar)
 	tv.tickerText = label(tv.tickerClip, {
 		Name = "Text",
@@ -572,7 +572,7 @@ local function buildOverlay(tv: TV)
 	corner(banner, 10)
 	stroke(banner, 3, S.amber)
 	new("UIScale", { Scale = 1 }, banner)
-	tv.bannerTitle = label(banner, { Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 0, 36), Text = "SIEG!", Font = Enum.Font.LuckiestGuy, TextSize = 34, TextColor3 = S.amber, ZIndex = 11 })
+	tv.bannerTitle = label(banner, { Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 0, 36), Text = "VICTORY!", Font = Enum.Font.LuckiestGuy, TextSize = 34, TextColor3 = S.amber, ZIndex = 11 })
 	tv.bannerSub = label(banner, { Position = UDim2.new(0, 8, 0, 44), Size = UDim2.new(1, -16, 0, 22), Text = "", TextScaled = true, ZIndex = 11 })
 	new("UITextSizeConstraint", { MaxTextSize = 17, MinTextSize = 9 }, tv.bannerSub)
 	tv.banner = banner
@@ -660,10 +660,22 @@ local function createTV(part: BasePart): TV?
 	tv.fade.BackgroundTransparency = 0
 	camera.CFrame = cameraBase(tv, 0)
 	gui.Parent = playerGui
-	local sign = part:FindFirstChild("SignGui")
-	if sign and sign:IsA("SurfaceGui") then
-		sign.Enabled = false
+	-- 15.12.2026 (Bildschirm flackerte): Das Ersatz-Schild kann NACH dem Tag ankommen (Karte baut in Etappen).
+	-- Zwei SurfaceGuis auf derselben Fläche flackern gegeneinander, darum jedes SignGui sofort und dauerhaft aus.
+	local function hideSign(child: Instance)
+		if child.Name == "SignGui" and child:IsA("SurfaceGui") then
+			child.Enabled = false
+			child:GetPropertyChangedSignal("Enabled"):Connect(function()
+				if tvs[part] ~= nil and child.Enabled then
+					child.Enabled = false
+				end
+			end)
+		end
 	end
+	for _, child in part:GetChildren() do
+		hideSign(child)
+	end
+	part.ChildAdded:Connect(hideSign)
 	return tv
 end
 
@@ -894,6 +906,17 @@ local function playRound(tv: TV, token: number)
 		return tv.token == token
 	end
 	if not tv.arenaBuilt then
+		-- 15.12.2026 (Arena fehlte im Bild): Die Karte baut in Etappen, die Arena kommt evtl. erst nach dem
+		-- Bildschirm an. Bis 10 s auf sie warten und ihre Lage JETZT bestimmen (nicht beim Anlegen des Fernsehers).
+		local waited = 0
+		while findArena(tv.part) == nil and waited < 10 and alive() do
+			waited += task.wait(0.5)
+		end
+		if not alive() then
+			return
+		end
+		locateArena(tv)
+		tv.scenery:ClearAllChildren()
 		buildArenaCopy(tv, alive)
 		if not alive() then
 			tv.scenery:ClearAllChildren()
@@ -1017,7 +1040,7 @@ local function playRound(tv: TV, token: number)
 	task.wait(0.9)
 	Animations.play(winner.model, "Victory")
 	tv.fovGoal = S.fovWin
-	showBanner(tv, "SIEG!", fighterTitle(winner), S.variantColors[winner.variant])
+	showBanner(tv, "VICTORY!", fighterTitle(winner), S.variantColors[winner.variant])
 	task.wait(3)
 	if not alive() then
 		return
@@ -1031,7 +1054,18 @@ end
 -- Start / Stopp je nach Sichtbarkeit
 ---------------------------------------------------------------------------
 
-local function onRender(tv: TV, dt: number)
+local DeviceMode = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("DeviceMode") :: ModuleScript) :: any
+
+local function onRender(tv: any, dt: number)
+	-- 20.12.2026: Handy-Modus: das Fernsehbild mit 30 statt 60 Schritten je Sekunde
+	if DeviceMode.isPhone() then
+		tv.skipped = (tv.skipped or 0) + dt
+		if tv.skipped < 1 / 31 then
+			return
+		end
+		dt = tv.skipped
+		tv.skipped = 0
+	end
 	tv.clock += dt
 	tv.fov += (tv.fovGoal - tv.fov) * math.min(dt * 1.5, 1)
 	local angle = math.sin(tv.clock * S.camSwaySpeed * math.pi * 2) * S.camSwayAngle
@@ -1110,7 +1144,7 @@ local function isWatched(tv: TV): boolean
 	if not camera or not root or not part:IsDescendantOf(Workspace) then
 		return false
 	end
-	if (root.Position - part.Position).Magnitude > S.activeDistance then
+	if (root.Position - part.Position).Magnitude > S.activeDistance * (if DeviceMode.isPhone() then 0.6 else 1) then
 		return false
 	end
 	local camPos = camera.CFrame.Position

@@ -40,7 +40,7 @@ local LobbyFxController = {}
 local TWO_PI = math.pi * 2
 
 type EggEntry = { model: Model, base: CFrame, phase: number }
-type DisplayEntry = { model: Model, eggId: string, dirty: boolean, locked: boolean?, conn: RBXScriptConnection? }
+type DisplayEntry = { model: Model, open: boolean?, dirty: boolean, conns: { RBXScriptConnection } }
 type SpinEntry = { model: Model, base: CFrame, speed: number, angle: number, axisY: boolean }
 type PortalEntry = {
 	model: Model,
@@ -101,6 +101,54 @@ end
 local function numberAttr(inst: Instance, name: string, default: number): number
 	local value = inst:GetAttribute(name)
 	return if type(value) == "number" then value else default
+end
+
+-- 17.12.2026 (Wunsch des Nutzers: Performance ohne Qualitätsverlust):
+--  * Models ganz ausserhalb des Kamerabilds werden nicht bewegt (Kugel-gegen-Sichtkegel-Test mit Zuschlag). Ihre
+--    Lage hängt nur von der Zeit ab; kommen sie ins Bild, stehen sie sofort richtig. Spart Skript- und Engine-Arbeit
+--    (jedes bewegte verankerte Teil lässt die Engine Render-Cluster neu bauen).
+--  * Puls-Tweens weiter als PULSE_PAUSE_DISTANCE von der Kamera (andere Zeitalter, 4000 Studs entfernt) pausieren.
+local PULSE_PAUSE_DISTANCE = 1000
+local PULSE_CHECK_SECONDS = 0.5
+local VIEW_MARGIN = 1.25 -- Sicherheitszuschlag auf den Radius
+local radii: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+local function dropMoveCache(model: Model)
+	radii[model] = nil
+end
+
+--- Radius einer Kugel um den Pivot, die das Model in jeder Drehung/Lage umschliesst (einmal gemessen).
+local function radiusOf(model: Model): number
+	local r = radii[model]
+	if r == nil then
+		local ok, cf, size = pcall(function()
+			return model:GetBoundingBox()
+		end)
+		r = if ok then (size :: Vector3).Magnitude / 2 + ((cf :: CFrame).Position - model:GetPivot().Position).Magnitude + 2
+			else 60
+		radii[model] = r
+	end
+	return r :: number
+end
+
+--- true, wenn die Kugel (Mitte, Radius) ganz ausserhalb des Sichtkegels der Kamera liegt.
+local function outOfView(camera: Camera, center: Vector3, radius: number): boolean
+	local rel = camera.CFrame:PointToObjectSpace(center)
+	local depth = -rel.Z
+	local r = radius * VIEW_MARGIN
+	if depth < -r then
+		return true
+	end
+	local view = camera.ViewportSize
+	local tanV = math.tan(math.rad(camera.FieldOfView) / 2)
+	local tanH = tanV * (if view.Y > 0 then view.X / view.Y else 1)
+	if (math.abs(rel.X) - depth * tanH) / math.sqrt(1 + tanH * tanH) > r then
+		return true
+	end
+	if (math.abs(rel.Y) - depth * tanV) / math.sqrt(1 + tanV * tanV) > r then
+		return true
+	end
+	return false
 end
 
 ---------------------------------------------------------------------------
@@ -283,15 +331,169 @@ local function isEggOpen(eggId: string): boolean
 	return ok and open == true
 end
 
-local function applyDisplay(entry: DisplayEntry)
-	local open = isEggOpen(entry.eggId)
-	entry.locked = not open
+-- A locked shell has its own mark in each lobby. Keep it on the shell mesh,
+-- not the whole model (which can include tall horns, a crown or a nest).
+local MYSTERY_DISTANCE = 32
+type Glyph = { anchor: Attachment, gui: BillboardGui, label: TextLabel, stroke: UIStroke }
+type Mystery = { part: BasePart, offset: Vector3, height: number, depth: number, glyph: Glyph? }
+local mysteries: { [Model]: Mystery } = {}
+
+local function makeGlyph(part: BasePart): Glyph
+	local anchor = Instance.new("Attachment")
+	anchor.Name = "EggMysteryAnchor"
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "EggMystery"
+	gui.Active = false
+	gui.AlwaysOnTop = false
+	gui.LightInfluence = 0
+	gui.MaxDistance = MYSTERY_DISTANCE
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.fromOffset(100, 100)
+	label.AutoLocalize = false
+	label.Text = "?"
+	label.Font = Enum.Font.FredokaOne
+	label.TextColor3 = Color3.fromRGB(255, 248, 222)
+	label.TextScaled = false
+	label.TextSize = 90
+	label.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(12, 12, 24)
+	stroke.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
+	stroke.Thickness = 0.067
+	stroke.Parent = label
+	anchor.Parent = part
+	gui.Adornee = anchor
+	gui.Parent = part
+	-- TextScaled stops growing on large eggs. Scale a fixed-size glyph from
+	-- the billboard's projected height, keeping layout independent of the text.
+	local scale = Instance.new("UIScale")
+	scale.Parent = label
+	local function resize()
+		if gui.Enabled then
+			scale.Scale = math.clamp(gui.AbsoluteSize.Y / 100, 0.01, 2.65)
+		end
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+	gui:GetPropertyChangedSignal("Enabled"):Connect(resize)
+	resize()
+	return { anchor = anchor, gui = gui, label = label, stroke = stroke }
+end
+
+local function syncMystery(model: Model, body: Instance?)
+	local part: BasePart? = nil
+	local offset = Vector3.zero
+	local size = Vector3.zero
+	local reach = 0
+	if body and body:IsA("BasePart") then
+		part, size = body, body.Size
+	elseif body and body:IsA("Model") then
+		local volume = 0
+		local parts = body:GetDescendants()
+		for _, item in parts do
+			if item:IsA("BasePart") and item.Name:sub(1, 4) == "Egg_" then
+				local s = item.Size
+				local v = s.X * s.Y * s.Z
+				if v > volume then
+					part, size, volume = item, s, v
+				end
+			end
+		end
+		if part then
+			-- Only protrusions crossing the middle of the shell can hide the mark.
+			-- Cache their horizontal reach once. A high crown alone adds no depth.
+			local band = math.max(size.X, size.Y, size.Z) * 0.24
+			for _, detail in parts do
+				if detail:IsA("BasePart") and detail.Name:sub(1, 4) ~= "Egg_" and detail.Transparency < 1 then
+					local d = detail.Position - part.Position
+					local s = detail.Size
+					if math.abs(d.Y) <= band + s.Y * 0.5 then
+						local radius = math.sqrt(s.X * s.X + s.Z * s.Z) * 0.5
+						reach = math.max(reach, math.sqrt(d.X * d.X + d.Z * d.Z) + radius)
+					end
+				end
+			end
+		else
+			-- A procedural, multi-part fallback has no main imported mesh.
+			part = body:FindFirstChildWhichIsA("BasePart", true)
+			if part then
+				local cf, bounds = body:GetBoundingBox()
+				offset, size = cf.Position - part.Position, bounds
+			end
+		end
+	end
+	local old = mysteries[model]
+	if old and old.part ~= part then
+		if old.glyph then
+			old.glyph.gui:Destroy()
+			old.glyph.anchor:Destroy()
+		end
+		mysteries[model] = nil
+	end
+	if part then
+		local height = math.max(size.X, size.Y, size.Z)
+		local depth = math.clamp(reach + height * 0.06, height * 0.61, height * 0.91)
+		mysteries[model] = {
+			part = part, offset = offset, height = height, depth = depth,
+			glyph = if old and old.part == part then old.glyph else nil,
+		}
+	end
+end
+
+local function updateMysteries()
+	local camera = Workspace.CurrentCamera
+	if not camera then return end
+	local eye = camera.CFrame.Position
+	for model, item in mysteries do
+		if not item.part.Parent then
+			syncMystery(model, nil)
+			continue
+		end
+		local center = item.part.Position + item.offset
+		local delta = eye - center
+		local distance = delta.Magnitude
+		local depth = item.depth
+		if distance >= MYSTERY_DISTANCE or distance <= depth + 0.5 then
+			if item.glyph and item.glyph.gui.Enabled then item.glyph.gui.Enabled = false end
+			continue
+		end
+		-- Move along the sightline and compensate for perspective. This keeps
+		-- the mark centered even near screen edges, with normal 3D occlusion.
+		local glyph = item.glyph or makeGlyph(item.part)
+		item.glyph = glyph
+		local fraction = depth / distance
+		local side = item.height * 0.67 * (1 - fraction)
+		local fade = math.clamp((distance - MYSTERY_DISTANCE + 6) / 6, 0, 1)
+		glyph.anchor.WorldPosition = center + delta * fraction
+		glyph.gui.Size = UDim2.fromScale(side, side)
+		glyph.label.TextTransparency = fade
+		glyph.stroke.Transparency = fade
+		if not glyph.gui.Enabled then glyph.gui.Enabled = true end
+	end
+end
+
+local function applyDisplay(entry: DisplayEntry, changedOnly: boolean?)
+	local eggId = entry.model:GetAttribute("EggId")
+	local open = type(eggId) == "string" and isEggOpen(eggId)
+	if changedOnly and not entry.dirty and entry.open == open then return end
+	entry.open = open
 	entry.dirty = false
+	local lockedBody: Instance? = nil
 	for _, inst in entry.model:GetDescendants() do
 		if inst:IsA("BasePart") then
 			local color = inst:GetAttribute(if open then "OpenColor" else "LockedColor")
 			if typeof(color) == "Color3" then
 				inst.Color = color
+			end
+			local material = inst:GetAttribute("OpenMaterial")
+			if type(material) == "string" then
+				inst.Material = if open then (Enum.Material:FromName(material) or Enum.Material.SmoothPlastic) else Enum.Material.SmoothPlastic
+			end
+			local reflectance = inst:GetAttribute("OpenReflectance")
+			if type(reflectance) == "number" then
+				inst.Reflectance = if open then reflectance else 0
 			end
 			local transparency = inst:GetAttribute(if open then "OpenTransparency" else "LockedTransparency")
 			if type(transparency) == "number" then
@@ -302,10 +504,16 @@ local function applyDisplay(entry: DisplayEntry)
 					end
 				end
 			end
+		elseif inst:IsA("Highlight") and inst.Name == "EggOutline" then
+			-- 19.12.2026 (Wunsch des Nutzers): kein schwarzer Rand mehr um offene Eier. Er zeichnete auch Linien um Splitter vor
+			-- dem Ei und quer über das Preisschild. Das Highlight bleibt nur als Merker für den Ei-Körper (syncMystery).
+			inst.Enabled = false
+			if not open then lockedBody = inst.Parent end
 		elseif inst:IsA("Light") then
 			inst.Enabled = open
 		elseif inst:IsA("ParticleEmitter") then
 			inst.Enabled = open
+			if not open then inst:Clear() end
 		elseif inst:IsA("Model") and inst:GetAttribute("Fx") == "Egg" then
 			local egg = eggs[inst]
 			if not open and egg and not lockedEggs[inst] then
@@ -314,36 +522,46 @@ local function applyDisplay(entry: DisplayEntry)
 			lockedEggs[inst] = not open
 		end
 	end
+	syncMystery(entry.model, lockedBody)
 end
 
 local function addDisplay(model: Model)
 	if displays[model] then
 		return
 	end
-	local eggId = model:GetAttribute("EggId")
-	local entry: DisplayEntry = {
-		model = model,
-		eggId = if type(eggId) == "string" then eggId else "",
-		dirty = true,
-		locked = nil,
-		conn = nil,
-	}
-	entry.conn = model.DescendantAdded:Connect(function()
+	local entry: DisplayEntry = { model = model, open = nil, dirty = false, conns = {} }
+	-- A streamed shell can arrive after its display. Refresh the whole batch
+	-- once, using the latest player unlocks and the latest stand ID.
+	local function queueRefresh()
+		if entry.dirty then return end
 		entry.dirty = true
-	end)
+		task.defer(function()
+			if displays[model] == entry and model.Parent and entry.dirty then
+				applyDisplay(entry)
+			end
+		end)
+	end
+	table.insert(entry.conns, model.DescendantAdded:Connect(queueRefresh))
+	table.insert(entry.conns, model:GetAttributeChangedSignal("EggId"):Connect(queueRefresh))
 	displays[model] = entry
 	applyDisplay(entry)
 end
 
-local function refreshDisplays(onlyDirty: boolean)
+local function removeDisplay(model: Model)
+	local entry = displays[model]
+	if entry then
+		displays[model] = nil
+		syncMystery(model, nil)
+		for _, conn in entry.conns do conn:Disconnect() end
+	end
+end
+
+local function refreshDisplays()
 	for model, entry in displays do
 		if model.Parent == nil then
-			if entry.conn then
-				entry.conn:Disconnect()
-			end
-			displays[model] = nil
-		elseif not onlyDirty or entry.dirty then
-			local ok, err = pcall(applyDisplay, entry)
+			removeDisplay(model)
+		else
+			local ok, err = pcall(applyDisplay, entry, true)
 			if not ok then
 				warn(`[LobbyFx] Ei {model.Name}: {err}`)
 			end
@@ -443,7 +661,7 @@ local function addFuser(model: Model)
 	collectFuser(entry)
 end
 
-local function updateFuser(entry: FuserEntry, dt: number, now: number)
+local function updateFuser(entry: FuserEntry, dt: number, now: number, visible: boolean?)
 	if entry.dirty then
 		collectFuser(entry)
 	end
@@ -456,6 +674,9 @@ local function updateFuser(entry: FuserEntry, dt: number, now: number)
 		entry.pressure = math.min(1, entry.pressure + dt / fx.pressureRise)
 	else
 		entry.pressure = math.max(0, entry.pressure - dt / fx.pressureFall)
+	end
+	if visible == false then
+		return -- 17.12.2026: ausserhalb des Bildes nur Zeit und Druck weiterführen, keine Teile anfassen
 	end
 	for _, ring in entry.rings do
 		ring.part.CFrame = ring.base + Vector3.new(0, math.sin(t * fx.ringSpeed + ring.phase) * fx.ringBob, 0)
@@ -488,10 +709,10 @@ local function onAdded(inst: Instance)
 	local ok, err = pcall(function()
 		if kind == "Egg" and inst:IsA("Model") then
 			addEgg(inst)
-			-- Ei kam nach seinem Ensemble (Streaming): Sperre beim nächsten Durchlauf neu setzen
+			-- The egg's tag may arrive after the shell itself.
 			local display = inst.Parent and displays[inst.Parent :: any]
 			if display then
-				display.dirty = true
+				applyDisplay(display)
 			end
 		elseif kind == "EggDisplay" and inst:IsA("Model") then
 			addDisplay(inst)
@@ -514,13 +735,8 @@ local function onRemoved(inst: Instance)
 	if inst:IsA("Model") then
 		eggs[inst] = nil
 		spins[inst] = nil
-		local display = displays[inst]
-		if display then
-			if display.conn then
-				display.conn:Disconnect()
-			end
-			displays[inst] = nil
-		end
+		dropMoveCache(inst) -- 17.12.2026
+		removeDisplay(inst)
 		local portal = portals[inst]
 		if portal then
 			if portal.conn then
@@ -544,6 +760,23 @@ local function near(position: Vector3, camPos: Vector3): boolean
 	return (position - camPos).Magnitude <= fx.distance
 end
 
+-- 17.12.2026: Puls-Tweens fern der Kamera pausieren, in der Nähe weiterlaufen lassen (nur selbst pausierte).
+local pulseCheckTimer = 0
+local function updatePulses(camPos: Vector3)
+	for part, tween in pulses do
+		if part.Parent == nil then
+			continue
+		end
+		local far = (part.Position - camPos).Magnitude > PULSE_PAUSE_DISTANCE
+		local state = tween.PlaybackState
+		if far and state == Enum.PlaybackState.Playing then
+			tween:Pause()
+		elseif not far and state == Enum.PlaybackState.Paused then
+			tween:Play()
+		end
+	end
+end
+
 local function step(dt: number)
 	local camera = Workspace.CurrentCamera
 	if camera == nil then
@@ -551,10 +784,20 @@ local function step(dt: number)
 	end
 	local camPos = camera.CFrame.Position
 	local now = os.clock()
+	pulseCheckTimer += dt
+	if pulseCheckTimer >= PULSE_CHECK_SECONDS then
+		pulseCheckTimer = 0
+		updatePulses(camPos)
+	end
 	for model, entry in eggs do
 		if model.Parent == nil then
 			eggs[model] = nil
-		elseif not lockedEggs[model] and near(entry.base.Position, camPos) then
+			dropMoveCache(model)
+		elseif
+			not lockedEggs[model]
+			and near(entry.base.Position, camPos)
+			and not outOfView(camera, entry.base.Position, radiusOf(model)) -- 17.12.2026
+		then
 			local bob = math.sin((now + entry.phase) * TWO_PI / fx.eggPeriod) * fx.eggBob
 			model:PivotTo(entry.base * CFrame.new(0, bob, 0) * CFrame.Angles(0, now * fx.eggSpin + entry.phase, 0))
 		end
@@ -562,7 +805,8 @@ local function step(dt: number)
 	for model, entry in spins do
 		if model.Parent == nil then
 			spins[model] = nil
-		elseif near(entry.base.Position, camPos) then
+			dropMoveCache(model)
+		elseif near(entry.base.Position, camPos) and not outOfView(camera, entry.base.Position, radiusOf(model)) then -- 17.12.2026
 			local portal = model.Parent and portals[model.Parent :: any]
 			local speed = entry.speed * (if portal and portal.locked then fx.lockedScale else 1)
 			entry.angle = (entry.angle + dt * speed) % TWO_PI
@@ -574,7 +818,8 @@ local function step(dt: number)
 		if model.Parent == nil then
 			fusers[model] = nil
 		elseif near(model:GetPivot().Position, camPos) then
-			updateFuser(entry, dt, now)
+			local pivotPos = model:GetPivot().Position
+			updateFuser(entry, dt, now, not outOfView(camera, pivotPos, radiusOf(model))) -- 17.12.2026
 		end
 	end
 end
@@ -624,21 +869,32 @@ function LobbyFxController:Start()
 			refreshPortals(false)
 		end)
 	end
+	RunService:BindToRenderStep("DinosaurrEggMystery", Enum.RenderPriority.Camera.Value + 1, updateMysteries)
 	local eggAttribute = if eggsConfig and type(eggsConfig.ATTRIBUTE) == "string" then eggsConfig.ATTRIBUTE else "UnlockedEggs"
 	player:GetAttributeChangedSignal(eggAttribute):Connect(function()
-		refreshDisplays(false)
+		refreshDisplays()
 	end)
 	-- Nachgestreamte Teile (Streaming) regelmässig nachziehen
 	task.spawn(function()
 		while true do
 			task.wait(3)
 			refreshPortals(true)
-			refreshDisplays(true)
 		end
 	end)
 
 	local warned = false
+	-- 19.12.2026: am Handy Eier, Portal-Räder und Fusions-Maschine mit 30 statt 60 Schritten je Sekunde
+	local DeviceMode = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("DeviceMode") :: ModuleScript) :: any
+	local stepAcc = 0
 	RunService.Heartbeat:Connect(function(dt: number)
+		if DeviceMode.isPhone() then
+			stepAcc += dt
+			if stepAcc < 1 / 31 then
+				return
+			end
+			dt = stepAcc
+			stepAcc = 0
+		end
 		local ok, err = pcall(step, dt)
 		if not ok and not warned then
 			warned = true -- nur einmal melden, nicht jedes Bild

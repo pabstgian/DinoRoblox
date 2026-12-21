@@ -10,7 +10,7 @@ Liest DinoStats/HybridStats/Balance/Rarities direkt aus den Luau-Dateien und pr�
 3. Kampfwert je Dino (Modell wie docs/balancing.md 1: Treffer A²/(A+V), Takt 1,8 s × 100/Tempo,
    Spezial mit Kombo 0,7, Super anteilig, halbe Blocks) gegen einen festen Referenzgegner
    (Gewöhnlich 100/100) und Ausreisser je Seltenheit.
-4. Hybride gegen ihre Eltern (gleiches Level): Faktor Kampfwert Hybrid / stärkerer Elternteil für alle 50.
+4. Hybride gegen ihre Eltern (gleiches Level): Faktor Kampfwert Hybrid / stärkerer Elternteil für alle Hybride (100 seit 14.12.2026).
    Designer-Entscheid 07.12.2026: jeder Hybrid ×1,5 bis ×2,0. Unter ×1,0 = Fehler, ausserhalb ×1,5–2,0 = Warnung.
 5. Referenzwerte für Data.getCombatRating (Luau), zum Vergleich in Studio.
 0. (Eier statt Packs, 09.12.2026) Seltenheiten und Zeitalter gegen Config/Eggs.luau:

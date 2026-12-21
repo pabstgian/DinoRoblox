@@ -74,6 +74,9 @@ function OddsPanel.init(screen: ScreenGui)
 	local function rescale()
 		local abs = screen.AbsoluteSize
 		ui.scale.Scale = math.clamp(math.min((abs.X - 24) / PANEL_SIZE.X, (abs.Y - 24) / PANEL_SIZE.Y), Settings.minScale, Settings.maxScale)
+		-- 19.12.2026 (Wunsch des Nutzers): auf dem Handy nach oben (UI/TopLift)
+		local TopLift = require(script.Parent.Parent.Parent.UI.TopLift) :: any
+		panel.AnchorPoint = Vector2.new(0.5, TopLift.anchorY(abs.Y / 2, PANEL_SIZE.Y * ui.scale.Scale, 2, abs.Y))
 	end
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
 	rescale()
@@ -81,7 +84,7 @@ function OddsPanel.init(screen: ScreenGui)
 	ui.title = Gui.label({
 		Position = UDim2.fromOffset(20, 12),
 		Size = UDim2.new(1, -90, 0, 34),
-		Text = "Chancen",
+		Text = "Odds",
 		TextSize = 26,
 		Font = Enum.Font.FredokaOne,
 		Parent = panel,
@@ -124,7 +127,7 @@ function OddsPanel.init(screen: ScreenGui)
 	ui.buy = Gui.button({
 		LayoutOrder = 1,
 		Size = UDim2.fromOffset(220, 52),
-		Text = "Kaufen",
+		Text = "Buy",
 		Parent = footer,
 	}, function()
 		local fn = onBuyFn
@@ -136,7 +139,7 @@ function OddsPanel.init(screen: ScreenGui)
 	ui.cancel = Gui.button({
 		LayoutOrder = 2,
 		Size = UDim2.fromOffset(220, 52),
-		Text = "Schliessen",
+		Text = "Close",
 		BackgroundColor3 = C.panelLight,
 		TextColor3 = C.text,
 		Parent = footer,
@@ -267,15 +270,15 @@ local function renderPortal(odds: any)
 	clear()
 	-- mega fast-paced 08.12.2026: Etappe im Titel ("Chancen · Jura II"), Bonus der Etappe II/III als Hinweis
 	local stageName = if type(odds.stageName) == "string" and odds.stageName ~= "" then odds.stageName else nil
-	ui.title.Text = `Chancen · {stageName or odds.portalName or odds.portal or ""}`
-	note(`Dein Glück: {odds.luckText or "1"}. {odds.note or ""}`)
+	ui.title.Text = `Odds · {stageName or odds.portalName or odds.portal or ""}`
+	note(`Your luck: {odds.luckText or "1"}. {odds.note or ""}`)
 	if type(odds.stageBonusText) == "string" and odds.stageBonusText ~= "" and (tonumber(odds.stageNumber) or 1) > 1 then
 		note(odds.stageBonusText)
 	end
 
-	heading("Seltenheit pro Karte")
+	heading("Rarity per card")
 	local widths = { 0.28, 0.24, 0.26, 0.22 }
-	row({ { "Seltenheit" }, { "Basis (Glück 1)" }, { "Mit deinem Glück" }, { "Ein bestimmter Dino" } }, widths, { header = true })
+	row({ { "Rarity" }, { "Base (luck 1)" }, { "With your luck" }, { "One specific dino" } }, widths, { header = true })
 	for _, rarity in odds.rarities or {} do
 		local id = tostring(rarity.id)
 		local count = if type(rarity.dinos) == "table" then #rarity.dinos else 0
@@ -302,9 +305,9 @@ local function renderPortal(odds: any)
 		end
 	end
 
-	heading("Varianten (fest – Glück wirkt nicht)")
+	heading("Variants (fixed – luck has no effect)")
 	local vWidths = { 0.4, 0.3, 0.3 }
-	row({ { "Variante" }, { "Chance" }, { "Prozent" } }, vWidths, { header = true })
+	row({ { "Variant" }, { "Chance" }, { "Prozent" } }, vWidths, { header = true })
 	for _, variant in odds.variants or {} do
 		if variant.id ~= "None" then
 			local def = Config.Variants.get(variant.id)
@@ -315,10 +318,10 @@ local function renderPortal(odds: any)
 			}, vWidths)
 		end
 	end
-	note("Jede Karte bekommt zusätzlich zur Seltenheit mit diesen festen Chancen eine Variante.")
+	note("On top of its rarity, every card can get a variant with these fixed odds.")
 
 	if type(odds.packs) == "table" and #odds.packs > 0 then
-		heading(`Packs (mit {odds.currency or "Zweitwährung"})`)
+		heading(`Packs (with {odds.currency or "second currency"})`)
 		for _, pack in odds.packs do
 			local parts = {}
 			for _, r in pack.rarities or {} do
@@ -329,7 +332,7 @@ local function renderPortal(odds: any)
 			row({
 				{ `{pack.name} · {pack.cardCount} Karten` },
 				{ `{pack.priceText} {odds.currency or ""}` },
-				{ `Glück {pack.luckMultiplierText or ""}` },
+				{ `Luck {pack.luckMultiplierText or ""}` },
 			}, { 0.5, 0.25, 0.25 })
 			note(table.concat(parts, " · "))
 		end
@@ -361,7 +364,7 @@ end
 
 local function renderPurchase(odds: any)
 	clear()
-	ui.title.Text = `Chancen vor dem Kauf: {odds.displayName or odds.key or ""}`
+	ui.title.Text = `Odds before buying: {odds.displayName or odds.key or ""}`
 	note(tostring(odds.note or ""))
 	-- Shop-Ausbau 08.12.2026: zusätzliche Textzeilen vom Server (odds.lines, optional)
 	if type(odds.lines) == "table" then
@@ -372,11 +375,11 @@ local function renderPurchase(odds: any)
 		end
 	end
 	local withPurchase = if type(odds.withPurchase) == "table" then odds.withPurchase else nil
-	heading("Seltenheit pro Karte")
+	heading("Rarity per card")
 	local widths = if withPurchase then { 0.28, 0.24, 0.24, 0.24 } else { 0.4, 0.3, 0.3 }
-	local headerCells = { { "Seltenheit" }, { "Basis" }, { "Jetzt" } }
+	local headerCells = { { "Rarity" }, { "Basis" }, { "Jetzt" } }
 	if withPurchase then
-		table.insert(headerCells, { "Mit Kauf" })
+		table.insert(headerCells, { "After purchase" })
 	end
 	row(headerCells, widths, { header = true })
 	local base = byId(odds.base)
@@ -394,9 +397,9 @@ local function renderPurchase(odds: any)
 		row(cells, widths)
 	end
 	if type(odds.currentLuck) == "number" then
-		local text = `Dein Glück jetzt: {Luck.formatLuck(odds.currentLuck)}`
+		local text = `Your luck now: {Luck.formatLuck(odds.currentLuck)}`
 		if withPurchase and type(withPurchase.luck) == "number" then
-			text ..= ` · mit Kauf: {Luck.formatLuck(withPurchase.luck)}`
+			text ..= ` · after purchase: {Luck.formatLuck(withPurchase.luck)}`
 		end
 		note(text)
 	end
@@ -429,7 +432,7 @@ local function present(kind: string)
 	openKind = kind
 	ui.backdrop.Visible = true
 	ui.buy.Visible = kind == "purchase"
-	ui.cancel.Text = if kind == "purchase" then "Abbrechen" else "Schliessen"
+	ui.cancel.Text = if kind == "purchase" then "Cancel" else "Close"
 	ui.scroll.CanvasPosition = Vector2.zero
 	local last = UserInputService:GetLastInputType()
 	if last.Name:sub(1, 7) == "Gamepad" then

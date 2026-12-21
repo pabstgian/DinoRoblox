@@ -81,7 +81,7 @@ local function fallbackStats(dinoId: string, level: number, variant: string, fos
 	if stats == nil then
 		return nil
 	end
-	local factor = 1 + (Balance.VariantStatBonus[variant] or 0)
+	local factor = Balance.variantFactor(variant, GameData.getRarity(dinoId))
 	-- mega fast-paced 08.12.2026: Etappen-Bonus wie Leveling.getStats
 	if type(GameData.getDinoStatFactor) == "function" then
 		factor *= GameData.getDinoStatFactor(dinoId, egg) -- 13.12.2026: mit Herkunfts-Ei

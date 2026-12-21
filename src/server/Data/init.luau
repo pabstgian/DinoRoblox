@@ -21,6 +21,7 @@
 	Vollständige Beschreibung mit Beispielen: docs/speichern.md.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(script.DataConfig)
@@ -34,6 +35,10 @@ local Trade = require(script.Trade)
 local ProfileTypes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Types"):WaitForChild("Profile"))
 -- Rebirth-Bonus 10.12.2026: Münz- und Fossil-Faktor (Rebirth.getCoinFactor/getFossilFactor) in addCoins/addCurrency
 local RebirthConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Rebirth"))
+-- 16.12.2026: Geld-Trank / Knochen-Trank (Config/IncomePotions) wirken in addCoins/addCurrency
+local IncomePotions = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("IncomePotions"))
+
+local Dragons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Dragons")) :: any
 
 type Profile = ProfileTypes.Profile
 type DinoInstance = ProfileTypes.DinoInstance
@@ -85,7 +90,15 @@ local function getActive(player: Player): Session?
 	if typeof(player) ~= "Instance" then
 		return nil
 	end
-	return Sessions.getActive(player)
+	local session = Sessions.getActive(player)
+	-- 21.12.2026: eigenes Konto der Drachenwelt. Bei jedem Zugriff geprüft, darum passt das Konto immer zum Ort.
+	if session ~= nil and ProfileOps.switchWallet(session.profile, Dragons.isActive(player)) then
+		Sessions.touch(session, "coins")
+		Sessions.touch(session, "currency")
+		Sessions.touch(session, "companions") -- Pets verdienen je Welt anders
+		Data.CoinsChanged:Fire(player, session.profile.coins, 0, "world")
+	end
+	return session
 end
 
 --[[
@@ -309,11 +322,16 @@ function Data.exchange(player: Player, request: ExchangeRequest): (boolean, stri
 		return false, "notLoaded", nil, nil
 	end
 	local coinsBefore = tonumber(session.profile.coins) or 0
+	local teamBefore = #session.profile.team
 	local ok, err, uids, isNew = ProfileOps.exchange(session.profile, request, os.time())
 	if not ok then
 		return false, err, nil, nil
 	end
 	Sessions.touch(session, "dinos")
+	-- 19.12.2026: Fusion darf Dinos aus dem Team verbrauchen; Team-Anzeigen neu laden lassen
+	if #session.profile.team ~= teamBefore then
+		Sessions.touch(session, "team")
+	end
 	Sessions.touch(session, "currency")
 	-- Münzen-Wirtschaft 08.12.2026: earnCoins/spendCoins im selben Schritt (Verkauf in Münzen)
 	local coinsAfter = tonumber(session.profile.coins) or 0
@@ -369,12 +387,74 @@ local function rebirthCountOf(session: any): number
 	return if type(record) == "table" then tonumber(record.count) or 0 else 0
 end
 
+--- 16.12.2026: Bruchteile aus dem Trank-Bonus pro Spieler und Währung (nur Arbeitsspeicher). Sonst ginge der Bonus bei
+--- kleinen Beträgen (Pet-Einkommen pro Takt, z. B. 3 × 1,2 = 3,6 -> 3) durch das Abrunden verloren.
+local potionCarry: { [Player]: { [string]: number } } = setmetatable({}, { __mode = "k" }) :: any
+
+--[[
+	16.12.2026 (Wunsch des Nutzers): Geld-Trank / Knochen-Trank (Config/IncomePotions). Gibt den Betrag mit Trank-Bonus
+	zurück (ganze Zahl), wenn der Trank für `currency` ("coins" | "bones") gerade wirkt und der Grund zählt; sonst `amount`.
+	Wartet nie.
+]]
+local function applyIncomePotion(player: Player, session: any, currency: string, amount: number, reason: string?): number
+	if session == nil or type(amount) ~= "number" or amount ~= amount or amount <= 0 or amount == math.huge then
+		return amount
+	end
+	local def = IncomePotions.byCurrency[currency]
+	if def == nil then
+		return amount
+	end
+	local potions = session.profile.potions
+	local potion = if type(potions) == "table" then potions[def.id] else nil
+	local expiresAt = if type(potion) == "table" then tonumber(potion.expiresAt) else nil
+	local factor = IncomePotions.factor(currency, reason, expiresAt, os.time())
+	if factor <= 1 then
+		return amount
+	end
+	local carry = potionCarry[player]
+	if carry == nil then
+		carry = {}
+		potionCarry[player] = carry
+	end
+	local exact = amount * factor + (carry[currency] or 0)
+	local whole = math.floor(exact)
+	carry[currency] = math.clamp(exact - whole, 0, 0.999999)
+	return math.max(whole, math.floor(amount))
+end
+
+--[[
+	Shop-Neubau 18.12.2026: 2× Münzen aus Paketen (Config/ShopPacks.coinBoost, Trank-Eintrag "CoinDouble" in
+	profile.potions). Wirkt bei denselben Gründen wie der Geld-Trank (Kampf, Raid, Trainer, Pets online). Wartet nie.
+]]
+local coinBoostConfig: any = nil
+local function applyCoinBoost(session: any, amount: number, reason: string?): number
+	if coinBoostConfig == nil then
+		local ok, cfg = pcall(function()
+			return require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("ShopPacks") :: ModuleScript)
+		end)
+		coinBoostConfig = if ok and type(cfg) == "table" and type(cfg.coinBoost) == "table" then cfg.coinBoost else false
+	end
+	local cfg = coinBoostConfig
+	if cfg == false or session == nil or type(reason) ~= "string" or cfg.reasons[reason] ~= true then
+		return amount
+	end
+	local potions = session.profile.potions
+	local potion = if type(potions) == "table" then potions[cfg.id] else nil
+	local expiresAt = if type(potion) == "table" then tonumber(potion.expiresAt) or 0 else 0
+	local factor = tonumber(cfg.multiplier) or 1
+	if expiresAt <= os.time() or factor <= 1 or factor > 10 then
+		return amount
+	end
+	return math.floor(amount * factor)
+end
+
 --[[
 	Schreibt Währung (Fossilien) gut (ganze Zahl >= 0). Rebirth-Bonus 10.12.2026 (Entscheid des Nutzers): mit einem
 	Grund aus Rebirth.fossilFactorReasons (Kampf, Raid, Trainer, Spielzeit) × Fossil-Faktor der Rebirth-Stufe
 	(+15 % pro Rebirth), abgerundet. Rückgabe: (ok, Fehlercode?, gutgeschriebener Betrag).
+	dragon (21.12.2026): true = Crystals, false = Fossilien, nil = Währung der Welt, in der der Spieler gerade ist.
 ]]
-function Data.addCurrency(player: Player, amount: number, reason: string?): (boolean, string?, number)
+function Data.addCurrency(player: Player, amount: number, reason: string?, dragon: boolean?): (boolean, string?, number)
 	local credit = amount
 	if RebirthConfig.fossilFactorApplies(reason) and type(amount) == "number" and amount == amount and amount > 0 then
 		local factor = RebirthConfig.getFossilFactor(rebirthCountOf(getActive(player)))
@@ -382,7 +462,11 @@ function Data.addCurrency(player: Player, amount: number, reason: string?): (boo
 			credit = math.floor(amount * factor)
 		end
 	end
-	local ok, err = mutate(player, "currency", ProfileOps.addCurrency, credit)
+	-- 16.12.2026: Knochen-Trank (+30 %, Config/IncomePotions; nur Kampf, Raid, Trainer)
+	if type(credit) == "number" and credit == credit and credit > 0 and credit % 1 == 0 then
+		credit = applyIncomePotion(player, getActive(player), "bones", credit, reason)
+	end
+	local ok, err = mutate(player, "currency", ProfileOps.onWallet, dragon, ProfileOps.addCurrency, credit)
 	return ok == true, err, if ok == true and type(credit) == "number" then credit else 0
 end
 
@@ -419,8 +503,10 @@ end
 	übernommene Beträge übergeben.
 
 	    local coins = Data.addCoins(player, 25, "pet")
+
+	dragon (21.12.2026): true = Scales, false = Münzen, nil = Währung der Welt, in der der Spieler gerade ist.
 ]]
-function Data.addCoins(player: Player, amount: number, reason: string?): (number, string?, number)
+function Data.addCoins(player: Player, amount: number, reason: string?, dragon: boolean?): (number, string?, number)
 	local session = getActive(player)
 	if session == nil then
 		return 0, "notLoaded", 0
@@ -440,13 +526,19 @@ function Data.addCoins(player: Player, amount: number, reason: string?): (number
 			whole = readCoinAmount(math.floor(whole * factor)) or whole
 		end
 	end
-	local before = tonumber(session.profile.coins) or 0
-	local ok, err, balance = ProfileOps.addCoins(session.profile, whole)
+	-- 16.12.2026: Geld-Trank (+20 %, Config/IncomePotions; Kampf, Raid, Trainer, Pets online)
+	whole = readCoinAmount(applyIncomePotion(player, session, "coins", whole, reason)) or whole
+	-- Shop-Neubau 18.12.2026: 2× Münzen (Starter-/Rebirth-Paket)
+	whole = readCoinAmount(applyCoinBoost(session, whole, reason)) or whole
+	local active = Dragons.inWallet(session.profile)
+	local target = if dragon == nil then active else dragon
+	local before = Dragons.balanceOf(session.profile, target)
+	local ok, err, balance = ProfileOps.onWallet(session.profile, target, ProfileOps.addCoins, whole)
 	if not ok or balance == nil then
 		return before, err or "failed", 0
 	end
 	Sessions.touch(session, "coins")
-	if balance ~= before then
+	if balance ~= before and target == active then
 		Data.CoinsChanged:Fire(player, balance, balance - before, readReason(reason))
 	end
 	return balance, nil, math.max(balance - before, 0)
@@ -574,8 +666,10 @@ end
 --- Markiert eine Stufe als eingelöst (track = "free" | "premium"). Erst bei true die Belohnung
 --- vergeben (im selben Schritt, ohne dazwischen zu warten).
 --- Fehlercodes: "alreadyClaimed", "notPremium", "invalidArgument".
-function Data.claimSeasonTier(player: Player, track: string, tier: number): (boolean, string?)
-	return mutate(player, "seasonPass", ProfileOps.claimSeasonTier, track, tier)
+--- 16.12.2026 (Wunsch des Nutzers): premiumOverride = true, wenn SeasonPassService Premium über VIP oder
+--- Sitzungs-Premium bestätigt hat (nur Server-Aufrufer).
+function Data.claimSeasonTier(player: Player, track: string, tier: number, premiumOverride: boolean?): (boolean, string?)
+	return mutate(player, "seasonPass", ProfileOps.claimSeasonTier, track, tier, premiumOverride == true)
 end
 
 ---------------------------------------------------------------------------
@@ -821,7 +915,8 @@ function Data.rebirth(player: Player, spec: RebirthSpec): (boolean, string?, Reb
 	end
 	-- Münzen-Wirtschaft 08.12.2026: Münzen sind jetzt 0
 	if result ~= nil and result.coinsLost > 0 then
-		Data.CoinsChanged:Fire(player, 0, -result.coinsLost, "rebirth")
+		local now = tonumber(session.profile.coins) or 0
+		Data.CoinsChanged:Fire(player, now, now - result.coinsLost, "rebirth")
 	end
 	return true, nil, result
 end
@@ -909,8 +1004,9 @@ end
 --- Eier statt Packs 09.12.2026: Trainer-/Boss-Sieg im Zeitalter `age` speichern (profile.ageProgress[age] = step,
 --- nur wenn step der nächste Kampf ist; offen/bekannt prüft AgeService). Rückgabe: (true) oder (false, Code:
 --- "notLoaded", "invalidArgument", "stale", "limitReached"). ProfileChanged mit what = "ages". Wartet nie.
-function Data.recordAgeFight(player: Player, age: string, step: number): (boolean, string?)
-	return mutate(player, "ages", ProfileOps.recordAgeFight, age, step)
+function Data.recordAgeFight(player: Player, age: string, step: number, dragon: boolean?): (boolean, string?)
+	-- dragon (20.12.2026): Fortschritt der Drachenwelt (profile.extra.DragonProgress)
+	return mutate(player, "ages", ProfileOps.recordAgeFight, age, step, dragon)
 end
 
 --- Eier statt Packs 09.12.2026: Fortschritt aller Zeitalter leeren (der Rebirth macht das selbst in Data.rebirth).
@@ -1070,5 +1166,16 @@ Sessions.setHooks({
 })
 Sessions.start()
 Trade.start()
+
+-- 21.12.2026: Konto sofort wechseln, wenn der Spieler die Drachenwelt betritt oder verlässt (getActive schaltet um)
+local function watchWorld(player: Player)
+	player:GetAttributeChangedSignal(Dragons.worldAttribute):Connect(function()
+		getActive(player)
+	end)
+end
+Players.PlayerAdded:Connect(watchWorld)
+for _, player in Players:GetPlayers() do
+	watchWorld(player)
+end
 
 return Data

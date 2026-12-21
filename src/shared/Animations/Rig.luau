@@ -68,6 +68,7 @@ export type State = {
 	walkAmp: number,
 	walkPhase: number,
 	flapPhase: number,
+	spinTime: number?, -- Laufzeit der Dauer-Drehungen (Profil-Feld extras)
 	time: number,
 	seed: number,
 	updateInterval: number,
@@ -77,6 +78,8 @@ export type State = {
 	orphan: number,
 	keep: boolean, -- true (attach): bleibt angemeldet, auch wenn gerade nichts läuft
 	connections: { RBXScriptConnection },
+	pos: { [string]: Vector3 }, -- Gelenk-Punkte der Ruhepose (Massstab 1), für die Fress-Haltung
+	eat: { height: number, neck: number, head: number, reach: number, tip: number }?, -- gemerkte Fress-Haltung
 }
 
 -------------------------------------------------------------------------------- Gelenk-Namen
@@ -286,6 +289,18 @@ function Rig.build(model: Model, opts: { [string]: any }?): State?
 	local modelIdAttr = model:GetAttribute("ModelId")
 	local modelId: string? = if type(modelIdAttr) == "string" then modelIdAttr else nil
 	local P = Profiles.resolve(plan, dinoId, modelId, if opts then opts.profile else nil)
+	-- 21.12.2026: Zusatzgelenke der Drachen (Profil-Feld extras, z.B. zweite Köpfe, Zusatzflügel, Monde)
+	if P.extras then
+		local wanted: { [string]: boolean } = {}
+		for _, e in P.extras do
+			wanted[e[1]] = true
+		end
+		for _, d in model:GetDescendants() do
+			if d:IsA("Motor6D") and wanted[d.Name] and motors[d.Name] == nil then
+				motors[d.Name] = d
+			end
+		end
+	end
 
 	local scale = Rig.readScale(model)
 	local pos, size = geometry(model, motors, scale)
@@ -399,6 +414,8 @@ function Rig.build(model: Model, opts: { [string]: any }?): State?
 		orphan = 0,
 		keep = false,
 		connections = {},
+		pos = pos,
+		eat = nil,
 	}
 	s.gait = resolveGait(s)
 	Rig.updateScale(s)

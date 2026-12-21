@@ -86,7 +86,7 @@ function DinoPanel.statChips(ctx, parent, stats, layoutOrder: number?)
 				Size = UDim2.fromOffset(0, SETTINGS.chipHeight),
 				AutomaticSize = Enum.AutomaticSize.X,
 				LayoutOrder = 2,
-				Text = Kit.fmt.int(value),
+				Text = (require(game:GetService("ReplicatedStorage").Shared.Config.Luck) :: any).formatStat(value),
 				Font = Theme.font.title,
 				TextSize = Theme.textSize.body + 1,
 				TextColor3 = Theme.statColor(stat),
@@ -138,7 +138,7 @@ function DinoPanel.new(ctx, opts)
 	})
 	Kit.label({
 		parent = placeholder,
-		text = "Tippe auf einen Dino.",
+		text = "Tap a dino.",
 		color = Theme.colors.textDim,
 		bold = true,
 		align = "Center",
@@ -281,7 +281,7 @@ function DinoPanel.new(ctx, opts)
 		local inTeamList = table.find(team, dino.uid) ~= nil
 		if dino.inTeam or inTeamList then
 			actionButton({
-				text = "Aus Team",
+				text = "Remove from team",
 				icon = "team",
 				order = nextOrder(),
 				onClick = function()
@@ -290,7 +290,7 @@ function DinoPanel.new(ctx, opts)
 			})
 		else
 			actionButton({
-				text = "Ins Team",
+				text = "Add to team",
 				icon = "team",
 				style = "primary",
 				order = nextOrder(),
@@ -302,11 +302,11 @@ function DinoPanel.new(ctx, opts)
 
 		if not PETS_FROM_TEAM then
 			actionButton({
-				text = if dino.companion then "Ablegen" else "Pet",
+				text = if dino.companion then "Unequip" else "Pet",
 				icon = "coins",
 				style = if dino.companion then "secondary" else "success",
 				order = nextOrder(),
-				tip = if dino.companion then "Pet ablegen" else "Als Pet ausrüsten (folgt dir, bringt Münzen)",
+				tip = if dino.companion then "Unequip pet" else "Equip as pet (follows you, earns coins)",
 				onClick = function()
 					actions.toggleCompanion(dino)
 				end,
@@ -314,7 +314,7 @@ function DinoPanel.new(ctx, opts)
 		end
 
 		actionButton({
-			text = if dino.favorite then "Kein Fav" else "Favorit",
+			text = if dino.favorite then "No fav" else "Favorite",
 			icon = "star",
 			order = nextOrder(),
 			onClick = function()
@@ -322,7 +322,7 @@ function DinoPanel.new(ctx, opts)
 			end,
 		})
 		actionButton({
-			text = if dino.locked then "Entsperren" else "Sperren",
+			text = if dino.locked then "Unlock" else "Lock",
 			icon = "lock",
 			order = nextOrder(),
 			onClick = function()
@@ -337,8 +337,8 @@ function DinoPanel.new(ctx, opts)
 				style = "info",
 				order = nextOrder(),
 				enabled = info.canFossilize,
-				tip = if info.canFossilize then "Fossilisieren" else nil,
-				reason = `Fossilisieren geht erst ab Level {DinoInfo.fossilizeLevel()}.`,
+				tip = if info.canFossilize then "Fossilize" else nil,
+				reason = `Fossilizing unlocks at level {DinoInfo.fossilizeLevel()}.`,
 				onClick = function()
 					actions.fossilize(dino)
 				end,
@@ -351,12 +351,12 @@ function DinoPanel.new(ctx, opts)
 		local inventory = State.get("inventory")
 		local sellCurrency = if type(inventory) == "table" then inventory.sellCurrency else nil
 		local sellIcon = if sellCurrency == nil or sellCurrency == "Coins" then Theme.emoji("coins") else Theme.emoji("currency")
-		local sellText = "Verkaufen"
+		local sellText = "Sell"
 		if type(dino.sellPrice) == "number" and dino.sellPrice > 0 then
-			sellText = `Verkaufen · {sellIcon} {Kit.fmt.int(dino.sellPrice)}`
+			sellText = `Sell · {sellIcon} {Kit.fmt.int(dino.sellPrice)}`
 		elseif dino.sellPrice == 0 then
 			-- Preis 0: Verkauf bringt nichts, macht nur Platz frei (statt "Verkaufen (0)").
-			sellText = "Freigeben"
+			sellText = "Release"
 		end
 		actionButton({
 			text = sellText,
@@ -441,7 +441,7 @@ function DinoPanel.new(ctx, opts)
 			end
 		end
 		if dino.fossilized then
-			Kit.pill(pillRow, `{Theme.emoji("currency")} Fossil`, Theme.colors.currency)
+			Kit.pill(pillRow, "🦴 Fossil", Theme.colors.currency)
 		end
 		if info.kind == "Hybrid" or dino.isHybrid then
 			Kit.pill(pillRow, `{Theme.emoji("dna")} Hybrid`, Theme.colors.info)
@@ -457,6 +457,9 @@ function DinoPanel.new(ctx, opts)
 		end
 		if dino.inTrade then
 			Kit.pill(pillRow, `{Theme.emoji("trade")} Handel`, Theme.colors.warning)
+		end
+		if dino.vault then
+			Kit.pill(pillRow, `{Theme.emoji("lock")} Vault: from {dino.vault}`, Theme.colors.disabledText)
 		end
 		if dino.locked then
 			Kit.pill(pillRow, `{Theme.emoji("lock")} Schutz`, Theme.colors.disabledText)
@@ -497,7 +500,7 @@ function DinoPanel.new(ctx, opts)
 				color = Theme.statColor("special"),
 				layoutOrder = 2,
 			})
-			Kit.tooltip(special, if power ~= nil then `{Theme.statNames.special} (Stärke {tostring(power)})` else Theme.statNames.special)
+			Kit.tooltip(special, if power ~= nil then `{Theme.statNames.special} (power {tostring(power)})` else Theme.statNames.special)
 		end
 
 		-- Texte
@@ -514,7 +517,7 @@ function DinoPanel.new(ctx, opts)
 		if info.passive and type(info.passive.description) == "string" then
 			Kit.label({
 				parent = textFrame,
-				text = `Passiv: {info.passive.description}`,
+				text = `Passive: {info.passive.description}`,
 				textSize = Theme.textSize.small,
 				color = Theme.colors.luck,
 				layoutOrder = 2,

@@ -61,7 +61,7 @@ local function hintFallback(code: string, response: any): string
 	local texts = if type(Monetization.texts) == "table" then Monetization.texts else {}
 	local template = texts[code]
 	if type(template) ~= "string" or template == "" then
-		return "Das geht gerade nicht. Bitte versuche es später noch einmal."
+		return "That's not possible right now. Please try again later."
 	end
 	local values = {}
 	if code == "nukeCooldown" then
@@ -155,11 +155,11 @@ function Purchase.new(ctx)
 			end
 		end
 		if odds.currentLuck then
-			line(`🍀 Dein Glück: {Kit.fmt.luck(odds.currentLuck)}`, Theme.colors.luck, true, 20)
+			line(`🍀 Your luck: {Kit.fmt.luck(odds.currentLuck)}`, Theme.colors.luck, true, 20)
 		end
 		local luckWithPurchase = if type(odds.withPurchase) == "table" then tonumber(odds.withPurchase.luck) else nil
 		if luckWithPurchase then
-			line(`🍀 Mit Kauf: {Kit.fmt.luck(luckWithPurchase)}`, Theme.colors.luck, true, 20)
+			line(`🍀 After purchase: {Kit.fmt.luck(luckWithPurchase)}`, Theme.colors.luck, true, 20)
 		end
 		local columns, maps = {}, {}
 		if odds.base then
@@ -171,12 +171,12 @@ function Purchase.new(ctx)
 			table.insert(maps, mapOf(odds.current))
 		end
 		if odds.withPurchase and odds.withPurchase.rarities then
-			table.insert(columns, "Mit Kauf")
+			table.insert(columns, "After purchase")
 			table.insert(maps, mapOf(odds.withPurchase.rarities))
 		end
 		local rows = rowsOf(odds.current or odds.base or (odds.withPurchase and odds.withPurchase.rarities))
 		if #columns > 0 and #rows > 0 then
-			line("Chance pro Dino (1 zu …)", Theme.colors.accent, true, 22)
+			line("Odds per dino (1 in …)", Theme.colors.accent, true, 22)
 			for _, row in rows do
 				row.values = {}
 				for i, map in maps do
@@ -189,7 +189,7 @@ function Purchase.new(ctx)
 		end
 		if type(odds.packs) == "table" then
 			for _, pack in odds.packs do
-				line(`{pack.displayName or pack.id}: Glück ×{tostring(pack.luckMultiplier or 1)}`, Theme.colors.accent, true, 20)
+				line(`{pack.displayName or pack.id}: luck ×{tostring(pack.luckMultiplier or 1)}`, Theme.colors.accent, true, 20)
 				local packRows = rowsOf(pack.rarities)
 				local map = mapOf(pack.rarities)
 				for _, row in packRows do
@@ -201,7 +201,7 @@ function Purchase.new(ctx)
 			end
 		end
 		if type(odds.variants) == "table" and #odds.variants > 0 then
-			line("Varianten (fest, Glück ändert sie nie)", Theme.colors.accent, true, 20)
+			line("Variants (fixed, luck never changes them)", Theme.colors.accent, true, 20)
 			for _, variant in odds.variants do
 				if type(variant) == "table" and variant.probability then
 					line(`{variant.displayName or variant.id}: {Kit.fmt.oneIn(variant.probability)}`, Theme.variantTextColor(variant.id))
@@ -225,7 +225,7 @@ function Purchase.new(ctx)
 		if onBuy then
 			footer = {
 				{
-					text = "Kaufen",
+					text = "Buy",
 					icon = "robux",
 					color = "confirm",
 					size = Vector2.new(200, 52),
@@ -235,7 +235,7 @@ function Purchase.new(ctx)
 					end,
 				},
 				{
-					text = "Zurück",
+					text = "Back",
 					color = "deny",
 					size = Vector2.new(180, 52),
 					onClick = function(sheet)
@@ -258,7 +258,7 @@ function Purchase.new(ctx)
 		end
 		local sheet = Parts.sheet({
 			name = "Odds",
-			title = odds.displayName or odds.key or "Chancen",
+			title = odds.displayName or odds.key or "Odds",
 			icon = "draw",
 			family = "economy",
 			size = Vector2.new(SETTINGS.sheetWidth, SETTINGS.sheetHeight),
@@ -289,7 +289,7 @@ function Purchase.new(ctx)
 	local function request(key, retried)
 		local ok, response = Remotes.invoke("Monetization", "RequestPurchase", key)
 		if not ok or type(response) ~= "table" then
-			Kit.toast("Kaufen ist gerade nicht möglich.", "error")
+			Kit.toast("Buying is not possible right now.", "error")
 			errorSound()
 			return
 		end
@@ -301,18 +301,18 @@ function Purchase.new(ctx)
 					task.spawn(request, key, true)
 				end)
 			else
-				Kit.toast("Die Chancen konnten nicht geladen werden. Bitte versuche es noch einmal.", "warning")
+				Kit.toast("The odds could not be loaded. Please try again.", "warning")
 				errorSound()
 			end
 		elseif code == "prompted" then
-			Kit.toast("Das Kauffenster von Roblox wurde geöffnet.", "info")
+			Kit.toast("The Roblox purchase window was opened.", "info")
 		elseif code == "simulated" then
-			Kit.toast("Kauf simuliert (nur Studio-Test).", "info")
+			Kit.toast("Purchase simulated (Studio test only).", "info")
 		elseif SETTINGS.hintCodes[code] then
 			Kit.toast(Util.messageOf(response, hintFallback(code, response)), "info", SETTINGS.hintToastSeconds)
 			task.spawn(State.refreshMonetization)
 		else
-			Kit.toast(Util.messageOf(response, "Kaufen ist gerade nicht möglich."), "warning")
+			Kit.toast(Util.messageOf(response, "Buying is not possible right now."), "warning")
 			errorSound()
 		end
 	end
@@ -357,7 +357,7 @@ function Purchase.new(ctx)
 				end
 				showOddsDialog(odds, nil)
 			else
-				Kit.toast("Für dieses Angebot gibt es keine Zufalls-Chancen.", "info")
+				Kit.toast("This offer has no random odds.", "info")
 			end
 		end)
 	end

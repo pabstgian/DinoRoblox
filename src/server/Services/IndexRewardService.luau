@@ -120,7 +120,7 @@ end
 
 local function tierName(id: string): string
 	if id == HYBRID_TIER then
-		return "Hybride"
+		return "Hybrids"
 	end
 	local ok, Rarities = pcall(function()
 		return (require(Shared.Config :: ModuleScript) :: any).Rarities

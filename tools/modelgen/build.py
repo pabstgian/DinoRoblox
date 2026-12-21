@@ -6,7 +6,8 @@ Aufruf (im Projektordner):
     python tools/modelgen/build.py Triceratops --preview  # + build/preview/<Id>.glb und .png (Forma)
     python tools/modelgen/build.py --check               # nur prüfen, nichts schreiben
     python tools/modelgen/build.py --templates --preview # Bauplan-Vorlagen (templates/) prüfen + rendern
-Ordner: dinos/ -> ModelData/Dinos, hybrids/ -> ModelData/Hybrids, fantasy/ -> ModelData/Fantasy
+Ordner: dinos/ -> ModelData/Dinos, hybrids/ -> ModelData/Hybrids, fantasy/ -> ModelData/Fantasy,
+        dragons/ -> ModelData/Dragons (Drachenwelt)
 Optionen: --view quad|iso|front|right|top  --size 1000  --low (Vorschau in detail=low)
 
 Exit-Code 1, wenn ein Dino Fehler hat (dann wird seine .luau NICHT geschrieben).
@@ -30,13 +31,14 @@ from lib.recipe import load_module  # noqa: E402
 OUT = {"dinos": os.path.join(ROOT, "src", "shared", "ModelData", "Dinos"),
        "hybrids": os.path.join(ROOT, "src", "shared", "ModelData", "Hybrids"),
        "fantasy": os.path.join(ROOT, "src", "shared", "ModelData", "Fantasy"),
+       "dragons": os.path.join(ROOT, "src", "shared", "ModelData", "Dragons"),
        "templates": None}   # Vorlagen werden nur geprüft/gerendert, nie nach ModelData geschrieben
 PREVIEW = os.path.join(ROOT, "build", "preview")
 
 
 def find_sources(ids, templates=False):
     found = []
-    for folder in (("templates",) if templates else ("dinos", "hybrids", "fantasy")):
+    for folder in (("templates",) if templates else ("dinos", "hybrids", "fantasy", "dragons")):
         for p in sorted(glob.glob(os.path.join(HERE, folder, "*.py"))):
             name = os.path.splitext(os.path.basename(p))[0]
             if name.startswith("_"):
@@ -51,6 +53,8 @@ def build_one(folder, name, path, args):
     mod = load_module(name, folder)
     d = mod.build() if hasattr(mod, "build") else assemble(mod.RECIPE)
     msgs = validate(d)
+    if folder == "dragons" and 50 <= d.count() <= 250:   # einfache Drachen (Common/Rare) dürfen unter 150 Teilen bleiben
+        msgs = [m for m in msgs if not m[1].startswith(f"{d.count()} Teile")]
     if d.id != name:
         msgs.append(("FEHLER", f"Dateiname {name} != id {d.id}"))
     errors = [m for m in msgs if m[0] == "FEHLER"]

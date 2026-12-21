@@ -14,7 +14,7 @@
 	  Ei           Model "Egg_<EggId>" (MeshSlot "Egg", Fx "Egg", gleiche Attribute): Schale "EggShell" (Block mit
 	               SpecialMesh Sphere), Muster je Art (Münzen-Ei 3 Tupfen, Fossil-Ei 2 Streifen + 1 Tupfen, Spezial-Ei
 	               leuchtendes Band + 2 Tupfen + Aura "EggAura", Licht und Funkeln)
-	  Spezial-Ei   goldener Rahmen: 2 Pfosten "EggFramePost", Schild "EggSpecialSign" ("SPECIAL")
+	  Spezial-Ei   Kronenschild "EggSpecialSign" ("SPECIAL") direkt am Preisschild
 	  Preis        Schild "EggPrice" vor der Scheibe (Name, Preis aus Config/Eggs, sonst "?"). Seit 10.12.2026 steht
 	               hinter der Zahl das UI-Icon der Währung (ImageLabel "PriceIcon", Config/UiIcons "coins" bzw.
 	               "currency" wie im HUD), statt der Münze/des Fossils aus Teilen daneben
@@ -31,7 +31,7 @@
 	grösste waagrechte Kante = Scheiben-Durchmesser ist, steht mit der Unterkante auf der Stufe, Blick lokal -Z zum
 	Platz (wie das Modell in Studio nach -Z schaut). Jedes Teil bekommt OpenColor / LockedColor (gesperrt dunkler).
 	Licht und Funkeln des Spezial-Eis hängen dann am grössten Teil der Kopie. Preisschild, Schloss, Kauf-Punkt und
-	der Rahmen des Spezial-Eis (über die Modell-Höhe gehoben) bleiben. Fehlt das Modell, bleiben die Platzhalter.
+	das Kronenschild des Spezial-Eis am Preisschild bleiben. Fehlt das Modell, bleiben die Platzhalter.
 	Gesperrt / offen pro Spieler (LobbyFxController, Spieler-Attribut UnlockedEggs über Eggs.isUnlocked): Teile mit
 	OpenColor / LockedColor wechseln die Farbe, Teile mit OpenTransparency / LockedTransparency die Sichtbarkeit
 	(Schloss nur gesperrt, Aura nur offen), Lichter und Partikel nur offen. Der Server baut den gesperrten Zustand.
@@ -85,6 +85,7 @@ local PLACEHOLDER_PARTS = {
 }
 --- Gesperrt: Farben des Modells so viel Richtung dieses Dunkel (wie eggmodels.world_faces dim_to).
 local MODEL_LOCKED = Color3.fromRGB(18, 18, 24)
+local SHELL_LOCKED = Color3.fromRGB(5, 5, 5)
 
 --- Arten je Platz, falls Config/Eggs fehlt (gleich wie Eggs.kindsPerTier).
 local KINDS = { "Coins", "Coins", "Coins", "Coins", "Fossils", "Fossils", "Special" }
@@ -123,7 +124,9 @@ function EggDisplays.formatPrice(value: number): string
 		end
 		return (string.gsub(string.format("%.1f%s", v, suffix), "%.", ","))
 	end
-	if value >= 1e6 then
+	if value >= 1e9 then -- 20.12.2026: Preise der Drachenwelt (gleiche Kürzel wie Theme.abbreviate)
+		return short(math.floor(value / 1e8) / 10, "B")
+	elseif value >= 1e6 then
 		return short(math.floor(value / 1e5) / 10, "M")
 	elseif value >= 1e4 then
 		return short(math.floor(value / 1e2) / 10, "K")
@@ -190,8 +193,15 @@ local function lockShow(part: BasePart, open: number, locked: number)
 	end
 end
 
---- Vorlage des fertigen Ei-Modells (ServerStorage/MapModels/Eggs/<EggId>), sonst nil.
-local function modelTemplate(eggId: string): Instance?
+--- Vorlage des fertigen Ei-Modells (ServerStorage/MapModels/Eggs/<EggId>), sonst nil. In den Drachen-Arenen
+--- (eggSet, gesetzt von SkyWorldBuilder.buildStations) zuerst das Drachen-Ei aus Config/DragonEggs (19.12.2026).
+local function modelTemplate(eggId: string, eggSet: string?): Instance?
+	if eggSet then
+		local dragon = (require(ConfigFolder:WaitForChild("DragonEggs") :: ModuleScript) :: any).template(eggSet, eggId)
+		if dragon then
+			return dragon
+		end
+	end
 	local root = ServerStorage:FindFirstChild("MapModels")
 	local folder = root and root:FindFirstChild("Eggs")
 	local template = folder and folder:FindFirstChild(eggId)
@@ -213,6 +223,10 @@ local function scaledModel(template: Instance, eggId: string, D: number): (Model
 		part.Parent = model
 		model.PrimaryPart = part :: BasePart
 	end
+	-- Drachen-Eier haben ihre Farben schon; finish würde sie mit denen des Dino-Eis übermalen
+	if not template:GetAttribute("DragonEgg") then
+		require(ReplicatedStorage.Shared.Modules.EggModel).finish(model, eggId)
+	end
 	model.Name = "EggModel_" .. eggId
 	local _, size = model:GetBoundingBox()
 	local base = math.max(size.X, size.Z)
@@ -226,6 +240,37 @@ local function scaledModel(template: Instance, eggId: string, D: number): (Model
 	return model, bbSize.Y, bottom:ToObjectSpace(model:GetPivot())
 end
 
+-- Start dark until the local player has an unlock state. Keep the original
+-- finish so the same pieces can switch back without changing the model.
+local function lockShell(part: BasePart)
+	local open = part:GetAttribute("OpenColor")
+	lockColor(part, if typeof(open) == "Color3" then open else part.Color, SHELL_LOCKED)
+	if part.Material ~= Enum.Material.SmoothPlastic then
+		part:SetAttribute("OpenMaterial", part.Material.Name)
+		part.Material = Enum.Material.SmoothPlastic
+	end
+	if part.Reflectance ~= 0 then
+		part:SetAttribute("OpenReflectance", part.Reflectance)
+		part.Reflectance = 0
+	end
+	if part.Transparency > 0 and part.Transparency < 1 then
+		lockShow(part, part.Transparency, 0)
+	end
+end
+
+-- Keep the silhouette on the stand's copy only. An occluded outline leaves the
+-- original materials and the player's locked/unlocked colours untouched.
+local function outlineShell(body: Instance)
+	local outline = Instance.new("Highlight")
+	outline.Name = "EggOutline"
+	outline.Enabled = false
+	outline.DepthMode = Enum.HighlightDepthMode.Occluded
+	outline.FillTransparency = 1
+	outline.OutlineColor = Color3.new(0, 0, 0)
+	outline.OutlineTransparency = 0
+	outline.Parent = body
+end
+
 local function setEggAttributes(inst: Instance, d: EggData, tier: number)
 	inst:SetAttribute("EggId", d.id)
 	inst:SetAttribute("PackId", d.id)
@@ -233,6 +278,93 @@ local function setEggAttributes(inst: Instance, d: EggData, tier: number)
 	inst:SetAttribute("EggSlot", d.slot)
 	inst:SetAttribute("EggKind", d.kind)
 	inst:SetAttribute("Tier", tier)
+end
+
+-- A fixed canvas keeps the outline and lettering proportional on all four tiers.
+local function specialSign(c: Blocks.Ctx, priceCf: CFrame, priceWidth: number, priceHeight: number)
+	local width = priceWidth * 1.22
+	local height = width * 300 / 800
+	local sign = Blocks.part(c, "EggSpecialSign", priceCf * CFrame.new(0, priceHeight / 2 + height * 0.418, -0.14),
+		V3(width, height, 0.05), WHITE, Kit.deco(Enum.Material.SmoothPlastic))
+	sign.Transparency = 1
+	sign.CanQuery = false
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "SignGui"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(800, 300)
+	gui.LightInfluence = 0
+	gui.AlwaysOnTop = false
+	gui.Parent = sign
+
+	local rgb = Color3.fromRGB
+	local ink = rgb(35, 13, 55)
+	local function shade(item: GuiObject, a: Color3, b: Color3)
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = 90
+		grad.Color = ColorSequence.new(a, b)
+		grad.Parent = item
+	end
+	local function plate(name: string, w: number, h: number, y: number, radius: number, color: Color3, z: number)
+		local panel = Instance.new("Frame")
+		panel.Name = name
+		panel.AnchorPoint = Vector2.new(0.5, 0.5)
+		panel.Position = UDim2.fromOffset(400, y)
+		panel.Size = UDim2.fromOffset(w, h)
+		panel.BackgroundColor3 = color
+		panel.BorderSizePixel = 0
+		panel.ZIndex = z
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, radius)
+		corner.Parent = panel
+		panel.Parent = gui
+		return panel
+	end
+	plate("Outline", 760, 208, 184, 72, ink, 1)
+	plate("Bevel", 736, 181, 185, 61, rgb(187, 76, 18), 2)
+	shade(plate("Gold", 736, 174, 175, 60, WHITE, 3), rgb(255, 250, 170), rgb(255, 164, 20))
+	plate("Inset", 710, 148, 175, 50, ink, 4)
+	shade(plate("Enamel", 694, 132, 175, 43, WHITE, 5), rgb(154, 69, 231), rgb(67, 21, 131))
+
+	local label = Instance.new("TextLabel")
+	label.Name = "Title"
+	label.BackgroundTransparency = 1
+	label.Position = UDim2.fromOffset(144, 116)
+	label.Size = UDim2.fromOffset(512, 159)
+	label.Text = Look.text.specialSign
+	label.Font = Enum.Font.LuckiestGuy
+	label.TextScaled = true
+	label.TextColor3 = WHITE
+	label.ZIndex = 6
+	local border = Instance.new("UIStroke")
+	border.Color = ink
+	border.Thickness = 7
+	border.Parent = label
+	shade(label, WHITE, rgb(255, 215, 77))
+	label.Parent = gui
+
+	for _, side in {-1, 1} do
+		local star = plate("Spark", 48, 48, 175, 7, WHITE, 6)
+		star.Position = UDim2.fromOffset(400 + side * 298, 175)
+		star.Rotation = 45
+		shade(star, rgb(255, 253, 185), rgb(255, 176, 10))
+		local edge = Instance.new("UIStroke")
+		edge.Color = ink
+		edge.Thickness = 5
+		edge.Parent = star
+	end
+	local crown = uiIcon("crown")
+	if crown then
+		local crest = Instance.new("ImageLabel")
+		crest.Name = "Crown"
+		crest.BackgroundTransparency = 1
+		crest.Position = UDim2.fromOffset(334, 0)
+		crest.Size = UDim2.fromOffset(132, 121)
+		crest.ScaleType = Enum.ScaleType.Fit
+		crest.Image = crown
+		crest.ZIndex = 7
+		crest.Parent = gui
+	end
 end
 
 --- Ein Ei-Ensemble. `frame` = Mitte der Scheibe auf der Stufe (Rahmen der Region), lokal -Z zum Platz.
@@ -247,16 +379,14 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 	setEggAttributes(model, d, tier)
 	local c = Blocks.sub(rc.blocks, model, frame)
 	local D, k = s.disc, s.scale
-	-- Fertiges Ei-Modell (falls importiert): vorher skalieren, damit der Rahmen des Spezial-Eis darüber passt
-	-- The client swaps this inexpensive far shell for the Blender model in view.
-	-- Imported GLBs remain untouched in ServerStorage as the legacy fallback.
+	-- Fertiges Ei-Modell (falls importiert): vorher auf den Scheiben-Durchmesser skalieren
 	local modules = ReplicatedStorage.Shared:FindFirstChild("Modules")
 	-- 14.12.2026 (Wunsch des Nutzers: "bei der Tribüne sieht man keine Eier"): Die "DetailedEggShell"-Hülle brauchte
 	-- ein Client-Skript, das im aktiven EggPreviewController fehlt (nur noch in ServerStorage.NoppenStand_20261214),
 	-- darum blieb die Tribüne leer. Jetzt stehen die echten Ei-Modelle da, die auch das Ei-Kino beim Öffnen zeigt
-	-- (ServerStorage/MapModels/Eggs, für den Client kopiert von EggModelService). Gesperrt sind sie grau (lockColor),
-	-- offen in ihren Farben. Nur wenn ein Modell fehlt: Noppen-Ei aus Shared/Modules/EggModel.
-	local template = modelTemplate(d.id)
+	-- (ServerStorage/MapModels/Eggs, für den Client kopiert von EggModelService). Gesperrt ist nur die Schale schwarz,
+	-- offen in ihren Farben. Nur wenn ein Modell fehlt: Block-Ei aus Shared/Modules/EggModel.
+	local template = modelTemplate(d.id, (rc :: any).eggSet)
 	local eggModuleScript = if template == nil and modules then modules:FindFirstChild("EggModel") else nil
 	local detailed = false
 	local eggMesh: Model?, meshH, meshOffset = nil, 0, CFrame.identity
@@ -334,51 +464,24 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 	local cy = h + bowlH + le.hover * k + eh / 2
 	local top = cy + eh / 2
 
-	-- Spezial-Ei: goldener Rahmen mit Schild
-	if special then
-		local sp = le.special
-		local px = D / 2 + frameW / 2
-		local topY = math.max(top, meshH) + sp.above * k
-		local pw = sp.post * k
-		for _, side in { -1, 1 } do
-			local post = Blocks.part(c, "EggFramePost", CFrame.new(side * px, topY / 2, 0), V3(pw, topY, pw), gold, Kit.deco(Blocks.material(Look.materials.metal)))
-			lockColor(post, gold, dim(gold))
-		end
-		local signH = sp.sign * k
-		local sign = Blocks.sign(
-			c,
-			"EggSpecialSign",
-			CFrame.new(0, topY + signH / 2, 0),
-			V3(2 * px + pw, signH, 0.5),
-			gold,
-			{ Kit.line(Look.text.specialSign, lc.specialText, nil, "LuckiestGuy") },
-			lc.specialText,
-			30
-		)
-		Kit.decoSign(sign)
-		lockColor(sign, gold, dim(gold))
-	end
-
 	-- Ei (schwebt und dreht sich auf dem Client, nur offen)
 	local eggModel = Kit.model(model, "Egg_" .. d.id, "Egg")
 	setEggAttributes(eggModel, d, tier)
 	local ectx = Blocks.sub(c, eggModel)
-	local shellLocked = lc.lockedShell
-	local patternLocked = shellLocked:Lerp(WHITE, 0.12)
 	local shell = Kit.ellipsoid(ectx, "EggShell", CFrame.new(0, cy, 0), V3(ew, eh, ew), d.color, Kit.deco(plain))
 	shell.Reflectance = le.reflectance
-	lockColor(shell, d.color, shellLocked)
+	lockShell(shell)
 	local spotD = le.spot * D
 	local function spot(i: number, y: number)
 		local ang = tier * 1.3 + d.slot * 1.7 + (i - 1) * 2.1
 		local rr = eggRadius(ew, eh, y) - 0.1 * k
 		local part = Kit.ball(ectx, "EggSpot", V3(math.cos(ang) * rr, cy + y, math.sin(ang) * rr), spotD, d.accent, Kit.deco(plain))
-		lockColor(part, d.accent, patternLocked)
+		lockShell(part)
 	end
 	local function band(y: number, neon: boolean)
 		local bh = le.band * D
 		local part = Kit.cylY(ectx, "EggBand", 0, cy + y - bh / 2, cy + y + bh / 2, 0, 2 * eggRadius(ew, eh, y) + 0.12 * k, d.accent, Kit.deco(if neon then NEON else plain))
-		lockColor(part, d.accent, patternLocked)
+		lockShell(part)
 	end
 	if d.kind == "Special" then
 		band(0, true)
@@ -424,10 +527,7 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 			local biggest: BasePart? = nil
 			for _, inst in built:GetDescendants() do
 				if inst:IsA("BasePart") then
-					local locked = inst:GetAttribute("LockedColor")
-					if typeof(locked) == "Color3" then
-						inst.Color = locked
-					end
+					lockShell(inst)
 					if biggest == nil or inst.Size.Magnitude > (biggest :: BasePart).Size.Magnitude then
 						biggest = inst
 					end
@@ -467,6 +567,9 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 		Kit.line(d.priceText, ps.price, 1.3, "LuckiestGuy"),
 	}, WHITE, PPS)
 	Kit.decoSign(priceSign)
+	if special then
+		specialSign(c, signCf, pw, ph)
+	end
 	-- Schild im UI-Stil (10.12.2026, Wunsch des Nutzers: simpler, schöner, zum Stil): das Teil selbst unsichtbar,
 	-- die SurfaceGui zeichnet eine abgerundete Tafel wie die HUD-Fenster (Verlauf Urwald-Grün, dunkle Kontur,
 	-- dünne Bernstein-Linie innen). Name klein in Creme, Preis gross in Bernstein.
@@ -488,10 +591,10 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 			corner.Parent = panel
 			local gradient = Instance.new("UIGradient")
 			gradient.Rotation = 90
-			gradient.Color = ColorSequence.new(ps.panelTop, ps.panelBottom)
+			gradient.Color = if special then ColorSequence.new(Color3.fromRGB(62, 29, 96), Color3.fromRGB(31, 14, 52)) else ColorSequence.new(ps.panelTop, ps.panelBottom)
 			gradient.Parent = panel
 			local stroke = Instance.new("UIStroke")
-			stroke.Color = ps.outline
+			stroke.Color = if special then Color3.fromRGB(35, 13, 55) else ps.outline
 			stroke.Thickness = ps.outlineWidth
 			stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 			stroke.Parent = panel
@@ -508,7 +611,7 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 			local rimStroke = Instance.new("UIStroke")
 			rimStroke.Color = ps.rim
 			rimStroke.Thickness = ps.rimWidth
-			rimStroke.Transparency = ps.rimTransparency
+			rimStroke.Transparency = if special then 0.05 else ps.rimTransparency
 			rimStroke.Parent = rim
 			inner.ZIndex = 2
 			inner.Parent = panel
@@ -526,7 +629,7 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 			end
 		end
 	end
-	local priceIcon = uiIcon(if d.currency == "Coins" then "coins" else "currency")
+	local priceIcon = uiIcon(if (d :: any).scales then (if d.currency == "Coins" then "dragonScales" else "dragonCrystals") elseif d.currency == "Coins" then "coins" else "currency")
 	local gui = priceSign:FindFirstChild("SignGui")
 	local holder = gui and gui:FindFirstChild("Holder", true)
 	local priceLabel = holder and holder:FindFirstChild("Line2")
@@ -623,6 +726,12 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 	if eggMesh then
 		local biggest: BasePart? = nil
 		local dimK2 = le.lockedDim
+		-- The imported model includes its pedestal. Group just the same parts
+		-- used in the hatch reveal, so touching materials share one contour.
+		local EggModel = require(ReplicatedStorage.Shared.Modules.EggModel)
+		local body = Instance.new("Model")
+		body.Name = "EggBody"
+		body.Parent = eggMesh
 		for _, inst in eggMesh:GetDescendants() do
 			if inst:IsA("BasePart") then
 				inst.Anchored = true
@@ -630,7 +739,20 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 				inst.CanTouch = false
 				inst.CanQuery = false
 				inst.CastShadow = false
-				lockColor(inst, inst.Color, inst.Color:Lerp(MODEL_LOCKED, dimK2))
+				if EggModel.isDisplayPart(inst.Name) then
+					lockColor(inst, inst.Color, inst.Color:Lerp(MODEL_LOCKED, dimK2))
+					if inst.Name:sub(1, 2) == "Fx" then
+						lockShow(inst, inst.Transparency, 1)
+					end
+				else
+					lockShell(inst)
+					local node = inst.Parent
+					if node and node.Parent == eggMesh and node.Name == inst.Name .. "_Node" then
+						node.Parent = body
+					else
+						inst.Parent = body
+					end
+				end
 				if biggest == nil or inst.Size.Magnitude > (biggest :: BasePart).Size.Magnitude then
 					biggest = inst
 				end
@@ -652,7 +774,10 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 			end
 		end
 		eggModel:Destroy()
+		outlineShell(body)
 		eggMesh.Parent = model
+	else
+		outlineShell(eggModel:FindFirstChild("EggBody") or shell)
 	end
 
 	-- Kollision (10.12.2026, Wunsch des Nutzers: nicht durch Eier laufen): unsichtbarer Zylinder über Scheibe und Ei.
@@ -673,6 +798,54 @@ local function buildOne(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance
 	end
 end
 
+--[[
+	19.12.2026 (Wunsch des Nutzers: "man fällt zwischen die Eier und ist stuck"): Die Taschen zwischen den Eiern und der
+	Stufen-Wand dahinter sind unsichtbar gefüllt ("EggGapFill"), so hoch wie die Ei-Kollision. Wer von der Stufe darüber
+	kommt, läuft oben drüber und springt vorne runter. Vorne vor den Eiern und in den Treppen-Gängen bleibt alles frei.
+	Nur Roblox, nicht im Python-Port (unsichtbar).
+]]
+local function fillGaps(rc: Contracts.RegionCtx, st: Kit.Style, folder: Instance, T: any)
+	local ctx = Blocks.sub(rc.blocks, folder)
+	local cx, cz = T.center.x, T.center.z
+	local widthShare = Look.eggs.colliderWidth
+	local heights: { [string]: number } = {}
+	for _, model in folder:GetChildren() do
+		local collider = model:FindFirstChild("EggCollider", true)
+		if collider and collider:IsA("BasePart") then
+			local tierIndex, slotIndex = model:GetAttribute("FillTier"), model:GetAttribute("FillSlot")
+			if tierIndex and slotIndex then
+				heights[`{tierIndex}_{slotIndex}`] = collider.Size.X
+			end
+		end
+	end
+	for k, row in T.slots do
+		local tier = T.tiers[k]
+		for slot, s in row do
+			local height = heights[`{k}_{slot}`]
+			if height then
+				local a0, a1 = s.span[1], s.span[2]
+				-- äusserste Eier: bis zum Rand der Tribüne
+				if a0 < -T.halfAngle + 0.03 then
+					a0 = -T.halfAngle
+				end
+				if a1 > T.halfAngle - 0.03 then
+					a1 = T.halfAngle
+				end
+				local r0 = s.radius - s.disc * widthShare * 0.25
+				local r1 = tier.back + 0.5
+				local angle, r = (a0 + a1) / 2, (r0 + r1) / 2
+				local cf = CFrame.new(cx + math.sin(angle) * r, tier.top + height / 2, cz - math.cos(angle) * r) * CFrame.Angles(0, math.pi - angle, 0)
+				local length = 2 * r * math.sin((a1 - a0) / 2) + 0.2
+				local fill = Blocks.part(ctx, "EggGapFill", cf, Vector3.new(length, height, r1 - r0), st.col.stone, Kit.solid(st.mat.stone, { shadow = false }))
+				fill.Transparency = 1
+				fill.CanCollide = true
+				fill.CanQuery = false
+				fill.CanTouch = false
+			end
+		end
+	end
+end
+
 --- Alle Eier der Tribüne (Stufe k = Map.ages[k]) in den Ordner "EggDisplays" unter `parent`.
 function EggDisplays.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	local cfg = rc.config
@@ -689,14 +862,36 @@ function EggDisplays.build(rc: Contracts.RegionCtx, st: Kit.Style, parent: Insta
 				local s = row[slot]
 				if s then
 					local d = EggDisplays.data(age.id, slot, st.col.stoneLight, st.col.accent)
+					-- Drachen-Arenen: eigener Name auf Schild und Prompt (Config/DragonEggs), Preis bleibt
+					local eggSet = (rc :: any).eggSet
+					if eggSet then
+						d.name = (require(ConfigFolder:WaitForChild("DragonEggs") :: ModuleScript) :: any).displayName(eggSet, d.id) or d.name
+						-- 20.12.2026: Preis der Drachenwelt, sobald dort Drachen drin sind (Config/Dragons)
+						local Dragons = require(ConfigFolder:WaitForChild("Dragons") :: ModuleScript) :: any
+						;(d :: any).scales = Dragons.live == true -- 21.12.2026: Dragon Scales statt Münze
+						local eggs = eggsConfig()
+						local info = if Dragons.live and eggs then eggs.get(d.id) else nil
+						if info and type(info.price) == "number" then
+							d.priceText = EggDisplays.formatPrice(info.price * Dragons.moneyFactor(info.currency))
+						end
+					end
 					local frame = CFrame.new(s.x, T.tiers[k].top, s.z) * CFrame.Angles(0, math.rad(s.face), 0)
 					local ok, err = pcall(buildOne, rc, st, folder, frame, s, k, d, ground)
 					if not ok then
 						warn(`[Map] {rc.age.id}: Ei {d.id} fehlgeschlagen: {err}`)
 					end
+					local built = folder:FindFirstChild("EggDisplay_" .. d.id)
+					if built then
+						built:SetAttribute("FillTier", k)
+						built:SetAttribute("FillSlot", slot)
+					end
 				end
 			end
 		end
+	end
+	local okFill, errFill = pcall(fillGaps, rc, st, folder, T)
+	if not okFill then
+		warn(`[Map] {rc.age.id}: EggGapFill fehlgeschlagen: {errFill}`)
 	end
 end
 

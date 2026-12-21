@@ -2,17 +2,18 @@
 --[[
 	DrawUIController/Fx.luau – 2D-Effekte für die Zieh-Animationen (Agent 25).
 
-	ViewportFrames zeigen keine Partikel. Darum sind alle Effekte (Strahlen, Blitze, Funken, Rauch,
+	ViewportFrames zeigen keine Partikel. Darum sind alle Effekte (Lichthöfe, Blitze, Funken, Rauch,
 	Sterne, Meteor) GUI-Elemente in Effekt-Ebenen über bzw. unter der Karte.
 
 	Ein einziger RenderStepped-Takt bewegt alle laufenden Effekte (Updater). Fx.timeScale < 1 verlangsamt
-	Partikel und drehende Strahlen (Zeitlupe bei Legendär). Kamerawackeln läuft immer in Echtzeit.
+	Partikel und Lichtakzente (Zeitlupe bei Legendär). Kamerawackeln läuft immer in Echtzeit.
 
 	Alle Funktionen geben die erzeugte Instanz zurück; zerstört man sie (oder ihre Ebene), endet der Effekt.
 ]]
 
 local RunService = game:GetService("RunService")
 
+local Aura = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Aura") :: ModuleScript)
 local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
 
 local Fx = {}
@@ -264,87 +265,43 @@ function Fx.beam(parent: GuiObject, color: Color3, width: number, grow: number, 
 	return beam
 end
 
---- Drehende Strahlen (Sonnenkranz) hinter der Karte. count = Anzahl Balken (je 2 Strahlen).
+--- Seltenheit und Variante steuern Lichtfarbe, Funkenzahl und Pulstempo.
 function Fx.rays(parent: GuiObject, color: Color3, count: number, speed: number, alpha: number?, colorFn: ((index: number, time: number) -> Color3)?): Frame
-	local holder: Frame = Gui.new("Frame", {
-		Name = "Rays",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(2, 2),
-		BackgroundTransparency = 1,
-		Parent = parent,
+	-- Die Vollbild-Ebene hat eigene Partikel. Kleine Glanzpunkte bleiben am Fund.
+	local fullScreen = parent.Name == "FxBack"
+	local holder, update = Aura.build(parent, {
+		color = color,
+		strength = (alpha or 0.5) * (if fullScreen then 0.54 else 0.86),
+		stars = if fullScreen then 0 else math.clamp(math.round(count / 3), 2, 4),
+		tintAt = colorFn,
 	})
+	holder.Size = UDim2.fromScale(2, 2)
 	Gui.new("UIAspectRatioConstraint", { AspectRatio = 1, DominantAxis = Enum.DominantAxis.Height, Parent = holder })
-	local bars: { Frame } = {}
-	local transparency = 1 - (alpha or 0.5)
-	for index = 1, count do
-		local bar: Frame = Gui.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromScale(0.07, 1),
-			BackgroundColor3 = color,
-			BackgroundTransparency = transparency,
-			BorderSizePixel = 0,
-			Rotation = (index - 1) * 180 / count,
-			Parent = holder,
-		})
-		Gui.gradient(bar, nil, 90, NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.3, 0.3),
-			NumberSequenceKeypoint.new(0.5, 1),
-			NumberSequenceKeypoint.new(0.7, 0.3),
-			NumberSequenceKeypoint.new(1, 1),
-		}))
-		bars[index] = bar
-	end
-	local angle = 0
-	local time = 0
+
+	-- Farbwechsel der Varianten behalten ihren eigenen Rhythmus und die Zeitlupe.
+	local rate = if colorFn then 1 else math.clamp(speed / 30, 0.65, 1.15)
+	local elapsed = 0
 	Fx.addUpdater(function(_dt: number, sdt: number): boolean
 		if holder.Parent == nil then
 			return false
 		end
-		angle += speed * sdt
-		time += sdt
-		for index, bar in bars do
-			bar.Rotation = angle + (index - 1) * 180 / count
-			if colorFn then
-				bar.BackgroundColor3 = colorFn(index, time)
-			end
-		end
+		elapsed += sdt * rate
+		update(elapsed)
 		return true
 	end)
 	return holder
 end
 
---- Weich pulsierendes Leuchten hinter einem Element (mehrere runde Schichten).
+--- Ein sanfter Lichtverlauf, der mit dem Fund zusammen skaliert.
 function Fx.glow(parent: GuiObject, color: Color3, scale: number, pulse: number?): Frame
-	local holder: Frame = Gui.new("Frame", {
-		Name = "Glow",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(scale, scale),
-		BackgroundTransparency = 1,
-		Parent = parent,
-	})
-	for layer = 1, 4 do
-		local f = 1 - (layer - 1) * 0.17
-		local frame: Frame = Gui.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromScale(f, f),
-			BackgroundColor3 = color,
-			BackgroundTransparency = 0.88 - layer * 0.04,
-			BorderSizePixel = 0,
-			Parent = holder,
-		})
-		Gui.corner(frame, 40)
-	end
-	local uiScale: UIScale = Gui.new("UIScale", { Parent = holder })
+	local holder = Aura.glow(parent, color, 0.36, 1)
+	holder.Size = UDim2.fromScale(scale, scale)
 	if pulse and pulse > 0 then
+		local uiScale: UIScale = Gui.new("UIScale", { Parent = holder })
 		local tween = game:GetService("TweenService"):Create(
 			uiScale,
 			TweenInfo.new(pulse, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-			{ Scale = 1.12 }
+			{ Scale = 1.06 }
 		)
 		tween:Play()
 	end

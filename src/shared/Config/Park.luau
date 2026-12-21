@@ -45,7 +45,9 @@ Park.world = {
 	--- Höchstens so viele Spieler haben gleichzeitig einen Park (>= Spieler pro Server).
 	maxPlots = 40,
 	--- Abstand der Parzellen-Mitten (X, Z): Gehege + Vorplatz + Waldstreifen dazwischen.
-	pitch = Vector2.new(460, 460),
+	--- 20.12.2026 (Wunsch des Nutzers: ruhiger Hintergrund mit Bergen statt Wiese): 1500 statt 460, jeder Park liegt
+	--- in seinem eigenen Tal (Hügel: ParkService/Tycoon, Bergkette und Wald: ParkController/Kulisse).
+	pitch = Vector2.new(1500, 1500),
 	--- Ordner im Workspace, in dem der Server die Parzellen anlegt.
 	folderName = "Parks",
 }
@@ -58,7 +60,8 @@ Park.plotDepth = Park.size
 
 --- Wie viele Dinos ein Spieler ausstellen kann (Plätze "p1" .. "p<slotCount>", Wunsch des Nutzers 13.12.2026: 10).
 --- Muss <= Data.Config.MaxParkPlacements (60) sein.
-Park.slotCount = 10
+--- 20.12.2026 (Wunsch des Nutzers): 25 im fertigen Park + gekaufte Plätze (je 5, bis 60), siehe ParkTycoon.capacity.
+Park.slotCount = 60
 
 ---------------------------------------------------------------------------
 -- Gehege (Elektrozaun und Tor)
@@ -92,11 +95,11 @@ Park.front = {
 	spawnDistance = 34,
 	spawnRadius = 7,
 	--- Terminal (links vom Weg) und Rückkehr-Portal (rechts); beide schauen zu `faceTarget` (vor dem Tor).
-	terminal = Vector3.new(-22, 0, 26),
+	terminal = Vector3.new(-28, 0, 42), -- 21.12.2026: weiter weg von den Kauf-Pads (vorher -22, 26)
 	returnPortal = Vector3.new(24, 0, 36),
 	faceTarget = Vector3.new(0, 0, 30),
 	--- Gepflasterter Platz vor dem Tor (halbe Breite, Tiefe ab dem Zaun).
-	plazaHalfWidth = 44,
+	plazaHalfWidth = 64, -- 20.12.2026: fünf Kauf-Felder (vorher 44)
 	plazaDepth = 56,
 }
 
@@ -115,10 +118,22 @@ Park.display = {
 
 Park.wander = {
 	--- Laufgeschwindigkeit in Studs/s: base + Länge × perLength, begrenzt auf [min, max].
-	speedBase = 5,
-	speedPerLength = 0.12,
-	speedMin = 5,
-	speedMax = 13,
+	-- 15.12.2026 (Wunsch des Nutzers: Laufen sichtbar schneller): vorher 5 / 0.12 / 5 / 13
+	speedBase = 6,
+	speedPerLength = 0.14,
+	speedMin = 6,
+	speedMax = 15,
+	--- Schritt-Takt im Park: Animations-Tempo = Laufgeschwindigkeit × cadence (15.12.2026). Das Profil rechnet mit
+	--- Renn-Schritten (strideK 4 × Hüfthöhe), dadurch liefen die Park-Dinos mit nur ~0.3 Schritten/s und rutschten.
+	--- 2.2 = Schrittlänge ~1.8 × Hüfthöhe (Gehen), Füsse passen zum Boden.
+	cadence = 2.2,
+	--- Wasser-Dinos (Tags "Wasser" ohne "Land") schwimmen im grossen Dino-See (ParkTycoon.bigLake), 15.12.2026.
+	swimSpeedFactor = 0.8, -- × Laufgeschwindigkeit
+	swimCadence = 1.6, -- Takt der Schwimm-Animation (wie cadence)
+	swimShoreMargin = 3, -- Mindestabstand zum Ufer + 0.4 × Körperlänge
+	swimDockChance = 0.3, -- so oft ist das nächste Ziel der Steg
+	swimSink = 0.45, -- so viel der Körperhöhe liegt unter Wasser
+	swimBob = 0.25, -- Wippen auf und ab (Studs)
 	--- Pause zwischen zwei Wegen (Sekunden, zufällig dazwischen).
 	idleMin = 2,
 	idleMax = 7,
@@ -169,16 +184,17 @@ Park.render = {
 	mobile = {
 		sceneryDistance = 300,
 		maxSceneries = 1,
-		density = 0.6,
-		sceneryBudget = 0.004,
+		-- 19.12.2026 (Wunsch des Nutzers: Park baut auf dem Handy zu langsam): weniger Pflanzen, dafür mehr Bauzeit je Frame
+		density = 0.4,
+		sceneryBudget = 0.01,
 		maxDinos = 12,
-		dinoDistance = 220,
+		dinoDistance = 160,
 		signDistance = 60,
 		promptDistance = 12,
-		tickInterval = 0.4,
-		buildInterval = 0.05,
+		tickInterval = 0.25,
+		buildInterval = 0,
 		buildsPerStep = 1,
-		buildBudget = 0.003,
+		buildBudget = 0.006,
 		castShadow = false,
 		sparks = false,
 	},
@@ -276,15 +292,15 @@ Park.terminalAutoOpen = { enter = 6, leave = 11 }
 
 Park.text = {
 	--- %s = Anzeigename des Besitzers.
-	signTitle = "Dino-Park von %s",
-	gateTitle = "DINO-PARK",
+	signTitle = "Dino Park of %s",
+	gateTitle = "DINO PARK",
 	warning = "HOCHSPANNUNG",
-	warningSub = "Nicht berühren!",
+	warningSub = "Do not touch!",
 	terminalTitle = "PARK-TERMINAL",
-	terminalAction = "Dinos ausstellen",
+	terminalAction = "Display dinos",
 	terminalObject = "Park-Terminal",
-	terminalVisitor = "Nur der Besitzer kann hier Dinos ausstellen.",
-	returnAction = "Zurück zur Lobby",
+	terminalVisitor = "Only the owner can display dinos here.",
+	returnAction = "Back to lobby",
 	returnObject = "Portal",
 }
 
@@ -579,7 +595,7 @@ function Park.getLandscape(): Landscape
 
 	-- Waldstreifen ausserhalb des Zauns (Seiten und hinten, vorn nur neben dem Vorplatz)
 	local outerTrees: { Plant } = {}
-	local outer = Park.world.pitch.X / 2
+	local outer = math.min(Park.world.pitch.X / 2, 230) -- 20.12.2026: Streifen wie bei Abstand 460
 	local tries = 0
 	while #outerTrees < spec.outerTreeCount and tries < spec.outerTreeCount * 20 do
 		tries += 1

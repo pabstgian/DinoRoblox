@@ -48,6 +48,22 @@ local function mapSpawn(player: Player?): BasePart?
 	return nil
 end
 
+--- 15.12.2026 (Wunsch des Nutzers): Vor dem Rückweg aus dem Park das Zeitalter auf das höchste offene setzen,
+--- damit der Spieler dort ankommt (AgeService.moveToHighest). Geschützt, AgeService darf fehlen.
+function Teleport.prepareReturn(player: Player)
+	pcall(function()
+		local services = script.Parent and script.Parent.Parent
+		local module = if services then services:FindFirstChild("AgeService") else nil
+		if module == nil or not module:IsA("ModuleScript") then
+			return
+		end
+		local AgeService = (require :: any)(module)
+		if type(AgeService) == "table" and type(AgeService.moveToHighest) == "function" then
+			AgeService.moveToHighest(player, false)
+		end
+	end)
+end
+
 --- Ziel für den Rückweg in die Lobby.
 --- `saved` = Position des Spielers vor dem Besuch (oder nil).
 --- Eier statt Packs 09.12.2026: `player` (optional) = zuerst der Spawn seines Zeitalters (MapService), danach wie

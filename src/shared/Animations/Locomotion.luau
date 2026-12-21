@@ -185,7 +185,7 @@ function Locomotion.idle(s: State, _track: any, _t: number, w: number)
 	-- Flügel: nur Flieger mit ausgebreiteten Flügeln schlagen im Stand (Schweben).
 	-- Gefaltete Flügel (Hände am Boden, z.B. Quetzalcoatlus) bleiben ruhig.
 	if s.hasWings and gait ~= "wingWalk" then
-		if gait == "fly" and not s.wingsDown and P.wingFlapIdle > 0 then
+		if (gait == "fly" or P.groundWingBeat) and not s.wingsDown and P.wingFlapIdle > 0 then
 			flap(s, w, s.flapPhase, P.wingFlapIdle)
 		elseif s.wingsDown and P.wingFlapIdle > 0 then
 			-- gefaltete Vogelflügel: kurz lüften
@@ -409,6 +409,120 @@ end
 function Locomotion.walk(s: State, _track: any, _t: number, w: number)
 	local fn = WALKS[s.gait] or WALKS.biped
 	fn(s, w)
+	-- 21.12.2026: Boden-Drachen schlagen auch beim Laufen ruhig mit den Flügeln (Profil-Feld wingBeatWalk)
+	local beat = s.P.wingBeatWalk
+	if beat and s.gait ~= "fly" and not s.wingsDown then
+		flap(s, w, s.flapPhase, beat)
+	end
+end
+
+--[[
+	Zusatzgelenke (21.12.2026, Drachen): Profil-Feld extras = { { Gelenk, Art, Ausschlag, Hz, Phase }, … }.
+	Art "x"/"y"/"z" schwingt um die Achse, "f" schlägt im Takt der Flügel, "ty" schwebt auf und ab,
+	"sx"/"sy" dreht sich dauernd (Hz = Umdrehungen pro Sekunde). w = Anteil der Grund-Animation (K.O. = 0).
+]]
+function Locomotion.extras(s: State, dt: number, w: number)
+	local P = s.P
+	local spin = (s.spinTime or 0) + dt * w
+	s.spinTime = spin
+	local tt = s.time * TWO_PI
+	for _, e in P.extras do
+		local name, kind, amp, hz, phase = e[1], e[2], e[3], e[4], e[5]
+		if kind == "sx" then
+			rot(s, name, 1, (spin * hz * TWO_PI) % TWO_PI, 0, 0)
+		elseif kind == "sy" then
+			rot(s, name, 1, 0, (spin * hz * TWO_PI) % TWO_PI, 0)
+		elseif kind == "f" then
+			-- im Flug so viel stärker wie die Hauptflügel
+			local f = if s.gait == "fly" and P.wingFlapIdle > 0 then 1 + (P.wingFlapWalk / P.wingFlapIdle - 1) * s.walkW else 1
+			rot(s, name, w, 0, 0, amp * f * sin(s.flapPhase + phase))
+		else
+			local v = amp * sin(tt * hz + phase)
+			if kind == "x" then
+				rot(s, name, w, v, 0, 0)
+			elseif kind == "y" then
+				rot(s, name, w, 0, v, 0)
+			elseif kind == "z" then
+				rot(s, name, w, 0, 0, v)
+			elseif kind == "ty" then
+				move(s, name, w, 0, v, 0)
+			end
+		end
+	end
+end
+
+-------------------------------------------------------------------------------- Fressen (21.12.2026)
+--[[
+	Fress-Haltung: nur Hals und Kopf senken sich, der Körper bleibt stehen. Gerechnet wird die Kette Hals -> Kopf ->
+	Maul in der Seitenansicht: so weit senken, bis das Maul `height` Studs über dem Boden ist (oder so tief es geht).
+	reach = Abstand Maul zur Körpermitte in Studs (nach vorn), tip = erreichte Maul-Höhe in Studs.
+]]
+function Locomotion.eatPose(s: State, height: number): { height: number, neck: number, head: number, reach: number, tip: number }
+	local cached = s.eat
+	if cached and cached.height == height then
+		return cached
+	end
+	local pos = s.pos
+	local points: { Vector3 } = {}
+	for _, name in s.neck do
+		if pos[name] then
+			table.insert(points, pos[name])
+		end
+	end
+	local headAt = pos.Head or points[#points] or Vector3.new(0, s.height * 0.7, -s.length * 0.35)
+	local jawY = if pos.Jaw then pos.Jaw.Y else headAt.Y
+	local mouth = Vector3.new(0, math.min(jawY, headAt.Y), math.min(headAt.Z - 0.3, -s.length * 0.47))
+	local n = #points
+	local neckMax = if n == 0 then 0 else math.min(1.9, 0.45 + 0.4 * n)
+	if n > 0 and (headAt - points[1]).Magnitude > 0.28 * s.height then
+		neckMax = 1.9 -- lange, steile Hälse (Brachiosaurus) dürfen weiter hinunter
+	end
+	local sc = s.scale
+	local best = nil
+	local want = height + 0.07 * s.height * sc -- offenes Maul ist tiefer als das Kiefergelenk, sonst steckt es im Boden
+	for step = 0, 24 do
+		local t = step / 24
+		local neckTotal = -neckMax * t
+		local head = math.clamp(-1 * t - neckTotal, if n == 0 then -0.9 else -0.6, 0.7)
+		local angle = 0
+		local y, z = headAt.Y, headAt.Z
+		if n > 0 then
+			y, z = points[1].Y, points[1].Z
+			for i = 1, n do
+				angle += neckTotal / n
+				local d = (points[i + 1] or headAt) - points[i]
+				y += d.Y * math.cos(angle) - d.Z * math.sin(angle)
+				z += d.Y * math.sin(angle) + d.Z * math.cos(angle)
+			end
+		end
+		angle += head
+		local d = mouth - headAt
+		y += d.Y * math.cos(angle) - d.Z * math.sin(angle)
+		z += d.Y * math.sin(angle) + d.Z * math.cos(angle)
+		local tip = y * sc
+		if best == nil or tip < best.tip - 0.01 then
+			best = { height = height, neck = neckTotal, head = head, reach = -z * sc, tip = tip }
+		end
+		if tip <= want then
+			break
+		end
+	end
+	s.eat = best
+	return best :: any
+end
+
+--- Fressen: ruhig stehen, Kopf unten, kleine Kau-Bewegungen mit dem Kiefer (opts.foodHeight = Höhe des Futters).
+function Locomotion.eat(s: State, track: any, t: number, w: number)
+	Locomotion.idle(s, track, t, w * 0.35)
+	local pose = Locomotion.eatPose(s, track.opts.foodHeight or 1.2)
+	local tt = s.time * s.tempo
+	-- zwei bis drei Bisse, dann kurz Pause
+	local busy = math.clamp(0.5 + 1.6 * math.sin(tt * 1.3 + s.seed), 0, 1)
+	local bite = math.max(0, math.sin(tt * 6.5)) * busy
+	chain(s, s.neck, w, pose.neck + 0.03 * bite, 0, 0)
+	rot(s, "Head", w, pose.head - 0.04 * bite, 0.03 * math.sin(tt * 1.1 + s.seed) * busy, 0)
+	-- Maul fast zu, nur ganz leicht kauen (21.12.2026)
+	rot(s, "Jaw", w, s.P.jawClose * 1.6 - 0.15 * bite, 0, 0)
 end
 
 return Locomotion

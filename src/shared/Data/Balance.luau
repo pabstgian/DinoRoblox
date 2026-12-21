@@ -109,7 +109,30 @@ end
 -- Galaxy ×74 statt ×125, Gold ×2,7 statt ×3,4).
 -- 13.12.2026 (später, "nochmal 20 % schwächer"): jeder Bonus nochmals × 0,8. Werte-Faktor jetzt Gold ×1,32,
 -- Shiny ×1,64, Rainbow ×1,96, Shadow ×2,28, Neon ×2,92, Galaxy ×3,56 (Kampfwert: Galaxy ×45, Gold ×2,3).
-Balance.VariantStatBonus = { None = 0, Gold = 0.32, Diamond = 0.64, Rainbow = 0.96, Shadow = 1.28, Neon = 1.92, Galaxy = 2.56 } :: { [string]: number }
+--- 15.12.2026 (Wunsch des Nutzers: Glück-Varianten zu stark, Lucky-Team skippt Trainer): jeder Bonus × 0,75 (ein Viertel schwächer, Wunsch des Nutzers).
+Balance.VariantStatBonus = { None = 0, Gold = 0.24, Diamond = 0.48, Rainbow = 0.72, Shadow = 0.96, Neon = 1.44, Galaxy = 1.92 } :: { [string]: number }
+
+--- 19.12.2026 (Wunsch des Nutzers: "ein Common Neon soll im Team mithalten können"): Shadow, Neon und Galaxy verstärken
+--- niedrige Seltenheiten mehr. Faktor auf den Varianten-Bonus oben, je Seltenheit; ohne Eintrag (ab Legendär) ×1.
+--- Gold, Shiny und Rainbow bleiben für alle gleich. Die Reihenfolge bei gleicher Variante bleibt erhalten
+--- (Gewöhnlich < Selten < Episch < Legendär < Mythisch).
+Balance.VariantRarityBoost = {
+	Common = 2,
+	Uncommon = 1.8,
+	Rare = 1.6,
+	Epic = 1.25,
+} :: { [string]: number }
+Balance.VariantRarityBoosted = { Shadow = true, Neon = true, Galaxy = true } :: { [string]: boolean }
+
+--- Faktor einer Variante auf HP, Angriff und Verteidigung. rarity = Seltenheit der Art (nil = ohne Staffelung).
+function Balance.variantFactor(variant: string?, rarity: string?): number
+	local id = variant or "None"
+	local bonus = Balance.VariantStatBonus[id] or 0
+	if rarity ~= nil and Balance.VariantRarityBoosted[id] then
+		bonus *= Balance.VariantRarityBoost[rarity] or 1
+	end
+	return 1 + bonus
+end
 
 -- Hybrid-Faktor im Stärkewert, nur noch ERSATZ: Seit 07.12.2026 bekommt jeder Hybrid seinen eigenen Faktor aus dem
 -- Kampfwert (Balance.hybridStrengthFactor, ×1,17–1,23). 1.2 = Median dieser Faktoren (vorher fest 1.04, als
@@ -118,7 +141,7 @@ Balance.HybridStrengthFactor = 1.2
 
 -- Stärke-Gleichwert je Seltenheit (aus dem Kampfmodell berechnet): ein Dino dieser Seltenheit auf Level 1 ist
 -- im Duell so stark wie ein Gewöhnlich-Dino mit diesem Level-Faktor (Legendär 1.68 ≈ Gewöhnlich Level 137 bei perLevel 0.005).
-Balance.RarityStrength = { Common = 1, Uncommon = 1.151, Rare = 1.322, Epic = 1.474, Legendary = 1.683, Mythic = 1.943, Secret = 2.184 } :: { [string]: number }
+Balance.RarityStrength = { Common = 1, Uncommon = 1.151, Rare = 1.322, Epic = 1.474, Legendary = 1.683, Mythic = 1.943, Secret = 2.184, Godly = 4.5 } :: { [string]: number }
 
 --[[
 	KAMPFWERT (gemeinsam für Server, Client und tools/sim/audit.py; alle drei liefern dieselbe Zahl)
@@ -227,7 +250,7 @@ function Balance.getCombatRating(id: string, level: number?, variant: string?, f
 	end
 
 	local levelFactor = Balance.levelMultiplier(if finiteNumber(level) then (level :: number) else 1)
-	local variantFactor = 1 + (Balance.VariantStatBonus[if type(variant) == "string" then variant else "None"] or 0)
+	local variantFactor = Balance.variantFactor(if type(variant) == "string" then variant else "None", entry.rarity)
 	local fossilFactor = 1
 	local speedFactor = 1
 	if fossilized == true then
@@ -258,7 +281,7 @@ local function medianDinoRating(rarity: string): number?
 	end
 	local values: { number } = {}
 	for dinoId, entry in DinoStats do
-		if entry.rarity == rarity then
+		if entry.rarity == rarity and (entry :: any).limited ~= true then -- 18.12.2026: Limited-Dinos (Shop) zählen nicht
 			local value = Balance.getCombatRating(dinoId)
 			if value ~= nil then
 				table.insert(values, value)
@@ -307,14 +330,14 @@ end
 -- fehlt er, gilt bei Hybriden der Ersatz Balance.HybridStrengthFactor.
 function Balance.strengthValue(rarity: string, level: number, isHybrid: boolean, variant: string?, hybridFactor: number?): number
 	local r = Balance.RarityStrength[rarity] or 1
-	local v = Balance.VariantStatBonus[variant or "None"] or 0
+	local v = Balance.variantFactor(variant, rarity) -- 19.12.2026: je Seltenheit gestaffelt
 	local h = 1
 	if isHybrid then
 		h = if hybridFactor ~= nil and finiteNumber(hybridFactor) and hybridFactor > 0
 			then hybridFactor
 			else Balance.HybridStrengthFactor
 	end
-	return 100 * r * Balance.levelMultiplier(level) * (1 + v) * h
+	return 100 * r * Balance.levelMultiplier(level) * v * h
 end
 
 return Balance

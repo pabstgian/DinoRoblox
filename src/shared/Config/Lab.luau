@@ -40,7 +40,7 @@ Lab.result = {
 ---------------------------------------------------------------------------
 
 --- Faktor auf die Fusionskosten (Haken für spätere Events, z. B. 0.5 = halber Preis).
-Lab.costMultiplier = 1
+Lab.costMultiplier = 0.7 -- 14.12.2026 (Wunsch des Nutzers): Fusion 30 % billiger (vorher 1)
 
 --- Fusionskosten in Zweitwährung (ganze Zahl >= 0) für zwei Eltern-Seltenheiten.
 --- fast-paced 07.12.2026: Preis nach der Seltenheit des SELTENEREN Elternteils (Economy.fusionCostByRarity),
@@ -69,9 +69,11 @@ end
 --- true = Dino kann nicht fusioniert werden, solange er im Kampf-Team / als Begleiter / im Park steht.
 --- (Der Daten-Dienst würde ihn bei einer Fusion still aus Team, Begleitern und Park entfernen.
 --- Standard: blockieren mit Text, damit nichts unbemerkt aus dem Team verschwindet.)
-Lab.blockIfInTeam = true
-Lab.blockIfCompanion = true
-Lab.blockIfInPark = true
+--- 19.12.2026 (Wunsch des Nutzers): nicht mehr gesperrt (vorher alle true). Der Dino wird bei der Fusion einfach aus
+--- Team, Pets und Park genommen; die Bestätigung sagt es vorher (texts.leavesPlaces).
+Lab.blockIfInTeam = false
+Lab.blockIfCompanion = false
+Lab.blockIfInPark = false
 
 --- Vom Spieler geschützte Dinos (Favorit, `locked`) sind immer gesperrt. Dinos im Handel auch.
 
@@ -110,55 +112,62 @@ Lab.saveAfterFusion = true
 
 Lab.texts = {
 	-- Fehler in der Anfrage
-	invalidArgument = "Ungültige Auswahl.",
-	sameDino = "Bitte wähle zwei verschiedene Dinos.",
-	notOwned = "Einer dieser Dinos gehört dir nicht (mehr).",
-	notLoaded = "Dein Spielstand ist noch nicht geladen.",
-	rateLimited = "Nicht so schnell! Bitte warte einen Moment.",
-	busy = "Die Fusion läuft schon.",
-	previewRequired = "Bitte prüfe die Fusion zuerst in der Vorschau.",
-	previewStale = "Die Vorschau ist veraltet. Bitte prüfe die Fusion erneut.",
-	unknownError = "Die Fusion hat nicht geklappt. Bitte versuche es erneut.",
+	invalidArgument = "Invalid selection.",
+	sameDino = "Please choose two different dinos.",
+	notOwned = "One of these dinos doesn't belong to you (anymore).",
+	notLoaded = "Your save is not loaded yet.",
+	rateLimited = "Not so fast! Please wait a moment.",
+	busy = "The fusion is already running.",
+	previewRequired = "Please check the fusion in the preview first.",
+	previewStale = "The preview is out of date. Please check the fusion again.",
+	unknownError = "The fusion didn't work. Please try again.",
 
 	-- Kein Hybrid
-	noHybrid = "Diese Kombination ergibt keinen Hybriden.",
-	noHybridSameSpecies = "Zwei Dinos derselben Art ergeben keinen Hybriden.",
-	noHybridParentIsHybrid = "Hybride können nicht noch einmal fusioniert werden.",
-	hybridUnavailable = "Dieser Hybrid ist noch nicht verfügbar.",
+	noHybrid = "This combination doesn't make a hybrid.",
+	noHybridSameSpecies = "Two dinos of the same species don't make a hybrid.",
+	noHybridParentIsHybrid = "Hybrids can't be fused again.",
+	hybridUnavailable = "This hybrid is not available yet.",
 
 	-- Sperren (Blocker)
-	inBattle = "Im Kampf kannst du nicht fusionieren.",
-	tradeBusy = "Während eines Handels kannst du nicht fusionieren.",
-	inTrade = "{name} steckt gerade in einem Handel.",
-	locked = "{name} ist geschützt (Favorit). Hebe den Schutz zuerst auf.",
-	inTeam = "{name} steht in deinem Kampf-Team. Nimm ihn zuerst aus dem Team.",
-	isCompanion = "{name} ist eines deiner Pets. Nimm ihn zuerst aus den Pets.",
-	inPark = "{name} steht in deinem Dino-Park. Nimm ihn zuerst aus dem Park.",
-	insufficientFunds = "Dir fehlen {missing} {currency}. Die Fusion kostet {cost} {currency}.",
+	inBattle = "You can't fuse during a battle.",
+	tradeBusy = "You can't fuse during a trade.",
+	inTrade = "{name} is in a trade right now.",
+		vaultLocked = "{name} is in the vault.",
+	locked = "{name} is protected (favorite). Remove the protection first.",
+	inTeam = "{name} is in your battle team. Remove it from the team first.",
+	isCompanion = "{name} is one of your pets. Remove it from your pets first.",
+	inPark = "{name} is in your dino park. Remove it from the park first.",
+	insufficientFunds = "You need {missing} more {currency}. The fusion costs {cost} {currency}.",
 
 	-- Stärke-Vergleich (fast-paced 07.12.2026): Kampfwert der Eltern (so wie sie jetzt sind) gegen den neuen
 	-- Hybriden (Level {resultLevel}). {factor} = Hybrid geteilt durch den stärkeren Elternteil.
-	strengthStronger = "Der Hybrid ist ×{factor} so stark wie {name}.",
-	strengthWeaker = "Achtung: {name} ist mit Level {level} jetzt stärker (Hybrid ×{factor}). Der Hybrid holt ihn mit Leveln ein.",
-	strengthSameLevel = "Auf gleichem Level ist der Hybrid ×{factor} so stark wie {name}.",
+	strengthStronger = "The hybrid is ×{factor} as strong as {name}.",
+	strengthWeaker = "Careful: at level {level}, {name} is stronger right now (hybrid ×{factor}). The hybrid catches up with levels.",
+	strengthSameLevel = "At the same level the hybrid is ×{factor} as strong as {name}.",
 
 	-- Warnungen
-	variantLost = "{name} hat die Variante {variant}. Sie geht verloren, der Hybrid hat keine Variante.",
-	levelLost = "{name} ist Level {level}. Der Hybrid startet auf Level {resultLevel}.",
-	fossilized = "{name} ist fossilisiert. Seine Fossil-Trophäe bleibt, der Dino selbst ist danach weg.",
-	rareParent = "{name} ({rarity}) wird verbraucht und ist danach weg.",
+	-- 15.12.2026: Variante wird vererbt (Evaluate.variantChances)
+	variantChance = "Variant of the hybrid: {chances}",
+	variantLost = "{name} has the {variant} variant. It will be lost, the hybrid has no variant.",
+	levelLost = "{name} is level {level}. The hybrid starts at level {resultLevel}.",
+	leavesPlaces = "{name} will be removed from {places}.",
+	placeTeam = "your team",
+	placePark = "your dino park",
+	fossilized = "{name} is fossilized. Its fossil trophy stays, the dino itself will be gone.",
+	rareParent = "{name} ({rarity}) will be used up and gone afterwards.",
 
 	-- Zusammenfassung
-	consumes = "Verbraucht werden {a} und {b} sowie {cost} {currency}.",
+	consumes = "This uses up {a} and {b} plus {cost} {currency}.",
 }
 
 --- Texte für Fehlercodes des Daten-Dienstes (Data.exchange), falls sie trotz Vorprüfung auftreten.
 Lab.errorTexts = {
 	notOwned = Lab.texts.notOwned,
-	inTrade = "Einer der Dinos steckt gerade in einem Handel.",
-	locked = "Einer der Dinos ist geschützt (Favorit).",
-	insufficientFunds = "Du hast nicht genug Zweitwährung.",
-	inventoryFull = "Dein Inventar ist voll.",
+	inTrade = "One of the dinos is in a trade right now.",
+		vaultLocked = "One of the dinos is in the vault.",
+	locked = "One of the dinos is protected (favorite).",
+	insufficientFunds = "You don't have enough fossils.",
+	inventoryFull = "Your inventory is full.",
 	notLoaded = Lab.texts.notLoaded,
 } :: { [string]: string }
 

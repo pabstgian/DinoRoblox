@@ -120,7 +120,7 @@ local function lookupRarity(dinoId: string): (string?, string, number)
 		end
 	end
 	if rarityId == nil then
-		return nil, "Unbekannt", 0
+		return nil, "Unknown", 0
 	end
 	local def = tableField(Config, "Rarities", "byId", rarityId)
 	if type(def) == "table" then

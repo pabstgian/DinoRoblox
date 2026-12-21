@@ -19,7 +19,7 @@
 
 	Kampfwerte: Leveling.computeStats(baseStats, level, fossilized, variant, stageFactor?)
 	  Wert = Basiswert × Level-Faktor (Balance.levelMultiplier, +0,5 % pro Level, Balance.Level.perLevel)
-	                   × Varianten-Faktor (Balance.VariantStatBonus)
+	                   × Varianten-Faktor (Balance.variantFactor, Shadow/Neon/Galaxy je Seltenheit)
 	                   × Fossil-Faktor (fossilize.statMultiplier)
 	                   × Etappen-Faktor (mega fast-paced 08.12.2026, Data.getStageStatFactor: Bonus^(1/3) der
 	                     Heim-Etappe der Art, Config/Worlds.luau stageBonus; Leveling.getStats rechnet ihn ein)
@@ -62,7 +62,12 @@ Leveling.maxXpPerCall = 5000
 
 --- 12.12.2026: Allgemeiner XP-Faktor für Dinos (×1,5 = +50 %, stärkeres Leveling). Wirkt auf die Dino-XP jedes
 --- Kampfs (BattleService, multiplikativ mit Event, Gamepass und Rebirth-Trait), nicht auf Season-Pass-XP. 1.0 = aus.
-Leveling.xpMultiplier = 1.5
+--- 15.12.2026 (Wunsch des Nutzers): allgemeines Leveln +30 % (1.5 -> 1.95).
+Leveling.xpMultiplier = 1.95
+
+--- 15.12.2026: zusätzlicher XP-Faktor je Arena/Zeitalter (Gesamtwert, nicht aufaddiert): Jura +20 %,
+--- Kreide +30 %, Eiszeit +50 %. Trainer-Kämpfe: Zeitalter des Trainers, sonst das aktuelle des Spielers.
+Leveling.arenaXpBonus = { Trias = 1, Jura = 1.2, Kreide = 1.3, Eiszeit = 1.5 } :: { [string]: number }
 
 --- XP-Kurve (OFFEN, Standardwerte).
 --- fast-paced 07.12.2026 (docs/balancing.md 15): base 25 -> 10, growth 0.15 -> 0.12, exponent 1.3 -> 1.34.
@@ -152,6 +157,7 @@ Leveling.feed = {
 		Legendary = 1500,
 		Mythic = 6000,
 		Secret = 30000,
+		Godly = 75000,
 	} :: { [string]: number },
 	variantMultiplier = {
 		None = 1,
@@ -259,11 +265,12 @@ function Leveling.computeStats(
 	level: number,
 	fossilized: boolean?,
 	variant: string?,
-	stageFactor: number?
+	stageFactor: number?,
+	rarity: string? -- 19.12.2026: Seltenheit der Art, für den gestaffelten Varianten-Bonus (Balance.variantFactor)
 ): Stats
 	local balance = getBalance()
 	local levelFactor: number = balance.levelMultiplier(sanitizeLevel(level))
-	local variantFactor: number = 1 + (balance.VariantStatBonus[variant or "None"] or 0)
+	local variantFactor: number = balance.variantFactor(variant, rarity)
 	local fossilFactor = if fossilized == true then Leveling.fossilize.statMultiplier else 1
 	-- mega fast-paced 08.12.2026: Etappen-Faktor (1, wenn nicht angegeben); seit 09.12.2026 der Ei-Faktor (Eggs.statBonusOf)
 	local stage = if type(stageFactor) == "number" and stageFactor == stageFactor and stageFactor > 0
@@ -293,7 +300,11 @@ function Leveling.getStats(dino: DinoLike): Stats?
 		then data.getDinoStatFactor(dino.dinoId, dino.egg)
 		elseif type(data.getStageStatFactor) == "function" then data.getStageStatFactor(dino.dinoId)
 		else 1
-	return Leveling.computeStats(base, dino.level, dino.fossilized, dino.variant, stageFactor)
+	-- 15.12.2026: Spieler-Dinos aus Jura/Kreide/Eiszeit +5 % (nur wenn der Aufrufer playerOwned setzt)
+	if (dino :: any).playerOwned == true and type(data.getPlayerBoost) == "function" then
+		stageFactor *= data.getPlayerBoost(dino.dinoId)
+	end
+	return Leveling.computeStats(base, dino.level, dino.fossilized, dino.variant, stageFactor, data.getRarity(dino.dinoId))
 end
 
 ---------------------------------------------------------------------------

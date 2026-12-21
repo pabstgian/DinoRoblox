@@ -50,10 +50,12 @@ local MEDALS = { Color3.fromHex("FFCE38"), Color3.fromHex("B4D3F4"), Color3.from
 local ICONS = {
 	Wins = "trophy", RarestDino = "diamond", Coins = "coins", WinRate = "perfect",
 	Battles = "battle", Packs = "pack", Collection = "lexicon", Level = "star", Rebirths = "rebirth",
+	Rank1v1 = "battle", -- 20.12.2026 ersetzt "Bester Park"
 }
 local SHORT = {
-	Wins = "Siege", RarestDino = "Seltenheit", Coins = "Münzen", WinRate = "Siegquote",
-	Battles = "Kämpfe", Packs = "Packs", Collection = "Sammlung", Level = "Dino-Level", Rebirths = "Rebirths",
+	Wins = "Wins", RarestDino = "Rarity", Coins = "Coins", WinRate = "Siegquote",
+	Battles = "Battles", Packs = "Packs", Collection = "Sammlung", Level = "Dino-Level", Rebirths = "Rebirths",
+	Rank1v1 = "1v1 Rank",
 }
 
 -- Skalierbare Einzelzeilen mit festen Spaltengrenzen.
@@ -69,35 +71,36 @@ end
 
 --- Anzeigenamen, falls der Server keinen displayName mitschickt.
 local FALLBACK_NAMES = {
-	Wins = "Meiste Siege",
-	RarestDino = "Seltenster Dino",
-	Coins = "Meiste Münzen",
-	WinRate = "Beste Siegquote",
-	Battles = "Meiste Kämpfe",
-	Packs = "Meiste Packs",
-	Collection = "Seltenste Sammlung",
-	Level = "Höchstes Dino-Level",
-	Rebirths = "Meiste Rebirths",
+	Wins = "Most Wins",
+	RarestDino = "Rarest Dino",
+	Coins = "Most Coins",
+	WinRate = "Best Win Rate",
+	Battles = "Most Battles",
+	Packs = "Most Packs",
+	Collection = "Rarest Collection",
+	Level = "Highest Dino Level",
+	Rebirths = "Most Rebirths",
+	Rank1v1 = "1v1 Rank",
 }
 
 --- Welle C 08.12.2026: Texte der Anzeige. {x} = Platzhalter.
 local TEXTS = {
 	modeAll = "Allzeit",
 	modeWeek = "Woche",
-	weekOff = "Die Wochen-Listen sind gerade ausgeschaltet.",
-	weekMissing = "Die Wochen-Listen sind noch nicht da. Schau gleich noch einmal vorbei.",
-	endsIn = "endet in {time}",
-	closing = "wird gerade abgeschlossen …",
-	reward = "Platz 1–{places}: {reward}",
-	yourValue = "Dein Wert: {value}",
-	yourWeekValue = "Deine Woche: {value}",
+	weekOff = "The weekly boards are switched off right now.",
+	weekMissing = "The weekly boards are not ready yet. Check back in a moment.",
+	endsIn = "ends in {time}",
+	closing = "is being finished …",
+	reward = "Place 1–{places}: {reward}",
+	yourValue = "Your score: {value}",
+	yourWeekValue = "Your week: {value}",
 	rank = "Rang {rank}",
-	notTop = "nicht in den Top {count}",
-	lastWinners = "Gewinner der Vorwoche",
-	noLastWinners = "Letzte Woche gab es hier keine Gewinner.",
-	empty = "Noch keine Einträge.",
-	emptyWeek = "Diese Woche noch keine Einträge. Spiel jetzt und hol dir Platz 1!",
-	championTip = "Wochen-Champion: Platz 1 bis {places} gewinnen am Montag einen Preis (Abhol-Fach).",
+	notTop = "not in the top {count}",
+	lastWinners = "Last week's winners",
+	noLastWinners = "There were no winners here last week.",
+	empty = "No entries yet.",
+	emptyWeek = "No entries this week yet. Play now and take 1st place!",
+	championTip = "Weekly Champion: places 1 to {places} win a prize on Monday (mailbox).",
 }
 
 local function fill(template: string, values: { [string]: any }): string
@@ -134,7 +137,7 @@ return function(ctx)
 	local tickToken = 0
 
 	local win = UI.panel({
-		title = "Bestenlisten", icon = "trophy", name = "Leaderboards",
+		title = "Leaderboards", icon = "trophy", name = "Leaderboards",
 		family = "collect", size = Vector2.new(860, 572),
 	})
 	local handle = {}
@@ -272,7 +275,7 @@ return function(ctx)
 		if w == nil then
 			return
 		end
-		local label = if type(w.label) == "string" then w.label else "Diese Woche"
+		local label = if type(w.label) == "string" then w.label else "This week"
 		local left = Util.secondsUntil(tonumber(w.endsAt))
 		local timeText = if left > 0 then fill(TEXTS.endsIn, { time = Kit.fmt.longDuration(left) }) else TEXTS.closing
 		infoLabel.Text = `{label} · {timeText}`
@@ -307,9 +310,9 @@ return function(ctx)
 			local trophy = UI.icon("trophy", 24, row, {Position=UDim2.fromOffset(62,12)})
 			Kit.tooltip(trophy, fill(TEXTS.championTip, { places = opts.rewardPlaces }))
 		end
-		local name = line(row, "Player", tostring(entry.name or "Unbekannt"), UDim2.fromOffset(start,0),
+		local name = line(row, "Player", tostring(entry.name or "Unknown"), UDim2.fromOffset(start,0),
 			UDim2.new(.57,-start-6,1,0), 20, "Left", if isMe then C.luck else C.white)
-		Kit.tooltip(name, tostring(entry.name or "Unbekannt"))
+		Kit.tooltip(name, tostring(entry.name or "Unknown"))
 		line(row, "Value", valueText(boardId, board, entry.value, entry.display), UDim2.fromScale(.57,0),
 			UDim2.new(.43,-14,1,0), 21, "Right", if isMe then C.luck else medal or C.coins)
 	end
@@ -374,7 +377,7 @@ return function(ctx)
 		if payload == nil then
 			infoLabel.Text = ""
 			meLabel.Text = ""
-			emptyLabel.Text = if fetching then "Lade Bestenlisten ..." else "Die Bestenlisten sind gerade nicht erreichbar."
+			emptyLabel.Text = if fetching then "Loading leaderboards ..." else "The leaderboards can't be reached right now."
 			emptyLabel.Visible = true
 			setStatus(nil)
 			return
@@ -384,11 +387,11 @@ return function(ctx)
 		end
 		paintModeChips()
 		if payload.enabled == false then
-			infoLabel.Text = if currentBoard then boardName(currentBoard) else "Bestenlisten"
+			infoLabel.Text = if currentBoard then boardName(currentBoard) else "Leaderboards"
 			meLabel.Text = ""
 			emptyLabel.Text = if game:GetService("RunService"):IsStudio()
-				then "Die Rangliste ist im Studio deaktiviert."
-				else "Die Rangliste ist gerade nicht verfügbar."
+				then "The leaderboard is disabled in Studio."
+				else "The leaderboard is not available right now."
 			emptyLabel.Visible = true
 			setStatus(nil)
 			return
@@ -434,9 +437,9 @@ return function(ctx)
 			updateCountdown()
 			infoLabel.TextColor3 = C.white
 			infoLabel.Font = Style.fonts.text
-			local rewardText = if type(w.rewardText) == "string" and w.rewardText ~= "" then w.rewardText else "Wochen-Champion"
+			local rewardText = if type(w.rewardText) == "string" and w.rewardText ~= "" then w.rewardText else "Weekly Champion"
 			if payload.ready == false then
-				setStatus("Die Listen werden gerade zum ersten Mal berechnet. Schau gleich noch einmal vorbei.", Theme.colors.warning)
+				setStatus("The boards are being calculated for the first time. Check back in a moment.", Theme.colors.warning)
 			else
 				setStatus(`{Theme.emoji("trophy")} {fill(TEXTS.reward, { places = rewardPlaces, reward = rewardText })}`, C.coins)
 			end
@@ -445,9 +448,9 @@ return function(ctx)
 			infoLabel.TextColor3 = C.text
 			infoLabel.Font = Style.fonts.text
 			if payload.ready == false then
-				setStatus("Die Listen werden gerade zum ersten Mal berechnet. Schau gleich noch einmal vorbei.", Theme.colors.warning)
+				setStatus("The boards are being calculated for the first time. Check back in a moment.", Theme.colors.warning)
 			elseif payload.stale then
-				setStatus(`Die Liste ist nicht ganz aktuell (Stand {Util.agoText(payload.updatedAt)}).`, Theme.colors.warning)
+				setStatus(`The board is not fully up to date (as of {Util.agoText(payload.updatedAt)}).`, Theme.colors.warning)
 			else
 				setStatus(`Stand: {Util.agoText(payload.updatedAt)}`, C.textDim)
 			end

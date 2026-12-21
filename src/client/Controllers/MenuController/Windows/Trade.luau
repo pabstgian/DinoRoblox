@@ -176,7 +176,7 @@ return function(ctx)
 	local function command(name: string, ...)
 		local response = call(name, ...)
 		if response == nil then
-			toast("Handel gerade nicht erreichbar.", "error")
+			toast("Trading can't be reached right now.", "error")
 			return nil
 		end
 		if response.ok ~= true then
@@ -188,7 +188,7 @@ return function(ctx)
 	local function message(code: string, ...): string
 		local text = TradeConfig.messages and TradeConfig.messages[code]
 		if type(text) ~= "string" then
-			return "Das geht gerade nicht."
+			return "That's not possible right now."
 		end
 		if select("#", ...) > 0 then
 			local ok, formatted = pcall(string.format, text, ...)
@@ -250,14 +250,14 @@ return function(ctx)
 	local footerW = if compact then SETTINGS.footerWidthCompact else SETTINGS.footerWidth
 	local panel = NewKit.panel({
 		name = "Trade",
-		title = "Handel",
+		title = "Trade",
 		icon = "trade",
 		family = Theme.menuFamily.Trade,
 		size = SETTINGS.panelSize,
 		footer = {
 			{
 				name = "Accept",
-				text = "Annehmen",
+				text = "Accept",
 				icon = "check",
 				color = "confirm",
 				size = Vector2.new(footerW, Theme.sizes.buttonHeight),
@@ -267,7 +267,7 @@ return function(ctx)
 			},
 			{
 				name = "Decline",
-				text = "Ablehnen",
+				text = "Decline",
 				icon = "close",
 				color = "deny",
 				size = Vector2.new(footerW, Theme.sizes.buttonHeight),
@@ -279,7 +279,7 @@ return function(ctx)
 		onClose = function()
 			closeConfirm()
 			if session then
-				toast("Der Handel läuft noch. Öffne \"Handel\" wieder oder lehne ab.", "info", 5)
+				toast("The trade is still running. Open \"Trade\" again or decline.", "info", 5)
 			end
 		end,
 	})
@@ -311,13 +311,13 @@ return function(ctx)
 			renderLobby()
 			if response and response.ok == true and accept then
 				-- Der Handel öffnet sich über SessionState.
-				toast("Handel gestartet.", "success")
+				toast("Trade started.", "success")
 			end
 		end)
 	end
 
 	local function whoText(request): string
-		local who = request.fromDisplayName or request.fromName or "Ein Spieler"
+		local who = request.fromDisplayName or request.fromName or "A player"
 		if request.fromName and request.fromDisplayName and request.fromName ~= request.fromDisplayName then
 			who = `{request.fromDisplayName} (@{request.fromName})`
 		end
@@ -334,15 +334,15 @@ return function(ctx)
 		end
 		entry.dialog = Dialog.open({
 			name = "TradeRequest",
-			title = "HANDELSANFRAGE",
+			title = "TRADE REQUEST",
 			icon = "trade",
 			family = "social",
 			lines = {
-				`{whoText(request)} möchte mit dir handeln.`,
-				{ text = "Nichts passiert ohne deine Bestätigung.", color = Theme.colors.textDim, size = Theme.textSize.body },
+				`{whoText(request)} wants to trade with you.`,
+				{ text = "Nothing happens without your confirmation.", color = Theme.colors.textDim, size = Theme.textSize.body },
 			},
-			yes = { text = "Annehmen", color = "confirm", icon = "check" },
-			no = { text = "Ablehnen", color = "deny", icon = "close" },
+			yes = { text = "Accept", color = "confirm", icon = "check" },
+			no = { text = "Decline", color = "deny", icon = "close" },
 			onYes = function()
 				entry.dialog = nil
 				respond(request.fromUserId, true)
@@ -371,7 +371,7 @@ return function(ctx)
 			dialog = nil,
 		}
 		updateBadge()
-		toast(`Handelsanfrage von {request.fromDisplayName or request.fromName or "einem Spieler"}.`, "info", 5)
+		toast(`Trade request from {request.fromDisplayName or request.fromName or "a player"}.`, "info", 5)
 		showRequestDialog(request)
 		if panel.isOpen() then
 			renderLobby()
@@ -437,7 +437,7 @@ return function(ctx)
 		Name = "Players",
 		Size = UDim2.new(SETTINGS.lobbySplit, -gapM / 2, 1, 0),
 	}, lobbyFrame)
-	columnTitle(leftCol, "Spieler im Server")
+	columnTitle(leftCol, "Players on the server")
 	local playerList: ScrollingFrame = NewKit.scrollList({
 		parent = fieldFrame(leftCol, titleH + 4, 0),
 		name = "List",
@@ -452,7 +452,7 @@ return function(ctx)
 		Position = UDim2.fromScale(1, 0),
 		Size = UDim2.new(1 - SETTINGS.lobbySplit, -gapM / 2, 1, 0),
 	}, lobbyFrame)
-	columnTitle(rightCol, "Anfragen")
+	columnTitle(rightCol, "Request")
 	local requestList: ScrollingFrame = NewKit.scrollList({
 		parent = fieldFrame(rightCol, titleH + 4, bottomH + Theme.spacing.s),
 		name = "List",
@@ -466,7 +466,7 @@ return function(ctx)
 	requestsToggle = NewKit.button({
 		parent = rightCol,
 		name = "RequestsToggle",
-		text = "✔ Anfragen an",
+		text = "✔ Requests on",
 		color = "confirm",
 		size = Vector2.new(toggleW, bottomH),
 		anchor = Vector2.new(0, 1),
@@ -480,7 +480,7 @@ return function(ctx)
 					requestsEnabled = want
 					renderLobby()
 				else
-					toast(Util.messageOf(response, "Das konnte nicht gespeichert werden."), "warning")
+					toast(Util.messageOf(response, "That could not be saved."), "warning")
 				end
 			end)
 		end,
@@ -489,7 +489,7 @@ return function(ctx)
 	NewKit.button({
 		parent = rightCol,
 		name = "History",
-		text = "Verlauf",
+		text = "History",
 		icon = "timer",
 		color = "info",
 		size = Vector2.new(historyW, bottomH),
@@ -553,7 +553,7 @@ return function(ctx)
 		NewKit.clear(playerList)
 		local players = otherPlayers()
 		if #players == 0 then
-			emptyText(playerList, "Gerade ist kein anderer Spieler im Server.", 1)
+			emptyText(playerList, "There is no other player on the server right now.", 1)
 		end
 		for index, player in players do
 			local frame = row(playerList, index, player.UserId, player.DisplayName, player.Name, rowButton.X)
@@ -562,7 +562,7 @@ return function(ctx)
 			local candy = NewKit.button({
 				parent = frame,
 				name = "Request",
-				text = if pending then "Wartet ..." else "Anfragen",
+				text = if pending then "Waiting ..." else "Request",
 				icon = if pending then nil else "trade",
 				color = if pending or blocked then "inactive" else "confirm",
 				size = rowButton,
@@ -579,7 +579,7 @@ return function(ctx)
 									expiresAtClock = os.clock() + (response.request.expiresIn or 30),
 								}
 							end
-							toast(Util.messageOf(response, "Anfrage gesendet."), "success")
+							toast(Util.messageOf(response, "Request sent."), "success")
 							renderLobby()
 						end
 					end)
@@ -605,7 +605,7 @@ return function(ctx)
 			NewKit.button({
 				parent = frame,
 				name = "Withdraw",
-				text = "Zurück",
+				text = "Back",
 				color = "info",
 				size = rowButton,
 				anchor = Vector2.new(1, 0.5),
@@ -638,7 +638,7 @@ return function(ctx)
 				order,
 				item.userId,
 				request.fromDisplayName or request.fromName or "?",
-				`{request.fromName or "?"} · möchte handeln`,
+				`{request.fromName or "?"} · wants to trade`,
 				2 * small + 8
 			)
 			NewKit.button({
@@ -668,9 +668,9 @@ return function(ctx)
 			})
 		end
 		if order == 0 then
-			emptyText(requestList, "Keine Anfragen. Tippe links auf \"Anfragen\".", 1)
+			emptyText(requestList, "No requests. Tap \"Request\" on the left.", 1)
 		end
-		requestsToggle.setText(if requestsEnabled then "✔ Anfragen an" else "Anfragen aus")
+		requestsToggle.setText(if requestsEnabled then "✔ Requests on" else "Requests off")
 		requestsToggle.setColor(if requestsEnabled then "confirm" else "inactive")
 	end
 
@@ -678,7 +678,7 @@ return function(ctx)
 		task.spawn(function()
 			local response = call("GetHistory")
 			if response == nil or response.ok ~= true then
-				toast("Der Verlauf ist gerade nicht erreichbar.", "warning")
+				toast("The history can't be reached right now.", "warning")
 				return
 			end
 			local lines = {}
@@ -691,24 +691,24 @@ return function(ctx)
 				for _, d in entry.received or {} do
 					table.insert(received, dinoLine(d))
 				end
-				table.insert(lines, { text = `{Util.agoText(entry.at)} mit {entry.partnerName or "?"}`, font = "title", align = "Left" })
+				table.insert(lines, { text = `{Util.agoText(entry.at)} with {entry.partnerName or "?"}`, font = "title", align = "Left" })
 				table.insert(lines, {
-					text = `Gegeben: {if #given > 0 then table.concat(given, ", ") else "nichts"}`,
+					text = `Given: {if #given > 0 then table.concat(given, ", ") else "nichts"}`,
 					color = Theme.colors.textDim,
 					size = Theme.textSize.body,
 					align = "Left",
 				})
 				table.insert(lines, {
-					text = `Bekommen: {if #received > 0 then table.concat(received, ", ") else "nichts"}`,
+					text = `Received: {if #received > 0 then table.concat(received, ", ") else "nichts"}`,
 					color = Theme.colors.textDim,
 					size = Theme.textSize.body,
 					align = "Left",
 				})
 			end
 			if #lines == 0 then
-				lines = { "Noch keine Handel." }
+				lines = { "No trades yet." }
 			end
-			Dialog.alert({ title = "VERLAUF", icon = "trade", family = "social", width = 600, lines = lines })
+			Dialog.alert({ title = "HISTORY", icon = "trade", family = "social", width = 600, lines = lines })
 		end)
 	end
 
@@ -745,7 +745,7 @@ return function(ctx)
 			return
 		end
 		if session.phase ~= "Editing" then
-			toast("Das Angebot ist gesperrt. Tippe im Prüf-Fenster auf \"Zurück\", um etwas zu ändern.", "info")
+			toast("The offer is locked. Tap \"Back\" in the check window to change something.", "info")
 			return
 		end
 		if myOffered[d.uid] then
@@ -763,6 +763,12 @@ return function(ctx)
 			return
 		end
 		task.spawn(command, "AddDino", d.uid)
+	end
+
+	--- 21.12.2026: Kartenrahmen des Partners (Spieler-Attribut vom Server)
+	local function partnerFrame(): string?
+		local other = Players:GetPlayerByUserId(tonumber(session and session.partner and session.partner.userId) or 0)
+		return if other then other:GetAttribute("CardFrame") else nil
 	end
 
 	local function buildSide(isYou: boolean)
@@ -809,7 +815,7 @@ return function(ctx)
 		if not compact then
 			NewKit.text({
 				Name = "Label",
-				text = "Inventar",
+				text = "Inventory",
 				font = "title",
 				size = 20,
 				align = "Left",
@@ -824,11 +830,12 @@ return function(ctx)
 			size = UDim2.new(1, -4, 1, -(gridTop + 2)),
 			targetWidth = cardW,
 			pad = Theme.spacing.s,
-			emptyText = if isYou then "Keine Dinos." else "Lade Inventar ...",
+			emptyText = if isYou then "No dinos." else "Loading inventory ...",
 			makeCell = function(parent)
 				return DinoCards.cell({
 					parent = parent,
 					showEquipped = false,
+					frameOf = if isYou then nil else partnerFrame,
 					onClick = if isYou then onMyCard else nil,
 					state = function(d)
 						if isYou then
@@ -936,7 +943,7 @@ return function(ctx)
 				renderSession()
 			else
 				partnerSessionId = session.sessionId -- kein neuer Versuch bei jedem Zustand
-				partnerSide.grid.setEmptyText("Noch nichts angeboten.")
+				partnerSide.grid.setEmptyText("Nothing offered yet.")
 			end
 		end)
 	end
@@ -953,12 +960,12 @@ return function(ctx)
 			else
 				left = (session.lockEndsAt or 0) - workspace:GetServerTimeNow()
 			end
-			return `Prüfen: noch {math.max(0, math.ceil(left))} s`, true
+			return `Check: {math.max(0, math.ceil(left))} s left`, true
 		elseif phase == "Confirming" then
 			local left = math.max(0, (session.confirmRemaining or 0) - (os.clock() - sessionClock))
-			return `Bestätigen: noch {math.ceil(left)} s`, true
+			return `Confirm: {math.ceil(left)} s left`, true
 		elseif phase == "Executing" then
-			return "Tausch läuft ...", false
+			return "Trading ...", false
 		end
 		return "", false
 	end
@@ -972,16 +979,16 @@ return function(ctx)
 		local you, partner = session.you or {}, session.partner or {}
 		if session.isGift then
 			if (you.count or #(you.dinos or {})) > 0 then
-				table.insert(list, "Geschenk: Du bekommst nichts zurück!")
+				table.insert(list, "Gift: You get nothing back!")
 			else
-				table.insert(list, "Geschenk: Du gibst nichts dafür.")
+				table.insert(list, "Gift: You give nothing for it.")
 			end
 		end
 		if you.hasSpace == false then
-			table.insert(list, "Dein Inventar hat zu wenig Platz.")
+			table.insert(list, "Your inventory doesn't have enough space.")
 		end
 		if partner.hasSpace == false then
-			table.insert(list, `{partner.displayName or "Dein Partner"} hat zu wenig Platz.`)
+			table.insert(list, `{partner.displayName or "Your partner"} doesn't have enough space.`)
 		end
 		return list
 	end
@@ -994,7 +1001,7 @@ return function(ctx)
 		local text, urgent = remaining()
 		local warn = warnings()
 		if text == "" and #warn > 0 then
-			text = "⚠ " .. (if string.find(warn[1], "Platz") then "Kein Platz" else "Geschenk")
+			text = "⚠ " .. (if string.find(warn[1], "Platz") then "No space" else "Gift")
 			urgent = true
 		end
 		panel.setInfo(text)
@@ -1014,7 +1021,7 @@ return function(ctx)
 		end
 		local count = side.count or #(side.dinos or {})
 		local ready = side.ready == true or side.confirmed == true
-		w.pillText.Text = if ready then `✔ Bereit · {count}/{maxPerSide}` else `{count}/{maxPerSide}`
+		w.pillText.Text = if ready then `✔ Ready · {count}/{maxPerSide}` else `{count}/{maxPerSide}`
 		w.pill.BackgroundColor3 = if ready then Theme.colors.check else Theme.colors.panelTop
 	end
 
@@ -1042,7 +1049,7 @@ return function(ctx)
 		local canConfirm = session.phase == "Confirming" and you.confirmed ~= true
 		confirmDialog.setYesEnabled(canConfirm)
 		confirmDialog.setYesText(
-			if you.confirmed == true then "Warte ..." elseif session.phase == "Locked" then "Prüfen ..." else "Bestätigen"
+			if you.confirmed == true then "Wait ..." elseif session.phase == "Locked" then "Check ..." else "Confirm"
 		)
 	end
 
@@ -1053,7 +1060,7 @@ return function(ctx)
 		confirmParts.give.setItems(sideList((session.you or {}).dinos or {}, {}, true), true)
 		confirmParts.get.setItems(sideList((session.partner or {}).dinos or {}, {}, false), true)
 		local warn = warnings()
-		confirmParts.warn.Text = if #warn > 0 then "⚠ " .. table.concat(warn, "  ") else "Danach kann nichts mehr geändert werden."
+		confirmParts.warn.Text = if #warn > 0 then "⚠ " .. table.concat(warn, "  ") else "After this nothing can be changed."
 		confirmParts.warn.TextColor3 = if #warn > 0 then Theme.colors.accent else Theme.colors.textDim
 		updateConfirm()
 	end
@@ -1067,14 +1074,14 @@ return function(ctx)
 		local parts: any = {}
 		confirmDialog = Dialog.open({
 			name = "TradeConfirm",
-			title = "HANDEL PRÜFEN",
+			title = "CHECK TRADE",
 			icon = "trade",
 			family = "social",
 			width = SETTINGS.confirmWidth,
 			height = SETTINGS.confirmContent,
 			closeOnYes = false,
-			yes = { text = "Prüfen ...", color = "confirm", icon = "check", width = 240, enabled = false },
-			no = { text = "Zurück", color = "info", icon = false, width = 200 },
+			yes = { text = "Check ...", color = "confirm", icon = "check", width = 240, enabled = false },
+			no = { text = "Back", color = "info", icon = false, width = 200 },
 			onYes = function()
 				if session == nil then
 					return
@@ -1129,7 +1136,7 @@ return function(ctx)
 					local labelH = if compact then 22 else 30
 					NewKit.text({
 						Name = "Label",
-						text = if isGive then "Du gibst" else "Du bekommst",
+						text = if isGive then "You give" else "You get",
 						font = "title",
 						size = if compact then 16 else 20,
 						color = if isGive then Theme.buttons.deny.top else Theme.buttons.confirm.top,
@@ -1143,9 +1150,9 @@ return function(ctx)
 						size = UDim2.new(1, -4, 1, -(labelH + 2)),
 						targetWidth = bigCard,
 						pad = Theme.spacing.s,
-						emptyText = "Nichts",
+						emptyText = "Nothing",
 						makeCell = function(parent)
-							return DinoCards.cell({ parent = parent, showEquipped = false, flags = false })
+							return DinoCards.cell({ parent = parent, showEquipped = false, flags = false, frameOf = if isGive then nil else partnerFrame })
 						end,
 					})
 				end
@@ -1198,7 +1205,7 @@ return function(ctx)
 		if partnerSessionId ~= session.sessionId then
 			partnerAll = {}
 			table.clear(partnerKnown)
-			partnerSide.grid.setEmptyText("Lade Inventar ...")
+			partnerSide.grid.setEmptyText("Loading inventory ...")
 			fetchPartner()
 		else
 			for uid in partnerOffered do
@@ -1213,15 +1220,15 @@ return function(ctx)
 		-- Fuss
 		local editing = phase == "Editing"
 		if you.ready == true and editing then
-			acceptButton.setText("Warte ...")
+			acceptButton.setText("Wait ...")
 			acceptButton.setColor("amber")
 			acceptButton.setEnabled(true)
 		elseif editing then
-			acceptButton.setText("Annehmen")
+			acceptButton.setText("Accept")
 			acceptButton.setColor("confirm")
 			acceptButton.setEnabled(true)
 		else
-			acceptButton.setText(if phase == "Executing" then "Tausch ..." else "Prüfen")
+			acceptButton.setText(if phase == "Executing" then "Trading ..." else "Check")
 			acceptButton.setColor(if phase == "Executing" then "inactive" else "confirm")
 			acceptButton.setEnabled(phase ~= "Executing")
 		end
@@ -1317,24 +1324,24 @@ return function(ctx)
 			return
 		end
 		if info.result == "completed" then
-			local lines: { any } = { { text = Util.messageOf(info, "Der Handel ist abgeschlossen."), font = "title" } }
+			local lines: { any } = { { text = Util.messageOf(info, "The trade is complete."), font = "title" } }
 			if type(info.given) == "table" and #info.given > 0 then
-				table.insert(lines, { text = "Du hast gegeben:", color = Theme.buttons.deny.top })
+				table.insert(lines, { text = "You gave:", color = Theme.buttons.deny.top })
 				for _, d in info.given do
 					table.insert(lines, { text = dinoLine(d), size = Theme.textSize.body, color = Theme.colors.textDim })
 				end
 			end
 			if type(info.received) == "table" and #info.received > 0 then
-				table.insert(lines, { text = "Du hast bekommen:", color = Theme.buttons.confirm.top })
+				table.insert(lines, { text = "You got:", color = Theme.buttons.confirm.top })
 				for _, d in info.received do
 					table.insert(lines, { text = dinoLine(d), size = Theme.textSize.body, color = Theme.colors.textDim })
 				end
 			end
 			NewKit.sound("claim")
-			Dialog.alert({ title = "HANDEL FERTIG", icon = "trade", family = "social", width = 560, lines = lines })
+			Dialog.alert({ title = "TRADE DONE", icon = "trade", family = "social", width = 560, lines = lines })
 			task.spawn(State.refreshInventory)
 		else
-			toast(Util.messageOf(info, "Der Handel wurde beendet."), if info.result == "pending" then "warning" else "info", 6)
+			toast(Util.messageOf(info, "The trade has ended."), if info.result == "pending" then "warning" else "info", 6)
 		end
 	end)
 	Remotes.listen("Trade", "Notice", function(info)

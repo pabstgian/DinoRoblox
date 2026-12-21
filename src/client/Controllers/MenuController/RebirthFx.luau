@@ -14,13 +14,13 @@
 	                                 -- Etappe II/III bekommt ein kleineres, kürzeres Banner (portalId = Welt)
 
 	Eier statt Packs 09.12.2026: Etappen und Glücks-Schwellen entfallen; ein neues Zeitalter geht nach dem Boss des
-	vorigen auf. Das Banner nimmt die Farbe aus payload.portalId bzw. payload.age (Lobby.portalLook) und die Ersatz-Titel
-	aus SETTINGS (nicht mehr aus Config/Worlds).
+	vorigen auf. Das optionale Banner nutzt dieselbe Tafel wie die aktive PortalGuide-Anzeige.
 
 	Nur Anzeige. Sounds: rebirthDone, worldUnlock (Config/Sounds.luau, SoundController).
 	Im Kampf (Attribut InBattle) wartet der Welten-Effekt, bis der Kampf vorbei ist (die Meldung kommt sofort).
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -28,15 +28,13 @@ local TweenService = game:GetService("TweenService")
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local Rebirth = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
 local Luck = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript) -- Rebirth-Bonus 10.12.2026: Faktor-Text
-local LobbyConfig = require(ConfigFolder:WaitForChild("Lobby") :: ModuleScript)
+local UI = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
 
 -- Offene Werte (Standard, leicht änderbar)
 local SETTINGS = {
 	--- Rebirth-Effekt: Dauer aus Rebirth.ui.effectSeconds (Standard 3). Tippen beendet ihn frühestens nach so vielen Sekunden.
 	skipAfterSeconds = 0.8,
-	rings = 3,
-	rays = 6,
-	sparks = 28,
+	sparks = 18,
 	--- Welten-Effekt: Dauer, Bannergrösse (virtuelle Pixel), Höhe auf dem Bildschirm (Anteil).
 	worldSeconds = 3.8,
 	worldWidth = 540,
@@ -49,8 +47,8 @@ local SETTINGS = {
 	stageWidth = 420,
 	stageHeight = 100,
 	--- Eier statt Packs 09.12.2026: Ersatz-Titel, wenn der Server keinen schickt (früher Config/Worlds.texts).
-	unlockedTitle = "Neues Zeitalter offen!",
-	stageUnlockedTitle = "Neu offen!",
+	unlockedTitle = "New era open!",
+	stageUnlockedTitle = "Now open!",
 	--- Im Kampf höchstens so lange auf das Kampfende warten (Sekunden), sonst entfällt der Welten-Effekt.
 	maxBattleWaitSeconds = 300,
 	gold = Color3.fromRGB(255, 205, 80),
@@ -126,6 +124,8 @@ function RebirthFx.new(ctx)
 		end
 		local seconds = math.max(tonumber(Rebirth.ui.effectSeconds) or 3, 1)
 		local gui, root = makeGui("RebirthFx", Rebirth.ui.effectDisplayOrder)
+		gui.ScreenInsets = Enum.ScreenInsets.None
+		gui.ClipToDeviceSafeArea = false
 		rebirthGui = gui
 
 		local group = Kit.new("CanvasGroup", {
@@ -136,81 +136,63 @@ function RebirthFx.new(ctx)
 		local dim = Kit.new("Frame", {
 			Name = "Dim",
 			Size = UDim2.fromScale(1, 1),
-			BackgroundColor3 = Color3.fromRGB(8, 6, 14),
+			BackgroundColor3 = Color3.new(1, 1, 1),
 			BackgroundTransparency = 1,
 		}, group)
-		tween(dim, 0.2, { BackgroundTransparency = 0.25 })
+		Kit.new("UIGradient", {
+			Color = ColorSequence.new(Color3.fromRGB(28, 26, 58), Color3.fromRGB(6, 10, 26)),
+			Rotation = 90,
+		}, dim)
+		tween(dim, 0.2, { BackgroundTransparency = 0.14 })
 
-		-- Strahlen (drehen langsam)
-		for i = 1, SETTINGS.rays do
-			local ray = Kit.new("Frame", {
-				Name = "Ray",
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(0.5, 0.45),
-				Size = UDim2.fromOffset(2200, 26),
-				Rotation = (i - 1) * (180 / SETTINGS.rays),
-				BackgroundColor3 = SETTINGS.gold,
-				BackgroundTransparency = 0.55,
-			}, group)
-			Kit.new("UIGradient", {
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1),
-					NumberSequenceKeypoint.new(0.5, 0.2),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-			}, ray)
-			tween(ray, seconds, { Rotation = ray.Rotation + 50 }, Enum.EasingStyle.Linear)
+		-- Nur der Hintergrund reicht unter die Aussparungen. Die Bühne bleibt im
+		-- sicheren Bereich. Relative Masse berücksichtigen die Skalierung der Wurzel.
+		local stage = Kit.new("Frame", { Name = "Stage" }, group)
+		local function placeStage()
+			local screen = GuiService:GetInsetArea(Enum.ScreenInsets.None)
+			local safe = GuiService:GetInsetArea(Enum.ScreenInsets.DeviceSafeInsets)
+			local offset = safe.Min - screen.Min
+			local size = screen.Max - screen.Min
+			if size.X > 0 and size.Y > 0 then
+				stage.Position = UDim2.fromScale(offset.X / size.X, offset.Y / size.Y)
+				stage.Size = UDim2.fromScale(safe.Width / size.X, safe.Height / size.Y)
+			end
 		end
+		gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeStage)
+		placeStage()
 
-		-- Ringe (wachsen nacheinander)
-		for i = 1, SETTINGS.rings do
-			local ring = Kit.new("Frame", {
-				Name = "Ring",
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(0.5, 0.45),
-				Size = UDim2.fromOffset(10, 10),
-				corner = Theme.corner.round,
-			}, group)
-			local stroke = Kit.new("UIStroke", { Color = SETTINGS.gold, Thickness = 8, Transparency = 0 }, ring)
-			task.delay((i - 1) * 0.28, function()
-				if ring.Parent == nil then
-					return
-				end
-				tween(ring, 1.3, { Size = UDim2.fromOffset(1500, 1500) }, Enum.EasingStyle.Quart)
-				tween(stroke, 1.3, { Transparency = 1, Thickness = 2 })
-			end)
-		end
+		-- Ein warmer Lichtimpuls öffnet sich mit dem Titel. Unter der Schrift bleibt es dunkel.
+		local halo = UI.fx.aura(stage, {
+			color = SETTINGS.gold:Lerp(SETTINGS.orange, 0.55),
+			strength = 0.42,
+			stars = 4,
+		})
+		halo.Position = UDim2.fromScale(0.5, 0.395)
+		halo.Size = UDim2.fromScale(0.36, 0.22)
+		tween(halo, 0.6, { Size = UDim2.fromScale(0.94, 0.58) }, Enum.EasingStyle.Quart)
 
-		-- Funken
+		-- Kleine Goldsplitter fliegen auf einer Ellipse auswärts. Die Bahn passt sich dem Bildschirm an.
 		local rng = Random.new()
-		for _ = 1, SETTINGS.sparks do
-			local size = rng:NextInteger(6, 14)
+		for i = 1, SETTINGS.sparks do
+			local angle = (i + rng:NextNumber(-0.3, 0.3)) * 2 * math.pi / SETTINGS.sparks
+			local distance = rng:NextNumber(0.29, 0.46)
+			local x, y = math.cos(angle) * distance, math.sin(angle) * distance * 0.81
+			local size = rng:NextInteger(4, 9)
 			local spark = Kit.new("Frame", {
 				Name = "Spark",
 				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(0.5, 0.45),
+				Position = UDim2.fromScale(0.5 + x * 0.2, 0.4 + y * 0.2),
 				Size = UDim2.fromOffset(size, size),
-				Rotation = rng:NextNumber(0, 90),
-				BackgroundColor3 = SETTINGS.gold:Lerp(SETTINGS.orange, rng:NextNumber()),
-				BackgroundTransparency = 0,
-			}, group)
-			local angle = rng:NextNumber(0, math.pi * 2)
-			local distance = rng:NextNumber(260, 620)
+				Rotation = 45,
+				BackgroundColor3 = SETTINGS.gold:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.65)),
+				BackgroundTransparency = 0.1,
+			}, stage)
 			tween(spark, rng:NextNumber(0.9, 1.6), {
-				Position = UDim2.new(0.5, math.cos(angle) * distance, 0.45, math.sin(angle) * distance),
+				Position = UDim2.fromScale(0.5 + x, 0.4 + y),
+				Size = UDim2.fromOffset(1, 1),
 				BackgroundTransparency = 1,
-				Rotation = spark.Rotation + rng:NextNumber(90, 360),
 			})
 		end
-
-		-- Blitz
-		local flash = Kit.new("Frame", {
-			Name = "Flash",
-			Size = UDim2.fromScale(1, 1),
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BackgroundTransparency = 0.05,
-		}, group)
-		tween(flash, 0.6, { BackgroundTransparency = 1 })
 
 		-- Schrift
 		local count = tonumber(payload.count)
@@ -235,7 +217,7 @@ function RebirthFx.new(ctx)
 			TextScaled = true,
 			TextColor3 = Color3.new(1, 1, 1),
 			TextXAlignment = Enum.TextXAlignment.Center,
-		}, group)
+		}, stage)
 		Kit.new("UITextSizeConstraint", { MaxTextSize = 76, MinTextSize = 28 }, title)
 		Kit.new("UIGradient", {
 			Color = ColorSequence.new(SETTINGS.gold, SETTINGS.orange),
@@ -258,7 +240,7 @@ function RebirthFx.new(ctx)
 			TextTransparency = 1,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Top,
-		}, group)
+		}, stage)
 		Kit.new("UIStroke", { Color = Color3.fromRGB(10, 8, 16), Thickness = 2 }, body)
 		task.delay(0.35, function()
 			if body.Parent then
@@ -271,13 +253,13 @@ function RebirthFx.new(ctx)
 				AnchorPoint = Vector2.new(0.5, 0),
 				Position = UDim2.new(0.5, 0, 0.4, 130),
 				Size = UDim2.new(0.8, 0, 0, 30),
-				Text = `Neue Trophäe: {payload.trophyName}`,
+				Text = `New trophy: {payload.trophyName}`,
 				Font = Theme.font.bold,
 				TextSize = 20,
 				TextColor3 = SETTINGS.gold,
 				TextTransparency = 1,
 				TextXAlignment = Enum.TextXAlignment.Center,
-			}, group)
+			}, stage)
 			task.delay(0.7, function()
 				if trophy.Parent then
 					tween(trophy, 0.4, { TextTransparency = 0 })
@@ -325,15 +307,6 @@ function RebirthFx.new(ctx)
 	---------------------------------------------------------------------------
 	-- Neue Welt (Banner)
 	---------------------------------------------------------------------------
-	local function portalColor(portalId: any): Color3
-		local looks = LobbyConfig.portalLook
-		local look = if type(looks) == "table" and type(portalId) == "string" then looks[portalId] else nil
-		if type(look) == "table" and typeof(look.color) == "Color3" then
-			return look.color
-		end
-		return Theme.colors.accent
-	end
-
 	local function showWorld(payload)
 		if worldGui then
 			worldGui:Destroy()
@@ -341,8 +314,6 @@ function RebirthFx.new(ctx)
 		end
 		local gui, root = makeGui("WorldUnlockFx", Rebirth.ui.worldEffectDisplayOrder)
 		worldGui = gui
-		-- portalId = Welt (auch bei Etappen, mega fast-paced 08.12.2026) -> Farbe des Lobby-Portals
-		local color = portalColor(payload.portalId or payload.age or payload.ageId)
 		-- mega fast-paced 08.12.2026: Etappe II/III kleiner und kürzer (Freischaltung beim Laden = grosses Banner)
 		local small = (tonumber(payload.stage) or 1) > 1 and payload.reason ~= "migration"
 		local seconds = if small then SETTINGS.stageSeconds else SETTINGS.worldSeconds
@@ -351,89 +322,22 @@ function RebirthFx.new(ctx)
 		local titleSize = if small then 26 else 34
 		local defaultTitle = if small then SETTINGS.stageUnlockedTitle else SETTINGS.unlockedTitle
 
-		-- Rand-Schein in der Portal-Farbe (oben und unten), nur bei einer neuen Welt
-		for _, top in (if small then {} else { true, false }) do
-			local edge = Kit.new("Frame", {
-				Name = "Edge",
-				AnchorPoint = Vector2.new(0, if top then 0 else 1),
-				Position = UDim2.fromScale(0, if top then 0 else 1),
-				Size = UDim2.new(1, 0, 0.22, 0),
-				BackgroundColor3 = color,
-				BackgroundTransparency = 1,
-			}, root)
-			Kit.new("UIGradient", {
-				Rotation = if top then 90 else -90,
-				Transparency = NumberSequence.new(0.35, 1),
-			}, edge)
-			tween(edge, 0.3, { BackgroundTransparency = 0 })
-			task.delay(SETTINGS.worldSeconds - 0.6, function()
-				if edge.Parent then
-					tween(edge, 0.6, { BackgroundTransparency = 1 })
-				end
-			end)
-		end
-
 		local banner = Kit.new("CanvasGroup", {
 			Name = "Banner",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.new(0.5, 0, SETTINGS.worldY, -60),
 			Size = UDim2.fromOffset(width, height),
-			BackgroundColor3 = Theme.colors.window:Lerp(color, 0.25),
-			BackgroundTransparency = 0.02,
+			BackgroundTransparency = 1,
 			GroupTransparency = 1,
-			corner = Theme.corner.l,
 		}, root)
-		Kit.new("UIStroke", { Color = color, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, banner)
-		Kit.new("UISizeConstraint", { MaxSize = Vector2.new(width, height) }, banner)
-		local title = Kit.new("TextLabel", {
-			Name = "Title",
-			Position = UDim2.fromOffset(16, if small then 8 else 12),
-			Size = UDim2.new(1, -32, 0, if small then 34 else 44),
-			Text = if type(payload.title) == "string" and payload.title ~= "" then payload.title else defaultTitle,
-			Font = Theme.font.black,
-			TextSize = titleSize,
-			TextScaled = true,
-			TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.55),
-			TextXAlignment = Enum.TextXAlignment.Center,
-		}, banner)
-		Kit.new("UITextSizeConstraint", { MaxTextSize = titleSize, MinTextSize = 16 }, title)
-		Kit.new("TextLabel", {
-			Name = "Body",
-			Position = UDim2.fromOffset(16, if small then 46 else 60),
-			Size = UDim2.new(1, -32, 1, if small then -52 else -70),
-			Text = if type(payload.body) == "string" then payload.body else "",
-			Font = Theme.font.bold,
-			TextSize = if small then 16 else 18,
-			TextWrapped = true,
-			TextColor3 = Theme.colors.text,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Top,
-		}, banner)
-		-- Glanz-Streifen läuft einmal über das Banner
-		local shine = Kit.new("Frame", {
-			Name = "Shine",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(-0.2, 0, 0.5, 0),
-			Size = UDim2.new(0, 60, 2, 0),
-			Rotation = 20,
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BackgroundTransparency = 0.6,
-			ZIndex = 3,
-		}, banner)
-		Kit.new("UIGradient", {
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.5, 0),
-				NumberSequenceKeypoint.new(1, 1),
-			}),
-		}, shine)
+		local notice = UI.notice(banner, titleSize, if small then 16 else 18)
+		notice.set(
+			if type(payload.title) == "string" and payload.title ~= "" then payload.title else defaultTitle,
+			if type(payload.body) == "string" then payload.body else "",
+			"trophy", UI.Theme.families.blue
+		)
 
 		tween(banner, 0.35, { GroupTransparency = 0, Position = UDim2.fromScale(0.5, SETTINGS.worldY) }, Enum.EasingStyle.Back)
-		task.delay(0.35, function()
-			if shine.Parent then
-				tween(shine, 0.9, { Position = UDim2.new(1.2, 0, 0.5, 0) }, Enum.EasingStyle.Sine)
-			end
-		end)
 		playSound("worldUnlock")
 
 		-- STUDIO-TEST: Lage des Banners (unter der HUD-Leiste und den Toasts?) auf Handy quer prüfen.

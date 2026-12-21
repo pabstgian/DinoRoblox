@@ -245,7 +245,7 @@ function Contracts.board(rc: RegionCtx, ctx: Blocks.Ctx, boardId: string, boardD
 	header.Position = UDim2.fromScale(0, 0.105)
 	header.Parent = root
 	boardLabel(header, "Rank", "#", UDim2.fromScale(0.14, 1), UDim2.fromScale(0.03, 0), textFont)
-	boardLabel(header, "Name", "Spieler", UDim2.fromScale(0.5, 1), UDim2.fromScale(0.18, 0), textFont)
+	boardLabel(header, "Name", "Player", UDim2.fromScale(0.5, 1), UDim2.fromScale(0.18, 0), textFont)
 	local unit = boardLabel(header, "Value", if boardDef then boardDef.unitLabel or "" else "", UDim2.fromScale(0.28, 1), UDim2.fromScale(0.69, 0), textFont)
 	unit.TextXAlignment = Enum.TextXAlignment.Right
 

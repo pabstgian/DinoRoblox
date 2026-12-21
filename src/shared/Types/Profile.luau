@@ -54,6 +54,7 @@ export type DinoInstance = {
 	xp: number,
 	--- true = fossilisiert (Prestige).
 	fossilized: boolean,
+	paid: boolean?, -- 15.12.2026: mit Robux geöffnet (bleibt beim Rebirth)
 	isHybrid: boolean,
 	--- Server-Unixzeit, zu der DIESER Spieler den Dino bekommen hat.
 	obtainedAt: number,

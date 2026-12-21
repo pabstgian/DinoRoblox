@@ -13,6 +13,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local EggModel = require(ReplicatedStorage.Shared.Modules.EggModel)
 local EggModelService = {}
 
 local FOLDER_NAME = "EggModels"
@@ -48,9 +49,24 @@ function EggModelService:Init()
 	for _, template in source:GetChildren() do
 		if template:IsA("Model") then
 			local copy = template:Clone()
+			EggModel.finish(copy, template.Name)
 			prepare(copy)
 			copy.Parent = folder
 			count += 1
+		end
+	end
+	-- 19.12.2026: Drachen-Eier der vier Arenen, Name "Drache_<Modell>" = result.eggShell (Config/DragonEggs)
+	local DragonEggs = require(ReplicatedStorage.Shared.Config.DragonEggs) :: any
+	local dragons = root and root:FindFirstChild(DragonEggs.folderName)
+	if dragons then
+		for _, template in dragons:GetChildren() do
+			if template:IsA("Model") then
+				local copy = template:Clone()
+				prepare(copy)
+				copy.Name = DragonEggs.shellPrefix .. template.Name
+				copy.Parent = folder
+				count += 1
+			end
 		end
 	end
 	folder.Parent = ReplicatedStorage

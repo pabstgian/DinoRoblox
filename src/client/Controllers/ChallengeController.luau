@@ -21,8 +21,8 @@ local localPlayer = Players.LocalPlayer
 local PROMPT_NAME = "ChallengePrompt"
 local ATTR_BATTLE = "InBattle"
 local SETTINGS = {
-	actionText = "Herausfordern",
-	waitingText = "Wartet auf Antwort …",
+	actionText = "Challenge",
+	waitingText = "Waiting for a reply …",
 	key = Enum.KeyCode.F,
 	gamepadKey = Enum.KeyCode.ButtonY,
 	--- Abstand in Studs, ab dem der Hinweis erscheint (gemessen ab dem Anker über dem Kopf).

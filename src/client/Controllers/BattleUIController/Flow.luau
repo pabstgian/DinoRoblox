@@ -10,10 +10,8 @@
 	    (Config.Matchmaking.bot.waitSeconds), wechselnden Kampf-Tipps und rotem ABBRECHEN.
 	Flow.vs(state, opts) -> { update(now), close(), destroy() }
 	    state = Kampfzustand aus init.luau (units, order, you, yourSide, arena, mode, startAt, trainer?).
-	    Links die eigene Seite (blau), rechts der Gegner (rot; Boss violett): Avatar, Name, Unterzeile
-	    (Trainer 2 · Trias / Boss · Jura / Gegner), Team als drei Kit-Karten. Mitte "VS", oben Modus und Arena,
-	    unten Countdown 3-2-1 bis Started.startAt, danach "LOS!" und Ausblenden.
-	STUDIO-TEST: Zeit zwischen Started und startAt (Config.Battle.startCountdownSeconds = 3), Kartenbau-Zeit.
+	    Beide Teams als 3D-Gruppenbild vor der Kulisse des Kampf-Zeitalters.
+	    opts = { arena, age, onClosed }. Der Server gibt den Countdown vor.
 ]]
 
 local TweenService = game:GetService("TweenService")
@@ -23,6 +21,7 @@ local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 local Hud = require(script.Parent:WaitForChild("Hud") :: ModuleScript)
 
+local Base = require(script.Parent.Parent.Parent.UIStyle.Kit.Base)
 local Theme = Kit.Theme
 local TC = Theme.colors
 local K = Settings.kampf
@@ -68,7 +67,7 @@ function Flow.search(ctx: any): any
 		ZIndex = 11,
 	}, overlay)
 	local panel = Kit.panel({
-		name = "Suche",
+		name = "Search",
 		title = KT.searchTitle,
 		icon = "battle",
 		family = "progress",
@@ -235,35 +234,11 @@ end
 -- VS-Bildschirm
 ---------------------------------------------------------------------------
 
---- Noppen im Hintergrund wie die Kit-Tafeln (leicht, damit die Fläche nicht leer wirkt).
-local function studs(stage: Frame)
-	if not Theme.studs.enabled then
-		return
-	end
-	local vp = Kit.getViewport()
-	local tile = 46
-	local box: Frame = Kit.new("Frame", { Name = "Studs", Size = UDim2.fromScale(1, 1), ZIndex = 17 }, stage)
-	local cols = math.ceil(vp.X / tile)
-	local rows = math.ceil(vp.Y / tile)
-	local made = 0
-	for r = 0, rows do
-		for c = 0, cols do
-			if made > 400 then
-				return
-			end
-			Kit.new("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromOffset(c * tile + tile / 2, r * tile + tile / 2),
-				Size = UDim2.fromOffset(12, 12),
-				BackgroundColor3 = TC.white,
-				BackgroundTransparency = 0.9,
-				ZIndex = 17,
-				corner = Theme.corner.round,
-			}, box)
-			made += 1
-		end
-	end
-end
+local TeamPortrait = require(script.Parent.TeamPortrait)
+local landscape = require(script.Parent.VersusLandscape)
+local center = Vector2.new(.5, .5)
+local pos = UDim2.fromScale
+local ink = Color3.fromHex("100D23")
 
 --- Titel des Kampfes (Modus bzw. Trainer/Boss).
 local function vsTitle(state: any): string
@@ -295,238 +270,91 @@ function Flow.isBossFight(state: any): boolean
 	return false
 end
 
-function Flow.vs(state: any, opts: { [string]: any }?): any
-	local compact = Kit.isCompact()
+local function buildVs(root: ScreenGui, state: any, opts: { [string]: any }?): any
 	local V = K.vs
-	local function pick(pc: number, small: number): number
-		return if compact then small else pc
-	end
 	local boss = Flow.isBossFight(state)
-	local root: Frame = Kit.new("Frame", {
-		Name = "KampfVs",
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 15,
-	}, Kit.screen("battle"))
-	-- Streifen über der Roblox-Leiste (liegt ausserhalb des Kit-Bereichs), blendet mit aus
-	local cover: Frame = Kit.new("Frame", {
-		Name = "Cover",
-		Position = UDim2.fromOffset(0, -120),
-		Size = UDim2.new(1, 0, 0, 120),
-		BackgroundColor3 = TC.dim,
-		BackgroundTransparency = 0,
-		ZIndex = 15,
-	}, root)
+	local age = (opts and opts.age) or (state.trainer and state.trainer.age) or "Trias"
+	local player = game:GetService("Players").LocalPlayer
 	local canvas: CanvasGroup = Kit.new("CanvasGroup", {
-		Name = "Canvas",
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 15,
+		Name = "Canvas", Size = pos(1,1), BackgroundColor3 = ink,
 	}, root)
-	local stage = canvas
-
-	-- Hälften (über den Rand hinaus, damit die schräge Naht nirgends Lücken lässt)
-	local enemyTop = if boss then V.boss else V.enemy
-	local enemyBottom = if boss then V.bossDark else V.enemyDark
-	-- Streifen links und rechts neben dem Kit-Bereich (Handy: Safe-Area der Kamera-Aussparung), blenden mit aus
-	local sideCovers: { Frame } = {}
-	for _, spec in { { x = 0, dx = -120, top = V.ally, bottom = V.allyDark }, { x = 1, dx = 0, top = enemyTop, bottom = enemyBottom } } do
-		table.insert(sideCovers, Kit.new("Frame", {
-			Name = "SideCover",
-			Position = UDim2.new(spec.x, spec.dx, 0, -120),
-			Size = UDim2.new(0, 120, 1, 240),
-			BackgroundColor3 = TC.white,
-			BackgroundTransparency = 0,
-			ZIndex = 15,
-			gradient = { top = spec.top, bottom = spec.bottom },
-		}, root))
+	local size = canvas.AbsoluteSize
+	local scale = math.clamp(math.min(size.Y / 800, size.X / 1200), .32, 1.75)
+	local function px(n: number): number
+		return math.max(1, math.round(n * scale))
 	end
-	local function half(name: string, x: number, top: Color3, bottom: Color3, rotation: number)
-		Kit.new("Frame", {
-			Name = name,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(x, 0.5),
-			Size = UDim2.fromScale(0.75, 1.8),
-			Rotation = rotation,
-			BackgroundColor3 = TC.white,
-			BackgroundTransparency = 0,
-			ZIndex = 16,
-			gradient = { top = top, bottom = bottom },
-		}, canvas)
+	local enemyColor = if boss then V.boss else V.enemy
+	local function panel(name: string, x: number, y: number, w: number, h: number, z: number, color: Color3)
+		return Kit.new("Frame", { Name=name, AnchorPoint=center, Position=pos(x,y), Size=pos(w,h),
+			ZIndex=z, BackgroundColor3=color }, canvas)
 	end
-	half("Ally", 0.12, V.ally, V.allyDark, 10)
-	half("Enemy", 0.88, enemyTop, enemyBottom, 10)
-	-- Naht: heller Blitz-Streifen
-	Kit.new("Frame", {
-		Name = "Seam",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(0, 14, 1.8, 0),
-		Rotation = 10,
-		BackgroundColor3 = TC.white,
-		BackgroundTransparency = 0,
-		ZIndex = 17,
-		stroke = { color = TC.outline, thickness = 4 },
-	}, canvas)
-	studs(stage)
-
-	-- oben: Modus und Arena
-	Kit.text({
-		Name = "Mode",
-		text = vsTitle(state),
-		font = "title",
-		size = pick(40, 26),
-		color = if boss then TC.accent else TC.white,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, pick(18, 6)),
-		Size = UDim2.fromOffset(700, pick(48, 30)),
-		ZIndex = 20,
-		textStroke = 4,
-	}, stage)
-	Kit.text({
-		Name = "Arena",
-		text = "🏟️ " .. string.format(KT.vsArena, Util.arenaName(state.arena)),
-		font = "number",
-		size = pick(20, 14),
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, pick(68, 36)),
-		Size = UDim2.fromOffset(500, pick(26, 18)),
-		ZIndex = 20,
-	}, stage)
-
-	-- Seiten
-	local ownUnit = state.units[state.you]
-	local enemyUnit: any = nil
-	for _, unit in state.order do
-		if unit.side ~= state.yourSide and enemyUnit == nil then
-			enemyUnit = unit
-		end
+	local function label(name: string, text: string, x: number, y: number, width: number, fontSize: number, z: number, color: Color3)
+		local obj = Kit.text({ Name=name, text=text, font="title", color=color, TextScaled=true,
+			AnchorPoint=center, Position=pos(x,y), Size=UDim2.new(width,0,0,px(fontSize*1.28)),
+			textStroke=px(math.max(2,fontSize*.072)), ZIndex=z }, canvas)
+		Kit.new("UITextSizeConstraint", { MaxTextSize = px(fontSize) }, obj)
+		return obj
 	end
+	landscape(canvas, age)
+	for _,right in {false,true} do
+		local tint = panel("TeamLight", if right then .75 else .25, .5, .5, 1, 2, if right then enemyColor else V.ally)
+		Base.gradient(tint,{rotation=if right then 180 else 0,transparency=NumberSequence.new(.76,1)})
+	end
+	local slash = panel("Seam",.5,.5,.009,1.5,4,ink)
+	slash.Rotation = math.min(9, 5 * size.X / math.max(1,size.Y))
+	for _,i in {-1,0,1} do
+		Kit.new("Frame",{Position=pos(.5+i*.58,.5),AnchorPoint=center,Size=pos(if i==0 then .38 else .22,1),
+			BackgroundColor3=if i==0 then TC.white elseif i<0 then V.ally else enemyColor},slash)
+	end
+	for _,bottom in {false,true} do
+		local shade = panel("Shade",.5,if bottom then .89 else .11,1,.22,5,ink)
+		Base.gradient(shade,{rotation=if bottom then -90 else 90,transparency=NumberSequence.new(if bottom then .04 else .41,1)})
+	end
+	label("Mode",vsTitle(state),.5,.052,.44,40,6,if boss then TC.accent else TC.white)
+	label("Arena",require(game:GetService("ReplicatedStorage").Shared.Config.AgeNames).of(age) .. "  ·  " .. Util.arenaName(state.arena),.5,.108,.42,21,6,Color3.fromHex("FFE595"))
+
 	local function side(unit: any, mirrored: boolean)
-		if unit == nil then
-			return
-		end
-		local column: Frame = Kit.new("Frame", {
-			Name = if mirrored then "EnemySide" else "OwnSide",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(if mirrored then 0.75 else 0.25, if compact then 0.56 else 0.53),
-			Size = UDim2.new(0.46, 0, 0, pick(420, 250)),
-			ZIndex = 20,
-			list = { dir = "V", gap = pick(8, 4), ha = "Center", va = "Center" },
-		}, stage)
-		local avatarSize = pick(V.avatarSize, V.avatarSizeCompact)
-		local avatar = Hud.avatar(column, unit, avatarSize, { LayoutOrder = 1, ZIndex = 21 })
-		local ring = avatar:FindFirstChildOfClass("UIStroke")
-		if ring ~= nil then
-			ring.Thickness = pick(6, 4)
-			ring.Color = TC.white
-		end
-		local name = if unit.isYou then game:GetService("Players").LocalPlayer.DisplayName else tostring(unit.name or "?")
-		Kit.text({
-			Name = "Name",
-			text = name,
-			font = "title",
-			size = pick(34, 20),
-			Size = UDim2.new(1, 0, 0, pick(40, 22)),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			LayoutOrder = 2,
-			ZIndex = 21,
-			textStroke = 3,
-		}, column)
-		local sub = Hud.subtitleOf(state, unit)
-		Kit.text({
-			Name = "Sub",
-			text = sub,
-			font = "number",
-			size = pick(18, 12),
-			color = if mirrored and boss then TC.accent else TC.textDim,
-			Size = UDim2.new(1, 0, 0, pick(22, 14)),
-			LayoutOrder = 3,
-			ZIndex = 21,
-		}, column)
-		local team: Frame = Kit.new("Frame", {
-			Name = "Team",
-			Size = UDim2.new(1, 0, 0, pick(V.cardHeight, V.cardHeightCompact) + 4),
-			LayoutOrder = 4,
-			ZIndex = 21,
-			list = { dir = "H", gap = pick(10, 5), ha = "Center", va = "Center" },
-		}, column)
-		for index, dino in unit.dinos do
-			if index > 3 then
-				break
-			end
-			Kit.card({
-				parent = team,
-				layoutOrder = index,
-				size = Vector2.new(pick(V.cardWidth, V.cardWidthCompact), pick(V.cardHeight, V.cardHeightCompact)),
-				item = {
-					uid = tostring(index),
-					dinoId = dino.id,
-					name = Util.dinoName(dino.id),
-					rarity = dino.rarity,
-					variant = dino.variant,
-					level = dino.level,
-				},
-			})
-		end
-		-- Hereinrutschen von der Seite
-		column.Position = UDim2.fromScale(if mirrored then 1.25 else -0.25, column.Position.Y.Scale)
-		tween(column, 0.45, { Position = UDim2.fromScale(if mirrored then 0.75 else 0.25, if compact then 0.56 else 0.53) }, Enum.EasingStyle.Back)
+		if not unit then return end
+		local x = if mirrored then .755 else .245
+		local accent = if mirrored then enemyColor else V.ally
+		local column = Kit.new("Frame", {
+			Name = if mirrored then "EnemySide" else "OwnSide", AnchorPoint = center,
+			Position = pos(if mirrored then 1.18 else -.18,.51), Size = pos(.47,.72), ZIndex = 3,
+		}, canvas)
+		local ok, err = pcall(TeamPortrait.mount, column, unit, mirrored, opts and opts.arena, accent)
+		if not ok then warn("[BattleUI] TeamPortrait",err) end
+		tween(column,.42,{Position=pos(x,.51)},Enum.EasingStyle.Quart)
+		local name = if unit.isYou then player.DisplayName else tostring(unit.name or "?")
+		local band = panel("NameFade",x,.921,.51,.17,6,if mirrored then (if boss then V.bossDark else V.enemyDark) else V.allyDark)
+		Base.gradient(band,{rotation=90,transparency=NumberSequence.new({
+			NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(.64,.24),NumberSequenceKeypoint.new(1,.13)})})
+		label("Name",name,x,.897,.37,42,7,TC.white)
+		local sub = label("Role",Hud.subtitleOf(state,unit),x,.955,.34,21,7,Color3.fromHex("FFF0BA"))
+		sub.Font = Theme.fonts.number
 	end
-	side(ownUnit, false)
-	side(enemyUnit, true)
+	side(state.units[state.you],false)
+	for _,unit in state.order do
+		if unit.side ~= state.yourSide then
+			side(unit,true)
+			break
+		end
+	end
 
-	-- Mitte: VS
-	local vs = Kit.text({
-		Name = "VS",
-		text = KT.vs,
-		font = "title",
-		size = pick(V.vsSize, V.vsSizeCompact),
-		color = TC.accent,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.48),
-		Size = UDim2.fromOffset(pick(V.vsSize, V.vsSizeCompact) * 2, pick(V.vsSize, V.vsSizeCompact) * 1.3),
-		Rotation = -8,
-		ZIndex = 25,
-		textStroke = pick(8, 5),
-	}, stage)
-	local vsScale = Kit.new("UIScale", { Scale = 3 }, vs)
-	tween(vsScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
-
-	-- unten: Countdown in einer runden Marke
-	local cdSize = pick(V.countdownSize, V.countdownSizeCompact)
-	local badge: Frame = Kit.new("Frame", {
-		Name = "Countdown",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -pick(18, 8)),
-		Size = UDim2.fromOffset(cdSize, cdSize),
-		BackgroundColor3 = TC.white,
-		BackgroundTransparency = 0,
-		ZIndex = 25,
-		corner = Theme.corner.round,
-		stroke = { color = TC.outline, thickness = Theme.stroke.panel },
-		gradient = Theme.buttons.amber,
-	}, stage)
-	local number = Kit.text({
-		Name = "Number",
-		text = "3",
-		font = "title",
-		size = math.floor(cdSize * 0.62),
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 26,
-		textStroke = 4,
-	}, badge)
-	local numberScale = Kit.new("UIScale", {}, badge)
-	local ready = Kit.text({
-		Name = "Ready",
-		text = KT.vsReady,
-		font = "title",
-		size = pick(20, 14),
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0, -6),
-		Size = UDim2.fromOffset(400, pick(24, 16)),
-		ZIndex = 26,
-	}, badge)
-	local _ = ready
-
+	local vs = label("VS",KT.vs,.5,.47,.18,132,8,TC.white)
+	vs.Font = Enum.Font.GothamBlack
+	vs.Rotation = -10
+	Base.gradient(vs,{top=Color3.fromHex("FFF8A0"),bottom=Color3.fromHex("FF9100")})
+	local vsScale = Kit.new("UIScale",{Scale=2.5},vs)
+	tween(vsScale,.38,{Scale=1},Enum.EasingStyle.Back)
+	local cdSize = px(90)
+	local badge = panel("Countdown",.5,.905,0,0,9,TC.white)
+	badge.Size = UDim2.fromOffset(cdSize,cdSize)
+	Base.corner(badge,999)
+	Base.stroke(badge,{color=ink,thickness=px(5)})
+	Base.gradient(badge,Theme.buttons.amber)
+	local number = Kit.text({Name="Number",text="3",font="title",size=px(54),
+		Size=pos(1,1),ZIndex=10,textStroke=px(4)},badge)
+	local numberScale = Kit.new("UIScale",{},badge)
 	local handle = {}
 	local lastShown = -1
 	local closing = false
@@ -560,10 +388,6 @@ function Flow.vs(state: any, opts: { [string]: any }?): any
 		end
 		closing = true
 		tween(canvas, 0.35, { GroupTransparency = 1 })
-		tween(cover, 0.35, { BackgroundTransparency = 1 })
-		for _, frame in sideCovers do
-			tween(frame, 0.35, { BackgroundTransparency = 1 })
-		end
 		task.delay(0.4, function()
 			root:Destroy()
 		end)
@@ -576,6 +400,21 @@ function Flow.vs(state: any, opts: { [string]: any }?): any
 		root:Destroy()
 	end
 	return handle
+end
+
+function Flow.vs(state: any, opts: { [string]: any }?): any
+	local player = game:GetService("Players").LocalPlayer
+	-- Separate GUI so the scenery fills the top inset and camera cutouts too.
+	local root: ScreenGui = Kit.new("ScreenGui", {
+		Name = "KampfVs", DisplayOrder = 34, ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.None, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	}, player.PlayerGui)
+	local ok, result = pcall(buildVs, root, state, opts)
+	if not ok then
+		root:Destroy()
+		error(result)
+	end
+	return result
 end
 
 return Flow

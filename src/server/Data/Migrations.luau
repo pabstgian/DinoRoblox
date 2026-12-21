@@ -301,6 +301,9 @@ local function sanitize(data: any, notes: { string })
 				if entry.returned == true then
 					clean.returned = true
 				end
+				if entry.dragon == true then -- 21.12.2026: Scales/Crystals der Drachenwelt
+					clean.dragon = true
+				end
 				table.insert(mailbox, clean)
 			end
 		end

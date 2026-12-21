@@ -2,11 +2,9 @@
 --[[
 	DrawUIController/Banners.luau – Server-Ansagen für seltene Züge (Agent 25).
 
-	Draw.Announcement (Server -> alle) wird hier als Banner gezeigt:
-	  - gestapelt oben in der Mitte, höchstens Settings.banners.maxVisible gleichzeitig, jede so lange wie
-	    der Server sagt (displaySeconds, Standard 6 s); weitere warten (der Server bündelt Legendäre schon).
-	  - im Kampf (Spieler-Attribut InBattle) klein am linken Rand, höchstens maxVisibleInBattle – nie über
-	    dem Kampf.
+	Draw.Announcement (Server -> alle) zeigt oben einen Fund mit Seltenheit und Dino.
+	Die gemeinsame Warteschlange mit Shop-Ansagen hält den Platz im Spiel frei.
+	Im Kampf bleibt der Hinweis klein am linken Rand.
 	  - Secret: grosses Regenbogen-Banner, Regenbogenstrahl in der Welt beim Spieler, der es gezogen hat,
 	    und die Musik stoppt kurz (für alle Spieler auf dem Server, jeder Client macht das lokal).
 	  - Eigene Ansagen (userId = ich) werden zurückgehalten, bis die eigene Show die Karte aufgedeckt hat
@@ -26,18 +24,16 @@ local Workspace = game:GetService("Workspace")
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
 
-local C = Settings.colors
+-- Nur das Darstellungsmodul laden, nicht den Shop-Controller selbst.
+local Banner = require(script.Parent.Parent:WaitForChild("ShopFxController"):WaitForChild("Banner") :: ModuleScript)
 local B = Settings.banners
 
 local Banners = {}
 
 local localPlayer = Players.LocalPlayer
 
-local ui: { [string]: any } = {}
-local pending: { any } = {}
-local held: { { entry: any, at: number } } = {}
-local visibleCount = 0
-local ctrl: any = nil
+local screen: ScreenGui? = nil
+local held: { { entry: any } } = {}
 
 ---------------------------------------------------------------------------
 -- Hilfen
@@ -51,7 +47,7 @@ local function entryColor(entry: any): Color3
 	if typeof(entry.color) == "Color3" then
 		return entry.color
 	end
-	return C.accent
+	return Settings.colors.accent
 end
 
 ---------------------------------------------------------------------------
@@ -197,200 +193,38 @@ end
 -- Banner
 ---------------------------------------------------------------------------
 
-local pump: () -> ()
-
---- Icon der Ansage (links im Kreis).
-local function bannerEmoji(entry: any, isSecret: boolean): string
-	if isSecret then
-		return "🌈"
-	elseif entry.rarity == "Mythic" then
-		return "☄️"
-	elseif entry.rarity == "Legendary" then
-		return Gui.emoji("star", "⭐")
-	end
-	return "✨"
-end
-
---- Banner im Roblox-Stil (UI-Stil-Runde 08.12.2026): dunkle Fläche in Seltenheits-Ton, dicker Rand,
---- Icon-Kreis in Seltenheits-Farbe, Seltenheit gross (FredokaOne), Text mit dunklem Rand.
---- Legendär und Mythisch: Rahmen in Seltenheits-Farbe mit Glanz (Kit.shine); Secret: Regenbogen.
-local function makeBanner(entry: any, compact: boolean): Frame
-	local color = entryColor(entry)
-	local isSecret = entry.secret == true or entry.rarity == "Secret"
-	local isMythic = entry.rarity == "Mythic"
-	local shiny = entry.rarity == "Legendary" or isMythic
-	local width = if compact then B.battleWidth else B.width
-	local height = if compact then B.battleHeight else (if isSecret then B.height * 1.5 else B.height)
-	local frame: Frame = Gui.new("Frame", {
-		Name = "Banner",
-		Size = UDim2.fromOffset(width, height),
-		BackgroundColor3 = if isSecret then Color3.new(1, 1, 1) else C.panelDark:Lerp(color, 0.3),
-		BackgroundTransparency = if compact then 0.2 else 0.04,
-		BorderSizePixel = 0,
-		LayoutOrder = -math.floor(os.clock() * 100),
-	})
-	Gui.corner(frame, Settings.corner.m)
-	local stroke = Gui.stroke(
-		frame,
-		if isSecret then Color3.new(1, 1, 1) elseif shiny then color else C.outline,
-		if compact then Settings.strokeWidth.thin else Settings.strokeWidth.button,
-		0
-	)
-	if isSecret then
-		local gradient = Gui.gradient(frame, Gui.rainbowSequence(), 0)
-		local strokeGradient = Gui.gradient(stroke, Gui.rainbowSequence(0.5), 0)
-		local t = 0
-		local conn: RBXScriptConnection? = nil
-		conn = RunService.RenderStepped:Connect(function(dt: number)
-			if frame.Parent == nil then
-				if conn then
-					conn:Disconnect()
-				end
-				return
-			end
-			t += dt
-			gradient.Offset = Vector2.new(math.sin(t * 1.5) * 0.3, 0)
-			strokeGradient.Rotation = (t * 120) % 360
-		end)
-	else
-		Gui.gradient(frame, Gui.buttonGradient(), 90)
-		local kit = Gui.Kit
-		if shiny and kit and type(kit.shine) == "function" then
-			-- Glanz läuft um den Rahmen; der Verlauf färbt ihn, darum Grundfarbe weiss
-			if pcall(kit.shine, stroke, color) then
-				stroke.Color = Color3.new(1, 1, 1)
-			end
-		end
-		if isMythic then
-			local t = 0
-			local conn: RBXScriptConnection? = nil
-			conn = RunService.RenderStepped:Connect(function(dt: number)
-				if frame.Parent == nil then
-					if conn then
-						conn:Disconnect()
-					end
-					return
-				end
-				t += dt
-				stroke.Transparency = 0.5 - 0.5 * math.sin(t * 6)
-			end)
-		end
-	end
-	-- Icon-Kreis links in Seltenheits-Farbe
-	local iconSize = height - (if compact then 10 else 14)
-	local inset = if compact then 6 else 10
-	local circle: Frame = Gui.new("Frame", {
-		Name = "Icon",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, inset, 0.5, 0),
-		Size = UDim2.fromOffset(iconSize, iconSize),
-		BackgroundColor3 = if isSecret then Color3.new(1, 1, 1) else color,
-		BorderSizePixel = 0,
-		Parent = frame,
-	})
-	Gui.round(circle)
-	Gui.stroke(circle, C.outline, if compact then 1.5 else 2.5, 0)
-	Gui.gradient(circle, if isSecret then Gui.rainbowSequence(0.25) else Gui.buttonGradient(), if isSecret then 45 else 90)
-	local iconLabel = Gui.label({
-		Name = "Emoji",
-		Size = UDim2.fromScale(1, 1),
-		Text = bannerEmoji(entry, isSecret),
-		TextScaled = true,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Settings.fontTitle,
-		Parent = circle,
-	})
-	Gui.textSize(iconLabel, if compact then 20 else 34, 8)
-	local textLeft = inset + iconSize + (if compact then 6 else 12)
-	local rarityText = tostring(entry.rarityName or entry.rarity or "")
-	local tag = Gui.label({
-		Name = "Rarity",
-		Position = UDim2.new(0, textLeft, 0, if compact then 2 else 4),
-		Size = UDim2.new(1, -(textLeft + 10), 0.4, 0),
-		Text = string.upper(rarityText) .. (if entry.kind == "bundle" then "  ·  " .. tostring(entry.count or "") .. "×" else ""),
-		TextScaled = true,
-		TextColor3 = if isSecret then Color3.new(1, 1, 1) else Gui.lighten(color, 0.2),
-		Font = Settings.fontTitle,
-		Parent = frame,
-	})
-	Gui.textSize(tag, if compact then 14 else 22, 8)
-	Gui.outline(tag, if compact then 1.5 else 2.5)
-	local text = Gui.label({
-		Name = "Text",
-		Position = UDim2.new(0, textLeft, 0.4, if compact then 2 else 4),
-		Size = UDim2.new(1, -(textLeft + 10), 0.6, if compact then -4 else -8),
-		Text = tostring(entry.text or ""),
-		TextScaled = true,
-		TextColor3 = C.text,
-		Font = Settings.font,
-		Parent = frame,
-	})
-	Gui.textSize(text, if compact then 14 else (if isSecret then 28 else 20), 8)
-	Gui.outline(text, if compact then 1 else 1.5)
-	return frame
-end
-
-local function showBanner(entry: any)
-	local compact = inBattle()
-	local parent: Frame = if compact then ui.battleList else ui.list
-	local frame = makeBanner(entry, compact)
-	local scale: UIScale = Gui.new("UIScale", { Scale = 0.6, Parent = frame })
-	frame.Parent = parent
-	Gui.tween(scale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-	visibleCount += 1
-	if entry.secret == true then
-		Gui.playSound("announceSecret", 1)
-	else
-		Gui.playSound("announce", 0.6)
-	end
-	local seconds = tonumber(entry.displaySeconds) or B.defaultSeconds
-	if entry.secret == true then
-		seconds += 3
-	end
-	task.delay(seconds, function()
-		local tween = Gui.tween(scale, 0.25, { Scale = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		tween.Completed:Wait()
-		frame:Destroy()
-		visibleCount = math.max(visibleCount - 1, 0)
-		pump()
-	end)
-end
-
-pump = function()
-	local limit = if inBattle() then B.maxVisibleInBattle else B.maxVisible
-	while visibleCount < limit and #pending > 0 do
-		-- Secret zuerst, sonst in Ankunftsreihenfolge
-		local pick = 1
-		for index, entry in pending do
-			if entry.secret == true then
-				pick = index
-				break
-			end
-		end
-		local entry = table.remove(pending, pick)
-		if entry then
-			showBanner(entry)
-		end
-	end
-end
-
 local function enqueue(entry: any)
-	table.insert(pending, entry)
-	while #pending > B.maxQueued do
-		-- älteste nicht-Secret-Ansage fällt weg
-		local dropped = false
-		for index, waiting in pending do
-			if waiting.secret ~= true then
-				table.remove(pending, index)
-				dropped = true
-				break
-			end
-		end
-		if not dropped then
-			table.remove(pending, 1)
-		end
+	local secret = entry.secret == true or entry.rarity == "Secret"
+	local heading = tostring(entry.rarityName or entry.rarity or "Dino")
+	if entry.kind == "bundle" and entry.count then
+		heading = `{entry.count}× {heading}`
 	end
-	pump()
+	local color = entryColor(entry)
+	-- 19.12.2026: kurzer Text (die Seltenheit steht schon im Titel), damit die kleine Karte lesbar bleibt
+	local detail = tostring(entry.text or "")
+	if entry.kind == "single" and entry.displayName and entry.dinoName then
+		local variant = if entry.variant ~= nil and entry.variant ~= "None" and entry.variantName then `{entry.variantName}-` else ""
+		detail = `{entry.displayName}: {variant}{entry.dinoName}`
+	end
+	local icon = if secret then "eggRare" elseif entry.rarity == "Godly" then "team"
+		elseif entry.rarity == "Mythic" then "eggHatch" else "eggGolden"
+	Banner.draw({
+		host = screen,
+		title = heading,
+		detail = detail,
+		icon = icon,
+		family = { top = Gui.lighten(color, 0.32), bottom = Gui.darken(color, 0.15) },
+		rainbow = if secret then Gui.rainbowSequence() else nil,
+		seconds = (tonumber(entry.displaySeconds) or B.defaultSeconds) + (if secret then 2 else 0),
+		maxQueued = B.maxQueued,
+		width = B.width,
+		height = if secret then B.height * 1.2 else B.height,
+		battleWidth = B.battleWidth,
+		phoneScale = B.phoneScale,
+		onShow = function()
+			Gui.playSound(if secret then "announceSecret" else "announce", if secret then 1 else 0.6)
+		end,
+	})
 end
 
 --- Spezial-Effekte einer Ansage (Secret: Musik stoppt, Regenbogenstrahl in der Welt).
@@ -415,9 +249,11 @@ end
 -- Öffentlich
 ---------------------------------------------------------------------------
 
-function Banners.init(parent: Instance, controller: any)
-	ctrl = controller
-	local screen: ScreenGui = Gui.new("ScreenGui", {
+function Banners.init(parent: Instance, _controller: any)
+	if screen and screen.Parent then
+		return
+	end
+	screen = Gui.new("ScreenGui", {
 		Name = "DrawAnnouncements",
 		DisplayOrder = Settings.displayOrder.banners,
 		IgnoreGuiInset = false,
@@ -425,55 +261,6 @@ function Banners.init(parent: Instance, controller: any)
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Parent = parent,
 	})
-	ui.screen = screen
-	local list: Frame = Gui.new("Frame", {
-		Name = "Top",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 8),
-		Size = UDim2.fromOffset(B.width, (B.height * 1.5 + 8) * B.maxVisible),
-		BackgroundTransparency = 1,
-		Parent = screen,
-	})
-	Gui.list(list, Enum.FillDirection.Vertical, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Top)
-	ui.list = list
-	local battleList: Frame = Gui.new("Frame", {
-		Name = "Battle",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 8, 0.42, 0),
-		Size = UDim2.fromOffset(B.battleWidth, (B.battleHeight + 6) * B.maxVisibleInBattle),
-		BackgroundTransparency = 1,
-		Parent = screen,
-	})
-	Gui.list(battleList, Enum.FillDirection.Vertical, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Top)
-	ui.battleList = battleList
-
-	-- Handy: Banner verkleinern
-	local scaleTop: UIScale = Gui.new("UIScale", { Parent = list })
-	local scaleBattle: UIScale = Gui.new("UIScale", { Parent = battleList })
-	local function rescale()
-		local abs = screen.AbsoluteSize
-		local s = math.clamp(math.min(abs.X / (B.width + 40), abs.Y / 600), 0.55, 1)
-		scaleTop.Scale = s
-		scaleBattle.Scale = math.clamp(abs.Y / 600, 0.6, 1)
-	end
-	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
-	rescale()
-
-	-- zurückgehaltene eigene Ansagen spätestens nach ownHoldMaxSeconds zeigen
-	task.spawn(function()
-		while true do
-			task.wait(1)
-			local now = os.clock()
-			for index = #held, 1, -1 do
-				if now - held[index].at >= B.ownHoldMaxSeconds then
-					release(index)
-				end
-			end
-		end
-	end)
-	localPlayer:GetAttributeChangedSignal("InBattle"):Connect(function()
-		pump()
-	end)
 end
 
 --- Neue Ansage vom Server.
@@ -484,7 +271,12 @@ function Banners.handle(entry: any)
 	local own = entry.kind == "single" and tonumber(entry.userId) == localPlayer.UserId
 	if own then
 		-- Die Ansage kommt vor dem Ergebnis an: bis zur eigenen Show zurückhalten (Überraschung)
-		table.insert(held, { entry = entry, at = os.clock() })
+		local item = { entry = entry }
+		table.insert(held, item)
+		task.delay(B.ownHoldMaxSeconds, function()
+			local index = table.find(held, item)
+			if index then release(index) end
+		end)
 		return
 	end
 	specialEffects(entry)

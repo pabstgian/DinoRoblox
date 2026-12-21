@@ -29,44 +29,44 @@ local Style = require(script.Parent.Parent.UIStyle.Theme)
 local Theme = {}
 
 ---------------------------------------------------------------------------
--- Grundfarben (neuer Look 10.12.2026 wie UIStyle/Theme: Schiefer-Tafeln, blaue Kopfleiste, fast schwarzer Rand)
+-- Grundfarben aus UIStyle/Theme für ältere Fenster und Hinweise
 ---------------------------------------------------------------------------
 Theme.colors = {
 	-- Flächen
-	overlay = Color3.fromRGB(7, 8, 12), -- 11.12.2026 neutraler Schiefer (wie UIStyle/Theme) -- Abdunkelung hinter Fenstern (mit Transparenz benutzen)
+	overlay = Style.colors.dim,
 	window = Style.colors.panelTop,
 	windowDark = Style.colors.panelBottom,
-	header = Color3.fromRGB(255, 210, 74), -- Titel-Band (Bernstein, Palette «Urwald & Bernstein»)
-	headerDark = Color3.fromRGB(255, 148, 14),
+	header = Style.families.amber.top,
+	headerDark = Style.families.amber.bottom,
 	panel = Style.colors.panelTop,
 	panelDark = Style.colors.field,
 	panelLight = Style.colors.fieldStroke,
 	stroke = Style.colors.fieldStroke,
 	outline = Style.colors.outline,
 	-- Schrift
-	text = Color3.fromRGB(255, 255, 255),
-	textDim = Color3.fromRGB(198, 203, 218),
-	textDark = Color3.fromRGB(13, 14, 18),
+	text = Style.colors.text,
+	textDim = Style.colors.textDim,
+	textDark = Style.colors.textOnLight,
 	-- Knöpfe und Zustände
-	accent = Color3.fromRGB(255, 188, 30), -- Haupt-Knopf (gelb-orange)
-	accentDark = Color3.fromRGB(232, 128, 14),
-	secondary = Color3.fromRGB(124, 129, 146),
-	success = Color3.fromRGB(70, 208, 84),
-	danger = Color3.fromRGB(240, 62, 62),
-	warning = Color3.fromRGB(255, 208, 40),
-	info = Color3.fromRGB(40, 156, 255),
-	purple = Color3.fromRGB(164, 88, 255),
+	accent = Style.colors.accent,
+	accentDark = Style.buttons.amber.bottom,
+	secondary = Style.buttons.inactive.top,
+	success = Style.colors.check,
+	danger = Style.buttons.deny.top,
+	warning = Style.families.amber.top,
+	info = Style.buttons.info.top,
+	purple = Style.families.social.top,
 	pink = Color3.fromRGB(255, 96, 196),
-	disabled = Color3.fromRGB(124, 129, 146),
-	disabledText = Color3.fromRGB(214, 217, 226),
+	disabled = Style.buttons.inactive.bottom,
+	disabledText = Style.colors.textDim,
 	-- Dino-Silhouette (nicht gefundene Einträge) und leere Plätze
-	silhouette = Color3.fromRGB(10, 12, 18),
-	silhouetteBg = Style.colors.panelBottom,
+	silhouette = Style.colors.silhouette,
+	silhouetteBg = Style.colors.field,
 	slotEmpty = Style.colors.field,
 	-- Währung und Glück
-	currency = Color3.fromRGB(255, 214, 72),
-	luck = Color3.fromRGB(96, 240, 120),
-	rebirth = Color3.fromRGB(190, 120, 255),
+	currency = Style.colors.coins,
+	luck = Style.colors.luck,
+	rebirth = Style.families.social.top,
 	hybrid = Color3.fromRGB(40, 210, 200),
 	-- Kampf (eigene / gegnerische Seite) und Ranglisten-Plätze
 	ally = Color3.fromRGB(50, 160, 255),
@@ -88,9 +88,9 @@ Theme.colors = {
 Theme.font = {
 	regular = Style.fonts.text, -- normaler Text (fett, Roblox-Stil)
 	bold = Style.fonts.text,
-	black = Enum.Font.FredokaOne, -- Titel, Zahlen, Knopf-Beschriftung gross
-	title = Enum.Font.FredokaOne,
-	number = Enum.Font.FredokaOne,
+	black = Style.fonts.title,
+	title = Style.fonts.title,
+	number = Style.fonts.number,
 	light = Enum.Font.GothamMedium, -- lange Erklärungen (selten)
 }
 
@@ -106,11 +106,11 @@ Theme.textSize = {
 
 --- Text-Rand (UIStroke "Contextual" auf Text): ab dieser Schriftgrösse, Dicke je Grösse.
 Theme.textStroke = {
-	minSize = 15, -- kleinere Schrift ohne Rand (wird sonst matschig)
-	color = Color3.fromRGB(13, 14, 18),
+	minSize = 11, -- 19.12.2026 helle Tafeln: auch kleine weisse Schrift braucht den Rand (davor 15)
+	color = Style.colors.outline,
 	transparency = 0,
 	--- Dicke = clamp(TextSize * factor, min, max)
-	factor = 0.09,
+	factor = Style.textStroke.factor,
 	min = 1.5,
 	max = 3.5,
 }
@@ -119,7 +119,7 @@ Theme.textStroke = {
 -- Abstände, Ecken, Grössen (virtuelle Pixel)
 ---------------------------------------------------------------------------
 Theme.spacing = { xs = 4, s = 8, m = 12, l = 16, xl = 24 }
-Theme.corner = { s = 6, m = 6, l = 8, xl = 10, round = 999 } -- fast eckig wie die Referenz
+Theme.corner = { s = 6, m = Style.corner.button, l = Style.corner.card, xl = Style.corner.header, round = Style.corner.round }
 
 --- Rand-Dicken (UIStroke Border).
 Theme.strokeWidth = {
@@ -252,7 +252,7 @@ end
 --- Dunklere Version der Seltenheits-Farbe (Kartenhintergrund).
 function Theme.rarityDark(id: string?, amount: number?): Color3
 	local base = Theme.rarityColor(id)
-	return Theme.colors.panelDark:Lerp(base, amount or 0.42)
+	return Style.card.base:Lerp(base, amount or 0.42)
 end
 
 --- Dicke des Kartenrahmens: seltener = dicker.
@@ -274,7 +274,7 @@ end
 --- Verlauf für Kartenflächen einer Seltenheit (oben hell, unten dunkel).
 function Theme.rarityGradient(id: string?): ColorSequence
 	local base = Theme.rarityColor(id)
-	return ColorSequence.new(base:Lerp(Color3.new(1, 1, 1), 0.15), Theme.colors.panelDark:Lerp(base, 0.3))
+	return ColorSequence.new(base:Lerp(Color3.new(1, 1, 1), 0.15), Style.card.base:Lerp(base, 0.3))
 end
 
 --- true für Seltenheiten mit Regenbogen-Rahmen (Secret).
@@ -337,7 +337,7 @@ end
 --- Deutsche Namen der Stats.
 Theme.statNames = {
 	hp = "HP",
-	attack = "Angriff",
+	attack = "Attack",
 	defense = "Verteidigung",
 	speed = "Tempo",
 	special = "Spezial",

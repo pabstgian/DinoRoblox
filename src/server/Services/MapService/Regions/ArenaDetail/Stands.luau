@@ -10,11 +10,15 @@
 	  Parapet, ParapetCap, FlagPole, Flag, StandEnd  Brüstung, Fahnen in Zeitalter-Farbe, Seitenwände (Keile)
 	Zuschauer (Ordner Crowd): EINE Vorlage (Model "Spectator": Rumpf + Kopf), geklont und umgefärbt, manchmal mit
 	erhobenem Arm oder Mütze. Locker verteilt (crowd.density, höchstens crowd.max), MeshSlot "Spectator".
-	Python-Nachbau: tools/mapview/detail_arena.py build_stands, build_crowd (Zufall seed + 3).
+	Ausbau 19.12.2026 (Upscale, rund 55 Teile): RowTrim (farbige Stufenkanten), Sitzblöcke im Wechsel getönt, je zwei
+	gestreifte Sonnensegel (Sail, SailPole) und eine Loge (Box*) mit Giebel auf West und Ost. Zuschauer: ein Teil trägt
+	die Farben der Arena (West Banner, Ost Zierfarbe), ohne zusätzlichen Zufalls-Zug.
+	Python-Nachbau (Stand vor dem Ausbau): tools/mapview/detail_arena.py build_stands, build_crowd (Zufall seed + 3).
 ]]
 
 local Blocks = require(script.Parent.Parent.Parent.Blocks)
 local Util = require(script.Parent.Util)
+local Walls = require(script.Parent.Walls)
 
 local Stands = {}
 
@@ -56,6 +60,44 @@ local function sections(L: number, xs: { number }, aw: number): { { number } }
 	end
 	table.insert(out, { left, L / 2 })
 	return out
+end
+
+--- Gestreiftes Sonnensegel: hinten hoch an der Brüstung, vorne tiefer auf zwei Stangen. x = Mitte entlang der Tribüne.
+local function sail(K: Util.Kit, c: Blocks.Ctx, x: number, width: number, D: number, topN: number, frontFloor: number)
+	local z0, z1 = D - 19, D - 1.2
+	local y0, y1 = topN + 5, topN + 14
+	local dy, dz = y1 - y0, z1 - z0
+	local tilt = CFrame.new(x, (y0 + y1) / 2, (z0 + z1) / 2) * CFrame.Angles(-math.atan2(dy, dz), 0, 0)
+	local len = math.sqrt(dy * dy + dz * dz)
+	for i = 0, 3 do
+		Util.part(c, "Sail", tilt * CFrame.new((i - 1.5) * width / 4, 0, 0), V3(width / 4, 0.5, len), if i % 2 == 0 then K.banner else Util.tone(K.trim, 0.25), {
+			shadow = true,
+		})
+	end
+	for _, side in { -1, 1 } do
+		local px = x + side * (width / 2 - 0.6)
+		Util.part(c, "SailPole", CFrame.new(px, (frontFloor + y0 + 1.2) / 2, z0 + 0.8), V3(0.9, y0 + 1.2 - frontFloor, 0.9), K.metal, { material = "Metal" })
+		Util.part(c, "SailPole", CFrame.new(px, (topN + y1 + 1.6) / 2, z1 - 0.2), V3(1.1, y1 + 1.6 - topN, 1.1), K.metal, { material = "Metal" })
+	end
+end
+
+--- Loge über der Brüstung in der Mitte der Tribüne: Boden, Rückwand, Pfosten, Brüstung, Giebeldach.
+local function box(K: Util.Kit, c: Blocks.Ctx, D: number, floorY: number)
+	local W = 28
+	local mWood = Walls.material(K, "wood", K.mWood)
+	local y0, y1 = floorY + 1, floorY + 13
+	Util.part(c, "BoxFloor", CFrame.new(0, floorY + 0.5, D - 1), V3(W, 1, 10), K.trunk, { material = mWood })
+	Util.part(c, "BoxBack", CFrame.new(0, (y0 + y1) / 2, D + 3.2), V3(W, y1 - y0, 1), Util.tone(K.wood, -0.35), { material = "WoodPlanks" })
+	Util.part(c, "BoxFront", CFrame.new(0, y0 + 1.7, D - 5.8), V3(W + 0.4, 3.6, 0.8), K.banner)
+	for _, side in { -1, 1 } do
+		Util.part(c, "BoxPost", CFrame.new(side * (W / 2 - 1), (y0 + y1) / 2, D - 5), V3(2.2, y1 - y0, 2.2), K.trunk, { material = mWood })
+		-- Giebel: zwei Keile, hohe Seite in der Mitte
+		Util.part(c, "BoxRoof", Util.fromAxes(V3(side * (W + 4) / 4, y1 + 4.5, D - 1), V3(0, 0, side), V3(0, 1, 0)), V3(12, 7, (W + 4) / 2), K.banner, {
+			shape = "Wedge",
+			shadow = true,
+		})
+	end
+	Util.part(c, "BoxEave", CFrame.new(0, y1 + 0.5, D - 1), V3(W + 5, 1, 12.6), K.trim)
 end
 
 function Stands.build(K: Util.Kit, ctx: Blocks.Ctx)
@@ -118,9 +160,10 @@ function Stands.build(K: Util.Kit, ctx: Blocks.Ctx)
 		for k = 1, n do
 			local tk = top + k * rr
 			local zs = (k - 1) * rd + se.inset + se.depth / 2
-			for _, sec in sections(L, xa, aw) do
+			for si, sec in sections(L, xa, aw) do
 				local s0, s1 = sec[1], sec[2]
-				Util.part(c, "Seat", CFrame.new((s0 + s1) / 2, tk + se.height / 2, zs), V3(s1 - s0 - 0.6, se.height, se.depth), seatColor, {
+				local tint = if si % 2 == 1 then seatColor:Lerp(K.banner, 0.65) else seatColor:Lerp(K.trim, 0.45)
+				Util.part(c, "Seat", CFrame.new((s0 + s1) / 2, tk + se.height / 2, zs), V3(s1 - s0 - 0.6, se.height, se.depth), tint, {
 					material = "WoodPlanks",
 				})
 			end
@@ -166,8 +209,19 @@ function Stands.build(K: Util.Kit, ctx: Blocks.Ctx)
 				CFrame.new(x + fw / 2 + 0.25, y0 + s.flagHeight - fh / 2 - 0.4, D - 0.4),
 				V3(fw, fh, 0.2),
 				if fi % 2 == 1 then K.banner else K.trim,
-				{ material = "Fabric", mesh = "Flag" }
+				{ mesh = "Flag" }
 			)
+		end
+		-- Ausbau: farbige Stufenkanten (jede zweite Reihe), Sonnensegel und Loge (nicht im Süden, dort steht die Tafel)
+		for k = 1, n, 2 do
+			Util.part(c, "RowTrim", CFrame.new(0, top + k * rr - 0.45, (k - 1) * rd - 0.1), V3(L - 0.4, 1, 0.4), if k % 4 == 1 then K.trim else K.banner)
+		end
+		if sd.name ~= "South" then
+			local row = math.floor((D - 19 + 0.8) / rd) + 1
+			for _, side in { -1, 1 } do
+				sail(K, c, side * L / 4, 38, D, topN, top + row * rr)
+			end
+			box(K, c, D, topN + s.parapet + 0.45)
 		end
 		for _, side in { -1, 1 } do
 			Util.part(c, "StandEnd", CFrame.new(side * (L / 2 + 0.75), (top + topN + s.parapet) / 2, D / 2), V3(1.5, topN + s.parapet - top, D), dark, {
@@ -237,7 +291,9 @@ function Stands.crowd(K: Util.Kit, ctx: Blocks.Ctx): number
 						local fig = base:Clone()
 						local torso = fig:FindFirstChild("FanTorso") :: BasePart
 						local head = fig:FindFirstChild("FanHead") :: BasePart
-						torso.Color = shirt
+						-- rund jeder dritte trägt die Farben der Arena (aus r abgeleitet, kein neuer Zufalls-Zug)
+						local team = (r * 7) % 1 < 0.36
+						torso.Color = if team then (if sd.name == "West" then K.banner else K.trim) else shirt
 						head.Color = skin
 						fig:PivotTo(standCf * F)
 						fig.Parent = ctx.parent

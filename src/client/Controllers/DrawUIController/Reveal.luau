@@ -24,12 +24,17 @@
 
 	Ei-Kino 11.12.2026: Es erscheint keine Karte mehr. Jeder Dino schlüpft aus einem Ei (CardView dinoOnly, Ei in der Farbe des
 	gekauften Eis) mit der Show seiner Seltenheit aus EggShow.luau; im Raster öffnen sich kleine Eier am Platz (EggShow.quick).
-	Jede Show endet spätestens nach Settings.maxShowSeconds (10 s).
+	Für Secret gilt eine eigene Zeitgrenze, sonst Settings.maxShowSeconds.
 
 	Reveal.init(screenParent, ctrl)   einmal
 	Reveal.push(result)               Ergebnis anzeigen (Auto Open unter Settings.autoBigRevealFromOrder:
 	                                  nur Liste, Rückgabe false)
 	Reveal.skip(), primaryAction(), secondaryAction(), isVisible(), setPaused(bool), closeAll()
+
+	16.12.2026 (Wunsch des Nutzers, "wenn man weiter drückt, öffnet es das nächste Ei"): Leertaste/Enter/Controller A
+	überspringen bzw. schliessen nur noch, sie kaufen nie. "Nochmal öffnen" geht nur per Klick auf den Knopf und erst
+	Settings.againArmSeconds nach dem Ende der Show und nach dem letzten Weiter-/Überspringen-Druck (der Knopf liegt
+	dort, wo vorher "Überspringen" war). Controller: vorgewählt ist "Weiter".
 ]]
 
 local GuiService = game:GetService("GuiService")
@@ -37,6 +42,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local EggModel = require(ReplicatedStorage.Shared.Modules.EggModel)
 local Eggs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript)
 
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
@@ -44,11 +50,12 @@ local Gui = require(script.Parent:WaitForChild("Gui") :: ModuleScript)
 local Fx = require(script.Parent:WaitForChild("Fx") :: ModuleScript)
 local CardView = require(script.Parent:WaitForChild("CardView") :: ModuleScript)
 local RarityShow = require(script.Parent:WaitForChild("RarityShow") :: ModuleScript)
+local HatchLight = require(script.Parent:WaitForChild("HatchLight") :: ModuleScript)
 local EggShow = require(script.Parent:WaitForChild("EggShow") :: ModuleScript)
 local VariantFx = require(script.Parent:WaitForChild("VariantFx") :: ModuleScript)
+local VariantBackdrop = require(script.Parent:WaitForChild("VariantBackdrop") :: ModuleScript)
 
 local C = Settings.colors
-local BASE_DIM = .56
 
 local Reveal = {}
 
@@ -65,6 +72,7 @@ type Job = {
 	stage: string?,
 	--- Eier statt Packs 09.12.2026: Ei-ID eines Ei-Kaufs (packId), nur dann gibt es "Nochmal öffnen".
 	egg: string?,
+	useFallback: boolean?,
 	maxOrder: number,
 }
 
@@ -105,6 +113,19 @@ local current: {
 }
 
 local stepConnection: RBXScriptConnection? = nil
+--- 16.12.2026: os.clock(), ab dem "Nochmal öffnen" einen Klick annimmt (siehe Kopf).
+local againArmedAt = 0
+--- 19.12.2026 (Nutzer: "Nochmal-öffnen-Knopf verbuggt"): Klicks auf den grauen Knopf verlängerten die Sperre, wer
+--- schnell klickte, kam nie durch. Jetzt: kurze feste Sperre; nur eine laufende Klick-Serie kauft nichts.
+local AGAIN_SERIES_GAP = 0.3
+local lastAgainClick = 0
+--- Klick während des Kauf-Abstands: dieser Auftrag wird gekauft, sobald der Knopf wieder frei ist.
+local againWanted: any = nil
+
+local function noteAdvanceInput()
+	lastAgainClick = os.clock()
+	againArmedAt = math.max(againArmedAt, os.clock() + Settings.againArmSeconds)
+end
 
 ---------------------------------------------------------------------------
 -- Hilfen
@@ -128,6 +149,62 @@ end
 
 local function orderOf(card: any): number
 	return tonumber(card.rarityOrder) or 1
+end
+
+--- 15.12.2026 (Wunsch des Nutzers, ersetzt "ab Legendär gar nicht überspringen"): Das Öffnen des Eis lässt sich
+--- immer überspringen. Hat ein Dino ab Episch eine Variante, läuft danach das Drehen (Varianten-Verwandlung) trotzdem,
+--- und das lässt sich nicht überspringen. Andere Karten im selben Ei-Paket werden beim Überspringen sofort aufgedeckt.
+local PROTECT_FROM_ORDER = 4 -- Episch (Config/Rarities)
+--- 15.12.2026 (Wunsch des Nutzers): Varianten ab Shadow (Shadow, Neon, Galaxy; Config/Variants order >= 4) zeigen
+--- das Drehen bei JEDER Seltenheit, auch beim Mehrfach-Öffnen als grosse Show.
+--- 19.12.2026 (Wunsch des Nutzers): auch Rainbow (order 3), damit sein Hintergrund immer zu sehen ist. Vorher 4.
+local FORCE_VARIANT_FROM_ORDER = 3
+local variantsConfig: any = require(ReplicatedStorage.Shared.Config.Variants)
+local function forcedVariant(card: any): boolean
+	if type(card) ~= "table" or type(card.variant) ~= "string" or card.variant == "None" then
+		return false
+	end
+	local def = variantsConfig.get(card.variant)
+	return def ~= nil and (tonumber(def.order) or 0) >= FORCE_VARIANT_FROM_ORDER
+end
+--- 15.12.2026 (Nutzer: Legendär ohne Variante liess sich ganz überspringen): ab Episch IMMER geschützt, auch ohne
+--- Variante. Überspringen kürzt dann nur das Öffnen des Eis; das Drehen (EggShow.morph) muss man anschauen.
+local function isProtected(card: any): boolean
+	if type(card) ~= "table" then
+		return false
+	end
+	-- 15.12.2026 (Wunsch des Nutzers): Episch OHNE Variante ganz überspringbar; Episch MIT Variante geschützt,
+	-- ab Legendär immer (dazu fullyLocked unten), Shadow/Neon/Galaxy bei jeder Seltenheit.
+	local order = orderOf(card)
+	local hasVariant = type(card.variant) == "string" and card.variant ~= "None" and card.variant ~= ""
+	return order > PROTECT_FROM_ORDER or (order == PROTECT_FROM_ORDER and hasVariant) or forcedVariant(card)
+end
+
+--- 15.12.2026 (Wunsch des Nutzers): ab Legendär (Legendär, Mythisch, Secret) lässt sich die GANZE Show nicht
+--- überspringen, auch das Aufknacken des Eis nicht. Episch: Ei überspringbar, Drehen nicht (isProtected).
+--- Pause/Schliessen vom Spiel (Reveal.skip(true)) und die Sicherheitsgrenze maxShowSeconds wirken weiter.
+local FULL_LOCK_FROM_ORDER = 5
+--- 19.12.2026 (Wunsch des Nutzers: "ab Shadow oder höher muss man 100 % der Animation abwarten"): Shadow, Neon und Galaxy
+--- (Config/Variants order >= 4) sperren bei JEDER Seltenheit die ganze Show, auch Gewöhnlich.
+local FULL_LOCK_FROM_VARIANT = 4
+local function variantOrderOf(card: any): number
+	if type(card.variant) ~= "string" or card.variant == "None" then
+		return 0
+	end
+	local def = variantsConfig.get(card.variant)
+	return if def ~= nil then tonumber(def.order) or 0 else 0
+end
+local function fullyLocked(card: any): boolean
+	return type(card) == "table"
+		and (orderOf(card) >= FULL_LOCK_FROM_ORDER or variantOrderOf(card) >= FULL_LOCK_FROM_VARIANT)
+end
+local function protectedPending(): boolean
+	for _, slot in current.slots do
+		if (slot.ctx == nil or not slot.ctx.finalized) and isProtected(slot.view.card) then
+			return true
+		end
+	end
+	return false
 end
 
 local function call(name: string, ...: any): any
@@ -283,15 +360,6 @@ local function build(parent: Instance)
 		Parent = ui.grid,
 	})
 	ui.grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutGrid)
-	ui.spotDim = Gui.new("Frame", {
-		Name = "SpotDim",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = C.outline,
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ZIndex = 5,
-		Parent = root,
-	})
 	-- Grosse Karte in der Mitte (UI-Stil-Runde 08.12.2026): oben Platz für den Schriftzug (y 0.09),
 	-- unten für die Leiste. Ei-Kino 11.12.2026: quadratische Bühne für Ei und Dino (Settings.hatchAspect).
 	ui.spot = Gui.new("Frame", {
@@ -384,7 +452,7 @@ local function build(parent: Instance)
 		Size = UDim2.new(0, 210, 0, 52),
 		BackgroundColor3 = C.secondary,
 		AutoButtonColor = false,
-		Text = "Überspringen",
+		Text = "Skip",
 		ZIndex = 10,
 		Parent = bar,
 	}, function()
@@ -408,7 +476,7 @@ local function build(parent: Instance)
 		LayoutOrder = 5,
 		Size = UDim2.new(0, 250, 0, 56),
 		AutoButtonColor = false,
-		Text = "Nochmal öffnen",
+		Text = "Open again",
 		TextSize = 22,
 		ZIndex = 10,
 		ClipsDescendants = true,
@@ -457,7 +525,7 @@ function Reveal.refreshBar()
 	local hasFast = call("hasFastOpen") == true
 	local fastOn = call("isFastMode") == true
 	ui.fastButton.Visible = hasFast
-	ui.fastButton.Text = Gui.emoji("boost", "⚡") .. (if fastOn then " AN" else " AUS")
+	ui.fastButton.Text = Gui.emoji("boost", "⚡") .. (if fastOn then " ON" else " OFF")
 	ui.fastButton.BackgroundColor3 = if fastOn then C.good else C.locked
 	ui.skipButton.Visible = phase == "show"
 	ui.continueButton.Visible = phase == "done"
@@ -491,7 +559,7 @@ function Reveal.refreshBar()
 			table.insert(parts, Gui.emoji("luck", "🍀") .. " " .. job.result.luckText)
 		end
 		if type(job.result.wanted) == "number" and job.result.wanted > count and job.source ~= "Pack" and job.source ~= "PackReward" then
-			table.insert(parts, Gui.emoji("inventory", "🎒") .. " Fast voll!")
+			table.insert(parts, Gui.emoji("inventory", "🎒") .. " Almost full!")
 			nearFull = true
 		end
 		info = table.concat(parts, "   ")
@@ -513,19 +581,28 @@ local function updateAgainButton()
 	end
 	local count = if job then #job.cards else 1
 	local suffix = if count > 1 and state.enabled then ` ×{count}` else ""
-	button.Text = (state.againLabel or "Nochmal öffnen") .. suffix
-	button.BackgroundColor3 = if state.enabled then Color3.fromHex("58DF3F") else C.locked
+	button.Text = (state.againLabel or "Open again") .. suffix
+	-- 16.12.2026: grau, solange der Knopf noch nicht scharf ist (gerade weitergeklickt)
+	local armed = os.clock() >= againArmedAt
+	button.BackgroundColor3 = if state.enabled and armed then Color3.fromHex("58DF3F") else C.locked
 	ui.againFill.Size = UDim2.fromScale(math.clamp(1 - (state.progress or 1), 0, 1), 1)
+	if againWanted ~= nil and againWanted ~= job then
+		againWanted = nil
+	elseif againWanted ~= nil and state.enabled and current.phase == "done" then
+		againWanted = nil
+		call("requestDraw", job.egg, #job.cards)
+	end
 end
 
 local function selectDefaultButton()
 	if not usingGamepad() then
 		return
 	end
-	if ui.againButton.Visible then
-		GuiService.SelectedObject = ui.againButton
-	elseif ui.continueButton.Visible then
+	-- 16.12.2026: "Weiter" zuerst (A zum Weiterdrücken darf nie das nächste Ei kaufen)
+	if ui.continueButton.Visible then
 		GuiService.SelectedObject = ui.continueButton
+	elseif ui.againButton.Visible then
+		GuiService.SelectedObject = ui.againButton
 	elseif ui.skipButton.Visible then
 		GuiService.SelectedObject = ui.skipButton
 	end
@@ -566,8 +643,6 @@ local function setVisible(on: boolean)
 				table.insert(hiddenLayers,root)
 			end
 		end
-		ui.bg.BackgroundTransparency = 1
-		Gui.tween(ui.bg, 0.25, { BackgroundTransparency = BASE_DIM })
 		if stepConnection == nil then
 			stepConnection = RunService.RenderStepped:Connect(function(dt: number)
 				for _, slot in current.slots do
@@ -611,15 +686,24 @@ local function eggColorsOf(eggId: string?): (Color3?, Color3?)
 	return colorValue, accentValue
 end
 
+--- Modell in ReplicatedStorage/EggModels: Drachen-Eier (eggShell "Drache_...") haben ihr eigenes, sonst das Ei selbst.
+local function modelIdOf(job: any): string
+	local shell = job.result and job.result.eggShell
+	return if type(shell) == "string" and shell:sub(1, 7) == "Drache_" then shell else job.egg
+end
+
 local function makeSlot(card: any, portal: string?, eggId: string?): Slot
 	local eggColor, eggAccent = eggColorsOf(eggId)
 	local view = CardView.new(card, { portal = portal, fullDetail = current.job ~= nil and #current.job.cards == 1, dinoOnly = true, eggColor = eggColor, eggAccent = eggAccent })
 	-- echtes Ei-Modell statt Ei-Bild (fehlt es, bleibt das Bild)
-	local okOdds, errOdds = pcall(EggShow.attachOdds, view, eggId)
+	-- 16.12.2026 (Wunsch des Nutzers): Pass-Hybrid-Ei zeigt seine eigene Schale (result.eggShell = "Hybrid")
+	local shell = if current.job and type(current.job.result.eggShell) == "string" then current.job.result.eggShell else nil
+	-- 18.12.2026: shell mitgeben (Secret-Eier: feste Prozente je Dino)
+	local okOdds, errOdds = pcall(EggShow.attachOdds, view, eggId, shell)
 	if not okOdds then
 		warn(`[DrawUI] Chance {tostring(eggId)}: {errOdds}`)
 	end
-	local okEgg, errEgg = pcall(EggShow.attachEgg, view, eggId)
+	local okEgg, errEgg = pcall(EggShow.attachEgg, view, eggId, current.job and current.job.useFallback, shell)
 	if not okEgg then
 		warn(`[DrawUI] Ei-Modell {tostring(eggId)}: {errEgg}`)
 	end
@@ -665,7 +749,9 @@ end
 --- speedCap (14.12.2026): Obergrenze für das Tempo, z. B. Kurzfassung einer grossen Show im Mehrfach-Öffnen
 local function makeCtx(slot: Slot, job: Job, spotlight: boolean, speedCap: number?): any
 	local maid = Gui.maid()
-	local speed = math.min(speedFor(job, slot.view.card), speedCap or 1)
+	-- Compress normal openings while preserving the fast/auto timing limits.
+	local pace = if not spotlight then .88 elseif orderOf(slot.view.card) >= 5 then .66 else .58
+	local speed = math.min(speedFor(job, slot.view.card), speedCap or 1, pace)
 	local ctx: { [string]: any } = {
 		root = ui.root,
 		bg = ui.bg,
@@ -724,20 +810,51 @@ local function finalize(ctx: any)
 	ctx.holder.Visible = true
 	ctx.holderScale.Scale = 1
 	ctx.view:setSpin(ctx.spotlight)
-	if ctx.skipped then
-		local target = if orderOf(ctx.card) >= 4 then BASE_DIM - 0.1 else BASE_DIM
-		Gui.tween(ui.bg, 0.25, { BackgroundTransparency = target })
-	end
 	RarityShow.title(ctx)
-	RarityShow.aura(ctx)
-	EggShow.roundGlows(ctx.holderBack) -- Ei-Kino: runder Schein statt Karten-Rechteck
+	HatchLight.aura(ctx)
 	pcall(EggShow.backplate, ctx) -- heller Schein hinter dem Dino (Kontrast), auch nach Überspringen
+	pcall(EggShow.rarityGlow, ctx) -- 15.12.2026: Leuchten in der Farbe der Seltenheit
 	if ctx.view.dinoOnly then
 		EggShow.variantFinish(ctx)
 	else
 		VariantFx.apply(ctx)
 	end
 	call("onCardRevealed", ctx.card)
+end
+
+--- 15.12.2026: Nach dem Überspringen des Eis: Endzustand ohne Variante, dann die Verwandlung (nicht überspringbar,
+--- ausser das Spiel schliesst die Bühne: Reveal.skip(true)).
+local function morphAfterSkip(ctx: any)
+	ctx.morphing = true
+	if ui.skipButton then
+		ui.skipButton.Visible = false
+	end
+	ctx.maid:clean()
+	Fx.timeScale = 1
+	ctx.view:finish()
+	ctx.holder.Visible = true
+	ctx.holderScale.Scale = 1
+	pcall(EggShow.backplate, ctx)
+	pcall(EggShow.prepareMorph, ctx)
+	ctx.rarityMorph = not ctx.view.variantHidden -- ohne Variante: Drehen mit Seltenheits-Farbe und -Name
+	ctx.skipped = false
+	local done = false
+	local thread = task.spawn(function()
+		local ok, err = pcall(EggShow.morph, ctx)
+		if not ok then
+			warn(`[DrawUI] Varianten-Verwandlung: {err}`)
+		end
+		done = true
+	end)
+	local deadline = os.clock() + 4 * ctx.speed + 1
+	while not done and not ctx.skipped and os.clock() < deadline do
+		task.wait()
+	end
+	if not done then
+		ctx.skipped = true
+		pcall(task.cancel, thread)
+	end
+	ctx.morphing = false
 end
 
 --- Spielt eine Show (voll oder nur Aufdecken) und wartet, bis sie fertig ist oder übersprungen wird.
@@ -753,17 +870,32 @@ local function runShow(ctx: any, kind: string)
 		end
 		done = true
 	end)
-	-- höchstens Settings.maxShowSeconds, dann wie Überspringen
-	local deadline = os.clock() + (Settings.maxShowSeconds or 10)
+	-- Allow the real-time Secret film to finish before the regular result and variant pass.
+	local film = kind == "full" and ctx.card.rarity == "Secret"
+	local godly = kind == "full" and (ctx.card.dinoId == "Aureon" or ctx.card.dinoId == "Malgrath")
+	local deadline = os.clock() + (if godly then 21 elseif film then 16 else Settings.maxShowSeconds or 10)
+		+ (if kind == "full" and ctx.spotlight and ctx.card.variant and ctx.card.variant ~= "None" then 3.5 * ctx.speed else 0) -- 15.12.2026: Varianten-Verwandlung
+	local locked = false
 	while not done and not ctx.skipped and not current.skipAll and os.clock() < deadline do
+		-- 15.12.2026: während des Drehens (ab Episch mit Variante) kein Überspringen-Knopf
+		local lock = (ctx.morphing == true and isProtected(ctx.card)) or (kind == "full" and fullyLocked(ctx.card))
+		if lock ~= locked and ui.skipButton then
+			locked = lock
+			ui.skipButton.Visible = not lock
+		end
 		task.wait()
 	end
 	if not done then
 		ctx.skipped = true
 		pcall(task.cancel, thread)
 	end
+	-- 15.12.2026: Ei übersprungen, aber Dino ab Episch mit Variante: Dino ohne Variante zeigen, dann das Drehen
+	if kind == "full" and ctx.userSkipped and ctx.spotlight and isProtected(ctx.card) and not current.forceStop then
+		morphAfterSkip(ctx)
+	end
 	finalize(ctx)
 	current.activeCtx = nil
+	Reveal.refreshBar()
 end
 
 local function popIn(slot: Slot, seconds: number)
@@ -822,8 +954,8 @@ local function dismiss()
 	clearChildren(ui.sky)
 	ui.sky.BackgroundTransparency = 1
 	ui.sky.BackgroundColor3 = Color3.new(1, 1, 1)
-	ui.spotDim.BackgroundTransparency = 1
-	ui.bg.BackgroundTransparency = BASE_DIM
+	ui.grid.Visible = true
+	ui.bg.BackgroundTransparency = 1
 	Fx.timeScale = 1
 	current.job = nil
 	current.phase = "idle"
@@ -833,15 +965,20 @@ local function playSingle(job: Job)
 	local slot = makeSlot(job.cards[1], job.portal, job.egg)
 	table.insert(current.slots, slot)
 	slot.holder.Parent = ui.spot
-	popIn(slot, .22)
-	task.wait(.10)
+	if job.cards[1].rarity == "Secret" or job.cards[1].rarity == "Godly" then
+		-- The opening shot introduces the egg. Avoid flashing a second egg in the UI.
+		slot.holderScale.Scale = 1
+	else
+		popIn(slot, .22)
+		task.wait(.10)
+	end
 	local ctx = makeCtx(slot, job, true)
 	runShow(ctx, "full")
 end
 
 local function moveToSpot(slot: Slot)
 	slot.holder.Parent = ui.spot
-	Gui.tween(ui.spotDim, 0.2, { BackgroundTransparency = 0.45 })
+	ui.grid.Visible = false
 	slot.holderScale.Scale = 0.6
 	Gui.tween(slot.holderScale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
 end
@@ -850,14 +987,16 @@ local function moveToCell(slot: Slot)
 	if slot.cell then
 		slot.holder.Parent = slot.cell
 	end
-	Gui.tween(ui.spotDim, 0.2, { BackgroundTransparency = 1 })
+	ui.grid.Visible = true
 	-- Schein neu in Raster-Grösse
 	clearChildren(slot.holderBack)
 	if slot.ctx then
 		slot.ctx.spotlight = false
 		slot.view:setSpin(false)
-		RarityShow.aura(slot.ctx)
-		EggShow.roundGlows(slot.holderBack)
+		pcall(VariantBackdrop.clear, slot.ctx) -- 19.12.2026: Vollbild weg, kleine Fassung im Raster
+		pcall(VariantBackdrop.cell, slot.ctx)
+		HatchLight.aura(slot.ctx)
+		pcall(EggShow.rarityGlow, slot.ctx)
 	end
 end
 
@@ -900,14 +1039,23 @@ local function playMulti(job: Job)
 		if current.skipAll then
 			break
 		end
+		-- 15.12.2026: übersprungen, aber noch ein grosser Dino offen: kleine Karten sofort (Durchgang unten)
+		if current.skipMinor and not isProtected(slot.view.card) then
+			continue
+		end
 		local card = slot.view.card
-		local big = orderOf(card) >= Settings.spotlightFromOrder
+		local big = orderOf(card) >= Settings.spotlightFromOrder or forcedVariant(card) -- 15.12.2026: Shadow+ immer gross
 		if big then
 			moveToSpot(slot)
 			local ctx = makeCtx(slot, job, true, if index ~= last then Settings.multiShortSpeed or 0.45 else nil)
+			if current.skipMinor and not fullyLocked(card) then
+				-- 15.12.2026: schon übersprungen: Ei weglassen, nur das Drehen (ab Legendär nie: ganze Show)
+				ctx.skipped = true
+				ctx.userSkipped = true
+			end
 			runShow(ctx, "full")
 			current.holdSkip = false
-			waitUntil(Settings.spotlightHoldSeconds * (if ctx.speed < 1 then 0.6 else 1), function()
+			waitUntil(Settings.spotlightHoldSeconds * (if ctx.speed < .58 then 0.6 else 1), function()
 				return current.holdSkip or current.skipAll
 			end)
 			clearChildren(ui.titleLayer)
@@ -930,19 +1078,48 @@ local function playMulti(job: Job)
 		end
 	end
 	clearChildren(ui.titleLayer)
-	ui.spotDim.BackgroundTransparency = 1
+	ui.grid.Visible = true
 end
 
 local function playJob(job: Job)
 	current.job = job
 	current.phase = "show"
 	current.skipAll = false
+	current.skipMinor = false
+	current.forceStop = false
 	current.holdSkip = false
 	current.advance = false
 	closeRequested = false
 	setVisible(true)
 	Reveal.refreshBar()
 	selectDefaultButton()
+
+	-- Replays use the same camera and input lock, without drawing a card or issuing a reward.
+	if job.source == "GodlyPreview" then
+		local preview: any = {root=ui.root, card=job.cards[1], preview=true, maid=Gui.maid(),
+			stopMusic=function() end}
+		current.activeCtx = preview
+		local ok, err = pcall(function()
+			require(script.Parent.GodlyHatch).play(preview)
+		end)
+		preview.maid:clean()
+		current.activeCtx = nil
+		if not ok then warn("[GodlyPreview] " .. tostring(err)) end
+		dismiss()
+		return
+	end
+
+	-- One choice for the whole batch, even if the meshes finish loading mid-show.
+	if job.egg then
+		local state = EggModel.preload(modelIdOf(job))
+		-- 19.12.2026 (Wunsch des Nutzers: "Saison-Pass-Eier sollen beim Öffnen die echten Ei-Modelle sein"): Geschenkte Eier
+		-- öffnet man nicht neben dem Ei, ihr Modell ist darum oft noch nicht geladen. Dort länger warten, sonst kam das Block-Ei.
+		local deadline = os.clock() + (if job.source == "PackReward" or modelIdOf(job) ~= job.egg then 3 else .18)
+		while state and not state.done and not current.skipAll and os.clock() < deadline do
+			task.wait()
+		end
+		job.useFallback = not (state and state.ready)
+	end
 
 	if #job.cards == 1 then
 		playSingle(job)
@@ -952,7 +1129,10 @@ local function playJob(job: Job)
 
 	current.phase = "done"
 	current.advance = false
+	againWanted = nil
+	againArmedAt = math.max(againArmedAt, os.clock() + Settings.againArmSeconds) -- 16.12.2026: erst nach einer kurzen Pause scharf
 	Reveal.refreshBar()
+	updateAgainButton() -- 19.12.2026: sofort richtiger Text (sonst kurz die alte Restzeit)
 	selectDefaultButton()
 
 	-- Stehen lassen: bis "Weiter"/"Nochmal", ein neues Ergebnis oder Zeit abgelaufen
@@ -1019,6 +1199,10 @@ function Reveal.push(result: any): boolean
 	local maxOrder = 1
 	for _, card in result.cards do
 		maxOrder = math.max(maxOrder, orderOf(card))
+		-- 19.12.2026: seltene Variante (ab Rainbow) bekommt auch bei Auto Open die grosse Show
+		if forcedVariant(card) then
+			maxOrder = math.max(maxOrder, Settings.autoBigRevealFromOrder)
+		end
 	end
 	local source = tostring(result.source or "Draw")
 	-- Auto Open: kleine Züge nur in der Liste, grosse bekommen die Show
@@ -1049,13 +1233,25 @@ function Reveal.push(result: any): boolean
 			return false
 		end
 	end
+	if job.egg then EggModel.preload(modelIdOf(job)) end
 	table.insert(queue, job)
 	ensureRunner()
 	return true
 end
 
 --- Tippen auf die Bühne: Show überspringen, im Raster die Mitte-Pause überspringen.
+-- This only enqueues a local presentation. Ownership is decided by the existing server grants.
+function Reveal.godly(id: string, preview: boolean): boolean
+	if id ~= "Aureon" and id ~= "Malgrath" then return false end
+	if not ui.screen or (preview and (visible or paused or #queue > 0)) then return false end
+	return Reveal.push({
+		source = if preview then "GodlyPreview" else "GodlyGift",
+		cards = {{dinoId=id, name=id, rarity="Godly", rarityName="Godly", rarityOrder=8, variant="None"}},
+	})
+end
+
 function Reveal.tap()
+	noteAdvanceInput()
 	if current.phase == "show" then
 		Reveal.skip()
 	elseif current.phase == "done" then
@@ -1064,11 +1260,59 @@ function Reveal.tap()
 end
 
 --- Laufende Show überspringen (bei mehreren Karten: alle restlichen aufdecken).
-function Reveal.skip()
+function Reveal.skip(force: boolean?)
+	noteAdvanceInput() -- 16.12.2026: auch der Knopf "Überspringen"
 	if current.phase ~= "show" then
 		return
 	end
 	local ctx = current.activeCtx
+	if ctx and ctx.preview then
+		ctx.skipped = true
+		return
+	end
+	-- 15.12.2026: Ei überspringbar, das Drehen (ab Episch mit Variante) nicht. force = Pause/Schliessen vom Spiel.
+	if force then
+		current.forceStop = true
+	else
+		if ctx and ctx.morphing and isProtected(ctx.card) then
+			return
+		end
+		-- ab Legendär läuft die Show ganz; kleine Karten danach werden trotzdem übersprungen
+		if ctx and not ctx.finalized and ctx.spotlight and fullyLocked(ctx.card) then
+			current.skipMinor = true
+			return
+		end
+		-- 15.12.2026 (Lücke): auch BEVOR die Show eines Legendären beginnt (Karte springt auf, kleinere Karte läuft
+		-- gerade) darf Überspringen ihn nicht mit aufdecken: nur die kleineren Karten kürzen
+		-- ganz am Anfang (Ei-Modell lädt noch, es gibt noch keine Karten auf der Bühne): Karten des Auftrags prüfen
+		if #current.slots == 0 and current.job and type(current.job.cards) == "table" then
+			for _, card in current.job.cards do
+				if fullyLocked(card) then
+					current.skipMinor = true
+					return
+				end
+			end
+		end
+		for _, slot in current.slots do
+			if (slot.ctx == nil or not slot.ctx.finalized) and fullyLocked(slot.view.card) then
+				if ctx and not ctx.finalized and not fullyLocked(ctx.card) then
+					ctx.skipped = true
+					ctx.userSkipped = true
+				end
+				current.skipMinor = true
+				return
+			end
+		end
+		if protectedPending() then
+			if ctx then
+				ctx.skipped = true
+				ctx.userSkipped = true
+			end
+			current.skipMinor = true
+			current.holdSkip = true
+			return
+		end
+	end
 	if ctx then
 		ctx.skipped = true
 	end
@@ -1079,6 +1323,7 @@ end
 
 --- "Weiter": fertiges Ergebnis schliessen.
 function Reveal.continue()
+	noteAdvanceInput()
 	if current.phase == "done" then
 		current.advance = true
 	elseif current.phase == "show" then
@@ -1093,19 +1338,31 @@ function Reveal.again()
 	if current.phase ~= "done" or job == nil or job.egg == nil then
 		return
 	end
+	-- 16.12.2026 (Wunsch des Nutzers): Klicks direkt nach dem Weiterklicken zählen nicht (und schieben die Sperre
+	-- weiter), damit schnelles Weiterklicken nie das nächste Ei kauft.
+	local now = os.clock()
+	local inSeries = now - lastAgainClick < AGAIN_SERIES_GAP
+	lastAgainClick = now
+	if now < againArmedAt or inSeries then
+		return
+	end
+	local state = call("getDrawButtonState", job.egg)
+	if type(state) == "table" and not state.enabled and type(state.remaining) == "number" then
+		againWanted = job -- Kauf-Abstand läuft noch: gleich danach öffnen
+		return
+	end
 	call("requestDraw", job.egg, #job.cards)
 end
 
---- Hauptaktion (Leertaste, Enter, Controller A): überspringen bzw. nochmal ziehen.
+--- Hauptaktion (Leertaste, Enter, Controller A): überspringen bzw. schliessen.
+--- 16.12.2026 (Wunsch des Nutzers): kauft NIE (früher "Nochmal öffnen", sobald die Show fertig war: wer schnell
+--- weiterdrückte, öffnete so das nächste Ei).
 function Reveal.primaryAction()
+	noteAdvanceInput()
 	if current.phase == "show" then
 		Reveal.skip()
 	elseif current.phase == "done" then
-		if ui.againButton.Visible then
-			Reveal.again()
-		else
-			current.advance = true
-		end
+		current.advance = true
 	end
 end
 
@@ -1118,12 +1375,17 @@ function Reveal.isVisible(): boolean
 	return visible
 end
 
+--- true, solange eine Show läuft oder noch wartet (auch pausiert im Kampf). Für Meldungen, die nicht spoilern sollen.
+function Reveal.isBusy(): boolean
+	return visible or #queue > 0 or (runner ~= nil and coroutine.status(runner) ~= "dead")
+end
+
 --- Pausiert die Bühne (z. B. im Kampf): laufende Show wird übersprungen und geschlossen, wartende
 --- Ergebnisse kommen nach der Pause.
 function Reveal.setPaused(on: boolean)
 	paused = on
 	if on then
-		Reveal.skip()
+		Reveal.skip(true)
 		current.advance = true
 	end
 end
@@ -1141,7 +1403,7 @@ function Reveal.closeAll()
 		return
 	end
 	closeRequested = true
-	Reveal.skip()
+	Reveal.skip(true)
 end
 
 return Reveal

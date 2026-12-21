@@ -403,7 +403,7 @@ local function applySnapshot(st: State, snap: Scores.Snapshot, player: Player?)
 			Data.setStat(player, "rarityScore", values.Collection)
 		end
 		-- Welle B 08.12.2026: seltenster Dino je (bleibt nach dem Rebirth).
-		local best = snap.current.RarestDino or 0
+		local best = values.RarestDino or 0 -- 19.12.2026: samt umgerechnetem altem Höchstwert
 		if best > Data.getStat(player, Settings.rarest.bestStatKey) then
 			Data.setStatMax(player, Settings.rarest.bestStatKey, best)
 		end
@@ -712,7 +712,7 @@ local function onChanged(player: Player, what: string)
 	-- "rebirth": Rebirth (07.12.2026, Liste "Rebirths").
 	-- Welle B 08.12.2026: "coins" (Meiste Münzen: stats.coinsEarned zählt in ProfileOps mit), "stats" (Packs).
 	-- Gerechnet wird trotzdem höchstens einmal pro Takt (write.tickSeconds).
-	if what == "dinos" or what == "trade" or what == "battle" or what == "rebirth" or what == "coins" or what == "stats" then
+	if what == "dinos" or what == "trade" or what == "battle" or what == "rebirth" or what == "coins" or what == "stats" or what == "park" then
 		markDirty(player)
 	end
 end
@@ -848,10 +848,13 @@ end
 --- Welle B 08.12.2026: Wochen-Teil des Payloads (laufende Woche + Gewinner der Vorwoche).
 local function buildWeekly(): any
 	local week = Settings.weekOf(os.time())
-	local rarity = Rarities.get(WEEK.reward.rarity)
-	local variant = Variants.get(WEEK.reward.variant)
-	local rarityText: string = if rarity then rarity.displayName else WEEK.reward.rarity
-	local variantText: string = if variant then variant.displayName else WEEK.reward.variant
+	-- 16.12.2026: Preis der laufenden Woche (Start-Woche: W.launch)
+	local launchWeek = Weekly.launchWeek()
+	local rewardRarity, rewardVariant, special = Settings.weeklyReward(week, launchWeek, false)
+	local rarity = Rarities.get(rewardRarity)
+	local variant = Variants.get(rewardVariant)
+	local rarityText: string = if rarity then rarity.displayName else rewardRarity
+	local variantText: string = if variant then variant.displayName else rewardVariant
 	local boards: any = {}
 	for _, boardId in BOARD_IDS do
 		local cache = if weeklyCache.week == week then weeklyCache.boards[boardId] else nil
@@ -863,7 +866,11 @@ local function buildWeekly(): any
 		label = Settings.weekLabel(week),
 		endsAt = Settings.weekStart(week + 1),
 		rewardPlaces = WEEK.rewardPlaces,
-		rewardText = `{WEEK.texts.label}: Dino ({rarityText}, {variantText})`,
+		rewardText = if special
+			then `Launch week: {variantText} {rarityText} dino`
+			else `{WEEK.texts.label}: Dino ({rarityText}, {variantText})`,
+		launchWeek = launchWeek,
+		rewardSpecial = special,
 		boards = boards,
 		lastWinners = nil,
 	}

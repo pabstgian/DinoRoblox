@@ -46,6 +46,8 @@ function DinoInfo.get(dino: any): Info
 			level = level,
 			variant = dino.variant or "None",
 			fossilized = dino.fossilized == true,
+			playerOwned = true,
+			egg = dino.egg, -- 15.12.2026: Ei-Bonus auch in der Anzeige (wie im Kampf)
 		})
 	end)
 	if okStats then
@@ -96,13 +98,14 @@ end
 
 --- Deutsche Texte für `blockReason` aus dem Inventar-Schnappschuss.
 DinoInfo.blockTexts = {
-	inTrade = "liegt in einem Handel",
-	locked = "ist gesperrt (Schutz)",
-	favorite = "ist ein Favorit",
-	inTeam = "ist im Kampf-Team",
-	companion = "ist als Pet ausgerüstet",
-	inPark = "steht im Park",
-	trading = "geht gerade nicht, ein Handel läuft",
+	inTrade = "is in a trade",
+	vaultLocked = "is in the vault",
+	locked = "is locked (protected)",
+	favorite = "is a favorite",
+	inTeam = "is in your battle team",
+	companion = "is equipped as a pet",
+	inPark = "is in your park",
+	trading = "not possible right now, a trade is running",
 } :: { [string]: string }
 
 --- "Name ist gesperrt (Schutz)." für einen Dino und einen Grund-Code.
@@ -111,7 +114,7 @@ function DinoInfo.blockSentence(name: string, code: string?): string
 	if reason then
 		return `{name} {reason}.`
 	end
-	return `{name} kann gerade nicht verkauft werden.`
+	return `{name} can't be sold right now.`
 end
 
 return DinoInfo

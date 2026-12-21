@@ -21,6 +21,7 @@
 
 local Players = game:GetService("Players")
 
+local Companions = require(game:GetService("ReplicatedStorage").Shared.Config.Companions)
 local UIStyle = script.Parent.Parent.Parent.Parent.UIStyle
 local NewKit = require(UIStyle.Kit)
 local Theme = require(UIStyle.Theme)
@@ -33,6 +34,10 @@ local SETTINGS = {
 	--- 12.12.2026: Tafel höher (640 -> 720) und Statuszeile schmaler (40 -> 32): die 3 Team-Karten links werden
 	--- auf dem PC ca. 20 % grösser (vorher ca. 117 × 144, jetzt ca. 142 × 175). Panel.fit verkleinert auf kleinen Bildschirmen.
 	panelSize = Vector2.new(780, 570), -- 13.12.2026: etwas höher als der Shop (500 -> 570), damit die Karten grösser werden (Wunsch des Nutzers); vorher 1000 × 720
+	--- 19.12.2026 (Wunsch des Nutzers): am Handy breiter und ganz hoch; ab `stackedWidth` stehen die Plätze wie am PC
+	--- untereinander, damit rechts mehr Platz für die Auswahl bleibt.
+	panelSizeCompact = Vector2.new(980, 570),
+	stackedWidth = 620,
 	--- Breite der linken Spalte mit den Plätzen (PC), Statuszeile (PC / Handy)
 	leftWidth = 240,
 	statusHeight = 32,
@@ -102,11 +107,12 @@ return function(ctx)
 		title = "Team",
 		icon = "team",
 		family = Theme.menuFamily.Team or Theme.menuFamily.Inventory,
-		size = SETTINGS.panelSize,
+		size = if compact then SETTINGS.panelSizeCompact else SETTINGS.panelSize,
+		tall = true,
 		footer = {
 			{
 				name = "Suggest",
-				text = "Vorschlag",
+				text = "Suggestion",
 				icon = "star",
 				color = "confirm",
 				size = Vector2.new(SETTINGS.suggestWidth, Theme.sizes.buttonHeight),
@@ -116,7 +122,7 @@ return function(ctx)
 			},
 			{
 				name = "EquipBest",
-				text = "Beste ausrüsten",
+				text = "Equip best",
 				icon = "check",
 				color = "confirm",
 				size = Vector2.new(SETTINGS.bestWidth, Theme.sizes.buttonHeight),
@@ -127,7 +133,7 @@ return function(ctx)
 			},
 			{
 				name = "MorePets",
-				text = "Mehr Plätze",
+				text = "More slots",
 				icon = "slots",
 				color = "info",
 				size = Vector2.new(SETTINGS.moreWidth, Theme.sizes.buttonHeight),
@@ -157,7 +163,7 @@ return function(ctx)
 	local tabs = NewKit.tabs({
 		parent = panel.header,
 		items = {
-			{ id = "team", text = "Kampf-Team", icon = "battle", color = "progress" },
+			{ id = "team", text = "Battle Team", icon = "battle", color = "progress" },
 			{ id = "companions", text = "Pets", icon = "coins", color = "economy" },
 		},
 		size = if compact then SETTINGS.tabCompact else SETTINGS.tab,
@@ -224,7 +230,7 @@ return function(ctx)
 			parent = bar,
 			height = h,
 			size = UDim2.new(1, -(SETTINGS.sortWidth + Theme.spacing.s), 0, h),
-			placeholder = "Suchen ...",
+			placeholder = "Search ...",
 			onChanged = function(text)
 				searchByTab[tabId] = text
 				task.delay(SETTINGS.searchDebounce, function()
@@ -238,7 +244,7 @@ return function(ctx)
 		sortCandy = NewKit.button({
 			parent = bar,
 			name = "Sort",
-			text = "Seltenheit",
+			text = "Rarity",
 			icon = "sort",
 			color = "info",
 			size = Vector2.new(SETTINGS.sortWidth, h), -- 13.12.2026: gleich hoch wie das Suchfeld (vorher h + Lippe)
@@ -247,7 +253,7 @@ return function(ctx)
 			textSize = Theme.textSize.body,
 			onClick = function()
 				sortByLevelTab[tabId] = not sortByLevelTab[tabId]
-				sortCandy.setText(if sortByLevelTab[tabId] then "Level" else "Seltenheit")
+				sortCandy.setText(if sortByLevelTab[tabId] then "Level" else "Rarity")
 				onChange()
 			end,
 		})
@@ -274,7 +280,7 @@ return function(ctx)
 				queuedSuccessText = nil
 				local ok, text = ctx.actions.setTeam(toSend)
 				if not ok then
-					toast(text or "Das Team konnte nicht gespeichert werden.", "warning")
+					toast(text or "The team could not be saved.", "warning")
 					queuedList = nil
 					queuedSuccessText = nil
 					State.refreshTeam()
@@ -293,16 +299,16 @@ return function(ctx)
 	suggestTeam = function()
 		local picks = if TeamSuggest then TeamSuggest.pick(State.getDinos(), TEAM_SIZE) else {}
 		if #picks < TEAM_SIZE then
-			toast(`Für einen Vorschlag brauchst du {TEAM_SIZE} Dinos, die nicht im Handel sind.`, "warning")
+			toast(`For a suggestion you need {TEAM_SIZE} dinos that are not in a trade.`, "warning")
 			return
 		end
 		if TeamSuggest.isSame(teamList(), picks) then
-			toast("Dein Team besteht schon aus deinen stärksten Dinos.", "info")
+			toast("Your team already has your strongest dinos.", "info")
 			return
 		end
 		pickUid = nil
 		activeSlot = nil
-		saveTeam(picks, "Team gesetzt: deine stärksten Dinos.")
+		saveTeam(picks, "Team set: your strongest dinos.")
 	end
 
 	local equipping = false
@@ -317,13 +323,13 @@ return function(ctx)
 			if ok and success == true then
 				NewKit.sound("claim")
 				local fallback = if code == "same"
-					then "Deine besten Dinos sind schon ausgerüstet."
-					else "Deine besten Dinos sind ausgerüstet!"
+					then "Your best dinos are already equipped."
+					else "Your best dinos are equipped!"
 				toast(if type(text) == "string" and text ~= "" then text else fallback, "success")
 				task.spawn(State.refreshInventory)
 				State.refreshCompanions()
 			else
-				toast(if type(text) == "string" and text ~= "" then text else "Das geht gerade nicht.", "warning")
+				toast(if type(text) == "string" and text ~= "" then text else "That's not possible right now.", "warning")
 			end
 		end)
 	end
@@ -352,7 +358,7 @@ return function(ctx)
 			activeSlot = nil
 			saveTeam(team)
 		else
-			toast("Dein Team ist voll. Tippe zuerst auf den Platz, den du ersetzen willst.", "warning")
+			toast("Your team is full. First tap the slot you want to replace.", "warning")
 		end
 	end
 
@@ -409,11 +415,12 @@ return function(ctx)
 	-- 13.12.2026: Statuszeile über den Plätzen entfernt (Wunsch des Nutzers: die orange Meldung stört);
 	-- der Platz geht an die Karten, die dadurch etwas grösser werden
 	local statusH = 0
+	local row = compact and bodySize.X < SETTINGS.stackedWidth -- Plätze nebeneinander (nur Hochformat)
 	local slotBtn = if compact then SETTINGS.slotButtonCompact else SETTINGS.slotButton
 	local slotGap = if compact then 6 else Theme.spacing.s
 	local cardH, cardW, leftW
 	local pcSlots: { any } = {}
-	if compact then
+	if row then
 		cardH = math.floor(bodyH - statusH - 4 - slotBtn - 6)
 		cardW = math.floor(cardH / DinoCards.ASPECT)
 		leftW = TEAM_SIZE * cardW + (TEAM_SIZE - 1) * slotGap
@@ -425,7 +432,7 @@ return function(ctx)
 		-- 13.12.2026 (Wunsch des Nutzers, Variante B): alle Plätze gleich gross als flache Karten untereinander
 		-- (Bild links, Werte rechts, DinoCards wide). Reihenfolge = Kampf-Reihenfolge.
 		slotGap = SETTINGS.slotGapPc
-		local extraH = Theme.sizes.buttonHeight * (1 - Theme.sizes.footerOverhang)
+		local extraH = if compact then 0 else Theme.sizes.buttonHeight * (1 - Theme.sizes.footerOverhang)
 		local totalH = bodyH + extraH - statusH - Theme.spacing.s
 		leftW = SETTINGS.leftWidthBig
 		local rowH = math.floor((totalH - (TEAM_SIZE - 1) * (slotGap + 4)) / TEAM_SIZE)
@@ -438,6 +445,9 @@ return function(ctx)
 			w = math.floor(h / DinoCards.WIDE_ASPECT)
 		end
 		cardH, cardW = h, w
+		if compact then
+			leftW = 14 + w + 10 + SETTINGS.slotButtonSmall + 8 -- nicht breiter als nötig
+		end
 		slotBtn = math.max(24, math.min(SETTINGS.slotButtonSmall, math.floor((h - 2 * 6) / 3)))
 		local top = statusH + Theme.spacing.s
 		for index = 1, TEAM_SIZE do
@@ -467,7 +477,7 @@ return function(ctx)
 	for index = 1, TEAM_SIZE do
 		local cW, cH, sb = cardW, cardH, slotBtn
 		local x, y
-		if compact then
+		if row then
 			x = (index - 1) * (cW + slotGap)
 			y = statusH + 4
 		else
@@ -478,15 +488,15 @@ return function(ctx)
 		local frame: Frame = NewKit.new("Frame", {
 			Name = "Slot" .. index,
 			Position = UDim2.fromOffset(x, y),
-			Size = if compact
+			Size = if row
 				then UDim2.fromOffset(cW, cH + 6 + sb)
 				else UDim2.fromOffset(pcSlots[index].frameW, cH + 4),
 		}, teamFrame)
-		local cardX = if compact then 0 else 14
+		local cardX = if row then 0 else 14
 		local cell = DinoCards.cell({
 			parent = frame,
 			width = cW,
-			wide = not compact, -- 13.12.2026: flache Karten auf dem PC (Variante B)
+			wide = not row, -- 13.12.2026: flache Karten auf dem PC (Variante B)
 			flags = false,
 			showEquipped = false,
 			onClick = function()
@@ -513,13 +523,13 @@ return function(ctx)
 			Name = "Plus",
 			text = "+",
 			font = "title",
-			size = math.floor(cH * (if compact then 0.4 else 0.5)),
-			color = Theme.colors.fieldStroke,
+			size = math.floor(cH * (if row then 0.4 else 0.5)),
+			color = Theme.colors.white,
 			Size = UDim2.new(1, 0, 0.75, 0),
 		}, empty)
 		NewKit.text({
 			Name = "Caption",
-			text = "Dino wählen",
+			text = "Choose dino",
 			size = Theme.textSize.small,
 			color = Theme.colors.textDim,
 			AnchorPoint = Vector2.new(0, 1),
@@ -540,11 +550,11 @@ return function(ctx)
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromOffset(cardX + 8, cH - 8), -- unten links (oben links sitzt das Level)
 			Size = UDim2.fromOffset(30, 30),
-			BackgroundColor3 = Theme.colors.white,
+			-- Verlauf würde auch die Zahl einfärben: darum eine glatte Farbe
+			BackgroundColor3 = Theme.buttons.info.bottom,
 			BackgroundTransparency = 0,
 			corner = Theme.corner.round,
 			stroke = { color = Theme.colors.outline, thickness = Theme.stroke.badge + 1 },
-			gradient = Theme.buttons.info,
 			ZIndex = 20,
 		}, frame)
 		-- 13.12.2026 (Wunsch des Nutzers): keine Pfeil-Knöpfe mehr, nur ein schöner roter X-Knopf wie oben rechts in
@@ -554,7 +564,7 @@ return function(ctx)
 			parent = frame,
 			size = sb,
 			anchor = Vector2.new(0.5, 0.5),
-			position = if compact
+			position = if row
 				then UDim2.fromOffset(math.floor(cW / 2), cH + 6 + half)
 				else UDim2.fromOffset(cardX + cW - half + 4, half - 4),
 			zIndex = 25,
@@ -565,10 +575,10 @@ return function(ctx)
 		local buttons = { removeButton }
 		-- 13.12.2026: Hoch/Runter wieder da (PC: Spalte rechts der Karte; Handy: links und rechts vom X)
 		-- PC: grössere Knöpfe mit gut lesbaren Pfeilen (▲ ▼), so hoch, dass beide neben die Karte passen
-		local arrowSize = if compact then sb else math.max(26, math.min(38, math.floor((cH - 8) / 2)))
+		local arrowSize = if row then sb else math.max(26, math.min(38, math.floor((cH - 8) / 2)))
 		for _, spec in { { text = "▲", delta = -1 }, { text = "▼", delta = 1 } } do
 			local bx, by
-			if compact then
+			if row then
 				bx = math.floor(cW / 2) + spec.delta * (sb + 6) - half
 				by = cH + 6
 			else
@@ -582,7 +592,7 @@ return function(ctx)
 				NewKit.button({
 					parent = frame,
 					name = if spec.delta < 0 then "MoveUp" else "MoveDown",
-					text = if compact then (if spec.delta < 0 then "◀" else "▶") else spec.text,
+					text = if row then (if spec.delta < 0 then "◀" else "▶") else spec.text,
 					textSize = math.floor(arrowSize * 0.6),
 					color = "info",
 					size = Vector2.new(arrowSize, arrowSize),
@@ -630,20 +640,20 @@ return function(ctx)
 		local status = State.get("teamStatus")
 		if pickUid then
 			local dino = State.getDino(pickUid)
-			local who = if dino then DinoCards.name(dino) else "den Dino"
-			statusLabel.Text = `Tippe auf den Platz für {who}.`
+			local who = if dino then DinoCards.name(dino) else "the dino"
+			statusLabel.Text = `Tap the slot for {who}.`
 			statusLabel.TextColor3 = Theme.colors.accent
 		elseif activeSlot then
-			statusLabel.Text = `Platz {activeSlot}: tippe auf einen Dino.`
+			statusLabel.Text = `Slot {activeSlot}: tap a dino.`
 			statusLabel.TextColor3 = Theme.colors.accent
 		elseif status and status.ok == false and type(status.message) == "string" and status.message ~= "" then
 			statusLabel.Text = status.message
 			statusLabel.TextColor3 = Theme.colors.damage
 		elseif #team >= TEAM_SIZE then
-			statusLabel.Text = "✔ Team komplett! Platz 1 kämpft zuerst."
+			statusLabel.Text = "✔ Team complete! Slot 1 fights first."
 			statusLabel.TextColor3 = Theme.colors.check
 		else
-			statusLabel.Text = `Wähle {TEAM_SIZE} Dinos ({#team}/{TEAM_SIZE})`
+			statusLabel.Text = `Choose {TEAM_SIZE} dinos ({#team}/{TEAM_SIZE})`
 			statusLabel.TextColor3 = Theme.colors.textDim
 		end
 	end
@@ -678,7 +688,7 @@ return function(ctx)
 		minColumns = if compact then nil else SETTINGS.gridColumnsPc, -- 13.12.2026: 3 pro Reihe (Variante B)
 		maxColumns = if compact then nil else SETTINGS.gridColumnsPc,
 		pad = Theme.spacing.s + 2,
-		emptyText = "Keine Dinos gefunden.",
+		emptyText = "No dinos found.",
 		makeCell = function(parent)
 			return DinoCards.cell({
 				parent = parent,
@@ -748,7 +758,7 @@ return function(ctx)
 		size = UDim2.new(1, -4, 1, -4),
 		targetWidth = if compact then SETTINGS.cardWidthCompact else SETTINGS.cardWidth,
 		pad = Theme.spacing.s + 2,
-		emptyText = "Keine Dinos gefunden.",
+		emptyText = "No dinos found.",
 		makeCell = function(parent)
 			return DinoCards.cell({
 				parent = parent,
@@ -776,10 +786,10 @@ return function(ctx)
 			rate = 0
 		end
 		if companions.earning == false then
-			petIncomeLabel.Text = "Pausiert"
+			petIncomeLabel.Text = "Paused"
 			petIncomeLabel.TextColor3 = Theme.colors.textDim
 		else
-			petIncomeLabel.Text = `+{NewKit.abbreviate(rate)}/s`
+			petIncomeLabel.Text = `+{if rate < 1000 then Companions.formatRate(rate) else NewKit.abbreviate(rate)}/s`
 			petIncomeLabel.TextColor3 = Theme.colors.coins
 		end
 	end

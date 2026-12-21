@@ -4,7 +4,7 @@
 	schön und in unserem Stil").
 
 	Eine Tafel (Kit.panel, Band "dialogs") mit Kopfleiste in Familienfarbe, Blatt-Deko und Abdunkeln. Darin:
-	Lichtstrahlen, die sich drehen, ein grosses Belohnungs-Icon, das aufspringt, die Menge gross und darunter
+	Ein grosses Belohnungs-Icon im sanften, funkelnden Licht, die Menge gross und darunter
 	ein kurzer Name. Mehrere Belohnungen: Kacheln nebeneinander. Ein Knopf "Super!" schliesst; ohne Klick
 	schliesst sich das Fenster nach `autoClose` Sekunden. Kommen mehrere Belohnungen schnell nacheinander, stehen
 	sie in einer Warteschlange und erscheinen nacheinander.
@@ -30,8 +30,7 @@ local SETTINGS = {
 	autoClose = 8,
 	maxItems = 6,
 	maxQueue = 6,
-	raySpeed = 22, -- Grad pro Sekunde
-	single = { width = 440, height = 330, icon = 128 },
+	single = { width = 440, height = 352, icon = 128, amount = 42 },
 	tile = { width = 128, height = 150, icon = 70, gap = 12 },
 	multiHeight = 280,
 }
@@ -41,25 +40,39 @@ local KEYWORDS: { { string } } = {
 	{ "münze", "coins" },
 	{ "coin", "coins" },
 	{ "fossil", "currency" },
+	{ "glückstrank x10", "luckPotion10" },
+	{ "luck potion x10", "luckPotion10" },
+	{ "luck potion ×10", "luckPotion10" },
+	{ "glückstrank x5", "luckPotion5" },
+	{ "luck potion x5", "luckPotion5" },
+	{ "luck potion ×5", "luckPotion5" },
 	{ "glückstrank", "luckPotion" },
+	{ "luck potion", "luckPotion" },
 	{ "trank", "potion" },
 	{ "potion", "potion" },
 	{ "glück", "luck" },
+	{ "luck", "luck" },
 	{ "xp", "xp" },
 	{ "erfahrung", "xp" },
+	{ "experience", "xp" },
 	{ "triple", "pack" },
 	{ "auto", "draw" },
 	{ "schnell", "speed" },
+	{ "fast", "speed" },
 	{ "pass", "pass" },
 	{ "boost", "boost" },
 	{ "ei ", "egg" },
 	{ "ei:", "egg" },
+	{ "egg", "egg" },
 	{ "inventar", "inventory" },
 	{ "troph", "trophy" },
 	{ "dino", "dino" },
 	{ "lexikon", "lexicon" },
+	{ "index", "lexicon" },
 	{ "titel", "trophy" },
+	{ "title", "trophy" },
 	{ "rang", "trophy" },
+	{ "rank", "trophy" },
 }
 
 --- Farbe der Menge je Icon (Münzen gold, Fossilien hell, sonst weiss).
@@ -105,57 +118,44 @@ end
 -- Aufbau
 ---------------------------------------------------------------------------
 
---- Strahlen hinter einem Icon (dreht sich, solange das Fenster lebt).
-local function rays(parent: GuiObject, size: number, center: UDim2, zIndex: number)
-	local holder: Frame = Base.new("Frame", {
-		Name = "RayHolder",
+-- Die Farbe kommt vom Gewinn. Truhen, Münzen und Geschenke leuchten in Gold.
+local tintByIcon: { [string]: Color3 } = {
+	currency = Color3.fromHex("55DFFB"),
+	luck = Theme.colors.luck,
+	luckPotion = Theme.colors.luck,
+	luckPotion5 = Color3.fromHex("71C2FF"),
+	potion = Color3.fromHex("B584FF"),
+	xp = Color3.fromHex("71C2FF"),
+}
+
+local function glowColor(icon: string): Color3
+	return tintByIcon[icon] or Color3.fromHex("FFAD32")
+end
+
+local function artwork(parent: Frame, item: Item, single: boolean): GuiObject
+	local size = if single then SETTINGS.single.icon else SETTINGS.tile.icon
+	local position = UDim2.new(0.5, 0, 0, size / 2 + 12)
+	local light = Fx.aura(parent, {
+		color = glowColor(item.icon),
+		zIndex = 5,
+		strength = if single then 0.84 else 0.69,
+		stars = if single then 6 else 4,
+	})
+	light.Position = position
+	light.Size = if single then UDim2.fromOffset(284, 176) else UDim2.fromOffset(SETTINGS.tile.width, 94)
+	local artKey = if item.icon == "pack" then "chestGold" else item.icon
+	return Button.icon(artKey, size, parent, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = center,
-		Size = UDim2.fromOffset(size, size),
-		ZIndex = zIndex,
-	}, parent)
-	local count = 8
-	for i = 1, count do
-		local bar: Frame = Base.new("Frame", {
-			Name = "Ray",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromScale(0.16, 1),
-			Rotation = (i - 1) * 180 / count,
-			BackgroundColor3 = Theme.colors.accent, -- Bernstein: auf dem Mint-Hintergrund sichtbar
-			BackgroundTransparency = 0,
-			ZIndex = zIndex,
-		}, holder)
-		Base.gradient(bar, {
-			rotation = 90,
-			transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.5, 0.45),
-				NumberSequenceKeypoint.new(1, 1),
-			}),
-		})
-	end
-	-- weicher Lichthof in der Mitte
-	local glow: Frame = Base.new("Frame", {
-		Name = "Glow",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.62, 0.62),
-		BackgroundColor3 = Theme.colors.accent,
-		BackgroundTransparency = 0.6,
-		ZIndex = zIndex,
-		corner = 999,
-	}, holder)
-	Fx.spin(holder, SETTINGS.raySpeed, holder)
-	Fx.pulse(glow, "BackgroundTransparency", 0.5, 0.78, 0.8)
-	return holder
+		Position = position,
+		ZIndex = 7,
+	})
 end
 
 --- Text mit Menge (gross) und Name (klein).
-local function amountAndLabel(parent: Instance, item: Item, y: number, amountSize: number, labelSize: number, zIndex: number)
+local function amountAndLabel(parent: Frame, item: Item, y: number, amountSize: number, labelSize: number)
 	local hasAmount = item.amount ~= nil and item.amount ~= ""
 	if hasAmount then
-		local label = Base.text({
+		Base.text({
 			Name = "Amount",
 			text = item.amount,
 			font = "number",
@@ -163,112 +163,133 @@ local function amountAndLabel(parent: Instance, item: Item, y: number, amountSiz
 			color = amountColor(item.icon),
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.new(0.5, 0, 0, y),
-			Size = UDim2.new(1, -12, 0, amountSize + 4),
+			Size = UDim2.new(1, -12, 0, amountSize),
 			TextScaled = true,
-			ZIndex = zIndex,
+			ZIndex = 8,
 		}, parent)
-		Base.new("UITextSizeConstraint", { MaxTextSize = amountSize }, label)
 	end
-	local label = Base.text({
+	-- Die Zeilenhöhe skaliert mit der Tafel. Ein fixes Pixel-Limit machte Namen auf grossen Displays winzig.
+	local nameHeight = if hasAmount then math.max(20, labelSize) else labelSize + 10
+	Base.text({
 		Name = "Label",
 		text = item.label or "",
 		font = "title",
 		size = labelSize,
+		color = if hasAmount then Theme.colors.textDim else Theme.colors.text,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, if hasAmount then y + amountSize + 4 else y + 6),
-		Size = UDim2.new(1, -12, 0, if hasAmount then labelSize + 6 else (labelSize + 6) * 2),
+		Position = UDim2.new(0.5, 0, 0, if hasAmount then y + amountSize + 4 else y + math.floor(amountSize * 0.5)),
+		Size = UDim2.new(1, -12, 0, nameHeight),
 		TextWrapped = true,
 		TextScaled = true, -- lange Namen werden kleiner statt abgeschnitten
-		ZIndex = zIndex,
+		ZIndex = 8,
 	}, parent)
-	Base.new("UITextSizeConstraint", { MaxTextSize = labelSize, MinTextSize = 9 }, label)
 end
 
-local function buildSingle(body: Frame, item: Item, subtitle: string?)
-	local S = SETTINGS.single
+local artHeight = SETTINGS.single.icon + 24
+local singleHeight = artHeight + SETTINGS.single.amount + Theme.textSize.large + 10
+
+local function buildSingle(body: Frame, item: Item)
 	local art: Frame = Base.new("Frame", {
 		Name = "Art",
-		Size = UDim2.new(1, 0, 0, S.icon + 20),
+		Size = UDim2.new(1, 0, 0, artHeight),
 		ZIndex = 5,
-		ClipsDescendants = false,
 	}, body)
-	rays(art, S.icon * 1.9, UDim2.fromScale(0.5, 0.5), 5)
-	local icon = Button.icon(item.icon, S.icon, art, {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		ZIndex = 7,
-	})
-	Fx.pop(icon, 0.2, 0.45)
-	Fx.pulse(icon, "Rotation", -6, 6, 0.9)
-	local labelTop = S.icon + 20
-	amountAndLabel(body, item, labelTop, Theme.textSize.huge, Theme.textSize.large, 8)
-	if subtitle and subtitle ~= "" then
-		-- direkt unter dem Namen (Menge + Name = huge + 4 + large + 6)
-		local y = labelTop + Theme.textSize.huge + 4 + Theme.textSize.large + 10
-		Base.text({
-			Name = "Subtitle",
-			text = subtitle,
-			size = Theme.textSize.body,
-			color = Theme.colors.text,
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, y),
-			Size = UDim2.new(1, -24, 0, 22),
-			TextWrapped = true,
-			ZIndex = 8,
-		}, body)
-	end
+	local icon = artwork(art, item, true)
+	Fx.pop(icon, 0.68, 0.36)
+	local center = icon.Position
+	Fx.animate(icon, function(now)
+		icon.Position = center + UDim2.fromScale(0, 0.014 * math.sin(now * 2.1))
+	end)
+	amountAndLabel(body, item, artHeight, SETTINGS.single.amount, Theme.textSize.large)
 end
 
-local function buildMany(body: Frame, items: { Item }, subtitle: string?)
+local function buildMany(body: Frame, items: { Item })
 	local T = SETTINGS.tile
 	local row: Frame = Base.new("Frame", {
 		Name = "Row",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 14),
-		Size = UDim2.new(1, -16, 0, T.height),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.new(1, 0, 0, T.height),
 		ZIndex = 5,
 		list = { dir = "H", gap = T.gap, ha = "Center", va = "Center" },
 	}, body)
 	for i, item in items do
+		-- Feste Plätze verhindern, dass die Nachbarkacheln beim Öffnen verrutschen.
+		local slot = Base.new("Frame", {
+			Name = "Slot" .. i,
+			Size = UDim2.fromOffset(T.width, T.height),
+			LayoutOrder = i,
+			ZIndex = 5,
+		}, row)
 		local tile: Frame = Base.new("Frame", {
 			Name = "Tile" .. i,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromOffset(T.width, T.height),
-			BackgroundColor3 = Theme.colors.field,
+			BackgroundColor3 = Theme.colors.white,
+			gradient = { top = Theme.colors.panelTop:Lerp(glowColor(item.icon), 0.17), bottom = Theme.colors.field },
 			BackgroundTransparency = 0,
-			LayoutOrder = i,
 			ZIndex = 5,
 			ClipsDescendants = true,
 			corner = Theme.corner.card,
 			stroke = { color = Theme.colors.outline, thickness = Theme.stroke.card },
-		}, row)
-		rays(tile, T.width * 1.3, UDim2.new(0.5, 0, 0, T.icon / 2 + 12), 5)
-		local icon = Button.icon(item.icon, T.icon, tile, {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, 0, 0, T.icon / 2 + 12),
-			ZIndex = 7,
-		})
-		amountAndLabel(tile, item, T.icon + 18, 28, 16, 8)
+		}, slot)
+		local icon = artwork(tile, item, false)
+		amountAndLabel(tile, item, T.icon + 18, 26, 17)
 		-- nacheinander aufspringen
 		local scale = Base.uiScale(tile, "Pop")
 		scale.Scale = 0
 		task.delay(0.08 * i, function()
 			if tile.Parent then
-				Fx.pop(tile, 0.3, 0.35)
-				Fx.pop(icon, 0.4, 0.4)
+				Fx.pop(tile, 0.82, 0.3)
+				Fx.pop(icon, 0.62, 0.36)
 			end
 		end)
 	end
-	if subtitle and subtitle ~= "" then
+end
+
+-- Die Tafel kann beim Drehen des Handys schrumpfen. Alle Motive und Beschriftungen
+-- zusammen einpassen, damit Menge und Unterzeile über dem Knopf bleiben.
+local function buildContent(panel: Panel.PanelHandle, items: { Item }, subtitle: string?)
+	local single = #items == 1
+	local tile = SETTINGS.tile
+	local width = math.max(SETTINGS.single.width - 40, #items * (tile.width + tile.gap) - tile.gap)
+	local height = if single then singleHeight else tile.height
+	local hasSubtitle = subtitle ~= nil and subtitle ~= ""
+	local content = Base.new("Frame", {
+		Name = "Content",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(width, height + (if hasSubtitle then 30 else 0)),
+		ZIndex = 5,
+	}, panel.body)
+	local fit = Base.uiScale(content, "Fit")
+	local function resize(size: Vector2)
+		local body = panel.body.Size
+		fit.Scale = math.clamp(math.min(
+			(size.X * body.X.Scale + body.X.Offset) / width,
+			(size.Y * body.Y.Scale + body.Y.Offset) / content.Size.Y.Offset
+		), 0.01, 1)
+	end
+	resize(panel.size())
+	panel.onResize(resize)
+	if single then
+		buildSingle(content, items[1])
+	else
+		buildMany(content, items)
+	end
+	if hasSubtitle then
 		Base.text({
 			Name = "Subtitle",
 			text = subtitle,
 			size = Theme.textSize.body,
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, T.height + 22),
-			Size = UDim2.new(1, -24, 0, 22),
+			color = Theme.colors.textDim,
+			Position = UDim2.fromOffset(0, height + 4),
+			Size = UDim2.new(1, 0, 0, Theme.textSize.body),
 			TextWrapped = true,
+			TextScaled = true,
 			ZIndex = 8,
-		}, body)
+		}, content)
 	end
 end
 
@@ -324,15 +345,15 @@ local function present(opts: { [string]: any })
 	end
 	local subtitle: string? = opts.text
 	if extra > 0 then
-		subtitle = (if subtitle then subtitle .. " " else "") .. `(+{extra} weitere)`
+		subtitle = (if subtitle then subtitle .. " " else "") .. `(+{extra} more)`
 	end
 
 	local single = #items == 1
 	local T = SETTINGS.tile
-	local width = if single then SETTINGS.single.width else math.max(440, #items * (T.width + T.gap) + 40)
+	local width = if single then SETTINGS.single.width else math.max(SETTINGS.single.width, #items * (T.width + T.gap) + 40)
 	local height = if single then SETTINGS.single.height else SETTINGS.multiHeight
-	if subtitle then
-		height += if single then 30 else 26
+	if subtitle and subtitle ~= "" then
+		height += 30
 	end
 
 	local panel: any = nil
@@ -356,7 +377,7 @@ local function present(opts: { [string]: any })
 	end
 	panel = Panel.new({
 		name = "Reward",
-		title = opts.title or "BELOHNUNG!",
+		title = opts.title or "REWARD!",
 		icon = opts.icon or "gift",
 		family = opts.family or "amber",
 		band = "dialogs",
@@ -377,11 +398,7 @@ local function present(opts: { [string]: any })
 		end,
 	})
 	current = panel.holder
-	if single then
-		buildSingle(panel.body, items[1], subtitle)
-	else
-		buildMany(panel.body, items, subtitle)
-	end
+	buildContent(panel, items, subtitle)
 	panel.open()
 	Base.sound(opts.sound or "claim")
 	local seconds = if type(opts.autoClose) == "number" then opts.autoClose else SETTINGS.autoClose

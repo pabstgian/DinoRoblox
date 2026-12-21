@@ -45,9 +45,9 @@ FuseFx.Settings = {
 	skipAfter = 0.7,
 	card = Vector2.new(168, 206),
 	cardCompact = Vector2.new(116, 142),
-	newText = "Neu im Lexikon!",
-	firstText = "Neuer Hybrid entdeckt!",
-	tapText = "Tippen zum Weiter",
+	newText = "New in the index!",
+	firstText = "New hybrid discovered!",
+	tapText = "Tap to continue",
 }
 
 --- Haken für die grosse Animation (siehe oben). nil = einfache Fassung.

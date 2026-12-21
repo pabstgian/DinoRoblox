@@ -18,8 +18,22 @@ local Workspace = game:GetService("Workspace")
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local ParkConfig = require(ConfigFolder:WaitForChild("Park"))
 local T = require(ConfigFolder:WaitForChild("ParkTycoon"))
+local ParkKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkKit"))
+local ParkPixel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkPixel"))
 
 local Tycoon = {}
+
+--- Deko-Ordner je Park (Grasbüschel und Büsche "P<i>" wie T.getDecor), damit Wander angefressene Büschel
+--- schrumpfen lassen kann (20.12.2026, Wunsch des Nutzers: Dinos bücken sich und fressen).
+Tycoon.decorFolders = {} :: { [number]: Folder }
+
+--- Neueste Baum-Modelle (20.12.2026, Wunsch des Nutzers): ServerStorage.MapModels.Trees, vom Server nach
+--- ReplicatedStorage.ParkModels kopiert (ParkService/Tycoon). Fehlt der Ordner, bauen die alten Funktionen.
+local function parkModel(name: string): Model?
+	local root = ReplicatedStorage:FindFirstChild("ParkModels")
+	local m = root and root:FindFirstChild(name, true)
+	return if m and m:IsA("Model") then m else nil
+end
 
 local M = Enum.Material
 local rgb = Color3.fromRGB
@@ -42,9 +56,22 @@ local C = {
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 
-function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
+--- Kleinteile, die der Handy-Modus weglässt (20.12.2026): am kleinen Bildschirm kaum zu sehen, aber viele Teile.
+local LITE_SKIP: { [string]: boolean } = {
+	Bark = true, Knot = true, Twig = true, LeafTip = true, Berry = true, Fruit = true, Ivy = true, Insulator = true,
+	Arm = true, Cap = true, Tip = true, Pennant = true, Blade = true, LavaEdge = true, BannerRod = true,
+	BannerEmblem = true, Tooth = true, PortcullisTip = true, Slit = true, GoldBand = true,
+}
+--- Platzhalter für weggelassene Teile (hängt nirgends, Aufrufer dürfen Eigenschaften setzen).
+local SKIPPED = Instance.new("Part")
+
+--- light (Handy, 19.12.2026): keine Blumen und Grasbüschel, nur jeder zweite Busch; einfachere Bäume.
+--- 20.12.2026 (Wunsch des Nutzers: Ausbauten ruckeln am Handy): Alle Bau-Aufträge laufen nacheinander mit festem
+--- Zeitbudget je Bild, Pflanzen und Seen werden einzeln geführt (ein Kauf baut nur, was sich wirklich ändert).
+function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light: boolean?)
 	local base = ParkConfig.getPlotCFrame(plotIndex)
 	local self = {}
+	local lite = light == true -- `light` heisst weiter unten die Lampen-Funktion
 	local alive = true
 	local folder = Instance.new("Folder")
 	folder.Name = "Tycoon"
@@ -55,7 +82,22 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 	local tokens: { [string]: number } = {}
 	local anim = { beacons = {}, wires = {}, floes = {}, aurora = {}, streaks = {}, foam = {}, lamps = {} }
 	local clock = 0
+	local stepAcc = 0
+	local moveParts: { BasePart }, moveFrames: { CFrame } = {}, {}
+	local dimmed: { any } = {} -- Drähte, die gerade flackern
 	local built = 0
+	-- Zeitbudget je Bild: beim ersten Aufbau mehr, bei einem Kauf wenig (sonst ruckelt es)
+	local budget = if lite then 0.006 else 0.012
+	local slice = os.clock()
+	local function breathe()
+		if os.clock() - slice > budget then
+			task.wait()
+			slice = os.clock()
+		end
+		if not alive then
+			error("Park abgebaut", 0)
+		end
+	end
 
 	-- Alle Höhen relativ zur sichtbaren Bodenhöhe des Terrains
 	local G = T.groundY
@@ -66,12 +108,15 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 
 	local function part(p: Instance, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?, o: any?): BasePart
 		o = o or {}
+		if lite and o.name and LITE_SKIP[o.name] then
+			return SKIPPED
+		end
 		local inst = Instance.new(o.class or "Part")
 		inst.Anchored = true
 		inst.CanCollide = o.collide == true
 		inst.CanQuery = false
 		inst.CanTouch = false
-		inst.CastShadow = o.shadow == true
+		inst.CastShadow = o.shadow == true and not lite
 		inst.TopSurface = Enum.SurfaceType.Smooth
 		inst.BottomSurface = Enum.SurfaceType.Smooth
 		if o.shape then
@@ -88,8 +133,8 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		inst.Name = o.name or "Part"
 		inst.Parent = p
 		built += 1
-		if built % 160 == 0 then
-			task.wait()
+		if built % 12 == 0 then
+			breathe()
 		end
 		return inst
 	end
@@ -156,7 +201,10 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		e.Parent = p
 		return e
 	end
-	local function light(p: BasePart, color: Color3, range: number, brightness: number)
+	local function light(p: BasePart, color: Color3, range: number, brightness: number): PointLight?
+		if lite and brightness < 1 then
+			return nil -- Handy: nur die hellen Lampen
+		end
 		local l = Instance.new("PointLight")
 		l.Color = color
 		l.Range = range
@@ -166,6 +214,66 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 	end
 	local function pick(list, r: number)
 		return list[math.clamp(math.floor(r * #list) + 1, 1, #list)]
+	end
+
+	--- Bausatz aus Shared/ParkKit (Blender-Entwurf im Stil des Zeitportals), zählt fürs Zeitbudget mit.
+	local function kit(p: Instance, name: string, cf: CFrame, o: any?): Model
+		local m, n = ParkKit.build(name, cf, p, o)
+		built += n
+		breathe()
+		return m
+	end
+
+	--- Pixel-Modell aus Shared/ParkPixel (Blender-Entwurf im Stil der Bäume). shadow = ab welchem Volumen Schatten.
+	local function pixel(p: Instance, name: string, cf: CFrame, scale: number, shadow: number?, collide: boolean?)
+		local _, n = ParkPixel.place(name, cf, scale, p, { shadow = if lite then nil else shadow, collide = collide })
+		built += n
+		breathe()
+	end
+
+	--- Baum-Modell (Pivot = Fuss). Handy: LOD-Fassung "_Mid" mit 5-7 Teilen. Unsichtbarer Stamm hält Spieler auf.
+	local SNOWY = { Baum_Rund = "Baum_Rund_Schnee", Baum_Herbst = "Baum_Rund_Schnee", Baum_Urzeit = "Baum_Urzeit_Schnee", Baum_Hoch = "Baum_Schnee" }
+	local function baum(p: Instance, name: string, x: number, z: number, scale: number, yaw: number, snowy: boolean?): boolean
+		if snowy then
+			name = SNOWY[name] or name
+		end
+		local src = (lite and parkModel(name .. "_Mid")) or parkModel(name)
+		if src == nil then
+			return false
+		end
+		local m = src:Clone()
+		for _, bp in m:GetDescendants() do
+			if bp:IsA("BasePart") then
+				bp.Anchored = true
+				bp.CanCollide = false
+				bp.CanQuery = false
+				bp.CanTouch = false
+				bp.CastShadow = not lite
+				built += 1
+			end
+		end
+		m:ScaleTo(scale)
+		m:PivotTo(W(x, -0.35, z) * CFrame.Angles(0, yaw, 0))
+		local trunk = Instance.new("Part")
+		trunk.Name = "TrunkCollider"
+		trunk.Shape = Enum.PartType.Cylinder
+		trunk.Size = Vector3.new(16 * scale, 3.2 * scale, 3.2 * scale)
+		trunk.CFrame = W(x, 8 * scale, z) * CFrame.Angles(0, 0, math.rad(90))
+		trunk.Transparency = 1
+		trunk.Anchored = true
+		trunk.CanQuery = false
+		trunk.CanTouch = false
+		trunk.Parent = m
+		m.Parent = p
+		breathe()
+		return true
+	end
+	local TREE_KINDS = { "Baum_Rund", "Baum_Urzeit", "Baum_Rund", "Baum_Herbst", "Baum_Urzeit", "Baum_Rund" }
+	local function treeModel(p, d, snowy: boolean?): boolean
+		return baum(p, pick(TREE_KINDS, d.tint), d.x, d.z, 0.32 + 0.22 * d.size, d.yaw, snowy)
+	end
+	local function pineModel(p, d, snowy: boolean?): boolean
+		return baum(p, "Baum_Hoch", d.x, d.z, 0.34 + 0.24 * d.size, d.yaw, snowy)
 	end
 
 	---------------------------------------------------------------------------
@@ -280,80 +388,240 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		part(p, Vector3.new(0.7, 3.2, 0.7) * s, foot * CFrame.new(0, h * 0.42 + (tiers - 1) * 2.55 * s + 2.6 * s, 0) * CFrame.Angles(0, math.rad(45), 0), col:Lerp(C.pine[3], 0.4), M.Grass, { name = "Top" })
 	end
 
-	local function rock(p, d)
-		local s = d.size
-		local rng = Random.new(math.floor(d.x * 13 + d.z * 7))
-		local col = C.rock:Lerp(C.rockDark, d.tint)
-		part(p, Vector3.new(3.2, 2.4, 2.8) * s, W(d.x, 0.6 * s, d.z) * CFrame.Angles(rng:NextNumber(-0.3, 0.3), d.yaw, rng:NextNumber(-0.3, 0.3)), col, M.Rock, { shadow = true, collide = true, name = "Rock" })
-		part(p, Vector3.new(2, 1.6, 1.8) * s, W(d.x + 1.6 * s, 0.3 * s, d.z - 0.8 * s) * CFrame.Angles(0.4, d.yaw + 1, 0.2), col:Lerp(C.rockDark, 0.4), M.Rock, { name = "Rock" })
-		part(p, Vector3.new(1.2, 0.8, 1.1) * s, W(d.x - 1.5 * s, 0.1, d.z + 1.2 * s) * CFrame.Angles(0.2, d.yaw + 2, 0.5), col:Lerp(C.rock, 0.3), M.Rock, { name = "Rock" })
-		part(p, Vector3.new(2.2, 0.3, 1.8) * s, W(d.x, 1.75 * s, d.z) * CFrame.Angles(0.1, d.yaw, 0.08), C.moss, M.Grass, { name = "Moss" })
+	--- Findling (20.12.2026, Wunsch des Nutzers: Steine viel grösser und schöner): drei verkantete Blöcke, Kiesel,
+	--- Moos- oder Schneekappe. Farben wie die Felsen der Lobby.
+	local ROCK = { rgb(168, 151, 122), rgb(154, 139, 116), rgb(181, 166, 138), rgb(140, 127, 108) }
+	local MOSS = { rgb(127, 162, 60), rgb(110, 154, 53), rgb(168, 188, 74) }
+	local function boulder(p, x: number, z: number, s: number, yaw: number, tint: number, cap: string?)
+		local rng = Random.new(math.floor(x * 13 + z * 7))
+		local col = pick(ROCK, tint)
+		local cf = W(x, 0, z) * CFrame.Angles(0, yaw, 0)
+		part(p, Vector3.new(4.2, 3, 3.6) * s, cf * CFrame.new(0, 1 * s, 0) * CFrame.Angles(rng:NextNumber(-0.25, 0.25), 0, rng:NextNumber(-0.25, 0.25)), col, M.Rock, { shadow = true, collide = true, name = "Rock" })
+		part(p, Vector3.new(3, 2.6, 2.8) * s, cf * CFrame.new(1.3 * s, 1.7 * s, -0.5 * s) * CFrame.Angles(0.35, 0.8, 0.2), col:Lerp(ROCK[4], 0.4), M.Rock, { shadow = true, name = "Rock" })
+		part(p, Vector3.new(2.4, 1.6, 2.2) * s, cf * CFrame.new(-1.6 * s, 0.5 * s, 1 * s) * CFrame.Angles(0.2, 1.9, 0.4), col:Lerp(ROCK[3], 0.3), M.Rock, { name = "Rock" })
+		part(p, Vector3.new(1.2, 0.8, 1) * s, cf * CFrame.new(2.4 * s, 0.2 * s, 1.4 * s) * CFrame.Angles(0.5, 2.6, 0.3), col, M.Rock, { name = "Pebble" })
+		if cap == "moss" then
+			part(p, Vector3.new(3, 0.45, 2.6) * s, cf * CFrame.new(0.2 * s, 2.55 * s, 0) * CFrame.Angles(0.1, 0.3, 0.06), pick(MOSS, tint), M.Grass, { name = "Moss" })
+			part(p, Vector3.new(1.6, 0.35, 1.5) * s, cf * CFrame.new(1.5 * s, 3.05 * s, -0.5 * s) * CFrame.Angles(0.35, 0.8, 0.2), pick(MOSS, 1 - tint), M.Grass, { name = "Moss" })
+		elseif cap == "snow" then
+			part(p, Vector3.new(3.4, 0.6, 3) * s, cf * CFrame.new(0.1 * s, 2.6 * s, 0) * CFrame.Angles(0.1, 0.3, 0.06), C.snow, M.Snow, { name = "SnowCap" })
+			part(p, Vector3.new(2, 0.5, 1.8) * s, cf * CFrame.new(1.5 * s, 3.1 * s, -0.5 * s) * CFrame.Angles(0.35, 0.8, 0.2), C.snow, M.Snow, { name = "SnowCap" })
+		end
 	end
-
-	--- Busch, hochwertig (14.12.2026): dichte Kuppel aus vielen Blätter-Büscheln (unten dunkel, oben Licht-Tupfer),
-	--- abstehende Blatt-Spitzen für eine unruhige Silhouette, Beeren oder Blüten. Der Kern ist fest.
-	local function bush(p, d)
-		local s = d.size
-		local rng = Random.new(math.floor(d.x * 11 + d.z * 29))
-		local col = pick(C.leaf, d.tint)
-		local dark = col:Lerp(rgb(30, 70, 30), 0.4)
-		local lit = col:Lerp(rgb(196, 236, 120), 0.35)
-		ball(p, 4.4 * s, W(d.x, 1.2 * s, d.z), dark, M.Grass, { shadow = true, collide = true, name = "BushCore" })
-		for i = 1, 7 do
-			local a = d.yaw + i * 0.9 + rng:NextNumber(-0.2, 0.2)
-			local rr = rng:NextNumber(1.2, 2.2) * s
-			local dsz = rng:NextNumber(2.4, 3.4) * s
-			ball(p, dsz, W(d.x + math.cos(a) * rr, 1 + rng:NextNumber(0, 0.9) * s, d.z + math.sin(a) * rr), col:Lerp(pick(C.leaf, rng:NextNumber()), 0.4), M.Grass, { shadow = i % 3 == 0, name = "Bush" })
+	local function rock(p, d, snowy: boolean?)
+		boulder(p, d.x, d.z, d.size * 0.8, d.yaw, d.tint, if snowy then "snow" elseif d.tint > 0.45 then "moss" else nil)
+	end
+	--- Kristall-Büschel (leuchtend) für den Steingarten.
+	local GEM = { rgb(90, 220, 255), rgb(190, 120, 255), rgb(255, 120, 200), rgb(120, 255, 190) }
+	local function gems(p, cf: CFrame, s: number, tint: number)
+		local col = pick(GEM, tint)
+		for k = 1, 4 do
+			local a = k * 1.6 + tint * 3
+			local h = (2.2 + (k % 3) * 0.9) * s
+			part(p, Vector3.new(0.7 * s, h, 0.7 * s), cf * CFrame.Angles(0, a, 0) * CFrame.new(0.5 * s, 0, 0) * CFrame.Angles(0, 0, math.rad(12 + k * 6)) * CFrame.new(0, h / 2, 0) * CFrame.Angles(0, math.rad(45), 0), if k == 1 then col:Lerp(rgb(255, 255, 255), 0.4) else col, M.Neon, { name = if k == 1 then "Gem" else "GemSmall", transparency = 0.1 })
 		end
-		for i = 1, 4 do
-			local a = d.yaw + i * 1.57 + 0.4
-			ball(p, rng:NextNumber(1.4, 2) * s, W(d.x + math.cos(a) * 0.9 * s, 2.5 * s, d.z + math.sin(a) * 0.9 * s), lit, M.Grass, { name = "BushLight" })
+	end
+	--- Felsgruppe des Steingartens (Stein-Stufe 1-4): mehrere Findlinge, ab Stufe 2 Moos und Farne, ab Stufe 3
+	--- leuchtende Kristalle.
+	local function formation(p, d, snowy: boolean?, stage: number?)
+		local st = stage or 1
+		local rng = Random.new(math.floor(d.x * 5 + d.z * 11))
+		local n = 3 + math.floor(d.tint * 3)
+		local cap = if snowy then "snow" elseif st >= 2 then "moss" else nil
+		boulder(p, d.x, d.z, d.size * 1.25, d.yaw, d.tint, cap)
+		for i = 1, n do
+			local a = d.yaw + i * (2 * math.pi / n) + rng:NextNumber(-0.3, 0.3)
+			local rr = rng:NextNumber(3.5, 5.5) * d.size
+			boulder(p, d.x + math.cos(a) * rr, d.z + math.sin(a) * rr, d.size * rng:NextNumber(0.45, 0.8), a, rng:NextNumber(), cap)
 		end
-		for i = 1, 8 do
-			local a = d.yaw + i * 0.785
-			part(p, Vector3.new(0.9 * s, 0.2, 1.8 * s), W(d.x + math.cos(a) * 2.3 * s, 1.4 * s + (i % 2) * 0.6 * s, d.z + math.sin(a) * 2.3 * s) * CFrame.Angles(0, -a + math.pi / 2, 0) * CFrame.Angles(math.rad(-30), 0, 0), col, M.Grass, { name = "LeafTip" })
-		end
-		if d.tint > 0.55 then
-			local berry = if d.tint > 0.8 then rgb(210, 40, 60) else pick(C.flowers, (d.tint * 7) % 1)
-			for i = 1, 9 do
-				local a = d.yaw + i * 0.7
-				local rr = (1.6 + (i % 3) * 0.4) * s
-				ball(p, 0.5 * s, W(d.x + math.cos(a) * rr, 1.6 * s + (i % 3) * 0.5 * s, d.z + math.sin(a) * rr), berry, M.SmoothPlastic, { name = "Berry" })
+		if st >= 2 and not snowy then
+			for i = 1, 5 do
+				local a = d.yaw + i * 1.3
+				local rr = rng:NextNumber(2, 6) * d.size
+				local fx, fz = d.x + math.cos(a) * rr, d.z + math.sin(a) * rr
+				if not lite then
+					pixel(p, if i % 2 == 0 then "Gras_Dunkel" else "Gras_Klein", W(fx, -0.1, fz) * CFrame.Angles(0, a, 0), 0.75 * d.size)
+				end
 			end
 		end
+		if st >= 3 then
+			gems(p, W(d.x + 0.4 * d.size, 2.6 * d.size * 1.25, d.z), d.size, d.tint)
+			gems(p, W(d.x + math.cos(d.yaw) * 4 * d.size, 0, d.z + math.sin(d.yaw) * 4 * d.size), d.size * 0.8, 1 - d.tint)
+		end
+	end
+	--- Felsbogen (Stein-Stufe 4): zwei Säulen aus Findlingen, Bogen aus verkanteten Blöcken, Moos, Kristalle.
+	--- Füsse bei ±7 × size entlang der lokalen X-Achse (wie Config ParkTycoon getWalkInfo).
+	local function arch(p, d, snowy: boolean?, stage: number?)
+		local s = d.size
+		local cf = W(d.x, 0, d.z) * CFrame.Angles(0, d.yaw, 0)
+		local col = pick(ROCK, d.tint)
+		for _, sx in { -1, 1 } do
+			for k = 0, 2 do
+				local w = (4.4 - k * 0.6) * s
+				part(p, Vector3.new(w, 3.6 * s, w * 0.9), cf * CFrame.new(sx * 7 * s, (1.6 + k * 3.3) * s, 0) * CFrame.Angles(0.1 * k, k * 0.7 + sx, 0.08 * sx), col:Lerp(ROCK[(k % 4) + 1], 0.4), M.Rock, { shadow = true, collide = true, name = "ArchRock" })
+			end
+		end
+		for i = 0, 4 do
+			local a = math.rad(160 - i * 35)
+			local x, y = math.cos(a) * 7 * s, 9.6 * s + math.sin(a) * 4.2 * s
+			part(p, Vector3.new(4.6 * s, 3 * s, 3.8 * s), cf * CFrame.new(x, y, 0) * CFrame.Angles(0, 0, a - math.pi / 2), col:Lerp(ROCK[((i + 1) % 4) + 1], 0.35), M.Rock, { shadow = true, name = "ArchRock" })
+			part(p, Vector3.new(4.2 * s, 0.4 * s, 3.4 * s), cf * CFrame.new(math.cos(a) * 8.6 * s, 9.6 * s + math.sin(a) * 5.8 * s, 0) * CFrame.Angles(0, 0, a - math.pi / 2), if snowy then C.snow else pick(MOSS, (i * 0.27) % 1), if snowy then M.Snow else M.Grass, { name = if snowy then "SnowCap" else "Moss" })
+		end
+		if (stage or 4) >= 4 and not snowy then
+			gems(p, cf * CFrame.new(-7 * s, 0, 2.6 * s), s, d.tint)
+			gems(p, cf * CFrame.new(7 * s, 0, -2.6 * s), s * 0.8, 1 - d.tint)
+		end
 	end
 
+	-- 21.12.2026 (Wunsch des Nutzers): Büsche, Gräser, Blumen, Fleisch und Knochen als Pixel-Modelle wie die Bäume
+	local BUSHES = { "Busch_Rund", "Busch_Breit", "Busch_Dreier", "Busch_Dunkel", "Busch_Beeren", "Busch_Rund", "Busch_Blueten", "Busch_Dreier", "Busch_Herbst" }
+	local BUSHES_LITE = { "BuschHandy_Gruen", "BuschHandy_Hell", "BuschHandy_Dunkel", "BuschHandy_Gruen", "BuschHandy_Hell", "BuschHandy_Herbst" }
+	local GRASS = { "Gras_Klein", "Gras_Hoch", "Gras_Breit", "Gras_Klein", "Farn", "Gras_Dunkel", "Gras_Hoch", "Gras_Herbst" }
+	local FLOWERS = { "Blumen_Rosa", "Blumen_Gelb", "Blumen_Weiss", "Blumen_Violett" }
+	--- Futter der Fleischfresser: kniehoch und ohne Kollision.
+	local MEATS = { "Fleisch_Keule", "Knochen_Haufen", "Fleisch_Steak", "Knochen_Schaedel", "Fleisch_Gerippe", "Knochen_Brustkorb", "Fleisch_Rippen" }
+	local function spot(d, y: number): CFrame
+		return W(d.x, y, d.z) * CFrame.Angles(0, d.yaw, 0)
+	end
+	local function bush(p, d)
+		pixel(p, pick(if lite then BUSHES_LITE else BUSHES, d.tint), spot(d, -0.15), 0.95 * d.size, 1.2, true)
+	end
 	local function flowers(p, d)
-		local s = d.size
-		local col = pick(C.flowers, d.tint)
-		for i = 1, 7 do
-			local a = d.yaw + i * 0.9
-			local r = (0.6 + (i % 3) * 0.7) * s
-			local fx, fz = d.x + math.cos(a) * r, d.z + math.sin(a) * r
-			local h = (1 + (i % 2) * 0.5) * s
-			part(p, Vector3.new(0.12, h, 0.12), W(fx, h / 2, fz), C.reed, M.SmoothPlastic, { name = "Stem" })
-			ball(p, 0.55 * s, W(fx, h + 0.1, fz), if i % 3 == 0 then col:Lerp(rgb(255, 255, 255), 0.4) else col, M.SmoothPlastic, { name = "Blossom" })
-			ball(p, 0.22 * s, W(fx, h + 0.32, fz), rgb(255, 220, 70), M.Neon, { name = "Heart" })
-		end
+		pixel(p, pick(FLOWERS, d.tint), spot(d, -0.1), 0.9 * d.size)
 	end
-
 	local function tuft(p, d)
-		local s = d.size
-		local col = C.leaf[3]:Lerp(rgb(150, 196, 80), d.tint)
-		for i = 1, 4 do
-			local a = d.yaw + i * 1.57
-			part(p, Vector3.new(0.18, 2 * s, 0.7 * s), W(d.x, 0.8 * s, d.z) * CFrame.Angles(0, a, 0) * CFrame.Angles(0, 0, math.rad(14 + i * 5)) * CFrame.new(0.3, 0, 0), col, M.Grass, { name = "Grass" })
-		end
+		pixel(p, pick(GRASS, d.tint), spot(d, -0.1), 0.85 * d.size)
+	end
+	local function meat(p, d)
+		pixel(p, pick(MEATS, d.tint), spot(d, -0.12), 0.8 * d.size, 0.4)
 	end
 
-	local decorBuild = { tree = tree, pine = pine, rock = rock, bush = bush, flowers = flowers, tuft = tuft }
+	--- Einfache Bäume und Büsche für den Handy-Modus (20.12.2026): gleiche Form und Farben, rund ein Viertel der Teile.
+	local function treeLite(p, d)
+		local rng = Random.new(math.floor(d.x * 31 + d.z * 17))
+		local s = d.size
+		local h = (11 + d.tint * 5) * s
+		local bark = C.trunk:Lerp(C.trunkDark, rng:NextNumber(0, 0.6))
+		local foot = WP(d.x, -0.4, d.z)
+		local lean = Vector3.new(rng:NextNumber(-1, 1), 0, rng:NextNumber(-1, 1)) * 0.8 * s
+		local mid = foot + Vector3.new(0, h * 0.5, 0) + lean * 0.35
+		local top = foot + Vector3.new(0, h, 0) + lean
+		rod(p, foot, mid, 1.15 * s, bark, M.Wood, { collide = true, name = "Trunk" })
+		rod(p, mid, top, 0.8 * s, bark, M.Wood, { collide = true, name = "Trunk" })
+		for i = 1, 3 do
+			local a = d.yaw + i * 2.1
+			local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+			rod(p, foot + Vector3.new(0, 1.5 * s, 0) + dir * 0.8 * s, foot + dir * 3 * s, 0.5 * s, bark, M.Wood, { name = "Root" })
+		end
+		local leafBase = pick(C.leaf, d.tint)
+		local shadow = leafBase:Lerp(rgb(30, 70, 30), 0.35)
+		local lit = leafBase:Lerp(rgb(196, 236, 120), 0.35)
+		ball(p, 10.5 * s, CFrame.new(top + Vector3.new(0, 1.8 * s, 0)), leafBase, M.Grass, { name = "Leaves" })
+		ball(p, 9 * s, CFrame.new(top + Vector3.new(0, -0.8 * s, 0)), shadow, M.Grass, { name = "LeavesUnder" })
+		for i = 1, 5 do
+			local a = d.yaw + i * 1.26 + rng:NextNumber(-0.25, 0.25)
+			local out = Vector3.new(math.cos(a), 0, math.sin(a))
+			local from = mid:Lerp(top, 0.1 + i * 0.14)
+			local to = from + out * (4.2 + rng:NextNumber(0, 1.4)) * s + Vector3.new(0, 2.8 * s, 0)
+			rod(p, from, to, 0.38 * s, bark, M.Wood, { name = "Branch" })
+			ball(p, rng:NextNumber(5.6, 7) * s, CFrame.new(to + Vector3.new(0, 0.6 * s, 0)), leafBase:Lerp(pick(C.leaf, rng:NextNumber()), 0.45), M.Grass, { name = "Leaves" })
+		end
+		for i = 1, 3 do
+			local a = d.yaw + i * 2.1 + 0.6
+			ball(p, 4.6 * s, CFrame.new(top + Vector3.new(math.cos(a) * 2.6 * s, 4.6 * s, math.sin(a) * 2.6 * s)), lit, M.Grass, { name = "LeavesLight" })
+		end
+	end
+	local function pineLite(p, d)
+		local s = d.size
+		local h = 8 * s
+		local foot = W(d.x, 0, d.z)
+		cyl(p, 1 * s, h * 1.1, foot * CFrame.new(0, h * 0.55 - 0.3, 0), C.trunkDark, M.Wood, { collide = true, name = "Trunk" })
+		local col = pick(C.pine, d.tint)
+		for i = 0, 4 do
+			local t = i / 4
+			local r = (6.8 - t * 5.2) * s
+			local cf = foot * CFrame.new(0, h * 0.42 + i * 3.8 * s, 0) * CFrame.Angles(0, d.yaw + i * 0.5, 0)
+			coneTier(p, cf, r, 4.8 * s, col:Lerp(C.pine[3], t * 0.35), 7, { class = "WedgePart", name = "Needles" })
+		end
+		part(p, Vector3.new(0.7, 3.2, 0.7) * s, foot * CFrame.new(0, h * 0.42 + 18 * s, 0) * CFrame.Angles(0, math.rad(45), 0), col:Lerp(C.pine[3], 0.4), M.Grass, { name = "Top" })
+	end
+	-- 20.12.2026: Bäume aus den neuesten Modellen (alte Funktionen nur, falls die Modelle fehlen)
+	local function treeAny(p, d)
+		if not treeModel(p, d) then
+			(if lite then treeLite else tree)(p, d)
+		end
+	end
+	local function pineAny(p, d)
+		if not pineModel(p, d) then
+			(if lite then pineLite else pine)(p, d)
+		end
+	end
+	local decorBuild = { tree = treeAny, pine = pineAny, rock = rock, bush = bush, flowers = flowers, tuft = tuft, formation = formation, arch = arch, meat = meat }
 	local lakeDecor -- unten (braucht die Wasser-Helfer)
 
 	---------------------------------------------------------------------------
 	-- Gehege
 	---------------------------------------------------------------------------
 
-	local GATE = 7 -- halbe Tor-Öffnung
+	local GATE = 13 -- halbe Tor-Öffnung (20.12.2026: breiter für die neuen Tore aus Shared/ParkKit, vorher 7)
+
+	--- Bausatz-Stücke entlang einer Gehege-Seite: Länge der Stücke passend gestreckt, Pfeiler jedes `every`-te Stück.
+	local function kitRun(p, a: Vector2, b: Vector2, segName: string, postName: string, every: number, o: any)
+		local len = (b - a).Magnitude
+		if len < 3 then
+			return
+		end
+		local n = math.max(1, math.floor(len / 24 + 0.5))
+		local seg = len / n
+		local dir = (b - a).Unit
+		local dir3 = Vector3.new(dir.X, 0, dir.Y)
+		local so = table.clone(o)
+		so.scale = seg / 24
+		for i = 0, n - 1 do
+			local m = a + dir * (seg * (i + 0.5))
+			kit(p, segName, base * CFrame.fromMatrix(Vector3.new(m.X, G - 0.2, m.Y), dir3, Vector3.yAxis), so)
+		end
+		for i = 0, n, every do
+			local q = a + dir * (seg * i)
+			kit(p, postName, base * CFrame.fromMatrix(Vector3.new(q.X, G - 0.2, q.Y), dir3, Vector3.yAxis), o)
+		end
+		if n % every ~= 0 then
+			kit(p, postName, base * CFrame.fromMatrix(Vector3.new(b.X, G - 0.2, b.Y), dir3, Vector3.yAxis), o)
+		end
+	end
+
+	--- Schrift auf einem Bausatz-Schild (Fläche Back = lokale +Z-Seite, Front = -Z).
+	local function kitText(m: Model, partName: string, face: Enum.NormalId, text: string, color: Color3)
+		local board = m:FindFirstChild(partName)
+		if not (board and board:IsA("BasePart")) then
+			return
+		end
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.PixelsPerStud = 30
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.LightInfluence = 0.3
+		gui.MaxDistance = 250
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Size = UDim2.fromScale(1, 1)
+		l.Font = Enum.Font.FredokaOne
+		l.TextScaled = true
+		l.TextColor3 = color
+		l.Text = text
+		local st = Instance.new("UIStroke")
+		st.Thickness = 2
+		st.Color = rgb(120, 70, 20)
+		st.Parent = l
+		l.Parent = gui
+		gui.Parent = board
+	end
+	local function kitGate(p, name: string, z1: number, scale: number)
+		local m = kit(p, name, W(0, -0.2, z1), { scale = scale, collide = true, light = lite })
+		kitText(m, "Schild", Enum.NormalId.Back, "DINO PARK", rgb(150, 86, 30))
+		kitText(m, "SchildInnen", Enum.NormalId.Front, "DINO PARK", rgb(150, 86, 30))
+		return m
+	end
 
 	--- Ruft fn(a, b, inward) für jede Gehege-Seite auf (vorne zwei Stücke wegen Tor).
 	local function sides(x0: number, x1: number, z0: number, z1: number, fn)
@@ -396,201 +664,181 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 				prev = top
 			end
 		end)
-		-- Eingangspfosten mit Holzschild
-		for _, sx in { -1, 1 } do
-			cyl(p, 0.6, 7, W(sx * GATE, 3.1, z1), C.woodDark, M.Wood, { name = "GatePost", shadow = true })
-		end
-		sign(p, W(0, 5.6, z1) , Vector3.new(GATE * 2 + 1, 2.2, 0.4), "DINO-WIESE", nil, C.woodLight, rgb(70, 44, 24))
+		-- Eingang: kleines Holztor (Shared/ParkKit GateWood)
+		kitGate(p, "GateWood", z1, 0.66)
 	end
 
+	--- Holzzaun (20.12.2026, Wunsch des Nutzers: schönes Geländer): Latten mit Kreuzstreben und Bronze-Beschlag,
+	--- Pfosten auf Steinsockel mit Goldkappe und Kristallspitze (Shared/ParkKit Fence/FencePost), Holztor.
 	local function fenceWood(p, x0, x1, z0, z1)
-		sides(x0, x1, z0, z1, function(a, b, inward)
-			local list = points(a, b, 8)
-			for i, q in list do
-				part(p, Vector3.new(1.1, 6.4, 1.1), W(q.X, 2.8, q.Y), C.wood, M.WoodPlanks, { name = "Post", shadow = true })
-				part(p, Vector3.new(1.3, 0.5, 1.3), W(q.X, 6.15, q.Y), C.woodDark, M.Wood, { name = "Cap" })
-				part(p, Vector3.new(0.9, 0.9, 0.9), W(q.X, 6.7, q.Y) * CFrame.Angles(0, math.rad(45), 0) * CFrame.Angles(math.rad(35), 0, math.rad(35)), C.woodDark, M.Wood, { name = "Tip" })
-				if i < #list then
-					local n = list[i + 1]
-					for _, y in { 2, 4.6 } do
-						beam(p, WP(q.X, y, q.Y), WP(n.X, y, n.Y), 0.35, 0.9, C.woodLight:Lerp(C.wood, (i % 3) / 3), M.WoodPlanks, { name = "Rail", shadow = true })
-					end
-					-- Querstrebe (X-Muster jedes zweite Feld)
-					if i % 2 == 1 then
-						beam(p, WP(q.X, 1.6, q.Y), WP(n.X, 5, n.Y), 0.3, 0.6, C.wood, M.WoodPlanks, { name = "Brace" })
-					end
-				end
-			end
+		sides(x0, x1, z0, z1, function(a, b)
+			kitRun(p, a, b, "Fence", "FencePost", 1, { light = lite, collide = true })
 		end)
-		-- Tor: zwei hohe Pfosten mit Bogen und Schild, Laternen
-		for _, sx in { -1, 1 } do
-			part(p, Vector3.new(1.8, 11, 1.8), W(sx * GATE, 5.2, z1), C.woodDark, M.WoodPlanks, { name = "GatePost", shadow = true })
-			part(p, Vector3.new(2.3, 0.7, 2.3), W(sx * GATE, 10.9, z1), C.wood, M.Wood, { name = "Cap" })
-			local lamp = part(p, Vector3.new(0.9, 1.2, 0.9), W(sx * (GATE + 1.4), 8, z1 + 0.6), rgb(255, 214, 140), M.Neon, { name = "Lantern", transparency = 0.1 })
-			part(p, Vector3.new(1.2, 0.3, 1.2), W(sx * (GATE + 1.4), 8.75, z1 + 0.6), C.steelDark, M.Metal)
-			beam(p, WP(sx * GATE, 9, z1), WP(sx * (GATE + 1.4), 9, z1 + 0.6), 0.2, 0.2, C.steelDark, M.Metal)
-			light(lamp, rgb(255, 200, 120), 16, 0.6)
-		end
-		beam(p, WP(-GATE - 1, 10.2, z1), WP(GATE + 1, 10.2, z1), 0.9, 1, C.woodDark, M.WoodPlanks, { name = "Arch", shadow = true })
-		sign(p, W(0, 8.4, z1 + 0.3), Vector3.new(GATE * 2 - 1.5, 2.6, 0.4), "DINO-PARK", nil, C.woodLight, rgb(70, 44, 24))
+		kitGate(p, "GateWood", z1, 0.8)
 	end
 
+	--- Steinmauer (20.12.2026, Wunsch des Nutzers: coole Mauern aus Blender): Quader mit Bronzebändern und Runen,
+	--- achteckige Pfeiler mit Goldkrone, Kristallen und Hörnern, Steintor mit Bogen (Shared/ParkKit Wall/Pillar/GateStone).
 	local function fenceStone(p, x0, x1, z0, z1)
-		local h = 7
-		sides(x0, x1, z0, z1, function(a, b, inward)
-			local list = points(a, b, 16)
-			for i, q in list do
-				-- Pfeiler
-				part(p, Vector3.new(3.4, h + 2, 3.4), W(q.X, (h + 2) / 2 - 0.5, q.Y), C.stoneDark, M.Cobblestone, { name = "Pillar", shadow = true, collide = true })
-				part(p, Vector3.new(4, 0.8, 4), W(q.X, h + 1.7, q.Y), C.slate, M.Slate, { name = "PillarCap" })
-				part(p, Vector3.new(2.2, 0.7, 2.2), W(q.X, h + 2.4, q.Y), C.slate, M.Slate, { name = "PillarCap" })
-				if i < #list then
-					local n = list[i + 1]
-					local from, to = WP(q.X, h / 2 - 0.5, q.Y), WP(n.X, h / 2 - 0.5, n.Y)
-					beam(p, from, to, 2.4, h, C.stone, M.Cobblestone, { name = "Wall", shadow = true, collide = true })
-					beam(p, from + Vector3.new(0, h / 2 + 0.3, 0), to + Vector3.new(0, h / 2 + 0.3, 0), 3, 0.6, C.slate, M.Slate, { name = "WallCap" })
-					-- Moos und Efeu an der Innenseite
-					local m = (q + n) / 2 + inward * 1.3
-					part(p, Vector3.new(4 + (i % 3), 2.2, 0.3), W(m.X, 1.2 + (i % 2), m.Y) * CFrame.lookAt(Vector3.zero, Vector3.new(inward.X, 0, inward.Y)), C.moss, M.Grass, { name = "Moss" })
-					for k = 1, 3 do
-						local t = (k - 0.5) / 3
-						local v = q:Lerp(n, t) + inward * 1.25
-						part(p, Vector3.new(0.6, 3 + k % 2, 0.25), W(v.X, h - 1.8, v.Y) * CFrame.lookAt(Vector3.zero, Vector3.new(inward.X, 0, inward.Y)), C.leaf[4], M.Grass, { name = "Ivy" })
-					end
-				end
-			end
+		sides(x0, x1, z0, z1, function(a, b)
+			kitRun(p, a, b, "Wall", "Pillar", if lite then 3 else 2, { light = true, collide = true })
 		end)
-		-- Tor: Torbogen aus Stein mit zwei Fackeln
-		for _, sx in { -1, 1 } do
-			part(p, Vector3.new(4.5, 14, 4.5), W(sx * (GATE + 1.6), 6.5, z1), C.stoneDark, M.Cobblestone, { name = "GateTower", shadow = true, collide = true })
-			part(p, Vector3.new(5.4, 1, 5.4), W(sx * (GATE + 1.6), 13.9, z1), C.slate, M.Slate)
-			for cx = -1, 1, 2 do
-				part(p, Vector3.new(1.3, 1.4, 1.3), W(sx * (GATE + 1.6) + cx * 1.9, 15, z1 + 1.9), C.slate, M.Slate)
-				part(p, Vector3.new(1.3, 1.4, 1.3), W(sx * (GATE + 1.6) + cx * 1.9, 15, z1 - 1.9), C.slate, M.Slate)
-			end
-			-- Fackel
-			local holder = W(sx * (GATE + 1.6) - sx * 0.3, 8.5, z1 + 2.6)
-			part(p, Vector3.new(0.4, 2, 0.4), holder, C.woodDark, M.Wood)
-			local flame = part(p, Vector3.new(0.7, 0.9, 0.7), holder * CFrame.new(0, 1.3, 0), rgb(255, 150, 50), M.Neon, { name = "Flame", transparency = 0.2 })
-			local fire = Instance.new("Fire")
-			fire.Size = 2.2
-			fire.Heat = 6
-			fire.Color = rgb(255, 140, 40)
-			fire.SecondaryColor = rgb(255, 220, 90)
-			fire.Parent = flame
-			light(flame, rgb(255, 160, 70), 18, 0.9)
-		end
-		beam(p, WP(-GATE - 3.8, 12, z1), WP(GATE + 3.8, 12, z1), 4.2, 3, C.stoneDark, M.Cobblestone, { name = "GateArch", shadow = true })
-		part(p, Vector3.new(2.4, 2.4, 0.5), W(0, 12, z1 + 2.2) * CFrame.Angles(0, 0, math.rad(45)), C.slate, M.Slate, { name = "Keystone" })
-		sign(p, W(0, 12, z1 + 2.15), Vector3.new(GATE * 2 - 2, 2, 0.3), "DINO-PARK", nil, C.slate, rgb(255, 230, 160), M.Slate)
+		kitGate(p, "GateStone", z1, 0.72)
 	end
 
+	--- Teil einer Pixel-Mauer (Shared/ParkPixelWalls): grosse Quader sind fest und werfen Schatten, Zierteile nicht.
+	local function wallPiece(p, name: string, cf: CFrame, scale: number, stretch: number?): Model
+		local m, n = ParkPixel.place(name, cf, scale, p, { shadow = if lite then nil else 6, solid = 12, stretch = stretch })
+		built += n
+		breathe()
+		return m
+	end
+	--- Seiten des Geheges mit Stücken zu 24 Studs, +Z zeigt nach aussen. gx = halbe Breite, die das Tor vorne einnimmt.
+	--- piece(cf, stretch, len, i) je Stück, post(cf, main) je Stossstelle (Ecken nur einmal, am Tor keine; main = jede
+	--- zweite Stelle und die Ecken).
+	local function wallRuns(x0, x1, z0, z1, gx: number, piece, post)
+		local seen = {}
+		local function stretchOf(a: Vector2, b: Vector2, inward: Vector2)
+			local n = math.max(1, math.floor((b - a).Magnitude / 24 + 0.5))
+			local len = (b - a).Magnitude / n
+			local out = Vector3.new(-inward.X, 0, -inward.Y)
+			local right = Vector3.yAxis:Cross(out)
+			local function at(q: Vector2): CFrame
+				return base * CFrame.fromMatrix(Vector3.new(q.X, G - 0.2, q.Y), right, Vector3.yAxis)
+			end
+			for i = 1, n do
+				piece(at(a:Lerp(b, (i - 0.5) / n)), len / 24, len, i)
+			end
+			for i = 0, n do
+				local q = a:Lerp(b, i / n)
+				local key = `{math.round(q.X)}/{math.round(q.Y)}`
+				if not seen[key] and not (math.abs(q.Y - z1) < 1 and math.abs(q.X) < gx + 1) then
+					seen[key] = true
+					post(at(q), i % 2 == 0 or i == n)
+				end
+			end
+		end
+		-- Am grossen See endet die Mauer mit einem Mast am Ufer und geht drüben weiter (auf Parkstufe 5 läuft sie durch den See).
+		local function run(a: Vector2, b: Vector2, inward: Vector2)
+			local steps = math.ceil((b - a).Magnitude)
+			local from: Vector2? = nil
+			local last = a
+			for i = 0, steps do
+				local q = a:Lerp(b, i / steps)
+				local dry = not T.inBigLake(q.X, q.Y, 7)
+				if dry then
+					from = from or q
+					last = q
+				end
+				if from and (not dry or i == steps) then
+					if (last - from).Magnitude >= 9 then
+						stretchOf(from, last, inward)
+					end
+					from = nil
+				end
+			end
+		end
+		run(Vector2.new(x0, z1), Vector2.new(-gx, z1), Vector2.new(0, -1))
+		run(Vector2.new(gx, z1), Vector2.new(x1, z1), Vector2.new(0, -1))
+		run(Vector2.new(x0, z0), Vector2.new(x0, z1), Vector2.new(1, 0))
+		run(Vector2.new(x1, z0), Vector2.new(x1, z1), Vector2.new(-1, 0))
+		run(Vector2.new(x0, z0), Vector2.new(x1, z0), Vector2.new(0, 1))
+	end
+	--- Drehender Leuchtwürfel mit Scheinwerfer.
+	local function beacon(p, cf: CFrame, size: number, color: Color3, range: number, angle: number, brightness: number, phase: number)
+		local cube = part(p, Vector3.new(size, size, size), cf, color, M.Neon, { name = "Beacon" })
+		local spot = Instance.new("SpotLight")
+		spot.Color = color
+		spot.Range = range
+		spot.Angle = angle
+		spot.Brightness = brightness
+		spot.Face = Enum.NormalId.Front
+		spot.Parent = cube
+		table.insert(anim.beacons, { part = cube, phase = phase })
+	end
+
+	--- Stufe 4 "Elektrozaun" (21.12.2026, Wunsch des Nutzers: im Pixel-Stil): Sandsteinsockel mit Warnstreifen, Gitter,
+	--- Leuchtdrähte innen, Tesla-Masten mit Leuchtkugel, Tor aus zwei grossen Tesla-Türmen mit Balken und Schild.
 	local function fenceElectric(p, x0, x1, z0, z1)
-		local h = 15
-		sides(x0, x1, z0, z1, function(a, b, inward)
-			local list = points(a, b, 10)
-			local inV = Vector3.new(inward.X, 0, inward.Y)
-			for i, q in list do
-				part(p, Vector3.new(2.4, 1.6, 2.4), W(q.X, 0.4, q.Y), C.stoneDark, M.Concrete, { name = "Foot" })
-				part(p, Vector3.new(0.9, h, 0.9), W(q.X, h / 2, q.Y), C.steel, M.Metal, { name = "Post", shadow = true, collide = true })
-				part(p, Vector3.new(1.3, 0.5, 1.3), W(q.X, h + 0.2, q.Y), C.steelDark, M.Metal, { name = "Cap" })
-				-- Ausleger nach innen
-				local arm0 = WP(q.X, h - 0.5, q.Y)
-				beam(p, arm0, arm0 + (base - base.Position) * inV * 2 + Vector3.new(0, 1.2, 0), 0.35, 0.35, C.steelDark, M.Metal, { name = "Arm" })
-				for _, wy in { 3.5, 7.5, 11.5 } do
-					part(p, Vector3.new(0.5, 0.5, 0.5), W(q.X + inward.X * 0.55, wy, q.Y + inward.Y * 0.55), rgb(240, 240, 230), M.SmoothPlastic, { name = "Insulator" })
+		local spark = rgb(201, 243, 255)
+		local function sparks(m: Model)
+			if lite then
+				return
+			end
+			for _, c in m:GetChildren() do
+				if c:IsA("BasePart") and c.Color == spark then
+					table.insert(anim.wires, { part = c, dim = 0 })
 				end
-				if i < #list then
-					local n = list[i + 1]
-					local m = (q + n) / 2
-					local len = (n - q).Magnitude
-					beam(p, WP(q.X, h / 2, q.Y), WP(n.X, h / 2, n.Y), 0.2, h - 2, rgb(160, 170, 175), M.DiamondPlate, { name = "Mesh", transparency = 0.72, collide = true })
-					for _, ry in { 1.2, h - 1 } do
-						beam(p, WP(q.X, ry, q.Y), WP(n.X, ry, n.Y), 0.45, 0.45, C.steelDark, M.Metal, { name = "Rail" })
-					end
-					for _, wy in { 3.5, 7.5, 11.5 } do
-						local wire = beam(p, WP(q.X + inward.X * 0.55, wy, q.Y + inward.Y * 0.55), WP(n.X + inward.X * 0.55, wy, n.Y + inward.Y * 0.55), 0.14, 0.14, C.wire, M.Neon, { name = "Wire" })
-						table.insert(anim.wires, { part = wire, dim = 0 })
-					end
-					local topWire = beam(p, WP(q.X + inward.X * 2, h + 0.7, q.Y + inward.Y * 2), WP(n.X + inward.X * 2, h + 0.7, n.Y + inward.Y * 2), 0.16, 0.16, C.wire, M.Neon, { name = "Wire" })
-					table.insert(anim.wires, { part = topWire, dim = 0 })
-					if i % 3 == 1 then
-						local sc = W(m.X + inward.X * -0.3, 5, m.Y + inward.Y * -0.3) * CFrame.lookAt(Vector3.zero, Vector3.new(-inward.X, 0, -inward.Y))
-						sign(p, sc, Vector3.new(4.4, 3, 0.2), "GEFAHR", "Hochspannung", C.warnYellow, C.warnBlack, M.SmoothPlastic)
-					end
+			end
+		end
+		wallRuns(x0, x1, z0, z1, GATE + 5, function(cf, stretch, len, i)
+			wallPiece(p, if lite then "ZaunHandy_Feld" else "Zaun_Feld", cf, 1, stretch)
+			-- fest bis oben (das Gitter selbst ist zu dünn)
+			part(p, Vector3.new(len, 14, 1.4), cf * CFrame.new(0, 7, 0), C.steel, M.SmoothPlastic, { name = "Collider", transparency = 1, collide = true })
+			for k, y in { 4.8, 9.38, 7.05, 11.63 } do
+				if not lite or k <= 2 then
+					local wire = part(p, Vector3.new(len, 0.22, 0.22), cf * CFrame.new(0, y, -1.5), C.wire, M.Neon, { name = "Wire" })
+					table.insert(anim.wires, { part = wire, dim = 0 })
 				end
+			end
+			local top = part(p, Vector3.new(len, 0.26, 0.26), cf * CFrame.new(0, 14.75, -2.1), C.wire, M.Neon, { name = "Wire" })
+			table.insert(anim.wires, { part = top, dim = 0 })
+			if i % 2 == 1 and not lite then
+				wallPiece(p, "Zaun_Warnung", cf * CFrame.new(6 * stretch, 5.2, 0.5), 1)
+			end
+		end, function(cf, main)
+			if main then
+				sparks(wallPiece(p, if lite then "ZaunHandy_Mast" else "Zaun_Mast", cf, 0.92))
+			else
+				wallPiece(p, "Zaun_Pfosten", cf, 1)
 			end
 		end)
-		-- Grosses Tor mit Warnstreifen, Drehleuchten und Schild
 		for _, sx in { -1, 1 } do
-			local px = sx * (GATE + 2)
-			part(p, Vector3.new(4, 22, 4), W(px, 10.5, z1), rgb(200, 196, 186), M.Concrete, { name = "Pillar", shadow = true, collide = true })
-			for k = 0, 5 do
-				part(p, Vector3.new(4.2, 1, 4.2), W(px, 1 + k * 1, z1), if k % 2 == 0 then C.warnYellow else C.warnBlack, M.SmoothPlastic, { name = "Stripe" })
-			end
-			part(p, Vector3.new(2.6, 1, 2.6), W(px, 22, z1), C.steelDark, M.Metal)
-			local dome = part(p, Vector3.new(2, 2, 2), W(px, 23.3, z1), rgb(255, 150, 40), M.Neon, { name = "Beacon", transparency = 0.15, class = "Part" })
-			local spot = Instance.new("SpotLight")
-			spot.Color = rgb(255, 150, 40)
-			spot.Range = 40
-			spot.Angle = 50
-			spot.Brightness = 1.2
-			spot.Face = Enum.NormalId.Front
-			spot.Parent = dome
-			table.insert(anim.beacons, { part = dome, phase = if sx < 0 then 0 else math.pi })
+			local m = wallPiece(p, "Zaun_Torturm", W(sx * (GATE + 5), -0.2, z1), 1)
+			sparks(m)
+			local core = part(p, Vector3.new(1, 1, 1), W(sx * (GATE + 5), 31.4, z1), C.wire, M.Neon, { name = "Core" })
+			light(core, C.wire, 24, 0.7)
+			beacon(p, W(sx * 10.95, 24.4, z1), 1.5, rgb(255, 150, 40), 40, 50, 1.2, if sx < 0 then 0 else math.pi)
 		end
-		beam(p, WP(-GATE - 4.5, 19.5, z1), WP(GATE + 4.5, 19.5, z1), 3.4, 3, C.steel, M.DiamondPlate, { name = "GateBeam", shadow = true })
-		local s = sign(p, W(0, 16, z1), Vector3.new(GATE * 2 - 0.5, 4.4, 0.6), "DINO-PARK", "Betreten auf eigene Gefahr", rgb(32, 55, 52), C.warnYellow, M.Metal)
-		local glow = part(p, Vector3.new(GATE * 2, 0.25, 0.3), W(0, 18.35, z1 + 0.3), C.wire, M.Neon, { name = "Wire" })
-		table.insert(anim.wires, { part = glow, dim = 0 })
+		wallPiece(p, "Zaun_Torbalken", W(0, 16.3, z1), 1)
+		sign(p, W(0, 20.05, z1), Vector3.new(21, 4.5, 3.2), "DINO PARK", "Enter at your own risk", rgb(42, 38, 44), C.warnYellow, M.SmoothPlastic)
 	end
 
-	--- Stufe 5 "Titanen-Festung" (14.12.2026, Wunsch des Nutzers: "richtig krasses Gehege am Schluss"):
-	--- Basaltmauer mit Zinnen, Lava-Rinne innen, Banner aussen, Strom-Leitung über den Zinnen, sieben runde Wachtürme
-	--- mit drehenden Suchscheinwerfern, Torhaus mit Fallgitter, Feuerbecken und einem Dino-Schädel über dem Tor.
+	--- Stufe 5 "Titanen-Festung" (14.12.2026, Wunsch des Nutzers: "richtig krasses Gehege am Schluss"; 21.12.2026 im
+	--- Pixel-Stil neu): Basaltmauer mit Zinnen, Lava-Rissen und Lava-Rinne innen, Banner aussen, Wachtürme mit Stufendach
+	--- und drehenden Suchscheinwerfern, Torhaus mit Feuerschalen und riesigem T-Rex-Schädel über dem Tor.
 	local function fenceFortress(p, x0, x1, z0, z1)
-		local h = 14
-		local basalt = rgb(56, 54, 62)
-		local basaltLight = rgb(86, 84, 94)
 		local lava = rgb(255, 112, 30)
-		local bone = rgb(236, 226, 200)
-		local banner = rgb(150, 30, 34)
-		local gold = rgb(255, 196, 60)
-		local rot = base - base.Position
-		local function tower(x: number, z: number, r: number, th: number, phase: number)
-			cyl(p, r + 1, 2, W(x, 0.6, z), basalt, M.Basalt, { name = "TowerFoot", shadow = true, collide = true })
-			cyl(p, r, th, W(x, th / 2, z), basaltLight, M.Basalt, { name = "Tower", shadow = true, collide = true })
-			cyl(p, r + 0.15, 0.7, W(x, th * 0.3, z), lava, M.Neon, { name = "LavaBand" })
-			cyl(p, r + 0.15, 0.4, W(x, th * 0.62, z), gold, M.Metal, { name = "GoldBand" })
-			cyl(p, r + 1.3, 1.3, W(x, th + 0.5, z), basalt, M.Basalt, { name = "TowerRing", shadow = true })
-			for k = 0, 9 do
-				local a = k * math.pi / 5
-				part(p, Vector3.new(1.7, 2, 1.7), W(x + math.cos(a) * (r + 0.7), th + 2.1, z + math.sin(a) * (r + 0.7)) * CFrame.Angles(0, -a, 0), basalt, M.Basalt, { name = "Merlon" })
+		local count = 0
+		wallRuns(x0, x1, z0, z1, GATE + 6, function(cf, stretch, _, i)
+			count += 1
+			wallPiece(p, if lite then "BurgHandy_Mauer" elseif i % 2 == 1 then "Burg_Mauer_A" else "Burg_Mauer_B", cf, 1, stretch)
+			if i % 2 == 1 then
+				wallPiece(p, "Burg_Banner", cf * CFrame.new(0, 4, 2.75), 1)
 			end
-			for k = 0, 3 do
-				cyl(p, (r + 0.6) * (1 - k * 0.24), 1.7, W(x, th + 3.6 + k * 1.6, z), rgb(126, 34, 30):Lerp(rgb(66, 18, 16), k / 3), M.Slate, { name = "Roof", shadow = true })
+			if count % 3 == 1 then
+				local glow = part(p, Vector3.new(2, 0.4, 0.4), cf * CFrame.new(0, 0.35, -4.05), lava, M.Neon, { name = "Lava" })
+				light(glow, lava, 18, 0.9)
 			end
-			part(p, Vector3.new(0.4, 3.2, 0.4), W(x, th + 11, z), C.steelDark, M.Metal, { name = "FlagPole" })
-			part(p, Vector3.new(0.12, 1.6, 2.6), W(x, th + 11.8, z + 1.3), banner, M.Fabric, { name = "Flag" })
-			local dome = part(p, Vector3.new(2.2, 2.2, 2.2), W(x, th + 8.6, z), rgb(255, 228, 170), M.Neon, { name = "Searchlight", transparency = 0.1 })
-			local spot = Instance.new("SpotLight")
-			spot.Color = rgb(255, 230, 180)
-			spot.Range = 70
-			spot.Angle = 28
-			spot.Brightness = 2.2
-			spot.Face = Enum.NormalId.Front
-			spot.Parent = dome
-			table.insert(anim.beacons, { part = dome, phase = phase })
-			-- Fenster-Schlitze mit Glut
-			for k = 0, 3 do
-				local a = k * math.pi / 2 + 0.4
-				part(p, Vector3.new(0.5, 2.2, 0.9), W(x + math.cos(a) * (r - 0.1), th * 0.75, z + math.sin(a) * (r - 0.1)) * CFrame.Angles(0, -a, 0), lava, M.Neon, { name = "Slit" })
-			end
+		end, function() end)
+		local function tower(x: number, z: number, scale: number, phase: number, full: boolean?)
+			wallPiece(p, if lite and not full then "BurgHandy_Turm" else "Burg_Turm", W(x, -0.2, z), scale)
+			beacon(p, W(x, 22.9 * scale, z), 2.2 * scale, rgb(255, 228, 170), 70, 28, 2.2, phase)
 		end
-		local function brazier(x: number, z: number)
-			cyl(p, 1.6, 3, W(x, 1.5, z), basalt, M.Basalt, { name = "Brazier", collide = true, shadow = true })
-			cyl(p, 2, 0.6, W(x, 3.2, z), gold, M.Metal, { name = "BrazierRim" })
-			local coal = cyl(p, 1.6, 0.4, W(x, 3.3, z), lava, M.Neon, { name = "Coals" })
+		-- Wachtürme: vier Ecken, hinten Mitte, Seiten Mitte
+		tower(x0, z0, 0.9, 0)
+		tower(x1, z0, 0.9, 1.6)
+		tower(x0, z1, 0.9, 3.1)
+		tower(x1, z1, 0.9, 4.7)
+		tower((x0 + x1) / 2, z0, 1, 2.2)
+		tower(x0, (z0 + z1) / 2, 0.9, 5.5)
+		tower(x1, (z0 + z1) / 2, 0.9, 0.8)
+		-- Torhaus
+		for _, sx in { -1, 1 } do
+			tower(sx * (GATE + 6), z1, 1.05, if sx < 0 then 1.1 else 4.2, true)
+			local fx, fz = sx * (GATE + 2.4), z1 - 8.5 -- innen, damit die Kauf-Schilder frei bleiben
+			wallPiece(p, "Burg_Feuerschale", W(fx, -0.2, fz), 1)
+			local coal = part(p, Vector3.new(2, 0.4, 2), W(fx, 4.4, fz), lava, M.Neon, { name = "Coals" })
 			local fire = Instance.new("Fire")
 			fire.Size = 5
 			fire.Heat = 12
@@ -599,93 +847,11 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 			fire.Parent = coal
 			light(coal, rgb(255, 150, 60), 26, 1.4)
 		end
-
-		-- Mauern
-		sides(x0, x1, z0, z1, function(a, b, inward)
-			local list = points(a, b, 12)
-			local inV = rot * Vector3.new(inward.X, 0, inward.Y)
-			for i = 1, #list - 1 do
-				local q, n = list[i], list[i + 1]
-				local from, to = WP(q.X, h / 2 - 0.5, q.Y), WP(n.X, h / 2 - 0.5, n.Y)
-				beam(p, from, to, 4, h, basaltLight:Lerp(basalt, (i % 3) / 4), M.Basalt, { name = "Wall", shadow = true, collide = true })
-				beam(p, WP(q.X, 0.6, q.Y), WP(n.X, 0.6, n.Y), 5.6, 2.2, basalt, M.Basalt, { name = "WallFoot", collide = true })
-				beam(p, from + Vector3.new(0, h / 2 + 0.35, 0), to + Vector3.new(0, h / 2 + 0.35, 0), 4.8, 0.7, basalt, M.Slate, { name = "WallCap" })
-				-- Zinnen
-				local seg = n - q
-				local len = seg.Magnitude
-				local dir = seg.Unit
-				local cnt = math.max(2, math.floor(len / 3))
-				for k = 0, cnt - 1, 2 do
-					local m = q + dir * ((k + 0.5) * len / cnt)
-					local pos = WP(m.X, h + 1.7, m.Y)
-					part(p, Vector3.new(4.2, 2.2, len / cnt), CFrame.lookAt(pos, pos + rot * Vector3.new(dir.X, 0, dir.Y)), basalt, M.Basalt, { name = "Merlon", shadow = true })
-				end
-				-- Strom-Leitung über den Zinnen
-				local wire = beam(p, WP(q.X, h + 3.3, q.Y) + inV * 1.2, WP(n.X, h + 3.3, n.Y) + inV * 1.2, 0.16, 0.16, C.wire, M.Neon, { name = "Wire" })
-				table.insert(anim.wires, { part = wire, dim = 0 })
-				-- Lava-Rinne innen am Fuss
-				local lv = beam(p, WP(q.X, 0.1, q.Y) + inV * 3.4, WP(n.X, 0.1, n.Y) + inV * 3.4, 1.3, 0.3, lava, M.Neon, { name = "Lava" })
-				beam(p, WP(q.X, 0.05, q.Y) + inV * 3.4, WP(n.X, 0.05, n.Y) + inV * 3.4, 2.4, 0.25, basalt, M.Basalt, { name = "LavaEdge" })
-				if i % 3 == 0 then
-					light(lv, lava, 16, 0.9)
-				end
-				-- Banner aussen
-				if i % 2 == 1 then
-					local m = (q + n) / 2
-					local bpos = WP(m.X, h - 4.5, m.Y) - inV * 2.15
-					local bcf = CFrame.lookAt(bpos, bpos - inV)
-					part(p, Vector3.new(3.2, 7, 0.15), bcf, banner, M.Fabric, { name = "Banner" })
-					part(p, Vector3.new(3.4, 0.3, 0.2), bcf * CFrame.new(0, 3.6, 0), gold, M.Metal, { name = "BannerRod" })
-					part(p, Vector3.new(1.4, 1.4, 0.18), bcf * CFrame.new(0, 0.6, -0.05) * CFrame.Angles(0, 0, math.rad(45)), gold, M.Metal, { name = "BannerEmblem" })
-				end
-			end
-		end)
-
-		-- Wachtürme: vier Ecken, hinten Mitte, Seiten Mitte
-		local th = h + 9
-		tower(x0, z0, 5, th, 0)
-		tower(x1, z0, 5, th, 1.6)
-		tower(x0, z1, 5, th, 3.1)
-		tower(x1, z1, 5, th, 4.7)
-		tower((x0 + x1) / 2, z0, 5.5, th + 4, 2.2)
-		tower(x0, (z0 + z1) / 2, 5, th, 5.5)
-		tower(x1, (z0 + z1) / 2, 5, th, 0.8)
-
-		-- Torhaus
-		local gx = GATE + 5.5
-		for _, sx in { -1, 1 } do
-			tower(sx * gx, z1, 5.5, 28, if sx < 0 then 1.1 else 4.2)
-			brazier(sx * (GATE + 2.2), z1 + 7)
-		end
-		beam(p, WP(-gx, 22, z1), WP(gx, 22, z1), 6, 6, basaltLight, M.Basalt, { name = "GateArch", shadow = true })
-		beam(p, WP(-gx, 25.4, z1), WP(gx, 25.4, z1), 6.8, 0.8, basalt, M.Slate, { name = "GateCap" })
-		for k = -4, 4 do
-			part(p, Vector3.new(1.6, 2, 2), W(k * 2.7, 26.8, z1), basalt, M.Basalt, { name = "Merlon" })
-		end
-		-- Fallgitter (hochgezogen)
-		for k = -3, 3 do
-			part(p, Vector3.new(0.45, 5.5, 0.45), W(k * 2, 16.6, z1 + 2.2), C.steelDark, M.Metal, { name = "Portcullis" })
-			part(p, Vector3.new(0.5, 0.9, 0.5), W(k * 2, 13.7, z1 + 2.2) * CFrame.Angles(0, math.rad(45), 0), C.steelDark, M.Metal, { name = "PortcullisTip" })
-		end
-		for _, y in { 15, 17.4, 19.2 } do
-			part(p, Vector3.new(GATE * 2 + 1, 0.35, 0.35), W(0, y, z1 + 2.2), C.steelDark, M.Metal, { name = "Portcullis" })
-		end
-		sign(p, W(0, 22, z1 + 3.05), Vector3.new(GATE * 2 + 6, 3.6, 0.4), "TITANEN-FESTUNG", "Dino-Park", rgb(36, 28, 30), gold, M.Slate)
-		-- Dino-Schädel über dem Tor
-		local sk = W(0, 30.5, z1 + 1.8)
-		ball(p, 6.2, sk, bone, M.SmoothPlastic, { name = "Skull", shadow = true })
-		part(p, Vector3.new(4.2, 3.2, 5.2), sk * CFrame.new(0, -0.8, 3.4), bone, M.SmoothPlastic, { name = "Snout", shadow = true })
-		part(p, Vector3.new(3.8, 1, 4.4), sk * CFrame.new(0, -2.9, 3.2), bone:Lerp(rgb(200, 186, 150), 0.4), M.SmoothPlastic, { name = "Jaw" })
-		for _, sx in { -1, 1 } do
-			ball(p, 1.8, sk * CFrame.new(sx * 1.6, 0.9, 2.3), rgb(30, 22, 20), M.SmoothPlastic, { name = "EyeSocket" })
-			ball(p, 0.7, sk * CFrame.new(sx * 1.6, 0.9, 2.95), lava, M.Neon, { name = "Eye" })
-			rod(p, (sk * CFrame.new(sx * 2.4, 2.4, 0.4)).Position, (sk * CFrame.new(sx * 4.6, 5.2, -0.6)).Position, 0.5, bone, M.SmoothPlastic, { name = "Horn" })
-			for k = 0, 3 do
-				part(p, Vector3.new(0.45, 1.1, 0.45), sk * CFrame.new(sx * (0.6 + k * 0.45), -2.1, 5.4 - k * 0.6), rgb(250, 246, 236), M.SmoothPlastic, { name = "Tooth" })
-			end
-		end
-		local eyeGlow = part(p, Vector3.new(0.5, 0.5, 0.5), sk * CFrame.new(0, 0.9, 3.4), lava, M.Neon, { name = "EyeGlow", transparency = 1 })
-		light(eyeGlow, lava, 14, 1.5)
+		wallPiece(p, "Burg_Torbogen", W(0, -0.2, z1), 1)
+		sign(p, W(0, 13.75, z1), Vector3.new(17.6, 3.1, 1.5), "TITAN FORTRESS", "Dino Park", rgb(59, 49, 45), rgb(255, 206, 92), M.SmoothPlastic)
+		wallPiece(p, "Burg_Schaedel", W(0, 25.2, z1 + 1), 1)
+		local glow = part(p, Vector3.new(1, 0.6, 1), W(0, 28, z1 + 8), lava, M.Neon, { name = "MouthGlow" })
+		light(glow, lava, 14, 0.25)
 	end
 
 	local fenceBuild = { fenceStakes, fenceWood, fenceStone, fenceElectric, fenceFortress }
@@ -700,16 +866,10 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 			local a = rng:NextNumber(0, math.pi * 2)
 			local rr = r + rng:NextNumber(-1.5, 1.2)
 			local x, z = cx + math.cos(a) * rr, cz + math.sin(a) * rr
-			for k = 1, 3 do
-				local ox, oz = rng:NextNumber(-0.7, 0.7), rng:NextNumber(-0.7, 0.7)
-				local h = rng:NextNumber(3.5, 6)
-				local tilt = CFrame.Angles(rng:NextNumber(-0.12, 0.12), 0, rng:NextNumber(-0.12, 0.12))
-				part(p, Vector3.new(0.14, h, 0.14), W(x + ox, h / 2 - 2.2, z + oz) * tilt, C.reed, M.Grass, { name = "Reed" })
-				if k == 1 then
-					part(p, Vector3.new(0.4, 1.2, 0.4), W(x + ox, h - 2.6, z + oz) * tilt, C.cattail, M.Fabric, { name = "Cattail" })
-				else
-					part(p, Vector3.new(0.08, h * 0.8, 0.5), W(x + ox, h * 0.4 - 2.2, z + oz) * tilt * CFrame.Angles(0, a, math.rad(12)), C.reed:Lerp(C.leaf[3], 0.4), M.Grass, { name = "Blade" })
-				end
+			local yaw, sc = rng:NextNumber(0, 6), rng:NextNumber(0.95, 1.15)
+			-- (ein Büschel ist breiter als die alten Halme: jedes zweite reicht, am Handy jedes dritte)
+			if i % (if lite then 3 else 2) == 0 then
+				pixel(p, if i % 4 == 0 and not lite then "Schilf" else "Schilf_Klein", W(x, -2.2, z) * CFrame.Angles(0, yaw, 0), sc)
 			end
 		end
 	end
@@ -750,6 +910,26 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 
 	local function waterStage(p, stage: number, wz)
 		local cx, cz, r = wz.x, wz.z, wz.r
+		if stage >= 5 then
+			-- 20.12.2026 See-Paradies: zwei Inseln mit Baum und Findling, Seerosen-Teppich, Glühwürmchen
+			for k, off in { Vector2.new(-0.32, 0.12), Vector2.new(0.28, -0.3) } do
+				local ix, iz2 = cx + off.X * r, cz + off.Y * r
+				local ir = 4.5 + k
+				cyl(p, ir, 1.2, W(ix, WL - 0.2, iz2), rgb(226, 206, 160), M.Sand, { name = "Island", collide = true })
+				cyl(p, ir * 0.8, 0.8, W(ix, WL + 0.5, iz2), rgb(120, 184, 70), M.Grass, { name = "IslandGrass", collide = true })
+				if not baum(p, if k == 1 then "Baum_Rund" else "Baum_Urzeit", ix, iz2, 0.3, k * 2, false) then
+					ball(p, 5, W(ix, 4, iz2), C.leaf[k], M.Grass)
+				end
+				boulder(p, ix + ir * 0.5, iz2 - ir * 0.4, 0.4, k, 0.6, "moss")
+			end
+			lilies(p, cx, cz, r, 14, 77)
+			local flies = part(p, Vector3.new(r * 1.6, 1, r * 1.6), W(cx, 3, cz), C.foam, M.SmoothPlastic, { name = "Fireflies", transparency = 1 })
+			emitter(flies, {
+				Texture = SPARKLE, Rate = 6, Lifetime = NumberRange.new(3, 5), Speed = NumberRange.new(0.5, 1.5),
+				SpreadAngle = Vector2.new(180, 180), Size = NumberSequence.new(0.5, 0), LightEmission = 1,
+				Color = ColorSequence.new(rgb(255, 250, 150), rgb(180, 255, 140)),
+			})
+		end
 		ripples(p, cx, cz, r, 6 + stage * 3)
 		shoreStones(p, cx, cz, r + 3, 8 + stage * 4, 31 + stage)
 		lilies(p, cx, cz, r, 3 + stage * 3, 41 + stage)
@@ -843,7 +1023,8 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 			for k = 1, 9 do
 				local a = k * 0.7
 				local rr = T.cliffRadius * (0.55 + (k % 3) * 0.2)
-				ball(p, 2.2 + (k % 3), W(cl.X + math.cos(a) * rr * 0.6 - d.X * 2, 4 + (k % 4) * 6, cl.Y + math.sin(a) * rr * 0.6 - d.Y * 2), C.leaf[(k % 5) + 1], M.Grass, { name = "CliffBush" })
+				local cs = 0.36 + 0.13 * (k % 3)
+				pixel(p, pick(BUSHES_LITE, (k * 0.37) % 1), W(cl.X + math.cos(a) * rr * 0.6 - d.X * 2, 4 + (k % 4) * 6 - 1.8 * cs, cl.Y + math.sin(a) * rr * 0.6 - d.Y * 2) * CFrame.Angles(0, a, 0), cs)
 			end
 		end
 	end
@@ -891,7 +1072,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		for i = 0, 4 do
 			local r = (6 - i * 1.12) * s
 			local y = h * 0.55 + i * 3 * s
-			local n = math.max(7, math.floor(r * 1.6))
+			local n = if lite then 5 else math.max(7, math.floor(r * 1.6))
 			local cf = foot * CFrame.new(0, y, 0) * CFrame.Angles(0, yaw + i * 0.4, 0)
 			coneTier(p, cf, r, 3.6 * s, C.pine[2]:Lerp(C.pine[1], i * 0.15), n, { class = "WedgePart", name = "Needles", shadow = true })
 			-- Schnee auf der Schräge (etwas kleiner, leicht darüber)
@@ -901,34 +1082,247 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		part(p, Vector3.new(0.8, 2.6, 0.8) * s, foot * CFrame.new(0, h * 0.55 + 4 * 3 * s + 2.8 * s, 0) * CFrame.Angles(0, math.rad(45), 0), C.snow, M.Snow, { name = "Top" })
 	end
 	local function snowBush(p, x: number, z: number, s: number)
-		for i = 1, 3 do
-			local a = i * 2.1
-			local rr = if i == 1 then 0 else 1.3 * s
-			local d = (3.4 - i * 0.3) * s
-			ball(p, d, W(x + math.cos(a) * rr, 1 * s, z + math.sin(a) * rr), C.leaf[4], M.Grass, { name = "Bush", collide = i == 1 })
-			ball(p, d * 0.85, W(x + math.cos(a) * rr, 1.55 * s, z + math.sin(a) * rr), C.snow, M.Snow, { name = "BushSnow" })
-		end
+		pixel(p, if lite then "BuschHandy_Schnee" elseif (x + z) % 2 < 1 then "Busch_Schnee" else "Busch_Schnee_Breit", W(x, -0.15, z) * CFrame.Angles(0, x, 0), 0.85 * s, 1.2, true)
 	end
 	local function snowRock(p, x: number, z: number, s: number, yaw: number)
 		part(p, Vector3.new(3, 2.2, 2.6) * s, W(x, 0.6 * s, z) * CFrame.Angles(0.2, yaw, 0.15), C.rockDark, M.Rock, { name = "Rock", collide = true })
 		part(p, Vector3.new(2.8, 0.6, 2.4) * s, W(x, 1.75 * s, z) * CFrame.Angles(0.2, yaw, 0.15), C.snow, M.Snow, { name = "SnowCap" })
 	end
 
-	lakeDecor = function(p, l)
-		ripples(p, l.x, l.z, l.r, 6 + math.floor(l.r / 3))
-		shoreStones(p, l.x, l.z, l.r + 3, 8 + math.floor(l.r / 2), math.floor(l.x * 7 + l.z))
-		lilies(p, l.x, l.z, l.r, 2 + math.floor(l.r / 4), math.floor(l.x + l.z * 3))
+	--- Seen über den ganzen Park (20.12.2026): Ufer gewellt wie das Terrain (T.lakeEdge). Gefroren: Risse,
+	--- verschneite Steine und Kristalle am Ufer statt Seerosen und Schilf.
+	lakeDecor = function(p, l, frozen: boolean?)
+		local rng = Random.new(math.floor(l.x * 7 + l.z))
+		local nStones = 8 + math.floor(l.r / 2)
+		for i = 1, nStones do
+			local a = (i / nStones) * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
+			local rr = T.lakeEdge(l, a) + rng:NextNumber(0.5, 3)
+			local x, z = l.x + math.cos(a) * rr, l.z + math.sin(a) * rr
+			if frozen then
+				if i % 2 == 0 then
+					boulder(p, x, z, rng:NextNumber(0.35, 0.6), a, rng:NextNumber(), "snow")
+				end
+			else
+				local sz = rng:NextNumber(0.8, 1.8)
+				part(p, Vector3.new(1.6, 1, 1.3) * sz, W(x, -0.1, z) * CFrame.Angles(rng:NextNumber(-0.4, 0.4), a, rng:NextNumber(-0.4, 0.4)), C.rock:Lerp(C.rockDark, rng:NextNumber()), M.Slate, { name = "ShoreStone" })
+			end
+		end
+		if frozen then
+			for i = 1, 6 + math.floor(l.r / 4) do
+				local a = i * 1.1 + rng:NextNumber(-0.2, 0.2)
+				local len = T.lakeEdge(l, a) * rng:NextNumber(0.35, 0.8)
+				beam(p, WP(l.x + math.cos(a) * len * 0.1, -0.45, l.z + math.sin(a) * len * 0.1), WP(l.x + math.cos(a) * len, -0.45, l.z + math.sin(a) * len), 0.12, 0.05, rgb(235, 250, 255), M.SmoothPlastic, { name = "Crack", transparency = 0.2 })
+			end
+			for i = 1, 2 + math.floor(l.r / 8) do
+				local a = i * 2.4 + 0.5
+				local rr = T.lakeEdge(l, a) + 2
+				for k = 1, 3 do
+					crystal(p, l.x + math.cos(a) * rr + rng:NextNumber(-1, 1), 0, l.z + math.sin(a) * rr + rng:NextNumber(-1, 1), rng:NextNumber(2, 3.6), rng:NextNumber(0, 6), rng:NextNumber(-0.35, 0.35))
+				end
+			end
+			return
+		end
+		ripples(p, l.x, l.z, l.r * 0.85, 6 + math.floor(l.r / 3))
+		lilies(p, l.x, l.z, l.r * 0.8, 2 + math.floor(l.r / 4), math.floor(l.x + l.z * 3))
 		if l.r > 10 then
-			reeds(p, l.x, l.z, l.r, 6 + math.floor(l.r / 3), math.floor(l.x * 3 + l.z))
+			reeds(p, l.x, l.z, l.r * 0.92, 6 + math.floor(l.r / 3), math.floor(l.x * 3 + l.z))
 		end
 	end
 
+	---------------------------------------------------------------------------
+	-- Grosser Dino-See (15.12.2026, Wunsch des Nutzers): immer da. Terrain (Becken, Strand) baut der Server.
+	-- Hier: Holzsteg bis nahe an die Seemitte, Schilf, Seerosen, Ufersteine, Treibholz, Wellen, Schild.
+	---------------------------------------------------------------------------
+
+	local BL = T.bigLake
+	-- Wasserspiegel relativ zum sichtbaren Boden (bigLake.water ist schon die sichtbare Höhe)
+	local BW = BL.water - G
+	local function lakePoint(a: number, off: number): (number, number)
+		local rr = T.lakeRadius(a) + off
+		return BL.x + math.cos(a) * rr, BL.z + math.sin(a) * rr
+	end
+	local dockAngle = math.atan2(BL.dockDir.Y, BL.dockDir.X)
+	local function awayFromDock(a: number, w: number): boolean
+		return math.abs((a - dockAngle + math.pi) % (2 * math.pi) - math.pi) > w
+	end
+
+	local function bigLake(p)
+		local rng = Random.new(1515)
+		-- Schilf in Büscheln an der Wasserlinie
+		for _ = 1, 18 do
+			local a = rng:NextNumber(0, math.pi * 2)
+			if awayFromDock(a, 0.4) then
+				for k = if lite then 2 else 1, if lite then 2 else rng:NextInteger(2, 3) do
+					local x, z = lakePoint(a + (k - 2) * 0.09 + rng:NextNumber(-0.02, 0.02), rng:NextNumber(-2.2, 0.4))
+					pixel(p, if k == 2 then "Schilf" else "Schilf_Klein", W(x, BW - 0.9, z) * CFrame.Angles(0, rng:NextNumber(0, 6), 0), rng:NextNumber(0.95, 1.2))
+				end
+			end
+		end
+		-- Seerosen-Felder in zwei Buchten (dem Steg gegenüber)
+		for _, bay in { dockAngle + 2.4, dockAngle - 2.2 } do
+			for i = 1, 9 do
+				local a = bay + rng:NextNumber(-0.3, 0.3)
+				local x, z = lakePoint(a, -rng:NextNumber(2.5, 9))
+				local d = rng:NextNumber(1.8, 3.2)
+				cyl(p, d / 2, 0.12, W(x, BW + 0.06, z) * CFrame.Angles(0, rng:NextNumber(0, 6), 0), C.lily:Lerp(C.leaf[4], rng:NextNumber(0, 0.4)), M.SmoothPlastic, { name = "LilyPad" })
+				if i % 3 == 0 then
+					for k = 1, 6 do
+						local pa = k * 1.05
+						part(p, Vector3.new(0.32, 0.5, 0.75), W(x + math.cos(pa) * 0.3, BW + 0.42, z + math.sin(pa) * 0.3) * CFrame.Angles(0, -pa, 0) * CFrame.Angles(math.rad(32), 0, 0), if i % 2 == 0 then C.lotus else rgb(255, 250, 245), M.SmoothPlastic, { name = "Petal" })
+					end
+					ball(p, 0.42, W(x, BW + 0.5, z), rgb(255, 220, 80), M.Neon, { name = "LotusHeart" })
+				end
+			end
+		end
+		-- Ufersteine in Gruppen (halb im Sand), Treibholz
+		for g = 1, 14 do
+			local a = (g / 14) * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
+			if awayFromDock(a, 0.3) then
+				for k = 1, rng:NextInteger(2, 4) do
+					local x, z = lakePoint(a + rng:NextNumber(-0.06, 0.06), -rng:NextNumber(-1, 3.5))
+					local s = rng:NextNumber(0.7, 2)
+					part(p, Vector3.new(1.7, 1.1, 1.4) * s, W(x, BW + 0.1 + k * 0.05, z) * CFrame.Angles(rng:NextNumber(-0.4, 0.4), rng:NextNumber(0, 6), rng:NextNumber(-0.4, 0.4)), C.rock:Lerp(C.rockDark, rng:NextNumber()), M.Slate, { name = "ShoreStone" })
+				end
+			end
+		end
+		for _, a in { dockAngle + 1.3, dockAngle - 1.6, dockAngle + 3.6 } do
+			local x, z = lakePoint(a, -3)
+			local dir = Vector2.new(-math.sin(a), math.cos(a))
+			rod(p, WP(x - dir.X * 3.5, BW + 0.5, z - dir.Y * 3.5), WP(x + dir.X * 3.5, BW + 0.8, z + dir.Y * 3.5), 0.8, C.trunk, M.Wood, { name = "Driftwood", shadow = true })
+		end
+		-- Wellen auf dem Wasser
+		for i = 1, 22 do
+			local a = i * 2.4
+			local x, z = lakePoint(a, -(4 + (i * 7) % 20))
+			local rp = part(p, Vector3.new(1.2 + i % 4, 0.05, 0.25), W(x, BW + 0.04, z) * CFrame.Angles(0, a, 0), rgb(220, 250, 255), M.SmoothPlastic, { name = "Ripple", transparency = 0.45 })
+			table.insert(anim.foam, { part = rp, base = rp.CFrame, phase = a })
+		end
+
+		-- Holzsteg vom Ufer bis nahe an die Seemitte
+		local start, stop = T.dockLine()
+		local dir = BL.dockDir
+		local side = Vector2.new(-dir.Y, dir.X)
+		local hw = BL.dockWidth / 2
+		local deckY = BW + 1.4
+		local walkEnd = stop + dir * (BL.dockHead / 2)
+		local len = (start - walkEnd).Magnitude
+		local n = math.floor(len / 1.25)
+		for i = 0, n do
+			local q = start:Lerp(walkEnd, i / n)
+			local y = deckY + if i == 0 then -0.2 else 0
+			beam(p, WP(q.X - side.X * hw, y, q.Y - side.Y * hw), WP(q.X + side.X * hw, y, q.Y + side.Y * hw), 1.1, 0.3, C.woodLight:Lerp(C.wood, ((i * 7) % 5) / 5), M.WoodPlanks, { name = "Plank", shadow = true, collide = true })
+		end
+		-- Längsbalken unter den Planken
+		for _, sd in { -1, 1 } do
+			local o = side * sd * (hw - 0.4)
+			beam(p, WP(start.X + o.X, deckY - 0.4, start.Y + o.Y), WP(walkEnd.X + o.X, deckY - 0.4, walkEnd.Y + o.Y), 0.4, 0.45, C.woodDark, M.Wood, { name = "Stringer" })
+		end
+		-- Plattform am Ende (quer verlegte Planken)
+		local hh = BL.dockHead / 2
+		local m = math.floor(BL.dockHead / 1.25)
+		for i = 0, m do
+			local q = stop + dir * (-hh + BL.dockHead * i / m)
+			beam(p, WP(q.X - side.X * hh, deckY, q.Y - side.Y * hh), WP(q.X + side.X * hh, deckY, q.Y + side.Y * hh), 1.1, 0.3, C.woodLight:Lerp(C.wood, ((i * 3) % 4) / 4), M.WoodPlanks, { name = "Plank", shadow = true, collide = true })
+		end
+		-- Pfähle ins Wasser (lang, der See-Grund verdeckt den Rest)
+		local function pile(q: Vector2, tall: number)
+			cyl(p, 0.42, 12 + tall, W(q.X, deckY - 6 + tall / 2, q.Y), C.woodDark, M.Wood, { name = "DockPost", shadow = true })
+			cyl(p, 0.46, 0.25, W(q.X, BW + 0.05, q.Y), C.foam, M.SmoothPlastic, { name = "PostFoam", transparency = 0.5 })
+		end
+		local posts = math.floor((start - walkEnd).Magnitude / 4)
+		for i = 1, posts do
+			local q = start:Lerp(walkEnd, i / posts)
+			for _, sd in { -1, 1 } do
+				pile(q + side * sd * (hw + 0.1), 0)
+			end
+		end
+		local railTop = deckY + 2.6
+		local corners = {}
+		for _, f in { -1, 1 } do
+			for _, sd in { -1, 1 } do
+				local q = stop + dir * (f * hh) + side * (sd * hh)
+				table.insert(corners, q)
+				pile(q, 2.8)
+			end
+		end
+		-- Geländer an der Plattform (drei Seiten, zum Ufer hin offen)
+		local farL, farR = stop - dir * hh - side * hh, stop - dir * hh + side * hh
+		local nearL, nearR = stop + dir * hh - side * hh, stop + dir * hh + side * hh
+		for _, e in { { farL, farR }, { farL, nearL }, { farR, nearR } } do
+			beam(p, WP(e[1].X, railTop - 0.2, e[1].Y), WP(e[2].X, railTop - 0.2, e[2].Y), 0.35, 0.3, C.wood, M.Wood, { name = "Rail", shadow = true })
+			beam(p, WP(e[1].X, railTop - 1.3, e[1].Y), WP(e[2].X, railTop - 1.3, e[2].Y), 0.25, 0.25, C.rope, M.Fabric, { name = "Rope" })
+		end
+		-- Seil-Geländer am Steg
+		for _, sd in { -1, 1 } do
+			local o = side * sd * (hw + 0.1)
+			local a, b = start + o, walkEnd + o
+			for i = 0, posts do
+				local q = a:Lerp(b, i / posts)
+				cyl(p, 0.2, 2.2, W(q.X, deckY + 1.1, q.Y), C.woodDark, M.Wood, { name = "RailPost" })
+			end
+			beam(p, WP(a.X, deckY + 2.1, a.Y), WP(b.X, deckY + 2.1, b.Y), 0.22, 0.22, C.rope, M.Fabric, { name = "Rope" })
+		end
+		-- Laternen an den äusseren Ecken, Bank, Rettungsring
+		for _, q in { farL, farR } do
+			cyl(p, 0.16, 2.4, W(q.X, railTop + 1.2, q.Y), C.steelDark, M.Metal, { name = "LampPost" })
+			local lamp = part(p, Vector3.new(0.9, 1.2, 0.9), W(q.X, railTop + 2.9, q.Y), rgb(255, 214, 140), M.Neon, { name = "DockLamp", transparency = 0.1 })
+			part(p, Vector3.new(1.2, 0.25, 1.2), W(q.X, railTop + 3.6, q.Y), C.steelDark, M.Metal, { name = "LampCap" })
+			light(lamp, rgb(255, 200, 120), 22, 0.8)
+		end
+		local benchAt = stop - dir * (hh - 1.6)
+		local by = math.atan2(-dir.X, -dir.Y)
+		part(p, Vector3.new(4.6, 0.3, 1.2), W(benchAt.X, deckY + 1.3, benchAt.Y) * CFrame.Angles(0, by, 0), C.woodLight, M.WoodPlanks, { name = "Bench", shadow = true })
+		part(p, Vector3.new(4.6, 1, 0.25), W(benchAt.X, deckY + 2, benchAt.Y) * CFrame.Angles(0, by, 0) * CFrame.new(0, 0, -0.6), C.wood, M.WoodPlanks, { name = "BenchBack" })
+		for _, sx in { -1.9, 1.9 } do
+			part(p, Vector3.new(0.3, 1.2, 1), W(benchAt.X, deckY + 0.7, benchAt.Y) * CFrame.Angles(0, by, 0) * CFrame.new(sx, 0, 0), C.woodDark, M.Wood, { name = "BenchLeg" })
+		end
+		do
+			local q = farR + dir * 2.5
+			local ringCf = W(q.X, railTop - 0.9, q.Y) * CFrame.Angles(0, math.atan2(-side.X, -side.Y), 0)
+			for k = 0, 9 do
+				local a = k / 10 * math.pi * 2
+				part(p, Vector3.new(0.55, 0.55, 1.05), ringCf * CFrame.new(math.cos(a) * 1.2, math.sin(a) * 1.2, 0.3) * CFrame.Angles(0, 0, a), if k % 2 == 0 then rgb(240, 70, 60) else rgb(250, 250, 250), M.SmoothPlastic, { name = "Lifebuoy" })
+			end
+		end
+		-- Holzschild am Steg-Anfang
+		local signAt = start + dir * 2.5 + side * (hw + 2)
+		local yaw = math.atan2(dir.X, dir.Y)
+		for _, sd in { -1.6, 1.6 } do
+			local q = signAt + side * sd
+			cyl(p, 0.22, 4.4, W(q.X, 2.2 + BW + 1, q.Y), C.woodDark, M.Wood, { name = "SignPost" })
+		end
+		sign(p, W(signAt.X, BW + 4.8, signAt.Y) * CFrame.Angles(0, yaw, 0), Vector3.new(4.6, 1.8, 0.3), "DINO-SEE", nil, C.wood, rgb(255, 245, 220))
+	end
+
+	--- Entfernt Teile, die im grossen See stehen würden (Zaun, Randsteine, Pflöcke laufen am Wasser aus).
+	local invBase = base:Inverse()
+	local function pruneLake(g: Instance)
+		for _, d in g:GetDescendants() do
+			if d:IsA("BasePart") then
+				local lp = invBase * d.Position
+				if T.inBigLake(lp.X, lp.Z, 1.5) then
+					d:Destroy()
+				end
+			end
+		end
+	end
+
+	local stateArea = 1 -- Parkstufe des laufenden Aufbaus (für Seen im Schnee)
 	local function iceStage(p, stage: number, iz)
 		local rng = Random.new(900 + stage)
 		local w, d = iz.x1 - iz.x0, iz.z1 - iz.z0
 		local function free(x: number, z: number, m: number): boolean
 			if iz.lakeR > 0 and (x - iz.lakeX) ^ 2 + (z - iz.lakeZ) ^ 2 < (iz.lakeR + m) ^ 2 then
 				return false
+			end
+			-- 20.12.2026: nur im Schnee (weicher Rand, T.snowMask) und nicht auf den Seen des Parks
+			if T.snowMask(iz, x, z) > 0.92 then
+				return false
+			end
+			for _, l in T.getLakes() do
+				if l.level <= stateArea and (x - l.x) ^ 2 + (z - l.z) ^ 2 < (l.r * 1.25 + m) ^ 2 then
+					return false
+				end
 			end
 			if stage >= 3 and (x - iz.caveX) ^ 2 + (z - iz.caveZ) ^ 2 < (9 + stage * 4 + m) ^ 2 then
 				return false
@@ -947,14 +1341,18 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 				x, z = rng:NextNumber(iz.x0 + 6, iz.x1 - 6), rng:NextNumber(iz.z0 + 6, iz.z1 - 6)
 			end
 			if free(x, z, 6) then
-				snowPine(p, x, z, rng:NextNumber(0.8, 1.35), rng:NextNumber(0, 6))
+				local sz, yaw = rng:NextNumber(0.8, 1.35), rng:NextNumber(0, 6)
+				local name = if i % 4 == 0 then "Baum_Rund" elseif i % 4 == 2 then "Baum_Urzeit" else "Baum_Hoch"
+				if not baum(p, name, x, z, 0.34 + 0.24 * sz, yaw, true) then
+					snowPine(p, x, z, sz, yaw)
+				end
 			end
 		end
 		for i = 1, 5 + stage * 3 do
 			local x, z = rng:NextNumber(iz.x0 + 3, iz.x1 - 3), rng:NextNumber(iz.z0 + 3, iz.z1 - 3)
 			if free(x, z, 4) then
 				if i % 3 == 0 then
-					snowRock(p, x, z, rng:NextNumber(0.8, 1.6), rng:NextNumber(0, 6))
+					boulder(p, x, z, rng:NextNumber(0.7, 1.4), rng:NextNumber(0, 6), rng:NextNumber(), "snow")
 				else
 					snowBush(p, x, z, rng:NextNumber(0.8, 1.3))
 				end
@@ -963,7 +1361,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		-- Schild an der Ecke zur Park-Mitte
 		local sx, sz = iz.x0 + 3, iz.z1 - 3
 		cyl(p, 0.3, 5, W(sx, 2.2, sz), C.woodDark, M.Wood)
-		sign(p, W(sx, 4.4, sz) * CFrame.Angles(0, math.rad(-45), 0), Vector3.new(6.4, 1.8, 0.3), "EISZEIT-ECKE", nil, C.woodLight, rgb(40, 90, 140))
+		sign(p, W(sx, 4.4, sz) * CFrame.Angles(0, math.rad(-45), 0), Vector3.new(6.4, 1.8, 0.3), "ICE AGE CORNER", nil, C.woodLight, rgb(40, 90, 140))
 		part(p, Vector3.new(6.6, 0.35, 0.6), W(sx, 5.4, sz) * CFrame.Angles(0, math.rad(-45), 0), C.snow, M.Snow, { name = "SnowCap" })
 		-- Schneemann
 		snowman(p, iz.x0 + w * 0.3, iz.z1 - d * 0.25, 0.8)
@@ -1027,6 +1425,34 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 				Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 0.8) }),
 				Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-90, 90),
 			})
+		end
+		if stage >= 5 then
+			-- 20.12.2026 Eis-Königreich: Polarlicht über der Ecke, Kristall-Türme, Mammut-Stosszähne als Tor
+			local cx, cz = (iz.x0 + iz.x1) / 2 + w * 0.1, (iz.z0 + iz.z1) / 2 - d * 0.1
+			for k = 1, 5 do
+				local band = part(p, Vector3.new(w * 0.9, 9, 0.4), W(cx, 58 + k * 4, cz - d * 0.25 + k * 6) * CFrame.Angles(math.rad(8), math.rad(-35 + k * 6), 0), if k % 2 == 0 then rgb(120, 255, 200) else rgb(150, 140, 255), M.Neon, { name = "Aurora", transparency = 0.7 })
+				band.CastShadow = false
+				table.insert(anim.aurora, { part = band, base = band.CFrame, phase = k * 1.3 })
+			end
+			for k = 1, 4 do
+				local a = k * 1.4
+				local tx, tz = iz.caveX - 24 + math.cos(a) * 10, iz.caveZ + 22 + math.sin(a) * 10
+				if free(tx, tz, 3) then
+					for j = 1, 3 do
+						crystal(p, tx + j * 0.8, 0, tz - j * 0.6, 7 + j * 3 + k, a + j, math.rad(6 * j))
+					end
+				end
+			end
+			local gx, gz = iz.x0 + w * 0.42, iz.z0 + d * 0.84
+			if free(gx, gz, 4) then
+				for _, sd in { -1, 1 } do
+					local root = WP(gx + sd * 4, 0, gz)
+					local mid = root + Vector3.new(sd * 2.5, 7, 0)
+					local tip = mid + Vector3.new(-sd * 3.6, 4, 0)
+					rod(p, root, mid, 0.9, rgb(240, 230, 205), M.SmoothPlastic, { name = "Tusk", shadow = true })
+					rod(p, mid, tip, 0.6, rgb(248, 240, 220), M.SmoothPlastic, { name = "Tusk" })
+				end
+			end
 		end
 		if stage >= 4 then
 			-- Gletscher: Eisspitzen vor den Eiswänden
@@ -1092,7 +1518,9 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 				end
 			end
 			if isMine then
-				sign(p, W(x0 + 2, 3, z0 + 2) * CFrame.Angles(0, math.rad(45), 0), Vector3.new(6, 2, 0.25), "Erweiterung", T.area[state.area + 1].name, C.flag, rgb(255, 255, 255), M.SmoothPlastic)
+				-- 20.12.2026: Steinschild im Stil der Kauf-Felder (Shared/ParkKit PadSign)
+				local m = kit(p, "PadSign", W(x0 + 4, -0.2, z0 + 4) * CFrame.Angles(0, math.rad(-135), 0), { scale = 0.55, light = true, line = rgb(110, 214, 82), dark = rgb(46, 120, 40) })
+				kitText(m, "Panel", Enum.NormalId.Back, "NEXT: " .. T.area[state.area + 1].name, rgb(255, 245, 210))
 			end
 		end
 	end
@@ -1106,15 +1534,16 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		return root and root:FindFirstChild("Plot_" .. tostring(plotIndex))
 	end
 
+	--- Lässt alle Teile von g aus dem Boden wachsen (nur PC: am Handy kostet ein Tween je Teil zu viel).
 	local function rise(g: Folder, center: Vector3?)
-		local parts = {}
-		for _, d in g:GetDescendants() do
-			if d:IsA("BasePart") then
-				table.insert(parts, d)
-			end
+		if lite then
+			return
 		end
 		local info = TweenInfo.new(0.8, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-		for i, bp in parts do
+		for _, bp in g:GetDescendants() do
+			if not bp:IsA("BasePart") then
+				continue
+			end
 			local goal = bp.CFrame
 			local delay = if center then math.min(1.2, (bp.Position - center).Magnitude / 120) else 0
 			bp.CFrame = goal - Vector3.new(0, 7, 0)
@@ -1124,18 +1553,67 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 				end
 			end)
 		end
-		if center then
-			local puff = part(folder, Vector3.new(1, 1, 1), CFrame.new(center), C.foam, M.SmoothPlastic, { transparency = 1 })
-			local e = emitter(puff, {
-				Texture = SPARKLE, Rate = 0, Lifetime = NumberRange.new(0.8, 1.6), Speed = NumberRange.new(10, 26),
-				SpreadAngle = Vector2.new(180, 180), Size = NumberSequence.new(1.2, 0), LightEmission = 1,
-				Color = ColorSequence.new(rgb(255, 240, 150), rgb(150, 255, 160)), Acceleration = Vector3.new(0, -14, 0),
-			})
-			e:Emit(70)
-			task.delay(3, function()
-				puff:Destroy()
-			end)
+	end
+
+	--- Funken-Wolke beim Kauf.
+	local function puffAt(center: Vector3)
+		local puff = part(folder, Vector3.new(1, 1, 1), CFrame.new(center), C.foam, M.SmoothPlastic, { transparency = 1 })
+		local e = emitter(puff, {
+			Texture = SPARKLE, Rate = 0, Lifetime = NumberRange.new(0.8, 1.6), Speed = NumberRange.new(10, 26),
+			SpreadAngle = Vector2.new(180, 180), Size = NumberSequence.new(1.2, 0), LightEmission = 1,
+			Color = ColorSequence.new(rgb(255, 240, 150), rgb(150, 255, 160)), Acceleration = Vector3.new(0, -14, 0),
+		})
+		e:Emit(if lite then 25 else 70)
+		task.delay(3, function()
+			puff:Destroy()
+		end)
+	end
+
+	--- Räumt Animations-Einträge zu gelöschten Teilen weg.
+	local function cleanAnim()
+		for _, list in anim do
+			for i = #list, 1, -1 do
+				local e = list[i]
+				local bp = e.part or (e.model and e.model[1])
+				if typeof(bp) == "Instance" and bp.Parent == nil then
+					table.remove(list, i)
+				end
+			end
 		end
+	end
+
+	--- Löscht eine Gruppe über mehrere Bilder verteilt.
+	local function clearGroup(g: Folder)
+		for i, child in g:GetChildren() do
+			child:Destroy()
+			if i % 12 == 0 then
+				breathe()
+			end
+		end
+		g:Destroy()
+	end
+
+	-- Bau-Aufträge laufen einer nach dem anderen, damit das Zeitbudget je Bild für alle zusammen gilt
+	local jobs: { { name: string, fn: () -> () } } = {}
+	local working = false
+	local function enqueue(name: string, fn: () -> ())
+		table.insert(jobs, { name = name, fn = fn })
+		if working then
+			return
+		end
+		working = true
+		task.spawn(function()
+			slice = os.clock()
+			while alive and #jobs > 0 do
+				local job = table.remove(jobs, 1) :: any
+				local ok, err = pcall(job.fn)
+				if not ok and alive then
+					warn(`[ParkController] Ausbau {job.name} Park {plotIndex}: {err}`)
+				end
+			end
+			working = false
+			budget = if lite then 0.004 else 0.007
+		end)
 	end
 
 	local function rebuild(name: string, k: string, animateIn: boolean, center: Vector3?, fn: (Folder) -> ())
@@ -1145,38 +1623,159 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		keys[name] = k
 		local token = (tokens[name] or 0) + 1
 		tokens[name] = token
-		task.spawn(function()
+		enqueue(name, function()
+			if tokens[name] ~= token then
+				return
+			end
 			local g = Instance.new("Folder")
 			g.Name = name
 			local ok, err = pcall(fn, g)
+			if not alive then
+				g:Destroy()
+				return
+			end
 			if not ok then
 				warn(`[ParkController] Ausbau {name} Park {plotIndex}: {err}`)
 			end
-			if tokens[name] ~= token or not alive then
+			if tokens[name] ~= token then
 				g:Destroy()
 				return
 			end
 			local old = groups[name]
-			if old then
-				old:Destroy()
-				-- Animations-Einträge zu gelöschten Teilen wegräumen
-				for _, list in anim do
-					for i = #list, 1, -1 do
-						local e = list[i]
-						local bp = e.part or (e.model and e.model[1])
-						if typeof(bp) == "Instance" and not bp:IsDescendantOf(g) and bp.Parent == nil then
-							table.remove(list, i)
-						elseif typeof(bp) ~= "Instance" and e.boat and not animateIn then
-							-- Boot: CFrame-Eintrag, wird beim Wasser-Neubau ersetzt
-						end
+			if lite then
+				-- Handy: alte Teile weg und neue Stück für Stück einhängen (sieht aus wie gebaut, kein Hänger)
+				if old then
+					clearGroup(old)
+				end
+				local target = Instance.new("Folder")
+				target.Name = name
+				target.Parent = folder
+				groups[name] = target
+				for i, child in g:GetChildren() do
+					child.Parent = target
+					if i % 12 == 0 then
+						breathe()
 					end
 				end
+				g:Destroy()
+			else
+				if old then
+					old:Destroy()
+				end
+				groups[name] = g
+				if animateIn then
+					rise(g, center)
+				end
+				g.Parent = folder
 			end
-			groups[name] = g
-			if animateIn then
-				rise(g, center)
+			cleanAnim()
+			if animateIn and center then
+				puffAt(center)
 			end
-			g.Parent = folder
+		end)
+	end
+
+	--- Pflanzen und kleine Seen: jedes Stück hat seinen eigenen Ordner und eine Signatur ("" = weg, "n" = normal,
+	--- "s" = verschneit). Neu gebaut wird nur, was seine Signatur ändert.
+	local decorFolder: Folder? = nil
+	local decorItems: { [string]: { sig: string, folder: Folder } } = {}
+	local function rebuildDecor(state: any, wz: any, iz: any, grow: boolean, center: Vector3)
+		local k = `{state.area}/{state.water}/{state.ice}/{state.rock}`
+		if keys.Decor == k then
+			return
+		end
+		keys.Decor = k
+		local token = (tokens.Decor or 0) + 1
+		tokens.Decor = token
+		enqueue("Decor", function()
+			local root = decorFolder
+			if root == nil then
+				root = Instance.new("Folder")
+				root.Name = "Decor"
+				root.Parent = folder
+				decorFolder = root
+				Tycoon.decorFolders[plotIndex] = root
+			end
+			local function set(id: string, sig: string, build: (Folder) -> ())
+				local item = decorItems[id]
+				if (if item then item.sig else "") == sig then
+					return
+				end
+				if item then
+					decorItems[id] = nil
+					item.folder:Destroy()
+				end
+				if sig ~= "" then
+					local g = Instance.new("Folder")
+					g.Name = id
+					build(g)
+					decorItems[id] = { sig = sig, folder = g }
+					if grow then
+						rise(g, center)
+					end
+					g.Parent = root
+				end
+				breathe()
+			end
+			for i, d in T.getDecor() do
+				if tokens.Decor ~= token then
+					return -- inzwischen gab es den nächsten Kauf, dessen Auftrag macht weiter
+				end
+				if lite and (d.kind == "flowers" or d.kind == "tuft" or (d.kind == "bush" and i % 2 == 0)) then
+					continue
+				end
+				local sig = ""
+				local rockStage = state.rock or 0
+				local stoneKind = d.kind == "formation" or d.kind == "arch"
+				if T.decorShown(state, d) and not T.inWaterBox(wz, d.x, d.z, 3) then
+					if T.inIce(iz, d.x, d.z, 2) then
+						local nearLake = iz.lakeR > 0 and (d.x - iz.lakeX) ^ 2 + (d.z - iz.lakeZ) ^ 2 < (iz.lakeR + 5) ^ 2
+						local nearCave = state.ice >= 3 and (d.x - iz.caveX) ^ 2 + (d.z - iz.caveZ) ^ 2 < (12 + state.ice * 4) ^ 2
+						if not nearLake and not nearCave and d.kind ~= "flowers" then
+							sig = "s"
+						end
+					else
+						sig = "n"
+					end
+					if sig ~= "" and stoneKind then
+						sig ..= tostring(rockStage) -- Steingarten wird mit jeder Stein-Stufe schöner
+					end
+				end
+				set("P" .. i, sig, function(g)
+					local snowy = sig:sub(1, 1) == "s"
+					if not snowy then
+						decorBuild[d.kind](g, d, false, rockStage)
+					elseif d.kind == "tree" then
+						if not treeModel(g, d, true) then
+							snowPine(g, d.x, d.z, d.size, d.yaw)
+						end
+					elseif d.kind == "pine" then
+						if not pineModel(g, d, true) then
+							snowPine(g, d.x, d.z, d.size, d.yaw)
+						end
+					elseif d.kind == "meat" then
+						decorBuild.meat(g, d)
+					elseif d.kind == "bush" then
+						snowBush(g, d.x, d.z, d.size)
+					elseif d.kind == "tuft" then
+						pixel(g, "Gras_Schnee", spot(d, -0.1), 0.85 * d.size)
+					elseif stoneKind then
+						decorBuild[d.kind](g, d, true, rockStage)
+					else
+						rock(g, d, true)
+					end
+				end)
+			end
+			for i, l in T.getLakes() do
+				local lsig = if not T.lakeVisible(state, l) then "" elseif T.lakeFrozen(state, l) then "f" else "n"
+				set("See" .. i, lsig, function(g)
+					lakeDecor(g, l, lsig == "f")
+				end)
+			end
+			cleanAnim()
+			if grow then
+				puffAt(center)
+			end
 		end)
 	end
 
@@ -1195,38 +1794,13 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		local wz, iz = T.waterZone(state), T.iceZone(state)
 		local areaChanged = lastArea ~= nil and lastArea ~= state.area
 		lastArea = state.area
-		rebuild("Decor", `{state.area}/{state.water}/{state.ice}`, animateIn and areaChanged, areaCenter, function(g)
-			for _, d in T.getDecor() do
-				if d.level <= state.area and not T.inWaterBox(wz, d.x, d.z, 3) then
-					if T.inIce(iz, d.x, d.z, 2) then
-						local iz2 = iz :: any
-						local nearLake = iz2.lakeR > 0 and (d.x - iz2.lakeX) ^ 2 + (d.z - iz2.lakeZ) ^ 2 < (iz2.lakeR + 5) ^ 2
-						local nearCave = state.ice >= 3 and (d.x - iz2.caveX) ^ 2 + (d.z - iz2.caveZ) ^ 2 < (12 + state.ice * 4) ^ 2
-						if not nearLake and not nearCave then
-							if d.kind == "tree" or d.kind == "pine" then
-								snowPine(g, d.x, d.z, d.size, d.yaw)
-							elseif d.kind == "bush" then
-								snowBush(g, d.x, d.z, d.size)
-							elseif d.kind == "rock" then
-								snowRock(g, d.x, d.z, d.size, d.yaw)
-							end
-						end
-					else
-						decorBuild[d.kind](g, d)
-					end
-				end
-			end
-			for _, l in T.getLakes() do
-				if T.lakeVisible(state, l) then
-					lakeDecor(g, l)
-				end
-			end
-		end)
 		rebuild("Fence", `{state.area}/{state.fence}`, animateIn, WP(0, 1, z1), function(g)
 			if state.fence > 0 then
 				fenceBuild[state.fence](g, x0 + 1, x1 - 1, z0 + 1, z1)
+				pruneLake(g)
 			end
 		end)
+		rebuild("BigLake", "1", false, nil, bigLake)
 		rebuild("Water", `{state.area}/{state.water}`, animateIn, if wz then WP(wz.x, 1, wz.z) else nil, function(g)
 			if wz then
 				waterStage(g, state.water, wz)
@@ -1234,12 +1808,15 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		end)
 		rebuild("Ice", `{state.area}/{state.ice}`, animateIn, if iz then WP((iz.x0 + iz.x1) / 2, 1, (iz.z0 + iz.z1) / 2) else nil, function(g)
 			if iz then
+				stateArea = state.area
 				iceStage(g, state.ice, iz)
 			end
 		end)
 		rebuild("Bounds", tostring(state.area), false, nil, function(g)
 			bounds(g, state)
+			pruneLake(g)
 		end)
+		rebuildDecor(state, wz, iz, animateIn and areaChanged, areaCenter)
 	end
 
 	local conns: { RBXScriptConnection } = {}
@@ -1256,7 +1833,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		table.clear(conns)
 		watched = model
 		if model then
-			for _, a in { "Tycoon_area", "Tycoon_fence", "Tycoon_water", "Tycoon_ice" } do
+			for _, a in { "Tycoon_area", "Tycoon_fence", "Tycoon_water", "Tycoon_ice", "Tycoon_rock" } do
 				table.insert(conns, model:GetAttributeChangedSignal(a):Connect(function()
 					task.defer(update)
 				end))
@@ -1278,39 +1855,83 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		if not near then
 			return
 		end
+		if lite then
+			-- 19.12.2026: am Handy Deko (Schaum, Schollen, Wasserfall) mit 30 statt 60 Schritten je Sekunde
+			stepAcc += dt
+			if stepAcc < 1 / 31 then
+				return
+			end
+			dt = stepAcc
+			stepAcc = 0
+		end
 		clock += dt
-		for _, w in anim.wires do
-			if w.part.Parent then
-				if w.dim > 0 then
-					if clock >= w.dim then
-						w.dim = 0
-						w.part.Transparency = 0
-					end
-				elseif math.random() < dt * 0.5 then
+		-- Flackern der Drähte und Funken nur am PC. 21.12.2026: je Bild werden nur die wenigen angefasst, die gerade
+		-- flackern (vorher alle), gleich viel Flackern wie bisher.
+		if not lite and #anim.wires > 0 then
+			for i = #dimmed, 1, -1 do
+				local w = dimmed[i]
+				if clock >= w.dim then
+					w.dim = 0
+					w.part.Transparency = 0
+					dimmed[i] = dimmed[#dimmed]
+					dimmed[#dimmed] = nil
+				end
+			end
+			for _ = 1, math.floor(#anim.wires * math.min(dt, 0.1) * 0.5 + math.random()) do
+				local w = anim.wires[math.random(#anim.wires)]
+				if w.dim == 0 and w.part.Parent then
 					w.dim = clock + 0.04 + math.random() * 0.1
 					w.part.Transparency = 0.5
+					table.insert(dimmed, w)
 				end
 			end
 		end
+		-- 21.12.2026: nur bewegen, was die Kamera sieht, und alle Teile in einem Schritt verschieben.
+		-- Die Uhr läuft weiter, darum springt nichts, wenn man sich umdreht.
+		local camera = workspace.CurrentCamera
+		local eye, look, right, up, tanH, tanV, edgeH, edgeV
+		if camera then
+			local cf, view = camera.CFrame, camera.ViewportSize
+			eye, look, right, up = cf.Position, cf.LookVector, cf.RightVector, cf.UpVector
+			tanV = math.tan(math.rad(camera.FieldOfView) / 2)
+			tanH = tanV * (if view.Y > 0 then view.X / view.Y else 1)
+			edgeH, edgeV = math.sqrt(1 + tanH * tanH), math.sqrt(1 + tanV * tanV)
+		end
+		-- wie ViewCull.isVisible, aber mit einmal berechnetem Sichtkegel; far = weiter weg ist die Bewegung kleiner als ein Bildpunkt
+		local function seen(pos: Vector3, radius: number, far: number): boolean
+			if not camera then
+				return true
+			end
+			local rel = pos - eye
+			local depth = rel:Dot(look)
+			return depth > -radius and depth < far
+				and math.abs(rel:Dot(right)) - depth * tanH <= radius * edgeH
+				and math.abs(rel:Dot(up)) - depth * tanV <= radius * edgeV
+		end
+		local count = 0
+		local function move(p: BasePart, cf: CFrame)
+			count += 1
+			moveParts[count] = p
+			moveFrames[count] = cf
+		end
 		for _, b in anim.beacons do
-			if b.part.Parent then
-				local pos = b.part.Position
-				b.part.CFrame = CFrame.new(pos) * CFrame.Angles(0, clock * 4 + b.phase, 0)
+			if b.part.Parent and seen(b.part.Position, 6, 600) then
+				move(b.part, CFrame.new(b.part.Position) * CFrame.Angles(0, clock * 4 + b.phase, 0))
 			end
 		end
 		for _, f in anim.floes do
-			local bob = CFrame.new(0, math.sin(clock * 1.4 + f.phase) * 0.18, 0) * CFrame.Angles(math.sin(clock * 0.9 + f.phase) * 0.03, math.sin(clock * 0.2 + f.phase) * 0.05, math.cos(clock * 1.1 + f.phase) * 0.03)
-			if f.part and f.part.Parent then
-				f.part.CFrame = f.base * bob * CFrame.Angles(0, 0, math.rad(90))
+			if f.part and f.part.Parent and seen(f.base.Position, 12, 500) then
+				local bob = CFrame.new(0, math.sin(clock * 1.4 + f.phase) * 0.18, 0) * CFrame.Angles(math.sin(clock * 0.9 + f.phase) * 0.03, math.sin(clock * 0.2 + f.phase) * 0.05, math.cos(clock * 1.1 + f.phase) * 0.03)
+				move(f.part, f.base * bob * CFrame.Angles(0, 0, math.rad(90)))
 				local top = f.model[2]
 				if top and top.Parent then
-					top.CFrame = f.base * bob * CFrame.new(0, 0.45, 0) * CFrame.Angles(0, 0, math.rad(90))
+					move(top, f.base * bob * CFrame.new(0, 0.45, 0) * CFrame.Angles(0, 0, math.rad(90)))
 				end
 			end
 		end
 		for _, a in anim.aurora do
-			if a.part.Parent then
-				a.part.CFrame = a.base * CFrame.new(0, math.sin(clock * 0.6 + a.phase) * 1.5, math.sin(clock * 0.4 + a.phase) * 2)
+			if a.part.Parent and seen(a.base.Position, a.part.Size.Magnitude, 1e5) then
+				move(a.part, a.base * CFrame.new(0, math.sin(clock * 0.6 + a.phase) * 1.5, math.sin(clock * 0.4 + a.phase) * 2))
 				a.part.Transparency = 0.62 + 0.18 * math.sin(clock * 0.8 + a.phase * 1.3)
 			end
 		end
@@ -1320,20 +1941,28 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 				if s.y < WL then
 					s.y += s.top - WL
 				end
-				s.part.CFrame = s.cf + Vector3.new(0, s.y, 0)
+				local cf = s.cf + Vector3.new(0, s.y, 0)
+				if seen(cf.Position, 6, 700) then
+					move(s.part, cf)
+				end
 			end
 		end
 		for _, f in anim.foam do
-			if f.part.Parent then
+			if f.part.Parent and seen(f.base.Position, f.part.Size.Magnitude, if f.pulse then 500 else 350) then
 				if f.pulse then
-					local k = 1 + 0.06 * math.sin(clock * 5 + f.phase)
-					f.part.CFrame = f.base * CFrame.new(0, 0.05 * math.sin(clock * 3 + f.phase), 0)
+					move(f.part, f.base * CFrame.new(0, 0.05 * math.sin(clock * 3 + f.phase), 0))
 					f.part.Transparency = 0.3 + 0.2 * (0.5 + 0.5 * math.sin(clock * 4 + f.phase))
-					local _ = k
 				else
-					f.part.CFrame = f.base * CFrame.new(math.sin(clock * 0.7 + f.phase) * 0.4, 0, 0)
+					move(f.part, f.base * CFrame.new(math.sin(clock * 0.7 + f.phase) * 0.4, 0, 0))
 				end
 			end
+		end
+		for i = #moveParts, count + 1, -1 do
+			moveParts[i] = nil
+			moveFrames[i] = nil
+		end
+		if count > 0 then
+			workspace:BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged)
 		end
 	end
 
@@ -1341,6 +1970,9 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean)
 		alive = false
 		for _, c in conns do
 			c:Disconnect()
+		end
+		if Tycoon.decorFolders[plotIndex] == decorFolder then
+			Tycoon.decorFolders[plotIndex] = nil
 		end
 		folder:Destroy()
 	end

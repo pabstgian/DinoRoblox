@@ -33,7 +33,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -71,8 +70,8 @@ local ParkController = {}
 local localPlayer = Players.LocalPlayer
 local myUserId = localPlayer.UserId
 
-local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-local S: ParkConfig.RenderSettings = table.clone(ParkConfig.getRenderSettings(isMobile))
+local DeviceMode = require(Shared:WaitForChild("Modules"):WaitForChild("DeviceMode") :: ModuleScript)
+local S: ParkConfig.RenderSettings = table.clone(ParkConfig.getRenderSettings(DeviceMode.isPhone()))
 
 local plots: { [number]: PlotState } = {}
 local remotes: { [string]: any } = {}
@@ -374,6 +373,65 @@ local function onSlotChanged(plotIndex: any, rev: any, key: any, entry: any)
 	dirty = true
 end
 
+---------------------------------------------------------------------------
+-- Daumen hoch (16.12.2026): Knopf, solange man den Park eines anderen Spielers besucht
+---------------------------------------------------------------------------
+
+local likeGui: ScreenGui? = nil
+
+local function showToast(message: string, kind: string)
+	local ok, Kit = pcall(function()
+		return (require :: any)(script.Parent.Parent.UI.Kit)
+	end)
+	if ok then
+		pcall(Kit.toast, message, kind)
+	end
+end
+
+local function setLikeButton(ownerUserId: number?)
+	if likeGui then
+		likeGui:Destroy()
+		likeGui = nil
+	end
+	local player = Players.LocalPlayer
+	if ownerUserId == nil or ownerUserId == player.UserId then
+		return
+	end
+	local NewKit = (require :: any)(script.Parent.Parent.UIStyle.Kit)
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "ParkLike"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 12
+	local holder = Instance.new("Frame")
+	holder.Name = "Holder"
+	holder.BackgroundTransparency = 1
+	holder.AnchorPoint = Vector2.new(0.5, 1)
+	holder.Position = UDim2.new(0.5, 0, 1, -112) -- unten über dem Kampf-Knopf; oben liegen die Event-Banner
+	holder.Size = UDim2.fromOffset(240, 58)
+	holder.Parent = gui
+	local scale = Instance.new("UIScale")
+	scale.Scale = if NewKit.isTouch() then 0.75 else 1
+	scale.Parent = holder
+	NewKit.button({
+		parent = holder,
+		name = "Like",
+		text = "👍 I like it",
+		color = "confirm",
+		size = Vector2.new(230, 52),
+		textSize = 24,
+		anchor = Vector2.new(0.5, 0.5),
+		position = UDim2.fromScale(0.5, 0.5),
+		onClick = function()
+			local remote = remotes.Like
+			if remote then
+				remote:FireServer(ownerUserId)
+			end
+		end,
+	})
+	gui.Parent = player:WaitForChild("PlayerGui")
+	likeGui = gui
+end
+
 local function connectRemotes()
 	remotes.PlotOpened = Net.event("Park", "PlotOpened")
 	remotes.PlotClosed = Net.event("Park", "PlotClosed")
@@ -386,6 +444,8 @@ local function connectRemotes()
 	remotes.SetDisplay = Net.event("Park", "SetDisplay")
 	remotes.Visit = Net.event("Park", "Visit")
 	remotes.Return = Net.event("Park", "Return")
+	remotes.Like = Net.event("Park", "Like")
+	remotes.Liked = Net.event("Park", "Liked")
 	remotes.GetState = Net.func("Park", "GetState")
 	remotes.GetParkList = Net.func("Park", "GetParkList")
 
@@ -412,8 +472,16 @@ local function connectRemotes()
 		}
 		dirty = true
 		locationEvent:Fire(kind, currentLocation.ownerUserId, currentLocation.ownerName)
+		task.spawn(setLikeButton, if kind == "Park" then currentLocation.ownerUserId else nil)
+	end)
+	remotes.Liked.OnClientEvent:Connect(function(name: any, total: any)
+		showToast(`👍 {tostring(name)} likes your park! {tostring(total)} in total.`, "success")
 	end)
 	remotes.Result.OnClientEvent:Connect(function(action: any, ok: any, message: any, slotKey: any)
+		if action == "Like" then
+			showToast(tostring(message), if ok == true then "success" else "warning")
+			return
+		end
 		resultEvent:Fire(action, ok == true, if type(message) == "string" then message else "", slotKey)
 	end)
 end
@@ -525,6 +593,16 @@ function ParkController:Start()
 
 	connectRemotes()
 	RunService.Heartbeat:Connect(onHeartbeat)
+	-- 20.12.2026: Wechsel Handy/PC: Werte tauschen (alle Teile halten dieselbe Tabelle S), gebaute Parks neu aufbauen
+	DeviceMode.onChanged(function()
+		for key, value in ParkConfig.getRenderSettings(DeviceMode.isPhone()) :: any do
+			(S :: any)[key] = value
+		end
+		for _, plot in plots do
+			teardown(plot)
+		end
+		dirty = true
+	end)
 
 	-- Gesamtzustand holen (nach dem Verbinden der Events; rev verhindert Überschreiben durch Älteres)
 	task.spawn(function()

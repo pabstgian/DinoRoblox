@@ -54,55 +54,55 @@ IndexRewards.tiers = {
 	{
 		id = "Common",
 		rewards = {
-			{ kind = "Coins", amount = 5000, petSeconds = 300, text = "5'000+ Münzen", icon = "coins" },
-			{ kind = "Currency", amount = 50, text = "50 Fossilien", icon = "currency" },
+			{ kind = "Coins", amount = 5000, petSeconds = 300, text = "5,000+ coins", icon = "coins" },
+			{ kind = "Currency", amount = 50, text = "50 fossils", icon = "currency" },
 		},
 	},
 	{
 		id = "Rare",
 		rewards = {
-			{ kind = "Coins", amount = 20000, petSeconds = 600, text = "20'000+ Münzen", icon = "coins" },
-			{ kind = "Currency", amount = 100, text = "100 Fossilien", icon = "currency" },
+			{ kind = "Coins", amount = 20000, petSeconds = 600, text = "20,000+ coins", icon = "coins" },
+			{ kind = "Currency", amount = 100, text = "100 fossils", icon = "currency" },
 		},
 	},
 	{
 		id = "Epic",
 		rewards = {
-			{ kind = "Coins", amount = 75000, petSeconds = 1200, text = "75'000+ Münzen", icon = "coins" },
-			{ kind = "Currency", amount = 250, text = "250 Fossilien", icon = "currency" },
-			{ kind = "Boost", passKey = "TripleOpen", seconds = 30 * 60, text = "Triple Open 30 Min.", icon = "boost" },
+			{ kind = "Coins", amount = 75000, petSeconds = 1200, text = "75,000+ coins", icon = "coins" },
+			{ kind = "Currency", amount = 250, text = "250 fossils", icon = "currency" },
+			{ kind = "Boost", passKey = "TripleOpen", seconds = 30 * 60, text = "Triple Open 30 min", icon = "boost" },
 		},
 	},
 	{
 		id = "Legendary",
 		rewards = {
-			{ kind = "Coins", amount = 250000, petSeconds = 1800, text = "250'000+ Münzen", icon = "coins" },
-			{ kind = "Currency", amount = 500, text = "500 Fossilien", icon = "currency" },
-			{ kind = "Dino", rarity = "Legendary", count = 1, text = "1 Legendär-Dino", icon = "dino" },
+			{ kind = "Coins", amount = 250000, petSeconds = 1800, text = "250,000+ coins", icon = "coins" },
+			{ kind = "Currency", amount = 500, text = "500 fossils", icon = "currency" },
+			{ kind = "Dino", rarity = "Legendary", count = 1, text = "1 Legendary dino", icon = "dino" },
 		},
 	},
 	{
 		id = "Mythic",
 		rewards = {
-			{ kind = "Coins", amount = 1000000, petSeconds = 3600, text = "1 Mio.+ Münzen", icon = "coins" },
-			{ kind = "Currency", amount = 1000, text = "1'000 Fossilien", icon = "currency" },
-			{ kind = "Dino", rarity = "Mythic", count = 1, text = "1 Mythisch-Dino", icon = "dino" },
+			{ kind = "Coins", amount = 1000000, petSeconds = 3600, text = "1M+ coins", icon = "coins" },
+			{ kind = "Currency", amount = 1000, text = "1,000 fossils", icon = "currency" },
+			{ kind = "Dino", rarity = "Mythic", count = 1, text = "1 Mythic dino", icon = "dino" },
 		},
 	},
 	{
 		id = "Secret",
 		rewards = {
-			{ kind = "Currency", amount = 2500, text = "2'500 Fossilien", icon = "currency" },
-			{ kind = "Dino", rarity = "Mythic", count = 2, text = "2 Mythisch-Dinos", icon = "dino" },
-			{ kind = "Boost", passKey = "AutoOpen", seconds = 60 * 60, text = "Auto Open 60 Min.", icon = "boost" },
+			{ kind = "Currency", amount = 2500, text = "2,500 fossils", icon = "currency" },
+			{ kind = "Dino", rarity = "Mythic", count = 2, text = "2 Mythic dinos", icon = "dino" },
+			{ kind = "Boost", passKey = "AutoOpen", seconds = 60 * 60, text = "Auto Open 60 min", icon = "boost" },
 		},
 	},
 	{
 		id = "Hybrids",
 		rewards = {
-			{ kind = "Coins", amount = 500000, petSeconds = 3600, text = "500'000+ Münzen", icon = "coins" },
-			{ kind = "Currency", amount = 1500, text = "1'500 Fossilien", icon = "currency" },
-			{ kind = "Dino", rarity = "Legendary", count = 2, text = "2 Legendär-Dinos", icon = "dino" },
+			{ kind = "Coins", amount = 500000, petSeconds = 3600, text = "500,000+ coins", icon = "coins" },
+			{ kind = "Currency", amount = 1500, text = "1,500 fossils", icon = "currency" },
+			{ kind = "Dino", rarity = "Legendary", count = 2, text = "2 Legendary dinos", icon = "dino" },
 		},
 	},
 } :: { Tier }
@@ -114,15 +114,15 @@ for _, tier in IndexRewards.tiers do
 end
 
 IndexRewards.texts = {
-	claim = "Abholen",
+	claim = "Claim",
 	claimed = "Abgeholt",
-	locked = "Alle finden",
-	rewardPrefix = "Belohnung:",
-	label = "Index-Belohnung",
-	done = "Index-Belohnung abgeholt: {tier}!",
-	notComplete = "Du hast noch nicht alle Dinos dieser Stufe gefunden.",
-	alreadyClaimed = "Diese Belohnung hast du schon abgeholt.",
-	failed = "Das hat nicht geklappt. Versuch es gleich noch einmal.",
+	locked = "Find all",
+	rewardPrefix = "Reward:",
+	label = "Index Reward",
+	done = "Index reward claimed: {tier}!",
+	notComplete = "You haven't found all dinos of this tier yet.",
+	alreadyClaimed = "You already claimed this reward.",
+	failed = "That didn't work. Try again in a moment.",
 }
 
 return IndexRewards

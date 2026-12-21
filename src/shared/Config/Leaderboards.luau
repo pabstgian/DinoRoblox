@@ -23,7 +23,7 @@
 local Rarities = require(script.Parent.Rarities)
 local Variants = require(script.Parent.Variants)
 
-export type BoardId = "Wins" | "RarestDino" | "Coins" | "WinRate" | "Battles" | "Packs" | "Collection" | "Level" | "Rebirths"
+export type BoardId = "Wins" | "RarestDino" | "Coins" | "WinRate" | "Battles" | "Packs" | "Collection" | "Level" | "Rebirths" | "Rank1v1"
 
 --[[
 	Wochenwert einer Liste (Welle B 08.12.2026):
@@ -52,9 +52,9 @@ export type BoardDef = {
 local list: { BoardDef } = {
 	{
 		id = "Wins",
-		displayName = "Meiste Siege",
-		description = "Gewonnene Kämpfe mit Belohnung. Freundeskämpfe, Siege nach zu früher Aufgabe oder Untätigkeit des Gegners und Siege über dem Tageslimit zählen nicht.",
-		unitLabel = "Siege",
+		displayName = "Most Wins",
+		description = "Battles won with a reward. Friendly battles, wins after the opponent gave up too early or was inactive, and wins over the daily limit don't count.",
+		unitLabel = "Wins",
 		storeName = "DinoLB_Wins_v1",
 		weekly = "delta",
 		format = "number",
@@ -62,9 +62,9 @@ local list: { BoardDef } = {
 	-- Welle B 08.12.2026: seltenster Dino, der je besessen wurde (bleibt nach dem Rebirth).
 	{
 		id = "RarestDino",
-		displayName = "Seltenster Dino",
-		description = "Der seltenste Dino, den du je besessen hast: zuerst die Seltenheit, dann die Variante, Hybride bekommen einen kleinen Bonus. Getauschte Dinos zählen nicht. Bleibt auch nach dem Rebirth.",
-		unitLabel = "Seltenheit",
+		displayName = "Rarest Dino",
+		description = "The rarest dino you ever owned: what counts is the chance (1 in X) from rarity and variant, not power. For hybrids both parents count. Traded dinos don't count. Stays after a rebirth.",
+		unitLabel = "Rarity",
 		storeName = "DinoLB_RarestDino_v1",
 		weekly = "peak",
 		format = "rarity",
@@ -72,9 +72,9 @@ local list: { BoardDef } = {
 	-- Welle B 08.12.2026: alle je verdienten Münzen (stats.coinsEarned). Ausgeben und Rebirth senken den Wert nicht.
 	{
 		id = "Coins",
-		displayName = "Meiste Münzen",
-		description = "Alle Münzen, die du je verdient hast (Verkauf, Kämpfe, Pets). Ausgeben und Rebirth senken den Wert nicht.",
-		unitLabel = "Münzen",
+		displayName = "Most Coins",
+		description = "All coins you ever earned (selling, battles, pets). Spending and rebirths don't lower the value.",
+		unitLabel = "Coins",
 		storeName = "DinoLB_Coins_v1",
 		weekly = "delta",
 		format = "number",
@@ -82,8 +82,8 @@ local list: { BoardDef } = {
 	-- Welle B 08.12.2026: Siegquote in Promille, erst ab winRate.minBattles Kämpfen.
 	{
 		id = "WinRate",
-		displayName = "Beste Siegquote",
-		description = "Anteil gewonnener Kämpfe in Promille (1000 = alle gewonnen). Siege ohne Belohnung zählen nicht, jede Niederlage zählt. Zählt erst ab 50 Kämpfen, in der Wochen-Liste ab 50 Kämpfen in dieser Woche.",
+		displayName = "Best Win Rate",
+		description = "Share of battles won in per mille (1000 = all won). Wins without a reward don't count, every loss counts. Counts from 50 battles, on the weekly board from 50 battles in that week.",
 		unitLabel = "‰",
 		storeName = "DinoLB_WinRate_v1",
 		weekly = "rate",
@@ -92,9 +92,9 @@ local list: { BoardDef } = {
 	-- Welle B 08.12.2026: alle Kämpfe mit Wertung (Siege + Niederlagen, ohne Freundeskämpfe).
 	{
 		id = "Battles",
-		displayName = "Meiste Kämpfe",
-		description = "Kämpfe mit Belohnung (Siege und Niederlagen). Freundeskämpfe, Aufgeben, Untätigkeit und Kämpfe über dem Tageslimit zählen nicht.",
-		unitLabel = "Kämpfe",
+		displayName = "Most Battles",
+		description = "Battles with a reward (wins and losses). Friendly battles, giving up, inactivity and battles over the daily limit don't count.",
+		unitLabel = "Battles",
 		storeName = "DinoLB_Battles_v1",
 		weekly = "delta",
 		format = "number",
@@ -102,8 +102,8 @@ local list: { BoardDef } = {
 	-- Welle B 08.12.2026: geöffnete Packs (stats.packsOpened, zählt DrawService).
 	{
 		id = "Packs",
-		displayName = "Meiste Packs",
-		description = "Wie viele Packs du geöffnet hast (Münzen- und Fossil-Packs).",
+		displayName = "Most Packs",
+		description = "How many packs you opened (coin and fossil packs).",
 		unitLabel = "Packs",
 		storeName = "DinoLB_Packs_v1",
 		weekly = "delta",
@@ -111,17 +111,17 @@ local list: { BoardDef } = {
 	},
 	{
 		id = "Collection",
-		displayName = "Seltenste Sammlung",
-		description = "Wert aller verschiedenen Karten im Besitz. Seltene Karten und seltene Varianten zählen viel, Doppelte zählen nicht.",
-		unitLabel = "Punkte",
+		displayName = "Rarest Collection",
+		description = "Value of all different cards you own. Rare cards and rare variants count a lot, duplicates don't count.",
+		unitLabel = "Points",
 		storeName = "DinoLB_Collection_v1",
 		weekly = "current",
 		format = "number",
 	},
 	{
 		id = "Level",
-		displayName = "Höchstes Dino-Level",
-		description = "Das höchste Level, das ein Dino des Spielers je erreicht hat. Wochen-Liste: höchstes Level eines Dinos im Besitz in dieser Woche (getauschte Dinos zählen nicht).",
+		displayName = "Highest Dino Level",
+		description = "The highest level a dino of the player ever reached. Weekly board: highest level of a dino owned in that week (traded dinos don't count).",
 		unitLabel = "Level",
 		storeName = "DinoLB_Level_v1",
 		weekly = "peak",
@@ -130,12 +130,25 @@ local list: { BoardDef } = {
 	-- Rebirth 07.12.2026 (Config/Rebirth.luau): Anzahl Rebirths = profile.rebirth.count.
 	{
 		id = "Rebirths",
-		displayName = "Meiste Rebirths",
-		description = "Wie oft der Spieler einen Rebirth gemacht hat. Jeder Rebirth macht das Glück dauerhaft stärker.",
+		displayName = "Most Rebirths",
+		description = "How often the player did a rebirth. Every rebirth makes luck permanently stronger.",
 		unitLabel = "Rebirths",
 		storeName = "DinoLB_Rebirths_v1",
 		weekly = "delta",
 		format = "number",
+	},
+	-- 20.12.2026 (Wunsch des Nutzers): "Rang 1 gegen 1" ersetzt "Bester Park" (DinoLB_Park_v1 bleibt unbenutzt
+	-- liegen). Wert = MOMENTANE Rangpunkte (stats.rankPoints, Leaderboards.rank), Woche = momentaner Stand der
+	-- Spieler, die diese Woche gespielt haben. Anzeige "Gold · 1'450 pts" (Leaderboards.formatRank).
+	-- Leaderboards.parkDinoValue bleibt: ParkService zeigt damit die Park-Punkte.
+	{
+		id = "Rank1v1",
+		displayName = "1v1 Rank",
+		description = "Your current rank points in ranked 1v1 battles: +30 for every rewarded win, -25 for every loss. Tiers: Bronze, Silver, Gold, Diamond, Legend.",
+		unitLabel = "Rank points",
+		storeName = "DinoLB_Rank1v1_v1",
+		weekly = "current",
+		format = "rank",
 	},
 }
 
@@ -186,21 +199,32 @@ Leaderboards.battles = {
 }
 
 --[[
-	"Seltenster Dino" (Welle B 08.12.2026). Punktzahl eines Dinos:
+	"Seltenster Dino" (19.12.2026, Wunsch des Nutzers: nach der Chance "1 in N", nicht nach Seltenheit zuerst):
 
-	    Seltenheit.order × rarityFactor + Variante.order × variantFactor + (Hybrid ? hybridBonus : 0)
+	    Punktzahl = N × chanceFactor + Zusatz
+	    N      = 1 / (Chance der Seltenheit im Ei × Chance der Variante), ohne Glück, gleiche Formel wie die Karte beim
+	             Öffnen (Packs.eggOdds). Ei = Feld dino.egg, sonst Heim-Ei, sonst fallbackOneIn. Hybride: N beider Eltern mal.
+	    Zusatz = Seltenheit.order × rarityFactor + Variante.order × variantFactor + (Hybrid ? hybridBonus : 0)
 
-	Seltenheit.order 1 (Gewöhnlich) bis 7 (Secret), Variante.order 0 (None) bis 6 (Rainbow). Die Seltenheit
-	entscheidet immer zuerst (ein Mythisch-None schlägt jeden Legendär-Rainbow), dann die Variante, dann der
-	Hybrid-Bonus (Hybride haben nie eine Variante; Bonus kleiner als ein Varianten-Schritt).
-	Beispiele: Legendär None 500, Legendär Gold 510, Legendär-Hybrid 505, Secret Rainbow 760.
-	Der Wert lässt sich zurückrechnen (describeRarest), darum kann die Anzeige "Secret · Rainbow" zeigen.
+	Ein Gewöhnlich Galaxy (1 in rund 10'000) steht so vor einem normalen Mythisch (1 in rund 100). Der Zusatz ist nur für
+	die Anzeige (describeRarest) und entscheidet bei gleichem N. Alte Werte (unter chanceFactor) rechnet upgradeRarest um.
 	Allzeit: Höchstwert, der je besessen wurde (stats[bestStatKey], bleibt nach dem Rebirth).
 ]]
 Leaderboards.rarest = {
 	rarityFactor = 100,
 	variantFactor = 10,
 	hybridBonus = 5,
+	chanceFactor = 1000,
+	--- "1 in N" je Seltenheit, wenn kein Ei bekannt ist (Drachen, alte Werte): beste Chance in den Eiern.
+	fallbackOneIn = {
+		Common = 1.4,
+		Uncommon = 2,
+		Rare = 3,
+		Epic = 5,
+		Legendary = 24,
+		Mythic = 71,
+		Secret = 408,
+	} :: { [string]: number },
 	--- Profil-Statistik mit dem Höchstwert (Data.setStatMax).
 	bestStatKey = "bestRarityScore",
 }
@@ -268,16 +292,39 @@ Leaderboards.weekly = {
 		rarity = "Legendary",
 		variant = "Gold",
 	},
+	--- 16.12.2026 (Wunsch des Nutzers): Start-Woche mit besonderem Preis (Shiny = Variante "Diamond").
+	--- week = nil: automatisch die erste Woche, in der ein echter Server läuft (Schlüssel "LaunchWeek" im
+	--- recordStoreName, erster Server gewinnt). Eine Zahl (Wochennummer) legt sie fest. enabled = false: aus.
+	launch = {
+		enabled = true,
+		week = nil :: number?,
+		rarity = "Secret",
+		variant = "Diamond",
+	},
+	--- Dino auf dem Preis-Schild über den Tafeln (Lobby): Art zum Preis der Woche.
+	showcase = {
+		launch = "TyrannosaurusRex",
+		normal = "Triceratops",
+		height = 20,
+		--- Chance über dem Dino. Fester Text (Wunsch des Nutzers); nil = aus Eier- und Varianten-Chancen rechnen
+		--- (LobbyController.Boards, gleiche Formel wie der Server: Packs.eggOdds mit Glück 1 und die Varianten-Faktoren des Eis).
+		--- 16.12.2026 (Wunsch des Nutzers: angezeigte Chancen = echte Chancen): fester Text entfernt, vorher
+		--- "Chance: 1 zu 100'000". Echt ohne Glück, Stand 16.12.2026 nach "krasse Dinos seltener": Shiny Secret T-Rex
+		--- im Vulkankaiser-Ei 1 zu 6'122 (vorher 1 zu 4'286; Shiny ist im Spezial-Ei ×3), Gold Triceratops im
+		--- Dreihorn-Ramm-Ei 1 zu 536 (Münz-Eier Trias/Jura/Kreide behalten ihre alten Grundchancen). Ein fester Text muss genau diese Zahl zeigen.
+		launchOdds = nil :: string?,
+		normalOdds = nil :: string?,
+	},
 	trophyPrefix = "WeeklyChampion_",
 	texts = {
 		--- Name der Belohnung im Abhol-Fach und in der Meldung beim Ausliefern.
-		label = "Wochen-Champion",
+		label = "Weekly Champion",
 		--- Meldung, wenn der Gewinn ins Abhol-Fach gelegt wird. {place}, {board}, {week}, {rarity}, {variant}
-		won = "Wochen-Champion! Platz {place} in \"{board}\" ({week}). Dein Preis liegt im Abhol-Fach: ein Dino der Seltenheit {rarity} in {variant}.",
+		won = "Weekly Champion! Place {place} in \"{board}\" ({week}). Your prize is in the mailbox: a dino of rarity {rarity} in {variant}.",
 		--- Abhol-Fach voll: der Gewinn bleibt reserviert und kommt beim nächsten Beitritt.
-		mailboxFull = "Wochen-Champion! Dein Abhol-Fach ist voll. Hol Belohnungen ab, der Preis kommt beim nächsten Beitritt.",
+		mailboxFull = "Weekly Champion! Your mailbox is full. Claim rewards, the prize comes the next time you join.",
 		--- Anzeige der Woche: {date} = Montag der Woche (TT.MM.JJJJ).
-		weekLabel = "Woche vom {date}",
+		weekLabel = "Week of {date}",
 	},
 }
 
@@ -343,7 +390,7 @@ Leaderboards.names = {
 	--- Nach einem Fehler wird dieselbe UserId so lange nicht erneut abgefragt.
 	retryAfterFailureSeconds = 600,
 	--- Anzeige, solange der Name unbekannt ist.
-	unknownName = "Unbekannt",
+	unknownName = "Unknown",
 }
 
 --- Formel "Seltenste Sammlung".
@@ -365,10 +412,26 @@ Leaderboards.collection = {
 	defaultVariantFactor = 1,
 }
 
+--[[
+	"Bester Park" (16.12.2026). Wert eines ausgestellten Dinos:
+	    rarityScore × Varianten-Faktor (wie "Seltenste Sammlung") × (1 + levelBonus × (Level - 1))
+	Derselbe Wert steht als "Punkte" in der Park-Liste (ParkService).
+]]
+Leaderboards.park = {
+	levelBonus = 0.02,
+}
+
+function Leaderboards.parkDinoValue(rarityScore: number, variant: string?, level: number?): number
+	local collection = Leaderboards.collection
+	local factor = collection.variantFactor[variant or "None"] or collection.defaultVariantFactor
+	local levels = math.max((level or 1) - 1, 0)
+	return math.floor(rarityScore * factor * (1 + Leaderboards.park.levelBonus * levels) + 0.5)
+end
+
 Leaderboards.messages = {
-	disabledStudio = "Bestenlisten sind in Studio ohne API-Zugriff ausgeschaltet.",
-	disabledStudioOff = "Bestenlisten sind in Studio ausgeschaltet (studioMode = off).",
-	unavailable = "Die Bestenlisten sind gerade nicht erreichbar. Bitte später erneut versuchen.",
+	disabledStudio = "Leaderboards are switched off in Studio without API access.",
+	disabledStudioOff = "Leaderboards are switched off in Studio (studioMode = off).",
+	unavailable = "The leaderboards can't be reached right now. Please try again later.",
 }
 
 function Leaderboards.get(id: string): BoardDef?
@@ -384,6 +447,20 @@ end
 ---------------------------------------------------------------------------
 
 --- Wochennummer zu einer Unix-Zeit (Montag 00:00 UTC beginnt eine neue Woche).
+--- 16.12.2026: Preis einer Woche. `launchWeek` = bekannte Start-Woche (nil = unbekannt). Ist die Start-Woche
+--- unbekannt, gilt `assumeLaunch` (Anzeige in Studio/Vorschau: true). Gibt rarity, variant, special zurück.
+function Leaderboards.weeklyReward(week: number, launchWeek: number?, assumeLaunch: boolean?): (string, string, boolean)
+	local w = Leaderboards.weekly
+	local launch = w.launch
+	if launch and launch.enabled ~= false then
+		local fixed = if type(launch.week) == "number" then launch.week else launchWeek
+		if (fixed ~= nil and week == fixed) or (fixed == nil and assumeLaunch == true) then
+			return launch.rarity, launch.variant, true
+		end
+	end
+	return w.reward.rarity, w.reward.variant, false
+end
+
 function Leaderboards.weekOf(unixTime: number): number
 	local w = Leaderboards.weekly
 	return (math.floor(unixTime) - w.epochOffsetSeconds) // w.weekSeconds
@@ -407,45 +484,139 @@ function Leaderboards.weekLabel(week: number): string
 	return (string.gsub(Leaderboards.weekly.texts.weekLabel, "{date}", date))
 end
 
---- Punktzahl "Seltenster Dino" eines Dinos (0 bei unbekannter Seltenheit).
-function Leaderboards.rarestScore(rarityId: string?, variantId: string?, isHybrid: boolean?): number
+--- 19.12.2026: Ziehchance (Anteil 0..1) einer Seltenheit in einem Ei, ohne Glück. nil, wenn sie dort nicht vorkommt.
+local function eggChance(eggId: any, rarityId: string): (number?, any)
+	if type(eggId) ~= "string" then
+		return nil, nil
+	end
+	local Eggs = (require :: any)(script.Parent.Eggs)
+	local Packs = (require :: any)(script.Parent.Packs)
+	local egg = Eggs.byId[eggId]
+	if egg == nil then
+		return nil, nil
+	end
+	local chance = (Packs.eggOdds(1, egg, nil, nil) or {})[rarityId]
+	if type(chance) == "number" and chance > 0 then
+		return chance, egg
+	end
+	return nil, nil
+end
+
+--- "1 in N" einer Art ohne Variante: Ei, aus dem der Dino kam, sonst Heim-Ei, sonst rarest.fallbackOneIn.
+local function baseOneIn(dinoId: string?, rarityId: string, eggId: string?): (number, any)
+	local Eggs = (require :: any)(script.Parent.Eggs)
+	local chance, egg = eggChance(eggId, rarityId)
+	if chance == nil and dinoId then
+		chance, egg = eggChance(Eggs.homeEggOf(dinoId), rarityId)
+	end
+	if chance then
+		return 1 / chance, egg
+	end
+	return Leaderboards.rarest.fallbackOneIn[rarityId] or 1, nil
+end
+
+--- Zwischenspeicher: der Server rechnet alle Dinos im Besitz alle paar Sekunden durch.
+local scoreCache: { [string]: number } = {}
+
+--- Punktzahl "Seltenster Dino" eines Dinos (0 bei unbekannter Seltenheit). Formel: Leaderboards.rarest.
+--- dinoId und eggId (Ei, aus dem er gezogen wurde) sind optional; ohne sie gilt rarest.fallbackOneIn.
+function Leaderboards.rarestScore(rarityId: string?, variantId: string?, isHybrid: boolean?, dinoId: string?, eggId: string?): number
 	local rarity = if rarityId then Rarities.byId[rarityId] else nil
 	if rarity == nil then
 		return 0
 	end
-	local variant = if variantId then Variants.byId[variantId] else nil
-	local r = Leaderboards.rarest
-	local score = rarity.order * r.rarityFactor + (if variant then variant.order else 0) * r.variantFactor
-	if isHybrid then
-		score += r.hybridBonus
+	local cacheKey = `{rarityId}|{variantId}|{isHybrid == true}|{dinoId}|{eggId}`
+	local cached = scoreCache[cacheKey]
+	if cached then
+		return cached
 	end
+	local r = Leaderboards.rarest
+	local variant = if variantId then Variants.byId[variantId] else nil
+	local code = rarity.order * r.rarityFactor + (if variant then variant.order else 0) * r.variantFactor
+	local oneIn: number
+	if isHybrid then
+		code += r.hybridBonus
+		-- Hybrid: beide Eltern müssen gezogen werden
+		local Hybrids = (require :: any)(script.Parent.Hybrids)
+		local info = if dinoId and Hybrids.byId then Hybrids.byId[dinoId] else nil
+		local parents = if type(info) == "table" then info.parents else nil
+		if type(parents) == "table" and #parents > 0 then
+			local Eggs = (require :: any)(script.Parent.Eggs)
+			oneIn = 1
+			for _, parentId in parents do
+				oneIn *= (baseOneIn(parentId, Eggs.rarityPlan[parentId] or rarity.id, nil))
+			end
+		else
+			oneIn = r.fallbackOneIn[rarity.id] or 1
+		end
+	else
+		local base, egg = baseOneIn(dinoId, rarity.id, eggId)
+		oneIn = base
+		if variant and variant.id ~= "None" then
+			local Packs = (require :: any)(script.Parent.Packs)
+			local factors = if egg then Packs.variantMultipliers(egg, nil) else nil
+			if dinoId == nil then
+				-- Alter Wert ohne Art: vorsichtig mit den Faktoren des Spezial-Eis (sonst wäre er zu hoch)
+				factors = ((require :: any)(script.Parent.Eggs)).specialVariantMultipliers
+			end
+			local chance = Variants.getProbabilities(factors)[variant.id]
+			if type(chance) == "number" and chance > 0 then
+				oneIn /= chance
+			end
+		end
+	end
+	local score = math.max(math.floor(oneIn + 0.5), 1) * r.chanceFactor + code
+	scoreCache[cacheKey] = score
 	return score
 end
 
---- Text zu einer Punktzahl "Seltenster Dino", z. B. "Secret · Rainbow" oder "Legendär · Hybrid". "" bei 0.
+--- Alte Punktzahl (bis 18.12.2026: nur der Zusatz, unter chanceFactor) in die neue umrechnen. Neue Werte bleiben gleich.
+function Leaderboards.upgradeRarest(value: any): number
+	local r = Leaderboards.rarest
+	if type(value) ~= "number" or value ~= value or value < r.rarityFactor then
+		return 0
+	end
+	if value >= r.chanceFactor then
+		return value
+	end
+	local rarity = Rarities.list[value // r.rarityFactor]
+	local rest = value % r.rarityFactor
+	local variantOrder = rest // r.variantFactor
+	local variantId = "None"
+	for _, def in Variants.list do
+		if def.order == variantOrder then
+			variantId = def.id
+		end
+	end
+	return Leaderboards.rarestScore(if rarity then rarity.id else nil, variantId, rest % r.variantFactor >= r.hybridBonus)
+end
+
+--- Text zu einer Punktzahl "Seltenster Dino", z. B. "1 in 10'286 · Gewöhnlich Galaxy" oder "1 in 408 · Secret". "" bei 0.
 function Leaderboards.describeRarest(value: number): string
 	local r = Leaderboards.rarest
-	if type(value) ~= "number" or value < r.rarityFactor then
+	value = Leaderboards.upgradeRarest(value)
+	if value <= 0 then
 		return ""
 	end
-	local rarityOrder = value // r.rarityFactor
-	local rest = value - rarityOrder * r.rarityFactor
+	local code = value % r.chanceFactor
+	local rarityOrder = code // r.rarityFactor
+	local rest = code % r.rarityFactor
 	local variantOrder = rest // r.variantFactor
-	local hybrid = rest - variantOrder * r.variantFactor >= r.hybridBonus
 	local rarity = Rarities.list[rarityOrder]
-	local parts: { string } = { if rarity then rarity.displayName else tostring(rarityOrder) }
+	local name = if rarity then rarity.displayName else tostring(rarityOrder)
 	if variantOrder > 0 then
 		for _, def in Variants.list do
 			if def.order == variantOrder then
-				table.insert(parts, def.displayName)
+				name ..= " " .. def.displayName
 				break
 			end
 		end
 	end
-	if hybrid then
-		table.insert(parts, "Hybrid")
+	if rest % r.variantFactor >= r.hybridBonus then
+		name ..= " Hybrid"
 	end
-	return table.concat(parts, " · ")
+	local grouped = string.format("%d", value // r.chanceFactor):reverse():gsub("(%d%d%d)", "%1'"):reverse():gsub("^'", "")
+	return `1 in {grouped} · {name}`
 end
 
 --- Promille als Prozent-Text, z. B. 875 -> "87,5 %".
@@ -453,6 +624,91 @@ function Leaderboards.formatPermille(value: number): string
 	local tenths = math.floor(value + 0.5)
 	return `{tenths // 10},{tenths % 10} %`
 end
+
+--[[
+	Rangpunkte im gewerteten 1 gegen 1 (20.12.2026, Wunsch des Nutzers). BattleService (Modus "Ranked1v1"):
+	Sieg +win nur mit Belohnung (gleiche Regel wie "Meiste Siege"), Niederlage -loss immer (sonst schützt Aufgeben
+	den Rang), nie unter 0. Angezeigt wird immer der MOMENTANE Stand (stats[statKey]); stats[bestStatKey] merkt
+	nur den Höchststand (für später, nirgends angezeigt).
+	Stufen (tiers, aufsteigend, min = ab dieser Punktzahl): Bronze, Silber, Gold, Diamant, Legende.
+	Bei +30/-25 und 55 % Siegen gewinnt man im Schnitt etwa 5 Punkte pro Kampf: Silber nach ~100 Kämpfen,
+	Gold ~230, Diamant ~420, Legende ~670. Anzeige: Kampf-Fenster, Bestenliste, Schild über dem Spielernamen
+	(RankTagController, Attribut "RankPoints" vom BattleService).
+	Der verborgene Matchmaking-Stärkewert (Team-Stärke) hat damit nichts zu tun und bleibt unsichtbar.
+]]
+Leaderboards.rank = {
+	win = 30,
+	loss = 25,
+	statKey = "rankPoints",
+	bestStatKey = "bestRankPoints",
+	tiers = {
+		{ id = "Bronze", name = "Bronze", min = 0, icon = "🥉", color = Color3.fromRGB(214, 137, 72), color2 = Color3.fromRGB(150, 85, 40) },
+		{ id = "Silver", name = "Silver", min = 500, icon = "🥈", color = Color3.fromRGB(214, 224, 238), color2 = Color3.fromRGB(140, 155, 180) },
+		{ id = "Gold", name = "Gold", min = 1200, icon = "🥇", color = Color3.fromRGB(255, 208, 64), color2 = Color3.fromRGB(230, 140, 20) },
+		{ id = "Diamond", name = "Diamond", min = 2200, icon = "💎", color = Color3.fromRGB(90, 230, 255), color2 = Color3.fromRGB(70, 120, 255) },
+		{ id = "Legend", name = "Legend", min = 3500, icon = "👑", color = Color3.fromRGB(255, 90, 210), color2 = Color3.fromRGB(150, 70, 255) },
+	},
+}
+
+--- Stufe zu einer Punktzahl (Eintrag aus Leaderboards.rank.tiers) und ihre Nummer (1 = Bronze).
+function Leaderboards.tierOf(points: number): (any, number)
+	local tiers = Leaderboards.rank.tiers
+	local value = if type(points) == "number" and points == points then points else 0
+	local index = 1
+	for i, tier in tiers do
+		if value >= tier.min then
+			index = i
+		end
+	end
+	return tiers[index], index
+end
+
+--- Nummer der Stufe (1 = Bronze ... 5 = Legende).
+function Leaderboards.rankOf(points: number): number
+	local _, index = Leaderboards.tierOf(points)
+	return index
+end
+
+--- Punkte mit Tausender-Hochkomma, z. B. 1450 -> "1'450".
+function Leaderboards.groupDigits(value: number): string
+	local text = string.format("%d", math.max(math.floor(value), 0))
+	return (text:reverse():gsub("(%d%d%d)", "%1'"):reverse():gsub("^'", ""))
+end
+
+--- Neue Punktzahl nach einem gewerteten Kampf.
+function Leaderboards.rankAfter(points: number, won: boolean): number
+	local current = if type(points) == "number" and points == points and points > 0 then math.floor(points) else 0
+	if won then
+		return current + Leaderboards.rank.win
+	end
+	return math.max(current - Leaderboards.rank.loss, 0)
+end
+
+--- Anzeige "Gold · 1'450 pts".
+function Leaderboards.formatRank(points: number): string
+	local value = if type(points) == "number" and points == points and points > 0 then math.floor(points) else 0
+	local tier = Leaderboards.tierOf(value)
+	return `{tier.name} · {Leaderboards.groupDigits(value)} pts`
+end
+
+--[[
+	20.12.2026 (Wunsch des Nutzers): Bestenlisten-Dino Kronarok (Secret, kein Shiny). Wer in einer Wochen-Liste
+	Platz 1 bis maxRank erreicht (gleicher Wert = gleicher Platz), bekommt ihn zusätzlich zum Wochen-Preis, genau
+	EINMAL pro Spieler (Merker extra.KronarokReward, dazu Besitz-Prüfung). Ab Woche fromWeek (2971 = Woche ab
+	14.12.2026, die erste nach dem Einbau). Er kommt geschützt ins Inventar und ist nie handelbar (ProfileOps
+	BOUND_REWARD). Nicht in Eiern, Packs, Fusion, Shop, Season Pass. Voll? Er wartet, bis Platz frei ist.
+	LeaderboardService/Weekly.luau liefert ihn aus.
+]]
+Leaderboards.weeklyDino = {
+	enabled = true,
+	dinoId = "Kronarok",
+	maxRank = 3,
+	fromWeek = 2971,
+	texts = {
+		won = "Leaderboard reward! You reached place {place} in \"{board}\" and got the Secret dino Kronarok. It is bound to your account.",
+		full = "You won Kronarok! Free 1 inventory slot to receive him.",
+	},
+}
 
 --- Anzeige-Text eines Werts nach dem Format der Liste (nil = als Zahl anzeigen).
 function Leaderboards.formatValue(boardId: string, value: number): string?
@@ -465,6 +721,8 @@ function Leaderboards.formatValue(boardId: string, value: number): string?
 		return if text ~= "" then text else nil
 	elseif def.format == "permille" then
 		return Leaderboards.formatPermille(value)
+	elseif def.format == "rank" then
+		return Leaderboards.formatRank(value)
 	end
 	return nil
 end

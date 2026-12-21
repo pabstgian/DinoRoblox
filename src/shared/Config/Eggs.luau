@@ -124,19 +124,60 @@ Eggs.capMultiplierBySlot = { 1, 1, 1.5, 2, 3, 4, 5 }
 	6: 28/10/4 %, der Rest geht zu Selten). Spezial-Ei: schlechteste Seltenheit Episch statt Legendär (vorher
 	Legendär 80 %, Mythisch 19,9 %); dafür bekommt es die epischen Arten seines Zeitalters (unten bei den Pools).
 ]]
+--- 15.12.2026 (Wunsch des Nutzers): feste Chancen je Platz. Epic/Legendär/Mythisch angehoben (Platz 1: 6 % / 1 % / 0,2 %),
+--- Secret im Spezial-Ei 0,5 %. Selten (Rare) nimmt den Rest, Gewöhnlich bleibt wie bisher.
+--- 15.12.2026 (später, Wunsch des Nutzers: "Legendäre, Mythische und Secret ein wenig seltener"): diese drei ×0,7.
+--- Der frei gewordene Anteil geht je zur Hälfte an Selten und Episch (Spezial-Ei ohne Selten: ganz an Episch).
+--- Vorher: 1 { 0.70, 0.228, 0.06, 0.01, 0.002 }, 2 { 0.60, 0.275, 0.10, 0.02, 0.005 }, 3 { 0.50, 0.29, 0.16, 0.04, 0.01 },
+--- 4 { 0.40, 0.30, 0.22, 0.06, 0.02 }, 5 { 0.30, 0.38, 0.24, 0.06, 0.02 }, 6 { 0.20, 0.38, 0.28, 0.10, 0.04 },
+--- 7 { Epic 0.525, Legendary 0.35, Mythic 0.12, Secret 0.005 } (Reihenfolge Gew., Selten, Episch, Legendär, Mythisch).
+--- 16.12.2026 (Wunsch des Nutzers: "die krassen Dinos aus den Eiern ein wenig seltener", ein Kollege zieht mit ×8 Glück
+--- aus Rebirths zu oft sehr gute Dinos): Episch, Legendär, Mythisch und Secret je ×0,7 (−30 %). Gewöhnlich bleibt gleich,
+--- der frei gewordene Anteil geht an Selten (Spezial-Ei ohne Selten: an Episch, die schlechteste Seltenheit dort).
+--- Dazu wirkt Glück auf die Eier jetzt mit abnehmendem Ertrag (Luck.eggBoostExponent, Luck.maxBoostedShare).
+--- Vorher: 1 { 0.70, 0.2298, 0.0618, 0.007, 0.0014 }, 2 { 0.60, 0.27875, 0.10375, 0.014, 0.0035 },
+--- 3 { 0.50, 0.2975, 0.1675, 0.028, 0.007 }, 4 { 0.40, 0.312, 0.232, 0.042, 0.014 }, 5 { 0.30, 0.392, 0.252, 0.042, 0.014 },
+--- 6 { 0.20, 0.401, 0.301, 0.07, 0.028 }, 7 { Epic 0.6675, Legendary 0.245, Mythic 0.084, Secret 0.0035 }
+--- (Reihenfolge Gew., Selten, Episch, Legendär, Mythisch).
 Eggs.fixedOdds = {
-	{ Common = 0.70, Rare = 0.25, Epic = 0.045, Legendary = 0.0045, Mythic = 0.0005, Secret = 0 },
-	{ Common = 0.60, Rare = 0.30, Epic = 0.085, Legendary = 0.013, Mythic = 0.002, Secret = 0 },
-	{ Common = 0.50, Rare = 0.34, Epic = 0.13, Legendary = 0.025, Mythic = 0.005, Secret = 0 },
-	{ Common = 0.40, Rare = 0.36, Epic = 0.19, Legendary = 0.04, Mythic = 0.01, Secret = 0 },
-	{ Common = 0.30, Rare = 0.455, Epic = 0.18, Legendary = 0.05, Mythic = 0.015, Secret = 0 },
-	{ Common = 0.20, Rare = 0.475, Epic = 0.22, Legendary = 0.075, Mythic = 0.03, Secret = 0 },
-	{ Common = 0, Rare = 0, Epic = 0.55, Legendary = 0.35, Mythic = 0.099, Secret = 0.001 },
+	{ Common = 0.70, Rare = 0.25086, Epic = 0.04326, Legendary = 0.0049, Mythic = 0.00098, Secret = 0 },
+	{ Common = 0.60, Rare = 0.315125, Epic = 0.072625, Legendary = 0.0098, Mythic = 0.00245, Secret = 0 },
+	{ Common = 0.50, Rare = 0.35825, Epic = 0.11725, Legendary = 0.0196, Mythic = 0.0049, Secret = 0 },
+	{ Common = 0.40, Rare = 0.3984, Epic = 0.1624, Legendary = 0.0294, Mythic = 0.0098, Secret = 0 },
+	{ Common = 0.30, Rare = 0.4844, Epic = 0.1764, Legendary = 0.0294, Mythic = 0.0098, Secret = 0 },
+	{ Common = 0.20, Rare = 0.5207, Epic = 0.2107, Legendary = 0.049, Mythic = 0.0196, Secret = 0 },
+	{ Common = 0, Rare = 0, Epic = 0.76725, Legendary = 0.1715, Mythic = 0.0588, Secret = 0.00245 },
 } :: { { [string]: number } }
 
---- Feste Chancen eines Platzes (Kopie, fehlender Platz = Platz 1).
-function Eggs.oddsForSlot(slot: number): { [string]: number }
-	return table.clone(Eggs.fixedOdds[slot] or Eggs.fixedOdds[1])
+--- 16.12.2026 (später, Wunsch des Nutzers: "in den ersten 3 Zeitaltern alle Münz-Eier" wieder höher): In diesen
+--- Zeitaltern behalten die Münz-Eier (Platz 1–4) die Grundchancen von VOR der Senkung heute (Werte unten = alte
+--- Eggs.fixedOdds). Eiszeit-Münz-Eier, alle Fossil- und Spezial-Eier: Eggs.fixedOdds (×0,7 ab Episch).
+--- Der abnehmende Ertrag beim Glück (Luck.eggBoostExponent, Luck.maxBoostedShare) gilt überall.
+Eggs.fixedOddsByAge = {
+	Trias = {} :: { [number]: { [string]: number } },
+	Jura = {} :: { [number]: { [string]: number } },
+	Kreide = {} :: { [number]: { [string]: number } },
+} :: { [string]: { [number]: { [string]: number } } }
+do
+	local earlyCoinOdds: { { [string]: number } } = {
+		{ Common = 0.70, Rare = 0.2298, Epic = 0.0618, Legendary = 0.007, Mythic = 0.0014, Secret = 0 },
+		{ Common = 0.60, Rare = 0.27875, Epic = 0.10375, Legendary = 0.014, Mythic = 0.0035, Secret = 0 },
+		{ Common = 0.50, Rare = 0.2975, Epic = 0.1675, Legendary = 0.028, Mythic = 0.007, Secret = 0 },
+		{ Common = 0.40, Rare = 0.312, Epic = 0.232, Legendary = 0.042, Mythic = 0.014, Secret = 0 },
+	}
+	for _, byAge in Eggs.fixedOddsByAge do
+		for slot, row in earlyCoinOdds do
+			byAge[slot] = table.clone(row)
+		end
+	end
+end
+
+--- Feste Chancen eines Platzes (Kopie, fehlender Platz = Platz 1). age (optional, 16.12.2026): Zeitalter des Eis;
+--- hat es eigene Werte (Eggs.fixedOddsByAge), gelten diese.
+function Eggs.oddsForSlot(slot: number, age: string?): { [string]: number }
+	local byAge = if type(age) == "string" then Eggs.fixedOddsByAge[age] else nil
+	local row = if byAge then byAge[slot] else nil
+	return table.clone(row or Eggs.fixedOdds[slot] or Eggs.fixedOdds[1])
 end
 
 --- Stärke-Bonus der Art nach ihrem Heim-Ei (Kampfwert-Faktor, ersetzt den Etappen-Bonus aus Worlds.stageBonus).
@@ -163,7 +204,8 @@ Eggs.statBonusBySlot = { 1, 1.7, 2.9, 5, 3.5, 6, 8 }
 --- 13.12.2026 (später, "von Zeitalter zu Zeitalter immer 2,5 × stärker"): je Zeitalter genau ×12,5. Ein Dino aus
 --- dem billigsten Ei des neuen Zeitalters (Platz 1, ×1) ist damit immer 2,5 × so stark wie aus dem besten Münz-Ei des
 --- alten (Platz 4, ×5): 12,5 / 5 = 2,5. Gleicher Platz: ×12,5 je Zeitalter. Trainer: zusätzlich Trainers.ageScale.
-Eggs.ageStatBonus = { Trias = 1, Jura = 12.5, Kreide = 156.25, Eiszeit = 1953.125 } :: { [string]: number }
+--- 14.12.2026: wird unten aus den Preisen berechnet (nach Eggs.prices); vorher { 1, 12.5, 156.25, 1953.125 }.
+Eggs.ageStatBonus = {} :: { [string]: number }
 
 --- Preise je Zeitalter und Platz 1..7 (Platz 1–4 Münzen, 5–7 Fossilien). Startwerte, OFFEN.
 Eggs.prices = {
@@ -173,12 +215,65 @@ Eggs.prices = {
 	Eiszeit = { 500000, 1500000, 4000000, 10000000, 400, 1000, 4000 },
 } :: { [string]: { number } }
 
+--[[
+	14.12.2026 (Wunsch des Nutzers: "Exponential Scaling. Ein Episch aus dem 3000er-Ei soll nicht stärker sein als ein
+	Selten aus dem 30'000er-Ei"): Ei-Bonus (Kampfwert-Faktor) der Münz-Eier wächst mit dem Preis:
+	    Bonus = (Preis / Preis von Platz 1) ^ statPriceExponent
+	0,65: 10-facher Preis = Kampfwert ×4,5 (jeder Wert ×1,65). Gemessen (Studio, 14.12.2026) braucht der stärkste
+	Episch gegen den schwächsten Selten im ganzen Spiel ×4,2 (Basiswerte ×2,2, Seltenheits-Sprung ×1,9).
+	Fossil- und Spezial-Eier behalten ihren Platz zwischen den Münz-Eiern: Bonus = Bonus(Platz 4) ^ (log alt / log 5)
+	mit den alten Werten 3,5 / 6 / 8 bei 5 für Platz 4.
+	Zeitalter-Faktor wie bisher: billigstes Ei des neuen Zeitalters = 2,5 × teuerstes Münz-Ei des alten.
+	Vorher: statBonusBySlot { 1, 1.7, 2.9, 5, 3.5, 6, 8 } in jedem Zeitalter, ageStatBonus { 1, 12.5, 156.25, 1953.125 }.
+]]
+Eggs.statPriceExponent = 0.8 -- 15.12.2026 (Wunsch des Nutzers): 0.65 -> 0.8, Ei-Abstand grösser
+Eggs.ageStepOverBestCoinEgg = 2.5
+
+local OLD_TOP_BONUS = 5
+local FOSSIL_SHARE: { [number]: number } = {
+	[5] = math.log(3.5) / math.log(OLD_TOP_BONUS),
+	[6] = math.log(6) / math.log(OLD_TOP_BONUS),
+	[7] = math.log(8) / math.log(OLD_TOP_BONUS),
+}
+
+--- Ei-Bonus je Zeitalter und Platz 1..7 (ohne Zeitalter-Faktor).
+Eggs.slotStatBonus = {} :: { [string]: { number } }
+for age, prices in Eggs.prices do
+	local first = prices[1]
+	local bonus: { number } = {}
+	for slot = 1, 4 do
+		bonus[slot] = (prices[slot] / first) ^ Eggs.statPriceExponent
+	end
+	for slot = 5, 7 do
+		bonus[slot] = bonus[4] ^ FOSSIL_SHARE[slot]
+	end
+	Eggs.slotStatBonus[age] = bonus
+end
+
+do
+	local running = 1
+	for index, age in Eggs.ageOrder do
+		if index > 1 then
+			local previous = Eggs.slotStatBonus[Eggs.ageOrder[index - 1]]
+			running *= Eggs.ageStepOverBestCoinEgg * (if previous then previous[4] else OLD_TOP_BONUS)
+		end
+		Eggs.ageStatBonus[age] = running
+	end
+end
+
+--- Bonus eines Ei-Platzes inkl. Zeitalter-Faktor.
+local function slotBonusOf(info: any): number
+	local byAge = Eggs.slotStatBonus[info.age]
+	local slotBonus = if byAge then byAge[info.slot] else nil
+	return (slotBonus or Eggs.statBonusBySlot[info.slot] or 1) * (Eggs.ageStatBonus[info.age] or 1)
+end
+
 --- Namen der Eier (vom Nutzer freigegeben 09.12.2026, docs/Eier_Forma_Prompts.md). Platz 1..7.
 Eggs.names = {
-	Trias = { "Knochenbrecher-Ei", "Sandsturm-Ei", "Krallen-Ei", "Glutzahn-Ei", "Bernstein-Ei", "Urspiral-Ei", "Wüstenkaiser-Ei" },
-	Jura = { "Dschungelauge-Ei", "Giftranken-Ei", "Wasserfall-Ei", "Titanenhals-Ei", "Urspur-Ei", "Stachelpanzer-Ei", "Smaragdtitan-Ei" },
-	Kreide = { "Blütensturm-Ei", "Ascheregen-Ei", "Dreihorn-Ramm-Ei", "Lavaherz-Ei", "Skelettfürst-Ei", "Sturmflügel-Ei", "Vulkankaiser-Ei" },
-	Eiszeit = { "Lawinen-Ei", "Frostbiss-Ei", "Mammut-Ei", "Säbelzahn-Ei", "Ewigeis-Ei", "Polarlicht-Ei", "Gletscherkaiser-Ei" },
+	Trias = { "Bone Crusher Egg", "Sandstorm Egg", "Claw Egg", "Ember Tooth Egg", "Amber Egg", "Primal Spiral Egg", "Desert Emperor Egg" },
+	Jura = { "Jungle Eye Egg", "Poison Vine Egg", "Waterfall Egg", "Titan Neck Egg", "Primal Track Egg", "Spiked Armor Egg", "Emerald Titan Egg" },
+	Kreide = { "Blossom Storm Egg", "Ash Rain Egg", "Three-Horn Ram Egg", "Lava Heart Egg", "Skeleton Lord Egg", "Storm Wing Egg", "Volcano Emperor Egg" },
+	Eiszeit = { "Avalanche Egg", "Frostbite Egg", "Mammoth Egg", "Sabertooth Egg", "Eternal Ice Egg", "Aurora Egg", "Glacier Emperor Egg" },
 } :: { [string]: { string } }
 
 --- Varianten im Spezial-Ei: Gold und Shiny ×3, Rainbow, Shadow, Neon, Galaxy ×5 (Variants.multiplierOf deckelt bei ×10).
@@ -217,7 +312,9 @@ local pools: { [string]: { { string } } } = {
 		{ "Eoraptor", "Plateosaurus", "Postosuchus" },
 		{ "Dimorphodon", "Ichthyosaurus", "Dimetrodon" },
 		{ "Scelidosaurus", "Nothosaurus", "Tanystropheus" },
-		{ "Shonisaurus", "Dimetrodon", "Postosuchus", "Dilophosaurus", "Herrerasaurus", "Liliensternus", "Plateosaurus" },
+		-- 19.12.2026 (Wunsch des Nutzers: "Spezial-Eier brauchen an sich stärkere Dinos, nicht höhere Werte"): Platz 7 hat
+		-- in jedem Zeitalter den Secret und je Seltenheit die stärksten Arten (Kampfwert aus ihrem Heim-Ei, bis zu 3).
+		{ "Shonisaurus", "Tanystropheus", "Postosuchus", "Dimetrodon", "Nothosaurus", "Plateosaurus", "Ichthyosaurus", "Desmatosuchus" },
 	},
 	Jura = {
 		{ "Huayangosaurus", "Monolophosaurus", "Sinraptor", "Ceratosaurus" },
@@ -226,7 +323,7 @@ local pools: { [string]: { { string } } } = {
 		{ "Camarasaurus", "Barosaurus", "Mamenchisaurus", "Supersaurus", "Diplodocus" },
 		{ "Pterodactylus", "Archaeopteryx", "Torvosaurus", "Allosaurus" },
 		{ "Kentrosaurus", "Megalosaurus", "Apatosaurus", "Stegosaurus" },
-		{ "Brachiosaurus", "Allosaurus", "Stegosaurus", "Liopleurodon", "Torvosaurus", "Ceratosaurus", "Brontosaurus" },
+		{ "Brachiosaurus", "Stegosaurus", "Diplodocus", "Allosaurus", "Apatosaurus", "Supersaurus", "Torvosaurus", "Megalosaurus", "Mamenchisaurus", "Archaeopteryx" },
 	},
 	Kreide = {
 		{ "Saltasaurus", "Oviraptor", "Maiasaura", "Psittacosaurus", "Corythosaurus", "Ouranosaurus", "Pachycephalosaurus", "Velociraptor" },
@@ -235,7 +332,7 @@ local pools: { [string]: { { string } } } = {
 		{ "Iguanodon", "Euoplocephalus", "Amargasaurus", "Majungasaurus", "Mapusaurus", "Dreadnoughtus", "Acrocanthosaurus", "Ankylosaurus", "Spinosaurus" },
 		{ "Albertosaurus", "Deinonychus", "Gorgosaurus", "Kronosaurus", "Sarcosuchus", "Daspletosaurus", "Tarbosaurus", "Deinosuchus", "Mosasaurus" },
 		{ "Microraptor", "Tapejara", "Pteranodon", "Argentinosaurus", "Quetzalcoatlus", "Carcharodontosaurus" },
-		{ "TyrannosaurusRex", "Spinosaurus", "Giganotosaurus", "Mosasaurus", "Triceratops", "Velociraptor", "Quetzalcoatlus" },
+		{ "TyrannosaurusRex", "Carcharodontosaurus", "Mosasaurus", "Spinosaurus", "Argentinosaurus", "Quetzalcoatlus", "Ankylosaurus", "Pteranodon", "Sarcosuchus", "Dreadnoughtus" },
 	},
 	Eiszeit = {
 		{ "Dodo", "Chalicotherium", "Megaloceros", "Direwolf" },
@@ -244,7 +341,7 @@ local pools: { [string]: { { string } } } = {
 		{ "Procoptodon", "Edmontosaurus", "WoollyRhino", "DireBear", "Sabertooth" },
 		{ "Pachyrhinosaurus", "Andrewsarchus", "Cryolophosaurus", "Argentavis", "Titanoboa" },
 		{ "Troodon", "Elasmosaurus", "Yutyrannus", "Paraceratherium", "Basilosaurus" },
-		{ "Megalodon", "Mammoth", "Sabertooth", "Titanoboa", "DireBear", "Paraceratherium", "Argentavis" },
+		{ "Megalodon", "Sabertooth", "Basilosaurus", "Titanoboa", "Paraceratherium", "Yutyrannus", "DireBear", "Elasmosaurus", "WoollyRhino", "Cryolophosaurus" },
 	},
 }
 
@@ -297,6 +394,21 @@ local function topUpPools(tiers: { { string } }, base: { { string } })
 				k += 1
 			end
 		end
+	end
+end
+
+--- 19.12.2026 (Wunsch des Nutzers: "bei allen Knochen-Eiern gleiche Werte wie bei den Münz-Eiern, dafür müssen stärkere
+--- Dinos vorkommen"): das günstigste Knochen-Ei (Platz 5) hat zusätzlich die stärksten Arten aus dem besten Münz-Ei
+--- (Platz 4) und damit keine Gewöhnlichen mehr. Heim-Ei dieser Arten bleibt das Münz-Ei (basePools oben ist schon kopiert).
+local BONE_EGG_EXTRA: { [string]: { string } } = {
+	Trias = { "Plateosaurus", "Postosuchus" },
+	Jura = { "Mamenchisaurus", "Supersaurus", "Diplodocus" },
+	Kreide = { "Ankylosaurus" },
+	Eiszeit = { "WoollyRhino", "DireBear", "Sabertooth" },
+}
+for age, ids in BONE_EGG_EXTRA do
+	for _, id in ids do
+		table.insert(pools[age][5], id)
 	end
 end
 
@@ -386,32 +498,7 @@ local palette: { [string]: { { string } } } = {
 	},
 }
 
---- 13.12.2026 (Wunsch des Nutzers): Das Spezial-Ei liefert mindestens Episch (vorher Legendär). Dafür bekommt es alle
---- epischen Arten seines Zeitalters aus den normalen Eiern dazu. Heim-Ei und Stärke-Bonus dieser Arten bleiben beim
---- normalen Ei (homeEgg unten nimmt im Spezial-Ei nur Secret-Arten).
-for age, tiers in pools do
-	for slot, kind in Eggs.kindsPerTier do
-		if kind == "Special" and tiers[slot] ~= nil then
-			local pool = tiers[slot]
-			local have: { [string]: boolean } = {}
-			for _, id in pool do
-				have[id] = true
-			end
-			for otherSlot, basePool in basePools[age] do
-				if Eggs.kindsPerTier[otherSlot] ~= "Special" then
-					for _, id in basePool do
-						if not have[id] and Eggs.rarityPlan[id] == "Epic" then
-							have[id] = true
-							table.insert(pool, id)
-						end
-					end
-				end
-			end
-		end
-	end
-end
-
-local kindNames: { [EggKind]: string } = { Coins = "Ei", Fossils = "Fossil-Ei", Special = "Spezial-Ei" }
+local kindNames: { [EggKind]: string } = { Coins = "Egg", Fossils = "Fossil Egg", Special = "Special Egg" }
 
 --- Alle Eier, Stufe für Stufe, Platz für Platz. Id: "<Zeitalter>_<Platz>", z. B. "Trias_1", "Eiszeit_7".
 Eggs.list = {} :: { EggInfo }
@@ -455,6 +542,17 @@ for tier, age in Eggs.ageOrder do
 	end
 end
 
+--- 16.12.2026 (Wunsch des Nutzers): Saison-Pass-Eier. Nur im Pass (nicht im Shop, nicht im Meteor, nicht in Eggs.list).
+--- Welches echte Ei geöffnet wird, entscheidet DrawService.grantPassEgg / getPassEggPreview; Vorschau-Modelle:
+--- EggModel.buildPassEgg(kind). Hybrid: garantierter Hybrid, mindestens ein Elternteil im Pool des besten offenen Eis.
+Eggs.passEggs = {
+	Coin = { displayName = "Coin Egg", description = "Your highest open Coin Egg" },
+	Fossil = { displayName = "Fossil Egg", description = "Your highest open Fossil Egg" },
+	Special = { displayName = "Special Egg", description = "Special Egg of your highest era" },
+	Premium = { displayName = "Premium Egg", description = "Your best open egg" },
+	Hybrid = { displayName = "Hybrid Egg", description = "A guaranteed hybrid from your best egg" },
+}
+
 function Eggs.get(eggId: string): EggInfo?
 	if type(eggId) ~= "string" then
 		return nil
@@ -483,14 +581,17 @@ function Eggs.ageIndex(age: string): number?
 	return table.find(Eggs.ageOrder, age)
 end
 
+-- 20.12.2026: Drachen (Config/Dragons) haben das Heim-Ei, Zeitalter und den Bonus ihrer Dino-Art.
+local Dragons = (require :: any)(script.Parent:WaitForChild("Dragons"))
+
 --- Heim-Ei einer Art (Id) oder nil (Art ohne Ei, z. B. Eggs.retiredDinos).
 function Eggs.homeEggOf(dinoId: string): string?
-	return homeEgg[dinoId]
+	return homeEgg[Dragons.sourceOf(dinoId)]
 end
 
 --- Zeitalter einer Art nach ihrem Heim-Ei oder nil.
 function Eggs.ageOf(dinoId: string): string?
-	local id = homeEgg[dinoId]
+	local id = homeEgg[Dragons.sourceOf(dinoId)]
 	local info = if id then Eggs.byId[id] else nil
 	return if info then info.age else nil
 end
@@ -498,12 +599,12 @@ end
 --- Stärke-Bonus (Kampfwert-Faktor) einer Art nach ihrem Heim-Ei: Ei-Platz × Zeitalter (ageStatBonus,
 --- 12.12.2026); 1 für Arten ohne Ei.
 function Eggs.statBonusOf(dinoId: string): number
-	local id = homeEgg[dinoId]
+	local id = homeEgg[Dragons.sourceOf(dinoId)]
 	local info = if id then Eggs.byId[id] else nil
 	if info == nil then
 		return 1
 	end
-	return (Eggs.statBonusBySlot[info.slot] or 1) * (Eggs.ageStatBonus[info.age] or 1)
+	return slotBonusOf(info)
 end
 
 --- 13.12.2026 (Wunsch des Nutzers: "ein Episch aus dem besseren Ei soll besser sein als aus dem schlechteren Ei"):
@@ -514,7 +615,7 @@ function Eggs.eggBonusOf(eggId: string?): number?
 	if info == nil then
 		return nil
 	end
-	return (Eggs.statBonusBySlot[info.slot] or 1) * (Eggs.ageStatBonus[info.age] or 1)
+	return slotBonusOf(info)
 end
 
 --- true, wenn die Art in keinem Ei mehr liegt.
@@ -544,6 +645,61 @@ function Eggs.isAgeOpen(progress: Progress?, age: string): boolean
 end
 
 --- Höchstes offenes Zeitalter (mindestens "Trias").
+--- 15.12.2026 Tresor (Wunsch des Nutzers): Mit Robux geöffnete Dinos (dino.paid) bleiben beim Rebirth, sind aber
+--- gesperrt, bis das Zeitalter ihres Eis wieder offen ist. Rückgabe: dieses Zeitalter, sonst nil (frei).
+--- 18.12.2026 (Wunsch des Nutzers: "Roblox Dinos sollten bei Rebirth immer eine Arena vorher zur Verfügung gestellt
+--- werden"): frei schon eine Arena früher, also sobald das Zeitalter VOR dem Ei-Zeitalter offen ist (Kreide-Dino ab Jura).
+--- Trias- und Jura-Dinos sind damit immer frei. Rückgabe: Zeitalter, ab dem er frei wird, sonst nil (frei).
+--- 19.12.2026: im Park gerettete Dinos (dino.saved, ProfileOps.rebirthKeeps) sind frei, sobald ihr EIGENES Zeitalter
+--- wieder offen ist (keine Arena früher). Hybride zählen nach dem späteren Elternteil.
+local function savedAgeIndex(dino: any): number?
+	local info = if type(dino.egg) == "string" then Eggs.byId[dino.egg] else nil
+	local age = if info then info.age else Eggs.ageOf(dino.dinoId)
+	if age ~= nil then
+		return Eggs.ageIndex(age)
+	end
+	local module = script.Parent:FindFirstChild("Hybrids")
+	local ok, hybrids = pcall(require, module)
+	local def = if ok and type(hybrids) == "table" then hybrids.byId[dino.dinoId] else nil
+	local best: number? = nil
+	for _, parent in (if def then def.parents else {}) do
+		local parentAge = Eggs.ageOf(parent)
+		local index = if parentAge then Eggs.ageIndex(parentAge) else nil
+		if index ~= nil and (best == nil or index > best) then
+			best = index
+		end
+	end
+	return best
+end
+
+function Eggs.vaultAge(dino: any, progress: Progress?): string?
+	-- 20.12.2026: Drachen sind frei, solange die Drachenwelt in diesem Durchgang offen ist (letzter Boss besiegt).
+	if type(dino) == "table" and Dragons.dinoOf(dino.dinoId) ~= nil then
+		local open = Eggs.stepOf(progress, Eggs.ageOrder[#Eggs.ageOrder]) >= Eggs.BOSS_STEP
+		return if open then nil else Dragons.vaultLabel
+	end
+	if type(dino) == "table" and dino.paid ~= true and dino.saved == true then
+		local savedIndex = savedAgeIndex(dino)
+		if savedIndex == nil or savedIndex <= 1 or Eggs.isAgeOpen(progress, Eggs.ageOrder[savedIndex]) then
+			return nil
+		end
+		return Eggs.ageOrder[savedIndex]
+	end
+	if type(dino) ~= "table" or dino.paid ~= true or type(dino.egg) ~= "string" then
+		return nil
+	end
+	local info = Eggs.byId[dino.egg]
+	local index = if info then Eggs.ageIndex(info.age) else nil
+	if info == nil or index == nil or index <= 1 then
+		return nil
+	end
+	local unlockAge = Eggs.ageOrder[index - 1]
+	if Eggs.isAgeOpen(progress, unlockAge) then
+		return nil
+	end
+	return unlockAge
+end
+
 function Eggs.highestOpenAge(progress: Progress?): string
 	local best = Eggs.ageOrder[1]
 	for _, age in Eggs.ageOrder do

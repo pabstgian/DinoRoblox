@@ -66,11 +66,18 @@ local ConfigModule = Shared:WaitForChild("Config")
 local Config: any = require(ConfigModule :: ModuleScript)
 -- Eier statt Packs 09.12.2026: Eier (Quelle der Wahrheit) und Adapter mit der Chancen-Formel
 local Eggs: any = require(ConfigModule:WaitForChild("Eggs") :: ModuleScript)
+-- 20.12.2026 (Wunsch des Nutzers): Drachenwelt, Drachen statt Dinos mit denselben Chancen (wirkt nur mit Dragons.live)
+local Dragons: any = require(ConfigModule:WaitForChild("Dragons") :: ModuleScript)
+local DragonEggNames: any = require(ConfigModule:WaitForChild("DragonEggs") :: ModuleScript)
 local Packs: any = require(ConfigModule:WaitForChild("Packs") :: ModuleScript)
 -- Zeitlich limitierte Dinos (Haken, Fehler-Runde B 07.12.2026). Liste ist leer = keine Wirkung.
 local Limited: any = require(ConfigModule:WaitForChild("Limited") :: ModuleScript)
 -- Welle D 08.12.2026: Rebirth-Traits (Seltenheit/Varianten relativ, Ei-Rabatt), direkt laden.
 local Traits: any = require(ConfigModule:WaitForChild("Traits") :: ModuleScript)
+-- 16.12.2026: Geld-Trank / Knochen-Trank (Boost-Leiste oben im HUD, activeBoosts)
+local IncomePotions: any = require(ConfigModule:WaitForChild("IncomePotions") :: ModuleScript)
+-- 18.12.2026 Secret-Eier (Robux): feste Prozente je Dino, Config/SecretEggs.luau
+local SecretEggs: any = require(ConfigModule:WaitForChild("SecretEggs") :: ModuleScript)
 -- fast-paced 07.12.2026: Zeit-Boosts aus den Spielzeit-Belohnungen (Config/PlaytimeRewards.luau, Trank-Eintrag
 -- boostPotionPrefix .. Gamepass-Schlüssel). Fehlt die Datei, gibt es keine Boosts.
 local PlaytimeRewards: any = nil
@@ -89,6 +96,19 @@ local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 local PlayerData: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
 
 local Announcer = require(script:WaitForChild("Announcer") :: ModuleScript)
+-- 18.12.2026 (Wunsch des Nutzers): Glücksbalken (Pity-Balken, Config/LuckBar.luau). Fehlt der Dienst: ohne Balken.
+local LuckBar: any = nil
+do
+	local luckBarModule = script.Parent:FindFirstChild("LuckBarService")
+	if luckBarModule ~= nil and luckBarModule:IsA("ModuleScript") then
+		local ok, loaded = pcall(require, luckBarModule :: ModuleScript)
+		if ok and type(loaded) == "table" then
+			LuckBar = loaded
+		else
+			warn(`[DrawService] LuckBarService nicht geladen: {loaded}`)
+		end
+	end
+end
 
 local Luck = Config.Luck
 local MonetizationConfig = Config.Monetization -- Shop-Ausbau 08.12.2026: Texte der aktiven Boosts
@@ -120,6 +140,9 @@ type PlayerState = {
 	lastBoostSignature: string?,
 	--- Rebirth 07.12.2026: os.clock() des letzten Kaufs (DrawService.isDrawing).
 	lastDrawActivity: number,
+	--- 16.12.2026 (Wunsch des Nutzers, Doppel-Öffnen): true, solange ein Draw.BuyPack bearbeitet wird. Weitere
+	--- Anfragen in dieser Zeit verwirft der Server (eine nach der anderen, auch wenn der Kauf auf den Pass wartet).
+	buyBusy: boolean?,
 }
 
 local states: { [Player]: PlayerState } = {}
@@ -245,7 +268,7 @@ function DrawService.isEggUnlocked(player: Player, eggId: string): boolean
 	if profile == nil or type(eggId) ~= "string" then
 		return false
 	end
-	return Eggs.isUnlockedIn(progressOf(profile), eggId)
+	return Eggs.isUnlockedIn(Dragons.progressFor(player, profile), eggId)
 end
 
 --- Alter Name (Rebirth/Welten 07.12.2026), bleibt für andere Dienste: Ei-Id -> Ei offen?, Zeitalter-Id ->
@@ -271,12 +294,14 @@ end
 --- Werte für die Meldung "eggLocked" ({egg}, {hint}).
 local function lockedValues(player: Player?, egg: any): { [string]: any }
 	local profile = if player then PlayerData.getProfile(player) else nil
+	local DragonEggs = require(ConfigModule:WaitForChild("DragonEggs") :: ModuleScript) :: any
+	local dragonName = if player then DragonEggs.displayName(player:GetAttribute("InDrachenwelt"), egg.id) else nil
 	return {
-		egg = egg.displayName,
+		egg = dragonName or egg.displayName,
 		eggId = egg.id,
 		age = egg.age,
 		unlockStep = egg.unlockStep,
-		hint = Packs.lockedText(egg.id, progressOf(profile)) or "",
+		hint = Packs.lockedText(egg.id, Dragons.progressFor(player, profile)) or "",
 	}
 end
 
@@ -615,6 +640,7 @@ local function defaultBreakdown(): { [string]: any }
 		potionActive = false,
 		potionExpiresAt = 0,
 		event = 1,
+		friends = 1,
 		activeEvents = {},
 		total = total,
 		totalText = Luck.formatLuck(total),
@@ -697,6 +723,8 @@ local function buildBreakdown(
 		maxLuckActive = maxLuckActive,
 		serverMultiplier = serverMultiplier,
 		activeEventIds = eventIds,
+		-- 20.12.2026: FriendService setzt das Attribut (nur der Server; Änderungen des Clients kommen hier nie an)
+		friendMultiplier = if player:GetAttribute("FriendBonus") == true then Luck.friendMultiplier else 1,
 		petLuckPercent = petLuckPercent, -- Welle E 08.12.2026
 	}
 	local result = Luck.compute(inputs)
@@ -720,7 +748,10 @@ local function buildBreakdown(
 		end
 	end
 	addBoost("luckBoost", texts.luckBoostLabel, result.playtimeBoost, luckBoostExpiresAt)
-	addBoost("potion", texts.potionLabel, result.potion, potionExpiresAt)
+	-- 20.12.2026: jeder aktive Trank einzeln mit eigener Restzeit (sie zählen zusammen)
+	for i, active in Luck.getActivePotions(expiries, now) do
+		addBoost(if i == 1 then "potion" else "potion:" .. active.id, texts.potionLabel, active.multiplier, active.expiresAt)
+	end
 	addBoost("maxLuck", texts.maxLuckLabel, result.maxLuck, maxLuckExpiresAt)
 	addBoost(
 		"server",
@@ -728,6 +759,21 @@ local function buildBreakdown(
 		result.server,
 		serverExpiresAt
 	)
+	-- 16.12.2026 (Wunsch des Nutzers): Geld-Trank / Knochen-Trank wie der Glückstrank oben im HUD (Symbol + Restzeit,
+	-- Marke "+20 %"). Kein Glück: sie stehen nur in dieser Liste, nicht in Luck.compute.
+	for _, def in IncomePotions.list do
+		local okExpiry, expiry = pcall(PlayerData.getPotionExpiry, player, def.id)
+		local expiresAt = if okExpiry then finite(expiry, 0) else 0
+		if expiresAt > now then
+			table.insert(activeBoosts, {
+				id = def.id,
+				label = def.name,
+				multiplier = 1 + def.bonus,
+				multiplierText = IncomePotions.bonusText(def),
+				expiresAt = expiresAt,
+			})
+		end
+	end
 	table.sort(activeBoosts, function(a, b)
 		return a.expiresAt < b.expiresAt
 	end)
@@ -774,6 +820,7 @@ local function buildBreakdown(
 		order = Luck.stacking.order,
 		activeBoosts = activeBoosts,
 		event = result.event, -- Event-Multiplikator (Produkt)
+		friends = result.friends, -- 20.12.2026: 1.1 mit Freund im Server
 		activeEvents = eventIds,
 		total = result.total,
 		totalText = Luck.formatLuck(result.total),
@@ -815,7 +862,17 @@ function DrawService.getTotalLuck(player: Player): number
 end
 
 local function luckSignature(b: { [string]: any }): string
+	-- 16.12.2026: Geld-/Knochen-Trank stehen nur in activeBoosts; ihre Ablaufzeiten gehören in die Signatur
+	local incomeParts: { string } = {}
+	if type(b.activeBoosts) == "table" then
+		for _, boost in b.activeBoosts do
+			if type(boost) == "table" and (IncomePotions.byId[boost.id] ~= nil or string.find(boost.id, "^potion") ~= nil) then
+				table.insert(incomeParts, `{boost.id}={boost.expiresAt}`)
+			end
+		end
+	end
 	return table.concat({
+		table.concat(incomeParts, ","),
 		string.format("%.6f", b.total),
 		tostring(b.luckWins),
 		tostring(b.luckDraws), -- mega fast-paced 08.12.2026
@@ -882,7 +939,8 @@ local function buildEggView(
 	totalLuck: number,
 	bonuses: any?,
 	progress: { [string]: number }?,
-	balances: { coins: number, fossils: number }?
+	balances: { coins: number, fossils: number }?,
+	dragonSet: string? -- 20.12.2026: Drachen-Insel des Spielers (Inhalt, Name und Preis der Drachenwelt)
 ): { [string]: any }
 	local pool = eggPools[egg.id]
 	local odds: { [string]: any } = {}
@@ -903,7 +961,8 @@ local function buildEggView(
 	end
 
 	local poolList = {}
-	for _, dinoId in eggPoolOrder[egg.id] or {} do
+	for _, sourceId in eggPoolOrder[egg.id] or {} do
+		local dinoId = if dragonSet then Dragons.idFor(sourceId) or sourceId else sourceId
 		table.insert(poolList, {
 			dinoId = dinoId,
 			name = DrawService.getDinoName(dinoId),
@@ -918,7 +977,8 @@ local function buildEggView(
 	end
 
 	local discount = if bonuses then bonuses.packDiscount else 0
-	local price = Traits.discounted(egg.price, discount)
+	local basePrice = egg.price * (if dragonSet then Dragons.moneyFactor(egg.currency) else 1)
+	local price = Traits.discounted(basePrice, discount)
 	local unlocked = Eggs.isUnlockedIn(progress, egg.id)
 	local balance = if balances == nil
 		then nil
@@ -930,11 +990,11 @@ local function buildEggView(
 		tier = egg.tier,
 		slot = egg.slot,
 		kind = egg.kind,
-		displayName = egg.displayName,
+		displayName = DragonEggNames.displayName(dragonSet, egg.id) or egg.displayName,
 		currency = egg.currency,
 		currencyName = Packs.currencyName(egg),
 		price = price,
-		basePrice = egg.price,
+		basePrice = basePrice,
 		unlocked = unlocked,
 		unlockStep = egg.unlockStep,
 		lockedText = if unlocked then nil else Packs.lockedText(egg.id, progress),
@@ -968,14 +1028,15 @@ function DrawService.getPacks(player: Player): { [string]: any }?
 	if profile == nil then
 		return nil
 	end
-	local progress = progressOf(profile)
+	local progress = Dragons.progressFor(player, profile)
+	local dragonSet = if Dragons.isActive(player) then player:GetAttribute(Dragons.worldAttribute) else nil
 	local bonuses = Traits.forProfile(profile)
 	local coins = PlayerData.getCoins(player)
 	local fossils = PlayerData.getCurrency(player)
 	local balances = { coins = coins, fossils = fossils }
 	local eggs = {}
 	for _, egg in Eggs.list do
-		table.insert(eggs, buildEggView(egg, total, bonuses, progress, balances))
+		table.insert(eggs, buildEggView(egg, total, bonuses, progress, balances, dragonSet))
 	end
 	local ages = {}
 	for _, age in Eggs.ageOrder do
@@ -993,7 +1054,7 @@ function DrawService.getPacks(player: Player): { [string]: any }?
 		luckText = Luck.formatLuck(total),
 		coins = coins,
 		fossils = fossils,
-		note = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest. Jedes Ei zählt als Glücks-Zug.",
+		note = "Luck only affects rarity. Variant odds are fixed. Every egg counts as a luck draw.",
 	}
 end
 
@@ -1010,7 +1071,8 @@ function DrawService.getOdds(player: Player, eggId: string): { [string]: any }?
 		return nil
 	end
 	local balances = { coins = PlayerData.getCoins(player), fossils = PlayerData.getCurrency(player) }
-	return buildEggView(egg, total, Traits.forProfile(profile), progressOf(profile), balances)
+	local dragonSet = if Dragons.isActive(player) then player:GetAttribute(Dragons.worldAttribute) else nil
+	return buildEggView(egg, total, Traits.forProfile(profile), Dragons.progressFor(player, profile), balances, dragonSet)
 end
 
 ---------------------------------------------------------------------------
@@ -1025,22 +1087,68 @@ type Card = { dinoId: string, rarity: string, variant: string, isNewSpecies: boo
 	die Anzeige zeigt. Art gleich verteilt aus dem Pool dieser Seltenheit. Variante unabhängig (feste Chancen ×
 	Traits × egg.variantMultipliers, KEIN Glück). Wartet nie. nil nur bei kaputter Konfiguration.
 ]]
-local function rollEggCards(egg: any, pool: { [string]: { string } }, count: number, totalLuck: number, bonuses: any?): { Card }?
+--- 15.12.2026 (Wunsch des Nutzers): 5 Gewöhnliche hintereinander -> der nächste Dino ist mindestens Episch.
+local PITY_RANK: { [string]: number } = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythic = 6, Secret = 7 }
+local PITY_COMMON_STREAK = 5
+local function pityRarity(rarity: string?, pool: any, streak: number): string?
+	if rarity ~= nil and streak >= PITY_COMMON_STREAK and (PITY_RANK[rarity] or 0) < PITY_RANK.Epic then
+		return Packs.resolveRarity(pool, "Epic") or rarity
+	end
+	return rarity
+end
+
+--- secret (18.12.2026): Eintrag aus Config/SecretEggs -> feste Prozente je Dino statt Seltenheits-Chancen;
+--- boughtLuck = nur gekauftes Glück (hebt bei Secret-Eiern nur die Secret-Chance).
+local function rollEggCards(egg: any, pool: { [string]: { string } }, count: number, totalLuck: number, bonuses: any?, player: Player?, secret: any?, boughtLuck: number?): { Card }?
 	local effective = Packs.eggOdds(totalLuck, egg, pool, bonuses)
 	local variantFactors = Packs.variantMultipliers(egg, Traits.variantMultipliers(bonuses))
 	local cards: { Card } = {}
+	local streak = 0
+	local savedProfile = if player then PlayerData.getProfile(player) else nil
+	if savedProfile and type(savedProfile.extra) == "table" and type(savedProfile.extra.DrawPity) == "number" then
+		streak = savedProfile.extra.DrawPity
+	end
+	-- 18.12.2026 Glücksbalken: Stand merken; gespeichert wird erst nach erfolgreichem Kauf (LuckBar.commitRoll)
+	-- 18.12.2026 Secret-Ei: Balken zählt nach kind "Secret" (Config/LuckBar pointsByKind)
+	local luckBarEgg = if secret ~= nil then { id = egg.id, age = egg.age, slot = egg.slot, kind = secret.kind } else egg
+	local luckBarCtx = if LuckBar ~= nil and player ~= nil then LuckBar.beginRoll(player, luckBarEgg, pool, eggPools) else nil
 	for index = 1, count do
-		local rolled = Luck.pickRarity(effective, rng:NextNumber())
-		-- Sicherung gegen Rundung (Common hat im Fossil-Ei die Chance 0): gleiche Rückgriff-Regel
-		local rarity = Packs.resolveRarity(pool, rolled)
-		local list = if rarity then pool[rarity] else nil
+		local rolled: any = nil
+		local rarity: string? = nil
+		local fixedDino: string? = nil
+		if secret ~= nil then
+			-- Secret-Ei: feste Prozente je Dino (Config/SecretEggs), kein Pity
+			fixedDino, rarity = SecretEggs.roll(secret.id, rng:NextNumber(), boughtLuck)
+			rolled = rarity
+		else
+			rolled = Luck.pickRarity(effective, rng:NextNumber())
+			-- Sicherung gegen Rundung (Common hat im Fossil-Ei die Chance 0): gleiche Rückgriff-Regel
+			rarity = pityRarity(Packs.resolveRarity(pool, rolled), pool, streak)
+		end
+		local beforeBar = rarity
+		-- 18.12.2026 Glücksbalken voll -> mindestens Mythisch (Secret nie garantiert)
+		-- (Eier ohne Mythische im Pool, Platz 1/2: Mythischer aus dem nächsten Ei desselben Zeitalters = luckList)
+		local luckList: { string }? = nil
+		if luckBarCtx ~= nil then
+			local _forced
+			rarity, _forced, luckList = LuckBar.applyRoll(luckBarCtx, rarity, pool)
+		end
+		local list = luckList or (if rarity then pool[rarity] else nil)
 		if rarity == nil or list == nil or #list == 0 then
 			warn(`[DrawService] Kein Dino für Ei {egg.id}/{rolled} – Konfiguration prüfen.`)
 			return nil
 		end
-		local dinoId = list[rng:NextInteger(1, #list)]
+		-- Secret-Ei: fester Dino, ausser der Glücksbalken hat die Seltenheit/Liste geändert
+		local dinoId = if fixedDino ~= nil and rarity == beforeBar and luckList == nil then fixedDino else list[rng:NextInteger(1, #list)]
 		local variant = Variants.pick(nextNumber, variantFactors)
-		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false }
+		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false, egg = egg.id } :: any
+		streak = if rarity == "Common" then streak + 1 else 0
+	end
+	if player ~= nil then
+		PlayerData.update(player, function(p: any)
+			p.extra = p.extra or {}
+			p.extra.DrawPity = streak
+		end)
 	end
 	return cards
 end
@@ -1048,20 +1156,31 @@ end
 --- Markiert Karten, deren Art noch gar nicht im Lexikon steht (vor dem Hinzufügen aufrufen).
 local function markNewSpecies(player: Player, cards: { Card })
 	local profile = PlayerData.getProfile(player)
-	local book = if profile and profile.lexicon then profile.lexicon.dinos else nil
+	local lexicon = if profile then profile.lexicon else nil
 	local seen: { [string]: boolean } = {}
 	for _, card in cards do
-		local known = book ~= nil and book[card.dinoId] ~= nil
+		-- 16.12.2026 (Wunsch des Nutzers): Hybride (Pass-Hybrid-Ei) stehen im Lexikon unter hybrids
+		local book = if lexicon == nil then nil elseif Hybrids.isValidId(card.dinoId) then lexicon.hybrids else lexicon.dinos
+		local known = type(book) == "table" and book[card.dinoId] ~= nil
 		card.isNewSpecies = not known and not seen[card.dinoId]
 		seen[card.dinoId] = true
 	end
 end
 
-local function toSpecs(cards: { Card }, eggId: string?): { { [string]: any } }
+local function toSpecs(cards: { Card }, eggId: string?, paid: boolean?): { { [string]: any } }
 	local specs = {}
 	for index, card in cards do
 		-- 13.12.2026: Herkunfts-Ei merken (Stärke, Shared.Data.getDinoStatFactor)
-		specs[index] = { dinoId = card.dinoId, variant = card.variant, egg = eggId }
+		-- 16.12.2026 (Wunsch des Nutzers): Hybrid aus dem Pass-Hybrid-Ei: isHybrid, ohne Herkunfts-Ei (wie im Labor,
+		-- kein Knochen-Ei-Bonus)
+		local hybrid = Hybrids.isValidId(card.dinoId)
+		specs[index] = {
+			dinoId = card.dinoId,
+			variant = card.variant,
+			egg = if hybrid then nil else eggId,
+			paid = if paid then true else nil,
+			isHybrid = if hybrid then true else nil,
+		}
 	end
 	return specs
 end
@@ -1086,6 +1205,11 @@ type DeliverInfo = {
 	cooldown: number?,
 	wanted: number,
 	alwaysSave: boolean,
+	console: boolean?,
+	--- 16.12.2026 Saison-Pass-Eier: Anzeigename statt egg.displayName, eigene Schale ("Hybrid"), Pass-Art
+	eggName: string?,
+	shell: string?,
+	passKind: string?,
 }
 
 --- Ergebnis an den Client, Ansagen, Speichern. Wird erst NACH dem erfolgreichen Speichern im
@@ -1114,7 +1238,7 @@ local function deliver(player: Player, info: DeliverInfo)
 			isNewEntry = info.isNew ~= nil and info.isNew[index] == true,
 			-- neu im Lexikon: diese Art überhaupt zum ersten Mal
 			isNewSpecies = card.isNewSpecies,
-			announced = rarityDef ~= nil and rarityDef.serverAnnouncement == true,
+			announced = not info.console and rarityDef ~= nil and rarityDef.serverAnnouncement == true,
 			-- Zeitalter der Art (Heim-Ei, Kartenrücken)
 			portal = cardWorld(card.dinoId),
 		}
@@ -1134,6 +1258,21 @@ local function deliver(player: Player, info: DeliverInfo)
 
 	local state = states[player]
 	local egg = info.egg
+	-- 19.12.2026 (Wunsch des Nutzers): in einer Drachen-Arena gekaufte Eier zeigen beim Öffnen das Drachen-Ei und seinen
+	-- Namen. Nur Anzeige: Preis, Chancen und Inhalt stehen hier schon fest.
+	-- 21.12.2026: info.dragon = im Shop der Drachenwelt gekauftes Ei (auch wenn es erst später und woanders aufgeht)
+	if info.shell == nil and info.eggName == nil and (info.source == "Pack" or info.source == "Auto" or (info :: any).dragon) then
+		local DragonEggs = require(ConfigModule:WaitForChild("DragonEggs") :: ModuleScript) :: any
+		local setId = player:GetAttribute("InDrachenwelt")
+		if setId == nil and (info :: any).dragon then
+			setId = "Tempel" -- Name und Schale hängen nur am Ei, jede Insel gibt dasselbe
+		end
+		local dragon = DragonEggs.modelName(setId, egg.id)
+		if dragon then
+			info.shell = DragonEggs.shellPrefix .. dragon
+			info.eggName = DragonEggs.displayName(setId, egg.id)
+		end
+	end
 	if remotes.Result and player.Parent == Players then
 		remotes.Result:FireClient(player, {
 			source = info.source, -- "Pack" | "Auto" | "PackReward"
@@ -1142,14 +1281,17 @@ local function deliver(player: Player, info: DeliverInfo)
 			stage = nil,
 			stageName = nil,
 			eggId = egg.id,
-			eggName = egg.displayName,
+			eggName = info.eggName or egg.displayName,
+			-- 16.12.2026 Saison-Pass: Schale der Enthüllung ("Hybrid") und Pass-Art (Coin/Fossil/Special/Premium/Hybrid)
+			eggShell = info.shell,
+			passKind = info.passKind,
 			eggKind = egg.kind,
 			eggSlot = egg.slot,
 			age = egg.age,
 			count = #payloadCards,
 			-- alte Felder (packId = eggId)
 			packId = egg.id,
-			packName = egg.displayName,
+			packName = info.eggName or egg.displayName,
 			packTier = egg.tier,
 			packCurrency = egg.currency,
 			cards = payloadCards,
@@ -1165,8 +1307,14 @@ local function deliver(player: Player, info: DeliverInfo)
 end
 
 --- Werte für den Hinweis "insufficientFunds" in der Währung des Eis.
-local function fundsValues(egg: any, price: number): { [string]: any }
-	return { currency = Packs.currencyName(egg), price = Luck.formatInteger(price), currencyId = egg.currency }
+local function fundsValues(egg: any, price: number, player: Player): { [string]: any }
+	local name = Packs.currencyName(egg)
+	if egg.currency == "Coins" then
+		name = Dragons.coinName(player, name) -- 21.12.2026: Drachenwelt "Dragon Scales"
+	else
+		name = Dragons.fossilName(player, name) -- 21.12.2026: Drachenwelt "Dragon Crystals"
+	end
+	return { currency = name, price = Luck.formatInteger(price), currencyId = egg.currency }
 end
 
 --- Eier je Kauf aus der Anfrage: Triple Open (Draw.tripleOpenCardsPerDraw) oder 1. Geschenke: 1..Packs.maxEggsPerOpen.
@@ -1192,22 +1340,30 @@ local function performEggOpen(
 	eggId: any,
 	requestedCount: any,
 	mode: string,
-	autoToken: number?
+	autoToken: number?,
+	paid: boolean?, -- 15.12.2026: Robux-Ei (Dinos kommen in den Tresor)
+	forcedVariant: string?, -- 15.12.2026 Meteor-Krater: alle Dinos dieses Eis bekommen diese Variante (nil = normal gewürfelt)
+	-- 16.12.2026 Saison-Pass-Eier: pool = eigener Pool statt eggPools (Hybrid-Ei), eggName/shell/passKind für die Enthüllung
+	passOverride: { pool: { [string]: { string } }?, eggName: string?, shell: string?, passKind: string?, secret: any?, dragon: boolean? }?
 ): (boolean, string?, { [string]: any }?)
 	local egg = Eggs.get(eggId)
 	if egg == nil then
 		return false, "invalidEgg", nil
 	end
-	local isGift = mode == "Gift"
+	local isConsole = mode == "Console"
+	local isGift = mode == "Gift" or isConsole
 	local isAuto = mode == "Auto"
 	local count = eggCount(requestedCount, isGift)
+	if isConsole and (count ~= requestedCount or (count ~= 1 and count ~= 3)) then
+		return false, "invalidCount", nil
+	end
 	if not isPresent(player) then
 		return false, "left", nil
 	end
 	if not PlayerData.isLoaded(player) then
 		return false, "notLoaded", nil
 	end
-	local pool = eggPools[egg.id]
+	local pool = if passOverride and passOverride.pool then passOverride.pool else eggPools[egg.id]
 	if pool == nil then
 		return false, "invalidEgg", nil
 	end
@@ -1215,7 +1371,7 @@ local function performEggOpen(
 		return false, "eggLocked", lockedValues(player, egg)
 	end
 	if not isGift and not inEggAge(player, egg) then
-		return false, "wrongAge", { egg = egg.displayName, age = egg.age }
+		return false, "wrongAge", { egg = egg.displayName, age = require(game:GetService("ReplicatedStorage").Shared.Config.AgeNames).of(egg.age) }
 	end
 	markDrawActivity(player)
 
@@ -1242,11 +1398,14 @@ local function performEggOpen(
 	if not PlayerData.isLoaded(player) then
 		return false, "notLoaded", nil
 	end
+	if isConsole and (state.autoEnabled or state.buyBusy or PlayerData.isTradeBusy(player) or player:GetAttribute("InBattle")) then
+		return false, "busy", nil
+	end
 	-- nochmal ohne Warten (ein Rebirth während der Pass-Abfrage setzt den Fortschritt zurück)
 	if not isGift and not DrawService.isEggUnlocked(player, egg.id) then
 		return false, "eggLocked", lockedValues(player, egg)
 	end
-	pool = eggPools[egg.id]
+	pool = if passOverride and passOverride.pool then passOverride.pool else eggPools[egg.id]
 	if pool == nil then
 		return false, "invalidEgg", nil
 	end
@@ -1258,7 +1417,12 @@ local function performEggOpen(
 	-- Welle D 08.12.2026: Rebirth-Traits (Ei-Rabatt, Seltenheit, Varianten), serverseitig aus dem Profil
 	-- STUDIO-TEST: Trait-Rabatt: Eier-Fenster zeigt den gesenkten Preis, der Kauf zieht genau diesen × Anzahl ab.
 	local traitBonuses = Traits.forProfile(PlayerData.getProfile(player))
-	local unitPrice = if isGift then 0 else Traits.discounted(egg.price, traitBonuses.packDiscount)
+	-- 20.12.2026: gekauftes Ei in der Drachenwelt (Geschenke und Pass-Eier geben weiter Dinos)
+	-- 21.12.2026: Eier aus dem Shop der Drachenwelt bringen passOverride.dragon mit
+	local isDragon = (not isGift and passOverride == nil and Dragons.isActive(player))
+		or (passOverride ~= nil and passOverride.dragon == true and Dragons.live)
+	local basePrice = egg.price * (if isDragon then Dragons.moneyFactor(egg.currency) else 1)
+	local unitPrice = if isGift then 0 else Traits.discounted(basePrice, traitBonuses.packDiscount)
 	local payCoins = egg.currency == "Coins"
 	local balance = if payCoins then PlayerData.getCoins(player) else PlayerData.getCurrency(player)
 	local free = PlayerData.getFreeSlots(player)
@@ -1269,7 +1433,7 @@ local function performEggOpen(
 		end
 		local affordable = if unitPrice > 0 then math.floor(balance / unitPrice) else count
 		if affordable <= 0 then
-			return false, "insufficientFunds", fundsValues(egg, unitPrice)
+			return false, "insufficientFunds", fundsValues(egg, unitPrice, player)
 		end
 		count = math.max(math.min(count, free, affordable), 1)
 	end
@@ -1278,21 +1442,35 @@ local function performEggOpen(
 	end
 	local price = unitPrice * count
 	if balance < price then
-		return false, "insufficientFunds", fundsValues(egg, price)
+		return false, "insufficientFunds", fundsValues(egg, price, player)
 	end
 
 	local breakdown = buildBreakdown(player, luckPasses, companionLuck)
 	if breakdown == nil then
 		return false, "notLoaded", nil
 	end
-	local cards = rollEggCards(egg, pool, count, breakdown.total, traitBonuses)
+	local secretEgg = if passOverride then passOverride.secret else nil
+	-- 18.12.2026 Secret-Ei: nur gekauftes Glück. 20.12.2026: addiert (Pass + Tränke + Max-Glück + Server-Glück)
+	local boughtLuck = Luck.addFactors({ breakdown.gamepass, breakdown.potion, breakdown.maxLuck, breakdown.server })
+	local cards = rollEggCards(egg, pool, count, breakdown.total, traitBonuses, player, secretEgg, boughtLuck)
 	if cards == nil then
 		return false, "failed", nil
+	end
+	if forcedVariant ~= nil then
+		for _, card in cards do
+			card.variant = forcedVariant
+		end
+	end
+	if isDragon then
+		-- gewürfelt wird wie beim Dino-Ei (gleiche Chancen, Pity, Glücksbalken), danach die Art durch ihren Drachen ersetzt
+		for _, card in cards do
+			card.dinoId = Dragons.idFor(card.dinoId) or card.dinoId
+		end
 	end
 	markNewSpecies(player, cards)
 
 	-- Währung weg + Dinos dazu in EINEM Schritt (alles oder nichts)
-	local request: { [string]: any } = { add = toSpecs(cards, egg.id) }
+	local request: { [string]: any } = { add = toSpecs(cards, egg.id, paid) }
 	if price > 0 then
 		if payCoins then
 			request.spendCoins = price
@@ -1304,7 +1482,7 @@ local function performEggOpen(
 	local ok, err, uids, isNew = PlayerData.exchange(player, request :: any)
 	if not ok or uids == nil then
 		if err == "insufficientFunds" or err == "insufficientCoins" then
-			return false, "insufficientFunds", fundsValues(egg, price)
+			return false, "insufficientFunds", fundsValues(egg, price, player)
 		elseif err == "inventoryFull" then
 			return false, "packFull", { count = count, actions = "sell,buySlots" }
 		elseif err ~= "notLoaded" then
@@ -1320,15 +1498,23 @@ local function performEggOpen(
 		cooldown = Packs.purchaseCooldown(hasFast)
 		state.nextPackAt = math.max(now, state.nextPackAt) + (cooldown :: number)
 	end
-	PlayerData.incrementStat(player, "totalDraws", #uids)
-	-- Bestenliste (LeaderboardService liest stats.packsOpened): +1 je Ei, gekauft und geschenkt
-	PlayerData.incrementStat(player, "packsOpened", #uids)
-	-- Eier statt Packs 09.12.2026: jedes Ei ist ein Glücks-Zug (Luck.luckPerDraw)
-	PlayerData.addLuckDraws(player, #uids)
+	-- Testöffnungen geben echte Dinos, aber keine Ranglistenpunkte oder dauerhaftes Extra-Glück.
+	if not isConsole then
+		PlayerData.incrementStat(player, "totalDraws", #uids)
+		-- Bestenliste (LeaderboardService liest stats.packsOpened): +1 je Ei, gekauft und geschenkt
+		PlayerData.incrementStat(player, "packsOpened", #uids)
+		-- Eier statt Packs 09.12.2026: jedes Ei ist ein Glücks-Zug (Luck.luckPerDraw)
+		PlayerData.addLuckDraws(player, #uids)
+	end
+	-- 18.12.2026 Glücksbalken: Stand dieses Würfelns speichern und an den Client schicken (wartet nie)
+	if LuckBar ~= nil then
+		LuckBar.commitRoll(player)
+	end
 	state.lastDrawActivity = os.clock() -- Rebirth 07.12.2026
 	-- ===== Ende unteilbar =====
 
 	deliver(player, {
+		console = isConsole,
 		source = if isGift then "PackReward" elseif isAuto then "Auto" else "Pack",
 		egg = egg,
 		cards = cards,
@@ -1337,10 +1523,20 @@ local function performEggOpen(
 		luck = breakdown.total,
 		cooldown = cooldown,
 		wanted = count,
-		-- Währung wurde ausgegeben: immer gleich speichern
-		alwaysSave = price > 0,
-	})
+		-- Währung wurde ausgegeben: immer gleich speichern; Saison-Pass-Ei: auch (Belohnung, 16.12.2026)
+		alwaysSave = price > 0 or passOverride ~= nil,
+		eggName = if passOverride then passOverride.eggName else nil,
+		shell = if passOverride then passOverride.shell else nil,
+		passKind = if passOverride then passOverride.passKind else nil,
+		dragon = isDragon,
+	} :: any)
 	return true, nil, nil
+end
+
+--- Nur serverintern über die freigegebene Konsole. Kein Kauf und keine öffentliche Ansage.
+function DrawService.grantConsoleEgg(player: Player, eggId: string, count: number): (boolean, string?)
+	local ok, code = performEggOpen(player, eggId, count, "Console", nil)
+	return ok, code
 end
 
 --[[
@@ -1350,11 +1546,12 @@ end
 	Zeitalters); portalId (optional) = Zeitalter für alte Pack-IDs, nur wenn es offen ist. count 1..Packs.maxEggsPerOpen.
 	Rückgabe (true) oder (false, Code) – z. B. "packFull", "invalidEgg", "notLoaded".
 ]]
-function DrawService.grantPack(player: Player, packId: string, portalId: string?, count: number?): (boolean, string?)
+--- dragon (21.12.2026) = im Shop der Drachenwelt gekauft: Fortschritt, Name und Inhalt der Drachenwelt.
+function DrawService.grantPack(player: Player, packId: string, portalId: string?, count: number?, paid: boolean?, dragon: boolean?): (boolean, string?)
 	if typeof(player) ~= "Instance" or not player:IsA("Player") then
 		return false, "left"
 	end
-	local progress = progressOf(PlayerData.getProfile(player))
+	local progress = if dragon then Dragons.savedProgress(PlayerData.getProfile(player)) else progressOf(PlayerData.getProfile(player))
 	local egg = Eggs.get(packId)
 	if egg == nil and type(packId) == "string" then
 		local slot = Eggs.legacyPackSlots[packId]
@@ -1368,8 +1565,321 @@ function DrawService.grantPack(player: Player, packId: string, portalId: string?
 	if egg == nil then
 		return false, "invalidEgg"
 	end
-	local ok, code = performEggOpen(player, egg.id, count or 1, "Gift", nil)
+	local ok, code = performEggOpen(player, egg.id, count or 1, "Gift", nil, paid, nil, if dragon then { dragon = true } else nil)
 	return ok, code
+end
+
+--[[
+	Meteor-Krater (15.12.2026): das BESTE Ei, das der Spieler gerade öffnen darf (höchster Ei-Bonus unter den offenen Eiern,
+	Eggs.unlockedIds). Rückgabe Ei-Id oder nil (kein Profil).
+]]
+function DrawService.getBestEggId(player: Player): string?
+	local progress = progressOf(PlayerData.getProfile(player))
+	local bestId: string? = nil
+	local bestBonus = -1
+	for _, id in Eggs.unlockedIds(progress) do
+		local bonus = Eggs.eggBonusOf(id) or 0
+		if bonus > bestBonus then
+			bestId, bestBonus = id, bonus
+		end
+	end
+	return bestId
+end
+
+--[[
+	16.12.2026 (Wunsch des Nutzers): höchstes offenes MÜNZ-Ei des Spielers (höchster Ei-Bonus unter den offenen Eiern mit
+	kind "Coins"; dieselbe Regel zeigt die Vorschau im Client, EggPreviewController.bestCoinEggId). Rückgabe Ei-Id oder nil.
+]]
+function DrawService.getBestCoinEggId(player: Player, dragon: boolean?): string?
+	local progress = if dragon then Dragons.savedProgress(PlayerData.getProfile(player)) else progressOf(PlayerData.getProfile(player))
+	local bestId: string? = nil
+	local bestBonus = -1
+	for _, id in Eggs.unlockedIds(progress) do
+		local info = Eggs.get(id)
+		local bonus = Eggs.eggBonusOf(id) or 0
+		if info ~= nil and info.kind == "Coins" and bonus > bestBonus then
+			bestId, bestBonus = id, bonus
+		end
+	end
+	return bestId
+end
+
+--[[
+	Meteor-Krater (15.12.2026): ein Gratis-Ei aus dem besten offenen Ei des Spielers.
+	16.12.2026 (Wunsch des Nutzers): aus dem höchsten offenen MÜNZ-Ei (getBestCoinEggId), vorher aus dem besten offenen Ei
+	überhaupt (getBestEggId, also auch Fossil- und Spezial-Ei). variantId = feste Variante (z. B. "Gold"),
+	nil oder "None" = ganz normal gewürfelt. Wie grantPack: Geschenk (kein Preis), Ergebnis kommt als Ei-Enthüllung zum Client.
+	Rückgabe (ok, Code, eiId) – Code z. B. "packFull", "notLoaded", "invalidEgg".
+]]
+function DrawService.grantMeteorEgg(player: Player, variantId: string?): (boolean, string?, string?)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		return false, "left", nil
+	end
+	local eggId = DrawService.getBestCoinEggId(player)
+	if eggId == nil then
+		return false, "invalidEgg", nil
+	end
+	local forced: string? = nil
+	if type(variantId) == "string" and variantId ~= "None" and Variants.isValidId(variantId) then
+		forced = variantId
+	end
+	local ok, code = performEggOpen(player, eggId, 1, "Gift", nil, nil, forced)
+	return ok, code, eggId
+end
+
+---------------------------------------------------------------------------
+-- Saison-Pass-Eier (16.12.2026, Wunsch des Nutzers; Vertrag mit SeasonPassService)
+---------------------------------------------------------------------------
+
+--[[
+	kind "Coin" | "Fossil" | "Special" | "Premium" | "Hybrid" (Namen: Eggs.passEggs, Modelle: EggModel.buildPassEgg).
+	  Coin     höchstes offenes Münz-Ei (höchster Ei-Bonus unter den offenen Eiern mit kind "Coins")
+	  Fossil   höchstes offenes Fossil-Ei; noch keins offen: Fossil-Ei Platz 5 des höchsten offenen Zeitalters
+	  Special  Spezial-Ei (Platz 7) des höchsten offenen Zeitalters (auch wenn es noch gesperrt ist)
+	  Premium  höchstes offenes Ei überhaupt (wie getBestEggId)
+	  Hybrid   garantierter Hybrid: mindestens ein Elternteil liegt im Pool des höchsten offenen Eis; Seltenheit mit
+	           derselben Formel wie das Ei (Glück × luckMultiplier, Deckel, Secret nur im Spezial-Ei). Hat das Ei keinen
+	           passenden Hybriden: das nächstbeste offene Ei (absteigender Ei-Bonus, also frühere Eier/Zeitalter).
+	Alle gratis, normale Enthüllung beim Spieler (Draw.Result, source "PackReward").
+]]
+local PASS_KINDS: { [string]: boolean } = { Coin = true, Fossil = true, Special = true, Premium = true, Hybrid = true }
+
+local function passName(kind: string): string
+	local def = if type(Eggs.passEggs) == "table" then Eggs.passEggs[kind] else nil
+	return if def and type(def.displayName) == "string" then def.displayName else kind
+end
+
+local function byBonus(x: any, y: any): boolean
+	return (Eggs.eggBonusOf(x.id) or 0) > (Eggs.eggBonusOf(y.id) or 0)
+end
+
+--- Offene Eier mit Pool, bestes zuerst (höchster Ei-Bonus). eggKind filtert ("Coins"/"Fossils"/"Special").
+local function openEggsByBonus(progress: any, eggKind: string?): { any }
+	local list = {}
+	for _, id in Eggs.unlockedIds(progress) do
+		local info = Eggs.get(id)
+		if info ~= nil and eggPools[id] ~= nil and (eggKind == nil or info.kind == eggKind) then
+			table.insert(list, info)
+		end
+	end
+	table.sort(list, byBonus)
+	return list
+end
+
+--- Hybride, bei denen mindestens ein Elternteil im (Server-)Pool des Eis liegt, nach Seltenheit. Nur Seltenheiten,
+--- die in diesem Ei ziehbar sind (Packs.isRarityAllowed: Secret nur im Spezial-Ei). Rückgabe Pool und Anzahl.
+local function hybridPoolOf(egg: any): ({ [string]: { string } }, number)
+	local inEgg: { [string]: boolean } = {}
+	for _, id in eggPoolOrder[egg.id] or egg.pool do
+		inEgg[id] = true
+	end
+	local pool: { [string]: { string } } = {}
+	for _, rarityId in Rarities.ids do
+		pool[rarityId] = {}
+	end
+	local count = 0
+	for _, hybrid in Hybrids.list do
+		if inEgg[hybrid.parents[1]] or inEgg[hybrid.parents[2]] then
+			local rarity = GameData.getRarity(hybrid.id)
+			if rarity ~= nil and pool[rarity] ~= nil and Packs.isRarityAllowed(rarity, egg) then
+				table.insert(pool[rarity], hybrid.id)
+				count += 1
+			end
+		end
+	end
+	for _, list in pool do
+		table.sort(list)
+	end
+	return pool, count
+end
+
+--- Ei, aus dessen Pool das Hybrid-Ei kommt, und der Hybrid-Pool (nil = keiner gefunden).
+local function hybridSource(progress: any): (any, { [string]: { string } }?)
+	local candidates = openEggsByBonus(progress, nil)
+	-- Sicherung: alle Eier, bestes zuerst (kommt mit den heutigen Daten nie vor, jedes Ei hat Hybride)
+	local rest = table.clone(Eggs.list)
+	table.sort(rest, byBonus)
+	for _, list in { candidates, rest } do
+		for _, info in list do
+			if eggPools[info.id] ~= nil then
+				local pool, count = hybridPoolOf(info)
+				if count > 0 then
+					return info, pool
+				end
+			end
+		end
+	end
+	return nil, nil
+end
+
+--- Echtes Ei einer Pass-Art für diesen Spieler (und beim Hybrid-Ei den Hybrid-Pool). Wartet nie.
+local function passEggFor(player: Player, kind: string, dragon: boolean?): (any, { [string]: { string } }?)
+	local progress = if dragon then Dragons.savedProgress(PlayerData.getProfile(player)) else progressOf(PlayerData.getProfile(player))
+	if kind == "Coin" then
+		return openEggsByBonus(progress, "Coins")[1] or Eggs.get("Trias_1"), nil
+	elseif kind == "Fossil" then
+		return openEggsByBonus(progress, "Fossils")[1] or Eggs.at(Eggs.highestOpenAge(progress), 5), nil
+	elseif kind == "Special" then
+		return Eggs.at(Eggs.highestOpenAge(progress), 7), nil
+	elseif kind == "Premium" then
+		return openEggsByBonus(progress, nil)[1] or Eggs.get("Trias_1"), nil
+	elseif kind == "Hybrid" then
+		if dragon then -- 21.12.2026: Hybrid-Drachen der höchsten offenen Insel, Seltenheit nach dem höchsten offenen Ei
+			local egg = openEggsByBonus(progress, nil)[1] or Eggs.get("Trias_1")
+			return egg, Dragons.hybridPool(egg.age)
+		end
+		return hybridSource(progress)
+	end
+	return nil, nil
+end
+
+--- Chancen des Hybrid-Eis der Drachenwelt (ohne Glücks-Bonus) für die Chancen-Anzeige: { { name, percent } }.
+function DrawService.dragonHybridOdds(player: Player): { { name: string, percent: number } }
+	local egg, pool = passEggFor(player, "Hybrid", true)
+	local result = {}
+	if egg ~= nil and pool ~= nil then
+		local odds = Packs.eggOdds(1, egg, pool, nil)
+		for _, rarityId in Rarities.ids do
+			local chance = finite(odds[rarityId], 0)
+			local list = pool[rarityId]
+			if chance > 0 and list then
+				for _, id in list do
+					table.insert(result, { name = Config.Dinos.byId[id].displayName, percent = chance * 100 / #list })
+				end
+			end
+		end
+	end
+	return result
+end
+
+--[[
+	Saison-Pass: ein Gratis-Ei der Art kind öffnen (normale Enthüllung wie gekauft). Wartet evtl. kurz (Gamepass-Abfrage).
+	Rückgabe (true) oder (false, Code): "inventoryFull" (nichts vergeben, Stufe bleibt abholbar), "notReady" (Profil
+	nicht geladen / Spieler weg), "failed" (unbekannte Art oder Fehler).
+]]
+--- dragon (21.12.2026): Ei aus einem Paket, das im Shop der Drachenwelt gekauft wurde (Hybrid: Config/Dragons.hybridPool).
+function DrawService.grantPassEgg(player: Player, kind: string, dragon: boolean?): (boolean, string?)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") or not isPresent(player) then
+		return false, "notReady"
+	end
+	if type(kind) ~= "string" or not PASS_KINDS[kind] then
+		return false, "failed"
+	end
+	if not PlayerData.isLoaded(player) then
+		return false, "notReady"
+	end
+	if PlayerData.getFreeSlots(player) <= 0 then
+		return false, "inventoryFull"
+	end
+	local isDragon = dragon == true and Dragons.live
+	local egg, hybridPool = passEggFor(player, kind, isDragon)
+	if egg == nil or (kind == "Hybrid" and hybridPool == nil) then
+		warn(`[DrawService] Pass-Ei {kind} für {player.Name}: kein Ei gefunden`)
+		return false, "failed"
+	end
+	local override = {
+		pool = hybridPool,
+		eggName = if kind == "Hybrid" then passName(kind) else nil,
+		shell = if kind == "Hybrid" then "Hybrid" else nil,
+		passKind = if isDragon and kind ~= "Hybrid" then nil else kind,
+		dragon = isDragon,
+	}
+	local ok, code = performEggOpen(player, egg.id, 1, "Gift", nil, nil, nil, override)
+	if ok then
+		return true, nil
+	end
+	if code == "packFull" or code == "inventoryFull" then
+		return false, "inventoryFull"
+	end
+	if code == "notLoaded" or code == "left" then
+		return false, "notReady"
+	end
+	return false, "failed"
+end
+
+--[==[
+	18.12.2026 Secret-Eier (Robux, Config/SecretEggs): count Eier des Secret-Eis eggId öffnen (normale Enthüllung).
+	Die Dinos kommen in den Tresor (paid). Werte/Varianten wie im Basis-Ei SecretEggs.baseEgg (Gletscherkaiser-Ei),
+	aus dessen Pool die 4 festen Dinos stammen. Aufrufer: MonetizationService.ShopPacks (je Ei count = 1).
+	Rückgabe (true) oder (false, Code): "inventoryFull" (nichts vergeben, später nochmal), "notReady" (Profil nicht
+	geladen / Spieler weg / Secret-Dino fehlt in Data), "invalidEgg", "failed".
+]==]
+-- dragon (21.12.2026): im Shop der Drachenwelt gekauft -> gleiche Chancen, jede Art als ihr Drache
+function DrawService.grantSecretEggs(player: Player, count: number?, eggId: string, dragon: boolean?): (boolean, string?)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") or not isPresent(player) then
+		return false, "notReady"
+	end
+	local secret = if type(eggId) == "string" then SecretEggs.byId[eggId] else nil
+	if secret == nil then
+		return false, "invalidEgg"
+	end
+	if not PlayerData.isLoaded(player) then
+		return false, "notReady"
+	end
+	local problems = SecretEggs.validate(GameData)
+	if #problems > 0 then
+		warn(`[DrawService] Secret-Ei {eggId} noch nicht bereit: {table.concat(problems, "; ")}`)
+		return false, "notReady"
+	end
+	local n = math.clamp(math.floor(finite(count, 1)), 1, math.max(math.floor(finite(Packs.maxEggsPerOpen, 10)), 1))
+	if PlayerData.getFreeSlots(player) < n then
+		return false, "inventoryFull"
+	end
+	local base = Eggs.get(SecretEggs.baseEgg)
+	if base == nil then
+		warn(`[DrawService] Secret-Ei: Basis-Ei {SecretEggs.baseEgg} fehlt`)
+		return false, "failed"
+	end
+	local pool: { [string]: { string } } = {}
+	for _, slot in SecretEggs.slots do
+		local rarity = SecretEggs.rarityOfSlot[slot]
+		pool[rarity] = pool[rarity] or {}
+		table.insert(pool[rarity], secret[slot])
+	end
+	local override = {
+		pool = pool,
+		eggName = secret.displayName,
+		shell = "Secret_" .. secret.model,
+		passKind = "Secret",
+		secret = secret,
+		dragon = dragon == true,
+	}
+	local ok, code = performEggOpen(player, base.id, n, "Gift", nil, true, nil, override)
+	if ok then
+		return true, nil
+	end
+	if code == "packFull" or code == "inventoryFull" then
+		return false, "inventoryFull"
+	end
+	if code == "notLoaded" or code == "left" then
+		return false, "notReady"
+	end
+	return false, "failed"
+end
+
+--[[
+	Saison-Pass: welches Ei man jetzt bekäme (nur Anzeige, wartet nie).
+	Rückgabe { eggId: string?, displayName: string, shell: string, passName: string, sourceEggName: string? }.
+	eggId = echtes Ei (beim Hybrid-Ei: das Ei, aus dessen Pool die Eltern kommen), displayName = Name für die Anzeige
+	(echter Ei-Name; Hybrid: "Hybrid-Ei"), shell = Art für EggModel.buildPassEgg(shell, eggId).
+]]
+function DrawService.getPassEggPreview(player: Player, kind: string): { [string]: any }
+	local key = if type(kind) == "string" and PASS_KINDS[kind] then kind else nil
+	if key == nil then
+		return { eggId = nil, displayName = "Egg", shell = tostring(kind), passName = "Egg" }
+	end
+	local egg: any = nil
+	if typeof(player) == "Instance" and player:IsA("Player") then
+		local ok, found = pcall(passEggFor, player, key)
+		egg = if ok then found else nil
+	end
+	return {
+		eggId = if egg then egg.id else nil,
+		displayName = if key == "Hybrid" or egg == nil then passName(key) else egg.displayName,
+		shell = key,
+		passName = passName(key),
+		sourceEggName = if egg then egg.displayName else nil,
+	}
 end
 
 ---------------------------------------------------------------------------
@@ -1453,6 +1963,77 @@ local function stopAuto(player: Player, reason: string?, values: { [string]: any
 	sendAutoState(player, reason, values)
 end
 
+--[[
+	16.12.2026 (Wunsch des Nutzers): Auto Open nur, solange der Spieler beim Ei steht. Kauf-Punkte der Tribüne sind
+	ProximityPrompts mit Attribut LobbyAction "EggBuy" und PackId = Ei-ID (MapService/Regions/LobbyDetail/EggDisplays).
+	Sie werden je Ei gemerkt; fehlt einer, sucht der Server höchstens alle 15 s neu. Wartet nie.
+]]
+local EGG_PROMPT_ACTION = "EggBuy"
+local eggAnchors: { [string]: { BasePart } } = {}
+local anchorsScannedAt = -math.huge
+
+local function scanEggAnchors()
+	anchorsScannedAt = os.clock()
+	table.clear(eggAnchors)
+	for _, inst in workspace:GetDescendants() do
+		if inst:IsA("ProximityPrompt") and inst:GetAttribute("LobbyAction") == EGG_PROMPT_ACTION then
+			local id = inst:GetAttribute("PackId") or inst:GetAttribute("EggId")
+			local parent = inst.Parent
+			if type(id) == "string" and parent ~= nil and parent:IsA("BasePart") then
+				local list = eggAnchors[id]
+				if list == nil then
+					list = {}
+					eggAnchors[id] = list
+				end
+				table.insert(list :: { BasePart }, parent)
+			end
+		end
+	end
+end
+
+local function anchorsOf(eggId: string): { BasePart }
+	local list = eggAnchors[eggId]
+	local valid = list ~= nil and #list > 0
+	if valid then
+		for _, part in list :: { BasePart } do
+			if not part:IsDescendantOf(workspace) then
+				valid = false
+				break
+			end
+		end
+	end
+	if not valid and os.clock() - anchorsScannedAt >= 15 then
+		scanEggAnchors()
+		list = eggAnchors[eggId]
+	end
+	return list or {}
+end
+
+--- Abstand der Figur zum nächsten Kauf-Punkt des Eis (Studs). nil = kein Kauf-Punkt bekannt (Map fehlt: keine
+--- Prüfung). math.huge = keine lebende Figur (Tod, Respawn).
+local function distanceToEgg(player: Player, eggId: string): number?
+	local anchors = anchorsOf(eggId)
+	if #anchors == 0 then
+		return nil
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if root == nil or not root:IsA("BasePart") or humanoid == nil or humanoid.Health <= 0 then
+		return math.huge
+	end
+	local best = math.huge
+	for _, part in anchors do
+		best = math.min(best, (part.Position - (root :: BasePart).Position).Magnitude)
+	end
+	return best
+end
+
+local function nearEgg(player: Player, eggId: string): boolean
+	local distance = distanceToEgg(player, eggId)
+	return distance == nil or distance <= (tonumber(Draw.autoOpen.maxEggDistance) or 20)
+end
+
 local function autoLoop(player: Player, token: number)
 	while true do
 		local state = states[player]
@@ -1464,6 +2045,15 @@ local function autoLoop(player: Player, token: number)
 			if current and current.autoToken == token then
 				stopAuto(player, "autoStoppedPass")
 			end
+			return
+		end
+		-- 16.12.2026 (Wunsch des Nutzers): vom Ei weggelaufen, gestorben, teleportiert oder anderes Zeitalter: stoppen
+		state = states[player]
+		if state == nil or state.autoToken ~= token or not state.autoEnabled then
+			return
+		end
+		if not nearEgg(player, state.autoEgg or "") then
+			stopAuto(player, "autoStoppedAway")
 			return
 		end
 
@@ -1541,7 +2131,13 @@ local function startAuto(player: Player, requestedEgg: any)
 		return
 	end
 	if not inEggAge(player, egg) then
-		notify(player, "wrongAge", { egg = egg.displayName, age = egg.age })
+		notify(player, "wrongAge", { egg = egg.displayName, age = require(game:GetService("ReplicatedStorage").Shared.Config.AgeNames).of(egg.age) })
+		sendAutoState(player, nil)
+		return
+	end
+	-- 16.12.2026 (Wunsch des Nutzers): Auto Open startet nur beim Ei (auch aus dem Shop)
+	if not nearEgg(player, egg.id) then
+		notify(player, "autoNeedEgg")
 		sendAutoState(player, nil)
 		return
 	end
@@ -1625,7 +2221,12 @@ local function onPlayerAdded(player: Player)
 		luckSending = false,
 		lastBoostSignature = nil, -- fast-paced 07.12.2026
 		lastDrawActivity = 0, -- Rebirth 07.12.2026
+		buyBusy = false, -- 16.12.2026
 	}
+	-- 16.12.2026 (Wunsch des Nutzers): Tod / neue Figur (Respawn, Teleport mit neuer Figur) beendet Auto Open
+	player.CharacterRemoving:Connect(function()
+		stopAuto(player, "autoStoppedAway")
+	end)
 end
 
 local function onPlayerRemoving(player: Player)
@@ -1676,13 +2277,27 @@ local function handleBuyPack(player: Player, eggId: any, count: any)
 		notify(player, "tooFast")
 		return
 	end
-	if type(eggId) ~= "string" or states[player] == nil then
+	local buyState = states[player]
+	if type(eggId) ~= "string" or buyState == nil then
 		return
 	end
+	-- 16.12.2026 (Wunsch des Nutzers, Doppel-Öffnen): eine Anfrage nach der anderen. Kommt eine zweite, während die
+	-- erste noch läuft (z. B. auf die Gamepass-Abfrage wartet), wird sie still verworfen. Der Kauf-Abstand
+	-- (nextPackAt) gilt danach wie bisher.
+	if buyState.buyBusy then
+		return
+	end
+	-- Kein Kauf von Hand, solange Auto Open läuft (der Client sperrt das auch; hier für alle Wege)
+	if buyState.autoEnabled then
+		notify(player, "autoRunning")
+		return
+	end
+	buyState.buyBusy = true
 	-- Welle E 08.12.2026: Kauf läuft -> Rebirth gesperrt (DrawService.isDrawing), auch während der Prüfungen
 	-- vor dem eigentlichen Öffnen (Sicherheit: kein Reset mitten im Kauf)
 	markDrawActivity(player)
 	local callOk, ok, code, values = pcall(performEggOpen, player, eggId, count, "Buy", nil)
+	buyState.buyBusy = false
 	if not callOk then
 		warn(`[DrawService] Ei-Kauf für {player.Name} fehlgeschlagen: {ok}`)
 		notify(player, "failed")

@@ -65,6 +65,8 @@ local jitter = Random.new():NextNumber() * W.closeJitterSeconds
 --- Spieler, denen die Meldung "Abhol-Fach voll" in dieser Sitzung schon geschickt wurde.
 local fullNotified: { [Player]: boolean } = {}
 local onRecordCallback: ((WeekRecordGlobal) -> ())? = nil
+--- 16.12.2026: Start-Woche (Preis W.launch). nil = noch nicht gelesen.
+local launchWeek: number? = if W.launch and type(W.launch.week) == "number" then W.launch.week else nil
 local lastWarnAt = -math.huge
 
 local function warnThrottled(message: string)
@@ -359,23 +361,67 @@ local function getPlaytimeService(): any
 	return if ok then result else nil
 end
 
-local function rewardTexts(): (string, string)
-	local rarity = Rarities.get(W.reward.rarity)
-	local variant = Variants.get(W.reward.variant)
-	local rarityText = if rarity then rarity.displayName else W.reward.rarity
-	local variantText = if variant then variant.displayName else W.reward.variant
+local function rewardTexts(rarityId: string, variantId: string): (string, string)
+	local rarity = Rarities.get(rarityId)
+	local variant = Variants.get(variantId)
+	local rarityText = if rarity then rarity.displayName else rarityId
+	local variantText = if variant then variant.displayName else variantId
 	return rarityText, variantText
+end
+
+--- Start-Woche (16.12.2026). nil = noch unbekannt.
+function Weekly.launchWeek(): number?
+	return launchWeek
+end
+
+--- Liest oder setzt die Start-Woche (erster Server gewinnt). WARTET. true = bekannt.
+local function ensureLaunchWeek(): boolean
+	if launchWeek ~= nil or not (W.launch and W.launch.enabled ~= false) then
+		return true
+	end
+	local store = recordStore
+	if store == nil then
+		return false
+	end
+	local current = Weekly.current()
+	waitBudget(Enum.DataStoreRequestType.UpdateAsync, 20)
+	local ok, result = pcall(function(): any
+		return store:UpdateAsync("LaunchWeek", function(old: any): any
+			if type(old) == "number" then
+				return nil
+			end
+			return current
+		end)
+	end)
+	if not ok then
+		warnThrottled(`Start-Woche nicht lesbar: {tostring(result)}`)
+		return false
+	end
+	if type(result) ~= "number" then
+		-- UpdateAsync gibt bei "nichts ändern" den alten Wert zurück; sicherheitshalber lesen
+		local okGet, raw = pcall(function(): any
+			return store:GetAsync("LaunchWeek")
+		end)
+		if not okGet or type(raw) ~= "number" then
+			return false
+		end
+		result = raw
+	end
+	launchWeek = result
+	print(`[Leaderboard/Weekly] Start-Woche: {result} ({Settings.weekLabel(result)}).`)
+	return true
 end
 
 --- Legt einen Gewinn ins Abhol-Fach (genau einmal pro Woche und Liste). Wartet nie (bis auf Lade-Aufrufe).
 local function grant(player: Player, week: number, boardId: string, rank: number, playtime: any)
 	local key = `{week}_{boardId}`
 	local current = Weekly.current()
+	local rewardRarity, rewardVariant = Settings.weeklyReward(week, launchWeek, false)
 	local entry = {
 		kind = "Dino",
-		rarity = W.reward.rarity,
+		rarity = rewardRarity,
 		count = 1,
-		variant = W.reward.variant,
+		variant = rewardVariant,
 		champion = key,
 	}
 	local ok, result = Data.update(player, function(p: any): string
@@ -415,7 +461,7 @@ local function grant(player: Player, week: number, boardId: string, rank: number
 			warn(`[Leaderboard/Weekly] Trophäe {trophyId} für {player.Name}: {tostring(if okTrophy then err else isNew)}`)
 		end
 		local def = Settings.byId[boardId]
-		local rarityText, variantText = rewardTexts()
+		local rarityText, variantText = rewardTexts(rewardRarity, rewardVariant)
 		local message = fill(W.texts.won, {
 			place = rank,
 			board = if def then def.displayName else boardId,
@@ -437,9 +483,79 @@ local function grant(player: Player, week: number, boardId: string, rank: number
 	end
 end
 
+--[[
+	20.12.2026: Bestenlisten-Dino (Settings.weeklyDino, Kronarok). Genau einmal pro Spieler: Merker
+	extra.KronarokReward und Besitz-Prüfung. Kein Platz frei: Meldung (einmal pro Sitzung), nächster Versuch beim
+	nächsten deliver. Der Dino kommt geschützt ins Inventar (ProfileOps BOUND_REWARD: Schutz nicht lösbar, nie handelbar).
+	Wartet nie.
+]]
+local dinoFullNotified: { [Player]: boolean } = {}
+local function grantWeeklyDino(player: Player, week: number, boardId: string, rank: number)
+	local cfg = Settings.weeklyDino
+	local profile = Data.getProfile(player)
+	if profile == nil or type(profile.extra) ~= "table" then
+		return
+	end
+	if profile.extra.KronarokReward ~= nil then
+		return
+	end
+	local function mark(uid: string?)
+		Data.update(player, function(p: any): string
+			if type(p.extra) == "table" and p.extra.KronarokReward == nil then
+				p.extra.KronarokReward = { week = week, board = boardId, rank = rank, uid = uid, at = os.time() }
+			end
+			return "ok"
+		end)
+	end
+	if type(profile.dinos) == "table" then
+		for _, dino in profile.dinos do
+			if type(dino) == "table" and dino.dinoId == cfg.dinoId then
+				mark(nil) -- hat ihn schon (z. B. von Hand vergeben): nur merken
+				return
+			end
+		end
+	end
+	local playtime = getPlaytimeService()
+	local function notify(text: string)
+		if playtime ~= nil and type(playtime.notify) == "function" then
+			pcall(playtime.notify, player, { text })
+		end
+	end
+	if Data.getFreeSlots(player) <= 0 then
+		if not dinoFullNotified[player] then
+			dinoFullNotified[player] = true
+			notify(cfg.texts.full)
+		end
+		return
+	end
+	local Eggs = loadModule(ReplicatedStorage, "Shared", "Config", "Eggs")
+	local progress = if type(profile.ageProgress) == "table" then profile.ageProgress else nil
+	local okAge, age = pcall(Eggs.highestOpenAge, progress)
+	if not okAge or type(age) ~= "string" then
+		age = Eggs.ageOrder[1]
+	end
+	local uid, err = Data.addDino(player, { dinoId = cfg.dinoId, egg = `{age}_7`, paid = true })
+	if uid == nil then
+		warnThrottled(`{cfg.dinoId} für {player.Name} abgelehnt: {tostring(err)}`)
+		return
+	end
+	mark(uid)
+	local okLock, lockErr = Data.setDinoLocked(player, uid, true)
+	if not okLock then
+		warn(`[Leaderboard/Weekly] {cfg.dinoId} {uid} nicht geschützt: {tostring(lockErr)}`)
+	end
+	local def = Settings.byId[boardId]
+	print(`[Leaderboard/Weekly] {player.Name} bekommt {cfg.dinoId} ({week}_{boardId}, Platz {rank}).`)
+	notify(fill(cfg.texts.won, { place = rank, board = if def then def.displayName else boardId }))
+end
+
 --- Liefert alle noch nicht gelieferten Gewinne des Spielers. Wartet nie (prüft im Speicher, dann Data.update).
 function Weekly.deliver(player: Player)
 	if not enabled or player.Parent ~= Players then
+		return
+	end
+	-- Preis hängt an der Start-Woche: erst liefern, wenn sie bekannt ist
+	if launchWeek == nil and W.launch and W.launch.enabled ~= false then
 		return
 	end
 	local profile = Data.getProfile(player)
@@ -451,10 +567,26 @@ function Weekly.deliver(player: Player)
 	local got = if type(box) == "table" and type(box.got) == "table" then box.got else {}
 	local current = Weekly.current()
 	local playtime: any = nil
+	local dinoCfg = Settings.weeklyDino
 	for week, record in records do
 		if week >= current - W.deliveryWeeks and week < current then
 			for boardId, winners in record.boards do
 				for _, winner in winners do
+					-- 20.12.2026: Bestenlisten-Dino für Platz 1 bis maxRank (einmal pro Spieler)
+					if
+						type(dinoCfg) == "table"
+						and dinoCfg.enabled
+						and winner.userId == player.UserId
+						and winner.rank <= dinoCfg.maxRank
+						and week >= dinoCfg.fromWeek
+						and type(extra) == "table"
+						and extra.KronarokReward == nil
+					then
+						local okDino, errDino = pcall(grantWeeklyDino, player, week, boardId, winner.rank)
+						if not okDino then
+							warnThrottled(`Bestenlisten-Dino an {player.Name}: {tostring(errDino)}`)
+						end
+					end
 					if winner.userId == player.UserId and got[`{week}_{boardId}`] == nil then
 						if playtime == nil then
 							playtime = getPlaytimeService()
@@ -503,14 +635,25 @@ function Weekly.start(listsEnabled: boolean, onRecord: ((WeekRecordGlobal) -> ()
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		fullNotified[player] = nil
+		dinoFullNotified[player] = nil
 	end)
 
 	task.spawn(function()
+		for _ = 1, 10 do
+			local okLaunch, known = pcall(ensureLaunchWeek)
+			if okLaunch and known then
+				break
+			end
+			task.wait(W.retrySeconds / 4)
+		end
 		local okPreload, err = pcall(preload)
 		if not okPreload then
 			warn(`[Leaderboard/Weekly] Vorladen fehlgeschlagen: {tostring(err)}`)
 		end
 		while true do
+			if launchWeek == nil then
+				pcall(ensureLaunchWeek)
+			end
 			local okStep, stepErr = pcall(jobStep)
 			if not okStep then
 				warnThrottled(`Wochen-Job fehlgeschlagen: {tostring(stepErr)}`)

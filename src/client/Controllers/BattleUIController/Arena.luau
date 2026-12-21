@@ -29,6 +29,10 @@ local Look = require(script.Parent:WaitForChild("BattleLook") :: ModuleScript)
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 local Anim = require(script.Parent:WaitForChild("Anim") :: ModuleScript)
+-- Politur 14.12.2026: Angriffs-Uhr (Zeitlupe/Pause im Angriffs-Labor; im Spiel Tempo 1) für Bewegung und Wackeln
+local FxClock = require(
+	game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Animations"):WaitForChild("Clock") :: ModuleScript
+) :: any
 -- Angriffsanimationen 11.12.2026: Effekte der Angriffe (fehlt das Modul, laufen die Kämpfe ohne sie)
 local okAttackFx, AttackFx = pcall(require, script.Parent:WaitForChild("AttackFx", 5) :: ModuleScript)
 if not okAttackFx then
@@ -388,6 +392,7 @@ function Arena.new(params: { [string]: any }): any
 
 	if not self.spectator then
 		Look.arena(folder, params.age, params.private, self.bin)
+		self:_collectScenery(params.age)
 	end
 	local camera = Workspace.CurrentCamera
 	self.camera = camera
@@ -784,7 +789,7 @@ function Arena:_playOn(actor: Actor, name: string)
 	end
 	local duration, fn, hold = makeMotion(name, actor, providerPlayed)
 	if duration ~= nil and fn ~= nil then
-		actor.motion = { fn = fn, start = os.clock(), duration = duration, hold = hold }
+		actor.motion = { fn = fn, start = FxClock.now(), duration = duration, hold = hold }
 		actor.dirty = true
 	end
 end
@@ -829,7 +834,7 @@ function Arena:playAttack(ref: number, clip: string, opts: any?): any?
 	local duration = tonumber(track.duration) or 0
 	if #times > 0 and duration > 0.05 then
 		local size = actor.size
-		local reach = math.min(size.Z * 0.22, A.gap * 0.45) * (if clip == "Attack" then 1 elseif clip == "Super" then 1.8 else 1.4)
+		local reach = math.min(size.Z * 0.22, A.gap * 0.45) * (if clip == "Attack" then 1 else 1.4)
 		local first, last = times[1], times[#times]
 		local rise = math.max(math.min(0.16, first), 0.01)
 		local back = math.min(0.3, math.max(duration - last, 0.05))
@@ -848,7 +853,7 @@ function Arena:playAttack(ref: number, clip: string, opts: any?): any?
 				end
 				return CFrame.new(0, 0, -k * reach)
 			end,
-			start = os.clock(),
+			start = FxClock.now(),
 			duration = duration,
 			hold = false,
 		}
@@ -899,9 +904,41 @@ end
 
 function Arena:shake(magnitude: number, seconds: number?)
 	local duration = seconds or A.shakeSeconds
-	self.shakeMag = math.max(magnitude, if os.clock() < self.shakeUntil then self.shakeMag else 0)
-	self.shakeUntil = os.clock() + duration
+	local now = FxClock.now()
+	self.shakeMag = math.max(magnitude, if now < self.shakeUntil then self.shakeMag else 0)
+	self.shakeUntil = now + duration
 	self.shakeDuration = duration
+end
+
+--[[
+	Politur 14.12.2026: Rückstoss des getroffenen Dinos nach Wucht (power 0.5 = leicht … 3 = Super/Krit).
+	Schnell zurück, langsamer wieder vor; ersetzt die kurze Bewegung von "Hit" (die Animation selbst läuft weiter).
+]]
+function Arena:recoil(ref: number, power: number)
+	local actor = self.actors[ref]
+	if actor == nil or actor.dying then
+		return
+	end
+	local p = math.clamp(power, 0.3, 3)
+	local dist = (0.5 + 0.55 * p) * math.clamp(actor.size.Z / 10, 0.7, 2)
+	local tilt = 0.035 * p
+	actor.motion = {
+		fn = function(u: number): CFrame
+			-- 22 % der Zeit zurück (bremst aus), der Rest weich wieder vor
+			local k
+			if u < 0.22 then
+				k = 1 - (1 - u / 0.22) ^ 2
+			else
+				local r = (u - 0.22) / 0.78
+				k = 1 - r * r * (3 - 2 * r)
+			end
+			return CFrame.new(0, 0, k * dist) * CFrame.Angles(-k * tilt, 0, 0)
+		end,
+		start = FxClock.now(),
+		duration = 0.3 + 0.07 * p,
+		hold = false,
+	}
+	actor.dirty = true
 end
 
 ---------------------------------------------------------------------------
@@ -1276,6 +1313,8 @@ function Arena:_fitCamera()
 	local viewport = camera.ViewportSize
 	local aspect = math.max(viewport.X, 1) / math.max(viewport.Y, 1)
 	local maxH, maxX = 6, 6
+	local godly, left, rightEdge = false, 0, 0
+	local longest = 0
 	local points: { Vector3 } = {}
 	local function addBox(center: Vector3, half: Vector3, height: number)
 		for _, sx in { -1, 1 } do
@@ -1287,10 +1326,28 @@ function Arena:_fitCamera()
 	end
 	for _, actor in self.actors do
 		local p = actor.basePivot.Position - self.origin
+		local id = actor.model:GetAttribute("DinoId")
+		if id == "Aureon" or id == "Malgrath" then godly = true end
+		left = math.min(left, p.X - actor.size.Z * 0.5)
+		rightEdge = math.max(rightEdge, p.X + actor.size.Z * 0.5)
 		maxH = math.max(maxH, actor.size.Y)
+		longest = math.max(longest, actor.size.Z)
 		maxX = math.max(maxX, math.abs(p.X))
-		addBox(Vector3.new(p.X, 0, p.Z), Vector3.new(actor.size.Z * 0.5, 0, actor.size.X * 0.5), actor.size.Y)
+		-- 14.12.2026 (Wunsch des Nutzers: bei ganz grossen Dinos etwas näher): sehr lange Dinos zählen nur mit dem
+		-- vorderen Teil (Kopf und Rumpf zur Mitte hin), das Schwanzende darf aus dem Bild ragen. Normale unverändert.
+		local length = actor.size.Z
+		local halfWidth = math.min(actor.size.X * 0.5, A.cameraHalfWidth or 7) -- 19.12.2026: breite Flossen/Flügel zählen nicht ganz
+		local bigLength: number = A.cameraBigLength or 34
+		if length > bigLength then
+			local kept = bigLength + (length - bigLength) * (A.cameraBigKeep or 0.45)
+			local toMiddle = if p.X > 0 then -1 else 1
+			local front = p.X + toMiddle * length * 0.5
+			addBox(Vector3.new(front - toMiddle * kept * 0.5, 0, p.Z), Vector3.new(kept * 0.5, 0, halfWidth), actor.size.Y)
+		else
+			addBox(Vector3.new(p.X, 0, p.Z), Vector3.new(actor.size.Z * 0.5, 0, halfWidth), actor.size.Y)
+		end
 	end
+	local dinoPoints = #points -- 19.12.2026: danach kommen nur noch Avatare
 	for _, avatar in self.avatars do
 		local p = avatar.model:GetPivot().Position - self.origin
 		addBox(Vector3.new(p.X, 0, p.Z), Vector3.new(1, 0, 1), avatar.height)
@@ -1299,6 +1356,9 @@ function Arena:_fitCamera()
 		addBox(Vector3.zero, Vector3.new(10, 0, 4), 6)
 	end
 	local focusLocal = Vector3.new(maxX * (A.cameraFocusShift or 0), maxH * A.cameraFocusHeight, 0)
+	if godly then
+		focusLocal = Vector3.new((left + rightEdge) * 0.36, maxH * 0.59, 0)
+	end
 	local tanV = math.tan(math.rad(A.cameraFov) * 0.5)
 	local tanH = tanV * aspect
 	-- P2-UI Kampf: nur der Streifen zwischen HUD oben und Fähigkeits-Leiste unten zählt (Handy: mehr Platz oben)
@@ -1313,16 +1373,24 @@ function Arena:_fitCamera()
 
 	--- Kamera für einen Neigungswinkel: (Augenpunkt, Blickrichtung, Abstand).
 	local function solve(pitchDeg: number): (Vector3, Vector3, number)
-		local yaw, pitch = math.rad(A.cameraYawDeg or 0), math.rad(pitchDeg)
+		-- 19.12.2026: lange Dinos mehr von der Seite, sonst steht der eigene vor dem Kampf und die Kamera weit weg
+		local sideways = math.clamp((longest - A.cameraSideFrom) / (A.cameraSideFull - A.cameraSideFrom), 0, 1)
+		local yawDeg = A.cameraYawDeg + (A.cameraSideYawDeg - A.cameraYawDeg) * sideways
+		local yaw, pitch = math.rad(yawDeg), math.rad(pitchDeg)
 		local forward = Vector3.new(math.cos(yaw) * math.cos(pitch), -math.sin(pitch), -math.sin(yaw) * math.cos(pitch))
 		local right = Vector3.new(math.sin(yaw), 0, math.cos(yaw))
 		local up = right:Cross(forward).Unit
 		local distance = A.cameraMinDistance
-		for _, point in points do
+		local limit = math.huge
+		for index, point in points do
+			if index == dinoPoints + 1 and dinoPoints > 0 then
+				limit = distance * (A.cameraAvatarExtra or 1.05) -- Avatare schieben die Kamera kaum noch weg
+			end
 			local rel = point - focusLocal
 			local x, y, z = rel:Dot(right), rel:Dot(up), rel:Dot(forward)
 			distance = math.max(distance, math.abs(x) * m / tanH - z, math.abs(y) * m / tanBand - z)
 		end
+		distance = math.min(distance, limit)
 		distance = math.clamp(distance, A.cameraMinDistance, A.cameraMaxDistance)
 		-- Mitte des Streifens liegt bei (bottom - top) in Bildschirm-Koordinaten (-1 unten .. 1 oben): Kamera parallel
 		-- verschieben, damit der Blickpunkt dort erscheint (Blickrichtung bleibt). STUDIO-TEST: Lage am Handy.
@@ -1342,7 +1410,18 @@ function Arena:_fitCamera()
 	local pitchStep: number = A.cameraPitchStepDeg or 6
 	local eye, forward, distance = solve(basePitch)
 	local fov: number = A.cameraFov
+	-- Open wings can push the diagonal solution beyond the arena rail.
+	-- Frame both fighters from inside it, keeping the regular occlusion fallback.
+	if godly then
+		local width = rightEdge - left
+		local span = math.max(38, width * 1.17 / math.max(aspect, 0.72), maxH * 1.63)
+		distance = math.min(89, span * 0.5 / tanV)
+		fov = math.min(A.cameraMaxFov or 90, math.deg(2 * math.atan(span * 0.5 / distance)))
+		forward = Vector3.new(if left + rightEdge <= 0 then -0.22 else 0.22, -0.21, -0.953).Unit
+		eye = focus - forward * distance
+	end
 	local blocked = self:_cameraBlocked(focus, eye)
+	if blocked and godly then fov = A.cameraFov end
 	if blocked ~= nil then
 		local pitchDeg = basePitch
 		while blocked ~= nil and pitchDeg < maxPitch do
@@ -1383,14 +1462,16 @@ function Arena:_cameraBlocked(focus: Vector3, eye: Vector3): number?
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local travelled = 0
 	local from = focus
-	for _ = 1, 12 do
+	for _ = 1, 24 do
 		params.FilterDescendantsInstances = exclude
 		local hit = Workspace:Raycast(from, eye - from, params)
 		if hit == nil then
 			return nil
 		end
 		local part = hit.Instance
-		if part:IsA("BasePart") and (part.Transparency >= 0.5 or part.Size.Magnitude < 3) then
+		-- 15.12.2026 (Wunsch des Nutzers: grosse Dinos verdeckt, leerer Ausschnitt): Teile blendet _hideOccluders
+		-- lokal aus, darum bleibt die Kamera stehen. Nur Terrain (nicht ausblendbar) zwingt sie steiler/näher.
+		if part:IsA("BasePart") and not part:IsA("Terrain") then
 			table.insert(exclude, part)
 			-- weiter ab hier (gleicher Strahl)
 			travelled += (hit.Position - from).Magnitude
@@ -1402,11 +1483,247 @@ function Arena:_cameraBlocked(focus: Vector3, eye: Vector3): number?
 	return nil
 end
 
+--[[
+	15.12.2026 (Wunsch des Nutzers: "bei grossen Dinos hat man den Screen im Weg, man sieht nur die Arena"):
+	Alles zwischen Kamera und Dinos (Mauern, Tribünen, Tafel, Lampen) wird NUR auf diesem Client unsichtbar
+	(LocalTransparencyModifier = 1), statt die Kamera vor die Mauer zu ziehen und den Sichtwinkel aufzureissen.
+	Strahlen von der Kamera zu je 5 Punkten jedes Dinos (unten, Mitte, oben, vorne, hinten). Boden unter den Dinos
+	bleibt (Treffer unterhalb der Fusshöhe). Geprüft alle occlusionInterval s mit der echten Kamera-Lage (auch
+	Zoom und Showdown-Einstellungen). destroy() stellt alles wieder her.
+]]
+local OCCLUSION_INTERVAL = 0.2
+
+function Arena:_hideOccluders(eye: Vector3)
+	local hidden = self.hiddenParts
+	if hidden == nil then
+		hidden = {}
+		self.hiddenParts = hidden
+	end
+	local exclude: { Instance } = { self.folder }
+	for _, child in Workspace:GetChildren() do
+		if child.Name == "BattleArena" or child.Name == "SpectateArena" or child.Name == "TutorialArrow" then
+			table.insert(exclude, child)
+		end
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(exclude, player.Character)
+		end
+	end
+	local cut = self.cutParts
+	for part in hidden do
+		if cut == nil or cut[part] == nil then -- weggeschnittene Teile sind viele, trace überspringt sie selbst
+			table.insert(exclude, part)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	local function trace(target: Vector3, groundY: number)
+		for _ = 1, 24 do
+			local hit = Workspace:Raycast(eye, target - eye, params)
+			if hit == nil then
+				return
+			end
+			local part = hit.Instance
+			if not part:IsA("BasePart") or part:IsA("Terrain") then
+				return
+			end
+			if hit.Position.Y > groundY + 0.6 and hidden[part] == nil then
+				hidden[part] = part.LocalTransparencyModifier
+				part.LocalTransparencyModifier = 1
+			end
+			params:AddToFilter(part)
+		end
+	end
+	for _, list in { self.actors, self.dyingActors } do
+		for _, actor in list do
+			local root = actor.root
+			if root ~= nil and root.Parent ~= nil then
+				local base = actor.basePivot or root.CFrame
+				local groundY = base.Position.Y
+				local size = actor.size
+				local look = base.LookVector
+				local mid = Vector3.new(root.Position.X, groundY + size.Y * 0.5, root.Position.Z)
+				trace(Vector3.new(mid.X, groundY + size.Y * 0.15, mid.Z), groundY)
+				trace(mid, groundY)
+				trace(Vector3.new(mid.X, groundY + size.Y * 0.95, mid.Z), groundY)
+				trace(mid + look * size.Z * 0.4, groundY)
+				trace(mid - look * size.Z * 0.4, groundY)
+			end
+		end
+	end
+end
+
+--[[
+	19.12.2026 (Wunsch des Nutzers: "Arena, die im Weg ist, soll beim Kampf gar nicht da sein"): Die ganze Arena-Hälfte
+	zwischen Kamera und Dinos wird NUR auf diesem Client weggeschnitten (Mauern, Tribünen, Masten, Tafel samt
+	Aufschriften). Der Boden und alles hinter den Dinos bleibt. _collectScenery merkt sich die Teile einmal je Kampf
+	(auch Teile ohne CanQuery, die die Strahlen von _hideOccluders nicht treffen), _cutScenery prüft sie mit der
+	echten Kamera-Lage. _restoreOccluders stellt alles wieder her.
+]]
+local SCENERY_RADIUS = 420
+local SCENERY_FLOOR = 1.5 -- Teile, die höchstens so hoch über den Boden ragen, bleiben (Boden, Linien)
+
+function Arena:_collectScenery(age: string?)
+	local scenery: { any } = {}
+	self.scenery = scenery
+	self.cutParts = {}
+	self.cutExtras = {}
+	local roots: { Instance } = {}
+	local private = Workspace:FindFirstChild("PrivateArena")
+	local map = Workspace:FindFirstChild("MapNeu")
+	local ageFolder = if map then map:FindFirstChild(age or "Trias") else nil
+	if private then
+		table.insert(roots, private)
+	end
+	if ageFolder then
+		table.insert(roots, ageFolder)
+	end
+	local origin: Vector3 = self.origin
+	-- Live-Tafel: ihre Aufschrift liegt in PlayerGui (Adornee = Teil)
+	local guis: { [Instance]: { Instance } } = {}
+	local playerGui = Players.LocalPlayer and Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if playerGui then
+		for _, gui in playerGui:GetDescendants() do
+			if (gui:IsA("SurfaceGui") or gui:IsA("BillboardGui")) and gui.Adornee ~= nil then
+				local list = guis[gui.Adornee] or {}
+				guis[gui.Adornee] = list
+				table.insert(list, gui)
+			end
+		end
+	end
+	self.sceneryGuis = guis
+	task.spawn(function()
+		local count = 0
+		for _, root in roots do
+			for _, part in root:GetDescendants() do
+				count += 1
+				if count % 3000 == 0 then
+					task.wait()
+					if self.destroyed then
+						return
+					end
+				end
+				if part:IsA("BasePart") and not part:IsA("Terrain") and (part.Transparency < 1 or guis[part] ~= nil) then
+					local cf, half = part.CFrame, part.Size * 0.5
+					local rel = cf.Position - origin
+					if math.abs(rel.X) < SCENERY_RADIUS and math.abs(rel.Z) < SCENERY_RADIUS then
+						local top = rel.Y + math.abs(cf.RightVector.Y) * half.X + math.abs(cf.UpVector.Y) * half.Y + math.abs(cf.LookVector.Y) * half.Z
+						if top > SCENERY_FLOOR then
+							table.insert(scenery, { part = part, x = rel.X, z = rel.Z })
+						end
+					end
+				end
+			end
+		end
+		self.cutEye = nil -- Liste fertig: gleich neu prüfen
+	end)
+end
+
+function Arena:_setCut(part: BasePart, cut: boolean)
+	local hidden = self.hiddenParts
+	if cut then
+		if hidden[part] == nil then
+			hidden[part] = part.LocalTransparencyModifier
+		end
+		part.LocalTransparencyModifier = 1
+		self.cutParts[part] = true
+		local extras: { any } = {}
+		local function off(item: any)
+			if item:IsA("Decal") then -- auch Texture
+				table.insert(extras, { item, "LocalTransparencyModifier", item.LocalTransparencyModifier })
+				item.LocalTransparencyModifier = 1
+			elseif item:IsA("LayerCollector") or item:IsA("ParticleEmitter") or item:IsA("Beam") or item:IsA("Trail") or item:IsA("Fire") or item:IsA("Smoke") or item:IsA("Highlight") then
+				table.insert(extras, { item, "Enabled", item.Enabled })
+				item.Enabled = false
+			end
+		end
+		for _, child in part:GetChildren() do
+			off(child)
+			if child:IsA("Attachment") then
+				for _, inner in child:GetChildren() do
+					off(inner)
+				end
+			end
+		end
+		for _, gui in self.sceneryGuis[part] or {} do
+			off(gui)
+		end
+		if #extras > 0 then
+			self.cutExtras[part] = extras
+		end
+	else
+		part.LocalTransparencyModifier = hidden[part] or 0
+		hidden[part] = nil
+		self.cutParts[part] = nil
+		for _, extra in self.cutExtras[part] or {} do
+			extra[1][extra[2]] = extra[3]
+		end
+		self.cutExtras[part] = nil
+	end
+end
+
+function Arena:_cutScenery(view: CFrame)
+	if self.scenery == nil or #self.scenery == 0 then
+		return
+	end
+	local flat = Vector3.new(view.LookVector.X, 0, view.LookVector.Z)
+	if flat.Magnitude < 0.05 then
+		return
+	end
+	flat = flat.Unit
+	-- Grenze: vorderste Kante der Dinos, von der Kamera aus gesehen
+	local near = math.huge
+	for _, actor in self.actors do
+		local base = actor.basePivot
+		local look, right = base.LookVector, base.RightVector
+		local depth = (base.Position - self.origin):Dot(flat)
+		near = math.min(near, depth - math.abs(look:Dot(flat)) * actor.size.Z * 0.5 - math.abs(right:Dot(flat)) * actor.size.X * 0.5)
+	end
+	if near == math.huge then
+		return
+	end
+	if self.cutEye ~= nil and self.cutEye:Dot(flat) > 0.998 and math.abs(self.cutNear - near) < 2 then
+		return -- Blick kaum verändert
+	end
+	self.cutEye, self.cutNear = flat, near
+	self.hiddenParts = self.hiddenParts or {}
+	for _, item in self.scenery do
+		local part = item.part
+		local cut = item.x * flat.X + item.z * flat.Z < near
+		if cut ~= (self.cutParts[part] == true) and part.Parent ~= nil then
+			self:_setCut(part, cut)
+		end
+	end
+end
+
+function Arena:_restoreOccluders()
+	for _, extras in self.cutExtras or {} do
+		for _, extra in extras do
+			if extra[1].Parent ~= nil then
+				extra[1][extra[2]] = extra[3]
+			end
+		end
+	end
+	self.cutExtras, self.cutParts, self.scenery = nil, nil, nil
+	local hidden = self.hiddenParts
+	self.hiddenParts = nil
+	if hidden == nil then
+		return
+	end
+	for part, value in hidden do
+		if part.Parent ~= nil then
+			part.LocalTransparencyModifier = value
+		end
+	end
+end
+
 function Arena:_updateActor(actor: Actor, clock: number, dt: number)
 	local offset = actor.holdOffset
 	local motion = actor.motion
 	if motion ~= nil then
-		local t = (clock - motion.start) / motion.duration
+		local t = (FxClock.now() - motion.start) / motion.duration
 		if t >= 1 then
 			actor.motion = nil
 			if motion.hold then
@@ -1530,6 +1847,10 @@ function Arena:_update(dt: number)
 	end
 
 	local camera = Workspace.CurrentCamera
+	if self.godlyScene then
+		camera.CameraType = Enum.CameraType.Scriptable
+		return
+	end
 	if camera ~= self.camera then
 		self.camera = camera
 		camera.FieldOfView = self.cameraFov or A.cameraFov
@@ -1561,10 +1882,13 @@ function Arena:_update(dt: number)
 	end
 	self.cameraCurrent = self.cameraCurrent:Lerp(target, alpha)
 	local shake = CFrame.identity
-	if clock < self.shakeUntil then
-		local k = (self.shakeUntil - clock) / math.max(self.shakeDuration or A.shakeSeconds, 0.01)
-		local m = self.shakeMag * k
-		shake = CFrame.new((math.random() * 2 - 1) * m, (math.random() * 2 - 1) * m, 0)
+	local fxNow = FxClock.now()
+	if fxNow < self.shakeUntil then
+		-- Politur 14.12.2026: weiches Wackeln (Rauschen statt Zufall je Bild), klingt quadratisch aus
+		local k = (self.shakeUntil - fxNow) / math.max(self.shakeDuration or A.shakeSeconds, 0.01)
+		local m = self.shakeMag * k * k * 1.6
+		local f = fxNow * 26
+		shake = CFrame.new(math.noise(f, 1.7) * 2 * m, math.noise(3.1, f) * 2 * m, 0) * CFrame.Angles(0, 0, math.noise(f, 9.3) * m * 0.02)
 	end
 	local kick = self.kick
 	if kick then
@@ -1580,6 +1904,17 @@ function Arena:_update(dt: number)
 	if not self.inShot then
 		camera.CFrame = self.cameraCurrent * shake
 		camera.Focus = CFrame.new(self.cameraFocus)
+	end
+	if clock >= (self.nextOcclusion or 0) then
+		self.nextOcclusion = clock + OCCLUSION_INTERVAL
+		local ok, err = pcall(function()
+			self:_cutScenery(camera.CFrame)
+			self:_hideOccluders(camera.CFrame.Position)
+		end)
+		if not ok and not self.occlusionWarned then
+			self.occlusionWarned = true
+			warn(`[BattleUI] Verdeckung: {err}`)
+		end
 	end
 end
 
@@ -1625,6 +1960,7 @@ function Arena:destroy()
 	end
 	self.actors = {}
 	self.dyingActors = {}
+	self:_restoreOccluders()
 	self.folder:Destroy()
 	if self.spectator then
 		return

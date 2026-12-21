@@ -94,8 +94,15 @@ Kit.Settings = {
 	--- Benachrichtigungen: höchstens so viele gleichzeitig, Standarddauer.
 	maxToasts = 4,
 	toastSeconds = 3.5,
+	--- 19.12.2026 (Wunsch des Nutzers: Meldungen bleiben zu lange): Faktor auf die Dauer JEDER Meldung und Mindestdauer
+	toastTimeFactor = 0.65,
+	toastMinSeconds = 2,
 	--- Abstand der Meldungen vom oberen Rand (unter der HUD-Leiste mit Währung und Glück).
-	toastTop = 58,
+	toastTop = 6, -- 16.12.2026 (Wunsch des Nutzers: "viel zu tief"): vorher 58
+	--- 16.12.2026 (Wunsch des Nutzers): Design der Meldungen (UI/ToastStyles). "A" = Tafel (Mint wie die Tutorial-Tafel,
+	--- Icon-Medaille, Zeitleiste), "B" = Bonbon-Zettel (helle Karte auf farbiger Lippe, Band bei Freischaltungen),
+	--- "alt" = Stil vom 13.12.2026. Standard A, bis der Nutzer wählt. Auch zur Laufzeit: Kit.setToastStyle("B").
+	toastStyle = "A",
 	--- Tooltips an/aus. 12.12.2026: AUS, Hover zeigt keine Erklärung mehr (Knöpfe sind selbsterklärend).
 	tooltips = false,
 	--- Tooltip: Wartezeit am PC / langes Drücken auf dem Handy (Sekunden).
@@ -160,8 +167,9 @@ local function updateScale()
 	local tRoot = toastRoot
 	local tScale = toastScale
 	if tRoot and tScale then
-		tScale.Scale = scale
-		tRoot.Size = UDim2.fromScale(1 / scale, 1 / scale)
+		local toastFactor = math.min(scale, math.max(0.1, (screen.X - 16) / 440))
+		tScale.Scale = toastFactor
+		tRoot.Size = UDim2.fromScale(1 / toastFactor, 1 / toastFactor)
 	end
 	viewportSize = Vector2.new(screen.X / scale, screen.Y / scale)
 	for _, callback in viewportCallbacks do
@@ -676,11 +684,11 @@ Kit.fmt = {
 		local h = (s % 86400) // 3600
 		local m = (s % 3600) // 60
 		if d > 0 then
-			return string.format("%d T %d Std", d, h)
+			return string.format("%d d %d h", d, h)
 		elseif h > 0 then
-			return string.format("%d Std %d Min", h, m)
+			return string.format("%d h %d min", h, m)
 		end
-		return string.format("%d Min", math.max(m, 1))
+		return string.format("%d min", math.max(m, 1))
 	end,
 }
 
@@ -807,7 +815,7 @@ local function paintSilhouette(model: Model)
 				part.Transparency = 0
 				part.Reflectance = 0
 			end
-		elseif d:IsA("Light") or d:IsA("ParticleEmitter") then
+		elseif d:IsA("Light") or d:IsA("ParticleEmitter") or (d:IsA("Texture") and d.Name == "DinoScales") then
 			d:Destroy()
 		end
 	end
@@ -1947,7 +1955,59 @@ local function toastStyle(kind: string?): any
 	return { top = pairOf.top, bottom = pairOf.bottom, icon = icon, outline = T.colors.outline, font = T.fonts.title }
 end
 
---- Kurze Meldung oben in der Mitte. kind: "info" (Standard), "success", "error", "warning".
+--- 16.12.2026 (Wunsch des Nutzers): Meldung in Design A/B (UI/ToastStyles). false = nicht gebaut (altes Aussehen).
+local toastStyles: any = nil
+local function newToast(container: Frame, text: string, kind: string?, seconds: number): boolean
+	local styleName = Kit.Settings.toastStyle
+	if styleName ~= "A" and styleName ~= "B" then
+		return false
+	end
+	if toastStyles == nil then
+		local module = script.Parent:FindFirstChild("ToastStyles")
+		local ok, result = pcall(function()
+			return if module then require(module :: ModuleScript) else nil
+		end)
+		toastStyles = if ok and type(result) == "table" then result else false
+	end
+	if toastStyles == false then
+		return false
+	end
+	local ok, toast, duration = pcall(toastStyles.build, styleName, container, text, kind, seconds)
+	if not ok or typeof(toast) ~= "Instance" then
+		if not ok then
+			warn(`[Kit] Meldung ({styleName}) fehlgeschlagen: {toast}`)
+		end
+		return false
+	end
+	local group = toast :: CanvasGroup
+	local festive = toastStyles.isFestive(text, kind)
+	table.insert(activeToasts, group)
+	TweenService:Create(group, TweenInfo.new(Theme.anim.normal), { GroupTransparency = 0 }):Play()
+	Kit.popIn(group, if festive then 0.55 else 0.8, if festive then Theme.anim.pop + 0.1 else Theme.anim.normal + 0.05)
+	task.delay(tonumber(duration) or seconds, function()
+		if group.Parent == nil then
+			return
+		end
+		local tween = TweenService:Create(group, TweenInfo.new(Theme.anim.slow), { GroupTransparency = 1 })
+		tween.Completed:Connect(function()
+			local index = table.find(activeToasts, group)
+			if index then
+				table.remove(activeToasts, index)
+			end
+			group:Destroy()
+		end)
+		tween:Play()
+	end)
+	return true
+end
+
+--- 16.12.2026: Design der Meldungen umschalten ("A" | "B" | "alt"), gilt für neue Meldungen.
+function Kit.setToastStyle(styleName: string)
+	Kit.Settings.toastStyle = styleName
+end
+
+--- Kurze Meldung oben in der Mitte. kind: "info" (Standard), "success", "error", "warning"; 16.12.2026 auch
+--- "unlock" / "celebrate" / "reward" (festlich). Freischaltungen als "success" erkennt UI/ToastStyles am Text.
 function Kit.toast(text: string, kind: string?, seconds: number?)
 	if text == "" then
 		return
@@ -1958,18 +2018,20 @@ function Kit.toast(text: string, kind: string?, seconds: number?)
 	end
 	lastToastText = text
 	lastToastAt = now
+	seconds = math.max((seconds or Kit.Settings.toastSeconds) * Kit.Settings.toastTimeFactor, Kit.Settings.toastMinSeconds) -- 19.12.2026
 
 	if toastContainer == nil or toastContainer.Parent == nil then
 		local layer = Kit.getLayer("toasts")
+		-- 16.12.2026: 440 breit (festliche Meldungen in Design A/B sind 430 + Rand)
 		toastContainer = Kit.new("Frame", {
 			Name = "ToastContainer",
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.new(0.5, 0, 0, Kit.Settings.toastTop),
-			Size = UDim2.fromOffset(380, 0),
+			Size = UDim2.fromOffset(440, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			list = { dir = "V", gap = 6, ha = "Center" },
 		}, layer)
-		Kit.new("UISizeConstraint", { MaxSize = Vector2.new(380, 2000) }, toastContainer)
+		Kit.new("UISizeConstraint", { MaxSize = Vector2.new(440, 2000) }, toastContainer)
 	end
 	local container = toastContainer :: Frame
 	while #activeToasts >= Kit.Settings.maxToasts do
@@ -1977,6 +2039,11 @@ function Kit.toast(text: string, kind: string?, seconds: number?)
 		if oldest then
 			oldest:Destroy()
 		end
+	end
+
+	-- 16.12.2026 (Wunsch des Nutzers): neue Designs A/B aus UI/ToastStyles; bei Fehler weiter mit altem Stil.
+	if newToast(container, text, kind, seconds or Kit.Settings.toastSeconds) then
+		return
 	end
 
 	local style = toastStyle(kind)
@@ -2416,7 +2483,7 @@ function Kit.confirm(opts: { [string]: any }): any
 	Kit.label({
 		parent = frame,
 		name = "Title",
-		text = opts.title or "Bestätigen",
+		text = opts.title or "Confirm",
 		textSize = Theme.textSize.header + 2,
 		title = true,
 		align = "Center",
@@ -2477,7 +2544,7 @@ function Kit.confirm(opts: { [string]: any }): any
 	if hasCancel then
 		Kit.button({
 			parent = buttons,
-			text = opts.cancelText or "Abbrechen",
+			text = opts.cancelText or "Cancel",
 			style = "secondary",
 			size = buttonWidth,
 			layoutOrder = 1,
@@ -2619,11 +2686,12 @@ function Kit.dinoViewport(opts: { [string]: any }): ViewportHandle
 end
 
 local FLAG_PILLS = {
+	{ key = "vault", text = "Vault", color = Color3.fromRGB(150, 150, 170) },
 	{ key = "inTeam", text = "Team", color = Color3.fromRGB(240, 120, 70) },
 	{ key = "companion", text = "Pet", color = Color3.fromRGB(110, 210, 140) },
 	{ key = "inPark", text = "Park", color = Color3.fromRGB(110, 170, 250) },
-	{ key = "inTrade", text = "Handel", color = Color3.fromRGB(230, 200, 90) },
-	{ key = "locked", text = "Schutz", color = Color3.fromRGB(190, 190, 205) },
+	{ key = "inTrade", text = "Trade", color = Color3.fromRGB(230, 200, 90) },
+	{ key = "locked", text = "Protected", color = Color3.fromRGB(190, 190, 205) },
 	{ key = "favorite", text = "Fav", color = Color3.fromRGB(255, 210, 90) },
 }
 
@@ -2953,7 +3021,7 @@ function Kit.pagedGrid(opts: { [string]: any }): any
 	local emptyLabel: TextLabel = Kit.new("TextLabel", {
 		Name = "Empty",
 		Size = UDim2.new(1, 0, 1, -navHeight),
-		Text = opts.emptyText or "Nichts gefunden.",
+		Text = opts.emptyText or "Nothing found.",
 		TextColor3 = Theme.colors.textDim,
 		TextSize = Theme.textSize.large,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -2996,7 +3064,7 @@ function Kit.pagedGrid(opts: { [string]: any }): any
 		emptyLabel.Visible = #items == 0
 		nav.Visible = count > 1
 		scroll.Size = if count > 1 then UDim2.new(1, 0, 1, -navHeight - 4) else FULL
-		pageLabel.Text = `Seite {page} / {count}`
+		pageLabel.Text = `Page {page} / {count}`
 		Kit.setButton(prevButton, { enabled = page > 1 })
 		Kit.setButton(nextButton, { enabled = page < count })
 	end

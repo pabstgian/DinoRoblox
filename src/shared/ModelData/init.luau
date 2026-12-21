@@ -33,7 +33,8 @@ export type ModelDef = {
 	parts: { PartRow },
 }
 
-local FOLDERS = { "Dinos", "Hybrids", "Fantasy" }
+-- 18.12.2026: "Special" = Special-Dinos (zuerst die 5 Limited aus dem Shop-Paket; Modelle aus ServerStorage.SpecialDinos_Entwurf)
+local FOLDERS = { "Dinos", "Hybrids", "Fantasy", "Godly", "Special", "Dragons" } -- 20.12.2026: "Dragons" = Drachen der Drachenwelt (Config/Dragons, Spalte model)
 
 local ModelData = {}
 

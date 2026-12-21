@@ -11,8 +11,14 @@
 	  Nachglühen (after) kurz nach dem Einschlag
 	Stufen (Attacks.fxTier): ab 3 Licht und Kamera-Wackeln, ab 4 Bildschirmblitz, grosse Schockwelle, Funkeln und
 	Aufladen mit Aura, 5 (Secret, Bosse) zusätzlich Einschlag-Frame und Regenbogen-Glitzer. Hybride: Stufe ≥ 4.
-	Treffer-Arten: Krit = grösser + zusätzlicher Stern, Blockiert = halb so gross + Abprallen am Schild,
-	Ausgewichen = kein Einschlag am Ziel, nur ein Luftzug daneben.
+	Treffer-Arten (Politur 14.12.2026): Krit = grösser + weisser Kreuz-Stern und Funkenkranz (Baustein "crit"),
+	Blockiert = halb so gross + grünes Abprallen am Schild ("deflect"), Ausgewichen = kein Einschlag am Ziel, nur
+	Luftzug-Linien, die vorbeischiessen ("whiff").
+	Hit-Stop: bei Krit, Super und ab Stufe 4 halten Angreifer und Ziel am Haupt-Einschlag 2–4 Bilder an
+	(Animations.hold), die Effekte laufen weiter. Rückstoss: das Ziel weicht nach Wucht zurück (Arena:recoil;
+	Stufe, Krit und Super stossen stärker, Blockiert nur leicht, Ausgewichen gar nicht).
+	Zeit: Verzögerungen und Bild-Schritte laufen über die Angriffs-Uhr (Shared.Animations.Clock), damit Zeitlupe,
+	Pause und Bild-für-Bild im Angriffs-Labor alles gemeinsam anhalten. Im Spiel läuft die Uhr mit Tempo 1.
 	Qualität: 0 (Handy / Grafik 1–3), 1 (Grafik 4–6 oder Handy mit Automatik), 2 (sonst). Zuschauer-Arenen eine
 	Stufe tiefer, ohne Bildschirm-Effekte. Abbruch (K.O., Kampfende, Arena weg) räumt alles sofort weg.
 
@@ -23,14 +29,34 @@
 	    fx:cancel(ref)   fx:destroy()
 ]]
 
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Blocks = require(script.Parent:WaitForChild("AttackFxBlocks") :: ModuleScript)
+local Sun = require(script.Parent:WaitForChild("AureonFx") :: ModuleScript)
+-- 19.12.2026: Signatur-Angriffe aus echten 3D-Teilen (Daten: Shared.Animations.AttackSignatures)
+local Impacts = require(script.Parent:WaitForChild("AttackImpacts") :: ModuleScript) :: any
+local Clock: any = (Blocks :: any).Kit.Clock
 
 local AttackFx = {}
 AttackFx.__index = AttackFx
+
+-- 18.12.2026: Limited-Dinos (Shop-Paket) spielen ihre eigenen Angriffe aus Shared.Modules.SpecialFx
+local SpecialFxModule: any = nil
+local function specialFx(): any
+	if SpecialFxModule == nil then
+		local ok, result = pcall(function()
+			local shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared", 5)
+			local modules = shared and shared:WaitForChild("Modules", 5)
+			local m = modules and modules:FindFirstChild("SpecialFx")
+			return if m then require(m :: ModuleScript) else nil
+		 end)
+		SpecialFxModule = if ok and type(result) == "table" then result else false
+	end
+	return if SpecialFxModule == false then nil else SpecialFxModule
+end
+-- 18.12.2026: + die 5 Secret-Ei-Dinos (Config/SecretEggs)
+local LIMITED_FX = { Mechatyrann = true, Phantomraptor = true, Myzelosaurus = true, Bluetenhorn = true, Runenpanzer = true,
+	Sternschwinge = true, Solarphoenix = true, Korallviathan = true, Chronodon = true, Aurorasaurus = true }
 
 local V3 = Vector3.new
 local CF = CFrame.new
@@ -49,6 +75,30 @@ local function attacks(): any
 	return if Attacks == false then nil else Attacks
 end
 AttackFx.attacks = attacks
+
+local Animations: any = nil
+--- Hit-Stop: Animation eines Akteurs kurz anhalten (Uhr-Sekunden).
+local function hold(actor: any, seconds: number)
+	if actor == nil or actor.model == nil or seconds <= 0 then
+		return
+	end
+	if Animations == nil then
+		local ok, result = pcall(function()
+			local shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared", 5)
+			local m = shared and shared:WaitForChild("Animations", 5)
+			return if m then require(m :: ModuleScript) else nil
+		end)
+		Animations = if ok and type(result) == "table" then result else false
+	end
+	if Animations and type(Animations.hold) == "function" then
+		pcall(Animations.hold, actor.model, seconds)
+	end
+end
+
+--- Testansicht (Studio): Hit-Stop abschalten (Vergleich mit/ohne).
+AttackFx.hitStop = true
+--- Zähler für das Angriffs-Labor: gespielte Bausteine und Hit-Stops seit dem letzten Zurücksetzen.
+AttackFx.stats = { blocks = 0, holds = 0 }
 
 -------------------------------------------------------------------------------- Qualität
 local qualityCache: number? = nil
@@ -262,7 +312,7 @@ end
 function AttackFx:_run(ref: number): any
 	local run = self.runs[ref]
 	if run == nil or not run.alive then
-		run = { alive = true, items = {}, conns = {} }
+		run = { alive = true, items = {}, stops = {} }
 		self.runs[ref] = run
 	end
 	return run
@@ -276,8 +326,8 @@ function AttackFx:cancel(ref: number)
 	end
 	self.runs[ref] = nil
 	run.alive = false
-	for _, c in run.conns do
-		c:Disconnect()
+	for stop in table.clone(run.stops) do
+		stop()
 	end
 	for _, inst in run.items do
 		if inst.Parent ~= nil then
@@ -285,7 +335,7 @@ function AttackFx:cancel(ref: number)
 		end
 	end
 	table.clear(run.items)
-	table.clear(run.conns)
+	table.clear(run.stops)
 end
 
 function AttackFx:destroy()
@@ -392,7 +442,7 @@ function AttackFx:_ctx(ref: number, actor: any, target: any?, rec: any, tier: nu
 		end
 		table.insert(run.items, inst)
 		if #run.items > 300 then
-			-- lange Kämpfe: schon von Debris entfernte Objekte vergessen
+			-- lange Kämpfe: schon entfernte Objekte vergessen
 			local keep = {}
 			for _, it in run.items do
 				if it.Parent ~= nil then
@@ -402,8 +452,16 @@ function AttackFx:_ctx(ref: number, actor: any, target: any?, rec: any, tier: nu
 			run.items = keep
 		end
 	end
+	-- 19.12.2026: Aufräumen für Gebilde aus wiederverwendeten Teilen (AttackForge)
+	ctx.actorModel = actor.model
+	ctx.onStop = function(fn: () -> ())
+		run.stops[fn] = true
+	end
+	ctx.offStop = function(fn: () -> ())
+		run.stops[fn] = nil
+	end
 	ctx.later = function(seconds: number, fn: () -> ())
-		task.delay(seconds, function()
+		Clock.delay(seconds, function()
 			if run.alive and not self.destroyed then
 				local ok, err = pcall(fn)
 				if not ok then
@@ -414,26 +472,28 @@ function AttackFx:_ctx(ref: number, actor: any, target: any?, rec: any, tier: nu
 	end
 	ctx.step = function(fn: (number, number) -> boolean)
 		local t = 0
-		local conn: RBXScriptConnection? = nil
-		conn = RunService.RenderStepped:Connect(function(dt: number)
+		local stop: (() -> ())? = nil
+		local function finish()
+			if stop then
+				stop()
+				run.stops[stop] = nil
+			end
+		end
+		stop = Clock.listen(function(dt: number)
 			if not run.alive or self.destroyed then
-				if conn then
-					conn:Disconnect()
-				end
+				finish()
 				return
 			end
 			t += dt
 			local ok, keep = pcall(fn, dt, t)
 			if not ok or not keep then
-				if conn then
-					conn:Disconnect()
-				end
+				finish()
 				if not ok then
 					warn(`[AttackFx] {tostring(keep)}`)
 				end
 			end
 		end)
-		table.insert(run.conns, conn :: RBXScriptConnection)
+		run.stops[stop :: any] = true
 	end
 	return ctx
 end
@@ -459,6 +519,7 @@ AttackFx.parse = parse
 local function play(ctx: any, entry: { any })
 	local fn = Blocks[entry[1]]
 	if type(fn) == "function" then
+		AttackFx.stats.blocks += 1
 		local ok, err = pcall(fn, ctx, entry[2])
 		if not ok then
 			warn(`[AttackFx] Baustein {tostring(entry[1])}: {tostring(err)}`)
@@ -486,6 +547,38 @@ function AttackFx:_info(ref: number): (any?, any, number, boolean)
 	return actor, rec, tier, isBoss
 end
 
+--- Signatur-Angriff eines Akteurs (nil bei Aureon und allem ohne Eintrag).
+function AttackFx.signatureOf(actor: any): any
+	local id = actor and actor.model:GetAttribute("DinoId")
+	if id == "Aureon" then
+		return nil
+	end
+	local A = attacks()
+	return if A and type(A.signature) == "function" then A.signature(id) else nil
+end
+
+--- Super in den Effekten eigens zeigen? Nein, solange Attacks.SUPER_WIE_SPEZIAL gilt (20.12.2026, Wunsch des Nutzers).
+local function superLook(isSuper: boolean): boolean
+	local A = attacks()
+	return isSuper and not (A and A.SUPER_WIE_SPEZIAL)
+end
+
+--- Spannung beim Ausholen: anschwellendes Beben der Kamera (nur eigene Arena, ab Stufe 3 oder Super).
+function AttackFx:_tension(impactIn: number, isSuper: boolean, tier: number, run: any)
+	if self.arena.spectator or impactIn < 0.5 or not (isSuper or tier >= 3) then
+		return
+	end
+	local span = math.min(impactIn, if isSuper then 1.2 else 0.7)
+	local steps = math.floor(span / 0.14)
+	for i = 1, steps do
+		Clock.delay(impactIn - span + (i - 1) * 0.14, function()
+			if run.alive and not self.destroyed then
+				pcall(self.arena.shake, self.arena, (if isSuper then 0.2 else 0.09) * (i / steps) ^ 1.5, 0.16)
+			end
+		end)
+	end
+end
+
 --- Einschlag-Bausteine mit Treffer-Art (Krit, Block, Ausweichen) spielen.
 function AttackFx:_impact(ctx: any, list: { { any } }, flags: number?)
 	if hasFlag(flags, FLAG_DODGED) then
@@ -498,9 +591,8 @@ function AttackFx:_impact(ctx: any, list: { { any } }, flags: number?)
 		ctx.ground = function()
 			return miss - V3(0, ctx.tgtHeight * 0.45, 0)
 		end
-		ctx.s *= 0.6
-		play(ctx, { "thud" })
-		play(ctx, { "sparks", "1" })
+		ctx.s *= 0.8
+		play(ctx, { "whiff" })
 		return
 	end
 	if hasFlag(flags, FLAG_BLOCKED) then
@@ -512,8 +604,28 @@ function AttackFx:_impact(ctx: any, list: { { any } }, flags: number?)
 	end
 	if hasFlag(flags, FLAG_CRIT) then
 		ctx.s *= 1.35
-		play(ctx, { "star" })
-		play(ctx, { "light" })
+		play(ctx, { "crit" })
+	end
+end
+
+--- Rückstoss des Ziels nach Wucht (fehlt Arena:recoil, bleibt es bei der normalen Hit-Bewegung).
+function AttackFx:_recoil(targetRef: number, power: number)
+	local arena = self.arena
+	if type(arena.recoil) == "function" then
+		pcall(arena.recoil, arena, targetRef, power)
+	end
+end
+
+--- Hit-Stop am Einschlag: Angreifer und Ziel halten `frames` Bilder (1/60 s) an.
+function AttackFx:_hitStop(actor: any, target: any?, frames: number)
+	if not AttackFx.hitStop or frames <= 0 then
+		return
+	end
+	AttackFx.stats.holds += 1
+	local seconds = frames / 60
+	hold(actor, seconds)
+	if target ~= nil then
+		hold(target, seconds)
 	end
 end
 
@@ -534,9 +646,23 @@ function AttackFx:normalHit(ref: number, targetRef: number, index: number, flags
 	local part = rec.normal or {}
 	local run = self:_run(ref)
 	local ctx = self:_ctx(ref, actor, target, part, tier, if last == false then 0.75 else 1, run)
+	if part.color == nil and rec.bubble and ctx.variant == nil then
+		-- 19.12.2026: Normalangriff in den Farben der Art (vorher weiss, wenn das Rezept keine Farbe nennt)
+		local A = attacks()
+		if A then
+			ctx.c1 = A.color(rec.bubble.color or "white")
+			ctx.c2 = A.color(rec.bubble.color2 or rec.bubble.color or "white")
+		end
+	end
 	local list = parse(part.fx, nil)
 	if #list == 0 then
 		list = { { "thud" } :: any }
+	end
+	local sig = AttackFx.signatureOf(actor)
+	if sig and not hasFlag(flags, FLAG_DODGED) then
+		-- 3D-Fassung des eigenen Angriffs; von den alten Bausteinen bleibt nur der erste als Schimmer
+		list = { list[1] }
+		Impacts.small(ctx, sig, (if last == false then 0.78 else 1) * (if hasFlag(flags, FLAG_BLOCKED) then 0.6 else 1))
 	end
 	if tier >= 3 then
 		table.insert(list, { "light" } :: any)
@@ -547,7 +673,30 @@ function AttackFx:normalHit(ref: number, targetRef: number, index: number, flags
 	if tier >= 5 and last ~= false then
 		table.insert(list, { "star" } :: any)
 	end
+	if actor.model:GetAttribute("DinoId") == "Aureon" and not hasFlag(flags, FLAG_DODGED) then
+		Sun.strike(ctx, actor, index)
+		list = {}
+	end
+	-- 18.12.2026: Runenpanzer zieht beim ersten Treffer Runen (SpecialFx.normal); andere Limited ohne Zusatz
+	if index == 1 and target and actor.model:GetAttribute("DinoId") == "Runenpanzer" and not hasFlag(flags, FLAG_DODGED) then
+		local Sfx = specialFx()
+		if Sfx then
+			pcall(Sfx.normal, Blocks.Kit, Sfx.ctx(Blocks.Kit, self.arena.folder, 1), "Runenpanzer", actor.model, target.model, 0)
+		end
+	end
 	self:_impact(ctx, list, flags)
+	if not hasFlag(flags, FLAG_DODGED) and last ~= false then
+		-- Hit-Stop nur, wo es Gewicht braucht: Krit 3 Bilder, Stufe 5 zwei
+		if hasFlag(flags, FLAG_CRIT) and not hasFlag(flags, FLAG_BLOCKED) then
+			self:_hitStop(actor, target, 3)
+		elseif tier >= 5 then
+			self:_hitStop(actor, target, 2)
+		end
+	end
+	if not hasFlag(flags, FLAG_DODGED) then
+		local power = (0.5 + 0.15 * tier + (if hasFlag(flags, FLAG_CRIT) then 0.6 else 0)) * (if last == false then 0.6 else 1)
+		self:_recoil(targetRef, if hasFlag(flags, FLAG_BLOCKED) then power * 0.4 else power)
+	end
 	if tier >= 3 and not hasFlag(flags, FLAG_DODGED) then
 		pcall(self.arena.shake, self.arena, 0.12 + 0.08 * tier, 0.2)
 	end
@@ -562,6 +711,7 @@ function AttackFx:bubbleStart(ref: number, targetsFn: () -> { any }, impactIn: n
 	if self.destroyed then
 		return
 	end
+	isSuper = superLook(isSuper)
 	self:cancel(ref)
 	local actor, rec, tier = self:_info(ref)
 	if actor == nil then
@@ -572,9 +722,46 @@ function AttackFx:bubbleStart(ref: number, targetsFn: () -> { any }, impactIn: n
 	run.part = part
 	run.tier = tier
 	run.isSuper = isSuper
-	run.impactAt = os.clock() + impactIn
+	run.impactAt = Clock.now() + impactIn
 	local targets = targetsFn()
 	local first = targets[1]
+	if first and actor.model:GetAttribute("DinoId") == "Aureon" then
+		local ctx = self:_ctx(ref, actor, first, part, tier, 1, run)
+		Sun.cast(ctx, actor, impactIn, isSuper)
+		return
+	end
+	-- 18.12.2026: Limited-Dinos: eigener Angriff aus SpecialFx, Einschlag (SpecialFx.IMPACT) auf impactIn gelegt
+	local limitedId = actor.model:GetAttribute("DinoId")
+	if first and LIMITED_FX[limitedId] then
+		local Sfx = specialFx()
+		if Sfx then
+			local arenaFolder = self.arena.folder
+			local wait = math.max(0, impactIn - ((Sfx.IMPACT or {})[limitedId] or impactIn))
+			Clock.delay(wait, function()
+				if self.destroyed or arenaFolder.Parent == nil or actor.model.Parent == nil or first.model.Parent == nil then
+					return
+				end
+				local ok, err = pcall(Sfx.attack, Blocks.Kit, Sfx.ctx(Blocks.Kit, arenaFolder, 1), limitedId, actor.model, first.model)
+				if not ok then
+					warn("[AttackFx] Limited-Angriff " .. tostring(limitedId) .. ": " .. tostring(err))
+				end
+			end)
+			return
+		end
+	end
+	-- 19.12.2026: Signatur-Szenen je Ziel (höchstens zwei; weitere Ziele in einfacherer Fassung)
+	local sig = AttackFx.signatureOf(actor)
+	if sig then
+		for i = 1, math.min(#targets, 2) do
+			local ctx = self:_ctx(ref, actor, targets[i], part, tier, if isSuper then 1.15 else 1, run)
+			ctx.dur = math.max(impactIn, 0.08)
+			if i > 1 then
+				ctx.q = math.max(ctx.q - 1, 0)
+			end
+			Impacts.cast(ctx, sig, isSuper and i == 1)
+		end
+		self:_tension(impactIn, isSuper, tier, run)
+	end
 	local charge = parse(part.fx, "charge")
 	if #charge == 0 and tier >= 4 then
 		charge = { { "aura" } :: any }
@@ -583,6 +770,13 @@ function AttackFx:bubbleStart(ref: number, targetsFn: () -> { any }, impactIn: n
 		table.insert(charge, { "suck" } :: any)
 	end
 	local travel = parse(part.fx, "travel")
+	if sig then
+		-- die alten Glüh-Bausteine nur noch als leiser Unterton an der Quelle
+		travel = {}
+		while #charge > 1 do
+			table.remove(charge)
+		end
+	end
 	local longest = 0
 	for _, e in travel do
 		longest = math.max(longest, Blocks.TRAVEL_TIME[e[1]] or 0.3)
@@ -612,7 +806,7 @@ function AttackFx:bubbleStart(ref: number, targetsFn: () -> { any }, impactIn: n
 		if startIn <= 0.01 then
 			launch()
 		else
-			task.delay(startIn, function()
+			Clock.delay(startIn, function()
 				if run.alive and not self.destroyed then
 					launch()
 				end
@@ -629,6 +823,7 @@ function AttackFx:bubbleHit(ref: number, targetRef: number, index: number, flags
 	if self.destroyed then
 		return
 	end
+	isSuper = superLook(isSuper)
 	local actor, rec, tier = self:_info(ref)
 	if actor == nil then
 		return
@@ -644,6 +839,16 @@ function AttackFx:bubbleHit(ref: number, targetRef: number, index: number, flags
 			if e[1] == "dust" then
 				e[1] = "splash"
 			end
+		end
+	end
+	local sig = AttackFx.signatureOf(actor)
+	if sig and not hasFlag(flags, FLAG_DODGED) then
+		impact = { impact[1] }
+		local hitCtx = if hasFlag(flags, FLAG_BLOCKED) then self:_ctx(ref, actor, target, part, tier, 0.55, run) else ctx
+		if main then
+			Impacts.hit(hitCtx, sig, isSuper)
+		else
+			Impacts.small(hitCtx, sig, 1.15)
 		end
 	end
 	if not main then
@@ -668,7 +873,18 @@ function AttackFx:bubbleHit(ref: number, targetRef: number, index: number, flags
 			end
 		end
 	end
+	local solar = actor.model:GetAttribute("DinoId") == "Aureon"
+	if solar then
+		if main and not hasFlag(flags, FLAG_DODGED) then
+			Sun.impact(ctx, actor, isSuper, hasFlag(flags, FLAG_BLOCKED))
+		end
+		impact = {}
+	end
 	self:_impact(ctx, impact, flags)
+	if not hasFlag(flags, FLAG_DODGED) then
+		local power = if main then (1 + 0.25 * tier) * (if isSuper then 1.3 else 1) + (if hasFlag(flags, FLAG_CRIT) then 0.5 else 0) else 0.6
+		self:_recoil(targetRef, if hasFlag(flags, FLAG_BLOCKED) then power * 0.4 else power)
+	end
 	if main then
 		local after = parse(part.fx, "after")
 		if tier >= 4 then
@@ -689,11 +905,17 @@ function AttackFx:bubbleHit(ref: number, targetRef: number, index: number, flags
 		if ctx.variant == "Galaxy" or ctx.variant == "Neon" then
 			table.insert(after, { "star" } :: any)
 		end
+		if solar then table.clear(after) end
 		ctx.later(0.1, function()
 			for _, e in after do
 				play(ctx, e)
 			end
 		end)
+		if not hasFlag(flags, FLAG_DODGED) and not hasFlag(flags, FLAG_BLOCKED) then
+			-- Hit-Stop: Super und Krit 4 Bilder, Stufe 4–5 drei, sonst keiner
+			local frames = if isSuper or hasFlag(flags, FLAG_CRIT) then 4 elseif tier >= 4 then 3 else 0
+			self:_hitStop(actor, target, frames)
+		end
 		pcall(self.arena.shake, self.arena, 0.3 + 0.18 * tier * (if isSuper then 1.3 else 1), 0.35 + 0.05 * tier)
 	end
 end

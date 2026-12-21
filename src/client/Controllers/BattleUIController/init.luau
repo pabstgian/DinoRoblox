@@ -283,7 +283,15 @@ local function toast(text: any, color: Color3?)
 	if frame == nil or type(text) ~= "string" or text == "" then
 		return
 	end
-	-- Roblox-Stil (UI-Stil-Runde 08.12.2026): dunkle Pille mit dickem Rand, FredokaOne, springt auf.
+	-- Gleicher Meldungsstapel wie beim Freischalten und in den Menüs.
+	local kit = Util.getKit()
+	if kit and type(kit.toast) == "function" then
+		local kind = if color == C.bad then "error" elseif color == C.warn then "warning"
+			elseif color == C.good then "success" else "info"
+		kit.toast(text, kind, 3.5)
+		return
+	end
+	-- Ersatz, wenn UI/Kit nicht verfügbar ist.
 	local label = Util.label(text, {
 		Font = Settings.fonts.title,
 		BackgroundColor3 = C.panelDark,
@@ -810,21 +818,57 @@ local function openTeamSelection()
 	end
 end
 
---- "Beste 3 wählen": die ersten drei Dinos des Inventars (das Inventar ist schon nach Seltenheit,
---- Level und Alter sortiert), die nicht im Handel stecken. Der Server prüft alles.
+--- 15.12.2026 (Wunsch des Nutzers): echte Kampfstärke statt Inventar-Reihenfolge (Seltenheit, Level). Wie die
+--- Sortierung "Beste" im Inventar (Windows/Inventory ratingOf): Kampfwert (Level, Variante, Fossil) × Ei- und
+--- Zeitalter-Faktor³ (Data.getDinoStatFactor, mit Herkunfts-Ei) × Spieler-Bonus³ (Data.getPlayerBoost).
+local GameData: any = nil
+pcall(function()
+	GameData = Util.loadShared("Data")
+end)
+local function strengthOf(dino: any): number
+	if GameData == nil or type(dino.dinoId) ~= "string" then
+		return 0
+	end
+	local ok, value = pcall(GameData.getCombatRating, dino.dinoId, dino.level, dino.variant, dino.fossilized == true)
+	local rating = if ok and type(value) == "number" then value else 0
+	local okFactor, factor = pcall(GameData.getDinoStatFactor or GameData.getStageStatFactor, dino.dinoId, dino.egg)
+	if okFactor and type(factor) == "number" and factor > 0 then
+		rating *= factor ^ 3
+	end
+	if type(GameData.getPlayerBoost) == "function" then
+		local okBoost, boost = pcall(GameData.getPlayerBoost, dino.dinoId)
+		if okBoost and type(boost) == "number" and boost > 0 then
+			rating *= boost ^ 3
+		end
+	end
+	return if rating == rating then rating else 0
+end
+
+--- "Beste 3 wählen": die drei stärksten Dinos (strengthOf), die nicht im Handel oder Tresor stecken.
+--- Gleich stark: Reihenfolge des Inventars. Der Server prüft alles.
 local function autoTeam()
 	if busy or view ~= nil then
 		return
 	end
 	setBusy(true)
 	refreshInventory()
+	local candidates = {}
+	for index, dino in inventoryList do
+		if type(dino) == "table" and type(dino.uid) == "string" and dino.inTrade ~= true and dino.vault == nil then
+			table.insert(candidates, { uid = dino.uid, strength = strengthOf(dino), index = index })
+		end
+	end
+	table.sort(candidates, function(a, b)
+		if a.strength ~= b.strength then
+			return a.strength > b.strength
+		end
+		return a.index < b.index
+	end)
 	local uids = {}
-	for _, dino in inventoryList do
-		if type(dino) == "table" and type(dino.uid) == "string" and dino.inTrade ~= true then
-			table.insert(uids, dino.uid)
-			if #uids >= BattleConfig.teamSize then
-				break
-			end
+	for _, entry in candidates do
+		table.insert(uids, entry.uid)
+		if #uids >= BattleConfig.teamSize then
+			break
 		end
 	end
 	local result: { [string]: any }
@@ -1089,6 +1133,7 @@ handlers[ET.Enter] = function(v, e)
 	unit.active = dinoIndex
 	unit.onField = true
 	unit.enterAt = 0
+	unit.benched = false
 	local dino = unit.dinos[dinoIndex]
 	if dino ~= nil then
 		dino.hp = hp
@@ -1236,6 +1281,9 @@ handlers[ET.KO] = function(v, e)
 		unit.active = nextIndex
 		unit.onField = false
 		unit.enterAt = enterAt or 0
+		-- 16.12.2026 (Fehler): Zwischen K.O. und Einwechseln zeigt "active" schon auf den nächsten Dino (volle Leben),
+		-- das Schild hing aber noch über dem fallenden Dino und blitzte kurz mit voller HP-Leiste auf. Bis zum Enter ausblenden.
+		unit.benched = true
 	else
 		unit.defeated = true
 		unit.onField = false
@@ -1590,9 +1638,22 @@ local function startTrainer(age: string, step: number)
 	task.spawn(fire, "StartTrainer", age, step)
 end
 
+local lobbyCtx: any = nil
+
 local function openLobby(mode: string?)
 	if lobby == nil or view ~= nil then
 		return
+	end
+	-- 15.12.2026 (Wunsch des Nutzers, Handy): Die Lobby entsteht in Init, bevor der Bildschirm sicher erkannt ist.
+	-- Passt ihr Layout (Handy/PC) nicht mehr, wird sie hier neu gebaut; der Zustand wird übernommen.
+	if lobbyCtx ~= nil and not lobby:isVisible() and lobby:needsRebuild() then
+		local old = lobby
+		local rebuilt = Lobby.new(lobbyGui :: ScreenGui, lobbyCtx)
+		for key, value in old.state do
+			rebuilt.state[key] = value
+		end
+		old:destroy()
+		lobby = rebuilt
 	end
 	callController("MenuController", "closeAll")
 	if mode ~= nil then
@@ -1606,6 +1667,10 @@ end
 
 local function onEnded(result: any)
 	local v = view
+	if v == nil then
+		-- 19.12.2026: Kampf ohne Ansicht (Aufbau fehlgeschlagen): sonst bliebe das HUD danach versteckt
+		LocalPlayer:SetAttribute("BattleViewOpen", false)
+	end
 	if v == nil or type(result) ~= "table" or result.battleId ~= v.battleId or v.ended then
 		return
 	end
@@ -1638,6 +1703,29 @@ local function onEnded(result: any)
 	end
 	v.arena:victory(refs, result.victoryAnimation)
 	local aborted = winnerSide == 0 or result.reason == Events.EndReason.Aborted
+	-- 19.12.2026 (Wunsch des Nutzers): Tipp "mal fusen" nach Niederlagen gegen Trainer/Boss (FuseHintController)
+	local trainer = v.state.trainer
+	if trainer ~= nil then
+		local left, total = 0, 0
+		for _, unit in v.state.order do
+			if unit.side ~= v.state.yourSide then
+				for _, dino in unit.dinos do
+					local maxHp = tonumber(dino.maxHp) or 0
+					total += maxHp
+					left += math.clamp(tonumber(dino.hp) or maxHp, 0, maxHp)
+				end
+			end
+		end
+		callController("FuseHintController", "onBattleEnded", {
+			id = trainer.id,
+			name = trainer.name,
+			won = result.won == true,
+			aborted = aborted,
+			forfeited = result.forfeited == true,
+			afk = result.afk == true,
+			enemyShare = if total > 0 then left / total else 0,
+		})
+	end
 	-- Kampf-Musik ausblenden; die Lobby-Musik setzt der SoundController nach dem Kampf wieder ein.
 	callController("SoundController", "stopMusic", { fade = 0.6 })
 	if aborted then
@@ -1745,6 +1833,8 @@ onStarted = function(info: any)
 	local showVs = state.startAt - Rules.now() > 0.8
 	if showVs then
 		local ok, vs = pcall(Flow.vs, state, {
+			arena = v.arena,
+			age = info.age,
 			onClosed = function()
 				-- VS blendet aus: Schilder über den Dinos wieder zeigen
 				v.vs = nil
@@ -1816,6 +1906,10 @@ onStarted = function(info: any)
 		if v.showdown then v.showdown:update(v, now) end
 		if v.coach ~= nil then
 			v.coach:update(now)
+			-- 19.12.2026: kein «Aufgeben», solange das Kampf-Training läuft (nicht überspringbar)
+			if not v.ended then
+				v.hud.forfeitButton.button.Visible = v.coach.closed == true
+			end
 		end
 		if v.vs ~= nil then
 			v.vs.update(now)
@@ -2176,7 +2270,7 @@ function BattleUIController:Init()
 	viewGui = makeGui("BattleViewUI", Settings.displayOrder.battle)
 	popupGui = makeGui("BattlePopupUI", Settings.displayOrder.popup)
 	buildPopups(popupGui :: ScreenGui)
-	lobby = Lobby.new(lobbyGui :: ScreenGui, {
+	lobbyCtx = {
 		onJoin = function(modeKey: string)
 			joinMode(modeKey)
 		end,
@@ -2197,7 +2291,8 @@ function BattleUIController:Init()
 				lobby:setMessage(nil)
 			end
 		end,
-	})
+	}
+	lobby = Lobby.new(lobbyGui :: ScreenGui, lobbyCtx)
 end
 
 function BattleUIController:Start()

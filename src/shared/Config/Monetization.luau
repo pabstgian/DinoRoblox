@@ -104,20 +104,20 @@ export type ProductDef = {
 local gamepasses: { GamepassDef } = {
 	{
 		key = "Luck2x",
-		id = 0,
-		displayName = "2× Glück",
-		description = "Verdoppelt dein Glück dauerhaft.",
-		priceRobux = 499,
+		id = 2130443023,
+		displayName = "2× Luck",
+		description = "×2 luck forever. Is added to your other luck.",
+		priceRobux = 249, -- Nutzer 20.12.2026 (vorher 299)
 		tab = "passes",
 		order = 10,
 	},
 	{
 		-- Shop-Ausbau 08.12.2026
 		key = "Luck3x",
-		id = 0,
-		displayName = "3× Glück",
-		description = "Verdreifacht dein Glück dauerhaft. Ersetzt 2× Glück (es zählt der höhere Pass).",
-		priceRobux = 999,
+		id = 2129317428,
+		displayName = "3× Luck",
+		description = "×3 luck forever. Is added to your other luck. Replaces 2× Luck (the higher pass counts).",
+		priceRobux = 349, -- Nutzer 20.12.2026 (vorher 599)
 		tab = "passes",
 		order = 11,
 		needsConfirmation = true,
@@ -125,53 +125,57 @@ local gamepasses: { GamepassDef } = {
 	{
 		key = "InventorySlots",
 		id = 0,
-		displayName = "Mehr Inventarplätze",
-		description = "Zusätzliche Plätze für deine Dino-Karten.",
+		displayName = "More Inventory Slots",
+		description = "Extra slots for your dino cards.",
 		priceRobux = 199,
 		tab = "passes",
 		order = 40,
 	},
 	{
+		-- 16.12.2026 (Wunsch des Nutzers): VIP für immer, teuer. Premium-Spur des Saison-Passes in JEDER Saison,
+		-- +25 % Pass-XP (Config/SeasonPass.vip), +25 % Fossilien (passEffects.VipLounge), VIP-Lounge wie bisher.
 		key = "VipLounge",
-		id = 0,
+		id = 2132327509,
 		displayName = "VIP",
-		description = "Zugang zur VIP-Lounge in der Lobby.",
-		priceRobux = 299,
+		description = "Forever: Season Pass Premium in every season, +25% pass XP and +25% fossils.",
+		priceRobux = 999, -- Nutzer 20.12.2026 (vorher 2499)
+		icon = "crown",
+		tier = "Mythic",
 		tab = "passes",
 		order = 60,
 	},
 	{
 		key = "TripleOpen",
-		id = 0,
+		id = 2130365211,
 		displayName = "Triple Open",
-		description = "Öffne 3 Eier auf einmal (3 × Preis).",
+		description = "Open 3 eggs at once (3 × price).",
 		priceRobux = 399,
 		tab = "passes",
 		order = 20,
 	},
 	{
 		key = "AutoOpen",
-		id = 0,
+		id = 2129879367,
 		displayName = "Auto Open",
-		description = "Kauft dasselbe Ei automatisch immer wieder, bis Geld oder Platz fehlen.",
-		priceRobux = 299,
+		description = "Buys the same egg again and again until money or space runs out.",
+		priceRobux = 99, -- Nutzer 20.12.2026 (vorher 249)
 		tab = "passes",
 		order = 22,
 	},
 	{
 		key = "FastOpen",
-		id = 0,
+		id = 2132765114,
 		displayName = "Fast Open",
-		description = "Kürzere Wartezeit zwischen zwei Ei-Käufen.",
-		priceRobux = 249,
+		description = "Shorter wait between two egg purchases.",
+		priceRobux = 199, -- Shop-Neubau 18.12.2026 (vorher 249)
 		tab = "passes",
 		order = 21,
 	},
 	{
 		key = "CompanionSlots5",
 		id = 0,
-		displayName = "5 Pet-Plätze",
-		description = "Nimm 5 Pets gleichzeitig mit. Jedes Pet bringt dir Münzen pro Sekunde.",
+		displayName = "5 Pet Slots",
+		description = "Take 5 pets with you at once. Every pet earns you coins per second.",
 		priceRobux = 99,
 		tab = "passes",
 		order = 50,
@@ -179,8 +183,8 @@ local gamepasses: { GamepassDef } = {
 	{
 		key = "CompanionSlots10",
 		id = 0,
-		displayName = "10 Pet-Plätze",
-		description = "Nimm 10 Pets gleichzeitig mit. Jedes Pet bringt dir Münzen pro Sekunde.",
+		displayName = "10 Pet Slots",
+		description = "Take 10 pets with you at once. Every pet earns you coins per second.",
 		priceRobux = 249,
 		tab = "passes",
 		order = 51,
@@ -188,8 +192,8 @@ local gamepasses: { GamepassDef } = {
 	{
 		key = "CompanionSlots20",
 		id = 0,
-		displayName = "20 Pet-Plätze",
-		description = "Nimm 20 Pets gleichzeitig mit. Jedes Pet bringt dir Münzen pro Sekunde.",
+		displayName = "20 Pet Slots",
+		description = "Take 20 pets with you at once. Every pet earns you coins per second.",
 		priceRobux = 499,
 		tab = "passes",
 		order = 52,
@@ -197,9 +201,9 @@ local gamepasses: { GamepassDef } = {
 	{
 		-- Shop-Ausbau 08.12.2026
 		key = "DoubleFossils",
-		id = 0,
-		displayName = "Doppelte Fossilien",
-		description = "Doppelte Fossilien aus Kämpfen. Verkaufen bringt Münzen und zählt nicht.",
+		id = 2129781212,
+		displayName = "Double Fossils",
+		description = "Double fossils from battles. Selling brings coins and doesn't count.",
 		priceRobux = 349,
 		tab = "passes",
 		order = 30,
@@ -208,10 +212,10 @@ local gamepasses: { GamepassDef } = {
 	{
 		-- Shop-Ausbau 08.12.2026
 		key = "DoubleXp",
-		id = 0,
-		displayName = "Doppelte XP",
-		description = "Deine Dinos bekommen doppelte XP aus Kämpfen.",
-		priceRobux = 299,
+		id = 2130479101,
+		displayName = "Double XP",
+		description = "Your dinos get double XP from battles.",
+		priceRobux = 199, -- Shop-Neubau 18.12.2026 (vorher 299)
 		tab = "passes",
 		order = 31,
 		needsConfirmation = true,
@@ -220,8 +224,8 @@ local gamepasses: { GamepassDef } = {
 		-- Shop-Ausbau 08.12.2026
 		key = "PlaytimeDouble",
 		id = 0,
-		displayName = "Spielzeit-Belohnungen ×2",
-		description = "Jede Spielzeit-Belohnung zählt doppelt: doppelt Dinos, Fossilien und Boost-Zeit.",
+		displayName = "Playtime Rewards ×2",
+		description = "Every playtime reward counts double: double dinos, fossils and boost time.",
 		priceRobux = 249,
 		tab = "passes",
 		order = 32,
@@ -232,7 +236,7 @@ local gamepasses: { GamepassDef } = {
 		key = "RebirthDiscount",
 		id = 0,
 		displayName = "Rebirth −50 %",
-		description = "Jeder Rebirth kostet nur die Hälfte der Fossilien. Die Bedingungen bleiben.",
+		description = "Every rebirth costs only half the fossils. The conditions stay the same.",
 		priceRobux = 399,
 		tab = "passes",
 		order = 33,
@@ -242,10 +246,34 @@ local gamepasses: { GamepassDef } = {
 
 local products: { ProductDef } = {
 	{
+		-- 20.12.2026 (Wunsch des Nutzers): ersetzt den Gamepass "Mehr Inventarplätze" (Werte: Monetization.inventoryPlus)
+		key = "InventoryPlus",
+		id = 3748952641,
+		displayName = "+500 Inventory Slots",
+		description = "500 more slots forever. Can be bought several times, up to 5,000 slots.",
+		priceRobux = 49,
+		icon = "inventory",
+		tab = "passes",
+		order = 40,
+		grant = { kind = "inventoryPlus" },
+	},
+	{
+		-- 20.12.2026 (Wunsch des Nutzers): mehr Dinos im Park (Werte: Monetization.parkPlus)
+		key = "ParkPlus",
+		id = 3748953146,
+		displayName = "+5 Park Slots",
+		description = "5 more dinos in your park, forever. Can be bought several times, up to 60 dinos.",
+		priceRobux = 49,
+		icon = "park",
+		tab = "passes",
+		order = 41,
+		grant = { kind = "parkPlus" },
+	},
+	{
 		key = "LuckPotion30",
 		id = 0,
-		displayName = "Glückstrank ×2 (30 Min.)",
-		description = "Doppeltes Glück für 30 Minuten.",
+		displayName = "Luck Potion ×2 (30 min)",
+		description = "×2 luck for 30 minutes. Is added to your other luck.",
 		priceRobux = 49,
 		tab = "boosts",
 		order = 10,
@@ -254,10 +282,10 @@ local products: { ProductDef } = {
 	{
 		-- Shop-Ausbau 08.12.2026
 		key = "LuckPotion2x15",
-		id = 0,
-		displayName = "Glückstrank ×2 (15 Min.)",
-		description = "Doppeltes Glück für 15 Minuten.",
-		priceRobux = 25,
+		id = 3748953153,
+		displayName = "Luck Potion ×2 (15 min)",
+		description = "×2 luck for 15 minutes, added to your luck. Goes to your potion stock (inventory).",
+		priceRobux = 29, -- Shop-Neubau 18.12.2026 (vorher 25)
 		tab = "boosts",
 		order = 11,
 		grant = { kind = "potion", potionId = "LuckPotion", seconds = 900 },
@@ -265,10 +293,10 @@ local products: { ProductDef } = {
 	{
 		-- Shop-Ausbau 08.12.2026
 		key = "LuckPotion5x15",
-		id = 0,
-		displayName = "Glückstrank ×5 (15 Min.)",
-		description = "Fünffaches Glück für 15 Minuten.",
-		priceRobux = 99,
+		id = 3748953156,
+		displayName = "Luck Potion ×5 (15 min)",
+		description = "×5 luck for 15 minutes, added to your luck. Goes to your potion stock (inventory).",
+		priceRobux = 79, -- Shop-Neubau 18.12.2026 (vorher 99)
 		tab = "boosts",
 		order = 12,
 		grant = { kind = "potion", potionId = "LuckPotionX5", seconds = 900 },
@@ -276,10 +304,10 @@ local products: { ProductDef } = {
 	{
 		-- Shop-Ausbau 08.12.2026
 		key = "LuckPotion10x15",
-		id = 0,
-		displayName = "Glückstrank ×10 (15 Min.)",
-		description = "Zehnfaches Glück für 15 Minuten.",
-		priceRobux = 249,
+		id = 3748953162,
+		displayName = "Luck Potion ×10 (15 min)",
+		description = "×10 luck for 15 minutes, added to your luck. Goes to your potion stock (inventory).",
+		priceRobux = 149, -- Shop-Neubau 18.12.2026 (vorher 249)
 		tab = "boosts",
 		order = 13,
 		grant = { kind = "potion", potionId = "LuckPotionX10", seconds = 900 },
@@ -288,8 +316,8 @@ local products: { ProductDef } = {
 		-- Shop-Ausbau 08.12.2026 (Designer: "unendlich Glück")
 		key = "MaxLuck10",
 		id = 0,
-		displayName = "Max-Glück (10 Min.)",
-		description = "10 Minuten lang ×2 Glück beim Öffnen von Eiern (stapelt mit Pass und Trank).",
+		displayName = "Max Luck (10 min)",
+		description = "×2 luck for 10 minutes when opening eggs (added to pass and potion).",
 		priceRobux = 399,
 		tab = "boosts",
 		order = 20,
@@ -299,8 +327,8 @@ local products: { ProductDef } = {
 		-- Shop-Ausbau 08.12.2026 (optional im Auftrag)
 		key = "RebirthSkip",
 		id = 0,
-		displayName = "Rebirth ohne Fossilien",
-		description = "Dein nächster Rebirth kostet keine Fossilien. Die Rebirth-Punkte brauchst du trotzdem.",
+		displayName = "Rebirth without Fossils",
+		description = "Your next rebirth costs no fossils. You still need the rebirth points.",
 		priceRobux = 299,
 		tab = "boosts",
 		order = 40,
@@ -309,10 +337,10 @@ local products: { ProductDef } = {
 	{
 		-- Welle E 08.12.2026: Rebirth-Fenster, Knopf "Überspringen" (violett). Nicht im Shop (Reiter "rebirth").
 		key = "RebirthFill",
-		id = 0,
-		displayName = "Rebirth überspringen",
-		description = "Füllt deine Rebirth-Punkte sofort auf. Der Fossilien-Preis bleibt.",
-		priceRobux = 99,
+		id = 3748953171,
+		displayName = "Skip Rebirth",
+		description = "Fills your rebirth points right away. The fossil price stays.",
+		priceRobux = 299, -- Nutzer 20.12.2026 (vorher 99)
 		tab = "rebirth",
 		order = 10,
 		grant = { kind = "rebirthFill" },
@@ -320,10 +348,10 @@ local products: { ProductDef } = {
 	{
 		-- Welle E 08.12.2026: Spielzeit-Fenster, Knopf "Alle überspringen". Nicht im Shop (Reiter "playtime").
 		key = "PlaytimeSkipAll",
-		id = 0,
-		displayName = "Alle Spielzeit-Belohnungen",
-		description = "Alle Spielzeit-Belohnungen dieser Sitzung sind sofort bereit, auch der Gamepass für die Sitzung.",
-		priceRobux = 149,
+		id = 3748953179,
+		displayName = "All Playtime Rewards",
+		description = "All playtime rewards of this session are ready right away, including the game pass for the session.",
+		priceRobux = 99, -- Nutzer 20.12.2026 (vorher 149)
 		tab = "playtime",
 		order = 10,
 		grant = { kind = "playtimeSkipAll" },
@@ -331,52 +359,52 @@ local products: { ProductDef } = {
 	{
 		-- Welle E 08.12.2026: Trait-Wahl, Knopf "Neu würfeln" (Standard 40 Robux, Auftrag). Nicht im Shop.
 		key = "TraitReroll",
-		id = 0,
-		displayName = "Traits neu würfeln",
-		description = "Würfelt dein offenes Trait-Angebot neu (3 neue Karten).",
-		priceRobux = 40,
+		id = 3748953183,
+		displayName = "Reroll Traits",
+		description = "Rerolls your open trait offer (3 new cards).",
+		priceRobux = 29, -- Nutzer 20.12.2026 (vorher 40)
 		tab = "traits",
 		order = 10,
 		grant = { kind = "traitReroll" },
 	},
 	{
 		key = "FossilsSmall",
-		id = 0,
-		displayName = "Fossilien-Päckchen",
-		description = "1'500 Fossilien.",
+		id = 3748953186,
+		displayName = "Fossil Pouch",
+		description = "500 fossils.",
 		priceRobux = 49,
-		currencyAmount = 1500,
+		currencyAmount = 500, -- Shop-Neubau 18.12.2026 (vorher 1'500)
 		tab = "currency",
 		order = 10,
 	},
 	{
 		key = "FossilsMedium",
-		id = 0,
-		displayName = "Fossilien-Kiste",
-		description = "8'000 Fossilien.",
-		priceRobux = 249,
-		currencyAmount = 8000,
+		id = 3748953192,
+		displayName = "Fossil Crate",
+		description = "1,500 fossils.",
+		priceRobux = 99, -- Nutzer 20.12.2026 (vorher 129)
+		currencyAmount = 1500, -- Shop-Neubau 18.12.2026 (vorher 8'000 für 249)
 		tab = "currency",
 		order = 11,
 	},
 	{
 		key = "FossilsLarge",
-		id = 0,
-		displayName = "Fossilien-Truhe",
-		description = "20'000 Fossilien.",
-		priceRobux = 499,
-		currencyAmount = 20000,
+		id = 3748953193,
+		displayName = "Fossil Chest",
+		description = "5,000 fossils.",
+		priceRobux = 299, -- Nutzer 20.12.2026 (vorher 399)
+		currencyAmount = 5000, -- Shop-Neubau 18.12.2026 (vorher 20'000 für 499)
 		tab = "currency",
 		order = 12,
 	},
 	{
 		-- Shop-Ausbau 08.12.2026
 		key = "FossilsHuge",
-		id = 0,
-		displayName = "Fossilien-Berg",
-		description = "45'000 Fossilien.",
-		priceRobux = 999,
-		currencyAmount = 45000,
+		id = 3748953201,
+		displayName = "Fossil Mountain",
+		description = "50,000 fossils.",
+		priceRobux = 699, -- Nutzer 20.12.2026 (vorher 999)
+		currencyAmount = 50000, -- Shop-Neubau 18.12.2026 (vorher 45'000)
 		tab = "currency",
 		order = 13,
 	},
@@ -384,8 +412,8 @@ local products: { ProductDef } = {
 		-- Shop-Ausbau 08.12.2026
 		key = "FossilsGiant",
 		id = 0,
-		displayName = "Fossilien-Vulkan",
-		description = "100'000 Fossilien.",
+		displayName = "Fossil Volcano",
+		description = "100,000 fossils.",
 		priceRobux = 1999,
 		currencyAmount = 100000,
 		tab = "currency",
@@ -394,10 +422,10 @@ local products: { ProductDef } = {
 	{
 		-- Shop-Ausbau 08.12.2026: ganzer Server
 		key = "ServerLuck2x",
-		id = 0,
-		displayName = "Server-Glück ×2",
-		description = "ALLE Spieler im Server bekommen 15 Minuten lang doppeltes Glück.",
-		priceRobux = 499,
+		id = 3748953209,
+		displayName = "Server Luck ×2",
+		description = "ALL players on the server get ×2 luck added for 15 minutes. Buying again extends it.",
+		priceRobux = 199, -- Shop-Neubau 18.12.2026 (vorher 499)
 		tab = "server",
 		order = 10,
 		grant = { kind = "serverLuck", tier = "x2" },
@@ -406,8 +434,8 @@ local products: { ProductDef } = {
 		-- Shop-Ausbau 08.12.2026: ganzer Server
 		key = "ServerLuck5x",
 		id = 0,
-		displayName = "Server-Glück ×5",
-		description = "ALLE Spieler im Server bekommen 15 Minuten lang fünffaches Glück.",
+		displayName = "Server Luck ×5",
+		description = "ALL players on the server get ×5 luck added for 15 minutes.",
 		priceRobux = 1999,
 		tab = "server",
 		order = 11,
@@ -417,8 +445,8 @@ local products: { ProductDef } = {
 		-- Shop-Ausbau 08.12.2026: ganzer Server, ohne dauerhaften Verlust für andere
 		key = "MeteorNuke",
 		id = 0,
-		displayName = "Meteor-Nuke",
-		description = "Ein Meteor schlägt in die Lobby ein. Alle Dinos im Server sind kurz versteinert (niemand verliert etwas). Du bekommst 10 Min. Max-Glück und eine Trophäe, alle anderen danach 5 Min. ×2 Glück.",
+		displayName = "Meteor Nuke",
+		description = "A meteor hits the lobby. All dinos on the server turn to stone for a moment (nobody loses anything). You get 10 min of max luck and a trophy, everyone else gets 5 min of ×2 luck afterwards.",
 		priceRobux = 4999,
 		tab = "server",
 		order = 20,
@@ -429,22 +457,23 @@ local products: { ProductDef } = {
 	---------------------------------------------------------------------------
 	{
 		key = "StarterPack",
-		id = 0,
+		id = 3748953214,
+		-- Shop-Neubau 18.12.2026: Inhalt in Config/ShopPacks.luau (Paket "Starter"), erst nach dem ersten Kampf
 		displayName = "Starter Pack",
-		description = "10× Münzen-Ei-Preis, 1'500 Fossilien, Glückstrank ×2 (30 Min.) und 1 Fossil-Ei. Nur einmal!",
+		description = "1 Hybrid Egg, 3 luck potions ×2 (15 min each), 200 fossils and 1 h of 2× coins. Only once!",
 		priceRobux = 99,
 		tab = "bundles",
 		order = 10,
-		icon = "chestWood",
+		icon = "gift",
 		tier = "Rare",
 		oncePerPlayer = true,
-		grant = { kind = "bundle", coins = 10, fossils = 1500, potion = { potionId = "LuckPotion", seconds = 1800 }, eggs = { pack = "BigPack", count = 1 } },
+		grant = { kind = "pack", pack = "Starter" },
 	},
 	{
 		key = "AdvancedPack",
 		id = 0,
 		displayName = "Advanced Pack",
-		description = "40× Münzen-Ei-Preis, 8'000 Fossilien, Glückstrank ×5 (15 Min.) und 1 Limited-Ei.",
+		description = "40× Coin Egg price, 8,000 fossils, luck potion ×5 (15 min) and 1 Limited Egg.",
 		priceRobux = 449,
 		tab = "bundles",
 		order = 20,
@@ -456,7 +485,7 @@ local products: { ProductDef } = {
 		key = "PremiumPack",
 		id = 0,
 		displayName = "Premium Pack",
-		description = "150× Münzen-Ei-Preis, 30'000 Fossilien, Glückstrank ×10 (15 Min.), 10 Min. Max-Glück und 3 Limited-Eier.",
+		description = "150× Coin Egg price, 30,000 fossils, luck potion ×10 (15 min), 10 min max luck and 3 Limited Eggs.",
 		priceRobux = 1299,
 		tab = "bundles",
 		order = 30,
@@ -474,8 +503,8 @@ local products: { ProductDef } = {
 	{
 		key = "LimitedEgg1",
 		id = 0,
-		displayName = "Limited-Ei",
-		description = "1 Spezial-Ei deines höchsten Zeitalters: die krassesten Dinos, Secret möglich, mehr Varianten.",
+		displayName = "Limited Egg",
+		description = "1 Special Egg of your highest era: the craziest dinos, Secret possible, more variants.",
 		priceRobux = 149,
 		tab = "limited",
 		order = 10,
@@ -486,8 +515,8 @@ local products: { ProductDef } = {
 	{
 		key = "LimitedEgg3",
 		id = 0,
-		displayName = "3 Limited-Eier",
-		description = "3 Spezial-Eier deines höchsten Zeitalters auf einmal.",
+		displayName = "3 Limited Eggs",
+		description = "3 Special Eggs of your highest era at once.",
 		priceRobux = 399,
 		tab = "limited",
 		order = 20,
@@ -498,8 +527,8 @@ local products: { ProductDef } = {
 	{
 		key = "LimitedEgg10",
 		id = 0,
-		displayName = "10 Limited-Eier",
-		description = "10 Spezial-Eier deines höchsten Zeitalters auf einmal.",
+		displayName = "10 Limited Eggs",
+		description = "10 Special Eggs of your highest era at once.",
 		priceRobux = 1199,
 		tab = "limited",
 		order = 30,
@@ -510,8 +539,8 @@ local products: { ProductDef } = {
 	{
 		key = "FossilEgg1",
 		id = 0,
-		displayName = "Fossil-Ei",
-		description = "1 Fossil-Ei (Platz 6) deines höchsten Zeitalters.",
+		displayName = "Fossil Egg",
+		description = "1 Fossil Egg (slot 6) of your highest era.",
 		priceRobux = 39,
 		tab = "eggs",
 		order = 10,
@@ -522,8 +551,8 @@ local products: { ProductDef } = {
 	{
 		key = "FossilEgg3",
 		id = 0,
-		displayName = "3 Fossil-Eier",
-		description = "3 Fossil-Eier (Platz 6) deines höchsten Zeitalters.",
+		displayName = "3 Fossil Eggs",
+		description = "3 Fossil Eggs (slot 6) of your highest era.",
 		priceRobux = 99,
 		tab = "eggs",
 		order = 20,
@@ -534,8 +563,8 @@ local products: { ProductDef } = {
 	{
 		key = "FossilEgg10",
 		id = 0,
-		displayName = "10 Fossil-Eier",
-		description = "10 Fossil-Eier (Platz 6) deines höchsten Zeitalters.",
+		displayName = "10 Fossil Eggs",
+		description = "10 Fossil Eggs (slot 6) of your highest era.",
 		priceRobux = 299,
 		tab = "eggs",
 		order = 30,
@@ -546,20 +575,20 @@ local products: { ProductDef } = {
 	{
 		key = "CoinsSmall",
 		id = 0,
-		displayName = "Münz-Häufchen",
-		description = "3× der Preis des teuersten Münzen-Eis deines Zeitalters.",
+		displayName = "Small Pile of Coins",
+		description = "3× the price of the most expensive Coin Egg of your era.",
 		priceRobux = 49,
 		tab = "coins",
 		order = 10,
-		icon = "coins",
+		icon = "coinPile", -- 21.12.2026: bleibt auch in der Drachenwelt eine Münze
 		tier = "Common",
 		grant = { kind = "coins", times = 3 },
 	},
 	{
 		key = "CoinsMedium",
 		id = 0,
-		displayName = "Münz-Stapel",
-		description = "10× der Preis des teuersten Münzen-Eis deines Zeitalters.",
+		displayName = "Stack of Coins",
+		description = "10× the price of the most expensive Coin Egg of your era.",
 		priceRobux = 149,
 		tab = "coins",
 		order = 20,
@@ -570,8 +599,8 @@ local products: { ProductDef } = {
 	{
 		key = "CoinsLarge",
 		id = 0,
-		displayName = "Geldsack",
-		description = "30× der Preis des teuersten Münzen-Eis deines Zeitalters.",
+		displayName = "Money Bag",
+		description = "30× the price of the most expensive Coin Egg of your era.",
 		priceRobux = 399,
 		tab = "coins",
 		order = 30,
@@ -582,8 +611,8 @@ local products: { ProductDef } = {
 	{
 		key = "CoinsHuge",
 		id = 0,
-		displayName = "Schatztruhe",
-		description = "90× der Preis des teuersten Münzen-Eis deines Zeitalters.",
+		displayName = "Treasure Chest",
+		description = "90× the price of the most expensive Coin Egg of your era.",
 		priceRobux = 999,
 		tab = "coins",
 		order = 40,
@@ -594,13 +623,145 @@ local products: { ProductDef } = {
 	{
 		-- Premium-Spur des Saison-Passes. Pro Saison einmal kaufbar.
 		key = "SeasonPassPremium",
-		id = 0,
-		displayName = "Saison-Pass Premium",
-		description = "Schaltet die Premium-Spur dieser Saison frei.",
-		priceRobux = 499,
+		id = 3748953220,
+		displayName = "Season Pass Premium",
+		description = "Unlocks the premium track of this season.",
+		priceRobux = 399, -- Nutzer 20.12.2026 (vorher 499)
 		-- nicht im Shop (nur Reiter aus ui.tabs werden gezeigt): gekauft wird im Saison-Pass-Fenster
 		tab = "seasonPass",
 		order = 90,
+	},
+	{
+		-- 16.12.2026 (Wunsch des Nutzers): Robux-Skip, genau eine Stufe weiter (SeasonPassService.grantTierSkip).
+		-- Auf der letzten Stufe nicht kaufbar; kommt der Kauf trotzdem an: Config/SeasonPass.skip.refundFossils.
+		key = "SeasonPassSkip",
+		id = 3748953228,
+		displayName = "Season Pass: Tier +1",
+		description = "Jumps one level ahead in the season pass right away.",
+		priceRobux = 29, -- Nutzer 20.12.2026 (vorher 39)
+		tab = "seasonPass",
+		order = 91,
+	},
+	---------------------------------------------------------------------------
+	-- Shop-Neubau 18.12.2026 (Auftrag des Nutzers): Pakete. Inhalt, Zeitfenster und Schilder: Config/ShopPacks.luau.
+	-- Lieferung: MonetizationService/ShopPacks.luau. id = 0 bis der Nutzer die Produkte im Creator Hub anlegt.
+	---------------------------------------------------------------------------
+	{
+		key = "SkeletonPack",
+		id = 0,
+		displayName = "Skeleton Pack",
+		description = "3 Skeleton Eggs (coming soon), 2× fossils forever and the skeleton card frame.",
+		priceRobux = 799,
+		tab = "bundles",
+		order = 60,
+		oncePerPlayer = true,
+		grant = { kind = "pack", pack = "Skeleton" },
+	},
+	{
+		key = "AgePack",
+		id = 3748953231,
+		displayName = "Era Pack",
+		description = "5 eggs of your highest Coin Egg, luck potion ×5 (15 min) and 1,000 fossils. Only 24 h after a new era.",
+		priceRobux = 299, -- Nutzer 20.12.2026 (vorher 399)
+		tab = "bundles",
+		order = 30,
+		grant = { kind = "pack", pack = "Age" },
+	},
+	{
+		key = "RebirthPack",
+		id = 3748953232,
+		displayName = "Rebirth Pack",
+		description = "50M coins, 1 h of 2× coins and luck potion ×5 (15 min). Only 1 h after a rebirth.",
+		priceRobux = 199, -- Nutzer 20.12.2026 (vorher 299)
+		tab = "bundles",
+		order = 40,
+		grant = { kind = "pack", pack = "Rebirth" },
+	},
+	{
+		key = "LimitedPack",
+		id = 3748953238,
+		displayName = "Limited Dino Pack",
+		description = "1 guaranteed Limited dino, 2 Special Eggs of your era and the Limited card frame.",
+		priceRobux = 799, -- Nutzer 20.12.2026 (vorher 1499)
+		tab = "bundles",
+		order = 20,
+		grant = { kind = "pack", pack = "Limited" },
+	},
+	{
+		key = "SecretHunterPack",
+		id = 3748953243,
+		displayName = "Secret Hunter Pack",
+		description = "10 Secret Eggs, luck potion ×10 (30 min) and your luck bar filled halfway.",
+		priceRobux = 999, -- Nutzer 20.12.2026 (vorher 1999)
+		tab = "bundles",
+		order = 50,
+		grant = { kind = "pack", pack = "SecretHunter" },
+	},
+	{
+		key = "SeasonPack",
+		id = 3748953251,
+		displayName = "Season Pack",
+		description = "Season Pass Premium, 10 levels right away and the season card frame.",
+		priceRobux = 549, -- Nutzer 20.12.2026 (vorher 749)
+		tab = "bundles",
+		order = 70,
+		grant = { kind = "pack", pack = "Season" },
+	},
+	{
+		-- Preis 399 vom Nutzer bestätigt (18.12.2026)
+		key = "MeteorPack",
+		id = 3748953259,
+		displayName = "Meteor Pack",
+		description = "Double crater loot in the meteor shower forever and a luck potion ×2 (15 min).",
+		priceRobux = 399,
+		tab = "bundles",
+		order = 80,
+		oncePerPlayer = true,
+		grant = { kind = "pack", pack = "Meteor" },
+	},
+	{
+		key = "TurboPack",
+		id = 3748953265,
+		displayName = "Turbo Pack",
+		description = "Triple Open, Auto Open and Fast Open forever.",
+		priceRobux = 599, -- Nutzer 20.12.2026 (vorher 699)
+		tab = "bundles",
+		order = 90,
+		oncePerPlayer = true,
+		grant = { kind = "pack", pack = "Turbo" },
+	},
+	{
+		key = "SecretEgg1",
+		id = 3748953270,
+		displayName = "Secret Egg",
+		description = "1 Secret Egg of your choice: 4 strong dinos and a hidden Secret dino (5%).",
+		priceRobux = 99, -- Nutzer 20.12.2026 (vorher 199)
+		tab = "eggs",
+		order = 10,
+		icon = "eggGolden",
+		grant = { kind = "pack", pack = "SecretEgg1" },
+	},
+	{
+		key = "SecretEgg3",
+		id = 3748953276,
+		displayName = "3 Secret Eggs",
+		description = "3 Secret Eggs of your choice at once.",
+		priceRobux = 299, -- Nutzer 20.12.2026 (vorher 549)
+		tab = "eggs",
+		order = 15,
+		icon = "eggRare",
+		grant = { kind = "pack", pack = "SecretEgg3" },
+	},
+	{
+		key = "SecretEgg10",
+		id = 3748953282,
+		displayName = "10 Secret Eggs",
+		description = "10 Secret Eggs of your choice at once.",
+		priceRobux = 999, -- Nutzer 20.12.2026 (vorher 1699)
+		tab = "eggs",
+		order = 20,
+		icon = "eggHatch",
+		grant = { kind = "pack", pack = "SecretEgg10" },
 	},
 }
 
@@ -690,6 +851,10 @@ Monetization.oddsEffects = {
 	DoubleFossils = "packs",
 	PlaytimeDouble = "playtime",
 	SeasonPassPremium = "seasonPass",
+	SeasonPack = "seasonPass", -- 20.12.2026: enthält die Premium-Spur mit Eiern
+	-- 16.12.2026 (Wunsch des Nutzers): Skip und VIP schalten Pass-Eier frei (Chancen vor dem Kauf)
+	SeasonPassSkip = "seasonPass",
+	VipLounge = "seasonPass",
 	-- Welle E 08.12.2026: neues Trait-Angebot ist Zufall (Chancen je Seltenheit der Karte)
 	TraitReroll = "traitReroll",
 	-- Welle E 08.12.2026: Spielzeit-Belohnungen enthalten den zufälligen Sitzungs-Pass
@@ -706,7 +871,30 @@ Monetization.oddsEffects = {
 	FossilEgg1 = "robuxEggs",
 	FossilEgg3 = "robuxEggs",
 	FossilEgg10 = "robuxEggs",
+	-- Shop-Neubau 18.12.2026: Pakete mit Zufall (Eier, Limited-Dino) und Secret-Eier
+	LimitedPack = "robuxEggs",
+	AgePack = "robuxEggs",
+	SecretHunterPack = "robuxEggs",
+	SkeletonPack = "robuxEggs",
+	SecretEgg1 = "robuxEggs",
+	SecretEgg3 = "robuxEggs",
+	SecretEgg10 = "robuxEggs",
 } :: { [string]: string }
+
+--- 21.12.2026: Länder-Regel "Paid random items" (PolicyService.ArePaidRandomItemsRestricted). Dort darf nichts verkauft
+--- werden, was direkt oder über Münzen/Fossilien/Glück zu Zufalls-Eiern führt. NUR diese Angebote bleiben kaufbar;
+--- jedes neue Angebot ist dort automatisch gesperrt, bis es hier steht.
+Monetization.allowedWhenRandomRestricted = {
+	InventoryPlus = true,
+	InventorySlots = true,
+	ParkPlus = true,
+	DoubleXp = true,
+	-- ändern nur das Öffnen (Eier kosten dort nur erspielte Münzen/Fossilien), nicht die Chancen
+	TripleOpen = true,
+	AutoOpen = true,
+	FastOpen = true,
+	TurboPack = true,
+} :: { [string]: boolean }
 
 --- Store 10.12.2026: Münzen-Angebote (grant.kind "coins", Packs mit coins) = times × Preis dieses Münzen-Eis (Platz)
 --- im höchsten offenen Zeitalter des Spielers (Eggs.prices). Trias 5'000, Jura 80'000, Kreide 1 Mio., Eiszeit 10 Mio.
@@ -733,7 +921,15 @@ Monetization.passEffects = {
 	DoubleXp = { kind = "xp", multiplier = 2 },
 	PlaytimeDouble = { kind = "playtime", multiplier = 2 },
 	RebirthDiscount = { kind = "rebirthPrice", multiplier = 0.5 },
+	-- 16.12.2026 (Wunsch des Nutzers): VIP-Extra +25 % Fossilien
+	VipLounge = { kind = "fossils", multiplier = 1.25 },
 }
+
+--- 20.12.2026 (Wunsch des Nutzers): mehrmals kaufbare Erweiterungen, gezählt in extra.Shop.inventoryPlus / parkPlus.
+--- Inventar: 1'000 Plätze gratis + 8 × 500. Muss unter Data.Config.MaxInventorySlots bleiben.
+Monetization.inventoryPlus = { slots = 500, max = 8 }
+--- Park: 25 Dinos im fertig ausgebauten Park + 7 × 5. Muss mit Config/ParkTycoon.plusSlots und Park.slotCount passen.
+Monetization.parkPlus = { slots = 5, max = 7 }
 
 --- Rebirth-Skip (Produkt "RebirthSkip"): Guthaben im Profil (profile.extra.Shop.rebirthSkips), höchstens so viele.
 Monetization.rebirthSkip = {
@@ -768,7 +964,7 @@ Monetization.playtimeSkipAll = {
 ---------------------------------------------------------------------------
 -- Shop-Ausbau 08.12.2026: Server-Glück (ein Spieler kauft, ALLE im Server profitieren)
 --   tiers[tier]          Faktor und Wirkzeit pro Kauf. Jede Stufe hat einen eigenen Zeitzähler.
---                        Es zählt die HÖCHSTE aktive Stufe (×5 schlägt ×2), Stufen multiplizieren sich nicht.
+--                        Verschiedene Stufen zählen zusammen (×2 und ×5 = ×7, 20.12.2026).
 --                        Ein weiterer Kauf derselben Stufe VERLÄNGERT die Zeit.
 --   maxQueuedSeconds     Deckel: Kauf-Fenster nur, solange die Restzeit der Stufe + Wirkzeit darunter bleibt
 --                        (Antwort "serverLuckFull"). Schützt vor "unendlich" gekauften Stunden.
@@ -806,7 +1002,7 @@ Monetization.meteorNuke = {
 	knockdownSeconds = 25,
 	buyerMaxLuckSeconds = 600,
 	trophyId = "MeteorNuke",
-	trophyName = "Meteor-Bezwinger",
+	trophyName = "Meteor Conqueror",
 	afterglow = { multiplier = 2, seconds = 300 },
 	queueMax = 3,
 	impactOffset = { 0, 0, 24 },
@@ -816,44 +1012,44 @@ Monetization.meteorNuke = {
 -- Shop-Ausbau 08.12.2026: Texte (Deutsch). {name} = Käufer, {multiplier} = "×5", {minutes}, {time}, {count}
 ---------------------------------------------------------------------------
 Monetization.texts = {
-	serverLuckAnnounce = "{name} hat Server-Glück {multiplier} gekauft!",
-	serverLuckAnnounceSub = "Alle im Server: {multiplier} Glück für {minutes} Min.",
-	meteorAnnounce = "{name} hat eine Meteor-Nuke gezündet!",
-	meteorAnnounceSub = "Alle Dinos sind kurz versteinert. Danach: {multiplier} Glück für alle für {minutes} Min.",
-	afterglowLabel = "Nach dem Einschlag",
-	serverLuckLabel = "Server-Glück",
-	maxLuckLabel = "Max-Glück",
-	potionLabel = "Glückstrank",
-	luckBoostLabel = "2× Glück gratis",
-	serverLuckFull = "Server-Glück ist schon für mehr als {minutes} Min. gekauft. Bitte später nochmal.",
-	nukeCooldown = "Der nächste Meteor ist in {time} bereit.",
-	nukeBusy = "Ein Meteor ist schon unterwegs. Bitte warte kurz.",
-	rebirthSkipFull = "Du hast schon {count} Rebirth-Skips. Benutze zuerst einen.",
-	pendingConfirmation = "Danke! {name} wird aktiv, sobald Roblox den Kauf bestätigt (meist nach wenigen Sekunden).",
-	serverEndsNote = "Gilt nur für diesen Server und endet, wenn der Server schliesst.",
+	serverLuckAnnounce = "{name} bought server luck {multiplier}!",
+	serverLuckAnnounceSub = "Everyone on the server: {multiplier} luck for {minutes} min.",
+	meteorAnnounce = "{name} launched a Meteor Nuke!",
+	meteorAnnounceSub = "All dinos turn to stone for a moment. Then: {multiplier} luck for everyone for {minutes} min.",
+	afterglowLabel = "After the impact",
+	serverLuckLabel = "Server Luck",
+	maxLuckLabel = "Max Luck",
+	potionLabel = "Luck Potion",
+	luckBoostLabel = "2× luck free",
+	serverLuckFull = "Server luck is already bought for more than {minutes} min. Please try again later.",
+	nukeCooldown = "The next meteor is ready in {time}.",
+	nukeBusy = "A meteor is already on its way. Please wait a moment.",
+	rebirthSkipFull = "You already have {count} rebirth skips. Use one first.",
+	pendingConfirmation = "Thank you! {name} becomes active as soon as Roblox confirms the purchase (usually after a few seconds).",
+	serverEndsNote = "Only for this server, ends when the server closes.",
 	--- Hinweis unter dem Rebirth-Preis (RebirthService, Rebirth.State.priceNote)
-	rebirthSkipNote = "Rebirth-Skip: kein Fossilien-Preis ({count} übrig)",
-	rebirthDiscountNote = "Rebirth −{percent} % aktiv (statt {price})",
+	rebirthSkipNote = "Rebirth skip: no fossil price ({count} left)",
+	rebirthDiscountNote = "Rebirth −{percent}% active (instead of {price})",
 	-- Welle E 08.12.2026
-	rebirthFillDone = "Rebirth-Punkte aufgefüllt!",
-	rebirthFillNotNeeded = "Deine Rebirth-Punkte sind schon voll.",
-	rebirthFillStored = "Deine Rebirth-Punkte waren schon voll: \"Überspringen\" ist gespeichert ({count}) und wirkt beim nächsten Druck gratis.",
-	rebirthFillFull = "Du hast schon {count} \"Überspringen\" gespeichert.",
-	playtimeSkipAllRefund = "Alle Belohnungen waren schon bereit. Dafür bekommst du {amount} {currency}.",
-	playtimeSkipAllDone = "Alle Spielzeit-Belohnungen dieser Sitzung sind bereit!",
-	playtimeSkipAllNotNeeded = "Alle Belohnungen dieser Sitzung sind schon bereit.",
-	traitRerollDone = "Neue Traits gewürfelt!",
-	traitRerollStored = "Kein Trait-Angebot offen: beim nächsten Angebot würfelst du damit gratis neu ({count} gespeichert).",
-	traitRerollNoOffer = "Du hast gerade kein Trait-Angebot.",
-	traitRerollFull = "Du hast schon {count} Trait-Rerolls gespeichert.",
+	rebirthFillDone = "Rebirth points filled!",
+	rebirthFillNotNeeded = "Your rebirth points are already full.",
+	rebirthFillStored = "Your rebirth points were already full: \"Skip\" is saved ({count}) and works for free the next time you press it.",
+	rebirthFillFull = "You already have {count} \"Skip\" saved.",
+	playtimeSkipAllRefund = "All rewards were already ready. You get {amount} {currency} instead.",
+	playtimeSkipAllDone = "All playtime rewards of this session are ready!",
+	playtimeSkipAllNotNeeded = "All rewards of this session are already ready.",
+	traitRerollDone = "New traits rolled!",
+	traitRerollStored = "No trait offer open: you can reroll the next offer for free ({count} saved).",
+	traitRerollNoOffer = "You have no trait offer right now.",
+	traitRerollFull = "You already have {count} trait rerolls saved.",
 	-- Store 10.12.2026
-	coinsDone = "{amount} Münzen gutgeschrieben!",
-	eggsDone = "{count} {egg} gutgeschrieben! Sie öffnen sich gleich.",
-	eggsWaiting = "Du hast noch {count} gekaufte Eier. Mach Platz im Inventar, dann öffnen sie sich.",
+	coinsDone = "{amount} coins added!",
+	eggsDone = "{count} {egg} added! They will open in a moment.",
+	eggsWaiting = "You still have {count} purchased eggs. Make space in your inventory and they will open.",
 	bundleDone = "{name} gutgeschrieben!",
-	oncePerPlayer = "Dieses Angebot gibt es nur einmal pro Spieler.",
-	paidRandomRestricted = "In deinem Land sind Robux-Eier nicht erlaubt.",
-	sessionPassOwned = "Gilt bis du den Server verlässt (Spielzeit-Belohnung). Kaufen macht ihn dauerhaft.",
+	oncePerPlayer = "This offer is only available once per player.",
+	paidRandomRestricted = "Sorry, this is not available in your region.",
+	sessionPassOwned = "Lasts until you leave the server (playtime reward). Buying it makes it permanent.",
 }
 
 ---------------------------------------------------------------------------
@@ -866,11 +1062,11 @@ Monetization.ui = {
 	tabs = {
 		{ id = "bundles", text = "Packs", icon = "chestGold", color = "social" },
 		{ id = "limited", text = "Limited", icon = "limitedStar", color = "progress" },
-		{ id = "eggs", text = "Eier", icon = "eggRare", color = "amber" },
+		{ id = "eggs", text = "Eggs", icon = "eggRare", color = "amber" },
 		{ id = "boosts", text = "Boosts", icon = "luckPotion", color = "collect" },
-		{ id = "currency", text = "Knochen", icon = "currency", color = "economy" },
-		{ id = "coins", text = "Münzen", icon = "coinStack", color = "green" },
-		{ id = "passes", text = "Pässe", icon = "premiumPass", color = "yellow" },
+		{ id = "currency", text = "Bones", icon = "currency", color = "economy" },
+		{ id = "coins", text = "Coins", icon = "coinStack", color = "green" },
+		{ id = "passes", text = "Passes", icon = "premiumPass", color = "yellow" },
 	},
 	--- Alte Reiter-IDs (andere Fenster öffnen den Shop noch so) -> neuer Reiter.
 	tabAliases = { slots = "passes", luck = "boosts", server = "boosts", starter = "bundles", eier = "eggs" },
@@ -890,7 +1086,7 @@ Monetization.ui = {
 	bannerDisplayOrder = 40,
 	--- Bildschirm-Effekt des Meteors (Blitz, Staub), knapp über dem Banner-Band-Anfang.
 	meteorDisplayOrder = 41,
-	bannerSeconds = 6,
+	bannerSeconds = 4.5, -- 19.12.2026 (Wunsch des Nutzers: kürzer): vorher 6
 	--- Kein Kamera-Wackeln und kein Bildschirm-Blitz, solange der Spieler kämpft (Attribut InBattle).
 	quietInBattle = true,
 }

@@ -34,6 +34,7 @@ local Net = require(Shared:WaitForChild("Net") :: ModuleScript)
 local Config = require(Shared:WaitForChild("Config") :: ModuleScript)
 local LabConfig = require(Shared:WaitForChild("Config"):WaitForChild("Lab") :: ModuleScript)
 -- Welle D 08.12.2026: Rebirth-Trait "Fusion günstiger" (Anzeige der Kosten)
+local Dragons: any = require(Shared:WaitForChild("Config"):WaitForChild("Dragons") :: ModuleScript)
 local Traits = require(Shared:WaitForChild("Config"):WaitForChild("Traits") :: ModuleScript) :: any
 local Data = require(ServerRoot:WaitForChild("Data") :: ModuleScript)
 local Evaluate = require(script:WaitForChild("Evaluate") :: ModuleScript)
@@ -95,9 +96,10 @@ local function handleGetInfo(player: Player): Payload
 	local costMin, costMax = math.huge, 0
 	-- Welle D 08.12.2026: Kosten mit Trait-Rabatt (wie Evaluate)
 	local discount = Traits.forProfile(Data.getProfile(player)).fusionDiscount
+	local worldFactor = Dragons.scaled(player, 1, "Fossils") -- 21.12.2026: Drachenwelt zahlt mit Crystals
 	for _, rarity in Config.Rarities.list do
 		if Config.Economy.fusionCostByRarity[rarity.id] ~= nil then
-			local cost = Traits.discounted(LabConfig.getCost(rarity.id, rarity.id), discount)
+			local cost = Traits.discounted(LabConfig.getCost(rarity.id, rarity.id) * worldFactor, discount)
 			table.insert(costRows, { rarity = rarity.id, rarityName = rarity.displayName, cost = cost })
 			costMin = math.min(costMin, cost)
 			costMax = math.max(costMax, cost)
@@ -106,6 +108,10 @@ local function handleGetInfo(player: Player): Payload
 	if costMin == math.huge then
 		costMin = 0
 	end
+	local costByRarity = table.clone(LabConfig.getCostTable())
+	for id, cost in costByRarity do
+		costByRarity[id] = cost * worldFactor
+	end
 	return {
 		ok = true,
 		--- Günstigste Fusion (älteres Feld, bleibt für alte Clients). Neu: costRows / costMin / costMax.
@@ -113,7 +119,7 @@ local function handleGetInfo(player: Player): Payload
 		costMin = costMin,
 		costMax = costMax,
 		costRows = costRows,
-		costByRarity = LabConfig.getCostTable(),
+		costByRarity = costByRarity,
 		currencyId = currency.id,
 		currencyName = currency.displayName,
 		currencyBalance = Data.getCurrency(player),
@@ -182,6 +188,13 @@ local function runFusion(player: Player, uidA: any, uidB: any, previewKey: any):
 	local hybridId = hybridInfo.dinoId :: string
 	local firstTime = hybridInfo.firstTime == true
 
+	-- 15.12.2026: Variante würfeln (je 50 % von Elternteil A oder B; bei gleicher Variante sicher diese)
+	local spec = evaluation.spec :: Payload
+	local options = evaluation.variantOptions
+	if type(options) == "table" and #options == 2 then
+		spec.variant = options[Random.new():NextInteger(1, 2)]
+	end
+
 	local okExchange, exchangeError, newUids, isNew = Data.exchange(player, {
 		remove = { uidA, uidB },
 		spend = evaluation.cost,
@@ -211,6 +224,23 @@ local function runFusion(player: Player, uidA: any, uidB: any, previewKey: any):
 	local hybrid = table.clone(hybridInfo)
 	hybrid.uid = newUids[1]
 	hybrid.isHybrid = true
+	if hybrid.variant ~= spec.variant then
+		hybrid.variant = spec.variant
+		hybrid.variantName = Evaluate.variantName(spec.variant)
+		local okStats, stats = pcall(Evaluate.statsOf, {
+			uid = hybrid.uid,
+			dinoId = hybridId,
+			variant = spec.variant,
+			level = hybrid.level,
+			xp = 0,
+			fossilized = false,
+			isHybrid = true,
+			obtainedAt = 0,
+		}, external)
+		if okStats and stats ~= nil then
+			hybrid.stats = stats
+		end
+	end
 
 	local result: Payload = {
 		ok = true,

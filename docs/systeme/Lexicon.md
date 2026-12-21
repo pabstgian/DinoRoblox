@@ -7,7 +7,7 @@ Das Lexikon ist das Sammelbuch: alle Dinos je mit allen 7 Varianten, Hybride mit
 ## Umfang (aus den Config-Dateien gezählt, nicht von Hand)
 
 **Eier statt Packs (09.12.2026, Designer-Entscheid):** Gezählt werden die Arten mit Ei (`Config/Eggs.luau`) und
-die 50 Hybride. **Nachtrag 09.12.2026 (Entscheid des Nutzers):** Alle 124 Arten liegen in einem Ei, die Liste der
+die Hybride (50, seit 14.12.2026 100). **Nachtrag 09.12.2026 (Entscheid des Nutzers):** Alle 124 Arten liegen in einem Ei, die Liste der
 Arten ohne Ei (`Eggs.retiredDinos`, "Ruheständler") ist leer. Die Regeln für Ruheständler unten bleiben als Haken,
 falls später eine Art ihr Ei verliert. 10 Arten sind in ein anderes Zeitalter umgezogen (`Eggs.movedDinos`), ihre
 Kategorie ist das neue Zeitalter.
@@ -18,8 +18,11 @@ Kategorie ist das neue Zeitalter.
 | `Jura` | `Config.Portals` (Jura) | 26 | 182 | 0 |
 | `Kreide` | `Config.Portals` (Kreide) | 50 | 350 | 0 |
 | `Eiszeit` | `Config.Portals` (Eiszeit) | 29 | 203 | 0 |
-| `Hybrids` | `Config.Hybrids` | 50 | 50 | – |
-| **Gesamt** | | **174** | **918** | **0** (Katalog: 174 Einträge) |
+| `Hybrids` | `Config.Hybrids` | 100 | 100 | – |
+| **Gesamt** | | **224** | **968** | **0** (Katalog: 224 Einträge) |
+
+Hybride 51–100 (14.12.2026): angehängt hinter Hybrid 50, der Katalog wächst von 174 auf 224 Einträge und von 918 auf
+968 Plätze. Fund-Karten alter Profile bleiben gültig (`lexicon.hybrids[id]` nach Id, nicht nach Index).
 
 **Ruheständler zählen nur, wenn man sie hat:** Ein Ruheständler mit irgendeiner gefundenen Variante zählt als
 Eintrag (gefunden und gesamt +1), und jede **gefundene** Variante zählt als Platz (gefunden und gesamt +1). Nicht
@@ -30,7 +33,7 @@ zählenden Einträgen erreichbar, und ein alter Fund senkt den Prozentwert nie. 
 Stand vor dem 09.12.2026: Trias 15, Jura 31, Kreide 55, Eiszeit 23 Dinos, alle zählend (174 Einträge, 918 Plätze).
 Das Folgende beschreibt die Plätze-Regel, die weiter gilt:
 
-918 = 124 Dinos × 7 Varianten (`None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`, Reihenfolge wie `Config.Variants.list`) + 50 Hybride × 1. Ein "Platz" ist eine Kombination aus Eintrag und Variante. Hybride haben nur den Platz `None`, weil das Labor sie immer ohne Variante erzeugt (Designregel). Bis zur Fehler-Runde vom 07.12.2026 zählten sie 7 Plätze (1218 gesamt); 300 Plätze blieben so für immer leer und 100 % waren unmöglich (`docs/balancing.md` 13.2, Befund 3). Steht in einem alten Profil eine andere Variante eines Hybrids, zählt sie als dieser eine Platz (`Catalog.computeMasks`). Ein Eintrag gilt als **entdeckt**, sobald irgendeine seiner Varianten gefunden ist.
+918 = 124 Dinos × 7 Varianten (`None, Gold, Diamond, Shadow, Neon, Galaxy, Rainbow`, Reihenfolge wie `Config.Variants.list`) + 50 Hybride × 1 (seit 14.12.2026: + 100 Hybride × 1 = 968). Ein "Platz" ist eine Kombination aus Eintrag und Variante. Hybride haben nur den Platz `None`, weil das Labor sie immer ohne Variante erzeugt (Designregel). Bis zur Fehler-Runde vom 07.12.2026 zählten sie 7 Plätze (1218 gesamt); 300 Plätze blieben so für immer leer und 100 % waren unmöglich (`docs/balancing.md` 13.2, Befund 3). Steht in einem alten Profil eine andere Variante eines Hybrids, zählt sie als dieser eine Platz (`Catalog.computeMasks`). Ein Eintrag gilt als **entdeckt**, sobald irgendeine seiner Varianten gefunden ist.
 
 Dinos liegen in `profile.lexicon.dinos`, Hybride in `profile.lexicon.hybrids`. Die Kategorie `Fantasy` ist seit Fehler-Runde C entfernt (`docs/ABGLEICH.md` V4). Der Katalog entsteht beim Laden aus den Config-Listen; bei neuen Dinos oder Hybriden wächst er von selbst mit. Die Reihenfolge der Einträge ist fest (siehe unten); wer sie ändert (z. B. Dino in anderes Portal), verschiebt die Indizes. Das ist unkritisch, weil Client und Server den Katalog nur über `GetCatalog` austauschen und nichts Indexbasiertes gespeichert wird.
 
@@ -53,11 +56,11 @@ Begründung: Zeitalter und Nummer genügen als Anreiz ("da fehlt noch was in der
 
 ## Katalog und Masken
 
-Reihenfolge der Einträge (`index` 1..174): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, Eiszeit, dann Hybride (Reihenfolge wie `Hybrids.luau`), **dann die Ruheständler** (Reihenfolge wie `Dinos.luau`, `category` = ihr Zeitalter, `retired = true`; seit dem Nachtrag 09.12.2026 keine). So sind die Nummern der zählenden Einträge lückenlos: #001–#124 Arten mit Ei, #125–#174 Hybride. Die Kategorie-Felder `first`/`last`/`entries`/`slots` beschreiben nur den Block der zählenden Einträge; `retiredEntries` nennt die Ruheständler der Kategorie.
+Reihenfolge der Einträge (`index` 1..224): Trias (Pool-Reihenfolge wie in `Portals.luau`), Jura, Kreide, Eiszeit, dann Hybride (Reihenfolge wie `Hybrids.luau`), **dann die Ruheständler** (Reihenfolge wie `Dinos.luau`, `category` = ihr Zeitalter, `retired = true`; seit dem Nachtrag 09.12.2026 keine). So sind die Nummern der zählenden Einträge lückenlos: #001–#124 Arten mit Ei, #125–#174 Hybride. Die Kategorie-Felder `first`/`last`/`entries`/`slots` beschreiben nur den Block der zählenden Einträge; `retiredEntries` nennt die Ruheständler der Kategorie.
 
 Jeder Eintrag hat eine **Maske** (0..127, bei Hybriden nur 0 oder 1). Bit `k-1` gehört zur k-ten Variante in `catalog.variants` (`None` = Bit 0 = Wert 1, `Gold` = 2, `Diamond` = 4, `Shadow` = 8, `Neon` = 16, `Galaxy` = 32, `Rainbow` = 64).
 
-Übertragung der Sammlung: **ein Byte pro Eintrag** in einem `buffer` (174 Byte statt 918 Wahrheitswerte). Der Katalog (ca. 174 kleine Tabellen) wird nur einmal pro Client geholt.
+Übertragung der Sammlung: **ein Byte pro Eintrag** in einem `buffer` (224 Byte statt 968 Wahrheitswerte). Der Katalog (ca. 224 kleine Tabellen) wird nur einmal pro Client geholt.
 
 ## Remotes (System `Lexicon`, `ReplicatedStorage.Remotes.Lexicon`)
 
@@ -77,9 +80,9 @@ Der Client kann **nichts** schreiben oder auswählen: Es gibt keinen Parameter, 
 	variants = { "None", "Gold", "Diamond", "Shadow", "Neon", "Galaxy", "Rainbow" },
 	categories = { { id = "Trias", displayName = "Trias", first = 1, last = 19, entries = 19, slots = 133, retiredEntries = 0 }, ... },
 	entries = { { id = "Coelophysis", kind = "Dino", category = "Trias", portal = "Trias", slots = 7 }, ... }, -- Index = Position; Hybride: slots = 1; Ruheständler: retired = true
-	entryCount = 174,     -- alle Einträge inkl. Ruheständler (Länge der Masken)
-	slotCount = 918,      -- Plätze ohne Ruheständler
-	countedEntries = 174, -- zählende Einträge (Arten mit Ei + Hybride)
+	entryCount = 224,     -- alle Einträge inkl. Ruheständler (Länge der Masken)
+	slotCount = 968,      -- Plätze ohne Ruheständler
+	countedEntries = 224, -- zählende Einträge (Arten mit Ei + Hybride)
 	retiredCount = 0,     -- seit dem Nachtrag 09.12.2026
 }
 ```
@@ -111,9 +114,9 @@ end
 
 ```lua
 {
-	total = { found = 12, total = 918, percent = 1.3, entriesFound = 9, entries = 174 }, -- + gefundene Ruheständler
+	total = { found = 12, total = 968, percent = 1.2, entriesFound = 9, entries = 224 }, -- + gefundene Ruheständler
 	categories = { Trias = Count, Jura = Count, Kreide = Count, Eiszeit = Count, Hybrids = Count },
-	variants = { None = { found = 9, total = 174, percent = 5.1 }, Gold = { found = 2, total = 124, ... }, ... }, -- total ohne Hybride ausser bei None; gefundene Ruheständler-Varianten zählen dazu
+	variants = { None = { found = 9, total = 224, percent = 4.0 }, Gold = { found = 2, total = 124, ... }, ... }, -- total ohne Hybride ausser bei None; gefundene Ruheständler-Varianten zählen dazu
 }
 ```
 

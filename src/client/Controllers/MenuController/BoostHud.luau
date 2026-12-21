@@ -9,11 +9,8 @@
 	`timeBoosts`) und der Sitzungs-Gamepass der 60-Min-Belohnung ("Sitzung", gilt bis zum Verlassen des Servers).
 	Countdown läuft lokal (Server-Zeit, Util.secondsUntil in BoostInfo).
 
-	Lage (virtuelle Pixel):
-	  PC     oben Mitte, Pillen nebeneinander (SETTINGS.pill, höchstens SETTINGS.maxPills, Rest als "+N").
-	  Touch  oben rechts (oben links stehen Glück und Währungen, unten links liegt der Joystick), höchstens
-	         SETTINGS.maxPillsTouch Pillen + "+N".
-	Jede Pille: runder Icon-Kreis in der Boost-Farbe (ragt links hinaus), grosse Restzeit, kleine Faktor-Marke ("×2").
+	BoostTile zeigt Symbol, Art und Restzeit. Die Leiste reserviert an beiden Seiten Platz für das HUD.
+	Die letzte Kachel bündelt den Überlauf (+N) und das Glücks-Limit.
 	- Ausgeblendet, wenn nichts läuft, im Kampf (Spieler-Attribut "InBattle") und solange ein Fenster des alten Kits
 	  (ScreenGui "DinoMenus", gleiche DisplayOrder), das Zieh-Fenster oder die Kampf-Lobby offen ist.
 	- Tippen auf einen Boost öffnet den Shop-Reiter "Tränke & Boosts".
@@ -37,40 +34,23 @@ end)()
 
 local BoostInfo = require(script.Parent:WaitForChild("BoostInfo") :: ModuleScript)
 local UIKit = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
+local BoostTile = require(script.Parent:WaitForChild("BoostTile") :: ModuleScript)
 
--- Offene Werte (Standard, leicht änderbar). Masse in virtuellen Pixeln.
+-- Masse in virtuellen Pixeln unterhalb der Roblox-Leiste. Seitlich Platz für
+-- Menü, Gratis-Dino und den kompakten Meteor-Hinweis freihalten.
 local SETTINGS = {
-	--- Grösse einer Pille (Breite inkl. Icon-Kreis) und Abstand.
-	pill = Vector2.new(124, 40),
-	pillTouch = Vector2.new(92, 34),
-	gap = 8,
-	gapTouch = 6,
-	--- Abstand zum oberen Rand (unter der Roblox-Leiste).
-	top = 8,
-	--- So viele Boosts als Pille, der Rest als "+N".
-	maxPills = 6,
-	-- STUDIO-TEST: auf dem Handy mit 3 Pillen prüfen (Platz neben Glück/Münzen/Fossilien oben links).
-	maxPillsTouch = 2,
-	--- Aktualisierung des Countdowns (Sekunden).
+	desktop = { size = Vector2.new(164, 54), gap = 12, side = 220, max = 6 },
+	touch = { size = Vector2.new(136, 46), gap = 10, side = 188, max = 2 },
+	top = 10,
+	scale = 0.82, -- 19.12.2026 (Wunsch des Nutzers: "Tränke-Boosts ein bisschen kleiner"): vorher 1
 	refreshSeconds = 0.5,
-	--- Ausblenden, solange ein Fenster des alten Kits offen ist.
 	hideWhenWindowOpen = true,
-	--- Text statt Restzeit für den Sitzungs-Gamepass (gilt bis zum Verlassen des Servers).
-	sessionText = "Sitzung",
-}
-
---- Farbe je Farb-Schlüssel aus BoostInfo.look (Schlüssel des bisherigen Themes) -> Paar im neuen Theme.
-local COLOR_PAIRS = {
-	luck = "confirm",
-	purple = "robux",
-	accent = "amber",
-	info = "info",
 }
 
 local BoostHud = {}
 
 --- Eine Boost-Pille (UI-Stil-Runde 08.12.2026): Kit.statPill mit Icon-Kreis in der Boost-Farbe, kleiner Faktor-Marke
---- ("×2") unten am Kreis und grosser Restzeit. Gemeinsam für diese HUD-Leiste und den Shop-Reiter "Tränke & Boosts".
+--- ("×2") unten am Kreis und grosser Restzeit. Für das bisherige Shop-Kit.
 --- opts: parent, width, height, layoutOrder, name, onClick.
 --- Rückgabe: { frame, pill, mult, set = function(boost) (Eintrag aus BoostInfo.active()), setSize = function(w, h) }.
 function BoostHud.makePill(Kit, Theme, opts)
@@ -140,16 +120,19 @@ function BoostHud.makePill(Kit, Theme, opts)
 	return entry
 end
 
---- Restzeit kurz: 75 -> "1:15", 3700 -> "1:01:40".
-local function duration(seconds: number): string
-	local s = math.max(0, math.floor(seconds))
-	local h = s // 3600
-	local m = (s % 3600) // 60
-	local sec = s % 60
-	if h > 0 then
-		return string.format("%d:%02d:%02d", h, m, sec)
+-- Die quadratische Zusammenfassung nur dann einrechnen, wenn sie nötig ist.
+-- Eine schmale Ansicht behält mindestens einen Timer und passt die Gruppe ein.
+local function fitRow(layout, width: number, total: number, capped: boolean)
+	local size, gap = layout.size, layout.gap
+	local available = width - 2 * math.min(layout.side, width * 0.39)
+	local step = size.X + gap
+	local count = math.clamp(math.floor((available + gap) / step), 1, math.min(layout.max, total))
+	local summary = capped or count < total
+	if summary then
+		count = math.clamp(math.floor((available - size.Y) / step), 1, count)
 	end
-	return string.format("%d:%02d", m, sec)
+	local used = count * step - gap + (if summary then size.Y + gap else 0)
+	return count, used, math.min(1, available / used)
 end
 
 function BoostHud.new(ctx)
@@ -165,7 +148,6 @@ function BoostHud.new(ctx)
 	local alive = true
 	local known: { [string]: boolean } = {}
 	local primed = false
-	local modeKey = ""
 
 	local root = UIKit.screen("hud")
 	local holder: Frame = UIKit.new("Frame", {
@@ -175,204 +157,77 @@ function BoostHud.new(ctx)
 		ZIndex = 3,
 	}, root)
 
-	local bar: Frame? = nil
-	local pills = {}
-	local more: Frame? = nil
-	local moreText: TextLabel? = nil
-	local capped: Frame? = nil
+	local bar, fit, layout
+	local tiles = {}
+	local more, countText, limitText
 
 	local function openShop()
 		ctx.callController("PlaytimeController", "close")
 		ctx.open("Shop", { tab = "boosts" })
 	end
 
-	--- Eine Pille: Icon-Kreis links (ragt hinaus), Restzeit, Faktor-Marke unten am Kreis.
-	local function makePill(parent: Instance, index: number, size: Vector2)
-		local h = size.Y
-		local circleSize = h + 6
-		local frame: TextButton = UIKit.new("TextButton", {
-			Name = "Boost" .. index,
-			Text = "",
-			AutoButtonColor = false,
-			Size = UDim2.fromOffset(size.X - circleSize * 0.2, h),
-			LayoutOrder = index,
-			BackgroundColor3 = C.white,
-			BackgroundTransparency = 0,
-			Visible = false,
+	local function buildRow(mode)
+		if bar then
+			bar:Destroy()
+			table.clear(tiles)
+		end
+		layout = mode
+		local h = mode.size.Y
+		bar = UIKit.new("Frame", {
+			Name = "Bar",
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, SETTINGS.top),
 			ZIndex = 3,
-			corner = Theme.corner.round,
-			stroke = { color = C.outline, thickness = Theme.stroke.button },
-			gradient = { top = C.panelTop, bottom = C.field },
-			textStroke = false,
-		}, parent)
-		frame:SetAttribute("AutoClickSound", false)
-		local circle: Frame = UIKit.new("Frame", {
-			Name = "Circle",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0, circleSize * 0.3, 0.5, 0),
-			Size = UDim2.fromOffset(circleSize, circleSize),
+			list = { dir = "H", gap = mode.gap, ha = "Center", va = "Center" },
+		}, holder)
+		fit = UIKit.new("UIScale", { Name = "Fit" }, bar)
+
+		-- Überlauf und Limit teilen sich ein festes Tippziel. Beide Hinweise
+		-- öffnen die Erklärungen im selben Shop-Reiter wie die aktiven Timer.
+		more = UIKit.new("TextButton", {
+			Name = "More",
+			Size = UDim2.fromOffset(h, h),
+			LayoutOrder = mode.max + 1,
 			BackgroundColor3 = C.white,
-			BackgroundTransparency = 0,
-			ZIndex = 4,
-			corner = Theme.corner.round,
+			ZIndex = 3,
+			corner = Theme.corner.card,
 			stroke = { color = C.outline, thickness = Theme.stroke.button },
-		}, frame)
-		local circleGradient = UIKit.new("UIGradient", { Rotation = 90 }, circle)
-		local timeLabel: TextLabel = UIKit.text({
-			Name = "Time",
-			text = "",
-			font = "number",
-			size = math.floor(h * 0.5),
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, circleSize * 0.8 + 4, 0.5, 0),
-			Size = UDim2.new(1, -(circleSize * 0.8 + 10), 1, 0),
-			TextScaled = true,
-			ZIndex = 5,
-		}, frame)
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MaxTextSize = math.floor(h * 0.5)
-		limit.MinTextSize = 9
-		limit.Parent = timeLabel
-		local mult: Frame = UIKit.new("Frame", {
-			Name = "Mult",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, 0, 1, -2),
-			Size = UDim2.fromOffset(0, math.floor(h * 0.42)),
-			AutomaticSize = Enum.AutomaticSize.X,
-			BackgroundColor3 = C.field,
-			BackgroundTransparency = 0,
-			ZIndex = 7,
-			corner = Theme.corner.round,
-			stroke = { color = C.outline, thickness = 2 },
-			pad = { l = 4, r = 4 },
-		}, circle)
-		local multText: TextLabel = UIKit.text({
-			Name = "Text",
-			text = "",
+			gradient = { top = C.fieldStroke, bottom = C.panelTop },
+			textStroke = false,
+		}, bar)
+		more:SetAttribute("AutoClickSound", false)
+		local face = UIKit.new("Frame", {
+			Name = "Face",
+			Position = UDim2.fromOffset(2, 2),
+			Size = UDim2.new(1, -4, 1, -4),
+			BackgroundColor3 = C.white,
+			corner = Theme.corner.card - 2,
+			gradient = { top = C.panelTop, bottom = C.panelBottom },
+			list = { ha = "Center", va = "Center" },
+		}, more)
+		limitText = UIKit.text({
+			Name = "Capped",
+			text = "LIMIT",
 			font = "title",
-			size = math.floor(h * 0.32),
-			Size = UDim2.new(0, 0, 1, 0),
-			AutomaticSize = Enum.AutomaticSize.X,
-			ZIndex = 8,
-		}, mult)
-		UIKit.fx.interactive(frame, frame, nil)
-		frame.Activated:Connect(function()
+			size = math.round(h * 0.29),
+			color = Theme.buttons.amber.top,
+			Size = UDim2.new(1, -4, 0, math.round(h * 0.34)),
+			TextScaled = true,
+			LayoutOrder = 1,
+		}, face)
+		countText = UIKit.text({
+			Name = "Count",
+			font = "number",
+			size = math.round(h * 0.49),
+			Size = UDim2.new(1, -4, 0, math.round(h * 0.51)),
+			TextScaled = true,
+			LayoutOrder = 2,
+		}, face)
+		UIKit.fx.interactive(more, more, nil)
+		more.Activated:Connect(function()
 			UIKit.sound("click")
 			openShop()
 		end)
-
-		local entry = { frame = frame, iconName = "", colorKey = "" }
-		function entry.set(boost)
-			local iconName, colorKey = BoostInfo.look(boost.id)
-			if entry.iconName ~= iconName then
-				entry.iconName = iconName
-				local old = circle:FindFirstChild("Icon")
-				if old then
-					old:Destroy()
-				end
-				UIKit.icon(iconName, math.floor(circleSize * 0.66), circle, {
-					AnchorPoint = Vector2.new(0.5, 0.5),
-					Position = UDim2.fromScale(0.5, 0.45),
-					ZIndex = 6,
-				})
-			end
-			if entry.colorKey ~= colorKey then
-				entry.colorKey = colorKey
-				local pair = Theme.buttons[COLOR_PAIRS[colorKey] or "info"] or Theme.buttons.info
-				circleGradient.Color = Theme.sequence(pair)
-			end
-			local remaining = tonumber(boost.remaining) or 0
-			timeLabel.Text = if remaining < 0 then SETTINGS.sessionText else duration(remaining)
-			multText.Text = boost.multiplierText or ""
-			mult.Visible = multText.Text ~= ""
-			frame:SetAttribute("BoostLabel", boost.label) -- Name (Anzeige zeigt nur das Icon)
-		end
-		return entry
-	end
-
-	--- Baut die Leiste (neu), wenn sich die Art (PC/Touch, kompakt) geändert hat.
-	local function rebuildIfNeeded()
-		local touch = UIKit.isTouch()
-		local key = `{touch}:{UIKit.isCompact()}`
-		if key == modeKey and bar ~= nil then
-			return
-		end
-		modeKey = key
-		if bar then
-			bar:Destroy()
-		end
-		table.clear(pills)
-		local size = if touch then SETTINGS.pillTouch else SETTINGS.pill
-		local gap = if touch then SETTINGS.gapTouch else SETTINGS.gap
-		local margin = Theme.device.margin
-		local newBar: Frame = UIKit.new("Frame", {
-			Name = "Bar",
-			AnchorPoint = if touch then Vector2.new(1, 0) else Vector2.new(0.5, 0),
-			Position = if touch
-				then UDim2.new(1, -margin, 0, SETTINGS.top)
-				else UDim2.new(0.5, 0, 0, SETTINGS.top),
-			Size = UDim2.fromOffset(0, size.Y + 6),
-			AutomaticSize = Enum.AutomaticSize.X,
-			ZIndex = 3,
-			-- Platz links für den hinausragenden Icon-Kreis der ersten Pille
-			pad = { l = math.ceil((size.Y + 6) * 0.2), t = 3 },
-			list = { dir = "H", gap = gap + math.ceil((size.Y + 6) * 0.2), ha = "Center", va = "Center" },
-		}, holder)
-		bar = newBar
-		local count = if touch then SETTINGS.maxPillsTouch else SETTINGS.maxPills
-		for index = 1, count do
-			pills[index] = makePill(newBar, index, size)
-		end
-		-- Mehr Boosts als Pillen: "+N"
-		local moreFrame: Frame = UIKit.new("Frame", {
-			Name = "More",
-			Size = UDim2.fromOffset(0, math.floor(size.Y * 0.7)),
-			AutomaticSize = Enum.AutomaticSize.X,
-			LayoutOrder = count + 1,
-			BackgroundColor3 = C.field,
-			BackgroundTransparency = 0.1,
-			Visible = false,
-			ZIndex = 3,
-			corner = Theme.corner.round,
-			stroke = { color = C.outline, thickness = 2 },
-			pad = { l = 8, r = 8 },
-		}, newBar)
-		moreText = UIKit.text({
-			Name = "Text",
-			text = "",
-			font = "title",
-			size = math.floor(size.Y * 0.42),
-			Size = UDim2.new(0, 0, 1, 0),
-			AutomaticSize = Enum.AutomaticSize.X,
-			ZIndex = 4,
-		}, moreFrame)
-		more = moreFrame
-		-- Deckel erreicht (Luck.stacking.maxBoostProduct): gelbe Marke "⚠"
-		local cappedFrame: Frame = UIKit.new("Frame", {
-			Name = "Capped",
-			Size = UDim2.fromOffset(0, math.floor(size.Y * 0.7)),
-			AutomaticSize = Enum.AutomaticSize.X,
-			LayoutOrder = count + 2,
-			BackgroundColor3 = C.white,
-			BackgroundTransparency = 0,
-			Visible = false,
-			ZIndex = 3,
-			corner = Theme.corner.round,
-			stroke = { color = C.outline, thickness = 2 },
-			gradient = Theme.buttons.amber,
-			pad = { l = 8, r = 8 },
-		}, newBar)
-		UIKit.text({
-			Name = "Text",
-			text = if touch then "⚠ Deckel" else "⚠ Deckel erreicht",
-			font = "title",
-			size = math.floor(size.Y * 0.36),
-			Size = UDim2.new(0, 0, 1, 0),
-			AutomaticSize = Enum.AutomaticSize.X,
-			ZIndex = 4,
-		}, cappedFrame)
-		capped = cappedFrame
-		-- Kein Tooltip: die Erklärung (BoostInfo.cappedText) steht im Shop-Reiter "Tränke & Boosts".
 	end
 
 	---------------------------------------------------------------------------
@@ -387,8 +242,13 @@ function BoostHud.new(ctx)
 		return false
 	end
 
-	--- true, wenn die Leiste gerade verdeckt bleiben soll (Kampf, offenes Fenster des alten Kits, Ziehen, Kampf-Lobby).
+	local gui = localPlayer:WaitForChild("PlayerGui")
+	local focusFlags = { "DinosaurrOverlayQuiet", "DinosaurrEggPreview", "DinosaurrMeteorHeadline",
+		"DinosaurrAnnouncementActive", "DinosaurrDrawInset", "DinosaurrPortalGuide" }
 	local function shouldHide(): boolean
+		for _, attribute in focusFlags do
+			if gui:GetAttribute(attribute) then return true end
+		end
 		if localPlayer:GetAttribute("InBattle") == true then
 			return true
 		end
@@ -460,35 +320,42 @@ function BoostHud.new(ctx)
 		if not visible then
 			return
 		end
-		rebuildIfNeeded()
-		for index, entry in pills do
-			local boost = list[index]
-			entry.frame.Visible = boost ~= nil
-			if boost then
-				entry.set(boost)
+		local mode = if UIKit.isTouch() then SETTINGS.touch else SETTINGS.desktop
+		if mode ~= layout then
+			buildRow(mode)
+		end
+		local capped = BoostInfo.capped()
+		local count, width, scale = fitRow(mode, UIKit.getViewport().X, #list, capped)
+		bar.Size = UDim2.fromOffset(width, mode.size.Y)
+		fit.Scale = scale * SETTINGS.scale
+		for index = #tiles + 1, count do
+			tiles[index] = BoostTile.new(bar, index, mode.size, openShop)
+		end
+		for index, tile in tiles do
+			tile.frame.Visible = index <= count
+			if index <= count then
+				tile.set(list[index])
 			end
 		end
-		local extra = #list - #pills
-		if more and moreText then
-			more.Visible = extra > 0
-			moreText.Text = `+{extra}`
-		end
-		if capped then
-			capped.Visible = BoostInfo.capped()
-		end
+		local extra = #list - count
+		more.Visible = extra > 0 or capped
+		limitText.Visible = capped
+		countText.Visible = extra > 0
+		countText.Text = `+{extra}`
 	end
 
+	local signals = {}
+	for _, attribute in focusFlags do
+		table.insert(signals, gui:GetAttributeChangedSignal(attribute):Connect(handle.refresh))
+	end
+	local disconnectViewport = UIKit.onViewport(handle.refresh)
 	function handle.destroy()
 		alive = false
+		disconnectViewport()
+		for _, signal in signals do signal:Disconnect() end
 		holder:Destroy()
 	end
 
-	UIKit.onViewport(function()
-		if alive then
-			rebuildIfNeeded()
-			task.defer(handle.refresh)
-		end
-	end)
 	State.on("luck", function()
 		handle.refresh()
 	end)
@@ -505,7 +372,6 @@ function BoostHud.new(ctx)
 			end
 		end
 	end)
-	rebuildIfNeeded()
 	handle.refresh()
 	return handle
 end

@@ -4,10 +4,10 @@
 
 	Aufbau einer Tafel (virtuelle Pixel):
 	  Holder   unsichtbarer Rahmen in Tafelgrösse, mittig, UIScale "Open" (Öffnen/Schliessen)
-	  Shell    Tafel: Verlauf #2A2F5B -> #1F2347, Ecken 18, Kontur 4 px #14141F, Noppen 8 %
+	  Shell    Tafel mit heller Innenkante und dunkler Aussenkontur
 	  Header   Kopfleiste in Familienfarbe (collect/economy/social/progress) mit Noppen, unten gerade Kante
 	  Icon     grosses, schräges Icon, ragt links oben über den Rand
-	  Title    LuckiestGuy, weiss mit Kontur; rechts optional Info ("99/100") und der rote X-Knopf über der Ecke
+	  Title    Fredoka, weiss mit Kontur; rechts optional Info ("99/100") und der rote X-Knopf über der Ecke
 	  Body     Inhalt (für den Aufrufer)
 	  Footer   Bonbon-Knöpfe, die über die Unterkante hängen (wie Referenz 04_Inventar)
 	Öffnen/Schliessen mit Abdunkeln und Blur (Fx.open/close). Passt sich der Bildschirmgrösse an (Handy).
@@ -22,6 +22,7 @@ local Base = require(script.Parent.Base)
 local Fx = require(script.Parent.Fx)
 local Button = require(script.Parent.Button)
 local Theme = require(script.Parent.Parent.Theme)
+local TopLift = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("TopLift") :: ModuleScript) :: any
 
 local Panel = {}
 
@@ -68,6 +69,11 @@ function Panel.studs(parent: GuiObject, w: number, h: number, transparency: numb
 	local s = Theme.studs
 	local old = parent:FindFirstChild("Studs")
 	if old then
+		local existing = old:FindFirstChild("Tile")
+		if existing and existing:IsA("ImageLabel") and s.enabled and existing.Image == s.image then
+			existing.ImageTransparency = transparency or s.transparency
+			return old :: Frame
+		end
 		old:Destroy()
 	end
 	local container: Frame = Base.new("Frame", {
@@ -155,9 +161,10 @@ local function headerMetrics(compact: boolean): (number, number)
 end
 
 --- Tafelgrösse an den Bildschirm anpassen (Überstände von Icon, X und Fuss-Knöpfen einrechnen).
-function Panel.fit(want: Vector2, hasFooter: boolean): Vector2
+--- margin: eigener Rand (virtuell, sonst Theme.device.margin). 15.12.2026: Kampf-Fenster am Handy enger am Rand.
+function Panel.fit(want: Vector2, hasFooter: boolean, margin: number?): Vector2
 	local vp = Base.getViewport()
-	local m = Theme.device.margin
+	local m = margin or Theme.device.margin
 	local sz = Theme.sizes
 	local top = sz.headerIconOverhang
 	local bottom = if hasFooter then sz.buttonHeight * sz.footerOverhang else 0
@@ -166,10 +173,36 @@ function Panel.fit(want: Vector2, hasFooter: boolean): Vector2
 	return Vector2.new(math.floor(math.min(want.X, maxW)), math.floor(math.min(want.Y, maxH)))
 end
 
+-- Nur die HUD-Ebene ausblenden. Die ScreenGui selbst gehört auch den
+-- Schlüpfszenen und dem Kampf. Zwei Menüs können sich beim Wechsel überlappen.
+local visibleMenus: { [GuiObject]: boolean } = {}
+local restoreHud = false
+local function setMenuVisible(holder: GuiObject, visible: boolean)
+	if visible == (visibleMenus[holder] == true) then
+		return
+	end
+	local hud = Base.screen("hud")
+	if visible then
+		if next(visibleMenus) == nil then
+			restoreHud = hud.Visible
+			hud.Visible = false
+		end
+		visibleMenus[holder] = true
+	else
+		visibleMenus[holder] = nil
+		if next(visibleMenus) == nil and restoreHud then
+			hud.Visible = true
+		end
+	end
+end
+
 --- Baut eine Tafel (versteckt). opts: name, title, icon, family, size (Vector2), info, infoIcon,
---- footer = { Candy-Optionen }, onClose(), band ("menus"), closeOnDim (true), parent (statt Band-Root).
+--- footer = { Candy-Optionen }, onClose(), band ("menus"), closeOnDim (true), parent (statt Band-Root),
+--- topSpace = Platz, den der Aufrufer über der Tafel braucht (virtuell, z. B. Banner).
+--- tall = true: auf Handy und Tablet die ganze Höhe nutzen, auch die der Roblox-Leiste (Team, Park).
 function Panel.new(opts: { [string]: any }): PanelHandle
 	local family: Theme.Pair = (Theme.families :: any)[opts.family or "collect"] or Theme.families.collect
+	local seasonal = opts.name == "SeasonPass"
 	local want: Vector2 = opts.size or Vector2.new(760, 480)
 	local hasFooter = opts.footer ~= nil and #opts.footer > 0
 	local root: Instance = opts.parent or Base.screen(opts.band or "menus")
@@ -185,6 +218,12 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 		ZIndex = 2,
 		Visible = false,
 	}, root)
+	local primary = not opts.parent and (opts.band or "menus") == "menus"
+	if primary then
+		holder:GetPropertyChangedSignal("Visible"):Connect(function()
+			setMenuVisible(holder, holder.Visible)
+		end)
+	end
 	local shell: Frame = Base.new("Frame", {
 		Name = "Shell",
 		Size = UDim2.fromScale(1, 1),
@@ -193,8 +232,24 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 		ZIndex = 2,
 		corner = Theme.corner.panel,
 		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.panel },
-		gradient = { top = Theme.colors.panelTop, bottom = Theme.colors.panelBottom },
+		gradient = if seasonal then { top = Theme.colors.seasonTop, bottom = Theme.colors.seasonBottom }
+			else { top = Theme.colors.panelTop, bottom = Theme.colors.panelBottom },
 	}, holder)
+	Base.new("UIShadow", {
+		Name = "Shadow",
+		Color = Theme.colors.dim,
+		Transparency = 0.38,
+		Offset = UDim2.fromOffset(0, 8),
+		BlurRadius = UDim.new(0, 18),
+	}, shell)
+	Base.new("UIStroke", {
+		Name = "InnerRim",
+		BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+		Color = if seasonal then Theme.colors.accent else Theme.colors.white,
+		Thickness = if seasonal then 2 else 1.5,
+		Transparency = if seasonal then 0.06 else 0.84,
+		ZIndex = 2,
+	}, shell)
 	local header: Frame = Base.new("Frame", {
 		Name = "Header",
 		BackgroundColor3 = Theme.colors.white,
@@ -203,42 +258,65 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 		corner = Theme.corner.panel,
 		gradient = family,
 	}, shell)
-	-- untere Ecken der Kopfleiste gerade machen (Verlauf läuft passend weiter)
-	local squareH = Theme.corner.panel
-	local square: Frame = Base.new("Frame", {
-		Name = "Square",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, squareH),
+	local headerCorner = header:FindFirstChildOfClass("UICorner") :: UICorner
+	headerCorner.BottomLeftRadius = UDim.new()
+	headerCorner.BottomRightRadius = UDim.new()
+	-- Zwei schräge Reflexe auf dem Mittelteil. Überschrift und Zähler bleiben frei.
+	Base.new("Frame", {
+		Name = "Reflection",
+		Position = UDim2.fromScale(0.43, 0),
+		Size = UDim2.fromScale(0.3, 1),
 		BackgroundColor3 = Theme.colors.white,
-		BackgroundTransparency = 0,
-		ZIndex = 3,
+		ZIndex = 5,
+		gradient = {
+			rotation = 24,
+			transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.18, 1),
+				NumberSequenceKeypoint.new(0.185, 0.84),
+				NumberSequenceKeypoint.new(0.44, 0.84),
+				NumberSequenceKeypoint.new(0.445, 1),
+				NumberSequenceKeypoint.new(0.505, 1),
+				NumberSequenceKeypoint.new(0.51, 0.88),
+				NumberSequenceKeypoint.new(0.62, 0.88),
+				NumberSequenceKeypoint.new(0.625, 1),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		},
 	}, header)
-	local squareGradient = Base.gradient(square, family)
-	local divider: Frame = Base.new("Frame", {
+	Base.new("UIStroke", {
+		BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+		Color = Theme.colors.white,
+		Thickness = 2,
+		Transparency = 0.72,
+	}, header)
+	Base.new("Frame", {
 		Name = "Divider",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 0, 1, 2),
+		Position = UDim2.new(0, 0, 1, -1),
 		Size = UDim2.new(1, 0, 0, 3),
-		BackgroundColor3 = Theme.colors.outline,
-		BackgroundTransparency = 0,
+		BackgroundColor3 = if seasonal then Theme.colors.accent else Theme.colors.outline,
 		ZIndex = 5,
 	}, header)
-	local _ = divider
 
 	local iconHolder: Frame = Base.new("Frame", { Name = "IconHolder", ZIndex = 8 }, holder)
-	local icon: GuiObject? = nil
+	local icon = if opts.icon then Button.icon(opts.icon, sz.headerIcon, iconHolder, {
+		Rotation = sz.headerIconTilt, ZIndex = 8,
+	}) else nil
 	local title: TextLabel = Base.text({
 		Name = "Title",
 		text = opts.title or "",
 		font = "title",
 		size = Theme.textSize.title,
+		TextScaled = true,
+		AnchorPoint = Vector2.new(0, 0.5),
 		align = "Left",
 		ZIndex = 6,
 	}, header)
+	Base.gradient(title, { top = Theme.colors.white, bottom = Theme.colors.white:Lerp(family.top, 0.24) })
 	local info: TextLabel = Base.text({
 		Name = "Info",
 		text = opts.info or "",
+		TextScaled = true,
 		font = "number",
 		size = Theme.textSize.large,
 		align = "Right",
@@ -284,45 +362,80 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 
 	local currentSize = Vector2.zero
 
+	-- 19.12.2026 (Wunsch des Nutzers): Auf Handy und Tablet rückt die Tafel nach oben in die Höhe der Roblox-Leiste
+	-- (UI/TopLift). Verschoben wird über den AnchorPoint, weil manche Fenster holder.Position selbst setzen.
+	-- Rückgabe: so weit (virtuell) müssen Icon und Titel nach rechts, damit die Roblox-Knöpfe sie nicht verdecken.
+	local function place(headerH: number, iconSize: number): number
+		local parent = holder.Parent
+		if not parent or not parent:IsA("GuiObject") or currentSize.Y < 1 then
+			return 0
+		end
+		local s = Base.getScale()
+		local pos = holder.Position
+		local origin, area = parent.AbsolutePosition, parent.AbsoluteSize
+		local height = currentSize.Y * s
+		local centerY = origin.Y + area.Y * pos.Y.Scale + pos.Y.Offset * s
+		local space = math.max(if opts.icon then (iconSize - headerH) / 2 else 0, opts.topSpace or 0) * s
+		local anchorY = TopLift.anchorY(centerY, height, space, area.Y)
+		holder.AnchorPoint = Vector2.new(0.5, anchorY)
+		if centerY - anchorY * height >= 0 then
+			return 0 -- Kopfleiste liegt unter der Roblox-Leiste
+		end
+		local left = origin.X + area.X * pos.X.Scale + pos.X.Offset * s - currentSize.X * s / 2
+		return math.max(0, (TopLift.buttonsRight() - left) / s)
+	end
+
 	local function layout()
-		local size = Panel.fit(want, hasFooter)
 		local compact = Base.isCompact()
+		local desired = want
+		if primary and not compact and want == Vector2.new(780, 500) then
+			local vp = Base.getViewport()
+			desired = Vector2.new(math.clamp(vp.X * 0.76, 780, 980), math.clamp(vp.Y * 0.79, 500, 600))
+		end
+		local size = Panel.fit(desired, hasFooter, opts.margin)
 		local headerH, iconSize = headerMetrics(compact)
+		-- 19.12.2026 (Wunsch des Nutzers: Team und Park am Handy höher)
+		-- 19.12.2026 (Wunsch des Nutzers: Fenster etwas tiefer, dafür höher): gilt für alle grossen Fenster, nicht nur `tall`
+		local lift = if primary and (opts.tall or want.Y >= 450) then TopLift.windowLift() / Base.getScale() else 0
+		if lift > 0 then
+			local over = math.max(if opts.icon then (iconSize - headerH) / 2 else 0, opts.topSpace or 0)
+			local under = (if hasFooter then sz.buttonHeight * sz.footerOverhang else 0) + 12
+			local room = Base.getViewport().Y + lift - over - under
+			size = Vector2.new(size.X, math.floor(math.max(size.Y, math.min(desired.Y, room))))
+		end
 		currentSize = size
 		holder.Size = UDim2.fromOffset(size.X, size.Y)
 		header.Size = UDim2.new(1, 0, 0, headerH)
-		-- Verlauf des geraden Stücks = Ausschnitt des Kopfleisten-Verlaufs
-		local fromT = (headerH - squareH) / headerH
-		squareGradient.Color = ColorSequence.new(family.top:Lerp(family.bottom, fromT), family.bottom)
 		Panel.studs(header, size.X, headerH, Theme.studs.headerTransparency, 4)
 		Panel.studs(shell, size.X, size.Y, Theme.studs.transparency, 2)
-		Panel.decor(holder, size)
-		-- Icon (schräg, ragt links oben hinaus)
-		if icon then
-			icon:Destroy()
+		if seasonal then
+			Panel.decor(holder, size)
 		end
+		closeButton.button.Position = UDim2.new(1, sz.closeOverhang, 0, math.floor((headerH - sz.closeButton) / 2))
 		iconHolder.Size = UDim2.fromOffset(iconSize, iconSize)
-		iconHolder.Position = UDim2.fromOffset(-sz.headerIconOverhang, -sz.headerIconOverhang)
-		if opts.icon then
-			local made = Button.icon(opts.icon, iconSize, iconHolder, {
-				Rotation = sz.headerIconTilt,
-				ZIndex = 8,
-			})
-			icon = made
+		local indent = place(headerH, iconSize)
+		if indent > 0 and opts.icon then
+			indent += sz.headerIconOverhang -- das Icon ragt nicht mehr über die Kante, sondern steht neben den Knöpfen
+		end
+		iconHolder.Position = UDim2.fromOffset(indent - sz.headerIconOverhang + 6, math.floor((headerH - iconSize) / 2))
+		if icon then
+			icon.Size = UDim2.fromOffset(iconSize, iconSize)
+			if icon:IsA("TextLabel") then
+				icon.TextSize = math.floor(iconSize * 0.82)
+			end
 		end
 		local titleX = if opts.icon then iconSize - sz.headerIconOverhang + Theme.spacing.s else Theme.spacing.l
-		title.Position = UDim2.fromOffset(titleX, 0)
-		title.Size = UDim2.new(0.6, -titleX, 1, -2)
-		title.TextSize = if compact then Theme.textSize.large + 4 else Theme.textSize.title
+		title.Position = UDim2.new(0, indent + titleX + 5, 0.5, -1)
+		local titleSize = if compact then Theme.textSize.large + 4 else Theme.textSize.title + 6
+		title.Size = UDim2.new(if indent > 0 then 0.6 else 0.55, -indent - titleX - 5, 0, titleSize)
 		local rightPad = sz.closeButton - sz.closeOverhang + Theme.spacing.m
 		info.Position = UDim2.new(1, -rightPad, 0.5, 0)
-		info.Size = UDim2.new(0.35, 0, 1, 0)
-		info.TextSize = if compact then Theme.textSize.body + 2 else Theme.textSize.large
+		info.Size = UDim2.new(0.40, -rightPad, 0, if compact then Theme.textSize.body + 2 else Theme.textSize.large)
 		if opts.infoIcon and infoIcon == nil then
 			infoIcon = Button.icon(opts.infoIcon, 30, header, { AnchorPoint = Vector2.new(1, 0.5), ZIndex = 6 })
 		end
 		if infoIcon then
-			local textW = info.TextBounds.X
+			local textW = info.TextBounds.X / math.max(Base.getScale(), 0.01)
 			infoIcon.Position = UDim2.new(1, -rightPad - textW - 6, 0.5, 0)
 			infoIcon.Visible = info.Visible
 		end
@@ -346,11 +459,15 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 		end
 	end)
 	layout()
+	-- Aufrufer verschieben die Tafel zum Teil erst nach dem Bauen.
+	holder:GetPropertyChangedSignal("Position"):Connect(layout)
 	info:GetPropertyChangedSignal("TextBounds"):Connect(function()
 		local ic = infoIcon
 		if ic then
 			local rightPad = sz.closeButton - sz.closeOverhang + Theme.spacing.m
-			ic.Position = UDim2.new(1, -rightPad - info.TextBounds.X - 6, 0.5, 0)
+			-- TextBounds ist in Bildschirmpixeln, auch während der Öffnungsanimation.
+			local scale = header.AbsoluteSize.X / math.max(1, currentSize.X)
+			ic.Position = UDim2.new(1, -rightPad - info.TextBounds.X / math.max(0.01, scale) - 6, 0.5, 0)
 		end
 	end)
 
@@ -428,6 +545,7 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 		end,
 		destroy = function()
 			unsubscribe()
+			setMenuVisible(holder, false)
 			holder:Destroy()
 			if dim then
 				dim:Destroy()

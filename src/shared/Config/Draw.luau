@@ -59,6 +59,11 @@ Draw.autoOpen = {
 	stopWhenInventoryFull = true,
 	--- Kürzeste Pause zwischen zwei automatischen Käufen (Sekunden, Schutz).
 	minWaitSeconds = 0.1,
+	--- 16.12.2026 (Wunsch des Nutzers): Auto Open läuft nur, solange der Spieler beim Ei steht. Weiter weg als so
+	--- viele Studs vom Kauf-Punkt (EggBuyPrompt, Reichweite 8) = stoppen (autoStoppedAway). Starten geht nur so nah
+	--- (autoNeedEgg). Gilt auch nach Tod, Teleport und Zeitalter-Wechsel. Findet der Server kein Ei (Map fehlt), prüft
+	--- er nicht.
+	maxEggDistance = 20,
 }
 
 --- Server-Ansagen (ab Seltenheiten mit Rarities.serverAnnouncement = true).
@@ -66,7 +71,7 @@ Draw.announcements = {
 	--- Mindestabstand zwischen zwei Ansagen (Sekunden). Secret kommt immer sofort.
 	minIntervalSeconds = 2.5,
 	--- Wie lange der Client eine Ansage zeigt (Empfehlung an die UI).
-	displaySeconds = 6,
+	displaySeconds = 4, -- 19.12.2026 (Wunsch des Nutzers: kürzer): vorher 6
 	--- Höchstens so viele Ansagen warten; danach werden die ältesten LEGENDÄREN gebündelt.
 	maxQueue = 12,
 	--- Ab so vielen wartenden Ansagen werden alle wartenden Legendären zu einer gebündelt.
@@ -74,12 +79,12 @@ Draw.announcements = {
 	--- So viele Namen nennt eine gebündelte Ansage höchstens ("… und 3 weitere").
 	bundleMaxNames = 4,
 	--- Vorlage gebündelt. {count}, {rarity}, {names} werden ersetzt.
-	bundleTemplate = "{count} {rarity} Züge: {names}!",
+	bundleTemplate = "{count} {rarity} draws: {names}!",
 	--- Vorlage für "und N weitere" am Ende einer gebündelten Namensliste.
-	bundleMoreTemplate = " und {count} weitere",
+	bundleMoreTemplate = " and {count} more",
 	--- Mehrzahl-Wort für gebündelte Ansagen je Seltenheit.
 	pluralNames = {
-		Legendary = "LEGENDÄRE",
+		Legendary = "LEGENDARY",
 		Mythic = "MYTHISCHE",
 		Secret = "SECRET",
 	} :: { [string]: string },
@@ -89,33 +94,38 @@ Draw.announcements = {
 --- Eier statt Packs 09.12.2026: Codes und Werte in docs/systeme/Draw.md (Abschnitt Notice-Codes).
 Draw.messages = {
 	--- Draw.RequestDraw (Gratis-Zug) gibt es nicht mehr: der Server lehnt immer damit ab.
-	noFreeDraw = "Ziehen geht jetzt über die Eier.",
-	inventoryFull = "Dein Inventar ist voll! Verkaufe Dinos oder hol dir mehr Plätze.",
-	notLoaded = "Dein Spielstand lädt noch. Einen Moment bitte.",
-	noAutoPass = "Für Auto Open brauchst du den Gamepass «Auto Open».",
+	noFreeDraw = "Drawing now works through the eggs.",
+	inventoryFull = "Your inventory is full! Sell dinos or get more slots.",
+	notLoaded = "Your save is still loading. One moment please.",
+	noAutoPass = "You need the \"Auto Open\" game pass for Auto Open.",
 	--- Triple Open: 3 Eier auf einmal nur mit dem Gamepass.
-	noTriplePass = "Für 3 Eier auf einmal brauchst du den Gamepass «Triple Open».",
-	autoStoppedFull = "Auto Open gestoppt: Dein Inventar ist voll.",
-	autoStoppedPass = "Auto Open gestoppt: Gamepass fehlt.",
+	noTriplePass = "You need the \"Triple Open\" game pass to open 3 eggs at once.",
+	autoStoppedFull = "Auto Open stopped: Your inventory is full.",
+	autoStoppedPass = "Auto Open stopped: Game pass missing.",
 	--- {currency} = "Münzen"/"Fossilien", {price} = Preis für 1 Ei.
-	autoStoppedFunds = "Auto Open gestoppt: Nicht genug {currency}.",
-	autoStoppedLocked = "Auto Open gestoppt: Dieses Ei ist gesperrt.",
-	autoStoppedError = "Auto Open gestoppt.",
-	invalidEgg = "Dieses Ei gibt es nicht.",
+	autoStoppedFunds = "Auto Open stopped: Not enough {currency}.",
+	autoStoppedLocked = "Auto Open stopped: This egg is locked.",
+	autoStoppedError = "Auto Open stopped.",
+	--- 16.12.2026 (Wunsch des Nutzers): Auto Open nur beim Ei (Draw.autoOpen.maxEggDistance)
+	autoStoppedAway = "Auto Open stopped: You are no longer at the egg.",
+	autoNeedEgg = "Stand next to the egg to start Auto Open.",
+	--- 16.12.2026: Kauf von Hand, während Auto Open läuft
+	autoRunning = "Auto Open is running. Stop it to open eggs yourself.",
+	invalidEgg = "This egg does not exist.",
 	--- {egg} = Name des Eis, {hint} = was fehlt (Packs.lockedText), z. B. "Besiege Trainer 2 in Jura."
-	eggLocked = "{egg} ist noch gesperrt. {hint}",
+	eggLocked = "{egg} is still locked. {hint}",
 	--- 13.12.2026: Ei eines anderen Zeitalters ({egg}, {age} = Zeitalter des Eis)
-	wrongAge = "{egg} kannst du erst in {age} öffnen. Geh durch das Portal dorthin.", -- 13.12.2026: nur noch spätere Zeitalter gesperrt
+	wrongAge = "You can only open {egg} in {age}. Go through the portal to get there.", -- 13.12.2026: nur noch spätere Zeitalter gesperrt
 	--- {currency} = "Münzen"/"Fossilien", {price} = Gesamtpreis des Kaufs.
-	insufficientFunds = "Nicht genug {currency}: Du brauchst {price}.",
+	insufficientFunds = "Not enough {currency}: You need {price}.",
 	--- {count} = Eier des Kaufs (= nötige freie Plätze).
-	packFull = "Für {count} Ei(er) brauchst du {count} freie Plätze.",
-	tooFast = "Nicht so schnell!",
-	failed = "Das hat nicht geklappt. Versuch es nochmal.",
+	packFull = "To open {count} egg(s) you need {count} free slots.",
+	tooFast = "Not so fast!",
+	failed = "That didn't work. Try again.",
 	--- Veraltet (09.12.2026, keine Etappen-/Portal-Sperre und keine Packs mehr). Bleiben für ältere Client-Stände.
-	invalidPack = "Dieses Ei gibt es nicht.",
-	portalLocked = "{portal} ist noch gesperrt.",
-	cooldown = "Kurz warten.",
+	invalidPack = "This egg does not exist.",
+	portalLocked = "{portal} is still locked.",
+	cooldown = "Wait a moment.",
 } :: { [string]: string }
 
 
@@ -155,40 +165,41 @@ Draw.inventory = {
 
 --- Texte des InventoryService (Inventory.Notice). {…} wird ersetzt.
 Draw.inventoryMessages = {
-	sold = "{count} Dino(s) verkauft für {earned} {currency}.",
+	sold = "{count} dino(s) sold for {earned} {currency}.",
 	--- Verkauf ohne Erlös (Gewöhnlich bis Selten bringen seit 07.12.2026 keine Fossilien).
-	soldFree = "{count} Dino(s) freigegeben. Platz frei, keine {currency}.",
-	nothingToSell = "Nichts zu verkaufen.",
-	notOwned = "Diesen Dino hast du nicht.",
-	inTrade = "Dieser Dino steckt gerade in einem Handel.",
-	trading = "Während eines Handels kannst du nichts verkaufen.",
-	locked = "Gesperrte Dinos kannst du nicht verkaufen.",
-	favorite = "Favoriten kannst du nicht verkaufen.",
-	inTeam = "Dinos im Kampf-Team kannst du nicht verkaufen.",
-	companion = "Pets kannst du nicht verkaufen.",
-	inPark = "Dinos im Park kannst du nicht verkaufen.",
-	tooMany = "Zu viele Dinos auf einmal (höchstens {max}).",
-	notLoaded = "Dein Spielstand lädt noch. Einen Moment bitte.",
-	tooFast = "Nicht so schnell!",
-	failed = "Das hat nicht geklappt. Versuch es nochmal.",
+	soldFree = "{count} dino(s) released. Space freed, no {currency}.",
+	nothingToSell = "Nothing to sell.",
+	notOwned = "You don't have this dino.",
+	inTrade = "This dino is in a trade right now.",
+		vaultLocked = "This dino is in the vault.",
+	trading = "You can't sell anything during a trade.",
+	locked = "You can't sell locked dinos.",
+	favorite = "You can't sell favorites.",
+	inTeam = "You can't sell dinos in your battle team.",
+	companion = "You can't sell pets.",
+	inPark = "You can't sell dinos in the park.",
+	tooMany = "Too many dinos at once (at most {max}).",
+	notLoaded = "Your save is still loading. One moment please.",
+	tooFast = "Not so fast!",
+	failed = "That didn't work. Try again.",
 	--- Welle E 08.12.2026: "Mehr Platz" (Inventory.BuySlots)
-	slotsTitle = "Mehr Platz",
-	slotsButton = "+{slots} Plätze für {price} {currency}",
-	slotsMaxButton = "Alle Stufen gekauft",
-	slotsBought = "+{slots} Plätze! Du hast jetzt {total} Plätze.",
-	slotsMax = "Du hast schon alle Platz-Stufen gekauft.",
-	slotsNoFunds = "Dafür brauchst du {price} {currency}.",
-	slotsDisabled = "Mehr Platz gibt es gerade nicht.",
-	slotsLimit = "Mehr Plätze gehen nicht.",
+	slotsTitle = "More Space",
+	slotsButton = "+{slots} slots for {price} {currency}",
+	slotsMaxButton = "All levels bought",
+	slotsBought = "+{slots} slots! You now have {total} slots.",
+	slotsMax = "You already bought all space upgrades.",
+	slotsNoFunds = "You need {price} {currency} for this.",
+	slotsDisabled = "There is no more space available right now.",
+	slotsLimit = "More slots are not possible.",
 	--- 12.12.2026: Verfüttern (Inventory.Feed)
-	fed = "{count} Dino(s) verfüttert: +{xp} XP für {name} (jetzt Level {level})!",
-	feedNothing = "Wähle zuerst Dinos zum Verfüttern.",
-	feedTargetMissing = "Den Dino, der gefüttert werden soll, gibt es nicht mehr.",
-	feedTargetMax = "{name} ist schon auf dem höchsten Level.",
-	feedTargetBusy = "{name} steckt gerade in einem Handel.",
-	feedSelf = "Ein Dino kann sich nicht selbst fressen.",
-	feedTrading = "Während eines Handels kannst du nichts verfüttern.",
-	feedBlocked = "{name} kann nicht verfüttert werden (Team, Pet, Park, Favorit oder gesperrt).",
+	fed = "{count} dino(s) fed: +{xp} XP for {name} (now level {level})!",
+	feedNothing = "Choose dinos to feed first.",
+	feedTargetMissing = "The dino you wanted to feed no longer exists.",
+	feedTargetMax = "{name} is already at the highest level.",
+	feedTargetBusy = "{name} is in a trade right now.",
+	feedSelf = "A dino can't eat itself.",
+	feedTrading = "You can't feed dinos during a trade.",
+	feedBlocked = "{name} can't be used as food (team, pet, park, favorite or locked).",
 } :: { [string]: string }
 
 --- Veraltet (09.12.2026): Gratis-Zug-Cooldown abhängig von Fast Open. Ei-Käufe: Packs.purchaseCooldown.

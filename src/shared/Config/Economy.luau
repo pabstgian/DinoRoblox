@@ -19,7 +19,7 @@ local Economy = {}
 --- Zweitwährung. Name ist offen; Standard "Fossilien" (passt zu "Fossilisieren").
 Economy.currency = {
 	id = "Fossils",
-	displayName = "Fossilien",
+	displayName = "Fossils",
 	displayNameSingular = "Fossil",
 }
 
@@ -36,8 +36,15 @@ Economy.currency = {
 --- 10.12.2026: Niederlage = 10 % des Siegs (vorher 30), "ein bisschen, aber lang nicht so viel".
 --- 11.12.2026 (Wunsch des Nutzers: "ein Match und dann 10-mal das Knochen-Ei öffnen ... viel weniger"): 100 / 10 -> 10 / 1.
 --- Ein Fossil-Ei (Trias 20) kostet jetzt etwa 2 Siege. Trainer-Belohnungen (Config/Trainers) bleiben.
-Economy.currencyPerWin = 10
-Economy.currencyPerLoss = 1
+--- 19.12.2026 (Wunsch des Nutzers: Belohnung für Sieg und Niederlage 30 % weniger): 10 / 1 -> 7 / 0,7.
+--- Gerundet wird erst nach allen Faktoren (BattleService).
+Economy.currencyPerWin = 7
+Economy.currencyPerLoss = 0.7
+--- 19.12.2026 (Wunsch des Nutzers: "Knochen bei Rangkampf auch bekommen"): Im Rangkampf wachsen die Fossilien mit dem
+--- höchsten offenen Zeitalter des Spielers. Vorher überall 10 / 1, ab Jura kaum spürbar (billigstes Knochen-Ei
+--- 20 / 60 / 150 / 400). Faktor auf currencyPerWin und currencyPerLoss; Trainer und Raid bleiben gleich.
+--- Sieg: Trias 7, Jura 14, Kreide 28, Eiszeit 70. Niederlage: 1 / 1 / 3 / 7.
+Economy.rankedFossilMultiplier = { Trias = 1, Jura = 2, Kreide = 4, Eiszeit = 10 } :: { [string]: number }
 
 --- XP, die JEDER Dino des Teams pro Kampf bekommt (Kurve: Leveling.luau).
 Economy.xpPerWin = 120
@@ -52,14 +59,16 @@ Economy.xpPerLoss = 40
 --- fast-paced 07.12.2026 (docs/balancing.md 15): ersetzt den festen Preis Economy.fusionCost = 250.
 --- "ein bisschen" Zweitwährung: Gewöhnlich/Ungewöhnlich in der ersten Sitzung, Legendär nach wenigen Sitzungen.
 --- Event-Haken bleibt Lab.costMultiplier (Lab.luau). OFFEN, Standardwerte.
+-- 15.12.2026 (Wunsch des Nutzers): nur Mythisch und Geheim billiger; Bezahlt wird mit Lab.costMultiplier 0,7:
+-- Gewöhnlich 18 / Ungewöhnlich 35 / Selten 70 / Episch 140 / Legendär 280 / Mythisch 400 / Geheim 800 (vorher 700 / 1750).
 Economy.fusionCostByRarity = {
 	Common = 25,
 	Uncommon = 50,
 	Rare = 100,
 	Epic = 200,
 	Legendary = 400,
-	Mythic = 1000,
-	Secret = 2500,
+	Mythic = 571,
+	Secret = 1143,
 } :: { [string]: number }
 
 --- Seltenheits-Reihenfolge für getFusionCost (häufig -> selten).
@@ -94,8 +103,8 @@ end
 
 Economy.coins = {
 	id = "Coins",
-	displayName = "Münzen",
-	displayNameSingular = "Münze",
+	displayName = "Coins",
+	displayNameSingular = "Coin",
 
 	--- Verkaufspreis in Münzen je Seltenheit (vor Variante und Hybrid). Kräftig gestaffelt: jede Stufe ist
 	--- 4–20-mal so viel wert wie die vorige. Ersetzt die Fossilien-Preise (bis 08.12.2026: 0 / 0 / 0 / 40 / 200 /
@@ -131,10 +140,11 @@ Economy.coins = {
 	--- Durchgangs, dazu Glück, Fossilien und XP.
 	--- 10.12.2026: loss = 10 % von win (vorher 500 = 25 %); gilt auch für verlorene Trainer-Kämpfe.
 	battleReward = {
-		win = 2000,
-		loss = 200,
-		raid = 5000,
-		raidLoss = 1000,
+		-- 19.12.2026 (Wunsch des Nutzers): alle 30 % weniger (vorher 2000 / 200 / 5000 / 1000)
+		win = 1400,
+		loss = 140,
+		raid = 3500,
+		raidLoss = 700,
 	},
 
 	--- Kampf-Münzen wachsen mit den Pets mit: ein Kampf bringt mindestens `battleReward`, sonst so viele Münzen,
@@ -145,22 +155,35 @@ Economy.coins = {
 	--- 13.12.2026: Pet-Einkommen ×5 (petIncome.incomeMultiplier). Damit die Kampf-Münzen gleich bleiben, sind diese
 	--- Sekunden durch 5 geteilt (vorher win 180, loss 18, raid 450, raidLoss 90).
 	battlePetSeconds = {
-		win = 36,
-		loss = 3.6, -- 10.12.2026: 10 % von win
-		raid = 90,
-		raidLoss = 18,
+		-- 19.12.2026 (Wunsch des Nutzers): alle 30 % weniger (vorher 36 / 3,6 / 90 / 18)
+		win = 25.2,
+		loss = 2.52, -- 10.12.2026: 10 % von win
+		raid = 63,
+		raidLoss = 12.6,
 	},
 
 	--- Haken für spätere Events: Faktor auf alle Münzen aus Verkauf und Kampf (1 = aus).
 	eventMultiplier = 1,
 
-	--- Pets (Welle A 08.12.2026, Pets-Agent A2; Formel: Config/Companions.luau getPetIncome, Gutschrift:
-	--- CompanionService). Münzen pro Sekunde je ausgerüstetem Pet, nur bei aktiver Spielzeit (nicht AFK):
-	---     baseByRarity[Seltenheit] × min(1 + perLevel × (Level − 1), maxLevelFactor) × variantMultiplier × (Hybrid: hybridMultiplier)
-	--- Gestaffelt wie der Verkauf: ein Pet verdient seinen eigenen Verkaufspreis in 10 s (Gewöhnlich) bis 400 s
-	--- (Secret). 3 frühe Pets (Gewöhnlich bis Selten) bringen ca. 2–5 Münzen/s, also rund ein Drittel bis die Hälfte
-	--- dessen, was eine Minute Kampf oder Ziehen bringt (ca. 8/s); sie laufen beim Kämpfen und Ziehen mit. Alle Werte OFFEN.
+	--- Drei gewöhnliche Pets auf Level 1 verdienen zusammen den Listenpreis ihres Eis in 20 aktiven Sekunden.
+	--- In aktuellen Eiern folgen auf Common direkt Rare, Epic und Legendary. Uncommon ist nur für Altbestände.
 	petIncome = {
+		secondsPerEgg = 18.18, -- 15.12.2026 (Wunsch des Nutzers): Pet-Einnahmen +10 % (vorher 20)
+		--- 15.12.2026 (Wunsch des Nutzers: im Jura viel zu viele Münzen, mit mythischen Pets 5000-6000/s bei Eiern um
+		--- 30'000): Pet-Einkommen je Zeitalter des Herkunfts-Eis (bei Hybriden das Ei des Elternteils). Fehlt = 1.
+		--- Ab Jura alle Zeitalter gleich, sonst bringt das erste Kreide-Ei plötzlich das Doppelte des letzten Jura-Eis.
+		ageFactor = { Jura = 0.3, Kreide = 0.3, Eiszeit = 0.3 },
+		referenceTeamSize = 3,
+		rarityFactor = {
+			Common = 1,
+			Uncommon = 1.025,
+			Rare = 1.05,
+			Epic = 1.10,
+			Legendary = 1.15,
+			Mythic = 1.20,
+			Secret = 1.25,
+		} :: { [string]: number },
+		--- Nur für alte Arten ohne Herkunfts- oder Heim-Ei.
 		baseByRarity = {
 			Common = 0.5,
 			Uncommon = 1,
@@ -185,8 +208,7 @@ Economy.coins = {
 		} :: { [string]: number },
 		--- Hybride geben mehr (gleich wie beim Verkauf).
 		hybridMultiplier = 2,
-		--- 13.12.2026 (Wunsch des Nutzers: "das passive Einkommen von den Dinos fünffachen"): Faktor auf alle Werte
-		--- oben (Companions.getPetIncome; Server, Anzeige und Offline-Einkommen). Kampf-Münzen: siehe battlePetSeconds.
+		--- Alter ×5-Faktor nur für denselben Altbestand. Für Eier gilt secondsPerEgg.
 		incomeMultiplier = 5,
 		--- Gutschrift alle tickSeconds Sekunden (Server). Höchstens maxElapsedSeconds pro Gutschrift (Deckel gegen
 		--- Ruckler und Zeitsprünge), höchstens maxPerSecond für alle Pets eines Spielers zusammen (Schutz gegen Konfig-Fehler).
@@ -213,7 +235,7 @@ Economy.coins = {
 		offlineNoticeDelaySeconds = 6,
 		offlineNoticeMinSeconds = 60,
 		--- {coins} = gutgeschriebene Münzen, {time} = Abwesenheit ("45 Min.", "1 Std.").
-		offlineText = "Willkommen zurück! Deine Pets haben {coins} Münzen verdient ({time}).",
+		offlineText = "Welcome back! Your pets earned {coins} coins ({time}).",
 	},
 }
 

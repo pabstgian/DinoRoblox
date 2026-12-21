@@ -8,11 +8,251 @@
 	Passt der Wald nicht ins Budget, fallen gleichmässig verteilt ferne (dann mittlere) Bäume weg (fit).
 	Jede Vorlage trägt Attribut MeshSlot = "Tree<Art>" (später ein Mesh je Art).
 	Python-Nachbau: tools/mapview/detail_land.py (build_tree, fit_trees, tree_parts) – gleiche Masse.
+
+	Wald am Arenarand (19.12.2026): ArenaTrees baut die Bäume in Forest. Die separaten Bäume auf den Felsabsätzen behalten die Modelle vom 17.12.2026.
+	Voxel-Bäume (17.12.2026): Für jede alte Art (VOXEL) stehen jetzt Voxel-Modelle aus
+	ServerStorage.MapModels.Trees (Formen Rund/Hoch/Urzeit in Zeitalter-Farben). near = volles Modell,
+	mid = LOD/<Name>_Mid (~16–22 Teile), far = LOD/<Name>_Far (2 Teile). Welches Modell ein Baum bekommt,
+	hängt fest an seiner Lage (gleiche Map = gleiche Bäume). Fehlt ein Modell, baut der alte Code (buildTree).
+	Der Python-Nachbau kennt die Voxel-Bäume nicht.
 ]]
 
 local Blocks = require(script.Parent.Parent.Parent.Blocks)
+local ArenaTrees = require(script.Parent.ArenaTrees)
+
+local ServerStorage = game:GetService("ServerStorage")
 
 local Trees = {}
+
+--- Alte Art -> Voxel-Modelle mit Anteil (je Zeitalter alle drei Formen, 2–3 Farben).
+local VOXEL: { [string]: { { string | number } } } = {
+	SparseConifer = { { "Baum_Hoch_Trias", 0.6 }, { "Baum_Hoch", 0.4 } }, -- Trias
+	Cycad = { { "Baum_Trias", 0.55 }, { "Baum_Rund_Trias", 0.45 } }, -- Trias
+	TreeFern = { { "Baum_Urzeit", 1 } }, -- Jura
+	Araucaria = { { "Baum_Hoch", 1 } }, -- Jura
+	Ginkgo = { { "Baum_Rund", 0.8 }, { "Baum_Rund_Trias", 0.2 } }, -- Jura
+	Magnolia = { { "Baum_Sakura", 0.55 }, { "Baum_Herbst", 0.45 } }, -- Kreide
+	Sequoia = { { "Baum_Hoch_Vulkan", 0.5 }, { "Baum_Vulkan", 0.5 } }, -- Kreide
+	SnowFir = { { "Baum_Schnee", 0.7 }, { "Baum_Urzeit_Schnee", 0.3 } }, -- Eiszeit
+	Birch = { { "Baum_Rund_Schnee", 1 } }, -- Eiszeit
+}
+--- Grösse je Form, damit die Höhe bei Faktor 1 etwa der alten Art entspricht.
+local FORM_SCALE: { [string]: number } = { Rund = 0.72, Hoch = 0.85, Urzeit = 0.95 }
+
+local function voxelRoot(): Instance?
+	local mm = ServerStorage:FindFirstChild("MapModels")
+	return if mm then mm:FindFirstChild("Trees") else nil
+end
+
+--- Voxel-Modell für eine alte Art an der Lage (x, z), fest je Lage. nil = keins (alter Baum).
+local function pickVoxel(kind: string, x: number, z: number): string?
+	local list = VOXEL[kind]
+	if list == nil then
+		return nil
+	end
+	local r = (math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1
+	local acc = 0
+	for _, e in list do
+		acc += e[2] :: number
+		if r <= acc then
+			return e[1] :: string
+		end
+	end
+	return list[#list][1] :: string
+end
+
+--- Klon des Voxel-Modells (Stufe lod), skaliert auf s × Form-Faktor, ohne Kollision. Pivot = Stammfuss.
+local function voxelTemplate(name: string, s: number, lod: string, shadows: boolean): (Model?, number)
+	local root = voxelRoot()
+	local full = if root then root:FindFirstChild(name) else nil
+	if root == nil or full == nil then
+		return nil, 0
+	end
+	local src: Instance? = full
+	if lod ~= "near" then
+		local lodFolder = root:FindFirstChild("LOD")
+		src = if lodFolder then lodFolder:FindFirstChild(name .. (if lod == "mid" then "_Mid" else "_Far")) else nil
+	end
+	if src == nil or not src:IsA("Model") then
+		return nil, 0
+	end
+	local model = src:Clone() :: Model
+	model.Name = `Tree_{name}_{lod}`
+	model:SetAttribute("Lod", lod)
+	local scale = s * (FORM_SCALE[full:GetAttribute("Form") or ""] or 0.8)
+	if scale > 0 and math.abs(scale - 1) > 1e-3 then
+		model:ScaleTo(scale)
+	end
+	local n = 0
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			n += 1
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			if not (shadows and lod == "near") then
+				p.CastShadow = false
+			end
+		end
+	end
+	return model, n
+end
+
+--- Zusätzliche Hang-Bäume am Rand (höher oben): auf dem Bergmassiv (Absätze) und auf den Wiesen-Rampen vor den Bergen.
+local HANG = { massif = 110, ramps = 90, spacing = 24, rampStep = 20, minMassifY = 28, snowGap = 25 }
+
+local function hash01(a: number, b: number, seed: number): number
+	return (math.sin(a * 12.9898 + b * 78.233 + seed * 37.719) * 43758.5453) % 1
+end
+
+--- Wahl einer Art des Zeitalters nach Anteil (share), fest je Lage.
+local function pickKind(fo: any, ageId: string, x: number, z: number): string
+	local kinds = fo.ages[ageId] or fo.ages.Jura
+	local total = 0
+	for _, k in kinds do
+		total += k.share or 1
+	end
+	local r = hash01(x, z, 5) * total
+	for _, k in kinds do
+		r -= k.share or 1
+		if r <= 0 then
+			return k.kind
+		end
+	end
+	return kinds[#kinds].kind
+end
+
+--- Hang-Bäume als Plan-Einträge { x, y, z, kind, size, lod, yaw } (gleicher Raum wie plan.trees).
+local function hangTrees(plan: any, fo: any): { any }
+	local out = {}
+	local ageId = plan.ageId
+	local function lodAt(x: number, z: number): string
+		local d = if plan.playDist then plan.playDist(x, z) else math.huge
+		return if d < fo.lod.mid then "mid" else "far"
+	end
+	local function add(x: number, y: number, z: number)
+		local h = hash01(x, z, 11)
+		table.insert(out, {
+			x = x,
+			y = y,
+			z = z,
+			kind = pickKind(fo, ageId, x, z),
+			size = 2 + math.floor(h * 3), -- Grössen 2..4
+			lod = lodAt(x, z),
+			yaw = math.floor(hash01(z, x, 3) * 360),
+			hang = true,
+		})
+	end
+	local function farEnough(x: number, z: number, list: { any }, d: number): boolean
+		for _, o in list do
+			local ox, oz = o.x or o[1], o.z or o[3]
+			if (x - ox) ^ 2 + (z - oz) ^ 2 < d * d then
+				return false
+			end
+		end
+		return true
+	end
+	-- Bergmassiv: flache Absätze zwischen Fuss und Schneelinie, weg von den Fällen und den Massiv-eigenen Bäumen
+	local M = plan.massif
+	if M ~= nil and M.ledges == nil and M.cells then
+		pcall(function()
+			M:cells()
+		end)
+	end
+	if M ~= nil and M.ledges then
+		local own = {}
+		pcall(function()
+			for _, p in M:treeSpots() do
+				table.insert(own, p)
+			end
+			for _, p in M:strataTreeSpots() do
+				table.insert(own, p)
+			end
+		end)
+		local snow = if M.cfg and M.cfg.snowLine then M.cfg.snowLine[1] else 1e9
+		local cands = {}
+		for _, l in M.ledges do
+			local x, y, z, ny = l[1], l[2], l[3], l[4]
+			if ny >= 0.9 and y >= HANG.minMassifY and y <= snow - HANG.snowGap then
+				local ok = true
+				for _, f in M.falls or {} do
+					if math.abs(x - f[1]) < 30 and z > f[2] - 120 then
+						ok = false
+						break
+					end
+				end
+				if ok then
+					table.insert(cands, { hash01(x, z, 21), x, y, z })
+				end
+			end
+		end
+		table.sort(cands, function(a, b)
+			return a[1] < b[1]
+		end)
+		local picked = {}
+		for _, c in cands do
+			if #picked >= HANG.massif then
+				break
+			end
+			local x, z = c[2], c[4]
+			if farEnough(x, z, picked, HANG.spacing) and farEnough(x, z, own, HANG.spacing) then
+				table.insert(picked, { x = x, z = z })
+				add(x, c[3] - 0.5, z)
+			end
+		end
+	end
+	-- Wiesen-Rampen vor den Bergen: Raster mit Versatz, nur oberhalb der Ebene
+	if plan.ramps and plan.surface then
+		local cands = {}
+		for ri, r in plan.ramps do
+			if r.role ~= "ground" then
+				continue
+			end
+			local cf = CFrame.new(r.cx, 0, r.cz) * CFrame.Angles(0, r.yaw, 0)
+			local st = HANG.rampStep
+			for u = -r.sx * 0.44, r.sx * 0.44, st do
+				for v = -r.sz * 0.48, r.sz * 0.48, st do
+					local j1, j2 = hash01(u + ri, v, 31) - 0.5, hash01(v, u + ri, 37) - 0.5
+					local p = cf:PointToWorldSpace(Vector3.new(u + j1 * st * 0.8, 0, v + j2 * st * 0.8))
+					local x, z = p.X, p.Z
+					local y, role = plan.surface(x, z)
+					local ok = role == "ground" and y > plan.gy + 4
+					if ok and plan.inMountain and plan.inMountain(x, z, y + 3, 2) then
+						ok = false
+					end
+					if ok and plan.inMassif and plan.inMassif(x, z) then
+						ok = false
+					end
+					if ok and plan.playDist and plan.playDist(x, z) < fo.clear + 30 then
+						ok = false
+					end
+					if ok and plan.pathDist and plan.pathDist(x, z) < fo.pathClear then
+						ok = false
+					end
+					if ok then
+						table.insert(cands, { hash01(x, z, 41), x, y, z })
+					end
+				end
+			end
+		end
+		table.sort(cands, function(a, b)
+			return a[1] < b[1]
+		end)
+		local picked = {}
+		for _, c in cands do
+			if #picked >= HANG.ramps then
+				break
+			end
+			if farEnough(c[2], c[4], picked, HANG.spacing) then
+				table.insert(picked, { x = c[2], z = c[4] })
+				add(c[2], c[3] - 0.4, c[4])
+			end
+		end
+	end
+	return out
+end
+Trees.hangTrees = hangTrees
 
 type TB = { ctx: Blocks.Ctx, shadow: boolean, name: string }
 
@@ -284,6 +524,18 @@ end
 	(wie TB(ctx, frame, False, name) in detail_land.py), kein Schatten. Rückgabe: Model (Teile zählen im Kontext).
 ]]
 function Trees.buildAt(ctx: Blocks.Ctx, parent: Instance, frame: CFrame, kind: string, s: number, lod: string, theme: any, fo: any, name: string): Model
+	local vname = pickVoxel(kind, frame.Position.X, frame.Position.Z)
+	if vname then
+		local vm, n = voxelTemplate(vname, s, lod, false)
+		if vm then
+			vm.Name = name
+			vm:SetAttribute("ZFixSkip", true) -- Voxel-Bäume haben keine deckungsgleichen Flächen; spart Zeit beim Server-Start
+			vm:PivotTo(ctx.origin * frame)
+			vm.Parent = parent
+			ctx.counter.n += n
+			return vm
+		end
+	end
 	local model = Instance.new("Model")
 	model.Name = name
 	model:SetAttribute("MeshSlot", `Tree{kind}`)
@@ -346,13 +598,16 @@ function Trees.build(plan: any, land: any, theme: any, ctx: Blocks.Ctx, parent: 
 	local fo = land.forest
 	local templates: { [string]: Model } = {}
 	local costs: { [string]: number } = {}
-	local function key(t: any): string
-		return `{t.kind}|{t.size}|{t.lod}`
-	end
 	local function template(t: any): (Model, number)
-		local k = key(t)
+		local variant = ArenaTrees.variant(t)
+		local k = `{t.kind}|{variant}|{t.size}|{t.lod}`
 		if templates[k] == nil then
-			templates[k], costs[k] = makeTemplate(t.kind, t.size, t.lod, theme, fo, ctx.material)
+			local model, n = ArenaTrees.make(t.kind, variant, fo.sizes[t.size], t.lod, fo.nearShadows == true)
+			if model then
+				templates[k], costs[k] = model, n
+			else
+				templates[k], costs[k] = makeTemplate(t.kind, t.size, t.lod, theme, fo, ctx.material)
+			end
 		end
 		return templates[k], costs[k]
 	end
@@ -360,10 +615,58 @@ function Trees.build(plan: any, land: any, theme: any, ctx: Blocks.Ctx, parent: 
 		local _, n = template(t)
 		return n
 	end
-	local trees, dropped = Trees.fit(plan.trees, cost, allowed - #plan.bushes)
+	-- Voxel-Kronen sind breit: Bäume, die fast aufeinander stehen, weglassen (near vor mid vor far).
+	local spaced, tooClose = {}, 0
+	do
+		local CELL = 24
+		local grid: { [number]: { any } } = {}
+		local rank = { near = 1, mid = 2, far = 3 }
+		local order = table.clone(plan.trees)
+		for _, t in hangTrees(plan, fo) do
+			table.insert(order, t)
+		end
+		table.sort(order, function(a, b)
+			return (rank[a.lod] or 4) < (rank[b.lod] or 4)
+		end)
+		local keep: { [any]: boolean } = {}
+		for _, t in order do
+			local s = fo.sizes[t.size] or 1
+			local ok = VOXEL[t.kind] == nil
+			if not ok then
+				ok = true
+				local ci, ck = math.floor(t.x / CELL), math.floor(t.z / CELL)
+				for di = -1, 1 do
+					for dk = -1, 1 do
+						for _, o in grid[(ci + di) * 100000 + (ck + dk)] or {} do
+							local min = 5 * (s + (fo.sizes[o.size] or 1))
+							if (t.x - o.x) ^ 2 + (t.z - o.z) ^ 2 < min * min then
+								ok = false
+							end
+						end
+					end
+				end
+				if ok then
+					local g = ci * 100000 + ck
+					grid[g] = grid[g] or {}
+					table.insert(grid[g], t)
+				end
+			end
+			keep[t] = ok
+		end
+		for _, t in order do
+			if keep[t] then
+				table.insert(spaced, t)
+			else
+				tooClose += 1
+			end
+		end
+	end
+	local trees, dropped = Trees.fit(spaced, cost, allowed - #plan.bushes)
+	dropped += tooClose
 	local counts: { [string]: number } = { dropped = dropped, trees = #trees }
 	local forest = Instance.new("Folder")
 	forest.Name = "Forest"
+	forest:SetAttribute("ZFixSkip", true) -- ZFix (MapService) überspringt den Wald: Voxel-Bäume ohne deckungsgleiche Flächen
 	forest.Parent = parent
 	for _, t in trees do
 		local model, n = template(t)

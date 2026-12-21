@@ -251,7 +251,7 @@ function MenuController.open(id: string, args: any?): boolean
 	end
 	local handle = getWindow(id)
 	if handle == nil then
-		Kit.toast("Dieses Fenster ist gerade nicht verfügbar.", "warning")
+		Kit.toast("This window is not available right now.", "warning")
 		return false
 	end
 	if not isHandleOpen(handle) then
@@ -263,7 +263,7 @@ function MenuController.open(id: string, args: any?): boolean
 	local ok, err = pcall(handle.open, args)
 	if not ok then
 		warn(`[Menü] Fenster {id} öffnen fehlgeschlagen: {err}`)
-		Kit.toast("Das Fenster konnte nicht geöffnet werden.", "warning")
+		Kit.toast("The window could not be opened.", "warning")
 		return false
 	end
 	return true
@@ -453,10 +453,10 @@ local function listenGlobal()
 				shown = pcall(function()
 					local StyleKit = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript) :: any
 					StyleKit.reward({
-						title = "WILLKOMMEN ZURÜCK!",
+						title = "WELCOME BACK!",
 						icon = "coins",
-						items = { { icon = "coins", amount = "+" .. Kit.fmt.int(amount), label = "Münzen" } },
-						text = "Deine Pets haben für dich gesammelt.",
+						items = { { icon = "coins", amount = "+" .. Kit.fmt.int(amount), label = "Coins" } },
+						text = "Your pets collected for you.",
 						sound = "none",
 					})
 				end)
@@ -473,40 +473,11 @@ local function listenGlobal()
 		if type(info) ~= "table" or type(info.dinoId) ~= "string" then
 			return
 		end
-		local name = Kit.dinoName(info.dinoId)
-		if State.getSetting("notifications") ~= false then
-			controllerCall("SoundController", "play", "levelUp") -- Sound nur mit der Meldung
-		end
-		if info.maxed then
-			optionalToast(`{name} hat das Höchstlevel erreicht!`, "success", SETTINGS.levelUpToastSeconds)
-		else
-			optionalToast(`{name} ist jetzt Level {info.newLevel or "?"}!`, "success", SETTINGS.levelUpToastSeconds)
-		end
+		-- 15.12.2026 (Wunsch des Nutzers): keine grünen Level-Up-Meldungen mehr (wirkten wie ein Sieg, auch nach
+		-- einer Niederlage). Das Level steht im Inventar und im Ergebnis; das Modell wächst weiterhin.
 	end)
 
-	-- Lexikon
-	-- STUDIO-TEST: Das Zieh-Fenster zeigt neue Einträge schon in seiner Enthüllung; dann erscheint diese Meldung doppelt
-	-- (Einstellung "Benachrichtigungen" schaltet sie ab).
-	Remotes.listen("Lexicon", "NewEntry", function(payload)
-		if type(payload) ~= "table" or type(payload.entries) ~= "table" then
-			return
-		end
-		local entries = payload.entries
-		if #entries == 0 then
-			return
-		end
-		if #entries > 1 then
-			optionalToast(`{payload.message or "Neu im Lexikon!"} ({#entries} Einträge)`, "success")
-			return
-		end
-		local entry = entries[1]
-		local name = if type(entry.id) == "string" then Kit.dinoName(entry.id) else "?"
-		if entry.isNewEntry then
-			optionalToast(`Neu im Lexikon: {name}!`, "success")
-		else
-			optionalToast(`Neue Variante im Lexikon: {name} ({Theme.variantName(entry.variant)})`, "info")
-		end
-	end)
+	-- 19.12.2026 (Wunsch des Nutzers): keine Meldung "Neu im Lexikon" mehr. Neue Arten zeigt die Karte mit "NEU!".
 
 	-- Saison-Pass: Stufe erreicht
 	Remotes.listen("SeasonPass", "XpGained", function(info)
@@ -514,7 +485,7 @@ local function listenGlobal()
 			return
 		end
 		if type(info.tier) == "number" and type(info.previousTier) == "number" and info.tier > info.previousTier then
-			optionalToast(`Saison-Pass: Stufe {info.tier} erreicht! Hol dir deine Belohnung ab.`, "success", SETTINGS.tierToastSeconds)
+			optionalToast(`Season pass: level {info.tier} reached! Claim your reward.`, "success", SETTINGS.tierToastSeconds)
 		end
 	end)
 	-- Rebirth und Welten (07.12.2026): Effekte, Meldung, roter Punkt am Menü-Knopf "Rebirth"
@@ -548,7 +519,7 @@ local function listenGlobal()
 		if type(payload) ~= "table" then
 			return
 		end
-		local title = if type(payload.title) == "string" and payload.title ~= "" then payload.title else "Neues Zeitalter offen!"
+		local title = if type(payload.title) == "string" and payload.title ~= "" then payload.title else "New era open!"
 		local body = if type(payload.body) == "string" then payload.body else ""
 		-- mega fast-paced 08.12.2026: Etappe II/III (payload.stage > 1) geht im Minutentakt auf. Sie bekommt nur das
 		-- kleinere Banner aus RebirthFx (mit payload.title/body), keine zusätzliche Meldung; im Kampf wartet das Banner,
@@ -605,8 +576,16 @@ local ZONE_HANDLERS: { [string]: (zoneName: string, zone: any, info: any) -> () 
 	Lab = function()
 		MenuController.open("Lab")
 	end,
+	-- 14.12.2026 (Wunsch des Nutzers): E am Park-Portal reist direkt auf den Ankunftskreis des eigenen Parks.
+	-- Die Liste der Parks bleibt über den HUD-Knopf "Parks". Ohne ParkController: Liste wie bisher.
 	Park = function()
-		MenuController.open("Park")
+		local module = controllersFolder:FindFirstChild("ParkController")
+		local ok, controller = pcall(require, module)
+		if ok and type(controller) == "table" and type(controller.visit) == "function" then
+			controller.visit(Players.LocalPlayer.UserId)
+		else
+			MenuController.open("Park")
+		end
 	end,
 	Trade = function()
 		MenuController.open("Trade")
@@ -674,7 +653,7 @@ local function connectEggPrompts()
 			return
 		end
 		if not MenuController.open("Shop", { tab = "packs", egg = eggId }) and localPlayer:GetAttribute("InBattle") ~= true then
-			Kit.toast("Der Shop ist gerade nicht verfügbar.", "warning")
+			Kit.toast("The shop is not available right now.", "warning")
 		end
 	end)
 end
@@ -715,7 +694,7 @@ local function watchEggUnlocks()
 		end
 		if #names > 0 then
 			table.sort(names)
-			Kit.toast(`🥚 Neu offen: {table.concat(names, ", ")}`, "success", SETTINGS.eggUnlockToastSeconds)
+			Kit.toast(`🥚 Now open: {table.concat(names, ", ")}`, "success", SETTINGS.eggUnlockToastSeconds)
 		end
 	end)
 end
@@ -760,6 +739,10 @@ function MenuController:Start()
 	ctx = contextOrError
 	started = true
 
+	local monitor = script:FindFirstChild("OverlayFocus")
+	if monitor and monitor:IsA("ModuleScript") then
+		require(monitor)()
+	end
 	State.start()
 	local okHud, hudOrError = pcall(Hud.new, ctx)
 	if okHud then

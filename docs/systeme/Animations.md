@@ -351,3 +351,105 @@ A.play(m, "Victory", { style = "VictoryDance" })
     K.O. am Boden, Quetzarex läuft auf den Flügeln wie Quetzalcoatlus, Microspinus gleitet (wenig Flügelschlag),
     Troodactyl rüttelt (schneller Schlag im Stand), Pachytops Kopfstoss, Dilophoraptor zischt. Alle 50 Hybride
     einmal `Idle`, `Walk`, `Attack`, `Special`, `KO`: keine Warnung `[Animations] Fehler bei ...`.
+
+## 11. Angriffs-Effekte: Politur, Uhr und Angriffs-Labor (14.12.2026)
+
+Dieser Abschnitt wurde am 14.12.2026 neu angelegt (auf diesem Rechner fehlte er, ebenso `tools/attacks/check.py`).
+
+**Dateien**
+
+| Datei | Aufgabe |
+|---|---|
+| `Shared/Animations/Clock.luau` | Angriffs-Uhr: Tempo, Pause, Einzelbild. Im Spiel Tempo 1. |
+| `BattleUIController/AttackFxKit.luau` | Gemeinsame Formen: Glühkugel, Stern, weicher Ring, feiner Ring, spitze Linie, Bogen, Blitz, Funken. Nur Roblox-eigene Texturen. |
+| `BattleUIController/AttackFxBlocks.luau` | Alle Bausteine, auf dem Kit gebaut. Neu: `crit`, `whiff`, überarbeitetes `deflect`, acht kleine Treffer-Bausteine. |
+| `BattleUIController/AttackFx.luau` | Hit-Stop, Rückstoss, Treffer-Arten, Zeit über die Uhr. |
+| `BattleUIController/Strikes.luau`, `Arena.luau` | Fristen, Bewegung und Wackeln über die Uhr; `Arena:recoil`. |
+| `BattleUIController/AttackLab.luau` | Angriffs-Labor (nur Studio). |
+| `tools/attacks/check.py` | Prüft Rezepte gegen Bausteine. |
+
+**Regeln der Politur**
+
+- Keine harten Kanten: Linien laufen spitz zu, Kugeln haben weissen Kern, Farbrand und weichen Rand, Ringe sind
+  feine Linien mit weichem Schein, Stacheln sind spitze Dreiecke, Brocken sind rund.
+- Alles blendet ein und aus. Nichts verschwindet, solange es sichtbar ist.
+- Qualität 0 ist gewollt einfach (weniger Teile, kein Schein), Qualität 1 und 2 fügen Schein, Kern und Partikel hinzu.
+- Abbruch räumt sofort auf (`AttackFx:cancel`).
+- Hit-Stop: Krit 3 Bilder, Stufe 5 zwei (Normalangriff); Super und Krit 4, Stufe 4 und 5 drei (Bubble). Nie bei
+  Ausgewichen oder Blockiert.
+- Rückstoss nach Wucht (`Arena:recoil`), Blockiert 40 %, Ausgewichen keiner. Kamera-Wackeln klingt weich aus.
+- Treffer-Arten: Krit = weisser Kreuz-Stern, Blockiert = grüne Ringe und Abpraller, Ausgewichen = Luftlinien vorbei.
+- Helligkeit gedämpft (Wunsch des Nutzers, 14.12.2026): kein Neon als Standard, kleiner Kern, Schein über
+  Transparenz und Farbverlauf statt voller Helligkeit, Punktlichter schwächer. Kein eigener Bloom im Kampf.
+- Kleine Treffer-Effekte sitzen vor dem Ziel (dem Angreifer zugewandt) und sind mindestens 28 % der Zielhöhe gross.
+
+**Kleine Treffer-Bausteine (Normalangriff)**
+
+| Baustein | Form | Richtung | Rhythmus |
+|---|---|---|---|
+| `bite` | zwei Zahnbögen | schliessen sich | 1 Schlag |
+| `claw` | drei gebogene Risse | schräg | 3 kurz versetzt |
+| `thud` | Bodenring und Staub | nach aussen | 1 |
+| `spark` | Lichtpunkt und Funken | zurück zum Angreifer | 1 |
+| `push` | Druckring und drei Luftlinien | vorwärts durchs Ziel | 1 |
+| `drop` | dicke Linie | senkrecht von oben | 1, dann Ring |
+| `peck` / `peck:2` | kurze Stiche | schräg von oben | 1 oder 2 im Takt 0,11 s |
+| `sweep:r`, `:l`, `:up`, `:down` | Sichel | je eine Richtung | 1 |
+| `jab`, `jab:2`, `jab:3` | parallele Stich-Linien | vom Angreifer ins Ziel | 1 |
+| `steps:2`, `steps:3` | Tritt-Ringe mit Staub | laufen aufs Ziel zu | Takt 0,09 s |
+| `ripple:3` | Bodenringe | nach aussen | Takt 0,1 s |
+| `chip` | runde Splitter | springen im Bogen weg | 1 |
+| `feathers`, `leaves`, `bubbles` | Flocken, Blätter, Blasen | trudeln, wirbeln, steigen | 1 |
+
+**Die 22 einfachen Dinos** (Normalangriff: Bewegung, Tempo, Nachbewegung, Baustein; Bubble: Bausteine)
+
+| Dino | Bewegung | Tempo | Danach | Normal | Bubble |
+|---|---|---|---|---|---|
+| Eoraptor | snap | 1.4 | hop | bite | warp, star |
+| Mussaurus | headbutt | 1.1 | settle | push | star, leaves |
+| Staurikosaurus | snap | 1.6 | shake | claw | sparks:3 |
+| Melanorosaurus | stomp | 0.9 | settle | thud | dust |
+| Camarasaurus | neckSlam | 0.85 | settle | drop | leaves, ring |
+| Guanlong | bite | 1.25 | settle | sweep:down | sparks:2, star |
+| Gigantspinosaurus | ram | 1.0 | settle | jab:2 | spikeBurst |
+| Huayangosaurus | tailSwing | 1.1 | tailFlick | sweep:r | slash:2 |
+| Iguanodon | armSwipe | 1.0 | settle | jab | tracer, spark |
+| Gallimimus | hop | 1.3 | settle | steps:2 | warp, thud |
+| Oviraptor | peck | 1.3 | settle | peck | suck, spark |
+| Maiasaura | headSwing | 0.95 | settle | sweep:l | ring, thud |
+| Protoceratops | snap | 1.15 | recoil | leaves | bite, dust |
+| Psittacosaurus | peck | 1.35 | hop | peck:2 | sparks:3 |
+| Euoplocephalus | tailSwing | 0.9 | settle | chip | dust |
+| Saltasaurus | trample | 1.1 | settle | steps:3 | spikeBurst |
+| Nodosaurus | ram | 0.8 | recoil | spark | ring, dust |
+| Kosmoceratops | gore | 1.2 | settle | jab:3 | sparks:3, star |
+| Dodo | peck | 1.5 | hop | feathers | feathers, star |
+| Castoroides | tailSlap | 1.0 | settle | ripple:3 | splash |
+| Procoptodon | kick | 1.1 | hop | sweep:up | star, dust |
+| Kairuku | peck | 1.2 | settle | bubbles | bubbles, splash |
+
+Gallovi steht im Abschnitt Hybride und wird mit Teil 3 behandelt.
+
+**Angriffs-Labor** (Studio, Knopf «Angriffe» unten rechts)
+
+- Tempo 1×, 0,5×, 0,25×, 0,1× (Taste T), Pause (Leertaste), Bild vor und zurück (Punkt und Komma), Schleife (L).
+- Kamera: Kampf, Beide, Angreifer, Ziel, Oben (Taste K).
+- Liste umschalten zwischen Dinos und Bausteinen (Galerie aller Bausteine mit Vorlage aus `docs/VFX.md`).
+- Messwerte: Zeit, Bausteine, Hit-Stops, Instanzen. Schalter «Hit-Stop» zum Vergleich mit und ohne.
+- `AttackLab.checkAll()` und `AttackLab.checkBlocks()` prüfen alle Angriffe und alle Bausteine in Qualität 2 und 0.
+
+**Prüfung**
+
+```
+python -I -B tools/attacks/check.py --tabelle
+```
+
+Stand 14.12.2026: 224 Einträge (100 Hybride), 61 Bausteine, keine Befunde.
+
+**Getestet und offen**
+
+- Getestet in der Edit-Vorschau (ohne Play): alle Bausteine in Qualität 2, 1 und 0 ohne Fehler, nach 5 s kein Rest;
+  Spitze 42 Instanzen je Baustein. Vorher-Nachher-Bilder der 10 Angriffe in `VFX/vergleich/` (nicht im Repo).
+- Offen (braucht einen Play-Test): Hit-Stop und Rückstoss im echten Kampf, Labor-Bedienung, `checkAll()` und
+  `checkBlocks()`, Handy-Leistung, Zuschauer-Ansicht.
+- Offen: Töne (Teil 5), eigener Abschluss je Hybrid (Teil 3), Aufnahme-, Boss-, Netz- und Handy-Modus im Labor.

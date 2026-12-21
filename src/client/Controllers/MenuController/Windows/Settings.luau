@@ -2,8 +2,8 @@
 --[[
 	Windows/Settings.luau – Einstellungen (Agent 28).
 
-	Alle Einstellungen gelten nur für diese Sitzung: Es gibt keinen Server-Speicher für Anzeige-Einstellungen
-	(nur Handelsanfragen und Siegesanimation haben eine eigene Server-Seite). Die Standardwerte stehen in
+	20.12.2026: Alle Einstellungen werden gespeichert (Controllers/SettingsSaveController, Server
+	PlayerSettingsService), ausser dem Spiel-Modus Handy/PC (Wahl auf dem Ladebildschirm). Die Standardwerte stehen in
 	State.luau (DEFAULT_SETTINGS) und sind zugleich die Werte beim Spielstart.
 
 	Wirkung:
@@ -13,6 +13,7 @@
 	                          setzt die SoundGroups sofort (live, auch während des Ziehens am Regler).
 	                          Standard: Config/Sounds.defaultVolume (Gesamt 1.0, Musik 0.5, Effekte 0.9).
 	  Menü-Grösse             Kit.Settings.targetHeight* (Zielhöhe = Standard / Faktor) + Kit.refreshLayout()
+	  Spiel-Modus             DeviceMode.set("phone" | "pc") (Leistung; wirkt sofort in der ganzen Welt)
 	  3D-Vorschau in Karten   Kit.Settings.use3D (gilt für neu gebaute Karten; Liste neu öffnen)
 	  (Tooltips: 12.12.2026 entfernt, Kit.Settings.tooltips = false)
 	  Benachrichtigungen      State-Einstellung "notifications" (Meldungen der Menüs; Kampf und Ziehen haben eigene)
@@ -41,9 +42,9 @@ local SETTINGS = {
 
 --- Lautstärke-Regler in dieser Reihenfolge (kind wie SoundController.setVolume / Config/Sounds.settingsKeys).
 local VOLUME_ROWS = {
-	{ kind = "master", label = "Gesamt" },
-	{ kind = "music", label = "Musik" },
-	{ kind = "sfx", label = "Effekte" },
+	{ kind = "master", label = "Total" },
+	{ kind = "music", label = "Music" },
+	{ kind = "sfx", label = "Effects" },
 }
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -69,11 +70,12 @@ return function(ctx)
 	local BattleConfig = ctx.Config.Battle
 
 	-- Ausgangswerte der Zielhöhe (vor jeder Änderung durch diese Einstellung)
-	local basePc = Kit.Settings.targetHeightPc
-	local baseTouch = Kit.Settings.targetHeightTouch
+	-- 20.12.2026: SettingsSaveController kann die gespeicherte Grösse schon angewendet haben und merkt sich die Ausgangswerte
+	local basePc = Kit.Settings.baseHeightPc or Kit.Settings.targetHeightPc
+	local baseTouch = Kit.Settings.baseHeightTouch or Kit.Settings.targetHeightTouch
 
 	local win = UI.panel({
-		title = "Einstellungen",
+		title = "Settings",
 		icon = "settings",
 		name = "Settings",
 		family = "social",
@@ -166,14 +168,14 @@ return function(ctx)
 				local current = response.victoryAnimation or id
 				State.setSetting("victoryAnimation", current)
 				paintVictory(current)
-				Kit.toast(Util.messageOf(response, "Siegesanimation gespeichert."), "success")
+				Kit.toast(Util.messageOf(response, "Victory animation saved."), "success")
 			else
 				paintVictory(State.getSetting("victoryAnimation"))
-				Kit.toast(Util.messageOf(ok and response or nil, "Das ging gerade nicht."), "warning")
+				Kit.toast(Util.messageOf(ok and response or nil, "That didn't work just now."), "warning")
 			end
 			if victoryInfo then
 				local current = State.getSetting("victoryAnimation")
-				victoryInfo.Text = if current ~= "" then "Gespeichert." else ""
+				victoryInfo.Text = if current ~= "" then "Saved." else ""
 			end
 		end)
 	end
@@ -192,12 +194,12 @@ return function(ctx)
 			local ok, response = Remotes.invoke("Battle", "SetInvitesEnabled", enabled)
 			invitesBusy = false
 			if ok and type(response) == "table" and response.ok == true then
-				Kit.toast(Util.messageOf(response, "Gespeichert."), "success")
+				Kit.toast(Util.messageOf(response, "Saved."), "success")
 			else
 				if invitesToggle then
 					invitesToggle.set(not enabled)
 				end
-				Kit.toast(Util.messageOf(ok and response or nil, "Das ging gerade nicht."), "warning")
+				Kit.toast(Util.messageOf(ok and response or nil, "That didn't work just now."), "warning")
 			end
 		end)
 	end
@@ -292,11 +294,11 @@ return function(ctx)
 		local enabled, button
 		local function set(value)
 			enabled = value
-			button.setText(if value then "An" else "Aus")
+			button.setText(if value then "On" else "Off")
 			button.setColor(if value then "confirm" else "deny")
 		end
 		button = UI.button({
-			name = "Toggle", parent = row, text = "An", size = Vector2.new(86, 44),
+			name = "Toggle", parent = row, text = "On", size = Vector2.new(86, 44),
 			position = UDim2.new(1, -14, 0.5, 0), anchor = Vector2.new(1, 0.5),
 			onClick = function()
 				set(not enabled)
@@ -330,12 +332,52 @@ return function(ctx)
 		})
 	end
 
-	caption(soundSection, "Die Lautstärke gilt für diese Sitzung.")
+	caption(soundSection, "Your settings are saved.")
 
 	local displaySection = section("Anzeige")
+
+	-- 20.12.2026 (Wunsch des Nutzers): Spiel-Modus wie auf dem Startbildschirm (Shared/Modules/DeviceMode), wirkt sofort
+	do
+		local DeviceMode = require(ReplicatedStorage.Shared.Modules.DeviceMode)
+		local modeRow = UI.new("Frame", {
+			Name = "ModeRow", Size = UDim2.new(1, 0, 0, 82), LayoutOrder = nextOrder(),
+			BackgroundColor3 = C.panelTop, corner = 10, stroke = { color = C.fieldStroke, thickness = 2 },
+		}, displaySection)
+		local modeTitle = UI.text({
+			text = "Spiel-Modus", align = "Left", size = 21, Position = UDim2.fromOffset(14, 8),
+			Size = UDim2.new(1, -254, 0, 26), textStroke = 1.6,
+		}, modeRow)
+		modeTitle.Name = "Title"
+		local modeInfo = UI.text({
+			text = "", align = "Left", color = C.textDim, TextScaled = true, TextWrapped = true,
+			Position = UDim2.fromOffset(14, 34), Size = UDim2.new(1, -254, 0, 39), textStroke = 1.6,
+		}, modeRow)
+		UI.new("UITextSizeConstraint", { MaxTextSize = 16 }, modeInfo)
+		local modeButtons = {}
+		local function paintMode()
+			local mode = DeviceMode.get()
+			for id, button in modeButtons do
+				button.setColor(if id == mode then "confirm" else "inactive")
+			end
+			modeInfo.Text = if mode == "phone" then "Smoother, less decoration." else "Full graphics with all effects."
+		end
+		for i, entry in { { id = "phone", text = "Phone" }, { id = "pc", text = "PC" } } do
+			modeButtons[entry.id] = UI.button({
+				name = entry.id, parent = modeRow, text = entry.text, color = "inactive", textSize = 20,
+				size = Vector2.new(106, 46), anchor = Vector2.new(1, 0.5),
+				position = UDim2.new(1, -14 - (2 - i) * 114, 0.5, 0),
+				onClick = function()
+					DeviceMode.set(entry.id)
+				end,
+			})
+		end
+		DeviceMode.onChosen(paintMode)
+		paintMode()
+	end
+
 	slider({
 		parent = displaySection,
-		label = "Menü-Grösse",
+		label = "Menu size",
 		min = SETTINGS.scaleMin,
 		max = SETTINGS.scaleMax,
 		step = SETTINGS.scaleStep,
@@ -357,8 +399,8 @@ return function(ctx)
 	})
 	switch({
 		parent = displaySection,
-		label = "3D-Vorschau in Karten",
-		description = "Zeigt bewegliche Dinos beim nächsten Öffnen der Karten.",
+		label = "3D preview in cards",
+		description = "Shows moving dinos the next time you open the cards.",
 		value = State.getSetting("preview3D") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -368,13 +410,13 @@ return function(ctx)
 		end,
 	})
 
-	caption(displaySection, "Die Grösse passt sich dem Bildschirm an.")
+	caption(displaySection, "The size adapts to your screen.")
 
 	local notifySection = section("Spiel")
 	switch({
 		parent = notifySection,
-		label = "Benachrichtigungen",
-		description = "Zeigt neue Level, Lexikon-Einträge und Handelsanfragen.",
+		label = "Notifications",
+		description = "Shows new levels, index entries and trade requests.",
 		value = State.getSetting("notifications") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -383,8 +425,8 @@ return function(ctx)
 	})
 	switch({
 		parent = notifySection,
-		label = "Pets anzeigen",
-		description = "Blendet alle Begleiter in der Welt ein.",
+		label = "Show pets",
+		description = "Shows all companions in the world.",
 		value = State.getSetting("showOwnCompanions") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -394,8 +436,8 @@ return function(ctx)
 	})
 	switch({
 		parent = notifySection,
-		label = "Pets anderer Spieler",
-		description = "Schalte fremde Begleiter auf vollen Servern aus.",
+		label = "Other players' pets",
+		description = "Turn off other companions on full servers.",
 		value = State.getSetting("showOtherCompanions") ~= false,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
@@ -404,14 +446,14 @@ return function(ctx)
 		end,
 	})
 
-	local battleSection = section("Kampf")
+	local battleSection = section("Battle")
 	UI.text({
-		text = "Siegesanimation", size = 22, align = "Left",
+		text = "Victory animation", size = 22, align = "Left",
 		Size = UDim2.new(1, 0, 0, 27), LayoutOrder = nextOrder(),
 	}, battleSection)
 	local shortNames = {
-		RoarShockwave = "Brüllen", StompDust = "Stampfen", BoneFireworks = "Feuerwerk",
-		Meteor = "Meteor", CrownDrop = "Krone", VictoryDance = "Siegestanz",
+		RoarShockwave = "Roars", StompDust = "Stampfen", BoneFireworks = "Feuerwerk",
+		Meteor = "Meteor", CrownDrop = "Krone", VictoryDance = "Victory Dance",
 	}
 	local current = State.getSetting("victoryAnimation")
 	local row
@@ -436,15 +478,15 @@ return function(ctx)
 	victoryInfo = caption(battleSection, "")
 	invitesToggle = switch({
 		parent = battleSection,
-		label = "Kampf-Einladungen annehmen",
-		description = "Erlaubt Herausforderungen von Freunden. Wird gespeichert.",
+		label = "Accept battle invites",
+		description = "Allows challenges from friends. Is saved.",
 		value = true,
 		layoutOrder = nextOrder(),
 		onChanged = function(value)
 			setInvites(value)
 		end,
 	})
-	caption(battleSection, "Handelsanfragen verwaltest du im Handel.")
+	caption(battleSection, "You manage trade requests in the trade window.")
 	selectPage(1)
 
 	handle.open = function()

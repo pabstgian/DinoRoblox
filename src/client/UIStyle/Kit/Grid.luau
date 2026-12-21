@@ -63,7 +63,7 @@ function Grid.new(opts: { [string]: any }): GridHandle
 	}, scroll)
 	local empty: TextLabel = Base.text({
 		Name = "Empty",
-		text = opts.emptyText or "Hier ist noch nichts.",
+		text = opts.emptyText or "There is nothing here yet.",
 		size = Theme.textSize.large,
 		Size = UDim2.new(1, 0, 0, 80),
 		Visible = false,

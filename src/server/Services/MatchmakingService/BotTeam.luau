@@ -31,6 +31,7 @@ local GameData = requireChild(Shared, "Data")
 local Strength = requireChild(script.Parent, "Strength")
 
 local Balance = GameData.Balance
+local Dragons = requireChild(Shared:WaitForChild("Config"), "Dragons")
 
 local BotTeam = {}
 
@@ -44,7 +45,19 @@ export type BotDino = {
 --- Dino-IDs je Art ("D" = Dino, "H" = Hybrid) und Seltenheit, sortiert (einmal gebaut).
 local poolCache: { [string]: { string } } = {}
 
-local function getPool(isHybrid: boolean, rarity: string): { string }
+--- dragon (20.12.2026): Drachen statt Dinos (Gegner eines Drachen-Teams), gibt es nur mit Config/Dragons.live.
+local function getPool(isHybrid: boolean, rarity: string, dragon: boolean?): { string }
+	if dragon and not isHybrid then
+		local dragons = poolCache["R:" .. rarity]
+		if dragons == nil then
+			dragons = {}
+			for _, dinoId in getPool(false, rarity) do
+				table.insert(dragons, Dragons.idFor(dinoId))
+			end
+			poolCache["R:" .. rarity] = dragons
+		end
+		return dragons
+	end
 	local key = (if isHybrid then "H:" else "D:") .. rarity
 	local cached = poolCache[key]
 	if cached ~= nil then
@@ -53,7 +66,7 @@ local function getPool(isHybrid: boolean, rarity: string): { string }
 	local source = if isHybrid then GameData.HybridStats else GameData.DinoStats
 	local list: { string } = {}
 	for dinoId, entry in source do
-		if type(entry) == "table" and entry.rarity == rarity and GameData.getKind(dinoId) ~= nil then
+		if type(entry) == "table" and entry.rarity == rarity and rarity ~= "Godly" and entry.limited ~= true and GameData.getKind(dinoId) ~= nil then -- 18.12.2026: keine Limited-Dinos (Shop) in Bot-Teams
 			table.insert(list, dinoId)
 		end
 	end
@@ -154,6 +167,7 @@ local function planSlot(reference: any, target: number, used: { [string]: boolea
 	local botConfig = Config.Matchmaking.bot
 	local refRarity: string = GameData.getRarity(reference.dinoId) or "Common"
 	local refHybrid = GameData.getKind(reference.dinoId) == "Hybrid"
+	local refDragon = Dragons.dinoOf(reference.dinoId) ~= nil
 	local variant: string = if botConfig.copyVariants and type(reference.variant) == "string"
 		then reference.variant
 		else "None"
@@ -172,7 +186,7 @@ local function planSlot(reference: any, target: number, used: { [string]: boolea
 	for rarityIndex, rarity in rarities do
 		local isOwnRarity = rarityIndex == #rarities
 		for _, isHybrid in kinds do
-			local dinoId = pickUnused(getPool(isHybrid, rarity), used, rng, if isHybrid then fits else nil)
+			local dinoId = pickUnused(getPool(isHybrid, rarity, refDragon), used, rng, if isHybrid then fits else nil)
 			if dinoId ~= nil then
 				local dino, strength = tryCandidate(dinoId, variant, fossilized, target, not isOwnRarity)
 				if dino ~= nil then
@@ -201,7 +215,7 @@ local function planSlot(reference: any, target: number, used: { [string]: boolea
 		local neighbor = if index == nil then nil elseif chosenStrength < target then order[index + 1] else order[index - 1]
 		if neighbor ~= nil then
 			for _, isHybrid in kinds do
-				local dinoId = pickUnused(getPool(isHybrid, neighbor), used, rng, if isHybrid then fits else nil)
+				local dinoId = pickUnused(getPool(isHybrid, neighbor, refDragon), used, rng, if isHybrid then fits else nil)
 				if dinoId ~= nil then
 					local dino, strength = tryCandidate(dinoId, variant, fossilized, target, true)
 					if dino ~= nil and math.abs(strength - target) < math.abs(chosenStrength - target) then

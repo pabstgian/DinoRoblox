@@ -20,6 +20,8 @@
 ]]
 
 local Recipes = require(script.Parent:WaitForChild("AttackRecipes") :: ModuleScript)
+-- 19.12.2026: Signatur-Angriff je Art (3D-Szenen, Einschläge), Hybride mischen beide Eltern
+local Signatures = require(script.Parent:WaitForChild("AttackSignatures") :: ModuleScript) :: any
 
 local CreatureStats = require(script.Parent.Parent:WaitForChild("Data"):WaitForChild("CreatureStats") :: ModuleScript)
 
@@ -74,7 +76,120 @@ for id, creature in CreatureStats.list do
 	end
 end
 
+-- 20.12.2026: Drachen kämpfen wie ihre Dino-Art, bis sie ein eigenes Rezept haben (Config/Dragons)
+local Dragons = (require :: any)(script.Parent.Parent:WaitForChild("Config"):WaitForChild("Dragons"))
+if Dragons.live then
+	-- 21.12.2026: eigenes Rezept und eigene Szene je Drache (Schlüssel = Modell-Name)
+	local own = (require :: any)(script.Parent:WaitForChild("DragonAttacks")).list
+	for id, slot in Dragons.byId do
+		local entry = own[slot.model]
+		if entry and not resolved[id] then
+			resolved[id] = entry.recipe
+			Signatures.add(id, entry.signature)
+		end
+		if not resolved[id] and resolved[slot.dino] then
+			resolved[id] = resolved[slot.dino]
+			sourceIds[id] = slot.dino
+		end
+	end
+end
+
+-------------------------------------------------------------------------------- Hybride aus den Eltern (19.12.2026)
+-- Eltern aus Config.Hybrids (byId[id].parents). Spät geladen, damit Config und Animationen sich nicht gegenseitig
+-- laden. Neue Hybride ohne eigenes Rezept bekommen hier automatisch eines.
+local hybridById: any = nil
+local function parentsOf(id: string): { string }?
+	if hybridById == nil then
+		local ok, result = pcall(function()
+			local config = script.Parent.Parent:WaitForChild("Config", 5)
+			local m = config and config:FindFirstChild("Hybrids")
+			return if m then (require(m :: ModuleScript) :: any) else nil
+		end)
+		local byId: any = {}
+		if ok and type(result) == "table" then
+			for key, entry in result.byId or {} do
+				byId[key] = entry
+			end
+			for _, entry in result.list or {} do
+				if type(entry) == "table" and entry.id then
+					byId[entry.id] = entry
+				end
+			end
+		end
+		hybridById = byId
+	end
+	local entry = hybridById[id]
+	local parents = entry and entry.parents
+	return if type(parents) == "table" and parents[1] and parents[2] then parents else nil
+end
+
+--- Teil-Rezept aus zwei Eltern: Bewegung und Takt von a, zweite Bewegung und Eigenheiten von b.
+local function mixPart(a: any, b: any): any
+	local out = table.clone(a)
+	local ma = if type(a.move) == "table" then a.move[1] else a.move
+	local mb = if type(b.move) == "table" then b.move[1] else b.move
+	local hits = tonumber(a.hits) or 1
+	out.move = if hits >= 2 then { ma, mb } else (if ma == mb then ma else mb)
+	out.follow = b.follow or a.follow
+	out.tilt = a.tilt or b.tilt
+	out.twist = b.twist or a.twist
+	return out
+end
+
+local function hybridRecipe(id: string): any
+	local parents = parentsOf(id)
+	if parents == nil then
+		return nil
+	end
+	local a, b = resolved[parents[1] ], resolved[parents[2] ]
+	if a == nil or b == nil or a.normal == nil or b.normal == nil or a.bubble == nil or b.bubble == nil then
+		return a or b
+	end
+	local bubble = mixPart(a.bubble, b.bubble)
+	bubble.source = a.bubble.source
+	bubble.color = a.bubble.color
+	bubble.color2 = if b.bubble.color ~= a.bubble.color then b.bubble.color else (b.bubble.color2 or a.bubble.color2)
+	bubble.scale = math.max(a.bubble.scale or 1, b.bubble.scale or 1)
+	return { normal = mixPart(a.normal, b.normal), bubble = bubble }
+end
+
+-- Super: gleiche Schläge und gleicher Takt wie die Bubble-Attacke, aber mit viel grösserer Bewegung.
+local function superFrom(bubble: any): any
+	local super = table.clone(bubble)
+	super.windup = math.clamp((tonumber(bubble.windup) or 1) * 1.35, 1.2, 1.9)
+	super.power = math.clamp((tonumber(bubble.power) or 1) * 1.25, 1.1, 1.9)
+	super.reach = math.max(tonumber(bubble.reach) or 0, 0.5)
+	super.rear = math.max(tonumber(bubble.rear) or 0, 0.45)
+	super.roar = true
+	super.scale = (bubble.scale or 1) * 1.15
+	return super
+end
+for _, rec in resolved do
+	if rec.super == nil and rec.bubble ~= nil then
+		rec.super = superFrom(rec.bubble)
+	end
+end
+
 local Attacks = {}
+
+--- Signatur-Angriff (Szenen, Einschläge, kleine Fassung) einer Art, eines Hybrids oder einer Trainer-Kreatur; nil = keiner.
+local sigCache: { [string]: any } = {}
+function Attacks.signature(id: string?): any
+	if type(id) ~= "string" then
+		return nil
+	end
+	local sig = sigCache[id]
+	if sig == nil then
+		local base = sourceIds[id] or id
+		sig = Signatures.get(base)
+		if sig == nil then
+			local parents = parentsOf(base)
+			sig = if parents then Signatures.mix(parents[1], parents[2], base) else nil
+		end
+		sigCache[id] = sig or false
+	end
+	return sig or nil
+end
 
 Attacks.RECIPES = resolved
 Attacks.HYBRID = Recipes.hybrids
@@ -88,6 +203,7 @@ Attacks.TIERS = {
 	Legendary = 3,
 	Mythic = 4,
 	Secret = 5,
+	Godly = 5,
 } :: { [string]: number }
 
 --- Effekt-Farben (Stil-Guide: kräftig, sonnig). Rezepte nennen die Farbe beim Namen.
@@ -165,7 +281,11 @@ function Attacks.rarity(id: string?): string?
 end
 
 function Attacks.isHybrid(id: string?): boolean
-	return type(id) == "string" and Attacks.HYBRID[sourceIds[id] or id] == true
+	if type(id) ~= "string" then
+		return false
+	end
+	local base = sourceIds[id] or id
+	return Attacks.HYBRID[base] == true or parentsOf(base) ~= nil
 end
 
 --- Bewegungs-Stufe 1..5 (Bosse 5).
@@ -194,15 +314,28 @@ local FALLBACK = {
 --- Rezept einer Art, eines Hybrids oder einer Trainer-Kreatur (nie nil: Ersatz, damit ein fehlender Eintrag nichts kaputt macht).
 function Attacks.get(id: string?): { [string]: any }
 	local rec = if type(id) == "string" then resolved[id] else nil
+	if rec == nil and type(id) == "string" then
+		rec = hybridRecipe(id)
+		if rec then
+			-- nur Hybride mit bekannten Eltern; einmal gebaut, dann gemerkt
+			if rec.super == nil and rec.bubble then
+				rec.super = superFrom(rec.bubble)
+			end
+			resolved[id] = rec
+		end
+	end
 	return rec or FALLBACK
 end
 
 --- true, wenn es für die Id ein eigenes Rezept gibt.
 function Attacks.has(id: string?): boolean
-	return type(id) == "string" and resolved[id] ~= nil
+	return type(id) == "string" and (resolved[id] ~= nil or parentsOf(id) ~= nil)
 end
 
---- Teil-Rezept für einen Clip: "Attack" = normal, "Special" = bubble, "Super" = super oder bubble.
+--- true: Super hat dieselbe Bewegung und dieselben Effekte wie der Spezial-Angriff (gilt auch für AttackFx).
+Attacks.SUPER_WIE_SPEZIAL = true
+
+--- Teil-Rezept für einen Clip: "Attack" = normal, "Special" = bubble, "Super" = wie Special (siehe oben).
 function Attacks.part(id: string?, clip: string): { [string]: any }?
 	local rec = Attacks.get(id)
 	if clip == "Attack" then
@@ -210,7 +343,9 @@ function Attacks.part(id: string?, clip: string): { [string]: any }?
 	elseif clip == "Special" then
 		return rec.bubble
 	elseif clip == "Super" then
-		return rec.super or rec.bubble
+		-- 20.12.2026 (Wunsch des Nutzers): Super sieht gleich aus wie der Spezial-Angriff. rec.super bleibt ungenutzt
+		-- stehen; zurück geht es mit Attacks.SUPER_WIE_SPEZIAL = false.
+		return if Attacks.SUPER_WIE_SPEZIAL then rec.bubble else rec.super or rec.bubble
 	end
 	return nil
 end

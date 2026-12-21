@@ -70,28 +70,28 @@ function Actions.new(ctx)
 			end
 			-- Preis 0 (Gewöhnlich bis Selten): Verkauf bleibt erlaubt, macht nur Platz frei.
 			local lines = if total > 0
-				then { `{dinoLabel(dino)} verkaufen?`, `Du bekommst dafür {Theme.emoji("coins")} {Kit.fmt.int(total)} {currencyName}.` }
-				else { `{dinoLabel(dino)} freigeben?`, `Dafür gibt es keine {currencyName}, aber du machst einen Platz frei.` }
+				then { `{dinoLabel(dino)} verkaufen?`, `You get {Theme.emoji("coins")} {Kit.fmt.int(total)} {currencyName} for it.` }
+				else { `{dinoLabel(dino)} freigeben?`, `You get no {currencyName} for it, but you free up a slot.` }
 			if dino.variant and dino.variant ~= "None" then
-				table.insert(lines, `Achtung: Die Variante {Theme.variantName(dino.variant)} bekommst du nur aus Eiern.`)
+				table.insert(lines, `Careful: You only get the {Theme.variantName(dino.variant)} variant from eggs.`)
 			elseif (dino.rarityOrder or Theme.rarityOrder(dino.rarity)) >= SELL_WARN_RARITY_ORDER then
-				table.insert(lines, "Achtung: Das ist ein seltener Dino.")
+				table.insert(lines, "Careful: This is a rare dino.")
 			end
 			if dino.fossilized then
-				table.insert(lines, "Achtung: Dieser Dino ist fossilisiert.")
+				table.insert(lines, "Careful: This dino is fossilized.")
 			end
 			if (dino.level or 1) > 1 then
-				table.insert(lines, "Sein Level geht verloren.")
+				table.insert(lines, "Its level will be lost.")
 			end
-			table.insert(lines, "Das kann nicht rückgängig gemacht werden.")
+			table.insert(lines, "This can't be undone.")
 			Dialog.open({
 				name = "SellDino",
-				title = if total > 0 then "VERKAUFEN" else "FREIGEBEN",
+				title = if total > 0 then "SELL" else "RELEASE",
 				icon = "sell",
 				family = "progress",
 				lines = lines,
-				yes = { text = if total > 0 then "Verkaufen" else "Freigeben", color = "deny", icon = "sell", sound = "sell" },
-				no = { text = "Abbrechen", color = "info" },
+				yes = { text = if total > 0 then "Sell" else "Release", color = "deny", icon = "sell", sound = "sell" },
+				no = { text = "Cancel", color = "info" },
 				onYes = function()
 					Remotes.fire("Inventory", "Sell", { dino.uid })
 				end,
@@ -109,31 +109,31 @@ function Actions.new(ctx)
 		task.spawn(function()
 			local ok, response = Remotes.invoke("Leveling", "PrepareFossilize", dino.uid)
 			if not ok or type(response) ~= "table" then
-				Kit.toast("Fossilisieren ist gerade nicht möglich.", "error")
+				Kit.toast("Fossilizing is not possible right now.", "error")
 				return
 			end
 			if response.ok ~= true then
 				Dialog.alert({
 					title = "FOSSIL",
 					icon = "currency",
-					text = Util.messageOf(response, "Fossilisieren ist gerade nicht möglich."),
+					text = Util.messageOf(response, "Fossilizing is not possible right now."),
 				})
 				return
 			end
 			local token = response.token
 			Dialog.open({
 				name = "Fossilize",
-				title = string.upper(tostring(response.title or "Fossilisieren?")),
+				title = string.upper(tostring(response.title or "Fossilize?")),
 				icon = "currency",
 				family = "economy",
-				lines = response.lines or { `{dinoLabel(dino)} wird fossilisiert.` },
-				yes = { text = response.confirmText or "Fossilisieren", color = "amber", icon = "check", width = 240 },
-				no = { text = response.cancelText or "Abbrechen", color = "deny" },
+				lines = response.lines or { `{dinoLabel(dino)} will be fossilized.` },
+				yes = { text = response.confirmText or "Fossilize", color = "amber", icon = "check", width = 240 },
+				no = { text = response.cancelText or "Cancel", color = "deny" },
 				onYes = function()
 					task.spawn(function()
 						local ok2, result = Remotes.invoke("Leveling", "ConfirmFossilize", dino.uid, token)
 						if ok2 and type(result) == "table" and result.ok == true then
-							Kit.toast(Util.messageOf(result, "Dino fossilisiert!"), "success", 5)
+							Kit.toast(Util.messageOf(result, "Dino fossilized!"), "success", 5)
 							-- Sound (SoundController, Config/Sounds "fossilize")
 							if type(ctx.callController) == "function" then
 								ctx.callController("SoundController", "play", "fossilize")
@@ -142,7 +142,7 @@ function Actions.new(ctx)
 							Dialog.alert({
 								title = "FOSSIL",
 								icon = "currency",
-								text = Util.messageOf(result, "Fossilisieren ist gerade nicht möglich."),
+								text = Util.messageOf(result, "Fossilizing is not possible right now."),
 							})
 						end
 					end)
@@ -163,9 +163,9 @@ function Actions.new(ctx)
 			local ok, success, code, text = Remotes.invoke("Companion", if equip then "Equip" else "Unequip", dino.uid)
 			if ok and success == true then
 				local name = dino.name or Kit.dinoName(dino.dinoId or "")
-				Kit.toast(if equip then `{name} ist jetzt dein Pet.` else `{name} wartet jetzt im Inventar.`, "success")
+				Kit.toast(if equip then `{name} is now your pet.` else `{name} is now waiting in your inventory.`, "success")
 			else
-				Kit.toast(if type(text) == "string" and text ~= "" then text else "Das geht gerade nicht.", "warning")
+				Kit.toast(if type(text) == "string" and text ~= "" then text else "That's not possible right now.", "warning")
 			end
 		end)
 	end
@@ -195,7 +195,7 @@ function Actions.new(ctx)
 			State.applyTeam(response)
 			return true, response.teamMessage
 		end
-		return false, Util.messageOf(response, "Das Team konnte nicht gespeichert werden.")
+		return false, Util.messageOf(response, "The team could not be saved.")
 	end
 
 	function actions.addToTeam(dino)
@@ -207,7 +207,7 @@ function Actions.new(ctx)
 			return
 		end
 		if #team >= TEAM_SIZE then
-			Kit.toast("Dein Team ist voll. Tausche im Team-Fenster einen Dino aus.", "warning")
+			Kit.toast("Your team is full. Swap out a dino in the team window.", "warning")
 			if ctx.open then
 				ctx.open("Team", { tab = "team", pick = dino.uid })
 			end
@@ -218,7 +218,7 @@ function Actions.new(ctx)
 		task.spawn(function()
 			local ok, text = actions.setTeam(list)
 			if not ok then
-				Kit.toast(text or "Das Team konnte nicht gespeichert werden.", "warning")
+				Kit.toast(text or "The team could not be saved.", "warning")
 			end
 		end)
 	end
@@ -237,7 +237,7 @@ function Actions.new(ctx)
 		task.spawn(function()
 			local ok, text = actions.setTeam(list)
 			if not ok then
-				Kit.toast(text or "Das Team konnte nicht gespeichert werden.", "warning")
+				Kit.toast(text or "The team could not be saved.", "warning")
 			end
 		end)
 	end

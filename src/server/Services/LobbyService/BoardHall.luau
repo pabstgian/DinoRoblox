@@ -83,7 +83,7 @@ local function buildBoardGui(part: BasePart, boardDef: any, bcfg: any, text: any
 	header.Parent = root
 	local muted: Color3 = bcfg.mutedColor
 	local h1 = label(header, "Rank", "#", UDim2.fromScale(0.14, 1), UDim2.fromScale(0.03, 0))
-	local h2 = label(header, "Name", "Spieler", UDim2.fromScale(0.5, 1), UDim2.fromScale(0.18, 0))
+	local h2 = label(header, "Name", "Player", UDim2.fromScale(0.5, 1), UDim2.fromScale(0.18, 0))
 	local h3 = label(header, "Value", boardDef.unitLabel, UDim2.fromScale(0.28, 1), UDim2.fromScale(0.69, 0))
 	for _, h in { h1, h2, h3 } do
 		h.TextSize = 18

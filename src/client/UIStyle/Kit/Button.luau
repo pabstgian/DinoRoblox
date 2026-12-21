@@ -6,13 +6,17 @@
 	  Lip     ganze Fläche in dunkler Lippenfarbe, Kontur 3 px #14141F (umrandet den ganzen Knopf)
 	  Body    Verlauf oben -> unten (Theme.buttons), endet Theme.candy.lipHeight über der Unterkante
 	    Gloss    heller Glanzstreifen oben (weiss, 45 %)
-	    Content  Icon links + Text (LuckiestGuy, weiss mit Kontur)
+	    Content  Icon links + Text (Fredoka, weiss mit Kontur)
 	    Sweep    Lichtstreifen beim Drüberfahren / Antippen
-	Hover +7 % (Pop), Drücken 94 %, Feder beim Loslassen (Fx.interactive). Klick-Sound über Base.sound("click");
+	Hover +4,5 % (Pop), Drücken 94 %, Feder beim Loslassen (Fx.interactive). Klick-Sound über Base.sound("click");
 	Attribut AutoClickSound = false, damit der SoundController nicht doppelt spielt.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 
 local Base = require(script.Parent.Base)
 local Fx = require(script.Parent.Fx)
@@ -39,6 +43,52 @@ local function icons(): any
 	return if uiIcons == false then nil else uiIcons
 end
 
+-- Das Menü teilt sich eine 1024 × 1024 grosse Textur. Die Ausschnitte berücksichtigen die
+-- unterschiedlichen Ränder der Zeichnungen. Z ist die Kantenlänge in Pixeln.
+local MENU_SHEET = "rbxassetid://82755065527527"
+local MENU_ICONS: { [string]: Vector3 } = {
+	shop = Vector3.new(7, 12, 333),
+	inventory = Vector3.new(335, 13, 336),
+	team = Vector3.new(678, 3, 341),
+	lexicon = Vector3.new(5, 349, 334),
+	trade = Vector3.new(338, 349, 331),
+	rebirth = Vector3.new(676, 352, 327),
+	gift = Vector3.new(4, 681, 339),
+	settings = Vector3.new(342, 684, 330),
+	season = Vector3.new(671, 671, 353),
+}
+
+-- IsLoaded bleibt bei unsichtbaren Fenstern false. Die gemeinsame Textur
+-- einmal vorladen und erst bei Erfolg die bisherigen Einzelbilder ersetzen.
+local sheetReady = false
+local pending: { [ImageLabel]: Vector3 }? = {}
+
+local function showSprite(image: ImageLabel, rect: Vector3)
+	image.ImageRectOffset = Vector2.new(rect.X, rect.Y)
+	image.ImageRectSize = Vector2.new(rect.Z, rect.Z)
+	image.Image = MENU_SHEET
+end
+
+task.defer(function()
+	local probe = Instance.new("ImageLabel")
+	probe.Image = MENU_SHEET
+	local ok = pcall(function()
+		game:GetService("ContentProvider"):PreloadAsync({ probe }, function(_, status)
+			sheetReady = status == Enum.AssetFetchStatus.Success
+		end)
+	end)
+	probe:Destroy()
+	local queue = pending
+	pending = nil
+	if ok and sheetReady and queue then
+		for image, rect in queue do
+			if image.Parent then
+				showSprite(image, rect)
+			end
+		end
+	end
+end)
+
 --- Icon als GuiObject (ImageLabel bei Asset-ID, sonst TextLabel mit Emoji/Text). `size` = Kantenlänge.
 function Button.icon(name: string, size: number, parent: Instance?, props: { [string]: any }?): GuiObject
 	local lib = icons()
@@ -54,7 +104,17 @@ function Button.icon(name: string, size: number, parent: Instance?, props: { [st
 	if type(asset) == "string" and asset ~= "" then
 		p.Image = asset
 		p.ScaleType = Enum.ScaleType.Fit
-		return Base.new("ImageLabel", p, parent)
+		local image: ImageLabel = Base.new("ImageLabel", p, parent)
+		local rect = MENU_ICONS[name]
+		if rect then
+			local queue = pending
+			if sheetReady then
+				showSprite(image, rect)
+			elseif queue then
+				queue[image] = rect
+			end
+		end
+		return image
 	end
 	local glyph = (lib and lib.emoji and lib.emoji[name]) or name
 	p.Text = glyph
@@ -70,45 +130,76 @@ end
 -- Roter Punkt mit Zahl
 ---------------------------------------------------------------------------
 export type Badge = { frame: Frame, set: (count: number) -> () }
+export type TextBadge = { frame: Frame, set: (text: string?) -> () }
 
---- Roter Punkt oben rechts an `parent`. set(0) versteckt ihn, ab 100 "99+".
-function Button.badge(parent: GuiObject, count: number?): Badge
-	local size = Theme.sizes.badge
+--- Der Text belegt immer die ganze Fläche. Bei mehreren Ziffern wächst nur der Hintergrund.
+function Button.textBadge(parent: GuiObject, tileSize: number?): TextBadge
+	local size = if tileSize then math.min(Theme.sizes.badge, math.round(tileSize * 0.4)) else Theme.sizes.badge
+	local fontSize = math.round(size * 0.72)
 	local frame: Frame = Base.new("Frame", {
 		Name = "Badge",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(1, -size * 0.25, 0, size * 0.25),
 		Size = UDim2.fromOffset(size, size),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundColor3 = Theme.colors.badge,
+		BackgroundColor3 = Theme.colors.white,
 		BackgroundTransparency = 0,
+		gradient = Theme.buttons.deny,
 		ZIndex = 30,
 		corner = Theme.corner.badge,
 		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.badge },
-		pad = { l = 6, r = 6 },
 		Visible = false,
 	}, parent)
+	local rim = Base.new("UIStroke", {
+		Name = "Highlight",
+		BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+		Thickness = size * 0.07,
+		Color = Theme.colors.white,
+		ZIndex = 2,
+	}, frame)
+	Base.gradient(rim, { transparency = NumberSequence.new(0.26, 1) })
 	local label: TextLabel = Base.text({
 		Name = "Count",
-		text = "",
-		size = Theme.textSize.small,
+		size = fontSize,
 		font = "number",
-		Size = UDim2.new(0, 0, 1, 0),
-		AutomaticSize = Enum.AutomaticSize.X,
+		color = Theme.colors.white,
+		align = "Center",
+		TextYAlignment = Enum.TextYAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		textStroke = Theme.textStrokeFor(fontSize),
 		ZIndex = 31,
 	}, frame)
-	local current = 0
+	local function set(text: string?)
+		local value = text or ""
+		if label.Text == value then return end
+		label.Text = value
+		frame.Visible = value ~= ""
+		if not frame.Visible then return end
+
+		local width = size
+		if #value > 1 then
+			local bounds = TextService:GetTextSize(value, fontSize, label.Font, Vector2.new(1000, size))
+			width = math.max(size, math.ceil(bounds.X + size * 0.44))
+		end
+		-- Zur Kachelmitte verbreitern, auch beim Abzeichen links an Rebirth.
+		local edge = size * 0.5 / width
+		frame.AnchorPoint = Vector2.new(if frame.Position.X.Scale == 0 then edge else 1 - edge, 0.5)
+		frame.Size = UDim2.fromOffset(width, size)
+		Fx.pop(frame)
+	end
+	return { frame = frame, set = set }
+end
+
+--- Zahlenabzeichen: set(0) versteckt es, ab 100 steht dort "99+".
+function Button.badge(parent: GuiObject, count: number?): Badge
+	local badge = Button.textBadge(parent)
 	local function set(n: number)
 		n = math.max(0, math.floor(n))
-		frame.Visible = n > 0
-		label.Text = if n > 99 then "99+" else tostring(n)
-		if n > current then
-			Fx.pop(frame)
-		end
-		current = n
+		badge.set(if n == 0 then nil elseif n > 99 then "99+" else tostring(n))
 	end
 	set(count or 0)
-	return { frame = frame, set = set }
+	return { frame = badge.frame, set = set }
 end
 
 ---------------------------------------------------------------------------
@@ -133,17 +224,90 @@ local function pairOf(color: any): Theme.Pair
 	return (Theme.buttons :: any)[color or "confirm"] or Theme.buttons.confirm
 end
 
+--- 19.12.2026: Knopf, den man `seconds` lang halten muss. Loslassen oder Wegziehen bricht ab. Maus, Finger, Enter und A.
+local function bindHold(button: TextButton, body: Frame, radius: any, z: number, seconds: number, isEnabled: () -> boolean, done: () -> ())
+	local fill: Frame = Base.new("Frame", {
+		Name = "HoldFill",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0,
+		ZIndex = z + 2,
+		Visible = false,
+		corner = radius,
+	}, body)
+	local gradient = Instance.new("UIGradient")
+	gradient.Parent = fill
+	local connection: RBXScriptConnection? = nil
+	local function cancel()
+		if connection then
+			connection:Disconnect()
+			connection = nil
+		end
+		fill.Visible = false
+	end
+	local function begin(input: InputObject)
+		cancel()
+		if not isEnabled() then
+			Base.sound("error")
+			return
+		end
+		local startedAt = os.clock()
+		connection = RunService.Heartbeat:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End or input.UserInputState == Enum.UserInputState.Cancel or not button:IsDescendantOf(game) then
+				cancel()
+				return
+			end
+			local progress = math.clamp((os.clock() - startedAt) / seconds, 0, 1)
+			if progress >= 1 then
+				cancel()
+				done()
+				return
+			end
+			local edge = math.clamp(progress, 0.002, 0.996)
+			gradient.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.45),
+				NumberSequenceKeypoint.new(edge, 0.45),
+				NumberSequenceKeypoint.new(edge + 0.002, 1),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			fill.Visible = true
+		end)
+	end
+	button.InputBegan:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			begin(input)
+		end
+	end)
+	button.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			cancel()
+		end
+	end)
+	button.MouseLeave:Connect(cancel)
+	-- Gamepad und Tastatur: der ausgewählte Knopf
+	local keys = UserInputService.InputBegan:Connect(function(input: InputObject)
+		if GuiService.SelectedObject == button and (input.KeyCode == Enum.KeyCode.ButtonA or input.KeyCode == Enum.KeyCode.Return) then
+			begin(input)
+		end
+	end)
+	button.Destroying:Connect(function()
+		cancel()
+		keys:Disconnect()
+	end)
+end
+
 --- Bonbon-Button. opts:
 ---   text, icon (Name aus UiIcons oder Emoji), color ("confirm"|"deny"|"robux"|"info"|"inactive"|"amber"|Paar),
 ---   size (Vector2, virtuell; Standard Breite 200 × Theme.sizes.buttonHeight), position, anchor, parent,
 ---   textSize, onClick(), sound ("click" Standard; "buy", "sell", "claim" ...), pill = { icon, text } (kleiner
----   Preis unter dem Knopf, z. B. Mehr Platz), round = true (Kreis statt abgerundet), name, layoutOrder, zIndex.
+---   Preis unter dem Knopf, z. B. Mehr Platz), hold = Sekunden (nur wirksam, wenn man so lange gedrückt hält;
+---   ein Balken füllt den Knopf), round = true (Kreis statt abgerundet), name, layoutOrder, zIndex.
 function Button.candy(opts: { [string]: any }): Candy
 	local size: Vector2 = opts.size or Vector2.new(200, Theme.sizes.buttonHeight)
 	local colors = pairOf(opts.color)
 	local enabledColors = colors
 	local radius = if opts.round then Theme.corner.round else Theme.corner.button
-	local lip = Theme.candy.lipHeight
+	local lip = math.min(Theme.candy.lipHeight, math.floor(size.Y * 0.1))
 	local z = opts.zIndex or 1
 
 	local button: TextButton = Base.new("TextButton", {
@@ -191,6 +355,14 @@ function Button.candy(opts: { [string]: any }): Candy
 		corner = radius,
 	}, button)
 	local bodyGradient = Base.gradient(body, colors)
+	-- Die Kante bleibt beim Farbwechsel (Sperre, Auswahl) auf der Innenseite.
+	Base.new("UIStroke", {
+		Name = "Rim",
+		Color = Theme.colors.white,
+		Transparency = 0.58,
+		Thickness = 1.5,
+		BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+	}, body)
 	-- Noppen wie in der Referenz (Kachel aus Theme.studs, ohne Bild: keine)
 	if Theme.studs.enabled and Theme.studs.image ~= "" and opts.studs ~= false then
 		Base.new("ImageLabel", {
@@ -216,7 +388,7 @@ function Button.candy(opts: { [string]: any }): Candy
 	}, body)
 	Base.gradient(gloss, {
 		rotation = 90,
-		transparency = NumberSequence.new(0, 0.5),
+		transparency = NumberSequence.new(0.1, 0.86),
 	})
 
 	local content: Frame = Base.new("Frame", {
@@ -279,7 +451,20 @@ function Button.candy(opts: { [string]: any }): Candy
 	local enabled = true
 
 	Fx.interactive(button, button, play)
+	if type(opts.hold) == "number" and opts.hold > 0 then
+		bindHold(button, body, radius, z, opts.hold, function()
+			return enabled
+		end, function()
+			Base.sound(opts.sound or "click")
+			if opts.onClick then
+				opts.onClick()
+			end
+		end)
+	end
 	button.Activated:Connect(function()
+		if type(opts.hold) == "number" and opts.hold > 0 then
+			return -- 19.12.2026: kurzer Klick zählt nicht (bindHold)
+		end
 		if not enabled then
 			Base.sound("error")
 			return
@@ -330,7 +515,7 @@ end
 --- Roter X-Knopf (Schliessen). Ragt über die Ecke, wenn ihn Panel platziert.
 function Button.close(opts: { [string]: any }): Candy
 	local s = opts.size or Theme.sizes.closeButton
-	return Button.candy({
+	local close = Button.candy({
 		name = "Close",
 		text = "X",
 		color = "deny",
@@ -343,6 +528,11 @@ function Button.close(opts: { [string]: any }): Candy
 		sound = "click",
 		onClick = opts.onClick,
 	})
+	local outline = close.label:FindFirstChild("TextOutline")
+	if outline and outline:IsA("UIStroke") then
+		outline.Color = Theme.buttons.deny.bottom:Lerp(Theme.colors.outline, 0.6)
+	end
+	return close
 end
 
 --- HUD-Kachel (Referenz: eckig, Noppen, grosses schräges Icon), kleiner Text darunter, roter Punkt.

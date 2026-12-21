@@ -56,7 +56,7 @@ local Config = {
 		Attack = { length = 0.9, impact = 0.40, suppress = 0.45, amp = 1.0 },
 		Special = { length = 1.6, impact = 0.95, suppress = 0.65, amp = 1.3 },
 		-- Super: impact = Config.Battle.super.windupSeconds (falls vorhanden), length = impact + superRecover
-		Super = { length = 2.8, impact = 1.8, suppress = 0.8, amp = 1.6 },
+		Super = { length = 2.8, impact = 1.8, suppress = 0.65, amp = 1.3 }, -- 20.12.2026: Stärke wie Special
 		Hit = { length = 0.5, suppress = 0.3, amp = 1.0 },
 		KO = { length = 1.4, down = 1.0, suppress = 1.0, amp = 1.0 },
 		Roar = { length = 2.0, peak = 0.45, suppress = 0.6, amp = 1.0 },

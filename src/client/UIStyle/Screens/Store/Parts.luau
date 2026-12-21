@@ -16,7 +16,7 @@
 	    Parts.oddsTable(...)  Chancen-Tabelle: Seltenheit in Seltenheitsfarbe, Spalten rechtsbündig
 	    Parts.robux(price)    "99" (Robux-Icon steht im Knopf)
 	    Parts.offerCard(opts) Store 10.12.2026: hohe Angebots-Karte wie die Vorlage des Spielers (Bild auf leuchtendem,
-	                          drehendem Strahlen-Hintergrund in Stufen-Farbe, rotes "LIMITED TIME ONLY", Stufen-Schild,
+	                          sanftem Licht in Stufen-Farbe, rotes "LIMITED TIME ONLY", Stufen-Schild,
 	                          Name, grüner Robux-Knopf). Glitzer, schwebendes Bild und Glanz laufen von selbst.
 	    Parts.categoryTab(opts) Store 10.12.2026: Reiter-Kachel links (Icon + Name, Familienfarbe, Auswahl-Rahmen)
 ]]
@@ -48,8 +48,8 @@ Parts.SETTINGS = {
 	effectSizeCompact = 19,
 	subtitleSize = 15,
 	subtitleSizeCompact = 12,
-	signText = "OP-WERT!",
-	ownedText = "Besitzt du",
+	signText = "OP VALUE!",
+	ownedText = "Owned",
 	sectionHeight = 34,
 	sectionHeightCompact = 28,
 	pillHeight = 36,
@@ -63,7 +63,6 @@ Parts.SETTINGS = {
 	cardArt = 0.445, -- Anteil der Kartenhöhe für das Bild
 	cardBob = 4, -- Pixel, die das Bild auf und ab schwebt
 	cardBobSeconds = 1.6,
-	cardRaysSpeed = 22, -- Grad pro Sekunde
 	cardShineEvery = 3.2, -- Sekunden zwischen zwei Glanz-Streifen (plus Zufall)
 	limitedColor = Color3.fromRGB(255, 38, 38),
 	limitedPulse = 0.06, -- Pulsieren der roten Schrift (Anteil Grösse)
@@ -499,7 +498,7 @@ function Parts.banner(opts: { [string]: any }): any
 		if mode == "owned" then
 			ownedLabel.Text = text or SET.ownedText
 		elseif mode == "free" then
-			ownedLabel.Text = text or "Freigeschaltet"
+			ownedLabel.Text = text or "Unlocked"
 		elseif mode == "buy" then
 			buy.setText(text or opts.buyText or Parts.robux(opts.price))
 			buy.setEnabled(true)
@@ -635,7 +634,7 @@ function Parts.oddsTable(parent: Instance, rows: { any }, columns: { string }, o
 	local head: Frame = Kit.new("Frame", { Name = "OddsHead" .. order, Size = UDim2.new(1, -4, 0, 22), LayoutOrder = order }, parent)
 	Kit.text({
 		Name = "Rarity",
-		text = "Seltenheit",
+		text = "Rarity",
 		size = Theme.textSize.small,
 		align = "Left",
 		color = Theme.colors.textDim,
@@ -701,25 +700,6 @@ end
 -- Store 10.12.2026: Angebots-Karte und Reiter-Kachel
 ---------------------------------------------------------------------------
 
---- Kleine Glitzer-Sterne, die im Bild aufblitzen (Transparenz pulsiert versetzt).
-local function sparkles(parent: GuiObject, z: number, count: number)
-	for i = 1, count do
-		local size = math.random(10, 18)
-		local star: TextLabel = Kit.text({
-			Name = "Sparkle" .. i,
-			text = "✦",
-			size = size,
-			color = Theme.colors.white,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(math.random(12, 88) / 100, math.random(14, 80) / 100),
-			Size = UDim2.fromOffset(size, size),
-			ZIndex = z,
-			textStroke = false,
-		}, parent)
-		Kit.fx.pulse(star, "TextTransparency", 0, 1, 0.7 + math.random() * 0.6, math.random() * 2)
-	end
-end
-
 --- Hohe Angebots-Karte. opts:
 ---   parent, name, layoutOrder, width, height, tier ("Common" … "Mythic"), tierText (Schild unter dem Bild),
 ---   icon (UiIcons-Name), badge ("×3", "+25K": Ecke oben rechts), title, subtitle (klein, 2 Zeilen),
@@ -744,7 +724,7 @@ function Parts.offerCard(opts: { [string]: any }): any
 		gradient = { top = Theme.shade(Theme.colors.panelTop, 1.15), bottom = Theme.colors.field },
 	}, opts.parent)
 
-	-- Bild-Feld (CanvasGroup: runde Ecken schneiden Strahlen und Glanz sauber ab)
+	-- Bild-Feld (CanvasGroup: runde Ecken begrenzen Licht und Glanz)
 	local artH = math.floor(h * (if c then .39 else SET.cardArt))
 	local art: CanvasGroup = Kit.new("CanvasGroup", {
 		Name = "Art",
@@ -755,7 +735,7 @@ function Parts.offerCard(opts: { [string]: any }): any
 		ZIndex = z + 1,
 		corner = SET.cardCorner - 4,
 	}, frame)
-	-- Farbverlauf als eigenes Feld (ein UIGradient direkt an der CanvasGroup färbte auch Bild und Strahlen)
+	-- Farbverlauf als eigenes Feld (ein UIGradient direkt an der CanvasGroup färbte auch Bild und Licht)
 	Kit.new("Frame", {
 		Name = "Bg",
 		Size = UDim2.fromScale(1, 1),
@@ -764,36 +744,15 @@ function Parts.offerCard(opts: { [string]: any }): any
 		ZIndex = z + 1,
 		gradient = colors,
 	}, art)
-	-- Leuchten in der Mitte (weicher heller Fleck hinter dem Bild)
-	local glow: Frame = Kit.new("Frame", {
-		Name = "Glow",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.54),
-		Size = UDim2.fromScale(0.9, 0.9),
-		SizeConstraint = Enum.SizeConstraint.RelativeXX,
-		BackgroundColor3 = Theme.colors.white,
-		BackgroundTransparency = 0.45,
-		ZIndex = z + 1,
-		corner = 999,
-	}, art)
-	Kit.new("UIGradient", {
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.5, 0.1),
-			NumberSequenceKeypoint.new(1, 1),
-		}),
-	}, glow)
-	local rays = Kit.rays(art, opts.tier == "Mythic", z + 1)
-	rays.Position = UDim2.fromScale(0.5, 0.52)
-	rays.Size = UDim2.fromScale(1.5, 1.5)
-	Kit.fx.spin(rays, SET.cardRaysSpeed, rays)
-	sparkles(art, z + 3, if c then 3 else 4)
-
-	-- Bild (schwebt)
-	local top = if opts.onInfo or opts.badge then (if c then 32 else 36) else 4
+	-- Licht und Motiv teilen dieselbe Mitte. Die Eckschilder bleiben frei.
+	local top = if opts.onInfo or opts.badge then (if c then 32 else 36) elseif opts.limitedText then 20 else 4
 	local bottom = if c then 14 else 16
 	local iconY = (top + artH - bottom) / 2
 	local iconSize = math.max(32, math.floor(math.min(artH - top - bottom - SET.cardBob * 2, w - 26)))
+	local light = Kit.rays(art, opts.tier == "Mythic", z + 1, colors.top:Lerp(Theme.colors.white, 0.55), 2)
+	light.Position = UDim2.new(0.5, 0, 0, iconY)
+	light.SizeConstraint = Enum.SizeConstraint.RelativeXY
+	light.Size = UDim2.fromOffset(math.min(w - 16, iconSize * 2), math.min(artH, iconSize * 1.5))
 	local icon = Kit.icon(opts.icon or "gift", iconSize, art, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(.5, 0, 0, iconY),
@@ -803,7 +762,6 @@ function Parts.offerCard(opts: { [string]: any }): any
 	Kit.fx.animate(icon, function(now)
 		local t = math.sin((now / SET.cardBobSeconds + phase) * math.pi)
 		icon.Position = UDim2.new(.5, 0, 0, iconY + math.floor(t * SET.cardBob))
-		icon.Rotation = t * 3
 	end)
 	-- Glanz-Streifen von Zeit zu Zeit
 	local shine = Kit.fx.sweep(art, SET.cardCorner - 4, z + 4)
@@ -959,7 +917,7 @@ function Parts.offerCard(opts: { [string]: any }): any
 
 	local function setState(mode: string, text: string?)
 		if mode == "owned" or mode == "free" then
-			buy.setText(text or (if mode == "owned" then SET.ownedText else "Freigeschaltet"))
+			buy.setText(text or (if mode == "owned" then SET.ownedText else "Unlocked"))
 			buy.setColor("amber")
 			buy.setEnabled(false)
 		elseif mode == "buy" then

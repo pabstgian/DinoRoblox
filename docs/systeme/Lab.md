@@ -234,6 +234,10 @@ Texte stehen in `Lab.texts` und `Lab.errorTexts`.
 sind echte Dinos mit Werten, jeder Hybrid hat Werte (Seltenheit, Spezial, Passiv), von allen 4'950 möglichen Paaren
 der 100 Dinos ergeben genau 100 einen Hybriden, gleiche Art zweimal ergibt keinen.
 
+**Hybride 51–100 (14.12.2026):** 100 Hybride, Ids und Eltern-Paare eindeutig (Skript im Scratchpad, wie oben). Die
+Eltern der neuen 50 sind die 77 Dinos, die in 1–50 nie Elternteil waren (23 davon zweimal). Das Labor liest
+`Config.Hybrids.count` und braucht keine Änderung. Angriffe: `python -I -B tools/hybrids/check_attacks.py`.
+
 ## Nicht getestet (Studio-Testliste)
 
 1. Vorschau mit gültigem Paar, vertauschter Reihenfolge, gleicher Art, gleicher uid, fremder uid.

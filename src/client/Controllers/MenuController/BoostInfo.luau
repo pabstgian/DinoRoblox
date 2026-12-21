@@ -25,6 +25,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local Monetization: any = require(ConfigFolder:WaitForChild("Monetization") :: ModuleScript)
 local Luck: any = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
+-- 16.12.2026: Geld-Trank / Knochen-Trank (Symbol und Farbe aus der Config)
+local IncomePotions: any = require(ConfigFolder:WaitForChild("IncomePotions") :: ModuleScript)
 
 local State = require(script.Parent.State)
 local Util = require(script.Parent.Util)
@@ -44,21 +46,21 @@ local texts: { [string]: any } = if type(Monetization.texts) == "table" then Mon
 
 --- Ersatztexte, falls Config/Monetization.texts einen Schlüssel nicht hat (lokaler Standard).
 local FALLBACK_TEXTS: { [string]: string } = {
-	luckBoostLabel = "2× Glück gratis",
-	potionLabel = "Glückstrank",
-	maxLuckLabel = "Max-Glück",
-	serverLuckLabel = "Server-Glück",
-	afterglowLabel = "Nach dem Einschlag",
-	serverEndsNote = "Gilt nur für diesen Server und endet, wenn der Server schliesst.",
-	pendingConfirmation = "Danke! {name} wird aktiv, sobald Roblox den Kauf bestätigt (meist nach wenigen Sekunden).",
-	nukeCooldown = "Der nächste Meteor ist in {time} bereit.",
-	nukeBusy = "Ein Meteor ist schon unterwegs. Bitte warte kurz.",
-	serverLuckFull = "Server-Glück ist schon für mehr als {minutes} Min. gekauft. Bitte später nochmal.",
-	rebirthSkipFull = "Du hast schon {count} Rebirth-Skips. Benutze zuerst einen.",
-	serverLuckAnnounce = "{name} hat Server-Glück {multiplier} gekauft!",
-	serverLuckAnnounceSub = "Alle im Server: {multiplier} Glück für {minutes} Min.",
-	meteorAnnounce = "{name} hat eine Meteor-Nuke gezündet!",
-	meteorAnnounceSub = "Alle Dinos sind kurz versteinert. Danach: {multiplier} Glück für alle für {minutes} Min.",
+	luckBoostLabel = "2× luck free",
+	potionLabel = "Luck Potion",
+	maxLuckLabel = "Max Luck",
+	serverLuckLabel = "Server Luck",
+	afterglowLabel = "After the impact",
+	serverEndsNote = "Only for this server, ends when the server closes.",
+	pendingConfirmation = "Thank you! {name} becomes active as soon as Roblox confirms the purchase (usually after a few seconds).",
+	nukeCooldown = "The next meteor is ready in {time}.",
+	nukeBusy = "A meteor is already on its way. Please wait a moment.",
+	serverLuckFull = "Server luck is already bought for more than {minutes} min. Please try again later.",
+	rebirthSkipFull = "You already have {count} rebirth skips. Use one first.",
+	serverLuckAnnounce = "{name} bought server luck {multiplier}!",
+	serverLuckAnnounceSub = "Everyone on the server: {multiplier} luck for {minutes} min.",
+	meteorAnnounce = "{name} launched a Meteor Nuke!",
+	meteorAnnounceSub = "All dinos turn to stone for a moment. Then: {multiplier} luck for everyone for {minutes} min.",
 }
 
 --- Boost-Art -> Text-Schlüssel der Standard-Bezeichnung (der Server schickt normalerweise `label` mit).
@@ -190,9 +192,9 @@ function BoostInfo.cappedText(): string
 	local stacking = if type(Luck.stacking) == "table" then Luck.stacking else {}
 	local maxProduct = tonumber(stacking.maxBoostProduct)
 	if maxProduct then
-		return `Boost-Deckel erreicht: alle Boosts zusammen höchstens {BoostInfo.mult(maxProduct)}.`
+		return `Boost cap reached: all boosts together at most {BoostInfo.mult(maxProduct)}.`
 	end
-	return "Boost-Deckel erreicht: mehr Boosts erhöhen dein Glück gerade nicht weiter."
+	return "Boost cap reached: more boosts won't raise your luck right now."
 end
 
 ---------------------------------------------------------------------------
@@ -258,7 +260,7 @@ end
 --- Phase 2 UI 09.12.2026: Gratis-Zeit-Boosts (pass_*) und Sitzungs-Gamepass (session) dazu.
 local LOOKS: { [string]: { icon: string, color: string } } = {
 	luckBoost = { icon = "luck", color = "luck" },
-	potion = { icon = "potion", color = "purple" },
+	potion = { icon = "luckPotion", color = "purple" },
 	maxLuck = { icon = "star", color = "accent" },
 	server = { icon = "boost", color = "info" },
 	pass_TripleOpen = { icon = "pack", color = "accent" },
@@ -269,9 +271,17 @@ local LOOKS: { [string]: { icon: string, color: string } } = {
 
 --- Aussehen eines Boosts: (Icon-Name, Theme.colors-Schlüssel). Unbekannt: Blitz in Blau.
 function BoostInfo.look(id: string): (string, string)
+	if string.find(id, "^potion:") then -- 20.12.2026: weitere aktive Tränke ("potion:LuckPotionX5")
+		id = "potion"
+	end
 	local entry = LOOKS[id]
 	if entry then
 		return entry.icon, entry.color
+	end
+	-- 16.12.2026: Geld-Trank (Münzen, gold) / Knochen-Trank (Knochen, blau), Config/IncomePotions
+	local income = IncomePotions.byId[id]
+	if income then
+		return income.icon, income.color
 	end
 	return "boost", "info"
 end

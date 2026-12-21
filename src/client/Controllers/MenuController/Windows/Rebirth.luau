@@ -11,8 +11,9 @@
 	    grüne Glück-Balken (state.progress).
 	  - Unten in der Tafel: "Rebirth" (grün, Fossilien-Preis als Pille) und "Überspringen" (violett, Robux-Preis).
 	Ablauf:
-	  - "Rebirth" öffnet zuerst "BIST DU SICHER?" (Kit.confirm, Band "dialogs") mit kurzer Liste, was man verliert
-	    und behält (SETTINGS.confirmLoses/confirmKeeps). Erst "Ja, Rebirth" ruft Rebirth.Request. Danach schliesst
+	  - "Rebirth" öffnet zuerst die Warnung "BIST DU SICHER?" (showWarning, Band "dialogs"): Dinos gehen verloren, ausser
+	    sie stehen im Park; dazu was man verliert und behält. Knöpfe: "Rebirth" (1 Sekunde halten), "Zum Park"
+	    (Park-Terminal), "Zurück". Erst das Halten ruft Rebirth.Request. Danach schliesst
 	    das Fenster; Effekt (RebirthFx) und die Trait-Wahl (TraitPick, Agent HUD) startet MenuController/init.luau
 	    mit Rebirth.Done.
 	  - Offenes Trait-Angebot (state.traitPending): der grüne Knopf wird gelb "Trait wählen" und ruft nur
@@ -43,7 +44,8 @@ local SETTINGS = {
 	--- Vorher -> Nachher (Reihenfolge = Anzeige). id = Zeile aus state.preview (RebirthService.buildPreview),
 	--- icon = UiIcons-Name, color = Kachelfarbe (Theme.buttons). Nach dem Rebirth weniger ("down") = "deny".
 	rows = {
-		{ id = "factor", icon = "luck", color = "info" },
+		{ id = "luck", icon = "luck", color = "info" },
+		{ id = "factor", icon = "coins", color = "info" },
 		{ id = "cap", icon = "trophy", color = "amber" },
 		{ id = "coins", icon = "coins", color = "amber" },
 	},
@@ -68,11 +70,15 @@ local SETTINGS = {
 	pillSpace = 13,
 	--- Bestätigung "BIST DU SICHER?" (Kit.confirm): höchstens 4 Einträge je Liste mit etwa 26 Zeichen, sonst wird es
 	--- auf dem Handy eng. Die ausführlichen Listen schickt der Server (state.loses / state.keeps, Config/Rebirth).
-	confirmLoses = { "Alle Münzen", "Dino-Level (alle auf Lv 1)", "Erspieltes Glück", "Zeitalter (Start in Trias)" },
-	confirmKeeps = { "Alle Dinos und Hybride", "Fossilien (minus Preis)", "Traits und Lexikon", "Käufe und Trophäen" },
-	readyText = "Rebirth setzt Münzen und Dino-Level zurück",
-	loadingText = "Lade Rebirth ...",
-	loadFailedText = "Rebirth-Daten fehlen. Schliess das Fenster und versuch es gleich nochmal.",
+	confirmLoses = { "Dinos not in the park", "All coins (start: 300)", "Park upgrades", "Eras and eggs" },
+	confirmKeeps = { "Dinos in the park (level 1) *", "Luck and money bonus", "Fossils, potions, traits", "Purchases, trophies, index" },
+	confirmNote = "* Locked until their era is open again.",
+	--- Warnfenster (19.12.2026, Wunsch des Nutzers): Grösse und Knopf-Breiten (Rebirth, Zum Park, Zurück).
+	confirmSize = Vector2.new(690, 400),
+	confirmButtons = { 230, 190, 160 },
+	readyText = "Rebirth resets everything except bonuses and dinos in the park",
+	loadingText = "Loading rebirth ...",
+	loadFailedText = "Rebirth data is missing. Close the window and try again in a moment.",
 	--- Notausgang, falls der Server nie antwortet: danach darf wieder geklickt werden (Sekunden).
 	-- STUDIO-TEST: Server antwortet normalerweise sofort; 20 s nur als Notausgang.
 	busyTimeoutSeconds = 20,
@@ -284,20 +290,20 @@ return function(ctx)
 			rebirthButton.setText("…")
 			rebirthButton.setColor("inactive")
 		elseif state.traitPending == true then
-			rebirthButton.setText(textOr(TraitsConfig.texts and TraitsConfig.texts.pendingButton, "Trait wählen"))
+			rebirthButton.setText(textOr(TraitsConfig.texts and TraitsConfig.texts.pendingButton, "Choose trait"))
 			rebirthButton.setColor("amber")
 		else
 			rebirthButton.setText(RebirthConfig.texts.buttonLabel)
 			rebirthButton.setColor(if state.canRebirth == true then "confirm" else "inactive")
 		end
-		setPill(rebirthButton, textOr(state.priceText, Kit.integer(tonumber(state.price) or 0)))
+		setPill(rebirthButton, if (tonumber(state.price) or 0) <= 0 then "Free" else textOr(state.priceText, Kit.integer(tonumber(state.price) or 0)))
 
 		local skip = if type(state.skip) == "table" then state.skip else nil
 		local showSkip = skip ~= nil and skip.enabled == true
 		skipButton.button.Visible = showSkip
 		if showSkip then
 			skipButton.setColor(if skip.available == true and not skipBusy then "robux" else "inactive")
-			setPill(skipButton, if (tonumber(skip.stored) or 0) > 0 then "Gratis" else `R$ {Kit.integer(tonumber(skip.price) or 0)}`)
+			setPill(skipButton, if (tonumber(skip.stored) or 0) > 0 then "Free" else `R$ {Kit.integer(tonumber(skip.price) or 0)}`)
 		end
 		-- ohne Überspringen steht "Rebirth" allein in der Mitte
 		rebirthButton.button.AnchorPoint = if showSkip then Vector2.new(1, 1) else Vector2.new(0.5, 1)
@@ -344,7 +350,7 @@ return function(ctx)
 			end
 			if not ok then
 				-- Keine Antwort: der Rebirth kann trotzdem passiert sein. Nicht automatisch wiederholen.
-				toast("Keine Antwort vom Server. Prüf deinen Stand, bevor du es nochmal versuchst.", "warning", 6)
+				toast("No answer from the server. Check your progress before you try again.", "warning", 6)
 				playSound("error")
 				task.spawn(State.refreshRebirth)
 				return
@@ -356,9 +362,150 @@ return function(ctx)
 		end)
 	end
 
-	local function confirmText(state): string
-		local nextCount = (tonumber(state.count) or 0) + 1
-		return `Rebirth {nextCount}: Glück-Faktor {textOr(state.factorText, "×1")} → {textOr(state.nextFactorText, "?")}`
+	--- Warnung vor dem Rebirth (19.12.2026, Wunsch des Nutzers): Dinos im Park speichern, "Rebirth" nur mit Halten.
+	local function showWarning(state)
+		local texts = RebirthConfig.texts
+		local saved = math.max(tonumber(state.parkSaved) or 0, 0)
+		local capacity = math.max(tonumber(state.parkCapacity) or 0, saved)
+		local warning = nil
+		local closed = false
+		local function finish(action: (() -> ())?)
+			if closed then
+				return
+			end
+			closed = true
+			if warning.isOpen() then
+				warning.close()
+			end
+			task.delay(Theme.anim.closeTime + 0.05, function()
+				warning.destroy()
+			end)
+			if action then
+				task.spawn(action)
+			end
+		end
+		local widths = SETTINGS.confirmButtons
+		local buttonH = Theme.sizes.buttonHeight
+		warning = Kit.panel({
+			name = "RebirthWarning",
+			title = texts.confirmTitle,
+			icon = "rebirth",
+			family = "progress",
+			band = "dialogs",
+			size = SETTINGS.confirmSize,
+			closeOnDim = false,
+			footer = {
+				{
+					name = "Rebirth",
+					text = texts.confirmHold,
+					color = "amber",
+					textSize = 22,
+					size = Vector2.new(widths[1], buttonH),
+					hold = RebirthConfig.confirm.holdSeconds,
+					onClick = function()
+						finish(startRebirth)
+					end,
+				},
+				{
+					name = "Park",
+					text = texts.confirmParkButton,
+					icon = "park",
+					color = "confirm",
+					textSize = 22,
+					size = Vector2.new(widths[2], buttonH),
+					onClick = function()
+						finish(function()
+							handle.close()
+							ctx.open("Park", { slot = "terminal" })
+						end)
+					end,
+				},
+				{
+					name = "Back",
+					text = texts.confirmNo,
+					color = "deny",
+					textSize = 22,
+					size = Vector2.new(widths[3], buttonH),
+					onClick = function()
+						finish(nil)
+					end,
+				},
+			},
+			onClose = function()
+				finish(nil)
+			end,
+		})
+		local body = warning.body
+		local small = Kit.isCompact()
+		local warnH = if small then 46 else 56
+		local parkH = if small then 24 else 30
+		local noteH = if small then 16 else 20
+		Kit.text({
+			Name = "Warning",
+			text = texts.confirmWarning,
+			font = "title",
+			size = if small then 19 else 23,
+			Size = UDim2.new(1, -16, 0, warnH),
+			Position = UDim2.fromOffset(8, 0),
+			TextWrapped = true,
+		}, body)
+		Kit.text({
+			Name = "ParkCount",
+			text = if saved > 0 then RebirthConfig.fill(texts.confirmPark, { saved = saved, capacity = capacity }) else texts.confirmPark0,
+			font = "title",
+			size = if small then 18 else 22,
+			color = if saved > 0 then Theme.colors.check else Theme.colors.accent,
+			Size = UDim2.new(1, -16, 0, parkH),
+			Position = UDim2.fromOffset(8, warnH),
+		}, body)
+		local top = warnH + parkH + 4
+		local function column(head: string, entries: { string }, color: Color3, x: number)
+			local col = Kit.new("Frame", {
+				Name = "Column",
+				Position = UDim2.new(x, if x > 0 then 5 else 0, 0, top),
+				Size = UDim2.new(0.5, -5, 1, -top - noteH),
+				BackgroundColor3 = Theme.colors.field,
+				BackgroundTransparency = 0,
+				corner = Theme.corner.field,
+				stroke = { color = Theme.colors.fieldStroke, thickness = Theme.stroke.field },
+				pad = { l = 10, r = 8, t = 5, b = 5 },
+				list = { dir = "V", gap = 0, va = "Center" },
+			}, body)
+			local share = 1 / (#entries + 1)
+			local function line(text: string, order: number, size: number, title: boolean)
+				local label = Kit.text({
+					Name = if title then "Head" else "Entry",
+					text = text,
+					font = if title then "title" else nil,
+					size = size,
+					align = "Left",
+					color = if title then color else Theme.colors.text,
+					Size = UDim2.fromScale(1, share),
+					LayoutOrder = order,
+					TextScaled = true,
+				}, col)
+				local limit = Instance.new("UITextSizeConstraint")
+				limit.MaxTextSize = size
+				limit.MinTextSize = 8
+				limit.Parent = label
+			end
+			line(head, 0, 19, true)
+			for i, entry in entries do
+				line("• " .. entry, i, 16, false)
+			end
+		end
+		column(texts.confirmLosesTitle, SETTINGS.confirmLoses, Theme.buttons.deny.top, 0)
+		column(texts.confirmKeepsTitle, SETTINGS.confirmKeeps, Theme.buttons.confirm.top, 0.5)
+		Kit.text({
+			Name = "Note",
+			text = SETTINGS.confirmNote,
+			size = if small then 12 else 14,
+			color = Theme.colors.textDim,
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.new(0, 8, 1, 2),
+			Size = UDim2.new(1, -16, 0, noteH),
+		}, body)
+		warning.open()
 	end
 
 	local function onRebirthClick()
@@ -374,7 +521,7 @@ return function(ctx)
 			handle.close()
 			local shown = type(ctx.showTraitPick) == "function" and ctx.showTraitPick() == true
 			if not shown then
-				toast("Die Wahl geht gleich wieder (nicht im Kampf).", "info", 4)
+				toast("You can choose again in a moment (not during a battle).", "info", 4)
 			end
 			return
 		end
@@ -383,19 +530,7 @@ return function(ctx)
 			Kit.sound("error")
 			return
 		end
-		local texts = if type(state.confirm) == "table" then state.confirm else {}
-		Kit.confirm({
-			title = textOr(texts.title, RebirthConfig.texts.confirmTitle),
-			text = confirmText(state),
-			loses = SETTINGS.confirmLoses,
-			keeps = SETTINGS.confirmKeeps,
-			yesText = textOr(texts.yes, RebirthConfig.texts.confirmYes),
-			noText = textOr(texts.no, RebirthConfig.texts.confirmNo),
-			yesColor = "confirm",
-			family = "progress",
-			icon = "rebirth",
-			onYes = startRebirth,
-		})
+		showWarning(state)
 	end
 
 	---------------------------------------------------------------------------
@@ -411,7 +546,7 @@ return function(ctx)
 		skipBusy = false
 		render()
 		if not ok or type(result) ~= "table" then
-			toast("Überspringen ist gerade nicht möglich.", "warning")
+			toast("Skipping is not possible right now.", "warning")
 			playSound("error")
 			return
 		end
@@ -426,7 +561,7 @@ return function(ctx)
 					task.spawn(requestSkip, true)
 				end)
 			else
-				toast(Util.messageOf(result, "Die Chancen konnten nicht geladen werden."), "warning")
+				toast(Util.messageOf(result, "The odds could not be loaded."), "warning")
 				playSound("error")
 			end
 			return
@@ -436,9 +571,9 @@ return function(ctx)
 				toast(Util.messageOf(result, messages.skipDone), "success", 5)
 				Kit.sound("claim")
 			elseif code == "prompted" then
-				toast("Das Kauffenster von Roblox wurde geöffnet.", "info")
+				toast("The Roblox purchase window was opened.", "info")
 			elseif code == "simulated" then
-				toast("Kauf simuliert (nur Studio-Test).", "info")
+				toast("Purchase simulated (Studio test only).", "info")
 			end
 			task.spawn(State.refreshRebirth)
 			return
@@ -580,7 +715,7 @@ return function(ctx)
 		})
 		skipButton = Kit.button({
 			name = "SkipButton",
-			text = textOr(RebirthConfig.texts.skipLabel, "Überspringen"),
+			text = textOr(RebirthConfig.texts.skipLabel, "Skip"),
 			icon = "boost",
 			color = "robux",
 			size = Vector2.new(buttonW, buttonH),

@@ -6,8 +6,8 @@
 	  1. Park-Liste (öffnet die Parkzone in der Lobby): alle Parks im Server mit Park-Wert und Anzahl Dinos,
 	     "Besuchen", "Mein Park", "Zurück zur Lobby". Daten: ParkController.getParkList().
 	  2. Park-Terminal (13.12.2026, Wunsch des Nutzers; neue Tafel im Stil UIStyle/Kit wie Team/Inventar): öffnet sich
-	     am Terminal vor dem eigenen Park (ParkController.SlotSelected("terminal")). Oben 10 Plätze (Config.Park.slotCount)
-	     mit den ausgestellten Dinos, darunter alle eigenen Dinos. Tippen auf einen Dino stellt ihn aus oder nimmt ihn
+	     am Terminal vor dem eigenen Park (ParkController.SlotSelected("terminal")). Links die Plätze (Config.Park.slotCount)
+	     mit den ausgestellten Dinos, rechts die übrigen eigenen Dinos (16.12.2026). Tippen auf einen Dino stellt ihn aus oder nimmt ihn
 	     heraus; Tippen auf einen Platz wählt ihn (der nächste Dino ersetzt ihn); X räumt den Platz. Fuss: "Beste
 	     ausstellen", "Alle heraus", "Parks". Jede Änderung geht als ganze Liste an den Server (Park.SetDisplay,
 	     nacheinander); der Server prüft Besitz, Handel, Limit und Rate-Limit.
@@ -27,6 +27,19 @@ local NewKit = require(UIStyle.Kit)
 local NewTheme = require(UIStyle.Theme)
 local DinoCards = require(UIStyle.Screens.Inventar.DinoCards)
 local DinoGrid = require(UIStyle.Screens.Inventar.DinoGrid)
+local VariantsConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Variants")) :: any
+
+--- 19.12.2026 (Wunsch des Nutzers): Sortierung der Dinos im Park-Terminal. "variant" = Galaxy, Neon, Shadow, Rainbow,
+--- Shiny, Gold, normal (Config/Variants order).
+local SORTS = {
+	{ id = "rarity", text = "Rarity" },
+	{ id = "variant", text = "Variant" },
+	{ id = "level", text = "Level" },
+}
+local function variantRank(dino: any): number
+	local def = VariantsConfig.byId[dino.variant or "None"]
+	return (def and def.order) or 0
+end
 local ParkConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Park"))
 
 -- Offene Werte (Standard, leicht änderbar)
@@ -83,14 +96,14 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	local function locationText(): (string, boolean)
 		if controller == nil then
-			return "Ort: Lobby", false
+			return "Location: Lobby", false
 		end
 		local ok, kind, ownerUserId, ownerName = pcall(controller.getLocation)
 		if ok and kind == "Park" then
 			if ownerUserId == localPlayer.UserId then
-				return "Mein Park", true
+				return "My Park", true
 			end
-			return `Bei {ownerName or "?"}`, true
+			return `At {ownerName or "?"}'s`, true
 		end
 		return "Lobby", false
 	end
@@ -166,7 +179,7 @@ return function(ctx)
 			Size = UDim2.new(1, 0, 0, SETTINGS.rowHeight),
 			BackgroundColor3 = C.white, corner = 13,
 			gradient = if mine then {top = Color3.fromRGB(59,166,68),bottom = Color3.fromRGB(25,103,61)}
-				else {top = Color3.fromRGB(65,104,160),bottom = Color3.fromRGB(36,53,97)},
+				else {top = NewTheme.colors.field, bottom = NewTheme.colors.fieldStroke},
 			stroke = { color = C.outline, thickness = 3 },
 		},parent)
 		NewKit.studs(row,math.max(1,win.size().X-50),SETTINGS.rowHeight,.91,1)
@@ -190,18 +203,20 @@ return function(ctx)
 		local n = entry.dinoCount or 0
 		local score = Kit.fmt.int(entry.parkScore or 0)
 		local info = Kit.fmt.int(n) .. (if n == 1 then " Dino" else " Dinos")
+		-- 16.12.2026: Daumen hoch des Parks (gesamt)
+		local likes = "👍 " .. Kit.fmt.int(entry.likes or 0)
 		fitText(row,"Name",name,UDim2.fromOffset(x,8),UDim2.new(1,width,0,32),28,C.white)
 		if narrow then
-			fitText(row,"Score",score.." Punkte",UDim2.fromOffset(x,41),UDim2.new(1,width,0,19),17,Color3.fromRGB(255,230,80))
-			fitText(row,"Count",info,UDim2.fromOffset(x,62),UDim2.new(1,width,0,18),16,C.white)
+			fitText(row,"Score",score.." points",UDim2.fromOffset(x,41),UDim2.new(1,width,0,19),17,Color3.fromRGB(255,230,80))
+			fitText(row,"Count",info .. "  " .. likes,UDim2.fromOffset(x,62),UDim2.new(1,width,0,18),16,C.white)
 		else
 			NewKit.icon("dino",25,row,{Position=UDim2.fromOffset(x,48)})
 			fitText(row,"Count",info,UDim2.fromOffset(x+30,47),UDim2.fromOffset(90,26),19,C.white)
 			NewKit.icon("star",25,row,{Position=UDim2.fromOffset(x+125,48)})
-			fitText(row,"Score",score.." Punkte",UDim2.fromOffset(x+156,47),UDim2.new(1,width-156,0,26),20,Color3.fromRGB(255,230,80))
+			fitText(row,"Score",score.." points  " .. likes,UDim2.fromOffset(x+156,47),UDim2.new(1,width-156,0,26),20,Color3.fromRGB(255,230,80))
 		end
 		NewKit.button({
-			parent = row, name = "Visit", text = if mine then "Mein Park" else "Besuchen",
+			parent = row, name = "Visit", text = if mine then "My Park" else "Visit",
 			color = if mine then "confirm" else "info", size = Vector2.new(w,50),
 			textSize = if narrow then 15 else 22, anchor = Vector2.new(1,.5), position = UDim2.new(1,-12,.5,0),
 			onClick = function()
@@ -227,12 +242,12 @@ return function(ctx)
 		fitListHeight()
 		NewKit.clear(listFrame)
 		if parks == nil then
-			statusLabel.Text = if fetching then "Lade Parks ..." else "Die Park-Liste ist gerade nicht erreichbar."
+			statusLabel.Text = if fetching then "Loading parks ..." else "The park list can't be reached right now."
 			statusLabel.Visible = true
 			return
 		end
 		if #parks == 0 then
-			statusLabel.Text = "Noch keine Parks offen."
+			statusLabel.Text = "No parks open yet."
 			statusLabel.Visible = true
 			return
 		end
@@ -246,7 +261,7 @@ return function(ctx)
 		if not ensureController() then
 			parks = nil
 			renderList()
-			statusLabel.Text = "Der Park ist noch nicht bereit."
+			statusLabel.Text = "The park is not ready yet."
 			return
 		end
 		if fetching then
@@ -307,6 +322,7 @@ return function(ctx)
 		local display: { string } = placedList()
 		local activeSlot: number? = nil
 		local search = ""
+		local sortIndex = 1
 		local saving = false
 		local queued: { string }? = nil
 		local toastNext = false
@@ -356,16 +372,17 @@ return function(ctx)
 
 		local panel = NewKit.panel({
 			name = "ParkTerminal",
-			title = "Mein Park",
+			title = "My Park",
 			icon = "park",
 			family = "economy",
 			size = SETTINGS.terminalSize,
+			tall = true, -- 19.12.2026: am Handy ganze Höhe
 			info = "",
 			infoIcon = "dino",
 			footer = {
 				{
 					name = "Best",
-					text = "Beste wählen",
+					text = "Pick best",
 					icon = "star",
 					color = "confirm",
 					size = Vector2.new(SETTINGS.bestWidth, NewTheme.sizes.buttonHeight),
@@ -375,7 +392,7 @@ return function(ctx)
 				},
 				{
 					name = "Clear",
-					text = "Alle raus",
+					text = "Remove all",
 					icon = "trash",
 					color = "deny",
 					size = Vector2.new(SETTINGS.clearWidth, NewTheme.sizes.buttonHeight),
@@ -405,25 +422,43 @@ return function(ctx)
 		t.panel = panel
 		local body: Frame = panel.body
 
-		-- Reihe mit den Plätzen
+		-- 16.12.2026 (Wunsch des Nutzers): links die Dinos im Park, rechts alle anderen eigenen Dinos.
+		local function column(name: string): Frame
+			return NewKit.new("Frame", {
+				Name = name,
+				BackgroundColor3 = NewTheme.colors.field,
+				BackgroundTransparency = 0.15,
+				corner = NewTheme.corner.field,
+				stroke = { color = NewTheme.colors.fieldStroke, thickness = NewTheme.stroke.field },
+			}, body)
+		end
+		local leftBox = column("ParkColumn")
+		local rightBox = column("DinoColumn")
 		local stripLabel: TextLabel = NewKit.text({
 			Name = "StripTitle",
-			text = "Deine Dinos",
+			text = "In the park",
 			font = "title",
 			size = NewTheme.textSize.body + 2,
-			align = "Left",
-			Size = UDim2.new(1, 0, 0, 26),
-		}, body)
+			Position = UDim2.fromOffset(8, 4),
+			Size = UDim2.new(1, -16, 0, 28),
+			TextScaled = true,
+		}, leftBox)
+		NewKit.new("UITextSizeConstraint", { MaxTextSize = 22, MinTextSize = 10 }, stripLabel)
 		strip = NewKit.new("ScrollingFrame", {
 			Name = "Slots",
-			Position = UDim2.fromOffset(0, 28),
-			Size = UDim2.new(1, 0, 0, 160),
 			BackgroundTransparency = 1,
 			ScrollBarThickness = 4,
-			ScrollingDirection = Enum.ScrollingDirection.X,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
 			AutomaticCanvasSize = Enum.AutomaticSize.None,
 			CanvasSize = UDim2.new(),
-		}, body)
+		}, leftBox)
+		local lockLabel: TextLabel = NewKit.text({
+			Name = "Locked",
+			text = "🔒 More slots: expand your park or buy +5 in the shop",
+			size = NewTheme.textSize.small,
+			color = NewTheme.colors.textDim,
+			TextWrapped = true,
+		}, strip)
 
 		local function onSlotTapped(index: number)
 			activeSlot = if activeSlot == index then nil else index
@@ -451,6 +486,7 @@ return function(ctx)
 				width = 100,
 				flags = false,
 				showEquipped = false,
+				single = true, -- 19.12.2026: immer der echte Dino, nie der Platzhalter
 				onClick = function()
 					onSlotTapped(index)
 				end,
@@ -460,7 +496,7 @@ return function(ctx)
 				Text = "",
 				Size = UDim2.fromScale(1, 1),
 				BackgroundColor3 = NewTheme.colors.white,
-				gradient = {top = Color3.fromRGB(52,119,154), bottom = Color3.fromRGB(25,60,100)},
+				gradient = {top = NewTheme.colors.field, bottom = NewTheme.colors.fieldStroke},
 				BackgroundTransparency = 0,
 				corner = NewTheme.corner.card,
 				textStroke = false,
@@ -523,26 +559,25 @@ return function(ctx)
 			}
 		end
 
-		-- Suche + Raster mit allen eigenen Dinos
-		local gridTop = 28 + 160 + NewTheme.spacing.s
+		-- Rechte Spalte: Überschrift, Suche, Raster der Dinos, die noch nicht im Park sind
 		local searchH = if compact then NewTheme.sizes.searchHeightCompact else NewTheme.sizes.searchHeight
 		local hint: TextLabel = NewKit.text({
 			Name = "Hint",
-			text = "Dino antippen, um ihn rein- oder rauszuholen.",
-			size = NewTheme.textSize.small + 1,
-			color = NewTheme.colors.textDim,
+			text = "Tap to display",
+			font = "title",
+			size = NewTheme.textSize.body + 2,
 			align = "Left",
-			Position = UDim2.fromOffset(0, gridTop),
-			Size = UDim2.new(1, -(if compact then 190 else 270), 0, searchH),
-			TextWrapped = true,
-		}, body)
-		NewKit.new("UITextSizeConstraint",{MaxTextSize = 18, MinTextSize = 9},hint)
+			Position = UDim2.fromOffset(10, 6),
+			Size = UDim2.new(0.5, 0, 0, searchH),
+			TextScaled = true,
+		}, rightBox)
+		NewKit.new("UITextSizeConstraint", { MaxTextSize = 20, MinTextSize = 9 }, hint)
 		NewKit.search({
-			parent = body,
+			parent = rightBox,
 			height = searchH,
-			size = UDim2.fromOffset(if compact then 180 else 260, searchH),
-			position = UDim2.new(1, -(if compact then 180 else 260), 0, gridTop),
-			placeholder = "Suchen ...",
+			size = UDim2.fromOffset(200, searchH),
+			position = UDim2.new(1, -206, 0, 6),
+			placeholder = "Search ...",
 			onChanged = function(text)
 				search = text
 				task.delay(SETTINGS.searchDebounce, function()
@@ -552,20 +587,36 @@ return function(ctx)
 				end)
 			end,
 		})
-		local fieldTop = gridTop + searchH + NewTheme.spacing.s
+		local sortButton: any
+		sortButton = NewKit.button({
+			parent = rightBox,
+			name = "Sort",
+			text = SORTS[sortIndex].text,
+			icon = "sort",
+			color = "info",
+			size = Vector2.new(130, searchH),
+			position = UDim2.new(1, -342, 0, 6),
+			textSize = if compact then 14 else 17,
+			onClick = function()
+				sortIndex = sortIndex % #SORTS + 1
+				sortButton.setText(SORTS[sortIndex].text)
+				t.refreshGrid(false)
+			end,
+		})
 		local field: Frame = NewKit.new("Frame", {
 			Name = "Field",
-			Position = UDim2.fromOffset(0, fieldTop),
-			Size = UDim2.new(1, 0, 1, -fieldTop),
-			BackgroundColor3 = NewTheme.colors.field,
-			BackgroundTransparency = 0.15,
-			corner = NewTheme.corner.field,
-			stroke = { color = NewTheme.colors.fieldStroke, thickness = NewTheme.stroke.field },
-		}, body)
+			Position = UDim2.fromOffset(2, searchH + 12),
+			Size = UDim2.new(1, -4, 1, -(searchH + 14)),
+			BackgroundTransparency = 1,
+		}, rightBox)
 
 		local function onPickDino(dino)
+			if dino.vault then
+				Kit.toast(`Is in the vault. Free from {dino.vault}.`, "warning")
+				return
+			end
 			if dino.inTrade then
-				Kit.toast("Dieser Dino liegt in einem Handel.", "warning")
+				Kit.toast("This dino is in a trade.", "warning")
 				return
 			end
 			local list = table.clone(display)
@@ -588,7 +639,7 @@ return function(ctx)
 				activeSlot = nil
 				saveDisplay(list)
 			else
-				Kit.toast(`Dein Park ist voll ({cap()}/{cap()}). Vergrössere den Park am Kauf-Feld für mehr Platz, oder tippe zuerst auf den Platz, den du ersetzen willst.`, "warning")
+				Kit.toast(`Your park is full ({cap()}/{cap()}). Expand the park at the buy pad, buy +5 slots in the shop, or first tap the slot you want to replace.`, "warning")
 			end
 		end
 
@@ -598,14 +649,15 @@ return function(ctx)
 			size = UDim2.new(1, -4, 1, -4),
 			targetWidth = function() return if panel.size().Y < 445 then 83 elseif compact then SETTINGS.cardWidthCompact else SETTINGS.cardWidth end,
 			pad = 6,
-			emptyText = "Keine Dinos gefunden.",
+			emptyText = "No more dinos.",
 			makeCell = function(parent)
 				return DinoCards.cell({
 					parent = parent,
 					showEquipped = false,
+					single = true, -- 19.12.2026: immer der echte Dino, nie der Platzhalter
 					onClick = onPickDino,
 					state = function(dino)
-						return { selected = table.find(display, dino.uid) ~= nil, dimmed = dino.inTrade == true }
+						return { selected = table.find(display, dino.uid) ~= nil, dimmed = dino.inTrade == true or dino.vault ~= nil }
 					end,
 				})
 			end,
@@ -615,17 +667,27 @@ return function(ctx)
 			local needle = string.lower(search)
 			local list = {}
 			for _, dino in State.getDinos() do
+				if table.find(display, dino.uid) then
+					continue -- steht links im Park
+				end
 				if needle == "" or string.find(string.lower(DinoCards.name(dino)), needle, 1, true) then
 					table.insert(list, dino)
 				end
 			end
+			local sort = SORTS[sortIndex].id
 			table.sort(list, function(a, b)
-				local ia, ib = table.find(display, a.uid), table.find(display, b.uid)
-				if (ia ~= nil) ~= (ib ~= nil) then
-					return ia ~= nil
+				local va, vb = variantRank(a), variantRank(b)
+				if sort == "variant" and va ~= vb then
+					return va > vb
+				end
+				if sort == "level" and (a.level or 1) ~= (b.level or 1) then
+					return (a.level or 1) > (b.level or 1)
 				end
 				if (a.rarityOrder or 0) ~= (b.rarityOrder or 0) then
 					return (a.rarityOrder or 0) > (b.rarityOrder or 0)
+				end
+				if va ~= vb then
+					return va > vb
 				end
 				if (a.level or 1) ~= (b.level or 1) then
 					return (a.level or 1) > (b.level or 1)
@@ -639,22 +701,21 @@ return function(ctx)
 		function t.best()
 			local list = {}
 			for _, dino in State.getDinos() do
-				if not dino.inTrade then
+				if not dino.inTrade and dino.vault == nil then
 					table.insert(list, dino)
 				end
 			end
 			if #list == 0 then
-				Kit.toast("Du hast noch keine Dinos zum Ausstellen.", "warning")
+				Kit.toast("You have no dinos to display yet.", "warning")
 				return
 			end
 			table.sort(list, function(a, b)
 				if (a.rarityOrder or 0) ~= (b.rarityOrder or 0) then
 					return (a.rarityOrder or 0) > (b.rarityOrder or 0)
 				end
-				local va = a.variant ~= nil and a.variant ~= "None"
-				local vb = b.variant ~= nil and b.variant ~= "None"
+				local va, vb = variantRank(a), variantRank(b)
 				if va ~= vb then
-					return va
+					return va > vb -- 19.12.2026: Galaxy vor Neon vor Shadow ...
 				end
 				if (a.level or 1) ~= (b.level or 1) then
 					return (a.level or 1) > (b.level or 1)
@@ -696,59 +757,63 @@ return function(ctx)
 			local size = panel.size()
 			local bodyW = size.X + body.Size.X.Offset
 			local bodyH = size.Y + body.Size.Y.Offset
-			local short = size.Y < 445
-			local split = short and bodyW >= 485
-			local columns = if split then math.ceil(SLOTS/2) else SLOTS
 			local gap = SETTINGS.slotGap
-			local w = math.floor((bodyW - (SLOTS - 1) * gap - 8) / SLOTS)
 			footerScale.Scale = math.min(1,(size.X-24)/(SETTINGS.bestWidth+SETTINGS.clearWidth+SETTINGS.parksWidth+2*NewTheme.spacing.m))
-			if split then
-				local maxW = (bodyW*.49 - (columns-1)*gap - 8)/columns
-				local maxH = (bodyH-searchH-24-gap)/2
-				w = math.floor(math.clamp(math.min(maxW,maxH/DinoCards.ASPECT),44,68))
-			else
-				w = if short then math.clamp(w,46,54) else math.max(68,w)
+			local leftW = math.floor(math.clamp(bodyW * 0.34, 160, 320))
+			local top = 36
+			-- zwei Karten nebeneinander, mindestens eine ganze Reihe sichtbar
+			local w = math.floor((leftW - 22 - gap) / 2) -- Rand für den Auswahl-Rahmen
+			w = math.max(44, math.min(w, math.floor((bodyH - top - 14) / DinoCards.ASPECT)))
+			if compact then
+				-- 19.12.2026 (Wunsch des Nutzers: übersichtlicher am Handy): zwei ganze Reihen sichtbar, linke Spalte schmaler
+				w = math.max(64, math.min(w, math.floor((bodyH - top - 14 - gap) / 2 / DinoCards.ASPECT)))
+				leftW = math.max(160, 2 * w + gap + 30)
 			end
 			local h = math.floor(w * DinoCards.ASPECT)
-			local span = columns*(w+gap)-gap+8
-			local left = if split then span+12 else 0
-			local stripTop = if split then searchH+6 elseif short then 0 else 29
-			local stripH = if split then bodyH-stripTop else h+10
-			stripLabel.Visible = not short
-			strip.Position = UDim2.fromOffset(0,stripTop)
-			strip.Size = UDim2.new(if split then 0 else 1,if split then span else 0,0,stripH)
-			strip.ScrollingDirection = if split then Enum.ScrollingDirection.Y else Enum.ScrollingDirection.X
-			strip.CanvasSize = UDim2.fromOffset(span,if split then 2*h+gap+8 else h+8)
-			for i,sw in slotWidgets do
-				sw.frame.Position = UDim2.fromOffset(4+((i-1)%columns)*(w+gap),4+math.floor((i-1)/columns)*(h+gap))
-				sw.frame.Size = UDim2.fromOffset(w,h)
+			leftBox.Position = UDim2.fromOffset(0, 0)
+			leftBox.Size = UDim2.new(0, leftW, 1, 0)
+			rightBox.Position = UDim2.fromOffset(leftW + 10, 0)
+			rightBox.Size = UDim2.new(1, -(leftW + 10), 1, 0)
+			strip.Position = UDim2.fromOffset(4, top)
+			strip.Size = UDim2.new(1, -8, 1, -(top + 4))
+			local startX = math.floor((leftW - 8 - (2 * w + gap)) / 2)
+			local open = cap()
+			for i, sw in slotWidgets do
+				sw.frame.Visible = i <= open
+				sw.frame.Position = UDim2.fromOffset(startX + ((i - 1) % 2) * (w + gap), 4 + math.floor((i - 1) / 2) * (h + gap))
+				sw.frame.Size = UDim2.fromOffset(w, h)
 				sw.cell.setWidth(w)
-				sw.plus.TextSize = math.floor(h*.35)
+				sw.plus.TextSize = math.floor(h * .35)
 				sw.removeScale.Scale = if w < 70 then .72 else .90
 				local badge = if w < 70 then 16 else 21
-				sw.badge.Size = UDim2.fromOffset(badge,badge)
-				sw.badge.Position = UDim2.fromOffset(badge/2+2,badge/2+2)
-				sw.badge.TextSize = badge-5
+				sw.badge.Size = UDim2.fromOffset(badge, badge)
+				sw.badge.Position = UDim2.fromOffset(badge / 2 + 2, badge / 2 + 2)
+				sw.badge.TextSize = badge - 5
 				portrait(sw)
 			end
-			local top = if split then 0 else stripTop+stripH+gap
-			local searchWidth = if split then bodyW-left else math.min(260,math.floor(bodyW*.43))
-			hint.TextScaled = true
-			hint.Size = UDim2.new(1,-searchWidth-12,0,searchH)
-			hint.Position = UDim2.fromOffset(0,top)
-			local searchBox = body:FindFirstChild("Search")
+			local y = 8 + math.ceil(open / 2) * (h + gap)
+			lockLabel.Visible = open < SLOTS
+			lockLabel.Position = UDim2.fromOffset(6, y)
+			lockLabel.Size = UDim2.new(1, -12, 0, 48)
+			strip.CanvasSize = UDim2.fromOffset(0, y + (if lockLabel.Visible then 52 else 0))
+			local rightW = bodyW - leftW - 10
+			local sortWidth = math.floor(math.clamp(rightW * 0.28, 92, 150))
+			local searchWidth = math.floor(math.clamp(rightW * 0.34, 90, 220))
+			hint.Size = UDim2.new(1, -searchWidth - sortWidth - 32, 0, searchH)
+			sortButton.button.Size = UDim2.fromOffset(sortWidth, searchH)
+			sortButton.button.AnchorPoint = Vector2.new(0, 0)
+			sortButton.button.Position = UDim2.new(1, -searchWidth - sortWidth - 12, 0, 6)
+			local searchBox = rightBox:FindFirstChild("Search")
 			if searchBox and searchBox:IsA("GuiObject") then
-				searchBox.Size = UDim2.fromOffset(searchWidth,searchH)
-				searchBox.Position = UDim2.new(1,-searchWidth,0,top)
+				searchBox.Size = UDim2.fromOffset(searchWidth, searchH)
+				searchBox.Position = UDim2.new(1, -searchWidth - 6, 0, 6)
 			end
-			local ft = top+searchH+gap
-			field.Position = UDim2.fromOffset(left,ft)
-			field.Size = UDim2.new(1,-left,1,-ft)
 		end
 		panel.onResize(function()
 			layoutStrip()
 		end)
 
+		local lastSignature = ""
 		function t.render()
 			for index, w in slotWidgets do
 				local uid = display[index]
@@ -773,14 +838,20 @@ return function(ctx)
 				end
 				w.remove.button.Visible = dino ~= nil
 			end
-			stripLabel.Text = if activeSlot then `Platz {activeSlot} ausgewählt` else "Deine Dinos im Park"
+			stripLabel.Text = if activeSlot then `Replace slot {activeSlot}` else `In the park {#display}/{cap()}`
 			panel.setInfo(`{#display}/{cap()}`)
 			if activeSlot then
-				hint.Text = `Wähle einen Dino für Platz {activeSlot}.`
+				hint.Text = `Tap a dino for slot {activeSlot}`
 				hint.TextColor3 = NewTheme.colors.accent
 			else
-				hint.Text = "Dino antippen, um ihn rein- oder rauszuholen."
-				hint.TextColor3 = NewTheme.colors.textDim
+				hint.Text = "Tap to display"
+				hint.TextColor3 = NewTheme.colors.white
+			end
+			local signature = cap() .. "|" .. table.concat(display, ",")
+			if signature ~= lastSignature then
+				lastSignature = signature
+				layoutStrip()
+				t.refreshGrid(true)
 			end
 			grid.refreshStates()
 		end
@@ -823,7 +894,7 @@ return function(ctx)
 
 	local function openTerminal()
 		if not ensureController() then
-			Kit.toast("Der Park ist noch nicht bereit.", "warning")
+			Kit.toast("The park is not ready yet.", "warning")
 			return
 		end
 		if terminal == nil then
@@ -853,12 +924,12 @@ return function(ctx)
 	locationLabel = fitText(bar,"Location","Lobby",UDim2.fromOffset(5,1),UDim2.new(.43,-10,0,46),23,C.white)
 	local actions = NewKit.new("Frame",{Name = "Actions",Size = UDim2.fromOffset(286,48),Position = UDim2.new(1,-2,0,0),AnchorPoint = Vector2.new(1,0)},bar)
 	refreshButton = NewKit.button({
-		parent = actions, name = "Refresh", text = "Neu laden", color = "amber",
+		parent = actions, name = "Refresh", text = "Reload", color = "amber",
 		size = Vector2.new(136,44), textSize = 18, position = UDim2.fromOffset(0,1),
 		onClick = function() handle.refresh(false) end,
 	})
 	returnButton = NewKit.button({
-		parent = actions, name = "Return", text = "Zur Lobby", color = "info",
+		parent = actions, name = "Return", text = "To the lobby", color = "info",
 		size = Vector2.new(136,44), textSize = 18, anchor = Vector2.new(1,0),position = UDim2.new(1,-3,0,1),
 		onClick = function()
 			if controller then pcall(controller.returnToLobby) end

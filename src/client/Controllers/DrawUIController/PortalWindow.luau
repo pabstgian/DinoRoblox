@@ -274,7 +274,7 @@ local function build(screenParent: Instance)
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -72, 0.5, -1),
 		Size = UDim2.fromOffset(150, 46),
-		Text = "📊 Chancen",
+		Text = "📊 Odds",
 		TextSize = 20,
 		BackgroundColor3 = C.accent,
 		ZIndex = 2,
@@ -314,7 +314,7 @@ local function build(screenParent: Instance)
 	ui.stageCaption = Gui.label({
 		Position = UDim2.fromOffset(12, 0),
 		Size = UDim2.fromOffset(STAGE_TABS_LEFT - 18, STAGE_BAR_HEIGHT),
-		Text = "Etappe wählen",
+		Text = "Choose stage",
 		TextSize = 16,
 		Font = Settings.fontTitle,
 		TextColor3 = C.text,
@@ -403,7 +403,7 @@ local function build(screenParent: Instance)
 	local luckTitle = Gui.label({
 		Position = UDim2.fromOffset(16, 8),
 		Size = UDim2.new(1, -32, 0, 22),
-		Text = "🍀 DEIN GLÜCK",
+		Text = "🍀 YOUR LUCK",
 		TextSize = 18,
 		Font = Settings.fontTitle,
 		Parent = luck,
@@ -477,7 +477,7 @@ local function build(screenParent: Instance)
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 16, 1, -10),
 		Size = UDim2.new(1, -32, 0, 48),
-		Text = "Glück wirkt nur auf die Seltenheit. Die Varianten-Chancen sind fest.",
+		Text = "Luck only affects rarity. Variant odds are fixed.",
 		TextSize = 13,
 		TextColor3 = C.muted,
 		Font = Settings.font,
@@ -506,7 +506,7 @@ local function build(screenParent: Instance)
 	ui.oddsTitle = Gui.label({
 		Position = UDim2.fromOffset(14, 4),
 		Size = UDim2.new(1, -28, 0, 21),
-		Text = "🎲 Chancen pro Karte",
+		Text = "🎲 Odds per card",
 		TextSize = 16,
 		Font = Settings.fontTitle,
 		Parent = odds,
@@ -593,7 +593,7 @@ local function build(screenParent: Instance)
 	ui.drawLabel = Gui.label({
 		Position = UDim2.fromOffset(8, 5),
 		Size = UDim2.new(1, -16, 0, 44),
-		Text = "🎲 ZIEHEN",
+		Text = "🎲 DRAW",
 		TextSize = 38,
 		TextScaled = true,
 		TextColor3 = C.text,
@@ -650,7 +650,7 @@ local function build(screenParent: Instance)
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -128, 0.5, 0),
 		Size = UDim2.fromOffset(112, 44),
-		Text = "💰 Verkaufen",
+		Text = "💰 Sell",
 		TextSize = 15,
 		BackgroundColor3 = C.secondary,
 		TextColor3 = C.text,
@@ -662,7 +662,7 @@ local function build(screenParent: Instance)
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -6, 0.5, 0),
 		Size = UDim2.fromOffset(116, 44),
-		Text = "📦 Plätze",
+		Text = "📦 Slots",
 		TextSize = 16,
 		BackgroundColor3 = C.good,
 		TextColor3 = C.text,
@@ -725,7 +725,7 @@ local function build(screenParent: Instance)
 	ui.lockTitle = Gui.label({
 		Position = UDim2.fromOffset(92, 10),
 		Size = UDim2.new(1, -106, 0, 36),
-		Text = "GESPERRT",
+		Text = "LOCKED",
 		TextSize = 32,
 		TextColor3 = C.bad,
 		Font = Settings.fontTitle,
@@ -768,7 +768,7 @@ local function build(screenParent: Instance)
 	local feedTitle = Gui.label({
 		Position = UDim2.fromOffset(12, 2),
 		Size = UDim2.new(1, -24, 0, 16),
-		Text = "🕘 Letzte Züge",
+		Text = "🕘 Latest draws",
 		TextSize = 13,
 		Font = Settings.fontTitle,
 		TextColor3 = C.muted,
@@ -869,12 +869,12 @@ function PortalWindow.setLuck(b: any)
 	-- Zweizeilig: "Siege und Züge" und klein darunter die Zahlen bzw. "Maximum".
 	local winCount = tonumber(b.luckWins) or 0
 	local drawCount = tonumber(b.luckDraws) or 0
-	local winsDetail = `{Luck.formatInteger(winCount)} {if winCount == 1 then "Sieg" else "Siege"} · {Luck.formatInteger(drawCount)} {if drawCount == 1 then "Zug" else "Züge"}`
+	local winsDetail = `{Luck.formatInteger(winCount)} {if winCount == 1 then "win" else "wins"} · {Luck.formatInteger(drawCount)} {if drawCount == 1 then "draw" else "draws"}`
 	local capReached = if b.capReached ~= nil then b.capReached == true else (b.wins or 0) >= (b.earnedCap or math.huge)
 	if b.maxLuckActive == true then
-		winsDetail = "voll (Max-Glück)" -- Shop-Ausbau 08.12.2026: Max-Glück zählt die Siege als voll
+		winsDetail = "full (max luck)" -- Shop-Ausbau 08.12.2026: Max-Glück zählt die Siege als voll
 	elseif capReached then
-		winsDetail = "Maximum erreicht"
+		winsDetail = "Maximum reached"
 	end
 	local winsName = `Siege und Züge<br/><font size="12" color="{hex(C.muted)}">{winsDetail}</font>`
 	setRow("wins", winsName, "+" .. Luck.formatLuck(b.wins or 0), if (b.wins or 0) > 0 then C.good else C.muted)
@@ -887,7 +887,7 @@ function PortalWindow.setLuck(b: any)
 			else Luck.formatMultiplier(tonumber(b.rebirth) or 1)
 		setRow(
 			"rebirth",
-			`Rebirth-Faktor<br/><font size="12" color="{hex(C.muted)}">multipliziert dein Glück</font>`,
+			`Rebirth factor<br/><font size="12" color="{hex(C.muted)}">is added to your luck</font>`,
 			factorText,
 			C.good
 		)
@@ -898,7 +898,7 @@ function PortalWindow.setLuck(b: any)
 	local streakCount = b.streakCount or 0
 	setRow(
 		"streak",
-		`Serie: {streakCount} {if streakCount == 1 then "Sieg" else "Siege"} in Folge`,
+		`Streak: {streakCount} {if streakCount == 1 then "win" else "wins"} in a row`,
 		Luck.formatMultiplier(b.streak or 1),
 		if (b.streak or 1) > 1 then C.good else C.muted
 	)
@@ -907,7 +907,7 @@ function PortalWindow.setLuck(b: any)
 	local gamepassFactor = tonumber(b.gamepass) or 1
 	local passActive = gamepassFactor > 1
 	local passDef = if type(b.gamepassKey) == "string" then Monetization.gamepassByKey[b.gamepassKey] else nil
-	local passName = if passDef then `{passDef.displayName} (Gamepass)` else "Glück-Pass (Gamepass)"
+	local passName = if passDef then `{passDef.displayName} (Gamepass)` else "Luck Pass (game pass)"
 	setRow(
 		"gamepass",
 		passName,
@@ -917,21 +917,21 @@ function PortalWindow.setLuck(b: any)
 	local playtimeFactor = tonumber(b.playtimeBoost) or (if b.luckBoostActive == true then 2 else 1)
 	if b.luckBoostActive == true and playtimeFactor > 1 then
 		local left = remainingText(b.luckBoostExpiresAt)
-		local label = if type(Monetization.texts) == "table" and Monetization.texts.luckBoostLabel then Monetization.texts.luckBoostLabel else "2× Glück gratis"
+		local label = if type(Monetization.texts) == "table" and Monetization.texts.luckBoostLabel then Monetization.texts.luckBoostLabel else "2× luck free"
 		setRow("playtimeBoost", if left then `{label} ({left})` else label, Luck.formatMultiplier(playtimeFactor), C.good)
 	else
 		setRow("playtimeBoost", nil)
 	end
 	if b.potionActive then
 		local remaining = (b.potionExpiresAt or 0) - Workspace:GetServerTimeNow()
-		setRow("potion", `Glückstrank ({Gui.formatSeconds(math.max(remaining, 0))})`, Luck.formatMultiplier(b.potion or 2), C.good)
+		setRow("potion", `Luck potion ({Gui.formatSeconds(math.max(remaining, 0))})`, Luck.formatMultiplier(b.potion or 2), C.good)
 	else
-		setRow("potion", "Glückstrank", "–", C.muted)
+		setRow("potion", "Luck Potion", "–", C.muted)
 	end
 	-- Shop-Ausbau 08.12.2026: Max-Glück (Siege zählen voll, dazu ×2)
 	if b.maxLuckActive == true then
 		local left = remainingText(b.maxLuckExpiresAt)
-		local label = if type(Monetization.texts) == "table" and Monetization.texts.maxLuckLabel then Monetization.texts.maxLuckLabel else "Max-Glück"
+		local label = if type(Monetization.texts) == "table" and Monetization.texts.maxLuckLabel then Monetization.texts.maxLuckLabel else "Max Luck"
 		setRow("maxLuck", if left then `{label} ({left})` else label, Luck.formatMultiplier(tonumber(b.maxLuck) or 2), C.good)
 	else
 		setRow("maxLuck", nil)
@@ -941,8 +941,8 @@ function PortalWindow.setLuck(b: any)
 	if serverFactor > 1 then
 		local texts: any = if type(Monetization.texts) == "table" then Monetization.texts else {}
 		local label = if b.serverSource == "afterglow"
-			then (texts.afterglowLabel or "Nach dem Einschlag")
-			else (texts.serverLuckLabel or "Server-Glück")
+			then (texts.afterglowLabel or "After the impact")
+			else (texts.serverLuckLabel or "Server Luck")
 		local left = remainingText(b.serverExpiresAt)
 		setRow("server", if left then `{label} ({left})` else label, Luck.formatMultiplier(serverFactor), C.good)
 	else
@@ -957,16 +957,16 @@ function PortalWindow.setLuck(b: any)
 	if b.boostCapped == true then
 		local stacking: any = Luck.stacking
 		local maxProduct = if type(stacking) == "table" then tonumber(stacking.maxBoostProduct) else nil
-		setRow("capped", "Boost-Deckel erreicht", if maxProduct then `max. {Luck.formatMultiplier(maxProduct)}` else "", C.accent)
+		setRow("capped", "Boost cap reached", if maxProduct then `max. {Luck.formatMultiplier(maxProduct)}` else "", C.accent)
 	else
 		setRow("capped", nil)
 	end
 	applyRowOrder(b.order)
 	if b.nextStreakWins and b.nextStreakMultiplier then
 		local missing = math.max(b.nextStreakWins - streakCount, 0)
-		ui.streakHint.Text = `Noch {missing} {if missing == 1 then "Sieg" else "Siege"} in Folge bis {Luck.formatMultiplier(b.nextStreakMultiplier)}. Eine Niederlage setzt die Serie zurück.`
+		ui.streakHint.Text = `{missing} more {if missing == 1 then "win" else "wins"} in a row until {Luck.formatMultiplier(b.nextStreakMultiplier)}. A loss resets the streak.`
 	else
-		ui.streakHint.Text = "Höchste Serien-Stufe erreicht!"
+		ui.streakHint.Text = "Highest streak level reached!"
 	end
 end
 
@@ -1014,7 +1014,7 @@ function PortalWindow.setStages(info: any)
 	if stages == nil then
 		return
 	end
-	ui.stageCaption.Text = tostring(info.title or "Etappe")
+	ui.stageCaption.Text = tostring(info.title or "Stage")
 	local color = Settings.portalColors[portalId or ""] or C.accent
 	for index, tab in ui.stageTabs do
 		local stage = stages[index]
@@ -1026,13 +1026,13 @@ function PortalWindow.setStages(info: any)
 			-- UI-Stil-Runde 08.12.2026: Reiter zeigt die Etappe gross als Zahl ("II"); die Welt steht im Titel
 			tab.name.Text = tostring(stage.roman or stage.name or stage.id)
 			if locked then
-				tab.sub.Text = "🔒 " .. tostring(stage.lockedText or "Gesperrt")
+				tab.sub.Text = "🔒 " .. tostring(stage.lockedText or "Locked")
 				tab.sub.TextColor3 = C.disabledText
 			elseif stage.autoHere == true then
 				tab.sub.Text = "🔁 Auto Open"
 				tab.sub.TextColor3 = C.luck
 			else
-				tab.sub.Text = if selected then "✔ Gewählt" else "Offen"
+				tab.sub.Text = if selected then "✔ Selected" else "Open"
 				tab.sub.TextColor3 = if selected then C.text else C.luck
 			end
 			tab.name.TextColor3 = if locked then C.disabledText else C.text
@@ -1063,7 +1063,7 @@ function PortalWindow.setOdds(odds: any)
 	if ui.oddsTitle then
 		local stageName = if type(odds) == "table" and type(odds.stageName) == "string" then odds.stageName else nil
 		-- UI-Stil-Runde 08.12.2026: kurz ("🎲 Chancen · Jura II"); die Werte enthalten dein Glück schon
-		ui.oddsTitle.Text = if stageName then `🎲 Chancen · {stageName}` else "🎲 Chancen pro Karte"
+		ui.oddsTitle.Text = if stageName then `🎲 Odds · {stageName}` else "🎲 Odds per card"
 	end
 	local byId: { [string]: any } = {}
 	if type(odds) == "table" and type(odds.rarities) == "table" then
@@ -1123,14 +1123,14 @@ function PortalWindow.setPasses(state: any)
 
 	local triple = ui.chips.TripleOpen
 	if state.hasTripleOpen then
-		active(triple, `✔ {state.cardsPerDraw or 3} Karten pro Zug`, true)
+		active(triple, `✔ {state.cardsPerDraw or 3} cards per draw`, true)
 	else
 		locked(triple, "TripleOpen")
 	end
 
 	local fast = ui.chips.FastOpen
 	if state.hasFastOpen then
-		active(fast, `1 Zug pro {Gui.formatSeconds(state.cooldownSeconds or 1)} · Schnell-Show: {if ctrl.isFastMode() then "AN" else "AUS"}`, ctrl.isFastMode())
+		active(fast, `1 draw per {Gui.formatSeconds(state.cooldownSeconds or 1)} · Fast show: {if ctrl.isFastMode() then "ON" else "OFF"}`, ctrl.isFastMode())
 	else
 		locked(fast, "FastOpen")
 	end
@@ -1143,12 +1143,12 @@ function PortalWindow.setPasses(state: any)
 			text = "…"
 		elseif on and state.autoHere == true then
 			-- mega fast-paced 08.12.2026: autoPortal ist eine Etappen-ID; ctrl vergleicht mit der gewählten Etappe
-			text = "AN – tippen zum Stoppen"
+			text = "ON – tap to stop"
 		elseif on then
-			local where = if type(state.autoName) == "string" and state.autoName ~= "" then state.autoName else "anderen Portal"
-			text = `Läuft: {where} – hierher wechseln`
+			local where = if type(state.autoName) == "string" and state.autoName ~= "" then state.autoName else "another portal"
+			text = `Running: {where} – switch here`
 		else
-			text = "AUS – tippen zum Starten"
+			text = "OFF – tap to start"
 		end
 		active(auto, text, on)
 	else
@@ -1168,15 +1168,15 @@ function PortalWindow.setInventory(free: number?, slots: number?, cardsPerDraw: 
 		return
 	end
 	local per = cardsPerDraw or 1
-	local slotsText = if slots then ` von {Luck.formatInteger(slots)}` else ""
+	local slotsText = if slots then ` of {Luck.formatInteger(slots)}` else ""
 	if free <= 0 then
-		ui.inventoryLabel.Text = "🎒 Inventar voll!"
+		ui.inventoryLabel.Text = "🎒 Inventory full!"
 		ui.inventoryLabel.TextColor3 = C.bad
 	elseif free < per then
-		ui.inventoryLabel.Text = `🎒 Fast voll: {free} {if free == 1 then "Platz" else "Plätze"} frei`
+		ui.inventoryLabel.Text = `🎒 Almost full: {free} {if free == 1 then "slot" else "slots"} free`
 		ui.inventoryLabel.TextColor3 = C.warning
 	else
-		ui.inventoryLabel.Text = `🎒 {Luck.formatInteger(free)} frei{slotsText}`
+		ui.inventoryLabel.Text = `🎒 {Luck.formatInteger(free)} free{slotsText}`
 		ui.inventoryLabel.TextColor3 = C.text
 	end
 	local warn = free < math.max(per, 5)
@@ -1244,9 +1244,9 @@ end
 
 --- Icon vor dem Text des Ziehen-Knopfs (UI-Stil-Runde 08.12.2026; Texte kommen aus ctrl.getDrawButtonState).
 local DRAW_ICONS: { [string]: string } = {
-	["ZIEHEN"] = "🎲",
-	["GESPERRT"] = "🔒",
-	["AUTO OPEN LÄUFT"] = "🔁",
+	["DRAW"] = "🎲",
+	["LOCKED"] = "🔒",
+	["AUTO OPEN IS RUNNING"] = "🔁",
 }
 
 --- Jede Frame (solange offen): Ziehen-Knopf und Trank-Restzeit.
@@ -1258,7 +1258,7 @@ function PortalWindow.update(dt: number)
 	local state = ctrl.getDrawButtonState(portalId)
 	if type(state) == "table" then
 		-- UI-Stil-Runde 08.12.2026: Icon vor dem Text ("🎲 ZIEHEN"), weisse Schrift mit Rand auf Gelb bzw. Grau
-		local label = tostring(state.label or "ZIEHEN")
+		local label = tostring(state.label or "DRAW")
 		local icon = DRAW_ICONS[label]
 		ui.drawLabel.Text = if icon then `{icon} {label}` else label
 		ui.drawSub.Text = state.sub or ""

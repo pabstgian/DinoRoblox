@@ -16,7 +16,7 @@ local Data = require(script.Parent.Data)
 local Inventar = {}
 
 local SORTS = {
-	{ id = "rarity", text = "Seltenheit" },
+	{ id = "rarity", text = "Rarity" },
 	{ id = "level", text = "Level" },
 	{ id = "era", text = "Zeitalter" },
 }
@@ -67,9 +67,9 @@ local function sell()
 		end
 	end
 	Kit.confirm({
-		title = "BIST DU SICHER?",
-		text = `{count} gewöhnliche Dinos verkaufen? Ausgerüstete bleiben.`,
-		yesText = "Verkaufen",
+		title = "ARE YOU SURE?",
+		text = `Sell {count} common dinos? Equipped ones stay.`,
+		yesText = "Sell",
 		yesColor = "deny",
 		icon = "sell",
 		onYes = function()
@@ -88,9 +88,9 @@ end
 
 local function moreSpace()
 	Kit.confirm({
-		title = "MEHR PLATZ?",
-		text = `+{EXTRA_SLOTS} Plätze für {EXTRA_PRICE} Fossilien.`,
-		yesText = "Kaufen",
+		title = "MORE SPACE?",
+		text = `+{EXTRA_SLOTS} slots for {EXTRA_PRICE} fossils.`,
+		yesText = "Buy",
 		family = "collect",
 		icon = "slots",
 		onYes = function()
@@ -107,7 +107,7 @@ local function build()
 	end
 	panel = Kit.panel({
 		name = "Inventar",
-		title = "Inventar",
+		title = "Inventory",
 		icon = "inventory",
 		family = Theme.menuFamily.Inventory,
 		size = Vector2.new(820, 540),
@@ -115,7 +115,7 @@ local function build()
 		infoIcon = "inventory",
 		footer = {
 			{
-				text = "Mehr Platz",
+				text = "More Space",
 				icon = "slots",
 				color = "info",
 				size = Vector2.new(210, Theme.sizes.buttonHeight),
@@ -123,14 +123,14 @@ local function build()
 				onClick = moreSpace,
 			},
 			{
-				text = "Beste ausrüsten",
+				text = "Equip best",
 				icon = "check",
 				color = "confirm",
 				size = Vector2.new(260, Theme.sizes.buttonHeight),
 				onClick = equipBest,
 			},
 			{
-				text = "Verkaufen",
+				text = "Sell",
 				icon = "sell",
 				color = "deny",
 				size = Vector2.new(200, Theme.sizes.buttonHeight),
@@ -147,7 +147,7 @@ local function build()
 		parent = body,
 		height = barH,
 		size = UDim2.new(1, -sortW - Theme.spacing.s, 0, barH),
-		placeholder = "Suchen ...",
+		placeholder = "Search ...",
 		onChanged = function(text: string)
 			query = text
 			if grid then
@@ -192,7 +192,7 @@ local function build()
 		position = UDim2.fromOffset(2, 2),
 		cell = cell,
 		pad = Theme.spacing.s + 2,
-		emptyText = "Keine Dinos gefunden.",
+		emptyText = "No dinos found.",
 		makeCell = function(parent: Instance)
 			return Kit.card({
 				parent = parent,

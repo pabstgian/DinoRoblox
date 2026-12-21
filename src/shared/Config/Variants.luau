@@ -41,25 +41,25 @@ local list: { VariantDef } = {
 		order = 0,
 		oneIn = nil,
 		color = Color3.fromRGB(255, 255, 255),
-		description = "Normale Farben des Dinos.",
+		description = "Normal dino colors.",
 		unaffectedByLuck = true,
 	},
 	{
 		id = "Gold",
 		displayName = "Gold",
 		order = 1,
-		oneIn = 10, -- fast-paced 07.12.2026: vorher 25
+		oneIn = 15, -- fast-paced 07.12.2026: vorher 25; 15.12.2026 (Wunsch des Nutzers: "ein wenig seltener"): 10 -> 15
 		color = Color3.fromRGB(255, 200, 50),
-		description = "Gold-Material, glitzert.",
+		description = "Gold material, glitters.",
 		unaffectedByLuck = true,
 	},
 	{
 		id = "Diamond",
 		displayName = "Shiny",
 		order = 2,
-		oneIn = 30, -- Rang 2 (Name Shiny ab 09.12.2026, id bleibt Diamond)
+		oneIn = 45, -- Rang 2 (Name Shiny ab 09.12.2026, id bleibt Diamond); 15.12.2026 (Wunsch des Nutzers): 30 -> 45
 		color = Color3.fromRGB(150, 230, 255),
-		description = "Funkelnd, leicht durchsichtig.",
+		description = "Sparkling, slightly see-through.",
 		unaffectedByLuck = true,
 	},
 	{
@@ -68,7 +68,7 @@ local list: { VariantDef } = {
 		order = 4,
 		oneIn = 400, -- Rang 4 ab 09.12.2026: vorher 100
 		color = Color3.fromRGB(45, 35, 60),
-		description = "Schwarz mit Rauch.",
+		description = "Black with smoke.",
 		unaffectedByLuck = true,
 	},
 	{
@@ -77,7 +77,7 @@ local list: { VariantDef } = {
 		order = 5,
 		oneIn = 1500, -- Rang 5 ab 09.12.2026: vorher 400
 		color = Color3.fromRGB(0, 255, 170),
-		description = "Pulsierende Leuchtlinien.",
+		description = "Pulsing glow lines.",
 		unaffectedByLuck = true,
 	},
 	{
@@ -86,16 +86,16 @@ local list: { VariantDef } = {
 		order = 6,
 		oneIn = 6000, -- Rang 6 (seltenste) ab 09.12.2026: vorher 1'500
 		color = Color3.fromRGB(110, 75, 230),
-		description = "Sterne im Körper.",
+		description = "Stars inside the body.",
 		unaffectedByLuck = true,
 	},
 	{
 		id = "Rainbow",
 		displayName = "Rainbow",
 		order = 3,
-		oneIn = 100, -- Rang 3 ab 09.12.2026: vorher 6'000
+		oneIn = 150, -- Rang 3 ab 09.12.2026: vorher 6'000; 15.12.2026 (Wunsch des Nutzers): 100 -> 150
 		color = Color3.fromRGB(255, 255, 255), -- Anzeige als ständiger Farbwechsel
-		description = "Ständiger Farbwechsel.",
+		description = "Constantly changing colors.",
 		unaffectedByLuck = true,
 	},
 }

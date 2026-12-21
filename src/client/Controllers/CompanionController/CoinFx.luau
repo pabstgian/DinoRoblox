@@ -87,6 +87,16 @@ type Plate = {
 }
 local plates: { [Model]: Plate } = {}
 
+--- 21.12.2026: Bild der Währung an allen Schildern neu setzen (Drachenwelt betreten/verlassen).
+function CoinFx.refreshIcons()
+	for _, p in plates do
+		local image = p.row:FindFirstChild("Coin")
+		if image and image:IsA("ImageLabel") then
+			image.Image = Icons.assetIds.coins
+		end
+	end
+end
+
 function CoinFx.clear(model: Model)
 	local p = plates[model]
 	if p then
@@ -221,7 +231,7 @@ function CoinFx.layout(owners: { any }, now: number)
 				continue
 			end
 			local near = point.Z < (if mobile then 18 else 30)
-			local zoom = if mobile then .78 elseif near then 1 else .87
+			local zoom = if mobile then .58 elseif near then .7 else .62
 			local height = math.ceil(((if near then 43 else 23) + (if p.rate then 22 else 0)) * zoom)
 			local half = p.width * zoom / 2 + 2
 			local bottom = point.Y
@@ -269,7 +279,7 @@ function CoinFx.float(position: Vector3, text: string, big: boolean?)
 	gui.LightInfluence = 0
 	gui.Active = false
 	gui.MaxDistance = (settings.rateLabelMaxDistance or 60) * 1.5
-	local scale = if big then 1.4 else 1
+	local scale = if big then 1 else 0.7
 	gui.Size = UDim2.fromOffset(152 * scale, 26 * scale)
 	gui.Adornee = anchor
 	local label = Instance.new("TextLabel")

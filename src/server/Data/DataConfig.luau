@@ -169,7 +169,7 @@ local DataConfig = {
 	--- Inventarplätze eines neuen Profils. Shared.Config: Draw.inventory.startSlots
 	DefaultInventorySlots = fromShared(100, "Draw", "inventory", "startSlots") :: number,
 	--- Technische Obergrenze der Inventarplätze (DataStore-Grösse, siehe docs/speichern.md).
-	MaxInventorySlots = 5000,
+	MaxInventorySlots = 6000, -- 20.12.2026: vorher 5000 (1'000 + 8 × 500 Robux-Plätze + Stufen für Fossilien)
 	--- Höchstzahl Dinos pro addDinos/exchange-Aufruf.
 	MaxDinosPerCall = 50,
 
@@ -242,12 +242,12 @@ local DataConfig = {
 	-- Texte für Spieler (Deutsch)
 	-----------------------------------------------------------------------
 	Messages = {
-		LoadFailed = "Dein Spielstand konnte nicht geladen werden. Damit nichts verloren geht, wurdest du getrennt. Bitte versuche es in ein paar Minuten erneut.",
-		LoadLocked = "Dein Spielstand wird noch auf einem anderen Server gespeichert. Bitte tritt in ein bis drei Minuten erneut bei.",
-		LoadBusy = "Dein Spielstand wird auf diesem Server noch gespeichert. Bitte tritt in einer Minute erneut bei.",
-		LoadCorrupt = "Dein Spielstand konnte nicht gelesen werden. Es wurde nichts überschrieben. Bitte melde dich beim Support.",
-		LoadNewer = "Dieser Server läuft mit einer älteren Spielversion. Bitte tritt erneut bei.",
-		LockLost = "Dein Spielstand wurde auf einem anderen Server geöffnet. Bitte tritt erneut bei.",
+		LoadFailed = "Your save could not be loaded. To make sure nothing is lost, you were disconnected. Please try again in a few minutes.",
+		LoadLocked = "Your save is still being saved on another server. Please rejoin in one to three minutes.",
+		LoadBusy = "Your save is still being saved on this server. Please rejoin in one minute.",
+		LoadCorrupt = "Your save could not be read. Nothing was overwritten. Please contact support.",
+		LoadNewer = "This server is running an older game version. Please rejoin.",
+		LockLost = "Your save was opened on another server. Please rejoin.",
 	},
 }
 

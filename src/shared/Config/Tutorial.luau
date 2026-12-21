@@ -18,6 +18,7 @@
 	    2. Eggs    3 Eier öffnen
 	    3. Team    Kampf-Team mit 3 Dinos füllen
 	    4. Battle  zum Kampf-Terminal laufen (Pfeil) und den ersten Kampf GEWINNEN
+	    5. Park    mindestens einen Dino im eigenen Park ausstellen (16.12.2026)
 	    Danach Fenster "Du hast das Tutorial geschafft!" mit Startbelohnung 2× Glück für 15 Minuten (`reward`).
 	Überspringen gibt keine Belohnung.
 
@@ -57,10 +58,10 @@ Tutorial.steps = {
 		--- Erstes Ei (Config/Eggs.luau), mit dem Startgeld bezahlbar. Der Pfeil zeigt zum nächsten Kauf-Punkt dieses Eis.
 		egg = "Trias_1",
 		text = {
-			title = "Lauf zum ersten Ei",
-			body = "Willkommen! Folge dem leuchtenden Pfeil am Boden zum ersten Ei.",
-			guideLabel = "Dein erstes Ei",
-			chip = "Folge dem Pfeil zum ersten Ei!",
+			title = "Run to the first egg",
+			body = "Welcome! Follow the glowing arrow on the ground to the first egg.",
+			guideLabel = "Your first egg",
+			chip = "Follow the arrow to the first egg!",
 		},
 	},
 	{
@@ -72,13 +73,13 @@ Tutorial.steps = {
 		--- So viele Eier muss der Spieler öffnen.
 		count = 3,
 		text = {
-			title = "Öffne 3 Eier",
-			body = "Drück beim Ei auf «Öffnen» (PC: Taste E). Jedes Ei schenkt dir einen Dino.",
-			progress = "Eier geöffnet %d/%d",
-			guideLabel = "Hier Eier öffnen",
+			title = "Open 3 eggs",
+			body = "Press \"Open\" at the egg (PC: key E). Every egg gives you a dino.",
+			progress = "Eggs opened %d/%d",
+			guideLabel = "Open eggs here",
 			-- Kein Knopf "Ei öffnen" mehr (14.12.2026, Wunsch des Nutzers): er öffnete das alte Portal-Fenster.
 			-- Eier öffnet man direkt am Ei auf der Tribüne.
-			chip = "Öffne Eier: %d/%d",
+			chip = "Open eggs: %d/%d",
 		},
 	},
 	{
@@ -86,16 +87,16 @@ Tutorial.steps = {
 		family = "blue",
 		icon = "team",
 		text = {
-			title = "Stell dein Team auf",
-			body = "Setz 3 Dinos in dein Kampf-Team. Die Reihenfolge ist die Reihenfolge im Kampf.",
-			needMore = "Für ein Team brauchst du 3 Dinos. Öffne noch %d Ei(er).",
-			progress = "Im Team %d/%d",
-			actionOpen = "Team öffnen",
-			actionSuggest = "Vorschlag",
-			suggestDone = "Team gesetzt: deine stärksten Dinos.",
-			suggestFailed = "Das Team konnte nicht gesetzt werden.",
-			suggestTooFew = "Du hast noch zu wenige Dinos für ein Team.",
-			chip = "Setz 3 Dinos in dein Team.",
+			title = "Build your team",
+			body = "Put 3 dinos in your battle team. The order is the order in battle.",
+			needMore = "You need 3 dinos for a team. Open %d more egg(s).",
+			progress = "In the team %d/%d",
+			actionOpen = "Open team",
+			actionSuggest = "Suggestion",
+			suggestDone = "Team set: your strongest dinos.",
+			suggestFailed = "The team could not be set.",
+			suggestTooFew = "You don't have enough dinos for a team yet.",
+			chip = "Put 3 dinos in your team.",
 		},
 	},
 	{
@@ -107,19 +108,32 @@ Tutorial.steps = {
 		--- Client: BattleUIController.openTrainer(age)). Beim Kampf-Terminal öffnet sich das Kampf-Fenster von selbst.
 		trainer = { age = "Trias", step = 1 },
 		text = {
-			title = "Gewinn deinen ersten Kampf",
-			body = "Lauf zum Kampf-Terminal und tipp bei «Trainer 1» auf «Kämpfen». Gewinne den Kampf!",
-			lost = "Knapp! Versuch es gleich nochmal, Trainer 1 wartet auf dich.",
+			title = "Win your first battle",
+			body = "Run to the battle terminal and tap \"Fight\" at \"Trainer 1\". Win the battle!",
+			lost = "Close! Try again right away, Trainer 1 is waiting for you.",
 			--- Nur, wenn der Spieler stattdessen die 1v1-Suche startet.
-			searching = "Gegner wird gesucht ... Gleich geht es los!",
-			teamMissing = "Dein Team ist nicht vollständig. Setz zuerst 3 Dinos ins Team.",
-			guideLabel = "Kampf-Terminal",
-			action = "Kampf öffnen",
-			actionTeam = "Team öffnen",
-			chip = "Tipp bei «Trainer 1» auf «Kämpfen».",
+			searching = "Looking for an opponent ... It starts in a moment!",
+			teamMissing = "Your team is not complete. Put 3 dinos in your team first.",
+			guideLabel = "Battle Terminal",
+			action = "Open battle",
+			actionTeam = "Open team",
+			chip = "Tap \"Fight\" at \"Trainer 1\".",
 			--- Kurzer Hinweis beim Kampfbeginn. 13.12.2026: aus, im ersten Kampf erklärt jetzt der Kampf-Trainer
 			--- (Tutorial.battleCoach) Angriff, Blocken und Super Schritt für Schritt.
 			battleTip = "",
+		},
+	},
+	-- 16.12.2026 (Wunsch des Nutzers): nach dem ersten Trainer den Park erklären (fertig: 1 Dino ausgestellt).
+	{
+		id = "Park",
+		family = "green",
+		icon = "park",
+		text = {
+			title = "Show off your best dinos",
+			body = "Display your craziest dinos in the park! Other players visit it and give thumbs up, and the best parks get on the leaderboard. Tap \"Pick best\".",
+			action = "Display dinos",
+			actionVisit = "View park",
+			chip = "Display a dino in the park.",
 		},
 	},
 }
@@ -155,21 +169,21 @@ Tutorial.battleCoach = {
 	text = {
 		header = "KAMPF-TRAINING",
 		stepOf = "%d/3",
-		attackTitle = "Angriff",
-		attackBody = "Kreise mit 1, 2, 3 … erscheinen. Tippe jeden Kreis, wenn der Ring ihn berührt!",
-		attackKeys = "PC: Klick oder Leertaste",
+		attackTitle = "Attack",
+		attackBody = "Circles with 1, 2, 3 … appear. Tap each circle when the ring touches it!",
+		attackKeys = "PC: click or space bar",
 		attackProgress = "Kreise %d/%d",
-		blockTitle = "Blocken",
-		blockBody = "Leuchtet der Gegner rot, kommt seine Spezial-Attacke. Drück dann BLOCK!",
-		blockNow = "JETZT BLOCKEN!",
-		blockKeys = "PC: Taste Q",
+		blockTitle = "Blocking",
+		blockBody = "If the enemy glows red, its special attack is coming. Press BLOCK!",
+		blockNow = "BLOCK NOW!",
+		blockKeys = "PC: key Q",
 		superTitle = "Super",
-		superBody = "Gute Treffer füllen deine Super-Leiste. Ist sie voll, drück SUPER!",
-		superNow = "Deine Super ist voll! Drück SUPER!",
-		superKeys = "PC: Taste R",
-		praise = "Gut gemacht!",
-		blockMissed = "Fast! Beim nächsten Mal genau beim Einschlag.",
-		done = "Super! Jetzt gewinn den Kampf!",
+		superBody = "Good hits fill your super bar. When it is full, press SUPER!",
+		superNow = "Your super is full! Press SUPER!",
+		superKeys = "PC: key R",
+		praise = "Well done!",
+		blockMissed = "Almost! Next time exactly at the impact.",
+		done = "Great! Now win the battle!",
 	},
 }
 
@@ -267,6 +281,12 @@ Tutorial.ui = {
 	panelPosition = UDim2.new(1, -16, 0.45, 0),
 	panelWidth = 300,
 	panelWidthCompact = 250,
+	--- 15.12.2026 (Wunsch des Nutzers): Tafel auf dem Handy (Touch) viel kleiner, als UIScale auf der ganzen Tafel.
+	panelScaleTouch = 0.62,
+	--- Handy: Tafel oben rechts UNTER dem Knopf "GRATIS" (FreeDinoController: rechts, Mitte bei 0.19 der Höhe,
+	--- 54 hoch), sonst liegen beide übereinander. Anker oben rechts, damit die Tafel nach unten wächst.
+	panelAnchorTouch = Vector2.new(1, 0),
+	panelPositionTouch = UDim2.new(1, -16, 0.19, 35),
 	-- Kurz-Hinweis (Chip) oben links, solange ein Fenster offen ist; nicht klickbar.
 	chipAnchor = Vector2.new(0, 0),
 	chipPosition = UDim2.new(0, 12, 0, 8),
@@ -353,23 +373,23 @@ Tutorial.sounds = {
 ---------------------------------------------------------------------------
 Tutorial.text = {
 	header = "TUTORIAL",
-	stepOf = "Schritt %d von %d",
-	skip = "Überspringen",
-	skipConfirm = "Tutorial wirklich überspringen? Dann gibt es keine Startbelohnung, und es kommt nicht wieder.",
-	skipYes = "Überspringen",
-	skipNo = "Weiter lernen",
-	skipped = "Tutorial übersprungen. Viel Spass!",
+	stepOf = "Step %d of %d",
+	skip = "Skip",
+	skipConfirm = "Really skip the tutorial? Then you get no starting reward, and it won't come back.",
+	skipYes = "Skip",
+	skipNo = "Keep learning",
+	skipped = "Tutorial skipped. Have fun!",
 	--- Hinweis auf die Belohnung unten in der Tafel. %s = Faktor ("2×"), %d = Minuten.
-	rewardHint = "Belohnung: %s Glück für %d Min.",
+	rewardHint = "Reward: %s luck for %d min.",
 	distance = "%d m",
-	doneTitle = "GESCHAFFT!",
-	doneHeadline = "Du hast das Tutorial geschafft!",
-	doneBody = "Deine Startbelohnung läuft ab jetzt:",
-	doneReward = "%s GLÜCK",
-	doneRewardSub = "für %d Minuten",
-	doneNoReward = "Besiege die Trainer, dann öffnen sich neue Eier!",
-	doneButton = "Los geht's",
-	notAvailable = "Das geht gerade nicht. Versuch es gleich nochmals.",
+	doneTitle = "DONE!",
+	doneHeadline = "You completed the tutorial!",
+	doneBody = "Your starting reward runs from now:",
+	doneReward = "%s LUCK",
+	doneRewardSub = "for %d minutes",
+	doneNoReward = "Defeat the trainers to open new eggs!",
+	doneButton = "Let's go",
+	notAvailable = "That's not possible right now. Try again in a moment.",
 }
 
 return Tutorial

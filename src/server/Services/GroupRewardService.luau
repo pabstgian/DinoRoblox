@@ -31,6 +31,9 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 local Group: any = require(Shared:WaitForChild("Config"):WaitForChild("Group") :: ModuleScript)
+local Dragons: any = require(Shared:WaitForChild("Config"):WaitForChild("Dragons") :: ModuleScript)
+local Eggs: any = require(Shared:WaitForChild("Config"):WaitForChild("Eggs") :: ModuleScript)
+local Monetization: any = require(Shared:WaitForChild("Config"):WaitForChild("Monetization") :: ModuleScript)
 local Data: any = require(script.Parent.Parent:WaitForChild("Data") :: ModuleScript)
 
 local SYSTEM = "GroupReward"
@@ -92,6 +95,36 @@ local function isMember(player: Player, id: number): boolean
 	return false
 end
 
+local MAX_AMOUNT = 1e12 -- Grenze von PlaytimeService.grantRewards
+
+--- 20.12.2026: Belohnung für diesen Spieler ausrechnen (percent, eggs; Config/Group.rewards). Wartet nie.
+--- 21.12.2026: Mengen in Münzen und Fossilien; in der Drachenwelt rechnet PlaytimeService sie in Scales und Crystals um.
+local function rewardsFor(player: Player): { any }
+	local profile = Data.getProfile(player)
+	local list = {}
+	for _, raw in Group.rewards do
+		local reward = table.clone(raw)
+		if raw.kind == "Coins" or raw.kind == "Currency" then
+			local have = if raw.kind == "Coins" then Data.getCoins(player) else Data.getCurrency(player)
+			local worldFactor = Dragons.scaled(player, 1, if raw.kind == "Coins" then "Coins" else "Fossils")
+			local amount = math.max(raw.amount, (tonumber(have) or 0) / worldFactor * (raw.percent or 0) / 100)
+			if raw.eggs then
+				local ok, price = pcall(function()
+					return Eggs.prices[Eggs.highestOpenAge(Dragons.progressFor(player, profile))][Monetization.coinsEggSlot or 4]
+				end)
+				if ok and type(price) == "number" then
+					amount = math.max(amount, raw.eggs * price)
+				end
+			end
+			reward.amount = math.clamp(math.floor(amount), 1, MAX_AMOUNT)
+			reward.text = string.gsub(raw.text, "{amount}", Dragons.amountText(reward.amount * worldFactor))
+			reward.percent, reward.eggs = nil, nil
+		end
+		table.insert(list, reward)
+	end
+	return list
+end
+
 --- fromPrompt = true: am Board ausgelöst (kein Mitglied -> Beitritts-Dialog). Wartet (Gruppen-Abfrage).
 local function claim(player: Player, fromPrompt: boolean)
 	local state = stateOf(player)
@@ -126,8 +159,9 @@ local function claim(player: Player, fromPrompt: boolean)
 	if not okUpdate or marked ~= true then
 		return reply(player, false, "alreadyClaimed")
 	end
+	local rewards = rewardsFor(player)
 	local PlaytimeService: any = require(script.Parent:WaitForChild("PlaytimeService") :: ModuleScript)
-	local okGrant, granted, detail = pcall(PlaytimeService.grantRewards, player, Group.rewards, T.label)
+	local okGrant, granted, detail = pcall(PlaytimeService.grantRewards, player, rewards, T.label)
 	if not okGrant or granted ~= true then
 		warn(`[GroupReward] für {player.Name} nicht vergeben: {tostring(if okGrant then detail else granted)}`)
 		Data.update(player, function(profile: any)
@@ -137,7 +171,14 @@ local function claim(player: Player, fromPrompt: boolean)
 		end)
 		return reply(player, false, "failed")
 	end
-	return reply(player, true, nil, T.done)
+	local result: any = reply(player, true, nil, T.done)
+	for _, reward in rewards do -- echte Mengen (Drachenwelt: Scales und Crystals), für das Belohnungs-Fenster
+		if reward.kind == "Coins" or reward.kind == "Currency" then
+			reward.amount = Dragons.scaled(player, reward.amount, if reward.kind == "Coins" then "Coins" else "Fossils")
+		end
+	end
+	result.rewards = rewards
+	return result
 end
 
 --- Gegen Doppelklicks und gleichzeitige Gruppen-Abfragen: ein Abholen pro Spieler auf einmal.
@@ -171,7 +212,7 @@ end
 --- Workspace.GroupBoards). Lage aus Group.board: pos relativ zum Nullpunkt des Zeitalters, face im Uhrzeigersinn ab
 --- Norden. Wartet, bis MapService die Map gebaut hat. Ohne Vorlage oder Map: kein Board (Warnung).
 -- Bodenhöhe unter dem Board: höchster Treffer auf der Map (Workspace.MapNeu) unter Mitte, Pfosten und Stand,
--- damit nichts im Boden steckt. nil = kein Boden gefunden (dann gilt Group.board.floorY).
+-- damit nichts im Boden steckt. 19.12.2026: Was höher als 1,5 Studs ist (Statue, Zelt), zählt nicht als Boden. nil = kein Boden gefunden (dann gilt Group.board.floorY).
 local function floorHeight(pos: Vector3, dir: Vector3): number?
 	local mapFolder = Workspace:FindFirstChild("MapNeu")
 	local params = RaycastParams.new()
@@ -187,7 +228,7 @@ local function floorHeight(pos: Vector3, dir: Vector3): number?
 	for _, off in { { 0, 0 }, { -9, 0 }, { 9, 0 }, { 0, 2.5 }, { 0, -1.5 }, { -9, 1.5 }, { 9, 1.5 } } do
 		local p = pos + right * off[1] + dir * off[2]
 		local hit = Workspace:Raycast(Vector3.new(p.X, pos.Y + 40, p.Z), Vector3.new(0, -140, 0), params)
-		if hit and (best == nil or hit.Position.Y > (best :: number)) then
+		if hit and hit.Position.Y < pos.Y + 1.5 and (best == nil or hit.Position.Y > (best :: number)) then
 			best = hit.Position.Y
 		end
 	end
@@ -225,11 +266,13 @@ local function placeBoards()
 	-- Hochachse ändert ihn nicht).
 	local templateBox, templateSize = template:GetBoundingBox()
 	local footLift = template:GetPivot().Position.Y - (templateBox.Position.Y - templateSize.Y / 2)
-	local angle = math.rad(tonumber(spec.face) or 0)
-	local dir = Vector3.new(math.sin(angle), 0, -math.cos(angle))
 	for _, age in Map.ages do
+		local own = spec.ages and spec.ages[age.id] or {}
+		local at = own.pos or spec.pos
+		local angle = math.rad(tonumber(own.face or spec.face) or 0)
+		local dir = Vector3.new(math.sin(angle), 0, -math.cos(angle))
 		local origin = MapService.getAgeOrigin(age.id)
-		local pos = origin + Vector3.new(spec.pos[1], tonumber(spec.floorY) or 0, spec.pos[2])
+		local pos = origin + Vector3.new(at[1], tonumber(spec.floorY) or 0, at[2])
 		pos = Vector3.new(pos.X, floorHeight(pos, dir) or pos.Y, pos.Z)
 		local board = template:Clone()
 		board.Name = "GroupBoard_" .. age.id

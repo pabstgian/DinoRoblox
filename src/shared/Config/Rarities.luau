@@ -1,14 +1,14 @@
 --!strict
 --[[
-	Rarities.luau – die 7 Seltenheiten.
+	Rarities.luau – die 8 Seltenheiten.
 
 	Alle Werte hier sind Standardwerte und leicht änderbar. Die Reihenfolge der
-	Liste ist die Reihenfolge von häufig (order = 1) nach selten (order = 7).
+	Liste ist die Reihenfolge von häufig (order = 1) nach selten (order = 8).
 
 	Felder:
 	- id                   Schlüssel (Common, Uncommon, Rare, Epic, Legendary, Mythic, Secret)
 	- displayName          Anzeigename auf Deutsch
-	- order                1 = häufigste, 7 = seltenste
+	- order                1 = häufigste, 8 = seltenste
 	- oneIn                Basis-Chance "1 zu N" (fast-paced 07.12.2026: bis 150 Mio., vorher bis 3 Milliarden;
 	                       Herleitung docs/balancing.md 15).
 	                       Ausnahme Common: Common ist der Rest (Fallback), dort ist oneIn
@@ -30,12 +30,12 @@
 	                       Ohne diesen Schalter ist die Chance 0.
 
 	Eier statt Packs (09.12.2026, Designer-Entscheid): In Eiern ziehen Gewöhnlich, Selten, Episch, Legendär,
-	Mythisch; Secret nur im Spezial-Ei; Ungewöhnlich nie. Rarities.ids / Rarities.list behalten alle 7 Einträge.
+	Mythisch; Secret nur im Spezial-Ei; Ungewöhnlich nie. Rarities.ids / Rarities.list enthalten auch Godly (nicht erhältlich).
 	Selten hat jetzt die Grund-Chance 1 zu 5 (vorher 1 zu 20): Selten nimmt die alte Chance von Ungewöhnlich auf.
 	Prüfen, ob eine Seltenheit ziehen darf: Rarities.isDrawable(id, allowSecret).
 ]]
 
-export type RarityId = "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary" | "Mythic" | "Secret"
+export type RarityId = "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary" | "Mythic" | "Secret" | "Godly"
 
 export type RarityDef = {
 	id: RarityId,
@@ -62,7 +62,7 @@ export type RarityDef = {
 local list: { RarityDef } = {
 	{
 		id = "Common",
-		displayName = "Gewöhnlich",
+		displayName = "Common",
 		order = 1,
 		oneIn = 2,
 		color = Color3.fromRGB(170, 175, 185),
@@ -74,14 +74,14 @@ local list: { RarityDef } = {
 		comboCircleLifetime = 1.4,
 		comboWindowScale = 1.0,
 		serverAnnouncement = false,
-		announceName = "GEWÖHNLICHEN",
-		drawAnimation = "Die Karte dreht sich.",
+		announceName = "COMMON",
+		drawAnimation = "The card flips.",
 		drawable = true,
 		specialOnly = false,
 	},
 	{
 		id = "Uncommon",
-		displayName = "Ungewöhnlich",
+		displayName = "Uncommon",
 		order = 2,
 		oneIn = 5, -- fast-paced 07.12.2026: vorher 10
 		color = Color3.fromRGB(80, 200, 100),
@@ -93,84 +93,84 @@ local list: { RarityDef } = {
 		comboCircleLifetime = 1.3,
 		comboWindowScale = 0.95,
 		serverAnnouncement = false,
-		announceName = "UNGEWÖHNLICHEN",
-		drawAnimation = "Grünes Leuchten.",
+		announceName = "UNCOMMON",
+		drawAnimation = "Green glow.",
 		drawable = false, -- Eier statt Packs 09.12.2026: zieht nie mehr
 		specialOnly = false,
 	},
 	{
 		id = "Rare",
-		displayName = "Selten",
+		displayName = "Rare",
 		order = 3,
 		oneIn = 5, -- Eier 09.12.2026: vorher 20 (nimmt die Chance von Ungewöhnlich auf); fast-paced 07.12.2026: vorher 100
 		color = Color3.fromRGB(60, 140, 255),
 		rarityScore = 10,
-		sizeLabel = "GROSS",
+		sizeLabel = "LARGE",
 		modelScale = 1.4, -- 12.12.2026 vorher 1.35
 		specialChargeSeconds = 5.5,
 		comboCircles = 4,
 		comboCircleLifetime = 1.2,
 		comboWindowScale = 0.9,
 		serverAnnouncement = false,
-		announceName = "SELTENEN",
-		drawAnimation = "Blauer Strahl mit Sound.",
+		announceName = "RARE",
+		drawAnimation = "Blue beam with sound.",
 		drawable = true,
 		specialOnly = false,
 	},
 	{
 		id = "Epic",
-		displayName = "Episch",
+		displayName = "Epic",
 		order = 4,
 		oneIn = 50, -- fast-paced 07.12.2026: vorher 5'000
 		color = Color3.fromRGB(165, 85, 235),
 		rarityScore = 35,
-		sizeLabel = "RIESIG",
+		sizeLabel = "HUGE",
 		modelScale = 2.0, -- 12.12.2026 vorher 1.6
 		specialChargeSeconds = 6,
 		comboCircles = 4,
 		comboCircleLifetime = 1.1,
 		comboWindowScale = 0.85,
 		serverAnnouncement = false,
-		announceName = "EPISCHEN",
-		drawAnimation = "Der Bildschirm wird dunkel, lila Blitze.",
+		announceName = "EPIC",
+		drawAnimation = "The screen goes dark, purple lightning.",
 		drawable = true,
 		specialOnly = false,
 	},
 	{
 		id = "Legendary",
-		displayName = "Legendär",
+		displayName = "Legendary",
 		order = 5,
 		oneIn = 5000, -- fast-paced 07.12.2026: vorher 300'000
 		color = Color3.fromRGB(255, 196, 40),
 		rarityScore = 120,
-		sizeLabel = "GIGANTISCH",
+		sizeLabel = "GIGANTIC",
 		modelScale = 2.8, -- 12.12.2026 vorher 2.0
 		specialChargeSeconds = 6.5,
 		comboCircles = 5,
 		comboCircleLifetime = 1.0,
 		comboWindowScale = 0.8,
 		serverAnnouncement = true,
-		announceName = "LEGENDÄREN",
-		drawAnimation = "Goldstrahl, Kamerawackeln, Zeitlupe, Brüllen.",
+		announceName = "LEGENDARY",
+		drawAnimation = "Golden beam, camera shake, slow motion, roar.",
 		drawable = true,
 		specialOnly = false,
 	},
 	{
 		id = "Mythic",
-		displayName = "Mythisch",
+		displayName = "Mythic",
 		order = 6,
 		oneIn = 3000000, -- fast-paced 07.12.2026: vorher 300 Mio.
 		color = Color3.fromRGB(235, 55, 55),
 		rarityScore = 500,
-		sizeLabel = "TITANISCH",
+		sizeLabel = "TITANIC",
 		modelScale = 3.8, -- 12.12.2026 vorher 2.6
 		specialChargeSeconds = 7,
 		comboCircles = 6,
 		comboCircleLifetime = 0.9,
 		comboWindowScale = 0.75,
 		serverAnnouncement = true,
-		announceName = "MYTHISCHEN",
-		drawAnimation = "Der Himmel wird rot, ein Meteor schlägt ein, der Dino steigt aus dem Krater.",
+		announceName = "MYTHIC",
+		drawAnimation = "The sky turns red, a meteor hits, the dino rises from the crater.",
 		drawable = true,
 		specialOnly = false,
 	},
@@ -181,7 +181,7 @@ local list: { RarityDef } = {
 		oneIn = 150000000, -- fast-paced 07.12.2026: vorher 3 Mrd.
 		color = Color3.fromRGB(255, 90, 210), -- Anzeige zusätzlich als Regenbogen-Verlauf
 		rarityScore = 2500,
-		sizeLabel = "KOLOSSAL",
+		sizeLabel = "COLOSSAL",
 		modelScale = 4.8, -- 12.12.2026 vorher 3.3
 		specialChargeSeconds = 8,
 		comboCircles = 7,
@@ -189,9 +189,28 @@ local list: { RarityDef } = {
 		comboWindowScale = 0.7,
 		serverAnnouncement = true,
 		announceName = "SECRET",
-		drawAnimation = "Die Musik stoppt, der ganze Server sieht einen Regenbogenstrahl.",
+		drawAnimation = "The music stops, the whole server sees a rainbow beam.",
 		drawable = true,
 		specialOnly = true, -- nur im Spezial-Ei (Eggs allowSecret)
+	},
+	{
+		id = "Godly",
+		displayName = "Godly",
+		order = 8,
+		oneIn = math.huge,
+		color = Color3.fromRGB(255, 226, 140),
+		rarityScore = 12500,
+		sizeLabel = "GODLY",
+		modelScale = 5.35,
+		specialChargeSeconds = 6,
+		comboCircles = 7,
+		comboCircleLifetime = 0.84,
+		comboWindowScale = 0.74,
+		serverAnnouncement = false,
+		announceName = "GODLY",
+		drawAnimation = "",
+		drawable = false,
+		specialOnly = false,
 	},
 }
 
@@ -211,7 +230,7 @@ Rarities.ids = ids
 
 --- Vorlage für die Server-Ansage. {player}, {rarity}, {dino} werden ersetzt.
 --- Beispiel: "Spieler X hat einen MYTHISCHEN Meteor-Rex gezogen!"
-Rarities.announceTemplate = "{player} hat einen {rarity} {dino} gezogen!"
+Rarities.announceTemplate = "{player} got a {rarity} {dino}!"
 
 function Rarities.get(id: string): RarityDef?
 	return byId[id]

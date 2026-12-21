@@ -96,7 +96,7 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 		position = UDim2.fromOffset(cardW + Theme.spacing.l, 0),
 		size = UDim2.new(1, -(cardW + Theme.spacing.l), 1, 0),
 		gap = Theme.spacing.s,
-		pad = { l = 2, r = 10, t = 2, b = 6 },
+		pad = { l = 10, r = 12, t = 8, b = 10 }, -- 14.12.2026: Rand links/oben, damit Knopf-Rand nicht abgeschnitten wird
 	})
 	right.ScrollingDirection = Enum.ScrollingDirection.Y
 	local listLayout = right:FindFirstChildOfClass("UIListLayout")
@@ -143,7 +143,7 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 			sound = spec.sound,
 			onClick = function()
 				if spec.allowed == false then
-					toast(spec.reason or "Das geht gerade nicht.", "warning")
+					toast(spec.reason or "That's not possible right now.", "warning")
 					return
 				end
 				spec.onClick()
@@ -185,6 +185,10 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 		if dino.rarity == "Secret" then
 			Kit.fx.rainbowColor(rp, "BackgroundColor3")
 		end
+		-- 18.12.2026: Limited-Dino (Shop-Paket) bekommt zusätzlich das Schild "LIMITED"
+		if DinoCards.isLimited(dino) then
+			pill(pills, "⭐ LIMITED", Color3.fromRGB(220, 40, 140), 1)
+		end
 		local v = Theme.variant(dino.variant)
 		if v then
 			pill(pills, `{v.symbol} {v.name}`, Theme.shade(v.color, 0.75), 2)
@@ -196,8 +200,9 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 			{ dino.companion, "💰 Pet", Theme.hex("#2FA52F") },
 			{ dino.inPark, "🌴 Park", Theme.hex("#2E9C6A") },
 			{ dino.inTrade, "🤝 Handel", Theme.hex("#C98A12") },
+			{ dino.vault, "🔒 Ab " .. tostring(dino.vault), Theme.hex("#5A6075") },
 			{ dino.locked, "🔒 Schutz", Theme.hex("#5A6075") },
-			{ dino.favorite, "⭐ Favorit", Theme.hex("#C99A12") },
+			{ dino.favorite, "⭐ Favorite", Theme.hex("#C99A12") },
 		}
 		for i, e in extras do
 			if e[1] then
@@ -306,7 +311,7 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 		local inTeam = dino.inTeam == true or table.find(team, dino.uid) ~= nil
 		actionButton(buttons, {
 			name = "Team",
-			text = if inTeam then "Aus Team" else "Ins Team",
+			text = if inTeam then "Remove from team" else "Add to team",
 			icon = "team",
 			color = if inTeam then "amber" else "info",
 			order = 1,
@@ -320,7 +325,7 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 		})
 		actionButton(buttons, {
 			name = "Pet",
-			text = if dino.companion then "Ablegen" else "Pet",
+			text = if dino.companion then "Unequip" else "Pet",
 			icon = "coins",
 			color = if dino.companion then "amber" else "confirm",
 			order = 2,
@@ -330,7 +335,7 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 		})
 		actionButton(buttons, {
 			name = "Favorite",
-			text = if dino.favorite then "Kein Fav" else "Favorit",
+			text = if dino.favorite then "No fav" else "Favorite",
 			icon = "star",
 			color = "amber",
 			order = 3,
@@ -340,7 +345,7 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 		})
 		actionButton(buttons, {
 			name = "Lock",
-			text = if dino.locked then "Frei" else "Schutz",
+			text = if dino.locked then "Free" else "Protected",
 			icon = "lock",
 			color = "info",
 			order = 4,
@@ -356,17 +361,29 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 				color = "amber",
 				order = 5,
 				allowed = info.canFossilize == true,
-				reason = `Fossilisieren geht ab Level {DinoInfo.fossilizeLevel()}.`,
+				reason = `Fossilizing unlocks at level {DinoInfo.fossilizeLevel()}.`,
 				onClick = function()
 					handle.close()
 					actions.fossilize(dino)
 				end,
 			})
 		end
+		if dino.dinoId == "Aureon" or dino.dinoId == "Malgrath" then
+			actionButton(buttons, {
+				name = "ReplayHatch", text = "Hatch scene", color = "amber", order = 0,
+				onClick = function()
+					local client = script:FindFirstAncestor("Client")
+					local reveal = require(client.Controllers.DrawUIController.Reveal)
+					if not reveal.godly(dino.dinoId, true) then
+						toast("Another scene is running right now.", "info")
+					end
+				end,
+			})
+		end
 		local sellable = dino.sellable ~= false
 		actionButton(buttons, {
 			name = "Sell",
-			text = if dino.sellPrice == 0 then "Freigeben" else "Verkaufen",
+			text = if dino.sellPrice == 0 then "Release" else "Sell",
 			icon = "sell",
 			color = "deny",
 			order = 6,
@@ -377,22 +394,6 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 				actions.sell(dino)
 			end,
 		})
-		-- 12.12.2026: Füttern – andere Dinos in diesen geben, er bekommt XP (Inventar-Auswahl-Modus)
-		if type(options.onFeed) == "function" then
-			local maxed = (tonumber(info.xpNeeded) or 0) <= 0
-			actionButton(buttons, {
-				name = "Feed",
-				text = "Füttern",
-				icon = "🍖",
-				color = "confirm",
-				order = 7,
-				allowed = not maxed and dino.inTrade ~= true,
-				reason = if maxed then `{name} ist schon auf dem höchsten Level.` else "Gerade nicht möglich (Handel).",
-				onClick = function()
-					options.onFeed(dino)
-				end,
-			})
-		end
 	end
 
 	handle.show = function(dino)

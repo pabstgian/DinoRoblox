@@ -51,7 +51,8 @@ Rebirth.enabled = true
 --- und dafür viele Rebirths"): 0,5 -> 0,25 (×1,25 / ×1,56 / ×1,95 / ×2,44 ... ×9,3 nach 10 Rebirths).
 --- Mit 0,5 wäre das Glück nach 10 Rebirths ×58 (Mythisch und Secret schnell an ihren Deckeln). OFFEN, Standard
 --- aus der Simulation (docs/balancing.md 17).
-Rebirth.luckFactorPerRebirth = 0.25
+-- 15.12.2026 (Wunsch des Nutzers): Glück linear: 1. Rebirth ×2, dann ×3, ×4, ×5 …
+Rebirth.luckFactorPerRebirth = 1
 
 --[[
 	Rebirth-Bonus (Entscheide des Nutzers 10.12.2026: "Rebirths sollten einen globalen Geldmultiplier machen.",
@@ -101,7 +102,7 @@ Rebirth.maxCount = 999
 --- 0.3 -> 0.4. Preise 150 / 230 / 310 / 420 / 530 ... (vorher 150 / 210 / 280 / 360 / 450). Durchgänge (Kurz)
 --- 12 / 10 / 12 / 21 / 30 / 30 / 32 / 45 / 43 / 60 Min. statt 12 / 10 / 12 / 20 / 16 / 20 / 25 / 31 / 42 / 44.
 Rebirth.price = {
-	base = 500, -- Feste Chancen 10.12.2026 (Nutzer: Rebirth soll länger dauern): 150 -> 500 (ca. 40 Min. Kampf-Fossilien)
+	base = 0, -- 15.12.2026 (Wunsch des Nutzers): Rebirth kostet keine Fossilien (Knochen) mehr, vorher 500
 	linear = 0.4, -- C2 08.12.2026, vorher 0.3
 	growth = 1.08,
 	roundTo = 10,
@@ -149,8 +150,8 @@ Rebirth.luckFill = {
 Rebirth.trophyCounts = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 500, 999 }
 Rebirth.trophyPrefix = "Rebirth_"
 --- Anzeigename der Trophäe. {count} = Stufe.
-Rebirth.trophyName = "Rebirth-Stufe {count}"
-Rebirth.firstTrophyName = "Wiedergeboren"
+Rebirth.trophyName = "Rebirth Level {count}"
+Rebirth.firstTrophyName = "Reborn"
 
 --- Zähler in profile.stats (Statistik; der Rebirth selbst steht in profile.rebirth.count).
 Rebirth.statKey = "rebirths"
@@ -159,8 +160,8 @@ Rebirth.statKey = "rebirths"
 --- kein Halten, kein zweiter Dialog, kein Token mehr. Der Client ruft EIN Remote (Rebirth.Request). Der Server
 --- schützt mit der Sperre pro Spieler (busy), dem Mindestabstand und dem Remote-Limit (1 pro Sekunde).
 Rebirth.confirm = {
-	--- 0 = ein Druck (kein Halten). Bleibt als Feld, damit ältere Anzeigen nicht brechen.
-	holdSeconds = 0,
+	--- So lange muss man «Rebirth» in der Warnung gedrückt halten (19.12.2026, Wunsch des Nutzers; vorher 0).
+	holdSeconds = 1,
 	--- Mindestabstand zwischen zwei Rebirths desselben Spielers (Sekunden). Ein Doppelklick löst nur EINEN aus.
 	cooldownSeconds = 5,
 }
@@ -180,109 +181,120 @@ Rebirth.ui = {
 --- Texte. {count} = Anzahl Rebirths, {factor} = "×1,5", {cap} = Deckel, {price} = Preis, {currency} = "Fossilien".
 Rebirth.texts = {
 	title = "Rebirth",
-	subtitle = "Fang neu an und verdiene dauerhaft mehr Münzen und Fossilien.",
+	subtitle = "Start all over – for permanently more luck and money.",
 	buttonLabel = "Rebirth",
 	--- Knopf im Fenster (ein Druck). {factor} = neuer Faktor.
-	buttonReadyLabel = "Rebirth jetzt ({factor})",
+	buttonReadyLabel = "Rebirth now ({factor})",
 	--- Kleiner Knopf im HUD, sobald ein Rebirth möglich ist (leuchtet).
-	hudReadyLabel = "Rebirth bereit!",
+	hudReadyLabel = "Rebirth ready!",
 	-- Welle E 08.12.2026: Dinos bleiben (Level 1), Münzen weg
-	confirmWarning = "Deine Münzen sind danach weg und alle Dinos fallen auf Level 1. Das kann nicht rückgängig gemacht werden.",
+	-- 19.12.2026 (Wunsch des Nutzers): Dinos im Park bleiben
+	confirmWarning = "You will lose all your dinos! Want to keep some? Display them in the park now.",
+	--- {saved} = ausgestellte Dinos, {capacity} = Plätze im Park.
+	confirmPark = "Saved in the park: {saved} of {capacity}",
+	confirmPark0 = "No dino saved in the park yet!",
+	confirmParkButton = "To the park",
+	confirmHold = "Rebirth (halten)",
 	--- Welle E 08.12.2026: Bestätigungsfenster (Client zeigt es vor Rebirth.Request, NEUBAU_ENTSCHEIDE.md).
-	confirmTitle = "BIST DU SICHER?",
-	confirmYes = "Ja, Rebirth",
-	confirmNo = "Abbrechen",
-	confirmLosesTitle = "Du verlierst",
-	confirmKeepsTitle = "Du behältst",
+	confirmTitle = "ARE YOU SURE?",
+	confirmYes = "Yes, rebirth",
+	confirmNo = "Back",
+	confirmLosesTitle = "You lose",
+	confirmKeepsTitle = "You keep",
 	--- Knopf "Überspringen" (Robux). {price} = Robux-Preis.
-	skipLabel = "Überspringen",
+	skipLabel = "Skip",
 	skipPriceLabel = "{price} R$",
-	skipHint = "Füllt deine Rebirth-Punkte sofort auf. Der Fossilien-Preis bleibt.",
+	skipHint = "Fills your rebirth points right away.",
 	--- Fortschrittsbalken: {current}/{required}.
-	progressLabel = "Rebirth-Punkte {current} / {required}",
+	progressLabel = "Rebirth points {current} / {required}",
 	doneTitle = "Rebirth {count}!",
-	doneBody = "Du verdienst jetzt {factor} Münzen und {fossilFactor} Fossilien. Nächster Rebirth: {cap} Punkte.",
+	doneBody = "You now earn {factor} coins and {fossilFactor} fossils, and your luck is higher. Next rebirth: {cap} points.",
 	hudLabel = "Rebirth {count} · {factor}",
-	factorName = "Münz-Faktor",
-	conditionWorld = "Zeitalter offen", -- Eier statt Packs 09.12.2026: nur angezeigt, wenn requiredWorld gesetzt ist
-	conditionCap = "Rebirth-Punkte voll",
+	factorName = "Coin Factor",
+	conditionWorld = "Era open", -- Eier statt Packs 09.12.2026: nur angezeigt, wenn requiredWorld gesetzt ist
+	conditionCap = "Rebirth points full",
 	conditionPrice = "{price} {currency}",
 	--- Was verloren geht (rot im Fenster).
 	-- Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): Dinos und Hybride bleiben, fallen auf Level 1. Münzen weg,
 	-- Fossilien bleiben, Glück zurück mit Start-Glück. Eier statt Packs 09.12.2026: Trainer, Bosse und Eier zurück.
 	loses = {
-		"Alle Münzen (Fossilien bleiben)", -- Münzen-Wirtschaft 08.12.2026
-		"Die Level deiner Dinos: alle fallen auf Level 1 zurück",
-		"Deine Rebirth-Punkte (aus Siegen und Eiern)",
-		"Deine Siegesserie",
-		"Besiegte Trainer und Bosse: du startest wieder in Trias, offen ist nur das erste Ei",
+		"All coins (fossils stay)", -- Münzen-Wirtschaft 08.12.2026
+		"All dinos and hybrids that are not in the park, your team and your pets",
+		"Your park upgrades",
+		"Your rebirth points (from wins and eggs)",
+		"Your win streak",
+		"Defeated trainers and bosses: you start in the Triassic again, only the first egg is open",
 	},
 	--- Was bleibt.
 	keeps = {
-		"Alle Dinos und Hybride (auf Level 1), Team, Pets und Park",
-		"Lexikon (alle gefundenen Dinos und Varianten)",
-		"Deine Traits (Rebirth-Boni, für immer)", -- Welle D 08.12.2026
-		"Fossilien (minus Preis)",
-		"Trophäen und Fossil-Trophäen",
-		"Gamepässe, Käufe, Tränke und Saison-Pass",
-		"Statistiken und Bestenlisten",
-		"Inventar- und Pet-Plätze (ab Rebirth 10: 1 Pet-Platz mehr)",
-		"Briefkasten: was darin liegt, holst du nach dem Rebirth ab",
+		"Dinos that are in the park (level 1, locked until their era is open again)", -- 19.12.2026
+		"Dinos opened with Robux (in the vault until their era is open again)",
+		"Index (all dinos and variants you found)",
+		"Your traits (rebirth bonuses, forever)", -- Welle D 08.12.2026
+		"Fossils (minus the price)",
+		"Trophies and fossil trophies",
+		"Game passes, purchases, potions and season pass",
+		"Stats and leaderboards",
+		"Inventory and pet slots (from rebirth 10: 1 more pet slot)",
+		"Mailbox: you claim what is in it after the rebirth",
 	},
 	--- Was man bekommt. {factor}, {cap}, {start} werden gefüllt.
 	gains = {
-		"Münz-Faktor {factor} auf alle Münzen, für immer", -- Feste Chancen 10.12.2026 (vorher Glück-Faktor)
-		"Fossil-Faktor {fossilFactor} auf Fossilien aus Kämpfen, Trainern und Spielzeit, für immer",
-		"Nächster Rebirth braucht {cap} Punkte",
-		"Start-Glück {start}: du beginnst nicht bei null", -- nur mit Rebirth.luckBonus.enabled (seit 10.12.2026 aus)
-		"Trophäe und Platz in der Bestenliste \"Rebirths\"",
-		"1 Trait aus 3 zur Wahl, bleibt für immer", -- Welle D 08.12.2026 (Config/Traits.luau)
+		"Luck factor {luckFactor} for rarer dinos, forever",
+		"Coin factor {factor} on all coins, forever", -- Feste Chancen 10.12.2026 (vorher Glück-Faktor)
+		"Fossil factor {fossilFactor} on fossils from battles, trainers and playtime, forever",
+		"Next rebirth needs {cap} points",
+		"Starting luck {start}: you don't start at zero", -- nur mit Rebirth.luckBonus.enabled (seit 10.12.2026 aus)
+		"Trophy and a place on the \"Rebirths\" leaderboard",
+		"Choose 1 of 3 traits, stays forever", -- Welle D 08.12.2026 (Config/Traits.luau)
 	},
 	--- Welle E 08.12.2026: Zeilen der Vorschau "Vorher -> Nachher" (Rebirth.State.preview, Reihenfolge = Anzeige).
 	preview = {
-		luckBase = "Glück-Basis",
-		factor = "Münz-Faktor",
+		luck = "Luck factor",
+		luckBase = "Luck base",
+		factor = "Geld-Faktor",
 		fossilFactor = "Fossil-Faktor",
-		startLuck = "Start-Glück",
-		cap = "Rebirth-Punkte nötig",
-		coins = "Münzen",
-		fossils = "Fossilien",
+		startLuck = "Starting luck",
+		cap = "Rebirth points needed",
+		coins = "Coins",
+		fossils = "Fossils",
 		zone = "Zeitalter", -- Eier statt Packs 09.12.2026: höchstes offenes Zeitalter -> Trias
-		dinoLevel = "Höchstes Dino-Level",
-		petCoins = "Pet-Münzen/s",
-		petLuck = "Pet-Glück",
+		dinoLevel = "Dinos",
+		petCoins = "Pet coins/s",
+		petLuck = "Pet luck",
 		traits = "Traits",
 	},
-	mailboxHint = "Dinos im Briefkasten bleiben erhalten. Hol sie nach dem Rebirth ab.",
+	mailboxHint = "Dinos in the mailbox are kept. Claim them after the rebirth.",
 	--- {count} = Gratis-Dinos aus der Spielzeit, die zurück in den Briefkasten gehen.
 	--- Welle E 08.12.2026: Dinos bleiben beim Rebirth, darum geht nichts mehr zurück (count immer 0, Text bleibt
 	--- für alte Anzeigen).
-	giftHint = "{count} Gratis-Dino(s) aus der Spielzeit gehen zurück in den Briefkasten.",
+	giftHint = "{count} free dino(s) from playtime go back to the mailbox.",
 }
 
 --- Meldungen für Fehlercodes (Server-Antwort, Client zeigt sie an).
 Rebirth.messages = {
-	disabled = "Rebirth ist noch nicht verfügbar.",
-	notLoaded = "Dein Spielstand ist noch nicht geladen.",
-	worldLocked = "Öffne zuerst das nötige Zeitalter.", -- nur bei gesetztem requiredWorld
-	capNotReached = "Sammle zuerst genug Rebirth-Punkte (Siege und geöffnete Eier).",
-	insufficientFunds = "Dir fehlen noch Fossilien.",
-	inBattle = "Nicht während eines Kampfs.",
-	inTrade = "Nicht während eines Handels.",
-	drawing = "Gerade läuft eine Ziehung oder Auto-Öffnen. Stopp Auto-Öffnen und warte 2 Sekunden, dann geht der Rebirth.",
-	busy = "Einen Moment, der Rebirth läuft schon.",
-	tokenInvalid = "Bestätigung ungültig. Bitte nochmal.", -- alt (Prepare/Confirm), nur noch für alte Clients
-	tokenExpired = "Bestätigung abgelaufen. Bitte nochmal.", -- alt
-	tooFast = "Bitte warte kurz.",
-	maxReached = "Du hast die höchste Rebirth-Stufe erreicht.",
+	disabled = "Rebirth is not available yet.",
+	notLoaded = "Your save is not loaded yet.",
+	worldLocked = "Open the required era first.", -- nur bei gesetztem requiredWorld
+	capNotReached = "Collect enough rebirth points first (wins and opened eggs).",
+	insufficientFunds = "You still need more fossils.",
+	inBattle = "Not during a battle.",
+	dragonWorld = "Go back to the lobby to rebirth.", -- 21.12.2026: Drachenwelt hat ein eigenes Konto
+	inTrade = "Not during a trade.",
+	drawing = "A draw or Auto Open is running right now. Stop Auto Open and wait 2 seconds, then you can rebirth.",
+	busy = "One moment, the rebirth is already running.",
+	tokenInvalid = "Confirmation invalid. Please try again.", -- alt (Prepare/Confirm), nur noch für alte Clients
+	tokenExpired = "Confirmation expired. Please try again.", -- alt
+	tooFast = "Please wait a moment.",
+	maxReached = "You reached the highest rebirth level.",
 	-- Welle D 08.12.2026: offenes Trait-Angebot sperrt den nächsten Rebirth
-	traitPending = "Wähle zuerst deinen Trait. Danach geht der nächste Rebirth.",
-	failed = "Rebirth fehlgeschlagen. Es wurde nichts geändert.",
+	traitPending = "Choose your trait first. Then you can do the next rebirth.",
+	failed = "Rebirth failed. Nothing was changed.",
 	-- Welle E 08.12.2026: Pack-Kauf läuft (Sperre wie beim Ziehen), Überspringen
-	buying = "Gerade läuft ein Kauf. Warte kurz, dann geht der Rebirth.",
-	skipNotNeeded = "Deine Rebirth-Punkte sind schon voll. Überspringen brauchst du nicht.",
-	skipDisabled = "Überspringen ist gerade nicht verfügbar.",
-	skipDone = "Rebirth-Punkte aufgefüllt! Der Rebirth ist bereit, sobald du die Fossilien hast.",
+	buying = "A purchase is running right now. Wait a moment, then you can rebirth.",
+	skipNotNeeded = "Your rebirth points are already full. You don't need to skip.",
+	skipDisabled = "Skipping is not available right now.",
+	skipDone = "Rebirth points filled! The rebirth is ready as soon as you have the fossils.",
 }
 
 ---------------------------------------------------------------------------
@@ -304,7 +316,7 @@ function Rebirth.getLuckFactor(count: number?): number
 	if type(per) ~= "number" or per ~= per or per < 0 then
 		per = 0
 	end
-	local value = (1 + per) ^ finiteCount(count)
+	local value = 1 + per * finiteCount(count)
 	if value ~= value or value == math.huge then
 		return 1
 	end
@@ -317,7 +329,8 @@ function Rebirth.getCoinFactor(count: number?): number
 	if type(per) ~= "number" or per ~= per or per < 0 then
 		per = 0
 	end
-	local value = 1 + per * finiteCount(count)
+	-- 15.12.2026 (Wunsch des Nutzers): Geld ×1,25 je Rebirth (×1,25, ×1,56, ×1,95 …)
+	local value = (1 + per) ^ finiteCount(count)
 	if value ~= value or value == math.huge then
 		return 1
 	end

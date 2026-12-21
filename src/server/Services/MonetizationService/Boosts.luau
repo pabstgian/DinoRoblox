@@ -164,7 +164,7 @@ end
 function Boosts.checkServerLuck(tier: any): (boolean, string?, string?)
 	local def = tierDef(tier)
 	if def == nil then
-		return false, "unknownKey", "Dieses Angebot gibt es nicht."
+		return false, "unknownKey", "This offer does not exist."
 	end
 	local cfg = Monetization.serverLuck
 	local now = os.time()

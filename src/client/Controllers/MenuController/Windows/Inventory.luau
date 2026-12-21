@@ -4,12 +4,11 @@
 
 	Aufbau nach Referenz 04_Inventar (UIStyle/Kit):
 	  Tafel "Inventar" (Familie Sammeln, Rucksack-Icon schräg über dem Rand), rechts "99/100" (rot, wenn voll), X
-	  Suchfeld + Sortieren (Seltenheit / Level / Zeitalter / Neueste) + Filter (Seltenheit, Zeitalter, Varianten,
-	  Hybride, Favoriten; roter Punkt = Anzahl aktiver Filter). Auf dem Handy liegt diese Leiste in der Kopfleiste
-	  (nur Icons), damit das Raster mehr Höhe hat.
+	  Suchfeld + Tränke + Sortieren (Seltenste / Beste / Level / Neueste) + Filter (Seltenheit, Zeitalter, Varianten,
+	  Hybride, Favoriten; roter Punkt = Anzahl aktiver Filter). Die Texte weichen bei Platzmangel den Icons.
 	  Raster aus Karten (UIStyle/Screens/Inventar/DinoGrid + DinoCards): Seltenheits-Hintergrund, Aura ab Legendär,
 	  Level oben links, Schaden/Leben, Varianten-Abzeichen, grüner Haken = als Pet ausgerüstet, Marken links (Team,
-	  Favorit, Schutz, Fossil). Karten wachsen mit dem Fenster (PC 5 Spalten wie die Referenz). Nur sichtbare Karten
+	  Favorit, Schutz, Fossil). Die Spaltenzahl passt sich der Breite an. Nur sichtbare Karten
 	  werden gebaut (Ring-Puffer), auf schwachen Handys ohne 3D.
 	  Fuss: "Mehr Platz" (blau, Preis in Fossilien), "Beste ausrüsten" (grün, Server wählt), "Verkaufen" (rot).
 	Karte antippen: Detail-Tafel (UIStyle/Screens/Inventar/DinoDetail) mit Team, Pet, Favorit, Schutz, Fossil, Verkaufen.
@@ -38,13 +37,14 @@ local SETTINGS = {
 	--- Wunschgrösse der Tafel (virtuelle Pixel; Panel.fit verkleinert auf kleinen Bildschirmen).
 	panelSize = Vector2.new(780, 500), -- 13.12.2026: gleich gross wie der Shop (Wunsch des Nutzers); vorher 1000 × 640
 	--- Wunschbreite einer Karte (PC / Handy). Das Raster rundet auf ganze Spalten und füllt die Breite.
-	cardWidth = 172,
-	cardWidthCompact = 100,
+	cardWidth = 110,
+	cardWidthCompact = 90,
 	searchDebounce = 0.2,
-	--- Leiste: Breite Sortieren / Filter (PC), Handy: quadratische Icon-Knöpfe.
-	sortWidth = 176,
-	filterWidth = 132,
-	iconButton = 40,
+	--- Leiste: Erst bei Platzmangel auf reine Symbole umstellen.
+	sortWidth = 150,
+	filterWidth = 115,
+	potionWidth = 128,
+	iconButton = 46,
 	--- Fuss-Knöpfe (Breite PC / Handy) und Textgrösse auf dem Handy.
 	footerWidths = { slots = 220, best = 270, sell = 210 },
 	footerWidthsCompact = { slots = 184, best = 226, sell = 176 },
@@ -65,10 +65,10 @@ local SETTINGS = {
 
 -- 12.12.2026: "Zeitalter" entfernt, "Beste" (Kampfwert) dazu. "Seltenste" = Seltenheit, dann Variante.
 local SORTS = {
-	{ id = "rarity", text = "Seltenste" },
-	{ id = "best", text = "Beste" },
+	{ id = "rarity", text = "Rarest" },
+	{ id = "best", text = "Best" },
 	{ id = "level", text = "Level" },
-	{ id = "new", text = "Neueste" },
+	{ id = "new", text = "Newest" },
 }
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -152,16 +152,15 @@ return function(ctx)
 	local startFeed, cellState, onCardClick -- 12.12.2026: Auswahl-Modus, unten definiert
 	local panel = NewKit.panel({
 		name = "Inventory",
-		title = "Inventar",
+		title = "Inventory",
 		icon = "inventory",
 		family = Theme.menuFamily.Inventory,
 		size = SETTINGS.panelSize,
 		info = "0/0",
-		infoIcon = "inventory",
 		footer = {
 			{
 				name = "MoreSpace",
-				text = "Mehr Platz",
+				text = "More Space",
 				icon = "slots",
 				color = "info",
 				size = Vector2.new(widths.slots, Theme.sizes.buttonHeight),
@@ -173,7 +172,7 @@ return function(ctx)
 			},
 			{
 				name = "EquipBest",
-				text = "Beste ausrüsten",
+				text = "Equip best",
 				icon = "check",
 				color = "confirm",
 				size = Vector2.new(widths.best, Theme.sizes.buttonHeight),
@@ -184,7 +183,7 @@ return function(ctx)
 			},
 			{
 				name = "Sell",
-				text = "Verkaufen",
+				text = "Sell",
 				icon = "sell",
 				color = "deny",
 				size = Vector2.new(widths.sell, Theme.sizes.buttonHeight),
@@ -198,11 +197,25 @@ return function(ctx)
 	local slotsButton = panel.buttons[1]
 	local body: Frame = panel.body
 	local infoLabel = panel.header:FindFirstChild("Info")
-	local detail = DinoDetail.new(ctx, {
-		onFeed = function(dino)
-			startFeed(dino)
-		end,
-	})
+	local capacity = NewKit.new("Frame", {
+		Name = "Capacity",
+		AnchorPoint = Vector2.new(1, .5),
+		Size = UDim2.fromOffset(120, 7),
+		BackgroundColor3 = Theme.colors.field,
+		BackgroundTransparency = 0,
+		corner = Theme.corner.round,
+		stroke = { color = Theme.colors.outline, thickness = 2 },
+		ZIndex = 6,
+	}, panel.header)
+	local capacityFill = NewKit.new("Frame", {
+		Name = "Used",
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Theme.colors.check,
+		BackgroundTransparency = 0,
+		corner = Theme.corner.round,
+		ZIndex = 7,
+	}, capacity)
+	local detail = DinoDetail.new(ctx) -- 14.12.2026: Füttern-Knopf entfernt
 
 	---------------------------------------------------------------------------
 	-- Liste filtern und sortieren
@@ -259,7 +272,7 @@ return function(ctx)
 			if ok and useVariant and not variantFilter[dino.variant or "None"] then
 				ok = false
 			end
-			if ok and onlyHybrids and not dino.isHybrid then
+			if ok and onlyHybrids and not DinoCards.isHybrid(dino) then
 				ok = false
 			end
 			if ok and onlyFavorites and not dino.favorite then
@@ -309,9 +322,9 @@ return function(ctx)
 	local grid
 	local refreshList
 	local sortCandy, filterCandy
-	local barH = if compact then Theme.sizes.searchHeightCompact else Theme.sizes.searchHeight
-	local lip = Theme.candy.lipHeight
-	local gapS = Theme.spacing.m + 2
+	local barH = SETTINGS.iconButton
+	local gapS = 12
+	local iconOnly = false
 
 	local function onSearch(text: string)
 		search = text
@@ -324,100 +337,133 @@ return function(ctx)
 
 	local function cycleSort()
 		sortIndex = sortIndex % #SORTS + 1
-		if not compact then
+		if not iconOnly then
 			sortCandy.setText(SORTS[sortIndex].text)
 		else
-			toast(`Sortiert nach {SORTS[sortIndex].text}`, "info")
+			toast(`Sorted by {SORTS[sortIndex].text}`, "info")
 		end
 		refreshList()
 		grid.scrollToTop()
 	end
 
 	local togglePopover -- unten
-	if compact then
-		-- Eigene Zeile auch im Querformat: Platz für lange Titel und Inventarstand.
-		local bar: Frame = NewKit.new("Frame", {
-			Name = "Toolbar",
-			Size = UDim2.new(1, 0, 0, SETTINGS.iconButton),
-			ZIndex = 7,
-		}, body)
-		local w = SETTINGS.iconButton
-		NewKit.search({
+	-- Shop-Neubau 18.12.2026: "Tränke" (Vorrat + aktive Tränke), Fenster MenuController/PotionBag
+	local function openPotions()
+		local ok, err = pcall(function()
+			require(script.Parent.Parent:WaitForChild("PotionBag") :: ModuleScript).open(ctx)
+		end)
+		if not ok then
+			warn(`[Inventar] Tränke: {err}`)
+		end
+	end
+	-- 21.12.2026: Kartenrahmen aus Shop-Paketen, Fenster MenuController/FrameBag
+	local function openFrames()
+		local ok, err = pcall(function()
+			require(script.Parent.Parent:WaitForChild("FrameBag") :: ModuleScript).open(ctx)
+		end)
+		if not ok then
+			warn(`[Inventar] Rahmen: {err}`)
+		end
+	end
+	local bar = NewKit.new("Frame", {
+		Name = "Toolbar",
+		Size = UDim2.new(1, 0, 0, barH),
+		ZIndex = 7,
+	}, body)
+	local searchBox = NewKit.search({
+		parent = bar,
+		height = barH - 4,
+		position = UDim2.fromOffset(0, 2),
+		placeholder = "Search dino …",
+		onChanged = onSearch,
+	})
+	local function tool(name: string, icon: string?, color: string, onClick: () -> ())
+		return NewKit.button({
 			parent = bar,
-			height = barH,
-			size = UDim2.new(1, -2 * (w + gapS), 0, barH),
-			position = UDim2.new(0, 0, 0.5, -barH / 2),
-			placeholder = "Suchen ...",
-			onChanged = onSearch,
-		})
-		sortCandy = NewKit.button({
-			parent = bar,
-			name = "Sort",
-			icon = "sort",
-			color = "info",
-			size = Vector2.new(w, w),
-			anchor = Vector2.new(1, 0.5),
-			position = UDim2.new(1, -(w + gapS), 0.5, 0),
-			onClick = cycleSort,
-		})
-		filterCandy = NewKit.button({
-			parent = bar,
-			name = "Filter",
-			icon = "🔽",
-			color = "amber",
-			size = Vector2.new(w, w),
-			anchor = Vector2.new(1, 0.5),
-			position = UDim2.new(1, 0, 0.5, 0),
-			onClick = function()
-				togglePopover()
-			end,
-		})
-	else
-		NewKit.search({
-			parent = body,
-			height = barH,
-			size = UDim2.new(1, -(SETTINGS.sortWidth + SETTINGS.filterWidth + 2 * gapS), 0, barH),
-			placeholder = "Suchen ...",
-			onChanged = onSearch,
-		})
-		sortCandy = NewKit.button({
-			parent = body,
-			name = "Sort",
-			text = SORTS[1].text,
-			icon = "sort",
-			color = "info",
-			size = Vector2.new(SETTINGS.sortWidth, barH + lip),
+			name = name,
+			icon = icon,
+			color = color,
+			size = Vector2.new(barH, barH),
 			anchor = Vector2.new(1, 0),
-			position = UDim2.new(1, -(SETTINGS.filterWidth + gapS), 0, -2),
-			textSize = Theme.textSize.body,
-			onClick = cycleSort,
+			textSize = 19,
+			onClick = onClick,
 		})
-		filterCandy = NewKit.button({
-			parent = body,
-			name = "Filter",
-			text = "Filter",
-			icon = "🔽",
-			color = "amber",
-			size = Vector2.new(SETTINGS.filterWidth, barH + lip),
-			anchor = Vector2.new(1, 0),
-			position = UDim2.new(1, 0, 0, -2),
-			textSize = Theme.textSize.body,
-			onClick = function()
-				togglePopover()
-			end,
-		})
+	end
+	local potionCandy = tool("Potions", "luckPotion", "confirm", openPotions)
+	sortCandy = tool("Sort", "sort", "info", cycleSort)
+	filterCandy = tool("Filter", nil, "amber", function()
+		togglePopover()
+	end)
+	local frameCandy = tool("Frames", nil, "deny", openFrames)
+	do -- Symbol: kleine Karte mit Goldrahmen und Stein
+		local mini = NewKit.new("Frame", {
+			Name = "MiniFrame",
+			Size = UDim2.fromOffset(17, 22),
+			LayoutOrder = 1,
+			ZIndex = frameCandy.label.ZIndex,
+			BackgroundColor3 = Color3.fromRGB(70, 26, 92),
+			BackgroundTransparency = 0,
+			corner = 3,
+			stroke = { color = Color3.fromRGB(255, 214, 90), thickness = 3 },
+		}, frameCandy.label.Parent)
+		NewKit.new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(7, 7),
+			Rotation = 45,
+			BackgroundColor3 = Theme.colors.white,
+			BackgroundTransparency = 0,
+			ZIndex = mini.ZIndex + 1,
+		}, mini)
+	end
+	-- Gleiches Filtersymbol auf allen Geräten, unabhängig vom Emoji-Zeichensatz.
+	local funnel = NewKit.new("Frame", {
+		Name = "Funnel",
+		Size = UDim2.fromOffset(24, 22),
+		LayoutOrder = 1,
+		ZIndex = filterCandy.label.ZIndex,
+	}, filterCandy.label.Parent)
+	for i, width in { 22, 15, 8 } do
+		NewKit.new("Frame", {
+			AnchorPoint = Vector2.new(.5, .5),
+			Position = UDim2.new(.5, 0, .5, (i - 2) * 7),
+			Size = UDim2.fromOffset(width, 4),
+			BackgroundColor3 = Theme.colors.white,
+			BackgroundTransparency = 0,
+			corner = 2,
+			ZIndex = funnel.ZIndex,
+			stroke = { color = Theme.colors.outline, thickness = 1.5 },
+		}, funnel)
+	end
+	local function fitToolbar(width: number)
+		iconOnly = width < SETTINGS.potionWidth + SETTINGS.sortWidth + SETTINGS.filterWidth + barH + 4 * gapS + 205
+		local right = 0
+		local function place(control, fullWidth: number, label: string)
+			local w = if iconOnly then barH else fullWidth
+			control.button.Size = UDim2.fromOffset(w, barH)
+			control.button.Position = UDim2.new(1, -right, 0, 0)
+			control.setText(if iconOnly then "" else label)
+			right += w + gapS
+		end
+		place(filterCandy, SETTINGS.filterWidth, "Filter")
+		place(sortCandy, SETTINGS.sortWidth, SORTS[sortIndex].text)
+		place(potionCandy, SETTINGS.potionWidth, "Potions")
+		place(frameCandy, barH, "")
+		searchBox.frame.Size = UDim2.new(1, -right, 0, barH - 4)
+		searchBox.box.PlaceholderText = if width - right < 200 then "Search …" else "Search dino …"
 	end
 
 	---------------------------------------------------------------------------
 	-- Raster
 	---------------------------------------------------------------------------
-	local fieldTop = (if compact then SETTINGS.iconButton else barH + lip) + gapS
+	local fieldTop = barH + 10
 	local field: Frame = NewKit.new("Frame", {
 		Name = "Field",
 		Position = UDim2.fromOffset(0, fieldTop),
 		Size = UDim2.new(1, 0, 1, -fieldTop),
-		BackgroundColor3 = Theme.colors.field,
-		BackgroundTransparency = 0.15,
+		BackgroundColor3 = Theme.colors.white,
+		BackgroundTransparency = 0,
+		gradient = { top = Theme.colors.field, bottom = Theme.colors.fieldStroke },
 		corner = Theme.corner.field,
 		stroke = { color = Theme.colors.fieldStroke, thickness = Theme.stroke.field },
 	}, body)
@@ -428,9 +474,9 @@ return function(ctx)
 		targetWidth = function()
 			return if panel.compact() then SETTINGS.cardWidthCompact else SETTINGS.cardWidth
 		end,
-		gap = 20,
-		pad = 14,
-		emptyText = "Keine Dinos gefunden.",
+		gap = 14,
+		pad = 10,
+		emptyText = "No dinos found.",
 		makeCell = function(parent)
 			return DinoCards.cell({
 				parent = parent,
@@ -443,6 +489,7 @@ return function(ctx)
 			})
 		end,
 	})
+	grid.frame.ScrollBarImageColor3 = Theme.families.collect.top
 	DinoCards.onLowPerformance(function()
 		grid.setItems(grid.getItems(), true)
 	end)
@@ -485,6 +532,14 @@ return function(ctx)
 		-- Unter dem ersten Knopf ragt zusätzlich die Preismarke heraus.
 		panel.holder.Position = UDim2.new(.5, 0, .5, -14)
 		fit.Scale = math.clamp((size.X - 24) / wanted, .1, 1)
+		local pad = if panel.compact() then Theme.spacing.s else Theme.spacing.m
+		fitToolbar(size.X - 2 * pad - 4)
+		if infoLabel and infoLabel:IsA("TextLabel") then
+			local x = infoLabel.Position.X
+			infoLabel.Position = UDim2.new(x.Scale, x.Offset, .5, -5)
+			capacity.Position = UDim2.new(x.Scale, x.Offset, .5, if panel.compact() then 12 else 15)
+			capacity.Size = UDim2.fromOffset(math.min(120, math.floor(size.X * .24)), 7)
+		end
 		local top = (if panel.compact() then Theme.sizes.headerHeightCompact else Theme.sizes.headerHeight) + Theme.spacing.m + fieldTop
 		local free = size.Y - top - Theme.sizes.buttonHeight * (1 - Theme.sizes.footerOverhang) - 16
 		popover.Position = UDim2.new(1, -14, 0, top)
@@ -500,7 +555,7 @@ return function(ctx)
 			text = text,
 			font = "title",
 			size = Theme.textSize.small + 1,
-			color = Theme.colors.textDim,
+			color = Theme.families.collect.top,
 			align = "Left",
 			Size = UDim2.new(1, 0, 0, 18),
 			LayoutOrder = order,
@@ -569,7 +624,7 @@ return function(ctx)
 			local v = "v:" .. tostring(d.variant or "None")
 			counts[r] = (counts[r] or 0) + 1
 			counts[v] = (counts[v] or 0) + 1
-			if d.isHybrid then
+			if DinoCards.isHybrid(d) then
 				counts.hybrid = (counts.hybrid or 0) + 1
 			end
 			if d.favorite then
@@ -582,7 +637,7 @@ return function(ctx)
 	end
 
 	-- 12.12.2026: Seltenheit und Variante je von selten nach häufig (seltenste oben links), Zeitalter am Schluss.
-	section("Seltenheit", 1)
+	section("Rarity", 1)
 	local rarityRow = chipRow(2)
 	for i = #Theme.rarityOrder, 1, -1 do
 		local id = Theme.rarityOrder[i]
@@ -592,7 +647,7 @@ return function(ctx)
 			rarityFilter[id] = not rarityFilter[id]
 		end, "r:" .. id)
 	end
-	section("Variante", 3)
+	section("Variant", 3)
 	local variantRow = chipRow(4)
 	for i = #VARIANT_IDS, 1, -1 do
 		local id = VARIANT_IDS[i]
@@ -610,14 +665,14 @@ return function(ctx)
 	end, function()
 		variantFilter.None = not variantFilter.None
 	end, "v:None")
-	section("Nur", 5)
+	section("Eigenschaften", 5)
 	local onlyRow = chipRow(6)
-	chip(onlyRow, "🧬 Hybride", Theme.buttons.info, 1, function()
+	chip(onlyRow, "Hybrids", Theme.buttons.info, 1, function()
 		return onlyHybrids
 	end, function()
 		onlyHybrids = not onlyHybrids
 	end, "hybrid")
-	chip(onlyRow, "⭐ Favoriten", Theme.buttons.amber, 2, function()
+	chip(onlyRow, "Favoriten", Theme.buttons.amber, 2, function()
 		return onlyFavorites
 	end, function()
 		onlyFavorites = not onlyFavorites
@@ -633,7 +688,7 @@ return function(ctx)
 	end
 	NewKit.button({
 		parent = onlyRow,
-		text = "Alle",
+		text = "Clear",
 		icon = "close",
 		color = "deny",
 		size = chipSize,
@@ -686,13 +741,16 @@ return function(ctx)
 		end
 		local used = tonumber(inventory.used) or #State.getDinos()
 		local slots = tonumber(inventory.slots) or 0
-		panel.setInfo(`{NewKit.integer(used)}/{NewKit.integer(slots)}`)
+		panel.setInfo(`{NewKit.integer(used)} / {NewKit.integer(slots)}`)
+		capacity.Visible = slots > 0
+		capacityFill.Size = UDim2.fromScale(math.clamp(used / math.max(1, slots), 0, 1), 1)
+		capacityFill.BackgroundColor3 = if inventory.full == true then Theme.colors.badge else Theme.buttons.confirm.top
 		if infoLabel and infoLabel:IsA("TextLabel") then
 			infoLabel.TextColor3 = if inventory.full == true then Theme.colors.badge else Theme.colors.text
 		end
 		local up = slotUpgrade()
 		if type(up) ~= "table" or up.enabled ~= true then
-			slotsButton.setText("Mehr Platz")
+			slotsButton.setText("More Space")
 			setPillText("–")
 			slotsButton.setColor("inactive")
 		elseif up.maxed == true or up.nextPrice == nil then
@@ -700,20 +758,20 @@ return function(ctx)
 			setPillText("MAX")
 			slotsButton.setColor("inactive")
 		else
-			slotsButton.setText("Mehr Platz")
+			slotsButton.setText("More Space")
 			setPillText(NewKit.integer(up.nextPrice))
 			slotsButton.setColor("info")
 		end
 	end
 
 	refreshList = function(keepScroll: boolean?)
+		grid.setEmptyText(if #State.getDinos() == 0 then "Open an egg for your first dino!" else "No matching dinos found.")
 		grid.setItems(buildList(), keepScroll)
 		updateHeader()
 		updateCounts()
 		if handle.pruneSelection then
 			handle.pruneSelection()
 		end
-		grid.setEmptyText(if #State.getDinos() == 0 then "Noch keine Dinos. Öffne Eier!" else "Keine Dinos gefunden.")
 	end
 
 	---------------------------------------------------------------------------
@@ -722,37 +780,37 @@ return function(ctx)
 	buySlots = function()
 		local up = slotUpgrade()
 		if type(up) ~= "table" or up.enabled ~= true then
-			toast("Mehr Platz gibt es gerade nicht.", "info")
+			toast("There is no more space available right now.", "info")
 			return
 		end
 		if up.maxed == true or up.nextPrice == nil then
-			toast("Du hast schon alle Plätze gekauft.", "info")
+			toast("You already bought all slots.", "info")
 			return
 		end
 		local have, name = State.getCurrency()
 		local currencyName = up.currencyName or name
 		if up.canAfford == false then
-			toast(`Dir fehlen {currencyName}: {NewKit.integer(up.nextPrice)} nötig, du hast {NewKit.integer(have)}.`, "warning")
+			toast(`You don't have enough {currencyName}: {NewKit.integer(up.nextPrice)} needed, you have {NewKit.integer(have)}.`, "warning")
 			return
 		end
 		Dialog.open({
 			name = "BuySlots",
-			title = "MEHR PLATZ",
+			title = "MORE SPACE",
 			icon = "slots",
 			family = "collect",
 			lines = {
-				`+{NewKit.integer(up.nextSlots or 0)} Plätze für {NewKit.integer(up.nextPrice)} {currencyName}?`,
-				{ text = `Du hast {NewKit.integer(have)} {currencyName}.`, color = Theme.colors.textDim },
+				`+{NewKit.integer(up.nextSlots or 0)} slots for {NewKit.integer(up.nextPrice)} {currencyName}?`,
+				{ text = `You have {NewKit.integer(have)} {currencyName}.`, color = Theme.colors.textDim },
 			},
-			yes = { text = "Kaufen", color = "confirm", icon = "check", sound = "buy" },
-			no = { text = "Abbrechen", color = "deny" },
+			yes = { text = "Buy", color = "confirm", icon = "check", sound = "buy" },
+			no = { text = "Cancel", color = "deny" },
 			onYes = function()
 				local ok, result = Remotes.invoke("Inventory", "BuySlots")
 				if ok and type(result) == "table" and result.ok == true then
-					toast(result.message or "Mehr Platz gekauft!", "success")
+					toast(result.message or "More space bought!", "success")
 				else
 					local text = if ok and type(result) == "table" then result.message else nil
-					toast(text or "Das hat nicht geklappt.", "warning")
+					toast(text or "That didn't work.", "warning")
 				end
 				State.refreshInventory()
 			end,
@@ -771,13 +829,13 @@ return function(ctx)
 			if ok and success == true then
 				NewKit.sound("claim")
 				local fallback = if code == "same"
-					then "Deine besten Dinos sind schon ausgerüstet."
-					else "Deine besten Dinos sind ausgerüstet!"
+					then "Your best dinos are already equipped."
+					else "Your best dinos are equipped!"
 				toast(if type(text) == "string" and text ~= "" then text else fallback, "success")
 				task.spawn(State.refreshCompanions)
 				State.refreshInventory()
 			else
-				toast(if type(text) == "string" and text ~= "" then text else "Das geht gerade nicht.", "warning")
+				toast(if type(text) == "string" and text ~= "" then text else "That's not possible right now.", "warning")
 			end
 		end)
 	end
@@ -796,7 +854,6 @@ return function(ctx)
 	local feedTarget: string? = nil
 	local selected: { [string]: boolean } = {}
 	local anchorUid: string? = nil
-	local sellFooter = panel.buttons[3]
 	local selBarH = if compact then 50 else 60
 	local DinoInfo = ctx.DinoInfo
 
@@ -827,19 +884,28 @@ return function(ctx)
 		return list
 	end
 
-	-- Leiste unten (über dem Raster): Anzahl, Erlös bzw. XP, Alle, Abbrechen, Bestätigen
+	-- Im Auswahlmodus bleibt das Raster stehen. Der Platz der Fussleiste
+	-- reicht auch im Querformat für die Auswahl und die drei Aktionen.
 	local selectBar: Frame = NewKit.new("Frame", {
 		Name = "SelectBar",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, selBarH),
+		AnchorPoint = Vector2.new(.5, .5),
+		Position = footer.Position,
+		Size = UDim2.fromOffset(wanted, selBarH),
 		BackgroundColor3 = Theme.colors.panelBottom,
 		BackgroundTransparency = 0,
 		Visible = false,
 		ZIndex = 8,
 		corner = Theme.corner.field,
-		stroke = { color = Theme.colors.check, thickness = 3 },
-	}, body)
+		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
+	}, panel.holder)
+	local selectionScale = Instance.new("UIScale")
+	selectionScale.Parent = selectBar
+	local function fitSelection()
+		selectBar.Position = footer.Position
+		selectionScale.Scale = fit.Scale
+	end
+	fitSelection()
+	panel.onResize(fitSelection)
 	local widthsBar = if compact then { all = 84, cancel = 108, go = 174 } else { all = 94, cancel = 128, go = 205 }
 	local buttonH = selBarH - 14
 	local infoLabel2: TextLabel = NewKit.text({
@@ -856,8 +922,8 @@ return function(ctx)
 	NewKit.text({
 		Name = "Hint",
 		text = if compact
-			then "Tippen = wählen"
-			else "Klick = wählen  ·  Shift-Klick = Bereich  ·  Ctrl-Klick = einzeln",
+			then "Tap to select"
+			else "Click to select  ·  Shift for ranges",
 		size = Theme.textSize.small,
 		color = Theme.colors.textDim,
 		align = "Left",
@@ -871,7 +937,7 @@ return function(ctx)
 	local goButton = NewKit.button({
 		parent = selectBar,
 		name = "Go",
-		text = "Verkaufen",
+		text = "Sell",
 		icon = "sell",
 		color = "deny",
 		size = Vector2.new(widthsBar.go, buttonH),
@@ -890,7 +956,7 @@ return function(ctx)
 	NewKit.button({
 		parent = selectBar,
 		name = "Cancel",
-		text = "Abbrechen",
+		text = "Cancel",
 		color = "inactive",
 		size = Vector2.new(widthsBar.cancel, buttonH),
 		textSize = if compact then Theme.textSize.small + 1 else Theme.textSize.body,
@@ -904,7 +970,7 @@ return function(ctx)
 	NewKit.button({
 		parent = selectBar,
 		name = "All",
-		text = "Alle",
+		text = "All",
 		icon = "check",
 		color = "info",
 		size = Vector2.new(widthsBar.all, buttonH),
@@ -944,20 +1010,20 @@ return function(ctx)
 				total += tonumber(d.sellPrice) or 0
 			end
 			infoLabel2.Text = if n == 0
-				then "Wähle Dinos zum Verkaufen"
-				else `{NewKit.integer(n)} gewählt  ·  💰 +{NewKit.integer(total)}`
-			goButton.setText(if n > 0 then `Verkaufen ({n})` else "Verkaufen")
+				then "Choose dinos to sell"
+				else `{NewKit.integer(n)} selected  ·  {require(game:GetService("ReplicatedStorage").Shared.Config.UiIcons).emoji.coins} +{NewKit.integer(total)}`
+			goButton.setText(if n > 0 then `Sell ({n})` else "Sell")
 		else
 			local target = if feedTarget then State.getDino(feedTarget) else nil
 			local name = if target then DinoCards.name(target) else "?"
 			local xp = 0
 			for _, d in list do
-				xp += LevelingConfig.feedXp(d.rarity, d.variant, d.isHybrid == true, d.level, d.xp)
+				xp += LevelingConfig.feedXp(d.rarity, d.variant, DinoCards.isHybrid(d), d.level, d.xp)
 			end
 			infoLabel2.Text = if n == 0
-				then `🍖 Futter für {name} wählen`
-				else `🍖 {NewKit.integer(n)} für {name}  ·  +{NewKit.integer(xp)} XP`
-			goButton.setText(if n > 0 then `Verfüttern ({n})` else "Verfüttern")
+				then `🍖 Choose food for {name}`
+				else `🍖 {NewKit.integer(n)} for {name}  ·  +{NewKit.integer(xp)} XP`
+			goButton.setText(if n > 0 then `Feed ({n})` else "Feed")
 		end
 		goButton.setEnabled(n > 0)
 	end
@@ -969,11 +1035,7 @@ return function(ctx)
 		anchorUid = nil
 		togglePopover(false)
 		selectBar.Visible = mode ~= nil
-		local extra = if mode ~= nil then selBarH + gapS else 0
-		field.Size = UDim2.new(1, 0, 1, -(fieldTop + extra))
-		if sellFooter then
-			sellFooter.setText(if mode == "sell" then "Fertig" else "Verkaufen")
-		end
+		footer.Visible = mode == nil
 		if mode == "feed" then
 			goButton.setColor("confirm")
 		else
@@ -1015,7 +1077,7 @@ return function(ctx)
 			if reason ~= "target" then
 				local sentence = if DinoInfo and DinoInfo.blockSentence
 					then DinoInfo.blockSentence(DinoCards.name(d), reason)
-					else "Dieser Dino ist geschützt."
+					else "This dino is protected."
 				toast(sentence, "warning")
 			end
 			return
@@ -1054,7 +1116,7 @@ return function(ctx)
 		local n = 0
 		for _, d in list do
 			local rank = table.find(Theme.rarityOrder, d.rarity) or 1
-			if variantRank(d) > 0 or d.isHybrid or d.fossilized or rank >= 5 then
+			if variantRank(d) > 0 or DinoCards.isHybrid(d) or d.fossilized or rank >= 5 then
 				n += 1
 			end
 		end
@@ -1074,24 +1136,24 @@ return function(ctx)
 		end
 		local lines: { any } = {
 			if total > 0
-				then `{NewKit.integer(#uids)} Dinos verkaufen für 💰 {NewKit.integer(total)}?`
-				else `{NewKit.integer(#uids)} Dinos freigeben? (nur Platz, keine Münzen)`,
+				then `Sell {NewKit.integer(#uids)} dinos for {require(game:GetService("ReplicatedStorage").Shared.Config.UiIcons).emoji.coins} {NewKit.integer(total)}?`
+				else `Release {NewKit.integer(#uids)} dinos? (space only, no coins)`,
 		}
 		local valuable = valuableCount(list)
 		if valuable > 0 then
 			table.insert(lines, {
-				text = `Achtung: {valuable} wertvolle dabei (Variante, Hybrid, Fossil oder ab Legendär).`,
+				text = `Careful: {valuable} valuable ones included (variant, hybrid, fossil or Legendary and up).`,
 				color = Theme.colors.badge,
 			})
 		end
 		Dialog.open({
 			name = "SellSelected",
-			title = "VERKAUFEN",
+			title = "SELL",
 			icon = "sell",
 			family = "progress",
 			lines = lines,
-			yes = { text = "Verkaufen", color = "deny", icon = "sell", sound = "sell" },
-			no = { text = "Abbrechen", color = "info" },
+			yes = { text = "Sell", color = "deny", icon = "sell", sound = "sell" },
+			no = { text = "Cancel", color = "info" },
 			onYes = function()
 				local max = maxPerRequest()
 				for first = 1, #uids, max do
@@ -1109,7 +1171,7 @@ return function(ctx)
 	handle.confirmFeed = function()
 		local target = if feedTarget then State.getDino(feedTarget) else nil
 		if target == nil then
-			toast("Den Dino zum Füttern gibt es nicht mehr.", "warning")
+			toast("The dino you wanted to feed is gone.", "warning")
 			setMode(nil)
 			return
 		end
@@ -1118,42 +1180,42 @@ return function(ctx)
 			return
 		end
 		if #list > maxPerRequest() then
-			toast(`Höchstens {maxPerRequest()} Dinos auf einmal.`, "warning")
+			toast(`At most {maxPerRequest()} dinos at once.`, "warning")
 			return
 		end
 		local xp = 0
 		local uids = {}
 		for _, d in list do
-			xp += LevelingConfig.feedXp(d.rarity, d.variant, d.isHybrid == true, d.level, d.xp)
+			xp += LevelingConfig.feedXp(d.rarity, d.variant, DinoCards.isHybrid(d), d.level, d.xp)
 			table.insert(uids, d.uid)
 		end
 		local name = DinoCards.name(target)
 		local lines: { any } = {
-			`{NewKit.integer(#uids)} Dinos an {name} verfüttern?`,
-			{ text = `+{NewKit.integer(xp)} XP für {name}. Die verfütterten Dinos sind danach weg.`, color = Theme.colors.textDim },
+			`Feed {NewKit.integer(#uids)} dinos to {name}?`,
+			{ text = `+{NewKit.integer(xp)} XP for {name}. The dinos you feed will be gone.`, color = Theme.colors.textDim },
 		}
 		local valuable = valuableCount(list)
 		if valuable > 0 then
 			table.insert(lines, {
-				text = `Achtung: {valuable} wertvolle dabei (Variante, Hybrid, Fossil oder ab Legendär).`,
+				text = `Careful: {valuable} valuable ones included (variant, hybrid, fossil or Legendary and up).`,
 				color = Theme.colors.badge,
 			})
 		end
 		local targetUid = feedTarget
 		Dialog.open({
 			name = "FeedSelected",
-			title = "VERFÜTTERN",
+			title = "FEED",
 			icon = "🍖",
 			family = "collect",
 			lines = lines,
-			yes = { text = "Verfüttern", color = "confirm", icon = "check", sound = "claim" },
-			no = { text = "Abbrechen", color = "info" },
+			yes = { text = "Feed", color = "confirm", icon = "check", sound = "claim" },
+			no = { text = "Cancel", color = "info" },
 			onYes = function()
 				setMode(nil)
 				task.spawn(function()
 					local ok, result = Remotes.invoke("Inventory", "Feed", targetUid, uids)
 					if not ok then
-						toast("Verfüttern hat nicht geklappt. Versuch es nochmal.", "warning")
+						toast("Feeding didn't work. Try again.", "warning")
 					elseif type(result) == "table" and result.ok == true then
 						NewKit.sound("claim")
 					end

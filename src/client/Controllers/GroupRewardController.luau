@@ -60,7 +60,7 @@ local function showResult(result)
 	if result.ok then
 		local shown = pcall(function()
 			local StyleKit = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript) :: any
-			StyleKit.reward({ title = "GRUPPEN-BELOHNUNG!", icon = "friend", rewards = Group.rewards, text = result.message })
+			StyleKit.reward({ title = "GROUP REWARD!", icon = "friend", rewards = result.rewards or Group.rewards, text = result.message })
 		end)
 		if shown then
 			return
