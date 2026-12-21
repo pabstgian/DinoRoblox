@@ -20,6 +20,8 @@ local ParkConfig = require(ConfigFolder:WaitForChild("Park"))
 local T = require(ConfigFolder:WaitForChild("ParkTycoon"))
 local ParkKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkKit"))
 local ParkPixel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkPixel"))
+local SnowPark = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("SnowPark")) -- Weihnachts-Event
+local ParkThemes = require(ConfigFolder:WaitForChild("ParkThemes"))
 
 local Tycoon = {}
 
@@ -53,6 +55,25 @@ local C = {
 	flag = rgb(255, 120, 40),
 }
 
+--- 21.12.2026: Drachen-Park und Unterwasser-Park (Untermodule Themen/dragon, Themen/ocean) ändern nur Farben und tauschen
+--- einzelne Bau-Funktionen aus. Der Dino-Park läuft ohne Thema.
+local DINO = C
+--- Lädt das Thema einer Parzelle (nil beim Dino-Park).
+function Tycoon.themeModule(plotIndex: number): any
+	local id = ParkThemes.of(plotIndex)
+	if id == "dino" then
+		return nil
+	end
+	local ok, mod = pcall(function()
+		return require((script.Parent :: Instance):WaitForChild("Themen", 10):WaitForChild(id, 10) :: ModuleScript)
+	end)
+	if not ok then
+		warn(`[ParkController] Park-Thema {id}: {mod}`)
+		return nil
+	end
+	return mod
+end
+
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 
@@ -61,6 +82,12 @@ local LITE_SKIP: { [string]: boolean } = {
 	Bark = true, Knot = true, Twig = true, LeafTip = true, Berry = true, Fruit = true, Ivy = true, Insulator = true,
 	Arm = true, Cap = true, Tip = true, Pennant = true, Blade = true, LavaEdge = true, BannerRod = true,
 	BannerEmblem = true, Tooth = true, PortcullisTip = true, Slit = true, GoldBand = true,
+}
+--- Feste Teile (21.12.2026, Wunsch des Nutzers: nicht mehr durch die Objekte im Park laufen). Zusätzlich zu `collide`.
+local SOLID: { [string]: boolean } = {
+	Rock = true, ArchRock = true, FrozenRock = true, ShoreStone = true, BoundaryStone = true, Gem = true, Crystal = true,
+	IceSpike = true, Tusk = true, Snowman = true, Stake = true, Driftwood = true, DockPost = true, Rail = true,
+	Bench = true, BenchBack = true, SignPost = true, Log = true,
 }
 --- Platzhalter für weggelassene Teile (hängt nirgends, Aufrufer dürfen Eigenschaften setzen).
 local SKIPPED = Instance.new("Part")
@@ -71,6 +98,9 @@ local SKIPPED = Instance.new("Part")
 function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light: boolean?)
 	local base = ParkConfig.getPlotCFrame(plotIndex)
 	local self = {}
+	local themeModule = Tycoon.themeModule(plotIndex)
+	local C = if themeModule then setmetatable(themeModule.colors, { __index = DINO }) :: any else DINO
+	local theme: any = nil -- Bau-Funktionen des Themas (unten gefüllt)
 	local lite = light == true -- `light` heisst weiter unten die Lampen-Funktion
 	local alive = true
 	local folder = Instance.new("Folder")
@@ -80,7 +110,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 	local groups: { [string]: Folder } = {}
 	local keys: { [string]: string } = {}
 	local tokens: { [string]: number } = {}
-	local anim = { beacons = {}, wires = {}, floes = {}, aurora = {}, streaks = {}, foam = {}, lamps = {} }
+	local anim = { beacons = {}, wires = {}, floes = {}, aurora = {}, streaks = {}, foam = {}, lamps = {}, movers = {} }
 	local clock = 0
 	local stepAcc = 0
 	local moveParts: { BasePart }, moveFrames: { CFrame } = {}, {}
@@ -113,7 +143,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 		end
 		local inst = Instance.new(o.class or "Part")
 		inst.Anchored = true
-		inst.CanCollide = o.collide == true
+		inst.CanCollide = o.collide == true or (o.name ~= nil and SOLID[o.name] == true)
 		inst.CanQuery = false
 		inst.CanTouch = false
 		inst.CastShadow = o.shadow == true and not lite
@@ -231,7 +261,8 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 		breathe()
 	end
 
-	--- Baum-Modell (Pivot = Fuss). Handy: LOD-Fassung "_Mid" mit 5-7 Teilen. Unsichtbarer Stamm hält Spieler auf.
+	--- Baum-Modell (Pivot = Fuss). Handy: LOD-Fassung "_Mid" mit 5-7 Teilen.
+	--- 21.12.2026 (Wunsch des Nutzers): Stamm und Blätter sind fest, nur die kleinen Zier-Blöcke ("Akzent") nicht.
 	local SNOWY = { Baum_Rund = "Baum_Rund_Schnee", Baum_Herbst = "Baum_Rund_Schnee", Baum_Urzeit = "Baum_Urzeit_Schnee", Baum_Hoch = "Baum_Schnee" }
 	local function baum(p: Instance, name: string, x: number, z: number, scale: number, yaw: number, snowy: boolean?): boolean
 		if snowy then
@@ -245,7 +276,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 		for _, bp in m:GetDescendants() do
 			if bp:IsA("BasePart") then
 				bp.Anchored = true
-				bp.CanCollide = false
+				bp.CanCollide = bp.Name ~= "Akzent"
 				bp.CanQuery = false
 				bp.CanTouch = false
 				bp.CastShadow = not lite
@@ -418,7 +449,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 		for k = 1, 4 do
 			local a = k * 1.6 + tint * 3
 			local h = (2.2 + (k % 3) * 0.9) * s
-			part(p, Vector3.new(0.7 * s, h, 0.7 * s), cf * CFrame.Angles(0, a, 0) * CFrame.new(0.5 * s, 0, 0) * CFrame.Angles(0, 0, math.rad(12 + k * 6)) * CFrame.new(0, h / 2, 0) * CFrame.Angles(0, math.rad(45), 0), if k == 1 then col:Lerp(rgb(255, 255, 255), 0.4) else col, M.Neon, { name = if k == 1 then "Gem" else "GemSmall", transparency = 0.1 })
+			part(p, Vector3.new(0.7 * s, h, 0.7 * s), cf * CFrame.Angles(0, a, 0) * CFrame.new(0.5 * s, 0, 0) * CFrame.Angles(0, 0, math.rad(12 + k * 6)) * CFrame.new(0, h / 2, 0) * CFrame.Angles(0, math.rad(45), 0), if k == 1 then col:Lerp(rgb(255, 255, 255), 0.4) else col, M.SmoothPlastic, { name = if k == 1 then "Gem" else "GemSmall", transparency = 0.1 })
 		end
 	end
 	--- Felsgruppe des Steingartens (Stein-Stufe 1-4): mehrere Findlinge, ab Stufe 2 Moos und Farne, ab Stufe 3
@@ -478,7 +509,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 	local BUSHES_LITE = { "BuschHandy_Gruen", "BuschHandy_Hell", "BuschHandy_Dunkel", "BuschHandy_Gruen", "BuschHandy_Hell", "BuschHandy_Herbst" }
 	local GRASS = { "Gras_Klein", "Gras_Hoch", "Gras_Breit", "Gras_Klein", "Farn", "Gras_Dunkel", "Gras_Hoch", "Gras_Herbst" }
 	local FLOWERS = { "Blumen_Rosa", "Blumen_Gelb", "Blumen_Weiss", "Blumen_Violett" }
-	--- Futter der Fleischfresser: kniehoch und ohne Kollision.
+	--- Futter der Fleischfresser: kniehoch, seit 21.12.2026 fest (ein unsichtbarer Block je Stück).
 	local MEATS = { "Fleisch_Keule", "Knochen_Haufen", "Fleisch_Steak", "Knochen_Schaedel", "Fleisch_Gerippe", "Knochen_Brustkorb", "Fleisch_Rippen" }
 	local function spot(d, y: number): CFrame
 		return W(d.x, y, d.z) * CFrame.Angles(0, d.yaw, 0)
@@ -493,7 +524,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 		pixel(p, pick(GRASS, d.tint), spot(d, -0.1), 0.85 * d.size)
 	end
 	local function meat(p, d)
-		pixel(p, pick(MEATS, d.tint), spot(d, -0.12), 0.8 * d.size, 0.4)
+		pixel(p, pick(MEATS, d.tint), spot(d, -0.12), 0.8 * d.size, 0.4, true)
 	end
 
 	--- Einfache Bäume und Büsche für den Handy-Modus (20.12.2026): gleiche Form und Farben, rund ein Viertel der Teile.
@@ -1035,7 +1066,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 
 	local function crystal(p, x, y, z, h, yaw, tilt)
 		local cf = W(x, y, z) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(tilt, 0, 0)
-		local c = part(p, Vector3.new(h * 0.3, h, h * 0.3), cf * CFrame.new(0, h / 2, 0) * CFrame.Angles(0, math.rad(45), 0), C.crystal, M.Glass, { name = "Crystal", transparency = 0.25, reflectance = 0.15 })
+		local c = part(p, Vector3.new(h * 0.3, h, h * 0.3), cf * CFrame.new(0, h / 2, 0) * CFrame.Angles(0, math.rad(45), 0), C.crystal, M.Glass, { name = "Crystal", transparency = 0.25, reflectance = 0.05 })
 		part(p, Vector3.new(h * 0.21, h * 0.21, h * 0.21), cf * CFrame.new(0, h, 0) * CFrame.Angles(math.rad(45), math.rad(45), 0), C.crystal:Lerp(rgb(255, 255, 255), 0.4), M.Glass, { name = "CrystalTip", transparency = 0.2 })
 		return c
 	end
@@ -1131,6 +1162,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 
 	---------------------------------------------------------------------------
 	-- Grosser Dino-See (15.12.2026, Wunsch des Nutzers): immer da. Terrain (Becken, Strand) baut der Server.
+	-- Zusatz-Parks: gleicher Steg in den Farben des Themas; `theme.dryLake` lässt Schilf und Seerosen weg.
 	-- Hier: Holzsteg bis nahe an die Seemitte, Schilf, Seerosen, Ufersteine, Treibholz, Wellen, Schild.
 	---------------------------------------------------------------------------
 
@@ -1148,8 +1180,9 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 
 	local function bigLake(p)
 		local rng = Random.new(1515)
+		local dryLake = theme ~= nil and theme.dryLake == true
 		-- Schilf in Büscheln an der Wasserlinie
-		for _ = 1, 18 do
+		for _ = 1, if dryLake then 0 else 18 do
 			local a = rng:NextNumber(0, math.pi * 2)
 			if awayFromDock(a, 0.4) then
 				for k = if lite then 2 else 1, if lite then 2 else rng:NextInteger(2, 3) do
@@ -1160,7 +1193,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 		end
 		-- Seerosen-Felder in zwei Buchten (dem Steg gegenüber)
 		for _, bay in { dockAngle + 2.4, dockAngle - 2.2 } do
-			for i = 1, 9 do
+			for i = 1, if dryLake then 0 else 9 do
 				local a = bay + rng:NextNumber(-0.3, 0.3)
 				local x, z = lakePoint(a, -rng:NextNumber(2.5, 9))
 				local d = rng:NextNumber(1.8, 3.2)
@@ -1291,7 +1324,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 			local q = signAt + side * sd
 			cyl(p, 0.22, 4.4, W(q.X, 2.2 + BW + 1, q.Y), C.woodDark, M.Wood, { name = "SignPost" })
 		end
-		sign(p, W(signAt.X, BW + 4.8, signAt.Y) * CFrame.Angles(0, yaw, 0), Vector3.new(4.6, 1.8, 0.3), "DINO-SEE", nil, C.wood, rgb(255, 245, 220))
+		sign(p, W(signAt.X, BW + 4.8, signAt.Y) * CFrame.Angles(0, yaw, 0), Vector3.new(4.6, 1.8, 0.3), if theme then theme.lakeTitle else "DINO-SEE", nil, C.wood, rgb(255, 245, 220))
 	end
 
 	--- Entfernt Teile, die im grossen See stehen würden (Zaun, Randsteine, Pflöcke laufen am Wasser aus).
@@ -1519,9 +1552,80 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 			end
 			if isMine then
 				-- 20.12.2026: Steinschild im Stil der Kauf-Felder (Shared/ParkKit PadSign)
-				local m = kit(p, "PadSign", W(x0 + 4, -0.2, z0 + 4) * CFrame.Angles(0, math.rad(-135), 0), { scale = 0.55, light = true, line = rgb(110, 214, 82), dark = rgb(46, 120, 40) })
+				local m = kit(p, "PadSign", W(x0 + 4, -0.2, z0 + 4) * CFrame.Angles(0, math.rad(-135), 0), { scale = 0.55, collide = true, light = true, line = rgb(110, 214, 82), dark = rgb(46, 120, 40) })
 				kitText(m, "Panel", Enum.NormalId.Back, "NEXT: " .. T.area[state.area + 1].name, rgb(255, 245, 210))
 			end
+		end
+	end
+
+	---------------------------------------------------------------------------
+	-- Zusatz-Parks (21.12.2026): Thema bekommt die Helfer und liefert eigene Bau-Funktionen
+	---------------------------------------------------------------------------
+
+	--- Pixel-Modell der Zusatz-Parks; am Handy die einfache Fassung. o = { stretch, collide (ein Block), solid, shadow }.
+	local function themed(p: Instance, name: string, cf: CFrame, scale: number, o: any?): Model
+		local m, n = ParkPixel.place(if lite or (o and o.simple) then name .. "_Handy" else name, cf, scale, p, {
+			shadow = if lite then nil else ((o and o.shadow) or 6),
+			solid = if o and (o.collide or o.soft) then nil else ((o and o.solid) or 12),
+			collide = o and o.collide,
+			stretch = o and o.stretch,
+		})
+		built += n
+		breathe()
+		return m
+	end
+	--- Modell aus ReplicatedStorage.ParkModels (Bäume, Statuen, Korallen …). Pivot = Fuss. nil, wenn es fehlt.
+	local function mesh(p: Instance, name: string, cf: CFrame, scale: number, solid: boolean?): Model?
+		local src = parkModel(name)
+		if src == nil then
+			return nil
+		end
+		local m = src:Clone()
+		for _, bp in m:GetDescendants() do
+			if bp:IsA("BasePart") then
+				bp.Anchored = true
+				bp.CanCollide = solid == true
+				bp.CanQuery = false
+				bp.CanTouch = false
+				bp.CastShadow = not lite
+				built += 1
+			end
+		end
+		m:ScaleTo(m:GetScale() * scale)
+		m:PivotTo(cf)
+		m.Parent = p
+		breathe()
+		return m
+	end
+	--- Bewegt ein ganzes Modell: fn(Sekunden) -> CFrame des Pivots. Läuft gebündelt in step, nur wenn die Kamera es sieht.
+	local function mover(m: Model, at: CFrame, radius: number, fn: (number) -> CFrame)
+		local parts, offs = {}, {}
+		for _, bp in m:GetDescendants() do
+			if bp:IsA("BasePart") then
+				table.insert(parts, bp)
+				table.insert(offs, at:ToObjectSpace(bp.CFrame))
+			end
+		end
+		if #parts > 0 then
+			table.insert(anim.movers, { part = parts[1], parts = parts, offs = offs, radius = radius, fn = fn })
+		end
+	end
+	if themeModule then
+		local ok, made = pcall(themeModule.tycoon, {
+			stageName = function(line: string, n: number): string
+				return ParkThemes.stageName(ParkThemes.of(plotIndex), line, n, (T :: any)[line][n].name)
+			end,
+			lite = lite, isMine = isMine, base = base, G = G, WL = WL, BW = BW, BL = BL, T = T, C = C, GATE = GATE, anim = anim, half = ParkConfig.size / 2,
+			W = W, WP = WP, part = part, ball = ball, cyl = cyl, rod = rod, beam = beam, sign = sign, emitter = emitter, light = light,
+			pick = pick, kit = kit, kitText = kitText, pixel = pixel, baum = baum, themed = themed, mesh = mesh, mover = mover,
+			sides = sides, points = points, wallRuns = wallRuns, beacon = beacon, spot = spot, meat = meat, bush = bush, flowers = flowers, tuft = tuft,
+			reeds = reeds, lilies = lilies, ripples = ripples, waterStage = waterStage, bounds = bounds,
+			lakePoint = lakePoint, awayFromDock = awayFromDock, dockAngle = dockAngle, SPARKLE = SPARKLE, SMOKE = SMOKE, BUBBLE = SPARKLE,
+		})
+		if ok then
+			theme = made
+		else
+			warn(`[ParkController] Park-Thema Parzelle {plotIndex}: {made}`)
 		end
 	end
 
@@ -1680,7 +1784,8 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 	local decorFolder: Folder? = nil
 	local decorItems: { [string]: { sig: string, folder: Folder } } = {}
 	local function rebuildDecor(state: any, wz: any, iz: any, grow: boolean, center: Vector3)
-		local k = `{state.area}/{state.water}/{state.ice}/{state.rock}`
+		local winter = SnowPark.active() -- Weihnachts-Event: alle Pflanzen verschneit
+		local k = `{state.area}/{state.water}/{state.ice}/{state.rock}/{winter}`
 		if keys.Decor == k then
 			return
 		end
@@ -1734,6 +1839,8 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 						if not nearLake and not nearCave and d.kind ~= "flowers" then
 							sig = "s"
 						end
+					elseif winter then
+						sig = if d.kind == "flowers" then "" else "s"
 					else
 						sig = "n"
 					end
@@ -1743,7 +1850,9 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 				end
 				set("P" .. i, sig, function(g)
 					local snowy = sig:sub(1, 1) == "s"
-					if not snowy then
+					if theme then
+						theme.decor(g, d, snowy, rockStage)
+					elseif not snowy then
 						decorBuild[d.kind](g, d, false, rockStage)
 					elseif d.kind == "tree" then
 						if not treeModel(g, d, true) then
@@ -1769,7 +1878,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 			for i, l in T.getLakes() do
 				local lsig = if not T.lakeVisible(state, l) then "" elseif T.lakeFrozen(state, l) then "f" else "n"
 				set("See" .. i, lsig, function(g)
-					lakeDecor(g, l, lsig == "f")
+					(if theme then theme.lake else lakeDecor)(g, l, lsig == "f")
 				end)
 			end
 			cleanAnim()
@@ -1796,37 +1905,54 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 		lastArea = state.area
 		rebuild("Fence", `{state.area}/{state.fence}`, animateIn, WP(0, 1, z1), function(g)
 			if state.fence > 0 then
-				fenceBuild[state.fence](g, x0 + 1, x1 - 1, z0 + 1, z1)
+				(if theme then theme.fence else fenceBuild)[state.fence](g, x0 + 1, x1 - 1, z0 + 1, z1)
 				pruneLake(g)
 			end
 		end)
-		rebuild("BigLake", "1", false, nil, bigLake)
+		rebuild("BigLake", "1", false, nil, function(g)
+			bigLake(g)
+			if theme then
+				theme.bigLake(g)
+			end
+		end)
 		rebuild("Water", `{state.area}/{state.water}`, animateIn, if wz then WP(wz.x, 1, wz.z) else nil, function(g)
 			if wz then
-				waterStage(g, state.water, wz)
+				(if theme then theme.water else waterStage)(g, state.water, wz, state)
 			end
 		end)
 		rebuild("Ice", `{state.area}/{state.ice}`, animateIn, if iz then WP((iz.x0 + iz.x1) / 2, 1, (iz.z0 + iz.z1) / 2) else nil, function(g)
 			if iz then
-				stateArea = state.area
-				iceStage(g, state.ice, iz)
+				stateArea = state.area;
+				(if theme then theme.ice else iceStage)(g, state.ice, iz, state)
 			end
 		end)
 		rebuild("Bounds", tostring(state.area), false, nil, function(g)
-			bounds(g, state)
+			(if theme then theme.bounds else bounds)(g, state)
 			pruneLake(g)
 		end)
+		if theme then
+			rebuild("Extras", tostring(state.area), false, nil, function(g)
+				theme.extras(g, state)
+			end)
+			rebuild("Life", "1", false, nil, theme.life)
+		end
 		rebuildDecor(state, wz, iz, animateIn and areaChanged, areaCenter)
 	end
 
 	local conns: { RBXScriptConnection } = {}
 	local watched: Instance? = nil
 	local pollTimer = 0
+	local wasWinter = SnowPark.active()
 	local function watch()
 		local model = plotModel()
 		if model == watched then
+			if wasWinter ~= SnowPark.active() then
+				wasWinter = SnowPark.active()
+				update()
+			end
 			return
 		end
+		wasWinter = SnowPark.active()
 		for _, c in conns do
 			c:Disconnect()
 		end
@@ -1955,6 +2081,18 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 				else
 					move(f.part, f.base * CFrame.new(math.sin(clock * 0.7 + f.phase) * 0.4, 0, 0))
 				end
+			end
+		end
+		for _, m in anim.movers do
+			if m.part.Parent and seen(m.part.Position, m.radius, 900) then
+				local cf = m.fn(clock)
+				for i, bp in m.parts do
+					move(bp, cf * m.offs[i])
+				end
+			elseif m.part.Parent and (m.skip or 0) < clock then
+				-- ausser Sicht: nur das erste Teil alle halbe Sekunde mitführen, damit die Sichtprüfung stimmt
+				m.skip = clock + 0.5
+				move(m.part, m.fn(clock) * m.offs[1])
 			end
 		end
 		for i = #moveParts, count + 1, -1 do

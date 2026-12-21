@@ -23,7 +23,7 @@ local RunService = game:GetService("RunService")
 local Style = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Theme") :: ModuleScript)
 local Boards = {}
 
-type RowLabels = { rank: TextLabel, name: TextLabel, value: TextLabel }
+type RowLabels = { band: Frame, rank: TextLabel, name: TextLabel, value: TextLabel, avatar: ImageLabel?, medal: UIGradient?, rim: UIStroke? }
 
 type Binding = {
 	part: BasePart,
@@ -31,6 +31,9 @@ type Binding = {
 	rows: { RowLabels },
 	footer: TextLabel,
 	status: TextLabel,
+	header: Frame,
+	footplate: Frame,
+	emblem: ImageLabel,
 }
 
 local bindings: { [BasePart]: Binding } = {}
@@ -85,200 +88,271 @@ local function valueText(boardId: string, value: any, display: any, unit: string
 	return text
 end
 
+-- This is the in-world sign, not the leaderboard menu. Keep its dark inset
+-- independent of the menu panel color and reuse the game's art and title paints.
+local Icons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("UiIcons") :: ModuleScript).assetIds
+local PLATES = {
+	Playtime = { family = { top = Color3.fromRGB(255, 124, 206), bottom = Color3.fromRGB(214, 48, 146) }, icon = "timer" },
+	Coins = { family = Style.families.green, icon = "coinStack" },
+	Rank1v1 = { family = Style.families.amber, icon = "battle" },
+	RarestDino = { family = Style.families.purple, icon = "diamond" },
+} :: { [string]: { family: {top: Color3, bottom: Color3}, icon: string } }
+local INK = Style.colors.outline
+local IVORY = Color3.fromRGB(255, 246, 220)
+local HONEY = Color3.fromRGB(255, 221, 127)
+local PANEL = Color3.fromRGB(40, 29, 34)
+local BANDS = { Color3.fromRGB(72, 53, 52), Color3.fromRGB(61, 44, 45) }
+local PERSONAL = Color3.fromRGB(35, 102, 81)
+local GOLD = Style.colors.coins
+--- 21.12.2026 (Wunsch des Nutzers): Platz 1 bis 3 als volle Bänder in Gold, Silber und Bronze.
+local MEDALS = {
+	{ top = Color3.fromRGB(255, 226, 96), bottom = Color3.fromRGB(240, 156, 22), numeral = Color3.fromRGB(255, 225, 85) },
+	{ top = Color3.fromRGB(226, 238, 252), bottom = Color3.fromRGB(134, 160, 200), numeral = Color3.fromRGB(231, 241, 255) },
+	{ top = Color3.fromRGB(252, 172, 104), bottom = Color3.fromRGB(196, 96, 44), numeral = Color3.fromRGB(255, 166, 91) },
+}
+local VALUE_COLORS = {
+	Playtime = Color3.fromRGB(255, 158, 226),
+	Coins = Color3.fromRGB(126, 240, 120),
+} :: { [string]: Color3 }
+local MINE_RIM = Color3.fromRGB(120, 255, 170)
+
 local function render(binding: Binding, payload: any)
-	local b = config.boards
-	local text = config.text
-	local rows = binding.rows
-
-	local function clearRows()
-		binding.footer.Text = ""
-		for _, row in rows do
-			if row.rank.Parent and row.rank.Parent:IsA("GuiObject") then row.rank.Parent.Visible = false end
-			row.rank.Text = ""
-			row.name.Text = ""
-			row.value.Text = ""
-		end
-	end
-
-	if type(payload) ~= "table" then
-		clearRows()
-		binding.status.Text = text.boardsLoading
-		binding.status.Visible = true
-		return
-	end
-	if payload.enabled == false then
-		clearRows()
-		binding.status.Text = text.boardsOff
-		binding.status.Visible = true
-		return
-	end
-	if payload.ready == false then
-		clearRows()
-		binding.status.Text = text.boardsLoading
-		binding.status.Visible = true
-		return
-	end
-
-	local board = if type(payload.boards) == "table" then payload.boards[binding.id] else nil
-	local entries: { any } = if type(board) == "table" and type(board.entries) == "table" then board.entries else {}
+	local text, id = config.text, binding.id
+	local pending = type(payload) ~= "table" or payload.ready == false
+	local offline = type(payload) == "table" and payload.enabled == false
+	local board = if not pending and not offline and type(payload.boards) == "table" then payload.boards[id] else nil
+	local entries: {any} = if type(board) == "table" and type(board.entries) == "table" then board.entries else {}
 	local unit = if type(board) == "table" and type(board.unitLabel) == "string" then board.unitLabel else ""
 	local myId = Players.LocalPlayer.UserId
+	local hasScores = #entries > 0
+	binding.status.Visible = not hasScores
+	if not hasScores then
+		binding.status.Text = if offline then text.boardsOff elseif pending then text.boardsLoading else text.boardsEmpty
+		binding.emblem.Image = if offline then Icons.lock elseif pending then Icons.timer else Icons.leaderboards
+	end
 
-	if #entries == 0 then
-		clearRows()
-		binding.status.Text = text.boardsEmpty
-		binding.status.Visible = true
-	else
-		binding.status.Visible = false
-		for i, row in rows do
-			local entry = entries[i]
-			if row.rank.Parent and row.rank.Parent:IsA("GuiObject") then row.rank.Parent.Visible = true end
-			if type(entry) == "table" then
-				local rank = if type(entry.rank) == "number" then entry.rank else i
-				row.rank.Text = "#" .. tostring(rank)
-				row.rank.TextColor3 = b.rankColors[rank] or b.mutedColor
-				row.name.Text = if type(entry.name) == "string" then entry.name else "?"
-				row.name.TextColor3 = if entry.userId == myId then b.selfColor else b.textColor
-				-- Welle C 08.12.2026: `display` statt Punktzahl/Promille (Seltenster Dino, Siegquote)
-				row.value.Text = valueText(binding.id, entry.value, entry.display, unit, false)
-				row.value.TextColor3 = if entry.userId == myId then b.selfColor else Style.colors.coins
-			else
-				row.rank.Text = "-"
-				row.rank.TextColor3 = b.mutedColor
-				row.name.Text = ""
-				row.value.Text = ""
+	for i, row in binding.rows do
+		local entry = entries[i]
+		row.band.Visible = type(entry) == "table"
+		if row.band.Visible then
+			local rank = if type(entry.rank) == "number" then entry.rank else i
+			local medal = MEDALS[rank]
+			local mine = entry.userId == myId
+			local base = BANDS[1 + (i - 1) % 2]
+			row.band.BackgroundColor3 = if medal then Style.colors.white elseif mine then PERSONAL else base
+			if row.medal then
+				row.medal.Enabled = medal ~= nil
+				if medal then
+					row.medal.Color = ColorSequence.new(medal.top, medal.bottom)
+				end
 			end
+			if row.rim then
+				row.rim.Enabled = medal ~= nil or mine
+				row.rim.Color = if mine then MINE_RIM else INK
+			end
+			if row.avatar then
+				local userId = tonumber(entry.userId) or 0
+				row.avatar.Image = if userId > 0 then `rbxthumb://type=AvatarHeadShot&id={userId}&w=48&h=48` else ""
+			end
+			row.rank.Text = tostring(rank)
+			row.rank.TextColor3 = if medal then medal.numeral else IVORY
+			row.name.Text = if type(entry.name) == "string" then entry.name else "?"
+			row.name.TextColor3 = if medal then Style.colors.white elseif mine then config.boards.selfColor else IVORY
+			local display = valueText(id, entry.value, entry.display, unit, false)
+			-- Keep the two halves of the original long score together: odds above
+			-- variant, or tier above points. Never split a word or drop digits.
+			if id == "RarestDino" or id == "Rank1v1" then
+				display = display:gsub(" · ", "\n", 1)
+			end
+			row.value.Text = display
+			row.value.TextColor3 = if mine or medal then Style.colors.white else VALUE_COLORS[id] or GOLD
+		else
+			row.rank.Text, row.name.Text, row.value.Text = "", "", ""
 		end
 	end
 
-	-- Fusszeile: eigener Wert und Rang
-	local me = if type(payload.me) == "table" then payload.me[binding.id] else nil
+	binding.footplate.Visible = not pending and not offline
+	if pending or offline then
+		binding.footer.Text = ""
+		return
+	end
+	local me = if type(payload.me) == "table" then payload.me[id] else nil
 	if type(me) == "table" and type(me.value) == "number" and me.value > 0 then
-		local mine = valueText(binding.id, me.value, me.display, unit, true)
-		if type(me.rank) == "number" then
-			binding.footer.Text = string.format(text.boardsYouRank, me.rank, mine)
-		else
-			binding.footer.Text = string.format(text.boardsYou, mine)
-		end
+		local mine = valueText(id, me.value, me.display, unit, true)
+		binding.footer.Text = if type(me.rank) == "number" then string.format(text.boardsYouRank, me.rank, mine)
+			else string.format(text.boardsYou, mine)
+		binding.footer.TextColor3 = HONEY
 	else
 		binding.footer.Text = text.boardsNote
+		binding.footer.TextColor3 = IVORY
 	end
 end
 
---- Welle C 08.12.2026: Listen mit Text-Werten ("Mythisch · Rainbow") brauchen eine breitere Wert-Spalte. Das Gerüst
---- vom Server (BoardHall.luau) hat Name 0.18 + 0.5 und Wert 0.69 + 0.28; dort fiel der Text auf die kleinste
---- Schrift (12) und lief in die Namen. Hier: Name schmaler (lange Namen enden mit "…"), Wert breiter.
--- STUDIO-TEST: "Mythisch · Rainbow" auf der 10-Studs-Tafel lesbar? Namen bis ca. 10 Zeichen ohne "…"?
-local WIDE_VALUE = {
-	formats = { rarity = true } :: { [string]: boolean },
-	nameWidth = 0.38,
-	valueX = 0.57,
-	valueWidth = 0.4,
-}
-
-local function widenValueColumn(boardId: string, root: Instance, rows: { RowLabels })
-	if not (LeaderboardsConfig and type(LeaderboardsConfig.get) == "function") then
-		return
+local function decorate(root: Frame, title: TextLabel, header: Frame, id: string, rows: {RowLabels}, footer: TextLabel, status: TextLabel): (Frame, ImageLabel)
+	-- The same five faces can stream back in after a teleport. Reuse every
+	-- decorative object and update only data, visibility and colors on refresh.
+	local existing = root:FindFirstChild("Footplate")
+	if existing and existing:IsA("Frame") then
+		return existing, status:FindFirstChild("Emblem") :: ImageLabel
 	end
-	local ok, def = pcall(LeaderboardsConfig.get, boardId)
-	if not (ok and type(def) == "table" and WIDE_VALUE.formats[def.format]) then
-		return
-	end
-	local function resize(name: Instance?, value: Instance?)
-		if name and name:IsA("GuiObject") then
-			name.Size = UDim2.fromScale(WIDE_VALUE.nameWidth, name.Size.Y.Scale)
-		end
-		if value and value:IsA("GuiObject") then
-			value.Position = UDim2.fromScale(WIDE_VALUE.valueX, value.Position.Y.Scale)
-			value.Size = UDim2.fromScale(WIDE_VALUE.valueWidth, value.Size.Y.Scale)
-		end
-	end
-	local header = root:FindFirstChild("Header")
-	if header then
-		resize(header:FindFirstChild("Name"), header:FindFirstChild("Value"))
-	end
-	for _, row in rows do
-		resize(row.name, row.value)
-	end
-end
-
--- Dasselbe Farbschema wie im Fenster. Der Server liefert weiterhin nur das Gerüst.
-local function decorate(root: Instance, rows: { RowLabels }, footer: TextLabel, status: TextLabel)
-	if not root:IsA("Frame") or root:FindFirstChild("StandingsGradient") then return end
-	local colors = Style.colors
-	local function shade(frame: GuiObject, top: Color3, bottom: Color3)
-		frame.BackgroundColor3 = colors.white
-		frame.BackgroundTransparency = 0
+	local plate = PLATES[id] or { family = Style.families.collect, icon = "leaderboards" }
+	local function shade(box: Frame, top: Color3, bottom: Color3)
+		box.BackgroundColor3 = Style.colors.white
 		local g = Instance.new("UIGradient")
-		g.Name = "StandingsGradient"
 		g.Color = ColorSequence.new(top, bottom)
 		g.Rotation = 90
-		g.Parent = frame
+		g.Parent = box
+	end
+	local function slab(parent: GuiObject, name: string, x: number, y: number, w: number, h: number, color: Color3): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.Size = UDim2.fromScale(w, h)
+		f.Position = UDim2.fromScale(x, y)
+		f.BorderSizePixel = 0
+		f.BackgroundColor3 = color
+		f.Parent = parent
+		return f
 	end
 	local function style(label: TextLabel, cap: number, outline: number)
 		label.Font = Style.fonts.text
-		label.TextColor3 = colors.white
+		label.TextColor3 = IVORY
+		-- TextWrapped = false disables TextScaled in Studio. Constrain line height at the cell instead.
 		label.TextScaled = true
+		label.TextStrokeTransparency = 1
+		label.BackgroundTransparency = 1
+		label.ZIndex = 4
 		local limit = label:FindFirstChildOfClass("UITextSizeConstraint") or Instance.new("UITextSizeConstraint")
 		limit.MinTextSize = 8
 		limit.MaxTextSize = cap
 		limit.Parent = label
-		label.TextStrokeTransparency = 1
-		local border = Instance.new("UIStroke")
-		border.Thickness = outline
-		border.Color = colors.outline
-		border.Parent = label
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = INK
+		stroke.Thickness = outline
+		stroke.Parent = label
 	end
-	shade(root, colors.panelTop, colors.panelBottom)
-	local title = root:FindFirstChild("Title")
-	if title and title:IsA("TextLabel") then
-		title.BackgroundTransparency = 1
-		title.ZIndex = 4
-		title.Size = UDim2.fromScale(.94,.103)
-		title.Position = UDim2.fromScale(.03,0)
-		style(title, 38, 3.5)
-		local bar = Instance.new("ImageLabel")
-		bar.Name = "Studs"
-		bar.Image = if Style.studs.enabled then Style.studs.image else ""
-		bar.ImageTransparency = Style.studs.headerTransparency
-		bar.ScaleType = Enum.ScaleType.Tile
-		bar.TileSize = UDim2.fromOffset(58,58)
-		bar.Size = UDim2.fromScale(1,.105)
-		bar.BorderSizePixel = 0
-		shade(bar, Style.families.collect.top, Style.families.collect.bottom)
-		bar.Parent = root
+
+	-- Carved recess and a small polished lip under the enamel title.
+	shade(root, Color3.fromRGB(61, 39, 34), PANEL)
+	local bar = slab(root, "Enamel", 0, 0, 1, .15, INK)
+	shade(bar, plate.family.top, plate.family.bottom)
+	slab(bar, "Glint", 0, 0, 1, .052, Style.colors.white).BackgroundTransparency = .47
+	slab(bar, "Lip", 0, .928, 1, .072, Style.lipColor(plate.family))
+	local mount = slab(bar, "IconWell", .029, .08, .17, .78, INK)
+	mount.BackgroundTransparency = .31
+	local curve = Instance.new("UICorner")
+	curve.CornerRadius = UDim.new(.5, 0)
+	curve.Parent = mount
+	local edge = Instance.new("UIStroke")
+	edge.Color = Style.colors.white
+	edge.Transparency = .53
+	edge.Thickness = 2
+	edge.Parent = mount
+	local icon = Instance.new("ImageLabel")
+	icon.Name = "Category"
+	icon.Image = Icons[plate.icon]
+	icon.BackgroundTransparency = 1
+	icon.Position = UDim2.fromScale(.046, .14)
+	icon.Size = UDim2.fromScale(.136, .65)
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.Rotation = -8
+	icon.ZIndex = 3
+	icon.Parent = bar
+	title.Position = UDim2.fromScale(.222, .01)
+	title.Size = UDim2.fromScale(.754, .084)
+	style(title, 60, 5)
+	title.TextColor3 = Style.colors.white
+	title.TextXAlignment = Enum.TextXAlignment.Center
+	-- 21.12.2026: kurze Zeile unter dem Titel, z. B. "Total time played"
+	local def = if LeaderboardsConfig and type(LeaderboardsConfig.get) == "function" then LeaderboardsConfig.get(id) else nil
+	local subtitle = Instance.new("TextLabel")
+	subtitle.Name = "Subtitle"
+	subtitle.Text = if type(def) == "table" and type(def.subtitle) == "string" then def.subtitle else ""
+	subtitle.Position = UDim2.fromScale(.222, .096)
+	subtitle.Size = UDim2.fromScale(.754, .036)
+	subtitle.Parent = root
+	style(subtitle, 27, 2.2)
+	subtitle.TextColor3 = Style.colors.white
+
+	-- Header and data cells share identical gutters, even on the two boards
+	-- carrying compound values. Keep long player handles on a single line.
+	local wide = id == "RarestDino" or id == "Rank1v1"
+	local right = if wide then .56 elseif id == "Coins" then .62 else .69
+	local function columns(rank: TextLabel, player: TextLabel, value: TextLabel)
+		local y = .525
+		rank.Position, rank.Size = UDim2.fromScale(.014, y - .4), UDim2.fromScale(.088, .8)
+		rank.TextXAlignment = Enum.TextXAlignment.Center
+		player.Position, player.Size = UDim2.fromScale(.218, y - .4), UDim2.fromScale(right - .234, .8)
+		player.TextXAlignment = Enum.TextXAlignment.Left
+		local height = if wide then .94 else .8
+		value.Position, value.Size = UDim2.fromScale(right, y - height / 2), UDim2.fromScale(.974 - right, height)
+		value.TextXAlignment = Enum.TextXAlignment.Right
 	end
-	local header = root:FindFirstChild("Header")
-	if header then
-		for _, item in header:GetChildren() do
-			if item:IsA("TextLabel") then
-				style(item, 18, 1.5)
-				item.TextColor3 = colors.textDim
-			end
-		end
+	header.Visible = false -- 21.12.2026: Spalten-Titel weg, der Platz gehört den Zeilen
+	local rank = header:FindFirstChild("Rank") :: TextLabel
+	local player = header:FindFirstChild("Name") :: TextLabel
+	local value = header:FindFirstChild("Value") :: TextLabel
+	columns(rank, player, value)
+	for _, label in { rank, player, value } do
+		style(label, 27, 2)
+		label.TextColor3 = HONEY
 	end
+	local pitch = .745 / #rows
 	for i, row in rows do
-		local band = row.rank.Parent
-		if band and band:IsA("Frame") then
-			band.BackgroundColor3 = if i%2 == 1 then colors.field else colors.panelBottom
-			band.BackgroundTransparency = .09
-			band.Size = UDim2.fromScale(.96,.70/#rows)
-			band.Position = UDim2.fromScale(.02,.154 + (i-1)*.765/#rows)
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(.16, 0)
-			corner.Parent = band
-		end
-		for _, label in {row.rank,row.name,row.value} do
-			style(label, 23, 1.8)
-		end
+		local band = row.band
+		band.BackgroundTransparency = 0
+		band.Position = UDim2.fromScale(.018, .162 + (i - 1) * pitch)
+		band.Size = UDim2.fromScale(.964, pitch - .007)
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(.175, 0)
+		corner.Parent = band
+		columns(row.rank, row.name, row.value)
+		local medal = Instance.new("UIGradient")
+		medal.Name = "Medal"
+		medal.Rotation = 90
+		medal.Enabled = false
+		medal.Parent = band
+		local bandRim = Instance.new("UIStroke")
+		bandRim.Name = "Rim"
+		bandRim.Thickness = 2.5
+		bandRim.Color = INK
+		bandRim.Enabled = false
+		bandRim.Parent = band
+		local avatar = Instance.new("ImageLabel")
+		avatar.Name = "Avatar"
+		avatar.AnchorPoint = Vector2.new(0, .5)
+		avatar.Position = UDim2.fromScale(.118, .5)
+		avatar.Size = UDim2.fromScale(.084, .86)
+		avatar.BackgroundColor3 = PANEL
+		avatar.BackgroundTransparency = .35
+		avatar.ScaleType = Enum.ScaleType.Fit
+		avatar.ZIndex = 3
+		avatar.Parent = band
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(.5, 0)
+		round.Parent = avatar
+		style(row.rank, 34, 2.9)
+		style(row.name, 34, 2.45)
+		style(row.value, 34, if wide then 1.8 else 2.45)
+		row.name.TextTruncate = Enum.TextTruncate.AtEnd
+		row.name.AutoLocalize = false
 	end
-	style(footer, 20, 1.7)
-	footer.TextColor3 = colors.coins
-	footer.Position = UDim2.fromScale(.04,.92)
-	footer.Size = UDim2.fromScale(.92,.08)
-	style(status, 26, 2.4)
-	status.Size = UDim2.fromScale(.84,.25)
-	status.Position = UDim2.fromScale(.08,.41)
+
+	status.Size = UDim2.fromScale(.84, .16)
+	status.Position = UDim2.fromScale(.08, .565)
+	style(status, 36, 2.7)
+	local emblem = Instance.new("ImageLabel")
+	emblem.Name = "Emblem"
+	emblem.BackgroundTransparency = 1
+	emblem.Size = UDim2.fromScale(.4, 1.28)
+	emblem.Position = UDim2.fromScale(.3, -1.41)
+	emblem.ScaleType = Enum.ScaleType.Fit
+	emblem.Parent = status
+	local strip = slab(root, "Footplate", 0, .914, 1, .086, INK)
+	shade(strip, Color3.fromRGB(105, 67, 41), Color3.fromRGB(67, 40, 31))
+	slab(strip, "GoldEdge", 0, 0, 1, .061, Color3.fromRGB(219, 159, 77))
+	footer.Position, footer.Size = UDim2.fromScale(.038, .923), UDim2.fromScale(.924, .068)
+	style(footer, 28, 2.1)
+	return strip, emblem
 end
 
 local function bind(part: BasePart)
@@ -292,7 +366,7 @@ local function bind(part: BasePart)
 	task.spawn(function()
 		local gui = part:WaitForChild("BoardGui", 15)
 		local root = if gui then gui:WaitForChild("Root", 15) else nil
-		if not root then
+		if not root or not root:IsA("Frame") then
 			return
 		end
 		local rows: { RowLabels } = {}
@@ -301,10 +375,10 @@ local function bind(part: BasePart)
 			local rank = if row then row:FindFirstChild("Rank") else nil
 			local name = if row then row:FindFirstChild("Name") else nil
 			local value = if row then row:FindFirstChild("Value") else nil
-			if not (rank and name and value and rank:IsA("TextLabel") and name:IsA("TextLabel") and value:IsA("TextLabel")) then
+			if not (row and row:IsA("Frame") and rank and name and value and rank:IsA("TextLabel") and name:IsA("TextLabel") and value:IsA("TextLabel")) then
 				return
 			end
-			rows[i] = { rank = rank, name = name, value = value }
+			rows[i] = { band = row, rank = rank, name = name, value = value }
 		end
 		local footer = root:FindFirstChild("Footer")
 		local status = root:FindFirstChild("Status")
@@ -314,9 +388,21 @@ local function bind(part: BasePart)
 		if bindings[part] or part.Parent == nil then
 			return
 		end
-		widenValueColumn(id, root, rows)
-		decorate(root, rows, footer, status)
-		local binding: Binding = { part = part, id = id, rows = rows, footer = footer, status = status }
+		local title = root:FindFirstChild("Title")
+		local header = root:FindFirstChild("Header")
+		if not (title and title:IsA("TextLabel") and header and header:IsA("Frame")) then
+			return
+		end
+		local strip, emblem = decorate(root, title, header, id, rows, footer, status)
+		for _, row in rows do
+			row.avatar = row.band:FindFirstChild("Avatar") :: ImageLabel?
+			row.medal = row.band:FindFirstChild("Medal") :: UIGradient?
+			row.rim = row.band:FindFirstChild("Rim") :: UIStroke?
+		end
+		local binding: Binding = {
+			part = part, id = id, rows = rows, footer = footer, status = status,
+			header = header, footplate = strip, emblem = emblem,
+		}
 		bindings[part] = binding
 		render(binding, lastPayload)
 	end)
@@ -328,8 +414,8 @@ end
 -- "RewardDinoSpot" (Tag RewardDinoSpot). Hier: Tafel im Spiel-Stil, Preis der Woche, Countdown bis
 -- Wochenende und der Preis-Dino (Config/Leaderboards.weekly.showcase). Start-Woche: weekly.launch.
 ---------------------------------------------------------------------------
-type SignView = { part: BasePart, family: string?, header: TextLabel, prize: TextLabel, note: TextLabel,
-	timer: TextLabel, headerBar: Frame, banner: Frame, prizeGradient: UIGradient }
+type SignView = { part: BasePart, family: string?, header: TextLabel, prize: TextLabel,
+	timer: TextLabel }
 local signs: { [BasePart]: SignView } = {}
 local dinoSpots: { [BasePart]: { model: Model?, key: string? } } = {}
 local DinoBuilder: any = nil
@@ -390,7 +476,7 @@ local function countdownText(seconds: number): string
 	local m = (seconds % 3600) // 60
 	local s = seconds % 60
 	if d > 0 then
-		return string.format("%dT %02dh %02dm", d, h, m)
+		return string.format("%dd %02dh %02dm", d, h, m)
 	end
 	return string.format("%02d:%02d:%02d", h, m, s)
 end
@@ -431,21 +517,22 @@ local function gradientOf(frame: GuiObject, top: Color3, bottom: Color3): UIGrad
 	return g
 end
 
--- 16.12.2026 (Wunsch des Nutzers: "richtiges Schild, Holzstil, passend zu unserem Stil"): Holzoptik ohne neue Bilder.
--- Planken, Fugen, Maserung und Nägel sind Frames mit Verläufen; die Schrift bleibt weiss mit dicker dunkler Kontur.
--- Den 3D-Rahmen (Balken, Kopfleiste, Pfosten) baut der Server (LobbyDetail/Stations.rewardSign).
-local WOOD = {
-	light = Color3.fromRGB(222, 168, 104),
-	mid = Color3.fromRGB(190, 132, 74),
-	dark = Color3.fromRGB(146, 94, 52),
-	seam = Color3.fromRGB(74, 44, 24),
-	grain = Color3.fromRGB(122, 76, 40),
-	shine = Color3.fromRGB(255, 230, 178),
-	boxTop = Color3.fromRGB(112, 72, 42),
-	boxBottom = Color3.fromRGB(76, 46, 26),
-	nail = Color3.fromRGB(96, 88, 82),
-	nailShine = Color3.fromRGB(232, 226, 212),
-	caption = Color3.fromRGB(255, 216, 150),
+-- 21.12.2026 (vom Nutzer gewählt: Version 1 "Nacht + Gold"): Nachthimmel mit goldenem Rahmen, Sternen und Titel-Band.
+-- Alles Frames mit Verläufen, keine Bilder. Den 3D-Rahmen aus Holz baut der Server (LobbyDetail/Stations.rewardSign).
+local NIGHT = {
+	top = Color3.fromRGB(38, 30, 110),
+	mid = Color3.fromRGB(78, 40, 150),
+	bottom = Color3.fromRGB(24, 18, 72),
+	edge = Color3.fromRGB(18, 12, 48),
+	gold = Color3.fromRGB(255, 196, 60),
+	bandTop = Color3.fromRGB(255, 222, 92),
+	bandBottom = Color3.fromRGB(255, 164, 30),
+	prizeTop = Color3.fromRGB(255, 244, 150),
+	prizeBottom = Color3.fromRGB(255, 196, 50),
+	boxTop = Color3.fromRGB(28, 20, 82),
+	boxBottom = Color3.fromRGB(16, 12, 52),
+	caption = Color3.fromRGB(255, 216, 120),
+	stars = { Color3.fromRGB(255, 220, 130), Color3.fromRGB(200, 210, 255) },
 }
 
 local function guiFrame(parent: Instance, name: string, pos: UDim2, size: UDim2, color: Color3, z: number): Frame
@@ -466,172 +553,120 @@ local function rounded(frame: GuiObject, radius: UDim)
 	corner.Parent = frame
 end
 
---- Nagelkopf: runder dunkler Knopf mit Kontur und hellem Glanzpunkt.
-local function nail(parent: Instance, pos: UDim2, sizePx: number, z: number)
-	local head = guiFrame(parent, "Nail", pos, UDim2.fromOffset(sizePx, sizePx), WOOD.nail, z)
-	head.AnchorPoint = Vector2.new(0.5, 0.5)
-	rounded(head, UDim.new(0.5, 0))
-	local edge = Instance.new("UIStroke")
-	edge.Thickness = 3
-	edge.Color = Style.colors.outline
-	edge.Parent = head
-	local shine = guiFrame(head, "Shine", UDim2.fromScale(0.2, 0.16), UDim2.fromScale(0.38, 0.38), WOOD.nailShine, z + 1)
-	rounded(shine, UDim.new(0.5, 0))
+local function edged(frame: GuiObject, thickness: number, color: Color3)
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = thickness
+	stroke.Color = color
+	stroke.Parent = frame
 end
 
---- Eine Planke: Holz-Verlauf (`tint` 0 hell .. 1 dunkel), helle Oberkante, Maserung, Nägel an beiden Enden und
---- optional eine Stoss-Fuge bei `joint` (0..1, ohne Nägel, damit der Text frei bleibt). Die Fugen zwischen den Planken zeigt der dunkle Untergrund.
-local function plank(parent: Instance, name: string, y: number, h: number, tint: number, seed: number, joint: number?, z: number): Frame
-	local board = guiFrame(parent, name, UDim2.fromScale(0, y), UDim2.fromScale(1, h), Color3.new(1, 1, 1), z)
-	rounded(board, UDim.new(0, 12))
+--- Rand innerhalb einer Fläche (durchsichtiger Rahmen mit Kontur).
+local function innerBorder(parent: GuiObject, insetPx: number, radius: number, thickness: number, z: number)
+	local frame = guiFrame(parent, "Border", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -2 * insetPx, 1, -2 * insetPx), Color3.new(1, 1, 1), z)
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.BackgroundTransparency = 1
+	rounded(frame, UDim.new(0, radius))
+	edged(frame, thickness, NIGHT.gold)
+end
+
+--- Heller Glanz auf der oberen Hälfte.
+local function gloss(parent: GuiObject, pos: UDim2, size: UDim2, radius: number, from: number, to: number, z: number)
+	local shine = guiFrame(parent, "Gloss", pos, size, Color3.new(1, 1, 1), z)
+	rounded(shine, UDim.new(0, radius))
 	local g = Instance.new("UIGradient")
-	g.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, WOOD.light:Lerp(WOOD.dark, tint)),
-		ColorSequenceKeypoint.new(0.55, WOOD.mid:Lerp(WOOD.dark, tint)),
-		ColorSequenceKeypoint.new(1, WOOD.dark:Lerp(WOOD.seam, tint * 0.5)),
-	})
 	g.Rotation = 90
-	g.Parent = board
-	local shine = guiFrame(board, "Shine", UDim2.new(0, 14, 0, 3), UDim2.new(1, -28, 0, 5), WOOD.shine, z + 1)
-	shine.BackgroundTransparency = 0.5
-	rounded(shine, UDim.new(0.5, 0))
-	for k = 1, 3 do
-		local gx = (seed * 0.31 + k * 0.27) % 0.72 + 0.04
-		local gy = 0.28 + ((seed + k) % 3) * 0.22
-		local line = guiFrame(board, "Grain", UDim2.fromScale(gx, gy), UDim2.new(0.12 + 0.05 * ((seed + k) % 3), 0, 0, 4), WOOD.grain, z + 1)
-		line.BackgroundTransparency = 0.55
-		rounded(line, UDim.new(0.5, 0))
-	end
-	if joint then
-		local seam = guiFrame(board, "Joint", UDim2.fromScale(joint, 0), UDim2.new(0, 6, 1, 0), WOOD.seam, z + 1)
-		seam.AnchorPoint = Vector2.new(0.5, 0)
-		seam.BackgroundTransparency = 0.25
-	end
-	nail(board, UDim2.new(0, 22, 0.5, 0), 22, z + 2)
-	nail(board, UDim2.new(1, -22, 0.5, 0), 22, z + 2)
-	return board
+	g.Transparency = NumberSequence.new(from, to)
+	g.Parent = shine
 end
 
 local function buildSign(part: BasePart)
 	if signs[part] then
 		return
 	end
-	local width = (part:GetAttribute("SignWidth") :: number?) or part.Size.X
-	local height = (part:GetAttribute("SignHeight") :: number?) or part.Size.Y
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "RewardGui"
 	gui.Face = Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = 40
-	gui.LightInfluence = 0.15 -- leicht vom Licht beeinflusst, wirkt mehr wie Holz als wie ein Bildschirm
+	gui.LightInfluence = 0.05
 	gui.MaxDistance = 260
 	gui.ClipsDescendants = false
-	local px = Vector2.new(width * 40, height * 40)
 
-	-- Untergrund (dunkle Fugen zwischen den Planken), dicker dunkler Rand wie im Spiel-Stil
-	local panel = guiFrame(gui, "Panel", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -12, 1, -12), WOOD.seam, 1)
+	-- Nachthimmel
+	local panel = guiFrame(gui, "Panel", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -10, 1, -10), Color3.new(1, 1, 1), 1)
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
-	rounded(panel, UDim.new(0, 20))
-	local edge = Instance.new("UIStroke")
-	edge.Thickness = 6
-	edge.Color = Style.colors.outline
-	edge.Parent = panel
-	local boards = guiFrame(panel, "Boards", UDim2.fromOffset(6, 6), UDim2.new(1, -12, 1, -12), WOOD.seam, 1)
-	boards.BackgroundTransparency = 1
-
-	-- Header-Planke (dunkler) mit gemaltem Banner in der Familien-Farbe (updateSigns) und Titel
-	local headerBar = plank(boards, "Header", 0, 0.29, 0.55, 1, nil, 2)
-	local banner = guiFrame(headerBar, "Banner", UDim2.fromScale(0.5, 0.52), UDim2.fromScale(0.58, 0.78), Color3.new(1, 1, 1), 5)
-	banner.AnchorPoint = Vector2.new(0.5, 0.5)
-	rounded(banner, UDim.new(0, 26))
-	local bannerEdge = Instance.new("UIStroke")
-	bannerEdge.Thickness = 7
-	bannerEdge.Color = Style.colors.outline
-	bannerEdge.Parent = banner
-	local studs = Instance.new("ImageLabel")
-	studs.Name = "Studs"
-	studs.BackgroundTransparency = 1
-	studs.Image = if Style.studs.enabled then Style.studs.image else ""
-	studs.ImageTransparency = Style.studs.headerTransparency
-	studs.ScaleType = Enum.ScaleType.Tile
-	studs.TileSize = UDim2.fromOffset(70, 70)
-	studs.Size = UDim2.fromScale(1, 1)
-	studs.ZIndex = 6
-	studs.Parent = banner
-	rounded(studs, UDim.new(0, 26))
-	nail(banner, UDim2.new(0, 26, 0.5, 0), 22, 7)
-	nail(banner, UDim2.new(1, -26, 0.5, 0), 22, 7)
-	local header = signLabel(banner, "Title", "", UDim2.fromScale(0.07, 0.08), UDim2.fromScale(0.86, 0.84), Color3.new(1, 1, 1), 7, 92)
-	header.ZIndex = 8
-
-	-- Drei Planken für den Inhalt, Stoss-Fugen versetzt
-	local rowTop, gap = 0.305, 0.012
-	local rowH = (1 - rowTop - 2 * gap) / 3
-	for i, joint in { 0.22, 0.47, 0.31 } do
-		plank(boards, "Plank" .. i, rowTop + (i - 1) * (rowH + gap), rowH, 0.12 * ((i + 1) % 3), i + 3, joint, 2)
+	rounded(panel, UDim.new(0, 28))
+	edged(panel, 6, NIGHT.edge)
+	local sky = Instance.new("UIGradient")
+	sky.Rotation = 90
+	sky.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, NIGHT.top),
+		ColorSequenceKeypoint.new(0.5, NIGHT.mid),
+		ColorSequenceKeypoint.new(1, NIGHT.bottom),
+	})
+	sky.Parent = panel
+	-- schräge helle Streifen: ein Rahmen, ein Verlauf mit harten Stufen
+	local rays = guiFrame(panel, "Rays", UDim2.new(), UDim2.fromScale(1, 1), Color3.new(1, 1, 1), 1)
+	rounded(rays, UDim.new(0, 28))
+	local steps = {}
+	local count = 9
+	for i = 0, count - 1 do
+		local value = if i % 2 == 1 then 0.95 else 1
+		table.insert(steps, NumberSequenceKeypoint.new(if i == 0 then 0 else i / count + 0.001, value))
+		table.insert(steps, NumberSequenceKeypoint.new((i + 1) / count, value))
+	end
+	local rayGradient = Instance.new("UIGradient")
+	rayGradient.Rotation = 28
+	rayGradient.Transparency = NumberSequence.new(steps)
+	rayGradient.Parent = rays
+	innerBorder(panel, 13, 20, 7, 3)
+	gloss(panel, UDim2.fromOffset(24, 22), UDim2.new(1, -48, 0.3, 0), 16, 0.78, 1, 2)
+	local random = Random.new(12)
+	for _ = 1, 38 do
+		local px = random:NextInteger(4, 11)
+		local star = guiFrame(panel, "Star", UDim2.fromScale(random:NextNumber(0.03, 0.97), random:NextNumber(0.07, 0.93)), UDim2.fromOffset(px, px), NIGHT.stars[random:NextInteger(1, 2)], 2)
+		star.Rotation = 45
+		star.BackgroundTransparency = random:NextNumber(0.1, 0.55)
 	end
 
-	-- Inhalt: links Preis, rechts Countdown
-	local body = Instance.new("Frame")
-	body.Name = "Body"
-	body.BackgroundTransparency = 1
-	body.Position = UDim2.fromScale(0.03, 0.33)
-	body.Size = UDim2.fromScale(0.94, 0.64)
-	body.ZIndex = 6
-	body.Parent = panel
-	signLabel(body, "Top", "TOP 3 WIN A", UDim2.fromScale(0, 0.14), UDim2.fromScale(0.62, 0.28), Color3.new(1, 1, 1), 5, 64).ZIndex = 7
-	local prize = signLabel(body, "Prize", "", UDim2.fromScale(0, 0.44), UDim2.fromScale(0.62, 0.5), Color3.new(1, 1, 1), 8, 140)
-	prize.ZIndex = 7
-	local prizeGradient = Instance.new("UIGradient")
-	prizeGradient.Rotation = 0
-	prizeGradient.Parent = prize
-	local note = signLabel(body, "Note", "", UDim2.fromScale(0, 0.73), UDim2.fromScale(0.62, 0.24), Style.colors.coins, 5, 58)
-	note.Visible = false -- 16.12.2026: Zusatzzeile weg (Wunsch des Nutzers), Text sitzt tiefer
-
-	-- Countdown-Box aus dunklem Holz mit heller Innenkante und Nägeln in den Ecken
-	local clock = guiFrame(body, "Countdown", UDim2.fromScale(1, 0.5), UDim2.fromScale(0.35, 0.9), Color3.new(1, 1, 1), 7)
-	clock.AnchorPoint = Vector2.new(1, 0.5)
-	gradientOf(clock, WOOD.boxTop, WOOD.boxBottom)
-	rounded(clock, UDim.new(0, 30))
-	local clockStroke = Instance.new("UIStroke")
-	clockStroke.Thickness = 8
-	clockStroke.Color = Style.colors.outline
-	clockStroke.Parent = clock
-	local inset = guiFrame(clock, "Inset", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -22, 1, -22), WOOD.boxTop, 8)
-	inset.AnchorPoint = Vector2.new(0.5, 0.5)
-	inset.BackgroundTransparency = 1
-	rounded(inset, UDim.new(0, 22))
-	local insetStroke = Instance.new("UIStroke")
-	insetStroke.Thickness = 3
-	insetStroke.Color = WOOD.light
-	insetStroke.Transparency = 0.45
-	insetStroke.Parent = inset
-	for _, corner in { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) } do
-		nail(clock, UDim2.new(corner.X, if corner.X == 0 then 26 else -26, corner.Y, if corner.Y == 0 then 26 else -26), 18, 9)
-	end
-	signLabel(clock, "Caption", "LEFT", UDim2.fromScale(0.08, 0.06), UDim2.fromScale(0.84, 0.3), WOOD.caption, 4, 60).ZIndex = 10
-	local timer = signLabel(clock, "Time", "", UDim2.fromScale(0.06, 0.36), UDim2.fromScale(0.88, 0.5), Color3.new(1, 1, 1), 6, 96)
-	timer.ZIndex = 10
-
-	-- Blätter an den oberen Ecken (wie bei den Fenstern), auf der Header-Planke
-	local decor = Style.decor
-	if decor and decor.enabled then
-		for _, item in { { decor.topLeft, Vector2.new(0, 0), UDim2.fromOffset(-8, -12) }, { decor.topRight, Vector2.new(1, 0), UDim2.new(1, 8, 0, -12) } } do
-			local leaf = Instance.new("ImageLabel")
-			leaf.Name = "Leaf"
-			leaf.BackgroundTransparency = 1
-			leaf.Image = item[1]
-			leaf.AnchorPoint = item[2]
-			leaf.Position = item[3]
-			leaf.Size = UDim2.fromOffset(math.floor(px.Y * 0.4), math.floor(px.Y * 0.4))
-			leaf.ZIndex = 12
-			leaf.Parent = panel
+	-- Titel-Band
+	local band = guiFrame(panel, "Banner", UDim2.fromScale(0.5, 0.055), UDim2.fromScale(0.5, 0.27), Color3.new(1, 1, 1), 5)
+	band.AnchorPoint = Vector2.new(0.5, 0)
+	gradientOf(band, NIGHT.bandTop, NIGHT.bandBottom)
+	rounded(band, UDim.new(0, 30))
+	edged(band, 7, NIGHT.edge)
+	gloss(band, UDim2.new(0, 14, 0, 9), UDim2.new(1, -28, 0.36, 0), 18, 0.5, 0.9, 6)
+	local function text(parent: Instance, name: string, value: string, pos: UDim2, size: UDim2, color: Color3, stroke: number, maxSize: number, z: number): TextLabel
+		local label = signLabel(parent, name, value, pos, size, color, stroke, maxSize)
+		label.ZIndex = z
+		label.Font = Enum.Font.LuckiestGuy
+		local outline = label:FindFirstChildOfClass("UIStroke")
+		if outline then
+			outline.Color = NIGHT.edge
 		end
+		return label
 	end
+	local WHITE = Color3.new(1, 1, 1)
+	local header = text(band, "Title", "", UDim2.fromScale(0.06, 0.09), UDim2.fromScale(0.88, 0.82), WHITE, 8, 92, 8)
+
+	-- links der Preis, rechts der Countdown
+	text(panel, "Top", "TOP 3 WIN A", UDim2.fromScale(0.04, 0.41), UDim2.fromScale(0.59, 0.2), WHITE, 7, 72, 7)
+	local prize = text(panel, "Prize", "", UDim2.fromScale(0.035, 0.61), UDim2.fromScale(0.6, 0.36), WHITE, 7, 140, 7)
+	local prizeGradient = Instance.new("UIGradient")
+	prizeGradient.Rotation = 90
+	prizeGradient.Color = ColorSequence.new(NIGHT.prizeTop, NIGHT.prizeBottom)
+	prizeGradient.Parent = prize
+	local clock = guiFrame(panel, "Countdown", UDim2.fromScale(0.965, 0.65), UDim2.fromScale(0.31, 0.52), WHITE, 6)
+	clock.AnchorPoint = Vector2.new(1, 0.5)
+	gradientOf(clock, NIGHT.boxTop, NIGHT.boxBottom)
+	rounded(clock, UDim.new(0, 30))
+	edged(clock, 7, NIGHT.edge)
+	innerBorder(clock, 10, 22, 4, 7)
+	text(clock, "Caption", "ENDS IN", UDim2.fromScale(0.1, 0.14), UDim2.fromScale(0.8, 0.3), NIGHT.caption, 4, 58, 9)
+	local timer = text(clock, "Time", "", UDim2.fromScale(0.07, 0.44), UDim2.fromScale(0.86, 0.48), WHITE, 6, 96, 9)
 
 	gui.Parent = part
-	signs[part] = { part = part, family = nil, header = header, prize = prize, note = note, timer = timer,
-		headerBar = headerBar, banner = banner, prizeGradient = prizeGradient }
+	signs[part] = { part = part, family = nil, header = header, prize = prize, timer = timer }
 end
 
 local function updateSigns()
@@ -650,24 +685,9 @@ local function updateSigns()
 		end
 		if view.family ~= family then
 			view.family = family
-			local colors = Style.families[family]
-			-- Holzstil: nur das gemalte Banner auf der Header-Planke trägt die Familien-Farbe
-			local old = view.banner:FindFirstChildOfClass("UIGradient")
-			if old then
-				old:Destroy()
-			end
-			gradientOf(view.banner, colors.top, colors.bottom)
 			view.header.Text = if special then "LAUNCH WEEK" else "WEEKLY PRIZE"
 			local _, headline = headlineDino()
 			view.prize.Text = headline or string.upper(`{variantText} {rarityText}-Dino!`)
-			view.prizeGradient.Color = if special
-				then ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(140, 240, 255)),
-					ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 150, 240)),
-				})
-				else ColorSequence.new(Color3.fromRGB(255, 232, 90), Color3.fromRGB(255, 170, 40))
-			view.note.Text = if special then "First week only!" else "On every leaderboard, new every week"
 		end
 		view.timer.Text = left
 	end

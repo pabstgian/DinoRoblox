@@ -219,7 +219,7 @@ export type BossDef = {
 	--- Modell-Vorlage (Dino-ID) und Vergrösserung für die Anzeige.
 	modelDinoId: string,
 	modelScale: number,
-	--- HP = Durchschnitts-HP der Spieler-Dinos × hpFactor × (1 + (Spieler - 1) × hpPerExtraPlayer).
+	--- HP per player, relative to the mean HP of all allied dinosaurs.
 	hpFactor: number,
 	attackFactor: number,
 	defenseFactor: number,
@@ -232,15 +232,16 @@ export type BossDef = {
 	skill: number,
 }
 
---- Boss-Raid (Belohnungen und Spielerzahl OFFEN, Standard).
---- (Agent 16) Die Boss-Werte richten sich nach dem Durchschnitt aller teilnehmenden Dinos (so ist
---- der Raid auf jedem Level gleich schwer): Wert = Durchschnitt × Faktor.
+--- The normal attack rotates between active players. The native raid unit
+--- has aoeSpecial enabled so each player can block its special separately.
 Battle.bossRaid = {
 	minPlayers = 2,
 	maxPlayers = 4,
-	--- Boss-HP wird mit (1 + (Spieler - 1) × hpPerExtraPlayer) multipliziert.
-	hpPerExtraPlayer = 0.75,
-	targetDurationSeconds = { min = 90, max = 180 },
+	--- Scale health with party DPS and compensate for focused hits being
+	--- shared among more players. The power bonus starts at three players.
+	hpPerExtraPlayer = 1,
+	attackPerExtraPlayer = 0.10,
+	targetDurationSeconds = { min = 55, max = 90 },
 	--- Belohnung pro Teilnehmer bei Sieg.
 	--- Fehler-Runde 07.12.2026 (docs/balancing.md 13.2, Befund 8): xpPerDino 150 -> 120, seasonPassXp 100 -> 60.
 	--- Vorher schlug der Raid das 1v1 bei allen Belohnungen ausser der Serie (1v1: 120 XP, 50 Pass-XP).
@@ -262,67 +263,67 @@ Battle.bossRaid = {
 	lobbyCountdownSeconds = 10,
 	bosses = {
 		{
-			id = "TitanRex",
-			displayName = "Titan-Rex",
+			id = "CinderKing",
+			displayName = "Cinder King",
 			modelDinoId = "TyrannosaurusRex",
 			modelScale = 4,
-			hpFactor = 5.0,
-			attackFactor = 1.1,
-			defenseFactor = 1.0,
-			speed = 82,
+			hpFactor = 4.6,
+			attackFactor = 0.97,
+			defenseFactor = 0.95,
+			speed = 88,
 			tags = { "Land", "Kreide", "Fleischfresser", "Riese" },
 			special = {
-				id = "TitanBruellen",
-				name = "Titan Roar",
-				description = "A roar that hits all opponents at once.",
-				power = 2.6,
+				id = "CalderaBurst",
+				name = "Caldera Burst",
+				description = "A volcanic blast hits every active dinosaur.",
+				power = 2.55,
 				type = "Strike",
 				params = {},
 			},
 			chargeSeconds = 8,
-			skill = 0.6,
+			skill = 0.52,
 		},
 		{
-			id = "KolossSpino",
-			displayName = "Colossus Spino",
+			id = "Frostveil",
+			displayName = "Frostveil",
 			modelDinoId = "Spinosaurus",
 			modelScale = 4,
-			hpFactor = 4.6,
-			attackFactor = 1.1,
-			defenseFactor = 1.05,
-			speed = 86,
+			hpFactor = 4.70,
+			attackFactor = 0.98,
+			defenseFactor = 1.00,
+			speed = 89,
 			tags = { "Land", "Wasser", "Kreide", "Fleischfresser", "Riese" },
 			special = {
-				id = "Flutwelle",
-				name = "Tidal Wave",
-				description = "A wave hits all opponents and slows them.",
-				power = 2.3,
+				id = "GlacialCollapse",
+				name = "Glacial Collapse",
+				description = "Shattering ice hits the party and slows attacks for four seconds.",
+				power = 2.40,
 				type = "Slow",
 				params = { pct = 0.25, duration = 4 },
 			},
-			chargeSeconds = 8,
-			skill = 0.6,
+			chargeSeconds = 8.2,
+			skill = 0.60,
 		},
 		{
-			id = "UrzeitMosa",
-			displayName = "Primeval Mosa",
-			modelDinoId = "Mosasaurus",
+			id = "Stormhorn",
+			displayName = "Stormhorn",
+			modelDinoId = "Triceratops",
 			modelScale = 4,
-			hpFactor = 4.8,
-			attackFactor = 1.15,
-			defenseFactor = 0.95,
-			speed = 80,
-			tags = { "Wasser", "Kreide", "Fleischfresser", "Riese" },
+			hpFactor = 4.90,
+			attackFactor = 1.00,
+			defenseFactor = 1.02,
+			speed = 90,
+			tags = { "Land", "Kreide", "Riese" },
 			special = {
-				id = "Tiefenbiss",
-				name = "Deep Bite",
-				description = "A bite from the deep that leaves all opponents bleeding.",
-				power = 2.3,
-				type = "Bleed",
-				params = { kind = "Bleed", pctOfAttackPerSec = 0.05, duration = 4 },
+				id = "TempestNova",
+				name = "Tempest Nova",
+				description = "A lightning surge strikes and briefly stuns the whole party.",
+				power = 2.35,
+				type = "Stun",
+				params = { duration = 0.70 },
 			},
-			chargeSeconds = 8,
-			skill = 0.6,
+			chargeSeconds = 7.9,
+			skill = 0.62,
 		},
 	} :: { BossDef },
 }
@@ -333,8 +334,52 @@ function Battle.getBoss(id: string): BossDef?
 			return boss
 		end
 	end
-	return nil
+	return Battle.eventBosses[id]
 end
+
+--[[
+	21.12.2026 Weihnachts-Event: Bosse, die NUR ein Event ruft (ChristmasBossService). Nicht in bossRaid.bosses, darum nie
+	in der normalen Raid-Lobby und nie als Zufalls-Boss. Unterschiede zu einem Raid-Boss:
+	event = true          schon ab 1 Spieler (dann Angriff × soloAttack), eigene Belohnung statt Raid-Belohnung
+	fightSeconds          Boss-Leben = so viele Sekunden geschätzter Schaden der Gruppe (statt hpFactor)
+	specials              Attacken der Reihe nach, superSpecial = eigene Super (Engine.startCombo/startSuper)
+	enrageSeconds         eigener Beginn der Raserei
+	Die Werte beziehen sich auf den stärksten Mitspieler der Gruppe, alle anderen kämpfen gleich stark mit
+	(Fighters.levelParty).
+]]
+Battle.eventBosses = {
+	SantaClausRex = {
+		id = "SantaClausRex",
+		displayName = "Santa Claus Rex",
+		modelDinoId = "TyrannosaurusRex",
+		modelScale = 4,
+		event = true,
+		hpFactor = 6, -- nur Ersatz, siehe fightSeconds
+		attackFactor = 0.85,
+		defenseFactor = 1,
+		fightSeconds = 88,
+		soloAttack = 0.7,
+		speed = 88,
+		enrageSeconds = 130,
+		tags = { "Land", "Kreide", "Fleischfresser", "Riese" },
+		special = {
+			id = "PresentRain",
+			name = "Present Rain",
+			description = "Exploding presents fall from the sky.",
+			power = 2.2,
+			type = "MultiHit",
+			params = { hits = 3 },
+		},
+		specials = {
+			{ id = "PresentRain", name = "Present Rain", power = 2.2, type = "MultiHit", params = { hits = 3 } },
+			{ id = "BlizzardBreath", name = "Blizzard Breath", power = 1.8, type = "Stun", params = { duration = 1.2 } },
+			{ id = "CandyCaneSlam", name = "Candy Cane Slam", power = 2.5, type = "Strike", params = {} },
+		},
+		superSpecial = { id = "SleighRide", name = "Sleigh Ride", power = 1.4, type = "Strike", params = {} },
+		chargeSeconds = 8,
+		skill = 0.52,
+	},
+} :: { [string]: any }
 
 ---------------------------------------------------------------------------
 -- Ergänzungen des Kampfsystems (Agent 16). Alle Zahlen sind OFFENE Standardwerte.
@@ -573,7 +618,7 @@ Battle.messages = {
 	trainerNotNext = "Defeat the trainers before this one first.",
 	trainerAllDone = "You have defeated all trainers and the boss of this era.",
 	--- 13.12.2026: Trainer eines anderen Zeitalters (%s = Zeitalter des Trainers)
-	trainerWrongAge = "You can only challenge this trainer in %s. Go through the portal to get there.",
+	trainerWrongAge = "You can only challenge this trainer in %s. Use the Travel sign to get there.",
 	trainerBusyDraw = "Wait until your egg is open. Stop Auto Open, then you can fight.",
 	trainerBusyTrade = "You can't fight during a trade.",
 	trainerStarted = "Battle against %s begins!",

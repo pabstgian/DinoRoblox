@@ -1,623 +1,445 @@
 --!nonstrict
---[[
-	Windows/Leaderboards.luau – Bestenlisten (Agent 28).
-
-	Zeigt die Listen des Servers. Der Client rechnet nichts: Rang, Wert und Namen kommen fertig aus
-	`Leaderboard.GetBoards` bzw. dem Ereignis `Leaderboard.Updated` (docs/systeme/Leaderboards.md).
-
-	Welle C 08.12.2026 (UI für Welle B, Spezifikation docs/systeme/Leaderboards.md "UI-Spezifikation"):
-	- Reiter aus `payload.order` (9 Listen) mit Icon je Liste.
-	- Umschalter "Allzeit" / "Woche" in der Titelleiste (`payload.boards` bzw. `payload.weekly.boards`).
-	  `weekly.enabled == false` oder kein `weekly`: Wochen-Knopf grau, Tippen zeigt einen Hinweis.
-	- Wert-Spalte: `entry.display`, sonst `Leaderboards.formatValue` (Config, gleiche Regel wie der Server), sonst
-	  die Zahl mit Einheit. "Dein Wert" ebenso aus `me[id]` (Allzeit: value/display/rank, Woche:
-	  weekValue/weekDisplay/weekRank).
-	- Wochen-Ansicht: Kopf mit `weekly.label` und Countdown bis `weekly.endsAt` (läuft jede Sekunde), Hinweis
-	  `weekly.rewardText` für die Plätze 1 bis `weekly.rewardPlaces` (diese Zeilen mit Pokal), darunter
-	  "Gewinner der Vorwoche" aus `weekly.lastWinners` (falls vorhanden).
-
-	Remotes: Leaderboard.GetBoards (nil bei Tempolimit -> später erneut), Leaderboard.Updated.
-	Öffnen: ctx.open("Leaderboards", { board = "Wins"?, mode = "all" | "week"? })
-]]
-
+-- The wall and this menu share the server's scores, ranks, units and order.
+-- MenuController opens this window from the Leaderboards station or the HUD.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
---- Welle C 08.12.2026: Config/Leaderboards (nicht in Config/init) für formatValue und Texte. Fehlt sie: ohne.
-local LeaderboardsConfig = (function()
-	local ok, result = pcall(function()
-		return require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Leaderboards") :: ModuleScript)
-	end)
-	if ok and type(result) == "table" then
-		return result
-	end
-	warn(`[Leaderboards] Config/Leaderboards nicht geladen: {result}`)
-	return nil
-end)()
-
--- Offene Werte (Standard, leicht änderbar)
-local SETTINGS = {
-	rowHeight = 48,
-	minFetchGap = 4,
-	retrySeconds = { 3, 6, 12 },
-	tickSeconds = 1,
-}
-
 local UI = require(script.Parent.Parent.Parent.Parent.UIStyle.Kit)
-local Style = UI.Theme
-local C = Style.colors
-local MEDALS = { Color3.fromHex("FFCE38"), Color3.fromHex("B4D3F4"), Color3.fromHex("ED9155") }
-local ICONS = {
-	Wins = "trophy", RarestDino = "diamond", Coins = "coins", WinRate = "perfect",
-	Battles = "battle", Packs = "pack", Collection = "lexicon", Level = "star", Rebirths = "rebirth",
-	Rank1v1 = "battle", -- 20.12.2026 ersetzt "Bester Park"
+local Style, C = UI.Theme, UI.Theme.colors
+local ok, config = pcall(function()
+	return require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Leaderboards"))
+end)
+local Config = if ok and type(config) == "table" then config else nil
+local SETTINGS = { minFetchGap = 4, retrySeconds = { 3, 6, 12 }, tickSeconds = 1 }
+
+-- Keep short labels confined to the selector. Data, descriptions and board
+-- headings use the server's localized text, including newly added categories.
+local TYPES = {
+	Playtime = { "timer", "Playtime", "Playtime" },
+	Coins = { "coins", "Coins", "Most Coins" },
+	Rank1v1 = { "battle", "1v1 Rank", "1v1 Rank" },
+	RarestDino = { "diamond", "Rarity", "Rarest Dino" },
+	Wins = { "trophy", "Wins", "Most Wins" },
+	WinRate = { "perfect", "Win Rate", "Best Win Rate" },
+	Battles = { "battle", "Battles", "Most Battles" },
+	Packs = { "pack", "Packs", "Most Packs" },
+	Collection = { "lexicon", "Collection", "Rarest Collection" },
+	Level = { "star", "Dino Level", "Highest Dino Level" },
+	Rebirths = { "rebirth", "Rebirths", "Most Rebirths" },
 }
-local SHORT = {
-	Wins = "Wins", RarestDino = "Rarity", Coins = "Coins", WinRate = "Siegquote",
-	Battles = "Battles", Packs = "Packs", Collection = "Sammlung", Level = "Dino-Level", Rebirths = "Rebirths",
-	Rank1v1 = "1v1 Rank",
+-- Match the full-width podium bands and bare numerals on the outdoor boards.
+local MEDALS = {
+	{ top = Color3.fromRGB(255, 226, 96), bottom = Color3.fromRGB(240, 156, 22), numeral = Color3.fromRGB(255, 225, 85) },
+	{ top = Color3.fromRGB(226, 238, 252), bottom = Color3.fromRGB(134, 160, 200), numeral = Color3.fromRGB(231, 241, 255) },
+	{ top = Color3.fromRGB(252, 172, 104), bottom = Color3.fromRGB(196, 96, 44), numeral = Color3.fromRGB(255, 166, 91) },
 }
 
--- Skalierbare Einzelzeilen mit festen Spaltengrenzen.
 local function line(parent, name, text, pos, size, cap, align, color)
 	local label = UI.text({
-		Name = name, text = text, size = cap, color = color or C.text, align = align or "Left",
-		Position = pos, Size = size, TextScaled = true, TextWrapped = false,
+		Name = name, text = text, size = cap, color = color or C.white, align = align or "Left",
+		Position = pos, Size = size, TextScaled = true,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 6,
 	}, parent)
 	UI.new("UITextSizeConstraint", { MinTextSize = 10, MaxTextSize = cap }, label)
 	return label
 end
 
---- Anzeigenamen, falls der Server keinen displayName mitschickt.
-local FALLBACK_NAMES = {
-	Wins = "Most Wins",
-	RarestDino = "Rarest Dino",
-	Coins = "Most Coins",
-	WinRate = "Best Win Rate",
-	Battles = "Most Battles",
-	Packs = "Most Packs",
-	Collection = "Rarest Collection",
-	Level = "Highest Dino Level",
-	Rebirths = "Most Rebirths",
-	Rank1v1 = "1v1 Rank",
-}
-
---- Welle C 08.12.2026: Texte der Anzeige. {x} = Platzhalter.
-local TEXTS = {
-	modeAll = "Allzeit",
-	modeWeek = "Woche",
-	weekOff = "The weekly boards are switched off right now.",
-	weekMissing = "The weekly boards are not ready yet. Check back in a moment.",
-	endsIn = "ends in {time}",
-	closing = "is being finished …",
-	reward = "Place 1–{places}: {reward}",
-	yourValue = "Your score: {value}",
-	yourWeekValue = "Your week: {value}",
-	rank = "Rang {rank}",
-	notTop = "not in the top {count}",
-	lastWinners = "Last week's winners",
-	noLastWinners = "There were no winners here last week.",
-	empty = "No entries yet.",
-	emptyWeek = "No entries this week yet. Play now and take 1st place!",
-	championTip = "Weekly Champion: places 1 to {places} win a prize on Monday (mailbox).",
-}
-
-local function fill(template: string, values: { [string]: any }): string
-	return (string.gsub(template, "{(%w+)}", function(key: string): string
-		local value = values[key]
-		return if value == nil then "{" .. key .. "}" else tostring(value)
-	end))
+local function face(parent, userId, x, size)
+	local id = tonumber(userId) or 0
+	if id <= 0 then return end
+	UI.new("ImageLabel", {
+		Name = "Avatar", Image = `rbxthumb://type=AvatarHeadShot&id={id}&w=48&h=48`,
+		AnchorPoint = Vector2.new(0,.5), Position = UDim2.new(0,x,.5,0), Size = UDim2.fromOffset(size,size),
+		BackgroundColor3 = C.panelTop, corner = 999, stroke = {color=C.outline, thickness=1.5}, ZIndex = 6,
+	}, parent)
 end
 
 return function(ctx)
-	local Kit = ctx.Kit
-	local Theme = ctx.Theme
-	local Remotes = ctx.Remotes
-	local Util = ctx.Util
-
+	local Kit, Remotes, Util = ctx.Kit, ctx.Remotes, ctx.Util
 	local localPlayer = Players.LocalPlayer
-
-
-	local payload = nil
-	local currentBoard: string? = nil
-	local mode = "all" -- "all" | "week" (Welle C 08.12.2026)
-	local lastFetch = -1000
-	local fetching = false
-	local tabs = {}
-	local tabsBuiltFor = ""
-	local infoLabel = nil
-	local infoTip = ""
-	local meLabel = nil
-	local statusLabel = nil
-	local list = nil
-	local emptyLabel = nil
-	local tabsHolder = nil
-	local modeChips = {}
-	local tickToken = 0
-
+	local payload, currentBoard, mode = nil, nil, "all"
+	local lastFetch, fetching, tickToken, revision = -1000, false, 0, 0
+	local tabs, modeChips, tabsBuiltFor = {}, {}, nil
+	local handle = {}
 	local win = UI.panel({
 		title = "Leaderboards", icon = "trophy", name = "Leaderboards",
-		family = "collect", size = Vector2.new(860, 572),
+		family = "collect", size = Vector2.new(942, 612),
 	})
-	local handle = {}
-
-	---------------------------------------------------------------------------
-	-- Daten
-	---------------------------------------------------------------------------
-	local function weekly()
-		return if payload and type(payload.weekly) == "table" then payload.weekly else nil
-	end
-
-	--- true, wenn die Wochen-Ansicht benutzbar ist.
-	local function weeklyAvailable(): boolean
-		local w = weekly()
-		return w ~= nil and w.enabled ~= false and type(w.boards) == "table"
-	end
-
-	local function boardName(id: string): string
-		local board = payload and payload.boards and payload.boards[id]
-		return (board and board.displayName) or FALLBACK_NAMES[id] or id
-	end
-
-	local function boardOrder(): { string }
-		local result = {}
-		if payload and type(payload.order) == "table" then
-			for _, id in payload.order do
-				if payload.boards and payload.boards[id] then
-					table.insert(result, id)
-				end
-			end
-		end
-		if #result == 0 and payload and payload.boards then
-			for id in payload.boards do
-				table.insert(result, id)
-			end
-			table.sort(result)
-		end
-		return result
-	end
-
-	--- Anzeige eines Werts: `display` vom Server, sonst formatValue (Config), sonst Zahl mit Einheit.
-	local function valueText(boardId: string?, board, value, display): string
-		if type(display) == "string" and display ~= "" then
-			return display
-		end
-		if LeaderboardsConfig and boardId and type(value) == "number" then
-			local ok, formatted = pcall(LeaderboardsConfig.formatValue, boardId, value)
-			if ok and type(formatted) == "string" and formatted ~= "" then
-				return formatted
-			end
-		end
-		local unit = board and board.unitLabel
-		local text = Kit.fmt.int(tonumber(value) or 0)
-		if unit and unit ~= "" then
-			return `{text} {unit}`
-		end
-		return text
-	end
-
-	---------------------------------------------------------------------------
-	-- Reiter und Umschalter
-	---------------------------------------------------------------------------
-	local function rebuildTabs()
-		local order = boardOrder()
-		if #order == 0 and LeaderboardsConfig then order = LeaderboardsConfig.order end
-		if not table.find(order, currentBoard) then currentBoard = order[1] end
-		local signature = table.concat(order, ",")
-		if signature ~= tabsBuiltFor then
-			UI.clear(tabsHolder)
-			table.clear(tabs)
-			tabsBuiltFor = signature
-			for i, id in order do
-				local button = UI.new("TextButton", {
-					Name = id, LayoutOrder = i, Size = UDim2.new(1, 0, 0, 42), Text = "", textStroke = false,
-					BackgroundColor3 = C.field, corner = 8, stroke = {color = C.outline, thickness = 2},
-				}, tabsHolder)
-				local icon = ICONS[id]
-				if icon then
-					UI.icon(icon, 27, button, {Position = UDim2.new(0,8,.5,0), AnchorPoint = Vector2.new(0,.5), Rotation = -7, ZIndex = 4})
-				end
-				local inset = if icon then 42 else 11
-				local label = line(button, "Caption", SHORT[id] or boardName(id),
-					UDim2.new(0,inset,.5,-13), UDim2.new(1,-inset-8,0,26), 19)
-				tabs[id] = {button = button, label = label}
-				button.Activated:Connect(function()
-					if currentBoard == id then return end
-					UI.sound("click")
-					currentBoard = id
-					list.CanvasPosition = Vector2.zero
-					handle.render()
-				end)
-			end
-		end
-		for id, tab in tabs do
-			local active = currentBoard == id
-			tab.button.BackgroundColor3 = if active then C.level else C.field
-			tab.label.TextColor3 = if active then C.white else C.textDim
-			tab.button.AutoButtonColor = not active
-		end
-	end
-
-	local function paintModeChips()
-		for id, chip in modeChips do
-			chip.setColor(if id == mode then "amber" elseif id == "week" and not weeklyAvailable() then "inactive" else "info")
-		end
-	end
-
-	local function setMode(newMode: string)
-		if newMode == "week" and not weeklyAvailable() then
-			local w = weekly()
-			Kit.toast(if w and w.enabled == false then TEXTS.weekOff else TEXTS.weekMissing, "info")
-			newMode = "all"
-		end
-		mode = newMode
-		list.CanvasPosition = Vector2.zero
-		handle.render()
-	end
-
-	local function setStatus(text: string?, color: Color3?)
-		if text and text ~= "" then
-			statusLabel.Text = text
-			statusLabel.TextColor3 = color or C.textDim
-			statusLabel.Visible = true
-		else
-			statusLabel.Visible = false
-		end
-	end
-
-	--- Kopfzeile der Wochen-Ansicht: "📅 Woche vom … · endet in …" (läuft jede Sekunde).
-	local function updateCountdown()
-		if mode ~= "week" or infoLabel == nil or not payload or payload.enabled == false then
-			return
-		end
-		local w = weekly()
-		if w == nil then
-			return
-		end
-		local label = if type(w.label) == "string" then w.label else "This week"
-		local left = Util.secondsUntil(tonumber(w.endsAt))
-		local timeText = if left > 0 then fill(TEXTS.endsIn, { time = Kit.fmt.longDuration(left) }) else TEXTS.closing
-		infoLabel.Text = `{label} · {timeText}`
-	end
-
-	---------------------------------------------------------------------------
-	-- Zeilen
-	---------------------------------------------------------------------------
-	local function addRow(boardId: string, board, entry, index: number, opts)
-		opts = opts or {}
-		local isMe = localPlayer ~= nil and entry.userId == localPlayer.UserId
-		local rank = tonumber(entry.rank) or index
-		local rewarded = opts.rewardPlaces ~= nil and rank <= opts.rewardPlaces
-		local medal = MEDALS[rank]
-		local accent = if isMe then C.luck elseif rewarded then C.coins else medal
-		local row = UI.new("Frame", {
-			Name = (opts.prefix or "Row_") .. tostring(rank),
-			Size = UDim2.new(1, 0, 0, SETTINGS.rowHeight),
-			LayoutOrder = (opts.orderBase or 0) + index,
-			BackgroundColor3 = if accent then C.field:Lerp(accent, .14) elseif index%2 == 0 then C.panelBottom else C.field,
-			corner = 9, stroke = {color = if isMe then C.luck else C.outline, thickness = 2},
-		}, list)
-		local badge = UI.new("Frame", {
-			Name = "Place", Size = UDim2.fromOffset(46, 32), Position = UDim2.fromOffset(8, 8),
-			BackgroundColor3 = medal or C.panelTop, corner = 7,
-			stroke = { color = C.outline, thickness = 2 },
-			gradient = {top = C.white, bottom = Color3.fromRGB(196, 196, 203)},
-		}, row)
-		line(badge, "Rank", `#{rank}`, UDim2.fromOffset(3,0), UDim2.new(1,-6,1,0), 19, "Center")
-		local start = if rewarded then 96 else 66
-		if rewarded then
-			local trophy = UI.icon("trophy", 24, row, {Position=UDim2.fromOffset(62,12)})
-			Kit.tooltip(trophy, fill(TEXTS.championTip, { places = opts.rewardPlaces }))
-		end
-		local name = line(row, "Player", tostring(entry.name or "Unknown"), UDim2.fromOffset(start,0),
-			UDim2.new(.57,-start-6,1,0), 20, "Left", if isMe then C.luck else C.white)
-		Kit.tooltip(name, tostring(entry.name or "Unknown"))
-		line(row, "Value", valueText(boardId, board, entry.value, entry.display), UDim2.fromScale(.57,0),
-			UDim2.new(.43,-14,1,0), 21, "Right", if isMe then C.luck else medal or C.coins)
-	end
-
-	--- Abschnitts-Titel in der Liste (z. B. "Gewinner der Vorwoche").
-	local function sectionLabel(text: string, order: number, color: Color3?)
-		local label = Kit.label({
-			parent = list,
-			text = text,
-			title = true,
-			textSize = Theme.textSize.body + 1,
-			color = color or Theme.colors.text,
-			wrap = false,
-			layoutOrder = order,
-		})
-		label.Size = UDim2.new(1, 0, 0, 30)
-		return label
-	end
-
-	--- "Gewinner der Vorwoche" der aktuellen Liste (Top 3 + Gleichstand).
-	local function renderLastWinners(boardId: string, board, orderBase: number)
-		local w = weekly()
-		local last = w and w.lastWinners
-		if type(last) ~= "table" or type(last.boards) ~= "table" then
-			return
-		end
-		local title = `{Theme.emoji("trophy")} {TEXTS.lastWinners}`
-		if type(last.label) == "string" and last.label ~= "" then
-			title ..= ` · {last.label}`
-		end
-		sectionLabel(title, orderBase, C.coins)
-		local winners = last.boards[boardId]
-		if type(winners) ~= "table" or #winners == 0 then
-			local none = Kit.label({
-				parent = list,
-				text = TEXTS.noLastWinners,
-				textSize = Theme.textSize.small + 1,
-				color = C.textDim,
-				layoutOrder = orderBase + 1,
-			})
-			none.Name = "NoWinners"
-			return
-		end
-		for index, entry in winners do
-			if type(entry) == "table" then
-				addRow(boardId, board, entry, index, { orderBase = orderBase, prefix = "Winner_" })
-			end
-		end
-	end
-
-	---------------------------------------------------------------------------
-	-- Anzeige
-	---------------------------------------------------------------------------
-	function handle.render()
-		if list == nil then
-			return
-		end
-		UI.clear(list)
-		rebuildTabs()
-		emptyLabel.Visible = false
-		infoTip = ""
-		if payload == nil then
-			infoLabel.Text = ""
-			meLabel.Text = ""
-			emptyLabel.Text = if fetching then "Loading leaderboards ..." else "The leaderboards can't be reached right now."
-			emptyLabel.Visible = true
-			setStatus(nil)
-			return
-		end
-		if mode == "week" and not weeklyAvailable() then
-			mode = "all"
-		end
-		paintModeChips()
-		if payload.enabled == false then
-			infoLabel.Text = if currentBoard then boardName(currentBoard) else "Leaderboards"
-			meLabel.Text = ""
-			emptyLabel.Text = if game:GetService("RunService"):IsStudio()
-				then "The leaderboard is disabled in Studio."
-				else "The leaderboard is not available right now."
-			emptyLabel.Visible = true
-			setStatus(nil)
-			return
-		end
-		local id = currentBoard
-		local allTime = if id and payload.boards then payload.boards[id] else nil
-		local w = weekly()
-		local week = if mode == "week" and w and id then w.boards[id] else nil
-		local board = if mode == "week" then week else allTime
-		if id == nil or board == nil then
-			infoLabel.Text = ""
-			meLabel.Text = ""
-			setStatus(nil)
-			emptyLabel.Text = TEXTS.empty
-			emptyLabel.Visible = true
-			return
-		end
-		-- Texte (Name, Beschreibung, Einheit) kommen aus der Allzeit-Liste, falls die Wochen-Liste sie nicht hat
-		local def = allTime or board
-		infoTip = tostring(def.description or "")
-
-		-- Dein Wert und Rang
-		local mine = if payload.me and id then payload.me[id] else nil
-		if type(mine) == "table" then
-			local value, display, rank, template
-			if mode == "week" then
-				value, display, rank, template = mine.weekValue, mine.weekDisplay, mine.weekRank, TEXTS.yourWeekValue
-			else
-				value, display, rank, template = mine.value, mine.display, mine.rank, TEXTS.yourValue
-			end
-			local topCount = if mode == "week"
-				then #(board.entries or {})
-				else (tonumber(payload.topCount) or 100)
-			local rankText = if rank then fill(TEXTS.rank, { rank = rank }) else fill(TEXTS.notTop, { count = math.max(topCount, 1) })
-			meLabel.Text = `{fill(template, { value = valueText(id, def, value, display) })}   ·   {rankText}`
-		else
-			meLabel.Text = ""
-		end
-
-		local rewardPlaces = nil
-		if mode == "week" then
-			rewardPlaces = tonumber(w.rewardPlaces) or 3
-			updateCountdown()
-			infoLabel.TextColor3 = C.white
-			infoLabel.Font = Style.fonts.text
-			local rewardText = if type(w.rewardText) == "string" and w.rewardText ~= "" then w.rewardText else "Weekly Champion"
-			if payload.ready == false then
-				setStatus("The boards are being calculated for the first time. Check back in a moment.", Theme.colors.warning)
-			else
-				setStatus(`{Theme.emoji("trophy")} {fill(TEXTS.reward, { places = rewardPlaces, reward = rewardText })}`, C.coins)
-			end
-		else
-			infoLabel.Text = boardName(id)
-			infoLabel.TextColor3 = C.text
-			infoLabel.Font = Style.fonts.text
-			if payload.ready == false then
-				setStatus("The boards are being calculated for the first time. Check back in a moment.", Theme.colors.warning)
-			elseif payload.stale then
-				setStatus(`The board is not fully up to date (as of {Util.agoText(payload.updatedAt)}).`, Theme.colors.warning)
-			else
-				setStatus(`Stand: {Util.agoText(payload.updatedAt)}`, C.textDim)
-			end
-		end
-
-		local entries = board.entries or {}
-		for index, entry in entries do
-			if type(entry) == "table" then
-				addRow(id, def, entry, index, { rewardPlaces = rewardPlaces })
-			end
-		end
-		if mode == "week" then
-			renderLastWinners(id, def, 1000)
-		end
-		if #entries == 0 then
-			if mode == "week" then
-				-- Hinweis als Zeile oben in der Liste (darunter stehen evtl. die Gewinner der Vorwoche)
-				local hint = Kit.label({
-					parent = list,
-					text = TEXTS.emptyWeek,
-					color = C.textDim,
-					bold = true,
-					align = "Center",
-					layoutOrder = 1,
-				})
-				hint.Name = "EmptyWeek"
-			else
-				emptyLabel.Text = TEXTS.empty
-				emptyLabel.Visible = true
-			end
-		end
-	end
-
-	---------------------------------------------------------------------------
-	-- Laden
-	---------------------------------------------------------------------------
-	local function fetch(attempt: number)
-		if fetching then
-			return
-		end
-		fetching = true
-		lastFetch = os.clock()
-		task.spawn(function()
-			local ok, response = Remotes.invoke("Leaderboard", "GetBoards")
-			fetching = false
-			if ok and type(response) == "table" then
-				payload = response
-				if win.isOpen() then
-					handle.render()
-				end
-				if response.ready == false then
-					local delay = SETTINGS.retrySeconds[attempt]
-					if delay then
-						task.delay(delay, function()
-							if win.isOpen() then
-								fetch(attempt + 1)
-							end
-						end)
-					end
-				end
-				return
-			end
-			if win.isOpen() then
-				handle.render()
-				local delay = SETTINGS.retrySeconds[attempt]
-				if delay then
-					task.delay(delay, function()
-						if win.isOpen() and payload == nil then
-							fetch(attempt + 1)
-						end
-					end)
-				end
-			end
-		end)
-	end
-
-	---------------------------------------------------------------------------
-	-- Aufbau
-	---------------------------------------------------------------------------
 	local body = win.body
 	local title = win.header:FindFirstChild("Title")
 	if title then
 		title.TextScaled = true
-		UI.new("UITextSizeConstraint", {MaxTextSize = 34}, title)
+		UI.new("UITextSizeConstraint", {MaxTextSize = 36}, title)
 	end
 	local switch = UI.new("Frame", {
-		Name = "Period", AnchorPoint = Vector2.new(1,.5), Position = UDim2.new(1,-57,.5,0),
-		Size = UDim2.fromOffset(214,40), ZIndex = 9,
+		Name = "Period", Size = UDim2.fromOffset(250,44), ZIndex = 9,
 	}, win.header)
-	for i, item in { {"all",TEXTS.modeAll}, {"week",TEXTS.modeWeek} } do
-		modeChips[item[1]] = UI.button({
-			parent = switch, name = item[1], text = item[2], size = Vector2.new(101,36),
-			position = UDim2.fromOffset((i-1)*112,2), textSize = 18,
-			color = if i == 1 then "amber" else "info",
-			onClick = function() setMode(item[1]) end,
+	local chipScale = UI.new("UIScale", {}, switch)
+	local categories = UI.new("ScrollingFrame", {
+		Name = "Categories", ScrollBarThickness = 4, pad = {l=4,r=7,t=4,b=7},
+	}, body)
+	local tabLayout = UI.new("UIListLayout", {
+		Padding = UDim.new(0,7), SortOrder = Enum.SortOrder.LayoutOrder,
+	}, categories)
+	local content = UI.new("Frame", {
+		Name = "Standings", BackgroundColor3 = C.field, BackgroundTransparency = .22,
+		corner = 12, stroke = {color=C.fieldStroke, thickness=2},
+	}, body)
+	local head = UI.new("Frame", {
+		Name = "Summary", BackgroundColor3 = C.white, gradient = Style.families.blue,
+		corner = 11, stroke = {color=C.outline, thickness=2},
+	}, content)
+	local heading = line(head, "Board", "", UDim2.new(), UDim2.new(), 25)
+	local status = line(head, "Status", "", UDim2.new(), UDim2.new(), 17, "Right", C.textDim)
+	local infoTip = ""
+	Kit.tooltip(heading, function() return if infoTip ~= "" then infoTip else nil end)
+
+	local list = UI.new("ScrollingFrame", {
+		Name = "Rows", ScrollBarThickness = 5, AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		pad = {l=4,r=9,t=3,b=5}, list = {dir="V", gap=6},
+	}, content)
+	local personal = UI.new("Frame", {
+		Name = "Personal", BackgroundColor3 = C.white, gradient = Style.families.green,
+		corner = 11, stroke = {color=C.outline, thickness=2},
+	}, content)
+	local yourRank = line(personal, "Rank", "", UDim2.new(), UDim2.new(), 21)
+	local yourValue = line(personal, "Value", "", UDim2.new(), UDim2.new(), 22, "Right", C.coins)
+	local empty = UI.new("Frame", {Name = "Empty", Visible = false}, content)
+	UI.icon("trophy", 44, empty, {AnchorPoint=Vector2.new(.5,1),Position=UDim2.fromScale(.5,.49),Rotation=-9})
+	local message = line(empty,"Message","",UDim2.fromScale(.03,.53),UDim2.fromScale(.94,.41),21,"Center")
+	message.TextWrapped = true
+
+	local narrow, compact, rowHeight, tabWidth = false, false, 52, 190
+	local function weekly()
+		return if payload and type(payload.weekly) == "table" then payload.weekly else nil
+	end
+	local function weeklyAvailable()
+		local w = weekly()
+		return w ~= nil and w.enabled ~= false and type(w.boards) == "table"
+	end
+	local function boardName(id)
+		local board = payload and payload.boards and payload.boards[id]
+		return (board and board.displayName) or (TYPES[id] and TYPES[id][3]) or id
+	end
+	local function boardOrder()
+		local boards = payload and payload.boards
+		if type(boards) ~= "table" then return {} end
+		local order = {}
+		local requested = if type(payload.order) == "table" then payload.order else {}
+		for _, id in requested do
+			if boards[id] then table.insert(order, id) end
+		end
+		if #order == 0 then
+			for id in boards do table.insert(order, id) end
+			table.sort(order)
+		end
+		return order
+	end
+
+	local function valueText(id, board, value, display)
+		if type(display) == "string" and display ~= "" then return display end
+		if Config and type(value) == "number" then
+			local success, formatted = pcall(Config.formatValue, id, value)
+			if success and type(formatted) == "string" and formatted ~= "" then return formatted end
+		end
+		local unit = board and board.unitLabel
+		local n = Kit.fmt.int(tonumber(value) or 0)
+		return if unit and unit ~= "" then `{n} {unit}` else n
+	end
+	local function score(label, id, value, longRow)
+		-- Keep tier/points and odds/variant together even on small phones.
+		local wide = id == "RarestDino" or id == "Rank1v1"
+		label.Text = if wide and not longRow then value:gsub(" · ", "\n", 1) else value
+		label.TextScaled = true
+	end
+
+	local function rebuildTabs()
+		local order = boardOrder()
+		if not currentBoard or (payload and not table.find(order, currentBoard)) then currentBoard = order[1] end
+		local signature = table.concat(order, ",") .. tostring(tabWidth) .. tostring(narrow)
+		if signature ~= tabsBuiltFor then
+			tabsBuiltFor = signature
+			UI.clear(categories)
+			table.clear(tabs)
+			for i, id in order do
+				local def = TYPES[id]
+				local button = UI.button({
+					name = id, parent = categories, layoutOrder = i, text = "", color = "info",
+					size = Vector2.new(tabWidth, if narrow then 46 elseif compact then 42 else 44), shadow = false,
+					onClick = function()
+						if currentBoard == id then return end
+						currentBoard = id
+						list.CanvasPosition = Vector2.zero
+						handle.render()
+					end,
+				})
+				local icon = if def then def[1] else "leaderboards"
+				UI.icon(icon, 30, button.button, {Position=UDim2.new(0,7,.5,-1), AnchorPoint=Vector2.new(0,.5),Rotation=-6,ZIndex=6})
+				local text = if def then def[2] else boardName(id)
+				line(button.button,"Caption",text,UDim2.fromOffset(43,-1),UDim2.new(1,-49,1,0),20)
+				tabs[id] = button
+			end
+		end
+		for id, tab in tabs do tab.setColor(if currentBoard == id then "amber" else "info") end
+		for id, chip in modeChips do
+			chip.setColor(if id == "week" and not weeklyAvailable() then "inactive" elseif id == mode then "amber" else "info")
+		end
+	end
+
+	for index, period in { "all", "week" } do
+		modeChips[period] = UI.button({
+			parent=switch, name=period, text=if period == "all" then "All Time" else "Weekly",
+			size=Vector2.new(119,42), position=UDim2.fromOffset((index-1)*130,0), textSize=21,
+			color=if index == 1 then "amber" else "info",
+			onClick = function()
+				if period == "week" and not weeklyAvailable() then
+					local w = weekly()
+					Kit.toast(if w and w.enabled == false then "Weekly boards are disabled." else "Weekly boards are not ready yet.", "info")
+					return
+				end
+				mode = period
+				list.CanvasPosition = Vector2.zero
+				handle.render()
+			end,
 		})
 	end
-	tabsHolder = UI.new("ScrollingFrame", {
-		Name = "Categories", Size = UDim2.new(.235,0,1,0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 4, pad = {l=3,r=9,t=3,b=6}, list = {dir="V",gap=7},
-	}, body)
-	local content = UI.new("Frame", {
-		Name = "Standings", Position = UDim2.new(.235,6,0,0), Size = UDim2.new(.765,-6,1,0),
-		BackgroundColor3 = C.field, BackgroundTransparency = .38, corner = 12,
-		stroke = {color = C.outline, thickness = 2},
-	}, body)
-	infoLabel = line(content, "Board", "", UDim2.fromOffset(14,4), UDim2.new(1,-28,0,28), 23)
-	Kit.tooltip(infoLabel, function() return if infoTip ~= "" then infoTip else nil end)
-	statusLabel = line(content, "Status", "", UDim2.fromOffset(14,32), UDim2.new(1,-28,0,21), 15)
-	list = UI.new("ScrollingFrame", {
-		Name = "Rows", Position = UDim2.fromOffset(7,57), Size = UDim2.new(1,-14,1,-107),
-		ScrollBarThickness = 6, AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		pad = {l=4,r=10,t=3,b=6}, list = {dir="V",gap=6},
-	}, content)
-	meLabel = line(content, "Personal", "", UDim2.new(0,10,1,-44), UDim2.new(1,-20,0,36), 18, "Center", C.luck)
-	emptyLabel = UI.text({
-		Name = "Empty", Position = UDim2.fromScale(.07,.52), Size = UDim2.fromScale(.86,.22),
-		TextScaled = true, TextWrapped = true, color = C.textDim, size = 20,
-	}, content)
-	UI.new("UITextSizeConstraint", {MaxTextSize = 20}, emptyLabel)
-	local trophy = UI.icon("trophy", 52, content, {Name = "EmptyCup", AnchorPoint = Vector2.new(.5,1),
-		Position = UDim2.fromScale(.5,.51), Rotation = -9, Visible = false})
-	emptyLabel:GetPropertyChangedSignal("Visible"):Connect(function()
-		trophy.Visible = emptyLabel.Visible
-	end)
-	win.onResize(function(size)
-		local chipScale = switch:FindFirstChildOfClass("UIScale") or UI.new("UIScale",{},switch)
-		chipScale.Scale = math.clamp((size.X * .41 - 60)/214,.55,1)
-		if title then title.Size = UDim2.new(1,-(title.Position.X.Offset + 69 + math.ceil(chipScale.Scale*214)),1,-2) end
-	end)
 
-	Remotes.listen("Leaderboard", "Updated", function(update)
-		if type(update) ~= "table" then
+	local function countdown()
+		if mode ~= "week" or not weeklyAvailable() or payload.enabled == false or not currentBoard then return end
+		local w = weekly()
+		local left = Util.secondsUntil(tonumber(w.endsAt))
+		local when = if left > 0 then "Ends in " .. Kit.fmt.longDuration(left) else "Finalizing…"
+		local label = if type(w.label) == "string" then w.label else "This week"
+		heading.Text = `{label}   •   {when}`
+	end
+
+	local function addRow(id, def, entry, index, places, previous)
+		local rank = tonumber(entry.rank) or index
+		local mine = localPlayer and entry.userId == localPlayer.UserId
+		local medal = MEDALS[rank]
+		local rewarded = places and rank <= places
+		local row = UI.new("Frame", {
+			Name = (if previous then "Winner_" else "Row_") .. rank,
+			LayoutOrder = (if previous then 1000 else 0) + index, Size = UDim2.new(1,0,0,rowHeight),
+			BackgroundColor3 = if medal then C.white elseif mine then (C.trackTop or Color3.fromRGB(47,107,80)) elseif index % 2 == 0 then C.field else C.panelBottom,
+			corner = 9, gradient = medal,
+			stroke = {color=if mine then C.luck else C.outline, thickness=if mine then 3 else 1.5, transparency=if mine or medal then 0 else .64},
+		}, list)
+		local avatar = if narrow then 30 elseif compact then 34 else 40
+		local rankWidth = if narrow then 34 elseif compact then 43 else 51
+		line(row, "Rank", tostring(rank), UDim2.new(), UDim2.new(0,rankWidth,1,0),
+			if narrow then 20 else 27, "Center", if medal then medal.numeral else C.textDim)
+		face(row, entry.userId, rankWidth, avatar)
+		local start = rankWidth + avatar + (if narrow then 7 else 12)
+		if rewarded then
+			local trophy = UI.icon("trophy", 20, row, {
+				Position=UDim2.new(0,rankWidth + avatar - 14,1,-22), ZIndex=7, Rotation=9,
+			})
+			Kit.tooltip(trophy, `The top {places} players receive a weekly prize in their mailbox on Monday.`)
+		end
+		local split = if id == "RarestDino" or id == "Rank1v1" then .55 else .61
+		local name = line(row, "Player", tostring(entry.name or "Unknown"),
+			UDim2.fromOffset(start,0), if narrow then UDim2.new(1,-start-6,.48,0) else UDim2.new(split,-start-7,1,0),
+			if narrow then 17 elseif compact then 19 else 23, "Left", if mine then C.luck else C.white)
+		name.AutoLocalize = false
+		Kit.tooltip(name, name.Text)
+		local value = line(row, "Value", "",
+			if narrow then UDim2.new(0,start,.46,0) else UDim2.fromScale(split,0),
+			if narrow then UDim2.new(1,-start-6,.53,0) else UDim2.new(1-split,-12,1,0),
+			if narrow then 16 elseif compact then 19 else 23, if narrow then "Left" else "Right",
+			if medal then C.white elseif mine then C.luck else C.coins)
+		local display = valueText(id, def, entry.value, entry.display)
+		score(value, id, display, narrow and win.size().X >= 380)
+		Kit.tooltip(value, display)
+	end
+
+	local function note(name, text, order)
+		local label = line(list, name, text, UDim2.new(), UDim2.new(1,0,0,if narrow then 48 else 35),
+			19, "Center", if name == "LastWinners" then C.coins else C.textDim)
+		label.LayoutOrder = order
+		label.TextWrapped = true
+	end
+
+	local function renderLastWinners(id, def, w)
+		local last = w.lastWinners
+		if type(last) ~= "table" or type(last.boards) ~= "table" then return end
+		local caption = "Last week's winners"
+		if type(last.label) == "string" and last.label ~= "" then caption ..= "   •   " .. last.label end
+		note("LastWinners", caption, 1000)
+		local winners = last.boards[id]
+		if type(winners) ~= "table" or #winners == 0 then
+			note("NoWinners", "No winners last week.", 1001)
 			return
 		end
-		payload = update
-		if win.isOpen() then
-			handle.render()
+		for index, entry in winners do
+			if type(entry) == "table" then addRow(id,def,entry,index,nil,true) end
 		end
+	end
+
+	function handle.render()
+		UI.clear(list)
+		if payload and mode == "week" and not weeklyAvailable() then mode = "all" end
+		rebuildTabs()
+		local id = currentBoard
+		heading.Text = if id then boardName(id) else "Leaderboards"
+		infoTip, status.Text = "", ""
+		status.TextColor3 = C.textDim
+		empty.Visible = true
+		personal.Visible = false
+		if not payload then
+			message.Text = if fetching then "Loading leaderboards…" else "Leaderboards unavailable. Please try again."
+			return
+		end
+		if payload.enabled == false then
+			message.Text = if game:GetService("RunService"):IsStudio() then "Leaderboards are disabled in Studio." else "Leaderboards are unavailable."
+			return
+		end
+		local w = weekly()
+		local base = id and payload.boards and payload.boards[id]
+		local board = if mode == "week" then w.boards[id] else base
+		if not board then
+			message.Text = "No entries yet."
+			return
+		end
+		local def, entries = base or board, board.entries or {}
+		infoTip = tostring(def.description or "")
+		local mine = payload.me and payload.me[id]
+		if type(mine) == "table" then
+			local value, display, rank = mine.value, mine.display, mine.rank
+			if mode == "week" then value, display, rank = mine.weekValue, mine.weekDisplay, mine.weekRank end
+			local top = if mode == "week" then #entries else tonumber(payload.topCount) or 100
+			yourRank.Text = if rank then `You   #{rank}` elseif top > 0 then `You   •   Outside top {top}` else "You"
+			score(yourValue, id, valueText(id, def, value, display))
+			personal.Visible = true
+		end
+
+		local noPrize = def.noPrize or board.noPrize
+		local places = nil
+		if mode == "week" then
+			countdown()
+			if noPrize then
+				status.Text = "This board has no weekly prize."
+			else
+				places = tonumber(w.rewardPlaces) or 3
+				local reward = if type(w.rewardText) == "string" and w.rewardText ~= "" then w.rewardText else "Weekly Champion"
+				status.Text = `Top {places}   •   {reward}`
+				status.TextColor3 = C.coins
+			end
+		else
+			status.Text = `Updated {Util.agoText(payload.updatedAt)}`
+			if payload.stale then
+				status.Text = `Delayed   •   {Util.agoText(payload.updatedAt)}`
+				status.TextColor3 = C.coins
+			end
+		end
+		if payload.ready == false then
+			status.Text, status.TextColor3 = "Calculating rankings…", C.coins
+		end
+		empty.Visible = false
+		for index, entry in entries do
+			if type(entry) == "table" then addRow(id,def,entry,index,places,false) end
+		end
+		if #entries == 0 then
+			if mode == "week" then
+				note("EmptyWeek", "No entries yet this week. Be the first!", 1)
+			else
+				message.Text = if payload.ready == false then "Preparing the first rankings…" else "No entries yet."
+				empty.Visible = true
+			end
+		end
+		if mode == "week" and not noPrize then renderLastWinners(id,def,w) end
+	end
+
+	-- At portrait widths the full category selector scrolls across the top.
+	-- Landscape keeps both the selector and scores independently scrollable.
+	local function layout(size)
+		local wasNarrow, wasCompact, oldWidth = narrow, compact, tabWidth
+		narrow = size.X < 565
+		compact = win.compact()
+		local w = size.X - (if compact then 20 else 28)
+		tabWidth = if narrow then 142 elseif compact then 145 else 192
+		rowHeight = if narrow then 64 elseif compact then 46 else 53
+		local top = if narrow then 111 else 0
+		local left = if narrow then 0 else tabWidth + 20
+		switch.Parent = if narrow then body else win.header
+		chipScale.Scale = if narrow then math.min(1, (w-8)/250) else 1
+		switch.AnchorPoint = if narrow then Vector2.new(.5,0) else Vector2.new(1,.5)
+		switch.Position = if narrow then UDim2.new(.5,0,0,1) else UDim2.new(1,-65,.5,0)
+		if title then title.Size = UDim2.new(1,-title.Position.X.Offset - (if narrow then 62 else 327),1,-5) end
+		categories.Position = UDim2.fromOffset(0, if narrow then 50 else 0)
+		categories.Size = if narrow then UDim2.new(1,0,0,56) else UDim2.new(0,tabWidth + 12,1,0)
+		categories.ScrollingDirection = if narrow then Enum.ScrollingDirection.X else Enum.ScrollingDirection.Y
+		categories.AutomaticCanvasSize = if narrow then Enum.AutomaticSize.X else Enum.AutomaticSize.Y
+		tabLayout.FillDirection = if narrow then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
+		content.Position = UDim2.fromOffset(left,top)
+		content.Size = UDim2.new(1,-left,1,-top)
+		local headH, footH = if narrow then 58 elseif compact then 42 else 52, if compact then 41 else 50
+		head.Size = UDim2.new(1,0,0,headH)
+		heading.Position = UDim2.fromOffset(10,0)
+		heading.Size = if narrow then UDim2.new(1,-20,.53,0) else UDim2.new(.53,-12,1,0)
+		status.Position = if narrow then UDim2.new(0,10,.52,0) else UDim2.fromScale(.53,0)
+		status.Size = if narrow then UDim2.new(1,-20,.45,0) else UDim2.new(.47,-11,1,0)
+		status.TextXAlignment = if narrow then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+		status.TextWrapped = true
+		list.Position = UDim2.fromOffset(3,headH+4)
+		list.Size = UDim2.new(1,-6,1,-headH-footH-8)
+		empty.Position, empty.Size = list.Position, list.Size
+		personal.Position, personal.Size = UDim2.new(0,0,1,-footH), UDim2.new(1,0,0,footH)
+		yourRank.Position, yourRank.Size = UDim2.fromOffset(11,0), UDim2.new(.46,-14,1,0)
+		yourValue.Position, yourValue.Size = UDim2.fromScale(.46,0), UDim2.new(.54,-11,1,0)
+		if oldWidth ~= tabWidth or wasCompact ~= compact or wasNarrow ~= narrow then
+			categories.CanvasPosition = Vector2.zero
+			if win.isOpen() then handle.render() end
+		end
+	end
+	win.onResize(layout)
+	layout(win.size())
+
+	-- A delayed fetch must not overwrite a newer push from the server.
+	local function fetch(attempt)
+		if fetching then return end
+		fetching = true
+		lastFetch = os.clock()
+		local started = revision
+		task.spawn(function()
+			local success, response = Remotes.invoke("Leaderboard", "GetBoards")
+			fetching = false
+			if revision ~= started then return end
+			if success and type(response) == "table" then payload = response end
+			if not win.isOpen() then return end
+			handle.render()
+			local delay = SETTINGS.retrySeconds[attempt]
+			if delay and (not payload or payload.ready == false) then
+				task.delay(delay, function()
+					if win.isOpen() and revision == started then fetch(attempt + 1) end
+				end)
+			end
+		end)
+	end
+
+	Remotes.listen("Leaderboard", "Updated", function(update)
+		if type(update) ~= "table" then return end
+		revision += 1
+		payload = update
+		if win.isOpen() then handle.render() end
 	end)
 
 	handle.open = function(args)
-		if args and type(args.board) == "string" then
-			currentBoard = args.board
-		end
-		if args and (args.mode == "all" or args.mode == "week") then
-			mode = args.mode
-		end
+		if args and type(args.board) == "string" then currentBoard = args.board end
+		if args and (args.mode == "all" or args.mode == "week") then mode = args.mode end
 		win.open()
 		list.CanvasPosition = Vector2.zero
-		if payload == nil or os.clock() - lastFetch > SETTINGS.minFetchGap then
-			fetch(1)
-		end
+		if payload == nil or os.clock() - lastFetch > SETTINGS.minFetchGap then fetch(1) end
 		handle.render()
-		-- Welle C 08.12.2026: Countdown der Wochen-Ansicht (nur solange das Fenster offen ist)
 		tickToken += 1
-		local mine = tickToken
+		local token = tickToken
 		task.spawn(function()
-			while win.isOpen() and mine == tickToken do
-				updateCountdown()
+			while win.isOpen() and token == tickToken do
+				countdown()
 				task.wait(SETTINGS.tickSeconds)
 			end
 		end)
 	end
-	handle.close = function()
-		win.close()
-	end
+	handle.close = function() win.close() end
 	handle.isOpen = win.isOpen
 	return handle
 end

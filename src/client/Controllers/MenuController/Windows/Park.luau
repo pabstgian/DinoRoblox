@@ -12,6 +12,9 @@
 	     ausstellen", "Alle heraus", "Parks". Jede Änderung geht als ganze Liste an den Server (Park.SetDisplay,
 	     nacheinander); der Server prüft Besitz, Handel, Limit und Rate-Limit.
 
+	21.12.2026: drei Parks (Config/ParkThemes: Dino, Drachen, Unterwasser). Oben in der Liste wählt man die Park-Art; ein
+	noch gesperrter Park zeigt ein Schloss und sagt, was fehlt. Das Terminal gilt für den eigenen Park, in dem man steht.
+
 	Der Server entscheidet alles (Besitz, Platz frei, nicht im Handel/Kampf). Antworten kommen über
 	ParkController.Results und werden als Meldung gezeigt (docs/systeme/Park.md).
 
@@ -41,6 +44,7 @@ local function variantRank(dino: any): number
 	return (def and def.order) or 0
 end
 local ParkConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Park"))
+local ParkThemes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("ParkThemes"))
 
 -- Offene Werte (Standard, leicht änderbar)
 local SETTINGS = {
@@ -73,6 +77,8 @@ return function(ctx)
 	local lastFetch = -1000
 	local fetching = false
 	local parks = nil
+	local chosen = "dino" -- gewählte Park-Art der Liste (Config/ParkThemes)
+	local renderTabs
 
 	local listFrame = nil
 	local locationLabel = nil
@@ -100,10 +106,12 @@ return function(ctx)
 		end
 		local ok, kind, ownerUserId, ownerName = pcall(controller.getLocation)
 		if ok and kind == "Park" then
+			local id = controller.getLocationTheme() or "dino"
+			local name = ParkThemes.themes[id].name
 			if ownerUserId == localPlayer.UserId then
-				return "My Park", true
+				return if id == "dino" then "My Park" else `My {name}`, true
 			end
-			return `At {ownerName or "?"}'s`, true
+			return if id == "dino" then `At {ownerName or "?"}'s` else `At {ownerName or "?"}'s {name}`, true
 		end
 		return "Lobby", false
 	end
@@ -175,7 +183,7 @@ return function(ctx)
 		local mine = entry.isSelf == true or (localPlayer ~= nil and entry.userId == localPlayer.UserId)
 		local narrow = win.size().X < 540
 		local row = NewKit.new("Frame", {
-			Name = "Park_" .. tostring(entry.userId), LayoutOrder = index,
+			Name = "Park_" .. tostring(entry.userId) .. "_" .. (entry.theme or "dino"), LayoutOrder = index,
 			Size = UDim2.new(1, 0, 0, SETTINGS.rowHeight),
 			BackgroundColor3 = C.white, corner = 13,
 			gradient = if mine then {top = Color3.fromRGB(59,166,68),bottom = Color3.fromRGB(25,103,61)}
@@ -220,18 +228,42 @@ return function(ctx)
 			color = if mine then "confirm" else "info", size = Vector2.new(w,50),
 			textSize = if narrow then 15 else 22, anchor = Vector2.new(1,.5), position = UDim2.new(1,-12,.5,0),
 			onClick = function()
-				if controller then pcall(controller.visit,entry.userId) end
+				if controller then pcall(controller.visit,entry.userId,entry.theme) end
 			end,
 		})
+	end
+
+	--- Einträge der gewählten Park-Art. Der eigene Park steht immer da, auch wenn er noch nie besucht wurde (der Server
+	--- legt ihn beim ersten Besuch an).
+	local function shownParks(): { any }
+		local list = {}
+		local mine = false
+		for _, entry in parks or {} do
+			if (entry.theme or "dino") == chosen then
+				table.insert(list, entry)
+				mine = mine or entry.userId == localPlayer.UserId
+			end
+		end
+		if parks ~= nil and not mine and chosen ~= "dino" and ParkThemes.isOpen(chosen, localPlayer) then
+			table.insert(list, { userId = localPlayer.UserId, name = localPlayer.DisplayName, theme = chosen, isSelf = true, dinoCount = 0, parkScore = 0, likes = 0 })
+		end
+		return list
+	end
+	--- Oberkante der Liste: unter der Zeile mit dem Ort und den Park-Knöpfen.
+	local function tabHeight(): number
+		return if win.size().X < 540 or compact then 38 else 46
+	end
+	local function listTop(): number
+		return 56 + tabHeight() + 6
 	end
 
 	-- Auf kleinen Servern nur den Platz der tatsächlichen Einträge belegen.
 	-- Panel.size() enthält die vom Kit an den Bildschirm angepasste Obergrenze.
 	local function fitListHeight()
 		local limit = win.size()
-		local rows = math.max(1, if parks then #parks else 0)
+		local rows = math.max(1, #shownParks())
 		local listHeight = rows * SETTINGS.rowHeight + (rows-1)*12 + 16
-		local h = math.min(limit.Y, 56 - win.body.Size.Y.Offset + listHeight)
+		local h = math.min(limit.Y, listTop() - win.body.Size.Y.Offset + listHeight)
 		win.holder.Size = UDim2.fromOffset(limit.X,h)
 	end
 
@@ -240,19 +272,21 @@ return function(ctx)
 			return
 		end
 		fitListHeight()
+		renderTabs()
 		NewKit.clear(listFrame)
 		if parks == nil then
 			statusLabel.Text = if fetching then "Loading parks ..." else "The park list can't be reached right now."
 			statusLabel.Visible = true
 			return
 		end
-		if #parks == 0 then
+		local shown = shownParks()
+		if #shown == 0 then
 			statusLabel.Text = "No parks open yet."
 			statusLabel.Visible = true
 			return
 		end
 		statusLabel.Visible = false
-		for index, entry in parks do
+		for index, entry in shown do
 			addParkRow(listFrame, entry, index)
 		end
 	end
@@ -292,17 +326,29 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	local SLOTS = ParkConfig.slotCount
 	--- Park zum Ausbauen (14.12.2026): freie Plätze = Dino-Zahl der Parkfläche, der Rest ist gesperrt.
+	--- 21.12.2026: Park-Art des offenen Terminals (steht beim Öffnen fest, auch wenn der Spieler danach reist).
+	local terminalTheme = "dino"
 	local function cap(): number
 		if controller and controller.getMyCapacity then
-			return math.min(SLOTS, controller.getMyCapacity())
+			return math.min(SLOTS, controller.getMyCapacity(terminalTheme))
 		end
 		return SLOTS
+	end
+
+	--- 21.12.2026: Ausstellungsstücke liegen nicht im Inventar, darum beide Listen ansehen.
+	local function lookup(uid: string): any?
+		return State.getParkDino(uid) or State.getDino(uid)
+	end
+	--- Ausstellungsstück: steht seit einem Rebirth für immer im Park.
+	local function isExhibit(uid: string?): boolean
+		local dino = if uid then State.getParkDino(uid) else nil
+		return dino ~= nil and dino.exhibit == true
 	end
 
 	--- Ausgestellte Dinos in Platz-Reihenfolge (Lücken werden zusammengeschoben).
 	local function placedList(): { string }
 		local list = {}
-		local map = if controller then controller.getMyPlacements() else {}
+		local map = if controller then controller.getMyPlacements(terminalTheme) else {}
 		for i = 1, SLOTS do
 			local uid = map[ParkConfig.slotKey(i)]
 			if type(uid) == "string" then
@@ -342,10 +388,11 @@ return function(ctx)
 			saving = true
 			task.spawn(function()
 				local toSend: { string }? = list
+				local theme = terminalTheme
 				while toSend do
 					queued = nil
 					if controller then
-						pcall(controller.setDisplay, toSend)
+						pcall(controller.setDisplay, toSend, theme)
 					end
 					task.wait(0.25) -- Server-Grenze: 5 Änderungen pro Sekunde
 					toSend = queued
@@ -397,11 +444,20 @@ return function(ctx)
 					color = "deny",
 					size = Vector2.new(SETTINGS.clearWidth, NewTheme.sizes.buttonHeight),
 					onClick = function()
-						if #display == 0 then
+						local stay = {}
+						for _, uid in display do
+							if isExhibit(uid) then
+								table.insert(stay, uid)
+							end
+						end
+						if #display == #stay then
+							if #stay > 0 then
+								Kit.toast("These dinos stay in your park for good. Tap X to release one.", "warning")
+							end
 							return
 						end
 						activeSlot = nil
-						saveDisplay({}, true)
+						saveDisplay(stay, true)
 					end,
 				},
 				{
@@ -412,9 +468,7 @@ return function(ctx)
 					size = Vector2.new(SETTINGS.parksWidth, NewTheme.sizes.buttonHeight),
 					onClick = function()
 						t.panel.close()
-						win.open()
-						updateLocation()
-						handle.refresh(true)
+						handle.open()
 					end,
 				},
 			},
@@ -461,6 +515,10 @@ return function(ctx)
 		}, strip)
 
 		local function onSlotTapped(index: number)
+			if isExhibit(display[index]) then
+				Kit.toast("This dino stays in your park for good. Tap X to release it.", "warning")
+				return
+			end
 			activeSlot = if activeSlot == index then nil else index
 			t.render()
 		end
@@ -468,6 +526,22 @@ return function(ctx)
 		local function removeAt(index: number)
 			local list = table.clone(display)
 			if list[index] == nil then
+				return
+			end
+			if isExhibit(list[index]) then
+				local uid = list[index]
+				Kit.confirm({
+					title = "Release this dino?",
+					message = `{DinoCards.name(lookup(uid))} will be gone for good. This frees one spot in your park.`,
+					confirmText = "Release",
+					cancelText = "Keep",
+					kind = "danger",
+					onConfirm = function()
+						if controller then
+							pcall(controller.release, uid)
+						end
+					end,
+				})
 				return
 			end
 			table.remove(list, index)
@@ -610,6 +684,17 @@ return function(ctx)
 			BackgroundTransparency = 1,
 		}, rightBox)
 
+		--- Andere eigene Park-Art, in der dieser Dino gerade steht (nil = keine).
+		local function otherPark(uid: string): string?
+			local theme = if controller then controller.themeOfDino(uid) else nil
+			return if theme ~= nil and theme ~= terminalTheme then theme else nil
+		end
+		local function movedToast(from: string?)
+			if from then
+				Kit.toast(`Moved here from your {ParkThemes.themes[from].name}.`, "success")
+			end
+		end
+
 		local function onPickDino(dino)
 			if dino.vault then
 				Kit.toast(`Is in the vault. Free from {dino.vault}.`, "warning")
@@ -619,6 +704,8 @@ return function(ctx)
 				Kit.toast("This dino is in a trade.", "warning")
 				return
 			end
+			-- steht der Dino in einem anderen eigenen Park, zieht er um (der Server nimmt ihn dort heraus)
+			local from = otherPark(dino.uid)
 			local list = table.clone(display)
 			local existing = table.find(list, dino.uid)
 			if existing then
@@ -634,10 +721,12 @@ return function(ctx)
 				list[activeSlot] = dino.uid
 				activeSlot = nil
 				saveDisplay(list)
+				movedToast(from)
 			elseif #list < cap() then
 				table.insert(list, dino.uid)
 				activeSlot = nil
 				saveDisplay(list)
+				movedToast(from)
 			else
 				Kit.toast(`Your park is full ({cap()}/{cap()}). Expand the park at the buy pad, buy +5 slots in the shop, or first tap the slot you want to replace.`, "warning")
 			end
@@ -657,7 +746,12 @@ return function(ctx)
 					single = true, -- 19.12.2026: immer der echte Dino, nie der Platzhalter
 					onClick = onPickDino,
 					state = function(dino)
-						return { selected = table.find(display, dino.uid) ~= nil, dimmed = dino.inTrade == true or dino.vault ~= nil }
+						local elsewhere = otherPark(dino.uid) ~= nil
+						return {
+							selected = table.find(display, dino.uid) ~= nil,
+							dimmed = dino.inTrade == true or dino.vault ~= nil or elsewhere,
+							dimIcon = if elsewhere and not dino.inTrade then "park" else nil,
+						}
 					end,
 				})
 			end,
@@ -675,7 +769,14 @@ return function(ctx)
 				end
 			end
 			local sort = SORTS[sortIndex].id
+			local away = {} -- Dinos aus anderen eigenen Parks ans Ende
+			for _, dino in list do
+				away[dino.uid] = otherPark(dino.uid) ~= nil
+			end
 			table.sort(list, function(a, b)
+				if away[a.uid] ~= away[b.uid] then
+					return away[b.uid]
+				end
 				local va, vb = variantRank(a), variantRank(b)
 				if sort == "variant" and va ~= vb then
 					return va > vb
@@ -698,10 +799,17 @@ return function(ctx)
 		end
 
 		--- Die "coolsten" Dinos: Seltenheit, dann Variante, dann Level; nichts im Handel.
+		--- 21.12.2026: Ausstellungsstücke bleiben immer.
 		function t.best()
 			local list = {}
+			local picks = {}
+			for _, uid in display do
+				if isExhibit(uid) then
+					table.insert(picks, uid)
+				end
+			end
 			for _, dino in State.getDinos() do
-				if not dino.inTrade and dino.vault == nil then
+				if not dino.inTrade and dino.vault == nil and otherPark(dino.uid) == nil then
 					table.insert(list, dino)
 				end
 			end
@@ -722,9 +830,11 @@ return function(ctx)
 				end
 				return tostring(a.uid) < tostring(b.uid)
 			end)
-			local picks = {}
-			for i = 1, math.min(cap(), #list) do
-				picks[i] = list[i].uid
+			for _, dino in list do
+				if #picks >= cap() then
+					break
+				end
+				table.insert(picks, dino.uid)
 			end
 			activeSlot = nil
 			NewKit.sound("claim")
@@ -777,7 +887,7 @@ return function(ctx)
 			strip.Position = UDim2.fromOffset(4, top)
 			strip.Size = UDim2.new(1, -8, 1, -(top + 4))
 			local startX = math.floor((leftW - 8 - (2 * w + gap)) / 2)
-			local open = cap()
+			local open = math.max(cap(), #display) -- nach einem Rebirth stehen evtl. mehr Dinos im Park als Plätze offen sind
 			for i, sw in slotWidgets do
 				sw.frame.Visible = i <= open
 				sw.frame.Position = UDim2.fromOffset(startX + ((i - 1) % 2) * (w + gap), 4 + math.floor((i - 1) / 2) * (h + gap))
@@ -817,7 +927,7 @@ return function(ctx)
 		function t.render()
 			for index, w in slotWidgets do
 				local uid = display[index]
-				local dino = if uid then State.getDino(uid) else nil
+				local dino = if uid then lookup(uid) else nil
 				local active = activeSlot == index
 				w.cell.button.Visible = dino ~= nil
 				if dino then
@@ -837,6 +947,7 @@ return function(ctx)
 					outline.Thickness = if active then 5 else NewTheme.stroke.card
 				end
 				w.remove.button.Visible = dino ~= nil
+				w.badge.Text = if isExhibit(uid) then "📌" else tostring(index)
 			end
 			stripLabel.Text = if activeSlot then `Replace slot {activeSlot}` else `In the park {#display}/{cap()}`
 			panel.setInfo(`{#display}/{cap()}`)
@@ -861,6 +972,8 @@ return function(ctx)
 		end
 
 		function t.open()
+			terminalTheme = if controller then controller.getMyTheme() else "dino"
+			panel.setTitle(if terminalTheme == "dino" then "My Park" else `My {ParkThemes.themes[terminalTheme].name}`)
 			display = placedList()
 			activeSlot = nil
 			panel.open()
@@ -937,10 +1050,58 @@ return function(ctx)
 	})
 	returnButton.setEnabled(false)
 	listFrame = NewKit.new("ScrollingFrame",{
-		Name = "Parks",Position = UDim2.fromOffset(0,56),Size = UDim2.new(1,0,1,-56),
+		Name = "Parks",Position = UDim2.fromOffset(0,listTop()),Size = UDim2.new(1,0,1,-listTop()),
 		ScrollBarThickness = 5,AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		list = {dir = "V",gap = 12}, pad = {l=6,r=12,t=6,b=8},
 	},content)
+	-- 21.12.2026: Wahl der Park-Art
+	local tabBar = NewKit.new("Frame",{Name = "Themes",Position = UDim2.fromOffset(4,54),Size = UDim2.new(1,-10,0,tabHeight()),BackgroundTransparency = 1},content)
+	local tabs = {}
+	local visible = {}
+	for _, id in ParkThemes.order do
+		if ParkThemes.isVisible(id) then
+			table.insert(visible,id)
+		end
+	end
+	for i, id in visible do
+		local theme = ParkThemes.themes[id]
+		local count = #visible
+		local tab = NewKit.new("TextButton",{
+			Name = id, Text = "", AutoButtonColor = false, BackgroundColor3 = C.white, textStroke = false,
+			Position = UDim2.new((i-1)/count,if i == 1 then 0 else 4,0,3), Size = UDim2.new(1/count,if i == 1 or i == count then -4 else -8,1,-6),
+			corner = 11, gradient = {top = theme.color,bottom = theme.dark},
+		},tabBar)
+		local edge = Instance.new("UIStroke")
+		edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		edge.Color, edge.Thickness, edge.Parent = C.outline, 3, tab
+		local shade = NewKit.new("Frame",{Name = "Shade",Size = UDim2.fromScale(1,1),BackgroundColor3 = C.outline,BackgroundTransparency = .45,corner = 11},tab)
+		local label = NewKit.text({Name = "Label",text = theme.name,font = "title",size = 21,Position = UDim2.fromOffset(6,0),Size = UDim2.new(1,-12,1,0),TextScaled = true,TextWrapped = false,ZIndex = 3},tab)
+		NewKit.new("UITextSizeConstraint",{MaxTextSize = 21,MinTextSize = 8},label)
+		NewKit.fx.interactive(tab,tab,nil)
+		tab.Activated:Connect(function()
+			NewKit.sound("click")
+			if not ParkThemes.isOpen(id,localPlayer) then
+				Kit.toast(`{theme.name}: {theme.lockedText}.`,"warning")
+				return
+			end
+			if chosen ~= id then
+				chosen = id
+				renderList()
+			end
+		end)
+		tabs[id] = {edge = edge,shade = shade,label = label}
+	end
+	renderTabs = function()
+		for id, tab in tabs do
+			local open = ParkThemes.isOpen(id,localPlayer)
+			local on = id == chosen
+			tab.edge.Color = if on then C.white else C.outline
+			tab.shade.Visible = not on
+			tab.shade.BackgroundTransparency = if open then .6 else .3
+			tab.label.Text = (if open then "" else "🔒 ") .. ParkThemes.themes[id].name
+		end
+	end
+	renderTabs()
 	statusLabel = NewKit.text({
 		Name = "Status", AnchorPoint = Vector2.new(.5,.5),Position = UDim2.fromScale(.5,.6),
 		Size = UDim2.new(.9,0,0,60),text = "",color = C.textDim,size = 21,TextWrapped = true,Visible = false,
@@ -949,6 +1110,9 @@ return function(ctx)
 	local previousNarrow
 	local function layoutList()
 		fitListHeight()
+		tabBar.Size = UDim2.new(1,-10,0,tabHeight())
+		listFrame.Position = UDim2.fromOffset(0,listTop())
+		listFrame.Size = UDim2.new(1,0,1,-listTop())
 		local width = win.size().X
 		local scale = math.clamp((width-50)/450,.5,1)
 		actionScale.Scale = scale
@@ -966,6 +1130,9 @@ return function(ctx)
 			openTerminal()
 			return
 		end
+		-- Park-Art: wo man steht, in der Drachenwelt der Drachen-Park, sonst der Dino-Park
+		local here = if controller then controller.getLocationTheme() else nil
+		chosen = here or (if type(localPlayer:GetAttribute("InDrachenwelt")) == "string" and ParkThemes.isOpen("dragon",localPlayer) then "dragon" else "dino")
 		win.open()
 		updateLocation()
 		handle.refresh(true)

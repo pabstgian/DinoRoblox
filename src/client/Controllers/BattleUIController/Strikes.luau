@@ -453,7 +453,7 @@ function Strikes.onComboStart(v: any, ref: number, isSuper: boolean, impactAt: a
 	st.bubble[ref] = s
 	if known then
 		local remaining = impactAt - now() + lag()
-		if isSuper and GodlyScene.start(v, ref, remaining) then
+		if isSuper and v.state.mode ~= "BossRaid" and GodlyScene.start(v, ref, remaining) then
 			s.impactClock = Clock.now() + remaining
 			local arena = v.arena
 			-- The lab can be paused or slowed. A live battle follows server time,

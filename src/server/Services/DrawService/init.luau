@@ -78,6 +78,8 @@ local Traits: any = require(ConfigModule:WaitForChild("Traits") :: ModuleScript)
 local IncomePotions: any = require(ConfigModule:WaitForChild("IncomePotions") :: ModuleScript)
 -- 18.12.2026 Secret-Eier (Robux): feste Prozente je Dino, Config/SecretEggs.luau
 local SecretEggs: any = require(ConfigModule:WaitForChild("SecretEggs") :: ModuleScript)
+-- 21.12.2026 Weihnachts-Event: Inhalt und feste Chancen des Weihnachts-Eis
+local ChristmasConfig: any = require(ConfigModule:WaitForChild("Christmas") :: ModuleScript)
 -- fast-paced 07.12.2026: Zeit-Boosts aus den Spielzeit-Belohnungen (Config/PlaytimeRewards.luau, Trank-Eintrag
 -- boostPotionPrefix .. Gamepass-Schlüssel). Fehlt die Datei, gibt es keine Boosts.
 local PlaytimeRewards: any = nil
@@ -96,19 +98,7 @@ local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 local PlayerData: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
 
 local Announcer = require(script:WaitForChild("Announcer") :: ModuleScript)
--- 18.12.2026 (Wunsch des Nutzers): Glücksbalken (Pity-Balken, Config/LuckBar.luau). Fehlt der Dienst: ohne Balken.
-local LuckBar: any = nil
-do
-	local luckBarModule = script.Parent:FindFirstChild("LuckBarService")
-	if luckBarModule ~= nil and luckBarModule:IsA("ModuleScript") then
-		local ok, loaded = pcall(require, luckBarModule :: ModuleScript)
-		if ok and type(loaded) == "table" then
-			LuckBar = loaded
-		else
-			warn(`[DrawService] LuckBarService nicht geladen: {loaded}`)
-		end
-	end
-end
+-- 21.12.2026 (Wunsch des Nutzers): der Glücksbalken ("Mythic guaranteed") ist weg, samt Garantie.
 
 local Luck = Config.Luck
 local MonetizationConfig = Config.Monetization -- Shop-Ausbau 08.12.2026: Texte der aktiven Boosts
@@ -1108,15 +1098,16 @@ local function rollEggCards(egg: any, pool: { [string]: { string } }, count: num
 	if savedProfile and type(savedProfile.extra) == "table" and type(savedProfile.extra.DrawPity) == "number" then
 		streak = savedProfile.extra.DrawPity
 	end
-	-- 18.12.2026 Glücksbalken: Stand merken; gespeichert wird erst nach erfolgreichem Kauf (LuckBar.commitRoll)
-	-- 18.12.2026 Secret-Ei: Balken zählt nach kind "Secret" (Config/LuckBar pointsByKind)
-	local luckBarEgg = if secret ~= nil then { id = egg.id, age = egg.age, slot = egg.slot, kind = secret.kind } else egg
-	local luckBarCtx = if LuckBar ~= nil and player ~= nil then LuckBar.beginRoll(player, luckBarEgg, pool, eggPools) else nil
 	for index = 1, count do
 		local rolled: any = nil
 		local rarity: string? = nil
 		local fixedDino: string? = nil
-		if secret ~= nil then
+		local originEgg: string? = nil -- 21.12.2026: eigenes Herkunfts-Ei je Karte (Weihnachts-Ei)
+		if secret ~= nil and type(secret.roll) == "function" then
+			-- 21.12.2026 Weihnachts-Ei: feste Prozente je Dino (Config/Christmas), kein Glück, kein Pity
+			fixedDino, rarity, originEgg = secret.roll(rng:NextNumber())
+			rolled = rarity
+		elseif secret ~= nil then
 			-- Secret-Ei: feste Prozente je Dino (Config/SecretEggs), kein Pity
 			fixedDino, rarity = SecretEggs.roll(secret.id, rng:NextNumber(), boughtLuck)
 			rolled = rarity
@@ -1125,23 +1116,15 @@ local function rollEggCards(egg: any, pool: { [string]: { string } }, count: num
 			-- Sicherung gegen Rundung (Common hat im Fossil-Ei die Chance 0): gleiche Rückgriff-Regel
 			rarity = pityRarity(Packs.resolveRarity(pool, rolled), pool, streak)
 		end
-		local beforeBar = rarity
-		-- 18.12.2026 Glücksbalken voll -> mindestens Mythisch (Secret nie garantiert)
-		-- (Eier ohne Mythische im Pool, Platz 1/2: Mythischer aus dem nächsten Ei desselben Zeitalters = luckList)
-		local luckList: { string }? = nil
-		if luckBarCtx ~= nil then
-			local _forced
-			rarity, _forced, luckList = LuckBar.applyRoll(luckBarCtx, rarity, pool)
-		end
-		local list = luckList or (if rarity then pool[rarity] else nil)
+		local list = if rarity then pool[rarity] else nil
 		if rarity == nil or list == nil or #list == 0 then
 			warn(`[DrawService] Kein Dino für Ei {egg.id}/{rolled} – Konfiguration prüfen.`)
 			return nil
 		end
-		-- Secret-Ei: fester Dino, ausser der Glücksbalken hat die Seltenheit/Liste geändert
-		local dinoId = if fixedDino ~= nil and rarity == beforeBar and luckList == nil then fixedDino else list[rng:NextInteger(1, #list)]
+		-- Secret-Ei: fester Dino
+		local dinoId = if fixedDino ~= nil then fixedDino else list[rng:NextInteger(1, #list)]
 		local variant = Variants.pick(nextNumber, variantFactors)
-		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false, egg = egg.id } :: any
+		cards[index] = { dinoId = dinoId, rarity = rarity, variant = variant, isNewSpecies = false, egg = originEgg or egg.id, originEgg = originEgg } :: any
 		streak = if rarity == "Common" then streak + 1 else 0
 	end
 	if player ~= nil then
@@ -1177,7 +1160,7 @@ local function toSpecs(cards: { Card }, eggId: string?, paid: boolean?): { { [st
 		specs[index] = {
 			dinoId = card.dinoId,
 			variant = card.variant,
-			egg = if hybrid then nil else eggId,
+			egg = if hybrid then nil else (card :: any).originEgg or eggId,
 			paid = if paid then true else nil,
 			isHybrid = if hybrid then true else nil,
 		}
@@ -1398,7 +1381,7 @@ local function performEggOpen(
 	if not PlayerData.isLoaded(player) then
 		return false, "notLoaded", nil
 	end
-	if isConsole and (state.autoEnabled or state.buyBusy or PlayerData.isTradeBusy(player) or player:GetAttribute("InBattle")) then
+	if isConsole and (state.autoEnabled or state.buyBusy or PlayerData.isTradeBusy(player) or player:GetAttribute("InBattle") or player:GetAttribute("InBossRaid")) then
 		return false, "busy", nil
 	end
 	-- nochmal ohne Warten (ein Rebirth während der Pass-Abfrage setzt den Fortschritt zurück)
@@ -1505,10 +1488,6 @@ local function performEggOpen(
 		PlayerData.incrementStat(player, "packsOpened", #uids)
 		-- Eier statt Packs 09.12.2026: jedes Ei ist ein Glücks-Zug (Luck.luckPerDraw)
 		PlayerData.addLuckDraws(player, #uids)
-	end
-	-- 18.12.2026 Glücksbalken: Stand dieses Würfelns speichern und an den Client schicken (wartet nie)
-	if LuckBar ~= nil then
-		LuckBar.commitRoll(player)
 	end
 	state.lastDrawActivity = os.clock() -- Rebirth 07.12.2026
 	-- ===== Ende unteilbar =====
@@ -1857,6 +1836,84 @@ function DrawService.grantSecretEggs(player: Player, count: number?, eggId: stri
 	return false, "failed"
 end
 
+--[==[
+	21.12.2026 Weihnachts-Ei (Config/Christmas.egg): ist alles da (5 Dinos mit Werten, Seltenheit und Modell)?
+	ChristmasService verkauft Eier nur, wenn das true ist.
+]==]
+local christmasReady = false
+function DrawService.christmasEggReady(): boolean
+	if christmasReady then
+		return true
+	end
+	local total = 0
+	for _, entry in ChristmasConfig.egg.dinos do
+		local ok, rarity = pcall(GameData.getRarity, entry.id)
+		if not ok or rarity ~= entry.rarity or not Config.Dinos.isValidId(entry.id) then
+			return false
+		end
+		if entry.strength ~= "highest" and Eggs.get(entry.strength) == nil then
+			return false
+		end
+		total += entry.percent
+	end
+	christmasReady = math.abs(total - 100) < 0.01
+	return christmasReady
+end
+
+--[==[
+	21.12.2026 Weihnachts-Ei: count Eier öffnen (normale Enthüllung, Varianten wie jedes andere Ei). Feste Chancen aus
+	Christmas.rollEgg, Glück ändert daran nichts. Die Dinos kommen in den Tresor (paid) und überleben den Rebirth.
+	Herkunfts-Ei (Stärke): "highest" = Spezial-Ei des höchsten offenen Zeitalters, sonst die feste Ei-Id (Santa Rex).
+	Kostet hier nichts; Bezahlen und Zurückgeben macht der Aufrufer (ChristmasService.openEggs).
+	Rückgabe (true) oder (false, Code): "inventoryFull", "notReady", "failed".
+]==]
+function DrawService.grantChristmasEggs(player: Player, count: number?): (boolean, string?)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") or not isPresent(player) or not PlayerData.isLoaded(player) then
+		return false, "notReady"
+	end
+	if not DrawService.christmasEggReady() then
+		warn("[DrawService] Weihnachts-Ei noch nicht bereit (Config/Christmas.egg und Data prüfen)")
+		return false, "notReady"
+	end
+	local n = math.clamp(math.floor(finite(count, 1)), 1, math.max(math.floor(finite(Packs.maxEggsPerOpen, 10)), 1))
+	if PlayerData.getFreeSlots(player) < n then
+		return false, "inventoryFull"
+	end
+	local limited = getService("LimitedService")
+	local base = if limited then Eggs.get(limited.eggFor(player)) else nil
+	if base == nil then
+		return false, "failed"
+	end
+	local pool: { [string]: { string } } = {}
+	for _, entry in ChristmasConfig.egg.dinos do
+		pool[entry.rarity] = pool[entry.rarity] or {}
+		table.insert(pool[entry.rarity], entry.id)
+	end
+	local override = {
+		pool = pool,
+		eggName = ChristmasConfig.egg.displayName,
+		shell = "Secret_" .. ChristmasConfig.egg.model,
+		passKind = "Secret",
+		secret = {
+			roll = function(value: number): (string, string, string)
+				local entry = ChristmasConfig.rollEgg(value)
+				return entry.id, entry.rarity, if entry.strength == "highest" then base.id else entry.strength
+			end,
+		},
+	}
+	local ok, code = performEggOpen(player, base.id, n, "Gift", nil, true, nil, override)
+	if ok then
+		return true, nil
+	end
+	if code == "packFull" or code == "inventoryFull" then
+		return false, "inventoryFull"
+	end
+	if code == "notLoaded" or code == "left" then
+		return false, "notReady"
+	end
+	return false, "failed"
+end
+
 --[[
 	Saison-Pass: welches Ei man jetzt bekäme (nur Anzeige, wartet nie).
 	Rückgabe { eggId: string?, displayName: string, shell: string, passName: string, sourceEggName: string? }.
@@ -2105,6 +2162,7 @@ local function autoLoop(player: Player, token: number)
 end
 
 local function startAuto(player: Player, requestedEgg: any)
+	if player:GetAttribute("InBossRaid") then return end
 	local state = states[player]
 	if state == nil then
 		return
@@ -2273,6 +2331,7 @@ end
 
 --- Draw.BuyPack(eggId, count?): count 1 (Standard) oder 3 (Triple Open).
 local function handleBuyPack(player: Player, eggId: any, count: any)
+	if player:GetAttribute("InBossRaid") then return end
 	if not Net.rateLimit(player, "Draw.BuyPack", 4) then
 		notify(player, "tooFast")
 		return

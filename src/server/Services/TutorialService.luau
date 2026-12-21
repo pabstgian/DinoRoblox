@@ -48,6 +48,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ConfigFolder = Shared:WaitForChild("Config")
 local Net = require(Shared:WaitForChild("Net") :: ModuleScript) :: any
 local TutorialConfig = require(ConfigFolder:WaitForChild("Tutorial") :: ModuleScript) :: any
+local Eggs = require(ConfigFolder:WaitForChild("Eggs") :: ModuleScript) :: any
 local Data = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript) :: any
 
 local SYSTEM = "Tutorial"
@@ -418,6 +419,12 @@ end
 	die früheren schon einmal erfüllt waren, z. B. ein Kampf braucht ein Team). Nur vorwärts.
 	Rückgabe: true, wenn sich der Schritt geändert hat.
 ]]
+--- 21.12.2026 (Wunsch des Nutzers): erster Boss besiegt? Dann ist das Tutorial zu Ende, auch wenn der Park-Schritt
+--- noch offen ist. Danach zeigt der PortalGuideController kurz den Weg zum Reise-Schild und ins Portal.
+local function firstBossBeaten(profile: any): boolean
+	return type(profile.ageProgress) == "table" and Eggs.stepOf(profile.ageProgress, Eggs.ageOrder[1]) >= Eggs.BOSS_STEP
+end
+
 local function catchUp(player: Player): boolean
 	local profile = Data.getProfile(player)
 	local tutorial = tutorialOf(profile)
@@ -425,6 +432,9 @@ local function catchUp(player: Player): boolean
 		return false
 	end
 	local current = currentStepOf(tutorial)
+	if firstBossBeaten(profile) then
+		return complete(player, if current == 0 then FLAG_AUTO else FLAG_FINISHED)
+	end
 	for index = stepCount(), current + 1, -1 do
 		if conditionMet(player, profile, index, false) then
 			return advanceTo(player, index, false) == nil
@@ -603,7 +613,7 @@ local function onProfileLoaded(player: Player)
 end
 
 --- Bereiche aus Data.ProfileChanged, nach denen sich ein Schritt erfüllt haben kann.
-local WATCHED: { [string]: boolean } = { dinos = true, team = true, battle = true, update = true, trade = true, stats = true, park = true }
+local WATCHED: { [string]: boolean } = { dinos = true, team = true, battle = true, update = true, trade = true, stats = true, park = true, ages = true }
 
 local function onProfileChanged(player: Player, what: string)
 	if not WATCHED[what] then

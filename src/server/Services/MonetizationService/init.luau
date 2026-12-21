@@ -2227,6 +2227,9 @@ local function requestPurchase(player: Player, key: any): { [string]: any }
 		if blockedCode ~= nil then
 			return reply(false, blockedCode, blockedText or "Not for sale right now.", { availableAt = availableAt })
 		end
+		if product.oneWindow == true and MonetizationService.isPurchasing(player) then
+			return reply(false, "notReady", "Please wait a moment.") -- 21.12.2026: Schlitten nie doppelt verkaufen
+		end
 	end
 
 	local simulate = entry.id == 0 and isStudioTest() and Monetization.studioTest.simulatePurchases == true
@@ -2379,6 +2382,23 @@ end
 --- Shop-Neubau 18.12.2026: Dauer-Vorteil aus einem Paket (für MeteorEventService: "MeteorLoot2x").
 function MonetizationService.hasPerk(player: Player, key: string): boolean
 	return isPlayer(player) and ShopPacks.hasPerk(player, key)
+end
+
+--- 21.12.2026 (Index-Belohnung "alles"): Gamepass für immer. Rückgabe: "granted" | "owned" | "notReady" | "failed".
+function MonetizationService.grantPerk(player: Player, key: string): string
+	if not isPlayer(player) or Monetization.gamepassByKey[key] == nil then
+		return "failed"
+	elseif not MonetizationService.isOwnershipLoaded(player) then
+		return "notReady"
+	elseif ownsPassRaw(player, key) then
+		return "owned"
+	end
+	return if ShopPacks.grantPerk(player, key) then "granted" else "failed"
+end
+
+--- 21.12.2026 (Weihnachts-Shop): eigenen Kartenrahmen gleich anlegen.
+function MonetizationService.chooseFrame(player: Player, id: string): boolean
+	return isPlayer(player) and ShopPacks.setFrameChoice(player, id)
 end
 
 --- 21.12.2026 (Video-Codes, CodesService): `count` Gratis-Eier der Art ("Coin" = höchstes offenes Münz-Ei) vergeben.

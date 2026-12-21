@@ -1797,6 +1797,14 @@ function SkyWorldBuilder.build(setId: string): (Folder?, number)
 	end
 	task.wait()
 
+	-- 21.12.2026 (Wunsch des Nutzers: "alles Flackern entfernen"): deckungsgleiche Flächen trennen
+	local okFix, errFix = pcall(function()
+		(require(script.Parent:WaitForChild("MapService"):WaitForChild("ZFix") :: ModuleScript) :: any).run(folder, 10)
+	end)
+	if not okFix then
+		warn(`[SkyWorld] {set.id}/ZFix fehlgeschlagen: {errFix}`)
+	end
+
 	local parts = 0
 	for _, d in folder:GetDescendants() do
 		if d:IsA("BasePart") then
@@ -1893,6 +1901,16 @@ function SkyWorldBuilder.kit(): any
 		ringEdges = ringEdges,
 		findSet = findSet,
 		ageOrigin = ageOrigin,
+		-- 21.12.2026: für die Unterwasserwelt (SeaWorldBuilder), gleiche Lobby- und Arena-Bauteile
+		island = island,
+		lobbyPlaza = lobbyPlaza,
+		lobbyTribune = lobbyTribune,
+		lobbyEggs = lobbyEggs,
+		benches = benches,
+		glassWall = glassWall,
+		arenaRing = arenaRing,
+		stationLook = STATION_LOOK,
+		buildStations = SkyWorldBuilder.buildStations,
 	}
 end
 

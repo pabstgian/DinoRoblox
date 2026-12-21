@@ -32,6 +32,28 @@ local TycoonScenery = require(script.Parent:WaitForChild("Tycoon") :: ModuleScri
 local TYC = TycoonConfig.enabled
 local ParkKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkKit") :: ModuleScript)
 local KulisseModule = require(script.Parent:WaitForChild("Kulisse") :: ModuleScript)
+local ParkPixel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkPixel") :: ModuleScript)
+local ParkThemes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("ParkThemes") :: ModuleScript)
+
+--- Vorplatz, Laternen, Portal und Terminal der Zusatz-Parks (21.12.2026). dino = wie bisher.
+local rgb = Color3.fromRGB
+local LOOK: { [string]: any } = {
+	dino = {
+		edge = rgb(138, 125, 104), gold = rgb(232, 169, 54), stone = rgb(201, 185, 154), tile = rgb(214, 199, 168),
+		top = rgb(68, 206, 255), bottom = rgb(15, 104, 226), title = "DINO PARK", glow = rgb(41, 200, 183),
+	},
+	dragon = {
+		edge = rgb(120, 40, 40), gold = rgb(244, 190, 72), stone = rgb(170, 162, 184), tile = rgb(190, 182, 202),
+		top = rgb(226, 82, 62), bottom = rgb(128, 28, 40), title = "DRAGON PARK", glow = rgb(255, 170, 70),
+		lamp = "D_Laterne", portal = "D_Portal", portalScale = 0.86, bowl = "D_Feuerschale",
+	},
+	ocean = {
+		edge = rgb(30, 92, 116), gold = rgb(255, 214, 120), stone = rgb(214, 204, 176), tile = rgb(228, 220, 194),
+		top = rgb(64, 226, 214), bottom = rgb(16, 92, 150), title = "OCEAN PARK", glow = rgb(90, 240, 230),
+		lamp = "M_Laterne", portal = "M_Portal", portalScale = 0.82,
+	},
+}
+local SnowPark = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("SnowPark") :: ModuleScript) :: any
 
 --- Lobby-Modelle (Zeitportal, Laterne, Bank, ...) aus ReplicatedStorage.ParkModels (kopiert von ParkService/Tycoon).
 local function lobbyModel(name: string): Model?
@@ -236,6 +258,9 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 	local fence = ParkConfig.fence
 	local front = ParkConfig.front
 	local land = ParkConfig.getLandscape()
+	local themeId = ParkThemes.of(plotIndex)
+	local look = LOOK[themeId]
+	local tail = if S.density < 0.9 then "_Handy" else ""
 
 	local folder = Instance.new("Folder")
 	folder.Name = "Plot_" .. tostring(plotIndex)
@@ -694,9 +719,9 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		local pz = half + front.plazaDepth / 2
 		local py = ground(0, pz) - .06
 		local pw = front.plazaHalfWidth * 2
-		part(frontFolder, Vector3.new(pw, .42, front.plazaDepth), W(0, py, pz), Color3.fromRGB(138, 125, 104), M.SmoothPlastic, { name = "Plaza", collide = true })
-		part(frontFolder, Vector3.new(pw - 3, .5, front.plazaDepth - 3), W(0, py + .05, pz), Color3.fromRGB(232, 169, 54), M.SmoothPlastic, { name = "PlazaGold" })
-		part(frontFolder, Vector3.new(pw - 4.2, .56, front.plazaDepth - 4.2), W(0, py + .08, pz), Color3.fromRGB(201, 185, 154), M.SmoothPlastic, { name = "PlazaStone", collide = true })
+		part(frontFolder, Vector3.new(pw, .42, front.plazaDepth), W(0, py, pz), look.edge, M.SmoothPlastic, { name = "Plaza", collide = true })
+		part(frontFolder, Vector3.new(pw - 3, .5, front.plazaDepth - 3), W(0, py + .05, pz), look.gold, M.SmoothPlastic, { name = "PlazaGold" })
+		part(frontFolder, Vector3.new(pw - 4.2, .56, front.plazaDepth - 4.2), W(0, py + .08, pz), look.stone, M.SmoothPlastic, { name = "PlazaStone", collide = true })
 		local tilesX = math.floor((pw - 6) / 8)
 		local tilesZ = math.floor((front.plazaDepth - 6) / 8)
 		for ix = 0, tilesX - 1 do
@@ -704,7 +729,7 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 				if (ix + iz) % 2 == 0 then
 					local tx = -((tilesX - 1) * 8) / 2 + ix * 8
 					local tz = pz - ((tilesZ - 1) * 8) / 2 + iz * 8
-					part(frontFolder, Vector3.new(7.6, .1, 7.6), W(tx, py + .38, tz), Color3.fromRGB(214, 199, 168), M.SmoothPlastic, { name = "PlazaTile" })
+					part(frontFolder, Vector3.new(7.6, .1, 7.6), W(tx, py + .38, tz), look.tile, M.SmoothPlastic, { name = "PlazaTile" })
 				end
 			end
 		end
@@ -712,6 +737,28 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		-- Laternen, Bänke, Pflanzkübel und Feuerschalen der Lobby am Rand des Vorplatzes (20.12.2026)
 		local deckY = py + .43
 		local function deco(name: string, x: number, z: number, yaw: number, scale: number)
+			if themeId ~= "dino" then
+				-- eigene Laternen und Schalen; Bänke und Kübel der Lobby passen nur in den Dino-Park
+				local own = if name == "Laterne" then look.lamp elseif name == "Feuerschale" then look.bowl else nil
+				if own then
+					local m = ParkPixel.place(own .. tail, W(x, deckY, z) * CFrame.Angles(0, yaw, 0), scale * 0.95, frontFolder, { collide = true, shadow = 1.5 })
+					if name == "Laterne" then
+						local head = m:FindFirstChildWhichIsA("BasePart")
+						local bulb = Instance.new("Attachment")
+						bulb.Position = Vector3.new(0, 5.6 * scale, 0)
+						bulb.Parent = head
+						if head then
+							bulb.WorldPosition = W(x, deckY + 5.6 * scale, z).Position
+						end
+						local pl = Instance.new("PointLight")
+						pl.Color = look.glow
+						pl.Range = 18
+						pl.Brightness = .42
+						pl.Parent = bulb
+					end
+				end
+				return true
+			end
 			local m = lobbyModel(name)
 			if m then
 				standOn(m, W(x, deckY, z) * CFrame.Angles(0, yaw, 0), scale, 0.05, true).Parent = frontFolder
@@ -769,10 +816,10 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 			frame.BorderSizePixel = 0
 			frame.Parent = gui
 			local grad = Instance.new("UIGradient")
-			grad.Color = ColorSequence.new(Color3.fromRGB(68, 206, 255), Color3.fromRGB(15, 104, 226))
+			grad.Color = ColorSequence.new(look.top, look.bottom)
 			grad.Rotation = 90
 			grad.Parent = frame
-			label(frame, "DINO PARK", UDim2.fromScale(0.06, 0.06), UDim2.fromScale(0.88, 0.29), Color3.fromRGB(255, 235, 65), Enum.Font.FredokaOne)
+			label(frame, look.title, UDim2.fromScale(0.06, 0.06), UDim2.fromScale(0.88, 0.29), Color3.fromRGB(255, 235, 65), Enum.Font.FredokaOne)
 			label(frame, if opts.isMine then "Your dinos in the park" else "Park of " .. opts.ownerName, UDim2.fromScale(0.05, 0.37), UDim2.fromScale(0.9, 0.17), Color3.new(1,1,1), Enum.Font.FredokaOne)
 			countLabel = label(frame, "", UDim2.fromScale(0.1, 0.58), UDim2.fromScale(0.8, 0.33), Color3.new(1, 1, 1), Enum.Font.FredokaOne)
 		end)
@@ -847,6 +894,45 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		local cf = cf0 + Vector3.new(0, gy, 0)
 		-- 20.12.2026 (Wunsch des Nutzers: Portal schwebte, Lobby-Stil): das Zeitportal der Lobby, verkleinert, mit der
 		-- Unterkante seiner sichtbaren Teile 0.5 im Boden, auf einem runden Sockel. Fehlt das Modell: alter Ring.
+		if look.portal then
+			-- Zusatz-Parks: eigenes Pixel-Portal mit leuchtender Fläche, gleiche Bedienung (durchlaufen, Prompt, Klick)
+			local pcf = cf * CFrame.new(0, .37, 0)
+			local s = look.portalScale
+			local pm = ParkPixel.place(look.portal .. tail, pcf * CFrame.new(0, -.1, 0), s, frontFolder, { shadow = 3 })
+			pm.Name = "ReturnPortal"
+			for _, sx in { -1, 1 } do
+				part(frontFolder, Vector3.new(4.4, 14, 4), pcf * CFrame.new(sx * 7.4 * s, 7, 0), look.glow, M.SmoothPlastic, { name = "PortalSeite", transparency = 1, collide = true })
+			end
+			portalCF = pcf
+			local middle = pcf * CFrame.new(0, 7.6 * s, 0)
+			for i = 1, 2 do
+				local disc = part(frontFolder, Vector3.new(8.4 * s / i ^ 0.5, 8.4 * s / i ^ 0.5, .16), middle * CFrame.new(0, 0, i * .12), if i == 1 then look.glow else look.glow:Lerp(Color3.new(0, 0, 0), .25), M.Neon, { name = "Strudel", transparency = if i == 1 then .55 else .35 })
+				table.insert(spinners, { part = disc, base = disc.CFrame, speed = if i == 1 then .8 else -1.1 })
+			end
+			local core = part(frontFolder, Vector3.new(1, 1, 1), middle, look.glow, M.SmoothPlastic, { name = "PortalKern", transparency = 1 })
+			local click = Instance.new("ClickDetector")
+			click.MaxActivationDistance = 24
+			click.MouseClick:Connect(function()
+				opts.onReturn()
+			end)
+			click.Parent = pm
+			local pl = Instance.new("PointLight")
+			pl.Color = look.glow
+			pl.Range = 20
+			pl.Brightness = .5
+			pl.Parent = core
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.ActionText = if themeId == "dragon" then "Back to the Dragon World" else ParkConfig.text.returnAction
+			prompt.ObjectText = ParkConfig.text.returnObject
+			prompt.HoldDuration = 0
+			prompt.MaxActivationDistance = S.promptDistance + 4
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = core
+			prompt.Triggered:Connect(function()
+				opts.onReturn()
+			end)
+			return
+		end
 		local zp = lobbyModel("ZeitPortal")
 		if zp then
 			zp.Name = "ReturnPortal"
@@ -1341,7 +1427,38 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 	self.plotIndex = plotIndex
 	self.folder = folder
 	local tycoon = if TYC then TycoonScenery.new(plotIndex, folder, opts.isMine, S.density < 0.9) else nil
-	local kulisse = if TYC then KulisseModule.build(plotIndex, folder, S.density < 0.9) else nil
+	-- Weihnachts-Event (21.12.2026): Schnee, Christbaum, Schneemänner und Schneefall kommen und gehen mit "ChristmasActive"
+	local winter = SnowPark.active()
+	local kulisse = if TYC then KulisseModule.build(plotIndex, folder, S.density < 0.9, winter) else nil
+	local snow: any = nil
+	local winterTimer = 0
+	local function checkWinter(dt: number)
+		winterTimer -= dt
+		if winterTimer > 0 then
+			return
+		end
+		winterTimer = 1
+		local now = SnowPark.active()
+		if now ~= winter then
+			winter = now
+			if kulisse then
+				kulisse.destroy()
+				kulisse = KulisseModule.build(plotIndex, folder, S.density < 0.9, winter)
+			end
+		end
+		if winter and snow == nil then
+			snow = SnowPark.build({
+				parent = folder, base = base, y = TycoonConfig.groundY + 0.3, phone = S.density < 0.9, radius = half,
+				-- alles auf dem Vorplatz, neben Kauf-Pads, Terminal, Portal, Laternen und Bänken
+				trees = { { 48, half + 34, 26 } },
+				snowmen = { { -48, half + 38, 150 }, { -21, half + 4.5, 180 }, { 21, half + 4.5, 180 } },
+				presents = { { 39.5, half + 39, 2.4 }, { 44, half + 43.5, 1.7 }, { 53, half + 43.5, 2.1 }, { 37.5, half + 34, 1.5 } },
+			})
+		elseif not winter and snow then
+			snow.destroy()
+			snow = nil
+		end
+	end
 	local capTimer = 0
 
 	local function animate(dt: number)
@@ -1412,6 +1529,10 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 				table.clear(queue)
 				queuePos = 1
 			end
+		end
+		checkWinter(dt)
+		if snow then
+			snow.step(dt)
 		end
 		if focus then
 			updateCliffs(dt)
@@ -1490,6 +1611,10 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 		end
 		if kulisse then
 			kulisse.destroy()
+		end
+		if snow then
+			snow.destroy()
+			snow = nil
 		end
 		table.clear(queue)
 		for _,group in cliffs do

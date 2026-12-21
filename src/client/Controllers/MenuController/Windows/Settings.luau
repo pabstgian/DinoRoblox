@@ -18,6 +18,7 @@
 	  (Tooltips: 12.12.2026 entfernt, Kit.Settings.tooltips = false)
 	  Benachrichtigungen      State-Einstellung "notifications" (Meldungen der Menüs; Kampf und Ziehen haben eigene)
 	  Pets anzeigen           CompanionController.setEnabled / setShowOthers (falls der Controller da ist)
+	  Weihnachts-Schmuck      "christmasOutfits" (ChristmasDecor.setEnabled über SettingsSaveController), nur während des Events
 	  Siegesanimation         Battle.SetVictoryAnimation (Server speichert pro Spieler)
 	  Kampf-Einladungen       Battle.SetInvitesEnabled (Server speichert pro Spieler, Stand aus Battle.GetState)
 	Handelsanfragen annehmen steht im Handelsfenster (TradeService speichert es).
@@ -48,6 +49,7 @@ local VOLUME_ROWS = {
 }
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Christmas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Christmas") :: ModuleScript) :: any
 
 --- Config/Sounds (Standard-Lautstärken, Einstellungs-Schlüssel). Fehlt es: SETTINGS.fallback*.
 local function loadSoundConfig(): any
@@ -356,18 +358,19 @@ return function(ctx)
 		local modeButtons = {}
 		local function paintMode()
 			local mode = DeviceMode.get()
+			local selected = if DeviceMode.hasExplicitChoice() then mode else "auto"
 			for id, button in modeButtons do
-				button.setColor(if id == mode then "confirm" else "inactive")
+				button.setColor(if id == selected then "confirm" else "inactive")
 			end
-			modeInfo.Text = if mode == "phone" then "Smoother, less decoration." else "Full graphics with all effects."
+			modeInfo.Text = if selected == "auto" then (if mode == "phone" then "Automatic · Mobile" else "Automatic · PC") elseif mode == "phone" then "Smoother, less decoration." else "Full graphics with all effects."
 		end
-		for i, entry in { { id = "phone", text = "Phone" }, { id = "pc", text = "PC" } } do
+		for i, entry in { { id = "auto", text = "Auto" }, { id = "phone", text = "Mobile" }, { id = "pc", text = "PC" } } do
 			modeButtons[entry.id] = UI.button({
-				name = entry.id, parent = modeRow, text = entry.text, color = "inactive", textSize = 20,
-				size = Vector2.new(106, 46), anchor = Vector2.new(1, 0.5),
-				position = UDim2.new(1, -14 - (2 - i) * 114, 0.5, 0),
+				name = entry.id, parent = modeRow, text = entry.text, color = "inactive", textSize = 17,
+				size = Vector2.new(70, 46), anchor = Vector2.new(1, 0.5),
+				position = UDim2.new(1, -14 - (3 - i) * 76, 0.5, 0),
 				onClick = function()
-					DeviceMode.set(entry.id)
+					if entry.id == "auto" then DeviceMode.useAutomatic() else DeviceMode.set(entry.id) end
 				end,
 			})
 		end
@@ -445,6 +448,19 @@ return function(ctx)
 			applyCompanions()
 		end,
 	})
+	-- 21.12.2026: nur solange das Weihnachts-Event läuft
+	if Christmas.isActive() then
+		switch({
+			parent = notifySection,
+			label = "Christmas outfits",
+			description = "Dinos wear hats, scarves and lights.",
+			value = State.getSetting("christmasOutfits") ~= false,
+			layoutOrder = nextOrder(),
+			onChanged = function(value)
+				State.setSetting("christmasOutfits", value)
+			end,
+		})
+	end
 
 	local battleSection = section("Battle")
 	UI.text({

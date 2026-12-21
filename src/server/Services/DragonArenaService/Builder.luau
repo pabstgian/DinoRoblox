@@ -33,10 +33,7 @@ local SOLID = { collide = true }
 
 Builder.FLOOR = -40
 Builder.CENTER = V3(0, -40, 224)
---- Landepunkt in der Arena und Rück-Platte (lokal je Set), Platte auf dem Lobby-Platz.
-Builder.LOBBY_PAD = V3(40, 0, 33)
-Builder.ARENA_PAD = V3(34, -40, 92)
-Builder.ARENA_LANDING = V3(0, -36, 98)
+-- 21.12.2026 (Wunsch des Nutzers): keine Teleport-Platten mehr, in die Arena kommt man nur im Kampf.
 
 local F = Builder.FLOOR
 local CZ = Builder.CENTER.Z
@@ -100,7 +97,7 @@ end
 
 --- Stein-Material auf alle glatten Bau-Teile eines Ordners (Neon, Eis, Wasser usw. bleiben).
 local STONE_NAMES = {
-	PerchRock = true, PerchPlate = true, JumpStone = true, ArenaPadBase = true, ArenaPadRing = true, ArenaPadPost = true,
+	PerchRock = true, PerchPlate = true, JumpStone = true,
 	TempleTier = true, TempleStep = true, TempleStairSide = true, ColumnBase = true, ColumnShaft = true, ColumnCap = true, RuinDrum = true, PoolRim = true,
 	EggPlinth = true, VolcanoRock = true, VolcanoRim = true, LavaRim = true, LavaCrust = true, Basalt = true, MidDisc = true, FighterPad = true, PathSlab = true,
 }
@@ -169,19 +166,6 @@ local function jumpPath(k: Kit, ctx: any, x: number, z: number, h: number, color
 		local px, pz = x + math.cos(a) * r, z + math.sin(a) * r
 		k.disc(ctx, "JumpStone", px, pz, 8, y - 1.6, y, if i % 2 == 0 then color else k.tone(color, 0.08), SOLID)
 		k.disc(ctx, "JumpStoneGlow", px, pz, 6.6, y - 2.1, y - 1.6, trim, neon())
-	end
-end
-
---- Platte, die beim Betreten versetzt (Auslöser und Text baut DragonArenaService zur Laufzeit).
-local function pad(k: Kit, ctx: any, p: Vector3, stone: Color3, glow: Color3)
-	k.disc(ctx, "ArenaPadBase", p.X, p.Z, 13, p.Y, p.Y + 0.5, stone, SOLID)
-	k.disc(ctx, "ArenaPadGlow", p.X, p.Z, 10, p.Y + 0.5, p.Y + 0.7, glow, neon(0.1))
-	ring(k, ctx, "ArenaPadRing", p.X, p.Z, 5.9, 0.9, p.Y + 0.5, 0.7, 14, k.tone(stone, 0.2))
-	for i = 0, 3 do
-		local a = rad(45 + i * 90)
-		local x, z = p.X + math.cos(a) * 7.4, p.Z + math.sin(a) * 7.4
-		k.rect(ctx, "ArenaPadPost", x - 0.6, x + 0.6, z - 0.6, z + 0.6, p.Y, p.Y + 3.4, k.tone(stone, -0.1), SOLID)
-		k.part(ctx, "ArenaPadGem", CF(x, p.Y + 4.3, z) * ANG(rad(45), 0, rad(45)), V3(1.2, 1.2, 1.2), glow, neon())
 	end
 end
 
@@ -509,8 +493,6 @@ function Builder.build(setId: string): number
 	perch(k, ctx, th, rng, -150, 140, 30, rock, trim, eggs)
 	perch(k, ctx, th, rng, 150, 140, 42, rock, trim, eggs)
 	jumpPath(k, ctx, 152, 300, 46, k.tone(rock, 0.1), trim)
-	pad(k, ctx, Builder.LOBBY_PAD, th.stone, th.portal)
-	pad(k, ctx, Builder.ARENA_PAD, th.stone, th.portal)
 	finish(out, if setId == "Feuer" then Enum.Material.Basalt elseif setId == "Eis" then Enum.Material.Slate else Enum.Material.Rock)
 	local old = arena:FindFirstChild("Boden")
 	if old then

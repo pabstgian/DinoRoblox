@@ -618,4 +618,78 @@ function VariantLook.step(model: Model, variantId: string, t: number)
 	end
 end
 
+local shinyColors: { [string]: Color3 } = {
+	-- 21.12.2026 (Wunsch des Nutzers): fast weiss, nur ein Hauch Blau
+	g = Color3.fromRGB(215, 223, 227), gl = Color3.fromRGB(226, 238, 242),
+	gd = Color3.fromRGB(181, 195, 203), gdd = Color3.fromRGB(146, 158, 171),
+	b = Color3.fromRGB(240, 243, 245), bd = Color3.fromRGB(204, 213, 219),
+}
+
+-- Nur einmal beim Bau. Mehrere Begleiter teilen sich wenige Studs Boden,
+-- deshalb keine überlappenden Lichtquellen oder grossen additiven Flächen.
+--- 21.12.2026 (Wunsch des Nutzers): gleicher Look in Lobby und Park; Shiny leuchtet dabei sichtbar.
+function VariantLook.soften(model: Model, variant: string)
+	if variant == "None" then return end
+	local shiny = variant == "Diamond"
+	local fx = model:FindFirstChild("VariantLook")
+	if fx then
+		for _, obj in fx:GetDescendants() do
+			if obj:IsA("PointLight") then
+				if shiny then
+					obj.Brightness = .7
+					obj.Color = obj.Color:Lerp(Color3.new(1, 1, 1), .7)
+				else
+					obj:Destroy()
+				end
+			elseif obj:IsA("ParticleEmitter") then
+				local haze = obj.Name:find("Aura") or obj.Name:find("Glow") or obj.Name:find("Nebula")
+				obj.Rate *= if haze then .08 elseif shiny then .88 else .24
+				obj.LightEmission = math.min(obj.LightEmission, if haze then .08 elseif shiny then .85 else .3)
+				if shiny then -- Funken weisser
+					local colors = {}
+					for _, key in obj.Color.Keypoints do
+						table.insert(colors, ColorSequenceKeypoint.new(key.Time, key.Value:Lerp(Color3.new(1, 1, 1), .7)))
+					end
+					obj.Color = ColorSequence.new(colors)
+				end
+				local keys = {}
+				for _, key in obj.Transparency.Keypoints do
+					local opacity = (1 - key.Value) * (if haze then .18 elseif shiny then .95 else .56)
+					table.insert(keys, NumberSequenceKeypoint.new(key.Time, 1 - opacity))
+				end
+				obj.Transparency = NumberSequence.new(keys)
+			elseif obj:IsA("BasePart") and obj.Name == "Speck" then
+				if not shiny then
+					obj.Material = Enum.Material.SmoothPlastic
+					obj.Transparency = .28
+				end
+			end
+		end
+	end
+	local hl = model:FindFirstChild("VariantLookHighlight")
+	if hl and hl:IsA("Highlight") then
+		if shiny then
+			hl.FillColor = Color3.fromRGB(235, 245, 249)
+		end
+		hl.FillTransparency = if shiny then .84 else math.max(.94, hl.FillTransparency)
+		hl.OutlineTransparency = .53
+	end
+	-- Eisblau mit unterscheidbaren Rücken-, Flanken- und Bauchtönen.
+	for _, part in model:GetDescendants() do
+		if not part:IsA("BasePart") or part:GetAttribute("FaceInk") then continue end
+		local role = part:GetAttribute("Role")
+		if not role then continue end
+		if variant == "Diamond" and role ~= "am" and role ~= "k" and role ~= "p" and role ~= "pd" then
+			local shade = shinyColors[role]
+			if shade then part.Color = shade end
+			-- helle Stellen glühen eisblau
+			part.Material = if role == "gl" then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			part.Reflectance = .08
+			part.Transparency = 0
+		elseif part.Material == Enum.Material.Neon and role ~= "am" then
+			part.Material = Enum.Material.SmoothPlastic
+		end
+	end
+end
+
 return VariantLook

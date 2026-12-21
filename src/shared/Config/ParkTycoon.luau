@@ -24,6 +24,7 @@
 ]]
 
 local Park = require(script.Parent.Park)
+local ParkThemes = require(script.Parent.ParkThemes)
 
 local T = {}
 
@@ -330,6 +331,35 @@ function T.hillHeight(x: number, z: number): number
 	local fade = math.clamp(edge / 70, 0, 1)
 	local n = math.noise(x / 90, z / 90, 1.7) * 9 + math.noise(x / 31, z / 31, 5.2) * 3
 	return math.max(0, (s ^ 1.2 * H.height + n * math.clamp(t * 2, 0, 1)) * fade)
+end
+
+--- Schwebende Insel des Drachen-Parks (21.12.2026): so viele Studs liegt (x, z) innerhalb des Rands (< 0 = in der Luft).
+--- Fläche der Parkstufe + Rand, Vorplatz und grosser See, runde Ecken, gewellter Rand. Server (Terrain) und Client
+--- (Deko am Rand) rechnen mit derselben Funktion.
+function T.islandInset(level: number, x: number, z: number): number
+	local I = ParkThemes.island
+	local function box(x0: number, x1: number, z0: number, z1: number, round: number): number
+		local dx = math.abs(x - (x0 + x1) / 2) - (x1 - x0) / 2 + round
+		local dz = math.abs(z - (z0 + z1) / 2) - (z1 - z0) / 2 + round
+		return round - math.sqrt(math.max(dx, 0) ^ 2 + math.max(dz, 0) ^ 2) - math.min(math.max(dx, dz), 0)
+	end
+	local x0, x1, z0, z1 = T.rect(level)
+	local m = I.margin
+	local p = I.plaza
+	local L = T.bigLake
+	local d = math.max(
+		box(x0 - m, x1 + m, z0 - m, z1 + m, 22),
+		box(p.x0, p.x1, p.z0, p.z1, 26),
+		L.r + L.beach + 22 - math.sqrt((x - L.x) ^ 2 + (z - L.z) ^ 2)
+	)
+	return d + math.noise(x / 38, z / 38, 3.3) * 6 + math.noise(x / 13, z / 13, 7.1) * 2
+end
+
+--- Dicke des Felsens unter der Wiese: aussen dünn, innen tief, nach unten zerklüftet.
+function T.islandDepth(inset: number, x: number, z: number): number
+	local t = math.clamp(inset / 95, 0, 1)
+	local n = math.noise(x / 24, z / 24, 5.7) * 14 + math.noise(x / 9, z / 9, 2.2) * 6
+	return math.max(7 + t ^ 0.8 * ParkThemes.island.depth + n * math.clamp(inset / 30, 0, 1), 6)
 end
 
 ---------------------------------------------------------------------------

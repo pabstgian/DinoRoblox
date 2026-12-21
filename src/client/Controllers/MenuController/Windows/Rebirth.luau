@@ -71,8 +71,8 @@ local SETTINGS = {
 	--- Bestätigung "BIST DU SICHER?" (Kit.confirm): höchstens 4 Einträge je Liste mit etwa 26 Zeichen, sonst wird es
 	--- auf dem Handy eng. Die ausführlichen Listen schickt der Server (state.loses / state.keeps, Config/Rebirth).
 	confirmLoses = { "Dinos not in the park", "All coins (start: 300)", "Park upgrades", "Eras and eggs" },
-	confirmKeeps = { "Dinos in the park (level 1) *", "Luck and money bonus", "Fossils, potions, traits", "Purchases, trophies, index" },
-	confirmNote = "* Locked until their era is open again.",
+	confirmKeeps = { "Dinos in your park *", "Luck and money bonus", "Fossils, potions, traits", "Purchases, trophies, index" },
+	confirmNote = "* They stay there for good, you can't use them.",
 	--- Warnfenster (19.12.2026, Wunsch des Nutzers): Grösse und Knopf-Breiten (Rebirth, Zum Park, Zurück).
 	confirmSize = Vector2.new(690, 400),
 	confirmButtons = { 230, 190, 160 },

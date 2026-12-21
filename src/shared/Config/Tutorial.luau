@@ -345,6 +345,26 @@ Tutorial.arrow = {
 			Vector3.new(-26, 0, 22),
 			Vector3.new(-10, 0, 40),
 		},
+		-- 21.12.2026: zum Reise-Schild (nach dem ersten Boss): vom Kampf-Terminal rechts am Sockel vorbei
+		["zone:Travel"] = {
+			Vector3.new(0, 0, 42),
+			Vector3.new(0, 0, 29),
+			Vector3.new(16, 0, 22),
+			Vector3.new(25, 0, 14),
+			Vector3.new(26, 0, -14),
+		},
+		-- dasselbe Ziel, wenn man nördlich davon steht (Ei-Tribüne, Spawn): Treppe runter, um die Pflanzkübel
+		["zone:Travel@nord"] = {
+			Vector3.new(-54, 7, -70.5),
+			Vector3.new(-44, 7, -75),
+			Vector3.new(-34, 7, -78.5),
+			Vector3.new(-24, 7, -80.5),
+			Vector3.new(-17.3, 7, -78),
+			Vector3.new(-16, 0.2, -65.5),
+			Vector3.new(-16, 0.2, -59),
+			Vector3.new(0, 0, -47),
+			Vector3.new(15, 0, -42),
+		},
 	},
 	--- Lauflicht: Wellen pro Sekunde, Versatz je Spitze.
 	waveSpeed = 2.2,

@@ -8,7 +8,9 @@
 	    Team-Test                        Der Server läuft bei Roblox (IsStudio() = false). Erkannt wird er daran, dass
 	                                     LogService:GetLogHistoryAsync NUR im Team-Test geht (sonst Fehler). Dort nur
 	                                     für den Besitzer des Spiels und TESTER_USER_IDS.
-	    Live-Spiel                       ausschliesslich das Konto aus Server.CanUseLiveConsole.
+	    Live-Spiel                       Vollzugriff nur für das Konto aus Server.CanUseLiveConsole.
+	                                     Bis TEMP_LIVE_PROGRESS_UNTIL können andere Spieler ihren eigenen
+	                                     Fortschritt ändern. Die Freigabe endet, die Änderungen bleiben.
 	ACHTUNG: Live-Spiel und Team-Test benutzen die ECHTEN Spielstände (kein "_Studio"-Speicher).
 	Was die Konsole dort gibt oder zurücksetzt, gilt für den echten Spielstand dieses Kontos.
 
@@ -23,6 +25,7 @@
 	               normaler Beleg-Weg, wird im jeweiligen Spielstand gespeichert)
 	    potion     Glückstrank-Zeit einer Stufe (Config/Luck.luau potionTiers) direkt verlängern
 	    meteor     Meteoritenschauer sofort starten (für alle auf dem Server; MeteorEventService.trigger, 15.12.2026)
+	    christmas  Weihnachts-Tests: Schlitten, Rentier, Drachen-Schlitten, Geschenke, Boss, Schnee ... (ConsoleChristmas)
 	    completeBiomes  Alle Dino-Zeitalter abschliessen, ohne Belohnungen zu vergeben
 	    timeMachine     Zusätzlich Rebirths bis zur Zeitmaschine und nächste Kamerafahrt freischalten (falls vorhanden)
 	    dragonWorld     Alles für die Drachenwelt geben (Rebirths, Bosse, Startgeld) und gleich hinreisen (21.12.2026)
@@ -54,6 +57,8 @@ local machineService = script.Parent:FindFirstChild("TimeMachineService")
 local Machine: any = if machineConfig and machineService then require(machineConfig :: ModuleScript) else nil
 
 local SYSTEM = "DevConsole"
+-- TEMPORARY live self-service progress through December 27. Set to 0 to disable.
+local TEMP_LIVE_PROGRESS_UNTIL = 1798416000 -- 2026-12-28 00:00:00 UTC
 --- Längste Trankzeit pro Klick (Minuten).
 local MAX_MINUTES = 24 * 60
 --- Weitere Konten, die die Konsole im Team-Test bekommen (der Besitzer des Spiels hat sie immer).
@@ -129,6 +134,7 @@ local function canChangeProgress(player: Player): boolean
 	return player.Parent == Players and Data.isLoaded(player)
 		and not Data.isTradeBusy(player) and not trade.isTrading(player)
 		and not battle.isInBattle(player) and not player:GetAttribute("InBattle")
+		and not player:GetAttribute("InBossRaid")
 		and not draw.isDrawing(player) and mon ~= nil and not mon.isPurchasing(player)
 		and (not Machine or player:GetAttribute(Machine.attributes.trip) == nil)
 end
@@ -158,7 +164,7 @@ local function completeBiomes(player: Player, unlockMachine: boolean): { [string
 	local tutorial = require(script.Parent.TutorialService) :: any
 	local tutorialConfig = require(ConfigFolder.Tutorial) :: any
 	if unlockMachine and player:GetAttribute(Machine.attributes.world) ~= nil then
-		return reply(false, "Kehre zuerst durch das Portal in die Dino-Welt zurück.")
+		return reply(false, "Kehre zuerst über das Travel-Schild in die Dino-Welt zurück.")
 	end
 	local ok, skipped = Data.update(player, function(profile: any)
 		local progress = profile.ageProgress
@@ -231,7 +237,7 @@ local function enterDragonWorld(player: Player): { [string]: any }
 	local machine = require(machineService :: ModuleScript) :: any
 	local ageId = Eggs.highestOpenAge(Dragons.savedProgress(Data.getProfile(player)))
 	if not machine.travelToSky(player, ageId) then
-		return reply(false, "Freigeschaltet, aber die Reise ging nicht. Lauf durch das Portal in der Mitte.")
+		return reply(false, "Freigeschaltet, aber die Reise ging nicht. Geh zum Travel-Schild neben dem Sockel.")
 	end
 	return reply(true, "Willkommen in der Drachenwelt!")
 end
@@ -255,10 +261,85 @@ local function sortedEntries(list: any): { any }
 	return result
 end
 
-local function catalog(player: Player, compact: boolean?): { [string]: any }
-	if not Data.isLoaded(player) then
-		return reply(false, "Spielstand lädt noch.")
+-- Never authorize from replicated attributes. The full console and purchase
+-- simulation still use their original, independent server-side policy.
+local function progressAllowed(player: Player): boolean
+	return mode == "live" and os.time() < TEMP_LIVE_PROGRESS_UNTIL
+		and typeof(player) == "Instance" and player:IsA("Player")
+		and player.Parent == Players and Players:GetPlayerByUserId(player.UserId) == player
+end
+
+local progressStats: { [string]: boolean } = {
+	coins = true, fossils = true, rebirths = true,
+	draws = true, -- current rebirth only, never totalDraws or packsOpened
+}
+
+-- Restrict new grants to regular stand species and lab recipes with two
+-- ordinary parents. Dinos.byId also contains shop-only species and Godlies.
+local standEggs: { [string]: boolean } = {}
+local species: { [string]: boolean } = {}
+for _, egg in Eggs.list do
+	if (egg.kind == "Coins" or egg.kind == "Fossils" or egg.kind == "Special")
+		and (egg.currency == "Coins" or egg.currency == "Fossils") then
+		standEggs[egg.id] = true
+		-- Only actual egg rewards. Dragon variants share the base species' home egg.
+		for _, id in egg.pool do species[id] = true end
 	end
+end
+local Hybrids = require(ConfigFolder:WaitForChild("Hybrids") :: ModuleScript)
+for _, recipe in Hybrids.list do
+	if species[recipe.parents[1]] and species[recipe.parents[2]] then
+		species[recipe.id] = true
+	end
+end
+
+local function editable(dino: any): boolean
+	return dino ~= nil and not dino.paid and dino.tradeId == nil and species[dino.dinoId] == true
+end
+
+local function progressCommand(player: Player, action: any, key: any, amount: any): boolean
+	if action == "completeBiomes" or action == "timeMachine" then
+		return key == nil and amount == nil
+	elseif action == "coins" or action == "fossils" then
+		return key == nil and type(amount) == "number"
+	elseif type(key) ~= "string" then
+		return false
+	elseif action == "setStat" then
+		return progressStats[key] == true and type(amount) == "number"
+	elseif action == "openEgg" then
+		return standEggs[key] == true and amount == 1 -- Triple Open requires a pass
+	elseif action == "giveDino" then
+		return species[key] == true and type(amount) == "table"
+	elseif action == "editDino" then
+		local profile = Data.getProfile(player)
+		return type(amount) == "table" and profile ~= nil and editable(profile.dinos[key])
+	end
+	return false
+end
+
+local function filterDinosaurs(result: any, profile: any)
+	-- ConsoleDinos shares its catalog between callers. Rebuild both arrays
+	-- and translate each owned row's species index without touching the cache.
+	local visible, owned = {}, {}
+	local remap: { [number]: number } = {}
+	for index, entry in result.dinos do
+		if species[entry.id] then
+			table.insert(visible, entry)
+			remap[index] = #visible
+		end
+	end
+	for _, row in result.ownedDinos do
+		local index = remap[row[2]]
+		if index and editable(profile.dinos[row[1]]) then
+			local copy = table.clone(row)
+			copy[2] = index
+			table.insert(owned, copy)
+		end
+	end
+	result.dinos, result.ownedDinos = visible, owned
+end
+
+local function privilegedCatalog(player: Player)
 	local mon = getMonetization()
 	local passes = {}
 	for _, pass in sortedEntries(Monetization.gamepasses) do
@@ -295,7 +376,26 @@ local function catalog(player: Player, compact: boolean?): { [string]: any }
 			})
 		end
 	end
+	return passes, products, potions
+end
+
+local function catalog(player: Player, compact: boolean, progressOnly: boolean): { [string]: any }
+	if not Data.isLoaded(player) then
+		return reply(false, "Spielstand lädt noch.")
+	end
+	local passes, products, potions = {}, {}, {}
+	if not progressOnly then
+		passes, products, potions = privilegedCatalog(player)
+	end
+	local stats, eggs = {}, {}
+	for _, row in require(ServerScriptService.Server.ConsoleStats).catalog(player) do
+		if not progressOnly or progressStats[row.key] then table.insert(stats, row) end
+	end
+	for _, row in require(ServerScriptService.Server.ConsoleEggs).catalog(player) do
+		if not progressOnly or standEggs[row.id] then table.insert(eggs, row) end
+	end
 	local profile = Data.getProfile(player)
+	if not profile then return reply(false, "Spielstand lädt noch.") end
 	local completed = 0
 	for _, age in Eggs.ageOrder do
 		if profile and Eggs.stepOf(profile.ageProgress, age) >= Eggs.BOSS_STEP then
@@ -304,12 +404,14 @@ local function catalog(player: Player, compact: boolean?): { [string]: any }
 	end
 	local result: {[string]: any} = {
 		ok = true,
-		eggs = require(ServerScriptService.Server.ConsoleEggs).catalog(player),
-		stats = require(ServerScriptService.Server.ConsoleStats).catalog(player),
+		progressOnly = progressOnly,
+		eggs = eggs,
+		stats = stats,
 		freeDinoSlots = Data.getFreeSlots(player),
-		hasGodlyPreview = true,
-		hasMeteor = script.Parent:FindFirstChild("MeteorEventService") ~= nil,
+		hasGodlyPreview = not progressOnly,
+		hasMeteor = not progressOnly and script.Parent:FindFirstChild("MeteorEventService") ~= nil,
 		hasTimeMachine = Machine ~= nil,
+		christmas = if progressOnly then nil else require(ServerScriptService.Server.ConsoleChristmas).catalog(),
 		requiredRebirths = if Machine then Machine.requiredRebirths else nil,
 		rebirths = if profile then profile.rebirth.count else 0,
 		completedBiomes = completed,
@@ -327,13 +429,17 @@ local function catalog(player: Player, compact: boolean?): { [string]: any }
 		for field, value in require(ServerScriptService.Server.ConsoleDinos).catalog(player) do
 			result[field] = value
 		end
+		if progressOnly then filterDinosaurs(result, profile) end
 	end
 	return result
 end
 
-local function doAction(player: Player, action: any, key: any, amount: any): { [string]: any }
+local function doAction(player: Player, action: any, key: any, amount: any, progressOnly: boolean): { [string]: any }
 	if not Data.isLoaded(player) then
 		return reply(false, "Spielstand lädt noch.")
+	end
+	if progressOnly and not progressCommand(player, action, key, amount) then
+		return reply(false, "Diese Aktion ist nicht verfügbar.")
 	end
 	if action == "godlyPair" then
 		-- Ziel ist immer der Aufrufer. Keine IDs oder Dino-Daten vom Client.
@@ -357,7 +463,7 @@ local function doAction(player: Player, action: any, key: any, amount: any): { [
 	end
 	if action == "coins" or action == "fossils" or action == "setStat"
 		or action == "openEgg" or action == "giveDino" or action == "editDino" then
-		if not canChangeProgress(player) then
+		if not canChangeProgress(player) or (progressOnly and not progressAllowed(player)) then
 			return reply(false, "Beende zuerst Kampf, Handel, Kauf, Schlüpfen oder Zeitreise.")
 		end
 		if action == "openEgg" then
@@ -412,7 +518,7 @@ local function doAction(player: Player, action: any, key: any, amount: any): { [
 		if key ~= (if action == "reset" then "RESET" else nil) or amount ~= nil then
 			return reply(false, "Ungültige Bestätigung oder Anfrage.")
 		end
-		if not canChangeProgress(player) then
+		if not canChangeProgress(player) or (progressOnly and not progressAllowed(player)) then
 			return reply(false, "Beende zuerst Kampf, Handel, Kauf, Schlüpfen oder Zeitreise.")
 		end
 		if action == "reset" then
@@ -422,6 +528,12 @@ local function doAction(player: Player, action: any, key: any, amount: any): { [
 			return enterDragonWorld(player)
 		end
 		return completeBiomes(player, action == "timeMachine")
+	end
+	if action == "christmas" then -- 21.12.2026: Weihnachts-Tests (nur mit vollem Zugriff, siehe progressCommand)
+		if type(key) ~= "string" or amount ~= nil or not canChangeProgress(player) then
+			return reply(false, "Beende zuerst Kampf, Handel, Kauf, Schlüpfen oder Zeitreise.")
+		end
+		return require(ServerScriptService.Server.ConsoleChristmas).run(player, key, enterDragonWorld)
 	end
 	if action == "meteor" then
 		local module = script.Parent:FindFirstChild("MeteorEventService")
@@ -441,10 +553,11 @@ end
 local function bindRemotes()
 	local running: { [Player]: boolean } = {}
 	Net.func(SYSTEM, "GetCatalog").OnServerInvoke = function(player: Player, compact: any)
-		if not allowed(player) or not Net.rateLimit(player, "DevConsole.GetCatalog", 8) then
+		local progressOnly = not allowed(player)
+		if (progressOnly and not progressAllowed(player)) or not Net.rateLimit(player, "DevConsole.GetCatalog", 8) then
 			return { ok = false }
 		end
-		local ok, result = pcall(catalog, player, compact == true)
+		local ok, result = pcall(catalog, player, compact == true, progressOnly)
 		if not ok then
 			warn(`[DevConsole] GetCatalog: {tostring(result)}`)
 			return { ok = false }
@@ -452,14 +565,15 @@ local function bindRemotes()
 		return result
 	end
 	Net.func(SYSTEM, "Do").OnServerInvoke = function(player: Player, action: any, key: any, amount: any)
-		if not allowed(player) or not Net.rateLimit(player, "DevConsole.Do", 8) then
+		local progressOnly = not allowed(player)
+		if (progressOnly and not progressAllowed(player)) or not Net.rateLimit(player, "DevConsole.Do", 8) then
 			return reply(false, "Zu schnell.")
 		end
 		if running[player] then
 			return reply(false, "Aktion läuft bereits.")
 		end
 		running[player] = true
-		local ok, result = pcall(doAction, player, action, key, amount)
+		local ok, result = pcall(doAction, player, action, key, amount, progressOnly)
 		running[player] = nil
 		if not ok then
 			warn(`[DevConsole] {tostring(action)}: {tostring(result)}`)
@@ -469,14 +583,31 @@ local function bindRemotes()
 	end
 end
 
+-- One expiry timer per live server. No player references survive a departure.
+local function expireProgress()
+	local remaining = TEMP_LIVE_PROGRESS_UNTIL - os.time()
+	if remaining > 0 then
+		task.delay(remaining, expireProgress)
+		return
+	end
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("DevConsoleProgress") then
+			player:SetAttribute("DevConsoleProgress", nil)
+		end
+	end
+end
+
 local function enable()
-	-- Erst beim Beitritt des berechtigten Kontos braucht ein Live-Server die Remotes.
+	-- Bind once, before signalling either interface to the first eligible caller.
 	local bound = mode ~= "live"
 	if bound then
 		bindRemotes()
+	else
+		expireProgress()
 	end
 	local function mark(player: Player)
-		if not allowed(player) or player.Parent ~= Players then
+		local authorized = allowed(player)
+		if player.Parent ~= Players or (not authorized and not progressAllowed(player)) then
 			return
 		end
 		if not bound then
@@ -484,8 +615,12 @@ local function enable()
 			bound = true
 		end
 		-- Die Attribute steuern nur die Anzeige. Die Berechtigung prüft immer der Server.
-		player:SetAttribute("DevConsoleMode", mode)
-		player:SetAttribute("DevConsole", true)
+		if authorized then
+			player:SetAttribute("DevConsoleMode", mode)
+			player:SetAttribute("DevConsole", true)
+		else
+			player:SetAttribute("DevConsoleProgress", true)
+		end
 	end
 	Players.PlayerAdded:Connect(mark)
 	for _, player in Players:GetPlayers() do

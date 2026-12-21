@@ -193,6 +193,14 @@ byId.Runenpanzer = { id = "Runenpanzer", displayName = "Runenpanzer", portal = "
 -- 20.12.2026 Kronarok: nur Bestenlisten-Belohnung (Wochen-Top-3, LeaderboardService/Weekly.luau). Nicht in list/Portalen/Eiern.
 byId.Kronarok = { id = "Kronarok", displayName = "Kronarok", portal = "Kreide", isDinosaur = true }
 
+-- 21.12.2026 Weihnachts-Event: 5 Limited-Dinos, nur aus dem Weihnachts-Ei (Config/Christmas.egg). Nur in byId: in keinem
+-- Portal, keinem normalen Ei und nicht im Index-Katalog. Bleiben nach dem Event gültig (gekauft = behalten).
+byId.XmasRaptor = { id = "XmasRaptor", displayName = "Gingerbread Raptor", portal = "Eiszeit", isDinosaur = true }
+byId.XmasAnky = { id = "XmasAnky", displayName = "Snowman Ankylosaurus", portal = "Eiszeit", isDinosaur = true }
+byId.XmasLongneck = { id = "XmasLongneck", displayName = "Snowman Longneck", portal = "Eiszeit", isDinosaur = true }
+byId.XmasTrike = { id = "XmasTrike", displayName = "Icicle Triceratops", portal = "Eiszeit", isDinosaur = true }
+byId.SantaRex = { id = "SantaRex", displayName = "Santa Rex", portal = "Eiszeit", isDinosaur = true }
+
 -- 20.12.2026: Drachen der Drachenwelt, sobald Config/Dragons.live = true ist (nur hier, nicht in list)
 ;(require :: any)(script.Parent:WaitForChild("Dragons")).extendDinos(byId)
 

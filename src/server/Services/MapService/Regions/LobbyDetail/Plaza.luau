@@ -6,7 +6,7 @@
 	          der Mauer, 4 gepflasterte Wege mit Kanten (Tribüne, Glaswand, Park-Durchgang, Fusions-Treppe; seit
 	          09.12.2026 auch schräg, der Fusions-Weg kommt gerade aus der gedrehten Treppe),
 	          rundes Medaillon unter dem Spawn
-	  field   Muster-Feld unter dem Zeitalter-Portal: Grundplatte, Rahmen, Eck-Rauten, Innenscheibe, Kreis-Band,
+	  field   Muster-Feld unter dem Zeitalter-Portal: Grundplatte, Rahmen, Innenscheibe, Kreis-Band,
 	          8 Strahlen
 	  walls   niedrige Steinmauer mit Abdeckplatte, Pfeiler an Ecken und alle Look.wall.pilasterEvery Studs,
 	          unsichtbare Kartengrenze darüber (Kanten wie Stufe A, Glaswand und Tribüne frei)
@@ -138,13 +138,7 @@ function Plaza.field(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	Blocks.rect(ctx, "FieldFrame", cx - half, cx + half, cz + half - fr, cz + half, 0, hts.frame, col.fieldLine, ln)
 	Blocks.rect(ctx, "FieldFrame", cx - half, cx - half + fr, cz - half + fr, cz + half - fr, 0, hts.frame, col.fieldLine, ln)
 	Blocks.rect(ctx, "FieldFrame", cx + half - fr, cx + half, cz - half + fr, cz + half - fr, 0, hts.frame, col.fieldLine, ln)
-	local co = f.corner
-	for _, sx in { -1, 1 } do
-		for _, sz in { -1, 1 } do
-			local d = half - fr - co * 0.75
-			Blocks.box(ctx, "FieldCorner", V3(cx + sx * d, hts.corner / 2, cz + sz * d), V3(co, hts.corner, co), col.plazaAlt, Kit.deco(mat.plazaAlt, { yaw = 45 }))
-		end
-	end
+	-- 21.12.2026 (Wunsch des Nutzers): keine Eck-Rauten mehr, die Strahlen laufen bis in die Ecken des Rahmens
 	Kit.cylY(ctx, "FieldInner", cx, 0, hts.inner, cz, f.innerRadius * 2, col.fieldInner, ov)
 	local r = f.circleRadius
 	local w = f.circleWidth
@@ -158,7 +152,7 @@ function Plaza.field(rc: Contracts.RegionCtx, st: Kit.Style, parent: Instance)
 	for k = 0, 7 do
 		local a = k * math.pi / 4
 		local diag = k % 2 == 1
-		local r1 = if diag then (half - fr - co * 1.5) * math.sqrt(2) else half - fr
+		local r1 = if diag then (half - fr) * math.sqrt(2) - rw / 2 else half - fr
 		local r0 = f.innerRadius
 		Blocks.along(ctx, "FieldRay", cx + math.cos(a) * r0, cz + math.sin(a) * r0, cx + math.cos(a) * r1, cz + math.sin(a) * r1, 0, rw, 0, hts.ray, col.fieldLine, ln)
 	end

@@ -118,6 +118,7 @@ local ERROR_TEXT: { [string]: string } = {
 	notOwned = "This dino doesn't belong to you.",
 	inTrade = "This dino is in a trade right now.",
 	vaultLocked = "This dino is in the vault.",
+	inPark = "This dino is in your park.",
 	tooMany = "All pet slots are taken.",
 	noFreeSlot = "All pet slots are taken.",
 	duplicate = "A dino can only be a pet once.",
@@ -636,8 +637,9 @@ local function equipBest(player: Player, mode: any): (boolean, string?)
 	type Candidate = { uid: string, coins: number, luck: number, equipped: boolean }
 	local candidates: { Candidate } = {}
 	local maxCoins, maxLuck = 0, 0
+	local exhibits = ProfileData.exhibitSet(profile) -- 21.12.2026: Ausstellungsstücke sind nicht im Inventar
 	for uid, dino in profile.dinos do
-		if type(uid) == "string" and type(dino) == "table" and dino.tradeId == nil and require(game:GetService("ReplicatedStorage").Shared.Config.Eggs).vaultAge(dino, profile.ageProgress) == nil then
+		if type(uid) == "string" and type(dino) == "table" and dino.tradeId == nil and not exhibits[uid] and require(game:GetService("ReplicatedStorage").Shared.Config.Eggs).vaultAge(dino, profile.ageProgress) == nil then
 			local coins, luck = valuesOf(dino)
 			coins *= traitFactor
 			if coins > 0 or luck > 0 then

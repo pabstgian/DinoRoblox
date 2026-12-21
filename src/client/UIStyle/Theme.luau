@@ -94,6 +94,7 @@ Theme.families = {
 	amber = pair("#FFE55A", "#FF901F"),
 	yellow = pair("#FFE35E", "#FF9624"),
 	season = pair("#FF963E", "#ED214C"),
+	christmas = pair("#FF5A5F", "#B8141F"), -- Weihnachts-Shop (21.12.2026)
 }
 
 --- Welche Familie hat welches Menü (Phase 2 hält sich daran).

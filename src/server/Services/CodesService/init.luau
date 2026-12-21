@@ -61,6 +61,10 @@ local function redeem(player: Player, text: any)
 	if entry == nil then
 		return reply(false, "unknown")
 	end
+	local ChristmasService: any = if entry.christmas then require(script.Parent:WaitForChild("ChristmasService") :: ModuleScript) else nil
+	if ChristmasService and not ChristmasService.isActive() then
+		return reply(false, "unknown")
+	end
 	local reward = entry
 	local ok, marked = Data.update(player, function(profile: any)
 		if type(profile.extra) ~= "table" then
@@ -108,6 +112,11 @@ local function redeem(player: Player, text: any)
 			table.insert(shown, { text = reward.eggText, icon = "egg" })
 		else
 			warn(`[Codes] {code}: {reward.eggs} Ei(er) für {player.Name} nicht vergeben: {tostring(queued)}`)
+		end
+	end
+	if ChristmasService and (reward.presents or 0) > 0 then
+		if ChristmasService.addPresents(player, reward.presents, "code") then
+			table.insert(shown, 1, { text = reward.presentsText, icon = "gift" })
 		end
 	end
 	return reply(true, "done", shown)

@@ -1486,6 +1486,14 @@ return function(ctx)
 			end
 			local oddsW, gap = if offers[1].showsOdds then 62 else 0, 10
 			local buttonW = math.floor((width - oddsW - gap * (#offers - (if oddsW > 0 then 0 else 1))) / #offers)
+			-- 21.12.2026 (Wunsch des Nutzers): Ersparnis gegenüber Einzelkäufen, gerechnet aus dem Preis für 1 Ei
+			local tagW = if buttonW < 130 then 46 else 62 -- Handy: schmaler, damit "SAVE …" daneben passt
+			local single = 0
+			for _, offer in offers do
+				if string.match(offer.key, "%d+$") == "1" then
+					single = tonumber(offer.priceRobux) or 0
+				end
+			end
 			for i, offer in offers do
 				local button = priceButton(row, offer, Vector2.new(buttonW, height), 12, function()
 					withEgg(egg.id, 1.5, function()
@@ -1494,7 +1502,15 @@ return function(ctx)
 				end)
 				button.button.Position = UDim2.fromOffset((i - 1) * (buttonW + gap), 0)
 				local n = tonumber(string.match(offer.key, "%d+$")) or 1
-				ribbon(row, if n == 1 then "1 EGG" else `{n} EGGS`, SETTINGS.badgeAmber, UDim2.fromOffset((i - 1) * (buttonW + gap) + 6, -11), 62, 19)
+				ribbon(row, if n == 1 then "1 EGG" else `{n} EGGS`, SETTINGS.badgeAmber, UDim2.fromOffset((i - 1) * (buttonW + gap) + 5, -11), tagW, 19)
+				local saved = single * n - (tonumber(offer.priceRobux) or 0)
+				if n > 1 and single > 0 and saved > 0 then
+					local room = buttonW - tagW - 13
+					local long = room >= 112
+					local saveW = if long then 112 else math.min(room, 72)
+					local save = ribbon(row, if long then `SAVE {saved} ROBUX` else `SAVE {saved}`, SETTINGS.badgeRed, UDim2.fromOffset((i - 1) * (buttonW + gap) + buttonW - saveW - 5, -11), saveW, 19)
+					save.Name = "Save"
+				end
 			end
 			if oddsW > 0 then
 				oddsButton(row, offers[1], UDim2.new(1, 0, 0, math.floor((height - 32) / 2)), 13, "Odds", oddsW, function()
@@ -1518,7 +1534,7 @@ return function(ctx)
 			dinoVp.Size = UDim2.fromOffset(dinoW, dinoH)
 			dinoVp.Position = UDim2.fromOffset(cardWidth * 0.825, 32 + dinoH * 0.5)
 			maybe.Position = UDim2.fromOffset(cardWidth * 0.825, 9)
-			dinoName.Position = UDim2.fromOffset(cardWidth * 0.825, artHeight + 6)
+			dinoName.Position = UDim2.fromOffset(cardWidth * 0.825, artHeight - 1) -- über den Schildern der Kauf-Knöpfe
 			dinoName.Size = UDim2.fromOffset(dinoW, if c then 18 else 22)
 			local left = cardWidth * 0.32 - 14
 			title.Position = UDim2.fromOffset(14, 10)
@@ -1639,7 +1655,7 @@ return function(ctx)
 		potions = "You can use your potions in the inventory.",
 		server = "For everyone on the server. Every purchase adds more time.",
 		fossils = "Fossils for eggs, rebirths and more.",
-		eggs = "Every egg can hold its own Secret. Tap Odds to see the chances.",
+		eggs = "Reduced price when you buy 3 or 10 eggs. Tap Odds to see the chances.",
 		season = "Season pass: premium track and levels.",
 	}
 

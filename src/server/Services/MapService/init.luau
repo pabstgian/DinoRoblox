@@ -401,6 +401,7 @@ function MapService:Init()
 			else
 				warn(`[Map] ZFix fehlgeschlagen: {first}`)
 			end
+			built:SetAttribute("BodenFertig", true) -- 21.12.2026: ab jetzt ändern sich die Bodenhöhen nicht mehr (TravelMenuService)
 		end)
 	end
 end

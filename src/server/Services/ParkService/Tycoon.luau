@@ -18,6 +18,9 @@ local TweenService = game:GetService("TweenService")
 
 local ParkConfig = require(ReplicatedStorage.Shared.Config.Park)
 local T = require(ReplicatedStorage.Shared.Config.ParkTycoon)
+local ParkThemes = require(ReplicatedStorage.Shared.Config.ParkThemes) -- 21.12.2026: Drachen-Park und Unterwasser-Park
+local Dragons = require(ReplicatedStorage.Shared.Config.Dragons) :: any
+local ThemaLand = require(script.Parent.ThemaLand)
 local ParkKit = require(ReplicatedStorage.Shared.ParkKit)
 local Data = require(script.Parent.Parent.Parent.Data)
 
@@ -41,7 +44,7 @@ do
 		out.Name = "ParkModels"
 		local trees, lod, hero = mm:FindFirstChild("Trees"), nil, mm:FindFirstChild("Hero")
 		lod = trees and trees:FindFirstChild("LOD")
-		for _, n in { "Baum_Rund", "Baum_Hoch", "Baum_Urzeit", "Baum_Herbst", "Baum_Schnee", "Baum_Rund_Schnee", "Baum_Urzeit_Schnee" } do
+		for _, n in { "Baum_Rund", "Baum_Hoch", "Baum_Urzeit", "Baum_Herbst", "Baum_Schnee", "Baum_Rund_Schnee", "Baum_Urzeit_Schnee", "Baum_Sakura", "Baum_Tempel", "Baum_Kristall" } do
 			local src = trees and trees:FindFirstChild(n)
 			if src then
 				src:Clone().Parent = out
@@ -53,8 +56,15 @@ do
 				end
 			end
 		end
-		for _, n in { "Kette1", "Kette2", "Kette3", "ZeitPortal", "Laterne", "Bank", "Pflanzkuebel", "Banner", "Feuerschale" } do
+		for _, n in { "Kette1", "Kette2", "Kette3", "ZeitPortal", "Laterne", "Bank", "Pflanzkuebel", "Banner", "Feuerschale", "DrachenStatue" } do
 			local src = hero and hero:FindFirstChild(n)
+			if src then
+				src:Clone().Parent = out
+			end
+		end
+		local sea = mm:FindFirstChild("See")
+		for _, n in { "Seeberg1", "Seeberg2", "Seeberg3" } do -- Unterwasser-Park (21.12.2026)
+			local src = sea and sea:FindFirstChild(n)
 			if src then
 				src:Clone().Parent = out
 			end
@@ -67,8 +77,12 @@ do
 end
 
 local M = Enum.Material
-local states: { [Player]: State } = {}
-local models: { [Player]: Model } = {}
+--- 21.12.2026: jeder Park (Dino, Drachen, Unterwasser) hat seinen eigenen Ausbau. Alles gilt je Parzelle.
+local states: { [number]: State } = {}
+local models: { [number]: Model } = {}
+local ownerOf: { [number]: Player } = {}
+--- Parzellen eines Spielers: Park-Art -> Nummer.
+local plotsOf: { [Player]: { [string]: number } } = {}
 local busy: { [Player]: boolean } = {}
 local lastTouch: { [Player]: number } = {}
 local terrainState: { [number]: string } = {}
@@ -85,22 +99,25 @@ end)
 -- Stand
 ---------------------------------------------------------------------------
 
-local function readState(player: Player): State
+local function readState(player: Player, theme: string): State
 	local profile = Data.getProfile(player)
-	local raw = profile and (profile :: any).extra and (profile :: any).extra.ParkTycoon
+	local raw = profile and (profile :: any).extra and (profile :: any).extra[ParkThemes.themes[theme].extraKey]
 	return T.sanitize(raw) -- rechnet alte Stände (ohne v) auf 7 Parkstufen um (T.migrate)
 end
 
-function Tycoon.getState(player: Player): State
-	return states[player] or readState(player)
+function Tycoon.getState(player: Player, theme: string?): State
+	local id = theme or "dino"
+	local mine = plotsOf[player]
+	local index = if mine then mine[id] else nil
+	return (if index then states[index] else nil) or readState(player, id)
 end
 
---- So viele Dinos darf der Spieler ausstellen.
-function Tycoon.capacity(player: Player): number
+--- So viele Dinos darf der Spieler in diesem Park ausstellen (theme nil = Dino-Park).
+function Tycoon.capacity(player: Player, theme: string?): number
 	if not T.enabled then
 		return ParkConfig.slotCount
 	end
-	return T.capacity(Tycoon.getState(player), T.bonusOf(Data.getProfile(player)))
+	return T.capacity(Tycoon.getState(player, theme), T.bonusOf(Data.getProfile(player)))
 end
 
 ---------------------------------------------------------------------------
@@ -640,7 +657,8 @@ function Tycoon.buildTerrain(plotIndex: number, state: State)
 		if terrainState[plotIndex] == key(goal) then
 			break
 		end
-		local ok, err = pcall(buildPlotTerrain, plotIndex, goal, builtState[plotIndex])
+		local build: (number, any, any) -> () = if ParkThemes.of(plotIndex) == "dino" then buildPlotTerrain else ThemaLand.build
+		local ok, err = pcall(build, plotIndex, goal, builtState[plotIndex])
 		terrainState[plotIndex] = key(goal)
 		if ok then
 			builtState[plotIndex] = table.clone(goal)
@@ -703,7 +721,7 @@ local function textLabel(parent: Instance, name: string, pos: UDim2, size: UDim2
 	return l
 end
 
-type Pad = { line: string, model: Model, parts: { [string]: BasePart }, ring: BasePart, core: BasePart, title: TextLabel, stage: TextLabel, price: TextLabel, note: TextLabel, flashUntil: number }
+type Pad = { line: string, plotIndex: number, model: Model, parts: { [string]: BasePart }, ring: BasePart, core: BasePart, title: TextLabel, stage: TextLabel, price: TextLabel, note: TextLabel, flashUntil: number }
 
 --- 21.12.2026 (Wunsch des Nutzers): alle Pads einfach grün; grau, solange die Stufe noch gesperrt ist.
 local PAD_GREEN = { Rand = Color3.fromRGB(60, 143, 53), Deck = Color3.fromRGB(99, 207, 76), Kreis = Color3.fromRGB(139, 232, 112), Mitte = Color3.fromRGB(99, 207, 76) }
@@ -714,13 +732,28 @@ local function paintPad(pad: Pad, set: { [string]: Color3 })
 	end
 end
 
-local pads: { [Player]: { [string]: Pad } } = {}
+local pads: { [number]: { [string]: Pad } } = {}
 
-local function setPadText(player: Player, pad: Pad)
-	local state = Tycoon.getState(player)
+--- Preis einer Stufe in der Währung des Parks (Coins oder Dragon Scales) und als Text.
+local function priceOf(plotIndex: number, stage: any): number
+	return stage.price * ParkThemes.get(plotIndex).priceFactor
+end
+local function moneyText(plotIndex: number, amount: number): string
+	if ParkThemes.get(plotIndex).currency == "scales" then
+		return `{Dragons.amountText(amount)} Scales`
+	end
+	return `{T.formatNumber(amount)} coins`
+end
+
+local function setPadText(pad: Pad)
+	local theme = ParkThemes.of(pad.plotIndex)
+	local state = states[pad.plotIndex]
+	if state == nil then
+		return
+	end
 	local info = T.info[pad.line]
 	local n, stage = T.nextStage(pad.line, state)
-	pad.title.Text = info.title
+	pad.title.Text = ParkThemes.title(theme, pad.line, info.title)
 	if n == nil or stage == nil then
 		pad.stage.Text = "All bought"
 		pad.price.Text = "MAX"
@@ -735,8 +768,8 @@ local function setPadText(player: Player, pad: Pad)
 	if pad.line == "area" then
 		extra = ` · {T.area[n].dinos} Dinos`
 	end
-	pad.stage.Text = `Stage {n}: {stage.name}{extra}`
-	pad.price.Text = `{T.formatNumber(stage.price)} coins`
+	pad.stage.Text = `Stage {n}: {ParkThemes.stageName(theme, pad.line, n, stage.name)}{extra}`
+	pad.price.Text = moneyText(pad.plotIndex, priceOf(pad.plotIndex, stage))
 	if locked then
 		pad.price.TextColor3 = Color3.fromRGB(190, 190, 190)
 		pad.note.Text = `Park level {needs} first`
@@ -774,16 +807,16 @@ local function playSound(parent: Instance, id: string?)
 	end)
 end
 
-local function refreshAll(player: Player)
-	local list = pads[player]
+local function refreshAll(plotIndex: number)
+	local list = pads[plotIndex]
 	if list then
 		for _, pad in list do
 			if os.clock() >= pad.flashUntil then
-				setPadText(player, pad)
+				setPadText(pad)
 			else
 				task.delay(pad.flashUntil - os.clock() + 0.05, function()
-					if pads[player] then
-						setPadText(player, pad)
+					if pads[plotIndex] == list then
+						setPadText(pad)
 					end
 				end)
 			end
@@ -791,64 +824,74 @@ local function refreshAll(player: Player)
 	end
 end
 
-local function writeAttributes(player: Player)
-	local model = models[player]
-	local state = Tycoon.getState(player)
-	if model then
+local function writeAttributes(plotIndex: number)
+	local model = models[plotIndex]
+	local state = states[plotIndex]
+	local player = ownerOf[plotIndex]
+	if model and state and player then
 		model:SetAttribute("Tycoon_area", state.area)
 		model:SetAttribute("Tycoon_fence", state.fence)
 		model:SetAttribute("Tycoon_water", state.water)
 		model:SetAttribute("Tycoon_ice", state.ice)
 		model:SetAttribute("Tycoon_rock", state.rock)
-		model:SetAttribute("Tycoon_cap", Tycoon.capacity(player))
+		model:SetAttribute("Tycoon_cap", Tycoon.capacity(player, ParkThemes.of(plotIndex)))
 	end
 end
 
-local onChanged: ((player: Player) -> ())? = nil
+local onChanged: ((player: Player, plotIndex: number) -> ())? = nil
 
 --- 20.12.2026: Plätze mit Robux gekauft (MonetizationService -> ParkService.capacityChanged).
 function Tycoon.capacityChanged(player: Player)
-	writeAttributes(player)
-	if onChanged then
-		onChanged(player)
+	for _, index in table.clone(plotsOf[player] or {}) do
+		writeAttributes(index)
+		if onChanged then
+			onChanged(player, index)
+		end
 	end
 end
 
 --- Wird nach jedem Kauf aufgerufen (ParkService: Kapazität an die Clients).
-function Tycoon.setChangedCallback(fn: (player: Player) -> ())
+function Tycoon.setChangedCallback(fn: (player: Player, plotIndex: number) -> ())
 	onChanged = fn
 end
 
 --- Setzt den Stand (Kauf oder Test) und baut alles nach.
-function Tycoon.apply(player: Player, state: State)
-	states[player] = state
-	writeAttributes(player)
-	refreshAll(player)
-	local model = models[player]
-	local index = model and model:GetAttribute("PlotIndex")
-	if type(index) == "number" then
-		task.spawn(function()
-			local ok, err = pcall(Tycoon.buildTerrain, index, state)
-			if not ok then
-				warn(`[ParkService] Ausbau-Terrain Parzelle {index}: {err}`)
-			end
-		end)
+function Tycoon.apply(index: number, state: State)
+	local player = ownerOf[index]
+	if player == nil then
+		return
 	end
+	states[index] = state
+	writeAttributes(index)
+	refreshAll(index)
+	task.spawn(function()
+		local ok, err = pcall(Tycoon.buildTerrain, index, state)
+		if not ok then
+			warn(`[ParkService] Ausbau-Terrain Parzelle {index}: {err}`)
+		end
+	end)
 	if onChanged then
-		task.spawn(onChanged, player)
+		task.spawn(onChanged, player, index)
 	end
 end
 
---- 15.12.2026: Ausbau beim Rebirth zurücksetzen (das Profil hat extra.ParkTycoon schon gelöscht).
+--- 15.12.2026: Ausbau beim Rebirth zurücksetzen (das Profil hat den Ausbau aller Parks schon gelöscht).
 function Tycoon.reset(player: Player)
-	Tycoon.apply(player, T.sanitize(nil))
+	for _, index in table.clone(plotsOf[player] or {}) do
+		Tycoon.apply(index, T.sanitize(nil))
+	end
 end
 
 local function purchase(player: Player, pad: Pad)
 	if busy[player] then
 		return
 	end
-	local state = Tycoon.getState(player)
+	local plotIndex = pad.plotIndex
+	local theme = ParkThemes.get(plotIndex)
+	local state = states[plotIndex]
+	if state == nil or ownerOf[plotIndex] ~= player then
+		return
+	end
 	local n, stage = T.nextStage(pad.line, state)
 	if n == nil or stage == nil then
 		return
@@ -859,15 +902,19 @@ local function purchase(player: Player, pad: Pad)
 		return
 	end
 	busy[player] = true
-	local ok, err = true, nil
-	if stage.price > 0 then
-		ok, err = Data.spendCoins(player, stage.price, "parkTycoon")
+	local price = priceOf(plotIndex, stage)
+	local scales = theme.currency == "scales"
+	local ok, err = true, nil :: string?
+	if scales ~= Dragons.isActive(player) then
+		ok, err = false, "wrongWallet" -- Konto passt nicht zum Park (Ortswechsel gerade im Gang)
+	elseif price > 0 then
+		ok, err = Data.spendCoins(player, price, "parkTycoon")
 	end
 	if not ok then
 		busy[player] = false
 		if err == "insufficientCoins" then
 			local have = Data.getCoins(player) or 0
-			flash(pad, `You need {T.formatNumber(stage.price - have)} more coins`, Color3.fromRGB(255, 120, 110))
+			flash(pad, `You need {moneyText(plotIndex, price - have)} more`, Color3.fromRGB(255, 120, 110))
 		else
 			flash(pad, "Not possible right now", Color3.fromRGB(255, 120, 110))
 		end
@@ -880,18 +927,18 @@ local function purchase(player: Player, pad: Pad)
 		if type(extra) ~= "table" then
 			error("profile.extra fehlt")
 		end
-		local cur = T.sanitize(extra.ParkTycoon)
+		local cur = T.sanitize(extra[theme.extraKey])
 		local now = (cur :: any)[line] :: number
 		if now + 1 ~= n then
 			error("Stufe passt nicht")
 		end
 		(cur :: any)[line] = n
-		extra.ParkTycoon = { v = 2, area = cur.area, fence = cur.fence, water = cur.water, ice = cur.ice, rock = cur.rock }
+		extra[theme.extraKey] = { v = 2, area = cur.area, fence = cur.fence, water = cur.water, ice = cur.ice, rock = cur.rock }
 		return true
 	end)
 	if not saved then
-		if stage.price > 0 then
-			Data.addCoins(player, stage.price, "parkTycoonRefund")
+		if price > 0 then
+			Data.addCoins(player, price, "parkTycoonRefund", scales)
 		end
 		busy[player] = false
 		flash(pad, "Error while saving", Color3.fromRGB(255, 120, 110))
@@ -899,8 +946,8 @@ local function purchase(player: Player, pad: Pad)
 	end
 	local newState = table.clone(state);
 	(newState :: any)[line] = n
-	Tycoon.apply(player, newState)
-	flash(pad, `Bought: {stage.name}!`, Color3.fromRGB(150, 255, 140))
+	Tycoon.apply(plotIndex, newState)
+	flash(pad, `Bought: {ParkThemes.stageName(theme.id, line, n, stage.name)}!`, Color3.fromRGB(150, 255, 140))
 	playSound(pad.core, purchaseSound)
 	-- Kurzer Puls auf dem Feld
 	local ring = pad.ring
@@ -957,7 +1004,7 @@ local function buildPad(player: Player, model: Model, plotIndex: number, line: s
 	local note = textLabel(frame, "Note", UDim2.fromScale(0.05, 0.8), UDim2.fromScale(0.9, 0.16), Color3.new(1, 1, 1), 1.5)
 	gui.Parent = holder
 	holder.Parent = model
-	local pad: Pad = { line = line, model = holder, parts = parts, ring = ring, core = core, title = title, stage = stageL, price = price, note = note, flashUntil = 0 }
+	local pad: Pad = { line = line, plotIndex = plotIndex, model = holder, parts = parts, ring = ring, core = core, title = title, stage = stageL, price = price, note = note, flashUntil = 0 }
 	trigger.Touched:Connect(function(hit: BasePart)
 		local character = hit.Parent
 		if character == nil or Players:GetPlayerFromCharacter(character) ~= player then
@@ -974,16 +1021,18 @@ local function buildPad(player: Player, model: Model, plotIndex: number, line: s
 end
 
 -- Nur Studio: Test-Haken, um Stufen direkt zu setzen (für Bilder/Tests, ohne Münzen, wird nicht gespeichert).
--- ServerStorage.ParkTycoonTest:Fire(player, { area = 3, fence = 2, water = 2, ice = 1 })
+-- ServerStorage.ParkTycoonTest:Fire(player, { area = 3, fence = 2, water = 2, ice = 1 }, "dragon") – ohne Park-Art: Dino-Park
 if game:GetService("RunService"):IsStudio() then
 	local hook = Instance.new("BindableEvent")
 	hook.Name = "ParkTycoonTest"
-	hook.Event:Connect(function(player: Player, raw: any)
-		if models[player] then
+	hook.Event:Connect(function(player: Player, raw: any, theme: string?)
+		local mine = plotsOf[player]
+		local index = if mine then mine[theme or "dino"] else nil
+		if index then
 			if type(raw) == "table" then
 				raw.v = 2 -- Test-Stand ist schon im neuen Format (7 Parkstufen)
 			end
-			Tycoon.apply(player, T.sanitize(raw))
+			Tycoon.apply(index, T.sanitize(raw))
 		end
 	end)
 	hook.Parent = game:GetService("ServerStorage")
@@ -994,20 +1043,29 @@ function Tycoon.open(player: Player, model: Model, plotIndex: number)
 	if not T.enabled then
 		return
 	end
-	models[player] = model
-	states[player] = readState(player)
+	local theme = ParkThemes.of(plotIndex)
+	local mine = plotsOf[player] or {}
+	mine[theme] = plotIndex
+	plotsOf[player] = mine
+	ownerOf[plotIndex] = player
+	models[plotIndex] = model
+	states[plotIndex] = readState(player, theme)
 	local list = {}
 	for _, line in T.lines do
 		list[line] = buildPad(player, model, plotIndex, line)
 	end
-	pads[player] = list
-	Tycoon.apply(player, states[player])
+	pads[plotIndex] = list
+	Tycoon.apply(plotIndex, states[plotIndex])
 end
 
 function Tycoon.close(player: Player)
-	states[player] = nil
-	models[player] = nil
-	pads[player] = nil
+	for _, index in plotsOf[player] or {} do
+		states[index] = nil :: any
+		models[index] = nil :: any
+		pads[index] = nil :: any
+		ownerOf[index] = nil :: any
+	end
+	plotsOf[player] = nil
 	busy[player] = nil
 	lastTouch[player] = nil
 end

@@ -1,7 +1,7 @@
 # Discord-Server: Plan
 
 **Name:** Fight a Dino and Earn Eggs
-**Bild:** `server-icon-1024.png` ist nur ein PLATZHALTER (gebaut mit `make_icon.py` aus den eigenen Thumbnails). Das endgültige Bild wählt der Nutzer am Schluss aus den quadratischen Icons in `docs/icon/`.
+**Bild:** `docs/icon/gross_1024/icon_18_rivalen.png` (Nr. 18, vom Nutzer gewählt, seit 21.12.2026 online). `server-icon-1024.png` war der Platzhalter.
 **Bild für #welcome:** `welcome-banner-1600x900.jpg`
 
 **Kurzbeschreibung (Server-Profil):**
@@ -39,6 +39,7 @@
 | Moderator | Blau | Nachrichten verwalten, Timeout, Kick, Bann, Nicknames verwalten, Audit-Log, Voice stummschalten |
 | Creator | Violett | keine, nur eine Auszeichnung für Leute, die Videos machen |
 | Member | Grün | keine, nur eine Auszeichnung. Jeder kann auch ohne diese Rolle schreiben. |
+| Game Tester | Orange | keine Zusatzrechte, nur ein sichtbarer Titel |
 
 @everyone: lesen, schreiben, Bilder, Reaktionen, Voice. **Aus:** @everyone/@here erwähnen, Einladungen erstellen, eigene externe Apps, Verwaltungsrechte.
 

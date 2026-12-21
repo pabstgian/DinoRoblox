@@ -10,7 +10,6 @@
 	  Walls    Betonplatten mit Pfeilern, Fugen, Krone, Sockel, Zaun mit Gitter, Banner in Zeitalter-Farbe, zwei Tore,
 	           Strebepfeiler aussen an den Schrägen, Stützmauer unter der Glaswand (ArenaDetail/Walls)
 	  Stands   Holztribünen West, Ost, Süd: Unterbau, Sitzreihen, Bänke, Treppen, Geländer, Fahnen (ArenaDetail/Stands)
-	  Crowd    Zuschauer aus EINER Vorlage, geklont und umgefärbt (ArenaDetail/Stands.crowd)
 	  Masts    vier Flutlichtmasten mit Kopf, Lampen, SpotLights und Licht-Kegel, alles AUS (ArenaDetail/Masts)
 	  Board    Anzeigetafel über der Südtribüne, SurfaceGui-Platz ohne Daten (ArenaDetail/Board)
 	  Types    Schichten Land / Wasser / Luft, sichtbar nur der aktuelle Typ (ArenaDetail/Types)
@@ -78,7 +77,6 @@ end
 function Arena.build(rc: Contracts.RegionCtx)
 	local look = ArenaLook
 	local K = Util.kit(rc, look)
-	local fans = 0
 	step(rc, "Floor", function(ctx)
 		Floor.build(K, ctx)
 	end)
@@ -87,9 +85,6 @@ function Arena.build(rc: Contracts.RegionCtx)
 	end)
 	step(rc, "Stands", function(ctx)
 		Stands.build(K, ctx)
-	end)
-	step(rc, "Crowd", function(ctx)
-		fans = Stands.crowd(K, ctx)
 	end)
 	step(rc, "Masts", function(ctx)
 		Masts.build(K, ctx)
@@ -118,7 +113,8 @@ function Arena.build(rc: Contracts.RegionCtx)
 	folder:SetAttribute("Lights", false)
 	folder:SetAttribute("FightActive", false)
 	folder:SetAttribute("ArenaType", look.types.default)
-	folder:SetAttribute("SpectatorCount", fans)
+	-- Server count only. The client creates its own spectators for the active arena.
+	folder:SetAttribute("SpectatorCount", 0)
 	folder:SetAttribute("PartBudget", look.budget)
 	folders[rc.age.id] = folder
 	if rc.ageIndex == 1 then

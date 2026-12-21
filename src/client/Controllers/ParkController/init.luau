@@ -66,6 +66,7 @@ type PlotState = {
 ---------------------------------------------------------------------------
 
 local ParkController = {}
+local ParkThemes = require(Shared:WaitForChild("Config"):WaitForChild("ParkThemes") :: ModuleScript) -- 21.12.2026: drei Park-Arten
 
 local localPlayer = Players.LocalPlayer
 local myUserId = localPlayer.UserId
@@ -78,7 +79,9 @@ local remotes: { [string]: any } = {}
 local clientRoot: Folder? = nil
 local myPlacements: { [string]: string } = {}
 local myPlotIndex: number? = nil
-local currentLocation: { kind: string, ownerUserId: number?, ownerName: string? } = { kind = "Lobby" }
+--- 21.12.2026: Stand der eigenen Parks je Art (dino, dragon, ocean): Plätze und Zahl der freien Plätze.
+local myParks: { [string]: { index: number?, placements: { [string]: string }, capacity: number } } = {}
+local currentLocation: { kind: string, ownerUserId: number?, ownerName: string?, index: number? } = { kind = "Lobby" }
 
 local dirty = false
 local tickAcc = 0
@@ -296,7 +299,7 @@ local function openPlot(index: any, userId: any, name: any, rev: any, rawSlots: 
 	if type(index) ~= "number" or type(userId) ~= "number" or type(rev) ~= "number" then
 		return
 	end
-	if index < 1 or index > ParkConfig.world.maxPlots then
+	if index < 1 or index > ParkThemes.maxIndex() then
 		return
 	end
 	local existing = plots[index]
@@ -323,9 +326,12 @@ end
 local myCapacity: number = ParkConfig.slotCount -- Park zum Ausbauen (14.12.2026): so viele Dinos darf man ausstellen
 
 local function setMyState(plotIndex: any, placements: any, capacity: any)
-	if type(capacity) == "number" then
-		myCapacity = math.clamp(math.floor(capacity), 1, ParkConfig.slotCount)
-	end
+	local index = if type(plotIndex) == "number" then plotIndex else nil
+	local theme = if index then ParkThemes.of(index) else "dino"
+	local old = myParks[theme]
+	local free = if type(capacity) == "number"
+		then math.clamp(math.floor(capacity), 1, ParkConfig.slotCount)
+		else (if old then old.capacity else ParkConfig.slotCount)
 	local map: { [string]: string } = {}
 	if type(placements) == "table" then
 		for key, uid in placements do
@@ -334,9 +340,13 @@ local function setMyState(plotIndex: any, placements: any, capacity: any)
 			end
 		end
 	end
-	myPlacements = map
-	myPlotIndex = if type(plotIndex) == "number" then plotIndex else nil
-	myStateEvent:Fire(map, myPlotIndex)
+	myParks[theme] = { index = index, placements = map, capacity = free }
+	if theme == "dino" then
+		myPlacements = map
+		myPlotIndex = index
+		myCapacity = free
+	end
+	myStateEvent:Fire(map, index)
 end
 
 local function applyState(state: any): boolean
@@ -350,6 +360,11 @@ local function applyState(state: any): boolean
 	end
 	if state.myPlacements ~= nil then
 		setMyState(state.myPlotIndex, state.myPlacements, state.slotCount)
+	end
+	for _, m in if type(state.more) == "table" then state.more else {} do
+		if type(m) == "table" and type(m.index) == "number" then
+			setMyState(m.index, m.uids, m.capacity)
+		end
 	end
 	return true
 end
@@ -442,6 +457,7 @@ local function connectRemotes()
 	remotes.Place = Net.event("Park", "Place")
 	remotes.Remove = Net.event("Park", "Remove")
 	remotes.SetDisplay = Net.event("Park", "SetDisplay")
+	remotes.Release = Net.event("Park", "Release")
 	remotes.Visit = Net.event("Park", "Visit")
 	remotes.Return = Net.event("Park", "Return")
 	remotes.Like = Net.event("Park", "Like")
@@ -461,7 +477,7 @@ local function connectRemotes()
 		setMyState(plotIndex, placements, capacity)
 		dirty = true
 	end)
-	remotes.Location.OnClientEvent:Connect(function(kind: any, ownerUserId: any, ownerName: any)
+	remotes.Location.OnClientEvent:Connect(function(kind: any, ownerUserId: any, ownerName: any, index: any)
 		if kind ~= "Lobby" and kind ~= "Park" then
 			return
 		end
@@ -469,6 +485,7 @@ local function connectRemotes()
 			kind = kind,
 			ownerUserId = if type(ownerUserId) == "number" then ownerUserId else nil,
 			ownerName = if type(ownerName) == "string" then ownerName else nil,
+			index = if type(index) == "number" then index else nil,
 		}
 		dirty = true
 		locationEvent:Fire(kind, currentLocation.ownerUserId, currentLocation.ownerName)
@@ -505,17 +522,26 @@ function ParkController.remove(slotKey: string)
 end
 
 --- 13.12.2026: ganze Auswahl setzen (Liste von uids, Reihenfolge = Platz 1, 2, ...). Der Server prüft alles.
-function ParkController.setDisplay(uids: { string })
+function ParkController.setDisplay(uids: { string }, theme: string?)
 	local remote = remotes.SetDisplay
 	if remote then
-		remote:FireServer(uids)
+		remote:FireServer(uids, theme or ParkController.getMyTheme())
 	end
 end
 
-function ParkController.visit(userId: number)
+--- 21.12.2026: Ausstellungsstück freilassen (für immer weg).
+function ParkController.release(uid: string)
+	local remote = remotes.Release
+	if remote then
+		remote:FireServer(uid)
+	end
+end
+
+--- theme: Park-Art ("dino", "dragon", "ocean"), nil = Dino-Park.
+function ParkController.visit(userId: number, theme: string?)
 	local remote = remotes.Visit
 	if remote then
-		remote:FireServer(userId)
+		remote:FireServer(userId, theme)
 	end
 end
 
@@ -540,12 +566,39 @@ end
 
 --- placements[slotKey] = uid für den eigenen Park.
 --- So viele Dinos darf der Spieler im eigenen Park ausstellen (wächst mit der Parkfläche).
-function ParkController.getMyCapacity(): number
-	return myCapacity
+function ParkController.getMyCapacity(theme: string?): number
+	local mine = myParks[theme or ParkController.getMyTheme()]
+	return if mine then mine.capacity else myCapacity
 end
 
-function ParkController.getMyPlacements(): { [string]: string }
-	return myPlacements
+function ParkController.getMyPlacements(theme: string?): { [string]: string }
+	local mine = myParks[theme or ParkController.getMyTheme()]
+	return if mine then mine.placements else {}
+end
+
+--- Park-Art des eigenen Parks, in dem der Spieler gerade steht (sonst "dino"); dafür gelten Terminal und Plätze.
+function ParkController.getMyTheme(): string
+	if currentLocation.kind == "Park" and currentLocation.ownerUserId == myUserId and currentLocation.index then
+		return ParkThemes.of(currentLocation.index)
+	end
+	return "dino"
+end
+
+--- Park-Art, in der der Spieler gerade steht (auch bei anderen), nil = nicht im Park.
+function ParkController.getLocationTheme(): string?
+	return if currentLocation.kind == "Park" and currentLocation.index then ParkThemes.of(currentLocation.index) else nil
+end
+
+--- In welchem eigenen Park steht dieser Dino? nil = in keinem.
+function ParkController.themeOfDino(uid: string): string?
+	for theme, mine in myParks do
+		for _, id in mine.placements do
+			if id == uid then
+				return theme
+			end
+		end
+	end
+	return nil
 end
 
 --- "Lobby" oder "Park", dazu Besitzer des besuchten Parks.

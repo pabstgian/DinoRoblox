@@ -115,7 +115,7 @@ Draw.messages = {
 	--- {egg} = Name des Eis, {hint} = was fehlt (Packs.lockedText), z. B. "Besiege Trainer 2 in Jura."
 	eggLocked = "{egg} is still locked. {hint}",
 	--- 13.12.2026: Ei eines anderen Zeitalters ({egg}, {age} = Zeitalter des Eis)
-	wrongAge = "You can only open {egg} in {age}. Go through the portal to get there.", -- 13.12.2026: nur noch spätere Zeitalter gesperrt
+	wrongAge = "You can only open {egg} in {age}. Use the Travel sign to get there.", -- 13.12.2026: nur noch spätere Zeitalter gesperrt
 	--- {currency} = "Münzen"/"Fossilien", {price} = Gesamtpreis des Kaufs.
 	insufficientFunds = "Not enough {currency}: You need {price}.",
 	--- {count} = Eier des Kaufs (= nötige freie Plätze).

@@ -108,6 +108,8 @@ local WINDOW_IDS = {
 	"Settings",
 	"Park",
 	"Rebirth",
+	"Travel",
+	"Christmas", -- Weihnachts-Shop (21.12.2026)
 }
 
 ---------------------------------------------------------------------------
@@ -598,6 +600,15 @@ local ZONE_HANDLERS: { [string]: (zoneName: string, zone: any, info: any) -> () 
 	end,
 	Lexicon = function()
 		MenuController.open("Lexicon")
+	end,
+	-- 21.12.2026 (Wunsch des Nutzers): Reise-Schild. Öffnet sich beim Hinlaufen von selbst, aber nicht im Kampf.
+	Travel = function(_zoneName, _zone, info)
+		if type(info) == "table" and info.denied then
+			return
+		end
+		if localPlayer:GetAttribute("InBattle") ~= true and localPlayer:GetAttribute("BattleViewOpen") ~= true then
+			MenuController.open("Travel")
+		end
 	end,
 	-- Ohne Pass: Pass-Angebot zeigen. Besitzer werden vom Server hineingeschickt (kein Aufruf).
 	VipLounge = function(_zoneName, _zone, info)

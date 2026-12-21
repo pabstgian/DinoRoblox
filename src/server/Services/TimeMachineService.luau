@@ -3,17 +3,14 @@
 	TimeMachineService – Zeitmaschine im Zeitalter-Portal -> Drachenwelt (17.12.2026, Wunsch des Nutzers).
 	Werte und Texte: ReplicatedStorage.Shared.Config.TimeMachine. Modell/Optik: Client (Controllers/TimeMachineController).
 
+	21.12.2026 (Wunsch des Nutzers): Die Zeitmaschine steht nicht mehr fest auf dem Sockel. Man wählt am Reise-Schild eine
+	Drachenwelt (Services/TravelMenuService), dann baut sie sich auf. Dieser Dienst sagt, ob sie offen ist (getState),
+	und macht die Reise (travel). Zurück geht es über das gleiche Schild auf der Insel.
+
 	Ablauf:
-	  - Ab Config.requiredRebirths Rebirths (Spieler-Attribut Rebirths, RebirthService) ist das Portal in der Mitte
-	    jeder Lobby für diesen Spieler eine Zeitmaschine, sobald auch der letzte Boss besiegt ist (Attribut
-	    TimeMachine = "open"; "locked" = nur der Boss fehlt, "hidden" = Rebirths fehlen: normales Portal).
-	  - "open" erst, wenn im laufenden Durchgang der letzte Boss besiegt ist (AgeService.getProgress()[bossAge] >=
-	    bossStep). Dann bringt Hineinlaufen (TravelTrigger des Portals, Haken Travel.setTouchHook) auf die
-	    Drachenwelt-Insel über dem Zeitalter des Portals (Config/MapLook/SkyWorld sets).
-	  - "locked": das Portal reist wie bisher ins nächste Zeitalter (Travel), die Drachenwelt bleibt zu.
-	  - Rückweg: in das Portal in der Mitte der Insel laufen (unsichtbare Kugel, hier gebaut, nur zur Laufzeit, Ordner
-	    Workspace.ZeitmaschineRueckweg) ->
-	    Spawn des Zeitalters (Travel.teleportToAge). Absturz unter die Insel -> zurück auf die Insel.
+	  - Attribut TimeMachine: "hidden" = Rebirths fehlen, "locked" = nur der letzte Boss fehlt, "open".
+	  - travel(player, ageId): Insel über dem Zeitalter (Config/MapLook/SkyWorld sets), beim ersten Mal mit Kamerafahrt.
+	  - Absturz unter die Insel -> zurück auf die Insel.
 	  - Tod in der Drachenwelt: RespawnLocation bleibt die Lobby, Attribut InDrachenwelt wird gelöscht.
 
 	Spieler-Attribute (Server setzt): TimeMachine ("hidden"/"locked"/"open"), InDrachenwelt (Set-ID oder nil).
@@ -22,7 +19,6 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ConfigFolder = Shared:WaitForChild("Config")
@@ -31,7 +27,6 @@ local Map: any = require(ConfigFolder:WaitForChild("Map") :: ModuleScript)
 local Sky: any = require(ConfigFolder:WaitForChild("MapLook"):WaitForChild("SkyWorld") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 local Dragons: any = require(ConfigFolder:WaitForChild("Dragons") :: ModuleScript)
-local Eggs: any = require(ConfigFolder:WaitForChild("Eggs") :: ModuleScript)
 
 local mapFolder = script.Parent:WaitForChild("MapService")
 local Travel: any = require(mapFolder:WaitForChild("Travel") :: ModuleScript)
@@ -45,11 +40,9 @@ local ATTR_WORLD: string = Cfg.attributes.world
 local ATTR_TRIP: string = Cfg.attributes.trip
 local PlayerData: any = require(script.Parent.Parent:WaitForChild("Data") :: ModuleScript)
 
-local lastJump: { [Player]: number } = {}
 local lastNotice: { [Player]: number } = {}
 local tripSeen: { [Player]: boolean } = {} -- Kamerafahrt in dieser Sitzung gesehen (falls Speichern scheitert)
 local notice: RemoteEvent? = nil
-local bossName: string = Cfg.bossFallbackName
 
 ---------------------------------------------------------------------------
 -- Hilfen
@@ -77,7 +70,7 @@ local function tell(player: Player, message: string, denied: boolean?, quiet: bo
 	end
 	lastNotice[player] = now
 	if notice and player.Parent then
-		notice:FireClient(player, { message = message, zone = "AgePortal", denied = denied })
+		notice:FireClient(player, { message = message, zone = "Travel", denied = denied })
 	end
 end
 
@@ -105,19 +98,9 @@ function TimeMachineService.getState(player: Player): string
 	return if bossBeaten(player) then "open" else "locked"
 end
 
---- 19.12.2026: was am Portal der Eiszeit noch fehlt (Rebirths oder nur der Boss).
-local function missingText(state: string): string
-	local text = if state == "hidden" then Cfg.text.rebirthNotice else Cfg.text.lockedNotice
-	return fill(text, { boss = bossName, count = tostring(Cfg.requiredRebirths) })
-end
-
 function TimeMachineService.refresh(player: Player)
 	if player.Parent then
-		local state = TimeMachineService.getState(player)
-		player:SetAttribute(ATTR_STATE, state)
-		-- Schild am Portal (LobbyFxController liest NextAgeHint): nur im letzten Zeitalter, solange etwas fehlt
-		local atEnd = player:GetAttribute("Age") == Cfg.bossAge and state ~= "open"
-		player:SetAttribute("NextAgeHint", if atEnd then missingText(state) else nil)
+		player:SetAttribute(ATTR_STATE, TimeMachineService.getState(player))
 	end
 end
 
@@ -137,29 +120,13 @@ local function landingOf(origin: Vector3): CFrame
 	return CFrame.lookAt(pos, Vector3.new(origin.X, pos.Y, origin.Z))
 end
 
---- Text "gesperrt" mit Boss-Namen (für Hinweise).
-function TimeMachineService.lockedText(): string
-	return missingText("locked")
-end
-
 ---------------------------------------------------------------------------
 -- Reisen
 ---------------------------------------------------------------------------
 
---- 20.12.2026 (nur mit Config/Dragons.live): Die Inseln öffnen sich der Reihe nach wie die Zeitalter. Ist die Insel über
---- `ageId` noch zu oder ihr Boss schon besiegt, geht es auf die weiteste offene Insel. Sind alle Bosse besiegt: freie Wahl.
-local function islandFor(player: Player, ageId: string): string
-	if not Dragons.live then
-		return ageId
-	end
-	local progress = Dragons.savedProgress(PlayerData.getProfile(player))
-	if Eggs.stepOf(progress, Eggs.ageOrder[#Eggs.ageOrder]) >= Eggs.BOSS_STEP then
-		return ageId
-	end
-	if Eggs.isAgeOpen(progress, ageId) and Eggs.stepOf(progress, ageId) < Eggs.BOSS_STEP then
-		return ageId
-	end
-	return Eggs.highestOpenAge(progress)
+--- "Welcome to the Crystal World!" (21.12.2026: jede Drachenwelt hat ihren Namen)
+local function welcome(setId: string): string
+	return fill(Cfg.text.welcome, { world = Cfg.trip.sets[setId] or Cfg.trip.text.world })
 end
 
 --- In die Drachenwelt über `ageId`. Rückgabe true, wenn versetzt.
@@ -180,7 +147,7 @@ function TimeMachineService.travelToSky(player: Player, ageId: string, quiet: bo
 			arena.ensure(setId)
 		end
 		if not quiet then
-			tell(player, Cfg.text.welcome, false)
+			tell(player, welcome(setId), false)
 		end
 		return true
 	end
@@ -212,7 +179,8 @@ end
 
 --- 19.12.2026 (Wunsch des Nutzers): Reise mit Kamerafahrt, nur beim allerersten Mal. Attribut Zeitreise = Set-ID startet sie beim Client
 --- (TimeMachineController/Reise), versetzt wird erst nach trip.jumpAfter. Vorher wird alles nochmals geprüft.
-local function startTrip(player: Player, ageId: string)
+--- Aufrufer: TravelMenuService (hat Sperre, Kampf und Handel schon geprüft).
+function TimeMachineService.travel(player: Player, ageId: string)
 	local trip = Cfg.trip
 	local setId = setFor(ageId)
 	local character = player.Character
@@ -246,130 +214,9 @@ local function startTrip(player: Player, ageId: string)
 		task.wait(trip.length - trip.jumpAfter)
 		if player.Parent and player:GetAttribute(ATTR_TRIP) == setId then
 			player:SetAttribute(ATTR_TRIP, nil)
-			tell(player, Cfg.text.welcome, false)
+			tell(player, welcome(setId :: string), false)
 		end
 	end)
-end
-
---- Zurück in die Lobby des Zeitalters unter der Insel.
-function TimeMachineService.returnToLobby(player: Player): boolean
-	local ageId = player:GetAttribute("DrachenweltAge")
-	if type(ageId) ~= "string" then
-		ageId = Travel.getAge(player)
-	end
-	player:SetAttribute(ATTR_WORLD, nil)
-	player:SetAttribute("DrachenweltAge", nil)
-	if Travel.teleportToAge(player, ageId :: string) then
-		tell(player, Cfg.text.back, false)
-		return true
-	end
-	return false
-end
-
---- Haken für Travel: Hineinlaufen ins Zeitalter-Portal. true = erledigt (Travel reist nicht).
-local function onPortalTouched(player: Player, zone: Instance?): boolean
-	local state = TimeMachineService.getState(player)
-	local ageId = if zone then zone:GetAttribute("Age") else nil
-	if type(ageId) ~= "string" then
-		return false
-	end
-	if state ~= "open" then
-		-- Zeitmaschine noch aus: Travel reist wie bisher (oder meldet die eigene Sperre). Nur am letzten Zeitalter
-		-- (kein nächstes) der Hinweis auf den letzten Boss.
-		local _, _, target = Travel.canEnterNext(player, ageId)
-		if target ~= nil then
-			return false
-		end
-		tell(player, missingText(state), true, true)
-		return true
-	end
-	local now = os.clock()
-	if now - (lastJump[player] or 0) < Cfg.cooldownSeconds or player:GetAttribute(ATTR_TRIP) ~= nil then
-		return true
-	end
-	if Teleport.isBusy(player) then
-		tell(player, Cfg.text.busy, true, true)
-		return true
-	end
-	lastJump[player] = now
-	startTrip(player, islandFor(player, ageId))
-	return true
-end
-
----------------------------------------------------------------------------
--- Rück-Portale auf den Inseln (nur zur Laufzeit, nicht gespeichert)
----------------------------------------------------------------------------
-
-local function buildReturnPortals()
-	-- eigener Ordner (nicht in Workspace.Drachenwelt: den baut SkyWorldBuilder, das soll ihn nicht stören)
-	local old = Workspace:FindFirstChild("ZeitmaschineRueckweg")
-	if old then
-		old:Destroy()
-	end
-	local root = Instance.new("Folder")
-	root.Name = "ZeitmaschineRueckweg"
-	root.Parent = Workspace
-	local rt = Cfg.returnTrigger
-	for _, set in Sky.sets do
-		local _, origin = setFor(set.age)
-		if origin then
-			local trigger = Instance.new("Part")
-			trigger.Name = "ReturnPortal_" .. set.id
-			trigger.Shape = Enum.PartType.Ball
-			trigger.Size = Vector3.new(rt.size, rt.size, rt.size)
-			trigger.Position = origin + Vector3.new(rt.center[1], rt.center[2], rt.center[3])
-			trigger.Anchored = true
-			trigger.CanCollide = false
-			trigger.CanQuery = false
-			trigger.CanTouch = true
-			trigger.Transparency = 1
-			trigger:SetAttribute("Set", set.id)
-			trigger:SetAttribute("Age", set.age)
-			local gui = Instance.new("BillboardGui")
-			gui.Name = "ReturnLabel"
-			gui.Size = UDim2.fromOffset(168, 32)
-			gui.StudsOffsetWorldSpace = Vector3.new(0, rt.size / 2 + 9, 0)
-			gui.MaxDistance = 160
-			gui.LightInfluence = 0
-			gui.AlwaysOnTop = false
-			local label = Instance.new("TextLabel")
-			label.Size = UDim2.fromScale(1, 1)
-			label.BackgroundTransparency = 1
-			label.Font = Enum.Font.LuckiestGuy
-			label.TextScaled = true
-			label.TextColor3 = Color3.fromRGB(255, 255, 255)
-			label.Text = Cfg.text.returnLabel
-			local stroke = Instance.new("UIStroke")
-			stroke.Thickness = 3
-			stroke.Color = Color3.fromRGB(60, 40, 70)
-			stroke.Parent = label
-			label.Parent = gui
-			gui.Parent = trigger
-			trigger.Parent = root
-			trigger.Touched:Connect(function(hit: BasePart)
-				if hit.Name ~= "HumanoidRootPart" then
-					return
-				end
-				local character = hit.Parent
-				local player = if character then Players:GetPlayerFromCharacter(character) else nil
-				if not player then
-					return
-				end
-				local now = os.clock()
-				if now - (lastJump[player] or 0) < Cfg.cooldownSeconds then
-					return
-				end
-				if (hit.Position - trigger.Position).Magnitude > Cfg.maxTriggerDistance then
-					return
-				end
-				lastJump[player] = now
-				if player:GetAttribute("DrachenweltAge") == nil then
-					player:SetAttribute("DrachenweltAge", set.age)
-				end
-				TimeMachineService.returnToLobby(player)
-			end)
-		end
-	end
 end
 
 ---------------------------------------------------------------------------
@@ -382,7 +229,8 @@ local function watchFalls()
 		for _, player in Players:GetPlayers() do
 			local setId = player:GetAttribute(ATTR_WORLD)
 			local ageId = player:GetAttribute("DrachenweltAge")
-			if type(setId) == "string" and type(ageId) == "string" then
+			-- 21.12.2026: im Drachen-Park (ParkService, Attribut ParkThema) bleibt man in der Drachenwelt
+			if type(setId) == "string" and type(ageId) == "string" and player:GetAttribute("ParkThema") == nil then
 				local _, root = Teleport.characterParts(player)
 				local _, origin = setFor(ageId)
 				-- 19.12.2026: der Kampfboden der Drachenarena liegt 40 unter dem Platz (fallBelow muss darunter bleiben).
@@ -406,53 +254,14 @@ end
 -- Lebenszyklus
 ---------------------------------------------------------------------------
 
-function TimeMachineService:Init()
-	-- Name des letzten Bosses aus Config/Trainers (falls vorhanden)
-	local ok, trainers = pcall(function()
-		return require(ConfigFolder:WaitForChild("Trainers") :: ModuleScript)
-	end)
-	if ok and type(trainers) == "table" then
-		local found: string? = nil
-		local function scan(t: any, depth: number)
-			if found or depth > 4 or type(t) ~= "table" then
-				return
-			end
-			if t.id == Cfg.bossId and type(t.name) == "string" then
-				found = t.name
-				return
-			end
-			for _, v in t do
-				scan(v, depth + 1)
-			end
-		end
-		scan(trainers, 0)
-		if found then
-			bossName = found
-		end
-	end
-end
-
 function TimeMachineService:Start()
 	notice = Net.event("Lobby", "Notice")
-	if type(Travel.setTouchHook) == "function" then
-		Travel.setTouchHook(function(player: Player, zone: Instance?): boolean
-			local okHook, handled = pcall(onPortalTouched, player, zone)
-			return okHook and handled == true
-		end)
-	else
-		warn("[TimeMachine] Travel.setTouchHook fehlt: Zeitmaschine kann nicht reisen.")
-	end
-	buildReturnPortals()
-
 	local function onPlayer(player: Player)
 		TimeMachineService.refresh(player)
 		player:GetAttributeChangedSignal("Rebirths"):Connect(function()
 			TimeMachineService.refresh(player)
 		end)
 		player:GetAttributeChangedSignal("AgeProgress"):Connect(function()
-			TimeMachineService.refresh(player)
-		end)
-		player:GetAttributeChangedSignal("Age"):Connect(function()
 			TimeMachineService.refresh(player)
 		end)
 		player.CharacterAdded:Connect(function()
@@ -467,7 +276,6 @@ function TimeMachineService:Start()
 	end
 	Players.PlayerAdded:Connect(onPlayer)
 	Players.PlayerRemoving:Connect(function(player)
-		lastJump[player] = nil
 		lastNotice[player] = nil
 		tripSeen[player] = nil
 	end)

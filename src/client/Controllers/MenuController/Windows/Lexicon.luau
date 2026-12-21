@@ -122,6 +122,9 @@ return function(ctx)
 	end
 
 	local function tabText(id: string): string
+		if id == ALL then
+			return "Everything"
+		end
 		if id == SETTINGS.hybridTab.id then
 			return SETTINGS.hybridTab.text
 		end
@@ -157,6 +160,14 @@ return function(ctx)
 	--- found, total eines Reiters.
 	local function tabCount(id: string): (number, number)
 		local found, total = 0, 0
+		if id == ALL then
+			for _, tab in tabOrder do
+				local f, t = tabCount(tab.id)
+				found += f
+				total += t
+			end
+			return found, total
+		end
 		for _, index in tabIndices[id] or {} do
 			if counts(index) then
 				total += 1
@@ -244,33 +255,42 @@ return function(ctx)
 						collected += 1
 					end
 				end
-				caption(rewardLine, "Variants", "Varianten  " .. collected .. "/" .. slotCount,
+				caption(rewardLine, "Variants", "Variants  " .. collected .. "/" .. slotCount,
 					(rewardLine.Size.Y.Offset - 18) / 2, 18)
 			end
 			return
 		end
 		local found, total = tabCount(currentTab)
 		rewardTitle.Text = tabText(currentTab) .. "   " .. found .. "/" .. total
-		rewardTitle.TextColor3 = if currentTab == SETTINGS.hybridTab.id
+		rewardTitle.TextColor3 = if currentTab == ALL then C.text elseif currentTab == SETTINGS.hybridTab.id
 			then HYBRID_COLORS.top else Theme.rarityTextColor(currentTab)
-		local n = #def.rewards
+		-- 21.12.2026: bis zu 6 Belohnungen: Münzen und Fossilien in einer Zeile (kurze Zahlen)
+		local rows = { { def.rewards[1], def.rewards[2] } }
+		for i = 3, #def.rewards do
+			table.insert(rows, { def.rewards[i] })
+		end
+		local n = #rows
 		local rowHeight = math.min(if compact then 21 else 28, math.floor(rewardLine.Size.Y.Offset / math.max(n, 1)))
 		local start = math.floor((rewardLine.Size.Y.Offset - n * rowHeight) / 2)
-		for i, reward in def.rewards do
-			local line = Kit.new("Frame", {
-				Name = "Reward" .. i,
-				Position = UDim2.fromOffset(0, start + (i - 1) * rowHeight),
-				Size = UDim2.new(1, 0, 0, rowHeight),
-			}, rewardLine)
-			local iconSize = rowHeight - 1
-			if reward.icon then
-				Kit.icon(reward.icon, iconSize, line)
+		for i, row in rows do
+			for k, reward in row do
+				local line = Kit.new("Frame", {
+					Name = "Reward" .. i .. "_" .. k,
+					Position = UDim2.new((k - 1) / #row, 0, 0, start + (i - 1) * rowHeight),
+					Size = UDim2.new(1 / #row, 0, 0, rowHeight),
+				}, rewardLine)
+				local iconSize = rowHeight - 1
+				if reward.icon then
+					Kit.icon(reward.icon, iconSize, line)
+				end
+				local textH = math.min(rowHeight - 2, if compact then 15 else 18)
+				-- zwei in einer Zeile: nur die Zahl, das Icon sagt den Rest
+				local value = if #row > 1 then string.match(reward.text, "^%S+") or reward.text else reward.text
+				local label = caption(line, "Value", value, (rowHeight - textH) / 2, textH)
+				label.TextXAlignment = Enum.TextXAlignment.Left
+				label.Position = UDim2.new(0, iconSize + 6, 0.5, -textH / 2)
+				label.Size = UDim2.new(1, -iconSize - 6, 0, textH)
 			end
-			local textH = math.min(rowHeight - 2, if compact then 15 else 18)
-			local label = caption(line, "Value", reward.text, (rowHeight - textH) / 2, textH)
-			label.TextXAlignment = Enum.TextXAlignment.Left
-			label.Position = UDim2.new(0, iconSize + 6, 0.5, -textH / 2)
-			label.Size = UDim2.new(1, -iconSize - 6, 0, textH)
 		end
 		-- Knopf: abholbar (grün, Glanz), abgeholt (bernstein), sonst gesperrt (grau)
 		local t = tiers[currentTab or ""]
@@ -332,7 +352,8 @@ return function(ctx)
 
 	-- Das Raster bleibt virtualisiert. Im rechten Steckbrief steht nur ein zusätzliches Modell.
 	local function focus(item)
-		currentTab = if item then tabOfEntry(item.entry) else filter
+		-- 21.12.2026: Reiter "All" ohne angeklickten Dino zeigt die Belohnung für wirklich alles
+		currentTab = if item and (filter ~= ALL or selectedIndex ~= nil) then tabOfEntry(item.entry) else filter
 		preview.set(item)
 		refreshReward()
 	end
@@ -633,7 +654,7 @@ return function(ctx)
 		})
 		local rightX = w - sideW
 		local claimH = if compact then 35 else 46
-		local rewardH = if compact then 119 else 166
+		local rewardH = if compact then 134 else 186
 		local previewH = math.max(60, height - rewardH - gap)
 		preview = Kit.card({
 			parent = body, size = Vector2.new(sideW, previewH), index = true,

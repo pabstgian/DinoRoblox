@@ -10,6 +10,8 @@
 	| Sanduhr     | Chronodon      | Nachtblau-Gold-Ei im Sanduhr-Gestell, Zahnraeder, rieselnder Sand     |
 	| Polarlicht  | Aurorasaurus   | Eis-Ei mit Kristallen, Polarlicht-Vorhaenge, Schnee-Sockel            |
 
+	| Christmas   | (Event-Ei)     | Weihnachts-Ei 21.12.2026: rot, weisses/goldenes/gruenes Band, Nikolausmuetze |
+
 	Aufruf: SecretEgg.build(static?, kind?) -> Model (Standard "Schwarzloch"); SecretEgg.animate(model) (nur Client).
 	SecretEgg.kinds, SecretEgg.kindForDino[dinoId]. Attribute: SecretEgg = true, SecretEggKind.
 	Pivot = Mitte des Eis, vorne = -Z. Bausteine in SecretEgg.Common.
@@ -17,7 +19,7 @@
 
 local SecretEgg = {}
 
-SecretEgg.kinds = { "Schwarzloch", "Sonne", "Muschel", "Sanduhr", "Polarlicht" }
+SecretEgg.kinds = { "Schwarzloch", "Sonne", "Muschel", "Sanduhr", "Polarlicht", "Christmas" }
 SecretEgg.kindForDino = {
 	Sternschwinge = "Schwarzloch",
 	Solarphoenix = "Sonne",

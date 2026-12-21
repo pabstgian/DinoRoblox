@@ -13,10 +13,7 @@
 	  Clouds          Cover, Density, Color (Workspace.Terrain, vorhandene oder eigene "AgeClouds")
 	  Effekte         eigene Bloom, ColorCorrection, SunRays ("AgeBloom", "AgeColor", "AgeSunRays")
 	  Wasser          Terrain.WaterColor, WaterTransparency, WaterReflectance (gilt sonst für die ganze Welt)
-	  Wetter          (Map-Polish 09.12.2026) Teilchen je Zeitalter: Trias Staub, Jura Pollen, Kreide Asche und Glut,
-	                  Eiszeit Schnee. Ein unsichtbarer Kasten "AgeWeather" (Land.atmosphere.weather.box) unter der
-	                  Kamera folgt ihr (RenderStepped, nur solange Wetter läuft); seine ParticleEmitter kommen aus
-	                  atmosphere.ages[<Zeitalter>].weather. Ohne weather (oder ausserhalb der Zeitalter) ist er weg.
+	  Wetter          Partikel und Gewitter aus Client/Weather, nur während des Erkundens.
 	Effekte aus replaceEffects (alte Lobby: LobbyBloom, LobbyColor) sind im Zeitalter lokal aus.
 	Ausserhalb aller Zeitalter (Park, alte Lobby in der Vorschau) gehen alle Werte auf den Stand vorher zurück
 	(eigene Effekte neutral).
@@ -38,8 +35,13 @@ local Map = require(Config:WaitForChild("Map") :: ModuleScript) :: any
 local Land = require(Config:WaitForChild("MapLook"):WaitForChild("Land") :: ModuleScript) :: any
 
 local DeviceMode = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("DeviceMode") :: ModuleScript) :: any
--- 20.12.2026: Handy-Modus: so viel vom Wetter (Schnee, Asche, Pollen)
-local PHONE_WEATHER = 0.35
+local GuiService = game:GetService("GuiService")
+local SoundService = game:GetService("SoundService")
+local Sounds = require(script.Parent:WaitForChild("SoundController") :: ModuleScript) :: any
+local Weather = script.Parent.Parent:WaitForChild("Weather")
+local Snow = require(Weather:WaitForChild("GlacierSnow") :: ModuleScript)
+local Breeze = require(Weather:WaitForChild("BiomeParticles") :: ModuleScript)
+local Lightning = require(Weather:WaitForChild("VolcanicLightning") :: ModuleScript)
 
 local AgeAtmosphereController = {}
 
@@ -54,9 +56,8 @@ local targets: { [string]: Target } = {}
 local replaced: { [Instance]: boolean } = {}
 local tweens: { Tween } = {}
 local current: string? = nil
--- Wetter: Kasten unter der Kamera, seine Emitter und die Verbindung zum Nachführen.
-local weatherBox: Part? = nil
-local weatherConn: RBXScriptConnection? = nil
+local closeWeather: (() -> ())? = nil
+local phoneWeather = false
 
 local LIGHTING_PROPS = { "ClockTime", "GeographicLatitude", "Brightness", "ExposureCompensation", "Ambient", "OutdoorAmbient", "ColorShift_Top" }
 local ATMOS_PROPS = { "Density", "Offset", "Color", "Decay", "Glare", "Haze" }
@@ -227,94 +228,135 @@ local function setReplaced(inAge: boolean)
 	end
 end
 
---- Wetter-Kasten und Nachführen beenden (Teilchen in der Luft laufen nicht weiter, der Kasten verschwindet).
+-- A single client owns this visit. Leaving the age or changing detail cancels
+-- the storm, including thunder that's still on its way from the horizon.
 local function stopWeather()
-	if weatherConn then
-		weatherConn:Disconnect()
-		weatherConn = nil
-	end
-	if weatherBox then
-		weatherBox:Destroy()
-		weatherBox = nil
-	end
+	local close = closeWeather
+	closeWeather = nil
+	if close then close() end
 end
 
-local function range(v: any, fallback: number): NumberRange
-	if type(v) == "table" then
-		return NumberRange.new(v[1] or fallback, v[2] or v[1] or fallback)
-	end
-	return NumberRange.new(fallback)
-end
-
-local function emitter(spec: any): ParticleEmitter
-	local e = Instance.new("ParticleEmitter")
-	e.Name = "AgeWeatherEmitter"
-	e.Color = ColorSequence.new(spec.color or Color3.new(1, 1, 1))
-	e.Rate = (spec.rate or 10) * (if DeviceMode.isPhone() then PHONE_WEATHER else 1)
-	e.Lifetime = range(spec.lifetime, 6)
-	e.Speed = range(spec.speed, 2)
-	local s = spec.size or { 0.5, 1 }
-	local mid = (s[1] + (s[2] or s[1])) / 2
-	local env = math.abs((s[2] or s[1]) - s[1]) / 2
-	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, mid, env), NumberSequenceKeypoint.new(1, mid, env) })
-	local tr = math.clamp(spec.transparency or 0, 0, 1)
-	e.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.12, tr),
-		NumberSequenceKeypoint.new(0.85, tr),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	local le = math.clamp(spec.lightEmission or 0, 0, 1)
-	e.LightEmission = le
-	e.LightInfluence = 1 - le
-	local w = spec.wind or { 0, -1, 0 }
-	e.Acceleration = Vector3.new(w[1] or 0, w[2] or 0, w[3] or 0)
-	local sp = spec.spread or 30
-	e.SpreadAngle = Vector2.new(sp, sp)
-	e.EmissionDirection = Enum.NormalId.Bottom
-	e.Drag = 0.2
-	return e
-end
-
---- Wetter des Zeitalters starten (oder beenden, wenn `list` fehlt). STUDIO-TEST: Dichte und Sicht auf Handys.
-local function setWeather(list: any)
+local function setWeather(age: string)
 	stopWeather()
-	local wc = at.weather
-	if type(list) ~= "table" or #list == 0 or wc == nil then
-		return
-	end
-	local box = Instance.new("Part")
-	box.Name = "AgeWeather"
-	box.Anchored = true
-	box.CanCollide = false
-	box.CanQuery = false
-	box.CanTouch = false
-	box.CastShadow = false
-	box.Transparency = 1
-	box.Size = Vector3.new(wc.box[1], wc.box[2], wc.box[3])
-	for _, spec in list do
-		emitter(spec).Parent = box
-	end
-	local height = wc.height or 30
-	local function follow()
+	local phone = DeviceMode.isPhone()
+	phoneWeather = phone
+	local folder = Instance.new("Folder")
+	folder.Name = "AgeWeather"
+	folder:SetAttribute("Age", age)
+	local field = if age == "Eiszeit" then Snow.new(folder, phone) else Breeze.new(folder, phone, age)
+	local thunder: Sound? = nil
+	local rumbleIn: number? = nil
+	local strength = 0
+	local lift: ColorCorrectionEffect? = nil
+	local decay = 0
+	local function strike(pos: Vector3)
 		local cam = Workspace.CurrentCamera
-		if cam and box.Parent ~= cam then
-			box.Parent = cam
-		end
-		if cam then
-			box.CFrame = CFrame.new(cam.CFrame.Position + Vector3.new(0, height, 0))
+		if not cam then return end
+		local distance = (pos - cam.CFrame.Position).Magnitude
+		rumbleIn = math.clamp(distance / 510, 0.42, 1.55)
+		strength = math.clamp(80 / distance, 0.11, 0.25)
+		-- A single low, cool bounce on the scene, separate from the age and event grades.
+		if not GuiService.ReducedMotionEnabled then
+			local light = Instance.new("ColorCorrectionEffect")
+			light.Name = "StormBounce"
+			light.Parent = Lighting
+			lift = light
+			decay = 1
 		end
 	end
-	follow()
-	weatherBox = box
-	weatherConn = RunService.RenderStepped:Connect(follow)
+	local storm = if age == "Kreide" then Lightning.new(folder, phone, strike) else nil
+
+	local function quiet()
+		rumbleIn = nil
+		if thunder then
+			if thunder.Parent then
+				thunder:Stop()
+				thunder:Destroy()
+			end
+			thunder = nil
+		end
+		if lift then
+			lift:Destroy()
+			lift = nil
+		end
+	end
+
+	local elapsed = 0
+	local conn = RunService.Heartbeat:Connect(function(dt)
+		elapsed += dt
+		if elapsed < 1/30 then return end
+		local delta = math.min(elapsed, 0.12)
+		elapsed = 0
+		local cam = Workspace.CurrentCamera
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		-- Map.ageAt checks XZ only. Keep particles out of the sky islands above
+		-- each lobby and out of battle, hatch, and other scripted shots.
+		if not cam or not root or not root:IsA("BasePart")
+			or cam.CameraType == Enum.CameraType.Scriptable or cam.CFrame.Y > 250
+			or (cam.CFrame.Position - root.Position).Magnitude > 180
+			or player:GetAttribute("BattleViewOpen") or cam:FindFirstChild("BattleGrade")
+			or SoundService:GetAttribute("DrawSecretSilence") then
+			if folder.Parent then
+				folder.Parent = nil
+				if storm then storm:cancel() end
+				quiet()
+			end
+			return
+		end
+		if not folder.Parent then folder.Parent = Workspace end
+		field:step(delta, cam, root.Position)
+		if not storm then return end
+		storm:step(delta, cam, root.Position)
+		local light = lift
+		if light then
+			light.Brightness = 0.055 * decay * decay
+			light.TintColor = Color3.new(1 - decay * 0.08, 1 - decay * 0.045, 1)
+			decay = math.max(0, decay - delta / 0.47)
+			if decay <= 0 then
+				light:Destroy()
+				lift = nil
+			end
+		end
+		local remaining = rumbleIn
+		if remaining then
+			rumbleIn = remaining - delta
+			if remaining <= delta then
+				rumbleIn = nil
+				thunder = Sounds.play("epicThunder", { volume = strength, pitch = 0.87 })
+			end
+		end
+	end)
+	closeWeather = function()
+		conn:Disconnect()
+		quiet()
+		if storm then storm:destroy() end
+		field:destroy()
+		folder:Destroy()
+	end
+end
+
+--- 21.12.2026 (Wunsch des Nutzers: im Park zu hell): der Park bekommt das Licht der Trias-Lobby, ohne Wetter.
+local PARK = "Park"
+local PARK_LOOK = "Trias"
+local parkWorld = (require(Config:WaitForChild("Park") :: ModuleScript) :: any).world
+
+local function inPark(pos: Vector3): boolean
+	local o, p = parkWorld.origin, parkWorld.pitch
+	local rows = math.ceil(parkWorld.maxPlots / parkWorld.columns)
+	return pos.X > o.X - p.X / 2 and pos.X < o.X + (parkWorld.columns - 0.5) * p.X
+		and pos.Z > o.Z - p.Y / 2 and pos.Z < o.Z + (rows - 0.5) * p.Y
 end
 
 local function apply(ageId: string?)
 	if ageId == current then
+		-- Rebuild from this long-lived controller, never from the mode picker's signal thread.
+		if ageId and ageId ~= PARK and phoneWeather ~= DeviceMode.isPhone() then
+			setWeather(ageId)
+		end
 		return
 	end
-	local look = if ageId then at.ages[ageId] else nil
+	local look = if ageId then at.ages[if ageId == PARK then PARK_LOOK else ageId] else nil
 	if ageId and not look then
 		return
 	end
@@ -323,7 +365,11 @@ local function apply(ageId: string?)
 		ensureTargets()
 		setReplaced(true)
 		play(goalsFor(look))
-		setWeather(look.weather)
+		if ageId == PARK then
+			stopWeather()
+		else
+			setWeather(ageId :: string)
+		end
 	else
 		stopWeather()
 	end
@@ -342,7 +388,7 @@ local function findAge(root: Instance): string?
 	local character = player.Character
 	local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	if hrp and hrp:IsA("BasePart") then
-		return Map.ageAt(hrp.Position, preview)
+		return Map.ageAt(hrp.Position, preview) or (if inPark(hrp.Position) then PARK else nil)
 	end
 	if not preview then
 		local attr = player:GetAttribute("Age")
@@ -367,12 +413,6 @@ function AgeAtmosphereController:Start()
 	if not at or at.enabled ~= true then
 		return
 	end
-	DeviceMode.onChanged(function()
-		local look = if current then at.ages[current] else nil
-		if look then
-			setWeather(look.weather)
-		end
-	end)
 	task.spawn(function()
 		while true do
 			local root = Workspace:FindFirstChild(Map.folderName)

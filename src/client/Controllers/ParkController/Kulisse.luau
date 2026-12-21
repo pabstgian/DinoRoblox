@@ -8,7 +8,8 @@
 	  Hinten rechts (Seite der Eiszeit-Ecke) mit der Eiszeit-Textur, sonst Jura.
 	- Waldgürtel auf den Hügeln des Servers (Config/ParkTycoon hillHeight): Baum-Modelle in LOD-Fassung
 	  ("_Mid" nah, "_Far" weit weg), hinten rechts verschneit. Alles verankert, ohne Kollision.
-	build(plotIndex, parent, lite) -> { destroy: () -> () }, baut über mehrere Bilder verteilt.
+	build(plotIndex, parent, lite, winter?) -> { destroy: () -> () }, baut über mehrere Bilder verteilt.
+	winter (Weihnachts-Event, Shared/Modules/SnowPark): alle Berge und Bäume verschneit.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,6 +17,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local ParkConfig = require(ConfigFolder:WaitForChild("Park") :: ModuleScript)
 local T = require(ConfigFolder:WaitForChild("ParkTycoon") :: ModuleScript)
+
+local ParkPixel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkPixel") :: ModuleScript)
+local TycoonScenery = require(script.Parent:WaitForChild("Tycoon") :: ModuleScript) :: any
 
 local Kulisse = {}
 
@@ -46,7 +50,7 @@ local function icySector(x: number, z: number): boolean
 	return a > 0.15 and a < 1.45
 end
 
-function Kulisse.build(plotIndex: number, parent: Instance, lite: boolean)
+function Kulisse.build(plotIndex: number, parent: Instance, lite: boolean, winter: boolean?)
 	local base = ParkConfig.getPlotCFrame(plotIndex)
 	local G = T.groundY
 	local folder = Instance.new("Folder")
@@ -83,7 +87,7 @@ function Kulisse.build(plotIndex: number, parent: Instance, lite: boolean)
 	local TREES = { "Baum_Rund", "Baum_Urzeit", "Baum_Hoch", "Baum_Rund", "Baum_Herbst", "Baum_Hoch" }
 	local SNOWY = { Baum_Rund = "Baum_Rund_Schnee", Baum_Herbst = "Baum_Rund_Schnee", Baum_Urzeit = "Baum_Urzeit_Schnee", Baum_Hoch = "Baum_Schnee" }
 	local function tree(x: number, z: number, scale: number, yaw: number, kind: string, far: boolean)
-		local name = if icySector(x, z) then (SNOWY[kind] or kind) else kind
+		local name = if winter or icySector(x, z) then (SNOWY[kind] or kind) else kind
 		local s = src(name .. (if far then "_Far" else "_Mid")) or src(name .. "_Mid")
 		if s == nil then
 			return
@@ -104,7 +108,7 @@ function Kulisse.build(plotIndex: number, parent: Instance, lite: boolean)
 		local r = 640 + rng:NextNumber(-25, 25)
 		local x, z = math.sin(a) * r, -math.cos(a) * r + 40
 		table.insert(jobs, function()
-			mountain("Kette" .. ((i % 3) + 1), x, z, rng:NextNumber(0.5, 0.6), 0.62, rng:NextNumber(55, 85), icySector(x, z))
+			mountain("Kette" .. ((i % 3) + 1), x, z, rng:NextNumber(0.5, 0.6), 0.62, rng:NextNumber(55, 85), winter == true or icySector(x, z))
 		end)
 	end
 	if not lite then
@@ -113,7 +117,7 @@ function Kulisse.build(plotIndex: number, parent: Instance, lite: boolean)
 			local r = 730 + rng:NextNumber(-20, 20)
 			local x, z = math.sin(a) * r, -math.cos(a) * r + 40
 			table.insert(jobs, function()
-				mountain("Kette" .. (((i + 1) % 3) + 1), x, z, rng:NextNumber(0.66, 0.76), 0.6, rng:NextNumber(40, 70), icySector(x, z))
+				mountain("Kette" .. (((i + 1) % 3) + 1), x, z, rng:NextNumber(0.66, 0.76), 0.6, rng:NextNumber(40, 70), winter == true or icySector(x, z))
 			end)
 		end
 	end
@@ -149,6 +153,63 @@ function Kulisse.build(plotIndex: number, parent: Instance, lite: boolean)
 		table.insert(jobs, function()
 			tree(x, z, sc, yaw, kind, far)
 		end)
+	end
+
+	-- Zusatz-Parks (21.12.2026): eigene Umgebung aus Themen/<Art>.kulisse statt Bergen und Wald
+	local theme = TycoonScenery.themeModule(plotIndex)
+	if theme then
+		table.clear(jobs)
+		local ok, err = pcall(theme.kulisse, {
+			lite = lite,
+			base = base,
+			rng = Random.new(8100 + plotIndex % 40),
+			W = function(x: number, y: number, z: number): CFrame
+				return base * CFrame.new(x, y + G, z)
+			end,
+			job = function(fn: () -> ())
+				table.insert(jobs, fn)
+			end,
+			place = function(name: string, cf: CFrame, scale: number): Model
+				return (ParkPixel.place(name, cf, scale, folder))
+			end,
+			tree = function(name: string, cf: CFrame, scale: number, color: Color3?): Model?
+				local s = src(name .. "_Mid") or src(name)
+				if s == nil then
+					return nil
+				end
+				local m = s:Clone()
+				prep(m, false)
+				if color then -- Seeberge: Farbe wie die Felsen (die Netze haben nur Hell-Dunkel)
+					for _, d in m:GetDescendants() do
+						if d:IsA("BasePart") then
+							d.Color = color
+						end
+					end
+				end
+				m:ScaleTo(scale)
+				m:PivotTo(cf)
+				m.Parent = folder
+				return m
+			end,
+			part = function(size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, transparency: number?): Part
+				local p = Instance.new("Part")
+				p.Anchored = true
+				p.CanCollide = false
+				p.CanQuery = false
+				p.CanTouch = false
+				p.CastShadow = false
+				p.Size = size
+				p.CFrame = cf
+				p.Color = color
+				p.Material = material
+				p.Transparency = transparency or 0
+				p.Parent = folder
+				return p
+			end,
+		})
+		if not ok then
+			warn("[ParkController] Umgebung: " .. tostring(err))
+		end
 	end
 
 	task.spawn(function()

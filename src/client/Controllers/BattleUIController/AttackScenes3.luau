@@ -43,6 +43,14 @@ local function faller(g, kind, pal, el, ctx)
 		for i = 1, rays do
 			g:tri(ANG(0, 0, i / rays * TAU) * CF(0, 0.42, 0) * ANG(0, PI * 0.5, 0), 0.42, if i % 2 == 0 then 1.1 else 0.6, 0.18, pal[4 + i % 2], el.edge, 0.05)
 		end
+	elseif kind == "gift" then
+		-- 21.12.2026: Geschenk mit Band und Schleife (Santa Rex)
+		g:add("Block", V3(1.2, 1.1, 1.2), CF(), pal[3], el.mat, 0)
+		g:add("Block", V3(1.3, 0.28, 1.3), CF(0, 0.5, 0), pal[2], el.mat, 0)
+		g:add("Block", V3(0.26, 1.34, 1.34), CF(0, 0.02, 0), pal[5], el.mat, 0)
+		g:add("Block", V3(1.34, 1.34, 0.26), CF(0, 0.02, 0), pal[5], el.mat, 0)
+		g:add("Block", V3(0.55, 0.32, 0.26), CF(0.27, 0.86, 0) * ANG(0, 0, 0.5), pal[5], el.mat, 0)
+		g:add("Block", V3(0.55, 0.32, 0.26), CF(-0.27, 0.86, 0) * ANG(0, 0, -0.5), pal[5], el.mat, 0)
 	elseif kind == "ice" then
 		g:add("Block", V3(1, 1.5, 1), ANG(0, 0.4, 0), pal[3], el.mat, el.tr)
 		g:spike(CF(0, -0.7, 0) * ANG(PI, 0, 0), 1, 1.2, pal[5], el.mat, el.tr)
@@ -55,7 +63,7 @@ local function faller(g, kind, pal, el, ctx)
 		g:add("Block", V3(0.28, 1.3, 1.2), ANG(0.2, 0.9, 1), pal[5], el.edge, 0.05)
 	end
 end
---- kind: "rock", "ice", "egg", "sun", "star", "spear" · n Anzahl, der letzte trifft bei T
+--- kind: "rock", "ice", "gift", "egg", "sun", "star", "spear" · n Anzahl, der letzte trifft bei T
 function S.meteor(ctx, o)
 	local el = F.el(o.el or "lava")
 	local R = F.size(ctx) * (o.scale or 1)

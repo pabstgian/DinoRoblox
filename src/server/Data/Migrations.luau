@@ -146,6 +146,10 @@ local function sanitize(data: any, notes: { string })
 		if dino.egg ~= nil and (type(dino.egg) ~= "string" or #dino.egg > Config.MaxIdLength) then
 			dino.egg = nil
 		end
+		-- 21.12.2026 (Wunsch des Nutzers): Bestenlisten-Dino Kronarok immer mit Eiszeit-Stärke, auch schon vergebene
+		if dino.dinoId == "Kronarok" then
+			dino.egg = "Eiszeit_7"
+		end
 		-- Sicherheit C2 08.12.2026: Herkunft "Handel" (nur true oder nil)
 		if dino.traded ~= true then
 			dino.traded = nil
@@ -237,6 +241,58 @@ local function sanitize(data: any, notes: { string })
 		end
 	end
 
+	-- 21.12.2026 (Wunsch des Nutzers): nach einem Rebirth stehen Park-Dinos nur noch im Park, die alte Park-Sperre ist weg.
+	-- Einmalig: im Park gerettete Dinos (saved), deren Zeitalter noch zu ist, werden Ausstellungsstücke im Park;
+	-- alle anderen (Zeitalter schon offen) sind ab jetzt normale Dinos.
+	do
+		local placed: { [string]: boolean } = {}
+		for slotKey, placement in data.park.placements do
+			if placed[placement.uid] then
+				data.park.placements[slotKey] = nil -- nie doppelt
+			end
+			placed[placement.uid] = true
+		end
+		if type(data.extra) == "table" and data.extra.ParkExhibits ~= true then
+			local eggs = loadEggs()
+			local progress = if type(data.ageProgress) == "table" then data.ageProgress else {}
+			local slot = 1
+			for uid, dino in data.dinos do
+				if dino.saved ~= true then
+					continue
+				end
+				local index = if eggs ~= nil and type(eggs.savedAgeIndex) == "function" then eggs.savedAgeIndex(dino) else nil
+				local open = index == nil or index <= 1 or eggs.isAgeOpen(progress, eggs.ageOrder[index])
+				dino.saved = nil
+				if open or placed[uid] or dino.paid == true or dino.tradeId ~= nil then
+					continue
+				end
+				while data.park.placements["p" .. slot] ~= nil do
+					slot += 1
+				end
+				if slot <= Config.MaxParkPlacements then
+					data.park.placements["p" .. slot] = { uid = uid }
+					placed[uid] = true
+					dino.saved = true
+				end
+			end
+			data.extra.ParkExhibits = true
+		end
+		for uid, dino in data.dinos do
+			if dino.saved ~= nil and not (dino.saved == true and placed[uid]) then
+				dino.saved = nil
+			end
+		end
+		for _, area in { "team", "companions" } do
+			local list = data[area]
+			for i = #list, 1, -1 do
+				local dino = data.dinos[list[i]]
+				if dino ~= nil and dino.saved == true then -- nur Ausstellungsstücke, andere Park-Dinos bleiben im Team
+					table.remove(list, i)
+				end
+			end
+		end
+	end
+
 	-- Belege: nur Texte, ohne Lücken
 	local receipts: { string } = {}
 	for _, purchaseId in data.receipts do
@@ -303,6 +359,11 @@ local function sanitize(data: any, notes: { string })
 				end
 				if entry.dragon == true then -- 21.12.2026: Scales/Crystals der Drachenwelt
 					clean.dragon = true
+				end
+				for _, key in { "best", "hybrid" } do -- 21.12.2026: Index-Belohnung
+					if entry[key] == true then
+						clean[key] = true
+					end
 				end
 				table.insert(mailbox, clean)
 			end

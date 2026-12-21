@@ -5,7 +5,7 @@
 	Gebaut mit dem neuen Baukasten (UIStyle/Kit, Band "hud" = DisplayOrder 10), Stil "Sonniges Urzeittal".
 	Das Menü sitzt links in zwei Spalten. Auf dem Handy bleiben die unteren Zeilen für Glück,
 	Münzen und Fossilien frei. In der Mitte führen die Zeitalter-Leiste zur Trainerliste und
-	der rote Knopf zum Kampf. LuckBarController richtet sich an AgeProgress und RebirthReady aus.
+	der rote Knopf zum Kampf.
 
 	Alle Zahlen kommen aus State (Server-Schnappschüsse); der Client zeigt nur an. Im Kampf (Spieler-Attribut
 	"InBattle") ist das HUD weg. Solange ein Fenster des alten Kits (ScreenGui "DinoMenus", gleiche DisplayOrder 10)

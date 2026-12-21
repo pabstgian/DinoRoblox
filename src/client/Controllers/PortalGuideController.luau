@@ -7,7 +7,7 @@
 	  - das Portal des aktuellen Zeitalters für den Spieler offen ist (Attribut NextAgeOpen, MapService),
 	  - im nächsten Zeitalter noch kein Trainer besiegt ist (Attribut AgeProgress, AgeService),
 	  - das grosse Tutorial fertig ist (TutorialController.isActive() = false) und man nicht kämpft.
-	Dann: Pfeil am Boden und über dem Portal (TutorialController/Arrow, Ziel "zone:AgePortal") und eine kleine Tafel.
+	Dann: Pfeil am Boden und über dem Portal (TutorialController/Arrow, Ziel "zone:Travel", seit 21.12.2026 das Reise-Schild) und eine kleine Tafel.
 	19.12.2026 (Wunsch des Nutzers): steht die Zeitmaschine (Attribut TimeMachine = "open": 3 Rebirths und Eiszeit-Boss),
 	sagt die Tutorial-Tafel rechts kurz "Nächste Welt offen!", mit Pfeilen am Boden zur Zeitmaschine. Weg, sobald man
 	einmal in der Drachenwelt war (bis zum nächsten Öffnen bzw. Beitritt). Texte: Config/TimeMachine guide*.
@@ -24,6 +24,8 @@ local Eggs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Conf
 
 local TimeMachine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("TimeMachine") :: ModuleScript) :: any
 
+local AgeNames = require(ReplicatedStorage.Shared.Config:WaitForChild("AgeNames") :: ModuleScript) :: any
+
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 local Theme = Kit.Theme
@@ -31,8 +33,11 @@ local NOTICE_SCALE: number = require(script.Parent.Parent:WaitForChild("UI"):Wai
 
 local SETTINGS = {
 	title = "%s unlocked!",
-	body = "Walk through the giant portal to travel there.",
-	arrowLabel = "Portal",
+	body = "Go to the Travel sign and choose your new arena.",
+	arrowLabel = "Travel",
+	-- 21.12.2026 (Wunsch des Nutzers): zweiter Teil, sobald das neue Zeitalter am Schild gewählt ist
+	gateBody = "Your portal is open. Walk into it!",
+	gateLabel = "Walk in!",
 	refreshSeconds = 0.5,
 }
 
@@ -44,6 +49,9 @@ local panel: Frame? = nil
 local headline: TextLabel? = nil
 local notice: Frame? = nil
 local destination: string? = nil
+local instruction: TextLabel? = nil
+--- Zeitalter, in denen der Spieler in dieser Sitzung schon war: der Hinweis dorthin ist erledigt.
+local visited: { [string]: boolean } = {}
 local shown = false
 local tutorialView: any = nil
 local machineShown = false
@@ -82,7 +90,13 @@ end
 
 --- Zeitalter, in das der Hinweis führt, oder nil (kein Hinweis).
 local function targetAge(): string?
-	if localPlayer:GetAttribute("NextAgeOpen") ~= true or localPlayer:GetAttribute("InBattle") == true then
+	local here = localPlayer:GetAttribute("Age")
+	if type(here) == "string" then
+		visited[here] = true
+	end
+	-- BattleViewOpen: das Kampf-Ergebnis steht noch auf dem Bildschirm
+	if localPlayer:GetAttribute("NextAgeOpen") ~= true or localPlayer:GetAttribute("InBattle") == true
+		or localPlayer:GetAttribute("BattleViewOpen") == true then
 		return nil
 	end
 	if tutorial and type(tutorial.isActive) == "function" and tutorial.isActive() then
@@ -93,7 +107,7 @@ local function targetAge(): string?
 		return nil
 	end
 	local nextAge = nextAgeOf(current)
-	if nextAge == nil or progressOf(nextAge) > 0 then
+	if nextAge == nil or visited[nextAge] or progressOf(nextAge) > 0 then
 		return nil
 	end
 	return nextAge
@@ -193,7 +207,14 @@ local function build()
 	end
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
 	layout()
-	panel, notice, headline = holder, card, title
+	panel, notice, headline, instruction = holder, card, title, body
+end
+
+local function setLobbyGuideHidden(hidden: boolean)
+	local lobby = loadModule(script.Parent, "LobbyController")
+	if lobby and type(lobby.setGuideHidden) == "function" then
+		pcall(lobby.setGuideHidden, hidden)
+	end
 end
 
 local function show(age: string)
@@ -203,15 +224,23 @@ local function show(age: string)
 	end
 	if destination ~= age then
 		destination = age
-		title.Text = string.format(SETTINGS.title, age)
+		title.Text = string.format(SETTINGS.title, AgeNames.of(age))
 	end
 	if not shown then
 		shown = true
 		frame.Visible = true
 		Kit.fx.pop(card, 0.75, 0.25)
-		if arrow and type(arrow.setTarget) == "function" then
-			pcall(arrow.setTarget, "zone:AgePortal", SETTINGS.arrowLabel)
-		end
+		setLobbyGuideHidden(true)
+	end
+	-- erst zum Reise-Schild, nach der Wahl ins Portal auf dem Sockel
+	local chosen = localPlayer:GetAttribute("TravelTarget") == "age:" .. age
+	local text = if chosen then SETTINGS.gateBody else SETTINGS.body
+	if instruction and instruction.Text ~= text then
+		instruction.Text = text
+		Kit.fx.pop(card, 0.88, 0.2)
+	end
+	if arrow and type(arrow.setTarget) == "function" then
+		pcall(arrow.setTarget, if chosen then "gate" else "zone:Travel", if chosen then SETTINGS.gateLabel else SETTINGS.arrowLabel)
 	end
 end
 
@@ -226,6 +255,7 @@ local function hide()
 	-- Pfeil nur wegnehmen, wenn das grosse Tutorial ihn nicht gerade braucht
 	if arrow and type(arrow.setTarget) == "function" and not (tutorial and tutorial.isActive and tutorial.isActive()) then
 		pcall(arrow.setTarget, nil)
+		setLobbyGuideHidden(false)
 	end
 end
 
@@ -244,13 +274,6 @@ local function machineWanted(): boolean
 	return not (tutorial and type(tutorial.isActive) == "function" and tutorial.isActive())
 end
 
-local function setLobbyGuideHidden(hidden: boolean)
-	local lobby = loadModule(script.Parent, "LobbyController")
-	if lobby and type(lobby.setGuideHidden) == "function" then
-		pcall(lobby.setGuideHidden, hidden)
-	end
-end
-
 local function showMachine()
 	local text = TimeMachine.text
 	if not machineShown then
@@ -258,7 +281,7 @@ local function showMachine()
 		setLobbyGuideHidden(true)
 	end
 	if arrow and type(arrow.setTarget) == "function" then
-		pcall(arrow.setTarget, "zone:AgePortal", text.guideLabel)
+		pcall(arrow.setTarget, "zone:Travel", text.guideLabel)
 	end
 	local distance = if arrow and type(arrow.distance) == "function" then arrow.distance() else nil
 	-- im Park oder weit weg (andere Welt): keine Tafel

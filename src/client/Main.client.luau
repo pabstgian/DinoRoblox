@@ -26,6 +26,23 @@ end
 local loaded: { { name: string, controller: any } } = {}
 
 local children = controllersFolder:GetChildren()
+local startScreen = controllersFolder:FindFirstChild("ModeSelectController")
+if startScreen and startScreen:IsA("ModuleScript") then
+	-- Filter the list before counting steps. Skipping only the early Init
+	-- would still mount the selector in the regular controller loop.
+	local ok, ready = pcall(function()
+		local modules = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Modules")
+		local source = modules:WaitForChild("DeviceMode", 5)
+		if not source or not source:IsA("ModuleScript") then return false end
+		local mode = require(source)
+		return mode.hasChosen()
+	end)
+	if ok and ready then
+		local index = table.find(children, startScreen)
+		if index then table.remove(children, index) end
+		startScreen = nil
+	end
+end
 table.sort(children, function(a, b)
 	return a.Name < b.Name
 end)
@@ -48,7 +65,6 @@ local function stepDone()
 	steps += 1
 	script.Parent:SetAttribute("Loaded", math.min(0.99, steps / totalSteps))
 end
-local startScreen = controllersFolder:FindFirstChild("ModeSelectController")
 if startScreen and startScreen:IsA("ModuleScript") then
 	local ok, err = pcall(function()
 		(require(startScreen) :: any):Init()

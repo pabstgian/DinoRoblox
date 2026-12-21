@@ -250,6 +250,9 @@ local function closeWeek(week: number): boolean
 	-- Top-Plätze jeder Wochen-Liste lesen. Alle müssen klappen, sonst später erneut.
 	local boards: { [string]: { Winner } } = {}
 	for index, def in Settings.list do
+		if def.noPrize or def.hidden then
+			continue -- 21.12.2026: Listen ohne Wochen-Preis (Playtime) und versteckte (Wins)
+		end
 		if index > 1 then
 			task.wait(Settings.read.spacingSeconds)
 		end
@@ -528,13 +531,8 @@ local function grantWeeklyDino(player: Player, week: number, boardId: string, ra
 		end
 		return
 	end
-	local Eggs = loadModule(ReplicatedStorage, "Shared", "Config", "Eggs")
-	local progress = if type(profile.ageProgress) == "table" then profile.ageProgress else nil
-	local okAge, age = pcall(Eggs.highestOpenAge, progress)
-	if not okAge or type(age) ~= "string" then
-		age = Eggs.ageOrder[1]
-	end
-	local uid, err = Data.addDino(player, { dinoId = cfg.dinoId, egg = `{age}_7`, paid = true })
+	-- 21.12.2026 (Wunsch des Nutzers): immer Eiszeit-Stärke, vorher das höchste offene Zeitalter beim Erhalt
+	local uid, err = Data.addDino(player, { dinoId = cfg.dinoId, egg = cfg.egg, paid = true })
 	if uid == nil then
 		warnThrottled(`{cfg.dinoId} für {player.Name} abgelehnt: {tostring(err)}`)
 		return

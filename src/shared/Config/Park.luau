@@ -31,6 +31,8 @@
 	ParkService beim Öffnen des Parks, die Dinos sind dann wieder frei.
 ]]
 
+local ParkThemes = require(script.Parent.ParkThemes) -- 21.12.2026: Drachen-Park und Unterwasser-Park
+
 local Park = {}
 
 ---------------------------------------------------------------------------
@@ -346,10 +348,12 @@ end
 --- Mitte einer Parzelle auf Bodenhöhe (Nummer 1..world.maxPlots), ohne Drehung.
 function Park.getPlotCFrame(plotIndex: number): CFrame
 	local w = Park.world
-	local i = plotIndex - 1
+	-- 21.12.2026: je Park-Art ein eigenes Raster (Config/ParkThemes): 1..40 Dino, 41..80 Drachen, 81..120 Unterwasser
+	local i = (plotIndex - 1) % ParkThemes.perTheme
+	local origin = ParkThemes.get(plotIndex).origin or w.origin
 	local col = i % w.columns
 	local row = math.floor(i / w.columns)
-	return CFrame.new(w.origin + Vector3.new(col * w.pitch.X, 0, row * w.pitch.Y))
+	return CFrame.new(origin + Vector3.new(col * w.pitch.X, 0, row * w.pitch.Y))
 end
 
 --- Ankunftspunkt (Mitte des Ankunftskreises vor dem Tor, Blick zum Tor), auf Bodenhöhe.

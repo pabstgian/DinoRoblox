@@ -12,7 +12,8 @@
 	(Abstand < TOL) mit echter Überlappung finden und pro Ebene "Schichten" vergeben: die grösste
 	Fläche bleibt, jede weitere wird um STEP × Schicht nach aussen verlängert (nur diese eine Seite,
 	die Gegenseite bleibt, wo sie war). Unsichtbar klein, aber genug gegen das Flackern.
-	Nur verankerte Part-Quader; MeshParts, Keile, Zylinder und unsichtbare Teile bleiben unberührt.
+	Verankerte Quader, seit 21.12.2026 auch Zylinder (Deckel) und Keile (Boden, Rücken, Seiten); MeshParts und
+	unsichtbare Teile bleiben unberührt. Die Drachenwelt ist gespeichert und wurde einmal so bereinigt (Edit-Modus).
 	Aufruf: MapService:Init nach dem Bau (task.spawn, blockiert den Start nicht).
 
 	17.12.2026 schneller (Bäume- und Performance-Sitzung), gleiches Ergebnis:
@@ -72,12 +73,15 @@ local function overlaps(a: Face, b: Face): boolean
 end
 
 local function eligible(p: Instance): boolean
-	if not p:IsA("Part") then
+	local part = p :: Part
+	if p:IsA("Part") then
+		if part.Shape ~= Enum.PartType.Block and part.Shape ~= Enum.PartType.Cylinder then
+			return false
+		end
+	elseif not p:IsA("WedgePart") then
 		return false
 	end
-	local part = p :: Part
-	return part.Shape == Enum.PartType.Block
-		and part.Anchored
+	return part.Anchored
 		and part.Transparency < 0.95
 		and part.Size.X > 0.01
 		and part.Size.Y > 0.01
@@ -102,10 +106,20 @@ local function addFaces(st: State, p: Part)
 	local cf, sz = p.CFrame, p.Size
 	local axes = { cf.RightVector, cf.UpVector, -cf.LookVector }
 	local half = { sz.X / 2, sz.Y / 2, sz.Z / 2 }
+	local wedge = p:IsA("WedgePart")
+	local cylinder = not wedge and p.Shape == Enum.PartType.Cylinder
+	if cylinder then
+		local r = math.min(half[2], half[3])
+		half[2], half[3] = r, r
+	end
 	local mine = {}
 	for i = 1, 3 do
 		local j, k = (i % 3) + 1, ((i + 1) % 3) + 1
 		for _, sign in { 1, -1 } do
+			-- Zylinder: nur die Deckel (X); Keil: Boden (-Y), Rücken (+Z) und Seiten (X), nicht die Schräge
+			if (cylinder and i ~= 1) or (wedge and ((i == 2 and sign > 0) or (i == 3 and sign < 0))) then
+				continue
+			end
 			local n = axes[i] * sign
 			local c = cf.Position + n * half[i]
 			local key = q(n.X) .. "," .. q(n.Y) .. "," .. q(n.Z)

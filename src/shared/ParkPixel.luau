@@ -16,6 +16,8 @@
 
 local Walls = require(script.Parent.ParkPixelWalls) -- Elektrozaun und Festung (21.12.2026)
 
+local Themen = require(script.Parent.ParkPixelThemen) :: any -- Drachen- und Unterwasser-Park (21.12.2026)
+
 local rgb = Color3.fromRGB
 local DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
@@ -74,10 +76,12 @@ local function template(name: string): Template
 	if known then
 		return known
 	end
+	-- Modelle der Zusatz-Parks ("D_…", "M_…"): fertige Quader-Liste
+	local boxes = Themen.build(name)
 	local wall = Walls.models[name]
 	local src = MODELS[name] or wall
 	local palette = if wall then Walls.palette else PALETTE
-	assert(src, "ParkPixel: unbekanntes Modell " .. name)
+	assert(src or boxes, "ParkPixel: unbekanntes Modell " .. name)
 	local model = Instance.new("Model")
 	model.Name = name
 	local kind = string.split(name, "_")[1]
@@ -103,7 +107,18 @@ local function template(name: string): Template
 		lo = lo:Min(cf.Position - size / 2)
 		hi = hi:Max(cf.Position + size / 2)
 	end
-	for _, group in string.split(src, "|") do
+	if boxes then
+		for _, b in boxes do
+			add(0, b.cf, b.size)
+			local kids = model:GetChildren()
+			local p = kids[#kids] :: any
+			p.Color = b.color
+			if b.neon then
+				p.Material = Enum.Material.Neon
+			end
+		end
+	end
+	for _, group in if boxes then {} else string.split(src, "|") do
 		local f = string.split(group, ":")
 		local h = {}
 		for i, w in string.split(f[1], ",") do

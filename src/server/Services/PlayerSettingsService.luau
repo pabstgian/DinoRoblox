@@ -29,6 +29,7 @@ local RULES: { [string]: any } = {
 	notifications = "boolean",
 	showOwnCompanions = "boolean",
 	showOtherCompanions = "boolean",
+	christmasOutfits = "boolean",
 }
 
 local PlayerSettingsService = {}

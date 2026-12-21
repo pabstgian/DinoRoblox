@@ -3,8 +3,8 @@
 	DragonArenaService – macht die Drachenwelt benutzbar (19.12.2026, Wunsch des Nutzers: "mache alle Maps bei der
 	Drachenarena, schaue, dass alles funktioniert, mit der gleichen UI von allem").
 
-	1. Arena betreten: Platte auf dem Insel-Platz <-> Platte auf dem Kampfboden (Berührung, Server prüft Sperrzeit,
-	   Kampf/Handel und Set). Die sichtbaren Platten und die Arena-Böden baut das Kind-Modul Builder (im Place gespeichert).
+	1. Kampfböden: fehlt in einem Set der Boden der Arena, baut ihn das Kind-Modul Builder nach (sonst im Place
+	   gespeichert). Betreten kann man die Arena nicht (Teleport-Platten am 21.12.2026 auf Wunsch entfernt).
 	2. Echte Stationen statt Attrappen: ensure(setId) ersetzt beim ersten Besuch die Deko-Kopien (Eier, Fusion, Tafeln,
 	   Park, Kampf-Pult) durch dieselben Bauten wie in der Haupt-Lobby (MapService/Regions: Stations, Fuser), in den
 	   Farben des Sets (SkyWorldBuilder.buildStations, STATION_LOOK). Das Rück-Portal in der Mitte bleibt stehen. Darum
@@ -15,7 +15,6 @@
 	ensure() ruft TimeMachineService.travelToSky auf.
 ]]
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -23,17 +22,14 @@ local ConfigFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Conf
 local Sky: any = require(ConfigFolder:WaitForChild("MapLook"):WaitForChild("SkyWorld") :: ModuleScript)
 
 local mapFolder = script.Parent:WaitForChild("MapService")
-local Teleport: any = require(mapFolder:WaitForChild("Teleport") :: ModuleScript)
 local Builder: any = require(script:WaitForChild("Builder") :: ModuleScript)
+local ZFix: any = require(mapFolder:WaitForChild("ZFix") :: ModuleScript)
 
 local DragonArenaService = {}
 
-local COOLDOWN = 2.5
-local TEXT = { enter = "DRACHENARENA", leave = "BACK TO THE ISLAND" }
 --- Attrappen, die ensure() entfernt: Attribut Attrappe (SkyWorldBuilder), dazu Namen aus älteren Ständen.
 local FAKE_PREFIX = { "Fuser", "Board", "Park", "Terminal", "Shop" }
 
-local lastJump: { [Player]: number } = {}
 local built: { [string]: boolean } = {}
 
 local function setFolder(setId: string): Instance?
@@ -52,81 +48,20 @@ local function runtimeRoot(): Folder
 end
 
 ---------------------------------------------------------------------------
--- Platten (Insel <-> Kampfboden)
+-- Arena-Böden
 ---------------------------------------------------------------------------
 
-local function label(parent: BasePart, text: string)
-	-- gleicher Stil wie das Schild am Rück-Portal (TimeMachineService)
-	local gui = Instance.new("BillboardGui")
-	gui.Name = "PadLabel"
-	gui.Size = UDim2.fromOffset(168, 32)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, 8, 0)
-	gui.MaxDistance = 160
-	gui.LightInfluence = 0
-	local t = Instance.new("TextLabel")
-	t.Size = UDim2.fromScale(1, 1)
-	t.BackgroundTransparency = 1
-	t.Font = Enum.Font.LuckiestGuy
-	t.TextScaled = true
-	t.TextColor3 = Color3.fromRGB(255, 255, 255)
-	t.Text = text
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3
-	stroke.Color = Color3.fromRGB(60, 40, 70)
-	stroke.Parent = t
-	t.Parent = gui
-	gui.Parent = parent
-end
-
-local function pad(parent: Instance, setId: string, name: string, pos: Vector3, text: string, target: CFrame)
-	local trigger = Instance.new("Part")
-	trigger.Name = name
-	trigger.Shape = Enum.PartType.Cylinder
-	trigger.Size = Vector3.new(5, 9, 9)
-	trigger.CFrame = CFrame.new(pos + Vector3.new(0, 3.2, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	trigger.Anchored = true
-	trigger.CanCollide = false
-	trigger.CanQuery = false
-	trigger.Transparency = 1
-	trigger:SetAttribute("Set", setId)
-	label(trigger, text)
-	trigger.Parent = parent
-	trigger.Touched:Connect(function(hit: BasePart)
-		if hit.Name ~= "HumanoidRootPart" then
-			return
-		end
-		local player = if hit.Parent then Players:GetPlayerFromCharacter(hit.Parent) else nil
-		if player == nil or player:GetAttribute("InDrachenwelt") ~= setId then
-			return
-		end
-		local now = os.clock()
-		if now - (lastJump[player] or 0) < COOLDOWN or (hit.Position - trigger.Position).Magnitude > 16 or Teleport.isBusy(player) then
-			return
-		end
-		lastJump[player] = now
-		Teleport.to(player, target)
-	end)
-end
-
-local function buildPads()
-	local root = runtimeRoot()
+--- 21.12.2026 (Wunsch des Nutzers): Die Teleport-Platten zur Drachenarena sind weg. Hinein kommt man nur im Kampf
+--- (der Client kopiert die Arena). Hier wird nur noch ein fehlender Boden nachgebaut.
+local function checkFloors()
 	for _, set in Sky.sets do
 		local folder = setFolder(set.id)
-		local origin = if folder then folder:GetAttribute("Origin") else nil
-		if folder and typeof(origin) == "Vector3" then
-			local arena = folder:FindFirstChild("Arena")
-			if arena == nil or arena:FindFirstChild("Boden") == nil then
-				-- Boden fehlt (Set neu gebaut, alter Stand): hier nachbauen, sonst fällt man durch
-				local ok, err = pcall(Builder.build, set.id)
-				if not ok then
-					warn(`[DragonArena] {set.id}: Boden fehlgeschlagen: {err}`)
-					continue
-				end
+		local arena = folder and folder:FindFirstChild("Arena")
+		if folder and (arena == nil or arena:FindFirstChild("Boden") == nil) then
+			local ok, err = pcall(Builder.build, set.id)
+			if not ok then
+				warn(`[DragonArena] {set.id}: Boden fehlgeschlagen: {err}`)
 			end
-			local arrive = origin + Builder.ARENA_LANDING
-			local back = origin + Builder.LOBBY_PAD + Vector3.new(0, 4, -13)
-			pad(root, set.id, "Pad_Arena_" .. set.id, origin + Builder.LOBBY_PAD, TEXT.enter, CFrame.lookAt(arrive, arrive + Vector3.zAxis))
-			pad(root, set.id, "Pad_Insel_" .. set.id, origin + Builder.ARENA_PAD, TEXT.leave, CFrame.lookAt(back, back - Vector3.zAxis))
 		end
 	end
 end
@@ -182,6 +117,8 @@ local function buildStations(setId: string)
 	out:SetAttribute("PartCount", count)
 	out.Parent = runtimeRoot()
 	removeFakes(folder)
+	-- 21.12.2026 (Wunsch des Nutzers: "alles Flackern entfernen"): deckungsgleiche Flächen trennen
+	ZFix.run(out)
 end
 
 --- Baut die echten Stationen eines Sets beim ersten Besuch (kehrt sofort zurück).
@@ -203,10 +140,7 @@ end
 function DragonArenaService:Init() end
 
 function DragonArenaService:Start()
-	buildPads()
-	Players.PlayerRemoving:Connect(function(player)
-		lastJump[player] = nil
-	end)
+	checkFloors()
 end
 
 return DragonArenaService

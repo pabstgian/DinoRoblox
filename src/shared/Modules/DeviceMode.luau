@@ -1,47 +1,49 @@
 --!strict
---[=[
-	DeviceMode – Spiel-Modus "Handy" oder "PC" auf diesem Gerät (20.12.2026, Wunsch des Nutzers).
-
-	"phone" = leichter Modus: weniger Deko, keine Schatten, kürzere Sichtweiten, halbe Schrittzahl bei Deko.
-	"pc"    = volle Grafik.
-	Der Spieler wählt beim Reinladen (ModeSelectController) und kann in den Einstellungen wechseln. Bis dahin gilt, was
-	das Gerät vermuten lässt (Touch ohne Tastatur = "phone"). Der Modus betrifft nur die Leistung: Grösse und Lage der
-	Knöpfe richten sich weiter nach dem echten Gerät (Kit.isTouch). Nicht gespeichert, gilt für diese Sitzung.
-
-	    DeviceMode.isPhone()         true im Handy-Modus (immer frisch fragen, nicht beim Laden merken)
-	    DeviceMode.get()             "phone" | "pc"
-	    DeviceMode.detected()        Vorschlag für dieses Gerät
-	    DeviceMode.set(mode)         Wahl des Spielers
-	    DeviceMode.hasChosen()       true nach der ersten Wahl
-	    DeviceMode.onChanged(fn)     fn(mode), nur wenn sich der Modus wirklich ändert -> Abmelden
-	    DeviceMode.onChosen(fn)      fn(mode) bei jeder Wahl, auch wenn sie gleich bleibt -> Abmelden
-]=]
-
-local UserInputService = game:GetService("UserInputService")
-
+-- Session graphics mode. A mode is ready as soon as the client starts.
+-- Only a deliberate set() is an override. Input prompts and control sizes
+-- continue using the actual input device independently of graphics quality.
+local Input = game:GetService("UserInputService")
 local DeviceMode = {}
 
 export type Mode = "phone" | "pc"
 type Listener = (Mode) -> ()
 
-local chosen: Mode? = nil
-local changed: { Listener } = {}
-local picked: { Listener } = {}
-
 function DeviceMode.detected(): Mode
-	return if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then "phone" else "pc"
+	if not Input.TouchEnabled then
+		return "pc"
+	end
+	-- A tablet can have a keyboard or a trackpad attached. A touchscreen
+	-- laptop with a full pointer/keyboard setup normally has no gyro.
+	if not Input.KeyboardEnabled or Input.MouseEnabled == false or Input.GyroscopeEnabled then
+		return "phone"
+	end
+	return "pc"
 end
 
+-- Sample once so touching a laptop screen or pairing a controller cannot
+-- silently change the rendering budget during a fight.
+local automatic: Mode = DeviceMode.detected()
+local override: Mode? = nil
+local changed: { Listener } = {}
+local picked: { Listener } = {}
+local revision = 0
+
 function DeviceMode.get(): Mode
-	return chosen or DeviceMode.detected()
+	return override or automatic
 end
 
 function DeviceMode.isPhone(): boolean
 	return DeviceMode.get() == "phone"
 end
 
+-- Existing startup scripts use hasChosen() as a readiness gate. They can
+-- proceed on Auto. Settings can distinguish it from an actual selection.
 function DeviceMode.hasChosen(): boolean
-	return chosen ~= nil
+	return true
+end
+
+function DeviceMode.hasExplicitChoice(): boolean
+	return override ~= nil
 end
 
 local function subscribe(list: { Listener }, fn: Listener): () -> ()
@@ -59,12 +61,29 @@ function DeviceMode.onChanged(fn: Listener): () -> ()
 end
 
 function DeviceMode.onChosen(fn: Listener): () -> ()
-	return subscribe(picked, fn)
+	-- Listeners can load after automatic detection. Replay once when the
+	-- subscription is installed, unless superseded by a real selection.
+	local unsubscribe = subscribe(picked, fn)
+	local active, at = true, revision
+	task.defer(function()
+		if active and at == revision then
+			fn(DeviceMode.get())
+		end
+	end)
+	return function()
+		active = false
+		unsubscribe()
+	end
 end
 
-function DeviceMode.set(mode: Mode)
+local function apply(choice: Mode?)
 	local before = DeviceMode.get()
-	chosen = mode
+	if choice == nil then
+		automatic = DeviceMode.detected()
+	end
+	override = choice
+	revision += 1
+	local mode = DeviceMode.get()
 	if before ~= mode then
 		for _, fn in table.clone(changed) do
 			task.spawn(fn, mode)
@@ -73,6 +92,16 @@ function DeviceMode.set(mode: Mode)
 	for _, fn in table.clone(picked) do
 		task.spawn(fn, mode)
 	end
+end
+
+function DeviceMode.set(mode: Mode)
+	if mode == "phone" or mode == "pc" then
+		apply(mode)
+	end
+end
+
+function DeviceMode.useAutomatic()
+	apply(nil)
 end
 
 return DeviceMode

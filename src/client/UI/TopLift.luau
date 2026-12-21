@@ -18,20 +18,12 @@ TopLift.margin = 4
 --- 19.12.2026 (Wunsch des Nutzers): Fenster kleben nicht ganz am oberen Rand, so viel bleibt zusätzlich frei (echte Pixel).
 TopLift.windowGap = 14
 
---- 19.12.2026 (Wunsch des Nutzers: Glücksbalken oben): so viel Platz (echte Pixel) belegt der Glücksbalken ganz oben in der
---- Mitte der Roblox-Leiste, samt Abstand. Meldungen beginnen darunter. Nur im Querformat.
-function TopLift.barSpace(): number
-	local camera = Workspace.CurrentCamera
-	return if camera and camera.ViewportSize.Y < 500 then 24 else 36
-end
-
---- Für Meldungen: wie raw(), aber unter dem Glücksbalken (kann bei schmaler Leiste knapp negativ sein).
+--- Für Meldungen (21.12.2026: der Glücksbalken ist weg, sie dürfen darum ganz nach oben).
 function TopLift.get(): number
-	local lift = TopLift.raw()
-	return if lift > 0 then lift - TopLift.barSpace() else 0
+	return TopLift.raw()
 end
 
---- Ganzer Platz bis zum oberen Rand, ohne Rücksicht auf den Glücksbalken. 0 im Hochformat.
+--- Ganzer Platz bis zum oberen Rand. 0 im Hochformat.
 function TopLift.raw(): number
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)

@@ -4,6 +4,8 @@
 
 	Ab `requiredRebirths` Rebirths wird das Zeitalter-Portal in der Mitte der Lobby (alle 4 Zeitalter) für diesen
 	Spieler zur Zeitmaschine (Modell: Shared/TimeMachineModel, Client: Controllers/TimeMachineController).
+	21.12.2026 (Wunsch des Nutzers): Die Zeitmaschine erscheint erst, wenn man am Reise-Schild eine Drachenwelt wählt
+	(Config/Travel, Services/TravelMenuService). Die Absätze darunter beschreiben den Stand davor.
 	Hineinlaufen bringt in die Drachenwelt (Insel über dem eigenen Zeitalter, Config/MapLook/SkyWorld sets), aber
 	erst, wenn der letzte Boss (`bossAge`, Stufe `bossStep` in profile.ageProgress) im laufenden Durchgang besiegt ist.
 	19.12.2026 (Wunsch des Nutzers): vorher bleibt das normale Portal stehen. Erst mit beidem (Rebirths und Boss) steht
@@ -25,21 +27,13 @@ TimeMachine.requiredRebirths = 2
 TimeMachine.bossAge = "Eiszeit"
 TimeMachine.bossStep = 4
 TimeMachine.bossId = "Eiszeit_Boss"
-TimeMachine.bossFallbackName = "Frost Lord Hrimor"
 
 --- Landepunkt auf der Insel (lokal je Set: Mitte Lobby-Platz auf Bodenhöhe, +Z Süden), Blick nach Norden.
 TimeMachine.landing = { 0, 4, 34 }
 
---- Rück-Portal auf der Insel: unsichtbare Kugel in der Mitte des Portal-Nachbaus (lokal), Durchmesser.
-TimeMachine.returnTrigger = { center = { 0, 9, 0 }, size = 13 }
-
 --- Absturz: so viele Studs unter dem Inselboden zurück auf die Insel. Prüf-Takt in Sekunden.
 TimeMachine.fallBelow = 45
 TimeMachine.checkEvery = 0.5
-
---- Sperre gegen Doppel-Reisen (Sekunden) und Abstand Figur–Auslöser, den der Server noch annimmt (Studs).
-TimeMachine.cooldownSeconds = 2.5
-TimeMachine.maxTriggerDistance = 30
 
 --- Client: Animation nur bis zu diesem Abstand (Studs), Bildrate der Animation.
 TimeMachine.animateWithin = 260
@@ -65,39 +59,32 @@ TimeMachine.trip = {
 	length = 12.6,
 	maxWait = 3, -- so lange wartet der Client höchstens in Weiss auf den Server
 	eras = { -- rückwärts durch die Zeit
-		{ id = "Eiszeit", name = "Eiszeit", years = 20000 },
+		{ id = "Eiszeit", name = "Ice Age", years = 20000 },
 		{ id = "Kreide", name = "Cretaceous", years = 66e6 },
 		{ id = "Jura", name = "Jurassic", years = 150e6 },
 		{ id = "Trias", name = "Triassic", years = 230e6 },
 	},
-	sets = { Tempel = "Temple of the Dragons", Kristall = "Kristallwelt", Feuer = "Feuerwelt", Eis = "Eiswelt" },
+	sets = { Tempel = "Temple of the Dragons", Kristall = "Crystal World", Feuer = "Fire World", Eis = "Ice World" },
 	text = {
 		start = "Time is running backwards!",
 		years = "%s years ago",
 		million = "%s million years ago",
 		dragons = "Age of the Dragons",
 		unknown = "before all time",
-		world = "Drachenwelt",
+		world = "Dragon World",
 	},
 }
 
 TimeMachine.text = {
 	title = "Time Machine",
-	open = "to the Dragon World",
-	locked = "after defeating {boss}",
-	lockedNotice = "Defeat {boss}: then the portal becomes a time machine!",
-	--- 19.12.2026: am Portal der Eiszeit, solange Rebirths fehlen (Schild und Hinweis beim Hineinlaufen).
-	rebirthNotice = "With {count} rebirths and a win over {boss} the portal becomes a time machine!",
 	--- 19.12.2026 (Wunsch des Nutzers): kurze Tafel rechts mit Pfeilen am Boden (PortalGuideController).
 	guideStep = "New World",
 	guideTitle = "Next world open!",
-	guideBody = "Follow the arrows and run into the time machine.",
-	guideLabel = "Time Machine",
+	guideBody = "Go to the Travel sign and pick a Dragon World.",
+	guideLabel = "Travel",
 	busy = "Finish your battle or trade first.",
-	welcome = "Welcome to the Dragon World!",
-	back = "Back in the lobby.",
+	welcome = "Welcome to the {world}!",
 	fallen = "Whoops! Back to the island.",
-	returnLabel = "Back to lobby",
 }
 
 return TimeMachine

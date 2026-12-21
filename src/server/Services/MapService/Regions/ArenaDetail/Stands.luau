@@ -1,19 +1,17 @@
 --!strict
 --[[
-	ArenaDetail/Stands – Holztribünen an West, Ost und Süd (Stufe B) und ihre Zuschauer.
+	ArenaDetail/Stands – Holztribünen an West, Ost und Süd (Stufe B).
 
 	Lage und Reihen aus Config/Map.luau arena.stands (erste Reihe über der Mauerkrone, Reihen steigen nach aussen),
-	Aussehen aus Config/MapLook/Arena.luau stands und crowd. Jede Tribüne hat einen eigenen Rahmen: lokal X entlang der
+	Aussehen aus Config/MapLook/Arena.luau stands. Jede Tribüne hat einen eigenen Rahmen: lokal X entlang der
 	Tribüne, -Z zur Arena, y = Welt-Höhe über dem Lobby-Boden.
 	  StandBody, StandPost, StandBeam, StandBrace   Unterbau aus Holzplanken, Pfosten, Riegel, Streben (Aussenseite)
 	  StandRow, Seat, StairStep, Handrail           Sitzreihen, Sitzbänke, Treppen in den Gängen, Geländer
 	  Parapet, ParapetCap, FlagPole, Flag, StandEnd  Brüstung, Fahnen in Zeitalter-Farbe, Seitenwände (Keile)
-	Zuschauer (Ordner Crowd): EINE Vorlage (Model "Spectator": Rumpf + Kopf), geklont und umgefärbt, manchmal mit
-	erhobenem Arm oder Mütze. Locker verteilt (crowd.density, höchstens crowd.max), MeshSlot "Spectator".
+	ArenaLive/Crowd places animated fans on the Seat parts locally.
 	Ausbau 19.12.2026 (Upscale, rund 55 Teile): RowTrim (farbige Stufenkanten), Sitzblöcke im Wechsel getönt, je zwei
-	gestreifte Sonnensegel (Sail, SailPole) und eine Loge (Box*) mit Giebel auf West und Ost. Zuschauer: ein Teil trägt
-	die Farben der Arena (West Banner, Ost Zierfarbe), ohne zusätzlichen Zufalls-Zug.
-	Python-Nachbau (Stand vor dem Ausbau): tools/mapview/detail_arena.py build_stands, build_crowd (Zufall seed + 3).
+	gestreifte Sonnensegel (Sail, SailPole) und eine Loge (Box*) mit Giebel auf West und Ost.
+	Python-Nachbau (Stand vor dem Ausbau): tools/mapview/detail_arena.py build_stands.
 ]]
 
 local Blocks = require(script.Parent.Parent.Parent.Blocks)
@@ -230,90 +228,6 @@ function Stands.build(K: Util.Kit, ctx: Blocks.Ctx)
 			})
 		end
 	end
-end
-
---- Vorlage eines Zuschauers: Model mit Rumpf und Kopf, Pivot am Sitz (Füsse unten, Blick lokal -Z).
-local function template(cr: any): Model
-	local tw, th, td = cr.torso[1], cr.torso[2], cr.torso[3]
-	local hd = cr.head
-	local model = Instance.new("Model")
-	model.Name = "Spectator"
-	model:SetAttribute("MeshSlot", "Spectator")
-	local function add(name: string, cf: CFrame, size: Vector3)
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.CastShadow = false
-		p.Material = Enum.Material.SmoothPlastic
-		p.TopSurface = Enum.SurfaceType.Smooth
-		p.BottomSurface = Enum.SurfaceType.Smooth
-		p.Size = size
-		p.CFrame = cf
-		p.Parent = model
-	end
-	add("FanTorso", CFrame.new(0, th / 2, 0), V3(tw, th, td))
-	add("FanHead", CFrame.new(0, th + hd / 2, 0), V3(hd, hd, hd))
-	model.WorldPivot = CFrame.new()
-	return model
-end
-
---- Zuschauer auf allen Tribünen. Rückgabe: Anzahl Figuren.
-function Stands.crowd(K: Util.Kit, ctx: Blocks.Ctx): number
-	local cr = K.look.crowd
-	local s = K.look.stands
-	local st = K.a.stands
-	local rd, rr = st.rowDepth, st.rowRise
-	local rng = Util.rng(K.seed + 3)
-	local se = s.seat
-	local tw, th = cr.torso[1], cr.torso[2]
-	local hd = cr.head
-	local base = template(cr)
-	local count = 0
-	for _, sd in Stands.list(K) do
-		local L, n = sd.length, sd.rows
-		local xa = aisleXs(L, s.aisles[sd.name])
-		local standCf = ctx.origin * sd.cf
-		for k = 1, n do
-			local ys = K.top + k * rr + se.height
-			local zs = (k - 1) * rd + se.inset + se.depth / 2
-			for _, sec in sections(L, xa, s.aisleWidth) do
-				local x = sec[1] + cr.spacing / 2
-				while x <= sec[2] - cr.spacing / 2 do
-					if Util.next(rng) < cr.density and count < cr.max then
-						count += 1
-						local shirt: Color3 = Util.pick(rng, cr.shirts)
-						local skin: Color3 = Util.pick(rng, cr.skins)
-						local r = Util.next(rng)
-						local F = CFrame.new(x, ys, zs) * CFrame.Angles(0, Util.range(rng, -0.3, 0.3), 0)
-						local fig = base:Clone()
-						local torso = fig:FindFirstChild("FanTorso") :: BasePart
-						local head = fig:FindFirstChild("FanHead") :: BasePart
-						-- rund jeder dritte trägt die Farben der Arena (aus r abgeleitet, kein neuer Zufalls-Zug)
-						local team = (r * 7) % 1 < 0.36
-						torso.Color = if team then (if sd.name == "West" then K.banner else K.trim) else shirt
-						head.Color = skin
-						fig:PivotTo(standCf * F)
-						fig.Parent = ctx.parent
-						ctx.counter.n += 2
-						local fc = Blocks.sub(ctx, fig, sd.cf * F)
-						if r < cr.armChance then
-							local side = if Util.next(rng) < 0.5 then -1 else 1
-							Util.part(fc, "FanArm", CFrame.new(side * (tw / 2 + 0.25), th + 0.6, 0), V3(0.5, 1.8, 0.5), skin)
-						elseif r < cr.armChance + cr.hatChance then
-							local hat: Color3 = Util.pick(rng, cr.shirts)
-							Util.part(fc, "FanHat", CFrame.new(0, th + hd + 0.2, 0), V3(hd + 0.15, 0.4, hd + 0.15), hat)
-						end
-					end
-					x += cr.spacing
-				end
-			end
-		end
-	end
-	base:Destroy()
-	return count
 end
 
 return Stands

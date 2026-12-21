@@ -59,6 +59,7 @@ local function loadShared(...: string): any
 end
 
 local DinoBuilder = loadShared("Modules", "DinoBuilder")
+local ChristmasDecor = loadShared("Modules", "ChristmasDecor") -- 21.12.2026
 local ViewCull = loadShared("Modules", "ViewCull") -- 19.12.2026: Begleiter ausserhalb des Bildes nicht bewegen
 local ModelData = loadShared("ModelData")
 local Config = loadShared("Config")
@@ -260,7 +261,7 @@ local function refreshLabel(e: Entity)
 		rate = if ownEarning then "+" .. Config.Companions.formatRate(e.rate) .. "/s"
 			else tostring(INCOME.pausedText or "Paused")
 	end
-	CoinFx.update(model, e.unit.Y * e.scale, if def then def.displayName else e.id,
+	CoinFx.update(model, e.unit.Y * e.scale + ChristmasDecor.riseOf(model), if def then def.displayName else e.id,
 		Config.Rarities.get(e.rarity), e.variant, e.level, e.fossil, rate, not ownEarning)
 end
 
@@ -423,57 +424,19 @@ local function releaseModel(e: Entity)
 	poolPut(poolKey(e), model)
 end
 
-local shinyColors: { [string]: Color3 } = {
-	g = Color3.fromRGB(138, 201, 226), gl = Color3.fromRGB(195, 237, 249),
-	gd = Color3.fromRGB(69, 152, 195), gdd = Color3.fromRGB(54, 98, 157),
-	b = Color3.fromRGB(209, 230, 241), bd = Color3.fromRGB(142, 179, 207),
-}
+-- 21.12.2026: Dämpfung der Varianten liegt in Shared/Modules/VariantLook (gleich für Lobby und Park)
+local VariantLook = require(game:GetService("ReplicatedStorage").Shared.Modules.VariantLook) :: any
 
--- Nur einmal beim Bau. Mehrere Begleiter teilen sich wenige Studs Boden,
--- deshalb keine überlappenden Lichtquellen oder grossen additiven Flächen.
-local function softenCompanion(model: Model, variant: string)
-	if variant == "None" then return end
-	local fx = model:FindFirstChild("VariantLook")
-	if fx then
-		for _, obj in fx:GetDescendants() do
-			if obj:IsA("PointLight") then
-				obj:Destroy()
-			elseif obj:IsA("ParticleEmitter") then
-				local haze = obj.Name:find("Aura") or obj.Name:find("Glow") or obj.Name:find("Nebula")
-				obj.Rate *= if haze then .08 else .24
-				obj.LightEmission = math.min(obj.LightEmission, if haze then .08 else .3)
-				local keys = {}
-				for _, key in obj.Transparency.Keypoints do
-					local opacity = (1 - key.Value) * (if haze then .18 else .56)
-					table.insert(keys, NumberSequenceKeypoint.new(key.Time, 1 - opacity))
-				end
-				obj.Transparency = NumberSequence.new(keys)
-			elseif obj:IsA("BasePart") and obj.Name == "Speck" then
-				obj.Material = Enum.Material.SmoothPlastic
-				obj.Transparency = .28
+--- 21.12.2026: Weihnachts-Schmuck (nur während des Events). Fremde Begleiter und Handy: wenige Teile.
+local function dressUp(e: Entity, model: Model)
+	ChristmasDecor.apply(model, {
+		lite = DeviceMode.isPhone() or not isOwn(e),
+		done = function()
+			if e.model == model then
+				refreshLabel(e) -- Schild über den Hut
 			end
-		end
-	end
-	local hl = model:FindFirstChild("VariantLookHighlight")
-	if hl and hl:IsA("Highlight") then
-		hl.FillTransparency = math.max(.94, hl.FillTransparency)
-		hl.OutlineTransparency = .53
-	end
-	-- Eisblau mit unterscheidbaren Rücken-, Flanken- und Bauchtönen.
-	for _, part in model:GetDescendants() do
-		if not part:IsA("BasePart") or part:GetAttribute("FaceInk") then continue end
-		local role = part:GetAttribute("Role")
-		if not role then continue end
-		if variant == "Diamond" and role ~= "am" and role ~= "k" and role ~= "p" and role ~= "pd" then
-			local shade = shinyColors[role]
-			if shade then part.Color = shade end
-			part.Material = Enum.Material.SmoothPlastic
-			part.Reflectance = .035
-			part.Transparency = 0
-		elseif part.Material == Enum.Material.Neon and role ~= "am" then
-			part.Material = Enum.Material.SmoothPlastic
-		end
-	end
+		end,
+	})
 end
 
 local failedIds: { [string]: boolean } = {}
@@ -516,7 +479,7 @@ local function createModel(e: Entity): boolean
 			return false
 		end
 		model = built :: Model
-		softenCompanion(model, e.variant)
+		VariantLook.soften(model, e.variant)
 	end
 
 	local layoutChanged = false
@@ -542,6 +505,7 @@ local function createModel(e: Entity): boolean
 	e.appliedPos = Vector3.new(1e9, 1e9, 1e9) -- erzwingt das erste PivotTo
 	attachAnim(e, model)
 	refreshLabel(e)
+	dressUp(e, model)
 	-- Erst in die Welt hängen, wenn es zum ersten Mal positioniert ist (siehe updateEntity).
 	return layoutChanged
 end
@@ -605,12 +569,14 @@ local function layoutOwner(owner: Owner)
 		local last = math.min(n, first + columns - 1)
 		local depth = 0
 		for i = first, last do
-			depth = math.max(depth, list[i].length)
+			depth = math.max(depth, list[i].length + ChristmasDecor.sleighRoom(list[i].id, list[i].scale))
 		end
 		local count = last - first + 1
 		for i = first, last do
 			local col = i - first
-			list[i].offset = Vector3.new((col - (count - 1) / 2) * cellX, 0, z + depth / 2)
+			-- Drache mit Schlitten läuft vorn in seinem Platz, der Schlitten braucht den Rest
+			local sleigh = ChristmasDecor.sleighRoom(list[i].id, list[i].scale) > 0
+			list[i].offset = Vector3.new((col - (count - 1) / 2) * cellX, 0, z + (if sleigh then list[i].length else depth) / 2)
 		end
 		z += depth + V.rowGap
 		first = last + 1
@@ -1189,6 +1155,11 @@ function CompanionController:Start()
 	end
 
 	RunService.RenderStepped:Connect(onFrame)
+	ChristmasDecor.Changed:Connect(function()
+		for _, owner in owners do
+			layoutOwner(owner)
+		end
+	end)
 
 	-- Welle A 08.12.2026: Münzen-Anzeige. Attribut = Pausiert/aktiv, Remote Income = schwebende Zahlen.
 	if LocalPlayer ~= nil then

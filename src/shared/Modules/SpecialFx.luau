@@ -446,8 +446,9 @@ AURA.Kronarok = function(m, u)
 end
 
 -- 21.12.2026: kleine Auren der 10 gekauften Drachen (Limited, Secret), Schlüssel = Drachen-ID
-do
-	local module = script.Parent and script.Parent:FindFirstChild("DragonAuras")
+-- 21.12.2026: dazu die 5 Weihnachts-Dinos (XmasAuras)
+for _, name in { "DragonAuras", "XmasAuras" } do
+	local module = script.Parent and script.Parent:FindFirstChild(name)
 	local ok, list = pcall(require, module)
 	if ok and type(list) == "table" then
 		for id, make in list do
@@ -493,6 +494,15 @@ function SpecialFx.aura(model: Model, id: string)
 			end
 			table.insert(made, emitter(p, pr))
 		end
+	end
+	-- 21.12.2026: feiner Leuchtring am Boden (Weihnachts-Dinos); z = Mitte des Körpers, in Einheiten u
+	if spec.ring and model.PrimaryPart then
+		local a = Instance.new("Attachment")
+		a.Name = "AuraRing"
+		a.Position = V3(0, 0.15 * u, (spec.ring.z or 0) * u)
+		a.Parent = model.PrimaryPart
+		table.insert(made, a)
+		table.insert(made, emitter(a, spec.ring.props))
 	end
 	if spec.light then
 		local p = one(model, spec.light.pat)

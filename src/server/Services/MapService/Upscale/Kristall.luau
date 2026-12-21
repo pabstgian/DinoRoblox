@@ -58,18 +58,6 @@ local function rightTri(k: any, ctx: any, name: string, r: Vector3, a: Vector3, 
 	k.part(ctx, name, CFrame.fromMatrix(center, yv:Cross(zv), yv), V3(y1 - y0, ra.Magnitude, rb.Magnitude), color, k.with(opts, "shape", "Wedge"))
 end
 
---- Geschliffene Platte: quadratischer Rand und vier Facetten in eigenen Tönen. R = halbe Diagonale, y0 = Boden.
-local function cutPlate(k: any, ctx: any, x: number, z: number, R: number, ang: number, rimTop: number, top: number, y0: number, rim: Color3, tones: { Color3 })
-	local side = R * math.sqrt(2)
-	k.part(ctx, "CutPlateRim", CF(x, y0 + rimTop / 2, z) * ANG(0, -ang + rad(45), 0), V3(side, rimTop, side), rim, POLISH)
-	local r = R - 1.1
-	local c = V3(x, 0, z)
-	for i = 0, 3 do
-		local a, b = ang + i * math.pi / 2, ang + (i + 1) * math.pi / 2
-		rightTri(k, ctx, "CutPlate", c, c + V3(math.cos(a), 0, math.sin(a)) * r, c + V3(math.cos(b), 0, math.sin(b)) * r, y0, y0 + top, tones[i + 1], POLISH)
-	end
-end
-
 --- Kristall aus zwei Teilen plus heller Spitze; wächst entlang lokal +Y.
 local function shard(k: any, ctx: any, cf: CFrame, w: number, h: number, fam: { Color3 }, parts: number, opts: any?)
 	if parts >= 3 then
@@ -329,9 +317,6 @@ function World.lobby(k: any, ctx: any, env: any)
 	for _, s in { -1, 1 } do
 		k.rect(ctx, "PortalFrame", -28.4, 28.4, s * 27.9 - 0.5, s * 27.9 + 0.5, 0, 0.22, C.pearl, POLISH)
 		k.rect(ctx, "PortalFrame", s * 27.9 - 0.5, s * 27.9 + 0.5, -27.4, 27.4, 0, 0.22, C.pearl, POLISH)
-		for _, t in { -1, 1 } do
-			cutPlate(k, ctx, s * 21.4, t * 21.4, 4.6, 0, 0.2, 0.26, 0, C.pearl, { VIO[3], VIO[1], VIO[2], VIO[4] })
-		end
 	end
 	-- polierte Platten mit hellem Rand
 	local tiles = {}

@@ -228,6 +228,7 @@ PlaytimeRewards.texts = {
 	gotBoost = "{name} free: +{minutes} min",
 	gotBoostOwned = "{name}: +{minutes} min (game pass already active)",
 	gotCurrency = "+{amount} {currency}",
+	gotPerk = "{name} is yours forever!",
 	--- Name eines Glückstranks in Meldungen (andere Trank-IDs: die ID selbst).
 	potionName = "Luck Potion",
 	mailboxLabel = "Mailbox",

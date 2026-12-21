@@ -1053,11 +1053,11 @@ local DinoStats: { [string]: Types.DinoStat } = {
 	},
 	-- 20.12.2026 Kronarok (Wunsch des Nutzers): Bestenlisten-Belohnung, nur für die Wochen-Top-3 jeder Bestenliste
 	-- (LeaderboardService/Weekly.luau, einmal pro Spieler). Wie Limited: limited = true (in keinem Ei, nie in Bot-Teams,
-	-- nicht im Secret-Median), Stärke über das beim Erhalt gespeicherte Ei (<höchstes offenes Zeitalter>_7).
-	-- Basiswerte etwas über den Limited-Dinos (Kampfwert ~13'090 statt ~12'400): der stärkste Secret, weit unter Godly.
+	-- nicht im Secret-Median), Stärke immer wie aus dem Spezial-Ei der Eiszeit (21.12.2026, Eiszeit_7).
+	-- 21.12.2026: Basiswerte angehoben (vorher 2800/214/170), damit er klar der stärkste Secret ist, weit unter Godly.
 	Kronarok = {
 		rarity = "Secret", limited = true, role = "Damage", bodyPlan = "BigTheropod",
-		hp = 2800, attack = 214, defense = 170, speed = 114,
+		hp = 3300, attack = 250, defense = 195, speed = 114,
 		special = {
 			id = "Kronenschlag", name = "Crown Strike",
 			description = "The crown blazes up: two claw strikes and a royal bite hit the enemy three times.",
@@ -1065,6 +1065,65 @@ local DinoStats: { [string]: Types.DinoStat } = {
 		},
 		fact = "Leaderboard dino: only the weekly top 3 of a leaderboard get it. A crowned tyrant with a golden glow, based on Tyrannosaurus rex.",
 		diet = "Fleisch", tags = { "Land", "Fleischfresser", "Riese" },
+	},
+	-- 21.12.2026 Weihnachts-Event: 5 Limited-Dinos aus dem Weihnachts-Ei (Config/Christmas.egg). limited = true wie oben
+	-- (in keinem normalen Ei, nie in Bot-Teams, nicht im Median). Epic bis Mythic haben kleine Basiswerte: Arten ohne eigenes
+	-- Ei bekommen auf Ei-Platz 7 die doppelte Stärke (Data.getDinoStatFactor). Mit den Werten hier sind sie im Spiel so stark
+	-- wie gute normale Dinos ihrer Seltenheit aus demselben Zeitalter. Santa Rex: wie die anderen Secrets, unter Kronarok.
+	XmasRaptor = {
+		rarity = "Epic", limited = true, role = "Speed", bodyPlan = "Raptor",
+		hp = 1050, attack = 69, defense = 58, speed = 134,
+		special = {
+			id = "Zuckerrausch", name = "Sugar Rush",
+			description = "A pack of gingerbread raptors storms the enemy and hits three times.",
+			power = 2.8, type = "MultiHit", params = { hits = 3 },
+		},
+		fact = "Christmas dino: baked from gingerbread with sugar icing and colorful candy buttons. It is based on Velociraptor.",
+		diet = "Fleisch", tags = { "Land", "Fleischfresser", "Limited" },
+	},
+	XmasAnky = {
+		rarity = "Epic", limited = true, role = "Tank", bodyPlan = "Armored",
+		hp = 1040, attack = 59, defense = 74, speed = 98,
+		special = {
+			id = "Schneeballkeule", name = "Snowball Smash",
+			description = "A giant snowball crushes the enemy and slows it by 25% for 5 seconds.",
+			power = 2.7, type = "Slow", params = { pct = 0.25, duration = 5 },
+		},
+		fact = "Christmas dino: a snowman on four legs with a top hat, a scarf and a carrot nose. It is based on Ankylosaurus.",
+		diet = "Pflanzen", tags = { "Land", "Limited" },
+	},
+	XmasLongneck = {
+		rarity = "Legendary", limited = true, role = "Tank", bodyPlan = "Sauropod",
+		hp = 1550, attack = 72, defense = 77, speed = 99,
+		special = {
+			id = "Schneelawine", name = "Avalanche",
+			description = "An avalanche buries the enemy and stuns it for 1.2 seconds.",
+			power = 3.0, type = "Stun", params = { duration = 1.2 },
+		},
+		fact = "Christmas dino: the tallest snowman in the world, built from many snowballs. It is based on Brachiosaurus.",
+		diet = "Pflanzen", tags = { "Land", "Riese", "Limited" },
+	},
+	XmasTrike = {
+		rarity = "Mythic", limited = true, role = "Tank", bodyPlan = "Ceratopsian",
+		hp = 1580, attack = 71, defense = 89, speed = 101,
+		special = {
+			id = "Eiszapfensturm", name = "Icicle Storm",
+			description = "Giant icicles rain down on the enemy. Ignores 50% of the defense.",
+			power = 3.4, type = "ArmorPierce", params = { pct = 0.5 },
+		},
+		fact = "Christmas dino: its frill and horns are made of ice that never melts. It is based on Triceratops.",
+		diet = "Pflanzen", tags = { "Land", "Limited" },
+	},
+	SantaRex = {
+		rarity = "Secret", limited = true, role = "Damage", bodyPlan = "BigTheropod",
+		hp = 2950, attack = 232, defense = 172, speed = 112,
+		special = {
+			id = "Geschenkehagel", name = "Present Storm",
+			description = "Santa Rex empties his sack: heavy presents fall from the sky and hit the enemy three times.",
+			power = 3.8, type = "MultiHit", params = { hits = 3 },
+		},
+		fact = "Christmas dino and the rarest one from the Christmas Egg. He carries presents in his sack. It is based on Tyrannosaurus rex.",
+		diet = "Fleisch", tags = { "Land", "Fleischfresser", "Riese", "Limited" },
 	},
 	Mechatyrann = {
 		rarity = "Secret", limited = true, role = "Damage", bodyPlan = "BigTheropod",

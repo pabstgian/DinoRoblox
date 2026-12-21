@@ -366,6 +366,75 @@ function LobbyStil.apply(world: string, folder: Instance, out: Instance, origin:
 		end
 	end
 
+	--- 21.12.2026 (Wunsch des Nutzers): Das Portal zu den Parks in den Dino-Lobbys sieht aus wie das Portal im normalen
+	--- Park (ParkController/Scenery "ReturnPortal"): gleiches Modell ZeitPortal, kleiner, passend in die Nische.
+	local function parkPortal()
+		if sky or not has("ZeitPortal") then
+			return
+		end
+		local S = 0.66
+		local stay = { ParkTravelTrigger = true, PromptAnchor = true, Label = true, SwirlFx = true, Plane = true }
+		for _, trip in list({ "ParkTravelTrigger" }, true) do
+			local model = trip.Parent :: Instance
+			local center = V3(trip.Position.X + 1.5, origin.Position.Y, trip.Position.Z)
+			local frame = facing(center, center + V3(100, 0, 0))
+			local want: { [string]: boolean } = { Teil = true, Runen = true, Trichter = true, Splitter = true, Dino = true }
+			for _, d in look.deko do
+				want[d] = true
+			end
+			local gate = place("ZeitPortal", frame, S, function(name)
+				return want[name] == true or string.sub(name, 1, 7) == "Strudel"
+			end, model)
+			if gate == nil then
+				continue
+			end
+			for _, c in model:GetChildren() do
+				if c ~= gate and not stay[c.Name] and (c:IsA("BasePart") or c:IsA("Model")) then
+					c:Destroy()
+				end
+			end
+			local hub = frame * CF(0, 10.2 * S, 0)
+			local shift = hub.Position - trip.Position
+			for _, name in { "ParkTravelTrigger", "SwirlFx", "Plane" } do
+				local p = model:FindFirstChild(name)
+				if p and p:IsA("BasePart") then
+					p.CFrame += shift
+				end
+			end
+			trip.Size = V3(1.6, 15.2 * S, 15.2 * S)
+			local plane = model:FindFirstChild("Plane")
+			if plane and plane:IsA("BasePart") then
+				hide(plane)
+				plane.CanCollide = false
+			end
+			for prefix, speed in { StrudelAV = 0.9, StrudelBV = 1.35, StrudelAH = -0.9, StrudelBH = -1.35, Splitter = 0.16 } do
+				local spin = Instance.new("Model")
+				spin.Name = prefix
+				for _, p in gate:GetChildren() do
+					if p:IsA("BasePart") and p.Name == prefix then
+						p.Parent = spin
+					end
+				end
+				spin.WorldPivot = hub
+				spin:SetAttribute("Fx", "Spin")
+				spin:SetAttribute("Speed", speed)
+				spin:AddTag("LobbyFx")
+				spin.Parent = gate
+			end
+			-- Seiten fest, die Mitte ist frei zum Durchlaufen
+			for _, b in { { V3(-9.6, 6, 0), V3(8, 12, 8.6) }, { V3(9.6, 6, 0), V3(8, 12, 8.6) }, { V3(0, 0.35, 0), V3(9, 0.75, 30) } } do
+				local p = Instance.new("Part")
+				p.Name = "PortalKollision"
+				p.Anchored, p.CanTouch, p.CanQuery, p.CastShadow = true, false, false, false
+				p.Transparency = 1
+				p.Size = b[2] * S
+				p.CFrame = frame * CF(b[1] * S)
+				p.Parent = model
+				counter.n += 1
+			end
+		end
+	end
+
 	local function tribune()
 		local flat = (Enum.Material :: any)[look.deckMat]
 		-- Deck: ruhige Platten, Wände dunkler, Vorplatz eigene Farbe (keine Fels-Struktur von unten bis oben)
@@ -642,7 +711,7 @@ function LobbyStil.apply(world: string, folder: Instance, out: Instance, origin:
 		end
 	end
 
-	for name, step in { Portal = portal, Tribuene = tribune, Deko = props } do
+	for name, step in { Portal = portal, ParkPortal = parkPortal, Tribuene = tribune, Deko = props } do
 		local ok, err = pcall(step)
 		if not ok then
 			warn(`[LobbyStil] {world}/{name} fehlgeschlagen: {err}`)

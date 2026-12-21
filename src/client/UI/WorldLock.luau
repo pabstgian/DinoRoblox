@@ -104,7 +104,12 @@ function WorldLock.fight(age: string, step: number): any
 		return nil
 	end
 	local ok, def = pcall(trainers.get, age, step)
-	return if ok and type(def) == "table" then def else nil
+	if not ok or type(def) ~= "table" then
+		return nil
+	end
+	-- 21.12.2026: in der Drachenwelt andere Trainer mit Drachen
+	local Dragons = require(game:GetService("ReplicatedStorage").Shared.Config.Dragons) :: any
+	return trainers.view(def, Dragons.isActive(localPlayer))
 end
 
 --- Kurzer Name eines Kampfs: "Trainer 2" / "Boss" (mit Name aus Config/Trainers: "Trainer 2: Name").

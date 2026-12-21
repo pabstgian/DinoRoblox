@@ -175,6 +175,12 @@ local LIST = {
 	Aurorasaurus = { "sonic kind=round el=ice n=4", "nova+column", "sonic kind=hex el=ice n=2" },
 	-- 20.12.2026 Kronarok (Bestenlisten-Belohnung): goldene Krone, danach violette Kiefer aus dem Himmel
 	Kronarok = { "horns kind=crown el=sun scale=1.3 | jaws kind=rex el=void from=sky n=2 scale=1.2", "crown+implode+quake", "claws kind=hook el=sun" },
+	-- 21.12.2026 Weihnachts-Dinos (Config/Christmas.egg); "gift" = Geschenk (AttackScenes3)
+	XmasRaptor = { "pack kind=raptor el=wood n=3 scale=1.2 | volley kind=blade el=crystal n=5", "cut+bloom", "claws kind=talon el=crystal cut=cross" },
+	XmasAnky = { "disc kind=ball el=snow scale=1.25 | club kind=ball el=snow path=over scale=1.15", "nova+crater", "club kind=ball el=snow path=sweep" },
+	XmasLongneck = { "wave el=snow scale=1.25 | monolith kind=crystal el=ice n=5", "quake+nova+crater", "club kind=foot el=snow path=down" },
+	XmasTrike = { "meteor kind=ice el=ice n=5 scale=1.2 | horns kind=tri el=ice scale=1.25", "glass+nova+quake", "horns kind=tri el=ice" },
+	SantaRex = { "meteor kind=gift el=bone n=5 scale=1.35 | jaws kind=rex el=snow scale=1.15", "crown+blast+quake", "jaws kind=rex el=snow" },
 }
 S.LIST = LIST
 

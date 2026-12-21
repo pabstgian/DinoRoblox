@@ -23,7 +23,9 @@
 local Rarities = require(script.Parent.Rarities)
 local Variants = require(script.Parent.Variants)
 
-export type BoardId = "Wins" | "RarestDino" | "Coins" | "WinRate" | "Battles" | "Packs" | "Collection" | "Level" | "Rebirths" | "Rank1v1"
+-- 21.12.2026 (Wunsch des Nutzers): nur noch 4 Bestenlisten. Entfernt: WinRate, Battles, Packs, Collection, Level,
+-- Rebirths (ihre Stores DinoLB_*_v1 bleiben unbenutzt liegen). Wins ist versteckt (hidden), wird aber weiter geschrieben.
+export type BoardId = "Playtime" | "Coins" | "Rank1v1" | "RarestDino" | "Wins"
 
 --[[
 	Wochenwert einer Liste (Welle B 08.12.2026):
@@ -47,15 +49,34 @@ export type BoardDef = {
 	--- Welle B 08.12.2026: Anzeige-Art für Clients. "number" = Zahl, "rarity" = Leaderboards.describeRarest(value)
 	--- (Seltenheit und Variante als Text), "permille" = Promille (Leaderboards.formatPermille).
 	format: string,
+	--- 21.12.2026: kurze Zeile unter dem Titel auf den Tafeln.
+	subtitle: string?,
+	--- 21.12.2026: true = zählt nicht für den Wochen-Preis (Playtime: man könnte einfach herumstehen).
+	noPrize: boolean?,
+	--- 21.12.2026: true = nirgends im Spiel sichtbar, keine Wochen-Liste. Die Allzeit-Liste wird weiter geschrieben
+	--- (Wins: Bestenliste auf der Roblox-Seite).
+	hidden: boolean?,
 }
 
 local list: { BoardDef } = {
+	{
+		id = "Playtime",
+		displayName = "Playtime",
+		subtitle = "Total time played",
+		description = "How long you have played in total. Time spent AFK doesn't count. No weekly prize on this board.",
+		unitLabel = "Time",
+		storeName = "DinoLB_Playtime_v1",
+		weekly = "delta",
+		format = "time",
+		noPrize = true,
+	},
 	{
 		id = "Wins",
 		displayName = "Most Wins",
 		description = "Battles won with a reward. Friendly battles, wins after the opponent gave up too early or was inactive, and wins over the daily limit don't count.",
 		unitLabel = "Wins",
 		storeName = "DinoLB_Wins_v1",
+		hidden = true,
 		weekly = "delta",
 		format = "number",
 	},
@@ -63,6 +84,7 @@ local list: { BoardDef } = {
 	{
 		id = "RarestDino",
 		displayName = "Rarest Dino",
+		subtitle = "Rarest dino ever owned",
 		description = "The rarest dino you ever owned: what counts is the chance (1 in X) from rarity and variant, not power. For hybrids both parents count. Traded dinos don't count. Stays after a rebirth.",
 		unitLabel = "Rarity",
 		storeName = "DinoLB_RarestDino_v1",
@@ -73,67 +95,10 @@ local list: { BoardDef } = {
 	{
 		id = "Coins",
 		displayName = "Most Coins",
+		subtitle = "Total coins earned",
 		description = "All coins you ever earned (selling, battles, pets). Spending and rebirths don't lower the value.",
 		unitLabel = "Coins",
 		storeName = "DinoLB_Coins_v1",
-		weekly = "delta",
-		format = "number",
-	},
-	-- Welle B 08.12.2026: Siegquote in Promille, erst ab winRate.minBattles Kämpfen.
-	{
-		id = "WinRate",
-		displayName = "Best Win Rate",
-		description = "Share of battles won in per mille (1000 = all won). Wins without a reward don't count, every loss counts. Counts from 50 battles, on the weekly board from 50 battles in that week.",
-		unitLabel = "‰",
-		storeName = "DinoLB_WinRate_v1",
-		weekly = "rate",
-		format = "permille",
-	},
-	-- Welle B 08.12.2026: alle Kämpfe mit Wertung (Siege + Niederlagen, ohne Freundeskämpfe).
-	{
-		id = "Battles",
-		displayName = "Most Battles",
-		description = "Battles with a reward (wins and losses). Friendly battles, giving up, inactivity and battles over the daily limit don't count.",
-		unitLabel = "Battles",
-		storeName = "DinoLB_Battles_v1",
-		weekly = "delta",
-		format = "number",
-	},
-	-- Welle B 08.12.2026: geöffnete Packs (stats.packsOpened, zählt DrawService).
-	{
-		id = "Packs",
-		displayName = "Most Packs",
-		description = "How many packs you opened (coin and fossil packs).",
-		unitLabel = "Packs",
-		storeName = "DinoLB_Packs_v1",
-		weekly = "delta",
-		format = "number",
-	},
-	{
-		id = "Collection",
-		displayName = "Rarest Collection",
-		description = "Value of all different cards you own. Rare cards and rare variants count a lot, duplicates don't count.",
-		unitLabel = "Points",
-		storeName = "DinoLB_Collection_v1",
-		weekly = "current",
-		format = "number",
-	},
-	{
-		id = "Level",
-		displayName = "Highest Dino Level",
-		description = "The highest level a dino of the player ever reached. Weekly board: highest level of a dino owned in that week (traded dinos don't count).",
-		unitLabel = "Level",
-		storeName = "DinoLB_Level_v1",
-		weekly = "peak",
-		format = "number",
-	},
-	-- Rebirth 07.12.2026 (Config/Rebirth.luau): Anzahl Rebirths = profile.rebirth.count.
-	{
-		id = "Rebirths",
-		displayName = "Most Rebirths",
-		description = "How often the player did a rebirth. Every rebirth makes luck permanently stronger.",
-		unitLabel = "Rebirths",
-		storeName = "DinoLB_Rebirths_v1",
 		weekly = "delta",
 		format = "number",
 	},
@@ -144,6 +109,7 @@ local list: { BoardDef } = {
 	{
 		id = "Rank1v1",
 		displayName = "1v1 Rank",
+		subtitle = "Ranked battle points",
 		description = "Your current rank points in ranked 1v1 battles: +30 for every rewarded win, -25 for every loss. Tiers: Bronze, Silver, Gold, Diamond, Legend.",
 		unitLabel = "Rank points",
 		storeName = "DinoLB_Rank1v1_v1",
@@ -154,9 +120,14 @@ local list: { BoardDef } = {
 
 local byId: { [string]: BoardDef } = {}
 local order: { BoardId } = {}
+local stored: { BoardId } = {}
 for _, board in list do
 	byId[board.id] = board
-	table.insert(order, board.id)
+	table.insert(stored, board.id)
+end
+-- Reihenfolge auf Tafeln und im Menü
+for _, id in { "Playtime", "Coins", "Rank1v1", "RarestDino" } :: { BoardId } do
+	table.insert(order, id)
 end
 
 local Leaderboards = {}
@@ -165,6 +136,8 @@ Leaderboards.list = list
 Leaderboards.byId = byId
 --- Reihenfolge der Listen (Tafeln, Menü).
 Leaderboards.order = order
+--- 21.12.2026: alle Listen, deren Allzeit-Wert geschrieben wird (auch versteckte).
+Leaderboards.stored = stored
 
 --- Wie viele Plätze gelesen und an die Clients verteilt werden (höchstens 100: Seitengrösse von GetSortedAsync).
 --- Welle B 08.12.2026: 50 (vorher 100). Mit 9 statt 4 Listen bleibt der Payload so etwa gleich gross
@@ -702,6 +675,7 @@ end
 Leaderboards.weeklyDino = {
 	enabled = true,
 	dinoId = "Kronarok",
+	egg = "Eiszeit_7", -- Stärke, siehe auch Server/Data/Migrations (schon vergebene) und Eggs.vaultAge (nie gesperrt)
 	maxRank = 3,
 	fromWeek = 2971,
 	texts = {
@@ -709,6 +683,18 @@ Leaderboards.weeklyDino = {
 		full = "You won Kronarok! Free 1 inventory slot to receive him.",
 	},
 }
+
+--- Sekunden als Spielzeit: "3d 04h", "7h 22m", "45m".
+function Leaderboards.formatTime(seconds: number): string
+	local total = math.max(math.floor(seconds), 0)
+	local days, hours, minutes = total // 86400, (total % 86400) // 3600, (total % 3600) // 60
+	if days > 0 then
+		return string.format("%dd %02dh", days, hours)
+	elseif hours > 0 then
+		return string.format("%dh %02dm", hours, minutes)
+	end
+	return `{minutes}m`
+end
 
 --- Anzeige-Text eines Werts nach dem Format der Liste (nil = als Zahl anzeigen).
 function Leaderboards.formatValue(boardId: string, value: number): string?
@@ -723,6 +709,8 @@ function Leaderboards.formatValue(boardId: string, value: number): string?
 		return Leaderboards.formatPermille(value)
 	elseif def.format == "rank" then
 		return Leaderboards.formatRank(value)
+	elseif def.format == "time" then
+		return Leaderboards.formatTime(value)
 	end
 	return nil
 end

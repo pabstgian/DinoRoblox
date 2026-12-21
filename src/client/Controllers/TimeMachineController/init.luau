@@ -1,17 +1,14 @@
 --!strict
 --[[
-	TimeMachineController – zeigt für den lokalen Spieler die Zeitmaschine statt des Zeitalter-Portals (17.12.2026,
-	Wunsch des Nutzers: "nach dem dritten Rebirth wird das Portal in der Mitte zu einer Zeitmaschine", "erst nach dem
-	letzten Boss begehbar", Eiszeit-Look). Nur Optik; reisen und prüfen tut der Server (Services/TimeMachineService).
+	TimeMachineController – baut für den lokalen Spieler das Tor, das er am Reise-Schild gewählt hat (21.12.2026, Wunsch
+	des Nutzers; bis dahin ersetzte er das Zeitalter-Portal fest durch die Zeitmaschine). Nur Optik; prüfen und reisen tut
+	der Server (Services/TravelMenuService, TimeMachineService).
 
-	Quelle: Spieler-Attribute TimeMachine ("hidden"/"locked"/"open", Server), Age, NextAgeOpen, InDrachenwelt.
-	  hidden  nichts ändern (Portal wie bisher)
-	  locked  seit 19.12.2026 wie hidden (normales Portal; was fehlt, steht auf dem Schild: NextAgeHint)
-	  open    alles leuchtet und dreht sich; Schild "Zeitmaschine / zur Drachenwelt"
-	Das Original-Portal (Rippen, Krone, Kugel, Sperr-Optik, Stele) wird lokal unsichtbar (LocalTransparencyModifier,
-	Effekte aus, CanCollide aus); Sockel, Schild, Prompt und Auslöser-Kugel bleiben. Modell: Shared/TimeMachineModel,
-	nur EINE Kopie im aktuellen Zeitalter. Animation nur in der Nähe (Config.animateWithin), gedrosselt
-	(Config.animateFps). Beim Wechsel in die Drachenwelt und zurück: kurzer heller Übergang.
+	Quelle: Spieler-Attribut TravelTarget (Config/Travel): "age:<Zeitalter>" = Portal dieses Zeitalters (Vorlage in
+	ReplicatedStorage.ReiseTore), "sky:<Zeitalter>" = Zeitmaschine (Shared/TimeMachineMesh, Ersatz TimeMachineModel).
+	Es steht auf dem Sockel des Ortes, an dem der Spieler gerade ist (Workspace.ReiseSchilder, Attribute Place und
+	GateFrame). Aufbau und Abbau: Kind-Modul Tor. Animation nur in der Nähe (Config.animateWithin), gedrosselt
+	(Config.animateFps). Beim Ortswechsel: kurzer heller Übergang; erste Reise in die Drachenwelt: Kamerafahrt (Reise).
 ]]
 
 local Players = game:GetService("Players")
@@ -23,320 +20,129 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ConfigFolder = Shared:WaitForChild("Config")
 local Cfg: any = require(ConfigFolder:WaitForChild("TimeMachine") :: ModuleScript)
-local Map: any = require(ConfigFolder:WaitForChild("Map") :: ModuleScript)
+local Travel: any = require(ConfigFolder:WaitForChild("Travel") :: ModuleScript)
 local TMModel: any = require(Shared:WaitForChild("TimeMachineModel") :: ModuleScript)
 local TMMesh: any = require(Shared:WaitForChild("TimeMachineMesh") :: ModuleScript)
 local Reise: any = require(script:WaitForChild("Reise") :: ModuleScript)
+local Tor: any = require(script:WaitForChild("Tor") :: ModuleScript)
+-- 21.12.2026 Weihnachten: steht auf dem Sockel der Christbaum, kommt das Tor verkleinert in den Stamm (Baum.fitGate)
+local Baum: any = require(Shared:WaitForChild("Modules"):WaitForChild("ChristmasLobby") :: ModuleScript)
 
 local localPlayer = Players.LocalPlayer
 
 local TimeMachineController = {}
 
---- Teile des Original-Portals, die bleiben (Sockel, Schild, Prompt, Auslöser).
-local KEEP: { [string]: boolean } = {
-	Dais1 = true, Dais2 = true, Dais3 = true, DaisBand1 = true, DaisBand2 = true, DaisBand3 = true,
-	BaseGlow = true, BaseInner = true, BaseRivet = true, PromptAnchor = true, Label = true, TravelTrigger = true,
-}
---- "Strom"-Teile (an nur bei open), alle anderen Swirl-Teile = Strudel (an bei open oder NextAgeOpen).
-local POWER: { [string]: boolean } = {
-	CrystalCore = true, CrystalTop = true, CrystalBottom = true, DomeCore = true, HourGem = true, FloorRune = true,
-}
-local OFF_COLOR = Color3.fromHex("#6E7F92")
+type Gate = { id: string, key: string, tor: any, sign: Model?, started: number, fitted: boolean }
+local current: Gate? = nil
+--- Alte Tore, die gerade verschwinden.
+local leaving: { { tor: any, started: number } } = {}
 
-type Spin = { model: Model, base: CFrame, speed: number, axis: string, angle: number, group: string }
-type Look = { part: BasePart, color: Color3, material: Enum.Material, group: string }
+local function sound(key: string, volume: number?, pitch: number?)
+	local module = (script.Parent :: Instance):FindFirstChild("SoundController")
+	if module and module:IsA("ModuleScript") then
+		pcall(function()
+			(require(module) :: any).play(key, { volume = volume, pitch = pitch })
+		end)
+	end
+end
 
-local current = {
-	age = nil :: string?,
-	portal = nil :: Model?,
-	model = nil :: Model?,
-	spins = {} :: { Spin },
-	looks = {} :: { Look },
-	lights = {} :: { { light: Light, group: string } },
-	emitters = {} :: { { emitter: ParticleEmitter, group: string } },
-	hidden = {} :: { [Instance]: any },
-	collide = {} :: { [BasePart]: boolean },
-	conns = {} :: { RBXScriptConnection },
-	labelTexts = nil :: { title: string, subtitle: string }?,
-	swirlOn = false,
-	powerOn = false,
-}
+--- Ort des Spielers als Ziel-ID (gleiche Regel wie der Server).
+local function whereIs(): string
+	local sea = localPlayer:GetAttribute(Travel.seaAttribute)
+	if type(sea) == "string" then
+		return "sea:" .. sea
+	end
+	local sky = localPlayer:GetAttribute("DrachenweltAge")
+	if localPlayer:GetAttribute(Cfg.attributes.world) ~= nil and type(sky) == "string" then
+		return "sky:" .. sky
+	end
+	return "age:" .. tostring(localPlayer:GetAttribute("Age"))
+end
 
-local bossName: string = Cfg.bossFallbackName
-do
-	local ok, trainers = pcall(function()
-		return require(ConfigFolder:WaitForChild("Trainers") :: ModuleScript)
-	end)
-	if ok and type(trainers) == "table" then
-		local found: string? = nil
-		local function scan(t: any, depth: number)
-			if found or depth > 4 or type(t) ~= "table" then
-				return
+local function findSign(key: string): Model?
+	local folder = Workspace:FindFirstChild(Travel.signs)
+	if folder then
+		for _, sign in folder:GetChildren() do
+			if sign:IsA("Model") and sign:GetAttribute("Place") == key then
+				return sign
 			end
-			if t.id == Cfg.bossId and type(t.name) == "string" then
-				found = t.name
-				return
-			end
-			for _, v in t do
-				scan(v, depth + 1)
-			end
-		end
-		scan(trainers, 0)
-		if found then
-			bossName = found
-		end
-	end
-end
-
-local function fill(text: string, values: { [string]: string }): string
-	return (string.gsub(text, "{(%w+)}", function(key: string)
-		return values[key] or ("{" .. key .. "}")
-	end))
-end
-
----------------------------------------------------------------------------
--- Original-Portal ein-/ausblenden
----------------------------------------------------------------------------
-
--- LobbyFxController stellt die Sperr-Optik (LockVisual/LockDim, SurfaceGui) bei NextAgeOpen selbst um: darum
--- hält ein Property-Signal jedes versteckte Teil auf unsichtbar, solange die Zeitmaschine steht.
-local function hideInstance(inst: Instance)
-	if current.hidden[inst] ~= nil then
-		return
-	end
-	if inst:IsA("BasePart") then
-		current.hidden[inst] = inst.LocalTransparencyModifier
-		inst.LocalTransparencyModifier = 1
-		-- unsichtbare Rippen sollen die eigene Figur nicht blockieren (lokal, nur für diesen Spieler)
-		if inst.CanCollide then
-			current.collide[inst] = true
-			inst.CanCollide = false
-		end
-		table.insert(current.conns, inst:GetPropertyChangedSignal("LocalTransparencyModifier"):Connect(function()
-			if current.hidden[inst] ~= nil and inst.LocalTransparencyModifier ~= 1 then
-				inst.LocalTransparencyModifier = 1
-			end
-		end))
-	elseif inst:IsA("ParticleEmitter") or inst:IsA("Light") or inst:IsA("Beam") or inst:IsA("Trail") or inst:IsA("LayerCollector") then
-		current.hidden[inst] = (inst :: any).Enabled
-		;(inst :: any).Enabled = false
-		table.insert(current.conns, inst:GetPropertyChangedSignal("Enabled"):Connect(function()
-			if current.hidden[inst] ~= nil and (inst :: any).Enabled then
-				(inst :: any).Enabled = false
-			end
-		end))
-	end
-end
-
-local function hideBranch(inst: Instance)
-	hideInstance(inst)
-	for _, d in inst:GetDescendants() do
-		hideInstance(d)
-	end
-end
-
-local function restoreHidden()
-	for inst, value in current.hidden do
-		if inst.Parent then
-			if inst:IsA("BasePart") then
-				inst.LocalTransparencyModifier = value
-			else
-				(inst :: any).Enabled = value
-			end
-		end
-	end
-	table.clear(current.hidden)
-	for inst in current.collide do
-		if inst.Parent then
-			inst.CanCollide = true
-		end
-	end
-	table.clear(current.collide)
-end
-
-local function setLabel(portal: Model, on: boolean)
-	local label = portal:FindFirstChild("Label")
-	local gui = if label then label:FindFirstChild("NameGui") else nil
-	local title = if gui then gui:FindFirstChild("Title") else nil
-	local subtitle = if gui then gui:FindFirstChild("Subtitle") else nil
-	if not (title and title:IsA("TextLabel") and subtitle and subtitle:IsA("TextLabel")) then
-		return
-	end
-	if on then
-		if current.labelTexts == nil then
-			current.labelTexts = { title = title.Text, subtitle = subtitle.Text }
-		end
-		title.Text = Cfg.text.title
-		local state = localPlayer:GetAttribute(Cfg.attributes.state)
-		if state == "open" then
-			subtitle.Text = Cfg.text.open
-		elseif localPlayer:GetAttribute("NextAgeOpen") == true and current.labelTexts then
-			subtitle.Text = current.labelTexts.subtitle
-		else
-			subtitle.Text = fill(Cfg.text.locked, { boss = bossName })
-		end
-	elseif current.labelTexts then
-		title.Text = current.labelTexts.title
-		subtitle.Text = current.labelTexts.subtitle
-		current.labelTexts = nil
-	end
-end
-
----------------------------------------------------------------------------
--- Modell
----------------------------------------------------------------------------
-
-local function clear()
-	for _, c in current.conns do
-		c:Disconnect()
-	end
-	table.clear(current.conns)
-	restoreHidden()
-	if current.portal then
-		setLabel(current.portal, false)
-	end
-	if current.model then
-		current.model:Destroy()
-	end
-	current.model = nil
-	current.portal = nil
-	current.age = nil
-	table.clear(current.spins)
-	table.clear(current.looks)
-	table.clear(current.lights)
-	table.clear(current.emitters)
-end
-
-local function findPortal(age: string): Model?
-	local root = Workspace:FindFirstChild(Map.folderName)
-	local ageFolder = if root then root:FindFirstChild(age) else nil
-	local lobby = if ageFolder then ageFolder:FindFirstChild("Lobby") else nil
-	if lobby == nil then
-		return nil
-	end
-	local stations = lobby:FindFirstChild("Stations")
-	local direct = if stations then stations:FindFirstChild("AgePortal") else nil
-	if direct and direct:IsA("Model") then
-		return direct
-	end
-	for _, d in lobby:GetDescendants() do
-		if d:IsA("Model") and d:GetAttribute("Zone") == "AgePortal" then
-			return d
 		end
 	end
 	return nil
 end
 
-local function groupOf(inst: Instance): string
-	return if POWER[inst.Name] then "power" else "swirl"
+--- In der Unterwasserwelt steht das Kraken-Portal schon da: dort nur Blitze, Ringe und Licht (Name: SeaWorldController).
+local function inSea(key: string): boolean
+	return string.sub(key, 1, 4) == "sea:"
 end
 
-local function applyLook()
-	local state = localPlayer:GetAttribute(Cfg.attributes.state)
-	current.powerOn = state == "open"
-	current.swirlOn = state == "open" or localPlayer:GetAttribute("NextAgeOpen") == true
-	for _, look in current.looks do
-		local on = if look.group == "power" then current.powerOn else current.swirlOn
-		if on then
-			look.part.Color = look.color
-			look.part.Material = look.material
-		else
-			look.part.Color = look.color:Lerp(OFF_COLOR, 0.7)
-			look.part.Material = Enum.Material.SmoothPlastic
-		end
+local function createModel(place: any): Model?
+	if place.kind == "sky" then
+		return TMMesh.build(place.age) or TMModel.build()
 	end
-	for _, l in current.lights do
-		l.light.Enabled = if l.group == "power" then current.powerOn else current.swirlOn
-	end
-	for _, e in current.emitters do
-		e.emitter.Enabled = if e.group == "power" then current.powerOn else current.swirlOn
-	end
-	if current.portal then
-		setLabel(current.portal, true)
-	end
+	local store = ReplicatedStorage:FindFirstChild(Travel.templates)
+	local template = if store then store:FindFirstChild(place.id) else nil
+	return if template then template:Clone() :: Model else nil
 end
 
-local function build(age: string, portal: Model): boolean
-	local base = portal:FindFirstChild("BaseInner")
-	if base == nil or not base:IsA("BasePart") then
-		return false -- Sockel noch nicht gestreamt
-	end
-	local top = base.Position.Y + math.min(base.Size.X, base.Size.Y, base.Size.Z) / 2
-	local _, yaw = portal:GetPivot():ToOrientation()
-	-- 19.12.2026: Modell aus Blender, sonst das gebaute Ersatz-Modell
-	local model = TMMesh.build(age) or TMModel.build()
-	model:PivotTo(CFrame.new(base.Position.X, top, base.Position.Z) * CFrame.Angles(0, yaw, 0))
-	model.Name = "Zeitmaschine_" .. age
-
-	for _, d in model:GetDescendants() do
-		if d:IsA("Model") and type(d:GetAttribute("Spin")) == "number" then
-			local name = d.Name
-			local group = if name == "SwirlSpin" or string.find(name, "^Hand") then "swirl"
-				elseif name == "Crystal" then "power"
-				else "always"
-			table.insert(current.spins, {
-				model = d, base = d:GetPivot(), speed = d:GetAttribute("Spin") :: number,
-				axis = tostring(d:GetAttribute("Axis") or "Z"), angle = 0, group = group,
-			})
-		elseif d:IsA("BasePart") and d:GetAttribute("Swirl") == true then
-			table.insert(current.looks, { part = d, color = d.Color, material = d.Material, group = groupOf(d) })
-		elseif d:IsA("Light") then
-			local parent = d.Parent
-			table.insert(current.lights, { light = d, group = if parent then groupOf(parent) else "swirl" })
-		elseif d:IsA("ParticleEmitter") and d.Name == "Sparkle" then
-			table.insert(current.emitters, { emitter = d, group = "swirl" })
-		end
-	end
-
-	-- Original ausblenden (auch Teile, die später hereinstreamen)
-	for _, child in portal:GetChildren() do
-		if not KEEP[child.Name] then
-			hideBranch(child)
-		end
-	end
-	table.insert(current.conns, portal.DescendantAdded:Connect(function(d: Instance)
-		local node: Instance? = d
-		while node and node.Parent ~= portal do
-			node = node.Parent
-		end
-		if node and not KEEP[node.Name] then
-			hideInstance(d)
-		end
-	end))
-
-	local folder = Workspace:FindFirstChild("ZeitmaschineLokal")
+local function localFolder(): Folder
+	local folder = Workspace:FindFirstChild("ReiseTorLokal")
 	if folder == nil then
 		folder = Instance.new("Folder")
-		folder.Name = "ZeitmaschineLokal"
+		folder.Name = "ReiseTorLokal"
 		folder.Parent = Workspace
 	end
-	model.Parent = folder
-	current.model = model
-	current.portal = portal
-	current.age = age
-	applyLook()
-	Reise.preload()
-	return true
+	return folder :: Folder
+end
+
+--- `quick`: sofort weg (man ist schon woanders), sonst schrumpft es.
+local function drop(quick: boolean)
+	local gate = current
+	if gate == nil then
+		return
+	end
+	current = nil
+	if quick then
+		gate.tor.destroy()
+	else
+		table.insert(leaving, { tor = gate.tor, started = os.clock() })
+	end
 end
 
 local function refresh()
-	local state = localPlayer:GetAttribute(Cfg.attributes.state)
-	local age = localPlayer:GetAttribute("Age")
-	-- 19.12.2026 (Wunsch des Nutzers): erst mit 3 Rebirths UND besiegtem Eiszeit-Boss, vorher das normale Portal
-	if state ~= "open" or type(age) ~= "string" then
-		if current.model then
-			clear()
-		end
+	if Reise.active then
+		return -- die Kamerafahrt benutzt das Tor noch
+	end
+	local key = whereIs()
+	local target = localPlayer:GetAttribute(Travel.attribute)
+	local fitted = Baum.treeAt == key
+	local gate = current
+	if gate and gate.id == target and gate.key == key and gate.fitted == fitted then
 		return
 	end
-	if current.model and current.age == age and current.portal and current.portal.Parent then
-		applyLook()
+	if gate then
+		drop(gate.key ~= key or gate.fitted ~= fitted)
+	end
+	local place = if type(target) == "string" then Travel.byId[target] else nil
+	if place == nil or target == key then
 		return
 	end
-	clear()
-	local portal = findPortal(age)
-	if portal then
-		build(age, portal)
+	local sign = findSign(key)
+	local frame = if sign then sign:GetAttribute("GateFrame") else nil
+	local model = if typeof(frame) ~= "CFrame" then nil elseif inSea(key) then Instance.new("Model") else createModel(place)
+	if model == nil then
+		return
+	end
+	if fitted then
+		Baum.fitGate(model, place.kind)
+	end
+	model.Name = "Tor_" .. place.kind .. "_" .. place.age
+	local tor = Tor.new(model, frame, place.glow, localFolder(), Travel.build.seconds, if inSea(key) then nil else place.name)
+	current = { id = place.id, key = key, tor = tor, sign = sign, started = os.clock(), fitted = fitted }
+	sound("whoosh", 1, 0.75)
+	sound("eggSparkle", 0.9)
+	if place.kind == "sky" then
+		Reise.preload()
 	end
 end
 
@@ -347,8 +153,26 @@ end
 local accumulated = 0
 local boost = 1 -- 19.12.2026: Faktor der Kamerafahrt (Reise), negativ = rückwärts
 local function step(dt: number)
-	local model = current.model
-	if model == nil then
+	local now = os.clock()
+	for i = #leaving, 1, -1 do
+		local entry = leaving[i]
+		local k = 1 - (now - entry.started) / Travel.build.removeSeconds
+		if k <= 0 then
+			entry.tor.destroy()
+			table.remove(leaving, i)
+		else
+			entry.tor.leave(k)
+		end
+	end
+	local gate = current
+	if gate == nil then
+		return
+	end
+	local tor = gate.tor
+	if not tor.done then
+		if tor.step(now - gate.started) then
+			sound("eggImpact", 0.8)
+		end
 		return
 	end
 	accumulated += dt
@@ -359,24 +183,20 @@ local function step(dt: number)
 	local delta = accumulated
 	accumulated = 0
 	local camera = Workspace.CurrentCamera
-	if camera == nil or (camera.CFrame.Position - model:GetPivot().Position).Magnitude > Cfg.animateWithin then
+	if camera == nil or (camera.CFrame.Position - tor.model:GetPivot().Position).Magnitude > Cfg.animateWithin then
 		return
 	end
-	for _, s in current.spins do
-		local on = if s.group == "swirl" then current.swirlOn elseif s.group == "power" then current.powerOn else true
-		local speed = if on then s.speed else (if s.group == "always" then s.speed * 0.25 else 0)
-		if speed ~= 0 then
-			s.angle = (s.angle + math.rad(speed) * boost * delta) % (math.pi * 2)
-			local rot = if s.axis == "Y" then CFrame.Angles(0, s.angle, 0)
-				elseif s.axis == "X" then CFrame.Angles(s.angle, 0, 0)
-				else CFrame.Angles(0, 0, s.angle)
-			s.model:PivotTo(s.base * rot)
-		end
+	for _, s in tor.spins do
+		s.angle = (s.angle + s.speed * boost * delta) % (math.pi * 2)
+		local rot = if s.axis == "Y" then CFrame.Angles(0, s.angle, 0)
+			elseif s.axis == "X" then CFrame.Angles(s.angle, 0, 0)
+			else CFrame.Angles(0, 0, s.angle)
+		s.model:PivotTo(s.base * rot)
 	end
 end
 
 ---------------------------------------------------------------------------
--- Übergang beim Wechsel Lobby <-> Drachenwelt
+-- Heller Übergang beim Reisen
 ---------------------------------------------------------------------------
 
 local function flash()
@@ -411,28 +231,57 @@ end
 ---------------------------------------------------------------------------
 
 function TimeMachineController:Start()
-	for _, name in { Cfg.attributes.state, "Age", "NextAgeOpen" } do
-		localPlayer:GetAttributeChangedSignal(name):Connect(refresh)
+	local lastPlace = whereIs()
+	local function onChange()
+		refresh()
 	end
-	localPlayer:GetAttributeChangedSignal(Cfg.attributes.world):Connect(flash)
+	--- Alter und Drachenwelt ändern sich im gleichen Moment: ein Übergang reicht.
+	local function onPlace()
+		task.defer(function()
+			local place = whereIs()
+			if place ~= lastPlace then
+				lastPlace = place
+				flash()
+			end
+			refresh()
+		end)
+	end
+	localPlayer:GetAttributeChangedSignal(Travel.attribute):Connect(onChange)
+	for _, name in { "Age", Cfg.attributes.world, "DrachenweltAge", Travel.seaAttribute } do
+		localPlayer:GetAttributeChangedSignal(name):Connect(onPlace)
+	end
 	-- 19.12.2026: Server meldet die Reise, Kamerafahrt im Kind-Modul Reise
 	localPlayer:GetAttributeChangedSignal(Cfg.attributes.trip):Connect(function()
 		local setId = localPlayer:GetAttribute(Cfg.attributes.trip)
-		if type(setId) == "string" and localPlayer:GetAttribute(Cfg.attributes.world) == nil then
-			Reise.play({ set = setId, machine = current.model, portal = current.portal, setBoost = function(factor: number)
+		local gate = current
+		if type(setId) == "string" and localPlayer:GetAttribute(Cfg.attributes.world) == nil and gate then
+			-- Weihnachten: für die Fahrt den Baum wegräumen und die grosse Zeitmaschine hinstellen
+			local place, frame = Travel.byId[gate.id], if gate.sign then gate.sign:GetAttribute("GateFrame") else nil
+			local big = if gate.fitted and place and typeof(frame) == "CFrame" then createModel(place) else nil
+			if big then
+				Baum.hide(true)
+				gate.tor.destroy()
+				gate.tor = Tor.new(big, frame, place.glow, localFolder(), Travel.build.seconds, nil)
+				gate.fitted = false
+			end
+			gate.tor.step(math.huge)
+			Reise.play({ set = setId, machine = gate.tor.model, portal = gate.sign, setBoost = function(factor: number)
 				boost = factor
 			end })
+			if big then
+				Baum.hide(false)
+			end
 		end
 	end)
 	RunService.RenderStepped:Connect(step)
-	-- Portal kann später hereinstreamen: regelmässig nachsehen, solange es fehlt
+	-- nach der Kamerafahrt aufräumen; Karte und Schilder können später da sein als das Attribut
 	task.spawn(function()
 		while true do
 			local ok, err = pcall(refresh)
 			if not ok then
 				warn("[TimeMachine] " .. tostring(err))
 			end
-			task.wait(if current.model then 3 else 1)
+			task.wait(1)
 		end
 	end)
 end

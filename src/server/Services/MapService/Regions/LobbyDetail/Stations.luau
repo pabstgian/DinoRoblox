@@ -9,8 +9,7 @@
 	               Attribute PackId = EggId und LobbyAction = "EggBuy"). Die Shop-UI hört auf
 	               ProximityPromptService.PromptTriggered (Client), filtert LobbyAction == "EggBuy" und kauft nach
 	               der Bestätigung über Draw.BuyPack(PackId). Die Tribüne selbst baut LobbyDetail/Tribune.
-	  Leaderboards Zone "Leaderboards": 2 Bildschirme mit Leuchtkante ("ScreenGlow"), Metallrahmen, Kappe mit Titel,
-	               Lampen, 2 Beinen je Bildschirm; darauf die Tafeln (Vertrag Contracts.board, Tag LobbyBoard, BoardId)
+	  Leaderboards Zone "Leaderboards": Holzrahmen mit Messingbeschlägen und Tafeln (Contracts.board, LobbyBoard, BoardId)
 	  AgePortal / Park   LobbyDetail/Portals
 	  Battle       Zone "Battle": Pult mit Schrägfläche ("Kämpfen"), Leuchtstreifen, Anzeigetafel, Lampen-Säulen
 	  Trade        Zone "Trade": Markt-Stand aus Holz, Theke, gestreifte Markise, Schild, Karten, Kisten, Fass, Hocker
@@ -153,73 +152,81 @@ local function rewardSign(rc: Contracts.RegionCtx, c: Blocks.Ctx, st: Kit.Style,
 end
 
 local function boards(rc: Contracts.RegionCtx, st: Kit.Style, def: any, parent: Instance)
-	local cfg = rc.config
-	local b = cfg.boards
+	local b = rc.config.boards
 	local lb = Look.boards
-	local col, mat = st.col, st.mat
-	local color = cfg.stationColors.Leaderboards
 	local model, c = Kit.zoneFor(rc, def, parent)
-	-- 10.12.2026: `show` wählt die Listen (sonst alle aus Leaderboards.order); rowsPerScreen 1 = eine Liste je Bildschirm
 	local order: { string } = if type(b.show) == "table" then b.show else Leaderboards.order or {}
-	local bw, bh = b.size[1], b.size[2]
-	local first = 1
 	local rowsPer: number = b.rowsPerScreen or 2
-	local screenH = rowsPer * bh + (rowsPer + 1) * b.gapY
-	local nScreens = #b.perScreen
-	local totalW = nScreens * b.screenWidth + (nScreens - 1) * b.screenGap + 4
-	Blocks.box(c, "BoardPlinth", V3(0, 0.4, 0.3), V3(totalW, 0.8, 5), col.stoneDark, Kit.solid(mat.stone))
-	local fw = lb.frame
+	local n = #b.perScreen
+	local pitch = b.screenWidth + b.screenGap
+	local span = n * pitch
+	local totalW = span - b.screenGap + 4
+
+	-- The old lamp and title space now belongs to the standings. Keep the prize
+	-- model on its original datum, including in places using the fallback sign.
+	local screenH = rowsPer * b.size[2] + (rowsPer + 1) * b.gapY
+	local shoulder = b.bottom + screenH + 0.6 + lb.frame
+	local screenTop = shoulder + lb.capHeight + lb.signHeight
+	local low, high = b.bottom - 0.75, shoulder + 0.15
+	local mid, height = (low + high) / 2, high - low
+	local width = pitch - 1.1
+
+	-- Match the timber, iron and brass on the Preisschild mesh above.
+	local oak = Color3.fromRGB(199, 140, 82)
+	local dark = Color3.fromRGB(92, 56, 31)
+	local iron = Color3.fromRGB(51, 51, 56)
+	local gold = Color3.fromRGB(255, 194, 56)
+	local inset = Color3.fromRGB(50, 29, 23)
+	local wood = Kit.solid(Enum.Material.Wood)
+	local trim = Kit.deco(Enum.Material.Wood)
+	local metal = Kit.deco(Enum.Material.Metal)
+
+	Blocks.box(c, "BoardPlinth", V3(0, 0.4, 0.3), V3(totalW, 0.8, 5), st.col.stoneDark, Kit.solid(st.mat.stone))
+	-- Continuous head and sill. A set-back brass fillet catches light just
+	-- inside the projecting edge. Decorative profiles never block the prompt.
+	for _, side in { -1, 1 } do
+		local edge = mid + side * height / 2
+		Blocks.box(c, "OakRail", V3(0, edge + side * 0.45, 0.13), V3(span + 1.5, 0.9, 2.46), dark, wood)
+		Blocks.box(c, "RailInlay", V3(0, edge + side * 0.19, -1.16), V3(span + 1.44, 0.14, 0.12), gold, metal)
+		Blocks.box(c, "OakLip", V3(0, edge + side * 1.02, 0.15), V3(span + 2.1, 0.24, 3), oak, trim)
+	end
+	-- Shared uprights replace pairs of overlapping metal borders. The bead is
+	-- narrower than the post so the face stays readable from the side.
+	for i = 0, n do
+		local x = (i - n / 2) * pitch
+		Blocks.box(c, "OakStile", V3(x, mid, 0.2), V3(1.04, height, 2.5), dark, wood)
+		Blocks.box(c, "OakBead", V3(x, mid, -1.13), V3(0.61, height, 0.16), oak, trim)
+		for _, side in { -1, 1 } do
+			local y = mid + side * (height / 2 + 0.51)
+			Blocks.box(c, "IronClasp", V3(x, y, -1.19), V3(1.14, 0.94, 0.46), iron, metal)
+			Kit.cylZ(c, "BrassStud", x, y, -1.58, -1.42, 0.53, gold, metal)
+		end
+		local legH = low - 1.14 - 0.8
+		Blocks.box(c, "OakFoot", V3(x, 0.8 + legH / 2, 0.22), V3(1.94, legH, 2.74), dark, wood)
+		Blocks.box(c, "IronShoe", V3(x, 0.94, 0.22), V3(2.54, 0.28, 3.36), iron, metal)
+	end
+
+	local first = 1
 	for s, count in b.perScreen do
-		local ids = {}
-		for i = first, math.min(#order, first + count - 1) do
-			table.insert(ids, order[i])
+		local x = (s - (n + 1) / 2) * pitch
+		local back = Blocks.box(c, "Screen", V3(x, mid, 0.3), V3(pitch - 1.04, height, 1.8), inset, wood)
+		Kit.slot(back, "BoardScreen")
+		-- The title now renders once, on the same SurfaceGui as its rows.
+		local cols = math.max(1, math.ceil(count / rowsPer))
+		local bw = (width - (cols - 1) * b.gapX) / cols
+		local bh = (height - (rowsPer - 1) * b.gapY) / rowsPer
+		for i = 0, count - 1 do
+			local id = order[first + i]
+			if not id then break end
+			local row = i // cols
+			local inRow = math.min(cols, count - row * cols)
+			local px = x + (i % cols - (inRow - 1) / 2) * (bw + b.gapX)
+			local py = high - bh / 2 - row * (bh + b.gapY)
+			local board = Contracts.board(rc, c, id, Leaderboards.byId and Leaderboards.byId[id], CFrame.new(px, py, -0.8), V3(bw, bh, 0.4))
+			board.Color = inset
 		end
 		first += count
-		local sx = (s - (nScreens + 1) / 2) * (b.screenWidth + b.screenGap)
-		local top = b.bottom + screenH
-		local midY = b.bottom + screenH / 2
-		local screen = Blocks.box(c, "Screen", V3(sx, midY, 0), V3(b.screenWidth, screenH, 1), col.screen)
-		Kit.slot(screen, "BoardScreen")
-		local glowPart = Blocks.box(c, "ScreenGlow", V3(sx, midY, 0.3), V3(b.screenWidth + 1.2, screenH + 1.2, 0.6), color, Kit.solid(NEON, { shadow = false }))
-		Kit.fx(glowPart, "Pulse", { Phase = s * 0.6 })
-		local gw, gh = b.screenWidth + 1.2, screenH + 1.2
-		Blocks.box(c, "ScreenFrame", V3(sx, midY + gh / 2 + fw / 2, 0), V3(gw + 2 * fw, fw, 2), col.metalDark, Kit.solid(mat.metal))
-		Blocks.box(c, "ScreenFrame", V3(sx, midY - gh / 2 - fw / 2, 0), V3(gw + 2 * fw, fw, 2), col.metalDark, Kit.solid(mat.metal))
-		for _, lx in { -1, 1 } do
-			Blocks.box(c, "ScreenFrame", V3(sx + lx * (gw / 2 + fw / 2), midY, 0), V3(fw, gh, 2), col.metalDark, Kit.solid(mat.metal))
-		end
-		local capY = midY + gh / 2 + fw
-		Blocks.box(c, "ScreenCap", V3(sx, capY + lb.capHeight / 2, 0.2), V3(gw + 2 * fw + 1.2, lb.capHeight, 3.2), col.metalDark, Kit.solid(mat.metal))
-		local title: string = lb.titles[((s - 1) % #lb.titles) + 1]
-		local only = if b.titleFromBoard and #ids == 1 and Leaderboards.byId then Leaderboards.byId[ids[1]] else nil
-		if only and type(only.displayName) == "string" then
-			title = only.displayName
-		end
-		Blocks.sign(c, "ScreenTitle", CFrame.new(sx, capY + lb.capHeight + lb.signHeight / 2, 0.2), V3(if only then b.screenWidth - 0.4 else b.screenWidth - 4, lb.signHeight, 0.4), color, {
-			Kit.line(title, WHITE, nil, "LuckiestGuy"),
-		}, WHITE, 30)
-		for _, lx in { -1, 1 } do
-			Blocks.box(c, "ScreenLamp", V3(sx + lx * (b.screenWidth / 2 - 3), capY + 0.2, -1.8), V3(1.6, 0.8, 1.2), col.glow, Kit.deco(NEON))
-		end
-		local legH = midY - gh / 2 - fw
-		local legOffset = math.min(lb.legOffset, b.screenWidth / 2 - 1.2)
-		for _, lx in { -1, 1 } do
-			local x = sx + lx * legOffset
-			Blocks.box(c, "ScreenLeg", V3(x, legH / 2, 0.3), V3(1.6, legH, 1.6), col.metalDark, Kit.solid(mat.metal))
-			Blocks.box(c, "ScreenFoot", V3(x, 1.0, 0.3), V3(3.2, 0.4, 3.2), col.metalDark, Kit.deco(mat.metal))
-		end
-		-- Tafeln (Vertrag): Raster mit ceil(n/rowsPer) Spalten, rowsPer Reihen
-		local cols = math.ceil(#ids / rowsPer)
-		for j, boardId in ids do
-			local r = (j - 1) // cols
-			local cc = (j - 1) % cols
-			local inRow = math.min(cols, #ids - r * cols)
-			local x = sx + (cc - (inRow - 1) / 2) * (bw + b.gapX)
-			local y = top - b.gapY - bh / 2 - r * (bh + b.gapY)
-			Contracts.board(rc, c, boardId, Leaderboards.byId and Leaderboards.byId[boardId], CFrame.new(x, y, -0.7), V3(bw, bh, 0.4))
-		end
 	end
-	local screenTop = b.bottom + screenH + 1.2 / 2 + fw + lb.capHeight + lb.signHeight
 	local signTop = rewardSign(rc, c, st, screenTop + 1.2)
 	Contracts.finishZone(rc, model, c, V3(0, 3, -6), V3(0, signTop + 5, 0))
 end
@@ -249,19 +256,14 @@ local function battleTerminal(rc: Contracts.RegionCtx, st: Kit.Style, def: any, 
 	for _, lx in { -1, 1 } do
 		Blocks.box(c, "DisplayLeg", V3(lx * 6, 5, 2.2), V3(0.8, 2, 0.8), col.metalDark, Kit.solid(mat.metal))
 	end
-	-- 13.12.2026 (Wunsch des Nutzers): Live-Fernseher statt zweitem "Kampfarena"-Schild. Der Bildschirm bleibt ein
-	-- Schild (Ersatz-Text, falls der Client nichts zeigt); der Client (ArenaTVController) legt darauf per Tag
-	-- "ArenaLiveTV" eine Mini-Arena im ViewportFrame und blendet das Schild aus.
-	local display = Blocks.sign(c, "Display", CFrame.new(0, 8.8, 2.2), V3(10, 5.6, 0.6), col.screen, {
+	-- Static battle entry. The display also positions the raid shrine.
+	Blocks.sign(c, "Display", CFrame.new(0, 8.8, 2.2), V3(10, 5.6, 0.6), col.screen, {
 		Kit.line(string.upper(lt.battleTitle), color, 1.3, "LuckiestGuy"),
 		Kit.line(lt.battleSub, WHITE, 0.8),
 	}, WHITE, 24)
-	game:GetService("CollectionService"):AddTag(display, "ArenaLiveTV")
 	Blocks.box(c, "TVBezel", V3(0, 8.8, 2.45), V3(11, 6.6, 0.7), col.metalDark, Kit.solid(mat.metal))
 	Blocks.box(c, "TVTop", V3(0, 12.3, 2.4), V3(11.6, 0.4, 1.2), col.metalDark, Kit.solid(mat.metal))
 	Blocks.box(c, "TVStrip", V3(0, 5.75, 2.05), V3(9, 0.2, 0.1), color, Kit.deco(NEON))
-	local onAir = Kit.ball(c, "TVOnAir", V3(4.95, 11.75, 2.05), 0.45, Color3.fromRGB(255, 59, 59), Kit.deco(NEON))
-	Kit.fx(onAir, "Pulse", { Phase = 0.3 })
 	for _, lx in { -1, 1 } do
 		Blocks.box(c, "LampPillar", V3(lx * (w / 2 - 0.4), 0.6 + 2.5, 0), V3(1.2, 5, 1.2), col.metalDark, Kit.solid(mat.metal))
 		local cube = Blocks.box(c, "LampCube", V3(lx * (w / 2 - 0.4), 5.6 + 0.8, 0), V3(1.6, 1.6, 1.6), color, Kit.deco(NEON))

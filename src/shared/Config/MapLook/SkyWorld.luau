@@ -346,10 +346,10 @@ SkyWorld.sky = {
 			lighting = {
 				clockTime = 17,
 				latitude = 60,
-				brightness = 1.9,
-				exposure = 0.1,
-				ambient = hex("#A4968A"),
-				outdoorAmbient = hex("#CDB6A0"),
+				brightness = 1.6,
+				exposure = -0.18, -- 21.12.2026: dunkler (Wunsch des Nutzers), vorher 0.1
+				ambient = hex("#8A7E74"),
+				outdoorAmbient = hex("#A89583"),
 				colorShiftTop = hex("#2E1E10"),
 			},
 			atmosphere = { density = 0.1, offset = 0, color = hex("#FFC29A"), decay = hex("#E8907A"), glare = 0, haze = 0 },
@@ -362,8 +362,8 @@ SkyWorld.sky = {
 				depth = { hex("#F1AA91"), hex("#F2AD93"), hex("#F4B095"), hex("#F5B396"), hex("#F6B597"), hex("#F7B798"), hex("#F7B99A"), hex("#F8BA9B"), hex("#F8BC9B"), hex("#F9BD9C"), hex("#FAC29E"), hex("#FBC6A0"), hex("#FDCAA2") },
 			},
 			clouds = { cover = 0, density = 0, color = hex("#FFDCC0") },
-			color = { brightness = 0.01, contrast = 0.05, saturation = 0.05, tint = hex("#FFF8F0") },
-			bloom = { intensity = 0.5, size = 32, threshold = 1.6 },
+			color = { brightness = -0.01, contrast = 0.1, saturation = 0.05, tint = hex("#FFF8F0") },
+			bloom = { intensity = 0.12, size = 32, threshold = 2 },
 			sunRays = { intensity = 0, spread = 0 },
 			decor = {
 				seed = 811,
@@ -420,9 +420,9 @@ SkyWorld.sky = {
 				clockTime = 15.2, -- Tag: Roblox dunkelt Himmelsbilder nachts ab
 				latitude = 35,
 				brightness = 1.25,
-				exposure = 0.3,
-				ambient = hex("#908A9E"),
-				outdoorAmbient = hex("#B4ACC6"),
+				exposure = 0.02, -- 21.12.2026: dunkler (Wunsch des Nutzers), vorher 0.3
+				ambient = hex("#7F798C"),
+				outdoorAmbient = hex("#9A93AB"),
 				colorShiftTop = hex("#0E0A16"),
 			},
 			atmosphere = { density = 0.12, offset = 0, color = hex("#9A78E0"), decay = hex("#5A3AA8"), glare = 0, haze = 0 },
@@ -435,8 +435,8 @@ SkyWorld.sky = {
 				depth = { hex("#3B1E79"), hex("#442384"), hex("#4D288F"), hex("#542C96"), hex("#592F9C"), hex("#5E31A1"), hex("#6133A5"), hex("#6435A9"), hex("#6736AC"), hex("#6837AE"), hex("#6E3AB2"), hex("#793FB9"), hex("#8444C0") },
 			},
 			clouds = { cover = 0, density = 0, color = hex("#B49CFF") },
-			color = { brightness = 0.01, contrast = 0.04, saturation = 0, tint = hex("#FCFAFF") },
-			bloom = { intensity = 0.5, size = 32, threshold = 1.5 },
+			color = { brightness = -0.01, contrast = 0.1, saturation = 0, tint = hex("#FCFAFF") },
+			bloom = { intensity = 0.12, size = 32, threshold = 2 },
 			sunRays = { intensity = 0, spread = 0 },
 			decor = {
 				seed = 822,
@@ -517,9 +517,9 @@ SkyWorld.sky = {
 				clockTime = 16.2, -- Tag: Roblox dunkelt Himmelsbilder nachts ab
 				latitude = 35,
 				brightness = 1.35,
-				exposure = 0.4,
-				ambient = hex("#B2A29A"),
-				outdoorAmbient = hex("#CDB8AC"),
+				exposure = 0.1, -- 21.12.2026: dunkler (Wunsch des Nutzers), vorher 0.4
+				ambient = hex("#A0918A"),
+				outdoorAmbient = hex("#B09E94"),
 				colorShiftTop = hex("#1E1008"),
 			},
 			atmosphere = { density = 0.12, offset = 0, color = hex("#E86A40"), decay = hex("#7A2418"), glare = 0, haze = 0 },
@@ -532,8 +532,8 @@ SkyWorld.sky = {
 				depth = { hex("#4B120C"), hex("#5B170E"), hex("#6B1C0F"), hex("#772010"), hex("#7F2311"), hex("#872512"), hex("#8C2713"), hex("#922913"), hex("#962A14"), hex("#992B14"), hex("#A23116"), hex("#B43F1B"), hex("#C44D20") },
 			},
 			clouds = { cover = 0, density = 0, color = hex("#8A4A3C") },
-			color = { brightness = 0.02, contrast = 0.04, saturation = 0, tint = hex("#FFF8F3") },
-			bloom = { intensity = 0.5, size = 30, threshold = 1.5 },
+			color = { brightness = -0.01, contrast = 0.1, saturation = 0, tint = hex("#FFF8F3") },
+			bloom = { intensity = 0.12, size = 30, threshold = 2 },
 			sunRays = { intensity = 0, spread = 0 },
 			decor = {
 				seed = 833,
@@ -597,9 +597,9 @@ SkyWorld.sky = {
 				clockTime = 14.6, -- Tag: Roblox dunkelt Himmelsbilder nachts ab
 				latitude = 35,
 				brightness = 1.35,
-				exposure = 0.12,
-				ambient = hex("#BAC0CA"),
-				outdoorAmbient = hex("#DAE0EA"),
+				exposure = -0.22, -- 21.12.2026: dunkler (Wunsch des Nutzers), vorher 0.12
+				ambient = hex("#949AA5"),
+				outdoorAmbient = hex("#A9B0BC"),
 				colorShiftTop = hex("#000000"),
 			},
 			atmosphere = { density = 0.12, offset = 0, color = hex("#86BEE8"), decay = hex("#3A5AA0"), glare = 0, haze = 0 },
@@ -612,8 +612,8 @@ SkyWorld.sky = {
 				depth = { hex("#16305F"), hex("#1B396A"), hex("#1F4275"), hex("#22487E"), hex("#244C83"), hex("#265189"), hex("#28548D"), hex("#295791"), hex("#2B5994"), hex("#2B5A96"), hex("#30629D"), hex("#3E74AB"), hex("#4A84B9") },
 			},
 			clouds = { cover = 0, density = 0, color = hex("#D8F0FF") },
-			color = { brightness = 0.02, contrast = 0.04, saturation = 0, tint = hex("#FFFEFA") },
-			bloom = { intensity = 0.5, size = 32, threshold = 1.5 },
+			color = { brightness = -0.01, contrast = 0.1, saturation = 0, tint = hex("#FFFEFA") },
+			bloom = { intensity = 0.12, size = 32, threshold = 2 },
 			sunRays = { intensity = 0, spread = 0 },
 			decor = {
 				seed = 844,

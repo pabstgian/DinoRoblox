@@ -322,7 +322,8 @@ local function newPart(shape: string): BasePart
 		return Instance.new("CornerWedgePart")
 	end
 	local p = Instance.new("Part")
-	p.Shape = Enum.PartType.Block
+	-- 21.12.2026: "S" = Kugel (Bommel und Zuckerguss der Weihnachts-Dinos)
+	p.Shape = if shape == "S" then Enum.PartType.Ball else Enum.PartType.Block
 	return p
 end
 
@@ -684,6 +685,10 @@ end
 DinoBuilder.SECRET_EGG_AURA = { Sternschwinge = true, Solarphoenix = true, Korallviathan = true, Chronodon = true, Aurorasaurus = true }
 -- 20.12.2026: Kronarok (Bestenlisten-Belohnung) trägt die Kronen-Aura aus SpecialFx (kein LIMITED-Schild)
 DinoBuilder.SECRET_EGG_AURA.Kronarok = true
+-- 21.12.2026: die 5 Weihnachts-Dinos (Auren in Modules/XmasAuras)
+for _, dino in { "XmasRaptor", "XmasAnky", "XmasLongneck", "XmasTrike", "SantaRex" } do
+	DinoBuilder.SECRET_EGG_AURA[dino] = true
+end
 -- 21.12.2026: die 5 Drachen aus den Secret-Eiern (Auren in Modules/DragonAuras; die Limited-Drachen laufen über isLimited)
 for _, dino in { "Sternschwinge", "Solarphoenix", "Korallviathan", "Chronodon", "Aurorasaurus" } do
 	DinoBuilder.SECRET_EGG_AURA["Dragon_" .. dino] = true

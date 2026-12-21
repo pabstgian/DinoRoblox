@@ -19,7 +19,6 @@
 	  limitedDino  { count }                zufälliger Dino aus Config.Limited (LimitedService.grantRandom)
 	  secretEggs   { count }                Secret-Ei (Anbieter: Dienst mit grantSecretEggs(player, count))
 	  skeletonEggs { count }                Skelett-Ei (Anbieter: Dienst mit grantSkeletonEggs(player, count)) – KOMMT BALD
-	  luckBar      { fraction }             Glücksbalken mindestens so voll (LuckBarService)
 	  seasonPremium {}                      Saison-Pass Premium (SeasonPassService.grantPremiumFromPurchase)
 	  seasonTiers  { count }                Saison-Pass Stufen (SeasonPassService.grantTierSkip × count)
 
@@ -90,9 +89,10 @@ ShopPacks.frameNames = {
 	Skelett = "Skeleton Frame",
 	Limited = "Limited Frame",
 	Season = "Season Frame",
+	Christmas = "Christmas Frame",
 }
 --- Reihenfolge im Rahmen-Fenster.
-ShopPacks.frameOrder = { "Limited", "Season", "Skelett" }
+ShopPacks.frameOrder = { "Limited", "Season", "Skelett", "Christmas" }
 
 --- Anbieter-Funktionen anderer Dienste (Name der Funktion, gesucht in diesen Diensten). Fehlt sie: Paket "BALD".
 ShopPacks.providers = {
@@ -189,7 +189,6 @@ local packs: { PackDef } = {
 		contents = {
 			{ kind = "secretEggs", count = 10, mixed = true }, -- 21.12.2026: 2 von jedem der 5 Secret-Eier
 			{ kind = "potion", id = "LuckPotionX10", seconds = 1800, count = 1 },
-			{ kind = "luckBar", fraction = 0.5 },
 		},
 	},
 	{
@@ -260,7 +259,42 @@ local packs: { PackDef } = {
 			{ kind = "perk", perk = "FastOpen" },
 		},
 	},
-	-- Einzel-Eier (Reiter "Eier"): Secret-Ei 1× / 3× / 10× (Preise vom Nutzer 18.12.2026: 199 / 549 / 1699,
+	-- Weihnachts-Rahmen für Robux (21.12.2026): nicht featured, steht nur im Fenster "Christmas". Für Geschenke: Config/Christmas.
+	{
+		id = "ChristmasFrame",
+		productKey = "ChristmasFrame",
+		title = "Christmas Frame",
+		once = true,
+		endsAt = "2027-01-11T00:00:00Z",
+		theme = "lava",
+		icon = "gift",
+		order = 900,
+		contents = { { kind = "frame", frame = "Christmas" } },
+	},
+	-- Santa-Schlitten für Robux (21.12.2026): nicht featured, steht nur im Fenster "Christmas".
+	{
+		id = "SantaSleigh",
+		productKey = "SantaSleigh",
+		title = "Santa's Sleigh",
+		once = true,
+		endsAt = "2027-01-11T00:00:00Z",
+		theme = "lava",
+		icon = "gift",
+		order = 901,
+		contents = { { kind = "christmas", item = "Sleigh" } },
+	},
+	{
+		id = "XmasDragonSleigh",
+		productKey = "XmasDragonSleigh",
+		title = "Dragon Sleigh",
+		once = true,
+		endsAt = "2027-01-11T00:00:00Z",
+		theme = "lava",
+		icon = "gift",
+		order = 902,
+		contents = { { kind = "christmas", item = "DragonSleigh" } },
+	},
+	-- Einzel-Eier (Reiter "Eier"): Secret-Ei 1× / 3× / 10× (Preise vom Nutzer 21.12.2026: 99 / 249 / 799,
 	-- Config.SecretEggs.products). Welches der 5 Secret-Eier: jedes Ei hat im Shop eigene Kauf-Knöpfe (Monetization.SetSecretChoice direkt vor dem Kauf).
 	{
 		id = "SecretEgg1",
@@ -275,7 +309,7 @@ local packs: { PackDef } = {
 		id = "SecretEgg3",
 		productKey = "SecretEgg3",
 		title = "3 Secret Eggs",
-		priceWas = 597, -- einzeln: 3 × 199
+		priceWas = 297, -- einzeln: 3 × 99
 		theme = "night",
 		icon = "eggRare",
 		order = 15,
@@ -285,8 +319,7 @@ local packs: { PackDef } = {
 		id = "SecretEgg10",
 		productKey = "SecretEgg10",
 		title = "10 Secret Eggs",
-		priceWas = 1990, -- einzeln: 10 × 199
-		badges = { "BEST VALUE" },
+		priceWas = 990, -- einzeln: 10 × 99
 		theme = "night",
 		icon = "eggHatch",
 		order = 20,
@@ -374,14 +407,14 @@ function ShopPacks.describe(c: Content): (string, string)
 		return `{ShopPacks.perkNames[c.perk] or c.perk} forever`, PERK_ICONS[c.perk] or "star"
 	elseif k == "frame" then
 		return ShopPacks.frameNames[c.frame] or "Card frame", "premiumPass"
+	elseif k == "christmas" then
+		return if c.item == "Sleigh" then "Santa's Sleigh" else "Dragon Sleigh", "gift"
 	elseif k == "limitedDino" then
 		return "1 guaranteed Limited dino", "limitedStar"
 	elseif k == "secretEggs" then
 		return if c.mixed then `{c.count or 1}× Secret Egg (all 5 kinds)` else `{c.count or 1}× Secret Egg`, "eggGolden"
 	elseif k == "skeletonEggs" then
 		return `{c.count or 1}× Skeleton Egg`, "eggRare"
-	elseif k == "luckBar" then
-		return "Luck bar half full", "luckBoost"
 	elseif k == "seasonPremium" then
 		return "Season Pass Premium", "premiumPass"
 	elseif k == "seasonTiers" then

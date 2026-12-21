@@ -736,7 +736,7 @@ function Lobby:_renderTrainer()
 	local done = WorldLock.step(age)
 	local current = if WorldLock.isAgeOpen(age) then WorldLock.nextFight(age) else nil
 	local width, height = content.Size.X.Offset, content.Size.Y.Offset
-	local key = { age, tostring(width), tostring(height) }
+	local key = { age, tostring(width), tostring(height), tostring(Players.LocalPlayer:GetAttribute("InDrachenwelt")) }
 	for _, id in order do
 		table.insert(key, if WorldLock.isAgeOpen(id) then tostring(WorldLock.step(id)) else "-")
 	end
@@ -997,13 +997,9 @@ function Lobby:_renderRaid(inRaid: boolean)
 	self.gridCards = {}
 	self.gridKey = ""
 	local stack: Frame = Kit.new("Frame", { Name = "Stack", Size = UDim2.fromScale(1, 1), ZIndex = 6, list = { dir = "V", gap = 6 } }, content)
-	local raidConfig = BattleConfig.bossRaid
-	local bossNames = {}
-	for _, boss in raidConfig.bosses do
-		table.insert(bossNames, boss.displayName)
-	end
-	infoText(stack, string.format(T.raidInfo, raidConfig.minPlayers, raidConfig.maxPlayers), pick(16, 12), pick(24, 18), 1)
-	infoText(stack, string.format(T.raidBosses, table.concat(bossNames, ", ")), pick(14, 11), pick(40, 30), 2)
+	infoText(stack, string.format(T.raidInfo, 2, 4), pick(16, 12), pick(24, 18), 1)
+	infoText(stack, "Cinder King   •   Frostveil   •   Stormhorn", pick(16, 12), pick(32, 24), 2)
+	infoText(stack, "Bring your team. Join a party or create one with friends in this server.", pick(15, 12), pick(48, 36), 3)
 	if not inRaid then
 		return
 	end
@@ -1097,10 +1093,11 @@ function Lobby:_renderMain(mode: string, waitingElsewhere: boolean, searchingThi
 				self.ctx.onLeave()
 			end
 		else
-			text = KT.raidJoin
-			enabled = state.teamOk and not waitingElsewhere
+			text = "CHOOSE BOSS"
+			-- Raids fill unoccupied slots on the server. Other modes require an equipped team.
+			enabled = not waitingElsewhere
 			self.mainAction = function()
-				self.ctx.onJoin("BossRaid")
+				(require(script.Parent.Parent:WaitForChild("RaidController") :: ModuleScript) :: any).open()
 			end
 		end
 	end
@@ -1146,7 +1143,10 @@ function Lobby:render()
 		self.victoryButton.setText(name)
 	end
 	if self.teamHint ~= nil then
-		self.teamHint.Text = if self.pickSlot ~= nil then KT.teamHint elseif state.teamOk then T.teamReady else (state.teamMessage or KT.teamHint)
+		self.teamHint.Text = if self.pickSlot ~= nil then KT.teamHint
+			elseif state.teamOk then T.teamReady
+			elseif mode == "BossRaid" then "Empty slots use your strongest available dinos."
+			else (state.teamMessage or KT.teamHint)
 		self.teamHint.TextColor3 = if self.pickSlot ~= nil then TC.accent elseif state.teamOk then TC.check else TC.textDim
 	end
 	self.autoButton.setEnabled(not state.busy)

@@ -14,7 +14,7 @@
 	nur vorhandene Client-Zustände und folgen deren Updates, solange das Fenster offen ist (Server entscheidet). Knöpfe: NOCHMAL (Trainer: WEITER), LOBBY, SCHLIESSEN. Konfetti beim Sieg.
 
 	result = Battle.Ended: { mode, reason, winnerSide, won, duration, message?, trainerId?,
-	         rewards = { coins, currency, luck, xpPerDino, seasonXp, countsForLuck, winStreak, trainer? },
+	         rewards = { coins, currency, luck, xpPerDino, seasonXp, countsForLuck, winStreak, trainer?, eggs?, eggId?, repeatWin?, raid?, noReward? },
 	         stats = { perfect, good, missed, blocks, specialsTaken, damage } }
 	ctx = { onAgain(modeKey), onLobby(), onClose() }
 ]]
@@ -134,12 +134,28 @@ local function rewardModel(result: any): any
 	local friendFactor = tonumber(rewards.friendFactor)
 	-- 21.12.2026: in der Drachenwelt "DRAGON SCALES"
 	local Dragons = require(game:GetService("ReplicatedStorage").Shared.Config.Dragons) :: any
-	local coinsTitle = string.upper(Dragons.coinName(game:GetService("Players").LocalPlayer, KT.coinsTitle))
+	-- Raid receipts always credit the dinosaur wallet, even across world changes.
+	local raidCoins = result.mode == "BossRaid" and type(rewards.raid) == "table"
+	local coinsTitle = string.upper(if raidCoins then KT.coinsTitle else Dragons.coinName(game:GetService("Players").LocalPlayer, KT.coinsTitle))
 	local coinLabel = coinsTitle
 	if friendFactor ~= nil and friendFactor > 0 then
 		coinLabel = string.format("%s ×%s", coinsTitle, (string.gsub(string.format("%.2f", friendFactor), "%.?0+$", "")))
 	end
 	local rows = {}
+	-- 21.12.2026 Weihnachts-Boss: Geschenke (Server: ChristmasBossService)
+	local presents = math.max(tonumber(rewards.presents) or 0, 0)
+	if presents > 0 then
+		table.insert(rows, { key = "presents", icon = "gift", family = "progress", label = "Presents", value = presents, color = TC.accent })
+	end
+	if result.mode == "BossRaid" then
+		-- Only count eggs actually credited. The receipt mirrors this grant.
+		local eggs = tonumber(rewards.eggs) or 0
+		if eggs > 0 then
+			local kind = if rewards.eggId == "Special" then "Special " elseif rewards.eggId == "Coin" then "Coin " else ""
+			local label = kind .. (if eggs == 1 then "Egg" else "Eggs")
+			table.insert(rows, { key = "eggs", icon = "egg", family = "amber", label = label, value = eggs, color = TC.accent })
+		end
+	end
 	local xp = math.max(tonumber(rewards.xpPerDino) or 0, 0)
 	if xp > 0 then
 		table.insert(rows, { key = "xp", icon = "xp", family = "amber", label = KT.rowXp, value = xp, color = TC.level, sub = KT.rowXpSub })
@@ -156,7 +172,7 @@ local function rewardModel(result: any): any
 		table.insert(rows, { key = "fossils", icon = "currency", family = "blue", label = KT.rowFossils, value = fossils, color = TC.fossils, sub = if trainerFossils > 0 then KT.rowFossilsTrainer else nil })
 	end
 	local streak = if result.won == true then math.floor(tonumber(rewards.winStreak) or 0) else 0
-	return { coins = coins, coinLabel = coinLabel, trainerCoins = trainerCoins, streak = streak, rows = rows }
+	return { coins = coins, coinLabel = coinLabel, raidCoins = raidCoins, trainerCoins = trainerCoins, streak = streak, rows = rows }
 end
 
 local function scaledText(opts: { [string]: any }, maxSize: number, parent: Instance): TextLabel
@@ -181,6 +197,9 @@ local function titleFor(modeKey: string, result: any): string
 		return if type(result.trainerId) == "string" and string.find(string.lower(result.trainerId), "boss") ~= nil then KT.vsBoss else KT.vsTrainer
 	elseif string.find(modeKey, "Friend") ~= nil then
 		return KT.vsFriendly
+	elseif type(result.eventBoss) == "string" then
+		local boss = Config.Battle.getBoss(result.eventBoss)
+		return if boss ~= nil then string.upper(boss.displayName) else KT.vsRaid
 	elseif string.find(modeKey, "Raid") ~= nil then
 		return KT.vsRaid
 	end
@@ -193,7 +212,7 @@ function Results:buildRewards(result: any, stack: Frame, modeKey: string, compac
 	local rows = model.rows
 	local gap = if compact then KR.gapCompact else KR.gap
 	-- Auf flachen Bildschirmen stehen Fortschritt und Titel nebeneinander.
-	local inline = Kit.getViewport().Y < 520
+	local inline = Kit.getViewport().Y < (if #rows > 4 then 620 else 520)
 	local content: Frame = Kit.new("Frame", {
 		Name = "Rewards",
 		Size = UDim2.new(1, 0, 0, 100),
@@ -219,7 +238,8 @@ function Results:buildRewards(result: any, stack: Frame, modeKey: string, compac
 			Position = UDim2.new(0, 12, 0.5, 0), Rotation = -10, ZIndex = 8,
 		})
 		scaledText({
-			text = if modeDef ~= nil and modeDef.rewards == false then T.rewardNoneFriendly else T.rewardNone,
+			text = if type(result.rewards) == "table" and result.rewards.pending == true then "Your presents come when the battle is over!"
+				elseif modeDef ~= nil and modeDef.rewards == false then T.rewardNoneFriendly else T.rewardNone,
 			color = TC.textDim,
 			Position = UDim2.new(0, side + 22, 0, 6),
 			Size = UDim2.new(1, -side - 36, 1, -12),
@@ -277,7 +297,7 @@ function Results:buildRewards(result: any, stack: Frame, modeKey: string, compac
 		rays.Position = UDim2.fromScale(0.5, artY)
 		rays.SizeConstraint = Enum.SizeConstraint.RelativeYY
 		rays.Size = UDim2.fromScale(artY * 2, artY * 2)
-		local icon = Kit.icon(if (require(game:GetService("ReplicatedStorage").Shared.Config.Dragons) :: any).isActive(game:GetService("Players").LocalPlayer) then "dragonScales" else "coinStack", 80, hero, {
+		local icon = Kit.icon(if not model.raidCoins and (require(game:GetService("ReplicatedStorage").Shared.Config.Dragons) :: any).isActive(game:GetService("Players").LocalPlayer) then "dragonScales" else "coinStack", 80, hero, {
 			Name = "CoinIcon",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, artY),
@@ -569,6 +589,27 @@ function Results:show(result: any)
 	if type(result.message) == "string" and result.message ~= "" then
 		subtitle = result.message
 	end
+	local eventBoss = type(result.eventBoss) == "string"
+	if eventBoss then
+		if type(result.message) ~= "string" and not aborted then
+			subtitle = if won then "The whole server won together!" else "He got away. Try again next time!"
+		end
+	elseif modeKey == "BossRaid" and won and type(result.rewards) == "table" then
+		local rewards = result.rewards
+		local receipt = rewards.raid
+		local issue = if type(receipt) == "table" then receipt.error or rewards.noReward else rewards.noReward
+		if issue == "dailyLimit" or issue == "limitRaid" then
+			subtitle = "Daily reward limit reached"
+		elseif issue == "eggQueue" then
+			subtitle = "Egg delivery unconfirmed"
+		elseif issue == "duplicate" then
+			subtitle = "Rewards already credited"
+		elseif issue then
+			subtitle = "Rewards unavailable"
+		elseif rewards.repeatWin ~= nil then
+			subtitle = if rewards.repeatWin then "Repeat win" else "First win today"
+		end
+	end
 	local duration = Util.formatTime(tonumber(result.duration) or 0)
 	local inHeader = short and subtitle ~= "" and #subtitle <= 23
 	local bottomNeed = buttonH * Theme.sizes.footerOverhang + 4
@@ -595,7 +636,12 @@ function Results:show(result: any)
 		onClose = function()
 			self.ctx.onClose()
 		end,
-		footer = {
+		-- 21.12.2026: Der Event-Boss kommt nach Zeitplan, darum kein NOCHMAL
+		footer = if eventBoss then {
+			{ text = KT.lobby, color = "confirm", size = Vector2.new(buttonW, buttonH), onClick = function()
+				self.ctx.onLobby()
+			end },
+		} else {
 			-- 12.12.2026 (Wunsch des Nutzers): LOBBY links, WEITER rechts
 			{ text = KT.lobby, color = "info", size = Vector2.new(buttonW - 20, buttonH), onClick = function()
 				self.ctx.onLobby()

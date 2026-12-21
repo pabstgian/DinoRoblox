@@ -650,9 +650,9 @@ end
 --- 18.12.2026 (Wunsch des Nutzers: "Roblox Dinos sollten bei Rebirth immer eine Arena vorher zur Verfügung gestellt
 --- werden"): frei schon eine Arena früher, also sobald das Zeitalter VOR dem Ei-Zeitalter offen ist (Kreide-Dino ab Jura).
 --- Trias- und Jura-Dinos sind damit immer frei. Rückgabe: Zeitalter, ab dem er frei wird, sonst nil (frei).
---- 19.12.2026: im Park gerettete Dinos (dino.saved, ProfileOps.rebirthKeeps) sind frei, sobald ihr EIGENES Zeitalter
---- wieder offen ist (keine Arena früher). Hybride zählen nach dem späteren Elternteil.
-local function savedAgeIndex(dino: any): number?
+--- 21.12.2026 (Wunsch des Nutzers): die Park-Sperre gibt es nicht mehr (Park-Dinos liegen nicht im Inventar).
+--- savedAgeIndex braucht nur noch die einmalige Umstellung alter Spielstände (Data/Migrations).
+function Eggs.savedAgeIndex(dino: any): number?
 	local info = if type(dino.egg) == "string" then Eggs.byId[dino.egg] else nil
 	local age = if info then info.age else Eggs.ageOf(dino.dinoId)
 	if age ~= nil then
@@ -673,17 +673,14 @@ local function savedAgeIndex(dino: any): number?
 end
 
 function Eggs.vaultAge(dino: any, progress: Progress?): string?
+	-- 21.12.2026: Kronarok (Bestenlisten-Preis) ist nie gesperrt, Santa Rex (Weihnachts-Ei, immer Eiszeit_7) auch nicht
+	if type(dino) == "table" and (dino.dinoId == "Kronarok" or dino.dinoId == "SantaRex") then
+		return nil
+	end
 	-- 20.12.2026: Drachen sind frei, solange die Drachenwelt in diesem Durchgang offen ist (letzter Boss besiegt).
 	if type(dino) == "table" and Dragons.dinoOf(dino.dinoId) ~= nil then
 		local open = Eggs.stepOf(progress, Eggs.ageOrder[#Eggs.ageOrder]) >= Eggs.BOSS_STEP
 		return if open then nil else Dragons.vaultLabel
-	end
-	if type(dino) == "table" and dino.paid ~= true and dino.saved == true then
-		local savedIndex = savedAgeIndex(dino)
-		if savedIndex == nil or savedIndex <= 1 or Eggs.isAgeOpen(progress, Eggs.ageOrder[savedIndex]) then
-			return nil
-		end
-		return Eggs.ageOrder[savedIndex]
 	end
 	if type(dino) ~= "table" or dino.paid ~= true or type(dino.egg) ~= "string" then
 		return nil

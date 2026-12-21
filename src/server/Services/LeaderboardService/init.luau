@@ -71,6 +71,8 @@ local READ = Settings.read
 local WRITE = Settings.write
 local WEEK = Settings.weekly
 local BOARD_IDS: { string } = Settings.order
+--- 21.12.2026: Listen, deren Allzeit-Wert geschrieben wird (dazu gehören versteckte wie Wins).
+local STORED_IDS: { string } = Settings.stored
 local WEEKLY_ON = WEEK.enabled ~= false
 
 local RATE_GET_BOARDS = 0.5
@@ -88,7 +90,7 @@ if WEEKLY_ON then
 		slotWeekly[slot] = true
 	end
 end
-for _, boardId in BOARD_IDS do
+for _, boardId in STORED_IDS do
 	table.insert(SLOTS, boardId)
 	slotBoard[boardId] = boardId
 	slotWeekly[boardId] = false
@@ -146,6 +148,7 @@ type State = {
 	persistDirty: boolean,
 	persistNow: boolean,
 	lastPersistAt: number,
+	lastCalcAt: number,
 }
 
 type BoardCache = {
@@ -261,7 +264,7 @@ local function readPersisted(profile: any, week: Scores.WeekRecord?): Values
 	local extra = profile.extra
 	local saved = if type(extra) == "table" then extra.Leaderboard else nil
 	if type(saved) == "table" then
-		for _, boardId in BOARD_IDS do
+		for _, boardId in STORED_IDS do
 			local value = saved[storeNameOf(boardId)]
 			if type(value) == "number" then
 				result[boardId] = value
@@ -312,7 +315,7 @@ local function persist(st: State)
 		return -- Profil schon freigegeben: beim nächsten Beitritt wird ein Wert höchstens einmal erneut geschrieben.
 	end
 	local allTime: { [string]: number } = {}
-	for _, boardId in BOARD_IDS do
+	for _, boardId in STORED_IDS do
 		local value = st.lastWritten[boardId]
 		if value ~= nil then
 			allTime[storeNameOf(boardId)] = value
@@ -463,6 +466,7 @@ local function newState(userId: number, player: Player, profile: any): State
 		persistDirty = false,
 		persistNow = false,
 		lastPersistAt = os.clock(),
+		lastCalcAt = os.clock(),
 	}
 end
 
@@ -621,10 +625,15 @@ local function step()
 			end
 		end
 
+		-- 21.12.2026: Spielzeit wächst ohne eigenes Ereignis, darum auch so alle minIntervalSeconds neu rechnen.
+		if player and not st.dirty and now - st.lastCalcAt >= WRITE.minIntervalSeconds then
+			st.dirty = true
+		end
 		if player and st.dirty then
 			local profile = Data.getProfile(player)
 			if profile then
 				st.dirty = false
+				st.lastCalcAt = now
 				local ok, err = pcall(function()
 					applySnapshot(st, Scores.snapshot(profile), player)
 				end)
@@ -800,6 +809,7 @@ local function boardInfo(boardId: string, entries: { BoardEntry }): any
 		description = def.description,
 		unitLabel = def.unitLabel,
 		format = def.format, -- Welle B 08.12.2026
+		noPrize = def.noPrize == true, -- 21.12.2026
 		entries = entries,
 	}
 end

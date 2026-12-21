@@ -805,8 +805,18 @@ local function registerRating(battle: Battle, unit: Unit, action: Action, index:
 	end
 end
 
+--- 21.12.2026 Event-Boss: Name der laufenden Attacke als Zusatzfeld (nur mit spec.specials, sonst nil = wie bisher).
+local function attackTag(fighter: Fighter): string?
+	return if fighter.spec.specials ~= nil then fighter.spec.special.id else nil
+end
+
 --- Volle Ladung: Kreis-Muster erzeugen und dem Spieler schicken.
 local function startCombo(battle: Battle, unit: Unit, fighter: Fighter)
+	local rotation = fighter.spec.specials
+	if rotation ~= nil then
+		fighter.specialTurn = (fighter.specialTurn or 0) % #rotation + 1
+		fighter.spec.special = rotation[fighter.specialTurn]
+	end
 	local combo = fighter.spec.combo
 	local windowScale = combo.windowScale
 	if fighter.passiveType == "ComboAssist" then
@@ -861,7 +871,7 @@ local function startCombo(battle: Battle, unit: Unit, fighter: Fighter)
 
 	unit.pending = action
 	fighter.charge = 0
-	emit(battle, { T.ComboStart, unit.ref, false, 0 })
+	emit(battle, { T.ComboStart, unit.ref, false, 0, attackTag(fighter) :: any })
 	emitCharge(battle, unit, fighter)
 	emitTo(battle, unit, {
 		T.Pattern,
@@ -920,7 +930,7 @@ local function resolveAction(battle: Battle, unit: Unit, action: Action, targets
 	local kind = if isSuper then HK.Super else HK.Special
 	local superFactor = if isSuper then BattleConfig.super.damageMultiplier else 1
 
-	emit(battle, { T.Special, unit.ref, math.floor(comboFactor * 100 + 0.5), isSuper })
+	emit(battle, { T.Special, unit.ref, math.floor(comboFactor * 100 + 0.5), isSuper, attackTag(fighter) :: any })
 
 	for _, targetUnit in targets do
 		local target = fieldFighter(targetUnit)
@@ -1088,7 +1098,7 @@ local function processPending(battle: Battle, unit: Unit)
 					action.impactAt = now + warn
 					action.warned = {}
 					action.blocks = {}
-					emit(battle, { T.ComboStart, unit.ref, isSuper, action.impactAt })
+					emit(battle, { T.ComboStart, unit.ref, isSuper, action.impactAt, attackTag(action.fighter) :: any })
 					return
 				end
 			end
@@ -1109,6 +1119,7 @@ local function processPending(battle: Battle, unit: Unit)
 						action.impactAt,
 						isSuper,
 						round2(targetUnit.traitBlockWindow or 0),
+						attackTag(action.fighter) :: any,
 					})
 				else
 					action.blocks[targetUnit.ref] = battle.rng:NextNumber() < targetUnit.controller.profile.block
@@ -1153,7 +1164,7 @@ local function processPending(battle: Battle, unit: Unit)
 		action.impactAt = latest + warn
 		action.warned = {}
 		action.blocks = {}
-		emit(battle, { T.ComboStart, unit.ref, isSuper, action.impactAt })
+		emit(battle, { T.ComboStart, unit.ref, isSuper, action.impactAt, attackTag(action.fighter) :: any })
 		return
 	end
 
@@ -1177,16 +1188,21 @@ end
 
 --- Super auslösen (intern, nach allen Prüfungen in Engine.useSuper).
 local function startSuper(battle: Battle, unit: Unit, fighter: Fighter)
+	-- A solo finishing scene would preempt the rest of the party and erase the boss HP.
+	local cinematic = battle.mode ~= "BossRaid" and fighter.spec.rarity == "Godly"
 	unit.super = if fighter.superBeforeTest ~= nil then BattleConfig.super.maxCharge else 0
 	unit.superFireAt = nil
+	if fighter.spec.superSpecial ~= nil then
+		fighter.spec.special = fighter.spec.superSpecial
+	end
 	battle.nextActionId += 1
 	local action: Action = {
 		kind = "super",
 		id = battle.nextActionId,
 		fighter = fighter,
-		cinematic = fighter.spec.rarity == "Godly",
+		cinematic = cinematic,
 		impactAt = battle.now + BattleConfig.super.windupSeconds
-			+ (if fighter.spec.rarity == "Godly" then BattleConfig.super.godlySceneSeconds else 0)
+			+ (if cinematic then BattleConfig.super.godlySceneSeconds else 0)
 			+ (if battle.mode == "Trainer" and unit.controller.kind ~= "player" then COMMAND_SECONDS else 0),
 		complete = true,
 		warned = {},
@@ -1197,7 +1213,7 @@ local function startSuper(battle: Battle, unit: Unit, fighter: Fighter)
 		battle.cinematicUnit = unit
 	end
 	emit(battle, { T.Super, unit.ref, unit.super })
-	emit(battle, { T.ComboStart, unit.ref, true, action.impactAt })
+	emit(battle, { T.ComboStart, unit.ref, true, action.impactAt, attackTag(fighter) :: any })
 end
 
 local function canUseSuper(battle: Battle, unit: Unit): Fighter?
@@ -1212,7 +1228,7 @@ local function canUseSuper(battle: Battle, unit: Unit): Fighter?
 		return nil
 	end
 	if battle.cinematicUnit then return nil end
-	if fighter.spec.rarity == "Godly" then
+	if battle.mode ~= "BossRaid" and fighter.spec.rarity == "Godly" then
 		-- Never cover another live pattern, block prompt or incoming switch.
 		for _, other in battle.units do
 			if other.pending or other.enterAt then return nil end
@@ -1273,7 +1289,7 @@ local function enterFighter(battle: Battle, unit: Unit)
 	fighter.firstHitPending = true
 	emit(battle, { T.Enter, unit.ref, fighter.index, fighter.hp })
 	-- Apply the test charge on entry, including replacements. Keep the team's meter separate.
-	local testReady = BattleConfig.super.testGodlyAlwaysReady and unit.controller.kind == "player"
+	local testReady = battle.mode ~= "BossRaid" and BattleConfig.super.testGodlyAlwaysReady and unit.controller.kind == "player"
 		and (fighter.spec.dinoId == "Aureon" or fighter.spec.dinoId == "Malgrath")
 	if testReady then
 		fighter.superBeforeTest = unit.super
@@ -1705,7 +1721,7 @@ function Engine.step(battle: Battle, dt: number, now: number)
 	for _, u in order do
 		if u.superQueued and u.super >= BattleConfig.super.maxCharge then
 			local actor = fieldFighter(u)
-			if actor and actor.spec.rarity == "Godly" then
+			if battle.mode ~= "BossRaid" and actor and actor.spec.rarity == "Godly" then
 				queuedScene = true
 				break
 			end
@@ -1933,6 +1949,29 @@ function Engine.removeUnit(battle: Battle, unit: Unit, now: number)
 	unit.enterAt = nil
 	emit(battle, { T.Left, unit.ref })
 	checkSideDefeated(battle, unit.side, Events.EndReason.Forfeit)
+end
+
+--[[
+	21.12.2026 Event-Boss mit EINEM Lebensbalken für mehrere Kämpfe (ChristmasBossService): zieht dem Boss den Schaden der
+	anderen Gruppen ab. amount in HP dieses Kampfs. Bei 0 HP endet der Kampf als Sieg. Rückgabe: HP danach.
+]]
+function Engine.allyDamage(battle: Battle, unit: Unit, amount: number, now: number): number
+	local fighter = unit.fighters[unit.active]
+	if battle.ended or unit.defeated or fighter == nil or not fighter.alive then
+		return 0
+	end
+	local whole = math.min(math.floor(amount), fighter.hp)
+	if whole < 1 then
+		return fighter.hp
+	end
+	battle.now = now
+	fighter.hp -= whole
+	emit(battle, { T.Hit, 0, unit.ref, whole, fighter.hp, HK.Dot, 0 })
+	if fighter.hp <= 0 then
+		knockOut(battle, unit, fighter, nil, nil)
+		return 0
+	end
+	return fighter.hp
 end
 
 --- Bricht den Kampf ohne Sieger ab (z. B. Server fährt herunter).

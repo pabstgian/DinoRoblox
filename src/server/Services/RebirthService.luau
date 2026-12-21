@@ -666,9 +666,11 @@ local function buildPreview(player: Player, profile: any, e: Evaluation, worldLu
 	table.insert(rows, previewRow("zone", stageIndexNow, stageIndexAfter, Worlds.stageName(stageNow), Worlds.stageName(Worlds.startStage)))
 	local levelNow = highestLevelOf(profile)
 	local dinosNow = math.floor(finite(Data.getDinoCount(player), 0))
-	local paidNow = 0 -- Tresor und Park (19.12.2026): diese bleiben
-	for _ in ProfileOps.rebirthKeeps(profile) do
-		paidNow += 1
+	local paidNow = 0 -- Tresor: diese bleiben im Inventar (21.12.2026: Park-Dinos bleiben nur im Park, sie zählen nicht)
+	for _, why in ProfileOps.rebirthKeeps(profile) do
+		if why ~= "park" then
+			paidNow += 1
+		end
 	end
 	table.insert(rows, previewRow("dinoLevel", dinosNow, paidNow, tostring(dinosNow), tostring(paidNow)))
 	local pets = callService("CompanionService", "getRebirthPreview", nil, player)

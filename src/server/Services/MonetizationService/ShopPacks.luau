@@ -27,6 +27,8 @@ local Luck = require(Config:WaitForChild("Luck")) :: any
 local IncomePotions = require(Config:WaitForChild("IncomePotions")) :: any
 local Dragons = require(Config:WaitForChild("Dragons")) :: any
 local DragonEggs = require(Config:WaitForChild("DragonEggs")) :: any
+local Christmas = require(Config:WaitForChild("Christmas")) :: any
+local ChristmasRides = require(Config:WaitForChild("ChristmasRides")) :: any
 
 local ShopPacks = {}
 
@@ -202,11 +204,6 @@ local function missingProvider(pack: any): string?
 			return c.kind
 		elseif c.kind == "limitedDino" and not limitedReady() then
 			return c.kind
-		elseif c.kind == "luckBar" then
-			local bar = service("LuckBarService")
-			if bar == nil or (type(bar.addProgress) ~= "function" and (type(bar.get) ~= "function" or type(bar.setValue) ~= "function")) then
-				return c.kind
-			end
 		elseif (c.kind == "seasonPremium" or c.kind == "seasonTiers") then
 			local sp = service("SeasonPassService")
 			if sp == nil or type(sp.grantPremiumFromPurchase) ~= "function" or type(sp.grantTierSkip) ~= "function" then
@@ -282,6 +279,18 @@ function ShopPacks.hasPerk(player: Player, key: string): boolean
 		return false
 	end
 	return readMap(player, "perks")[key] == true
+end
+
+--- 21.12.2026 (Index-Belohnung "alles"): Dauer-Vorteil ohne Paket vergeben. Rückgabe: true = gespeichert. Wartet nie.
+function ShopPacks.grantPerk(player: Player, key: string): boolean
+	local ok = updateMap(player, "perks", function(map)
+		map[key] = true
+		return nil
+	end)
+	if ok and deps.onPerks then
+		task.defer(deps.onPerks, player, { key })
+	end
+	return ok
 end
 
 function ShopPacks.getFrames(player: Player): { string }
@@ -469,6 +478,24 @@ function ShopPacks.blocked(player: Player, product: any): (string?, string?, num
 	end
 	if pack.window ~= nil and windowEnd(player, pack) == nil then
 		return "windowClosed", if pack.window.after == "age" then TEXTS.ageWindow else TEXTS.rebirthWindow, nil
+	end
+	if #pack.contents == 1 and pack.contents[1].kind == "frame" and readMap(player, "frames")[pack.contents[1].frame] == true then
+		return "oncePerPlayer", "You already own this frame.", nil -- z. B. Weihnachts-Rahmen schon mit Geschenken gekauft
+	end
+	if #pack.contents == 1 and pack.contents[1].kind == "christmas" then
+		-- Schlitten: ein Developer Product kann man mehrmals kaufen. Darum geht das Kauf-Fenster nur auf, wenn er fahrbereit
+		-- ist, das Event läuft und man ihn sicher noch nicht hat (Dienst fehlt = nicht verkaufen).
+		local item = pack.contents[1].item
+		local christmas = service("ChristmasService")
+		if christmas == nil or not ChristmasRides.ready(item) then
+			return "comingSoon", TEXTS.comingSoon, nil
+		elseif deps.Data.getProfile(player) == nil then
+			return "notReady", Christmas.texts.wait, nil -- Spielstand lädt noch: Besitz unbekannt
+		elseif christmas.owns(player, item) then
+			return "oncePerPlayer", "You already own this.", nil
+		elseif not Christmas.isActive() then
+			return "ended", Christmas.texts.notActive, nil
+		end
 	end
 	local hasPremium, hasPerks, allPerks = false, false, true
 	for _, c in pack.contents do
@@ -1011,23 +1038,11 @@ function ShopPacks.makeGrant(player: Player, product: any, info: { message: stri
 				else
 					ShopPacks.setFrameChoice(player, c.frame) -- neuer Rahmen ist sofort an
 				end
-			elseif kind == "luckBar" then
-				local bar = service("LuckBarService")
-				local ok = false
-				if bar and type(bar.addProgress) == "function" then
-					-- Sitzung gluecksbalken 18.12.2026: addProgress(player, Anteil) -> (ok, wert), gedeckelt, wartet nie
-					local okCall, added = pcall(bar.addProgress, player, tonumber(c.fraction) or 0.5)
-					ok = okCall and added == true
-				elseif bar then
-					local okGet, value, max = pcall(bar.get, player)
-					if okGet and type(value) == "number" and type(max) == "number" then
-						local target = math.max(value, max * (tonumber(c.fraction) or 0.5))
-						local okSet, set = pcall(bar.setValue, player, target)
-						ok = okSet and set == true
-					end
-				end
-				if not ok then
-					fail("Glücksbalken")
+			elseif kind == "christmas" then
+				-- Ding aus dem Weihnachts-Shop (Schlitten)
+				local christmas = service("ChristmasService")
+				if christmas == nil or not christmas.grantItem(player, c.item) then
+					fail("Weihnachts-Ding " .. tostring(c.item))
 				end
 			elseif kind == "seasonPremium" then
 				local sp = service("SeasonPassService")

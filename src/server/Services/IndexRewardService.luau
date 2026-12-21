@@ -27,7 +27,10 @@ local Data: any = require(script.Parent.Parent:WaitForChild("Data") :: ModuleScr
 local Catalog: any = require(script.Parent:WaitForChild("LexiconService"):WaitForChild("Catalog") :: ModuleScript)
 
 local SYSTEM = "IndexReward"
-local EXTRA_KEY = "IndexRewards"
+--- 21.12.2026: neuer Merker, weil die Belohnungen neu sind (Spiel noch nicht veröffentlicht, alte Test-Abholungen zählen nicht).
+local EXTRA_KEY = "IndexRewards2"
+--- Stufe "alles gefunden": alle Dinos und alle Hybride zusammen.
+local ALL_TIER = "All"
 local HYBRID_TIER = "Hybrids"
 --- Änderungen am Lexikon sammeln (Sekunden), dann einmal neu schicken.
 local PUSH_DELAY = 0.5
@@ -77,6 +80,12 @@ local function stateOf(player: Player)
 			end
 		end
 	end
+	local all = { found = 0, total = 0 }
+	for _, c in counts do
+		all.found += c.found
+		all.total += c.total
+	end
+	counts[ALL_TIER] = all
 	local claimed = claimedOf(profile)
 	for id, c in counts do
 		local complete = c.total > 0 and c.found >= c.total
@@ -121,6 +130,8 @@ end
 local function tierName(id: string): string
 	if id == HYBRID_TIER then
 		return "Hybrids"
+	elseif id == ALL_TIER then
+		return "Everything"
 	end
 	local ok, Rarities = pcall(function()
 		return (require(Shared.Config :: ModuleScript) :: any).Rarities
@@ -167,7 +178,7 @@ local function claim(player: Player, tierId: any)
 	end
 	local name = tierName(tierId)
 	local label = `{IndexRewards.texts.label} ({name})`
-	local okGrant, granted, detail = pcall(PlaytimeService.grantRewards, player, IndexRewards.byId[tierId].rewards, label)
+	local okGrant, granted, detail = pcall(PlaytimeService.grantRewards, player, IndexRewards.byId[tierId].rewards, label, "dinos")
 	if not okGrant or granted ~= true then
 		-- nichts vergeben: Marke zurücknehmen, damit der Spieler es nochmal versuchen kann
 		warn(`[IndexReward] {tierId} für {player.Name} nicht vergeben: {tostring(if okGrant then detail else granted)}`)

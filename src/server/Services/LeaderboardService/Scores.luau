@@ -48,6 +48,7 @@ local Settings = loadShared("Shared", "Config", "Leaderboards")
 local GameData = loadShared("Shared", "Data")
 local ParkConfig = loadShared("Shared", "Config", "Park")
 local ParkTycoon = loadShared("Shared", "Config", "ParkTycoon")
+local ParkThemes = loadShared("Shared", "Config", "ParkThemes")
 
 local Scores = {}
 
@@ -216,27 +217,27 @@ function Scores.ownedBest(profile: any): (number, number)
 	return Scores.sanitize(best), Scores.sanitize(level)
 end
 
---- 16.12.2026 "Bester Park": Summe der ausgestellten Dinos, nur Plätze innerhalb der Park-Kapazität.
+--- 21.12.2026: mit Drachen- und Unterwasser-Park zählt der beste der drei Parks.
+--- 16.12.2026 "Bester Park": Summe der ausgestellten Dinos (21.12.2026: auch über der Kapazität, Park-Dinos überstehen den Rebirth).
 function Scores.parkValue(profile: any): number
 	local park = profile.park
 	if type(park) ~= "table" or type(park.placements) ~= "table" or type(profile.dinos) ~= "table" then
 		return 0
 	end
-	local capacity = ParkConfig.slotCount
-	if ParkTycoon.enabled then
-		local extra = profile.extra
-		local raw = if type(extra) == "table" then extra.ParkTycoon else nil
-		capacity = ParkTycoon.capacity(ParkTycoon.sanitize(raw), ParkTycoon.bonusOf(profile))
-	end
-	local sum = 0
+	local sums: { [string]: number } = {}
 	for slotKey, placement in park.placements do
-		local index = ParkConfig.slotIndex(slotKey)
+		local theme = ParkThemes.themeOfKey(slotKey)
+		local index = if theme then ParkConfig.slotIndex(ParkThemes.fromStore(theme, slotKey)) else nil
 		local dino = if type(placement) == "table" then profile.dinos[placement.uid] else nil
-		if index ~= nil and index <= capacity and type(dino) == "table" then
-			sum += Settings.parkDinoValue(ParkConfig.getRarityScore(dino.dinoId), dino.variant, dino.level)
+		if index ~= nil and type(dino) == "table" then
+			sums[theme] = (sums[theme] or 0) + Settings.parkDinoValue(ParkConfig.getRarityScore(dino.dinoId), dino.variant, dino.level)
 		end
 	end
-	return Scores.sanitize(sum)
+	local best = 0
+	for _, sum in sums do
+		best = math.max(best, sum)
+	end
+	return Scores.sanitize(best)
 end
 
 export type Snapshot = {
@@ -259,6 +260,8 @@ function Scores.snapshot(profile: any): Snapshot
 			Wins = Scores.winsValue(profile),
 			RarestDino = rarest,
 			Coins = Scores.sanitize(statOf(profile, Settings.statKeys.coinsEarned)),
+			-- 21.12.2026: aktive Sekunden über alle Tage (PlaytimeService, ohne AFK)
+			Playtime = Scores.sanitize(if type(profile.playtime) == "table" then profile.playtime.total else 0),
 			WinRate = Scores.winRate(wins, battles, Settings.winRate.minBattles),
 			Battles = Scores.battlesValue(profile), -- Sicherheit C2 08.12.2026: nur belohnte Kämpfe
 			Packs = Scores.sanitize(statOf(profile, Settings.statKeys.packsOpened)),

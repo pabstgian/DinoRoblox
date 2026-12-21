@@ -35,6 +35,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Data = require(ServerScriptService.Server.Data)
+local ParkThemes = require(ReplicatedStorage.Shared.Config.ParkThemes) -- 21.12.2026: Dino-, Drachen- und Unterwasser-Park
+local Dragons = require(ReplicatedStorage.Shared.Config.Dragons) :: any
+local ProfileOps = require(ServerScriptService.Server.Data.ProfileOps) -- nur lesen (parkOrder)
 local Net = require(ReplicatedStorage.Shared.Net)
 local ParkConfig = require(ReplicatedStorage.Shared.Config.Park)
 local LeaderboardsConfig = require(ReplicatedStorage.Shared.Config.Leaderboards) -- Park-Wert = Bestenliste "Bester Park"
@@ -56,6 +59,8 @@ type Plot = {
 	userId: number,
 	name: string,
 	model: Model?,
+	--- Park-Art ("dino", "dragon", "ocean"), folgt aus der Nummer (Config/ParkThemes).
+	theme: string,
 	--- true, sobald der Spielstand geladen ist und die Clients informiert wurden.
 	opened: boolean,
 	--- Zähler der Änderungen (Clients ignorieren ältere Meldungen).
@@ -83,7 +88,9 @@ local ParkService = {}
 local R: any = {} -- Remotes, in Init angelegt
 
 local plots: { [number]: Plot } = {}
+--- Dino-Park des Spielers (immer da) und seine Zusatz-Parks (entstehen beim ersten Betreten durch den Besitzer).
 local plotOf: { [Player]: Plot } = {}
+local themePlots: { [Player]: { [string]: Plot } } = {}
 --- Wo der Spieler gerade ist (nur wenn in einem Park, sonst nil = Lobby).
 local location: { [Player]: Location } = {}
 local returnPosition: { [Player]: CFrame } = {}
@@ -118,6 +125,7 @@ local ERROR_TEXT: { [string]: string } = {
 	empty = "There is no dino on this spot.",
 	tooMany = "That many dinos don't fit in your park.",
 	duplicate = "A dino can only be displayed once.",
+	exhibit = "This dino stays in your park for good. You can only release it.",
 }
 
 local function errorText(code: string?): string
@@ -162,6 +170,38 @@ local function busyReason(player: Player): string?
 	return nil
 end
 
+--- Park einer Art (theme nil oder "dino" = Dino-Park).
+local function plotFor(player: Player, theme: string?): Plot?
+	if theme == nil or theme == "dino" then
+		return plotOf[player]
+	end
+	local list = themePlots[player]
+	return if list then list[theme] else nil
+end
+
+local function allPlots(player: Player): { Plot }
+	local list: { Plot } = {}
+	if plotOf[player] then
+		table.insert(list, plotOf[player])
+	end
+	for _, plot in themePlots[player] or {} do
+		table.insert(list, plot)
+	end
+	return list
+end
+
+--- Welchen seiner Parks bearbeitet der Spieler gerade: `wish` (Park-Fenster), sonst der Park, in dem er steht, sonst Dino.
+local function editTheme(player: Player, wish: any): string
+	if ParkThemes.isTheme(wish) then
+		return wish
+	end
+	local here = location[player]
+	if here and here.ownerUserId == player.UserId then
+		return ParkThemes.of(here.plotIndex)
+	end
+	return "dino"
+end
+
 local function mapsEqual(a: { [string]: string }, b: { [string]: string }): boolean
 	for k, v in a do
 		if b[k] ~= v then
@@ -181,27 +221,33 @@ end
 ---------------------------------------------------------------------------
 
 --- Liest die ausgestellten Dinos aus dem Spielstand (nur lesen). nil = Profil nicht verfügbar.
-local function buildSnapshot(player: Player): Snapshot?
+--- Platz-Schlüssel sind hier und beim Client immer "p1", "p2" …; im Spielstand je Park mit eigenem Buchstaben.
+local function buildSnapshot(player: Player, theme: string): Snapshot?
 	local profile = Data.getProfile(player)
 	if not profile then
 		return nil
 	end
 	local snap: Snapshot = { entries = {}, uids = {}, score = 0, count = 0, broken = {} }
-	for slotKey, placement in profile.park.placements do
+	for storeKey, placement in profile.park.placements do
+		local slotKey = ParkThemes.fromStore(theme, storeKey)
+		if slotKey == nil then
+			-- Platz eines anderen Parks; unbekannte Buchstaben räumt der Dino-Park
+			if theme == "dino" and ParkThemes.themeOfKey(storeKey) == nil then
+				table.insert(snap.broken, storeKey)
+			end
+			continue
+		end
 		local slotIndex = ParkConfig.slotIndex(slotKey)
 		local dino = profile.dinos[placement.uid]
-		if slotIndex ~= nil and slotIndex > Tycoon.capacity(player) then
-			-- 14.12.2026: Platz über der Dino-Zahl des Parks (Park zum Ausbauen): räumen, der Dino ist frei
-			slotIndex = nil
-		end
+		-- 21.12.2026: Plätze über der Dino-Zahl des Parks bleiben stehen (nach dem Rebirth ist der Park wieder klein)
 		if slotIndex == nil then
 			-- 13.12.2026: Platz ausserhalb des Parks (früher bis "p60", jetzt slotCount): räumen, der Dino ist frei
-			table.insert(snap.broken, slotKey)
+			table.insert(snap.broken, storeKey)
 			continue
 		end
 		if dino == nil then
 			-- Sollte nie vorkommen (Data räumt den Platz beim Entfernen selbst). Zur Sicherheit heilen.
-			table.insert(snap.broken, slotKey)
+			table.insert(snap.broken, storeKey)
 			continue
 		end
 		snap.entries[slotKey] = {
@@ -219,16 +265,16 @@ end
 
 local function healBroken(player: Player, broken: { string })
 	for _, slotKey in broken do
-		Data.setParkPlacement(player, slotKey, nil)
+		Data.clearParkSlot(player, slotKey)
 	end
 end
 
 --- Vergleicht den Spielstand mit dem zuletzt gesendeten Stand und sendet nur die Unterschiede.
 local function syncPlot(plot: Plot)
-	if plotOf[plot.player] ~= plot or not plot.opened then
+	if plotFor(plot.player, plot.theme) ~= plot or not plot.opened then
 		return
 	end
-	local snap = buildSnapshot(plot.player)
+	local snap = buildSnapshot(plot.player, plot.theme)
 	if not snap then
 		return
 	end
@@ -256,7 +302,7 @@ local function syncPlot(plot: Plot)
 
 	if not mapsEqual(plot.uids, snap.uids) then
 		plot.uids = snap.uids
-		R.MyState:FireClient(plot.player, plot.index, plot.uids, Tycoon.capacity(plot.player))
+		R.MyState:FireClient(plot.player, plot.index, plot.uids, Tycoon.capacity(plot.player, plot.theme))
 	end
 	if #snap.broken > 0 then
 		healBroken(plot.player, snap.broken)
@@ -272,8 +318,7 @@ local function scheduleSync(player: Player)
 	syncPending[player] = true
 	task.delay(ParkConfig.syncDelay, function()
 		syncPending[player] = nil
-		local current = plotOf[player]
-		if current then
+		for _, current in allPlots(player) do
 			syncPlot(current)
 		end
 	end)
@@ -283,8 +328,9 @@ end
 -- Parzellen zuweisen und freigeben
 ---------------------------------------------------------------------------
 
-local function assignPlot(player: Player): Plot?
-	for index = 1, ParkConfig.world.maxPlots do
+local function assignPlot(player: Player, theme: string): Plot?
+	local first, last = ParkThemes.range(theme)
+	for index = first, last do
 		if plots[index] == nil then
 			local name = displayNameOf(player)
 			local okBuild, model = pcall(PlotBuilder.build, index, name, player.UserId)
@@ -298,6 +344,7 @@ local function assignPlot(player: Player): Plot?
 				userId = player.UserId,
 				name = name,
 				model = model :: Model,
+				theme = theme,
 				opened = false,
 				rev = 0,
 				slots = {},
@@ -306,7 +353,13 @@ local function assignPlot(player: Player): Plot?
 				count = 0,
 			}
 			plots[index] = plot
-			plotOf[player] = plot
+			if theme == "dino" then
+				plotOf[player] = plot
+			else
+				local list = themePlots[player] or {}
+				list[theme] = plot
+				themePlots[player] = list
+			end
 			return plot
 		end
 	end
@@ -315,7 +368,7 @@ end
 
 --- Spielstand ist geladen: Park für alle Clients öffnen.
 local function openPlot(plot: Plot)
-	local snap = buildSnapshot(plot.player)
+	local snap = buildSnapshot(plot.player, plot.theme)
 	if not snap then
 		return
 	end
@@ -326,7 +379,7 @@ local function openPlot(plot: Plot)
 	plot.score = snap.score
 	plot.count = snap.count
 	R.PlotOpened:FireAllClients(plot.index, plot.userId, plot.name, plot.rev, plot.slots)
-	R.MyState:FireClient(plot.player, plot.index, plot.uids, Tycoon.capacity(plot.player))
+	R.MyState:FireClient(plot.player, plot.index, plot.uids, Tycoon.capacity(plot.player, plot.theme))
 	if plot.model then
 		local okT, errT = pcall(Tycoon.open, plot.player, plot.model, plot.index)
 		if not okT then
@@ -341,34 +394,87 @@ end
 local returnToLobby: (player: Player, force: boolean, message: string?) -> ()
 
 local function releasePlot(player: Player)
-	local plot = plotOf[player]
+	local mine = allPlots(player)
 	location[player] = nil
 	returnPosition[player] = nil
 	travelToken[player] = nil
 	syncPending[player] = nil
-	if not plot then
-		return
-	end
 	plotOf[player] = nil
-	plots[plot.index] = nil
+	themePlots[player] = nil
 	Tycoon.close(player)
-	if plot.opened then
-		R.PlotClosed:FireAllClients(plot.index)
-	end
-	-- Besucher zurück in die Lobby schicken, bevor die Parzelle verschwindet
-	local visitors: { Player } = {}
-	for other, loc in location do
-		if loc.plotIndex == plot.index and other ~= player then
-			table.insert(visitors, other)
+	for _, plot in mine do
+		plots[plot.index] = nil
+		if plot.opened then
+			R.PlotClosed:FireAllClients(plot.index)
+		end
+		-- Besucher zurück in die Lobby schicken, bevor die Parzelle verschwindet
+		local visitors: { Player } = {}
+		for other, loc in location do
+			if loc.plotIndex == plot.index and other ~= player then
+				table.insert(visitors, other)
+			end
+		end
+		for _, visitor in visitors do
+			task.spawn(returnToLobby, visitor, true, "The owner left the park.")
+		end
+		if plot.model then
+			plot.model:Destroy()
+			plot.model = nil
 		end
 	end
-	for _, visitor in visitors do
-		task.spawn(returnToLobby, visitor, true, "The owner left the park.")
+end
+
+---------------------------------------------------------------------------
+-- Zusatz-Parks (21.12.2026): Spieler-Attribute, solange man in einem steht
+--   ParkThema "dragon" | "ocean"; im Drachen-Park gilt man als in der Drachenwelt (Währung Dragon Scales),
+--   im Unterwasser-Park trägt man den Taucheranzug (Attribut SeaSuit, SeaSuitService).
+---------------------------------------------------------------------------
+
+--- Set der Drachenwelt für den Rückweg, wenn man nicht von dort kam: (Set-ID, Zeitalter).
+local function defaultSkySet(): (string?, string?)
+	local ok, sky = pcall(function(): any
+		return require(ReplicatedStorage.Shared.Config.MapLook.SkyWorld)
+	end)
+	local first = if ok and type(sky.sets) == "table" then sky.sets[1] else nil
+	if first == nil then
+		return nil, nil
 	end
-	if plot.model then
-		plot.model:Destroy()
-		plot.model = nil
+	return first.id, first.age
+end
+
+local function setThemeAttributes(player: Player, theme: string?)
+	local extra = if theme == "dino" then nil else theme
+	if extra == "dragon" then
+		if type(player:GetAttribute(Dragons.worldAttribute)) ~= "string" then
+			local setId, age = defaultSkySet()
+			player:SetAttribute("DrachenweltAge", age)
+			player:SetAttribute(Dragons.worldAttribute, setId)
+		end
+	elseif theme ~= nil then
+		player:SetAttribute(Dragons.worldAttribute, nil)
+		player:SetAttribute("DrachenweltAge", nil)
 	end
+	if extra == "ocean" then
+		player:SetAttribute("SeaSuit", true)
+	elseif player:GetAttribute("ParkThema") == "ocean" then
+		player:SetAttribute("SeaSuit", nil)
+	end
+	player:SetAttribute("ParkThema", extra)
+end
+
+--- Eigenen Zusatz-Park beim ersten Betreten öffnen. nil = kein Platz oder Spielstand fehlt.
+local function ensureThemePlot(player: Player, theme: string): Plot?
+	local plot = plotFor(player, theme)
+	if plot == nil then
+		if Data.getProfile(player) == nil then
+			return nil
+		end
+		plot = assignPlot(player, theme)
+		if plot then
+			openPlot(plot)
+		end
+	end
+	return plot
 end
 
 ---------------------------------------------------------------------------
@@ -406,12 +512,31 @@ returnToLobby = function(player: Player, force: boolean, message: string?)
 			return
 		end
 	end
+	-- 21.12.2026: aus dem Drachen-Park zurück auf die eigene Dracheninsel
+	local from = location[player]
+	local ageId = player:GetAttribute("DrachenweltAge")
+	if from and ParkThemes.of(from.plotIndex) == "dragon" and type(ageId) == "string" then
+		travelToken[player] = (travelToken[player] or 0) + 1
+		location[player] = nil
+		local okSky, done = pcall(function(): boolean
+			return (require :: any)(script.Parent:FindFirstChild("TimeMachineService")).travelToSky(player, ageId, true)
+		end)
+		if okSky and done then
+			returnPosition[player] = nil
+			setThemeAttributes(player, nil)
+			R.Location:FireClient(player, "Lobby")
+			notify(player, "Return", true, message or "You are back in the Dragon World.")
+			return
+		end
+		location[player] = from
+	end
 	-- Eier statt Packs 09.12.2026: Rückweg ins eigene Zeitalter (MapService), sonst LobbySpawn
 	Teleport.prepareReturn(player) -- 15.12.2026: zurück ins höchste offene Zeitalter
 	local target = Teleport.getLobbyCFrame(returnPosition[player], player)
 	local ok, superseded = travel(player, target, nil)
 	if ok then
 		returnPosition[player] = nil
+		setThemeAttributes(player, "dino")
 		R.Location:FireClient(player, "Lobby")
 		notify(player, "Return", true, message or "You are back in the lobby.")
 	elseif not superseded then
@@ -419,7 +544,9 @@ returnToLobby = function(player: Player, force: boolean, message: string?)
 	end
 end
 
-local function visit(player: Player, targetUserId: any)
+--- theme: Park-Art (nil = Dino-Park). Der eigene Zusatz-Park entsteht beim ersten Besuch.
+local function visit(player: Player, targetUserId: any, theme: any)
+	local id: string = if ParkThemes.isTheme(theme) then theme else "dino"
 	if
 		type(targetUserId) ~= "number"
 		or targetUserId ~= targetUserId
@@ -429,7 +556,14 @@ local function visit(player: Player, targetUserId: any)
 		return
 	end
 	local target = Players:GetPlayerByUserId(targetUserId)
-	local plot: Plot? = if target then plotOf[target] else nil
+	if not ParkThemes.isOpen(id, player) then
+		notify(player, "Visit", false, ParkThemes.themes[id].lockedText)
+		return
+	end
+	if target == player and id ~= "dino" and busyReason(player) == nil then
+		ensureThemePlot(player, id)
+	end
+	local plot: Plot? = if target then plotFor(target, id) else nil
 	if not plot or not plot.opened then
 		notify(player, "Visit", false, "This park is not open right now.")
 		return
@@ -464,6 +598,7 @@ local function visit(player: Player, targetUserId: any)
 		returnToLobby(player, true, "The owner left the park.")
 		return
 	end
+	setThemeAttributes(player, id)
 	R.Location:FireClient(player, "Park", plot.userId, plot.name, plot.index)
 	notify(player, "Visit", true, string.format(ParkConfig.text.signTitle, plot.name))
 	-- 13.12.2026: Ankunft vor dem Tor; nur informativ (Terminal und Rückkehr-Portal stehen am Vorplatz)
@@ -473,9 +608,41 @@ local function onCharacterAdded(player: Player)
 	-- Neuer Charakter (z. B. nach dem Tod) steht wieder in der Lobby
 	returnPosition[player] = nil
 	travelToken[player] = (travelToken[player] or 0) + 1
+	setThemeAttributes(player, nil)
 	if location[player] then
 		location[player] = nil
 		R.Location:FireClient(player, "Lobby")
+	end
+end
+
+--- 21.12.2026: Absturz-Schutz der schwebenden Drachen-Insel. Wer anders weggereist ist (Reise-Menü, Kampf, Rebirth), ist
+--- weit weg vom Zusatz-Park: Ort und Attribute löschen, sonst bliebe er in der falschen Welt.
+local function watchThemeParks()
+	while true do
+		task.wait(0.4)
+		for player, here in table.clone(location) do
+			if ParkThemes.of(here.plotIndex) == "dino" then
+				continue
+			end
+			local at = Teleport.getPosition(player)
+			if at == nil then
+				continue
+			end
+			local away = at.Position - ParkConfig.getPlotCFrame(here.plotIndex).Position
+			if Vector3.new(away.X, 0, away.Z).Magnitude > 700 then
+				if player:GetAttribute("ParkThema") ~= nil then -- sonst ist die Hinreise noch im Gang
+					location[player] = nil
+					returnPosition[player] = nil
+					setThemeAttributes(player, nil)
+					R.Location:FireClient(player, "Lobby")
+				end
+			elseif away.Y < -110 then
+				local entry = ParkConfig.getEntryCFrame(here.plotIndex) + Vector3.new(0, ParkConfig.visit.teleportHeight, 0)
+				Teleport.to(player, entry, function()
+					return location[player] == here
+				end)
+			end
+		end
 	end
 end
 
@@ -483,53 +650,59 @@ end
 -- Ausstellen und Entfernen
 ---------------------------------------------------------------------------
 
+--- Gemeinsamer Weg für alle Änderungen: prüft, schreibt in einem Schritt (Data.setParkDisplay), meldet Fehler.
+local function applyDisplay(player: Player, action: string, list: { string }, slotKey: string?, theme: string): boolean
+	local plot = plotFor(player, theme)
+	if not plot or not plot.opened then
+		notify(player, action, false, errorText("noPlot"), slotKey)
+		return false
+	end
+	local ok, code = Data.setParkDisplay(player, list, Tycoon.capacity(player, theme), ParkThemes.themes[theme].prefix)
+	if not ok then
+		notify(player, action, false, errorText(if code == "limitReached" then "tooMany" else code), slotKey)
+		return false
+	end
+	scheduleSync(player)
+	return true
+end
+
 local function handlePlace(player: Player, uid: any, slotKey: any)
 	if type(uid) ~= "string" or #uid < 1 or #uid > 64 or ParkConfig.slotIndex(slotKey) == nil then
 		notify(player, "Place", false, errorText("invalidArgument"))
 		return
 	end
 	local key = slotKey :: string
-	local plot = plotOf[player]
-	if not plot or not plot.opened then
-		notify(player, "Place", false, errorText("noPlot"), key)
-		return
-	end
 	local profile = Data.getProfile(player)
 	if not profile then
 		notify(player, "Place", false, errorText("notLoaded"), key)
 		return
 	end
-	local dino = profile.dinos[uid]
-	if dino == nil then
-		notify(player, "Place", false, errorText("notOwned"), key)
-		return
-	end
-	if dino.tradeId ~= nil then
-		notify(player, "Place", false, errorText("inTrade"), key)
-		return
-	end
-	local current = profile.park.placements[key]
-	if current and current.uid == uid then
+	local theme = editTheme(player, nil)
+	local list = ProfileOps.parkOrder(profile, ParkThemes.themes[theme].prefix)
+	if table.find(list, uid) then
 		notify(player, "Place", true, "This dino is already there.", key)
 		return
 	end
-	if current and not ParkConfig.allowReplace then
-		notify(player, "Place", false, errorText("slotTaken"), key)
-		return
+	local current = profile.park.placements[ParkThemes.toStore(theme, key)]
+	local at = if current then table.find(list, current.uid) else nil
+	if at then
+		if not ParkConfig.allowReplace then
+			notify(player, "Place", false, errorText("slotTaken"), key)
+			return
+		end
+		local old: any = profile.dinos[current.uid]
+		if old and old.saved == true then
+			notify(player, "Place", false, errorText("exhibit"), key)
+			return
+		end
+		list[at] = uid
+	else
+		table.insert(list, uid)
 	end
-	local ok, code = Data.setParkPlacement(player, key, { uid = uid })
-	if not ok then
-		notify(player, "Place", false, errorText(code), key)
-		return
+	if applyDisplay(player, "Place", list, key, theme) then
+		local dino = profile.dinos[uid]
+		notify(player, "Place", true, `{ParkConfig.getDisplayName(dino.dinoId)} is now in the park.`, key)
 	end
-	scheduleSync(player)
-	notify(
-		player,
-		"Place",
-		true,
-		`{ParkConfig.getDisplayName(dino.dinoId)} is now in the park.`,
-		key
-	)
 end
 
 local function handleRemove(player: Player, slotKey: any)
@@ -543,24 +716,29 @@ local function handleRemove(player: Player, slotKey: any)
 		notify(player, "Remove", false, errorText("notLoaded"), key)
 		return
 	end
-	if profile.park.placements[key] == nil then
+	local theme = editTheme(player, nil)
+	local placement = profile.park.placements[ParkThemes.toStore(theme, key)]
+	local dino: any = if placement then profile.dinos[placement.uid] else nil
+	if dino == nil then
 		notify(player, "Remove", false, errorText("empty"), key)
 		return
 	end
-	local ok, code = Data.setParkPlacement(player, key, nil)
-	if not ok then
-		notify(player, "Remove", false, errorText(code), key)
+	if dino.saved == true then
+		notify(player, "Remove", false, errorText("exhibit"), key)
 		return
 	end
-	scheduleSync(player)
-	notify(player, "Remove", true, "The dino is back in your inventory.", key)
+	local list = ProfileOps.parkOrder(profile, ParkThemes.themes[theme].prefix)
+	table.remove(list, table.find(list, placement.uid) :: number)
+	if applyDisplay(player, "Remove", list, key, theme) then
+		notify(player, "Remove", true, "The dino left the park.", key)
+	end
 end
 
 --[[
-	13.12.2026: Ganze Auswahl am Terminal auf einmal setzen (Reihenfolge = Platz 1, 2, ...). Prüft alles vorher:
-	Liste, Länge <= slotCount, keine doppelten, alle Dinos gehören dem Spieler und stecken in keinem Handel.
+	13.12.2026: Ganze Auswahl am Terminal auf einmal setzen (Reihenfolge = Platz 1, 2, ...). Data.setParkDisplay prüft
+	Besitz, Handel und Plätze. Inventar und Team bleiben gleich.
 ]]
-local function handleSetDisplay(player: Player, list: any)
+local function handleSetDisplay(player: Player, list: any, wish: any)
 	if type(list) ~= "table" or #list > 64 then
 		notify(player, "SetDisplay", false, errorText("invalidArgument"))
 		return
@@ -571,20 +749,6 @@ local function handleSetDisplay(player: Player, list: any)
 	end
 	if count ~= #list then
 		notify(player, "SetDisplay", false, errorText("invalidArgument"))
-		return
-	end
-	if #list > Tycoon.capacity(player) then
-		notify(player, "SetDisplay", false, errorText("tooMany"))
-		return
-	end
-	local plot = plotOf[player]
-	if not plot or not plot.opened then
-		notify(player, "SetDisplay", false, errorText("noPlot"))
-		return
-	end
-	local profile = Data.getProfile(player)
-	if not profile then
-		notify(player, "SetDisplay", false, errorText("notLoaded"))
 		return
 	end
 	local seen: { [string]: boolean } = {}
@@ -598,56 +762,45 @@ local function handleSetDisplay(player: Player, list: any)
 			return
 		end
 		seen[uid] = true
-		local dino = profile.dinos[uid]
-		if dino == nil then
-			notify(player, "SetDisplay", false, errorText("notOwned"))
-			return
-		end
-		if dino.tradeId ~= nil then
-			notify(player, "SetDisplay", false, errorText("inTrade"))
-			return
-		end
 	end
+	local profile = Data.getProfile(player)
+	if not profile then
+		notify(player, "SetDisplay", false, errorText("notLoaded"))
+		return
+	end
+	local theme = editTheme(player, wish)
+	local prefix = ParkThemes.themes[theme].prefix
 	-- Schon genau so? Dann nichts schreiben.
-	local same = true
-	local placed = 0
-	for _ in profile.park.placements do
-		placed += 1
-	end
-	if placed ~= #list then
-		same = false
-	else
-		for i, uid in list do
-			local current = profile.park.placements[ParkConfig.slotKey(i)]
-			if not current or current.uid ~= uid then
-				same = false
-				break
-			end
-		end
-	end
-	if same then
+	if table.concat(ProfileOps.parkOrder(profile, prefix), "|") == table.concat(list, "|") then
 		notify(player, "SetDisplay", true, "")
 		return
 	end
-	local okClear, clearCode = Data.clearPark(player)
-	if not okClear then
-		notify(player, "SetDisplay", false, errorText(clearCode))
+	if not applyDisplay(player, "SetDisplay", list, nil, theme) then
 		return
 	end
-	for i, uid in list do
-		local ok, code = Data.setParkPlacement(player, ParkConfig.slotKey(i), { uid = uid })
-		if not ok then
-			scheduleSync(player)
-			notify(player, "SetDisplay", false, errorText(code))
-			return
-		end
+	local total = #ProfileOps.parkOrder(profile, prefix)
+	local text = if total == 0
+		then "Your park is now empty."
+		elseif total == 1 then "1 dino now walks around in your park."
+		else `{total} dinos now walk around in your park.`
+	notify(player, "SetDisplay", true, text)
+end
+
+--- 21.12.2026: Ausstellungsstück freilassen (für immer weg, macht den Platz frei).
+local function handleRelease(player: Player, uid: any)
+	if type(uid) ~= "string" or #uid < 1 or #uid > 64 then
+		notify(player, "Release", false, errorText("invalidArgument"))
+		return
+	end
+	local dino = Data.getDino(player, uid)
+	local name = if dino then ParkConfig.getDisplayName(dino.dinoId) else ""
+	local ok, code = Data.releaseParkDino(player, uid)
+	if not ok then
+		notify(player, "Release", false, errorText(code))
+		return
 	end
 	scheduleSync(player)
-	local text = if #list == 0
-		then "Your park is now empty."
-		elseif #list == 1 then "1 dino now walks around in your park."
-		else `{#list} dinos now walk around in your park.`
-	notify(player, "SetDisplay", true, text)
+	notify(player, "Release", true, `{name} was released.`)
 end
 
 ---------------------------------------------------------------------------
@@ -671,7 +824,14 @@ local function buildState(player: Player): any
 		return a.index < b.index
 	end)
 	local mine = plotOf[player]
+	local more: { any } = {} -- 21.12.2026: eigene Zusatz-Parks
+	for _, plot in themePlots[player] or {} do
+		if plot.opened then
+			table.insert(more, { index = plot.index, uids = plot.uids, capacity = Tycoon.capacity(player, plot.theme) })
+		end
+	end
 	return {
+		more = more,
 		plots = list,
 		slotCount = Tycoon.capacity(player),
 		myPlotIndex = if mine then mine.index else nil,
@@ -764,6 +924,7 @@ local function buildParkList(viewer: Player): { any }
 				userId = plot.userId,
 				name = plot.name,
 				plotIndex = plot.index,
+				theme = plot.theme,
 				parkScore = plot.score,
 				dinoCount = plot.count,
 				rarityScore = if profile then (profile.stats.rarityScore or 0) else 0,
@@ -816,7 +977,7 @@ local function onPlayerAdded(player: Player)
 	player.CharacterAdded:Connect(function()
 		onCharacterAdded(player)
 	end)
-	local plot = assignPlot(player)
+	local plot = assignPlot(player, "dino")
 	if not plot then
 		warn(`[ParkService] Kein freier Park für {player.Name} (maxPlots = {ParkConfig.world.maxPlots}).`)
 		return
@@ -841,6 +1002,7 @@ function ParkService:Init()
 	R.Place = Net.event("Park", "Place")
 	R.Remove = Net.event("Park", "Remove")
 	R.SetDisplay = Net.event("Park", "SetDisplay")
+	R.Release = Net.event("Park", "Release")
 	R.Visit = Net.event("Park", "Visit")
 	R.Return = Net.event("Park", "Return")
 	R.Like = Net.event("Park", "Like")
@@ -851,10 +1013,10 @@ end
 
 function ParkService:Start()
 	-- Ausbau gekauft: neue Dino-Zahl an den Besitzer
-	Tycoon.setChangedCallback(function(player: Player)
-		local plot = plotOf[player]
-		if plot and plot.opened then
-			R.MyState:FireClient(player, plot.index, plot.uids, Tycoon.capacity(player))
+	Tycoon.setChangedCallback(function(player: Player, plotIndex: number)
+		local plot = plots[plotIndex]
+		if plot and plot.player == player and plot.opened then
+			R.MyState:FireClient(player, plot.index, plot.uids, Tycoon.capacity(player, plot.theme))
 		end
 	end)
 	if ParkConfig.slotCount > (Data.Config :: any).MaxParkPlacements then
@@ -872,14 +1034,19 @@ function ParkService:Start()
 			handleRemove(player, slotKey)
 		end
 	end)
-	R.SetDisplay.OnServerEvent:Connect(function(player: Player, list: any)
+	R.SetDisplay.OnServerEvent:Connect(function(player: Player, list: any, theme: any)
 		if Net.rateLimit(player, "ParkEdit", limits.edit) then
-			handleSetDisplay(player, list)
+			handleSetDisplay(player, list, theme)
 		end
 	end)
-	R.Visit.OnServerEvent:Connect(function(player: Player, targetUserId: any)
+	R.Release.OnServerEvent:Connect(function(player: Player, uid: any)
+		if Net.rateLimit(player, "ParkEdit", limits.edit) then
+			handleRelease(player, uid)
+		end
+	end)
+	R.Visit.OnServerEvent:Connect(function(player: Player, targetUserId: any, theme: any)
 		if Net.rateLimit(player, "ParkTravel", limits.visit) then
-			visit(player, targetUserId)
+			visit(player, targetUserId, theme)
 		end
 	end)
 	R.Like.OnServerEvent:Connect(function(player: Player, targetUserId: any)
@@ -913,7 +1080,14 @@ function ParkService:Start()
 				return
 			end
 			triggerUntil[player] = now + TRIGGER_COOLDOWN
-			task.spawn(visit, player, player.UserId)
+			-- 21.12.2026: das Portal jeder Welt führt in den Park dieser Welt
+			local theme = "dino"
+			if trigger:FindFirstAncestor("Unterwasserwelt") then
+				theme = "ocean"
+			elseif trigger:FindFirstAncestor("Drachenwelt") or Dragons.isActive(player) then
+				theme = "dragon"
+			end
+			task.spawn(visit, player, player.UserId, theme)
 		end)
 	end
 	for _, trigger in CollectionService:GetTagged("ParkTravelTrigger") do
@@ -943,6 +1117,7 @@ function ParkService:Start()
 		end
 	end)
 
+	task.spawn(watchThemeParks)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(releasePlot)
 	for _, player in Players:GetPlayers() do
@@ -952,7 +1127,13 @@ end
 
 --- 19.12.2026: so viele Dinos passen gerade in den Park (Rebirth-Warnung).
 function ParkService.getCapacity(player: Player): number
-	return Tycoon.capacity(player)
+	local sum = 0 -- 21.12.2026: alle Parks, die der Spieler betreten darf
+	for _, theme in ParkThemes.order do
+		if ParkThemes.isOpen(theme, player) then
+			sum += Tycoon.capacity(player, theme)
+		end
+	end
+	return sum
 end
 
 --- 20.12.2026: "+5 Park-Plätze" gekauft (MonetizationService).

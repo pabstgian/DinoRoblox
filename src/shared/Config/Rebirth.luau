@@ -189,10 +189,10 @@ Rebirth.texts = {
 	hudReadyLabel = "Rebirth ready!",
 	-- Welle E 08.12.2026: Dinos bleiben (Level 1), Münzen weg
 	-- 19.12.2026 (Wunsch des Nutzers): Dinos im Park bleiben
-	confirmWarning = "You will lose all your dinos! Want to keep some? Display them in the park now.",
+	confirmWarning = "You will lose all your dinos! Dinos in your park stay there for good.",
 	--- {saved} = ausgestellte Dinos, {capacity} = Plätze im Park.
-	confirmPark = "Saved in the park: {saved} of {capacity}",
-	confirmPark0 = "No dino saved in the park yet!",
+	confirmPark = "In your park: {saved} of {capacity}",
+	confirmPark0 = "No dino in your park yet!",
 	confirmParkButton = "To the park",
 	confirmHold = "Rebirth (halten)",
 	--- Welle E 08.12.2026: Bestätigungsfenster (Client zeigt es vor Rebirth.Request, NEUBAU_ENTSCHEIDE.md).
@@ -227,7 +227,7 @@ Rebirth.texts = {
 	},
 	--- Was bleibt.
 	keeps = {
-		"Dinos that are in the park (level 1, locked until their era is open again)", -- 19.12.2026
+		"Dinos in your park (level 1): they stay there for good, you can't use them", -- 19.12.2026
 		"Dinos opened with Robux (in the vault until their era is open again)",
 		"Index (all dinos and variants you found)",
 		"Your traits (rebirth bonuses, forever)", -- Welle D 08.12.2026

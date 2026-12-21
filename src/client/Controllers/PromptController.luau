@@ -4,8 +4,7 @@
 	"diese Tastenvorgabenerklärungen entfernen; wo es eine braucht, z. B. Ei öffnen, schön und zum Stil passend").
 
 	  - Jede ProximityPrompt im Spiel bekommt lokal Style = Custom: Roblox zeigt seinen grauen Kasten nicht mehr.
-	  - Zonen in SETTINGS.disabledZones (Eier-Shop, Kampf) schalten ihren Zonen-Prompt lokal ab: Eier haben eigene
-	    Prompts, Kämpfen geht über den HUD-Knopf. So nimmt der Zonen-Prompt den Eiern auch nicht die Taste E weg.
+	  - Individual egg prompts replace the shop prompt. The Battle station retains its own short-range action.
 	  - Am Ei erscheinen Öffnen und ggf. 3× Öffnen zusammen unter der zugehörigen Ei-Vorschau (EggWorld).
 	  - Alle übrigen Prompts (Zeitalter-Portal, Park-Portal, Fusion, Bestenlisten) zeigen einen
 	    kleinen Hinweis im UI-Stil (UIStyle/Theme): dunkle Tafel mit Kontur, Bonbon-Taste in Bernstein mit Lippe und
@@ -27,7 +26,7 @@ local EggWorld = require(script.Parent.Parent:WaitForChild("UIStyle"):WaitForChi
 
 local SETTINGS = {
 	--- Zonen (Attribut "Zone" am Zonen-Model), deren Prompt lokal aus ist.
-	disabledZones = { Shop = true, Battle = true } :: { [string]: boolean },
+	disabledZones = { Shop = true } :: { [string]: boolean },
 	--- Grösse eines Hinweises (Pixel) und Abstand über dem Anker (Studs).
 	width = 224,
 	touchWidth = 182,
@@ -75,7 +74,9 @@ local function adopt(inst: Instance)
 	local prompt = inst :: ProximityPrompt
 	prompt.Style = Enum.ProximityPromptStyle.Custom
 	local zone = zoneOf(prompt)
-	if zone ~= nil and SETTINGS.disabledZones[zone] then
+	if zone == "Battle" and prompt.Name == "ZonePrompt" then
+		prompt.MaxActivationDistance = math.min(6, prompt.MaxActivationDistance)
+	elseif zone ~= nil and SETTINGS.disabledZones[zone] then
 		prompt.Enabled = false
 	end
 end

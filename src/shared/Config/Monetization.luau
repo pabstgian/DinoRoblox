@@ -647,6 +647,44 @@ local products: { ProductDef } = {
 	-- Lieferung: MonetizationService/ShopPacks.luau. id = 0 bis der Nutzer die Produkte im Creator Hub anlegt.
 	---------------------------------------------------------------------------
 	{
+		-- Weihnachts-Rahmen (21.12.2026): Kauf im Fenster "Christmas". id 0 = Produkt noch nicht angelegt, dann unsichtbar.
+		key = "ChristmasFrame",
+		id = 0,
+		displayName = "Christmas Frame",
+		description = "A snowy red and gold frame for all your dino cards. Yours forever.",
+		priceRobux = 149,
+		tab = "bundles",
+		order = 900,
+		oncePerPlayer = true,
+		grant = { kind = "pack", pack = "ChristmasFrame" },
+	},
+	{
+		-- Santa-Schlitten zum Fahren (21.12.2026, Preis vom Nutzer). Kauf im Fenster "Christmas".
+		key = "SantaSleigh",
+		id = 3749641530,
+		displayName = "Santa's Sleigh",
+		description = "Ride a sleigh pulled by 4 reindeer raptors. Yours forever.",
+		priceRobux = 199,
+		tab = "bundles",
+		order = 901,
+		oncePerPlayer = true,
+		oneWindow = true, -- kein zweites Kauf-Fenster, bis der erste Kauf angekommen ist (sonst zweimal bezahlt)
+		grant = { kind = "pack", pack = "SantaSleigh" },
+	},
+	{
+		-- Drachen-Schlitten (21.12.2026): nur im Weihnachts-Shop der Drachenwelt. Kaufbar erst ohne `soon` in Config/ChristmasRides.
+		key = "XmasDragonSleigh",
+		id = 3749630972,
+		displayName = "Dragon Sleigh",
+		description = "A sleigh pulled by a dragon that floats over the islands. Yours forever.",
+		priceRobux = 299,
+		tab = "bundles",
+		order = 902,
+		oncePerPlayer = true,
+		oneWindow = true,
+		grant = { kind = "pack", pack = "XmasDragonSleigh" },
+	},
+	{
 		key = "SkeletonPack",
 		id = 0,
 		displayName = "Skeleton Pack",
@@ -691,7 +729,7 @@ local products: { ProductDef } = {
 		key = "SecretHunterPack",
 		id = 3748953243,
 		displayName = "Secret Hunter Pack",
-		description = "10 Secret Eggs, luck potion ×10 (30 min) and your luck bar filled halfway.",
+		description = "10 Secret Eggs and luck potion ×10 (30 min).",
 		priceRobux = 999, -- Nutzer 20.12.2026 (vorher 1999)
 		tab = "bundles",
 		order = 50,
@@ -746,7 +784,7 @@ local products: { ProductDef } = {
 		id = 3748953276,
 		displayName = "3 Secret Eggs",
 		description = "3 Secret Eggs of your choice at once.",
-		priceRobux = 299, -- Nutzer 20.12.2026 (vorher 549)
+		priceRobux = 249, -- Nutzer 21.12.2026: Mengenrabatt (vorher 299)
 		tab = "eggs",
 		order = 15,
 		icon = "eggRare",
@@ -757,7 +795,7 @@ local products: { ProductDef } = {
 		id = 3748953282,
 		displayName = "10 Secret Eggs",
 		description = "10 Secret Eggs of your choice at once.",
-		priceRobux = 999, -- Nutzer 20.12.2026 (vorher 1699)
+		priceRobux = 799, -- Nutzer 21.12.2026: Mengenrabatt (vorher 999)
 		tab = "eggs",
 		order = 20,
 		icon = "eggHatch",
@@ -894,6 +932,9 @@ Monetization.allowedWhenRandomRestricted = {
 	AutoOpen = true,
 	FastOpen = true,
 	TurboPack = true,
+	ChristmasFrame = true,
+	SantaSleigh = true,
+	XmasDragonSleigh = true,
 } :: { [string]: boolean }
 
 --- Store 10.12.2026: Münzen-Angebote (grant.kind "coins", Packs mit coins) = times × Preis dieses Münzen-Eis (Platz)

@@ -210,12 +210,13 @@ function Data.getDino(player: Player, uid: string): DinoInstance?
 	return session.profile.dinos[uid]
 end
 
+--- Dinos im Inventar (21.12.2026: ohne die Ausstellungsstücke im Park).
 function Data.getDinoCount(player: Player): number
 	local session = getActive(player)
 	if session == nil then
 		return 0
 	end
-	return ProfileOps.getDinoCount(session.profile)
+	return ProfileOps.getInventoryCount(session.profile)
 end
 
 --- Freie Inventarplätze (Plätze für eingehende Dinos laufender Handel sind schon abgezogen).
@@ -608,18 +609,24 @@ function Data.setCompanionSlots(player: Player, slots: number): (boolean, string
 	return mutate(player, "companions", ProfileOps.setCompanionSlots, slots)
 end
 
---- Stellt einen Dino auf einen Park-Platz: placement = { uid = ..., x = ..., z = ..., rotation = ... }.
---- placement = nil räumt den Platz. slotKey ist ein Text wie "p1".
-function Data.setParkPlacement(
-	player: Player,
-	slotKey: string,
-	placement: ProfileTypes.ParkPlacement?
-): (boolean, string?)
-	return mutate(player, "park", ProfileOps.setParkPlacement, slotKey, placement)
+--- Räumt einen kaputten Park-Platz (nur ParkService).
+function Data.clearParkSlot(player: Player, slotKey: string): (boolean, string?)
+	return mutate(player, "park", ProfileOps.clearParkSlot, slotKey)
 end
 
-function Data.clearPark(player: Player): (boolean, string?)
-	return mutate(player, "park", ProfileOps.clearPark)
+--- Setzt die ganze Park-Auswahl (Liste von uids, Reihenfolge = Platz). Regeln: ProfileOps.setParkDisplay.
+function Data.setParkDisplay(player: Player, uids: { string }, capacity: number, prefix: string?): (boolean, string?)
+	return mutate(player, "park", ProfileOps.setParkDisplay, uids, capacity, prefix)
+end
+
+--- Lässt ein Ausstellungsstück im Park frei (Dino ist danach weg).
+function Data.releaseParkDino(player: Player, uid: string): (boolean, string?)
+	return mutate(player, "park", ProfileOps.releaseParkDino, uid)
+end
+
+--- uid -> true für alle Ausstellungsstücke im Park, sie liegen nicht im Inventar (nur lesen; `profile` von Data.getProfile).
+function Data.exhibitSet(profile: any): { [string]: boolean }
+	return ProfileOps.exhibitSet(profile)
 end
 
 ---------------------------------------------------------------------------

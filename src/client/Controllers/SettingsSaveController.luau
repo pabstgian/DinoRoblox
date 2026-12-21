@@ -17,7 +17,7 @@ local SAVE_DELAY = 1
 local LOAD_ATTEMPTS = 15
 local KEYS = {
 	"masterVolume", "musicVolume", "sfxVolume", "menuScale", "preview3D", "notifications", "showOwnCompanions",
-	"showOtherCompanions",
+	"showOtherCompanions", "christmasOutfits",
 }
 
 local SettingsSaveController = {}
@@ -53,6 +53,11 @@ function SettingsSaveController:Start()
 	local State = require(script.Parent:WaitForChild("MenuController"):WaitForChild("State"))
 	local get = Net.func("PlayerSettings", "Get")
 	local save = Net.event("PlayerSettings", "Save")
+	-- 21.12.2026: "Christmas outfits" wirkt sofort auf alle Dinos
+	local Decor = require(ReplicatedStorage.Shared:WaitForChild("Modules"):WaitForChild("ChristmasDecor"))
+	State.on("settings", function()
+		Decor.setEnabled(State.getSetting("christmasOutfits") ~= false)
+	end)
 
 	-- Was der Spieler vor dem Laden schon geändert hat, bleibt
 	local before = {}

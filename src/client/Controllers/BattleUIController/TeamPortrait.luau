@@ -142,7 +142,7 @@ function TeamPortrait.mount(parent, unit, mirrored, arena, accent)
 	end
 
 	if unit.trainerId then
-		TrainerRig.whenReady(view, showAvatar)
+		TrainerRig.whenReady(view, showAvatar, unit.trainerId)
 	else
 		showAvatar()
 	end

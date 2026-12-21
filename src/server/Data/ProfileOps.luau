@@ -126,9 +126,33 @@ function ProfileOps.getReservedSlots(profile: Profile): number
 	return reserved
 end
 
+--[[
+	21.12.2026 (Wunsch des Nutzers, zweite Fassung):
+	  - Dino in den Park stellen: er bleibt im Inventar und im Team und steht zusätzlich im Park.
+	  - Rebirth: er verschwindet aus Inventar und Team, bleibt aber im Park. Dann ist er ein Ausstellungsstück
+	    (dino.saved = true): braucht keinen Inventar-Platz, man kann ihn nicht benutzen, nur freilassen (releaseParkDino).
+	Er bleibt in profile.dinos, der Park-Platz zeigt auf ihn.
+]]
+--- uid -> true für alle Ausstellungsstücke (stehen im Park, liegen nicht im Inventar).
+function ProfileOps.exhibitSet(profile: Profile): { [string]: boolean }
+	local set: { [string]: boolean } = {}
+	for _, placement in profile.park.placements do
+		local dino: any = profile.dinos[placement.uid]
+		if dino ~= nil and dino.saved == true then
+			set[placement.uid] = true
+		end
+	end
+	return set
+end
+
+--- Anzahl Dinos im Inventar (ohne Ausstellungsstücke).
+function ProfileOps.getInventoryCount(profile: Profile): number
+	return ProfileOps.getDinoCount(profile) - Util.countKeys(ProfileOps.exhibitSet(profile))
+end
+
 --- Freie Inventarplätze (nie negativ).
 function ProfileOps.getFreeSlots(profile: Profile): number
-	local free = profile.inventorySlots - ProfileOps.getDinoCount(profile) - ProfileOps.getReservedSlots(profile)
+	local free = profile.inventorySlots - ProfileOps.getInventoryCount(profile) - ProfileOps.getReservedSlots(profile)
 	return math.max(0, free)
 end
 
@@ -323,6 +347,9 @@ local function checkRemovable(profile: Profile, uid: any, allowLocked: boolean):
 	end
 	if dino.tradeId ~= nil then
 		return false, "inTrade"
+	end
+	if ProfileOps.exhibitSet(profile)[uid] then
+		return false, "inPark"
 	end
 	if vaulted(profile, dino) then
 		return false, "vaultLocked"
@@ -565,6 +592,9 @@ function ProfileOps.fossilizeDino(profile: Profile, uid: any, now: number): (boo
 	if dino.tradeId ~= nil then
 		return false, "inTrade"
 	end
+	if ProfileOps.exhibitSet(profile)[uid] then
+		return false, "inPark"
+	end
 	if vaulted(profile, dino) then
 		return false, "vaultLocked"
 	end
@@ -739,6 +769,7 @@ local function checkOwnedList(profile: Profile, uids: any, maxLength: number): (
 	if not okList then
 		return false, listErr
 	end
+	local parked = ProfileOps.exhibitSet(profile)
 	for _, uid in uids do
 		local dino = profile.dinos[uid]
 		if dino == nil then
@@ -746,6 +777,9 @@ local function checkOwnedList(profile: Profile, uids: any, maxLength: number): (
 		end
 		if dino.tradeId ~= nil then
 			return false, "inTrade"
+		end
+		if parked[uid] then
+			return false, "inPark"
 		end
 		if vaulted(profile, dino) then
 			return false, "vaultLocked"
@@ -786,69 +820,118 @@ function ProfileOps.setCompanionSlots(profile: Profile, slots: any): (boolean, s
 	return true, nil
 end
 
---[[
-	Stellt einen Dino auf einen Park-Platz oder räumt den Platz (placement = nil).
-	Ein Dino steht höchstens auf einem Platz: wird er neu gesetzt, wird sein alter Platz frei.
-]]
-function ProfileOps.setParkPlacement(profile: Profile, slotKey: any, placement: any): (boolean, string?)
+--- Räumt einen Park-Platz ohne Prüfung (nur für kaputte Plätze, ParkService). Der Dino liegt danach im Inventar.
+function ProfileOps.clearParkSlot(profile: Profile, slotKey: any): (boolean, string?)
 	if not Util.isIdString(slotKey, Config.MaxIdLength) then
 		return false, "invalidArgument"
 	end
-	local placements = profile.park.placements
-
-	if placement == nil then
-		placements[slotKey] = nil
-		return true, nil
-	end
-
-	if type(placement) ~= "table" or type(placement.uid) ~= "string" then
-		return false, "invalidArgument"
-	end
-	local dino = profile.dinos[placement.uid]
-	if dino == nil then
-		return false, "notOwned"
-	end
-	if dino.tradeId ~= nil then
-		return false, "inTrade"
-	end
-	if vaulted(profile, dino) then
-		return false, "vaultLocked"
-	end
-	for _, field in { "x", "z", "rotation" } do
-		local value = placement[field]
-		if value ~= nil and not Util.isFiniteNumber(value) then
-			return false, "invalidArgument"
+	local placement = profile.park.placements[slotKey]
+	if placement ~= nil then
+		local dino = profile.dinos[placement.uid]
+		if dino ~= nil then
+			(dino :: any).saved = nil
 		end
+		profile.park.placements[slotKey] = nil
 	end
-
-	local isNewSlot = placements[slotKey] == nil
-	local movesFromOtherSlot = false
-	for otherKey, other in placements do
-		if other.uid == placement.uid and otherKey ~= slotKey then
-			movesFromOtherSlot = true
-		end
-	end
-	if isNewSlot and not movesFromOtherSlot and Util.countKeys(placements) >= Config.MaxParkPlacements then
-		return false, "limitReached"
-	end
-
-	for otherKey, other in placements do
-		if other.uid == placement.uid and otherKey ~= slotKey then
-			placements[otherKey] = nil
-		end
-	end
-	placements[slotKey] = {
-		uid = placement.uid,
-		x = placement.x,
-		z = placement.z,
-		rotation = placement.rotation,
-	}
 	return true, nil
 end
 
---- Räumt den ganzen Park.
-function ProfileOps.clearPark(profile: Profile): (boolean, string?)
-	profile.park.placements = {}
+--- uids eines Parks in Platz-Reihenfolge ("p1", "p2", ...). prefix (21.12.2026) = Park: "p" Dino, "d" Drachen, "o" Unterwasser
+--- (Config/ParkThemes); nil = Dino-Park.
+function ProfileOps.parkOrder(profile: Profile, prefix: string?): { string }
+	local first = prefix or "p"
+	local rows: { { uid: string, index: number } } = {}
+	for slotKey, placement in profile.park.placements do
+		if string.sub(slotKey, 1, 1) == first and profile.dinos[placement.uid] ~= nil then
+			local index = tonumber(string.match(slotKey, "^%a(%d+)$")) or math.huge
+			table.insert(rows, { uid = placement.uid, index = index })
+		end
+	end
+	table.sort(rows, function(a, b)
+		return if a.index == b.index then a.uid < b.uid else a.index < b.index
+	end)
+	local list: { string } = {}
+	for _, row in rows do
+		table.insert(list, row.uid)
+	end
+	return list
+end
+
+--[[
+	Setzt die ganze Auswahl eines Parks in einem Schritt (Reihenfolge = Platz 1, 2, ...; alles oder nichts).
+	prefix wie parkOrder. Ein Dino steht immer nur in einem Park: wer hier dazukommt, verlässt den anderen Park.
+	Inventar, Team und Begleiter ändern sich dabei nicht.
+	Ausstellungsstücke (dino.saved) bleiben immer, auch wenn sie in der Liste fehlen.
+	Mehr als `capacity` Dinos gehen nur, wenn keiner dazukommt (nach dem Rebirth ist der Park wieder klein).
+	Rückgabe: (true, nil) oder (false, Fehlercode).
+]]
+function ProfileOps.setParkDisplay(profile: Profile, uids: any, capacity: number, prefix: string?): (boolean, string?)
+	local first = prefix or "p"
+	local okList, listErr = checkUidList(uids, Config.MaxParkPlacements)
+	if not okList then
+		return false, listErr
+	end
+	local before = ProfileOps.parkOrder(profile, first)
+	local parked: { [string]: boolean } = {}
+	for _, uid in before do
+		parked[uid] = true
+	end
+	local list: { string } = table.clone(uids)
+	local wanted: { [string]: boolean } = {}
+	for _, uid in list do
+		wanted[uid] = true
+	end
+	for _, uid in before do
+		if (profile.dinos[uid] :: any).saved == true and not wanted[uid] then
+			wanted[uid] = true
+			table.insert(list, uid)
+		end
+	end
+
+	local added = 0
+	for _, uid in list do
+		local dino = profile.dinos[uid]
+		if dino == nil then
+			return false, "notOwned"
+		end
+		if not parked[uid] then
+			if dino.tradeId ~= nil then
+				return false, "inTrade"
+			end
+			if vaulted(profile, dino) then
+				return false, "vaultLocked"
+			end
+			added += 1
+		end
+	end
+	if #list > Config.MaxParkPlacements or (added > 0 and #list > capacity) then
+		return false, "limitReached"
+	end
+
+	-- Ändern (ab hier kann nichts mehr fehlschlagen)
+	local placements = {}
+	for slotKey, placement in profile.park.placements do
+		if string.sub(slotKey, 1, 1) ~= first and not wanted[placement.uid] then
+			placements[slotKey] = placement -- andere Parks bleiben, wie sie sind
+		end
+	end
+	for index, uid in list do
+		placements[first .. index] = { uid = uid }
+	end
+	profile.park.placements = placements :: any
+	return true, nil
+end
+
+--- Lässt ein Ausstellungsstück frei: der Dino ist danach weg, der Park-Platz frei.
+function ProfileOps.releaseParkDino(profile: Profile, uid: any): (boolean, string?)
+	local dino = if type(uid) == "string" then profile.dinos[uid] else nil
+	if dino == nil then
+		return false, "notOwned"
+	end
+	if (dino :: any).saved ~= true or not ProfileOps.exhibitSet(profile)[uid] or dino.tradeId ~= nil then
+		return false, "invalidArgument"
+	end
+	deleteDino(profile, uid)
 	return true, nil
 end
 
@@ -1270,8 +1353,8 @@ export type RebirthResult = {
 	19.12.2026 (Wunsch des Nutzers: "falls du welche speichern willst, geh jetzt zum Park"): Welche Dinos überstehen
 	den nächsten Rebirth? uid -> Grund. Muss VOR dem Zurücksetzen von ageProgress und park.placements laufen.
 	  "paid"  Robux-Dino (Tresor)      "gift"  einmaliges Godly-Geschenk
-	  "park"  steht gerade im Park, oder wurde so gerettet und liegt noch im Tresor (kann dann nicht in den Park)
-	Gerettete Dinos bekommen dino.saved = true: gesperrt, bis ihr Zeitalter wieder offen ist (Eggs.vaultAge).
+	  "park"  steht gerade im Park
+	21.12.2026: "park" bekommt dino.saved = true und bleibt für immer im Park (siehe ProfileOps.exhibitSet), Inventar und Team verlieren ihn.
 ]]
 function ProfileOps.rebirthKeeps(profile: Profile): { [string]: string }
 	local parked: { [string]: boolean } = {}
@@ -1284,7 +1367,7 @@ function ProfileOps.rebirthKeeps(profile: Profile): { [string]: string }
 			result[uid] = "paid"
 		elseif profile.extra.GodlyPairGrantedAt ~= nil and table.find(GODLY_PAIR, dino.dinoId) ~= nil then
 			result[uid] = "gift"
-		elseif parked[uid] or ((dino :: any).saved == true and vaulted(profile, dino)) then
+		elseif parked[uid] then
 			result[uid] = "park"
 		end
 	end
@@ -1433,10 +1516,17 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 	ProfileOps.recount(profile) -- sonst zählt das Inventar die alten Dinos weiter
 	table.clear(profile.team)
 	table.clear(profile.companions)
-	table.clear(profile.park.placements)
+	-- 21.12.2026 (Wunsch des Nutzers): die Dinos im Park bleiben dort stehen (nur der Ausbau geht zurück)
+	for slotKey, placement in profile.park.placements do
+		if profile.dinos[placement.uid] == nil then
+			profile.park.placements[slotKey] = nil
+		end
+	end
 	if type(profile.extra) == "table" then
 		local extra: any = profile.extra
 		extra.ParkTycoon = nil
+		extra.ParkTycoonDragon = nil -- 21.12.2026: alle drei Parks beginnen neu (Config/ParkThemes extraKey)
+		extra.ParkTycoonOcean = nil
 		extra.DrawPity = 0
 		extra.DragonProgress = nil -- 20.12.2026: Drachenwelt beginnt wie die Dino-Zeitalter neu
 		if type(extra.DragonWallet) == "table" then -- Scales wie die Münzen neu, Crystals bleiben wie die Fossilien
@@ -1815,6 +1905,9 @@ function ProfileOps.checkTradeOffer(profile: Profile, uids: any): (boolean, stri
 		end
 		if dino.locked == true or table.find(GODLY_PAIR, dino.dinoId) or table.find(BOUND_REWARD, dino.dinoId) then
 			return false, "locked"
+		end
+		if ProfileOps.exhibitSet(profile)[uid] then
+			return false, "inPark"
 		end
 		if vaulted(profile, dino) then
 			return false, "vaultLocked"

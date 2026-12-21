@@ -124,6 +124,7 @@ local SETTING_VICTORY_ANIMATION = "victoryAnimation"
 local MODE_RANKED = "Ranked1v1"
 local MODE_FRIENDLY = "Friendly"
 local MODE_RAID = "BossRaid"
+local RaidRewards: any
 -- Eier statt Packs 09.12.2026: Trainer- und Boss-Kämpfe der Zeitalter (Config/Trainers.luau)
 local MODE_TRAINER = "Trainer"
 local REMOTE_START_TRAINER = "StartTrainer"
@@ -301,6 +302,43 @@ end
 -- Team-Prüfung
 ---------------------------------------------------------------------------
 
+-- Use equipped dinosaurs first. For a raid only, fill open slots from owned,
+-- available dinosaurs without overwriting the trainer's saved team.
+local function raidTeam(profile: any, size: number): { string }
+	local team: { string } = {}
+	local function add(uid: string)
+		local dino = profile.dinos[uid]
+		if dino and dino.tradeId == nil and not table.find(team, uid) and Fighters.fromDino(dino) then
+			table.insert(team, uid)
+		end
+	end
+	for _, uid in profile.team or {} do
+		add(uid)
+		if #team == size then return team end
+	end
+	-- Only retain the strongest candidates for the vacant slots.
+	local spare: { { uid: string, score: number } } = {}
+	local vacancies = size - #team
+	local exhibits = Data.exhibitSet(profile) -- 21.12.2026: Ausstellungsstücke im Park kämpfen nicht
+	for uid, dino in profile.dinos do
+		if dino.tradeId ~= nil or exhibits[uid] or table.find(team, uid) then continue end
+		local spec = Fighters.fromDino(dino)
+		if not spec then continue end
+		local stats = spec.stats
+		local score = stats.attack * 2 + stats.hp + stats.defense
+		local i = 1
+		while spare[i] and (spare[i].score > score or (spare[i].score == score and spare[i].uid < uid)) do
+			i += 1
+		end
+		if i <= vacancies then
+			table.insert(spare, i, { uid = uid, score = score })
+			if #spare > vacancies then table.remove(spare) end
+		end
+	end
+	for _, candidate in spare do table.insert(team, candidate.uid) end
+	return team
+end
+
 --[[
 	Prüft das Kampf-Team eines Spielers (wartet nicht, ändert nichts):
 	- Spielstand geladen,
@@ -309,13 +347,17 @@ end
 	- jeder Dino hat gültige Kampfwerte.
 	Rückgabe: (uids, Kämpfer-Vorgaben) oder (nil, nil, Fehlercode, deutscher Text).
 ]]
-local function checkTeam(player: Player): ({ string }?, { any }?, string?, string?)
+local function checkTeam(player: Player, isRaid: boolean?): ({ string }?, { any }?, string?, string?)
 	local profile = Data.getProfile(player)
 	if profile == nil then
 		return nil, nil, "notLoaded", text("notLoaded")
 	end
 	local size: number = BattleConfig.teamSize
-	local team = profile.team
+	local team = if isRaid then raidTeam(profile, size) else profile.team
+	if isRaid then
+		size = #team
+		if size == 0 then return nil, nil, "notEnoughDinos", text("notEnoughDinos", 1) end
+	end
 	if type(team) ~= "table" or #team ~= size then
 		if Data.getDinoCount(player) < size then
 			return nil, nil, "notEnoughDinos", text("notEnoughDinos", size)
@@ -383,19 +425,19 @@ end
 
 --- Prüft alle Spieler eines geplanten Kampfes. Rückgabe: Teams pro Spieler oder
 --- (nil, Fehlercode, deutscher Text, Spieler, an dem es lag).
-local function validatePlayers(players: { Player }): ({ [Player]: any }?, string?, string?, Player?)
+local function validatePlayers(players: { Player }, isRaid: boolean): ({ [Player]: any }?, string?, string?, Player?)
 	local teams: { [Player]: any } = {}
 	for _, player in players do
 		if not isPresent(player) then
 			return nil, "playerLeft", text("playerLeft"), player
 		end
-		if sessionByPlayer[player] ~= nil then
+		if sessionByPlayer[player] ~= nil or player:GetAttribute("InBossRaid") then
 			return nil, "alreadyInBattle", text("alreadyInBattle"), player
 		end
 		if isTradeBusy(player) then
 			return nil, "tradeBusy", text("tradeBusy"), player
 		end
-		local uids, specs, code, message = checkTeam(player)
+		local uids, specs, code, message = checkTeam(player, isRaid)
 		if uids == nil then
 			return nil, code, message, player
 		end
@@ -1066,7 +1108,22 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 		-- Wer aufgibt, geht oder nicht tippt, bekommt nur die Niederlage (Config.Battle.forfeit).
 		eligible = not participant.forfeited or BattleConfig.forfeit.loserGetsRewards
 	end
-	if eligible and type(limits) == "table" then
+	-- A raid win reserves its shared daily slot and credits its coins and eggs
+	-- exactly once. The native battle path still awards fossils, XP and luck.
+	local raidCoins = 0
+	if eligible and isRaid and won then
+		local prize = RaidRewards.grant(player, session.bossId, #session.participants, participant.uids, session.raidId)
+		rewards.raid = prize
+		raidCoins = prize.coins
+		rewards.coins = raidCoins
+		rewards.eggs = prize.eggs
+		rewards.eggId = prize.eggId
+		rewards.repeatWin = prize.repeatWin
+		if prize.error and prize.error ~= "eggQueue" and prize.coins == 0 then
+			eligible = false
+			noReward = if prize.error == "dailyLimit" then "limitRaid" else "raidGrantFailed"
+		end
+	elseif eligible and type(limits) == "table" then
 		local allowed: boolean
 		local code: string
 		if isRaid then
@@ -1133,7 +1190,6 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 				currency = raid.rewards.currency
 				xp = raid.rewards.xpPerDino
 				seasonXp = raid.rewards.seasonPassXp
-				coins = Config.Economy.getBattleCoins("raid", petRate)
 			else
 				currency = Config.Economy.currencyPerWin
 				xp = Config.Economy.xpPerWin
@@ -1266,9 +1322,9 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 		end
 	end
 
-	rewards.granted = true
+	rewards.granted = not isRaid or eligible
 	rewards.currency = currency
-	rewards.coins = coins -- Münzen-Wirtschaft 08.12.2026
+	rewards.coins = coins + raidCoins -- Münzen-Wirtschaft 08.12.2026
 	rewards.xpPerDino = xp
 	rewards.seasonXp = seasonXp
 	rewards.countsForLuck = won and options.countsForLuck == true
@@ -1514,7 +1570,23 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 			warn(`[Battle] Freundeskampf-Münzen für {player.Name} fehlgeschlagen: {tostring(errFriend)}`)
 		end
 	end
-	if won ~= nil and session.modeDef.rewards == true then
+	-- 21.12.2026 Event-Boss (ChristmasBossService): eigene Belohnung statt Raid-Belohnung, zählt nicht zum Tageslimit
+	local event = session.event
+	if event ~= nil then
+		local okEvent, extra = pcall(event.settle, player, {
+			won = battle.winnerSide == 1 and reason ~= EndReason.Aborted,
+			timeout = reason == EndReason.Timeout,
+			forfeited = participant.forfeited == true and participant.afk ~= true,
+			afk = participant.afk == true,
+		})
+		if okEvent and type(extra) == "table" then
+			for key, value in extra do
+				rewards[key] = value
+			end
+		elseif not okEvent then
+			warn(`[Battle] Event-Belohnung für {player.Name} fehlgeschlagen: {tostring(extra)}`)
+		end
+	elseif won ~= nil and session.modeDef.rewards == true then
 		local ok, err = pcall(grantRewards, session, participant, won, reason, rewards)
 		if not ok then
 			warn(`[Battle] Belohnung für {player.Name} fehlgeschlagen: {tostring(err)}`)
@@ -1534,6 +1606,8 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 		message = text("aborted")
 	elseif participant.afk == true then
 		message = text("afkLoss")
+	elseif rewards.noReward == "raidGrantFailed" then
+		message = "Raid rewards could not be credited."
 	elseif type(rewards.noReward) == "string" then
 		message = text(rewards.noReward)
 	elseif won == true and opponent ~= nil and opponent.afk == true then
@@ -1555,10 +1629,15 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 		end
 	end
 
+	if event ~= nil and type(rewards.message) == "string" then
+		message = rewards.message
+	end
+
 	release(session, participant)
 	send(R.Ended, player, {
 		battleId = session.id,
 		mode = session.mode,
+		eventBoss = if event ~= nil then session.bossId else nil,
 		reason = reason,
 		winnerSide = battle.winnerSide or 0,
 		yourSide = participant.side,
@@ -1575,6 +1654,17 @@ local function settle(session: any, participant: any, won: boolean?, reason: str
 	})
 end
 
+-- A knocked-out teammate is still in the party. A player who left is not.
+local function raidHasParty(session: any): boolean
+	local count = 0
+	for _, member in session.participants do
+		if not member.gone and not member.forfeited and isPresent(member.player) then
+			count += 1
+		end
+	end
+	return count >= (if session.event ~= nil then 1 else 2) -- 21.12.2026: Event-Boss auch allein
+end
+
 --- Der Kampf ist entschieden (oder abgebrochen): alle abschliessen, Signal BattleEnded.
 local function finishSession(session: any)
 	if session.finished then
@@ -1582,6 +1672,11 @@ local function finishSession(session: any)
 	end
 	session.finished = true
 	sessions[session.id] = nil
+	-- Also cover a disconnect between the final engine tick and settlement.
+	if session.mode == MODE_RAID and not raidHasParty(session) then
+		session.battle.winnerSide = 0
+		session.battle.endReason = EndReason.Aborted
+	end
 	flush(session) -- letzte Ereignisse vor dem Ergebnis
 	if session.age ~= nil and session.arenaHooked == true then
 		arenaHook(session.age, false, nil)
@@ -1630,6 +1725,15 @@ local function finishSession(session: any)
 		end
 	end
 
+	if session.mode == MODE_RAID and winnerSide == 1 then
+		for _, member in session.participants do
+			if not member.settled and (member.unit.stats.damage or 0) <= 0 then
+				member.afk = true
+				member.forfeited = true
+			end
+		end
+	end
+
 	local winners: { Player } = {}
 	local losers: { Player } = {}
 	local summary: { any } = {}
@@ -1673,7 +1777,7 @@ end
 
 --[[
 	Ein Spieler gibt auf oder verlässt das Spiel. Seine Dinos gelten als K.O.
-	1v1: der Gegner gewinnt sofort (Belohnung nur nach Config.Battle.forfeitReward). Raid: der Kampf läuft für die anderen weiter,
+	1v1: der Gegner gewinnt sofort (Belohnung nur nach Config.Battle.forfeitReward). Raid: der Kampf läuft nur mit mindestens zwei übrigen Spielern weiter,
 	dieser Spieler ist sofort draussen und bekommt die Niederlage.
 ]]
 local function removeParticipant(session: any, participant: any)
@@ -1682,6 +1786,11 @@ local function removeParticipant(session: any, participant: any)
 	end
 	participant.forfeited = true
 	local battle = session.battle
+	if session.mode == MODE_RAID and not raidHasParty(session) then
+		Engine.abort(battle)
+		finishSession(session)
+		return
+	end
 	Engine.removeUnit(battle, participant.unit, Rules.now())
 	if battle.ended then
 		finishSession(session)
@@ -1722,7 +1831,7 @@ function BattleService.isInBattle(player: Player): boolean
 	if typeof(player) ~= "Instance" then
 		return false
 	end
-	return sessionByPlayer[player] ~= nil
+	return sessionByPlayer[player] ~= nil or player:GetAttribute("InBossRaid") == true
 end
 
 --- Team-Prüfung wie beim Kampfstart. Rückgabe: (true) oder (false, Fehlercode, deutscher Text).
@@ -1798,7 +1907,8 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 	if isRaid then
 		-- Seite 1 = nur Spieler, Seite 2 = der Boss (stellt der Dienst).
 		local raid = BattleConfig.bossRaid
-		if #players < raid.minPlayers or #players > raid.maxPlayers or #entries[1] ~= #players then
+		if #players < (if spec.event ~= nil then 1 else math.max(2, raid.minPlayers)) or #players > math.min(4, raid.maxPlayers)
+			or #entries[1] ~= #players or #entries[2] > 1 or (#entries[2] == 1 and entries[2][1].player) then
 			return nil, "raidPlayerCount", text("raidPlayerCount", raid.minPlayers, raid.maxPlayers), nil
 		end
 		local bossId = spec.bossId
@@ -1808,7 +1918,7 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 		end
 		if bossId ~= nil then
 			bossDef = BattleConfig.getBoss(bossId)
-			if bossDef == nil then
+			if bossDef == nil or (bossDef.event == true) ~= (spec.event ~= nil) then
 				return nil, "raidNoBoss", text("raidNoBoss"), nil
 			end
 		end
@@ -1818,7 +1928,7 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 	end
 
 	-- 2. Spieler und Teams prüfen (noch ohne Nebenwirkung).
-	local teams, code, message, culprit = validatePlayers(players)
+	local teams, code, message, culprit = validatePlayers(players, isRaid)
 	if teams == nil then
 		return nil, code, message, culprit
 	end
@@ -1828,7 +1938,7 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 	for _, player in players do
 		callService("TradeService", "cancelTrade", false, player)
 	end
-	teams, code, message, culprit = validatePlayers(players)
+	teams, code, message, culprit = validatePlayers(players, isRaid)
 	if teams == nil then
 		return nil, code, message, culprit
 	end
@@ -1844,6 +1954,15 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 	local arena: string = arenas[rng:NextInteger(1, #arenas)]
 	local sideSpecs: { any } = { { units = {} }, { units = {} } }
 	local playerSpecs: { any } = {}
+	-- 21.12.2026 Event-Boss: alle so stark wie der Stärkste der Gruppe, der Boss richtet sich danach
+	local eventReference: { any }?, eventDps: number? = nil, nil
+	if spec.event ~= nil and bossDef ~= nil then
+		local list = {}
+		for _, player in players do
+			table.insert(list, teams[player].specs)
+		end
+		eventReference, eventDps = Fighters.levelParty(list, BattleConfig.teamSize)
+	end
 	for _, player in players do
 		for _, fighterSpec in teams[player].specs do
 			table.insert(playerSpecs, fighterSpec)
@@ -1888,9 +2007,14 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 			local bosses = BattleConfig.bossRaid.bosses
 			bossDef = bosses[rng:NextInteger(1, #bosses)]
 		end
+		local bossSpec: any = Fighters.boss(bossDef, eventReference or playerSpecs, #players, eventDps)
+		if eventReference ~= nil then
+			-- EIN Lebensbalken für alle Gruppen: jede Gruppe sieht das Leben des ganzen Server-Kampfs
+			bossSpec.stats.hp = math.floor(bossSpec.stats.hp / math.clamp(tonumber(spec.event.weight) or 1, 0.01, 1) + 0.5)
+		end
 		table.insert(sideSpecs[2].units, {
 			controller = Bot.controller(bossDef.skill, bossDef.displayName),
-			fighters = { Fighters.boss(bossDef, playerSpecs, #players) },
+			fighters = { bossSpec },
 			aoeSpecial = true,
 		})
 	end
@@ -1900,6 +2024,9 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 		id = 0,
 		mode = modeKey,
 		modeDef = modeDef,
+		bossId = if isRaid then bossDef.id else nil,
+		raidId = if isRaid then game:GetService("HttpService"):GenerateGUID(false) else nil,
+		event = if isRaid then spec.event else nil, -- 21.12.2026: { weight, settle(player, info) -> Zusatz } (Event-Boss)
 		arena = arena,
 		startAt = Rules.now() + BattleConfig.startCountdownSeconds,
 		battle = nil,
@@ -1932,6 +2059,7 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 		mode = modeKey,
 		arena = arena,
 		rng = rng,
+		enrageStart = if bossDef ~= nil then bossDef.enrageSeconds else nil,
 		emit = function(event: { any })
 			for _, participant in session.participants do
 				if not participant.gone then
@@ -2037,6 +2165,35 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 		players = table.clone(players),
 	})
 	return battleId, nil, nil, nil
+end
+
+--- 21.12.2026 Event-Boss: Leben des Bosses in einem Kampf (nil = Kampf vorbei). players = noch anwesend.
+function BattleService.eventBossState(battleId: number): { hp: number, maxHp: number, players: number }?
+	local session = sessions[battleId]
+	if session == nil or session.event == nil or session.finished then
+		return nil
+	end
+	local fighter = session.battle.sides[2].units[1].fighters[1]
+	local players = 0
+	for _, member in session.participants do
+		if not member.gone and not member.forfeited and isPresent(member.player) then
+			players += 1
+		end
+	end
+	return { hp = fighter.hp, maxHp = fighter.maxHp, players = players }
+end
+
+--- Schaden der anderen Gruppen am gemeinsamen Boss. Bei 0 HP endet der Kampf sofort als Sieg.
+function BattleService.hurtEventBoss(battleId: number, amount: number)
+	local session = sessions[battleId]
+	if session == nil or session.event == nil or session.finished or not session.battle.started then
+		return
+	end
+	local battle = session.battle
+	Engine.allyDamage(battle, battle.sides[2].units[1], amount, Rules.now())
+	if battle.ended then
+		finishSession(session)
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -2276,6 +2433,7 @@ local TEAM_ERROR_CODES: { [string]: string } = {
 	notOwned = "teamNotOwned",
 	inTrade = "teamDinoInTrade",
 	vaultLocked = "teamDinoVaulted",
+	inPark = "teamNotOwned",
 	duplicate = "teamDuplicate",
 	tooMany = "teamTooMany",
 }
@@ -2283,7 +2441,7 @@ local TEAM_ERROR_CODES: { [string]: string } = {
 --- Team-Auswahl: 0 bis teamSize eigene Dinos, Reihenfolge = Reihenfolge im Kampf.
 local function onSetTeam(player: Player, uids: any): { [string]: any }
 	local size: number = BattleConfig.teamSize
-	if sessionByPlayer[player] ~= nil then
+	if sessionByPlayer[player] ~= nil or player:GetAttribute("InBossRaid") then
 		return failure("teamLockedInBattle")
 	end
 	if not Data.isLoaded(player) then
@@ -2312,7 +2470,7 @@ local function onSetTeam(player: Player, uids: any): { [string]: any }
 	if isTradeBusy(player) or callService("TradeService", "isTrading", false, player) == true then
 		return failure("teamLockedInTrade")
 	end
-	if sessionByPlayer[player] ~= nil then
+	if sessionByPlayer[player] ~= nil or player:GetAttribute("InBossRaid") then
 		return failure("teamLockedInBattle")
 	end
 	local ok, err = Data.setTeam(player, list)
@@ -2353,7 +2511,7 @@ local function onStartTrainer(player: Player, age: any, step: any, uids: any)
 		notify(player, "notLoaded")
 		return
 	end
-	if sessionByPlayer[player] ~= nil then
+	if sessionByPlayer[player] ~= nil or player:GetAttribute("InBossRaid") then
 		notify(player, "alreadyInBattle")
 		return
 	end
@@ -2368,6 +2526,7 @@ local function onStartTrainer(player: Player, age: any, step: any, uids: any)
 	-- 20.12.2026 (Wunsch des Nutzers): Drachenwelt = dieselben Kämpfe, im Verhältnis gleich stark (× Dragons.powerFactor),
 	-- mit eigenem Fortschritt. Wirkt nur mit Config/Dragons.live.
 	local dragon = Dragons.isActive(player)
+	fight = Trainers.view(fight, dragon)
 	local progress = Dragons.progressFor(player, profile)
 	if not Eggs.isAgeOpen(progress, age) then
 		notify(player, "trainerAgeLocked")
@@ -2399,7 +2558,9 @@ local function onStartTrainer(player: Player, age: any, step: any, uids: any)
 		end
 	end
 	local team: { any } = {}
+	local dragonTeam = false
 	for _, dino in fight.team do
+		dragonTeam = dragonTeam or dino.dragon == true
 		table.insert(team, {
 			dinoId = dino.dinoId,
 			level = dino.level,
@@ -2412,7 +2573,7 @@ local function onStartTrainer(player: Player, age: any, step: any, uids: any)
 	end
 	-- 13.12.2026: Trainer werden je Zeitalter und mit jedem Rebirth stärker (Config/Trainers.statScaleFor)
 	local rebirths = if type(profile.rebirth) == "table" then profile.rebirth.count else 0
-	local statScale = Trainers.statScaleFor(age, rebirths) * (if dragon then Dragons.powerFactor else 1)
+	local statScale = Trainers.statScaleFor(age, rebirths) * (if dragon and not dragonTeam then Dragons.powerFactor else 1) -- Drachen tragen den Faktor schon
 	local battleId, code, message = BattleService.startBattle({
 		mode = MODE_TRAINER,
 		sides = {
@@ -2453,7 +2614,7 @@ local function onInviteFriend(player: Player, targetUserId: any): { [string]: an
 	if not isFiniteNumber(targetUserId) or targetUserId ~= math.floor(targetUserId) then
 		return failure("invalidArgument")
 	end
-	if sessionByPlayer[player] ~= nil then
+	if sessionByPlayer[player] ~= nil or player:GetAttribute("InBossRaid") then
 		return failure("alreadyInBattle")
 	end
 	if invites[player] ~= nil then
@@ -2556,7 +2717,7 @@ end
 
 local function onJoinRaid(player: Player): { [string]: any }
 	local raid = BattleConfig.bossRaid
-	if sessionByPlayer[player] ~= nil then
+	if sessionByPlayer[player] ~= nil or player:GetAttribute("InBossRaid") then
 		return failure("alreadyInBattle")
 	end
 	if table.find(raidLobby.players, player) ~= nil then
@@ -2565,7 +2726,7 @@ local function onJoinRaid(player: Player): { [string]: any }
 	if #raidLobby.players >= raid.maxPlayers then
 		return failure("raidFull")
 	end
-	local uids, _, code, message = checkTeam(player)
+	local uids, _, code, message = checkTeam(player, true)
 	if uids == nil then
 		return { ok = false, code = code, message = message }
 	end
@@ -2720,6 +2881,8 @@ function BattleService:Init()
 	if initialized then
 		return
 	end
+	-- Load once before the lobby hands off its locks. No requires in reward settlement.
+	RaidRewards = requireChild(script.Parent.RaidService, "Rewards")
 	-- Remotes früh anlegen, damit der Client nicht auf sie warten muss.
 	for _, name in R do
 		remotes[name] = Net.event(SYSTEM, name)
@@ -2756,7 +2919,8 @@ function BattleService:Start()
 	bindFunction(RF.InviteFriend, "lobby", onInviteFriend)
 	bindFunction(RF.RespondInvite, "lobby", onRespondInvite)
 	bindFunction(RF.CancelInvite, "lobby", onCancelInvite)
-	bindFunction(RF.JoinRaid, "lobby", onJoinRaid)
+	-- RaidService is the sole owner of boss parties. Reject legacy requests.
+	bindFunction(RF.JoinRaid, "lobby", function() return failure("invalidArgument") end)
 	bindFunction(RF.LeaveRaid, "lobby", onLeaveRaid)
 	bindFunction(RF.SetVictoryAnimation, "lobby", onSetVictoryAnimation)
 	bindFunction(RF.SetInvitesEnabled, "lobby", onSetInvitesEnabled)

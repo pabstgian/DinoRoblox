@@ -4,7 +4,8 @@
 	Werte: Config/Tutorial.luau `arrow`. Nur auf dem Client (lokale Teile, keine Kollision, keine Treffer).
 
 	    Arrow.setTarget(target?, label?)  Ziel: "egg:<EggId>" (nächster Kauf-Punkt "EggPrompt" dieses Eis) oder
-	                                      "zone:<Name>" (nächste Lobby-Zone, Tag "LobbyZone", Attribut Zone).
+	                                      "zone:<Name>" (nächste Lobby-Zone, Tag "LobbyZone", Attribut Zone) oder
+	                                      "gate" (Tor auf dem nächsten Reise-Sockel, Config/Travel, 21.12.2026).
 	                                      nil = alles weg.
 	    Arrow.setVisible(visible)         ausblenden (z. B. im Kampf), Ziel bleibt gemerkt
 	    Arrow.distance(): number?         Abstand Figur -> Ziel (Studs, waagrecht) oder nil
@@ -147,6 +148,38 @@ local function zoneAnchors(name: string): { BasePart }
 	return found
 end
 
+--- 21.12.2026: Mitte des nächsten Reise-Sockels (dort baut sich das gewählte Tor auf) als unsichtbares lokales Teil.
+local gateMark: BasePart? = nil
+local function gateParts(root: BasePart): { BasePart }
+	local signs = Workspace:FindFirstChild("ReiseSchilder")
+	local best: CFrame? = nil
+	for _, sign in if signs then signs:GetChildren() else {} do
+		local frame = sign:GetAttribute("GateFrame")
+		if typeof(frame) == "CFrame"
+			and (best == nil or (frame.Position - root.Position).Magnitude < (best.Position - root.Position).Magnitude) then
+			best = frame
+		end
+	end
+	if best == nil then
+		return {}
+	end
+	local mark = gateMark
+	if mark == nil or mark.Parent == nil then
+		mark = Instance.new("Part")
+		mark.Name = "GateMark"
+		mark.Anchored = true
+		mark.CanCollide = false
+		mark.CanQuery = false
+		mark.CanTouch = false
+		mark.Transparency = 1
+		mark.Size = Vector3.one
+		mark.Parent = Workspace
+		gateMark = mark
+	end
+	mark.Position = best.Position + Vector3.new(0, 0.5, 0)
+	return { mark }
+end
+
 --- Zielpunkt am Boden (Position des Ankers) für das aktuelle Ziel, nächster zur Figur.
 local function targetPart(root: BasePart): BasePart?
 	local t = target
@@ -158,6 +191,8 @@ local function targetPart(root: BasePart): BasePart?
 		list = eggMarkers(string.sub(t, 5))
 	elseif string.sub(t, 1, 5) == "zone:" then
 		list = zoneAnchors(string.sub(t, 6))
+	elseif t == "gate" then
+		list = gateParts(root)
 	else
 		return nil
 	end
@@ -330,7 +365,8 @@ end
 --- 19.12.2026 (Wunsch des Nutzers): steht am Portal die Zeitmaschine (Attribut TimeMachine = "open")? Dann die Seite
 --- der Figur: -1 vorn (Spawn), 1 hinten. Sie hat nur vorn und hinten einen Eingang. Sonst nil.
 local function machineSide(part: BasePart): number?
-	if part.Name ~= "TravelTrigger" or localPlayer:GetAttribute("TimeMachine") ~= "open" then
+	-- 21.12.2026: das gewählte Tor (GateMark) betritt man ebenfalls nur von vorn oder hinten
+	if part.Name ~= "GateMark" and (part.Name ~= "TravelTrigger" or localPlayer:GetAttribute("TimeMachine") ~= "open") then
 		return nil
 	end
 	local root = getRoot()
@@ -350,6 +386,9 @@ local function beaconTip(part: BasePart, goal: Vector3): Vector3
 	end
 	-- 19.12.2026 Zeitmaschine: im Tunnel wäre der Pfeil verdeckt, darum vor die Öffnung auf der Seite der Figur
 	local side = machineSide(part)
+	if side and part.Name == "GateMark" then
+		return part.Position + Vector3.new(0, 7, side * 10)
+	end
 	if side then
 		return part.Position + Vector3.new(0, 1.5, side * 15)
 	end
@@ -443,6 +482,15 @@ end
 local function buildRoute(feet: Vector3, goal: Vector3): { Vector3 }
 	local goalFloor = groundAt(goal, 1) or (goal - Vector3.new(0, 3, 0))
 	local route = if target then ROUTES[target :: string] else nil
+	if target == "zone:Travel" then
+		-- 21.12.2026: Wege nur in den Dino-Lobbys (die Drachen-Inseln liegen hoch oben und sind gedreht)
+		local z = feet.Z - math.floor(goal.Z / LOBBY_STRIDE + 0.5) * LOBBY_STRIDE
+		if math.abs(goal.Y) > 20 then
+			route = nil
+		elseif z < -30 or feet.Y > LEVEL_TOLERANCE then
+			route = ROUTES["zone:Travel@nord"]
+		end
+	end
 	if route == nil or #route == 0 then
 		-- Zeitmaschine: von der Seite her erst vor den Eingang, dann gerade hinein
 		local part = targetPart(getRoot() :: BasePart)

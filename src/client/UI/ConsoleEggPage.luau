@@ -96,16 +96,17 @@ local function details(ctx, parent, row)
 	ui.text(hero, status, 102, 62, 255, 20, 13, if item.unlocked then c.green else c.gold)
 	contents(ctx, parent, egg)
 	local slots = ctx.catalog.freeDinoSlots
+	local single = ctx.catalog.progressOnly == true
 	ui.text(parent, "Kostenlos testen", 12, 257, 167, 21, 14, c.accent)
 	if slots then
 		ui.text(parent, if slots == 1 then "1 Platz frei" else `{slots} Plätze frei`,
-			184, 257, 192, 21, 13, if slots < 3 then c.gold else c.muted, true, right).Name = "FreeSlots"
+			184, 257, 192, 21, 13, if slots < (if single then 1 else 3) then c.gold else c.muted, true, right).Name = "FreeSlots"
 	end
 	ui.text(parent, "Die Dinos bleiben in deinem Inventar.", 12, 278, 364, 19, 13, c.muted, false)
-	for i, amount in { 1, 3 } do
+	for i, amount in (if single then { 1 } else { 1, 3 }) do
 		local full = slots and slots < amount
 		local color = if full then c.raised elseif amount == 1 then c.blue else c.teal
-		local action = ui.button(parent, `{amount}× öffnen`, 12 + (i - 1) * 187, 307, 177, 47,
+		local action = ui.button(parent, `{amount}× öffnen`, 12 + (i - 1) * 187, 307, if single then 364 else 177, 47,
 			color, function()
 				if full then
 					ctx.status(if amount == 1 then "Du brauchst 1 freien Platz." else "Du brauchst 3 freie Plätze.", false)

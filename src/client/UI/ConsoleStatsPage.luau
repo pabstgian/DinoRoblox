@@ -5,7 +5,7 @@ local right = Enum.TextXAlignment.Right
 local Page = {}
 
 local icons: { [string]: string } = {
-	coins = "coins", fossils = "currency", rebirths = "rebirth", draws = "egg", luckBar = "luck",
+	coins = "coins", fossils = "currency", rebirths = "rebirth", draws = "egg",
 }
 
 local function controls(row: any): (string, { number })
@@ -15,8 +15,6 @@ local function controls(row: any): (string, { number })
 		return "Lege das Guthaben für Spezial-Eier, Labor und Rebirths fest.", { 0, 100, 1500, 10000, 1000000 }
 	elseif row.key == "rebirths" then
 		return "Ändert die Anzahl und deine Boni. Dinos und Biome bleiben erhalten.", { 0, 1, 2, 3, 10 }
-	elseif row.key == "luckBar" then
-		return "Bei vollem Balken ist der nächste passende Dino mindestens Mythisch.", { 0, math.floor(row.max / 2), row.max - 1, row.max }
 	end
 	return `Ab {fmt(row.target)} Eiern reichen die Punkte für den nächsten Rebirth. Siege bleiben erhalten.`,
 		{ 0, math.floor(row.target / 2), row.target - 1, row.target }
@@ -36,12 +34,11 @@ end
 local function editor(ctx: any, panel: Frame, row: any)
 	local ui, c, key = ctx.ui, ctx.ui.colors, row.key
 	local isMoney = key == "coins" or key == "fossils"
-	local tint = if key == "coins" then c.gold elseif key == "luckBar" then c.green else c.accent
+	local tint = if key == "coins" then c.gold else c.accent
 	local hero = ui.box(panel, 12, 12, 364, 80, Color3.new(1, 1, 1), 11, c.line)
 	ui.gradient(hero, c.bg, c.raised:Lerp(tint, 0.23)).Rotation = 12
 	ui.text(hero, row.label, 14, 9, 260, 22, 15, tint)
 	local value = fmt(row.value)
-	if key == "luckBar" then value ..= ` / {fmt(row.max)}` end
 	ui.text(hero, value, 14, 32, 272, 36, if #value > 16 then 21 else 26).Name = "CurrentValue"
 	ui.icon(hero, icons[key], 291, 10, 60)
 

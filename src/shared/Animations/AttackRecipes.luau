@@ -242,6 +242,28 @@ R.Kronarok = {
 	bubble = { move = { "pounce", "rake", "shakeBite" }, hits = 3, roar = true, jump = 0.6, reach = 1.1, source = "mouth", color = "gold", color2 = "void", fx = { "aura", "roarWave", "slash:3", "beam:energy", "explosion", "bigRing", "sparks:2" } },
 	super = { move = "shakeBite", roar = true, rear = 0.55, jump = 0.8, reach = 1.4, source = "mouth", color = "gold", color2 = "arcane", scale = 1.3, fx = { "aura", "suck", "roarWave", "beam:energy", "slash:4", "frame", "explosion", "spikeBurst", "bigRing", "crack" } },
 }
+-- 21.12.2026 Weihnachts-Dinos (Config/Christmas.egg): Lebkuchen-Rudel, Riesen-Schneeball, Lawine, Eiszapfen, Geschenke
+R.XmasRaptor = {
+	normal = { move = { "pounce", "snap", "rake" }, hits = 3, jump = 0.5, tempo = 1.25, follow = "hop", fx = { "claw", "spark" } },
+	bubble = { move = { "pounce", "rake", "snap" }, hits = 3, jump = 0.9, source = "front", color = "amber", color2 = "rose", fx = { "warp", "slash:3", "sparks:3", "star" } },
+}
+R.XmasAnky = {
+	normal = { move = { "tailSwing", "headbutt" }, hits = 2, power = 1.2, follow = "tailFlick", fx = { "thud", "ring" } },
+	bubble = { move = "tailWhip", spin = 1, power = 1.2, source = "tail", color = "frost", color2 = "ice", fx = { "orb", "frost", "nova", "mist" } },
+}
+R.XmasLongneck = {
+	normal = { move = { "neckSlam", "stomp", "neckSlam" }, hits = 3, rear = 0.6, tempo = 0.9, follow = "settle", fx = { "thud", "dust" } },
+	bubble = { move = "bodySlam", rear = 0.9, roar = true, source = "foot", color = "frost", color2 = "storm", fx = { "wave", "quake", "bigRing", "mist" } },
+}
+R.XmasTrike = {
+	normal = { move = { "gore", "trample", "gore" }, hits = 3, reach = 0.9, roarMid = true, follow = "stomp", fx = { "spark", "chip" } },
+	bubble = { move = { "stomp", "gore" }, hits = 2, rear = 0.5, roar = true, source = "horn", color = "ice", color2 = "cyan", fx = { "aura", "frost", "missiles:4", "spikeBurst", "nova", "mist" } },
+}
+R.SantaRex = {
+	normal = { move = { "bite", "bite", "shakeBite" }, hits = 3, reach = 1.2, jump = 0.3, roarMid = true, follow = "roar", fx = { "bite", "star" } },
+	bubble = { move = { "stomp", "bite", "shakeBite" }, hits = 3, roar = true, rear = 0.4, jump = 0.4, reach = 1.1, source = "back", color = "ruby", color2 = "gold", fx = { "aura", "roarWave", "missiles:5", "explosion", "bigRing", "sparks:3" } },
+	super = { move = "shakeBite", roar = true, rear = 0.55, jump = 0.8, reach = 1.3, source = "back", color = "ruby", color2 = "gold", scale = 1.25, fx = { "aura", "suck", "roarWave", "missiles:6", "frame", "explosion", "spikeBurst", "bigRing", "star" } },
+}
 R.TyrannosaurusRex = {
 	normal = { move = { "bite", "bite", "shakeBite", "bite" }, hits = 4, reach = 1.2, jump = 0.3, roar = true, roarMid = true, follow = "roar", fx = { "bite", "dust" } },
 	bubble = { move = "bite", hits = 2, roar = true, rear = 0.3, source = "mouth", color = "gold", color2 = "fire", fx = { "aura", "roarWave", "beam:energy", "frame", "explosion", "bigRing", "flames" } },

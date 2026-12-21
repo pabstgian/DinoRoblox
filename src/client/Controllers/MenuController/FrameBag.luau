@@ -18,6 +18,7 @@ local Kit = require(UIStyle:WaitForChild("Kit") :: ModuleScript)
 local Parts = require(UIStyle:WaitForChild("Screens"):WaitForChild("Store"):WaitForChild("Parts") :: ModuleScript)
 local DinoCards = require(UIStyle:WaitForChild("Screens"):WaitForChild("Inventar"):WaitForChild("DinoCards") :: ModuleScript)
 local Packs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("ShopPacks") :: ModuleScript)
+local Christmas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Christmas") :: ModuleScript) :: any
 local Theme = Kit.Theme
 
 local SETTINGS = {
@@ -86,15 +87,20 @@ local function render(sheet, ctx)
 		Name = "Frames",
 		LayoutOrder = 2,
 		Size = UDim2.new(1, -4, 0, cardH + 62 + buttonH),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		list = { dir = "H", gap = 2, ha = "Center", va = "Top" },
 	}, list)
+	local rowLayout = row:FindFirstChildOfClass("UIListLayout")
+	if rowLayout then
+		rowLayout.Wraps = true -- ab fünf Rahmen eine zweite Reihe
+	end
 
 	local item = sampleItem(ctx)
 	local function tile(order: number, id: string, title: string)
 		local pack = packOf(id)
 		local has = id == "None" or owned[id] == true
 		local active = has and (status.frameChoice or "None") == id
-		local holder = Kit.new("Frame", { Name = id, LayoutOrder = order, Size = UDim2.new(0, tileW, 1, 0) }, row)
+		local holder = Kit.new("Frame", { Name = id, LayoutOrder = order, Size = UDim2.fromOffset(tileW, cardH + 62 + buttonH) }, row)
 		local cardHolder = Kit.new("Frame", {
 			Name = "CardHolder",
 			AnchorPoint = Vector2.new(0.5, 0),
@@ -108,6 +114,13 @@ local function render(sheet, ctx)
 		shown.frame = if id == "None" then false else id
 		local busy = false
 		local function choose()
+			if not has and id == "Christmas" then -- Weihnachts-Shop (für Geschenke)
+				sheet.close()
+				if ctx.open then
+					ctx.open("Christmas")
+				end
+				return
+			end
 			if not has then
 				ctx.Kit.toast(`Get this frame in the {if pack then pack.title else "shop"}!`, "info")
 				return
@@ -143,7 +156,7 @@ local function render(sheet, ctx)
 		}, holder)
 		local button = Kit.button({
 			name = "Use",
-			text = if active then "In use" elseif has then "Use" elseif pack then pack.title else "Shop",
+			text = if active then "In use" elseif has then "Use" elseif id == "Christmas" then "Christmas Shop" elseif pack then pack.title else "Shop",
 			color = if active then "inactive" elseif has then "confirm" else "amber",
 			size = Vector2.new(tileW - 14, buttonH),
 			anchor = Vector2.new(0.5, 0),
@@ -163,7 +176,8 @@ local function render(sheet, ctx)
 	local order = 1
 	for _, id in Packs.frameOrder do
 		-- Rahmen aus Paketen, die es noch nicht zu kaufen gibt, erst zeigen, wenn man sie besitzt
-		if owned[id] or id ~= "Skelett" then
+		-- (Weihnachten: ohne Besitz nur während des Events)
+		if owned[id] or (id ~= "Skelett" and (id ~= "Christmas" or Christmas.isActive())) then
 			order += 1
 			tile(order, id, Packs.frameNames[id] or id)
 		end

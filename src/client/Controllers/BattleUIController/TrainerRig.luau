@@ -2,11 +2,94 @@
 -- One Roblox-created R15 template per client. No catalog requests in the battle event loop.
 local Players = game:GetService("Players")
 local wardrobe = require(script.Parent.Wardrobe)
+local outfits = require(script.Parent:WaitForChild("Outfits"))
 local rivals = require(script.Parent.Rivals)
 local Rig = {}
 local template
 local ready = Instance.new("BindableEvent")
 local loading = false
+--- 21.12.2026 (Wunsch des Nutzers): eckige Figur je Trainer mit eigenem Zubehör (Rivals.outfit.wear).
+--- Erst beim ersten Bedarf geladen, false = nicht geladen (dann das alte Outfit).
+local figures = {}
+local pending = {}
+
+local JOINTS = {
+	{"HumanoidRootPart","LowerTorso","Root"}, {"LowerTorso","UpperTorso","Waist"}, {"UpperTorso","Head","Neck"},
+	{"UpperTorso","LeftUpperArm","LeftShoulder"}, {"LeftUpperArm","LeftLowerArm","LeftElbow"}, {"LeftLowerArm","LeftHand","LeftWrist"},
+	{"UpperTorso","RightUpperArm","RightShoulder"}, {"RightUpperArm","RightLowerArm","RightElbow"}, {"RightLowerArm","RightHand","RightWrist"},
+	{"LowerTorso","LeftUpperLeg","LeftHip"}, {"LeftUpperLeg","LeftLowerLeg","LeftKnee"}, {"LeftLowerLeg","LeftFoot","LeftAnkle"},
+	{"LowerTorso","RightUpperLeg","RightHip"}, {"RightUpperLeg","RightLowerLeg","RightKnee"}, {"RightLowerLeg","RightFoot","RightAnkle"},
+}
+
+--- Körperteile und Zubehör an den Befestigungspunkten ausrichten (ohne Physik), Zubehör hängt danach am Körperteil.
+local function assemble(model)
+	for _, joint in JOINTS do
+		local a, b = model:FindFirstChild(joint[1]), model:FindFirstChild(joint[2])
+		local name = joint[3].."RigAttachment"
+		local from, to = a and a:FindFirstChild(name), b and b:FindFirstChild(name)
+		if from and to then b.CFrame = a.CFrame * from.CFrame * to.CFrame:Inverse() end
+	end
+	for _, item in model:GetChildren() do
+		if not item:IsA("Accessory") then continue end
+		local handle = item:FindFirstChild("Handle")
+		local hook = handle and handle:FindFirstChildWhichIsA("Attachment")
+		local body, target
+		for _, part in model:GetChildren() do
+			local found = hook and part:IsA("BasePart") and part:FindFirstChild(hook.Name)
+			if found and found:IsA("Attachment") then body, target = part, found end
+		end
+		if body then
+			handle.CFrame = body.CFrame * target.CFrame * hook.CFrame:Inverse()
+			handle.Name = "Gear"
+			handle.Parent = body
+		end
+		item:Destroy()
+	end
+end
+
+local function loadFigure(id, outfit)
+	if pending[id] or figures[id] ~= nil then return end
+	pending[id] = true
+	task.spawn(function()
+		local ok, model
+		for try = 1, 3 do
+			ok, model = pcall(function()
+				local description = Instance.new("HumanoidDescription")
+				local list = {}
+				for _, item in outfit.wear do
+					table.insert(list, { AssetId = item[2], AccessoryType = Enum.AccessoryType[item[1] ], IsLayered = false })
+				end
+				description:SetAccessories(list, true)
+				return Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
+			end)
+			if ok then break end
+			task.wait(try)
+		end
+		if ok then
+			ok, model = pcall(function()
+				local figure = model
+				figure.Humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				figure.Humanoid.EvaluateStateMachine = false
+				assemble(figure)
+				for _, item in figure:GetDescendants() do
+					if item:IsA("BasePart") then
+						item.Anchored = true
+						item.CanCollide, item.CanQuery, item.CanTouch = false, false, false
+					elseif item:IsA("BaseScript") or item:IsA("BodyColors") or item:IsA("JointInstance") or item:IsA("Constraint")
+						or item:IsA("NoCollisionConstraint") or item:IsA("WeldConstraint") then
+						item:Destroy()
+					end
+				end
+				local foot, head = figure.LeftFoot, figure.Head
+				figure:SetAttribute("BodyHeight", head.Position.Y + head.Size.Y * .5 - foot.Position.Y + foot.Size.Y * .5)
+				return figure
+			end)
+		end
+		if not ok then warn("Trainer-Figur", id, model) end
+		figures[id] = if ok then model else false
+		ready:Fire()
+	end)
+end
 
 local function warm()
 	if loading or template then return end
@@ -37,17 +120,28 @@ local function warm()
 	end)
 end
 
-function Rig.whenReady(parent, callback)
-	if template then callback() return end
-	local conn = ready.Event:Once(function()
+--- Mit `id` wartet es auf die Figur dieses Trainers (oder auf den Ersatz, wenn sie nicht lädt).
+function Rig.whenReady(parent, callback, id)
+	local outfit = id and rivals[id] and rivals[id].outfit
+	local function usable()
+		if outfit and figures[id] ~= false then return figures[id] ~= nil end
+		return template ~= nil
+	end
+	if usable() then callback() return end
+	local conn
+	conn = ready.Event:Connect(function()
+		if not usable() then return end
+		conn:Disconnect()
 		if parent.Parent then callback() end
 	end)
 	parent.Destroying:Once(function() conn:Disconnect() end)
+	if outfit then loadFigure(id, outfit) end
 	warm()
 end
 
-local function bodyTone(name)
+local function bodyTone(name, bare)
 	if name == "Head" or name:find("Hand") then return "skin" end
+	if bare and (name == "UpperTorso" or name:find("Arm")) then return "skin" end
 	if name == "UpperTorso" or name:find("UpperArm") then return "coat" end
 	if name:find("LowerArm") then return "accent" end
 	return "dark"
@@ -55,11 +149,13 @@ end
 
 function Rig.build(id)
 	local style = rivals[id]
-	if not template or not style then return nil end
-	local model = template:Clone()
+	local outfit = style and figures[id] and style.outfit
+	local source = if outfit then figures[id] else template
+	if not source or not style then return nil end
+	local model = source:Clone()
 	model.Name = id
 	for _, body in model:GetChildren() do
-		if body:IsA("BasePart") then body.Color = style.colors[bodyTone(body.Name)] end
+		if body:IsA("BasePart") then body.Color = style.colors[bodyTone(body.Name, outfit and outfit.bare)] end
 	end
 	local controls = model.Head:FindFirstChildWhichIsA("FaceControls")
 	if controls then
@@ -67,8 +163,8 @@ function Rig.build(id)
 		controls.RightBrowLowerer = .54
 		controls.LeftLipCornerPuller = .75
 	end
-	for _, layer in style.layers do
-		for _, data in wardrobe[layer] do
+	for _, layer in (outfit or style).layers do
+		for _, data in wardrobe[layer] or outfits[layer] do
 			local part = Instance.new("Part")
 			part.Name = layer
 			part.Anchored = true
@@ -153,10 +249,17 @@ function Rig.portrait(parent,id)
 		m.Parent = viewport
 		local camera = Instance.new("Camera")
 		camera.FieldOfView = 32
-		camera.CFrame = CFrame.lookAt(Vector3.new(-1,1.9,-4.35),m.Head.Position)
+		if m:GetAttribute("BodyHeight") then
+			-- Kopf samt Helm oder Hörnern: Abstand nach Kopfgrösse
+			local head = m.Head
+			local far = math.clamp(head.Size.Y / 1.2, .95, 1.6)
+			camera.CFrame = CFrame.lookAt(head.Position + Vector3.new(-1.15,.35,-5.1) * far, head.Position + Vector3.new(0,-.05,0))
+		else
+			camera.CFrame = CFrame.lookAt(Vector3.new(-1,1.9,-4.35),m.Head.Position)
+		end
 		camera.Parent = viewport
 		viewport.CurrentCamera = camera
-	end)
+	end, id)
 end
 
 warm()

@@ -65,6 +65,16 @@ return {
 			{ kind = "Dino", rarity = "Epic", count = 1, text = "1 Epic dino", icon = "egg" },
 		},
 	},
+	-- 21.12.2026 Weihnachts-Event: gilt nur, solange das Event läuft (Config/Christmas). presents = Geschenke
+	{
+		code = "XMAS",
+		christmas = true,
+		presents = 300,
+		presentsText = "300 presents",
+		rewards = {
+			{ kind = "Potion", potionId = LUCK, seconds = 30 * 60, text = "2× Luck 30 min", icon = "luckPotion" },
+		},
+	},
 	-- Vorbereitet: bei 1'000 Besuchen enabled = false löschen, veröffentlichen und in die Beschreibung schreiben.
 	{
 		code = "1KVISITS",

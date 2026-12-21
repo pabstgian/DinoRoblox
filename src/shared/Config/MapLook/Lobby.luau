@@ -407,7 +407,7 @@ Look.decor = {
 	lanternLightEvery = 2,
 	--- Pflanzkübel { x, z, Kantenlänge, "bush"/"tree" }.
 	planters = {
-		{ -59, 49, 3, "bush" },
+		{ -77, 32, 3, "bush" },
 		{ 59, 49, 3, "bush" },
 		{ -80, -51, 4, "tree" },
 		{ 80, -51, 4, "tree" },
@@ -617,7 +617,7 @@ Look.text = {
 	lockedSign = "Locked",
 	priceUnknown = "?",
 	battleTitle = "Battle Arena",
-	battleSub = "Watch battles live",
+	battleSub = "Choose a battle",
 	battleDesk = "Fight",
 	tradeSign = "Trade Corner",
 	parkSign = "To the Parks",

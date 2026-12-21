@@ -472,12 +472,15 @@ function InventoryService.getInventory(player: Player): { [string]: any }?
 	end
 	local usage = getUsage(player, profile)
 	local list = {}
+	local parkList = {} -- 21.12.2026: Ausstellungsstücke (nach einem Rebirth nur noch im Park), fürs Park-Terminal
 	for uid, dino in profile.dinos do
+		local exhibit = usage.park[uid] == true and (dino :: any).saved == true
 		local rarityId = getRarityId(dino.dinoId)
 		local rarityDef = Rarities.get(rarityId)
 		local reason = getBlockReason(player, dino, usage)
-		table.insert(list, {
+		table.insert(if exhibit then parkList else list, {
 			uid = uid,
+			exhibit = if exhibit then true else nil, -- für immer im Park
 			dinoId = dino.dinoId,
 			name = getDinoName(dino.dinoId),
 			rarity = rarityId,
@@ -489,7 +492,7 @@ function InventoryService.getInventory(player: Player): { [string]: any }?
 			fossilized = dino.fossilized == true,
 			obtainedAt = dino.obtainedAt,
 			egg = dino.egg, -- 13.12.2026: Herkunfts-Ei (Stärke-Anzeige)
-			vault = require(game:GetService("ReplicatedStorage").Shared.Config.Eggs).vaultAge(dino, profile.ageProgress),
+			vault = if exhibit then nil else require(game:GetService("ReplicatedStorage").Shared.Config.Eggs).vaultAge(dino, profile.ageProgress),
 			locked = dino.locked == true,
 			favorite = usage.favorites[uid] == true,
 			inTrade = reason == "inTrade",
@@ -517,6 +520,7 @@ function InventoryService.getInventory(player: Player): { [string]: any }?
 	local free = PlayerData.getFreeSlots(player)
 	return {
 		dinos = list,
+		parkDinos = parkList,
 		slots = profile.inventorySlots,
 		used = #list,
 		free = free,

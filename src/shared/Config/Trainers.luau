@@ -344,6 +344,50 @@ function Trainers.forAge(age: string): { Fight }
 	return Trainers.fights[age] or {}
 end
 
+--- 21.12.2026 (Wunsch des Nutzers): In der Drachenwelt stehen andere Trainer mit Drachen. Der Drache kommt vom selben Dino
+--- wie die Werte der Kreatur (CreatureStats.statsFrom), Stärke, Level und Seltenheit bleiben darum gleich (die Drachen
+--- tragen Dragons.powerFactor schon in ihren Werten). Belohnungen und Fortschritt laufen über age/step des Kampfs.
+Trainers.dragonNames = {
+	Trias_T1 = "Temple Guard Ixan", Trias_T2 = "Falcon Guard Sahir", Trias_T3 = "Staff Master Renzo", Trias_Boss = "Dragon Priest Velkar",
+	Jura_T1 = "Gem Golem Krag", Jura_T2 = "Star Fairy Lumi", Jura_T3 = "Prism Mage Orvyn", Jura_Boss = "Crystal Titan Xeros",
+	Kreide_T1 = "Magma Brute Dorr", Kreide_T2 = "Lava Serpent Szark", Kreide_T3 = "Flame Captain Ignus", Kreide_Boss = "Inferno King Pyros",
+	Eiszeit_T1 = "Polar Fighter Bjorka", Eiszeit_T2 = "Snow Samurai Yuki", Eiszeit_T3 = "Frost Reaper Mordan", Eiszeit_Boss = "Ice God Rymor",
+} :: { [string]: string }
+local dragonViews: { [string]: any } = {}
+
+--- Der Kampf, wie er an diesem Ort aussieht: dragon = true gibt Name, Figur (id "Dragon_...") und Drachen-Team.
+function Trainers.view(fight: any, dragon: boolean?): any
+	if type(fight) ~= "table" or not dragon then
+		return fight
+	end
+	local known = dragonViews[fight.id]
+	if known then
+		return known
+	end
+	local shared = game:GetService("ReplicatedStorage").Shared
+	local Dragons = require(shared.Config.Dragons) :: any
+	local Creatures = require(shared.Data.CreatureStats) :: any
+	local view = table.clone(fight)
+	view.id = "Dragon_" .. fight.id
+	view.name = Trainers.dragonNames[fight.id] or fight.name
+	view.team = {}
+	local used: { [string]: boolean } = {}
+	for index, dino in fight.team do
+		local creature = Creatures.get(dino.dinoId)
+		local source = if creature then creature.statsFrom else dino.dinoId
+		if used[source] and source == "Melanorosaurus" then
+			source = "Staurikosaurus" -- zweimal derselbe Drache im ersten Team: anderer gewöhnlicher
+		end
+		used[source] = true
+		local member = table.clone(dino)
+		member.dinoId = Dragons.idFor(source) or dino.dinoId
+		member.dragon = member.dinoId ~= dino.dinoId
+		view.team[index] = member
+	end
+	dragonViews[fight.id] = view
+	return view
+end
+
 --- Anzeige-Bezeichnung: "Trainer 2" oder "Boss".
 function Trainers.label(fight: Fight): string
 	if fight.kind == "Boss" then

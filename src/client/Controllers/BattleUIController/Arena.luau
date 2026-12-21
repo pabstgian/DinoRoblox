@@ -29,6 +29,7 @@ local Look = require(script.Parent:WaitForChild("BattleLook") :: ModuleScript)
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 local Anim = require(script.Parent:WaitForChild("Anim") :: ModuleScript)
+local ChristmasDecor = require(game:GetService("ReplicatedStorage").Shared.Modules.ChristmasDecor) :: any
 -- Politur 14.12.2026: Angriffs-Uhr (Zeitlupe/Pause im Angriffs-Labor; im Spiel Tempo 1) für Bewegung und Wackeln
 local FxClock = require(
 	game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Animations"):WaitForChild("Clock") :: ModuleScript
@@ -421,6 +422,12 @@ end
 function Arena:setUnits(units: { any })
 	local bySide: { [number]: { any } } = { [1] = {}, [2] = {} }
 	for _, unit in units do
+		-- Select the sculpt before spawning any allies, independent of unit order.
+		local dino = unit.dinos and unit.dinos[unit.active or 1]
+		local id = dino and type(dino.boss) == "table" and dino.boss.id
+		if id == "CinderKing" or id == "Frostveil" or id == "Stormhorn" or id == "SantaClausRex" then
+			self.raidBossRef = unit.ref
+		end
 		local list = bySide[unit.side]
 		if list ~= nil then
 			table.insert(list, unit)
@@ -444,7 +451,7 @@ function Arena:_slotCFrame(ref: number, side: number, size: Vector3): CFrame
 	local dir = if own then -1 else 1
 	local lane = self.lanes[ref] or { index = 1, count = 1 }
 	local x = dir * (A.gap * 0.5 + size.Z * 0.5)
-	local z = ((lane.count - 1) * 0.5 - (lane.index - 1)) * A.laneSpacing
+	local z = ((lane.count - 1) * 0.5 - (lane.index - 1)) * (if self.raidBossRef then 20 else A.laneSpacing)
 	local position = self.origin + Vector3.new(x, 0, z)
 	return CFrame.lookAt(position, position + Vector3.new(-dir, 0, 0))
 end
@@ -472,29 +479,48 @@ function Arena:spawn(ref: number, side: number, dino: any, dinoIndex: number)
 		scale = math.clamp(if ok and type(value) == "number" then value else 1, A.scaleMin, A.scaleMax)
 	end
 	local isYours = self.yourRef ~= nil and ref == self.yourRef and not isBoss
-	local ok, built = pcall(DinoBuilder.build, dino.id, {
-		variant = if type(dino.variant) == "string" then dino.variant else "None",
-		scale = scale,
-		level = if type(dino.level) == "number" then dino.level else nil,
-		rarity = if type(dino.rarity) == "string" then dino.rarity else nil,
-		fossil = fossil,
-		ownerUserId = if isYours then Players.LocalPlayer.UserId else nil,
-		nameplate = A.nameplate ~= false,
-		detail = self.detail,
-		animated = true,
-		anchored = true,
-		castShadow = not self.lowQuality,
-	})
+	local ok, built
+	if self.raidBossRef == ref and isBoss then
+		local Boss = require(script.Parent.Parent.Parent.Raids.Boss)
+		ok, built = pcall(Boss.build, dino.boss.id, 76)
+	else
+		ok, built = pcall(DinoBuilder.build, dino.id, {
+			variant = if type(dino.variant) == "string" then dino.variant else "None",
+			scale = scale,
+			level = if type(dino.level) == "number" then dino.level else nil,
+			rarity = if type(dino.rarity) == "string" then dino.rarity else nil,
+			fossil = fossil,
+			ownerUserId = if isYours then Players.LocalPlayer.UserId else nil,
+			nameplate = A.nameplate ~= false,
+			detail = self.detail,
+			animated = true,
+			anchored = true,
+			castShadow = not self.lowQuality,
+		})
+	end
 	if not ok or typeof(built) ~= "Instance" then
 		warn(`[BattleUI] Modell für {tostring(dino.id)} konnte nicht gebaut werden: {tostring(built)}`)
 		return
 	end
 	local model: Model = built
+	local lower, upper = A.scaleMin, A.scaleMax
+	if self.raidBossRef and not isBoss then
+		-- Read the built geometry so replacements and wide-winged species also
+		-- stay inside their lanes. Keep these bounds for post-fight growth.
+		local size = model:GetExtentsSize()
+		local largest = math.max(size.X, size.Y, size.Z, 0.1)
+		upper = scale * math.min(32 / largest, 16 / math.max(size.X, 0.1), 23 / math.max(size.Y, 0.1))
+		lower = math.min(upper, scale * 21 / largest)
+		local fit = math.clamp(scale, lower, upper)
+		if math.abs(fit - scale) > 0.001 then
+			DinoBuilder.setScale(model, fit)
+		end
+	end
 	if isYours then
 		-- Live-Wachstum nach dem Kampf (GrowthController, Leveling.XpGained/LevelUp)
 		model:SetAttribute("LiveGrowth", true)
-		model:SetAttribute("ScaleMin", A.scaleMin)
-		model:SetAttribute("ScaleMax", A.scaleMax)
+		model:SetAttribute("ScaleMin", lower)
+		model:SetAttribute("ScaleMax", upper)
 	end
 	local root = model.PrimaryPart
 	if root == nil then
@@ -504,6 +530,10 @@ function Arena:spawn(ref: number, side: number, dino: any, dinoIndex: number)
 	local size = model:GetExtentsSize()
 	model:PivotTo(self:_slotCFrame(ref, side, size))
 	model.Parent = self.folder
+	if not isBoss then
+		-- 21.12.2026: Weihnachts-Schmuck, zählt nicht zur Grösse. Kein Schlitten im Kampf.
+		ChristmasDecor.apply(model, { lite = self.lowQuality, noSleigh = true })
+	end
 
 	local highlight: Highlight = Util.create("Highlight", {
 		Adornee = model,
@@ -656,7 +686,7 @@ function Arena:setAvatars(specs: { any })
 					if self.destroyed then return end
 					self:_placeAvatar(spec.ref)
 					self:_fitCamera()
-				end)
+				end, spec.trainerId)
 			else
 				self:_placeAvatar(spec.ref)
 			end
@@ -667,7 +697,7 @@ end
 
 function Arena:_placeAvatar(ref: number)
 	local spec = self.avatarSpecs[ref]
-	if spec == nil or self.destroyed then
+	if spec == nil or self.destroyed or ref == self.raidBossRef then
 		return
 	end
 	local avatar = self.avatars[ref]
@@ -685,12 +715,12 @@ function Arena:_placeAvatar(ref: number)
 		local built = model :: Model
 		built.Name = "Avatar_" .. tostring(ref)
 		local extents = built:GetExtentsSize()
-		local scale = A.avatarHeight * (if spec.boss == true then 1.25 else 1) / math.max(extents.Y, 0.1)
+		local scale = A.avatarHeight * (if spec.boss == true then 1.25 else 1) / math.max(tonumber(built:GetAttribute("BodyHeight")) or extents.Y, 0.1) -- Flügel und Hörner zählen nicht
 		pcall(function()
 			built:ScaleTo(built:GetScale() * scale)
 		end)
 		built.Parent = self.folder
-		avatar = { model = built, height = built:GetExtentsSize().Y }
+		avatar = { model = built, height = if built:GetAttribute("BodyHeight") then extents.Y * scale else built:GetExtentsSize().Y }
 		if spec.trainerId then
 			avatar.pose = TrainerRig.animator(built, spec.trainerId)
 			local foot = built:FindFirstChild("LeftFoot") :: BasePart
@@ -705,7 +735,7 @@ function Arena:_placeAvatar(ref: number)
 	local actor = self.actors[ref]
 	local length = if actor ~= nil then actor.size.Z else 8
 	local x = dir * (A.gap * 0.5 + length * (1 + A.avatarBack))
-	local z = ((lane.count - 1) * 0.5 - (lane.index - 1)) * A.laneSpacing
+	local z = ((lane.count - 1) * 0.5 - (lane.index - 1)) * (if self.raidBossRef then 20 else A.laneSpacing)
 	if lane.count <= 1 then
 		z += (if own then -1 else 1) * A.avatarSide
 	end
@@ -760,7 +790,8 @@ function Arena:knockOut(ref: number)
 	actor.warnUntil = 0
 	table.insert(self.dyingActors, actor)
 	self:_playOn(actor, "KO")
-	task.delay(A.koLingerSeconds, function()
+	local bossFall = self.raidBossRef == ref
+	task.delay(if bossFall then math.max(1.5, A.koLingerSeconds) else A.koLingerSeconds, function()
 		if self.destroyed then
 			return
 		end
@@ -772,9 +803,10 @@ function Arena:knockOut(ref: number)
 			end
 			pcall(Anim.stop, actor.model, nil)
 			actor.model:Destroy()
+			if bossFall and not self.destroyed then self:_fitCamera() end
 		end)
 	end)
-	self:_fitCamera()
+	if not bossFall then self:_fitCamera() end
 end
 
 ---------------------------------------------------------------------------
@@ -1355,6 +1387,7 @@ function Arena:_fitCamera()
 	if #points == 0 then
 		addBox(Vector3.zero, Vector3.new(10, 0, 4), 6)
 	end
+	if self.raidBossRef then godly = false end
 	local focusLocal = Vector3.new(maxX * (A.cameraFocusShift or 0), maxH * A.cameraFocusHeight, 0)
 	if godly then
 		focusLocal = Vector3.new((left + rightEdge) * 0.36, maxH * 0.59, 0)
@@ -1905,6 +1938,7 @@ function Arena:_update(dt: number)
 		camera.CFrame = self.cameraCurrent * shake
 		camera.Focus = CFrame.new(self.cameraFocus)
 	end
+	if self.raidIntro then self.raidIntro() end
 	if clock >= (self.nextOcclusion or 0) then
 		self.nextOcclusion = clock + OCCLUSION_INTERVAL
 		local ok, err = pcall(function()

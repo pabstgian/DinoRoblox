@@ -5,8 +5,6 @@ local Luck = require(Config.Luck) :: any
 local Rebirth = require(Config.Rebirth) :: any
 local Data = require(script.Parent.Data) :: any
 local services = script.Parent.Services
-local barModule = services:FindFirstChild("LuckBarService")
-local bar: any = if barModule then require(barModule :: ModuleScript) else nil
 local machineModule = Config:FindFirstChild("TimeMachine")
 local machine: any = if machineModule then require(machineModule :: ModuleScript) else nil
 
@@ -25,10 +23,6 @@ function ConsoleStats.catalog(player: Player): { Stat }
 		{ key = "fossils", label = "Fossils", value = profile.currency, max = Data.Config.MaxCurrency },
 		{ key = "rebirths", label = "Rebirths", value = count, max = math.min(Rebirth.maxCount, Data.Config.MaxRebirths) },
 	}
-	if bar then
-		local value, max = bar.get(player)
-		table.insert(list, { key = "luckBar", label = "Glücksbalken", value = value, max = max })
-	end
 	-- Only edit the egg contribution to this run. Earned wins and lifetime egg counts stay intact.
 	if Luck.luckPerDraw > 0 then
 		local base = Luck.getEarnedLuck(profile.battle.luckWins, count, 0)
@@ -72,23 +66,19 @@ local function change(player: Player, key: any, amount: any, relative: boolean):
 		return { ok = false, message = "Kehre zuerst in die Dino-Welt zurück." }
 	end
 	local ok: boolean
-	if key == "luckBar" then
-		ok = bar.setValue(player, value)
-	else
-		-- Data.update marks the profile dirty and refreshes inventory. Using addCoins here
-		-- would count test funds as lifetime earnings, including on the leaderboard.
-		ok = Data.update(player, function(profile: any)
-			if key == "coins" then
-				profile.coins = value
-			elseif key == "fossils" then
-				profile.currency = value
-			elseif key == "rebirths" then
-				profile.rebirth.count = value
-			elseif key == "draws" then
-				profile.rebirth.draws = value
-			end
-		end)
-	end
+	-- Data.update marks the profile dirty and refreshes inventory. Using addCoins here
+	-- would count test funds as lifetime earnings, including on the leaderboard.
+	ok = Data.update(player, function(profile: any)
+		if key == "coins" then
+			profile.coins = value
+		elseif key == "fossils" then
+			profile.currency = value
+		elseif key == "rebirths" then
+			profile.rebirth.count = value
+		elseif key == "draws" then
+			profile.rebirth.draws = value
+		end
+	end)
 	if not ok then
 		return { ok = false, message = "Spielstand konnte nicht aktualisiert werden." }
 	end

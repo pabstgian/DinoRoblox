@@ -55,6 +55,7 @@ local Theme = require(script.Parent.Theme)
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ConfigFolder = Shared:WaitForChild("Config")
+local DeviceMode = require(Shared:WaitForChild("Modules"):WaitForChild("DeviceMode") :: ModuleScript)
 local DinoBuilder = require(Shared:WaitForChild("Modules"):WaitForChild("DinoBuilder") :: ModuleScript)
 local Luck = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
 local DinosConfig = require(ConfigFolder:WaitForChild("Dinos") :: ModuleScript)
@@ -121,9 +122,9 @@ Kit.Settings = {
 -- Geräte und Grösse
 ---------------------------------------------------------------------------
 
---- true auf dem Handy/Tablet ohne Tastatur.
+--- Layout and model budgets follow the resolved mode, independent of input.
 function Kit.isMobile(): boolean
-	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	return DeviceMode.isPhone()
 end
 
 local guiRoot: ScreenGui? = nil
@@ -186,6 +187,10 @@ end
 function Kit.refreshLayout()
 	updateScale()
 end
+
+DeviceMode.onChanged(function()
+	updateScale()
+end)
 
 --- Grösse des Menü-Bereichs in virtuellen Pixeln.
 function Kit.getViewport(): Vector2
@@ -589,7 +594,7 @@ function Kit.bounce(button: GuiButton, hoverScale: number?, pressScale: number?)
 	local scale = motionScale(button)
 	local hover = false
 	local down = false
-	local touch = Kit.isMobile()
+	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	local up = hoverScale or Theme.anim.hoverScale
 	local press = pressScale or Theme.anim.pressScale
 	local function go()

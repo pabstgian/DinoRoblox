@@ -131,8 +131,8 @@ local function encodeProgress(progress: { [string]: number }): string
 end
 
 --- Boss-Name eines Zeitalters (für Hinweise), sonst die Zeitalter-ID.
-local function bossName(age: string): string
-	local fight = Trainers.get(age, Eggs.BOSS_STEP)
+local function bossName(age: string, dragon: boolean?): string
+	local fight = Trainers.view(Trainers.get(age, Eggs.BOSS_STEP), dragon)
 	return if fight then fight.name else age
 end
 
@@ -185,7 +185,7 @@ local function buildState(player: Player, progress: { [string]: number }): { [st
 		table.insert(ages, { id = age, open = open, step = progress[age] or 0, nextFight = nextStep })
 		local list: { any } = {}
 		for _, fight in Trainers.forAge(age) do
-			table.insert(list, fightView(fight, progress[age] or 0, nextStep, open, dragon))
+			table.insert(list, fightView(Trainers.view(fight, dragon), progress[age] or 0, nextStep, open, dragon))
 		end
 		fights[age] = list
 	end
@@ -301,7 +301,7 @@ function AgeService.recordFightWin(player: Player, age: string, step: number, dr
 			newAge = other
 		end
 	end
-	local fight = Trainers.get(age, step)
+	local fight = Trainers.view(Trainers.get(age, step), isDragon)
 	if isDragon ~= Dragons.isActive(player) then
 		-- während des Kampfs die Welt gewechselt: gespeichert ist der Sieg, angezeigt wird der Stand des jetzigen Orts
 		AgeService.refresh(player)

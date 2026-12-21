@@ -53,6 +53,7 @@ local DEFAULT_SETTINGS = {
 	preview3D = true,
 	showOwnCompanions = true,
 	showOtherCompanions = true,
+	christmasOutfits = true, -- 21.12.2026: Weihnachts-Schmuck an allen Dinos
 	menuScale = 1,
 	victoryAnimation = "", -- "" = unbekannt (Server-Standard)
 	tooltips = false, -- 12.12.2026: Tooltips aus (Kit.Settings.tooltips)
@@ -61,6 +62,7 @@ local DEFAULT_SETTINGS = {
 local values: { [string]: any } = {}
 local signals: { [string]: Util.Signal } = {}
 local dinoIndex: { [string]: any } = {}
+local parkIndex: { [string]: any } = {} -- 21.12.2026: Ausstellungsstücke im Park (nicht im Inventar)
 local lastRefresh: { [string]: number } = {}
 
 local function signalFor(key: string): Util.Signal
@@ -103,6 +105,19 @@ function State.getDinos(): { any }
 	local inventory = values.inventory
 	if type(inventory) == "table" and type(inventory.dinos) == "table" then
 		return inventory.dinos
+	end
+	return {}
+end
+
+--- 21.12.2026: Ausstellungsstücke im eigenen Park (seit einem Rebirth nur noch dort). Sie fehlen in getDino/getDinos.
+function State.getParkDino(uid: string): any?
+	return parkIndex[uid]
+end
+
+function State.getParkDinos(): { any }
+	local inventory = values.inventory
+	if type(inventory) == "table" and type(inventory.parkDinos) == "table" then
+		return inventory.parkDinos
 	end
 	return {}
 end
@@ -156,6 +171,12 @@ local function setInventory(snapshot: any)
 	for _, dino in snapshot.dinos do
 		if type(dino) == "table" and type(dino.uid) == "string" then
 			dinoIndex[dino.uid] = dino
+		end
+	end
+	table.clear(parkIndex)
+	for _, dino in if type(snapshot.parkDinos) == "table" then snapshot.parkDinos else {} do
+		if type(dino) == "table" and type(dino.uid) == "string" then
+			parkIndex[dino.uid] = dino
 		end
 	end
 	State.set("inventory", snapshot)

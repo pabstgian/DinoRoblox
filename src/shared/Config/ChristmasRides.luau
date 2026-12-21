@@ -1,0 +1,107 @@
+--!strict
+--[[
+	ChristmasRides.luau – Werte der Reittiere aus dem Weihnachts-Shop (21.12.2026): Santa-Schlitten und Rentier-Raptor.
+	NICHT in Config/init eingetragen, direkt laden. Kauf und Preis: Config/Christmas.shop (gleiche id).
+	Server: ChristmasItemsService, Client: ChristmasRideController.
+
+	NEUES GEFÄHRT: Eintrag in list (id = id in Config/Christmas.shop, Besitz = Attribut "Xmas_<id>"). Dazu ein Modul in
+	Shared/Modules mit dem Namen aus `module` (fehlt es, gibt es das Gefährt noch nicht, kein Knopf):
+	    ride(opts) -> Model        opts = { fine = eigener PC, phone = Handy, low = weit weg }. Boden = y 0, vorne = -Z,
+	                               PrimaryPart "Root" verankert, alles daran gehängt (ChristmasModels.weld)
+	    follow(model, dt, now, info) freiwillig, je Bild, nachdem das Modell steht (Gespann, Spur)
+	    step(model, dt, now, info) freiwillig, je Bild. info = { speed, turn (rad/s), ground (Vector3), player, own }.
+	                               Rückgabe: Höhe über dem Boden in Studs (schwebt) oder nil
+	`world`: "dino" | "dragon" | nil (überall). Zwei Gefährte dürfen dieselbe Taste haben, wenn ihre Welten verschieden sind.
+	Tempo, Anfahren, Drehen, Sitzhöhe: Felder wie unten. Prüfung beim Server gilt für alle gleich.
+]]
+
+local Machine = require(script.Parent:WaitForChild("TimeMachine") :: ModuleScript) :: any
+
+local ChristmasRides = {}
+
+--- Spieler-Attribut (Server): womit der Spieler gerade fährt ("Sleigh" | "Reindeer"), sonst nil.
+ChristmasRides.attribute = "XmasRide"
+--- Spieler-Attribut (Server): true = Dino-Spur ausgeschaltet.
+ChristmasRides.trailOffAttribute = "XmasTrailOff"
+
+ChristmasRides.list = {
+	{
+		id = "Sleigh", icon = "🛷", label = "Sleigh",
+		key = Enum.KeyCode.V, gamepad = Enum.KeyCode.DPadUp,
+		--- Tempo in Studs/s (Laufen 16, Sprint 26), Anfahren (Studs/s je Sekunde), Drehen (Grad/s)
+		speed = 46, accel = 26, turn = 150,
+		--- so viel höher sitzt der Reiter, und so weit liegt der Sitz hinter der Modellmitte
+		raise = 0.1, seat = 0.35,
+		--- Gespann (Wunsch des Nutzers): 4 Rentier-Raptoren in zwei Paaren. forward = so weit vor dem Schlitten (erstes Paar)
+		--- oder vor dem Paar dahinter, side = Abstand zur Mitte. reach = so weit voraus bremst er vor Wänden.
+		world = "dino",
+		team = { { forward = 6.6, side = 1.75 }, { forward = 8.4, side = 1.4 } }, reach = 23,
+	},
+	{
+		id = "Reindeer", icon = "🦌", label = "Reindeer",
+		key = Enum.KeyCode.G, gamepad = Enum.KeyCode.DPadRight,
+		speed = 34, accel = 40, turn = 420,
+		raise = 1.25, seat = -0.9,
+	},
+	{
+		-- Drachen-Schlitten: Modell und Flug kommen aus Shared/Modules/DragonSleigh (andere Sitzung)
+		id = "DragonSleigh", icon = "🐉", label = "Sleigh", module = "DragonSleigh",
+		--- true = noch nicht fahrbereit: kein Verkauf ("Coming soon"), kein Fahr-Knopf. Zeile löschen, sobald er fährt.
+		soon = true,
+		key = Enum.KeyCode.V, gamepad = Enum.KeyCode.DPadUp,
+		speed = 50, accel = 26, turn = 150,
+		raise = 0.1, seat = 0.35,
+		world = "dragon", reach = 24,
+		--- Flug (Shared/Modules/DragonFlight): Höhe über dem Platz von low bis high, start beim Aufsteigen, climb = Studs/s
+		--- beim Steigen und Sinken. Grenzen der Inseln: Config/RideBounds.
+		fly = { low = 6, high = 14, start = 8, climb = 11 },
+	},
+}
+ChristmasRides.byId = {} :: { [string]: any }
+for _, ride in ChristmasRides.list do
+	ChristmasRides.byId[ride.id] = ride
+end
+
+--- In welcher Welt ist der Spieler? "dino" oder "dragon" (Server-Attribut)
+function ChristmasRides.worldOf(player: Player): string
+	return if player:GetAttribute(Machine.attributes.world) ~= nil then "dragon" else "dino"
+end
+
+--- Ist das Gefährt fertig gebaut? Der Server verkauft es sonst nicht (MonetizationService/ShopPacks).
+function ChristmasRides.ready(id: string): boolean
+	local def = ChristmasRides.byId[id]
+	return def ~= nil and def.soon ~= true
+		and (def.module == nil or script.Parent.Parent.Modules:FindFirstChild(def.module) ~= nil)
+end
+
+--- Gibt es dieses Gefährt, und passt es zur Welt des Spielers? (Besitz prüft der Aufrufer)
+function ChristmasRides.fits(player: Player, def: any): boolean
+	-- XmasRideTest (setzt nur der Server, Admin-Panel): auch noch nicht freigegebene Gefährte fahren; verkauft wird nichts
+	return (def.world == nil or def.world == ChristmasRides.worldOf(player))
+		and (ChristmasRides.ready(def.id) or player:GetAttribute("XmasRideTest") == true)
+end
+
+--- Server-Prüfung
+ChristmasRides.server = {
+	checkSeconds = 0.25,
+	--- erlaubt: Tempo x tolerance + slack Studs/s. So viele Messungen in Folge darüber = absteigen und Pause.
+	tolerance = 1.35, slack = 8, strikes = 5, blockSeconds = 6,
+	--- weiter als so viele Studs in einer Messung = Teleport (Reise, Park, Portal): absteigen
+	teleportStuds = 60,
+}
+
+--- Anzeige
+ChristmasRides.view = {
+	--- ab hier das einfache Schlitten-Modell, ab hier gar keines
+	lowDistance = 70, lowDistancePhone = 35, hideDistance = 260,
+}
+
+ChristmasRides.texts = {
+	busy = "You can't ride right now.",
+	wait = "Please wait a moment.",
+	flySpace = "Not enough space to take off. Step into the open!",
+	flyKeys = "Space = fly up, C = fly down",
+	flyKeysGamepad = "R2 = fly up, L2 = fly down",
+}
+
+return ChristmasRides

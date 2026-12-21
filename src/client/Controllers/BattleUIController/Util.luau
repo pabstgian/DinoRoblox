@@ -866,9 +866,23 @@ function Util.variantColor(variantId: string?): Color3
 end
 
 --- Name der Spezialfähigkeit eines Kämpfers (Boss: aus Config.Battle.bossRaid).
-function Util.specialName(dino: any): string
+--- attackId (21.12.2026): laufende Attacke eines Event-Bosses mit mehreren Attacken (Zusatzfeld im Kampf-Ereignis).
+function Util.specialName(dino: any, attackId: any?): string
 	if type(dino) ~= "table" then
 		return T.special
+	end
+	if type(attackId) == "string" and type(dino.boss) == "table" then
+		local boss: any = Config.Battle.getBoss(dino.boss.id)
+		if boss ~= nil and type(boss.specials) == "table" then
+			for _, special in boss.specials do
+				if special.id == attackId then
+					return special.name
+				end
+			end
+			if type(boss.superSpecial) == "table" and boss.superSpecial.id == attackId then
+				return boss.superSpecial.name
+			end
+		end
 	end
 	if type(dino.boss) == "table" and type(dino.boss.id) == "string" then
 		local boss = Config.Battle.getBoss(dino.boss.id)

@@ -10,9 +10,9 @@
 	ersten Epic (Epic A). Andere Glücksquellen (Siege, Rebirths, Pets) zählen hier nicht ("feste Chancen").
 
 	Modell im Shop/Stand: Shared/Modules/SecretEgg.build(static, egg.model).
-	kind = "Secret": Glücksbalken zählt 3 Punkte (Config/LuckBar pointsByKind), Secret wird nie garantiert.
+	kind = "Secret".
 
-	Kauf (Nutzer 18.12.2026): NUR Robux. 1 Ei 199, 3 Eier 549, 10 Eier 1699 (SecretEggs.products).
+	Kauf (Nutzer 18.12.2026): NUR Robux. 1 Ei 99, 3 Eier 249, 10 Eier 799 (SecretEggs.products).
 	Drei Dev-Products für alle 5 Eier: der Spieler wählt das Ei vorher, der Server merkt sich die Wahl.
 	Produkt-IDs sind 0, bis der Nutzer die Produkte anlegen lässt. Namen nach Thema (displayName).
 	Die 5 Secret-Dinos fehlen noch in Shared/Data; SecretEggs.validate() meldet das.
@@ -64,12 +64,12 @@ SecretEggs.list = {
 		epicA = "WoollyRhino", epicB = "Megaloceros", legendary = "DireBear", mythic = "Mammoth" },
 } :: { SecretEgg }
 
---- Robux-Pakete (Preise vom Nutzer 20.12.2026). Gelten für jedes der 5 Eier; id 0 = noch nicht angelegt.
+--- Robux-Pakete (Preise vom Nutzer 21.12.2026). Gelten für jedes der 5 Eier; id 0 = noch nicht angelegt.
 SecretEggs.currency = "Robux"
 SecretEggs.products = {
 	{ key = "SecretEgg1", count = 1, priceRobux = 99, id = 0 },
-	{ key = "SecretEgg3", count = 3, priceRobux = 299, id = 0 },
-	{ key = "SecretEgg10", count = 10, priceRobux = 999, id = 0 },
+	{ key = "SecretEgg3", count = 3, priceRobux = 249, id = 0 },
+	{ key = "SecretEgg10", count = 10, priceRobux = 799, id = 0 },
 }
 
 SecretEggs.byId = {} :: { [string]: SecretEgg }
