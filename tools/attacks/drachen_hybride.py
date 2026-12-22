@@ -22,10 +22,11 @@ STEHT = dict(hindSwing=0, hindKnee=0, frontSwing=0, frontKnee=0)            # au
 SITZT = dict(hindSwing=0.1, hindKnee=0.1, frontSwing=0.18, frontKnee=0.2)   # sitzend oder liegend: nur kleine Schritte
 LAEUFT = dict(gait="biped", airborne=False, groundWingBeat=True, wingFlapIdle=0.1, wingIdleHz=0.6, wingBeatWalk=0.15, wingHz=0.9)  # Vogel-Plan am Boden
 OWN = {n: STEHT for n in "Ibexcrag Auroragale".split()}
-OWN.update({n: SITZT for n in "Colossun Maskerion Orbitellar Prismfenn Twinguard".split()})
-OWN.update({n: LAEUFT for n in "Flamopal Iridoscope Quartzstrix Duolume Lyrafrost".split()})
+OWN.update({n: SITZT for n in "Colossun Maskerion Orbitellar Prismfenn Twinguard Hibermaw Yetipuff".split()})
+OWN.update({n: LAEUFT for n in "Flamopal Iridoscope Quartzstrix Duolume Lyrafrost Eggloo Thundernox".split()})
 OWN.update(
-    Pyronest={**LAEUFT, **STEHT}, Quillshard={**LAEUFT, **SITZT},
+    Pyronest={**LAEUFT, **STEHT}, Quillshard={**LAEUFT, **SITZT}, Snowhoot={**LAEUFT, **SITZT},
+    Cragdelver=dict(gait="none", groundWingBeat=True, wingFlapIdle=0.1, wingIdleHz=0.5),   # steckt im Krater
     Opalash=dict(gait="wingWalk", airborne=False, wingFlapIdle=0, wingSpread=False, stepHz=1.0, strideK=3.5, frontSwing=0.3),
     Selenoctis=dict(wingFlapIdle=0.04, wingFlapWalk=0.12, wingHz=1.0, wingIdleHz=0.5),   # Flügel sind ein Umhang
 )
@@ -54,7 +55,7 @@ RULES = [  # (Muster, Funktion(Treffer) -> [(Art, Ausschlag, Hz, Phase)])
     # schwebt frei
     (r"(Star|Pearl|Planet|Smoke|Shard|Float|Rune|Cube|Prism|Spark|Ember)\D*(\d*)$", lambda m: [("ty", 0.14, 0.25, nr(m[2]) * 1.4)]),
     # sitzt am Körper und wippt
-    (r"(Crown|Crest|Hood|Cloak|Cape|Sail|Mane|Quills|Dorsal|Antlers?|Flower|Leaf|Fin|Claw|Pincer|Horn|Scythe|Trunk|Tusk|Sun|Orb|Ball|Comet|Crystal|Cloud|Flame|Galaxy|Club|Blade|Sword|Lyre|Scepter|Mace|Hammer|Mallet|Stinger)\w*$", lambda m: [("x", 0.05, 0.3, 0)]),
+    (r"(Crown|Crest|Hood|Cloak|Cape|Sail|Mane|Quills|Dorsal|Antlers?|Flower|Leaf|Fin|Claw|Pincer|Horn|Scythe|Trunk|Tusk|Sun|Orb|Ball|Comet|Crystal|Cloud|Flame|Galaxy|Club|Blade|Sword|Lyre|Scepter|Mace|Hammer|Mallet|Stinger|Hand$)\w*$", lambda m: [("x", 0.05, 0.3, 0)]),
 ]
 EXTRA = {"Auroragale": [("Ring", "sy", 0, 0.1, 0)]}   # der Wirbel dreht sich
 
