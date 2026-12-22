@@ -543,7 +543,10 @@ local function watch()
 					local _, root = Teleport.characterParts(player)
 					if root then
 						local at = gates[choice.key]:PointToObjectSpace(root.Position)
-						if math.abs(at.X) < area.x and math.abs(at.Z) < area.z and at.Y > -2 and at.Y < area.height then
+						local late = os.clock() - choice.readyAt > Cfg.unused.seconds
+						if at.Magnitude > (if late then Cfg.unused.near else Cfg.maxDistance) then
+							forget(player) -- weggegangen: Tor weg, der Christbaum steht wieder da
+						elseif math.abs(at.X) < area.x and math.abs(at.Z) < area.z and at.Y > -2 and at.Y < area.height then
 							go(player, choice)
 						end
 					end

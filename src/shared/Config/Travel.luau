@@ -80,6 +80,9 @@ Travel.build = { seconds = 1.7, removeSeconds = 0.3, ready = 1.5 }
 Travel.enter = { x = 5.4, z = 5, height = 16, every = 0.1 }
 --- So nah am Tor muss man stehen, um ein Ziel zu wählen (Studs).
 Travel.maxDistance = 90
+--- 22.12.2026 (Wunsch des Nutzers: der Christbaum steht immer da, ausser man wählt gerade ein Portal): Wer weiter weg ist
+--- als maxDistance (Park, Arena), oder nach `seconds` nicht näher als `near` (Studs) am Tor steht, verliert die Wahl.
+Travel.unused = { seconds = 45, near = 40 }
 
 Travel.text = {
 	title = "Travel",
