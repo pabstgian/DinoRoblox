@@ -314,9 +314,11 @@ local function originValue(eggId: string?, dinoId: string?, isHybrid: boolean?):
 	if source then return eggValue(source), source.age end
 	if not dinoId then return nil end
 	local hybrid = if isHybrid then Hybrids.get(dinoId) else nil
-	if hybrid then
+	-- 22.12.2026: Hybrid-Drachen aus dem Labor rechnen wie Dino-Hybride mit dem besseren Elternteil
+	local parents: { string }? = if hybrid then hybrid.parents else (require :: any)(script.Parent:WaitForChild("Dragons")).parentDinos(dinoId)
+	if parents then
 		local best, bestAge = 0, nil
-		for _, parent in hybrid.parents do
+		for _, parent in parents do
 			local id = Eggs.homeEggOf(parent)
 			if id then
 				local value = eggValue(Eggs.byId[id])

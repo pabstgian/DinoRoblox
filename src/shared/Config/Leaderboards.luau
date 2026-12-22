@@ -507,12 +507,14 @@ function Leaderboards.rarestScore(rarityId: string?, variantId: string?, isHybri
 	local variant = if variantId then Variants.byId[variantId] else nil
 	local code = rarity.order * r.rarityFactor + (if variant then variant.order else 0) * r.variantFactor
 	local oneIn: number
-	if isHybrid then
+	-- 22.12.2026: Hybrid-Drachen aus dem Labor zählen wie Dino-Hybride (beide Eltern gezogen)
+	local dragonParents = ((require :: any)(script.Parent.Dragons)).parentDinos(dinoId)
+	if isHybrid or dragonParents then
 		code += r.hybridBonus
 		-- Hybrid: beide Eltern müssen gezogen werden
 		local Hybrids = (require :: any)(script.Parent.Hybrids)
 		local info = if dinoId and Hybrids.byId then Hybrids.byId[dinoId] else nil
-		local parents = if type(info) == "table" then info.parents else nil
+		local parents = dragonParents or (if type(info) == "table" then info.parents else nil)
 		if type(parents) == "table" and #parents > 0 then
 			local Eggs = (require :: any)(script.Parent.Eggs)
 			oneIn = 1

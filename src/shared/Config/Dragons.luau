@@ -33,6 +33,8 @@ export type Slot = {
 	age: string?,
 	rarity: string?,
 	boost: number?,
+	--- nur Fusions-Hybride (Config/DragonHybrids): Dino-Arten der beiden Eltern-Drachen
+	parents: { string }?,
 }
 
 local Dragons = {}
@@ -268,6 +270,11 @@ Dragons.extraSlots = {
 	{ kind = "Hybrid", id = "Hybrid_Moonglacier", age = "Eiszeit", rarity = "Mythic", dino = "Sabertooth", egg = "", boost = 0.989, name = "Moonglacier", model = "Moonglacier", special = "Frozen Moon", text = "A moon of ice sinks down and breaks apart on the enemy." },
 } :: { Slot }
 
+-- 22.12.2026 (Wunsch des Nutzers): Hybride aus dem DNA-Labor der Drachenwelt (Liste und Werte in Config/DragonHybrids)
+for _, slot in (require :: any)(script.Parent:WaitForChild("DragonHybrids")) do
+	table.insert(Dragons.extraSlots, slot)
+end
+
 local byId: { [string]: Slot } = {}
 local byDino: { [string]: Slot } = {}
 for _, list in { Dragons.slots, Dragons.extraSlots } do
@@ -321,11 +328,46 @@ function Dragons.nameFor(dinoId: string): string
 	return if slot and slot.name ~= "" then slot.name else dinoId
 end
 
+--- 22.12.2026: Fusions-Hybride { id, displayName, rarity, parents = { Drachen-ID, Drachen-ID } } (Form wie Config/Hybrids.list).
+Dragons.fusions = {} :: { { id: string, displayName: string, rarity: string, parents: { string } } }
+local fusionOf: { [string]: { [string]: any } } = {}
+for _, slot in Dragons.extraSlots do
+	local parents = slot.parents
+	if parents ~= nil then
+		local a, b = Dragons.idPrefix .. parents[1], Dragons.idPrefix .. parents[2]
+		local def = { id = Dragons.idPrefix .. (slot.id :: string), displayName = slot.name, rarity = slot.rarity :: string, parents = { a, b } }
+		table.insert(Dragons.fusions, def)
+		fusionOf[a] = fusionOf[a] or {}
+		fusionOf[b] = fusionOf[b] or {}
+		fusionOf[a][b] = def
+		fusionOf[b][a] = def
+	end
+end
+
+--- Hybrid-Drache zu zwei Eltern-Drachen (Reihenfolge egal) oder nil.
+function Dragons.getHybridFor(idA: any, idB: any): any
+	local row = if Dragons.live and type(idA) == "string" then fusionOf[idA] else nil
+	return if row and type(idB) == "string" then row[idB] else nil
+end
+
+--- Dino-Arten der beiden Eltern eines Fusions-Hybrids, sonst nil.
+function Dragons.parentDinos(id: any): { string }?
+	local slot = if type(id) == "string" then byId[id] else nil
+	return if slot then slot.parents else nil
+end
+
 --- Hybrid-Drachen einer Insel nach Seltenheit (gleiche Form wie die Ei-Pools): { Rare = { id }, ... }.
-function Dragons.hybridPool(age: string): { [string]: { string } }
+--- 22.12.2026: dazu die Fusions-Hybride wie beim Hybrid-Ei der Dinos: ein Elternteil liegt im Ei (inEgg = Dino-Arten des
+--- Eis) und allowed(Seltenheit) ist true. Ohne inEgg nur die Hybride der Insel.
+function Dragons.hybridPool(age: string, inEgg: { [string]: boolean }?, allowed: ((string) -> boolean)?): { [string]: { string } }
 	local pool: { [string]: { string } } = {}
 	for _, slot in Dragons.extraSlots do
-		if slot.kind == "Hybrid" and slot.age == age then
+		local parents = slot.parents
+		local fits = slot.age == age
+		if parents ~= nil then
+			fits = inEgg ~= nil and (inEgg[parents[1]] or inEgg[parents[2]]) == true and (allowed == nil or allowed(slot.rarity :: string))
+		end
+		if slot.kind == "Hybrid" and fits then
 			local rarity = slot.rarity :: string
 			pool[rarity] = pool[rarity] or {}
 			table.insert(pool[rarity], Dragons.idPrefix .. (slot.id :: string))

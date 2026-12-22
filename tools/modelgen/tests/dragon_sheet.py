@@ -275,10 +275,10 @@ def sheet(out, specs, px=12.0, cols=4):
 
 
 def liste():
-    """Name -> (Seltenheit, Grösse 1-10) aus docs/drachen/drachen-liste.md und drachen-neu26.md."""
+    """Name -> (Seltenheit, Grösse 1-10) aus docs/drachen/drachen-liste.md, drachen-neu26.md und drachen-hybride.md."""
     import re
     text = ""
-    for f in ("drachen-liste.md", "drachen-neu26.md"):
+    for f in ("drachen-liste.md", "drachen-neu26.md", "drachen-hybride.md"):
         text += open(os.path.join(HERE, "..", "..", "..", "docs", "drachen", f), encoding="utf-8").read()
     return {m[1]: (m[2], int(m[3])) for m in re.finditer(r"\| \*\*(\w+)\*\* \| (\w+) \| (\d+) \|", text)}
 
