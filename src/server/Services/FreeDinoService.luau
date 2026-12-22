@@ -124,6 +124,11 @@ local function claim(player: Player)
 	return reply(player, true, nil)
 end
 
+--- Nur Admin-Panel (ConsoleTests): Stand neu an den Client schicken.
+function FreeDinoService.refresh(player: Player)
+	push(player)
+end
+
 function FreeDinoService:Init()
 	remotes.GetState = Net.func(SYSTEM, "GetState")
 	remotes.Claim = Net.func(SYSTEM, "Claim")

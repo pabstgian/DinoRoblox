@@ -69,7 +69,7 @@ local function overlays(s)
 		{6.29,9.02,"Aureon! Bring back the light!"},
 	} else {
 		{.62,2.96,"Do you hear that?"},
-		{3.13,5.74,"Ein letzter Herzschlag."},
+		{3.13,5.74,"One last heartbeat."},
 		{6.29,9.02,"Malgrath! Devour the sun!"},
 	}
 	name.Text=if s.angel then "A U R E O N" else "M A L G R A T H"

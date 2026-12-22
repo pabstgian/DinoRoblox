@@ -2094,6 +2094,48 @@ function PlaytimeService.skipAll(player: Player): (boolean, string)
 end
 
 ---------------------------------------------------------------------------
+-- Nur Admin-Panel (ConsoleTests, 22.12.2026): nächste Belohnung sofort bereit, die Anzeige oben erscheint
+---------------------------------------------------------------------------
+
+--- login = Tagesbelohnung statt Spielzeit-Belohnung. Sind alle abgeholt, beginnt die Reihe von vorne.
+function PlaytimeService.testReady(player: Player, login: boolean): boolean
+	local st, profile = states[player], getProfile(player)
+	if st == nil or not st.ready or profile == nil or not ENABLED then
+		return false
+	end
+	if login then
+		Data.update(player, function(p: any)
+			p.playtime.loginDay = utcDay() - 1
+		end)
+		local pos = dailyInfo(getProfile(player))
+		pushState(player, st, { text("dailyReady", { day = pos }) }, nil)
+		return true
+	end
+	flush(player, st, true)
+	local target: number? = nil
+	for _, reward in rewards do
+		if not isClaimed(profile, reward.minutes) then
+			target = reward.minutes
+			if totalSeconds(profile, st) < reward.minutes * 60 then
+				break
+			end
+		end
+	end
+	local again = target == nil
+	local goal: number = target or rewards[1].minutes
+	Data.update(player, function(p: any)
+		if again then
+			p.playtime.claimed = {}
+			p.playtime.seconds = 0
+		end
+		p.playtime.seconds = math.max(math.floor(num(p.playtime.seconds, 0)), goal * 60)
+	end)
+	st.notified = {}
+	pushState(player, st, collectNewlyReady(player, st), nil)
+	return true
+end
+
+---------------------------------------------------------------------------
 -- Takt: zählen, AFK, Speichern, Abgleich
 ---------------------------------------------------------------------------
 

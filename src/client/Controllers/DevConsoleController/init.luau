@@ -11,6 +11,7 @@ local hex = Color3.fromHex
 local center, right = Enum.TextXAlignment.Center, Enum.TextXAlignment.Right
 
 local pages = {
+	{ "tests", "Testliste", "check", "Testliste", "Bereitstellen, anschauen, abhaken" }, -- 22.12.2026
 	{ "home", "Übersicht", "menu", "Schnellzugriff", "Fortschritt und Tests" },
 	{ "eggs", "Eier öffnen", "eggGolden", "Eier öffnen", "Kostenlos • auch gesperrte Eier" },
 	{ "grant", "Dinos geben", "dino", "Dinos geben", "Neue Exemplare für dein Inventar" },
@@ -152,6 +153,8 @@ local function createPanel(modeKey, getCatalogRemote, doRemote)
 			require(folder.ConsoleStatsPage).render(ctx)
 		elseif active == "xmas" then
 			require(folder.ConsoleChristmasPage).render(ctx)
+		elseif active == "tests" then
+			require(folder.ConsoleTestPage).render(ctx)
 		elseif active ~= "sounds" then
 			tools[active](ctx)
 		end
@@ -183,6 +186,7 @@ local function createPanel(modeKey, getCatalogRemote, doRemote)
 		local ctx = {
 			ui = UI, parent = content, catalog = catalog, state = states[id],
 			status = report, go = go,
+			hide = function() if valid() then window.Visible = false end end,
 			send = function(...) if valid() then send(...) end end,
 			redraw = function() if valid() then render() end end,
 			preview = if not progressOnly and catalog.hasGodlyPreview then preview else nil,
@@ -376,7 +380,7 @@ local function createPanel(modeKey, getCatalogRemote, doRemote)
 			local id, text, icon = def[1], def[2], def[3]
 			if id == "sounds" and not soundBoard then continue end
 			local reset = id == "reset"
-			local button = UI.button(body, "", 12, if reset then 426 else 10 + (i - 1) * 44, 166, 42,
+			local button = UI.button(body, "", 12, if reset then 426 else 8 + (i - 1) * 40, 166, 38,
 				if reset then hex("442737") else hex("14383E"), function() go(id) end)
 			button.Name = "Tab_" .. id
 			button.MouseEnter:Connect(function()
@@ -385,11 +389,11 @@ local function createPanel(modeKey, getCatalogRemote, doRemote)
 			button.MouseLeave:Connect(function()
 				if active ~= id then button.BackgroundTransparency = 1 end
 			end)
-			UI.icon(button, icon, 12, 9, 24)
+			UI.icon(button, icon, 12, 7, 24)
 			nav[id] = {
 				button = button, title = def[4], hint = def[5],
-				text = UI.text(button, text, 46, 0, 120, 42, 14, C.muted),
-				strip = UI.box(button, 0, 10, 3, 22, if reset then C.red else C.accent, 2),
+				text = UI.text(button, text, 46, 0, 120, 38, 14, C.muted),
+				strip = UI.box(button, 0, 8, 3, 22, if reset then C.red else C.accent, 2),
 			}
 		end
 		UI.box(body, 18, 409, 154, 1, C.line)

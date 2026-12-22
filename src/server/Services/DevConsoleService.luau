@@ -9,8 +9,7 @@
 	                                     LogService:GetLogHistoryAsync NUR im Team-Test geht (sonst Fehler). Dort nur
 	                                     für den Besitzer des Spiels und TESTER_USER_IDS.
 	    Live-Spiel                       Vollzugriff nur für das Konto aus Server.CanUseLiveConsole.
-	                                     Bis TEMP_LIVE_PROGRESS_UNTIL können andere Spieler ihren eigenen
-	                                     Fortschritt ändern. Die Freigabe endet, die Änderungen bleiben.
+	                                     Andere Spieler: nichts (TEMP_LIVE_PROGRESS_UNTIL = 0, seit 22.12.2026 aus).
 	ACHTUNG: Live-Spiel und Team-Test benutzen die ECHTEN Spielstände (kein "_Studio"-Speicher).
 	Was die Konsole dort gibt oder zurücksetzt, gilt für den echten Spielstand dieses Kontos.
 
@@ -26,6 +25,7 @@
 	    potion     Glückstrank-Zeit einer Stufe (Config/Luck.luau potionTiers) direkt verlängern
 	    meteor     Meteoritenschauer sofort starten (für alle auf dem Server; MeteorEventService.trigger, 15.12.2026)
 	    christmas  Weihnachts-Tests: Schlitten, Rentier, Drachen-Schlitten, Geschenke, Boss, Schnee ... (ConsoleChristmas)
+	    tests      Testliste vor dem Release: Häkchen, Reisen, Belohnungen und Teams bereitstellen (ConsoleTests, 22.12.2026)
 	    completeBiomes  Alle Dino-Zeitalter abschliessen, ohne Belohnungen zu vergeben
 	    timeMachine     Zusätzlich Rebirths bis zur Zeitmaschine und nächste Kamerafahrt freischalten (falls vorhanden)
 	    dragonWorld     Alles für die Drachenwelt geben (Rebirths, Bosse, Startgeld) und gleich hinreisen (21.12.2026)
@@ -57,8 +57,9 @@ local machineService = script.Parent:FindFirstChild("TimeMachineService")
 local Machine: any = if machineConfig and machineService then require(machineConfig :: ModuleScript) else nil
 
 local SYSTEM = "DevConsole"
--- TEMPORARY live self-service progress through December 27. Set to 0 to disable.
-local TEMP_LIVE_PROGRESS_UNTIL = 1798416000 -- 2026-12-28 00:00:00 UTC
+-- 22.12.2026 (Wunsch des Nutzers): AUS. War eine befristete Test-Freigabe, mit der jeder Spieler im Live-Spiel sein
+-- eigenes Geld, Dinos und Rebirths ändern konnte. 0 = aus, sonst Unix-Zeit, bis wann sie gilt.
+local TEMP_LIVE_PROGRESS_UNTIL = 0
 --- Längste Trankzeit pro Klick (Minuten).
 local MAX_MINUTES = 24 * 60
 --- Weitere Konten, die die Konsole im Team-Test bekommen (der Besitzer des Spiels hat sie immer).
@@ -411,6 +412,7 @@ local function catalog(player: Player, compact: boolean, progressOnly: boolean):
 		hasGodlyPreview = not progressOnly,
 		hasMeteor = not progressOnly and script.Parent:FindFirstChild("MeteorEventService") ~= nil,
 		hasTimeMachine = Machine ~= nil,
+		tests = if progressOnly then nil else require(ServerScriptService.Server.ConsoleTests).catalog(player),
 		christmas = if progressOnly then nil else require(ServerScriptService.Server.ConsoleChristmas).catalog(),
 		requiredRebirths = if Machine then Machine.requiredRebirths else nil,
 		rebirths = if profile then profile.rebirth.count else 0,
@@ -534,6 +536,12 @@ local function doAction(player: Player, action: any, key: any, amount: any, prog
 			return reply(false, "Beende zuerst Kampf, Handel, Kauf, Schlüpfen oder Zeitreise.")
 		end
 		return require(ServerScriptService.Server.ConsoleChristmas).run(player, key, enterDragonWorld)
+	end
+	if action == "tests" then -- 22.12.2026: Testliste (nur mit vollem Zugriff, siehe progressCommand)
+		if type(key) ~= "string" or #key > 48 or amount ~= nil or not canChangeProgress(player) then
+			return reply(false, "Beende zuerst Kampf, Handel, Kauf, Schlüpfen oder Zeitreise.")
+		end
+		return require(ServerScriptService.Server.ConsoleTests).run(player, key, completeBiomes)
 	end
 	if action == "meteor" then
 		local module = script.Parent:FindFirstChild("MeteorEventService")
