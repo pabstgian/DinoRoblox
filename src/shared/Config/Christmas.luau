@@ -49,6 +49,11 @@ Christmas.drops = {
 	--- Sekunden zwischen zwei Geschenken je Spieler in dieser Lobby (2 Spieler = doppelt so oft).
 	secondsPerPlayer = 11,
 	minSeconds = 0.9,
+	--- 22.12.2026 (Wunsch des Nutzers: "ein bisschen mehr herunterfallen, passiv"): dazu fallen zwischen den Flügen einzelne
+	--- Geschenke direkt vom Himmel, alle 16 Sekunden eines je Spieler = 14 pro Minute. Zusammen rund 34 pro Minute.
+	passiveSecondsPerPlayer = 16,
+	passiveMinSeconds = 1.6,
+	passiveHeight = 58,
 	--- höchstens so viele liegen gleichzeitig in einer Lobby
 	maxPerAge = 40,
 	fallSeconds = 6,
@@ -87,13 +92,29 @@ for _, entry in Christmas.egg.dinos do
 end
 Christmas.growText = "Grows with you: stronger in every new world!"
 
---- Setzt eggId bei allen Weihnachts-Dinos einer Dino-Liste. Rückgabe: Anzahl geänderter Dinos.
+--- 22.12.2026 (Wunsch des Nutzers): der Gratis-Dino (Config/FreeDino) wächst auch mit. Nur das geschenkte Exemplar, erkennbar
+--- an seinem Feld egg = "Grow_<Zeitalter>" (Config/Eggs.growAge), kein anderer Giganotosaurus.
+local GROW_MARK = "Grow_"
+local function marked(dino: any): boolean
+	return type(dino.egg) == "string" and string.sub(dino.egg, 1, #GROW_MARK) == GROW_MARK
+end
+
+--- Wächst dieses Exemplar mit?
+function Christmas.isGrowing(dino: any): boolean
+	return type(dino) == "table" and (Christmas.growing[dino.dinoId] == true or marked(dino))
+end
+
+--- Setzt eggId ("<Zeitalter>_7") bei allen mitwachsenden Dinos einer Dino-Liste. Rückgabe: Anzahl geänderter Dinos.
 function Christmas.growDinos(dinos: any, eggId: string): number
 	local changed = 0
+	local mark = GROW_MARK .. (string.match(eggId, "^(%a+)_") or "Trias")
 	for _, dino in dinos do
-		if type(dino) == "table" and Christmas.growing[dino.dinoId] and dino.egg ~= eggId then
-			dino.egg = eggId
-			changed += 1
+		if type(dino) == "table" then
+			local want = if Christmas.growing[dino.dinoId] then eggId elseif marked(dino) then mark else dino.egg
+			if dino.egg ~= want then
+				dino.egg = want
+				changed += 1
+			end
 		end
 	end
 	return changed
@@ -170,7 +191,8 @@ Christmas.code = { code = "XMAS", presents = 300 } -- Inhalt steht in CodesServi
 
 Christmas.texts = {
 	notActive = "The Christmas event is over.",
-	notEnough = "You need {missing} more presents.",
+	notEnough = "You need {missing} more presents. Collect them in the lobby!",
+	collectHint = "Presents are falling from the sky! Walk over them to collect.",
 	owned = "You already own this.",
 	bought = "{name} unlocked!",
 	inventoryFull = "Your inventory is full. Your egg opens when you have space.",

@@ -32,7 +32,7 @@ local function create(kind,parent,props)
 end
 
 local function overlays(s)
-	local gui=create("ScreenGui",player.PlayerGui,{Name="GodlyLastStand",IgnoreGuiInset=true,DisplayOrder=3800,
+	local gui=create("ScreenGui",player.PlayerGui,{Name="GodlyLastStand",ScreenInsets=Enum.ScreenInsets.None,ClipToDeviceSafeArea=false,DisplayOrder=3800,
 		ResetOnSpawn=false,ZIndexBehavior=Enum.ZIndexBehavior.Global})
 	s.gui=gui
 	local function frame(color,x,y,w,h,z)

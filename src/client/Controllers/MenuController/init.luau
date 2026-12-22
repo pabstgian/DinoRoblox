@@ -245,8 +245,8 @@ function MenuController.open(id: string, args: any?): boolean
 		return false
 	end
 	if id == "Companions" then
-		id = "Team"
-		args = { tab = "companions" }
+		id = "Team" -- 22.12.2026: kein Pets-Reiter mehr, das Kampf-Team sind die Pets
+		args = nil
 	end
 	if inBattle() then
 		return false
@@ -487,7 +487,15 @@ local function listenGlobal()
 			return
 		end
 		if type(info.tier) == "number" and type(info.previousTier) == "number" and info.tier > info.previousTier then
-			optionalToast(`Season pass: level {info.tier} reached! Claim your reward.`, "success", SETTINGS.tierToastSeconds)
+			-- 22.12.2026: erst zurück in der Lobby, im Kampf lag die Meldung auf der Uhr und dem eigenen Schild
+			local me = game:GetService("Players").LocalPlayer
+			task.spawn(function()
+				task.wait(0.5)
+				while me:GetAttribute("InBattle") == true or me:GetAttribute("BattleViewOpen") == true do
+					task.wait(0.5)
+				end
+				optionalToast(`Season pass: level {info.tier} reached! Claim your reward.`, "success", SETTINGS.tierToastSeconds)
+			end)
 		end
 	end)
 	-- Rebirth und Welten (07.12.2026): Effekte, Meldung, roter Punkt am Menü-Knopf "Rebirth"

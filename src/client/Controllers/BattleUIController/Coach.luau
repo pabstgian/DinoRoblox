@@ -181,7 +181,7 @@ function Coach:_render()
 	end
 	self.header.Text = string.format("%s · %s", t.header or "", string.format(t.stepOf or "%d/3", self.stageIndex))
 	self.body.Visible = true
-	self.keys.Visible = true
+	self.keys.Visible = not Kit.isTouch() -- am Handy gibt es keine Tasten
 	self.status.Visible = true
 	local status, statusColor = "", TC.text
 	if self.nextStageAt ~= nil then

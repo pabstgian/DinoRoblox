@@ -18,6 +18,7 @@ local END_SECONDS = 4
 local NOTICE_SCALE: number = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("NoticeScale") :: ModuleScript) :: any
 --- Im Kampf sitzt die kleine Anzeige links unter der eigenen Leiste (oben Mitte ist die Kampfuhr, rechts der Gegner).
 local BATTLE_POS = UDim2.new(0, 26, 0.34, 0)
+local BATTLE_POS_LOW = UDim2.new(0, 26, 0.62, 0) -- Handy: unter den Reserve-Dinos
 local BATTLE_ANCHOR = Vector2.new(0, 0)
 local TOP = 10 -- 19.12.2026 (Wunsch des Nutzers: Meldungen höher): vorher 19
 local C = Theme.colors
@@ -30,6 +31,7 @@ local peach = Color3.fromHex("FFFCC0")
 local ui
 local token = 0
 local SoundController
+local Countdown = require(game:GetService("ReplicatedStorage").Shared.Config.CountdownSounds)
 
 local function sound(key, volume, pitch)
 	if SoundController == nil then
@@ -329,7 +331,8 @@ local function present(view, phase)
 	view.art.Position = if compact then UDim2.fromOffset(-12, -6) else UDim2.fromOffset(-21, -8)
 	if compact then
 		view.compact.Position = UDim2.new(1, MINI_W + 40, 0, 9)
-		local rest = if inBattle() then BATTLE_POS else UDim2.new(1, -12, 0, 9)
+		local rest = if not inBattle() then UDim2.new(1, -12, 0, 9)
+			elseif view.gui.AbsoluteSize.Y < 520 then BATTLE_POS_LOW else BATTLE_POS
 		view.compact.AnchorPoint = if inBattle() then BATTLE_ANCHOR else Vector2.new(1, 0)
 		view.compact.Position = if inBattle() then rest - UDim2.fromOffset(MINI_W + 60, 0) else view.compact.Position
 		tween(view.compact, 0.32, { Position = rest })
@@ -422,7 +425,7 @@ function Alert.show(info)
 					if view.gui.Enabled then
 						view.countScale.Scale = 1.1
 						tween(view.countScale, 0.24, { Scale = 1 }, Enum.EasingStyle.Back)
-						sound("blockWarning", 0.7, if second <= 3 then 1.25 else 1)
+						Countdown.play("meteor", second, sound) -- Klang: Config/CountdownSounds
 					end
 				end
 			end

@@ -143,9 +143,9 @@ Scheitert der Kampfstart, fliegt nur der Spieler aus der Suche, an dem es lag (`
 
 Nur wenn nach `bot.waitSeconds` (25 s) kein Gegner gefunden wurde (Prompt: "Bots nur, wenn kein Gegner gefunden wird").
 
-- **Stärke:** Ziel = Team-Stärke des Spielers × (1 ± zufällig bis `bot.strengthVariance` = 5 %).
+- **Stärke (22.12.2026):** Jeder Bot-Dino bekommt die Kampfwerte des Spieler-Dinos am selben Platz × `bot.strengthMin` bis `bot.strengthMax` (`Fighters.matchTo`, Bot-Beschreibung `fair`). Das Level gleicht nichts mehr aus.
 - **Team** (`BotTeam.luau`): pro Platz ein zufälliger Dino derselben Seltenheit wie der Spieler-Dino an diesem Platz. Mit 30 % Chance (`rarityShiftChance`) eine Stufe höher oder tiefer, wenn das Level dafür zwischen 1 und 999 liegt. Hybrid an denselben Plätzen (`copyHybrids`), gleiche Variante (`copyVariants`), fossilisiert nur, wenn der Spieler-Dino es ist und das Level 999 erreicht. Das Level wird so gerechnet, dass die Stärke des Platzes passt; Rundungs- und Grenzfehler gleichen die nächsten Plätze aus. Keine Art doppelt.
-- **Hybride (seit 07.12.2026):** Jeder Hybrid hat seinen eigenen Hybrid-Faktor (Abschnitt 4), das Level des Bot-Hybrids rechnet `Strength.levelFor` damit. Der Bot nimmt bevorzugt einen Hybriden, dessen nötiges Level zwischen 1 und 999 liegt (sonst landet er bei Level 1 über bzw. bei 999 unter dem Ziel). Bleibt ein Platz trotzdem mehr als `bot.maxSlotDeviation` (3 %) neben seinem Ziel, nimmt der Bot dort eine Stufe höher bzw. tiefer, wenn das genauer passt. Beispiel: zwei Dreadnokylus auf Level 990 (es gibt nur einen Legendär-Hybriden, ein normaler Legendär-Dino ist ~20 % schwächer und erreicht das Ziel auch auf 999 nicht) → der Bot bekommt dort einen Mythisch-Hybriden (sonst Mythisch-Dino) auf passendem Level. Das hilft auch Teams aus lauter Level-1-Dinos mit Streuung nach unten.
+- **Hybride:** Hybrid gegen Hybrid, wenn eine freie Art da ist; die Kampfwerte werden wie bei allen angeglichen.
 - **Können:** zufällig zwischen `skillMin` 0,35 und `skillMax` 0,7. Die Steuerung (`BattleService/Bot.luau`) macht daraus Fehler pro Kreis und verpasste Blocks (`mistakeChance`, `blockMissChance`, Werte bei Können 0,5). So spielt der Bot glaubwürdig mit gelegentlichen Fehlern.
 - **Name:** aus `Config.Battle.botNames`, nie gleich wie ein Spieler auf dem Server.
 - Modus `Ranked1v1` mit Belohnung (sonst kämen Spieler auf leeren Servern nicht weiter).
@@ -184,12 +184,11 @@ Nur wenn nach `bot.waitSeconds` (25 s) kein Gegner gefunden wurde (Prompt: "Bots
 | Paar-Sperre nach Aufgeben | 120 s | `search.rematchCooldownSeconds` |
 | Bot an/aus | an | `bot.enabled` |
 | Bot nach | 25 s | `bot.waitSeconds` |
-| Bot-Stärke | ±5 % | `bot.strengthVariance` |
+| Bot-Kampfwerte | 93–103 % | `bot.strengthMin`, `bot.strengthMax` |
 | Bot-Fehler pro Kreis / verpasster Block (bei Können 0,5) | 15 % / 35 % | `bot.mistakeChance`, `bot.blockMissChance` (unverändert) |
 | Bot-Können | 0,35–0,7 | `bot.skillMin`, `bot.skillMax` |
 | Seltenheit verschieben | 30 % | `bot.rarityShiftChance` |
 | Variante / Hybrid übernehmen | ja / ja | `bot.copyVariants`, `bot.copyHybrids` |
-| Bot-Platz: Seltenheit wechseln ab Abweichung | 3 % | `bot.maxSlotDeviation` (neu 07.12.2026) |
 | Hybrid-Faktor Ersatz | 1,2 | `Balance.HybridStrengthFactor` (Shared.Data; normal pro Hybrid gerechnet) |
 | Modi mit Suche | nur `Ranked` | `queue.modes` |
 | Rate-Limits | Join 1/s, Leave 2/s, Status 2/s | `queue.rateLimits` |

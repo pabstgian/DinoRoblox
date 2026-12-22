@@ -22,17 +22,21 @@ local RideBounds = {
 	south = 45,
 	--- Eier-Tribüne (nur für den Boden-Schlitten in der Dino-Lobby: dort darf er hoch): Kreissektor um centerZ, Richtung -Z
 	tribune = { centerZ = 28, radius = 99, angle = 42 },
+	--- 22.12.2026 (Wunsch des Nutzers): Grenze genau an der Eier-Tribüne, niemand kommt dahinter oder daneben hinaus.
+	--- back = Abstand vom Mittelpunkt (0, centerZ) bis zur Grenze vor der Rückwand (Wand bei 209, davor passen die Drachen),
+	--- side = Winkel der Seitenwände, flank = so weit darüber hinaus, plaza = Hinterkante des Platzes neben der Tribüne
+	behind = { back = 199, segments = 4, side = 38, flank = 2, plaza = -53 },
 
 	--- Weiches Bremsen: ab hier wird er zur Grenze hin langsamer; hinter der Grenze schiebt es ihn sanft zurück
 	brake = 18, pushPerStud = 2.5, pushMax = 14,
 
 	--- Server: erst darüber hinaus wird zurückgeholt
 	server = {
-		tolerance = 7, top = 92, bottom = -8, -- top: etwas über der Decke (fly.high in Config/ChristmasRides)
+		tolerance = 8.5, top = 92, bottom = -8, -- top: etwas über der Decke (fly.high in Config/ChristmasRides)
 		--- so viele Messungen in Folge, Dauer des Zurückholens, danach so oft in so vielen Sekunden = absteigen
 		checks = 2, seconds = 0.6, pulls = 3, window = 12,
 		--- Aufsteigen nur, wenn man höchstens so weit hinter dem Rand steht
-		mountInside = 5,
+		mountInside = 8,
 		--- Boden-Schlitten: höher als das über dem Platz = auf einem Dach (Tribüne ausgenommen)
 		roof = 9,
 	},

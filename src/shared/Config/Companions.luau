@@ -308,7 +308,9 @@ end
 -- Dieselbe Art kann aus mehreren Eiern kommen. Nur bei alten Spielständen fehlt die Herkunft.
 --- Rückgabe (Münzwert, Zeitalter des Eis) oder nil.
 local function originValue(eggId: string?, dinoId: string?, isHybrid: boolean?): (number?, string?)
-	local source = if eggId then Eggs.get(eggId) else nil
+	-- 22.12.2026: mitwachsender Gratis-Dino: wie aus dem Spezial-Ei seines Zeitalters (gleich wie die Weihnachts-Dinos)
+	local growAge = Eggs.growAge(eggId)
+	local source = if growAge then Eggs.get(growAge .. "_7") elseif eggId then Eggs.get(eggId) else nil
 	if source then return eggValue(source), source.age end
 	if not dinoId then return nil end
 	local hybrid = if isHybrid then Hybrids.get(dinoId) else nil

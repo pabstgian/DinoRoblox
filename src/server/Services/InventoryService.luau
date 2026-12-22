@@ -45,6 +45,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config: any = require(Shared:WaitForChild("Config") :: ModuleScript)
 local GameData: any = require(Shared:WaitForChild("Data") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
+local Dragons: any = require(Shared:WaitForChild("Config"):WaitForChild("Dragons") :: ModuleScript)
 local PlayerData: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
 
 local Draw = Config.Draw
@@ -175,6 +176,7 @@ end
 
 type Usage = {
 	progress: any,
+	dragonWorld: boolean, -- 22.12.2026
 	team: { [string]: boolean },
 	companions: { [string]: boolean },
 	park: { [string]: boolean },
@@ -206,6 +208,7 @@ local function getUsage(player: Player, profile: any): Usage
 		park = park,
 		favorites = getFavorites(profile),
 		progress = profile.ageProgress,
+		dragonWorld = Dragons.isActive(player),
 		tradeService = getService("TradeService"),
 	}
 end
@@ -243,6 +246,11 @@ local function getBlockReason(player: Player, dino: any, usage: Usage): string?
 	end
 	if usage.park[uid] then
 		return "inPark"
+	end
+	-- 22.12.2026 (Wunsch des Nutzers): das Inventar zeigt nur Dinos ODER Drachen. Was man gerade nicht sieht, kann man
+	-- weder verkaufen noch verfüttern (gilt für Einzel-, Mehrfach- und Filter-Verkauf).
+	if Dragons.isDragon(dino.dinoId) ~= usage.dragonWorld then
+		return "otherWorld"
 	end
 	return nil
 end
@@ -805,6 +813,9 @@ local function feedUids(player: Player, targetUid: string, uids: { string }): (b
 	end
 	local targetName = getDinoName(target.dinoId)
 	local usage = getUsage(player, profile)
+	if Dragons.isDragon(target.dinoId) ~= usage.dragonWorld then
+		return false, "otherWorld", nil
+	end
 	if target.tradeId ~= nil or isOfferedInTrade(player, usage, targetUid) then
 		return false, "feedTargetBusy", { name = targetName }
 	end

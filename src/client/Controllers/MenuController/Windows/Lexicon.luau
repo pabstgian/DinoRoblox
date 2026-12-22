@@ -311,6 +311,44 @@ return function(ctx)
 		end
 	end
 
+	--- 22.12.2026 (Wunsch des Nutzers): jeder Dino aus der Belohnung bekommt den grossen Bildschirm wie der Gratis-Dino,
+	--- einer nach dem anderen. done() zeigt danach das Belohnungs-Fenster.
+	local function revealDinos(dinos, index, done)
+		local dino = dinos[index]
+		if dino == nil then
+			done()
+			return
+		end
+		local function nextOne()
+			revealDinos(dinos, index + 1, done)
+		end
+		local tags = {}
+		if dino.hybrid == true then
+			table.insert(tags, "HYBRID")
+		elseif type(dino.variant) == "string" and dino.variant ~= "None" then
+			local ok, name = pcall(function()
+				return require(game:GetService("ReplicatedStorage").Shared.Config).Variants.get(dino.variant).displayName
+			end)
+			table.insert(tags, string.upper(if ok and type(name) == "string" then name else dino.variant))
+		end
+		table.insert(tags, string.upper(tostring(dino.rarity)))
+		local ok, shown = pcall(function()
+			return require(UIStyle:WaitForChild("DinoReveal")).show({
+				dinoId = dino.dinoId,
+				variant = dino.variant,
+				title = "DINO REWARD!",
+				name = dino.name,
+				tags = tags,
+				buttonText = if index < #dinos then "NEXT" else "AWESOME!",
+				onClose = nextOne,
+			})
+		end)
+		if not ok or shown ~= true then
+			toast(`You got: {tostring(dino.name)}!`, "success")
+			nextOne()
+		end
+	end
+
 	local function claimCurrent()
 		local id = currentTab
 		local controller = rewardController()
@@ -333,18 +371,20 @@ return function(ctx)
 			if type(result) == "table" then
 				-- 13.12.2026: Belohnungs-Fenster im neuen Stil (Kit.reward) statt Meldung
 				local def = IndexRewards.byId[id]
-				local shown = result.ok == true
-					and def ~= nil
-					and type(Kit.reward) == "function"
-					and pcall(Kit.reward, {
-						title = "INDEX REWARD!",
-						icon = "lexicon",
-						rewards = def.rewards,
-						text = result.message,
-					})
-				if not shown then
-					toast(result.message or IndexRewards.texts.failed, if result.ok then "success" else "warning")
-				end
+				revealDinos(if result.ok == true and type(result.dinos) == "table" then result.dinos else {}, 1, function()
+					local shown = result.ok == true
+						and def ~= nil
+						and type(Kit.reward) == "function"
+						and pcall(Kit.reward, {
+							title = "INDEX REWARD!",
+							icon = "lexicon",
+							rewards = def.rewards,
+							text = result.message,
+						})
+					if not shown then
+						toast(result.message or IndexRewards.texts.failed, if result.ok then "success" else "warning")
+					end
+				end)
 			end
 			refreshReward()
 		end)

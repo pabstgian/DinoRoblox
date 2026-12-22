@@ -13,7 +13,7 @@
 	    ChristmasLobby.stand(parent, cf, prompt, phone) -> Weihnachts-Hütte (Zone "Christmas") mit { bulbs, movers }, an jeder Lage
 	    ChristmasLobby.fir(parent, cf, scale, phone)    -> kleine Schnee-Tanne
 	    ChristmasLobby.chain(parent, a, b, count, sag)  -> Lichterkette (Rückgabe: Lämpchen)
-	    ChristmasLobby.fitGate(model, kind)             -> Portal/Zeitmaschine auf das Tor im Stamm verkleinert
+	    ChristmasLobby.gatePortal(phone)                -> rechteckiges Winter-Portal für das Tor im Stamm (Blender: baumportal.py)
 
 	Zustand (nur Client): treeAt = Ort, an dem der Baum gerade steht ("age:Trias"), sonst nil. hide(true) räumt die Lobby
 	kurz weg (Kamerafahrt der Zeitmaschine). showTree(false) nimmt nur den Baum und seine Lichterketten weg, solange ein
@@ -119,6 +119,70 @@ local function lobbyFolder(key: string): Instance?
 		end
 	end
 	return if place then place:FindFirstChild("Lobby") else nil
+end
+
+--- 22.12.2026 (Wunsch des Nutzers: "Paket und goldener Rand sind manchmal im Boden"): Schnee, Fliesen und Zierstreifen
+--- liegen etwas über dem Platz, der Strahl des Servers sieht sie nicht (CanQuery aus). Rückgabe: so viel höher liegt hier
+--- die sichtbare Oberfläche als `position` (0 bis 1.4). extra: Ordner der Weihnachts-Deko (Schnee). Die Liste der flachen
+--- Teile entsteht nach und nach im Hintergrund; bis dahin gilt die Höhe des Schnees.
+local flats: { [string]: { at: number, parts: { BasePart }?, busy: boolean } } = {}
+function ChristmasLobby.floorLift(key: string, position: Vector3, radius: number, extra: Instance?): number
+	local entry = flats[key]
+	if entry == nil then
+		entry = { at = -math.huge, parts = nil, busy = false }
+		flats[key] = entry
+	end
+	local origin = ChristmasLobby.origin(key)
+	if origin and not entry.busy and os.clock() - entry.at > 240 then
+		entry.busy = true
+		task.spawn(function()
+			local list: { BasePart } = {}
+			local count = 0
+			for _, root in { lobbyFolder(key), extra } :: { Instance } do
+				for _, p in root:GetDescendants() do
+					count += 1
+					if count % 1500 == 0 then
+						task.wait()
+					end
+					if p:IsA("BasePart") and p.Transparency < 0.95 then
+						local half = p.CFrame.RightVector:Abs() * p.Size.X / 2 + p.CFrame.UpVector:Abs() * p.Size.Y / 2 + p.CFrame.LookVector:Abs() * p.Size.Z / 2
+						local top = p.Position.Y + half.Y - origin.Y
+						if top > -1 and top < 2.5 and half.X > 0.4 and half.Z > 0.4 then
+							table.insert(list, p)
+						end
+					end
+				end
+			end
+			entry.parts, entry.at, entry.busy = list, os.clock(), false
+		end)
+	end
+	local parts = entry.parts
+	if parts == nil then
+		return 0.2
+	end
+	local lift = 0
+	for _, p in parts do
+		local reach = p.Size.Magnitude / 2 + radius
+		local dx, dz = p.Position.X - position.X, p.Position.Z - position.Z
+		if dx * dx + dz * dz > reach * reach or p.Parent == nil then
+			continue
+		end
+		local cf, half = p.CFrame, p.Size / 2
+		local top = cf.Position.Y + math.abs(cf.RightVector.Y) * half.X + math.abs(cf.UpVector.Y) * half.Y + math.abs(cf.LookVector.Y) * half.Z - position.Y
+		if top <= lift or top > 1.4 then
+			continue
+		end
+		for i = 0, 8 do
+			local r = if i == 0 then 0 else radius
+			local a = i * math.pi / 4
+			local l = cf:PointToObjectSpace(V3(position.X + math.cos(a) * r, cf.Position.Y, position.Z + math.sin(a) * r))
+			if math.abs(l.X) <= half.X and math.abs(l.Y) <= half.Y and math.abs(l.Z) <= half.Z then
+				lift = top
+				break
+			end
+		end
+	end
+	return lift
 end
 
 --- Bänke am Standplatz der Hütte und Laternen direkt davor wegnehmen (nur hier beim Client). Gemerkt in `taken`
@@ -587,6 +651,8 @@ end
 function ChristmasLobby.fir(parent: Instance, cf: CFrame, scale: number, phone: boolean, lights: boolean?): Model
 	local m = modelAt(nil, "Schneetanne", cf)
 	part(m, "Stamm", V3(1.1, 1.8, 1.1) * scale, cf * CF(0, 0.9 * scale, 0), BARK[2], { collide = true })
+	-- 22.12.2026 (Wunsch des Nutzers): nicht mehr durchlaufen, unsichtbarer Körper bis in die unteren Äste
+	part(m, "TannenKollision", V3(3.6, 9, 3.6) * scale, cf * CF(0, 4.5 * scale, 0), GREEN, { collide = true, transparency = 1 })
 	local layers = if phone then { { 2.6, 6 }, { 5.4, 4.3 }, { 8, 2.6 } } else { { 2.3, 6 }, { 4.5, 4.8 }, { 6.6, 3.6 }, { 8.5, 2.4 } }
 	local step = if phone then 1.5 else 1.15
 	for i, l in layers do
@@ -653,46 +719,72 @@ end
 -- Portal im Stamm
 ---------------------------------------------------------------------------
 
---- Teile, die im Tor bleiben: Strudel und Trichter, bei der Zeitmaschine auch die Turbinen (goldener Rand).
-local CORE = { "Trichter", "StrudelA", "StrudelB", "SwirlFx", "StrudelLicht", "Turbine" }
+local ICE = { hex("2459C4"), hex("3F8FE8"), hex("7CC4F2") }
+local NIGHT = { hex("163A9C"), hex("1D4DB8"), hex("2763D2") }
+local FLAKE, FLAKE_CORE, ICICLE = hex("C4E4F5"), hex("E4F4FC"), hex("BFE6FA")
 
 --[[
-	Verkleinert ein Tor (Vorlage aus ReiseTore oder Zeitmaschine) auf die Öffnung im Stamm: nur der Strudel bleibt, sein
-	Rand passt genau in das Tor. Der Drehpunkt ist danach wieder die Sockelplatte, so dass Tor.new es wie immer setzt.
+	Portal im Stamm (22.12.2026, Wunsch des Nutzers: rechteckig, genau im Goldrahmen, schöner). Entworfen in Blender
+	(Dino-Werbung/Blender/baumportal.py, gleiche Zahlen): drei Eisrahmen, die nach innen heller werden, dahinter die
+	Winternacht mit einer Schneeflocke, die sich langsam dreht (Untermodell mit Speed, siehe Tor), Eiszapfen am Balken.
+	Von beiden Seiten gleich, ohne Kollision. Drehpunkt = Mitte der Sockelplatte wie bei den anderen Toren.
 ]]
-function ChristmasLobby.fitGate(model: Model, kind: string): Model
-	local centre, radius = 10.2, 8.95
-	if kind == "sky" then
-		centre, radius = 8.6, 8.5
+function ChristmasLobby.gatePortal(phone: boolean): Model
+	local model = modelAt(nil, "BaumPortal", CF())
+	local function bar(parent: Instance, name: string, w: number, h: number, t: number, x: number, y: number, z: number, turn: number, color: Color3, neon: boolean)
+		part(parent, name, V3(w, h, t), CF(x, y, z) * ANG(0, 0, turn), color, if neon then { material = NEON } else nil)
 	end
-	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") then
-			local keep = false
-			for _, key in CORE do
-				if string.sub(d.Name, 1, #key) == key then
-					keep = true
-					break
-				end
-			end
-			if not keep then
-				d:Destroy()
-			elseif d.Name == "SwirlFx" then
-				d.Size = V3(14, 14, 6) -- Funken nicht durch den Stamm
-			elseif d.Name == "StrudelLicht" then
-				d.Size = V3(12, 12, 4)
+	local w, b = 0.5, 0.3 -- Breite der Eisrahmen, unten dünner
+	for i, depth in { 3.6, 2.5, 1.5 } do
+		local x, top, low = GATE.half - (i - 1) * w, GATE.height - (i - 1) * w, (i - 1) * b
+		for _, s in { -1, 1 } do
+			bar(model, "Eis", w, top - low, depth, s * (x - w / 2), (top + low) / 2, 0, 0, ICE[i], true)
+		end
+		bar(model, "Eis", 2 * (x - w), w, depth, 0, top - w / 2, 0, 0, ICE[i], true)
+		bar(model, "Eis", 2 * (x - w), b, depth, 0, low + b / 2, 0, 0, ICE[i], true)
+	end
+	local x, top, low = GATE.half - 3 * w, GATE.height - 3 * w, 3 * b
+	local cy = (top + low) / 2
+	for i = 0, 2 do
+		bar(model, "Nacht", 2 * x - i * 1.3, top - low - i * 1.3, 0.6 + i * 0.1, 0, cy, 0, 0, NIGHT[i + 1], true)
+	end
+
+	local flake = modelAt(model, "Schneeflocke", CF(0, cy, 0))
+	flake:SetAttribute("Speed", 0.35)
+	local long = 2.95
+	for arm = 0, 5 do
+		local a = math.rad(arm * 60 + 90)
+		local c, s = math.cos(a), math.sin(a)
+		bar(flake, "StrudelFlocke", long, 0.42, 1.1, c * long / 2, cy + s * long / 2, 0, a, FLAKE, true)
+		for _, twig in { { 1.35, 0.95 }, { 2.15, 0.75 } } do
+			for _, q in { -1, 1 } do
+				local u = a + q * math.rad(55)
+				bar(flake, "StrudelFlocke", twig[2], 0.32, 1.1, c * twig[1] + math.cos(u) * twig[2] / 2, cy + s * twig[1] + math.sin(u) * twig[2] / 2, 0, u, FLAKE, true)
 			end
 		end
 	end
-	-- leere Dreh-Modelle (Zahnräder, Splitter) nicht mitlaufen lassen
-	for _, d in model:GetDescendants() do
-		if d:IsA("Model") and d:FindFirstChildWhichIsA("BasePart", true) == nil then
-			d:Destroy()
+	bar(flake, "StrudelKern", 0.95, 0.95, 1.3, 0, cy, 0, math.pi / 4, FLAKE_CORE, true)
+	for _, q in { { -1, 3.05, 0.34 }, { 1, 2.6, 0.26 }, { -1, -2.6, 0.26 }, { 1, -3.05, 0.34 } } do
+		bar(model, "SplitterStern", q[3], q[3], 1, q[1] * (x - 0.5), cy + q[2], 0, math.pi / 4, FLAKE_CORE, true)
+	end
+
+	-- Eiszapfen am Balken, vorn und hinten
+	for _, z in { -2.6, 2.6 } do
+		for i, long2 in { 1.5, 0.8, 1.15, 0.6, 0.95, 0.7, 1.3, 0.85, 1.6 } do
+			if not phone or i % 2 == 1 then
+				local at = -4.2 + (i - 1) * 1.05
+				bar(model, "Zapfen", 0.44, long2, 0.44, at, 9.5 - long2 / 2, z, 0, ICICLE, false)
+				bar(model, "Zapfen", 0.24, 0.5, 0.24, at, 9.3 - long2, z, 0, ICICLE, false)
+			end
 		end
 	end
-	local k = GATE.radius / radius
-	model.PrimaryPart = nil
-	model:ScaleTo(k)
-	model.WorldPivot = model:GetPivot() * CF(0, centre * k - GATE.centre, 0)
+
+	-- feiner Glitzer und ein sanfter blauer Schein
+	local air = part(model, "SwirlFx", V3(6.4, 6.8, 2.4), CF(0, cy, 0), ICE[3], { transparency = 1 })
+	ChristmasLobby.sparkle(air, hex("BFE8FF"), if phone then 3 else 8, 0.45)
+	local light = Instance.new("PointLight")
+	light.Color, light.Range, light.Brightness, light.Shadows = hex("6FB8F2"), 16, 0.7, false
+	light.Parent = air
 	model:SetAttribute("ImBaum", true)
 	return model
 end

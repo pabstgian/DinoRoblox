@@ -548,7 +548,8 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 			local parentName = nameOf(dino.dinoId)
 			-- 19.12.2026: Dinos aus Team und Park sind erlaubt; die Fusion nimmt sie dort heraus (ProfileOps.deleteDino)
 			local places: { string } = {}
-			if isInList(profile.team, dino.uid) or isInList(profile.companions, dino.uid) then
+			-- 22.12.2026: auch das Team der anderen Welt (Dragons.restingTeam)
+			if isInList(profile.team, dino.uid) or isInList(profile.companions, dino.uid) or isInList(Dragons.restingTeam(profile), dino.uid) then
 				table.insert(places, T.placeTeam)
 			end
 			if isInPark(profile, dino.uid) then

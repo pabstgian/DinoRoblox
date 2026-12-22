@@ -68,6 +68,7 @@ local Hud = require(script:WaitForChild("Hud") :: ModuleScript)
 local Banners = require(script:WaitForChild("Banners") :: ModuleScript)
 local Reveal = require(script:WaitForChild("Reveal") :: ModuleScript)
 local OddsPanel = require(script:WaitForChild("OddsPanel") :: ModuleScript)
+local AdLuck = require(script:WaitForChild("AdLuck") :: ModuleScript) :: any
 local WorldLock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
 
 local C = Settings.colors
@@ -292,6 +293,21 @@ function ctrl.isFastMode(): boolean
 	return state.hasFastOpen and fastMode
 end
 
+function ctrl.hasAutoOpen(): boolean
+	return state.hasAutoOpen
+end
+
+function ctrl.isAutoOpen(): boolean
+	return state.autoOpen
+end
+
+--- 22.12.2026: Auto-Ei ist fertig gezeigt, der Server kauft das nächste.
+function ctrl.autoShown()
+	if remotes.AutoShown then
+		remotes.AutoShown:FireServer()
+	end
+end
+
 function ctrl.setFastMode(on: boolean)
 	fastMode = on == true
 	Reveal.refreshBar()
@@ -488,10 +504,14 @@ local function invokePurchase(key: string, confirmedOdds: boolean)
 		end
 		if code == "oddsRequired" and type(response.odds) == "table" and not confirmedOdds then
 			-- Chancen zeigen; erst nach "Kaufen" erneut fragen
-			OddsPanel.showPurchase(response.odds, function()
+			-- 22.12.2026: dieselbe Tafel wie im Shop (OddsPanel nur als Ersatz)
+			local function buy()
 				OddsPanel.hide()
 				invokePurchase(key, true)
-			end)
+			end
+			if not callController("MenuController", { "showOdds" }, response.odds, buy) then
+				OddsPanel.showPurchase(response.odds, buy)
+			end
 			return
 		end
 		local text = if type(response.message) == "string" and response.message ~= ""
@@ -634,6 +654,7 @@ end
 
 function ctrl.onRevealVisibleChanged(on: boolean)
 	setMoveLock(on) -- 16.12.2026: Figur steht still, solange die Bühne offen ist
+	AdLuck.setWanted(on) -- 22.12.2026: "Watch Ad for 2x Luck" rechts
 	if on then
 		ContextActionService:BindActionAtPriority(
 			ACTION_PRIMARY,
@@ -739,6 +760,9 @@ local function onResult(result: any)
 		-- keine Show (kleiner Auto-Kauf, Stau): eigene Ansagen dieser Karten sofort freigeben
 		for _, card in cards do
 			Banners.onCardRevealed(card)
+		end
+		if source == "Auto" then
+			ctrl.autoShown()
 		end
 	end
 end
@@ -884,6 +908,7 @@ local function connectDraw()
 		end)
 	end
 	remotes.SetAutoOpen = getRemote("event", "Draw", "SetAutoOpen")
+	remotes.AutoShown = getRemote("event", "Draw", "AutoShown")
 	remotes.BuyPack = getRemote("event", "Draw", "BuyPack")
 	remotes.GetLuck = getRemote("func", "Draw", "GetLuck")
 	remotes.GetState = getRemote("func", "Draw", "GetState")
@@ -1068,6 +1093,14 @@ function DrawUIController:Start()
 	end
 	task.spawn(connectDraw)
 	connectOthers()
+	-- Auto Open wartet, solange das Werbevideo läuft: die nächsten Eier haben dann schon das Glück
+	AdLuck.onWatching = function(on: boolean)
+		if not on then
+			Reveal.setPaused(inBattle())
+		elseif ctrl.isAutoOpen() then
+			Reveal.setPaused(true)
+		end
+	end
 
 	local function onBattleChanged()
 		local on = inBattle()

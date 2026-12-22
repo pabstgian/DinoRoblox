@@ -4,8 +4,7 @@
 
 	Aufbau nach Referenz 04_Inventar (UIStyle/Kit):
 	  Tafel "Inventar" (Familie Sammeln, Rucksack-Icon schräg über dem Rand), rechts "99/100" (rot, wenn voll), X
-	  Suchfeld + Tränke + Sortieren (Seltenste / Beste / Level / Neueste) + Filter (Seltenheit, Zeitalter, Varianten,
-	  Hybride, Favoriten; roter Punkt = Anzahl aktiver Filter). Die Texte weichen bei Platzmangel den Icons.
+	  Suchfeld + Rahmen + Tränke + Sortieren (Seltenste / Beste / Level / Neueste). Die Texte weichen bei Platzmangel den Icons.
 	  Raster aus Karten (UIStyle/Screens/Inventar/DinoGrid + DinoCards): Seltenheits-Hintergrund, Aura ab Legendär,
 	  Level oben links, Schaden/Leben, Varianten-Abzeichen, grüner Haken = als Pet ausgerüstet, Marken links (Team,
 	  Favorit, Schutz, Fossil). Die Spaltenzahl passt sich der Breite an. Nur sichtbare Karten
@@ -16,8 +15,7 @@
 	12.12.2026: "Verkaufen" startet den AUSWAHL-MODUS: Dinos einzeln antippen (grüner Haken), Shift-Klick = Bereich,
 	Ctrl-Klick = einzeln, "Alle" = alle sichtbaren. Leiste unten mit Anzahl, Erlös und "Verkaufen (N)" (Bestätigung,
 	Warnung bei wertvollen). Derselbe Modus dient zum VERFÜTTERN (Knopf "Füttern" in der Detail-Tafel, Remote
-	Inventory.Feed, XP aus Config/Leveling.feed). Filter: Seltenheit und Variante (mit Anzahl), Hybride, Favoriten,
-	Zeitalter. Sortierung: Seltenste, Beste (Kampfwert), Level, Neueste. Der Server prüft jede uid.
+	Inventory.Feed, XP aus Config/Leveling.feed).	Sortierung: Seltenste, Beste (Kampfwert), Level, Neueste. Der Server prüft jede uid.
 
 	Remotes: Inventory.GetInventory/Update/PreviewSell/Sell/SetLocked/SetFavorite/BuySlots, Companion.EquipBest
 	(docs/systeme/Inventory.md, Companions.md). Öffnen: ctx.open("Inventory", { select = uid? })
@@ -42,16 +40,12 @@ local SETTINGS = {
 	searchDebounce = 0.2,
 	--- Leiste: Erst bei Platzmangel auf reine Symbole umstellen.
 	sortWidth = 150,
-	filterWidth = 115,
 	potionWidth = 128,
 	iconButton = 46,
 	--- Fuss-Knöpfe (Breite PC / Handy) und Textgrösse auf dem Handy.
 	footerWidths = { slots = 220, best = 270, sell = 210 },
 	footerWidthsCompact = { slots = 184, best = 226, sell = 176 },
 	footerTextCompact = 19,
-	--- Filter-Fenster: Grösse einer Marke (PC / Handy).
-	chip = Vector2.new(128, 34),
-	chipCompact = Vector2.new(116, 32),
 	--- Mehrfach-Verkauf: Grösse der Seltenheits-Knöpfe (PC / Handy, 4 pro Reihe).
 	bulkChip = Vector2.new(136, 34),
 	bulkChipCompact = Vector2.new(128, 30),
@@ -78,17 +72,6 @@ local ConfigFolder = SharedFolder:WaitForChild("Config")
 local VariantsConfig = require(ConfigFolder:WaitForChild("Variants"))
 local LevelingConfig = require(ConfigFolder:WaitForChild("Leveling"))
 local GameData = require(SharedFolder:WaitForChild("Data"))
-
--- 12.12.2026: Varianten im Filter, von häufig nach selten (Config/Variants order: Gold 1 … Galaxy 6).
-local VARIANT_IDS: { string } = {}
-for _, def in VariantsConfig.list do
-	if def.id ~= "None" then
-		table.insert(VARIANT_IDS, def.id)
-	end
-end
-table.sort(VARIANT_IDS, function(a, b)
-	return (VariantsConfig.byId[a].order or 0) < (VariantsConfig.byId[b].order or 0)
-end)
 
 --- Kampfwert eines Dinos (Sortierung "Beste"), je uid + Level zwischengespeichert.
 local ratingCache: { [string]: number } = {}
@@ -117,7 +100,6 @@ local function shiftDown(): boolean
 	return UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 end
 
-local OFF = { top = Theme.colors.fieldStroke, bottom = Theme.colors.field }
 
 return function(ctx)
 	local OldKit = ctx.Kit
@@ -132,10 +114,6 @@ return function(ctx)
 
 	local compact = NewKit.isCompact()
 	local search = ""
-	local rarityFilter: { [string]: boolean } = {}
-	local eraFilter: { [string]: boolean } = {}
-	local variantFilter: { [string]: boolean } = {} -- 12.12.2026: "None" = Normal, sonst Varianten-ID
-	local onlyHybrids, onlyFavorites = false, false
 	local sortIndex = 1
 	local handle = {}
 
@@ -220,32 +198,6 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	-- Liste filtern und sortieren
 	---------------------------------------------------------------------------
-	local function anySet(set: { [string]: boolean }): boolean
-		for _, on in set do
-			if on then
-				return true
-			end
-		end
-		return false
-	end
-
-	local function activeFilters(): number
-		local n = 0
-		for _, set in { rarityFilter, variantFilter, eraFilter } do
-			for _, on in set do
-				if on then
-					n += 1
-				end
-			end
-		end
-		for _, on in { onlyHybrids, onlyFavorites } do
-			if on then
-				n += 1
-			end
-		end
-		return n
-	end
-
 	--- 0 = keine Variante, sonst Seltenheit der Variante (Gold 1 … Galaxy 6, Config/Variants order).
 	local function variantRank(d): number
 		local def = VariantsConfig.byId[d.variant or "None"]
@@ -254,28 +206,10 @@ return function(ctx)
 
 	local function buildList(): { any }
 		local result = {}
-		local useRarity = anySet(rarityFilter)
-		local useEra = anySet(eraFilter)
-		local useVariant = anySet(variantFilter)
 		local needle = string.lower(search)
-		for _, dino in State.getDinos() do
+		for _, dino in State.getWorldDinos() do -- 22.12.2026: Drachenwelt nur Drachen, sonst nur Dinos
 			local ok = true
 			if needle ~= "" and not string.find(string.lower(DinoCards.name(dino)), needle, 1, true) then
-				ok = false
-			end
-			if ok and useRarity and not rarityFilter[dino.rarity] then
-				ok = false
-			end
-			if ok and useEra and not eraFilter[DinoCards.era(dino) or ""] then
-				ok = false
-			end
-			if ok and useVariant and not variantFilter[dino.variant or "None"] then
-				ok = false
-			end
-			if ok and onlyHybrids and not DinoCards.isHybrid(dino) then
-				ok = false
-			end
-			if ok and onlyFavorites and not dino.favorite then
 				ok = false
 			end
 			if ok then
@@ -321,7 +255,7 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	local grid
 	local refreshList
-	local sortCandy, filterCandy
+	local sortCandy -- 22.12.2026 (Wunsch des Nutzers): das Filter-Fenster gibt es nicht mehr, nur Suche und Sortieren
 	local barH = SETTINGS.iconButton
 	local gapS = 12
 	local iconOnly = false
@@ -346,7 +280,6 @@ return function(ctx)
 		grid.scrollToTop()
 	end
 
-	local togglePopover -- unten
 	-- Shop-Neubau 18.12.2026: "Tränke" (Vorrat + aktive Tränke), Fenster MenuController/PotionBag
 	local function openPotions()
 		local ok, err = pcall(function()
@@ -391,52 +324,19 @@ return function(ctx)
 	end
 	local potionCandy = tool("Potions", "luckPotion", "confirm", openPotions)
 	sortCandy = tool("Sort", "sort", "info", cycleSort)
-	filterCandy = tool("Filter", nil, "amber", function()
-		togglePopover()
-	end)
-	local frameCandy = tool("Frames", nil, "deny", openFrames)
-	do -- Symbol: kleine Karte mit Goldrahmen und Stein
-		local mini = NewKit.new("Frame", {
-			Name = "MiniFrame",
-			Size = UDim2.fromOffset(17, 22),
-			LayoutOrder = 1,
-			ZIndex = frameCandy.label.ZIndex,
-			BackgroundColor3 = Color3.fromRGB(70, 26, 92),
-			BackgroundTransparency = 0,
-			corner = 3,
-			stroke = { color = Color3.fromRGB(255, 214, 90), thickness = 3 },
-		}, frameCandy.label.Parent)
-		NewKit.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(7, 7),
-			Rotation = 45,
-			BackgroundColor3 = Theme.colors.white,
-			BackgroundTransparency = 0,
-			ZIndex = mini.ZIndex + 1,
-		}, mini)
-	end
-	-- Gleiches Filtersymbol auf allen Geräten, unabhängig vom Emoji-Zeichensatz.
-	local funnel = NewKit.new("Frame", {
-		Name = "Funnel",
-		Size = UDim2.fromOffset(24, 22),
-		LayoutOrder = 1,
-		ZIndex = filterCandy.label.ZIndex,
-	}, filterCandy.label.Parent)
-	for i, width in { 22, 15, 8 } do
-		NewKit.new("Frame", {
-			AnchorPoint = Vector2.new(.5, .5),
-			Position = UDim2.new(.5, 0, .5, (i - 2) * 7),
-			Size = UDim2.fromOffset(width, 4),
-			BackgroundColor3 = Theme.colors.white,
-			BackgroundTransparency = 0,
-			corner = 2,
-			ZIndex = funnel.ZIndex,
-			stroke = { color = Theme.colors.outline, thickness = 1.5 },
-		}, funnel)
-	end
+	-- 22.12.2026: gezeichnetes Symbol (Karte mit Goldrahmen, Config/UiIcons.cardFrames), auf Violett gut sichtbar
+	local frameCandy = NewKit.button({
+		parent = bar,
+		name = "Frames",
+		icon = "cardFrames",
+		iconScale = 0.86,
+		color = Theme.families.social,
+		size = Vector2.new(barH, barH),
+		anchor = Vector2.new(1, 0),
+		onClick = openFrames,
+	})
 	local function fitToolbar(width: number)
-		iconOnly = width < SETTINGS.potionWidth + SETTINGS.sortWidth + SETTINGS.filterWidth + barH + 4 * gapS + 205
+		iconOnly = width < SETTINGS.potionWidth + SETTINGS.sortWidth + barH + 3 * gapS + 205
 		local right = 0
 		local function place(control, fullWidth: number, label: string)
 			local w = if iconOnly then barH else fullWidth
@@ -445,7 +345,6 @@ return function(ctx)
 			control.setText(if iconOnly then "" else label)
 			right += w + gapS
 		end
-		place(filterCandy, SETTINGS.filterWidth, "Filter")
 		place(sortCandy, SETTINGS.sortWidth, SORTS[sortIndex].text)
 		place(potionCandy, SETTINGS.potionWidth, "Potions")
 		place(frameCandy, barH, "")
@@ -495,34 +394,9 @@ return function(ctx)
 	end)
 
 	---------------------------------------------------------------------------
-	-- Filter-Fenster
+	-- Fussleiste und Leiste an die Breite anpassen
 	---------------------------------------------------------------------------
-	local chipSize = if compact then SETTINGS.chipCompact else SETTINGS.chip
-	local popW = 36 + 4 * chipSize.X + 3 * 12
-	local catcher: TextButton = NewKit.new("TextButton", {
-		Name = "PopoverCatcher",
-		Text = "",
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 19,
-		Visible = false,
-		textStroke = false,
-	}, panel.shell)
-	local popover: ScrollingFrame = NewKit.new("ScrollingFrame", {
-		Name = "FilterPopover",
-		AnchorPoint = Vector2.new(1, 0),
-		BackgroundColor3 = Theme.colors.panelBottom,
-		BackgroundTransparency = 0,
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		CanvasSize = UDim2.new(),
-		ScrollBarThickness = 6,
-		ZIndex = 20,
-		Visible = false,
-		corner = Theme.corner.field,
-		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
-		list = { dir = "V", gap = 10 },
-		pad = { l = 12, r = 12, t = 10, b = 12 },
-	}, panel.shell)
-	-- Schmale Fenster: Chips umbrechen lassen und die Fussleiste als Gruppe skalieren.
+	-- Schmale Fenster: die Fussleiste als Gruppe skalieren.
 	local footer = panel.footer
 	local fit = Instance.new("UIScale")
 	fit.Parent = footer
@@ -540,184 +414,9 @@ return function(ctx)
 			capacity.Position = UDim2.new(x.Scale, x.Offset, .5, if panel.compact() then 12 else 15)
 			capacity.Size = UDim2.fromOffset(math.min(120, math.floor(size.X * .24)), 7)
 		end
-		local top = (if panel.compact() then Theme.sizes.headerHeightCompact else Theme.sizes.headerHeight) + Theme.spacing.m + fieldTop
-		local free = size.Y - top - Theme.sizes.buttonHeight * (1 - Theme.sizes.footerOverhang) - 16
-		popover.Position = UDim2.new(1, -14, 0, top)
-		popover.Size = UDim2.fromOffset(math.min(popW, size.X - 28), math.max(42, math.min(340, free)))
 	end
 	fitControls(panel.size())
 	panel.onResize(fitControls)
-	local chips: { any } = {}
-
-	local function section(text: string, order: number)
-		NewKit.text({
-			Name = "Section",
-			text = text,
-			font = "title",
-			size = Theme.textSize.small + 1,
-			color = Theme.families.collect.top,
-			align = "Left",
-			Size = UDim2.new(1, 0, 0, 18),
-			LayoutOrder = order,
-			ZIndex = 21,
-		}, popover)
-	end
-	local function chipRow(order: number): Frame
-		return NewKit.new("Frame", {
-			Name = "Row",
-			Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			LayoutOrder = order,
-			ZIndex = 21,
-			grid = { cell = chipSize, gap = 12 },
-		}, popover)
-	end
-	-- 12.12.2026: Marken zeigen die Anzahl passender Dinos ("Gold 3"), damit man sieht, was es gibt.
-	local counts: { [string]: number } = {}
-	local function chip(
-		parent: Instance,
-		text: string,
-		colorOn: any,
-		order: number,
-		get: () -> boolean,
-		toggle: () -> (),
-		countKey: string?
-	)
-		local function label(): string
-			if countKey == nil then
-				return text
-			end
-			return `{text} {counts[countKey] or 0}`
-		end
-		local candy
-		candy = NewKit.button({
-			parent = parent,
-			text = label(),
-			color = if get() then colorOn else OFF,
-			size = chipSize,
-			textSize = Theme.textSize.small + 1,
-			layoutOrder = order,
-			zIndex = 22,
-			onClick = function()
-				toggle()
-				candy.setColor(if get() then colorOn else OFF)
-				filterCandy.setBadge(activeFilters())
-				refreshList()
-				grid.scrollToTop()
-			end,
-		})
-		local caption = candy.label
-		caption.AutomaticSize = Enum.AutomaticSize.None
-		caption.Size = UDim2.new(1, -2, 1, -4)
-		caption.TextScaled = true
-		NewKit.new("UITextSizeConstraint", { MaxTextSize = Theme.textSize.small + 1 }, caption)
-		table.insert(chips, function()
-			candy.setColor(if get() then colorOn else OFF)
-			candy.setText(label())
-		end)
-	end
-
-	local function updateCounts()
-		table.clear(counts)
-		for _, d in State.getDinos() do
-			local r = "r:" .. tostring(d.rarity)
-			local v = "v:" .. tostring(d.variant or "None")
-			counts[r] = (counts[r] or 0) + 1
-			counts[v] = (counts[v] or 0) + 1
-			if DinoCards.isHybrid(d) then
-				counts.hybrid = (counts.hybrid or 0) + 1
-			end
-			if d.favorite then
-				counts.favorite = (counts.favorite or 0) + 1
-			end
-		end
-		for _, update in chips do
-			update()
-		end
-	end
-
-	-- 12.12.2026: Seltenheit und Variante je von selten nach häufig (seltenste oben links), Zeitalter am Schluss.
-	section("Rarity", 1)
-	local rarityRow = chipRow(2)
-	for i = #Theme.rarityOrder, 1, -1 do
-		local id = Theme.rarityOrder[i]
-		chip(rarityRow, Theme.rarity(id).name, NewKit.tabColors(id), #Theme.rarityOrder - i + 1, function()
-			return rarityFilter[id] == true
-		end, function()
-			rarityFilter[id] = not rarityFilter[id]
-		end, "r:" .. id)
-	end
-	section("Variant", 3)
-	local variantRow = chipRow(4)
-	for i = #VARIANT_IDS, 1, -1 do
-		local id = VARIANT_IDS[i]
-		local style = Theme.variant(id)
-		local colors = if style then { top = style.tint, bottom = style.color } else Theme.buttons.robux
-		local name = if style then `{style.symbol} {style.name}` else id
-		chip(variantRow, name, colors, #VARIANT_IDS - i + 1, function()
-			return variantFilter[id] == true
-		end, function()
-			variantFilter[id] = not variantFilter[id]
-		end, "v:" .. id)
-	end
-	chip(variantRow, "Normal", Theme.buttons.inactive, #VARIANT_IDS + 1, function()
-		return variantFilter.None == true
-	end, function()
-		variantFilter.None = not variantFilter.None
-	end, "v:None")
-	section("Eigenschaften", 5)
-	local onlyRow = chipRow(6)
-	chip(onlyRow, "Hybrids", Theme.buttons.info, 1, function()
-		return onlyHybrids
-	end, function()
-		onlyHybrids = not onlyHybrids
-	end, "hybrid")
-	chip(onlyRow, "Favoriten", Theme.buttons.amber, 2, function()
-		return onlyFavorites
-	end, function()
-		onlyFavorites = not onlyFavorites
-	end, "favorite")
-	section("Zeitalter", 7)
-	local eraRow = chipRow(8)
-	for i, era in DinoCards.ERAS do
-		chip(eraRow, era, Theme.buttons.amber, i, function()
-			return eraFilter[era] == true
-		end, function()
-			eraFilter[era] = not eraFilter[era]
-		end)
-	end
-	NewKit.button({
-		parent = onlyRow,
-		text = "Clear",
-		icon = "close",
-		color = "deny",
-		size = chipSize,
-		textSize = Theme.textSize.small + 1,
-		layoutOrder = 3,
-		zIndex = 22,
-		onClick = function()
-			table.clear(rarityFilter)
-			table.clear(eraFilter)
-			table.clear(variantFilter)
-			onlyHybrids, onlyFavorites = false, false
-			for _, update in chips do
-				update()
-			end
-			filterCandy.setBadge(0)
-			refreshList()
-			grid.scrollToTop()
-		end,
-	})
-
-	togglePopover = function(force: boolean?)
-		local show = if force ~= nil then force else not popover.Visible
-		popover.Visible = show
-		catcher.Visible = show
-	end
-	catcher.Activated:Connect(function()
-		togglePopover(false)
-	end)
-
 	---------------------------------------------------------------------------
 	-- Kopf und Fuss aktualisieren
 	---------------------------------------------------------------------------
@@ -741,7 +440,10 @@ return function(ctx)
 		end
 		local used = tonumber(inventory.used) or #State.getDinos()
 		local slots = tonumber(inventory.slots) or 0
-		panel.setInfo(`{NewKit.integer(used)} / {NewKit.integer(slots)}`)
+		-- 22.12.2026: die Plätze gelten für beide Welten. Liegt etwas in der anderen, steht davor, wie viele man hier sieht.
+		local here = #State.getWorldDinos()
+		local prefix = if here < #State.getDinos() then `{NewKit.integer(here)} {State.worldNoun()}  ·  All: ` else ""
+		panel.setInfo(`{prefix}{NewKit.integer(used)} / {NewKit.integer(slots)}`)
 		capacity.Visible = slots > 0
 		capacityFill.Size = UDim2.fromScale(math.clamp(used / math.max(1, slots), 0, 1), 1)
 		capacityFill.BackgroundColor3 = if inventory.full == true then Theme.colors.badge else Theme.buttons.confirm.top
@@ -765,10 +467,15 @@ return function(ctx)
 	end
 
 	refreshList = function(keepScroll: boolean?)
-		grid.setEmptyText(if #State.getDinos() == 0 then "Open an egg for your first dino!" else "No matching dinos found.")
+		local noun = State.worldNoun()
+		grid.setEmptyText(
+			if #State.getWorldDinos() > 0
+				then `No matching {noun} found.`
+				elseif noun == "dragons" then "Hatch your first dragon! Your dinos are waiting in the dino world."
+				else "Open an egg for your first dino!"
+		)
 		grid.setItems(buildList(), keepScroll)
 		updateHeader()
-		updateCounts()
 		if handle.pruneSelection then
 			handle.pruneSelection()
 		end
@@ -824,19 +531,24 @@ return function(ctx)
 		end
 		equipping = true
 		task.spawn(function()
-			local ok, success, code, text = Remotes.invoke("Companion", "EquipBest")
-			equipping = false
-			if ok and success == true then
-				NewKit.sound("claim")
-				local fallback = if code == "same"
-					then "Your best dinos are already equipped."
-					else "Your best dinos are equipped!"
-				toast(if type(text) == "string" and text ~= "" then text else fallback, "success")
-				task.spawn(State.refreshCompanions)
-				State.refreshInventory()
+			-- 22.12.2026: Pets = Kampf-Team, also die stärksten Dinos ins Team setzen (wie "Suggestion" im Team-Fenster)
+			local size = ctx.Config.Battle.teamSize or 3
+			local picks = if ctx.TeamSuggest then ctx.TeamSuggest.pick(State.getDinos(), size) else {}
+			if #picks < size then
+				toast(`You need {size} dinos that are not in a trade.`, "warning")
+			elseif ctx.TeamSuggest.isSame(State.get("team") or {}, picks) then
+				toast(`Your best {State.worldNoun()} are already in your team.`, "info")
 			else
-				toast(if type(text) == "string" and text ~= "" then text else "That's not possible right now.", "warning")
+				local ok, text = ctx.actions.setTeam(picks)
+				if ok then
+					NewKit.sound("claim")
+					toast(`Your best {State.worldNoun()} are in your team!`, "success")
+					State.refreshInventory()
+				else
+					toast(text or "That's not possible right now.", "warning")
+				end
 			end
+			equipping = false
 		end)
 	end
 
@@ -877,7 +589,7 @@ return function(ctx)
 		local list = {}
 		for uid in selected do
 			local d = State.getDino(uid)
-			if d ~= nil and blockOf(d) == nil then
+			if d ~= nil and State.inWorld(d) and blockOf(d) == nil then
 				table.insert(list, d)
 			end
 		end
@@ -1033,7 +745,6 @@ return function(ctx)
 		feedTarget = if newMode == "feed" then target else nil
 		table.clear(selected)
 		anchorUid = nil
-		togglePopover(false)
 		selectBar.Visible = mode ~= nil
 		footer.Visible = mode == nil
 		if mode == "feed" then
@@ -1239,12 +950,12 @@ return function(ctx)
 		if mode == nil then
 			return
 		end
-		if mode == "feed" and (feedTarget == nil or State.getDino(feedTarget) == nil) then
+		if mode == "feed" and (feedTarget == nil or not State.inWorld(State.getDino(feedTarget))) then
 			setMode(nil)
 			return
 		end
 		for uid in table.clone(selected) do
-			if State.getDino(uid) == nil then
+			if not State.inWorld(State.getDino(uid)) then -- weg oder in der anderen Welt
 				selected[uid] = nil
 			end
 		end
@@ -1269,21 +980,19 @@ return function(ctx)
 	end)
 
 	handle.open = function(args)
-		togglePopover(false)
 		panel.open()
 		refreshList()
 		task.spawn(State.refreshInventory)
 		DinoCards.measure()
 		if args and type(args.select) == "string" then
 			local dino = State.getDino(args.select)
-			if dino then
+			if dino and State.inWorld(dino) then
 				detail.show(dino)
 			end
 		end
 	end
 	handle.close = function()
 		setMode(nil)
-		togglePopover(false)
 		detail.close()
 		panel.close()
 	end

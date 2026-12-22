@@ -9,6 +9,7 @@
 	  - Orte (ChristmasLobby): Dino-Lobbys, Drachen-Inseln und die Zonen der Unterwasserwelt.
 	  - Santas Schlitten (Shared/Modules/ChristmasFlight) fliegt alle flightEvery Sekunden über die Lobby und wirft dabei
 	    alles ab, was seit dem letzten Flug fällig ist. Die Menge pro Minute bleibt dadurch gleich.
+	  - Dazwischen fallen einzelne Geschenke ohne Schlitten direkt vom Himmel (passiveSecondsPerPlayer, 22.12.2026).
 	  - Es landet nach fallSeconds, bleibt lingerSeconds liegen. Wer in die Nähe läuft (collectRadius), bekommt es sofort
 	    über ChristmasService.addPresents.
 	  - Endet das Event (Workspace-Attribut "ChristmasActive"), verschwinden alle sofort.
@@ -40,14 +41,14 @@ local COLLECT_HEIGHT = 9
 --- Rand des Platzes und Abstand zueinander.
 local MARGIN_X, MARGIN_Z, SPACING = 14, 9, 9
 --- Hier fällt nichts hin (lokal zur Platzmitte: x, z, Radius): Baum, Hütte, Reise-Schild, Spawn, Kampf-Terminal.
---- Auf Inseln und im Meer kommt man von Süden, darum liegen Schild und Landepunkt dort gegenüber.
+--- Auf Inseln und im Meer kommt man von Süden, darum liegt der Landepunkt dort gegenüber (im Meer auch das Schild).
 local function hut(kind: string): { number }
 	local at = Decor.standAt[kind]
 	return { at.x, at.z, Decor.standRadius }
 end
 local KEEP_FREE: { [string]: { { number } } } = {
 	age = { { 0, 0, 25 }, hut("age"), { 22.7, -26.6, 8 }, { 0, -40, 9 }, { 0, 49, 9 } },
-	sky = { { 0, 0, 25 }, hut("sky"), { -22.7, 26.6, 8 }, { 0, 34, 9 }, { 0, 49, 9 } },
+	sky = { { 0, 0, 25 }, hut("sky"), { 22.7, -26.6, 8 }, { 0, 34, 9 }, { 0, 49, 9 } },
 	sea = { { 0, 0, 25 }, hut("sea"), { -22.7, 26.6, 8 }, { 0, 34, 9 }, { 0, 49, 9 } },
 }
 for _, fir in Decor.firs do
@@ -77,6 +78,8 @@ local drops: { [number]: Drop } = {}
 local nextId = 0
 --- je Zeitalter: fällige Pakete für den nächsten Flug, Flug in der Luft, frühester nächster Start
 local credits: { [string]: number } = {}
+--- je Ort: angesammelte Geschenke, die ohne Schlitten fallen
+local passive: { [string]: number } = {}
 local flights: { [string]: any } = {}
 local nextFlight: { [string]: number } = {}
 --- wann zuletzt ein Geschenk in die Nähe dieses Spielers fiel (reihum, damit jeder gleich viel hat)
@@ -222,8 +225,11 @@ local function spawnDrop(place: string, near: Vector3?, flight: any)
 		return
 	end
 	local value = ChristmasDropService.pickValue(rng:NextNumber())
-	local releaseAt, from = Flight.release(flight, at)
-	releaseAt = math.max(releaseAt, Workspace:GetServerTimeNow())
+	local releaseAt, from = Workspace:GetServerTimeNow() + 0.3, at + Vector3.new(rng:NextNumber(-9, 9), D.passiveHeight, rng:NextNumber(-9, 9))
+	if flight then
+		releaseAt, from = Flight.release(flight, at)
+		releaseAt = math.max(releaseAt, Workspace:GetServerTimeNow())
+	end
 	nextId += 1
 	local fall = if Decor.kind(place) == "sea" then D.fallSecondsSea else D.fallSeconds
 	local drop: Drop = {
@@ -252,6 +258,17 @@ local function collect(player: Player, drop: Drop)
 	end
 end
 
+--- Wer in dieser Lobby am längsten kein Geschenk in seiner Nähe hatte (reihum).
+local function nextTarget(roots: { any }, age: string): any
+	local target: any = nil
+	for _, r in roots do
+		if r.age == age and (target == nil or (served[r.player] or 0) < (served[target.player] or 0)) then
+			target = r
+		end
+	end
+	return target
+end
+
 local function step(dt: number)
 	if not Cfg.isActive() then
 		if next(drops) ~= nil then
@@ -259,6 +276,7 @@ local function step(dt: number)
 			remotes.Clear:FireAllClients()
 		end
 		table.clear(credits)
+		table.clear(passive)
 		table.clear(flights)
 		table.clear(nextFlight)
 		return
@@ -301,6 +319,16 @@ local function step(dt: number)
 	for age, players in counts do
 		-- fällige Pakete sammeln sich anteilig an: kommt jemand dazu, werden es ab sofort mehr
 		credits[age] = math.min((credits[age] or 1.6) + dt / ChristmasDropService.interval(players), D.maxPerAge)
+		passive[age] = math.min((passive[age] or 0.7) + dt / math.max(D.passiveMinSeconds, D.passiveSecondsPerPlayer / players), 2)
+		if passive[age] >= 1 then
+			passive[age] -= 1
+			local target = nextTarget(roots, age)
+			if target and (lying[age] or 0) < D.maxPerAge then
+				lying[age] = (lying[age] or 0) + 1
+				served[target.player] = now
+				spawnDrop(age, target.root.Position, nil)
+			end
+		end
 		if flights[age] == nil and now >= (nextFlight[age] or 0) then
 			local flight = ChristmasDropService.newFlight(age, now)
 			flights[age] = flight
@@ -316,12 +344,7 @@ local function step(dt: number)
 			flight.dropped = true
 			local count = math.min(math.floor(credits[age] or 0), D.maxPerAge - (lying[age] or 0))
 			for i = 1, if counts[age] then count else 0 do
-				local target: any = nil
-				for _, r in roots do
-					if r.age == age and (target == nil or (served[r.player] or 0) < (served[target.player] or 0)) then
-						target = r
-					end
-				end
+				local target = nextTarget(roots, age)
 				if target then
 					served[target.player] = now + i * 0.001
 					credits[age] -= 1

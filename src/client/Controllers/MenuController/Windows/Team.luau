@@ -1,9 +1,10 @@
 --!nonstrict
 --[[
-	Windows/Team.luau – Kampf-Team und Pets (Agent 28; Phase 2 UI im Stil "Sonniges Urzeittal": Agent INVENTAR,
+	Windows/Team.luau – Kampf-Team (Agent 28; Phase 2 UI im Stil "Sonniges Urzeittal": Agent INVENTAR,
 	09.12.2026). Gleiche Tafel und Karten wie das Inventar (UIStyle/Kit, Screens/Inventar/DinoCards + DinoGrid).
 
-	Reiter (in der Kopfleiste): "Kampf-Team" (rot) und "Pets" (gelb).
+	22.12.2026 (Wunsch des Nutzers): kein Reiter "Pets" mehr. Das Kampf-Team SIND die Pets (Config/Companions
+	petsFromTeam): sie laufen dem Spieler nach und bringen Münzen.
 
 	Kampf-Team: 3 Plätze, Reihenfolge = Kampf-Reihenfolge (Platz 1 kämpft zuerst). PC: Plätze untereinander links
 	(Karte, runde Nummer, Knöpfe hoch / X / runter), Handy: nebeneinander (Knöpfe links / X / rechts darunter).
@@ -12,16 +13,9 @@
 	mit Battle.SetTeam gespeichert (nacheinander, Anfragen überholen sich nicht); der Server prüft (Kampf, Handel,
 	Besitz). Fuss: "Vorschlag" setzt die stärksten Dinos (UI/TeamSuggest, wie im Tutorial).
 
-	Pets: Pillen "Pets x/y" und "+Münzen/s" (Pausiert bei AFK), Raster mit allen Dinos, ausgerüstete zuerst (grün mit
-	Haken). Tippen rüstet aus oder legt ab (Companion.Equip/Unequip). Fuss: "Beste ausrüsten" (Companion.EquipBest,
-	der Server wählt) und "Mehr Plätze" (Shop, Reiter slots).
-
-	Öffnen: ctx.open("Team", { tab = "team" | "companions", pick = uid? })
+	Öffnen: ctx.open("Team", { pick = uid? })
 ]]
 
-local Players = game:GetService("Players")
-
-local Companions = require(game:GetService("ReplicatedStorage").Shared.Config.Companions)
 local UIStyle = script.Parent.Parent.Parent.Parent.UIStyle
 local NewKit = require(UIStyle.Kit)
 local Theme = require(UIStyle.Theme)
@@ -36,7 +30,7 @@ local SETTINGS = {
 	panelSize = Vector2.new(780, 570), -- 13.12.2026: etwas höher als der Shop (500 -> 570), damit die Karten grösser werden (Wunsch des Nutzers); vorher 1000 × 720
 	--- 19.12.2026 (Wunsch des Nutzers): am Handy breiter und ganz hoch; ab `stackedWidth` stehen die Plätze wie am PC
 	--- untereinander, damit rechts mehr Platz für die Auswahl bleibt.
-	panelSizeCompact = Vector2.new(980, 570),
+	panelSizeCompact = Vector2.new(800, 570), -- 22.12.2026 (Wunsch des Nutzers): weniger lang, vorher 980
 	stackedWidth = 620,
 	--- Breite der linken Spalte mit den Plätzen (PC), Statuszeile (PC / Handy)
 	leftWidth = 240,
@@ -84,11 +78,10 @@ return function(ctx)
 	local compact = NewKit.isCompact()
 	local TEAM_SIZE = ctx.Config.Battle.teamSize or SETTINGS.teamSize
 
-	local currentTab = "team"
 	local activeSlot: number? = nil
 	local pickUid: string? = nil
-	local searchByTab = { team = "", companions = "" }
-	local sortByLevelTab = { team = false, companions = false }
+	local searchByTab = { team = "" }
+	local sortByLevelTab = { team = false }
 	local saving = false
 	local queuedList = nil
 	local queuedSuccessText = nil
@@ -101,10 +94,10 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	-- Tafel
 	---------------------------------------------------------------------------
-	local suggestTeam, equipBest -- unten
+	local suggestTeam -- unten
 	local panel = NewKit.panel({
 		name = "Team",
-		title = "Team",
+		title = "Battle Team",
 		icon = "team",
 		family = Theme.menuFamily.Team or Theme.menuFamily.Inventory,
 		size = if compact then SETTINGS.panelSizeCompact else SETTINGS.panelSize,
@@ -120,67 +113,11 @@ return function(ctx)
 					suggestTeam()
 				end,
 			},
-			{
-				name = "EquipBest",
-				text = "Equip best",
-				icon = "check",
-				color = "confirm",
-				size = Vector2.new(SETTINGS.bestWidth, Theme.sizes.buttonHeight),
-				textSize = if compact then 19 else nil,
-				onClick = function()
-					equipBest()
-				end,
-			},
-			{
-				name = "MorePets",
-				text = "More slots",
-				icon = "slots",
-				color = "info",
-				size = Vector2.new(SETTINGS.moreWidth, Theme.sizes.buttonHeight),
-				onClick = function()
-					ctx.open("Shop", { tab = "slots" })
-				end,
-			},
 		},
 	})
-	local suggestButton, bestButton, moreButton = panel.buttons[1], panel.buttons[2], panel.buttons[3]
 	local body: Frame = panel.body
 
 	local teamFrame: Frame = NewKit.new("Frame", { Name = "TeamTab", Size = UDim2.fromScale(1, 1) }, body)
-	local petFrame: Frame = NewKit.new("Frame", { Name = "PetTab", Size = UDim2.fromScale(1, 1), Visible = false }, body)
-
-	local refreshCurrent
-	local function showTab(id: string)
-		currentTab = id
-		teamFrame.Visible = id == "team"
-		petFrame.Visible = id == "companions"
-		suggestButton.button.Visible = id == "team"
-		bestButton.button.Visible = id == "companions"
-		moreButton.button.Visible = id == "companions"
-		refreshCurrent()
-	end
-
-	local tabs = NewKit.tabs({
-		parent = panel.header,
-		items = {
-			{ id = "team", text = "Battle Team", icon = "battle", color = "progress" },
-			{ id = "companions", text = "Pets", icon = "coins", color = "economy" },
-		},
-		size = if compact then SETTINGS.tabCompact else SETTINGS.tab,
-		-- 13.12.2026: beide Reiter gleich gross und mittig in der Kopfleiste (vorher ragte der gewählte nach unten);
-		-- der gewählte ist hell, der andere abgedunkelt
-		grow = 0,
-		anchor = Vector2.new(1, 0.5),
-		position = UDim2.new(1, -(Theme.sizes.closeButton - Theme.sizes.closeOverhang + Theme.spacing.m), 0.5, 8),
-		selected = "team",
-		onSelect = function(id)
-			if id ~= currentTab then
-				showTab(id)
-			end
-		end,
-	})
-	tabs.frame.ZIndex = 7
-
 	---------------------------------------------------------------------------
 	-- Hilfen
 	---------------------------------------------------------------------------
@@ -188,16 +125,12 @@ return function(ctx)
 		local needle = string.lower(searchByTab[tabId] or "")
 		local byLevel = sortByLevelTab[tabId] == true
 		local list = {}
-		for _, dino in State.getDinos() do
+		for _, dino in State.getWorldDinos() do -- 22.12.2026: Drachenwelt nur Drachen, sonst nur Dinos
 			if needle == "" or string.find(string.lower(DinoCards.name(dino)), needle, 1, true) then
 				table.insert(list, dino)
 			end
 		end
-		local petsFirst = tabId == "companions"
 		table.sort(list, function(a, b)
-			if petsFirst and (a.companion == true) ~= (b.companion == true) then
-				return a.companion == true
-			end
 			local la, lb = a.level or 1, b.level or 1
 			if byLevel and la ~= lb then
 				return la > lb
@@ -309,29 +242,6 @@ return function(ctx)
 		pickUid = nil
 		activeSlot = nil
 		saveTeam(picks, "Team set: your strongest dinos.")
-	end
-
-	local equipping = false
-	equipBest = function()
-		if equipping then
-			return
-		end
-		equipping = true
-		task.spawn(function()
-			local ok, success, code, text = ctx.Remotes.invoke("Companion", "EquipBest")
-			equipping = false
-			if ok and success == true then
-				NewKit.sound("claim")
-				local fallback = if code == "same"
-					then "Your best dinos are already equipped."
-					else "Your best dinos are equipped!"
-				toast(if type(text) == "string" and text ~= "" then text else fallback, "success")
-				task.spawn(State.refreshInventory)
-				State.refreshCompanions()
-			else
-				toast(if type(text) == "string" and text ~= "" then text else "That's not possible right now.", "warning")
-			end
-		end)
 	end
 
 	---------------------------------------------------------------------------
@@ -653,7 +563,10 @@ return function(ctx)
 			statusLabel.Text = "✔ Team complete! Slot 1 fights first."
 			statusLabel.TextColor3 = Theme.colors.check
 		else
-			statusLabel.Text = `Choose {TEAM_SIZE} dinos ({#team}/{TEAM_SIZE})`
+			-- 22.12.2026: zu wenige Drachen (oder Dinos) für ein Team: "Suggestion" füllt mit denen der anderen Welt auf
+			statusLabel.Text = if #State.getWorldDinos() < TEAM_SIZE and #State.getDinos() >= TEAM_SIZE
+				then "Tap Suggestion to fill your team!"
+				else `Choose {TEAM_SIZE} {State.worldNoun()} ({#team}/{TEAM_SIZE})`
 			statusLabel.TextColor3 = Theme.colors.textDim
 		end
 	end
@@ -707,154 +620,38 @@ return function(ctx)
 		teamGrid.setItems(sortedDinos("team"), keepScroll)
 	end
 
-	---------------------------------------------------------------------------
-	-- Reiter Pets
-	---------------------------------------------------------------------------
-	local pillH = if compact then 32 else SETTINGS.infoPillHeight
-	local function infoPill(parent: Instance, icon: string, x: number, width: number)
-		local frame: Frame = NewKit.new("Frame", {
-			Name = "Pill",
-			Position = UDim2.fromOffset(x + pillH * 0.4, 0),
-			Size = UDim2.fromOffset(width, pillH),
-			BackgroundColor3 = Theme.colors.white,
-			BackgroundTransparency = 0,
-			corner = Theme.corner.round,
-			stroke = { color = Theme.colors.outline, thickness = Theme.stroke.button },
-			gradient = { top = Theme.colors.panelTop, bottom = Theme.colors.field },
-		}, parent)
-		NewKit.icon(icon, math.floor(pillH * 1.1), frame, {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0, 0, 0.5, 0),
-			ZIndex = 3,
-		})
-		local label: TextLabel = NewKit.text({
-			Name = "Value",
-			font = "number",
-			size = math.floor(pillH * 0.52),
-			align = "Left",
-			Position = UDim2.fromOffset(pillH * 0.7, 0),
-			Size = UDim2.new(1, -pillH * 0.8, 1, 0),
-			ZIndex = 3,
-		}, frame)
-		return label
-	end
-	local pillW = if compact then 150 else SETTINGS.infoPillWidth
-	local petSlotsLabel = infoPill(petFrame, "slots", 0, pillW)
-	local petIncomeLabel = infoPill(petFrame, "coins", pillW + pillH * 0.4 + Theme.spacing.l, pillW + 30)
-
-	local petTop = pillH + Theme.spacing.s
-	local refreshCompanionTab
-	if not compact then
-		local x = 2 * pillW + 30 + 2 * Theme.spacing.l + pillH
-		toolbar(petFrame, "companions", x, UDim.new(1, -x), function()
-			refreshCompanionTab()
-		end)
-		petTop = Theme.sizes.searchHeight + Theme.spacing.s
-	end
-	local petField = gridField(petFrame, 0, petTop)
-	local petGrid = DinoGrid.new({
-		parent = petField,
-		position = UDim2.fromOffset(2, 2),
-		size = UDim2.new(1, -4, 1, -4),
-		targetWidth = if compact then SETTINGS.cardWidthCompact else SETTINGS.cardWidth,
-		pad = Theme.spacing.s + 2,
-		emptyText = "No dinos found.",
-		makeCell = function(parent)
-			return DinoCards.cell({
-				parent = parent,
-				showEquipped = false,
-				onClick = function(dino)
-					ctx.actions.toggleCompanion(State.getDino(dino.uid) or dino)
-				end,
-				state = function(dino)
-					return { selected = dino.companion == true }
-				end,
-			})
-		end,
-	})
-
-	--- Münzen pro Sekunde der Pets: State "companions".coinsPerSecond, sonst Attribut "PetCoinsPerSecond".
-	local function updatePetPills()
-		local companions = State.get("companions") or {}
-		local uids = companions.uids or {}
-		petSlotsLabel.Text = `{#uids}/{companions.slots or 0} Pets`
-		local rate = tonumber(companions.coinsPerSecond)
-		if rate == nil then
-			rate = tonumber(Players.LocalPlayer:GetAttribute("PetCoinsPerSecond"))
-		end
-		if rate == nil or rate ~= rate or rate < 0 then
-			rate = 0
-		end
-		if companions.earning == false then
-			petIncomeLabel.Text = "Paused"
-			petIncomeLabel.TextColor3 = Theme.colors.textDim
-		else
-			petIncomeLabel.Text = `+{if rate < 1000 then Companions.formatRate(rate) else NewKit.abbreviate(rate)}/s`
-			petIncomeLabel.TextColor3 = Theme.colors.coins
-		end
-	end
-
-	refreshCompanionTab = function(keepScroll: boolean?)
-		updatePetPills()
-		petGrid.setItems(sortedDinos("companions"), keepScroll)
-	end
-
-	refreshCurrent = function(keepScroll: boolean?)
-		if currentTab == "team" then
-			refreshTeamTab(keepScroll)
-		else
-			refreshCompanionTab(keepScroll)
-		end
-	end
-
 	DinoCards.onLowPerformance(function()
 		teamGrid.setItems(teamGrid.getItems(), true)
-		petGrid.setItems(petGrid.getItems(), true)
 	end)
 
 	---------------------------------------------------------------------------
 	-- Zustand
 	---------------------------------------------------------------------------
-	Players.LocalPlayer:GetAttributeChangedSignal("PetCoinsPerSecond"):Connect(function()
-		if panel.isOpen() and currentTab == "companions" then
-			updatePetPills()
-		end
-	end)
 	State.on("team", function()
-		if panel.isOpen() and currentTab == "team" then
+		if panel.isOpen() then
 			renderStatus()
 			renderSlots()
 			teamGrid.refreshStates()
 		end
 	end)
 	State.on("teamStatus", function()
-		if panel.isOpen() and currentTab == "team" then
+		if panel.isOpen() then
 			renderStatus()
 		end
 	end)
 	State.on("inventory", function()
 		if panel.isOpen() then
-			refreshCurrent(true)
+			refreshTeamTab(true)
 		end
 	end)
-	State.on("companions", function()
-		if panel.isOpen() and currentTab == "companions" then
-			refreshCompanionTab(true)
-		end
-	end)
-
 	handle.open = function(args)
-		local tab = if args and args.tab == "companions" then "companions" else "team"
 		pickUid = if args and type(args.pick) == "string" then args.pick else nil
 		activeSlot = nil
 		panel.open()
-		currentTab = tab -- onSelect der Reiter sieht dann keinen Wechsel
-		tabs.select(tab)
-		showTab(tab)
+		refreshTeamTab()
 		DinoCards.measure()
 		task.spawn(function()
 			State.refreshTeam()
-			State.refreshCompanions()
 			State.refreshInventory()
 		end)
 	end

@@ -10,8 +10,28 @@ local Crowd = require(live.Crowd)
 local CrowdAudio = require(live.CrowdAudio)
 local Match = require(live.Match)
 local ArenaFx = require(script.Parent.ArenaFxController)
+local Sky = require(game:GetService("ReplicatedStorage").Shared.Config.MapLook.SkyWorld)
 local player = Players.LocalPlayer
 local Controller = {}
+
+-- 22.12.2026 (Wunsch des Nutzers): Die vier Arenen der Drachenwelt haben denselben Schaukampf mit Drachen. Mitte =
+-- Kampfboden aus DragonArenaService/Builder; die echten Stationen (Kampf-Pult) baut der Server beim ersten Besuch.
+local function nearestSky(camera)
+	local world = workspace:FindFirstChild(Sky.folderName)
+	if not world then return end
+	for _, set in world:GetChildren() do
+		local origin = set:GetAttribute("Origin")
+		local arena = set:FindFirstChild("Arena")
+		if typeof(origin) ~= "Vector3" or not arena or not arena:FindFirstChild("Boden") then continue end
+		local center = origin + Vector3.new(0,-39.6,214 + Sky.arenaShift)
+		if (camera.CFrame.Position-center).Magnitude < 550 then
+			local stations = workspace:FindFirstChild("DrachenweltStationen")
+			local island = stations and stations:FindFirstChild(set.Name)
+			local battle = island and island:FindFirstChild("Battle")
+			return arena,center,battle and battle:FindFirstChild("Display"),set:GetAttribute("Age")
+		end
+	end
+end
 
 local function nearest()
 	local map = workspace:FindFirstChild("MapNeu")
@@ -29,11 +49,13 @@ local function nearest()
 			return arena,point.Position - Vector3.yAxis * 2.82,terminal
 		end
 	end
+	return nearestSky(camera)
 end
 
 local seed = 37
 for i=1,#game.JobId do seed = (seed*31+game.JobId:byte(i)) % 10000019 end
 local show, crowd, sound, board, current, match, shrine, shrinePart
+local tv, tvPart -- HP-Anzeige über dem Kampf-Pult (ArenaLive/TerminalTv, 22.12.2026)
 local nextCheck, lastClock, retry = 0,0,0
 
 local function clearCrowd()
@@ -53,13 +75,20 @@ local function stop()
 end
 
 local function refresh(now, lite)
-	local arena,center,terminal = nearest()
+	local arena,center,terminal,dragonAge = nearest()
 	match = Match.sample(now)
 	if shrinePart ~= terminal or (shrinePart and not shrine) then
 		if shrine then shrine:Destroy() shrine=nil end
 		shrinePart = terminal
 		if terminal and live:FindFirstChild("Shrine") then
 			shrine = require(live.Shrine).new(terminal)
+		end
+	end
+	if tvPart ~= terminal then
+		if tv then tv:destroy() tv=nil end
+		tvPart = terminal
+		if terminal and live:FindFirstChild("TerminalTv") then
+			tv = require(live.TerminalTv).new(terminal)
 		end
 	end
 	if match or player:GetAttribute("InBattle") or player:GetAttribute("BattleViewOpen")
@@ -73,8 +102,8 @@ local function refresh(now, lite)
 		-- its current pose, even if they approach from a different lobby.
 		local epoch = workspace:GetAttribute("ArenaShowEpoch")
 		if typeof(epoch) ~= "number" then return end
-		show = Exhibition.new(arena,center,seed,lite,epoch)
-		if arena:GetAttribute("ArenaType") ~= "Land" then
+		show = Exhibition.new(arena,center,seed,lite,epoch,dragonAge)
+		if not dragonAge and arena:GetAttribute("ArenaType") ~= "Land" then
 			show.land = age
 			ArenaFx.setArenaType(age,"Land")
 		end
@@ -93,6 +122,15 @@ local function update()
 	if lite and now-lastClock < 1/34 then return end
 	lastClock = now
 	local data = if show then show:step(now) else match
+	if tv then
+		-- eigener Schutz: ein Fehler hier darf den Schaukampf nicht anhalten
+		local ok,err = pcall(tv.step,tv,data,now)
+		if not ok then
+			warn("[ArenaLive] TerminalTv: ",err)
+			tv:destroy()
+			tv = nil
+		end
+	end
 	if not data then
 		if current then clearCrowd() end
 		return

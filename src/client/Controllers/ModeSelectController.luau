@@ -227,7 +227,8 @@ local function build()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "ModeSelect"
 	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None
+	gui.ClipToDeviceSafeArea = false
 	gui.DisplayOrder = SETTINGS.displayOrder
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 

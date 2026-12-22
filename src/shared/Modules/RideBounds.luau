@@ -44,6 +44,18 @@ do
 	end
 end
 
+--- Rückwand der Eier-Tribüne: Bogen aus geraden Stücken (n = Richtung nach aussen)
+local arc: { { x: number, z: number, far: number } } = {}
+local sideSin, sideCos = math.sin(math.rad(Config.behind.side)), math.cos(math.rad(Config.behind.side))
+do
+	local B = Config.behind
+	local step = 2 * B.side / B.segments
+	for i = 1, B.segments do
+		local a = math.rad(-B.side + (i - 0.5) * step)
+		table.insert(arc, { x = math.sin(a), z = -math.cos(a), far = B.back })
+	end
+end
+
 function RideBounds.areaAt(pos: Vector3): Area?
 	local index = math.round(pos.Z / Config.step) + 1
 	if index < 1 or index > Config.count then
@@ -69,6 +81,22 @@ local function borders(x: number, z: number): { Border }
 		table.insert(list, { d = (x - e.x) * e.nx + (z - e.z) * e.nz - Config.rim, n = Vector3.new(e.nx, 0, e.nz), name = "Rim" })
 	end
 	table.insert(list, { d = Config.south - z, n = Vector3.new(0, 0, -1), name = "Arena" })
+	-- Eier-Tribüne: Rückwand, und links und rechts davon die Ecke aus Platz-Hinterkante und Seitenwand (gesperrt ist nur,
+	-- was hinter beiden liegt, darum zählt die grössere der zwei Zahlen)
+	local B = Config.behind
+	local north = z - Config.tribune.centerZ
+	for _, a in arc do
+		table.insert(list, { d = a.far - (x * a.x + north * a.z), n = Vector3.new(-a.x, 0, -a.z), name = "Tribune" })
+	end
+	for _, k in { -1, 1 } do
+		local plaza = z - B.plaza
+		local flank = B.flank - (k * x * sideCos + north * sideSin)
+		if plaza >= flank then
+			table.insert(list, { d = plaza, n = Vector3.zAxis, name = "Plaza" .. k })
+		else
+			table.insert(list, { d = flank, n = Vector3.new(-k * sideCos, 0, -sideSin), name = "Flank" .. k })
+		end
+	end
 	return list
 end
 

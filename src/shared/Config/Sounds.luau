@@ -49,6 +49,12 @@ export type Entry = {
 	--- Effekte: nach so vielen Sekunden abbrechen (kürzt lange Sounds), mit Ausblenden über fadeSeconds (Standard 0.5).
 	maxSeconds: number?,
 	fadeSeconds: number?,
+	--- Effekte: Höhen um so viele Dezibel dämpfen (macht einen scharfen Ton weich).
+	highCut: number?,
+	--- Effekte: Nachhall in Sekunden (der Ton klingt länger aus).
+	reverb: number?,
+	--- true = Baustein (Countdown-Töne): kein eigener Eintrag in der Sound-Liste der Test-Konsole.
+	hidden: boolean?,
 }
 
 local Sounds = {}
@@ -125,7 +131,8 @@ Sounds.preload = true
 	enabled = false: nur noch die Kit-Knöpfe klicken (wie vor der Fehler-Runde C).
 ]]
 --- Herzschlag (Platz lowHp), sobald der eigene Dino unter diesem Anteil seiner Leben fällt.
-Sounds.lowHpShare = 0.25
+--- 22.12.2026 (Wunsch des Nutzers): kein Herzpochen bei wenig Leben mehr, 0 = aus (vorher 0.25).
+Sounds.lowHpShare = 0
 
 Sounds.autoClick = {
 	enabled = true,
@@ -142,7 +149,9 @@ Sounds.list = {
 	battleMusic = { id = "rbxassetid://96444865274930", group = "music", volume = 0.5, looped = true }, -- solange InBattle = true (APM "Battle Action") -- 21.12.2026: eigener Upload (ElevenLabs), vorher 1839465913
 
 	-- Menü --------------------------------------------------------------
-	click = { id = "rbxassetid://110948579458469", volume = 0.4, cooldown = 0.05 }, -- jeder Knopf (UI/Kit selbst, alle anderen über Sounds.autoClick) (ui_click_2)
+	click = { id = "rbxassetid://97090560838748", volume = 0.1, cooldown = 0.05 }, -- jeder Knopf (UI/Kit selbst, alle anderen über Sounds.autoClick); 22.12.2026 Mausklick des Nutzers, auf seinen Wunsch viel leiser (vorher 0.4)
+	menuOpen = { id = "rbxassetid://120313378726672", volume = 0.12, cooldown = 0.15 }, -- Reserve: feine Blase beim Öffnen eines Fensters (ElevenLabs, 03_bubble_3.wav). Einschalten: UIStyle/Theme.sounds.open = "menuOpen" und click leer
+	timeTick = { id = "rbxassetid://110948579458469", volume = 0.4, cooldown = 0.05 }, -- Zeitreise: Uhr tickt immer schneller (TimeMachineController/Reise), früher Platz "click"
 	purchase = { id = "rbxassetid://4841058426", volume = 0.7 }, -- Kauf erfolgreich (Monetization.PurchaseResult) (CashRegister)
 	error = { id = "rbxassetid://9119592127", volume = 0.3, cooldown = 0.3, maxSeconds = 0.4, fadeSeconds = 0.1 }, -- Fehler / Kauf fehlgeschlagen / Hinweis "geht nicht" (PSE Static Rough 17, kurzes Brummen)
 	levelUp = { id = "rbxassetid://72113358333237", volume = 0.7, cooldown = 0.5 }, -- Level-Aufstieg eines Dinos (Leveling.LevelUp) (W18_Level_Up_Fanfare)
@@ -162,8 +171,8 @@ Sounds.list = {
 	shopOpen = { id = "rbxassetid://98282044698482", volume = 0.5, cooldown = 0.5 }, -- Shop-Fenster öffnet sich (Music_Box_C5) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 135981601111209
 	-- 16.12.2026: statt APM "Cartoon Time 3" (rbxassetid://1844278029) der kurze Pop
 	serverLuckAnnounce = { id = "rbxassetid://72264591133889", volume = 0.7, cooldown = 2 }, -- Banner "X hat Server-Glück gekauft!" (alle im Server) (APM "Cartoon Time 3" Link 2)
-	meteorFall = { id = "rbxassetid://116150406781332", volume = 0.9 }, -- Meteor im Anflug (Pfeifen, alle im Server) (Falling whistle sound effect)
-	meteorImpact = { id = "rbxassetid://9114362615", volume = 1 }, -- Meteor-Einschlag (Explosion, Kamera wackelt) (PSE Explosions 1)
+	meteorFall = { id = "rbxassetid://116150406781332", volume = 0.9, maxSeconds = 1.7, fadeSeconds = 0.35 }, -- Meteor im Anflug (Pfeifen, alle im Server) (Falling whistle sound effect)
+	meteorImpact = { id = "rbxassetid://94544146032938", volume = 1, reverb = 3.5 }, -- Meteor-Einschlag (Explosion, Kamera wackelt); 22.12.2026 Wahl des Nutzers: Einschlag A (ElevenLabs), vorher 9114362615
 	dinoPetrify = { id = "rbxassetid://9118692384", volume = 0.6, cooldown = 1 }, -- Dinos werden zu Stein / fallen um (PSE Rocks Movement 5)
 	dinoRevive = { id = "rbxassetid://87372297282566", volume = 0.6, cooldown = 1 }, -- Dinos stehen wieder auf (Magic Spell 3)
 	boostStart = { id = "rbxassetid://114147296286287", volume = 0.6, cooldown = 0.5 }, -- eigener Boost beginnt (Trank, Max-Glück, Server-Glück) (Se_spell_03)
@@ -177,7 +186,7 @@ Sounds.list = {
 	blockFail = { id = "rbxassetid://126978446770170", volume = 0.45 }, -- Block zu früh / zu spät (PSE Pan Drop, scheppert) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 9117197322
 	blockWarning = { id = "rbxassetid://90279464325430", volume = 0.6, cooldown = 0.3 }, -- Vorwarnung: gleich kommt eine Spezial (alarm_beep_warning_01)
 	comboPerfect = { id = "rbxassetid://18913132985", volume = 0.6, pitchVariation = 0.03 }, -- Kombo-Kreis "Perfekt" (Coin Ting SFX)
-	presentPickup = { id = "rbxassetid://18913132985", volume = 0.6, pitchVariation = 0.03, maxSeconds = 0.2, fadeSeconds = 0.12 }, -- Geschenk eingesammelt: gleiches Ding wie comboPerfect, vor dem Nachton ausgeblendet
+	presentPickup = { id = "rbxassetid://74667080601171", volume = 0.6, pitchVariation = 0.02, cooldown = 0 }, -- Geschenk eingesammelt: sauberes Kling ohne Klappern (22.12.2026, 75_geschenk_kling.wav)
 	comboGood = { id = "rbxassetid://90935539711491", volume = 0.5, pitchVariation = 0.03 }, -- Kombo-Kreis "Gut" (Hitsound 7) -- 21.12.2026: eigener Upload (ElevenLabs), vorher 97138601950493
 	comboMiss = { id = "rbxassetid://9126283272", volume = 0.4 }, -- Kombo-Kreis "Verpasst" (PSE Wood Swish Ruler Whoosh 13)
 	superReady = { id = "rbxassetid://137923550884440", volume = 0.6, cooldown = 1 }, -- eigene Super-Leiste voll (Complete_Epic)
@@ -223,6 +232,10 @@ Sounds.list = {
 	-- "Spinning Around" (rbxassetid://1839881844) nur noch der kurze Pop wie bannerPop
 	announce = { id = "rbxassetid://72264591133889", volume = 0.6 }, -- Server-Ansage (Banner) ("ui-pop-sound", BIushney)
 	announceSecret = { id = "rbxassetid://9042410252" }, -- Server-Ansage Secret (APM "Global Bulletin" Sting 6)
+
+	-- 22.12.2026: Countdown vor Boss und Meteor (Config/CountdownSounds)
+	bossCountdown = { id = "rbxassetid://126577703603048", volume = 1, cooldown = 2 }, -- Stimme "3, 2, 1, Fight!" (ElevenLabs, 73_boss_321fight.wav)
+	meteorCountdown = { id = "rbxassetid://136022412305252", volume = 0.8, cooldown = 2 }, -- fünf gleiche Pieptöne, der letzte klingt aus (74_meteor_piep5.wav)
 } :: { [string]: Entry }
 
 ---------------------------------------------------------------------------

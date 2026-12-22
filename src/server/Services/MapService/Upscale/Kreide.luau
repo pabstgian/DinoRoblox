@@ -430,6 +430,14 @@ function World.lobby(k: any, ctx: any, env: any)
 		PlanterSoil = { color = hex("#2E2634") },
 		LanternHead = { color = hex("#FFB24A") },
 	})
+	-- 22.12.2026 (Wunsch des Nutzers): die Laterne bei (-81, -21) macht dem Gruppen-Schild Platz (Config/Group)
+	local decor = folder:FindFirstChild("Decor")
+	for _, m in if decor then decor:GetChildren() else {} do
+		local foot = if m.Name == "Lantern" then m:FindFirstChildWhichIsA("BasePart") else nil
+		if foot and (ctx.origin:PointToObjectSpace(foot.Position) * V3(1, 0, 1) - V3(-81, 0, -21)).Magnitude < 4 then
+			m:Destroy()
+		end
+	end
 	-- Laub in Violett und Gold statt Grün und Rosa (zwei Töne, je Teil nach Grösse)
 	for _, d in folder:GetDescendants() do
 		if d:IsA("BasePart") and (d.Name == "PlanterBush" or d.Name == "PlanterLeaves") then
@@ -506,6 +514,12 @@ function World.lobby(k: any, ctx: any, env: any)
 		local a = i / 12 * TAU
 		local rr = k.range(rng, 9, 11.5)
 		crumb(k, ctx, rng, V3(sx + math.cos(a) * rr, 12 + math.sin(a * 2) * 3 + k.range(rng, -1, 1), sz + math.sin(a) * rr * 0.8), k.range(rng, 0.8, 2))
+	end
+
+	-- 22.12.2026 (Wunsch des Nutzers): Krater und Splitter sind fest (zwei unsichtbare, gedrehte Blöcke)
+	for i = 0, 1 do
+		local wall = k.part(ctx, "SplitterKollision", CF(sx, 11, sz) * ANG(0, i * math.rad(45), 0), V3(14.5, 22, 14.5), DARK, { collide = true, transparency = 1 })
+		wall.CanQuery = false
 	end
 
 	-- Basalt-Gruppe (Nordost), Gegenstück zum Splitter
@@ -972,7 +986,7 @@ end
 World.heroes = {
 	lobby = {
 		-- Wand-Fossil an der Felswand über der Tribüne
-		{ model = "KreideFossil", cf = CFrame.new(93.5, 47.5, -154.5) * CFrame.Angles(0, math.rad(64.5), 0), scale = 0.5, replace = { "FossilBone", "FossilEye" }, radius = 40 },
+		{ model = "KreideFossil", cf = CFrame.new(93.5, 48, -154.5) * CFrame.Angles(0, math.rad(64.5), 0) * CFrame.new(-2.9, 0, -5), scale = 0.42, back = Color3.fromHex("4A4252"), replace = { "FossilBone", "FossilEye" }, radius = 40 },
 	},
 	arena = {
 		{ model = "KreideSkelett", cf = CFrame.new(112, -39.9, 333) * CFrame.Angles(0, math.rad(60), 0), scale = 1, replace = { "Skeleton" }, radius = 70 },

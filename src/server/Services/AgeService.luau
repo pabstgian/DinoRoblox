@@ -154,7 +154,7 @@ local function fightView(fight: any, step: number, nextStep: number?, open: bool
 		level = level,
 		team = team,
 		reward = {
-			coins = Trainers.rewardCoins(fight) * (if dragon then Dragons.coinFactor else 1),
+			coins = Trainers.rewardCoins(fight) * (if dragon then Dragons.trainerCoinFactor(fight.age) else 1),
 			fossils = (fight.reward.fossils or 0) * (if dragon then Dragons.fossilFactor else 1),
 		}, -- 13.12.2026: Münzen ×0,6
 		done = step >= fight.step,

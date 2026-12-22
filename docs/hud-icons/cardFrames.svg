@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<g transform="rotate(12 256 270)">
+<rect x="112" y="66" width="300" height="400" rx="44" fill="#FF5C8A"/>
+<path d="M300 66 L368 66 Q412 66 412 110 L412 422 Q412 466 368 466 L300 466 Z" fill="#D01C4C"/>
+</g>
+<g transform="rotate(-7 256 262)">
+<clipPath id="c"><rect x="92" y="50" width="316" height="424" rx="48"/></clipPath>
+<g clip-path="url(#c)"><rect width="512" height="512" fill="#FFC62E"/>
+<path d="M330 0 L512 0 L512 512 L110 512 Z" fill="#FF9320"/>
+<path d="M92 150 L92 50 L200 50 C140 60 108 92 92 150 Z" fill="#fff"/></g>
+<clipPath id="i"><rect x="134" y="92" width="232" height="340" rx="22"/></clipPath>
+<g clip-path="url(#i)"><rect width="512" height="512" fill="#2FB4FF"/>
+<path d="M310 80 L400 80 L400 450 L166 450 Z" fill="#1C86EC"/>
+<path d="M120 370 C180 338 320 338 380 370 L380 450 L120 450 Z" fill="#5FD13A"/>
+<path d="M262 346 C310 348 350 354 380 370 L380 450 L200 450 C240 420 262 384 262 346 Z" fill="#38AE2C"/></g>
+<clipPath id="e"><path d="M250 136 C304 136 336 214 336 282 C336 340 300 380 250 380 C200 380 164 340 164 282 C164 214 196 136 250 136 Z"/></clipPath>
+<g clip-path="url(#e)"><rect width="512" height="512" fill="#FFF3DA"/>
+<path d="M280 120 L350 120 L350 400 L214 400 C286 360 308 230 280 120 Z" fill="#F2CF9C"/>
+<path d="M160 268 L186 236 L214 270 L246 232 L278 270 L308 236 L340 268 L340 312 L308 282 L278 316 L246 278 L214 316 L186 282 L160 312 Z" fill="#F8325A"/>
+<path d="M294 253 L308 236 L340 268 L340 312 L308 282 L286 307 C292 290 295 272 294 253 Z" fill="#D01C4C"/>
+<circle cx="232" cy="186" r="15" fill="#F8325A"/><circle cx="214" cy="348" r="14" fill="#F8325A"/><circle cx="272" cy="352" r="12" fill="#D01C4C"/>
+<path d="M176 252 C178 206 196 168 222 152 C210 178 200 204 198 238 C190 240 182 246 176 252 Z" fill="#fff"/></g>
+<path d="M250 8 L306 56 L250 116 L194 56 Z" fill="#F8325A"/><path d="M250 8 L306 56 L250 116 Z" fill="#C8174A"/><path d="M250 8 L222 56 L194 56 Z" fill="#fff"/>
+</g></svg>

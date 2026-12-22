@@ -178,7 +178,8 @@ local function claim(player: Player, tierId: any)
 	end
 	local name = tierName(tierId)
 	local label = `{IndexRewards.texts.label} ({name})`
-	local okGrant, granted, detail = pcall(PlaytimeService.grantRewards, player, IndexRewards.byId[tierId].rewards, label, "dinos")
+	-- quiet = true: die Dinos zeigt der Client gross (UIStyle/DinoReveal), den Rest das Belohnungs-Fenster
+	local okGrant, granted, detail, dinos = pcall(PlaytimeService.grantRewards, player, IndexRewards.byId[tierId].rewards, label, true)
 	if not okGrant or granted ~= true then
 		-- nichts vergeben: Marke zurücknehmen, damit der Spieler es nochmal versuchen kann
 		warn(`[IndexReward] {tierId} für {player.Name} nicht vergeben: {tostring(if okGrant then detail else granted)}`)
@@ -192,7 +193,9 @@ local function claim(player: Player, tierId: any)
 		return reply(player, false, "failed")
 	end
 	push(player)
-	return reply(player, true, nil, (string.gsub(IndexRewards.texts.done, "{tier}", name)))
+	local answer: any = reply(player, true, nil, (string.gsub(IndexRewards.texts.done, "{tier}", name)))
+	answer.dinos = dinos
+	return answer
 end
 
 function IndexRewardService:Init()

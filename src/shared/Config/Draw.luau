@@ -181,6 +181,7 @@ Draw.inventoryMessages = {
 	inTeam = "You can't sell dinos in your battle team.",
 	companion = "You can't sell pets.",
 	inPark = "You can't sell dinos in the park.",
+	otherWorld = "That one belongs to the other world. Travel there first.", -- 22.12.2026
 	tooMany = "Too many dinos at once (at most {max}).",
 	notLoaded = "Your save is still loading. One moment please.",
 	tooFast = "Not so fast!",

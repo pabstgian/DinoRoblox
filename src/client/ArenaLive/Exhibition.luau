@@ -9,6 +9,7 @@ local Models = require(Shared.ModelData)
 local Dinos = require(Shared.Config.Dinos)
 local Hybrids = require(Shared.Config.Hybrids)
 local Variants = require(Shared.Config.Variants)
+local Dragons = require(Shared.Config.Dragons)
 local Timeline = require(script.Parent.Timeline)
 local Audio = require(script.Parent.Audio)
 local Action = require(script.Parent.Action)
@@ -25,6 +26,41 @@ local pool = {
 	"Acrocanthosaurus", "Pachyrex", "Spinorex", "Therizinosaurus", "Ankyrex",
 	"NachtSpinosaurus", "StachelTriceratops", "Utahraptor", "Therizorex", "Tarbosaurus",
 }
+-- 22.12.2026 (Wunsch des Nutzers): Drachenkämpfe in den Arenen der Drachenwelt. Je Insel (Attribut Age des Sets) die
+-- grossen Drachen aus ihren Eiern, geschrieben als Dino-Art ihres Platzes (Config/Dragons). Secrets fehlen mit Absicht.
+local dragonPools = {
+	Trias = {
+		"Herrerasaurus", "Coelophysis", "Liliensternus", "Desmatosuchus", "Dilophosaurus", "Plateosaurus",
+		"Ichthyosaurus", "Dimetrodon", "Scelidosaurus", "Nothosaurus", "Tanystropheus",
+	},
+	Jura = {
+		"Sinraptor", "Ceratosaurus", "Yangchuanosaurus", "Brontosaurus", "Plesiosaurus", "Liopleurodon", "Mamenchisaurus",
+		"Supersaurus", "Diplodocus", "Archaeopteryx", "Torvosaurus", "Allosaurus", "Apatosaurus", "Stegosaurus",
+	},
+	Kreide = {
+		"Pachycephalosaurus", "Velociraptor", "Baryonyx", "Deinocheirus", "Utahraptor", "Torosaurus", "Styracosaurus",
+		"Stygimoloch", "Carnotaurus", "Triceratops", "Giganotosaurus", "Acrocanthosaurus", "Daspletosaurus", "Tarbosaurus",
+		"Deinosuchus", "Argentinosaurus", "Carcharodontosaurus",
+	},
+	Eiszeit = {
+		"Megaloceros", "Direwolf", "Megalania", "Gigantopithecus", "Thylacoleo", "Megatherium", "Mammoth", "WoollyRhino",
+		"DireBear", "Sabertooth", "Argentavis", "Titanoboa", "Yutyrannus", "Paraceratherium", "Basilosaurus",
+	},
+}
+
+-- Nur Drachen mit eigenem Modell; zu wenige (oder Dragons.live = false): die Dinos der Haupt-Arena.
+local function poolFor(dragonAge)
+	local names = if dragonAge and Dragons.live then dragonPools[dragonAge] else nil
+	if not names then return pool end
+	local list = {}
+	for _, dino in names do
+		local id = Dragons.idFor(dino)
+		local model = id and Dragons.modelOf(id)
+		if model and Models.get(model) then table.insert(list,id) end
+	end
+	return if #list >= 2 then list else pool
+end
+
 local function title(id, variant)
 	local entry = Dinos.get(id) or Hybrids.get(id)
 	local name = if entry then entry.displayName else id:gsub("(%l)(%u)", "%1 %2")
@@ -33,8 +69,10 @@ local function title(id, variant)
 end
 
 local function fighter(id, variant, full)
-	local def = assert(Models.get(id), id)
-	local native = math.max(def.size[1], def.size[3])
+	local dragon = Dragons.modelOf(id)
+	local def = assert(Models.get(dragon or id), id)
+	-- Offene Flügel zählen nur zum Teil, sonst wäre der Körper der Drachen zu klein.
+	local native = math.max(def.size[1] * (if dragon then 0.75 else 1), def.size[3])
 	local length = math.clamp(103 * (native / 10)^0.22, 90, 116)
 	local model = Builder.build(id, {
 		scale = length/native, detail = if full then "full" else "low",
@@ -53,14 +91,15 @@ end
 -- screens, crowd rigs, weather emitters, prompts or other client scripts.
 local function backdrop(arena, center, parent)
 	local count = 0
-	for _, name in {"Floor", "Walls", "Stands", "Decor", "Mitte"} do
+	for _, name in {"Floor", "Boden", "Walls", "Stands", "Decor", "Mitte"} do
+		local ground = name == "Floor" or name == "Boden" -- "Boden" = Arena der Drachenwelt
 		local folder = arena:FindFirstChild(name)
 		if not folder then continue end
 		for _, p in folder:GetDescendants() do
 			if not p:IsA("BasePart") or p.Transparency >= 0.95 then continue end
 			local d = p.Position - center
-			if name ~= "Floor" and (d.Z < -90 or math.abs(d.X) > 210) then continue end
-			if p.Size.Magnitude < 4 or (name == "Mitte" and p.Size.Magnitude < 9) then continue end
+			if not ground and (d.Z < -90 or math.abs(d.X) > 210) then continue end
+			if p.Size.Magnitude < 4 or ((name == "Mitte" or name == "Boden") and p.Size.Magnitude < 9) then continue end
 			local copy = p:Clone()
 			if not copy then continue end
 			for _, child in copy:GetChildren() do
@@ -132,10 +171,11 @@ local function cues(show, frame, contact)
 	show.beat,show.round,show.elapsed = frame.index,frame.round,frame.elapsed
 end
 
-function Exhibition.new(arena, center, seed, lite, epoch)
+-- dragonAge: Zeitalter des Sets, wenn die Arena in der Drachenwelt steht (Drachen statt Dinos), sonst nil.
+function Exhibition.new(arena, center, seed, lite, epoch, dragonAge)
 	local folder = Instance.new("Folder")
 	folder.Name,folder.Parent = "ArenaExhibition",workspace
-	local clock = Timeline.new(pool,seed)
+	local clock = Timeline.new(poolFor(dragonAge),seed)
 	local show = {arena=arena,center=center,folder=folder,views={},lite=lite,audio=Audio.new(folder,center)}
 	local data = {arena=arena,center=center,seed=seed,homeColor=home,awayColor=away,
 		homeId=game.Players.LocalPlayer.UserId,awayId=0,boss=false}
@@ -199,6 +239,9 @@ function Exhibition.new(arena, center, seed, lite, epoch)
 			if screen then screen:step(frame,self.titles,frame.time,h,a.length+b.length) end
 		end
 		cues(self,frame,contact)
+		-- Stand für die HP-Anzeige am Kampf-Pult (TerminalTv)
+		data.hp,data.titles,data.ids,data.variants = frame.hp,self.titles,frame.ids,frame.variants
+		data.phase,data.round = frame.phase,frame.round
 		data.reaction = if t>=0 then math.max(0,1-t/1.12)*(if frame.ko then 1 elseif frame.heavy then .85 else .55) else 0
 		data.intensity = math.clamp(.24 + .012*frame.index + .39*data.reaction,0,1)
 		data.focus = center:Lerp(contact,0.85)
@@ -217,4 +260,5 @@ function Exhibition.new(arena, center, seed, lite, epoch)
 	return show
 end
 Exhibition.backdrop = backdrop
+Exhibition.fighter, Exhibition.title = fighter, title -- für TerminalTv
 return Exhibition

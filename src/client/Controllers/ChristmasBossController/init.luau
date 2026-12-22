@@ -37,6 +37,8 @@ local joinFunc: any = nil
 local busy = false
 local wake = Instance.new("BindableEvent")
 
+local Countdown = require(game:GetService("ReplicatedStorage").Shared.Config.CountdownSounds)
+
 local function sound(key: string, volume: number, pitch: number?)
 	task.spawn(function()
 		pcall(function()
@@ -199,8 +201,10 @@ local function place(look: string?)
 	if small then
 		local left = inBattle() or look == "miniJoin" or playerGui:GetAttribute("DinosaurrOverlayQuiet") == true
 		local under = if meteorPlate("Compact") then 58 else 0
+		-- Kampf am Handy: unter den Reserve-Dinos (dort steht nichts), mit Meteor-Timer eins höher
+		local low = inBattle() and gui.AbsoluteSize.Y < 520
 		view.mini.AnchorPoint = Vector2.new(if left then 0 else 1, 0)
-		view.mini.Position = if left then UDim2.new(0, 30, 0.34, under) else UDim2.new(1, -12, 0, 9 + under)
+		view.mini.Position = if left then UDim2.new(0, 30, if low then 0.62 else 0.34, if low then -under else under) else UDim2.new(1, -12, 0, 9 + under)
 	end
 	reserve(big)
 end
@@ -246,9 +250,11 @@ local function loop()
 		place(look)
 		draw(look)
 		if state.phase == "join" and mine and look ~= nil then
-			local second = math.ceil(state.startsAt - Workspace:GetServerTimeNow())
-			if second ~= lastSecond and second >= 1 and second <= 3 then
-				sound("blockWarning", 0.7, 1.2)
+			local startsAt = state.startsAt
+			local left = startsAt - Workspace:GetServerTimeNow()
+			local second = math.ceil(left)
+			if second ~= lastSecond then
+				Countdown.play("boss", second, sound) -- Klang: Config/CountdownSounds
 			end
 			lastSecond = second
 		end

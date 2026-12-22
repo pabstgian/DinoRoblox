@@ -294,6 +294,53 @@ end
 -- Bausteine
 ---------------------------------------------------------------------------
 
+--- 22.12.2026: nur das 3D-Bild eines Dinos ohne Karte (Belohnungs-Felder). Rainbow läuft wie auf der Karte.
+function Card.portrait(parent: Instance, dinoId: string, variant: string?, props: { [string]: any }?): Frame
+	local p: { [string]: any } = { Name = "Portrait", BackgroundTransparency = 1 }
+	for k, v in props or {} do
+		p[k] = v
+	end
+	local frame: Frame = Base.new("Frame", p, parent)
+	Base.text({
+		Name = "Placeholder",
+		text = "🦖",
+		size = 28,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = frame.ZIndex,
+		textStroke = false,
+	}, frame)
+	local viewport: ViewportFrame = Base.new("ViewportFrame", {
+		Name = "Dino",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Ambient = Color3.fromRGB(200, 200, 200),
+		LightColor = Color3.fromRGB(255, 255, 255),
+		LightDirection = Vector3.new(-0.4, -1, -0.6),
+		ZIndex = frame.ZIndex + 1,
+	}, frame)
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = CAMERA_FOV
+	camera.Parent = viewport
+	viewport.CurrentCamera = camera
+	requestModel(viewport, dinoId, variant or "None")
+	if variant == "Rainbow" then
+		local wait = 0
+		Fx.animate(frame, function(now: number, dt: number)
+			wait += dt
+			if wait < 0.05 then
+				return
+			end
+			wait = 0
+			local DB = builder()
+			local model = viewport:FindFirstChildOfClass("Model")
+			if DB and model then
+				pcall(DB.setHueShift, model, (now * 0.2) % 1)
+			end
+		end)
+	end
+	return frame
+end
+
 --- Der Name „Rays“ und die Geometrie werden auch im breiten Inventar-Layout verwendet.
 function Card.rays(parent: GuiObject, rainbow: boolean, zIndex: number, color: Color3?, stars: number?): Frame
 	local holder = Fx.aura(parent, {
@@ -371,7 +418,15 @@ function Card.new(opts: { [string]: any }): CardHandle
 	}, opts.parent)
 	button:SetAttribute("AutoClickSound", false)
 
-	-- Aura (hinter der Karte)
+	-- Aura und Varianten-Rand (hinter der Karte). Eigene Ebene, damit sie sich mit dem Premium-Rahmen verkleinert.
+	local back: Frame = Base.new("Frame", {
+		Name = "Back",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 1,
+	}, button)
 	local auraOuter: Frame = Base.new("Frame", {
 		Name = "AuraOuter",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -382,7 +437,7 @@ function Card.new(opts: { [string]: any }): CardHandle
 		ZIndex = 1,
 		corner = radius + auraSize,
 		Visible = false,
-	}, button)
+	}, back)
 	local auraInner: Frame = Base.new("Frame", {
 		Name = "AuraInner",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -393,10 +448,12 @@ function Card.new(opts: { [string]: any }): CardHandle
 		ZIndex = 1,
 		corner = radius + auraSize / 2,
 		Visible = false,
-	}, button)
+	}, back)
 
 	local face: Frame = Base.new("Frame", {
 		Name = "Face",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Theme.colors.white,
 		BackgroundTransparency = 0,
@@ -752,7 +809,7 @@ function Card.new(opts: { [string]: any }): CardHandle
 		if not item.silhouette and Theme.variant(item.variant) then
 			table.insert(stops, VariantFrame.apply({
 				owner = button,
-				card = button,
+				card = back,
 				face = face,
 				image = imageArea,
 				variant = item.variant,
@@ -788,7 +845,10 @@ function Card.new(opts: { [string]: any }): CardHandle
 			frameStop = nil
 		end
 		-- Level, Abzeichen und DNA-Rahmen rücken hinter den Rahmen
-		local shift = if id then 3 else 0
+		local shift = if id then 7 else 0
+		-- 22.12.2026: Karte im Rahmen etwas kleiner, der Schmuck ragt über die Karte hinaus
+		Base.uiScale(face, "FrameFit").Scale = if id then CardFrame.FACE_SCALE else 1
+		Base.uiScale(back, "FrameFit").Scale = if id then CardFrame.BACK_SCALE else 1
 		face.ZIndex = if id then 3 else 2 -- Steine und Medaillon über dem Varianten-Rand
 		levelPill.Position = UDim2.fromOffset(5 + shift, 5 + shift)
 		variantBadge.Position = UDim2.new(1, -5 - shift, 0, 5 + shift)

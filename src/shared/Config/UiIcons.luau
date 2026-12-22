@@ -107,6 +107,13 @@ UiIcons.assetIds = {
 	moneyBag = "rbxassetid://103676020584466",
 	mysteryBox = "rbxassetid://88146887977420",
 	premiumPass = "rbxassetid://129906382930271",
+	-- 22.12.2026: Reit-Knöpfe im Weihnachts-Event (selbst gezeichnet, docs/hud-icons)
+	reindeer = "rbxassetid://96966690308718",
+	sleigh = "rbxassetid://118291581438779",
+	dragonSleigh = "rbxassetid://87682294887658",
+	-- 22.12.2026: Knopf "Card Frames" im Inventar. Vorläufig das Bild von premiumPass (Karte mit Goldrand); das eigene
+	-- Bild liegt fertig unter docs/hud-icons/cardFrames.png und wartet auf das Hochladen (dann nur diese ID tauschen).
+	cardFrames = "rbxassetid://129906382930271",
 } :: { [string]: string }
 
 --- Ersatz-Emoji (Roblox zeigt Emoji in TextLabels farbig an).
@@ -141,6 +148,7 @@ UiIcons.emoji = {
 	dna = "🧬",
 	sell = "💰",
 	pack = "🎴",
+	tripleOpen = "🥚", -- gezeichnet in UIStyle/Kit/Button.icon (drei Eier, ×3); hier nur der Ersatz
 	pass = "🎫",
 	sound = "🔊",
 	dino = "🦖",
@@ -162,6 +170,9 @@ UiIcons.emoji = {
 	damage = "💥",
 	perfect = "🎯",
 	friend = "👥",
+	reindeer = "🦌",
+	sleigh = "🛷",
+	dragonSleigh = "🐉",
 } :: { [string]: string }
 
 return UiIcons

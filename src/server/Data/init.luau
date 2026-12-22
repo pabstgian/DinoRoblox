@@ -93,6 +93,9 @@ local function getActive(player: Player): Session?
 	local session = Sessions.getActive(player)
 	-- 21.12.2026: eigenes Konto der Drachenwelt. Bei jedem Zugriff geprüft, darum passt das Konto immer zum Ort.
 	if session ~= nil and ProfileOps.switchWallet(session.profile, Dragons.isActive(player)) then
+		if ProfileOps.switchTeam(session.profile, Dragons.isActive(player)) then -- 22.12.2026: Team je Welt
+			Sessions.touch(session, "team")
+		end
 		Sessions.touch(session, "coins")
 		Sessions.touch(session, "currency")
 		Sessions.touch(session, "companions") -- Pets verdienen je Welt anders

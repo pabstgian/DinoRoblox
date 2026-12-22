@@ -434,33 +434,36 @@ function T.inWaterBox(z: WaterZone?, x: number, zz: number, margin: number?): bo
 	return x > z.bx0 - m and x < z.bx1 + m and zz > z.bz0 - m and zz < z.bz1 + m
 end
 
-export type Lake = { x: number, z: number, r: number, level: number }
+export type Lake = { x: number, z: number, r: number, level: number, water: number }
 
 --- Seen über den ganzen Park (20.12.2026, Wunsch des Nutzers: "verteilt sie überall, auch im Eis, dort gefroren").
 --- Feste Plätze, im Studio so gesucht, dass sie bei KEINEM möglichen Stand ins Wasserbecken, den Eis-See, die
 --- Eishöhle, die Gletscher, den Eingang oder den grossen Dino-See ragen (darum nie ausgeblendet). Liegt die Mitte
 --- im Schnee der Eis-Ecke (T.snowMask), ist der See gefroren (T.lakeFrozen).
+--- 22.12.2026 (Wunsch des Nutzers: am Anfang weniger Wasser, jeder Wasser-Kauf bringt neue Becken): `water` = nötige
+--- Wasser-Stufe, `level` = nötige Parkstufe. Jede Stufe bringt auch bei der kleinsten erlaubten Parkstufe etwas Neues.
+--- Mit grossem Dino-See und Becken in der Ecke im grössten Park: Stufe 0 = 1, 1 = 2, 2 = 4, 3 = 6, 4 = 9, 5 = 13.
 T.lakeList = {
-	{ x = 12, z = 102, r = 11, level = 2 },
-	{ x = 42, z = 136, r = 14, level = 3 },
-	{ x = -3, z = 42, r = 26, level = 4 },
-	{ x = 67, z = 100, r = 12, level = 4 },
-	{ x = -69, z = 41, r = 18, level = 5 },
-	{ x = 89, z = 136, r = 12, level = 5 },
-	{ x = -34, z = -36, r = 24, level = 6 },
-	{ x = -116, z = 1, r = 13, level = 6 },
-	{ x = 97, z = 47, r = 28, level = 7 },
-	{ x = 26, z = -23, r = 18, level = 7 },
-	{ x = -105, z = -40, r = 12, level = 7 },
+	{ x = 12, z = 102, r = 11, level = 2, water = 2 },
+	{ x = 42, z = 136, r = 14, level = 3, water = 2 },
+	{ x = -3, z = 42, r = 26, level = 4, water = 3 },
+	{ x = 67, z = 100, r = 12, level = 4, water = 3 },
+	{ x = -69, z = 41, r = 18, level = 5, water = 4 },
+	{ x = 89, z = 136, r = 12, level = 5, water = 4 },
+	{ x = -34, z = -36, r = 24, level = 6, water = 5 },
+	{ x = -116, z = 1, r = 13, level = 6, water = 5 },
+	{ x = 97, z = 47, r = 28, level = 7, water = 5 },
+	{ x = 26, z = -23, r = 18, level = 7, water = 4 },
+	{ x = -105, z = -40, r = 12, level = 7, water = 5 },
 }
 
 function T.getLakes(): { Lake }
 	return T.lakeList :: { Lake }
 end
 
---- true, wenn See `l` beim Stand `state` gebaut wird (gekaufte Fläche).
+--- true, wenn See `l` beim Stand `state` gebaut wird (gekaufte Fläche und Wasser-Stufe).
 function T.lakeVisible(state: State, l: Lake): boolean
-	return l.level <= state.area
+	return l.level <= state.area and l.water <= state.water
 end
 
 --- true, wenn See `l` beim Stand `state` gefroren ist (Mitte im Schnee der Eis-Ecke).

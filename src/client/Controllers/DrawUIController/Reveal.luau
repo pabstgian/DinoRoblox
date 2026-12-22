@@ -115,15 +115,12 @@ local current: {
 local stepConnection: RBXScriptConnection? = nil
 --- 16.12.2026: os.clock(), ab dem "Nochmal öffnen" einen Klick annimmt (siehe Kopf).
 local againArmedAt = 0
---- 19.12.2026 (Nutzer: "Nochmal-öffnen-Knopf verbuggt"): Klicks auf den grauen Knopf verlängerten die Sperre, wer
---- schnell klickte, kam nie durch. Jetzt: kurze feste Sperre; nur eine laufende Klick-Serie kauft nichts.
-local AGAIN_SERIES_GAP = 0.3
-local lastAgainClick = 0
+--- 22.12.2026 (Nutzer: "schnell nacheinander und es geht einfach nicht mehr"): nur noch diese kurze Sperre. Danach zählt
+--- jeder Klick, auch in einer schnellen Serie (früher kam man damit nie durch).
 --- Klick während des Kauf-Abstands: dieser Auftrag wird gekauft, sobald der Knopf wieder frei ist.
 local againWanted: any = nil
 
 local function noteAdvanceInput()
-	lastAgainClick = os.clock()
 	againArmedAt = math.max(againArmedAt, os.clock() + Settings.againArmSeconds)
 end
 
@@ -313,6 +310,7 @@ local function build(parent: Instance)
 		Name = "DrawReveal",
 		DisplayOrder = Settings.displayOrder.reveal,
 		IgnoreGuiInset = true,
+		ClipToDeviceSafeArea = false,
 		ResetOnSpawn = false,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Enabled = false,
@@ -436,7 +434,7 @@ local function build(parent: Instance)
 	ui.fastButton = Gui.button({
 		Name = "Fast",
 		LayoutOrder = 2,
-		Size = UDim2.new(0, 132, 0, 52),
+		Size = UDim2.new(0, 150, 0, 52),
 		BackgroundColor3 = C.locked,
 		AutoButtonColor = false,
 		TextSize = 20,
@@ -444,6 +442,28 @@ local function build(parent: Instance)
 		Parent = bar,
 	}, function()
 		call("setFastMode", not call("isFastMode"))
+		Reveal.refreshBar()
+	end)
+	-- 22.12.2026 (Wunsch des Nutzers): Auto Open direkt in der Show an- und ausschalten
+	ui.autoButton = Gui.button({
+		Name = "Auto",
+		LayoutOrder = 2,
+		Size = UDim2.new(0, 150, 0, 52),
+		BackgroundColor3 = C.locked,
+		AutoButtonColor = false,
+		Text = "Auto OFF",
+		TextSize = 20,
+		Visible = false,
+		ZIndex = 10,
+		Parent = bar,
+	}, function()
+		local on = call("isAutoOpen") == true
+		local job = current.job
+		if on then
+			call("setAutoOpen", false, nil)
+		elseif job ~= nil and job.egg ~= nil then
+			call("setAutoOpen", true, job.egg)
+		end
 		Reveal.refreshBar()
 	end)
 	ui.skipButton = Gui.button({
@@ -498,7 +518,7 @@ local function build(parent: Instance)
 
 	ui.skipButton.BackgroundColor3 = Color3.fromHex("FF4264")
 	ui.continueButton.BackgroundColor3 = Color3.fromHex("27ADFF")
-	for _, button in { ui.skipButton,ui.continueButton,ui.againButton,ui.fastButton } do
+	for _, button in { ui.skipButton,ui.continueButton,ui.againButton,ui.fastButton,ui.autoButton } do
 		candy(button)
 	end
 	ui.uiScale = Gui.new("UIScale", { Parent = bar })
@@ -506,8 +526,17 @@ local function build(parent: Instance)
 		local abs = screen.AbsoluteSize
 		local compact = abs.X < 780
 		ui.info.Visible = ui.info.Text ~= "" and not compact
-		ui.uiScale.Scale = math.clamp(math.min(abs.X / (if compact then 612 else 960), abs.Y / 510), .45, 1.3)
+		-- 22.12.2026: Breite der sichtbaren Knöpfe (mit "Auto" sind es bis zu vier), damit sie auch am Handy passen
+		local width = 24
+		for _, button in { ui.fastButton, ui.autoButton, ui.skipButton, ui.continueButton, ui.againButton } do
+			if button.Visible then
+				width += button.Size.X.Offset + 12
+			end
+		end
+		width = if compact then math.max(612, width) else math.max(960, width + 260)
+		ui.uiScale.Scale = math.clamp(math.min(abs.X / width, abs.Y / 510), .4, 1.3)
 	end
+	ui.rescale = rescale
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
 	rescale()
 end
@@ -525,12 +554,20 @@ function Reveal.refreshBar()
 	local hasFast = call("hasFastOpen") == true
 	local fastOn = call("isFastMode") == true
 	ui.fastButton.Visible = hasFast
-	ui.fastButton.Text = Gui.emoji("boost", "⚡") .. (if fastOn then " ON" else " OFF")
+	ui.fastButton.Text = Gui.emoji("boost", "⚡") .. (if fastOn then " Fast ON" else " Fast OFF")
 	ui.fastButton.BackgroundColor3 = if fastOn then C.good else C.locked
+	local autoOn = call("isAutoOpen") == true
+	ui.autoButton.Visible = call("hasAutoOpen") == true
+		and (autoOn or (job ~= nil and job.egg ~= nil and (job.source == "Pack" or job.source == "Auto")))
+	ui.autoButton.Text = if autoOn then "Auto ON" else "Auto OFF"
+	ui.autoButton.BackgroundColor3 = if autoOn then C.good else C.locked
+	if autoOn then
+		againWanted = nil
+	end
 	ui.skipButton.Visible = phase == "show"
 	ui.continueButton.Visible = phase == "done"
 	-- Eier statt Packs 09.12.2026: nur nach einem eigenen Ei-Kauf (nicht Auto Open, nicht Geschenk)
-	ui.againButton.Visible = phase == "done" and job ~= nil and job.source == "Pack" and job.egg ~= nil
+	ui.againButton.Visible = phase == "done" and job ~= nil and job.source == "Pack" and job.egg ~= nil and not autoOn
 	-- Weniger Text: Glück als Pille, Warnung nur bei fast vollem Inventar
 	local info = ""
 	local nearFull = false
@@ -567,6 +604,7 @@ function Reveal.refreshBar()
 	ui.info.Text = info
 	ui.info.Visible = info ~= "" and ui.screen.AbsoluteSize.X >= 780
 	ui.info.TextColor3 = if nearFull then C.warning else C.text
+	ui.rescale()
 end
 
 local function updateAgainButton()
@@ -581,7 +619,7 @@ local function updateAgainButton()
 	end
 	local count = if job then #job.cards else 1
 	local suffix = if count > 1 and state.enabled then ` ×{count}` else ""
-	button.Text = (state.againLabel or "Open again") .. suffix
+	button.Text = if againWanted ~= nil and againWanted == job then "Opening …" else (state.againLabel or "Open again") .. suffix
 	-- 16.12.2026: grau, solange der Knopf noch nicht scharf ist (gerade weitergeklickt)
 	local armed = os.clock() >= againArmedAt
 	button.BackgroundColor3 = if state.enabled and armed then Color3.fromHex("58DF3F") else C.locked
@@ -920,6 +958,35 @@ local function holdSecondsFor(job: Job): number?
 	return Settings.hold.manual
 end
 
+--- 22.12.2026: Auto-Ei fertig gezeigt (oder verworfen): der Server darf das nächste kaufen. Wartet noch ein anderes
+--- Auto-Ei, meldet erst dieses, sonst wären immer zwei unterwegs.
+local function autoShown(job: Job)
+	if job.source ~= "Auto" or (job :: any).acked then
+		return
+	end
+	(job :: any).acked = true
+	for _, waiting in queue do
+		if waiting.source == "Auto" then
+			return
+		end
+	end
+	call("autoShown")
+end
+
+--- Warteschlange leeren (die Dinos sind gespeichert); verworfene Auto-Eier gelten als gezeigt.
+local function dropQueue()
+	local auto: Job? = nil
+	for _, waiting in queue do
+		if waiting.source == "Auto" then
+			auto = waiting
+		end
+	end
+	table.clear(queue)
+	if auto ~= nil then
+		autoShown(auto)
+	end
+end
+
 local function dismiss()
 	for _, slot in current.slots do
 		Gui.tween(slot.holderScale, 0.15, { Scale = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -1150,11 +1217,28 @@ local function playJob(job: Job)
 		end
 		task.wait()
 	end
+	autoShown(job)
 	dismiss()
 end
 
+--- 22.12.2026: Auto Open läuft: kurz auf das nächste Ei warten, damit die Bühne nicht jedes Mal zu- und wieder aufgeht.
+local function waitForAuto(): boolean
+	if not visible then
+		return false
+	end
+	Reveal.refreshBar()
+	local untilTime = os.clock() + Settings.autoGapSeconds
+	while #queue == 0 and os.clock() < untilTime do
+		if paused or closeRequested or call("isAutoOpen") ~= true then
+			break
+		end
+		task.wait()
+	end
+	return #queue > 0
+end
+
 local function runLoop()
-	while #queue > 0 do
+	while #queue > 0 or waitForAuto() do
 		if paused then
 			setVisible(false)
 			while paused do
@@ -1168,6 +1252,7 @@ local function runLoop()
 				warn(`[DrawUI] Anzeige des Zugs fehlgeschlagen: {err}`)
 				pcall(dismiss)
 			end
+			autoShown(job)
 		end
 	end
 	setVisible(false)
@@ -1201,7 +1286,7 @@ function Reveal.push(result: any): boolean
 		maxOrder = math.max(maxOrder, orderOf(card))
 		-- 19.12.2026: seltene Variante (ab Rainbow) bekommt auch bei Auto Open die grosse Show
 		if forcedVariant(card) then
-			maxOrder = math.max(maxOrder, Settings.autoBigRevealFromOrder)
+			maxOrder = math.max(maxOrder, 4)
 		end
 	end
 	local source = tostring(result.source or "Draw")
@@ -1228,7 +1313,10 @@ function Reveal.push(result: any): boolean
 			end
 		end
 		if lowest and lowestOrder <= maxOrder then
-			table.remove(queue, lowest)
+			local dropped = table.remove(queue, lowest)
+			if dropped and source ~= "Auto" then
+				autoShown(dropped)
+			end
 		else
 			return false
 		end
@@ -1338,12 +1426,9 @@ function Reveal.again()
 	if current.phase ~= "done" or job == nil or job.egg == nil then
 		return
 	end
-	-- 16.12.2026 (Wunsch des Nutzers): Klicks direkt nach dem Weiterklicken zählen nicht (und schieben die Sperre
-	-- weiter), damit schnelles Weiterklicken nie das nächste Ei kauft.
-	local now = os.clock()
-	local inSeries = now - lastAgainClick < AGAIN_SERIES_GAP
-	lastAgainClick = now
-	if now < againArmedAt or inSeries then
+	-- 16.12.2026 (Wunsch des Nutzers): Klicks direkt nach dem Weiterklicken zählen nicht, damit Überspringen nicht
+	-- gleich das nächste Ei kauft. 22.12.2026: nur noch kurz (againArmSeconds), danach zählt jeder Klick.
+	if os.clock() < againArmedAt then
 		return
 	end
 	local state = call("getDrawButtonState", job.egg)
@@ -1392,14 +1477,15 @@ end
 
 --- Wartende Shows verwerfen (die Karten sind trotzdem gespeichert).
 function Reveal.clearQueue()
-	table.clear(queue)
+	dropQueue()
 end
 
 --- Alles schliessen (z. B. bevor das Inventar aufgeht): wartende Shows verwerfen, laufende Show
 --- überspringen, Bühne ausblenden. Die Karten sind trotzdem gespeichert.
 function Reveal.closeAll()
-	table.clear(queue)
+	dropQueue()
 	if current.phase == "idle" then
+		closeRequested = visible -- leere Bühne zwischen zwei Auto-Eiern (waitForAuto): sofort zu
 		return
 	end
 	closeRequested = true

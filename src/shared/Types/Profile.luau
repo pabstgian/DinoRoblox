@@ -70,6 +70,7 @@ export type DinoInstance = {
 	traded: boolean?,
 	--- 13.12.2026: Ei, aus dem der Dino gezogen wurde (z. B. "Trias_4"); bestimmt mit Shared.Data.getDinoStatFactor
 	--- die Stärke (besseres Ei = stärker, ausser Gewöhnlich). nil = alter Dino, Hybrid, Belohnung.
+	--- 22.12.2026: "Grow_<Zeitalter>" = Gratis-Dino, wächst mit dem Spieler mit und bleibt beim Rebirth (Eggs.growAge).
 	egg: string?,
 }
 

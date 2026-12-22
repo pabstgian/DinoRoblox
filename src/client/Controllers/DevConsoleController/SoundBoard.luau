@@ -82,6 +82,7 @@ local ORDER: { Section } = {
 		title = "Menü",
 		items = {
 			{ "click", "Klick auf jeden Knopf" },
+			{ "menuOpen", "Reserve: leise Blase, wenn ein Fenster aufgeht" },
 			{ "purchase", "Kauf erfolgreich" },
 			{ "error", "Fehler, Kauf fehlgeschlagen, Hinweis «geht nicht»" },
 			{ "levelUp", "Dino steigt ein Level auf" },
@@ -111,6 +112,8 @@ local ORDER: { Section } = {
 		items = {
 			{ "shopOpen", "Shop-Fenster öffnet sich" },
 			{ "serverLuckAnnounce", "Banner «X hat Server-Glück gekauft!» (alle im Server)" },
+			{ "bossCountdown", "Boss-Countdown «3, 2, 1, Fight!»" },
+			{ "meteorCountdown", "Meteor-Countdown (5 Pieptöne)" },
 			{ "meteorFall", "Meteor im Anflug (Pfeifen, alle im Server)" },
 			{ "meteorImpact", "Meteor-Einschlag (Explosion, Kamera wackelt)" },
 			{ "dinoPetrify", "Dinos werden zu Stein / fallen um" },
@@ -363,7 +366,7 @@ local function collect()
 	-- Neue Plätze in der Config, die ORDER noch nicht kennt: vor die Spielfigur-Sounds
 	local extra: { string } = {}
 	for key in list do
-		if not seen[key] then
+		if not seen[key] and list[key].hidden ~= true then
 			table.insert(extra, key)
 		end
 	end

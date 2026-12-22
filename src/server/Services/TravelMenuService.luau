@@ -169,7 +169,10 @@ end
 --- Kleines Schild neben dem Aufgang, Leuchtkreis davor (dort öffnet sich das Menü).
 function TravelMenuService.buildSign(place: any, frame: CFrame, parent: Instance): Model
 	local s = Cfg.sign
-	local ground = frame * CFrame.new(s.x, -3.05, s.z) * CFrame.Angles(0, math.rad(-s.turn), 0)
+	-- 22.12.2026 (Wunsch des Nutzers): auf den Drachen-Inseln an der gleichen Stelle wie in der Dino-Lobby. Das Tor schaut
+	-- dort nach Süden, das Schild trotzdem nach Norden.
+	local base = if place.kind == "sky" then frame * CFrame.Angles(0, math.pi, 0) else frame
+	local ground = base * CFrame.new(s.x, -3.05, s.z) * CFrame.Angles(0, math.rad(-s.turn), 0)
 	-- genaue Bodenhöhe vor dem Schild (Platz und Muster-Feld sind je Welt verschieden hoch)
 	local hit = Workspace:Raycast((ground * CFrame.new(0, 6, -s.ring)).Position, V3(0, -12, 0))
 	if hit then

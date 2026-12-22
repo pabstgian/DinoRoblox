@@ -3,6 +3,9 @@
 	Plate – die zwei Tafeln des Weihnachts-Bosses (21.12.2026): grosse Ansage oben Mitte mit Countdown und JOIN-Knopf,
 	kleine Tafel für Kampf, Ei-Öffnen und Angemeldete. Nur Aufbau und Setzen, den Ablauf macht ChristmasBossController.
 ]]
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
 local Theme: any = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Theme") :: ModuleScript)
 
 local Plate = {}
@@ -56,8 +59,75 @@ local function label(parent: Instance, name: string, x: number, y: number, w: nu
 	return text
 end
 
--- Tafel: dunkles Rot, Goldrand, Schneekante oben mit Eiszapfen
-local function base(gui: Instance, name: string, w: number, h: number, radius: number, icicles: number): (Frame, UIScale)
+--- Schneedecke auf der Oberkante: ein weicher, zusammenhängender Umriss aus runden Hügeln (22.12.2026, Wunsch des Nutzers:
+--- die Zapfen unten sahen wie Tropfen aus). Erst alle dunklen Umrisse, dann alles Weisse darüber = keine Nähte.
+--- { Anfang, Breite (Anteile der Kante), Höhe über und Tiefe unter der Oberkante }
+local DRIFTS = {
+	{ 0, 1, 4, 5 }, { 0.03, 0.17, 9, 6 }, { 0.15, 0.13, 6, 8 }, { 0.3, 0.2, 7, 6 }, { 0.45, 0.12, 10, 7 },
+	{ 0.6, 0.16, 6, 8 }, { 0.72, 0.2, 9, 6 }, { 0.86, 0.12, 6, 8 },
+}
+local function snowCap(frame: Frame, w: number, inset: number, size: number)
+	local long = w - 2 * inset
+	for layer = 1, 2 do
+		local grow = if layer == 1 then 2 else 0
+		for _, d in DRIFTS do
+			local up, tall = d[3] * size, (d[3] + d[4]) * size
+			local part = box(frame, "Snow", inset + d[1] * long - grow, -up - grow, d[2] * long + 2 * grow, tall + 2 * grow,
+				if layer == 1 then C.outline else C.white, math.ceil(tall / 2 + grow), 4)
+			if layer == 2 then
+				gradient(part, { top = C.white, bottom = frost })
+			end
+		end
+	end
+end
+
+--- Ruhiger Schneefall in der Tafel, hinter Text und Knöpfen. Läuft nur, solange die Tafel zu sehen ist.
+local function snowfall(frame: Frame, w: number, h: number, count: number)
+	local sky = box(frame, "Snowfall", 4, 4, w - 8, h - 8, nil, nil, 3)
+	sky.ClipsDescendants = true
+	local flakes = {}
+	local random = Random.new(w)
+	for i = 1, count do
+		local d = random:NextInteger(3, 6)
+		local dot = box(sky, "Flake", 0, 0, d, d, C.white, d, 3)
+		dot.BackgroundTransparency = if d > 4 then 0.35 else 0.55
+		-- gleichmässig verteilte Spalten, kleine Flocken fallen langsamer
+		table.insert(flakes, { dot = dot, x = (i - 0.5 + random:NextNumber(-0.35, 0.35)) / count, y = random:NextNumber(), speed = 5 + d * 2.2, sway = random:NextNumber(3, 7), phase = random:NextNumber(0, 6) })
+	end
+	local link: RBXScriptConnection? = nil
+	local wait = 0
+	local function step(dt: number)
+		wait += dt
+		if wait < 1 / 30 then
+			return
+		end
+		local now, tall = os.clock(), h + 4
+		for _, f in flakes do
+			f.y = (f.y + f.speed * wait / tall) % 1
+			f.dot.Position = UDim2.fromOffset(f.x * (w - 8) + math.sin(now * 0.8 + f.phase) * f.sway, f.y * tall - 8)
+		end
+		wait = 0
+	end
+	local function update()
+		if frame.Visible and link == nil then
+			link = RunService.Heartbeat:Connect(step)
+		elseif not frame.Visible and link ~= nil then
+			link:Disconnect()
+			link = nil
+		end
+	end
+	frame:GetPropertyChangedSignal("Visible"):Connect(update)
+	frame.Destroying:Connect(function()
+		if link then
+			link:Disconnect()
+		end
+	end)
+	step(1)
+	update()
+end
+
+-- Tafel: dunkles Rot, Goldrand, Schneedecke oben, ruhiger Schneefall dahinter
+local function base(gui: Instance, name: string, w: number, h: number, radius: number, flakes: number): (Frame, UIScale)
 	local frame = box(gui, name, 0, 0, w, h, C.white, radius, 1)
 	frame.Visible = false
 	outline(frame, 3.5)
@@ -72,14 +142,8 @@ local function base(gui: Instance, name: string, w: number, h: number, radius: n
 		}, frame)
 		new("UICorner", { CornerRadius = UDim.new(0, radius) }, studs)
 	end
-	-- Schnee liegt unten auf der Kante, Zapfen hängen darunter
-	local snow = box(frame, "Snow", 14, h - 5, w - 28, 9, C.white, 5, 6)
-	outline(snow, 2)
-	for i = 1, icicles do
-		local size = 9 + (i * 5) % 8
-		local tip = box(frame, "Icicle", 14 + (i - 0.5) * (w - 28) / icicles - 3, h + 3, 6, size, frost, 3, 5)
-		outline(tip, 1.5)
-	end
+	snowfall(frame, w, h, flakes)
+	snowCap(frame, w, radius - 2, if h > 80 then 1 else 0.62)
 	return frame, new("UIScale", {}, frame)
 end
 
@@ -188,7 +252,8 @@ end
 
 function Plate.build(gui: Instance): any
 	local W, H, MW, MH = Plate.W, Plate.H, Plate.MINI_W, Plate.MINI_H
-	local frame, scale = base(gui, "Panel", W, H, 22, 13)
+	local phone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	local frame, scale = base(gui, "Panel", W, H, 22, if phone then 12 else 20)
 	frame.AnchorPoint = Vector2.new(0.5, 0)
 	local face = badge(frame, 92)
 	face.Position = UDim2.fromOffset(-20, 10)
@@ -201,7 +266,7 @@ function Plate.build(gui: Instance): any
 	local info = label(frame, "Info", W - 166, 82, 154, 22, 17, true)
 	local close = button(frame, "Close", W - 20, -14, 36, 36, "X", 21, Theme.buttons.deny)
 
-	local mini, miniScale = base(gui, "Compact", MW, MH, 16, 7)
+	local mini, miniScale = base(gui, "Compact", MW, MH, 16, if phone then 6 else 9)
 	local miniFace = badge(mini, 52)
 	miniFace.Position = UDim2.fromOffset(-14, 3)
 	local miniTitle = label(mini, "Title", 44, 5, 166, 24, 20)

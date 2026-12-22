@@ -7,7 +7,8 @@
 	Gebaut wird nur die Lobby, in der man gerade ist (Bauteile: Shared/Modules/ChristmasLobby):
 	  - Dino-Lobby: Christbaum mit Tor im Stamm auf dem Reise-Sockel, 7 Tages-Geschenke, Laden-Stand, Tannen,
 	    Lichterketten, Schnee am Boden, leichter Schneefall. Handy-Modus: deutlich weniger Teile und Flocken.
-	  - Drachen-Insel: Weihnachts-Hütte, zwei Tannen mit Lichtern, ein paar Geschenke und Schneefall. Die Tore bleiben.
+	  - Drachen-Insel: Christbaum mit Portal wie in der Dino-Lobby (22.12.2026, Wunsch des Nutzers), Weihnachts-Hütte, zwei
+	    Tannen mit Lichtern, ein paar Geschenke und Schneefall.
 	  - Unterwasserwelt: nur die Weihnachts-Hütte.
 	  - Santas Schlitten (Shared/Modules/ChristmasFlight) fliegt hoch über die Lobby und wirft die Geschenke ab.
 	  - Fallende Geschenke (ChristmasDropService): Flug am Fallschirm, Liegen, Aufheben mit "+2 🎁".
@@ -19,7 +20,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -412,17 +412,22 @@ local function buildShop(b: Built)
 	end
 end
 
+--- Christbaum auf dem Sockel, eigener Ordner, damit showTree ihn wegnehmen kann.
+local function buildTree(b: Built, frame: CFrame): Folder
+	local treeFolder = Instance.new("Folder")
+	treeFolder.Name = "Baum"
+	treeFolder.Parent = if treeGone then nil else b.folder
+	b.treeFolder, b.frame = treeFolder, frame
+	b.bulbs = Decor.tree(treeFolder, frame, b.phone).bulbs
+	b.tree = true
+	Decor.platformSnow(b.folder, frame)
+	return treeFolder
+end
+
 --- Dino-Lobby. `pause` gibt zwischen den Schritten ein Bild frei (false = abbrechen).
 local function buildAge(b: Built, frame: CFrame, pause: () -> boolean)
 	local o, folder, phone = b.origin, b.folder, b.phone
-	local treeFolder = Instance.new("Folder")
-	treeFolder.Name = "Baum"
-	treeFolder.Parent = if treeGone then nil else folder
-	b.treeFolder, b.frame = treeFolder, frame
-	local tree = Decor.tree(treeFolder, frame, phone)
-	b.bulbs = tree.bulbs
-	b.tree = true
-	Decor.platformSnow(folder, frame)
+	local treeFolder = buildTree(b, frame)
 	buildDaily(b, frame)
 	if not pause() then
 		return
@@ -453,6 +458,9 @@ local function buildAge(b: Built, frame: CFrame, pause: () -> boolean)
 	for _, f in FIRS do
 		if placed >= limit then
 			break
+		end
+		if (b.key == "age:Eiszeit" or b.key == "age:Kreide") and f[1] == -77 then
+			continue -- dort steht das Gruppen-Schild (Config/Group)
 		end
 		local at = o + V3(f[1], 0, f[2])
 		local y = flat(params, at, 3, 3, 0.3)
@@ -507,8 +515,11 @@ local function buildAge(b: Built, frame: CFrame, pause: () -> boolean)
 	end
 end
 
---- Drachen-Insel und Unterwasserwelt: Hütte, auf der Insel dazu dezenter Schmuck neben und hinter dem Tor.
+--- Drachen-Insel und Unterwasserwelt: Hütte, auf der Insel dazu der Christbaum und dezenter Schmuck daneben.
 local function buildWorld(b: Built, frame: CFrame)
+	if Decor.kind(b.key) == "sky" then
+		buildTree(b, frame)
+	end
 	buildShop(b)
 	if Decor.kind(b.key) == "sea" then
 		return
@@ -574,7 +585,7 @@ local function build(key: string, frame: CFrame, phone: boolean)
 	built = b
 	clearStep, builtAt = 1, os.clock()
 	folder.Parent = if hidden then nil else Workspace
-	if not world then
+	if Decor.kind(key) ~= "sea" then
 		Decor.treeAt = key
 	end
 	task.spawn(function()
@@ -652,9 +663,23 @@ end
 -- Fallende Geschenke
 ---------------------------------------------------------------------------
 
-type Falling = { data: any, model: Model?, chute: Model?, mark: BasePart?, landed: boolean, seed: number }
+type Falling = { data: any, model: Model?, chute: Model?, mark: BasePart?, landed: boolean, seed: number, ground: Vector3? }
 local drops: { [number]: Falling } = {}
+--- 22.12.2026: schon verschwundene Geschenke. Beim Beitreten kann die Liste (GetAll) nach der Meldung "Gone" ankommen,
+--- dann blieb ein Geschenk mit "Collect!" für immer liegen.
+local goneIds: { [number]: boolean } = {}
+--- Sichtbarer Boden unter dem Geschenk (Schnee und Fliesen liegen über dem Punkt des Servers).
+local function groundOf(f: Falling): Vector3
+	local d = f.data
+	local b = built
+	return d.position + V3(0, Decor.floorLift(d.place, d.position, if d.golden then 3.2 else 2.5, if b then b.folder else nil), 0)
+end
 local dropFolder: Folder? = nil
+--- 22.12.2026 (Wunsch des Nutzers): deutlich zeigen, dass man Geschenke einsammeln kann. Jedes trägt "Collect!" ohne Anzahl
+--- (die ersten drei grösser), und solange man noch keines hat, kommt höchstens zweimal eine Meldung.
+local LEARN = 3
+local collected = 0
+local hints, nextHint = 0, 0
 
 local function dropParent(): Folder
 	local folder = dropFolder
@@ -681,17 +706,68 @@ local function showDrop(f: Falling)
 	local d = f.data
 	local made = Decor.drop(dropParent(), d.golden == true, d.id)
 	f.model, f.chute, f.landed = made.model, made.chute, false
-	local mark = Decor.disc(dropParent(), "Landeplatz", if d.golden then 2.4 else 1.7, 0.12, CF(d.position + V3(0, 0.1, 0)), if d.golden then GOLD else Color3.fromHex("D8E6FA"))
+	local ground = groundOf(f)
+	f.ground = ground
+	local mark = Decor.disc(dropParent(), "Landeplatz", if d.golden then 2.4 else 1.7, 0.12, CF(ground + V3(0, 0.12, 0)), if d.golden then GOLD else Color3.fromHex("D8E6FA"))
 	mark.Material = Enum.Material.Neon
 	mark.Transparency = 0.6
 	f.mark = mark
 end
 
+--- Gelandet: goldener Leuchtkreis am Boden und "Collect!" darüber (nur aus der Nähe zu sehen).
+local function markLanded(f: Falling)
+	local d = f.data
+	if f.mark then
+		f.mark:Destroy()
+	end
+	local ground = groundOf(f)
+	f.ground = ground
+	local mark = Decor.disc(dropParent(), "Leuchtkreis", if d.golden then 3.4 else 2.7, 0.12, CF(ground + V3(0, 0.12, 0)), GOLD)
+	mark.Material = Enum.Material.Neon
+	mark.Transparency = 0.45
+	f.mark = mark
+	local learn = collected < LEARN
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Collect"
+	gui.Size = UDim2.fromScale(if learn then 7.5 else 5, if learn then 2 else 1.4)
+	-- 22.12.2026: deutlich über dem Geschenk. Der Leuchtkreis ist ein gekippter Zylinder, StudsOffsetWorldSpace dreht sich mit
+	-- ihm: die Schrift lag darum neben dem Geschenk im Boden. Ein Attachment sitzt sicher darüber.
+	local above = Instance.new("Attachment")
+	above.Name = "CollectAt"
+	above.Parent = mark
+	above.WorldPosition = ground + V3(0, (if d.golden then 5.4 else 4) + (if learn then 0.9 else 0.4), 0)
+	gui.MaxDistance = if learn then 90 else 55
+	gui.LightInfluence = 0
+	gui.Adornee = above
+	local text = Instance.new("TextLabel")
+	text.BackgroundTransparency = 1
+	text.Size = UDim2.fromScale(1, 1)
+	text.Font, text.TextScaled = Enum.Font.LuckiestGuy, true
+	text.Text = "Collect!"
+	text.TextColor3 = Color3.fromHex("FFD23C")
+	local stroke = Instance.new("UIStroke")
+	stroke.Color, stroke.Thickness = Color3.fromHex("0C0C18"), 2.5
+	stroke.Parent = text
+	text.Parent = gui
+	gui.Parent = mark
+	if collected == 0 and hints < 2 and os.clock() >= nextHint then
+		hints += 1
+		nextHint = os.clock() + 90
+		notify(Cfg.texts.collectHint)
+	end
+end
+
 local function stepDrops(now: number)
+	local pulse = 0.5 + math.sin(now * 4 % (2 * math.pi)) * 0.2
 	local b = built
 	local place = if b and not hidden then b.key else nil
 	for _, f in drops do
 		local d = f.data
+		if now > d.goneAt + 1.5 then
+			hideDrop(f) -- die Meldung "Gone" kam nie an
+			drops[d.id] = nil
+			continue
+		end
 		if d.place ~= place or now < d.releaseAt then
 			if f.model then
 				hideDrop(f)
@@ -710,63 +786,28 @@ local function stepDrops(now: number)
 					f.chute:Destroy()
 					f.chute = nil
 				end
-				if f.mark and not d.golden then
-					f.mark:Destroy()
-					f.mark = nil
-				end
-				model:PivotTo(CF(d.position) * ANG(0, f.seed, 0))
+				markLanded(f)
+				model:PivotTo(CF((f.ground or d.position) + V3(0, 0.04, 0)) * ANG(0, f.seed, 0))
 			else
 				local sway = math.min(1, left / 1.5)
 				local t = now * 1.7 + f.seed
-				local path = d.position:Lerp(d.from, math.clamp(left / d.fall, 0, 1))
+				local path = (f.ground or d.position):Lerp(d.from, math.clamp(left / d.fall, 0, 1))
 				model:PivotTo(CF(path + V3(math.sin(t) * 1.6 * sway, 0, math.cos(t * 0.8) * 1.2 * sway))
 					* ANG(0, f.seed + math.sin(t * 0.5) * 0.5, math.sin(t) * 0.16 * sway))
 			end
+		elseif f.mark then
+			f.mark.Transparency = pulse
 		end
 	end
-end
-
---- "+2 🎁" steigt über der Figur auf.
-local function pickupText(position: Vector3, amount: number, golden: boolean)
-	local terrain = Workspace:FindFirstChildOfClass("Terrain")
-	if terrain == nil then
-		return
-	end
-	local anchor = Instance.new("Attachment")
-	anchor.Name = "GeschenkPlus"
-	anchor.WorldPosition = position
-	anchor.Parent = terrain
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(if golden then 210 else 150, if golden then 60 else 44)
-	gui.AlwaysOnTop = true
-	gui.LightInfluence = 0
-	gui.Adornee = anchor
-	local text = Instance.new("TextLabel")
-	text.BackgroundTransparency = 1
-	text.AnchorPoint, text.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
-	text.Size = UDim2.fromScale(0.5, 0.5)
-	text.Font, text.TextScaled = Enum.Font.LuckiestGuy, true
-	text.Text = `+{amount} {Cfg.currency.emoji}`
-	text.TextColor3 = if golden then Color3.fromHex("FFD23C") else Color3.new(1, 1, 1)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color, stroke.Thickness = Color3.fromHex("0C0C18"), 3
-	stroke.Parent = text
-	text.Parent = gui
-	gui.Parent = anchor
-	TweenService:Create(text, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromScale(1, 1) }):Play()
-	TweenService:Create(anchor, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { WorldPosition = position + V3(0, 3.6, 0) }):Play()
-	local fade = TweenInfo.new(0.4, Enum.EasingStyle.Linear, Enum.EasingDirection.In, 0, false, 0.8)
-	TweenService:Create(text, fade, { TextTransparency = 1 }):Play()
-	TweenService:Create(stroke, fade, { Transparency = 1 }):Play()
-	task.delay(1.3, function()
-		anchor:Destroy()
-	end)
 end
 
 --- Aufgehoben: Geschenk fliegt in die Figur. Liegen geblieben: schrumpft weg.
 local function onGone(info: any)
 	if type(info) ~= "table" then
 		return
+	end
+	if type(info.id) == "number" then
+		goneIds[info.id] = true
 	end
 	local f = drops[info.id]
 	if f == nil then
@@ -779,13 +820,11 @@ local function onGone(info: any)
 	end
 	local mine = info.userId == localPlayer.UserId
 	if mine then
+		collected += 1
 		local golden = f.data.golden == true
-		local root = rootPart()
-		pickupText((if root then root.Position else f.data.position) + V3(0, 3.2, 0), tonumber(info.amount) or 1, golden)
-		sound("presentPickup", if golden then 1 else 0.7, if golden then 0.95 else 1.2)
-		if golden then
-			sound("bannerPop", 0.9, 1)
-		end
+		-- 22.12.2026: nur das Kling (das Ploppen beim goldenen klang wie Klatschen). Tonhöhe tiefer als vorher (1.2),
+		-- dort lag der Ton über 15 kHz und war auf vielen Lautsprechern nicht zu hören.
+		sound("presentPickup", if golden then 1.1 else 0.9, if golden then 0.8 else 0.95)
 	end
 	if model == nil then
 		return
@@ -820,7 +859,7 @@ local function clearDrops()
 end
 
 local function onSpawn(data: any)
-	if type(data) == "table" and type(data.id) == "number" and typeof(data.position) == "Vector3" and typeof(data.from) == "Vector3" and drops[data.id] == nil then
+	if type(data) == "table" and type(data.id) == "number" and typeof(data.position) == "Vector3" and typeof(data.from) == "Vector3" and drops[data.id] == nil and not goneIds[data.id] then
 		drops[data.id] = { data = data, model = nil, chute = nil, mark = nil, landed = false, seed = data.id * 1.3 % 6.28 }
 	end
 end

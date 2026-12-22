@@ -55,8 +55,9 @@ MeteorEvent.decor = {
 	outsideMax = 650,
 	nearPad = 10, -- near: so weit (Studs) weg vom Rand von Lobby und Arena
 	nearWidth = 120, -- near: so breit ist der Streifen daneben
-	--- Deko-Krater verblassen so viele Sekunden nach dem Einschlag (0 = erst am Ende des Events). Leistung bei vielen Kratern.
-	craterSeconds = 75,
+	--- Deko-Krater verblassen so viele Sekunden nach dem Einschlag (0 = erst am Ende des Events).
+	--- 22.12.2026 (Wunsch des Nutzers): ohne Beute direkt wieder weg, vorher 75. Nur Krater mit Beute bleiben liegen.
+	craterSeconds = 1.2,
 	--- Höchstens so viele Deko-Meteore gleichzeitig in der Luft (mehr werden ausgelassen). Handy (Touch) weniger.
 	maxActive = 50,
 	maxActiveTouch = 22,
@@ -85,7 +86,7 @@ MeteorEvent.ambient = {
 	rockMin = 6, -- Grösse des Brockens (Studs)
 	rockMax = 11,
 	craterScale = 0.5, -- Krater × das (Deko-Krater-Grösse craterSize.decorMin..decorMax)
-	craterSeconds = 6, -- danach verblasst der Krater
+	craterSeconds = 1.2, -- danach verblasst der Krater (22.12.2026: vorher 6)
 	showDistance = 900, -- weiter weg von der Kamera: nicht zeigen
 }
 

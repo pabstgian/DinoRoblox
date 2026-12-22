@@ -29,6 +29,8 @@
 
 local Remotes = require(script.Parent.Remotes)
 local Util = require(script.Parent.Util)
+local Dragons = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Dragons")) :: any
+local localPlayer = game:GetService("Players").LocalPlayer
 
 local State = {}
 
@@ -107,6 +109,27 @@ function State.getDinos(): { any }
 		return inventory.dinos
 	end
 	return {}
+end
+
+--- 22.12.2026 (Wunsch des Nutzers): gehört der Dino in die Welt, in der der Spieler gerade ist? Drachenwelt: nur Drachen,
+--- sonst nur Dinos. Inventar und Team-Auswahl zeigen nur diese; Handel, Park und Fusion nehmen weiter getDinos.
+function State.inWorld(dino: any): boolean
+	return type(dino) == "table" and Dragons.isDragon(dino.dinoId) == Dragons.isActive(localPlayer)
+end
+
+function State.getWorldDinos(): { any }
+	local list = {}
+	for _, dino in State.getDinos() do
+		if State.inWorld(dino) then
+			table.insert(list, dino)
+		end
+	end
+	return list
+end
+
+--- Wort für die Tiere der Welt: "dragons" oder "dinos".
+function State.worldNoun(): string
+	return if Dragons.isActive(localPlayer) then "dragons" else "dinos"
 end
 
 --- 21.12.2026: Ausstellungsstücke im eigenen Park (seit einem Rebirth nur noch dort). Sie fehlen in getDino/getDinos.
@@ -453,6 +476,19 @@ function State.start()
 		setInventory(snapshot)
 	end)
 	Remotes.listen("Inventory", "Coins", applyCoins) -- Münzen-Wirtschaft 08.12.2026
+	-- 22.12.2026: Weltwechsel bei offenem Fenster: sofort neu zeigen, dann den neuen Stand (Team der Welt) holen
+	local inDragonWorld = Dragons.isActive(localPlayer)
+	localPlayer:GetAttributeChangedSignal(Dragons.worldAttribute):Connect(function()
+		if Dragons.isActive(localPlayer) == inDragonWorld then
+			return
+		end
+		inDragonWorld = not inDragonWorld
+		if values.inventory ~= nil then
+			State.set("inventory", values.inventory)
+		end
+		lastRefresh.inventory = nil
+		State.refreshInventory()
+	end)
 	Remotes.listen("Companion", "State", function(state: any)
 		if type(state) == "table" then
 			State.set("companions", state)

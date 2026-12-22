@@ -254,6 +254,41 @@ local function hangTrees(plan: any, fo: any): { any }
 end
 Trees.hangTrees = hangTrees
 
+--- 22.12.2026 (Wunsch des Nutzers): Hang-Bäume rund um die Eier-Tribüne. Der Plan kennt die Felswand dort nicht genau:
+--- Bäume standen in der Wand und ineinander. Weg: was tief im Fels oder auf der Tribüne steht und was einem anderen Baum
+--- zu nahe kommt. Der Rest steht genau auf dem Fels. Radius um die Mitte der Tribünen-Bögen (0, 28), `gap` = Abstand.
+local TRIBUNE = { z = 28, radius = 262, low = 60, lowRadius = 226, gap = 31, sunk = 14 }
+local function tribuneTrees(list: { any }, origin: CFrame): { any }
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace.Terrain }
+	local out, kept = {}, {}
+	for _, t in list do
+		local r = math.sqrt(t.x ^ 2 + (t.z - TRIBUNE.z) ^ 2)
+		if t.z > -90 or r > TRIBUNE.radius then
+			table.insert(out, t)
+			continue
+		end
+		local ok = not (t.y < TRIBUNE.low and r < TRIBUNE.lowRadius)
+		if ok then
+			local hit = workspace:Raycast((origin * CFrame.new(t.x, 400, t.z)).Position, Vector3.new(0, -500, 0), params)
+			if hit then
+				local y = origin:PointToObjectSpace(hit.Position).Y
+				ok = y - t.y < TRIBUNE.sunk
+				t.y = math.max(t.y, y - 1)
+			end
+		end
+		for _, o in kept do
+			ok = ok and (t.x - o.x) ^ 2 + (t.z - o.z) ^ 2 >= TRIBUNE.gap ^ 2
+		end
+		if ok then
+			table.insert(kept, t)
+			table.insert(out, t)
+		end
+	end
+	return out
+end
+
 type TB = { ctx: Blocks.Ctx, shadow: boolean, name: string }
 
 local function lerp3(a: Color3, b: Color3, t: number): Color3
@@ -622,7 +657,7 @@ function Trees.build(plan: any, land: any, theme: any, ctx: Blocks.Ctx, parent: 
 		local grid: { [number]: { any } } = {}
 		local rank = { near = 1, mid = 2, far = 3 }
 		local order = table.clone(plan.trees)
-		for _, t in hangTrees(plan, fo) do
+		for _, t in tribuneTrees(hangTrees(plan, fo), ctx.origin) do
 			table.insert(order, t)
 		end
 		table.sort(order, function(a, b)

@@ -170,7 +170,7 @@ Locomotion.flippers = flippers
 -------------------------------------------------------------------------------- Idle
 function Locomotion.idle(s: State, _track: any, _t: number, w: number)
 	local P = s.P
-	local tt = s.time * s.tempo
+	local tt = s.time * s.tempo * (P.idleTempo or 1)
 	local sd = s.seed
 	local breath = sin(tt * 1.7)
 	local gait = s.gait
@@ -178,6 +178,17 @@ function Locomotion.idle(s: State, _track: any, _t: number, w: number)
 	-- Atmen und Gewicht verlagern
 	move(s, "Body", w, 0, P.breathe * s.hipH * breath, 0)
 	rot(s, "Body", w, 0.01 * breath, 0.015 * P.shift * sin(tt * 0.37 + sd), 0.012 * P.shift * sin(tt * 0.29 + sd * 1.3))
+
+	-- 22.12.2026 (Preis-Dino auf dem Sockel, nur wenn im Profil gesetzt): plantFeet = Füsse bleiben beim Atmen am Boden,
+	-- tailBreath = der ganze Schwanz hebt und senkt sich mit dem Atem, etwas verzögert
+	if P.plantFeet then
+		local down = -P.breathe * s.hipH * breath
+		move(s, "LegUpperL", w, 0, down, 0)
+		move(s, "LegUpperR", w, 0, down, 0)
+	end
+	if P.tailBreath then
+		chain(s, s.tail, w, P.tailBreath * sin(tt * 1.7 - 0.9), 0, 0)
+	end
 
 	-- Umschauen (zwei Sinus mit krummen Frequenzen = wirkt zufällig)
 	local look = (sin(tt * 0.31 + sd) * 0.65 + sin(tt * 0.77 + sd * 2.1) * 0.35) * P.look

@@ -61,6 +61,7 @@ export type BuildOptions = {
 	detail: string?,
 	animated: boolean?,
 	anchored: boolean?,
+	aura: boolean?, -- false: ohne Limited-/Secret-Aura
 	castShadow: boolean?,
 	fossil: boolean?,
 	nameplate: boolean?,
@@ -601,7 +602,7 @@ function DinoBuilder.build(dinoId: string, opts: BuildOptions?): Model
 	end
 	-- 18.12.2026: Limited-Dinos (Shop-Paket) tragen ihre Aura aus Shared.Modules.SpecialFx (nur Client, volle Details)
 	-- 18.12.2026: auch die 5 Secret-Ei-Dinos (Config/SecretEggs) tragen ihre Aura
-	if animated and detail == "full" and RunService:IsClient() and (DinoBuilder.isLimited(dinoId) or DinoBuilder.SECRET_EGG_AURA[dinoId] == true) then
+	if o.aura ~= false and animated and detail == "full" and RunService:IsClient() and (DinoBuilder.isLimited(dinoId) or DinoBuilder.SECRET_EGG_AURA[dinoId] == true) then
 		local okFx, SpecialFx = pcall(require, (script.Parent :: Instance):FindFirstChild("SpecialFx") :: ModuleScript)
 		if okFx and type(SpecialFx) == "table" then
 			local okAura, handle = pcall(SpecialFx.aura, model, dinoId)

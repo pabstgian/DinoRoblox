@@ -11,7 +11,7 @@ local function toasts()
 	local Hud = require(script.Parent.Parent.Controllers.DrawUIController.Hud)
 	task.spawn(function()
 		for _, entry in {
-			{ "Welcome to the Triassic!", "info" },
+			{ "Welcome to Triassic!", "info" },
 			{ "New egg unlocked: Fossil Egg", "success" },
 			{ "Your inventory is almost full.", "warning" },
 			{ "Not enough coins.", "error" },

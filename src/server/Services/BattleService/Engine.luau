@@ -231,6 +231,28 @@ local function outgoingFactor(battle: Battle, fighter: Fighter, target: Fighter,
 	return factor
 end
 
+--- Mittlere Stärke einer Boss-Spezial (power × Kombo-Faktor), auf die sich percentDamage.special bezieht.
+local PERCENT_SPECIAL_POWER = 2.17 * 0.8
+
+--[[
+	Grundtreffer A² / (A + D). 22.12.2026 Event-Boss mit spec.percentDamage: stattdessen ein Anteil vom Leben des Ziels,
+	so umgerechnet, dass die Faktoren danach (damageScale, power, Kombo) wieder genau diesen Anteil ergeben. Geänderte
+	Werte (Weaken auf den Boss, Verteidigungs-Buff) wirken im gleichen Verhältnis wie beim normalen Treffer.
+]]
+local function percentHit(fighter: Fighter, target: Fighter, attack: number, defense: number, kind: string): number
+	local hit = Balance.normalHitDamage(attack, defense)
+	local percent = (fighter.spec :: any).percentDamage
+	if type(percent) ~= "table" then
+		return hit
+	end
+	local plain = math.max(Balance.normalHitDamage(fighter.base.attack, target.base.defense), 1e-6)
+	local share = percent[kind] * ((target.spec :: any).percentShare or 1)
+	if kind == "special" then
+		share /= PERCENT_SPECIAL_POWER
+	end
+	return target.maxHp * share * (hit / plain) / (BattleConfig.damageScale * globalDamageFactor())
+end
+
 --- Anteil der gegnerischen Verteidigung, den das Passiv ArmorPierce ignoriert.
 local function passivePierce(fighter: Fighter, kind: string): number
 	if fighter.passiveType == "ArmorPierce" and scopeMatches(fighter.passiveParams.scope, kind) then
@@ -723,7 +745,7 @@ local function normalAttack(battle: Battle, unit: Unit, fighter: Fighter, target
 
 	local attack = effStat(battle, unit, fighter, "attack")
 	local defense = effStat(battle, targetUnit, target, "defense") * (1 - passivePierce(fighter, "normal"))
-	local base = Balance.normalHitDamage(attack, defense)
+	local base = percentHit(fighter, target, attack, defense, "normal")
 
 	local critChance = Balance.Battle.baseCritChance
 	if fighter.passiveType == "Crit" then
@@ -934,7 +956,7 @@ local function resolveAction(battle: Battle, unit: Unit, action: Action, targets
 			local attack = effStat(battle, unit, fighter, "attack")
 			local defense = effStat(battle, targetUnit, target, "defense") * (1 - math.clamp(pierce, 0, 1))
 			local damage = special.power
-				* Balance.normalHitDamage(attack, defense)
+				* percentHit(fighter, target, attack, defense, "special")
 				* comboFactor
 				* superFactor
 				* outgoingFactor(battle, fighter, target, "special")

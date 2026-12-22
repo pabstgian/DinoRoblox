@@ -44,7 +44,7 @@ Settings.autoPendingSeconds = 1.5
 --- 16.12.2026 (Wunsch des Nutzers, Doppel-Öffnen): "Nochmal öffnen" nimmt erst so lange nach dem Ende der Show und
 --- nach dem letzten Weiter-/Überspringen-Druck (Klick, Leertaste, Enter, A) einen Klick an (Sekunden). Wer schnell
 --- weiterklickt, kauft so nie aus Versehen das nächste Ei.
-Settings.againArmSeconds = 0.7 -- 19.12.2026: vorher 0.9 (Knopf reagierte zu spät)
+Settings.againArmSeconds = 0.35 -- 22.12.2026: vorher 0.7 (Nutzer: schnelles Klicken öffnete nichts)
 --- 16.12.2026: Ei-Prompt (E = 1 Ei, T = 3 Eier) ist während der Enthüllung aus und so lange danach gesperrt (Sekunden).
 Settings.promptGraceSeconds = 0.6
 --- 16.12.2026: Auto Open stoppt sofort, wenn der Spieler vom Ei weggeht: Prüfabstand (Sekunden). Grenze in Studs:
@@ -72,8 +72,11 @@ Settings.queueFastThreshold = 2
 Settings.maxQueuedReveals = 6
 
 --- Auto Open: Ergebnisse unter dieser Seltenheit (order) erscheinen nur in der Liste
---- "Letzte Züge" und im Auto-Hinweis, ab dieser Seltenheit kommt die grosse Show. 4 = Episch.
-Settings.autoBigRevealFromOrder = 4
+--- "Letzte Züge" und im Auto-Hinweis, ab dieser Seltenheit kommt die grosse Show. 1 = jedes Ei (22.12.2026, Wunsch des
+--- Nutzers; vorher 4 = Episch). Der Server kauft das nächste Ei erst, wenn die Show fertig ist (Remote AutoShown).
+Settings.autoBigRevealFromOrder = 1
+--- So lange bleibt die Bühne zwischen zwei Auto-Eiern höchstens leer stehen (Sekunden), sonst geht sie zu.
+Settings.autoGapSeconds = 1.5
 
 --- So lange bleibt ein fertig gezeigtes Ergebnis stehen, bevor es von selbst weitergeht (Sekunden).
 --- nil = wartet auf den Spieler.

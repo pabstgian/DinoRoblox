@@ -1,21 +1,19 @@
 --!strict
 --[[
-	MatchmakingService/BotTeam.luau – Team eines Ersatz-Bots nach dem Stärkewert (Agent 24).
+	MatchmakingService/BotTeam.luau – welche Dinos ein Ersatz-Bot mitbringt (Agent 24, neu 22.12.2026).
 
-	Der Bot bekommt ein Team, das so stark ist wie das des Spielers (Zielwert kommt vom Aufrufer,
-	schon mit der Zufalls-Streuung Config.Matchmaking.bot.strengthVariance):
-	  - pro Platz ein zufälliger Dino derselben Seltenheit wie der Spieler-Dino an diesem Platz,
-	    mit Chance bot.rarityShiftChance eine Stufe höher oder tiefer (glaubwürdiger, keine Kopie),
-	  - Hybrid an denselben Plätzen wie beim Spieler (bot.copyHybrids; seit 07.12.2026 mit eigenem Stärke-Faktor
-	    pro Hybrid, der Bot bevorzugt einen Hybriden, dessen nötiges Level passt), gleiche Variante
-	    (bot.copyVariants), fossilisiert nur, wenn der Spieler-Dino es ist und das Level reicht,
-	  - das Level wird so gewählt, dass die Stärke des Platzes passt. Rundungs- und Grenzfehler
-	    gleichen die folgenden Plätze aus.
-	  - keine Dino-Art doppelt im Bot-Team.
+	Hier wird nur AUSGEWÄHLT: pro Platz ein anderer Dino, der zum Spieler-Dino an diesem Platz passt.
+	  - dieselbe Seltenheit, mit Chance bot.rarityShiftChance eine Stufe höher oder tiefer,
+	  - eine Art, die von Natur aus etwa so stark ist (also meist aus demselben Zeitalter),
+	  - fast dasselbe Level, gleiche Variante (bot.copyVariants), gleich fossilisiert,
+	  - Hybrid gegen Hybrid (bot.copyHybrids), Drache gegen Drache, keine Art doppelt.
 
-	Ergebnis: { { dinoId, level, variant, fossilized }, … } für BattleService.startBattle
-	(Bot-Beschreibung `team`). nil, wenn kein vollständiges Team möglich ist (dann baut
-	BattleService selbst ein Ersatz-Team nach dem Gegner).
+	Die KAMPFWERTE gleicht danach BattleService/Fighters.matchTo an den Spieler-Dino desselben Platzes an.
+	Vorher sollte das allein das Level schaffen. Das ging nicht: Ein Bär aus der Eiszeit hat schon auf Level 1
+	über 600'000 HP, ein legendärer Dino aus der Trias nur ein paar Tausend.
+
+	Ergebnis: { { dinoId, level, variant, fossilized }, … } für BattleService.startBattle (Bot-Beschreibung `team`).
+	nil bei ungültigem Team (dann baut BattleService selbst ein Ersatz-Team nach dem Gegner).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,6 +32,13 @@ local Balance = GameData.Balance
 local Dragons = requireChild(Shared:WaitForChild("Config"), "Dragons")
 
 local BotTeam = {}
+
+--- Arten bis zu diesem Unterschied (Faktor) der natürlichen Stärke gelten als passend.
+local CLOSE_FACTOR = 1.5
+--- Gibt es weniger passende Arten, zählen die nächsten dazu (Abwechslung).
+local MIN_CHOICES = 4
+--- Level des Bot-Dinos: höchstens so viel neben dem des Spieler-Dinos (Anteil).
+local LEVEL_SPREAD = 0.05
 
 export type BotDino = {
 	dinoId: string,
@@ -75,32 +80,7 @@ local function getPool(isHybrid: boolean, rarity: string, dragon: boolean?): { s
 	return list
 end
 
---[[
-	Zufällige noch nicht benutzte ID aus einer Liste. nil, wenn keine frei ist.
-	fits (optional): IDs, für die fits(id) true ist, werden bevorzugt (nur wenn es keine gibt, alle freien).
-	Seit 07.12.2026 hat jeder Hybrid seinen eigenen Stärke-Faktor (×1,17–1,23); so nimmt der Bot einen Hybriden,
-	dessen nötiges Level zwischen 1 und Max liegt, statt bei Level 1 über dem Ziel zu landen.
-]]
-local function pickUnused(pool: { string }, used: { [string]: boolean }, rng: Random, fits: ((string) -> boolean)?): string?
-	local free: { string } = {}
-	local fitting: { string } = {}
-	for _, dinoId in pool do
-		if not used[dinoId] then
-			table.insert(free, dinoId)
-			if fits ~= nil and fits(dinoId) then
-				table.insert(fitting, dinoId)
-			end
-		end
-	end
-	local list = if #fitting > 0 then fitting else free
-	if #list == 0 then
-		return nil
-	end
-	return list[rng:NextInteger(1, #list)]
-end
-
---- Seltenheiten, die für einen Platz probiert werden (erste zuerst). Die eigene Seltenheit steht
---- immer am Ende als sichere Wahl.
+--- Seltenheiten für einen Platz, erste zuerst: evtl. eine Stufe daneben, dann die eigene, dann die Nachbarn als Ersatz.
 local function rarityOrderFor(rarity: string, rng: Random): { string }
 	local order: { string } = Balance.RarityOrder
 	local index = table.find(order, rarity)
@@ -116,162 +96,85 @@ local function rarityOrderFor(rarity: string, rng: Random): { string }
 		end
 	end
 	table.insert(result, rarity)
+	for _, neighbor in { order[index - 1] or "", order[index + 1] or "" } do
+		if neighbor ~= "" then
+			table.insert(result, neighbor)
+		end
+	end
 	return result
 end
 
---[[
-	Eine Dino-Art für einen Platz: Level so, dass die Stärke `target` möglichst genau trifft.
-	Ist der Spieler-Dino fossilisiert, werden "fossilisiert" (erst ab dem Fossil-Level möglich) und
-	"nicht fossilisiert" verglichen; das genauere gewinnt.
-	`mustFit` = true: nur annehmen, wenn das nötige Level zwischen 1 und Max liegt (für die
-	verschobene Seltenheit). Rückgabe: (Dino, Stärke) oder nil.
-]]
-local function tryCandidate(
-	dinoId: string,
-	variant: string,
-	fossilized: boolean,
-	target: number,
-	mustFit: boolean
-): (BotDino?, number)
-	local required: number = Config.Leveling.fossilize.requiredLevel
-	local options: { boolean } = if fossilized then { true, false } else { false }
-	local best: BotDino? = nil
-	local bestStrength = 0
-	local bestError = math.huge
-	for _, fossil in options do
-		local level, strength, inRange = Strength.levelFor(dinoId, variant, fossil, target)
-		if level ~= nil and fossil and level < required then
-			-- Fossilisieren geht erst ab dem Fossil-Level.
-			level = required
-			strength = Strength.ofDino({ dinoId = dinoId, level = required, variant = variant, fossilized = true })
-			inRange = false
-		end
-		if level ~= nil and (inRange or not mustFit) then
-			local deviation = math.abs(strength - target)
-			if deviation < bestError then
-				bestError = deviation
-				bestStrength = strength
-				best = {
-					dinoId = dinoId,
-					level = level,
-					variant = variant,
-					fossilized = fossil,
-				}
+--- Zufällige noch nicht benutzte Art, deren Stärke bei diesem Level nahe an `target` liegt. nil, wenn keine frei ist.
+local function pickClose(pool: { string }, used: { [string]: boolean }, like: BotDino, target: number, rng: Random): string?
+	local free: { { id: string, distance: number } } = {}
+	for _, dinoId in pool do
+		if not used[dinoId] then
+			local strength = Strength.ofDino({ dinoId = dinoId, level = like.level, variant = like.variant, fossilized = like.fossilized })
+			if strength > 0 then
+				table.insert(free, { id = dinoId, distance = math.abs(math.log(strength / target)) })
 			end
 		end
 	end
-	return best, bestStrength
-end
-
-local function planSlot(reference: any, target: number, used: { [string]: boolean }, rng: Random): (BotDino?, number)
-	local botConfig = Config.Matchmaking.bot
-	local refRarity: string = GameData.getRarity(reference.dinoId) or "Common"
-	local refHybrid = GameData.getKind(reference.dinoId) == "Hybrid"
-	local refDragon = Dragons.dinoOf(reference.dinoId) ~= nil
-	local variant: string = if botConfig.copyVariants and type(reference.variant) == "string"
-		then reference.variant
-		else "None"
-	local fossilized = reference.fossilized == true
-
-	local kinds: { boolean } = if refHybrid and botConfig.copyHybrids then { true, false } else { false }
-	local rarities = rarityOrderFor(refRarity, rng)
-	-- Passt das nötige Level (ohne Fossil) zwischen 1 und Max? Bei normalen Dinos einer Seltenheit für alle gleich,
-	-- bei Hybriden je nach Hybrid-Faktor verschieden.
-	local function fits(dinoId: string): boolean
-		local _, _, inRange = Strength.levelFor(dinoId, variant, false, target)
-		return inRange
-	end
-	local chosen: BotDino? = nil
-	local chosenStrength = 0
-	for rarityIndex, rarity in rarities do
-		local isOwnRarity = rarityIndex == #rarities
-		for _, isHybrid in kinds do
-			local dinoId = pickUnused(getPool(isHybrid, rarity, refDragon), used, rng, if isHybrid then fits else nil)
-			if dinoId ~= nil then
-				local dino, strength = tryCandidate(dinoId, variant, fossilized, target, not isOwnRarity)
-				if dino ~= nil then
-					chosen, chosenStrength = dino, strength
-					break
-				end
-			end
-		end
-		if chosen ~= nil then
-			break
-		end
-	end
-
-	-- Letzter Ausweg (alle Arten der Seltenheit schon im Team): dieselbe Art wie der Spieler.
-	if chosen == nil then
-		chosen, chosenStrength = tryCandidate(reference.dinoId, variant, fossilized, target, false)
-	end
-
-	-- Seit 07.12.2026: Bleibt der Platz trotz Level 1 bzw. Max deutlich neben dem Ziel (z. B. zweiter
-	-- Legendär-Hybrid auf Level 990, es gibt nur einen Legendär-Hybriden, ein normaler Legendär-Dino ist ~20 %
-	-- schwächer), nimmt der Bot eine Stufe höher bzw. tiefer, wenn das genauer passt.
-	local maxDeviation: number = tonumber(botConfig.maxSlotDeviation) or 0.03
-	if chosen ~= nil and target > 0 and math.abs(chosenStrength - target) / target > maxDeviation then
-		local order: { string } = Balance.RarityOrder
-		local index = table.find(order, refRarity)
-		local neighbor = if index == nil then nil elseif chosenStrength < target then order[index + 1] else order[index - 1]
-		if neighbor ~= nil then
-			for _, isHybrid in kinds do
-				local dinoId = pickUnused(getPool(isHybrid, neighbor, refDragon), used, rng, if isHybrid then fits else nil)
-				if dinoId ~= nil then
-					local dino, strength = tryCandidate(dinoId, variant, fossilized, target, true)
-					if dino ~= nil and math.abs(strength - target) < math.abs(chosenStrength - target) then
-						chosen, chosenStrength = dino, strength
-						break
-					end
-				end
-			end
-		end
-	end
-
-	if chosen ~= nil then
-		used[chosen.dinoId] = true
-	end
-	return chosen, chosenStrength
-end
-
---[[
-	Baut das Bot-Team. reference = Team-Dinos des Spielers ({ dinoId, level, variant, fossilized }),
-	targetStrength = gewünschte Team-Stärke des Bots. Rückgabe nil, wenn das nicht geht.
-]]
-function BotTeam.build(reference: { any }, targetStrength: number, rng: Random?): { BotDino }?
-	local size: number = Config.Battle.teamSize
-	if type(reference) ~= "table" or #reference ~= size then
+	if #free == 0 then
 		return nil
 	end
-	if type(targetStrength) ~= "number" or targetStrength ~= targetStrength or targetStrength <= 0 then
+	table.sort(free, function(a, b)
+		return if a.distance ~= b.distance then a.distance < b.distance else a.id < b.id
+	end)
+	local count = 0
+	for index, entry in free do
+		if index <= MIN_CHOICES or entry.distance <= math.log(CLOSE_FACTOR) then
+			count = index
+		end
+	end
+	return free[rng:NextInteger(1, count)].id
+end
+
+local function planSlot(reference: any, used: { [string]: boolean }, rng: Random): BotDino?
+	local target = Strength.ofDino(reference)
+	if target <= 0 then
+		return nil
+	end
+	local botConfig = Config.Matchmaking.bot
+	local refLevel: number = if type(reference.level) == "number" and reference.level == reference.level then reference.level else 1
+	local bot: BotDino = {
+		dinoId = reference.dinoId,
+		level = math.clamp(math.floor(refLevel * (1 + (rng:NextNumber() * 2 - 1) * LEVEL_SPREAD) + 0.5), 1, Balance.Level.max),
+		variant = if botConfig.copyVariants and type(reference.variant) == "string" then reference.variant else "None",
+		fossilized = reference.fossilized == true,
+	}
+	if bot.fossilized then
+		bot.level = math.max(bot.level, math.min(refLevel, Config.Leveling.fossilize.requiredLevel))
+	end
+	local isHybrid = GameData.getKind(reference.dinoId) == "Hybrid" and botConfig.copyHybrids == true
+	local dragon = Dragons.dinoOf(reference.dinoId) ~= nil
+	for _, rarity in rarityOrderFor(GameData.getRarity(reference.dinoId) or "Common", rng) do
+		for _, hybrid in if isHybrid then { true, false } else { false } do
+			local dinoId = pickClose(getPool(hybrid, rarity, dragon), used, bot, target, rng)
+			if dinoId ~= nil then
+				bot.dinoId = dinoId
+				used[dinoId] = true
+				return bot
+			end
+		end
+	end
+	return bot -- letzter Ausweg: dieselbe Art wie der Spieler
+end
+
+--- Baut das Bot-Team. reference = Team-Dinos des Spielers ({ dinoId, level, variant, fossilized, egg }).
+function BotTeam.build(reference: { any }, rng: Random?): { BotDino }?
+	if type(reference) ~= "table" or #reference ~= Config.Battle.teamSize then
 		return nil
 	end
 	local random = rng or Random.new()
-
-	local refStrengths: { number } = {}
-	local remainingRef = 0
-	for index, dino in reference do
-		local value = Strength.ofDino(dino)
-		if value <= 0 then
-			return nil
-		end
-		refStrengths[index] = value
-		remainingRef += value
-	end
-
 	local team: { BotDino } = {}
 	local used: { [string]: boolean } = {}
-	local remainingTarget = targetStrength
 	for index, dino in reference do
-		-- Anteil dieses Platzes am Rest: Abweichungen früherer Plätze werden ausgeglichen.
-		local share = refStrengths[index] / math.max(remainingRef, 1e-6)
-		local slotTarget = math.max(remainingTarget * share, 1)
-		local botDino, achieved = planSlot(dino, slotTarget, used, random)
-		if botDino == nil then
+		local bot = planSlot(dino, used, random)
+		if bot == nil then
 			return nil
 		end
-		team[index] = botDino
-		remainingTarget -= achieved
-		remainingRef -= refStrengths[index]
+		team[index] = bot
 	end
 	return team
 end

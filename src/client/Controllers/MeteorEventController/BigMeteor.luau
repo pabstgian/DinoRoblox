@@ -89,10 +89,32 @@ task.defer(function()
 	end
 end)
 
-local function playSound(key, parent, volume, pitch)
+--- reach (Studs) = bis dahin volle Lautstärke. Ohne den Wert ist ein Ton in der Welt schon ab 10 Studs leise.
+local function playSound(key, parent, volume, pitch, reach)
 	if SoundController and type(SoundController.play) == "function" then
-		pcall(SoundController.play, key, { parent = parent, volume = volume, pitch = pitch })
+		local ok, sound = pcall(SoundController.play, key, { parent = parent, volume = volume, pitch = pitch })
+		if ok and typeof(sound) == "Instance" and sound:IsA("Sound") then
+			if reach then
+				sound.RollOffMinDistance = reach
+			end
+			return sound
+		end
 	end
+	return nil
+end
+
+--- 22.12.2026 (Wunsch des Nutzers): im Regen hört man nicht jeden Einschlag und nicht jedes Pfeifen. Mindestabstand in
+--- Sekunden je Art; ferne Deko-Meteore schlagen still ein.
+local SOUND_GAP = { full = 1.3, near = 3.5, whistle = 2.5 }
+local lastImpactSound, lastWhistle = -math.huge, -math.huge
+local function mayImpactSound(tier)
+	local gap = SOUND_GAP[tier]
+	local now = os.clock()
+	if gap == nil or now - lastImpactSound < gap then
+		return false
+	end
+	lastImpactSound = now
+	return true
 end
 
 local function fxFolder()
@@ -165,15 +187,16 @@ end
 local standing = {}
 
 --- Teile bis endsAt stehen lassen, dann ausblenden und löschen. `onFade` läuft beim Ausblenden (Emitter aus).
-local function fadeAt(parts, endsAt, onFade)
+local function fadeAt(parts, endsAt, onFade, fadeSeconds)
+	local fade = fadeSeconds or S.craterFadeSeconds
 	task.delay(seconds(endsAt), function()
 		if onFade then
 			onFade()
 		end
 		for _, p in parts do
 			if p.Parent then
-				TweenService:Create(p, TweenInfo.new(S.craterFadeSeconds), { Transparency = 1 }):Play()
-				Debris:AddItem(p, S.craterFadeSeconds + 6)
+				TweenService:Create(p, TweenInfo.new(fade), { Transparency = 1 }):Play()
+				Debris:AddItem(p, if onFade then fade + 6 else fade + 0.2) -- mit Rauch: bis die letzten Wolken weg sind
 			end
 		end
 	end)
@@ -345,7 +368,7 @@ function BigMeteor.crater(ground, endsAt, opts)
 
 	local fx = opts.fx or "none"
 	if fx == "none" then
-		fadeAt(parts, endsAt)
+		fadeAt(parts, endsAt, nil, opts.fade)
 		table.insert(standing, { ground = ground, parts = parts })
 		return parts
 	end
@@ -513,9 +536,12 @@ function BigMeteor.impact(ground, endsAt, quiet, opts)
 		explosion.ExplosionType = Enum.ExplosionType.NoCraters
 		explosion.Parent = folder
 	end
-	if distance < S.soundDistance then
-		local volume = if tier == "full" then 1 elseif tier == "near" then 0.75 else 0.4
-		playSound("meteorImpact", holder, volume, 0.85 + math.random() * 0.3)
+	if distance < S.soundDistance and mayImpactSound(tier) then
+		local volume = if tier == "full" then 1 else 0.6
+		-- 22.12.2026 (Wunsch des Nutzers: "kein wirklicher Einschlag"): weit hörbar, vorher war der Knall nach wenigen Studs weg
+		local reach = if tier == "full" then 160 else 90
+		-- etwas tiefer und damit länger; das Ausklingen macht der Nachhall (Config/Sounds, reverb)
+		playSound("meteorImpact", holder, volume * 1.8, 0.86 + math.random() * 0.08, reach)
 	end
 
 	if tier == "full" then
@@ -588,6 +614,7 @@ function BigMeteor.impact(ground, endsAt, quiet, opts)
 			size = size,
 			normal = opts.normal,
 			cheap = opts.cheap,
+			fade = opts.craterFade,
 			fx = opts.craterFx or (if tier == "full" then "full" else "none"),
 		})
 	end
@@ -1008,8 +1035,14 @@ function BigMeteor.run(spec)
 		pulse:Disconnect()
 		arrive(warning)
 	end)
+	-- 22.12.2026 (Wunsch des Nutzers): das Pfeifen kommt in den letzten zwei Sekunden und endet mit dem Einschlag
 	if cameraDistance(ground) < 450 then
-		playSound("meteorFall", rock, 0.8, 0.9 + math.random() * 0.2)
+		task.delay(math.max(impactIn - 2, 0), function()
+			if rock and rock.Parent and os.clock() - lastWhistle >= SOUND_GAP.whistle then
+				lastWhistle = os.clock()
+				playSound("meteorFall", rock, 0.6, 1 + math.random() * 0.12, 40)
+			end
+		end)
 	end
 end
 
@@ -1054,7 +1087,9 @@ function BigMeteor.decor(spec)
 		normal = result.Normal,
 		crater = fits,
 		cheap = distance > S.meshDistance,
-		craterFx = if distance < S.fxDistance and not spec.ambient then "lite" else "none",
+		-- 22.12.2026 (Wunsch des Nutzers): Krater ohne Beute verschwinden direkt wieder, darum ohne Rauch und Glut
+		craterFx = "none",
+		craterFade = 0.8,
 	}
 	activeDecor += 1
 	local function arrive()

@@ -300,12 +300,12 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 			}, right)
 		end
 
-		-- 21.12.2026: Weihnachts-Dinos wachsen mit dem Spieler
-		if Christmas.growing[dino.dinoId] then
+		-- 21.12.2026: Weihnachts-Dinos wachsen mit dem Spieler, 22.12.2026: der Gratis-Dino auch
+		if Christmas.isGrowing(dino) then
 			Kit.text({
 				Name = "Grows",
-				text = "🎄 " .. Christmas.growText,
-				size = Theme.textSize.small + 1,
+				text = (if Christmas.growing[dino.dinoId] then "🎄 " else "⭐ ") .. Christmas.growText,
+				size = Theme.textSize.body,
 				color = Theme.hex("#FFD75E"),
 				align = "Left",
 				Size = UDim2.new(1, 0, 0, 0),
@@ -338,16 +338,6 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 				else
 					actions.addToTeam(dino)
 				end
-			end,
-		})
-		actionButton(buttons, {
-			name = "Pet",
-			text = if dino.companion then "Unequip" else "Pet",
-			icon = "coins",
-			color = if dino.companion then "amber" else "confirm",
-			order = 2,
-			onClick = function()
-				actions.toggleCompanion(dino)
 			end,
 		})
 		actionButton(buttons, {
@@ -428,7 +418,7 @@ function DinoDetail.new(ctx, opts: { [string]: any }?)
 			return
 		end
 		local dino = State.getDino(currentUid)
-		if dino == nil then
+		if dino == nil or not State.inWorld(dino) then -- 22.12.2026: auch nach einem Weltwechsel zu
 			handle.close()
 			return
 		end

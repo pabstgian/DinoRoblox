@@ -68,6 +68,7 @@ local Config: any = require(ConfigFolder :: ModuleScript)
 -- Nicht in Config/init.luau eingetragen (Ordnerregel): direkt laden.
 local PlaytimeRewards: any = require(ConfigFolder:WaitForChild("PlaytimeRewards") :: ModuleScript)
 local Limited: any = require(ConfigFolder:WaitForChild("Limited") :: ModuleScript)
+local Rebirth: any = require(ConfigFolder:WaitForChild("Rebirth") :: ModuleScript)
 -- 16.12.2026: Geld-Trank / Knochen-Trank (kind = "Potion", potionId "CoinPotion"/"BonePotion"), Name für Meldungen
 local IncomePotions: any = require(ConfigFolder:WaitForChild("IncomePotions") :: ModuleScript)
 -- Eier statt Packs 09.12.2026: Belohnungs-Dinos nur aus den offenen Zeitaltern des Spielers (vorher Worlds-Etappen).
@@ -182,6 +183,8 @@ type Reward = {
 	variant: string?,
 	best: boolean?,
 	hybrid: boolean?,
+	--- 22.12.2026 (Tagesbelohnung), nur "Dino" mit best: Drache statt Dino
+	dragon: boolean?,
 }
 
 local rewards: { Reward } = {}
@@ -216,6 +219,7 @@ local function checkReward(raw: any): (Reward?, string?)
 		end
 		reward.best = if raw.best == true then true else nil
 		reward.hybrid = if raw.hybrid == true then true else nil
+		reward.dragon = if raw.dragon == true then true else nil
 	elseif kind == "Perk" then
 		-- 21.12.2026: Gamepass für immer; amount = Ersatz in Fossilien, wenn der Spieler ihn schon hat
 		if type(raw.passKey) ~= "string" or Monetization.gamepassByKey[raw.passKey] == nil then
@@ -545,8 +549,30 @@ local function pickSpecies(player: Player, rarityId: string, allWorlds: boolean?
 	return nil, rarityId
 end
 
+--- 22.12.2026 (Tagesbelohnung Tag 7): alle Drachen dieser Seltenheit aus dem höchsten offenen Drachen-Tempel (wer noch nie dort
+--- war: aus dem ersten).
+local function bestDragons(player: Player, rarityId: string): { string }
+	local profile = Data.getProfile(player)
+	local age = Eggs.highestOpenAge(if profile then Dragons.progressOf(profile, true) else nil)
+	local byRarity = getSpeciesPool()[age]
+	local list: { string } = {}
+	for _, dinoId in (if byRarity then byRarity[rarityId] else nil) or {} do
+		local id = Dragons.idFor(dinoId)
+		if id ~= nil then
+			table.insert(list, id)
+		end
+	end
+	return list
+end
+
 --- 21.12.2026 (Index-Belohnung): Art aus dem HÖCHSTEN offenen Zeitalter. Ohne passende Art: pickSpecies.
-local function pickBest(player: Player, rarityId: string): (string?, string)
+local function pickBest(player: Player, rarityId: string, dragon: boolean?): (string?, string)
+	if dragon == true then
+		local dragons = bestDragons(player, rarityId)
+		if #dragons > 0 then
+			return dragons[rng:NextInteger(1, #dragons)], rarityId
+		end
+	end
 	local profile = Data.getProfile(player)
 	local age = Eggs.highestOpenAge(if profile then Dragons.progressOf(profile, false) else nil)
 	local byRarity = getSpeciesPool()[age]
@@ -652,7 +678,7 @@ local function rewardToEntry(reward: Reward, factor: number?, player: Player?): 
 	elseif reward.kind == "Coins" then
 		return { kind = "Coins", amount = math.min(coinsFor(reward, player) * f, MAX_ENTRY_AMOUNT), dragon = dragon }
 	elseif reward.kind == "Dino" then
-		return { kind = "Dino", rarity = reward.rarity, count = f, variant = reward.variant, best = reward.best, hybrid = reward.hybrid }
+		return { kind = "Dino", rarity = reward.rarity, count = f, variant = reward.variant, best = reward.best, hybrid = reward.hybrid, dragon = reward.dragon }
 	elseif reward.kind == "Perk" then
 		return {
 			kind = "Perk",
@@ -721,7 +747,7 @@ end
 -- Vergeben (wartet nie)
 ---------------------------------------------------------------------------
 
-type Flags = { refreshDraw: boolean }
+type Flags = { refreshDraw: boolean, dinos: { any }? }
 
 local function minutesText(seconds: number): number
 	return math.max(math.floor(seconds / 60 + 0.5), 1)
@@ -762,7 +788,7 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 			if isHybrid then
 				dinoId, rarity = pickHybrid(player, wantedRarity, usedHybrids)
 			elseif entry.best == true then
-				dinoId, rarity = pickBest(player, wantedRarity)
+				dinoId, rarity = pickBest(player, wantedRarity, entry.dragon == true)
 			else
 				dinoId, rarity = pickSpecies(player, wantedRarity, isChampion)
 			end
@@ -789,6 +815,9 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 				return delivered, if code == "inventoryFull" then "inventoryFull" else "failed"
 			end
 			delivered += 1
+			if flags.dinos then
+				table.insert(flags.dinos, { dinoId = dinoId, variant = variant, rarity = rarityName(rarity), name = dinoName(dinoId), hybrid = isHybrid })
+			end
 			-- Welle E 08.12.2026: Gratis-Dinos werden nicht mehr gemerkt (Data.addRebirthGifts). Alle Dinos bleiben
 			-- beim Rebirth; vorher kamen Gratis-Dinos nach dem Rebirth zurück in den Briefkasten.
 			table.insert(
@@ -801,6 +830,11 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 						else `{dinoName(dinoId)} ({rarityName(rarity)})`,
 				})
 			)
+			-- 22.12.2026: im Inventar steht nur, was zur Welt gehört
+			local isDragon = Dragons.isDragon(dinoId)
+			if isDragon ~= Dragons.isActive(player) then
+				table.insert(messages, `{dinoName(dinoId)} {text(if isDragon then "waitsDragon" else "waitsDino", {})}`)
+			end
 		end
 		return delivered, nil
 	elseif kind == "Potion" or kind == "Boost" then
@@ -874,14 +908,14 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 		if amount < 1 then
 			return 0, "failed"
 		end
-		local ok, success, err = pcall(Data.addCurrency, player, amount, "playtime", entry.dragon == true) -- Rebirth-Bonus +15 % pro Rebirth
+		local ok, success, err, credited = pcall(Data.addCurrency, player, amount, "playtime", entry.dragon == true) -- Rebirth-Bonus +15 % pro Rebirth
 		if not ok or success ~= true then
 			warn(`[PlaytimeService] addCurrency({amount}) für {player.Name}: {if ok then tostring(err) else tostring(success)}`)
 			return 0, "failed"
 		end
 		table.insert(
 			messages,
-			text("gotCurrency", { amount = Luck.formatInteger(amount), currency = if entry.dragon == true then Dragons.crystalsName else Economy.currency.displayName })
+			text("gotCurrency", { amount = Luck.formatInteger(num(credited, amount)), currency = if entry.dragon == true then Dragons.crystalsName else Economy.currency.displayName })
 		)
 		return 1, nil
 	elseif kind == "Coins" then
@@ -890,12 +924,12 @@ local function grantEntry(player: Player, entry: any, label: string?, messages: 
 		if amount < 1 then
 			return 0, "failed"
 		end
-		local _, err = Data.addCoins(player, amount, "playtime", entry.dragon == true)
+		local _, err, credited = Data.addCoins(player, amount, "playtime", entry.dragon == true)
 		if err ~= nil then
 			warn(`[PlaytimeService] addCoins({amount}) für {player.Name}: {tostring(err)}`)
 			return 0, "failed"
 		end
-		table.insert(messages, text("gotCoins", { amount = Luck.formatInteger(amount) }))
+		table.insert(messages, text("gotCoins", { amount = Luck.formatInteger(num(credited, amount)) }))
 		return 1, nil
 	elseif kind == "SessionPass" then
 		-- Welle E 08.12.2026: zufälliger Gamepass bis zum Verlassen des Servers (nur Arbeitsspeicher,
@@ -1348,6 +1382,41 @@ local function dailyInfo(profile: any): (number, boolean, number)
 	return ((n - 1) % math.max(#dailyRewards, 1)) + 1, claimed, n
 end
 
+--- 22.12.2026: Menge für die Anzeige MIT Rebirth-Bonus (Data.addCoins/addCurrency rechnen ihn beim Gutschreiben dazu;
+--- vorher stand auf dem Feld weniger, als man bekam).
+local function shownAmount(profile: any, display: any): number?
+	if type(display.amount) ~= "number" then
+		return nil
+	end
+	local record = if type(profile) == "table" then profile.rebirth else nil
+	local count = if type(record) == "table" then tonumber(record.count) or 0 else 0
+	local factor = if display.kind == "Coins" then Rebirth.getCoinFactor(count)
+		elseif display.kind == "Currency" then Rebirth.getFossilFactor(count)
+		else 1
+	return math.floor(display.amount * math.max(factor, 1))
+end
+
+--- 22.12.2026: Dino für das Bild auf dem Feld: eine Art, die man wirklich bekommen kann (gleiche Auswahl wie pickBest).
+local function previewDino(player: Player, reward: any, index: number): string?
+	if reward.kind ~= "Dino" or type(reward.rarity) ~= "string" then
+		return nil
+	end
+	local profile = Data.getProfile(player)
+	local list: { string }? = nil
+	if reward.best == true and reward.dragon == true then
+		list = bestDragons(player, reward.rarity)
+	elseif reward.best == true then
+		local age = Eggs.highestOpenAge(if profile then Dragons.progressOf(profile, false) else nil)
+		local byRarity = getSpeciesPool()[age]
+		list = if byRarity then byRarity[reward.rarity] else nil
+	end
+	if list == nil or #list == 0 then
+		list = (candidatesFor(player, reward.rarity))
+	end
+	local found = list :: { string }
+	return if #found > 0 then found[(index - 1) % #found + 1] else nil
+end
+
 local function buildDaily(player: Player, profile: any): { [string]: any }
 	if not DAILY_ON then
 		return { enabled = false }
@@ -1362,8 +1431,11 @@ local function buildDaily(player: Player, profile: any): { [string]: any }
 			label = reward.label,
 			kind = reward.kind,
 			rarity = reward.rarity,
+			variant = reward.variant,
+			dragon = reward.dragon,
+			previewDino = previewDino(player, reward, i),
 			big = reward.big == true,
-			amount = display.amount,
+			amount = shownAmount(profile, display),
 			seconds = display.seconds,
 			passKey = reward.passKey,
 			status = status,
@@ -1465,7 +1537,7 @@ local function buildState(player: Player, st: PlayerState?): { [string]: any }
 			kind = reward.kind,
 			status = status,
 			big = reward.big == true,
-			amount = display.amount,
+			amount = shownAmount(profile, display),
 			seconds = display.seconds,
 			passKey = reward.passKey,
 			statusText = if status == "claimed"
@@ -1660,7 +1732,14 @@ local function claimReward(player: Player, st: PlayerState, reward: Reward, mess
 	-- Direkt nach dem Vergeben abhaken (kein Warten dazwischen: unteilbar).
 	Data.update(player, function(p: any)
 		if leftover > 0 then
-			leftoverLost = not mergeEntry(p.mailbox, { kind = "Dino", rarity = entry.rarity, count = leftover })
+			leftoverLost = not mergeEntry(p.mailbox, {
+				kind = "Dino",
+				rarity = entry.rarity,
+				count = leftover,
+				variant = entry.variant,
+				best = entry.best,
+				hybrid = entry.hybrid,
+			})
 		end
 		if table.find(p.playtime.claimed, reward.minutes) == nil then
 			table.insert(p.playtime.claimed, reward.minutes)
@@ -1826,7 +1905,9 @@ function PlaytimeService.getOddsLines(player: Player): { string }
 			local fallback = math.floor(num(config.fallbackAmount, 0))
 			table.insert(
 				lines,
-				`{reward.label} ({reward.minutes} min): a random game pass you don't own yet, all equally likely ({table.concat(names, ", ")}). Lasts until you leave the server. If you own all: {fallback} {Economy.currency.displayName}.`
+				if #names == 1
+					then `{reward.label} ({reward.minutes} min): fixed, no randomness. If you already own it: {fallback} {Economy.currency.displayName}.`
+					else `{reward.label} ({reward.minutes} min): a random game pass you don't own yet, all equally likely ({table.concat(names, ", ")}). Lasts until you leave the server. If you own all: {fallback} {Economy.currency.displayName}.`
 			)
 		elseif reward.kind == "Coins" then
 			-- Welle E 08.12.2026
@@ -1935,9 +2016,10 @@ end
 	"Dino" zusätzlich count?). Was nicht ausgeliefert werden kann (Inventar voll, Fehler), kommt ins Abhol-Fach.
 	Der Aufrufer merkt sich das Abholen VORHER selbst (Data.update), damit nichts doppelt vergeben wird.
 	Meldungen gehen wie bei den Spielzeit-Belohnungen an den Spieler (notify). Wartet nie.
-	Rückgabe: (true, Meldungen) oder (false, Fehlercode): "notLoaded" oder "invalid" (dann wurde nichts vergeben).
+	Rückgabe: (true, Meldungen, Dinos) oder (false, Fehlercode): "notLoaded" oder "invalid" (dann wurde nichts vergeben).
+	Dinos = die ausgelieferten Dinos { dinoId, variant, rarity, name, hybrid } (Index: Bildschirm je Dino, 22.12.2026).
 ]]
-function PlaytimeService.grantRewards(player: Player, list: any, label: string?, quiet: (boolean | string)?): (boolean, any)
+function PlaytimeService.grantRewards(player: Player, list: any, label: string?, quiet: (boolean | string)?): (boolean, any, { any }?)
 	if getProfile(player) == nil then
 		return false, "notLoaded"
 	end
@@ -1964,7 +2046,7 @@ function PlaytimeService.grantRewards(player: Player, list: any, label: string?,
 		table.insert(entries, entry)
 	end
 	local messages: { string } = {}
-	local flags: Flags = { refreshDraw = false }
+	local flags: Flags = { refreshDraw = false, dinos = {} }
 	local leftover: { { [string]: any } } = {}
 	local dinoMessages: { string } = {}
 	for _, entry in entries do
@@ -2020,7 +2102,7 @@ function PlaytimeService.grantRewards(player: Player, list: any, label: string?,
 		end
 	end
 	PlaytimeService.notify(player, if #shown > 0 then shown else nil)
-	return true, messages
+	return true, messages, flags.dinos
 end
 
 --- Welle B 08.12.2026: schickt den Stand (Abhol-Fach-Zahl) mit Meldungen an den Spieler. Hört der Client noch nicht

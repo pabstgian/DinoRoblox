@@ -109,7 +109,11 @@ function S.jaws(ctx, o)
 		elseif from == "sky" then
 			hinge = base * CF(0, c + R * 1.9, 0) * ANG(-PI * 0.5, 0, 0)
 		elseif from == "side" then
-			hinge = base * CF(-R * d.L * 0.6, c, 0) * ANG(0, -PI * 0.5, 0) * ANG(0, 0, PI * 0.5)
+			-- 22.12.2026: immer von der Seite, die von der Kamera weg liegt. Sonst steht der Kiefer wie eine Säule vor
+			-- dem Dino und verdeckt den Kampf.
+			local camera = workspace.CurrentCamera
+			local away = if camera and base:PointToObjectSpace(camera.CFrame.Position).X < 0 then 1 else -1
+			hinge = base * CF(away * R * d.L * 0.6, c, 0) * ANG(0, away * PI * 0.5, 0) * ANG(0, 0, PI * 0.5)
 		else
 			hinge = base * CF(0, c, R * d.L * 0.62)
 		end

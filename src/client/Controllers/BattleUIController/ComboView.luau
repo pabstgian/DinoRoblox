@@ -194,12 +194,15 @@ function ComboView.new(parent: Instance, onTap: (number, number, number) -> ()):
 	-- Modus, "Aufgeben" und die K.O.-Liste der HUD; dort deckte die Überschrift den Aufgeben-Knopf. Unten Mitte ist
 	-- frei (Super und Block sitzen in den Ecken). Kreise reichen bis areaMax.y + Radius (Radius ≈ 0.085 × Höhe).
 	-- STUDIO-TEST: auf dem Handy (Quer) Überschrift und Hinweis über der Home-Leiste lesbar?
+	-- Flacher Bildschirm (Handy): etwas höher, sonst liegt der Hinweis auf der Leiste des eigenen Dinos
+	local camera = workspace.CurrentCamera
+	local lift = if camera and camera.ViewportSize.Y < 520 then 0.055 else 0
 	self.title = Util.label("", {
 		Name = "Title",
 		Font = Settings.fonts.title,
 		TextColor3 = C.accent,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + titleGap, 0.87)),
+		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + titleGap, 0.87) - lift),
 		Size = UDim2.fromScale(0.6, 0.055),
 		Visible = false,
 		ZIndex = 21,
@@ -214,7 +217,7 @@ function ComboView.new(parent: Instance, onTap: (number, number, number) -> ()):
 		Font = Settings.fonts.title,
 		TextColor3 = C.text,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + hintGap, 0.925)),
+		Position = UDim2.fromScale(0.5, math.min(layout.areaMax.y + hintGap, 0.925) - lift),
 		Size = UDim2.fromScale(0.7, 0.045),
 		Visible = false,
 		ZIndex = 21,

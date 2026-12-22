@@ -697,6 +697,18 @@ function Eggs.vaultAge(dino: any, progress: Progress?): string?
 	return unlockAge
 end
 
+--- 22.12.2026 (Wunsch des Nutzers): einzelne Dinos (der Gratis-Dino, Config/FreeDino) wachsen mit dem Spieler. Ihr Feld
+--- egg ist dann kein Ei, sondern "Grow_<Zeitalter>". Der Spielstand stellt es nach (Config/Christmas.growDinos), Stärke:
+--- Shared/Data.getDinoStatFactor, Münzen: Config/Companions. Rückgabe: dieses Zeitalter oder nil (normales Ei).
+Eggs.growPrefix = "Grow_"
+function Eggs.growAge(eggId: any): string?
+	if type(eggId) ~= "string" or string.sub(eggId, 1, #Eggs.growPrefix) ~= Eggs.growPrefix then
+		return nil
+	end
+	local age = string.sub(eggId, #Eggs.growPrefix + 1)
+	return if Eggs.ageIndex(age) ~= nil then age else Eggs.ageOrder[1]
+end
+
 function Eggs.highestOpenAge(progress: Progress?): string
 	local best = Eggs.ageOrder[1]
 	for _, age in Eggs.ageOrder do

@@ -61,6 +61,7 @@ local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 local HttpService = game:GetService("HttpService")
 local PolicyService = game:GetService("PolicyService")
+local AdService = game:GetService("AdService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ConfigFolder = Shared:WaitForChild("Config")
@@ -557,6 +558,38 @@ local function coinsFor(player: Player, times: any, dragon: boolean?): number
 	return t * math.max(math.floor(price or 0), 0) * (if dragon then Dragons.coinFactor else 1)
 end
 
+--- 22.12.2026 Münz-Pakete: times × Ei-Preis (coinsFor) oder petSeconds × Pet-Münzen/s, das Grössere. Auf zwei Stellen
+--- abgerundet, damit die Karte die genaue Menge zeigt. Höchstens der halbe Höchststand. Wartet nie.
+local function coinPackAmount(player: Player, grant: any, dragon: boolean): number
+	local amount = coinsFor(player, grant.times, dragon)
+	local petSeconds = math.max(tonumber(grant.petSeconds) or 0, 0)
+	local companions = if petSeconds > 0 and dragon == (Dragons.isActive(player) == true) then getService("CompanionService") else nil
+	if companions and type(companions.getCoinsPerSecond) == "function" then
+		local ok, rate = pcall(companions.getCoinsPerSecond, player)
+		if ok and type(rate) == "number" and rate == rate and rate > 0 and rate < math.huge then
+			amount = math.max(amount, rate * petSeconds)
+		end
+	end
+	amount = math.floor(math.min(amount, Data.Config.MaxCoins / 2))
+	if amount < 100 then
+		return amount
+	end
+	local step = 10 ^ (#string.format("%.0f", amount) - 2)
+	return amount // step * step
+end
+
+--- Zuletzt gezeigte Menge je Münz-Paket: genau diese wird verkauft, auch wenn das Einkommen inzwischen anders ist.
+local shownCoins: { [Player]: { [string]: { amount: number, dragon: boolean } } } = {}
+
+local function coinOffer(player: Player, product: any): (number, boolean)
+	local dragon = Dragons.isActive(player) == true
+	local shown = shownCoins[player] and shownCoins[player][product.key]
+	if shown and shown.dragon == dragon then
+		return shown.amount, dragon
+	end
+	return coinPackAmount(player, product.grant, dragon), dragon
+end
+
 --- Name des Eis, das ein Robux-Ei-Angebot gibt ("BigPack" = Fossil-Ei 6, "MegaPack" = Spezial-Ei 7). nil = unbekannt.
 local function eggNameFor(player: Player, pack: any, dragon: boolean?): string?
 	local slot = if type(pack) == "string" then Eggs.legacyPackSlots[pack] else nil
@@ -608,6 +641,8 @@ local function checkPolicy(player: Player, attempt: number?)
 		local n = (attempt or 1) + 1
 		task.delay(math.min(5 * n, 60), checkPolicy, player, n)
 	end
+	-- 22.12.2026: Glück gegen Werbung nur dort, wo auch Glück gegen Robux erlaubt ist
+	player:SetAttribute(Monetization.adLuck.allowedAttribute, paidRandomRestricted[player] == false)
 	if pushStatus then
 		pushStatus(player)
 	end
@@ -820,8 +855,16 @@ end
 -- Status an den Client
 ---------------------------------------------------------------------------
 
+--- Kauf ohne echte ID simulieren? Nur in Studio: mit studioTest.enabled, oder Angebote mit studioBuy (22.12.2026).
+local function canSimulate(entry: any): boolean
+	return entry.id == 0
+		and RunService:IsStudio()
+		and Monetization.studioTest.simulatePurchases == true
+		and (isStudioTest() or entry.studioBuy == true)
+end
+
 local function isAvailable(entry: any): boolean
-	return entry.id ~= 0 or (isStudioTest() and Monetization.studioTest.simulatePurchases == true)
+	return entry.id ~= 0 or canSimulate(entry)
 end
 
 --- Shop-Ausbau 08.12.2026: Faktor einer Trank-ID (Luck.potionTiers / Luck.potion), 1 = unbekannt.
@@ -857,7 +900,12 @@ local function blockedReason(player: Player, product: any): (string?, string?, n
 	if type(grant) ~= "table" then
 		return nil, nil, nil
 	end
-	if grant.kind == "serverLuck" then
+	if grant.kind == "coins" then
+		-- 22.12.2026: über dem Höchststand ginge gekauftes Geld verloren
+		if Data.getCoins(player) + coinOffer(player, product) > Data.Config.MaxCoins then
+			return "coinsFull", Monetization.texts.coinsFull, nil
+		end
+	elseif grant.kind == "serverLuck" then
 		local ok, code, text = Boosts.checkServerLuck(grant.tier)
 		if not ok then
 			return code, text, nil
@@ -961,12 +1009,20 @@ local function buildStatus(player: Player): { [string]: any }
 			multiplier = Monetization.meteorNuke.afterglow.multiplier
 			seconds = Monetization.meteorNuke.afterglow.seconds
 		end
+		local coinAmount: number? = nil
+		if grantKind == "coins" then
+			-- 22.12.2026: genau diese Menge zeigt die Karte und bekommt der Käufer
+			local inDragons = Dragons.isActive(player) == true
+			coinAmount = coinPackAmount(player, grant, inDragons)
+			shownCoins[player] = shownCoins[player] or {}
+			shownCoins[player][product.key] = { amount = coinAmount :: number, dragon = inDragons }
+		end
 		local blockedCode, blockedText, availableAt = blockedReason(player, product)
 		-- Store 10.12.2026: was die Karte zeigt (Münzen dieses Spielers, Ei-Name, Pack-Inhalt)
 		local contents: { [string]: any }? = nil
 		local dragon = Dragons.isActive(player) -- 21.12.2026: Scales, Crystals und Drachen-Eier
 		if grantKind == "coins" then
-			contents = { coins = coinsFor(player, grant.times, dragon) }
+			contents = { coins = coinAmount }
 		elseif grantKind == "eggs" then
 			contents = { eggs = math.max(math.floor(tonumber(grant.count) or 1), 1), eggName = eggNameFor(player, grant.pack, dragon), eggPack = grant.pack }
 		elseif grantKind == "bundle" then
@@ -987,7 +1043,10 @@ local function buildStatus(player: Player): { [string]: any }
 		table.insert(products, {
 			key = product.key,
 			displayName = if dragon then Dragons.shopText(product.displayName) else product.displayName,
-			description = if dragon then Dragons.shopText(product.description or "") else product.description,
+			description = if coinAmount
+				then `{Dragons.amountText(coinAmount)} {if dragon then Dragons.scalesName else "coins"}. Grows with your progress.`
+				elseif dragon then Dragons.shopText(product.description or "")
+				else product.description,
 			priceRobux = product.priceRobux,
 			currencyAmount = if dragon and product.currencyAmount then product.currencyAmount * Dragons.fossilFactor else product.currencyAmount,
 			available = isAvailable(product),
@@ -1249,6 +1308,7 @@ local function onPlayerRemoving(player: Player)
 	states[player] = nil
 	paidRandomRestricted[player] = nil
 	paidTradingAllowed[player] = nil
+	shownCoins[player] = nil
 	pushScheduled[player] = nil
 end
 
@@ -1455,6 +1515,18 @@ local function makeGrant(player: Player, product: any, info: { message: string }
 			return nil
 		end
 		local multiplier = potionMultiplier(potionId)
+		if grant.instant == true then -- 22.12.2026: Werbe-Belohnung, wirkt sofort
+			return function(): boolean
+				if type(Data.addPotionTime(player, potionId, seconds)) ~= "number" then
+					return false
+				end
+				player:SetAttribute(Monetization.adLuck.untilAttribute, os.time() + seconds)
+				info.message = Monetization.adLuck.texts.done
+					:gsub("{times}", Luck.formatMultiplier(multiplier))
+					:gsub("{minutes}", tostring(math.floor(seconds / 60)))
+				return true
+			end
+		end
 		return function(): boolean
 			-- Shop-Neubau 18.12.2026: gekaufte Tränke gehen zuerst in den Vorrat (Inventar "Tränke"), wirken beim Benutzen
 			local ok = ShopPacks.addBag(player, potionId, seconds, 1)
@@ -1609,10 +1681,11 @@ local function makeGrant(player: Player, product: any, info: { message: string }
 		end
 	end
 
-	-- Store 10.12.2026: Münzen (Menge wächst mit dem Zeitalter, beim Ankommen des Belegs gerechnet)
+	-- Münz-Pakete: die Menge, die beim Öffnen des Kauf-Fensters auf der Karte stand (22.12.2026), sonst neu gerechnet
 	if kind == "coins" then
-		local dragon = (info :: any).dragon == true
-		local amount = coinsFor(player, grant.times, dragon)
+		local noted, notedDragon = ShopPacks.coinsOf(player, product.key)
+		local dragon = if noted then notedDragon else (info :: any).dragon == true
+		local amount = noted or coinPackAmount(player, grant, dragon)
 		if amount <= 0 then
 			return nil
 		end
@@ -1620,7 +1693,7 @@ local function makeGrant(player: Player, product: any, info: { message: string }
 			local _, err = Data.addCoins(player, amount, "robux", dragon)
 			info.message = if dragon
 				then `{Dragons.amountText(amount)} {Dragons.scalesName} added!`
-				else Monetization.fill(Monetization.texts.coinsDone, { amount = fmtInt(amount) })
+				else Monetization.fill(Monetization.texts.coinsDone, { amount = Dragons.amountText(amount) })
 			return err == nil
 		end
 	end
@@ -1915,134 +1988,101 @@ local function withInputs(inputs: { [string]: any }, changes: { [string]: any })
 	return copy
 end
 
---[[
-	Shop-Ausbau 08.12.2026: Chancen jetzt und MIT dem gekauften Effekt, beides über Luck.compute (alle Faktoren
-	multipliziert, Deckel aus Luck.stacking). Innerhalb einer Art zählt die höchste Stufe.
-]]
+--- Chancen eines Angebots (22.12.2026 neu, Wunsch des Nutzers: nur die normalen Chancen je Ei und ein Satz, siehe Odds).
 local function buildOdds(player: Player, key: string): { [string]: any }?
 	local effect = Monetization.oddsEffects[key]
 	if effect == nil then
 		return nil
 	end
-	local pass = Monetization.gamepassByKey[key]
 	local product = Monetization.productByKey[key]
-	local entry = pass or product
+	local entry = Monetization.gamepassByKey[key] or product
 	local grant = if product and type(product.grant) == "table" then product.grant else nil
 	local inputs = getLuckInputs(player)
-	local currentLuck = computeLuck(inputs)
-	local now = os.time()
-
+	local dragon = Dragons.isActive(player) == true
 	local info: { [string]: any } = {
 		displayName = if entry then entry.displayName else key,
-		currentLuck = currentLuck,
-		potionActive = (tonumber(inputs.potionMultiplier) or 1) > 1,
-		luckBoostOnly = false,
-		-- Welle D 08.12.2026: Rebirth-Traits ändern die echten Chancen des Spielers mit (Anzeige ehrlich)
-		traitBonuses = Traits.forProfile(Data.getProfile(player)),
+		dragon = dragon,
+		eggIds = {},
+		views = {},
 	}
+	--- Eier des höchsten offenen Zeitalters (Plätze first bis last) als Reiter
+	local function addSlots(first: number, last: number)
+		local age = highestAgeOf(player, dragon)
+		for slot = first, last do
+			local egg = Eggs.at(age, slot)
+			if egg then
+				table.insert(info.eggIds, egg.id)
+			end
+		end
+	end
+
+	if effect == "traitReroll" then
+		return Odds.build(key, effect, info)
+	elseif effect == "playtime" or effect == "playtimeSkip" then
+		-- Zufall ist nur der Gamepass der Sitzung (alle gleich wahrscheinlich)
+		local PlaytimeRewards = require(ConfigFolder:WaitForChild("PlaytimeRewards")) :: any
+		local rows = {}
+		for _, passKey in (PlaytimeRewards.sessionPass or {}).pool or {} do
+			local pass = Monetization.gamepassByKey[passKey] or Monetization.productByKey[passKey]
+			table.insert(rows, { name = if pass then pass.displayName else passKey, text = "Equal" })
+		end
+		if #rows == 1 then
+			rows[1].text = "100%"
+		end
+		table.insert(info.views, {
+			id = "SessionPass",
+			name = if #rows == 1 then rows[1].name else "Random game pass",
+			first = "Game pass",
+			column = "Chance",
+			hint = if #rows == 1 then "Always this pass, until you leave the server." else "All have the same chance. Passes you own are skipped.",
+			rows = rows,
+		})
+	elseif effect == "seasonPass" then
+		local draw = getService("DrawService")
+		for _, egg in { { "Coin", "Coin Egg" }, { "Fossil", "Bone Egg" }, { "Special", "Special Egg" }, { "Hybrid", "Hybrid Egg" }, { "Premium", "Premium Egg" } } do
+			local view = Odds.passView(draw, player, egg[1], false, egg[2])
+			if view then
+				table.insert(info.views, view)
+			end
+		end
+	elseif effect == "coinEggs" then
+		addSlots(1, 4)
+	elseif effect == "robuxEggs" then
+		if grant and grant.kind == "pack" then
+			info.views = ShopPacks.oddsViews(player, product)
+		else
+			local pack = if grant and grant.kind == "eggs"
+				then grant.pack
+				elseif grant and grant.kind == "bundle" and type(grant.eggs) == "table" then grant.eggs.pack
+				else nil
+			local slot = if type(pack) == "string" then Eggs.legacyPackSlots[pack] else nil
+			if slot then
+				addSlots(slot, slot)
+			end
+		end
+	else
+		addSlots(5, 7)
+	end
 
 	if effect == "luckGamepass" then
-		local multiplier = Luck.gamepassMultipliers[key] or Luck.gamepassMultiplier
-		local current = tonumber(inputs.gamepassMultiplier) or 1
-		info.multiplier = multiplier
-		info.hasLuckGamepass = current >= multiplier
-		info.alreadyActive = current >= multiplier
-		info.withLuck = computeLuck(withInputs(inputs, { gamepassMultiplier = math.max(current, multiplier) }))
+		info.multiplier = Luck.gamepassMultipliers[key] or Luck.gamepassMultiplier
+		info.alreadyActive = (tonumber(inputs.gamepassMultiplier) or 1) >= info.multiplier
 	elseif effect == "luckPotion" then
 		local potionId = if grant then grant.potionId else Luck.potion.id
-		local multiplier = potionMultiplier(potionId)
-		local current = tonumber(inputs.potionMultiplier) or 1
-		info.multiplier = multiplier
+		info.multiplier = potionMultiplier(potionId)
 		info.minutes = math.floor((tonumber(grant and grant.seconds) or Luck.potion.durationSeconds) / 60)
-		info.alreadyActive = Data.getPotionExpiry(player, potionId) > now
-		-- 20.12.2026: verschiedene Tränke zählen zusammen; derselbe Trank verlängert nur die Zeit
-		info.withLuck = computeLuck(withInputs(inputs, {
-			potionMultiplier = if info.alreadyActive then current else (if current > 1 then current else 0) + multiplier,
-		}))
+		info.alreadyActive = Data.getPotionExpiry(player, potionId) > os.time()
 	elseif effect == "maxLuck" then
-		info.multiplier = Luck.maxLuck.multiplier
 		info.minutes = math.floor((tonumber(grant and grant.seconds) or 600) / 60)
-		info.alreadyActive = inputs.maxLuckActive == true
-		info.withLuck = computeLuck(withInputs(inputs, { maxLuckActive = true }))
 	elseif effect == "serverLuck" then
 		local tier = if grant then Monetization.serverLuck.tiers[grant.tier] else nil
-		local multiplier = if tier then tier.multiplier else 1
-		local current = tonumber(inputs.serverMultiplier) or 1
-		info.multiplier = multiplier
+		info.multiplier = if tier then tier.multiplier else 1
 		info.minutes = math.floor((if tier then tier.seconds else 0) / 60)
-		info.higherActive = current > multiplier
-		info.withLuck = computeLuck(withInputs(inputs, { serverMultiplier = math.max(current, multiplier) }))
+		info.higherActive = (tonumber(inputs.serverMultiplier) or 1) > info.multiplier
 	elseif effect == "meteorNuke" then
-		local cfg = Monetization.meteorNuke
-		info.multiplier = cfg.afterglow.multiplier
-		info.minutes = math.floor((tonumber(cfg.buyerMaxLuckSeconds) or 0) / 60)
-		info.afterglowMinutes = math.floor((tonumber(cfg.afterglow.seconds) or 0) / 60)
-		info.trophyName = cfg.trophyName
-		-- Käufer: Max-Glück, kein "Nach dem Einschlag" (gilt nur für die anderen).
-		info.withLuck = computeLuck(withInputs(inputs, { maxLuckActive = true }))
-	elseif effect == "seasonPass" then
-		local current = tonumber(inputs.potionMultiplier) or 1
-		info.withLuck = computeLuck(withInputs(inputs, {
-			potionMultiplier = if MonetizationService.isLuckPotionActive(player)
-				then current
-				else (if current > 1 then current else 0) + Luck.potion.multiplier,
-		}))
-	elseif effect == "playtime" or effect == "playtimeSkip" then
-		local playtime = getService("PlaytimeService")
-		if playtime and type(playtime.getOddsLines) == "function" then
-			local ok, lines = pcall(playtime.getOddsLines, player)
-			if ok and type(lines) == "table" then
-				info.lines = lines
-			end
-		end
-	elseif effect == "robuxEggs" then
-		-- Store 10.12.2026: nur die Eier, die das Angebot gibt (höchstes offenes Zeitalter)
-		local dragon = Dragons.isActive(player)
-		info.dragon = dragon
-		info.age = highestAgeOf(player, dragon)
-		local slots = {}
-		local packs = {}
-		if grant and grant.kind == "eggs" then
-			table.insert(packs, grant.pack)
-		elseif grant and grant.kind == "bundle" and type(grant.eggs) == "table" then
-			table.insert(packs, grant.eggs.pack)
-		end
-		for _, pack in packs do
-			local slot = if type(pack) == "string" then Eggs.legacyPackSlots[pack] else nil
-			local egg = if slot then Eggs.at(info.age, slot) else nil
-			if egg then
-				table.insert(slots, egg.id)
-			end
-		end
-		info.eggIds = slots
-		-- Shop-Neubau 18.12.2026: Pakete (Münz-/Spezial-Ei, Hybrid, Limited-Dino, Secret-Ei)
-		if grant and grant.kind == "pack" then
-			local ids, lines = ShopPacks.oddsInfo(player, product)
-			info.eggIds = ids
-			if #lines > 0 then
-				info.lines = lines
-			end
-		end
+		info.minutes = math.floor((tonumber(Monetization.meteorNuke.buyerMaxLuckSeconds) or 0) / 60)
 	elseif effect == "rebirthFill" then
-		-- Welle E 08.12.2026: Glück mit aufgefülltem Deckel (fehlende Glücks-Siege dazu)
-		local need = Luck.winsToFill(tonumber(inputs.totalWins) or 0, tonumber(inputs.rebirths) or 0, tonumber(inputs.luckDraws) or 0)
-		info.alreadyActive = need <= 0
-		info.withLuck = computeLuck(withInputs(inputs, { totalWins = (tonumber(inputs.totalWins) or 0) + need }))
-	elseif effect == "traitReroll" then
-		-- Welle E 08.12.2026: Chance je Seltenheit einer Trait-Karte (Traits.tierWeights)
-		local weights = if type(Traits.tierWeights) == "table" then Traits.tierWeights else {}
-		local total = 0
-		for _, weight in weights do
-			total += math.max(tonumber(weight) or 0, 0)
-		end
-		local lines: { string } = {}
-		for _, tier in Traits.tierOrder or {} do
-			local weight = math.max(tonumber(weights[tier]) or 0, 0)
-			if total > 0 and weight > 0 then
-				table.insert(lines, `{Traits.tierName(tier)}: {Luck.formatPercent(weight / total)} per card`)
-			end
-		end
-		info.lines = lines
+		info.alreadyActive = Luck.winsToFill(tonumber(inputs.totalWins) or 0, tonumber(inputs.rebirths) or 0, tonumber(inputs.luckDraws) or 0) <= 0
 	end
 	return Odds.build(key, effect, info :: any)
 end
@@ -2106,9 +2146,54 @@ local function simulateGrant(player: Player, key: string): boolean
 	return false
 end
 
---- Studio-Test: Kauf ohne Roblox simulieren (nur RunService:IsStudio() + studioTest.enabled).
+--- 22.12.2026 (Wunsch des Nutzers): Werbevideo für 2x Glück. Roblox zeigt das Video und schickt danach den Beleg an
+--- ProcessReceipt; hier wird im Live-Spiel nie gutgeschrieben. Studio hat keine Werbung: dort direkt gutschreiben.
+local watchingAd: { [Player]: boolean } = {}
+local function onWatchAdLuck(player: Player): { [string]: any }
+	local ad = Monetization.adLuck
+	if not Net.rateLimit(player, "Monetization.WatchAdLuck", 1) then
+		return reply(false, "rateLimited", "Please wait a moment.")
+	end
+	local product = Monetization.productByKey[ad.productKey]
+	if not ad.enabled or product == nil or product.id == 0 or not Data.isLoaded(player) then
+		return reply(false, "none", ad.texts.none)
+	end
+	local code, text = regionBlock(player, product.key)
+	if code then
+		return reply(false, code, text or "")
+	end
+	if (tonumber(player:GetAttribute(ad.untilAttribute)) or 0) > os.time() then
+		return reply(false, "active", ad.texts.active)
+	end
+	if watchingAd[player] then
+		return reply(false, "busy", ad.texts.busy)
+	end
+	watchingAd[player] = true
+	local ok, result = pcall(function(): any
+		local reward = AdService:CreateAdRewardFromDevProductId(product.id)
+		if ad.placementId then
+			return AdService:ShowRewardedVideoAdAsync(player, reward, ad.placementId)
+		end
+		return AdService:ShowRewardedVideoAdAsync(player, reward)
+	end)
+	watchingAd[player] = nil
+	if ok and result == Enum.ShowAdResult.ShowCompleted then
+		return reply(true, "ok", "")
+	elseif ok and result == Enum.ShowAdResult.ShowInterrupted then
+		return reply(false, "stopped", ad.texts.stopped)
+	end
+	if RunService:IsStudio() then
+		return reply(simulateGrant(player, product.key), "studio", "")
+	end
+	if not ok then
+		warnOnce("adLuck", `Werbevideo: {tostring(result)}`)
+	end
+	return reply(false, "none", ad.texts.none)
+end
+
+--- Studio-Test: Kauf ohne Roblox simulieren (nur wenn canSimulate(entry), also nie im Live-Spiel).
 local function simulatePurchase(player: Player, key: string)
-	if not isStudioTest() then
+	if not RunService:IsStudio() then
 		return
 	end
 	simulateGrant(player, key)
@@ -2232,7 +2317,7 @@ local function requestPurchase(player: Player, key: any): { [string]: any }
 		end
 	end
 
-	local simulate = entry.id == 0 and isStudioTest() and Monetization.studioTest.simulatePurchases == true
+	local simulate = canSimulate(entry)
 	if entry.id == 0 and not simulate then
 		warnOnce(`notconfigured:{key}`, `Kauf von "{key}" angefragt, aber die ID ist noch 0 (Platzhalter).`)
 		return reply(false, "notConfigured", "This offer is not available yet.")
@@ -2251,6 +2336,11 @@ local function requestPurchase(player: Player, key: any): { [string]: any }
 
 	if product then
 		ShopPacks.noteWorld(player, key) -- 21.12.2026: Dino- oder Drachenwelt, gilt bis zur Gutschrift
+		if product.grant and product.grant.kind == "coins" then
+			if not ShopPacks.noteCoins(player, key, coinOffer(player, product)) then
+				return reply(false, "notReady", "Please wait a moment.")
+			end
+		end
 	end
 	if simulate then
 		shopFunnel(player, 2, key)
@@ -2489,6 +2579,9 @@ function MonetizationService:Init()
 	remotes.GetOddsForPurchase.OnServerInvoke = safeHandler("GetOddsForPurchase", onGetOdds)
 	remotes.GetStatus.OnServerInvoke = safeHandler("GetStatus", onGetStatus)
 	remotes.UsePotion.OnServerInvoke = safeHandler("UsePotion", onUsePotion)
+	-- 22.12.2026: Werbevideo für 2x Glück
+	remotes.WatchAdLuck = Net.func(SYSTEM, "WatchAdLuck")
+	remotes.WatchAdLuck.OnServerInvoke = safeHandler("WatchAdLuck", onWatchAdLuck)
 	-- Shop-Neubau 18.12.2026
 	remotes.UseBagPotion = Net.func(SYSTEM, "UseBagPotion")
 	remotes.UseBagPotion.OnServerInvoke = safeHandler("UseBagPotion", onUseBagPotion)

@@ -52,7 +52,7 @@ oder von Agent 1 als Standard gesetzt wurde.
 | Freundeskampf-Belohnungen | keine (Schutz gegen Win-Trading) | `Battle.luau` (`modes`) |
 | Matchmaking-Gewichte | Level ×1.0; Seltenheit 10 bis 1'500; Variante 0 bis 600; Hybrid +100 | `Matchmaking.luau` (`weights`) |
 | Hybrid-Faktor im Stärkewert | pro Hybrid (Kampfwert / Median der Seltenheit)^(1/3) = 1,170–1,226; Ersatz 1,2 (fast-paced 07.12.2026, vorher fest 1,04) | `Data/Balance.luau` (`hybridStrengthFactor`, `HybridStrengthFactor`) |
-| Bot-Team: Abweichung pro Slot | höchstens 3 % (neu fast-paced 07.12.2026) | `Matchmaking.luau` (`bot.maxSlotDeviation`) |
+| Bot-Team: Kampfwerte je Slot | 93–103 % des Spieler-Dinos (22.12.2026) | `Matchmaking.luau` (`bot.strengthMin/Max`) |
 | Suchfenster | ±10 %, alle 5 s +10 %, max. ±60 % | `Matchmaking.luau` (`search`) |
 | Bot | nach 20 s Wartezeit, Stärke ±5 %, 15 % Fehler pro Kreis, 35 % verpasster Block | `Matchmaking.luau` (`bot`) |
 | Zeitspannen der Portale (Anzeigetext) | Trias 252-201, Jura 201-145, Kreide 145-66 Mio. Jahre, Eiszeit „vor ca. 66 Mio. Jahren bis vor wenigen Jahrhunderten“ | `Portals.luau` (`eraText`) |
@@ -81,7 +81,7 @@ Alle in `Battle.luau`, ausser wo anders vermerkt.
 | Abbruch beim Herunterfahren des Servers | keine Wertung (kein Sieg, keine Niederlage, keine Belohnung) | im Code (`BattleService`) |
 | Speichern nach einem Kampf mit Belohnung | ja (im Hintergrund) | `saveAfterBattle` |
 | ~~Test-Warteschlange (Platzhalter bis Agent 24)~~ | entfernt in der Fehler-Runde C (V4); Suche und Bots: `Matchmaking.luau` (`bot.waitSeconds`, `bot.skillMin`, `bot.skillMax`) | – |
-| Bot-Team (Platzhalter bis Agent 24) | je Spieler-Dino ein zufälliger Dino derselben Seltenheit, gleiche Variante, Level ±5 % | im Code, Streuung aus `Matchmaking.luau` (`bot.strengthVariance`) |
+| Bot-Team (Platzhalter bis Agent 24) | je Spieler-Dino ein zufälliger Dino derselben Seltenheit, gleiche Variante und Level, Kampfwerte angeglichen | `Matchmaking.luau` (`bot.strengthMin/Max`) |
 | Bot-Kampf | zählt wie ein 1v1 (volle Belohnung, höchstens `dailyLimits.botBattles` pro Tag) | `modes.Ranked1v1` |
 | Freundeskampf | Einladung an jeden Spieler auf demselben Server (keine Prüfung der Roblox-Freundschaft), 30 s gültig; nach Ablehnen/Ablauf/Zurückziehen 30 s Sperre für dasselbe Ziel (bis 07.12.2026 Konstante im `BattleService`); Einstellung "Kampf-Einladungen annehmen" im Profil unter `battleInvites` (fehlt = an) | `friendInvite.timeoutSeconds`, `friendInvite.repeatBlockSeconds`, `friendInvite.settingKey` |
 | Boss-Raid | ein Warteraum pro Server, 10 s Countdown ab 2 Spielern, zufälliger Boss, Trost-XP 30 je Dino bei Niederlage | `bossRaid` |
@@ -186,7 +186,7 @@ Begründungen, Ziel-Kurve und Simulation: `docs/balancing.md` Abschnitt 15 (Simu
 | Hybrid-Seltenheit | seltenerer Elternteil, höchstens Legendär | seltenerer Elternteil (auch Mythisch/Secret) | `Data/HybridStats.luau` |
 | Hybrid-Werte | Vorlage | Vorlage × 1.165 auf HP/A/V (Faktor gegen stärkeren Elternteil ×1,56–1,85) | `Data/Balance.luau` (`HybridStatFactor`) |
 | Hybrid-Faktor im Stärkewert | fest 1.04 | pro Hybrid 1,170–1,226, Ersatz 1.2 | `Data/Balance.luau` (`hybridStrengthFactor`, `HybridStrengthFactor`) |
-| Bot-Team Abweichung pro Slot | – | 0.03 | `Matchmaking.luau` (`bot.maxSlotDeviation`) |
+| Bot-Team Kampfwerte je Slot | – | 0.93–1.03 | `Matchmaking.luau` (`bot.strengthMin/Max`) |
 
 Unverändert: Verkaufspreise, Fossilien/XP pro Kampf, Serien-Glück, Trank, Begleiter, Pack-Glück-Faktoren.
 

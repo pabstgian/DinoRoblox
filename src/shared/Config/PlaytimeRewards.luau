@@ -70,7 +70,7 @@ PlaytimeRewards.rewards = {
 	{ minutes = 20, kind = "Coins", amount = 3750, petSeconds = 150, label = "More coins" },
 	{ minutes = 25, kind = "Coins", amount = 7500, petSeconds = 300, label = "Lots of coins" },
 	{ minutes = 30, kind = "Boost", passKey = "TripleOpen", seconds = 15 * 60, label = "Triple Open free (15 min)" },
-	{ minutes = 60, kind = "SessionPass", big = true, label = "Random game pass (until you leave the server)" },
+	{ minutes = 60, kind = "SessionPass", big = true, label = "Season Pass (until you leave the server)" },
 } :: { Reward }
 
 --- Münzen-Wirtschaft 08.12.2026 (Designer): einmalige Meilensteine nach AKTIVER Spielzeit über ALLE Tage zusammen
@@ -114,7 +114,8 @@ PlaytimeRewards.sessionPass = {
 	-- Feste Chancen 10.12.2026: ohne Luck2x/Luck3x (Gratis-Glück gibt es nicht mehr)
 	-- 16.12.2026 (Wunsch des Nutzers): + "SeasonPassPremium" = Saison-Pass Premium bis Sitzungsende
 	-- (Abgeholtes bleibt, offene Premium-Stufen sind danach wieder gesperrt; SeasonPassService)
-	pool = { "TripleOpen", "AutoOpen", "FastOpen", "DoubleFossils", "DoubleXp", "SeasonPassPremium" }, -- 20.12.2026: ohne "RebirthDiscount" (gestrichen)
+	-- 22.12.2026 (Wunsch des Nutzers): bei 60 Minuten gibt es immer den Season Pass, kein Zufall mehr
+	pool = { "SeasonPassPremium" },
 	fallbackAmount = 250,
 }
 
@@ -257,7 +258,7 @@ PlaytimeRewards.texts = {
 	movedToMailboxSession = "Unclaimed rewards from the last session are in the mailbox.",
 	gotCoins = "+{amount} coins",
 	gotSessionPass = "{name} free until you leave the server!",
-	gotSessionPassFallback = "You already have all passes! Instead: +{amount} {currency}",
+	gotSessionPassFallback = "You already have the Season Pass! Instead: +{amount} {currency}",
 	sessionPassActive = "{name} (Sitzung)",
 	sessionPassLost = "The session pass only works on the server where you claim it.",
 	skipAllLabel = "Skip all",
@@ -279,9 +280,16 @@ PlaytimeRewards.texts = {
 	dailyStreakOne = "Streak: 1 day",
 	dailyNewIn = "Next reward in {time}",
 	dailyHint = "Come back every day! If you miss a day, the streak starts again at day 1.",
+	dailyHintShort = "Come back every day!", -- Handy: der lange Satz wäre dort unlesbar klein
 	dailyReady = "Daily reward · Day {day}",
 	dailyAlready = "Already claimed today. Come back tomorrow!",
 	dailyDone = "Morgen",
+	--- unter dem Dino-Bild: die Art ist zufällig, das Bild zeigt eine mögliche
+	dailyRandomDino = "random species",
+	dailyRandomDragon = "for the dragon world",
+	--- 22.12.2026: das Inventar zeigt nur Tiere der eigenen Welt, darum steht dabei, wo ein Tier der anderen Welt wartet
+	waitsDragon = "waits for you in the dragon world",
+	waitsDino = "waits for you in the dino world",
 }
 
 --- 13.12.2026 (Wunsch des Nutzers): Login-Serie. Eine Belohnung pro Tag (UTC-Tag, Wechsel um 01:00 Winterzeit
@@ -295,9 +303,11 @@ PlaytimeRewards.daily = {
 		{ kind = "Currency", amount = 75, label = "75 fossils" },
 		{ kind = "Boost", passKey = "TripleOpen", seconds = 30 * 60, label = "Triple Open free (30 min)" },
 		{ kind = "Coins", amount = 15000, petSeconds = 900, label = "Lots of coins" },
-		{ kind = "Dino", rarity = "Rare", label = "Rare dino" },
+		-- 22.12.2026 (Wunsch des Nutzers): Tag 5 Rainbow Mythic Dino, Tag 7 Rainbow Mythic Drache; best = aus dem höchsten
+		-- offenen Zeitalter, dragon = Drache aus dem höchsten offenen Tempel
+		{ kind = "Dino", rarity = "Mythic", variant = "Rainbow", best = true, label = "Rainbow Mythic dino" },
 		{ kind = "Currency", amount = 200, label = "200 fossils" },
-		{ kind = "Dino", rarity = "Legendary", big = true, label = "Legendary dino" },
+		{ kind = "Dino", rarity = "Mythic", variant = "Rainbow", best = true, dragon = true, big = true, label = "Rainbow Mythic dragon" },
 	},
 }
 

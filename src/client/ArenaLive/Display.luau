@@ -85,6 +85,8 @@ local function smooth(n: number): number
 	return t * t * (3 - 2 * t)
 end
 
+Display.suppressSign = suppressSign -- auch für ArenaLive/TerminalTv
+
 function Display.new(part: BasePart, center: Vector3, back: Vector3)
 	assert(part.Name == "ArenaScreen", "Use the overhead arena board")
 	local aspect = part.Size.X / part.Size.Y

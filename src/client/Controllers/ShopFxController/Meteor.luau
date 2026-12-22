@@ -164,7 +164,8 @@ local function ensureFlashGui(): ScreenGui
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "MeteorFx"
 	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None
+	gui.ClipToDeviceSafeArea = false
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	-- DisplayOrder-Regel (docs/SCHNITTSTELLEN.md): knapp über dem Banner-Band-Anfang (40)
 	gui.DisplayOrder = tonumber(options.displayOrder) or S.displayOrder

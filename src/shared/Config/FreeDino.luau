@@ -26,6 +26,9 @@ FreeDino.texts = {
 	title = "Free Dino",
 	headline = "Your dino is waiting for you!",
 	limited = "LIMITED",
+	--- 22.12.2026 (Wunsch des Nutzers): er wächst mit wie die Weihnachts-Dinos und bleibt beim Rebirth (Config/Eggs.growAge)
+	grow = "GROWS WITH YOU!",
+	growSmall = "Stronger in every new world!",
 	requirement = "Do 2 rebirths",
 	worldProgress = "World {value}/{max}",
 	rebirthProgress = "Rebirth {value}/{max}",

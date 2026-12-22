@@ -616,8 +616,243 @@ def style_skelett_einfach():
     style_einfach(b, polished("Gruen", "#6FC21E", "#60B016", "#529C10", 0.14, 0.2), polished("Bronze", "#F0A860", "#B86B28", "#7A3E12"))
 
 
+# ---------------------------------------------------------------- 22.12.2026: verfeinerte Prunk-Rahmen ("krass", weniger
+# Kleinkram, grössere klare Formen, damit sie auch auf der kleinen Karte lesbar sind) + Weihnachten
+def rail_krass(outer, inlay, lip):
+    path = rect_path(0, 0.08)
+    sweep("Grund", path, [(-0.62, -0.3), (-0.62, 0.05), (0.40, 0.05), (0.40, -0.3)], inlay, 20)
+    arc = [(0.30 + 0.27 * math.cos(math.radians(a)), 0.44 * math.sin(math.radians(a)) + 0.08) for a in range(0, 181, 10)]
+    sweep("Aussen", path, [(0.57, -0.3)] + arc + [(0.03, -0.3)], outer, 60)
+    arc = [(-0.53 + 0.14 * math.cos(math.radians(a)), 0.30 * math.sin(math.radians(a)) + 0.08) for a in range(0, 181, 12)]
+    sweep("Innen", path, [(-0.39, -0.3)] + arc + [(-0.67, -0.3)], lip, 60)
+
+
+def corners():
+    for sx, sy in mirror_all():
+        c = Vector((sx * (W / 2 - 0.1), sy * (H / 2 - 0.1), 0))
+        yield c, Vector((sx, sy, 0)).normalized(), [(Vector((-sx, 0, 0)), Vector((0, sy, 0))), (Vector((0, -sy, 0)), Vector((sx, 0, 0)))]
+
+
+def style_limited_krass():
+    gold = polished("Gold", "#FFE48A", "#FFB81F", "#D87A06", 0.17)
+    pale = polished("Hellgold", "#FFF6CF", "#FFDB73", "#E9A02C", 0.15)
+    enamel = polished("Rubinlack", "#D90640", "#A8022F", "#6E001E", 0.12, 0.3)
+    ruby, dia = gem_mat("Rubin", 0.3), gem_mat("Diamant", 0.5)
+    RC = ["#5A0012", "#E2002F", "#FF4A6C", "#FFE3E8"]
+    DC = ["#8CC4F0", "#DDF4FF", "#FFFFFF", "#FFFFFF"]
+    rail_krass(gold, enamel, pale)
+    for p, nn, t, q, cnt in along_path(-0.17, 1.5):
+        gem("rund", p + Vector((0, 0, 0.12)), 0.15, 0, DC, dia, pale, 10, 0.7)
+    for c, d, arms in corners():
+        for along, out in arms:
+            blade(c + out * 0.2, c + out * 1.35 + along * 0.6, c + along * 2.3 + out * 0.95, c + along * 4.0 + out * 0.38, 0.50, gold, 0.5)
+            blade(c + out * 0.1, c + out * 0.8 + along * 0.7, c + along * 1.7 + out * 0.5, c + along * 2.9 + out * 0.05, 0.30, pale, 0.85)
+        blade(c + d * 0.4, c + d * 0.9, c + d * 1.5, c + d * 2.15, 0.52, gold, 0.42, 0.6, base=1.0)
+        gem("kissen", c + Vector((0, 0, 0.75)), 1.0, 45, RC, ruby, pale, 16, 0.6, prongs=4)
+    top = Vector((0, H / 2 + 0.05, 0))
+    for s in (1, -1):
+        for i, (L, up, wd) in enumerate([(4.3, 0.55, 0.50), (3.5, 1.25, 0.50), (2.5, 1.75, 0.50), (1.4, 2.0, 0.46)]):
+            blade(top + Vector((s * 0.45, 0, 0)), top + Vector((s * L * 0.4, -0.15 + up * 0.15, 0)), top + Vector((s * L * 0.8, up * 0.35, 0)),
+                  top + Vector((s * L, up, 0)), wd, gold if i % 2 == 0 else pale, 0.5 + i * 0.14)
+        gem("rund", top + Vector((s * 1.55, 0.0, 1.15)), 0.30, 0, DC, dia, pale, 12, 0.6)
+    gem("tropfen", top + Vector((0, 0.18, 1.2)), 1.32, 0, RC, ruby, pale, 20, 0.55, prongs=5)
+    bot = Vector((0, -H / 2 - 0.02, 0))
+    for s in (1, -1):
+        for L, up, wd, z, m in [(3.0, 0.35, 0.36, 0.5, gold), (1.9, 0.95, 0.34, 0.7, pale)]:
+            blade(bot + Vector((s * 0.3, 0, 0)), bot + Vector((s * L * 0.4, 0.1, 0)), bot + Vector((s * L * 0.8, -up * 0.4, 0)), bot + Vector((s * L, -up, 0)), wd, m, z)
+        m = Vector((s * (W / 2), 0, 0))
+        for u in (1, -1):
+            blade(m + Vector((0, u * 0.2, 0)), m + Vector((s * 0.5, u * 0.8, 0)), m + Vector((s * 0.4, u * 1.5, 0)), m + Vector((s * 0.1, u * 2.4, 0)), 0.33, gold, 0.5)
+        gem("marquise", m + Vector((0, 0, 0.75)), 0.78, 0, RC, ruby, pale, 20, 0.6)
+    gem("marquise", bot + Vector((0, 0, 0.9)), 0.92, 90, RC, ruby, pale, 20, 0.6)
+
+
+def style_season_krass():
+    steel = polished("Platin", "#FFFFFF", "#DCE6FF", "#8E9AD6", 0.15)
+    dark = polished("Violettstahl", "#A46BFF", "#6A2BE0", "#3A0F9A", 0.15)
+    chan = polished("Kanal", "#5A1FD0", "#3A0FA0", "#200668", 0.12, 0.3)
+    cry, ice = gem_mat("Amethyst", 0.34), gem_mat("Eis", 0.38)
+    AM = ["#2A0880", "#8A2BFF", "#DDA6FF", "#FFFFFF"]
+    IC = ["#0456B0", "#18BCFA", "#B4F6FF", "#FFFFFF"]
+    rail_krass(steel, chan, steel)
+    for p, nn, t, q, cnt in along_path(-0.17, 1.5):
+        gem("kissen", p + Vector((0, 0, 0.12)), 0.18, 45, IC, ice, steel, 8, 0.8)
+
+    def cluster(c, main, spread, count, L, r, z=0.35):
+        for i in range(count):
+            f = (i / (count - 1) - 0.5) * 2
+            a = main + math.radians(f * spread)
+            d = (math.cos(a), math.sin(a))
+            use, m = (IC, ice) if i % 2 == 1 else (AM, cry)
+            crystal(Vector(c) + Vector((d[0] * 0.15, d[1] * 0.15, z + 0.4 * (1 - abs(f)))), d, L * (1 - 0.42 * abs(f) - (0.12 if i % 2 else 0)), r * (1 - 0.25 * abs(f)), use, m, 0.22)
+
+    for c, d, arms in corners():
+        cluster(c, math.atan2(d.y, d.x), 92, 7, 2.35, 0.50)
+        for along, out in arms:
+            blade(c + out * 0.2, c + out * 1.0 + along * 0.8, c + along * 2.4 + out * 0.75, c + along * 4.0 + out * 0.36, 0.44, steel, 0.5)
+            blade(c, c + out * 0.5 + along * 0.8, c + along * 1.8 + out * 0.25, c + along * 2.9 - out * 0.05, 0.26, dark, 0.8)
+        gem("kissen", c + Vector((0, 0, 0.95)), 0.92, 45, IC, ice, steel, 16, 0.6, prongs=4)
+    top, bot = Vector((0, H / 2 + 0.05, 0)), Vector((0, -H / 2 - 0.02, 0))
+    cluster(top + Vector((0, 0.1, 0)), math.pi / 2, 72, 9, 2.15, 0.52)
+    cluster(bot, -math.pi / 2, 66, 5, 1.7, 0.42)
+    for s in (1, -1):
+        blade(top + Vector((s * 0.4, 0, 0)), top + Vector((s * 1.4, -0.35, 0)), top + Vector((s * 2.8, 0.3, 0)), top + Vector((s * 4.1, 0.7, 0)), 0.46, steel, 0.65)
+        blade(bot + Vector((s * 0.3, 0, 0)), bot + Vector((s * 1.1, 0.3, 0)), bot + Vector((s * 2.1, -0.1, 0)), bot + Vector((s * 3.1, -0.45, 0)), 0.38, steel, 0.6)
+        m = Vector((s * (W / 2), 0, 0))
+        cluster(m, 0 if s > 0 else math.pi, 70, 5, 1.35, 0.34)
+        gem("marquise", m + Vector((0, 0, 0.8)), 0.70, 0, IC, ice, steel, 20, 0.6)
+    gem("marquise", top + Vector((0, 0.0, 1.2)), 1.05, 90, IC, ice, steel, 20, 0.6, prongs=4)
+    gem("marquise", bot + Vector((0, 0.05, 1.0)), 0.78, 90, IC, ice, steel, 20, 0.6)
+
+
+def style_skelett_krass():
+    bone = metal("Knochen", "#FFF3D2", "#8A5A24", 0.35, 0.10, 0.0, 3.0, 1.1)
+    old = metal("AlterKnochen", "#E8CE98", "#5A3512", 0.42, 0.14, 0.0, 4.0, 1.0)
+    bronze = polished("Bronze", "#FFC27A", "#C9742B", "#7A3A0E", 0.2)
+    ground = metal("Grund", "#4A2C14", "#140803", 0.5, 0.15, 0.0, 6.0, 0.6)
+    tox = gem_mat("Giftstein", 0.6)
+    TC = ["#0F5A08", "#5FE818", "#DCFF86", "#FFFFFF"]
+    rail_krass(bone, ground, bronze)
+    for p, nn, t, q, cnt in along_path(0, 0.98):  # Rippen, die über die Leiste greifen
+        o = Vector((0, 0, 0.3))
+        tube("Rippe", bez(p + nn * 0.62 + Vector((0, 0, 0.1)), p + nn * 0.45 + Vector((0, 0, 0.75)), p - nn * 0.05 + t * 0.05 + Vector((0, 0, 0.62)), p - nn * 0.42 + t * 0.12 + Vector((0, 0, 0.16)), 18),
+             lambda x: 0.20 * (1 - 0.55 * x), bone, 14, 0.9, 60)
+
+    def horn(p0, p1, p2, p3, w, z=0.5, ridges=6, m=bone):
+        pts = [q + Vector((0, 0, z)) for q in bez(p0, p1, p2, p3, 70)]
+        tube("Horn", pts, lambda t: w * (1 - t) ** 0.72 + 0.015, m, 18, 0.95, 70, 0.07, ridges)
+
+    def cap(p, d, r):
+        d = Vector(d).normalized()
+        tube("Kappe", [Vector(p) - d * 0.2, Vector(p) - d * 0.15, Vector(p) + d * 0.15, Vector(p) + d * 0.2], lambda t: r * (1.0 if 0.2 < t < 0.8 else 0.88), bronze, 20, 1, 40)
+
+    for c, d, arms in corners():
+        for along, out in arms:
+            horn(c + out * 0.1 + along * 0.3, c + out * 1.5 + along * 0.7, c + out * 1.65 + along * 2.3, c + out * 0.7 + along * 3.9, 0.58, 0.55)
+            cap(c + out * 0.66 + along * 0.52 + Vector((0, 0, 0.55)), out * 1.2 + along * 0.45, 0.58)
+        horn(c + d * 0.4, c + d * 1.0, c + d * 1.6, c + d * 2.2, 0.54, 0.45, 4)
+        cap(c + d * 1.0 + Vector((0, 0, 0.45)), d, 0.50)
+        gem("rund", c + Vector((0, 0, 1.0)), 0.90, 20, TC, tox, bronze, 16, 0.65, prongs=6)
+    top, bot = Vector((0, H / 2, 0)), Vector((0, -H / 2, 0))
+    for s in (1, -1):
+        horn(top + Vector((s * 0.35, 0.1, 0)), top + Vector((s * 1.8, -0.4, 0)), top + Vector((s * 3.7, 0.0, 0)), top + Vector((s * 3.5, 2.05, 0)), 0.72, 0.75, 8)
+        cap(top + Vector((s * 1.15, -0.04, 0.78)), Vector((s, -0.12, 0)), 0.75)
+        horn(top + Vector((s * 0.3, 0.3, 0)), top + Vector((s * 0.9, 0.7, 0)), top + Vector((s * 1.7, 0.9, 0)), top + Vector((s * 1.75, 2.0, 0)), 0.42, 0.65, 4, old)
+        horn(bot + Vector((s * 0.3, 0, 0)), bot + Vector((s * 1.1, 0.3, 0)), bot + Vector((s * 2.3, 0.15, 0)), bot + Vector((s * 2.7, -1.3, 0)), 0.52, 0.7, 6)
+        cap(bot + Vector((s * 0.85, 0.12, 0.72)), Vector((s, 0.15, 0)), 0.54)
+        m = Vector((s * (W / 2), 0, 0))
+        for u in (1, -1):
+            horn(m + Vector((0, u * 0.25, 0)), m + Vector((s * 0.9, u * 0.5, 0)), m + Vector((s * 1.2, u * 1.3, 0)), m + Vector((s * 0.7, u * 2.3, 0)), 0.36, 0.6, 5)
+        gem("rund", m + Vector((0, 0, 0.95)), 0.60, 0, TC, tox, bronze, 14, 0.6)
+    gem("tropfen", top + Vector((0, 0.2, 1.1)), 1.22, 0, TC, tox, bronze, 20, 0.6, prongs=5)
+    gem("marquise", bot + Vector((0, 0, 1.0)), 0.88, 90, TC, tox, bronze, 20, 0.6)
+
+
+def style_christmas_krass():
+    gold = polished("Gold", "#FFF0AE", "#FFC633", "#DE8A10", 0.16)
+    red = metal("Zuckerrot", "#F0102E", "#7A0014", 0.12, 0.0, 0.0, ao=0.5)
+    white = metal("Zuckerweiss", "#FFFFFF", "#B9C8E0", 0.14, 0.0, 0.0, ao=0.5)
+    green = metal("Tannengruen", "#17A53E", "#02380F", 0.25, 0.0, 0.0, ao=0.7)
+    chan = polished("Gruenlack", "#0F8A3A", "#08692A", "#03431A", 0.14, 0.2)
+    snowm = metal("Schnee", "#FFFFFF", "#8DB8EA", 0.55, 0.12, 0.0, 4.0, 0.9)
+    ruby, ice = gem_mat("Rubin", 0.3), gem_mat("Eis", 0.4)
+    RC = ["#5A0012", "#E2002F", "#FF4A6C", "#FFE3E8"]
+    IC = ["#5AAEE8", "#A9E2FF", "#EAFBFF", "#FFFFFF"]
+    rail_krass(gold, chan, gold)
+    # Zuckerstange: dicker rot-weisser Wulst aussen, schräge Streifen
+    path = rect_path(0.18, 0.04)
+    L = [0.0]
+    for i in range(1, len(path)):
+        L.append(L[-1] + (path[i][0] - path[i - 1][0]).length)
+    total = L[-1] + (path[0][0] - path[-1][0]).length
+    n, k, stripes = len(path), 28, 2 * round(total / 1.5)
+    vs, fs, mi = [], [], []
+    for (p, nn) in path:
+        for q in range(k):
+            a = 2 * math.pi * q / k
+            vs.append(p + nn * math.cos(a) * 0.42 + Vector((0, 0, 0.30 + math.sin(a) * 0.42)))
+    for i in range(n):
+        for q in range(k):
+            j, r = (i + 1) % n, (q + 1) % k
+            fs.append((i * k + q, i * k + r, j * k + r, j * k + q))
+            mi.append(int(math.floor((L[i] / total * stripes + 2 * q / k))) % 2)
+    o = obj("Zuckerstange", vs, fs, red, 60)
+    o.data.materials.append(white)
+    o.data.polygons.foreach_set("material_index", mi)
+    for p, nn, t, q, cnt in along_path(-0.17, 1.5):
+        ball(p + Vector((0, 0, 0.14)), 0.13, gold)
+
+    def leaf(p, ang, ln, wd, z):
+        p, a = Vector(p), math.radians(ang)
+        d, s = Vector((math.cos(a), math.sin(a), 0)), Vector((-math.sin(a), math.cos(a), 0))
+        m, vs, fs = 24, [], []
+        for i in range(m + 1):
+            t = i / m
+            w = wd * (math.sin(math.pi * min(t * 0.97 + 0.03, 1)) ** 0.7) * (0.66 + 0.34 * abs(math.cos(math.pi * t * 4)) ** 1.6)
+            c = p + d * ln * t + Vector((0, 0, z + 0.28 * math.sin(math.pi * t)))
+            vs += [c + s * w - Vector((0, 0, 0.10)), c + s * w * 0.5 + Vector((0, 0, 0.10)), c + Vector((0, 0, 0.02)), c - s * w * 0.5 + Vector((0, 0, 0.10)), c - s * w - Vector((0, 0, 0.10))]
+        for i in range(m):
+            for q in range(4):
+                fs.append((i * 5 + q, i * 5 + q + 1, i * 5 + q + 6, i * 5 + q + 5))
+        obj("Blatt", vs, fs, green, 40)
+
+    def star(p, r, z):
+        vs = [Vector(p) + Vector((0, 0, z + 0.75))]
+        for i in range(10):
+            a, rr = math.pi / 2 + i * math.pi / 5, r if i % 2 == 0 else r * 0.47
+            vs.append(Vector(p) + Vector((math.cos(a) * rr, math.sin(a) * rr, z)))
+        obj("Stern", vs, [(0, 1 + i, 1 + (i + 1) % 10) for i in range(10)], gold, 0)
+
+    for c, d, arms in corners():
+        a = math.degrees(math.atan2(d.y, d.x))
+        for da, ln in ((-88, 2.5), (88, 2.5), (-36, 2.0), (36, 2.0)):
+            leaf(c, a + da, ln, 0.62, 0.72 - abs(da) * 0.002)
+        for q in range(3):
+            b = math.radians(a + 90 + 120 * q)
+            ball(c + Vector((math.cos(b) * 0.42, math.sin(b) * 0.42, 1.25)), 0.46, red)
+    top, bot = Vector((0, H / 2, 0)), Vector((0, -H / 2, 0))
+    # Schneehaube oben mit Eiszapfen
+    mb = bpy.data.metaballs.new("Schnee")
+    mb.resolution = mb.render_resolution = 0.09
+    mb.threshold = 0.35
+    mo = bpy.data.objects.new("Schnee", mb)
+    col.objects.link(mo)
+    mb.materials.append(snowm)
+
+    def blob(x, y, z, r):
+        e = mb.elements.new()
+        e.co, e.radius = (x, y, z), r
+    span = W / 2 - 1.1
+    cnt = int(span * 2 / 0.45)
+    for i in range(cnt + 1):
+        x = -span + 2 * span * i / cnt
+        blob(x, H / 2 + 0.42 + 0.16 * math.sin(i * 1.7), 0.75, 0.82 + 0.12 * math.sin(i * 2.3))
+        if i % 2 == 0:
+            blob(x + 0.1, H / 2 - 0.02 - 0.22 * abs(math.sin(i * 1.9)), 0.85, 0.62)
+    for s in (1, -1):  # kleine Schneepolster unten auf der Leiste
+        for i in range(6):
+            blob(s * (2.2 + i * 0.42), -H / 2 + 0.32, 0.55, 0.50 - 0.05 * abs(i - 2.5))
+    for i in range(int(span * 2 / 0.95)):
+        x = -span + 0.5 + 0.95 * i
+        if abs(x) > 1.3:
+            crystal((x, H / 2 - 0.35, 0.6), (0, -1), 0.65 + 0.5 * abs(math.sin(i * 2.1)), 0.17, IC, ice, 0.05)
+    leaf(top, 158, 2.7, 0.62, 1.35)
+    leaf(top, 22, 2.7, 0.62, 1.35)
+    star(top + Vector((0, 0.45, 0)), 1.75, 1.45)
+    gem("rund", top + Vector((0, 0.45, 2.05)), 0.52, 0, RC, ruby, gold, 16, 0.6)
+    for da in (200, -20):
+        leaf(bot, da, 2.2, 0.55, 0.85)
+    gem("marquise", bot + Vector((0, 0, 1.15)), 0.92, 90, RC, ruby, gold, 20, 0.6)
+    for s in (1, -1):
+        m = Vector((s * (W / 2 + 0.05), 0, 0))
+        for u in (1, -1):
+            leaf(m, 90 * u, 1.9, 0.46, 0.75)
+        gem("marquise", m + Vector((0, 0, 1.05)), 0.72, 0, RC, ruby, gold, 20, 0.6)
+
+
 {"Limited": style_limited, "Season": style_season, "Skelett": style_skelett, "LimitedEinfach": style_limited_einfach,
- "SeasonEinfach": style_season_einfach, "SkelettEinfach": style_skelett_einfach}[STYLE]()
+ "SeasonEinfach": style_season_einfach, "SkelettEinfach": style_skelett_einfach,
+ "LimitedKrass": style_limited_krass, "SeasonKrass": style_season_krass, "SkelettKrass": style_skelett_krass, "ChristmasKrass": style_christmas_krass}[STYLE]()
 
 # ---------------------------------------------------------------- Licht, Kamera
 world = bpy.data.worlds.new("Studio")

@@ -89,6 +89,36 @@ task.defer(function()
 	end
 end)
 
+--- 22.12.2026 (Wunsch des Nutzers): Triple Open sieht überall aus wie auf dem Gamepass (blaues Ei vor zwei goldenen, ×3).
+local TRIPLE_EGGS = { { "eggGolden", 0.27, 0.45, 0.62, -9 }, { "eggGolden", 0.73, 0.45, 0.62, 9 }, { "eggRare", 0.5, 0.45, 0.8, 0 } }
+local function tripleOpen(size: number, p: { [string]: any }, parent: Instance?): GuiObject
+	local frame: Frame = Base.new("Frame", p, parent)
+	for i, egg in TRIPLE_EGGS do
+		Button.icon(egg[1], size, frame, {
+			Name = "Egg" .. i,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(egg[2], egg[3]),
+			Size = UDim2.fromScale(egg[4], egg[4]),
+			Rotation = egg[5],
+			ZIndex = frame.ZIndex + (if i == 3 then 1 else 0),
+		})
+	end
+	Base.text({
+		Name = "Count",
+		text = "×3",
+		font = "title",
+		size = math.max(8, math.floor(size * 0.4)),
+		color = Color3.fromRGB(255, 236, 92),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromScale(0.5, 1.04),
+		Size = UDim2.fromScale(0.8, 0.44),
+		TextScaled = true,
+		textStroke = math.clamp(size * 0.05, 1.5, 4),
+		ZIndex = frame.ZIndex + 2,
+	}, frame)
+	return frame
+end
+
 --- Icon als GuiObject (ImageLabel bei Asset-ID, sonst TextLabel mit Emoji/Text). `size` = Kantenlänge.
 function Button.icon(name: string, size: number, parent: Instance?, props: { [string]: any }?): GuiObject
 	local lib = icons()
@@ -100,6 +130,9 @@ function Button.icon(name: string, size: number, parent: Instance?, props: { [st
 	}
 	for k, v in props or {} do
 		p[k] = v
+	end
+	if name == "tripleOpen" then
+		return tripleOpen(size, p, parent)
 	end
 	if type(asset) == "string" and asset ~= "" then
 		p.Image = asset

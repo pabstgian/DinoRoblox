@@ -33,8 +33,8 @@
 	  längsten Wartenden zuerst.
 
 	BOT (nur Ersatz)
-	  Findet sich nach bot.waitSeconds kein Gegner, tritt ein Bot an. Sein Team hat (zufällig
-	  innerhalb ±strengthVariance) dieselbe Team-Stärke wie das des Spielers.
+	  Findet sich nach bot.waitSeconds kein Gegner, tritt ein Bot an. Jeder seiner Dinos bekommt die
+	  Kampfwerte des Spieler-Dinos am selben Platz × strengthMin bis strengthMax (Fighters.matchTo).
 
 	Alle Zahlen sind OFFENE Standardwerte.
 ]]
@@ -71,9 +71,9 @@ Matchmaking.bot = {
 	enabled = true,
 	--- Nach so vielen Sekunden Suche ohne Gegner tritt ein Bot an.
 	waitSeconds = 25,
-	--- Bot-Team-Stärke liegt zufällig innerhalb ±5 % der Team-Stärke des Spielers.
-	--- (Auch der Ersatz-Bot in BattleService liest diesen Wert.)
-	strengthVariance = 0.05,
+	--- Kampfwerte des Bot-Teams im Vergleich zum Team des Spielers, zufällig dazwischen (22.12.2026).
+	strengthMin = 0.93,
+	strengthMax = 1.03,
 	--- Chance pro Kreis, dass der Bot einen Fehler macht (glaubwürdig, nicht perfekt).
 	--- Gilt bei skill 0.5 (BattleService/Bot.luau).
 	mistakeChance = 0.15,
@@ -90,11 +90,13 @@ Matchmaking.bot = {
 	copyVariants = true,
 	--- Hat der Spieler an einem Platz einen Hybriden, bekommt der Bot dort einen Hybriden.
 	copyHybrids = true,
-	--- Weicht ein Bot-Platz mehr als so viel von seiner Ziel-Stärke ab, obwohl schon Level 1 bzw. das
-	--- Max-Level erreicht ist, nimmt der Bot dort eine Seltenheitsstufe tiefer bzw. höher (07.12.2026, vor allem
-	--- für Hybrid-Teams: es gibt z. B. nur einen Legendär-Hybriden, normale Dinos sind ~20 % schwächer).
-	maxSlotDeviation = 0.03,
 }
+
+--- Zufälliger Stärke-Faktor eines Bot-Teams (strengthMin bis strengthMax).
+function Matchmaking.botFactor(rng: Random): number
+	local bot = Matchmaking.bot
+	return bot.strengthMin + rng:NextNumber() * (bot.strengthMax - bot.strengthMin)
+end
 
 --- Warteschlangen und Missbrauchsschutz.
 Matchmaking.queue = {

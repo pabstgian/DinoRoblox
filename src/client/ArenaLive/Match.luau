@@ -11,6 +11,8 @@ export type Sample = {
 	focus: Vector3, intensity: number, reaction: number, side: number, boss: boolean,
 	cinematic: boolean, impactAt: number, impactPoint: Vector3, knockout: boolean,
 	actors: {Model}, homeCount: number, hp: {number}, titles: {string},
+	--- je Seite { Leben, volles Leben } und der vorderste Dino auf dem Feld (TerminalTv)
+	health: {{number}}, leads: {[number]: Model},
 }
 
 local controller: any
@@ -121,6 +123,7 @@ function Match.sample(now: number): Sample?
 
 	local actors: {Model} = {}
 	local ids, titles, hp = {0, 0}, {"", ""}, {0, 0}
+	local amounts: {{number}}, leads: {[number]: Model} = {{0, 1}, {0, 1}}, {}
 	local raid = state.mode == "BossRaid"
 	local boss = raid or (state.trainer ~= nil and state.trainer.kind == "Boss")
 	local cinematic = view.godlyScene ~= nil or arena.godlyScene ~= nil
@@ -158,6 +161,9 @@ function Match.sample(now: number): Sample?
 			end
 			if actor and actor.model.Parent then
 				table.insert(actors, actor.model)
+				if leads[i] == nil or unit.isYou or unit.ref == state.you then
+					leads[i] = actor.model
+				end
 				total += actor.root.Position + Vector3.yAxis * actor.size.Y * 0.5
 				if dino and not raid then
 					health += math.max(0, dino.hp or 0)
@@ -174,6 +180,7 @@ function Match.sample(now: number): Sample?
 			end
 		end
 		hp[i] = math.clamp(100 * health / math.max(1, capacity), 0, 100)
+		amounts[i] = {health, capacity}
 		if i == 1 then homeCount = #actors end
 	end
 
@@ -193,6 +200,7 @@ function Match.sample(now: number): Sample?
 		cinematic = cinematic, impactAt = beat, impactPoint = focalPoint, knockout = knockout,
 		reaction = if cinematic then 0 else reaction, side = if reaction > 0 then cheerSide else 0, boss = boss,
 		actors = actors, homeCount = homeCount, hp = hp, titles = titles,
+		health = amounts, leads = leads,
 	}
 end
 

@@ -8,7 +8,9 @@
 	Der Server (ChristmasItemsService) setzt das Spieler-Attribut "XmasRide". Jeder Client baut dazu das Modell und stellt es
 	jedes Bild unter die Figur (keine Physik, keine Kollision). Die eigene Figur lenkt man wie immer (Tastatur, Stick, Handy,
 	Gamepad): sie fährt langsam an, fährt immer dorthin, wo sie hinschaut (weiche Bögen statt seitwärts), und wird in engen
-	Kurven langsamer. Treppen und Stufen gehen ohne Abbremsen (drive).
+	Kurven langsamer. Treppen und Stufen sind eine Rampe (22.12.2026): profile misst den Boden vor und hinter der Figur und
+	legt eine Linie auf die Stufenkanten, track glättet sie. Die eigene Figur läuft dort auf einer unsichtbaren Platte (drive),
+	Schlitten, Rentier und Gespann neigen sich nach derselben Linie.
 
 	Haltung des Reiters (Hände an den Zügeln, Körper geht mit): Shared/Modules/RidePose, für alle nahen Reiter.
 
@@ -200,24 +202,149 @@ local function removeRide(player)
 	end
 end
 
+--- Was die Boden-Strahlen nicht sehen: Figur und Gefährte (eigener Drachen-Schlitten: auch andere Figuren, Begleiter, Geschenke)
+local function aim(ride)
+	rayParams.FilterDescendantsInstances = ride.loose or { ride.humanoid.Parent, folder }
+end
+
 --- Boden an einer Stelle (von knapp über der Figur nach unten), nil = keiner
 local function floorAt(ride, position, up)
-	rayParams.FilterDescendantsInstances = { ride.humanoid.Parent, folder }
+	aim(ride)
 	local hit = Workspace:Raycast(position + Vector3.new(0, up, 0), Vector3.new(0, -up - 5, 0), rayParams)
 	return if hit and hit.Normal.Y > 0.5 then hit.Position else nil
 end
 
---- Richtung nach oben am Hang: Boden vor und hinter der Figur, so liegt das Gefährt auch auf Treppen schön an.
-local function slopeAt(ride, ground, flat)
-	local front, back = floorAt(ride, ground + flat * 2.3, 4), floorAt(ride, ground - flat * 2.3, 4)
-	ride.grounded = front ~= nil or back ~= nil
-	if front and back then
-		local along = front - back
-		if math.abs(along.Y) < 4.6 then
-			return flat:Cross(Vector3.yAxis):Cross(along.Unit).Unit
+---------------------------------------------------------------------------
+-- Treppen als Rampe
+---------------------------------------------------------------------------
+--- So weit vor und hinter der Stelle wird gemessen, in so vielen Schritten je Seite; höchste Stufe, die noch zählt
+local REACH, PARTS, STEP = 6.3, 7, 3.6
+
+--- Höhe des Bodens, gesucht von y + STEP bis y - STEP. nil = Wand, Abgrund oder zu steil.
+local function groundAt(x, y, z, up)
+	local hit = Workspace:Raycast(Vector3.new(x, y + up, z), Vector3.new(0, -up - STEP - 0.1, 0), rayParams)
+	return if hit and hit.Normal.Y > 0.5 and math.abs(hit.Position.Y - y) <= STEP then hit.Position.Y else nil
+end
+
+--- Rampe über den Boden an `origin` in Richtung dir: Höhe, Steigung (Studs je Stud), uneben. Gewichtete Gerade durch den
+--- Boden (die Mitte zählt am meisten, darum kommen neue Stufen weich dazu), dann so weit gehoben, dass sie auf den
+--- Stufenkanten liegt. nil = kein Boden.
+local function profile(ride, origin, dir)
+	aim(ride)
+	-- zweiter Versuch von weiter oben: das Gespann ist auf steilen Treppen schon höher als gedacht
+	local middle = groundAt(origin.X, origin.Y, origin.Z, 2.5) or groundAt(origin.X, origin.Y + 4, origin.Z, 3)
+	-- schmale Fugen zwischen den Stufen der Tribüne sind keine Kante (Drachen-Schlitten)
+	local gap = if ride.def.fly then 0.8 else nil
+	if middle == nil and gap then
+		middle = groundAt(origin.X + dir.X * gap, origin.Y, origin.Z + dir.Z * gap, 2.5) or groundAt(origin.X - dir.X * gap, origin.Y, origin.Z - dir.Z * gap, 2.5)
+	end
+	if middle == nil then
+		return nil
+	end
+	local size = REACH / PARTS
+	local points = { { 0, middle } }
+	local low, high = middle, middle
+	for side = -1, 1, 2 do
+		local last = middle
+		local blocked = false
+		for i = 1, PARTS do
+			local u = side * i * size
+			local y = if blocked then nil else groundAt(origin.X + dir.X * u, last, origin.Z + dir.Z * u, STEP + 0.1)
+			if y == nil and gap and not blocked then
+				y = groundAt(origin.X + dir.X * (u + side * gap), last, origin.Z + dir.Z * (u + side * gap), STEP + 0.1)
+			end
+			if y == nil then
+				blocked = true -- dahinter gilt die letzte Höhe
+				y = last
+			elseif math.abs(y - last) > 0.3 then
+				-- Kante genau suchen, sonst zittert die Rampe
+				local a, b, ya, yb = u - side * size, u, last, y
+				for _ = 1, 2 do
+					local m = (a + b) / 2
+					local ym = groundAt(origin.X + dir.X * m, last, origin.Z + dir.Z * m, STEP + 0.1) or ya
+					if math.abs(ym - ya) < math.abs(ym - yb) then
+						a, ya = m, ym
+					else
+						b, yb = m, ym
+					end
+				end
+				table.insert(points, { a, ya })
+				table.insert(points, { b, yb })
+			end
+			table.insert(points, { u, y })
+			low, high = math.min(low, y), math.max(high, y)
+			last = y
 		end
 	end
-	return Vector3.yAxis
+	if high - low < 0.02 then
+		return middle, 0, false
+	end
+	table.sort(points, function(a, b)
+		return a[1] < b[1]
+	end)
+	local w0, wu, wy, wuu, wuy = 0, 0, 0, 0, 0
+	for i = 2, #points do
+		local a, b = points[i - 1], points[i]
+		local u, y = (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 - middle
+		local w = (1 - math.abs(u) / REACH) * (b[1] - a[1])
+		w0 += w
+		wu += w * u
+		wy += w * y
+		wuu += w * u * u
+		wuy += w * u * y
+	end
+	local slope = (w0 * wuy - wu * wy) / (w0 * wuu - wu * wu)
+	local height = (wy - slope * wu) / w0
+	local lift = 0
+	for _, point in points do
+		local near = math.clamp((REACH - math.abs(point[1])) / (REACH - 2), 0, 1)
+		lift = math.max(lift, (point[2] - middle - height - slope * point[1]) * near)
+	end
+	return middle + height + lift, slope, high - low > 0.3
+end
+
+local function newTrack()
+	return { h = 0, rate = 0, goal = nil, slope = 0, tilt = 0, uneven = false, next = 0 }
+end
+
+--- Rampe eines Gefährts verfolgen: zwischen den Messungen läuft sie mit der Fahrt weiter. Ruhige Werte: h = Höhe, tilt =
+--- Steigung, rate = so schnell steigt h gerade (Studs/s).
+local function track(ride, t, origin, dir, speed, dt, now, every)
+	if now >= t.next or (t.goal and math.abs(t.goal - origin.Y) > 9) then
+		t.next = now + every
+		local height, slope, uneven = profile(ride, origin, dir)
+		if height and (t.goal == nil or math.abs(t.h - height) > 9) then
+			t.h = height
+		end
+		t.goal, t.slope, t.uneven = height, slope or 0, uneven or false
+	elseif t.goal then
+		t.goal += t.slope * speed * dt
+	end
+	t.tilt += (t.slope - t.tilt) * (1 - math.exp(-14 * dt))
+	if t.goal then
+		local before = t.h
+		t.h += t.tilt * speed * dt
+		t.h += (t.goal - t.h) * (1 - math.exp(-12 * dt))
+		t.rate = (t.h - before) / math.max(dt, 1e-3)
+	else
+		t.rate = 0
+	end
+end
+
+--- Flug-Gefährt: 1 = steht am Boden (Drachen laufen), 0 = fliegt. Jeder Client misst selbst, darum sehen es alle.
+local function walkOf(ride, ground, dt, now)
+	if now >= (ride.nextFloor or 0) then
+		ride.nextFloor = now + (if ride.level == "full" then 0.1 else 0.3)
+		local hit = floorAt(ride, ground, 3)
+		ride.floorY = hit and hit.Y
+	end
+	local floor = ride.floorY
+	if floor and ride.ramp.goal and math.abs(ride.ramp.h - floor) < 3 then
+		floor = math.max(floor, ride.ramp.h) -- auf der Treppe steht er auf den Kanten, nicht auf den Stufen
+	end
+	local goal = if floor then math.clamp((3.2 - (ground.Y - floor)) / 2.6, 0, 1) else 0
+	ride.walk = (ride.walk or 0) + (goal - (ride.walk or 0)) * (1 - math.exp(-8 * dt))
+	return if ride.walk < 0.004 then 0 else ride.walk
 end
 
 --- Rentier: Drehpunkt auf Sattelhöhe, damit der Reiter am Hang und in der Kurve im Sattel bleibt
@@ -233,13 +360,37 @@ local function place(ride, dt, now)
 	flat = if flat.Magnitude > 0.01 then flat.Unit else Vector3.new(0, 0, -1)
 	local velocity = root.AssemblyLinearVelocity
 	local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
-	-- Boden (selten, nur nah)
-	if ride.level == "full" and now >= ride.nextRay then
-		ride.nextRay = now + 0.12
-		ride.normal = if def.fly then Vector3.yAxis else slopeAt(ride, ground, flat)
+	local walk = if def.fly then walkOf(ride, ground, dt, now) else 0
+	-- Boden: eigene Rampe rechnet drive, nahe Spieler hier, weit weg reicht die Bewegung der Figur
+	local ramp = ride.ramp
+	local forth = velocity:Dot(flat)
+	local own = driving ~= nil and driving.ride == ride
+	if def.fly then
+		-- 22.12.2026: gelandet dieselbe Rampe wie beim Santa-Schlitten; die eigene rechnet drive
+		if ride.level ~= "full" then
+			local slope = if walk > 0.5 and speed > 5 then math.clamp(velocity.Y / speed, -1, 1) else 0
+			ramp.tilt += (slope - ramp.tilt) * (1 - math.exp(-6 * dt))
+		elseif not own then
+			if walk > 0 and ride.floorY then
+				track(ride, ramp, Vector3.new(ground.X, math.min(ground.Y, ride.floorY + 2), ground.Z), flat, forth, dt, now, 0.06)
+			else
+				ramp.goal, ramp.tilt = nil, ramp.tilt * math.exp(-8 * dt)
+			end
+		end
+		ride.normal = (Vector3.yAxis - flat * ramp.tilt * walk).Unit
+		ride.grounded = true
+	else
+		if ride.level ~= "full" then
+			local slope = if speed > 5 then math.clamp(velocity.Y / speed, -1, 1) else 0
+			ramp.tilt += (slope - ramp.tilt) * (1 - math.exp(-6 * dt))
+		elseif not (driving and driving.ride == ride) then
+			track(ride, ramp, ground, flat, forth, dt, now, 0.05)
+		end
+		ride.normal = (Vector3.yAxis - flat * ramp.tilt).Unit
+		ride.grounded = ride.level ~= "full" or ramp.goal ~= nil
 	end
 	local k = 1 - math.exp(-10 * dt)
-	ride.up = ride.up:Lerp(ride.normal, 1 - math.exp(-8 * dt)).Unit
+	ride.up = ride.up:Lerp(ride.normal, 1 - math.exp(-(if def.fly then 12 else 16) * dt)).Unit
 	-- Drehung je Sekunde -> Neigung
 	local yaw = math.atan2(-flat.X, -flat.Z)
 	local turn = (yaw - ride.yaw + math.pi) % (2 * math.pi) - math.pi
@@ -248,18 +399,40 @@ local function place(ride, dt, now)
 	ride.rate += (math.clamp(turn / math.max(dt, 1e-3), -5, 5) - ride.rate) * k
 	local most = if def.fly then 0.3 else 0.24
 	local roll = math.clamp(ride.rate * speed * (if def.fly then 0.0032 else 0.0022), -most, most)
+	roll *= 1 - walk * 0.75
 	ride.roll += (roll - ride.roll) * (1 - math.exp(-6 * dt))
-	ride.pitch += ((if def.fly then math.clamp(velocity.Y * 0.013, -0.2, 0.2) else 0) - ride.pitch) * (1 - math.exp(-5 * dt))
+	ride.pitch += ((if def.fly then math.clamp(velocity.Y * 0.013, -0.2, 0.2) * (1 - walk) else 0) - ride.pitch) * (1 - math.exp(-5 * dt))
 	local bob = if def.id == "Sleigh" and speed > 4 then math.sin(now * 13) * 0.05 else 0
 	local info = nil
 	if ride.custom then
-		info = { speed = speed, turn = ride.rate, ground = ground, player = ride.player, own = ride.player == localPlayer }
+		info = { speed = speed, turn = ride.rate, ground = ground, player = ride.player, own = ride.player == localPlayer,
+			walk = walk, tilt = ramp.tilt * walk,
+			-- Rampe unter einem Drachen: Höhe (nil = kein Boden), Steigung. store = eigene Tabelle je Drache
+			ramp = function(store, position, dir)
+				if ride.level ~= "full" then
+					local hit = floorAt(ride, position, 4)
+					return hit and hit.Y, ramp.tilt
+				end
+				local state = store.track
+				if state == nil then
+					state = newTrack()
+					store.track = state
+				end
+				track(ride, state, position, dir, forth, dt, now, if own then 0.04 else 0.08)
+				return if state.goal then state.h else nil, state.tilt
+			end,
+			-- so weit kann ein Drache von hier am Boden laufen
+			free = function(position, dir, reach)
+				aim(ride)
+				return DragonFlight.reach(rayParams, position, dir, reach)
+			end }
 		bob = if ride.custom.step then ride.custom.step(ride.model, dt, now, info) or 0 else 0
 	end
 	local target
 	if def.id == "Reindeer" then
-		local up = Vector3.yAxis:Lerp(ride.up, 0.65).Unit
-		local saddle = ground + Vector3.new(0, SADDLE, 0)
+		-- der Körper geht etwas weniger mit als die Treppe; dafür steht er ein wenig höher, damit kein Fuss in einer Stufe steckt
+		local up = Vector3.yAxis:Lerp(ride.up, 0.8).Unit
+		local saddle = ground + Vector3.new(0, SADDLE + math.min(math.abs(ramp.tilt) * 0.25, 0.3), 0)
 		target = CFrame.lookAt(saddle, saddle + (flat - up * flat:Dot(up)), up) * CFrame.Angles(0, 0, ride.roll) * CFrame.new(0, bob - SADDLE, -def.seat)
 	else
 		target = CFrame.lookAt(ground, ground + (flat - ride.up * flat:Dot(ride.up)), ride.up) * CFrame.Angles(ride.pitch, 0, ride.roll) * CFrame.new(0, bob, -def.seat)
@@ -274,27 +447,32 @@ local function place(ride, dt, now)
 		-- das vordere Paar geht zuerst in die Kurve, das hintere folgt
 		local wish = math.clamp(ride.rate * 0.2, -0.4, 0.4)
 		ride.bend += (wish - ride.bend) * (1 - math.exp(-6 * dt))
-		local spot, level = ground, ground.Y
+		local spot, tilt = ground, ramp.tilt
+		local every = if driving and driving.ride == ride then 0.03 else 0.06
 		for i, pair in def.team do
 			local info = ride.pairs[i]
 			if info == nil then
-				info = { y = 0, goal = 0, next = 0, bend = 0 }
+				info = { bend = 0, ramp = newTrack() }
 				ride.pairs[i] = info
 			end
 			info.bend += (wish * i - info.bend) * (1 - math.exp(-(3 + 2 * i) * dt))
 			local dir = CFrame.Angles(0, yaw + info.bend, 0).LookVector
-			local before = spot
 			spot += dir * pair.forward
-			if ride.level == "full" and now >= info.next then
-				info.next = now + 0.12
-				rayParams.FilterDescendantsInstances = { humanoid.Parent, folder }
-				local from = Vector3.new(spot.X, level + 5, spot.Z)
-				local hit = Workspace:Raycast(from, Vector3.new(0, -11, 0), rayParams)
-				info.goal = if hit and hit.Normal.Y > 0.5 then hit.Position.Y - ground.Y else 0
+			-- 22.12.2026: jedes Paar läuft auf seiner eigenen Rampe über die Stufen
+			local own = info.ramp
+			local guess = spot.Y + tilt * pair.forward -- hier müsste das Paar nach der Steigung dahinter stehen
+			if ride.level == "full" then
+				local y = if own.goal and math.abs(own.h - guess) < 9 then own.h else guess
+				track(ride, own, Vector3.new(spot.X, y, spot.Z), dir, forth, dt, now, every)
+			else
+				own.goal, own.tilt = nil, tilt
 			end
-			info.y += (info.goal - info.y) * k
-			spot = Vector3.new(spot.X, ground.Y + info.y, spot.Z)
-			local line = CFrame.lookAt(before, spot)
+			if own.goal == nil then
+				own.h = guess
+			end
+			tilt = own.tilt
+			spot = Vector3.new(spot.X, own.h, spot.Z)
+			local line = CFrame.lookAt(spot, spot + dir + Vector3.new(0, own.tilt, 0))
 			for _, deer in ride.team do
 				if deer.pair == i and deer.model.PrimaryPart then
 					-- 22.12.2026: Galopp wie Rentiere. Fein: Animations (prance), einfach: Models.hop im Takt von trot
@@ -386,6 +564,8 @@ local function poseAll(dt)
 				bob = saddle.Position.Y
 				pitch = saddle:ToOrientation() * 0.6
 			end
+			-- am Hang und auf Treppen lehnt sich der Reiter mit dem Gefährt
+			pitch += math.clamp(math.atan(ride.ramp.tilt) * (if own then 0.4 else 0.6), -0.45, 0.45) * (if ride.def.fly then ride.walk or 0 else 1)
 			local velocity = ride.root.AssemblyLinearVelocity
 			ride.pose:step(dt, { bob = bob, pitch = pitch, roll = ride.roll, steer = ride.bend, speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude })
 		end
@@ -434,6 +614,7 @@ local function stopDriving()
 	RunService:UnbindFromRenderStep(DRIVE_STEP)
 	d.align:Destroy()
 	d.attachment:Destroy()
+	d.plate:Destroy()
 	if d.flight then
 		d.flight:stop()
 	end
@@ -479,8 +660,19 @@ local function startDriving(ride)
 			track:Play(0.15)
 		end
 	end
-	driving = { ride = ride, humanoid = humanoid, root = root, attachment = attachment, align = align, track = track, speed = 0, nextLook = 0, limit = math.huge,
-		heading = yaw, spin = 0, climbing = climbing, nextStep = 0, rise = 0 }
+	-- unsichtbare Platte unter der Figur, nur auf Treppen und Hängen fest. Nur dieser Client kennt sie; im Ordner der
+	-- Gefährte, darum sehen die Boden-Strahlen sie nicht.
+	local plate = Instance.new("Part")
+	plate.Name = "RideRamp"
+	plate.Anchored = true
+	plate.CanCollide, plate.CanTouch = false, false
+	plate.CastShadow = false
+	plate.Transparency = 1
+	plate.Size = Vector3.new(5, 0.4, 9)
+	plate.CFrame = root.CFrame * CFrame.new(0, -60, 0)
+	plate.Parent = folder
+	driving = { plate = plate, ride = ride, humanoid = humanoid, root = root, attachment = attachment, align = align, track = track, speed = 0, nextLook = 0, limit = math.huge,
+		heading = yaw, spin = 0, climbing = climbing }
 	-- gleich nach der Roblox-Steuerung (Input), damit unsere Richtung gilt
 	RunService:BindToRenderStep(DRIVE_STEP, Enum.RenderPriority.Input.Value + 1, function(dt)
 		if driving then
@@ -489,12 +681,15 @@ local function startDriving(ride)
 	end)
 	if ride.def.fly then
 		driving.flight = DragonFlight.start(root, ride.def, folder, DeviceMode.isPhone())
-		-- Tasten einmal je Sitzung zeigen (am Handy gibt es Knöpfe)
-		if not flyHintShown and not UserInputService.TouchEnabled then
+		-- Steuerung einmal je Sitzung zeigen
+		if not flyHintShown then
 			flyHintShown = true
-			local gamepad = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
+			local input = UserInputService.PreferredInput
+			local text = if input == Enum.PreferredInput.Gamepad then Rides.texts.flyKeysGamepad
+				elseif input == Enum.PreferredInput.Touch then Rides.texts.flyKeysTouch
+				else Rides.texts.flyKeys
 			pcall(function()
-				require(script.Parent.Parent.UI.Kit).toast(if gamepad then Rides.texts.flyKeysGamepad else Rides.texts.flyKeys, "info")
+				require(script.Parent.Parent.UI.Kit).toast(text, "info")
 			end)
 		end
 	end
@@ -508,8 +703,10 @@ end
 function drive(d, dt)
 	local def, root = d.ride.def, d.root
 	local now = os.clock()
-	local wish = wishDirection(d)
-	local moving = wish.Magnitude > 0
+	local input = wishDirection(d)
+	local moving = input.Magnitude > 0
+	-- gelandet schräg an einer Wand: an ihr entlang lenken
+	local wish = if moving and d.flight and d.flight.landed and d.flight.along then d.flight.along else input
 
 	-- Lenken: die Drehung schwillt an und ab, statt sofort umzuspringen
 	local look = root.CFrame.LookVector
@@ -529,7 +726,12 @@ function drive(d, dt)
 	-- Tempo: geradeaus voll, je mehr er noch drehen muss, desto langsamer; ohne Eingabe kurz ausrollen
 	local goal = 0
 	if moving then
-		goal = def.speed * (0.38 + 0.62 * math.max(math.cos(off), 0))
+		-- gelandet laufen die Drachen, darum langsamer als im Flug
+		local landed = d.flight ~= nil and d.flight.landed
+		local most = if landed then def.fly.ground else def.speed
+		-- 22.12.2026 (Wunsch des Nutzers): am Boden bremst der Drachen-Schlitten in Kurven fast nicht
+		local least = if landed then def.fly.curve else 0.38
+		goal = most * (least + (1 - least) * math.max(math.cos(off), 0))
 		if d.speed < 10 then
 			d.speed = 10
 		end
@@ -545,6 +747,11 @@ function drive(d, dt)
 					local before = floorAt(d.ride, hit.Position - forward * math.min(2, hit.Distance * 0.5), 1)
 					local feet = root.Position.Y - d.humanoid.HipHeight - root.Size.Y / 2
 					wall = before == nil or before.Y - feet < 1.4
+					-- auf der Treppe steht vorne immer eine Stufe: was die Rampe trifft, ist keine Wand
+					local ramp = d.ride.ramp
+					if wall and ramp.uneven and ramp.slope > 0.2 and hit.Position.Y < ramp.h + ramp.slope * hit.Distance + 1.2 then
+						wall = false
+					end
 				end
 				d.limit = if wall then math.max((hit.Distance - 9) * 3.2, 10) else math.huge
 			end
@@ -553,32 +760,46 @@ function drive(d, dt)
 	end
 	local change = def.accel * dt * (if goal < d.speed then 2.6 else 1)
 	d.speed += math.clamp(goal - d.speed, -change, change)
-	d.humanoid.WalkSpeed = math.max(d.speed, 1)
-
 	if d.flight then
+		d.humanoid.WalkSpeed = math.max(d.speed, 1)
 		localPlayer:Move(Vector3.zero, false)
-		d.flight:step(dt, moving, d.speed)
+		local flight, ramp = d.flight, d.ride.ramp
+		local at = root.Position
+		local from = flight:rampFrom(at.Y - d.humanoid.HipHeight - root.Size.Y / 2)
+		if from then
+			d.ride.loose = flight.loose
+			track(d.ride, ramp, Vector3.new(at.X, from, at.Z), forward, root.AssemblyLinearVelocity:Dot(forward), dt, now, if ramp.uneven then 0 else 0.03)
+		else
+			ramp.goal, ramp.next, ramp.tilt = nil, 0, ramp.tilt * math.exp(-8 * dt)
+		end
+		flight:step(dt, moving, d.speed, { wish = input, ramp = ramp })
 		return
 	end
-	localPlayer:Move(if d.speed > 2 then forward else Vector3.zero, false)
 
-	-- Stufen: den Schwung mit nach oben nehmen, sonst bleibt die Figur an jeder Kante hängen
-	if d.speed > 6 then
-		if now >= d.nextStep then
-			d.nextStep = now + 0.05
-			local feet = root.Position.Y - d.humanoid.HipHeight - root.Size.Y / 2
-			local ahead = floorAt(d.ride, root.Position + forward * 2.6, 2)
-			d.rise = if ahead then ahead.Y - feet else 0
+	-- Treppen: die Figur fährt auf einer unsichtbaren Rampe über die Stufenkanten, hoch und runter gleich ruhig
+	local ramp = d.ride.ramp
+	local velocity = root.AssemblyLinearVelocity
+	local feet = root.Position.Y - d.humanoid.HipHeight - root.Size.Y / 2
+	track(d.ride, ramp, Vector3.new(root.Position.X, feet, root.Position.Z), forward, velocity:Dot(forward), dt, now, if ramp.uneven then 0 else 0.03)
+	local on = ramp.goal ~= nil and ramp.uneven and math.abs(feet - ramp.h) < 2.5
+	-- am Hang ist der Weg länger als von oben gesehen, darum steil etwas weniger Tempo nach vorne
+	local ahead = d.speed * (if on then math.max(1 / math.sqrt(1 + ramp.tilt * ramp.tilt), 0.72) else 1)
+	d.humanoid.WalkSpeed = math.max(ahead, 1)
+	localPlayer:Move(if d.speed > 2 then forward else Vector3.zero, false)
+	if on then
+		local spot = Vector3.new(root.Position.X, ramp.h, root.Position.Z)
+		d.plate.CFrame = CFrame.lookAt(spot, spot + forward + Vector3.new(0, ramp.tilt, 0)) * CFrame.new(0, -0.2, 0)
+		if d.speed > 6 then
+			local climb = math.clamp(ramp.rate + (ramp.h - feet) * 12, -65, 65)
+			if velocity.Y < climb + 16 then -- darüber: er springt gerade
+				local soft = 1 - math.exp(-16 * dt)
+				local level = Vector3.new(velocity.X, 0, velocity.Z):Lerp(forward * ahead, soft)
+				root.AssemblyLinearVelocity = level + Vector3.new(0, velocity.Y + (climb - velocity.Y) * (1 - math.exp(-45 * dt)), 0)
+			end
 		end
-		if d.rise > 0.45 and d.rise < 3.6 then
-			local velocity = root.AssemblyLinearVelocity
-			local up = math.min(d.rise / 2.6 * d.speed, 34)
-			local soft = 1 - math.exp(-16 * dt)
-			local level = Vector3.new(velocity.X, 0, velocity.Z):Lerp(forward * d.speed, soft)
-			root.AssemblyLinearVelocity = level + Vector3.new(0, if velocity.Y < up then velocity.Y + (up - velocity.Y) * soft else velocity.Y, 0)
-		end
-	else
-		d.rise = 0
+	end
+	if d.plate.CanCollide ~= on then
+		d.plate.CanCollide = on
 	end
 end
 
@@ -621,7 +842,7 @@ local function sync(player)
 	ride = {
 		player = player, id = id, def = def, humanoid = humanoid, root = root, model = nil, emitters = {}, level = nil,
 		up = Vector3.yAxis, normal = Vector3.yAxis, yaw = 0, roll = 0, nextRay = 0, lastMove = os.clock(), moving = false,
-		team = {}, pairs = {}, bend = 0, rate = 0, pitch = 0,
+		team = {}, pairs = {}, bend = 0, rate = 0, pitch = 0, ramp = newTrack(),
 	}
 	rides[player] = ride
 	if player == localPlayer then

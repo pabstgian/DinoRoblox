@@ -33,6 +33,7 @@ local TYC = TycoonConfig.enabled
 local ParkKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkKit") :: ModuleScript)
 local KulisseModule = require(script.Parent:WaitForChild("Kulisse") :: ModuleScript)
 local ParkPixel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkPixel") :: ModuleScript)
+local ParkPortal = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("ParkPortal") :: ModuleScript)
 local ParkThemes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("ParkThemes") :: ModuleScript)
 
 --- Vorplatz, Laternen, Portal und Terminal der Zusatz-Parks (21.12.2026). dino = wie bisher.
@@ -45,12 +46,12 @@ local LOOK: { [string]: any } = {
 	dragon = {
 		edge = rgb(120, 40, 40), gold = rgb(244, 190, 72), stone = rgb(170, 162, 184), tile = rgb(190, 182, 202),
 		top = rgb(226, 82, 62), bottom = rgb(128, 28, 40), title = "DRAGON PARK", glow = rgb(255, 170, 70),
-		lamp = "D_Laterne", portal = "D_Portal", portalScale = 0.86, bowl = "D_Feuerschale",
+		lamp = "D_Laterne", bowl = "D_Feuerschale",
 	},
 	ocean = {
 		edge = rgb(30, 92, 116), gold = rgb(255, 214, 120), stone = rgb(214, 204, 176), tile = rgb(228, 220, 194),
 		top = rgb(64, 226, 214), bottom = rgb(16, 92, 150), title = "OCEAN PARK", glow = rgb(90, 240, 230),
-		lamp = "M_Laterne", portal = "M_Portal", portalScale = 0.82,
+		lamp = "M_Laterne",
 	},
 }
 local SnowPark = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("SnowPark") :: ModuleScript) :: any
@@ -288,8 +289,6 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 	local portalCF: CFrame? = nil -- Rückkehr-Portal: hindurchlaufen bringt zurück in die Lobby
 	local portalArmed = false
 	local portalNext = 0
-	local swirl: BasePart? = nil
-	local swirlBase: CFrame? = nil
 	local spinners: { { part: BasePart, base: CFrame, speed: number } } = {}
 	local pressSign: BillboardGui? = nil
 	-- Auto-Öffnen am Terminal (14.12.2026): Anker und Zustand (true = beim nächsten Betreten öffnen)
@@ -887,154 +886,38 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 	end)
 
 	add(function()
-		-- Rückkehr-Portal: stehender Ring aus Segmenten, Strudel-Scheibe, Prompt
+		-- Rückkehr-Portal (22.12.2026, Wunsch des Nutzers): in allen Parks dasselbe Portal wie in der Lobby
+		-- (Shared/Modules/ParkPortal), Farben nach Park-Art. Durchlaufen, Klick oder Prompt.
 		local cf0 = ParkConfig.getReturnCFrame(plotIndex)
 		local lp = base:PointToObjectSpace(cf0.Position)
 		local gy = ground(lp.X, lp.Z)
 		local cf = cf0 + Vector3.new(0, gy, 0)
-		-- 20.12.2026 (Wunsch des Nutzers: Portal schwebte, Lobby-Stil): das Zeitportal der Lobby, verkleinert, mit der
-		-- Unterkante seiner sichtbaren Teile 0.5 im Boden, auf einem runden Sockel. Fehlt das Modell: alter Ring.
-		if look.portal then
-			-- Zusatz-Parks: eigenes Pixel-Portal mit leuchtender Fläche, gleiche Bedienung (durchlaufen, Prompt, Klick)
-			local pcf = cf * CFrame.new(0, .37, 0)
-			local s = look.portalScale
-			local pm = ParkPixel.place(look.portal .. tail, pcf * CFrame.new(0, -.1, 0), s, frontFolder, { shadow = 3 })
-			pm.Name = "ReturnPortal"
-			for _, sx in { -1, 1 } do
-				part(frontFolder, Vector3.new(4.4, 14, 4), pcf * CFrame.new(sx * 7.4 * s, 7, 0), look.glow, M.SmoothPlastic, { name = "PortalSeite", transparency = 1, collide = true })
-			end
-			portalCF = pcf
-			local middle = pcf * CFrame.new(0, 7.6 * s, 0)
-			for i = 1, 2 do
-				local disc = part(frontFolder, Vector3.new(8.4 * s / i ^ 0.5, 8.4 * s / i ^ 0.5, .16), middle * CFrame.new(0, 0, i * .12), if i == 1 then look.glow else look.glow:Lerp(Color3.new(0, 0, 0), .25), M.Neon, { name = "Strudel", transparency = if i == 1 then .55 else .35 })
-				table.insert(spinners, { part = disc, base = disc.CFrame, speed = if i == 1 then .8 else -1.1 })
-			end
-			local core = part(frontFolder, Vector3.new(1, 1, 1), middle, look.glow, M.SmoothPlastic, { name = "PortalKern", transparency = 1 })
-			local click = Instance.new("ClickDetector")
-			click.MaxActivationDistance = 24
-			click.MouseClick:Connect(function()
-				opts.onReturn()
-			end)
-			click.Parent = pm
-			local pl = Instance.new("PointLight")
-			pl.Color = look.glow
-			pl.Range = 20
-			pl.Brightness = .5
-			pl.Parent = core
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.ActionText = if themeId == "dragon" then "Back to the Dragon World" else ParkConfig.text.returnAction
-			prompt.ObjectText = ParkConfig.text.returnObject
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = S.promptDistance + 4
-			prompt.RequiresLineOfSight = false
-			prompt.Parent = core
-			prompt.Triggered:Connect(function()
-				opts.onReturn()
-			end)
-			return
-		end
-		local zp = lobbyModel("ZeitPortal")
-		if zp then
-			zp.Name = "ReturnPortal"
-			for _, hide in { "Jura", "Kreide", "Eiszeit", "Drache", "DracheHaut" } do
-				for _, d in zp:GetDescendants() do
-					if d.Name == hide and d:IsA("BasePart") then
-						d:Destroy()
-					end
+		local pcf = cf * CFrame.new(0, .37, 0) -- Oberkante Pflaster
+		local gate = ParkPortal.place(frontFolder, pcf * CFrame.new(0, -.08, 0), themeId)
+		gate.model.Name = "ReturnPortal"
+		if not S.castShadow then
+			for _, d in gate.model:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.CastShadow = false
 				end
 			end
-			-- 21.12.2026 (Wunsch des Nutzers): kein rundes Pad mehr, das Portal steht auf dem Pflaster. Gemessen wird an
-			-- den Füssen (Teile "Teil"), nicht an den schwebenden Splittern (die liegen tiefer, darum schwebte es).
-			-- 21.12.2026 (Wunsch des Nutzers): um 180 Grad gedreht, vorher zeigte es verkehrt herum.
-			local pcf = cf * CFrame.new(0, .37, 0)
-			standOn(zp, pcf, 0.5, 0, false)
-			local low = math.huge
-			for _, d in zp:GetDescendants() do
-				if d:IsA("BasePart") and d.Name == "Teil" then
-					local c, s = d.CFrame, d.Size
-					low = math.min(low, c.Position.Y - (math.abs(c.RightVector.Y) * s.X + math.abs(c.UpVector.Y) * s.Y + math.abs(c.LookVector.Y) * s.Z) / 2)
-				end
-			end
-			if low < math.huge then
-				zp:PivotTo(zp:GetPivot() + Vector3.new(0, pcf.Position.Y - low - 0.08, 0))
-			end
-			zp.Parent = frontFolder
-			-- Unsichtbare, einfache Kollision: links und rechts fest, die Mitte ist frei zum Durchlaufen (flache Stufen).
-			for _, sx in { -1, 1 } do
-				part(frontFolder, Vector3.new(4.4, 12, 4), pcf * CFrame.new(sx * 7.4, 6, 0), C.spawn, M.SmoothPlastic, { name = "PortalSeite", transparency = 1, collide = true })
-			end
-			part(frontFolder, Vector3.new(6, 0.5, 13), pcf * CFrame.new(0, 0.25, 0), C.spawn, M.SmoothPlastic, { name = "PortalStufe", transparency = 1, collide = true })
-			part(frontFolder, Vector3.new(6, 1, 8), pcf * CFrame.new(0, 0.5, 0), C.spawn, M.SmoothPlastic, { name = "PortalStufe", transparency = 1, collide = true })
-			portalCF = pcf
-			local click = Instance.new("ClickDetector")
-			click.MaxActivationDistance = 24
-			click.MouseClick:Connect(function()
-				opts.onReturn()
-			end)
-			click.Parent = zp
-			local front = zp:FindFirstChild("StrudelAH") :: BasePart?
-			for _, n in { "StrudelAH", "StrudelAV", "StrudelBH", "StrudelBV", "Trichter" } do
-				local sp = zp:FindFirstChild(n)
-				if sp and sp:IsA("BasePart") then
-					sp.CanCollide = false
-					table.insert(spinners, { part = sp, base = sp.CFrame, speed = if n:find("B") then -1.1 else 0.8 })
-				end
-			end
-			if front then
-				local pl = Instance.new("PointLight")
-				pl.Color = C.spawn
-				pl.Range = 20
-				pl.Brightness = .35
-				pl.Parent = front
-				local prompt = Instance.new("ProximityPrompt")
-				prompt.ActionText = ParkConfig.text.returnAction
-				prompt.ObjectText = ParkConfig.text.returnObject
-				prompt.HoldDuration = 0
-				prompt.MaxActivationDistance = S.promptDistance + 4
-				prompt.RequiresLineOfSight = false
-				prompt.Parent = front
-				prompt.Triggered:Connect(function()
-					opts.onReturn()
-				end)
-			end
-			return
 		end
-		local model = Instance.new("Model")
-		model.Name = "ReturnPortal"
-		model.Parent = frontFolder
-		local radius, segments = 5.5, 14
-		local center = cf * CFrame.new(0, radius + 1.2, 0)
-		part(model, Vector3.new(8, 1, 3), cf * CFrame.new(0, 0.5, 0), C.concrete, M.Concrete, { name = "Base", collide = true })
-		for i = 0, segments - 1 do
-			local a = (i + 0.5) / segments * math.pi * 2
-			local segLen = 2 * radius * math.sin(math.pi / segments) + 0.3
-			part(model, Vector3.new(segLen, 1.1, 1.4), center * CFrame.Angles(0, 0, a) * CFrame.new(0, radius, 0), C.spawn, M.Neon, {
-				name = "Ring",
-			})
-		end
-		local disc = part(model, Vector3.new(0.3, 2 * radius - 0.6, 2 * radius - 0.6), center * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(120, 220, 255), M.Neon, {
-			name = "Swirl",
-			shape = Enum.PartType.Cylinder,
-			transparency = 0.45,
-		})
-		swirl = disc
-		swirlBase = disc.CFrame
-		local pl = Instance.new("PointLight")
-		pl.Color = C.spawn
-		pl.Range = 16
-		pl.Brightness = .25
-		pl.Parent = disc
-		local sign = part(model, Vector3.new(7, 1.6, 0.3), cf * CFrame.new(0, 2 * radius + 3.4, 0), C.steelDark, M.Metal, { name = "Sign" })
-		surfaceText(sign, Enum.NormalId.Front, 30, function(gui)
-			label(gui, "< LOBBY", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		portalCF = pcf
+		table.insert(spinners, { part = gate.swirl, base = gate.swirl.CFrame, speed = .8 })
+		local click = Instance.new("ClickDetector")
+		click.MaxActivationDistance = 24
+		click.MouseClick:Connect(function()
+			opts.onReturn()
 		end)
+		click.Parent = gate.model
+		gate.surface.CanQuery = true -- anklickbar
 		local prompt = Instance.new("ProximityPrompt")
-		prompt.ActionText = ParkConfig.text.returnAction
+		prompt.ActionText = if themeId == "dragon" then "Back to the Dragon World" else ParkConfig.text.returnAction
 		prompt.ObjectText = ParkConfig.text.returnObject
 		prompt.HoldDuration = 0
-		prompt.MaxActivationDistance = S.promptDistance
+		prompt.MaxActivationDistance = S.promptDistance + 4
 		prompt.RequiresLineOfSight = false
-		prompt.Parent = disc
+		prompt.Parent = gate.surface
 		prompt.Triggered:Connect(function()
 			opts.onReturn()
 		end)
@@ -1503,9 +1386,6 @@ function Scenery.new(plotIndex: number, opts: Options): Scenery
 			pressSign.StudsOffsetWorldSpace = Vector3.new(0, 17.2 + 0.4 * math.sin(clock * 3), 0)
 		end
 		-- Strudel dreht sich
-		if swirl and swirlBase then
-			swirl.CFrame = swirlBase * CFrame.Angles(clock * 1.5, 0, 0)
-		end
 		for _, sp in spinners do
 			sp.part.CFrame = sp.base * CFrame.Angles(0, 0, clock * sp.speed)
 		end

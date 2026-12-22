@@ -587,9 +587,9 @@ function World.lobby(k: any, ctx: any, env: any)
 		g(x, -50.5, s * 30, -50.5, 2.2)
 		lotusPool(k, ctx, s * 27, -50.5, 8)
 		lotusPool(k, ctx, x, 33.5, 8)
-		-- Eckstein und Trittbrücken
-		k.part(ctx, "GutterCorner", CF(x, 0.16, -50.5) * ANG(0, rad(45), 0), V3(4.6, 0.36, 4.6), GOLD, METAL)
-		k.part(ctx, "GutterCorner", CF(x, 0.2, -50.5) * ANG(0, rad(45), 0), V3(3, 0.4, 3), W3, NEON)
+		-- Ecke der Rinne (22.12.2026, Wunsch des Nutzers: gelbe Platten weg) in Stein und Wasser wie die Rinne; Trittbrücken
+		k.part(ctx, "GutterCurb", CF(x, 0.04, -50.5), V3(4.8, 0.16, 4.8), STONE_WET, SLATE)
+		k.part(ctx, "GutterWater", CF(x, 0.13, -50.5), V3(2.2, 0.2, 2.2), W2, NEON)
 		for j = -1, 1 do
 			k.part(ctx, "GutterBridge", CF(x, 0.17, j * 2.8), V3(6.2, 0.36, 2.5), k.tone(STONE, if j == 0 then -0.04 else -0.14), SLATE)
 		end
@@ -1133,7 +1133,7 @@ end
 World.heroes = {
 	lobby = {
 		-- Wand-Fossil an der Felswand über der Tribüne
-		{ model = "KreideFossil", cf = CFrame.new(93.5, 47.5, -154.5) * CFrame.Angles(0, math.rad(64.5), 0), scale = 0.5, replace = { "FossilBone", "FossilEye" }, radius = 40 },
+		{ model = "KreideFossil", cf = CFrame.new(93.5, 48, -154.5) * CFrame.Angles(0, math.rad(64.5), 0) * CFrame.new(-2.9, 0, -5), scale = 0.42, back = Color3.fromHex("4F5A4C"), replace = { "FossilBone", "FossilEye" }, radius = 40 },
 	},
 	arena = {
 		{ model = "JuraKopf", cf = CFrame.new(1.222, -40.406, 343.716), scale = 1,

@@ -24,6 +24,9 @@
 	  - detail = "low", keine Schatten, Boden-Raycasts nur bei Bewegung und mit Budget pro Frame
 	  - Automatische Qualität: bei wenig FPS werden weniger Begleiter gezeigt
 
+	22.12.2026 (Wunsch des Nutzers): Eigene Begleiter bleiben bei jedem Zoom sichtbar. Fliegt der Spieler (Drachen-Schlitten),
+	fliegen seine Begleiter mit Flügelschlag auf seiner Höhe hinterher (owner.air 0..1), bei allen Spielern gleich.
+
 	Austauschbare Animation: CompanionController.playAnim(model, "Walk" | "Idle") und
 	CompanionController.setAnimProvider(provider) (siehe ProceduralAnim.luau).
 
@@ -48,6 +51,7 @@ type AnimProvider = {
 	detach: (model: Model) -> (),
 	play: (model: Model, name: string) -> (),
 	step: ((model: Model, dt: number, speed: number) -> ())?,
+	fly: ((model: Model, on: boolean) -> ())?,
 }
 
 local function loadShared(...: string): any
@@ -62,6 +66,7 @@ local DinoBuilder = loadShared("Modules", "DinoBuilder")
 local ChristmasDecor = loadShared("Modules", "ChristmasDecor") -- 21.12.2026
 local ViewCull = loadShared("Modules", "ViewCull") -- 19.12.2026: Begleiter ausserhalb des Bildes nicht bewegen
 local ModelData = loadShared("ModelData")
+local Rides = loadShared("Config", "ChristmasRides") -- 22.12.2026: welches Gefährt fliegt
 local Config = loadShared("Config")
 local DinoData: any = nil
 do
@@ -98,6 +103,10 @@ local PERF: any = if DeviceMode.isPhone() then V.mobile else V.desktop
 DeviceMode.onChanged(function()
 	PERF = if DeviceMode.isPhone() then V.mobile else V.desktop
 end)
+
+--- Mitfliegen: rise = so viel höher als die Kufen, back = so viel weiter hinten, lead = Anteil des Rückstands, der bei Tempo
+--- ausgeglichen wird, sharpness = so straff folgen sie der Höhe, swap = Zeit für den Wechsel zwischen Laufen und Fliegen
+local FLIGHT = { rise = 1.1, back = 2.5, lead = 0.75, sharpness = 6, swap = 0.22 }
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -139,6 +148,13 @@ type Entity = {
 	rainbowAcc: number,
 	appliedPos: Vector3,
 	appliedYaw: number,
+	-- Mitfliegen
+	flying: boolean?,
+	swapAt: number?, -- Wechsel Laufen/Fliegen läuft bis dann
+	airY: number?,
+	pitch: number,
+	roll: number,
+	ghost: boolean?, -- gerade unsichtbar, weil die Kamera in der Figur steckt
 }
 
 type Owner = {
@@ -149,7 +165,13 @@ type Owner = {
 	humanoid: Humanoid?,
 	yaw: number,
 	feetY: number,
+	lastPos: Vector3?,
+	velocity: Vector3, -- waagrecht, geglättet
+	air: number, -- 0 = am Boden, 1 = fliegt
+	airGoal: number,
+	nextFloor: number,
 	dist: number,
+	near: number, -- Abstand zur eigenen Figur (Reihenfolge, wenn nicht alle Platz haben)
 	showCount: number,
 	lod: number,
 	removed: boolean,
@@ -410,15 +432,46 @@ local function attachAnim(e: Entity, model: Model)
 	provider.play(model, e.anim)
 end
 
+--- 22.12.2026: Grosse Begleiter stehen genau dort, wo die Kamera hinter dem Spieler ist. Dann sah man nur noch eine
+--- Farbfläche (das Innere des Dinos). Solange die Kamera in der Figur steckt, ist sie bei diesem Spieler unsichtbar.
+local function setGhost(e: Entity, model: Model, on: boolean)
+	e.ghost = on
+	local value = if on then 1 else 0
+	for _, item in model:GetDescendants() do
+		if item:IsA("BasePart") or item:IsA("Decal") then
+			(item :: any).LocalTransparencyModifier = value
+		end
+	end
+end
+
+local function clearView(e: Entity, model: Model, cameraPos: Vector3)
+	local rel = (CFrame.new(e.pos) * CFrame.Angles(0, e.yaw, 0)):PointToObjectSpace(cameraPos)
+	local margin = if e.ghost then 1.6 else 0.7 -- etwas Abstand, damit es an der Kante nicht flackert
+	local inside = math.abs(rel.X) < e.width / 2 + margin
+		and math.abs(rel.Z) < e.length / 2 + margin
+		and rel.Y > -margin
+		and rel.Y < e.unit.Y * e.scale + margin
+	if inside ~= (e.ghost == true) then
+		setGhost(e, model, inside)
+	end
+end
+
 --- Modell einer Figur zurück in den Pool (oder zerstören). Die Figur selbst bleibt bestehen.
 local function releaseModel(e: Entity)
 	local model = e.model
 	if model == nil then
 		return
 	end
+	if e.ghost then
+		setGhost(e, model, false)
+	end
 	e.model = nil
 	e.needsSnap = true
 	e.anim = "Idle"
+	e.flying, e.swapAt, e.airY = false, nil, nil
+	if provider.fly ~= nil then
+		provider.fly(model, false)
+	end
 	provider.detach(model)
 	CoinFx.clear(model) -- Welle A: Pool-Modelle können später einem anderen Spieler gehören
 	poolPut(poolKey(e), model)
@@ -434,6 +487,9 @@ local function dressUp(e: Entity, model: Model)
 		done = function()
 			if e.model == model then
 				refreshLabel(e) -- Schild über den Hut
+				if e.ghost then
+					setGhost(e, model, true) -- auch der neue Schmuck
+				end
 			end
 		end,
 	})
@@ -550,6 +606,8 @@ local function newEntity(info: ListInfo, ownerUserId: number): Entity
 		rainbowAcc = 0,
 		appliedPos = Vector3.zero,
 		appliedYaw = 0,
+		pitch = 0,
+		roll = 0,
 	}
 end
 
@@ -689,7 +747,13 @@ local function addOwner(player: Player)
 		humanoid = nil,
 		yaw = 0,
 		feetY = 0,
+		lastPos = nil,
+		velocity = Vector3.zero,
+		air = 0,
+		airGoal = 0,
+		nextFloor = 0,
 		dist = 0,
+		near = 0,
 		showCount = 0,
 		lod = LOD_NEAR,
 		removed = false,
@@ -770,6 +834,12 @@ local function visibilityPass(now: number)
 
 	local camera = Workspace.CurrentCamera
 	local camPos = if camera ~= nil then camera.CFrame.Position else Vector3.zero
+	-- 22.12.2026: Herauszoomen (bis CameraMaxZoomDistance = 400) blendet nichts aus. Vorher zählte nur der Abstand zur Kamera,
+	-- darum verschwanden ab 140 Studs Zoom auch die eigenen Begleiter.
+	local ownCharacter = LocalPlayer.Character
+	local ownRoot = ownCharacter and ownCharacter:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local center = if ownRoot ~= nil then ownRoot.Position else camPos
+	local zoom = math.min((center - camPos).Magnitude, LocalPlayer.CameraMaxZoomDistance)
 
 	table.clear(candidates)
 	for player, owner in owners do
@@ -788,7 +858,8 @@ local function visibilityPass(now: number)
 				active = false
 			else
 				owner.dist = (hrp.Position - camPos).Magnitude
-				if owner.dist > V.farDistance then
+				owner.near = (hrp.Position - center).Magnitude
+				if player ~= LocalPlayer and owner.dist > V.farDistance + zoom then
 					active = false
 				end
 			end
@@ -804,7 +875,7 @@ local function visibilityPass(now: number)
 		if aOwn ~= bOwn then
 			return aOwn
 		end
-		return a.dist < b.dist
+		return a.near < b.near
 	end)
 
 	local remaining = math.max(1, math.floor(PERF.maxVisibleTotal * quality + 0.5))
@@ -814,13 +885,13 @@ local function visibilityPass(now: number)
 		local own = owner.player == LocalPlayer
 		local cap: number
 		if own then
-			cap = math.max(V.minOwnVisible, math.floor(PERF.maxOwnVisible * quality + 0.5))
+			cap = PERF.maxOwnVisible -- eigene fallen nie weg, auch wenn beim Herauszoomen die FPS sinken (22.12.2026)
 		else
 			cap = PERF.maxPerOtherPlayer
 		end
-		local n = math.min(#owner.entities, cap, remaining)
+		local n = math.min(#owner.entities, cap, if own then cap else math.max(remaining, 0))
 		owner.showCount = n
-		owner.lod = if owner.dist > V.nearDistance then LOD_MID else LOD_NEAR
+		owner.lod = if not own and owner.dist > V.nearDistance then LOD_MID else LOD_NEAR
 		remaining -= n
 		visibleCount += n
 		if n > 0 then
@@ -866,9 +937,12 @@ end
 -- Bewegung pro Frame
 ---------------------------------------------------------------------------
 
-local function sampleGround(x: number, z: number, fromY: number): number?
-	local origin = Vector3.new(x, fromY + V.rayUp, z)
-	local result = Workspace:Raycast(origin, Vector3.new(0, -(V.rayUp + V.rayDepth), 0), rayParams)
+--- standY = Höhe, auf der der Begleiter gerade steht: auf einer Treppe über dem Spieler beginnt der Strahl dort, sonst
+--- startet er im Boden und der Begleiter versinkt. Steht er mehr als 8 höher (Dach, Brücke), zählt der Spieler.
+local function sampleGround(x: number, z: number, fromY: number, standY: number?): number?
+	local stand = if standY ~= nil and standY - fromY < 8 then standY else fromY
+	local top = math.max(fromY + V.rayUp, stand + 1.2)
+	local result = Workspace:Raycast(Vector3.new(x, top, z), Vector3.new(0, fromY - V.rayDepth - top, 0), rayParams)
 	if result ~= nil then
 		return result.Position.Y
 	end
@@ -878,6 +952,9 @@ end
 local function setAnim(e: Entity, model: Model, name: string)
 	e.anim = name
 	provider.play(model, name)
+	if e.flying and provider.fly ~= nil then
+		provider.fly(model, true) -- nach dem Versteinern ist die Pose neu
+	end
 end
 
 local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vector3, dt: number, now: number)
@@ -900,8 +977,12 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 	-- LOD: mittlere Distanz und stehende Begleiter nur teilweise aktualisieren
 	e.acc += dt
 	local interval = 0
+	local air = owner.air
+	local wantFly = air > (if e.flying then 0.35 else 0.6)
 	if owner.lod == LOD_MID then
-		interval = V.midInterval
+		interval = if air > 0 then V.midInterval / 2 else V.midInterval
+	elseif air > 0 or e.swapAt ~= nil then
+		interval = 0 -- in der Luft jede Frame, sonst ruckelt die Höhe
 	elseif e.anim == "Idle" then
 		interval = V.idleInterval
 	end
@@ -912,7 +993,8 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 	e.acc = 0
 
 	-- Zielplatz in der Formation
-	local worldOffset = rot:VectorToWorldSpace(e.offset)
+	local worldOffset = rot:VectorToWorldSpace(e.offset + Vector3.new(0, 0, FLIGHT.back * air))
+		+ owner.velocity * (air * FLIGHT.lead / V.followSharpness)
 	local dx = ownerPos.X + worldOffset.X - e.pos.X
 	local dz = ownerPos.Z + worldOffset.Z - e.pos.Z
 	local px = e.pos.X
@@ -931,7 +1013,8 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 		e.lastRayPos = Vector3.new(math.huge, 0, math.huge) -- erzwingt Raycast
 		e.groundY = owner.feetY
 		e.groundTarget = owner.feetY
-		if e.anim ~= "Idle" then
+		e.airY = if air > 0 then owner.feetY + FLIGHT.rise else nil
+		if e.anim ~= "Idle" and not e.flying then
 			setAnim(e, model, "Idle")
 		end
 	else
@@ -939,7 +1022,8 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 		local mx = dx * k
 		local mz = dz * k
 		local len = math.sqrt(mx * mx + mz * mz)
-		local maxMove = V.maxFollowSpeed * step
+		-- immer schneller als der Spieler: der Schlitten fliegt mit 50, mit festen 48 fielen sie zurück und sprangen dann nach
+		local maxMove = math.max(V.maxFollowSpeed, owner.velocity.Magnitude * 1.4 + 12) * step
 		if len > maxMove then
 			local f = maxMove / len
 			mx *= f
@@ -957,7 +1041,28 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 
 	-- Geschwindigkeit glätten, Walk/Idle mit Hysterese
 	e.speed += (rawSpeed - e.speed) * (1 - math.exp(-10 * step))
-	if e.anim == "Idle" then
+	if e.swapAt ~= nil then
+		-- Wechsel zwischen Laufen und Fliegen über die Ruhepose, damit Beine und Flügel nicht springen
+		if now >= e.swapAt then
+			e.swapAt = nil
+			e.flying = wantFly
+			if provider.fly ~= nil then
+				provider.fly(model, wantFly)
+			end
+			if wantFly then
+				setAnim(e, model, "Walk")
+			end
+		end
+	elseif wantFly ~= (e.flying == true) then
+		e.swapAt = now + FLIGHT.swap
+		if e.anim ~= "Idle" then
+			setAnim(e, model, "Idle")
+		end
+	elseif e.flying then
+		if e.anim ~= "Walk" then
+			setAnim(e, model, "Walk")
+		end
+	elseif e.anim == "Idle" then
 		if e.speed > V.walkSpeedOn then
 			setAnim(e, model, "Walk")
 		end
@@ -966,7 +1071,9 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 	end
 
 	-- Blickrichtung: beim Laufen in Bewegungsrichtung, im Stand wie der Spieler
-	local targetYaw = if e.anim == "Walk" and moved then e.moveYaw else owner.yaw
+	local walking = if e.flying or e.swapAt ~= nil then e.speed > V.walkSpeedOn else e.anim == "Walk"
+	local targetYaw = if walking and moved then e.moveYaw else owner.yaw
+	local yawBefore = e.yaw
 	e.yaw = lerpAngle(e.yaw, targetYaw, 1 - math.exp(-V.turnSharpness * step))
 
 	-- Boden: Raycast nur nach Bewegung (oder selten zur Sicherheit), mit Budget pro Frame
@@ -975,13 +1082,15 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 	if
 		raysLeft > 0
 		and now >= e.nextRay
-		and (rx * rx + rz * rz > V.rayMoveThreshold * V.rayMoveThreshold or now >= e.refreshAt)
+		and (air > 0 or rx * rx + rz * rz > V.rayMoveThreshold * V.rayMoveThreshold or now >= e.refreshAt)
 	then
 		raysLeft -= 1
 		e.nextRay = now + V.rayMinInterval
 		e.refreshAt = now + V.rayRefreshSeconds
 		e.lastRayPos = Vector3.new(px, 0, pz)
-		e.groundTarget = sampleGround(px, pz, owner.feetY) or owner.feetY
+		-- weit über dem Boden: kein Boden gefunden heisst dort "tief unten", nicht "auf Höhe des Spielers"
+		e.groundTarget = sampleGround(px, pz, owner.feetY, if air > 0 then nil else e.groundY)
+			or (if air > 0 then owner.feetY - V.rayDepth else owner.feetY)
 		if e.snapGround then
 			e.groundY = e.groundTarget
 			e.snapGround = false
@@ -994,20 +1103,39 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 	if e.hover > 0 then
 		y += e.hover + 0.25 * math.sin(now * 2 + e.bobPhase)
 	end
+	if air > 0 then
+		-- Mitfliegen: auf Höhe des Schlittens (jeder etwas anders), nie im Boden oder in einem Dach
+		local goal = owner.feetY + FLIGHT.rise + 0.7 * math.sin(e.bobPhase * 3)
+		local airY = (e.airY or (if e.appliedPos.Y < 1e8 then e.pos.Y else goal))
+		airY += (goal - airY) * (1 - math.exp(-FLIGHT.sharpness * step))
+		e.airY = airY
+		y += (math.max(airY + 0.3 * math.sin(now * 1.7 + e.bobPhase), e.groundY + 0.8) - y) * air
+	else
+		e.airY = nil
+	end
+	-- in die Kurve legen, beim Steigen und Sinken die Nase heben und senken
+	local turn = (e.yaw - yawBefore + math.pi) % TWO_PI - math.pi
+	local lean = 1 - math.exp(-5 * step)
+	e.pitch += (math.clamp((y - e.pos.Y) / step * 0.018, -0.35, 0.35) * air - e.pitch) * lean
+	e.roll += (math.clamp(turn / step * 0.16, -0.4, 0.4) * air - e.roll) * lean
 	local newPos = Vector3.new(px, y, pz)
 	e.pos = newPos
 	local delta = newPos - e.appliedPos
 	if
-		(delta:Dot(delta) > 1e-5 or math.abs(e.yaw - e.appliedYaw) > 1e-3)
+		(air > 0 or delta:Dot(delta) > 1e-5 or math.abs(e.yaw - e.appliedYaw) > 1e-3)
 		-- 19.12.2026: ausserhalb des Bildes nur rechnen; kommt der Begleiter ins Bild, springt er sofort an seinen Platz
 		and (model.Parent == nil or ViewCull.isVisible(newPos, ViewCull.radiusOf(model)))
 	then
 		e.appliedPos = newPos
 		e.appliedYaw = e.yaw
-		model:PivotTo(CFrame.new(newPos) * CFrame.Angles(0, e.yaw, 0))
+		model:PivotTo(CFrame.new(newPos) * CFrame.fromOrientation(e.pitch, e.yaw, e.roll))
 	end
 	if model.Parent == nil then
 		model.Parent = modelFolder
+	end
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		clearView(e, model, camera.CFrame.Position)
 	end
 
 	local animStep = provider.step
@@ -1039,6 +1167,30 @@ local function stepOwner(owner: Owner, dt: number, now: number)
 	local humanoid = owner.humanoid
 	local hip = if humanoid ~= nil then humanoid.HipHeight else 2
 	owner.feetY = pos.Y - (hrp.Size.Y * 0.5 + hip)
+
+	-- Tempo des Spielers und: fliegt er gerade? (22.12.2026, gleiche Schwelle wie walk im ChristmasRideController)
+	local last = owner.lastPos or pos
+	owner.lastPos = pos
+	local flat = Vector3.new(pos.X - last.X, 0, pos.Z - last.Z) / math.max(dt, 1e-3)
+	if flat.Magnitude > 200 then
+		owner.velocity = Vector3.zero -- Teleport
+	else
+		owner.velocity = owner.velocity:Lerp(flat, 1 - math.exp(-8 * dt))
+	end
+	local ride = Rides.byId[owner.player:GetAttribute(Rides.attribute)]
+	if ride ~= nil and ride.fly ~= nil then
+		if now >= owner.nextFloor then
+			owner.nextFloor = now + 0.1
+			local floor = sampleGround(pos.X, pos.Z, owner.feetY)
+			owner.airGoal = if floor ~= nil then math.clamp((owner.feetY - floor - 1.4) / 2.6, 0, 1) else 1
+		end
+	else
+		owner.airGoal = 0
+	end
+	owner.air += (owner.airGoal - owner.air) * (1 - math.exp(-5 * dt))
+	if owner.airGoal == 0 and owner.air < 0.01 then
+		owner.air = 0
+	end
 
 	local rot = CFrame.Angles(0, owner.yaw, 0)
 	local list = owner.entities

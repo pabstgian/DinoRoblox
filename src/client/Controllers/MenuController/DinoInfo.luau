@@ -105,6 +105,7 @@ DinoInfo.blockTexts = {
 	inTeam = "is in your battle team",
 	companion = "is equipped as a pet",
 	inPark = "is in your park",
+	otherWorld = "belongs to the other world", -- 22.12.2026
 	trading = "not possible right now, a trade is running",
 } :: { [string]: string }
 

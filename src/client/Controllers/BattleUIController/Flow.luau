@@ -6,7 +6,7 @@
 	Settings.kampf.search / vs / texts / tips. Nachbau: tools/uiview/neu/screens_kampf.py.
 
 	Flow.search(ctx) -> { show(since), hide(), isVisible(), update(now), destroy() }
-	    ctx = { onCancel() }. Tafel "SUCHE GEGNER" mit hüpfendem Dino, Suchzeit, Leiste bis zum Bot-Gegner
+	    ctx = { onCancel() }. Tafel "SUCHE GEGNER" mit dem Brustbild eines Kämpfers ("???"), Suchzeit, Leiste bis zum Bot-Gegner
 	    (Config.Matchmaking.bot.waitSeconds), wechselnden Kampf-Tipps und rotem ABBRECHEN.
 	Flow.vs(state, opts) -> { update(now), close(), destroy() }
 	    state = Kampfzustand aus init.luau (units, order, you, yourSide, arena, mode, startAt, trainer?).
@@ -20,8 +20,10 @@ local Kit = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForC
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
 local Util = require(script.Parent:WaitForChild("Util") :: ModuleScript)
 local Hud = require(script.Parent:WaitForChild("Hud") :: ModuleScript)
+local Fighter = require(script.Parent:WaitForChild("Fighter") :: ModuleScript)
 
 local Base = require(script.Parent.Parent.Parent.UIStyle.Kit.Base)
+local Aura = require(script.Parent.Parent.Parent.UIStyle.Aura)
 local Theme = Kit.Theme
 local TC = Theme.colors
 local K = Settings.kampf
@@ -43,6 +45,95 @@ end
 ---------------------------------------------------------------------------
 -- Ladebildschirm "Suche Gegner"
 ---------------------------------------------------------------------------
+
+local FIGHTER = {
+	--- Kamera: Abstand, Blickpunkt, Schwenk (rad)
+	distance = 6.7, target = Vector3.new(0, 4.4, 0), fov = 20, swing = math.rad(7),
+	top = Color3.fromRGB(255, 150, 30), bottom = Color3.fromRGB(150, 20, 10),
+	glow = Color3.fromRGB(255, 220, 90), rim = Color3.fromRGB(255, 240, 170),
+	skin = Color3.fromRGB(245, 205, 48), shirt = Color3.fromRGB(13, 105, 172),
+	red = Color3.fromRGB(205, 25, 35), black = Color3.fromRGB(14, 12, 18), white = Color3.fromRGB(250, 250, 245),
+	scar = Color3.fromRGB(190, 80, 50), cord = Color3.fromRGB(90, 55, 30), shade = Color3.fromRGB(5, 3, 12),
+}
+
+--- Brustbild eines grimmigen Kämpfers (22.12.2026, Wunsch des Nutzers): eckige Standard-Figur mit Stirnband,
+--- Kriegsbemalung, Narbe und Zahnkette. Nur Teile, nichts aus dem Netz.
+local function fighterModel(): Model
+	local F = FIGHTER
+	return Fighter.build({
+		skin = F.skin, shirt = F.shirt, band = F.red, gear = "band", mouth = "teeth",
+		scar = true, paint = true, necklace = true, bust = true,
+	})
+end
+
+--- Bühne mit dem noch unbekannten Gegner: Brustbild mit leuchtendem Rand, die Kamera schwenkt leicht.
+local function opponentStage(parent: Instance, width: number): any
+	local F = FIGHTER
+	local box: Frame = Kit.new("Frame", {
+		Name = "Stage", Size = UDim2.new(0, width, 1, 0), BackgroundColor3 = TC.white, BackgroundTransparency = 0, ClipsDescendants = true, ZIndex = 5,
+		corner = Theme.corner.panel, stroke = { color = TC.outline, thickness = 3 },
+		gradient = { top = F.top, bottom = F.bottom },
+	}, parent)
+	local rays: Frame = Kit.rays(box, false, 6, F.glow, 6)
+	rays.Position = UDim2.fromScale(0.5, 0.42)
+	local glow = Aura.glow(box, F.glow, 0.8, 6)
+	glow.Position, glow.Size = UDim2.fromScale(0.5, 0.42), UDim2.fromScale(1.3, 1.2)
+	local cameras: { Camera } = {}
+	local function view(name: string, z: number, ambient: Color3, light: Color3, model: Model)
+		local viewport: ViewportFrame = Kit.new("ViewportFrame", {
+			Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = z,
+			Ambient = ambient, LightColor = light, LightDirection = Vector3.new(0.7, -0.9, 0.75),
+			corner = Theme.corner.panel,
+		}, box)
+		local camera = Instance.new("Camera")
+		camera.FieldOfView = F.fov
+		camera.Parent = viewport
+		viewport.CurrentCamera = camera
+		table.insert(cameras, camera)
+		model.Parent = viewport
+	end
+	local function place(angle: number, lift: number)
+		local at = F.target + CFrame.Angles(0, angle, 0):VectorToWorldSpace(Vector3.new(-1.1, -0.7 + lift, -F.distance))
+		for _, camera in cameras do
+			camera.CFrame = CFrame.lookAt(at, F.target)
+		end
+	end
+	local figure = fighterModel()
+	-- leuchtender Rand: gleiche Figur, etwas grösser und einfarbig, knapp dahinter
+	local outline = figure:Clone()
+	local back = Vector3.new(1.1, 0.7, F.distance).Unit * 0.3
+	for _, d in outline:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Material, d.Color = Enum.Material.Neon, F.rim
+			d.Size += Vector3.one * 0.09
+			d.CFrame += back
+		elseif d:IsA("SpecialMesh") then
+			d.Scale *= 1.07
+		end
+	end
+	view("Outline", 7, Color3.new(1, 1, 1), Color3.new(), outline)
+	view("Figure", 8, Color3.fromRGB(150, 140, 140), Color3.fromRGB(255, 245, 220), figure)
+	place(0, 0)
+	-- unten dunkel, darauf "???"
+	local shade: Frame = Kit.new("Frame", {
+		Name = "Shade", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 0.42),
+		BackgroundColor3 = F.shade, BackgroundTransparency = 0, ZIndex = 9, corner = Theme.corner.panel,
+	}, box)
+	local fade = Instance.new("UIGradient")
+	fade.Rotation = 90
+	fade.Transparency = NumberSequence.new(1, 0.15)
+	fade.Parent = shade
+	Kit.text({
+		Name = "Name", text = "???", font = "title", size = if width < 240 then 32 else 42,
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -4), Size = UDim2.new(1, 0, 0, if width < 240 then 36 else 48), ZIndex = 10,
+	}, box)
+	return {
+		frame = box,
+		step = function(now: number)
+			place(F.swing * math.sin(now * 0.7), 0.12 * math.sin(now * 1.5))
+		end,
+	}
+end
 
 function Flow.search(ctx: any): any
 	local compact = Kit.isCompact()
@@ -83,34 +174,10 @@ function Flow.search(ctx: any): any
 		},
 	})
 	local body = panel.body
-	local iconSize = if compact then S.iconSizeCompact else S.iconSize
-	-- links: hüpfender Dino auf einem Sockel
-	local stage: Frame = Kit.new("Frame", {
-		Name = "Stage",
-		Size = UDim2.new(0, iconSize + 20, 1, 0),
-		ZIndex = 5,
-	}, body)
-	Kit.new("Frame", {
-		Name = "Shadow",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, iconSize * 0.5),
-		Size = UDim2.fromOffset(iconSize * 0.8, iconSize * 0.16),
-		BackgroundColor3 = TC.outline,
-		BackgroundTransparency = 0.55,
-		ZIndex = 5,
-		corner = Theme.corner.round,
-	}, stage)
-	local dino = Kit.text({
-		Name = "Dino",
-		text = "🦖",
-		size = iconSize,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(iconSize + 10, iconSize + 10),
-		ZIndex = 6,
-	}, stage)
+	local stageW = if compact then S.stageWidthCompact else S.stageWidth
+	local stage = opponentStage(body, stageW)
 	-- rechts: Zeit, Leiste bis zum Bot, Tipp
-	local textX = iconSize + 30
+	local textX = stageW + 16
 	local info: Frame = Kit.new("Frame", {
 		Name = "Info",
 		Position = UDim2.fromOffset(textX, 0),
@@ -187,11 +254,7 @@ function Flow.search(ctx: any): any
 		else
 			panel.open()
 		end
-		stopAnim = Kit.fx.animate(dino, function(now: number)
-			local t = now * 3.2
-			dino.Position = UDim2.new(0.5, 0, 0.5, -math.abs(math.sin(t)) * iconSize * 0.22)
-			dino.Rotation = math.sin(t * 0.5) * 8
-		end)
+		stopAnim = Kit.fx.animate(stage.frame, stage.step)
 	end
 	function handle.hide()
 		if not visible then

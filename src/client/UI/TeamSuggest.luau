@@ -15,6 +15,8 @@
 	    1. höhere Seltenheit (rarityOrder aus dem Inventar-Schnappschuss Inventory.GetInventory / Update)
 	    2. höheres Level
 	    3. uid (fest, damit gleiche Dinos immer gleich gewählt werden)
+	22.12.2026 (Wunsch des Nutzers): zuerst die Tiere der Welt, in der der Spieler steht (Drachenwelt: Drachen, sonst
+	Dinos). Nur wenn das nicht für ein volles Team reicht, füllen die stärksten der anderen Welt auf.
 	Dinos in einem laufenden Handel (inTrade = true) werden nicht gewählt.
 
 	    local TeamSuggest = require(UIFolder:WaitForChild("TeamSuggest"))
@@ -37,6 +39,7 @@ end
 	erst bei Gleichstand nach Seltenheit, Level, uid. Ohne Shared.Data (Fehler): die alte Reihenfolge.
 ]]
 local GameData: any = nil
+local Dragons: any = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Dragons") :: ModuleScript)
 do
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local shared = ReplicatedStorage:FindFirstChild("Shared")
@@ -93,8 +96,9 @@ end
 	Die stärksten Dinos aus einer Dino-Liste (Inventar-Schnappschuss `dinos`, auch der ganze Schnappschuss
 	mit Feld `dinos` geht). Rückgabe: uids, stärkster zuerst, höchstens `teamSize`.
 	Weniger als `teamSize` heisst: zu wenige Dinos für ein volles Team.
+	`dragonWorld`: Welt, für die gewählt wird (ohne Angabe: die des Spielers).
 ]]
-function TeamSuggest.pick(dinos: any, teamSize: number?): { string }
+function TeamSuggest.pick(dinos: any, teamSize: number?, dragonWorld: boolean?): { string }
 	local picked: { string } = {}
 	local list = dinos
 	if type(list) == "table" and type(list.dinos) == "table" then
@@ -110,7 +114,14 @@ function TeamSuggest.pick(dinos: any, teamSize: number?): { string }
 			table.insert(candidates, dino)
 		end
 	end
-	table.sort(candidates, TeamSuggest.stronger)
+	local world: boolean = if dragonWorld ~= nil then dragonWorld else Dragons.isActive(game:GetService("Players").LocalPlayer)
+	table.sort(candidates, function(a: any, b: any): boolean
+		local homeA, homeB = Dragons.isDragon(a.dinoId) == world, Dragons.isDragon(b.dinoId) == world
+		if homeA ~= homeB then
+			return homeA
+		end
+		return TeamSuggest.stronger(a, b)
+	end)
 	for index = 1, math.min(size, #candidates) do
 		table.insert(picked, candidates[index].uid)
 	end

@@ -152,25 +152,6 @@ function Strength.teamDinos(profile: any): { DinoLike }
 	return result
 end
 
---[[
-	Level, auf dem ein Dino (dinoId, Variante, Fossil) die Stärke `target` erreicht.
-	Rückgabe: (Level, erreichte Stärke, true wenn das Ziel innerhalb von Level 1 … max liegt).
-	nil bei unbekannter Dino-ID.
-]]
-function Strength.levelFor(dinoId: string, variant: string?, fossilized: boolean?, target: number): (number?, number, boolean)
-	local base = Strength.baseOf(dinoId, variant, fossilized)
-	if base == nil or base <= 0 or not isFiniteNumber(target) then
-		return nil, 0, false
-	end
-	local perLevel: number = Balance.Level.perLevel
-	local multiplier = target / base
-	local exact = 1 + (multiplier - 1) / perLevel
-	local level = math.floor(exact + 0.5)
-	local inRange = level >= 1 and level <= Balance.Level.max
-	level = math.clamp(level, 1, Balance.Level.max)
-	return level, base * Balance.levelMultiplier(level), inRange
-end
-
 --- Relativer Unterschied zweier Stärken: |a − b| / max(a, b), 0 … 1.
 function Strength.difference(a: number, b: number): number
 	local high = math.max(a, b)

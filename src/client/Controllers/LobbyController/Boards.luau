@@ -417,7 +417,8 @@ end
 type SignView = { part: BasePart, family: string?, header: TextLabel, prize: TextLabel,
 	timer: TextLabel }
 local signs: { [BasePart]: SignView } = {}
-local dinoSpots: { [BasePart]: { model: Model?, key: string? } } = {}
+local dinoSpots: { [BasePart]: { model: Model?, key: string?, alive: boolean? } } = {}
+local Animations: any = nil
 local DinoBuilder: any = nil
 local RarityConfig: any = nil
 local VariantConfig: any = nil
@@ -426,6 +427,10 @@ do
 		return require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("DinoBuilder") :: ModuleScript)
 	end)
 	DinoBuilder = if okB then builder else nil
+	local okA, anim = pcall(function()
+		return require(ReplicatedStorage.Shared:WaitForChild("Animations") :: ModuleScript)
+	end)
+	Animations = if okA then anim else nil
 	local okR, rar = pcall(function()
 		return require(ReplicatedStorage.Shared.Config:WaitForChild("Rarities") :: ModuleScript)
 	end)
@@ -773,6 +778,13 @@ local SHOWCASE = {
 	spinSpeed = 0.3, -- rad/s, eine Runde in ca. 21 s
 	spinDistance = 170, -- nur so nah an der Kamera wird gedreht
 	spinHz = 30, -- höchstens so oft pro Sekunde
+	-- 22.12.2026 (Wunsch des Nutzers: "lebende Animationen"): ruhiges Atmen, Schwanz schwingt nach, Kopf schaut leicht.
+	-- Werte für Animations "Idle" (Animations/Profiles), nur für diesen Dino.
+	idle = {
+		breathe = 0.04, plantFeet = true, shift = 0.4, idleTempo = 1.25,
+		tailWagIdle = 0.2, tailLag = 0.9, tailBreath = 0.08,
+		look = 0.16, neckIdle = 0.045, jawIdle = 0.06, armIdle = 0.06,
+	},
 	shiny = { light = Color3.fromRGB(205, 248, 255), a = Color3.fromRGB(120, 228, 255), b = Color3.fromRGB(255, 255, 255) },
 	normal = { light = Color3.fromRGB(255, 228, 160), a = Color3.fromRGB(255, 200, 80), b = Color3.fromRGB(255, 250, 225) },
 }
@@ -924,9 +936,10 @@ local function updateDinos()
 			entry.model:Destroy()
 			entry.model = nil
 		end
+		entry.alive = nil
 		entry.key = key
 		local ok, model = pcall(DinoBuilder.build, dinoId, {
-			variant = variant, scale = 1, detail = "full", animated = false, anchored = true, nameplate = false,
+			variant = variant, scale = 1, detail = "full", animated = Animations ~= nil, anchored = true, nameplate = false, aura = false,
 		})
 		if not ok or model == nil then
 			warn(`[LobbyController] Preis-Dino {dinoId} nicht gebaut: {tostring(model)}`)
@@ -1024,7 +1037,18 @@ local function startRewardSign()
 		lastSpin = t
 		for spot, entry in dinoSpots do
 			local model = entry.model
-			if model and model.Parent and (camera.CFrame.Position - spot.Position).Magnitude < SHOWCASE.spinDistance then
+			local near = model ~= nil and model.Parent ~= nil and (camera.CFrame.Position - spot.Position).Magnitude < SHOWCASE.spinDistance
+			-- 22.12.2026: lebt nur in der Nähe; ausserhalb des Bildes und am Handy spart Animations selbst
+			if model and Animations and near ~= (entry.alive == true) then
+				entry.alive = near
+				if near then
+					pcall(Animations.play, model, "Idle", { profile = SHOWCASE.idle, fadeIn = 0.8 })
+					pcall(Animations.setUpdateInterval, model, 1 / SHOWCASE.spinHz)
+				else
+					pcall(Animations.stop, model)
+				end
+			end
+			if model and near then
 				if not dinoOutOfView(camera, spot.Position, radiusOf(model, spot)) then -- 17.12.2026
 					model:PivotTo(spot.CFrame * CFrame.Angles(0, -0.9 + t * SHOWCASE.spinSpeed, 0))
 				end

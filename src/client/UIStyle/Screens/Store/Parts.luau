@@ -571,6 +571,16 @@ function Parts.sheet(opts: { [string]: any }): any
 			end
 		end,
 	})
+	sheet.panel = panel
+	sheet.close = function()
+		if panel.isOpen() then
+			panel.close()
+		end
+	end
+	if opts.plain then -- 22.12.2026: ohne Liste, der Aufrufer füllt panel.body selbst (Chancen-Tafel)
+		panel.open()
+		return sheet
+	end
 	local list = Kit.scrollList({ parent = panel.body, gap = 4, pad = { l = 6, r = 10, t = 6, b = 6 } })
 	local layout = list:FindFirstChildOfClass("UIListLayout")
 	if layout then
@@ -580,14 +590,8 @@ function Parts.sheet(opts: { [string]: any }): any
 	list.BackgroundTransparency = 0.15
 	Kit.new("UICorner", { CornerRadius = UDim.new(0, Theme.corner.field) }, list)
 	Kit.new("UIStroke", { Color = Theme.colors.fieldStroke, Thickness = Theme.stroke.field }, list)
-	sheet.panel = panel
 	sheet.list = list
 	sheet.buttons = panel.buttons
-	sheet.close = function()
-		if panel.isOpen() then
-			panel.close()
-		end
-	end
 	sheet.isOpen = function()
 		return not closed and panel.isOpen()
 	end
@@ -628,13 +632,14 @@ end
 
 --- Chancen-Tabelle. rows = { { id = Seltenheit, name, values = { Text je Spalte }, highlight? } },
 --- columns = { Titel je Spalte }. Rückgabe: nächste LayoutOrder.
-function Parts.oddsTable(parent: Instance, rows: { any }, columns: { string }, order: number): number
-	local nameW = 0.38
+--- first: Titel der ersten Spalte (sonst "Rarity").
+function Parts.oddsTable(parent: Instance, rows: { any }, columns: { string }, order: number, first: string?): number
+	local nameW = if #columns == 1 then 0.62 else 0.38
 	local colW = (1 - nameW) / math.max(1, #columns)
 	local head: Frame = Kit.new("Frame", { Name = "OddsHead" .. order, Size = UDim2.new(1, -4, 0, 22), LayoutOrder = order }, parent)
 	Kit.text({
 		Name = "Rarity",
-		text = "Rarity",
+		text = first or "Rarity",
 		size = Theme.textSize.small,
 		align = "Left",
 		color = Theme.colors.textDim,
@@ -656,7 +661,7 @@ function Parts.oddsTable(parent: Instance, rows: { any }, columns: { string }, o
 		local style = Theme.rarity(row.id)
 		local strip: Frame = Kit.new("Frame", {
 			Name = "Odds_" .. tostring(row.id),
-			Size = UDim2.new(1, -4, 0, 30),
+			Size = UDim2.new(1, -4, 0, if Kit.isCompact() then 25 else 30),
 			LayoutOrder = order + index,
 			BackgroundColor3 = Theme.colors.white,
 			BackgroundTransparency = 0,

@@ -1671,6 +1671,11 @@ local function openLobby(mode: string?)
 		old:destroy()
 		lobby = rebuilt
 	end
+	if mode ~= nil and BattleConfig.resolveMode(mode) == "BossRaid" then
+		-- 22.12.2026: Boss-Raid steht nicht mehr im Kampf-Fenster, er hat sein eigenes
+		require(script.Parent.RaidController).open()
+		return
+	end
 	callController("MenuController", "closeAll")
 	if mode ~= nil then
 		lobby:setMode(mode)

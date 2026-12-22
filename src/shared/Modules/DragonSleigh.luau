@@ -473,6 +473,60 @@ end
 local TUCK = { LegUpperL = -48, LegUpperR = -48, LegLowerL = -22, LegLowerR = -22, FootL = -30, FootR = -30, FrontUpperL = -58, FrontUpperR = -58, FrontLowerL = 62, FrontLowerR = 62, FrontFootL = -35, FrontFootR = -35 }
 local TAIL = { Tail1 = 1, Tail2 = 2, Tail3 = 3, Tail4 = 4, Tail5 = 5 }
 
+--- Am Boden (22.12.2026, Wunsch des Nutzers): Flügel nach hinten angelegt, Spitzen eingeklappt
+local FOLD = {
+	WingL = A(0, rad(78), 0) * A(0, 0, rad(15)), WingR = A(0, rad(-78), 0) * A(0, 0, rad(-15)),
+	WingTipL = A(0, 0, rad(60)), WingTipR = A(0, 0, rad(-60)),
+}
+--- Beine: Gelenke von oben nach unten, Takt im Trab (über Kreuz) und im Galopp (Bogenmass)
+local LEGS = {
+	{ "LegUpperL", "LegLowerL", "FootL", 0, 0 }, { "LegUpperR", "LegLowerR", "FootR", math.pi, 0.6 },
+	{ "FrontUpperL", "FrontLowerL", "FrontFootL", math.pi, math.pi + 0.3 }, { "FrontUpperR", "FrontLowerR", "FrontFootR", 0, math.pi + 0.9 },
+}
+
+--- Boden-Pose über die Flugpose mischen. walk 0..1 = wie weit am Boden, speed = Tempo. Rückgabe: Auf und Ab, Nicken.
+function DragonSleigh.walk(model, state, dt, walk, speed, steer)
+	local M = state.motors
+	local k = 1 - math.exp(-6 * dt)
+	state.step = (state.step or 0) + (math.clamp(speed / 9, 0, 1) - (state.step or 0)) * k
+	state.gallop = (state.gallop or 0) + (math.clamp((speed - 16) / 10, 0, 1) - (state.gallop or 0)) * k
+	state.gait = ((state.gait or state.phase) + dt * math.min(speed * 0.6, 14.5)) % (2 * math.pi)
+	state.calm = (state.calm or state.phase) + dt
+	local gallop, calm = state.gallop, state.calm
+	local stride = state.step * (0.42 + 0.2 * gallop)
+	local function blend(name, pose)
+		local j = M[name]
+		if j then
+			j.Transform = j.Transform:Lerp(pose, walk)
+		end
+	end
+	for _, leg in LEGS do
+		local p = state.gait + leg[4] + (leg[5] - leg[4]) * gallop
+		-- Fuss am Boden nach hinten, dann mit gebeugtem Knie nach vorne
+		local thigh = math.cos(p) * stride
+		local knee = -math.max(-math.sin(p), 0) * stride * 1.5
+		for i, turn in { thigh, knee, -(thigh + knee) } do
+			local j = M[leg[i]]
+			if j then
+				j.Transform = A(rad(TUCK[leg[i]]), 0, 0):Lerp(A(turn, 0, 0), walk)
+			end
+		end
+	end
+	for name, pose in FOLD do
+		blend(name, pose)
+	end
+	-- Hals aufrecht, atmet ruhig und nickt im Schritt; Kopf bleibt waagrecht
+	local nod = math.sin(calm * 1.5) * rad(1.2) + math.sin(state.gait * 2) * rad(1.6) * state.step - rad(5) * gallop
+	for _, name in { "Neck", "Neck2", "Neck3" } do
+		blend(name, A(nod, math.sin(calm * 0.5) * rad(3) * (1 - state.step) + steer * 0.38, 0))
+	end
+	blend("Head", A(-nod * 2.7, steer * 0.35, 0))
+	for name, i in TAIL do
+		blend(name, A(rad(1.5), math.sin(calm * 1.3 - 0.6 * i) * rad(4 + 3 * state.step) - steer * 0.3, 0))
+	end
+	return math.abs(math.sin(state.gait)) * 0.1 * state.step * (1 + gallop), math.sin(state.gait) * 0.05 * gallop * state.step
+end
+
 --- Flugpose und Flügelschlag. Rückgabe: Auf und Ab des Körpers (Studs), das der Aufrufer auf den Drachen gibt.
 --- steer = Kurve in Radiant (+ = links): Hals schaut hinein, Schwanz schwingt nach.
 function DragonSleigh.flap(model, state, dt, amount, steer)
@@ -650,6 +704,9 @@ function DragonSleigh.ride(opts)
 	return model
 end
 
+--- Am Boden: so weit reicht ein Drache vor seine Mitte, und näher als NEAR kommt er dem Schlitten nie
+local HALF, NEAR = 4.6, 5.2
+
 --- Je Bild, nachdem der Schlitten steht: Drachen, Flügel, Zügel, Spur
 function DragonSleigh.follow(model, dt, now, info)
 	local team = teams[model]
@@ -666,13 +723,65 @@ function DragonSleigh.follow(model, dt, now, info)
 	team.amount += (math.clamp(info.speed / 40 + math.max(rise, 0) / 14, 0, 1) - team.amount) * k
 	team.pitch += (math.clamp(rise * 0.03, -0.3, 0.3) - team.pitch) * k
 	local base = model.PrimaryPart.CFrame * A(0, team.bend, 0)
+	-- gelandet: waagrecht vor dem Schlitten, jeder Drache auf seinem eigenen Boden
+	local walk = info.walk or 0
+	local level = nil
+	if walk > 0 then
+		local ahead = V(base.LookVector.X, 0, base.LookVector.Z)
+		level = CFrame.lookAlong(base.Position, if ahead.Magnitude > 0.01 then ahead.Unit else V(0, 0, -1))
+		-- 22.12.2026: vor Wänden und in engen Gängen rücken die Drachen zum Schlitten, statt hineinzulaufen
+		if now >= (team.nextRoom or 0) then
+			team.nextRoom = now + (if info.own then 0.1 else 0.25)
+			local dir, right = level.LookVector, level.RightVector
+			local foot = V(level.X, info.ground.Y, level.Z)
+			local function room(from)
+				return math.clamp(info.free(from, dir, TEAM.forward + HALF) - HALF, NEAR, TEAM.forward)
+			end
+			local middle = room(foot)
+			for _, d in team.dragons do
+				local side = right * d.side
+				d.goWide = math.clamp(info.free(foot, side, TEAM.side + 1.6) - 1.6, 1.7, TEAM.side)
+				d.goFar = math.min(middle, room(foot + side * d.goWide))
+			end
+		end
+	end
 	for _, d in team.dragons do
 		-- der innere Drache schlägt ruhiger und taucht ab, der äussere holt aus und steigt
 		local outer = d.side * team.bend
 		local dip = DragonSleigh.flap(d.model, d.flap, dt, math.clamp(team.amount + outer * 0.6, 0, 1), team.steer)
 		local sway = math.sin(now * 0.9 + d.side) * 0.25
-		d.model.PrimaryPart.CFrame = base * at(d.side * TEAM.side + sway, TEAM.lift + dip + team.pitch * 4 + outer * 1.8, -TEAM.forward - outer * 1.6)
+		local target = base * at(d.side * TEAM.side + sway, TEAM.lift + dip + team.pitch * 4 + outer * 1.8, -TEAM.forward - outer * 1.6)
 			* A(team.pitch, team.steer * 0.35, team.bend * 0.95)
+		if level then
+			local near = 1 - math.exp(-7 * dt)
+			d.wide = (d.wide or TEAM.side) + (d.goWide - (d.wide or TEAM.side)) * near
+			d.far = (d.far or TEAM.forward) + (d.goFar - (d.far or TEAM.forward)) * near
+			local spot = (level * at(d.side * d.wide, 0, -d.far - outer * 1.6)).Position
+			-- eigene Rampe über die Stufen; gesucht wird dort, wo er nach der Steigung des Schlittens stehen müsste
+			local guess = info.ground.Y + info.tilt * d.far
+			local floor, tilt = info.ramp(d, V(spot.X, if d.y and math.abs(d.y - guess) < 5 then d.y else guess, spot.Z), level.LookVector)
+			local goal = floor or guess
+			d.y = if d.y and math.abs(d.y - goal) < 8 then d.y + (goal - d.y) * (1 - math.exp(-25 * dt)) else goal
+			d.tilt = (d.tilt or 0) + ((if floor then tilt else info.tilt) - (d.tilt or 0)) * (1 - math.exp(-14 * dt))
+			-- kein Boden unter ihm (Kante, schmale Brücke): dieser Drache fliegt weiter
+			d.stand = (d.stand or 1) + ((if floor then 1 else 0) - (d.stand or 1)) * (1 - math.exp(-8 * dt))
+			local on = walk * d.stand
+			local hop, nick = DragonSleigh.walk(d.model, d.flap, dt, on, info.speed, team.steer)
+			-- Pfoten liegen 0,13 über dem Nullpunkt des Modells
+			local stand = CFrame.lookAlong(V(spot.X, d.y - 0.13 + hop, spot.Z), level.LookVector + V(0, d.tilt, 0))
+			target = target:Lerp(stand * A(nick, team.steer * 0.35, 0), on)
+			d.walked = true
+		elseif d.walked then
+			-- wieder in der Luft: Beine anziehen
+			d.walked, d.y, d.track, d.tilt, d.stand = false, nil, nil, nil, nil
+			for name, deg in TUCK do
+				local j = d.flap.motors[name]
+				if j then
+					j.Transform = A(rad(deg), 0, 0)
+				end
+			end
+		end
+		d.model.PrimaryPart.CFrame = target
 	end
 	for _, update in team.reins do
 		update(now)

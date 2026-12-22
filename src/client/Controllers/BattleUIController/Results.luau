@@ -735,7 +735,7 @@ function Results:show(result: any)
 	-- 15.12.2026 (Wunsch des Nutzers): grosses, einfaches Banner: SIEG! / NIEDERLAGE / ABGEBROCHEN
 	-- 16.12.2026 (Wunsch des Nutzers): sitzt über dem Fenster (nicht mehr über der Titelleiste), kräftiger
 	-- Farbverlauf statt grauer Box, weisse Schrift mit Kontur, beim Sieg zwei Sterne.
-	local panelFrame = holder:FindFirstChild("Panel_Ergebnis")
+	local panelFrame: Frame? = panel.holder
 	local family = if aborted then Theme.families.collect elseif won then Theme.families.green else Theme.families.progress
 	local bannerW = if compact then KR.bannerWidthCompact else KR.bannerWidth
 	local banner: Frame = Kit.new("Frame", {

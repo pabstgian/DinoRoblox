@@ -75,10 +75,10 @@ local Packs = {}
 Packs.extra = {} :: { [string]: { order: number?, description: string? } }
 
 --- Mindestabstand zwischen zwei Ei-Käufen eines Spielers (Sekunden; gilt auch für Auto Open). OFFEN.
-Packs.purchaseCooldownSeconds = 1.5
+Packs.purchaseCooldownSeconds = 1 -- 22.12.2026 (Wunsch des Nutzers: "Open again" ohne lange Wartezeit): vorher 1.5
 
 --- Fast Open (Gamepass oder Zeit-Boost): kürzerer Abstand zwischen zwei Ei-Käufen (Sekunden). OFFEN.
-Packs.fastOpenCooldownSeconds = 0.75
+Packs.fastOpenCooldownSeconds = 0.5 -- 22.12.2026: vorher 0.75
 
 --- Der Server akzeptiert einen Kauf minimal früher (Netzwerk-Schwankung, nicht stapelbar). Sekunden.
 Packs.cooldownToleranceSeconds = 0.15

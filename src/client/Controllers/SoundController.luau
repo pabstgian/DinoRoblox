@@ -257,6 +257,22 @@ function SoundController.play(key: string, opts: PlayOptions?): Sound?
 	sound.Volume = (tonumber(entry.volume) or 1) * (o.volume or 1)
 	sound.PlaybackSpeed = pitch
 	sound.SoundGroup = sfxGroup
+	local highCut = tonumber(entry.highCut)
+	if highCut ~= nil and highCut > 0 then
+		local eq = Instance.new("EqualizerSoundEffect")
+		eq.LowGain = 0
+		eq.MidGain = -highCut / 4
+		eq.HighGain = -highCut
+		eq.Parent = sound
+	end
+	local reverb = tonumber(entry.reverb)
+	if reverb ~= nil and reverb > 0 then
+		local hall = Instance.new("ReverbSoundEffect")
+		hall.DecayTime = reverb
+		hall.Density, hall.Diffusion = 1, 1
+		hall.DryLevel, hall.WetLevel = 0, -3
+		hall.Parent = sound
+	end
 	local parent = o.parent
 	sound.Parent = if parent ~= nil and parent.Parent ~= nil then parent else sfxFolder
 
@@ -276,7 +292,14 @@ function SoundController.play(key: string, opts: PlayOptions?): Sound?
 	local maxSeconds = tonumber(entry.maxSeconds)
 	if maxSeconds ~= nil and maxSeconds > 0 then
 		local fade = math.max(tonumber(entry.fadeSeconds) or 0.5, 0)
-		task.delay(maxSeconds, function()
+		task.spawn(function()
+			-- 22.12.2026: erst zählen, wenn der Ton wirklich läuft. Vorher war ein kurzer Ton (Geschenk) manchmal
+			-- schon wieder weg, bevor er geladen war.
+			local waited = 0
+			while not done and sound.TimePosition <= 0 and waited < 5 do
+				waited += task.wait()
+			end
+			task.wait(maxSeconds)
 			if done then
 				return
 			end

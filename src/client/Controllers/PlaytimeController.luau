@@ -113,8 +113,10 @@ local SETTINGS = {
 	skipWidthCompact = 206,
 	skipHeight = 46,
 	skipHeightCompact = 36,
-	--- Farben der kleinen Felder der Reihe nach (Theme.families / Theme.buttons; "diamond" = Variante Shiny).
-	tileColors = { "collect", "progress", "economy", "robux", "social", "diamond" },
+	--- 22.12.2026 (Wunsch des Nutzers): Farbe nach Art der Belohnung, damit sich das Icon abhebt (vorher der Reihe nach:
+	--- blauer Knochen auf blauem Feld). Münzen wechseln ab; Dinos haben die Farbe ihrer Seltenheit.
+	coinColors = { "collect", "green", "progress" },
+	kindColors = { Currency = "amber", Boost = "social", Potion = "green", SessionPass = "economy" },
 	--- Noppen auf den Feldern (Deckkraft = 1 - Wert).
 	tileStudsTransparency = 0.86,
 	--- Regenbogen des grossen Feldes: Grad pro Sekunde.
@@ -127,11 +129,11 @@ local KIND_ICONS: { [string]: string } = {
 	Potion = "luckPotion",
 	Currency = "currency",
 	Boost = "boost",
-	SessionPass = "pass",
+	SessionPass = "season", -- 22.12.2026: Season Pass (Bild wie die Kachel im HUD)
 	Dino = "dino",
 }
 local PASS_ICONS: { [string]: string } = {
-	TripleOpen = "pack",
+	TripleOpen = "tripleOpen",
 	AutoOpen = "draw",
 	FastOpen = "speed",
 	Luck2x = "luck",
@@ -235,15 +237,27 @@ if type(PlaytimeRewards.rewards) == "table" then
 	end
 end
 
---- Farbpaar eines kleinen Feldes.
-local function tilePair(index: number): any
-	local key = SETTINGS.tileColors[((index - 1) % #SETTINGS.tileColors) + 1]
-	local pair = Theme.families[key] or Theme.buttons[key]
-	if pair then
-		return pair
+--- Farbpaar eines kleinen Feldes. list = alle Belohnungen (zählt die Münz-Felder davor).
+local function tilePair(reward: any, list: { any }): any
+	local kind = tostring(reward.kind)
+	if kind == "Dino" and type(reward.rarity) == "string" then
+		local base: Color3 = Theme.rarity(reward.rarity).color
+		return { top = Theme.shade(base, 1.25), bottom = Theme.shade(base, 0.55) }
 	end
-	local base: Color3 = Theme.variants.Diamond.color
-	return { top = Theme.shade(base, 1.15), bottom = Theme.shade(base, 0.6) }
+	local key = SETTINGS.kindColors[kind]
+	if key == nil then
+		local n = 0
+		for _, other in list do
+			if other.kind == reward.kind then
+				n += 1
+			end
+			if other == reward then
+				break
+			end
+		end
+		key = SETTINGS.coinColors[(math.max(n, 1) - 1) % #SETTINGS.coinColors + 1]
+	end
+	return Theme.families[key] or Theme.families.collect
 end
 
 --- (Menge gross, Name klein) eines Feldes. reward = Eintrag aus Playtime.State.rewards.
@@ -267,10 +281,10 @@ local function rewardTexts(reward: any, s: any): (string, string)
 		if type(pass) == "table" and reward.status == "claimed" and type(pass.name) == "string" then
 			return pass.name, "until you leave the server"
 		end
-		return "Gamepass", "random, until you leave"
+		return "Season Pass", "until you leave the server" -- 22.12.2026 (Wunsch des Nutzers)
 	elseif kind == "Dino" then
 		-- 13.12.2026: Login-Serie (Dino einer Seltenheit)
-		return "1× Dino", tostring(reward.label or "")
+		return tostring(reward.label or "1× Dino"), t(if reward.dragon == true then "dailyRandomDragon" else "dailyRandomDino")
 	end
 	return tostring(reward.label or kind), ""
 end
@@ -418,12 +432,25 @@ local function buildTile(parent: Frame, reward: any, pair: any, size: Vector2, p
 	local wantIcon = if big then math.min(w * 0.62, h * 0.4) else math.min(h * 0.4, w * 0.8) -- 13.12.2026: nie breiter als das Feld
 	local iconSize = math.floor(math.max(16, math.min(wantIcon, iconBottom - timeBottom)))
 	local iconName = iconOf(reward)
-	local icon = Kit.icon(iconName, iconSize, frame, {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0, math.floor((timeBottom + iconBottom) / 2)),
-		Rotation = -8,
-		ZIndex = 8,
-	})
+	local iconAt = UDim2.new(0.5, 0, 0, math.floor((timeBottom + iconBottom) / 2))
+	local icon: GuiObject
+	if type(reward.previewDino) == "string" then
+		-- 22.12.2026 (Wunsch des Nutzers): Bild eines Dinos, den man hier bekommen kann (Tag 7 in Regenbogen)
+		local room = math.max(16, iconBottom - timeBottom)
+		icon = Kit.portrait(frame, reward.previewDino, reward.variant, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = iconAt,
+			Size = UDim2.fromOffset(math.floor(math.min(w - 10, room * 1.5)), room),
+			ZIndex = 7,
+		})
+	else
+		icon = Kit.icon(iconName, iconSize, frame, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = iconAt,
+			Rotation = if iconName == "tripleOpen" then 0 else -8,
+			ZIndex = 8,
+		})
+	end
 
 	local amountLabel: TextLabel = Kit.text({
 		Name = "Amount",
@@ -471,8 +498,8 @@ local function buildTile(parent: Frame, reward: any, pair: any, size: Vector2, p
 		end
 		for _, entry in s.rewards do
 			if type(entry) == "table" and entry.minutes == reward.minutes and entry.status == "ready" then
-				-- 13.12.2026: holt alles Bereite inkl. Abhol-Fach (die Fusszeile mit "Abholen (N)" gibt es nicht mehr)
-				claimWhat("all", nil)
+				-- 22.12.2026 (Wunsch des Nutzers): nur dieses Feld, vorher holte ein Klick alles ab
+				claimWhat(reward.minutes, nil)
 				return
 			end
 		end
@@ -619,7 +646,7 @@ local function buildDailyTiles(v: any, size: Vector2, headerH: number, gap: numb
 			position = UDim2.fromOffset((smallIndex % columns) * (smallW + gap), (smallIndex // columns) * (smallH + gap))
 			smallIndex += 1
 		end
-		local tile: any = buildTile(v.dailyGrid, spec, tilePair(index), tileSize, position, reward.big == true)
+		local tile: any = buildTile(v.dailyGrid, spec, tilePair(reward, list), tileSize, position, reward.big == true)
 		tile.day = day
 		table.insert(v.dailyTiles, tile)
 	end
@@ -644,6 +671,13 @@ local function ensureTiles(v: View, rewards: { any })
 	-- 13.12.2026: Login-Serie (neu bauen, sobald ihre Liste da ist)
 	local dailyState = if type(current) == "table" and type(current.daily) == "table" then current.daily else nil
 	table.insert(parts, "d" .. tostring(if dailyState and type(dailyState.rewards) == "table" then #dailyState.rewards else 0))
+	if dailyState and type(dailyState.rewards) == "table" then
+		for _, reward in dailyState.rewards do
+			if type(reward) == "table" and reward.previewDino ~= nil then
+				table.insert(parts, tostring(reward.previewDino)) -- neues Zeitalter offen: anderes Bild
+			end
+		end
+	end
 	local key = table.concat(parts, ",")
 	if key == v.tilesKey then
 		return
@@ -687,7 +721,7 @@ local function ensureTiles(v: View, rewards: { any })
 		local tile = buildTile(
 			v.grid,
 			reward,
-			tilePair(index),
+			tilePair(reward, small),
 			Vector2.new(smallW, smallH),
 			UDim2.fromOffset(col * (smallW + gap), row * (smallH + gap)),
 			false
@@ -733,15 +767,7 @@ local function paintTile(tile: Tile, reward: any, s: any, seconds: number)
 		tile.statusKey = color
 		tile.status.setColor(color)
 	end
-	tile.status.setText(text)
-	-- Abgeholt: Feld leicht blass
-	local claimed = reward.status == "claimed"
-	local icon: any = tile.icon
-	if icon:IsA("TextLabel") then
-		icon.TextTransparency = if claimed then 0.45 else 0
-	elseif icon:IsA("ImageLabel") then
-		icon.ImageTransparency = if claimed then 0.45 else 0
-	end
+	tile.status.setText(text) -- 22.12.2026 (Wunsch des Nutzers): abgeholte Icons bleichen nicht mehr aus
 end
 
 --- Fusszeile: Spielzeit / Pause / alles abgeholt, Faktor, Abhol-Fach, "Abholen (N)".
@@ -827,13 +853,6 @@ local function paintDaily(v: any, s: any)
 					tile.status.setColor(color)
 				end
 				tile.status.setText(label)
-				local claimed = reward.status == "claimed"
-				local icon: any = tile.icon
-				if icon:IsA("TextLabel") then
-					icon.TextTransparency = if claimed then 0.45 else 0
-				elseif icon:IsA("ImageLabel") then
-					icon.ImageTransparency = if claimed then 0.45 else 0
-				end
 				break
 			end
 		end
@@ -842,7 +861,7 @@ local function paintDaily(v: any, s: any)
 	v.dailyStreak.Text = if streak == 1 then t("dailyStreakOne") else t("dailyStreak", { days = streak })
 	v.dailyCountdown.Text = if daily.claimedToday == true
 		then t("dailyNewIn", { time = duration(nextIn) })
-		else t("dailyHint")
+		else t(if Kit.isCompact() then "dailyHintShort" else "dailyHint")
 end
 
 local function render()
@@ -1233,6 +1252,10 @@ function PlaytimeController.open(): boolean
 	if not v.panel.isOpen() then
 		v.panel.open()
 		render()
+		-- 22.12.2026: Das Abhol-Fach (war beim Abholen kein Platz) kommt beim Öffnen von selbst, ein eigenes Feld hat es nicht
+		if type(s) == "table" and (tonumber(s.mailboxCount) or 0) > 0 then
+			claimWhat("mailbox", nil)
+		end
 		if UserInputService.GamepadEnabled then
 			GuiService.SelectedObject = v.claimAll.button
 		end
@@ -1321,18 +1344,18 @@ end
 ---------------------------------------------------------------------------
 -- 22.12.2026 (Wunsch des Nutzers, Entwurf A "Schatztruhe"): runde goldene Leiste, links ragt eine leuchtende Goldtruhe
 -- heraus und hüpft leicht. Oben in der Mitte (Band "hud", unter den Menüs), fällt mit Feder herein. Knopf
--- "ABHOLEN!" holt alles ab (Playtime.Claim("all")), ein Tipp auf das Banner öffnet die Tafel. Verschwindet nach
+-- "ABHOLEN!" holt die eine bereite Belohnung ab (bei mehreren geht die Tafel auf), ein Tipp auf das Banner öffnet die Tafel. Verschwindet nach
 -- BANNER.seconds, beim Abholen oder wenn die Tafel aufgeht.
 local BANNER = {
 	seconds = 8, -- 19.12.2026 (Wunsch des Nutzers: kürzer): vorher 15
-	size = Vector2.new(396, 74), -- nur die Leiste, die Truhe ragt links heraus
-	sizeCompact = Vector2.new(272, 54),
+	size = Vector2.new(448, 74), -- nur die Leiste, die Truhe ragt links heraus (22.12.2026 breiter, vorher 396 / 272)
+	sizeCompact = Vector2.new(310, 54),
 	chest = 1.3, -- Grösse der Truhe im Verhältnis zur Leistenhöhe
 	chestOut = 0.42, -- so weit ragt sie links heraus (Anteil der Leistenhöhe)
 	top = 14, -- Platz für die Truhe über der Leiste
 	topCompact = 10,
-	buttonW = 108,
-	buttonWCompact = 88,
+	buttonW = 122,
+	buttonWCompact = 92,
 	scale = (require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("NoticeScale") :: ModuleScript) :: any) :: number, -- 19.12.2026 (Wunsch des Nutzers): etwas kleiner
 }
 local banner: { frame: Frame, scale: UIScale, stops: { () -> () }, token: number }? = nil
@@ -1376,6 +1399,15 @@ local function topBusy(): boolean
 	return false
 end
 
+--- 22.12.2026 (Meldung des Nutzers: Tränke und "REWARD READY!" überlappen): Solange dieses Attribut am PlayerGui steht,
+--- ist die Leiste der Tränke und Boosts weg (MenuController/BoostHud).
+local function flagBanner(on: boolean)
+	local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+	if playerGui then
+		playerGui:SetAttribute("DinosaurrRewardReady", if on then true else nil)
+	end
+end
+
 function hideBanner()
 	local b = banner
 	banner = nil
@@ -1393,6 +1425,9 @@ function hideBanner()
 	)
 	tween.Completed:Connect(function()
 		frame:Destroy()
+		if banner == nil then -- sonst steht schon das nächste Banner da
+			flagBanner(false)
+		end
 	end)
 	tween:Play()
 end
@@ -1401,6 +1436,19 @@ end
 --- EINMAL berechnet und bleiben dann fest (kein TextScaled/TextWrapped, das brach bei jedem Puls anders um).
 local function fitBannerText(label: TextLabel, width: number, height: number, maxLines: number, maxSize: number)
 	local service = game:GetService("TextService")
+	-- 22.12.2026 (Meldung des Nutzers: der Knopf verdeckt "BEREIT"): Roblox übersetzt den Text erst beim Zeichnen, "BELOHNUNG
+	-- BEREIT!" ist viel länger als "REWARD READY!". Darum die übersetzte Fassung messen. Ihr Text bleibt, wie er ist (mit
+	-- eigenen Umbrüchen fände Roblox die Übersetzung nicht mehr).
+	local okShown, shownText = pcall(function()
+		return (label :: any).LocalizedText
+	end)
+	if okShown and type(shownText) == "string" and shownText ~= "" and shownText ~= label.Text then
+		local wide = (service :: any):GetTextSize(shownText, 100, label.Font, Vector2.new(100000, 100000)).X
+		label.TextScaled = false
+		label.TextWrapped = false
+		label.TextSize = math.max(math.floor(math.min(width * 0.94 / (math.max(wide, 1) / 100), height / 1.05, maxSize)), 8)
+		return
+	end
 	local words = string.split(label.Text, " ")
 	local function measure(text: string): number
 		return math.max((service :: any):GetTextSize(text, 100, label.Font, Vector2.new(100000, 100000)).X, 1)
@@ -1576,6 +1624,7 @@ local function showBanner(labels: { string })
 				PlaytimeController.claim()
 			end,
 		})
+		fitBannerText(claimButton.label, buttonW - 20, size.Y * 0.5, 1, if compact then 14 else 19)
 		local buttonPulse = Kit.new("UIScale", { Name = "Attention" }, claimButton.body)
 		table.insert(stops, Kit.fx.pulse(buttonPulse, "Scale", 1, 1.05, 0.6))
 
@@ -1587,6 +1636,7 @@ local function showBanner(labels: { string })
 		bannerToken += 1
 		local token = bannerToken
 		banner = { frame = frame, scale = scale, stops = stops, token = token }
+		flagBanner(true)
 
 		-- Hereinfallen mit Feder, danach sanftes Pulsieren
 		frame.Position = UDim2.new(0.5, shift, 0, -size.Y)
@@ -1612,6 +1662,7 @@ local function showBanner(labels: { string })
 	end)
 	if not ok then
 		warn(`[Playtime] Banner fehlgeschlagen: {tostring(err)}`)
+		hideBanner()
 		for _, label in labels do
 			toast(t("ready", { label = label }), "success", 8)
 		end
@@ -1732,9 +1783,29 @@ claimWhat = function(what: any, _tile: Tile?)
 	end)
 end
 
---- Knopf "Abholen (N)": Abhol-Fach und alle bereiten Belohnungen.
+--- Knopf im Banner. 22.12.2026 (Wunsch des Nutzers: nie alles auf einmal): Ist genau eine Belohnung bereit, wird sie
+--- abgeholt, bei mehreren geht das Fenster auf und man holt jede einzeln.
 function PlaytimeController.claim()
-	claimWhat("all", nil)
+	local s = current
+	if type(s) ~= "table" then
+		return
+	end
+	local ready: { any } = {}
+	if s.enabled == true and type(s.rewards) == "table" then
+		for _, entry in s.rewards do
+			if type(entry) == "table" and entry.status == "ready" then
+				table.insert(ready, entry.minutes)
+			end
+		end
+	end
+	if dailyReady(s) > 0 then
+		table.insert(ready, "daily")
+	end
+	if #ready == 1 then
+		claimWhat(ready[1], nil)
+	else
+		PlaytimeController.open()
+	end
 end
 
 --- Chancen zeigen (Roblox-Regel vor bezahltem Zufall): Chancen-Dialog der Menüs, sonst einfache Bestätigung.

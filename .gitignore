@@ -31,3 +31,9 @@ Alt/
 
 # Fremde Icon-/UI-Pakete und Referenz-Screenshots (Quelle fuer tools/uiassets): nicht ins oeffentliche Repo
 UiPictures/
+
+# Browser-Profil aus einem Werkzeuglauf (enthaelt private Browserdaten): nie versionieren
+src/prof2/
+
+# Blender-Sicherungskopien
+*.blend1

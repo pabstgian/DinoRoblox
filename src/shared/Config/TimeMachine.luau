@@ -83,7 +83,7 @@ TimeMachine.text = {
 	guideBody = "Go to the Travel sign and pick a Dragon World.",
 	guideLabel = "Travel",
 	busy = "Finish your battle or trade first.",
-	welcome = "Welcome to the {world}!",
+	welcome = "Welcome to {world}!", -- ohne "the", siehe Config/Travel
 	fallen = "Whoops! Back to the island.",
 }
 

@@ -650,6 +650,35 @@ local function lobbyTribune(ctx: any, set: any, th: any)
 	return { at = at, H = H, top = top, r0 = r0 }
 end
 
+--[[
+	Unsichtbare Grenze an der Eier-Tribüne (22.12.2026, Wunsch des Nutzers: "Grenze genau an der Tribüne"). Seiten wie in
+	der Dino-Lobby (LobbyDetail/Tribune "TribuneBoundary"). Dort steht neben der Tribüne Fels, hier läge der Insel-Rand
+	frei: darum links und rechts je eine Wand auf der Linie der hinteren Platzmauer bis über den Insel-Rand.
+	CanQuery aus: der Drachen-Schlitten (DragonFlight, Strahlen) hebt sich nicht darüber, er hat Config/RideBounds.
+]]
+local function lobbyBoundary(ctx: any)
+	local T = M.Map.getLayout().tribune
+	local tr = M.Map.lobby.tribune
+	local thick, height = tr.side[1], T.top + tr.boundary
+	local r0 = T.tiers[1].front
+	local r = (r0 + T.outer) / 2
+	local made: { BasePart } = {}
+	for _, dir in { -1, 1 } do
+		local a = dir * T.halfAngle
+		local pos = V3(T.center.x + r * math.sin(a), height / 2, T.center.z - r * math.cos(a))
+		local cf = CF(pos) * ANG(0, -a, 0) * CF(dir * thick / 2, 0, 0)
+		table.insert(made, part(ctx, "TribuneBoundary", cf, V3(thick, height, T.outer - r0), WHITE, SOLID))
+		local x0, x1 = dir * 67, dir * 137
+		table.insert(made, rect(ctx, "TribuneBoundary", math.min(x0, x1), math.max(x0, x1), -60, -57, -1, M.Map.lobby.boundary.height, WHITE, SOLID) :: BasePart)
+	end
+	for _, p in made do
+		p.Transparency = 1
+		p.CastShadow = false
+		p.CanQuery = false
+		p.CanTouch = false
+	end
+end
+
 --- Echte Ei-Modelle (ServerStorage.MapModels.Eggs, je Stufe ein Zeitalter) auf Sockeln. Slots aus Config/DragonEggs
 --- zeigen das Drachen-Ei der Welt (19.12.2026).
 local function lobbyEggs(ctx: any, th: any, setId: string)
@@ -1466,10 +1495,11 @@ end
 	Baut die Stationen der Haupt-Lobby (Originalcode) an ihre Plätze auf der Insel `setId`, in den Farben aus
 	STATION_LOOK, in den Ordner `out`.
 	  live = false  gespeicherter Stand: Rück-Portal und die anderen Stationen nur zum Ansehen (Attribut Attrappe)
+	  parkLive      Park-Portal trotz live = false echt (22.12.2026, Unterwasserwelt: dort baut niemand Stationen nach)
 	  live = true   DragonArenaService: echte Stationen mit Prompts, Tags und Eiern, ohne Rück-Portal (das bleibt stehen)
 	Rückgabe: Kennung der Fusions-Maschine für Fuser.getModel, Teilezahl.
 ]]
-function SkyWorldBuilder.buildStations(setId: string, out: Instance, live: boolean): (string?, number)
+function SkyWorldBuilder.buildStations(setId: string, out: Instance, live: boolean, parkLive: boolean?): (string?, number)
 	mods()
 	local set = findSet(setId)
 	local look = STATION_LOOK[setId]
@@ -1512,10 +1542,10 @@ function SkyWorldBuilder.buildStations(setId: string, out: Instance, live: boole
 	skyAge.id = "Sky_" .. set.age
 	local originCf = CF(ageOrigin(set.age) + V3(0, set.height, 0))
 	local counter = { n = 0 }
-	local function context(forAge: any): any
+	local function context(forAge: any, real: boolean?): any
 		return {
 			name = "Lobby", folder = out, origin = originCf, age = forAge, ageIndex = ageIndex,
-			theme = theme, config = config, layout = Map.getLayout(), live = live, prefix = "",
+			theme = theme, config = config, layout = Map.getLayout(), live = live or real == true, prefix = "",
 			blocks = M.Blocks.new(out, originCf, counter, M.Blocks.material(Map.blockout.material)),
 			zones = {}, points = {}, spawn = { value = nil },
 			eggSet = setId, -- Drachen-Eier dieser Welt (Config/DragonEggs), gelesen von LobbyDetail/EggDisplays
@@ -1537,8 +1567,8 @@ function SkyWorldBuilder.buildStations(setId: string, out: Instance, live: boole
 	end
 	task.wait()
 
-	-- Park-Portal: ohne das Moos der Jura-Fassung, mit Schnee nur in der Eis-Welt
-	Portals.parkPortal(context(if setId == "Eis" then age else skyAge), stPortal, defs.ParkPortal, out)
+	-- Park-Portal: Farben nach Set (Shared/Modules/ParkPortal)
+	Portals.parkPortal(context(skyAge, parkLive), stPortal, defs.ParkPortal, out)
 	if not live then
 		-- Rück-Portal in der Mitte, Schauseite nach Süden: dort kommt man an (Config/TimeMachine landing)
 		local def = table.clone(defs.AgePortal)
@@ -1564,7 +1594,7 @@ function SkyWorldBuilder.buildStations(setId: string, out: Instance, live: boole
 		for _, d in out:GetChildren() do
 			if d.Name == "AgePortal" and d:IsA("Model") then
 				asReturnPortal(d)
-			elseif string.sub(d.Name, 1, 5) ~= "Bench" then
+			elseif string.sub(d.Name, 1, 5) ~= "Bench" and not (parkLive and d:GetAttribute("Zone") == "Park") then
 				asDecor(d)
 			end
 		end
@@ -1673,6 +1703,7 @@ function SkyWorldBuilder.build(setId: string): (Folder?, number)
 	end)
 	step(lobby, "Tribune", nil, function(ctx)
 		tribuneInfo = lobbyTribune(ctx, set, th)
+		lobbyBoundary(ctx)
 	end)
 	step(lobby, "Eggs", nil, function(ctx)
 		lobbyEggs(ctx, th, set.id)

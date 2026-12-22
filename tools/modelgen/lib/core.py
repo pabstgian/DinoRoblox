@@ -13,7 +13,7 @@ import math
 
 IDENT = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 SIDES = (("L", 1), ("R", -1))          # for side, s in SIDES:  (L = +Y, R = -Y)
-SHAPES = ("box", "wedge", "pyramid")
+SHAPES = ("box", "wedge", "pyramid", "ball")   # ball = Kugel (22.12.2026, Weihnachts-Drachen)
 LOD_CORE, LOD_DETAIL = 1, 2            # LOD_DETAIL-Teile fallen bei detail="low" weg
 
 

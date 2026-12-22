@@ -324,13 +324,51 @@ local function statEggOf(id: string, eggId: string?): string?
 	return best
 end
 
+--- 22.12.2026 (Wunsch des Nutzers): der Gratis-Giganotosaurus wächst mit (egg = "Grow_<Zeitalter>", Config/Eggs.growAge).
+--- Er rechnet nicht nach seinem Heim-Ei (Kreide), sondern nach dem Spezial-Ei des höchsten offenen Zeitalters. Mit diesem
+--- Faktor ist er knapp unter dem Weihnachts-Dino gleicher Seltenheit (Icicle Triceratops) bei gleicher Variante.
+local GROW_POWER = 0.97
+
+--- 22.12.2026 (Wunsch des Nutzers): Weihnachts-Dinos je Zeitalter nachgestellt. In Trias alle wie bisher, danach immer etwas
+--- stärker als der beste normale Dino ihrer Seltenheit. Nur Santa Rex ist schwächer, in Trias deutlich.
+--- Faktor auf HP, Angriff und Verteidigung. Der Gratis-Giganotosaurus wächst wie Icicle Triceratops.
+local CHRISTMAS_POWER: { [string]: { [string]: number } } = {
+	XmasRaptor = { Trias = 1, Jura = 1.1, Kreide = 1.15, Eiszeit = 1.2 },
+	XmasAnky = { Trias = 1, Jura = 1.1, Kreide = 1.2, Eiszeit = 1.25 },
+	XmasLongneck = { Trias = 1, Jura = 1.15, Kreide = 1.25, Eiszeit = 1.3 },
+	XmasTrike = { Trias = 1, Jura = 1.15, Kreide = 1.3, Eiszeit = 1.4 },
+	SantaRex = { Trias = 0.35, Jura = 0.5, Kreide = 0.6, Eiszeit = 0.68 },
+}
+
+local function christmasPower(id: string, eggId: string?): number
+	local byAge = CHRISTMAS_POWER[id]
+	local age = if byAge and type(eggId) == "string" then string.match(eggId, "^(%a+)_") else nil
+	return if byAge and age then byAge[age] or 1 else 1
+end
+
+local function growStatFactor(id: string, eggId: string?): number?
+	local modules = if type(eggId) == "string" then loadBonusModules() else nil
+	local eggs = if modules then modules.Eggs else nil
+	local age = if eggs and type(eggs.growAge) == "function" then eggs.growAge(eggId) else nil
+	local entry = if age then DinoStats[id] else nil
+	local bonus = if entry then eggs.eggBonusOf(age .. "_7") else nil
+	if entry == nil or type(bonus) ~= "number" then
+		return nil
+	end
+	return (RARITY_POWER[(entry :: any).rarity] or 1) * bonus ^ (1 / 3) * GROW_POWER * (CHRISTMAS_POWER.XmasTrike[age] or 1)
+end
+
 function Data.getDinoStatFactor(id: string, eggId: string?): number
 	if Dragons.kindOf(id) == "Hybrid" then
 		eggId = nil -- wie bei den Dino-Hybriden zählt das Ei nicht
 	end
 	id = Dragons.sourceOf(id)
+	local grown = growStatFactor(id, eggId)
+	if grown ~= nil then
+		return grown
+	end
 	eggId = statEggOf(id, eggId)
-	return dinoStatFactor(id, eggId) * boneEggBoost(eggId) * earlyEggFactor(id, eggId)
+	return dinoStatFactor(id, eggId) * boneEggBoost(eggId) * earlyEggFactor(id, eggId) * christmasPower(id, eggId)
 end
 
 -- Kampfwerte auf einem bestimmten Level.

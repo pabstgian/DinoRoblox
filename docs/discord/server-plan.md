@@ -40,6 +40,7 @@
 | Creator | Violett | keine, nur eine Auszeichnung für Leute, die Videos machen |
 | Member | Grün | keine, nur eine Auszeichnung. Jeder kann auch ohne diese Rolle schreiben. |
 | Game Tester | Orange | keine Zusatzrechte, nur ein sichtbarer Titel |
+| Contributor | Pink | keine Zusatzrechte, nur ein sichtbarer Titel |
 
 @everyone: lesen, schreiben, Bilder, Reaktionen, Voice. **Aus:** @everyone/@here erwähnen, Einladungen erstellen, eigene externe Apps, Verwaltungsrechte.
 

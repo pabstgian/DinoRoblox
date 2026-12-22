@@ -234,6 +234,11 @@ function Showdown:update(v,now)
 	end
 	local half = self.bubble.Size.X.Offset*.5+5
 	local x = math.clamp(point.X,half,math.max(half,size.X-half))
+	-- 22.12.2026: nicht auf die Trainings-Tafel rechts (erster Kampf), sondern links daneben
+	local coach = v.coach and v.coach.frame
+	if coach and coach.Visible and x+half > coach.AbsolutePosition.X then
+		x = math.max(half,coach.AbsolutePosition.X-half-4)
+	end
 	self.bubble.Position = UDim2.fromOffset(x,math.max(self.bubble.Size.Y.Offset+5,point.Y-(if phone then 9 else 15)))
 	self.bubble.Visible = true
 end

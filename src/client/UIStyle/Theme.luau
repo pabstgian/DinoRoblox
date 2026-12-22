@@ -359,7 +359,7 @@ Theme.anim = {
 ---------------------------------------------------------------------------
 Theme.sounds = {
 	click = "click",
-	open = "", -- STUDIO-TEST: eigener Platz "menuOpen" fehlt in Config/Sounds (offen)
+	open = "", -- 22.12.2026: Reserve "menuOpen" (leise Blase), falls der leise Mausklick nicht gefällt
 	close = "",
 	claim = "playtimeClaim",
 	buy = "purchase",
@@ -375,6 +375,7 @@ Theme.displayOrder = {
 	menus = 16, -- offene Tafeln mit Abdunkeln (Band Menüs 10–19)
 	dialogs = 19, -- "Bist du sicher?" über den Tafeln
 	draw = 20, -- Band Ziehen 20–29
+	drawTop = 23, -- über der Zieh-Show (22), unter der Chancen-Anzeige (24)
 	battle = 30, -- Band Kampf 30–39
 	announce = 40, -- Band Ansagen 40–49
 	toasts = 100,

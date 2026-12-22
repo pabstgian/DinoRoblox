@@ -772,12 +772,13 @@ Settings.kampf = {
 	},
 	--- Ladebildschirm "Suche Gegner"
 	search = {
-		width = 560,
-		height = 340,
-		widthCompact = 470,
-		heightCompact = 250,
-		iconSize = 110,
-		iconSizeCompact = 70,
+		width = 680,
+		height = 370,
+		widthCompact = 560,
+		heightCompact = 270,
+		--- 22.12.2026 (Wunsch des Nutzers): links eine eckige Standard-Figur
+		stageWidth = 270,
+		stageWidthCompact = 200,
 		tipSeconds = 5,
 		cancelWidth = 220,
 	},
@@ -895,9 +896,15 @@ Settings.kampf = {
 	texts = {
 		title = "BATTLE",
 		tabTrainer = "Trainer",
-		tabRanked = "Rangkampf",
-		tabFriendly = "Freunde",
-		tabRaid = "Boss Raid",
+		tabRanked = "Ranked",
+		tabFriendly = "Friends",
+		-- 22.12.2026 (Wunsch des Nutzers): kurze Zeile auf den grossen Modus-Karten
+		cardTrainer = "%d/%d defeated",
+		cardTrainerDone = "All defeated",
+		cardRanked = "%s · %s pts",
+		cardFriendsNone = "Play together",
+		cardFriendsOne = "1 player here",
+		cardFriends = "%d players here",
 		team = "YOUR TEAM",
 		teamHint = "Tap a slot, then a dino.",
 		teamEmpty = "Leer",
@@ -918,7 +925,7 @@ Settings.kampf = {
 		trainerReplay = "AGAIN", -- 13.12.2026: besiegten Kampf wiederholen
 		trainerFooter = "FIGHT: %s",
 		trainerAllDone = "All defeated",
-		trainerProgress = "%d/4 besiegt",
+		trainerProgress = "%d/4 defeated",
 		trainerLockedAge = "Era locked",
 		friendChallenge = "Challenge",
 		friendCancel = "WITHDRAW",
@@ -1002,7 +1009,7 @@ end
 --- Outfit einer Klötzchen-Figur aus dem Namen (Bots und Trainer): Arena-Avatar, VS-Bild und HUD gleich.
 function Settings.outfitOf(name: string?): { [string]: any }
 	local text = tostring(name or "Bot")
-	local h = 7
+	local h: number = 7
 	for i = 1, #text do
 		h = (h * 31 + string.byte(text, i)) % 2147483647
 	end
@@ -1011,8 +1018,13 @@ function Settings.outfitOf(name: string?): { [string]: any }
 		skin = A.skin[h % #A.skin + 1],
 		shirt = A.shirts[(h // 7) % #A.shirts + 1],
 		pants = A.pants[(h // 53) % #A.pants + 1],
-		cap = (h // 13) % 3 == 0,
-		capColor = A.shirts[(h // 101) % #A.shirts + 1],
+		-- 22.12.2026: Kämpfer-Figur (Fighter.luau) statt der leeren Klötzchen-Figur
+		band = A.shirts[((h // 7) % #A.shirts + 1 + (h // 101) % (#A.shirts - 1)) % #A.shirts + 1], -- nie gleich wie das Shirt
+		gear = ({ "band", "spikes", "hood", "cap" })[(h // 13) % 4 + 1],
+		mouth = if (h // 29) % 2 == 0 then "teeth" else "smirk",
+		scar = (h // 37) % 3 == 0,
+		paint = (h // 41) % 2 == 0,
+		necklace = (h // 43) % 2 == 0,
 	}
 end
 

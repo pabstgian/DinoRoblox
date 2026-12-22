@@ -11,6 +11,7 @@
 	    attach(model, info)   -- Modell wurde neu im Spiel; info = Grösse, Bauplan
 	    detach(model)         -- Modell geht zurück in den Pool/wird zerstört: Pose zurücksetzen
 	    play(model, name)     -- "Walk" oder "Idle" (andere Namen aus Shared.Animations gehen auch)
+	    fly(model, on)        -- mitfliegen: "Walk" schlägt dann mit den Flügeln, Beine angelegt (22.12.2026)
 	    step(model, dt, speed)-- jede Aktualisierung; speed = Studs pro Sekunde (bestimmt die Schrittfrequenz)
 
 	Umschalten im Controller: CompanionController.setAnimProvider(provider).
@@ -33,6 +34,7 @@ export type AnimProvider = {
 	detach: (model: Model) -> (),
 	play: (model: Model, name: string) -> (),
 	step: ((model: Model, dt: number, speed: number) -> ())?,
+	fly: ((model: Model, on: boolean) -> ())?,
 }
 
 local ProceduralAnim = {}
@@ -53,6 +55,10 @@ end
 
 function ProceduralAnim.play(model: Model, name: string)
 	Animations.play(model, name)
+end
+
+function ProceduralAnim.fly(model: Model, on: boolean)
+	Animations.setFlying(model, on)
 end
 
 function ProceduralAnim.step(model: Model, _dt: number, speed: number)

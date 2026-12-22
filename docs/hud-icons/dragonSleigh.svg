@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<path d="M40 452 L392 452 C450 452 486 418 482 372 C479 338 446 326 426 346" fill="none" stroke="#FF9320" stroke-width="26" stroke-linecap="round"/>
+<path d="M40 446 L392 446 C446 446 478 414 475 374" fill="none" stroke="#FFC62E" stroke-width="13" stroke-linecap="round"/>
+<path d="M146 380 L132 446 M330 380 L344 446" stroke="#FF9320" stroke-width="22" stroke-linecap="round"/>
+<path d="M344 270 C352 190 340 110 300 34 C232 34 140 62 74 128 C108 122 136 130 154 152 C184 138 214 146 230 172 C254 164 276 174 286 200 L292 270 Z" fill="#FF9320"/>
+<path d="M300 34 C232 34 140 62 74 128 C108 122 136 130 154 152 C190 96 240 58 300 34 Z" fill="#FFC62E"/>
+<path d="M300 34 C254 70 236 120 230 172 C254 164 276 174 286 200 L292 270 L316 270 C318 190 314 110 300 34 Z" fill="#FFB31F"/>
+<path d="M322 270 C334 190 326 110 300 34 C292 24 298 10 314 14 C356 90 372 180 362 270 Z" fill="#E8641C"/>
+<path d="M286 44 C220 52 150 80 104 118 C140 74 210 44 286 44 Z" fill="#fff"/>
+<clipPath id="b"><path d="M58 158 C60 132 98 130 104 156 C112 208 142 240 196 242 L300 242 C352 242 378 216 398 178 C414 150 452 160 448 194 C438 306 392 384 316 390 L154 390 C92 386 58 306 58 158 Z"/></clipPath>
+<g clip-path="url(#b)"><rect width="512" height="512" fill="#7A4CF5"/><path d="M300 230 L470 120 L470 400 L230 400 C290 360 316 300 300 230 Z" fill="#5A2ED0"/>
+<path d="M50 352 L470 352 L470 400 L50 400 Z" fill="#4420A8"/>
+<path d="M58 250 C54 200 56 170 62 150 C76 190 84 232 82 276 C76 264 68 256 58 250 Z" fill="#fff"/></g>
+<path d="M58 160 C60 132 98 130 104 156 C112 208 142 240 196 242 L300 242 C352 242 378 216 398 178 C414 150 452 160 448 194" fill="none" stroke="#FFC62E" stroke-width="22" stroke-linecap="round"/>
+<path d="M300 242 C352 242 378 216 398 178 C414 150 452 160 448 194" fill="none" stroke="#FF9320" stroke-width="22" stroke-linecap="round"/>
+<path d="M196 276 l13 27 30 4 -22 21 5 30 -26 -14 -26 14 5 -30 -22 -21 30 -4 Z" fill="#FFC62E"/></svg>

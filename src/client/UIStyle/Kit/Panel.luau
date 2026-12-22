@@ -173,6 +173,21 @@ function Panel.fit(want: Vector2, hasFooter: boolean, margin: number?): Vector2
 	return Vector2.new(math.floor(math.min(want.X, maxW)), math.floor(math.min(want.Y, maxH)))
 end
 
+--- 22.12.2026 (Wunsch des Nutzers: "am Handy alles ein bisschen kleiner und tiefer"): die ganze Tafel samt Inhalt wird am
+--- Handy und Tablet verkleinert und steht mittig unter der Roblox-Leiste. Shop und Season Pass bleiben wie sie sind.
+local PHONE_SCALE: { [string]: number } = {
+	Store = 1, SeasonPass = 1,
+	Rebirth = 0.8, Trade = 0.8,
+	Team = 0.84, Lexicon = 0.84, Inventory = 0.84,
+}
+local PHONE_SCALE_OTHER = 0.88
+local function phoneScale(name: string?): number
+	if not Base.isMobile() then
+		return 1
+	end
+	return PHONE_SCALE[name or ""] or PHONE_SCALE_OTHER
+end
+
 -- Nur die HUD-Ebene ausblenden. Die ScreenGui selbst gehört auch den
 -- Schlüpfszenen und dem Kampf. Zwei Menüs können sich beim Wechsel überlappen.
 local visibleMenus: { [GuiObject]: boolean } = {}
@@ -229,6 +244,9 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Theme.colors.white,
 		BackgroundTransparency = 0,
+		-- 22.12.2026 (Wunsch des Nutzers): fängt Klicks auf freie Stellen und Karten ab. Ohne Active ging der Klick durch
+		-- die Tafel auf die Abdunkelung dahinter und schloss das Fenster.
+		Active = true,
 		ZIndex = 2,
 		corner = Theme.corner.panel,
 		stroke = { color = Theme.colors.outline, thickness = Theme.stroke.panel },
@@ -298,7 +316,7 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 		ZIndex = 5,
 	}, header)
 
-	local iconHolder: Frame = Base.new("Frame", { Name = "IconHolder", ZIndex = 8 }, holder)
+	local iconHolder: Frame = Base.new("Frame", { Name = "IconHolder", Active = true, ZIndex = 8 }, holder)
 	local icon = if opts.icon then Button.icon(opts.icon, sz.headerIcon, iconHolder, {
 		Rotation = sz.headerIconTilt, ZIndex = 8,
 	}) else nil
@@ -345,6 +363,7 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 	if hasFooter then
 		local f: Frame = Base.new("Frame", {
 			Name = "Footer",
+			Active = true,
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Size = UDim2.new(1, -40, 0, sz.buttonHeight),
 			ZIndex = 9,
@@ -371,18 +390,28 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 			return 0
 		end
 		local s = Base.getScale()
+		local small = phoneScale(opts.name)
 		local pos = holder.Position
 		local origin, area = parent.AbsolutePosition, parent.AbsoluteSize
-		local height = currentSize.Y * s
+		local height = currentSize.Y * s * small
 		local centerY = origin.Y + area.Y * pos.Y.Scale + pos.Y.Offset * s
-		local space = math.max(if opts.icon then (iconSize - headerH) / 2 else 0, opts.topSpace or 0) * s
-		local anchorY = TopLift.anchorY(centerY, height, space, area.Y)
+		local space = math.max(if opts.icon then (iconSize - headerH) / 2 else 0, opts.topSpace or 0) * s * small
+		local anchorY = 0.5
+		if small < 1 then
+			-- verkleinerte Tafel: mittig, nur hoch, wenn sie unten nicht auf den Bildschirm passt
+			local under = ((if hasFooter then sz.buttonHeight * sz.footerOverhang else 0) + 4) * s * small
+			local over = centerY + height / 2 + under - Base.getViewport().Y * s
+			local free = centerY - height / 2 - space + TopLift.windowLift()
+			anchorY = 0.5 + math.clamp(over, 0, math.max(0, free)) / height
+		else
+			anchorY = TopLift.anchorY(centerY, height, space, area.Y)
+		end
 		holder.AnchorPoint = Vector2.new(0.5, anchorY)
 		if centerY - anchorY * height >= 0 then
 			return 0 -- Kopfleiste liegt unter der Roblox-Leiste
 		end
-		local left = origin.X + area.X * pos.X.Scale + pos.X.Offset * s - currentSize.X * s / 2
-		return math.max(0, (TopLift.buttonsRight() - left) / s)
+		local left = origin.X + area.X * pos.X.Scale + pos.X.Offset * s - currentSize.X * s * small / 2
+		return math.max(0, (TopLift.buttonsRight() - left) / (s * small))
 	end
 
 	local function layout()
@@ -404,6 +433,11 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 			size = Vector2.new(size.X, math.floor(math.max(size.Y, math.min(desired.Y, room))))
 		end
 		currentSize = size
+		local small = phoneScale(opts.name)
+		if holder:GetAttribute("OpenScale") ~= small then
+			holder:SetAttribute("OpenScale", small)
+			Base.uiScale(holder, "Open").Scale = small
+		end
 		holder.Size = UDim2.fromOffset(size.X, size.Y)
 		header.Size = UDim2.new(1, 0, 0, headerH)
 		Panel.studs(header, size.X, headerH, Theme.studs.headerTransparency, 4)
@@ -435,7 +469,7 @@ function Panel.new(opts: { [string]: any }): PanelHandle
 			infoIcon = Button.icon(opts.infoIcon, 30, header, { AnchorPoint = Vector2.new(1, 0.5), ZIndex = 6 })
 		end
 		if infoIcon then
-			local textW = info.TextBounds.X / math.max(Base.getScale(), 0.01)
+			local textW = info.TextBounds.X / math.max(Base.getScale() * small, 0.01)
 			infoIcon.Position = UDim2.new(1, -rightPad - textW - 6, 0.5, 0)
 			infoIcon.Visible = info.Visible
 		end

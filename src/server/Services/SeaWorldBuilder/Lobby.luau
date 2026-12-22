@@ -263,7 +263,7 @@ function Lobby.build(env: any, step: any, rng: any)
 	end)
 	step("Stationen", nil, function(ctx: any)
 		k.benches(ctx, th)
-		k.buildStations(set.id, ctx.parent, false)
+		k.buildStations(set.id, ctx.parent, false, true) -- 22.12.2026: Park-Portal echt
 		local old = ctx.parent:FindFirstChild("Rueckportal")
 		if old then
 			old:Destroy() -- ersetzt durch das Kraken-Portal

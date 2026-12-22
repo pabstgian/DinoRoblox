@@ -287,13 +287,11 @@ function Theme.tycoon(k)
 		local n = 5 + math.floor(l.r / 4)
 		for i = 1, n do
 			local a = i / n * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
-			local rr = T.lakeEdge(l, a) + rng:NextNumber(1, 3)
+			local rr = T.lakeEdge(l, a) + rng:NextNumber(4.8, 6.2)
 			local x, z = l.x + math.cos(a) * rr, l.z + math.sin(a) * rr
 			if i % 3 == 0 then
 				gems(p, if frozen then "D_Kristalle_Eis" else "D_Kristalle_Jade", x, z, rng:NextNumber(0.35, 0.55), a)
-			else
-				rockAt(p, x, z, rng:NextNumber(0.26, 0.48), a, if frozen then "_Schnee" elseif i % 2 == 0 then "_Moos" else "")
-			end
+			end -- Steine: ShoreStones (22.12.2026)
 		end
 		if frozen then
 			for i = 1, 5 + math.floor(l.r / 5) do

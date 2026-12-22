@@ -9,7 +9,7 @@
 	(MenuController/Purchase.luau, Chancen vorher still geholt; "%"-Knopf zeigt sie). Paket-Zustände kommen vom Server
 	(Monetization-Status: products[i].pack, blockedCode/blockedText, owned).
 
-	Öffnen: ctx.open("Shop", { tab = "featured" | "passes" | "potions" | "server" | "fossils" | "eggs" | "season" })
+	Öffnen: ctx.open("Shop", { tab = "featured" | "passes" | "potions" | "server" | "coins" | "fossils" | "eggs" | "season" })
 	        alte Reiter-IDs: Config/ShopPacks.tabAliases. { tab = "packs", egg = … } öffnet nur das Ei-Fenster.
 ]]
 
@@ -103,7 +103,24 @@ end
 
 local CardFrame = require(script.Parent.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit"):WaitForChild("CardFrame") :: ModuleScript)
 
+local GameData = (function()
+	local ok, result = pcall(function()
+		return require(ReplicatedStorage.Shared:WaitForChild("Data", 5) :: ModuleScript)
+	end)
+	return if ok and type(result) == "table" then result else nil
+end)()
+
+--- 22.12.2026 (Wunsch des Nutzers: Rahmen-Vorschau schöner): Hintergrund und Schein hinter der Karte im Rahmen.
+local FRAME_LOOK = {
+	Limited = { top = Color3.fromRGB(176, 24, 62), bottom = Color3.fromRGB(62, 8, 34), glow = Color3.fromRGB(255, 214, 92), dino = "Mechatyrann" },
+	Skelett = { top = Color3.fromRGB(58, 128, 78), bottom = Color3.fromRGB(16, 44, 34), glow = Color3.fromRGB(250, 246, 206), dino = "Triceratops" },
+	Season = { top = Color3.fromRGB(122, 66, 204), bottom = Color3.fromRGB(38, 20, 88), glow = Color3.fromRGB(226, 232, 255), dino = "Triceratops" },
+}
+
 local SETTINGS = {
+	--- Pakete mit Kartenrahmen sind höher: die Karte im Rahmen soll gross genug sein.
+	frameExtra = 44,
+	frameExtraCompact = 36,
 	windowWidth = 780, -- gleich gross wie Inventar/Handel (Wunsch des Nutzers 13.12.2026)
 	windowHeight = 500,
 	tabWidth = 140,
@@ -153,7 +170,7 @@ local function themeOf(name: string?): any
 end
 
 --- Reiter -> Kartenthema der Raster-Karten.
-local TAB_THEME = { passes = "amber", potions = "berry", server = "teal", fossils = "clay", eggs = "night", season = "violet" }
+local TAB_THEME = { passes = "amber", potions = "berry", server = "teal", coins = "sun", fossils = "clay", eggs = "night", season = "violet" }
 
 local function fmtTime(seconds: number): string
 	seconds = math.max(0, math.floor(seconds))
@@ -660,14 +677,14 @@ return function(ctx)
 			elseif st == "owned" then "Owned"
 			elseif st == "soon" then "SOON"
 			elseif st == "pending" then "Checking …"
-			elseif st == "off" then Parts.robux(price)
+			elseif st == "off" then "Coming soon" -- 22.12.2026: Produkt noch nicht angelegt
 			else "Locked"
 		local button = UI.button({
 			name = "Buy",
 			text = label,
-			icon = if st == "buy" or st == "off" then "robux" elseif st == "owned" then "check" elseif st == "locked" then "lock" else nil,
+			icon = if st == "buy" then "robux" elseif st == "owned" then "check" elseif st == "locked" then "lock" else nil,
 			color = if st == "buy" then "robux" elseif st == "owned" then "amber" else "inactive",
-			textSize = if st == "buy" or st == "off" then math.min(23, math.floor(size.Y * 0.45)) else math.min(17, math.floor(size.X / 7.5)),
+			textSize = if st == "buy" then math.min(23, math.floor(size.Y * 0.45)) else math.min(17, math.floor(size.X / 7.5)),
 			size = size,
 			parent = parent,
 			zIndex = z,
@@ -778,22 +795,48 @@ return function(ctx)
 		}
 		local isHybrid = string.find(item.text or "", "Hybrid Egg", 1, true) ~= nil
 		if type(item.frame) == "string" and CardFrame.has(item.frame) then
-			-- 21.12.2026: Kartenrahmen als kleine Karte mit Dino, der Rand extra breit, damit man ihn sieht
-			local miniH = height - captionH - 8
-			local miniW = math.min(math.floor(miniH * 0.86), width - 8)
-			local mini = newUI("Frame", {
+			-- 22.12.2026: echte Dino-Karte im echten Rahmen (wie im Inventar), dahinter Farbe und Strahlen des Rahmens
+			local look = FRAME_LOOK[item.frame] or FRAME_LOOK.Limited
+			local shade = box:FindFirstChildOfClass("UIGradient")
+			if shade then
+				shade.Color = ColorSequence.new(look.top, look.bottom)
+			end
+			local roomH = height - captionH - 4
+			local middle = UDim2.new(0.5, 0, 0, 2 + roomH / 2)
+			local light = glow(box, look.glow, 9, 5)
+			light.Position = middle
+			light.Size = UDim2.fromOffset(width - 6, roomH)
+			local dino = look.dino
+			if item.frame == "Limited" and #limitedIds() > 0 and not table.find(limitedIds(), dino) then
+				dino = limitedIds()[1]
+			end
+			if inDragonWorld() then
+				dino = Dragons.idFor(dino) or dino
+			end
+			local base = Vector2.new(Style.sizes.cardWidth, Style.sizes.cardHeight)
+			local holder = newUI("Frame", {
 				Name = "FrameArt",
-				AnchorPoint = place.AnchorPoint,
-				Position = place.Position + UDim2.fromOffset(0, 1),
-				Size = UDim2.fromOffset(miniW, miniH),
-				ZIndex = place.ZIndex,
-				corner = 8,
-				BackgroundTransparency = 0,
-				gradient = { top = Color3.fromRGB(150, 206, 255), bottom = Color3.fromRGB(52, 74, 150) },
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = middle,
+				Size = UDim2.fromOffset(base.X, base.Y),
+				ZIndex = 10,
 			}, box)
-			local face = if item.frame == "Limited" then limitedIds()[1] elseif inDragonWorld() then Dragons.idFor("Triceratops") else "Triceratops"
-			modelView(mini, face or "Triceratops", miniW - 14, miniH - 14, { ZIndex = 2, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
-			CardFrame.preview(mini, item.frame, math.max(8, math.floor(miniH * 0.13)), 9)
+			newUI("UIScale", { Scale = math.max(0.2, math.min((roomH - 12) / base.Y, (width - 18) / base.X)) }, holder)
+			local shownDino = Dragons.dinoOf(dino)
+			local card = UI.card({
+				parent = holder,
+				item = {
+					dinoId = dino,
+					name = if shownDino then Dragons.nameFor(shownDino) else dino,
+					rarity = (GameData and GameData.getRarity(dino)) or "Legendary",
+					frame = item.frame,
+				},
+			})
+			card.button.Active = false
+			card.button.Interactable = false
+			UI.fx.animate(holder, function(now)
+				holder.Rotation = 2.5 * math.sin(now * 1.3)
+			end)
 		elseif item.kind == "limitedDino" and limitedShow(box, width - 6, iconSize, place, 2) then
 			-- Modelle der Limited-Dinos statt Stern
 		elseif type(item.eggId) == "string" and EggModel and type(EggModel.mount) == "function" then
@@ -845,6 +888,12 @@ return function(ctx)
 		local state, reason = stateOf(offer)
 		if state == "locked" and reason and #reason > 46 then
 			baseH += if c then 30 else 22
+		end
+		for _, item in list do
+			if type(item.frame) == "string" and CardFrame.has(item.frame) then
+				baseH += if c then SETTINGS.frameExtraCompact else SETTINGS.frameExtra
+				break
+			end
 		end
 		local itemsY = if c then 55 else 62
 		local boxH = baseH - itemsY - 14
@@ -1036,33 +1085,10 @@ return function(ctx)
 		return card
 	end
 
-	--- Badge/Tag oben rechts einer Raster-Karte ("×5", "+500").
-	local function tagOf(offer): string?
-		if offer.currencyAmount then
-			return "+" .. UI.abbreviate(tonumber(offer.currencyAmount) or 0)
-		end
-		if tonumber(offer.multiplier) and offer.grantKind ~= "meteorNuke" then
-			return "×" .. tostring(offer.multiplier)
-		end
-		local key = tostring(offer.key)
-		local m = string.match(key, "^Luck(%d)x$")
-		if m then
-			return "×" .. m
-		end
-		if string.find(key, "Double") then
-			return "×2"
-		end
-		local n = string.match(key, "^SecretEgg(%d+)$")
-		if n and n ~= "1" then
-			return "×" .. n
-		end
-		return nil
-	end
-
 	local ICON_BY_KEY = {
 		Luck2x = "luck",
 		Luck3x = "luckBoost",
-		TripleOpen = "eggHatch",
+		TripleOpen = "tripleOpen",
 		AutoOpen = "timer",
 		FastOpen = "speed",
 		DoubleFossils = "currency",
@@ -1077,6 +1103,7 @@ return function(ctx)
 		PlaytimeDouble = "calendar",
 		RebirthDiscount = "rebirth",
 		LuckPotion2x15 = "potion2",
+		AdLuck2x5 = "potion2",
 		LuckPotion5x15 = "potion5",
 		LuckPotion10x15 = "potion10",
 		ServerLuck2x = "boost",
@@ -1113,8 +1140,7 @@ return function(ctx)
 			ZIndex = 7,
 		}, card)
 		local badge = CARD_BADGES[offer.key] -- 20.12.2026 (Wunsch des Nutzers): keine Rabatt-Schilder "SPARE …" mehr
-		local tag = tagOf(offer)
-		local flagged = badge ~= nil or tag ~= nil
+		local flagged = badge ~= nil -- 22.12.2026 (Wunsch des Nutzers): kein "×2"/"+500" mehr in der Ecke, es steht im Text
 		-- Motiv und Schein teilen sich die freie Fläche unter den Schildern.
 		local top = if flagged then 25 else 0
 		local center = (artH + top) * 0.5
@@ -1124,7 +1150,7 @@ return function(ctx)
 		light.Size = UDim2.fromOffset(math.min(size.X - 20, room * 1.68), room + 6)
 		local iconName = ICON_BY_KEY[offer.key] or offer.icon or "gift"
 		-- Tränke und Fossilien grösser (Wunsch des Nutzers 19.12.2026); die Schilder sitzen in den Ecken daneben.
-		local big = themeName == "berry" or themeName == "clay"
+		local big = themeName == "berry" or themeName == "clay" or themeName == "sun"
 		if big then
 			center = artH * 0.54
 			light.Position = UDim2.new(0.5, 0, 0, center)
@@ -1137,12 +1163,8 @@ return function(ctx)
 		UI.fx.animate(icon, function(now)
 			icon.Position = UDim2.new(0.5, 0, 0, center + 1.5 * math.sin(now * 1.8 + order))
 		end)
-		local tagW = if tag then math.clamp(16 + 8 * utf8.len(tag), 37, 64) else 0
-		if tag then
-			ribbon(card, tag, SETTINGS.badgeAmber, UDim2.new(1, -(tagW + 7), 0, 7), tagW, 22)
-		end
 		if badge then
-			local badgeW = math.min(size.X - tagW - 22, 18 + 7 * utf8.len(badge))
+			local badgeW = math.min(size.X - 22, 18 + 7 * utf8.len(badge))
 			ribbon(card, badge, SETTINGS.badgeRed, UDim2.fromOffset(7, 7), badgeW, 22)
 		end
 		oddsButton(card, offer, UDim2.new(1, -7, 0, artH - 26), 12, "Odds", 54)
@@ -1654,6 +1676,7 @@ return function(ctx)
 		passes = "Forever. Works right after you buy it.",
 		potions = "You can use your potions in the inventory.",
 		server = "For everyone on the server. Every purchase adds more time.",
+		coins = "Coins for eggs. You get exactly the amount on the card.",
 		fossils = "Fossils for eggs, rebirths and more.",
 		eggs = "Reduced price when you buy 3 or 10 eggs. Tap Odds to see the chances.",
 		season = "Season pass: premium track and levels.",

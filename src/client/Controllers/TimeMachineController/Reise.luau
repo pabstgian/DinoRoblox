@@ -579,7 +579,7 @@ local function cueList(): { { any } }
 	}
 	local t, gap = T.dive + 0.15, 0.26 -- Uhr tickt immer schneller
 	while t < T.burst - 0.06 do
-		table.insert(cues, { t, "click", 0.9, 0.7 + (t - T.dive) * 0.5 })
+		table.insert(cues, { t, "timeTick", 0.9, 0.7 + (t - T.dive) * 0.5 })
 		t += gap
 		gap = math.max(0.06, gap * 0.84)
 	end

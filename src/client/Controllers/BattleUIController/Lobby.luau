@@ -5,14 +5,14 @@
 	tools/uiview/neu/screens_kampf.py).
 
 	Aufbau: Kit.panel "KAMPF" im Kit-Band "battle" (eigene Abdunkelung, damit Verstecken für die Suche kein
-	Schliessen auslöst). Links Reiter (Trainer, Rangkampf, Freunde, Boss-Raid). Rechts DEIN TEAM: drei
+	Schliessen auslöst). Links drei grosse Modus-Karten (Trainer, Rangkampf, Freunde). Rechts DEIN TEAM: drei
 	grosse Plätze (Kit-Karten), "Beste wählen" und Siegesanimation. Darüber oder darunter (Handy: daneben) der Inhalt des Reiters:
 	- Rangkampf: DEINE DINOS als Karten-Raster. Tippe einen Team-Platz, dann einen Dino (Server prüft: SetTeam).
 	  Fuss-Knopf GEGNER SUCHEN -> Ladebildschirm (Flow.search) bis zum Kampf oder Abbrechen.
 	- Trainer: Zeitleiste pro Zeitalter mit vier R15-Porträts (Trainer 1–3, Boss) mit Team-Vorschau und Belohnung. Kämpfen
 	  darf man gegen den nächsten Gegner und alle bereits besiegten Gegner.
 	- Freunde: Spieler auf dem Server mit "Herausfordern"; offene Herausforderung mit Zeit und ZURÜCKZIEHEN.
-	- Boss-Raid: Infos, Mitspieler im Warteraum, Start-Zeit; RAID BEITRETEN / WARTERAUM VERLASSEN.
+	- Boss-Raid: seit 22.12.2026 nicht mehr hier (Wunsch des Nutzers), setMode("BossRaid") öffnet das eigene Raid-Fenster.
 	Meldungen (setMessage) stehen unten rechts im Fenster.
 
 	ctx = { onJoin(modeKey), onLeave(), onInvite(userId), onCancelInvite(), onTeamChange(), onAutoTeam(),
@@ -50,13 +50,12 @@ local KL = K.lobby
 local KT = K.texts
 
 local TRAINER_MODE = "Trainer"
-local MODE_ORDER = { TRAINER_MODE, "Ranked1v1", "Friendly", "BossRaid" }
---- Reiter: Text, Farbe (Theme-Familie/Knopf) und Emoji je Modus.
-local TABS: { [string]: { text: string, color: string, icon: string } } = {
-	Trainer = { text = KT.tabTrainer, color = "economy", icon = "🏅" },
-	Ranked1v1 = { text = KT.tabRanked, color = "blue", icon = "⚔️" }, -- 12.12.2026 max. 4 Farben (vorher "progress")
-	Friendly = { text = KT.tabFriendly, color = "social", icon = "🤝" },
-	BossRaid = { text = KT.tabRaid, color = "blue", icon = "👹" }, -- 12.12.2026 max. 4 Farben (vorher "robux")
+local MODE_ORDER = { TRAINER_MODE, "Ranked1v1", "Friendly" }
+--- Modus-Karten links: Name, Farbe (Theme-Familie) und Bild je Modus.
+local MODES: { [string]: { text: string, family: string, icon: string } } = {
+	Trainer = { text = KT.tabTrainer, family = "blue", icon = "battle" },
+	Ranked1v1 = { text = KT.tabRanked, family = "progress", icon = "trophy" },
+	Friendly = { text = KT.tabFriendly, family = "social", icon = "friend" },
 }
 
 local function resolveMode(modeKey: string): string?
@@ -150,25 +149,8 @@ function Lobby.new(_parent: Instance, ctx: any): any
 	self.mainButton = panel.buttons[1]
 	local body = Kit.new("Frame", { Name = "LobbyContent", ZIndex = 5 }, panel.body)
 
-	-- Reiter links
-	local tabItems = {}
-	for _, key in MODE_ORDER do
-		local def = TABS[key]
-		-- Handy: ohne Emoji, damit "RANGKAMPF" in den schmalen Reiter passt
-		table.insert(tabItems, { id = key, text = def.text, color = def.color, icon = if compact then nil else def.icon })
-	end
-	self.tabs = Kit.tabs({
-		parent = body,
-		items = tabItems,
-		vertical = true,
-		size = Vector2.new(pick(KL.tabWidth, KL.tabWidthCompact), pick(KL.tabHeight, KL.tabHeightCompact)),
-		selected = self.state.mode,
-		onSelect = function(id: string)
-			if id ~= self.state.mode then
-				self:setMode(id)
-			end
-		end,
-	})
+	-- Modus-Karten links
+	self:_buildModes(body)
 	local tabsWidth = pick(KL.tabWidth, KL.tabWidthCompact) + 12
 	local gap = pick(KL.gap, KL.gapCompact)
 
@@ -298,6 +280,7 @@ function Lobby.new(_parent: Instance, ctx: any): any
 		fit.Scale = scale
 		w, h = math.floor(w / scale), math.floor(h / scale)
 		body.Size = UDim2.fromOffset(w, h)
+		self:_layoutModes(tabsWidth, h, gap)
 		local areaW = w - tabsWidth - gap
 		local trainer = self.state.mode == TRAINER_MODE
 		local beside = compact and not stacked
@@ -330,15 +313,129 @@ function Lobby.new(_parent: Instance, ctx: any): any
 		end
 	end))
 	local function friendsChanged()
-		if self.state.mode == "Friendly" and self:isVisible() then
+		if self:isVisible() then
 			task.defer(function()
-				self:render()
+				if self.state.mode == "Friendly" then
+					self:render()
+				else
+					self:_renderModes(self.state.mode)
+				end
 			end)
 		end
 	end
 	table.insert(self.connections, Players.PlayerAdded:Connect(friendsChanged))
 	table.insert(self.connections, Players.PlayerRemoving:Connect(friendsChanged))
 	return self
+end
+
+---------------------------------------------------------------------------
+-- Modus-Karten (22.12.2026, Wunsch des Nutzers: man soll sofort sehen, dass es Rangkampf und Freunde gibt)
+---------------------------------------------------------------------------
+
+local function fitLabel(parent: Instance, name: string, cap: number, z: number): TextLabel
+	local label = Kit.text({ Name = name, text = "", font = "title", size = cap, TextScaled = true, TextWrapped = false, ZIndex = z }, parent)
+	Kit.new("UITextSizeConstraint", { MinTextSize = 7, MaxTextSize = cap }, label)
+	return label
+end
+
+--- Drei bunte Karten: grosses Bild, grosser Name, kurze Zeile. Die gewählte hat einen goldenen Rahmen und einen Pfeil
+--- zum Inhalt; über die anderen läuft ab und zu ein Glanz.
+function Lobby:_buildModes(body: Instance)
+	self.modeCards = {} :: { [string]: any }
+	for index, key in MODE_ORDER do
+		local def = MODES[key]
+		local pair = Theme.families[def.family]
+		local card: TextButton = Kit.new("TextButton", {
+			Name = "Mode_" .. key,
+			Text = "",
+			AutoButtonColor = false,
+			BackgroundColor3 = TC.white,
+			BackgroundTransparency = 0,
+			ZIndex = 6,
+			corner = Theme.corner.panel,
+			stroke = { color = TC.outline, thickness = 3 },
+			gradient = pair,
+			textStroke = false,
+		}, body)
+		local face: Frame = Kit.new("Frame", {
+			Name = "Face", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 6,
+		}, card)
+		local rays = Kit.rays(face, false, 6, pair.top:Lerp(TC.white, 0.6), 0)
+		rays.AnchorPoint = Vector2.new(0.5, 0.5)
+		local icon = Kit.icon(def.icon, 60, face, { AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 8 })
+		local name = fitLabel(face, "ModeName", 27, 9)
+		name.Text = def.text
+		local pill: Frame = Kit.new("Frame", {
+			Name = "Info", AnchorPoint = Vector2.new(0.5, 1), BackgroundColor3 = TC.outline, BackgroundTransparency = 0.35, ZIndex = 8, corner = Theme.corner.round,
+		}, face)
+		local info = fitLabel(pill, "Text", 17, 9)
+		info.Position, info.Size = UDim2.new(0, 5, 0.06, 0), UDim2.new(1, -10, 0.88, 0)
+		local rim: Frame = Kit.new("Frame", {
+			Name = "Selected", Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6), BackgroundTransparency = 1, ZIndex = 11, Visible = false,
+			corner = Theme.corner.panel - 3, stroke = { color = TC.accent, thickness = 4 },
+		}, card)
+		local sweep = Kit.fx.sweep(card, Theme.corner.panel, 10)
+		Kit.fx.interactive(card, nil, sweep)
+		local nextSweep = 0
+		Kit.fx.animate(card, function(now: number)
+			icon.Rotation = 4 * math.sin(now * 2 + index)
+			if nextSweep == 0 then
+				nextSweep = now + 0.6 + index * 0.35
+			elseif now >= nextSweep then
+				nextSweep = now + 4.2
+				if key ~= self.state.mode then
+					sweep(0.9)
+				end
+			end
+		end)
+		card.Activated:Connect(function()
+			if key ~= self.state.mode then
+				self:setMode(key)
+			end
+		end)
+		self.modeCards[key] = { card = card, rays = rays, icon = icon, name = name, pill = pill, info = info, rim = rim }
+	end
+end
+
+--- Karten füllen die ganze Höhe. Hoch: Bild oben, Text darunter. Flach (Handy): Bild links, Text rechts.
+function Lobby:_layoutModes(width: number, height: number, gap: number)
+	local cardW = width - 10
+	local cardH = math.floor((height - 2 * gap - 4) / #MODE_ORDER)
+	local tall = cardH >= 96
+	for index, key in MODE_ORDER do
+		local c = self.modeCards[key]
+		c.card.Position = UDim2.fromOffset(2, 2 + (index - 1) * (cardH + gap))
+		c.card.Size = UDim2.fromOffset(cardW, cardH)
+		local size = if tall then math.min(math.floor(cardH * 0.52), 84) else math.min(cardH - 14, 46)
+		local iconAt = if tall then UDim2.new(0.5, 0, 0, 5 + size / 2) else UDim2.new(0, 6 + size / 2, 0.5, 0)
+		c.icon.Size, c.icon.Position = UDim2.fromOffset(size, size), iconAt
+		c.rays.Position = iconAt
+		local textX = if tall then 6 else size + 7
+		local nameH = if tall then 30 else math.floor(cardH * 0.44)
+		local pillH = if tall then 26 else math.floor(cardH * 0.32)
+		local bottom = if tall then 8 else math.floor(cardH * 0.11)
+		c.name.Position = UDim2.new(0, textX, 1, -bottom - pillH - nameH - 2)
+		c.name.Size = UDim2.new(1, -textX - (if tall then 6 else 4), 0, nameH)
+		c.pill.Position = UDim2.new(0.5, (textX - 6) / 2, 1, -bottom)
+		c.pill.Size = UDim2.new(1, -textX - (if tall then 14 else 6), 0, pillH)
+	end
+end
+
+function Lobby:_renderModes(mode: string)
+	for key, c in self.modeCards do
+		local on = key == mode
+		c.rim.Visible = on
+	end
+	local age = WorldLock.highestOpenAge()
+	local done, steps = WorldLock.step(age), WorldLock.Eggs.BOSS_STEP
+	self.modeCards[TRAINER_MODE].info.Text = if done >= steps then KT.cardTrainerDone else string.format(KT.cardTrainer, done, steps)
+	local points = math.max(math.floor(tonumber(LocalPlayer:GetAttribute("RankPoints")) or 0), 0)
+	local tier = LeaderboardsConfig.tierOf(points)
+	local ranked = self.modeCards.Ranked1v1
+	ranked.info.Text = string.format(KT.cardRanked, tier.name, LeaderboardsConfig.groupDigits(points))
+	ranked.info.TextColor3 = tier.color:Lerp(TC.white, 0.25)
+	local others = #Players:GetPlayers() - 1
+	self.modeCards.Friendly.info.Text = if others <= 0 then KT.cardFriendsNone elseif others == 1 then KT.cardFriendsOne else string.format(KT.cardFriends, others)
 end
 
 ---------------------------------------------------------------------------
@@ -388,9 +485,13 @@ function Lobby:setMode(modeKey: string)
 	if key == nil then
 		return
 	end
+	if key == "BossRaid" then
+		-- Boss-Raid hat sein eigenes Fenster (alte Aufrufe landen dort)
+		(require(script.Parent.Parent:WaitForChild("RaidController") :: ModuleScript) :: any).open()
+		return
+	end
 	self.state.mode = key
 	self.pickSlot = nil
-	self.tabs.select(key)
 	self:render()
 	if type(self.ctx.onModeChanged) == "function" then
 		self.ctx.onModeChanged(key)
@@ -697,7 +798,7 @@ local function preview(parent: Frame, age: string, step: number, small: boolean)
 	-- 20.12.2026: Belohnungen der Drachenwelt (Config/Dragons, gleiche Faktoren wie der Server)
 	local Dragons = require(game:GetService("ReplicatedStorage").Shared.Config.Dragons) :: any
 	if Dragons.isActive(Players.LocalPlayer) then
-		coins *= Dragons.coinFactor
+		coins *= Dragons.trainerCoinFactor(age)
 		fossils = (tonumber(fossils) or 0) * Dragons.fossilFactor
 	end
 	local rewards = Kit.new("Frame", {
@@ -989,59 +1090,8 @@ function Lobby:_renderFriendly(canChallenge: boolean)
 	end
 end
 
---- Boss-Raid: Infos, Warteraum.
-function Lobby:_renderRaid(inRaid: boolean)
-	local pick = self.pick
-	local content = self.content
-	Kit.clear(content)
-	self.gridCards = {}
-	self.gridKey = ""
-	local stack: Frame = Kit.new("Frame", { Name = "Stack", Size = UDim2.fromScale(1, 1), ZIndex = 6, list = { dir = "V", gap = 6 } }, content)
-	infoText(stack, string.format(T.raidInfo, 2, 4), pick(16, 12), pick(24, 18), 1)
-	infoText(stack, "Cinder King   •   Frostveil   •   Stormhorn", pick(16, 12), pick(32, 24), 2)
-	infoText(stack, "Bring your team. Join a party or create one with friends in this server.", pick(15, 12), pick(48, 36), 3)
-	if not inRaid then
-		return
-	end
-	local raid = self.state.raid
-	local members: Frame = Kit.new("Frame", {
-		Name = "Members",
-		Size = UDim2.new(1, 0, 0, pick(40, 30)),
-		LayoutOrder = 3,
-		ZIndex = 6,
-		list = { dir = "H", gap = 6, va = "Center" },
-	}, stack)
-	if raid ~= nil and type(raid.players) == "table" then
-		for index, member in raid.players do
-			local chip: Frame = Kit.new("Frame", {
-				Size = UDim2.fromOffset(0, pick(34, 26)),
-				AutomaticSize = Enum.AutomaticSize.X,
-				LayoutOrder = index,
-				BackgroundColor3 = TC.field,
-				BackgroundTransparency = 0,
-				ZIndex = 7,
-				corner = Theme.corner.round,
-				stroke = { color = TC.outline, thickness = 2 },
-				pad = { l = 12, r = 12 },
-			}, members)
-			Kit.text({ text = tostring(member.name), size = pick(15, 12), Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, ZIndex = 8 }, chip)
-		end
-	end
-	self.timerLabels.raid = Kit.text({
-		Name = "Timer",
-		text = "",
-		font = "title",
-		size = pick(20, 14),
-		color = TC.accent,
-		align = "Left",
-		Size = UDim2.new(1, 0, 0, pick(28, 20)),
-		LayoutOrder = 4,
-		ZIndex = 6,
-	}, stack)
-end
-
 --- Fuss-Knopf je Reiter (Text, Farbe, an/aus).
-function Lobby:_renderMain(mode: string, waitingElsewhere: boolean, searchingThis: boolean, inRaid: boolean)
+function Lobby:_renderMain(mode: string, waitingElsewhere: boolean, searchingThis: boolean)
 	local state = self.state
 	local button = self.mainButton
 	local visible = true
@@ -1086,20 +1136,6 @@ function Lobby:_renderMain(mode: string, waitingElsewhere: boolean, searchingThi
 		else
 			visible = false
 		end
-	elseif mode == "BossRaid" then
-		if inRaid then
-			text, color = KT.raidLeave, "deny"
-			self.mainAction = function()
-				self.ctx.onLeave()
-			end
-		else
-			text = "CHOOSE BOSS"
-			-- Raids fill unoccupied slots on the server. Other modes require an equipped team.
-			enabled = not waitingElsewhere
-			self.mainAction = function()
-				(require(script.Parent.Parent:WaitForChild("RaidController") :: ModuleScript) :: any).open()
-			end
-		end
 	end
 	button.button.Visible = visible
 	button.setText(text)
@@ -1124,12 +1160,11 @@ function Lobby:render()
 	local mode = state.mode
 	self.timerLabels = {}
 	self.layout(self.panel.size())
-	self.tabs.select(mode)
+	self:_renderModes(mode)
 
 	local searchingThis = state.searching and (state.searchMode == nil or state.searchMode == mode)
-	local inRaid = (state.raid ~= nil and state.raid.joined) or (state.searching and state.searchMode == "BossRaid")
 	local waitingElsewhere = (state.searching and not searchingThis)
-		or (state.raid ~= nil and state.raid.joined and mode ~= "BossRaid")
+		or (state.raid ~= nil and state.raid.joined)
 		or (state.outgoingInvite ~= nil and mode ~= "Friendly")
 
 	self:_renderTeam()
@@ -1145,7 +1180,6 @@ function Lobby:render()
 	if self.teamHint ~= nil then
 		self.teamHint.Text = if self.pickSlot ~= nil then KT.teamHint
 			elseif state.teamOk then T.teamReady
-			elseif mode == "BossRaid" then "Empty slots use your strongest available dinos."
 			else (state.teamMessage or KT.teamHint)
 		self.teamHint.TextColor3 = if self.pickSlot ~= nil then TC.accent elseif state.teamOk then TC.check else TC.textDim
 	end
@@ -1159,18 +1193,15 @@ function Lobby:render()
 		self:_renderGrid()
 		local points = tonumber(Players.LocalPlayer:GetAttribute("RankPoints")) or 0
 		self.panel.setInfo("Your rank: " .. LeaderboardsConfig.formatRank(points))
-	elseif mode == "Friendly" then
-		self:_renderFriendly(state.teamOk and not waitingElsewhere)
-		self.panel.setInfo("")
 	else
-		self:_renderRaid(inRaid)
+		self:_renderFriendly(state.teamOk and not waitingElsewhere)
 		self.panel.setInfo("")
 	end
 	-- Nach dem Wechsel weg vom Rangkampf ein neues Raster beim Zurückkommen
 	if mode ~= "Ranked1v1" then
 		self.gridKey = ""
 	end
-	self:_renderMain(mode, waitingElsewhere, searchingThis, inRaid)
+	self:_renderMain(mode, waitingElsewhere, searchingThis)
 	self:setMessage(state.message, state.messageColor)
 
 	-- Ladebildschirm während der 1v1-Suche (Fenster solange versteckt)
@@ -1198,20 +1229,6 @@ function Lobby:update(now: number)
 	if inviteLabel ~= nil and invite ~= nil then
 		local left = math.max((invite.expiresAt or now) - now, 0)
 		inviteLabel.Text = string.format(T.friendWaiting, invite.toName or "?", Util.formatTime(left))
-	end
-	local raidLabel = self.timerLabels.raid
-	if raidLabel ~= nil then
-		local raid = state.raid
-		if raid ~= nil and raid.joined then
-			local count = if type(raid.players) == "table" then #raid.players else 0
-			if raid.startsAt ~= nil then
-				raidLabel.Text = string.format(T.raidStartsIn, Util.formatTime(math.max(raid.startsAt - now, 0)), count, raid.maxPlayers or 0)
-			else
-				raidLabel.Text = string.format(T.raidWaitingFor, count, raid.maxPlayers or 0, raid.minPlayers or 0)
-			end
-		else
-			raidLabel.Text = string.format(T.raidWaiting, Util.formatTime(now - (state.searchSince or now)))
-		end
 	end
 end
 

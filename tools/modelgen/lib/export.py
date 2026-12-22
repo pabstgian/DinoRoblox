@@ -21,7 +21,7 @@ STUDS_PER_UNIT = 1.4
 FORMAT_VERSION = 1
 
 M = ((0, -1, 0), (0, 0, 1), (-1, 0, 0))
-SHAPE_CODE = {"box": "B", "wedge": "W", "pyramid": "P"}
+SHAPE_CODE = {"box": "B", "wedge": "W", "pyramid": "P", "ball": "S"}
 
 
 def _m(v):
@@ -113,7 +113,7 @@ def export_luau(d, path, source=None):
     sx, sy, sz = data["size"]
     L.append(f"\tsize = {{ {_f(sx)}, {_f(sy)}, {_f(sz)} }}, -- Studs bei Massstab 1 (X Breite, Y Höhe, Z Länge)")
     L.append("\tpalette = {")
-    for r in ROLES:
+    for r in (*ROLES, *sorted(set(d.palette) - set(ROLES))):   # eigene Rollen (Zubehör) behalten bei Varianten ihre Farbe
         c = d.palette[r]
         L.append(f"\t\t{r} = {{ {_f(c[0])}, {_f(c[1])}, {_f(c[2])} }},")
     L.append("\t},")

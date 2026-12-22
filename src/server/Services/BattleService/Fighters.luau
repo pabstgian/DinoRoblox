@@ -48,6 +48,10 @@ export type FighterSpec = {
 	--- Nur beim Event-Boss (Config.Battle.eventBosses): Attacken der Reihe nach, eigene Super.
 	specials: { any }?,
 	superSpecial: any?,
+	--- Nur beim Event-Boss: Schaden als Anteil vom Leben des Ziels (Engine.percentHit).
+	percentDamage: { normal: number, special: number }?,
+	--- Nur im Event-Kampf: kleineres Team mit mehr HP je Dino, darum kleinerer Anteil je Treffer (levelParty).
+	percentShare: number?,
 	--- Nur beim Boss: Angaben für die Anzeige.
 	boss: { id: string, displayName: string, modelDinoId: string, modelScale: number }?,
 }
@@ -221,6 +225,49 @@ function Fighters.fromCreature(dino: any, creature: any): FighterSpec?
 	}
 end
 
+--- Werte, mit denen ein Kämpfer wirklich antritt: mit Rebirth-Traits (spec.trait) und festem Passiv "StatBonus".
+--- Rückgabe: { hp, attack, defense } und die Boni (Anteile).
+local function effectiveStats(spec: any): ({ [string]: number }, { [string]: number })
+	local trait = if type(spec.trait) == "table" then spec.trait else {}
+	local passive = if spec.passive and spec.passive.id == "StatBonus" and type(spec.passive.params.stats) == "table"
+		then spec.passive.params.stats
+		else {}
+	local values, bonuses = {}, {}
+	for _, key in { "hp", "attack", "defense" } do
+		local bonus = (tonumber(passive[key]) or 0) + math.max(tonumber(trait[key]) or 0, 0)
+		bonuses[key] = math.max(bonus, -0.9)
+		values[key] = spec.stats[key] * (1 + bonuses[key])
+	end
+	values.attack *= 1 + math.max(tonumber(trait.damagePct) or 0, 0) * 0.65 -- Schaden wächst mit Angriff^1,5
+	return values, bonuses
+end
+
+--[[
+	22.12.2026 (Wunsch des Nutzers: "die Bot-Gegner müssen gleich stark sein wie ich"): Ersatz-Bots bekommen die Kampfwerte
+	des Spieler-Dinos am selben Platz × factor. Die Art darf nur wenig davon abweichen (zäh oder angriffslustig, bis
+	LEAN: mehr HP heisst gleich viel weniger Angriff), dazu Tempo und Spezial-Stärke bis SPREAD. Nur für Bots der
+	Gegnersuche, nie für Trainer, Boss oder Spieler.
+]]
+local LEAN = 1.06
+local SPREAD = 0.07
+
+function Fighters.matchTo(fighters: { any }, reference: { any }, factor: number)
+	for index, spec in fighters do
+		local ref = reference[index] or reference[#reference]
+		if ref ~= nil then
+			local goal = effectiveStats(ref)
+			local own, bonuses = effectiveStats(spec)
+			local lean = math.clamp(((own.hp / goal.hp) / (own.attack / goal.attack)) ^ 0.5, 1 / LEAN, LEAN)
+			local wanted = { hp = goal.hp * factor * lean, attack = goal.attack * factor / lean, defense = goal.defense * factor }
+			for key, value in wanted do
+				spec.stats[key] = math.max(1, math.floor(value / (1 + bonuses[key]) + 0.5))
+			end
+			spec.stats.speed = math.clamp(spec.stats.speed, ref.stats.speed * (1 - SPREAD), ref.stats.speed * (1 + SPREAD))
+			spec.special.power = math.clamp(spec.special.power, ref.special.power * (1 - SPREAD), ref.special.power * (1 + SPREAD))
+		end
+	end
+end
+
 --[[
 	21.12.2026 Event-Boss: Alle in der Gruppe kämpfen so stark wie der Stärkste (Durchschnitt des Teams), damit Anfänger
 	mithelfen können. Das Verhältnis der Dinos im eigenen Team bleibt. Nur die Vorgaben dieses Kampfs, nie der Spielstand.
@@ -258,7 +305,11 @@ function Fighters.levelParty(teams: { { any } }, size: number): ({ any }, number
 				+ spec.special.power * 1.15 / (spec.combo.chargeSeconds + 2.5)
 			-- Volle Teams machen mehr Schaden (frische Dinos nach jedem Wechsel; gemessen in der Simulation)
 			dps += hit * perSecond / #team * (0.78 + 0.22 * #team)
-			stats.hp = math.floor(stats.hp * math.max(1, size / #team) ^ 1.2 + 0.5)
+			local more = math.max(1, size / #team) ^ 1.2
+			stats.hp = math.floor(stats.hp * more + 0.5)
+			-- Zuschlag für kleine Teams: ein einzelner Dino bekommt Flächen-Treffer nur einmal ab (22.12.2026)
+			local small = Config.Battle.eventBosses.SantaClausRex.smallTeam
+			spec.percentShare = (small and small[#team] or 1) / more
 			spec.stats = stats
 		end
 	end
@@ -294,7 +345,11 @@ function Fighters.boss(bossDef: any, playerFighters: { FighterSpec }, playerCoun
 	local attackBonus = math.max(extra, math.round(baseAttack * extra * raid.attackPerExtraPlayer))
 	local hp = sumHp / count * bossDef.hpFactor * hpScale
 	if bossDef.event == true and partyDps ~= nil then
-		hp = partyDps * bossDef.fightSeconds
+		hp = partyDps * bossDef.fightSeconds * (if bossDef.hpShare then bossDef.hpShare[playerCount] or 1 else 1)
+	end
+	local percent: { normal: number, special: number }? = nil
+	if bossDef.percentNormal and bossDef.percentSpecial then
+		percent = { normal = bossDef.percentNormal[playerCount], special = bossDef.percentSpecial[playerCount] }
 	end
 	if bossDef.event == true and playerCount == 1 then
 		baseAttack = math.max(1, math.round(baseAttack * (bossDef.soloAttack or 1)))
@@ -305,6 +360,7 @@ function Fighters.boss(bossDef: any, playerFighters: { FighterSpec }, playerCoun
 		-- 21.12.2026 Event-Boss: mehrere Attacken der Reihe nach und eigene Super (Engine.startCombo/startSuper)
 		specials = bossDef.specials,
 		superSpecial = bossDef.superSpecial,
+		percentDamage = percent,
 		uid = nil,
 		dinoId = bossDef.modelDinoId,
 		variant = "None",

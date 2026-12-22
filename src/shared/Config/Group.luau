@@ -41,7 +41,9 @@ Group.board = {
 	face = 112,
 	floorY = 0,
 	--- 19.12.2026: eigene Lage je Zeitalter (in der Eiszeit steht am üblichen Platz das Zelt).
-	ages = { Eiszeit = { pos = { -74, -13 }, face = 98 } },
+	--- 22.12.2026 (Wunsch des Nutzers): weiter rechts und an die Wand, vorher { -74, -13 } halb vor dem Park-Zugang.
+	--- Kreide ebenso: am üblichen Platz schwebt der Meteor-Splitter vor der Tafel.
+	ages = { Eiszeit = { pos = { -79, -22 }, face = 98 }, Kreide = { pos = { -79, -23 }, face = 98 } },
 }
 
 --- Belohnung (Format wie Config/IndexRewards.luau).

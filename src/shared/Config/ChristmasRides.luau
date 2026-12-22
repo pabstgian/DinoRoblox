@@ -26,7 +26,7 @@ ChristmasRides.trailOffAttribute = "XmasTrailOff"
 
 ChristmasRides.list = {
 	{
-		id = "Sleigh", icon = "🛷", label = "Sleigh",
+		id = "Sleigh", icon = "sleigh", label = "Sleigh",
 		key = Enum.KeyCode.V, gamepad = Enum.KeyCode.DPadUp,
 		--- Tempo in Studs/s (Laufen 16, Sprint 26), Anfahren (Studs/s je Sekunde), Drehen (höchstens Grad/s), ease = so
 		--- schnell kommt er in die Kurve hinein und wieder heraus (klein = träge und weich)
@@ -39,14 +39,14 @@ ChristmasRides.list = {
 		team = { { forward = 6.6, side = 1.75 }, { forward = 8.4, side = 1.4 } }, reach = 23,
 	},
 	{
-		id = "Reindeer", icon = "🦌", label = "Reindeer",
+		id = "Reindeer", icon = "reindeer", label = "Reindeer",
 		key = Enum.KeyCode.G, gamepad = Enum.KeyCode.DPadRight,
 		speed = 34, accel = 40, turn = 235, ease = 6,
 		raise = 1.25, seat = -0.9,
 	},
 	{
 		-- Drachen-Schlitten: Modell und Flug kommen aus Shared/Modules/DragonSleigh (andere Sitzung)
-		id = "DragonSleigh", icon = "🐉", label = "Sleigh", module = "DragonSleigh",
+		id = "DragonSleigh", icon = "dragonSleigh", label = "Sleigh", module = "DragonSleigh",
 
 		key = Enum.KeyCode.V, gamepad = Enum.KeyCode.DPadUp,
 		speed = 50, accel = 26, turn = 125, ease = 3.5,
@@ -55,7 +55,10 @@ ChristmasRides.list = {
 		--- Flug (Shared/Modules/DragonFlight): high = Decke über dem Platz, low = so viel Luft bleibt immer unter den Kufen
 		--- (über Boden, Tribüne, Eiern, Bäumen), start = Höhe beim Aufsteigen, climb = Studs/s mit den Tasten, auto = so
 		--- schnell hebt er sich von selbst über Hindernisse. Rand der Inseln: Config/RideBounds.
-		fly = { low = 5, high = 80, start = 9, climb = 18, auto = 36 },
+		--- 22.12.2026 (Wunsch des Nutzers): In Fahrt nach oben schauen = steigen, nach unten = sinken und landen. sight =
+		--- Neigung der Kamera in Grad { ab hier, ab hier voll }; dazwischen (normale Sicht rund -15) bleibt die Höhe.
+		--- ground = höchstes Tempo am Boden, dort laufen die Drachen. curve = so viel davon bleibt in der engsten Kurve.
+		fly = { low = 5, high = 80, start = 9, climb = 18, auto = 36, ground = 32, curve = 0.88, sight = { up = { -2, 14 }, down = { -30, -50 } } },
 	},
 }
 ChristmasRides.byId = {} :: { [string]: any }
@@ -101,8 +104,9 @@ ChristmasRides.texts = {
 	busy = "You can't ride right now.",
 	wait = "Please wait a moment.",
 	flySpace = "Not enough space to take off. Step into the open!",
-	flyKeys = "Space = fly up, C = fly down",
-	flyKeysGamepad = "R2 = fly up, L2 = fly down",
+	flyKeys = "Look up to fly higher, look down to land! (or Space / C)",
+	flyKeysGamepad = "Look up to fly higher, look down to land! (or R2 / L2)",
+	flyKeysTouch = "Look up to fly higher, look down to land!",
 }
 
 return ChristmasRides

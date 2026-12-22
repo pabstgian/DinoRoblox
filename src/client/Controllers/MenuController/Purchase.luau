@@ -21,9 +21,8 @@
 	    purchase.buy(offer)            -- offer = Eintrag aus Monetization-Status (key, showsOdds ...)
 	    purchase.showOnly(offer)       -- nur Chancen ansehen ("%"-Knopf)
 	    purchase.showDialog(odds, onBuy?)   -- Chancen-Dialog mit fertigem odds
-	    purchase.fetchOdds(key), purchase.rowsOf(list), purchase.mapOf(list)
+	    purchase.fetchOdds(key)
 
-	Shop-Ausbau 08.12.2026: Der Chancen-Dialog zeigt zusätzlich `odds.lines` (Liste Texte) und `odds.withPurchase.luck`.
 	Antwort-Codes serverLuckFull, nukeCooldown, nukeBusy, rebirthSkipFull erscheinen als Hinweis; den Text liefert der
 	Server (`message`), sonst Config/Monetization.texts.
 ]]
@@ -41,7 +40,7 @@ local SETTINGS = {
 	oneClick = true,
 	--- Chancen-Tafel (virtuelle Pixel).
 	sheetWidth = 580,
-	sheetHeight = 460,
+	sheetHeight = 430,
 	--- Shop-Ausbau 08.12.2026: Antwort-Codes, die nur ein Hinweis sind (Angebot gerade gesperrt, kein Fehler).
 	hintCodes = { serverLuckFull = true, nukeCooldown = true, nukeBusy = true, rebirthSkipFull = true },
 	hintToastSeconds = 5,
@@ -99,117 +98,112 @@ end)()
 function Purchase.new(ctx)
 	local Kit = ctx.Kit
 	local Theme = ctx.Theme
-	local Rarities = ctx.Config.Rarities
 	local lastRequest: { [string]: number } = {}
 
 	---------------------------------------------------------------------------
 	-- Chancen
 	---------------------------------------------------------------------------
-	local function rarityName(id: string, fallback: string?): string
-		local def = Rarities.byId[id]
-		if def then
-			return def.displayName
-		end
-		return fallback or id
-	end
+	--- Füllt die Chancen-Tafel (22.12.2026 neu, Wunsch des Nutzers): je Ei ein Reiter, links das Ei, rechts Name und
+	--- normale Chancen, unten ein Satz. odds = Antwort von Monetization.GetOddsForPurchase / oddsRequired.
+	local function fillOdds(panel, odds)
+		local Kit = require(script.Parent.Parent.Parent.UIStyle.Kit) :: any -- neuer Stil (ctx.Kit ist der alte Baukasten ohne Kit.text)
+		local Theme = Kit.Theme
+		local views = if type(odds.eggs) == "table" then odds.eggs else {}
+		local body = panel.body
+		-- Handy: Reiter und Zeilen flacher, kein zweiter Titel unter dem Reiter, damit man die Liste sieht
+		local compact = Kit.isCompact()
+		local tabH = if compact then 34 else 44
+		local hintH = if compact then 18 else 22
+		local titleH = if compact and #views > 1 then 0 else 32
+		local top = if #views > 1 then tabH + 4 else 0
+		local content = Kit.new("Frame", {
+			Name = "Egg",
+			Position = UDim2.fromOffset(0, top),
+			Size = UDim2.new(1, 0, 1, -top - hintH - (if compact then 4 else 10)),
+			BackgroundTransparency = 1,
+		}, body)
+		local hint = Kit.text({
+			Name = "Hint",
+			text = odds.hint or "",
+			font = "title",
+			size = 18,
+			TextScaled = true,
+			color = Theme.colors.luck,
+			textStroke = 1.8,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.fromScale(0.5, 1),
+			Size = UDim2.new(1, -8, 0, hintH),
+		}, body)
 
-	local function mapOf(listOfOdds)
-		local map = {}
-		if type(listOfOdds) == "table" then
-			for _, entry in listOfOdds do
-				if type(entry) == "table" and entry.id then
-					map[entry.id] = entry.probability
+		local function show(view)
+			content:ClearAllChildren()
+			hint.Text = view.hint or odds.hint or ""
+			local left = 0
+			if view.eggId or view.icon then
+				left = 150
+				local box = Kit.new("Frame", {
+					Name = "Picture",
+					Size = UDim2.new(0, left - 10, 1, 0),
+					BackgroundColor3 = Theme.colors.field,
+					BackgroundTransparency = 0,
+					corner = Theme.corner.field,
+					stroke = { color = Theme.colors.fieldStroke, thickness = Theme.stroke.field },
+				}, content)
+				if view.eggId then
+					task.spawn(function()
+						local EggModel = require(ReplicatedStorage.Shared.Modules.EggModel) :: any
+						local egg = EggModel.mount(box, if view.dragon then EggModel.idHere(view.eggId) else view.eggId, 5)
+						egg.SizeConstraint = Enum.SizeConstraint.RelativeXX -- quadratisch, sonst sind die Seiten abgeschnitten
+						egg.Size, egg.Position = UDim2.fromScale(1.12, 1.12), UDim2.fromScale(0.5, 0.5)
+					end)
+				else
+					Kit.icon(view.icon, 116, box, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 5 })
 				end
 			end
+			Kit.text({
+				Name = "Title",
+				text = view.name or "",
+				font = "title",
+				size = 24,
+				TextScaled = true,
+				align = "Left",
+				textStroke = 2.2,
+				Position = UDim2.fromOffset(left + 4, 0),
+				Size = UDim2.new(1, -left - 8, 0, 28),
+				Visible = titleH > 0,
+			}, content)
+			local list = Kit.scrollList({
+				parent = content,
+				position = UDim2.fromOffset(left, titleH),
+				size = UDim2.new(1, -left, 1, -titleH),
+				gap = if compact then 4 else 7,
+				pad = { l = 3, r = 3, t = 2, b = 3 },
+			})
+			local rows = {}
+			for _, row in view.rows or {} do
+				table.insert(rows, { id = row.id, name = row.name, values = { row.text } })
+			end
+			Parts.oddsTable(list, rows, { view.column or "Chance per egg" }, 1, view.first)
 		end
-		return map
-	end
 
-	local function rowsOf(listOfOdds)
-		local rows = {}
-		if type(listOfOdds) == "table" then
-			for _, entry in listOfOdds do
-				if type(entry) == "table" and entry.id then
-					table.insert(rows, { id = entry.id, name = rarityName(entry.id, entry.displayName or entry.name) })
-				end
+		if #views > 1 then
+			local items, byId = {}, {}
+			for _, view in views do
+				table.insert(items, { id = view.id, text = view.name })
+				byId[view.id] = view
 			end
+			local width = panel.size().X - 2 * Theme.spacing.m - 4
+			Kit.tabs({
+				parent = body,
+				items = items,
+				size = Vector2.new(math.floor((width + 8) / #items) - 8, tabH),
+				onSelect = function(id)
+					show(byId[id])
+				end,
+			})
 		end
-		return rows
-	end
-
-	--- Füllt die Liste der Chancen-Tafel. odds = Antwort von Monetization.GetOddsForPurchase / oddsRequired.
-	local function fillOdds(list, odds)
-		local order = 1
-		local function line(text: string, color: Color3?, title: boolean?, size: number?)
-			Parts.line(list, text, order, { color = color, title = title, size = size })
-			order += 1
-		end
-		if type(odds.note) == "string" and odds.note ~= "" then
-			line(odds.note, Theme.colors.textDim)
-		end
-		if type(odds.lines) == "table" then
-			for _, text in odds.lines do
-				if type(text) == "string" and text ~= "" then
-					line(text)
-				end
-			end
-		end
-		if odds.currentLuck then
-			line(`🍀 Your luck: {Kit.fmt.luck(odds.currentLuck)}`, Theme.colors.luck, true, 20)
-		end
-		local luckWithPurchase = if type(odds.withPurchase) == "table" then tonumber(odds.withPurchase.luck) else nil
-		if luckWithPurchase then
-			line(`🍀 After purchase: {Kit.fmt.luck(luckWithPurchase)}`, Theme.colors.luck, true, 20)
-		end
-		local columns, maps = {}, {}
-		if odds.base then
-			table.insert(columns, "Basis")
-			table.insert(maps, mapOf(odds.base))
-		end
-		if odds.current then
-			table.insert(columns, "Jetzt")
-			table.insert(maps, mapOf(odds.current))
-		end
-		if odds.withPurchase and odds.withPurchase.rarities then
-			table.insert(columns, "After purchase")
-			table.insert(maps, mapOf(odds.withPurchase.rarities))
-		end
-		local rows = rowsOf(odds.current or odds.base or (odds.withPurchase and odds.withPurchase.rarities))
-		if #columns > 0 and #rows > 0 then
-			line("Odds per dino (1 in …)", Theme.colors.accent, true, 22)
-			for _, row in rows do
-				row.values = {}
-				for i, map in maps do
-					local p = map[row.id]
-					row.values[i] = if p then Kit.fmt.oneIn(p) else "–"
-				end
-				row.highlight = if #maps > 1 then #maps else nil
-			end
-			order = Parts.oddsTable(list, rows, columns, order)
-		end
-		if type(odds.packs) == "table" then
-			for _, pack in odds.packs do
-				line(`{pack.displayName or pack.id}: luck ×{tostring(pack.luckMultiplier or 1)}`, Theme.colors.accent, true, 20)
-				local packRows = rowsOf(pack.rarities)
-				local map = mapOf(pack.rarities)
-				for _, row in packRows do
-					row.values = { if map[row.id] then Kit.fmt.oneIn(map[row.id]) else "–" }
-				end
-				if #packRows > 0 then
-					order = Parts.oddsTable(list, packRows, { "Chance" }, order)
-				end
-			end
-		end
-		if type(odds.variants) == "table" and #odds.variants > 0 then
-			line("Variants (fixed, luck never changes them)", Theme.colors.accent, true, 20)
-			for _, variant in odds.variants do
-				if type(variant) == "table" and variant.probability then
-					line(`{variant.displayName or variant.id}: {Kit.fmt.oneIn(variant.probability)}`, Theme.variantTextColor(variant.id))
-				end
-			end
-		end
-		if type(odds.portalNote) == "string" and odds.portalNote ~= "" then
-			line(odds.portalNote, Theme.colors.textDim)
+		if views[1] then
+			show(views[1])
 		end
 	end
 
@@ -243,7 +237,8 @@ function Purchase.new(ctx)
 					end,
 				},
 			}
-		else
+		elseif not (require(script.Parent.Parent.Parent.UIStyle.Kit) :: any).isCompact() then
+			-- am Handy ohne Fuss: dort schliesst das X, der Platz gehört der Liste
 			footer = {
 				{
 					text = "OK",
@@ -258,13 +253,14 @@ function Purchase.new(ctx)
 		end
 		local sheet = Parts.sheet({
 			name = "Odds",
-			title = odds.displayName or odds.key or "Odds",
-			icon = "draw",
+			title = "Odds",
+			icon = "eggRare",
 			family = "economy",
 			size = Vector2.new(SETTINGS.sheetWidth, SETTINGS.sheetHeight),
 			footer = footer,
+			plain = true,
 		})
-		fillOdds(sheet.list, odds)
+		fillOdds(sheet.panel, odds)
 	end
 
 	local function fetchOdds(key)
@@ -367,8 +363,6 @@ function Purchase.new(ctx)
 		showOnly = showOddsOnly,
 		showDialog = showOddsDialog,
 		fetchOdds = fetchOdds,
-		rowsOf = rowsOf,
-		mapOf = mapOf,
 	}
 end
 

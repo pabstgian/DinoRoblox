@@ -18,6 +18,7 @@ local Kit = require(UIStyle:WaitForChild("Kit") :: ModuleScript)
 local Parts = require(UIStyle:WaitForChild("Screens"):WaitForChild("Store"):WaitForChild("Parts") :: ModuleScript)
 local DinoCards = require(UIStyle:WaitForChild("Screens"):WaitForChild("Inventar"):WaitForChild("DinoCards") :: ModuleScript)
 local Packs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("ShopPacks") :: ModuleScript)
+local Monetization = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Monetization") :: ModuleScript) :: any
 local Christmas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("Christmas") :: ModuleScript) :: any
 local Theme = Kit.Theme
 
@@ -177,7 +178,7 @@ local function render(sheet, ctx)
 	for _, id in Packs.frameOrder do
 		-- Rahmen aus Paketen, die es noch nicht zu kaufen gibt, erst zeigen, wenn man sie besitzt
 		-- (Weihnachten: ohne Besitz nur während des Events)
-		if owned[id] or (id ~= "Skelett" and (id ~= "Christmas" or Christmas.isActive())) then
+		if owned[id] or ((id ~= "Skelett" or Monetization.isConfigured(Monetization.productByKey.SkeletonPack)) and (id ~= "Christmas" or Christmas.isActive())) then
 			order += 1
 			tile(order, id, Packs.frameNames[id] or id)
 		end
@@ -194,7 +195,7 @@ function FrameBag.open(ctx)
 	sheet = Parts.sheet({
 		name = "FrameBag",
 		title = "Card Frames",
-		icon = "limitedStar",
+		icon = "cardFrames",
 		family = "collect",
 		size = if compact then SETTINGS.sizeCompact else SETTINGS.size,
 		onClose = function()

@@ -71,7 +71,8 @@ Travel.zone = "Travel"
 Travel.templates = "ReiseTore"
 Travel.signs = "ReiseSchilder"
 
---- Schild: Lage im Rahmen des Sockels (vorne = -Z), Drehung in Grad, Kreis davor (Studs).
+--- Schild: Lage im Rahmen des Sockels (vorne = -Z), Drehung in Grad, Kreis davor (Studs). In Dino-Lobby und Drachenwelt
+--- an der gleichen Stelle des Platzes, im Meer gegenüber.
 Travel.sign = { x = 19.5, z = -21.5, turn = 32, ring = 6 }
 
 --- Aufbauen beim Client (Sekunden). Der Server lässt erst nach `ready` hinein.
@@ -105,7 +106,7 @@ Travel.text = {
 	locked = "This place is still locked.",
 	walkPortal = "Walk into the portal!",
 	walkMachine = "Walk into the time machine!",
-	welcome = "Welcome to the {name}!",
+	welcome = "Welcome to {name}!", -- ohne "the": sonst mischt die Übersetzung ("Willkommen in the Triassic!")
 }
 
 function Travel.fill(text: string, values: { [string]: any }): string

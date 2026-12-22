@@ -22,7 +22,7 @@
 	  Drei grosse Karten in der Farbe ihrer Seltenheit (Theme.traitRarity: Gewöhnlich grau, Selten blau, Episch lila,
 	  Legendär gold):
 	    oben links "LV n" (goldene Pille, Stufe nach der Wahl), oben rechts die Seltenheit (Pille)
-	    Bildfeld: weicher Lichtschein, Maskottchen (3D-T-Rex im ViewportFrame, Attribut "MascotSlot" für ein
+	    Bildfeld: weicher Lichtschein, Maskottchen (3D-Dino passend zum Trait, SETTINGS.mascots, Attribut "MascotSlot" für ein
 	              späteres eigenes Bild) und das Trait-Icon als Requisit
 	    Eingerücktes Namensband, dunkles Feld mit der Wirkung (+ "Hast du: …"), unten 3 Sterne
 	    (gefüllt nach Seltenheit). Episch: Glanz-Sweep, Legendär: pulsierende Aura.
@@ -65,8 +65,35 @@ local SETTINGS = {
 	cardStagger = 0.08,
 	--- Schutz, falls der Server nie antwortet: danach darf wieder geklickt werden (Sekunden).
 	busyTimeoutSeconds = 15,
-	--- Maskottchen im Bildfeld (Dino-ID für DinoBuilder). Später eigenes Bild über das Attribut "MascotSlot".
-	mascotDino = "TyrannosaurusRex",
+	--- Maskottchen im Bildfeld: passender Dino je Trait (22.12.2026, Wunsch des Nutzers: nicht immer der T-Rex).
+	--- { Dino-ID, Variante? }. "Species_<DinoId>" zeigt genau diesen Dino.
+	mascots = {
+		Carnivore = { "Carnotaurus" },
+		Herbivore = { "Triceratops" },
+		Flyer = { "Quetzalcoatlus" },
+		Aquatic = { "Mosasaurus" },
+		TriasTeam = { "Postosuchus" },
+		KreideTeam = { "Ankylosaurus" },
+		Lexicon = { "Parasaurolophus" },
+		HybridPower = { "Rexatops" },
+		HybridCrit = { "Stegorex" },
+		HybridCharge = { "Spinorex" },
+		LuckGold = { "Stegosaurus", "Gold" },
+		LuckShadow = { "Velociraptor", "Shadow" },
+		LuckLegendary = { "Spinosaurus" },
+		LuckMythic = { "Therizinosaurus" },
+		LuckSecret = { "Giganotosaurus" },
+		PackDiscount = { "Oviraptor" },
+		PetCoins = { "Dodo" },
+		KoHeal = { "Yutyrannus" },
+		ComboWindow = { "Pachycephalosaurus" },
+		FossilsPerWin = { "Dilophosaurus" },
+		BlockWindow = { "Euoplocephalus" },
+		FusionDiscount = { "Dimetrodon" },
+		XpBoost = { "Allosaurus" },
+	} :: { [string]: { string } },
+	--- Neue Traits ohne Eintrag: Dino nach der Position der Karte
+	mascotFallback = { "Allosaurus", "Triceratops", "Baryonyx" },
 	--- Sterne je Seltenheit (gefüllt von 3).
 	stars = { Common = 1, Rare = 2, Epic = 3, Legendary = 3 },
 	--- Gewählt: so lange läuft die Freude-Animation, bevor die Wahl zugeht (Sekunden).
@@ -95,8 +122,8 @@ local function builder(): any
 end
 
 --- Maskottchen in den ViewportFrame setzen (wie Kit/Card: Modell, Kamera schräg von vorn).
--- STUDIO-TEST: Blickwinkel und Abstand des T-Rex im Bildfeld prüfen.
-local function buildMascot(viewport: ViewportFrame)
+--- Der Dino füllt das Feld genau aus, egal wie lang oder hoch er ist.
+local function buildMascot(viewport: ViewportFrame, traitId: string, order: number)
 	if not viewport:IsDescendantOf(game) then
 		return
 	end
@@ -104,15 +131,22 @@ local function buildMascot(viewport: ViewportFrame)
 	if DB == nil or type(DB.build) ~= "function" then
 		return
 	end
-	local ok, model = pcall(DB.build, SETTINGS.mascotDino, {
-		variant = "None",
-		scale = 1,
-		detail = "low",
-		animated = false,
-		anchored = true,
-		castShadow = false,
-	})
-	if not ok or typeof(model) ~= "Instance" then
+	local fallback = SETTINGS.mascotFallback[(order - 1) % #SETTINGS.mascotFallback + 1]
+	local species = string.match(traitId, "^Species_(.+)$")
+	local look = if species then { species } else SETTINGS.mascots[traitId] or { fallback }
+	local function build(dinoId: string, variant: string?): Model?
+		local ok, result = pcall(DB.build, dinoId, {
+			variant = variant or "None",
+			scale = 1,
+			detail = "low",
+			animated = false,
+			anchored = true,
+			castShadow = false,
+		})
+		return if ok and typeof(result) == "Instance" then result :: Model else nil
+	end
+	local model = build(look[1], look[2]) or build(fallback)
+	if model == nil then
 		return
 	end
 	pcall(function()
@@ -120,14 +154,45 @@ local function buildMascot(viewport: ViewportFrame)
 	end)
 	model:PivotTo(CFrame.new())
 	model.Parent = viewport
-	local box, size = model:GetBoundingBox()
-	local radius = math.max(size.Magnitude / 2, 0.5)
 	local camera = viewport.CurrentCamera
-	if camera then
-		local direction = Vector3.new(-0.8, 0.3, -1).Unit
-		local distance = radius / math.sin(math.rad(15)) * 0.85
-		camera.CFrame = CFrame.lookAt(box.Position + direction * distance, box.Position)
+	if camera == nil then
+		return
 	end
+	-- Ecken aller sichtbaren Teile im Blick der Kamera (z zeigt zur Kamera), daraus Mitte und kleinster Abstand
+	local turn = CFrame.lookAt(Vector3.new(-0.8, 0.3, -1).Unit, Vector3.zero).Rotation
+	local points: { Vector3 } = {}
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") and p.Transparency < 1 then
+			for _, x in { -0.5, 0.5 } do
+				for _, y in { -0.5, 0.5 } do
+					for _, z in { -0.5, 0.5 } do
+						table.insert(points, turn:PointToObjectSpace(p.CFrame * (p.Size * Vector3.new(x, y, z))))
+					end
+				end
+			end
+		end
+	end
+	local abs = viewport.AbsoluteSize
+	local ty = math.tan(math.rad(camera.FieldOfView / 2)) * 0.9
+	local tx = ty * (if abs.Y > 1 then abs.X / abs.Y else 2)
+	local cx, cy, distance = 0, 0, 1
+	for _ = 1, 6 do
+		distance = 1
+		for _, p in points do
+			distance = math.max(distance, p.Z + math.abs(p.X - cx) / tx, p.Z + math.abs(p.Y - cy) / ty)
+		end
+		local x0, x1, y0, y1 = math.huge, -math.huge, math.huge, -math.huge
+		for _, p in points do
+			local depth = distance - p.Z
+			local x, y = (p.X - cx) / depth, (p.Y - cy) / depth
+			x0, x1, y0, y1 = math.min(x0, x), math.max(x1, x), math.min(y0, y), math.max(y1, y)
+		end
+		if x1 >= x0 then
+			cx += (x0 + x1) / 2 * distance
+			cy += (y0 + y1) / 2 * distance
+		end
+	end
+	camera.CFrame = turn * CFrame.new(cx, cy, distance)
 end
 
 function TraitPick.new(ctx)
@@ -365,7 +430,7 @@ function TraitPick.new(ctx)
 		camera.FieldOfView = 30
 		camera.Parent = viewport
 		viewport.CurrentCamera = camera
-		task.delay(0.05 * order, buildMascot, viewport)
+		task.delay(0.05 * order, buildMascot, viewport, card.id, order)
 		local propSize = math.floor(imageH * 0.42)
 		UIKit.icon(textOr(card.icon, "star"), propSize, image, {
 			Name = "Prop",

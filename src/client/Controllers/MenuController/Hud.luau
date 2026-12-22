@@ -31,6 +31,8 @@ local LuckConfig = require(ConfigFolder:WaitForChild("Luck") :: ModuleScript)
 local WorldLock = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("WorldLock") :: ModuleScript)
 local BoostInfo = require(script.Parent:WaitForChild("BoostInfo") :: ModuleScript) -- Shop-Ausbau 08.12.2026
 local UIKit = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
+-- 22.12.2026: Kachel und ihre Masse stehen in UIStyle/HudTile (rechts die gleichen Knöpfe)
+local HudTile = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("HudTile") :: ModuleScript) :: any
 -- 16.12.2026 (Wunsch des Nutzers): Währungs-Anzeige unten links (Münzen, Glück, Fossilien)
 local CurrencyHud = require(script.Parent:WaitForChild("CurrencyHud") :: ModuleScript)
 
@@ -40,13 +42,6 @@ local C = Theme.colors
 -- Offene Werte (Standard, leicht änderbar). Masse in virtuellen Pixeln.
 local SETTINGS = {
 	margin = Theme.device.margin,
-	-- Beschriftungen sind im unteren Rand der Kacheln verankert.
-	sideButton = Theme.sizes.hudSideButton,
-	sideButtonCompact = Theme.sizes.hudSideButtonCompact,
-	sideColumns = 2,
-	sideButtonTouch = 47,
-	sideGapTouchY = 11,
-	sideGapTouchX = 10,
 	touchGridMaxScale = 1.2,
 	--- 19.12.2026 (Wunsch des Nutzers): linke Icons am Handy ganz an den Rand. Abstand zum Rand (virtuelle px) und so viel
 	--- Platz (echte px) bleibt bei Handys mit Kamera-Aussparung frei; den Rest des sicheren Rands nutzen die Icons.
@@ -57,10 +52,6 @@ local SETTINGS = {
 	touchBottomScale = 0.85,
 	touchFightScale = 0.85,
 	touchProgressScale = 0.8,
-	sideGapX = 14,
-	sideGapXCompact = 12,
-	sideGapY = 16,
-	sideGapYCompact = 14,
 	--- Währungen und Glück
 	currencyWidth = 160,
 	currencyWidthCompact = 116,
@@ -197,10 +188,6 @@ function Hud.new(ctx)
 	---------------------------------------------------------------------------
 	-- Hilfen
 	---------------------------------------------------------------------------
-	local function pairOf(key: string): any
-		return Theme.families[key] or Theme.buttons[key] or Theme.buttons.info
-	end
-
 	local makeBadge = UIKit.textBadge
 
 	local function keyHint(id: string): string?
@@ -466,6 +453,7 @@ function Hud.new(ctx)
 		local function pick(normal: number, small: number): number
 			return if compact then small else normal
 		end
+		local tile = HudTile.metrics()
 		local bottomScale = if touch then SETTINGS.touchBottomScale else 1
 		local fightScale = if touch then SETTINGS.touchFightScale else 1
 		local progressScale = if touch then SETTINGS.touchProgressScale else 1
@@ -476,10 +464,10 @@ function Hud.new(ctx)
 			compact = compact,
 			touch = touch,
 			margin = SETTINGS.margin,
-			button = if touch then SETTINGS.sideButtonTouch else pick(SETTINGS.sideButton, SETTINGS.sideButtonCompact),
-			cols = SETTINGS.sideColumns,
-			gapX = if touch then SETTINGS.sideGapTouchX else pick(SETTINGS.sideGapX, SETTINGS.sideGapXCompact),
-			gapY = if touch then SETTINGS.sideGapTouchY else pick(SETTINGS.sideGapY, SETTINGS.sideGapYCompact),
+			button = tile.button,
+			cols = tile.cols,
+			gapX = tile.gapX,
+			gapY = tile.gapY,
 			currencyW = pickScaled(SETTINGS.currencyWidth, SETTINGS.currencyWidthCompact, bottomScale),
 			currencyH = pickScaled(SETTINGS.currencyHeight, SETTINGS.currencyHeightCompact, bottomScale),
 			luckW = pickScaled(SETTINGS.luckWidth, SETTINGS.luckWidthCompact, bottomScale),
@@ -631,61 +619,12 @@ function Hud.new(ctx)
 		return { fill = fill, percent = percent, labelScale = labelScale, sweep = entry.sweep, full = nil, stop = nil }
 	end
 
-	-- Gleiche dunkle Fassung für alle Icons. Nur das Motiv und sein Lichtakzent wechseln.
 	local function shortcut(parent, def, m, position)
-		local side = m.button
-		local radius = math.round(side * 0.18)
-		local accent = pairOf(def.color)
-		local button = UIKit.new("TextButton", {
-			Name = "Side_" .. def.id,
-			Position = position,
-			Size = UDim2.fromOffset(side, side),
-			ZIndex = 2,
-			textStroke = false,
-		}, parent)
-		button:SetAttribute("AutoClickSound", false)
-		local body = UIKit.new("Frame", {
-			Name = "Body",
-			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.fromScale(0.5, 1),
-			Size = UDim2.fromScale(1, 0.93),
-			BackgroundColor3 = C.white,
-			BackgroundTransparency = 0.22,
-			gradient = { top = C.panelTop:Lerp(accent.top, 0.36), bottom = C.panelBottom },
-			corner = radius,
-			stroke = { color = C.outline, thickness = Theme.stroke.button },
-		}, button)
-		UIKit.new("Frame", {
-			Name = "Rim",
-			Position = UDim2.fromOffset(2, 2),
-			Size = UDim2.new(1, -4, 1, -4),
-			corner = radius - 2,
-			stroke = { color = C.white, thickness = 2, transparency = 0.76 },
-		}, body)
-		local icon = UIKit.icon(def.icon, math.floor(side * 0.88), button, {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.36),
-			Rotation = if def.id == "Playtime" then 0 else -5,
-			ZIndex = 4,
-		})
-		local caption = UIKit.text({
-			Name = "Caption",
-			text = def.label,
-			font = "title",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.88),
-			Size = UDim2.new(1, m.gapX - 6, 0, math.round(side * 0.31)),
-			TextScaled = true,
-			textStroke = math.max(1.7, side * 0.038),
-			ZIndex = 5,
-		}, button)
-		local sweep = UIKit.fx.sweep(body, radius)
-		UIKit.fx.interactive(button, button, sweep)
-		button.Activated:Connect(function()
-			UIKit.sound("click")
+		return HudTile.new(parent, {
+			name = "Side_" .. def.id, label = def.label, icon = def.icon, color = def.color, upright = def.id == "Playtime",
+		}, m, position, function(button)
 			onSideAction(def, button)
 		end)
-		return { button = button, body = body, icon = icon, caption = caption, sweep = sweep }
 	end
 
 	local function build()
@@ -834,13 +773,16 @@ function Hud.new(ctx)
 			end
 			made.luck = buildLuck(
 				currencyParent,
-				{ luckW = luckW, luckH = rowH },
+				{ luckW = math.min(luckW, coinW), luckH = rowH },
 				Vector2.new(0, 1),
 				UDim2.new(0, margin, 1, -(margin + rowH + gap + SETTINGS.currencyLuckLift))
 			)
+			local rateW = math.floor(fossilW * 0.86) -- Einnahmen "+N/s" neben den Münzen
 			local parts = {
 				Coins = one("Coins", "coins", coinW, UDim2.new(0, margin, 1, -margin)),
-				Fossils = one("Fossils", "currency", fossilW, UDim2.new(0, margin + coinW + 2 * gap, 1, -margin)),
+				-- 22.12.2026 (Wunsch des Nutzers): Fossilien oben neben dem Glück, damit die Einnahmen neben den Münzen stehen.
+				-- Beide enden rechts auf gleicher Höhe (Wunsch des Nutzers)
+				Fossils = one("Fossils", "currency", fossilW, UDim2.new(0, margin + coinW + gap + rateW - fossilW, 1, -(margin + rowH + gap + SETTINGS.currencyLuckLift))),
 			}
 			local stack = {
 				height = 2 * rowH + gap + SETTINGS.currencyLuckLift,
@@ -870,12 +812,12 @@ function Hud.new(ctx)
 					UDim2.new(0, margin + coinW + fossilW + 4 * gap + currencyOverhang, 1, -margin)
 			else
 				made.coins.frame.Visible = false
-				-- Einnahmen neben dem Glückswert, schwebende "+N" bleiben an den Münzen.
+				-- Einnahmen direkt rechts neben den Münzen, schwebende "+N" bleiben an den Münzen.
 				made.petRate.Parent = stack.rows.Coins.frame
 				made.petRate.AnchorPoint = Vector2.new(0, 0.5)
-				made.petRate.Position = UDim2.fromOffset(luckW + gap, -rowH / 2 - gap - SETTINGS.currencyLuckLift)
+				made.petRate.Position = UDim2.new(0, coinW + gap, 0.5, 0)
 				made.petRate.AutomaticSize = Enum.AutomaticSize.None
-				made.petRate.Size = UDim2.fromOffset(coinW + fossilW + gap - luckW, math.floor(rowH * 0.64))
+				made.petRate.Size = UDim2.fromOffset(rateW, math.floor(rowH * 0.7))
 				made.petRateText.AutomaticSize = Enum.AutomaticSize.None
 				made.petRateText.AnchorPoint = Vector2.new(0.5, 0.5)
 				made.petRateText.Position = UDim2.fromScale(0.5, 0.5)
@@ -1503,6 +1445,11 @@ function Hud.new(ctx)
 		end
 		local id = keyToWindow[input.KeyCode]
 		if id == nil then
+			return
+		end
+		-- 22.12.2026: T am Ei heisst "3 öffnen", nicht Team
+		local eggs = ctx.getController("EggPreviewController")
+		if eggs and eggs.ownsKey(input.KeyCode) then
 			return
 		end
 		if id == "Menu" then

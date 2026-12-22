@@ -43,7 +43,11 @@ Base.Settings = {
 
 --- Input affordances such as the joystick's safe area always use real hardware.
 function Base.isTouch(): boolean
-	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	if not UserInputService.TouchEnabled then
+		return false
+	end
+	-- Studio: Im Geräte-Simulator hängt immer eine Tastatur dran, trotzdem soll es aussehen wie auf dem echten Handy
+	return not UserInputService.KeyboardEnabled or game:GetService("RunService"):IsStudio()
 end
 
 function Base.isMobile(): boolean

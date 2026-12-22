@@ -595,8 +595,10 @@ function Massif.treeSpots(M: any): { { number } }
 		end
 		local x, y, z = c[2], c[3], c[4]
 		local ok = true
+		-- 22.12.2026: neben und über der Eier-Tribüne breiter Abstand, dort sieht man die Kronen ineinander stecken
+		local gap = if hypot(x, z - 28) < 262 and z < -60 then math.max(tc.spacing, 46) else tc.spacing
 		for _, o in out do
-			if hypot(x - o[1], z - o[3]) < tc.spacing then
+			if hypot(x - o[1], z - o[3]) < gap then
 				ok = false
 				break
 			end

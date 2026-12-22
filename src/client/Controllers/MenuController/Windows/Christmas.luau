@@ -128,17 +128,6 @@ local function fitText(opts, parent, max)
 	return label
 end
 
---- Schnee auf der Oberkante einer Fläche.
-local function snowCap(parent, z, height)
-	for _, s in { { 0.5, 0.96, 0.55 }, { 0.09, 0.18, 1 }, { 0.3, 0.2, 0.75 }, { 0.62, 0.26, 0.85 }, { 0.9, 0.18, 1.05 } } do
-		UI.new("Frame", {
-			Name = "Snow", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(s[1], 0, 0, -math.floor(height * 0.45)),
-			Size = UDim2.new(s[2], 0, 0, height * s[3]), BackgroundColor3 = WHITE, corner = 999, ZIndex = z,
-			gradient = { top = WHITE, bottom = hex("#D3E6F5") },
-		}, parent)
-	end
-end
-
 --- Winternacht: Sterne, Schneeflocken und Schneehügel in einer Karte (nur Frames, steht still).
 local function winterNight(parent, seed, ground)
 	local random = Random.new(seed)
@@ -173,6 +162,97 @@ local function glow(parent, center, size, color)
 	end
 end
 
+--- 22.12.2026 (Wunsch des Nutzers: "sieht sehr langweilig aus"): bewegter Weihnachts-Himmel für die Ei-Karte. Polarlicht,
+--- funkelnde Sterne, fallender Schnee, Lichterkette. Gibt Funktionen (t = Sekunden) an `anims`, sie laufen nur bei offenem Fenster.
+local function festive(parent, width, height, compact, anims)
+	local layer = UI.new("Frame", {
+		Name = "Sky", Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -8), BackgroundTransparency = 1, ClipsDescendants = true, corner = 11, ZIndex = 3,
+	}, parent)
+	for i, band in { { "#38E8B0", 0.02, 0.5 }, { "#8E6BFF", 0.2, 0.46 }, { "#3FD0FF", -0.08, 0.36 } } do
+		local frame = UI.new("Frame", {
+			Name = "Aurora", Position = UDim2.fromScale(-0.05, band[2]), Size = UDim2.fromScale(1.1, band[3]), BackgroundColor3 = hex(band[1]), ZIndex = 3,
+		}, layer)
+		local fade = UI.new("UIGradient", {
+			Rotation = 82 + i * 5,
+			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.45, 0.62), NumberSequenceKeypoint.new(1, 1) }),
+		}, frame)
+		table.insert(anims, function(t)
+			frame.Position = UDim2.fromScale(-0.05, band[2] + 0.05 * math.sin(t * 0.5 + i * 2))
+			fade.Rotation = 82 + i * 5 + 7 * math.sin(t * 0.37 + i)
+		end)
+	end
+	for i, star in parent:GetChildren() do
+		if star.Name == "Star" then
+			table.insert(anims, function(t)
+				star.BackgroundTransparency = 0.4 + 0.4 * math.sin(t * 2.2 + i * 1.7)
+			end)
+		end
+	end
+	local random = Random.new(21)
+	for i = 1, if compact then 14 else 34 do
+		local size = random:NextInteger(3, 7)
+		local flake = UI.new("Frame", { Name = "Flake", Size = UDim2.fromOffset(size, size), BackgroundColor3 = WHITE, BackgroundTransparency = 0.15 + size * 0.03, corner = 999, ZIndex = 4 }, layer)
+		local x, start, speed = random:NextNumber(0, width), random:NextNumber(0, height), 12 + size * 5
+		local function move(t)
+			flake.Position = UDim2.fromOffset(x + 9 * math.sin(t * 0.9 + i), (start + t * speed) % (height + 12) - 10)
+		end
+		move(0)
+		table.insert(anims, move)
+	end
+	if compact then
+		return
+	end
+	-- Lichterkette innen am oberen Rand: durchhängendes Kabel aus kurzen Stücken, bunte Lämpchen
+	local gap = 30
+	local count = math.floor((width - 28) / gap)
+	for i = 0, count do
+		local x = 14 + i * (width - 28) / count
+		local y = 7 + 5 * math.abs(math.sin(i * math.pi / 5))
+		if i < count then
+			UI.new("Frame", { Name = "Wire", Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset((width - 28) / count + 2, 2), BackgroundColor3 = hex("#143524"), ZIndex = 6 }, parent)
+		end
+		local color = LIGHTS[i % #LIGHTS + 1]
+		local halo = UI.new("Frame", { Name = "Halo", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x, y + 5), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = color, BackgroundTransparency = 0.7, corner = 999, ZIndex = 6 }, parent)
+		local bulb = UI.new("Frame", { Name = "Bulb", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(9, 11), BackgroundColor3 = color, corner = 999, ZIndex = 7 }, parent)
+		table.insert(anims, function(t)
+			local on = 0.5 + 0.5 * math.sin(t * 2.6 + (i % 3) * 2.1)
+			halo.BackgroundTransparency = 0.95 - 0.35 * on
+			bulb.BackgroundColor3 = color:Lerp(WHITE, 0.45 * on)
+		end)
+	end
+end
+
+--- Bild des Eis: Schneehügel, Tannen mit Lichtern, Geschenke und ein kleiner Schneemann um das Ei.
+local function eggScene(compact)
+	local Lobby = require(Modules.ChristmasLobby) :: any
+	local scene = Instance.new("Model")
+	local egg = (require(Modules.SecretEgg) :: any).build(true, "Christmas")
+	local center, size = egg:GetBoundingBox()
+	egg.Parent = scene
+	local foot = CFrame.new(center.Position - Vector3.new(0, size.Y / 2, 0))
+	local k = size.Y / 3.6
+	local function at(x, y, z, turn)
+		return foot * CFrame.new(x * k, y * k, z * k) * CFrame.Angles(0, turn or 0, 0)
+	end
+	Lobby.disc(scene, "Schnee", 2.75 * k, 0.3 * k, at(0, -0.12, 0.2), hex("#E9F3FC"))
+	Lobby.disc(scene, "Schnee", 1.7 * k, 0.3 * k, at(0, 0, 0), hex("#FFFFFF"))
+	for _, f in { { -1.75, 1.35, 0.3, 0.3 }, { 1.85, 1.5, 0.27, 1.1 } } do
+		local fir = Lobby.fir(scene, CFrame.new(), 1, compact, true)
+		fir:ScaleTo(f[3] * k)
+		fir:PivotTo(at(f[1], 0, f[2], f[4]))
+	end
+	for i, g in { { -1.45, -0.95, 0.85, 0.3 }, { -0.72, -1.45, 0.55, -0.4 }, { 1.2, -1.2, 0.7, -0.25 } } do
+		Lobby.present(scene, at(g[1], 0.03, g[2], g[4]), g[3] * k, Lobby.papers[({ 1, 4, 2 })[i]])
+	end
+	local man = Models.snowman()
+	local _, manSize = man:GetBoundingBox()
+	man:ScaleTo(1.35 * k / manSize.Y)
+	local box = man:GetBoundingBox()
+	man:PivotTo(CFrame.new((at(1.95, 0.7, -0.35)).Position - box.Position) * man:GetPivot())
+	man.Parent = scene
+	return scene
+end
+
 local function goldStroke(frame, thickness)
 	local stroke = UI.new("UIStroke", {
 		BorderStrokePosition = Enum.BorderStrokePosition.Inner, Color = WHITE, Thickness = thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -188,7 +268,7 @@ return function(ctx)
 	if shellGradient then
 		shellGradient.Color = ColorSequence.new(SNOW.top, SNOW.bottom)
 	end
-	snowCap(win.holder, 5, 15)
+	-- 22.12.2026 (Wunsch des Nutzers): kein Schnee mehr auf der Oberkante von Fenster und Ei-Karte, der Goldrand bleibt frei
 
 	local handle = {}
 	local state = nil
@@ -200,6 +280,8 @@ return function(ctx)
 	local picturing = false
 	local clock = nil
 	local render
+	local anims = {} -- bewegte Dinge der Ei-Karte, laufen nur bei offenem Fenster
+	local animating = nil
 
 	local function toast(text, kind)
 		if type(text) == "string" and text ~= "" then
@@ -231,10 +313,16 @@ return function(ctx)
 	local walletText = fitText({
 		Name = "Value", text = "…", font = "number", Position = UDim2.new(0, 42, 0.08, 0), Size = UDim2.new(1, -56, 0.84, 0), ZIndex = 7,
 	}, wallet, 27)
+	-- 22.12.2026 (Wunsch des Nutzers): deutlicher, woher die Geschenke kommen
+	local hint = UI.new("Frame", {
+		Name = "Hint", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0.43, -20, 1, 0), BackgroundColor3 = WHITE,
+		corner = 999, stroke = { color = C.outline, thickness = 2.5 }, gradient = { top = hex("#FFE98A"), bottom = hex("#FFB42E") }, ZIndex = 6,
+	}, top)
+	UI.icon(PRESENT, 30, hint, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, -1), ZIndex = 7, Rotation = 8 })
 	fitText({
-		Name = "Hint", text = "Catch the presents that fall in the lobby!", color = hex("#8E1119"), textStroke = false,
-		Position = UDim2.new(0.3, 0, 0.12, 0), Size = UDim2.new(0.4, 0, 0.76, 0), ZIndex = 6,
-	}, top, 18)
+		Name = "Text", text = "Presents fall in the lobby!\nWalk over them to collect.", font = "title", textStroke = 2,
+		Position = UDim2.new(0, 44, 0.06, 0), Size = UDim2.new(1, -58, 0.88, 0), ZIndex = 7,
+	}, hint, 17)
 	local timer = UI.new("Frame", {
 		Name = "Time", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.new(0.27, 0, 1, 0),
 		BackgroundColor3 = WHITE, corner = 999, stroke = { color = C.outline, thickness = 2.5 }, gradient = GREEN, ZIndex = 6,
@@ -447,54 +535,100 @@ return function(ctx)
 
 	local function buildEgg(width, compact)
 		local item = Cfg.shopById.Egg
-		local eggW = if compact then 150 else 206
+		local eggW = if compact then 150 else 232
 		local base = Vector2.new(UI.Theme.sizes.cardWidth, UI.Theme.sizes.cardHeight)
 		local cardW = math.min(124, math.floor((width - eggW - 26) / 5) - 8)
 		if compact then -- am Handy sollen die Chancen ohne Scrollen zu sehen sein
-			local room = win.size().Y - UI.Theme.sizes.headerHeightCompact - 16 - 38 - 14 - 78
-			cardW = math.clamp(math.floor(room * base.X / base.Y), 74, cardW)
+			local room = win.size().Y - UI.Theme.sizes.headerHeightCompact - 16 - 38 - 14 - 92
+			cardW = math.clamp(math.floor(room * base.X / base.Y), math.min(74, cardW), cardW)
 		end
 		local scale = cardW / base.X
 		local cardH = math.floor(base.Y * scale)
-		local height = cardH + (if compact then 78 else 98)
-		local hero = card(scroll, NIGHT, { Name = "Egg", LayoutOrder = 1, Size = UDim2.new(1, -4, 0, height) })
+		-- oben: Lichterkette, Titel, grosses Band "They grow with you", dann die Karten
+		local headY, bandY, bandH = if compact then 7 else 21, if compact then 29 else 48, if compact then 24 else 42
+		local cardY = bandY + bandH + (if compact then 5 else 8)
+		local height = cardY + cardH + (if compact then 34 else 46)
+		local hero = card(scroll, { top = hex("#101B4F"), bottom = hex("#4C82D0") }, { Name = "Egg", LayoutOrder = 1, Size = UDim2.new(1, -4, 0, height) })
 		winterNight(hero, 7, if compact then 24 else 34)
+		festive(hero, width - 4, height, compact, anims)
 		goldStroke(hero, 3)
-		snowCap(hero, 7, if compact then 12 else 16)
 		local buyH = if compact then 42 else 50
-		local eggH = height - buyH - (if compact then 40 else 44)
-		glow(hero, UDim2.fromOffset(eggW / 2 + 5, 34 + eggH / 2), eggH * 1.25, GOLD)
-		local egg = viewport(hero, { Name = "EggArt", Position = UDim2.fromOffset(6, 34), Size = UDim2.fromOffset(eggW - 2, eggH) })
+		local artY = headY + (if compact then 26 else 28)
+		local eggH = height - buyH - artY - 12
+		-- grosser Mond hinter dem Ei, atmet leicht
+		local moonAt, moonD = UDim2.fromOffset(eggW / 2 + 5, artY + eggH * 0.46), math.min(eggH, eggW - 20)
+		for i, m in { { 1.12, 0.86, "#FFE7A8" }, { 0.96, 0.76, "#FFE7A8" }, { 0.8, 0.2, "#FFF3CF" } } do
+			local moon = UI.new("Frame", {
+				Name = "Moon", AnchorPoint = Vector2.new(0.5, 0.5), Position = moonAt, Size = UDim2.fromOffset(moonD * m[1], moonD * m[1]), BackgroundColor3 = hex(m[3]),
+				BackgroundTransparency = m[2], corner = 999, ZIndex = 4,
+			}, hero)
+			if i < 3 then
+				table.insert(anims, function(t)
+					local d = moonD * m[1] * (1 + 0.04 * math.sin(t * 1.6 + i))
+					moon.Size = UDim2.fromOffset(d, d)
+				end)
+			end
+		end
+		local egg = viewport(hero, { Name = "EggArt", Position = UDim2.fromOffset(6, artY), Size = UDim2.fromOffset(eggW - 2, eggH) })
 		picture(egg, function()
-			return (require(Modules.SecretEgg) :: any).build(true, "Christmas")
-		end, 16, 0.14, (eggW - 2) / eggH, 0.98)
+			return eggScene(compact)
+		end, 10, 0.2, (eggW - 2) / eggH, 0.98)
 		fitText({
-			Name = "Title", text = item.name, font = "title", Position = UDim2.fromOffset(12, 9), Size = UDim2.fromOffset(eggW - 14, 28), ZIndex = 8, color = GOLD, textStroke = 2.6,
-		}, hero, 26)
+			Name = "Title", text = item.name, font = "title", Position = UDim2.fromOffset(12, headY - 1), Size = UDim2.fromOffset(eggW - 14, if compact then 26 else 30), ZIndex = 8, color = GOLD, textStroke = 2.6,
+		}, hero, 28)
 		priceButton(hero, item, Vector2.new(eggW - 24, buyH), { position = UDim2.new(0, 14, 1, -buyH - 10) })
 		-- Dinos mit Chancen
 		local x0 = eggW + 12
 		fitText({
-			Name = "Text", text = "5 limited dinos! Secret: Santa Rex", font = "title", align = "Left", Position = UDim2.fromOffset(x0 + 2, 7), Size = UDim2.new(1, -x0 - 116, 0, 21), ZIndex = 6, textStroke = 2,
-		}, hero, 19)
-		fitText({
-			Name = "Grow", text = if compact then "They grow with you!" else "They grow with you: stronger in every new world!", font = "title", align = "Left", color = GOLD,
-			Position = UDim2.fromOffset(x0 + 2, 28), Size = UDim2.new(1, -x0 - 116, 0, 17), ZIndex = 6, textStroke = 1.8,
-		}, hero, 15)
+			Name = "Text", text = "5 limited dinos! Secret: Santa Rex", font = "title", align = "Left", Position = UDim2.fromOffset(x0 + 2, headY), Size = UDim2.new(1, -x0 - 116, 0, if compact then 19 else 23), ZIndex = 6, textStroke = 2,
+		}, hero, 20)
 		UI.button({
-			parent = hero, name = "Odds", text = "Odds", color = "info", size = Vector2.new(88, 30), anchor = Vector2.new(1, 0),
-			position = UDim2.new(1, -12, 0, 11), zIndex = 8, textSize = 17, onClick = showOdds,
+			parent = hero, name = "Odds", text = "Odds", color = "info", size = Vector2.new(88, if compact then 22 else 28), anchor = Vector2.new(1, 0),
+			position = UDim2.new(1, -12, 0, if compact then 5 else 18), zIndex = 8, textSize = if compact then 14 else 17, onClick = showOdds,
 		})
+		-- 22.12.2026 (Wunsch des Nutzers): gross und klar, dass die Dinos mitwachsen
+		local band = UI.new("Frame", {
+			Name = "Grow", Position = UDim2.fromOffset(x0 + 2, bandY), Size = UDim2.new(1, -x0 - 14, 0, bandH), BackgroundColor3 = WHITE, corner = 10, ZIndex = 6,
+			stroke = { color = C.outline, thickness = 2.5 }, gradient = { top = hex("#F2505B"), bottom = hex("#B01524") }, ClipsDescendants = true,
+		}, hero)
+		local shine = UI.new("Frame", { Name = "Shine", Size = UDim2.fromScale(0.16, 1), BackgroundColor3 = WHITE, ZIndex = 6 }, band)
+		UI.new("UIGradient", {
+			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(1, 1) }),
+		}, shine)
+		table.insert(anims, function(t)
+			shine.Position = UDim2.fromScale(-0.2 + (t % 3.2) / 1.1, 0)
+		end)
+		-- wachsende Balken als Zeichen
+		local barW = if compact then 5 else 8
+		for i = 1, 4 do
+			local bar = UI.new("Frame", {
+				Name = "Bar", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10 + (i - 1) * (barW + 3), 1, -6), Size = UDim2.new(0, barW, 0.16 + i * 0.145, 0), BackgroundColor3 = WHITE, corner = 3, ZIndex = 7,
+				stroke = { color = C.outline, thickness = 1.5 }, gradient = { top = hex("#FFF0A0"), bottom = GOLD_DARK },
+			}, band)
+			table.insert(anims, function(t)
+				local grow = math.clamp((t % 2.4) * 3 - (i - 1) * 0.6, 0, 1)
+				bar.Size = UDim2.new(0, barW, (0.16 + i * 0.145) * (0.35 + 0.65 * grow), 0)
+			end)
+		end
+		local textX = 18 + 4 * (barW + 3)
+		fitText({
+			Name = "Big", text = "THEY GROW WITH YOU!", font = "title", align = "Left", color = GOLD, Position = UDim2.new(0, textX, 0.06, 0), Size = UDim2.new(0.52, -textX, 0.88, 0),
+			TextWrapped = false, ZIndex = 8, textStroke = 2.6,
+		}, band, 30)
+		fitText({
+			Name = "Small", text = "Stronger in every new world!", font = "title", align = "Right", Position = UDim2.new(0.53, 0, 0.12, 0), Size = UDim2.new(0.47, -12, 0.76, 0),
+			TextWrapped = false, ZIndex = 8, textStroke = 2,
+		}, band, 21)
 		local step = (width - 4 - x0 - 12) / 5
 		for i, dino in Cfg.egg.dinos do
 			local holder = UI.new("Frame", {
-				Name = dino.id, Position = UDim2.fromOffset(x0 + (i - 1) * step + (step - cardW) / 2, 48), Size = UDim2.fromOffset(base.X, base.Y), ZIndex = 5,
+				Name = dino.id, Position = UDim2.fromOffset(x0 + (i - 1) * step + (step - cardW) / 2, cardY), Size = UDim2.fromOffset(base.X, base.Y), ZIndex = 5,
 			}, hero)
 			UI.new("UIScale", { Scale = scale }, holder)
 			local c = UI.card({ parent = holder, item = { dinoId = dino.id, name = dino.name, rarity = dino.rarity, frame = false } })
 			Parts.fitRarity(c)
 			local chip = UI.new("Frame", {
-				Name = "Chance", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(x0 + (i - 0.5) * step, 48 + cardH + 5),
+				Name = "Chance", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(x0 + (i - 0.5) * step, cardY + cardH + 5),
 				Size = UDim2.fromOffset(math.min(cardW, 86), if compact then 22 else 28), BackgroundColor3 = WHITE, corner = 999, ZIndex = 7,
 				gradient = { top = hex("#FFE98A"), bottom = hex("#FFB42E") }, stroke = { color = C.outline, thickness = 2 },
 			}, hero)
@@ -647,6 +781,7 @@ return function(ctx)
 		built = key
 		table.clear(refreshers)
 		table.clear(pictures)
+		table.clear(anims)
 		UI.clear(scroll)
 		top.Size = UDim2.new(1, 0, 0, if compact then 34 else 40)
 		local y = if compact then 38 else 46
@@ -726,6 +861,23 @@ return function(ctx)
 		win.open()
 		sound("shopOpen")
 		task.spawn(load)
+		if animating == nil then
+			local last = 0
+			animating = RunService.Heartbeat:Connect(function()
+				if not win.isOpen() then
+					animating:Disconnect()
+					animating = nil
+					return
+				end
+				local now = os.clock()
+				if now - last >= 1 / 30 then
+					last = now
+					for _, move in anims do
+						move(now)
+					end
+				end
+			end)
+		end
 		if clock == nil then
 			clock = task.spawn(function()
 				while win.isOpen() do

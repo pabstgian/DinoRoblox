@@ -27,11 +27,14 @@
 ]]
 
 local Debris = game:GetService("Debris")
+local GuiService = game:GetService("GuiService")
+local Workspace = game:GetService("Workspace")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local Kit = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript) :: any
 local TrainerRig = require(script.Parent:WaitForChild("TrainerRig") :: ModuleScript)
+local Fighter = require(script.Parent:WaitForChild("Fighter") :: ModuleScript)
 local Look = require(script.Parent:WaitForChild("BattleLook") :: ModuleScript)
 local Feedback = require(script.Parent:WaitForChild("BattleFeedback") :: ModuleScript)
 local Settings = require(script.Parent:WaitForChild("Settings") :: ModuleScript)
@@ -215,49 +218,27 @@ function Hud.avatar(parent: Instance, unit: any, size: number, props: { [string]
 			end
 		end)
 	else
-		-- Klötzchen-Gesicht: Hautfarbe, zwei Augen, bei Bossen eine Krone
-		local face: Frame = Kit.new("Frame", {
+		-- 22.12.2026: Kopf der Kämpfer-Figur (gleiche wie in der Arena), bei Bossen mit Krone
+		local view: ViewportFrame = Kit.new("ViewportFrame", {
 			Name = "Face",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.56),
-			Size = UDim2.fromScale(0.56, 0.56),
-			BackgroundColor3 = outfit.skin,
-			BackgroundTransparency = 0,
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Ambient = Color3.fromRGB(165, 160, 165),
+			LightColor = Color3.fromRGB(255, 245, 220),
+			LightDirection = Vector3.new(0.7, -0.9, 0.75),
 			ZIndex = frame.ZIndex + 1,
-			corner = 4,
-			stroke = { color = TC.outline, thickness = 2 },
+			corner = Theme.corner.round,
 		}, frame)
-		for _, x in { 0.3, 0.7 } do
-			Kit.new("Frame", {
-				Name = "Eye",
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(x, 0.45),
-				Size = UDim2.fromScale(0.16, 0.2),
-				BackgroundColor3 = TC.outline,
-				BackgroundTransparency = 0,
-				ZIndex = frame.ZIndex + 2,
-			}, face)
-		end
 		if unit.boss == true then
-			Kit.icon("crown", math.floor(size * 0.48), frame, {
-				Name = "Crown",
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(0.5, 0.12),
-				ZIndex = frame.ZIndex + 3,
-			})
-		elseif outfit.cap then
-			Kit.new("Frame", {
-				Name = "Cap",
-				AnchorPoint = Vector2.new(0.5, 1),
-				Position = UDim2.fromScale(0.5, 0.32),
-				Size = UDim2.fromScale(0.62, 0.14),
-				BackgroundColor3 = outfit.capColor,
-				BackgroundTransparency = 0,
-				ZIndex = frame.ZIndex + 2,
-				corner = 3,
-				stroke = { color = TC.outline, thickness = 2 },
-			}, frame)
+			outfit.gear = "crown"
 		end
+		outfit.bust = true
+		Fighter.build(outfit).Parent = view
+		local camera = Instance.new("Camera")
+		camera.FieldOfView = 20
+		camera.CFrame = CFrame.lookAt(Vector3.new(-1.3, 4.7, -7), Vector3.new(0, 4.72, 0))
+		camera.Parent = view
+		view.CurrentCamera = camera
 	end
 	return frame
 end
@@ -499,6 +480,10 @@ function Hud.new(parent: Instance, ctx: any): any
 		textStroke = 5,
 	}, root)
 	self.bannerScale = Kit.new("UIScale", {}, self.banner)
+	-- Der grosse Schriftzug (K.O.!, VICTORY!) liegt auf der K.O.-Liste: solange er steht, macht sie Platz
+	self.banner:GetPropertyChangedSignal("Visible"):Connect(function()
+		feed.Visible = not self.banner.Visible
+	end)
 	self.subBanner = Kit.text({
 		Name = "SubBanner",
 		text = "",
@@ -546,6 +531,10 @@ function Hud.new(parent: Instance, ctx: any): any
 		self.plates[unit.ref] = self:_plate(unit)
 	end
 
+	self:_placeTop()
+	table.insert(self.connections, root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		self:_placeTop()
+	end))
 	self:_buildBottom()
 	Look.type(self.banner,6)
 	Look.type(self.subBanner,3)
@@ -603,7 +592,80 @@ function Hud:_chip(unit: any, mirrored: boolean, position: UDim2): any
 	}, chip)
 	Look.type(name, pick(2.3, 1.9))
 	Look.type(sub, pick(1.8, 1.5))
+	-- Das Schild ist am Handy schmaler (neben den Roblox-Knöpfen): lange Namen werden kleiner statt abgeschnitten
+	name.TextScaled = true
+	name.Size = UDim2.new(1, -textX - 10, 0, pick(21, 17))
+	name.Position = UDim2.fromOffset(if mirrored then 10 else textX, pick(5, 4))
 	return { frame = chip, name = name, sub = sub, baseSub = sub.Text }
+end
+
+--- 22.12.2026 (Wunsch des Nutzers): Uhr und Aufgeben ganz oben auf der Höhe der Roblox-Leiste. Das eigene Schild sitzt
+--- links in der Ecke direkt unter den Roblox-Knöpfen, der Gegner rechts auf gleicher Höhe, die Reserven darunter.
+--- Alles in virtuellen Pixeln, 0 = unter der Leiste.
+function Hud:_placeTop()
+	local root = self.root
+	if root.AbsoluteSize.X < 1 then
+		return
+	end
+	local pick, margin = self.pick, KH.margin
+	local s = math.max(Kit.getScale(), 0.01)
+	local camera = Workspace.CurrentCamera
+	local wide = camera == nil or camera.ViewportSize.X > camera.ViewportSize.Y
+	local bar = if wide then GuiService:GetGuiInset().Y / s else 0
+	local chipY = if bar > 0 then 4 else margin
+	local below = chipY + pick(KH.chipHeight, KH.chipHeightCompact) + 8
+	if self.ownChip then
+		self.ownChip.frame.Position = UDim2.fromOffset(margin, chipY)
+		local column = root:FindFirstChild("Reserve")
+		if column then
+			column.Position = UDim2.fromOffset(margin, below)
+		end
+	end
+	if self.enemyChip then
+		self.enemyChip.frame.Position = UDim2.new(1, -margin, 0, chipY)
+		local row = root:FindFirstChild("EnemyReserve")
+		if row then
+			row.Position = UDim2.new(1, -margin, 0, below)
+		end
+	end
+	local timerY = if bar > 0 then 8 - bar else margin
+	local top = root:FindFirstChild("Top")
+	if top then
+		top.Position = UDim2.new(0.5, 0, 0, timerY)
+	end
+	self.feedFrame.Position = UDim2.new(0.5, 0, 0, timerY + pick(KH.timerHeight, KH.timerHeightCompact) + pick(26, 20))
+	self.edge.Position = UDim2.fromOffset(0, -bar)
+	self.edge.Size = UDim2.new(1, 0, 1, bar)
+end
+
+--- 22.12.2026 (Wunsch des Nutzers: am Handy soll nichts überlappen): läge ein Dino-Schild (Mitte x, Unterkante y) auf den
+--- festen Schildern oben, rückt es darunter, neben die Reserve links rückt es nach rechts. Rückgabe: neue Mitte, Unterkante.
+function Hud:_clearTop(x: number, y: number, scale: number): (number, number)
+	local half, high = KH.plateWidth * scale / 2, KH.plateHeight * scale
+	local origin = self.plateLayer.AbsolutePosition
+	for _, name in { "Reserve", "OwnChip", "EnemyChip", "EnemyReserve", "Top" } do
+		local fixed = self.root:FindFirstChild(name)
+		if fixed and fixed.Visible then
+			local at, size = fixed.AbsolutePosition - origin, fixed.AbsoluteSize
+			local list = fixed:FindFirstChildWhichIsA("UIListLayout")
+			if list then
+				local content = list.AbsoluteContentSize
+				if name == "EnemyReserve" then
+					at += Vector2.new(size.X - content.X, 0)
+				end
+				size = content
+			end
+			local bottom = at.Y + size.Y + (if name == "Top" then 24 else 8) * scale -- unter der Uhr steht der Modus
+			if x + half > at.X and x - half < at.X + size.X and y - high < bottom and y > at.Y then
+				if name == "Reserve" then
+					x = at.X + size.X + 6 * scale + half
+				else
+					y = bottom + high
+				end
+			end
+		end
+	end
+	return x, y
 end
 
 --- Schild über einem Dino (Welt-Ebene).
@@ -1392,6 +1454,9 @@ function Hud:showBanner(text: string, color: Color3?, seconds: number?)
 end
 
 function Hud:showSubBanner(text: string, color: Color3?, seconds: number?)
+	if self.ended then
+		return -- "BLOCK!" lag sonst auf "VICTORY!" / "DEFEAT"
+	end
 	local label = self.subBanner
 	label.Text = text
 	label.TextColor3 = color or TC.text
@@ -1512,7 +1577,7 @@ function Hud:update(now: number)
 			local inset = math.min(width/2, KH.plateWidth*scale/2+4)
 			local side = if unit.side == state.yourSide then -1 else 1
 			local x = math.clamp(point.X+side*13*scale, inset, width-inset)
-			plate.frame.Position = UDim2.fromOffset(x, point.Y - 23 * scale)
+			plate.frame.Position = UDim2.fromOffset(self:_clearTop(x, point.Y - 23 * scale, scale))
 			plate.scale.Scale = scale
 			local charge = if unit.onField then chargeNow(unit, now) else 0
 			plate.charge.set(charge)
@@ -1636,6 +1701,7 @@ function Hud:setEnded()
 	self.forfeitButton.button.Visible = false
 	self.abilityBar.Visible = false
 	self.blockHolder.Visible = false
+	self.subBanner.Visible = false
 	-- 12.12.2026 (Wunsch des Nutzers): Reserven oben links/rechts weg, sie überlappten den Siegesbildschirm
 	for _, child in self.root:GetChildren() do
 		if child:IsA("GuiObject") and (child.Name == "Reserve" or child.Name == "EnemyReserve") then

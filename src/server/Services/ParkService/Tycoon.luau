@@ -201,21 +201,7 @@ local function buildBigLake(base: CFrame)
 		end
 	end
 	terrain:WriteVoxelChannels(region, 4, { SolidMaterial = mats, SolidOccupancy = occ, LiquidOccupancy = liq })
-	-- Findlinge halb im Strand (nicht am Steg)
-	local rng = Random.new(4242)
-	local dockAngle = math.atan2(L.dockDir.Y, L.dockDir.X)
-	for i = 1, 9 do
-		local a = i / 9 * math.pi * 2 + rng:NextNumber(-0.2, 0.2)
-		if math.abs((a - dockAngle + math.pi) % (2 * math.pi) - math.pi) > 0.45 then
-			local rr = T.lakeRadius(a) + rng:NextNumber(1, 5)
-			local bx, bz = L.x + math.cos(a) * rr, L.z + math.sin(a) * rr
-			local r = rng:NextNumber(1.8, 3.4)
-			terrain:FillBall((base * CFrame.new(bx, L.water - r * 0.3, bz)).Position, r, if i % 3 == 0 then M.Slate else M.Rock)
-			if i % 2 == 0 then
-				terrain:FillBall((base * CFrame.new(bx + r, L.water - r * 0.45, bz - r * 0.6)).Position, r * 0.6, M.Rock)
-			end
-		end
-	end
+	-- 22.12.2026: keine Findlinge aus Terrain mehr am Strand (klobig); Ufersteine baut der Client (ShoreStones)
 end
 
 --- Hügel rund um den Park (20.12.2026, Wunsch des Nutzers: ruhiger Hintergrund statt flacher Wiese, Berge sanft
@@ -558,12 +544,6 @@ local function buildPlotTerrain(plotIndex: number, state: State, prev: State?)
 		local r = wz.r
 		local c = base * CFrame.new(wz.x, 0, wz.z)
 		disc(wz.x, wz.z, r + 5, M.Sand)
-		if state.water >= 2 then
-			for i = 1, 10 do
-				local a = i * 0.63 + 0.2
-				ball(wz.x + math.cos(a) * (r + 3), -0.5, wz.z + math.sin(a) * (r + 3), 1.6 + (i % 3) * 0.6, M.Pebble)
-			end
-		end
 		terrain:FillCylinder(c * CFrame.new(0, -8, 0), 16, r + 3, M.Sand)
 		terrain:FillCylinder(c * CFrame.new(0, 3, 0), 22, r, M.Air)
 		local depth = if state.water >= 3 then 7 else 5

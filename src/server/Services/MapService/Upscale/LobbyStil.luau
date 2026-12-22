@@ -77,8 +77,13 @@ local function hex(s: string): Color3
 end
 
 --- 19.12.2026 (Wunsch des Nutzers: durch Treppenränder und Feuerlaternen kann man durchlaufen): feste, unsichtbare Körper.
---- Die Modelle selbst bleiben ohne Kollision (viele Dreiecke). Masse im Modell-Raum: { Mitte, Grösse }.
-local SOLID_MODELS: { [string]: { { Vector3 } } } = {
+--- Die Modelle selbst bleiben ohne Kollision (viele Dreiecke). Masse im Modell-Raum: { Mitte, Grösse, Drehung? }.
+local SOLID_MODELS: { [string]: { { any } } } = {
+	-- 22.12.2026 (Wunsch des Nutzers): Feuerring, Bratspiess und die drei Baumstamm-Bänke
+	Lagerfeuer = {
+		{ V3(0, 1.6, 0), V3(6.4, 3.2, 6.4) }, { V3(0, 1.6, 0), V3(6.4, 3.2, 6.4), 45 }, { V3(0, 3, 0), V3(10, 6, 2.2) },
+		{ V3(0, 0.9, -7.8), V3(6.6, 1.8, 2) }, { V3(6.75, 0.9, 3.9), V3(6.6, 1.8, 2), 60 }, { V3(-6.75, 0.9, 3.9), V3(6.6, 1.8, 2), -60 },
+	},
 	Laterne = { { V3(0, 4.9, -0.2), V3(1.8, 9.8, 2) } },
 	Feuerschale = { { V3(0, 1.9, 0), V3(3.8, 3.8, 3.8) } },
 	Banner = { { V3(0, 1.2, 0), V3(3.1, 2.4, 3.1) }, { V3(0, 11, 0), V3(1.2, 20, 1.2) } },
@@ -88,6 +93,8 @@ local SOLID_MODELS: { [string]: { { Vector3 } } } = {
 local SOLID_NAMES: { [string]: boolean } = {
 	LanternStem = true, LanternShell = true, LaterneSockel = true, LaterneFuss = true, EckPfosten = true, BogenBein = true,
 	BogenFuss = true, UpEdgeGate = true, UpPavilionColumn = true, UpPostCap = true, ColumnShaft = true, RuinDrum = true,
+	-- 22.12.2026: Eiszeit-Lager: Speere, bemalte Steine, Trockengestell, Stosszähne am Zelt
+	SpearShaft = true, StoneTablet = true, StoneTabletRim = true, RackPost = true, RackHide = true, TentTusk = true,
 }
 --- Läufe im Modell Treppe: Anfang der Rampe (z), Mitte des vorderen Pfostens (z, 0 = keiner), Höhe oben.
 local FLIGHT_EDGE: { [number]: { number } } = { [7] = { -11, -12, 8.2 }, [8] = { -12.5, 0, 9.2 }, [9] = { -13, -14, 10.2 }, [11] = { -17, -18, 12.2 } }
@@ -118,7 +125,7 @@ function LobbyStil.solids(folder: Instance, home: Instance): number
 		if boxes then
 			local s = m:GetScale()
 			for _, b in boxes do
-				solid("Part", m:GetPivot() * CF(b[1] * s), b[2] * s)
+				solid("Part", m:GetPivot() * CF(b[1] * s) * ANG(0, rad(b[3] or 0), 0), b[2] * s)
 			end
 		elseif m.Name == "Treppe" then
 			local part = m:FindFirstChildWhichIsA("BasePart")
@@ -366,74 +373,7 @@ function LobbyStil.apply(world: string, folder: Instance, out: Instance, origin:
 		end
 	end
 
-	--- 21.12.2026 (Wunsch des Nutzers): Das Portal zu den Parks in den Dino-Lobbys sieht aus wie das Portal im normalen
-	--- Park (ParkController/Scenery "ReturnPortal"): gleiches Modell ZeitPortal, kleiner, passend in die Nische.
-	local function parkPortal()
-		if sky or not has("ZeitPortal") then
-			return
-		end
-		local S = 0.66
-		local stay = { ParkTravelTrigger = true, PromptAnchor = true, Label = true, SwirlFx = true, Plane = true }
-		for _, trip in list({ "ParkTravelTrigger" }, true) do
-			local model = trip.Parent :: Instance
-			local center = V3(trip.Position.X + 1.5, origin.Position.Y, trip.Position.Z)
-			local frame = facing(center, center + V3(100, 0, 0))
-			local want: { [string]: boolean } = { Teil = true, Runen = true, Trichter = true, Splitter = true, Dino = true }
-			for _, d in look.deko do
-				want[d] = true
-			end
-			local gate = place("ZeitPortal", frame, S, function(name)
-				return want[name] == true or string.sub(name, 1, 7) == "Strudel"
-			end, model)
-			if gate == nil then
-				continue
-			end
-			for _, c in model:GetChildren() do
-				if c ~= gate and not stay[c.Name] and (c:IsA("BasePart") or c:IsA("Model")) then
-					c:Destroy()
-				end
-			end
-			local hub = frame * CF(0, 10.2 * S, 0)
-			local shift = hub.Position - trip.Position
-			for _, name in { "ParkTravelTrigger", "SwirlFx", "Plane" } do
-				local p = model:FindFirstChild(name)
-				if p and p:IsA("BasePart") then
-					p.CFrame += shift
-				end
-			end
-			trip.Size = V3(1.6, 15.2 * S, 15.2 * S)
-			local plane = model:FindFirstChild("Plane")
-			if plane and plane:IsA("BasePart") then
-				hide(plane)
-				plane.CanCollide = false
-			end
-			for prefix, speed in { StrudelAV = 0.9, StrudelBV = 1.35, StrudelAH = -0.9, StrudelBH = -1.35, Splitter = 0.16 } do
-				local spin = Instance.new("Model")
-				spin.Name = prefix
-				for _, p in gate:GetChildren() do
-					if p:IsA("BasePart") and p.Name == prefix then
-						p.Parent = spin
-					end
-				end
-				spin.WorldPivot = hub
-				spin:SetAttribute("Fx", "Spin")
-				spin:SetAttribute("Speed", speed)
-				spin:AddTag("LobbyFx")
-				spin.Parent = gate
-			end
-			-- Seiten fest, die Mitte ist frei zum Durchlaufen
-			for _, b in { { V3(-9.6, 6, 0), V3(8, 12, 8.6) }, { V3(9.6, 6, 0), V3(8, 12, 8.6) }, { V3(0, 0.35, 0), V3(9, 0.75, 30) } } do
-				local p = Instance.new("Part")
-				p.Name = "PortalKollision"
-				p.Anchored, p.CanTouch, p.CanQuery, p.CastShadow = true, false, false, false
-				p.Transparency = 1
-				p.Size = b[2] * S
-				p.CFrame = frame * CF(b[1] * S)
-				p.Parent = model
-				counter.n += 1
-			end
-		end
-	end
+	-- 22.12.2026: Das Portal zu den Parks steht schon fertig da (LobbyDetail/Portals, Shared/Modules/ParkPortal).
 
 	local function tribune()
 		local flat = (Enum.Material :: any)[look.deckMat]
@@ -651,6 +591,9 @@ function LobbyStil.apply(world: string, folder: Instance, out: Instance, origin:
 		if world == "Eiszeit" and has("Lagerfeuer") then
 			local at = origin * V3(-53, 0, -34)
 			retire(near(list({ "FireAsh", "FireStone", "FireLog", "Flame", "Spit", "LogSeat", "LogFur" }), at, 13))
+			for _, seat in near(list({ "LogSeat" }), at, 13) do
+				seat.CanCollide = false -- alte, versteckte Bänke; die neuen bekommen ihre Körper in solids
+			end
 			local camp = place("Lagerfeuer", CF(at) * ANG(0, rad(35), 0), 1)
 			if camp then
 				-- Flammen: aussen durchscheinend, dazu ein Feuer-Effekt und warmes Licht
@@ -684,7 +627,8 @@ function LobbyStil.apply(world: string, folder: Instance, out: Instance, origin:
 		end
 		if sky and has("Banner") then
 			retire(list({ "UpStandard" }))
-			for _, p in { V3(-30, 0, -61), V3(30, 0, -61), V3(-46, 0, -55), V3(46, 0, -55) } do
+			-- 22.12.2026 (Wunsch des Nutzers): Kristall hat zwei Torbögen bei x = ±44, dort hängen die Banner nur aussen
+			for _, p in if world == "Kristall" then { V3(-70, 0, -52.5), V3(70, 0, -52.5) } else { V3(-30, 0, -61), V3(30, 0, -61), V3(-46, 0, -55), V3(46, 0, -55) } do
 				local at = origin * p
 				place("Banner", facing(at, at + V3(0, 0, 10)), 0.95)
 			end
@@ -711,7 +655,7 @@ function LobbyStil.apply(world: string, folder: Instance, out: Instance, origin:
 		end
 	end
 
-	for name, step in { Portal = portal, ParkPortal = parkPortal, Tribuene = tribune, Deko = props } do
+	for name, step in { Portal = portal, Tribuene = tribune, Deko = props } do
 		local ok, err = pcall(step)
 		if not ok then
 			warn(`[LobbyStil] {world}/{name} fehlgeschlagen: {err}`)

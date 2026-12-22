@@ -28,6 +28,9 @@ local SCALES: string = UiIcons.assetIds.dragonScales
 local COIN_EMOJI: string = UiIcons.emoji.coins
 local COIN_NAME: string = Economy.coins.displayName
 local FOSSIL: string = UiIcons.assetIds.currency
+--- 22.12.2026: Bilder des Geld-Tranks (Weihnachts-Shop, Trank-Tasche). Nur für neu gebaute Fenster.
+local COIN_STACK: string = UiIcons.assetIds.coinStack
+local MONEY_BAG: string = UiIcons.assetIds.moneyBag
 local CRYSTALS: string = UiIcons.assetIds.dragonCrystals
 local FOSSIL_EMOJI: string = UiIcons.emoji.currency
 local FOSSIL_NAME: string = Economy.currency.displayName
@@ -139,6 +142,8 @@ local function apply()
 	end
 	active = now
 	UiIcons.assetIds.coins = if now then SCALES else COIN
+	UiIcons.assetIds.coinStack = if now then SCALES else COIN_STACK
+	UiIcons.assetIds.moneyBag = if now then SCALES else MONEY_BAG
 	UiIcons.emoji.coins = if now then Dragons.scalesEmoji else COIN_EMOJI
 	Economy.coins.displayName = if now then Dragons.scalesName else COIN_NAME
 	UiIcons.assetIds.currency = if now then CRYSTALS else FOSSIL

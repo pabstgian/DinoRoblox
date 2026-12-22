@@ -612,6 +612,7 @@ end
 	MenuController 3 Eier. Ohne Pass gibt es den Prompt nicht. Der Server prüft den Pass noch einmal (noTriplePass).
 ]]
 local triplePrompt: ProximityPrompt? = nil
+local tripleGoneAt = -math.huge -- wann der T-Prompt zuletzt verschwand (Ei geht auf, Figur läuft weg)
 local drawModule: any = nil
 
 local function drawController(): any
@@ -640,7 +641,7 @@ end
 ---------------------------------------------------------------------------
 --[[
 	Eigener Knopf neben Öffnen, nur am Ei der Tribüne (nicht am Meteor-Ei, nicht an gesperrten Eiern):
-	  "AUTO: AUS" (blau)        antippen startet Auto Open für DIESES Ei (DrawUIController.setAutoOpen(true, eggId))
+	  "AUTO: AUS" (grau)        antippen startet Auto Open für DIESES Ei (DrawUIController.setAutoOpen(true, eggId))
 	  "AUTO: AN"  (grün)       antippen stoppt sofort
 	  "🔒 AUTO OPEN" (gold)    kein Gamepass / keine Freischaltung: Kauf-Fenster wie im Shop (DrawUIController.purchase)
 	Läuft Auto Open an einem anderen Ei, steht hier AUS; antippen wechselt auf dieses Ei. Der Server prüft alles
@@ -695,7 +696,7 @@ local function ensureAutoButton(u: Ui, icon: string): any
 		name = "AutoOpenToggle",
 		text = "AUTO: OFF",
 		icon = icon,
-		color = "info",
+		color = "inactive",
 		size = size,
 		anchor = Vector2.new(0.5, 0.5),
 		position = UDim2.fromScale(0.5, 0.5),
@@ -731,9 +732,10 @@ refreshAuto = function()
 	local icon = if s and s.loaded and not s.hasAutoOpen then "lock" else "rebirth"
 	local handle = ensureAutoButton(u, icon)
 	handle.button.Visible = true
-	local text, color, enabled = "AUTO: OFF", "info", true
+	-- 22.12.2026 (Wunsch des Nutzers): AUS ist grau, das Blau sah von Anfang an eingeschaltet aus. Nur AN leuchtet (grün).
+	local text, color, enabled = "AUTO: OFF", "inactive", true
 	if s == nil or s.loaded ~= true then
-		text, color, enabled = "AUTO: OFF", "info", true -- 21.12.2026: immer AUS, nie ein Warte-Knopf
+		text, color, enabled = "AUTO: OFF", "inactive", true -- 21.12.2026: immer AUS, nie ein Warte-Knopf
 	elseif s.hasAutoOpen ~= true then
 		text, color, enabled = "AUTO OPEN", "amber", true
 	elseif s.autoOpen == true and s.autoEgg == currentEgg then
@@ -752,8 +754,26 @@ local function removeTriple()
 	local old = triplePrompt
 	triplePrompt = nil
 	if old then
+		tripleGoneAt = os.clock()
 		old:Destroy()
 	end
+end
+
+--- 22.12.2026 (Meldung des Nutzers: beim Dreifach-Öffnen ging das Team-Fenster auf): T gehört dem Ei, solange der T-Prompt
+--- da ist, ein Ei aufgeht und kurz danach. MenuController/Hud öffnet dann kein Fenster mit dieser Taste.
+function EggPreviewController.ownsKey(key: Enum.KeyCode): boolean
+	if key ~= SETTINGS.tripleKey then
+		return false
+	end
+	if triplePrompt ~= nil or os.clock() - tripleGoneAt < 2 then
+		return true
+	end
+	local draw = drawController()
+	if type(draw) ~= "table" or type(draw.isRevealBusy) ~= "function" then
+		return false
+	end
+	local ok, busy = pcall(draw.isRevealBusy)
+	return ok and busy == true
 end
 
 --- T-Prompt an den Ei-Prompt `prompt` hängen (oder entfernen, wenn kein Triple Open).

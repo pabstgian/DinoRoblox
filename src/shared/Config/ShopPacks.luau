@@ -203,7 +203,8 @@ local packs: { PackDef } = {
 		featured = true,
 		order = 60,
 		contents = {
-			{ kind = "skeletonEggs", count = 3 },
+			-- 22.12.2026: vorher 3 Skelett-Eier. Die gibt es im Spiel nicht, darum stand das Paket immer auf "SOON".
+			{ kind = "secretEggs", count = 5, mixed = true }, -- je 1 von jedem der 5 Secret-Eier
 			{ kind = "perk", perk = "DoubleFossils" },
 			{ kind = "frame", frame = "Skelett" },
 		},
@@ -382,7 +383,7 @@ end
 local PERK_ICONS: { [string]: string } = {
 	MeteorLoot2x = "meteor",
 	DoubleFossils = "currency",
-	TripleOpen = "eggHatch",
+	TripleOpen = "tripleOpen",
 	AutoOpen = "timer",
 	FastOpen = "boost",
 }
@@ -448,11 +449,13 @@ end
 ShopPacks.tabs = {
 	{ id = "featured", text = "Packs", icon = "gift", color = "sky" },
 	{ id = "passes", text = "Passes", icon = "premiumPass", color = "amber" },
-	{ id = "potions", text = "Potions", icon = "luckPotion", color = "berry" },
-	{ id = "server", text = "Server Luck", icon = "luckBoost", color = "teal" },
-	{ id = "fossils", text = "Fossils", icon = "currency", color = "clay" },
-	{ id = "eggs", text = "Eggs", icon = "eggRare", color = "night" },
+	-- 22.12.2026 (Wunsch des Nutzers): Pakete, Pässe, Saison, Eier, dann alle anderen
 	{ id = "season", text = "Season", icon = "season", color = "violet" },
+	{ id = "eggs", text = "Eggs", icon = "eggRare", color = "night" },
+	{ id = "potions", text = "Potions", icon = "luckPotion", color = "berry" },
+	{ id = "fossils", text = "Fossils", icon = "currency", color = "clay" },
+	{ id = "coins", text = "Coins", icon = "coins", color = "sun" }, -- 22.12.2026: Münz-Pakete, unter den Fossilien (Wunsch des Nutzers)
+	{ id = "server", text = "Server Luck", icon = "luckBoost", color = "teal" },
 }
 
 --- Alte Reiter-IDs, mit denen andere Fenster den Shop öffnen -> neuer Reiter.
@@ -464,7 +467,6 @@ ShopPacks.tabAliases = {
 	boosts = "potions",
 	luck = "potions",
 	currency = "fossils",
-	coins = "fossils",
 	slots = "passes",
 	eier = "eggs",
 	seasonPass = "season",
@@ -504,10 +506,6 @@ ShopPacks.hidden = {
 	LimitedEgg1 = true,
 	LimitedEgg3 = true,
 	LimitedEgg10 = true,
-	CoinsSmall = true,
-	CoinsMedium = true,
-	CoinsLarge = true,
-	CoinsHuge = true,
 	AdvancedPack = true,
 	PremiumPack = true,
 	-- 20.12.2026 (Wunsch des Nutzers): gestrichen. Inventarplätze gibt es jetzt als Produkt InventoryPlus.
@@ -527,6 +525,8 @@ ShopPacks.cardBadges = {
 	LuckPotion10x15 = "BEST VALUE",
 	FossilsLarge = "POPULAR",
 	FossilsHuge = "BEST VALUE",
+	CoinsLarge = "POPULAR",
+	CoinsHuge = "BEST VALUE",
 	ServerLuck2x = "FOR EVERYONE",
 	SeasonPassPremium = "POPULAR",
 }
@@ -537,6 +537,7 @@ ShopPacks.tabOfConfig = {
 	boosts = "potions",
 	server = "server",
 	currency = "fossils",
+	coins = "coins",
 	eggs = "eggs",
 	seasonPass = "season",
 }

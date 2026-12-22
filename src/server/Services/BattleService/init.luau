@@ -23,7 +23,7 @@
 	        spec = { mode = "Ranked" | "Friend" | "Raid" (oder ein Schlüssel aus Config.Battle.modes),
 	                 sides = { { Player | Bot-Beschreibung, … }, { … } },
 	                 bossId = string? (nur Raid; ohne Angabe ein zufälliger Boss) }
-	        Bot-Beschreibung = { bot = true, name = string?, skill = 0..1?,
+	        Bot-Beschreibung = { bot = true, name = string?, skill = 0..1?, fair = Faktor? (Werte wie das Spieler-Team × fair),
 	                             team = { { dinoId, level, variant?, fossilized? }, … }? }
 	        Ohne `team` bekommt der Bot ein Team wie das des Gegners (Platzhalter für Agent 24).
 	        Raid: sides = { { Spieler, … } }, den Boss stellt der Dienst.
@@ -479,12 +479,10 @@ local function getDinoPool(rarityId: string): { string }
 	return pools[rarityId] or {}
 end
 
---- Bot-Dino "wie" ein Spieler-Dino: zufälliger Dino derselben Seltenheit, gleiche Variante,
---- Level innerhalb der Streuung aus Config.Matchmaking.bot.strengthVariance.
+--- Bot-Dino "wie" ein Spieler-Dino: zufälliger Dino derselben Seltenheit, gleiche Variante, gleiches Level. Die Kampfwerte
+--- gleicht buildBotFighters danach an (Fighters.matchTo).
 local function botFighterLike(playerSpec: any, rng: Random): any
-	local variance: number = Config.Matchmaking.bot.strengthVariance
-	local factor = 1 + (rng:NextNumber() * 2 - 1) * variance
-	local level = math.clamp(math.floor(playerSpec.level * factor + 0.5), 1, Balance.Level.max)
+	local level: number = playerSpec.level
 	local dinoId: string = playerSpec.dinoId
 	local pool = getDinoPool(playerSpec.rarity)
 	if #pool > 0 then
@@ -507,7 +505,14 @@ local function botFighterLike(playerSpec: any, rng: Random): any
 			fossilized = playerSpec.fossilized,
 		})
 	end
-	return spec or playerSpec
+	if spec == nil then
+		spec = table.clone(playerSpec)
+		spec.uid = nil
+		spec.trait = nil
+		spec.stats = table.clone(playerSpec.stats)
+		spec.special = table.clone(playerSpec.special)
+	end
+	return spec
 end
 
 --- Kämpfer eines Bots: aus seiner Beschreibung oder nach dem Team des Gegners. nil = ungültig.
@@ -566,6 +571,15 @@ local function buildBotFighters(description: any, reference: { any }?, rng: Rand
 	end
 	if #fighters ~= size then
 		return nil
+	end
+	-- 22.12.2026: Bots der Gegnersuche (description.fair = Stärke-Faktor) so stark wie das Team des Spielers. Trainer und
+	-- andere Bots mit festem Team haben kein `fair`.
+	local fair = description.fair
+	if not isFiniteNumber(fair) and team == nil then
+		fair = Config.Matchmaking.botFactor(rng)
+	end
+	if reference ~= nil and isFiniteNumber(fair) and fair > 0 then
+		Fighters.matchTo(fighters, reference, fair)
 	end
 	return fighters
 end
@@ -1223,6 +1237,10 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 		if coins > 0 then
 			local kind = if isRaid then (if won then "raid" else "raidLoss") elseif won then "win" else "loss"
 			coins = math.max(coins, Config.Economy.getBattleCoins(kind, 0) * Dragons.coinFactor)
+			-- 22.12.2026: weniger Münzen im ersten Drachen-Tempel (Dragons.trainerCoinShare)
+			if session.mode == MODE_TRAINER and type(session.trainer) == "table" and session.trainer.dragon == true then
+				coins *= Dragons.trainerCoinFactor(session.trainer.age) / Dragons.coinFactor
+			end
 		end
 	end
 
@@ -1262,7 +1280,7 @@ local function grantRewards(session: any, participant: any, won: boolean, reason
 		local share = if won then (if t.replay == true then Trainers.replayRewardShare else nil) else Trainers.lossRewardShare
 		local fight = Trainers.get(t.age, t.step)
 		if fight ~= nil and isFiniteNumber(share) and share > 0 and share <= 1 then
-			coins += Trainers.rewardCoins(fight) * share * (if t.dragon == true then Dragons.coinFactor else 1)
+			coins += Trainers.rewardCoins(fight) * share * (if t.dragon == true then Dragons.trainerCoinFactor(t.age) else 1)
 		end
 	end
 
@@ -1464,7 +1482,7 @@ local function grantTrainer(session: any, participant: any, rewards: { [string]:
 	local coins = if fight ~= nil then Trainers.rewardCoins(fight) else 0
 	local fossils = if isFiniteNumber(reward.fossils) then math.max(math.floor(reward.fossils), 0) else 0
 	if trainer.dragon == true then
-		coins *= Dragons.coinFactor
+		coins = math.floor(coins * Dragons.trainerCoinFactor(trainer.age) + 0.5)
 		fossils *= Dragons.fossilFactor
 	end
 	if coins > 0 then
@@ -2574,6 +2592,9 @@ local function onStartTrainer(player: Player, age: any, step: any, uids: any)
 	-- 13.12.2026: Trainer werden je Zeitalter und mit jedem Rebirth stärker (Config/Trainers.statScaleFor)
 	local rebirths = if type(profile.rebirth) == "table" then profile.rebirth.count else 0
 	local statScale = Trainers.statScaleFor(age, rebirths) * (if dragon and not dragonTeam then Dragons.powerFactor else 1) -- Drachen tragen den Faktor schon
+	if dragon then
+		statScale *= Dragons.trainerStrengthOf(age, fight.step)
+	end
 	local battleId, code, message = BattleService.startBattle({
 		mode = MODE_TRAINER,
 		sides = {

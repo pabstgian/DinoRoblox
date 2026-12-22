@@ -174,6 +174,7 @@ local function writeSession(session: Session, release: boolean): (boolean, strin
 	end
 	-- 21.12.2026: gespeichert wird immer das Dino-Konto in coins/currency (Config/Dragons.inWallet)
 	ProfileOps.switchWallet(snapshot :: any, false)
+	ProfileOps.switchTeam(snapshot :: any, false) -- 22.12.2026: und das Dino-Team in team
 
 	if ProfileOps.getDinoCount(session.profile) >= Config.SizeCheckMinDinos then
 		local okSize, encoded = pcall(function(): string

@@ -336,10 +336,10 @@ function Theme.tycoon(k)
 		local n = 6 + math.floor(l.r / 3)
 		for i = 1, n do
 			local a = i / n * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
-			local rr = T.lakeEdge(l, a) + rng:NextNumber(1, 3)
+			local rr = T.lakeEdge(l, a) + rng:NextNumber(4.8, 6.2)
 			local x, z = l.x + math.cos(a) * rr, l.z + math.sin(a) * rr
 			if i % 3 == 0 then
-				rockAt(p, x, z, rng:NextNumber(0.3, 0.5), a, if deep then "_Leucht" else "_Algen")
+				continue -- Steine: ShoreStones (22.12.2026)
 			elseif deep then
 				glowPlant(p, x, z, rng:NextNumber(0.5, 0.8), a, rng:NextNumber())
 			else
@@ -370,7 +370,7 @@ function Theme.tycoon(k)
 		for i = 1, 16 do
 			local a = i / 16 * math.pi * 2 + rng:NextNumber(-0.12, 0.12)
 			if k.awayFromDock(a, 0.4) then
-				local x, z = k.lakePoint(a, rng:NextNumber(3, 9))
+				local x, z = k.lakePoint(a, rng:NextNumber(8, 12)) -- 22.12.2026: oben am Strand
 				if i % 4 == 0 then
 					rockAt(p, x, z, rng:NextNumber(0.5, 0.9), a, "_Algen")
 				elseif i % 4 == 2 then

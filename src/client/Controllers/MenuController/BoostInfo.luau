@@ -263,7 +263,7 @@ local LOOKS: { [string]: { icon: string, color: string } } = {
 	potion = { icon = "luckPotion", color = "purple" },
 	maxLuck = { icon = "star", color = "accent" },
 	server = { icon = "boost", color = "info" },
-	pass_TripleOpen = { icon = "pack", color = "accent" },
+	pass_TripleOpen = { icon = "tripleOpen", color = "accent" },
 	pass_AutoOpen = { icon = "draw", color = "info" },
 	pass_FastOpen = { icon = "speed", color = "info" },
 	session = { icon = "pass", color = "accent" },

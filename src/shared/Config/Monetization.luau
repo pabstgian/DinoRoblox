@@ -65,7 +65,8 @@ export type GamepassDef = {
 
 --[[
 	grant (Shop-Ausbau 08.12.2026) – was ProcessReceipt gutschreibt:
-	  { kind = "potion", potionId, seconds }       Glückstrank-Stufe (Faktor: Luck.potionTiers)
+	  { kind = "potion", potionId, seconds }       Glückstrank-Stufe (Faktor: Luck.potionTiers), kommt in den Vorrat;
+	                                               instant = true: wirkt sofort
 	  { kind = "maxLuck", seconds }                Max-Glück (Luck.maxLuck)
 	  { kind = "serverLuck", tier }                Server-Glück (Monetization.serverLuck.tiers[tier])
 	  { kind = "meteorNuke" }                      Meteor-Nuke (Monetization.meteorNuke)
@@ -75,8 +76,9 @@ export type GamepassDef = {
 	  { kind = "traitReroll" }                     Welle E: offenes Trait-Angebot neu würfeln (sonst Guthaben)
 	  fehlt grant: currencyAmount = Fossilien, "SeasonPassPremium" = Premium (wie bisher)
 	Store 10.12.2026 (alles gegen Robux):
-	  { kind = "coins", times }                    Münzen = times × Preis des Münzen-Eis 4 im höchsten offenen
-	                                               Zeitalter (Monetization.coinsEggSlot): wächst mit dem Spiel mit
+	  { kind = "coins", times, petSeconds }        Münzen = times × Preis des Münzen-Eis 4 im höchsten offenen
+	                                               Zeitalter (Monetization.coinsEggSlot) oder petSeconds × Pet-Münzen/s,
+	                                               das Grössere (22.12.2026): wächst mit dem Spiel mit
 	  { kind = "eggs", pack, count }               count Eier öffnen: pack = "BigPack" (Fossil-Ei 6) oder "MegaPack"
 	                                               (Spezial-Ei 7) des höchsten offenen Zeitalters (Eggs.legacyPackSlots).
 	                                               Gutschrift als Ei-Guthaben (extra.Shop.eggCredits), geöffnet wird
@@ -99,6 +101,8 @@ export type ProductDef = {
 	icon: string?,
 	tier: string?,
 	oncePerPlayer: boolean?,
+	--- 22.12.2026: mit id = 0 im Studio-Test kaufbar (Kauf wird simuliert). Im Live-Spiel "Coming soon".
+	studioBuy: boolean?,
 }
 
 local gamepasses: { GamepassDef } = {
@@ -278,6 +282,18 @@ local products: { ProductDef } = {
 		tab = "boosts",
 		order = 10,
 		grant = { kind = "potion", potionId = "LuckPotion", seconds = 1800 },
+	},
+	{
+		-- 22.12.2026 (Wunsch des Nutzers): Belohnung für ein Werbevideo beim Ei-Öffnen (Monetization.adLuck).
+		-- Roblox-Regel: die Belohnung muss auch normal kaufbar sein, darum steht sie im Shop.
+		key = "AdLuck2x5",
+		id = 3749938583,
+		displayName = "2x Luck (5 min)",
+		description = "×2 luck for 5 minutes, added to your luck. Starts right away.",
+		priceRobux = 10,
+		tab = "boosts",
+		order = 10,
+		grant = { kind = "potion", potionId = "LuckPotion", seconds = 300, instant = true },
 	},
 	{
 		-- Shop-Ausbau 08.12.2026
@@ -572,53 +588,60 @@ local products: { ProductDef } = {
 		tier = "Epic",
 		grant = { kind = "eggs", pack = "BigPack", count = 10 },
 	},
+	-- 22.12.2026 (Wunsch des Nutzers): Münz-Pakete, Preise und Stufen (1 : 3 : 10 : 100) wie die Fossilien-Pakete.
+	-- petSeconds = 30 min / 1,5 h / 5 h / 50 h Einkommen der eigenen Pets, mindestens times × teuerstes Münz-Ei.
+	-- Die genaue Menge rechnet der Server, sie steht auf der Karte (MonetizationService, coinPackAmount).
 	{
 		key = "CoinsSmall",
-		id = 0,
-		displayName = "Small Pile of Coins",
-		description = "3× the price of the most expensive Coin Egg of your era.",
+		id = 3749912357,
+		displayName = "Pouch of Coins",
+		description = "A pouch of coins. The amount grows with your progress and is shown before you buy.",
 		priceRobux = 49,
 		tab = "coins",
 		order = 10,
 		icon = "coinPile", -- 21.12.2026: bleibt auch in der Drachenwelt eine Münze
 		tier = "Common",
-		grant = { kind = "coins", times = 3 },
+		studioBuy = true,
+		grant = { kind = "coins", times = 10, petSeconds = 1800 },
 	},
 	{
 		key = "CoinsMedium",
-		id = 0,
+		id = 3749912362,
 		displayName = "Stack of Coins",
-		description = "10× the price of the most expensive Coin Egg of your era.",
-		priceRobux = 149,
+		description = "3× the coins of the pouch. The amount grows with your progress and is shown before you buy.",
+		priceRobux = 99,
 		tab = "coins",
 		order = 20,
 		icon = "coinStack",
 		tier = "Rare",
-		grant = { kind = "coins", times = 10 },
+		studioBuy = true,
+		grant = { kind = "coins", times = 30, petSeconds = 5400 },
 	},
 	{
 		key = "CoinsLarge",
-		id = 0,
-		displayName = "Money Bag",
-		description = "30× the price of the most expensive Coin Egg of your era.",
-		priceRobux = 399,
+		id = 3749912363,
+		displayName = "Bag of Coins",
+		description = "10× the coins of the pouch. The amount grows with your progress and is shown before you buy.",
+		priceRobux = 299,
 		tab = "coins",
 		order = 30,
 		icon = "moneyBag",
 		tier = "Epic",
-		grant = { kind = "coins", times = 30 },
+		studioBuy = true,
+		grant = { kind = "coins", times = 100, petSeconds = 18000 },
 	},
 	{
 		key = "CoinsHuge",
-		id = 0,
-		displayName = "Treasure Chest",
-		description = "90× the price of the most expensive Coin Egg of your era.",
-		priceRobux = 999,
+		id = 3749912366,
+		displayName = "Mountain of Coins",
+		description = "100× the coins of the pouch. The amount grows with your progress and is shown before you buy.",
+		priceRobux = 699,
 		tab = "coins",
 		order = 40,
 		icon = "chestGold",
 		tier = "Legendary",
-		grant = { kind = "coins", times = 90 },
+		studioBuy = true,
+		grant = { kind = "coins", times = 1000, petSeconds = 180000 },
 	},
 	{
 		-- Premium-Spur des Saison-Passes. Pro Saison einmal kaufbar.
@@ -649,10 +672,10 @@ local products: { ProductDef } = {
 	{
 		-- Weihnachts-Rahmen (21.12.2026): Kauf im Fenster "Christmas". id 0 = Produkt noch nicht angelegt, dann unsichtbar.
 		key = "ChristmasFrame",
-		id = 0,
+		id = 3750031805, -- angelegt 22.12.2026
 		displayName = "Christmas Frame",
 		description = "A snowy red and gold frame for all your dino cards. Yours forever.",
-		priceRobux = 149,
+		priceRobux = 99, -- Nutzer 22.12.2026 (vorher 149)
 		tab = "bundles",
 		order = 900,
 		oncePerPlayer = true,
@@ -686,13 +709,15 @@ local products: { ProductDef } = {
 	},
 	{
 		key = "SkeletonPack",
-		id = 0,
+		id = 3749912354,
 		displayName = "Skeleton Pack",
-		description = "3 Skeleton Eggs (coming soon), 2× fossils forever and the skeleton card frame.",
+		description = "5 Secret Eggs (one of each kind), 2× fossils forever and the Skeleton card frame. Only once!",
 		priceRobux = 799,
 		tab = "bundles",
 		order = 60,
 		oncePerPlayer = true,
+		oneWindow = true,
+		studioBuy = true,
 		grant = { kind = "pack", pack = "Skeleton" },
 	},
 	{
@@ -861,6 +886,7 @@ Monetization.oddsConfirmWindowSeconds = 600
 ---   meteorNuke     Chancen jetzt und mit Max-Glück (Käufer), Hinweis auf ×2 für alle anderen
 ---   moreDraws      gleiche Chancen, nur mehr, schnellere bzw. automatische Ei-Käufe
 ---   companions     gleiche Chancen; Pets (Pet-Plätze) geben seit Welle A 08.12.2026 nur Münzen, kein Glück
+---   coinEggs       Chancen der Eier gegen Münzen (Münz-Pakete, 22.12.2026)
 ---   packs          Chancen der Eier gegen Fossilien (Zweitwährung kauft Eier mit Zufallsinhalt)
 ---   playtime       Spielzeit-Belohnungen ×2: Zufalls-Dinos fester Seltenheit (Arten gleich verteilt)
 ---   seasonPass     Ei-Chancen und Chancen mit Glückstrank (Premium-Belohnungen)
@@ -869,6 +895,7 @@ Monetization.oddsEffects = {
 	Luck3x = "luckGamepass",
 	LuckPotion30 = "luckPotion",
 	LuckPotion2x15 = "luckPotion",
+	AdLuck2x5 = "luckPotion",
 	LuckPotion5x15 = "luckPotion",
 	LuckPotion10x15 = "luckPotion",
 	MaxLuck10 = "maxLuck",
@@ -886,6 +913,11 @@ Monetization.oddsEffects = {
 	FossilsLarge = "packs",
 	FossilsHuge = "packs",
 	FossilsGiant = "packs",
+	-- 22.12.2026: Münzen für Robux kaufen Münz-Eier mit Zufallsinhalt
+	CoinsSmall = "coinEggs",
+	CoinsMedium = "coinEggs",
+	CoinsLarge = "coinEggs",
+	CoinsHuge = "coinEggs",
 	DoubleFossils = "packs",
 	PlaytimeDouble = "playtime",
 	SeasonPassPremium = "seasonPass",
@@ -936,6 +968,34 @@ Monetization.allowedWhenRandomRestricted = {
 	SantaSleigh = true,
 	XmasDragonSleigh = true,
 } :: { [string]: boolean }
+
+--- 22.12.2026 (Wunsch des Nutzers): "Watch Ad for 2x Luck (5 min)" rechts beim Ei-Öffnen (DrawUIController/AdLuck).
+--- Gutgeschrieben wird wie ein Kauf über ProcessReceipt. Ohne verfügbare Werbung bleibt die Kachel unsichtbar.
+---   placementId   Platzierung aus dem Creator Hub (nil = Standard)
+---   retrySeconds  so lange nicht erneut fragen, wenn Roblox keine Werbung hat
+Monetization.adLuck = {
+	--- AUS (Wunsch des Nutzers 22.12.2026): Roblox zeigt Werbung erst ab 2'000 Besuchern im Monat. Dann true setzen.
+	enabled = false,
+	productKey = "AdLuck2x5",
+	placementId = nil :: number?,
+	retrySeconds = 90,
+	--- Aufpoppen beim Ei-Öffnen (Sekunden, von/bis): erstes Mal, so lange sichtbar, Pause bis zum nächsten Mal
+	firstAfter = NumberRange.new(4, 10),
+	stay = 12,
+	pause = NumberRange.new(45, 90),
+	allowedAttribute = "AdLuckAllowed",
+	untilAttribute = "AdLuckUntil",
+	texts = {
+		reward = "2x LUCK",
+		time = "for 5 minutes",
+		button = "Watch Ad",
+		done = "{times} luck is active for {minutes} minutes!",
+		active = "Your 2x luck from the ad is still running.",
+		busy = "An ad is already playing.",
+		stopped = "The ad was not finished. No reward this time.",
+		none = "No ad available right now. Try again later.",
+	},
+}
 
 --- Store 10.12.2026: Münzen-Angebote (grant.kind "coins", Packs mit coins) = times × Preis dieses Münzen-Eis (Platz)
 --- im höchsten offenen Zeitalter des Spielers (Eggs.prices). Trias 5'000, Jura 80'000, Kreide 1 Mio., Eiszeit 10 Mio.
@@ -1085,6 +1145,7 @@ Monetization.texts = {
 	traitRerollFull = "You already have {count} trait rerolls saved.",
 	-- Store 10.12.2026
 	coinsDone = "{amount} coins added!",
+	coinsFull = "You can't hold that many coins. Spend some first.",
 	eggsDone = "{count} {egg} added! They will open in a moment.",
 	eggsWaiting = "You still have {count} purchased eggs. Make space in your inventory and they will open.",
 	bundleDone = "{name} gutgeschrieben!",

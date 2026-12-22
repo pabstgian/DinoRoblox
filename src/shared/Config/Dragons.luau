@@ -47,6 +47,26 @@ Dragons.powerFactor = Dragons.firstCommonAttack / 94
 --- Vorschlag, noch nicht vom Nutzer bestätigt: Faktor auf Ei-Preise, Trainer-Belohnungen und Pet-Münzen der Drachenwelt.
 Dragons.coinFactor = 50000
 Dragons.fossilFactor = 50
+--- 22.12.2026 (Wunsch des Nutzers: der erste Drachen-Trainer gab 260 Mio., es sollen rund 120 Mio. sein): Anteil der Münzen
+--- gegen Trainer und Boss je Zeitalter (Einmal-Belohnung, Sieg, Wiederholung, Niederlage). Fehlt ein Zeitalter, gilt 1.
+Dragons.trainerCoinShare = { Trias = 0.46 } :: { [string]: number }
+
+--- 22.12.2026 (Wunsch des Nutzers: mit dem mitgebrachten Glück waren sie zu schwach): Faktor auf HP, Angriff und Verteidigung
+--- je Zeitalter und Kampf (1–3 = Trainer, 4 = Boss), nur in der Drachenwelt. Fehlt einer, gilt 1.
+Dragons.trainerStrength = {
+	Trias = { [2] = 1.10, [3] = 1.10, [4] = 1.05 },
+	Jura = { [1] = 1.05 },
+} :: { [string]: { [number]: number } }
+
+function Dragons.trainerStrengthOf(age: string, step: number): number
+	local steps = Dragons.trainerStrength[age]
+	return if steps then steps[step] or 1 else 1
+end
+
+--- Münz-Faktor der Trainer und Bosse der Drachenwelt in diesem Zeitalter (coinFactor × Anteil).
+function Dragons.trainerCoinFactor(age: string): number
+	return Dragons.coinFactor * (Dragons.trainerCoinShare[age] or 1)
+end
 
 Dragons.idPrefix = "Dragon_"
 --- Ab hier sind Drachen nach einem Rebirth wieder benutzbar (Anzeige im Tresor: "Ab Drachenwelt").
@@ -271,6 +291,19 @@ function Dragons.dinoOf(id: any): string?
 	return if slot then slot.dino else nil
 end
 
+--- 22.12.2026 (Wunsch des Nutzers): true bei jedem Drachen (auch Hybrid- und Weihnachts-Drachen), false bei Dinos.
+--- Inventar und Team-Auswahl zeigen nur, was zur Welt des Spielers gehört.
+function Dragons.isDragon(id: any): boolean
+	return type(id) == "string" and (byId[id] ~= nil or string.sub(id, 1, 10) == "XmasDragon")
+end
+
+--- Team der Welt, in der der Spieler gerade nicht ist (Data/ProfileOps.switchTeam). Leer, wenn es keins gibt.
+function Dragons.restingTeam(profile: any): { string }
+	local extra = if type(profile) == "table" then profile.extra else nil
+	local saved = if type(extra) == "table" then extra.WorldTeam else nil
+	return if type(saved) == "table" and type(saved.team) == "table" then saved.team else {}
+end
+
 --- Art, nach der gerechnet wird: beim Drachen seine Dino-Art, sonst die ID selbst.
 function Dragons.sourceOf(id: string): string
 	return Dragons.dinoOf(id) or id
@@ -410,6 +443,11 @@ function Dragons.amountText(n: number): string
 end
 
 local WORDS = {
+	-- 22.12.2026 (Wunsch des Nutzers): Tränke heissen nach der Währung der Welt
+	{ "Bone Potion", "Crystal Potion" },
+	{ "bone potion", "crystal potion" },
+	{ "Money Potion", "Dragon Scales Potion" },
+	{ "money potion", "dragon scales potion" },
 	{ "Fossil Egg", "Crystal Egg" },
 	{ "Coin Egg", "Scale Egg" },
 	{ "%f[%a]fossils%f[%A]", "crystals" },
@@ -436,7 +474,7 @@ local WORDS = {
 --- "Fossil" allein (versteinerter Dino, Trophäe) bleibt stehen.
 function Dragons.worldText(text: string): string
 	if not (string.find(text, "ossil", 1, true) or string.find(text, "OSSIL", 1, true) or string.find(text, "oin", 1, true)
-		or string.find(text, "OIN", 1, true) or string.find(text, "🦴", 1, true) or string.find(text, "💰", 1, true)) then
+		or string.find(text, "otion", 1, true) or string.find(text, "OIN", 1, true) or string.find(text, "🦴", 1, true) or string.find(text, "💰", 1, true)) then
 		return text
 	end
 	for _, word in WORDS do

@@ -276,8 +276,8 @@ end
 --- Trägt einen fertigen Dino ein. Rückgabe: true, wenn das Lexikon dadurch einen neuen Eintrag bekam.
 local function insertDino(profile: Profile, dino: DinoInstance): boolean
 	local count = ProfileOps.getDinoCount(profile)
-	if Christmas.growing[dino.dinoId] then
-		dino.egg = growEggOf(profile)
+	if Christmas.isGrowing(dino) then -- auch nach einem Handel: gleich auf dem Stand des neuen Besitzers
+		Christmas.growDinos({ dino }, growEggOf(profile))
 	end
 	profile.dinos[dino.uid] = dino
 	dinoCounts[profile] = count + 1
@@ -809,6 +809,40 @@ function ProfileOps.setTeam(profile: Profile, uids: any): (boolean, string?)
 	end
 	profile.team = table.clone(uids)
 	return true, nil
+end
+
+--- 22.12.2026 (Wunsch des Nutzers: in der Drachenwelt nur Drachen, in der Dino-Welt nur Dinos): jede Welt merkt sich ihr
+--- Team. Das der anderen Welt liegt in profile.extra.WorldTeam (on = Drachen-Team ist gerade aktiv). Freie Plätze füllt
+--- das bisherige Team auf, damit man ohne eigene Drachen weiter kämpfen kann und nie mit leerem Team ankommt.
+--- Rückgabe: true, wenn gewechselt.
+function ProfileOps.switchTeam(profile: Profile, on: boolean): boolean
+	local extra: any = profile.extra
+	local saved = if type(extra.WorldTeam) == "table" then extra.WorldTeam else nil
+	if (saved ~= nil and saved.on == true) == on then
+		return false
+	end
+	local exhibits = ProfileOps.exhibitSet(profile)
+	local team: { string } = {}
+	local function add(list: { string }, ownOnly: boolean)
+		for _, uid in list do
+			local dino = profile.dinos[uid]
+			if
+				dino ~= nil
+				and #team < Config.TeamSize
+				and table.find(team, uid) == nil
+				and not exhibits[uid]
+				and not vaulted(profile, dino)
+				and (not ownOnly or Dragons.isDragon(dino.dinoId) == on)
+			then
+				table.insert(team, uid)
+			end
+		end
+	end
+	add(Dragons.restingTeam(profile), true)
+	add(profile.team, false)
+	extra.WorldTeam = { on = on, team = table.clone(profile.team) }
+	profile.team = team
+	return true
 end
 
 --- Setzt die Begleiter: höchstens companionSlots eigene Dinos, ohne Doppelte.
@@ -1365,7 +1399,7 @@ export type RebirthResult = {
 --[[
 	19.12.2026 (Wunsch des Nutzers: "falls du welche speichern willst, geh jetzt zum Park"): Welche Dinos überstehen
 	den nächsten Rebirth? uid -> Grund. Muss VOR dem Zurücksetzen von ageProgress und park.placements laufen.
-	  "paid"  Robux-Dino (Tresor)      "gift"  einmaliges Godly-Geschenk
+	  "paid"  Robux-Dino (Tresor)      "gift"  einmaliges Godly-Geschenk oder mitwachsender Gratis-Dino (22.12.2026)
 	  "park"  steht gerade im Park
 	21.12.2026: "park" bekommt dino.saved = true und bleibt für immer im Park (siehe ProfileOps.exhibitSet), Inventar und Team verlieren ihn.
 ]]
@@ -1379,6 +1413,8 @@ function ProfileOps.rebirthKeeps(profile: Profile): { [string]: string }
 		if dino.paid == true then
 			result[uid] = "paid"
 		elseif profile.extra.GodlyPairGrantedAt ~= nil and table.find(GODLY_PAIR, dino.dinoId) ~= nil then
+			result[uid] = "gift"
+		elseif Eggs.growAge(dino.egg) ~= nil then
 			result[uid] = "gift"
 		elseif parked[uid] then
 			result[uid] = "park"
@@ -1542,6 +1578,7 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 		extra.ParkTycoonOcean = nil
 		extra.DrawPity = 0
 		extra.DragonProgress = nil -- 20.12.2026: Drachenwelt beginnt wie die Dino-Zeitalter neu
+		extra.WorldTeam = nil -- 22.12.2026: beide Teams leer
 		if type(extra.DragonWallet) == "table" then -- Scales wie die Münzen neu, Crystals bleiben wie die Fossilien
 			extra.DragonWallet.coins = ProfileTypes.DEFAULT_START_COINS * Dragons.coinFactor
 		end

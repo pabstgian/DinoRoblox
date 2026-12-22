@@ -70,6 +70,7 @@ Kit.panel = Panel.new
 Kit.studs = Panel.studs
 Kit.card = Card.new
 Kit.rays = Card.rays
+Kit.portrait = Card.portrait
 Kit.grid = Grid.new
 Kit.scrollList = Grid.list
 

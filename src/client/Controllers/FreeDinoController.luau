@@ -2,7 +2,7 @@
 --[[
 	FreeDinoController – Gratis-Limited-Dino (10.12.2026, Config/FreeDino, Server: FreeDinoService).
 
-	Knopf "GRATIS-DINO" rechts im HUD, solange der Dino nicht abgeholt ist.
+	Kachel "FREE DINO" rechts im HUD (UIStyle/HudTile, 22.12.2026), solange der Dino nicht abgeholt ist.
 	Fenster im Regenbogen-Stil: "Dein Dino wartet auf dich!", schwarzer Dino-Schatten vor einem
 	mehrfarbigen Lichtschein, Schild "LIMITED", Bedingung mit Fortschrittsbalken (Welt x/4, Rebirth x/1) und
 	grüner Knopf "KOSTENLOS" (gesperrt, bis eine Bedingung erfüllt ist). Der Server prüft alles selbst.
@@ -22,28 +22,33 @@ local UI: any = require(Client:WaitForChild("UIStyle"):WaitForChild("Kit") :: Mo
 local OldKit: any = require(Client:WaitForChild("UI"):WaitForChild("Kit") :: ModuleScript)
 local Style = UI.Theme
 local Aura = require(Client.UIStyle.Aura)
+local GrowBand: any = require(Client.UIStyle:WaitForChild("GrowBand") :: ModuleScript)
+local CardFrame: any = require(Client.UIStyle.Kit.CardFrame)
 
 local SETTINGS = {
-	windowSize = Vector2.new(460, 470),
+	windowSize = Vector2.new(480, 582), -- 22.12.2026: Platz für "GROWS WITH YOU!" gross und den Limited-Rahmen
 	--- Handy (kompakt, 15.12.2026 Wunsch des Nutzers: Fenster auf S25/iPhone 17 verbuggt): breit statt hoch,
 	--- Bild links, Text/Balken/Knopf rechts (470 hoch passt nicht in die Handy-Höhe).
 	windowSizeCompact = Vector2.new(640, 330),
 	claimSizeCompact = Vector2.new(220, 46),
-	hudButtonSize = Vector2.new(154, 48),
-	--- Platz des HUD-Knopfs (rechter Rand, Anteil der Bildschirmhöhe)
-	hudAnchorY = 0.27,
-	--- Handy (Touch, 15.12.2026 Wunsch des Nutzers): etwas höher, Tutorial-Tafel liegt darunter (Config/Tutorial)
-	hudAnchorYTouch = 30, -- virtueller Abstand vom oberen sicheren Bildschirmrand
-	hudMarginRight = 16,
-	artHeight = 190,
+	artHeight = 238, -- mit Limited-Rahmen
+	--- Aura um den Dino: Farben (Shadow) und Zahl der aufsteigenden Funken
+	auraColors = { Color3.fromRGB(150, 70, 255), Color3.fromRGB(255, 60, 200), Color3.fromRGB(255, 214, 92) },
+	auraSparks = 18,
+	auraSparksCompact = 11,
 	silhouetteSize = 170,
 	--- Blick der Kamera auf den Dino (von der Seite, leicht von oben) und Bildfüllung
 	cameraDirection = Vector3.new(-1, 0.22, -0.32).Unit,
 	cameraFov = 30,
-	cameraFit = 0.6,
+	cameraFit = 0.5,
 	--- Seitenverhältnis (Breite/Höhe), für das cameraFit gilt. Schmalere Bilder (Handy: fast quadratisch)
 	--- rücken die Kamera weiter weg, damit der lange Dino seitlich nicht abgeschnitten wird (15.12.2026).
 	cameraRefAspect = 2.1,
+	--- HUD-Kachel (22.12.2026): Blick schräg von vorne, damit der lange Dino das fast quadratische Feld füllt; Grösse des
+	--- Bilds (Anteil der Kachel) und Mitte
+	tileDirection = Vector3.new(-0.8, 0.14, -1).Unit,
+	tileSize = Vector2.new(1.04, 0.8),
+	tileCenter = Vector2.new(0.5, 0.4),
 	autoOpenDelay = 3,
 }
 
@@ -73,7 +78,8 @@ end
 
 --- Dino-Modell (Shared.Modules.DinoBuilder wie BattleUIController/Portrait) in einen ViewportFrame setzen.
 --- Rückgabe: true, wenn das Modell steht (sonst bleibt das Icon als Ersatz).
-local function buildModel(viewport: ViewportFrame): boolean
+--- tight: Kachel im HUD. Blick aus dieser Richtung, der Dino füllt das Bild genau aus.
+local function buildModel(viewport: ViewportFrame, tight: Vector3?): boolean
 	local modules = Shared:FindFirstChild("Modules")
 	local module = modules and modules:FindFirstChild("DinoBuilder")
 	if module == nil or not module:IsA("ModuleScript") then
@@ -103,6 +109,50 @@ local function buildModel(viewport: ViewportFrame): boolean
 	camera.FieldOfView = SETTINGS.cameraFov
 	camera.Parent = viewport
 	viewport.CurrentCamera = camera
+	if tight then
+		-- alle sichtbaren Ecken im Blick der Kamera (z zeigt zur Kamera), daraus der kleinste passende Abstand
+		local turn = CFrame.lookAt(tight, Vector3.zero).Rotation
+		local points: { Vector3 } = {}
+		for _, p in model:GetDescendants() do
+			if p:IsA("BasePart") and p.Transparency < 1 then
+				for _, x in { -0.5, 0.5 } do
+					for _, y in { -0.5, 0.5 } do
+						for _, z in { -0.5, 0.5 } do
+							table.insert(points, turn:PointToObjectSpace(p.CFrame * (p.Size * Vector3.new(x, y, z))))
+						end
+					end
+				end
+			end
+		end
+		local function fitTight()
+			local abs = viewport.AbsoluteSize
+			local aspect = if abs.X > 1 and abs.Y > 1 then abs.X / abs.Y else SETTINGS.tileSize.X / SETTINGS.tileSize.Y
+			local ty = math.tan(math.rad(SETTINGS.cameraFov / 2)) * 0.97
+			local tx = ty * aspect
+			local cx, cy, distance = 0, 0, 1
+			for _ = 1, 8 do
+				distance = 1
+				for _, p in points do
+					distance = math.max(distance, p.Z + math.abs(p.X - cx) / tx, p.Z + math.abs(p.Y - cy) / ty)
+				end
+				local x0, x1, y0, y1 = math.huge, -math.huge, math.huge, -math.huge
+				for _, p in points do
+					local depth = distance - p.Z
+					local x, y = (p.X - cx) / depth, (p.Y - cy) / depth
+					x0, x1, y0, y1 = math.min(x0, x), math.max(x1, x), math.min(y0, y), math.max(y1, y)
+				end
+				cx += (x0 + x1) / 2 * distance
+				cy += (y0 + y1) / 2 * distance
+			end
+			for _, p in points do
+				distance = math.max(distance, p.Z + math.abs(p.X - cx) / tx, p.Z + math.abs(p.Y - cy) / ty)
+			end
+			camera.CFrame = turn * CFrame.new(cx, cy, distance)
+		end
+		viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitTight)
+		fitTight()
+		return true
+	end
 	local box, size = model:GetBoundingBox()
 	local radius = math.max(size.Magnitude / 2, 0.5)
 	local distance = radius / math.sin(math.rad(SETTINGS.cameraFov / 2)) * SETTINGS.cameraFit
@@ -117,6 +167,48 @@ local function buildModel(viewport: ViewportFrame): boolean
 	return true
 end
 
+--- Kleine Aura um den Dino (22.12.2026, Wunsch des Nutzers): pulsierender Schein dahinter, Funken steigen auf, ein Teil
+--- davon vor dem Dino. Läuft nur, solange das Bild zu sehen ist (UI.fx.animate).
+local function buildAura(art: GuiObject, count: number)
+	local colors = SETTINGS.auraColors
+	local glows = {}
+	for i, spot in { Vector2.new(0.42, 0.5), Vector2.new(0.6, 0.54) } do
+		local glow = Aura.glow(art, colors[i], 0.6, 5)
+		glow.Name = "AuraGlow"
+		glow.Position = UDim2.fromScale(spot.X, spot.Y)
+		table.insert(glows, glow)
+	end
+	local rng = Random.new()
+	local sparks = {}
+	for i = 1, count do
+		local spark = Aura.glint(art, Vector3.new(0.5, 0.5, 0.05), colors[i % #colors + 1], if i % 3 == 0 then 8 else 5)
+		spark.Name = "Spark"
+		spark.BackgroundColor3 = colors[i % #colors + 1]:Lerp(Color3.new(1, 1, 1), if i % 2 == 0 then 0.15 else 0.45)
+		table.insert(sparks, {
+			frame = spark,
+			x = 0.14 + 0.72 * (i - 0.5) / count + rng:NextNumber(-0.03, 0.03),
+			life = rng:NextNumber(1.7, 3.1),
+			phase = rng:NextNumber(),
+			size = rng:NextNumber(0.034, 0.066),
+			sway = rng:NextNumber(0.01, 0.03),
+		})
+	end
+	UI.fx.animate(art, function(now)
+		for i, glow in glows do
+			local beat = 0.5 + 0.5 * math.sin(now * 2.4 + i * 1.7)
+			glow.Size = UDim2.fromScale(0.66 + 0.1 * beat, 0.9 + 0.14 * beat)
+			glow.BackgroundTransparency = 0.5 - 0.2 * beat
+		end
+		for _, s in sparks do
+			local t = (now / s.life + s.phase) % 1
+			local size = s.size * math.sin(t * math.pi)
+			s.frame.Position = UDim2.fromScale(s.x + math.sin(now * 2 + s.phase * 9) * s.sway, 0.94 - 0.84 * t)
+			s.frame.Size = UDim2.fromScale(size, size)
+			s.frame.BackgroundTransparency = 0.05 + 0.75 * t * t
+		end
+	end)
+end
+
 ---------------------------------------------------------------------------
 -- Fenster
 ---------------------------------------------------------------------------
@@ -124,7 +216,7 @@ local function buildWindow()
 	-- 15.12.2026: Handy-Layout. Auch nach Bildschirmhöhe, weil isCompact() beim ersten Öffnen noch false sein kann
 	-- (Test S25: altes Layout gebaut, ABHOLEN-Knopf unten abgeschnitten).
 	local vp = UI.getViewport()
-	local compact = UI.isCompact() or vp.Y < 520
+	local compact = UI.isCompact() or vp.Y < 625
 	local panel = UI.panel({
 		name = "FreeDino",
 		title = T.title,
@@ -188,23 +280,37 @@ local function buildWindow()
 	}, body)
 	UI.fx.rainbowColor(headline, "TextColor3")
 
-	-- Ruhiger Farbverlauf hinter der Silhouette, darüber einzelne Lichtpunkte.
+	-- Ruhiger Farbverlauf hinter der Silhouette, darüber einzelne Lichtpunkte. 22.12.2026 (Wunsch des Nutzers): Farben der
+	-- normalen Fenster statt Lila und Blau, der schwarze Umriss hebt sich davon deutlich ab.
+	-- 22.12.2026 (Wunsch des Nutzers): im Limited-Stil, mit dem Limited-Rahmen der Karten (Kit/CardFrame) rund ums Bild
+	local artHolder: Frame = UI.new("Frame", {
+		Name = "ArtHolder",
+		Size = if compact then UDim2.fromScale(1, 1) else UDim2.new(1, -20, 0, SETTINGS.artHeight),
+		LayoutOrder = 2,
+		ZIndex = 3,
+	}, artParent)
+	local artFace: Frame = UI.new("Frame", {
+		Name = "ArtFace",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -40, 1, -54),
+	}, artHolder)
+	CardFrame.apply({ owner = artHolder, face = artFace, size = Vector2.new(240, 110), id = "Limited" })
 	local art: Frame = UI.new("Frame", {
 		Name = "Art",
-		Size = if compact then UDim2.fromScale(1, 1) else UDim2.new(1, -24, 0, SETTINGS.artHeight),
+		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Style.colors.white,
 		BackgroundTransparency = 0,
 		ClipsDescendants = true,
-		LayoutOrder = 2,
 		ZIndex = 3,
 		corner = Style.corner.field,
 		stroke = { color = Style.colors.outline, thickness = Style.stroke.field },
-	}, artParent)
+	}, artFace)
 	local bg = Instance.new("UIGradient")
 	bg.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromHex("8874EA")),
-		ColorSequenceKeypoint.new(0.48, Color3.fromHex("5369C0")),
-		ColorSequenceKeypoint.new(1, Color3.fromHex("24264F")),
+		ColorSequenceKeypoint.new(0, Style.colors.panelTop),
+		ColorSequenceKeypoint.new(0.5, Style.colors.panelBottom),
+		ColorSequenceKeypoint.new(1, Style.colors.field),
 	})
 	bg.Rotation = 100
 	bg.Parent = art
@@ -212,6 +318,7 @@ local function buildWindow()
 	light.SizeConstraint = Enum.SizeConstraint.RelativeXY
 	light.Position = UDim2.fromScale(0.5, 0.5)
 	light.Size = UDim2.fromScale(1.04, 1.14)
+	buildAura(art, if compact then SETTINGS.auraSparksCompact else SETTINGS.auraSparks)
 	local shadow = Aura.glow(art, Style.colors.outline, 0.5, 5)
 	shadow.Name = "Shadow"
 	shadow.Position = UDim2.fromScale(0.5, 0.918)
@@ -259,24 +366,32 @@ local function buildWindow()
 		Size = UDim2.fromOffset(60, 60),
 		ZIndex = 7,
 	}, art)
-	local tag = UI.text({
+	-- Schild "LIMITED" im Pink der Limited-Karten (DinoBuilder.LIMITED_COLOR), Regenbogen-Rand wie beim Limited-Paket
+	local tag: Frame = UI.new("Frame", {
 		Name = "Limited",
-		text = T.limited,
-		font = "title",
-		size = 20,
-		color = Style.colors.white,
-		AnchorPoint = Vector2.new(0, 0),
-		Position = UDim2.fromOffset(10, 10),
-		Size = UDim2.fromOffset(110, 32),
-		BackgroundColor3 = Color3.fromRGB(255, 38, 38),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, if compact then 66 else 76, 0, if compact then 24 else 26),
+		Size = UDim2.fromOffset(if compact then 124 else 150, if compact then 34 else 40),
+		BackgroundColor3 = Style.colors.white,
 		BackgroundTransparency = 0,
 		Rotation = -8,
-		ZIndex = 8,
-		corner = 10,
-	}, art)
+		ZIndex = 12,
+		corner = 12,
+		gradient = { top = Color3.fromRGB(255, 104, 186), bottom = Color3.fromRGB(214, 22, 122) },
+	}, artHolder)
+	UI.text({
+		Name = "Text",
+		text = "⭐ " .. T.limited,
+		font = "title",
+		size = if compact then 20 else 25,
+		color = Style.colors.white,
+		textStroke = 2.4,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 2,
+	}, tag)
 	local tagStroke = Instance.new("UIStroke")
 	tagStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	tagStroke.Thickness = 3
+	tagStroke.Thickness = 3.5
 	tagStroke.Color = Color3.new(1, 1, 1)
 	tagStroke.Parent = tag
 	UI.fx.rainbow(tagStroke, tag)
@@ -289,6 +404,9 @@ local function buildWindow()
 	}, art)
 	local sweep = UI.fx.sweep(shine, Style.corner.field, 9)
 
+	-- 22.12.2026 (Wunsch des Nutzers): GROSS, dass er mitwächst (wie das Band im Weihnachts-Shop, mit wachsenden Balken)
+	GrowBand.new(body, { text = T.grow, small = T.growSmall, size = UDim2.new(1, -20, 0, if compact then 58 else 76), compact = compact, layoutOrder = 3 })
+
 	-- Bedingung und Fortschritt
 	UI.text({
 		Name = "Requirement",
@@ -296,13 +414,13 @@ local function buildWindow()
 		size = if compact then 15 else 17,
 		Size = UDim2.new(1, -24, 0, if compact then 38 else 22),
 		TextWrapped = true,
-		LayoutOrder = 3,
+		LayoutOrder = 4,
 		ZIndex = 4,
 	}, body)
 	local bars: Frame = UI.new("Frame", {
 		Name = "Bars",
 		Size = UDim2.new(1, -24, 0, 30),
-		LayoutOrder = 4,
+		LayoutOrder = 5,
 		ZIndex = 4,
 	}, body)
 	-- Je Ziel ein Balken; gibt es nur eins, geht er über die ganze Breite (nil = dieses Ziel gibt es nicht)
@@ -339,7 +457,7 @@ local function buildWindow()
 		color = "confirm",
 		sound = "claim",
 		size = if compact then SETTINGS.claimSizeCompact else Vector2.new(260, 56),
-		layoutOrder = 5,
+		layoutOrder = 6,
 		parent = body,
 		onClick = function()
 			FreeDinoController.claim()
@@ -387,32 +505,38 @@ end
 -- HUD-Knopf
 ---------------------------------------------------------------------------
 local function buildHudButton()
-	local root = UI.screen("hud")
-	local button = UI.button({
+	local HudTile: any = require(Client.UIStyle:WaitForChild("HudTile") :: ModuleScript)
+	local dock = HudTile.dock(UI.screen("hud"))
+	local button = HudTile.new(dock.frame, {
 		name = "FreeDinoButton",
-		text = if T.hudButton == "FREE" then "FREE DINO" else T.hudButton,
-		icon = "gift",
-		iconScale = 0.8,
-		iconRotation = -7,
-		color = "confirm",
-		textSize = 18,
-		size = SETTINGS.hudButtonSize,
-		anchor = Vector2.new(1, 0.5),
-		parent = root,
-		onClick = function()
-			FreeDinoController.open()
-		end,
-	})
-	local function place()
-		local touch = UI.isTouch()
-		button.button.Position = UDim2.new(1, -SETTINGS.hudMarginRight,
-			if touch then 0 else SETTINGS.hudAnchorY, if touch then SETTINGS.hudAnchorYTouch else 0)
-	end
-	button.label.AutomaticSize = Enum.AutomaticSize.None
-	button.label.Size = UDim2.fromOffset(98, 18)
-	button.label.TextScaled = true
-	UI.onViewport(place)
-	place()
+		label = if T.hudButton == "FREE" then "FREE DINO" else T.hudButton,
+		icon = "dino",
+		color = { top = Style.colors.panelTop, bottom = Style.colors.panelBottom }, -- 22.12.2026: Farbe der normalen Fenster
+	}, dock.metrics, nil, function()
+		FreeDinoController.open()
+	end)
+	-- 22.12.2026 (Wunsch des Nutzers): der Dino selbst als schwarzer Umriss (noch nicht freigeschaltet) statt des Icons
+	task.spawn(function()
+		local view: ViewportFrame = UI.new("ViewportFrame", {
+			Name = "Silhouette",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(SETTINGS.tileCenter.X, SETTINGS.tileCenter.Y),
+			Size = UDim2.fromScale(SETTINGS.tileSize.X, SETTINGS.tileSize.Y),
+			BackgroundTransparency = 1,
+			Active = false,
+			ImageColor3 = Color3.new(0, 0, 0),
+			ZIndex = 4,
+		}, button.button)
+		local ok, built = pcall(buildModel, view, SETTINGS.tileDirection)
+		if ok and built then
+			button.icon.Visible = false
+		else
+			view:Destroy()
+		end
+	end)
+	button.badge = UI.textBadge(button.button, dock.metrics.button)
+	button.dock = dock
+	dock.add("FreeDino", 0, button)
 	-- Wunsch des Nutzers 20.12.2026: kleiner Regenbogen-Rand, der leuchtet und sich dreht
 	do
 		local rim = Instance.new("Frame")
@@ -420,9 +544,9 @@ local function buildHudButton()
 		rim.BackgroundTransparency = 1
 		rim.Size = UDim2.new(1, 4, 1, 4)
 		rim.Position = UDim2.fromOffset(-2, -2)
-		rim.ZIndex = button.button.ZIndex + 5
+		rim.ZIndex = 3
 		rim.Active = false
-		local corner = button.button:FindFirstChildOfClass("UICorner")
+		local corner = button.body:FindFirstChildOfClass("UICorner")
 		local rc = Instance.new("UICorner")
 		rc.CornerRadius = if corner then corner.CornerRadius else UDim.new(0, 12)
 		rc.Parent = rim
@@ -442,7 +566,7 @@ local function buildHudButton()
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 70, 70)),
 		})
 		grad.Parent = stroke
-		rim.Parent = button.button
+		rim.Parent = button.body
 		local RunService = game:GetService("RunService")
 		local conn
 		local function watch()
@@ -460,7 +584,6 @@ local function buildHudButton()
 		button.button:GetPropertyChangedSignal("Visible"):Connect(watch)
 		watch()
 	end
-	button.button.Visible = false
 	return button
 end
 
@@ -468,10 +591,9 @@ local function refreshHud()
 	if hud == nil then
 		return
 	end
-	hud.button.Visible = state ~= nil and state.enabled == true and state.claimed ~= true
-		and not player.PlayerGui:GetAttribute("DinosaurrEggPreview")
-		and not player:GetAttribute("InBattle") and not player:GetAttribute("BattleViewOpen")
-	hud.setBadge(if state and state.eligible and not state.claimed then 1 else 0)
+	-- Kampf und Platz regelt HudTile.dock; in der Ei-Vorschau bleibt die Kachel stehen (22.12.2026)
+	hud.dock.show("FreeDino", state ~= nil and state.enabled == true and state.claimed ~= true)
+	hud.badge.set(if state and state.eligible and not state.claimed then "1" else nil)
 end
 
 local function setState(newState)
@@ -543,6 +665,8 @@ function FreeDinoController.claim()
 						title = "FREE DINO!",
 						name = dinoName(),
 						tags = { T.limited, string.upper(tostring(FreeDino.variant)) },
+						banner = T.grow,
+						bannerSmall = T.growSmall,
 						buttonText = "AWESOME!",
 					})
 				end)
@@ -585,9 +709,6 @@ function FreeDinoController:Start()
 		return
 	end
 	hud = buildHudButton()
-	player.PlayerGui:GetAttributeChangedSignal("DinosaurrEggPreview"):Connect(refreshHud)
-	player:GetAttributeChangedSignal("InBattle"):Connect(refreshHud)
-	player:GetAttributeChangedSignal("BattleViewOpen"):Connect(refreshHud)
 	remotes.State.OnClientEvent:Connect(setState)
 	local got, initial = pcall(function()
 		return remotes.GetState:InvokeServer()

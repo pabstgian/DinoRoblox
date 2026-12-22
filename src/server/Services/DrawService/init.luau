@@ -124,6 +124,8 @@ type PlayerState = {
 	autoEgg: string?,
 	--- Wird bei jedem Start/Stopp von Auto Open erhöht; alte Schleifen beenden sich daran.
 	autoToken: number,
+	--- 22.12.2026: der Client hat das letzte Auto-Ei fertig gezeigt (Remote AutoShown).
+	autoShown: boolean?,
 	lastLuckSignature: string?,
 	luckSending: boolean,
 	--- fast-paced 07.12.2026: zuletzt geschickter Boost-Zustand (State-Nachricht), Ablauf erkennen.
@@ -1715,23 +1717,15 @@ local function passEggFor(player: Player, kind: string, dragon: boolean?): (any,
 	return nil, nil
 end
 
---- Chancen des Hybrid-Eis der Drachenwelt (ohne Glücks-Bonus) für die Chancen-Anzeige: { { name, percent } }.
-function DrawService.dragonHybridOdds(player: Player): { { name: string, percent: number } }
-	local egg, pool = passEggFor(player, "Hybrid", true)
-	local result = {}
-	if egg ~= nil and pool ~= nil then
-		local odds = Packs.eggOdds(1, egg, pool, nil)
-		for _, rarityId in Rarities.ids do
-			local chance = finite(odds[rarityId], 0)
-			local list = pool[rarityId]
-			if chance > 0 and list then
-				for _, id in list do
-					table.insert(result, { name = Config.Dinos.byId[id].displayName, percent = chance * 100 / #list })
-				end
-			end
-		end
+--- Normale Chancen (Glück 1) des Eis, das der Spieler bei dieser Art jetzt bekäme (MonetizationService/Odds):
+--- Ei-ID, { [Seltenheit] = Chance }. nil, wenn es kein Ei gibt.
+function DrawService.passEggOdds(player: Player, kind: string, dragon: boolean?): (string?, { [string]: number }?)
+	local egg, pool = passEggFor(player, kind, dragon)
+	if egg == nil or (kind == "Hybrid" and pool == nil) then
+		return nil, nil
 	end
-	return result
+	local odds = Packs.eggOdds(1, egg, pool, nil)
+	return egg.id, odds
 end
 
 --[[
@@ -2094,6 +2088,10 @@ local function nearEgg(player: Player, eggId: string): boolean
 	return distance == nil or distance <= (tonumber(Draw.autoOpen.maxEggDistance) or 20)
 end
 
+--- 22.12.2026 (Wunsch des Nutzers): Auto Open zeigt jedes Ei; das nächste kauft der Server erst, wenn der Client die
+--- Show fertig meldet (AutoShown), spätestens nach so vielen Sekunden. Der Kauf-Abstand (nextPackAt) gilt weiter.
+local AUTO_SHOWN_TIMEOUT = 45
+
 local function autoLoop(player: Player, token: number)
 	while true do
 		local state = states[player]
@@ -2117,6 +2115,7 @@ local function autoLoop(player: Player, token: number)
 			return
 		end
 
+		state.autoShown = false
 		local callOk, ok, code, values = pcall(performEggOpen, player, state.autoEgg, nil, "Auto", token)
 
 		state = states[player]
@@ -2160,6 +2159,15 @@ local function autoLoop(player: Player, token: number)
 			return
 		end
 
+		if ok then
+			local deadline = os.clock() + AUTO_SHOWN_TIMEOUT
+			while not state.autoShown and os.clock() < deadline do
+				task.wait(0.05)
+				if states[player] ~= state or state.autoToken ~= token or not state.autoEnabled then
+					return
+				end
+			end
+		end
 		task.wait(math.max(state.nextPackAt - os.clock(), Draw.autoOpen.minWaitSeconds))
 	end
 end
@@ -2336,6 +2344,17 @@ local function handleSetAutoOpen(player: Player, enabled: any, eggId: any)
 	end
 end
 
+--- Draw.AutoShown(): das letzte Auto-Ei ist fertig gezeigt (autoLoop wartet darauf).
+local function handleAutoShown(player: Player)
+	if not Net.rateLimit(player, "Draw.AutoShown", 4) then
+		return
+	end
+	local state = states[player]
+	if state ~= nil and state.autoEnabled then
+		state.autoShown = true
+	end
+end
+
 --- Draw.BuyPack(eggId, count?): count 1 (Standard) oder 3 (Triple Open).
 local function handleBuyPack(player: Player, eggId: any, count: any)
 	if player:GetAttribute("InBossRaid") then return end
@@ -2416,6 +2435,7 @@ function DrawService:Init()
 
 	remotes.RequestDraw = Net.event(SYSTEM, "RequestDraw")
 	remotes.SetAutoOpen = Net.event(SYSTEM, "SetAutoOpen")
+	remotes.AutoShown = Net.event(SYSTEM, "AutoShown")
 	remotes.BuyPack = Net.event(SYSTEM, "BuyPack")
 	remotes.Result = Net.event(SYSTEM, "Result")
 	remotes.Notice = Net.event(SYSTEM, "Notice")
@@ -2451,6 +2471,7 @@ function DrawService:Start()
 
 	remotes.RequestDraw.OnServerEvent:Connect(handleDrawRequest)
 	remotes.SetAutoOpen.OnServerEvent:Connect(handleSetAutoOpen)
+	remotes.AutoShown.OnServerEvent:Connect(handleAutoShown)
 	remotes.BuyPack.OnServerEvent:Connect(handleBuyPack)
 	remotes.GetOdds.OnServerInvoke = handleGetOdds
 	remotes.GetLuck.OnServerInvoke = handleGetLuck

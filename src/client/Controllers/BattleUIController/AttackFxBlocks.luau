@@ -202,7 +202,8 @@ local function overlay(): ScreenGui?
 	end
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "AttackFxScreen"
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None -- auch neben der Aussparung am Handy
+	gui.ClipToDeviceSafeArea = false
 	gui.ResetOnSpawn = false
 	-- unter der Kampf-HUD (Band 30–39): Kombo-Kreise und HUD bleiben immer sichtbar
 	gui.DisplayOrder = 29
@@ -1050,7 +1051,13 @@ function Blocks.frame(ctx: any)
 			local cam = workspace.CurrentCamera
 			local view = cam.ViewportSize
 			local sp, seen = cam:WorldToViewportPoint(ctx.tgt())
-			local mid = if seen then Vector2.new(math.clamp(sp.X / view.X, 0.15, 0.85), math.clamp(sp.Y / view.Y, 0.15, 0.85)) else Vector2.new(0.5, 0.5)
+			-- der Bildpunkt gilt ohne Aussparung, die ScreenGui geht über den ganzen Bildschirm
+			local insets = game:GetService("GuiService")
+			local whole = insets:GetInsetArea(Enum.ScreenInsets.None)
+			local shift = insets:GetInsetArea(Enum.ScreenInsets.DeviceSafeInsets).Min - whole.Min
+			local mid = if seen and whole.Width > 0 and whole.Height > 0
+				then Vector2.new(math.clamp((sp.X + shift.X) / whole.Width, 0.15, 0.85), math.clamp((sp.Y + shift.Y) / whole.Height, 0.15, 0.85))
+				else Vector2.new(0.5, 0.5)
 			local long = math.max(view.X, view.Y) * 0.7
 			for i = 1, lines do
 				local rot = i * 360 / lines + rand(-4, 4)

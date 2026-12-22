@@ -343,85 +343,16 @@ end
 -- Kauf-Chancen (Monetization.RequestPurchase -> oddsRequired)
 ---------------------------------------------------------------------------
 
-local function oneIn(entry: any): string
-	if type(entry) ~= "table" then
-		return "–"
-	end
-	return Luck.formatOneIn(tonumber(entry.probability) or 0)
-end
-
-local function byId(list: any): { [string]: any }
-	local map = {}
-	if type(list) == "table" then
-		for _, entry in list do
-			if type(entry) == "table" and entry.id then
-				map[entry.id] = entry
-			end
-		end
-	end
-	return map
-end
-
 local function renderPurchase(odds: any)
 	clear()
-	ui.title.Text = `Odds before buying: {odds.displayName or odds.key or ""}`
-	note(tostring(odds.note or ""))
-	-- Shop-Ausbau 08.12.2026: zusätzliche Textzeilen vom Server (odds.lines, optional)
-	if type(odds.lines) == "table" then
-		for _, text in odds.lines do
-			if type(text) == "string" then
-				note(text)
-			end
+	ui.title.Text = "Odds"
+	for _, view in odds.eggs or {} do
+		heading(tostring(view.name or ""))
+		for _, entry in view.rows or {} do
+			row({ { entry.name, if entry.id then rarityColor(entry.id) else nil }, { entry.text } }, { 0.6, 0.4 })
 		end
 	end
-	local withPurchase = if type(odds.withPurchase) == "table" then odds.withPurchase else nil
-	heading("Rarity per card")
-	local widths = if withPurchase then { 0.28, 0.24, 0.24, 0.24 } else { 0.4, 0.3, 0.3 }
-	local headerCells = { { "Rarity" }, { "Basis" }, { "Jetzt" } }
-	if withPurchase then
-		table.insert(headerCells, { "After purchase" })
-	end
-	row(headerCells, widths, { header = true })
-	local base = byId(odds.base)
-	local current = byId(odds.current)
-	local after = byId(withPurchase and withPurchase.rarities)
-	for _, rarity in Config.Rarities.list do
-		local cells = {
-			{ rarity.displayName, rarity.color },
-			{ oneIn(base[rarity.id]) },
-			{ oneIn(current[rarity.id]) },
-		}
-		if withPurchase then
-			table.insert(cells, { oneIn(after[rarity.id]), C.good })
-		end
-		row(cells, widths)
-	end
-	if type(odds.currentLuck) == "number" then
-		local text = `Your luck now: {Luck.formatLuck(odds.currentLuck)}`
-		if withPurchase and type(withPurchase.luck) == "number" then
-			text ..= ` · after purchase: {Luck.formatLuck(withPurchase.luck)}`
-		end
-		note(text)
-	end
-	if type(odds.packs) == "table" then
-		for _, pack in odds.packs do
-			heading(`{pack.displayName or pack.id} ({pack.cardCount or "?"} Karten)`)
-			local parts = {}
-			for _, r in pack.rarities or {} do
-				table.insert(parts, `{r.displayName or r.id}: {oneIn(r)}`)
-			end
-			note(table.concat(parts, " · "))
-		end
-	end
-	heading("Varianten (fest)")
-	local parts = {}
-	for _, v in odds.variants or {} do
-		if v.id ~= "None" then
-			table.insert(parts, `{v.displayName or v.id}: {oneIn(v)}`)
-		end
-	end
-	note(table.concat(parts, " · "))
-	note(tostring(odds.portalNote or ""))
+	note(tostring(odds.hint or ""))
 end
 
 ---------------------------------------------------------------------------

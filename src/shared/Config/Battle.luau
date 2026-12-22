@@ -357,6 +357,15 @@ Battle.eventBosses = {
 		defenseFactor = 1,
 		fightSeconds = 102,
 		soloAttack = 0.77,
+		-- 22.12.2026 (Wahl des Nutzers, Option 2): Treffer nehmen einen festen Teil vom Leben des getroffenen Dinos, je
+		-- nach Anzahl Spieler in der Gruppe (1 bis 4). Vorher zählte der Durchschnitt des Teams, ein starker Dino gewann
+		-- darum fast allein. Schwächungen, Buffs, Blocks und Raserei wirken weiter. Gerechnet in Engine.percentHit.
+		-- 22.12.2026 (Wunsch des Nutzers: rund 80 % Siege): in der Simulation (gut spielendes Team) auf 80 % eingestellt.
+		-- Sehr empfindlich: 5 % mehr Schaden senken die Siege um 20 bis 40 Punkte.
+		percentNormal = { 0.0387, 0.0713, 0.0979, 0.1198 },
+		percentSpecial = { 0.1222, 0.1404, 0.1414, 0.1459 }, -- ungeblockte Spezial mit mittlerer Stärke
+		smallTeam = { 1.85, 1.28, 1 }, -- Zuschlag auf den Prozent-Schaden bei nur 1 oder 2 Dinos im Team
+		hpShare = { 0.8, 0.8, 0.85, 0.9 }, -- Anteil des Lebens aus fightSeconds
 		speed = 88,
 		enrageSeconds = 130,
 		tags = { "Land", "Kreide", "Fleischfresser", "Riese" },

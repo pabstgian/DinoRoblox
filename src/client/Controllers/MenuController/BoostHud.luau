@@ -35,12 +35,16 @@ end)()
 local BoostInfo = require(script.Parent:WaitForChild("BoostInfo") :: ModuleScript)
 local UIKit = require(script.Parent.Parent.Parent:WaitForChild("UIStyle"):WaitForChild("Kit") :: ModuleScript)
 local BoostTile = require(script.Parent:WaitForChild("BoostTile") :: ModuleScript)
+local TopLift = require(script.Parent.Parent.Parent:WaitForChild("UI"):WaitForChild("TopLift") :: ModuleScript) :: any
+local GuiService = game:GetService("GuiService")
 
 -- Masse in virtuellen Pixeln unterhalb der Roblox-Leiste. Seitlich Platz für
 -- Menü, Gratis-Dino und den kompakten Meteor-Hinweis freihalten.
 local SETTINGS = {
 	desktop = { size = Vector2.new(164, 54), gap = 12, side = 220, max = 6 },
-	touch = { size = Vector2.new(136, 46), gap = 10, side = 188, max = 2 },
+	-- 22.12.2026 (Wunsch des Nutzers): am Handy ganz oben neben den Roblox-Knöpfen, kleiner, und immer ALLE (statt 2 und "+3").
+	-- Passt eine Reihe auch mit minScale nicht, gibt es mehrere.
+	touch = { size = Vector2.new(124, 44), gap = 7, max = 24, maxScale = 0.72, minScale = 0.56 },
 	top = 10,
 	scale = 0.82, -- 19.12.2026 (Wunsch des Nutzers: "Tränke-Boosts ein bisschen kleiner"): vorher 1
 	refreshSeconds = 0.5,
@@ -135,6 +139,43 @@ local function fitRow(layout, width: number, total: number, capped: boolean)
 	return count, used, math.min(1, available / used)
 end
 
+--- Handy und Tablet: Reihen, Massstab und Platz (virtuell) für alle Kacheln zwischen den Roblox-Knöpfen.
+local function fitTouch(mode, root: GuiObject, total: number, capped: boolean)
+	local s = math.max(UIKit.getScale(), 0.01)
+	local view = UIKit.getViewport()
+	local left, right = 0, view.X
+	local lift = TopLift.raw() / s
+	if lift > 0 then
+		local ok, inset = pcall(function()
+			return (GuiService :: any).TopbarInset
+		end)
+		if ok and typeof(inset) == "Rect" and inset.Width > 0 then
+			left = math.max(left, (inset.Min.X - root.AbsolutePosition.X) / s)
+			right = math.min(right, (inset.Max.X - root.AbsolutePosition.X) / s)
+		end
+	end
+	local available = math.max(right - left - 12, mode.size.X * mode.minScale)
+	local step = mode.size.X + mode.gap
+	local extra = if capped then mode.size.Y + mode.gap else 0
+	local rows = 1
+	local perRow, scale = total, 0
+	while true do
+		perRow = math.ceil(total / rows)
+		scale = math.min(mode.maxScale, available / (perRow * step - mode.gap + extra))
+		if scale >= mode.minScale or perRow <= 1 then
+			break
+		end
+		rows += 1
+	end
+	return {
+		width = perRow * step - mode.gap + extra + 1,
+		height = rows * (mode.size.Y + mode.gap) - mode.gap,
+		scale = scale,
+		x = (left + right) / 2,
+		y = 2 - lift,
+	}
+end
+
 function BoostHud.new(ctx)
 	local OldKit = ctx.Kit -- Fenster-Ebenen des alten Kits (Sichtbarkeit)
 	local State = ctx.State
@@ -181,6 +222,10 @@ function BoostHud.new(ctx)
 			list = { dir = "H", gap = mode.gap, ha = "Center", va = "Center" },
 		}, holder)
 		fit = UIKit.new("UIScale", { Name = "Fit" }, bar)
+		local flow = bar:FindFirstChildOfClass("UIListLayout")
+		if flow then
+			flow.Wraps = mode == SETTINGS.touch
+		end
 
 		-- Überlauf und Limit teilen sich ein festes Tippziel. Beide Hinweise
 		-- öffnen die Erklärungen im selben Shop-Reiter wie die aktiven Timer.
@@ -244,7 +289,8 @@ function BoostHud.new(ctx)
 
 	local gui = localPlayer:WaitForChild("PlayerGui")
 	local focusFlags = { "DinosaurrOverlayQuiet", "DinosaurrEggPreview", "DinosaurrMeteorHeadline",
-		"DinosaurrAnnouncementActive", "DinosaurrDrawInset", "DinosaurrPortalGuide" }
+		"DinosaurrAnnouncementActive", "DinosaurrDrawInset", "DinosaurrPortalGuide",
+		"DinosaurrRewardReady" } -- 22.12.2026: "REWARD READY!" steht an derselben Stelle (PlaytimeController)
 	local function shouldHide(): boolean
 		for _, attribute in focusFlags do
 			if gui:GetAttribute(attribute) then return true end
@@ -325,9 +371,19 @@ function BoostHud.new(ctx)
 			buildRow(mode)
 		end
 		local capped = BoostInfo.capped()
-		local count, width, scale = fitRow(mode, UIKit.getViewport().X, #list, capped)
-		bar.Size = UDim2.fromOffset(width, mode.size.Y)
-		fit.Scale = scale * SETTINGS.scale
+		local count = 0
+		if mode == SETTINGS.touch then
+			count = math.min(#list, mode.max)
+			local spot = fitTouch(mode, root, count, capped)
+			bar.Size = UDim2.fromOffset(spot.width, spot.height)
+			bar.Position = UDim2.fromOffset(spot.x, spot.y)
+			fit.Scale = spot.scale
+		else
+			local width, scale
+			count, width, scale = fitRow(mode, UIKit.getViewport().X, #list, capped)
+			bar.Size = UDim2.fromOffset(width, mode.size.Y)
+			fit.Scale = scale * SETTINGS.scale
+		end
 		for index = #tiles + 1, count do
 			tiles[index] = BoostTile.new(bar, index, mode.size, openShop)
 		end

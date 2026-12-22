@@ -199,7 +199,7 @@ local function campfire(k: any, ctx: any, x: number, y: number, z: number, s: nu
 end
 
 --- Voxel-Baum aus ServerStorage.MapModels.Trees (Höhe h, Stammfuss auf y). Fehlt die Vorlage, entsteht nichts.
-local function tree(ctx: any, model: string, x: number, y: number, z: number, h: number, yaw: number)
+local function tree(ctx: any, model: string, x: number, y: number, z: number, h: number, yaw: number, solid: boolean?)
 	local maps = game:GetService("ServerStorage"):FindFirstChild("MapModels")
 	local library = maps and maps:FindFirstChild("Trees")
 	local template = library and library:FindFirstChild(model)
@@ -217,6 +217,16 @@ local function tree(ctx: any, model: string, x: number, y: number, z: number, h:
 			d.CanTouch = false
 			ctx.counter.n += 1
 		end
+	end
+	if solid then -- 22.12.2026 (Wunsch des Nutzers): nicht mehr durchlaufen
+		local wall = Instance.new("Part")
+		wall.Name = "BaumKollision"
+		wall.Anchored, wall.CanTouch, wall.CanQuery, wall.CastShadow = true, false, false, false
+		wall.Transparency = 1
+		wall.Size = V3(h * 0.24, h * 0.7, h * 0.24)
+		wall.CFrame = ctx.origin * CF(x, y + h * 0.35, z) * ANG(0, yaw, 0)
+		wall.Parent = copy
+		ctx.counter.n += 1
 	end
 	copy.Parent = ctx.parent
 end
@@ -632,6 +642,13 @@ function World.lobby(k: any, ctx: any, env: any)
 	-- Laternen warm
 	local decor = folder:FindFirstChild("Decor")
 	if decor then
+		-- 22.12.2026 (Wunsch des Nutzers): die Laterne bei (-81, -21) macht dem Gruppen-Schild Platz (Config/Group)
+		for _, m in decor:GetChildren() do
+			local foot = if m.Name == "Lantern" then m:FindFirstChildWhichIsA("BasePart") else nil
+			if foot and (origin:PointToObjectSpace(foot.Position) * V3(1, 0, 1) - V3(-81, 0, -21)).Magnitude < 4 then
+				m:Destroy()
+			end
+		end
 		for _, p in decor:GetDescendants() do
 			if p:IsA("BasePart") and p.Name == "LanternHead" then
 				p.Color = hex("#FFC473")
@@ -766,7 +783,7 @@ function World.lobby(k: any, ctx: any, env: any)
 
 	-- Schnee-Tannen neben dem Park-Portal
 	for _, p in { { -110, -16, 23 }, { -110, 13.5, 20 } } do
-		tree(frame, "Baum_Schnee", p[1], 0, p[2], p[3], rad(p[2] * 9))
+		tree(frame, "Baum_Schnee", p[1], 0, p[2], p[3], rad(p[2] * 9), true)
 	end
 
 	aurora(k, ctx, V3(-330, 70, -290), V3(300, 70, -290), V3(0, 0, -80), 28, 150, 0.4)
@@ -1240,7 +1257,7 @@ end
 World.heroes = {
 	lobby = {
 		-- Wand-Fossil an der Felswand über der Tribüne
-		{ model = "KreideFossil", cf = CFrame.new(93.5, 47.5, -154.5) * CFrame.Angles(0, math.rad(64.5), 0), scale = 0.5, replace = { "FossilBone", "FossilEye" }, radius = 40 },
+		{ model = "KreideFossil", cf = CFrame.new(93.5, 48, -154.5) * CFrame.Angles(0, math.rad(64.5), 0) * CFrame.new(-2.9, 0, -5), scale = 0.42, back = Color3.fromHex("4D5F74"), replace = { "FossilBone", "FossilEye" }, radius = 40 },
 		{ model = "EiszeitMammutStatue", cf = CFrame.new(64.5, 0, -44) * CFrame.Angles(0, math.pi, 0), scale = 1, replace = old({ "StatuePlinth" }), radius = 16, collide = true },
 	},
 	arena = {

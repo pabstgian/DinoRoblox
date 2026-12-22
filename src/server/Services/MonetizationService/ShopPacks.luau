@@ -14,6 +14,7 @@
 	  frameChoice { id = Rahmen | "None" }            gewählter Rahmen (Spieler-Attribut "CardFrame")
 	  packEggs   { Hybrid/Coin/Special/Secret/Secret:<EiId>/Limited = Anzahl }  noch zu öffnen (Inventar voll o. ä.)
 	  offerTimes { rebirthCount, rebirthAt, age, ageAt }  Zeitfenster der Pakete
+	  coinBuy    { [Produkt] = Menge }                  Münz-Pakete: Menge des zuletzt geöffneten Kauf-Fensters
 	  bought     { [Produkt] = true }                   Einmal-Angebote (wie bisher)
 ]]
 
@@ -29,6 +30,7 @@ local Dragons = require(Config:WaitForChild("Dragons")) :: any
 local DragonEggs = require(Config:WaitForChild("DragonEggs")) :: any
 local Christmas = require(Config:WaitForChild("Christmas")) :: any
 local ChristmasRides = require(Config:WaitForChild("ChristmasRides")) :: any
+local Odds = require(script.Parent:WaitForChild("Odds")) :: any
 
 local ShopPacks = {}
 
@@ -117,6 +119,23 @@ function ShopPacks.worldOf(player: Player, key: string): boolean
 		return noted
 	end
 	return readMap(player, "dragonBuy")[key] ~= nil or Dragons.isActive(player)
+end
+
+--- 22.12.2026 Münz-Pakete: gezeigte Menge und Welt beim Öffnen des Kauf-Fensters merken (extra.Shop.coinBuy). Bleibt
+--- stehen, bis das nächste Fenster aufgeht: auch ein später Beleg gibt genau diese Menge. Wartet nie.
+function ShopPacks.noteCoins(player: Player, key: string, amount: number, dragon: boolean): boolean
+	return (updateMap(player, "coinBuy", function(map)
+		map[key] = amount
+		map[key .. ShopPacks.dragonSuffix] = if dragon then true else nil
+		return nil
+	end))
+end
+
+--- Gemerkte Menge (oder nil) und ob sie in der Drachenwelt gilt.
+function ShopPacks.coinsOf(player: Player, key: string): (number?, boolean)
+	local map = readMap(player, "coinBuy")
+	local amount = tonumber(map[key])
+	return if amount and amount > 0 then amount else nil, map[key .. ShopPacks.dragonSuffix] == true
 end
 
 --- Secret-Ei dieses Kaufs (beim Öffnen des Kauf-Fensters gemerkt), sonst das zuletzt gewählte.
@@ -591,87 +610,68 @@ function ShopPacks.describe(player: Player, product: any): { [string]: any }?
 	}
 end
 
---- Chancen-Anzeige: (Ei-Ids für die Ei-Tabelle, Zusatz-Zeilen).
-function ShopPacks.oddsInfo(player: Player, product: any): ({ string }, { string })
+--- Chancen-Anzeige: ein Reiter je Zufalls-Inhalt des Pakets (Odds.View). 22.12.2026 neu, nur noch das Wichtigste.
+function ShopPacks.oddsViews(player: Player, product: any): { any }
 	local pack = ShopPacks.packOf(product)
-	local ids: { string } = {}
-	local lines: { string } = {}
+	local views: { any } = {}
 	if pack == nil then
-		return ids, lines
+		return views
 	end
-	local dragon = Dragons.isActive(player)
+	local dragon = Dragons.isActive(player) == true
 	for _, c in pack.contents do
 		if c.kind == "passEgg" then
-			if c.egg == "Coin" or c.egg == "Special" then
-				local id = eggIdOf(player, c.egg, dragon)
-				if id and not table.find(ids, id) then
-					table.insert(ids, id)
-				end
-			elseif c.egg == "Hybrid" and dragon then
-				local draw = service("DrawService")
-				local parts = {}
-				if draw and type(draw.dragonHybridOdds) == "function" then
-					for _, o in draw.dragonHybridOdds(player) do
-						table.insert(parts, `{o.name} {string.format("%.3g", o.percent)}%`)
-					end
-				end
-				table.insert(lines, `Hybrid Egg: always a hybrid dragon of your highest open dragon island: {table.concat(parts, ", ")} (without luck bonus).`)
-			elseif c.egg == "Hybrid" then
-				table.insert(lines, "Hybrid Egg: always a hybrid. Its parents come from your highest open egg, the rarity is rolled by the same egg (odds as in the table of that egg).")
+			local view = Odds.passView(service("DrawService"), player, c.egg, dragon)
+			if view then
+				table.insert(views, view)
 			end
 		elseif c.kind == "limitedDino" then
 			local okL, Limited = pcall(require, Config:WaitForChild("Limited"))
 			local list = if okL and type(Limited) == "table" and type(Limited.shopDinos) == "function" then Limited.shopDinos() else {}
-			if dragon then
-				for index, id in list do
-					list[index] = Dragons.nameFor(id)
+			local okD, DinoData = pcall(require, ReplicatedStorage.Shared:WaitForChild("Data", 5))
+			local rows = {}
+			local dinos = (require(Config) :: any).Dinos.byId
+			for _, id in list do
+				local okR, rarity = false, nil
+				if okD and type(DinoData) == "table" and type(DinoData.getRarity) == "function" then
+					okR, rarity = pcall(DinoData.getRarity, id)
 				end
+				table.insert(rows, {
+					id = if okR and type(rarity) == "string" then rarity else nil,
+					name = if dragon then Dragons.nameFor(id) elseif dinos[id] then dinos[id].displayName else id,
+					text = Odds.percent(1 / #list),
+				})
 			end
-			if #list > 0 then
-				table.insert(lines, `Limited {if dragon then "dragon" else "dino"}: one of {#list}, each equally likely (1 in {#list} each): {table.concat(list, ", ")}.`)
+			if #rows > 0 then
+				table.insert(views, {
+					id = "Limited",
+					name = if dragon then "Limited dragon" else "Limited dino",
+					first = if dragon then "Dragon" else "Dino",
+					column = "Chance",
+					hint = "All have the same chance. Luck does not change it.",
+					rows = rows,
+				})
 			end
 		elseif c.kind == "secretEggs" then
+			-- alle 5 Secret-Eier haben dieselben Chancen: ein Reiter
 			local okS, SecretEggs = pcall(require, Config:WaitForChild("SecretEggs"))
-			if okS and type(SecretEggs) == "table" and type(SecretEggs.basePercent) == "table" then
-				local b = SecretEggs.basePercent
-				table.insert(
-					lines,
-					`Secret Egg: Epic {b.epicA + b.epicB}%, Legendary {b.legendary}%, Mythic {b.mythic}%, Secret {b.secret}% (purchased luck raises Secret up to {SecretEggs.maxSecretPercent}%).`
-				)
-				if type(SecretEggs.timesNormal) == "function" then
-					local okT, times, normal = pcall(function()
-						return SecretEggs.timesNormal(), SecretEggs.normalSecretPercent()
-					end)
-					if okT and times > 1 then
-						local shown = string.gsub(string.format("%.3g", normal), "%.", ",")
-						table.insert(lines, `{times}× higher Secret chance than in the normal Special Egg ({shown}%, both without luck bonus).`)
-					end
+			local choice = ShopPacks.getSecretChoice(player)
+			local odds = if okS and choice then SecretEggs.odds(choice, 1) else nil
+			if odds then
+				local chances: { [string]: number } = {}
+				for _, o in odds do
+					chances[o.rarity] = (chances[o.rarity] or 0) + o.percent / 100
 				end
-				-- gewähltes Ei mit seinen 5 Dinos
-				local choices = if c.mixed then secretEggIds() else { ShopPacks.getSecretChoice(player) }
-				if c.mixed then
-					table.insert(lines, `You get {math.floor(c.count / #choices)} of each of the {#choices} Secret Eggs.`)
-				end
-				for _, choice in choices do
-				local egg = if choice and type(SecretEggs.byId) == "table" then SecretEggs.byId[choice] else nil
-				local okO, odds = false, nil
-				if choice and type(SecretEggs.odds) == "function" then
-					okO, odds = pcall(SecretEggs.odds, choice, 1)
-				end
-				if egg and okO and type(odds) == "table" then
-					local parts = {}
-					for _, o in odds do
-						table.insert(parts, `{if dragon then Dragons.nameFor(o.dinoId) else o.dinoId} {o.percent} %`)
-					end
-					table.insert(lines, `{egg.displayName or choice}: {table.concat(parts, ", ")}.`)
-				end
-				end
+				table.insert(views, {
+					id = "Secret",
+					name = if c.mixed then "Secret Egg" else SecretEggs.byId[choice].displayName or "Secret Egg",
+					icon = "eggRare",
+					hint = `🍀 Only bought luck raises the Secret chance (up to {Odds.percent(SecretEggs.maxSecretPercent / 100)}).`,
+					rows = Odds.rarityRows(chances),
+				})
 			end
-		elseif c.kind == "skeletonEggs" then
-			table.insert(lines, "Skeleton Eggs are coming soon. Their odds will be shown here before they can be bought.")
 		end
 	end
-	return ids, lines
+	return views
 end
 
 ---------------------------------------------------------------------------
@@ -787,7 +787,7 @@ function ShopPacks.useBag(player: Player, key: any): (boolean, string, string)
 		if expiresAt == nil then
 			return false, tostring(err), "The potion could not be used."
 		end
-		return true, "ok", `{Packs.bagName(id, math.floor(Luck.potion.durationSeconds))} aktiv!`
+		return true, "ok", `{Packs.bagName(id, math.floor(Luck.potion.durationSeconds))} active!`
 	end
 	local id, seconds = Packs.parseBagKey(key)
 	if id == nil or seconds == nil then
@@ -806,7 +806,7 @@ function ShopPacks.useBag(player: Player, key: any): (boolean, string, string)
 		map[key] = if left > 0 then left else nil
 		return nil
 	end)
-	return true, "ok", `{Packs.bagName(id, seconds)} aktiv!`
+	return true, "ok", `{Packs.bagName(id, seconds)} active!`
 end
 
 ---------------------------------------------------------------------------

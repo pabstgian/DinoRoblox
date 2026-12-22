@@ -21,6 +21,7 @@ local T = require(ConfigFolder:WaitForChild("ParkTycoon"))
 local ParkKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkKit"))
 local ParkPixel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ParkPixel"))
 local SnowPark = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("SnowPark")) -- Weihnachts-Event
+local ShoreStones = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Modules"):WaitForChild("ShoreStones")) -- 22.12.2026: Ufersteine
 local ParkThemes = require(ConfigFolder:WaitForChild("ParkThemes"))
 
 local Tycoon = {}
@@ -921,15 +922,6 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 			end
 		end
 	end
-	local function shoreStones(p, cx, cz, r, count, seed)
-		local rng = Random.new(seed)
-		for i = 1, count do
-			local a = (i / count) * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
-			local rr = r + rng:NextNumber(0.5, 2.5)
-			local s = rng:NextNumber(0.8, 1.8)
-			part(p, Vector3.new(1.6, 1, 1.3) * s, W(cx + math.cos(a) * rr, -0.1, cz + math.sin(a) * rr) * CFrame.Angles(rng:NextNumber(-0.4, 0.4), a, rng:NextNumber(-0.4, 0.4)), C.rock:Lerp(C.rockDark, rng:NextNumber()), M.Slate, { name = "ShoreStone" })
-		end
-	end
 	local function ripples(p, cx, cz, r, count)
 		for i = 1, count do
 			local a = i * 2.4
@@ -962,7 +954,6 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 			})
 		end
 		ripples(p, cx, cz, r, 6 + stage * 3)
-		shoreStones(p, cx, cz, r + 3, 8 + stage * 4, 31 + stage)
 		lilies(p, cx, cz, r, 3 + stage * 3, 41 + stage)
 		local inward = Vector2.new(1, 0.35).Unit -- vom See zur Park-Mitte
 		if stage >= 2 then
@@ -1124,20 +1115,6 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 	--- verschneite Steine und Kristalle am Ufer statt Seerosen und Schilf.
 	lakeDecor = function(p, l, frozen: boolean?)
 		local rng = Random.new(math.floor(l.x * 7 + l.z))
-		local nStones = 8 + math.floor(l.r / 2)
-		for i = 1, nStones do
-			local a = (i / nStones) * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
-			local rr = T.lakeEdge(l, a) + rng:NextNumber(0.5, 3)
-			local x, z = l.x + math.cos(a) * rr, l.z + math.sin(a) * rr
-			if frozen then
-				if i % 2 == 0 then
-					boulder(p, x, z, rng:NextNumber(0.35, 0.6), a, rng:NextNumber(), "snow")
-				end
-			else
-				local sz = rng:NextNumber(0.8, 1.8)
-				part(p, Vector3.new(1.6, 1, 1.3) * sz, W(x, -0.1, z) * CFrame.Angles(rng:NextNumber(-0.4, 0.4), a, rng:NextNumber(-0.4, 0.4)), C.rock:Lerp(C.rockDark, rng:NextNumber()), M.Slate, { name = "ShoreStone" })
-			end
-		end
 		if frozen then
 			for i = 1, 6 + math.floor(l.r / 4) do
 				local a = i * 1.1 + rng:NextNumber(-0.2, 0.2)
@@ -1146,9 +1123,9 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 			end
 			for i = 1, 2 + math.floor(l.r / 8) do
 				local a = i * 2.4 + 0.5
-				local rr = T.lakeEdge(l, a) + 2
+				local rr = T.lakeEdge(l, a) + 4.5 -- 22.12.2026: oben am Ufer, vorher schwebten sie über dem Hang
 				for k = 1, 3 do
-					crystal(p, l.x + math.cos(a) * rr + rng:NextNumber(-1, 1), 0, l.z + math.sin(a) * rr + rng:NextNumber(-1, 1), rng:NextNumber(2, 3.6), rng:NextNumber(0, 6), rng:NextNumber(-0.35, 0.35))
+					crystal(p, l.x + math.cos(a) * rr + rng:NextNumber(-1, 1), -1, l.z + math.sin(a) * rr + rng:NextNumber(-1, 1), rng:NextNumber(2, 3.6), rng:NextNumber(0, 6), rng:NextNumber(-0.35, 0.35))
 				end
 			end
 			return
@@ -1207,17 +1184,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 				end
 			end
 		end
-		-- Ufersteine in Gruppen (halb im Sand), Treibholz
-		for g = 1, 14 do
-			local a = (g / 14) * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
-			if awayFromDock(a, 0.3) then
-				for k = 1, rng:NextInteger(2, 4) do
-					local x, z = lakePoint(a + rng:NextNumber(-0.06, 0.06), -rng:NextNumber(-1, 3.5))
-					local s = rng:NextNumber(0.7, 2)
-					part(p, Vector3.new(1.7, 1.1, 1.4) * s, W(x, BW + 0.1 + k * 0.05, z) * CFrame.Angles(rng:NextNumber(-0.4, 0.4), rng:NextNumber(0, 6), rng:NextNumber(-0.4, 0.4)), C.rock:Lerp(C.rockDark, rng:NextNumber()), M.Slate, { name = "ShoreStone" })
-				end
-			end
-		end
+		-- Treibholz (Ufersteine: ShoreStones, siehe update)
 		for _, a in { dockAngle + 1.3, dockAngle - 1.6, dockAngle + 3.6 } do
 			local x, z = lakePoint(a, -3)
 			local dir = Vector2.new(-math.sin(a), math.cos(a))
@@ -1781,9 +1748,11 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 
 	--- Pflanzen und kleine Seen: jedes Stück hat seinen eigenen Ordner und eine Signatur ("" = weg, "n" = normal,
 	--- "s" = verschneit). Neu gebaut wird nur, was seine Signatur ändert.
+	local shoreCtx = { W = W, base = base, G = G, lite = lite, id = ParkThemes.of(plotIndex) } -- 22.12.2026: Ufersteine
 	local decorFolder: Folder? = nil
 	local decorItems: { [string]: { sig: string, folder: Folder } } = {}
-	local function rebuildDecor(state: any, wz: any, iz: any, grow: boolean, center: Vector3)
+	--- grow = neue Stücke wachsen aus dem Boden; center = nil: keine grosse Funken-Wolke (Wasser-Kauf, nur an den Seen).
+	local function rebuildDecor(state: any, wz: any, iz: any, grow: boolean, center: Vector3?)
 		local winter = SnowPark.active() -- Weihnachts-Event: alle Pflanzen verschneit
 		local k = `{state.area}/{state.water}/{state.ice}/{state.rock}/{winter}`
 		if keys.Decor == k then
@@ -1801,7 +1770,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 				decorFolder = root
 				Tycoon.decorFolders[plotIndex] = root
 			end
-			local function set(id: string, sig: string, build: (Folder) -> ())
+			local function set(id: string, sig: string, build: (Folder) -> (), at: Vector3?)
 				local item = decorItems[id]
 				if (if item then item.sig else "") == sig then
 					return
@@ -1816,9 +1785,12 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 					build(g)
 					decorItems[id] = { sig = sig, folder = g }
 					if grow then
-						rise(g, center)
+						rise(g, at or center)
 					end
 					g.Parent = root
+					if grow and at and item == nil then
+						puffAt(at) -- neuer See: Funken genau dort
+					end
 				end
 				breathe()
 			end
@@ -1876,13 +1848,15 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 				end)
 			end
 			for i, l in T.getLakes() do
-				local lsig = if not T.lakeVisible(state, l) then "" elseif T.lakeFrozen(state, l) then "f" else "n"
+				local frozen = T.lakeFrozen(state, l)
+				local lsig = if not T.lakeVisible(state, l) then "" else (if frozen then "f" else "n") .. (if winter then "w" else "")
 				set("See" .. i, lsig, function(g)
-					(if theme then theme.lake else lakeDecor)(g, l, lsig == "f")
-				end)
+					(if theme then theme.lake else lakeDecor)(g, l, frozen)
+					ShoreStones.lake(g, shoreCtx, l, frozen, winter)
+				end, WP(l.x, 1, l.z))
 			end
 			cleanAnim()
-			if grow then
+			if grow and center then
 				puffAt(center)
 			end
 		end)
@@ -1890,6 +1864,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 
 	local first = true
 	local lastArea: number? = nil
+	local lastWater: number? = nil
 	local function update()
 		local model = plotModel()
 		local state = T.fromAttributes(model)
@@ -1903,6 +1878,9 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 		local wz, iz = T.waterZone(state), T.iceZone(state)
 		local areaChanged = lastArea ~= nil and lastArea ~= state.area
 		lastArea = state.area
+		local waterUp = lastWater ~= nil and state.water > lastWater -- Wasser gekauft: neue Seen wachsen sofort
+		lastWater = state.water
+		local winter = SnowPark.active()
 		rebuild("Fence", `{state.area}/{state.fence}`, animateIn, WP(0, 1, z1), function(g)
 			if state.fence > 0 then
 				(if theme then theme.fence else fenceBuild)[state.fence](g, x0 + 1, x1 - 1, z0 + 1, z1)
@@ -1918,6 +1896,15 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 		rebuild("Water", `{state.area}/{state.water}`, animateIn, if wz then WP(wz.x, 1, wz.z) else nil, function(g)
 			if wz then
 				(if theme then theme.water else waterStage)(g, state.water, wz, state)
+			end
+		end)
+		-- 22.12.2026: runde Ufersteine (eigene Gruppen, damit der Schnee nach dem Event ohne Neubau der Seen weggeht)
+		rebuild("ShoreBig", tostring(winter), false, nil, function(g)
+			ShoreStones.big(g, shoreCtx, winter)
+		end)
+		rebuild("ShoreWater", `{state.area}/{state.water}/{winter}`, animateIn and waterUp, nil, function(g)
+			if wz then
+				ShoreStones.basin(g, shoreCtx, wz, state.water, winter)
 			end
 		end)
 		rebuild("Ice", `{state.area}/{state.ice}`, animateIn, if iz then WP((iz.x0 + iz.x1) / 2, 1, (iz.z0 + iz.z1) / 2) else nil, function(g)
@@ -1936,7 +1923,7 @@ function Tycoon.new(plotIndex: number, parent: Instance, isMine: boolean, light:
 			end)
 			rebuild("Life", "1", false, nil, theme.life)
 		end
-		rebuildDecor(state, wz, iz, animateIn and areaChanged, areaCenter)
+		rebuildDecor(state, wz, iz, animateIn and (areaChanged or waterUp), if areaChanged then areaCenter else nil)
 	end
 
 	local conns: { RBXScriptConnection } = {}

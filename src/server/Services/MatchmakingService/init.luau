@@ -31,9 +31,8 @@
 	        Team-Stärke des aktuellen Teams (0 ohne Spielstand/Team). NUR für Server-Code.
 	    MatchmakingService.getTeamStrength(dinos): number
 	        Team-Stärke einer Liste { { dinoId, level, variant?, fossilized? }, … }.
-	    MatchmakingService.buildBotTeam(player, strength?): { { dinoId, level, variant, fossilized } }?
-	        Bot-Team mit der Stärke `strength` (Standard: Team-Stärke des Spielers), nach dem Team des
-	        Spielers als Vorlage.
+	    MatchmakingService.buildBotTeam(player): { { dinoId, level, variant, fossilized } }?
+	        Bot-Team nach dem Team des Spielers als Vorlage (Kampfwerte: Bot-Beschreibung `fair`, BattleService).
 
 	Remotes (System "Matchmaking", über Shared.Net):
 	    RemoteFunction Join (mode?)  -> { ok, code?, message?, mode?, since? }
@@ -415,14 +414,12 @@ function MatchmakingService.getTeamStrength(dinos: { any }): number
 	return Strength.ofTeam(dinos)
 end
 
---- Bot-Team nach dem Team des Spielers mit der Stärke `strength` (Standard: die des Spielers).
-function MatchmakingService.buildBotTeam(player: Player, strength: number?): { any }?
+--- Bot-Team passend zum Team des Spielers (nur die Auswahl; die Kampfwerte gleicht BattleService mit `fair` an).
+function MatchmakingService.buildBotTeam(player: Player): { any }?
 	if not isPlayer(player) then
 		return nil
 	end
-	local reference = teamDinosOf(player)
-	local target = if type(strength) == "number" then strength else Strength.ofTeam(reference)
-	return BotTeam.build(reference, target, Random.new())
+	return BotTeam.build(teamDinosOf(player), Random.new())
 end
 
 --[[
@@ -644,12 +641,10 @@ local function startBotMatch(entry: Entry)
 		factor = math.max(tonumber(firstBattle.strengthFactor) or 1, 0)
 		skill = math.clamp(tonumber(firstBattle.skill) or skillMin, 0, 1)
 	else
-		factor = 1 + (rng:NextNumber() * 2 - 1) * botConfig.strengthVariance
+		factor = MatchConfig.botFactor(rng)
 		skill = skillMin + rng:NextNumber() * (skillMax - skillMin)
 	end
-	-- STUDIO-TEST: Bot-Team-Stärke im Log mit getStrength(player) vergleichen (Ziel ±strengthVariance,
-	-- im ersten Kampf x0.85). Ein Team aus Level-1-Dinos lässt sich evtl. nicht schwächer bauen (BotTeam).
-	local team = BotTeam.build(reference, Strength.ofTeam(reference) * factor, rng)
+	local team = BotTeam.build(reference, rng)
 	if team == nil then
 		warn(`[Matchmaking] Bot-Team für {player.Name} nicht möglich; BattleService baut ein Ersatz-Team.`)
 	end
@@ -658,6 +653,7 @@ local function startBotMatch(entry: Entry)
 		name = pickBotName(rng),
 		skill = skill,
 		team = team, -- nil: BattleService baut das Team nach dem Gegner (Ersatz)
+		fair = factor, -- 22.12.2026: jeder Bot-Dino bekommt die Werte des Spieler-Dinos am selben Platz × factor
 	}
 
 	entry.starting = true

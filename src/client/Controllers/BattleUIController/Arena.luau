@@ -80,6 +80,8 @@ Arena.__index = Arena
 -- Teile
 ---------------------------------------------------------------------------
 
+local Fighter = require(script.Parent:WaitForChild("Fighter") :: ModuleScript)
+
 local function newPart(props: { [string]: any }): BasePart
 	local merged: { [string]: any } = {
 		Anchored = true,
@@ -585,45 +587,12 @@ end
 
 --- Klötzchen-Figur für Bots (kein Asset nötig). spec = { name, boss? }. Outfit: Settings.outfitOf.
 local function buildBlockAvatar(spec: any): Model
-	local K = Settings.kampf.avatar
-	local outfit = Settings.outfitOf(spec.name)
-	local skin, shirt, pants = outfit.skin, outfit.shirt, outfit.pants
-	local model = Instance.new("Model")
-	model.Name = "Avatar"
-	local function block(name: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material?): BasePart
-		local part = newPart({
-			Name = name,
-			Size = size,
-			CFrame = CFrame.new(offset),
-			Color = color,
-			Material = material or Enum.Material.SmoothPlastic,
-		})
-		part.Parent = model
-		return part
-	end
-	local root = block("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), shirt)
-	root.Transparency = 1
-	model.PrimaryPart = root
-	block("LeftLeg", Vector3.new(1, 2, 1), Vector3.new(-0.5, 1, 0), pants)
-	block("RightLeg", Vector3.new(1, 2, 1), Vector3.new(0.5, 1, 0), pants)
-	block("Torso", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), shirt)
-	block("LeftArm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 3, 0), skin)
-	block("RightArm", Vector3.new(1, 2, 1), Vector3.new(1.5, 3, 0), skin)
-	block("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 4.6, 0), skin)
-	-- Augen (kleine dunkle Klötzchen vorne, -Z ist vorne)
-	block("EyeL", Vector3.new(0.18, 0.22, 0.05), Vector3.new(-0.24, 4.7, -0.61), K.eyes)
-	block("EyeR", Vector3.new(0.18, 0.22, 0.05), Vector3.new(0.24, 4.7, -0.61), K.eyes)
+	local look = Settings.outfitOf(spec.name)
 	if spec.boss == true then
-		-- Boss: Krone (gold, leuchtet leicht)
-		block("Crown", Vector3.new(1.3, 0.35, 1.3), Vector3.new(0, 5.38, 0), K.crown, Enum.Material.Neon)
-		for i = -1, 1 do
-			block("CrownTip", Vector3.new(0.3, 0.4, 0.3), Vector3.new(i * 0.45, 5.72, -0.5), K.crown, Enum.Material.Neon)
-		end
-	elseif outfit.cap then
-		-- Mütze bei etwa jeder dritten Figur
-		block("Cap", Vector3.new(1.3, 0.35, 1.3), Vector3.new(0, 5.35, 0), outfit.capColor)
-		block("Brim", Vector3.new(1.3, 0.12, 0.6), Vector3.new(0, 5.2, -0.85), outfit.capColor)
+		look.gear = "crown"
 	end
+	local model = Fighter.build(look)
+	model.Name = "Avatar"
 	return model
 end
 

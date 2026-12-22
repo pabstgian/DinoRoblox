@@ -38,7 +38,7 @@ def validate(d):
     for p in d.parts:
         if p.joint not in d.joints:
             msgs.append(("FEHLER", f"Teil {p.name}: Gelenk '{p.joint}' existiert nicht"))
-        if p.role not in ROLES:
+        if p.role not in d.palette:
             msgs.append(("FEHLER", f"Teil {p.name}: unbekannte Rolle '{p.role}'"))
     clash = sorted({p.name for p in d.parts} & set(d.joints))
     if clash:

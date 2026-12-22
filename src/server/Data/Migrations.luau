@@ -504,6 +504,20 @@ local function sanitize(data: any, notes: { string })
 		if eggs ~= nil and type(eggs.highestOpenAge) == "function" then
 			local ok, err = pcall(function()
 				local christmas = require(ReplicatedStorage.Shared.Config.Christmas) :: any
+				-- 22.12.2026 (Wunsch des Nutzers): der Gratis-Dino wächst mit. Schon abgeholte erkennt man an der gleichen
+				-- Zeit wie der Abhol-Vermerk (extra.FreeDino.at); getauschte und gezogene Exemplare haben sie nicht.
+				local freeDino = require(ReplicatedStorage.Shared.Config.FreeDino) :: any
+				local claim = if type(data.extra) == "table" then data.extra.FreeDino else nil
+				if type(claim) == "table" and type(claim.at) == "number" then
+					for _, dino in data.dinos do
+						if dino.dinoId == claim.claimed and dino.variant == freeDino.variant and dino.egg == nil
+							and dino.traded ~= true and dino.obtainedAt >= claim.at and dino.obtainedAt <= claim.at + 2
+						then
+							dino.egg = eggs.growPrefix .. eggs.ageOrder[1]
+							break
+						end
+					end
+				end
 				christmas.growDinos(data.dinos, eggs.highestOpenAge(cleaned) .. "_7")
 			end)
 			if not ok then

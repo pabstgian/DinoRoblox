@@ -537,10 +537,20 @@ function ParkController.release(uid: string)
 	end
 end
 
---- theme: Park-Art ("dino", "dragon", "ocean"), nil = Dino-Park.
+--- theme: Park-Art ("dino", "dragon", "ocean"), nil = Park der Welt, in der man gerade steht (22.12.2026, wie der
+--- Auslöser im Portal, ParkService hookTrigger).
 function ParkController.visit(userId: number, theme: string?)
 	local remote = remotes.Visit
 	if remote then
+		if theme == nil and userId == myUserId then
+			local Travel = require(ConfigFolder:WaitForChild("Travel") :: ModuleScript) :: any
+			local Dragons = require(ConfigFolder:WaitForChild("Dragons") :: ModuleScript) :: any
+			if type(localPlayer:GetAttribute(Travel.seaAttribute)) == "string" then
+				theme = "ocean"
+			elseif Dragons.isActive(localPlayer) then
+				theme = "dragon"
+			end
+		end
 		remote:FireServer(userId, theme)
 	end
 end

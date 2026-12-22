@@ -15,6 +15,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -25,7 +26,7 @@ local TMModel: any = require(Shared:WaitForChild("TimeMachineModel") :: ModuleSc
 local TMMesh: any = require(Shared:WaitForChild("TimeMachineMesh") :: ModuleScript)
 local Reise: any = require(script:WaitForChild("Reise") :: ModuleScript)
 local Tor: any = require(script:WaitForChild("Tor") :: ModuleScript)
--- Weihnachten: im Stamm des Christbaums steht ein kleines Portal zur Zierde (Baum.fitGate). Wird ein Ziel gewählt,
+-- Weihnachten: im Stamm des Christbaums steht ein eigenes Winter-Portal (Baum.gatePortal). Wird ein Ziel gewählt,
 -- verschwindet der Baum (Baum.showTree) und das richtige Tor baut sich in voller Grösse auf (22.12.2026).
 local Baum: any = require(Shared:WaitForChild("Modules"):WaitForChild("ChristmasLobby") :: ModuleScript)
 
@@ -145,12 +146,10 @@ local function refresh()
 	local store = if idle then ReplicatedStorage:FindFirstChild(Travel.templates) else nil
 	local own = if store then store:FindFirstChild(key) else nil -- das alte Portal dieses Ortes
 	local model = if typeof(frame) ~= "CFrame" then nil elseif inSea(key) then Instance.new("Model")
+		elseif fitted then Baum.gatePortal(UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
 		elseif idle then (if own then own:Clone() :: Model else nil) else createModel(place)
 	if model == nil then
 		return
-	end
-	if fitted then
-		Baum.fitGate(model, "age")
 	end
 	model.Name = "Tor_" .. place.kind .. "_" .. place.age
 	local tor = Tor.new(model, frame, place.glow, localFolder(), Travel.build.seconds, if inSea(key) then nil elseif idle then Travel.text.title else place.name)
@@ -254,7 +253,8 @@ local function flash()
 	end
 	local screen = Instance.new("ScreenGui")
 	screen.Name = "TimeMachineFlash"
-	screen.IgnoreGuiInset = true
+	screen.ScreenInsets = Enum.ScreenInsets.None
+	screen.ClipToDeviceSafeArea = false
 	screen.DisplayOrder = 50
 	screen.ResetOnSpawn = false
 	local frame = Instance.new("Frame")

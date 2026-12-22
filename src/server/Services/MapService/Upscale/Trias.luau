@@ -1177,7 +1177,7 @@ end
 World.heroes = {
 	lobby = {
 		-- Wand-Fossil an der Felswand über der Tribüne
-		{ model = "KreideFossil", cf = CFrame.new(93.5, 47.5, -154.5) * CFrame.Angles(0, math.rad(64.5), 0), scale = 0.5, replace = { "FossilBone", "FossilEye" }, radius = 40 },
+		{ model = "KreideFossil", cf = CFrame.new(93.5, 48, -154.5) * CFrame.Angles(0, math.rad(64.5), 0) * CFrame.new(-2.9, 0, -5), scale = 0.42, back = Color3.fromHex("6B4A38"), replace = { "FossilBone", "FossilEye" }, radius = 40 },
 		-- 19.12.2026 (Wunsch des Nutzers): am alten Platz (-66, -40) steht das Gruppen-Schild, darum steht die Statue daneben
 		{ model = "TriasStatue", cf = CFrame.lookAt(Vector3.new(-46, 0, -46), Vector3.new(-10, 0, -14)), scale = 0.65, replace = { "Statue" }, replaceAt = Vector3.new(-66, 0, -40), radius = 14, collide = true },
 		{ model = "TriasStatueB", cf = CFrame.lookAt(Vector3.new(66, 0, -40), Vector3.new(10, 0, -14)), scale = 0.85, replace = { "Statue" }, radius = 14, collide = true },

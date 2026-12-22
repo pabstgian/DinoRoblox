@@ -21,9 +21,10 @@ local titles: { [string]: string } = {
 	BonePotion = "Bones",
 }
 local artwork: { [string]: string } = {
-	pass_TripleOpen = "chestGold",
-	pass_AutoOpen = "eggGolden",
-	pass_FastOpen = "eggHatch",
+	-- 22.12.2026 (Wunsch des Nutzers): gleiche Bilder wie die Gamepässe im Shop
+	pass_TripleOpen = "tripleOpen",
+	pass_AutoOpen = "timer",
+	pass_FastOpen = "speed",
 	server = "luckBoost",
 	luckBoost = "luckBoost",
 	potion = "luckPotion",

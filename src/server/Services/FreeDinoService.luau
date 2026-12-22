@@ -109,7 +109,10 @@ local function claim(player: Player)
 	if not marked then
 		return reply(player, false, "alreadyClaimed")
 	end
-	local uid, err = Data.addDino(player, { dinoId = FreeDino.dinoId, variant = FreeDino.variant, level = FreeDino.level })
+	-- 22.12.2026 (Wunsch des Nutzers): egg "Grow_…" = dieses Exemplar wächst mit (der Spielstand setzt gleich das offene Zeitalter)
+	local uid, err = Data.addDino(player, {
+		dinoId = FreeDino.dinoId, variant = FreeDino.variant, level = FreeDino.level, egg = Eggs.growPrefix .. Eggs.ageOrder[1],
+	})
 	if uid == nil then
 		warn(`[FreeDino] addDino für {player.Name} abgelehnt: {tostring(err)}`)
 		Data.update(player, function(profile)

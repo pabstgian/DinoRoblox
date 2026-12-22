@@ -1,11 +1,11 @@
 --!nonstrict
 --[[
-	ExtraButtonsController – zwei kleine Knöpfe unter "SAISON-PASS": "Codes" und "Freunde" (20.12.2026, Wunsch des Nutzers).
+	ExtraButtonsController – Kacheln "Codes" und "Friends" rechts im HUD (20.12.2026, Wunsch des Nutzers; seit 22.12.2026
+	gleiche Kacheln wie links, UIStyle/HudTile; Platz und Sichtbarkeit regelt HudTile.dock).
 
 	Codes     Fenster mit Eingabefeld, Server: CodesService (Remote Codes.Redeem).
 	Freunde   öffnet den Einladen-Dialog von Roblox (SocialService:PromptGameInvite). Ist ein Freund im Server, gibt es
 	          +10 % Glück (Server: FriendService, Attribut "FriendBonus"); die Zahl am Knopf wird dann grün.
-	Solange die Tutorial-Tafel offen ist oder zu wenig Platz ist, sind die Knöpfe weg.
 ]]
 
 local Players = game:GetService("Players")
@@ -15,26 +15,19 @@ local SocialService = game:GetService("SocialService")
 local Client = script.Parent.Parent
 local Net = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Net"))
 local UI = require(Client:WaitForChild("UIStyle"):WaitForChild("Kit"))
+local HudTile = require(Client.UIStyle:WaitForChild("HudTile"))
 local OldKit = require(Client:WaitForChild("UI"):WaitForChild("Kit"))
 local Theme = UI.Theme
 
 local SETTINGS = {
-	size = 50,
-	--- Abstand der Kachel-Mitten und Platz für die Beschriftung unter der Kachel
-	step = 78,
-	captionRoom = 12,
-	marginRight = 16,
-	gap = 14,
-	--- tiefer als dieser Anteil der Höhe wird am Handy nichts gezeigt (dort liegt die Sprungtaste)
-	maxBottomTouch = 0.6,
 	bonusIdle = Color3.new(1, 1, 1),
 	bonusActive = Color3.fromRGB(136, 255, 120),
 }
 
 local TEXTS = {
 	codes = "Codes",
-	friends = "Freunde",
-	bonus = "+10 %",
+	friends = "Friends",
+	bonus = "+10%",
 	title = "Codes",
 	intro = "Enter a code and grab your reward!",
 	placeholder = "Enter code",
@@ -50,7 +43,7 @@ local TEXTS = {
 local ExtraButtonsController = {}
 
 local player = Players.LocalPlayer
-local codesTile, friendsTile, bonusLabel
+local bonusLabel
 local window = nil
 local busy = false
 
@@ -170,63 +163,21 @@ end
 ---------------------------------------------------------------------------
 -- Knöpfe
 ---------------------------------------------------------------------------
-local function hidden()
-	return player:GetAttribute("InBattle") == true or player:GetAttribute("BattleViewOpen") == true
-		or player.PlayerGui:GetAttribute("DinosaurrEggPreview") == true
-end
-
-local function tutorialOpen()
-	local gui = player.PlayerGui:FindFirstChild("DinoTutorial")
-	local root = gui and gui:IsA("ScreenGui") and gui.Enabled and gui:FindFirstChild("Root")
-	local panel = root and root.Visible and root:FindFirstChild("Panel")
-	return panel ~= nil and panel ~= false and panel.Visible and panel.AbsoluteSize.Y > 10
-end
-
-local function place(root)
-	local above = root:FindFirstChild("SeasonPassButton", true)
-	local visible = above ~= nil and above.Visible and not hidden() and not tutorialOpen()
-	if visible then
-		local scale = math.max(UI.getScale(), 0.01)
-		local height = root.AbsoluteSize.Y / scale
-		local top = (above.AbsolutePosition.Y + above.AbsoluteSize.Y - root.AbsolutePosition.Y) / scale + SETTINGS.gap
-		local bottom = top + SETTINGS.size + SETTINGS.captionRoom
-		visible = bottom <= height * (if UI.isTouch() then SETTINGS.maxBottomTouch else 1) - 4
-		local y = math.round(top + SETTINGS.size / 2)
-		-- mittig unter dem Saison-Pass-Knopf
-		local center = SETTINGS.marginRight + above.AbsoluteSize.X / scale / 2
-		codesTile.button.Position = UDim2.new(1, -math.round(center + SETTINGS.step / 2), 0, y)
-		friendsTile.button.Position = UDim2.new(1, -math.round(center - SETTINGS.step / 2), 0, y)
-	end
-	codesTile.button.Visible = visible
-	friendsTile.button.Visible = visible
-end
-
 function ExtraButtonsController:Start()
-	local root = UI.screen("hud")
-	local function tile(name, text, icon, color, onClick)
-		return UI.roundButton({
-			name = name, label = text, icon = icon, color = Theme.families[color] or color, size = SETTINGS.size,
-			anchor = Vector2.new(0.5, 0.5), parent = root, onClick = onClick,
-		})
+	local dock = HudTile.dock(UI.screen("hud"))
+	local function tile(id, place, text, icon, color, onClick)
+		local made = HudTile.new(dock.frame, { name = id .. "Button", label = text, icon = icon, color = color }, dock.metrics, nil, onClick)
+		dock.add(id, place, made)
+		dock.show(id, true)
+		return made
 	end
-	codesTile = tile("CodesButton", TEXTS.codes, "codes", "amber", ExtraButtonsController.openCodes)
-	friendsTile = tile("FriendsButton", TEXTS.friends, "friend", "social", ExtraButtonsController.invite)
-	bonusLabel = UI.text({
-		Name = "Bonus", text = TEXTS.bonus, size = 15, font = "title", AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(1, -6, 0, 2), Size = UDim2.fromOffset(60, 18), ZIndex = 12,
-	}, friendsTile.button)
+	tile("Codes", 3, TEXTS.codes, "codes", "amber", ExtraButtonsController.openCodes)
+	local friends = tile("Friends", 4, TEXTS.friends, "friend", "social", ExtraButtonsController.invite)
+	bonusLabel = HudTile.note(friends, TEXTS.bonus)
 	paintBonus(false)
 	player:GetAttributeChangedSignal("FriendBonus"):Connect(function()
 		paintBonus(true)
 	end)
-	while root.Parent do
-		local ok, err = pcall(place, root)
-		if not ok then
-			warn(`[ExtraButtons] {err}`)
-			return
-		end
-		task.wait(0.25)
-	end
 end
 
 return ExtraButtonsController

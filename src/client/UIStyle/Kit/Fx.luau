@@ -319,9 +319,10 @@ end
 function Fx.open(frame: GuiObject, dim: GuiObject?)
 	local a = Theme.anim
 	local s = Base.uiScale(frame, "Open")
+	local full = tonumber(frame:GetAttribute("OpenScale")) or 1 -- Tafeln am Handy sind kleiner (Kit/Panel)
 	frame.Visible = true
-	s.Scale = a.openFrom
-	TweenService:Create(s, TweenInfo.new(a.openTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	s.Scale = a.openFrom * full
+	TweenService:Create(s, TweenInfo.new(a.openTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = full }):Play()
 	if dim then
 		local d: any = dim
 		d.Visible = true
@@ -352,11 +353,12 @@ end
 function Fx.close(frame: GuiObject, dim: GuiObject?, onDone: (() -> ())?)
 	local a = Theme.anim
 	local s = Base.uiScale(frame, "Open")
+	local full = tonumber(frame:GetAttribute("OpenScale")) or 1
 	local tween =
-		TweenService:Create(s, TweenInfo.new(a.closeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = a.closeTo })
+		TweenService:Create(s, TweenInfo.new(a.closeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = a.closeTo * full })
 	tween.Completed:Connect(function()
 		frame.Visible = false
-		s.Scale = 1
+		s.Scale = full
 		if onDone then
 			onDone()
 		end

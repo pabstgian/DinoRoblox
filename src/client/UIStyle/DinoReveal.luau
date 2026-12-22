@@ -6,7 +6,9 @@
 	Funken und Druckwellen, dazu Name, Schilder und ein Knopf. Schliesst nur mit dem Knopf.
 
 	    DinoReveal.show({ dinoId = "Giganotosaurus", variant = "Shadow", title = "FREE DINO!", name = "Giganotosaurus",
-	                      tags = { "LIMITED", "SHADOW" }, buttonText = "AWESOME!", onClose = function() end }) --> true
+	                      tags = { "LIMITED", "SHADOW" }, banner = "GROWS WITH YOU!", bannerSmall = "…", buttonText = "AWESOME!",
+	                      onClose = function() end }) --> true
+	tags[1] steht gross im Limited-Pink mit Regenbogen-Rand, banner als grünes Band (GrowBand) unter dem Namen.
 
 	Die Kamera ist auf den Giganotosaurus eingestellt (CAMERA, Modell mit Massstab 1, Blick nach -Z). Für andere Dinos rückt
 	sie nach der Grösse des Modells weiter weg oder näher.
@@ -20,6 +22,7 @@ local TweenService = game:GetService("TweenService")
 local Client = script.Parent.Parent
 local UI: any = require(script.Parent:WaitForChild("Kit") :: ModuleScript)
 local Aura: any = require(script.Parent:WaitForChild("Aura") :: ModuleScript)
+local GrowBand: any = require(script.Parent:WaitForChild("GrowBand") :: ModuleScript)
 
 local DinoReveal = {}
 
@@ -61,6 +64,10 @@ function DinoReveal.show(opts: { [string]: any }): boolean
 	end
 	local root = UI.screen("dialogs")
 	local phone = UI.isCompact() or UI.getViewport().Y < 520
+	local gui = root:FindFirstAncestorOfClass("ScreenGui")
+	if gui then
+		gui.ClipToDeviceSafeArea = false -- sonst schneidet Roblox den Himmel am Handy neben der Aussparung ab
+	end
 
 	local holder: Frame = UI.new("Frame", {
 		Name = "DinoReveal",
@@ -137,7 +144,9 @@ function DinoReveal.show(opts: { [string]: any }): boolean
 	viewport.CurrentCamera = camera
 	local size = (model :: Model):GetExtentsSize()
 	local grow = math.clamp(math.max(size.Y / CAMERA.refSize.Y, size.Z / CAMERA.refSize.Z), 0.3, 4)
-	local from, look = CAMERA.from * grow, CAMERA.look * grow
+	-- Blickpunkt nach Länge und Höhe getrennt: kurze, hohe Arten (Dodo) stehen sonst zu weit rechts unten
+	local look = Vector3.new(0, CAMERA.look.Y * size.Y / CAMERA.refSize.Y, CAMERA.look.Z * size.Z / CAMERA.refSize.Z)
+	local from = look + (CAMERA.from - CAMERA.look) * grow
 
 	local front: Frame = UI.new("Frame", { Name = "Front", Size = UDim2.fromScale(1, 1), ZIndex = 6 }, stage)
 	local function frontGlow(color: Color3, strength: number, s: number): Frame
@@ -175,8 +184,8 @@ function DinoReveal.show(opts: { [string]: any }): boolean
 		Name = "Shade",
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, -2000, 1, 0),
-		Size = UDim2.new(1, 4000, 0.36, 0),
-		BackgroundColor3 = Color3.fromRGB(24, 4, 56),
+		Size = UDim2.new(1, 4000, if opts.banner then 0.45 else 0.36, 0),
+		BackgroundColor3 = cover.BackgroundColor3, -- unten ohne Kante in die Fläche dahinter
 		ZIndex = 1,
 	}, textLayer)
 	local shadeFade = Instance.new("UIGradient")
@@ -208,24 +217,49 @@ function DinoReveal.show(opts: { [string]: any }): boolean
 		Padding = UDim.new(0, 10),
 	}, tagRow)
 	for i, text in opts.tags or {} do
-		local tag = UI.text({
+		local first = i == 1
+		local tag: Frame = UI.new("Frame", {
 			Name = "Tag",
-			text = text,
-			font = "title",
-			size = if phone then 16 else 20,
-			color = WHITE,
-			Size = UDim2.fromOffset(if phone then 92 else 116, if phone then 28 else 34),
-			BackgroundColor3 = if i == 1 then Color3.fromRGB(255, 38, 38) else Color3.fromRGB(92, 34, 176),
+			Size = UDim2.fromOffset(
+				math.max(if phone then 98 else 128, (utf8.len(text) or 6) * (if phone then 12 else 16) + 16) * (if first then 1.32 else 1),
+				(if phone then 30 else 38) * (if first then 1.2 else 1)
+			),
+			BackgroundColor3 = WHITE,
 			BackgroundTransparency = 0,
 			LayoutOrder = i,
 			ZIndex = 3,
-			corner = 10,
+			corner = 12,
+			gradient = if first
+				then { top = Color3.fromRGB(255, 104, 186), bottom = Color3.fromRGB(214, 22, 122) }
+				else { top = Color3.fromRGB(132, 66, 226), bottom = Color3.fromRGB(72, 22, 146) },
 		}, tagRow)
+		local label = UI.text({
+			Name = "Text",
+			text = if first then "⭐ " .. text else text,
+			font = "title",
+			size = (if phone then 17 else 22) + (if first then 4 else 0),
+			color = WHITE,
+			textStroke = 2.2,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 2,
+		}, tag)
+		-- Roblox übersetzt den Text erst danach ("COMMON" wird länger): das Schild wächst mit
+		local function widen()
+			local need = label.TextBounds.X / math.max(UI.getScale(), 0.01) + 26
+			if need > tag.Size.X.Offset then
+				tag.Size = UDim2.fromOffset(math.ceil(need), tag.Size.Y.Offset)
+			end
+		end
+		label:GetPropertyChangedSignal("TextBounds"):Connect(widen)
+		widen()
 		local edge = Instance.new("UIStroke")
 		edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		edge.Thickness = 3
+		edge.Thickness = 3.5
 		edge.Color = WHITE
 		edge.Parent = tag
+		if first then
+			UI.fx.rainbow(edge, tag)
+		end
 	end
 	local name = UI.text({
 		Name = "DinoName",
@@ -234,7 +268,7 @@ function DinoReveal.show(opts: { [string]: any }): boolean
 		size = if phone then 46 else 84,
 		color = WHITE,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, if phone then 0.75 else 0.79),
+		Position = UDim2.fromScale(0.5, if opts.banner then (if phone then 0.625 else 0.685) else (if phone then 0.75 else 0.79)),
 		Size = UDim2.new(0.94, 0, 0, if phone then 54 else 96),
 		ZIndex = 4,
 	}, textLayer)
@@ -249,6 +283,22 @@ function DinoReveal.show(opts: { [string]: any }): boolean
 	local nameScale = Instance.new("UIScale")
 	nameScale.Scale = 0
 	nameScale.Parent = name
+	-- 22.12.2026 (Wunsch des Nutzers): gross, dass er mitwächst
+	local bannerScale: UIScale? = nil
+	if opts.banner then
+		local banner = GrowBand.new(textLayer, {
+			text = opts.banner,
+			small = opts.bannerSmall or "",
+			size = UDim2.fromOffset(if phone then 330 else 520, if phone then 50 else 78),
+			position = UDim2.fromScale(0.5, if phone then 0.76 else 0.79),
+			anchor = Vector2.new(0.5, 0.5),
+			compact = phone,
+		})
+		local s = Instance.new("UIScale")
+		s.Scale = 0
+		s.Parent = banner
+		bannerScale = s
+	end
 	local headScale = Instance.new("UIScale")
 	headScale.Scale = 0
 	headScale.Parent = head
@@ -316,6 +366,15 @@ function DinoReveal.show(opts: { [string]: any }): boolean
 			count = 2, color = pick, area = { 0.44, 0.38, 0.54, 0.56 }, angle = { 130, 240 }, speed = { 0.35, 0.95 },
 			life = { 0.5, 1.1 }, size = { 0.006, 0.018 }, grow = 0.1, shape = "diamond", spin = { -200, 200 }, zIndex = 3,
 		})
+		-- 22.12.2026 (Wunsch des Nutzers): Aura, Funken steigen rund um den Körper auf (dahinter und davor)
+		Fx.loopEmit(back, if phone then 0.2 else 0.1, {
+			count = 2, color = pick, area = { 0.22, 0.55, 0.78, 0.85 }, angle = { -100, -80 }, speed = { 0.2, 0.42 },
+			life = { 1.1, 2 }, size = { 0.012, 0.03 }, grow = 0.2, shape = "diamond", spin = { -90, 90 }, twinkle = 5, zIndex = 5,
+		})
+		Fx.loopEmit(front, if phone then 0.42 else 0.22, {
+			count = 1, color = pick, area = { 0.25, 0.5, 0.75, 0.72 }, angle = { -105, -75 }, speed = { 0.16, 0.34 },
+			life = { 0.9, 1.7 }, size = { 0.008, 0.02 }, grow = 0.2, shape = "diamond", spin = { -90, 90 }, twinkle = 6, zIndex = 3,
+		})
 		task.spawn(function()
 			while holder.Parent ~= nil and not closed do -- bei jedem Brüllen
 				Fx.shockwave(back, Color3.fromRGB(255, 200, 255), 0.9, 2.4, center)
@@ -336,6 +395,9 @@ function DinoReveal.show(opts: { [string]: any }): boolean
 
 	TweenService:Create(headScale, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, 0.35), { Scale = 1 }):Play()
 	TweenService:Create(nameScale, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, 0.6), { Scale = 1 }):Play()
+	if bannerScale then
+		TweenService:Create(bannerScale, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, 0.85), { Scale = 1 }):Play()
+	end
 	task.delay(1.2, function()
 		if not closed then
 			button.button.Visible = true
