@@ -40,9 +40,9 @@ for n in NAMES:
         print("(noch) kein Modell:", n)
         continue
     t = read(p)
-    joints = re.findall(r'\{ "(\w+)", "\w*", -?[\d.e-]+, ', t[t.index("joints = {"):])
-    plan = re.search(r'bodyPlan = "(\w+)"', t)[1]
-    size = float(re.search(r"size = \{ [\d.]+, ([\d.]+)", t)[1])
+    joints = re.findall(r'\{\s*"(\w+)",\s*"\w*",\s*-?[\d.e-]+,\s*-?[\d.e-]+,\s*-?[\d.e-]+\s*\}', t)
+    plan = re.search(r'bodyPlan\s*=\s*"(\w+)"', t)[1]
+    size = float(re.search(r"size\s*=\s*\{\s*[\d.]+,\s*([\d.]+)", t)[1])
     prof = {}
     if "WingL" in joints and plan not in ("Pterosaur", "Avian") and "gait" not in OWN.get(n, {}):
         small = size < 6
