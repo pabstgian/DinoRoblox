@@ -1710,7 +1710,13 @@ local function passEggFor(player: Player, kind: string, dragon: boolean?): (any,
 	elseif kind == "Hybrid" then
 		if dragon then -- 21.12.2026: Hybrid-Drachen der höchsten offenen Insel, Seltenheit nach dem höchsten offenen Ei
 			local egg = openEggsByBonus(progress, nil)[1] or Eggs.get("Trias_1")
-			return egg, Dragons.hybridPool(egg.age)
+			local inEgg: { [string]: boolean } = {} -- 22.12.2026: dazu die Fusions-Hybride mit einem Elternteil in diesem Ei
+			for _, id in eggPoolOrder[egg.id] or egg.pool do
+				inEgg[id] = true
+			end
+			return egg, Dragons.hybridPool(egg.age, inEgg, function(rarityId: string): boolean
+				return Packs.isRarityAllowed(rarityId, egg)
+			end)
 		end
 		return hybridSource(progress)
 	end

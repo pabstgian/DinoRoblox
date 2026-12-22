@@ -741,9 +741,11 @@ Profiles.SPECIALS = {
 	Argentonyx = { attack = "pounce" }, -- Krallen voran
 }
 
--- 21.12.2026: Drachen der Drachenwelt (Schlüssel = Modell-Name), Daten in DragonProfiles
-for id, p in (require :: any)(script.Parent:WaitForChild("DragonProfiles")) do
-	(Profiles.SPECIALS :: any)[id] = (Profiles.SPECIALS :: any)[id] or p
+-- 21.12.2026: Drachen der Drachenwelt (Schlüssel = Modell-Name), Daten in DragonProfiles; 22.12.2026: DragonHybridProfiles
+for _, name in { "DragonProfiles", "DragonHybridProfiles" } do
+	for id, p in (require :: any)(script.Parent:WaitForChild(name)) do
+		(Profiles.SPECIALS :: any)[id] = (Profiles.SPECIALS :: any)[id] or p
+	end
 end
 
 local function copyInto(dst: Profile, src: { [string]: any }?)

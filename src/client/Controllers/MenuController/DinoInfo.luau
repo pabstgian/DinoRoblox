@@ -60,7 +60,7 @@ function DinoInfo.get(dino: any): Info
 		special = special,
 		passive = passive,
 		fact = Data.getFact(dinoId),
-		kind = Data.getKind(dinoId),
+		kind = if (require :: any)(ConfigFolder:WaitForChild("Dragons")).kindOf(dinoId) == "Hybrid" then "Hybrid" else Data.getKind(dinoId), -- 22.12.2026: Hybrid-Drachen
 		xpNeeded = Leveling.xpForLevel(level),
 		maxLevel = Leveling.maxLevel,
 		canFossilize = dino.fossilized ~= true and level >= Leveling.fossilize.requiredLevel,

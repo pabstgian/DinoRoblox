@@ -166,7 +166,7 @@ function Fighters.fromDino(dino: any): FighterSpec?
 		dinoId = dinoId,
 		variant = if type(dino.variant) == "string" then dino.variant else "None",
 		level = if isFiniteNumber(dino.level) then math.clamp(math.floor(dino.level), 1, Balance.Level.max) else 1,
-		isHybrid = kind == "Hybrid",
+		isHybrid = kind == "Hybrid" or requireChild(Shared:WaitForChild("Config"), "Dragons").kindOf(dinoId) == "Hybrid", -- 22.12.2026: auch Hybrid-Drachen (Traits)
 		fossilized = dino.fossilized == true,
 		rarity = rarity,
 		stats = stats,

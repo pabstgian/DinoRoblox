@@ -87,7 +87,7 @@ if Dragons.live then
 			resolved[id] = entry.recipe
 			Signatures.add(id, entry.signature)
 		end
-		if not resolved[id] and resolved[slot.dino] then
+		if not resolved[id] and resolved[slot.dino] and not slot.parents then -- Fusions-Hybride: Mischung der Eltern (parentsOf)
 			resolved[id] = resolved[slot.dino]
 			sourceIds[id] = slot.dino
 		end
@@ -114,6 +114,11 @@ local function parentsOf(id: string): { string }?
 				if type(entry) == "table" and entry.id then
 					byId[entry.id] = entry
 				end
+			end
+		end
+		if Dragons.live then -- 22.12.2026: Hybrid-Drachen aus dem Labor
+			for _, def in Dragons.fusions do
+				byId[def.id] = def
 			end
 		end
 		hybridById = byId

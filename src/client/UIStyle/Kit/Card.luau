@@ -188,7 +188,12 @@ local function isHybridId(dinoId: string?): boolean
 		local ok, result = pcall(require, module)
 		hybridsModule = if ok and type(result) == "table" then result else false
 	end
-	return hybridsModule ~= false and hybridsModule.isValidId(dinoId) == true
+	if hybridsModule ~= false and hybridsModule.isValidId(dinoId) == true then
+		return true
+	end
+	-- 22.12.2026: Hybrid-Drachen (Config/Dragons)
+	local module = ReplicatedStorage.Shared.Config:FindFirstChild("Dragons")
+	return module ~= nil and (require :: any)(module).kindOf(dinoId) == "Hybrid"
 end
 
 local startQueue: () -> ()

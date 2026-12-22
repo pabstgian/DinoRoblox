@@ -102,6 +102,7 @@ return function(ctx)
 	local Util = ctx.Util
 	local OldKit = ctx.Kit -- Toasts (Band 100) und Dino-Namen
 	local HybridsConfig = ctx.Config.Hybrids
+	local DragonsConfig = (require :: any)(game:GetService("ReplicatedStorage").Shared.Config.Dragons) -- 22.12.2026: Hybrid-Drachen
 	local T = SETTINGS.texts
 
 	local handle = {}
@@ -158,13 +159,15 @@ return function(ctx)
 
 	--- Rezept-Partner je Art: partners[artA][artB] = Hybrid (nur zum Filtern, der Server entscheidet).
 	local partners: { [string]: { [string]: any } } = {}
-	for _, def in HybridsConfig.list do
-		local p = def.parents
-		if type(p) == "table" and p[1] and p[2] and p[1] ~= p[2] then
-			partners[p[1]] = partners[p[1]] or {}
-			partners[p[2]] = partners[p[2]] or {}
-			partners[p[1]][p[2]] = def
-			partners[p[2]][p[1]] = def
+	for _, list in { HybridsConfig.list, DragonsConfig.fusions } do
+		for _, def in list do
+			local p = def.parents
+			if type(p) == "table" and p[1] and p[2] and p[1] ~= p[2] then
+				partners[p[1]] = partners[p[1]] or {}
+				partners[p[2]] = partners[p[2]] or {}
+				partners[p[1]][p[2]] = def
+				partners[p[2]][p[1]] = def
+			end
 		end
 	end
 
@@ -245,7 +248,7 @@ return function(ctx)
 		if a == nil or b == nil or a.uid == b.uid or a.isHybrid or b.isHybrid then
 			return false
 		end
-		return HybridsConfig.getHybridFor(a.dinoId, b.dinoId) ~= nil
+		return (HybridsConfig.getHybridFor(a.dinoId, b.dinoId) or DragonsConfig.getHybridFor(a.dinoId, b.dinoId)) ~= nil
 	end
 
 	local function cardItem(dino, selected: boolean?)
@@ -475,7 +478,7 @@ return function(ctx)
 	end
 
 	local function listItems(): ({ any }, string?)
-		local all = State.getDinos()
+		local all = State.getWorldDinos() -- 22.12.2026: Drachenwelt nur Drachen, sonst nur Dinos (wie das Inventar)
 		local a = if slotUids[1] then State.getDino(slotUids[1]) else nil
 		local items = {}
 		if a == nil then

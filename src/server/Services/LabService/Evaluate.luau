@@ -187,7 +187,7 @@ function Evaluate.isDiscovered(profile: Profile, hybridId: string): boolean
 		return true
 	end
 	local lexicon = (profile :: any).lexicon
-	local book = if type(lexicon) == "table" then lexicon.hybrids else nil
+	local book = if type(lexicon) == "table" then (if Dragons.isDragon(hybridId) then lexicon.dinos else lexicon.hybrids) else nil
 	local entry = if type(book) == "table" then book[hybridId] else nil
 	if type(entry) == "table" then
 		for _, has in entry do
@@ -439,14 +439,20 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 	local hybridDef: any = nil
 	local noHybridCode = "noHybrid"
 	local noHybridText = T.noHybrid
-	if dinoA.isHybrid or dinoB.isHybrid then
+	if dinoA.isHybrid or dinoB.isHybrid or Dragons.kindOf(dinoA.dinoId) == "Hybrid" or Dragons.kindOf(dinoB.dinoId) == "Hybrid" then
 		noHybridText = T.noHybridParentIsHybrid
 	elseif dinoA.dinoId == dinoB.dinoId then
 		noHybridText = T.noHybridSameSpecies
 	else
-		hybridDef = Config.Hybrids.getHybridFor(dinoA.dinoId, dinoB.dinoId)
+		-- 22.12.2026: zwei Drachen ergeben einen Hybrid-Drachen (Config/DragonHybrids), nur in der Drachenwelt (dort zahlt man Crystals)
+		hybridDef = Config.Hybrids.getHybridFor(dinoA.dinoId, dinoB.dinoId) or Dragons.getHybridFor(dinoA.dinoId, dinoB.dinoId)
 	end
-	local hybridStat = if hybridDef then StatsData.HybridStats[hybridDef.id] else nil
+	local isDragonHybrid = hybridDef ~= nil and Dragons.isDragon(hybridDef.id)
+	if isDragonHybrid and not Dragons.isActive(player) then
+		block("otherWorld", "Dragons can only be fused in the Dragon World.", nil)
+	end
+	local statsTable: any = if isDragonHybrid then StatsData.DinoStats else StatsData.HybridStats
+	local hybridStat = if hybridDef then statsTable[hybridDef.id] else nil
 	if hybridDef ~= nil and hybridStat == nil then
 		-- In der Config gelistet, aber ohne Werte: nicht erschaffbar.
 		hybridDef = nil
@@ -498,7 +504,7 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 			level = level,
 			xp = 0,
 			fossilized = false,
-			isHybrid = true,
+			isHybrid = not isDragonHybrid, -- Hybrid-Drachen stehen in DinoStats (Dragons.kindOf)
 			obtainedAt = 0,
 		}
 		local rarity = Config.Rarities.get(hybridStat.rarity)
@@ -513,7 +519,7 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 			variantName = variantName(variantId),
 			stats = statsOf(previewDino, external),
 			special = { name = hybridStat.special.name, description = hybridStat.special.description },
-			passive = { description = hybridStat.passive.description },
+			passive = if hybridStat.passive then { description = hybridStat.passive.description } else nil,
 			--- true = noch nie selbst erschaffen -> Enthüllungs-Animation.
 			firstTime = not Evaluate.hasCreated(profile, hybridDef.id),
 			--- true = schon bekannt (erschaffen oder im Lexikon) -> Fuser zeigt Bild und Name, sonst Silhouette.
@@ -529,7 +535,7 @@ function Evaluate.run(player: Player, uidA: any, uidB: any, external: ExternalSt
 			variant = variantId,
 			level = level,
 			xp = 0,
-			isHybrid = true,
+			isHybrid = not isDragonHybrid,
 			fossilized = false,
 		}
 		previewKey = buildPreviewKey(hybridDef.id, cost, dinoA, dinoB)

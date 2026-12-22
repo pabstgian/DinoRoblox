@@ -99,9 +99,9 @@ local strongest: string? = nil
 function ChristmasDecor.sleighDragon(): string
 	if not strongest then
 		local best, id = -1, ""
-		for dragonId in Dragons.byId do
+		for dragonId, slot in Dragons.byId do
 			local ok, r = pcall(Data.getCombatRating, dragonId)
-			if ok and type(r) == "number" and r > best then
+			if ok and type(r) == "number" and r > best and not slot.parents then -- 22.12.2026: ohne die Labor-Hybride, der Schlitten bleibt beim selben Drachen
 				best, id = r, dragonId
 			end
 		end
