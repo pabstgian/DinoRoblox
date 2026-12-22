@@ -25,7 +25,8 @@ local TMModel: any = require(Shared:WaitForChild("TimeMachineModel") :: ModuleSc
 local TMMesh: any = require(Shared:WaitForChild("TimeMachineMesh") :: ModuleScript)
 local Reise: any = require(script:WaitForChild("Reise") :: ModuleScript)
 local Tor: any = require(script:WaitForChild("Tor") :: ModuleScript)
--- 21.12.2026 Weihnachten: steht auf dem Sockel der Christbaum, kommt das Tor verkleinert in den Stamm (Baum.fitGate)
+-- Weihnachten: im Stamm des Christbaums steht ein kleines Portal zur Zierde (Baum.fitGate). Wird ein Ziel gewählt,
+-- verschwindet der Baum (Baum.showTree) und das richtige Tor baut sich in voller Grösse auf (22.12.2026).
 local Baum: any = require(Shared:WaitForChild("Modules"):WaitForChild("ChristmasLobby") :: ModuleScript)
 
 local localPlayer = Players.LocalPlayer
@@ -33,8 +34,8 @@ local localPlayer = Players.LocalPlayer
 local TimeMachineController = {}
 
 --- 22.12.2026 (Wunsch des Nutzers): im Christbaum ist immer ein Portal zu sehen. Ohne gewähltes Ziel steht dort das Portal
---- dieses Ortes; wer hineingeht, bekommt das Reise-Fenster. Nach der Wahl baut sich das richtige Tor auf und der Server
---- reist wie bisher.
+--- dieses Ortes; wer hineingeht, bekommt das Reise-Fenster. Nach der Wahl verschwindet der Baum, das richtige Tor baut
+--- sich auf und der Server reist wie bisher.
 local IDLE = "baum"
 local askedInside = false
 
@@ -121,10 +122,12 @@ local function refresh()
 	end
 	local key = whereIs()
 	local target = localPlayer:GetAttribute(Travel.attribute)
-	local fitted = Baum.treeAt == key
-	if fitted and (type(target) ~= "string" or target == key or Travel.byId[target] == nil) then
+	local chosen = type(target) == "string" and target ~= key and Travel.byId[target] ~= nil
+	local fitted = Baum.treeAt == key and not chosen -- kleines Zier-Portal im Stamm
+	if fitted then
 		target = IDLE
 	end
+	Baum.showTree(not chosen)
 	local gate = current
 	if gate and gate.id == target and gate.key == key and gate.fitted == fitted then
 		return
@@ -147,7 +150,7 @@ local function refresh()
 		return
 	end
 	if fitted then
-		Baum.fitGate(model, if idle then "age" else place.kind)
+		Baum.fitGate(model, "age")
 	end
 	model.Name = "Tor_" .. place.kind .. "_" .. place.age
 	local tor = Tor.new(model, frame, place.glow, localFolder(), Travel.build.seconds, if inSea(key) then nil elseif idle then Travel.text.title else place.name)
@@ -297,20 +300,16 @@ function TimeMachineController:Start()
 		local setId = localPlayer:GetAttribute(Cfg.attributes.trip)
 		local gate = current
 		if type(setId) == "string" and localPlayer:GetAttribute(Cfg.attributes.world) == nil and gate then
-			-- Weihnachten: für die Fahrt den Baum wegräumen und die grosse Zeitmaschine hinstellen
-			local place, frame = Travel.byId[gate.id], if gate.sign then gate.sign:GetAttribute("GateFrame") else nil
-			local big = if gate.fitted and place and typeof(frame) == "CFrame" then createModel(place) else nil
-			if big then
+			-- Weihnachten: für die Fahrt auch Geschenke und Hütte wegräumen (der Baum ist schon weg)
+			local christmas = Baum.treeAt == gate.key
+			if christmas then
 				Baum.hide(true)
-				gate.tor.destroy()
-				gate.tor = Tor.new(big, frame, place.glow, localFolder(), Travel.build.seconds, nil)
-				gate.fitted = false
 			end
 			gate.tor.step(math.huge)
 			Reise.play({ set = setId, machine = gate.tor.model, portal = gate.sign, setBoost = function(factor: number)
 				boost = factor
 			end })
-			if big then
+			if christmas then
 				Baum.hide(false)
 			end
 		end

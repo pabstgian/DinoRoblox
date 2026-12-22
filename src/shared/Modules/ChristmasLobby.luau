@@ -16,7 +16,8 @@
 	    ChristmasLobby.fitGate(model, kind)             -> Portal/Zeitmaschine auf das Tor im Stamm verkleinert
 
 	Zustand (nur Client): treeAt = Ort, an dem der Baum gerade steht ("age:Trias"), sonst nil. hide(true) räumt die Lobby
-	kurz weg (Kamerafahrt der Zeitmaschine). Beides setzt der ChristmasLobbyController.
+	kurz weg (Kamerafahrt der Zeitmaschine). showTree(false) nimmt nur den Baum und seine Lichterketten weg, solange ein
+	gewähltes Portal auf dem Sockel steht. Alles setzt der ChristmasLobbyController.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -31,6 +32,7 @@ local ChristmasLobby = {}
 --- Ort des Baums (nur Client), siehe oben.
 ChristmasLobby.treeAt = nil :: string?
 ChristmasLobby.hide = function(_hidden: boolean) end
+ChristmasLobby.showTree = function(_visible: boolean) end
 
 local function hex(s: string): Color3
 	return Color3.fromHex(s)

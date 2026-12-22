@@ -52,9 +52,11 @@ local SNOW_PERIOD, SNOW_SECONDS = 240, 170
 type Built = {
 	key: string, phone: boolean, folder: Folder, origin: Vector3, floor: number,
 	bulbs: { { BasePart } }, daily: { any }, shop: { any }, snow: ParticleEmitter?, snowPart: BasePart?, dead: boolean, tree: boolean,
+	treeFolder: Folder?, frame: CFrame?,
 }
 local built: Built? = nil
 local hidden = false
+local treeGone = false -- 22.12.2026: ein gewähltes Portal steht auf dem Sockel, der Baum ist solange weg
 local state: any = nil
 local connections: { RBXScriptConnection } = {}
 
@@ -231,6 +233,8 @@ local function refreshDaily()
 			d.present.setOpen(if isOpen then 1 else 0)
 		end
 		d.today = isToday
+		-- Platz für das gewählte Portal: nur das heutige Geschenk bleibt stehen, bis man es holt
+		d.folder.Parent = if treeGone and not isToday and opening ~= i then nil else b.folder
 		d.plate.Color = if isToday then Color3.fromHex("D9920F") else Color3.fromHex("9FB4D0")
 		d.plate.Material = if isToday then Enum.Material.Neon else Enum.Material.SmoothPlastic
 		d.light.Enabled = isToday
@@ -332,12 +336,15 @@ local function buildDaily(b: Built, frame: CFrame)
 		local at = frame * CF(math.sin(a) * -DAILY_RADIUS, 0.12, -math.cos(a) * DAILY_RADIUS)
 		at = CFrame.lookAt(at.Position, V3(frame.X, at.Y, frame.Z)) * ANG(0, math.pi, 0)
 		local size = 1.7 + (i - 1) * 0.3
-		local plate = Decor.disc(b.folder, "TagPlatte", size * 0.78 + 0.55, 0.26, at * CF(0, 0.05, 0), GOLD)
+		local folder = Instance.new("Folder")
+		folder.Name = "Tag" .. i
+		folder.Parent = b.folder
+		local plate = Decor.disc(folder, "TagPlatte", size * 0.78 + 0.55, 0.26, at * CF(0, 0.05, 0), GOLD)
 		local base = at * CF(0, 0.18, 0)
 		local paper = if i == #Cfg.daily then Decor.goldPaper else Decor.papers[(i - 1) % 5 + 1]
-		local present = Decor.present(b.folder, base, size, paper)
+		local present = Decor.present(folder, base, size, paper)
 		present.model.Name = "TagesGeschenk" .. i
-		local hit = Decor.part(b.folder, "TagFeld", V3(size * 1.5, size * 1.7, size * 1.5), base * CF(0, size * 0.8, 0), GOLD, { transparency = 1 })
+		local hit = Decor.part(folder, "TagFeld", V3(size * 1.5, size * 1.7, size * 1.5), base * CF(0, size * 0.8, 0), GOLD, { transparency = 1 })
 		hit.CanQuery = true
 		local click = Instance.new("ClickDetector")
 		click.MaxActivationDistance = 34
@@ -348,7 +355,7 @@ local function buildDaily(b: Built, frame: CFrame)
 		local sparks = Decor.sparkle(hit, Color3.fromHex("FFE28A"), 9, 0.55)
 		sparks.Enabled = false
 		local gui, title, sub = dailyLabel(hit, present.height + 1.5 - size * 0.8)
-		b.daily[i] = { present = present, frame = base, plate = plate, light = light, sparks = sparks, gui = gui, title = title, sub = sub, today = false }
+		b.daily[i] = { folder = folder, present = present, frame = base, plate = plate, light = light, sparks = sparks, gui = gui, title = title, sub = sub, today = false }
 		click.MouseClick:Connect(function()
 			local open, today = dailyProgress()
 			if i == today then
@@ -408,7 +415,11 @@ end
 --- Dino-Lobby. `pause` gibt zwischen den Schritten ein Bild frei (false = abbrechen).
 local function buildAge(b: Built, frame: CFrame, pause: () -> boolean)
 	local o, folder, phone = b.origin, b.folder, b.phone
-	local tree = Decor.tree(folder, frame, phone)
+	local treeFolder = Instance.new("Folder")
+	treeFolder.Name = "Baum"
+	treeFolder.Parent = if treeGone then nil else folder
+	b.treeFolder, b.frame = treeFolder, frame
+	local tree = Decor.tree(treeFolder, frame, phone)
 	b.bulbs = tree.bulbs
 	b.tree = true
 	Decor.platformSnow(folder, frame)
@@ -427,7 +438,7 @@ local function buildAge(b: Built, frame: CFrame, pause: () -> boolean)
 			if sx < 0 and sz > 0 then
 				to = o + V3(STAND.x, 18.6, STAND.z - 9)
 			end
-			local bulbs = Decor.chain(folder, from, to, if phone then 5 else 10, 2.4)
+			local bulbs = Decor.chain(treeFolder, from, to, if phone then 5 else 10, 2.4)
 			for i, bulb in bulbs do
 				table.insert(b.bulbs[i % 5 + 1], bulb)
 			end
@@ -542,6 +553,12 @@ local function teardown()
 	opening = nil
 	Decor.treeAt = nil
 	b.folder:Destroy()
+	if b.treeFolder then
+		b.treeFolder:Destroy()
+	end
+	for _, d in b.daily do
+		d.folder:Destroy()
+	end
 end
 
 local function build(key: string, frame: CFrame, phone: boolean)
@@ -574,6 +591,30 @@ local function build(key: string, frame: CFrame, phone: boolean)
 		if not ok and not b.dead then
 			warn("[ChristmasLobby] " .. tostring(err))
 		end
+	end)
+end
+
+--- Baum (mit Lichterketten) weg oder wieder da, mit einer Schneewolke. Die Tages-Geschenke gehen mit (ausser dem
+--- heutigen, solange es noch zu ist), Hütte und Schnee bleiben.
+local function showTree(visible: boolean)
+	if treeGone == not visible then
+		return
+	end
+	treeGone = not visible
+	local b = built
+	local treeFolder = if b then b.treeFolder else nil
+	if b == nil or b.dead or treeFolder == nil or b.frame == nil then
+		return
+	end
+	treeFolder.Parent = if visible then b.folder else nil
+	refreshDaily()
+	local cloud = Decor.part(b.folder, "Baumwolke", V3(16, 36, 16), b.frame * CF(0, 19, 0), Color3.new(1, 1, 1), { transparency = 1 })
+	local flakes = Decor.sparkle(cloud, Color3.fromHex("E4EEFB"), 0, 1.6)
+	flakes.Texture = "rbxasset://textures/particles/SquareParticle.png"
+	flakes.Speed = NumberRange.new(3, 9)
+	flakes:Emit(if b.phone then 60 else 160)
+	task.delay(2, function()
+		cloud:Destroy()
 	end)
 end
 
@@ -942,6 +983,7 @@ function ChristmasLobbyController:Start()
 			b.folder.Parent = if value then nil else Workspace
 		end
 	end
+	Decor.showTree = showTree
 
 	-- Laden: Zone öffnet das Fenster, beim Hinlaufen von selbst (wie das Reise-Schild)
 	local auto = LobbyConfig.client.autoOpen
