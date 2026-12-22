@@ -17,6 +17,8 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local ParkThemeSky = require(script.Parent:WaitForChild("ParkThemeSkyController") :: ModuleScript) :: any
+
 local SeaWorldController = {}
 
 type Anim = { kind: string, parts: { BasePart }, offs: { CFrame }, base: CFrame, center: Vector3, speed: number, amp: number, period: number, phase: number }
@@ -216,6 +218,7 @@ local function enter(zone: Zone)
 	show(zone, true)
 	local s = cfg.themes[zone.id]
 	if s then
+		ParkThemeSky.release()
 		ensureTargets()
 		local l, a = s.lighting, s.atmosphere
 		goals = {

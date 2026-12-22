@@ -128,7 +128,7 @@ local function addDeer(ride)
 	local fine = ride.player == localPlayer and not DeviceMode.isPhone()
 	local model = if fine then Models.reindeer(true, true) else Models.reindeerLite()
 	if fine then
-		Animations.attach(model, {})
+		Animations.attach(model, { profile = Models.prance(index * 1.7) })
 		Animations.play(model, "Idle")
 	end
 	local side = if index % 2 == 1 then -1 else 1
@@ -167,7 +167,7 @@ local function buildModel(ride, level)
 		model = ride.custom.ride({ fine = ride.player == localPlayer and not phone, phone = phone, low = level == "low" })
 	elseif ride.id == "Reindeer" then
 		model = Models.reindeer(true)
-		Animations.attach(model, {})
+		Animations.attach(model, { profile = Models.prance(0) })
 		Animations.play(model, "Idle")
 		ride.walking = false
 		-- der Rumpf trägt den Sattel: seine Bewegung geht auf den Reiter über (RidePose)
@@ -297,8 +297,9 @@ local function place(ride, dt, now)
 			local line = CFrame.lookAt(before, spot)
 			for _, deer in ride.team do
 				if deer.pair == i and deer.model.PrimaryPart then
-					local hop = if speed > 4 then math.abs(math.sin(now * 9 + deer.phase)) * 0.16 else 0
-					deer.model.PrimaryPart.CFrame = CFrame.new(spot) * line.Rotation * CFrame.new(deer.side * pair.side, hop, 0) * CFrame.Angles(0, ride.bend * 0.25, ride.roll * 0.8)
+					-- 22.12.2026: Galopp wie Rentiere. Fein: Animations (prance), einfach: Models.hop im Takt von trot
+					local hop = if deer.fine then CFrame.identity else Models.hop(deer.phase, math.clamp(speed / 18, 0, 1))
+					deer.model.PrimaryPart.CFrame = CFrame.new(spot) * line.Rotation * CFrame.new(deer.side * pair.side, 0, 0) * CFrame.Angles(0, ride.bend * 0.25, ride.roll * 0.8) * hop
 				end
 			end
 		end
@@ -312,7 +313,7 @@ local function place(ride, dt, now)
 				Animations.setMoveSpeed(deer.model, speed)
 				Animations.setSteer(deer.model, ride.bend * 1.2)
 			else
-				deer.phase += dt * math.min(speed * 0.42, 15)
+				deer.phase += dt * math.min(speed * 0.35, 9)
 				Models.trot(deer.model, deer.phase, math.clamp(speed / 18, 0, 1), ride.bend)
 			end
 		end

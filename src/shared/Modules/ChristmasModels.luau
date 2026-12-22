@@ -209,6 +209,14 @@ function ChristmasModels.reindeer(animated: boolean?, team: boolean?): Model
 	return m
 end
 ChristmasModels.REINDEER_SCALE = 1.2
+--- Laufen wie ein Rentier (22.12.2026, Wunsch des Nutzers): weite, weiche Sprünge statt schneller Trippelschritte.
+--- Profil für Animations.attach(model, { profile = ... }); Bewegung: Animations/Locomotion "prance".
+ChristmasModels.PRANCE = { prance = true, stepHz = 1.35, strideK = 9, minStepHz = 0.95, maxStepHz = 1.45, hopHeight = 0.36, prancePitch = 0.15, hindSwing = 0.6, hindKnee = 0.8 }
+function ChristmasModels.prance(offset: number?): any
+	local profile = table.clone(ChristmasModels.PRANCE) :: any
+	profile.prancePhase = offset or 0
+	return profile
+end
 
 --- Rentier-Raptor aus rund 40 Teilen, gleich gross wie reindeer(). Alles an Root gehängt, Beine und Schwanz an
 --- eigenen Gelenken ("LegL", "LegR", "Tail"), die ChristmasModels.trot dreht.
@@ -289,7 +297,8 @@ function ChristmasModels.trot(model: Model, step: number, amount: number, steer:
 	if root == nil then
 		return
 	end
-	for name, turn in { LegL = math.sin(step) * 0.75, LegR = -math.sin(step) * 0.75 } do
+	-- 22.12.2026: Galopp wie ein Rentier, beide Beine fast zusammen (das rechte etwas später)
+	for name, turn in { LegL = -math.sin(step) * 0.7, LegR = -math.sin(step - 0.55) * 0.7 } do
 		local w = root:FindFirstChild(name) :: Weld?
 		if w then
 			w.C0 = CFrame.new(w.C0.Position) * A(turn * amount, 0, 0)
@@ -297,8 +306,13 @@ function ChristmasModels.trot(model: Model, step: number, amount: number, steer:
 	end
 	local tail = root:FindFirstChild("Tail") :: Weld?
 	if tail then
-		tail.C0 = CFrame.new(tail.C0.Position) * A(0, math.sin(step * 0.5) * 0.12 * (0.4 + amount) - (steer or 0) * 0.8, 0)
+		tail.C0 = CFrame.new(tail.C0.Position) * A(-math.sin(step - 0.8) * 0.22 * amount, math.sin(step * 0.5) * 0.12 * (0.4 + amount) - (steer or 0) * 0.8, 0)
 	end
+end
+
+--- Sprung zu trot: Höhe und Nicken des ganzen Modells (gleicher Schritt, gleiche Stärke).
+function ChristmasModels.hop(step: number, amount: number): CFrame
+	return CFrame.new(0, (0.5 - 0.5 * math.cos(step)) * 0.95 * amount, 0) * A(math.sin(step) * 0.13 * amount, 0, 0)
 end
 
 function ChristmasModels.present(size: number, color: Color3?, ribbon: Color3?): Model

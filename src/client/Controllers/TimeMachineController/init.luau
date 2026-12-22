@@ -32,6 +32,12 @@ local localPlayer = Players.LocalPlayer
 
 local TimeMachineController = {}
 
+--- 22.12.2026 (Wunsch des Nutzers): im Christbaum ist immer ein Portal zu sehen. Ohne gewähltes Ziel steht dort das Portal
+--- dieses Ortes; wer hineingeht, bekommt das Reise-Fenster. Nach der Wahl baut sich das richtige Tor auf und der Server
+--- reist wie bisher.
+local IDLE = "baum"
+local askedInside = false
+
 type Gate = { id: string, key: string, tor: any, sign: Model?, started: number, fitted: boolean }
 local current: Gate? = nil
 --- Alte Tore, die gerade verschwinden.
@@ -116,6 +122,9 @@ local function refresh()
 	local key = whereIs()
 	local target = localPlayer:GetAttribute(Travel.attribute)
 	local fitted = Baum.treeAt == key
+	if fitted and (type(target) ~= "string" or target == key or Travel.byId[target] == nil) then
+		target = IDLE
+	end
 	local gate = current
 	if gate and gate.id == target and gate.key == key and gate.fitted == fitted then
 		return
@@ -123,22 +132,31 @@ local function refresh()
 	if gate then
 		drop(gate.key ~= key or gate.fitted ~= fitted)
 	end
-	local place = if type(target) == "string" then Travel.byId[target] else nil
+	local idle = target == IDLE
+	local place = if idle then Travel.byId[key] elseif type(target) == "string" then Travel.byId[target] else nil
 	if place == nil or target == key then
 		return
 	end
 	local sign = findSign(key)
 	local frame = if sign then sign:GetAttribute("GateFrame") else nil
-	local model = if typeof(frame) ~= "CFrame" then nil elseif inSea(key) then Instance.new("Model") else createModel(place)
+	local store = if idle then ReplicatedStorage:FindFirstChild(Travel.templates) else nil
+	local own = if store then store:FindFirstChild(key) else nil -- das alte Portal dieses Ortes
+	local model = if typeof(frame) ~= "CFrame" then nil elseif inSea(key) then Instance.new("Model")
+		elseif idle then (if own then own:Clone() :: Model else nil) else createModel(place)
 	if model == nil then
 		return
 	end
 	if fitted then
-		Baum.fitGate(model, place.kind)
+		Baum.fitGate(model, if idle then "age" else place.kind)
 	end
 	model.Name = "Tor_" .. place.kind .. "_" .. place.age
-	local tor = Tor.new(model, frame, place.glow, localFolder(), Travel.build.seconds, if inSea(key) then nil else place.name)
-	current = { id = place.id, key = key, tor = tor, sign = sign, started = os.clock(), fitted = fitted }
+	local tor = Tor.new(model, frame, place.glow, localFolder(), Travel.build.seconds, if inSea(key) then nil elseif idle then Travel.text.title else place.name)
+	current = { id = if idle then IDLE else place.id, key = key, tor = tor, sign = sign, started = os.clock(), fitted = fitted }
+	if idle then
+		askedInside = true -- wer beim Aufbau schon darin steht, wird nicht gleich gefragt
+		tor.step(math.huge)
+		return
+	end
 	sound("whoosh", 1, 0.75)
 	sound("eggSparkle", 0.9)
 	if place.kind == "sky" then
@@ -149,6 +167,27 @@ end
 ---------------------------------------------------------------------------
 -- Animation
 ---------------------------------------------------------------------------
+
+--- Leeres Portal im Baum: beim Hineingehen einmal das Reise-Fenster öffnen (nicht im Kampf).
+local function askTravel(gate: Gate)
+	local character = localPlayer.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	local frame = if gate.sign then gate.sign:GetAttribute("GateFrame") else nil
+	if root == nil or not root:IsA("BasePart") or typeof(frame) ~= "CFrame" then
+		return
+	end
+	local at, area = frame:PointToObjectSpace(root.Position), Travel.enter
+	local inside = math.abs(at.X) < area.x and math.abs(at.Z) < area.z and at.Y > -2 and at.Y < area.height
+	if inside == askedInside then
+		return
+	end
+	askedInside = inside
+	if inside and localPlayer:GetAttribute("InBattle") ~= true and localPlayer:GetAttribute("BattleViewOpen") ~= true then
+		task.spawn(function()
+			(require((script.Parent :: Instance):WaitForChild("MenuController") :: ModuleScript) :: any).open("Travel")
+		end)
+	end
+end
 
 local accumulated = 0
 local boost = 1 -- 19.12.2026: Faktor der Kamerafahrt (Reise), negativ = rückwärts
@@ -174,6 +213,9 @@ local function step(dt: number)
 			sound("eggImpact", 0.8)
 		end
 		return
+	end
+	if gate.id == IDLE then
+		askTravel(gate)
 	end
 	accumulated += dt
 	local frame = if Reise.active then 0 else 1 / Cfg.animateFps

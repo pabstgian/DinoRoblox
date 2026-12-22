@@ -259,6 +259,15 @@ function ParkThemeSkyController.zoneAt(pos: Vector3): string?
 	return nil
 end
 
+--- 22.12.2026: Himmel des Parks sofort abgeben, wenn die Kamera nicht mehr dort ist. Der Controller der nächsten Welt ruft
+--- das auf, bevor er das Licht übernimmt; sonst überschreibt das spätere Verlassen dessen Himmel.
+function ParkThemeSkyController.release()
+	local camera = Workspace.CurrentCamera
+	if current and camera and ParkThemeSkyController.zoneAt(camera.CFrame.Position) ~= current then
+		leave()
+	end
+end
+
 function ParkThemeSkyController:Init()
 	-- Grundstand, bevor irgendein Controller (Start) das Licht anfasst
 	base.lighting = snapshot(Lighting, PROPS.lighting)

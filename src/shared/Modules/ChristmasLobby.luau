@@ -406,6 +406,7 @@ function ChristmasLobby.present(parent: Instance, cf: CFrame, size: number, pape
 	return { model = m, height = h + t + size * 0.2, setOpen = setOpen, frame = cf }
 end
 
+local CHUTE = "WeihnachtsFallschirmModell"
 --- Fallendes Geschenk. Drehpunkt = Mitte der Unterseite. Rückgabe: { model, chute = Model }.
 function ChristmasLobby.drop(parent: Instance, golden: boolean, colorIndex: number): any
 	local base = CF(0, 0, 0)
@@ -414,15 +415,22 @@ function ChristmasLobby.drop(parent: Instance, golden: boolean, colorIndex: numb
 	local paper = if golden then ChristmasLobby.goldPaper else ChristmasLobby.papers[(colorIndex - 1) % 5 + 1]
 	local box = ChristmasLobby.present(m, base, size, paper)
 	local chute = modelAt(m, "Fallschirm", base)
-	local top = box.height + 2.6
-	local color = if golden then hex("FFD84A") else paper[1]
-	local w = if golden then 5 else 3.8
-	part(chute, "Schirm", V3(w, 0.7, w * 0.6), CF(0, top, 0), color)
-	part(chute, "Schirm", V3(w * 0.6, 0.72, w), CF(0, top, 0), paper[2])
-	part(chute, "Schirm", V3(w * 0.62, 0.6, w * 0.62), CF(0, top + 0.6, 0), color)
-	for _, s in { -1, 1 } do
-		local from, to = V3(s * size * 0.3, box.height - 0.4, 0), V3(s * w * 0.42, top - 0.3, 0)
-		part(chute, "Leine", V3(0.09, 0.09, (to - from).Magnitude), CFrame.lookAt((from + to) / 2, to), hex("D5DDEA"))
+	-- 22.12.2026 (Wunsch des Nutzers: "schönere Fallschirme, in Blender"): Schirm aus ReplicatedStorage (8 Unions, ohne
+	-- Upload). Bauskript: Dino-Werbung/Blender/fallschirm.py. Nullpunkt = wo die Leinen am Geschenk zusammenlaufen.
+	local source = ReplicatedStorage:FindFirstChild(CHUTE)
+	if source and source:IsA("Model") then
+		local copy = source:Clone()
+		if golden then
+			copy:ScaleTo(1.3)
+		end
+		copy:PivotTo(CF(0, box.height - size * 0.16, 0))
+		for _, p in copy:GetChildren() do
+			if p:IsA("BasePart") and p.Name == "Farbe" then
+				p.Color = if golden then hex("FFB81F") else paper[1]
+			end
+			p.Parent = chute
+		end
+		copy:Destroy()
 	end
 	if golden then
 		-- von weitem sichtbar: Lichtsäule, Leuchten und Funken

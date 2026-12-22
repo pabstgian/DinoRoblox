@@ -157,7 +157,7 @@ function RidePose:step(dt, info)
 	local lean = if reins then 0.05 + 0.2 * pace else 0
 	local sway = if reins then 0.02 + 0.03 * pace else 0
 	local inHip = if self.r6 then lean * 0.5 else 0
-	local hipT = offset(hip, CFrame.new(0, info.bob * 0.85 * w, 0) * A((pitch - inHip) * w, 0, (roll + swing * sway) * w))
+	local hipT = offset(hip, CFrame.new(0, info.bob * w, 0) * A((pitch - inHip) * w, 0, (roll + swing * sway) * w))
 	write(hip, hipT)
 	local torso = child(self.root.CFrame, hip, hipT)
 	-- Oberkörper: nach vorne lehnen, federn, in die Kurve legen

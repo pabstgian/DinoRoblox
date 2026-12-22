@@ -137,15 +137,15 @@ function ChristmasFlight.build(phone: boolean): any
 			local base = cf * p.offset
 			local turn = CFrame.identity
 			if p.deer then
-				-- Galopp: Rumpf hebt sich, Beine und Schwanz schwingen
-				local step = now * 8 + p.phase
-				base *= CFrame.new(0, math.sin(step) * 0.4, 0) * CFrame.Angles(math.cos(step) * 0.05, 0, 0)
+				-- 22.12.2026 (Wunsch des Nutzers): Galopp wie Rentiere, weite ruhige Sprünge in der Luft, beide Beine fast zusammen
+				local step = now * 6.4 + p.phase
+				base *= CFrame.new(0, -math.cos(step) * 0.85, 0) * CFrame.Angles(math.sin(step) * 0.14, 0, 0)
 				if p.name == "BeinL" then
-					turn = CFrame.Angles(math.sin(step) * 0.7, 0, 0)
+					turn = CFrame.Angles(-0.1 - math.sin(step) * 0.62, 0, 0)
 				elseif p.name == "BeinR" then
-					turn = CFrame.Angles(-math.sin(step) * 0.7, 0, 0)
+					turn = CFrame.Angles(-0.1 - math.sin(step - 0.55) * 0.62, 0, 0)
 				elseif p.name == "Schwanz" then
-					turn = CFrame.Angles(0, math.sin(step * 0.5) * 0.16, 0)
+					turn = CFrame.Angles(-math.sin(step - 0.8) * 0.14, math.sin(step * 0.5) * 0.12, 0)
 				end
 			end
 			frames[i] = base * p.pivot * turn * p.rest

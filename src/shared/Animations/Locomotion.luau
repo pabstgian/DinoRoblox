@@ -454,9 +454,43 @@ local function flight(s: State, w: number)
 	end
 end
 
+--[[
+	Rentier-Galopp (22.12.2026, Wunsch des Nutzers: die Raptoren sollen "hoppeln wie Rentiere", nicht rennen).
+	Profil-Feld prance = true (ChristmasModels.PRANCE): ein Zyklus = ein weiter Sprung. p = 0 am Boden (Beine drücken nach
+	hinten ab), p = PI ganz oben (Beine angezogen), danach greifen die Beine nach vorn. Das rechte Bein folgt etwas später.
+	Felder: hopHeight (Anteil der Hüfthöhe), prancePitch (Nicken des Rumpfs), prancePhase (Versatz im Gespann).
+]]
+local function prance(s: State, w: number)
+	local P = s.P
+	local p, amp = s.walkPhase + (P.prancePhase or 0), s.walkAmp
+	local sn, air = sin(p), 0.5 - 0.5 * cos(p)
+	local tilt = (P.prancePitch or 0.16) * amp * sn
+	move(s, "Body", w, 0, P.hopHeight * s.hipH * amp * air, 0)
+	rot(s, "Body", w, tilt, 0, 0.02 * amp * sn)
+	for i, side in { "L", "R" } do
+		local q = p - (if i == 1 then 0 else 0.55)
+		local thigh = -P.hindSwing * amp * sin(q) + 0.12 * amp * air
+		local knee = -P.hindKnee * amp * (0.5 - 0.5 * cos(q))
+		rot(s, "LegUpper" .. side, w, thigh - tilt * 0.7, 0, 0)
+		rot(s, "LegLower" .. side, w, knee, 0, 0)
+		rot(s, "Foot" .. side, w, -(thigh + knee) * P.footComp, 0, 0)
+		-- Ärmchen angezogen wie Vorderhufe, greifen beim Landen nach vorn
+		rot(s, "ArmUpper" .. side, w, (0.35 - 0.28 * sin(q + 0.5)) * amp, 0, 0)
+		rot(s, "ArmLower" .. side, w, 0.45 * air * amp, 0, 0)
+	end
+	-- Hals und Kopf bleiben fast waagrecht und nicken weich nach, der Schwanz wippt als Gegengewicht
+	chain(s, s.neck, w, -tilt * 0.75 - 0.1 * amp * sin(p - 0.7), 0, 0)
+	rot(s, "Head", w, -tilt * 0.2 + 0.09 * amp * sin(p - 1.1), 0, 0)
+	chain(s, s.tail, w, -0.3 * amp * sin(p - 0.8), 0.08 * sin(p * 0.5), 0)
+end
+
 function Locomotion.walk(s: State, _track: any, _t: number, w: number)
 	if (s :: any).flying then
 		flight(s, w)
+		return
+	end
+	if s.P.prance then
+		prance(s, w)
 		return
 	end
 	local fn = WALKS[s.gait] or WALKS.biped

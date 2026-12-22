@@ -28,6 +28,8 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local ParkThemeSky = require(script.Parent:WaitForChild("ParkThemeSkyController") :: ModuleScript) :: any
+
 local SkyWorldSkyController = {}
 
 type Anim = {
@@ -412,6 +414,10 @@ local function drifted(): boolean
 	if at and at.inst.Parent ~= nil and math.abs((at.inst :: any).Density - g.atmosphere.Density) > 0.005 then
 		return true
 	end
+	local sky = targets.sky
+	if sky and sky.inst.Parent ~= nil and g.sky.SkyboxFt and (sky.inst :: any).SkyboxFt ~= g.sky.SkyboxFt then
+		return true
+	end
 	return false
 end
 
@@ -455,6 +461,7 @@ local function enter(info: SetInfo)
 	end
 	local spec = cfg.themes[info.id]
 	if spec then
+		ParkThemeSky.release()
 		ensureTargets()
 		goals = themeGoals(spec)
 		play(goals :: any, cfg.transitionSeconds)

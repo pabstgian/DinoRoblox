@@ -492,7 +492,7 @@ local function buildAge(b: Built, frame: CFrame, pause: () -> boolean)
 	end
 	-- In der Eiszeit schneit es schon (AgeAtmosphereController)
 	if b.key ~= "age:Eiszeit" then
-		snowfall(b, if phone then 12 else 42)
+		snowfall(b, if phone then 24 else 126) -- 22.12.2026 (Wunsch des Nutzers: stärker): vorher 12 / 42
 	end
 end
 
@@ -515,7 +515,7 @@ local function buildWorld(b: Built, frame: CFrame)
 		end
 	end
 	if b.key ~= "sky:Eiszeit" then
-		snowfall(b, if b.phone then 8 else 22)
+		snowfall(b, if b.phone then 16 else 66) -- 22.12.2026: vorher 8 / 22
 	end
 end
 
