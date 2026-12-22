@@ -17,21 +17,46 @@ NAMES = re.findall(r'id = "Hybrid_(\w+)"', read(P("src", "shared", "Config", "Dr
 # Gelenke, die Locomotion selbst bewegt
 STD = re.compile(r"^(Root|Body|Hips|Chest|Spine\d*|Neck\d*|Head|Jaw|Tail\d*|Wing(Tip)?[LR]|(Leg|Arm|Front|Hind)\w*|Foot\w*|Hand[LR]|Toe\w*|Paw[LR]|Flipper(Front|Back|Hind)?[LR])$")
 
-# Ruhige Haltung, wo der Bauplan allein nicht passt (nach dem Ansehen der Modelle)
-OWN = {}
+# Haltung, wo der Bauplan allein nicht passt (nach dem Ansehen der Modelle)
+STEHT = dict(hindSwing=0, hindKnee=0, frontSwing=0, frontKnee=0)            # auf Säule, Nest oder Wirbel: Beine bleiben ruhig
+SITZT = dict(hindSwing=0.1, hindKnee=0.1, frontSwing=0.18, frontKnee=0.2)   # sitzend oder liegend: nur kleine Schritte
+LAEUFT = dict(gait="biped", airborne=False, groundWingBeat=True, wingFlapIdle=0.1, wingIdleHz=0.6, wingBeatWalk=0.15, wingHz=0.9)  # Vogel-Plan am Boden
+OWN = {n: STEHT for n in "Ibexcrag Auroragale".split()}
+OWN.update({n: SITZT for n in "Colossun Maskerion Orbitellar Prismfenn Twinguard".split()})
+OWN.update({n: LAEUFT for n in "Flamopal Iridoscope Quartzstrix Duolume Lyrafrost".split()})
+OWN.update(
+    Pyronest={**LAEUFT, **STEHT}, Quillshard={**LAEUFT, **SITZT},
+    Opalash=dict(gait="wingWalk", airborne=False, wingFlapIdle=0, wingSpread=False, stepHz=1.0, strideK=3.5, frontSwing=0.3),
+    Selenoctis=dict(wingFlapIdle=0.04, wingFlapWalk=0.12, wingHz=1.0, wingIdleHz=0.5),   # Flügel sind ein Umhang
+)
+lr = lambda s, v: -v if s == "L" else v
+nr = lambda t: int(t or 0)
+STARR = re.compile(r"^(Shell|Geode|GeodeLid|Valve|Plug|Col|Hole|Egg\d|Temple|Peaks|Drums|Drum\d|Splash|Grip\w+|Water|Rift|Hump|Block|Anvil|Core|Mid(Upper|Lower)[LR]|Moon|Mask|Rock|Base|Strings)$")  # gehört fest zum Körper
 RULES = [  # (Muster, Funktion(Treffer) -> [(Art, Ausschlag, Hz, Phase)])
     (r"H(\d+)Neck(\d*)$", lambda m: [("x", 0.05, 0.27, int(m[1]) * 1.45), ("y", 0.05, 0.19, int(m[1]) * 1.45 + 1)]),
     (r"H(\d+)Head$", lambda m: [("y", 0.12, 0.16, int(m[1]) * 1.45 + 2), ("x", 0.05, 0.27, int(m[1]) * 1.45 + 0.8)]),
     (r"H(\d+)Jaw$", lambda m: [("x", 0.05, 0.27, int(m[1]) * 1.45)]),
-    (r"Wing(?!Tip)(\w*?)([LR])\d*$", lambda m: [("f", -0.14 if m[2] == "L" else 0.14, 0, -0.7)]),
-    (r"Wing\w*Tip\w*?([LR])\d*$", lambda m: [("f", -0.09 if m[1] == "L" else 0.09, 0, -1.5)]),
-    (r"Ear([LR])$", lambda m: [("z", -0.14 if m[1] == "L" else 0.14, 0.5, 0)]),
-    (r"(Tail|Fluke|Whip|Tent)\w*?(\d*)$", lambda m: [("y", 0.12, 0.3, -0.7 * int(m[2] or 0))]),
-    (r"(Ribbon|Band|Str|Streamer|Scarf|Whisker|Barb|Feeler|Antenna|Tassel|Bell|Lure|Lantern|Pendant)\w*?(\d*)$", lambda m: [("x", 0.1, 0.4, int(m[2] or 0) * 1.2), ("y", 0.08, 0.3, int(m[2] or 0) * 1.9)]),
-    (r"(Ring|Halo|Orbit|Gear|Wheel|Disc|SunDisc)\w*$", lambda m: [("y", 0.2, 0.12, 0), ("ty", 0.1, 0.25, 0)]),
-    (r"(Moon|Sun|Star|Orb|Pearl|Planet|Smoke|Shard|Float|Mask|Rune|Ball|Comet|Crystal|Cloud|Flame|Spark|Ember)\w*?(\d*)$", lambda m: [("ty", 0.14, 0.25, int(m[2] or 0) * 1.4)]),
-    (r"(Fan|Crown|Crest|Hood|Cloak|Cape|Sail|Mane|Quills|Dorsal|Antlers?|Flower|Leaf|Fin|Claw|Pincer|Horn|Scythe|Trunk|Tusk)\w*$", lambda m: [("x", 0.05, 0.3, 0)]),
+    (r"MawJaw$", lambda m: [("x", 0.12, 0.4, 0)]),
+    (r"Maw$", lambda m: [("y", 0.2, 0.22, 0)]),
+    (r"Wing(?!Tip)(\w*?)([LR])\d*$", lambda m: [("f", lr(m[2], 0.14), 0, -0.7)]),
+    (r"Wing\w*Tip\w*?([LR])\d*$", lambda m: [("f", lr(m[1], 0.09), 0, -1.5)]),
+    (r"Flipper\w*Tip([LR])$", lambda m: [("z", lr(m[1], 0.14), 0.3, 0)]),
+    (r"Ear([LR])$", lambda m: [("z", lr(m[1], 0.14), 0.5, 0)]),
+    (r"Eye([LR])$", lambda m: [("y", 0.2, 0.23 if m[1] == "L" else 0.31, 0 if m[1] == "L" else 1.7)]),
+    (r"(Shell|Tong|Stick|Bow|Hood|Claw(?:Tip)?)([LR])$", lambda m: [("y", lr(m[2], 0.08), 0.3, 0)]),
+    (r"(Tail|Fluke|Whip|Tent|Fan)\w*?(\d*)$", lambda m: [("y", 0.12 if m[1] != "Fan" else 0.05, 0.3, -0.7 * nr(m[2]))]),
+    # hängt oder weht
+    (r"(Ribbon|Band|Str(?!ings)|Streamer|Scarf|Whisker|Barb|Feeler|Antenna|Tassel|Bell|Lure|Lantern|Lan|Pendant|Pendulum|Grape|Veil|Train|Pennant|Plume|Wattle|Flag|Flake|Anemone|Stalk|Chain|MorningStar|Lock|Bud|Rattle|Steam|Rudder|H\dLure)\D*(\d*)[LR]?$",
+     lambda m: [("x", 0.1, 0.4, nr(m[2]) * 1.2), ("y", 0.08, 0.3, nr(m[2]) * 1.9)]),
+    (r"Orbit$", lambda m: [("sy", 0, 0.08, 0)]),
+    (r"(Ring|Halo|Gear|Wheel|Disc)\w*$", lambda m: [("y", 0.12, 0.12, 0)]),
+    (r"(Drill|DrillTail|Prop|Saw)$", lambda m: [("z", 0.25, 0.25, 0)]),
+    # schwebt frei
+    (r"(Star|Pearl|Planet|Smoke|Shard|Float|Rune|Cube|Prism|Spark|Ember)\D*(\d*)$", lambda m: [("ty", 0.14, 0.25, nr(m[2]) * 1.4)]),
+    # sitzt am Körper und wippt
+    (r"(Crown|Crest|Hood|Cloak|Cape|Sail|Mane|Quills|Dorsal|Antlers?|Flower|Leaf|Fin|Claw|Pincer|Horn|Scythe|Trunk|Tusk|Sun|Orb|Ball|Comet|Crystal|Cloud|Flame|Galaxy|Club|Blade|Sword|Lyre|Scepter|Mace|Hammer|Mallet|Stinger)\w*$", lambda m: [("x", 0.05, 0.3, 0)]),
 ]
+EXTRA = {"Auroragale": [("Ring", "sy", 0, 0.1, 0)]}   # der Wirbel dreht sich
 
 out, offen = [], {}
 for n in NAMES:
@@ -44,14 +69,14 @@ for n in NAMES:
     plan = re.search(r'bodyPlan\s*=\s*"(\w+)"', t)[1]
     size = float(re.search(r"size\s*=\s*\{\s*[\d.]+,\s*([\d.]+)", t)[1])
     prof = {}
-    if "WingL" in joints and plan not in ("Pterosaur", "Avian") and "gait" not in OWN.get(n, {}):
+    if "WingL" in joints and plan not in ("Pterosaur", "Avian") and "gait" not in OWN.get(n, {}):  # Bodendrachen
         small = size < 6
         prof = dict(groundWingBeat=True, wingFlapIdle=0.13 if small else 0.1, wingIdleHz=0.8 if small else 0.5,
                     wingBeatWalk=0.17 if small else 0.13, wingHz=1.1 if small else 0.7, tailWagIdle=0.13)
     prof.update(OWN.get(n, {}))
-    extras = []
+    extras = list(EXTRA.get(n, []))
     for j in dict.fromkeys(joints):
-        if STD.match(j):
+        if STD.match(j) or STARR.match(j) or any(e[0] == j for e in extras):
             continue
         for pat, fn in RULES:
             m = re.match(pat, j)
