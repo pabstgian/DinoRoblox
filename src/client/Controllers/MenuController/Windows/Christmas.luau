@@ -4,6 +4,8 @@
 	Geschenken. Für Robux: Schlitten (Config kind "robux") und wahlweise der Kartenrahmen (sobald "ChristmasFrame" eine ID hat).
 	Dinge mit `world` stehen nur im Shop dieser Welt (Santa-Schlitten bei den Dinos, Drachen-Schlitten auf den Drachen-Inseln).
 
+	22.12.2026: Auch das Ei folgt der Welt (Cfg.eggFor): Dino-Ei mit 5 Dinos oder Drachen-Ei mit 5 Drachen, auch bei offenem Fenster.
+
 	Oben Guthaben und Restzeit. Dann das Christmas Egg als Winternacht-Bild mit seinen 5 Dinos und den Chancen, dann Tränke,
 	dann alles, was für immer bleibt: Schlitten, Rentier, Dino-Spur, Rahmen.
 	Gekauftes: Schlitten/Rentier = "Ride", Spur = "On"/"Off", Rahmen = "Owned".
@@ -223,10 +225,10 @@ local function festive(parent, width, height, compact, anims)
 end
 
 --- Bild des Eis: Schneehügel, Tannen mit Lichtern, Geschenke und ein kleiner Schneemann um das Ei.
-local function eggScene(compact)
+local function eggScene(compact, model)
 	local Lobby = require(Modules.ChristmasLobby) :: any
 	local scene = Instance.new("Model")
-	local egg = (require(Modules.SecretEgg) :: any).build(true, "Christmas")
+	local egg = (require(Modules.SecretEgg) :: any).build(true, model)
 	local center, size = egg:GetBoundingBox()
 	egg.Parent = scene
 	local foot = CFrame.new(center.Position - Vector3.new(0, size.Y / 2, 0))
@@ -296,6 +298,10 @@ return function(ctx)
 	end
 	local function owns(id)
 		return state ~= nil and type(state.owned) == "table" and state.owned[id] == true
+	end
+	--- Welt des Spielers ("dino"/"dragon") und ihr Ei. Was wirklich aufgeht, bestimmt der Server.
+	local function world()
+		return if player then Rides.worldOf(player) else "dino"
 	end
 	local function trailOn()
 		return player == nil or player:GetAttribute(TRAIL_OFF) ~= true
@@ -490,13 +496,15 @@ return function(ctx)
 	---------------------------------------------------------------------------
 	local function showOdds()
 		local sheet = Parts.sheet({ name = "ChristmasOdds", title = "Odds", icon = "eggRare", family = "christmas", size = Vector2.new(520, 380) })
-		Parts.line(sheet.list, `{Cfg.egg.displayName}: 1 dino per egg`, 1, { title = true, size = 22 })
+		local egg = Cfg.eggFor(world())
+		local animal = if egg == Cfg.dragonEgg then "dragon" else "dino"
+		Parts.line(sheet.list, `{egg.displayName}: 1 {animal} per egg`, 1, { title = true, size = 22 })
 		local rows = {}
-		for _, d in Cfg.egg.dinos do
+		for _, d in egg.dinos do
 			table.insert(rows, { id = d.rarity, name = d.name, values = { percentText(d.percent) } })
 		end
 		Parts.oddsTable(sheet.list, rows, { "Chance" }, 2)
-		Parts.line(sheet.list, "Christmas dinos grow with you: their power always matches the newest world you opened. After a rebirth they start small and grow again.", 50)
+		Parts.line(sheet.list, `Christmas {animal}s grow with you: their power always matches the newest {if animal == "dragon" then "dragon island" else "world"} you opened. After a rebirth they keep their size, only their level starts over.`, 50)
 	end
 
 	---------------------------------------------------------------------------
@@ -535,6 +543,7 @@ return function(ctx)
 
 	local function buildEgg(width, compact)
 		local item = Cfg.shopById.Egg
+		local content = Cfg.eggFor(world())
 		local eggW = if compact then 150 else 232
 		local base = Vector2.new(UI.Theme.sizes.cardWidth, UI.Theme.sizes.cardHeight)
 		local cardW = math.min(124, math.floor((width - eggW - 26) / 5) - 8)
@@ -571,16 +580,16 @@ return function(ctx)
 		end
 		local egg = viewport(hero, { Name = "EggArt", Position = UDim2.fromOffset(6, artY), Size = UDim2.fromOffset(eggW - 2, eggH) })
 		picture(egg, function()
-			return eggScene(compact)
+			return eggScene(compact, content.model)
 		end, 10, 0.2, (eggW - 2) / eggH, 0.98)
 		fitText({
-			Name = "Title", text = item.name, font = "title", Position = UDim2.fromOffset(12, headY - 1), Size = UDim2.fromOffset(eggW - 14, if compact then 26 else 30), ZIndex = 8, color = GOLD, textStroke = 2.6,
+			Name = "Title", text = content.displayName, font = "title", Position = UDim2.fromOffset(12, headY - 1), Size = UDim2.fromOffset(eggW - 14, if compact then 26 else 30), ZIndex = 8, color = GOLD, textStroke = 2.6,
 		}, hero, 28)
 		priceButton(hero, item, Vector2.new(eggW - 24, buyH), { position = UDim2.new(0, 14, 1, -buyH - 10) })
 		-- Dinos mit Chancen
 		local x0 = eggW + 12
 		fitText({
-			Name = "Text", text = "5 limited dinos! Secret: Santa Rex", font = "title", align = "Left", Position = UDim2.fromOffset(x0 + 2, headY), Size = UDim2.new(1, -x0 - 116, 0, if compact then 19 else 23), ZIndex = 6, textStroke = 2,
+			Name = "Text", text = Cfg.eggText(world()), font = "title", align = "Left", Position = UDim2.fromOffset(x0 + 2, headY), Size = UDim2.new(1, -x0 - 116, 0, if compact then 19 else 23), ZIndex = 6, textStroke = 2,
 		}, hero, 20)
 		UI.button({
 			parent = hero, name = "Odds", text = "Odds", color = "info", size = Vector2.new(88, if compact then 22 else 28), anchor = Vector2.new(1, 0),
@@ -620,7 +629,7 @@ return function(ctx)
 			TextWrapped = false, ZIndex = 8, textStroke = 2,
 		}, band, 21)
 		local step = (width - 4 - x0 - 12) / 5
-		for i, dino in Cfg.egg.dinos do
+		for i, dino in content.dinos do
 			local holder = UI.new("Frame", {
 				Name = dino.id, Position = UDim2.fromOffset(x0 + (i - 1) * step + (step - cardW) / 2, cardY), Size = UDim2.fromOffset(base.X, base.Y), ZIndex = 5,
 			}, hero)
@@ -847,6 +856,7 @@ return function(ctx)
 	end)
 	if player then
 		player:GetAttributeChangedSignal(TRAIL_OFF):Connect(refreshOpen)
+		player:GetAttributeChangedSignal("InDrachenwelt"):Connect(refreshOpen) -- 22.12.2026: Welt gewechselt, anderes Ei
 	end
 	win.onResize(refreshOpen)
 

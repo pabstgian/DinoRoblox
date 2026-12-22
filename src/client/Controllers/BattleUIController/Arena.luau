@@ -427,7 +427,7 @@ function Arena:setUnits(units: { any })
 		-- Select the sculpt before spawning any allies, independent of unit order.
 		local dino = unit.dinos and unit.dinos[unit.active or 1]
 		local id = dino and type(dino.boss) == "table" and dino.boss.id
-		if id == "CinderKing" or id == "Frostveil" or id == "Stormhorn" or id == "SantaClausRex" then
+		if id == "CinderKing" or id == "Frostveil" or id == "Stormhorn" or id == "SantaClausRex" or id == "KrampusDragon" then
 			self.raidBossRef = unit.ref
 		end
 		local list = bySide[unit.side]

@@ -55,6 +55,8 @@ def build_one(folder, name, path, args):
     msgs = validate(d)
     if folder == "dragons" and 50 <= d.count() <= 250:   # einfache Drachen (Common/Rare) dürfen unter 150 Teilen bleiben
         msgs = [m for m in msgs if not m[1].startswith(f"{d.count()} Teile")]
+    if name.startswith("XmasDragon") and d.count() <= 330:   # Weihnachts-Drachen: mehr Details (Wunsch des Nutzers 22.12.2026), low bleibt klein
+        msgs = [m for m in msgs if not m[1].startswith(f"{d.count()} Teile")]
     if d.id != name:
         msgs.append(("FEHLER", f"Dateiname {name} != id {d.id}"))
     errors = [m for m in msgs if m[0] == "FEHLER"]

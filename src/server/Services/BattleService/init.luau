@@ -304,11 +304,13 @@ end
 
 -- Use equipped dinosaurs first. For a raid only, fill open slots from owned,
 -- available dinosaurs without overwriting the trainer's saved team.
-local function raidTeam(profile: any, size: number): { string }
+-- 22.12.2026 (Wunsch des Nutzers): only = "dino" | "dragon" (Event-Bosse): nur Dinos bzw. nur Drachen kämpfen mit.
+local function raidTeam(profile: any, size: number, only: string?): { string }
 	local team: { string } = {}
 	local function add(uid: string)
 		local dino = profile.dinos[uid]
-		if dino and dino.tradeId == nil and not table.find(team, uid) and Fighters.fromDino(dino) then
+		if dino and dino.tradeId == nil and not table.find(team, uid)
+			and (only == nil or Dragons.isDragon(dino.dinoId) == (only == "dragon")) and Fighters.fromDino(dino) then
 			table.insert(team, uid)
 		end
 	end
@@ -322,6 +324,7 @@ local function raidTeam(profile: any, size: number): { string }
 	local exhibits = Data.exhibitSet(profile) -- 21.12.2026: Ausstellungsstücke im Park kämpfen nicht
 	for uid, dino in profile.dinos do
 		if dino.tradeId ~= nil or exhibits[uid] or table.find(team, uid) then continue end
+		if only ~= nil and Dragons.isDragon(dino.dinoId) ~= (only == "dragon") then continue end
 		local spec = Fighters.fromDino(dino)
 		if not spec then continue end
 		local stats = spec.stats
@@ -347,13 +350,13 @@ end
 	- jeder Dino hat gültige Kampfwerte.
 	Rückgabe: (uids, Kämpfer-Vorgaben) oder (nil, nil, Fehlercode, deutscher Text).
 ]]
-local function checkTeam(player: Player, isRaid: boolean?): ({ string }?, { any }?, string?, string?)
+local function checkTeam(player: Player, isRaid: boolean?, only: string?): ({ string }?, { any }?, string?, string?)
 	local profile = Data.getProfile(player)
 	if profile == nil then
 		return nil, nil, "notLoaded", text("notLoaded")
 	end
 	local size: number = BattleConfig.teamSize
-	local team = if isRaid then raidTeam(profile, size) else profile.team
+	local team = if isRaid then raidTeam(profile, size, only) else profile.team
 	if isRaid then
 		size = #team
 		if size == 0 then return nil, nil, "notEnoughDinos", text("notEnoughDinos", 1) end
@@ -425,7 +428,7 @@ end
 
 --- Prüft alle Spieler eines geplanten Kampfes. Rückgabe: Teams pro Spieler oder
 --- (nil, Fehlercode, deutscher Text, Spieler, an dem es lag).
-local function validatePlayers(players: { Player }, isRaid: boolean): ({ [Player]: any }?, string?, string?, Player?)
+local function validatePlayers(players: { Player }, isRaid: boolean, only: string?): ({ [Player]: any }?, string?, string?, Player?)
 	local teams: { [Player]: any } = {}
 	for _, player in players do
 		if not isPresent(player) then
@@ -437,7 +440,7 @@ local function validatePlayers(players: { Player }, isRaid: boolean): ({ [Player
 		if isTradeBusy(player) then
 			return nil, "tradeBusy", text("tradeBusy"), player
 		end
-		local uids, specs, code, message = checkTeam(player, isRaid)
+		local uids, specs, code, message = checkTeam(player, isRaid, only)
 		if uids == nil then
 			return nil, code, message, player
 		end
@@ -1946,7 +1949,8 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 	end
 
 	-- 2. Spieler und Teams prüfen (noch ohne Nebenwirkung).
-	local teams, code, message, culprit = validatePlayers(players, isRaid)
+	local only = if spec.event ~= nil then spec.event.world else nil -- Event-Boss: "dino" oder "dragon"
+	local teams, code, message, culprit = validatePlayers(players, isRaid, only)
 	if teams == nil then
 		return nil, code, message, culprit
 	end
@@ -1956,7 +1960,7 @@ function BattleService.startBattle(spec: any): (number?, string?, string?, Playe
 	for _, player in players do
 		callService("TradeService", "cancelTrade", false, player)
 	end
-	teams, code, message, culprit = validatePlayers(players, isRaid)
+	teams, code, message, culprit = validatePlayers(players, isRaid, only)
 	if teams == nil then
 		return nil, code, message, culprit
 	end

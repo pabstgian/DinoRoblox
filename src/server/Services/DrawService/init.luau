@@ -1843,13 +1843,15 @@ end
 	21.12.2026 Weihnachts-Ei (Config/Christmas.egg): ist alles da (5 Dinos mit Werten, Seltenheit und Modell)?
 	ChristmasService verkauft Eier nur, wenn das true ist.
 ]==]
-local christmasReady = false
-function DrawService.christmasEggReady(): boolean
-	if christmasReady then
+--- world (22.12.2026) = "dino" | "dragon": welches der beiden Weihnachts-Eier (Christmas.eggFor).
+local christmasReady: { [string]: boolean } = {}
+function DrawService.christmasEggReady(world: string?): boolean
+	local christmasEgg = ChristmasConfig.eggFor(world)
+	if christmasReady[christmasEgg.id] then
 		return true
 	end
 	local total = 0
-	for _, entry in ChristmasConfig.egg.dinos do
+	for _, entry in christmasEgg.dinos do
 		local ok, rarity = pcall(GameData.getRarity, entry.id)
 		if not ok or rarity ~= entry.rarity or not Config.Dinos.isValidId(entry.id) then
 			return false
@@ -1859,8 +1861,8 @@ function DrawService.christmasEggReady(): boolean
 		end
 		total += entry.percent
 	end
-	christmasReady = math.abs(total - 100) < 0.01
-	return christmasReady
+	christmasReady[christmasEgg.id] = math.abs(total - 100) < 0.01
+	return christmasReady[christmasEgg.id]
 end
 
 --[==[
@@ -1868,14 +1870,17 @@ end
 	Christmas.rollEgg, Glück ändert daran nichts. Die Dinos kommen in den Tresor (paid) und überleben den Rebirth.
 	Herkunfts-Ei (Stärke): "highest" = Spezial-Ei des höchsten offenen Zeitalters, sonst eine feste Ei-Id. Danach wachsen sie mit (ProfileOps).
 	Kostet hier nichts; Bezahlen und Zurückgeben macht der Aufrufer (ChristmasService.openEggs).
+	world (22.12.2026, Wunsch des Nutzers): "dragon" = Ei der Drachenwelt mit 5 Drachen, Stärke nach der höchsten offenen
+	Drachen-Insel; sonst das Dino-Ei.
 	Rückgabe (true) oder (false, Code): "inventoryFull", "notReady", "failed".
 ]==]
-function DrawService.grantChristmasEggs(player: Player, count: number?): (boolean, string?)
+function DrawService.grantChristmasEggs(player: Player, count: number?, world: string?): (boolean, string?)
 	if typeof(player) ~= "Instance" or not player:IsA("Player") or not isPresent(player) or not PlayerData.isLoaded(player) then
 		return false, "notReady"
 	end
-	if not DrawService.christmasEggReady() then
-		warn("[DrawService] Weihnachts-Ei noch nicht bereit (Config/Christmas.egg und Data prüfen)")
+	local christmasEgg = ChristmasConfig.eggFor(world)
+	if not DrawService.christmasEggReady(world) then
+		warn(`[DrawService] Weihnachts-Ei {christmasEgg.id} noch nicht bereit (Config/Christmas und Data prüfen)`)
 		return false, "notReady"
 	end
 	local n = math.clamp(math.floor(finite(count, 1)), 1, math.max(math.floor(finite(Packs.maxEggsPerOpen, 10)), 1))
@@ -1883,23 +1888,24 @@ function DrawService.grantChristmasEggs(player: Player, count: number?): (boolea
 		return false, "inventoryFull"
 	end
 	local limited = getService("LimitedService")
-	local base = if limited then Eggs.get(limited.eggFor(player)) else nil
+	local base = if limited then Eggs.get(limited.eggFor(player, world == "dragon")) else nil
 	if base == nil then
 		return false, "failed"
 	end
 	local pool: { [string]: { string } } = {}
-	for _, entry in ChristmasConfig.egg.dinos do
+	for _, entry in christmasEgg.dinos do
 		pool[entry.rarity] = pool[entry.rarity] or {}
 		table.insert(pool[entry.rarity], entry.id)
 	end
 	local override = {
 		pool = pool,
-		eggName = ChristmasConfig.egg.displayName,
-		shell = "Secret_" .. ChristmasConfig.egg.model,
+		eggName = christmasEgg.displayName,
+		shell = "Secret_" .. christmasEgg.model,
 		passKind = "Secret",
+		dragon = world == "dragon",
 		secret = {
 			roll = function(value: number): (string, string, string)
-				local entry = ChristmasConfig.rollEgg(value)
+				local entry = ChristmasConfig.rollEgg(value, christmasEgg)
 				return entry.id, entry.rarity, if entry.strength == "highest" then base.id else entry.strength
 			end,
 		},

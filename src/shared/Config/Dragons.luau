@@ -35,6 +35,9 @@ export type Slot = {
 	boost: number?,
 	--- nur Fusions-Hybride (Config/DragonHybrids): Dino-Arten der beiden Eltern-Drachen
 	parents: { string }?,
+	--- 22.12.2026: id ist die ganze ID (ohne idPrefix), Weihnachts-Drachen aus Config/Christmas.dragonEgg
+	fullId: boolean?,
+	fact: string?,
 }
 
 local Dragons = {}
@@ -57,7 +60,7 @@ Dragons.trainerCoinShare = { Trias = 0.46 } :: { [string]: number }
 --- je Zeitalter und Kampf (1–3 = Trainer, 4 = Boss), nur in der Drachenwelt. Fehlt einer, gilt 1.
 Dragons.trainerStrength = {
 	Trias = { [2] = 1.10, [3] = 1.10, [4] = 1.05 },
-	Jura = { [1] = 1.05 },
+	Jura = { [1] = 1.05, [3] = 0.95 },
 } :: { [string]: { [number]: number } }
 
 function Dragons.trainerStrengthOf(age: string, step: number): number
@@ -268,6 +271,18 @@ Dragons.extraSlots = {
 	{ kind = "Hybrid", id = "Hybrid_Opalcrane", age = "Eiszeit", rarity = "Epic", dino = "WoollyRhino", egg = "", boost = 0.902, name = "Opalcrane", model = "Opalcrane", special = "Opal Dance", text = "Dances around the enemy with feathers in every color." },
 	{ kind = "Hybrid", id = "Hybrid_Lavafang", age = "Eiszeit", rarity = "Legendary", dino = "DireBear", egg = "", boost = 0.807, name = "Lavafang", model = "Lavafang", special = "Fire and Fang", text = "One bite burns, the next one freezes." },
 	{ kind = "Hybrid", id = "Hybrid_Moonglacier", age = "Eiszeit", rarity = "Mythic", dino = "Sabertooth", egg = "", boost = 0.989, name = "Moonglacier", model = "Moonglacier", special = "Frozen Moon", text = "A moon of ice sinks down and breaks apart on the enemy." },
+	-- 22.12.2026 (Wunsch des Nutzers): die 5 Drachen aus dem Weihnachts-Ei der Drachenwelt. Gleich stark wie der Weihnachts-Dino in
+	-- der Spalte dino (× powerFactor) und wachsen gleich mit, aber mit dem Fortschritt der Drachenwelt (Data/ProfileOps).
+	{ kind = "Christmas", id = "XmasDragonGinger", fullId = true, dino = "XmasRaptor", egg = "", name = "Gingerbread Dragon", model = "XmasDragonGinger", special = "Cookie Shower", text = "Giant gingerbread stars and gumdrops pelt the enemy.",
+		fact = "Grows with you: stronger in every new world! Christmas dragon: baked from gingerbread, with wings full of icing and gumdrops." },
+	{ kind = "Christmas", id = "XmasDragonSnow", fullId = true, dino = "XmasAnky", egg = "", name = "Snowman Dragon", model = "XmasDragonSnow", special = "Snowball Blizzard", text = "A blizzard grabs the enemy while snowballs fly in from every side.",
+		fact = "Grows with you: stronger in every new world! Christmas dragon: a snowman that learned to fly, with a top hat, a scarf and a carrot nose." },
+	{ kind = "Christmas", id = "XmasDragonCandy", fullId = true, dino = "XmasLongneck", egg = "", name = "Candy Cane Dragon", model = "XmasDragonCandy", special = "Peppermint Mill", text = "Giant peppermint wheels roll in and candy canes strike from above.",
+		fact = "Grows with you: stronger in every new world! Christmas dragon: striped like a candy cane from its horns to its tail." },
+	{ kind = "Christmas", id = "XmasDragonIce", fullId = true, dino = "XmasTrike", egg = "", name = "Icicle Dragon", model = "XmasDragonIce", special = "Frozen Snowflake", text = "A giant snowflake cuts through every armor, then icicles follow.",
+		fact = "Grows with you: stronger in every new world! Christmas dragon: colorful lights hang on its antlers of ice and a gold star floats above its head." },
+	{ kind = "Christmas", id = "XmasDragonKrampus", fullId = true, dino = "SantaRex", egg = "", name = "Krampus Dragon", model = "XmasDragonKrampus", special = "Bells of Krampus", text = "Burning bells fall from the sky while his chains hold the enemy.",
+		fact = "Grows with you: stronger in every new world! Christmas dragon and the rarest one from the Christmas Dragon Egg. He visits everyone on the naughty list." },
 } :: { Slot }
 
 -- 22.12.2026 (Wunsch des Nutzers): Hybride aus dem DNA-Labor der Drachenwelt (Liste und Werte in Config/DragonHybrids)
@@ -279,7 +294,7 @@ local byId: { [string]: Slot } = {}
 local byDino: { [string]: Slot } = {}
 for _, list in { Dragons.slots, Dragons.extraSlots } do
 	for _, slot in list do
-		byId[Dragons.idPrefix .. (slot.id or slot.dino)] = slot
+		byId[if slot.fullId then slot.id :: string else Dragons.idPrefix .. (slot.id or slot.dino)] = slot
 		if slot.id == nil then
 			byDino[slot.dino] = slot
 		end
@@ -316,7 +331,7 @@ function Dragons.sourceOf(id: string): string
 	return Dragons.dinoOf(id) or id
 end
 
---- "Limited" | "Secret" | "Hybrid" bei den Drachen aus extraSlots, sonst nil.
+--- "Limited" | "Secret" | "Hybrid" | "Christmas" bei den Drachen aus extraSlots, sonst nil.
 function Dragons.kindOf(id: any): string?
 	local slot = if type(id) == "string" then byId[id] else nil
 	return if slot then slot.kind else nil
@@ -571,7 +586,7 @@ function Dragons.extendStats(stats: any)
 			entry.hp = source.hp * power
 			entry.attack = source.attack * power
 			entry.defense = source.defense * power
-			entry.fact = "A dragon from the Dragon World."
+			entry.fact = slot.fact or "A dragon from the Dragon World."
 			entry.limited = true
 			-- eigener Name und Text des Spezial-Angriffs; Wirkung und Stärke bleiben die der Dino-Art (21.12.2026)
 			if type(source.special) == "table" and slot.special ~= "" then

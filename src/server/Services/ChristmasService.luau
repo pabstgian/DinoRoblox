@@ -8,11 +8,15 @@
 	    ChristmasService.addPresents(player, amount, reason?) -> (ok, Guthaben)      nur solange das Event läuft
 	    ChristmasService.getPresents(player): number
 	    ChristmasService.owns(player, id): boolean                                    gekauftes Ding aus Config.shop
-	    ChristmasService.addEggs(player, count) -> boolean                            Eier in die Warteschlange, gehen von selbst auf
+	    ChristmasService.addEggs(player, count, world?) -> boolean                    Eier in die Warteschlange, gehen von selbst auf
+	        world = "dino" | "dragon"; fehlt sie, gilt die Welt, in der der Spieler gerade ist
+
+	Zwei Eier (22.12.2026, Wunsch des Nutzers): jede Welt hat ihr eigenes (Cfg.eggFor). Die Warteschlange merkt sich je Ei die
+	Welt: extra.Christmas.eggs = Dino-Eier (auch alle alten), eggsDragon = Drachen-Eier. Die Welt bestimmt nur der Server.
 
 	Remotes (System "Christmas"): Func GetState() -> State | Func Buy(id) -> { ok, message, state }
 	    Func ClaimDaily() -> { ok, message, reward?, state } | Event State(state)
-	State = { active, endsAt, presents, owned = { [id] = true }, eggs,
+	State = { active, endsAt, presents, owned = { [id] = true }, eggs, eggsDragon, world,
 	    daily = { ready, index (1..7 = nächstes), nextAt } }
 ]]
 local Players = game:GetService("Players")
@@ -21,6 +25,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Cfg: any = require(Shared:WaitForChild("Config"):WaitForChild("Christmas") :: ModuleScript)
+local Rides: any = require(Shared:WaitForChild("Config"):WaitForChild("ChristmasRides") :: ModuleScript)
 local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 local Data: any = require((script.Parent :: Instance).Parent:WaitForChild("Data") :: ModuleScript)
 
@@ -29,6 +34,8 @@ local MAX_PRESENTS = 1e7
 local ChristmasService = {}
 local remotes: { [string]: any } = {}
 local opening: { [Player]: boolean } = {}
+--- Feld der Warteschlange im Spielstand je Welt
+local EGG_FIELDS: { [string]: string } = { dino = "eggs", dragon = "eggsDragon" }
 
 local function service(name: string): any
 	local module = (script.Parent :: Instance):FindFirstChild(name)
@@ -51,7 +58,9 @@ local function record(profile: any): any
 	r.year = Cfg.year
 	r.presents = math.clamp(math.floor(tonumber(r.presents) or 0), 0, MAX_PRESENTS)
 	r.total = math.max(math.floor(tonumber(r.total) or 0), 0)
-	r.eggs = math.max(math.floor(tonumber(r.eggs) or 0), 0)
+	for _, field in EGG_FIELDS do
+		r[field] = math.max(math.floor(tonumber(r[field]) or 0), 0)
+	end
 	for _, key in { "owned", "daily" } do
 		if type(r[key]) ~= "table" then
 			r[key] = {}
@@ -89,6 +98,8 @@ local function buildState(player: Player): any
 		presents = ChristmasService.getPresents(player),
 		owned = if type(r.owned) == "table" then r.owned else {},
 		eggs = tonumber(r.eggs) or 0,
+		eggsDragon = tonumber(r.eggsDragon) or 0,
+		world = Rides.worldOf(player),
 		daily = {
 			ready = Cfg.isActive() and daily.day ~= today,
 			index = (tonumber(daily.count) or 0) % #Cfg.daily + 1,
@@ -126,6 +137,17 @@ function ChristmasService.addPresents(player: Player, amount: number, _reason: s
 	return ok, ChristmasService.getPresents(player)
 end
 
+--- Welt des nächsten offenen Eis: zuerst die, in der der Spieler gerade ist. nil = keine offenen Eier.
+local function nextEgg(player: Player): string?
+	local here = Rides.worldOf(player)
+	for _, world in { here, if here == "dragon" then "dino" else "dragon" } do
+		if (tonumber(peek(player)[EGG_FIELDS[world]]) or 0) > 0 then
+			return world
+		end
+	end
+	return nil
+end
+
 --- Offene Eier nacheinander öffnen. Bei vollem Inventar bleiben sie gespeichert.
 local function openEggs(player: Player): string?
 	if opening[player] then
@@ -133,7 +155,12 @@ local function openEggs(player: Player): string?
 	end
 	opening[player] = true
 	local code: string? = nil
-	while player.Parent == Players and (tonumber(peek(player).eggs) or 0) > 0 do
+	while player.Parent == Players do
+		local world = nextEgg(player)
+		if world == nil then
+			break
+		end
+		local field = EGG_FIELDS[world]
 		local draw = service("DrawService")
 		if draw == nil or type(draw.grantChristmasEggs) ~= "function" then
 			code = "eggNotReady"
@@ -142,19 +169,19 @@ local function openEggs(player: Player): string?
 		-- zuerst abziehen (nie doppelt), bei Fehler zurückgeben
 		local taken, had = Data.update(player, function(profile: any)
 			local r = record(profile)
-			if r.eggs < 1 then
+			if r[field] < 1 then
 				return false
 			end
-			r.eggs -= 1
+			r[field] -= 1
 			return true
 		end)
 		if not (taken and had) then
 			break
 		end
-		local called, ok, why = pcall(draw.grantChristmasEggs, player, 1)
+		local called, ok, why = pcall(draw.grantChristmasEggs, player, 1, world)
 		if not (called and ok == true) then
 			Data.update(player, function(profile: any)
-				record(profile).eggs += 1
+				record(profile)[field] += 1
 			end)
 			code = if called and why == "inventoryFull" then "inventoryFull" else "failed"
 			if not called then
@@ -169,13 +196,14 @@ local function openEggs(player: Player): string?
 	return code
 end
 
-function ChristmasService.addEggs(player: Player, count: number): boolean
+function ChristmasService.addEggs(player: Player, count: number, world: string?): boolean
+	local field = EGG_FIELDS[world or Rides.worldOf(player)] or "eggs"
 	local n = math.clamp(math.floor(tonumber(count) or 0), 0, 50)
 	if n < 1 then
 		return false
 	end
 	local ok = Data.update(player, function(profile: any)
-		record(profile).eggs += n
+		record(profile)[field] += n
 	end)
 	if ok then
 		task.defer(openEggs, player)
@@ -198,13 +226,13 @@ function ChristmasService.grantItem(player: Player, id: string): boolean
 	return ok
 end
 
-local function eggReady(): boolean
+local function eggReady(world: string): boolean
 	local draw = service("DrawService")
 	if draw == nil or type(draw.grantChristmasEggs) ~= "function" then
 		return false
 	end
 	if type(draw.christmasEggReady) == "function" then
-		local ok, ready = pcall(draw.christmasEggReady)
+		local ok, ready = pcall(draw.christmasEggReady, world)
 		return ok and ready == true
 	end
 	return true
@@ -238,6 +266,7 @@ end
 local function buy(player: Player, id: any): any
 	local T = Cfg.texts
 	local item = if type(id) == "string" then Cfg.shopById[id] else nil
+	local world = Rides.worldOf(player) -- 22.12.2026: das Ei der Welt, in der er gerade steht
 	if item == nil or item.kind == "robux" then -- robux: Kauf nur über MonetizationService
 		return reply(player, false, T.failed)
 	elseif not Cfg.isActive() then
@@ -249,7 +278,7 @@ local function buy(player: Player, id: any): any
 	elseif type(item.price) ~= "number" then -- nur für Robux
 		return reply(player, false, T.failed)
 	elseif item.kind == "egg" then
-		if not eggReady() then
+		if not eggReady(world) then
 			return reply(player, false, T.eggNotReady)
 		elseif Data.getFreeSlots(player) < 1 then
 			return reply(player, false, T.inventoryFull)
@@ -271,7 +300,7 @@ local function buy(player: Player, id: any): any
 			r.owned[item.id] = true
 		end
 		if item.kind == "egg" then
-			r.eggs += 1
+			r[EGG_FIELDS[world]] += 1
 		elseif item.kind == "frame" then
 			local shop = profile.extra.Shop
 			if type(shop) ~= "table" then
@@ -304,7 +333,7 @@ local function buy(player: Player, id: any): any
 		end
 	end
 	push(player)
-	return reply(player, true, (string.gsub(T.bought, "{name}", item.name)))
+	return reply(player, true, (string.gsub(T.bought, "{name}", if item.kind == "egg" then Cfg.eggFor(world).displayName else item.name)))
 end
 
 local function claimDaily(player: Player): any
@@ -317,6 +346,7 @@ local function claimDaily(player: Player): any
 	local today = math.floor(os.time() / DAY)
 	local reward: any = nil
 	local index = 1
+	local world = Rides.worldOf(player) -- 22.12.2026: Eier der Welt, in der er abholt
 	local ok, claimed = Data.update(player, function(profile: any)
 		local r = record(profile)
 		if r.daily.day == today then
@@ -329,7 +359,7 @@ local function claimDaily(player: Player): any
 		r.daily.count = count + 1
 		r.presents = math.min(r.presents + (reward.presents or 0), MAX_PRESENTS)
 		r.total += reward.presents or 0
-		r.eggs += reward.eggs or 0
+		r[EGG_FIELDS[world]] += reward.eggs or 0
 		return true
 	end)
 	if not (ok and claimed) then
@@ -350,12 +380,12 @@ local function claimDaily(player: Player): any
 		table.insert(texts, message)
 	end
 	if eggs > 0 then
-		table.insert(texts, `{eggs}x Christmas Egg{if eggs > 1 then "s" else ""}`)
+		table.insert(texts, `{eggs}x {Cfg.eggFor(world).displayName}{if eggs > 1 then "s" else ""}`)
 		task.delay(60, openEggs, player)
 	end
 	push(player)
 	return reply(player, true, reward.text, {
-		reward = { index = index, text = reward.text, texts = texts, eggs = eggs, big = reward.big == true },
+		reward = { index = index, text = reward.text, texts = texts, eggs = eggs, world = world, big = reward.big == true },
 	})
 end
 
@@ -432,7 +462,7 @@ function ChristmasService:Start()
 	local function added(player: Player)
 		if Data.waitForProfile(player, 180) ~= nil then
 			push(player)
-			if (tonumber(peek(player).eggs) or 0) > 0 then
+			if nextEgg(player) ~= nil then
 				task.delay(8, openEggs, player)
 			end
 		end

@@ -7,6 +7,9 @@
 	Gemeinsames Leben: jede Gruppe hat ihren eigenen Kampf. Ihr Boss hat das Leben des GANZEN Bosses (Gruppen-Leben geteilt
 	durch ihren Anteil an allen Spielern). Der Schaden jeder Gruppe zählt also anteilig; der Schaden der anderen wird jede
 	Sekunde abgezogen. Fällt eine Gruppe aus oder gehen Spieler, zählt der Schaden der übrigen entsprechend mehr.
+
+	22.12.2026: je Boss eine eigene Instanz (Santa und Krampus). Sie kennen sich nur über deps.otherJoining (nie zwei
+	Ansagen gleichzeitig) und deps.ready (engaged: niemand ist bei zwei Bossen angemeldet, gesperrt oder im Kampf).
 ]]
 local Logic = {}
 Logic.__index = Logic
@@ -19,7 +22,7 @@ local FIGHT_LIMIT = 330 -- Config.Battle.maxDurationSeconds (300) + Vorlauf
 local OVER_SECONDS = 10
 
 local TEXT = {
-	joined = "You're in! Santa Claus Rex is coming.",
+	joined = "You're in! {name} is coming.",
 	closed = "The battle has already started. Come back for the next one!",
 	busy = "You were busy when the battle started. Join the next one!",
 	failed = "The battle could not start for you. Join the next one!",
@@ -63,6 +66,19 @@ function Logic:isJoined(player: any): boolean
 	return self.phase == "join" and table.find(self.joined, player) ~= nil
 end
 
+--- Angemeldet, gesperrt oder gerade im Kampf bei DIESEM Boss? (Ausgeschiedene zählen nicht mehr.)
+function Logic:engaged(player: any): boolean
+	if self:isJoined(player) or self.locked[player] then
+		return true
+	end
+	for _, group in self.groups do
+		if not group.out and table.find(group.members, player) and not self.paid[player] then
+			return true
+		end
+	end
+	return false
+end
+
 function Logic:view(): any
 	local fighting = 0
 	for _, group in self.groups do
@@ -90,15 +106,16 @@ function Logic:join(player: any): (boolean, string)
 	if self.phase ~= "join" then
 		return false, TEXT.closed
 	end
+	local welcome = (string.gsub(TEXT.joined, "{name}", self.deps.boss.name))
 	if table.find(self.joined, player) then
-		return true, TEXT.joined
+		return true, welcome
 	end
 	local why = self.deps.ready(player)
 	if why ~= nil then
 		return false, why
 	end
 	table.insert(self.joined, player)
-	return true, TEXT.joined
+	return true, welcome
 end
 
 function Logic:leave(player: any): boolean
@@ -155,7 +172,10 @@ function Logic:launch(now: number)
 	local deps = self.deps
 	local members = {}
 	for _, player in self.joined do
-		if self.locked[player] and not deps.opening(player) then
+		local away = if deps.away ~= nil then deps.away(player) else nil
+		if away ~= nil then
+			deps.notice(player, away) -- 22.12.2026: nach dem Anmelden in die andere Welt gereist
+		elseif self.locked[player] and not deps.opening(player) then
 			table.insert(members, player)
 		else
 			deps.notice(player, TEXT.busy)
@@ -172,7 +192,7 @@ function Logic:launch(now: number)
 	self.fightUntil = now + FIGHT_LIMIT
 	self.allyAt = now
 	for _, list in Logic.split(members, deps.strength) do
-		local group: any = { out = false, players = 0, planned = #list, id = nil }
+		local group: any = { out = false, players = 0, planned = #list, id = nil, members = list }
 		table.insert(self.groups, group)
 		-- Wer den Start verhindert, fliegt aus der Gruppe; die anderen starten trotzdem.
 		while #list > 0 do
@@ -323,7 +343,13 @@ function Logic:force(seconds: number): boolean
 	local now = self.deps.now()
 	self.phase = "join"
 	self.startsAt = now + seconds
-	self.nextAt = now + self.deps.boss.intervalSeconds
+	-- Im eigenen Takt bleiben (halber Abstand zum anderen Boss), aber nicht gleich danach noch einer
+	local every = self.deps.boss.intervalSeconds
+	local nextAt = self.nextAt or now + every
+	while nextAt < now + every / 2 do
+		nextAt += every
+	end
+	self.nextAt = nextAt
 	self.deps.changed()
 	return true
 end
@@ -360,6 +386,8 @@ function Logic:step()
 				self.nextAt = math.huge
 			elseif deps.playerCount() == 0 then
 				return
+			elseif deps.otherJoining ~= nil and deps.otherJoining() then
+				self.nextAt += boss.intervalSeconds -- nie zwei Ansagen gleichzeitig (nur nach dem Admin-Test möglich)
 			else
 				self.phase = "join"
 				self.startsAt = now + boss.joinSeconds

@@ -538,8 +538,9 @@ local HUT = "WeihnachtsHuetteModell"
 local HUT_SHADOW = { wood = true, roof = true, awning = true, base = true }
 
 --- cf = Boden, Vorderseite -Z (dort steht man). Zone "Christmas" für LobbyController.
+--- dragon (22.12.2026, Wunsch des Nutzers) = Hütte in der Drachenwelt: auf der Theke steht das Drachen-Weihnachtsei.
 --- Rückgabe: { model, bulbs = { [1..5] = {Teile} }, movers = { { kind, pivot, parts = { { part, rest } } } } }
-function ChristmasLobby.stand(parent: Instance, cf: CFrame, prompt: { name: string, action: string, object: string }, phone: boolean): any
+function ChristmasLobby.stand(parent: Instance, cf: CFrame, prompt: { name: string, action: string, object: string }, phone: boolean, dragon: boolean?): any
 	local m = modelAt(nil, "WeihnachtsStand", cf)
 	m:SetAttribute("Zone", "Christmas")
 	m:SetAttribute("AccentColor", RED)
@@ -572,8 +573,25 @@ function ChristmasLobby.stand(parent: Instance, cf: CFrame, prompt: { name: stri
 					ChristmasLobby.signText(p, "CHRISTMAS SHOP")
 				end
 			elseif p.Name == "WeihnachtsEi" then
+				local egg = p
+				if dragon then
+					local ok, own = pcall(function()
+						return (require(script.Parent:FindFirstChild("SecretEgg") :: ModuleScript) :: any).build(true, "ChristmasDragon")
+					end)
+					if ok and own then
+						local box, size = own:GetBoundingBox()
+						local low = own:GetPivot().Position.Y - (box.Position.Y - size.Y / 2)
+						own:PivotTo(cf * CF(2.75, 4.5 + low, -3.7))
+						own.Name = "DrachenEi"
+						own.Parent = hut
+						p.Parent = nil
+						egg = own
+					else
+						warn(`[ChristmasLobby] Drachen-Ei: {own}`)
+					end
+				end
 				local parts: { BasePart } = {}
-				for _, d in p:GetDescendants() do
+				for _, d in egg:GetDescendants() do
 					if d:IsA("BasePart") then
 						table.insert(parts, d)
 					end

@@ -4,6 +4,7 @@ local DeviceMode = require(game:GetService("ReplicatedStorage").Shared.Modules.D
 local Draw = require(script.Parent.RaidFxDraw)
 local Audio = require(script.Parent.RaidFxAudio)
 local SantaFx = require(script.Parent.SantaFx)
+local KrampusFx = require(script.Parent.KrampusFx)
 
 local RaidFx = {}
 local V, rgb = Vector3.new, Color3.fromRGB
@@ -15,7 +16,10 @@ local themes: { [string]: { Color3 } } = {
 	Frostveil = { rgb(46, 165, 255), rgb(167, 252, 255) },
 	Stormhorn = { rgb(159, 79, 255), rgb(255, 218, 62) },
 	SantaClausRex = { rgb(232, 34, 50), rgb(150, 228, 255) }, -- 21.12.2026 Weihnachts-Boss (SantaFx)
+	KrampusDragon = { rgb(255, 78, 26), rgb(255, 190, 60) }, -- 22.12.2026 Boss der Drachenwelt (KrampusFx)
 }
+-- Bosse mit eigenen Attacken-Bildern je Attacke
+local ownFx: { [string]: any } = { SantaClausRex = SantaFx, KrampusDragon = KrampusFx }
 local lead: { [string]: number } = { Intro = 0.9, Result = 0.44, Boss = 1.5 }
 type Event = {
 	kind: string, at: number, big: boolean, from: Vector3, to: Vector3,
@@ -38,7 +42,8 @@ function RaidFx.new(parent: Instance, bossId: string, frame: CFrame, scale: numb
 	local palette = themes[bossId] or themes.CinderKing
 	local color, glow = palette[1], palette[2]
 	local storm, ice = bossId == "Stormhorn", bossId == "Frostveil"
-	local santa: any = if bossId == "SantaClausRex" then SantaFx.new(draw, lite) else nil
+	local ownModule = ownFx[bossId]
+	local own: any = if ownModule then ownModule.new(draw, lite) else nil
 	local skill: string? = nil
 	local events: { Event } = {}
 	local fx = {}
@@ -88,8 +93,8 @@ function RaidFx.new(parent: Instance, bossId: string, frame: CFrame, scale: numb
 	-- stepped lightning. The entire marked strip detonates at the same time.
 	local function boss(e: Event, t: number, span: number)
 		local base = floor(e.to)
-		if santa then
-			santa.attack(e, t, base, span)
+		if own then
+			own.attack(e, t, base, span)
 			return
 		end
 		local source = e.from
@@ -244,8 +249,8 @@ function RaidFx.new(parent: Instance, bossId: string, frame: CFrame, scale: numb
 	function fx:step(now: number)
 		-- Server warnings may be delayed, moved or cancelled. Only a native
 		-- Strikes impact marker is allowed to release the elemental burst.
-		if santa then
-			santa.aura(center + V(-86, 1.2, 0), now % 1000)
+		if own then
+			own.aura(center + V(-86, 1.2, 0), now % 1000)
 		end
 		local pending = warning
 		if pending and now > pending.at + 0.6 then
@@ -261,7 +266,7 @@ function RaidFx.new(parent: Instance, bossId: string, frame: CFrame, scale: numb
 		for i = #events, 1, -1 do
 			local e = events[i]
 			local t = now - e.at
-			if t > (if e.kind == "Result" then 2.16 elseif e.kind == "Intro" then 1.3 elseif santa then SantaFx.life[e.skill or ""] or 1.2 else 0.88) then
+			if t > (if e.kind == "Result" then 2.16 elseif e.kind == "Intro" then 1.3 elseif own then ownModule.life[e.skill or ""] or 1.2 else 0.88) then
 				table.remove(events, i)
 			elseif t >= -lead[e.kind] then
 				if not e.wound and t < -0.15 then

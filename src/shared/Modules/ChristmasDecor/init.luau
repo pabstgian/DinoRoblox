@@ -88,20 +88,23 @@ if Christmas.egg and Christmas.egg.dinos then
 		end
 	end
 end
-for _, id in { "XmasRaptor", "XmasAnky", "XmasLongneck", "XmasTrike", "SantaRex", "SantaClausRex" } do
+for _, dragon in Christmas.eggFor("dragon").dinos do -- 22.12.2026: auch die 5 Weihnachts-Drachen bringen ihren Schmuck selbst mit
+	ownDecor[dragon.id] = true
+end
+for _, id in { "XmasRaptor", "XmasAnky", "XmasLongneck", "XmasTrike", "SantaRex", "SantaClausRex", "KrampusDragon" } do
 	ownDecor[id] = true
 end
-if Christmas.boss and Christmas.boss.id then
-	ownDecor[Christmas.boss.id] = true
+for _, boss in Christmas.bosses or { Christmas.boss } do -- 22.12.2026: beide Bosse
+	ownDecor[boss.id] = true
 end
 
 local strongest: string? = nil
 function ChristmasDecor.sleighDragon(): string
 	if not strongest then
 		local best, id = -1, ""
-		for dragonId, slot in Dragons.byId do
+		for dragonId, entry in Dragons.byId do
 			local ok, r = pcall(Data.getCombatRating, dragonId)
-			if ok and type(r) == "number" and r > best and not slot.parents then -- 22.12.2026: ohne die Labor-Hybride, der Schlitten bleibt beim selben Drachen
+			if ok and (entry :: any).kind ~= "Christmas" and not (entry :: any).parents and type(r) == "number" and r > best then
 				best, id = r, dragonId
 			end
 		end

@@ -259,7 +259,7 @@ local function craterFits(result, size)
 	end
 	if hit and hit:IsA("BasePart") then
 		local smallest = math.min(hit.Size.X, hit.Size.Z)
-		if hit.Shape ~= Enum.PartType.Block and hit:IsA("Part") then
+		if hit:IsA("Part") and hit.Shape ~= Enum.PartType.Block then
 			smallest = math.min(hit.Size.X, hit.Size.Y, hit.Size.Z)
 		end
 		if smallest < 10 then

@@ -269,15 +269,19 @@ end
 local function growEggOf(profile: Profile): string
 	return Eggs.highestOpenAge(profile.ageProgress) .. "_7"
 end
+--- 22.12.2026: Weihnachts-Drachen nach der höchsten offenen Drachen-Insel (extra.DragonProgress)
+local function growDragonEggOf(profile: Profile): string
+	return Eggs.highestOpenAge(Dragons.savedProgress(profile)) .. "_7"
+end
 local function growChristmasDinos(profile: Profile): number
-	return Christmas.growDinos(profile.dinos, growEggOf(profile))
+	return Christmas.growDinos(profile.dinos, growEggOf(profile), growDragonEggOf(profile))
 end
 
 --- Trägt einen fertigen Dino ein. Rückgabe: true, wenn das Lexikon dadurch einen neuen Eintrag bekam.
 local function insertDino(profile: Profile, dino: DinoInstance): boolean
 	local count = ProfileOps.getDinoCount(profile)
 	if Christmas.isGrowing(dino) then -- auch nach einem Handel: gleich auf dem Stand des neuen Besitzers
-		Christmas.growDinos({ dino }, growEggOf(profile))
+		Christmas.growDinos({ dino }, growEggOf(profile), growDragonEggOf(profile))
 	end
 	profile.dinos[dino.uid] = dino
 	dinoCounts[profile] = count + 1
@@ -1397,40 +1401,12 @@ export type RebirthResult = {
 }
 
 --[[
-	19.12.2026 (Wunsch des Nutzers: "falls du welche speichern willst, geh jetzt zum Park"): Welche Dinos überstehen
-	den nächsten Rebirth? uid -> Grund. Muss VOR dem Zurücksetzen von ageProgress und park.placements laufen.
-	  "paid"  Robux-Dino (Tresor)      "gift"  einmaliges Godly-Geschenk oder mitwachsender Gratis-Dino (22.12.2026)
-	  "park"  steht gerade im Park
-	21.12.2026: "park" bekommt dino.saved = true und bleibt für immer im Park (siehe ProfileOps.exhibitSet), Inventar und Team verlieren ihn.
-]]
-function ProfileOps.rebirthKeeps(profile: Profile): { [string]: string }
-	local parked: { [string]: boolean } = {}
-	for _, placement in profile.park.placements do
-		parked[placement.uid] = true
-	end
-	local result: { [string]: string } = {}
-	for uid, dino in profile.dinos do
-		if dino.paid == true then
-			result[uid] = "paid"
-		elseif profile.extra.GodlyPairGrantedAt ~= nil and table.find(GODLY_PAIR, dino.dinoId) ~= nil then
-			result[uid] = "gift"
-		elseif Eggs.growAge(dino.egg) ~= nil then
-			result[uid] = "gift"
-		elseif parked[uid] then
-			result[uid] = "park"
-		end
-	end
-	return result
-end
-
---[[
 	Rebirth des ganzen Kontos in EINEM Schritt (erst alles prüfen, dann alles ändern, wartet nie).
-	Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): ALLE Dinos und Hybride BLEIBEN (Inventar, Team, Pets, Park,
-	Favoriten, Sperren, fossilisiert bleibt fossilisiert); nur ihr Level geht auf 1 und ihre XP auf 0.
-	Setzt Glücks-Siege, Glücks-Züge, Siegesserie und Welten zurück, zieht den Preis ab und erhöht rebirth.count.
-	Münzen-Wirtschaft 08.12.2026: setzt die Münzen (coins) auf 0.
-	Unberührt: Dinos (bis auf Level/XP), Lexikon, Trophäen, Fossil-Trophäen, Statistiken, Saison-Pass, Tränke,
-	Plätze, Briefkasten (mailbox), Freischaltungen (unlocks), Traits.
+	22.12.2026 (Wunsch des Nutzers, ersetzt den vollen Reset vom 15.12.2026):
+	  Weg:    Level und XP ALLER Dinos und Drachen (auf Level 1), Münzen und Dragon Scales (auf den Startwert),
+	          Fossilien und Dragon Crystals (auf 0), Rebirth-Punkte (Siege und Züge).
+	  Bleibt: alle Dinos und Drachen, Team, Pets, Favoriten, Park samt Ausbau, Trainer/Bosse/Eier beider Welten, Lexikon,
+	          Trophäen, Traits, Tränke, Käufe, Plätze, Statistiken, Saison-Pass, Briefkasten.
 	Abgelehnt (ohne Änderung), solange ein Handel vorbereitet ist oder ein Dino in einem Handel steckt.
 ]]
 function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean, string?, RebirthResult?)
@@ -1539,80 +1515,33 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 
 	-- ===== Ab hier nur noch Zuweisungen (nichts kann mehr scheitern) =====
 	ProfileOps.switchWallet(profile, false)
-	local removedDinos = ProfileOps.getDinoCount(profile)
 	local coinsLost = tonumber(profile.coins) or 0
-	-- Welle E 08.12.2026: Dinos bleiben, nur Level 1 und XP 0. Team, Pets, Park, Favoriten und Sperren
-	-- bleiben unverändert (Verweise auf dieselben uids).
-	-- 15.12.2026 (Wunsch des Nutzers): voller Reset. Weg: alle Dinos/Hybride, Team, Pets, Park samt Ausbau,
-	-- Favoriten, Münzen. Bleibt: Lexikon, Trophäen, Traits, Fossilien, Tränke, Käufe, Statistiken.
-	-- Tresor und das einmalige Godly-Geschenk bleiben auf Level 1.
-	-- 19.12.2026 (Wunsch des Nutzers): Dinos im Park bleiben auch, siehe ProfileOps.rebirthKeeps.
+	-- 22.12.2026 (Wunsch des Nutzers): alle Dinos und Drachen bleiben, nur ihr Level beginnt neu
 	local kept = 0
-	local keeps = ProfileOps.rebirthKeeps(profile)
-	for uid, dino in profile.dinos do
-		local why = keeps[uid]
-		if why ~= nil then
-			dino.level = 1
-			dino.xp = 0
-			if why == "park" then
-				(dino :: any).saved = true
-			end
-			kept += 1
-		else
-			profile.dinos[uid] = nil
+	local levelReset = 0
+	for _, dino in profile.dinos do
+		if dino.level > 1 then
+			levelReset += 1
 		end
+		dino.level = 1
+		dino.xp = 0;
+		(dino :: any).saved = nil -- keine Ausstellungsstücke mehr: jeder Dino bleibt benutzbar
+		kept += 1
 	end
-	ProfileOps.recount(profile) -- sonst zählt das Inventar die alten Dinos weiter
-	table.clear(profile.team)
-	table.clear(profile.companions)
-	-- 21.12.2026 (Wunsch des Nutzers): die Dinos im Park bleiben dort stehen (nur der Ausbau geht zurück)
-	for slotKey, placement in profile.park.placements do
-		if profile.dinos[placement.uid] == nil then
-			profile.park.placements[slotKey] = nil
-		end
-	end
-	if type(profile.extra) == "table" then
-		local extra: any = profile.extra
-		extra.ParkTycoon = nil
-		extra.ParkTycoonDragon = nil -- 21.12.2026: alle drei Parks beginnen neu (Config/ParkThemes extraKey)
-		extra.ParkTycoonOcean = nil
-		extra.DrawPity = 0
-		extra.DragonProgress = nil -- 20.12.2026: Drachenwelt beginnt wie die Dino-Zeitalter neu
-		extra.WorldTeam = nil -- 22.12.2026: beide Teams leer
-		if type(extra.DragonWallet) == "table" then -- Scales wie die Münzen neu, Crystals bleiben wie die Fossilien
-			extra.DragonWallet.coins = ProfileTypes.DEFAULT_START_COINS * Dragons.coinFactor
-		end
-		if type(extra.Inventory) == "table" then
-			local old = extra.Inventory.favorites
-			local favorites = {}
-			if type(old) == "table" then
-				for key, value in old do
-					if type(key) == "string" and profile.dinos[key] then
-						favorites[key] = value
-					elseif type(value) == "string" and profile.dinos[value] then
-						table.insert(favorites, value)
-					end
-				end
-			end
-			extra.Inventory.favorites = favorites
-		end
+	-- Beide Konten: Münzen/Scales auf den Startwert, Fossilien/Crystals auf 0
+	profile.coins = ProfileTypes.DEFAULT_START_COINS
+	profile.currency = 0
+	local wallet = if type(profile.extra) == "table" then (profile.extra :: any).DragonWallet else nil
+	if type(wallet) == "table" then
+		wallet.coins = ProfileTypes.DEFAULT_START_COINS * Dragons.coinFactor
+		wallet.currency = 0
 	end
 
+	-- Rebirth-Punkte beginnen bei 0
 	profile.battle.luckWins = 0
-	profile.battle.winStreak = 0
 	record.draws = 0
 	record.gifts = {}
 
-	table.clear(profile.worlds.unlocked)
-	table.insert(profile.worlds.unlocked, spec.startWorld) -- Start-Zeitalter (Worlds.startStage = "Trias")
-	-- Eier statt Packs 09.12.2026: Trainer-/Boss-Fortschritt aller Zeitalter zurück (Eier wieder nur Trias_1).
-	profile.ageProgress = {}
-	growChristmasDinos(profile) -- 21.12.2026: Weihnachts-Dinos beginnen wieder klein
-
-	profile.currency -= price
-	-- Münzen-Wirtschaft 08.12.2026 (Designer): Münzen auf 0. Fossilien bleiben (minus Preis).
-	-- Startmünzen wie ein neuer Spieler, damit man wieder Eier kaufen kann
-	profile.coins = ProfileTypes.DEFAULT_START_COINS
 	record.count = newCount
 	record.lastAt = now
 	record.spent = math.min(record.spent + price, Config.MaxSafeInteger)
@@ -1636,9 +1565,9 @@ function ProfileOps.rebirth(profile: Profile, spec: any, now: number): (boolean,
 		count = newCount,
 		price = price,
 		coinsLost = coinsLost,
-		removed = removedDinos - kept,
+		removed = 0,
 		kept = kept,
-		levelReset = 0,
+		levelReset = levelReset,
 		trophyNew = trophyId ~= nil,
 		giftsReturned = 0,
 		giftsLost = 0,

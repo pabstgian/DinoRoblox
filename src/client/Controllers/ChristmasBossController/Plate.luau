@@ -1,7 +1,8 @@
 --!strict
 --[[
-	Plate – die zwei Tafeln des Weihnachts-Bosses (21.12.2026): grosse Ansage oben Mitte mit Countdown und JOIN-Knopf,
+	Plate – die zwei Tafeln der Weihnachts-Bosse (21.12.2026): grosse Ansage oben Mitte mit Countdown und JOIN-Knopf,
 	kleine Tafel für Kampf, Ei-Öffnen und Angemeldete. Nur Aufbau und Setzen, den Ablauf macht ChristmasBossController.
+	22.12.2026: für beide Bosse dieselben Tafeln, Plate.paint setzt Bild und Farben (LOOKS).
 ]]
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -17,6 +18,18 @@ local gold, green = Theme.families.amber, Theme.buttons.confirm
 local red = { top = Color3.fromHex("FF5A5F"), bottom = Color3.fromHex("B8141F") }
 local night = Color3.fromHex("5A0E1C")
 local frost = Color3.fromHex("D9F4FF")
+-- Farben der Tafel und des Bild-Kreises, Kamera auf den Kopf (Modell 10 Studs lang)
+local LOOKS: { [string]: any } = {
+	dino = {
+		id = "SantaClausRex", plate = { top = red.top, bottom = night }, disc = { top = frost, bottom = Theme.families.blue.top },
+		center = Vector3.new(0, 4.4, -3.4), from = Vector3.new(-0.62, 0.1, -1), distance = 17,
+	},
+	dragon = {
+		id = "KrampusDragon", plate = { top = Color3.fromHex("E2571B"), bottom = Color3.fromHex("2B0B1E") },
+		disc = { top = Color3.fromHex("FFE3A6"), bottom = Color3.fromHex("E0641C") },
+		center = Vector3.new(-0.65, 4.75, -3.3), from = Vector3.new(-0.66, 0.06, -1), distance = 19,
+	},
+}
 local Z = 5
 
 local function new(class: string, props: { [string]: any }, parent: Instance): any
@@ -127,11 +140,11 @@ local function snowfall(frame: Frame, w: number, h: number, count: number)
 end
 
 -- Tafel: dunkles Rot, Goldrand, Schneedecke oben, ruhiger Schneefall dahinter
-local function base(gui: Instance, name: string, w: number, h: number, radius: number, flakes: number): (Frame, UIScale)
+local function base(gui: Instance, name: string, w: number, h: number, radius: number, flakes: number): (Frame, UIScale, UIGradient)
 	local frame = box(gui, name, 0, 0, w, h, C.white, radius, 1)
 	frame.Visible = false
 	outline(frame, 3.5)
-	gradient(frame, { top = red.top, bottom = night }, 78)
+	local back = gradient(frame, LOOKS.dino.plate, 78)
 	local rim = box(frame, "Rim", 2, 2, w - 4, h - 4, nil, radius - 2, 3)
 	gradient(outline(rim, 2.5, C.white), gold)
 	if Theme.studs.enabled then
@@ -144,15 +157,15 @@ local function base(gui: Instance, name: string, w: number, h: number, radius: n
 	end
 	snowfall(frame, w, h, flakes)
 	snowCap(frame, w, radius - 2, if h > 80 then 1 else 0.62)
-	return frame, new("UIScale", {}, frame)
+	return frame, new("UIScale", {}, frame), back
 end
 
-local function badge(parent: Instance, d: number): Frame
-	local ring = box(parent, "Santa", 0, 0, d, d, C.white, math.floor(d / 2), 6)
+local function badge(parent: Instance, d: number): (any, UIGradient)
+	local ring = box(parent, "Boss", 0, 0, d, d, C.white, math.floor(d / 2), 6)
 	gradient(ring, gold)
 	outline(ring, 3)
 	local inner = box(ring, "Face", 5, 5, d - 10, d - 10, C.white, math.floor(d / 2), 6)
-	gradient(inner, { top = frost, bottom = Theme.families.blue.top })
+	local disc = gradient(inner, LOOKS.dino.disc)
 	-- Kopf des Bosses, etwas grösser als der Ring: Mütze und Eisgeweih schauen heraus (gefüllt von Plate.paint)
 	local picture = new("ViewportFrame", {
 		Name = "Picture", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.43),
@@ -160,16 +173,14 @@ local function badge(parent: Instance, d: number): Frame
 		LightDirection = Vector3.new(0.5, -0.9, 0.9), ZIndex = 8,
 	}, ring)
 	local camera = new("Camera", { FieldOfView = 20 }, picture)
-	local center = Vector3.new(0, 4.4, -3.4)
-	camera.CFrame = CFrame.lookAt(center + Vector3.new(-0.62, 0.1, -1).Unit * 17, center)
 	picture.CurrentCamera = camera
-	return ring
+	return ring, disc
 end
 
---- Kopf von Santa Claus Rex als starres Modell (Länge 10 Studs, vorne = -Z), nur Kopf, Kiefer und Hals.
-local function headModel(): Model
+--- Kopf des Bosses als starres Modell (Länge 10 Studs, vorne = -Z), nur Kopf, Kiefer und Hals.
+function Plate.headModel(id: string): Model
 	local Boss: any = require(script.Parent.Parent.Parent:WaitForChild("Raids"):WaitForChild("Boss") :: ModuleScript)
-	local full: Model = Boss.build("SantaClausRex", 10)
+	local full: Model = Boss.build(id, 10)
 	full:PivotTo(CFrame.identity)
 	local holder: { [Instance]: Instance } = {}
 	local jointName: { [Instance]: string } = {}
@@ -208,20 +219,44 @@ local function headModel(): Model
 	return head
 end
 
---- Bild des Bosses einsetzen (einmal, beim ersten Zeigen; gebaut wird nebenbei).
-function Plate.paint(view: any)
-	if view.painted then
+--- Farben und Bild dieses Bosses einsetzen (key = "dino" | "dragon"). Jeder Kopf wird nur einmal gebaut, nebenbei.
+function Plate.paint(view: any, key: string)
+	if view.painted == key then
 		return
 	end
-	view.painted = true
+	view.painted = key
+	local look = LOOKS[key]
+	for _, item in view.backs do
+		item.Color = ColorSequence.new(look.plate.top, look.plate.bottom)
+	end
+	for _, item in view.discs do
+		item.Color = ColorSequence.new(look.disc.top, look.disc.bottom)
+	end
+	local pictures = { view.face.Picture, view.miniFace.Picture }
+	for _, picture in pictures do
+		picture.CurrentCamera.CFrame = CFrame.lookAt(look.center + look.from.Unit * look.distance, look.center)
+	end
+	local function show()
+		for other, heads in view.heads do
+			for i, head in heads do
+				head.Parent = if other == view.painted then pictures[i] else nil
+			end
+		end
+	end
+	if view.heads[key] then
+		show()
+		return
+	end
+	view.heads[key] = {}
+	show()
 	task.spawn(function()
-		local ok, head = pcall(headModel)
+		local ok, head = pcall(Plate.headModel, look.id)
 		if not ok then
 			warn("[ChristmasBoss] Bild: " .. tostring(head))
 			return
 		end
-		head:Clone().Parent = view.miniFace.Picture
-		head.Parent = view.face.Picture
+		view.heads[key] = { head, head:Clone() }
+		show()
 	end)
 end
 
@@ -253,9 +288,9 @@ end
 function Plate.build(gui: Instance): any
 	local W, H, MW, MH = Plate.W, Plate.H, Plate.MINI_W, Plate.MINI_H
 	local phone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-	local frame, scale = base(gui, "Panel", W, H, 22, if phone then 12 else 20)
+	local frame, scale, back = base(gui, "Panel", W, H, 22, if phone then 12 else 20)
 	frame.AnchorPoint = Vector2.new(0.5, 0)
-	local face = badge(frame, 92)
+	local face, disc = badge(frame, 92)
 	face.Position = UDim2.fromOffset(-20, 10)
 	local title = label(frame, "Title", 84, 9, 330, 40, 36)
 	gradient(title, { top = Color3.fromHex("FFFCC0"), bottom = gold.top })
@@ -266,8 +301,8 @@ function Plate.build(gui: Instance): any
 	local info = label(frame, "Info", W - 166, 82, 154, 22, 17, true)
 	local close = button(frame, "Close", W - 20, -14, 36, 36, "X", 21, Theme.buttons.deny)
 
-	local mini, miniScale = base(gui, "Compact", MW, MH, 16, if phone then 6 else 9)
-	local miniFace = badge(mini, 52)
+	local mini, miniScale, miniBack = base(gui, "Compact", MW, MH, 16, if phone then 6 else 9)
+	local miniFace, miniDisc = badge(mini, 52)
 	miniFace.Position = UDim2.fromOffset(-14, 3)
 	local miniTitle = label(mini, "Title", 44, 5, 166, 24, 20)
 	local miniTime = label(mini, "Time", MW - 88, 5, 78, 24, 23, true)
@@ -278,6 +313,7 @@ function Plate.build(gui: Instance): any
 	return {
 		frame = frame, scale = scale, title = title, sub = sub, fill = fill, join = join, pulse = pulse, info = info, close = close,
 		face = face, miniFace = miniFace, mini = mini, miniScale = miniScale, miniTitle = miniTitle, miniTime = miniTime, miniFill = miniFill, miniJoin = miniJoin,
+		backs = { back, miniBack }, discs = { disc, miniDisc }, heads = {}, painted = nil,
 	}
 end
 

@@ -432,9 +432,10 @@ function EggShow.attachOdds(view: any, eggId: string?, shell: string?): boolean
 	if type(shell) == "string" and shell:sub(1, 7) == "Secret_" then
 		local SecretEggs = require(config:WaitForChild("SecretEggs") :: ModuleScript) :: any
 		chance = nil
-		-- 21.12.2026 Weihnachts-Ei: feste Prozente aus Config/Christmas
-		if shell == "Secret_Christmas" then
-			for _, entry in (require(config:WaitForChild("Christmas") :: ModuleScript) :: any).egg.dinos do
+		-- 21.12.2026 Weihnachts-Eier (22.12.2026: auch das der Drachenwelt): feste Prozente aus Config/Christmas
+		if shell == "Secret_Christmas" or shell == "Secret_ChristmasDragon" then
+			local world = if shell == "Secret_ChristmasDragon" then "dragon" else "dino"
+			for _, entry in (require(config:WaitForChild("Christmas") :: ModuleScript) :: any).eggFor(world).dinos do
 				if entry.id == view.card.dinoId then
 					chance = entry.percent / 100
 				end

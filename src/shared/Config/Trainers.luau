@@ -87,8 +87,10 @@ Trainers.ageScale = { Trias = 1, Jura = 1.32, Kreide = 1.39, Eiszeit = 2.29 } ::
 --- (×1,5, also etwas mehr als das Glück, das je Rebirth ×1,25 wächst): 1 Rebirth ×1,5, 5 ×7,6, 10 ×58. Ab
 --- rebirthScaleMaxCount Rebirths wächst er nicht mehr (sonst laufen die Werte über alle Grenzen).
 --- 15.12.2026 (Wunsch des Nutzers): Trainer in jedem Durchgang gleich stark, Faktor 1 (vorher 1.5).
-Trainers.rebirthScale = 1
-Trainers.rebirthScaleMaxCount = 30
+--- 22.12.2026 (Wunsch des Nutzers): Kampfwert der Trainer und Bosse je Rebirth +3 % (Arena geht nach dem Rebirth
+--- weiter). Nur im Hintergrund, steht nirgends im Rebirth-Fenster.
+Trainers.rebirthScale = 1.03
+Trainers.rebirthScaleMaxCount = 100
 
 --- 13.12.2026 ("Wenn man die Trainer besiegt, sollte man 40 % weniger Geld bekommen"): Faktor auf alle Münzen
 --- eines Trainer- oder Boss-Siegs: die Einmal-Belohnung reward.coins (Trainers.rewardCoins, auch in der Anzeige

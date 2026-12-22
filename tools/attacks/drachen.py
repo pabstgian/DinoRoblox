@@ -37,14 +37,14 @@ SCENES = {
     "coil": "serpent eel vine chain", "shield": "plate frill shell", "cage": "ribs thorns",
     "spikes": "spike plate pillar thorn crystal", "wave": "", "vortex": "", "prison": "crystal",
     "arms": "neck vine root", "bubble": "", "fissure": "", "geyser": "", "portal": "hand tooth tail",
-    "storm": "rain hail storm", "monolith": "pillar plate crystal", "meteor": "rock ice egg sun star spear",
-    "volley": "feather blade rock bone shell quill thorn icicle", "sonic": "notes hex spike round",
-    "disc": "ball moon crest shell saw sun", "stream": "", "drill": "",
+    "storm": "rain hail storm", "monolith": "pillar plate crystal", "meteor": "rock ice egg sun star spear gift cookie bell",
+    "volley": "feather blade rock bone shell quill thorn icicle cane snowball gumdrop", "sonic": "notes hex spike round",
+    "disc": "ball moon crest shell saw sun mint flake", "stream": "", "drill": "",
 }
 KEYS = set("kind el n scale from tear twist roll spin cut path surround pattern twin own whirl travels pose".split())
 VALS = {"from": "front ground side sky", "cut": "cross side up down", "path": "over sweep down punch",
         "pattern": "row ring fan cross zig", "pose": "fan halo orbit lift"}
-ANZAHL = {"C": (1, 2, 1), "R": (2, 3, 1), "E": (2, 4, 1), "L": (2, 4, 2), "M": (2, 5, 2), "S": (2, 6, 2)}  # normal-fx, bubble-fx, Szenen
+ANZAHL = {"C": (1, 2, 1), "R": (2, 3, 1), "E": (2, 4, 1), "L": (2, 4, 2), "M": (2, 5, 2), "S": (2, 6, 2), "W": (2, 5, 2)}  # normal-fx, bubble-fx, Szenen
 
 bad = []
 
@@ -119,7 +119,9 @@ for l in read(P("docs", "drachen", "drachen_daten.txt")).split("\n"):
 PLATZ = sorted(slots)   # die 124 Drachen mit Dino-Platz (nur diese trägt das Skript in Config/Dragons ein)
 for m in re.finditer(r"\| \*\*(\w+)\*\* \| (\w)\w+ \| \d+ \|", read(P("docs", "drachen", "drachen-neu26.md"))):
     slots[m[1]] = ("", m[2])
-rows = [r.split(" ;; ") for f in ("drachen.txt", "drachen_neu26.txt")
+for n in ("Ginger", "Snow", "Candy", "Ice", "Krampus"):   # 22.12.2026: Weihnachts-Drachen (W = immer zwei Szenen)
+    slots["XmasDragon" + n] = ("", "S" if n == "Krampus" else "W")
+rows = [r.split(" ;; ") for f in ("drachen.txt", "drachen_neu26.txt", "drachen_weihnacht.txt")
         for r in read(P("tools", "attacks", f)).split("\n") if r and r[0] != "#"]
 names = [r[0].strip() for r in rows]
 if sorted(names) != sorted(slots):
@@ -230,6 +232,11 @@ EXTRA.update({   # die 26 Drachen für Secret, Limited und Hybrid
     "Gemgrove": [osc("Flower1", "x", 0.07, 0.25), osc("Flower2", "x", 0.07, 0.25, 1.4)],
     "Glaciohydra": [x for i in range(1, 5) for x in kopf(f"H{i}", 2, i * 1.45)],
 })
+EXTRA.update({   # 22.12.2026: die 5 Weihnachts-Drachen
+    "XmasDragonGinger": [osc("Star", "z", 0.1, 0.45)],
+    "XmasDragonIce": [osc("Star", "ty", 0.12, 0.3), osc("Star", "sy", 0, 0.1), osc("Flake", "x", 0.08, 0.35)],
+    "XmasDragonKrampus": pair("Wing2", 0.12, 0.35, -0.6) + pair("WingTip2", 0.08, 0.35, -1.5) + [osc("Bell", "z", 0.2, 0.6), osc("Bell", "x", 0.12, 0.45, 1)],
+})
 EXTRA["Iridrax"] = [(j.replace("SIDE", j[-1])[:-1] if "SIDE" in j else j, *r) for j, *r in EXTRA["Iridrax"]]
 OWN = {  # Gangart und Haltung, wo der Bauplan allein nicht passt
     "Personax": dict(gait="wingWalk", airborne=False, wingFlapIdle=0, wingSpread=False, stepHz=1.0, strideK=3.5, frontSwing=0.3),
@@ -244,6 +251,7 @@ OWN = {  # Gangart und Haltung, wo der Bauplan allein nicht passt
     "Gravitor": dict(gait="fly", wingFlapIdle=0.14, wingFlapWalk=0.35, wingHz=0.8, wingIdleHz=0.5),
     "Solarion": dict(rearUp=0.4),
     "Frostvine": dict(tailWagIdle=0.25, tailWag=0.35, tailLag=0.8),
+    "XmasDragonKrampus": dict(rearUp=0.4),
     "Frosthorn": dict(rearUp=0.3), "Cryophoenix": dict(roarStyle="rear"),
 }
 prof = []

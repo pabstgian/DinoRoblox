@@ -1677,7 +1677,7 @@ return function(ctx)
 		potions = "You can use your potions in the inventory.",
 		server = "For everyone on the server. Every purchase adds more time.",
 		coins = "Coins for eggs. You get exactly the amount on the card.",
-		fossils = "Fossils for eggs, rebirths and more.",
+		fossils = "Fossils for eggs, fusions and more.",
 		eggs = "Reduced price when you buy 3 or 10 eggs. Tap Odds to see the chances.",
 		season = "Season pass: premium track and levels.",
 	}

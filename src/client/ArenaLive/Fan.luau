@@ -65,7 +65,7 @@ end
 
 -- The club crest has a gold-edged diamond behind a square portrait or
 -- three ivory claw marks. Both designs read without a floating UI.
-local function supporterGear(hand: BasePart, kind: string, team: Color3, userId: number, s: number, lite: boolean)
+local function supporterGear(hand: BasePart, kind: string, team: Color3, userId: number, s: number, lite: boolean, tint: {[BasePart]: string})
 	local banner = kind == "Banner"
 	local flag = kind == "Flag"
 	local function pos(x: number, y: number, z: number)
@@ -74,6 +74,7 @@ local function supporterGear(hand: BasePart, kind: string, team: Color3, userId:
 	local size = if banner then V(4.12, 1.48, .11) elseif flag then V(2.74, 1.88, .1) else V(1.72, 1.72, .13)
 	local shift = if banner then V(-1.38, .66, -.26) elseif flag then V(-1.37, 2.26, 0) else V(0, .38, -.43)
 	local cloth = part(hand, kind, hand.CFrame * cf(shift*s), size*s, team)
+	tint[cloth] = "team"
 	local grip = joint("Grip", hand, cloth, Vector3.zero)
 	if flag then
 		fixed(cloth, "Staff", pos(1.37, -.92, 0), V(.11, 4.08, .11)*s, ink)
@@ -98,6 +99,7 @@ local function supporterGear(hand: BasePart, kind: string, team: Color3, userId:
 	end
 	if flag and not lite then
 		local flap = part(cloth, "Fly", cloth.CFrame * pos(-1.79, 0, 0), V(.85, 1.87, .09)*s, team)
+		tint[flap] = "team"
 		fixed(flap, "Edge", pos(-.32, 0, -.05), V(.14, 1.87, .045)*s, cream)
 		return grip, joint("Flutter", cloth, flap, V(-1.37, 0, 0)*s)
 	end
@@ -139,16 +141,55 @@ local function skeleton(model: Model): {[string]:any}?
 	return joints
 end
 
-local originals: {[string]:Model} = {}
-local function sourceFor(female: boolean): Model?
+-- 22.12.2026 (Meldung des Nutzers: Kampf ruckelt): Aus 225 Objekten je Figur werden rund 60. Es bleiben Körperteile, Gelenke,
+-- ihre Attachments und die Gesichtssteuerung. Humanoid, Skalierungs-Werte, Kleider-Hüllen und Zusatz-Gelenke braucht
+-- ein Zuschauer nicht, er sieht ohne sie gleich aus.
+local function strip(model: Model)
+	local keep: {[Instance]: boolean} = {}
+	for _, d in model:GetDescendants() do
+		local ends: {Instance?} = {}
+		if d:IsA("AnimationConstraint") then ends = {d.Attachment0 :: Instance?, d.Attachment1 :: Instance?} end
+		for _, start in ends do
+			local at: Instance? = start
+			while at and at ~= model do
+				keep[at] = true
+				at = at.Parent
+			end
+		end
+	end
+	for _, d in model:GetDescendants() do
+		if d.Parent and (d:IsA("ValueBase") or d:IsA("WrapTarget") or d:IsA("BallSocketConstraint")
+			or d:IsA("NoCollisionConstraint") or d:IsA("Humanoid") or (d:IsA("Attachment") and not keep[d])) then
+			d:Destroy()
+		end
+	end
+end
+
+-- Heights per unit of scale, measured once on the neutral pose of the template.
+type Base = {model: Model, stand: number, sit: number, head: number}
+local originals: {[string]:Base} = {}
+local function sourceFor(female: boolean): Base?
 	local name = if female then "Woman" else "Man"
 	local ready = originals[name]
-	if ready and ready.Parent then return ready end
+	if ready then return ready end
 	local folder = Storage:FindFirstChild("ArenaSupporters")
 	local rig = folder and folder:FindFirstChild(name)
 	if rig and rig:IsA("Model") and rig:FindFirstChild("HumanoidRootPart") and rig:FindFirstChildOfClass("Humanoid") and skeleton(rig) then
-		originals[name] = rig
-		return rig
+		local model = rig:Clone()
+		strip(model)
+		local body = model :: any
+		local unit = model:GetScale()
+		local rootY = body.HumanoidRootPart.Position.Y
+		local floorY = math.min(body.LeftFoot.Position.Y - body.LeftFoot.Size.Y/2, body.RightFoot.Position.Y - body.RightFoot.Size.Y/2)
+		local hipY = body.LowerTorso.Position.Y - body.LowerTorso.Size.Y/2
+		local made: Base = {
+			model = model,
+			stand = (rootY - floorY)/unit,
+			sit = (rootY - hipY)/unit + .18,
+			head = (body.Head.Position.Y - rootY)/unit,
+		}
+		originals[name] = made
+		return made
 	end
 	return nil
 end
@@ -163,7 +204,8 @@ local sizes = {
 function Fan.new(parent: Instance, base: CFrame, scale: number, outfit: any, team: Color3, userId: number, gear: string, seed: number, lite: boolean?)
 	local source = sourceFor(outfit.female)
 	if not source then return nil end
-	local model = source:Clone()
+	local model = source.model:Clone()
+	local tint: {[BasePart]: string} = {}
 	local body = model :: any
 	local root: BasePart = body.HumanoidRootPart
 	local joints = skeleton(model)
@@ -171,24 +213,13 @@ function Fan.new(parent: Instance, base: CFrame, scale: number, outfit: any, tea
 	model.Name = outfit.name
 	model:SetAttribute("RigType", "R15")
 	model:SetAttribute("Gear", gear)
-	model:SetAttribute("TeamColor", team)
 	model.PrimaryPart = root
 	model:ScaleTo(scale)
-	local floorY = math.min(body.LeftFoot.Position.Y - body.LeftFoot.Size.Y/2, body.RightFoot.Position.Y - body.RightFoot.Size.Y/2)
-	local hipY = body.LowerTorso.Position.Y - body.LowerTorso.Size.Y/2
-	local seated = gear == "None" and seed%3 ~= 0
-	local lift = root.Position.Y - (if seated then hipY - scale*.18 else floorY)
-	model:PivotTo(base * cf(0, lift, if seated then -.25*scale else 0))
-	if seated then
-		for _, side in {"Right","Left"} do
-			joints[side.."Hip"].Transform = rotate(math.pi*.49,0,0)
-			joints[side.."Knee"].Transform = rotate(-math.pi*.48,0,0)
-		end
-	end
 	local face = body.Head:FindFirstChildWhichIsA("FaceControls",true)
 	local shirt = outfit.shirt:Lerp(team,.25)
 	for limb in hinges do
 		local b: BasePart = body[limb]
+		if limb == "UpperTorso" or limb:find("UpperArm") then tint[b] = "shirt" end
 		b.Color = if limb == "Head" or limb:find("Hand") or limb:find("LowerArm") then outfit.skin
 			elseif limb == "UpperTorso" or limb:find("UpperArm") then shirt
 			elseif limb:find("Foot") then ink else outfit.pants
@@ -198,6 +229,7 @@ function Fan.new(parent: Instance, base: CFrame, scale: number, outfit: any, tea
 		if item[1]:find("UpperArm") or item[1]:find("LowerArm") then
 			-- Use the actual curved sleeve instead of covering it with a cuboid.
 			target.Color = if item[1]:find("UpperArm") then team else outfit.shirt
+			tint[target] = if item[1]:find("UpperArm") then "team" else nil
 			continue
 		end
 		if lite and i > 4 then continue end
@@ -218,9 +250,10 @@ function Fan.new(parent: Instance, base: CFrame, scale: number, outfit: any, tea
 		local color = if item[4] == "team" then team elseif type(item[4]) == "string" then outfit[item[4]] else item[4]
 		local piece = fixed(target, "Kit"..i, cf(offset.Position*fit)*offset.Rotation, size*fit, color)
 		piece.Shape = shapes[item[5]] or Enum.PartType.Block
+		if item[4] == "team" then tint[piece] = "team" end
 	end
 	if gear ~= "None" then
-		local grip, flutter = supporterGear(body.RightHand, gear, team, userId, scale, lite == true)
+		local grip, flutter = supporterGear(body.RightHand, gear, team, userId, scale, lite == true, tint)
 		joints.Grip = grip
 		if flutter then joints.Flutter = flutter end
 	end
@@ -232,18 +265,49 @@ function Fan.new(parent: Instance, base: CFrame, scale: number, outfit: any, tea
 	local self = setmetatable({
 		clapTurn = math.clamp(.85*(span-1.25)+.30, .26, .53),
 		model = model, base = base, scale = scale, joints = joints, gear = gear,
-		seated = seated, face = face, headY = body.Head.Position.Y - base.Position.Y,
-		phase = (seed*.618034 % 1)*math.pi*2,
-		speed = 3.4 + seed%11*.11,
-		style = seed%4,
+		seated = false, face = face, headY = 0, phase = 0, speed = 3.4, style = 0,
+		source = source, tint = tint, shirt = outfit.shirt,
+		portrait = model:FindFirstChild("PlayerHeadshot", true),
 	}, Fan)
+	self:place(base, scale, team, userId, seed)
 	model.Parent = parent
 	return self
 end
 
+-- 22.12.2026: Setzt eine fertige Figur auf einen (anderen) Platz, mit Teamfarbe, Bild, Grösse und Haltung. Beim Wechsel
+-- Schaukampf <-> Kampf zieht das Publikum so nur um, statt gelöscht und neu gebaut zu werden (Crowd.destroy / Crowd.step).
+function Fan:place(base: CFrame, scale: number, team: Color3, userId: number, seed: number)
+	local model: Model, joints, source = self.model, self.joints, self.source
+	local seated = self.gear == "None" and seed%3 ~= 0
+	-- Skalieren ist das einzig Teure am Umziehen: ähnliche Grösse behalten, die Plätze sind ohnehin zufällig gross.
+	local current = model:GetScale()
+	if math.abs(current - scale) > .2 then model:ScaleTo(scale) else scale = current end
+	local lift = (if seated then source.sit else source.stand)*scale
+	model:PivotTo(base * cf(0, lift, if seated then -.25*scale else 0))
+	for _, side in {"Right","Left"} do
+		joints[side.."Hip"].Transform = if seated then rotate(math.pi*.49,0,0) else CFrame.identity
+		joints[side.."Knee"].Transform = if seated then rotate(-math.pi*.48,0,0) else CFrame.identity
+	end
+	if self.team ~= team then
+		self.team = team
+		model:SetAttribute("TeamColor", team)
+		local shirt = self.shirt:Lerp(team,.25)
+		for piece, kind in self.tint do piece.Color = if kind == "team" then team else shirt end
+	end
+	if self.portrait and self.userId ~= userId then
+		self.portrait.Texture = `rbxthumb://type=AvatarHeadShot&id={userId}&w=150&h=150`
+	end
+	self.userId = userId
+	self.base, self.scale, self.seated = base, scale, seated
+	self.headY = source.head*scale + lift
+	self.phase = (seed*.618034 % 1)*math.pi*2
+	self.speed = 3.4 + seed%11*.11
+	self.style = seed%4
+end
+
 -- Sample all movement from the same clock as the exhibition. The grip
 -- compensates for the wrist's rotation so the emblem stays right-side up.
-function Fan:step(now: number, intensity: number, focus: Vector3, reaction: number)
+function Fan:step(now: number, intensity: number, focus: Vector3, reaction: number, near: boolean?)
 	local j = self.joints
 	local t = now*self.speed + self.phase
 	local sway = sin(t)
@@ -255,7 +319,7 @@ function Fan:step(now: number, intensity: number, focus: Vector3, reaction: numb
 	local yaw = math.clamp(math.atan2(-rel.X, -rel.Z), -.85, .85)
 	local pitch = math.clamp(math.atan2(rel.Y, math.sqrt(rel.X^2+rel.Z^2)), -.43, .35)
 	j.Root.Transform = cf(0, if self.seated then 0 else jump*self.scale, 0)
-	if self.face then
+	if self.face and near ~= false then -- 22.12.2026: Mund nur in der Nähe, von weitem sieht man ihn nicht
 		self.face.JawDrop = math.clamp(.07 + energy*(.44 + .28*pulse) + .3*reaction,0,1)
 	end
 	j.Waist.Transform = rotate(-.12 + .05*pulse + .12*reaction, yaw*.32, sway*(.035 + .08*heat))

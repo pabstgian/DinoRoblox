@@ -688,7 +688,8 @@ DinoBuilder.SECRET_EGG_AURA = { Sternschwinge = true, Solarphoenix = true, Koral
 -- 20.12.2026: Kronarok (Bestenlisten-Belohnung) trägt die Kronen-Aura aus SpecialFx (kein LIMITED-Schild)
 DinoBuilder.SECRET_EGG_AURA.Kronarok = true
 -- 21.12.2026: die 5 Weihnachts-Dinos (Auren in Modules/XmasAuras)
-for _, dino in { "XmasRaptor", "XmasAnky", "XmasLongneck", "XmasTrike", "SantaRex" } do
+-- 22.12.2026: dazu die 5 Weihnachts-Drachen
+for _, dino in { "XmasRaptor", "XmasAnky", "XmasLongneck", "XmasTrike", "SantaRex", "XmasDragonGinger", "XmasDragonSnow", "XmasDragonCandy", "XmasDragonIce", "XmasDragonKrampus" } do
 	DinoBuilder.SECRET_EGG_AURA[dino] = true
 end
 -- 21.12.2026: die 5 Drachen aus den Secret-Eiern (Auren in Modules/DragonAuras; die Limited-Drachen laufen über isLimited)

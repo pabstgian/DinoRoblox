@@ -132,8 +132,10 @@ Luck.capStepPerRebirth = 500
 --- 15.12.2026 (Wunsch des Nutzers, vor dem Veröffentlichen): feste Rebirth-Punkte je Rebirth. Eintrag i = Bedarf für den
 --- i-ten Rebirth (bei i-1 Rebirths): 1. Rebirth 2'500, 2. 4'000, 3. 6'000, 4. 8'000, 5. 10'000. Danach jeder weitere
 --- capTableStepAfter mehr (11. Rebirth: 10'000 + 6 × 2'000 ...). Leer = alte Formel (maxEarnedLuck + capStepPerRebirth).
-Luck.capTable = { 2500, 4000, 6000, 8000, 10000 }
-Luck.capTableStepAfter = 2000
+-- 22.12.2026: Dinos und Arena bleiben jetzt beim Rebirth, jeder Durchgang geht also schneller. Darum steigt der Bedarf
+-- deutlich stärker (vorher 2'500 / 4'000 / 6'000 / 8'000 / 10'000, danach +2'000).
+Luck.capTable = { 2500, 5000, 8000, 12000, 17000, 23000, 30000, 38000, 47000, 57000 }
+Luck.capTableStepAfter = 10000
 
 --- Höchster Deckel-Faktor (mega fast-paced 08.12.2026): Ab hier wächst der Deckel nicht mehr, ein Durchgang dauert
 --- dann höchstens ca. 15 Min. × capMaxFactor (Designer: Abstand wächst bis zu einem Deckel von ca. 60–90 Min.).

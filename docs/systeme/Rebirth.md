@@ -5,6 +5,18 @@ Designer-Entscheid 07.12.2026, umgebaut auf **mega fast-paced** (08.12.2026). Se
 `src/shared/Config/Worlds.luau`, `src/shared/Config/Luck.luau`. Zahlen und Simulation: `docs/balancing.md`
 Abschnitt 17 (vorher 16), Welle E: Abschnitt 22. Nichts davon ist in Studio getestet.
 
+## 000. Neue Regeln (22.12.2026, Wunsch des Nutzers) – gilt vor allem anderen unten
+
+- **Weg:** Level aller Dinos und Drachen (auf 1), Münzen und Dragon Scales (Startwert), Fossilien und Dragon Crystals (0),
+  Rebirth-Punkte (0).
+- **Bleibt:** alle Dinos und Drachen, Team, Pets, Park samt Ausbau, Trainer, Bosse, Zeitalter und Eier beider Welten,
+  Lexikon, Traits, Tränke, Käufe. Kein Teleport, man macht beim gleichen Trainer weiter.
+- **Bonus:** Glück +0,5 je Rebirth, Münzen +0,25 je Rebirth, Fossilien +0,15 je Rebirth, 1 von 3 Traits.
+- **Punkte:** 2'500 / 5'000 / 8'000 / 12'000 / 17'000 / 23'000 / 30'000 / 38'000 / 47'000 / 57'000, danach +10'000
+  (`Luck.capTable`).
+- **Trainer und Bosse:** Kampfwert ×1,03 je Rebirth (`Trainers.rebirthScale`), steht absichtlich nirgends im Fenster.
+- Ausstellungsstücke im Park (`dino.saved`) gibt es nicht mehr; alte werden beim Laden wieder normale Dinos.
+
 ## 00. Eier statt Packs (09.12.2026): Zeitalter statt Welten-Glück
 
 Gilt vor allen anderen Abschnitten. Wo unten von Welten, Etappen oder Glücks-Schwellen die Rede ist, ist das

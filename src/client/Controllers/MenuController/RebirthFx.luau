@@ -202,6 +202,7 @@ function RebirthFx.new(ctx)
 		local bodyText = if type(payload.body) == "string" and payload.body ~= ""
 			then payload.body
 			else Rebirth.fill(Rebirth.texts.doneBody, {
+				luckFactor = Luck.formatMultiplier(Rebirth.getLuckFactor(count)),
 				factor = payload.factorText or "",
 				fossilFactor = if type(payload.fossilFactor) == "number" then Luck.formatMultiplier(payload.fossilFactor) else "",
 				cap = payload.capText or "",

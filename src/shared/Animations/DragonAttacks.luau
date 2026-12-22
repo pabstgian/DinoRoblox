@@ -1058,5 +1058,40 @@ L.Moonglacier = {
 	},
 	signature = { "disc kind=moon el=ice scale=1.6 | prison kind=crystal el=crystal scale=1.2", "glass+crater+nova", "disc kind=moon el=ice scale=0.85" },
 }
+L.XmasDragonGinger = {
+	recipe = {
+		normal = { move = { "pounce", "rake", "headbutt" }, hits = 3, tempo = 1.25, jump = 0.4, follow = "hop", fx = { "claw", "sparkles" } },
+		bubble = { move = "wingGust", hits = 3, jump = 0.6, roar = true, source = "body", color = "amber", color2 = "rose", fx = { "warp", "missiles:4", "star", "sparks:3" } },
+	},
+	signature = { "meteor kind=cookie el=sun n=6 scale=1.35 | volley kind=gumdrop pose=orbit el=snow n=9 scale=1.1", "splat+bloom+crater", "volley kind=gumdrop pose=fan el=snow n=4" },
+}
+L.XmasDragonSnow = {
+	recipe = {
+		normal = { move = { "headSwing", "tailSwing", "bodySlam" }, hits = 3, power = 1.15, follow = "shake", fx = { "thud", "mist" } },
+		bubble = { move = "wingBuffet", spin = 1, rear = 0.4, roar = true, source = "wing", color = "frost", color2 = "white", fx = { "aura", "storm", "frost", "mist" } },
+	},
+	signature = { "vortex el=snow whirl=1 scale=1.4 | volley kind=snowball pose=orbit el=snow n=12 scale=1.2", "gust+nova+crown", "volley kind=snowball pose=lift el=snow n=4" },
+}
+L.XmasDragonCandy = {
+	recipe = {
+		normal = { move = { "armSwipe", "tailWhip", "bite" }, hits = 3, reach = 0.9, roarMid = true, follow = "proud", fx = { "slash:1", "star" } },
+		bubble = { move = "tailWhip", spin = 2, rear = 0.4, roar = true, source = "tail", color = "ruby", color2 = "white", fx = { "aura", "spiral", "blades:4", "shock", "sparkles" } },
+	},
+	signature = { "disc kind=mint el=crystal roll=1 n=3 scale=0.85 | volley kind=cane pose=halo el=crystal n=10 scale=1.25", "glass+cut+nova", "disc kind=mint el=crystal roll=1 scale=0.85" },
+}
+L.XmasDragonIce = {
+	recipe = {
+		normal = { move = { "gore", "wingBuffet", "tailWhip" }, hits = 3, reach = 0.8, roarMid = true, follow = "proud", fx = { "frost", "spark" } },
+		bubble = { move = "ram", hits = 2, jump = 0.3, rear = 0.6, roar = true, source = "horn", color = "ice", color2 = "arc", fx = { "aura", "sigil", "frost", "missiles:6", "nova" } },
+	},
+	signature = { "disc kind=flake el=ice scale=1.7 | volley kind=icicle pose=fan el=ice n=14 scale=1.2", "glass+nova+column", "disc kind=flake el=ice scale=0.9" },
+}
+L.XmasDragonKrampus = {
+	recipe = {
+		normal = { move = { "rake", "bite", "tailWhip" }, hits = 3, rear = 0.3, roarMid = true, twist = 0.2, follow = "roar", fx = { "claw", "flames" } },
+		bubble = { move = "strike", hits = 3, jump = 0.4, rear = 0.7, roar = true, source = "mouth", color = "ember", color2 = "ruby", fx = { "aura", "sigil", "breath:fire", "flames", "bigRing", "explosion" } },
+	},
+	signature = { "meteor kind=bell el=fire n=5 scale=1.5 | coil kind=chain el=metal scale=1.35", "blast+quake+implode", "meteor kind=bell el=fire n=1 scale=0.9" },
+}
 
 return { list = L }

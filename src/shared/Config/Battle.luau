@@ -388,6 +388,33 @@ Battle.eventBosses = {
 	},
 } :: { [string]: any }
 
+--[[
+	22.12.2026 (Wunsch des Nutzers): der Boss der Drachenwelt, GENAU so schwer wie Santa Claus Rex. Darum eine Kopie seiner
+	Werte: nur Name, Aussehen und die Namen der Attacken sind anders (gleiche Art, Stärke und Reihenfolge). Wer oben an Santa
+	etwas ändert, ändert beide. Für die Drachenwelt ist keine Umrechnung nötig: Leben, Angriff und Verteidigung kommen aus
+	dem Team (Fighters.levelParty), der Schaden am Team ist ein Anteil vom Leben des getroffenen Tieres.
+]]
+do
+	local santa = Battle.eventBosses.SantaClausRex
+	local krampus = table.clone(santa)
+	krampus.id = "KrampusDragon"
+	krampus.displayName = "Krampus Dragon King"
+	krampus.modelDinoId = "Dragon_Deinosuchus" -- Blackgate, der Grundkörper (Aussehen: Raids/KrampusForm)
+	local looks = { { "CoalRain", "Coal Rain" }, { "FrostfireBreath", "Frostfire Breath" }, { "ChainSlam", "Chain Slam" } }
+	krampus.specials = {}
+	for i, attack in santa.specials do
+		local copy = table.clone(attack)
+		copy.id, copy.name = looks[i][1], looks[i][2]
+		krampus.specials[i] = copy
+	end
+	krampus.special = table.clone(santa.special)
+	krampus.special.id, krampus.special.name = "CoalRain", "Coal Rain"
+	krampus.special.description = "Burning coal falls from the sky."
+	krampus.superSpecial = table.clone(santa.superSpecial)
+	krampus.superSpecial.id, krampus.superSpecial.name = "IntoTheBasket", "Into The Basket"
+	Battle.eventBosses.KrampusDragon = krampus
+end
+
 ---------------------------------------------------------------------------
 -- Ergänzungen des Kampfsystems (Agent 16). Alle Zahlen sind OFFENE Standardwerte.
 -- Ablauf, Formeln und Begründungen: docs/systeme/Battle.md.

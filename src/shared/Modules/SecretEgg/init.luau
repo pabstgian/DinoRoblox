@@ -11,6 +11,7 @@
 	| Polarlicht  | Aurorasaurus   | Eis-Ei mit Kristallen, Polarlicht-Vorhaenge, Schnee-Sockel            |
 
 	| Christmas   | (Event-Ei)     | Weihnachts-Ei 21.12.2026: rot, weisses/goldenes/gruenes Band, Nikolausmuetze |
+	| ChristmasDragon | (Event-Ei)  | Drachenwelt 22.12.2026: gruene Schuppen, Goldhoerner, rote Fluegel, Muetze    |
 
 	Aufruf: SecretEgg.build(static?, kind?) -> Model (Standard "Schwarzloch"); SecretEgg.animate(model) (nur Client).
 	SecretEgg.kinds, SecretEgg.kindForDino[dinoId]. Attribute: SecretEgg = true, SecretEggKind.
@@ -19,7 +20,7 @@
 
 local SecretEgg = {}
 
-SecretEgg.kinds = { "Schwarzloch", "Sonne", "Muschel", "Sanduhr", "Polarlicht", "Christmas" }
+SecretEgg.kinds = { "Schwarzloch", "Sonne", "Muschel", "Sanduhr", "Polarlicht", "Christmas", "ChristmasDragon" }
 SecretEgg.kindForDino = {
 	Sternschwinge = "Schwarzloch",
 	Solarphoenix = "Sonne",

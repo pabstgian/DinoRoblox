@@ -131,6 +131,7 @@ local function update()
 			tv = nil
 		end
 	end
+	Crowd.sweep(crowd)
 	if not data then
 		if current then clearCrowd() end
 		return

@@ -81,13 +81,15 @@ function ConsoleChristmas.run(player: Player, key: any, travel: (Player) -> any)
 	elseif key == "drops" then
 		local ok = service("ChristmasDropService").test(player, 14)
 		return reply(ok, if ok then "Santa fliegt gleich über die Lobby und wirft Geschenke ab." else "Geh zuerst auf den Platz einer Lobby.", ok)
-	elseif key == "boss" then
-		local ok, message = service("ChristmasBossService").test(player)
+	elseif key == "boss" or key == "dragonBoss" then
+		local ok, message = service("ChristmasBossService").test(player, if key == "dragonBoss" then "dragon" else "dino")
 		return reply(ok, message, ok)
 	elseif key == "presents" then
 		return reply(Christmas.addPresents(player, 5000, "console"), "5000 Geschenke gegeben.")
 	elseif key == "eggs" then
-		return reply(Christmas.addEggs(player, 3), "3 Weihnachts-Eier gehen auf.", true)
+		return reply(Christmas.addEggs(player, 3, "dino"), "3 Weihnachts-Eier gehen auf.", true)
+	elseif key == "dragonEggs" then -- 22.12.2026: Ei der Drachenwelt, auch aus der Dino-Welt testbar
+		return reply(Christmas.addEggs(player, 3, "dragon"), "3 Drachen-Weihnachtseier gehen auf. Die Drachen siehst du in der Drachenwelt.", true)
 	elseif key == "daily" then
 		return reply(Christmas.testReset(player, false), "Das nächste Tagesgeschenk liegt bereit.")
 	elseif key == "items" then

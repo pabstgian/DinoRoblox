@@ -14,8 +14,8 @@
 	- Alle 124 Arten liegen in einem Ei (Nachtrag 09.12.2026). Arten je Standard-Ei: Trias 3, Jura 4 (Jura_4: 5),
 	  Kreide 8, 9, 8, 9, 9, 6, Eiszeit 4, 4, 5, 5, 5, 5. Hybride gibt es nur aus der Fusion, nie aus Eiern.
 	  Ungewöhnlich zieht nie mehr (die ID bleibt für alte Spielstände und Hybride).
-	- Rebirth: Trainer-/Boss-Siege und Eier fallen zurück (jeder Durchgang neu ab Trias). Trainer werden dabei NICHT
-	  stärker. Rebirth ist in jedem Zeitalter möglich (nicht erst nach dem Eiszeit-Boss).
+	- Rebirth (22.12.2026): Trainer-/Boss-Siege und Eier bleiben. Trainer werden je Rebirth etwas stärker
+	  (Trainers.rebirthScale). Rebirth ist in jedem Zeitalter möglich (nicht erst nach dem Eiszeit-Boss).
 
 	Ziehen (Server, DrawService): zuerst die Seltenheit (seit 10.12.2026 FESTE Chancen je Platz, Eggs.fixedOdds; nur
 	gekauftes Glück verschiebt sie, Packs.eggOdds), dann eine Art dieser Seltenheit aus dem Ei. Fehlt die gewürfelte

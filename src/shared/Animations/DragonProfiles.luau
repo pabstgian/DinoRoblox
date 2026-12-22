@@ -134,4 +134,9 @@ return {
 	Thornmite = { groundWingBeat = true, wingFlapIdle = 0.13, wingIdleHz = 0.8, wingBeatWalk = 0.17, wingHz = 1.1, tailWagIdle = 0.13 },
 	Lavafang = { groundWingBeat = true, wingFlapIdle = 0.1, wingIdleHz = 0.5, wingBeatWalk = 0.13, wingHz = 0.7, tailWagIdle = 0.13, extras = { { "TailB1", "y", 0.084, 0.3, 1.1 }, { "TailB2", "y", 0.12, 0.3, 0.4 }, { "TailC1", "y", 0.084, 0.3, 2.3 }, { "TailC2", "y", 0.12, 0.3, 1.6 } } },
 	Moonglacier = { groundWingBeat = true, wingFlapIdle = 0.1, wingIdleHz = 0.5, wingBeatWalk = 0.13, wingHz = 0.7, tailWagIdle = 0.13 },
+	XmasDragonGinger = { groundWingBeat = true, wingFlapIdle = 0.1, wingIdleHz = 0.5, wingBeatWalk = 0.13, wingHz = 0.7, tailWagIdle = 0.13, extras = { { "Star", "z", 0.1, 0.45, 0 } } },
+	XmasDragonSnow = { groundWingBeat = true, wingFlapIdle = 0.1, wingIdleHz = 0.5, wingBeatWalk = 0.13, wingHz = 0.7, tailWagIdle = 0.13 },
+	XmasDragonCandy = { groundWingBeat = true, wingFlapIdle = 0.1, wingIdleHz = 0.5, wingBeatWalk = 0.13, wingHz = 0.7, tailWagIdle = 0.13 },
+	XmasDragonIce = { groundWingBeat = true, wingFlapIdle = 0.1, wingIdleHz = 0.5, wingBeatWalk = 0.13, wingHz = 0.7, tailWagIdle = 0.13, extras = { { "Star", "ty", 0.12, 0.3, 0 }, { "Star", "sy", 0, 0.1, 0 }, { "Flake", "x", 0.08, 0.35, 0 } } },
+	XmasDragonKrampus = { groundWingBeat = true, wingFlapIdle = 0.1, wingIdleHz = 0.5, wingBeatWalk = 0.13, wingHz = 0.7, tailWagIdle = 0.13, rearUp = 0.4, extras = { { "Wing2L", "z", -0.12, 0.35, -0.6 }, { "Wing2R", "z", 0.12, 0.35, -0.6 }, { "WingTip2L", "z", -0.08, 0.35, -1.5 }, { "WingTip2R", "z", 0.08, 0.35, -1.5 }, { "Bell", "z", 0.2, 0.6, 0 }, { "Bell", "x", 0.12, 0.45, 1 } } },
 }

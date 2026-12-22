@@ -13,7 +13,8 @@ function RaidFxAudio.new(folder: Folder, bossId: string)
 	local storm = bossId == "Stormhorn"
 	local ice = bossId == "Frostveil"
 	local santa = bossId == "SantaClausRex"
-	local pitch = if santa then 0.8 elseif storm then 0.83 elseif ice then 0.95 else 0.73
+	local krampus = bossId == "KrampusDragon" -- 22.12.2026: tiefer als Santa, sonst dieselben kurzen Klänge
+	local pitch = if krampus then 0.68 elseif santa then 0.8 elseif storm then 0.83 elseif ice then 0.95 else 0.73
 	local element = if storm then "epicThunder" elseif ice then "eggCrack" else "mythicImpact"
 
 	local function play(key: string, gain: number, speed: number, hold: number)

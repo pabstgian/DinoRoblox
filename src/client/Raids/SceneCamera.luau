@@ -19,6 +19,11 @@ local shots = {
 		taunt = "Ho ho ho! You're all on my naughty list!",
 		from = V(96, -36, 84), to = V(62, 8, -78), tilt = 3,
 	},
+	-- 22.12.2026: etwas weiter weg, damit Hörner und Flügel ins Bild passen
+	KrampusDragon = {
+		taunt = "Naughty dragons go in my basket!",
+		from = V(118, -34, -92), to = V(92, 6, 74), tilt = -3,
+	},
 }
 
 local function smooth(x: number): number

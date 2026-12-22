@@ -290,7 +290,7 @@ local products: { ProductDef } = {
 		id = 3749938583,
 		displayName = "2x Luck (5 min)",
 		description = "×2 luck for 5 minutes, added to your luck. Starts right away.",
-		priceRobux = 10,
+		priceRobux = 19, -- Nutzer 22.12.2026 (vorher 10)
 		tab = "boosts",
 		order = 10,
 		grant = { kind = "potion", potionId = "LuckPotion", seconds = 300, instant = true },
@@ -355,7 +355,7 @@ local products: { ProductDef } = {
 		key = "RebirthFill",
 		id = 3748953171,
 		displayName = "Skip Rebirth",
-		description = "Fills your rebirth points right away. The fossil price stays.",
+		description = "Fills your rebirth points right away.",
 		priceRobux = 299, -- Nutzer 20.12.2026 (vorher 99)
 		tab = "rebirth",
 		order = 10,

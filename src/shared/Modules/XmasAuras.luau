@@ -6,7 +6,9 @@
 	in DragonAuras; SpecialFx trägt die Einträge ein und spielt sie (SpecialFx.aura, nur Client und volle Details).
 	u = grösste Modell-Seite / 20. ring = feiner Leuchtring flach am Boden (ein Emitter), emit = wenige Flocken und Funken.
 
-	Regeln: ein Ring und höchstens 3 Emitter je Dino, wenige Partikel, kein Heartbeat-Job, kein Licht. Texturen nur
+	22.12.2026 (Wunsch des Nutzers): dazu die 5 Weihnachts-Drachen (Config/Christmas.dragonEgg.dinos).
+
+	Regeln: ein Ring und höchstens 3 Emitter je Dino (Krampus Dragon 4), wenige Partikel, kein Heartbeat-Job, kein Licht. Texturen nur
 	Roblox-eigene.
 ]]
 
@@ -101,6 +103,53 @@ A.SantaRex = function(_, u)
 		{ "^Body$", twinkle(u, rgb(255, 246, 216), rgb(255, 212, 90), 4, 1.5) },
 		{ "^Tail2$", flakes(u, rgb(255, 212, 90), rgb(255, 75, 75), 2.5, 0.7, 0.8) },
 		{ "^Head$", flakes(u, WHITE, rgb(255, 212, 90), 2, 0.65, -1) },
+	} }
+end
+
+-- Weihnachts-Drachen (22.12.2026) ---------------------------------------------------------------
+
+-- Lebkuchen-Drache: Zimt-Ring, bunte Streusel, Glitzern am Keks-Stern des Schwanzes
+A.XmasDragonGinger = function(_, u)
+	return { ring = ring(u, rgb(222, 140, 60), rgb(255, 226, 170), 16, 0), emit = {
+		{ "^Body$", flakes(u, rgb(255, 120, 190), rgb(120, 220, 130), 3, 0.7, -1.2) },
+		{ "^Star$", twinkle(u, rgb(255, 236, 160), rgb(255, 179, 71), 2.5, 1.3) },
+		{ "^Head$", flakes(u, WHITE, rgb(255, 226, 170), 1.2, 0.55, -1) },
+	} }
+end
+
+-- Schneemann-Drache: Schnee-Ring, dicke Flocken von Rumpf und Hut
+A.XmasDragonSnow = function(_, u)
+	return { ring = ring(u, WHITE, rgb(176, 226, 255), 16.5, 0), emit = {
+		{ "^Body$", flakes(u, WHITE, rgb(205, 238, 255), 4, 0.85, -1.4) },
+		{ "^Head$", flakes(u, WHITE, rgb(205, 238, 255), 1.5, 0.65, -1.2) },
+	} }
+end
+
+-- Zuckerstangen-Drache: rot-weisser Ring, rote und weisse Zuckerkörner, Glanz am Kopf
+A.XmasDragonCandy = function(_, u)
+	return { ring = ring(u, rgb(255, 70, 86), WHITE, 16.5, 0), emit = {
+		{ "^Body$", flakes(u, rgb(255, 82, 96), rgb(255, 82, 96), 2, 0.65, -1) },
+		{ "^Tail2$", flakes(u, WHITE, WHITE, 2, 0.6, -1) },
+		{ "^Head$", twinkle(u, WHITE, rgb(255, 170, 178), 1.5, 1.2) },
+	} }
+end
+
+-- Eiszapfen-Drache: Eis-Ring, Funkeln am goldenen Stern und an der Schneeflocke des Schwanzes, Frost am Rumpf
+A.XmasDragonIce = function(_, u)
+	return { ring = ring(u, rgb(96, 206, 255), rgb(226, 250, 255), 17, 0), emit = {
+		{ "^Star$", twinkle(u, rgb(255, 246, 200), rgb(255, 212, 90), 2, 1.3) },
+		{ "^Flake$", twinkle(u, WHITE, rgb(111, 214, 255), 3.5, 1.4) },
+		{ "^Body$", flakes(u, rgb(226, 250, 255), rgb(111, 214, 255), 3, 0.7, -0.9) },
+	} }
+end
+
+-- Krampus-Drache (Secret): Glut-Ring, aufsteigende Glut, Funken am Kopf, Gold an der Schwanz-Glocke
+A.XmasDragonKrampus = function(_, u)
+	return { ring = ring(u, rgb(255, 84, 30), rgb(255, 196, 84), 17, 0), emit = {
+		{ "^Body$", flakes(u, rgb(255, 176, 64), rgb(255, 60, 24), 6, 0.75, 1.6) },
+		{ "^Head$", flakes(u, rgb(255, 140, 48), rgb(255, 48, 24), 2.5, 0.55, 1.2) },
+		{ "^Bell$", twinkle(u, rgb(255, 246, 216), rgb(255, 212, 90), 3, 1.4) },
+		{ "^Tail2$", flakes(u, rgb(255, 120, 40), rgb(255, 60, 24), 2, 0.6, 1.2) },
 	} }
 end
 

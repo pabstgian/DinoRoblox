@@ -9,8 +9,7 @@
 	Zeitalter (Eier statt Packs 09.12.2026, ersetzt Welten und Etappen mit Glücks-Schwellen):
 	- Ein Zeitalter öffnet sich über Trainer und Boss (AgeService, profile.ageProgress, docs/systeme/Trainer.md),
 	  NICHT mehr über Glück. checkWorlds schaltet nichts mehr frei, es setzt nur die Attribute neu.
-	- Nach einem Rebirth ruft der Dienst AgeService.resetRun (Attribute neu, Teleport nach Trias). ageProgress
-	  leert Data.rebirth im selben unteilbaren Schritt.
+	- 22.12.2026: Ein Rebirth ändert die Zeitalter nicht mehr. Man bleibt stehen und macht beim gleichen Trainer weiter.
 	- WorldsUnlocked (Attribut) = offene Zeitalter ("Trias,Jura"), WorldLuck = dauerhaftes Glück (nur Anzeige).
 
 	Rebirth (RebirthService.rebirth):
@@ -22,10 +21,9 @@
 	  Rebirth.confirm.cooldownSeconds nach einem Rebirth und expectedCount im Profil-Schritt (stale).
 	- Ausführung OHNE Warten: alle Prüfungen und Data.rebirth (ein unteilbarer ProfileOps-Schritt) laufen im selben
 	  Thread-Abschnitt. Scheitert etwas, ist nichts geändert. Danach sofort speichern (Data.saveNow im eigenen Thread).
-	- Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): ALLE Dinos und Hybride bleiben (Team, Pets, Park, Favoriten);
-	  nur ihr Level fällt auf 1 (XP 0). Münzen auf 0, Fossilien minus Preis, Trainer/Bosse zurück (Trias). Das
-	  erspielte Glück beginnt mit dem Start-Glück (Luck.startLuckFor, Rebirth.luckBonus). Pet-, Team- und
-	  Inventar-Anzeigen rechnen über Data.ProfileChanged ("dinos", "companions", "team") neu.
+	- 22.12.2026 (Wunsch des Nutzers): ALLE Dinos und Drachen bleiben (Team, Pets, Park samt Ausbau, Favoriten), auch
+	  Trainer, Bosse und Eier. Weg: Level (auf 1), Münzen/Scales (Startwert), Fossilien/Crystals (0), Rebirth-Punkte.
+	  Trainer und Bosse werden je Rebirth still etwas stärker (Config/Trainers rebirthScale); das Fenster nennt es nicht.
 	- Briefkasten (profile.mailbox) bleibt. Keine Rückgabe von Gratis-Dinos mehr (sie sind ja noch da).
 	- Vorschau "Vorher -> Nachher" im Zustand (State.preview), Fortschritt (State.progress), Bestätigungs-Texte
 	  (State.confirm). Überspringen mit Robux (Remote Skip, Produkt RebirthFill): füllt das Glück bis zum Deckel
@@ -76,7 +74,6 @@ local Net: any = require(Shared:WaitForChild("Net") :: ModuleScript)
 local Dragons: any = require(Shared:WaitForChild("Config"):WaitForChild("Dragons") :: ModuleScript)
 -- Spielstand-Dienst. Startet sich beim ersten require selbst.
 local Data: any = require(ServerScriptService:WaitForChild("Server"):WaitForChild("Data") :: ModuleScript)
-local ProfileOps: any = require(ServerScriptService.Server.Data:WaitForChild("ProfileOps") :: ModuleScript) -- nur lesen (rebirthKeeps)
 
 local Luck = Config.Luck
 local MonetizationConfig = Config.Monetization -- Shop-Ausbau 08.12.2026: Texte Rebirth-Rabatt/-Skip
@@ -596,27 +593,6 @@ local function fillGains(factorText: string, capText: string, startText: string?
 	return list
 end
 
---- 19.12.2026: ausgestellte Dinos im Park.
-local function parkedCount(profile: any): number
-	local n = 0
-	for _ in profile.park.placements do
-		n += 1
-	end
-	return n
-end
-
---- Welle E 08.12.2026: höchste offene Etappe (Anzeige "Zone").
-local function highestStageOf(profile: any): string
-	local unlocked = Worlds.unlockedInProfile(profile)
-	local best = Worlds.startStage
-	for _, id in Worlds.stageOrder do
-		if Worlds.isUnlocked(unlocked, id) then
-			best = id
-		end
-	end
-	return best
-end
-
 --- Welle E 08.12.2026: eine Zeile der Vorschau "Vorher -> Nachher".
 local function previewRow(id: string, before: number, after: number, beforeText: string, afterText: string): { [string]: any }
 	local labels = Rebirth.texts.preview or {}
@@ -658,27 +634,15 @@ local function buildPreview(player: Player, profile: any, e: Evaluation, worldLu
 	table.insert(rows, previewRow("cap", e.cap, nextCap, Luck.formatInteger(e.cap), Luck.formatInteger(nextCap)))
 	local coins = math.max(math.floor(finite((Dragons.balanceOf(profile, false)), 0)), 0)
 	table.insert(rows, previewRow("coins", coins, 300, Luck.formatInteger(coins), "300"))
-	local fossilsAfter = math.max(e.currency - e.price, 0)
-	table.insert(rows, previewRow("fossils", e.currency, fossilsAfter, Luck.formatInteger(e.currency), Luck.formatInteger(fossilsAfter)))
-	local stageNow = highestStageOf(profile)
-	local stageIndexNow = table.find(Worlds.stageOrder, stageNow) or 1
-	local stageIndexAfter = table.find(Worlds.stageOrder, Worlds.startStage) or 1
-	table.insert(rows, previewRow("zone", stageIndexNow, stageIndexAfter, Worlds.stageName(stageNow), Worlds.stageName(Worlds.startStage)))
+	table.insert(rows, previewRow("fossils", e.currency, 0, Luck.formatInteger(e.currency), "0"))
+	-- 22.12.2026: Dinos bleiben, nur ihr Level beginnt neu
 	local levelNow = highestLevelOf(profile)
-	local dinosNow = math.floor(finite(Data.getDinoCount(player), 0))
-	local paidNow = 0 -- Tresor: diese bleiben im Inventar (21.12.2026: Park-Dinos bleiben nur im Park, sie zählen nicht)
-	for _, why in ProfileOps.rebirthKeeps(profile) do
-		if why ~= "park" then
-			paidNow += 1
-		end
-	end
-	table.insert(rows, previewRow("dinoLevel", dinosNow, paidNow, tostring(dinosNow), tostring(paidNow)))
+	table.insert(rows, previewRow("dinoLevel", levelNow, 1, tostring(levelNow), "1"))
 	local pets = callService("CompanionService", "getRebirthPreview", nil, player)
 	if type(pets) == "table" then
 		local coinsNow = finite(pets.coinsNow, 0)
-		local coinsAfter = 0 -- voller Reset: keine Pets mehr
+		local coinsAfter = finite(pets.coinsAfter, 0)
 		table.insert(rows, previewRow("petCoins", coinsNow, coinsAfter, Luck.formatLarge(coinsNow), Luck.formatLarge(coinsAfter)))
-
 	end
 	if Traits.enabled then
 		table.insert(rows, previewRow("traits", traitTotal, traitTotal + 1, tostring(traitTotal), tostring(traitTotal + 1)))
@@ -874,9 +838,6 @@ local function buildState(player: Player): { [string]: any }?
 		coins = (Dragons.balanceOf(profile, false)),
 		coinsText = Luck.formatInteger((Dragons.balanceOf(profile, false))),
 		mailboxDinos = mailboxDinos(profile),
-		-- 19.12.2026: Warnung vor dem Rebirth: so viele Dinos stehen im Park und bleiben
-		parkSaved = parkedCount(profile),
-		parkCapacity = callService("ParkService", "getCapacity", 0, player),
 		-- mega fast-paced 08.12.2026: Gratis-Dinos, die beim Rebirth in den Briefkasten zurückgehen
 		giftCount = giftCount,
 		giftHint = if giftCount > 0 then Rebirth.fill(Rebirth.texts.giftHint, { count = giftCount }) else nil,
@@ -1219,6 +1180,7 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 		trophyName = if result.trophyNew then trophyName else nil,
 		title = Rebirth.fill(Rebirth.texts.doneTitle, { count = newCount }),
 		body = Rebirth.fill(Rebirth.texts.doneBody, {
+			luckFactor = Luck.formatMultiplier(Rebirth.getLuckFactor(newCount)),
 			factor = factorText,
 			fossilFactor = Luck.formatMultiplier(Rebirth.getFossilFactor(newCount)),
 			cap = capText,
@@ -1235,10 +1197,7 @@ function RebirthService.rebirth(player: Player): (boolean, string?, { [string]: 
 	if remotes.Done and player.Parent == Players then
 		remotes.Done:FireClient(player, donePayload)
 	end
-	-- Eier statt Packs 09.12.2026: Durchgang neu (Data.rebirth hat ageProgress im selben Schritt geleert):
-	-- Attribute UnlockedEggs/AgeProgress/NextAgeOpen neu und Teleport nach Trias (nur wenn die Karte läuft).
-	callService("AgeService", "resetRun", nil, player)
-		callService("ParkService", "resetTycoon", nil, player)
+	-- 22.12.2026: kein Teleport und kein Park-Reset mehr, Zeitalter und Park bleiben, wie sie sind.
 	-- Glück und Zieh-Zustand neu an den Client (DrawService hört auch auf ProfileChanged "battle").
 	callService("DrawService", "refreshPlayer", nil, player)
 	task.spawn(sendState, player, true)

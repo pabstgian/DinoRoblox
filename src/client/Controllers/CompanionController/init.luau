@@ -152,6 +152,8 @@ type Entity = {
 	flying: boolean?,
 	swapAt: number?, -- Wechsel Laufen/Fliegen läuft bis dann
 	airY: number?,
+	airV: number,
+	air: number, -- wie owner.air, dazu 1, wenn unter ihm (anders als unter dem Schlitten) kein naher Boden ist
 	pitch: number,
 	roll: number,
 	ghost: boolean?, -- gerade unsichtbar, weil die Kamera in der Figur steckt
@@ -167,8 +169,11 @@ type Owner = {
 	feetY: number,
 	lastPos: Vector3?,
 	velocity: Vector3, -- waagrecht, geglättet
+	rise: number, -- senkrecht, geglättet
+	riding: boolean, -- sitzt in einem Gefährt, das fliegen kann
 	air: number, -- 0 = am Boden, 1 = fliegt
 	airGoal: number,
+	airSeen: number, -- letzte Messung
 	nextFloor: number,
 	dist: number,
 	near: number, -- Abstand zur eigenen Figur (Reihenfolge, wenn nicht alle Platz haben)
@@ -606,6 +611,8 @@ local function newEntity(info: ListInfo, ownerUserId: number): Entity
 		rainbowAcc = 0,
 		appliedPos = Vector3.zero,
 		appliedYaw = 0,
+		airV = 0,
+		air = 0,
 		pitch = 0,
 		roll = 0,
 	}
@@ -749,8 +756,11 @@ local function addOwner(player: Player)
 		feetY = 0,
 		lastPos = nil,
 		velocity = Vector3.zero,
+		rise = 0,
+		riding = false,
 		air = 0,
 		airGoal = 0,
+		airSeen = 0,
 		nextFloor = 0,
 		dist = 0,
 		near = 0,
@@ -938,9 +948,9 @@ end
 ---------------------------------------------------------------------------
 
 --- standY = Höhe, auf der der Begleiter gerade steht: auf einer Treppe über dem Spieler beginnt der Strahl dort, sonst
---- startet er im Boden und der Begleiter versinkt. Steht er mehr als 8 höher (Dach, Brücke), zählt der Spieler.
-local function sampleGround(x: number, z: number, fromY: number, standY: number?): number?
-	local stand = if standY ~= nil and standY - fromY < 8 then standY else fromY
+--- startet er im Boden und der Begleiter versinkt. reach = so viel höher darf er stehen (sonst Dach, Brücke: es zählt der Spieler).
+local function sampleGround(x: number, z: number, fromY: number, standY: number?, reach: number?): number?
+	local stand = if standY ~= nil and standY - fromY < (reach or 0) then standY else fromY
 	local top = math.max(fromY + V.rayUp, stand + 1.2)
 	local result = Workspace:Raycast(Vector3.new(x, top, z), Vector3.new(0, fromY - V.rayDepth - top, 0), rayParams)
 	if result ~= nil then
@@ -977,7 +987,7 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 	-- LOD: mittlere Distanz und stehende Begleiter nur teilweise aktualisieren
 	e.acc += dt
 	local interval = 0
-	local air = owner.air
+	local air = e.air
 	local wantFly = air > (if e.flying then 0.35 else 0.6)
 	if owner.lod == LOD_MID then
 		interval = if air > 0 then V.midInterval / 2 else V.midInterval
@@ -991,6 +1001,17 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 	end
 	local step = math.max(e.acc, 1e-3)
 	e.acc = 0
+	-- so viel höher oder tiefer als der Spieler darf er stehen: steiler ist keine Treppe
+	local reach = 3 + 0.8 * math.sqrt((e.pos.X - ownerPos.X) ^ 2 + (e.pos.Z - ownerPos.Z) ^ 2)
+	local airGoal = owner.air
+	if owner.riding then
+		airGoal = math.max(airGoal, math.clamp((owner.feetY - e.groundTarget - reach) / 3, 0, 1))
+	end
+	air = if e.needsSnap then owner.air else air + (airGoal - air) * (1 - math.exp(-12 * step))
+	if airGoal == 0 and air < 0.01 then
+		air = 0
+	end
+	e.air = air
 
 	-- Zielplatz in der Formation
 	local worldOffset = rot:VectorToWorldSpace(e.offset + Vector3.new(0, 0, FLIGHT.back * air))
@@ -1013,7 +1034,7 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 		e.lastRayPos = Vector3.new(math.huge, 0, math.huge) -- erzwingt Raycast
 		e.groundY = owner.feetY
 		e.groundTarget = owner.feetY
-		e.airY = if air > 0 then owner.feetY + FLIGHT.rise else nil
+		e.airY, e.airV = if air > 0 then owner.feetY + FLIGHT.rise else nil, owner.rise
 		if e.anim ~= "Idle" and not e.flying then
 			setAnim(e, model, "Idle")
 		end
@@ -1088,9 +1109,15 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 		e.nextRay = now + V.rayMinInterval
 		e.refreshAt = now + V.rayRefreshSeconds
 		e.lastRayPos = Vector3.new(px, 0, pz)
+		local stand = if air > 0 then nil else e.groundY
+		local ground = sampleGround(px, pz, owner.feetY, stand, reach)
+		if air == 0 and ground ~= nil and ground < e.groundTarget - 3 then
+			-- plötzlich tief: nur eine schmale Fuge zwischen zwei Stufen? Dann nicht hineinfallen
+			local beside = sampleGround(px - math.sin(e.yaw) * 0.9, pz - math.cos(e.yaw) * 0.9, owner.feetY, stand, reach)
+			ground = math.max(ground, beside or ground)
+		end
 		-- weit über dem Boden: kein Boden gefunden heisst dort "tief unten", nicht "auf Höhe des Spielers"
-		e.groundTarget = sampleGround(px, pz, owner.feetY, if air > 0 then nil else e.groundY)
-			or (if air > 0 then owner.feetY - V.rayDepth else owner.feetY)
+		e.groundTarget = ground or (if air > 0 then owner.feetY - V.rayDepth else owner.feetY)
 		if e.snapGround then
 			e.groundY = e.groundTarget
 			e.snapGround = false
@@ -1104,12 +1131,15 @@ local function updateEntity(owner: Owner, e: Entity, rot: CFrame, ownerPos: Vect
 		y += e.hover + 0.25 * math.sin(now * 2 + e.bobPhase)
 	end
 	if air > 0 then
-		-- Mitfliegen: auf Höhe des Schlittens (jeder etwas anders), nie im Boden oder in einem Dach
-		local goal = owner.feetY + FLIGHT.rise + 0.7 * math.sin(e.bobPhase * 3)
-		local airY = (e.airY or (if e.appliedPos.Y < 1e8 then e.pos.Y else goal))
-		airY += (goal - airY) * (1 - math.exp(-FLIGHT.sharpness * step))
-		e.airY = airY
-		y += (math.max(airY + 0.3 * math.sin(now * 1.7 + e.bobPhase), e.groundY + 0.8) - y) * air
+		-- Mitfliegen: auf Höhe des Schlittens (jeder etwas anders), über Dächer und Bäume steigt er weich hinweg (Feder)
+		local goal = math.max(owner.feetY + FLIGHT.rise + 0.7 * math.sin(e.bobPhase * 3), e.groundTarget + 1)
+		if e.airY == nil then
+			e.airY, e.airV = y, 0
+		end
+		local k = FLIGHT.sharpness
+		e.airV += ((goal - e.airY) * k * k + (owner.rise - e.airV) * 2 * k) * step
+		e.airY += e.airV * step
+		y += (e.airY + 0.3 * math.sin(now * 1.7 + e.bobPhase) - y) * air
 	else
 		e.airY = nil
 	end
@@ -1173,19 +1203,24 @@ local function stepOwner(owner: Owner, dt: number, now: number)
 	owner.lastPos = pos
 	local flat = Vector3.new(pos.X - last.X, 0, pos.Z - last.Z) / math.max(dt, 1e-3)
 	if flat.Magnitude > 200 then
-		owner.velocity = Vector3.zero -- Teleport
+		owner.velocity, owner.rise = Vector3.zero, 0 -- Teleport
 	else
 		owner.velocity = owner.velocity:Lerp(flat, 1 - math.exp(-8 * dt))
+		owner.rise += (math.clamp((pos.Y - last.Y) / math.max(dt, 1e-3), -40, 40) - owner.rise) * (1 - math.exp(-8 * dt))
 	end
 	local ride = Rides.byId[owner.player:GetAttribute(Rides.attribute)]
-	if ride ~= nil and ride.fly ~= nil then
+	owner.riding = ride ~= nil and ride.fly ~= nil
+	if owner.riding then
 		if now >= owner.nextFloor then
 			owner.nextFloor = now + 0.1
 			local floor = sampleGround(pos.X, pos.Z, owner.feetY)
-			owner.airGoal = if floor ~= nil then math.clamp((owner.feetY - floor - 1.4) / 2.6, 0, 1) else 1
+			local seen = if floor ~= nil then math.clamp((owner.feetY - floor - 1.4) / 2.6, 0, 1) else 1
+			-- erst zwei Messungen nah am Boden heissen "gelandet", nicht schon eine Laterne unter ihm
+			owner.airGoal = math.max(seen, owner.airSeen)
+			owner.airSeen = seen
 		end
 	else
-		owner.airGoal = 0
+		owner.airGoal, owner.airSeen = 0, 0
 	end
 	owner.air += (owner.airGoal - owner.air) * (1 - math.exp(-5 * dt))
 	if owner.airGoal == 0 and owner.air < 0.01 then

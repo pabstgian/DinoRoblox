@@ -5,23 +5,21 @@
 	Nach Referenz 06_Rebirth (nur Aufbau übernommen):
 	  - Tafel mit roter Kopfleiste (Theme.menuFamily.Rebirth = "progress"), ♻️-Icon schräg, rechts "♻️ N" (Rebirths).
 	  - Vorher -> Nachher als grosse Kacheln, eine Zeile je Eintrag in SETTINGS.rows (aus state.preview des Servers):
-	    Glück-Faktor (blau), Glück-Deckel (gelb), Münzen (gelb -> rot, weil sie weg sind). Weniger nach dem Rebirth
-	    = rote Kachel, gleich = graue Kachel.
-	  - Hinweiszeile (bereit: "Rebirth setzt Münzen und Dino-Level zurück", sonst der Grund vom Server), darunter der
+	    Glück und Geld (blau), nötige Punkte (gelb), Münzen (gelb -> rot, weil sie weg sind). Aussehen wie vor dem
+	    22.12.2026 (Wunsch des Nutzers: gleiche UI, nur die Regeln angepasst).
+	  - Hinweiszeile (bereit: SETTINGS.readyText, sonst der Grund vom Server), darunter der
 	    grüne Glück-Balken (state.progress).
 	  - Unten in der Tafel: "Rebirth" (grün, Fossilien-Preis als Pille) und "Überspringen" (violett, Robux-Preis).
 	Ablauf:
-	  - "Rebirth" öffnet zuerst die Warnung "BIST DU SICHER?" (showWarning, Band "dialogs"): Dinos gehen verloren, ausser
-	    sie stehen im Park; dazu was man verliert und behält. Knöpfe: "Rebirth" (1 Sekunde halten), "Zum Park"
-	    (Park-Terminal), "Zurück". Erst das Halten ruft Rebirth.Request. Danach schliesst
+	  - "Rebirth" öffnet zuerst die Warnung "ARE YOU SURE?" (showWarning, Band "dialogs"): Level und Geld sind weg, alles
+	    andere bleibt (22.12.2026). Knöpfe: "Hold to rebirth" (1 Sekunde halten) und "Back". Erst das Halten ruft Rebirth.Request. Danach schliesst
 	    das Fenster; Effekt (RebirthFx) und die Trait-Wahl (TraitPick, Agent HUD) startet MenuController/init.luau
 	    mit Rebirth.Done.
 	  - Offenes Trait-Angebot (state.traitPending): der grüne Knopf wird gelb "Trait wählen" und ruft nur
 	    ctx.showTraitPick() auf.
 	  - "Überspringen" ruft Rebirth.Skip (docs/systeme/Rebirth.md 5a): gespeichertes Überspringen sofort, sonst
 	    Chancen (oddsRequired, Dialog aus ctx.purchase) und danach das Roblox-Kauffenster.
-	Regeln (docs/NEUBAU_ENTSCHEIDE.md): Münzen weg, Dinos bleiben (Level 1), Fossilien und Traits bleiben, Rebirth in
-	jedem Zeitalter, danach Start in Trias, Überspringen kostet Robux. Der SERVER prüft alles; das Fenster zeigt an.
+	Regeln: Config/Rebirth (22.12.2026). Der SERVER prüft alles; das Fenster zeigt an.
 
 	Remotes (System "Rebirth"): GetState/State (über State, Schlüssel "rebirth"), Request, Skip.
 	Öffnen: ctx.open("Rebirth") (HUD-Knopf, HUD-Anzeige, "Rebirth bereit!"). API: open, close, isOpen.
@@ -50,9 +48,9 @@ local SETTINGS = {
 		{ id = "coins", icon = "coins", color = "amber" },
 	},
 	rowHeight = 58,
-	rowHeightCompact = 42,
+	rowHeightCompact = 31, -- 22.12.2026: vorher 42, die vier Zeilen lagen am Handy über Kopf und Hinweis
 	rowGap = 12,
-	rowGapCompact = 4,
+	rowGapCompact = 3,
 	labelWidth = 150,
 	labelWidthCompact = 110,
 	labelSize = 19,
@@ -70,13 +68,13 @@ local SETTINGS = {
 	pillSpace = 13,
 	--- Bestätigung "BIST DU SICHER?" (Kit.confirm): höchstens 4 Einträge je Liste mit etwa 26 Zeichen, sonst wird es
 	--- auf dem Handy eng. Die ausführlichen Listen schickt der Server (state.loses / state.keeps, Config/Rebirth).
-	confirmLoses = { "Dinos not in the park", "All coins (start: 300)", "Park upgrades", "Eras and eggs" },
-	confirmKeeps = { "Dinos in your park *", "Luck and money bonus", "Fossils, potions, traits", "Purchases, trophies, index" },
-	confirmNote = "* They stay there for good, you can't use them.",
-	--- Warnfenster (19.12.2026, Wunsch des Nutzers): Grösse und Knopf-Breiten (Rebirth, Zum Park, Zurück).
+	confirmLoses = { "All dino and dragon levels", "Coins and fossils", "Scales and crystals", "Rebirth points" },
+	confirmKeeps = { "All dinos and dragons", "Team, pets and park", "Eras, trainers and eggs", "Traits, potions, purchases" },
+	confirmNote = "Tip: Beat easy trainers again to level up fast.",
+	--- Warnfenster (19.12.2026, Wunsch des Nutzers): Grösse und Knopf-Breiten (Rebirth, Zurück).
 	confirmSize = Vector2.new(690, 400),
-	confirmButtons = { 230, 190, 160 },
-	readyText = "Rebirth resets everything except bonuses and dinos in the park",
+	confirmButtons = { 230, 190 },
+	readyText = "Rebirth resets levels and money, your dinos and your park stay",
 	loadingText = "Loading rebirth ...",
 	loadFailedText = "Rebirth data is missing. Close the window and try again in a moment.",
 	--- Notausgang, falls der Server nie antwortet: danach darf wieder geklickt werden (Sekunden).
@@ -362,11 +360,9 @@ return function(ctx)
 		end)
 	end
 
-	--- Warnung vor dem Rebirth (19.12.2026, Wunsch des Nutzers): Dinos im Park speichern, "Rebirth" nur mit Halten.
-	local function showWarning(state)
+	--- Warnung vor dem Rebirth (19.12.2026, Wunsch des Nutzers): "Rebirth" nur mit Halten.
+	local function showWarning()
 		local texts = RebirthConfig.texts
-		local saved = math.max(tonumber(state.parkSaved) or 0, 0)
-		local capacity = math.max(tonumber(state.parkCapacity) or 0, saved)
 		local warning = nil
 		local closed = false
 		local function finish(action: (() -> ())?)
@@ -407,25 +403,11 @@ return function(ctx)
 					end,
 				},
 				{
-					name = "Park",
-					text = texts.confirmParkButton,
-					icon = "park",
-					color = "confirm",
-					textSize = 22,
-					size = Vector2.new(widths[2], buttonH),
-					onClick = function()
-						finish(function()
-							handle.close()
-							ctx.open("Park", { slot = "terminal" })
-						end)
-					end,
-				},
-				{
 					name = "Back",
 					text = texts.confirmNo,
 					color = "deny",
 					textSize = 22,
-					size = Vector2.new(widths[3], buttonH),
+					size = Vector2.new(widths[2], buttonH),
 					onClick = function()
 						finish(nil)
 					end,
@@ -437,8 +419,8 @@ return function(ctx)
 		})
 		local body = warning.body
 		local small = Kit.isCompact()
-		local warnH = if small then 46 else 56
-		local parkH = if small then 24 else 30
+		local warnH = if small then 26 else 56
+		local keepH = if small then 22 else 30
 		local noteH = if small then 16 else 20
 		Kit.text({
 			Name = "Warning",
@@ -450,15 +432,15 @@ return function(ctx)
 			TextWrapped = true,
 		}, body)
 		Kit.text({
-			Name = "ParkCount",
-			text = if saved > 0 then RebirthConfig.fill(texts.confirmPark, { saved = saved, capacity = capacity }) else texts.confirmPark0,
+			Name = "KeepLine",
+			text = texts.confirmKeepLine,
 			font = "title",
 			size = if small then 18 else 22,
-			color = if saved > 0 then Theme.colors.check else Theme.colors.accent,
-			Size = UDim2.new(1, -16, 0, parkH),
+			color = Theme.colors.check,
+			Size = UDim2.new(1, -16, 0, keepH),
 			Position = UDim2.fromOffset(8, warnH),
 		}, body)
-		local top = warnH + parkH + 4
+		local top = warnH + keepH + 4
 		local function column(head: string, entries: { string }, color: Color3, x: number)
 			local col = Kit.new("Frame", {
 				Name = "Column",
@@ -489,9 +471,10 @@ return function(ctx)
 				limit.MinTextSize = 8
 				limit.Parent = label
 			end
-			line(head, 0, 19, true)
+			-- 22.12.2026 (Wunsch des Nutzers): Listen grösser, vorher 19 und 16
+			line(head, 0, if small then 22 else 29, true)
 			for i, entry in entries do
-				line("• " .. entry, i, 16, false)
+				line("• " .. entry, i, if small then 19 else 25, false)
 			end
 		end
 		column(texts.confirmLosesTitle, SETTINGS.confirmLoses, Theme.buttons.deny.top, 0)
@@ -530,7 +513,7 @@ return function(ctx)
 			Kit.sound("error")
 			return
 		end
-		showWarning(state)
+		showWarning()
 	end
 
 	---------------------------------------------------------------------------

@@ -45,7 +45,7 @@ local function setWorld(player: Player, index: number): boolean
 		for i, age in Eggs.ageOrder do
 			profile.ageProgress[age] = if i < index then Eggs.BOSS_STEP else nil
 		end
-		Christmas.growDinos(profile.dinos, Eggs.highestOpenAge(profile.ageProgress) .. "_7")
+		Christmas.growDinos(profile.dinos, Eggs.highestOpenAge(profile.ageProgress) .. "_7", Eggs.highestOpenAge(Dragons.savedProgress(profile)) .. "_7")
 	end)
 	if ok then
 		service("AgeService").refresh(player)
@@ -197,7 +197,7 @@ function ConsoleTests.run(player: Player, key: string, unlock: Unlock): any
 			for _, age in Eggs.ageOrder do
 				progress[age] = Eggs.BOSS_STEP
 			end
-			Christmas.growDinos(profile.dinos, Eggs.highestOpenAge(profile.ageProgress) .. "_7")
+			Christmas.growDinos(profile.dinos, Eggs.highestOpenAge(profile.ageProgress) .. "_7", Eggs.highestOpenAge(Dragons.savedProgress(profile)) .. "_7")
 		end)
 		service("AgeService").refresh(player)
 		return reply(ok, "Alle Dino-, Drachen- und Wasserwelten sind offen.")
@@ -233,13 +233,14 @@ function ConsoleTests.run(player: Player, key: string, unlock: Unlock): any
 		local ok = stats.set(player, "fossils", 1e9).ok
 		local can, code = service("RebirthService").canRebirth(player)
 		return reply(ok and can, if can then "Rebirth ist bereit. Öffne jetzt das Rebirth-Fenster." else `Rebirth geht noch nicht: {code}`)
-	elseif key == "xmasDinos" then
+	elseif key == "xmasDinos" or key == "xmasDragons" then -- 22.12.2026: auch die 5 Weihnachts-Drachen
+		local dragon = key == "xmasDragons"
 		local specs = {}
-		for _, entry in Christmas.egg.dinos do
+		for _, entry in Christmas.eggFor(if dragon then "dragon" else "dino").dinos do
 			table.insert(specs, { dinoId = entry.id, level = 1 })
 		end
 		local uids, err = give(player, specs)
-		return reply(uids ~= nil, err or "Alle fünf Weihnachts-Dinos sind im Inventar.")
+		return reply(uids ~= nil, err or (if dragon then "Alle fünf Weihnachts-Drachen sind im Inventar (sichtbar in der Drachenwelt)." else "Alle fünf Weihnachts-Dinos sind im Inventar."))
 	elseif key == "godlyTeam" then
 		return godlyTeam(player)
 	elseif key == "leviafrost" then

@@ -6,6 +6,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Builder = require(Shared:WaitForChild("Modules"):WaitForChild("DinoBuilder") :: ModuleScript)
 local Models = require(Shared:WaitForChild("ModelData") :: ModuleScript)
 local SantaForm = require(script.Parent:WaitForChild("SantaForm") :: ModuleScript) :: any
+local KrampusForm = require(script.Parent:WaitForChild("KrampusForm") :: ModuleScript) :: any -- 22.12.2026 Boss der Drachenwelt
 local Boss = {}
 
 local rgb = Color3.fromRGB
@@ -51,6 +52,15 @@ local designs: {[string]: Design} = {
 		palette = {
 			g = rgb(125, 10, 23), gl = rgb(201, 162, 58), gd = rgb(23, 23, 31), gdd = rgb(15, 15, 21),
 			b = rgb(36, 36, 46), bd = rgb(201, 162, 58), p = rgb(176, 58, 84), pd = rgb(96, 20, 40),
+		},
+	},
+	-- 22.12.2026: Weihnachts-Boss der Drachenwelt (Config.Christmas.dragonBoss), Aussehen in KrampusForm
+	KrampusDragon = {
+		name = "Krampus Dragon King", base = "Blackgate",
+		color = rgb(255, 78, 26), glow = rgb(255, 176, 40),
+		palette = {
+			g = rgb(60, 48, 64), gl = rgb(118, 24, 38), gd = rgb(40, 34, 48), gdd = rgb(28, 24, 34),
+			b = rgb(150, 24, 34), bd = rgb(110, 16, 28), p = rgb(196, 22, 36), pd = rgb(142, 14, 32),
 		},
 	},
 }
@@ -314,6 +324,10 @@ local forms: {[string]: (Sculpt, Design) -> ()} = {
 	SantaClausRex = function(s: Sculpt, _d: Design)
 		SantaForm.paint(s.model, s.scale)
 		SantaForm.sculpt(s.model, s.scale)
+	end,
+	KrampusDragon = function(s: Sculpt, _d: Design)
+		KrampusForm.paint(s.model)
+		KrampusForm.sculpt(s.model, s.scale)
 	end,
 	CinderKing = cinder, Frostveil = frost, Stormhorn = storm}
 

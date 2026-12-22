@@ -7,7 +7,7 @@
 	startAt = 0: ab sofort, also ab der Veröffentlichung. In Studio läuft es immer (zum Testen). Der Server setzt Workspace-Attribut "ChristmasActive"
 	(ChristmasService); Clients und Karte richten sich NUR danach (Christmas.isActive()).
 
-	Spielstand: profile.extra.Christmas = { year, presents, total, owned = { [id] = true }, eggs, daily = { day, count } }.
+	Spielstand: profile.extra.Christmas = { year, presents, total, owned = { [id] = true }, eggs, eggsDragon, daily = { day, count } }.
 	Gekauftes (owned, Dinos) bleibt nach dem Event, nur Shop, Ei, Boss und Lobby gehen weg.
 	Spieler-Attribute (Server): "Presents" = Guthaben, "Xmas_<id>" = true für gekaufte Dinge (Schlitten usw.).
 	Entwürfe (vom Nutzer abgenommen): docs/weihnachten/v2_*.png im Projektordner.
@@ -84,11 +84,43 @@ Christmas.egg = {
 	},
 }
 
+--- 22.12.2026 (Wunsch des Nutzers): eigenes Weihnachts-Ei der Drachenwelt mit 5 Limited-Drachen, gleiche Form, gleiche Chancen,
+--- gleicher Preis. Werte und Angriffe der Drachen: Config/Dragons.extraSlots (kind "Christmas"). Jedes Ei gibt nur, was zu seiner
+--- Welt gehört. Welches Ei es ist, entscheidet immer der Server nach der Welt des Spielers.
+Christmas.dragonEgg = {
+	id = "ChristmasDragon",
+	displayName = "Christmas Dragon Egg",
+	model = "ChristmasDragon",
+	dinos = {
+		{ id = "XmasDragonGinger", name = "Gingerbread Dragon", rarity = "Epic", percent = 42, strength = "highest" },
+		{ id = "XmasDragonSnow", name = "Snowman Dragon", rarity = "Epic", percent = 32, strength = "highest" },
+		{ id = "XmasDragonCandy", name = "Candy Cane Dragon", rarity = "Legendary", percent = 17, strength = "highest" },
+		{ id = "XmasDragonIce", name = "Icicle Dragon", rarity = "Mythic", percent = 7.5, strength = "highest" },
+		{ id = "XmasDragonKrampus", name = "Krampus Dragon", rarity = "Secret", percent = 1.5, strength = "highest" },
+	},
+}
+
+--- world = "dino" | "dragon" (Config/ChristmasRides.worldOf)
+function Christmas.eggFor(world: string?): any
+	return if world == "dragon" then Christmas.dragonEgg else Christmas.egg
+end
+
+--- Text der Shop-Karte je Welt (der Eintrag "Egg" in Christmas.shop gilt für beide Eier)
+function Christmas.eggText(world: string?): string
+	return if world == "dragon" then "5 limited dragons. Secret: Krampus Dragon!" else "5 limited dinos. Secret: Santa Rex!"
+end
+
 --- 21.12.2026 (Wunsch des Nutzers): Alle fünf Weihnachts-Dinos wachsen mit. Ihr Herkunfts-Ei (Stärke) ist immer das
 --- Spezial-Ei des höchsten offenen Zeitalters. Der Spielstand stellt es nach (Server/Data: ProfileOps, Migrations).
 Christmas.growing = {} :: { [string]: boolean }
 for _, entry in Christmas.egg.dinos do
 	Christmas.growing[entry.id] = true
+end
+--- 22.12.2026: die Weihnachts-Drachen wachsen gleich mit, nach dem Fortschritt der Drachenwelt
+local growingDragon: { [string]: boolean } = {}
+for _, entry in Christmas.dragonEgg.dinos do
+	Christmas.growing[entry.id] = true
+	growingDragon[entry.id] = true
 end
 Christmas.growText = "Grows with you: stronger in every new world!"
 
@@ -105,12 +137,16 @@ function Christmas.isGrowing(dino: any): boolean
 end
 
 --- Setzt eggId ("<Zeitalter>_7") bei allen mitwachsenden Dinos einer Dino-Liste. Rückgabe: Anzahl geänderter Dinos.
-function Christmas.growDinos(dinos: any, eggId: string): number
+--- dragonEggId = dasselbe für die Weihnachts-Drachen (höchste offene Drachen-Insel); nil lässt sie, wie sie sind.
+function Christmas.growDinos(dinos: any, eggId: string, dragonEggId: string?): number
 	local changed = 0
 	local mark = GROW_MARK .. (string.match(eggId, "^(%a+)_") or "Trias")
 	for _, dino in dinos do
 		if type(dino) == "table" then
-			local want = if Christmas.growing[dino.dinoId] then eggId elseif marked(dino) then mark else dino.egg
+			local want = if growingDragon[dino.dinoId] then dragonEggId or dino.egg
+				elseif Christmas.growing[dino.dinoId] then eggId
+				elseif marked(dino) then mark
+				else dino.egg
 			if dino.egg ~= want then
 				dino.egg = want
 				changed += 1
@@ -120,17 +156,18 @@ function Christmas.growDinos(dinos: any, eggId: string): number
 	return changed
 end
 
---- roll in [0, 1) -> Eintrag aus egg.dinos
-function Christmas.rollEgg(roll: number): any
+--- roll in [0, 1) -> Eintrag aus egg.dinos (egg fehlt = Ei der Dino-Welt)
+function Christmas.rollEgg(roll: number, egg: any?): any
+	local dinos = (egg or Christmas.egg).dinos
 	local x = math.clamp(roll, 0, 0.999999) * 100
-	for i = #Christmas.egg.dinos, 1, -1 do
-		local entry = Christmas.egg.dinos[i]
+	for i = #dinos, 1, -1 do
+		local entry = dinos[i]
 		x -= entry.percent
 		if x < 0 then
 			return entry
 		end
 	end
-	return Christmas.egg.dinos[1]
+	return dinos[1]
 end
 
 ---------------------------------------------------------------------------
@@ -186,6 +223,18 @@ Christmas.boss = {
 	rewardPresents = 100, -- je Spieler und Sieg
 	losePresents = 50, -- bei einer Niederlage
 }
+-- 22.12.2026 (Wunsch des Nutzers): zweiter Boss aus der Drachenwelt, gleich schwer, gleiche Zeiten und Geschenke. Die
+-- Ansage gibt es in beiden Welten, betreten nur in der eigenen (Santa mit Dinos, Krampus mit Drachen). Kommt genau in der Mitte zwischen zwei Santa-Bossen (halber Abstand später).
+Christmas.dragonBoss = {
+	id = "KrampusDragon",
+	name = "Krampus Dragon King",
+	intervalSeconds = Christmas.boss.intervalSeconds,
+	firstDelaySeconds = Christmas.boss.firstDelaySeconds + Christmas.boss.intervalSeconds / 2,
+	joinSeconds = Christmas.boss.joinSeconds,
+	rewardPresents = Christmas.boss.rewardPresents,
+	losePresents = Christmas.boss.losePresents,
+}
+Christmas.bosses = { dino = Christmas.boss, dragon = Christmas.dragonBoss }
 
 Christmas.code = { code = "XMAS", presents = 300 } -- Inhalt steht in CodesService.List
 

@@ -68,12 +68,38 @@ def build():
         for q, (t0, t1, L) in enumerate(((0.0, 0.36, 1.0), (0.33, 0.68, 1.35), (0.65, 1.0, 0.9))):     # Eiszapfen am Rand
             p0, p1 = vadd(vlerp(a, b, t0), vmul(o, -0.35)), vadd(vlerp(a, b, t1), vmul(o, -0.35))
             tri(d, f"wz{sd}{i}{q}", p0, p1, vadd(vlerp(p0, p1, 0.5), vadd(vmul(o, L), (0, 0, -0.55))), 0.16, "b" if q % 2 else "bd", j)
+        c = vlerp(Q, vlerp(a, b, 0.5), 0.62)                        # Schneeflocke im Feld
+        x, y = e, cross(n, e)
+        for q in range(3):
+            v = vadd(vmul(x, math.cos(math.pi * q / 3)), vmul(y, math.sin(math.pi * q / 3)))
+            plate(d, f"wo{sd}{i}{q}", vadd(c, vmul(v, -0.62)), vadd(c, vmul(v, 0.62)), 0.15, 0.24 + 0.02 * q, n, "bd", j)
+        for q, (t, g, L) in enumerate(((0.38, 1, 0.75), (0.62, -1, 0.9))):   # kleine Zweige an den Ästen
+            p = vlerp(Q, a, t)
+            u = norm(vsub(a, Q))
+            w = vadd(vmul(u, 0.8), vmul(norm(vsub(vlerp(a, b, 0.5), p)), 0.6 * g))
+            d.beam(f"wy{sd}{i}{q}", p, vadd(p, vmul(norm(w), L)), 0.12, 0.2, "hb", j, up=n, lod=LOD_DETAIL)
+        kugel(d, f"we{sd}{i}", vlerp(Q, a, 0.96), 0.27, "g", j)      # Schnee auf den Astspitzen
+        kugel(d, f"wd{sd}{i}", vadd(vlerp(Q, a, 0.5), (0, 0, 0.1)), 0.2, "g", j, LOD_DETAIL)
 
     def knob(sd, s, W, j):
         kugel(d, f"wk{sd}", W, 0.55, "g", j)
     F = [(-0.1, 6.7, 10.6), (-2.3, 7.8, 8.7), (-3.6, 7.2, 6.5), (-3.8, 5.3, 4.9)]
     fluegel(d, (0.5, 1.2, 4.9), (-0.5, 2.8, 6.8), (0.3, 4.4, 8.3), (-1.8, 1.0, 3.8), F, arm=0.36, finger=0.2, bone="hb", haut=("g", "gl"), innen="gd",
             th=0.14, knob=knob, rand=rand)
+    for sd, s in SIDES:                                            # Schneehaube und Eiszapfen am Flügelarm
+        A, B, G = mirror((0.5, 1.2, 4.9), s), mirror((-0.5, 2.8, 6.8), s), mirror((0.3, 4.4, 8.3), s)
+        for i, (p, q) in enumerate(((vlerp(A, B, 0.45), vlerp(A, B, 0.95)), (vlerp(B, G, 0.12), vlerp(B, G, 0.72)))):
+            d.beam(f"wh{sd}{i}", vadd(p, (0, 0, 0.24)), vadd(q, (0, 0, 0.24)), 0.46, 0.22, "g", f"Wing{sd}")
+        F3, R3 = mirror(F[3], s), mirror((-1.8, 1.0, 3.8), s)         # grosse Schneeflocke auf dem inneren Feld
+        n = norm(cross(vsub(F3, B), vsub(R3, B)))
+        x = norm(vsub(F3, B))
+        y = cross(n, x)
+        c = vlerp(R3, vlerp(B, F3, 0.5), 0.62)
+        for i in range(3):
+            v = vadd(vmul(x, math.cos(math.pi * i / 3)), vmul(y, math.sin(math.pi * i / 3)))
+            plate(d, f"wq{sd}{i}", vadd(c, vmul(v, -0.85)), vadd(c, vmul(v, 0.85)), 0.18, 0.26 + 0.02 * i, n, "bd", f"Wing{sd}")
+        for i, (p, L) in enumerate(((vlerp(A, B, 0.6), 0.75), (vlerp(A, B, 0.9), 1.05), (vlerp(B, G, 0.35), 0.85), (vlerp(B, G, 0.7), 0.6))):
+            d.spike(f"wc{sd}{i}", 0.2, L, vadd(p, (0.12, 0, -0.1)), (0, 0, -1), "b", f"Wing{sd}")
     drake_legs4(d, -1.65, 0.85, 1.05, 2.85, w=1.45, wf=1.3, dark="gl", nail="gdd", claw=0.28, toes=2)
     # Schwanz aus kleiner werdenden Schneekugeln, Spitze Eiszapfen-Stern
     T = smooth([(-2.6, 0, 2.6), (-4.2, 0, 2.0), (-5.9, 0, 2.1), (-7.2, 0, 3.3)], 4)
@@ -88,4 +114,4 @@ def build():
         blade(d, f"tf{i}", vadd(T[4], (0.25, 0, -0.25)), vadd(T[4], vmul(norm(v), L)), 0.62, (0, 1, 0), 0.24, ("bd", "b", "bd")[i], "Tail4")
     for i, (x, z, L) in enumerate(((0.55, 5.45, 1.5), (-0.5, 5.0, 1.35), (-1.6, 4.35, 1.2))):       # Eiszacken auf dem Rücken
         blade(d, f"rz{i}", (x, 0, z - 0.4), (x - 0.75, 0, z - 0.3 + L), 1.0, (0, 1, 0), 0.24, "b", "Body")
-    return finish(d, keep=160, first=("lto", "lcl", "vto", "vcl", "neu", "hlt", "hut", "wz", "sf"), never=("hz", "hrn", "hrt", "se", "sr", "tf", "ta", "ga", "gb"))
+    return finish(d, keep=205, first=("lto", "lcl", "vto", "vcl", "neu", "hlt", "hut", "wz", "sf"), never=("hz", "hrn", "hrt", "se", "sr", "tf", "ta", "ga", "gb", "wo", "wq", "wh", "we"))

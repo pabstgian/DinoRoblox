@@ -16,14 +16,11 @@
 	     Luck.getEarnedLuck(luckWins, r, luckDraws) >= Luck.capFor(r) (Siege UND Züge, mega fast-paced 08.12.2026).
 	  3. Der Preis in Fossilien (Rebirth.getPrice(r)) ist bezahlt.
 
-	Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md, ersetzt "alle Dinos weg"):
-	Zurückgesetzt: die Münzen (auf 0), das LEVEL aller Dinos und Hybride (auf 1, XP 0), die Glücks-Siege
-	(battle.luckWins), die Glücks-Züge (rebirth.draws), der Zeitalter-Fortschritt (Eier statt Packs 09.12.2026:
-	profile.ageProgress = {}, Trainer und Bosse neu, Eier wieder nur Trias_1, Teleport nach Trias über AgeService)
-	und die Siegesserie (battle.winStreak). Das erspielte Glück beginnt mit dem Start-Glück (Rebirth.luckBonus).
-	Bleibt: ALLE Dinos und Hybride (Inventar, Team, Pets, Park, Favoriten, Sperren), Lexikon, Fossilien minus Preis,
-	Trophäen, Fossil-Trophäen, Traits, Gamepässe und Käufe, Statistiken, Saison-Pass, Inventar- und Pet-Plätze,
-	Tränke, Briefkasten (mailbox). Gratis-Dinos gehen NICHT mehr zurück in den Briefkasten (sie sind ja noch da).
+	22.12.2026 (Wunsch des Nutzers, ProfileOps.rebirth):
+	Weg: Level aller Dinos und Drachen (auf 1), Münzen und Dragon Scales (Startwert), Fossilien und Dragon Crystals (0),
+	Rebirth-Punkte (0; der Bedarf steigt mit jedem Rebirth, Luck.capTable).
+	Bleibt: alles andere, auch Trainer, Bosse und Eier: man macht beim gleichen Trainer weiter.
+	Bonus: Glück +0,5 je Rebirth (×1,5 / ×2 / ×2,5 ...), Münzen +0,25 je Rebirth (×1,25 / ×1,5 / ×1,75 / ×2 ...).
 
 	Feste Chancen 10.12.2026 (Entscheid des Nutzers): Belohnung ist jetzt der MÜNZ-FAKTOR (Rebirth.getCoinFactor,
 	wirkt in Data.addCoins). Glück gibt der Rebirth nicht mehr; Bedingung sind Rebirth-Punkte aus Siegen und Eiern
@@ -51,8 +48,8 @@ Rebirth.enabled = true
 --- und dafür viele Rebirths"): 0,5 -> 0,25 (×1,25 / ×1,56 / ×1,95 / ×2,44 ... ×9,3 nach 10 Rebirths).
 --- Mit 0,5 wäre das Glück nach 10 Rebirths ×58 (Mythisch und Secret schnell an ihren Deckeln). OFFEN, Standard
 --- aus der Simulation (docs/balancing.md 17).
--- 15.12.2026 (Wunsch des Nutzers): Glück linear: 1. Rebirth ×2, dann ×3, ×4, ×5 …
-Rebirth.luckFactorPerRebirth = 1
+-- 15.12.2026 (Wunsch des Nutzers): Glück linear. 22.12.2026: +0,5 je Rebirth (×1,5, ×2, ×2,5 …), vorher +1
+Rebirth.luckFactorPerRebirth = 0.5
 
 --[[
 	Rebirth-Bonus (Entscheide des Nutzers 10.12.2026: "Rebirths sollten einen globalen Geldmultiplier machen.",
@@ -181,20 +178,16 @@ Rebirth.ui = {
 --- Texte. {count} = Anzahl Rebirths, {factor} = "×1,5", {cap} = Deckel, {price} = Preis, {currency} = "Fossilien".
 Rebirth.texts = {
 	title = "Rebirth",
-	subtitle = "Start all over – for permanently more luck and money.",
+	subtitle = "Keep your dinos and get permanently more luck and money.",
 	buttonLabel = "Rebirth",
 	--- Knopf im Fenster (ein Druck). {factor} = neuer Faktor.
 	buttonReadyLabel = "Rebirth now ({factor})",
 	--- Kleiner Knopf im HUD, sobald ein Rebirth möglich ist (leuchtet).
 	hudReadyLabel = "Rebirth ready!",
-	-- Welle E 08.12.2026: Dinos bleiben (Level 1), Münzen weg
-	-- 19.12.2026 (Wunsch des Nutzers): Dinos im Park bleiben
-	confirmWarning = "You will lose all your dinos! Dinos in your park stay there for good.",
-	--- {saved} = ausgestellte Dinos, {capacity} = Plätze im Park.
-	confirmPark = "In your park: {saved} of {capacity}",
-	confirmPark0 = "No dino in your park yet!",
-	confirmParkButton = "To the park",
-	confirmHold = "Rebirth (halten)",
+	-- 22.12.2026 (Wunsch des Nutzers): Dinos bleiben, Level und Geld weg
+	confirmWarning = "All your dinos restart at level 1 and your money is gone!",
+	confirmKeepLine = "You keep all your dinos and your park!",
+	confirmHold = "Hold to rebirth",
 	--- Welle E 08.12.2026: Bestätigungsfenster (Client zeigt es vor Rebirth.Request, NEUBAU_ENTSCHEIDE.md).
 	confirmTitle = "ARE YOU SURE?",
 	confirmYes = "Yes, rebirth",
@@ -208,35 +201,30 @@ Rebirth.texts = {
 	--- Fortschrittsbalken: {current}/{required}.
 	progressLabel = "Rebirth points {current} / {required}",
 	doneTitle = "Rebirth {count}!",
-	doneBody = "You now earn {factor} coins and {fossilFactor} fossils, and your luck is higher. Next rebirth: {cap} points.",
+	doneBody = "Luck {luckFactor}, coins {factor} and fossils {fossilFactor}, forever. Next rebirth: {cap} points.",
 	hudLabel = "Rebirth {count} · {factor}",
 	factorName = "Coin Factor",
 	conditionWorld = "Era open", -- Eier statt Packs 09.12.2026: nur angezeigt, wenn requiredWorld gesetzt ist
 	conditionCap = "Rebirth points full",
 	conditionPrice = "{price} {currency}",
 	--- Was verloren geht (rot im Fenster).
-	-- Welle E 08.12.2026 (NEUBAU_ENTSCHEIDE.md): Dinos und Hybride bleiben, fallen auf Level 1. Münzen weg,
-	-- Fossilien bleiben, Glück zurück mit Start-Glück. Eier statt Packs 09.12.2026: Trainer, Bosse und Eier zurück.
+	-- 22.12.2026 (Wunsch des Nutzers), siehe ProfileOps.rebirth
 	loses = {
-		"All coins (fossils stay)", -- Münzen-Wirtschaft 08.12.2026
-		"All dinos and hybrids that are not in the park, your team and your pets",
-		"Your park upgrades",
+		"The levels of all dinos and dragons (back to level 1)",
+		"All coins and fossils",
+		"All Dragon Scales and Dragon Crystals",
 		"Your rebirth points (from wins and eggs)",
-		"Your win streak",
-		"Defeated trainers and bosses: you start in the Triassic again, only the first egg is open",
 	},
 	--- Was bleibt.
 	keeps = {
-		"Dinos in your park (level 1): they stay there for good, you can't use them", -- 19.12.2026
-		"Dinos opened with Robux (in the vault until their era is open again)",
-		"Index (all dinos and variants you found)",
-		"Your traits (rebirth bonuses, forever)", -- Welle D 08.12.2026
-		"Fossils (minus the price)",
-		"Trophies and fossil trophies",
-		"Game passes, purchases, potions and season pass",
-		"Stats and leaderboards",
-		"Inventory and pet slots (from rebirth 10: 1 more pet slot)",
-		"Mailbox: you claim what is in it after the rebirth",
+		"All dinos, dragons and hybrids",
+		"Your team, your pets and your park with all upgrades",
+		"Defeated trainers and bosses: you continue exactly where you stopped",
+		"All opened eras and eggs",
+		"Your traits (rebirth bonuses, forever)",
+		"Index, trophies, stats and leaderboards",
+		"Game passes, purchased slots, potions and season pass",
+		"Mailbox",
 	},
 	--- Was man bekommt. {factor}, {cap}, {start} werden gefüllt.
 	gains = {
@@ -252,14 +240,13 @@ Rebirth.texts = {
 	preview = {
 		luck = "Luck factor",
 		luckBase = "Luck base",
-		factor = "Geld-Faktor",
-		fossilFactor = "Fossil-Faktor",
+		factor = "Money factor",
+		fossilFactor = "Fossils bonus",
 		startLuck = "Starting luck",
 		cap = "Rebirth points needed",
 		coins = "Coins",
 		fossils = "Fossils",
-		zone = "Zeitalter", -- Eier statt Packs 09.12.2026: höchstes offenes Zeitalter -> Trias
-		dinoLevel = "Dinos",
+		dinoLevel = "Highest level",
 		petCoins = "Pet coins/s",
 		petLuck = "Pet luck",
 		traits = "Traits",
@@ -294,7 +281,7 @@ Rebirth.messages = {
 	buying = "A purchase is running right now. Wait a moment, then you can rebirth.",
 	skipNotNeeded = "Your rebirth points are already full. You don't need to skip.",
 	skipDisabled = "Skipping is not available right now.",
-	skipDone = "Rebirth points filled! The rebirth is ready as soon as you have the fossils.",
+	skipDone = "Rebirth points filled! Your rebirth is ready.",
 }
 
 ---------------------------------------------------------------------------
@@ -329,8 +316,8 @@ function Rebirth.getCoinFactor(count: number?): number
 	if type(per) ~= "number" or per ~= per or per < 0 then
 		per = 0
 	end
-	-- 15.12.2026 (Wunsch des Nutzers): Geld ×1,25 je Rebirth (×1,25, ×1,56, ×1,95 …)
-	local value = (1 + per) ^ finiteCount(count)
+	-- 22.12.2026 (Wunsch des Nutzers): linear ×1,25, ×1,5, ×1,75, ×2 … (vorher ×1,25 hoch Rebirths)
+	local value = 1 + per * finiteCount(count)
 	if value ~= value or value == math.huge then
 		return 1
 	end

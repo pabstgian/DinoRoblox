@@ -403,7 +403,7 @@ local function buildShop(b: Built)
 	if at == nil then
 		return
 	end
-	local shop = Decor.stand(b.folder, at, prompt(), b.phone)
+	local shop = Decor.stand(b.folder, at, prompt(), b.phone, Decor.kind(b.key) == "sky") -- 22.12.2026: Drachenwelt mit eigenem Ei
 	b.shop = shop.movers
 	for i, group in shop.bulbs do
 		for _, bulb in group do

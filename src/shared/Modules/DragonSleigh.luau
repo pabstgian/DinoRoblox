@@ -759,7 +759,7 @@ function DragonSleigh.follow(model, dt, now, info)
 			local spot = (level * at(d.side * d.wide, 0, -d.far - outer * 1.6)).Position
 			-- eigene Rampe über die Stufen; gesucht wird dort, wo er nach der Steigung des Schlittens stehen müsste
 			local guess = info.ground.Y + info.tilt * d.far
-			local floor, tilt = info.ramp(d, V(spot.X, if d.y and math.abs(d.y - guess) < 5 then d.y else guess, spot.Z), level.LookVector)
+			local floor, tilt = info.ramp(d, V(spot.X, if d.y and math.abs(d.y - guess) < 9 then d.y else guess, spot.Z), level.LookVector)
 			local goal = floor or guess
 			d.y = if d.y and math.abs(d.y - goal) < 8 then d.y + (goal - d.y) * (1 - math.exp(-25 * dt)) else goal
 			d.tilt = (d.tilt or 0) + ((if floor then tilt else info.tilt) - (d.tilt or 0)) * (1 - math.exp(-14 * dt))

@@ -25,9 +25,31 @@ local function at(ctx, start, fn)
 	end
 end
 
+-- 22.12.2026 (Wunsch des Nutzers): feste Farben der Weihnachts-Drachen (Lebkuchen, Zuckerstange, Gold, Gummidrops)
+local COOKIE, ICING = Color3.fromRGB(176, 98, 44), Color3.fromRGB(255, 246, 232)
+local CANDY, GOLD = Color3.fromRGB(222, 30, 48), Color3.fromRGB(255, 196, 46)
+local DROPS = { Color3.fromRGB(255, 60, 110), Color3.fromRGB(60, 200, 90), Color3.fromRGB(255, 190, 30), Color3.fromRGB(80, 160, 255) }
+
 -------------------------------------------------------------------------------- Himmels-Geschosse
 local function faller(g, kind, pal, el, ctx)
-	if kind == "spear" then
+	if kind == "cookie" then
+		-- Lebkuchen-Stern mit Zuckerguss und einem Gummidrop in der Mitte
+		g:add("Block", V3(1.1, 1.1, 0.4), CF(), COOKIE, M.SmoothPlastic, 0)
+		for i = 1, 5 do
+			local ray = ANG(0, 0, i / 5 * TAU)
+			g:tri(ray * CF(0, 0.35, 0) * ANG(0, PI * 0.5, 0), 0.8, 0.95, 0.38, COOKIE, M.SmoothPlastic, 0)
+			g:add("Block", V3(0.14, 0.75, 0.5), ray * CF(0, 0.55, 0), ICING, M.SmoothPlastic, 0)
+		end
+		g:add("Ball", V3(0.6, 0.6, 0.6), CF(), DROPS[1], M.SmoothPlastic, 0)
+	elseif kind == "bell" then
+		-- Krampus-Glocke: Gold mit Stufen, glühender Rand und Klöppel
+		g:add("Block", V3(0.7, 0.4, 0.7), CF(0, 0.75, 0), GOLD, M.Metal, 0)
+		g:add("Block", V3(1.1, 0.6, 1.1), CF(0, 0.3, 0), GOLD, M.Metal, 0)
+		g:add("Block", V3(1.4, 0.5, 1.4), CF(0, -0.2, 0), GOLD, M.Metal, 0)
+		g:add("Block", V3(1.75, 0.24, 1.75), CF(0, -0.55, 0), pal[4], M.Neon, 0)
+		g:add("Ball", V3(0.6, 0.6, 0.6), CF(0, -0.8, 0), pal[6], M.Neon, 0)
+		g:add("Block", V3(0.24, 0.5, 0.6), CF(0, 1.1, 0), CANDY, M.SmoothPlastic, 0)
+	elseif kind == "spear" then
 		g:add("Block", V3(0.3, 2.6, 0.3), CF(0, 1.6, 0), pal[2], el.mat, el.tr)
 		g:spike(CF(0, 0.5, 0) * ANG(PI, 0, 0), 0.85, 1.4, pal[6], el.edge, 0)
 		g:tri(CF(0, 2.2, 0), 1.2, 1, 0.1, pal[4], el.mat, el.tr)
@@ -63,7 +85,7 @@ local function faller(g, kind, pal, el, ctx)
 		g:add("Block", V3(0.28, 1.3, 1.2), ANG(0.2, 0.9, 1), pal[5], el.edge, 0.05)
 	end
 end
---- kind: "rock", "ice", "gift", "egg", "sun", "star", "spear" · n Anzahl, der letzte trifft bei T
+--- kind: "rock", "ice", "gift", "cookie", "bell", "egg", "sun", "star", "spear" · n Anzahl, der letzte trifft bei T
 function S.meteor(ctx, o)
 	local el = F.el(o.el or "lava")
 	local R = F.size(ctx) * (o.scale or 1)
@@ -99,7 +121,9 @@ function S.meteor(ctx, o)
 				local cf
 				if o.kind == "spear" or o.kind == "ice" then
 					cf = CFrame.lookAt(pos, pos + fl) * ANG(PI * 0.5, 0, 0) * ANG(0, t * 8, 0)
-				elseif o.kind == "sun" or o.kind == "star" then
+				elseif o.kind == "bell" then
+					cf = CF(pos) * ANG(0, i, sin(t * 11 + i) * 0.55) -- läutet im Fallen
+				elseif o.kind == "sun" or o.kind == "star" or o.kind == "cookie" then
 					cf = CFrame.lookAt(pos, pos + right) * ANG(0, 0, t * 7)
 				else
 					cf = CF(pos) * ANG(t * 5, t * 3, i)
@@ -142,6 +166,22 @@ local function dart(g, kind, pal, el, i, gc, gm)
 			g:add("Ball", V3(0.5, 0.5, 0.5), CF(0.16, 0, z), pal[5], M.SmoothPlastic, 0)
 			g:add("Ball", V3(0.5, 0.5, 0.5), CF(-0.16, 0, z), pal[5], M.SmoothPlastic, 0)
 		end
+	elseif kind == "cane" then
+		-- Zuckerstange: rot-weiss gestreift, vorn gebogen
+		for j = 1, 5 do
+			g:add("Block", V3(0.34, 0.34, 0.48), CF(0, 0, 1.3 - j * 0.46), if j % 2 == 0 then CANDY else ICING, M.SmoothPlastic, 0)
+		end
+		g:add("Block", V3(0.34, 0.5, 0.36), CF(0, 0.25, -1.3), CANDY, M.SmoothPlastic, 0)
+		g:add("Block", V3(0.34, 0.34, 0.5), CF(0, 0.66, -1.1), ICING, M.SmoothPlastic, 0)
+		g:add("Block", V3(0.34, 0.5, 0.34), CF(0, 0.5, -0.72), CANDY, M.SmoothPlastic, 0)
+	elseif kind == "snowball" then
+		g:add("Ball", V3(1.3, 1.3, 1.3), CF(), pal[6], M.Snow, 0)
+		g:add("Block", V3(0.85, 0.85, 0.85), ANG(0.6, 0.4, 0.2), pal[5], M.Snow, 0)
+	elseif kind == "gumdrop" then
+		local c = DROPS[1 + i % 4]
+		g:add("Block", V3(1, 0.5, 1), CF(0, -0.2, 0), c, M.SmoothPlastic, 0)
+		g:add("Block", V3(0.7, 0.45, 0.7), CF(0, 0.22, 0), c, M.SmoothPlastic, 0)
+		g:add("Block", V3(0.4, 0.12, 0.4), CF(0, 0.5, 0), ICING, M.SmoothPlastic, 0)
 	elseif kind == "shell" then
 		for j = 1, 5 do
 			g:add("Ball", V3(1, 1, 1) * (0.35 + j * 0.13), ANG(j * 0.9, 0, 0) * CF(0, 0.1 + j * 0.08, 0), pal[2 + j % 4], el.mat, el.tr)
@@ -152,7 +192,7 @@ local function dart(g, kind, pal, el, i, gc, gm)
 		g:tri(CF(0, 0, 0.9) * ANG(PI * 0.5, 0, 0), w, 0.7, w * 0.6, pal[2], el.mat, el.tr)
 	end
 end
--- kind: "feather", "blade", "thorn", "icicle", "quill", "rock", "bone", "shell"
+-- kind: "feather", "blade", "thorn", "icicle", "quill", "rock", "bone", "shell", "cane", "snowball", "gumdrop"
 -- pose: "halo" (Kranz hinter dem Angreifer), "fan" (Fächer darüber), "lift" (aus dem Boden gerissen), "orbit" (kreist)
 function S.volley(ctx, o)
 	local el = F.el(o.el or "feather")
@@ -189,7 +229,7 @@ function S.volley(ctx, o)
 			local fly = min(0.24, hitAt * 0.5)
 			local jitter = V3(rnd(-1, 1) * ctx.tgtReach * 0.35, rnd(-0.3, 0.35) * ctx.tgtHeight, rnd(-1, 1) * ctx.tgtReach * 0.35)
 			local r0
-			local tumble = kind == "rock" or kind == "bone" or kind == "shell"
+			local tumble = kind == "rock" or kind == "bone" or kind == "shell" or kind == "cane" or kind == "snowball" or kind == "gumdrop"
 			F.run(ctx, hitAt, function(_, t)
 				local born = k0 * live * 0.28
 				local grow = max(back(seg(t, born, born + 0.22)), 0)
@@ -266,7 +306,8 @@ function S.sonic(ctx, o)
 end
 
 -------------------------------------------------------------------------------- Rollende Scheibe
--- kind: "saw" (Zackenrad), "sun" (Sonnenscheibe), "moon" (Sichel), "shell" (Ammonit), "crest" (Bumerang), "ball" (wachsende Kugel)
+-- kind: "saw" (Zackenrad), "sun" (Sonnenscheibe), "moon" (Sichel), "shell" (Ammonit), "crest" (Bumerang), "ball" (wachsende Kugel),
+-- "mint" (Pfefferminz-Rad), "flake" (Schneeflocke)
 function S.disc(ctx, o)
 	local el = F.el(o.el or "metal")
 	local R = F.size(ctx) * 0.95 * (o.scale or 1)
@@ -298,6 +339,26 @@ function S.disc(ctx, o)
 						g:add("Block", V3(0.12, 0.1, 4.2 / m), ANG(a, 0, 0) * CF(0, 1.15 + 0.34 * w, 0), pal[6], el.edge, 0)
 					end
 				end
+			elseif kind == "mint" then
+				g:add("Cyl", V3(0.34, 1.9, 1.9), CF(), ICING, M.SmoothPlastic, 0)
+				for i = 1, 6 do
+					local ray = ANG(i / 6 * TAU, 0, 0)
+					g:tri(ray * CF(0, 0.95, 0) * ANG(PI + 0.35, 0, 0), 0.62, 0.95, 0.42, CANDY, M.SmoothPlastic, 0)
+					g:add("Block", V3(0.4, 0.3, 1.02), ray * CF(0, 0.98, 0), if i % 2 == 0 then CANDY else ICING, M.SmoothPlastic, 0)
+				end
+				g:add("Cyl", V3(0.5, 0.5, 0.5), CF(), ICING, M.Neon, 0)
+			elseif kind == "flake" then
+				for i = 1, 6 do
+					local ray = ANG(i / 6 * TAU, 0, 0)
+					g:add("Block", V3(0.2, 1.1, 0.2), ray * CF(0, 0.55, 0), pal[5], el.mat, el.tr)
+					g:tri(ray * CF(0, 1.02, 0), 0.42, 0.55, 0.2, pal[6], el.edge, 0)
+					if ctx.q >= 1 then
+						for _, s in { -1, 1 } do
+							g:add("Block", V3(0.16, 0.48, 0.14), ray * CF(0, 0.62, 0) * ANG(s * 0.9, 0, 0) * CF(0, 0.24, 0), pal[6], el.edge, 0)
+						end
+					end
+				end
+				g:add("Block", V3(0.3, 0.5, 0.5), ANG(PI * 0.25, 0, 0), pal[6], M.Neon, 0)
 			elseif kind == "shell" then
 				for i = 1, 16 do
 					local k = i / 16

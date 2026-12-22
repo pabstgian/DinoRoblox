@@ -626,7 +626,7 @@ Look.text = {
 	lockTitle = "Locked",
 	--- {age} = nächstes Zeitalter. Der Client ersetzt die Zeile durch das Spieler-Attribut NextAgeHint, falls gesetzt.
 	lockHint = "Complete the requirement for {age}",
-	lastHint = "Rebirth takes you back to {first}",
+	lastHint = "Rebirth for more luck",
 }
 
 return Look

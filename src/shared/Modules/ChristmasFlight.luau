@@ -53,6 +53,9 @@ end
 local MODEL = "WeihnachtsSchlittenModell"
 --- vier Raptoren in zwei Paaren: neben der Mitte, vor dem Schlitten (Studs, fertige Grösse)
 local TEAM = { { side = 4.2, z = -15.8 }, { side = 3.4, z = -36 } }
+--- 22.12.2026 (Wunsch des Nutzers): am Steuer sitzt der Pixel-Dino vom Weihnachts-Stand (Teil "dino" der Hütte, Oberkörper
+--- mit Mütze, schaut nach -Z). at = Mitte seiner Unterkante im Schlitten, zwischen Laternen und Geschenksack.
+local DRIVER = { model = "WeihnachtsHuetteModell", part = "dino", at = Vector3.new(0, 4.3, -1.1), scale = 1.2 }
 
 --- Schlitten und Raptoren aus ReplicatedStorage.WeihnachtsSchlittenModell: über 1000 Formen, je Gruppe zu einer Union
 --- vereint (rund 25 Teile), am Handy gleich. Fertige Grösse, Nullpunkt = Boden, vorne = -Z.
@@ -93,6 +96,23 @@ function ChristmasFlight.build(phone: boolean): any
 		return a
 	end
 	local body, rest = add("Schlitten", CFrame.identity, 0)
+	local hut = ReplicatedStorage:FindFirstChild(DRIVER.model)
+	local dino = hut and hut:FindFirstChild(DRIVER.part)
+	if dino and dino:IsA("BasePart") then
+		local p = dino:Clone()
+		p.Name = "Fahrer"
+		p.Anchored, p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = true, false, false, false, false
+		p.Size = dino.Size * DRIVER.scale
+		-- Mitte der Unterkante liegt nicht im Nullpunkt der Union
+		local box = dino.ExtentsCFrame.Position - dino.Position
+		local low = (box - Vector3.new(0, dino.ExtentsSize.Y / 2, 0)) * DRIVER.scale
+		table.insert(parts, p)
+		table.insert(pieces, {
+			name = p.Name, deer = false, offset = CFrame.identity, phase = 0,
+			pivot = CFrame.new(DRIVER.at), rest = CFrame.new(-low) * dino.CFrame.Rotation,
+		})
+		p.Parent = folder
+	end
 	local from: { [number]: Attachment } = {}
 	for _, side in { -1, 1 } do
 		from[side] = hook(body, rest, Vector3.new(side * 1.9, 6.2, -6))
@@ -147,6 +167,9 @@ function ChristmasFlight.build(phone: boolean): any
 				elseif p.name == "Schwanz" then
 					turn = CFrame.Angles(-math.sin(step - 0.8) * 0.14, math.sin(step * 0.5) * 0.12, 0)
 				end
+			elseif p.name == "Fahrer" then
+				-- wippt mit und schaut sich um
+				turn = CFrame.new(0, math.abs(math.sin(now * 3.2)) * 0.18, 0) * CFrame.Angles(0, math.sin(now * 0.9) * 0.3, math.sin(now * 3.2) * 0.05)
 			end
 			frames[i] = base * p.pivot * turn * p.rest
 		end

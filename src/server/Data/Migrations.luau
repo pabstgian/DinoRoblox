@@ -241,9 +241,7 @@ local function sanitize(data: any, notes: { string })
 		end
 	end
 
-	-- 21.12.2026 (Wunsch des Nutzers): nach einem Rebirth stehen Park-Dinos nur noch im Park, die alte Park-Sperre ist weg.
-	-- Einmalig: im Park gerettete Dinos (saved), deren Zeitalter noch zu ist, werden Ausstellungsstücke im Park;
-	-- alle anderen (Zeitalter schon offen) sind ab jetzt normale Dinos.
+	-- 22.12.2026 (Wunsch des Nutzers): beim Rebirth bleiben alle Dinos, es gibt keine Ausstellungsstücke (dino.saved) mehr.
 	do
 		local placed: { [string]: boolean } = {}
 		for slotKey, placement in data.park.placements do
@@ -252,44 +250,8 @@ local function sanitize(data: any, notes: { string })
 			end
 			placed[placement.uid] = true
 		end
-		if type(data.extra) == "table" and data.extra.ParkExhibits ~= true then
-			local eggs = loadEggs()
-			local progress = if type(data.ageProgress) == "table" then data.ageProgress else {}
-			local slot = 1
-			for uid, dino in data.dinos do
-				if dino.saved ~= true then
-					continue
-				end
-				local index = if eggs ~= nil and type(eggs.savedAgeIndex) == "function" then eggs.savedAgeIndex(dino) else nil
-				local open = index == nil or index <= 1 or eggs.isAgeOpen(progress, eggs.ageOrder[index])
-				dino.saved = nil
-				if open or placed[uid] or dino.paid == true or dino.tradeId ~= nil then
-					continue
-				end
-				while data.park.placements["p" .. slot] ~= nil do
-					slot += 1
-				end
-				if slot <= Config.MaxParkPlacements then
-					data.park.placements["p" .. slot] = { uid = uid }
-					placed[uid] = true
-					dino.saved = true
-				end
-			end
-			data.extra.ParkExhibits = true
-		end
-		for uid, dino in data.dinos do
-			if dino.saved ~= nil and not (dino.saved == true and placed[uid]) then
-				dino.saved = nil
-			end
-		end
-		for _, area in { "team", "companions" } do
-			local list = data[area]
-			for i = #list, 1, -1 do
-				local dino = data.dinos[list[i]]
-				if dino ~= nil and dino.saved == true then -- nur Ausstellungsstücke, andere Park-Dinos bleiben im Team
-					table.remove(list, i)
-				end
-			end
+		for _, dino in data.dinos do
+			dino.saved = nil
 		end
 	end
 
@@ -518,7 +480,9 @@ local function sanitize(data: any, notes: { string })
 						end
 					end
 				end
-				christmas.growDinos(data.dinos, eggs.highestOpenAge(cleaned) .. "_7")
+				-- 22.12.2026: Weihnachts-Drachen nach dem Fortschritt der Drachenwelt
+				local dragons = require(ReplicatedStorage.Shared.Config.Dragons) :: any
+				christmas.growDinos(data.dinos, eggs.highestOpenAge(cleaned) .. "_7", eggs.highestOpenAge(dragons.savedProgress(data)) .. "_7")
 			end)
 			if not ok then
 				table.insert(notes, `Weihnachts-Dinos: {tostring(err)}`)
